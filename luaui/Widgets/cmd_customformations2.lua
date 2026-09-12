@@ -190,7 +190,8 @@ local CMD_OPT_RIGHT = CMD.OPT_RIGHT
 
 local keyShift = 304
 local selectedTransportsCount = 0
-local getSelectedUnits, getSelectedUnitsCount
+-- replaced in init via selections api:
+local getSelectedUnits, getSelectedUnitsCount = Spring.GetSelectedUnits, Spring.GetSelectedUnitsCount
 
 --------------------------------------------------------------------------------
 -- Helper Functions
