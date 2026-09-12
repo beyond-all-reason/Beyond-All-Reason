@@ -23020,7 +23020,10 @@ function widget:Update(dt)
 			end
 		-- No active command - check if we should highlight for transport loading or attack
 		elseif unitID then
-			local selectedUnits = FrameSelectedUnits()
+			if not frameSel then
+				frameSel = getSelectedUnits
+			end
+			local selectedUnits = frameSel
 			local shouldHighlight = false
 			local isAlly = Spring.IsUnitAllied(unitID)
 
