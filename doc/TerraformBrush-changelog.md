@@ -25,6 +25,7 @@ Version numbers follow the improvements-branch scheme (`tf-brush-improvements-N`
 - A long drag with a big brush (SMOOTH at full size most of all) could run the game out of memory and crash it. Undo history now takes a fraction of the memory it did, with as many steps as before.
 - Big brushes run about twice as fast: each dab only walks the cells its shape covers.
 - SMOOTH at large sizes on high ground is more exact.
+- The asset library no longer flickers between 2 and 3 columns on some tabs.
 
 ## 1.20 - 2026-11-06
 

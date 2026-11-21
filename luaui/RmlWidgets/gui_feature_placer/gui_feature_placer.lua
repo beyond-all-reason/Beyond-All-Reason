@@ -481,33 +481,30 @@ local virtualVisEnd = 0 -- last visible index (exclusive)
 ---@type number
 local measuredRowHeightPx = 0 -- actual rendered tile row height in px (measured after first render)
 ---@type number
-local lastBuildInnerPx = 0 -- client_width of feature-list at last rebuild, for resize detection
+local lastBuildInnerPx = 0 -- list content width at last rebuild, for resize detection
 
+-- Content width with the 8dp scrollbar always reserved, from offset_width: if tile size
+-- follows the scrollbar, the list flips between 2 and 3 columns.
 local function getListInnerPx()
+	local dpRatio = getDpRatio()
 	local listEl = widgetState.document and widgetState.document:GetElementById("feature-list")
-	if listEl then
-		local cw = listEl.client_width or 0
-		if cw > 0 then
-			return cw, listEl
+	---@type number
+	local outerPx = listEl and listEl.offset_width or 0
+	if outerPx <= 0 then
+		outerPx = (widgetState.rootElement and widgetState.rootElement.offset_width) or 0
+		if outerPx <= 0 then
+			outerPx = widgetState.panelWidthDp * dpRatio
 		end
 	end
-	local dpRatio = getDpRatio()
-	---@type number
-	local pwPx = (widgetState.rootElement and widgetState.rootElement.offset_width) or 0
-	if pwPx <= 0 then
-		pwPx = widgetState.panelWidthDp * dpRatio
-	end
-	-- The list has 4dp padding and a 1dp border each side, plus a ~12px scrollbar.
-	return pwPx - (4 + 4 + 1 + 1) * dpRatio - 12, listEl
+	-- 1dp border and 4dp padding each side, then the scrollbar.
+	return outerPx - (1 + 4 + 4 + 1 + 8) * dpRatio, listEl
 end
 
 local function computeTileWidth()
 	-- Always TILE_COLUMNS columns. Err on slightly small tiles so flex-wrap never changes
-	-- the column count through sub-pixel rounding or a scrollbar appearing.
+	-- the column count through sub-pixel rounding.
 	local dpRatio = getDpRatio()
 	local innerPx = getListInnerPx()
-	-- Reserve the scrollbar (8dp in RCSS) even while it is hidden.
-	innerPx = innerPx - 8 * dpRatio
 	local gapPx = TILE_GAP_DP * dpRatio
 	local tileBorderPx = 4 * dpRatio -- per-tile border: 2dp each side
 	local safetyPx = 6 * dpRatio -- fudge against sub-pixel rounding
@@ -1008,8 +1005,8 @@ function widget:Update()
 
 	updateSelectedCount()
 
-	-- Rebuild when the list's client_width changed (window resize, scrollbar, or the
-	-- first frame where layout settles) so tile widths re-derive.
+	-- Rebuild when the list's width changed (window resize, or the first frame where
+	-- layout settles) so tile widths re-derive.
 	if widgetState.document then
 		local curInner = getListInnerPx()
 		if curInner > 0 and math.abs(curInner - lastBuildInnerPx) >= 2 then
