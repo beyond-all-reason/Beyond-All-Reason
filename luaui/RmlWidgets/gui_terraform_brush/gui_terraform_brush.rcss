@@ -140,9 +140,6 @@ body {
 	z-index: 900;
 	padding-left: 5dp;
 	padding-right: 5dp;
-	/* faint smoke over the panel colour */
-	decorator: image("/luaui/images/terraform_brush/panel_smoke.png" cover);
-	border: 1dp #ffffff12;
 }
 
 /* === Noise Panel (separate floating window) === */
@@ -313,7 +310,7 @@ body {
 
 .tf-status-summary {
 	padding: 5dp 0;
-	background-color: #0b0b12b8;
+	background-color: #12121a;
 	border-radius: 8dp;
 	border: 1dp #ffffff14;
 	font-size: 1.4rem;
@@ -1199,7 +1196,7 @@ body {
 	padding: 3dp 4dp;
 	border-radius: 8dp;
 	border: 1dp #ffffff14;
-	background-color: #0b0b12b8;
+	background-color: #12121a;
 	box-shadow: inset 0dp 1dp 4dp 0dp #00000090, inset 0dp -1dp 0dp 0dp #ffffff0c;
 }
 
@@ -1261,7 +1258,7 @@ body {
 	padding: 3dp 4dp;
 	border-radius: 8dp;
 	border: 1dp #ffffff14;
-	background-color: #0b0b12b8;
+	background-color: #12121a;
 	box-shadow: inset 0dp 1dp 4dp 0dp #00000090, inset 0dp -1dp 0dp 0dp #ffffff0c;
 }
 
