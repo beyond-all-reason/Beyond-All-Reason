@@ -341,8 +341,9 @@ local loadUiPrefs -- defined after widgetState is declared
 ---@type fun()
 local saveUiPrefs -- defined after widgetState is declared
 
-local INITIAL_LEFT_VW = 78
-local INITIAL_TOP_VH = 25
+-- by the right edge, under the top bar
+local INITIAL_LEFT_VW = 85.1
+local INITIAL_TOP_VH = 9.9
 local BASE_WIDTH_DP = 162
 
 local lastVsx, lastVsy = 0, 0

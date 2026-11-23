@@ -123,8 +123,7 @@ body {
 }
 
 /* Scroll bodies and scrollbar styling live in terraform_shared/styles.rcss.
-   The brush panel starts at 25vh, so its pre-layout fallback cap is shorter
-   than the shared default. */
+   The brush panel's pre-layout fallback cap is shorter than the shared default. */
 .tf-root .tf-panel-body {
 	max-height: 62vh;
 }
@@ -134,8 +133,8 @@ body {
 .tf-root {
 	pointer-events: auto;
 	position: absolute;
-	left: 78vw;
-	top: 25vh;
+	left: 85.1vw;
+	top: 9.9vh;
 	width: 290dp;
 	z-index: 900;
 	padding-left: 5dp;
