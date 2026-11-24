@@ -818,6 +818,8 @@ function M.attach(doc, ctx)
 				frame:SetClass("tf-collapsed", collapsed)
 			end
 		end
+		-- Found once: a lookup by id searches the whole document, and this runs every frame.
+		local chips = {}
 		local function refreshWarn()
 			if expanded then
 				warnChip:SetClass("hidden", true)
@@ -825,7 +827,11 @@ function M.attach(doc, ctx)
 			end
 			local anyActive = false
 			for i = 1, #activeIds do
-				local chip = doc:GetElementById(activeIds[i])
+				local chip = chips[i]
+				if not chip then
+					chip = doc:GetElementById(activeIds[i])
+					chips[i] = chip
+				end
 				if chip and chip.class_name and chip.class_name:find("active") then
 					anyActive = true
 					break
