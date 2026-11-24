@@ -550,7 +550,38 @@ WG.TerraformerShared.attachDraggable = function(doc, handleId, rootEl, opts)
 	}
 end
 
+-- RmlUi takes keys before the game sees them: Tab moves its focus, a focused slider or field
+-- takes arrows and text. While the chat line is open its keys are chat's, so every document
+-- in the context stops taking focus and a focused control lets go.
+local chatTyping = false
+local chatClassTick = 0
+local function releaseFocusWhileChatting()
+	local chat = WG.chat
+	local typing = chat ~= nil and chat.isInputActive ~= nil and chat.isInputActive() == true
+	if not (typing or chatTyping) then
+		return
+	end
+	local context = RmlUi.GetContext("shared")
+	if not context then
+		return
+	end
+	chatClassTick = chatClassTick - 1
+	if typing ~= chatTyping or chatClassTick <= 0 then
+		-- again now and then while typing: a document opened meanwhile gets it too
+		chatTyping, chatClassTick = typing, 30
+		for _, document in ipairs(context.documents or {}) do
+			document.style.focus = typing and "none" or "auto"
+		end
+	end
+	local focused = typing and context.focus_element
+	if focused and focused.Blur then
+		pcall(focused.Blur, focused)
+	end
+end
+
 function widget:Update()
+	releaseFocusWhileChatting()
+
 	-- Polled rather than event-driven: a drag, a resize or simply opening a window
 	-- changes the space below it, and the reads are cheap.
 	panelBodyTick = panelBodyTick - 1
