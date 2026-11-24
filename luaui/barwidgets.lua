@@ -2595,15 +2595,6 @@ function widgetHandler:RemoveWidgetRaw(widget)
 end
 
 releaseRefusedWidget = function(handler, widget)
-	-- Its queued calls would otherwise add it to call-in lists nobody can see or clear.
-	for i = #reorderQueue, 1, -1 do
-		for _, arg in pairs(reorderQueue[i]) do
-			if arg == widget then
-				table.remove(reorderQueue, i)
-				break
-			end
-		end
-	end
 	forgetWidgetRegistrations(handler, widget)
 	if memoryGuard then
 		memoryGuard.release(widget)
@@ -2653,6 +2644,10 @@ function widgetHandler:UpdateCallIn(name)
 end
 
 function widgetHandler:UpdateWidgetCallInRaw(name, w)
+	-- The queue can run this after its widget is removed or refused.
+	if not table.getKeyOf(self.widgets, w) then
+		return
+	end
 	local listName = name .. "List"
 	local ciList = self[listName]
 	if ciList then
