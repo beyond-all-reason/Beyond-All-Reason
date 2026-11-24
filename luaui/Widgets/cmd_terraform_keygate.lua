@@ -20,9 +20,11 @@ end
 
 local KEY_ESCAPE = 27
 local KEY_ENTER = 13
-local KEY_KP_ENTER = 0x40000058
-local KEY_F1 = 0x4000003A
-local KEY_F12 = 0x40000045
+-- the engine's key codes (luaui/Headers/keysym.h.lua), not SDL2's
+local KEY_KP_ENTER = 271
+local KEY_KP_ENTER_SDL2 = 0x40000058
+local KEY_F1 = 282
+local KEY_F12 = 293
 
 -- Actions that stay with the game while editing: camera, chat and views.
 local PASS_PREFIXES = { "chat", "move", "view", "camera", "zoom" }
@@ -59,7 +61,8 @@ local function gateWanted()
 end
 
 local function passesThrough(key, actions)
-	if key == KEY_ESCAPE or key == KEY_ENTER or key == KEY_KP_ENTER or (key >= KEY_F1 and key <= KEY_F12) then
+	local enter = key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_KP_ENTER_SDL2
+	if key == KEY_ESCAPE or enter or (key >= KEY_F1 and key <= KEY_F12) then
 		return true
 	end
 	for _, bound in ipairs(actions or {}) do

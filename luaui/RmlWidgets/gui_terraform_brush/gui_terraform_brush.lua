@@ -23440,7 +23440,7 @@ function widget:KeyPress(key, mods, isRepeat)
 				widgetState.projectStepSelection(1)
 				return true
 			end
-			if (key == 13 or key == 1073741912) and widgetState.projectOpenSelectedSlug then
+			if (key == 13 or key == 271 or key == 1073741912) and widgetState.projectOpenSelectedSlug then
 				widgetState.projectOpenCommit()
 				return true
 			end
