@@ -118,8 +118,10 @@
 	border-radius: 3dp;
 }
 
+/* A set width: an auto one is shrink-to-fit, which lays the whole document out twice. */
 body {
 	pointer-events: none;
+	width: 100%;
 }
 
 /* Scroll bodies and scrollbar styling live in terraform_shared/styles.rcss.
