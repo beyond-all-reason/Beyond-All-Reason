@@ -56,27 +56,27 @@ function M.sync(doc, ctx, stpState, setSummary)
 	local getCachedEl = ctx.getCachedEl
 	local allySlider = doc and getCachedEl(doc, "slider-sp-allyteams")
 	if allySlider then
-		allySlider:SetAttribute("value", tostring(stpState.numAllyTeams))
+		ctx.setAttr(allySlider, "value", tostring(stpState.numAllyTeams))
 	end
 	local tpaSlider = doc and getCachedEl(doc, "slider-sp-teams-per-ally")
 	if tpaSlider then
-		tpaSlider:SetAttribute("value", tostring(stpState.numTeamsPerAlly or 1))
+		ctx.setAttr(tpaSlider, "value", tostring(stpState.numTeamsPerAlly or 1))
 	end
 	local tpaNumbox = doc and getCachedEl(doc, "slider-sp-teams-per-ally-numbox")
 	if tpaNumbox then
-		tpaNumbox:SetAttribute("value", tostring(stpState.numTeamsPerAlly or 1))
+		ctx.setAttr(tpaNumbox, "value", tostring(stpState.numTeamsPerAlly or 1))
 	end
 	local countSlider = doc and getCachedEl(doc, "slider-sp-count")
 	if countSlider then
-		countSlider:SetAttribute("value", tostring(stpState.shapeCount))
+		ctx.setAttr(countSlider, "value", tostring(stpState.shapeCount))
 	end
 	local sizeSlider = doc and getCachedEl(doc, "slider-sp-size")
 	if sizeSlider then
-		sizeSlider:SetAttribute("value", tostring(math.floor(stpState.shapeRadius)))
+		ctx.setAttr(sizeSlider, "value", tostring(math.floor(stpState.shapeRadius)))
 	end
 	local rotSlider = doc and getCachedEl(doc, "slider-sp-rotation")
 	if rotSlider then
-		rotSlider:SetAttribute("value", tostring(math.floor(stpState.shapeRotation)))
+		ctx.setAttr(rotSlider, "value", tostring(math.floor(stpState.shapeRotation)))
 	end
 
 	setSummary(

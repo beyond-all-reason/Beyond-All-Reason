@@ -533,7 +533,7 @@ function M.sync(doc, ctx, lpState, setSummary)
 		local setNum = function(id, v)
 			local el = getCachedEl(doc, id)
 			if el then
-				el:SetAttribute("value", v)
+				ctx.setAttr(el, "value", v)
 			end
 		end
 		setNum("slider-lp-brush-radius-numbox", tostring(math.floor(lpState.radius)))
@@ -553,7 +553,7 @@ function M.sync(doc, ctx, lpState, setSummary)
 		local cr = math.floor(lpState.color[1] * 255)
 		local cg = math.floor(lpState.color[2] * 255)
 		local cb = math.floor(lpState.color[3] * 255)
-		colorPreview:SetAttribute("style", string.format("background-color: #%02x%02x%02x;", cr, cg, cb))
+		ctx.setAttr(colorPreview, "style", string.format("background-color: #%02x%02x%02x;", cr, cg, cb))
 	end
 	-- Placed count is the {{lpPlacedCountStr}} binding in the RML.
 	if widgetState.dmHandle and WG.LightPlacer then
@@ -571,8 +571,8 @@ function M.sync(doc, ctx, lpState, setSummary)
 		if maxVal < 1 then
 			maxVal = 1
 		end
-		sliderLpHist:SetAttribute("max", tostring(maxVal))
-		sliderLpHist:SetAttribute("value", tostring(lpState.undoCount or 0))
+		ctx.setAttr(sliderLpHist, "max", tostring(maxVal))
+		ctx.setAttr(sliderLpHist, "value", tostring(lpState.undoCount or 0))
 		uiState.updatingFromCode = false
 	end
 
@@ -591,16 +591,16 @@ function M.sync(doc, ctx, lpState, setSummary)
 		-- 100dp globe, 14dp indicator: radius 50 - 7 - 2 margin = 41, left edge at 50 - 7 = 43
 		local left = 43 + nx * 41
 		local top = 43 + ny * 41
-		globeInd:SetAttribute("style", string.format("left: %.1fdp; top: %.1fdp;", left, top))
+		ctx.setAttr(globeInd, "style", string.format("left: %.1fdp; top: %.1fdp;", left, top))
 	end
 	-- Pitch / Yaw numbox sync (skip while user is typing)
 	local pitchInp = doc and getCachedEl(doc, "lp-orient-pitch-input")
 	if pitchInp and widgetState.focusedRmlInput ~= pitchInp then
-		pitchInp:SetAttribute("value", tostring(math.floor(lpState.pitch)))
+		ctx.setAttr(pitchInp, "value", tostring(math.floor(lpState.pitch)))
 	end
 	local yawInp = doc and getCachedEl(doc, "lp-orient-yaw-input")
 	if yawInp and widgetState.focusedRmlInput ~= yawInp then
-		yawInp:SetAttribute("value", tostring(math.floor(lpState.yaw)))
+		ctx.setAttr(yawInp, "value", tostring(math.floor(lpState.yaw)))
 	end
 
 	setSummary(

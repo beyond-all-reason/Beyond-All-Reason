@@ -641,6 +641,25 @@ local function setInnerRmlIfChanged(el, id, str)
 end
 
 -- Dirty-check `value` attribute write (for sliders/numboxes). Skip if unchanged.
+-- SetAttribute runs the element's change handler even for the same value: an image
+-- reloads, a slider lays the document out again. For the per-frame syncs: an attribute is
+-- written only when it differs from what the sync last wrote (an element needs an id).
+widgetState.attrSeen = {}
+widgetState.setAttr = function(el, name, value)
+	local id = el.id
+	local seen = widgetState.attrSeen[name]
+	if not seen then
+		seen = {}
+		widgetState.attrSeen[name] = seen
+	end
+	if id == nil or id == "" or seen[id] ~= value then
+		if id then
+			seen[id] = value
+		end
+		el:SetAttribute(name, value)
+	end
+end
+
 local function setAttrValueIfChanged(el, id, str)
 	if not el then
 		return
@@ -17703,6 +17722,7 @@ local ctx = {
 	getCachedEl = getCachedEl,
 	setInnerRmlIfChanged = setInnerRmlIfChanged,
 	setAttrValueIfChanged = setAttrValueIfChanged,
+	setAttr = widgetState.setAttr,
 	WG = WG,
 	-- Slider converters
 	cadenceToSlider = cadenceToSlider,
@@ -19216,7 +19236,18 @@ function widget:Initialize()
 	if not dm then
 		return false
 	end
-	widgetState.dmHandle = dm
+	-- A write marks the field dirty and runs its views again, same value or not: only a
+	-- changed value goes through. Tables always do (they are changed in place).
+	widgetState.dmHandle = setmetatable({}, {
+		__index = function(_, key)
+			return dm[key]
+		end,
+		__newindex = function(_, key, value)
+			if type(value) == "table" or dm[key] ~= value then
+				dm[key] = value
+			end
+		end,
+	})
 
 	-- Match-end state for Settings > General: editor canvases start with
 	-- deathmode=neverend (buildBlankMapStartScript) and single-allyteam sessions are
@@ -20624,6 +20655,11 @@ local function updateHeightBandSliderBounds(doc)
 end
 
 function widget:Update()
+	if widgetState.attrSeenDrag ~= uiState.draggingSlider then
+		-- a drag writes sliders past the syncs: they stamp afresh when one starts or ends
+		widgetState.attrSeenDrag = uiState.draggingSlider
+		widgetState.attrSeen = {}
+	end
 	-- Every user of updatingFromCode sets and clears it within one call; reset it here so
 	-- an error in between cannot leave every slider handler returning early for good.
 	uiState.updatingFromCode = false
@@ -20918,7 +20954,7 @@ function widget:Update()
 							end
 							if cur ~= nv then
 								local nvStr = tostring(nv)
-								t.el:SetAttribute("value", nvStr)
+								widgetState.setAttr(t.el, "value", nvStr)
 								-- Transports are keyed by element id: keep the setAttrValueIfChanged cache coherent so
 								-- syncs can still snap the value back.
 								widgetState.lastAttrValue[tid] = nvStr
@@ -20935,7 +20971,7 @@ function widget:Update()
 		if vsx ~= lastVsx or vsy ~= lastVsy then
 			lastVsx, lastVsy = vsx, vsy
 			if widgetState.rootElement then
-				widgetState.rootElement:SetAttribute("style", buildRootStyle())
+				widgetState.setAttr(widgetState.rootElement, "style", buildRootStyle())
 			end
 			widgetState.refreshPanelBodies()
 		end
@@ -21541,7 +21577,8 @@ function widget:Update()
 				local gap = 6
 				local noiseLeft = math.max(0, mainEl.offset_left - noiseEl.offset_width - gap)
 				local noiseTop = mainEl.offset_top
-				noiseEl:SetAttribute(
+				widgetState.setAttr(
+					noiseEl,
 					"style",
 					string.format("left: %dpx; top: %dpx;", math.floor(noiseLeft), math.floor(noiseTop))
 				)
@@ -21892,7 +21929,8 @@ function widget:Update()
 					-- Permanent checkbox visual
 					local pBtn = getCE(docc, "btn-wb-persistent")
 					if pBtn then
-						pBtn:SetAttribute(
+						widgetState.setAttr(
+							pBtn,
 							"src",
 							pv >= ctxx.PERSIST_PERMANENT_VAL and "/luaui/images/terraform_brush/check_on.png"
 								or "/luaui/images/terraform_brush/check_off.png"
@@ -22000,14 +22038,14 @@ function widget:Update()
 								local elMin = doc and getCachedEl(doc, "slider-cap-min")
 								if elMin then
 									local vs = tostring(capMinValue)
-									elMin:SetAttribute("value", vs)
+									widgetState.setAttr(elMin, "value", vs)
 									widgetState.lastAttrValue["slider-cap-min"] = vs
 								end
 							end
 							local el = doc and getCachedEl(doc, "slider-cap-max")
 							if el then
 								local vs = tostring(capMaxValue)
-								el:SetAttribute("value", vs)
+								widgetState.setAttr(el, "value", vs)
 								widgetState.lastAttrValue["slider-cap-max"] = vs
 							end
 						end
@@ -22041,7 +22079,7 @@ function widget:Update()
 						local maxStr = tostring(intensityToSlider(effectiveMaxIntensity))
 						if widgetState.lastAttrValue["slider-intensity@max"] ~= maxStr then
 							widgetState.lastAttrValue["slider-intensity@max"] = maxStr
-							elIntensity:SetAttribute("max", maxStr)
+							widgetState.setAttr(elIntensity, "max", maxStr)
 							-- Keep the transport range cache coherent (see regTransports).
 							local tIntensity = widgetState.transports["slider-intensity"]
 							if tIntensity then
@@ -22106,7 +22144,8 @@ function widget:Update()
 				end
 				local sliderRestoreStrength = getCachedEl(doc, "slider-restore-strength")
 				if sliderRestoreStrength and ds ~= "restoreStrength" then
-					sliderRestoreStrength:SetAttribute(
+					widgetState.setAttr(
+						sliderRestoreStrength,
 						"value",
 						tostring(math.floor((state.restoreStrength or 1.0) * 100 + 0.5))
 					)
@@ -22144,7 +22183,7 @@ function widget:Update()
 					if maxVal < 1 then
 						maxVal = 1
 					end
-					sliderHistory:SetAttribute("max", tostring(maxVal))
+					widgetState.setAttr(sliderHistory, "max", tostring(maxVal))
 					setAttrValueIfChanged(sliderHistory, "slider-history", tostring(state.undoCount or 0))
 				end
 
@@ -22240,8 +22279,8 @@ function widget:Update()
 						local msSlider = getCachedEl(doc, "slider-manual-spoke")
 						if msSlider then
 							uiState.updatingFromCode = true
-							msSlider:SetAttribute("max", tostring(numSpokes2 - 1))
-							msSlider:SetAttribute("value", tostring(spokeIdx))
+							widgetState.setAttr(msSlider, "max", tostring(numSpokes2 - 1))
+							widgetState.setAttr(msSlider, "value", tostring(spokeIdx))
 							uiState.updatingFromCode = false
 						end
 					end
@@ -22443,7 +22482,8 @@ function widget:Update()
 					end
 					local modIntImg = getCachedEl(doc, "btn-pen-mod-intensity")
 					if modIntImg then
-						modIntImg:SetAttribute(
+						widgetState.setAttr(
+							modIntImg,
 							"src",
 							state.penPressureModulateIntensity and "/luaui/images/terraform_brush/check_on.png"
 								or "/luaui/images/terraform_brush/check_off.png"
@@ -22451,7 +22491,8 @@ function widget:Update()
 					end
 					local modSizeImg = getCachedEl(doc, "btn-pen-mod-size")
 					if modSizeImg then
-						modSizeImg:SetAttribute(
+						widgetState.setAttr(
+							modSizeImg,
 							"src",
 							state.penPressureModulateSize and "/luaui/images/terraform_brush/check_on.png"
 								or "/luaui/images/terraform_brush/check_off.png"
@@ -22775,7 +22816,8 @@ function widget:Update()
 					local pct = math.floor(state.importProgress / state.importTotal * 100)
 					local fill = getCachedEl(doc, "import-progress-fill")
 					if fill then
-						fill:SetAttribute(
+						widgetState.setAttr(
+							fill,
 							"style",
 							"height: 6dp; width: " .. pct .. "%; background-color: #fdc04c; border-radius: 3dp;"
 						)

@@ -69,7 +69,7 @@ function M.sync(doc, ctx, setSummary)
 		local function setNum(id, val)
 			local e = doc and getCachedEl(doc, id)
 			if e then
-				e:SetAttribute("value", tostring(val))
+				ctx.setAttr(e, "value", tostring(val))
 			end
 		end
 		local radiusV = tostring(dpState.radius or 0)
@@ -115,7 +115,8 @@ function M.sync(doc, ctx, setSummary)
 		-- Align toggle icon
 		local alignBtn = doc and getCachedEl(doc, "btn-dc-align-toggle")
 		if alignBtn then
-			alignBtn:SetAttribute(
+			ctx.setAttr(
+				alignBtn,
 				"src",
 				dpState.alignToNormal and "/luaui/images/terraform_brush/check_on.png"
 					or "/luaui/images/terraform_brush/check_off.png"
@@ -128,11 +129,11 @@ function M.sync(doc, ctx, setSummary)
 		if slDcHist and uiState.draggingSlider ~= "dc-history" then
 			---@type number
 			local dcMax = math.max(dcUndoCnt + (dpState.redoCount or 0), 1)
-			slDcHist:SetAttribute("max", tostring(dcMax))
-			slDcHist:SetAttribute("value", tostring(dcUndoCnt))
+			ctx.setAttr(slDcHist, "max", tostring(dcMax))
+			ctx.setAttr(slDcHist, "value", tostring(dcUndoCnt))
 		end
 		if nbDcHist then
-			nbDcHist:SetAttribute("value", tostring(dcUndoCnt))
+			ctx.setAttr(nbDcHist, "value", tostring(dcUndoCnt))
 		end
 
 		-- Grey out controls that do nothing in the current mode

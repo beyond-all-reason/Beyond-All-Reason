@@ -60,11 +60,11 @@ function M.sync(doc, ctx, clState, setSummary)
 			local getCachedEl = ctx.getCachedEl
 			local rotSl = getCachedEl(doc, "slider-cl-rotation")
 			if rotSl and ds ~= "cl-rotation" and clState then
-				rotSl:SetAttribute("value", tostring(math.floor(clState.pasteRotation)))
+				ctx.setAttr(rotSl, "value", tostring(math.floor(clState.pasteRotation)))
 			end
 			local rotNumbox = getCachedEl(doc, "slider-cl-rotation-numbox")
 			if rotNumbox and ds ~= "cl-rotation" and clState then
-				rotNumbox:SetAttribute("value", tostring(math.floor(clState.pasteRotation)))
+				ctx.setAttr(rotNumbox, "value", tostring(math.floor(clState.pasteRotation)))
 			end
 			if widgetState.dmHandle and clState then
 				local v = tostring(math.floor(clState.pasteHeightOffset))
@@ -74,11 +74,11 @@ function M.sync(doc, ctx, clState, setSummary)
 			end
 			local heightSl = getCachedEl(doc, "slider-cl-height")
 			if heightSl and ds ~= "cl-height" and clState then
-				heightSl:SetAttribute("value", tostring(math.floor(clState.pasteHeightOffset)))
+				ctx.setAttr(heightSl, "value", tostring(math.floor(clState.pasteHeightOffset)))
 			end
 			local heightNumbox = getCachedEl(doc, "slider-cl-height-numbox")
 			if heightNumbox and ds ~= "cl-height" and clState then
-				heightNumbox:SetAttribute("value", tostring(math.floor(clState.pasteHeightOffset)))
+				ctx.setAttr(heightNumbox, "value", tostring(math.floor(clState.pasteHeightOffset)))
 			end
 
 			-- Ghost opacity: dirty-checked, a raw SetAttribute raises a change every frame
@@ -155,8 +155,8 @@ function M.sync(doc, ctx, clState, setSummary)
 				if maxVal < 1 then
 					maxVal = 1
 				end
-				sliderClHist:SetAttribute("max", tostring(maxVal))
-				sliderClHist:SetAttribute("value", tostring(clState.undoCount or 0))
+				ctx.setAttr(sliderClHist, "max", tostring(maxVal))
+				ctx.setAttr(sliderClHist, "value", tostring(clState.undoCount or 0))
 			end
 
 			uiState.updatingFromCode = false

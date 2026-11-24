@@ -1331,7 +1331,8 @@ function M.sync(doc, ctx, setSummary)
 			widgetState.tsGlowLast = glow
 			local el = doc:GetElementById("btn-ts-metal-glow")
 			if el then
-				el:SetAttribute(
+				ctx.setAttr(
+					el,
 					"src",
 					glow and "/luaui/images/terraform_brush/check_on.png"
 						or "/luaui/images/terraform_brush/check_off.png"
@@ -1376,7 +1377,7 @@ function M.sync(doc, ctx, setSummary)
 			widgetState.tsGlowPrevLast = css
 			local el = doc:GetElementById("ts-glow-preview")
 			if el then
-				el:SetAttribute("style", css)
+				ctx.setAttr(el, "style", css)
 			end
 		end
 	end
@@ -1390,7 +1391,8 @@ function M.sync(doc, ctx, setSummary)
 			widgetState.tsAlbDecoupleLast = dec
 			local el = doc:GetElementById("btn-ts-alb-decouple")
 			if el then
-				el:SetAttribute(
+				ctx.setAttr(
+					el,
 					"src",
 					dec and "/luaui/images/terraform_brush/check_on.png"
 						or "/luaui/images/terraform_brush/check_off.png"

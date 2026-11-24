@@ -182,7 +182,8 @@ function M.sync(doc, ctx, gbState, setSummary, sumEl)
 			local smartOn = gbState.smartEnabled
 			local smartToggle = getCachedEl(doc, "btn-gb-smart-toggle")
 			if smartToggle then
-				smartToggle:SetAttribute(
+				ctx.setAttr(
+					smartToggle,
 					"src",
 					smartOn and "/luaui/images/terraform_brush/check_on.png"
 						or "/luaui/images/terraform_brush/check_off.png"
@@ -192,7 +193,8 @@ function M.sync(doc, ctx, gbState, setSummary, sumEl)
 			local function syncSmartCheck(id, key)
 				local el = getCachedEl(doc, id)
 				if el then
-					el:SetAttribute(
+					ctx.setAttr(
+						el,
 						"src",
 						sf[key] and "/luaui/images/terraform_brush/check_on.png"
 							or "/luaui/images/terraform_brush/check_off.png"
@@ -297,7 +299,7 @@ function M.sync(doc, ctx, gbState, setSummary, sumEl)
 				local ri = math.floor(math.min(math.max(tc[1] or 0, 0), 1) * 255 + 0.5)
 				local gi = math.floor(math.min(math.max(tc[2] or 0, 0), 1) * 255 + 0.5)
 				local bi = math.floor(math.min(math.max(tc[3] or 0, 0), 1) * 255 + 0.5)
-				swatchEl:SetAttribute("style", string.format("background-color: rgb(%d, %d, %d);", ri, gi, bi))
+				ctx.setAttr(swatchEl, "style", string.format("background-color: rgb(%d, %d, %d);", ri, gi, bi))
 			end
 
 			local pipBtn = getCachedEl(doc, "btn-gb-pipette")
@@ -326,7 +328,8 @@ function M.sync(doc, ctx, gbState, setSummary, sumEl)
 			local exOn = gbState.texExcludeEnabled
 			local exToggle = getCachedEl(doc, "btn-gb-exclude-toggle")
 			if exToggle then
-				exToggle:SetAttribute(
+				ctx.setAttr(
+					exToggle,
 					"src",
 					exOn and "/luaui/images/terraform_brush/check_on.png"
 						or "/luaui/images/terraform_brush/check_off.png"
@@ -339,7 +342,7 @@ function M.sync(doc, ctx, gbState, setSummary, sumEl)
 				local ri = math.floor(math.min(math.max(ec[5] or 0.65, 0), 1) * 255 + 0.5)
 				local gi = math.floor(math.min(math.max(ec[6] or 0.35, 0), 1) * 255 + 0.5)
 				local bi = math.floor(math.min(math.max(ec[7] or 0.10, 0), 1) * 255 + 0.5)
-				exSwatchEl:SetAttribute("style", string.format("background-color: rgb(%d, %d, %d);", ri, gi, bi))
+				ctx.setAttr(exSwatchEl, "style", string.format("background-color: rgb(%d, %d, %d);", ri, gi, bi))
 			end
 
 			local exPipBtn = getCachedEl(doc, "btn-gb-exclude-pipette")
@@ -354,12 +357,12 @@ function M.sync(doc, ctx, gbState, setSummary, sumEl)
 			local histMax = gbState.historyMax or 0
 			local slH = getCachedEl(doc, "slider-gb-history")
 			if slH then
-				slH:SetAttribute("max", tostring(histMax))
+				ctx.setAttr(slH, "max", tostring(histMax))
 				syncAndFlash(slH, "gb-history", tostring(histIdx))
 			end
 			local numH = getCachedEl(doc, "slider-gb-history-numbox")
 			if numH then
-				numH:SetAttribute("value", tostring(histIdx))
+				ctx.setAttr(numH, "value", tostring(histIdx))
 			end
 		end
 

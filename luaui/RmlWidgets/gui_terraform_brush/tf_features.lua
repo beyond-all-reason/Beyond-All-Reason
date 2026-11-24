@@ -208,7 +208,7 @@ function M.sync(doc, ctx, fpState, setSummary)
 			end
 			local fpSSlopeMax = getCachedEl(doc, "fp-slider-slope-max")
 			if fpSSlopeMax and ds ~= "fp-slope-max" then
-				fpSSlopeMax:SetAttribute("value", tostring(sf.slopeMax))
+				ctx.setAttr(fpSSlopeMax, "value", tostring(sf.slopeMax))
 			end
 
 			if widgetState.dmHandle then
@@ -219,12 +219,13 @@ function M.sync(doc, ctx, fpState, setSummary)
 			end
 			local fpSSlopeMin = getCachedEl(doc, "fp-slider-slope-min")
 			if fpSSlopeMin and ds ~= "fp-slope-min" then
-				fpSSlopeMin:SetAttribute("value", tostring(sf.slopeMin))
+				ctx.setAttr(fpSSlopeMin, "value", tostring(sf.slopeMin))
 			end
 
 			local altMinEnableBtn = getCachedEl(doc, "btn-fp-alt-min-enable")
 			if altMinEnableBtn then
-				altMinEnableBtn:SetAttribute(
+				ctx.setAttr(
+					altMinEnableBtn,
 					"src",
 					sf.altMinEnable and "/luaui/images/terraform_brush/check_on.png"
 						or "/luaui/images/terraform_brush/check_off.png"
@@ -238,12 +239,13 @@ function M.sync(doc, ctx, fpState, setSummary)
 			end
 			local fpSAltMin = getCachedEl(doc, "fp-slider-alt-min")
 			if fpSAltMin and ds ~= "fp-alt-min" then
-				fpSAltMin:SetAttribute("value", tostring(sf.altMin))
+				ctx.setAttr(fpSAltMin, "value", tostring(sf.altMin))
 			end
 
 			local altMaxEnableBtn = getCachedEl(doc, "btn-fp-alt-max-enable")
 			if altMaxEnableBtn then
-				altMaxEnableBtn:SetAttribute(
+				ctx.setAttr(
+					altMaxEnableBtn,
 					"src",
 					sf.altMaxEnable and "/luaui/images/terraform_brush/check_on.png"
 						or "/luaui/images/terraform_brush/check_off.png"
@@ -257,7 +259,7 @@ function M.sync(doc, ctx, fpState, setSummary)
 			end
 			local fpSAltMax = getCachedEl(doc, "fp-slider-alt-max")
 			if fpSAltMax and ds ~= "fp-alt-max" then
-				fpSAltMax:SetAttribute("value", tostring(sf.altMax))
+				ctx.setAttr(fpSAltMax, "value", tostring(sf.altMax))
 			end
 
 			-- SAMPLE lights while the terraform brush is sampling a height for this filter.
@@ -285,11 +287,11 @@ function M.sync(doc, ctx, fpState, setSummary)
 		end
 		local fpSnapSizeSlider = getCachedEl(doc, "fp-slider-grid-snap-size")
 		if fpSnapSizeSlider and uiState.draggingSlider ~= "fp-grid-snap-size" then
-			fpSnapSizeSlider:SetAttribute("value", tostring(fpState.gridSnapSize or 48))
+			ctx.setAttr(fpSnapSizeSlider, "value", tostring(fpState.gridSnapSize or 48))
 		end
 		local fpSnapSizeNb = getCachedEl(doc, "fp-slider-grid-snap-size-numbox")
 		if fpSnapSizeNb then
-			fpSnapSizeNb:SetAttribute("value", tostring(fpState.gridSnapSize or 48))
+			ctx.setAttr(fpSnapSizeNb, "value", tostring(fpState.gridSnapSize or 48))
 		end
 
 		-- Display, symmetry and measure state is shared with the terraform brush.
@@ -327,12 +329,12 @@ function M.sync(doc, ctx, fpState, setSummary)
 			if maxVal < 1 then
 				maxVal = 1
 			end
-			sliderFpHist:SetAttribute("max", tostring(maxVal))
-			sliderFpHist:SetAttribute("value", tostring(fpState.undoCount or 0))
+			ctx.setAttr(sliderFpHist, "max", tostring(maxVal))
+			ctx.setAttr(sliderFpHist, "value", tostring(fpState.undoCount or 0))
 		end
 		local fpHistNumbox = getCachedEl(doc, "slider-fp-history-numbox")
 		if fpHistNumbox then
-			fpHistNumbox:SetAttribute("value", tostring(fpState.undoCount or 0))
+			ctx.setAttr(fpHistNumbox, "value", tostring(fpState.undoCount or 0))
 		end
 
 		uiState.updatingFromCode = false

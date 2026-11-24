@@ -141,17 +141,18 @@ function M.sync(doc, ctx, spState, setSummary)
 
 				local spSSlopeMax = getCachedEl(doc, "sp-slider-slope-max")
 				if spSSlopeMax and ds ~= "sp-slope-max" then
-					spSSlopeMax:SetAttribute("value", tostring(sf.slopeMax))
+					ctx.setAttr(spSSlopeMax, "value", tostring(sf.slopeMax))
 				end
 
 				local spSSlopeMin = getCachedEl(doc, "sp-slider-slope-min")
 				if spSSlopeMin and ds ~= "sp-slope-min" then
-					spSSlopeMin:SetAttribute("value", tostring(sf.slopeMin))
+					ctx.setAttr(spSSlopeMin, "value", tostring(sf.slopeMin))
 				end
 
 				local altMinEnableBtn = getCachedEl(doc, "btn-sp-alt-min-enable")
 				if altMinEnableBtn then
-					altMinEnableBtn:SetAttribute(
+					ctx.setAttr(
+						altMinEnableBtn,
 						"src",
 						sf.altMinEnable and "/luaui/images/terraform_brush/check_on.png"
 							or "/luaui/images/terraform_brush/check_off.png"
@@ -159,12 +160,13 @@ function M.sync(doc, ctx, spState, setSummary)
 				end
 				local spSAltMin = getCachedEl(doc, "sp-slider-alt-min")
 				if spSAltMin and ds ~= "sp-alt-min" then
-					spSAltMin:SetAttribute("value", tostring(sf.altMin))
+					ctx.setAttr(spSAltMin, "value", tostring(sf.altMin))
 				end
 
 				local altMaxEnableBtn = getCachedEl(doc, "btn-sp-alt-max-enable")
 				if altMaxEnableBtn then
-					altMaxEnableBtn:SetAttribute(
+					ctx.setAttr(
+						altMaxEnableBtn,
 						"src",
 						sf.altMaxEnable and "/luaui/images/terraform_brush/check_on.png"
 							or "/luaui/images/terraform_brush/check_off.png"
@@ -172,7 +174,7 @@ function M.sync(doc, ctx, spState, setSummary)
 				end
 				local spSAltMax = getCachedEl(doc, "sp-slider-alt-max")
 				if spSAltMax and ds ~= "sp-alt-max" then
-					spSAltMax:SetAttribute("value", tostring(sf.altMax))
+					ctx.setAttr(spSAltMax, "value", tostring(sf.altMax))
 				end
 
 				-- SAMPLE buttons light up while the brush samples height for that bound.
@@ -204,8 +206,8 @@ function M.sync(doc, ctx, spState, setSummary)
 			local total = undoCount + redoCount
 			local spHistSlider = getCachedEl(doc, "slider-sp-history")
 			if spHistSlider and ds ~= "sp-history" then
-				spHistSlider:SetAttribute("max", tostring(total))
-				spHistSlider:SetAttribute("value", tostring(undoCount))
+				ctx.setAttr(spHistSlider, "max", tostring(total))
+				ctx.setAttr(spHistSlider, "value", tostring(undoCount))
 			end
 			local spHistNumbox = getCachedEl(doc, "slider-sp-history-numbox")
 			if spHistNumbox then
@@ -308,26 +310,26 @@ function M.sync(doc, ctx, spState, setSummary)
 			uiState.updatingFromCode = true
 			local nb = getCachedEl(doc, "sp-slider-grid-snap-size-numbox")
 			if nb then
-				nb:SetAttribute("value", tostring(s.gridSnapSize or 48))
+				ctx.setAttr(nb, "value", tostring(s.gridSnapSize or 48))
 			end
 			-- syncTBMirrorControls("sp") writes these ids through a cache keyed by
 			-- element id; update that cache after a direct write.
 			local sz = getCachedEl(doc, "sp-slider-grid-snap-size")
 			if sz and uiState.draggingSlider ~= "sp-grid-snap-size" then
 				local szStr = tostring(s.gridSnapSize or 48)
-				sz:SetAttribute("value", szStr)
+				ctx.setAttr(sz, "value", szStr)
 				widgetState.lastAttrValue["sp-slider-grid-snap-size"] = szStr
 			end
 			local cntSlSp = getCachedEl(doc, "sp-slider-symmetry-radial-count")
 			if cntSlSp then
 				local cntStr = tostring(s.symmetryRadialCount or 2)
-				cntSlSp:SetAttribute("value", cntStr)
+				ctx.setAttr(cntSlSp, "value", cntStr)
 				widgetState.lastAttrValue["sp-slider-symmetry-radial-count"] = cntStr
 			end
 			local angSlSp = getCachedEl(doc, "sp-slider-symmetry-mirror-angle")
 			if angSlSp then
 				local angStr = tostring(math.floor(s.symmetryMirrorAngle or 0))
-				angSlSp:SetAttribute("value", angStr)
+				ctx.setAttr(angSlSp, "value", angStr)
 				widgetState.lastAttrValue["sp-slider-symmetry-mirror-angle"] = angStr
 			end
 			uiState.updatingFromCode = false

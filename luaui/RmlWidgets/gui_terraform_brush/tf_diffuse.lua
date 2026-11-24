@@ -336,12 +336,12 @@ function M.sync(doc, ctx, dfpState, setSummary)
 			local histMax = dfpState.historyMax or 0
 			local slH = getCachedEl(doc, "dfp-slider-history")
 			if slH then
-				slH:SetAttribute("max", tostring(histMax))
+				ctx.setAttr(slH, "max", tostring(histMax))
 				syncAndFlash(slH, "dfp-history", tostring(histIdx))
 			end
 			local numH = getCachedEl(doc, "dfp-slider-history-numbox")
 			if numH then
-				numH:SetAttribute("value", tostring(histIdx))
+				ctx.setAttr(numH, "value", tostring(histIdx))
 			end
 		end
 		if activeLayer then
