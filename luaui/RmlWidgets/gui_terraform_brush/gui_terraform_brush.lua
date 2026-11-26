@@ -196,6 +196,9 @@ local SOUND_COOLDOWN = 0.04 -- seconds between repeated sounds of the same type
 ---@field envMapRootEl table?
 ---@field envBlockoutRootEl table?
 ---@field envSceneryRootEl table?
+---@field gridRootEl table?
+---@field grid table? tf_grid.lua
+---@field gridOpen boolean
 ---@field envWaterRootEl table?
 ---@field envDimensionsRootEl table?
 ---@field envTilesetRootEl table?
@@ -463,6 +466,7 @@ widgetState = { -- forward-declared above playSound so mute check works
 	envMapRootEl = nil,
 	envBlockoutRootEl = nil,
 	envSceneryRootEl = nil,
+	gridRootEl = nil,
 	envWaterRootEl = nil,
 	envDimensionsRootEl = nil,
 	envTilesetRootEl = nil,
@@ -476,6 +480,7 @@ widgetState = { -- forward-declared above playSound so mute check works
 	envMapOpen = false,
 	envBlockoutOpen = false,
 	envSceneryOpen = false,
+	gridOpen = false,
 	envWaterOpen = false,
 	envDimensionsOpen = false,
 	envTilesetOpen = false,
@@ -1668,6 +1673,7 @@ widgetState.overlayWindows = {
 	"tf-env-map-root",
 	"tf-env-blockout-root",
 	"tf-env-scenery-root",
+	"tf-grid-root",
 	"tf-env-water-root",
 	"tf-env-dimensions-root",
 	"tf-splattex-root",
@@ -1694,6 +1700,7 @@ widgetState.overlayFlags = {
 	["tf-env-map-root"] = "envMapVisible",
 	["tf-env-blockout-root"] = "envBlockoutVisible",
 	["tf-env-scenery-root"] = "envSceneryVisible",
+	["tf-grid-root"] = "gridWindowVisible",
 	["tf-env-water-root"] = "envWaterVisible",
 	["tf-env-dimensions-root"] = "envDimensionsVisible",
 	["tf-splattex-root"] = "splatTexVisible",
@@ -1907,8 +1914,8 @@ local function _fpSnapStep(delta)
 	if not WG.FeaturePlacer then
 		return
 	end
-	local cur = tonumber((WG.FeaturePlacer.getState() or {}).gridSnapSize) or 48
-	WG.FeaturePlacer.setGridSnapSize(math.max(16, math.min(128, cur + delta)))
+	local cur = tonumber((WG.FeaturePlacer.getState() or {}).gridSnapSize) or 64
+	WG.FeaturePlacer.setGridSnapSize(math.max(4, math.min(2048, cur + delta)))
 end
 
 -- Metal angle-snap preset array and helpers (captured by onMb* closures in initialModel).
@@ -6616,6 +6623,7 @@ local initialModel = {
 	envMapVisible = false,
 	envBlockoutVisible = false,
 	envSceneryVisible = false,
+	gridWindowVisible = false,
 	envWaterVisible = false,
 	envDimensionsVisible = false,
 	envTilesetVisible = false,
@@ -16670,8 +16678,36 @@ local guideHints = {
 	["btn-un-point"] = "Place one unit per click at the cursor. Shift-drag lays out a line, Shift+Alt a grid, Shift+Alt+Ctrl a box, as in the game. Right-click lets go of the pick.",
 	["btn-un-remove"] = "Remove units under the brush: hold the left button and sweep. Units outside REMOVE come off only with Delete on a selection.",
 	-- Feature smart filter
-	["btn-fp-grid-overlay"] = "Draws a measurement grid across the terrain to help align features and judge distances. Always visible, not just inside the brush.",
-	["btn-fp-grid-snap"] = "Snap feature placement positions to the build grid (48 elmo intervals) for precise, aligned placement.",
+	["btn-fp-grid-overlay"] = "Shows the placement grid on the map, also while another tool is up. The gear opens the Grid window.",
+	["btn-fp-grid-snap"] = "Snaps features to the placement grid. In POINT a drag lays one per cell, and Shift + drag fills a box. The gear opens the Grid window.",
+	["btn-fp-grid-open"] = "Open the Grid window: cell size, middle lines, rotation, origin, what to snap to, and a flat plane to build on.",
+	["btn-grid-show"] = "Shows the grid on the map, also while another tool is up.",
+	["btn-grid-snap"] = "Snaps features to the grid. In POINT a drag lays one per cell along its path, Shift + drag fills a box. Moving placed features with the gizmo snaps too.",
+	["btn-grid-slot-1"] = "Four grids to switch between, each with its own size, turn and origin: one per district.",
+	["slider-grid-cell"] = "The cell size in elmos. A building square is 16, a metal extractor covers 48.",
+	["btn-grid-linked"] = "Off gives the cell its own depth, for tiles that are not square.",
+	["btn-grid-fit"] = "Sizes the cell to the asset in hand (or the selected feature), less the overlap, so copies tile edge to edge.",
+	["slider-grid-overlap"] = "How far neighbouring tiles reach into each other. FIT TO ASSET takes it off the cell, and the outline at the cursor shows it dashed. A tile that states its own size ignores this.",
+	["btn-grid-sub-2"] = "Middle lines: cuts every cell into this many parts. Snap to them with STEP: MIDDLE.",
+	["btn-grid-major-4"] = "Blocks: a stronger line every this many cells, for the big layout. Snap to them with STEP: BLOCK.",
+	["grid-dial"] = "Drag to turn the grid. Shift turns in steps of 15 degrees.",
+	["btn-grid-pick-origin"] = "Click a point on the map: the grid's origin goes there. A click on a feature takes its spot.",
+	["btn-grid-pick-axis"] = "Drag along a road or an edge: the grid starts at the press and runs along the drag.",
+	["btn-grid-pick-feature"] = "Click a placed feature: the grid takes its spot, its turn and its size, so the next ones continue its tiling.",
+	["btn-grid-edit"] = "Puts a gizmo on the grid's origin: drag it to move the grid, the ring to turn it, the arrow up to lift a flat plane.",
+	["btn-grid-recentre"] = "Moves the origin to the middle of the map by whole cells: the lines stay where they are.",
+	["btn-grid-target-center"] = "What a feature snaps to: the middle of a cell. A feature that covers an even number of cells centres on the line between them.",
+	["btn-grid-target-corner"] = "What a feature snaps to: where lines cross.",
+	["btn-grid-target-edge"] = "What a feature snaps to: the middle of a cell's side. For walls and fences.",
+	["btn-grid-target-all"] = "Snaps to cell middles, corners and sides, whichever is nearest.",
+	["btn-grid-step-cell"] = "The size of a snap step: a whole block, a cell, or a middle line.",
+	["btn-grid-align"] = "Features turn with the grid, in the steps on the right. Alt + Scroll turns one step.",
+	["btn-grid-turns"] = "Every placed feature gets a random number of turn steps: breaks up the repeat of one tile.",
+	["btn-grid-one"] = "A cell that already holds this feature is skipped, so a tile is never laid twice on one spot.",
+	["btn-grid-plane-on"] = "Features land on one flat height instead of following the ground: for platforms, floors and whole cities built over the terrain.",
+	["slider-grid-elev"] = "The height of the flat plane.",
+	["btn-grid-pick-height"] = "Click the map or a feature: the plane takes that height.",
+	["slider-grid-level"] = "Floors: with a step set, Ctrl + Shift + Scroll moves the next placements one level, and lifting a feature with the gizmo stops on levels.",
 	["fp-filter-chip-avoid-water"] = "Skip placement on underwater terrain so features only land on dry ground above sea level.",
 	["fp-filter-chip-slope"] = "Enable slope filtering — defaults to Avoid Slopes (reject terrain steeper than Max Slope). Use sub-toggles inside to switch to Prefer Slopes (only hillsides steeper than Min Slope).",
 	["fp-filter-chip-altitude"] = "Enable and configure a min/max altitude band — features will only be placed within this elevation range.",
@@ -17700,6 +17736,7 @@ widgetState.tfFeatures = require("luaui/RmlWidgets/gui_terraform_brush/tf_featur
 widgetState.tfUnits = require("luaui/RmlWidgets/gui_terraform_brush/tf_units")
 widgetState.tfBlockout = require("luaui/RmlWidgets/gui_terraform_brush/tf_blockout")
 widgetState.tfScenery = require("luaui/RmlWidgets/gui_terraform_brush/tf_scenery")
+widgetState.tfGrid = require("luaui/RmlWidgets/gui_terraform_brush/tf_grid")
 widgetState.tfExport = require("luaui/RmlWidgets/gui_terraform_brush/tf_export")
 local tfGrass = require("luaui/RmlWidgets/gui_terraform_brush/tf_grass")
 local tfGuide = require("luaui/RmlWidgets/gui_terraform_brush/tf_guide")
@@ -18937,6 +18974,7 @@ local function attachEventListeners()
 	tfEnvironment.attach(doc, ctx)
 	widgetState.tfBlockout.attach(doc, ctx)
 	widgetState.tfScenery.attach(doc, ctx)
+	widgetState.tfGrid.attach(doc, ctx)
 	widgetState.tfExport.attach(doc, ctx)
 	widgetState.attachWheelLockGesture(doc)
 	tfTileset.attach(doc, ctx)
@@ -19084,6 +19122,7 @@ local function attachEventListeners()
 		makeWindowDraggable("tf-env-map-handle", widgetState.envMapRootEl)
 		makeWindowDraggable("tf-env-blockout-handle", widgetState.envBlockoutRootEl)
 		makeWindowDraggable("tf-env-scenery-handle", widgetState.envSceneryRootEl)
+		makeWindowDraggable("tf-grid-handle", widgetState.gridRootEl)
 		makeWindowDraggable("tf-env-water-handle", widgetState.envWaterRootEl)
 		makeWindowDraggable("tf-env-dimensions-handle", widgetState.envDimensionsRootEl)
 		makeWindowDraggable("tf-env-tileset-handle", widgetState.envTilesetRootEl)
@@ -21430,6 +21469,10 @@ function widget:Update()
 					setDm("envMapVisible", widgetState.envMapOpen or false)
 					setDm("envBlockoutVisible", widgetState.envBlockoutOpen or false)
 					setDm("envSceneryVisible", widgetState.envSceneryOpen or false)
+					setDm("gridWindowVisible", widgetState.gridOpen or false)
+					if widgetState.grid then
+						widgetState.grid.tick()
+					end
 					setDm("envWaterVisible", widgetState.envWaterOpen or false)
 					setDm("envDimensionsVisible", widgetState.envDimensionsOpen or false)
 					setDm("envTilesetVisible", widgetState.envTilesetOpen or false)

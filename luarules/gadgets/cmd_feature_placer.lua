@@ -457,11 +457,17 @@ local function createFromPlacement(p, grow)
 		SetFeaturePosition(id, p.x, p.y, p.z)
 	end
 
-	-- CreateFeature only takes a heading, so tilt is applied here, before
-	-- addWobble snapshots the resting orientation it returns to.
+	-- CreateFeature turns by a coarse heading table and takes no tilt, so the exact
+	-- turn and the tilt are set here, before addWobble snapshots what it returns to.
+	-- A feature the engine laid along a slope keeps that.
+	local yaw = -p.heading * (2 * pi / 65536)
 	if p.pitch ~= 0 or p.roll ~= 0 then
-		local _, yaw = GetFeatureRotation(id)
-		SetFeatureRotation(id, p.pitch, yaw or 0, p.roll)
+		SetFeatureRotation(id, p.pitch, yaw, p.roll)
+	else
+		local pitch, _, roll = GetFeatureRotation(id)
+		if abs(pitch or 0) < 1e-5 and abs(roll or 0) < 1e-5 then
+			SetFeatureRotation(id, 0, yaw, 0)
+		end
 	end
 
 	-- After creation on purpose: FeatureCreated callins (the dynamic collision
@@ -582,6 +588,16 @@ local function isRestingOrientation(featureID, def, x, z)
 	return abs(ux - ex) < UP_MATCH_EPSILON and abs(uy - ey) < UP_MATCH_EPSILON and abs(uz - ez) < UP_MATCH_EPSILON
 end
 
+-- The heading the feature really has: the engine's own read-back is a coarse
+-- lookup, up to a quarter of a degree off, which shows on tiles laid edge to edge.
+local function exactHeading(featureID)
+	local dx, _, dz = Spring.GetFeatureDirection(featureID)
+	if not dx or (dx == 0 and dz == 0) then
+		return GetFeatureHeading(featureID) or 0
+	end
+	return math.floor(math.atan2(dx, dz) / (2 * pi) * 65536 + 0.5) % 65536
+end
+
 -- Snapshot everything needed to recreate a feature exactly, tilt and lift
 -- included, so undoing a removal restores what was there rather than a flat
 -- copy of it.
@@ -603,7 +619,7 @@ local function captureFeature(featureID)
 		x = x,
 		y = y,
 		z = z,
-		heading = GetFeatureHeading(featureID) or 0,
+		heading = exactHeading(featureID),
 		pitch = pitch or 0,
 		roll = roll or 0,
 		scale = featureScales[featureID],

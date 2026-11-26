@@ -854,6 +854,7 @@ local function attachEventListeners()
 		"foliage",
 		"crystals",
 		"osemo",
+		"tiles",
 		"christmas",
 		"raptor",
 		"armada_wrecks",
@@ -862,7 +863,7 @@ local function attachEventListeners()
 		"other",
 	}
 	-- Categories whose features ship in a separate asset pack show only once it is installed.
-	local OPTIONAL_PACKS = { osemo = true }
+	local OPTIONAL_PACKS = { osemo = true, tiles = true }
 	local featureCats = WG.FeaturePlacer
 		and WG.FeaturePlacer.getFeatureCategories
 		and WG.FeaturePlacer.getFeatureCategories()

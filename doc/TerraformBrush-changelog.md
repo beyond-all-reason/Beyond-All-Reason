@@ -8,6 +8,11 @@ Version numbers follow the improvements-branch scheme (`tf-brush-improvements-N`
 
 ### New
 
+- **Placement grid** for FEATURES, with a Grid window behind the gear beside Grid and Grid Snap. The grid can be turned, scaled (4 to 2048 elmos, square or not) and moved, and shows middle lines and blocks over the cells.
+- Set the grid by hand, by a click, by a drag along a road, from a placed feature, or with a gizmo on the map. Four grids per map to switch between.
+- Snap to cell middles, corners or edges, by block, cell or middle line. Features turn with the grid; a drag lays one per cell and Shift+drag fills a box, each as one undo step.
+- **Flat plane**: features land on one height instead of the ground, with floors to step between. For platforms and whole cities built over the terrain.
+- **Tile kits**: a feature that states its pitch (`tile_size`, `tile_overlap`) tiles edge to edge with Fit To Asset, and gets a Tiles category in the asset library.
 - **Scenery window.** SCENE > SCENERY gathers what surrounds the map in one window: the mirrored border, the blockout rings, the sky, the water plane, and a new backdrop below the map. The backdrop is a planet (terran, desert, ice, lava or gas giant) or a cloud deck; it shows past the map edge and through holes, shifts a little as the camera moves, and is lit by the map's sun. Four presets set everything at once: STANDARD, VOID, FLOATING, ABOVE CLOUDS. Saved with the project and kept by an exported map.
 - **Holes under features.** A feature whose def carries `customParams.terrainhole = 1` cuts the ground where its model lies below it, so a shaft or pit in the model shows what is under the ground. The cut follows the feature when it is moved, turned, scaled or removed, and is kept apart from painted holes.
 - **Terrain holes.** HOLES in the LAYERS tool cuts the ground away so the sky or a mesh below shows; the right button puts it back. Saved with the project. Units cannot enter a hole; cut it with WALKABLE on and they can cross, for an invisible bridge or a cutscene. SOFT EDGE fades the rim out instead of cutting it. CUT EVERYTHING turns the whole map into one hole, for a floating map: paint the floors back with the right button; the mirrored map border is cut the same way, and the minimap shows holes dark. An exported map keeps its holes and blocks units through its own typemap. The ground still casts its shadow into a hole. Water stays out of a hole, also over a mesh that sits below the water line.
@@ -22,6 +27,7 @@ Version numbers follow the improvements-branch scheme (`tf-brush-improvements-N`
 
 ### Fixed
 
+- A placed feature could come out up to a quarter of a degree off its heading, and drift again on undo and on project load. The turn is exact now.
 - A long drag with a big brush (SMOOTH at full size most of all) could run the game out of memory and crash it. Undo history now takes a fraction of the memory it did, with as many steps as before.
 - Big brushes run about twice as fast: each dab only walks the cells its shape covers.
 - SMOOTH at large sizes on high ground is more exact.

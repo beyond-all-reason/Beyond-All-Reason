@@ -38,12 +38,7 @@ local glLineWidth = gl.LineWidth
 local glBeginEnd = gl.BeginEnd
 local glVertex = gl.Vertex
 local glDepthTest = gl.DepthTest
-local glCreateList = gl.CreateList
-local glDeleteList = gl.DeleteList
-local glCallList = gl.CallList
-local glPolygonOffset = gl.PolygonOffset
 local GL_LINE_LOOP = GL.LINE_LOOP
-local GL_LINE_STRIP = GL.LINE_STRIP
 
 ----------------------------------------------------------------
 -- Constants
@@ -76,7 +71,9 @@ local PREVIEW_GHOST_CAP = 300
 -- header of common/feature_scatter.lua.
 local BrushShapes = require("common/brush_shapes")
 local Gizmo = require("luaui/Include/gizmo3d_gl4")
+local GridDraw = require("luaui/Include/snap_grid_gl4")
 local Scatter = require("common/feature_scatter")
+local SnapGrid = require("luaui/Include/snap_grid")
 local WorldTool = require("luaui/Include/tf_world_tool")
 
 local abs = math.abs
@@ -94,7 +91,6 @@ local ROTATION_STEP = 3
 local SCALE_LIMIT_MIN = 0.1
 local SCALE_LIMIT_MAX = 5.0
 local KEYSYMS_SPACE = 0x20
-local gridSnapSize = 48 -- mutable; user-adjustable via setGridSnapSize
 
 local floor = math.floor
 local max = math.max
@@ -183,12 +179,6 @@ local fp = {
 local edgeFade = 1
 local gridOverlay = false
 local gridSnap = false
-local gridShowing = false
----@type integer?
-local gridDL = nil
----@type number?
-local gridDLSize = nil
-local gridDirty = false
 
 ----------------------------------------------------------------
 -- Feature definition cache for asset library
@@ -203,6 +193,7 @@ local CATEGORY_ORDER = {
 	"foliage",
 	"crystals",
 	"osemo",
+	"tiles",
 	"christmas",
 	"raptor",
 	"armada_wrecks",
@@ -222,6 +213,11 @@ local function classifyFeature(name, def)
 	-- Blockout models (off-map backdrop layers) are set in SCENE > BLOCKOUT, not placed
 	if def and def.customParams and def.customParams.blockout then
 		return nil
+	end
+
+	-- Tile kits: platforms that state the pitch they repeat at
+	if def and def.customParams and def.customParams.tile_size then
+		return "tiles"
 	end
 
 	-- Exclude debris and heaps entirely
@@ -385,131 +381,108 @@ local function buildFeatureDefList()
 end
 
 ----------------------------------------------------------------
--- Grid overlay / snap helpers
+-- Placement grid
 ----------------------------------------------------------------
----@type integer?
-local gridForceShowDefID
-for id, def in pairs(UnitDefs) do
-	if not def.modCategories or not def.modCategories.underwater then
-		gridForceShowDefID = id
-		break
-	end
+-- Four grids to switch between; grid.g is the live one. One table, to save locals.
+-- pick = the armed map click, stroke = the drag laying cells, hl = the lit box.
+---@type table<string, any>
+local grid = {
+	slots = {},
+	slot = 1,
+	edit = false,
+	ready = false,
+	windowOpen = false,
+	blocked = false,
+	saved = {},
+	RECT_LIMIT = 4000,
+}
+for i = 1, 4 do
+	grid.slots[i] = SnapGrid.new()
 end
-
-local function showBuildGrid()
-	if gridShowing then
-		return
-	end
-	---@type table<string, any>?
-	local bg = WG.buildinggrid
-	if bg and bg.setForceShow and gridForceShowDefID then
-		bg.setForceShow("featureplacer", true, gridForceShowDefID)
-		gridShowing = true
-	end
-end
-
-local function hideBuildGrid()
-	if not gridShowing then
-		return
-	end
-	---@type table<string, any>?
-	local bg = WG.buildinggrid
-	if bg and bg.setForceShow then
-		bg.setForceShow("featureplacer", false)
-		gridShowing = false
-	end
-end
+grid.g = grid.slots[1]
 
 local function snapToGrid(x, z)
-	return floor(x / gridSnapSize + 0.5) * gridSnapSize, floor(z / gridSnapSize + 0.5) * gridSnapSize
+	return SnapGrid.snap(grid.g, x, z)
 end
 
--- Full-map grid display list: terrain-following lines at gridSnapSize intervals.
--- Mirrors extraState.buildFullMapGrid in cmd_terraform_brush.lua, so the DISPLAY
--- "Grid" chip shows the same map-wide grid, not only the cursor-following
--- Building Grid GL4 quad.
-local function buildFullMapGrid()
-	if gridDL then
-		glDeleteList(gridDL)
-		gridDL = nil
+-- Changes fields of the live grid; a bad value takes the default.
+function grid.set(fields)
+	local merged = {}
+	for k, v in pairs(grid.g) do
+		merged[k] = v
 	end
-	local gs = gridSnapSize
-	local msx = Game.mapSizeX
-	local msz = Game.mapSizeZ
-	local BUMP = 3
-	gridDL = glCreateList(function()
-		glLineWidth(1)
-		glColor(1, 1, 0.6, 0.20)
-		glPolygonOffset(-2, -2)
-		local z = 0
-		while z <= msz do
-			glBeginEnd(GL_LINE_STRIP, function()
-				local x = 0
-				while x <= msx do
-					glVertex(x, GetGroundHeight(x, z) + BUMP, z)
-					x = x + gs
-				end
-				if msx % gs ~= 0 then
-					glVertex(msx, GetGroundHeight(msx, z) + BUMP, z)
-				end
-			end)
-			z = z + gs
-		end
-		local x = 0
-		while x <= msx do
-			glBeginEnd(GL_LINE_STRIP, function()
-				local zz = 0
-				while zz <= msz do
-					glVertex(x, GetGroundHeight(x, zz) + BUMP, zz)
-					zz = zz + gs
-				end
-				if msz % gs ~= 0 then
-					glVertex(x, GetGroundHeight(x, msz) + BUMP, msz)
-				end
-			end)
-			x = x + gs
-		end
-		glPolygonOffset(0, 0)
-		glColor(1, 1, 1, 1)
-		glLineWidth(1)
-	end)
-	gridDLSize = gs
-	gridDirty = false
-end
-
-local function ensureBuildGridLoaded()
-	if WG.buildinggrid then
-		return
+	for k, v in pairs(fields) do
+		merged[k] = v
 	end
-	-- Building Grid GL4 is off by default. SendCommands works from any context;
-	-- widgetHandler:EnableWidget can be nil inside RmlUi click handlers.
-	Spring.SendCommands("luaui enablewidget Building Grid GL4")
+	if merged.linked and fields.cellZ and not fields.cellX then
+		merged.cellX = fields.cellZ
+	end
+	grid.g = SnapGrid.new(merged)
+	grid.slots[grid.slot] = grid.g
 end
 
 local function setGridOverlay(value)
 	gridOverlay = value and true or false
-	if gridOverlay then
-		ensureBuildGridLoaded()
-		gridDirty = true
-	end
 end
 
 local function setGridSnap(value)
 	gridSnap = value and true or false
-	if gridSnap then
-		ensureBuildGridLoaded()
-	end
 end
 
 local function setGridSnapSize(value)
-	gridSnapSize = max(16, min(128, floor(tonumber(value) or gridSnapSize)))
-	gridDirty = true
+	grid.set({ cellX = floor(tonumber(value) or grid.g.cellX) })
+end
+
+-- A def's footprint: its declared tile pitch, else its model box less the grid's overlap.
+-- Returns pitch x, pitch z and the skirt that reaches past the pitch on each side.
+function grid.assetSize(defName)
+	local def = defName and FeatureDefNames[defName]
+	if not def then
+		return nil
+	end
+	local cp = def.customParams or {}
+	local sx, sz = string.match(cp.tile_size or "", "^%s*([%d%.]+)%s*([%d%.]*)")
+	if tonumber(sx) then
+		return tonumber(sx), tonumber(sz) or tonumber(sx), (tonumber(cp.tile_overlap) or 0) * 0.5
+	end
+	local m = def.model
+	if m and m.maxx and m.minx and m.maxx > m.minx then
+		local overlap = grid.g.overlap
+		return max(1, m.maxx - m.minx - overlap), max(1, m.maxz - m.minz - overlap), overlap * 0.5
+	end
+	return nil
+end
+
+-- Steps a def covers on the live grid at this yaw (degrees, heading-wise).
+function grid.span(defName, yaw)
+	local px, pz = grid.assetSize(defName)
+	if not px then
+		return 1, 1
+	end
+	return SnapGrid.span(grid.g, px, pz, SnapGrid.quarterTurned(grid.g, yaw))
+end
+
+-- The brush turn in effect: on the grid's turn step while snapping with ALIGN on.
+function grid.rotation()
+	if gridSnap and grid.g.alignYaw and fp.mode ~= "remove" then
+		return (-SnapGrid.snapYaw(grid.g, -fp.rotation)) % 360
+	end
+	return fp.rotation
 end
 
 ----------------------------------------------------------------
 -- World mouse position
 ----------------------------------------------------------------
 local function getWorldMousePosition()
+	-- On a flat plane the cursor is where the mouse meets the plane, not the ground.
+	if gridSnap and grid.g.plane and fp.mode ~= "remove" then
+		local mx, my = GetMouseState()
+		local px, pz = WorldTool.mouseRayOnPlane(mx, my, grid.g.elevation + fp.heightOffset)
+		if px then
+			edgeFade = 1
+			return px, pz
+		end
+	end
 	-- Shared edge-extended cursor: keeps following the mouse slightly past the
 	-- map border, with fade < 1 once the footprint no longer touches the map.
 	local wx, wz, fade = WorldTool.cursor(fp.mode == "point" and 64 or fp.radius)
@@ -579,7 +552,7 @@ local function layoutParams()
 		-- Negated: Scatter turns positions and headings together the engine heading
 		-- way, which is the mirror of how the outline (and the remove brush) turn, so
 		-- this makes the whole stamp turn with the outline the user aims with.
-		rotation = -fp.rotation,
+		rotation = -grid.rotation(),
 		count = fp.featureCount,
 		distribution = fp.distribution,
 		rotRandom = fp.rotRandom,
@@ -703,22 +676,28 @@ local function layoutInsideMap(layout, centerX, centerZ, extraRotDeg)
 end
 
 -- Every placement the brush would make right now, across all symmetry copies.
-local function resolvePlacements(worldX, worldZ)
+-- `commit` is true when the result is about to be placed, not just previewed.
+local function resolvePlacements(worldX, worldZ, commit)
 	local params = layoutParams()
 	local layout = ensureLayout(params)
+	grid.blocked = false
 	if not layout or #layout == 0 then
 		return {}
 	end
 
 	local placements = {}
-	local positions = getSymmetricPositions(worldX, worldZ, fp.rotation)
+	local rot = grid.rotation()
+	local positions = getSymmetricPositions(worldX, worldZ, rot)
 	for i = 1, #positions do
 		local p = positions[i]
 		-- Each symmetry copy carries its own rotation. The layout was rotated
 		-- once by the base rotation, so hand resolve() only the difference, negated
 		-- like the base rotation in layoutParams.
-		local copyRot = fp.rotation - (p.rot or fp.rotation)
+		local copyRot = rot - (p.rot or rot)
 		local resolved = Scatter.resolve(layoutInsideMap(layout, p.x, p.z, copyRot), p.x, p.z, params, copyRot)
+		if gridSnap then
+			resolved = grid.apply(resolved, commit)
+		end
 		for j = 1, #resolved do
 			local r = resolved[j]
 			-- resolve returns fresh entries at ground height; the offset lifts or sinks them.
@@ -876,13 +855,14 @@ local function nextStrokeID()
 	return string.format("%d.%d", floor(os.clock() * 100) % 65536, strokeCounter)
 end
 
-local function sendPlacements(placements)
+local function sendPlacements(placements, strokeID)
 	if #placements == 0 then
 		return
 	end
 
-	-- One stamp is one undo step no matter how many messages it takes.
-	local strokeID = nextStrokeID()
+	-- One stamp is one undo step no matter how many messages it takes; a grid
+	-- drag passes its own id so the whole drag is one step.
+	strokeID = strokeID or nextStrokeID()
 	local batch = {}
 	local function flush()
 		if #batch > 0 then
@@ -917,7 +897,7 @@ local function placeAt(worldX, worldZ)
 	if #fp.selectedDefs == 0 then
 		return
 	end
-	sendPlacements(resolvePlacements(worldX, worldZ))
+	sendPlacements(resolvePlacements(worldX, worldZ, true), grid.stroke and grid.stroke.id)
 	-- Next stamp gets a fresh layout, or dragging would rubber-stamp one pattern.
 	rerollPreview()
 end
@@ -995,7 +975,7 @@ local BOX_MIN_PX = 4
 -- Remove mode is excluded on purpose: the erase brush is normally used with an
 -- empty library, so its left button must keep erasing.
 local function selectModeActive()
-	return fp.active and (fp.mode == "scatter" or fp.mode == "point") and #fp.selectedDefs == 0
+	return fp.active and (fp.mode == "scatter" or fp.mode == "point") and #fp.selectedDefs == 0 and not grid.edit
 end
 
 local function readFeatureTransform(featureID)
@@ -1335,9 +1315,9 @@ local function beginGizmoDrag(handle, mx, my)
 	---@type table<string, any>?
 	local tb = WG.TerraformBrush
 	local tbState = tb and tb.getState and tb.getState()
+	local gridTurn = gridSnap and grid.g.alignYaw and grid.g.yawStep > 0
 	Gizmo.setSnap({
-		grid = gridSnap and gridSnapSize or nil,
-		angleDeg = (tbState and tbState.angleSnap) and tbState.angleSnapStep or nil,
+		angleDeg = gridTurn and grid.g.yawStep or ((tbState and tbState.angleSnap) and tbState.angleSnapStep or nil),
 	})
 
 	syncGizmoGhosts(computeDragTargets(0, 0, 0, 0, 0, 0))
@@ -1349,6 +1329,9 @@ local function updateGizmoDrag(mx, my)
 		return nil, false
 	end
 	local dx, dy, dz, dPitch, dYaw, dRoll = Gizmo.updateDrag(mx, my)
+	if gridSnap then
+		dx, dy, dz = grid.snapDelta(dx, dy, dz)
+	end
 	local targets = computeDragTargets(dx, dy, dz, dPitch, dYaw, dRoll)
 	syncGizmoGhosts(targets)
 	Gizmo.setPivot(gz.pivotBase.x + dx, gz.pivotBase.y + dy, gz.pivotBase.z + dz)
@@ -1464,13 +1447,389 @@ local function selectAllInBox(x1, y1, x2, y2)
 end
 
 ----------------------------------------------------------------
+-- Placement grid: snapping, drags, picks
+----------------------------------------------------------------
+function grid.height(x, z)
+	if grid.g.plane then
+		return grid.g.elevation
+	end
+	return GetGroundHeight(x, z)
+end
+
+-- A feature of this def already sits on this spot.
+function grid.occupied(defName, x, z)
+	local ids = Spring.GetFeaturesInCylinder(x, z, 2)
+	for i = 1, (ids and #ids or 0) do
+		local def = FeatureDefs[GetFeatureDefID(ids[i]) or -1]
+		if def and def.name == defName then
+			local fx, _, fz = GetFeaturePosition(ids[i])
+			if fx and abs(fx - x) < 2 and abs(fz - z) < 2 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Puts resolved placements on the grid: spot, turn and height, one per cell.
+-- `commit` records the cells in the running drag so it never lays one twice.
+function grid.apply(list, commit)
+	local g = grid.g
+	local out, seen = {}, {}
+	local stroke = grid.stroke
+	local turns = 0
+	if g.alignYaw and g.randomTurns and g.yawStep > 0 then
+		turns = max(1, floor(360 / g.yawStep + 0.5))
+	end
+	for i = 1, #list do
+		local r = list[i]
+		local yaw = r.heading / 65536 * 360
+		if g.alignYaw then
+			yaw = SnapGrid.snapYaw(g, yaw)
+			if turns > 1 then
+				yaw = yaw + ((i * 7 + preview.seed) % turns) * g.yawStep
+			end
+			r.heading = floor((yaw % 360) / 360 * 65536 + 0.5) % 65536
+		end
+		local su, sv = grid.span(r.defName, yaw)
+		local x, z, u, v = SnapGrid.snap(g, r.x, r.z, su, sv)
+		local key = floor(u * 64 + 0.5) .. ":" .. floor(v * 64 + 0.5)
+		if seen[key] or (stroke and stroke.done[key]) or (g.oneEach and grid.occupied(r.defName, x, z)) then
+			grid.blocked = true
+		else
+			seen[key] = true
+			if commit and stroke then
+				stroke.done[key] = true
+			end
+			r.x, r.z, r.y = x, z, grid.height(x, z)
+			r.gu, r.gv, r.su, r.sv = u, v, su, sv
+			out[#out + 1] = r
+		end
+	end
+	return out
+end
+
+-- The box a Shift drag fills: one placement per cell of the drag's lattice, each
+-- rolled from its own cell so the preview is what lands.
+function grid.rectPlacements(stroke, limit)
+	local g = grid.g
+	local params = layoutParams()
+	local cells, cut = SnapGrid.rectCells(0, 0, stroke.i, stroke.j, limit)
+	local list = {}
+	if #params.defNames == 0 then
+		return list, false
+	end
+	local baseHeading = floor(params.rotation / 360 * 65536) % 65536
+	local spread = floor(params.rotRandom / 100 * 32768)
+	for k = 1, #cells do
+		local i, j = cells[k][1], cells[k][2]
+		local x, z = SnapGrid.toWorld(g, stroke.au + i * stroke.strideU, stroke.av + j * stroke.strideV)
+		if x >= 0 and x <= Game.mapSizeX and z >= 0 and z <= Game.mapSizeZ then
+			local rng = Scatter.newRng(((i % 2048) * 131 + (j % 2048) * 71 + preview.seed % 4096) % 65521)
+			local entry = {
+				defName = params.defNames[rng:int(1, #params.defNames)],
+				x = x,
+				y = 0,
+				z = z,
+				heading = (baseHeading + rng:int(-spread, spread)) % 65536,
+				pitch = 0,
+				roll = 0,
+			}
+			if params.scaleMin ~= 1 or params.scaleMax ~= 1 then
+				entry.scale = Scatter.rollScale(rng, params.scaleMin, params.scaleMax)
+			end
+			list[#list + 1] = entry
+		end
+	end
+	local held = grid.stroke
+	grid.stroke = nil
+	local out = grid.apply(applyScaleVariants(list), false)
+	grid.stroke = held
+	if fp.heightOffset ~= 0 then
+		for k = 1, #out do
+			out[k].y = out[k].y + fp.heightOffset
+		end
+	end
+	return out, cut
+end
+
+-- A press in point mode with the grid on: a drag lays one feature per cell along
+-- its path, and with Shift fills a box when the button comes up.
+function grid.beginStroke(x, z)
+	local _, _, _, shift = Spring.GetModKeyState()
+	local g = grid.g
+	local su, sv = grid.span(fp.selectedDefs[1], (-grid.rotation()) % 360)
+	local _, _, u, v = SnapGrid.snap(g, x, z, su, sv)
+	local step = SnapGrid.stepSize(g)
+	grid.stroke = {
+		id = nextStrokeID(),
+		done = {},
+		rect = shift and true or false,
+		au = u,
+		av = v,
+		strideU = su * step,
+		strideV = sv * step,
+		i = 0,
+		j = 0,
+	}
+	if not shift then
+		placeAt(SnapGrid.toWorld(g, u, v))
+	end
+end
+
+function grid.continueStroke(x, z)
+	local stroke = grid.stroke
+	if not stroke then
+		return
+	end
+	local g = grid.g
+	local u, v = SnapGrid.toGrid(g, x, z)
+	local _, _, i, j = SnapGrid.lattice(stroke.au, stroke.av, stroke.strideU, stroke.strideV, u, v)
+	if stroke.rect then
+		stroke.i, stroke.j = i, j
+		return
+	end
+	if i == stroke.i and j == stroke.j then
+		return
+	end
+	local cells = SnapGrid.lineCells(stroke.i, stroke.j, i, j)
+	for k = 2, #cells do
+		placeAt(SnapGrid.toWorld(g, stroke.au + cells[k][1] * stroke.strideU, stroke.av + cells[k][2] * stroke.strideV))
+	end
+	stroke.i, stroke.j = i, j
+end
+
+function grid.endStroke(cancel)
+	local stroke = grid.stroke
+	grid.stroke = nil
+	if not stroke or not stroke.rect or cancel then
+		return
+	end
+	local list, cut = grid.rectPlacements(stroke, grid.RECT_LIMIT)
+	sendPlacements(list, stroke.id)
+	rerollPreview()
+	if cut then
+		Echo("[Feature Placer] Box fill stopped at " .. grid.RECT_LIMIT .. " features")
+	end
+end
+
+-- A move delta that lands the first selected feature on the grid.
+function grid.snapDelta(dx, dy, dz)
+	local first = gz.selection[1]
+	local ref = first and gz.base[first]
+	if not ref then
+		return dx, dy, dz
+	end
+	local g = grid.g
+	if dx ~= 0 or dz ~= 0 then
+		local def = FeatureDefs[GetFeatureDefID(first) or -1]
+		local su, sv = grid.span(def and def.name, -ref.yaw * 180 / pi)
+		local sx, sz = SnapGrid.snap(g, ref.x + dx, ref.z + dz, su, sv)
+		dx, dz = sx - ref.x, sz - ref.z
+	end
+	if dy ~= 0 and g.levelStep > 0 then
+		dy = SnapGrid.snapHeight(g, ref.y + dy) - ref.y
+	end
+	return dx, dy, dz
+end
+
+-- The box the grid lights up under the cursor, from what the brush would place.
+function grid.highlight(placements, worldX, worldZ)
+	local g = grid.g
+	local step = SnapGrid.stepSize(g)
+	local stroke = grid.stroke
+	if stroke and stroke.rect then
+		local hu, hv = (abs(stroke.i) + 1) * stroke.strideU * 0.5, (abs(stroke.j) + 1) * stroke.strideV * 0.5
+		grid.hl = { stroke.au + stroke.i * stroke.strideU * 0.5, stroke.av + stroke.j * stroke.strideV * 0.5, hu, hv }
+		return
+	end
+	if fp.mode ~= "point" or #fp.selectedDefs == 0 then
+		grid.hl = nil
+		return
+	end
+	local p = placements[1]
+	if p and p.gu then
+		local _, _, skirt = grid.assetSize(p.defName)
+		skirt = skirt or 0
+		grid.hl = { p.gu, p.gv, p.su * step * 0.5, p.sv * step * 0.5, skirt / g.cellX, skirt / g.cellZ, false }
+	else
+		local _, _, u, v = SnapGrid.snap(g, worldX, worldZ)
+		grid.hl = { u, v, step * 0.5, step * 0.5, 0, 0, grid.blocked }
+	end
+end
+
+function grid.setSlot(n)
+	n = max(1, min(#grid.slots, floor(tonumber(n) or 1)))
+	grid.slot = n
+	grid.g = grid.slots[n]
+end
+
+-- Arms the next map click: "origin", "axis", "feature", "height", or nil to disarm.
+function grid.setPick(kind)
+	grid.pick = (kind == "origin" or kind == "axis" or kind == "feature" or kind == "height") and kind or nil
+	grid.axisFrom = nil
+end
+
+function grid.setEdit(on)
+	grid.edit = on and true or false
+	grid.drag = nil
+	Gizmo.endDrag()
+	if grid.edit then
+		clearSelection()
+	else
+		Gizmo.setHidden(nil)
+		recomputePivot()
+	end
+end
+
+-- Sizes the cell to the asset in hand, or to the selected feature.
+function grid.fit()
+	local name = fp.selectedDefs[1]
+	if not name and gz.selection[1] then
+		local def = FeatureDefs[GetFeatureDefID(gz.selection[1]) or -1]
+		name = def and def.name
+	end
+	local px, pz = grid.assetSize(name)
+	if not px then
+		return false
+	end
+	grid.set({ cellX = px, cellZ = pz, linked = abs(px - pz) < 0.5 })
+	return true
+end
+
+-- Takes a placed feature's spot, turn and size, so the grid continues its tiling.
+function grid.matchFeature(featureID, x, y, z)
+	local def = FeatureDefs[GetFeatureDefID(featureID) or -1]
+	-- From the direction: the engine's heading read-back is a quarter of a degree coarse.
+	local dx, _, dz = Spring.GetFeatureDirection(featureID)
+	local rot = dx and floor(atan2(dx, dz) * 180 / pi * 100 + 0.5) / 100 or 0
+	local fields = { ox = x, oz = z, rot = rot }
+	local px, pz = grid.assetSize(def and def.name)
+	if px then
+		fields.cellX, fields.cellZ, fields.linked = px, pz, abs(px - pz) < 0.5
+	end
+	if grid.g.plane then
+		fields.elevation = y
+	end
+	grid.set(fields)
+	-- The feature sits in a cell, so the origin is that cell's corner.
+	if grid.g.target == "center" then
+		local cx, cz = SnapGrid.toWorld(grid.g, -0.5, -0.5)
+		grid.set({ ox = cx, oz = cz })
+	end
+end
+
+-- Mouse presses the grid takes before the brush: armed picks and its own gizmo.
+function grid.mousePress(mx, my, button)
+	if button == 3 and grid.pick then
+		grid.setPick(nil)
+		return true
+	end
+	if button ~= 1 then
+		return false
+	end
+	if grid.pick then
+		local kind, hit = TraceScreenRay(mx, my)
+		local x, y, z, featureID
+		if kind == "feature" then
+			featureID = hit
+			x, y, z = GetFeaturePosition(featureID)
+		else
+			local _, pos = TraceScreenRay(mx, my, true)
+			if pos then
+				x, y, z = pos[1], pos[2], pos[3]
+			end
+		end
+		if not x then
+			return true
+		end
+		if grid.pick == "origin" then
+			grid.set({ ox = x, oz = z })
+			grid.setPick(nil)
+		elseif grid.pick == "height" then
+			grid.set({ elevation = floor(y + 0.5), plane = true })
+			grid.setPick(nil)
+		elseif grid.pick == "feature" then
+			if featureID then
+				grid.matchFeature(featureID, x, y, z)
+				grid.setPick(nil)
+			end
+		else
+			grid.axisFrom = { x, z }
+		end
+		return true
+	end
+	if grid.edit then
+		local handle = Gizmo.hitTest(mx, my)
+		if handle and Gizmo.beginDrag(handle, mx, my) then
+			local g = grid.g
+			---@type table<string, any>?
+			local tb = WG.TerraformBrush
+			local tbState = tb and tb.getState and tb.getState()
+			Gizmo.setSnap({ angleDeg = (tbState and tbState.angleSnap) and tbState.angleSnapStep or nil })
+			grid.drag = { ox = g.ox, oz = g.oz, rot = g.rot, elevation = g.elevation, y = grid.height(g.ox, g.oz) }
+			return true
+		end
+	end
+	return false
+end
+
+-- Runs the grid's own drags; true while one holds the mouse.
+function grid.update()
+	local mx, my, left = GetMouseState()
+	if grid.axisFrom then
+		local _, pos = TraceScreenRay(mx, my, true)
+		if pos then
+			local ox, oz, rot = SnapGrid.fromAxis(grid.axisFrom[1], grid.axisFrom[2], pos[1], pos[3])
+			grid.set({ ox = ox, oz = oz, rot = rot and floor(rot * 10 + 0.5) / 10 or grid.g.rot })
+		end
+		if not left then
+			grid.setPick(nil)
+		end
+		return true
+	end
+	local d = grid.drag
+	if d then
+		local dx, dy, dz, _, dYaw = Gizmo.updateDrag(mx, my)
+		grid.set({
+			ox = d.ox + dx,
+			oz = d.oz + dz,
+			elevation = d.elevation + dy,
+			rot = floor((d.rot - dYaw * 180 / pi) * 10 + 0.5) / 10,
+		})
+		Gizmo.setPivot(d.ox + dx, d.y + dy, d.oz + dz)
+		if not left then
+			Gizmo.endDrag()
+			grid.drag = nil
+		end
+		return true
+	end
+	if grid.edit then
+		local g = grid.g
+		Gizmo.setHidden(g.plane and { rx = true, rz = true } or { rx = true, rz = true, ty = true })
+		Gizmo.setPivot(g.ox, grid.height(g.ox, g.oz), g.oz)
+		Gizmo.setObjectRadius(0)
+		gz.hovered = Gizmo.hitTest(mx, my)
+	end
+	return false
+end
+
+function grid.shown()
+	return gridOverlay or grid.windowOpen or (fp.active and (gridSnap or grid.pick ~= nil or grid.edit))
+end
+
+----------------------------------------------------------------
 -- Activation / Mode management
 ----------------------------------------------------------------
 local function deactivate()
 	fp.active = false
 	fp.mode = nil
 	fp.dragging = false
-	hideBuildGrid()
+	grid.endStroke(true)
+	grid.setPick(nil)
+	if grid.edit then
+		grid.setEdit(false)
+	end
 	clearGhosts()
 	clearSelection()
 	return true
@@ -1917,7 +2276,12 @@ local function getState()
 		redoCount = fp.redoCount,
 		gridOverlay = gridOverlay,
 		gridSnap = gridSnap,
-		gridSnapSize = gridSnapSize,
+		gridSnapSize = grid.g.cellX,
+		grid = grid.g,
+		gridSlot = grid.slot,
+		gridPick = grid.pick,
+		gridEdit = grid.edit,
+		gridReady = grid.ready,
 		-- selectMode tells the panel whether a map click picks or places.
 		selectMode = selectModeActive(),
 		selectionCount = #gz.selection,
@@ -2016,6 +2380,10 @@ function widget:MousePress(mx, my, button)
 		return false
 	end
 
+	if (grid.pick or grid.edit) and grid.mousePress(mx, my, button) then
+		return true
+	end
+
 	-- Empty mouse: the left button selects and moves what is already on the map.
 	if button == 1 and selectModeActive() then
 		if #gz.selection > 0 then
@@ -2048,7 +2416,8 @@ function widget:MousePress(mx, my, button)
 		if not worldX then
 			return false
 		end
-		if gridSnap then
+		-- Point mode snaps per footprint when it resolves; the brushes snap their centre.
+		if gridSnap and fp.mode ~= "point" then
 			worldX, worldZ = snapToGrid(worldX, worldZ)
 		end
 
@@ -2058,6 +2427,8 @@ function widget:MousePress(mx, my, button)
 		-- First stamp on press; Update repeats it at the cadence while held.
 		if fp.mode == "remove" then
 			sendRemoveMessage(worldX, worldZ)
+		elseif gridSnap and fp.mode == "point" and #fp.selectedDefs > 0 then
+			grid.beginStroke(worldX, worldZ)
 		else
 			placeAt(worldX, worldZ)
 		end
@@ -2077,6 +2448,9 @@ function widget:MousePress(mx, my, button)
 end
 
 function widget:MouseMove(mx, my, dx, dy, button)
+	if grid.drag or grid.axisFrom then
+		return true
+	end
 	if gz.dragging then
 		updateGizmoDrag(mx, my)
 		return true
@@ -2089,6 +2463,10 @@ function widget:MouseMove(mx, my, dx, dy, button)
 end
 
 function widget:MouseRelease(mx, my, button)
+	if button == 1 and (grid.drag or grid.axisFrom) then
+		grid.update()
+		return true
+	end
 	if button == 1 and gz.dragging then
 		endGizmoDrag(mx, my)
 		return true
@@ -2117,6 +2495,7 @@ function widget:MouseRelease(mx, my, button)
 
 	if (button == 1 or button == 3) and fp.dragging then
 		fp.dragging = false
+		grid.endStroke(button == 3)
 		return true
 	end
 	return false
@@ -2152,14 +2531,19 @@ function widget:MouseWheel(up, value)
 		if tbs and tbs.angleSnap and (tbs.angleSnapStep or 0) > 0 then
 			step = tbs.angleSnapStep
 		end
+		if gridSnap and grid.g.alignYaw and grid.g.yawStep > 0 then
+			step = grid.g.yawStep
+		end
 		local dir = up and 1 or -1
 		fp.rotation = ((fp.rotation + dir * step) % 360 + 360) % 360
 		return true
 	end
 
 	if shift and ctrl then
-		-- Ctrl+Shift+Scroll = HEIGHT OFFSET of the next placements, 4 elmos a notch
-		fp.heightOffset = max(-500, min(500, fp.heightOffset + (up and 4 or -4)))
+		-- Ctrl+Shift+Scroll = HEIGHT OFFSET of the next placements, 4 elmos a notch,
+		-- or one of the grid's levels
+		local notch = (gridSnap and grid.g.levelStep > 0) and grid.g.levelStep or 4
+		fp.heightOffset = max(-500, min(500, fp.heightOffset + (up and notch or -notch)))
 		return true
 	end
 
@@ -2233,10 +2617,15 @@ function widget:Update(dt)
 
 	tickSettle()
 
+	if grid.update() then
+		return
+	end
+
+	-- While the gizmo holds the grid, grid.update keeps the hovered handle.
 	if selectModeActive() and not gz.dragging and #gz.selection > 0 then
 		local mx, my = GetMouseState()
 		gz.hovered = Gizmo.hitTest(mx, my)
-	else
+	elseif not grid.edit then
 		gz.hovered = nil
 	end
 
@@ -2259,6 +2648,16 @@ function widget:Update(dt)
 	local _, _, leftPressed = GetMouseState()
 	if not leftPressed then
 		fp.dragging = false
+		grid.endStroke()
+		return
+	end
+
+	-- A grid drag lays cells as the cursor enters them, not on the clock.
+	if grid.stroke then
+		local strokeX, strokeZ = getWorldMousePosition()
+		if strokeX then
+			grid.continueStroke(strokeX, strokeZ)
+		end
 		return
 	end
 
@@ -2274,7 +2673,7 @@ function widget:Update(dt)
 	if not worldX then
 		return
 	end
-	if gridSnap then
+	if gridSnap and fp.mode ~= "point" then
 		worldX, worldZ = snapToGrid(worldX, worldZ)
 	end
 
@@ -2312,25 +2711,23 @@ end
 ----------------------------------------------------------------
 -- DrawWorld: brush outline
 ----------------------------------------------------------------
-function widget:DrawWorld()
-	-- Full-map grid overlay, drawn even while the tool is inactive.
-	if gridOverlay then
-		if (not gridDL) or gridDLSize ~= gridSnapSize or gridDirty then
-			buildFullMapGrid()
-		end
-		if gridDL then
-			glCallList(gridDL)
-		end
+-- The grid goes under units and features, which draw after this and cover it.
+function widget:DrawWorldPreUnit()
+	if grid.ready and grid.shown() then
+		GridDraw.draw(grid.g, (fp.active and gridSnap) and grid.hl or nil)
 	end
+end
 
+function widget:DrawWorld()
 	if not fp.active or not fp.mode then
-		hideBuildGrid()
 		clearGhosts()
 		return
 	end
 
 	-- Drawn before the cursor check, so they stay up while the cursor is over the panel.
-	if #gz.selection > 0 then
+	if grid.edit then
+		Gizmo.draw(gz.hovered)
+	elseif #gz.selection > 0 then
 		drawSelectionMarkers()
 		Gizmo.draw(gz.hovered)
 	end
@@ -2347,25 +2744,35 @@ function widget:DrawWorld()
 	end
 	if not worldX then
 		clearGhosts()
+		grid.hl = nil
 		return
 	end
 
-	-- Grid snap + visual
-	if gridSnap then
+	if gridSnap and fp.mode ~= "point" then
 		worldX, worldZ = snapToGrid(worldX, worldZ)
-		showBuildGrid()
-	elseif gridOverlay then
-		showBuildGrid()
-	else
-		hideBuildGrid()
 	end
 
 	-- Ghosts of the exact features about to be placed; remove mode tints what
 	-- the brush would destroy instead.
+	local rot = grid.rotation()
 	if fp.mode == "remove" then
 		syncGhosts(collectRemovalTargets(worldX, worldZ))
+		grid.hl = nil
 	else
-		syncGhosts(resolvePlacements(worldX, worldZ))
+		local placements
+		if grid.stroke and grid.stroke.rect then
+			placements = grid.rectPlacements(grid.stroke, PREVIEW_GHOST_CAP)
+		else
+			placements = resolvePlacements(worldX, worldZ)
+		end
+		syncGhosts(placements)
+		if gridSnap then
+			grid.highlight(placements, worldX, worldZ)
+			-- The crosshair follows the snapped spot.
+			if fp.mode == "point" and placements[1] and placements[1].gu then
+				worldX, worldZ = placements[1].x, placements[1].z
+			end
+		end
 	end
 
 	if fp.mode == "scatter" then
@@ -2379,7 +2786,7 @@ function widget:DrawWorld()
 	glLineWidth(2)
 
 	if fp.mode == "point" then
-		local cy = GetGroundHeight(worldX, worldZ) + 4
+		local cy = ((gridSnap and grid.g.plane) and grid.g.elevation or GetGroundHeight(worldX, worldZ)) + 4
 		local s = 12
 		glBeginEnd(GL.LINES, function()
 			glVertex(worldX - s, cy, worldZ)
@@ -2388,7 +2795,7 @@ function widget:DrawWorld()
 			glVertex(worldX, cy, worldZ + s)
 		end)
 	else
-		WorldTool.drawShape(fp.shape, worldX, worldZ, fp.radius, fp.rotation, 1, 4, 1, CIRCLE_SEGMENTS)
+		WorldTool.drawShape(fp.shape, worldX, worldZ, fp.radius, rot, 1, 4, 1, CIRCLE_SEGMENTS)
 
 		-- Smart filter overlay: show valid/rejected terrain areas. Not in REMOVE, which
 		-- ignores the filters (UNITS hides it there too).
@@ -2412,7 +2819,7 @@ function widget:DrawWorld()
 	end
 
 	-- Symmetry ghost cursors
-	local positions = getSymmetricPositions(worldX, worldZ, fp.rotation)
+	local positions = getSymmetricPositions(worldX, worldZ, rot)
 	if #positions > 1 then
 		for i = 2, #positions do
 			local p = positions[i]
@@ -2488,6 +2895,7 @@ function widget:Initialize()
 		-- Placement still works without it; only the transform gizmo is lost.
 		Echo("[Feature Placer] Gizmo unavailable (GL4 init failed); selection editing disabled")
 	end
+	grid.ready = GridDraw.init()
 
 	-- Expose API
 	WG.FeaturePlacer = {
@@ -2530,6 +2938,25 @@ function widget:Initialize()
 		setGridOverlay = setGridOverlay,
 		setGridSnap = setGridSnap,
 		setGridSnapSize = setGridSnapSize,
+		grid = {
+			set = grid.set,
+			setSlot = grid.setSlot,
+			setPick = grid.setPick,
+			setEdit = grid.setEdit,
+			fit = grid.fit,
+			setWindowOpen = function(open)
+				grid.windowOpen = open and true or false
+			end,
+			reset = function()
+				grid.slots[grid.slot] = SnapGrid.new()
+				grid.g = grid.slots[grid.slot]
+			end,
+			-- Same lines, origin moved by whole cells to the middle of the map.
+			recentre = function()
+				local x, z = SnapGrid.recentre(grid.g, Game.mapSizeX * 0.5, Game.mapSizeZ * 0.5)
+				grid.set({ ox = x, oz = z })
+			end,
+		},
 		reroll = rerollPreview,
 		requestFeatureData = requestFeatureData,
 		clearSelection = clearSelection,
@@ -2554,15 +2981,31 @@ function widget:Initialize()
 	registerGlobalChecked("terraform_feature_save_end", handleSaveEnd)
 end
 
+-- Grids are kept per map: an origin means nothing on another one.
+function widget:GetConfigData()
+	grid.saved[Game.mapName or "?"] = { slot = grid.slot, slots = grid.slots }
+	return { grids = grid.saved }
+end
+
+function widget:SetConfigData(data)
+	if type(data) ~= "table" or type(data.grids) ~= "table" then
+		return
+	end
+	grid.saved = data.grids
+	local mine = grid.saved[Game.mapName or "?"]
+	if type(mine) == "table" and type(mine.slots) == "table" then
+		for i = 1, #grid.slots do
+			grid.slots[i] = SnapGrid.new(mine.slots[i])
+		end
+		grid.setSlot(mine.slot)
+	end
+end
+
 function widget:Shutdown()
-	hideBuildGrid()
 	clearGhosts()
 	clearSelection()
 	Gizmo.shutdown()
-	if gridDL then
-		glDeleteList(gridDL)
-		gridDL = nil
-	end
+	GridDraw.shutdown()
 	WG.FeaturePlacer = nil
 	widgetHandler:DeregisterGlobal("terraform_feature_history")
 	widgetHandler:DeregisterGlobal("terraform_feature_save_begin")

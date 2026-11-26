@@ -4952,6 +4952,92 @@ margin-top: 3dp;
 .surf-tile-tag.surf-tag-c7 { background-color: #fbbf24dd; }
 
 
+/* === GRID window (FEATURES: the placement grid) === */
+.tf-grid-window {
+	width: 330dp;
+}
+.tf-grid-label {
+	flex: 0 0 62dp;
+}
+/* A row of chips that share the width, like one segmented control. */
+.tf-grid-seg {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 3dp;
+	margin-bottom: 4dp;
+}
+.tf-grid-seg .tf-overlay-chip {
+	flex: 1;
+	min-width: 0;
+	padding: 3dp 2dp;
+}
+.tf-grid-seg .tf-overlay-chip-label {
+	text-align: center;
+}
+.tf-grid-seg .tf-grid-chip-fixed {
+	flex: 0 0 30dp;
+}
+.tf-grid-gap {
+	flex: 0 0 10dp;
+}
+.tf-grid-readout {
+	font-size: 1.05rem;
+	color: #9ca3af;
+	margin-right: 8dp;
+}
+/* What the next map click will do, while a pick is armed. */
+.tf-grid-status {
+	padding: 3dp 8dp;
+	margin-bottom: 4dp;
+	border-radius: 5dp;
+	border: 1dp #40e0c0;
+	background-color: #0d2c24;
+	color: #a2f2e2;
+	font-size: 1.0rem;
+}
+/* The dial: a small copy of the grid, turned as the grid is. Red and blue are its two axes,
+   the colours they have on the map. */
+.tf-grid-dial {
+	flex: 0 0 56dp;
+	width: 56dp;
+	height: 56dp;
+	position: relative;
+	border-radius: 28dp;
+	border: 1dp #3e3e4a;
+	background-color: #161620;
+	cursor: pointer;
+}
+.tf-grid-dial:hover {
+	border-color: #40e0c0;
+}
+.tf-grid-dial-face {
+	position: absolute;
+	left: 13dp;
+	top: 13dp;
+	width: 30dp;
+	height: 30dp;
+	border: 1dp #9ca3af;
+}
+.tf-grid-dial-bar {
+	position: absolute;
+}
+.tf-grid-dial-bar-u {
+	left: 0dp;
+	top: 14dp;
+	width: 30dp;
+	height: 2dp;
+	background-color: #ff5a5a;
+}
+.tf-grid-dial-bar-v {
+	left: 14dp;
+	top: 0dp;
+	width: 2dp;
+	height: 30dp;
+	background-color: #6699ff;
+}
+
+
 /* === HARD SURFACES section (LAYERS tool) === */
 .tf-surf-ch-btn {
 	height: 32dp;

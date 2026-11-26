@@ -3184,6 +3184,9 @@
 			<div id="btn-fp-grid-overlay" class="tf-overlay-chip" data-class-active="fpGridOverlay" data-event-mousedown="onFpToggleGridOverlay()">
 				<div class="tf-overlay-chip-label">Grid</div>
 			</div>
+			<div id="btn-fp-grid-open-display" class="tf-overlay-chip tf-imgov-cfg" data-class-active="gridWindowVisible">
+				<img class="tf-icon-xs" src="/luaui/images/terraform_brush/settings.png" />
+			</div>
 			<div class="tf-overlay-chip" data-class-active="fpHeightColormap" data-event-mousedown="onFpToggleHeightMap()">
 				<div class="tf-overlay-chip-label">Height Map</div>
 			</div>
@@ -3213,6 +3216,9 @@
 			<div id="btn-fp-grid-snap" class="tf-overlay-chip" data-class-active="fpGridSnap" data-event-mousedown="onFpToggleGridSnap()">
 				<div class="tf-overlay-chip-label" style="text-align: center;">Grid Snap</div>
 			</div>
+			<div id="btn-fp-grid-open" class="tf-overlay-chip tf-imgov-cfg" data-class-active="gridWindowVisible">
+				<img class="tf-icon-xs" src="/luaui/images/terraform_brush/settings.png" />
+			</div>
 			<div class="tf-overlay-chip" data-class-active="fpMeasureActive" data-event-mousedown="onFpToggleMeasure()">
 				<div class="tf-overlay-chip-label" style="text-align: center;">Measure</div>
 			</div>
@@ -3229,7 +3235,7 @@
 				<div id="fp-btn-snap-size-down" class="tf-sm-btn" data-event-mousedown="onFpSnapSizeDown()">
 					<img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" />
 				</div>
-				<input type="range" id="fp-slider-grid-snap-size" class="tf-slider" min="16" max="128" step="1" value="48" data-event-change="onFpSnapSizeChange()" />
+				<input type="range" id="fp-slider-grid-snap-size" class="tf-slider" min="4" max="512" step="4" value="64" data-event-change="onFpSnapSizeChange()" />
 				<div id="fp-btn-snap-size-up" class="tf-sm-btn" data-event-mousedown="onFpSnapSizeUp()">
 					<img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" />
 				</div>
@@ -9337,6 +9343,201 @@
 		</div>
 		</div><!-- /tf-panel-body -->
 	</div><!-- /tf-env-scenery-root -->
+
+	<!-- ============ GRID (floating window) ============ -->
+	<div id="tf-grid-root" class="tf-env-float-window tf-grid-window widget-shadow rounded-md bg-darkest p-2-5" data-if="gridWindowVisible" style="left: 20vw; top: 10vh;">
+		<div class="flex flex-row justify-between items-center mb-2">
+			<div id="tf-grid-handle" class="tf-drag-handle text-xl font-bold text-light text-outline-darker" style="flex: 1;">Grid</div>
+			<div id="grid-readout" class="tf-grid-readout">64</div>
+			<div id="btn-grid-close" class="tf-header-btn tf-quit-btn"><img class="tf-icon-sm" src="/luaui/images/terraform_brush/close.png" /></div>
+		</div>
+		<div class="tf-panel-body">
+		<div class="tf-grid-seg">
+			<div id="btn-grid-show" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Show</div></div>
+			<div id="btn-grid-snap" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Snap</div></div>
+			<div class="tf-grid-gap"></div>
+			<div id="btn-grid-slot-1" class="tf-overlay-chip tf-grid-chip-fixed"><div class="tf-overlay-chip-label">A</div></div>
+			<div id="btn-grid-slot-2" class="tf-overlay-chip tf-grid-chip-fixed"><div class="tf-overlay-chip-label">B</div></div>
+			<div id="btn-grid-slot-3" class="tf-overlay-chip tf-grid-chip-fixed"><div class="tf-overlay-chip-label">C</div></div>
+			<div id="btn-grid-slot-4" class="tf-overlay-chip tf-grid-chip-fixed"><div class="tf-overlay-chip-label">D</div></div>
+		</div>
+		<div id="grid-pick-status" class="tf-grid-status hidden">Click the map</div>
+
+		<div class="tf-section-frame">
+			<div class="tf-section-title-row">
+				<div class="tf-collapsible-title">CELL</div>
+			</div>
+		<div class="flex flex-row gap-1 items-center mb-1">
+			<div class="text-sm text-keybind tf-grid-label">size</div>
+			<div id="btn-grid-cell-down" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+			<input type="range" id="slider-grid-cell" class="tf-slider" min="4" max="1024" step="4" value="64" />
+			<div id="btn-grid-cell-up" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+			<input type="text" id="slider-grid-cell-numbox" class="tf-slider-numbox" value="64" />
+		</div>
+		<div id="grid-cellz-row" class="hidden">
+		<div class="flex flex-row gap-1 items-center mb-1">
+			<div class="text-sm text-keybind tf-grid-label">depth</div>
+			<div id="btn-grid-cellz-down" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+			<input type="range" id="slider-grid-cellz" class="tf-slider" min="4" max="1024" step="4" value="64" />
+			<div id="btn-grid-cellz-up" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+			<input type="text" id="slider-grid-cellz-numbox" class="tf-slider-numbox" value="64" />
+		</div>
+		</div>
+		<div class="tf-grid-seg">
+			<div id="btn-grid-cell-half" class="tf-overlay-chip"><div class="tf-overlay-chip-label">/ 2</div></div>
+			<div id="btn-grid-cell-16" class="tf-overlay-chip"><div class="tf-overlay-chip-label">16</div></div>
+			<div id="btn-grid-cell-32" class="tf-overlay-chip"><div class="tf-overlay-chip-label">32</div></div>
+			<div id="btn-grid-cell-64" class="tf-overlay-chip"><div class="tf-overlay-chip-label">64</div></div>
+			<div id="btn-grid-cell-128" class="tf-overlay-chip"><div class="tf-overlay-chip-label">128</div></div>
+			<div id="btn-grid-cell-256" class="tf-overlay-chip"><div class="tf-overlay-chip-label">256</div></div>
+			<div id="btn-grid-cell-512" class="tf-overlay-chip"><div class="tf-overlay-chip-label">512</div></div>
+			<div id="btn-grid-cell-double" class="tf-overlay-chip"><div class="tf-overlay-chip-label">x 2</div></div>
+		</div>
+		<div class="tf-grid-seg">
+			<div id="btn-grid-linked" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Square Cells</div></div>
+			<div id="btn-grid-fit" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Fit To Asset</div></div>
+		</div>
+		<div class="flex flex-row gap-1 items-center mb-1">
+			<div class="text-sm text-keybind tf-grid-label">overlap</div>
+			<div id="btn-grid-overlap-down" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+			<input type="range" id="slider-grid-overlap" class="tf-slider" min="0" max="64" step="1" value="0" />
+			<div id="btn-grid-overlap-up" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+			<input type="text" id="slider-grid-overlap-numbox" class="tf-slider-numbox" value="0" />
+		</div>
+		</div>
+
+		<div class="tf-section-frame">
+			<div class="tf-section-title-row">
+				<div class="tf-collapsible-title">LINES</div>
+			</div>
+		<div class="tf-grid-seg">
+			<div class="text-sm text-keybind tf-grid-label">middle</div>
+			<div id="btn-grid-sub-1" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Off</div></div>
+			<div id="btn-grid-sub-2" class="tf-overlay-chip"><div class="tf-overlay-chip-label">2</div></div>
+			<div id="btn-grid-sub-3" class="tf-overlay-chip"><div class="tf-overlay-chip-label">3</div></div>
+			<div id="btn-grid-sub-4" class="tf-overlay-chip"><div class="tf-overlay-chip-label">4</div></div>
+			<div id="btn-grid-sub-8" class="tf-overlay-chip"><div class="tf-overlay-chip-label">8</div></div>
+		</div>
+		<div class="tf-grid-seg">
+			<div class="text-sm text-keybind tf-grid-label">blocks</div>
+			<div id="btn-grid-major-1" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Off</div></div>
+			<div id="btn-grid-major-2" class="tf-overlay-chip"><div class="tf-overlay-chip-label">2</div></div>
+			<div id="btn-grid-major-4" class="tf-overlay-chip"><div class="tf-overlay-chip-label">4</div></div>
+			<div id="btn-grid-major-5" class="tf-overlay-chip"><div class="tf-overlay-chip-label">5</div></div>
+			<div id="btn-grid-major-8" class="tf-overlay-chip"><div class="tf-overlay-chip-label">8</div></div>
+			<div id="btn-grid-major-10" class="tf-overlay-chip"><div class="tf-overlay-chip-label">10</div></div>
+		</div>
+		<div class="flex flex-row gap-1 items-center mb-1">
+			<div class="text-sm text-keybind tf-grid-label">opacity</div>
+			<div id="btn-grid-opacity-down" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+			<input type="range" id="slider-grid-opacity" class="tf-slider" min="5" max="100" step="1" value="60" />
+			<div id="btn-grid-opacity-up" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+			<input type="text" id="slider-grid-opacity-numbox" class="tf-slider-numbox" value="60" />
+		</div>
+		</div>
+
+		<div class="tf-section-frame">
+			<div class="tf-section-title-row">
+				<div class="tf-collapsible-title">ROTATION</div>
+			</div>
+		<div class="flex flex-row gap-2 items-center mb-1">
+			<div id="grid-dial" class="tf-grid-dial">
+				<div id="grid-dial-face" class="tf-grid-dial-face">
+					<div class="tf-grid-dial-bar tf-grid-dial-bar-u"></div>
+					<div class="tf-grid-dial-bar tf-grid-dial-bar-v"></div>
+				</div>
+			</div>
+			<div style="flex: 1;">
+				<div class="flex flex-row gap-1 items-center mb-1">
+					<div id="btn-grid-rot-down" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+					<input type="range" id="slider-grid-rot" class="tf-slider" min="0" max="359" step="1" value="0" />
+					<div id="btn-grid-rot-up" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+					<input type="text" id="slider-grid-rot-numbox" class="tf-slider-numbox" value="0" />
+				</div>
+				<div class="tf-grid-seg">
+					<div id="btn-grid-turn-m90" class="tf-overlay-chip"><div class="tf-overlay-chip-label">-90</div></div>
+					<div id="btn-grid-turn-m15" class="tf-overlay-chip"><div class="tf-overlay-chip-label">-15</div></div>
+					<div id="btn-grid-turn-0" class="tf-overlay-chip"><div class="tf-overlay-chip-label">0</div></div>
+					<div id="btn-grid-turn-p15" class="tf-overlay-chip"><div class="tf-overlay-chip-label">+15</div></div>
+					<div id="btn-grid-turn-p90" class="tf-overlay-chip"><div class="tf-overlay-chip-label">+90</div></div>
+				</div>
+			</div>
+		</div>
+		</div>
+
+		<div class="tf-section-frame">
+			<div class="tf-section-title-row">
+				<div class="tf-collapsible-title">ORIGIN</div>
+			</div>
+		<div class="tf-grid-seg">
+			<div id="btn-grid-pick-origin" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Pick Point</div></div>
+			<div id="btn-grid-pick-axis" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Draw Axis</div></div>
+			<div id="btn-grid-pick-feature" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Match Feature</div></div>
+		</div>
+		<div class="tf-grid-seg">
+			<div id="btn-grid-edit" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Move On Map</div></div>
+			<div id="btn-grid-recentre" class="tf-overlay-chip"><div class="tf-overlay-chip-label">To Map Centre</div></div>
+			<div id="btn-grid-reset" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Reset</div></div>
+		</div>
+		</div>
+
+		<div class="tf-section-frame">
+			<div class="tf-section-title-row">
+				<div class="tf-collapsible-title">SNAP TO</div>
+			</div>
+		<div class="tf-grid-seg">
+			<div id="btn-grid-target-center" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Cells</div></div>
+			<div id="btn-grid-target-corner" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Corners</div></div>
+			<div id="btn-grid-target-edge" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Edges</div></div>
+			<div id="btn-grid-target-all" class="tf-overlay-chip"><div class="tf-overlay-chip-label">All</div></div>
+		</div>
+		<div class="tf-grid-seg">
+			<div class="text-sm text-keybind tf-grid-label">step</div>
+			<div id="btn-grid-step-block" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Block</div></div>
+			<div id="btn-grid-step-cell" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Cell</div></div>
+			<div id="btn-grid-step-sub" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Middle</div></div>
+		</div>
+		<div class="tf-grid-seg">
+			<div id="btn-grid-align" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Turn With Grid</div></div>
+			<div id="btn-grid-yaw-90" class="tf-overlay-chip tf-grid-chip-fixed"><div class="tf-overlay-chip-label">90</div></div>
+			<div id="btn-grid-yaw-45" class="tf-overlay-chip tf-grid-chip-fixed"><div class="tf-overlay-chip-label">45</div></div>
+			<div id="btn-grid-yaw-30" class="tf-overlay-chip tf-grid-chip-fixed"><div class="tf-overlay-chip-label">30</div></div>
+			<div id="btn-grid-yaw-15" class="tf-overlay-chip tf-grid-chip-fixed"><div class="tf-overlay-chip-label">15</div></div>
+		</div>
+		<div class="tf-grid-seg">
+			<div id="btn-grid-turns" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Random Turns</div></div>
+			<div id="btn-grid-one" class="tf-overlay-chip"><div class="tf-overlay-chip-label">One Per Cell</div></div>
+		</div>
+		</div>
+
+		<div class="tf-section-frame">
+			<div class="tf-section-title-row">
+				<div class="tf-collapsible-title">HEIGHT</div>
+			</div>
+		<div class="tf-grid-seg">
+			<div id="btn-grid-plane-off" class="tf-overlay-chip"><div class="tf-overlay-chip-label">On The Ground</div></div>
+			<div id="btn-grid-plane-on" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Flat Plane</div></div>
+			<div id="btn-grid-pick-height" class="tf-overlay-chip"><div class="tf-overlay-chip-label">Pick Height</div></div>
+		</div>
+		<div id="grid-plane-controls" class="hidden">
+		<div class="flex flex-row gap-1 items-center mb-1">
+			<div class="text-sm text-keybind tf-grid-label">height</div>
+			<div id="btn-grid-elev-down" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+			<input type="range" id="slider-grid-elev" class="tf-slider" min="-500" max="3000" step="1" value="0" />
+			<div id="btn-grid-elev-up" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+			<input type="text" id="slider-grid-elev-numbox" class="tf-slider-numbox" value="0" />
+		</div>
+		</div>
+		<div class="flex flex-row gap-1 items-center mb-1">
+			<div class="text-sm text-keybind tf-grid-label">level step</div>
+			<div id="btn-grid-level-down" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+			<input type="range" id="slider-grid-level" class="tf-slider" min="0" max="512" step="4" value="0" />
+			<div id="btn-grid-level-up" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+			<input type="text" id="slider-grid-level-numbox" class="tf-slider-numbox" value="0" />
+		</div>
+		</div>
+		</div><!-- /tf-panel-body -->
+	</div><!-- /tf-grid-root -->
 
 	<!-- ============ BLOCKOUT (floating window) ============ -->
 	<div id="tf-env-blockout-root" class="tf-env-float-window widget-shadow rounded-md bg-darkest p-2-5" data-if="envBlockoutVisible" style="left: 44vw; top: 30vh;">

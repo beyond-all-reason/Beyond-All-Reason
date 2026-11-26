@@ -378,7 +378,69 @@ Most scaled features come out small with a few large, like a natural stand. Tilt
 
 A gizmo on the selection moves it (arrows and the centre handle) and turns it (rings). Grid Snap limits the move and the Protractor limits the turn. SELECTION also has Select Visible, Clear and Delete buttons.
 
+**The placement grid.** FEATURES has a grid of its own, for laying out cities, bases and tile kits. The gear beside **Grid** (DISPLAY) and **Grid Snap** (INSTRUMENTS) opens the Grid window.
+
+| Section | What it sets |
+|---|---|
+| Show, Snap, A B C D | Show draws the grid, Snap snaps to it. A to D are four grids, each with its own size, turn and origin, for districts at different angles |
+| CELL | The cell size (4 to 2048 elmos), with presets and halve and double. Square Cells off gives the cell its own depth. **Fit To Asset** sizes the cell to the asset in hand, less OVERLAP, so copies tile edge to edge |
+| LINES | Middle lines cut every cell into 2, 3, 4 or 8 parts. Blocks draw a stronger line every 2 to 10 cells, for the big layout over the small one. Opacity |
+| ROTATION | Turns the grid: drag the dial (Shift for steps of 15 degrees), use the slider, or the quarter and 15 degree turns |
+| ORIGIN | **Pick Point** puts the origin where you click. **Draw Axis** takes a drag: the grid starts at the press and runs along the drag, for a road or a cliff edge. **Match Feature** takes a placed feature's spot, turn and size, so the next ones continue its tiling. **Move On Map** puts a gizmo on the origin: drag to move, the ring turns, the up arrow lifts a flat plane |
+| SNAP TO | Cells (the middle of a cell), Corners, Edges (the middle of a side, for walls) or All. Step is a whole block, a cell or a middle line. A feature that covers an even number of cells centres on the line between them |
+| | **Turn With Grid** turns features with the grid in steps of 90, 45, 30 or 15 degrees; Alt+Scroll turns one step. **Random Turns** gives each one a random number of steps. **One Per Cell** skips a cell that already holds that feature |
+| HEIGHT | On The Ground follows the terrain. **Flat Plane** places everything at one height, for platforms and floors over the terrain; Pick Height takes it from a click. With a LEVEL STEP, Ctrl+Shift+Scroll moves a floor at a time |
+
+With Snap on in POINT mode, a drag lays one feature per cell along its path, as one undo step, and **Shift+drag fills a box**. SCATTER snaps every scattered feature to its own cell. The gizmo snaps a moved selection to the grid as well. The grid is kept per map.
+
+**Tile kits.** A feature def that states `customParams.tile_size = "512 512"` (the pitch it repeats at, x and z) and `tile_overlap = "16"` (how far neighbours reach into each other) is a tile: it lands in the Tiles category, Fit To Asset takes its pitch, and the cursor shows its footprint with the overlap dashed. Model the overlap as a skirt in the plane of the top face, past the pitch on every side.
+
 **SAVE & LOAD** writes feature layouts to `Terraform Brush/FeatureMaps/` (see [File formats](#file-formats)). CLEAR removes every feature placed this session and cannot be undone.
+
+#### Your own features
+
+The Asset Library lists every feature def the game loaded at startup, so your own models get there by becoming feature defs. Heaps, debris, scale variants and blockout models are left out.
+
+Feature defs come from the game's files, so this needs a game checkout you run from (a `.sdd` folder in `data/games`). Files dropped loose into the data folder are not read.
+
+1. Put the models in `objects3d/<pack>/` as `.s3o`, and their textures in `unittextures/` (an `.s3o` names its own texture files).
+2. Add `features/<pack>.lua`, which returns a table of defs keyed by name:
+
+   ```lua
+   local models = {
+   	{ name = "mypack_rock_01", footprint = 2, height = 40 },
+   	{ name = "mypack_tree_01", footprint = 1, height = 120 },
+   }
+   local defs = {}
+   for _, m in ipairs(models) do
+   	defs[m.name] = {
+   		description = "My pack",
+   		object = "mypack/" .. m.name .. ".s3o",
+   		footprintX = m.footprint,
+   		footprintZ = m.footprint,
+   		height = m.height,
+   		blocking = true,
+   		indestructible = true,
+   		reclaimable = false,
+   		upright = true,
+   		customparams = { normaltex = "unittextures/mypack_normal.dds" },
+   	}
+   end
+   return defs
+   ```
+
+3. Restart the game: FILE > Open Project on your project does it. Defs are only read at startup.
+4. The new tiles sit under **Other**. Type the pack's prefix in the search box to see only them.
+
+Guidelines:
+
+- **One prefix per pack** (`mypack_`), so search finds the whole pack and names never clash with the game's or a map's.
+- **Never rename a placed feature.** Projects, feature layouts and maps store features by name; a renamed def drops every copy already placed.
+- **Scale and size.** One model unit is one elmo, with the origin at the base. `footprintX` and `footprintZ` count 16-elmo squares; `height` is in elmos.
+- **Holes.** `customparams.terrainhole = 1` cuts the ground under a model with a shaft or pit (see [Holes](#holes)).
+- **Own chip.** A pack gets its own category chip only through a change to the library's code; until then it lives under Other.
+
+**Sharing.** A project names its features and does not carry their models. Whoever opens it, through Team Sync or a copied folder, needs the same pack in their game, or those features are missing. Export Map does not pack the models either: `export_report.txt` lists the feature types the map names, and the pack has to ship with the game or travel with the map.
 
 ### UNITS
 
@@ -566,7 +628,7 @@ Some tools add their own chips: Metal Map and its instruments in METAL, Splat Ma
 
 ### INSTRUMENTS
 
-**Grid Snap** snaps positions to a grid. SNAP SIZE is 16 to 128 elmos (default 48).
+**Grid Snap** snaps positions to a grid. SNAP SIZE is 16 to 128 elmos (default 48). FEATURES has its own grid, which can be turned, scaled and moved: see [the placement grid](#features) there.
 
 **Protractor** snaps the brush rotation to an angle step: 7.5, 15, 30, 45, 60 or 90 degrees. Normally the brush snaps to the nearest spoke; Left Alt+A+Wheel steps through the spokes by hand (two notches per step) and holds that LOCKED AXIS. **Auto-Snap** goes back to automatic.
 
