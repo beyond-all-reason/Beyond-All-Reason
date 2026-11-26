@@ -37,7 +37,6 @@ local maxBrightContribution = 0.91 -- per-pixel cap on the bright pass output to
 local illumThreshold = 0.1 -- soft-knee threshold for the bright pass (computed from sun lighting)
 local kneeWidth = 5 -- width of the soft knee around illumThreshold
 local upsampleRadius = 1.0 -- 3x3 tent filter radius in texels (for mip chain upsample)
-local temporalBlend = 0.55 -- 0 = no smoothing (current frame only), 1 = freeze. ~0.5 kills sub-pixel shimmer of small emissives
 local useScreenBlend = true -- true: dst + bloom*(1-dst)  ("screen"-like, soft cap). false: pure additive (old behaviour)
 
 local glowAmplifierMult = 1.25
@@ -71,16 +70,11 @@ local debugBrightShader = false
 local brightShader = nil
 local downsampleShader = nil
 local upsampleShader = nil
-local upsampleFinalShader = nil -- last upsample step + temporal blend fused into one pass
 local combineShader = nil
-local historyMixOn = false -- whether upsampleFinalShader's historyMix is temporalBlend (else 0)
 local brightShaderAmplifier = 0.0 -- glowAmplifier value brightShader currently uses
 local glowAmplifierLoc = -1 -- brightShader's fragGlowAmplifier location
 
 local bloomMips = {} -- array of { tex, fbo, w, h, ix, iy }
-local historyTargets = {} ---@type table<integer, table> ping-pong pair (mip[1] resolution) holding the final bloom, used for temporal smoothing
-local historyIndex = 1 -- which of the two historyTargets holds last frame's result
-local historyValid = false
 
 local rectVAO ---@type VAO
 local rectVAOObjects = {} -- the VAO and its buffers, deleted on shutdown
@@ -143,11 +137,6 @@ local function FreeMips()
 		FreeTarget(bloomMips[i])
 	end
 	bloomMips = {}
-	for i = 1, #historyTargets do
-		FreeTarget(historyTargets[i])
-	end
-	historyTargets = {}
-	historyValid = false
 end
 
 local function MakeBloomShaders()
@@ -220,18 +209,6 @@ local function MakeBloomShaders()
 		mh = mathCeil(mh * 0.5)
 	end
 
-	-- History targets (same size as mip[1]) for temporal smoothing. Two of them,
-	-- ping-ponged each frame, so we never sample the texture being rendered to.
-	for i = 1, 2 do
-		historyTargets[i] = CreateBloomTarget(qvsx, qvsy)
-		if historyTargets[i] == nil then
-			RemoveMe("[BloomShader::ViewResize] removing widget, bad history texture target")
-			return
-		end
-	end
-	historyIndex = 1
-	historyValid = false
-
 	if glDeleteShader then
 		if brightShader then
 			brightShader:Finalize()
@@ -241,9 +218,6 @@ local function MakeBloomShaders()
 		end
 		if upsampleShader then
 			upsampleShader:Finalize()
-		end
-		if upsampleFinalShader then
-			upsampleFinalShader:Finalize()
 		end
 		if combineShader then
 			combineShader:Finalize()
@@ -432,67 +406,6 @@ local function MakeBloomShaders()
 		return
 	end
 
-	-- Final upsample + temporal blend, fused into a single pass: tent-upsamples
-	-- mip[2], adds the bright pass (mip[1]) on top, then mixes with last frame's
-	-- result to suppress sub-pixel shimmer of small/thin emissives (no reprojection
-	-- - fine for low-frequency bloom). Writes the final bloom into a history texture.
-	upsampleFinalShader = LuaShader({
-		vertex = [[
-			#version 150 compatibility
-			void main(void)	{
-				gl_TexCoord[0] = vec4(gl_Vertex.zwzw);
-				gl_Position    = vec4(gl_Vertex.xy, 0, 1);
-			}
-		]],
-		fragment = "#version 150 compatibility\n" .. definesString .. [[
-			uniform sampler2D source;
-			uniform sampler2D brightTex;
-			uniform sampler2D historyTex;
-			uniform vec2 sourceTexelSize;
-			uniform float filterRadius;
-			uniform float historyMix;
-
-			void main(void) {
-				vec2 uv = gl_TexCoord[0].xy;
-				float x = sourceTexelSize.x * filterRadius;
-				float y = sourceTexelSize.y * filterRadius;
-
-				vec3 a = texture2D(source, uv + vec2(-x, -y)).rgb;
-				vec3 b = texture2D(source, uv + vec2( 0, -y)).rgb;
-				vec3 c = texture2D(source, uv + vec2( x, -y)).rgb;
-				vec3 d = texture2D(source, uv + vec2(-x,  0)).rgb;
-				vec3 e = texture2D(source, uv).rgb;
-				vec3 f = texture2D(source, uv + vec2( x,  0)).rgb;
-				vec3 g = texture2D(source, uv + vec2(-x,  y)).rgb;
-				vec3 h = texture2D(source, uv + vec2( 0,  y)).rgb;
-				vec3 i = texture2D(source, uv + vec2( x,  y)).rgb;
-
-				// 3x3 tent: center 4, edges 2, corners 1 -> divide by 16
-				vec3 tent = e * 4.0 + (b + d + f + h) * 2.0 + (a + c + g + i);
-				vec3 cur = texture2D(brightTex, uv).rgb + tent * (1.0 / 16.0);
-				vec3 hist = texture2D(historyTex, uv).rgb;
-				gl_FragColor = vec4(mix(cur, hist, historyMix), 1.0);
-			}
-		]],
-		uniformInt = {
-			source = 0,
-			brightTex = 1,
-			historyTex = 2,
-		},
-		uniformFloat = {
-			sourceTexelSize = { bloomMips[2].ix, bloomMips[2].iy },
-			filterRadius = upsampleRadius,
-			historyMix = 0.0,
-		},
-	}, "Bloom Final Upsample Shader")
-
-	if not upsampleFinalShader:Initialize() then
-		RemoveMe("[BloomShader::Initialize] upsampleFinalShader compilation failed")
-		spEcho(glGetShaderLog())
-		return
-	end
-	historyMixOn = false
-
 	brightShader = LuaShader({
 		vertex = [[
 			#version 150 compatibility
@@ -663,7 +576,6 @@ function widget:Initialize()
 	end
 	WG.bloomdeferred.setBrightness = function(value)
 		glowAmplifier = value -- a uniform, uploaded by Bloom: no rebuild per slider step
-		historyValid = false -- switch at once, as the rebuild did
 	end
 	WG.bloomdeferred.getPreset = function()
 		return preset
@@ -694,9 +606,6 @@ function widget:Shutdown()
 		end
 		if upsampleShader then
 			upsampleShader:Finalize()
-		end
-		if upsampleFinalShader then
-			upsampleFinalShader:Finalize()
 		end
 		if combineShader then
 			combineShader:Finalize()
@@ -737,8 +646,6 @@ local function Bloom()
 	rectVAO:DrawArrays(GL_TRIANGLES)
 	brightShader:Deactivate()
 
-	local finalSrc = bloomMips[1].tex
-
 	if not debugBrightShader then
 		-- 2) Downsample chain: mip[i] -> mip[i+1].
 		--    Karis luminance average on the very first downsample to kill fireflies.
@@ -750,37 +657,15 @@ local function Bloom()
 		end
 		downsampleShader:Deactivate()
 
-		-- 3) Upsample chain: mip[i+1] -> mip[i] additively (3x3 tent), down to mip[2].
+		-- 3) Upsample chain: mip[i+1] -> mip[i] additively (3x3 tent), down to the bright pass in mip[1].
 		glBlending(GL_ONE, GL_ONE)
 		upsampleShader:Activate()
-		for i = mipCount - 1, 2, -1 do
+		for i = mipCount - 1, 1, -1 do
 			glTexture(0, bloomMips[i + 1].tex)
 			BindTarget(bloomMips[i])
 			rectVAO:DrawArrays(GL_TRIANGLES)
 		end
 		upsampleShader:Deactivate()
-
-		-- 3.5) Fused final step: tent-upsample mip[2], add the bright pass (mip[1])
-		--      and blend with last frame's result, all in one pass. Ping-pong between
-		--      the two history targets so we never sample the render target.
-		--      On the first frame there is no valid history yet: sample mip[1]
-		--      (any finite values) with historyMix = 0, which yields the current frame.
-		glBlending(false)
-		local histDst = historyTargets[3 - historyIndex]
-		upsampleFinalShader:Activate()
-		if historyMixOn ~= historyValid then
-			upsampleFinalShader:SetUniform("historyMix", historyValid and temporalBlend or 0.0)
-			historyMixOn = historyValid
-		end
-		glTexture(0, bloomMips[2].tex)
-		glTexture(1, bloomMips[1].tex)
-		glTexture(2, historyValid and historyTargets[historyIndex].tex or bloomMips[1].tex)
-		BindTarget(histDst)
-		rectVAO:DrawArrays(GL_TRIANGLES)
-		upsampleFinalShader:Deactivate()
-		historyIndex = 3 - historyIndex
-		historyValid = true
-		finalSrc = histDst.tex
 	end
 
 	glRawBindFBO(nil, nil, prevFBO)
@@ -799,7 +684,7 @@ local function Bloom()
 		glBlending(GL_ONE, GL_ZERO)
 	end
 	combineShader:Activate()
-	glTexture(0, finalSrc)
+	glTexture(0, bloomMips[1].tex)
 	rectVAO:DrawArrays(GL_TRIANGLES)
 	combineShader:Deactivate()
 
