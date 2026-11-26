@@ -389,7 +389,8 @@ local function MakeBloomShaders()
 				// 3x3 tent: center 4, edges 2, corners 1 -> divide by 16
 				vec3 result = e * 4.0 + (b + d + f + h) * 2.0 + (a + c + g + i);
 				result *= (1.0 / 16.0);
-				gl_FragColor = vec4(result, 1.0);
+				// alpha 0: this pass is additive, and the combine expects alpha 1 in the RGBA16F fallback
+				gl_FragColor = vec4(result, 0.0);
 			}
 		]],
 		uniformInt = {
