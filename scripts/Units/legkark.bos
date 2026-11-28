@@ -604,9 +604,6 @@ AimWeapon2(heading, pitch)
 
 FireWeapon2()
 {
-
-	isAiming = TRUE;
-
 	if(gun_1)
 	{
 		emit-sfx 1024 + 0 from lflare1;
@@ -620,7 +617,6 @@ FireWeapon2()
 
 
 	gun_1 = !gun_1;
-	
 }
 
 ShotgunRetraction()
