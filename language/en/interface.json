@@ -3572,7 +3572,7 @@
 			"reducewrecks": "Damage wrecks to heaps and destroy heaps",
 			"godmode": "Toggle enemy-team godmode control",
 			"godmodeally": "Toggle allied-team godmode control",
-			"playertoteam": "Move a player to a team",
+			"playertoteam": "(#playerID) [#teamID|spec] Move a player (you by default) to a team or to spectators",
 			"killteam": "Kill all units of a team",
 			"modmarker": "Place a moderator map marker",
 			"ruinblueprinttest": "[filename] Spawn a scav ruin blueprint test from a blueprint file name (without .lua)",
