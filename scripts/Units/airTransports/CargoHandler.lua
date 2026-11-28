@@ -92,6 +92,7 @@ function CargoHandler.Init(setup)
 		transporterUsedSeats = 0, -- sum of seat costs of all loaded units
 		transporterSeats = tonumber(uDef.customParams.transporterseats or 0), -- total seat capacity of this transporter
 		transporterMaxSpeed = uDef.speed, -- base max speed of the transporter, used for speed calculations
+		transporterUnloadSpeed = tonumber(uDef.customParams.unloadspeed) or -1, -- speed kept while unloading; below 0: a fifth of its max
 		transporterAccRate = uDef.maxAcc, -- base acceleration of the transporter, used for speed calculations
 		transporterDecRate = uDef.maxDec, -- base deceleration of the transporter, used for speed calculations
 		transporterTurnRate = uDef.turnRate, -- base turn rate of the transporter, used for speed calculations
@@ -175,7 +176,8 @@ end
 function CargoHandler.BeginUnloading(cargo)
 	cargo.unloadingCount = cargo.unloadingCount + 1
 	-- a set speed whatever the transport's own, never above what it flies loaded
-	local speed = TransportAPI.LiveSetting("unloadSpeed", 0.2 * cargo.transporterMaxSpeed)
+	local own = cargo.transporterUnloadSpeed >= 0 and cargo.transporterUnloadSpeed or 0.2 * cargo.transporterMaxSpeed
+	local speed = TransportAPI.LiveSetting("unloadSpeed", own)
 	local speedMod = math.min(TransportAPI.CalculateTransporterSpeed(cargo), speed / cargo.transporterMaxSpeed)
 	CargoHandler.SetSpeedDamping(speedMod, cargo, false)
 	if cargo.unloadingCount == 1 then

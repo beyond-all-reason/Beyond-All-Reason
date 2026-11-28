@@ -76,6 +76,7 @@ local _tractorbeamDefs = tractorBeamMode
 local transporterDefs = _tractorbeamDefs.transporters
 local transporterDefaults = _tractorbeamDefs.transporterDefaults
 local labBuildoptions = _tractorbeamDefs.labBuildoptions
+local transporterUnloadSpeed = _tractorbeamDefs.UNLOAD_SPEED or -1
 local knownTransporters = {}
 
 if transporterDefs then
@@ -286,14 +287,17 @@ local function unitDef_Post(name, uDef)
 					uDef[k] = v
 				end
 			end
-			-- apply per-unit customparams
-			if tentry.customparams then
-				if not uDef.customparams then
-					uDef.customparams = {}
-				end
-				for k, v in pairs(tentry.customparams) do
+			-- per-unit customparams: a tag the unit already has stays, so tweakunits and tweakdefs win
+			if not uDef.customparams then
+				uDef.customparams = {}
+			end
+			for k, v in pairs(tentry.customparams or {}) do
+				if uDef.customparams[k] == nil then
 					uDef.customparams[k] = v
 				end
+			end
+			if transporterUnloadSpeed >= 0 and uDef.customparams.unloadspeed == nil then
+				uDef.customparams.unloadspeed = transporterUnloadSpeed
 			end
 		end
 		-- apply lab buildoptions: strip known transporters then re-add only the listed ones

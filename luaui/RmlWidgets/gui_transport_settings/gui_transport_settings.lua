@@ -65,7 +65,7 @@ local function formatValue(key, value)
 	elseif key == "speedModMode" then
 		return value < 0 and words.perTransport or words.speedModModes[value] or "?"
 	elseif key == "unloadSpeed" then
-		return value < 0 and words.unloadSpeedOwn or string.format("%d", value)
+		return value < 0 and words.perTransport or string.format("%d", value)
 	end
 	return value < 0 and words.perTransport or string.format("%d%%", value * 100 + 0.5)
 end

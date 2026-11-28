@@ -92,7 +92,7 @@ local CMD_LOAD_WAIT = GameCMD.TRANSPORT_LOAD_WAIT
 local CACHED_CYLINDER_UNITS_LIFESPAN = 1 -- frames
 local CACHED_CYLINDER_UNITS_ROUNDING = 16 -- rounds position and radius to nearest multiple of this to reduce cache misses
 -- enemies: 1 never, 2 stunned only, 3 also unstunned ones barely moving under the transport for
--- MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY frames, 4 as 3 within ENEMY_LOAD_RADIUS, 5 as 4 without chasing them
+-- MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY frames, 4 as 3 within the enemy load radius, 5 as 4 without chasing them
 local ALLOW_ENEMY_LOAD_MODE = tractorbeamDefs.ALLOW_ENEMY_LOAD_MODE or 2
 local ENEMY_LOAD_RADIUS_MULTIPLIER = tractorbeamDefs.ENEMY_LOAD_RADIUS_MULTIPLIER or 0.5 -- of LOAD_RADIUS (modes 4-5)
 local MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY = tractorbeamDefs.MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY or 60 -- modes 3-5
@@ -104,7 +104,6 @@ local MOBILITY_DIST = MAP_SIZE_X * MAP_SIZE_Z -- priority offset: mobile < immob
 local ALLIED_DIST = 2 * MOBILITY_DIST -- priority offset: own team < allied < enemy
 local ENEMY_DIST = 2 * ALLIED_DIST
 local MAX_DIST_SQ = 2 * ENEMY_DIST -- guaranteed > any real sq distance on the map
-local ENEMY_LOAD_RADIUS = LOAD_RADIUS * ENEMY_LOAD_RADIUS_MULTIPLIER
 
 -- VARS
 local customTransportLoad = {} -- transporterDefID → LUS function or COB script function
@@ -135,10 +134,28 @@ local boardingOrder = {} -- passengerID → transporterID its player sent it to 
 ---@type table<UnitID, table<UnitID, true>>
 local droppedBy = {} -- transporterID → passengers it set down in its current run of unloads
 
+-- customparams loadradius and unloadradius, per transporterDefID
+local ownLoadRadius = {} ---@type table<integer, number?>
+local ownUnloadRadius = {} ---@type table<integer, number?>
+local pickedLive = {} ---@type table<string, boolean> settings changed live this game
+
 for udefID, def in ipairs(UnitDefs) do
 	if def.canFly and def.isTransport then
 		isAirTransport[udefID] = true
+		ownLoadRadius[udefID] = tonumber(def.customParams.loadradius)
+		ownUnloadRadius[udefID] = tonumber(def.customParams.unloadradius)
 	end
+end
+
+-- a value picked live wins, then the transport's own tag, then the shared one
+---@param transporterDefID integer?
+local function loadRadiusOf(transporterDefID)
+	return not pickedLive.loadRadius and ownLoadRadius[transporterDefID] or LOAD_RADIUS
+end
+
+---@param transporterDefID integer?
+local function unloadRadiusOf(transporterDefID)
+	return not pickedLive.unloadRadius and ownUnloadRadius[transporterDefID] or UNLOAD_RADIUS
 end
 
 local STATE_COMMANDS = {
@@ -197,12 +214,11 @@ end
 ---@param goalX number
 ---@param goalY number
 ---@param goalZ number
+---@param radius number
 ---@return boolean inLoadRange
-local function inLoadRange(transporterPosX, transporterPosY, transporterPosZ, goalX, goalY, goalZ, reducedRadius)
+local function inLoadRange(transporterPosX, transporterPosY, transporterPosZ, goalX, goalY, goalZ, radius)
 	local dY = transporterPosY - goalY
-	return distance2d(transporterPosX, transporterPosZ, goalX, goalZ)
-			<= (reducedRadius and ENEMY_LOAD_RADIUS or LOAD_RADIUS)
-		and dY >= 0
+	return distance2d(transporterPosX, transporterPosZ, goalX, goalZ) <= radius and dY >= 0
 end
 
 ---@param transporterPosX number
@@ -211,10 +227,11 @@ end
 ---@param goalX number
 ---@param goalY number
 ---@param goalZ number
+---@param radius number
 ---@return boolean inUnloadRange
-local function inUnloadRange(transporterPosX, transporterPosY, transporterPosZ, goalX, goalY, goalZ)
+local function inUnloadRange(transporterPosX, transporterPosY, transporterPosZ, goalX, goalY, goalZ, radius)
 	local dY = transporterPosY - goalY
-	return distance2d(transporterPosX, transporterPosZ, goalX, goalZ) <= UNLOAD_RADIUS and dY >= 0
+	return distance2d(transporterPosX, transporterPosZ, goalX, goalZ) <= radius and dY >= 0
 end
 
 ---@param cx number
@@ -423,6 +440,7 @@ local function CanBeTransportedNow(
 	---@cast passengerPosX -?
 	---@cast passengerPosY -?
 	---@cast passengerPosZ -?
+	local loadRadius = loadRadiusOf(spGetUnitDefID(transporterID))
 	if spAreTeamsAllied(passengerTeamID, transporterTeamID) then
 		return inLoadRange(
 			transporterPosX,
@@ -430,7 +448,8 @@ local function CanBeTransportedNow(
 			transporterPosZ,
 			passengerPosX,
 			passengerPosY,
-			passengerPosZ
+			passengerPosZ,
+			loadRadius
 		)
 	end
 
@@ -442,11 +461,14 @@ local function CanBeTransportedNow(
 			transporterPosZ,
 			passengerPosX,
 			passengerPosY,
-			passengerPosZ
-		) -- stunned enemy treated as neutral; full LOAD_RADIUS applies
+			passengerPosZ,
+			loadRadius
+		) -- stunned enemy treated as neutral; the full load radius applies
 	end
 
-	local useReducedRadius = ALLOW_ENEMY_LOAD_MODE >= 4
+	if ALLOW_ENEMY_LOAD_MODE >= 4 then
+		loadRadius = loadRadius * ENEMY_LOAD_RADIUS_MULTIPLIER
+	end
 	if
 		not inLoadRange(
 			transporterPosX,
@@ -455,7 +477,7 @@ local function CanBeTransportedNow(
 			passengerPosX,
 			passengerPosY,
 			passengerPosZ,
-			useReducedRadius
+			loadRadius
 		)
 	then
 		if ALLOW_ENEMY_LOAD_MODE >= 3 then
@@ -1032,10 +1054,10 @@ local liveSettings = {
 	speedModMode = { -1, 2, true }, -- -1: each transport's own setting
 	speedModStrength = { -1, 1 },
 	comSpeedModStrength = { -1, 1 },
-	unloadSpeed = { -1, 300 }, -- -1: a fifth of each transport's own
+	unloadSpeed = { -1, 300 }, -- -1: each transport's own
 	unloadTime = { 0.1, 1 },
 }
-local liveDefaults = { unloadTime = 1 } ---@type table<string, number>
+local liveDefaults = { unloadTime = math.max(0.1, math.min(1, tractorbeamDefs.UNLOAD_TIME or 1)) } ---@type table<string, number>
 
 local function getLiveSetting(key)
 	if key == "enemyLoadMode" then
@@ -1064,7 +1086,6 @@ local function setLiveSetting(key, value)
 	elseif key == "enemyLoadFrames" then
 		MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY = value
 	end
-	ENEMY_LOAD_RADIUS = LOAD_RADIUS * ENEMY_LOAD_RADIUS_MULTIPLIER
 	Spring.SetGameRulesParam("tractorbeam_" .. key, value)
 end
 
@@ -1097,6 +1118,7 @@ function gadget:RecvLuaMsg(msg, playerID)
 		value = math.floor(value + 0.5)
 	end
 	setLiveSetting(key, value)
+	pickedLive[key] = true
 	if SPEED_OVERRIDES[key] then
 		refreshTransportSpeeds()
 	end
@@ -1535,7 +1557,8 @@ function gadget:AllowUnitTransportUnload(
 		BuggerOff(goalX, goalY, goalZ, unloadPadType, transporterID)
 	end
 
-	if not inUnloadRange(transporterPosX, transporterPosY, transporterPosZ, goalX, goalY, goalZ) then
+	local unloadRadius = unloadRadiusOf(transporterDefID)
+	if not inUnloadRange(transporterPosX, transporterPosY, transporterPosZ, goalX, goalY, goalZ, unloadRadius) then
 		spSetUnitMoveGoal(transporterID, goalX, goalY, goalZ)
 		return false
 	end

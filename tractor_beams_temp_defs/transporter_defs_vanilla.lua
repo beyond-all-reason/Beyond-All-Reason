@@ -5,6 +5,9 @@
 -- Speed tags per transport: transporterspeedmodmode 0 off, 1 slows by seats used, 2 by weight over seats;
 -- transporterspeedmodstrength scales it, transportercomspeedmodstrength is the least slowdown with a commander aboard.
 
+-- Tags a transport can carry on top, here, in its unit file or from tweakunits / tweakdefs (those win over this file):
+-- loadradius, unloadradius (elmos), unloadspeed (speed while unloading), unloadtime (frames, else its loadtime).
+
 local DEFAULT_GENERIC_SCRIPT = "units/generic_air_transport_lus.lua"
 local DEFAULT_WEAPONIZED_SCRIPT = "units/weaponized_air_transport_lus.lua"
 
@@ -13,6 +16,10 @@ return {
 	ALLOW_ENEMY_LOAD_MODE = 2, -- Stunned only
 	LOAD_RADIUS = 128, -- elmos XZ; transporter must be within this range to fire PerformLoad
 	UNLOAD_RADIUS = 32, -- elmos XZ; transporter must be within this range to fire PerformUnload
+	ENEMY_LOAD_RADIUS_MULTIPLIER = 0.5, -- of the load radius, enemy load modes 4 and 5
+	MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY = 60, -- hovered over an unstunned enemy, modes 3 to 5
+	UNLOAD_SPEED = -1, -- speed kept while unloading; -1: a fifth of the transport's own
+	UNLOAD_TIME = 1, -- unload beam time as a share of the load time, 0.1 to 1
 
 	-- the transports each factory builds: known transports are stripped first, {} leaves none,
 	-- and a factory not listed keeps its own

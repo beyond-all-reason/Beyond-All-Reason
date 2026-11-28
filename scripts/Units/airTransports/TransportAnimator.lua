@@ -425,7 +425,8 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 		local normalizedProgress
 		local transporterRotX, transporterRotY, transporterRotZ
 		-- the same curve, played faster
-		local unloadTime = math.max(1, math.floor(loadTime * TransportAPI.LiveSetting("unloadTime", 1) + 0.5))
+		local ownTime = tonumber(UnitDefs[unitDefID].customParams.unloadtime) or loadTime
+		local unloadTime = math.max(1, math.floor(ownTime * TransportAPI.LiveSetting("unloadTime", 1) + 0.5))
 		for frame = 0, unloadTime - 1 do
 			normalizedProgress = progress[math.floor(frame * loadTime / unloadTime)]
 
