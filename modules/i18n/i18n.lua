@@ -85,8 +85,6 @@ local function ensureLanguageLoaded(languageCode)
 	languageLoaded[languageCode] = true
 end
 
-
-
 i18n.languages = {
 	en = "English",
 	fr = "Français",
