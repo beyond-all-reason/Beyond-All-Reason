@@ -204,7 +204,7 @@ describe("SSAO configurator", function()
 		assert.are.equal(1, api.getConfiguration().DEBUG_BLUR)
 		api.resetConfiguration()
 		assert.are.equal(0, api.getConfiguration().DEBUG_BLUR)
-		assert.are.equal(3, api.getConfiguration().DOWNSAMPLE)
+		assert.are.equal(2, api.getConfiguration().DOWNSAMPLE)
 		assert.are.same({}, renderer.widget:GetConfigData().parameters)
 	end)
 
