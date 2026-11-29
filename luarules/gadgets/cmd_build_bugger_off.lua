@@ -263,7 +263,6 @@ end
 
 local function ignoreBuildSite(unitID)
 	return leftAloneFrames[unitID] == gameFrame
-		-- Test whether the unit was moving away from the site:
 		and leftAloneRadiusOffsets[unitID] >= siteRadiusOffset
 		and leftAloneSiteX1[unitID] == siteX1
 		and leftAloneSiteZ1[unitID] == siteZ1
