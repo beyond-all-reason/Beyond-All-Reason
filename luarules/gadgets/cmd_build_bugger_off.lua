@@ -120,18 +120,27 @@ local function doesFootprintOverlap(x, z, xsize, zsize)
 	return x1 < siteX2 and siteX1 < x1 + xsize * squareSize and z1 < siteZ2 and siteZ1 < z1 + zsize * squareSize
 end
 
-local function isNearSite(x, z, xsize, zsize)
-	if doesFootprintOverlap(x, z, xsize, zsize) then
-		return true
-	end
-	local dx = math_max(siteX1 - x, 0, x - siteX2)
-	local dz = math_max(siteZ1 - z, 0, z - siteZ2)
-	return math_diag(dx, dz) <= siteExtraRadius
+local function doesFootprintOverlapMargin(x, z, xsize, zsize)
+	local x1 = (math_floor(x / squareSize) - math_floor(xsize / 2)) * squareSize
+	local z1 = (math_floor(z / squareSize) - math_floor(zsize / 2)) * squareSize
+	local dx = math_max(siteX1 - (x1 + xsize * squareSize), 0, x1 - siteX2)
+	local dz = math_max(siteZ1 - (z1 + zsize * squareSize), 0, z1 - siteZ2)
+	return math_diag(dx, dz) < siteExtraRadius
 end
 
-local function willBeNearTarget(x, z, vx, vz, xsize, zsize)
+local function isBlockingSite(x, z, vx, vz, xsize, zsize)
 	local frames = 0.5 * FAST_UPDATE_FREQUENCY
-	return isNearSite(x, z, xsize, zsize) or isNearSite(x + vx * frames, z + vz * frames, xsize, zsize)
+	return doesFootprintOverlap(x, z, xsize, zsize)
+		or doesFootprintOverlap(x + vx * frames, z + vz * frames, xsize, zsize)
+end
+
+local function isApproachingMargin(x, z, vx, vz, xsize, zsize)
+	if vx * (x - siteCenterX) + vz * (z - siteCenterZ) > 0 then
+		return false
+	end
+	local frames = 0.5 * FAST_UPDATE_FREQUENCY
+	return doesFootprintOverlapMargin(x, z, xsize, zsize)
+		or doesFootprintOverlapMargin(x + vx * frames, z + vz * frames, xsize, zsize)
 end
 
 local function isInTargetArea(unitID, x, z, radius)
@@ -380,7 +389,11 @@ function gadget:GameFrame(frame)
 							local speedX, _, speedZ = spGetUnitVelocity(interferingID)
 							if speedX then
 								local unitXsize, unitZsize = unitDefData.xsizeMobile, unitDefData.zsizeMobile
-								if willBeNearTarget(unitX, unitZ, speedX, speedZ, unitXsize, unitZsize) then
+								local isBlocking = isBlockingSite(unitX, unitZ, speedX, speedZ, unitXsize, unitZsize)
+								if
+									isBlocking
+									or isApproachingMargin(unitX, unitZ, speedX, speedZ, unitXsize, unitZsize)
+								then
 									local predX = unitX + speedX * BUGGEROFF_LOOKAHEAD
 									local predZ = unitZ + speedZ * BUGGEROFF_LOOKAHEAD
 									local sendX, sendZ = getPositionAwayFromSite(
