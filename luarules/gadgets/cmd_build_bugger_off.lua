@@ -196,10 +196,10 @@ local function isInTargetArea(unitID, x, z, radius)
 	return math_diag(ux - x, uz - z) <= radius
 end
 
-local function getPositionAwayFromSite(x, z, xsize, zsize, radius)
+local function getPositionAwayFromSite(x, z, xsize, zsize, radius, radiusOffset)
 	-- Units can stop up to a square short of their move goal.
-	local halfX = (siteX2 - siteX1 + xsize * squareSize) * 0.5 + squareSize + siteRadiusOffset
-	local halfZ = (siteZ2 - siteZ1 + zsize * squareSize) * 0.5 + squareSize + siteRadiusOffset
+	local halfX = (siteX2 - siteX1 + xsize * squareSize) * 0.5 + squareSize + radiusOffset
+	local halfZ = (siteZ2 - siteZ1 + zsize * squareSize) * 0.5 + squareSize + radiusOffset
 
 	local dx, dz = x - siteCenterX, z - siteCenterZ
 	local length = math_diag(dx, dz)
@@ -314,7 +314,7 @@ local function giveBuggeroffMove(unitID, sendX, sendY, sendZ)
 	end
 end
 
-local function buggerOffUnit(unitID, unitDefID, unitDefData, sendRadius, sendY)
+local function buggerOffUnit(unitID, unitDefID, unitDefData, siteRadius, sendY)
 	local x, _, z = spGetUnitPosition(unitID)
 	if not x then
 		return false
@@ -334,12 +334,14 @@ local function buggerOffUnit(unitID, unitDefID, unitDefData, sendRadius, sendY)
 	end
 	visitedFrames[unitID] = gameFrame
 
+	local radiusOffset = blockingSite and 0 or siteRadiusOffset
 	local sendX, sendZ = getPositionAwayFromSite(
 		x + vx * BUGGEROFF_LOOKAHEAD,
 		z + vz * BUGGEROFF_LOOKAHEAD,
 		xsize,
 		zsize,
-		sendRadius + unitDefData.radius
+		siteRadius + radiusOffset + unitDefData.radius,
+		radiusOffset
 	)
 	if spTestMoveOrder(unitDefID, sendX, sendY, sendZ) then
 		giveBuggeroffMove(unitID, sendX, sendY, sendZ)
@@ -347,7 +349,7 @@ local function buggerOffUnit(unitID, unitDefID, unitDefData, sendRadius, sendY)
 	return blockingSite
 end
 
-local function buggerOffUnits(builderID, builderTeam, units, sendRadius, sendY)
+local function buggerOffUnits(builderID, builderTeam, units, siteRadius, sendY)
 	local hasBlocker = false
 
 	for i = 1, #units do
@@ -363,7 +365,7 @@ local function buggerOffUnits(builderID, builderTeam, units, sendRadius, sendY)
 		elseif ignoreBuggeroff(unitID, unitDefData) then
 			visitedFrames[unitID] = gameFrame
 		elseif spAreTeamsAllied(spGetUnitTeam(unitID), builderTeam) then
-			if buggerOffUnit(unitID, unitDefID, unitDefData, sendRadius, sendY) then
+			if buggerOffUnit(unitID, unitDefID, unitDefData, siteRadius, sendY) then
 				hasBlocker = true
 			end
 		end
@@ -463,7 +465,7 @@ local function updateBuildSite(builderID, buildDefID, buildDefData, targetX, tar
 		visitedFrames[builderID] = gameFrame
 	end
 
-	local hasBlocker = buggerOffUnits(builderID, builderTeam, units, radiusOffset + buildDefRadius, targetY)
+	local hasBlocker = buggerOffUnits(builderID, builderTeam, units, buildDefRadius, targetY)
 
 	local updateCount = builderUpdateCounts[builderID] + 1
 	if updateCount >= MAX_BUGGEROFF_UPDATES or (not buildDefData.isImmobile and isUnitRepeatOn(builderID)) then
@@ -471,9 +473,7 @@ local function updateBuildSite(builderID, buildDefID, buildDefData, targetX, tar
 	end
 
 	-- Units near a blocked site can themselves block the way out.
-	if hasBlocker then
-		builderRadiusOffsets[builderID] = BUGGEROFF_RADIUS_OFFSET
-	end
+	builderRadiusOffsets[builderID] = hasBlocker and BUGGEROFF_RADIUS_OFFSET or 0
 	builderUpdateCounts[builderID] = updateCount
 end
 
