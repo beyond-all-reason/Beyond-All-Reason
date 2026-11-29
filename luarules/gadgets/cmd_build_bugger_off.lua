@@ -41,7 +41,7 @@ local spTestMoveOrder = Spring.TestMoveOrder
 
 local gameSpeed = Game.gameSpeed
 local footprint = Game.squareSize * Game.footprintScale
-local squareSize = Game.squareSize
+local squareSize = Game.squareSize ---@as integer
 
 local CMD_GUARD = CMD.GUARD
 local CMD_INSERT = CMD.INSERT
@@ -56,7 +56,7 @@ for commandName in pairs(VFS.Include("common/stateCommands.lua")) do
 	end
 end
 
-local cachedUnitDefs = {}
+local cachedUnitDefs = {} ---@type table<UnitDefID, table>
 local unitSpeedMax = 0
 
 for unitDefID, unitDef in pairs(UnitDefs) do
@@ -164,7 +164,7 @@ local function getPositionAwayFromSite(x, z, xsize, zsize, radius)
 	return siteCenterX + dx * distance, siteCenterZ + dz * distance
 end
 
-local function IsUnitRepeatOn(unitID)
+local function isUnitRepeatOn(unitID)
 	local states = spGetUnitStates(unitID)
 	return states and states["repeat"] == true
 end
@@ -295,12 +295,12 @@ function gadget:GameFrame(frame)
 		local builderTeam = spGetUnitTeam(builderID)
 		local targetDistance = targetZ and x and math_diag(targetX - x, targetZ - z)
 		local buildUnitDefData = cmdID and cachedUnitDefs[-cmdID]
-		local builderDefData = cachedUnitDefs[spGetUnitDefID(builderID)]
+		local builderDefData = cachedUnitDefs[spGetUnitDefID(builderID)] ---@as table?
 
 		if not x then
 			deferRemoveCount = deferRemoveCount + 1
 			deferRemove[deferRemoveCount] = builderID
-		elseif not buildUnitDefData then
+		elseif buildUnitDefData == nil then
 			deferSlowCount = deferSlowCount + 1
 			deferSlow[deferSlowCount] = builderID
 		elseif not isBuilding and spGetUnitIsBeingBuilt(builderID) == false then
@@ -328,7 +328,7 @@ function gadget:GameFrame(frame)
 					builderRadiusOffsets[builderID] = 0
 				end
 
-				local buildDefRadius = buildUnitDefData.radius
+				local buildDefRadius = buildUnitDefData.radius ---@as number
 				local searchRadius = SEARCH_RADIUS_OFFSET + buildDefRadius
 
 				-- Use cached cylinder lookup to reduce redundant API calls
@@ -350,7 +350,7 @@ function gadget:GameFrame(frame)
 				local buggerOffRadius = builderRadiusOffsets[builderID] + buildDefRadius
 				local buggerOffRadiusOffset = builderRadiusOffsets[builderID] + BUGGEROFF_RADIUS_INCREMENT
 
-				local buildXsize, buildZsize = buildUnitDefData.xsizeBuild, buildUnitDefData.zsizeBuild
+				local buildXsize, buildZsize = buildUnitDefData.xsizeBuild, buildUnitDefData.zsizeBuild ---@type number, number
 				if targetFacing and targetFacing % 2 == 1 then
 					buildXsize, buildZsize = buildZsize, buildXsize
 				end
@@ -403,7 +403,7 @@ function gadget:GameFrame(frame)
 
 				if
 					buggerOffRadiusOffset > MAX_BUGGEROFF_RADIUS
-					or (not buildUnitDefData.isImmobile and IsUnitRepeatOn(builderID))
+					or (not buildUnitDefData.isImmobile and isUnitRepeatOn(builderID))
 				then
 					deferRemoveCount = deferRemoveCount + 1
 					deferRemove[deferRemoveCount] = builderID
@@ -463,7 +463,7 @@ function gadget:GameFrame(frame)
 		elseif buildCommandFirst and not spGetUnitIsBuilding(builderID) then
 			-- Long-range travel: still clear guarding units from the builder's path
 			local bx, by, bz = spGetUnitPosition(builderID)
-			local builderDefData = cachedUnitDefs[spGetUnitDefID(builderID)]
+			local builderDefData = cachedUnitDefs[spGetUnitDefID(builderID)] ---@as table?
 			if bx and builderDefData then
 				clearGuardsFromBuilderPath(
 					builderID,
