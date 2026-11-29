@@ -26,10 +26,10 @@ Click modifiers:
   Alt -> split the targets evenly across every selected unit
   Shift / Shift + Space -> when the mass order is appended, travel starts from each unit's last positional queued order. Double-click snapshots that queue-end position on the first click; Shift double-click also removes the priming click's trailing order before appending the mass route. A mass order without Shift replaces the queue and starts from where the unit is, closest target first.
 
-  Order assignment is round-robin nearest unclaimed target (common/round_robin_nearest.lua). Units take turns claiming the closest free target.
-  Normal mass-order -> every selected unit gets every reachable target while units × targets stays under the order limit (Settings → Control, default 1500). Each unit's queue starts at the closest target and then takes the closest remaining one.
-  Past that, every target is ordered at least once, then nearest orders keep being added until the order limit is spent. Shares stay as even as that limit allows. Mixed movement classes are assigned separately, and each class only receives targets it can reach. Targets only one class can reach are ordered first. The order limit applies to the combined orders.
-  Alt -> each target is claimed once, including when units × targets is under the order limit. Round-robin shares targets when there are more units than targets.
+  Order assignment builds a KD-tree over the target locations (common/kd_tree.lua). The shortest queue takes the nearest reachable target that queue does not already have (common/round_robin_nearest.lua). Each queue is then ordered as a nearest-neighbor path (common/nearest_neighbor_order.lua), and any orders still over the limit are dropped from the longest queues (common/trim_order_queues.lua).
+  Normal mass-order -> uncovered targets are taken first, nearest to the unit that receives them. After every reachable target has an order, the shortest queues keep taking their nearest remaining target until the order limit is spent (Settings → Control, default 1500).
+  When there are more targets than the order limit, the closest uncovered targets are issued and the farther ones are left unordered. Mixed movement classes are assigned separately, and each class only receives targets it can reach. Targets only one class can reach are ordered first. The order limit applies to the combined orders.
+  Alt -> each target is claimed once. When there are more units than targets, the nearest extra units share a target up to an even cap.
   "reduced" fades out in white above the cursor, and a warning is logged, only when the budget runs out before every target has an order.
 
   Team categories (most nested first): own teamID, allies, enemies, neutrals (Gaia ruins via GetUnitNeutral).
@@ -48,9 +48,10 @@ Click modifiers:
 
 local mathFloor = math.floor
 local mathCeil = math.ceil
-local mathHuge = math.huge
 local mathDistance2dSquared = math.distance2dSquared
-local TargetAssignment = VFS.Include("common/round_robin_nearest.lua")
+local NearestNeighborOrder = VFS.Include("common/nearest_neighbor_order.lua")
+local RoundRobinNearest = VFS.Include("common/round_robin_nearest.lua")
+local TrimOrderQueues = VFS.Include("common/trim_order_queues.lua")
 local mathCos = math.cos
 local mathSin = math.sin
 local mathPi = math.pi
@@ -968,46 +969,38 @@ local function sortUnitTargets(unitID, unitTargets, positionCache, travelOriginB
 		return
 	end
 	local origin = unitTravelOrigin(unitID, positionCache, travelOriginByUnitID)
-	local positions = {}
-	local hasCursor = origin ~= nil
-	local cursorX = nil
-	local cursorZ = nil
-	if hasCursor then
-		cursorX = origin.x
-		cursorZ = origin.z
+	local pointX = {}
+	local pointY = {}
+	local tieBreak = {}
+	local originPoint = nil
+	if origin then
+		originPoint = {
+			x = origin.x,
+			y = origin.z,
+		}
 	end
 	for targetIndex = 1, sortedTargetCount do
-		positions[targetIndex] = getTargetPosition(unitTargets[targetIndex], positionCache)
+		local targetID = unitTargets[targetIndex]
+		tieBreak[targetIndex] = targetID
+		local position = getTargetPosition(targetID, positionCache)
+		if position then
+			pointX[targetIndex] = position.x
+			pointY[targetIndex] = position.z
+		end
 	end
-	local used = {}
+	local ordered = NearestNeighborOrder.orderNearestNeighbor({
+		origin = originPoint,
+		points = {
+			x = pointX,
+			y = pointY,
+			count = sortedTargetCount,
+		},
+		tieBreak = tieBreak,
+	})
+	local orderedIndexes = ordered.queue
 	local orderedTargetIDs = {}
 	for orderIndex = 1, sortedTargetCount do
-		local bestIndex = nil
-		local bestDistance = mathHuge
-		local bestTargetID = nil
-		for targetIndex = 1, sortedTargetCount do
-			if not used[targetIndex] then
-				local position = positions[targetIndex]
-				local targetID = unitTargets[targetIndex]
-				local distance = mathHuge
-				if position and hasCursor then
-					distance = mathDistance2dSquared(cursorX, cursorZ, position.x, position.z)
-				end
-				if bestIndex == nil or distance < bestDistance or (distance == bestDistance and targetID < bestTargetID) then
-					bestDistance = distance
-					bestIndex = targetIndex
-					bestTargetID = targetID
-				end
-			end
-		end
-		used[bestIndex] = true
-		orderedTargetIDs[orderIndex] = bestTargetID
-		local bestPosition = positions[bestIndex]
-		if bestPosition then
-			cursorX = bestPosition.x
-			cursorZ = bestPosition.z
-			hasCursor = true
-		end
+		orderedTargetIDs[orderIndex] = unitTargets[orderedIndexes[orderIndex]]
 	end
 	for targetIndex = 1, sortedTargetCount do
 		unitTargets[targetIndex] = orderedTargetIDs[targetIndex]
@@ -1015,39 +1008,15 @@ local function sortUnitTargets(unitID, unitTargets, positionCache, travelOriginB
 end
 
 local function trimUnitTargetsToBudget(targetsByUnit, unitIDs, orderBudget)
-	local totalOrders = 0
-	local orderCounts = {}
+	local queues = {}
 	for unitIndex = 1, #unitIDs do
-		local orderCount = #(targetsByUnit[unitIDs[unitIndex]] or {})
-		orderCounts[unitIndex] = orderCount
-		totalOrders = totalOrders + orderCount
+		queues[unitIndex] = targetsByUnit[unitIDs[unitIndex]]
 	end
-	if totalOrders <= orderBudget then
-		return
-	end
-	local excessOrders = totalOrders - orderBudget
-	while excessOrders > 0 do
-		local longestUnitIndex = 1
-		for unitIndex = 2, #unitIDs do
-			if orderCounts[unitIndex] > orderCounts[longestUnitIndex] then
-				longestUnitIndex = unitIndex
-			end
-		end
-		if orderCounts[longestUnitIndex] < 1 then
-			break
-		end
-		orderCounts[longestUnitIndex] = orderCounts[longestUnitIndex] - 1
-		excessOrders = excessOrders - 1
-	end
-	for unitIndex = 1, #unitIDs do
-		local targetIDs = targetsByUnit[unitIDs[unitIndex]]
-		if targetIDs then
-			local keepCount = orderCounts[unitIndex]
-			for targetIndex = keepCount + 1, #targetIDs do
-				targetIDs[targetIndex] = nil
-			end
-		end
-	end
+	TrimOrderQueues.trimQueuesToBudget({
+		queues = queues,
+		queueCount = #unitIDs,
+		orderBudget = orderBudget,
+	})
 end
 
 local function buildPlaneCoordinates(pointIDs, pointCount, positionCache, travelOriginByUnitID)
@@ -1078,7 +1047,11 @@ local function buildPlaneCoordinates(pointIDs, pointCount, positionCache, travel
 		planeX[pointIndex] = centroidX
 		planeZ[pointIndex] = centroidZ
 	end
-	return planeX, planeZ
+	return {
+		x = planeX,
+		y = planeZ,
+		count = pointCount,
+	}
 end
 
 local function assignUnitGroup(unitIDs, targetIDs, positionCache, reachabilityCache, useReachabilityClaim, orderBudget, distributeEvenly, targetsByUnit, keepExistingOrders, travelOriginByUnitID)
@@ -1090,8 +1063,8 @@ local function assignUnitGroup(unitIDs, targetIDs, positionCache, reachabilityCa
 	if groupUnitCount < 1 or groupTargetCount < 1 or orderBudget < 1 then
 		return 0
 	end
-	local agentX, agentZ = buildPlaneCoordinates(unitIDs, groupUnitCount, positionCache, travelOriginByUnitID)
-	local targetX, targetZ = buildPlaneCoordinates(targetIDs, groupTargetCount, positionCache, nil)
+	local units = buildPlaneCoordinates(unitIDs, groupUnitCount, positionCache, travelOriginByUnitID)
+	local targets = buildPlaneCoordinates(targetIDs, groupTargetCount, positionCache, nil)
 	local agentUnitDefIDs = {}
 	local agentCanFly = {}
 	for unitIndex = 1, groupUnitCount do
@@ -1100,10 +1073,8 @@ local function assignUnitGroup(unitIDs, targetIDs, positionCache, reachabilityCa
 		agentUnitDefIDs[unitIndex] = unitDefID
 		agentCanFly[unitIndex] = metadata ~= nil and metadata.canFly == true
 	end
-	local assignmentTargetX = targetX
-	local assignmentTargetZ = targetZ
+	local assignmentTargets = targets
 	local assignmentTargetIDs = targetIDs
-	local assignmentTargetCount = groupTargetCount
 	local canClaim = nil
 	if useReachabilityClaim then
 		local sharedDefID = agentUnitDefIDs[1]
@@ -1116,25 +1087,27 @@ local function assignUnitGroup(unitIDs, targetIDs, positionCache, reachabilityCa
 		end
 		if uniformDef and agentCanFly[1] then
 			canClaim = nil
-		elseif uniformDef and sharedDefID and assignmentTargetCount <= REACHABILITY_TEST_BUDGET then
+		elseif uniformDef and sharedDefID and assignmentTargets.count <= REACHABILITY_TEST_BUDGET then
 			local filteredIDs = {}
 			local filteredX = {}
 			local filteredZ = {}
 			local filteredCount = 0
-			for targetIndex = 1, assignmentTargetCount do
+			for targetIndex = 1, assignmentTargets.count do
 				local targetID = assignmentTargetIDs[targetIndex]
 				local position = getTargetPosition(targetID, positionCache)
 				if position and canUnitDefReachPosition(sharedDefID, targetID, position, reachabilityCache) then
 					filteredCount = filteredCount + 1
 					filteredIDs[filteredCount] = targetID
-					filteredX[filteredCount] = assignmentTargetX[targetIndex]
-					filteredZ[filteredCount] = assignmentTargetZ[targetIndex]
+					filteredX[filteredCount] = assignmentTargets.x[targetIndex]
+					filteredZ[filteredCount] = assignmentTargets.y[targetIndex]
 				end
 			end
 			assignmentTargetIDs = filteredIDs
-			assignmentTargetX = filteredX
-			assignmentTargetZ = filteredZ
-			assignmentTargetCount = filteredCount
+			assignmentTargets = {
+				x = filteredX,
+				y = filteredZ,
+				count = filteredCount,
+			}
 		else
 			local reachabilityTests = 0
 			canClaim = function(agentIndex, targetIndex)
@@ -1162,22 +1135,18 @@ local function assignUnitGroup(unitIDs, targetIDs, positionCache, reachabilityCa
 			end
 		end
 	end
-	if assignmentTargetCount < 1 then
+	if assignmentTargets.count < 1 then
 		return 0
 	end
-	local result = TargetAssignment.assignRoundRobinNearest({
-		agentX = agentX,
-		agentY = agentZ,
-		agentCount = groupUnitCount,
-		targetX = assignmentTargetX,
-		targetY = assignmentTargetZ,
-		targetCount = assignmentTargetCount,
+	local result = RoundRobinNearest.assignRoundRobinNearest({
+		units = units,
+		targets = assignmentTargets,
 		orderBudget = orderBudget,
 		exclusive = distributeEvenly == true,
 		canClaim = canClaim,
 	})
 	for agentIndex = 1, groupUnitCount do
-		local sourceIndexes = result.assignments[agentIndex]
+		local sourceIndexes = result.queues[agentIndex]
 		local unitTargets = {}
 		if keepExistingOrders then
 			unitTargets = targetsByUnit[unitIDs[agentIndex]] or unitTargets
