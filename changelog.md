@@ -38,6 +38,7 @@
   - Prevented an uncommon crash caused by units being deleted mid-update when a team is wiped out after losing.
   - A bug in the animation compiler caused some calls to start or stop an animation also to begin their reverse animation. For example, stopping a radar dish from spinning also started the spin, and vice versa.
   - Shields block explosions and projectiles by the same rules. Applies mostly to FFA. Non-allied damage is always blocked, even against other non-allies.
+  - Widgets that crash or shutdown no longer claim the mouse, keyboard, game pauses, or hiding/showing the interface.
 
 # October
 - [Lava] will now damage unit wrecks, rocks, and other metal containing features.
