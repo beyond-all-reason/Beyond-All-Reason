@@ -276,7 +276,7 @@ local initialTonemapA = Spring.GetConfigFloat("tonemapA", 4.75)
 local initialTonemapD = Spring.GetConfigFloat("tonemapD", 0.85)
 local initialTonemapE = Spring.GetConfigFloat("tonemapE", 1.0)
 
-local preset = 3
+local preset = 2
 local presets = {
 	{ -- LOW QUALITY
 		BLUR_CLAMP = 0.16,
@@ -887,16 +887,6 @@ function widget:Initialize()
 			InitGL()
 		end
 	end
-	WG.ssao.getRadius = function()
-		return shaderConfig.SSAO_RADIUS
-	end
-	WG.ssao.setRadius = function(value)
-		if SetParameter("SSAO_RADIUS", value) then
-			configRebuildPending = false
-			CleanGL()
-			InitGL()
-		end
-	end
 
 	InitGL()
 end
@@ -1075,7 +1065,6 @@ function widget:GetConfigData(data)
 	return {
 		version = configVersion,
 		strength = shaderConfig.SSAO_ALPHA_POW,
-		radius = shaderConfig.SSAO_RADIUS,
 		preset = preset,
 		parameters = parameters,
 	}
@@ -1088,7 +1077,7 @@ function widget:SetConfigData(data)
 		data = {}
 	end
 	configOverrides = {}
-	preset = 3
+	preset = 2
 	for _, parameter in ipairs(definesSlidersParamsList) do
 		shaderConfig[parameter.name] = parameter.default
 	end
@@ -1106,14 +1095,9 @@ function widget:SetConfigData(data)
 			SetParameter(name, value)
 		end
 	end
-	-- Apply these after the preset: preset activation also sets SSAO_RADIUS,
-	-- including for save files created before `parameters` was persisted.
-	-- Graphics settings write these legacy keys while SSAO is disabled.
+	-- Graphics settings write this legacy key while SSAO is disabled.
 	if data.strength ~= nil then
 		SetParameter("SSAO_ALPHA_POW", data.strength)
-	end
-	if data.radius ~= nil then
-		SetParameter("SSAO_RADIUS", data.radius)
 	end
 	configRevision = configRevision + 1
 	configRebuildPending = false

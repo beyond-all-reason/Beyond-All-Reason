@@ -609,7 +609,7 @@ return function(model)
 				BAR.I18N("ui.settings.option.select_medium"),
 				BAR.I18N("ui.settings.option.select_high"),
 			},
-			value = (WG.ssao ~= nil and WG.ssao.getPreset() or 3),
+			value = (WG.ssao ~= nil and WG.ssao.getPreset() or 2),
 			description = BAR.I18N("ui.settings.option.ssao_quality_descr"),
 			onload = function(option)
 				if widgetHandler.configData.SSAO ~= nil and widgetHandler.configData.SSAO.preset ~= nil then
