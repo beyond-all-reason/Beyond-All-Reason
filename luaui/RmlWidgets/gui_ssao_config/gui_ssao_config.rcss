@@ -7,91 +7,125 @@ body {
 	position: absolute;
 	left: 55vw;
 	top: 8vh;
-	width: 470dp;
+	width: 390dp;
 	max-width: 90vw;
-	max-height: 86vh;
-	overflow-y: auto;
-	font-size: 1.15rem;
+	z-index: 900;
+	font-size: 1.05rem;
+}
+
+.ssao-root .tf-panel-body {
+	max-height: 78vh;
 }
 
 .ssao-handle {
 	cursor: move;
 	flex: 1;
-	padding: 6dp 0;
-	font-size: 1.5rem;
+	padding: 4dp 0 4dp 2dp;
 }
 
-.ssao-button {
-	padding: 5dp 10dp;
-	border-width: 1dp;
-	font-size: 1.15rem;
-	cursor: pointer;
-}
-
-.ssao-button:hover, .ssao-button:focus {
-	border-width: 2dp;
+.ssao-reset-btn {
+	flex: 0 0 112dp;
+	height: 28dp;
 }
 
 .ssao-preset {
-	width: 110dp;
-	flex: 0 0 110dp;
-	padding: 5dp;
-	border-width: 1dp;
+	width: 0;
+	min-width: 0;
 }
 
-/* Native select/range parts cannot receive the palette utility classes. */
-.ssao-preset selectvalue, .ssao-preset selectbox {
-	background-color: #282828;
-	color: #e5e7eb;
+/* Native select parts cannot receive the normal element palette. */
+.ssao-preset selectvalue,
+.ssao-preset selectbox {
+	background-color: #161620;
+	color: #d8dce4;
 }
 
 .ssao-preset option:hover {
-	background-color: #4a4a4a;
+	background-color: #2b2113;
+	color: #fdc04c;
 }
 
 .ssao-preset selectarrow {
-	border-color: #e5e7eb;
+	border-color: #d8dce4;
 }
 
-.ssao-rows {
-	max-height: 56vh;
-	overflow-y: auto;
-	padding-right: 8dp;
+.ssao-section-label {
+	font-size: 0.85rem;
+	font-weight: bold;
+	letter-spacing: 0.6dp;
+	color: #9ca3af;
+}
+
+.ssao-help,
+.ssao-footer {
+	font-size: 0.85rem;
+	line-height: 14dp;
+}
+
+.ssao-notice {
+	margin-top: 4dp;
+	font-size: 0.9rem;
+}
+
+.ssao-parameters-frame {
+	padding-left: 4dp;
+	padding-right: 4dp;
+	padding-bottom: 3dp;
+}
+
+.ssao-row {
+	padding: 6dp;
+	margin-bottom: 4dp;
+	border: 1dp #ffffff0a;
+	border-radius: 6dp;
+	background-color: #161620;
+}
+
+.ssao-row:last-child {
+	margin-bottom: 0;
+}
+
+.ssao-parameter-name {
+	font-size: 0.95rem;
+	font-weight: bold;
+	color: #dce0e8;
+}
+
+.ssao-value {
+	flex: 0 0 54dp;
+	padding: 1dp 5dp;
+	border: 1dp #40404a60;
+	border-radius: 4dp;
+	background-color: #12121a;
+	font-size: 1.05rem;
+	font-weight: bold;
+	text-align: right;
 }
 
 .ssao-tooltip {
-	font-size: 1rem;
-	margin: 3dp 0;
+	font-size: 0.8rem;
+	line-height: 13dp;
+	margin: 3dp 0 1dp 0;
+}
+
+.ssao-slider-row {
+	min-height: 26dp;
 }
 
 .ssao-slider {
 	width: 100%;
-	height: 18dp;
-	margin-top: 3dp;
-}
-
-.ssao-slider slidertrack {
-	height: 4dp;
-	margin-top: 7dp;
-	background-color: #060606;
-}
-
-.ssao-slider sliderbar {
-	width: 12dp;
-	height: 18dp;
-	background-color: #06b6d4;
-	border-radius: 3dp;
-}
-
-.ssao-slider sliderbar:hover, .ssao-slider:focus sliderbar {
-	background-color: #e5e7eb;
+	min-width: 0;
 }
 
 .ssao-limits {
-	font-size: 1rem;
-	margin-top: 3dp;
+	font-size: 0.75rem;
+	line-height: 10dp;
+	color: #747b88;
 }
 
 .ssao-feedback {
 	min-height: 18dp;
+	padding: 4dp 6dp;
+	font-size: 0.9rem;
+	text-align: right;
 }

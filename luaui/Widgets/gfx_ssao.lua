@@ -1062,12 +1062,8 @@ function widget:GetConfigData(data)
 end
 
 function widget:SetConfigData(data)
-	if data.strength ~= nil then
-		shaderConfig.SSAO_ALPHA_POW = data.strength
-	end
-	if data.radius ~= nil then
-		shaderConfig.SSAO_RADIUS = data.radius
-	end
+	data = type(data) == "table" and data or {}
+	configOverrides = {}
 	if data.preset ~= nil then
 		local savedPreset = tonumber(data.preset)
 		if savedPreset and savedPreset == math.floor(savedPreset) then
@@ -1076,20 +1072,21 @@ function widget:SetConfigData(data)
 			spEcho("[SSAO] Invalid saved preset: " .. tostring(data.preset))
 		end
 	end
-	spEcho("widget:SetConfigData SSAO preset=", preset)
-	InitShaderDefines()
 	ActivatePreset(preset)
 	if type(data.parameters) == "table" then
 		for name, value in pairs(data.parameters) do
 			SetParameter(name, value)
 		end
-		-- Graphics settings also write these legacy keys while SSAO is disabled.
-		if data.strength ~= nil then
-			SetParameter("SSAO_ALPHA_POW", data.strength)
-		end
-		if data.radius ~= nil then
-			SetParameter("SSAO_RADIUS", data.radius)
-		end
 	end
+	-- Apply these after the preset: preset activation also sets SSAO_RADIUS,
+	-- including for save files created before `parameters` was persisted.
+	-- Graphics settings write these legacy keys while SSAO is disabled.
+	if data.strength ~= nil then
+		SetParameter("SSAO_ALPHA_POW", data.strength)
+	end
+	if data.radius ~= nil then
+		SetParameter("SSAO_RADIUS", data.radius)
+	end
+	configRevision = configRevision + 1
 	configRebuildPending = false
 end
