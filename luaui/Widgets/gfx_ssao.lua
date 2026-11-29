@@ -295,6 +295,7 @@ local presets = {
 		SSAO_KERNEL_SIZE = 24,
 		SSAO_MIN = 0.69,
 		SSAO_RADIUS = 9,
+		SSAO_OCCLUSION_POWER = 3.0,
 		USE_STENCIL = 0, -- There is a non-zero cpu cost of drawing the stencil, and at low resolutions, it doesnt help really
 	},
 	{ -- MEDIUM QUALITY
@@ -311,11 +312,12 @@ local presets = {
 		SSAO_KERNEL_SIZE = 32,
 		SSAO_MIN = 0.74,
 		SSAO_RADIUS = 8,
+		SSAO_OCCLUSION_POWER = 3.0,
 	},
 	{ -- HIGH QUALITY
-		BLUR_CLAMP = 0.225,
+		BLUR_CLAMP = 0.1,
 		BLUR_HALF_KERNEL_SIZE = 4,
-		BLUR_POWER = 2.2,
+		BLUR_POWER = 1.5,
 		BLUR_SIGMA = 2.5,
 		BRIGHTEN = 30,
 		DOWNSAMPLE = 1,
@@ -326,6 +328,7 @@ local presets = {
 		SSAO_KERNEL_SIZE = 64,
 		SSAO_MIN = 0.71,
 		SSAO_RADIUS = 7,
+		SSAO_OCCLUSION_POWER = 2.0,
 	},
 }
 
