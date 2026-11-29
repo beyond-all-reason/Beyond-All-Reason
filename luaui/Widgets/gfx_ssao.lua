@@ -313,9 +313,9 @@ local presets = {
 		SSAO_RADIUS = 8,
 	},
 	{ -- HIGH QUALITY
-		BLUR_CLAMP = 0.125,
+		BLUR_CLAMP = 0.225,
 		BLUR_HALF_KERNEL_SIZE = 4,
-		BLUR_POWER = 1.6,
+		BLUR_POWER = 2.2,
 		BLUR_SIGMA = 2.5,
 		BRIGHTEN = 30,
 		DOWNSAMPLE = 1,
