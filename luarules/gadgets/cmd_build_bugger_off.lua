@@ -356,12 +356,7 @@ local function buggerOffUnits(builderID, builderTeam, units, sendRadius, sendY)
 		local unitDefID = spGetUnitDefID(unitID)
 		local unitDefData = unitDefID and cachedUnitDefs[unitDefID]
 
-		if
-			not unitDefData
-			or unitID == builderID
-			or visitedFrames[unitID] == gameFrame
-			or ignoreBuildSite(unitID)
-		then
+		if not unitDefData or unitID == builderID or visitedFrames[unitID] == gameFrame or ignoreBuildSite(unitID) then
 			-- continue
 		elseif unitDefData.isBlocking then
 			visitedFrames[unitID] = gameFrame
