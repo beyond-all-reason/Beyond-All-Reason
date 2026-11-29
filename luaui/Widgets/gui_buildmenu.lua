@@ -103,7 +103,7 @@ local delayRefresh
 local costOverrides = {}
 --[[ MODIFICATION START ]]
 -- New state variables for the robust update system
-local selectionUpdateTime = 0 -- Time-based debouncer for selection changes
+local selectionUpdateTime = 0.0 -- Time-based debouncer for selection changes
 local raceConditionUpdateCountdown = 0 -- Timer for race conditions
 local forceRefreshNextFrame = false -- The failsafe retry flag
 local refreshRetryCounter = 0 -- Failsafe counter to prevent infinite retries
@@ -1951,7 +1951,7 @@ function widget:SelectionChanged(sel)
 		throttleDelay = 0.015
 	end
 
-	if (SelectedUnitsCount == 0) ~= (selCount == 0) then
+	if (selectedUnitsCount == 0) ~= (selCount == 0) then
 		throttleDelay = 0 -- units picked from none, or all let go: this frame
 	end
 
