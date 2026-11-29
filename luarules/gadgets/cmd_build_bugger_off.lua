@@ -197,9 +197,9 @@ local function isInTargetArea(unitID, x, z, radius)
 end
 
 local function getPositionAwayFromSite(x, z, xsize, zsize, radius, radiusOffset)
-	-- Units can stop up to a square short of their move goal.
-	local halfX = (siteX2 - siteX1 + xsize * squareSize) * 0.5 + squareSize + radiusOffset
-	local halfZ = (siteZ2 - siteZ1 + zsize * squareSize) * 0.5 + squareSize + radiusOffset
+	-- Units can stop up to a square short of their move goal and need a square past the site:
+	local halfX = (siteX2 - siteX1 + xsize * squareSize) * 0.5 + 2 * squareSize + radiusOffset
+	local halfZ = (siteZ2 - siteZ1 + zsize * squareSize) * 0.5 + 2 * squareSize + radiusOffset
 
 	local dx, dz = x - siteCenterX, z - siteCenterZ
 	local length = math_diag(dx, dz)
