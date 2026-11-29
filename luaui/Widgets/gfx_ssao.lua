@@ -279,7 +279,7 @@ local initialTonemapE = Spring.GetConfigFloat("tonemapE", 1.0)
 local preset = 2
 local presets = {
 	{ -- LOW QUALITY
-		BLUR_CLAMP = 0.16,
+		BLUR_CLAMP = 0.25,
 		BLUR_HALF_KERNEL_SIZE = 3,
 		BLUR_POWER = 1.6,
 		BLUR_SIGMA = 2,
