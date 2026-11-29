@@ -1,5 +1,14 @@
 -- The graphics tab's settings. model.lua says what a row can hold.
 return function(model)
+	-- Keep in sync with gfx_ssao.lua: options can write settings while it is disabled.
+	local ssaoConfigVersion = 1
+	local savedSSAO = widgetHandler.configData.SSAO
+	if type(savedSSAO) ~= "table" or (savedSSAO.version or savedSSAO.configVersion) ~= ssaoConfigVersion then
+		widgetHandler.configData.SSAO = { version = ssaoConfigVersion }
+	else
+		savedSSAO.version = ssaoConfigVersion
+		savedSSAO.configVersion = nil
+	end
 	local types = model.types
 	local state = model.state
 	local upkeep = model.upkeep
@@ -584,7 +593,7 @@ return function(model)
 			min = 5,
 			max = 15,
 			step = 1,
-			value = 10,
+			value = 8,
 			description = "",
 			widgetConfig = { "SSAO", "strength", api = "ssao", set = "setStrength" },
 		},
@@ -600,7 +609,7 @@ return function(model)
 				BAR.I18N("ui.settings.option.select_medium"),
 				BAR.I18N("ui.settings.option.select_high"),
 			},
-			value = (WG.ssao ~= nil and WG.ssao.getPreset() or 2),
+			value = (WG.ssao ~= nil and WG.ssao.getPreset() or 3),
 			description = BAR.I18N("ui.settings.option.ssao_quality_descr"),
 			onload = function(option)
 				if widgetHandler.configData.SSAO ~= nil and widgetHandler.configData.SSAO.preset ~= nil then

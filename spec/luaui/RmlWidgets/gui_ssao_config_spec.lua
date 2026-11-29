@@ -184,6 +184,7 @@ describe("SSAO configurator", function()
 		api.setParameter("DEBUG_BLUR", 1)
 		api.setStrength(13)
 		local saved = renderer.widget:GetConfigData()
+		assert.are.equal(1, saved.version)
 		local restored = loadRenderer(saved)
 		assert.are.same(api.getConfiguration(), restored.WG.ssao.getConfiguration())
 		saved.strength = 9
@@ -192,10 +193,78 @@ describe("SSAO configurator", function()
 		assert.are.equal(9, restored.WG.ssao.getStrength())
 		assert.are.equal(6, restored.WG.ssao.getRadius())
 		assert.are.equal(1, restored.WG.ssao.getConfiguration().DEBUG_BLUR)
-		local legacy = loadRenderer({ preset = 1, strength = 12, radius = 13 })
-		assert.are.equal(1, legacy.WG.ssao.getPreset())
-		assert.are.equal(12, legacy.WG.ssao.getStrength())
-		assert.are.equal(13, legacy.WG.ssao.getRadius())
+		local current = loadRenderer({ version = saved.version, preset = 1, strength = 12, radius = 13 })
+		assert.are.equal(1, current.WG.ssao.getPreset())
+		assert.are.equal(12, current.WG.ssao.getStrength())
+		assert.are.equal(13, current.WG.ssao.getRadius())
+	end)
+
+	it("replaces old saved tuning once and keeps later changes", function()
+		local old = { preset = 1, strength = 12, radius = 13, parameters = { SSAO_FADE_DIST_0 = 1000, DEBUG_BLUR = 1 } }
+		local renderer = loadRenderer(old)
+		local api = renderer.WG.ssao
+		assert.are.equal(3, api.getPreset())
+		assert.are.equal(8, api.getStrength())
+		assert.are.equal(7, api.getRadius())
+		assert.are.equal(3200, api.getConfiguration().SSAO_FADE_DIST_0)
+		assert.are.equal(0, api.getConfiguration().DEBUG_BLUR)
+		assert.are.same({}, renderer.widget:GetConfigData().parameters)
+		assert.is_nil(old.version)
+		assert.are.equal(1, renderer.widget:GetConfigData().version)
+		api.setParameter("SSAO_FADE_DIST_0", 2300)
+		local restored = loadRenderer(renderer.widget:GetConfigData())
+		assert.are.equal(2300, restored.WG.ssao.getConfiguration().SSAO_FADE_DIST_0)
+	end)
+
+	it("preserves settings saved by the earlier development version", function()
+		local renderer = loadRenderer({ configVersion = 1, preset = 2, strength = 11 })
+		assert.are.equal(2, renderer.WG.ssao.getPreset())
+		assert.are.equal(11, renderer.WG.ssao.getStrength())
+		assert.are.equal(1, renderer.widget:GetConfigData().version)
+	end)
+
+	it("migrates graphics settings while disabled and keeps later choices", function()
+		local handler = { configData = { SSAO = { preset = 1, strength = 12, parameters = { DEBUG_BLUR = 1 } } } }
+		local env = SpecEnv.new({
+			WG = {},
+			widgetHandler = handler,
+			Game = { mapName = "test" },
+			BAR = { I18N = function(value) return value end },
+			gl = { GetSun = function() return 1 end },
+			Spring = {
+				GetViewGeometry = function() return 1920, 1080, 0, 0 end,
+				GetWindowGeometry = function() return 1920, 1080, 0, 0, 0, 0, 0, 0 end,
+				GetNumDisplays = function() return 1 end,
+				GetConfigInt = function(_, default) return default end,
+				GetConfigFloat = function(_, default) return default end,
+				GetConfigString = function(_, default) return default end,
+			},
+		})
+		local model = {
+			types = {}, state = { defaultMapFog = {} }, upkeep = {}, hardware = {},
+			GetWidgetToggleValue = function() return false end,
+			saveOptionValue = function(name, _, _, path, value)
+				handler.configData[name][path[1]] = value
+			end,
+		}
+		local makeRows = SpecEnv.include(env, "luaui/Include/options/rows/gfx.lua")
+		local rows = makeRows(model)
+		assert.are.same({ version = 1 }, handler.configData.SSAO)
+		for _, row in ipairs(rows) do
+			if row.id == "ssao_quality" then
+				assert.are.equal(3, row.value)
+				row.onchange(row, 2)
+			elseif row.id == "ssao_strength" then
+				assert.are.equal(8, row.value)
+				-- The settings model writes widgetConfig bindings with saveOptionValue.
+				model.saveOptionValue("SSAO", "ssao", "setStrength", { "strength" }, 11)
+			end
+		end
+		makeRows(model)
+		local renderer = loadRenderer(handler.configData.SSAO)
+		assert.are.equal(2, renderer.WG.ssao.getPreset())
+		assert.are.equal(11, renderer.WG.ssao.getStrength())
+		assert.are.equal(2200, renderer.WG.ssao.getConfiguration().SSAO_FADE_DIST_0)
 	end)
 
 	it("keeps preset overlays and resets all tuning on request", function()

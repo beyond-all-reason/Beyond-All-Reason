@@ -165,7 +165,7 @@ local function loadRenderer(options)
 	SpecEnv.include(env, "luaui/Widgets/gfx_ssao.lua")
 	if env.widget.Initialize then
 		if options.preset then
-			env.widget:SetConfigData({ preset = options.preset })
+			env.widget:SetConfigData({ version = 1, preset = options.preset })
 		end
 		env.widget:Initialize()
 	end

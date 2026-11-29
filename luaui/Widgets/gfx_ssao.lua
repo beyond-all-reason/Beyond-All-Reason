@@ -9,6 +9,8 @@ end
 
 local widgetName = "SSAO"
 local widget = widget ---@type Widget
+-- Keep in sync with the SSAO settings written by the graphics options while disabled.
+local configVersion = 1
 
 function widget:GetInfo()
 	return {
@@ -1071,6 +1073,7 @@ function widget:GetConfigData(data)
 		parameters[name] = value
 	end
 	return {
+		version = configVersion,
 		strength = shaderConfig.SSAO_ALPHA_POW,
 		radius = shaderConfig.SSAO_RADIUS,
 		preset = preset,
@@ -1080,7 +1083,15 @@ end
 
 function widget:SetConfigData(data)
 	data = type(data) == "table" and data or {}
+	-- The earlier development version used configVersion for the same data.
+	if (data.version or data.configVersion) ~= configVersion then
+		data = {}
+	end
 	configOverrides = {}
+	preset = 3
+	for _, parameter in ipairs(definesSlidersParamsList) do
+		shaderConfig[parameter.name] = parameter.default
+	end
 	if data.preset ~= nil then
 		local savedPreset = tonumber(data.preset)
 		if savedPreset and savedPreset == math.floor(savedPreset) then
