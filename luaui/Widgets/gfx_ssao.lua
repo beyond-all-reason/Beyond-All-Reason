@@ -828,6 +828,23 @@ function widget:Initialize()
 		return { "Low", "Medium", "High" }
 	end
 	WG.ssao.setParameter = SetParameter
+	WG.ssao.resetParameter = function(name)
+		for _, parameter in ipairs(definesSlidersParamsList) do
+			if parameter.name == name then
+				local presetValue = presets[preset][name]
+				local value = presetValue ~= nil and presetValue or parameter.default
+				if shaderConfig[name] ~= value then
+					shaderConfig[name] = value
+					configRevision = configRevision + 1
+					configRebuildPending = true
+				end
+				configOverrides[name] = nil
+				return value
+			end
+		end
+		spEcho("[SSAO] Unknown parameter: " .. tostring(name))
+		return nil
+	end
 	WG.ssao.resetConfiguration = function()
 		for _, parameter in ipairs(definesSlidersParamsList) do
 			shaderConfig[parameter.name] = parameter.default

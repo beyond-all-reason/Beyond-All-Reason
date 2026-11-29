@@ -40,18 +40,25 @@
 					<div class="tf-section-title-row"><div class="ssao-section-label">SHADER PARAMETERS</div></div>
 					<div class="ssao-rows">
 						<div data-for="row : rows" class="ssao-row">
-							<div class="flex flex-row items-center justify-between gap-2">
+							<div class="ssao-row-header flex flex-row items-center gap-1">
 								<div class="ssao-parameter-name">{{row.name}}</div>
-								<div class="ssao-value text-info">{{row.formatted}}</div>
+								<div class="ssao-tooltip text-medium">{{row.tooltip}}</div>
+								<div class="ssao-reset-btn-small" title="Reset parameter" data-event-click="onParameterReset(row.name)">
+									<img class="ssao-control-icon" src="/luaui/images/terraform_brush/undo.png" />
+								</div>
 							</div>
-							<div class="ssao-tooltip text-medium">{{row.tooltip}}</div>
-							<div class="ssao-slider-row flex flex-row items-center">
+							<div class="ssao-slider-row flex flex-row items-center gap-1">
+								<div class="ssao-limit text-medium">{{row.minimum}}</div>
+								<div class="ssao-step-btn" data-event-click="onParameterStep(row.name, -1)">
+									<img class="ssao-control-icon" src="/luaui/images/terraform_brush/minus.png" />
+								</div>
 								<input type="range" class="ssao-slider tf-slider" data-attr-min="row.min" data-attr-max="row.max" data-attr-step="row.step" data-attr-value="row.sliderValue"
 									data-event-mousedown="onSliderPress(row.name)" data-event-keydown="onSliderKey(row.name)" data-event-blur="onSliderBlur()" data-event-change="onParameter(row.name)" />
-							</div>
-							<div class="ssao-limits flex flex-row justify-between text-medium">
-								<div>{{row.minimum}}</div>
-								<div>{{row.maximum}}</div>
+								<div class="ssao-step-btn" data-event-click="onParameterStep(row.name, 1)">
+									<img class="ssao-control-icon" src="/luaui/images/terraform_brush/plus.png" />
+								</div>
+								<div class="ssao-limit text-medium">{{row.maximum}}</div>
+								<div class="ssao-value text-info">{{row.formatted}}</div>
 							</div>
 						</div>
 					</div>

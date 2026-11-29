@@ -73,6 +73,7 @@ local function getAPI()
 		and api.getPreset
 		and api.setPreset
 		and api.resetConfiguration
+		and api.resetParameter
 		and api.setParameter
 	then
 		return api
@@ -145,6 +146,34 @@ local function syncConfiguration()
 	widgetState.revision = revision
 end
 
+local function setParameterValue(name, requestedValue)
+	local api = getAPI()
+	if not api then
+		widgetState.dmHandle.error = "SSAO is unavailable. Enable the SSAO widget first."
+		Spring.Echo("[SSAO Configurator] SSAO API unavailable")
+		return nil
+	end
+	local requested = tonumber(requestedValue)
+	-- Attribute bindings emit change too; unchanged backend values are not edits.
+	if requested == api.getConfiguration()[name] then
+		return requested
+	end
+	local value = api.setParameter(name, requestedValue)
+	if value == nil then
+		widgetState.dmHandle.error = "Invalid value for " .. name
+		return nil
+	end
+	widgetState.dmHandle.error = ""
+	syncConfiguration()
+	for _, row in ipairs(widgetState.rows) do
+		if row.name == name then
+			widgetState.dmHandle.editing = name .. ": " .. stringFormat("%." .. row.digits .. "f", value)
+			break
+		end
+	end
+	return value
+end
+
 local function initialModel()
 	return {
 		available = false,
@@ -176,46 +205,60 @@ local function initialModel()
 			widgetState.resetRequest = true
 		end,
 		onSliderPress = function(event, name)
+			name = tostring(name)
 			if event.parameters.button == 0 then
 				widgetState.dragging = name
 				widgetState.keyboardEditing = nil
 			end
 		end,
 		onSliderKey = function(_, name)
-			widgetState.keyboardEditing = name
+			widgetState.keyboardEditing = tostring(name)
 		end,
 		onSliderBlur = function()
 			widgetState.keyboardEditing = nil
 			widgetState.revision = nil
 		end,
 		onParameter = function(event, name)
+			name = tostring(name)
+			-- Binding range attributes can emit change events with intermediate
+			-- values. Only a slider the user is interacting with may edit SSAO.
+			if widgetState.dragging ~= name and widgetState.keyboardEditing ~= name then
+				return
+			end
+			setParameterValue(name, event.parameters.value)
+		end,
+		onParameterStep = function(_, name, direction)
+			name = tostring(name)
+			local api = getAPI()
+			if not api then
+				return
+			end
+			local current = api.getConfiguration()[name]
+			for _, parameter in ipairs(api.getParameters()) do
+				if parameter.name == name then
+					setParameterValue(name, current + direction * (10 ^ -parameter.digits))
+					return
+				end
+			end
+		end,
+		onParameterReset = function(_, name)
+			name = tostring(name)
 			local api = getAPI()
 			if not api then
 				widgetState.dmHandle.error = "SSAO is unavailable. Enable the SSAO widget first."
-				Spring.Echo("[SSAO Configurator] SSAO API unavailable")
 				return
 			end
-			local requested = tonumber(event.parameters.value)
-			-- Attribute bindings emit change too; unchanged backend values are not edits.
-			if requested == api.getConfiguration()[name] then
-				return
-			end
-			local _, _, leftDown = Spring.GetMouseState()
-			if leftDown then
-				widgetState.dragging = name
-				widgetState.keyboardEditing = nil
-			end
-			local value = api.setParameter(name, event.parameters.value)
-			if value == nil then
-				widgetState.dmHandle.error = "Invalid value for " .. name
-				return
-			end
-			widgetState.dmHandle.error = ""
-			syncConfiguration()
-			for _, row in ipairs(widgetState.rows) do
-				if row.name == name then
-					widgetState.dmHandle.editing = name .. ": " .. stringFormat("%." .. row.digits .. "f", value)
-					break
+			local value = api.resetParameter(name)
+			if value ~= nil then
+				widgetState.dmHandle.error = ""
+				widgetState.dragging = nil
+				widgetState.revision = nil
+				syncConfiguration()
+				for _, row in ipairs(widgetState.rows) do
+					if row.name == name then
+						widgetState.dmHandle.editing = name .. ": reset to " .. stringFormat("%." .. row.digits .. "f", value)
+						break
+					end
 				end
 			end
 		end,

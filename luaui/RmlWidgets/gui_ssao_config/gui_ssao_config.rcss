@@ -74,10 +74,10 @@ body {
 }
 
 .ssao-row {
-	padding: 6dp;
-	margin-bottom: 4dp;
+	padding: 4dp 5dp 3dp 5dp;
+	margin-bottom: 3dp;
 	border: 1dp #ffffff0a;
-	border-radius: 6dp;
+	border-radius: 5dp;
 	background-color: #161620;
 }
 
@@ -85,42 +85,78 @@ body {
 	margin-bottom: 0;
 }
 
+.ssao-row-header {
+	min-height: 18dp;
+}
+
 .ssao-parameter-name {
-	font-size: 0.95rem;
+	flex: 0 0 auto;
+	font-size: 0.9rem;
 	font-weight: bold;
 	color: #dce0e8;
 }
 
-.ssao-value {
-	flex: 0 0 54dp;
-	padding: 1dp 5dp;
-	border: 1dp #40404a60;
-	border-radius: 4dp;
-	background-color: #12121a;
-	font-size: 1.05rem;
-	font-weight: bold;
-	text-align: right;
+.ssao-tooltip {
+	flex: 1;
+	min-width: 0;
+	font-size: 0.75rem;
+	line-height: 14dp;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
-.ssao-tooltip {
-	font-size: 0.8rem;
-	line-height: 13dp;
-	margin: 3dp 0 1dp 0;
+.ssao-reset-btn-small,
+.ssao-step-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 18dp;
+	height: 18dp;
+	flex-shrink: 0;
+	border: 1dp #55556040;
+	border-radius: 4dp;
+	background-color: #32323c;
+	cursor: pointer;
+}
+
+.ssao-reset-btn-small:hover,
+.ssao-step-btn:hover {
+	background-color: #484858;
+	border-color: #8a8aa0bb;
+}
+
+.ssao-control-icon {
+	width: 11dp;
+	height: 11dp;
 }
 
 .ssao-slider-row {
-	min-height: 26dp;
+	min-height: 24dp;
 }
 
 .ssao-slider {
-	width: 100%;
+	flex: 1;
+	width: 0;
 	min-width: 0;
+	height: 24dp;
 }
 
-.ssao-limits {
-	font-size: 0.75rem;
-	line-height: 10dp;
+.ssao-limit {
+	flex: 0 0 auto;
+	font-size: 0.7rem;
 	color: #747b88;
+}
+
+.ssao-value {
+	flex: 0 0 48dp;
+	padding: 1dp 4dp;
+	border: 1dp #40404a60;
+	border-radius: 4dp;
+	background-color: #12121a;
+	font-size: 0.95rem;
+	font-weight: bold;
+	text-align: right;
 }
 
 .ssao-feedback {
