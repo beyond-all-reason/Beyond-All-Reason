@@ -237,20 +237,45 @@ describe("SSAO configurator", function()
 			WG = {},
 			widgetHandler = handler,
 			Game = { mapName = "test" },
-			BAR = { I18N = function(value) return value end },
-			gl = { GetSun = function() return 1 end },
+			BAR = {
+				I18N = function(value)
+					return value
+				end,
+			},
+			gl = {
+				GetSun = function()
+					return 1
+				end,
+			},
 			Spring = {
-				GetViewGeometry = function() return 1920, 1080, 0, 0 end,
-				GetWindowGeometry = function() return 1920, 1080, 0, 0, 0, 0, 0, 0 end,
-				GetNumDisplays = function() return 1 end,
-				GetConfigInt = function(_, default) return default end,
-				GetConfigFloat = function(_, default) return default end,
-				GetConfigString = function(_, default) return default end,
+				GetViewGeometry = function()
+					return 1920, 1080, 0, 0
+				end,
+				GetWindowGeometry = function()
+					return 1920, 1080, 0, 0, 0, 0, 0, 0
+				end,
+				GetNumDisplays = function()
+					return 1
+				end,
+				GetConfigInt = function(_, default)
+					return default
+				end,
+				GetConfigFloat = function(_, default)
+					return default
+				end,
+				GetConfigString = function(_, default)
+					return default
+				end,
 			},
 		})
 		local model = {
-			types = {}, state = { defaultMapFog = {} }, upkeep = {}, hardware = {},
-			GetWidgetToggleValue = function() return false end,
+			types = {},
+			state = { defaultMapFog = {} },
+			upkeep = {},
+			hardware = {},
+			GetWidgetToggleValue = function()
+				return false
+			end,
 			saveOptionValue = function(name, _, _, path, value)
 				handler.configData[name][path[1]] = value
 			end,

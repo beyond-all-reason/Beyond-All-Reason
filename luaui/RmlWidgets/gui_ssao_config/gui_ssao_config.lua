@@ -296,7 +296,9 @@ local function initialModel()
 				syncConfiguration()
 				for _, row in ipairs(widgetState.rows) do
 					if row.name == name then
-						widgetState.dmHandle.editing = name .. ": reset to " .. stringFormat("%." .. row.digits .. "f", value)
+						widgetState.dmHandle.editing = name
+							.. ": reset to "
+							.. stringFormat("%." .. row.digits .. "f", value)
 						break
 					end
 				end
