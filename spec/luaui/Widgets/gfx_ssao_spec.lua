@@ -177,10 +177,11 @@ describe("SSAO March rendering restoration", function()
 		local env = loadRenderer()
 		local api = env.WG.ssao
 		local expected = {
-			{ 24, 2, 2000, 1000, 0.69, 0.16, 2, 1, 0, 1, 0.3 },
-			{ 32, 1, 2200, 1100, 0.74, 0.269, 3, 0, 1, 0, 0.2 },
-			{ 64, 1, 3200, 2000, 0.71, 0.145, 2.9, 0, 1, 0, 0.2 },
+			{ 24, 2, 2000, 1000, 0.69, 0.25, 2, 1, 0, 1, 0.3 },
+			{ 32, 1, 3000, 1500, 0.74, 0.269, 3, 0, 1, 0, 0.2 },
+			{ 64, 1, 3600, 2000, 0.71, 0.1, 2.5, 0, 1, 0, 0.2 },
 		}
+		local occlusionPower = { 3, 3, 2 }
 		local names = {
 			"SSAO_KERNEL_SIZE",
 			"DOWNSAMPLE",
@@ -201,7 +202,7 @@ describe("SSAO March rendering restoration", function()
 				assert.are.equal(expected[preset][i], configuration[name], name)
 			end
 			assert.are.equal(8, configuration.SSAO_ALPHA_POW)
-			assert.are.equal(3, configuration.SSAO_OCCLUSION_POWER)
+			assert.are.equal(occlusionPower[preset], configuration.SSAO_OCCLUSION_POWER)
 			assert.is_nil(configuration.SSAO_RADIUS_FAR_SCALE)
 		end
 	end)

@@ -254,6 +254,9 @@ describe("SSAO configurator", function()
 				GetWindowGeometry = function()
 					return 1920, 1080, 0, 0, 0, 0, 0, 0
 				end,
+				GetScreenGeometry = function()
+					return 0, 0, 0, 0
+				end,
 				GetNumDisplays = function()
 					return 1
 				end,
@@ -317,10 +320,11 @@ describe("SSAO configurator", function()
 	it("updates the live readout without refreshing range bindings during a drag", function()
 		local renderer = loadRenderer()
 		local panel, model, _, _, setSliderActive, sliderElement = loadPanel(renderer.WG)
-		model.onParameter({ parameters = { value = 7 } }, "SSAO_RADIUS")
+		local initialRadius = renderer.WG.ssao.getConfiguration().SSAO_RADIUS
+		model.onParameter({ parameters = { value = initialRadius + 1 } }, "SSAO_RADIUS")
 		model.onPreset({ parameters = { value = "1" } })
 		panel:Update()
-		assert.are.equal(7, renderer.WG.ssao.getConfiguration().SSAO_RADIUS)
+		assert.are.equal(initialRadius, renderer.WG.ssao.getConfiguration().SSAO_RADIUS)
 		assert.are.equal(2, renderer.WG.ssao.getPreset())
 		setSliderActive(true)
 		model.onSliderPress({ parameters = { button = 0 }, current_element = sliderElement }, "SSAO_RADIUS")
@@ -335,9 +339,9 @@ describe("SSAO configurator", function()
 		assert.are.equal("12.0", model.activeValue)
 		for _, row in ipairs(model.rows) do
 			if row.name == "SSAO_RADIUS" then
-				assert.are.equal(7, row.value)
-				assert.are.equal("7.0", row.formatted)
-				assert.are.equal(7, row.sliderValue)
+				assert.are.equal(initialRadius, row.value)
+				assert.are.equal(string.format("%.1f", initialRadius), row.formatted)
+				assert.are.equal(initialRadius, row.sliderValue)
 			end
 		end
 		model.onParameter({ parameters = { value = 13 } }, "SSAO_RADIUS")
