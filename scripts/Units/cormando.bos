@@ -419,11 +419,11 @@ RestoreAfterDelay()
 	lastWorldHeading = -1000000;
 	lastTargetID = -4;
 
-	if (deploy_state)
+	if (DEPLOYED)
 	{
 		sleep 500;
 		turn sleeve to x-axis <-200> speed <225.0>;
-		wait-for-turn sleeve around x-axis;
+		call-script SleeveWait();
 		
 		aimReady = 1;
 	}
@@ -432,6 +432,12 @@ RestoreAfterDelay()
 	turn turret to y-axis <0.0> speed <300.0>;
 	turn sleeve to x-axis <0.0> speed <225.0>;
 	move turret to y-axis [0.0] speed [20.0];
+}
+
+SleeveWait()
+{
+	wait-for-turn sleeve around x-axis;	
+	return(1);
 }
 
 AimWeapon1(heading, pitch)
@@ -449,7 +455,6 @@ AimWeapon1(heading, pitch)
 	// Cancel the old restore timer, but do not block on any piece animation.
 	signal SIGNAL_AIM1;
 	signal SIGNAL_SPIN;
-	start-script BarrelSpin();
 
 	if(pitch < <-20>) pitch = <-20>; // angle clamp
 	
@@ -507,16 +512,15 @@ AimWeapon1(heading, pitch)
 		move turret to y-axis [5.5] speed [20.0];
 	}
 
-	// DeploySleeve animation
+	// DeploySleeve
 
 	if (deploy_state)
 	{
-		// turn sleeve to x-axis <160> speed <225.0>;
+		turn sleeve to x-axis <160> speed <225.0>;
 
 			if (!aimReady)
 			{
-				// turn sleeve to y-axis <-160> speed <225.0>;
-				// wait-for-turn sleeve around x-axis;
+				call-script SleeveWait();
 				aimReady = 1;
 			}
 	}
@@ -531,7 +535,7 @@ AimWeapon1(heading, pitch)
 	{
 		turn turret to y-axis turretHeading speed <300.0>;
 		turn sleeve to x-axis sleevePitch speed <225.0>;
-		wait-for-turn sleeve around x-axis;
+		call-script SleeveWait();
 	}
 
 
@@ -570,6 +574,8 @@ BarrelSpin()
 
 FireWeapon1()
 {
+ 	start-script BarrelSpin();
+	
 	emit-sfx 1024 + 0 from flare;
     // move barrel to y-axis [-0.5] speed [3.750000];
 	sleep 50;
