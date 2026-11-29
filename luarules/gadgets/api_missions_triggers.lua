@@ -42,6 +42,7 @@ local isUnitMatch ---@type function
 local isUnitIncluded ---@type function
 local untrackUnitID
 local doesFeatureHaveName
+local trackFeature ---@type function
 local untrackFeatureID
 
 -- Shared trigger state (exposed to per-trigger handlers via conditionContext):
@@ -330,6 +331,12 @@ end
 ----------------------------------------------------------------
 
 local function isFeatureInArea(featureID, area)
+	-- FIXME: shape tables are replaced, not updated, so have to be re-resolved like this.
+	-- FIXME: pre-resolve them without making the mission save/load harder to do?
+	area = GG["MissionAPI"].Modules.Areas.ResolveArea(area)
+	if area == nil then
+		return false
+	end
 	local featureX, _, featureZ = Spring.GetFeaturePosition(featureID)
 	return math.isPointInArea(featureX, featureZ, area)
 end
@@ -667,6 +674,14 @@ end
 
 function gadget:FeatureCreated(featureID, allyTeamID)
 	local featureDefID = Spring.GetFeatureDefID(featureID)
+
+	-- Other gadgets may create features within a spawn action. Assign loadout names only to loadout features.
+	local mapi = GG.MissionAPI
+	if mapi.defIDOfFeatureBeingSpawned == featureDefID then
+		trackFeature(mapi.nameOfFeatureBeingSpawned, featureID)
+		mapi.defIDOfFeatureBeingSpawned = nil
+	end
+
 	dispatchConditionCallin("FeatureCreated", featureID, featureDefID)
 end
 
@@ -773,6 +788,7 @@ function gadget:Initialize()
 	doesUnitHaveName = tracking.DoesUnitHaveName
 	untrackUnitID = tracking.UntrackUnitID
 	doesFeatureHaveName = tracking.DoesFeatureHaveName
+	trackFeature = tracking.TrackFeature
 	untrackFeatureID = tracking.UntrackFeatureID
 
 	isUnitMatch = GG["MissionAPI"].Modules.UnitQuery.IsUnitMatch
