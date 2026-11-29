@@ -196,6 +196,7 @@ local function registerValueValidators(parameterValidators, context)
 	-- only cross-referenced (see references.lua) and guarded at runtime.
 	parameterValidators[Types.UnitName] = validateString
 	parameterValidators[Types.FeatureName] = validateString
+	parameterValidators[Types.AreaName] = validateString
 	parameterValidators[Types.EffectName] = validateString
 	parameterValidators[Types.SquadName] = validateString
 	parameterValidators[Types.RegionName] = validateString
@@ -273,8 +274,6 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.Difficulty] = getLookupValidator(validateString, "difficulty", function(difficulty)
 		return enums[Types.Difficulty][difficulty]
 	end)
-	-- Must be an array: difficulty.lua resolves the names with ipairs, so any other key
-	-- would leave its name unresolved and the trigger disabled on every difficulty.
 	local validateDifficultyList = getListValidator(parameterValidators[Types.Difficulty])
 	parameterValidators[Types.Difficulties] = function(difficulties)
 		if type(difficulties) == "table" and not isCompactSequence(difficulties) then
@@ -590,6 +589,10 @@ local function registerSpatialValidators(parameterValidators, context)
 	end
 
 	parameterValidators[Types.Area] = function(area)
+		if type(area) == "string" then
+			return parameterValidators[Types.AreaName](area)
+		end
+
 		local luaTypeResult = validateTableType(area)
 		if luaTypeResult then
 			return luaTypeResult
