@@ -43,6 +43,7 @@
   - Shields block explosions and projectiles by the same rules. Applies mostly to FFA. Non-allied damage is always blocked, even against other non-allies.
   - Widgets that crash or shutdown no longer claim the mouse, keyboard, game pauses, or hiding/showing the interface.
   - Scavenger constructors and factories show the normal grid menu layout in games with ruins or zombies, not only against the Scavengers AI.
+  - Zombie wrecks sometimes rose as a whole pack again instead of a single unit, most visibly with commanders.
 
 # October
 - [Lava] will now damage unit wrecks, rocks, and other metal containing features.
