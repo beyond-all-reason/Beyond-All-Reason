@@ -1,19 +1,22 @@
 local ParameterTypes = GG["MissionAPI"].Modules.ParameterTypes.Types
 
-local function setUnitColor(unitName, color)
-	local tracking = GG["MissionAPI"].Modules.Tracking
-	if tracking.IsUnitNameUntracked(unitName) then
+local function forEachUnit(unitName, apply)
+	if GG["MissionAPI"].Modules.Tracking.IsUnitNameUntracked(unitName) then
 		return
 	end
-
-	local unitColor = GG["MissionAPI"].Modules.UnitColor
 	for unitID in pairs(GG["MissionAPI"].trackedUnitIDs[unitName]) do
-		unitColor.Set(unitID, color)
+		apply(unitID)
 	end
 end
 
+local function setUnitColor(unitName, color)
+	forEachUnit(unitName, function(unitID)
+		GG["MissionAPI"].Modules.UnitColor.Set(unitID, color)
+	end)
+end
+
 local function clearUnitColor(unitName)
-	setUnitColor(unitName, nil)
+	forEachUnit(unitName, GG["MissionAPI"].Modules.UnitColor.Clear)
 end
 
 return {

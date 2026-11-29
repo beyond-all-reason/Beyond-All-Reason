@@ -15,35 +15,18 @@ if gadgetHandler:IsSyncedCode() then
 	return false
 end
 
-local SYNC_ACTION = "MissionUnitColor"
-local PARAM = "mission_unit_color"
--- Features without a team read the last custom slot (palette 2047); cus_gl4 keeps it black.
-local FEATURE_SLOT = Engine.maxCustomPaletteID
+-- Written by luarules/mission_api/unit_color.lua.
+local UNIT_PARAM = "mission_unit_color"
+local SLOT_PARAM_PREFIX = "mission_palette_"
+local UNIT_SYNC_ACTION = "MissionUnitColor"
+local SLOT_SYNC_ACTION = "MissionPaletteColor"
 
 local spSetUnitPaletteIndex = Spring.SetUnitPaletteIndex
 
-local slotOfColor = {} ---@type table<number, integer?>
-local nextSlot = 0
 local colored = {} ---@type table<integer, true?>
 
--- One slot per distinct color, shared by every unit that has it.
----@return integer? slot nil once the palette is full
-local function slotFor(packed)
-	local slot = slotOfColor[packed]
-	if slot or nextSlot >= FEATURE_SLOT then
-		return slot
-	end
-	slot = nextSlot
-	nextSlot = nextSlot + 1
-	slotOfColor[packed] = slot
-	local r, g, b = BAR.Utilities.Color.FromInt(packed)
-	Spring.SetCustomPaletteColor(slot, r, g, b)
-	return slot
-end
-
----@param packed number? 0 or nil for the team's color
-local function colorUnit(unitID, packed)
-	local slot = packed and packed ~= 0 and slotFor(packed) or nil
+---@param slot integer? nil for the team's color
+local function colorUnit(unitID, slot)
 	if not slot and not colored[unitID] then
 		return
 	end
@@ -55,8 +38,13 @@ local function colorUnit(unitID, packed)
 	end
 end
 
-local function onUnitColor(_, unitID, packed)
-	colorUnit(unitID, packed)
+local function onUnitColor(_, unitID, slot)
+	colorUnit(unitID, slot)
+	return true
+end
+
+local function onPaletteColor(_, slot, r, g, b)
+	Spring.SetCustomPaletteColor(slot, r, g, b)
 	return true
 end
 
@@ -69,14 +57,26 @@ function gadget:Initialize()
 		gadgetHandler:RemoveGadget()
 		return
 	end
-	gadgetHandler:AddSyncAction(SYNC_ACTION, onUnitColor)
+	gadgetHandler:AddSyncAction(UNIT_SYNC_ACTION, onUnitColor)
+	gadgetHandler:AddSyncAction(SLOT_SYNC_ACTION, onPaletteColor)
+
+	-- After a reload: the slots in use are numbered from 0 with no gaps.
+	local slot = 0
+	local encoded = Spring.GetGameRulesParam(SLOT_PARAM_PREFIX .. slot)
+	while encoded do
+		local rgb = Json.decode(encoded)
+		Spring.SetCustomPaletteColor(slot, rgb[1] / 255, rgb[2] / 255, rgb[3] / 255)
+		slot = slot + 1
+		encoded = Spring.GetGameRulesParam(SLOT_PARAM_PREFIX .. slot)
+	end
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
-		colorUnit(unitID, tonumber(Spring.GetUnitRulesParam(unitID, PARAM)))
+		colorUnit(unitID, Spring.GetUnitRulesParam(unitID, UNIT_PARAM))
 	end
 end
 
 function gadget:Shutdown()
-	gadgetHandler:RemoveSyncAction(SYNC_ACTION)
+	gadgetHandler:RemoveSyncAction(UNIT_SYNC_ACTION)
+	gadgetHandler:RemoveSyncAction(SLOT_SYNC_ACTION)
 	for unitID in pairs(colored) do
 		spSetUnitPaletteIndex(unitID, nil)
 	end

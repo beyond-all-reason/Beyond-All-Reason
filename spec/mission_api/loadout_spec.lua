@@ -57,6 +57,7 @@ local env = MissionSpecEnv.new({
 		SetUnitRulesParam = function(unitID, key, value, access)
 			rulesParams[#rulesParams + 1] = { unitID = unitID, key = key, value = value, access = access }
 		end,
+		SetGameRulesParam = function() end,
 	},
 })
 env.SendToUnsynced = function() end
@@ -67,8 +68,7 @@ env.UnitDefNames = {
 }
 env.FeatureDefNames = { armwar_dead = { id = 1 } }
 env.BAR = { Utilities = MissionSpecEnv.include(env, "common/springUtilities/facingFunctions.lua") }
-env.Game.textColorCodes = { Color = "\255", ColorAndOutline = "\254" }
-env.BAR.Utilities.Color = MissionSpecEnv.include(env, "common/springUtilities/color.lua")
+env.Engine = { maxCustomPaletteID = 2047 }
 
 MissionApiBuilder.new():Install(env)
 env.GG["MissionAPI"].Modules.UnitColor = MissionSpecEnv.include(env, "luarules/mission_api/unit_color.lua")
@@ -147,10 +147,9 @@ describe("mission_api.loadout unit color", function()
 			},
 		})
 
-		local value = 255 * 65536 + 128 * 256
 		assert.are.same({
-			{ unitID = 1, key = "mission_unit_color", value = value, access = { inlos = true } },
-			{ unitID = 2, key = "mission_unit_color", value = value, access = { inlos = true } },
+			{ unitID = 1, key = "mission_unit_color", value = 0, access = { inlos = true } },
+			{ unitID = 2, key = "mission_unit_color", value = 0, access = { inlos = true } },
 		}, rulesParams)
 	end)
 
