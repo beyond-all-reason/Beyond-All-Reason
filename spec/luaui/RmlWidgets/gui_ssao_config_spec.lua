@@ -54,7 +54,8 @@ local function loadRenderer(saved)
 end
 
 local function loadPanel(wg, failDocument)
-	local model
+	---@type table
+	local model = {}
 	local sliderActive = false
 	local sliderElement = {
 		IsPseudoClassSet = function(_, name)

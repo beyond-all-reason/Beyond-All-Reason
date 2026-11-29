@@ -63,6 +63,13 @@ local widgetState = {
 	registered = false,
 }
 
+local function setModelField(name, value)
+	local dmHandle = widgetState.dmHandle
+	if dmHandle then
+		dmHandle[name] = value
+	end
+end
+
 local function getAPI()
 	local api = WG.ssao
 	if
@@ -90,7 +97,7 @@ local function setVisible(visible)
 	widgetState.dragging = nil
 	widgetState.dragElement = nil
 	widgetState.keyboardEditing = nil
-	widgetState.dmHandle.activeSlider = ""
+	setModelField("activeSlider", "")
 	widgetState.presetEditing = false
 	widgetState.revision = nil
 	if visible then
@@ -164,7 +171,7 @@ end
 local function setParameterValue(name, requestedValue)
 	local api = getAPI()
 	if not api then
-		widgetState.dmHandle.error = "SSAO is unavailable. Enable the SSAO widget first."
+		setModelField("error", "SSAO is unavailable. Enable the SSAO widget first.")
 		Spring.Echo("[SSAO Configurator] SSAO API unavailable")
 		return nil
 	end
@@ -175,14 +182,14 @@ local function setParameterValue(name, requestedValue)
 	end
 	local value = api.setParameter(name, requestedValue)
 	if value == nil then
-		widgetState.dmHandle.error = "Invalid value for " .. name
+		setModelField("error", "Invalid value for " .. name)
 		return nil
 	end
-	widgetState.dmHandle.error = ""
+	setModelField("error", "")
 	syncConfiguration()
 	for _, row in ipairs(widgetState.rows) do
 		if row.name == name then
-			widgetState.dmHandle.editing = name .. ": " .. stringFormat("%." .. row.digits .. "f", value)
+			setModelField("editing", name .. ": " .. stringFormat("%." .. row.digits .. "f", value))
 			break
 		end
 	end
@@ -235,7 +242,7 @@ local function initialModel()
 		onSliderBlur = function()
 			widgetState.keyboardEditing = nil
 			if not widgetState.dragging then
-				widgetState.dmHandle.activeSlider = ""
+				setModelField("activeSlider", "")
 			end
 			widgetState.revision = nil
 		end,
@@ -258,8 +265,8 @@ local function initialModel()
 				local value = api and api.getConfiguration()[name]
 				for _, row in ipairs(widgetState.rows) do
 					if row.name == name and value then
-						widgetState.dmHandle.activeSlider = name
-						widgetState.dmHandle.activeValue = stringFormat("%." .. row.digits .. "f", value)
+						setModelField("activeSlider", name)
+						setModelField("activeValue", stringFormat("%." .. row.digits .. "f", value))
 						break
 					end
 				end
@@ -272,6 +279,9 @@ local function initialModel()
 				return
 			end
 			local current = api.getConfiguration()[name]
+			if not current then
+				return
+			end
 			for _, parameter in ipairs(api.getParameters()) do
 				if parameter.name == name then
 					setParameterValue(name, current + direction * (10 ^ -parameter.digits))
@@ -283,22 +293,21 @@ local function initialModel()
 			name = tostring(name)
 			local api = getAPI()
 			if not api then
-				widgetState.dmHandle.error = "SSAO is unavailable. Enable the SSAO widget first."
+				setModelField("error", "SSAO is unavailable. Enable the SSAO widget first.")
 				return
 			end
 			local value = api.resetParameter(name)
 			if value ~= nil then
-				widgetState.dmHandle.error = ""
+				setModelField("error", "")
 				widgetState.dragging = nil
 				widgetState.dragElement = nil
-				widgetState.dmHandle.activeSlider = ""
+				setModelField("activeSlider", "")
 				widgetState.revision = nil
 				syncConfiguration()
 				for _, row in ipairs(widgetState.rows) do
 					if row.name == name then
-						widgetState.dmHandle.editing = name
-							.. ": reset to "
-							.. stringFormat("%." .. row.digits .. "f", value)
+						local editing = name .. ": reset to " .. stringFormat("%." .. row.digits .. "f", value)
+						setModelField("editing", editing)
 						break
 					end
 				end
@@ -355,7 +364,7 @@ function widget:Update()
 		if not sliderIsActive(widgetState.dragElement) then
 			widgetState.dragging = nil
 			widgetState.dragElement = nil
-			widgetState.dmHandle.activeSlider = ""
+			setModelField("activeSlider", "")
 			widgetState.revision = nil
 		end
 	end
@@ -368,10 +377,10 @@ function widget:Update()
 			if widgetState.resetRequest then
 				api.resetConfiguration()
 			end
-			widgetState.dmHandle.editing = ""
-			widgetState.dmHandle.error = ""
+			setModelField("editing", "")
+			setModelField("error", "")
 		else
-			widgetState.dmHandle.error = "SSAO is unavailable. Enable the SSAO widget first."
+			setModelField("error", "SSAO is unavailable. Enable the SSAO widget first.")
 			Spring.Echo("[SSAO Configurator] SSAO API unavailable")
 		end
 		widgetState.presetRequest = nil
@@ -402,7 +411,7 @@ function widget:Shutdown()
 	widgetState.dragElement = nil
 	widgetState.keyboardEditing = nil
 	widgetState.dragHandle = nil
-	if widgetState.dmHandle then
+	if widgetState.dmHandle and widgetState.rmlContext then
 		widgetState.rmlContext:RemoveDataModel(MODEL_NAME)
 	end
 	if widgetState.document then
