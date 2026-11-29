@@ -48,6 +48,7 @@ local RML_PATH = "luaui/RmlWidgets/gui_ssao_config/gui_ssao_config.rml"
 ---@field revision integer?
 ---@field visible boolean
 ---@field dragging string?
+---@field dragElement table?
 ---@field keyboardEditing string?
 ---@field presetRequest integer?
 ---@field presetEditing boolean
@@ -87,7 +88,9 @@ local function setVisible(visible)
 	end
 	widgetState.visible = visible
 	widgetState.dragging = nil
+	widgetState.dragElement = nil
 	widgetState.keyboardEditing = nil
+	widgetState.dmHandle.activeSlider = ""
 	widgetState.presetEditing = false
 	widgetState.revision = nil
 	if visible then
@@ -97,9 +100,24 @@ local function setVisible(visible)
 	end
 end
 
+local function sliderIsActive(element)
+	if not element then
+		return false
+	end
+	local ok, active = pcall(function()
+		return element:IsPseudoClassSet("active")
+	end)
+	return ok and active == true
+end
+
 local function syncConfiguration()
 	local dmHandle = widgetState.dmHandle
 	if not dmHandle then
+		return
+	end
+	-- Refreshing the rows also re-applies the bound range attributes. Leave the
+	-- native control alone while it is being edited.
+	if widgetState.dragging or widgetState.keyboardEditing then
 		return
 	end
 	local api = getAPI()
@@ -118,8 +136,6 @@ local function syncConfiguration()
 	local rows = {}
 	for i, parameter in ipairs(api.getParameters()) do
 		local value = configuration[parameter.name]
-		local previous = widgetState.rows[i]
-		local editing = widgetState.dragging == parameter.name or widgetState.keyboardEditing == parameter.name
 		rows[i] = {
 			name = parameter.name,
 			tooltip = parameter.tooltip,
@@ -127,8 +143,7 @@ local function syncConfiguration()
 			max = parameter.max,
 			step = 10 ^ -parameter.digits,
 			value = value,
-			-- Preserve the bound attribute during native dragging; only the readout changes.
-			sliderValue = editing and previous and previous.sliderValue or value,
+			sliderValue = value,
 			formatted = stringFormat("%." .. parameter.digits .. "f", value),
 			minimum = tostring(parameter.min),
 			maximum = tostring(parameter.max),
@@ -180,6 +195,8 @@ local function initialModel()
 		rows = {},
 		presets = {},
 		editing = "",
+		activeSlider = "",
+		activeValue = "",
 		error = "",
 		onClose = function()
 			setVisible(false)
@@ -208,6 +225,7 @@ local function initialModel()
 			name = tostring(name)
 			if event.parameters.button == 0 then
 				widgetState.dragging = name
+				widgetState.dragElement = event.current_element
 				widgetState.keyboardEditing = nil
 			end
 		end,
@@ -216,16 +234,36 @@ local function initialModel()
 		end,
 		onSliderBlur = function()
 			widgetState.keyboardEditing = nil
+			if not widgetState.dragging then
+				widgetState.dmHandle.activeSlider = ""
+			end
 			widgetState.revision = nil
 		end,
 		onParameter = function(event, name)
 			name = tostring(name)
-			-- Binding range attributes can emit change events with intermediate
-			-- values. Only a slider the user is interacting with may edit SSAO.
+			-- RmlUi consumes slider presses, so Spring.GetMouseState can report
+			-- the button as up even while the control is being dragged.
+			if widgetState.dragging ~= name and sliderIsActive(event.current_element) then
+				widgetState.dragging = name
+				widgetState.dragElement = event.current_element
+				widgetState.keyboardEditing = nil
+			end
+			-- Attribute refreshes emit change events too; only user edits apply.
 			if widgetState.dragging ~= name and widgetState.keyboardEditing ~= name then
 				return
 			end
 			setParameterValue(name, event.parameters.value)
+			if widgetState.dragging == name or widgetState.keyboardEditing == name then
+				local api = getAPI()
+				local value = api and api.getConfiguration()[name]
+				for _, row in ipairs(widgetState.rows) do
+					if row.name == name and value then
+						widgetState.dmHandle.activeSlider = name
+						widgetState.dmHandle.activeValue = stringFormat("%." .. row.digits .. "f", value)
+						break
+					end
+				end
+			end
 		end,
 		onParameterStep = function(_, name, direction)
 			name = tostring(name)
@@ -252,6 +290,8 @@ local function initialModel()
 			if value ~= nil then
 				widgetState.dmHandle.error = ""
 				widgetState.dragging = nil
+				widgetState.dragElement = nil
+				widgetState.dmHandle.activeSlider = ""
 				widgetState.revision = nil
 				syncConfiguration()
 				for _, row in ipairs(widgetState.rows) do
@@ -310,9 +350,10 @@ function widget:Update()
 		widgetState.dragHandle.tick()
 	end
 	if widgetState.dragging then
-		local _, _, leftDown = Spring.GetMouseState()
-		if not leftDown then
+		if not sliderIsActive(widgetState.dragElement) then
 			widgetState.dragging = nil
+			widgetState.dragElement = nil
+			widgetState.dmHandle.activeSlider = ""
 			widgetState.revision = nil
 		end
 	end
@@ -356,6 +397,7 @@ function widget:Shutdown()
 	widgetState.resetRequest = false
 	widgetState.presetEditing = false
 	widgetState.dragging = nil
+	widgetState.dragElement = nil
 	widgetState.keyboardEditing = nil
 	widgetState.dragHandle = nil
 	if widgetState.dmHandle then

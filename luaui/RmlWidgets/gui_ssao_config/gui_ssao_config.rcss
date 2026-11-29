@@ -5,10 +5,10 @@ body {
 .ssao-root {
 	pointer-events: auto;
 	position: absolute;
-	left: 55vw;
+	left: 50vw;
 	top: 8vh;
-	width: 390dp;
-	max-width: 90vw;
+	width: 480dp;
+	max-width: 45vw;
 	z-index: 900;
 	font-size: 1.05rem;
 }
@@ -90,20 +90,14 @@ body {
 }
 
 .ssao-parameter-name {
-	flex: 0 0 auto;
-	font-size: 0.9rem;
+	flex: 1;
+	font-size: 1.35rem;
 	font-weight: bold;
 	color: #dce0e8;
 }
 
 .ssao-tooltip {
-	flex: 1;
-	min-width: 0;
-	font-size: 0.75rem;
-	line-height: 14dp;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	font-size: 1.125rem;
 }
 
 .ssao-reset-btn-small,
@@ -144,19 +138,23 @@ body {
 
 .ssao-limit {
 	flex: 0 0 auto;
-	font-size: 0.7rem;
+	font-size: 1.05rem;
 	color: #747b88;
 }
 
 .ssao-value {
-	flex: 0 0 48dp;
+	flex: 0 0 70dp;
 	padding: 1dp 4dp;
 	border: 1dp #40404a60;
 	border-radius: 4dp;
 	background-color: #12121a;
-	font-size: 0.95rem;
+	font-size: 1.425rem;
 	font-weight: bold;
 	text-align: right;
+}
+
+.ssao-value-text {
+	display: block;
 }
 
 .ssao-feedback {

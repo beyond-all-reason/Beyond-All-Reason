@@ -42,11 +42,11 @@
 						<div data-for="row : rows" class="ssao-row">
 							<div class="ssao-row-header flex flex-row items-center gap-1">
 								<div class="ssao-parameter-name">{{row.name}}</div>
-								<div class="ssao-tooltip text-medium">{{row.tooltip}}</div>
 								<div class="ssao-reset-btn-small" title="Reset parameter" data-event-click="onParameterReset(row.name)">
 									<img class="ssao-control-icon" src="/luaui/images/terraform_brush/undo.png" />
 								</div>
 							</div>
+							<div class="ssao-tooltip text-medium">{{row.tooltip}}</div>
 							<div class="ssao-slider-row flex flex-row items-center gap-1">
 								<div class="ssao-limit text-medium">{{row.minimum}}</div>
 								<div class="ssao-step-btn" data-event-click="onParameterStep(row.name, -1)">
@@ -58,7 +58,7 @@
 									<img class="ssao-control-icon" src="/luaui/images/terraform_brush/plus.png" />
 								</div>
 								<div class="ssao-limit text-medium">{{row.maximum}}</div>
-								<div class="ssao-value text-info">{{row.formatted}}</div>
+								<div class="ssao-value text-info"><span class="ssao-value-text" data-if="row.name == activeSlider">{{activeValue}}</span><span class="ssao-value-text" data-if="row.name != activeSlider">{{row.formatted}}</span></div>
 							</div>
 						</div>
 					</div>

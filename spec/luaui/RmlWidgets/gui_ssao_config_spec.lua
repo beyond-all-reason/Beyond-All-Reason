@@ -55,7 +55,12 @@ end
 
 local function loadPanel(wg, failDocument)
 	local model
-	local leftDown = false
+	local sliderActive = false
+	local sliderElement = {
+		IsPseudoClassSet = function(_, name)
+			return name == "active" and sliderActive
+		end,
+	}
 	local actions = {}
 	local lifecycle = {}
 	local document = {
@@ -106,15 +111,16 @@ local function loadPanel(wg, failDocument)
 		Spring = {
 			Echo = function() end,
 			GetMouseState = function()
-				return 0, 0, leftDown
+				-- RmlUi consumes the press, so the engine reports it as up.
+				return 0, 0, false
 			end,
 		},
 	})
 	SpecEnv.include(env, PANEL_PATH)
 	env.widget:Initialize()
 	return env.widget, model, actions, lifecycle, function(value)
-		leftDown = value
-	end
+		sliderActive = value
+	end, sliderElement
 end
 
 describe("SSAO configurator", function()
@@ -281,51 +287,60 @@ describe("SSAO configurator", function()
 		assert.are.same({}, renderer.widget:GetConfigData().parameters)
 	end)
 
-	it("ignores unchanged values and updates readouts without restamping the dragged slider", function()
+	it("updates the live readout without refreshing range bindings during a drag", function()
 		local renderer = loadRenderer()
-		local panel, model, _, _, setLeftDown = loadPanel(renderer.WG)
+		local panel, model, _, _, setSliderActive, sliderElement = loadPanel(renderer.WG)
 		model.onParameter({ parameters = { value = 7 } }, "SSAO_RADIUS")
 		model.onPreset({ parameters = { value = "1" } })
 		panel:Update()
 		assert.are.equal(7, renderer.WG.ssao.getRadius())
 		assert.are.equal(3, renderer.WG.ssao.getPreset())
-		setLeftDown(true)
-		model.onSliderPress({ parameters = { button = 0 } }, "SSAO_RADIUS")
+		setSliderActive(true)
+		model.onSliderPress({ parameters = { button = 0 }, current_element = sliderElement }, "SSAO_RADIUS")
 		local before = model.rows
+		panel:Update()
 		model.onParameter({ parameters = { value = 12 } }, "SSAO_RADIUS")
 		panel:Update()
 		assert.are.equal(12, renderer.WG.ssao.getRadius())
-		assert.are_not.equal(before, model.rows)
+		assert.are.equal(before, model.rows)
 		assert.are.equal("SSAO_RADIUS: 12.0", model.editing)
+		assert.are.equal("SSAO_RADIUS", model.activeSlider)
+		assert.are.equal("12.0", model.activeValue)
 		for _, row in ipairs(model.rows) do
 			if row.name == "SSAO_RADIUS" then
-				assert.are.equal(12, row.value)
-				assert.are.equal("12.0", row.formatted)
+				assert.are.equal(7, row.value)
+				assert.are.equal("7.0", row.formatted)
 				assert.are.equal(7, row.sliderValue)
 			end
 		end
-		setLeftDown(false)
+		model.onParameter({ parameters = { value = 13 } }, "SSAO_RADIUS")
+		assert.are.equal(13, renderer.WG.ssao.getRadius())
+		assert.are.equal("13.0", model.activeValue)
+		assert.are.equal(before, model.rows)
+		setSliderActive(false)
 		panel:Update()
 		assert.are_not.equal(before, model.rows)
+		assert.are.equal("", model.activeSlider)
 		for _, row in ipairs(model.rows) do
 			if row.name == "SSAO_RADIUS" then
-				assert.are.equal(12, row.value)
-				assert.are.equal(12, row.sliderValue)
+				assert.are.equal(13, row.value)
+				assert.are.equal(13, row.sliderValue)
 			end
 		end
 	end)
 
 	it("ignores binding changes and accepts changes from the active slider", function()
 		local renderer, rebuilds = loadRenderer()
-		local panel, model = loadPanel(renderer.WG)
+		local panel, model, _, _, setSliderActive, sliderElement = loadPanel(renderer.WG)
 		local original = renderer.WG.ssao.getConfiguration()
 		assert.are.equal(3200, original.SSAO_FADE_DIST_0)
 		model.onParameter({ parameters = { value = 1000 } }, "SSAO_FADE_DIST_0")
 		assert.are.same(original, renderer.WG.ssao.getConfiguration())
 		assert.are.same({}, renderer.widget:GetConfigData().parameters)
-		model.onSliderKey(nil, "SSAO_RADIUS")
-		model.onParameter({ parameters = { value = 1000 } }, "SSAO_FADE_DIST_0")
-		model.onParameter({ parameters = { value = 12 } }, "SSAO_RADIUS")
+		setSliderActive(true)
+		model.onParameter({ parameters = { value = 12 }, current_element = sliderElement }, "SSAO_RADIUS")
+		setSliderActive(false)
+		panel:Update()
 		assert.are.equal(12, renderer.WG.ssao.getRadius())
 		assert.are.equal(3200, renderer.WG.ssao.getConfiguration().SSAO_FADE_DIST_0)
 		for _, row in ipairs(model.rows) do
@@ -333,6 +348,7 @@ describe("SSAO configurator", function()
 				assert.are.equal("12.0", row.formatted)
 			end
 		end
+		assert.are.equal("12.0", model.activeValue)
 		renderer.widget:Update(0)
 		assert.are.equal(2, rebuilds())
 		model.onParameter({ parameters = { value = 12 } }, "SSAO_RADIUS")
