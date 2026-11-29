@@ -50,6 +50,16 @@ for _, languageDir in ipairs(translationDirs) do
 	languageFiles[languageCode] = translationFiles
 end
 
+languageFiles["test_unicode"] = { "language/test_unicode.json" }
+-- Spring.Echo("foo")
+-- local file, err = io.open("test_unicode.json", "w")
+-- Spring.Echo(file, err)
+-- if file then
+-- 	file:write(Json.encode(VFS.Include("language/test_unicode.lua")))
+-- 	file:close()
+-- end
+
+
 -- Loads all language translation files associated with languageCode.
 local function loadLanguageFiles(languageCode)
 	if languageFiles[languageCode] == nil then
@@ -83,7 +93,7 @@ local function ensureLanguageLoaded(languageCode)
 	languageLoaded[languageCode] = true
 end
 
-i18n.loadFile("language/test_unicode.lua")
+
 
 i18n.languages = {
 	en = "English",
