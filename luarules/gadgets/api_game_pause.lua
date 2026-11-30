@@ -16,9 +16,13 @@ end
 	Provides the synced API:
 		GG.GamePause.Pause(source, publish)
 		GG.GamePause.Unpause(source)
+		GG.GamePause.SourceChanged(onSourceChanged)
 
 	Pausing twice from one source pauses once. A source added with publish=true
 	can also be unpaused from widgets, with `widgetHandler:Unpause(source)`.
+
+	onSourceChanged(source, paused) is called when a source begins or ends its pause,
+	whether or not another source or a player has the game paused.
 
 	Game rulesparams (for widgets):
 		"gamePaused"          `1` while any gadget source has the game paused, so widgets can tell
@@ -55,6 +59,7 @@ if gadgetHandler:IsSyncedCode() then
 	local pauseSources = {} ---@type table<string, { generation: integer, publish: boolean }>
 	local generation = 0
 	local pausedGeneration = 0 -- first generation that began the current gadget paus
+	local onSourceChanged ---@type fun(source: string, paused: boolean)?
 
 	local function publishSources()
 		local published = {}
@@ -84,6 +89,9 @@ if gadgetHandler:IsSyncedCode() then
 			pauseSources[source] = { generation = generation, publish = publish == true }
 		end
 		publishSources()
+		if not data and onSourceChanged then
+			onSourceChanged(source, true)
+		end
 	end
 
 	local function unpause(source)
@@ -96,11 +104,19 @@ if gadgetHandler:IsSyncedCode() then
 			spSetGameRulesParam(RULESPARAM_PAUSED, 0)
 			SendToUnsynced(SYNCACTION, false)
 		end
+		if onSourceChanged then
+			onSourceChanged(source, false)
+		end
+	end
+
+	local function sourceChanged(callback)
+		onSourceChanged = callback
 	end
 
 	GG.GamePause = {
 		Pause = pause,
 		Unpause = unpause,
+		SourceChanged = sourceChanged,
 	}
 
 	-- A spectator can only release a pause by hosting a game with no players.
