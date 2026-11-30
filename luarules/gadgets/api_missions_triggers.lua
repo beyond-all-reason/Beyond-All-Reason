@@ -795,7 +795,7 @@ function gadget:Initialize()
 	isUnitMatch = GG["MissionAPI"].Modules.UnitQuery.IsUnitMatch
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
-	GG["MissionAPI"].Modules.Variables.ReportVariableWrites(onVariableWritten)
+	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
