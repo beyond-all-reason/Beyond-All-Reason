@@ -5,6 +5,7 @@ WORKDIR /bar
 ENV BAR_ROOT=/bar
 ENV BAR_CONFIG_JSON=./config.json
 ENV BAR_CONFIG_ENV=./config.env
+ENV BAR_STARTSCRIPT=startscript.txt
 
 ARG CUSTOM_ENGINE_URL=""
 
@@ -32,4 +33,4 @@ COPY ./startscript.txt .
 COPY ./springsettings.cfg .
 COPY --chmod=755 ./start.sh .
 
-ENTRYPOINT ./start.sh /bar /bar/startscript.txt
+ENTRYPOINT ./start.sh /bar /bar/$BAR_STARTSCRIPT
