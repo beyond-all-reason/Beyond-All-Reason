@@ -3279,7 +3279,8 @@ function gadget:DrawOpaqueUnitsLua(deferredPass, drawReflection, drawRefraction)
 	if not preloadedResources and Spring.GetGameFrame() > 0 then
 		tracy.ZoneBeginN("G:CUS:DrawOpaqueUnitsLua:FallbackPreload")
 		PreloadRemainingResources()
-		-- the warm-up leaves depth test and depth writes off, and this pass draws the units right after it
+		-- turn depth test and depth writes back on (the late warm-up left them off),
+		-- so the units drawn next hide their far parts behind their near parts
 		gl.DepthTest(true)
 		gl.DepthMask(true)
 		tracy.ZoneEnd()
