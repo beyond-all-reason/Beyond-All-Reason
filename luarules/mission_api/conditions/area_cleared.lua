@@ -1,27 +1,46 @@
 local ParameterTypes = GG["MissionAPI"].Modules.ParameterTypes.Types
 local ConditionKinds = GG["MissionAPI"].Modules.ConditionKinds
 
--- A refused trigger (inactive, prerequisites, stage) asks again this much later.
+-- How long to wait before trying again when the trigger is refused (inactive, prerequisites, stage).
 local RETRY_FRAMES = 0.5 * Game.gameSpeed
 
 ---@class AreaOccupancy
----@field unitIDs table<integer, true> the tracked units inside the area
----@field changed boolean a unit came, went or changed sides
----@field occupied boolean one of theirs was inside at the last look
----@field cleared boolean the last of them is gone, and the trigger has not fired for it yet
----@field retryFrame integer? after a refused activation, the frame to ask again
+---@field unitIDs table<integer, true> units inside the area
+---@field dirty boolean a unit came, went or changed sides
+---@field occupied boolean a matching unit was inside at the last check
+---@field cleared boolean the area just emptied and the trigger has not fired for it yet
+---@field retryFrame integer? when to try again after the trigger was refused
 
+-- Drops units that died since the last check.
 local function isOccupied(context, parameters, unitIDs)
+	local occupied = false
 	for unitID in pairs(unitIDs) do
-		if context.IsUnitIncluded(unitID, parameters) then
-			return true
+		if Spring.GetUnitIsDead(unitID) ~= false then
+			unitIDs[unitID] = nil
+		elseif not occupied and context.IsUnitIncluded(unitID, parameters) then
+			occupied = true
 		end
 	end
-	return false
+	return occupied
 end
 
--- Fires when the last unit includeUnit matches inside the area dies, leaves or stops matching.
--- An area none of them was in never fires; one they come back to can fire again, if it repeats.
+local function onTryActivate(trigger, triggerID, context, frameNumber, activated)
+	local occupancy = context.OccupiedAreas[triggerID]
+	if not activated and occupancy and not occupancy.dirty then
+		occupancy.cleared = true
+		occupancy.retryFrame = frameNumber + RETRY_FRAMES
+	end
+end
+
+local function markDirty(trigger, triggerID, context, unitID)
+	local occupancy = context.OccupiedAreas[triggerID]
+	if occupancy and occupancy.unitIDs[unitID] then
+		occupancy.dirty = true
+	end
+end
+
+-- Fires when the last matching unit in the area dies, leaves or changes team.
+-- Never fires for an area no matching unit was in. If they come back, it can fire again when it repeats.
 return {
 	type = "AreaCleared",
 	kind = ConditionKinds.Event,
@@ -32,56 +51,46 @@ return {
 	},
 	callins = {
 		GameFrame = function(trigger, triggerID, context, frameNumber)
-			if trigger.triggered and not trigger.settings.repeating then
-				return
-			end
 			local occupancy = context.OccupiedAreas[triggerID]
 			if not occupancy then
 				return
 			end
-			if occupancy.changed then
+			if occupancy.dirty then
 				local occupied = isOccupied(context, trigger.parameters, occupancy.unitIDs)
 				occupancy.cleared = occupancy.occupied and not occupied
 				occupancy.occupied = occupied
-				occupancy.changed = false
+				occupancy.dirty = false
 				occupancy.retryFrame = nil
 			end
 			if not occupancy.cleared or (occupancy.retryFrame and frameNumber < occupancy.retryFrame) then
 				return
 			end
-			if context.ActivateTrigger(trigger) then
-				occupancy.cleared = false
-			else
-				occupancy.retryFrame = frameNumber + RETRY_FRAMES
-			end
+			occupancy.cleared = false
+			context.ActivateTrigger(trigger, onTryActivate, triggerID, frameNumber)
 		end,
 		UnitsEnteredArea = function(trigger, triggerID, context, unitIDs)
 			local occupancy = context.OccupiedAreas[triggerID]
 			if not occupancy then
-				occupancy = { unitIDs = {}, changed = false, occupied = false, cleared = false } ---@type AreaOccupancy
+				occupancy = { unitIDs = {}, dirty = false, occupied = false, cleared = false } ---@type AreaOccupancy
 				context.OccupiedAreas[triggerID] = occupancy
 			end
-			for i = 1, #unitIDs do
-				occupancy.unitIDs[unitIDs[i]] = true
+			for _, unitID in ipairs(unitIDs) do
+				occupancy.unitIDs[unitID] = true
 			end
-			occupancy.changed = true
+			occupancy.dirty = true
 		end,
 		UnitsLeftArea = function(trigger, triggerID, context, unitIDs)
 			local occupancy = context.OccupiedAreas[triggerID]
 			if not occupancy then
 				return
 			end
-			for i = 1, #unitIDs do
-				occupancy.unitIDs[unitIDs[i]] = nil
+			for _, unitID in ipairs(unitIDs) do
+				occupancy.unitIDs[unitID] = nil
 			end
-			occupancy.changed = true
+			occupancy.dirty = true
 		end,
-		-- A unit inside that changes team neither enters nor leaves.
-		UnitGiven = function(trigger, triggerID, context)
-			local occupancy = context.OccupiedAreas[triggerID]
-			if occupancy then
-				occupancy.changed = true
-			end
-		end,
+		-- A unit inside that dies or changes team neither enters nor leaves.
+		MetaUnitAdded = markDirty,
+		MetaUnitRemoved = markDirty,
 	},
 }

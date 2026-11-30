@@ -200,7 +200,8 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.UnitsEnteredArea[T.AreaCleared])
 			assert.is_function(C.UnitsLeftArea[T.AreaCleared])
 			assert.is_function(C.GameFrame[T.AreaCleared])
-			assert.is_function(C.UnitGiven[T.AreaCleared])
+			assert.is_function(C.MetaUnitAdded[T.AreaCleared])
+			assert.is_function(C.MetaUnitRemoved[T.AreaCleared])
 
 			-- Event-driven triggers:
 			assert.is_function(C.MetaUnitAdded[T.UnitExists])

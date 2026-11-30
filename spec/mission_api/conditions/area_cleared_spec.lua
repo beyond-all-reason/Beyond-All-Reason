@@ -6,6 +6,8 @@ local summarizeSchema = require("mission_api.schema_spec_helper")
 
 ---@type table<integer, integer> unitID -> team and ally team, 1 when not listed
 local unitTeams, unitAllyTeams = {}, {}
+---@type table<integer, true>
+local deadUnits = {}
 
 local env = MissionSpecEnv.new({
 	Spring = {
@@ -14,6 +16,9 @@ local env = MissionSpecEnv.new({
 		end,
 		GetUnitAllyTeam = function(unitID)
 			return unitAllyTeams[unitID] or 1
+		end,
+		GetUnitIsDead = function(unitID)
+			return deadUnits[unitID] == true
 		end,
 	},
 })
@@ -29,7 +34,7 @@ describe("mission_api.triggers.area_cleared", function()
 	local frameNumber = 0
 
 	before_each(function()
-		unitTeams, unitAllyTeams, frameNumber = {}, {}, 0
+		unitTeams, unitAllyTeams, deadUnits, frameNumber = {}, {}, {}, 0
 	end)
 
 	local function teamTrigger()
@@ -49,13 +54,13 @@ describe("mission_api.triggers.area_cleared", function()
 	local function gatedContext()
 		local context = newContext()
 		local fires = 0
-		context.ActivateTrigger = function(t)
-			if t.triggered and not t.settings.repeating then
-				return false
+		context.ActivateTrigger = function(t, onTryActivate, triggerID, argument)
+			local activated = not (t.triggered and not t.settings.repeating)
+			if activated then
+				t.triggered = true
+				fires = fires + 1
 			end
-			t.triggered = true
-			fires = fires + 1
-			return true
+			onTryActivate(t, triggerID, context, argument, activated)
 		end
 		return context, function()
 			return fires
@@ -124,9 +129,9 @@ describe("mission_api.triggers.area_cleared", function()
 		local t = teamTrigger()
 		local context = newContext()
 		local asked, accept = 0, false
-		context.ActivateTrigger = function()
+		context.ActivateTrigger = function(trigger, onTryActivate, triggerID, argument)
 			asked = asked + 1
-			return accept
+			onTryActivate(trigger, triggerID, context, argument, accept)
 		end
 		clearOnce(t, context, 100)
 		frame(t, context)
@@ -173,15 +178,40 @@ describe("mission_api.triggers.area_cleared", function()
 		frame(t, context)
 
 		-- The other side's unit is captured, then theirs dies: still held.
+		callins.MetaUnitRemoved(t, "t", context, 200)
 		unitAllyTeams[200] = 1
-		callins.UnitGiven(t, "t", context)
+		callins.MetaUnitAdded(t, "t", context, 200)
 		callins.UnitsLeftArea(t, "t", context, { 100 })
 		frame(t, context)
 		assert.are.equal(0, fired())
 
+		callins.MetaUnitRemoved(t, "t", context, 200)
 		unitAllyTeams[200] = 0
-		callins.UnitGiven(t, "t", context)
+		callins.MetaUnitAdded(t, "t", context, 200)
 		frame(t, context)
 		assert.are.equal(1, fired())
+	end)
+
+	it("fires when the last of them dies inside", function()
+		local t = teamTrigger()
+		local context, fired = newContext()
+		callins.UnitsEnteredArea(t, "t", context, { 100 })
+		frame(t, context)
+
+		callins.MetaUnitRemoved(t, "t", context, 100)
+		deadUnits[100] = true
+		frame(t, context)
+		assert.are.equal(1, fired())
+		assert.is_nil(context.OccupiedAreas.t.unitIDs[100])
+	end)
+
+	it("ignores a unit outside the area changing team", function()
+		local t = teamTrigger()
+		local context = newContext()
+		callins.UnitsEnteredArea(t, "t", context, { 100 })
+		frame(t, context)
+
+		callins.MetaUnitRemoved(t, "t", context, 999)
+		assert.is_false(context.OccupiedAreas.t.dirty)
 	end)
 end)
