@@ -127,3 +127,139 @@ describe("api_missions_triggers loadout names", function()
 		assert.are.same({ "oneOutpost" }, firedTriggerIDs())
 	end)
 end)
+
+describe("api_missions_triggers interface events", function()
+	local CLICKED, HOTKEY_USED = 8, 9
+	local PLAYER_ID, SPECTATOR_ID = 0, 1
+	local missionApi, rulesParams, signalsRead ---@type table, table, string[]
+
+	local function waitsFor(conditionType, parameters)
+		return {
+			type = conditionType,
+			parameters = parameters,
+			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+			actions = {},
+			triggered = false,
+			repeatCount = 0,
+			occurrences = 0,
+			metricSatisfied = false,
+		}
+	end
+
+	local function firedTriggerIDs()
+		local triggerIDs = {}
+		for triggerID, trigger in pairs(missionApi.Triggers) do
+			if trigger.repeatCount > 0 then
+				triggerIDs[#triggerIDs + 1] = triggerID
+			end
+		end
+		table.sort(triggerIDs)
+		return triggerIDs
+	end
+
+	local function startMission(triggers)
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local clicked = MissionSpecEnv.include(env, "luarules/mission_api/conditions/player_clicked_element.lua")
+		local hotkeyUsed = MissionSpecEnv.include(env, "luarules/mission_api/conditions/player_used_hotkey.lua")
+
+		local builder = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { PlayerClickedElement = CLICKED, PlayerUsedHotkey = HOTKEY_USED },
+				Kinds = { [CLICKED] = "event", [HOTKEY_USED] = "event" },
+				Callins = {
+					ElementClicked = { [CLICKED] = clicked.callins.ElementClicked },
+					HotkeyUsed = { [HOTKEY_USED] = hotkeyUsed.callins.HotkeyUsed },
+				},
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+		for triggerID, trigger in pairs(triggers) do
+			builder:WithTrigger(triggerID, trigger)
+		end
+		missionApi = builder:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		gadget = env.gadget ---@as Gadget
+		gadget:Initialize()
+	end
+
+	before_each(function()
+		rulesParams, signalsRead = {}, {}
+		env.Spring.SetGameRulesParam = function(name, value)
+			rulesParams[name] = value
+		end
+		env.Spring.GetPlayerInfo = function(playerID)
+			return "player", true, playerID == SPECTATOR_ID
+		end
+		GG.CampaignAI = {
+			ReadSignal = function(message)
+				signalsRead[#signalsRead + 1] = message
+			end,
+		}
+	end)
+
+	after_each(function()
+		GG.CampaignAI = nil
+	end)
+
+	it("names the kinds of interface event its triggers wait for", function()
+		startMission({ click = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }) })
+		assert.are.equal("click", rulesParams.missionInterfaceEvents)
+	end)
+
+	it("names both kinds for a mission that waits for clicks and hotkeys", function()
+		startMission({
+			click = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }),
+			hotkey = waitsFor(HOTKEY_USED, { hotkeyAction = "attack" }),
+		})
+		assert.are.equal("click,hotkey", rulesParams.missionInterfaceEvents)
+	end)
+
+	it("names no kind for a mission that waits for no interface event", function()
+		startMission({})
+		assert.is_nil(rulesParams.missionInterfaceEvents)
+	end)
+
+	it("fires the trigger whose element a player clicked", function()
+		startMission({
+			mex = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }),
+			solar = waitsFor(CLICKED, { elementID = "buildmenu.unit.armsolar" }),
+		})
+		assert.is_true(gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", PLAYER_ID))
+		assert.are.same({ "mex" }, firedTriggerIDs())
+	end)
+
+	it("fires the trigger whose action a player used the hotkey of", function()
+		startMission({
+			group = waitsFor(HOTKEY_USED, { hotkeyAction = "group set 1" }),
+			attack = waitsFor(HOTKEY_USED, { hotkeyAction = "attack" }),
+		})
+		assert.is_true(gadget:RecvLuaMsg("MissionInterfaceEvent:hotkey:group set 1", PLAYER_ID))
+		assert.are.same({ "group" }, firedTriggerIDs())
+	end)
+
+	it("keeps a click from firing a hotkey trigger of the same name", function()
+		startMission({ attack = waitsFor(HOTKEY_USED, { hotkeyAction = "attack" }) })
+		gadget:RecvLuaMsg("MissionInterfaceEvent:click:attack", PLAYER_ID)
+		assert.are.same({}, firedTriggerIDs())
+	end)
+
+	it("takes a spectator's event and fires nothing for it", function()
+		startMission({ mex = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }) })
+		assert.is_true(gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", SPECTATOR_ID))
+		assert.are.same({}, firedTriggerIDs())
+	end)
+
+	it("leaves every other message to the campaign AI's signals", function()
+		startMission({ mex = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }) })
+		gadget:RecvLuaMsg("CampaignAISignal:1:201:3", PLAYER_ID)
+		assert.are.same({ "CampaignAISignal:1:201:3" }, signalsRead)
+		assert.are.same({}, firedTriggerIDs())
+	end)
+end)

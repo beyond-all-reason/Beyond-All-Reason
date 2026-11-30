@@ -179,6 +179,10 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.SquadEnteredRegion[T.SquadEnteredRegion])
 			assert.is_function(C.SquadLeftRegion[T.SquadLeftRegion])
 
+			-- A player's interface events drive the player triggers:
+			assert.is_function(C.ElementClicked[T.PlayerClickedElement])
+			assert.is_function(C.HotkeyUsed[T.PlayerUsedHotkey])
+
 			-- GameFrame drives resource triggers:
 			assert.is_function(C.GameFrame[T.ResourceStored])
 			assert.is_function(C.GameFrame[T.ResourceIncome])

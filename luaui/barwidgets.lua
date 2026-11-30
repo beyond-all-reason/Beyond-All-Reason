@@ -3565,6 +3565,7 @@ function widgetHandler:RecoverWidgetSelector()
 end
 
 function widgetHandler:ConfigureLayout(command)
+	self.hotkeyEvents.handedBack(command)
 	if command == "reconf" then
 		self:SendConfigData()
 		return true
@@ -3633,6 +3634,7 @@ end
 
 function widgetHandler:CommandNotify(id, params, options)
 	tracyZoneBeginN("W:CommandNotify")
+	self.hotkeyEvents.commandGiven(id)
 	for _, w in ipairs(self.CommandNotifyList) do
 		tracyZoneBeginN(w._tracyCommandNotifyName)
 		local consumed = w:CommandNotify(id, params, options)
@@ -4106,11 +4108,24 @@ function widgetHandler:KeyPress(key, mods, isRepeat, label, unicode, scanCode, a
 		end
 	end
 
+	-- (see "Interface events": which of the press's actions gets invoked is said as a hotkey)
+	local hotkey = not (keyLocked or isRepeat) and actions and actions[1] and self:InterfaceEventsWanted()
+	if hotkey then
+		self.hotkeyEvents.keyDown()
+	end
+
 	if keyLocked then
 		keyboardSwallowed[scanCode] = "binds"
-	elseif self.actionHandler:KeyAction(true, key, mods, isRepeat, scanCode, actions) then
-		tracyZoneEnd()
-		return true
+	else
+		local held = hotkey and self.hotkeyEvents.held or nil
+		local taken, takenAction = self.actionHandler:KeyAction(true, key, mods, isRepeat, scanCode, actions, held)
+		if taken then
+			if hotkey then
+				self.hotkeyEvents.pressed(actions, takenAction)
+			end
+			tracyZoneEnd()
+			return true
+		end
 	end
 
 	-- A key bound to /widgetselector - F11 - with no selector running to answer it.
@@ -4131,6 +4146,9 @@ function widgetHandler:KeyPress(key, mods, isRepeat, label, unicode, scanCode, a
 				return true
 			end
 		end
+	end
+	if hotkey then
+		self.hotkeyEvents.pressed(actions)
 	end
 	tracyZoneEnd()
 	return false
@@ -4225,6 +4243,7 @@ end
 
 function widgetHandler:MousePress(x, y, button)
 	tracyZoneBeginN("W:MousePress")
+	self.hotkeyEvents.mouse()
 	if self.mouseOwner then
 		-- unfiltered: a drag that started before the window opened has to finish
 		self.mouseOwner:MousePress(x, y, button)
@@ -4667,6 +4686,8 @@ end
 --  gadget:InterfaceEvent in LuaRules unsynced (missions). The id names the element by names that stay,
 --  "<panel>.<kind>.<key>" (buildmenu.unit.armmex); the kinds are listed at widgetHandler:InterfaceEvent.
 --  A game widget that has them calls widgetHandler:InterfaceEvent while widgetHandler:InterfaceEventsWanted().
+--  The handler says the "hotkey" ones itself: the bound action a key press invoked, as bound ("attack",
+--  "group select 3"), never the key (luaui/Include/hotkey_events.lua has the rules).
 --  LuaUI cannot call LuaRules, so LuaRules takes the events kept for it each Update while a gadget has the
 --  callin (TakeInterfaceEvents, see luarules/callins/synthetic_callins.lua).
 --
@@ -4677,6 +4698,10 @@ local forRules = { events = {}, count = 0, spare = {}, spareCount = 0, max = 128
 
 function widgetHandler:InitInterfaceEvents()
 	local q = forRules
+	local HotkeyEvents = VFS.Include(LUAUI_DIRNAME .. "Include/hotkey_events.lua", nil, VFS.ZIP)
+	self.hotkeyEvents = HotkeyEvents.new(function(action)
+		self:InterfaceEvent("hotkey", action)
+	end, Spring)
 	-- LuaRules unsynced, each Update while a gadget has the callin: what happened since its last take
 	self:RegisterGlobal(self, "TakeInterfaceEvents", function()
 		q.missed = 0
@@ -4695,6 +4720,7 @@ function widgetHandler:InitInterfaceEvents()
 end
 
 function widgetHandler:UpdateInterfaceEvents()
+	self.hotkeyEvents.update()
 	local q = forRules
 	if q.missed < q.misses then
 		q.missed = q.missed + 1
@@ -4713,8 +4739,8 @@ function widgetHandler:InterfaceEventsWanted()
 	return forRules.missed < forRules.misses or self.InterfaceEventList[1] ~= nil
 end
 
----@param kind string click, change, open, close, hover, leave, dwell, idle, command, select
----@param id string the element, "<namespace>.<kind>.<key>"
+---@param kind string click, change, open, close, hover, leave, dwell, idle, command, select, hotkey
+---@param id string the element, "<namespace>.<kind>.<key>"; of a hotkey, the action
 ---@param detail any the mouse button, the new value, ...
 function widgetHandler:InterfaceEvent(kind, id, detail)
 	tracyZoneBeginN("W:InterfaceEvent")

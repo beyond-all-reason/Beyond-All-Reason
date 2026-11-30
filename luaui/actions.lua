@@ -231,20 +231,27 @@ local function TryAction(actionMap, cmd, optLine, optWords, isRepeat, release, a
 	return false
 end
 
-local function TryActionList(actionMap, actionsToTry, isRepeat, release, triggeringActions, key, scanCode)
+local function TryActionList(actionMap, actionsToTry, isRepeat, release, triggeringActions, key, scanCode, held)
 	for _, bAction in ipairs(actionsToTry) do
 		local cmd = bAction.command
 		local extra = bAction.extra
 		local words = string.split(extra)
 
 		if TryAction(actionMap, cmd, extra, words, isRepeat, release, triggeringActions, key, scanCode) then
-			return true
+			return true, bAction
+		end
+		-- An action with a release handler is held: its press starts it and leaves the key to the others.
+		if held and actionMap[cmd] and actionHandler.keyReleaseActions[cmd] then
+			held[#held + 1] = bAction
 		end
 	end
 	return false
 end
 
-function actionHandler:KeyAction(press, key, _, isRepeat, scanCode, actions)
+---@param held table[]? a press's held actions are added to it: the ones a release handler ends
+---@return boolean taken
+---@return table? action the one of a press's actions that a handler took
+function actionHandler:KeyAction(press, key, _, isRepeat, scanCode, actions, held)
 	local hasActions = actions ~= nil and next(actions) ~= nil
 
 	if press then
@@ -258,11 +265,7 @@ function actionHandler:KeyAction(press, key, _, isRepeat, scanCode, actions)
 		end
 
 		local actionSet = isRepeat and self.keyRepeatActions or self.keyPressActions
-		if TryActionList(actionSet, actions, isRepeat, false, actions, key, scanCode) then
-			return true
-		end
-
-		return false
+		return TryActionList(actionSet, actions, isRepeat, false, actions, key, scanCode, held)
 	end
 
 	-- Release: prefer the action list captured at press time.
