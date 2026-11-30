@@ -39,7 +39,7 @@ local function installMissionApi(currentStageID)
 			AreaTracking = { TrackUnitsInArea = function() end },
 			DetectionLevels = {},
 			Batch = VFS.Include("luarules/mission_api/batch.lua"),
-			Variables = { ReportVariableWrites = function() end },
+			Variables = { VariableWritten = function() end },
 			Stages = {
 				GetCurrentStageID = function()
 					return GG["MissionAPI"].CurrentStageID
