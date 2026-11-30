@@ -641,17 +641,6 @@ end
 
 local lastMessage
 
-local function findBadWords(str)
-	str = string.lower(str)
-	for w in str:gmatch("%w+") do
-		for _, bw in ipairs(badWords) do
-			if sfind(w, bw) then
-				return w
-			end
-		end
-	end
-end
-
 local function addConsoleLine(gameFrame, lineType, text, orgLineID, consoleLineID)
 	if not text or text == "" then
 		return
@@ -968,6 +957,27 @@ local function cancelChatInput()
 	Spring.SDLStopTextInput()
 	widgetHandler.textOwner = nil -- non handler = true: widgetHandler:DisownText()
 	state.uiDirty = true
+end
+
+local function findBadWords(str)
+	str = string.lower(str)
+	for w in str:gmatch("%w+") do
+		for _, bw in ipairs(badWords) do
+			if sfind(w, bw) then
+				return w
+			end
+		end
+	end
+end
+
+local function blockBadWords(badWord)
+	addChatLine(
+		Spring.GetGameFrame(),
+		LineTypes.System,
+		"Moderation",
+		"\255\255\000\000" .. BAR.I18N("ui.chat.moderation.prefix"),
+		BAR.I18N("ui.chat.moderation.blocked", { badWord = badWord })
+	)
 end
 
 state.startMapmarkInput = function(x, y, z, triggerKey, triggerScanCode, waitForTriggerRelease)
@@ -3831,15 +3841,21 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 
 	if key == 13 or key == 271 then -- RETURN / keypad enter
 		if showTextInput then
+			local badWord = findBadWords(inputText)
 			if inputMode == "label" then
-				if state.mapmarkWorldX and state.mapmarkWorldY and state.mapmarkWorldZ then
-					Spring.MarkerAddPoint(
-						state.mapmarkWorldX,
-						state.mapmarkWorldY,
-						state.mapmarkWorldZ,
-						inputText,
-						false
-					)
+				if badWord ~= nil and inputText ~= lastMessage then
+					blockBadWords(badWord)
+					lastMessage = inputText
+				else
+					if state.mapmarkWorldX and state.mapmarkWorldY and state.mapmarkWorldZ then
+						Spring.MarkerAddPoint(
+							state.mapmarkWorldX,
+							state.mapmarkWorldY,
+							state.mapmarkWorldZ,
+							inputText,
+							false
+						)
+					end
 				end
 				cancelChatInput()
 			elseif ctrl or alt or shift then
@@ -3876,15 +3892,8 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 						cancelChatInput()
 						Spring.SendCommands(command)
 					else
-						local badWord = findBadWords(inputText)
 						if badWord ~= nil and inputText ~= lastMessage then
-							addChatLine(
-								Spring.GetGameFrame(),
-								LineTypes.System,
-								"Moderation",
-								"\255\255\000\000" .. BAR.I18N("ui.chat.moderation.prefix"),
-								BAR.I18N("ui.chat.moderation.blocked", { badWord = badWord })
-							)
+							blockBadWords(badWord)
 						else
 							if inputMode == "a:" then
 								Spring.SendAllyChat(inputText)
