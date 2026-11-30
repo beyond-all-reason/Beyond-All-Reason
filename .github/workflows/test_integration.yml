@@ -51,7 +51,7 @@ jobs:
         timeout-minutes: 15
 
       - name: Run Tests
-        run: docker compose -f tools/headless_testing/docker-compose.yml up --no-build
+        run: bash .github/scripts/run_integration_tests.sh tools/headless_testing/testlog/console.log
         timeout-minutes: 30
 
       - name: Upload Integration Test Results
@@ -61,6 +61,7 @@ jobs:
           name: Integration Test Results
           path: |
             tools/headless_testing/testlog/results.json
+            tools/headless_testing/testlog/console.log
 
       # The engine exits 0 as long as it shut down cleanly, whatever the tests
       # inside it did, so the job used to pass with failing tests. The verdict
