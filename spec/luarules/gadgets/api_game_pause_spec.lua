@@ -331,7 +331,7 @@ describe("api_game_pause", function()
 			assert.same({ "pause 1" }, world.commands)
 		end)
 
-		it("holds its pauses while catching up and sends them once it is live", function()
+		it("keeps its pauses pending while catching up and sends them once it is live", function()
 			local serverFrame = 1000
 			world.gameFrame = 100
 			gadget:GameProgress(serverFrame)
@@ -345,7 +345,7 @@ describe("api_game_pause", function()
 			assert.same({ "pause 1" }, world.commands)
 		end)
 
-		it("sends the held pause when it becomes the pause controller", function()
+		it("sends the pending pause when it becomes the pause controller", function()
 			world.myPlayerID = OTHER_PLAYER_ID
 			gadgetsPause()
 			assert.same({}, world.commands)
