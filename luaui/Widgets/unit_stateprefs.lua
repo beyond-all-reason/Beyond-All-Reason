@@ -43,6 +43,20 @@ end
 
 local unitSet = {}
 
+-- Factory guard went to quarters (#10247): a recorded 1 used to be all builders and is 1/4 since.
+-- Prefs saved before then are moved to 4 once; the flag is set when the converted prefs are saved.
+local CMD_FACTORY_GUARD = GameCMD.FACTORY_GUARD
+local FACTORY_GUARD_UPGRADED = "StatePrefsFactoryGuardQuarters"
+local factoryGuardUpgraded = Spring.GetConfigInt(FACTORY_GUARD_UPGRADED, 0) == 1
+
+local function upgradeFactoryGuard(prefsByName)
+	for _, prefs in pairs(prefsByName) do
+		if type(prefs) == "table" and prefs[CMD_FACTORY_GUARD] == 1 then
+			prefs[CMD_FACTORY_GUARD] = 4
+		end
+	end
+end
+
 local function pruneUnitPrefs(name)
 	if unitSet[name] and next(unitSet[name]) == nil then
 		unitSet[name] = nil
@@ -69,6 +83,7 @@ local function migrateOldConfig()
 
 	setfenv(chunk, {})
 	local merged = chunk()
+	upgradeFactoryGuard(merged) -- this file predates the quarters
 	-- in case a widgetHandler config exists, we want those to take preference, since they are definitely newer, but we still want to use
 	-- the old ones if there's no entry for that unit. This is mainly just for users that move config files, for example from an old backup.
 	table.mergeInPlace(merged, unitSet)
@@ -79,11 +94,18 @@ end
 function widget:GetConfigData()
 	unitSet = migrateOldConfig() or unitSet -- remove this line and the migration function once sufficient time has passed (implemented 2026-06-03)
 	pruneAllUnitPrefs()
+	if not factoryGuardUpgraded then
+		factoryGuardUpgraded = true
+		Spring.SetConfigInt(FACTORY_GUARD_UPGRADED, 1)
+	end
 	return unitSet
 end
 
 function widget:SetConfigData(data)
 	unitSet = data
+	if not factoryGuardUpgraded then
+		upgradeFactoryGuard(unitSet)
+	end
 	pruneAllUnitPrefs()
 end
 

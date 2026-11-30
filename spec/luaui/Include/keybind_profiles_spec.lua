@@ -25,13 +25,14 @@ local function loadJson(path)
 	return Json.decode(readFile(path))
 end
 
--- The profile the migration makes of a bind file the player wrote themselves.
-local function migrate(uikeys)
+-- The module once it has loaded the store, with `files` standing in for what is on disk and
+-- what it writes going to `writes` when given.
+local function loaded(files, writes)
 	local env = SpecEnv.new({
 		VFS = {
 			LoadFile = function(path)
-				if path == "uikeys.txt" then
-					return uikeys
+				if files[path] ~= nil then
+					return files[path]
 				end
 
 				local file = io.open(path, "rb")
@@ -57,7 +58,14 @@ local function migrate(uikeys)
 		io = {
 			open = function(path, mode)
 				if mode == "w" then
-					return { write = function() end, close = function() end }
+					return {
+						write = function(_, text)
+							if writes then
+								writes[path] = (writes[path] or "") .. text
+							end
+						end,
+						close = function() end,
+					}
 				end
 
 				return io.open(path, mode)
@@ -67,6 +75,13 @@ local function migrate(uikeys)
 
 	local profiles = SpecEnv.include(env, "luaui/Include/keybind_profiles.lua")
 	profiles.load()
+
+	return profiles
+end
+
+-- The profile the migration makes of a bind file the player wrote themselves.
+local function migrate(uikeys)
+	local profiles = loaded({ ["uikeys.txt"] = uikeys })
 
 	return profiles.get(profiles.list()[1])
 end
@@ -128,6 +143,75 @@ describe("migrating a keyload of a bind file the game no longer ships", function
 		}, "\n"))
 
 		assert.are.equal(1, #profile.binds)
+	end)
+end)
+
+describe("factory guard binds from before it went to quarters", function()
+	local function actionsOf(profile)
+		local actions = {}
+		for i, bind in ipairs(profile.binds) do
+			actions[i] = bind.action
+		end
+
+		return actions
+	end
+
+	local function storeOf(version, binds)
+		return Json.encode({
+			version = version,
+			active = "Mine",
+			profiles = {
+				{
+					name = "Mine",
+					basedOn = "Grid",
+					binds = binds or {
+						{ keyset = "Ctrl+sc_g", action = "factoryguard 1" },
+						{ keyset = "Ctrl+sc_h", action = "FactoryGuard 1" },
+						{ keyset = "Ctrl+sc_j", action = "factoryguard 2" },
+						{ keyset = "Ctrl+sc_k", action = "factoryguard 3" },
+						{ keyset = "Ctrl+sc_l", action = "factoryguard 4" },
+					},
+				},
+			},
+		})
+	end
+
+	it("go to all builders when a keymap is migrated, other steps staying", function()
+		local profile = migrate(table.concat({
+			"bind Ctrl+sc_g factoryguard 1",
+			"bind Ctrl+sc_j factoryguard 2",
+			"bind Ctrl+sc_k factoryguard 3",
+			"bind Ctrl+sc_l factoryguard 4",
+		}, "\n"))
+
+		assert.are.same({ "factoryguard 4", "factoryguard 2", "factoryguard 3", "factoryguard 4" }, actionsOf(profile))
+	end)
+
+	it("go to all builders in a store from before, other steps staying", function()
+		local profiles = loaded({ ["LuaUI/Config/keybind_profiles.json"] = storeOf(3), ["uikeys.txt"] = false })
+
+		assert.are.same(
+			{ "factoryguard 4", "factoryguard 4", "factoryguard 2", "factoryguard 3", "factoryguard 4" },
+			actionsOf(profiles.get("Mine"))
+		)
+	end)
+
+	it("mark a store from before as done even when it has none to move", function()
+		local store = storeOf(3, { { keyset = "Ctrl+sc_k", action = "factoryguard 3" } })
+		local writes = {}
+		local profiles = loaded({ ["LuaUI/Config/keybind_profiles.json"] = store, ["uikeys.txt"] = false }, writes)
+
+		assert.are.same({ "factoryguard 3" }, actionsOf(profiles.get("Mine")))
+		assert.are.equal(4, Json.decode(writes["LuaUI/Config/keybind_profiles.json"]).version)
+	end)
+
+	it("stay a quarter in a store made since", function()
+		local profiles = loaded({ ["LuaUI/Config/keybind_profiles.json"] = storeOf(4), ["uikeys.txt"] = false })
+
+		assert.are.same(
+			{ "factoryguard 1", "FactoryGuard 1", "factoryguard 2", "factoryguard 3", "factoryguard 4" },
+			actionsOf(profiles.get("Mine"))
+		)
 	end)
 end)
 

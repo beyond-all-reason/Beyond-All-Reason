@@ -14,7 +14,7 @@ local DEFAULTS_PATH = "common/configs/keybind_defaults.json"
 local RETIRED_INCLUDES_PATH = "common/configs/keybind_retired_includes.json"
 local ACTIVE_FILE = "uikeys.txt"
 local BACKUP_SUFFIX = ".bak"
-local STORE_VERSION = 3
+local STORE_VERSION = 4
 -- A profile name is an id inside the keymaps too, so a rename or delete has to follow it there.
 local SWITCH_COMMAND = "keybindprofile"
 
@@ -379,6 +379,15 @@ local function seedMovedActions(profile)
 		if not seeded[action] then
 			profile.seeded = profile.seeded or {}
 			profile.seeded[#profile.seeded + 1] = action
+		end
+	end
+end
+
+-- Factory guard went to quarters (#10247): "factoryguard 1" used to be all builders and is 1/4 since.
+local function upgradeFactoryGuard(profile)
+	for _, b in ipairs(profile.binds) do
+		if type(b) == "table" and type(b.action) == "string" and actionKey(b.action):match("^factoryguard%s+1%s*$") then
+			b.action = "factoryguard 4"
 		end
 	end
 end
@@ -874,6 +883,7 @@ local function migrate()
 			local name = written or "Custom"
 			store.profiles[1] = { name = name, binds = own, fakeMeta = fakeMetaOf(ownText) }
 			seedMovedActions(store.profiles[1])
+			upgradeFactoryGuard(store.profiles[1])
 			store.active = preset or name
 		else
 			store.active = preset
@@ -933,6 +943,7 @@ function M.load()
 	local storeVersion = tonumber(store.version) or 1
 	storePredatesMeta = storeVersion < 2
 	local storePredatesMoves = storeVersion < 3
+	local storePredatesQuarters = storeVersion < 4
 	store.version = STORE_VERSION
 	-- A hand-edited file can repeat a name; keep the first so lookups stay unambiguous.
 	local seen, kept, changed = {}, {}, false
@@ -944,6 +955,9 @@ function M.load()
 			end
 			if storePredatesMoves then
 				seedMovedActions(p)
+			end
+			if storePredatesQuarters then
+				upgradeFactoryGuard(p)
 			end
 			-- A shipped profile is not the store to define.
 			if M.isBuiltin(p.name) then
@@ -992,7 +1006,7 @@ function M.load()
 		end
 	end
 	store.profiles = kept
-	if changed or storePredatesMoves then
+	if changed or storePredatesMoves or storePredatesQuarters then
 		M.save()
 	end
 
