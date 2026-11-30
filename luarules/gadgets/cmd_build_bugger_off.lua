@@ -193,6 +193,10 @@ local function isMovingAwayFromSite(x, z, vx, vz)
 	return vx * (x - siteCenterX) + vz * (z - siteCenterZ) > 0
 end
 
+local function isMovingTowardSite(x, z, vx, vz)
+	return vx * (x - siteCenterX) + vz * (z - siteCenterZ) < 0
+end
+
 local function isInTargetArea(unitID, x, z, radius)
 	local ux, uy, uz = spGetUnitPosition(unitID)
 	if not ux then
@@ -335,7 +339,11 @@ local function buggerOffUnit(unitID, unitDefID, unitDefData, siteRadius, sendY)
 	local blockingSite = isBlockingSite(x, z, vx, vz, xsize, zsize)
 	if
 		not blockingSite
-		and (not siteWasBlocked or isMovingAwayFromSite(x, z, vx, vz) or not isNearSite(x, z, vx, vz, xsize, zsize))
+		and (
+			isMovingAwayFromSite(x, z, vx, vz)
+			or not isNearSite(x, z, vx, vz, xsize, zsize)
+			or not (siteWasBlocked or isMovingTowardSite(x, z, vx, vz))
+		)
 	then
 		leftAloneFrames[unitID], leftAloneRadiusOffsets[unitID] = gameFrame, siteRadiusOffset
 		leftAloneSiteX1[unitID], leftAloneSiteZ1[unitID] = siteX1, siteZ1
