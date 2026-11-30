@@ -23,9 +23,7 @@ jobs:
         timeout-minutes: 15
 
       - name: Run Tests
-        run: |
-          mkdir -p tools/headless_testing/testlog
-          docker compose -f tools/headless_testing/docker-compose.yml up --no-build | tee tools/headless_testing/testlog/console.log
+        run: bash .github/scripts/run_integration_tests.sh tools/headless_testing/testlog/console.log
         timeout-minutes: 30
 
       - name: Upload Integration Test Results
@@ -80,7 +78,7 @@ jobs:
       - name: Run Tests
         env:
           BAR_STARTSCRIPT: testlog/startscript.txt
-        run: docker compose -f tools/headless_testing/docker-compose.yml up --no-build | tee tools/headless_testing/testlog/console.log
+        run: bash .github/scripts/run_integration_tests.sh tools/headless_testing/testlog/console.log
         timeout-minutes: 30
 
       - name: Upload Integration Test Results
