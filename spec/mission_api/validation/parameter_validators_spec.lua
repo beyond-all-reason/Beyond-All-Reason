@@ -729,8 +729,8 @@ describe("mission_api.validation.parameter_validators", function()
 	describe("Area", function()
 		it("rejects the wrong type", function()
 			V.assertMessage(
-				validateArea("bad"),
-				"Unexpected parameter type, expected table, got string. Trigger: t, Parameter: area"
+				validateArea(5),
+				"Unexpected parameter type, expected table, got number. Trigger: t, Parameter: area"
 			)
 		end)
 
@@ -948,8 +948,9 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
-	describe("VariableValue", function()
+	describe("VariableType", function()
 		local function validateValue(value)
+			V.missionAPI().Variables = { k = value }
 			return V.validateAction({ type = V.actionTypes.WriteVariable, parameters = { key = "k", value = value } })
 		end
 

@@ -1,5 +1,14 @@
 -- The graphics tab's settings. model.lua says what a row can hold.
 return function(model)
+	-- Keep in sync with gfx_ssao.lua: options can write settings while it is disabled.
+	local ssaoConfigVersion = 1
+	local savedSSAO = widgetHandler.configData.SSAO
+	if type(savedSSAO) ~= "table" or (savedSSAO.version or savedSSAO.configVersion) ~= ssaoConfigVersion then
+		widgetHandler.configData.SSAO = { version = ssaoConfigVersion }
+	else
+		savedSSAO.version = ssaoConfigVersion
+		savedSSAO.configVersion = nil
+	end
 	local types = model.types
 	local state = model.state
 	local upkeep = model.upkeep
@@ -598,7 +607,7 @@ return function(model)
 			min = 5,
 			max = 15,
 			step = 1,
-			value = 10,
+			value = 8,
 			description = "",
 			widgetConfig = { "SSAO", "strength", api = "ssao", set = "setStrength" },
 		},
@@ -1164,8 +1173,8 @@ return function(model)
 			type = "slider",
 			min = 15000,
 			max = 60000,
-			step = 1500,
-			value = tonumber(Spring.GetConfigInt("MaxParticles", 1) or 22500),
+			step = 1000,
+			value = tonumber(Spring.GetConfigInt("MaxParticles", 1) or 35000),
 			description = BAR.I18N("ui.settings.option.particles_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigInt("MaxParticles", value)

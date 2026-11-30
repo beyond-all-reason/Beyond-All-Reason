@@ -128,8 +128,8 @@ return {
   Add no type that no mission needs, or that only forwards a call-in.
 - The call-in key is one `api_missions_triggers.lua` already forwards, an engine call-in or a
   synthetic one (`DetectionUpdate`, `CountdownTick`, `CountdownEnded`, `SquadAssembled`,
-  `SquadDisbanded`, `SquadEnteredRegion`, `SquadLeftRegion`); otherwise add the gadget call-in plus
-  its `dispatchConditionCallin` line.
+  `SquadDisbanded`, `SquadEnteredRegion`, `SquadLeftRegion`, `VariablesInitialized`,
+  `VariableWritten`); otherwise add the gadget call-in plus its `dispatchConditionCallin` line.
 - `dispatchConditionCallin` runs a handler once per trigger of its type, passing
   `(trigger, triggerID, context, ...call-in args)`, and does not filter for you. An omitted filter
   matches everything (hence `requiresOneOf`), and `teamName` means that team alone, not its allies.
@@ -141,11 +141,15 @@ return {
 - `Initialize()` unsubscribes `AllowUnitBuildStep`, `AllowFeatureBuildStep`, `UnitBuildStepPost`,
   and `UnitDamaged` unless a loaded trigger needs them, so a new trigger on one of those extends the
   matching `needs*` check or silently never fires.
-- Never fire actions yourself. `context.ActivateTrigger(trigger)` enforces the `settings` keys
-  `active`, `prerequisites`, `stages`, `repeating` with `maxRepeats`, `count`, and `difficulties` (see
-  Objectives and stages, and Difficulty), and returns `false` when the trigger was not eligible:
-  `active`, `prerequisites`, and `stages` can pass later, `maxRepeats` and `difficulties` never
-  will. Record a firing only on `true`, and decide what happens for each kind of refusal.
+- Never fire actions yourself. `context.ActivateTrigger(trigger)` activates the trigger when the batch
+  ends, enforcing the `settings` keys `active`, `prerequisites`, `stages`, `repeating` with
+  `maxRepeats`, `count`, and `difficulties` (see Objectives and stages, and Difficulty), and returns
+  nothing. A condition that needs the outcome calls
+  `context.ActivateTrigger(trigger, onTryActivate, triggerID, argument)`, and
+  `onTryActivate(trigger, triggerID, context, argument, activated)` runs once the activation
+  has been tried. When `activated` is false, `active`, `prerequisites`, and `stages` can pass later,
+  and `maxRepeats` and `difficulties` never will. Record an activation only when `activated` is true,
+  and decide what happens for each kind of refusal.
 - `context` is the only route to shared bookkeeping (`DoesUnitHaveName`, `DwellingUnitsInAreas`,
   `ConstructionState`, `IsBuildFrameOwner`, and more); extend `conditionContext` rather than reach
   into gadget locals or duplicate state per trigger.
@@ -230,11 +234,9 @@ return {
   one parameter taking both forms.
 - A list of records declares the record's fields in a schema file, as
   `camera_keyframe_schema.lua` does for camera keyframes, so the editor reads those too.
-- `validation/references.lua` cross-checks unit, feature, marker, line, effect, squad, region, and
-  base plan names and
-  countdown and cutscene IDs between creator and consumer; it reads the consuming types from the
-  schemas, so a new parameter of one of those types needs no listing, and neither does a
-  `UnitName` field of `camera_keyframe_schema.lua`.
+- `validation/references.lua` cross-checks identifiers between creator and consumer; it reads the
+  consuming types from the schemas, so a new parameter of one of those types needs no listing, and
+  neither does e.g. a `UnitName` field of `camera_keyframe_schema.lua`.
 - Types and validators are generic, so neither the name nor the comments mention the action that
   prompted one.
 - Parameter names follow the existing ones (`teamName`, `unitName`, `markerName`), take the more
