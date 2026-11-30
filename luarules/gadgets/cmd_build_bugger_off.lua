@@ -116,7 +116,7 @@ local isGivingOrder = false
 local siteX1, siteZ1, siteX2, siteZ2 = 0.0, 0.0, 0.0, 0.0
 local siteCenterX, siteCenterZ = 0.0, 0.0
 local siteRadiusOffset = 0.0
-local siteBlockerRadius = 0.0
+local siteBlockedOffset = 0.0
 local siteWasBlocked = false
 
 local FAST_UPDATE_RADIUS = 400
@@ -162,9 +162,9 @@ local function setupSite(buildDefID, buildDefData, x, y, z, facing, radiusOffset
 	siteX2 = siteX1 + xsize * squareSize
 	siteZ2 = siteZ1 + zsize * squareSize
 	siteCenterX, siteCenterZ = (siteX1 + siteX2) * 0.5, (siteZ1 + siteZ2) * 0.5
-	siteRadiusOffset = radiusOffset
 	siteWasBlocked = blockerCount > 0
-	siteBlockerRadius = blockerCount > 1 and radiusOffset or 0
+	siteRadiusOffset = radiusOffset
+	siteBlockedOffset = blockerCount > 1 and radiusOffset or 0
 end
 
 local function isFootprintInSiteFootprint(x, z, xsize, zsize)
@@ -352,7 +352,7 @@ local function buggerOffUnit(unitID, unitDefID, unitDefData, siteRadius, sendY)
 	end
 	visitedFrames[unitID] = gameFrame
 
-	local radiusOffset = blockingSite and siteBlockerRadius or siteRadiusOffset
+	local radiusOffset = blockingSite and siteBlockedOffset or siteRadiusOffset
 	local sendX, sendZ = getPositionAwayFromSite(
 		x + vx * BUGGEROFF_LOOKAHEAD,
 		z + vz * BUGGEROFF_LOOKAHEAD,
