@@ -91,6 +91,7 @@ local slowUpdateBuilders = {}
 local watchedBuilders = {}
 local builderRadiusOffsets = {}
 local builderUpdateCounts = {}
+local builderBlockerCounts = {}
 local builderTargetX = {}
 local builderTargetZ = {}
 local buggeroffMoveTags = {} ---@type table<UnitID, integer?>
@@ -115,6 +116,8 @@ local isGivingOrder = false
 local siteX1, siteZ1, siteX2, siteZ2 = 0.0, 0.0, 0.0, 0.0
 local siteCenterX, siteCenterZ = 0.0, 0.0
 local siteRadiusOffset = 0.0
+local siteBlockerRadius = 0.0
+local siteWasBlocked = false
 
 local FAST_UPDATE_RADIUS = 400
 local BUILDER_BUILD_RADIUS = 200 * Spring.GetModOptions().multiplier_builddistance -- ! varies per-unit
@@ -148,7 +151,7 @@ local function getFootprintCorner(x, z, xsize, zsize)
 	return x1, z1
 end
 
-local function setupSite(buildDefID, buildDefData, x, y, z, facing, radiusOffset)
+local function setupSite(buildDefID, buildDefData, x, y, z, facing, radiusOffset, blockerCount)
 	local xsize, zsize = buildDefData.xsizeBuild, buildDefData.zsizeBuild ---@type number, number
 	if facing and facing % 2 == 1 then
 		xsize, zsize = zsize, xsize
@@ -160,6 +163,8 @@ local function setupSite(buildDefID, buildDefData, x, y, z, facing, radiusOffset
 	siteZ2 = siteZ1 + zsize * squareSize
 	siteCenterX, siteCenterZ = (siteX1 + siteX2) * 0.5, (siteZ1 + siteZ2) * 0.5
 	siteRadiusOffset = radiusOffset
+	siteWasBlocked = blockerCount > 0
+	siteBlockerRadius = blockerCount > 1 and radiusOffset or 0
 end
 
 local function isFootprintInSiteFootprint(x, z, xsize, zsize)
@@ -226,11 +231,13 @@ end
 local function restartBuggeroff(builderID)
 	builderRadiusOffsets[builderID] = 0
 	builderUpdateCounts[builderID] = 0
+	builderBlockerCounts[builderID] = 0
 end
 
 local function clearBuilderState(builderID)
 	builderRadiusOffsets[builderID] = nil
 	builderUpdateCounts[builderID] = nil
+	builderBlockerCounts[builderID] = nil
 	builderTargetX[builderID] = nil
 	builderTargetZ[builderID] = nil
 end
@@ -326,7 +333,10 @@ local function buggerOffUnit(unitID, unitDefID, unitDefData, siteRadius, sendY)
 
 	local xsize, zsize = unitDefData.xsizeMobile, unitDefData.zsizeMobile
 	local blockingSite = isBlockingSite(x, z, vx, vz, xsize, zsize)
-	if not blockingSite and (isMovingAwayFromSite(x, z, vx, vz) or not isNearSite(x, z, vx, vz, xsize, zsize)) then
+	if
+		not blockingSite
+		and (not siteWasBlocked or isMovingAwayFromSite(x, z, vx, vz) or not isNearSite(x, z, vx, vz, xsize, zsize))
+	then
 		leftAloneFrames[unitID], leftAloneRadiusOffsets[unitID] = gameFrame, siteRadiusOffset
 		leftAloneSiteX1[unitID], leftAloneSiteZ1[unitID] = siteX1, siteZ1
 		leftAloneSiteX2[unitID], leftAloneSiteZ2[unitID] = siteX2, siteZ2
@@ -334,7 +344,7 @@ local function buggerOffUnit(unitID, unitDefID, unitDefData, siteRadius, sendY)
 	end
 	visitedFrames[unitID] = gameFrame
 
-	local radiusOffset = blockingSite and 0 or siteRadiusOffset
+	local radiusOffset = blockingSite and siteBlockerRadius or siteRadiusOffset
 	local sendX, sendZ = getPositionAwayFromSite(
 		x + vx * BUGGEROFF_LOOKAHEAD,
 		z + vz * BUGGEROFF_LOOKAHEAD,
@@ -350,7 +360,7 @@ local function buggerOffUnit(unitID, unitDefID, unitDefData, siteRadius, sendY)
 end
 
 local function buggerOffUnits(builderID, builderTeam, units, siteRadius, sendY)
-	local hasBlocker = false
+	local blockerCount = 0
 
 	for i = 1, #units do
 		local unitID = units[i]
@@ -366,12 +376,12 @@ local function buggerOffUnits(builderID, builderTeam, units, siteRadius, sendY)
 			visitedFrames[unitID] = gameFrame
 		elseif spAreTeamsAllied(spGetUnitTeam(unitID), builderTeam) then
 			if buggerOffUnit(unitID, unitDefID, unitDefData, siteRadius, sendY) then
-				hasBlocker = true
+				blockerCount = blockerCount + 1
 			end
 		end
 	end
 
-	return hasBlocker
+	return blockerCount
 end
 
 local function isGuardingBuilder(unitID, builderID)
@@ -455,8 +465,9 @@ local function updateBuildSite(builderID, buildDefID, buildDefData, targetX, tar
 
 	local buildDefRadius = buildDefData.radius ---@as number
 	local radiusOffset = builderRadiusOffsets[builderID] ---@as number
+	local blockerCount = builderBlockerCounts[builderID] ---@as integer
 	local units = getUnitsNearTarget(targetX, targetZ, SEARCH_RADIUS_OFFSET + buildDefRadius)
-	setupSite(buildDefID, buildDefData, targetX, targetY, targetZ, targetFacing, radiusOffset)
+	setupSite(buildDefID, buildDefData, targetX, targetY, targetZ, targetFacing, radiusOffset, blockerCount)
 
 	-- Make sure at least one builder per player is never told to move.
 	local builderTeam = spGetUnitTeam(builderID)
@@ -465,16 +476,18 @@ local function updateBuildSite(builderID, buildDefID, buildDefData, targetX, tar
 		visitedFrames[builderID] = gameFrame
 	end
 
-	local hasBlocker = buggerOffUnits(builderID, builderTeam, units, buildDefRadius, targetY)
+	blockerCount = buggerOffUnits(builderID, builderTeam, units, buildDefRadius, targetY)
 
 	local updateCount = builderUpdateCounts[builderID] + 1
 	if updateCount >= MAX_BUGGEROFF_UPDATES or (not buildDefData.isImmobile and isUnitRepeatOn(builderID)) then
 		return TRANSITION_REMOVE
 	end
 
-	-- Units near a blocked site can themselves block the way out.
-	builderRadiusOffsets[builderID] = hasBlocker and BUGGEROFF_RADIUS_OFFSET or 0
+	if blockerCount > 0 then
+		builderRadiusOffsets[builderID] = BUGGEROFF_RADIUS_OFFSET
+	end
 	builderUpdateCounts[builderID] = updateCount
+	builderBlockerCounts[builderID] = blockerCount
 end
 
 local function updateWatchedBuilder(builderID)
