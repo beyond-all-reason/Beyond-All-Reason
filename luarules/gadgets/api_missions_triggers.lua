@@ -323,6 +323,10 @@ local function onVariableWritten(key)
 	batch.DeferNetValue(dispatchVariableWritten, key)
 end
 
+local function onCutsceneChanged(cutsceneID, started)
+	dispatchConditionCallin("CutsceneChanged", cutsceneID, started)
+end
+
 local function markDetectionDirty(unitID)
 	if not detections[unitID] then
 		detections[unitID] = true
@@ -808,6 +812,7 @@ function gadget:Initialize()
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
 	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
+	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
