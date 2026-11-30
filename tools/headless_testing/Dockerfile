@@ -5,11 +5,13 @@ WORKDIR /bar
 ENV BAR_ROOT=/bar
 ENV BAR_CONFIG_JSON=./config.json
 ENV BAR_CONFIG_ENV=./config.env
+ENV BAR_STARTSCRIPT=startscript.txt
 
 ARG CUSTOM_ENGINE_URL=""
 
+# spring-headless links libsdl2, maybe remove once the engine patches up.
 RUN apt-get update && \
-    apt-get install -y curl jq p7zip-full && \
+    apt-get install -y curl jq p7zip-full libsdl2-2.0-0 && \
     rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p maps games engine
@@ -31,4 +33,4 @@ COPY ./startscript.txt .
 COPY ./springsettings.cfg .
 COPY --chmod=755 ./start.sh .
 
-ENTRYPOINT ./start.sh /bar /bar/startscript.txt
+ENTRYPOINT ./start.sh /bar /bar/$BAR_STARTSCRIPT
