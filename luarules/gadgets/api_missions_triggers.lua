@@ -33,6 +33,7 @@ local batch ---@type table
 local runBatch, deferBatch ---@type function, function
 local statistics ---@type table
 local countdowns
+local camera ---@type table
 local squads, aiRegions, aiSignals ---@type table, table, table
 local unknownAISignals = {}
 local detectionLevels
@@ -321,6 +322,14 @@ end
 
 local function onVariableWritten(key)
 	batch.DeferNetValue(dispatchVariableWritten, key)
+end
+
+local function onCameraControlChanged(started)
+	dispatchConditionCallin("CameraControlChanged", started)
+end
+
+local function onCameraActionChanged(started)
+	dispatchConditionCallin("CameraActionChanged", started)
 end
 
 local function markDetectionDirty(unitID)
@@ -718,6 +727,15 @@ function gadget:RecvLuaMsg(message, playerID)
 		return true
 	end
 
+	local cameraActionID = camera.ReadCameraActionEnded(message, playerID)
+	if cameraActionID then
+		runBatch(camera.OnCameraActionEnded, cameraActionID)
+		if not camera.IsCameraActionPlaying() then
+			runBatch(camera.EndCameraControl)
+		end
+		return true
+	end
+
 	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
 	if not teamID then
 		return
@@ -781,6 +799,7 @@ function gadget:Initialize()
 	seismicIntervalFrames = seismicContacts.UpdateInterval
 	detectionLevels = GG["MissionAPI"].Modules.DetectionLevels
 	countdowns = GG["MissionAPI"].Modules.Countdowns
+	camera = GG["MissionAPI"].Modules.Camera
 	squads = GG["MissionAPI"].Modules.Squads
 	aiRegions = GG["MissionAPI"].Modules.AiRegions
 	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
@@ -808,6 +827,8 @@ function gadget:Initialize()
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
 	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
+	camera.CameraControlChanged(onCameraControlChanged)
+	camera.CameraActionChanged(onCameraActionChanged)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
