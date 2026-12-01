@@ -4,6 +4,7 @@ Read this file before you change `luarules/mission_api/`, `luarules/gadgets/api_
 `singleplayer/mission-api-tests/`, or `spec/mission_api/`. This file describes how to change the
 Mission API. `luarules/mission_api/mission-api-design.md` describes what the Mission API is and how
 it behaves for mission authors. The root `AGENTS.md` and `CONTRIBUTING.md` contain general rules.
+Much of the advice below is from prior code review and may save you significant time on rework.
 
 ## Reuse before you build
 
