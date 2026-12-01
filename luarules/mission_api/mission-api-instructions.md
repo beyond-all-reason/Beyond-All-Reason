@@ -38,7 +38,6 @@ Much of the advice below is from prior code review and may save you significant 
   boolean parameter that matters only when another parameter is set.
 - Require at least one of several optional parameters with `requiresOneOf`. Express mutual
   exclusion with one parameter that accepts both forms.
-- Write every description that an author reads in plain language.
 
 ## Loading
 
@@ -76,8 +75,6 @@ Much of the advice below is from prior code review and may save you significant 
 
 ## Synced and unsynced code
 
-- Code pauses the game with `GG.GamePause`, and adds messages to the player's log with the battle
-  log module.
 - Synced code sends requests to unsynced code as game rules params or `SendToUnsynced` messages.
   The widget that receives a request decides how to present it and supplies its default values.
 - Widgets send player input, and the campaign AI sends replies, to synced code as Lua rules
@@ -197,7 +194,6 @@ return {
   parameter breaks the function and every mission that uses it.
 - An action receives processed values, such as a team ID for a `TeamName` parameter. Name the
   argument for the processed value, such as `teamID`, and never convert the value again.
-- An action uses no random numbers.
 - An action can run many times, and every run reads the same parameter tables, so an action copies
   any part of its parameters before it changes that part.
 - Engine calls run callins synchronously. An action that destroys or changes units can cause other
@@ -222,11 +218,8 @@ return {
 - Register a processor in `parameter_processing.lua` when an action needs a converted value, such
   as a team ID from a team name. A spec that calls `actionFunction` directly passes processed
   values.
-- The editor reads schemas, not validators.
 - A parameter type for a list of records declares the record fields in a schema file, as
   `camera_keyframe_schema.lua` does.
-- `validation/references.lua` reads the schemas to cross-check names and IDs, so a new parameter of
-  an existing name type needs no registration in that file.
 - Types and validators are generic. Their names and comments do not mention the action they were
   added for.
 
@@ -264,9 +257,6 @@ numbers. Review also expects code to choose between `false` and `nil` on purpose
 
 ## Testing
 
-- CI skips `spec/mission_api/` on a pull request that changes none of the paths in
-  `MISSION_SPEC_INPUTS` (`.github/workflows/test_unit.yml`). The nightly run tests them anyway, and
-  `SPEC_SKIP=mission_api` skips them locally.
 - `require("mission_api.spec_helper")` returns `MissionSpecEnv`, which contains the ambient globals
   that the modules read at load time; its header explains how. Put per-test stubs on the env
   (`env.Spring`, `env.UnitDefs`), and extend the helper instead of stubbing again in each file.
