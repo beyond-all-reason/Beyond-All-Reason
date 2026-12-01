@@ -26,6 +26,7 @@ local spectatorHUDConfigOptions = {
 
 return function(model)
 	local types = model.types
+	local upkeep = model.upkeep
 	local init = model.init
 	local saveOptionValue = model.saveOptionValue
 	local loadWidgetData = model.loadWidgetData
@@ -93,13 +94,15 @@ return function(model)
 			name = BAR.I18N("ui.settings.option.uiscale"),
 			type = "slider",
 			min = 0.8,
-			max = 1.3,
+			max = 1.4,
 			step = 0.01,
-			value = Spring.GetConfigFloat("ui_scale", 1),
+			value = Spring.GetConfigFloat("ui_scale_user", 1),
 			description = "",
 			onchange = function(option, value, force)
 				if force then
-					Spring.SetConfigFloat("ui_scale", value)
+					-- springconfig.lua sets ui_scale_base; ui_scale is what the interface reads
+					Spring.SetConfigFloat("ui_scale_user", value)
+					Spring.SetConfigFloat("ui_scale", value * Spring.GetConfigFloat("ui_scale_base", 1))
 					Spring.SendCommands("luarules reloadluaui")
 				else
 					model.scheduledApply = { os.clock() + 1.5, "uiscale" }
@@ -426,6 +429,27 @@ return function(model)
 			end,
 		},
 		{
+			id = "pip_iconscale",
+			parent = "minimappip",
+			group = "ui",
+			category = types.dev,
+			name = BAR.I18N("ui.settings.option.pip_iconscale"),
+			type = "slider",
+			min = 0.5,
+			max = 2,
+			step = 0.05,
+			value = Spring.GetConfigFloat("PipIconScale", 1),
+			description = BAR.I18N("ui.settings.option.pip_iconscale_descr"),
+			onchange = function(option, value)
+				Spring.SetConfigFloat("PipIconScale", value)
+				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
+					if WG["pip" .. n] and WG["pip" .. n].setIconScale then
+						WG["pip" .. n].setIconScale(value)
+					end
+				end
+			end,
+		},
+		{
 			id = "pip_history",
 			parent = "minimappip",
 			group = "ui",
@@ -462,29 +486,6 @@ return function(model)
 		-- 	  end
 		--   end,
 		-- },
-		{
-			id = "pip_engine_fallback_threshold",
-			parent = "minimappip",
-			group = "ui",
-			category = types.advanced,
-			name = BAR.I18N("ui.settings.option.pip_engine_fallback_threshold"),
-			type = "slider",
-			min = 1500,
-			max = 5000,
-			step = 100,
-			value = 4000,
-			description = BAR.I18N("ui.settings.option.pip_engine_fallback_threshold_descr"),
-			onload = function(option)
-				if WG.minimap and WG.minimap.getEngineMinimapFallbackThreshold then
-					option.value = WG.minimap.getEngineMinimapFallbackThreshold()
-				end
-			end,
-			onchange = function(option, value)
-				if WG.minimap and WG.minimap.setEngineMinimapFallbackThreshold then
-					WG.minimap.setEngineMinimapFallbackThreshold(value)
-				end
-			end,
-		},
 
 		{
 			id = "pip",
@@ -1276,8 +1277,8 @@ return function(model)
 			value = tonumber(Spring.GetConfigFloat("UnitIconScaleUI", 1) or 1),
 			description = BAR.I18N("ui.settings.option.uniticonscaleui_descr"),
 			onchange = function(option, value)
-				Spring.SendCommands("iconscaleui " .. value)
 				Spring.SetConfigFloat("UnitIconScaleUI", value)
+				upkeep.applyUnitIconScale()
 			end,
 		},
 		{

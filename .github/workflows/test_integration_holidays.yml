@@ -1,0 +1,154 @@
+name: Run Integration Tests on Holidays
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  undated:
+    name: docker compose up (headless, undated)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Build Test Image
+        env:
+          CUSTOM_ENGINE_URL: ${{ vars.CUSTOM_ENGINE_URL || '' }}
+        run: docker compose -f tools/headless_testing/docker-compose.yml build ${CUSTOM_ENGINE_URL:+--build-arg CUSTOM_ENGINE_URL=$CUSTOM_ENGINE_URL} bar
+        timeout-minutes: 15
+
+      - name: Run Tests
+        run: bash .github/scripts/run_integration_tests.sh tools/headless_testing/testlog/console.log
+        timeout-minutes: 30
+
+      - name: Upload Integration Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Integration Test Results (undated)
+          path: |
+            tools/headless_testing/testlog/results.json
+            tools/headless_testing/testlog/console.log
+
+      - name: Check integration test results
+        run: bash .github/scripts/check_integration_results.sh tools/headless_testing/testlog/results.json "Integration tests, undated"
+
+  # Holiday content loads only in a game dated inside its event. Each date also falls on the event's special day.
+  holidays:
+    needs: undated
+    if: always()
+    name: docker compose up (headless, ${{ matrix.holiday }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { holiday: aprilfools, year: 2026, month: 4, day: 1 }
+          - { holiday: easter, year: 2027, month: 3, day: 28 }
+          - { holiday: halloween, year: 2026, month: 10, day: 31 }
+          - { holiday: xmas, year: 2026, month: 12, day: 25 }
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Build Test Image
+        env:
+          CUSTOM_ENGINE_URL: ${{ vars.CUSTOM_ENGINE_URL || '' }}
+        run: docker compose -f tools/headless_testing/docker-compose.yml build ${CUSTOM_ENGINE_URL:+--build-arg CUSTOM_ENGINE_URL=$CUSTOM_ENGINE_URL} bar
+        timeout-minutes: 15
+
+      - name: Date the start script
+        env:
+          YEAR: ${{ matrix.year }}
+          MONTH: ${{ matrix.month }}
+          DAY: ${{ matrix.day }}
+        run: |
+          mkdir -p tools/headless_testing/testlog
+          awk -v year="$YEAR" -v month="$MONTH" -v day="$DAY" '
+            { print }
+            /deathmode=neverend;/ { printf "\t\tdate_year=%s;\n\t\tdate_month=%s;\n\t\tdate_day=%s;\n", year, month, day }
+          ' tools/headless_testing/startscript.txt > tools/headless_testing/testlog/startscript.txt
+          grep -c '^\s*date_' tools/headless_testing/testlog/startscript.txt | grep -qx 3
+
+      - name: Run Tests
+        env:
+          BAR_STARTSCRIPT: testlog/startscript.txt
+        run: bash .github/scripts/run_integration_tests.sh tools/headless_testing/testlog/console.log
+        timeout-minutes: 30
+
+      - name: Upload Integration Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Integration Test Results (${{ matrix.holiday }})
+          path: |
+            tools/headless_testing/testlog/results.json
+            tools/headless_testing/testlog/console.log
+
+      - name: Check integration test results
+        if: always()
+        run: bash .github/scripts/check_integration_results.sh tools/headless_testing/testlog/results.json "Integration tests on ${{ matrix.holiday }}"
+
+      - name: Download the undated run's results
+        if: always()
+        uses: actions/download-artifact@v4
+        with:
+          name: Integration Test Results (undated)
+          path: undated
+
+      - name: Check for errors only this date logs
+        if: always()
+        env:
+          HOLIDAY: ${{ matrix.holiday }}
+        run: |
+          errors() {
+            grep -aE '\[t=[^]]*\](\[f=-?[0-9]+\])? (\[[^]]+\] )?Error' "$1" \
+              | sed -E 's/^.*\[t=[^]]*\](\[f=-?[0-9]+\])? //; s/0x[0-9a-fA-F]+/0x/g' \
+              | sort -u
+          }
+          errors undated/console.log > "$RUNNER_TEMP/undated_errors.txt"
+          errors tools/headless_testing/testlog/console.log > "$RUNNER_TEMP/errors.txt"
+          comm -13 "$RUNNER_TEMP/undated_errors.txt" "$RUNNER_TEMP/errors.txt" > "$RUNNER_TEMP/new_errors.txt"
+
+          if [ -s "$RUNNER_TEMP/new_errors.txt" ]; then
+            count=$(wc -l < "$RUNNER_TEMP/new_errors.txt")
+            echo "::error title=Errors only on $HOLIDAY::$count error line(s) appear only in the game dated for $HOLIDAY."
+            {
+              echo "### Errors only on $HOLIDAY"
+              echo
+              echo '```'
+              head -n 50 "$RUNNER_TEMP/new_errors.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/new_errors.txt"
+            exit 1
+          fi
+          echo "No errors beyond the undated game's."
+
+  # Its own job, so the token that can write issues never shares a job with the game.
+  report-failures:
+    needs: [undated, holidays]
+    if: failure() && !github.event.repository.fork && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - name: Report failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Holiday integration tests failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "Failed on $GITHUB_SHA: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "Failed on $GITHUB_SHA: $RUN_URL"
+          fi

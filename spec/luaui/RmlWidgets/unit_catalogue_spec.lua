@@ -244,7 +244,10 @@ local DEFS = {
 		customParams = { techlevel = 1, subfolder = "other/raptors" },
 	}),
 	def("editorgodbuilder", { humanName = "God Builder", speed = 100 }),
+	def("vision_grant", { humanName = "Vision Grant", customParams = { not_drawn = "1" } }),
+	def("vision_grant_scav", { humanName = "Vision Grant", customParams = { not_drawn = "1" } }),
 }
+local HIDDEN_DEF_COUNT = 3
 
 local PICS = { ["unitpics/armpw.dds"] = true, ["unitpics/armsolar.dds"] = true }
 
@@ -353,9 +356,14 @@ describe("unit_catalogue", function()
 	describe("build", function()
 		it("offers every unit but editor furniture, pictures first", function()
 			local entries = build()
-			assert.are.equal(#DEFS - 1, #entries)
+			assert.are.equal(#DEFS - HIDDEN_DEF_COUNT, #entries)
 			assert.are.equal("armpw", entries[1].name)
 			assert.is_nil(byName().editorgodbuilder)
+		end)
+
+		it("leaves out units that are never drawn, scavenger copies too", function()
+			assert.is_nil(byName().vision_grant)
+			assert.is_nil(byName().vision_grant_scav)
 		end)
 
 		it("falls back to a blank picture", function()

@@ -11,7 +11,11 @@ VFS.Include("common/wav.lua")
 local attributeDefinitions = require("luarules/gadgets/include/unit_attributes")
 local attributeRules = require("luarules/gadgets/include/unit_attributes_rules")
 local loadoutSchema = VFS.Include("luarules/mission_api/loadout_schema.lua")
+local stateCommands = VFS.Include("common/stateCommands.lua")
 local cameraKeyframeSchema = VFS.Include("luarules/mission_api/camera_keyframe_schema.lua")
+local unitFilterSchema = VFS.Include("luarules/mission_api/unit_filter_schema.lua")
+
+local isCompactSequence = table.isCompactSequence
 
 --------------------------------------------------------------------------------
 -- Helper functions
@@ -156,6 +160,10 @@ local function registerValueValidators(parameterValidators, context)
 		return enums[Types.AiState][state]
 	end)
 
+	parameterValidators[Types.SquadTask] = getLookupValidator(validateString, "task", function(task)
+		return enums[Types.SquadTask][task]
+	end)
+
 	parameterValidators[Types.StageID] = getLookupValidator(validateString, "stageID", function(stageID)
 		return context.Stages[stageID]
 	end)
@@ -188,7 +196,12 @@ local function registerValueValidators(parameterValidators, context)
 	-- only cross-referenced (see references.lua) and guarded at runtime.
 	parameterValidators[Types.UnitName] = validateString
 	parameterValidators[Types.FeatureName] = validateString
+	parameterValidators[Types.AreaName] = validateString
 	parameterValidators[Types.EffectName] = validateString
+	parameterValidators[Types.SquadName] = validateString
+	parameterValidators[Types.RegionName] = validateString
+	parameterValidators[Types.BuildAreaName] = validateString
+	parameterValidators[Types.BasePlanName] = validateString
 	-- IDs starting with __ are the Mission API's own (TimeElapsed's countdowns).
 	parameterValidators[Types.CountdownID] = getLookupValidator(validateString, "countdownID", function(countdownID)
 		return countdownID:sub(1, 2) ~= "__"
@@ -200,6 +213,18 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.TeamName] = getLookupValidator(validateString, "teamName", function(teamName)
 		return context.Teams[teamName]
 	end)
+	-- Synced code cannot read which skirmish AI runs a team, only that one does.
+	parameterValidators[Types.AiTeamName] = function(teamName)
+		local teamResult = parameterValidators[Types.TeamName](teamName)
+		if teamResult then
+			return teamResult
+		end
+
+		local teamID = context.Teams[teamName]
+		if not Spring.GetAIInfo(teamID) or (Spring.GetTeamLuaAI(teamID) or "") ~= "" then
+			return { { message = "Team is not run by a skirmish AI: " .. teamName } }
+		end
+	end
 	parameterValidators[Types.AllianceName] = getLookupValidator(validateString, "allianceName", function(allianceName)
 		return context.Alliances[allianceName]
 	end)
@@ -211,22 +236,55 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.TriggerIDs] = getListValidator(parameterValidators[Types.TriggerID])
 	parameterValidators[Types.ObjectiveIDs] = getListValidator(parameterValidators[Types.ObjectiveID])
 
+	parameterValidators[Types.UnitDefCounts] = function(unitDefCounts)
+		local luaTypeResult = validateTableType(unitDefCounts)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		if next(unitDefCounts) == nil then
+			return { { message = "unitDefCounts table is empty" } }
+		end
+
+		local results = {}
+		for unitDefName, count in pairs(unitDefCounts) do
+			local suffix = "[" .. tostring(unitDefName) .. "]"
+			appendResults(results, parameterValidators[Types.UnitDefName](unitDefName), suffix)
+			appendResults(results, parameterValidators[Types.PositiveInteger](count), suffix)
+		end
+		return results
+	end
+
+	-- One unit def name, or a list of them.
+	local validateUnitDefNameList =
+		getListValidator(parameterValidators[Types.UnitDefName], "unitDefName list is empty")
+	parameterValidators[Types.UnitDefNames] = function(unitDefNames)
+		if type(unitDefNames) == "string" then
+			return parameterValidators[Types.UnitDefName](unitDefNames)
+		end
+		if type(unitDefNames) ~= "table" then
+			return { { message = "Unexpected parameter type, expected string or table, got " .. type(unitDefNames) } }
+		end
+		if not isCompactSequence(unitDefNames) then
+			return { { message = "Expected a list of unit def names without gaps" } }
+		end
+		return validateUnitDefNameList(unitDefNames)
+	end
+
 	parameterValidators[Types.Difficulty] = getLookupValidator(validateString, "difficulty", function(difficulty)
 		return enums[Types.Difficulty][difficulty]
 	end)
-	-- Must be an array: difficulty.lua resolves the names with ipairs, so any other key
-	-- would leave its name unresolved and the trigger disabled on every difficulty.
 	local validateDifficultyList = getListValidator(parameterValidators[Types.Difficulty])
 	parameterValidators[Types.Difficulties] = function(difficulties)
-		if type(difficulties) == "table" then
-			for key in pairs(difficulties) do
-				if type(key) ~= "number" then
-					return { { message = "Expected an array of difficulty names, got key: " .. tostring(key) } }
-				end
-			end
+		if type(difficulties) == "table" and not isCompactSequence(difficulties) then
+			return { { message = "Expected a list of difficulty names without gaps" } }
 		end
 		return validateDifficultyList(difficulties)
 	end
+
+	parameterValidators[Types.MessageType] = getLookupValidator(validateString, "messageType", function(messageType)
+		return enums[Types.MessageType][messageType]
+	end)
 
 	parameterValidators[Types.Facing] = function(facing)
 		local expectedTypes = { string = true, number = true }
@@ -246,6 +304,17 @@ local function registerValueValidators(parameterValidators, context)
 		end
 	end
 
+	parameterValidators[Types.Resource] = function(resource)
+		local typeResult = validateString(resource)
+		if typeResult then
+			return typeResult
+		end
+
+		if not enums[Types.Resource][resource] then
+			return { { message = "Invalid resource: " .. resource .. ". Must be one of 'metal', 'energy'" } }
+		end
+	end
+
 	parameterValidators[Types.SoundFile] = function(soundfile)
 		local luaTypeResult = validateString(soundfile)
 		if luaTypeResult then
@@ -261,6 +330,14 @@ local function registerValueValidators(parameterValidators, context)
 		end
 	end
 
+	local function validateFileExtension(label, file, extensions)
+		local extension = file:match("%.([^%./]+)$")
+		if not extension or not table.contains(extensions, extension:lower()) then
+			local expected = table.concat(extensions, ", ")
+			return { { message = "Invalid " .. label .. ": " .. file .. ". Expected a file of type: " .. expected } }
+		end
+	end
+
 	-- TODO: Whatever our file extensions are:
 	local videoFileExtensions = { "mp4", "webm" }
 
@@ -270,10 +347,9 @@ local function registerValueValidators(parameterValidators, context)
 			return luaTypeResult
 		end
 
-		local extension = videoFile:match("%.([^%./]+)$")
-		if not extension or not table.contains(videoFileExtensions, extension:lower()) then
-			local expected = table.concat(videoFileExtensions, ", ")
-			return { { message = "Invalid videoFile: " .. videoFile .. ". Expected a file of type: " .. expected } }
+		local extensionResult = validateFileExtension("videoFile", videoFile, videoFileExtensions)
+		if extensionResult then
+			return extensionResult
 		end
 
 		-- TODO: Read the video file as well.
@@ -295,6 +371,24 @@ local function registerValueValidators(parameterValidators, context)
 
 		if not VFS.FileExists(skyboxFile) then
 			return { { message = "Invalid skyboxFile: " .. skyboxFile .. ". File does not exist" } }
+		end
+	end
+
+	local imageFileExtensions = { "png", "jpg", "jpeg", "tga", "dds" }
+
+	parameterValidators[Types.ImageFile] = function(imageFile)
+		local luaTypeResult = validateString(imageFile)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		local extensionResult = validateFileExtension("imageFile", imageFile, imageFileExtensions)
+		if extensionResult then
+			return extensionResult
+		end
+
+		if not VFS.FileExists(imageFile) then
+			return { { message = "Invalid imageFile: " .. imageFile .. ". File does not exist" } }
 		end
 	end
 
@@ -347,8 +441,8 @@ local function registerValueValidators(parameterValidators, context)
 		end
 	end
 
-	--- Variables hold plain values, or tables of them nested to any depth.
-	local function validateVariableValue(value)
+	--- Variables contain plain values, or tables of them nested to any depth.
+	local function validateVariableType(value)
 		local valueType = type(value)
 		if valueType == "number" or valueType == "string" or valueType == "boolean" then
 			return
@@ -367,11 +461,22 @@ local function registerValueValidators(parameterValidators, context)
 					parameterNameSuffix = "." .. tostring(key),
 				}
 			end
-			appendResults(results, validateVariableValue(entry), "." .. tostring(key))
+			appendResults(results, validateVariableType(entry), "." .. tostring(key))
 		end
 		return results
 	end
-	parameterValidators[Types.VariableValue] = validateVariableValue
+	parameterValidators[Types.VariableType] = validateVariableType
+
+	parameterValidators[Types.VariableKey] = function(key)
+		local typeResult = validateString(key)
+		if typeResult then
+			return typeResult
+		end
+
+		if context.Variables[key] == nil then
+			return { { message = "Variable is not declared: " .. key } }
+		end
+	end
 
 	parameterValidators[Types.Color] = function(color)
 		local luaTypeResult = validateTableType(color)
@@ -404,6 +509,17 @@ local function registerValueValidators(parameterValidators, context)
 
 		if quantity < 0 then
 			return { { message = "Quantity must be >= 0, got " .. quantity } }
+		end
+	end
+
+	parameterValidators[Types.Integer] = function(value)
+		local luaTypeResult = parameterValidators[Types.Number](value)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		if value % 1 ~= 0 then
+			return { { message = "Integer must be a whole number, got " .. value } }
 		end
 	end
 
@@ -498,6 +614,10 @@ local function registerSpatialValidators(parameterValidators, context)
 	end
 
 	parameterValidators[Types.Area] = function(area)
+		if type(area) == "string" then
+			return parameterValidators[Types.AreaName](area)
+		end
+
 		local luaTypeResult = validateTableType(area)
 		if luaTypeResult then
 			return luaTypeResult
@@ -641,13 +761,6 @@ local function getNameValidator(nameKey, message)
 	end
 end
 
-local function validateNumberParam(params, results)
-	local luaTypeResult = validateLuaType(params, "number")
-	if luaTypeResult then
-		addResult(results, luaTypeResult, "[2]")
-	end
-end
-
 local function validateNoParams(params, results)
 	local luaTypeResult = validateLuaType(params, "table")
 	if luaTypeResult then
@@ -657,13 +770,28 @@ local function validateNoParams(params, results)
 	end
 end
 
-local function validateOnOffParam(params, results)
-	local value = params
-	if type(params) == "table" and #params == 1 then
-		value = params[1]
+-- One command's validator: it takes one of that command's states, bare or as {state}.
+local function getStateValidator(commandStates)
+	local allowed, named = {}, {}
+	for name, value in pairs(commandStates) do
+		named[#named + 1] = { name = name, value = value }
+		allowed[value] = true
 	end
-	if value ~= 0 and value ~= 1 then
-		addResult(results, "Parameter must be 0 (off) or 1 (on), as a number or {0} / {1}", "[2]")
+	table.sort(named, function(a, b)
+		return a.value < b.value
+	end)
+	for index, state in ipairs(named) do
+		named[index] = state.name .. " (" .. state.value .. ")"
+	end
+	local message = "Parameter must be one of: " .. table.concat(named, ", ")
+	return function(params, results)
+		local value = params
+		if type(params) == "table" and #params == 1 then
+			value = params[1]
+		end
+		if not allowed[value] then
+			addResult(results, message, "[2]")
+		end
 	end
 end
 
@@ -710,10 +838,6 @@ local validatorsByCommandName = {
 	SELFD = validateNoParams, -- a toggle: a second SELFD cancels the first
 	WAIT = validateNoParams, -- a toggle: a second WAIT cancels the first
 	GATHERWAIT = validateNoParams,
-	-- 0 (off) or 1 (on):
-	CLOAK = validateOnOffParam,
-	ONOFF = validateOnOffParam,
-	REPEAT = validateOnOffParam,
 	-- Wait parameters:
 	TIMEWAIT = validateSeconds,
 	SQUADWAIT = validateSquadSize,
@@ -742,10 +866,10 @@ local validatorsByCommandName = {
 	RESURRECT = validate4orFeatureName,
 	-- 4 number parameters, or either unit or feature name:
 	RECLAIM = validate4orEitherName,
-	-- Single number parameter:
-	FIRE_STATE = validateNumberParam,
-	MOVE_STATE = validateNumberParam,
 }
+for commandName, commandStates in pairs(stateCommands) do
+	validatorsByCommandName[commandName] = getStateValidator(commandStates)
+end
 
 local function validateOrderOptions(options, results)
 	if not options then
@@ -1127,6 +1251,71 @@ local function registerCameraValidators(parameterValidators, context)
 end
 
 --------------------------------------------------------------------------------
+-- Unit filter validators: UnitFilter and UnitFilters
+--------------------------------------------------------------------------------
+
+local function registerUnitFilterValidators(parameterValidators, context)
+	local Types = context.Types
+	local unitFilterFields, exclusiveFields = unitFilterSchema.UnitFilterFields, unitFilterSchema.AtMostOneOf
+
+	local fieldNames = {}
+	for index, field in ipairs(unitFilterFields) do
+		fieldNames[index] = field.name
+	end
+
+	local function validateUnitFilter(unitFilter)
+		local luaTypeResult = validateTableType(unitFilter)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+		-- Only a filter inside a list reaches this as a difficulties table.
+		if context.IsDifficultiesTable(unitFilter) then
+			return {
+				{
+					message = "Unit filter in a list cannot differ by difficulty, give the whole list per difficulty",
+				},
+			}
+		end
+
+		local results = {}
+		local fieldCount = 0
+		for _, field in ipairs(unitFilterFields) do
+			local value = unitFilter[field.name]
+			if context.IsDifficultiesTable(value) then
+				addResult(
+					results,
+					"Unit filter field cannot differ by difficulty, give the whole filter per difficulty",
+					"." .. field.name
+				)
+			elseif value ~= nil then
+				fieldCount = fieldCount + 1
+				appendResults(results, parameterValidators[field.type](value), "." .. field.name)
+			end
+		end
+
+		if fieldCount == 0 and #results == 0 then
+			addResult(results, "Unit filter is empty, give at least one of: " .. quotedList(fieldNames))
+		end
+
+		if countPresent(unitFilter, exclusiveFields) > 1 then
+			addResult(results, "Unit filter takes only one of: " .. quotedList(exclusiveFields))
+		end
+		return results
+	end
+
+	parameterValidators[Types.UnitFilter] = validateUnitFilter
+
+	local validateUnitFilterList = getListValidator(validateUnitFilter)
+	parameterValidators[Types.UnitFilters] = function(unitFilters)
+		local results = validateUnitFilterList(unitFilters)
+		if type(unitFilters) == "table" and not isCompactSequence(unitFilters) then
+			addResult(results, "Expected a list of unit filters without gaps")
+		end
+		return results
+	end
+end
+
+--------------------------------------------------------------------------------
 
 local function createParameterValidators(context)
 	local parameterValidators = {}
@@ -1137,6 +1326,7 @@ local function createParameterValidators(context)
 	registerOrderValidators(parameterValidators, context)
 	registerLoadoutValidators(parameterValidators, context)
 	registerCameraValidators(parameterValidators, context)
+	registerUnitFilterValidators(parameterValidators, context)
 
 	return parameterValidators
 end

@@ -1289,19 +1289,13 @@ function model.syncValues(isHeld)
 		if option.widget ~= nil and option.type == "bool" and option.value ~= GetWidgetToggleValue(option.widget) then
 			option.value = GetWidgetToggleValue(option.widget)
 			changes = true
-		elseif option.current then -- (a value its owner changes too: the guide closed by its own button)
-			local value = option.current()
-			if value ~= option.value then
-				option.value = value
-				changes = true
-			end
 		end
 	end
 	local resolution = getOption("resolution")
 	if resolution and resolution.onload then
 		local before = resolution.options[resolution.value]
-		resolution.onload(resolution)
-		changes = changes or resolution.options[resolution.value] ~= before
+		local moved = resolution.onload(resolution) -- true: the window went to another display
+		changes = changes or moved or resolution.options[resolution.value] ~= before
 	end
 	if rereadBound(isHeld) then
 		changes = true
