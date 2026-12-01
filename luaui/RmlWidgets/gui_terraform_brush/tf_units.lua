@@ -310,9 +310,9 @@ function M.sync(doc, ctx, unState, setSummary)
 		uiState.updatingFromCode = false
 	end
 
-	-- Re-enable every shape button but ring and fill, which the unit brush does not support.
+	-- Re-enable every shape button but mask and fill, which the unit brush does not support.
 	for shape, element in pairs(widgetState.shapeButtons) do
-		if element and shape ~= "ring" and shape ~= "fill" then
+		if element and shape ~= "mask" and shape ~= "fill" then
 			element:SetClass("disabled", false)
 		end
 	end

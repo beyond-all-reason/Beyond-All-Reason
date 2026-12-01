@@ -637,6 +637,8 @@ local function regularPolygonFalloff(dx, dz, radius, angleDeg, numSides)
 	return 1 - dist / edgeDist
 end
 
+local BrushMasks = VFS.Include("common/brush_masks.lua")
+
 local function computeFalloff(dx, dz, radius, shape, angleDeg, curve, lengthScale)
 	lengthScale = lengthScale or 1.0
 	local radiusSquared = radius * radius
@@ -697,6 +699,14 @@ local function computeFalloff(dx, dz, radius, shape, angleDeg, curve, lengthScal
 		local midRadius = (radius + innerRadius) * 0.5
 		local distFromMid = abs(dist - midRadius)
 		rawFalloff = 1 - (distFromMid / (ringWidth * 0.5))
+	else
+		local mask = BrushMasks.get(shape)
+		if not mask then
+			return nil
+		end
+		-- the image is the profile, so the curve does not apply
+		local lx, lz = rotatePoint(dx, dz, -angleDeg)
+		return BrushMasks.sample(mask, lx / radius, lz / (radius * lengthScale))
 	end
 
 	if not rawFalloff then
@@ -1039,6 +1049,8 @@ local function applyTerraform(
 
 	opacity = opacity or 0.3
 	local dirStep = direction * HEIGHT_STEP
+	-- a number is a mask stamp: that many elmos times the falloff, in one step
+	local stampRise = type(instant) == "number" and instant or nil
 
 	local stamp = getFalloffStamp(radius, shape, angleDeg, curve, lengthScale, ringInnerRatio, squareSize)
 	local sw = stamp.w
@@ -1260,7 +1272,15 @@ local function applyTerraform(
 						---@type number
 						local newHeight
 
-						if instant then
+						if stampRise then
+							newHeight = current + direction * stampRise * falloff
+							if heightMin then
+								newHeight = max(heightMin, newHeight)
+							end
+							if heightMax then
+								newHeight = min(heightMax, newHeight)
+							end
+						elseif instant then
 							-- Stamp mode: lerp toward the cap height in one step
 							if direction > 0 and heightMax then
 								newHeight = current + (heightMax - current) * falloff
@@ -2200,7 +2220,11 @@ local function handleStroke(payload)
 	local clayMode = (parts[9] == "1" and 1) or (parts[9] == "2" and 2) or false
 	local dustMode = parts[10] == "1"
 	local opacity = tonumber(parts[11]) or 0.3
-	local instant = parts[12] == "1"
+	-- "1" = stamp to the height cap, "h<elmos>" = mask stamp of that height
+	local instant = parts[12] == "1" or tonumber((parts[12] or ""):match("^h(%d+)$"))
+	if type(instant) == "number" then
+		instant = max(1, min(2000, instant))
+	end
 	-- Same sentinels as the per-dab message: "smooth" and "smudge<startDigit>"
 	-- ride the flatten slot as non-numeric values.
 	local localBlur = parts[13] == "smooth"
@@ -3105,7 +3129,10 @@ function gadget:RecvLuaMsg(msg, playerID)
 	local clayMode = (parts[12] == "1" and 1) or (parts[12] == "2" and 2) or false
 	local dustMode = parts[13] == "1"
 	local opacity = tonumber(parts[14]) or 0.3
-	local instant = parts[15] == "1"
+	local instant = parts[15] == "1" or tonumber((parts[15] or ""):match("^h(%d+)$"))
+	if type(instant) == "number" then
+		instant = max(1, min(2000, instant))
+	end
 	-- The flatten slot also carries sentinels: "smooth" (per-cell target) and
 	-- "smudge0"/"smudge1", whose digit marks a stroke-start dab that re-grabs.
 	local localBlur = parts[16] == "smooth"

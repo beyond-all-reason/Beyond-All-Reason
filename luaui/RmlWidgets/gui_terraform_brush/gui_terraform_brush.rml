@@ -1325,8 +1325,8 @@
 				<div class="tf-keybind-badge">T</div>
 				<img class="tf-icon-lg" src="/luaui/images/terraform_brush/shape_triangle.png" />
 			</div>
-			<div id="btn-ring" class="tf-shape-btn" data-class-active="activeShape == 'ring'" data-event-mousedown="onTfSetShape('ring')">
-				<img class="tf-icon-lg" src="/luaui/images/terraform_brush/shape_ring.png" />
+			<div id="btn-mask" class="tf-shape-btn" data-class-active="activeShape == 'ring' || activeShape == 'mask-crater' || activeShape == 'mask-hills' || activeShape == 'mask-ridge' || activeShape == 'mask-plateau' || activeShape == 'mask-talus' || activeShape == 'mask-terrace'" data-event-mousedown="onTfSetShape('mask')">
+				<img class="tf-icon-lg" src="/luaui/images/terraform_brush/mode_splat.png" />
 			</div>
 			<div id="btn-fill" class="tf-shape-btn" data-class-active="activeShape == 'fill'" data-event-mousedown="onTfSetShape('fill')">
 				<img class="tf-icon-lg" src="/luaui/images/terraform_brush/shape_fill.png" />
@@ -1340,6 +1340,40 @@
 			<div id="btn-full-restore" class="tf-shape-btn tf-full-restore-btn" data-if="tfInRestore" data-class-confirming="tfRestoreConfirming">
 				<div class="tf-full-restore-label">{{tfRestoreLabel1Str}}</div>
 				<div class="tf-full-restore-label">{{tfRestoreLabel2Str}}</div>
+			</div>
+		</div>
+		<div id="tf-mask-row" class="tf-mask-row" data-if="activeShape == 'ring' || activeShape == 'mask-crater' || activeShape == 'mask-hills' || activeShape == 'mask-ridge' || activeShape == 'mask-plateau' || activeShape == 'mask-talus' || activeShape == 'mask-terrace'">
+			<div id="btn-mask-ring" class="tf-mask-tile" data-class-active="activeShape == 'ring'" data-event-mousedown="onTfSetShape('ring')">
+				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/shape_ring.png" />
+			</div>
+			<div id="btn-mask-crater" class="tf-mask-tile" data-class-active="activeShape == 'mask-crater'" data-event-mousedown="onTfSetShape('mask-crater')">
+				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/crater_01.png" />
+			</div>
+			<div id="btn-mask-hills" class="tf-mask-tile" data-class-active="activeShape == 'mask-hills'" data-event-mousedown="onTfSetShape('mask-hills')">
+				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/hills_01.png" />
+			</div>
+			<div id="btn-mask-ridge" class="tf-mask-tile" data-class-active="activeShape == 'mask-ridge'" data-event-mousedown="onTfSetShape('mask-ridge')">
+				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/ridge_01.png" />
+			</div>
+			<div id="btn-mask-plateau" class="tf-mask-tile" data-class-active="activeShape == 'mask-plateau'" data-event-mousedown="onTfSetShape('mask-plateau')">
+				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/plateau_01.png" />
+			</div>
+			<div id="btn-mask-talus" class="tf-mask-tile" data-class-active="activeShape == 'mask-talus'" data-event-mousedown="onTfSetShape('mask-talus')">
+				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/talus_01.png" />
+			</div>
+			<div id="btn-mask-terrace" class="tf-mask-tile" data-class-active="activeShape == 'mask-terrace'" data-event-mousedown="onTfSetShape('mask-terrace')">
+				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/terrace_01.png" />
+			</div>
+		</div>
+		<div id="tf-mask-stamp" data-if="activeShape == 'ring' || activeShape == 'mask-crater' || activeShape == 'mask-hills' || activeShape == 'mask-ridge' || activeShape == 'mask-plateau' || activeShape == 'mask-talus' || activeShape == 'mask-terrace'">
+			<div class="flex flex-row items-center mb-1">
+				<div id="btn-mask-stamp" class="tf-inline-chip tf-inline-chip-lg" data-class-active="tfMaskStamp" data-event-mousedown="onTfMaskStamp()">STAMP</div>
+				<div class="text-sm text-light" style="margin-left: 6dp;">one click lays the whole mask</div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1" data-if="tfMaskStamp">
+				<div class="tf-slider-label text-light">Height</div>
+				<input type="range" id="slider-mask-stamp-height" class="tf-slider" min="8" max="1000" step="8" value="200" data-event-change="onTfMaskStampHeight()" />
+				<input type="text" id="slider-mask-stamp-height-numbox" class="tf-slider-numbox" value="200" />
 			</div>
 		</div>
 		<div class="flex flex-row items-center mb-1" data-if="tfFollowVisible">

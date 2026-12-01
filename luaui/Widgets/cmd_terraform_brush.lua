@@ -926,6 +926,9 @@ local extraState = {
 	arPrevData = nil, -- last compute result from common/autoramp_profile.lua
 	arPrevDirty = false, -- preview display list needs rebuild/deletion
 	arPrevList = nil, -- GL display list of the preview mesh
+	-- STAMP with a mask shape: one click lays the whole mask, maskStampHeight elmos at its peak
+	maskStamp = false,
+	maskStampHeight = 200,
 }
 
 -- Pen pressure: read tablet pressure from a file written by an external helper
@@ -1398,8 +1401,23 @@ end
 
 ---@return boolean stamp Whether the brush stamps to a fixed height in one stroke,
 ---which it does at full intensity with a height cap set.
+function extraState.maskStampOn()
+	return extraState.maskStamp
+		and (activeMode == "raise" or activeMode == "lower")
+		and (activeShape == "ring" or extraState.masks.isMask(activeShape))
+end
+
 local function isStampMode()
-	return activeIntensity >= MAX_INTENSITY and (heightCapMin ~= nil or heightCapMax ~= nil)
+	return extraState.maskStampOn()
+		or (activeIntensity >= MAX_INTENSITY and (heightCapMin ~= nil or heightCapMax ~= nil))
+end
+
+-- The gadget's stamp slot: "h<elmos>" for a mask stamp, "1" for a stamp to the height cap.
+function extraState.stampSlot()
+	if extraState.maskStampOn() then
+		return "h" .. floor(extraState.maskStampHeight)
+	end
+	return isStampMode() and "1" or "0"
 end
 
 local function sendTerraformMessage(direction, worldX, worldZ, radius, shape, rotation, curve, flattenHeight)
@@ -1427,7 +1445,7 @@ local function sendTerraformMessage(direction, worldX, worldZ, radius, shape, ro
 		absCapMin = (heightCapMin and lockedGroundY) and string.format("%.0f", lockedGroundY + heightCapMin) or "nil"
 		absCapMax = (heightCapMax and lockedGroundY) and string.format("%.0f", lockedGroundY + heightCapMax) or "nil"
 	end
-	local instant = isStampMode() and "1" or "0"
+	local instant = extraState.stampSlot()
 	-- Smooth mode has no single flatten target (the gadget blurs per cell), so
 	-- "smooth" rides the flatten slot as a non-numeric sentinel. Smudge does the
 	-- same with a stroke-start digit: only the widget knows where a drag begins
@@ -1586,7 +1604,7 @@ extraState.sendStrokeDabs = function(direction, dabs, nDabs, radius, shape, curv
 		.. " "
 		.. string.format("%.2f", brushOpacity)
 		.. " "
-		.. (isStampMode() and "1" or "0")
+		.. extraState.stampSlot()
 		.. " "
 		.. flattenStr
 		.. " "
@@ -1804,7 +1822,7 @@ local function setMode(mode)
 	elseif mode == "level" or mode == "smooth" or mode == "smudge" then
 		activeDirection = 0
 		activeMode = mode
-		if activeShape == "ring" then
+		if activeShape == "ring" or extraState.masks.isMask(activeShape) then
 			activeShape = "circle"
 		end
 	elseif mode == "autoramp" then
@@ -1831,10 +1849,11 @@ local function setMode(mode)
 end
 
 ---Sets the brush footprint. Unknown shapes are ignored, as are shapes the active
----mode does not support: ramp allows only circle and square, and level and smooth
----do not allow ring.
+---mode does not support: ramp allows only circle and square, and level, smooth
+---and smudge do not allow ring or an image mask (`"mask-<id>"`).
 ---@param shape BrushShape|"ring"|"fill"
 local function setShape(shape)
+	local isMask = extraState.masks.get(shape) ~= nil
 	if
 		shape == "circle"
 		or shape == "square"
@@ -1843,11 +1862,15 @@ local function setShape(shape)
 		or shape == "octagon"
 		or shape == "triangle"
 		or shape == "fill"
+		or isMask
 	then
 		if activeMode == "ramp" and shape ~= "circle" and shape ~= "square" then
 			return
 		end
-		if (activeMode == "level" or activeMode == "smooth" or activeMode == "smudge") and shape == "ring" then
+		if
+			(activeMode == "level" or activeMode == "smooth" or activeMode == "smudge")
+			and (shape == "ring" or isMask)
+		then
 			return
 		end
 		if activeMode == "autoramp" and shape ~= "circle" then
@@ -2520,6 +2543,8 @@ extraState._heightmapPNG = require("luaui/Widgets/cmd_terraform_brush_png")
 extraState._mapTransform = VFS.Include("luaui/Include/map_transform.lua")
 -- keeps the camera from riding the ground a stroke changes (see the module)
 extraState.camHold = VFS.Include("luaui/Include/tf_camera_hold.lua")
+-- image masks, the shapes named "mask-<id>"
+extraState.masks = VFS.Include("common/brush_masks.lua")
 
 -- Procedural map generator for the New Map feature (noise/symmetry/water shaping).
 extraState._mapgen = require("luaui/Widgets/cmd_terraform_brush_mapgen")
@@ -2923,6 +2948,8 @@ local function getState()
 		autorampTalus = extraState.autorampTalus,
 		autorampStart = extraState.autorampStart,
 		autorampPreview = extraState.autorampPreview,
+		maskStamp = extraState.maskStamp,
+		maskStampHeight = extraState.maskStampHeight,
 		ringInnerRatio = ringInnerRatio,
 		importProgress = importHeightRows and importRowIndex or nil,
 		importTotal = importHeightRows and #importHeightRows or nil,
@@ -4005,6 +4032,15 @@ function widget:Initialize()
 		setAutorampPreview = function(value)
 			extraState.autorampPreview = value and true or false
 		end,
+		---With a mask shape in RAISE or LOWER, one click lays the whole mask at the stamp height.
+		---@param value boolean?
+		setMaskStamp = function(value)
+			extraState.maskStamp = value and true or false
+		end,
+		---@param value number|string? Peak height of a mask stamp in elmos, clamped to `8`-`2000`. Defaults to `200`.
+		setMaskStampHeight = function(value)
+			extraState.maskStampHeight = max(8, min(2000, tonumber(value) or 200))
+		end,
 		setRingInnerRatio = setRingInnerRatio,
 		-- Pen pressure API
 		---Enables graphics-tablet pen pressure input.
@@ -4752,6 +4788,9 @@ end
 -- every knob, terrainVersion) makes unchanged frames free.
 extraState.updateAutorampPreview = function()
 	local es = extraState
+	if es.maskStampOn() then
+		return es.updateMaskStampPreview()
+	end
 	if activeMode ~= "autoramp" or not es.autorampPreview then
 		if es.arPrevData or es.arPrevList then
 			es.arPrevData = nil
@@ -4821,6 +4860,100 @@ extraState.updateAutorampPreview = function()
 		getHeight = GetGroundHeight,
 	})
 	es.arPrevData = ok and res or nil
+	es.arPrevDirty = true
+end
+
+-- Ghost of a mask stamp under the cursor, in the autoramp preview's grid form,
+-- so drawAutorampPreview draws it. Hidden while a button is held.
+extraState.updateMaskStampPreview = function()
+	local es = extraState
+	local wx, wz = getWorldMousePosition()
+	if not wx or lockedGroundY then
+		if es.arPrevData then
+			es.arPrevData = nil
+			es.arPrevKey = nil
+			es.arPrevDirty = true
+		end
+		return
+	end
+	local radius, ls = activeRadius, activeLengthScale
+	local reach = radius * max(1, ls) * 1.42
+	local cell = max(8, ceil(reach / 48 / 8) * 8)
+	local half = ceil(reach / cell)
+	local ccx, ccz = floor(wx / cell + 0.5), floor(wz / cell + 0.5)
+	local rise = (activeDirection or 1) * es.maskStampHeight
+	local key = ccx
+		.. ":"
+		.. ccz
+		.. ":"
+		.. cell
+		.. ":"
+		.. radius
+		.. ":"
+		.. ls
+		.. ":"
+		.. activeRotation
+		.. ":"
+		.. activeShape
+		.. ":"
+		.. activeCurve
+		.. ":"
+		.. ringInnerRatio
+		.. ":"
+		.. rise
+		.. ":"
+		.. es.terrainVersion
+	if key == es.arPrevKey then
+		return
+	end
+	es.arPrevKey = key
+	local mask = es.masks.get(activeShape)
+	local isRing = activeShape == "ring"
+	local inner = radius * ringInnerRatio
+	local ringMid, ringHalf = (radius + inner) * 0.5, (radius - inner) * 0.5
+	-- same rotation as the gadget's rotatePoint(dx, dz, -angle)
+	local rad = -activeRotation * pi / 180
+	local c, s = cos(rad), sin(rad)
+	local n = half * 2 + 1
+	local ox, oz = ccx - half, ccz - half
+	local cx, cz = ccx * cell, ccz * cell
+	local mapX, mapZ = Game.mapSizeX, Game.mapSizeZ
+	local orig, newH = {}, {}
+	for iz = 0, n - 1 do
+		local z = (oz + iz) * cell
+		for ix = 0, n - 1 do
+			local x = (ox + ix) * cell
+			if x >= 0 and x <= mapX and z >= 0 and z <= mapZ then
+				local i = iz * n + ix + 1
+				local h = GetGroundHeight(x, z)
+				local dx, dz = x - cx, z - cz
+				local lx, lz = dx * c - dz * s, dx * s + dz * c
+				local f
+				if mask then
+					f = es.masks.sample(mask, lx / radius, lz / (radius * ls))
+				elseif isRing then
+					local d = (lx * lx + (lz / ls) ^ 2) ^ 0.5
+					if d <= radius and d >= inner then
+						f = (1 - abs(d - ringMid) / ringHalf) ^ activeCurve
+					end
+				end
+				orig[i] = h
+				newH[i] = h + rise * (f or 0)
+			end
+		end
+	end
+	es.arPrevData = {
+		n = n,
+		ox = ox,
+		oz = oz,
+		cellSize = cell,
+		orig = orig,
+		newH = newH,
+		hTop = es.maskStampHeight,
+		hBot = 0,
+		-- a carve lies under the ground: draw its see-through pass at full strength
+		ghostAlpha = rise < 0 and 1 or nil,
+	}
 	es.arPrevDirty = true
 end
 
@@ -4935,7 +5068,7 @@ function extraState.drawAutorampPreview(suppressed)
 				-- (under the current ground) stay readable, then a full-strength
 				-- depth-tested pass.
 				gl.DepthTest(false)
-				alphaScale = 0.4
+				alphaScale = res.ghostAlpha or 0.4
 				glBeginEnd(GL.QUADS, meshQuads)
 				gl.DepthTest(true)
 				alphaScale = 1
@@ -5391,7 +5524,8 @@ function widget:Update(dt)
 
 		-- Stamp mode: apply once per position, re-apply only when mouse moves
 		if isStampMode() then
-			if stampApplied and not mouseMoved then
+			-- a mask stamp lands once per click, even when the mouse moves
+			if stampApplied and (not mouseMoved or extraState.maskStampOn()) then
 				return
 			end
 			stampApplied = true
@@ -5619,6 +5753,8 @@ function extraState.drawCurrentOutline(cx, cz, groundY)
 		extraState.drawRegularPolygon(cx, cz, activeRadius, activeRotation, 8, activeLengthScale)
 	elseif activeShape == "ring" then
 		extraState.drawRing(cx, cz, activeRadius, activeRotation, activeLengthScale)
+	elseif extraState.masks.isMask(activeShape) then
+		extraState.drawRotatedSquare(cx, cz, activeRadius, activeRotation, activeLengthScale)
 	elseif activeShape == "fill" then
 		-- Diamond crosshair cursor for fill brush
 		local BUMP = 4
@@ -5802,6 +5938,8 @@ extraState.drawSymmetryOverlay = function(worldX, worldZ, groundY)
 				extraState.drawRegularPolygon(p.x, p.z, activeRadius, p.rot, 8, activeLengthScale)
 			elseif activeShape == "ring" then
 				extraState.drawRing(p.x, p.z, activeRadius, p.rot, activeLengthScale)
+			elseif extraState.masks.isMask(activeShape) then
+				extraState.drawRotatedSquare(p.x, p.z, activeRadius, p.rot, activeLengthScale)
 			end
 			glLineWidth(1)
 			glColor(mr, mg, mb, 0.5)
@@ -5852,7 +5990,7 @@ function extraState.getShapeCorners(shape, radius, angleDeg, lengthScale)
 			local rx, rz = rotatePoint(lx, lz, angleDeg)
 			corners[#corners + 1] = { rx, rz }
 		end
-	elseif shape == "square" then
+	elseif shape == "square" or extraState.masks.isMask(shape) then
 		local raw = {
 			{ -radius, -radius * lengthScale },
 			{ radius, -radius * lengthScale },
@@ -5904,6 +6042,32 @@ function extraState.getShapeCorners(shape, radius, angleDeg, lengthScale)
 		extraState.shapeCornerCache[oldKey] = nil
 	end
 	return corners
+end
+
+-- Footprint fill for an image mask: alpha follows the mask.
+function extraState.drawMaskGroundFill(mask, cx, cz, radius, angleDeg, lengthScale, r, g, b, maxAlpha)
+	local n = radius < 200 and 32 or 48
+	local sample = extraState.masks.sample
+	local radZ = radius * lengthScale
+	gl.DepthTest(false)
+	for row = 0, n - 1 do
+		local v0 = row / n * 2 - 1
+		local v1 = (row + 1) / n * 2 - 1
+		glBeginEnd(GL.TRIANGLE_STRIP, function()
+			for col = 0, n do
+				local u = col / n * 2 - 1
+				local rx, rz = rotatePoint(u * radius, v0 * radZ, angleDeg)
+				local wx, wz = cx + rx, cz + rz
+				glColor(r, g, b, maxAlpha * (sample(mask, u, v0) or 0))
+				glVertex(wx, GetGroundHeight(wx, wz), wz)
+				rx, rz = rotatePoint(u * radius, v1 * radZ, angleDeg)
+				wx, wz = cx + rx, cz + rz
+				glColor(r, g, b, maxAlpha * (sample(mask, u, v1) or 0))
+				glVertex(wx, GetGroundHeight(wx, wz), wz)
+			end
+		end)
+	end
+	gl.DepthTest(true)
 end
 
 -- Terrain-following semi-transparent fill for the brush footprint. With
@@ -6026,6 +6190,12 @@ function extraState.drawShapeGroundFill(
 			end)
 		end
 		gl.DepthTest(true)
+		return
+	end
+
+	local mask = useFalloff and extraState.masks.get(shape)
+	if mask then
+		extraState.drawMaskGroundFill(mask, cx, cz, radius, angleDeg, lengthScale, r, g, b, maxAlpha)
 		return
 	end
 
@@ -6561,7 +6731,7 @@ do
 			elseif shape == "ring" then
 				local nd = (lx * lx / (spanX * spanX) + lz * lz / (spanZ * spanZ)) ^ 0.5
 				d = min(1.0 - nd, nd - ringInnerRatio)
-			elseif shape == "square" then
+			elseif shape == "square" or extraState.masks.isMask(shape) then
 				d = min(1.0 - abs(lx) / spanX, 1.0 - abs(lz) / spanZ)
 			elseif shape == "triangle" or shape == "hexagon" or shape == "octagon" then
 				-- Regular N-gon SDF in normalized (spanX, spanZ) space.
@@ -9450,6 +9620,8 @@ function widget:DrawWorld()
 			extraState.drawRegularPolygon(worldX, worldZ, activeRadius, activeRotation, 8, activeLengthScale)
 		elseif activeShape == "ring" then
 			extraState.drawRing(worldX, worldZ, activeRadius, activeRotation, activeLengthScale)
+		elseif extraState.masks.isMask(activeShape) then
+			extraState.drawRotatedSquare(worldX, worldZ, activeRadius, activeRotation, activeLengthScale)
 		end
 
 		if heightCapMin or heightCapMax then

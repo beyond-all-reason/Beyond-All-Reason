@@ -853,6 +853,44 @@ body {
 	border-color: #33333540;
 }
 
+/* === Mask tiles (row under the shape buttons) === */
+.tf-mask-row {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	gap: 4dp;
+	margin-bottom: 4dp;
+}
+
+.tf-mask-tile {
+	box-sizing: border-box;
+	width: 34dp;
+	height: 34dp;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background-color: #2c2c34;
+	border-radius: 5dp;
+	border: 1dp #50505a50;
+	cursor: pointer;
+}
+
+.tf-mask-tile:hover {
+	background-color: #3a3a46;
+	border-color: #7878909a;
+}
+
+.tf-mask-tile.active {
+	border-color: #fdc04c;
+	background-color: #2b2113;
+}
+
+.tf-mask-thumb {
+	width: 28dp;
+	height: 28dp;
+	border-radius: 3dp;
+}
+
 /* === Clay Toggle Button (in shape row) === */
 .tf-clay-spacer {
 	flex-grow: 1;

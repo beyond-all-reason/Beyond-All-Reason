@@ -6554,6 +6554,7 @@ local initialModel = {
 	tfRampType = "", -- "straight"/"spline"/"auto" when in a ramp mode, else ""
 	arStart = "average", -- autoramp cliff anchor: "extend"/"subtract"/"average"
 	arPreview = true, -- autoramp WYSIWYG hover preview toggle
+	tfMaskStamp = false,
 	tfShapeRowVisible = true,
 	tfSmoothSubmodesVisible = false,
 	tfErodeControlsVisible = false,
@@ -13251,9 +13252,40 @@ local initialModel = {
 		end
 	end,
 
+	-- data-event-mousedown="onTfMaskStamp()": masks land whole in one click
+	onTfMaskStamp = function(_event)
+		local tb = WG.TerraformBrush
+		if not tb or not tb.setMaskStamp then
+			return
+		end
+		local s = tb.getState and tb.getState()
+		local nv = not (s and s.maskStamp)
+		playSound(nv and "toggleOn" or "toggleOff")
+		tb.setMaskStamp(nv)
+		if nv and tb.setMaskStampHeight then
+			tb.setMaskStampHeight(_noSliderVal("mask-stamp-height", 200))
+		end
+		if widgetState.dmHandle then
+			widgetState.dmHandle.tfMaskStamp = nv
+		end
+	end,
+
+	-- data-event-change="onTfMaskStampHeight()"
+	onTfMaskStampHeight = function(_event)
+		if uiState.updatingFromCode or not WG.TerraformBrush or not WG.TerraformBrush.setMaskStampHeight then
+			return
+		end
+		WG.TerraformBrush.setMaskStampHeight(_noSliderVal("mask-stamp-height", 200))
+	end,
+
 	-- data-event-click="onTfSetShape('circle')"
 	onTfSetShape = function(_event, shape)
 		playSound("shapeSwitch")
+		-- the MASK button brings back the mask used last
+		if shape == "mask" then
+			shape = widgetState.lastMaskShape or "ring"
+		end
+		local maskLike = shape == "ring" or shape:sub(1, 5) == "mask-"
 		local fpState = WG.FeaturePlacer and WG.FeaturePlacer.getState()
 		local spState = WG.SplatPainter and WG.SplatPainter.getState()
 		local lpState = WG.LightPlacer and WG.LightPlacer.getState()
@@ -13264,17 +13296,17 @@ local initialModel = {
 			end
 			WG.LightPlacer.setShape(shape)
 		elseif widgetState.unitsActive and WG.UnitPlacerTool.setShape then
-			if shape == "ring" or shape == "fill" then
+			if maskLike or shape == "fill" then
 				return
 			end
 			WG.UnitPlacerTool.setShape(shape)
 		elseif fpState and fpState.active then
-			if shape == "ring" or shape == "fill" then
+			if maskLike or shape == "fill" then
 				return
 			end
 			WG.FeaturePlacer.setShape(shape)
 		elseif spState and spState.active then
-			if shape == "ring" or shape == "fill" then
+			if maskLike or shape == "fill" then
 				return
 			end
 			WG.SplatPainter.setShape(shape)
@@ -13283,10 +13315,13 @@ local initialModel = {
 			if state and state.mode == "ramp" and shape ~= "circle" and shape ~= "square" then
 				return
 			end
-			if state and (state.mode == "level" or state.mode == "smooth") and shape == "ring" then
+			if state and (state.mode == "level" or state.mode == "smooth") and maskLike then
 				return
 			end
 			WG.TerraformBrush.setShape(shape)
+		end
+		if maskLike then
+			widgetState.lastMaskShape = shape
 		end
 		if widgetState.dmHandle then
 			widgetState.dmHandle.activeShape = shape
@@ -16098,6 +16133,12 @@ shapeNames = {
 	octagon = "Octagon",
 	ring = "Ring",
 	fill = "Fill",
+	["mask-crater"] = "Crater",
+	["mask-hills"] = "Hills",
+	["mask-ridge"] = "Ridge",
+	["mask-plateau"] = "Plateau",
+	["mask-talus"] = "Talus",
+	["mask-terrace"] = "Terrace",
 }
 
 CLAY_UNAVAILABLE_MODES = { noise = true, restore = true, erode = true, autoramp = true }
@@ -16557,7 +16598,16 @@ local guideHints = {
 	["btn-hexagon"] = "Hex-shaped brush, ideal for large flat tiles, honeycomb terrain layouts and hex-grid maps.",
 	["btn-octagon"] = "Eight-sided brush — a compact middle ground between circle and square for mid-sized edits.",
 	["btn-triangle"] = "Three-sided brush for sharp wedge-shaped terrain edits, cliff faces and triangular plateaus.",
-	["btn-ring"] = "Hollow ring brush that only affects the outer edge of the area. Perfect for craters and moats.",
+	["btn-mask"] = "Mask brushes: the brush follows a profile instead of a plain fall-off. Pick the mask in the row below.",
+	["btn-mask-ring"] = "Hollow ring brush that only affects the outer edge of the area. Perfect for craters and moats.",
+	["btn-mask-crater"] = "Crater: a ragged rim around a flat floor. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
+	["btn-mask-hills"] = "Hills: a cluster of rounded, branching hills. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
+	["btn-mask-ridge"] = "Ridge: one sharp mountain ridge with spurs. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
+	["btn-mask-plateau"] = "Plateau: a flat top with steep, eroded sides. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
+	["btn-mask-talus"] = "Talus: a plateau with scree slopes at its foot. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
+	["btn-mask-terrace"] = "Terrace: stepped ground, smooth between the steps. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
+	["btn-mask-stamp"] = "Stamp: one click lays the whole mask at full strength, HEIGHT elmos at its peak. Right click or LOWER carves it in. A ghost shows the result under the cursor.",
+	["slider-mask-stamp-height"] = "How high the stamped mask rises at its peak, in elmos (how deep it carves in LOWER).",
 	["btn-fill"] = "Fill brush: click inside any enclosed terrain shape to flood-fill it. Flat fill when walls are uniform height; smooth biharmonic surface when walls vary.",
 	["btn-clay-mode"] = "Clay Brush lays flat layers instead of a dome: terrain moves toward a flat plane INTENSITY x 8 elmos above (raise) or below (lower) where the stroke started, never past it, so strokes build plateaus.",
 	-- Overlay / visual toggles
@@ -17965,6 +18015,7 @@ local function attachDeclarativeHandlers(_ctx)
 		{ "slider-ar-erosion", "ar-erosion" },
 		{ "slider-ar-talus", "ar-talus" },
 		{ "slider-erode-repose", "erode-repose" },
+		{ "slider-mask-stamp-height", "mask-stamp-height" },
 		-- IMAGE OVERLAY window sliders: same pattern, drag ids match _imgOv.stamp.
 		{ "imgov-slider-opacity", "imgov-opacity" },
 		{ "imgov-slider-offx", "imgov-offx" },
@@ -18005,7 +18056,7 @@ local function attachEventListeners()
 	widgetState.shapeButtons.hexagon = getCachedEl(doc, "btn-hexagon")
 	widgetState.shapeButtons.octagon = getCachedEl(doc, "btn-octagon")
 	widgetState.shapeButtons.triangle = getCachedEl(doc, "btn-triangle")
-	widgetState.shapeButtons.ring = getCachedEl(doc, "btn-ring")
+	widgetState.shapeButtons.mask = getCachedEl(doc, "btn-mask")
 	widgetState.shapeButtons.fill = getCachedEl(doc, "btn-fill")
 
 	local sliderHistory = getCachedEl(doc, "slider-history")
@@ -21629,10 +21680,10 @@ function widget:Update()
 			end
 		end
 
-		-- Disable the ring shape in feature, weather, splat, metal and light mode
-		local ringBtn = widgetState.shapeButtons.ring
-		if ringBtn then
-			ringBtn:SetClass(
+		-- Disable the mask shapes in feature, weather, splat, metal and light mode
+		local maskBtn = widgetState.shapeButtons.mask
+		if maskBtn then
+			maskBtn:SetClass(
 				"disabled",
 				fpActive or widgetState.unitsActive or wbActive or spActive or mbActive or gbActive or lpActive or false
 			)
@@ -22843,10 +22894,10 @@ function widget:Update()
 			-- Grey out shapes the mode does not support
 			local isRamp = state.mode == "ramp"
 			local isLevel = state.mode == "level" or state.mode == "smooth"
-			local rampDisabled = { triangle = true, hexagon = true, octagon = true, ring = true }
+			local rampDisabled = { triangle = true, hexagon = true, octagon = true, mask = true }
 			for shape, element in pairs(widgetState.shapeButtons) do
 				if element then
-					local disabled = (isRamp and rampDisabled[shape]) or (isLevel and shape == "ring")
+					local disabled = (isRamp and rampDisabled[shape]) or (isLevel and shape == "mask")
 					element:SetClass("disabled", disabled or false)
 				end
 			end

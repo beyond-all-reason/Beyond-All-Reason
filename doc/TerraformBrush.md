@@ -170,7 +170,10 @@ The SHAPE section is shared by the sculpting modes and most other tools.
 |---|---|---|
 | Circle, Square | C, S | Stretch into an ellipse or rectangle with LENGTH |
 | Hexagon, Octagon, Triangle | H, O, T | |
-| Ring | | Hollow: only the band between RING WIDTH and the edge changes. Ctrl+R+Wheel sets the width |
+| Mask | | Opens a row of masks under the shapes; the button brings back the mask used last. Terrain modes only, not LEVEL, SMOOTH, SMUDGE or RAMP |
+| Mask: Ring | | Hollow: only the band between RING WIDTH and the edge changes. Ctrl+R+Wheel sets the width |
+| Mask: Crater, Hills, Ridge, Plateau, Talus, Terrace | | Landforms stamped from images. SIZE, ROTATION and LENGTH apply, CURVE does not. LOWER presses the same form into the ground |
+| Mask: STAMP | | One click lays the whole mask at full strength, HEIGHT elmos at its peak (RAISE and LOWER). A ghost under the cursor shows the result before the click |
 | Fill | | Click inside an enclosed shape on the map to fill it: flat when the walls are level, a smooth surface when they vary |
 
 S and T pick the square and triangle while a terrain mode is active; from any other tool they open SURFACE and LAYERS.

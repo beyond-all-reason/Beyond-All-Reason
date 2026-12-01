@@ -218,9 +218,9 @@ function M.sync(doc, ctx, spState, setSummary)
 		uiState.updatingFromCode = false
 	end
 
-	-- Re-enable every shape button except ring: the panel's Update disables ring for this tool every frame.
+	-- Re-enable every shape button except mask: the panel's Update disables it for this tool every frame.
 	for shape, element in pairs(widgetState.shapeButtons) do
-		if element and shape ~= "ring" then
+		if element and shape ~= "mask" then
 			element:SetClass("disabled", false)
 		end
 	end

@@ -24,6 +24,7 @@ Version numbers follow the improvements-branch scheme (`tf-brush-improvements-N`
 - `/tfcinecam` turns the cinematic cam on and off.
 - SURFACE: **RMB CLEARS THIS LAYER** makes the right button (and ERASE) take off only the selected layer and leave the others; the palette strip has a row of its own for it.
 - Undo and redo say in the console what they stepped over and how many steps are left, in every tool: `Undo: Raise x5 (12 left)`, `Redo: Place 14 feature(s) (0 left)`.
+- **Mask brushes.** MASK takes the ring's place in the SHAPE row and opens a row of masks under it: RING, and six stamped from images (CRATER, HILLS, RIDGE, PLATEAU, TALUS, TERRACE). **STAMP** lays a whole mask in one click at the HEIGHT you set, with a ghost of the result under the cursor.
 
 ### Fixed
 
