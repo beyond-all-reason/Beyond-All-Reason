@@ -51,6 +51,7 @@ local stockpileState = {}
 local dwellingUnitsInAreas = {}
 local revealedLocations = {}
 local gatheredUnitsInAreas = {}
+local occupiedAreas = {}
 local wasUnderConstruction = {}
 
 -- Local bookkeeping for various concerns: build, reclaim, detection, transfer.
@@ -794,7 +795,7 @@ function gadget:Initialize()
 	isUnitMatch = GG["MissionAPI"].Modules.UnitQuery.IsUnitMatch
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
-	GG["MissionAPI"].Modules.Variables.ReportVariableWrites(onVariableWritten)
+	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
@@ -813,6 +814,7 @@ function gadget:Initialize()
 		DwellingUnitsInAreas = dwellingUnitsInAreas,
 		RevealedLocations = revealedLocations,
 		GatheredUnitsInAreas = gatheredUnitsInAreas,
+		OccupiedAreas = occupiedAreas,
 		GetReclaimIncomeSnapshot = function(teamID)
 			return teamReclaimIncomeSnapshot[teamID]
 		end,

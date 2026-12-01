@@ -367,6 +367,7 @@ local callInLists = {
 	"LavaRenderState",
 	"ClearMapMarks",
 	"RecvSkirmishAIMessage",
+	"InterfaceEvent",
 
 	-- these use mouseOwner instead of lists
 	--  'MouseMove',
@@ -1046,6 +1047,11 @@ local function CreateSandboxedSystem()
 	sandboxedSpring.Start = refuseEngineRestart
 	sandboxedSpring.Restart = refuseEngineRestart
 	sandboxedSpring.Reload = refuseEngineRestart
+	-- Would steer an AI that this player hosts, such as a mission's campaign AI.
+	function sandboxedSpring.SendSkirmishAIMessage()
+		warnOnce("User widgets cannot send messages to a skirmish AI")
+		return false
+	end
 	sandboxedSpring.GetModOptions = BAR.GetModOptionsCopy
 	local sandboxedGame
 	if not allowunitcontrolwidgets then
@@ -1104,6 +1110,7 @@ function widgetHandler:Initialize()
 	self:LoadConfigData()
 	self:SetWindowsHideInterface(Spring.GetConfigInt("WindowsHideInterface", 0) == 1)
 	self:InitPause()
+	self:InitInterfaceEvents()
 
 	if self.allowUserWidgets == nil then
 		self.allowUserWidgets = true
@@ -1997,6 +2004,15 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 		end
 		wh.UnlockKeyboard = function(_, reason)
 			return self:UnlockKeyboard(reason)
+		end
+	end
+	-- see widgetHandler:InterfaceEvent; only game widgets say them
+	wh.InterfaceEventsWanted = function(_)
+		return self:InterfaceEventsWanted()
+	end
+	if fromZip then
+		wh.InterfaceEvent = function(_, kind, id, detail)
+			return self:InterfaceEvent(kind, id, detail)
 		end
 	end
 	-- see widgetHandler:Pause
@@ -3521,6 +3537,7 @@ function widgetHandler:Update()
 	tracyZoneEnd()
 
 	self:UpdatePause()
+	self:UpdateInterfaceEvents()
 	return
 end
 
@@ -4640,6 +4657,77 @@ function widgetHandler:RecvSkirmishAIMessage(aiTeam, dataStr)
 	end
 	tracyZoneEnd()
 	return
+end
+
+--------------------------------------------------------------------------------
+--
+--  Interface events
+--
+--  What the player does with the interface, by element: widget:InterfaceEvent(kind, id, detail) here and
+--  gadget:InterfaceEvent in LuaRules unsynced (missions). The id names the element by names that stay,
+--  "<panel>.<kind>.<key>" (buildmenu.unit.armmex); the kinds are listed at widgetHandler:InterfaceEvent.
+--  A game widget that has them calls widgetHandler:InterfaceEvent while widgetHandler:InterfaceEventsWanted().
+--  LuaUI cannot call LuaRules, so LuaRules takes the events kept for it each Update while a gadget has the
+--  callin (TakeInterfaceEvents, see luarules/callins/synthetic_callins.lua).
+--
+
+-- the events kept for LuaRules, as kind, id, detail runs; at most max of them, dropped after misses Updates
+-- without a take (LuaRules no longer listens)
+local forRules = { events = {}, count = 0, spare = {}, spareCount = 0, max = 128, misses = 30, missed = 30 }
+
+function widgetHandler:InitInterfaceEvents()
+	local q = forRules
+	-- LuaRules unsynced, each Update while a gadget has the callin: what happened since its last take
+	self:RegisterGlobal(self, "TakeInterfaceEvents", function()
+		q.missed = 0
+		local events, count = q.events, q.count
+		if count == 0 then
+			return
+		end
+		-- (the returned table is copied into LuaRules after this: the other one is filled meanwhile)
+		local spare = q.spare
+		for i = 1, q.spareCount * 3 do
+			spare[i] = nil
+		end
+		q.events, q.count, q.spare, q.spareCount = spare, 0, events, count
+		return events, count
+	end)
+end
+
+function widgetHandler:UpdateInterfaceEvents()
+	local q = forRules
+	if q.missed < q.misses then
+		q.missed = q.missed + 1
+		if q.missed == q.misses then
+			for i = 1, q.count * 3 do
+				q.events[i] = nil
+			end
+			q.count = 0
+		end
+	end
+end
+
+---Whether a widget or gadget has the InterfaceEvent callin: a widget saying them can skip the work while not.
+---@return boolean
+function widgetHandler:InterfaceEventsWanted()
+	return forRules.missed < forRules.misses or self.InterfaceEventList[1] ~= nil
+end
+
+---@param kind string click, change, open, close, hover, leave, dwell, idle, command, select
+---@param id string the element, "<namespace>.<kind>.<key>"
+---@param detail any the mouse button, the new value, ...
+function widgetHandler:InterfaceEvent(kind, id, detail)
+	tracyZoneBeginN("W:InterfaceEvent")
+	local q = forRules
+	if q.missed < q.misses and q.count < q.max then
+		local at, events = q.count * 3, q.events
+		events[at + 1], events[at + 2], events[at + 3] = kind, id, detail
+		q.count = q.count + 1
+	end
+	for _, w in ipairs(self.InterfaceEventList) do
+		w:InterfaceEvent(kind, id, detail)
+	end
+	tracyZoneEnd()
 end
 
 function widgetHandler:GameSetup(state, ready, playerStates)

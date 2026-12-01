@@ -755,7 +755,11 @@ local function initMaterials()
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
+		-- HEALTH_TEXTURING divides health by build progress as the visible pass does; without it a unit under
+		-- construction would cast a heavily displaced shadow.
 		shadowDefinitions = {
+			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
+			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			itsXmas and "#define XMAS 1" or "",
 		},
 		reflectionDefinitions = {
@@ -782,6 +786,8 @@ local function initMaterials()
 			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
 		shadowDefinitions = {
+			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
+			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			"#define USESKINNING",
 			itsXmas and "#define XMAS 1" or "",
 		},
@@ -3279,6 +3285,10 @@ function gadget:DrawOpaqueUnitsLua(deferredPass, drawReflection, drawRefraction)
 	if not preloadedResources and Spring.GetGameFrame() > 0 then
 		tracy.ZoneBeginN("G:CUS:DrawOpaqueUnitsLua:FallbackPreload")
 		PreloadRemainingResources()
+		-- turn depth test and depth writes back on (the late warm-up left them off),
+		-- so the units drawn next hide their far parts behind their near parts
+		gl.DepthTest(true)
+		gl.DepthMask(true)
 		tracy.ZoneEnd()
 	end
 	tracy.ZoneBeginN("G:CUS:DrawOpaqueUnitsLua:ResolveDrawPass")
