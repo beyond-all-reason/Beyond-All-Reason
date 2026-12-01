@@ -3018,8 +3018,8 @@ end
 --      widgetHandler:HideInterface("cutscene")             -- keeps the menu buttons
 --      widgetHandler:HideInterface("cutscene", {"Chat"})   -- keeps chat as well
 --      widgetHandler:ShowInterface("cutscene")
---  The menu buttons stay through every hide, so the player always has the quit dialog,
---  and a drag a now-hidden widget had going is dropped, so its release acts on nothing.
+--  The menu buttons (and the GUI Shader, which draws their dialog) stay through every hide,
+--  so the player always has the quit dialog, and a drag a now-hidden widget had going is dropped, so its release acts on nothing.
 --  Requests are named so two callers cannot switch each other off, and the
 --  interface returns once the last one is released.
 --
@@ -3065,8 +3065,9 @@ local modalPauseAllowed = false -- only in singleplayer and replays
 local interfaceHiddenReasons = {} -- reason -> { owner = widget that asked, keep = set of widget names }
 local interfaceHidden = false
 local interfaceAllowedNames = {} -- union of the names every active reason keeps
--- kept through every hide, so there is always a way back out
-local INTERFACE_ALWAYS_KEEP = { "Top Bar Buttons" }
+-- kept through every hide, so there is always a way back out: the menu buttons, and the GUI Shader,
+-- which draws their quit dialog (insertRenderDlist); it still hides the blur of hidden widgets
+local INTERFACE_ALWAYS_KEEP = { "Top Bar Buttons", "GUI Shader" }
 
 -- Keyboard lock, checked in KeyPress before the text owner and the action handler.
 local keyboardLockReasons = {} -- reason -> { owner, keys = set of key codes, actions = set of action names }

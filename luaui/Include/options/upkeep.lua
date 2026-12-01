@@ -180,6 +180,33 @@ local function adjustShadowQuality()
 end
 upkeep.adjustShadowQuality = adjustShadowQuality
 
+-- The engine sizes strategic icons by the view's long side, so they take the same share of the screen
+-- at every resolution. unitIconScaleResolution scales them up with lower resolutions: 1x at 4K, 1.5x
+-- at 1080p, 1.67x at 720p. unitIconScaleAspect sizes them by the average of both sides instead,
+-- scaled to leave 16:9 unchanged, so wide screens don't get bigger icons. The iconscaleui command
+-- saves its value, so UnitIconScaleUI is set back to the slider's.
+local unitIconScaleResolution = true
+local unitIconScaleAspect = true
+local appliedUnitIconScale
+local function applyUnitIconScale()
+	local scale = Spring.GetConfigFloat("UnitIconScaleUI", 1)
+	local viewX, viewY = Spring.GetViewGeometry()
+	local engineScale = scale
+	if unitIconScaleResolution then
+		engineScale = engineScale * (1.5 - 0.5 * (math.min(math.max(viewY, 720), 2160) - 1080) / 1080)
+	end
+	if unitIconScaleAspect then
+		-- at 16:9 the average is 25/32 of the long side
+		engineScale = engineScale * (viewX + viewY) * 0.5 / math.max(viewX, viewY, 1) * 32 / 25
+	end
+	if engineScale ~= appliedUnitIconScale then
+		appliedUnitIconScale = engineScale
+		Spring.SendCommands("iconscaleui " .. engineScale)
+		Spring.SetConfigFloat("UnitIconScaleUI", scale)
+	end
+end
+upkeep.applyUnitIconScale = applyUnitIconScale
+
 function upkeep.viewResize()
 	vsx, vsy = Spring.GetViewGeometry()
 
@@ -190,6 +217,7 @@ function upkeep.viewResize()
 	end
 
 	adjustShadowQuality()
+	applyUnitIconScale()
 end
 
 local function detectWater()
@@ -624,6 +652,7 @@ function upkeep.initialize(widget)
 	end
 
 	Spring.SendCommands("minimap unitsize " .. (Spring.GetConfigFloat("MinimapIconScale", 3.5))) -- spring won't remember what you set with '/minimap iconssize #'
+	applyUnitIconScale()
 
 	widgetHandler.actionHandler:AddAction(widget, "devmode", devmodeCmd, nil, "t")
 	widgetHandler.actionHandler:AddAction(widget, "profile", profileCmd, nil, "t")
