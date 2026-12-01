@@ -4,6 +4,10 @@ local function forEachUnit(unitName, apply)
 	if GG["MissionAPI"].Modules.Tracking.IsUnitNameUntracked(unitName) then
 		return
 	end
+	if not GG.UnitColor then
+		Spring.Log("unit_color.lua", LOG.WARNING, "No GG.UnitColor, so no color change for " .. unitName)
+		return
+	end
 	for unitID in pairs(GG["MissionAPI"].trackedUnitIDs[unitName]) do
 		apply(unitID)
 	end
@@ -11,12 +15,14 @@ end
 
 local function setUnitColor(unitName, color)
 	forEachUnit(unitName, function(unitID)
-		GG["MissionAPI"].Modules.UnitColor.Set(unitID, color)
+		GG.UnitColor.Set(unitID, color)
 	end)
 end
 
 local function clearUnitColor(unitName)
-	forEachUnit(unitName, GG["MissionAPI"].Modules.UnitColor.Clear)
+	forEachUnit(unitName, function(unitID)
+		GG.UnitColor.Clear(unitID)
+	end)
 end
 
 return {

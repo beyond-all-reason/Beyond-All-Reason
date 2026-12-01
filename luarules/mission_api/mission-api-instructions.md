@@ -70,11 +70,12 @@ Nothing works outside this sequence, so start here when something reads as `nil`
   calls `WG.cinematicCamera`. `LockPlayerInput` and `UnlockPlayerInput` set the
   `playerInputLock` game rules param, which `luaui/Widgets/api_player_input_lock.lua` follows.
   Both act on every client, and their defaults live in the widgets.
-- `Modules.UnitColor.Set(unitID, color)` gives each distinct color a custom palette slot (its color in
-  the `mission_palette_<slot>` game rules param) and the unit that slot in its `mission_unit_color` unit
-  rules param; `Clear(unitID)` sets it to nil for the team's color. The unsynced `api_mission_unit_color.lua`
-  gadget applies both (`Spring.SetCustomPaletteColor`, `Spring.SetUnitPaletteIndex`). Only the unit's
-  model changes color: icons, bars and rings keep the team's.
+- `GG.UnitColor` (`luarules/gadgets/api_unit_color.lua`) runs `SetUnitColor`, `ClearUnitColor` and a
+  loadout entry's `color`. `Set(unitID, color)` gives each distinct color a custom palette slot (its color
+  in the `palette_color_<slot>` game rules param) and the unit that slot in its `unit_color` unit rules
+  param; `Clear(unitID)` sets it to nil for the team's color. Its unsynced half applies both
+  (`Spring.SetCustomPaletteColor`, `Spring.SetUnitPaletteIndex`). Only the unit's model changes color:
+  icons, bars and rings keep the team's.
 - Camera durations are real seconds, so a sequence also plays while the game is paused, unless
   `clock = 'game'` runs it on game time, in step with `TimeElapsed`.
 

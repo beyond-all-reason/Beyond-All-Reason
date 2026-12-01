@@ -14,8 +14,8 @@ local createdUnits
 local turnedUnits
 ---@type table<integer, number[]>
 local turnedUpDirs
----@type table[]
-local rulesParams
+---@type { unitID: integer, color: table }[]
+local colored
 
 -- A created unit stands on a slope, as CreateUnit leaves a vehicle on uneven ground.
 local SLOPE_UP_DIR = { 0.1, 0.99, 0 }
@@ -54,13 +54,8 @@ local env = MissionSpecEnv.new({
 		Pos2BuildPos = function(_, x, y, z)
 			return x, y, z
 		end,
-		SetUnitRulesParam = function(unitID, key, value, access)
-			rulesParams[#rulesParams + 1] = { unitID = unitID, key = key, value = value, access = access }
-		end,
-		SetGameRulesParam = function() end,
 	},
 })
-env.SendToUnsynced = function() end
 env.UnitDefs = { { name = "armwar", corpse = "armwar_dead" } }
 env.UnitDefNames = {
 	armwar = { xsize = 2, zsize = 2 },
@@ -68,10 +63,13 @@ env.UnitDefNames = {
 }
 env.FeatureDefNames = { armwar_dead = { id = 1 } }
 env.BAR = { Utilities = MissionSpecEnv.include(env, "common/springUtilities/facingFunctions.lua") }
-env.Engine = { maxCustomPaletteID = 2047 }
 
 MissionApiBuilder.new():Install(env)
-env.GG["MissionAPI"].Modules.UnitColor = MissionSpecEnv.include(env, "luarules/mission_api/unit_color.lua")
+env.GG.UnitColor = {
+	Set = function(unitID, color)
+		colored[#colored + 1] = { unitID = unitID, color = color }
+	end,
+}
 
 local loadout = MissionSpecEnv.include(env, "luarules/mission_api/loadout.lua")
 
@@ -133,10 +131,10 @@ end)
 
 describe("mission_api.loadout unit color", function()
 	before_each(function()
-		createdUnits, turnedUnits, turnedUpDirs, rulesParams = {}, {}, {}, {}
+		createdUnits, turnedUnits, turnedUpDirs, colored = {}, {}, {}, {}
 	end)
 
-	it("publishes an entry's color on each of its units, to whoever sees them", function()
+	it("gives each unit of an entry its color", function()
 		loadout.SpawnUnitLoadout({
 			{
 				unitDefName = "armwar",
@@ -147,18 +145,16 @@ describe("mission_api.loadout unit color", function()
 			},
 		})
 
-		assert.are.same({
-			{ unitID = 1, key = "mission_unit_color", value = 0, access = { inlos = true } },
-			{ unitID = 2, key = "mission_unit_color", value = 0, access = { inlos = true } },
-		}, rulesParams)
+		local orange = { r = 1, g = 0.5, b = 0 }
+		assert.are.same({ { unitID = 1, color = orange }, { unitID = 2, color = orange } }, colored)
 	end)
 
-	it("publishes nothing for an entry without a color", function()
+	it("colors nothing for an entry without a color", function()
 		loadout.SpawnUnitLoadout({
 			{ unitDefName = "armwar", position = { x = 0, z = 0 }, teamName = 0 },
 		})
 
-		assert.are.same({}, rulesParams)
+		assert.are.same({}, colored)
 	end)
 end)
 
