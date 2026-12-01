@@ -1,4 +1,4 @@
--- Hidden sight for GG.VisionGrants (api_vision_grants.lua), which sets its sight radius.
+-- Hidden sight for GG.Sight (api_sight.lua), which sets its sight radius.
 return {
 	vision_grant = {
 		blocking = false,

@@ -2,8 +2,8 @@ local gadget = gadget ---@type Gadget
 
 function gadget:GetInfo()
 	return {
-		name = "Vision Grants",
-		desc = "Gives a team's alliance sight of a point (GG.VisionGrants)",
+		name = "Sight",
+		desc = "Gives a team's alliance sight of a point (GG.Sight)",
 		author = "PtaQ",
 		date = "2026-11",
 		license = "GNU GPL, v2 or later",
@@ -19,7 +19,7 @@ end
 -- The engine cannot grant sight at a point (RecoilEngine #1000), so a grant is a hidden unit.
 
 local VISION_UNIT_DEF_NAME = "vision_grant"
-local ATTRIBUTE_SOURCE = "vision_grants"
+local ATTRIBUTE_SOURCE = "sight"
 local SIGHT_ATTRIBUTES = { "losRadius", "airLosRadius" }
 -- a destroyed unit's sight lingers, so its sight goes to 0 first and the unit after
 local REMOVE_DELAY_FRAMES = 1
@@ -75,7 +75,7 @@ end
 ---@param radius number
 ---@param duration number?
 ---@return integer? grantID
-local function grant(teamID, x, y, z, radius, duration)
+local function add(teamID, x, y, z, radius, duration)
 	local _, _, isDead, _, _, allyTeamID = Spring.GetTeamInfo(teamID, false)
 	if isDead ~= false then
 		return nil
@@ -120,8 +120,8 @@ local function remove(grantID)
 	removals[entry.unitID] = Spring.GetGameFrame() + REMOVE_DELAY_FRAMES
 end
 
-GG.VisionGrants = {
-	Grant = grant,
+GG.Sight = {
+	Add = add,
 	Remove = remove,
 }
 
@@ -173,5 +173,5 @@ function gadget:Initialize()
 end
 
 function gadget:Shutdown()
-	GG.VisionGrants = nil
+	GG.Sight = nil
 end

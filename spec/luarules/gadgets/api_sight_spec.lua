@@ -1,6 +1,6 @@
 ---@diagnostic disable: undefined-field
 
-local GADGET_PATH = "luarules/gadgets/api_vision_grants.lua"
+local GADGET_PATH = "luarules/gadgets/api_sight.lua"
 
 local GAME_SPEED = 30
 local REMOVE_DELAY_FRAMES = 1
@@ -103,10 +103,10 @@ local function loadGadget(world)
 	return gadget, env.GG
 end
 
-describe("api_vision_grants", function()
+describe("api_sight", function()
 	local world ---@type table
 	local gadget ---@type table
-	local visionGrants ---@type table
+	local sightApi ---@type table
 
 	-- the gadget handler only calls a call-in the gadget is subscribed to
 	local function runTo(frame)
@@ -157,12 +157,12 @@ describe("api_vision_grants", function()
 		local GG
 		gadget, GG = loadGadget(world)
 		gadget:Initialize()
-		visionGrants = GG.VisionGrants
+		sightApi = GG.Sight
 	end)
 
-	describe("Grant", function()
+	describe("Add", function()
 		it("spawns the vision unit on the team", function()
-			local grantID = visionGrants.Grant(3, 1000, 50, 2000, 300)
+			local grantID = sightApi.Add(3, 1000, 50, 2000, 300)
 
 			assert.is_number(grantID)
 			assert.are.same(
@@ -172,7 +172,7 @@ describe("api_vision_grants", function()
 		end)
 
 		it("hides the unit from every alliance but the team's", function()
-			visionGrants.Grant(3, 1000, 50, 2000, 300)
+			sightApi.Add(3, 1000, 50, 2000, 300)
 
 			assert.are.same(
 				{ { "SetUnitLosMask", 1, 1, HIDDEN_MASK }, { "SetUnitLosMask", 1, 2, HIDDEN_MASK } },
@@ -185,7 +185,7 @@ describe("api_vision_grants", function()
 		end)
 
 		it("makes the unit neutral, unselectable, undrawn and out of the way", function()
-			visionGrants.Grant(3, 1000, 50, 2000, 300)
+			sightApi.Add(3, 1000, 50, 2000, 300)
 
 			assert.are.same({ { "SetUnitNeutral", 1, true } }, callsNamed("SetUnitNeutral"))
 			assert.are.same({ { "SetUnitNoSelect", 1, true } }, callsNamed("SetUnitNoSelect"))
@@ -199,17 +199,17 @@ describe("api_vision_grants", function()
 		end)
 
 		it("sets the radius as ground and air sight through the unit attributes", function()
-			visionGrants.Grant(3, 1000, 50, 2000, 300)
+			sightApi.Add(3, 1000, 50, 2000, 300)
 
 			assert.are.same({
-				{ 1, "losRadius", 300, "vision_grants" },
-				{ 1, "airLosRadius", 300, "vision_grants" },
+				{ 1, "losRadius", 300, "sight" },
+				{ 1, "airLosRadius", 300, "sight" },
 			}, world.attributes)
 		end)
 
 		it("gives each grant its own ID", function()
-			local first = visionGrants.Grant(3, 1000, 50, 2000, 300)
-			local second = visionGrants.Grant(3, 1000, 50, 2000, 300)
+			local first = sightApi.Add(3, 1000, 50, 2000, 300)
+			local second = sightApi.Add(3, 1000, 50, 2000, 300)
 
 			assert.are_not.equal(first, second)
 		end)
@@ -217,42 +217,42 @@ describe("api_vision_grants", function()
 		it("returns nil and hides nothing at the unit limit", function()
 			world.atUnitLimit = true
 
-			assert.is_nil(visionGrants.Grant(3, 1000, 50, 2000, 300))
+			assert.is_nil(sightApi.Add(3, 1000, 50, 2000, 300))
 			assert.are.same({}, callsNamed("SetUnitLosMask"))
 		end)
 
 		it("returns nil and spawns nothing on a dead team", function()
 			world.deadTeams[3] = true
 
-			assert.is_nil(visionGrants.Grant(3, 1000, 50, 2000, 300))
+			assert.is_nil(sightApi.Add(3, 1000, 50, 2000, 300))
 			assert.are.same({}, callsNamed("CreateUnit"))
 		end)
 	end)
 
 	describe("Remove", function()
 		it("takes the sight away at once", function()
-			local grantID = visionGrants.Grant(3, 1000, 50, 2000, 300)
+			local grantID = sightApi.Add(3, 1000, 50, 2000, 300)
 
-			visionGrants.Remove(grantID)
+			sightApi.Remove(grantID)
 
 			assert.are.same({ losRadius = 0, airLosRadius = 0 }, sightOf(1))
 			assert.are.same({}, callsNamed("DestroyUnit"))
 		end)
 
 		it("destroys the unit a frame later", function()
-			local grantID = visionGrants.Grant(3, 1000, 50, 2000, 300)
+			local grantID = sightApi.Add(3, 1000, 50, 2000, 300)
 
-			visionGrants.Remove(grantID)
+			sightApi.Remove(grantID)
 			runTo(START_FRAME + REMOVE_DELAY_FRAMES)
 
 			assert.are.same({ { "DestroyUnit", 1, false, true } }, callsNamed("DestroyUnit"))
 		end)
 
 		it("removes only the grant it names", function()
-			visionGrants.Grant(3, 1000, 50, 2000, 300)
-			local second = visionGrants.Grant(3, 1000, 50, 2000, 300)
+			sightApi.Add(3, 1000, 50, 2000, 300)
+			local second = sightApi.Add(3, 1000, 50, 2000, 300)
 
-			visionGrants.Remove(second)
+			sightApi.Remove(second)
 			runTo(START_FRAME + REMOVE_DELAY_FRAMES)
 
 			assert.are.same({ { "DestroyUnit", 2, false, true } }, callsNamed("DestroyUnit"))
@@ -260,12 +260,12 @@ describe("api_vision_grants", function()
 		end)
 
 		it("leaves a grant that already ended alone", function()
-			local grantID = visionGrants.Grant(3, 1000, 50, 2000, 300)
-			visionGrants.Remove(grantID)
+			local grantID = sightApi.Add(3, 1000, 50, 2000, 300)
+			sightApi.Remove(grantID)
 			runTo(START_FRAME + REMOVE_DELAY_FRAMES)
 			local attributeCount = #world.attributes
 
-			visionGrants.Remove(grantID)
+			sightApi.Remove(grantID)
 			runTo(START_FRAME + 2 * REMOVE_DELAY_FRAMES + 1)
 
 			assert.are.equal(attributeCount, #world.attributes)
@@ -273,12 +273,12 @@ describe("api_vision_grants", function()
 		end)
 
 		it("leaves a grant whose unit was destroyed otherwise alone", function()
-			local grantID = visionGrants.Grant(3, 1000, 50, 2000, 300)
+			local grantID = sightApi.Add(3, 1000, 50, 2000, 300)
 			world.units[1] = nil
 			gadget:UnitDestroyed(1)
 			local attributeCount = #world.attributes
 
-			visionGrants.Remove(grantID)
+			sightApi.Remove(grantID)
 
 			assert.are.equal(attributeCount, #world.attributes)
 		end)
@@ -286,7 +286,7 @@ describe("api_vision_grants", function()
 
 	describe("duration", function()
 		it("keeps the sight until the duration is over", function()
-			visionGrants.Grant(3, 1000, 50, 2000, 300, 2)
+			sightApi.Add(3, 1000, 50, 2000, 300, 2)
 
 			runTo(START_FRAME + 2 * GAME_SPEED - 1)
 
@@ -294,7 +294,7 @@ describe("api_vision_grants", function()
 		end)
 
 		it("takes the sight away when the duration is over", function()
-			visionGrants.Grant(3, 1000, 50, 2000, 300, 2)
+			sightApi.Add(3, 1000, 50, 2000, 300, 2)
 
 			runTo(START_FRAME + 2 * GAME_SPEED)
 
@@ -303,7 +303,7 @@ describe("api_vision_grants", function()
 		end)
 
 		it("destroys the unit a frame after the duration", function()
-			visionGrants.Grant(3, 1000, 50, 2000, 300, 2)
+			sightApi.Add(3, 1000, 50, 2000, 300, 2)
 
 			runTo(START_FRAME + 2 * GAME_SPEED + REMOVE_DELAY_FRAMES)
 
@@ -311,7 +311,7 @@ describe("api_vision_grants", function()
 		end)
 
 		it("keeps a grant without a duration until removed", function()
-			visionGrants.Grant(3, 1000, 50, 2000, 300)
+			sightApi.Add(3, 1000, 50, 2000, 300)
 
 			runTo(START_FRAME + 100 * GAME_SPEED)
 
@@ -326,15 +326,15 @@ describe("api_vision_grants", function()
 		end)
 
 		it("are on while a grant lives", function()
-			visionGrants.Grant(3, 1000, 50, 2000, 300)
+			sightApi.Add(3, 1000, 50, 2000, 300)
 
 			assertWatching(true)
 		end)
 
 		it("go off again once the last unit is gone", function()
-			local grantID = visionGrants.Grant(3, 1000, 50, 2000, 300)
+			local grantID = sightApi.Add(3, 1000, 50, 2000, 300)
 
-			visionGrants.Remove(grantID)
+			sightApi.Remove(grantID)
 			runTo(START_FRAME + REMOVE_DELAY_FRAMES)
 
 			assertWatching(false)
