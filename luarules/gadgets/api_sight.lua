@@ -18,7 +18,7 @@ end
 
 -- The engine cannot grant sight at a point (RecoilEngine #1000), so a grant is a hidden unit.
 
-local VISION_UNIT_DEF_NAME = "vision_grant"
+local SIGHT_UNIT_DEF_NAME = "vision_grant"
 local ATTRIBUTE_SOURCE = "sight"
 local SIGHT_ATTRIBUTES = { "losRadius", "airLosRadius" }
 -- a destroyed unit's sight lingers, so its sight goes to 0 first and the unit after
@@ -27,7 +27,12 @@ local LOS_HIDDEN_MASK = { los = true, radar = true, prevLos = true, contRadar = 
 local LOS_HIDDEN_STATE = { los = false, radar = false, prevLos = false, contRadar = false }
 local WATCHED_CALLINS = { "GameFrame", "UnitDestroyed", "AllowUnitTransfer" }
 
-local visionUnitDefID = UnitDefNames[VISION_UNIT_DEF_NAME].id
+local sightUnitDef = UnitDefNames[SIGHT_UNIT_DEF_NAME]
+if not sightUnitDef then
+	Spring.Log("api_sight.lua", LOG.ERROR, "No unit def " .. SIGHT_UNIT_DEF_NAME .. ", so no GG.Sight")
+	return false
+end
+local sightUnitDefID = sightUnitDef.id
 
 local grants = {} ---@type table<integer, { unitID: integer, endFrame: integer? }>
 local grantOfUnit = {} ---@type table<integer, integer?> unitID -> grantID
@@ -80,7 +85,7 @@ local function add(teamID, x, y, z, radius, duration)
 	if isDead ~= false then
 		return nil
 	end
-	local unitID = Spring.CreateUnit(VISION_UNIT_DEF_NAME, x, y, z, 0, teamID, false, false)
+	local unitID = Spring.CreateUnit(SIGHT_UNIT_DEF_NAME, x, y, z, 0, teamID, false, false)
 	if not unitID then
 		return nil
 	end
@@ -91,7 +96,6 @@ local function add(teamID, x, y, z, radius, duration)
 	Spring.SetUnitNoDraw(unitID, true)
 	Spring.SetUnitNoMinimap(unitID, true)
 	Spring.SetUnitIconDraw(unitID, false)
-	-- the def's blocking = false still leaves it in the way of projectiles and rays
 	Spring.SetUnitBlocking(unitID, false, false, false, false, false, false, false)
 	Spring.SetUnitArmored(unitID, true, 0)
 	hideFromOtherAlliances(unitID, allyTeamID)
@@ -126,7 +130,7 @@ GG.Sight = {
 }
 
 function gadget:AllowUnitTransfer(unitID, unitDefID)
-	return unitDefID ~= visionUnitDefID
+	return unitDefID ~= sightUnitDefID
 end
 
 function gadget:UnitDestroyed(unitID)
@@ -165,7 +169,7 @@ end
 function gadget:Initialize()
 	-- a grant does not survive a reload, so neither does its unit
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
-		if Spring.GetUnitDefID(unitID) == visionUnitDefID then
+		if Spring.GetUnitDefID(unitID) == sightUnitDefID then
 			Spring.DestroyUnit(unitID, false, true)
 		end
 	end

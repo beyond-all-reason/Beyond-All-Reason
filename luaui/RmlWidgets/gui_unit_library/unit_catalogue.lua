@@ -18,13 +18,6 @@ local Catalogue = {}
 --- Never offered: editor furniture, not mission content.
 Catalogue.HIDDEN = { editorgodbuilder = true }
 
---- Editor furniture by name, vision grants by their customparam (their scavenger copies too).
----@param def table a unit def
----@return boolean
-function Catalogue.isHidden(def)
-	return Catalogue.HIDDEN[def.name] == true or (def.customParams or {}).visiongrant ~= nil
-end
-
 Catalogue.FACTIONS = { "arm", "cor", "leg", "other" }
 Catalogue.TIERS = { 1, 2, 3, 4 }
 Catalogue.TYPES = { "bot", "veh", "hover", "ship", "air", "seaplane", "turret", "eco", "util", "factory" }
@@ -319,7 +312,12 @@ end
 function Catalogue.build(unitDefs, fileExists, iconTypes, weaponDefs)
 	local entries = {}
 	for _, def in pairs(unitDefs or {}) do
-		if type(def) == "table" and type(def.name) == "string" and not Catalogue.isHidden(def) then
+		if
+			type(def) == "table"
+			and type(def.name) == "string"
+			and not Catalogue.HIDDEN[def.name]
+			and not def.customParams.not_drawn
+		then
 			local pic = "unitpics/" .. def.name .. ".dds"
 			local hasPic = fileExists and fileExists(pic) or false
 			local img

@@ -44,7 +44,8 @@ local function loadGadget(world)
 			},
 		},
 		Game = { gameSpeed = GAME_SPEED },
-		UnitDefNames = { vision_grant = { id = VISION_DEF_ID } },
+		LOG = { ERROR = "error" },
+		UnitDefNames = world.unitDefNames or { vision_grant = { id = VISION_DEF_ID } },
 		Spring = {
 			GetGameFrame = function()
 				return world.frame
@@ -92,6 +93,7 @@ local function loadGadget(world)
 			SetUnitArmored = record("SetUnitArmored"),
 			SetUnitLosMask = record("SetUnitLosMask"),
 			SetUnitLosState = record("SetUnitLosState"),
+			Log = record("Log"),
 		},
 	}
 	setmetatable(env, { __index = _G })
@@ -348,6 +350,17 @@ describe("api_sight", function()
 
 		it("lets every other unit go", function()
 			assert.is_true(gadget:AllowUnitTransfer(1, BOT_DEF_ID, 3, 0, false))
+		end)
+	end)
+
+	describe("without its unit def", function()
+		it("logs an error and gives no GG.Sight", function()
+			world.calls, world.unitDefNames = {}, {}
+			local bare, GG = loadGadget(world)
+
+			assert.is_nil(GG.Sight)
+			assert.is_nil(bare.GameFrame)
+			assert.are.equal(1, #callsNamed("Log"))
 		end)
 	end)
 

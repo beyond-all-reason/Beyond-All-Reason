@@ -67,9 +67,8 @@ local visibleUnitsTeam = {} -- table of unitID : unitTeam
 local numVisibleUnits = 0
 
 local unitDefIgnore = {}
--- vision grants are never drawn
 for unitDefID, unitDef in pairs(UnitDefs) do
-	if unitDef.customParams.visiongrant then
+	if unitDef.customParams.not_drawn then
 		unitDefIgnore[unitDefID] = true
 	end
 end

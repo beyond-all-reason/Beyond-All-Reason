@@ -50,7 +50,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local isCommander = {}
 	local unitDecoration = {}
-	-- vision grants are no team's units and are never counted
+	-- units that keep no team alive
 	local unitUncounted = {}
 	for udefID, def in ipairs(UnitDefs) do
 		if def.customParams.iscommander then
@@ -59,7 +59,7 @@ if gadgetHandler:IsSyncedCode() then
 		if def.customParams.decoration then
 			unitDecoration[udefID] = true
 		end
-		if def.customParams.visiongrant then
+		if def.customParams.not_counted then
 			unitUncounted[udefID] = true
 		end
 	end

@@ -10,8 +10,7 @@ return {
 		capturable = false,
 		cantbetransported = true,
 		category = "OBJECT",
-		-- alldefs_post takes the sight height from this offset: 1000 up sees over hills, a full disc
-		collisionvolumeoffsets = "0 1000 0",
+		collisionvolumeoffsets = "0 0 0",
 		collisionvolumescales = "1 1 1",
 		collisionvolumetype = "Box",
 		energycost = 0,
@@ -34,8 +33,8 @@ return {
 		sonarstealth = true,
 		stealth = true,
 		customparams = {
-			-- no team's unit, never counted, drawn or offered
-			visiongrant = true,
+			not_counted = true,
+			not_drawn = true,
 			nohealthbars = true,
 			subfolder = "other",
 			techlevel = 1,
