@@ -89,6 +89,13 @@ Nothing works outside this sequence, so start here when something reads as `nil`
   Both act on every client, and their defaults live in the widgets.
 - Camera durations are real seconds, so a sequence also plays while the game is paused, unless
   `clock = 'game'` runs it on game time, in step with `TimeElapsed`.
+- What a player does with the interface happens in LuaUI, which says it as interface events
+  (`luaui/barwidgets.lua`, "Interface events"): a click on an element, the use of a hotkey. The
+  unsynced `api_mission_interface_events.lua` sends the kinds a loaded trigger waits for (the
+  `missionInterfaceEvents` game rules param) as Lua rules messages, which `RecvLuaMsg` in
+  `api_missions_triggers.lua` turns into `ElementClicked` and `HotkeyUsed`, so they are in sync
+  and in the replay; `interface_events.lua` names the param and writes and reads the message.
+  Synced code can check neither an element's name nor a keybind's action.
 
 ## Adding a condition type
 
@@ -128,8 +135,9 @@ return {
   Add no type that no mission needs, or that only forwards a call-in.
 - The call-in key is one `api_missions_triggers.lua` already forwards, an engine call-in or a
   synthetic one (`DetectionUpdate`, `CountdownTick`, `CountdownEnded`, `SquadAssembled`,
-  `SquadDisbanded`, `SquadEnteredRegion`, `SquadLeftRegion`, `VariablesInitialized`,
-  `VariableWritten`); otherwise add the gadget call-in plus its `dispatchConditionCallin` line.
+  `SquadDisbanded`, `SquadEnteredRegion`, `SquadLeftRegion`, `ElementClicked`, `HotkeyUsed`,
+  `VariablesInitialized`, `VariableWritten`); otherwise add the gadget call-in plus its
+  `dispatchConditionCallin` line.
 - `dispatchConditionCallin` runs a handler once per trigger of its type, passing
   `(trigger, triggerID, context, ...call-in args)`, and does not filter for you. An omitted filter
   matches everything (hence `requiresOneOf`), and `teamName` means that team alone, not its allies.
