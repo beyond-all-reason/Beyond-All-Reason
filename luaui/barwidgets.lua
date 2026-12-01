@@ -139,6 +139,28 @@ if spIsReplay() or spGetSpectatingState() then
 	allowunitcontrolwidgets = true
 end
 
+-- A config value LuaUI changes is announced to the widgets (widget:SettingChanged): the setters note the
+-- keys whose stored value they changed, widgetHandler:Update hands them out. Replaced on the shared Spring
+-- table, before any widget loads and keeps its own copy of a setter.
+local pendingSettings = {} -- key -> true
+local hasPendingSettings = false
+do
+	local spGetConfigString = Spring.GetConfigString
+	local function announcing(set)
+		return function(key, value, useOverlay)
+			local before = spGetConfigString(key, "")
+			set(key, value, useOverlay)
+			if spGetConfigString(key, "") ~= before then
+				pendingSettings[key] = true
+				hasPendingSettings = true
+			end
+		end
+	end
+	Spring.SetConfigInt = announcing(Spring.SetConfigInt)
+	Spring.SetConfigFloat = announcing(Spring.SetConfigFloat)
+	Spring.SetConfigString = announcing(Spring.SetConfigString)
+end
+
 -- Convenience copies for protected member access.
 local table = copyTable(table)
 local string = copyTable(string)
@@ -313,6 +335,7 @@ local callInLists = {
 	"GameProgress",
 	"CommandsChanged",
 	"LanguageChanged",
+	"SettingChanged",
 	"UnitBlocked",
 	"BuildOptionsChanged",
 	"VisibleUnitAdded",
@@ -3520,6 +3543,10 @@ function widgetHandler:Update()
 	-- window that was opened by the input events just handled
 	self:UpdateModalState(deltaTime)
 
+	if hasPendingSettings then
+		self:FlushSettings()
+	end
+
 	if self.keyBindingsDirty then
 		self.keyBindingsDirty = false
 		tracyZoneBeginN("W:KeyBindingsChanged")
@@ -4794,6 +4821,46 @@ function widgetHandler:LanguageChanged()
 	tracyZoneBeginN("W:LanguageChanged")
 	for _, w in ipairs(self.LanguageChangedList) do
 		w:LanguageChanged()
+	end
+	tracyZoneEnd()
+end
+
+-- Settings every interface element is sized or tinted by: after one changes, the widgets lay out and draw
+-- again as for a new view size (they read these in ViewResize).
+widgetHandler.interfaceSettings = {
+	ui_scale = true,
+	ui_opacity = true,
+	ui_tilescale = true,
+	ui_tileopacity = true,
+	ui_supersample = true,
+}
+
+---Announces a config key whose change the setters did not see (an engine command or a gadget wrote it);
+---also Script.LuaUI.SettingChanged(key). Widgets hear it on the next Update.
+---@param key string
+function widgetHandler:SettingChanged(key)
+	pendingSettings[key] = true
+	hasPendingSettings = true
+end
+
+-- widget:SettingChanged(key, value) for each key noted since the last Update; value is what is stored
+-- now, a number when it reads as one.
+function widgetHandler:FlushSettings()
+	tracyZoneBeginN("W:SettingChanged")
+	local keys = pendingSettings
+	pendingSettings, hasPendingSettings = {}, false
+	local resize = false
+	for key in pairs(keys) do
+		local stored = Spring.GetConfigString(key, "")
+		local value = tonumber(stored) or stored
+		for _, w in ipairs(self.SettingChangedList) do
+			w:SettingChanged(key, value)
+		end
+		resize = resize or self.interfaceSettings[key] == true
+	end
+	if resize then
+		local vsx, vsy = Spring.GetViewGeometry()
+		self:ViewResize(vsx, vsy)
 	end
 	tracyZoneEnd()
 end

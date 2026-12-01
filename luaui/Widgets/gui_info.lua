@@ -786,6 +786,7 @@ end
 function widget:ViewResize()
 	tracy.ZoneBeginN("W:Info:ViewResize")
 	ViewResizeUpdate = true
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 
 	vsx, vsy = Spring.GetViewGeometry()
 
