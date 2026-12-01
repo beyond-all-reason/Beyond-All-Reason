@@ -362,6 +362,7 @@ describe("api_missions_triggers event system", function()
 				},
 			})
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
 			:WithModule("Batch", batch)
 		for triggerID, trigger in pairs(conditionsLoader.ProcessRawTriggers(rawTriggers)) do
 			builder:WithTrigger(triggerID, trigger)
