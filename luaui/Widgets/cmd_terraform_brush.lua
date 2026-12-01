@@ -4882,7 +4882,13 @@ extraState.updateMaskStampPreview = function()
 	local half = ceil(reach / cell)
 	local ccx, ccz = floor(wx / cell + 0.5), floor(wz / cell + 0.5)
 	local rise = (activeDirection or 1) * es.maskStampHeight
-	local key = ccx
+	-- the cap the click would send: absolute, or relative to the ground under the cursor
+	local capBase = heightCapAbsolute and 0 or GetGroundHeight(wx, wz)
+	local cap = rise > 0 and heightCapMax or heightCapMin
+	cap = cap and floor(capBase + cap + 0.5)
+	local key = tostring(cap)
+		.. ":"
+		.. ccx
 		.. ":"
 		.. ccz
 		.. ":"
@@ -4937,8 +4943,14 @@ extraState.updateMaskStampPreview = function()
 						f = (1 - abs(d - ringMid) / ringHalf) ^ activeCurve
 					end
 				end
+				local nh = h + rise * (f or 0)
+				if cap and rise > 0 and nh > cap then
+					nh = max(h, cap)
+				elseif cap and rise < 0 and nh < cap then
+					nh = min(h, cap)
+				end
 				orig[i] = h
-				newH[i] = h + rise * (f or 0)
+				newH[i] = nh
 			end
 		end
 	end

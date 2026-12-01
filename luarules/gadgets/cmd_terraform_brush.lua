@@ -1274,11 +1274,11 @@ local function applyTerraform(
 
 						if stampRise then
 							newHeight = current + direction * stampRise * falloff
-							if heightMin then
-								newHeight = max(heightMin, newHeight)
-							end
-							if heightMax then
-								newHeight = min(heightMax, newHeight)
+							-- a cap stops the stamp, it never moves ground the other way
+							if direction > 0 and heightMax and newHeight > heightMax then
+								newHeight = max(current, heightMax)
+							elseif direction < 0 and heightMin and newHeight < heightMin then
+								newHeight = min(current, heightMin)
 							end
 						elseif instant then
 							-- Stamp mode: lerp toward the cap height in one step
