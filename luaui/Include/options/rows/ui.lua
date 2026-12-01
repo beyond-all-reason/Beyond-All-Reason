@@ -46,6 +46,9 @@ return function(model)
 		end
 	end
 	local gridMenuOn = model.GridLayoutOn()
+	-- The interface settings (widgetHandler.interfaceSettings) make every widget lay out and draw again: written
+	-- this long after the last change, once the slider is let go, not at every step.
+	local interfaceApplyDelay = 0.4
 
 	return {
 		-- INTERFACE
@@ -103,9 +106,8 @@ return function(model)
 					-- springconfig.lua sets ui_scale_base; ui_scale is what the interface reads
 					Spring.SetConfigFloat("ui_scale_user", value)
 					Spring.SetConfigFloat("ui_scale", value * Spring.GetConfigFloat("ui_scale_base", 1))
-					Spring.SendCommands("luarules reloadluaui")
 				else
-					model.scheduledApply = { os.clock() + 1.5, "uiscale" }
+					model.scheduledApply = { os.clock() + interfaceApplyDelay, "uiscale" }
 				end
 			end,
 		},
@@ -122,15 +124,10 @@ return function(model)
 			value = Spring.GetConfigFloat("ui_opacity", 0.7),
 			description = "",
 			onchange = function(option, value, force)
-				Spring.SetConfigFloat("ui_opacity", value)
-				ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
-				model.forceUpdate = true
-
 				if force then
 					Spring.SetConfigFloat("ui_opacity", value)
-					Spring.SendCommands("luarules reloadluaui")
 				else
-					model.scheduledApply = { os.clock() + 1.5, "guiopacity" }
+					model.scheduledApply = { os.clock() + interfaceApplyDelay, "guiopacity" }
 				end
 			end,
 		},
@@ -149,9 +146,8 @@ return function(model)
 			onchange = function(option, value, force)
 				if force then
 					Spring.SetConfigFloat("ui_tilescale", value)
-					Spring.SendCommands("luarules reloadluaui")
 				else
-					model.scheduledApply = { os.clock() + 1.5, "guitilescale" }
+					model.scheduledApply = { os.clock() + interfaceApplyDelay, "guitilescale" }
 				end
 			end,
 		},
@@ -170,9 +166,8 @@ return function(model)
 			onchange = function(option, value, force)
 				if force then
 					Spring.SetConfigFloat("ui_tileopacity", value)
-					Spring.SendCommands("luarules reloadluaui")
 				else
-					model.scheduledApply = { os.clock() + 1.5, "guitileopacity" }
+					model.scheduledApply = { os.clock() + interfaceApplyDelay, "guitileopacity" }
 				end
 			end,
 		},
@@ -193,7 +188,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.supersample_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigInt("ui_supersample", value - 1) -- 0 auto, 1 off, 2 always 2x (default)
-				Spring.SendCommands("luarules reloadluaui") -- the widgets size their textures by it at start
 			end,
 		},
 
@@ -222,9 +216,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.minimap_maxheight_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigFloat("MinimapMaxHeight", value)
-				if WG.minimap and WG.minimap.setMaxHeight then
-					WG.minimap.setMaxHeight(value)
-				end
 			end,
 		},
 		{
@@ -238,9 +229,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.minimapleftclick_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigInt("MinimapLeftClickMove", value and 1 or 0)
-				if WG.minimap and WG.minimap.setLeftClickMove then
-					WG.minimap.setLeftClickMove(value)
-				end
 			end,
 		},
 		{
@@ -327,11 +315,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.pip_altkeyzoom_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigInt("PipAltKeyRequiredForZoom", value and 1 or 0)
-				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
-					if WG["pip" .. n] and WG["pip" .. n].setAltKeyRequiredForZoom then
-						WG["pip" .. n].setAltKeyRequiredForZoom(value)
-					end
-				end
 			end,
 		},
 
@@ -346,11 +329,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.pip_commandfx_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigInt("PipDrawCommandFX", value and 1 or 0)
-				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
-					if WG["pip" .. n] and WG["pip" .. n].setDrawCommandFX then
-						WG["pip" .. n].setDrawCommandFX(value)
-					end
-				end
 			end,
 		},
 		{
@@ -364,11 +342,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.pip_nanostreams_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigInt("PipDrawNanoStreams", value and 1 or 0)
-				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
-					if WG["pip" .. n] and WG["pip" .. n].setDrawNanoStreams then
-						WG["pip" .. n].setDrawNanoStreams(value)
-					end
-				end
 			end,
 		},
 		{
@@ -382,11 +355,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.pip_nanostream_usage_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigInt("PipNanoStreamReflectUsage", value and 1 or 0)
-				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
-					if WG["pip" .. n] and WG["pip" .. n].setNanoStreamReflectUsage then
-						WG["pip" .. n].setNanoStreamReflectUsage(value)
-					end
-				end
 			end,
 		},
 		{
@@ -400,11 +368,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.pip_mapdrawings_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigInt("PipShowMapDrawings", value and 1 or 0)
-				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
-					if WG["pip" .. n] and WG["pip" .. n].setShowMapDrawings then
-						WG["pip" .. n].setShowMapDrawings(value)
-					end
-				end
 			end,
 		},
 		{
@@ -421,11 +384,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.pip_mapdrawing_duration_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigFloat("PipMapDrawingDuration", value)
-				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
-					if WG["pip" .. n] and WG["pip" .. n].setMapDrawingDuration then
-						WG["pip" .. n].setMapDrawingDuration(value)
-					end
-				end
 			end,
 		},
 		{
@@ -442,11 +400,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.pip_iconscale_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigFloat("PipIconScale", value)
-				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
-					if WG["pip" .. n] and WG["pip" .. n].setIconScale then
-						WG["pip" .. n].setIconScale(value)
-					end
-				end
 			end,
 		},
 		{

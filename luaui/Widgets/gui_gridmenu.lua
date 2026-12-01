@@ -1714,6 +1714,7 @@ end
 -- Set up all of the UI positioning
 function widget:ViewResize()
 	vsx, vsy = Spring.GetViewGeometry()
+	ui_opacity, ui_scale = WG.FlowUI.opacity, WG.FlowUI.scale
 
 	local widgetSpaceMargin = WG.FlowUI.elementMargin
 	bgpadding = WG.FlowUI.elementPadding

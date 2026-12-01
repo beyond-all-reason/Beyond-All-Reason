@@ -30,8 +30,6 @@ local defaultSize = 34
 local defaultOutlineStrength = 1.7
 local defaultOutlineSize -- assigned in ViewResize
 
-local ui_scale = Spring.GetConfigFloat("ui_scale", 1)
-
 local rescaleTolerance = 0.05 -- fonts are remade only when the view scale moves further than this from theirs
 local mergeTolerance = 0.1 -- a request this close in size to a loaded font of the same face and outline gets that font
 
@@ -102,7 +100,7 @@ function widget:Initialize()
 end
 
 function widget:ViewResize(_, vsy)
-	local newFontScale = (vsy / 1080) * ui_scale
+	local newFontScale = (vsy / 1080) * Spring.GetConfigFloat("ui_scale", 1)
 	if mathAbs(newFontScale / fontScale - 1) <= rescaleTolerance then
 		return
 	end

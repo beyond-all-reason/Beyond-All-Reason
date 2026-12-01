@@ -1,7 +1,8 @@
 -- What the options widget does for the game whether its window is open or not: engine settings kept in
 -- line, water, input grabbing, muting offscreen, carrying state over a restart. Knows of no window
 -- and no settings list; the state here is what the settings read and change, and is saved with them.
-Spring.SendCommands("resbar 0")
+-- the engine's own resource bar and fps, clock and speed readouts: off, whether the widgets replacing them run or not
+Spring.SendCommands("resbar 0", "fps 0", "clock 0", "speed 0")
 
 local hardware = VFS.Include("luaui/Include/options/hardware.lua")
 
@@ -267,6 +268,11 @@ local function resetUserVolume()
 	end
 end
 
+---Whether "mute when offscreen" holds the master volume down: snd_volmaster is not the player's own then.
+function upkeep.masterVolumeMuted()
+	return prevOffscreenVolume ~= nil
+end
+
 -- runs from the start; update waits until the settings have been made
 function upkeep.updateOffscreen(dt)
 	local now = os_clock()
@@ -374,8 +380,6 @@ function upkeep.update(dt)
 	sec2 = sec2 + dt
 	if sec2 > 0.5 then
 		sec2 = 0
-		continuouslyClean = Spring.GetConfigInt("ContinuouslyClearMapmarks", 0) == 1
-		cachedMuteOffscreen = Spring.GetConfigInt("muteOffscreen", 0) == 1
 
 		-- make sure widget is enabled
 		if
@@ -388,6 +392,15 @@ function upkeep.update(dt)
 		end
 
 		updateGrabinput()
+	end
+end
+
+---The window's widget:SettingChanged.
+function upkeep.settingChanged(key)
+	if key == "ContinuouslyClearMapmarks" then
+		continuouslyClean = Spring.GetConfigInt("ContinuouslyClearMapmarks", 0) == 1
+	elseif key == "muteOffscreen" then
+		cachedMuteOffscreen = Spring.GetConfigInt("muteOffscreen", 0) == 1
 	end
 end
 

@@ -712,11 +712,7 @@ return function(model)
 			value = Spring.GetConfigInt("headlights", 1) == 1,
 			description = BAR.I18N("ui.settings.option.lighteffects_headlights_descr"),
 			onchange = function(option, value)
-				Spring.SetConfigInt("headlights", value and 1 or 0)
-				if widgetHandler.orderList["Deferred rendering GL4"] ~= nil then
-					widgetHandler:DisableWidget("Deferred rendering GL4")
-					widgetHandler:EnableWidget("Deferred rendering GL4")
-				end
+				Spring.SetConfigInt("headlights", value and 1 or 0) -- (Deferred rendering GL4 follows: SettingChanged)
 			end,
 		},
 		{
@@ -730,10 +726,6 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.lighteffects_buildlights_descr"),
 			onchange = function(option, value)
 				Spring.SetConfigInt("buildlights", value and 1 or 0)
-				if widgetHandler.orderList["Deferred rendering GL4"] ~= nil then
-					widgetHandler:DisableWidget("Deferred rendering GL4")
-					widgetHandler:EnableWidget("Deferred rendering GL4")
-				end
 			end,
 		},
 		{

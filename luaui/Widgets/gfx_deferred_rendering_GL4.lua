@@ -1783,6 +1783,17 @@ function widget:VisibleUnitsChanged(extVisibleUnits, extNumVisibleUnits)
 	uploadAllElements(unitConeLightVBO) -- upload them all
 end
 
+-- The options' headlights and build lights: the light config leaves those out as it loads, so it is
+-- loaded again and the units' lights made anew.
+function widget:SettingChanged(key)
+	if key == "headlights" or key == "buildlights" then
+		LoadLightConfig()
+		if WG.unittrackerapi and WG.unittrackerapi.visibleUnits then
+			widget:VisibleUnitsChanged(WG.unittrackerapi.visibleUnits, nil)
+		end
+	end
+end
+
 function widget:VisibleUnitRemoved(unitID) -- remove all the lights for this unit
 	--if debugmode then Spring.Debug.TraceEcho("remove",unitID,reason) end
 	RemoveUnitAttachedLights(unitID)
