@@ -835,6 +835,7 @@ local function validateAddToVariableAction(context, actionReport, actionID, acti
 end
 
 -- The sight is a hidden unit, which only a dummy team may hold.
+-- No radius or no time gives no sight; Quantity already rejects a negative.
 local function validateGrantVisionAction(context, actionReport, actionID, action)
 	if action.type ~= context.ActionTypes.GrantVision or type(action.parameters) ~= "table" then
 		return
@@ -848,6 +849,18 @@ local function validateGrantVisionAction(context, actionReport, actionID, action
 				"GrantVision needs a dummy team in alliance " .. allianceName .. ", the start script gives it none",
 				"Parameter: allianceName"
 			)
+		end
+	end
+
+	for _, parameterName in ipairs({ "radius", "duration" }) do
+		for _, value in ipairs(context.PossibleValues(action.parameters[parameterName])) do
+			if value == 0 then
+				actionReport.Error(
+					actionID,
+					"GrantVision " .. parameterName .. " must be > 0, got " .. value,
+					"Parameter: " .. parameterName
+				)
+			end
 		end
 	end
 end
