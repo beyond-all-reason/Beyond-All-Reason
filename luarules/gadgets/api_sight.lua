@@ -28,8 +28,8 @@ local LOS_HIDDEN_STATE = { los = false, radar = false, prevLos = false, contRada
 local WATCHED_CALLINS = { "GameFrame", "UnitDestroyed", "AllowUnitTransfer" }
 
 local sightUnitDef = UnitDefNames[SIGHT_UNIT_DEF_NAME]
+-- without the def there is no GG.Sight, its callers warn
 if not sightUnitDef then
-	Spring.Log("api_sight.lua", LOG.ERROR, "No unit def " .. SIGHT_UNIT_DEF_NAME .. ", so no GG.Sight")
 	return false
 end
 local sightUnitDefID = sightUnitDef.id

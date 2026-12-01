@@ -44,7 +44,6 @@ local function loadGadget(world)
 			},
 		},
 		Game = { gameSpeed = GAME_SPEED },
-		LOG = { ERROR = "error" },
 		UnitDefNames = world.unitDefNames or { vision_grant = { id = VISION_DEF_ID } },
 		Spring = {
 			GetGameFrame = function()
@@ -356,13 +355,13 @@ describe("api_sight", function()
 	end)
 
 	describe("without its unit def", function()
-		it("logs an error and gives no GG.Sight", function()
+		it("gives no GG.Sight and logs nothing", function()
 			world.calls, world.unitDefNames = {}, {}
 			local bare, GG = loadGadget(world)
 
 			assert.is_nil(GG.Sight)
 			assert.is_nil(bare.GameFrame)
-			assert.are.equal(1, #callsNamed("Log"))
+			assert.are.same({}, callsNamed("Log"))
 		end)
 	end)
 
