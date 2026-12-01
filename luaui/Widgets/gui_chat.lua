@@ -1671,6 +1671,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 			"ClientReadNet",
 			"Address",
 			"self%-destruct in ",
+			"Set UnitIconScaleUI to ", -- options re-apply the resolution-adjusted icon scale on load and resize
 		}
 
 		-- Check bypass patterns

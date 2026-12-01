@@ -26,6 +26,7 @@ local spectatorHUDConfigOptions = {
 
 return function(model)
 	local types = model.types
+	local upkeep = model.upkeep
 	local init = model.init
 	local saveOptionValue = model.saveOptionValue
 	local loadWidgetData = model.loadWidgetData
@@ -423,6 +424,27 @@ return function(model)
 				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
 					if WG["pip" .. n] and WG["pip" .. n].setMapDrawingDuration then
 						WG["pip" .. n].setMapDrawingDuration(value)
+					end
+				end
+			end,
+		},
+		{
+			id = "pip_iconscale",
+			parent = "minimappip",
+			group = "ui",
+			category = types.dev,
+			name = BAR.I18N("ui.settings.option.pip_iconscale"),
+			type = "slider",
+			min = 0.5,
+			max = 2,
+			step = 0.05,
+			value = Spring.GetConfigFloat("PipIconScale", 1),
+			description = BAR.I18N("ui.settings.option.pip_iconscale_descr"),
+			onchange = function(option, value)
+				Spring.SetConfigFloat("PipIconScale", value)
+				for _, n in ipairs({ 0, 1, 2, 3, 4 }) do
+					if WG["pip" .. n] and WG["pip" .. n].setIconScale then
+						WG["pip" .. n].setIconScale(value)
 					end
 				end
 			end,
@@ -1255,8 +1277,8 @@ return function(model)
 			value = tonumber(Spring.GetConfigFloat("UnitIconScaleUI", 1) or 1),
 			description = BAR.I18N("ui.settings.option.uniticonscaleui_descr"),
 			onchange = function(option, value)
-				Spring.SendCommands("iconscaleui " .. value)
 				Spring.SetConfigFloat("UnitIconScaleUI", value)
+				upkeep.applyUnitIconScale()
 			end,
 		},
 		{
