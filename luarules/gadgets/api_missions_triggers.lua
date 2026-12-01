@@ -17,9 +17,7 @@ end
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
--- Shared with api_mission_interface_events.lua, which sends a player's interface events of the kinds asked for.
-local INTERFACE_EVENT_KINDS_PARAM = "missionInterfaceEvents"
-local MESSAGE_INTERFACE_EVENT = "^MissionInterfaceEvent:(%a+):(.+)$"
+local InterfaceEvents = VFS.Include("luarules/mission_api/interface_events.lua")
 local interfaceEventCallins = { click = "ElementClicked", hotkey = "HotkeyUsed" }
 
 local conditionTypes, triggers, triggersByType, conditionContext ---@type table, table<string, table>, table, table
@@ -711,7 +709,7 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 end
 
 function gadget:RecvLuaMsg(message, playerID)
-	local eventKind, eventID = message:match(MESSAGE_INTERFACE_EVENT)
+	local eventKind, eventID = InterfaceEvents.Read(message)
 	if eventKind then
 		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
 		if not isSpectator and interfaceEventCallins[eventKind] then
@@ -894,13 +892,13 @@ function gadget:Initialize()
 	end
 
 	local interfaceEventKinds = {}
-	if hasConditionType[conditionTypes.PlayerClickedElement] then
+	if hasConditionType[conditionTypes.ElementClicked] then
 		interfaceEventKinds[#interfaceEventKinds + 1] = "click"
 	end
-	if hasConditionType[conditionTypes.PlayerUsedHotkey] then
+	if hasConditionType[conditionTypes.HotkeyUsed] then
 		interfaceEventKinds[#interfaceEventKinds + 1] = "hotkey"
 	end
 	if interfaceEventKinds[1] then
-		Spring.SetGameRulesParam(INTERFACE_EVENT_KINDS_PARAM, table.concat(interfaceEventKinds, ","))
+		Spring.SetGameRulesParam(InterfaceEvents.KindsParam, table.concat(interfaceEventKinds, ","))
 	end
 end

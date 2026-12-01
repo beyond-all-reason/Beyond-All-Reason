@@ -1389,6 +1389,7 @@ local function nextPageHandler()
 	currentPage = currentPage == pages and 1 or currentPage + 1
 
 	refreshCommands()
+	return false, true -- (ran; the key stays free for what shares it)
 end
 
 ---Set active builder based on index in selectedBuilders
@@ -1440,6 +1441,7 @@ local function cycleBuilder()
 	setActiveBuilder(index + 1)
 
 	refreshCommands()
+	return false, true -- (ran; the key stays free for what shares it)
 end
 
 function widget:Initialize()

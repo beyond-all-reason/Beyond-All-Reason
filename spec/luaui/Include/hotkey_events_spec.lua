@@ -1,13 +1,15 @@
 -- Which bound action a key press invoked (luaui/Include/hotkey_events.lua), against a stand-in for the
--- engine's active command and command descriptions.
+-- engine's active command, command descriptions and own actions.
 
 local HotkeyEvents = require("luaui/Include/hotkey_events")
 
 local ATTACK, STOP, FIRESTATE, BUILD_MEX = 20, 0, 45, -162
 
 describe("hotkey_events", function()
-	local hotkeys, said
+	local hotkeys ---@type HotkeyEvents
+	local said ---@type string[]
 	local active ---@type integer? the active command's id
+	local spectating ---@type boolean
 	local descs = {
 		[ATTACK] = { action = "attack" },
 		[STOP] = { action = "stop" },
@@ -31,15 +33,12 @@ describe("hotkey_events", function()
 	end
 
 	before_each(function()
-		said, active = {}, nil
+		said, active, spectating = {}, nil, false
 		hotkeys = HotkeyEvents.new(function(action)
 			said[#said + 1] = action
 		end, {
 			GetActiveCommand = function()
-				if active then
-					return active, active
-				end
-				return 0
+				return active or 0, active
 			end,
 			-- (the stand-in's index is the command's id)
 			GetActiveCmdDesc = function(index)
@@ -47,6 +46,13 @@ describe("hotkey_events", function()
 			end,
 			GetCmdDescIndex = function(cmdID)
 				return descs[cmdID] and cmdID
+			end,
+			GetSpectatingState = function()
+				return spectating
+			end,
+			-- (as the engine lists them: from 0, in its own spelling)
+			GetUICommands = function()
+				return { [0] = { command = "Group" }, { command = "SpecTeam" }, { command = "Select" } }
 			end,
 		})
 	end)
@@ -92,30 +98,68 @@ describe("hotkey_events", function()
 		assert.are.same({ "stop", "firestate 2" }, said)
 	end)
 
-	it("says every bound action when the engine ran one and no command came of it", function()
-		press(bound("group select 1", "specteam 0"))
+	it("takes a command the press has no binding for as some other input's", function()
+		press(bound("group select 1"))
+		hotkeys.commandGiven(STOP)
+		active = ATTACK
+		hotkeys.update()
+		assert.are.same({ "group select 1" }, said)
+	end)
+
+	it("says the one action of the engine's own that it ran: the first bound", function()
+		press(bound("gridmenu_key 2 1", "group select 1", "select AllMap++_ClearSelection_SelectAll+"))
+		hotkeys.update()
+		assert.are.same({ "group select 1" }, said)
+	end)
+
+	it("passes over an action the engine runs for a spectator only, unless the player is one", function()
+		press(bound("specteam 0", "group select 1"))
+		hotkeys.update()
+		assert.are.same({ "group select 1" }, said)
+		spectating = true
+		press(bound("specteam 0", "group select 1"))
 		hotkeys.update()
 		assert.are.same({ "group select 1", "specteam 0" }, said)
 	end)
 
-	it("says nothing when the engine hands the actions back unused", function()
+	it("says an action of the engine's command panel before one of its action list", function()
+		press(bound("group select 1", "buildspacing inc"))
+		hotkeys.update()
+		assert.are.same({ "buildspacing inc" }, said)
+	end)
+
+	it("says nothing for a press that left no trace and holds no action of the engine's", function()
 		press(bound("gridmenu_key 2 1", "attack"))
-		hotkeys.handedBack("gridmenu_key 2 1")
-		hotkeys.handedBack("attack")
 		hotkeys.update()
 		assert.are.same({}, said)
 	end)
 
-	it("takes a line of another press's actions for no hand-back", function()
+	it("says nothing when the engine found no taker and neither did LuaUI", function()
+		press(bound("group select 1", "attack"))
+		hotkeys.actionFallback("group select 1", false)
+		hotkeys.actionFallback("attack", false)
+		hotkeys.update()
+		assert.are.same({}, said)
+	end)
+
+	it("says the action LuaUI ran as a text command when the engine found no taker", function()
+		press(bound("gridmenu_key 2 1", "selector"))
+		hotkeys.actionFallback("gridmenu_key 2 1", false)
+		hotkeys.actionFallback("Selector", true)
+		hotkeys.update()
+		assert.are.same({ "selector" }, said)
+	end)
+
+	it("takes a line of another press's actions for no fallback", function()
 		press(bound("group select 1"))
-		hotkeys.handedBack("luaui selector")
+		hotkeys.actionFallback("luaui selector", true)
 		hotkeys.update()
 		assert.are.same({ "group select 1" }, said)
 	end)
 
 	it("says a command that is active already when its key is pressed again", function()
 		active = ATTACK
-		press(bound("attack"))
+		press(bound("group select 1", "attack"))
 		hotkeys.update()
 		assert.are.same({ "attack" }, said)
 	end)
@@ -130,8 +174,7 @@ describe("hotkey_events", function()
 	end)
 
 	it("leaves a command to the click that came after the key", function()
-		press(bound("gridmenu_key 2 1"))
-		hotkeys.handedBack("gridmenu_key 2 1")
+		press(bound("stop", "buildunit_armmex"))
 		hotkeys.mouse()
 		active = BUILD_MEX
 		hotkeys.commandGiven(STOP)
@@ -154,13 +197,13 @@ describe("hotkey_events", function()
 		assert.are.same({ "gridmenu_key 1 1" }, said)
 	end)
 
-	it("says a held action the press started, though the engine got its actions back unused", function()
+	it("says a held action the press started, though nothing else took the key", function()
 		local actions = bound("buildsplit", "unit_stats", "commandinsert prepend_between")
 		hotkeys.keyDown()
-		hotkeys.held[1] = actions[2]
+		hotkeys.shared[1] = actions[2]
 		hotkeys.pressed(actions)
 		assert.are.same({ "unit_stats" }, said)
-		hotkeys.handedBack("buildsplit")
+		hotkeys.actionFallback("buildsplit", false)
 		hotkeys.update()
 		assert.are.same({ "unit_stats" }, said)
 	end)
@@ -168,14 +211,14 @@ describe("hotkey_events", function()
 	it("says a held action beside the command the key picked, and forgets it for the next press", function()
 		local actions = bound("selectbox_same", "buildunit_armmex")
 		hotkeys.keyDown()
-		hotkeys.held[1] = actions[1]
+		hotkeys.shared[1] = actions[1]
 		hotkeys.pressed(actions)
 		active = BUILD_MEX
 		hotkeys.update()
 		assert.are.same({ "selectbox_same", "buildunit_armmex" }, said)
 		active = nil
 		press(bound("attack"))
-		hotkeys.handedBack("attack")
+		hotkeys.actionFallback("attack", false)
 		hotkeys.update()
 		assert.are.same({ "selectbox_same", "buildunit_armmex" }, said)
 	end)
@@ -183,7 +226,7 @@ describe("hotkey_events", function()
 	it("says nothing without a press", function()
 		active = ATTACK
 		hotkeys.commandGiven(STOP)
-		hotkeys.handedBack("attack")
+		hotkeys.actionFallback("attack", true)
 		hotkeys.update()
 		assert.are.same({}, said)
 	end)

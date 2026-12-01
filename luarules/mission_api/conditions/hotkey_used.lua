@@ -10,21 +10,20 @@ local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 -- preset uses for it, and not when the press does nothing, as with no unit selected.
 -- Picking the order that is picked already counts too.
 
+-- Of the actions bound to the same keys, only the one carried out counts.
+
 -- An action that lasts while its key is held, such as `unit_stats`, counts when the key goes down.
 
--- An action of the engine that is no order, such as a control group, cannot be told apart
--- from another one bound to the same keys: both count when either was carried out.
-
--- A click that does the same as the hotkey does not count; see PlayerClickedElement.
+-- A click that does the same as the hotkey does not count; see ElementClicked.
 return {
-	type = 'PlayerUsedHotkey',
+	type = 'HotkeyUsed',
 	kind = ConditionKinds.Event,
 	parameters = {
-		{ name = 'hotkeyAction', required = true, type = ParameterTypes.String },
+		{ name = 'action', required = true, type = ParameterTypes.String },
 	},
 	callins = {
-		HotkeyUsed = function(trigger, triggerID, context, hotkeyAction)
-			if trigger.parameters.hotkeyAction ~= hotkeyAction then
+		HotkeyUsed = function(trigger, triggerID, context, action)
+			if trigger.parameters.action ~= action then
 				return
 			end
 			context.ActivateTrigger(trigger)

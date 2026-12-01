@@ -5,20 +5,20 @@ local ConditionContextBuilder = VFS.Include("spec/builders/condition_context_bui
 -- The trigger file reads GG['MissionAPI'].Modules.ParameterTypes at load time.
 MissionApiBuilder.new():Install()
 
-local playerClickedElement = VFS.Include("luarules/mission_api/conditions/player_clicked_element.lua")
-local onElementClicked = playerClickedElement.callins.ElementClicked
+local elementClicked = VFS.Include("luarules/mission_api/conditions/element_clicked.lua")
+local onElementClicked = elementClicked.callins.ElementClicked
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
-describe("mission_api.conditions.player_clicked_element", function()
+describe("mission_api.conditions.element_clicked", function()
 	local function trigger(parameters)
 		return TriggerBuilder.new():WithParameters(parameters):Build()
 	end
 
 	it("declares its type and parameters", function()
 		assert.are.same({
-			type = "PlayerClickedElement",
+			type = "ElementClicked",
 			elementID = "String!",
-		}, summarizeSchema(playerClickedElement))
+		}, summarizeSchema(elementClicked))
 	end)
 
 	it("fires when its element is clicked", function()

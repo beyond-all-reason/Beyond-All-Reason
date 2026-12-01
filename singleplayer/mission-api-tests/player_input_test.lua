@@ -1,6 +1,6 @@
 ---
 --- Test mission for the triggers a player's own interface input fires: a click on an
---- interface element (PlayerClickedElement) and the use of a hotkey (PlayerUsedHotkey).
+--- interface element (ElementClicked) and the use of a hotkey (HotkeyUsed).
 ---
 --- A hotkey is named by the action it is bound to, never by its key, so the keys below
 --- are whatever the tester's keybind preset has for that action. Every trigger repeats.
@@ -36,7 +36,7 @@ local triggers = {
 	},
 
 	mexClicked = {
-		type = conditionTypes.PlayerClickedElement,
+		type = conditionTypes.ElementClicked,
 		settings = {
 			repeating = true,
 		},
@@ -47,56 +47,56 @@ local triggers = {
 	},
 
 	mexHotkey = {
-		type = conditionTypes.PlayerUsedHotkey,
+		type = conditionTypes.HotkeyUsed,
 		settings = {
 			repeating = true,
 		},
 		parameters = {
-			hotkeyAction = 'buildunit_armmex',
+			action = 'buildunit_armmex',
 		},
 		actions = { 'mexHotkeyMessage' },
 	},
 
 	attackHotkey = {
-		type = conditionTypes.PlayerUsedHotkey,
+		type = conditionTypes.HotkeyUsed,
 		settings = {
 			repeating = true,
 		},
 		parameters = {
-			hotkeyAction = 'attack',
+			action = 'attack',
 		},
 		actions = { 'attackHotkeyMessage' },
 	},
 
 	stopHotkey = {
-		type = conditionTypes.PlayerUsedHotkey,
+		type = conditionTypes.HotkeyUsed,
 		settings = {
 			repeating = true,
 		},
 		parameters = {
-			hotkeyAction = 'stop',
+			action = 'stop',
 		},
 		actions = { 'stopHotkeyMessage' },
 	},
 
 	pawnHotkey = {
-		type = conditionTypes.PlayerUsedHotkey,
+		type = conditionTypes.HotkeyUsed,
 		settings = {
 			repeating = true,
 		},
 		parameters = {
-			hotkeyAction = 'buildunit_armpw',
+			action = 'buildunit_armpw',
 		},
 		actions = { 'pawnHotkeyMessage' },
 	},
 
 	groupHotkey = {
-		type = conditionTypes.PlayerUsedHotkey,
+		type = conditionTypes.HotkeyUsed,
 		settings = {
 			repeating = true,
 		},
 		parameters = {
-			hotkeyAction = 'group set 1',
+			action = 'group set 1',
 		},
 		actions = { 'groupHotkeyMessage' },
 	},

@@ -94,7 +94,8 @@ Nothing works outside this sequence, so start here when something reads as `nil`
   unsynced `api_mission_interface_events.lua` sends the kinds a loaded trigger waits for (the
   `missionInterfaceEvents` game rules param) as Lua rules messages, which `RecvLuaMsg` in
   `api_missions_triggers.lua` turns into `ElementClicked` and `HotkeyUsed`, so they are in sync
-  and in the replay. Synced code can check neither an element's name nor a keybind's action.
+  and in the replay; `interface_events.lua` names the param and writes and reads the message.
+  Synced code can check neither an element's name nor a keybind's action.
 
 ## Adding a condition type
 

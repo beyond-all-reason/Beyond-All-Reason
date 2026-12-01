@@ -6,9 +6,9 @@ local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 -- Elements go by the names the interface gives them, such as `buildmenu.unit.armmex`
 -- or `ordermenu.attack`, which stay the same in every language and layout.
 
--- A hotkey that does the same as the click does not count; see PlayerUsedHotkey.
+-- A hotkey that does the same as the click does not count; see HotkeyUsed.
 return {
-	type = 'PlayerClickedElement',
+	type = 'ElementClicked',
 	kind = ConditionKinds.Event,
 	parameters = {
 		{ name = 'elementID', required = true, type = ParameterTypes.String },

@@ -45,6 +45,27 @@ describe("luaui actions", function()
 		assert.is_nil(action)
 	end)
 
+	it("adds an action whose handler ran and left the key to the others", function()
+		local ran = {}
+		actionHandler:AddAction(widget, "gridmenu_next_page", function()
+			ran[#ran + 1] = "gridmenu_next_page"
+			return false, true
+		end, nil, "p")
+		actionHandler:AddAction(widget, "onoff", function()
+			ran[#ran + 1] = "onoff"
+			return true
+		end, nil, "p")
+		local actions = bound("gridmenu_next_page", "onoff")
+		local shared = {}
+
+		local taken, action = actionHandler:KeyAction(true, 98, nil, false, 5, actions, shared)
+
+		assert.is_true(taken)
+		assert.are.equal(actions[2], action)
+		assert.are.same({ "gridmenu_next_page", "onoff" }, ran)
+		assert.are.same({ actions[1] }, shared)
+	end)
+
 	it("adds the press's held actions, the ones with a release handler, and leaves the key to the others", function()
 		local ran = {}
 		actionHandler:AddAction(widget, "unit_stats", function()

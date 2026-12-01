@@ -160,12 +160,12 @@ describe("api_missions_triggers interface events", function()
 	local function startMission(triggers)
 		-- The condition files read GG['MissionAPI'].Modules at load time.
 		MissionApiBuilder.new():Install(env)
-		local clicked = MissionSpecEnv.include(env, "luarules/mission_api/conditions/player_clicked_element.lua")
-		local hotkeyUsed = MissionSpecEnv.include(env, "luarules/mission_api/conditions/player_used_hotkey.lua")
+		local clicked = MissionSpecEnv.include(env, "luarules/mission_api/conditions/element_clicked.lua")
+		local hotkeyUsed = MissionSpecEnv.include(env, "luarules/mission_api/conditions/hotkey_used.lua")
 
 		local builder = MissionApiBuilder.new()
 			:WithConditionDefinitions({
-				Types = { PlayerClickedElement = CLICKED, PlayerUsedHotkey = HOTKEY_USED },
+				Types = { ElementClicked = CLICKED, HotkeyUsed = HOTKEY_USED },
 				Kinds = { [CLICKED] = "event", [HOTKEY_USED] = "event" },
 				Callins = {
 					ElementClicked = { [CLICKED] = clicked.callins.ElementClicked },
@@ -216,7 +216,7 @@ describe("api_missions_triggers interface events", function()
 	it("names both kinds for a mission that waits for clicks and hotkeys", function()
 		startMission({
 			click = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }),
-			hotkey = waitsFor(HOTKEY_USED, { hotkeyAction = "attack" }),
+			hotkey = waitsFor(HOTKEY_USED, { action = "attack" }),
 		})
 		assert.are.equal("click,hotkey", rulesParams.missionInterfaceEvents)
 	end)
@@ -237,15 +237,15 @@ describe("api_missions_triggers interface events", function()
 
 	it("fires the trigger whose action a player used the hotkey of", function()
 		startMission({
-			group = waitsFor(HOTKEY_USED, { hotkeyAction = "group set 1" }),
-			attack = waitsFor(HOTKEY_USED, { hotkeyAction = "attack" }),
+			group = waitsFor(HOTKEY_USED, { action = "group set 1" }),
+			attack = waitsFor(HOTKEY_USED, { action = "attack" }),
 		})
 		assert.is_true(gadget:RecvLuaMsg("MissionInterfaceEvent:hotkey:group set 1", PLAYER_ID))
 		assert.are.same({ "group" }, firedTriggerIDs())
 	end)
 
 	it("keeps a click from firing a hotkey trigger of the same name", function()
-		startMission({ attack = waitsFor(HOTKEY_USED, { hotkeyAction = "attack" }) })
+		startMission({ attack = waitsFor(HOTKEY_USED, { action = "attack" }) })
 		gadget:RecvLuaMsg("MissionInterfaceEvent:click:attack", PLAYER_ID)
 		assert.are.same({}, firedTriggerIDs())
 	end)

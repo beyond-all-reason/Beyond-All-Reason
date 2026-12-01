@@ -3565,7 +3565,12 @@ function widgetHandler:RecoverWidgetSelector()
 end
 
 function widgetHandler:ConfigureLayout(command)
-	self.hotkeyEvents.handedBack(command)
+	local ran = self:RunTextCommand(command)
+	self.hotkeyEvents.actionFallback(command, ran)
+	return ran
+end
+
+function widgetHandler:RunTextCommand(command)
 	if command == "reconf" then
 		self:SendConfigData()
 		return true
@@ -4117,8 +4122,8 @@ function widgetHandler:KeyPress(key, mods, isRepeat, label, unicode, scanCode, a
 	if keyLocked then
 		keyboardSwallowed[scanCode] = "binds"
 	else
-		local held = hotkey and self.hotkeyEvents.held or nil
-		local taken, takenAction = self.actionHandler:KeyAction(true, key, mods, isRepeat, scanCode, actions, held)
+		local shared = hotkey and self.hotkeyEvents.shared or nil
+		local taken, takenAction = self.actionHandler:KeyAction(true, key, mods, isRepeat, scanCode, actions, shared)
 		if taken then
 			if hotkey then
 				self.hotkeyEvents.pressed(actions, takenAction)
@@ -4282,6 +4287,7 @@ end
 
 function widgetHandler:MouseRelease(x, y, button)
 	tracyZoneBeginN("W:MouseRelease")
+	self.hotkeyEvents.mouse()
 	local mo = self.mouseOwner
 	local _, _, lmb, mmb, rmb = Spring.GetMouseState()
 	if not (lmb or mmb or rmb) then
