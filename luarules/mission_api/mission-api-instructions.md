@@ -51,9 +51,9 @@ it behaves for mission authors. The root `AGENTS.md` and `CONTRIBUTING.md` conta
 - The loaders number condition and action types in the order that they find the files, so adding
   or renaming a file changes the numbers. Code compares a type against the `Types` table of its
   definitions, and never stores, sends, or hard-codes a type number.
-- The loaders run before the difficulty resolution, so a loader does not read parameter values. A
-  parameter value varies by difficulty when the value is a table with a non-nil `difficulties`
-  field.
+- The loaders run before the difficulty resolution, while a value that varies by difficulty is
+  still a table of values, so a loader does not read parameter values. A parameter value varies by
+  difficulty when the value is a table with a non-nil `difficulties` field.
 
 ## Runtime structure
 
@@ -153,9 +153,11 @@ return {
 An event is a callin that the Mission API raises itself, such as a squad assembling or a player
 clicking an interface element.
 
-- Raise an event only for a change whose timing the mission does not determine: a player's input,
-  a campaign AI decision, or an engine callin. An action whose duration the author sets exactly
-  raises no event when it ends.
+- Raise an event for a change that the mission does not cause: a player's input, a campaign AI
+  decision, or an engine callin.
+- An action raises an event when the action has a duration or a latency, and the author has no
+  other way to detect when the action ends to within a frame. An action whose duration the author
+  sets exactly raises no event when it ends; it simply does not need one.
 - The module that performs the change raises the event when the change happens. Never infer the
   event from the change's effects elsewhere, such as inferring the end of a cutscene from the game
   unpausing.
@@ -195,8 +197,8 @@ return {
 - An action receives processed values, such as a team ID for a `TeamName` parameter. Name the
   argument for the processed value, such as `teamID`, and never convert the value again.
 - An action uses no random numbers.
-- An action can run many times, and mission data does not change after processing, so an action
-  copies any part of its parameters before it changes that part.
+- An action can run many times, and every run reads the same parameter tables, so an action copies
+  any part of its parameters before it changes that part.
 - Engine calls run callins synchronously. An action that destroys or changes units can cause other
   actions to change the table that the first action iterates, so the first action iterates a copy,
   and a comment on that loop names the re-entry.
