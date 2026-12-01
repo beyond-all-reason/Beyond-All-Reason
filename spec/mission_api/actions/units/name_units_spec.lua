@@ -42,6 +42,19 @@ end
 env.Spring.GetUnitsInCylinder = function(...)
 	return unitsInCylinder
 end
+-- Stands in for unit_query.lua: the units listed here are on a dummy team.
+local dummyTeamUnits = {}
+GG["MissionAPI"].Modules.UnitQuery = {
+	WithoutDummyTeamUnits = function(unitIDs)
+		local kept = {}
+		for _, unitID in ipairs(unitIDs) do
+			if not dummyTeamUnits[unitID] then
+				kept[#kept + 1] = unitID
+			end
+		end
+		return kept
+	end,
+}
 GG["MissionAPI"].areaNames = {}
 GG["MissionAPI"].areaReshapes = {}
 GG["MissionAPI"].Modules.Areas = MissionSpecEnv.include(env, "luarules/mission_api/areas.lua")
@@ -156,6 +169,48 @@ describe("mission_api.actions.name_units", function()
 			action.actionFunction("zone", nil, nil, area)
 			assert.is_true(trackedUnitIDs["zone"][200] == true)
 			assert.is_true(trackedUnitIDs["zone"][201] == true)
+		end)
+	end)
+
+	describe("actionFunction - a unit on a dummy team", function()
+		local getTeamListBefore, getAllyTeamListBefore, getTeamUnitsByDefsBefore
+
+		before_each(function()
+			getTeamListBefore, getAllyTeamListBefore = env.Spring.GetTeamList, env.Spring.GetAllyTeamList
+			getTeamUnitsByDefsBefore = env.Spring.GetTeamUnitsByDefs
+			dummyTeamUnits = { [99] = true }
+		end)
+
+		after_each(function()
+			env.Spring.GetTeamList, env.Spring.GetAllyTeamList = getTeamListBefore, getAllyTeamListBefore
+			env.Spring.GetTeamUnitsByDefs = getTeamUnitsByDefsBefore
+			env.UnitDefNames = {}
+			dummyTeamUnits = {}
+		end)
+
+		it("is left unnamed in an area", function()
+			unitsInRectangle = { 20, 99, 21 }
+
+			action.actionFunction("zone", nil, nil, { x1 = 0, z1 = 0, x2 = 10, z2 = 10 })
+
+			assert.are.same({ [20] = true, [21] = true }, trackedUnitIDs.zone)
+		end)
+
+		it("is left unnamed by unit def on every team", function()
+			env.UnitDefNames = { tank = { id = 5 } }
+			env.Spring.GetAllyTeamList = function()
+				return { 0 }
+			end
+			env.Spring.GetTeamList = function()
+				return { 0, 7 }
+			end
+			env.Spring.GetTeamUnitsByDefs = function(teamID)
+				return teamID == 7 and { 99 } or { 20 }
+			end
+
+			action.actionFunction("tanks", nil, "tank", nil)
+
+			assert.are.same({ [20] = true }, trackedUnitIDs.tanks)
 		end)
 	end)
 

@@ -50,6 +50,7 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].areaReshapes = {}
 	GG["MissionAPI"].effectNames = {}
 	GG["MissionAPI"].markerNames = {}
+	GG["MissionAPI"].visionGrants = {}
 	GG["MissionAPI"].lineNames = {}
 	GG["MissionAPI"].unitMarkers = {}
 	GG["MissionAPI"].soundFiles = {}

@@ -734,6 +734,14 @@ local function validate(context, report)
 		actionTypes.ApplyStatusEffect,
 		actionTypes.ClearStatusEffect
 	)
+	validateDrawnNameReferences(
+		context,
+		report,
+		"Vision name",
+		"visionName",
+		actionTypes.GrantVision,
+		actionTypes.RemoveVision
+	)
 
 	validateNameReferences(context, report, {
 		label = "Unit name",

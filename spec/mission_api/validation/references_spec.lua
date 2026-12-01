@@ -736,4 +736,48 @@ describe("mission_api.validation.references", function()
 			}, result.errors)
 		end)
 	end)
+
+	describe("vision names", function()
+		local function grantVision(visionName)
+			return {
+				type = V.actionTypes.GrantVision,
+				parameters = {
+					visionName = visionName,
+					position = { x = 0, z = 0 },
+					radius = 300,
+					allianceName = "players",
+				},
+			}
+		end
+
+		before_each(function()
+			V.missionAPI().DummyTeams = { [0] = 3 }
+		end)
+
+		-- Like markers, a grant left for the rest of the mission is ordinary.
+		it("passes a grant that is never removed", function()
+			V.assertValid(V.validate(V.mission()
+				:WithTrigger("t", {
+					type = V.conditionTypes.TimeElapsed,
+					parameters = { seconds = 1 },
+					actions = { "seeBase" },
+				})
+				:WithAction("seeBase", grantVision("base"))))
+		end)
+
+		it("warns about removing a vision that no action grants", function()
+			local result = V.validate(
+				V.mission():WithAction("seeBase", grantVision("base")):WithAction(
+					"removeUnknown",
+					{ type = V.actionTypes.RemoveVision, parameters = { visionName = "noSuchVision" } }
+				)
+			)
+
+			V.assertMessage(
+				result,
+				"Vision name is referenced, but never created. Vision name: noSuchVision, Referenced in: action removeUnknown"
+			)
+			V.assertNoMessageContaining(result, "Vision name: base")
+		end)
+	end)
 end)

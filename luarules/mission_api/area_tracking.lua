@@ -64,17 +64,34 @@ local function getUnitsInArea(area, teamID)
 	return spGetUnitsInCylinder(area.x, area.z, area.radius, teamID)
 end
 
+---The units in an area for a one-off query. Units on a dummy team are left out.
+---@param area table a rectangle { x1, z1, x2, z2 } or circle { x, z, radius }
+---@param teamID integer? only this team's units
+---@return integer[] unitIDs
+local function getMissionUnitsInArea(area, teamID)
+	local unitIDs = getUnitsInArea(area, teamID)
+	if teamID ~= nil then
+		return unitIDs
+	end
+	return GG.MissionAPI.Modules.UnitQuery.WithoutDummyTeamUnits(unitIDs)
+end
+
 -- A callback may add or remove trackers, and always skips any trackers that have been stopped.
 -- The snapshot this builds is replaced before invocations, so any added callbacks also get it.
 local function updateTrackedArea(trackedArea)
 	local area = trackedArea.area or areaNames[trackedArea.areaName]
 	local unitIDs = area and getUnitsInArea(area, trackedArea.teamID) or EMPTY
+	local insideBefore = trackedArea.unitIDs
+	-- a unit on a dummy team never enters, and only a newcomer needs the check
+	local isOnDummyTeam = trackedArea.teamID == nil and GG.MissionAPI.Modules.UnitQuery.IsOnDummyTeam
 	local insideNow = {}
 	for i = 1, #unitIDs do
-		insideNow[unitIDs[i]] = true
+		local unitID = unitIDs[i]
+		if insideBefore[unitID] or not (isOnDummyTeam and isOnDummyTeam(unitID)) then
+			insideNow[unitID] = true
+		end
 	end
 
-	local insideBefore = trackedArea.unitIDs
 	local left, entered = {}, {}
 	for unitID in pairs(insideBefore) do
 		if not insideNow[unitID] then
@@ -197,7 +214,7 @@ local function updateTrackedAreas()
 end
 
 return {
-	GetUnitsInArea = getUnitsInArea,
+	GetUnitsInArea = getMissionUnitsInArea,
 	TrackUnitsInArea = trackUnitsInArea,
 	StopTrackingUnits = stopTrackingUnits,
 	UpdateTrackedAreas = updateTrackedAreas,

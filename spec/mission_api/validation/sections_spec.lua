@@ -1364,4 +1364,34 @@ describe("mission_api.validation.sections", function()
 			)
 		end)
 	end)
+
+	describe("GrantVision actions", function()
+		local seeBase = {
+			type = V.actionTypes.GrantVision,
+			parameters = {
+				visionName = "base",
+				position = { x = 0, z = 0 },
+				radius = 300,
+				allianceName = "players",
+			},
+		}
+
+		it("passes when the alliance has a dummy team", function()
+			V.missionAPI().DummyTeams = { [0] = 3 }
+
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertNoMessageContaining(result, "dummy team")
+		end)
+
+		it("rejects an alliance without a dummy team", function()
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertMessage(
+				result,
+				"GrantVision needs a dummy team in alliance players, the start script gives it none. "
+					.. "Action: seeBase, Parameter: allianceName"
+			)
+		end)
+	end)
 end)

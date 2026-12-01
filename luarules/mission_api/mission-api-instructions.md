@@ -67,6 +67,11 @@ Nothing works outside this sequence, so start here when something reads as `nil`
   `luaui/RmlWidgets/gui_mission_hint` translates and shows it, and hides a timed one after its `seconds` of real time, not counting a pause.
 - `GG.MapLighting` (`luarules/gadgets/api_map_lighting.lua`) runs the `actions/environment/` actions:
   lighting, time of day, and skybox, blended on game time and lost on a `/luarules reload`.
+- `GG.Sight` (`luarules/gadgets/api_sight.lua`) gives `GrantVision` its sight, as a
+  hidden unit on the alliance's dummy team, so the action needs one. Units on a dummy team are no
+  mission's units: `UnitQuery` leaves them out of `IsUnitIncluded`, `GetIncludedUnits` and
+  `GetMatchingUnits`, `AreaTracking` never has them enter an area, and `NameUnits` names none.
+  New code that lists units from the engine uses `UnitQuery.WithoutDummyTeamUnits`.
 - `GG.CampaignAI` (`luarules/gadgets/api_campaign_ai.lua`) runs the `actions/campaign_ai/` actions by
   sending messages to a team's campaign AI. The engine creates the AI after the loadout spawns, so
   a message from before the game starts reaches it when the game starts. The AI's signals come

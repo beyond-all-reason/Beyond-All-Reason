@@ -10,6 +10,20 @@ local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetTeamAllyTeamID = Spring.GetTeamAllyTeamID
 
+local dummyTeams = GG["MissionAPI"].DummyTeams
+
+---Units on a dummy team, such as vision grants, are no mission's units.
+---@param teamID TeamID?
+---@return boolean
+local function isDummyTeam(teamID)
+	for _, dummyTeamID in pairs(dummyTeams) do
+		if dummyTeamID == teamID then
+			return true
+		end
+	end
+	return false
+end
+
 ---@param unitName string
 ---@return UnitID[]
 local function unitsWithName(unitName)
@@ -35,7 +49,9 @@ local function unitsWithDef(unitDefID, teamID)
 	local units = {}
 	for _, allyTeamID in ipairs(Spring.GetAllyTeamList()) do
 		for _, alliedTeam in ipairs(Spring.GetTeamList(allyTeamID)) do
-			table.append(units, Spring.GetTeamUnitsByDefs(alliedTeam, unitDefID))
+			if not isDummyTeam(alliedTeam) then
+				table.append(units, Spring.GetTeamUnitsByDefs(alliedTeam, unitDefID))
+			end
 		end
 	end
 	return units
@@ -138,6 +154,12 @@ end
 ---@param teamID TeamID? the unit's team, when the caller has it
 ---@return boolean
 local function isUnitIncluded(unitID, parameters, unitDefID, teamID)
+	if next(dummyTeams) ~= nil then
+		teamID = teamID or spGetUnitTeam(unitID)
+		if isDummyTeam(teamID) then
+			return false
+		end
+	end
 	local matches, allyTeamID
 	local includeUnit = parameters.includeUnit
 	if includeUnit ~= nil then
@@ -179,13 +201,38 @@ local function getUnitsOfFilterTeams(unitFilter)
 
 	local units = {}
 	for _, teamID in ipairs(teamIDs) do
-		if unitDefIDs then
-			table.append(units, Spring.GetTeamUnitsByDefs(teamID, unitDefIDs))
-		else
-			table.append(units, Spring.GetTeamUnits(teamID))
+		if not isDummyTeam(teamID) then
+			if unitDefIDs then
+				table.append(units, Spring.GetTeamUnitsByDefs(teamID, unitDefIDs))
+			else
+				table.append(units, Spring.GetTeamUnits(teamID))
+			end
 		end
 	end
 	return units
+end
+
+---@param unitID UnitID
+---@return boolean
+local function isOnDummyTeam(unitID)
+	return next(dummyTeams) ~= nil and isDummyTeam(spGetUnitTeam(unitID))
+end
+
+---The list itself when no team is a dummy team, else a copy without the units on one.
+---@param unitIDs UnitID[]
+---@return UnitID[]
+local function withoutDummyTeamUnits(unitIDs)
+	if next(dummyTeams) == nil then
+		return unitIDs
+	end
+	local kept = {}
+	for i = 1, #unitIDs do
+		local unitID = unitIDs[i]
+		if not isDummyTeam(spGetUnitTeam(unitID)) then
+			kept[#kept + 1] = unitID
+		end
+	end
+	return kept
 end
 
 ---The units a condition's `includeUnit` matches, less those its `excludeUnit` filters match.
@@ -222,4 +269,6 @@ return {
 	GetIncludedUnits = getIncludedUnits,
 	IsUnitMatch = isUnitMatch,
 	IsUnitIncluded = isUnitIncluded,
+	IsOnDummyTeam = isOnDummyTeam,
+	WithoutDummyTeamUnits = withoutDummyTeamUnits,
 }

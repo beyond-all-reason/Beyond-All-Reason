@@ -46,6 +46,8 @@ local function nameUnits(unitName, teamID, unitDefName, area)
 		unitsToName = allUnitsOfTeam
 	end
 
+	unitsToName = GG['MissionAPI'].Modules.UnitQuery.WithoutDummyTeamUnits(unitsToName)
+
 	local trackUnit = tracking.TrackUnit
 	for _, unitID in pairs(unitsToName) do
 		trackUnit(unitName, unitID)

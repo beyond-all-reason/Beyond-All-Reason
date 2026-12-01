@@ -5,6 +5,14 @@ local env = MissionSpecEnv.new()
 GG["MissionAPI"] = GG["MissionAPI"] or {}
 GG["MissionAPI"].Modules = GG["MissionAPI"].Modules or {}
 
+-- Stands in for unit_query.lua, with one unit on a dummy team.
+local DUMMY_TEAM_UNIT = 999
+GG["MissionAPI"].Modules.UnitQuery = {
+	IsOnDummyTeam = function(unitID)
+		return unitID == DUMMY_TEAM_UNIT
+	end,
+}
+
 local unitsInArea = {}
 env.Spring.GetUnitsInCylinder = function()
 	return unitsInArea
@@ -50,6 +58,13 @@ describe("mission_api.effects.disable_radar", function()
 		create()
 		assert.is_true(hasRadarRemoved(100))
 		assert.is_true(hasRadarRemoved(101))
+	end)
+
+	it("never has a unit on a dummy team enter its area", function()
+		unitsInArea = { 100, DUMMY_TEAM_UNIT }
+		create()
+		assert.is_true(hasRadarRemoved(100))
+		assert.is_false(hasRadarRemoved(DUMMY_TEAM_UNIT))
 	end)
 
 	it("scales radar to zero", function()
