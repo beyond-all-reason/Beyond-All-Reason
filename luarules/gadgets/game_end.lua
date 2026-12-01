@@ -50,12 +50,17 @@ if gadgetHandler:IsSyncedCode() then
 
 	local isCommander = {}
 	local unitDecoration = {}
+	-- vision grants are no team's units and are never counted
+	local unitUncounted = {}
 	for udefID, def in ipairs(UnitDefs) do
 		if def.customParams.iscommander then
 			isCommander[udefID] = true
 		end
 		if def.customParams.decoration then
 			unitDecoration[udefID] = true
+		end
+		if def.customParams.visiongrant then
+			unitUncounted[udefID] = true
 		end
 	end
 
@@ -304,8 +309,13 @@ if gadgetHandler:IsSyncedCode() then
 					allyTeamInfo.unitCount = allyTeamInfo.unitCount + teamInfo.unitCount
 					local units = GetTeamUnits(teamID) or EMPTY_TABLE
 					for u = 1, #units do
-						if unitDecoration[GetUnitDefID(units[u])] then
+						local unitDefID = GetUnitDefID(units[u])
+						if unitDecoration[unitDefID] then
 							allyTeamInfo.unitDecorationCount = allyTeamInfo.unitDecorationCount + 1
+						end
+						if unitUncounted[unitDefID] then
+							teamInfo.unitCount = teamInfo.unitCount - 1
+							allyTeamInfo.unitCount = allyTeamInfo.unitCount - 1
 						end
 					end
 					allyTeamInfo.teams[teamID] = teamInfo
@@ -505,7 +515,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitCreated(unitID, unitDefID, unitTeamID, builderID)
-		if not ignoredTeams[unitTeamID] then
+		if not ignoredTeams[unitTeamID] and not unitUncounted[unitDefID] then
 			local allyTeamID = teamToAllyTeam[unitTeamID]
 			local allyTeamInfo = allyTeamInfos[allyTeamID]
 			allyTeamInfo.teams[unitTeamID].unitCount = allyTeamInfo.teams[unitTeamID].unitCount + 1
@@ -518,7 +528,7 @@ if gadgetHandler:IsSyncedCode() then
 	gadget.UnitGiven = gadget.UnitCreated
 
 	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-		if not ignoredTeams[unitTeam] then
+		if not ignoredTeams[unitTeam] and not unitUncounted[unitDefID] then
 			local allyTeamID = teamToAllyTeam[unitTeam]
 			local allyTeamInfo = allyTeamInfos[allyTeamID]
 			local teamUnitCount = allyTeamInfo.teams[unitTeam].unitCount - 1

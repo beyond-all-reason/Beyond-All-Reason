@@ -67,6 +67,12 @@ local visibleUnitsTeam = {} -- table of unitID : unitTeam
 local numVisibleUnits = 0
 
 local unitDefIgnore = {}
+-- vision grants are never drawn
+for unitDefID, unitDef in pairs(UnitDefs) do
+	if unitDef.customParams.visiongrant then
+		unitDefIgnore[unitDefID] = true
+	end
+end
 
 local lastknownunitpos = {} -- table on unitID to {x,y,z}
 
