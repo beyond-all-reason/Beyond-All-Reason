@@ -1,6 +1,6 @@
 ---
 --- Covers the camera control and camera action events as a mission sees them.
---- 
+---
 --- The camera module, batch module, conditions, and trigger gadget are the real files.
 --- Each test plays one mission pattern and asserts the order its triggers activate in.
 ---
