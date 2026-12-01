@@ -1041,7 +1041,7 @@ function widget:Update(dt)
 				soundQueue[i] = {}
 			end
 		end
-		
+
 		-- greet ahead of anything queued during loading (draft mode queues ChooseStartLoc right away)
 		if not playedWelcome then
 			local event = playWelcome and "Welcome" or "WelcomeShort"
