@@ -1,106 +1,42 @@
 # Mission API instructions
 
-Read this before touching `luarules/mission_api/`, `luarules/gadgets/api_mission*.lua`,
-`singleplayer/`, or `spec/mission_api/`. It covers only what is specific to this subsystem; the
-general rules live in the root `AGENTS.md`.
+Read this before you change `luarules/mission_api/`, `luarules/gadgets/api_mission*.lua`,
+`singleplayer/`, or `spec/mission_api/`. This file describes how to change the Mission API.
+`luarules/mission_api/mission-api-design.md` describes what the Mission API is and how it behaves
+for mission authors. The root `AGENTS.md` has the general rules. Missions live in `singleplayer/`,
+and test missions in `singleplayer/mission-api-tests/`.
 
-## The system
+## Loading
 
-A data-driven mission runtime: a mission is a plain Lua table of stages, objectives, triggers, and
-actions, and the runtime is generic and knows no individual mission.
+- Module and definition files run when they are included, and read `GG['MissionAPI']` at that
+  time. A file reads anything that the load sequence registers after it inside a function or in
+  `Initialize()`, never at the top level. `api_missions.lua` shows the sequence.
+- Loading runs inside `xpcall`, because the gadget handler calls `Initialize()` unprotected. An
+  error during loading fails the mission like a validation error and never stops LuaRules.
+- The loaders number condition and action types from the files they find, so adding or renaming a
+  file changes the numbers. Code compares a type against the `Types` table of its definitions, and
+  never stores, sends, or hard-codes a type number.
 
-- Everything is synced. Pausing goes through `GG.GamePause` (from `api_game_pause.lua`) and player
-  text through the battle log (see Runtime surfaces), because synced code can do neither.
-- Missions live in `singleplayer/` (tests in `singleplayer/mission-api-tests/`) and are included by
-  path from `entryPoint` in the `missionoptions` modoption, which `game_setup.lua` reads.
-- A mission's resource overflow is lost rather than shared with allies; `alliedResourceOverflow = true`
-  in `missionoptions` gives it to allies as in skirmish (`gamedata/modrules.lua`).
+## Runtime structure
 
-## Load order
-
-Nothing works outside this sequence, so start here when something reads as `nil`.
-
-1. `api_missions.lua` (layer 0, synced) `Initialize()` creates `GG['MissionAPI']` and `VFS.Include`s
-   the modules into `.Modules` in a fixed order, `ParameterTypes` first because every other file
-   reads it at load time.
-2. `actions_loader.LoadActionDefinitions()` then `conditions_loader.LoadConditionDefinitions()` scan
-   their directories into `GG['MissionAPI'].ActionDefinitions` and `.ConditionDefinitions`.
-3. `loadMission(gameSetup)` includes the mission file, validates it with `validation.lua`, runs the
-   four `*_loader` normalizers, resolves difficulties, then variable references (`variables.lua`),
-   then runs `parameter_processing.lua`.
-4. `api_missions_triggers.lua` (layer 1) `Initialize()` binds the definitions and unsubscribes the
-   hot call-ins the mission does not need.
-
-- Module and definition files run at include time and read `GG['MissionAPI']` directly, so never
-  read at load time something registered later in the sequence; read it in a function or in
-  `Initialize()`. `validation.lua` reads the definitions per call for this reason.
-- Steps 1 to 3 run under `xpcall`, because `gadgets.lua` calls `Initialize()` unprotected and an
-  escaping error kills the whole LuaRules handle.
-- A Lua error there fails the mission like a validation error, reported under `Loading`, the first
-  section `validation/report.lua` logs. The message names the file that failed to load, taken from
-  the error message, or the step: loading the Mission API, validating the mission or processing it.
-- The dev-mode traceback stops at `VFS.Include`, which runs each file in its own `pcall`; an error
-  raised while a file loads, syntax errors included, carries file and line in its message.
-
-### Type IDs
-
-- `conditions_loader` numbers condition types from `ipairs(VFS.DirList(...))`, and `actions_loader`
-  runs a counter over `VFS.SubDirs`. Missions author `type = conditionTypes.TimeElapsed`, so the
-  string never reaches the runtime: `trigger.type` and `action.type` are integers, and the schema
-  tables (`Parameters`, `Kinds`, `Functions`, `Callins`) are keyed by them.
-- Adding or renaming a file renumbers types, so compare against `ConditionDefinitions.Types.X` or
-  `actionTypes.X`, never a literal, and never persist, network, or hard-code an ID.
-
-## Runtime surfaces
-
-- `GG['MissionAPI']` holds the definitions, the normalized mission, the mutable tracking tables
-  (`trackedUnitNames`, `markerNames`, `soundQueue`, `BattleLogRaw`, and more), and `Modules`; it is
-  cleared on `Shutdown`.
-- Unit and feature identity is by name, not ID; go through `Modules.Tracking`, and never index the
-  tracking tables directly.
-- Player text goes through `Modules.BattleLog.AddMessage(messageType, messageKey, messageData)`,
-  with `messageType` from the `MessageType` enum in `parameter_types.lua` and `messageKey` an I18N
-  key. Synced code cannot translate, so entries are published as game rules params and
-  `luaui/Widgets/api_mission_battle_log.lua` translates them into `WG.MissionAPI.BattleLog`;
-  `luaui/Widgets/gui_mission_battle_log.lua` is a stand-in display of the newest messages.
-- The one hint on screen (`ShowHint` / `HideHint`) is the `missionHint` game rules param, JSON or nil;
-  `luaui/RmlWidgets/gui_mission_hint` translates and shows it, and hides a timed one after its `seconds` of real time, not counting a pause.
-- `GG.MapLighting` (`luarules/gadgets/api_map_lighting.lua`) runs the `actions/environment/` actions:
-  lighting, time of day, and skybox, blended on game time and lost on a `/luarules reload`.
-- `GG.CampaignAI` (`luarules/gadgets/api_campaign_ai.lua`) runs the `actions/campaign_ai/` actions by
-  sending messages to a team's campaign AI. The engine creates the AI after the loadout spawns, so
-  a message from before the game starts reaches it when the game starts. The AI's signals come
-  back through `ReadSignal` in `RecvLuaMsg`, so they are in sync and in the replay. Their team
-  parameters are `AiTeamName`: validation rejects a team that no skirmish AI runs. Synced code cannot
-  read which AI that is, so the gadget's unsynced half checks it on the AI's host before it sends.
-- `Modules.Squads` (`squads.lua`) knows each squad by the name a mission gave it and by the ID the
-  team's campaign AI has for it. A squad action asks it for that ID, with the function for the
-  squad states the AI takes its message in, and sends nothing when it gets none.
-- `Modules.AiRegions` (`ai_regions.lua`) does the same for the regions the AI watches its squads in,
-  and refuses one that shares a cell of the AI's grid with a live region. `Modules.BuildAreas`
-  (`build_areas.lua`) holds the areas the AI fills with a structure, `Modules.BasePlans`
-  (`base_plans.lua`) its build orders. `Modules.AreaPolygons`
-  (`area_polygons.lua`) turns an `Area` into the polygon the AI takes.
-- Camera actions (`actions/camera/`) build their parameters with `Modules.Camera` (`camera.lua`)
-  and send them with `SendToUnsynced("MissionCamera<Action>", params)`; the unsynced
-  `api_mission_camera.lua` gadget passes them to `luaui/Widgets/api_mission_camera.lua`, which
-  calls `WG.cinematicCamera`. `LockPlayerInput` and `UnlockPlayerInput` set the
-  `playerInputLock` game rules param, which `luaui/Widgets/api_player_input_lock.lua` follows.
-  Both act on every client, and their defaults live in the widgets.
-- Camera durations are real seconds, so a sequence also plays while the game is paused, unless
-  `clock = 'game'` runs it on game time, in step with `TimeElapsed`.
-- What a player does with the interface happens in LuaUI, which says it as interface events
-  (`luaui/barwidgets.lua`, "Interface events"): a click on an element, the use of a hotkey. The
-  unsynced `api_mission_interface_events.lua` sends the kinds a loaded trigger waits for (the
-  `missionInterfaceEvents` game rules param) as Lua rules messages, which `RecvLuaMsg` in
-  `api_missions_triggers.lua` turns into `ElementClicked` and `HotkeyUsed`, so they are in sync
-  and in the replay; `interface_events.lua` names the param and writes and reads the message.
-  Synced code can check neither an element's name nor a keybind's action.
+- `GG['MissionAPI']` contains the definitions, the processed mission, the tracking tables, and
+  `Modules`. Code reaches shared state through the module that maintains it, never through the
+  table directly.
+- Pausing goes through `GG.GamePause`, and text for the player goes through the battle log.
+- Requests to unsynced code leave synced code as game rules params or `SendToUnsynced` messages.
+  The widget that receives a request contains its presentation and its defaults.
+- Player input and campaign AI replies return to synced code as Lua rules messages, which
+  `RecvLuaMsg` in `api_missions_triggers.lua` receives. A module reads its own messages there.
+- Dispatch and batching happen only in a module or in `api_missions_triggers.lua`, never in another
+  gadget.
+- Code looks up a gadget's `GG` table when it calls the gadget, not when the file loads, because
+  specs load every file without those gadgets.
+- Behavior that continues over several frames belongs in `GG['MissionAPIActionHelper']`
+  (`api_missions_action_helpers.lua`), not in an action.
 
 ## Adding a condition type
 
-A condition is what a trigger or an objective waits for. One file per type in
-`luarules/mission_api/conditions/`, snake_case, returning one table:
+One file per type in `luarules/mission_api/conditions/`, snake_case, returning one table:
 
 ```lua
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
@@ -125,51 +61,34 @@ return {
 }
 ```
 
-- `kind` is required and comes from `ConditionKinds` (`condition_kinds.lua`); the loader logs an
-  error without it. An event is an occurrence, counted towards the trigger's `count` (default 1),
-  even while the trigger is blocked by its stage or prerequisites. A metric is a value sampled now
-  that can move either way; its handler calls `context.EvaluateMetric(trigger, value)` instead of `ActivateTrigger`, and
-  the trigger fires when the value crosses `atLeast` or `atMost`. Validation rejects `count` on a
-  metric and `atLeast` or `atMost` on an event.
-- A type that overlaps an existing one becomes a parameter on it, or is narrowed until they differ.
-  Add no type that no mission needs, or that only forwards a call-in.
-- The call-in key is one `api_missions_triggers.lua` already forwards, an engine call-in or a
-  synthetic one (`DetectionUpdate`, `CountdownTick`, `CountdownEnded`, `SquadAssembled`,
-  `SquadDisbanded`, `SquadEnteredRegion`, `SquadLeftRegion`, `ElementClicked`, `HotkeyUsed`,
-  `VariablesInitialized`, `VariableWritten`); otherwise add the gadget call-in plus its
-  `dispatchConditionCallin` line.
-- `dispatchConditionCallin` runs a handler once per trigger of its type, passing
-  `(trigger, triggerID, context, ...call-in args)`, and does not filter for you. An omitted filter
-  matches everything (hence `requiresOneOf`), and `teamName` means that team alone, not its allies.
-- A condition about one unit takes `includeUnit`, a unit filter of `unitName`, `unitDefName`, and
-  either `teamName` or `allianceName`, and `excludeUnit`, a list of unit filters, and checks both
-  with `context.IsUnitIncluded`. A filter's `unitDefName` is one name or a list of them, and arrives
-  processed as a set of unit def IDs. Any other unit in the event keeps its own parameters, such as
-  `builderName` or `transportDefName`.
-- `Initialize()` unsubscribes `AllowUnitBuildStep`, `AllowFeatureBuildStep`, `UnitBuildStepPost`,
-  and `UnitDamaged` unless a loaded trigger needs them, so a new trigger on one of those extends the
-  matching `needs*` check or silently never fires.
-- Never fire actions yourself. `context.ActivateTrigger(trigger)` activates the trigger when the batch
-  ends, enforcing the `settings` keys `active`, `prerequisites`, `stages`, `repeating` with
-  `maxRepeats`, `count`, and `difficulties` (see Objectives and stages, and Difficulty), and returns
-  nothing. A condition that needs the outcome calls
-  `context.ActivateTrigger(trigger, onTryActivate, triggerID, argument)`, and
-  `onTryActivate(trigger, triggerID, context, argument, activated)` runs once the activation
-  has been tried. When `activated` is false, `active`, `prerequisites`, and `stages` can pass later,
-  and `maxRepeats` and `difficulties` never will. Record an activation only when `activated` is true,
-  and decide what happens for each kind of refusal.
-- `context` is the only route to shared bookkeeping (`DoesUnitHaveName`, `DwellingUnitsInAreas`,
-  `ConstructionState`, `IsBuildFrameOwner`, and more); extend `conditionContext` rather than reach
-  into gadget locals or duplicate state per trigger.
-- Statistics conditions (`total_units_*` events, the `UnitsOwned` metric) declare no `callins` and are evaluated
-  centrally through `statistics.lua`; follow that pattern for anything needing shared counters.
-- A trigger that holds state handles every event that can change its answer, which for units means
-  moving, finishing, and the `MetaUnitAdded` and `MetaUnitRemoved` call-ins, which cover death and
-  team changes; test both `repeating` settings.
-- Prefer an event to a poll; with no event, poll at half a second (`0.5 * Game.gameSpeed`) as
-  `seismic_contacts.lua` does, not every frame, unless units need to react fluidly.
-- A handler runs on every call-in it listens to, so index a table built at load rather than scan
-  one, and do table lookups before engine calls: `DoesUnitHaveName` before `Spring.GetUnitTeam`.
+- A condition type answers one question that no existing type answers. A type that overlaps an
+  existing one becomes a parameter on it, or narrows until the two differ. Do not add a type that
+  no mission needs or that only forwards a callin.
+- `kind` is required. An event's handler calls `context.ActivateTrigger`, and a metric's handler
+  calls `context.EvaluateMetric` with the current value.
+- A handler listens to callins that `api_missions_triggers.lua` already dispatches. A new callin
+  needs a gadget callin and a `dispatchConditionCallin` line there. The gadget unsubscribes some
+  expensive callins unless a loaded trigger needs them, so a condition on one of those extends that
+  check.
+- Dispatch runs a handler for every trigger of its type and does no filtering. The handler tests
+  the callin against its trigger's parameters. An omitted filter matches everything, so a condition
+  with optional filters declares `requiresOneOf`.
+- A condition about a unit takes `includeUnit` and `excludeUnit` and tests both with
+  `context.IsUnitIncluded`. Other units in the event keep their own parameters.
+- A condition never runs actions. `context.ActivateTrigger` requests an activation, and the runtime
+  decides at the end of the batch whether the trigger's settings allow it. A condition that needs
+  the outcome passes an `onTryActivate` callback, records an activation only when it succeeded,
+  and handles each reason for a refusal.
+- `context` is the only route to shared bookkeeping. Extend `conditionContext` instead of reading
+  gadget locals or keeping a copy of the state per trigger. A condition that needs shared counters
+  follows `statistics.lua`.
+- A condition that stores state handles every callin that can change its result. For units, that
+  includes movement, completion, and `MetaUnitAdded` and `MetaUnitRemoved`, which cover death and
+  team changes. Test it with `repeating` on and off.
+- Prefer a callin to a poll. Without one, poll at a low rate, as `seismic_contacts.lua` does, not
+  every frame.
+- A handler runs on every callin it listens to. It looks up tables built at load instead of
+  scanning them, and does table lookups before engine calls.
 
 ## Adding an action type
 
@@ -192,82 +111,60 @@ return {
 }
 ```
 
-- One more parameter on an existing action may do the job.
-- Behavior not specific to missions belongs in the repository's `modules/` or in the system that
-  owns it, code two action files share in a module under `mission_api/`, and what a module
-  already does is called, not copied.
-- Behavior an action cannot finish in one call (currently the per-second resource drip) lives in
-  `GG['MissionAPIActionHelper']` (`api_missions_action_helpers.lua`, synced); anything needing its
-  own `GameFrame` accumulator goes there.
-- An action that calls a gadget's `GG` API (`GG.GamePause`, `GG.MapLighting`) looks it up inside
-  `actionFunction`, since specs load every action file through `actions_loader` without those gadgets.
-- `actions_dispatcher.Invoke` unpacks parameters positionally in schema order, trailing optionals
-  included, so the schema order is the `actionFunction` signature, and reordering, inserting, or
-  renaming a parameter breaks both the function and every mission using it.
-- Action functions receive processed values: a `TeamName` parameter arrives as a team ID, so name
-  the argument `teamID` and never look it up again (`GG['MissionAPI'].Teams` maps both ways, so
-  `Teams[teamID]` returns the name instead of raising). Trigger handlers read the same value from
-  `trigger.parameters.teamName`, and from a unit filter's `teamName`. A unit filter's
-  `allianceName` arrives as an allyteam ID.
-- An action uses no randomness, because the mission author relies on the outcome.
-- An action does the obvious, safe thing by default; anything that can strand a unit or surprise the
-  author needs an explicit parameter.
-- Mission data is read-only once processed, and an action can run many times, so copy an order or
-  its options before changing them.
-- Engine calls run call-ins synchronously, so destroying a unit can fire a trigger whose actions
-  change the table being walked; walk a copy, and name that re-entry in the comment.
-- Do not guard against what validation, the loaders, or the engine already guarantee (no `or {}` on
-  a processed value). A dying unit keeps a valid ID until the engine removes it, so skip one only
-  when the engine call would refuse it.
-- A skipped order counts as absent, and the next order keeps its own options.
-- Mission code gives orders through `Modules.Orders`, which sets an `issuingOrders` fence and turns
-  some commands into encoded ones synced code can give. Effects that a player's client adds from its
-  selection (formation moves, group speed) do not happen through this approach.
+- Add a parameter to an existing action before you add a new action.
+- Behavior that is not specific to missions belongs in `modules/` or in the system responsible for
+  it. Code that two action files share belongs in a module under `mission_api/`. Call what a module
+  already does instead of copying it.
+- The dispatcher passes parameters to `actionFunction` in schema order, trailing optional
+  parameters included. The schema order is the function's signature, so reordering, inserting, or
+  renaming a parameter breaks the function and every mission that uses it.
+- An action receives processed values, such as a team ID for a `TeamName` parameter. Name the
+  argument for the processed value (`teamID`), and never convert it again.
+- An action uses no random numbers.
+- An action can run many times, and mission data does not change once processed, so an action
+  copies any part of its parameters before it changes that part.
+- Engine calls run callins synchronously. An action that destroys or changes units can cause other
+  actions that change the table it iterates, so it iterates a copy, and its comment names that
+  re-entry.
+- Do not guard against what validation, the loaders, or the engine already guarantee. A dying unit
+  keeps a valid ID until the engine removes it, so skip a unit only when the engine call would
+  refuse it.
+- Mission code gives orders through `Modules.Orders`. These orders do not get the effects that a
+  player's client adds from the selection, such as formation moves.
 
 ## Adding a parameter type
 
-- Declare types from `parameter_types.lua`, enums included (members of `Enums`, never a string),
-  and add a new one only when no existing one fits.
-- A value with a unit gets its own type, since a bare `Number` hides its meaning from the editor:
-  positions are `Position`, never separate `Number`s, angles are `CompassAngle` (clockwise from north,
-  as `Direction`'s angle) or `Elevation` (above the horizon), time is seconds, and units and teams
-  are the author's names, never IDs.
-- Register a validator in `validation/parameter_validators.lua`, shaped like the existing ones; an
-  unvalidated type silently accepts anything. A value is checked there once, never downstream, and
-  a validator writes no state.
-- Register a processor in `parameter_processing.lua` when the type needs normalizing (team names to
-  IDs, ground height for `Position`). The action or trigger sees the processed value and a spec
-  calling `actionFunction` directly does not, so tests pass processed-shaped data.
-- The editor reads the schemas, not validators, so express mutual exclusion with `requiresOneOf` or
-  one parameter taking both forms.
-- A list of records declares the record's fields in a schema file, as
-  `camera_keyframe_schema.lua` does for camera keyframes, so the editor reads those too.
-- `validation/references.lua` cross-checks identifiers between creator and consumer; it reads the
-  consuming types from the schemas, so a new parameter of one of those types needs no listing, and
-  neither does e.g. a `UnitName` field of `camera_keyframe_schema.lua`.
-- Types and validators are generic, so neither the name nor the comments mention the action that
-  prompted one.
-- Parameter names follow the existing ones (`teamName`, `unitName`, `markerName`), take the more
-  general word when two fit, and keep one term per concept across files; internal IDs are spelled
-  `teamID`, never `teamId`.
+- Use the types in `parameter_types.lua`, enums included, and add a type only when none fits.
+- A value with a unit of measure gets its own type, because a bare `Number` hides its meaning from
+  the editor. Positions are `Position`, angles have their own types, time is in seconds, and units
+  and teams are the author's names, never IDs.
+- Register a validator in `validation/parameter_validators.lua`; a type without one accepts
+  anything. The validator checks a value once, and nothing downstream checks it again. A validator
+  writes no state.
+- Register a processor in `parameter_processing.lua` when the type needs converting, such as team
+  names to IDs. A spec that calls `actionFunction` directly passes processed values.
+- The editor reads schemas, not validators. Express mutual exclusion with `requiresOneOf` or with
+  one parameter that accepts both forms.
+- A list of records declares its record fields in a schema file, as `camera_keyframe_schema.lua`
+  does.
+- `validation/references.lua` reads the schemas to cross-check names and IDs, so a new parameter of
+  an existing name type needs no registration there.
+- Types and validators are generic. Their names and comments do not mention the action that
+  prompted them.
+- Parameter names follow the existing ones, take the more general word when two fit, and keep one
+  term per concept. Internal IDs are spelled `teamID`, never `teamId`.
 
 ## Validation
 
-- Any validation error makes `api_missions.lua` drop `GG['MissionAPI']`, which makes
-  `api_missions_triggers.lua` remove itself and ends the game once it starts, so reserve errors for
-  unrunnable missions and report warnings otherwise.
-- Everything reported while a mission loads goes through `validation/report.lua`, never a second
-  logging path; keep code faults distinguishable from mission faults: an error is the mission's
-  only while its file loads or its data is processed.
-- What a mission declares itself is shaped by the `*_schema.lua` files beside the loaders, plain
-  data the editor reads and `validation/sections.lua` validates against; keep them in step with the
-  loaders.
-- Check against the schema or the defs rather than a hardcoded list, and warn only when the author
-  can act on the warning.
-- Validators report on any input, however badly formed, so wrap values in `tostring` in a message.
-- `validation/parameter_validators.lua` lists the commands `AllowCommand` consumes, which never
-  reach `UnitCommand`, so the `Command` validator warns rather than fails on them; keep the list
-  current as gadgets change what they consume.
+- A validation error stops the mission. Report an error only when the mission cannot run, and a
+  warning otherwise.
+- Everything reported while a mission loads goes through `validation/report.lua`. A fault in the
+  code stays distinguishable from a fault in the mission.
+- The `*_schema.lua` files define what a mission declares. The editor reads them, and
+  `validation/sections.lua` validates against them. Keep them in step with the loaders.
+- Check against the schemas or the game's definitions, never against a list written into the code,
+  and warn only when the author can act on the warning.
+- A validator reports on any input, however malformed, so its messages wrap values in `tostring`.
 
 ## Comments and naming
 
@@ -305,7 +202,7 @@ return {
   action spec asserts its schema this way, which catches a reorder breaking the positional dispatch.
 - Test `actionFunction` and `callins.<Name>` directly with a hand-built `trigger` table and a
   `context` stub (`spec/builders/condition_context_builder.lua`); never boot the gadgets.
-- Each call-in a trigger listens to gets an assertion in `conditions_loader_spec.lua`.
+- Each callin a trigger listens to gets an assertion in `conditions_loader_spec.lua`.
 - Each `it` covers one behavior, its description matches its assertions, and a normal case comes
   before any special case.
 - A spy records everything it receives, so a reader never has to work out what it dropped.
@@ -323,53 +220,19 @@ return {
 
 ## Objectives and stages
 
-- An objective carries its condition inline, written as on a trigger: `type`, `parameters`, and a
-  threshold (`count`, `atLeast`, or `atMost`). `objectives_loader` turns it into a condition record
-  `__objective_<objectiveID>` that completes the objective instead of running actions, so
-  objectives reuse every condition handler.
-- Leave out `type` for an objective that only actions complete or step (`CompleteObjective`,
-  `UpdateObjective`); `count` is then the number of steps. `objective.target` is the threshold
-  the UI counts towards.
-- An objective's lifecycle hooks (`onActivated`, `onProgress`, `onCompleted`, `onFailed`,
-  `onCanceled`, `onHidden`, `onShown`) name Event triggers to fire; `nextStage` moves to that stage
-  on completion.
-- Stage logic lives in `stages.lua` (`ChangeStage`, `ActivateStage`, …) and objective state in
-  `objectives.lua`; the two call each other through `GG['MissionAPI'].Modules`.
-- The `__` prefixes are reserved, so mission scripts do not define IDs that collide.
-- Stage membership comes from `Stages[stageID].objectives` and is copied onto the objective's
-  condition record as `settings.stages`; `stages_loader` is otherwise a pass-through.
-- `objective.textKey` is an I18N key with no LuaUI consumer yet; `objectives.lua` only
-  `Spring.Echo`s updates, so do not assume a UI reads it.
-- `objective.image` is an optional path to a png, jpg, jpeg, tga or dds image in the game, map or
-  mission archive (`Types.ImageFile`). Like `textKey`, nothing reads it yet.
+- `objectives_loader` turns each objective's condition into a condition record that completes the
+  objective, so objectives reuse every condition handler. These records use IDs that start with
+  `__`, so mission IDs do not.
+- Nothing in LuaUI reads `objective.textKey` or `objective.image` yet.
 
 ## Difficulty
 
-- `difficulties.json` is the enum shared with the client (`Story = 1`, `Easy = 2`, `Medium = 3`,
-  `Hard = 4`; higher is harder).
-- `GG['MissionAPI'].Difficulty` is fixed per playthrough from `missionoptions.difficulty`
-  (`Difficulty.FromName`); a missing or unknown name falls back to the lowest in the enum.
-- `settings.difficulties`, the per-trigger gate, is an array of names with no inheritance between
-  difficulties; empty or omitted enables the trigger on every difficulty, and after validation the
-  names become values for the runtime check in `api_missions_triggers.lua`.
-- Any trigger parameter, action parameter, objective field, cutscene field, or threshold (`count`,
-  `atLeast`, `atMost`) may be authored per difficulty, as in `seconds = { difficulties = { Medium = 60, Hard = 30 } }`; resolution picks the
-  exact difficulty, else the highest specified one below it, else the lowest specified one.
-- Detection is by a non-nil `difficulties` key, not by Lua type, so table parameters (`Area`,
-  `Orders`) work the same way.
-- Structural fields (`type`, `settings`, `actions`) and fields nested inside loadout entries,
-  orders, or camera keyframes do not support it; author the whole parameter per difficulty instead.
-- Difficulties tables survive validation so every difficulty's value is checked, and the loaders run
-  before the resolve, so a loader does not consume parameter values: `objectives_loader` builds each
-  objective's condition record before thresholds are known, and the resolve pass copies the resolved
-  threshold onto it (`objectives_loader.ApplyThresholds`). Thresholds are fixed once
-  the mission starts.
+- The loaders run before difficulties are resolved, so a loader does not consume parameter values.
+- A value is per-difficulty when it has a non-nil `difficulties` key, whatever its Lua type.
 
 ## Work in flight
 
-- The API is in its version zero. There are no missions that can be "broken" by changes, then.
-- Co-op is declared but not implemented (`settings.coop` and `objective.coop` are parsed and
-  validated, and the `isTriggerValid` check is commented out), so do not build on it.
-- `TODO`s in `api_missions.lua` (loader refactor after the loadouts merge) and in
-  `actions/units/move_units.lua` and `rotate_units.lua` (`CompassAngleToHeading`) mark work in
-  flight; check with the author before refactoring around them.
+- The API is in its version zero, and no released mission depends on it, so a change may break
+  compatibility.
+- Co-op is declared but not implemented, so do not build on it.
+- `TODO` comments mark work in flight. Check with the author before you refactor around one.
