@@ -173,17 +173,19 @@ describe("api_sight", function()
 			)
 		end)
 
-		it("hides the unit from every alliance but the team's", function()
+		it("hides the unit from every alliance, its own too", function()
 			sightApi.Add(3, 1000, 50, 2000, 300)
 
-			assert.are.same(
-				{ { "SetUnitLosMask", 1, 1, HIDDEN_MASK }, { "SetUnitLosMask", 1, 2, HIDDEN_MASK } },
-				callsNamed("SetUnitLosMask")
-			)
-			assert.are.same(
-				{ { "SetUnitLosState", 1, 1, HIDDEN_STATE }, { "SetUnitLosState", 1, 2, HIDDEN_STATE } },
-				callsNamed("SetUnitLosState")
-			)
+			assert.are.same({
+				{ "SetUnitLosMask", 1, 0, HIDDEN_MASK },
+				{ "SetUnitLosMask", 1, 1, HIDDEN_MASK },
+				{ "SetUnitLosMask", 1, 2, HIDDEN_MASK },
+			}, callsNamed("SetUnitLosMask"))
+			assert.are.same({
+				{ "SetUnitLosState", 1, 0, HIDDEN_STATE },
+				{ "SetUnitLosState", 1, 1, HIDDEN_STATE },
+				{ "SetUnitLosState", 1, 2, HIDDEN_STATE },
+			}, callsNamed("SetUnitLosState"))
 		end)
 
 		it("makes the unit neutral, unselectable, undrawn and out of the way", function()

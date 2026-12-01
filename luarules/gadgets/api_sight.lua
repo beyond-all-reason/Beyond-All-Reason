@@ -61,12 +61,10 @@ local function setSightRadius(unitID, radius)
 	end
 end
 
-local function hideFromOtherAlliances(unitID, allyTeamID)
-	for _, otherAllyTeamID in ipairs(Spring.GetAllyTeamList()) do
-		if otherAllyTeamID ~= allyTeamID then
-			Spring.SetUnitLosMask(unitID, otherAllyTeamID, LOS_HIDDEN_MASK)
-			Spring.SetUnitLosState(unitID, otherAllyTeamID, LOS_HIDDEN_STATE)
-		end
+local function hideFromAllAlliances(unitID)
+	for _, allyTeamID in ipairs(Spring.GetAllyTeamList()) do
+		Spring.SetUnitLosMask(unitID, allyTeamID, LOS_HIDDEN_MASK)
+		Spring.SetUnitLosState(unitID, allyTeamID, LOS_HIDDEN_STATE)
 	end
 end
 
@@ -81,7 +79,7 @@ end
 ---@param duration number?
 ---@return integer? grantID
 local function add(teamID, x, y, z, radius, duration)
-	local _, _, isDead, _, _, allyTeamID = Spring.GetTeamInfo(teamID, false)
+	local _, _, isDead = Spring.GetTeamInfo(teamID, false)
 	if isDead ~= false then
 		return nil
 	end
@@ -98,7 +96,7 @@ local function add(teamID, x, y, z, radius, duration)
 	Spring.SetUnitIconDraw(unitID, false)
 	Spring.SetUnitBlocking(unitID, false, false, false, false, false, false, false)
 	Spring.SetUnitArmored(unitID, true, 0)
-	hideFromOtherAlliances(unitID, allyTeamID)
+	hideFromAllAlliances(unitID)
 
 	local endFrame
 	if duration then
