@@ -35,7 +35,11 @@ def parse_results(path):
     rows = {}
     params = defaultdict(dict)   # (unit, w) -> piece -> (order, n, [7 floats])
     for line in open(path):
-        line = line.strip()
+        # Headless console and infolog records prefix each line with a timestamp and frame.
+        _, marker, payload = line.partition("AIMFIT ")
+        if not marker:
+            continue
+        line = marker + payload.strip()
         if line.startswith("AIMFIT ROSTER unit="):
             d = dict(kv.findall(line[len("AIMFIT ROSTER "):]))
             key = (d["unit"], int(d["w"]))
@@ -211,7 +215,10 @@ def main():
 
     if args.check:
         stale = []
-        for unit, fp in sorted(read_lua_fingerprints(args.input).items()):
+        fingerprints = read_lua_fingerprints(args.input)
+        if not fingerprints:
+            sys.exit("No unit fingerprints found in " + args.input)
+        for unit, fp in sorted(fingerprints.items()):
             now = fingerprint(args.bar, unit, files)
             if now != fp:
                 stale.append(unit)
@@ -223,6 +230,8 @@ def main():
         return
 
     rows, params = parse_results(args.input)
+    if not rows:
+        sys.exit("No AIMFIT ROSTER measurements found in " + args.input)
     selected, report = select(rows, params)
     fps = {u: fingerprint(args.bar, u, files) for u in selected}
     for u, fp in fps.items():
