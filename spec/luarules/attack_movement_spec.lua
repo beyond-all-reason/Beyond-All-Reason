@@ -141,6 +141,21 @@ describe("Lua attack movement", function()
 		controller:Initialize()
 		assert.spy(env.gadgetHandler.RemoveGadget).was_called()
 	end)
+	it("leaves missing move state and vanished targets to the engine", function()
+		load("lua")
+		local getMotion = api.GetUnitMoveTypeData
+		api.GetUnitMoveTypeData = function() end
+		assert.is_false(update(2))
+		api.GetUnitMoveTypeData = getMotion
+		local position = assert(api.GetUnitPosition)
+		api.GetUnitPosition = function(unitID, ...)
+			if unitID == 1 then
+				return position(unitID, ...)
+			end
+		end
+		assert.is_false(update(2))
+		assert.same({}, actions)
+	end)
 	it("moves towards an out-of-range target without inventing a stop", function()
 		load("lua")
 		assert.is_true(update(2))
