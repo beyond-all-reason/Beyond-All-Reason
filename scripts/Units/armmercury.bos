@@ -24,7 +24,7 @@ ExecuteRestoreAfterDelay()
     }
     turn gunl to x-axis <-11> speed <25.0>;
     turn gunr to x-axis <-11> speed <25.0>;
-    spin turret around y-axis speed <20.0>;
+    spin turret around y-axis speed <20.5>;
     firstaim = 1;
 }
 SetStunned(State)
