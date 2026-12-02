@@ -130,7 +130,15 @@ function gadget:GameFrame(frame)
 		if command ~= CMD.WAIT or tag ~= entry.tag then
 			waiting[unitID] = nil -- The player replaced or removed our wait.
 		else
-			if not retainActiveOpposingClaim(claims[entry.feature], entry.feature, entry.allyTeam, entry.direction, frame) then
+			if
+				not retainActiveOpposingClaim(
+					claims[entry.feature],
+					entry.feature,
+					entry.allyTeam,
+					entry.direction,
+					frame
+				)
+			then
 				waiting[unitID] = nil
 				Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { entry.tag }, 0)
 			end
