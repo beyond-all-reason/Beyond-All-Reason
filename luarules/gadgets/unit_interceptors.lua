@@ -61,32 +61,34 @@ function gadget:AllowWeaponInterceptTarget(interceptorUnitID, interceptorWeaponI
 		return false
 	end
 
-	local tx, ty, tz
+	local targetX, targetY, targetZ
 	if targetType == unitTargetType then -- unit
-		tx, ty, tz = spGetUnitPosition(targetID)
+		targetX, targetY, targetZ = spGetUnitPosition(targetID)
 	elseif targetType == featureTargetType then -- feature
-		tx, ty, tz = spGetFeaturePosition(targetID)
+		targetX, targetY, targetZ = spGetFeaturePosition(targetID)
 	elseif targetType == projectileTargetType then --PROJECTILE
-		tx, ty, tz = spGetProjectilePosition(targetID)
+		targetX, targetY, targetZ = spGetProjectilePosition(targetID)
 	elseif targetType == groundTargetType then -- ground
-		tx, tz = targetID[1], targetID[3]
+		targetX, targetZ = targetID[1], targetID[3]
 	end
-	---@cast tx number
-	---@cast ty number
-	---@cast tz number
+	---@cast targetX number
+	---@cast targetY number
+	---@cast targetZ number
 
 	if launchFrames then
-		local px, _, pz = spGetProjectilePosition(targetProjectileID)
+		local projectileX, _, projectileZ = spGetProjectilePosition(targetProjectileID)
 		local _, _, _, speed = spGetProjectileVelocity(targetProjectileID)
-		local framesToTarget = math_sqrt((px - tx) * (px - tx) + (pz - tz) * (pz - tz)) / speed
+		local dx, dz = projectileX - targetX, projectileZ - targetZ
+		local framesToTarget = math_sqrt(dx * dx + dz * dz) / speed
 		sweepFramesToTarget[targetProjectileID] = framesToTarget
 		if framesToTarget > launchFrames then
 			return false
 		end
 	end
 
-	local ox, _, oz = spGetUnitPosition(interceptorUnitID) ---@as number, number, number
-	return (ox - tx) * (ox - tx) + (oz - tz) * (oz - tz) < interceptorUnitDefWeapCovSqr[hash]
+	local interceptorX, _, interceptorZ = spGetUnitPosition(interceptorUnitID) ---@as number, number, number
+	local dx, dz = interceptorX - targetX, interceptorZ - targetZ
+	return dx * dx + dz * dz < interceptorUnitDefWeapCovSqr[hash]
 end
 
 function gadget:Initialize()
