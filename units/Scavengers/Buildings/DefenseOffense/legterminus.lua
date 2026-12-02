@@ -213,7 +213,6 @@ return {
 				accuracy = 50,
 				areaofeffect = 160,
 				avoidfeature = false,
-				avoidneutral = true,
 				cegtag = "starfire_arty",
 				craterboost = 0,
 				cratermult = 0,
