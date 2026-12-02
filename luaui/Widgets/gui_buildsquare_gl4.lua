@@ -203,6 +203,7 @@ local statusCheckTargetPhase = 0
 local orderedPreviewCaches = {}
 local pregameStatuses = {}
 local snapStatuses = {}
+---@type BuildOrderSpec[]
 local pregameCancelledBuilds = {}
 local extractorSnapCache = { snapDrawFrame = -1 }
 
@@ -464,6 +465,8 @@ local function getEffectiveExtendedCells()
 	return effectiveExtendedCells, buildSquareGameFrame, statusCheckPeriod, drawSquareCount, simplifiedFootprintMode
 end
 
+---@return integer status
+---@return integer objectStatus
 local function getPredictedCellStatus(unitDef, worldX, worldZ, buildHeight)
 	if worldX < 0 or worldZ < 0 or worldX >= MAP_SIZE_X or worldZ >= MAP_SIZE_Z then
 		return STATUS_BLOCKED, STATUS_OPEN
@@ -1427,7 +1430,7 @@ function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 		return
 	end
 	local snapX, snapZ, snapCellStatuses = getExtractorSnapPlacement(unitDefID, facing, footprint)
-	if snapX then
+	if snapX and snapZ and snapCellStatuses then
 		x, z, statuses = snapX, snapZ, snapCellStatuses
 	end
 	local footprintCellCount = footprint.cellCount

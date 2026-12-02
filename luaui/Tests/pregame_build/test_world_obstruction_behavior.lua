@@ -94,12 +94,13 @@ function test()
 		local builderID = createBuilder(bx - 96, by, bz)
 		assert(builderID, "building under construction: failed to create builder")
 		assertEqual(queueBuild(builderID, { solarID, bx, by, bz, 0 }), 1, "initial active build command")
+		---@type UnitID?
 		local nanoframeID
 		Test.waitUntil(function()
 			nanoframeID = findUnit(solarID, bx, bz, 32, builderID)
 			return nanoframeID ~= nil
 		end, 150)
-		local _, _, _, _, buildProgress = Spring.GetUnitHealth(nanoframeID)
+		local _, _, _, _, buildProgress = Spring.GetUnitHealth(assert(nanoframeID, "builder did not create a nanoframe"))
 		assert(buildProgress and buildProgress < 1, "expected an active solar nanoframe")
 		assertEqual(
 			queueBuild(builderID, placementCase.build),

@@ -87,6 +87,7 @@ local MAX_DRAG_BUILD_COUNT = 200
 -- commander could build over itself. That case no longer reproduces: at game start
 -- the commander walks out of the footprint before executing the queued build.
 local ALLOW_BUILD_QUEUE_OVER_COMMANDER = true
+---@type fun(build: number[], x: number, y: number, z: number): boolean
 local DoesBuildClashWithCommander
 
 local function buildFacingHandler(command, line, args)
@@ -142,6 +143,7 @@ local function handleBuildMenu(shift)
 end
 
 local FORCE_SHOW_REASON = "gui_pregame_build"
+---@type fun(proposed: number[], queued: number[]): boolean, boolean
 local DoBuildingsClash
 
 local function setPreGamestartDefID(uDefID)
