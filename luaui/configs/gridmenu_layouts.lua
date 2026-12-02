@@ -2482,8 +2482,6 @@ local unitGrids = {
 		{
 			{ "legfrad", "legarad", "legfdrag" }, -- fl radar, adv radar, shark's teeth
 			{}, --
-			{ "legfrad", "legarad", "legfdrag" }, -- fl radar, adv radar, shark's teeth
-			{}, --
 			{ "corfmine3" }, -- naval mine
 		},
 		{
