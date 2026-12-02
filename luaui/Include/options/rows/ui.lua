@@ -387,22 +387,6 @@ return function(model)
 			end,
 		},
 		{
-			id = "pip_iconscale",
-			parent = "minimappip",
-			group = "ui",
-			category = types.dev,
-			name = BAR.I18N("ui.settings.option.pip_iconscale"),
-			type = "slider",
-			min = 0.5,
-			max = 2,
-			step = 0.05,
-			value = Spring.GetConfigFloat("PipIconScale", 1),
-			description = BAR.I18N("ui.settings.option.pip_iconscale_descr"),
-			onchange = function(option, value)
-				Spring.SetConfigFloat("PipIconScale", value)
-			end,
-		},
-		{
 			id = "pip_history",
 			parent = "minimappip",
 			group = "ui",
