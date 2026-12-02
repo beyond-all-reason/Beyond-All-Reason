@@ -37,7 +37,7 @@ local function workerStillActive(unitID, lastFrame, featureID, allyTeam, directi
 		and activeWorker(unitID, featureID, direction)
 end
 
-local function hasOpposingWorker(byAlly, featureID, allyTeam, direction, frame)
+local function retainActiveOpposingClaim(byAlly, featureID, allyTeam, direction, frame)
 	local claim = byAlly and byAlly[allyTeam]
 	if not claim or claim.direction == direction then
 		return false
@@ -83,7 +83,7 @@ function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, feature
 	end
 	local direction = part > 0 and 1 or -1
 	local byAlly = claims[featureID]
-	if hasOpposingWorker(byAlly, featureID, allyTeam, direction, frame) then
+	if retainActiveOpposingClaim(byAlly, featureID, allyTeam, direction, frame) then
 		pauseWorker(builderID, featureID, allyTeam, direction)
 		return false
 	end
@@ -119,7 +119,7 @@ function gadget:GameFrame(frame)
 			if direction and target and target >= Game.maxUnits and (p2 == nil or p5 ~= nil) then
 				local featureID = target - Game.maxUnits
 				local allyTeam = Spring.GetUnitAllyTeam(unitID)
-				if hasOpposingWorker(claims[featureID], featureID, allyTeam, direction, frame) then
+				if retainActiveOpposingClaim(claims[featureID], featureID, allyTeam, direction, frame) then
 					pauseWorker(unitID, featureID, allyTeam, direction)
 				end
 			end
@@ -130,7 +130,7 @@ function gadget:GameFrame(frame)
 		if command ~= CMD.WAIT or tag ~= entry.tag then
 			waiting[unitID] = nil -- The player replaced or removed our wait.
 		else
-			if not hasOpposingWorker(claims[entry.feature], entry.feature, entry.allyTeam, entry.direction, frame) then
+			if not retainActiveOpposingClaim(claims[entry.feature], entry.feature, entry.allyTeam, entry.direction, frame) then
 				waiting[unitID] = nil
 				Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { entry.tag }, 0)
 			end
