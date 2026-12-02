@@ -256,7 +256,10 @@ function widget:UnitDestroyed(unitID)
 end
 
 function widget:WantsUnitCommandBatch()
-	return not enabled or CurrentGameFrame == UsedFrame or commandSoundCount <= 1
+	-- A batch skips UnitCommand for every receiver, including allied unit audio.
+	return not hasSound
+		or ((gameFrame == usedFrame or commandSoundCount <= 1)
+			and gameFrame < allyCommandUnitDelayLastFrame + allyCommandUnitDelayFrames)
 end
 
 function widget:UnitCommandBatch() end
