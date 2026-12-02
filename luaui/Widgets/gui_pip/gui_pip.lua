@@ -24365,9 +24365,12 @@ function widget:UnitCommandBatch(unitID, unitDefID, unitTeam, commands, playerID
 			local command = decoded[i]
 			if not command then
 				-- LogCommand only reads shift; live command FX do not read options.
-				command = { params = { commands:GetTarget(i) }, options = {
-					shift = math.floor(commands:GetOptions(i) / CMD.OPT_SHIFT) % 2 == 1,
-				} }
+				command = {
+					params = { commands:GetTarget(i) },
+					options = {
+						shift = math.floor(commands:GetOptions(i) / CMD.OPT_SHIFT) % 2 == 1,
+					},
+				}
 				decoded[i] = command
 			end
 			self:UnitCommand(unitID, unitDefID, unitTeam, CMD.ATTACK, command.params, command.options)

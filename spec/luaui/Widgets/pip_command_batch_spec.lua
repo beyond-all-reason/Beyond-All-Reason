@@ -7,55 +7,52 @@ local handlers = assert(src:match("(function widget:UnitCommand%(.-)\n%-%- Track
 local history = assert(src:match("(function miscState.hist.LogCommand%(.-)\n%-%- Effect builders"))
 local function setup()
 	local records = {}
-	local env = setmetatable(
-		{
-			widget = {},
-			CMD = { ATTACK = 20, OPT_SHIFT = 32, SELFD = 65, STOP = 0 },
-			Game = { maxUnits = 32000 },
-			config = { historyCommands = true, commandFXIgnoreNewUnits = true, drawCommandFX = true },
-			wallClockTime = 10,
-			gameTime = 10,
-			gaiaTeamID = 9,
-			uiState = {},
-			cameraState = { mySpecState = false },
-			interactionState = {},
-			state = {},
-			teamAllyTeamCache = {},
-			selfDUnits = {},
-			cmdQueueCache = { waypoints = {} },
-			commandFX = { newUnits = {}, lastTarget = {}, count = 0, MAX = 3, list = {} },
-			cmdColors = { [20] = { 1, 0, 0 } },
-			miscState = { hist = { cmdKind = { [20] = 2 }, frame = 100 } },
-			Spring = {
-				GetTeamAllyTeamID = function(team)
-					return team
-				end,
-				GetGameFrame = function()
-					return 100
-				end,
-				GetLocalAllyTeamID = function()
-					return 0
-				end,
-			},
-			spFunc = {
-				GetTeamAllyTeamID = function(team)
-					return team
-				end,
-				GetTeamInfo = function(team)
-					return nil, nil, nil, nil, nil, team
-				end,
-				GetUnitPosition = function(id)
-					if id ~= 404 then
-						return id * 10, 20, id * 5
-					end
-				end,
-				GetFeaturePosition = function(id)
-					return id * 20, 0, id * 30
-				end,
-			},
+	local env = setmetatable({
+		widget = {},
+		CMD = { ATTACK = 20, OPT_SHIFT = 32, SELFD = 65, STOP = 0 },
+		Game = { maxUnits = 32000 },
+		config = { historyCommands = true, commandFXIgnoreNewUnits = true, drawCommandFX = true },
+		wallClockTime = 10,
+		gameTime = 10,
+		gaiaTeamID = 9,
+		uiState = {},
+		cameraState = { mySpecState = false },
+		interactionState = {},
+		state = {},
+		teamAllyTeamCache = {},
+		selfDUnits = {},
+		cmdQueueCache = { waypoints = {} },
+		commandFX = { newUnits = {}, lastTarget = {}, count = 0, MAX = 3, list = {} },
+		cmdColors = { [20] = { 1, 0, 0 } },
+		miscState = { hist = { cmdKind = { [20] = 2 }, frame = 100 } },
+		Spring = {
+			GetTeamAllyTeamID = function(team)
+				return team
+			end,
+			GetGameFrame = function()
+				return 100
+			end,
+			GetLocalAllyTeamID = function()
+				return 0
+			end,
 		},
-		{ __index = _G }
-	)
+		spFunc = {
+			GetTeamAllyTeamID = function(team)
+				return team
+			end,
+			GetTeamInfo = function(team)
+				return nil, nil, nil, nil, nil, team
+			end,
+			GetUnitPosition = function(id)
+				if id ~= 404 then
+					return id * 10, 20, id * 5
+				end
+			end,
+			GetFeaturePosition = function(id)
+				return id * 20, 0, id * 30
+			end,
+		},
+	}, { __index = _G })
 	env.miscState.hist.Feeds = function()
 		return {
 			OnCommand = function(_, ...)
