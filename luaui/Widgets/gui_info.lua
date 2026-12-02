@@ -239,8 +239,10 @@ local function refreshUnitInfo()
 		if
 			unitDef.name == "armdl"
 			or unitDef.name == "cordl"
+			or unitDef.name == "legctl"
 			or unitDef.name == "armlance"
 			or unitDef.name == "cortitan"
+			or unitDef.name == "legatorpbomber"
 			or (unitDef.minWaterDepth > 0 or unitDef.modCategories.ship)
 		then
 			if
@@ -435,7 +437,14 @@ local function refreshUnitInfo()
 				unitDefInfo[unitDefID].shieldRechargeRate = weaponDef.shieldPowerRegen
 				unitDefInfo[unitDefID].shieldRechargeCost = weaponDef.shieldPowerRegenEnergy
 			else
-				if unitDef.customParams.weapons_smart_select and (weaponDef.customParams.smart_priority or weaponDef.customParams.smart_backup or weaponDef.customParams.smart_trajectory_checker) then
+				if
+					unitDef.customParams.weapons_smart_select
+					and (
+						weaponDef.customParams.smart_priority
+						or weaponDef.customParams.smart_backup
+						or weaponDef.customParams.smart_trajectory_checker
+					)
+				then
 					unitExempt = true -- NB: I hate this thing
 					if weaponDef.customParams.smart_priority then
 						addDPS(calculateWeaponDPS(weaponDef, weaponDef.damages[0]))
@@ -777,6 +786,7 @@ end
 function widget:ViewResize()
 	tracy.ZoneBeginN("W:Info:ViewResize")
 	ViewResizeUpdate = true
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 
 	vsx, vsy = Spring.GetViewGeometry()
 
@@ -2764,26 +2774,14 @@ function widget:MouseRelease(x, y, button)
 						local x, y, z = Spring.GetUnitPosition(displayUnitID)
 						local alt, ctrl, meta, shift = spGetModKeyState()
 						if shift then
-							local cmdQueue = Spring.GetUnitCommands(displayUnitID, 35) or {}
-							if cmdQueue[1] then
-								if
-									cmdQueue[#cmdQueue]
-									and cmdQueue[#cmdQueue].id == CMD.MOVE
-									and cmdQueue[#cmdQueue].params[3]
-								then
-									x, z = cmdQueue[#cmdQueue].params[1], cmdQueue[#cmdQueue].params[3]
+							local commandCount = Spring.GetUnitCommandCount(displayUnitID)
+							if commandCount > 0 then
+								local cmdID, _, cmdTag, moveX, _, moveZ =
+									Spring.GetUnitCurrentCommand(displayUnitID, commandCount)
+								if cmdID == CMD.MOVE and moveZ then
+									x, z = moveX, moveZ
 									-- remove the last move command (to replace it with the unload cmd after)
-									Spring.GiveOrderToUnit(displayUnitID, CMD.STOP, emptyTable, 0)
-									for c = 1, #cmdQueue do
-										if c < #cmdQueue then
-											Spring.GiveOrderToUnit(
-												displayUnitID,
-												cmdQueue[c].id,
-												cmdQueue[c].params,
-												shiftTable
-											)
-										end
-									end
+									Spring.GiveOrderToUnit(displayUnitID, CMD.REMOVE, cmdTag)
 								end
 							end
 						end
@@ -2815,7 +2813,7 @@ function widget:DrawScreen()
 		tracy.ZoneBeginN("W:Info:DrawScreen:CreateBackgroundTexture")
 		infoBgTex = gl.CreateTexture(math_floor(width * vsx), math_floor(height * vsy), {
 			target = GL.TEXTURE_2D,
-			format = GL.RGBA,
+			format = GL.RGBA8,
 			fbo = true,
 		})
 		gl.R2tHelper.RenderToTexture(infoBgTex, function()
@@ -2827,9 +2825,10 @@ function widget:DrawScreen()
 	end
 	if not infoTex then
 		tracy.ZoneBeginN("W:Info:DrawScreen:CreateInfoTexture")
-		infoTex = gl.CreateTexture(math_floor(width * vsx) * 2, math_floor(height * vsy) * 2, {
+		local ss = WG.FlowUI.supersample or 2
+		infoTex = gl.CreateTexture(math_floor(width * vsx) * ss, math_floor(height * vsy) * ss, {
 			target = GL.TEXTURE_2D,
-			format = GL.RGBA,
+			format = GL.RGBA8,
 			fbo = true,
 		})
 		tracy.ZoneEnd()
@@ -3286,8 +3285,12 @@ end
 function widget:SelectionChanged(sel)
 	tracy.ZoneBeginN("W:Info:SelectionChanged")
 	local newSelectedUnitsCount = spGetSelectedUnitsCount()
-	if SelectedUnitsCount ~= 0 and newSelectedUnitsCount == 0 then
+	if (SelectedUnitsCount == 0) ~= (newSelectedUnitsCount == 0) then
+		-- units picked from none, or all let go: this frame, not at the next check
+		sec = 1
 		doUpdate = true
+	end
+	if SelectedUnitsCount ~= 0 and newSelectedUnitsCount == 0 then
 		SelectedUnitsCount = 0
 		-- Clear existing table instead of creating new one
 		for i = #selectedUnits, 1, -1 do

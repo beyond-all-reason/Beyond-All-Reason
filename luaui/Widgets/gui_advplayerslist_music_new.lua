@@ -867,7 +867,7 @@ local function refreshUiDrawing()
 		if not uiBgTex then
 			uiBgTex = gl.CreateTexture(mathFloor(right - left), mathFloor(top - bottom), {
 				target = GL.TEXTURE_2D,
-				format = GL.RGBA,
+				format = GL.RGBA8,
 				fbo = true,
 			})
 			gl.R2tHelper.RenderInRect(uiBgTex, left, bottom, right, top, drawBackground, true)
@@ -875,7 +875,7 @@ local function refreshUiDrawing()
 		if not uiTex then
 			uiTex = gl.CreateTexture(mathFloor(right - left), mathFloor(top - bottom), { --*(vsy<1400 and 2 or 1)
 				target = GL.TEXTURE_2D,
-				format = GL.RGBA,
+				format = GL.RGBA8,
 				fbo = true,
 			})
 		end
@@ -1113,6 +1113,7 @@ end
 
 function widget:ViewResize(newX, newY)
 	vsx, vsy = spGetViewGeometry()
+	ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 
 	font = WG.fonts.getFont()
 
@@ -1316,6 +1317,17 @@ function widget:Update(dt)
 	end
 end
 
+-- the master volume set elsewhere (the options, the volume keys); not what "mute when offscreen" turns it down to
+function widget:SettingChanged(key, value)
+	if key == "snd_volmaster" and volume ~= value then
+		local options = WG.options
+		if not (options and options.masterVolumeMuted and options.masterVolumeMuted()) then
+			volume = value
+			updateDrawing = true
+		end
+	end
+end
+
 local prevShowTrackname = false
 function widget:DrawScreen()
 	if not showGUI then
@@ -1330,11 +1342,6 @@ function widget:DrawScreen()
 		mouseover = false
 	else
 		if math_isInRect(mx, my, left, bottom, right, top) then
-			local curVolume = spGetConfigInt("snd_volmaster", 80)
-			if volume ~= curVolume then
-				volume = curVolume
-				updateDrawing = true
-			end
 			mouseover = true
 		end
 	end

@@ -51,12 +51,16 @@ local spGetMouseState = Spring.GetMouseState
 local spGetUnitCommandCount = Spring.GetUnitCommandCount
 local spGetFactoryCommandCount = Spring.GetFactoryCommandCount
 local myTeamID = Spring.GetLocalTeamID()
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetCameraPosition = Spring.GetCameraPosition
+local spTraceScreenRay = Spring.TraceScreenRay
 
 local floor = mathFloor
 local ceil = math.ceil
 local min = math.min
 local max = mathMax
 local math_isInRect = math.isInRect
+local math_distance2dSquared = math.distance2dSquared
 
 local GL_SRC_ALPHA = GL.SRC_ALPHA
 local GL_ONE = GL.ONE
@@ -83,7 +87,9 @@ local doUpdate = true
 
 local iconButtons = {}
 local existingIcons = {}
-local clicks = {}
+local cycleOriginX, cycleOriginZ -- kept for clicks that move the camera
+local lastSelectedUnitID
+local visitedUnits = {} ---@type table<UnitDefID, table<UnitID, true?>>
 local unitList = {}
 
 local idleList = {}
@@ -484,13 +490,20 @@ local function updateList(force)
 			end
 		end
 		local prevBackgroundX2 = backgroundRect and backgroundRect[3] or 0
+		local prevBackgroundHeight = backgroundRect and backgroundRect[4] - backgroundRect[2] or 0
 		backgroundRect = {
 			floor(posX * vsx),
 			floor(posY * vsy),
 			floor(posX * vsx) + usedWidth,
 			floor(posY * vsy) + usedHeight,
 		}
-		if backgroundRect and backgroundRect[3] ~= prevBackgroundX2 then
+		-- the textures are as high as the bar
+		local heightChanged = usedHeight ~= prevBackgroundHeight
+		if heightChanged and uiTex then
+			gl.DeleteTexture(uiTex)
+			uiTex = nil
+		end
+		if backgroundRect[3] ~= prevBackgroundX2 or heightChanged then
 			if uiBgTex then
 				gl.DeleteTexture(uiBgTex)
 				uiBgTex = nil
@@ -501,7 +514,7 @@ local function updateList(force)
 		if not uiBgTex then
 			uiBgTex = gl.CreateTexture(mathFloor(uiTexWidth), mathFloor(backgroundRect[4] - backgroundRect[2]), {
 				target = GL.TEXTURE_2D,
-				format = GL.RGBA,
+				format = GL.RGBA8,
 				fbo = true,
 			})
 			gl.R2tHelper.RenderInRect(
@@ -517,7 +530,7 @@ local function updateList(force)
 		if not uiTex then
 			uiTex = gl.CreateTexture(mathFloor(uiTexWidth) * 2, mathFloor(backgroundRect[4] - backgroundRect[2]) * 2, {
 				target = GL.TEXTURE_2D,
-				format = GL.RGBA,
+				format = GL.RGBA8,
 				fbo = true,
 			})
 		end
@@ -530,6 +543,50 @@ local function updateList(force)
 			drawContent,
 			true
 		)
+	end
+end
+
+local getNextIdleUnit ---@type fun(unitDefID:UnitDefID, button:integer):UnitID?
+do
+	local function getViewCenter()
+		local _, position = spTraceScreenRay(floor(vsx * 0.5), floor(vsy * 0.5), true)
+		if position then
+			return position[1], position[3]
+		end
+		local cameraX, _, cameraZ = spGetCameraPosition()
+		return cameraX, cameraZ
+	end
+
+	local function getNearestUnvisitedUnit(unitDefID)
+		local units, visited = idleList[unitDefID], visitedUnits[unitDefID]
+		local nearestUnitID, nearestDistance
+		for i = 1, #units do
+			local unitID = units[i]
+			local unitX, _, unitZ = spGetUnitPosition(unitID)
+			if unitX and not visited[unitID] then
+				local distance = math_distance2dSquared(unitX, unitZ, cycleOriginX, cycleOriginZ)
+				if not nearestDistance or distance < nearestDistance then
+					nearestUnitID, nearestDistance = unitID, distance
+				end
+			end
+		end
+		return nearestUnitID
+	end
+
+	getNextIdleUnit = function(unitDefID, button)
+		if button == 1 or not cycleOriginX then
+			cycleOriginX, cycleOriginZ = getViewCenter()
+		end
+		visitedUnits[unitDefID] = visitedUnits[unitDefID] or {}
+		local unitID = getNearestUnvisitedUnit(unitDefID)
+		if not unitID then
+			visitedUnits[unitDefID] = {}
+			unitID = getNearestUnvisitedUnit(unitDefID)
+		end
+		if unitID then
+			visitedUnits[unitDefID][unitID] = true
+		end
+		return unitID
 	end
 end
 
@@ -577,8 +634,13 @@ local function checkUnitGroupsPos(isViewresize)
 end
 
 local doCheckUnitGroupsPos = false
-function widget:ViewResize()
+function widget:ViewResize(viewSizeX)
 	vsx, vsy = spGetViewGeometry()
+	-- the widget handler's (a new view size or interface setting), not the one following the menus every frame
+	if viewSizeX then
+		uiScale = Spring.GetConfigFloat("ui_scale", 1)
+		doUpdateForce = true
+	end
 	height = setHeight * uiScale
 
 	local outlineMult = math.clamp(1 / (vsy / 1400), 1, 1.5)
@@ -859,16 +921,8 @@ function widget:MousePress(x, y, button)
 						if shift then
 							units = idleList[unitDefID]
 						else
-							local num = 1
-							if #idleList[unitDefID] > 1 then
-								if clicks[unitDefID] then
-									clicks[unitDefID] = clicks[unitDefID] + 1
-								else
-									clicks[unitDefID] = 1
-								end
-								num = clicks[unitDefID] % #idleList[unitDefID] + 1
-							end
-							units = { idleList[unitDefID][num] }
+							lastSelectedUnitID = getNextIdleUnit(unitDefID, button)
+							units = { lastSelectedUnitID }
 						end
 						Spring.SelectUnitArray(units)
 					end
@@ -888,6 +942,11 @@ end
 
 function widget:SelectionChanged(sel)
 	selectedUnits = sel or {}
+	if #selectedUnits ~= 1 or selectedUnits[1] ~= lastSelectedUnitID then
+		visitedUnits = {}
+		lastSelectedUnitID = nil
+		cycleOriginX, cycleOriginZ = nil, nil
+	end
 end
 
 function widget:GetConfigData()
