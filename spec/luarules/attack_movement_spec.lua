@@ -144,31 +144,31 @@ describe("Lua attack movement", function()
 	it("moves towards an out-of-range target without inventing a stop", function()
 		load("lua")
 		assert.is_true(update(2))
-		assert.equals("move", actions[1].kind)
-		assert.equals(target.z, actions[1].z)
+		assert.equals("move", assert(actions[1], "expected recorded movement action").kind)
+		assert.equals(target.z, assert(actions[1], "expected recorded movement action").z)
 		assert.equals(1, #actions)
 	end)
 	it("keeps the strafe side until path failure, then changes side", function()
 		load("lua")
 		target.z = 180
 		update(2)
-		local first = actions[1].x
+		local first = assert(actions[1], "expected recorded movement action").x
 		motion.strafeLeft = false -- native copy is no longer the controller's state
 		update(2)
-		assert.equals(first, actions[2].x)
+		assert.equals(first, assert(actions[2], "expected recorded movement action").x)
 		motion.progressState = "failed"
 		update(2)
-		assert.equals(-first, actions[3].x)
+		assert.equals(-first, assert(actions[3], "expected recorded movement action").x)
 	end)
 	it("does not retain strafe memory when a destroyed unit ID is reused", function()
 		load("lua")
 		target.z = 180
 		update(2)
-		local first = actions[1].x
+		local first = assert(actions[1], "expected recorded movement action").x
 		controller:UnitDestroyed(1)
 		motion.strafeLeft = false
 		update(2)
-		assert.equals(-first, actions[2].x)
+		assert.equals(-first, assert(actions[2], "expected recorded movement action").x)
 	end)
 	it("holds and turns for a forward-only weapon inside engagement range", function()
 		load("lua")
@@ -204,7 +204,7 @@ describe("Lua attack movement", function()
 		load("lua")
 		target.perceivedZ = 620
 		update(2)
-		assert.equals(620, actions[1].z)
+		assert.equals(620, assert(actions[1], "expected recorded movement action").z)
 	end)
 	it("passes the explicit object target and internal-order flag to the query", function()
 		load("lua")
