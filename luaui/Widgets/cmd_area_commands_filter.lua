@@ -485,7 +485,13 @@ local allowedCommands = {
 	[CMD.CAPTURE] = commandConfig({ UNIT }, ENEMY_UNITS, canCapture),
 	-- Set Target does not move the unit, so its split has no distance to shorten:
 	[GameCMD.UNIT_SET_TARGET] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, targetListHandler, splitRoundRobin),
-	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, targetListHandler, splitRoundRobin),
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = commandConfig(
+		{ UNIT },
+		ENEMY_UNITS,
+		canSetTarget,
+		targetListHandler,
+		splitRoundRobin
+	),
 	[CMD.GUARD] = commandConfig({ UNIT }, ALLY_UNITS, canGuard),
 	[CMD.REPAIR] = commandConfig({ UNIT }, ALLY_UNITS, canRepair),
 	[CMD.RECLAIM] = commandConfig({ UNIT, FEATURE }, ALL_UNITS, canReclaim),
