@@ -1,3 +1,7 @@
+# December
+- [Zombies]
+  - Mobile builders (constructors, resurrection bots, commanders and any other unit with build power) rise in packs a quarter of the normal size, rounded up.
+
 # November
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.
