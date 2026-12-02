@@ -1,7 +1,9 @@
 ---@diagnostic disable: undefined-field, redundant-parameter
 
 describe("cloak delay after firing", function()
-	local gadget, watches, env
+	---@type table<string, function>
+	local gadget
+	local watches, env
 
 	local function loadGadget(hasShotAPI)
 		watches = {}
