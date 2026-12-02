@@ -119,7 +119,7 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:GameFrame(n)
 		if n % 15 == 1 then
 			for teamID, _ in pairs(selfdCheckTeamUnits) do
-				if not isLastAliveNonGaiaAllyTeam(teamID) then
+				if Spring.GetTeamUnitCount(teamID) > 1 and not isLastAliveNonGaiaAllyTeam(teamID) then
 					local units = spGetTeamUnits(teamID)
 					local unitCount = #units
 					local triggerResignAmount = math.ceil(unitCount * thresholdPercentage)
@@ -135,7 +135,7 @@ if gadgetHandler:IsSyncedCode() then
 						end
 						if skippedUnitCount > skipResignAmount then
 							break
-						elseif unitCount > 1 and selfdUnitCount >= triggerResignAmount then
+						elseif selfdUnitCount >= triggerResignAmount then
 							local LuaAI = Spring.GetTeamLuaAI(teamID)
 							if not LuaAI or not (string.find(LuaAI, "Scavengers") or string.find(LuaAI, "Raptors")) then
 								handleMassSelfD(teamID, unitCount, selfdUnitCount)
