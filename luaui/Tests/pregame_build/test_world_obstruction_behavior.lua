@@ -100,7 +100,8 @@ function test()
 			nanoframeID = findUnit(solarID, bx, bz, 32, builderID)
 			return nanoframeID ~= nil
 		end, 150)
-		local _, _, _, _, buildProgress = Spring.GetUnitHealth(assert(nanoframeID, "builder did not create a nanoframe"))
+		local _, _, _, _, buildProgress =
+			Spring.GetUnitHealth(assert(nanoframeID, "builder did not create a nanoframe"))
 		assert(buildProgress and buildProgress < 1, "expected an active solar nanoframe")
 		assertEqual(
 			queueBuild(builderID, placementCase.build),
