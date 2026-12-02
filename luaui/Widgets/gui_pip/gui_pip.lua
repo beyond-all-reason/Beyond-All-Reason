@@ -287,8 +287,7 @@ config = {
 	showSpectatorPings = true, -- Show map pings from spectators on PIPs
 	showMapDrawings = Spring.GetConfigInt("PipShowMapDrawings", 1) == 1, -- Show non-spectator map drawing lines on PIPs
 	mapDrawingDuration = math.max(0.1, Spring.GetConfigFloat("PipMapDrawingDuration", 15)), -- Seconds before map drawing lines disappear
-	iconScale = Spring.GetConfigFloat("PipIconScale", 1), -- Icon size multiplier on top of the minimap and UI icon scales
-	iconScaleUIShare = 0.5, -- How much of the UI icon scale (UnitIconScaleUI) PIP icons follow: 0.5 = slider 2 gives 1.5x
+	iconScaleUIShare = 0.25, -- How much of the UI icon scale (UnitIconScaleUI) PIP icons follow: 0.25 = slider 2 gives 1.25x
 	showViewRectangleOnMinimap = false, -- Show the PIP view rectangle on the engine minimap
 	showViewRectangleInWorld = false, -- Show the PIP view rectangle as an outline in the 3D world
 	engineMinimapFallback = true, -- Use engine minimap when fully zoomed out (performance fallback)
@@ -1902,9 +1901,9 @@ function gl4Icons.QueueUnitpicWarm(defID)
 end
 
 -- Icon scale on top of MinimapIconScale: part of the in-world icon scale (UnitIconScaleUI, the
--- "Icon scale" setting; config.iconScaleUIShare of its distance from 1) times the PIP's own
--- config.iconScale. Config reads cached (TTL 1s): several per-render paths need them and
--- Spring.GetConfigFloat is an engine call. Sites that WRITE the config reset the expiry.
+-- "Icon scale" setting; config.iconScaleUIShare of its distance from 1). Config reads cached
+-- (TTL 1s): several per-render paths need them and Spring.GetConfigFloat is an engine call.
+-- Lua writes reset the expiry (SettingChanged); the TTL catches console and engine writes.
 function gl4Icons.GetIconScale()
 	local nowClock = os.clock()
 	if nowClock >= (gl4Icons.iconScaleExpiry or 0) then
@@ -1912,7 +1911,7 @@ function gl4Icons.GetIconScale()
 		gl4Icons.minimapIconScaleCached = Spring.GetConfigFloat("MinimapIconScale", 3.5)
 		gl4Icons.iconScaleExpiry = nowClock + 1.0
 	end
-	return (1 + (gl4Icons.iconScaleUICached - 1) * config.iconScaleUIShare) * config.iconScale
+	return 1 + (gl4Icons.iconScaleUICached - 1) * config.iconScaleUIShare
 end
 
 function gl4Icons.GetIconBaseSize()
@@ -10401,14 +10400,6 @@ function widget:Initialize()
 	pipApi.getMapDrawingDuration = function()
 		return config.mapDrawingDuration
 	end
-	pipApi.getIconScale = function()
-		return config.iconScale
-	end
-	pipApi.setIconScale = function(value)
-		config.iconScale = tonumber(value) or 1
-		pipR2T.contentNeedsUpdate = true
-		pipR2T.unitsNeedsUpdate = true
-	end
 	pipApi.setMapDrawingDuration = function(value)
 		config.mapDrawingDuration = math.max(0.1, tonumber(value) or 12)
 		miscState.mapLinesDirty = true
@@ -10472,9 +10463,12 @@ function widget:SettingChanged(key, value)
 			pipApi.setShowMapDrawings(value == 1)
 		elseif key == "PipMapDrawingDuration" then
 			pipApi.setMapDrawingDuration(value)
-		elseif key == "PipIconScale" then
-			pipApi.setIconScale(value)
 		end
+	end
+	if key == "MinimapIconScale" or key == "UnitIconScaleUI" then
+		gl4Icons.iconScaleExpiry = 0 -- re-read now instead of within the cache's second
+		pipR2T.contentNeedsUpdate = true
+		pipR2T.unitsNeedsUpdate = true
 	end
 	if not isMinimapMode then
 		return
