@@ -1226,9 +1226,9 @@ return function(model)
 			name = BAR.I18N("ui.settings.option.uniticondistance"),
 			type = "slider",
 			min = 1,
-			max = 12000,
+			max = 10000,
 			step = 50,
-			value = tonumber(Spring.GetConfigInt("UnitIconFadeVanish", 2700) or 1),
+			value = tonumber(Spring.GetConfigInt("UnitIconFadeVanish", 3300) or 1),
 			description = BAR.I18N("ui.settings.option.uniticondistance_descr"),
 			onchange = function(option, value)
 				Spring.SendCommands("iconfadestart " .. value)
