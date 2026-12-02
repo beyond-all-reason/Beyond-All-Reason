@@ -3,7 +3,7 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "Self-D Resign Analytics Bridge",
-		desc = "Receives mass self-D events from LuaRules and forwards them to analytics.",
+		desc = "Receives mass self-D warn/allow events from LuaRules and forwards them to analytics.",
 		author = "Rysica",
 		date = "2026-07-17",
 		license = "GNU GPL, v2 or later",
