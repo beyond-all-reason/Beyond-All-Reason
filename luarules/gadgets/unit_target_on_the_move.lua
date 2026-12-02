@@ -22,12 +22,13 @@ if gadgetHandler:IsSyncedCode() then
 	local targetListLengthMax = 128
 	local unseenGraceTime = 1.5
 
+	local isUnitDead = table.ensureTable(GG, "IsUnitDead")
+
 	local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
 	local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 	local spSetUnitTarget = Spring.SetUnitTarget
 	local spValidUnitID = Spring.ValidUnitID
 	local spGetUnitDefID = Spring.GetUnitDefID
-	local isUnitDead = table.ensureTable(GG, "IsUnitDead")
 	local crashing = table.ensureTable(GG, "Crashing")
 	local spGetUnitLosState = Spring.GetUnitLosState
 	local spGetUnitTeam = Spring.GetUnitTeam

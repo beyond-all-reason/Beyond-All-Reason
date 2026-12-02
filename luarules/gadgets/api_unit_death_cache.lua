@@ -3,10 +3,10 @@ local gadget = gadget ---@type Gadget
 function gadget:GetInfo()
 	return {
 		name = "Unit Death Cache",
-		desc = "Share dead-or-invalid unit checks between synced gadgets",
+		desc = "Cache Spring.GetUnitIsDead(unitID) ~= false for full-read synced gadgets",
 		author = "eun-ice",
 		license = "GNU GPL, v2 or later",
-		layer = -2000000000, -- Update membership before consumers handle lifecycle events.
+		layer = -1000000, -- Update membership before consumers handle lifecycle events.
 		enabled = true,
 	}
 end

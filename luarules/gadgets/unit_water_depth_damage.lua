@@ -40,11 +40,12 @@ local drownDepthSlack = 8
 
 local gameFrame = 0
 local gameFrameExpirationThreshold = 3
+local isUnitDead = table.ensureTable(GG, "IsUnitDead")
+
 local gaiaTeamID = Spring.GetGaiaTeamID()
 local waterDamageDefID = Game.envDamageTypes.Water
 local gameSpeed = Game.gameSpeed
 
-local isUnitDead = table.ensureTable(GG, "IsUnitDead")
 local spAddUnitDamage = Spring.AddUnitDamage
 local spGetUnitVelocity = Spring.GetUnitVelocity
 local spGetUnitBasePosition = Spring.GetUnitBasePosition

@@ -23,12 +23,13 @@ local math_diag = math.diag
 local math_max = math.max
 local math_min = math.min
 
+local isUnitDead = table.ensureTable(GG, "IsUnitDead")
+
 local spGetUnitCommandCount = Spring.GetUnitCommandCount
 local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 local spGetUnitStates = Spring.GetUnitStates
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
-local isUnitDead = table.ensureTable(GG, "IsUnitDead")
 local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
 local spGetUnitIsBuilding = Spring.GetUnitIsBuilding
 local spGetUnitPosition = Spring.GetUnitPosition
