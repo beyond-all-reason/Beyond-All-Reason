@@ -4,7 +4,7 @@
 
 This file lists the recorded license, contributor, and source PR for every art asset under `unitpics/` that has passed through the BAR CLA bot. Assets not yet processed through the CLA flow are not listed here — they fall under the project policy in [legal/POLICY_PROJECT_LICENSE.md](../legal/POLICY_PROJECT_LICENSE.md).
 
-Total assets recorded: **1497**
+Total assets recorded: **1500**
 
 | File | License | Contributor | PR | Date |
 |---|---|---|---|---|
@@ -825,6 +825,8 @@ Total assets recorded: **1497**
 | `raptors/ve_raptorq.dds` | _awaiting license_ | KDR_11k | manual-audit | 2026-09-01 |
 | `raptors/vh_raptorq.dds` | _awaiting license_ | KDR_11k | manual-audit | 2026-09-01 |
 | `scavdrag.dds` | _awaiting license_ | Mr Bob | manual-audit | 2026-09-01 |
+| `scavengerbossv4.dds` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9493 | 2026-12-02 |
+| `scavengerbossv5.dds` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9493 | 2026-12-02 |
 | `scavengers/armaak.dds` | _awaiting license_ | Kaiser | manual-audit | 2026-09-01 |
 | `scavengers/armaas.dds` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `scavengers/armaca.dds` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
@@ -1499,6 +1501,7 @@ Total assets recorded: **1497**
 | `scavengers/scavbeacon_t3.dds` | _awaiting license_ | Mr Bob | #7224 | 2026-09-01 |
 | `scavengers/scavbeacon_t4.dds` | _awaiting license_ | Mr Bob | #7224 | 2026-09-01 |
 | `scavengers/scavdrag.dds` | _awaiting license_ | Mr Bob | manual-audit | 2026-09-01 |
+| `scavengers/scavengerbossv5.dds` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9493 | 2026-12-02 |
 | `scavengers/scavengerdroppod.dds` | _awaiting license_ | Mr Bob | manual-audit | 2026-09-01 |
 | `scavengers/scavengerdroppodfriendly.dds` | _awaiting license_ | Mr Bob | #7224 | 2026-09-01 |
 | `scavengers/scavfort.dds` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
