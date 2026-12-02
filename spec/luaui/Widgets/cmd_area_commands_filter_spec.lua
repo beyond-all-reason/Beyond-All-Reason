@@ -8,7 +8,7 @@ describe("Area Command Filter drag origin", function()
 	local env
 	---@type integer[]
 	local orders
-	---@type { units: integer[], command: integer, options: string[] }[]
+	---@type { units: integer[], command: integer, options: integer }[]
 	local orderDetails
 	local traceType, traceID, activeCommand, held
 	local function notify(options, params, command)
@@ -64,7 +64,18 @@ describe("Area Command Filter drag origin", function()
 			},
 			Engine = { FeatureSupport = {} },
 			Game = { maxUnits = 32000 },
-			CMD = { ATTACK = 20, CAPTURE = 21, GUARD = 25, REPAIR = 40, RECLAIM = 90, LOAD_UNITS = 75, RESURRECT = 125 },
+			CMD = {
+				OPT_INTERNAL = 8,
+				OPT_SHIFT = 32,
+				OPT_CTRL = 64,
+				ATTACK = 20,
+				CAPTURE = 21,
+				GUARD = 25,
+				REPAIR = 40,
+				RECLAIM = 90,
+				LOAD_UNITS = 75,
+				RESURRECT = 125,
+			},
 			GameCMD = { UNIT_SET_TARGET = 34923, UNIT_SET_TARGET_NO_GROUND = 34924 },
 			Spring = {
 				ENEMY_UNITS = -4,
@@ -215,7 +226,10 @@ describe("Area Command Filter drag origin", function()
 			assert.same({ 32201, 32202, 32203 }, orders)
 			local assignedUnits = {}
 			for _, order in ipairs(orderDetails) do
-				assert.same({ "shift" }, order.options)
+				assert.same(
+					command == env.CMD.RESURRECT and (env.CMD.OPT_INTERNAL + env.CMD.OPT_SHIFT) or env.CMD.OPT_SHIFT,
+					order.options
+				)
 				assert.equals(command, order.command)
 				assert.equals(1, #order.units)
 				assignedUnits[order.units[1]] = true

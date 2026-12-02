@@ -19,9 +19,38 @@ end
 -- Units update every frame; retain the previous frame to avoid unit-update-order gaps.
 local claims = {}
 local waiting = {}
+local directRezTargets = {}
 local builders = {}
 local stepsThisFrame = {}
 local stepsFrame = -1
+
+local function markDirectRez(featureID, allyTeam, command, options, target, p2)
+	if
+		command == CMD.RESURRECT
+		and p2 == nil
+		and target == featureID + Game.maxUnits
+		and options
+		and math.bit_and(options, CMD.OPT_INTERNAL) == 0
+	then
+		local targets = directRezTargets[allyTeam] or {}
+		directRezTargets[allyTeam] = targets
+		targets[featureID] = true
+	end
+end
+
+local function yieldsToDirectRez(unitID, featureID, allyTeam)
+	local targets = directRezTargets[allyTeam]
+	if not targets or not targets[featureID] then
+		return false
+	end
+	local command, options = Spring.GetUnitCurrentCommand(unitID)
+	-- Recoil can keep applying reclaim power after an internal order returns to Fight, Patrol or idle.
+	return command == nil
+		or command == CMD.FIGHT
+		or command == CMD.PATROL
+		or command == CMD.GUARD
+		or (command == CMD.RECLAIM and options and math.bit_and(options, CMD.OPT_INTERNAL) ~= 0)
+end
 
 local function activeWorker(unitID, featureID, direction)
 	local command, target = Spring.GetUnitWorkerTask(unitID)
@@ -35,6 +64,7 @@ local function workerStillActive(unitID, lastFrame, featureID, allyTeam, directi
 	return frame - lastFrame <= 1
 		and Spring.GetUnitAllyTeam(unitID) == allyTeam
 		and activeWorker(unitID, featureID, direction)
+		and (direction ~= -1 or not yieldsToDirectRez(unitID, featureID, allyTeam))
 end
 
 local function retainActiveOpposingClaim(byAlly, featureID, allyTeam, direction, frame)
@@ -82,6 +112,9 @@ function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, feature
 		stepsFrame = frame
 	end
 	local direction = part > 0 and 1 or -1
+	if direction == -1 and yieldsToDirectRez(builderID, featureID, allyTeam) then
+		return false
+	end
 	local byAlly = claims[featureID]
 	if retainActiveOpposingClaim(byAlly, featureID, allyTeam, direction, frame) then
 		pauseWorker(builderID, featureID, allyTeam, direction)
@@ -110,15 +143,22 @@ end
 
 function gadget:GameFrame(frame)
 	-- The engine checks targeted resurrection orders before they produce a build
-	-- step. Pause losing orders first, otherwise they can cancel a winning automatic
-	-- reclaim even though AllowFeatureBuildStep would reject their work.
-	if next(claims) then
+	-- step. Keep a direct rez visible to automatic reclaim during the approach.
+	local checkOrders = next(claims) ~= nil
+	for _, targets in pairs(directRezTargets) do
+		for featureID in pairs(targets) do
+			targets[featureID] = nil
+			checkOrders = true
+		end
+	end
+	if checkOrders then
 		for unitID in pairs(builders) do
-			local command, _, _, target, p2, _, _, p5 = Spring.GetUnitCurrentCommand(unitID)
+			local command, options, _, target, p2, _, _, p5 = Spring.GetUnitCurrentCommand(unitID)
 			local direction = command == CMD.RESURRECT and 1 or (command == CMD.RECLAIM and -1 or nil)
 			if direction and target and target >= Game.maxUnits and (p2 == nil or p5 ~= nil) then
 				local featureID = target - Game.maxUnits
 				local allyTeam = Spring.GetUnitAllyTeam(unitID)
+				markDirectRez(featureID, allyTeam, command, options, target, p2)
 				if retainActiveOpposingClaim(claims[featureID], featureID, allyTeam, direction, frame) then
 					pauseWorker(unitID, featureID, allyTeam, direction)
 				end
@@ -130,6 +170,10 @@ function gadget:GameFrame(frame)
 		if command ~= CMD.WAIT or tag ~= entry.tag then
 			waiting[unitID] = nil -- The player replaced or removed our wait.
 		else
+			if entry.direction == 1 then
+				local queued, options, _, target, p2 = Spring.GetUnitCurrentCommand(unitID, 2)
+				markDirectRez(entry.feature, entry.allyTeam, queued, options, target, p2)
+			end
 			if
 				not retainActiveOpposingClaim(
 					claims[entry.feature],
@@ -165,6 +209,9 @@ end
 
 function gadget:FeatureDestroyed(featureID)
 	claims[featureID] = nil
+	for _, targets in pairs(directRezTargets) do
+		targets[featureID] = nil
+	end
 	stepsThisFrame[featureID] = nil
 end
 
