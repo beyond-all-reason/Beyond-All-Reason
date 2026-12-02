@@ -10,6 +10,11 @@ function gadget:GetInfo()
 	}
 end
 
+local enabled = Spring.GetModOptions().aimfit_roster
+if not (enabled == true or enabled == 1 or enabled == "1") then
+	return false
+end
+
 if gadgetHandler:IsSyncedCode() then
 
 	local M = {}
@@ -676,13 +681,6 @@ if gadgetHandler:IsSyncedCode() then
 			if #pending == 0 then
 				return
 			end
-		end
-	end
-
-	function gadget:Initialize()
-		local enabled = Spring.GetModOptions().aimfit_roster
-		if not (enabled == true or enabled == 1 or enabled == "1") then
-			gadgetHandler:RemoveGadget(self)
 		end
 	end
 

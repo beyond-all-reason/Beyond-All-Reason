@@ -45,6 +45,7 @@ in a unit file wins, and `tweakunits` can override both.
    ```sh
    python3 tools/aimfit/generate_aim_from_estimates.py --bar . roster.txt \
      --report roster-report.txt > gamedata/aim_from_estimates.lua
+   stylua gamedata/aim_from_estimates.lua
    ```
 
 3. Check the file into the same PR as the model or script change that made it
