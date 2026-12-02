@@ -924,28 +924,12 @@ local icontypes = {
 		bitmap = "icons/armcomboss.png",
 		size = 4.19999981,
 	},
-	scavengerbossv4_easy = {
+	scavengerbossv4 = {
 		bitmap = "icons/armcomboss.png",
 		size = 4.19999981,
 	},
-	scavengerbossv4_epic = {
-		bitmap = "icons/armcomboss.png",
-		size = 4.19999981,
-	},
-	scavengerbossv4_hard = {
-		bitmap = "icons/armcomboss.png",
-		size = 4.19999981,
-	},
-	scavengerbossv4_normal = {
-		bitmap = "icons/armcomboss.png",
-		size = 4.19999981,
-	},
-	scavengerbossv4_veryeasy = {
-		bitmap = "icons/armcomboss.png",
-		size = 4.19999981,
-	},
-	scavengerbossv4_veryhard = {
-		bitmap = "icons/armcomboss.png",
+	scavengerbossv5 = {
+		bitmap = "icons/scavengerbossv5.png",
 		size = 4.19999981,
 	},
 	armsd = {
@@ -3872,127 +3856,6 @@ local icontypes = {
 	legfdrag = {
 		bitmap = "icons/wall_0.4.png",
 		size = 0.41999999,
-	},
-
-	-- T2 split
-
-	armhaca = {
-		bitmap = "icons/shipengineer.png",
-		size = 2.31,
-	},
-
-	armhack = {
-		bitmap = "icons/bot_t2_worker.png",
-		size = 2.31,
-	},
-
-	armhacs = {
-		bitmap = "icons/vehicle_t2_worker.png",
-		size = 2.31,
-	},
-
-	armhacv = {
-		bitmap = "icons/vehicle_t2_worker.png",
-		size = 2.31,
-	},
-
-	corhaca = {
-		bitmap = "icons/air_t2_worker.png",
-		size = 2.31,
-	},
-
-	corhack = {
-		bitmap = "icons/bot_t2_worker.png",
-		size = 2.31,
-	},
-
-	corhacs = {
-		bitmap = "icons/shipengineer.png",
-		size = 2.31,
-	},
-
-	corhacv = {
-		bitmap = "icons/vehicle_t2_worker.png",
-		size = 2.31,
-	},
-
-	leghaca = {
-		bitmap = "icons/air_t2_worker.png",
-		size = 2.31,
-	},
-
-	leghack = {
-		bitmap = "icons/bot_t2_worker.png",
-		size = 2.31,
-	},
-
-	leghacv = {
-		bitmap = "icons/vehicle_t2_worker.png",
-		size = 2.31,
-	},
-
-	armhaap = {
-		bitmap = "icons/factory_air_t2.png",
-		size = 2.6,
-	},
-	armhaapuw = {
-		bitmap = "icons/factory_air_t2.png",
-		size = 2.6,
-	},
-
-	armhalab = {
-		bitmap = "icons/factory_bot_t2.png",
-		size = 2.6,
-	},
-
-	armhavp = {
-		bitmap = "icons/factory_vehicle_t2.png",
-		size = 2.6,
-	},
-
-	armhasy = {
-		bitmap = "icons/factory_ship_t2.png",
-		size = 2.6,
-	},
-
-	corhaap = {
-		bitmap = "icons/factory_air_t2.png",
-		size = 2.6,
-	},
-
-	corhaapuw = {
-		bitmap = "icons/factory_air_t2.png",
-		size = 2.6,
-	},
-
-	corhalab = {
-		bitmap = "icons/factory_bot_t2.png",
-		size = 2.6,
-	},
-
-	corhavp = {
-		bitmap = "icons/factory_vehicle_t2.png",
-		size = 2.6,
-	},
-
-	corhasy = {
-		bitmap = "icons/factory_ship_t2.png",
-		size = 2.6,
-	},
-
-	leghaap = {
-		bitmap = "icons/factory_air_t2.png",
-		size = 2.6,
-	},
-
-	leghalab = {
-		bitmap = "icons/factory_bot_t2.png",
-		size = 2.6,
-	},
-
-	leghavp = {
-		bitmap = "icons/factory_vehicle_t2.png",
-		size = 2.6,
 	},
 
 	blank = {

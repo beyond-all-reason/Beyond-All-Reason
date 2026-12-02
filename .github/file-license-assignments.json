@@ -46007,6 +46007,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "bitmaps/groundfx/scavbossfirezone.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "file": "bitmaps/loadpictures/armada.jpg",
     "license": "LicenseRef-BAR-CLA-1.0",
     "contributor": "Rubus",
@@ -51675,6 +51682,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "icons/inverted/scavengerbossv5.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "contributor": "icexuick",
     "date": "2026-05-27T20:11:57Z",
     "file": "icons/inverted/scavnanotc_t1.png",
@@ -53061,6 +53075,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/scavengerbossv5.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
   },
   {
     "contributor": "icexuick",
@@ -76155,6 +76176,22 @@
     "status": "awaiting_license"
   },
   {
+    "file": "objects3d/Units/scavboss/scavengerbossv5.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Tharsis",
+    "pr": 9493,
+    "date": "2026-12-02",
+    "submitted_by": "Egzothicki"
+  },
+  {
+    "file": "objects3d/Units/scavboss/scavengerbossv5_dead.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Tharsis",
+    "pr": 9493,
+    "date": "2026-12-02",
+    "submitted_by": "Egzothicki"
+  },
+  {
     "contributor": "Cremuss",
     "date": "2026-11-07T13:11:19Z",
     "file": "objects3d/Units/scavbuildings/armannit3.s3o",
@@ -90840,6 +90877,20 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/scavengerbossv4.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
+    "file": "unitpics/scavengerbossv5.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "contributor": "Kaiser",
     "date": "2026-09-01T19:51:52Z",
     "file": "unitpics/scavengers/armaak.dds",
@@ -96662,6 +96713,13 @@
     "pr": "manual-audit",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "unitpics/scavengers/scavengerbossv5.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
   },
   {
     "contributor": "Mr Bob",

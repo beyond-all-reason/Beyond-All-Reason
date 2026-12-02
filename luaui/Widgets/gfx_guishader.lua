@@ -34,7 +34,6 @@ local spIsGUIHidden = Spring.IsGUIHidden
 local spGetConfigFloat = Spring.GetConfigFloat
 
 local uiOpacity = Spring.GetConfigFloat("ui_opacity", 0.7)
-local uiOpacityCheckFrame = 0
 
 -- hardware capability
 local canShader = gl.CreateShader ~= nil
@@ -648,6 +647,7 @@ end
 
 function widget:ViewResize(_, _)
 	vsx, vsy, vpx, vpy = spGetViewGeometry()
+	uiOpacity = spGetConfigFloat("ui_opacity", 0.7)
 
 	-- Scale blur for high-resolution displays: gentle sqrt-based sample spread
 	-- plus additional blur passes to compound the effect without quality loss
@@ -857,11 +857,6 @@ local function DrawScreen() -- This blurs the UI elements obscured by other UI e
 end
 
 function widget:DrawScreen()
-	uiOpacityCheckFrame = uiOpacityCheckFrame + 1
-	if uiOpacityCheckFrame >= 30 then
-		uiOpacityCheckFrame = 0
-		uiOpacity = spGetConfigFloat("ui_opacity", 0.7)
-	end
 	DrawScreen()
 end
 
