@@ -7,7 +7,7 @@ local gadget = gadget ---@type Gadget
 function gadget:GetInfo()
 	return {
 		name = "Self-Destruct Resign",
-		desc = "Warn and cancel mass self-D while teammates are alive; on the third attempt allow it and send analytics",
+		desc = "Warn and cancel mass self-D while teammates are alive; emit analytics on warn and on the third allowed attempt",
 		author = "Floris",
 		date = "October 2021",
 		license = "GNU GPL, v2 or later",
@@ -104,7 +104,7 @@ if gadgetHandler:IsSyncedCode() then
 
 		if strikes < allowedStrikes then
 			cancelSelfDestructOrders(teamID)
-			notifyTeamPlayers(teamID, "selfdPolicyWarn")
+			notifyTeamPlayers(teamID, "selfdPolicyWarn", unitCount, selfdUnitCount, strikes)
 			return
 		end
 
@@ -174,41 +174,46 @@ else -- UNSYNCED
 	local myPlayerID = Spring.GetLocalPlayerID()
 	local myTeamID = Spring.GetLocalTeamID()
 
-	local function showSelfdPolicyNotification(playerID)
-		if playerID ~= myPlayerID or Spring.GetSpectatingState() then
+	local function emitSelfdAnalytics(eventType, unitCount, selfdUnitCount, strikes)
+		if not GG.Analytics then
 			return
 		end
-		if isLastAliveNonGaiaAllyTeam(myTeamID) then
-			return
+		local eventData = {
+			time = Spring.GetGameFrame(),
+			unitCount = unitCount,
+			selfdUnitCount = selfdUnitCount,
+		}
+		if strikes ~= nil then
+			eventData.strikes = strikes
 		end
-
-		if hasActiveHumanTeammate(myTeamID) and Script.LuaUI("GadgetMessageProxy") then
-			Spring.Echo("\255\255\166\166" .. Script.LuaUI.GadgetMessageProxy("ui.selfdPolicyWarn"))
-		end
+		GG.Analytics.SendEvent(eventType, eventData)
 	end
 
-	local function selfdPolicyWarn(_, playerID)
-		showSelfdPolicyNotification(playerID)
+	local function canEmitLocalSelfdEvent(playerID)
+		if playerID ~= myPlayerID or Spring.GetSpectatingState() then
+			return false
+		end
+		if isLastAliveNonGaiaAllyTeam(myTeamID) then
+			return false
+		end
+		return hasActiveHumanTeammate(myTeamID)
+	end
+
+	local function selfdPolicyWarn(_, playerID, unitCount, selfdUnitCount, strikes)
+		if not canEmitLocalSelfdEvent(playerID) then
+			return
+		end
+		if Script.LuaUI("GadgetMessageProxy") then
+			Spring.Echo("\255\255\166\166" .. Script.LuaUI.GadgetMessageProxy("ui.selfdPolicyWarn"))
+		end
+		emitSelfdAnalytics("selfd_mass_warned", unitCount, selfdUnitCount, strikes)
 	end
 
 	local function selfdMassAnalytics(_, playerID, unitCount, selfdUnitCount)
-		if playerID ~= myPlayerID or Spring.GetSpectatingState() then
+		if not canEmitLocalSelfdEvent(playerID) then
 			return
 		end
-		if isLastAliveNonGaiaAllyTeam(myTeamID) then
-			return
-		end
-		if not hasActiveHumanTeammate(myTeamID) then
-			return
-		end
-
-		if GG.Analytics then
-			GG.Analytics.SendEvent("selfd_mass_allowed", {
-				time = Spring.GetGameFrame(),
-				unitCount = unitCount,
-				selfdUnitCount = selfdUnitCount,
-			})
-		end
+		emitSelfdAnalytics("selfd_mass_allowed", unitCount, selfdUnitCount)
 	end
 
 	function gadget:Initialize()
