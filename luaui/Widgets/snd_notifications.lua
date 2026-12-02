@@ -182,8 +182,8 @@ local function processNotificationDefs()
 		}
 
 		for i = 1, notification[notifID].priority do
-			if not soundQueue[notification[notifID].priority] then
-				soundQueue[notification[notifID].priority] = {}
+			if not soundQueue[i] then
+				soundQueue[i] = {}
 			end
 		end
 
