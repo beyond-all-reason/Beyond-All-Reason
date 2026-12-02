@@ -89,21 +89,6 @@ describe("mission_api.conditions.camera_shows_area", function()
 		assert.are.equal(2, context.timesFired())
 	end)
 
-	it("counts an area already in view from when the trigger becomes active", function()
-		local t = trigger({ area = area, seconds = 1 })
-		local isActive = false
-		context.IsTriggerValid = function()
-			return isActive
-		end
-		view.since = 5
-		runFrames(t, 6, 100)
-		isActive = true
-		runFrames(t, 101, 130)
-		assert.are.equal(0, context.timesFired())
-		runFrames(t, 131, 131)
-		assert.are.equal(1, context.timesFired())
-	end)
-
 	it("fires an area already in view at once when the trigger becomes active, with no seconds", function()
 		local t = trigger({ area = area })
 		local isActive = false

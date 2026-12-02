@@ -21,15 +21,14 @@ local spGetGroundHeight = Spring.GetGroundHeight
 local spIsSphereInView = Spring.IsSphereInView
 
 local publishedAreas
-local areas = {}
+local areaPoints = {}
 local isShown = {}
 
--- The camera's frustum, near and far planes included, so a point behind the camera is never in view.
-local function isAreaInView(area)
-	local points = CameraAreas.GetAreaPoints(area)
+-- Over water the player sees the surface, not the sea floor.
+local function arePointsInView(points)
 	for i = 1, #points, 2 do
 		local x, z = points[i], points[i + 1]
-		if not spIsSphereInView(x, spGetGroundHeight(x, z), z) then
+		if not spIsSphereInView(x, math.max(spGetGroundHeight(x, z), 0), z) then
 			return false
 		end
 	end
@@ -45,11 +44,13 @@ function gadget:GameFrame(frameNumber)
 	local published = Spring.GetGameRulesParam(CameraAreas.AreasParam)
 	if published ~= publishedAreas then
 		publishedAreas = published
-		areas = Json.decode(published)
+		for areaIndex, area in ipairs(Json.decode(published)) do
+			areaPoints[areaIndex] = area and CameraAreas.GetAreaPoints(area)
+		end
 	end
 
-	for areaIndex, area in ipairs(areas) do
-		local shown = area and isAreaInView(area) or false
+	for areaIndex, points in ipairs(areaPoints) do
+		local shown = points and arePointsInView(points) or false
 		if shown ~= (isShown[areaIndex] or false) then
 			isShown[areaIndex] = shown
 			Spring.SendLuaRulesMsg(CameraAreas.Message(areaIndex, shown))

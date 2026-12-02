@@ -1,6 +1,6 @@
 --- Test mission for CameraShowsArea. Every trigger repeats: look away and back for its message again.
 --- The box opens at 5 s and wants 2 s in view, so a box already on screen then shows its message at 7 s.
---- The outer area is added at 15 s. A corner off screen, or ground rising above the top edge, shows nothing.
+--- The outer area is added at 15 s. A corner off screen, or a corner's ground above the top edge, shows nothing.
 
 local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types

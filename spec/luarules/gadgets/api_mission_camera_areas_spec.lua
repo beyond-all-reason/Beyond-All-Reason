@@ -84,12 +84,24 @@ describe("api_mission_camera_areas", function()
 		assert.are.same({}, world.luaRulesMessages)
 	end)
 
-	it("checks a circle's centre and 8 points on its rim, at ground height", function()
+	it("checks a circle's centre and 8 points pushed out to hold its rim, at ground height", function()
 		publish({ { x = 1000, z = 1000, radius = 200 } })
 		world.groundHeight = 50
 		load(world):GameFrame(CHECK_FRAMES)
 		assert.are.equal(9, #world.pointsChecked)
 		assert.are.same({ 1000, 50, 1000 }, world.pointsChecked[1])
+		local rimRadius = 200 / math.cos(math.pi / 8)
+		for i = 2, 9 do
+			local point = world.pointsChecked[i] ---@type [number, number, number]
+			assert.is_true(math.abs(math.sqrt((point[1] - 1000) ^ 2 + (point[3] - 1000) ^ 2) - rimRadius) < 1e-6)
+		end
+	end)
+
+	it("checks a point under water at the water's surface", function()
+		publish({ { x1 = 100, z1 = 100, x2 = 300, z2 = 300 } })
+		world.groundHeight = -300
+		load(world):GameFrame(CHECK_FRAMES)
+		assert.are.same({ 100, 0, 100 }, world.pointsChecked[1])
 	end)
 
 	it("sends nothing for an area whose ground rises above the view", function()

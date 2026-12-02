@@ -57,8 +57,6 @@ local revealedLocations = {}
 local gatheredUnitsInAreas = {}
 local occupiedAreas = {}
 local wasUnderConstruction = {}
-local cameraAreaViews = {}
-local cameraAreaWaits = {}
 
 -- Local bookkeeping for various concerns: build, reclaim, detection, transfer.
 local teamReclaimIncome = {}
@@ -71,10 +69,13 @@ local detections = {}
 local detectionCount = 0
 local undetectedUnits = {}
 local capturedUnits = {}
--- The areas CameraShowsArea waits for, in the order the players' clients number them.
+
+-- The areas CameraShowsArea waits for, in the order the players' clients number them, and their views.
 local cameraAreas = {} ---@type (string|table)[]
-local cameraViews = {} ---@type { players: table<integer, true>, since: integer? }[]
+local viewsByAreaIndex = {} ---@type { players: table<integer, true>, since: integer? }[]
 local publishedCameraAreas
+local cameraAreaViews = {}
+local cameraAreaWaits = {}
 
 local pendingTriggers = {}
 local triggersToEvaluate = {}
@@ -382,6 +383,10 @@ local function hasConstructionStarted(buildeeID, triggerID)
 	return claims and claims[triggerID]
 end
 
+local function isSpectator(playerID)
+	return select(3, Spring.GetPlayerInfo(playerID, false))
+end
+
 -- Named areas change shape, so their current shapes are published again whenever they differ.
 local function publishCameraAreas()
 	local resolveArea = GG["MissionAPI"].Modules.Areas.ResolveArea
@@ -413,7 +418,7 @@ local function setCameraAreaShown(view, playerID, shown)
 end
 
 local function hideCameraAreasOf(playerID)
-	for _, view in ipairs(cameraViews) do
+	for _, view in ipairs(viewsByAreaIndex) do
 		setCameraAreaShown(view, playerID, false)
 	end
 end
@@ -758,8 +763,7 @@ end
 function gadget:RecvLuaMsg(message, playerID)
 	local eventKind, eventID = InterfaceEvents.Read(message)
 	if eventKind then
-		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
-		if not isSpectator and interfaceEventCallins[eventKind] then
+		if not isSpectator(playerID) and interfaceEventCallins[eventKind] then
 			dispatchConditionCallin(interfaceEventCallins[eventKind], eventID, playerID)
 		end
 		return true
@@ -767,9 +771,8 @@ function gadget:RecvLuaMsg(message, playerID)
 
 	local cameraAreaIndex, isShown = CameraAreas.Read(message) ---@type integer?, boolean?
 	if cameraAreaIndex then
-		local view = cameraViews[cameraAreaIndex]
-		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
-		if view and not isSpectator then
+		local view = viewsByAreaIndex[cameraAreaIndex]
+		if view and not isSpectator(playerID) then
 			setCameraAreaShown(view, playerID, isShown)
 		end
 		return true
@@ -808,7 +811,7 @@ end
 
 -- A player who stops playing shows no area any more, though their client says no change.
 function gadget:PlayerChanged(playerID)
-	if select(3, Spring.GetPlayerInfo(playerID, false)) then
+	if isSpectator(playerID) then
 		hideCameraAreasOf(playerID)
 	end
 end
@@ -979,8 +982,8 @@ function gadget:Initialize()
 		local area = trigger.parameters.area
 		if not viewOfArea[area] then
 			cameraAreas[#cameraAreas + 1] = area
-			cameraViews[#cameraViews + 1] = { players = {} }
-			viewOfArea[area] = cameraViews[#cameraViews]
+			viewsByAreaIndex[#viewsByAreaIndex + 1] = { players = {} }
+			viewOfArea[area] = viewsByAreaIndex[#viewsByAreaIndex]
 		end
 		cameraAreaViews[triggerID] = viewOfArea[area]
 	end)
