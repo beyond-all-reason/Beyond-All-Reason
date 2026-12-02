@@ -148,6 +148,7 @@ local function matchSelectionVolumeHeight(ud)
 		-- A horizontal cylinder's two cross-section axes share the larger scale.
 		height = math.max(height, col[axis == "x" and 3 or 1] or 0)
 	elseif kind == "e" then
+		-- Recoil clamps ellipsoid axes to 2% of the largest axis.
 		height = math.max(height, colMax * 0.02)
 	elseif kind ~= "b" and kind ~= "c" then
 		height = colMax
@@ -181,9 +182,11 @@ local function enlargeSelectionVolumes()
 
 			if ud.selectionvolumescales then
 				local dim = getDimensions(ud.selectionvolumescales)
-				local selectionType = string.lower(ud.selectionvolumetype or ud.collisionvolumetype or "sphere")
-				local y = isSelectionHeightUnscaled(selectionType) and dim[2] or math.ceil(dim[2] * scale)
-				ud.selectionvolumescales = math.ceil(dim[1] * scale) .. " " .. y .. " " .. math.ceil(dim[3] * scale)
+				ud.selectionvolumescales = math.ceil(dim[1] * scale)
+					.. " "
+					.. math.ceil(dim[2] * scale)
+					.. " "
+					.. math.ceil(dim[3] * scale)
 			else
 				local size = math.max(ud.footprintx or 0, ud.footprintz or 0) * 15
 				if size > 0 then
@@ -222,7 +225,10 @@ local function enlargeSelectionVolumes()
 						.. math.ceil(y * scale)
 						.. " "
 						.. math.ceil(z * scale)
-					matchSelectionVolumeHeight(ud)
+					local speed = tonumber(ud.speed) or math.abs(tonumber(ud.maxvelocity) or 0)
+					if not ud.canfly and speed <= 0 and not ud.customparams.selectionscalemult then
+						matchSelectionVolumeHeight(ud)
+					end
 				end
 			end
 		else
