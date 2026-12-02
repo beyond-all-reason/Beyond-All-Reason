@@ -7,7 +7,7 @@ describe("Lua attack movement", function()
 	local controller ---@type table<string, function>
 	local def ---@type table
 	local target ---@type {z: number, perceivedZ: number?}
-	local motion ---@type {goalx: number, goaly: number, goalz: number, progressState: string, strafeLeft: boolean}
+	local motion ---@type {goalx: number, goaly: number, goalz: number, progressState: string}
 	local actions ---@type table[]
 	local frame, clear, needsTurn
 	local function load(mode)
@@ -27,6 +27,7 @@ describe("Lua attack movement", function()
 		local env = setmetatable({
 			gadget = controller,
 			Spring = api,
+			VFS = { Include = dofile },
 			math = testMath,
 			gadgetHandler = {
 				IsSyncedCode = function()
@@ -69,7 +70,7 @@ describe("Lua attack movement", function()
 		frame, clear, needsTurn = 100, false, false
 		target = { z = 500 }
 		def = { weapons = { { weaponDef = 1 } }, stopToAttack = false, strafeToAttack = true }
-		motion = { goalx = 0, goaly = 0, goalz = 0, progressState = "active", strafeLeft = true }
+		motion = { goalx = 0, goaly = 0, goalz = 0, progressState = "active" }
 		actions = {}
 		api = {
 			GetUnitDefID = function(id)
@@ -163,12 +164,16 @@ describe("Lua attack movement", function()
 		assert.equals(target.z, assert(actions[1], "expected recorded movement action").z)
 		assert.equals(1, #actions)
 	end)
+	it("assigns opposite initial strafe sides to odd and even unit IDs", function()
+		local initialSide = dofile("luarules/gadgets/include/attack_strafe_side.lua")
+		assert.is_true(initialSide(1))
+		assert.is_false(initialSide(2))
+	end)
 	it("keeps the strafe side until path failure, then changes side", function()
 		load("lua")
 		target.z = 180
 		update(2)
 		local first = assert(actions[1], "expected recorded movement action").x
-		motion.strafeLeft = false -- native copy is no longer the controller's state
 		update(2)
 		assert.equals(first, assert(actions[2], "expected recorded movement action").x)
 		motion.progressState = "failed"
@@ -180,10 +185,13 @@ describe("Lua attack movement", function()
 		target.z = 180
 		update(2)
 		local first = assert(actions[1], "expected recorded movement action").x
-		controller:UnitDestroyed(1)
-		motion.strafeLeft = false
+		motion.progressState = "failed"
 		update(2)
-		assert.equals(-first, assert(actions[2], "expected recorded movement action").x)
+		assert.equals(-first, assert(actions[2], "expected flipped side").x)
+		controller:UnitDestroyed(1)
+		motion.progressState = "active"
+		update(2)
+		assert.equals(first, assert(actions[3], "expected initial side for reused ID").x)
 	end)
 	it("holds and turns for a forward-only weapon inside engagement range", function()
 		load("lua")

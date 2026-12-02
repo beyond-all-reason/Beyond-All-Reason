@@ -43,11 +43,8 @@ rotation solution for unit or ground targets, and `heading` tests the chassis
 facing the target. `userTarget` defaults to true and `manualFire` to false.
 The controller sets these flags explicitly from the current command.
 
-For candidate geometry, use `orientation="heading"`, `position={x,y,z}` and an
-explicit signed `heading`. `useMuzzle=true` selects current muzzle geometry.
-These tests translate the current piece pose; they do not predict animation,
-terrain alignment, water transitions or path reachability. `clear` does not
-mean the script accepts the target, aiming is finished, or the weapon is ready.
+The query uses the current unit position. A clear result does not imply script
+acceptance, completed aiming or firing readiness.
 
 Omitting `avoidFlags` retains the weapon's flags. An explicit mask replaces them
 for this query only. Bits mean ignore. `noMobileFriendlies` and
@@ -64,9 +61,8 @@ weapon initialization assigns this value after construction, including bombdropp
 ## Gameplay decisions
 
 The callback runs even inside engagement range. A game can keep approaching a
-terrain obstruction, probe a sideways position around friendly units, maintain
+terrain obstruction, step sideways around friendly units, maintain
 artillery distance, or circle a target by choosing different movement goals.
-Candidate firing geometry does not establish that a path to the position exists.
 
 Weapon geometry does not report a unit script's acceptance of a shot.
 `AimWeapon=false` can also mean that aiming is still in progress. A policy that
@@ -96,11 +92,12 @@ The engine still owns targeting geometry and sensor error.
 
 Lua keeps `lastApproach` and the evolving strafe side per unit. They survive
 command changes, matching the native controller's lifetime, and are cleared on
-`UnitDestroyed`. `GetUnitMoveTypeData().strafeLeft` supplies the initial native
-random side once; Lua then owns changes. This avoids consuming extra simulation
-RNG values or exporting the RNG itself. The native side is not kept synchronized
-with Lua. This supplied controller therefore runs consistently from game start;
-hot switching/reloading controllers is not a supported state handover.
+`UnitDestroyed`. BAR initially sends odd unit IDs left and even IDs right. This
+selection consumes no simulation RNG. The native controller chooses its side
+randomly when a unit is created. For exact replay comparisons, the test overlay
+replaces the initial-side function with the recorded choice for that unit
+lifetime. The gameplay controller and all later side changes run identically.
+Hot handover between controllers is unsupported.
 
 ## Validation
 

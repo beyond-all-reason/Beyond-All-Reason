@@ -29,8 +29,9 @@ local STRAFE_CLOSE_FRACTION = 0.3
 local TARGET_BORDER_FACTOR = 0.8
 local GOAL_BASE_TOLERANCE, GOAL_DISTANCE_FACTOR = 10, 0.2
 local CLOSE_DISTANCE_SQ = 32 * 32
----@type table<UnitID, {lastApproach: integer, strafeLeft: boolean}>
+---@type table<UnitID, {lastApproach: integer, strafeLeft: boolean?}>
 local state = {}
+local initialStrafeSide = VFS.Include("luarules/gadgets/include/attack_strafe_side.lua")
 
 -- Engine #3330 adds an options table to the unit and ground query overloads.
 ---@alias AttackMovementQueryOptions {orientation: string, userTarget: boolean, manualFire: boolean}
@@ -90,9 +91,7 @@ function gadget:AttackCommandMovement(unitID, cmdTag, cmdID, cmdOptions, targetI
 	end
 	local memory = state[unitID]
 	if not memory then
-		-- Import only the initial engine-seeded side. Subsequent changes belong
-		-- to Lua; do not consume another value from the shared simulation RNG.
-		memory = { lastApproach = -1, strafeLeft = motion.strafeLeft }
+		memory = { lastApproach = -1 }
 		state[unitID] = memory
 	end
 	local function query(weaponNum, orientation)
@@ -209,6 +208,9 @@ function gadget:AttackCommandMovement(unitID, cmdTag, cmdID, cmdOptions, targetI
 			stop(unitID)
 			face(pointingRadius)
 		elseif def.strafeToAttack then
+			if memory.strafeLeft == nil then
+				memory.strafeLeft = initialStrafeSide(unitID)
+			end
 			if motion.progressState == "failed" then
 				memory.strafeLeft = not memory.strafeLeft
 			end
