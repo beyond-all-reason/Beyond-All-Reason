@@ -67,6 +67,11 @@ local visibleUnitsTeam = {} -- table of unitID : unitTeam
 local numVisibleUnits = 0
 
 local unitDefIgnore = {}
+for unitDefID, unitDef in pairs(UnitDefs) do
+	if unitDef.customParams.not_drawn then
+		unitDefIgnore[unitDefID] = true
+	end
+end
 
 local lastknownunitpos = {} -- table on unitID to {x,y,z}
 

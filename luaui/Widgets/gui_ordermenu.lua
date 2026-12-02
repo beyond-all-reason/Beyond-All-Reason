@@ -764,6 +764,8 @@ end
 function widget:ViewResize()
 	tracy.ZoneBeginN("W:OrderMenu:ViewResize")
 	vsx, vsy = spGetViewGeometry()
+	uiScale = Spring.GetConfigFloat("ui_scale", 1)
+	uiOpacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 
 	width = 0.2125
 	height = 0.14 * uiScale

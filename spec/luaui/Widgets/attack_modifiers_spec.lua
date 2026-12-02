@@ -29,7 +29,10 @@ local function loadWidgets(withWall, wallOnly)
 			ATTACK_TARGETS = 34927,
 		},
 		Game = { maxUnits = 32000 },
-		UnitDefs = { { customParams = {} }, { customParams = { objectify = true } } },
+		UnitDefs = {
+			{ canAttack = true, maxWeaponRange = 100, customParams = {}, weapons = {} },
+			{ customParams = { objectify = true } },
+		},
 	}, { __index = _G })
 	local function position(id)
 		return id, 0, 0

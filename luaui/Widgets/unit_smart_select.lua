@@ -588,6 +588,13 @@ function widget:Shutdown()
 	spSetBoxSelectionByEngine(true)
 end
 
+-- (the options' drag threshold)
+function widget:SettingChanged(key)
+	if key == "MouseDragCircleCommandThreshold" then
+		areaCommandThreshold = Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
+	end
+end
+
 function widget:Initialize()
 	WG.SmartSelect_MousePress2 = mousePress
 
