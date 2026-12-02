@@ -550,6 +550,11 @@ local function unitDef_Post(name, uDef)
 		uDef.radaremitheight = radarHeight
 	end
 
+	-- GG.Sight's unit sees from high up, so hills do not cut into its disc
+	if name == "vision_grant" then
+		uDef.sightemitheight = 1000
+	end
+
 	-- Wreck and heap standardization
 	if not customparams.iscommander and not customparams.iseffigy then
 		if uDef.featuredefs and uDef.health then
