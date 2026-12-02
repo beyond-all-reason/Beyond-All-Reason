@@ -258,8 +258,10 @@ end
 function widget:WantsUnitCommandBatch()
 	-- A batch skips UnitCommand for every receiver, including allied unit audio.
 	return not hasSound
-		or ((gameFrame == usedFrame or commandSoundCount <= 1)
-			and gameFrame < allyCommandUnitDelayLastFrame + allyCommandUnitDelayFrames)
+		or (
+			(gameFrame == usedFrame or commandSoundCount <= 1)
+			and gameFrame < allyCommandUnitDelayLastFrame + allyCommandUnitDelayFrames
+		)
 end
 
 function widget:UnitCommandBatch() end
