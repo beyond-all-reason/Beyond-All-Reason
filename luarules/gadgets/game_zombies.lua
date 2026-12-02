@@ -149,6 +149,7 @@ local zombieModeSettings = {
 ---@field multipleSpawns boolean?
 
 ---@class ZombieBuilderUnitDef
+---@field isBuilder boolean
 ---@field isFactory boolean
 ---@field canReclaim boolean
 ---@field canResurrect boolean
@@ -544,7 +545,7 @@ do
 			size = unitDef.xsize,
 			isMobile = unitDef.speed > 0,
 			isCommander = customParams.iscommander and true or false,
-			spawnCountMultiplier = unitDef.isBuilder and BUILDER_SPAWN_COUNT_MULTIPLIER or 1,
+			spawnCountMultiplier = builderUnitDef.isBuilder and BUILDER_SPAWN_COUNT_MULTIPLIER or 1,
 			isPoolMember = isPoolMember,
 			forceRespawn = isPoolMember,
 			expiryLifetimeFrames = getExpiryLifetimeFrames(unitDef, rezPower),
@@ -1020,7 +1021,7 @@ local function calculateSpawnCount(unitDefID, inheritedExperience)
 	if random() < veteranChance then
 		experience = experience + EXPERIENCE_GROWTH.ELITE_BONUS
 	end
-	return math.ceil(spawnCount * unitDefData.spawnCountMultiplier), experience
+	return spawnCount, experience
 end
 
 local function registerZombie(unitID, unitDefID, transferToScavs)
@@ -1142,6 +1143,7 @@ local function spawnZombies(unitDefID, spawnX, spawnY, spawnZ, facing, wasZombie
 	local spawnCount, experience = 1, math.max(inherited, experienceAtThisMinute())
 	if not wasZombie and unitDefData.isMobile then
 		spawnCount, experience = calculateSpawnCount(unitDefID, inherited)
+		spawnCount = math.ceil(spawnCount * unitDefData.spawnCountMultiplier)
 	end
 
 	local spawnUnitDefID, plannedCount, isSubstitute =
