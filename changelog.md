@@ -1,3 +1,6 @@
+# December
+- [Terminus] New Legion heavy defence building in the Scavengers Units Pack.
+
 # November
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.

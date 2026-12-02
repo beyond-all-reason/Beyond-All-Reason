@@ -1528,6 +1528,10 @@ local icontypes = {
 		bitmap = "icons/laserdefenset3.png",
 		size = 2.5474999,
 	},
+	legterminus = {
+		bitmap = "icons/laserdefenset3.png",
+		size = 2.5474999,
+	},
 	cordrag = {
 		bitmap = "icons/wall_0.4.png",
 		size = 0.41999999,
