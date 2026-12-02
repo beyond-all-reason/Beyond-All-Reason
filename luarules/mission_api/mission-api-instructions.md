@@ -2,7 +2,7 @@
 
 Read this before touching `luarules/mission_api/`, `luarules/gadgets/api_mission*.lua`,
 `singleplayer/`, or `spec/mission_api/`. It covers only what is specific to this subsystem; the
-general rules live in `.github/agents.md`.
+general rules live in the root `AGENTS.md`.
 
 ## The system
 
@@ -13,6 +13,8 @@ actions, and the runtime is generic and knows no individual mission.
   text through the battle log (see Runtime surfaces), because synced code can do neither.
 - Missions live in `singleplayer/` (tests in `singleplayer/mission-api-tests/`) and are included by
   path from `entryPoint` in the `missionoptions` modoption, which `game_setup.lua` reads.
+- A mission's resource overflow is lost rather than shared with allies; `alliedResourceOverflow = true`
+  in `missionoptions` gives it to allies as in skirmish (`gamedata/modrules.lua`).
 
 ## Load order
 
@@ -59,18 +61,47 @@ Nothing works outside this sequence, so start here when something reads as `nil`
 - Player text goes through `Modules.BattleLog.AddMessage(messageType, messageKey, messageData)`,
   with `messageType` from the `MessageType` enum in `parameter_types.lua` and `messageKey` an I18N
   key. Synced code cannot translate, so entries are published as game rules params and
-  `luaui/Widgets/api_mission_battle_log.lua` translates them into `WG.MissionAPI.BattleLog`; the
-  `Spring.Echo` in `AddMessage` is a placeholder until a widget displays the log.
+  `luaui/Widgets/api_mission_battle_log.lua` translates them into `WG.MissionAPI.BattleLog`;
+  `luaui/Widgets/gui_mission_battle_log.lua` is a stand-in display of the newest messages.
+- The one hint on screen (`ShowHint` / `HideHint`) is the `missionHint` game rules param, JSON or nil;
+  `luaui/RmlWidgets/gui_mission_hint` translates and shows it, and hides a timed one after its `seconds` of real time, not counting a pause.
 - `GG.MapLighting` (`luarules/gadgets/api_map_lighting.lua`) runs the `actions/environment/` actions:
   lighting, time of day, and skybox, blended on game time and lost on a `/luarules reload`.
+- `GG.CampaignAI` (`luarules/gadgets/api_campaign_ai.lua`) runs the `actions/campaign_ai/` actions by
+  sending messages to a team's campaign AI. The engine creates the AI after the loadout spawns, so
+  a message from before the game starts reaches it when the game starts. The AI's signals come
+  back through `ReadSignal` in `RecvLuaMsg`, so they are in sync and in the replay. Their team
+  parameters are `AiTeamName`: validation rejects a team that no skirmish AI runs. Synced code cannot
+  read which AI that is, so the gadget's unsynced half checks it on the AI's host before it sends.
+- `Modules.Squads` (`squads.lua`) knows each squad by the name a mission gave it and by the ID the
+  team's campaign AI has for it. A squad action asks it for that ID, with the function for the
+  squad states the AI takes its message in, and sends nothing when it gets none.
+- `Modules.AiRegions` (`ai_regions.lua`) does the same for the regions the AI watches its squads in,
+  and refuses one that shares a cell of the AI's grid with a live region. `Modules.BuildAreas`
+  (`build_areas.lua`) holds the areas the AI fills with a structure, `Modules.BasePlans`
+  (`base_plans.lua`) its build orders. `Modules.AreaPolygons`
+  (`area_polygons.lua`) turns an `Area` into the polygon the AI takes.
 - Camera actions (`actions/camera/`) build their parameters with `Modules.Camera` (`camera.lua`)
   and send them with `SendToUnsynced("MissionCamera<Action>", params)`; the unsynced
   `api_mission_camera.lua` gadget passes them to `luaui/Widgets/api_mission_camera.lua`, which
   calls `WG.cinematicCamera`. `LockPlayerInput` and `UnlockPlayerInput` set the
   `playerInputLock` game rules param, which `luaui/Widgets/api_player_input_lock.lua` follows.
   Both act on every client, and their defaults live in the widgets.
+- `GG.UnitColor` (`luarules/gadgets/api_unit_color.lua`) runs `SetUnitColor`, `ClearUnitColor` and a
+  loadout entry's `color`. `Set(unitID, color)` gives each distinct color a custom palette slot (its color
+  in the `palette_color_<slot>` game rules param) and the unit that slot in its `unit_color` unit rules
+  param; `Clear(unitID)` sets it to nil for the team's color. Its unsynced half applies both
+  (`Spring.SetCustomPaletteColor`, `Spring.SetUnitPaletteIndex`). Only the unit's model changes color:
+  icons, bars and rings keep the team's.
 - Camera durations are real seconds, so a sequence also plays while the game is paused, unless
   `clock = 'game'` runs it on game time, in step with `TimeElapsed`.
+- What a player does with the interface happens in LuaUI, which says it as interface events
+  (`luaui/barwidgets.lua`, "Interface events"): a click on an element, the use of a hotkey. The
+  unsynced `api_mission_interface_events.lua` sends the kinds a loaded trigger waits for (the
+  `missionInterfaceEvents` game rules param) as Lua rules messages, which `RecvLuaMsg` in
+  `api_missions_triggers.lua` turns into `ElementClicked` and `HotkeyUsed`, so they are in sync
+  and in the replay; `interface_events.lua` names the param and writes and reads the message.
+  Synced code can check neither an element's name nor a keybind's action.
 
 ## Adding a condition type
 
@@ -109,8 +140,10 @@ return {
 - A type that overlaps an existing one becomes a parameter on it, or is narrowed until they differ.
   Add no type that no mission needs, or that only forwards a call-in.
 - The call-in key is one `api_missions_triggers.lua` already forwards, an engine call-in or a
-  synthetic one (`DetectionUpdate`, `CountdownTick`, `CountdownEnded`); otherwise add the gadget
-  call-in plus its `dispatchConditionCallin` line.
+  synthetic one (`DetectionUpdate`, `CountdownTick`, `CountdownEnded`, `SquadAssembled`,
+  `SquadDisbanded`, `SquadEnteredRegion`, `SquadLeftRegion`, `ElementClicked`, `HotkeyUsed`,
+  `VariablesInitialized`, `VariableWritten`); otherwise add the gadget call-in plus its
+  `dispatchConditionCallin` line.
 - `dispatchConditionCallin` runs a handler once per trigger of its type, passing
   `(trigger, triggerID, context, ...call-in args)`, and does not filter for you. An omitted filter
   matches everything (hence `requiresOneOf`), and `teamName` means that team alone, not its allies.
@@ -122,11 +155,15 @@ return {
 - `Initialize()` unsubscribes `AllowUnitBuildStep`, `AllowFeatureBuildStep`, `UnitBuildStepPost`,
   and `UnitDamaged` unless a loaded trigger needs them, so a new trigger on one of those extends the
   matching `needs*` check or silently never fires.
-- Never fire actions yourself. `context.ActivateTrigger(trigger)` enforces the `settings` keys
-  `active`, `prerequisites`, `stages`, `repeating` with `maxRepeats`, `count`, and `difficulties` (see
-  Objectives and stages, and Difficulty), and returns `false` when the trigger was not eligible:
-  `active`, `prerequisites`, and `stages` can pass later, `maxRepeats` and `difficulties` never
-  will. Record a firing only on `true`, and decide what happens for each kind of refusal.
+- Never fire actions yourself. `context.ActivateTrigger(trigger)` activates the trigger when the batch
+  ends, enforcing the `settings` keys `active`, `prerequisites`, `stages`, `repeating` with
+  `maxRepeats`, `count`, and `difficulties` (see Objectives and stages, and Difficulty), and returns
+  nothing. A condition that needs the outcome calls
+  `context.ActivateTrigger(trigger, onTryActivate, triggerID, argument)`, and
+  `onTryActivate(trigger, triggerID, context, argument, activated)` runs once the activation
+  has been tried. When `activated` is false, `active`, `prerequisites`, and `stages` can pass later,
+  and `maxRepeats` and `difficulties` never will. Record an activation only when `activated` is true,
+  and decide what happens for each kind of refusal.
 - `context` is the only route to shared bookkeeping (`DoesUnitHaveName`, `DwellingUnitsInAreas`,
   `ConstructionState`, `IsBuildFrameOwner`, and more); extend `conditionContext` rather than reach
   into gadget locals or duplicate state per trigger.
@@ -211,10 +248,9 @@ return {
   one parameter taking both forms.
 - A list of records declares the record's fields in a schema file, as
   `camera_keyframe_schema.lua` does for camera keyframes, so the editor reads those too.
-- `validation/references.lua` cross-checks unit, feature, marker, line, and effect names and
-  countdown and cutscene IDs between creator and consumer; it reads the consuming types from the
-  schemas, so a new parameter of one of those types needs no listing, and neither does a
-  `UnitName` field of `camera_keyframe_schema.lua`.
+- `validation/references.lua` cross-checks identifiers between creator and consumer; it reads the
+  consuming types from the schemas, so a new parameter of one of those types needs no listing, and
+  neither does e.g. a `UnitName` field of `camera_keyframe_schema.lua`.
 - Types and validators are generic, so neither the name nor the comments mention the action that
   prompted one.
 - Parameter names follow the existing ones (`teamName`, `unitName`, `markerName`), take the more
@@ -310,6 +346,8 @@ return {
   condition record as `settings.stages`; `stages_loader` is otherwise a pass-through.
 - `objective.textKey` is an I18N key with no LuaUI consumer yet; `objectives.lua` only
   `Spring.Echo`s updates, so do not assume a UI reads it.
+- `objective.image` is an optional path to a png, jpg, jpeg, tga or dds image in the game, map or
+  mission archive (`Types.ImageFile`). Like `textKey`, nothing reads it yet.
 
 ## Difficulty
 

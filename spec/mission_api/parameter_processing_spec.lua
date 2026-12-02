@@ -111,7 +111,7 @@ describe("mission_api.parameter_processing", function()
 		it("records the length of the sound file", function()
 			processAction({
 				type = actionTypes.PlaySound,
-				parameters = { soundfile = "sounds/beep.wav" },
+				parameters = { soundFile = "sounds/beep.wav" },
 			})
 
 			assert.are.equal(1.5, (GG["MissionAPI"] --[[@as table<string, any>]]).soundFiles["sounds/beep.wav"])
@@ -176,6 +176,19 @@ describe("mission_api.parameter_processing", function()
 		end)
 	end)
 
+	describe("MessageType", function()
+		it("turns the message type name into its value", function()
+			local parameters = processAction({
+				type = actionTypes.SendMessage,
+				parameters = { messageKey = "mission.intro", messageType = "Notification" },
+			})
+
+			local messageTypes =
+				MissionSpecEnv.include(env, "luarules/mission_api/parameter_types.lua").Enums.MessageType
+			assert.are.equal(messageTypes.Notification, parameters.messageType)
+		end)
+	end)
+
 	describe("enum sets", function()
 		it("turns the list of values into a set", function()
 			local parameters = processTrigger({
@@ -190,7 +203,7 @@ describe("mission_api.parameter_processing", function()
 	it("leaves parameters the mission did not set alone", function()
 		local parameters = processAction({
 			type = actionTypes.PlaySound,
-			parameters = { soundfile = "sounds/beep.wav" },
+			parameters = { soundFile = "sounds/beep.wav" },
 		})
 
 		assert.is_nil(parameters.enqueue)

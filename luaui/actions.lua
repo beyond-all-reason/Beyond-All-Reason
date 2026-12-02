@@ -180,14 +180,18 @@ end
 
 function actionHandler:RemoveWidgetActions(widget)
 	local function clearActionList(actionMap)
-		for _, callInfoList in pairs(actionMap) do
+		for cmd, callInfoList in pairs(actionMap) do
 			RemoveCallInfo(callInfoList, widget)
+			if #callInfoList <= 0 then
+				actionMap[cmd] = nil
+			end
 		end
 	end
 	clearActionList(self.textActions)
 	clearActionList(self.keyPressActions)
 	clearActionList(self.keyRepeatActions)
 	clearActionList(self.keyReleaseActions)
+	clearActionList(self.syncActions)
 end
 
 --------------------------------------------------------------------------------
@@ -210,37 +214,49 @@ end
 
 actionHandler.CopyActionList = CopyActionList
 
+-- A handler returns true to take the key, or false, true when it ran and leaves the key to the others.
 local function TryAction(actionMap, cmd, optLine, optWords, isRepeat, release, actions, key, scanCode)
 	local callInfoList = actionMap[cmd]
 	if callInfoList == nil then
 		return false
 	end
+	local shared = false
 	for _, callInfo in ipairs(callInfoList) do
 		--local widget = callInfo[1]
 		local func = callInfo[2]
 		local data = callInfo[3]
 		local callbacks = callInfo[4] and actions and CopyActionList(actions) or actions
-		if func(cmd, optLine, optWords, data, isRepeat, release, callbacks, key, scanCode) then
+		local taken, ran = func(cmd, optLine, optWords, data, isRepeat, release, callbacks, key, scanCode)
+		if taken then
 			return true
 		end
+		shared = shared or ran
 	end
-	return false
+	return false, shared
 end
 
-local function TryActionList(actionMap, actionsToTry, isRepeat, release, triggeringActions, key, scanCode)
+local function TryActionList(actionMap, actionsToTry, isRepeat, release, triggeringActions, key, scanCode, shared)
 	for _, bAction in ipairs(actionsToTry) do
 		local cmd = bAction.command
 		local extra = bAction.extra
 		local words = string.split(extra)
 
-		if TryAction(actionMap, cmd, extra, words, isRepeat, release, triggeringActions, key, scanCode) then
-			return true
+		local taken, ran = TryAction(actionMap, cmd, extra, words, isRepeat, release, triggeringActions, key, scanCode)
+		if taken then
+			return true, bAction
+		end
+		-- Ran and left the key to the others: its handler said so, or it is held (a release handler ends it).
+		if shared and (ran or actionMap[cmd] and actionHandler.keyReleaseActions[cmd]) then
+			shared[#shared + 1] = bAction
 		end
 	end
 	return false
 end
 
-function actionHandler:KeyAction(press, key, _, isRepeat, scanCode, actions)
+---@param shared table[]? gets the press's actions that ran and left the key to the others
+---@return boolean taken
+---@return table? action the one of a press's actions that a handler took
+function actionHandler:KeyAction(press, key, _, isRepeat, scanCode, actions, shared)
 	local hasActions = actions ~= nil and next(actions) ~= nil
 
 	if press then
@@ -254,11 +270,7 @@ function actionHandler:KeyAction(press, key, _, isRepeat, scanCode, actions)
 		end
 
 		local actionSet = isRepeat and self.keyRepeatActions or self.keyPressActions
-		if TryActionList(actionSet, actions, isRepeat, false, actions, key, scanCode) then
-			return true
-		end
-
-		return false
+		return TryActionList(actionSet, actions, isRepeat, false, actions, key, scanCode, shared)
 	end
 
 	-- Release: prefer the action list captured at press time.
