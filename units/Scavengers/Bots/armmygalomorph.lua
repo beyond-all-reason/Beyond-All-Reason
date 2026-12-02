@@ -35,7 +35,7 @@ return {
 		turnrate = 400,
 		upright = false,
 		customparams = {
-			model_author = "Mat_Ba",
+			model_author = "Egzothicki",
 			normaltex = "unittextures/Arm_normal.dds",
 			reaimtime = 2,
 			subfolder = "other/scavengers",

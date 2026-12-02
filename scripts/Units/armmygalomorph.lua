@@ -56,23 +56,13 @@ local TWO_PI = 2 * math.pi
 local HEADING_TO_RAD = math.pi / 32768
 local walking = false
 local isAiming = false
+local controllerRunning = false
 local frameDebt = 0.0
 local GetUnitVelocity = Spring.GetUnitVelocity
 local GetUnitHeading = Spring.GetUnitHeading
 local GetUnitIsStunned = Spring.GetUnitIsStunned
 local GetGameFrame = Spring.GetGameFrame
 
----@class Arm
----@field aimx number
----@field forearm number
----@field wrist number
----@field yawLeak number
----@field mirror number
----@field goalPitch number
----@field pitchBelief number
----@field shots integer
-
----@return Arm
 local function NewArm(aimxPiece, forearmPiece, wristPiece, mirror)
 	return {
 		aimx = aimxPiece,
@@ -765,7 +755,7 @@ end
 
 local function AimController()
 	local lastHull = GetUnitHeading(unitID) * HEADING_TO_RAD
-	while true do
+	while isAiming or beliefYaw ~= 0 or leftArm.pitchBelief ~= 0 or rightArm.pitchBelief ~= 0 do
 		local frame = GetGameFrame()
 		local hull = GetUnitHeading(unitID) * HEADING_TO_RAD
 		local hullDelta = wrap(hull - lastHull)
@@ -813,6 +803,7 @@ local function AimController()
 		end
 		Sleep(FRAME_MS)
 	end
+	controllerRunning = false
 end
 
 function script.StartMoving()
@@ -829,7 +820,6 @@ end
 
 function script.Create()
 	StartThread(StopWalking)
-	StartThread(AimController)
 end
 
 function script.AimFromWeapon(num)
@@ -851,7 +841,6 @@ function script.AimWeapon(num, heading, pitch)
 		return true
 	end
 	local arm = weaponArm[num]
-	---@cast arm Arm
 	local frame = GetGameFrame()
 	lastAimFrame = frame
 	if not isAiming then
@@ -863,6 +852,10 @@ function script.AimWeapon(num, heading, pitch)
 	end
 	if LEAD_GUN[num] then
 		arm.goalPitch = pitch
+	end
+	if not controllerRunning then
+		controllerRunning = true
+		StartThread(AimController)
 	end
 	if arm ~= nextArm or frame - lastArmFrame < HAND_GAP then
 		return false
@@ -877,7 +870,6 @@ function script.FireWeapon(num)
 		return
 	end
 	local arm = weaponArm[num]
-	---@cast arm Arm
 	local frame = GetGameFrame()
 	arm.shots = arm.shots + 1
 	armShotFrame = frame
