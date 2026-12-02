@@ -19,11 +19,12 @@ local mathMin = math.min
 -- Localized Spring API for performance
 local spGetViewGeometry = Spring.GetViewGeometry
 
-local minimapToWorld = VFS.Include("luaui/Include/minimap_utils.lua").minimapToWorld
-local getCurrentMiniMapRotationOption = VFS.Include("luaui/Include/minimap_utils.lua").getCurrentMiniMapRotationOption
-local ROTATION = VFS.Include("luaui/Include/minimap_utils.lua").ROTATION
+local minimapToWorld = require("luaui/Include/minimap_utils").minimapToWorld
+local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
+local ROTATION = require("luaui/Include/minimap_utils").ROTATION
 
-local maxAllowedWidth = 0.25
+local maxWidthFraction = 0.25
+local maxAllowedWidth = maxWidthFraction
 local maxAllowedHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
 local leftClickMove = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
 
@@ -54,6 +55,11 @@ local leftclicked = false
 
 local RectRound, UiElement, elementCorner, elementPadding, elementMargin
 local dlistGuishader, dlistMinimap, oldMinimapGeometry
+
+-- another widget's frame around the minimap (WG.minimap.setExternalFrame): it places the map and
+-- draws the background and blur; outerHeight is how far down from the screen's top the frame reaches
+---@type { l: number, b: number, r: number, t: number, outerHeight: number }?
+local externalFrame = nil
 
 local dualscreenMode = ((Spring.GetConfigInt("DualScreenMode", 0) or 0) == 1)
 
@@ -101,7 +107,7 @@ function widget:ViewResize()
 
 	if WG.topbar ~= nil then
 		local topbarArea = WG.topbar.GetPosition()
-		maxAllowedWidth = (topbarArea[1] - (elementMargin * 6)) / vsx
+		maxAllowedWidth = mathMin(maxWidthFraction, (topbarArea[1] - (elementMargin * 6)) / vsx)
 	end
 
 	maxWidth = mathMin(maxAllowedHeight * ratio, maxAllowedWidth * (vsx / vsy))
@@ -115,10 +121,27 @@ function widget:ViewResize()
 	usedHeight = mathFloor(maxHeight * vsy)
 
 	backgroundRect = { 0, vsy - usedHeight - elementPadding, usedWidth + elementPadding, vsy }
+	if externalFrame then
+		local f = externalFrame
+		usedWidth, usedHeight = mathFloor(f.r - f.l), mathFloor(f.t - f.b)
+		backgroundRect = { f.l, f.b, f.r, f.t }
+		WG.FlowUI.guishaderDeleteDlist("minimap")
+		dlistGuishader = nil
+	end
 
 	if not dualscreenMode then
-		Spring.SendCommands(string.format("minimap geometry %i %i %i %i", 0, 0, usedWidth, usedHeight))
-		checkGuishader(true)
+		Spring.SendCommands(
+			string.format(
+				"minimap geometry %i %i %i %i",
+				backgroundRect[1],
+				vsy - backgroundRect[4],
+				usedWidth,
+				usedHeight
+			)
+		)
+		if not externalFrame then
+			checkGuishader(true)
+		end
 	end
 	dlistMinimap = gl.DeleteList(dlistMinimap)
 	if uiBgTex then
@@ -140,7 +163,23 @@ function widget:Initialize()
 
 	WG.minimap = {}
 	WG.minimap.getHeight = function()
+		if externalFrame then
+			return externalFrame.outerHeight
+		end
 		return usedHeight + elementPadding
+	end
+	-- l, b, r, t: the map's screen rect; outerHeight: the frame's reach down from the screen's top
+	-- (what getHeight reports). No arguments: back to its own place and background. resizing (the
+	-- frame's size being dragged) changes nothing here: the engine minimap follows at once.
+	WG.minimap.setExternalFrame = function(l, b, r, t, outerHeight, resizing)
+		if l then
+			externalFrame = { l = l, b = b, r = r, t = t, outerHeight = outerHeight or (vsy - b) }
+		elseif not externalFrame then
+			return
+		else
+			externalFrame = nil
+		end
+		widget:ViewResize(vsx, vsy)
 	end
 	WG.minimap.getMaxHeight = function()
 		return mathFloor(maxAllowedHeight * vsy), maxAllowedHeight
@@ -179,6 +218,19 @@ function widget:Shutdown()
 	end
 end
 
+-- the minimap settings set elsewhere (the options)
+function widget:SettingChanged(key)
+	if key == "MinimapMaxHeight" then
+		local cfgMaxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
+		if cfgMaxHeight ~= maxAllowedHeight then
+			maxAllowedHeight = cfgMaxHeight
+			widget:ViewResize()
+		end
+	elseif key == "MinimapLeftClickMove" then
+		leftClickMove = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
+	end
+end
+
 function widget:Update(dt)
 	local currRot = getCurrentMiniMapRotationOption()
 	if lastRot ~= currRot then
@@ -205,13 +257,6 @@ function widget:Update(dt)
 	end
 	sec2 = 0
 
-	-- Poll ConfigFloat for external changes (e.g. from gui_options)
-	local cfgMaxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
-	if cfgMaxHeight ~= maxAllowedHeight then
-		maxAllowedHeight = cfgMaxHeight
-		widget:ViewResize()
-	end
-
 	if dualscreenMode then
 		return
 	end
@@ -221,8 +266,12 @@ function widget:Update(dt)
 		return
 	end
 
-	Spring.SendCommands(string.format("minimap geometry %i %i %i %i", 0, 0, usedWidth, usedHeight))
-	checkGuishader()
+	Spring.SendCommands(
+		string.format("minimap geometry %i %i %i %i", backgroundRect[1], vsy - backgroundRect[4], usedWidth, usedHeight)
+	)
+	if not externalFrame then
+		checkGuishader()
+	end
 
 	-- Icon density scaling: reduce icon size when many units are on the map
 	local allUnits = Spring.GetAllUnits()
@@ -319,6 +368,7 @@ function widget:DrawScreen()
 		end
 		if
 			not uiBgTex
+			and not externalFrame
 			and backgroundRect[3] - backgroundRect[1] >= 1
 			and backgroundRect[4] - backgroundRect[2] >= 1
 		then
@@ -327,7 +377,7 @@ function widget:DrawScreen()
 				mathFloor(backgroundRect[4] - backgroundRect[2]),
 				{
 					target = GL.TEXTURE_2D,
-					format = GL.RGBA,
+					format = GL.RGBA8,
 					fbo = true,
 				}
 			)
@@ -341,7 +391,7 @@ function widget:DrawScreen()
 				true
 			)
 		end
-		if uiBgTex then
+		if uiBgTex and not externalFrame then
 			-- background element
 			gl.R2tHelper.BlendTexRect(
 				uiBgTex,

@@ -226,6 +226,8 @@ local autoReload = { enabled = false, vssrc = "", fssrc = "", lastUpdate = Sprin
 
 -- Indicates whether the first round of getting units should grab all instead of delta
 local manualReload = autoReload.enabled or false
+local printfPass = "forward" -- Chose which pass to print debug information for. Can be any of "forward", "shadow", "deferred", "reflection"
+local printfMaterial = "unit"
 local debugmode = false
 local perfdebug = false
 
@@ -285,6 +287,9 @@ local function updateFeatureFadeDistances()
 	featureDrawDistSq = drawDist * drawDist
 end
 updateFeatureFadeDistances()
+
+-- nil outside the map editor
+local editorFeatures = VFS.Include("luarules/gadgets/include/cus_gl4_editor_features.lua")
 
 do --save a ton of locals
 	local OPTION_SHADOWMAPPING = 1
@@ -407,6 +412,9 @@ do --save a ton of locals
 			brightnessFactor = 1.3,
 		},
 	} -- maps uniformbins to a table of uniform names/values
+	if editorFeatures then
+		editorFeatures.addBins(uniformBins, defaultBitShaderOptions)
+	end
 end
 
 local overrideDrawFlags = {
@@ -681,8 +689,6 @@ end
 
 local LuaShader = gl.LuaShader
 
-local engineUniformBufferDefs = LuaShader.GetEngineUniformBufferDefs()
-
 local QUATERNIONDEFS = ""
 if Engine.FeatureSupport.transformsInGL4 then
 	QUATERNIONDEFS = LuaShader.GetQuaternionDefs()
@@ -731,7 +737,7 @@ end
 
 local itsXmas = false
 local function initMaterials()
-	defaultMaterialTemplate = VFS.Include("modelmaterials_gl4/templates/defaultMaterialTemplate.lua")
+	defaultMaterialTemplate = require("modelmaterials_gl4/templates/defaultMaterialTemplate")
 	if itsXmas then
 		Spring.Echo("CUS GL4 enabled XMAS mode")
 	end
@@ -749,7 +755,11 @@ local function initMaterials()
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
+		-- HEALTH_TEXTURING divides health by build progress as the visible pass does; without it a unit under
+		-- construction would cast a heavily displaced shadow.
 		shadowDefinitions = {
+			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
+			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			itsXmas and "#define XMAS 1" or "",
 		},
 		reflectionDefinitions = {
@@ -776,6 +786,8 @@ local function initMaterials()
 			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
 		shadowDefinitions = {
+			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
+			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			"#define USESKINNING",
 			itsXmas and "#define XMAS 1" or "",
 		},
@@ -838,7 +850,7 @@ local function dumpShaderCodeToInfolog(defs, src, filename) -- no IO in unsynced
 	Spring.Echo(src)
 end
 
-local function CompileLuaShader(shader, definitions, plugIns, addName, recompilation)
+local function CompileLuaShader(shader, definitions, plugIns, addName, recompilation, stripPrintf)
 	--Spring.Echo(" CompileLuaShader",shader, definitions, plugIns, addName)
 	if definitions == nil or definitions == {} then
 		Spring.Echo(addName, "nul definitions", definitions)
@@ -856,9 +868,6 @@ local function CompileLuaShader(shader, definitions, plugIns, addName, recompila
 
 	-- First the default default defs
 	shader.definitions = table.concat(definitions, "\n") .. "\n"
-
-	-- Then the engineUniformBufferDefs (see LuaShader.lua)
-	shader.definitions = shader.definitions .. engineUniformBufferDefs
 
 	--// insert small pieces of code named `plugins`
 	--// this way we can use a basic shader and add some simple vertex animations etc.
@@ -884,9 +893,22 @@ local function CompileLuaShader(shader, definitions, plugIns, addName, recompila
 		end
 	end
 
-	local luaShader = LuaShader(shader, "CUS_" .. addName)
-	local compilationResult = luaShader:Initialize()
-	if compilationResult ~= true then
+	local function CompleteSource(source)
+		return source and (shader.definitions .. source)
+	end
+
+	local luaShader = LuaShader.CheckShaderUpdates({
+		vsSrc = CompleteSource(shader.vertex),
+		fsSrc = CompleteSource(shader.fragment),
+		gsSrc = CompleteSource(shader.geometry),
+		shaderConfig = { stripPrintf = stripPrintf },
+		shaderName = "CUS_" .. addName,
+		uniformInt = shader.uniformInt,
+		uniformFloat = shader.uniformFloat,
+		forceupdate = true,
+		silent = true,
+	}, 0)
+	if not luaShader then
 		Spring.Echo("Custom Unit Shaders. " .. addName .. " shader compilation failed")
 		--dumpShaderCodeToInfolog(shader.definitions, shader.vertex, "vs" .. addName)
 		--dumpShaderCodeToInfolog(shader.definitions, shader.fragment, "fs" .. addName)
@@ -896,7 +918,8 @@ local function CompileLuaShader(shader, definitions, plugIns, addName, recompila
 		return nil
 	end
 
-	return (compilationResult and luaShader) or nil
+	luaShader.ignoreUnkUniform = false
+	return luaShader
 end
 
 -- {shaderName : {textureUnit : true}}: the texture units the shadow pass has to bind for a
@@ -912,28 +935,32 @@ local function compileMaterialShader(template, name, recompilation)
 		template.shaderDefinitions,
 		template.shaderPlugins,
 		name .. "_forward",
-		recompilation
+		recompilation,
+		printfPass ~= "forward" or printfMaterial ~= name
 	)
 	local shadowShader = CompileLuaShader(
 		template.shadow,
 		template.shadowDefinitions,
 		template.shaderPlugins,
 		name .. "_shadow",
-		recompilation
+		recompilation,
+		printfPass ~= "shadow" or printfMaterial ~= name
 	)
 	local deferredShader = CompileLuaShader(
 		template.deferred,
 		template.deferredDefinitions,
 		template.shaderPlugins,
 		name .. "_deferred",
-		recompilation
+		recompilation,
+		printfPass ~= "deferred" or printfMaterial ~= name
 	)
 	local reflectionShader = CompileLuaShader(
 		template.reflection,
 		template.reflectionDefinitions,
 		template.shaderPlugins,
 		name .. "_reflection",
-		recompilation
+		recompilation,
+		printfPass ~= "reflection" or printfMaterial ~= name
 	)
 	if recompilation then
 		if (not forwardShader) or not shadowShader or not deferredShader or not reflectionShader then
@@ -1039,6 +1066,21 @@ local brdfLUT = "modelmaterials_gl4/brdf_0.png"
 
 local existingfilecache = {} -- this speeds up the VFS calls
 
+-- lowercased path -> first spelling seen (false when missing): named textures are cached by exact path,
+-- so another casing would load the same file again
+local normalTexPaths = {} ---@type table<string, string|false>
+
+-- A missing file binds no texture, so that batch samples whatever normal map the previous one left bound
+---@param normaltex string
+---@return string?
+local function NormalTexPath(normaltex)
+	local key = normaltex:lower()
+	if normalTexPaths[key] == nil then
+		normalTexPaths[key] = VFS.FileExists(normaltex) and normaltex
+	end
+	return normalTexPaths[key] or nil
+end
+
 local function GetNormal(unitDef, featureDef)
 	local FileExists = VFS.FileExists
 
@@ -1054,11 +1096,9 @@ local function GetNormal(unitDef, featureDef)
 			existingfilecache[tex2] = string.format("%%%i:1", unitDef.id)
 		end
 
-		if unitDef.customParams and unitDef.customParams.normaltex then
-			local normaltex = unitDef.customParams.normaltex
-			if existingfilecache[normaltex] == nil and FileExists(normaltex) then
-				existingfilecache[normaltex] = normaltex
-			end
+		local normaltex = unitDef.customParams and unitDef.customParams.normaltex
+		normaltex = normaltex and NormalTexPath(normaltex)
+		if normaltex then
 			return normaltex
 		end
 	end
@@ -1075,37 +1115,35 @@ local function GetNormal(unitDef, featureDef)
 			existingfilecache[tex2] = string.format("%%%i:1", -1 * featureDef.id)
 		end
 
-		if featureDef.customParams and featureDef.customParams.normaltex then
-			local normaltex = featureDef.customParams.normaltex
-			if existingfilecache[normaltex] == nil and FileExists(normaltex) then
-				existingfilecache[normaltex] = normaltex
-			end
+		local normaltex = featureDef.customParams and featureDef.customParams.normaltex
+		normaltex = normaltex and NormalTexPath(normaltex)
+		if normaltex then
 			return normaltex
-		else
-			if featureDef.model.textures.tex1 == "Arm_wreck_color.dds" then
-				return unittextures .. "Arm_wreck_color_normal.dds"
-			end
+		end
 
-			if featureDef.model.textures.tex1 == "cor_color_wreck.dds" then
-				return unittextures .. "cor_color_wreck_normal.dds"
-			end
+		if featureDef.model.textures.tex1 == "Arm_wreck_color.dds" then
+			return unittextures .. "Arm_wreck_color_normal.dds"
+		end
 
-			if featureDef.model.textures.tex1 == "leg_wreck_color.dds" then
-				return unittextures .. "leg_wreck_normal.dds"
-			end
-			-- try to search for an appropriate normal
-			normalMap = tex1:gsub("%.", "_normals.")
-			-- Spring.Echo(normalMap)
-			if existingfilecache[normalMap] or FileExists(normalMap) then
-				existingfilecache[normalMap] = true
-				return normalMap
-			end
-			normalMap = tex1:gsub("%.", "_normal.")
-			-- Spring.Echo(normalMap)
-			if existingfilecache[normalMap] or FileExists(normalMap) then
-				existingfilecache[normalMap] = true
-				return normalMap
-			end
+		if featureDef.model.textures.tex1 == "cor_color_wreck.dds" then
+			return unittextures .. "cor_color_wreck_normal.dds"
+		end
+
+		if featureDef.model.textures.tex1 == "leg_wreck_color.dds" then
+			return unittextures .. "leg_wreck_normal.dds"
+		end
+		-- try to search for an appropriate normal
+		normalMap = tex1:gsub("%.", "_normals.")
+		-- Spring.Echo(normalMap)
+		if existingfilecache[normalMap] or FileExists(normalMap) then
+			existingfilecache[normalMap] = true
+			return normalMap
+		end
+		normalMap = tex1:gsub("%.", "_normal.")
+		-- Spring.Echo(normalMap)
+		if existingfilecache[normalMap] or FileExists(normalMap) then
+			existingfilecache[normalMap] = true
+			return normalMap
 		end
 	end
 	return blankNormalMap
@@ -1118,7 +1156,7 @@ end
 -- The problem here being hat tex1 and tex2 dont participate in texture key hashing.
 -- so e.g. raptors may have been drawn with incorrect textures all along, due to them being keyed
 
-local knowntrees = VFS.Include("modelmaterials_gl4/known_feature_trees.lua")
+local knowntrees = require("modelmaterials_gl4/known_feature_trees")
 local function initBinsAndTextures()
 	-- init features first, to gain access to stored wreck textures!
 	Spring.Echo("[CUS GL4] Init Feature bins")
@@ -1159,6 +1197,11 @@ local function initBinsAndTextures()
 				objectDefToUniformBin[-1 * featureDefID] = "featurepbr"
 			end
 			--Spring.Echo("Assigned normal map to", featureDef.name, normalTex)
+			local editorBin = editorFeatures and editorFeatures.featureBin(featureDef)
+			if editorBin then
+				objectDefToUniformBin[-1 * featureDefID] = editorBin
+				featuresDefsWithAlpha[-1 * featureDefID] = "yes"
+			end
 
 			local texKeyFast = GenFastTextureKey(-1 * featureDefID, featureDef, normalTex, textureTable)
 			if textureKeytoSet[texKeyFast] == nil then
@@ -1333,19 +1376,45 @@ local function PrepareResourcePreload()
 	-- wreck model of every unitDef; those models and their textures load with their object
 	-- instead. '$' engine textures are always resident.
 	tracy.ZoneBeginN("G:CUS:PrepareResourcePreload:CollectFileTextures")
-	for _, textureSet in pairs(textureKeytoSet) do
-		for bindPosition = 0, 10 do
-			local texture = textureSet[bindPosition]
-			if
-				texture
-				and type(texture) == "string"
-				and not seenTextures[texture]
-				and texture:sub(1, 1) ~= "%"
-				and texture:sub(1, 1) ~= "$"
-			then
-				textureCount = textureCount + 1
-				preloadTextures[textureCount] = texture
-				seenTextures[texture] = true
+	-- Skip sets only used by defs that cannot appear: a few Legion units live outside units/Legion and load in
+	-- every game (their normal maps are ~90 MB uncompressed), raptor eggs only drop in raptor games
+	local legionInGame = UnitDefNames.legcom ~= nil
+	local raptorsInGame = false
+	for _, unitDef in pairs(UnitDefs) do
+		if unitDef.name:sub(1, 7) == "raptor_" then
+			raptorsInGame = true
+			break
+		end
+	end
+	local texKeysInGame = {}
+	for unitDefID, unitDef in pairs(UnitDefs) do
+		local texKey = fastObjectDefIDtoTextureKey[unitDefID]
+		if texKey and (legionInGame or unitDef.name:sub(1, 3) ~= "leg") then
+			texKeysInGame[texKey] = true
+		end
+	end
+	for featureDefID, featureDef in pairs(FeatureDefs) do
+		local texKey = fastObjectDefIDtoTextureKey[-featureDefID]
+		local name = featureDef.name
+		if texKey and (legionInGame or name:sub(1, 3) ~= "leg") and (raptorsInGame or name:sub(1, 6) ~= "raptor") then
+			texKeysInGame[texKey] = true
+		end
+	end
+	for texKey, textureSet in pairs(textureKeytoSet) do
+		if texKeysInGame[texKey] then
+			for bindPosition = 0, 10 do
+				local texture = textureSet[bindPosition]
+				if
+					texture
+					and type(texture) == "string"
+					and not seenTextures[texture]
+					and texture:sub(1, 1) ~= "%"
+					and texture:sub(1, 1) ~= "$"
+				then
+					textureCount = textureCount + 1
+					preloadTextures[textureCount] = texture
+					seenTextures[texture] = true
+				end
 			end
 		end
 	end
@@ -1852,8 +1921,9 @@ local function AssignObjectToBin(objectID, objectDefID, flag, shader, textures, 
 		end
 
 		-- the rebuild may have dropped dead objects, keep the uniform bin count in sync
-		uniformBinObjectCounts[unitDrawBinsFlagShaderUniforms] = (uniformBinObjectCounts[unitDrawBinsFlagShaderUniforms] or 0)
-			+ (newObjectsCount - numobjects)
+		uniformBinObjectCounts[unitDrawBinsFlagShaderUniforms] = (
+			uniformBinObjectCounts[unitDrawBinsFlagShaderUniforms] or 0
+		) + (newObjectsCount - numobjects)
 
 		numobjects = newObjectsCount
 		unitDrawBinsFlagShaderUniformsTexKey.objectsArray = newObjectsArray
@@ -1868,7 +1938,9 @@ local function AssignObjectToBin(objectID, objectDefID, flag, shader, textures, 
 	unitDrawBinsFlagShaderUniformsTexKey.numobjects = numobjects
 	unitDrawBinsFlagShaderUniformsTexKey.objectsArray[numobjects] = objectID
 	unitDrawBinsFlagShaderUniformsTexKey.objectsIndex[objectID] = numobjects
-	uniformBinObjectCounts[unitDrawBinsFlagShaderUniforms] = (uniformBinObjectCounts[unitDrawBinsFlagShaderUniforms] or 0) + 1
+	uniformBinObjectCounts[unitDrawBinsFlagShaderUniforms] = (
+		uniformBinObjectCounts[unitDrawBinsFlagShaderUniforms] or 0
+	) + 1
 	if unitDrawBinsFlagShaderUniformsTexKey.pendingStart == nil then
 		unitDrawBinsFlagShaderUniformsTexKey.pendingStart = numobjects
 		numPendingBins = numPendingBins + 1
@@ -1942,8 +2014,16 @@ local function AddObject(objectID, drawFlag, reason)
 		local uniformBinID = GetUniformBinID(objectDefID, "AddObject")
 		for k = 1, numBinKeys do
 			--objectID, objectDefID, flag, shader, textures, texKey, uniformBinID, calledfrom
-			assignedToCUS = AssignObjectToBin(objectID, objectDefID, binKeys[k], shader, nil, texKey, uniformBinID, "addobject")
-				or assignedToCUS
+			assignedToCUS = AssignObjectToBin(
+				objectID,
+				objectDefID,
+				binKeys[k],
+				shader,
+				nil,
+				texKey,
+				uniformBinID,
+				"addobject"
+			) or assignedToCUS
 		end
 	end
 	if not assignedToCUS then
@@ -2141,7 +2221,16 @@ local function UpdateObject(objectID, drawFlag, reason)
 						end
 					end
 					if objectAlive then
-						AssignObjectToBin(objectID, objectDefID, flag, shader, nil, texKey, uniformBinID, "UpdateObject")
+						AssignObjectToBin(
+							objectID,
+							objectDefID,
+							flag,
+							shader,
+							nil,
+							texKey,
+							uniformBinID,
+							"UpdateObject"
+						)
 					end
 					--if flag == 1 then
 					--	AssignObjectToBin(objectID, objectDefID, 0, nil, nil, texKey, uniformBinID) --deferred
@@ -2306,7 +2395,7 @@ local shaderactivations = 0
 
 -- Per-batch tracy zones (BindTextures/VAOSubmit) cost real time at dozens of batches per pass;
 -- keep them off unless actively profiling at batch granularity.
-local detailedTracy = true
+local detailedTracy = false
 
 -- Mirror of the texture units bound during the current draw pass: {bindPosition : texture}.
 -- Lets consecutive batches skip re-binding shared textures (e.g. common normal maps/atlases),
@@ -2442,7 +2531,10 @@ local function ExecuteDrawPass(drawPass)
 									tracy.ZoneBeginN("G:CUS:ExecuteDrawPass:BindTextures")
 								end
 								for bindPosition, tex in pairs(texAndObj.textures) do
-									if (wantedTextureUnits == nil or wantedTextureUnits[bindPosition]) and lastBoundTextures[bindPosition] ~= tex then
+									if
+										(wantedTextureUnits == nil or wantedTextureUnits[bindPosition])
+										and lastBoundTextures[bindPosition] ~= tex
+									then
 										gl.Texture(bindPosition, tex)
 										lastBoundTextures[bindPosition] = tex
 									end
@@ -2586,11 +2678,16 @@ local function DisableCUSGL4(optName, _, _, playerID)
 	gadget:Shutdown()
 end
 
+local xmasChecked = false
 function gadget:GameFrame(n)
-	if not itsXmas and SYNCED.itsXmas then
-		itsXmas = true
-		initiated = false
-		ReloadCUSGL4(nil, nil, nil, Spring.GetLocalPlayerID())
+	-- unit_xmas sets it while synced gadgets load, so reading it once is enough (SYNCED reads cross Lua states)
+	if not xmasChecked then
+		xmasChecked = true
+		if not itsXmas and SYNCED.itsXmas then
+			itsXmas = true
+			initiated = false
+			ReloadCUSGL4(nil, nil, nil, Spring.GetLocalPlayerID())
+		end
 	end
 	for unitID, buildProgress in pairs(buildProgresses) do
 		local health, maxHealth, paralyzeDamage, capture, build = spGetUnitHealth(unitID)
@@ -2791,6 +2888,8 @@ local function FreeTextures() -- pre we are using 2200mb
 	end
 end
 
+local RefreshUnit -- defined with UpdateUnit below
+
 function gadget:Initialize()
 	gadgetHandler:AddChatAction("reloadcusgl4", ReloadCUSGL4)
 	gadgetHandler:AddChatAction("disablecusgl4", DisableCUSGL4)
@@ -2815,7 +2914,13 @@ function gadget:Initialize()
 	GG.CUSGL4.GetShader = GetShader
 	GG.CUSGL4.GetShaderName = GetShaderName
 	GG.CUSGL4.SetShaderUniforms = SetShaderUniforms
+	GG.CUSGL4.RefreshUnit = RefreshUnit
 	GG.CUSGL4.enabled = true
+
+	-- Features without a team read the last palette slot (2047)
+	if Spring.SetCustomPaletteColor and Engine.maxCustomPaletteID then
+		Spring.SetCustomPaletteColor(Engine.maxCustomPaletteID, 0, 0, 0)
+	end
 end
 
 function gadget:Shutdown()
@@ -2901,6 +3006,15 @@ local function UpdateUnit(unitID, flag)
 	numdestroyedUnits = numdestroyedUnits + 1
 	destroyedUnitIDs[numdestroyedUnits] = unitID
 	destroyedUnitDrawFlags[numdestroyedUnits] = flag
+end
+
+-- Uploads a drawn unit's instance data again, e.g. for a new palette index.
+RefreshUnit = function(unitID)
+	local flag = Spring.GetUnitDrawFlag(unitID)
+	if flag > 0 and flag < 128 then
+		UpdateUnit(unitID, 0)
+		UpdateUnit(unitID, flag)
+	end
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
@@ -3002,7 +3116,7 @@ function gadget:DrawWorldPreUnit()
 				-- Check for fs and vs src identity
 				autoReload.lastUpdate = Spring.GetTimer()
 
-				local defaulttemplate = VFS.Include("modelmaterials_gl4/templates/defaultMaterialTemplate.lua")
+				local defaulttemplate = require("modelmaterials_gl4/templates/defaultMaterialTemplate")
 				if
 					(defaulttemplate.shader.vertex ~= defaultMaterialTemplate.shader.vertex)
 					or (defaulttemplate.shader.fragment ~= defaultMaterialTemplate.shader.fragment)
@@ -3184,15 +3298,23 @@ function gadget:DrawOpaqueUnitsLua(deferredPass, drawReflection, drawRefraction)
 		return
 	end
 	tracy.ZoneBeginN("G:CUS:DrawOpaqueUnitsLua")
-	if not preloadedResources then
+	-- in pregame DrawGenesis spreads the warm-up over frames; finish it at once only when units can be drawn
+	if not preloadedResources and Spring.GetGameFrame() > 0 then
 		tracy.ZoneBeginN("G:CUS:DrawOpaqueUnitsLua:FallbackPreload")
 		PreloadRemainingResources()
+		-- turn depth test and depth writes back on (the late warm-up left them off),
+		-- so the units drawn next hide their far parts behind their near parts
+		gl.DepthTest(true)
+		gl.DepthMask(true)
 		tracy.ZoneEnd()
 	end
 	tracy.ZoneBeginN("G:CUS:DrawOpaqueUnitsLua:ResolveDrawPass")
 	local drawPass = drawPassBitsToNumber(true, deferredPass, drawReflection, drawRefraction)
 	tracy.ZoneEnd()
-	local batches, units = ExecuteDrawPass(drawPass)
+	-- the refraction pass (BumpWaterRefraction = 2) has no bins
+	if unitDrawBins[drawPass] then
+		ExecuteDrawPass(drawPass)
+	end
 	tracy.ZoneEnd()
 end
 
@@ -3203,4 +3325,20 @@ function gadget:DrawShadowUnitsLua()
 	tracy.ZoneBeginN("G:CUS:DrawShadowUnitsLua")
 	local batches, units = ExecuteDrawPass(16)
 	tracy.ZoneEnd()
+end
+
+if autoReload.enabled then
+	function gadget:DrawScreen()
+		--Spring.Echo("DrawScreen Called")
+		local yoffset = 0
+		for drawflag, drawpass in pairs(shaders) do
+			for binname, shader in pairs(drawpass) do
+				--Spring.Echo("DrawScreen:", drawflag, binname, "has drawprintf", shader.DrawPrintf ~= nil)
+				if shader.DrawPrintf then
+					shader.DrawPrintf(0, yoffset)
+					yoffset = yoffset + 24
+				end
+			end
+		end
+	end
 end

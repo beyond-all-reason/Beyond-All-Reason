@@ -26,8 +26,8 @@ local spGetSelectedUnitsCount = Spring.GetSelectedUnitsCount
 -- To deselect non-default command and return to default command: right click and don't drag
 -- To deselect default command: left click
 
-local getCurrentMiniMapRotationOption = VFS.Include("luaui/Include/minimap_utils.lua").getCurrentMiniMapRotationOption
-local ROTATION = VFS.Include("luaui/Include/minimap_utils.lua").ROTATION
+local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
+local ROTATION = require("luaui/Include/minimap_utils").ROTATION
 
 local dotImage = "LuaUI/Images/formationDot.dds"
 
@@ -195,6 +195,7 @@ local CMD_OPT_RIGHT = CMD.OPT_RIGHT
 local keyShift = 304
 local selectedUnits = spGetSelectedUnits()
 local selectedUnitsCount = spGetSelectedUnitsCount()
+local selectedTransportsCount = 0
 
 --------------------------------------------------------------------------------
 -- Helper Functions
@@ -406,6 +407,9 @@ end
 function widget:SelectionChanged(sel)
 	selectedUnits = sel
 	selectedUnitsCount = spGetSelectedUnitsCount()
+	if #fNodes > 0 and usingCmd == CMD_UNLOADUNIT then
+		selectedTransportsCount = #GetExecutingUnits(usingCmd)
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -470,6 +474,9 @@ function widget:MousePress(mx, my, mButton)
 	if usingCmd == CMD_UNLOADUNITS then
 		usingCmd = CMD_UNLOADUNIT
 	end
+	if usingCmd == CMD_UNLOADUNIT then
+		selectedTransportsCount = #GetExecutingUnits(usingCmd)
+	end
 
 	-- Is this command eligible for a custom formation ?
 	if not (formationCmds[usingCmd] and (not multiUnitOnlyCmds[usingCmd] or #GetExecutingUnits(usingCmd) > 1)) then
@@ -533,7 +540,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 		if pathCandidate then
 			-- For the first path command, use raw shift state to decide whether to clear queue
 			-- This ensures queue is cleared unless user explicitly holds shift
-			local alt, ctrl, meta, _ = GetModKeys()
+			local _, ctrl, meta, _ = GetModKeys()
 			local _, _, _, rawShift = spGetModKeyState()
 			if spGetInvertQueueKey() then
 				rawShift = not rawShift
@@ -564,7 +571,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 
 				-- Only add command if it's not too close to any previous position
 				if not tooClose then
-					local alt, ctrl, meta, shift = GetModKeys()
+					local _, ctrl, meta, _ = GetModKeys()
 					local cmdOpts = GetCmdOpts(false, ctrl, meta, true, usingRMB)
 
 					GiveNotifyingOrder(usingCmd, pos, cmdOpts)
@@ -653,7 +660,7 @@ function widget:MouseRelease(mx, my, mButton)
 
 		if
 			fDists[#fNodes] < adjustedMinFormationLength
-			or (usingCmd == CMD.UNLOAD_UNIT and fDists[#fNodes] < 64 * (selectedUnitsCount - 1))
+			or (usingCmd == CMD.UNLOAD_UNIT and fDists[#fNodes] < 64 * (selectedTransportsCount - 1))
 		then
 			-- We should check if any units are able to execute it,
 			-- but the order is small enough network-wise that the tiny bug potential isn't worth it.
@@ -808,7 +815,7 @@ local function DrawFormationDots(zoomY)
 	local lengthPerUnit = lineLength / (selectedUnitsCount - 1)
 	local dotSize = sqrt(zoomY * 0.24)
 	SetColor(usingCmd, 1)
-	if (lengthPerUnit < 64) and (usingCmd == CMD.UNLOAD_UNIT) then
+	if (usingCmd == CMD.UNLOAD_UNIT) and (lineLength < 64 * (selectedTransportsCount - 1)) then
 		glColor(1.0, 0.3, 0.0, 1.0)
 	end
 	glDepthTest(false)
@@ -914,10 +921,14 @@ end
 function widget:GetConfigData() -- Saving
 	return {
 		maxHungarianUnits = maxHungarianUnits,
+		repeatForSingleUnit = repeatForSingleUnit,
 	}
 end
 function widget:SetConfigData(data) -- Loading
 	maxHungarianUnits = data.maxHungarianUnits or defaultHungarianUnits
+	if data.repeatForSingleUnit ~= nil then
+		repeatForSingleUnit = data.repeatForSingleUnit
+	end
 end
 
 ---------------------------------------------------------------------------------------------------------
@@ -1402,6 +1413,9 @@ function widget:Initialize()
 
 		-- Set command
 		usingCmd = cmdID or CMD_MOVE
+		if usingCmd == CMD_UNLOADUNIT then
+			selectedTransportsCount = #GetExecutingUnits(usingCmd)
+		end
 		usingRMB = true
 		inMinimap = fromMinimap or false
 
@@ -1506,7 +1520,7 @@ function widget:Initialize()
 
 			if
 				fDists[#fNodes] < adjustedMinFormationLength
-				or (usingCmd == CMD.UNLOAD_UNIT and fDists[#fNodes] < 64 * (selectedUnitsCount - 1))
+				or (usingCmd == CMD.UNLOAD_UNIT and fDists[#fNodes] < 64 * (selectedTransportsCount - 1))
 			then
 				-- Single-click style order
 				if usingCmd == CMD_MOVE and #fNodes > 0 then

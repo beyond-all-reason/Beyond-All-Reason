@@ -1,3 +1,5 @@
+local lfs = require("lfs")
+
 -- Spring logging mocks
 _G.LOG = _G.LOG or {
 	ERROR = "ERROR",
@@ -37,6 +39,9 @@ _G.Spring = _G.Spring
 				print(string.format("[%s] %s: %s", tag, level, message))
 			end
 		end,
+		GetGameFrame = function()
+			return 0
+		end,
 	}
 
 -- Game code echoes while it runs, which would bury the spec output, so an echo counts as
@@ -52,6 +57,10 @@ _G.Game = _G.Game or {}
 -- alldefs_post divides by this to work out the collision speed threshold, so leaving it
 -- nil takes down the whole def post pass and every def arrives raw.
 _G.Game.gameSpeed = _G.Game.gameSpeed or 30
+
+-- the map has a size: a module that keeps a unit on the map reads it when it loads
+_G.Game.mapSizeX = _G.Game.mapSizeX or 4096
+_G.Game.mapSizeZ = _G.Game.mapSizeZ or 4096
 
 _G.Game.envDamageTypes = _G.Game.envDamageTypes
 	or {
@@ -94,8 +103,68 @@ _G.unpack = _G.unpack
 		return t[i], _G.unpack(t, i + 1, j)
 	end
 
+-- Shared by every spec file, which is safe: neither depends on which file is running.
+local fileCache
+local sources = {}
+
+local function isDirectory(path)
+	return lfs.attributes(path, "mode") == "directory"
+end
+
+local function joinPath(directory, name)
+	if directory:sub(-1) == "/" then
+		return directory .. name
+	end
+	return directory .. "/" .. name
+end
+
+local function getSortedDirectoryEntries(directory)
+	local entries = {}
+	if isDirectory(directory) then
+		for name in lfs.dir(directory) do
+			if name ~= "." and name ~= ".." then
+				entries[#entries + 1] = name
+			end
+		end
+		table.sort(entries)
+	end
+	return entries
+end
+
+local function findDirectoryIgnoringCase(parent, name)
+	name = name:lower()
+	for _, entry in ipairs(getSortedDirectoryEntries(parent)) do
+		local path = joinPath(parent, entry)
+		if entry:lower() == name and isDirectory(path) then
+			return path
+		end
+	end
+end
+
+local function getCaseInsensitiveLuaPattern(filePattern)
+	local pattern = filePattern:lower():gsub("[%^%$%(%)%%%.%[%]%+%-]", "%%%0"):gsub("%*", ".*"):gsub("%?", ".")
+	return "^" .. pattern .. "$"
+end
+
+local function addFiles(directory, files, recursive, namePattern)
+	for _, name in ipairs(getSortedDirectoryEntries(directory)) do
+		local path = joinPath(directory, name)
+		local mode = lfs.attributes(path, "mode")
+		if mode == "file" then
+			if not namePattern or name:lower():match(namePattern) then
+				files[#files + 1] = path
+			end
+		elseif mode == "directory" and recursive and name ~= ".git" then
+			addFiles(path, files, recursive, namePattern)
+		end
+	end
+	return files
+end
+
 -- VFS.Include mock for testing
 _G.VFS = _G.VFS or {}
+_G.VFS.RAW = _G.VFS.RAW or "r"
+_G.VFS.ZIP = _G.VFS.ZIP or "Mmb"
 
 _G.VFS.FileExists = function(path)
 	-- First try the exact path provided
@@ -106,25 +175,42 @@ _G.VFS.FileExists = function(path)
 	end
 
 	-- Fallback: Case-insensitive check using cached file list
-	if not _G.VFS._ci_file_cache then
-		_G.VFS._ci_file_cache = {}
+	if not fileCache then
+		fileCache = {}
 		-- Find all files, excluding .git directory
-		local handle = io.popen("find . -name '.git' -prune -o -type f -print")
-		if handle then
-			for line in handle:lines() do
-				-- Strip leading ./
-				local p = line:gsub("^%./", "")
-				_G.VFS._ci_file_cache[p:lower()] = p
-			end
-			handle:close()
+		for _, file in ipairs(addFiles(".", {}, true)) do
+			-- Strip leading ./
+			local p = file:gsub("^%./", "")
+			fileCache[p:lower()] = p
 		end
 	end
 
 	local cleanPath = path:gsub("^%./", "")
-	return _G.VFS._ci_file_cache[cleanPath:lower()] ~= nil
+	return fileCache[cleanPath:lower()] ~= nil
 end
 
-_G.VFS._sources = _G.VFS._sources or {}
+-- require -> VFS.Include stub for Lua files.
+local realRequire = require
+_G.require = function(path, env, mode)
+	if type(path) == "string" then
+		local ok, callerEnv = pcall(getfenv, 3) -- pcall, this function, the caller
+		if not ok then
+			error(
+				"require(" .. path .. "): called as a tail call; pass an env, or assign the result before returning it",
+				2
+			)
+		end
+		-- env stays as given: the stub runs the file in _G unless a spec hands it a sandbox. Busted's own env
+		-- carries luassert's assert, whose errors carry a position, and included game code must not see it
+		local vfs = callerEnv.VFS or _G.VFS
+		local file = path:find("%.lua$") and path or (path .. ".lua")
+		if (vfs.FileExists or _G.VFS.FileExists)(file) then
+			return (vfs.Include or _G.VFS.Include)(file, env, mode)
+		end
+	end
+	local module = realRequire(path)
+	return module -- `require` cannot be a tail call
+end
 
 _G.VFS.Include = function(path, env, mode)
 	-- Try direct path first
@@ -134,13 +220,13 @@ _G.VFS.Include = function(path, env, mode)
 		file:close()
 	else
 		-- Check case-insensitive cache
-		if not _G.VFS._ci_file_cache then
+		if not fileCache then
 			-- Force cache population by calling FileExists with a dummy path
 			_G.VFS.FileExists("___dummy_path___")
 		end
 
 		local cleanPath = path:gsub("^%./", "")
-		local cachedPath = _G.VFS._ci_file_cache[cleanPath:lower()]
+		local cachedPath = fileCache[cleanPath:lower()]
 		if cachedPath then
 			realPath = cachedPath
 		end
@@ -152,14 +238,14 @@ _G.VFS.Include = function(path, env, mode)
 	-- unit file includes another, and whichever loads second mutates the first.
 	-- Each call compiles its own chunk, so a nested include of a path already on
 	-- the include stack cannot retarget the environment of the outer one.
-	local source = _G.VFS._sources[realPath]
+	local source = sources[realPath]
 	if source == nil then
 		local sourceFile = io.open(realPath, "r")
 		source = sourceFile and sourceFile:read("*a") or false
 		if sourceFile then
 			sourceFile:close()
 		end
-		_G.VFS._sources[realPath] = source
+		sources[realPath] = source
 	end
 
 	-- Missing source is a real error. Larger feature tests will try to fallback and
@@ -194,58 +280,53 @@ _G.VFS.Include = function(path, env, mode)
 end
 
 -- we have to do this after VFS.Include is declared
--- if we used `require("common/tablefunction")` above here, it could potentially cause "The same file is required with different names." linter errors when `VFS.Include("common/tablefunctions.lua")` is called
-VFS.Include("common/tablefunctions.lua")
+-- if we used `require("common/tablefunction")` above here, it could potentially cause "The same file is required with different names." linter errors when `require("common/tablefunctions")` is called
+require("common/tablefunctions")
+require("common/numberfunctions")
+require("common/stringFunctions")
 
 _G.VFS.SubDirs = function(path)
 	-- Check case-insensitive cache for correct directory path
-	if not _G.VFS._ci_file_cache then
+	if not fileCache then
 		-- Force cache population
 		_G.VFS.FileExists("___dummy_path___")
 	end
 
-	-- Currently the cache only has files. We need directories too or just assume 'find' works if we fix the path.
+	-- Currently the cache only has files. We need directories too or just list the directory once the path is fixed.
 	-- But for SubDirs we want to list subdirectories.
 	-- Let's assume the input path might be wrong casing.
 
 	-- Simple heuristic: try to find the directory case-insensitively if it doesn't exist
-	local searchPath = path
+	local searchPath = nil
 	local handle = io.open(path)
 	if handle then
 		handle:close()
+		searchPath = path
 	else
 		-- Try to find matching directory
-		local parent = path:match("(.+)/[^/]+$") or "."
-		local base = path:match("([^/]+)$")
+		local parent = path:match("(.+)/[^/]+/?$") or "."
+		local base = path:match("([^/]+)/?$")
 		if base then
-			local pHandle = io.popen(string.format("find %s -maxdepth 1 -type d -iname '%s'", parent, base))
-			if pHandle then
-				local match = pHandle:read("*l")
-				if match then
-					searchPath = match
-				end
-				pHandle:close()
-			end
+			searchPath = findDirectoryIgnoringCase(parent, base)
 		end
 	end
 
 	local dirs = {}
-	local handle = io.popen(string.format("find %s -maxdepth 1 -type d", searchPath))
-	if handle then
-		for line in handle:lines() do
-			if line ~= searchPath then
-				table.insert(dirs, line)
-			end
+	-- a directory that is not there has no subdirectories, the engine returns an empty list
+	if not searchPath then
+		return dirs
+	end
+	for _, name in ipairs(getSortedDirectoryEntries(searchPath)) do
+		local subPath = joinPath(searchPath, name)
+		if isDirectory(subPath) then
+			table.insert(dirs, subPath)
 		end
-		handle:close()
 	end
 	return dirs
 end
 
 _G.VFS.DirList = function(directory, pattern, mode, recursive)
 	-- Returns relative paths with directory prefix, just like native VFS.DirList
-	local files = {}
-	local cmd
 
 	-- Fix directory path case-sensitivity
 	local searchDir = directory
@@ -257,45 +338,24 @@ _G.VFS.DirList = function(directory, pattern, mode, recursive)
 		local parent = directory:match("(.+)/[^/]+$") or "."
 		local base = directory:match("([^/]+)$")
 		if base then
-			local pHandle = io.popen(string.format("find %s -maxdepth 1 -type d -iname '%s'", parent, base))
-			if pHandle then
-				local match = pHandle:read("*l")
-				if match then
-					searchDir = match
-				end
-				pHandle:close()
+			local match = findDirectoryIgnoringCase(parent, base)
+			if match then
+				searchDir = match
 			end
 		end
 	end
 
-	-- Use find command with pattern matching
-	-- Use -iname for case-insensitive pattern matching
-	-- -maxdepth is a global option, so it has to come before -iname
-	local name_pattern = pattern and pattern ~= "*" and string.format("-iname '%s'", pattern) or ""
-	if recursive then
-		cmd = string.format("find %s %s -type f", searchDir, name_pattern)
-	else
-		cmd = string.format("find %s -maxdepth 1 %s -type f", searchDir, name_pattern)
-	end
-
-	local handle = io.popen(cmd)
-	if handle then
-		for line in handle:lines() do
-			table.insert(files, line)
-		end
-		handle:close()
-	end
-
-	return files
+	local namePattern = pattern and pattern ~= "*" and getCaseInsensitiveLuaPattern(pattern) or nil
+	return addFiles(searchDir, {}, recursive, namePattern)
 end
 
-_G.VFS.MAP = 1
-_G.VFS.MOD = 2
-_G.VFS.BASE = 4
-_G.VFS_MODES = _G.VFS.MAP + _G.VFS.MOD + _G.VFS.BASE
+_G.VFS.MAP = "m"
+_G.VFS.MOD = "M"
+_G.VFS.BASE = "b"
+_G.VFS_MODES = _G.VFS.MAP .. _G.VFS.MOD .. _G.VFS.BASE
 
 -- The engine sets Json up globally in init.lua, so game code uses it without including it.
-_G.Json = _G.Json or VFS.Include("common/luaUtilities/json.lua")
+_G.Json = _G.Json or require("common/luaUtilities/json")
 
 -- Stand-in for the engine's zlib, which is not available to plain Lua. Only the contract
 -- game code depends on is modelled: a round trip, and a raise (not a nil) when handed
@@ -333,17 +393,105 @@ _G.VFS.LoadFile = function(path)
 	return contents
 end
 
-_G.Json = _G.Json or VFS.Include("common/luaUtilities/json.lua")
+-- Every spec file shares these tables, so a write to one would reach every file after it.
+-- Proxies stay empty because __newindex never fires for a key the table already has.
+local seals = {}
 
--- Every spec file is run in a single Lua process via busted, so their globals are
--- left behind from one file to the next in the order they are run. Clearing GG is
--- one way to protect against those leaks; guarded against reruns using a _G gate.
-if not _G.__SPEC_HELPER_GG_RESET_INSTALLED then
-	local ok, busted = pcall(require, "busted")
-	if ok and type(busted) == "table" and busted.subscribe then
-		_G.__SPEC_HELPER_GG_RESET_INSTALLED = true
-		busted.subscribe({ "file", "start" }, function()
-			_G.GG = {}
-		end)
+local SEAL = { __metatable = "sealed" }
+
+function SEAL.__index(proxy, key)
+	local sealed = seals[proxy]
+	local nested = sealed.nested[key]
+	if nested ~= nil then
+		return nested
 	end
+
+	return sealed.backing[key]
+end
+
+-- common/tablefunctions.lua assigns table.pack to itself on every include.
+function SEAL.__newindex(proxy, key, value)
+	local sealed = seals[proxy]
+	if rawequal(sealed.backing[key], value) or rawequal(sealed.nested[key], value) then
+		return
+	end
+
+	error(
+		("spec: %s.%s is shared by every spec file and cannot be assigned. Build an env with SpecEnv.new and write to its copy instead."):format(
+			sealed.name,
+			tostring(key)
+		),
+		2
+	)
+end
+
+function SEAL.backing(proxy)
+	return seals[proxy].backing
+end
+
+local function seal(name, backing)
+	local nested = {}
+	for key, value in pairs(backing) do
+		if type(value) == "table" then
+			nested[key] = seal(name .. "." .. tostring(key), value)
+		end
+	end
+
+	local proxy = setmetatable({}, SEAL)
+	seals[proxy] = { name = name, backing = backing, nested = nested }
+
+	return proxy
+end
+
+local SHARED = { "Spring", "VFS", "Game", "io", "CMD", "GameCMD", "LOG", "Json", "string", "table", "math", "os" }
+
+for _, name in ipairs(SHARED) do
+	_G[name] = seal(name, _G[name])
+end
+
+-- Lua 5.1 has no __pairs, so enumerating a proxy would quietly find nothing.
+local realPairs, realNext, realIpairs = pairs, next, ipairs
+
+local function refuseSealed(value)
+	local sealed = seals[value]
+	if sealed then
+		error(
+			("spec: %s is sealed and cannot be enumerated. Load the code under test through SpecEnv, which hands it real tables."):format(
+				sealed.name
+			),
+			3
+		)
+	end
+end
+
+_G.pairs = function(t)
+	refuseSealed(t)
+
+	return realPairs(t)
+end
+
+_G.next = function(t, key)
+	refuseSealed(t)
+
+	return realNext(t, key)
+end
+
+_G.ipairs = function(t)
+	refuseSealed(t)
+
+	return realIpairs(t)
+end
+
+-- busted passes itself to the function a helper returns.
+return function(busted)
+	-- Game code writes GG and def loading draws on math.random, so each file starts over.
+	busted.subscribe({ "file", "start" }, function()
+		_G.GG = {}
+		math.randomseed(12345)
+
+		-- Without true as the second return value, busted skips every subscriber after this one.
+		return nil, true
+	end)
+
+	return true
 end

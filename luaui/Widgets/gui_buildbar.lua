@@ -23,11 +23,12 @@ local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetSpectatingState = Spring.GetSpectatingState
 
-local getCurrentMiniMapRotationOption = VFS.Include("luaui/Include/minimap_utils.lua").getCurrentMiniMapRotationOption
-local ROTATION = VFS.Include("luaui/Include/minimap_utils.lua").ROTATION
+local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
+local ROTATION = require("luaui/Include/minimap_utils").ROTATION
 
 local vsx, vsy = spGetViewGeometry()
 local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale", 1) or 1)
+local layoutChanged = false -- ViewResize ran: Update lays the bar out again
 
 -- saved values
 local bar_side = 1 --left:0,top:2,right:1,bottom:3
@@ -75,7 +76,7 @@ local bopt_inext = { 0, 0 }
 
 local myTeamID = 0
 
-local orgIconTypes = VFS.Include("gamedata/icontypes.lua")
+local orgIconTypes = require("gamedata/icontypes")
 local unitIcon = {}
 local unitBuildOptions = {}
 for udid, unitDef in pairs(UnitDefs) do
@@ -203,6 +204,8 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	layoutChanged = true
 
 	bgpadding = WG.FlowUI.elementPadding
 	elementCorner = WG.FlowUI.elementCorner
@@ -787,7 +790,8 @@ function widget:Update(dt)
 	end
 
 	sec = sec + dt
-	local doupdate = false
+	local doupdate = layoutChanged
+	layoutChanged = false
 
 	-- Check if factory list changed (factories created/destroyed)
 	if factoryListChanged then
@@ -886,7 +890,7 @@ function widget:Update(dt)
 				unitDefID = unitBuildDefID
 				-- Progress will be drawn separately every frame
 			elseif unfinished_facs[facInfo.unitID] then
-				local isBeingBuilt, progress = GetUnitIsBeingBuilt(facInfo.unitID)
+				local isBeingBuilt, _ = GetUnitIsBeingBuilt(facInfo.unitID)
 				-- Keep showing factory icon when it's being built
 				-- Progress for unfinished factory will be drawn separately
 				if not isBeingBuilt then
@@ -1475,7 +1479,7 @@ function widget:DrawScreen()
 			if not factoryTex and width > 0 and height > 0 then
 				factoryTex = gl.CreateTexture(width, height, {
 					target = GL.TEXTURE_2D,
-					format = GL.RGBA,
+					format = GL.RGBA8,
 					fbo = true,
 				})
 				factoryTexW = width

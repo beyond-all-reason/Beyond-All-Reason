@@ -18,15 +18,15 @@ if not BAR.Utilities.IsDevMode() or not BAR.Utilities.Gametype.IsSinglePlayer() 
 	return
 end
 
-local Proxy = VFS.Include("common/testing/synced_proxy.lua")
-local MochaJSONReporter = VFS.Include("common/testing/mocha_json_reporter.lua")
-local Assertions = VFS.Include("common/testing/assertions.lua")
-local TestResults = VFS.Include("common/testing/results.lua")
-local Util = VFS.Include("common/testing/util.lua")
-local Mock = VFS.Include("common/testing/mock.lua")
-local TestExtraUtils = VFS.Include("common/testing/test_extra_utils.lua")
+local Assertions = require("common/testing/assertions")
+local MochaJSONReporter = require("common/testing/mocha_json_reporter")
+local Mock = require("common/testing/mock")
+local Proxy = require("common/testing/synced_proxy")
+local TestExtraUtils = require("common/testing/test_extra_utils")
+local TestResults = require("common/testing/results")
+local Util = require("common/testing/util")
 
-local rpc = VFS.Include("common/testing/rpc.lua"):new()
+local rpc = require("common/testing/rpc"):new()
 
 local LOG_LEVEL = LOG.INFO
 
@@ -1004,6 +1004,7 @@ local function initializeTestEnvironment()
 
 		-- game
 		VFS = VFS,
+		require = require, -- init.lua's: the modules a test includes spell their includes this way
 		Script = Script,
 		Spring = Spring,
 		Engine = Engine,
@@ -1054,7 +1055,13 @@ local function initializeTestEnvironment()
 		env[k] = v
 	end
 
-	return env
+	-- The widgethandler's setfenv replaces only an environment that newfenv makes:
+	local testEnvironment = newfenv() ---@diagnostic disable-line: undefined-global
+	for k, v in pairs(env) do
+		testEnvironment[k] = v
+	end
+
+	return testEnvironment
 end
 
 local function loadTestFromFile(filename)

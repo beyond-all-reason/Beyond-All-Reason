@@ -17,6 +17,11 @@ local actionHandler = {
 	keyRepeatActions = {},
 	keyReleaseActions = {},
 	syncActions = {},
+	-- Actions triggered by a currently held physical key, keyed by scancode and captured at press time.
+	-- The engine rebuilds the action list at release time from a single key only with the live modifier state.
+	-- So a modified bind (e.g. Shift+n) gets no matching release dispatch once the modifier is let go first.
+	-- Capturing the press list makes chained or modified binds releasable.
+	pressedKeyActions = {},
 }
 
 --------------------------------------------------------------------------------
@@ -39,7 +44,7 @@ end
 --  Insertions
 --
 
-local function InsertCallInfo(callInfoList, widget, func, data)
+local function InsertCallInfo(callInfoList, widget, func, data, copiesActions)
 	local layer = widget.whInfo.layer
 	local index = 1
 	for i, ci in ipairs(callInfoList) do
@@ -51,18 +56,18 @@ local function InsertCallInfo(callInfoList, widget, func, data)
 			index = i + 1
 		end
 	end
-	table.insert(callInfoList, index, { widget, func, data })
+	table.insert(callInfoList, index, { widget, func, data, copiesActions })
 	return true
 end
 
-function actionHandler:AddAction(widget, cmd, func, data, types)
+function actionHandler:AddAction(widget, cmd, func, data, types, copiesActions)
 	local function add(actionMap)
 		local callInfoList = actionMap[cmd]
 		if callInfoList == nil then
 			callInfoList = {}
 			actionMap[cmd] = callInfoList
 		end
-		return InsertCallInfo(callInfoList, widget, func, data)
+		return InsertCallInfo(callInfoList, widget, func, data, copiesActions)
 	end
 
 	-- make sure that this is a fully initialized widget
@@ -175,14 +180,18 @@ end
 
 function actionHandler:RemoveWidgetActions(widget)
 	local function clearActionList(actionMap)
-		for _, callInfoList in pairs(actionMap) do
+		for cmd, callInfoList in pairs(actionMap) do
 			RemoveCallInfo(callInfoList, widget)
+			if #callInfoList <= 0 then
+				actionMap[cmd] = nil
+			end
 		end
 	end
 	clearActionList(self.textActions)
 	clearActionList(self.keyPressActions)
 	clearActionList(self.keyRepeatActions)
 	clearActionList(self.keyReleaseActions)
+	clearActionList(self.syncActions)
 end
 
 --------------------------------------------------------------------------------
@@ -191,45 +200,101 @@ end
 --  Calls
 --
 
+local function CopyActionList(actions)
+	local copy = {}
+	for i, action in ipairs(actions) do
+		local actionCopy = {}
+		for k, v in pairs(action) do
+			actionCopy[k] = v
+		end
+		copy[i] = actionCopy
+	end
+	return copy
+end
+
+actionHandler.CopyActionList = CopyActionList
+
+-- A handler returns true to take the key, or false, true when it ran and leaves the key to the others.
 local function TryAction(actionMap, cmd, optLine, optWords, isRepeat, release, actions, key, scanCode)
 	local callInfoList = actionMap[cmd]
 	if callInfoList == nil then
 		return false
 	end
+	local shared = false
 	for _, callInfo in ipairs(callInfoList) do
 		--local widget = callInfo[1]
 		local func = callInfo[2]
 		local data = callInfo[3]
-		if func(cmd, optLine, optWords, data, isRepeat, release, actions, key, scanCode) then
+		local callbacks = callInfo[4] and actions and CopyActionList(actions) or actions
+		local taken, ran = func(cmd, optLine, optWords, data, isRepeat, release, callbacks, key, scanCode)
+		if taken then
 			return true
+		end
+		shared = shared or ran
+	end
+	return false, shared
+end
+
+local function TryActionList(actionMap, actionsToTry, isRepeat, release, triggeringActions, key, scanCode, shared)
+	for _, bAction in ipairs(actionsToTry) do
+		local cmd = bAction.command
+		local extra = bAction.extra
+		local words = string.split(extra)
+
+		local taken, ran = TryAction(actionMap, cmd, extra, words, isRepeat, release, triggeringActions, key, scanCode)
+		if taken then
+			return true, bAction
+		end
+		-- Ran and left the key to the others: its handler said so, or it is held (a release handler ends it).
+		if shared and (ran or actionMap[cmd] and actionHandler.keyReleaseActions[cmd]) then
+			shared[#shared + 1] = bAction
 		end
 	end
 	return false
 end
 
-function actionHandler:KeyAction(press, key, _, isRepeat, scanCode, actions)
-	if not (actions and next(actions)) then
+---@param shared table[]? gets the press's actions that ran and left the key to the others
+---@return boolean taken
+---@return table? action the one of a press's actions that a handler took
+function actionHandler:KeyAction(press, key, _, isRepeat, scanCode, actions, shared)
+	local hasActions = actions ~= nil and next(actions) ~= nil
+
+	if press then
+		-- Remember which actions this physical key triggered, so their release can still be dispatched even when the modifier state no longer matches the bind at release time. Always written (nil included) so a press whose release never arrives cannot leave a stale list behind for the next press of the same key.
+		if scanCode and not isRepeat then
+			self.pressedKeyActions[scanCode] = hasActions and actions or nil
+		end
+
+		if not hasActions then
+			return false
+		end
+
+		local actionSet = isRepeat and self.keyRepeatActions or self.keyPressActions
+		return TryActionList(actionSet, actions, isRepeat, false, actions, key, scanCode, shared)
+	end
+
+	-- Release: prefer the action list captured at press time.
+	local releaseActions = (scanCode and self.pressedKeyActions[scanCode]) or actions
+	if scanCode then
+		self.pressedKeyActions[scanCode] = nil
+	end
+
+	if not (releaseActions and next(releaseActions)) then
 		return false
 	end
 
-	local actionSet
-	if press then
-		actionSet = isRepeat and self.keyRepeatActions or self.keyPressActions
-	else
-		actionSet = self.keyReleaseActions
-	end
-
-	for _, bAction in ipairs(actions) do
-		local cmd = bAction.command
-		local extra = bAction.extra
-		local words = string.split(extra)
-
-		if TryAction(actionSet, cmd, extra, words, isRepeat, not press, actions, key, scanCode) then
-			return true
-		end
+	if TryActionList(self.keyReleaseActions, releaseActions, false, true, releaseActions, key, scanCode) then
+		return true
 	end
 
 	return false
+end
+
+-- Drops a key's captured actions without dispatching them, for releases that never reach KeyAction: A textOwner can swallow the release of the key that installed it, which would otherwise leave the capture behind to be dispatched by some later release.
+function actionHandler:ClearPressedKey(scanCode)
+	if scanCode then
+		self.pressedKeyActions[scanCode] = nil
+	end
 end
 
 function actionHandler:TextAction(line)

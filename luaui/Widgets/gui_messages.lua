@@ -48,11 +48,11 @@ local lineMaxWidth = 0
 
 local font, buildmenuBottomPosition
 
-local hideSpecChat = tonumber(Spring.GetConfigInt("HideSpecChat", 0) or 0) == 1
 local string_lines = string.lines
 
 function widget:ViewResize()
 	vsx, vsy = Spring.GetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 	lineMaxWidth = lineMaxWidth / widgetScale
 	widgetScale = (((vsx + vsy) / 2000) * 0.55) * (0.95 + (ui_scale - 1) / 1.5)
 	lineMaxWidth = lineMaxWidth * widgetScale
@@ -67,7 +67,7 @@ function widget:ViewResize()
 	if buildmenuBottomPosition then
 		posY = 0.21
 		if WG.ordermenu then
-			local oposX, oposY, owidth, oheight = WG.ordermenu.getPosition()
+			local _, oposY, _, _ = WG.ordermenu.getPosition()
 			if oposY > 0.5 then
 				posY = 0.16
 			end
@@ -179,9 +179,6 @@ function widget:Update(dt)
 	uiSec = uiSec + dt
 	if uiSec > 0.5 then
 		uiSec = 0
-		if hideSpecChat ~= tonumber(Spring.GetConfigInt("HideSpecChat", 0) or 0) == 1 then
-			hideSpecChat = tonumber(Spring.GetConfigInt("HideSpecChat", 0) or 0) == 1
-		end
 		if WG.buildmenu and WG.buildmenu.getBottomPosition then
 			local prevbuildmenuBottomPos = buildmenuBottomPos
 			buildmenuBottomPos = WG.buildmenu.getBottomPosition()

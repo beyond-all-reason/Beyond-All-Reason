@@ -24,6 +24,8 @@ local PACKET_HEADER = "$dev$"
 local PACKET_HEADER_LENGTH = string.len(PACKET_HEADER)
 local PH_B1 = string.byte(PACKET_HEADER, 1)
 
+local decodeModoption = require("common/luaUtilities/modoption_payload").Decode
+
 if gadgetHandler:IsSyncedCode() then
 	startPlayers = {}
 end
@@ -543,8 +545,7 @@ if gadgetHandler:IsSyncedCode() then
 			subPermission = "modmarker"
 		end
 
-		local bypassSyncedAuthorization = cmd == "godmode" or cmd == "godmodeally"
-		if not bypassSyncedAuthorization and not isAuthorized(playerID, subPermission) then
+		if not isAuthorized(playerID, subPermission) then
 			return
 		end
 
@@ -682,7 +683,7 @@ if gadgetHandler:IsSyncedCode() then
 		elseif cmd == "godmodeally" then
 			godmodeally(words)
 		elseif cmd == "playertoteam" then
-			playertoteam(words)
+			playertoteam(words, playerID)
 		elseif cmd == "killteam" then
 			killteam(words)
 		elseif cmd == "modmarker" then
@@ -768,8 +769,23 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	function playertoteam(words)
-		Spring.AssignPlayerToTeam(tonumber(words[2]), tonumber(words[3]))
+	function playertoteam(words, requestPlayerID)
+		local targetPlayerID, teamID = tonumber(words[2]), tonumber(words[3])
+		if not targetPlayerID or not teamID then
+			return
+		end
+		if teamID >= 0 then
+			Spring.AssignPlayerToTeam(targetPlayerID, teamID)
+			return
+		end
+		-- Team -1 = spectate. No synced call does that, so the target's own client resigns.
+		-- The server keeps its own spectator flags, which AssignPlayerToTeam never updates:
+		-- in multiplayer it refuses the resign from anyone who joined as a spectator.
+		local name, _, spec = Spring.GetPlayerInfo(targetPlayerID, false)
+		if name and not spec then
+			local resignAccepted = #Spring.GetPlayerList() <= 1 or startPlayers[name] ~= nil
+			SendToUnsynced("devhelper_spectate", targetPlayerID, requestPlayerID, resignAccepted)
+		end
 	end
 
 	function killteam(words)
@@ -788,6 +804,7 @@ if gadgetHandler:IsSyncedCode() then
 		if n == 1 and isTerrainMod(Spring.GetModOptions().debugcommands) then
 			adjustFeatureHeight()
 		end
+		-- ! FIXME: These are console commands on every client.
 		if debugcommands then
 			if debugcommands[n] then
 				Spring.Echo("Executing debugcommand", debugcommands[n])
@@ -822,6 +839,31 @@ if gadgetHandler:IsSyncedCode() then
 				z = z + spacing
 			else
 				x = x + spacing
+			end
+		end
+	end
+
+	local hideFromSensors, restoreSensors ---@type function, function
+	do
+		local setUnitModifier = GG.UnitAttributes.SetUnitModifier
+		local SENSOR_SOURCE = "setsensors"
+		local SENSOR_ATTRIBUTES = {
+			"losRadius",
+			"airLosRadius",
+			"radarRadius",
+			"sonarRadius",
+			"seismicRadius",
+			"jammerRadius",
+			"sonarJamRadius",
+		}
+		hideFromSensors = function(unitID)
+			for _, attribute in ipairs(SENSOR_ATTRIBUTES) do
+				setUnitModifier(unitID, attribute, 0, SENSOR_SOURCE)
+			end
+		end
+		restoreSensors = function(unitID)
+			for _, attribute in ipairs(SENSOR_ATTRIBUTES) do
+				setUnitModifier(unitID, attribute, nil, SENSOR_SOURCE)
 			end
 		end
 	end
@@ -866,25 +908,9 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				elseif action == "setsensors" then
 					if params == "0" then
-						Spring.SetUnitSensorRadius(unitID, "los", 0)
-						Spring.SetUnitSensorRadius(unitID, "airLos", 0)
-						Spring.SetUnitSensorRadius(unitID, "radar", 0)
-						Spring.SetUnitSensorRadius(unitID, "sonar", 0)
-						Spring.SetUnitSensorRadius(unitID, "seismic", 0)
-						Spring.SetUnitSensorRadius(unitID, "radarJammer", 0)
-						Spring.SetUnitSensorRadius(unitID, "sonarJammer", 0)
+						hideFromSensors(unitID)
 					else
-						local unitDefID = Spring.GetUnitDefID(unitID)
-						local ud = unitDefID and UnitDefs[unitDefID]
-						if ud then
-							Spring.SetUnitSensorRadius(unitID, "los", ud.losRadius or 0)
-							Spring.SetUnitSensorRadius(unitID, "airLos", ud.airLosRadius or ud.losRadius or 0)
-							Spring.SetUnitSensorRadius(unitID, "radar", ud.radarDistance or 0)
-							Spring.SetUnitSensorRadius(unitID, "sonar", ud.sonarDistance or 0)
-							Spring.SetUnitSensorRadius(unitID, "seismic", ud.seismicDistance or ud.seismicdistance or 0)
-							Spring.SetUnitSensorRadius(unitID, "radarJammer", ud.radarDistanceJam or 0)
-							Spring.SetUnitSensorRadius(unitID, "sonarJammer", ud.sonarDistanceJam or 0)
-						end
+						restoreSensors(unitID)
 					end
 				elseif action == "setblocking" then
 					Spring.SetUnitBlocking(unitID, params ~= "0")
@@ -1139,6 +1165,9 @@ else -- UNSYNCED
 		end
 	end
 
+	local vsx, vsy = Spring.GetViewGeometry()
+	local uiScale = vsy / 1080
+
 	-- Modbroadcast draw state, unsynced, reaches all players.
 	local modbroadcastActive = nil
 	local MODBROADCAST_DURATION = 7
@@ -1241,6 +1270,19 @@ else -- UNSYNCED
 			end
 			pendingSelectRequests[requestKey] = nil
 		end)
+		gadgetHandler:AddSyncAction("devhelper_spectate", function(_, targetPlayerID, requestPlayerID, resignAccepted)
+			if resignAccepted then
+				if targetPlayerID == myPlayerID then
+					Spring.SendCommands("spectator")
+				end
+			elseif requestPlayerID == myPlayerID then
+				Spring.Echo(
+					"playertoteam: the server still lists "
+						.. (Spring.GetPlayerInfo(targetPlayerID, false) or targetPlayerID)
+						.. " as a spectator, so it would refuse their resign"
+				)
+			end
+		end)
 	end
 
 	function gadget:Shutdown()
@@ -1285,6 +1327,7 @@ else -- UNSYNCED
 		gadgetHandler:RemoveSyncAction("modwhisper_deliver")
 		gadgetHandler:RemoveSyncAction("modbroadcast")
 		gadgetHandler:RemoveSyncAction("devhelper_selectunits")
+		gadgetHandler:RemoveSyncAction("devhelper_spectate")
 	end
 	function loadMissiles(_, line, words, playerID)
 		if playerID ~= Spring.GetLocalPlayerID() then
@@ -1686,12 +1729,19 @@ else -- UNSYNCED
 
 		local headingToFacing = BAR.Utilities.HeadingToFacing
 
+		-- Missions name teams as the startscript does. A team without a name gets a placeholder to replace.
+		local teamNames = {}
+		for _, teamID in ipairs(Spring.GetTeamList()) do
+			local customKeys = select(8, Spring.GetTeamInfo(teamID, true))
+			teamNames[teamID] = customKeys and customKeys.name or ("team" .. teamID)
+		end
+
 		Spring.Echo("local unitLoadout = {")
 		for _, unitID in pairs(Spring.GetAllUnits()) do
 			local unitDefName = UnitDefs[Spring.GetUnitDefID(unitID)].name or "nil"
 			local x, y, z = Spring.GetUnitPosition(unitID)
 			local facing = headingToFacing(Spring.GetUnitHeading(unitID))
-			local team = Spring.GetUnitTeam(unitID)
+			local teamName = teamNames[Spring.GetUnitTeam(unitID)]
 			local isBeingBuilt = Spring.GetUnitIsBeingBuilt(unitID)
 			local isNeutral = Spring.GetUnitNeutral(unitID)
 			local extras = ""
@@ -1703,12 +1753,12 @@ else -- UNSYNCED
 			end
 			Spring.Echo(
 				string.format(
-					"\t{ unitDefName = '%s', x = %d, z = %d, facing = '%s', team = %d%s },",
+					"\t{ unitDefName = '%s', position = { x = %d, z = %d }, orientation = '%s', teamName = '%s'%s },",
 					unitDefName,
 					math.floor(x),
 					math.floor(z),
 					facing,
-					team,
+					teamName,
 					extras
 				)
 			)
@@ -1722,7 +1772,7 @@ else -- UNSYNCED
 			local facing = headingToFacing(Spring.GetFeatureHeading(featureID))
 			Spring.Echo(
 				string.format(
-					"\t{ featureDefName = '%s', x = %d, z = %d, facing = '%s' },",
+					"\t{ featureDefName = '%s', position = { x = %d, z = %d }, orientation = '%s' },",
 					featureDefName,
 					math.floor(x),
 					math.floor(z),
@@ -1874,10 +1924,9 @@ else -- UNSYNCED
 				if elapsed > MODBROADCAST_HOLD then
 					alpha = 1 - ((elapsed - MODBROADCAST_HOLD) / (MODBROADCAST_DURATION - MODBROADCAST_HOLD))
 				end
-				local vsx, vsy = Spring.GetViewGeometry()
 				local c = modbroadcastActive
 				gl.Color(c.r, c.g, c.b, alpha)
-				gl.Text(c.text, vsx / 2, vsy / 2, MODBROADCAST_FONT_SIZE, "cvo")
+				gl.Text(c.text, vsx / 2, vsy / 2, MODBROADCAST_FONT_SIZE * uiScale, "cvo")
 				gl.Color(1, 1, 1, 1)
 			end
 		end
@@ -1987,10 +2036,11 @@ else -- UNSYNCED
 			Spring.Echo("Starting Fightertest")
 			if Spring.GetModOptions().scenariooptions then
 				--Spring.Echo("Scenario: Spawning on frame", Spring.GetGameFrame())
-				local scenariooptions = string.base64Decode(Spring.GetModOptions().scenariooptions)
-				Spring.Echo(scenariooptions)
-				scenariooptions = Json.decode(scenariooptions)
-				if scenariooptions and scenariooptions.benchmarkcommand then
+				local scenariooptions = decodeModoption(Spring.GetModOptions().scenariooptions)
+				if not scenariooptions then
+					Spring.Log(gadget:GetInfo().name, LOG.ERROR, "Could not decode scenariooptions")
+				elseif scenariooptions.benchmarkcommand then
+					Spring.Echo(Json.encode(scenariooptions))
 					--This is where the magic happens!
 					isBenchMark = scenariooptions.benchmarkcommand
 					benchMarkFrames = scenariooptions.benchmarkframes
@@ -2085,8 +2135,12 @@ else -- UNSYNCED
 			words[2] = words[1]
 			words[1] = Spring.GetLocalPlayerID()
 		end
-		if tonumber(words[2]) < (#Spring.GetTeamList()) - 1 then
-			Spring.SendLuaRulesMsg(PACKET_HEADER .. ":playertoteam:" .. words[1] .. ":" .. words[2])
+		if words[2] == "spec" or words[2] == "spectator" then
+			words[2] = -1
+		end
+		local teamID = tonumber(words[2])
+		if teamID and teamID < (#Spring.GetTeamList()) - 1 then
+			Spring.SendLuaRulesMsg(PACKET_HEADER .. ":playertoteam:" .. words[1] .. ":" .. teamID)
 		end
 	end
 
@@ -2806,6 +2860,9 @@ else -- UNSYNCED
 				or (ud.extractsMetal or 0) > 0
 				or (ud.metalMake or 0) > 0
 				or (cp and cp.unitgroup == "metal")
+		end)
+		addFilter("rework", function(ud)
+			return string.find(string.lower(ud.name or ""), "_rework", 1, true) ~= nil
 		end)
 		addFilter("all", function()
 			return true

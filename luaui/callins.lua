@@ -137,12 +137,15 @@ CallInsList = {
 	"DownloadProgress",
 
 	"LanguageChanged",
+	"SettingChanged",
 
 	"UnitSale",
 	"UnitSold",
 
 	"VisibleExplosion",
+	"VisibleExplosionBatch",
 	"Barrelfire",
+	"BarrelfireBatch",
 	"CrashingAircraft",
 	"ClearMapMarks",
 }
