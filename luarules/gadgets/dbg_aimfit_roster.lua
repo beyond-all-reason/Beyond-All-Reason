@@ -596,13 +596,9 @@ if gadgetHandler:IsSyncedCode() then
 	-- driver
 	-------------------------------------------------------------------------------
 
-	local function setup()
-		for _, u in ipairs(Spring.GetAllUnits()) do
-			Spring.DestroyUnit(u, false, true)
-		end
-		for _, res in ipairs({ "ms", "es", "m", "e" }) do
-			Spring.SetTeamResource(0, res, 1e8)
-		end
+	local nUnits = 0
+
+	function gadget:Initialize()
 		local only = Spring.GetModOptions().aimfit_units
 		local onlySet
 		if only then
@@ -611,7 +607,6 @@ if gadgetHandler:IsSyncedCode() then
 				onlySet[name] = true
 			end
 		end
-		local nUnits = 0
 		for name, ud in pairs(UnitDefNames) do
 			if wantUnit(ud) and (not onlySet or onlySet[name]) then
 				local any = false
@@ -619,7 +614,7 @@ if gadgetHandler:IsSyncedCode() then
 					local ok, wd = wantWeapon(ud, slot)
 					if ok then
 						any = true
-						Script.SetWatchProjectile(wd.id, true)
+						gadgetHandler:RegisterProjectile(wd.id)
 						local inst = {
 							unitName = name,
 							weaponNum = slot,
@@ -639,6 +634,15 @@ if gadgetHandler:IsSyncedCode() then
 					nUnits = nUnits + 1
 				end
 			end
+		end
+	end
+
+	local function setup()
+		for _, u in ipairs(Spring.GetAllUnits()) do
+			Spring.DestroyUnit(u, false, true)
+		end
+		for _, res in ipairs({ "ms", "es", "m", "e" }) do
+			Spring.SetTeamResource(0, res, 1e8)
 		end
 		-- slots whose target ring does not fit on the map can never be placed
 		for i = #pending, 1, -1 do
