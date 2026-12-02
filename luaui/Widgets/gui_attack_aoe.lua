@@ -150,6 +150,7 @@ local Config = {
 		refreshInterval = 0.15, -- seconds between command queue scans
 		queueDepth = 12, -- commands inspected per unit
 		maxIndicators = 24, -- unique target positions drawn at once
+		maxDetailedIndicators = 6, -- above this count, show the outer footprint of each order
 		minAoe = 8, -- weapons with a smaller AoE get no rings
 	},
 }
@@ -2444,7 +2445,7 @@ local function UpdateOrderTargets()
 end
 
 ---@param entry OrderTarget
-local function DrawOrderTarget(entry, cx, cy, cz)
+local function DrawOrderTarget(entry, cx, cy, cz, showDetails)
 	local weaponInfo = entry.weaponInfo
 	local tx, ty, tz = entry.x, entry.y, entry.z
 	local aoe, edgeEffectiveness = weaponInfo.aoe, weaponInfo.ee
@@ -2453,13 +2454,13 @@ local function DrawOrderTarget(entry, cx, cy, cz)
 	glLineWidth(max(Config.Render.aoeLineWidthMult * aoe / distanceFromCamera, 0.5))
 
 	-- Active targets share the cursor animation; queued targets keep static damage rings.
-	if entry.active then
+	if showDetails and entry.active then
 		if edgeEffectiveness == 1 or weaponInfo.shader then
 			DrawFilledAoeCircle(tx, ty, tz, aoe, 1, State.orderPulsePhase, color, weaponInfo.shader)
 		else
 			DrawAoeDamageRings(tx, ty, tz, aoe, edgeEffectiveness, 1, State.orderPulsePhase, color)
 		end
-	elseif edgeEffectiveness < 1 then
+	elseif showDetails and edgeEffectiveness < 1 then
 		local minRingRadius = Config.General.minRingRadius
 		for _, damageLevel in ipairs(Config.Render.ringDamageLevels) do
 			local ringRadius = GetRadiusForDamageLevel(aoe, damageLevel, edgeEffectiveness)
@@ -2479,8 +2480,9 @@ end
 local function DrawOrderTargets()
 	local targets = State.orderTargets
 	local cx, cy, cz = spGetCameraPosition()
+	local showDetails = #targets <= Config.Order.maxDetailedIndicators
 	for i = 1, #targets do
-		DrawOrderTarget(targets[i], cx, cy, cz)
+		DrawOrderTarget(targets[i], cx, cy, cz, showDetails)
 	end
 	glColor(1, 1, 1, 1)
 	glLineWidth(1)
