@@ -102,6 +102,14 @@ Nothing works outside this sequence, so start here when something reads as `nil`
   `api_missions_triggers.lua` turns into `ElementClicked` and `HotkeyUsed`, so they are in sync
   and in the replay; `interface_events.lua` names the param and writes and reads the message.
   Synced code can check neither an element's name nor a keybind's action.
+- The camera is unsynced too. `api_missions_triggers.lua` publishes the shapes of the areas that
+  `CameraShowsArea` triggers wait for (the `missionCameraAreas` game rules param, JSON, `false` for
+  an area name with no area), again whenever a named area changes. Every half second the unsynced
+  `api_mission_camera_areas.lua` checks each area's points against the player's view
+  (`Spring.IsSphereInView`, the camera's frustum) and sends a Lua rules message only when an area
+  comes into or goes out of view. `RecvLuaMsg` keeps, per area, the playing players whose camera
+  shows it and the frame since when one has; `camera_areas.lua` names the param and the message
+  and gives the points.
 
 ## Adding a condition type
 
@@ -164,6 +172,9 @@ return {
   has been tried. When `activated` is false, `active`, `prerequisites`, and `stages` can pass later,
   and `maxRepeats` and `difficulties` never will. Record an activation only when `activated` is true,
   and decide what happens for each kind of refusal.
+- A condition that counts time from when its trigger opens, as `CameraShowsArea` does, asks
+  `context.IsTriggerValid(trigger)` each frame: the settings checks above but `count`, without
+  trying an activation.
 - `context` is the only route to shared bookkeeping (`DoesUnitHaveName`, `DwellingUnitsInAreas`,
   `ConstructionState`, `IsBuildFrameOwner`, and more); extend `conditionContext` rather than reach
   into gadget locals or duplicate state per trigger.

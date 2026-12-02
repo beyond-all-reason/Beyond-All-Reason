@@ -183,6 +183,9 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.ElementClicked[T.ElementClicked])
 			assert.is_function(C.HotkeyUsed[T.HotkeyUsed])
 
+			-- The time an area spends in a player's view runs on game frames:
+			assert.is_function(C.GameFrame[T.CameraShowsArea])
+
 			-- GameFrame drives resource triggers:
 			assert.is_function(C.GameFrame[T.ResourceStored])
 			assert.is_function(C.GameFrame[T.ResourceIncome])

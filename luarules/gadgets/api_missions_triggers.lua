@@ -19,6 +19,7 @@ local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
 local InterfaceEvents = VFS.Include("luarules/mission_api/interface_events.lua")
 local interfaceEventCallins = { click = "ElementClicked", hotkey = "HotkeyUsed" }
+local CameraAreas = VFS.Include("luarules/mission_api/camera_areas.lua")
 
 local conditionTypes, triggers, triggersByType, conditionContext ---@type table, table<string, table>, table, table
 
@@ -56,6 +57,8 @@ local revealedLocations = {}
 local gatheredUnitsInAreas = {}
 local occupiedAreas = {}
 local wasUnderConstruction = {}
+local cameraAreaViews = {}
+local cameraAreaWaits = {}
 
 -- Local bookkeeping for various concerns: build, reclaim, detection, transfer.
 local teamReclaimIncome = {}
@@ -68,6 +71,10 @@ local detections = {}
 local detectionCount = 0
 local undetectedUnits = {}
 local capturedUnits = {}
+-- The areas CameraShowsArea waits for, in the order the players' clients number them.
+local cameraAreas = {} ---@type (string|table)[]
+local cameraViews = {} ---@type { players: table<integer, true>, since: integer? }[]
+local publishedCameraAreas
 
 local pendingTriggers = {}
 local triggersToEvaluate = {}
@@ -375,6 +382,42 @@ local function hasConstructionStarted(buildeeID, triggerID)
 	return claims and claims[triggerID]
 end
 
+-- Named areas change shape, so their current shapes are published again whenever they differ.
+local function publishCameraAreas()
+	local resolveArea = GG["MissionAPI"].Modules.Areas.ResolveArea
+	local shapes = {}
+	for areaIndex, area in ipairs(cameraAreas) do
+		shapes[areaIndex] = resolveArea(area) or false
+	end
+	local published = Json.encode(shapes)
+	if published ~= publishedCameraAreas then
+		publishedCameraAreas = published
+		Spring.SetGameRulesParam(CameraAreas.AreasParam, published)
+	end
+end
+
+-- An area is in view from the frame one player's camera shows it until no player's does.
+local function setCameraAreaShown(view, playerID, shown)
+	local players = view.players
+	if shown then
+		if next(players) == nil then
+			view.since = Spring.GetGameFrame()
+		end
+		players[playerID] = true
+	else
+		players[playerID] = nil
+		if next(players) == nil then
+			view.since = nil
+		end
+	end
+end
+
+local function hideCameraAreasOf(playerID)
+	for _, view in ipairs(cameraViews) do
+		setCameraAreaShown(view, playerID, false)
+	end
+end
+
 ----------------------------------------------------------------
 --- Call-ins:
 ----------------------------------------------------------------
@@ -402,6 +445,10 @@ function gadget:GameFrame(frameNumber)
 	end
 
 	dispatchConditionCallin("GameFrame", frameNumber)
+
+	if cameraAreas[1] and frameNumber % CameraAreas.CheckIntervalFrames == 0 then
+		publishCameraAreas()
+	end
 
 	if frameNumber % seismicIntervalFrames == 0 then
 		local n = seismicContacts.UpdateContacts(undetectedUnits)
@@ -718,6 +765,16 @@ function gadget:RecvLuaMsg(message, playerID)
 		return true
 	end
 
+	local cameraAreaIndex, isShown = CameraAreas.Read(message) ---@type integer?, boolean?
+	if cameraAreaIndex then
+		local view = cameraViews[cameraAreaIndex]
+		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
+		if view and not isSpectator then
+			setCameraAreaShown(view, playerID, isShown)
+		end
+		return true
+	end
+
 	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
 	if not teamID then
 		return
@@ -747,6 +804,17 @@ function gadget:RecvLuaMsg(message, playerID)
 	end
 
 	return true
+end
+
+-- A player who stops playing shows no area any more, though their client says no change.
+function gadget:PlayerChanged(playerID)
+	if select(3, Spring.GetPlayerInfo(playerID, false)) then
+		hideCameraAreasOf(playerID)
+	end
+end
+
+function gadget:PlayerRemoved(playerID)
+	hideCameraAreasOf(playerID)
 end
 
 function gadget:Initialize()
@@ -812,6 +880,7 @@ function gadget:Initialize()
 	conditionContext = {
 		ActivateTrigger = deferActivation,
 		EvaluateMetric = deferEvaluation,
+		IsTriggerValid = isTriggerValid,
 		DoesUnitHaveName = doesUnitHaveName,
 		IsUnitIncluded = isUnitIncluded,
 		DoesFeatureHaveName = doesFeatureHaveName,
@@ -827,6 +896,8 @@ function gadget:Initialize()
 		RevealedLocations = revealedLocations,
 		GatheredUnitsInAreas = gatheredUnitsInAreas,
 		OccupiedAreas = occupiedAreas,
+		CameraAreaViews = cameraAreaViews,
+		CameraAreaWaits = cameraAreaWaits,
 		GetReclaimIncomeSnapshot = function(teamID)
 			return teamReclaimIncomeSnapshot[teamID]
 		end,
@@ -900,5 +971,20 @@ function gadget:Initialize()
 	end
 	if interfaceEventKinds[1] then
 		Spring.SetGameRulesParam(InterfaceEvents.KindsParam, table.concat(interfaceEventKinds, ","))
+	end
+
+	-- Triggers on the same area share its view.
+	local viewOfArea = {}
+	processTriggersOfType(conditionTypes.CameraShowsArea, function(trigger, triggerID)
+		local area = trigger.parameters.area
+		if not viewOfArea[area] then
+			cameraAreas[#cameraAreas + 1] = area
+			cameraViews[#cameraViews + 1] = { players = {} }
+			viewOfArea[area] = cameraViews[#cameraViews]
+		end
+		cameraAreaViews[triggerID] = viewOfArea[area]
+	end)
+	if cameraAreas[1] then
+		publishCameraAreas()
 	end
 end

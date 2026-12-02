@@ -263,3 +263,222 @@ describe("api_missions_triggers interface events", function()
 		assert.are.same({}, firedTriggerIDs())
 	end)
 end)
+
+describe("api_missions_triggers camera areas", function()
+	local CAMERA_SHOWS_AREA = 10
+	local PLAYER_ID, OTHER_PLAYER_ID, SPECTATOR_ID = 0, 1, 2
+	local BASE = { x = 1000, z = 1000, radius = 200 }
+	local missionApi, rulesParams ---@type table, table
+	local currentFrame = 0
+
+	local function showsArea(parameters, settings)
+		local triggerSettings = { active = true, prerequisites = {}, stages = {}, repeating = false }
+		for key, value in pairs(settings or {}) do
+			triggerSettings[key] = value
+		end
+		return {
+			type = CAMERA_SHOWS_AREA,
+			parameters = parameters,
+			settings = triggerSettings,
+			actions = {},
+			triggered = false,
+			repeatCount = 0,
+			occurrences = 0,
+			metricSatisfied = false,
+		}
+	end
+
+	local function firedTriggerIDs()
+		local triggerIDs = {}
+		for triggerID, trigger in pairs(missionApi.Triggers) do
+			if trigger.repeatCount > 0 then
+				triggerIDs[#triggerIDs + 1] = triggerID
+			end
+		end
+		table.sort(triggerIDs)
+		return triggerIDs
+	end
+
+	local function startMission(triggers)
+		-- The condition file reads GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local cameraShowsArea = MissionSpecEnv.include(env, "luarules/mission_api/conditions/camera_shows_area.lua")
+
+		local builder = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { CameraShowsArea = CAMERA_SHOWS_AREA },
+				Kinds = { [CAMERA_SHOWS_AREA] = "event" },
+				Callins = { GameFrame = { [CAMERA_SHOWS_AREA] = cameraShowsArea.callins.GameFrame } },
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithModule("SeismicContacts", {
+				UpdateInterval = 15,
+				UpdateContacts = function()
+					return 0
+				end,
+			})
+			:WithModule("Countdowns", {
+				Decrement = function()
+					return {}, {}
+				end,
+			})
+		for triggerID, trigger in pairs(triggers) do
+			builder:WithTrigger(triggerID, trigger)
+		end
+		missionApi = builder:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		gadget = env.gadget ---@as Gadget
+		gadget:Initialize()
+	end
+
+	local function runFrames(toFrame)
+		for frameNumber = currentFrame + 1, toFrame do
+			currentFrame = frameNumber
+			gadget:GameFrame(frameNumber)
+		end
+	end
+
+	local function sendShown(playerID, shown)
+		return gadget:RecvLuaMsg("MissionCameraArea:1:" .. (shown and "1" or "0"), playerID)
+	end
+
+	before_each(function()
+		rulesParams, currentFrame = {}, 0
+		env.Spring.SetGameRulesParam = function(name, value)
+			rulesParams[name] = value
+		end
+		env.Spring.GetPlayerInfo = function(playerID)
+			return "player", true, playerID == SPECTATOR_ID
+		end
+		env.Spring.GetGameFrame = function()
+			return currentFrame
+		end
+	end)
+
+	after_each(function()
+		env.Spring.GetGameFrame = function()
+			return 0
+		end
+	end)
+
+	it("publishes the shapes of the areas its triggers wait for, once per area", function()
+		startMission({
+			zoomOut = showsArea({ area = BASE }),
+			holdZoom = showsArea({ area = BASE, seconds = 2 }),
+		})
+		assert.are.same({ BASE }, Json.decode(rulesParams.missionCameraAreas))
+	end)
+
+	it("publishes no areas for a mission that waits for no camera", function()
+		startMission({})
+		assert.is_nil(rulesParams.missionCameraAreas)
+	end)
+
+	it("publishes a named area's shape once it is added, and false before", function()
+		startMission({ zoomOut = showsArea({ area = "base" }) })
+		assert.are.same({ false }, Json.decode(rulesParams.missionCameraAreas))
+		missionApi.Modules.Areas.AddArea("base", BASE)
+		runFrames(15)
+		assert.are.same({ BASE }, Json.decode(rulesParams.missionCameraAreas))
+	end)
+
+	it("fires when a player's camera shows the area", function()
+		startMission({ zoomOut = showsArea({ area = BASE }) })
+		runFrames(15)
+		assert.is_true(sendShown(PLAYER_ID, true))
+		runFrames(16)
+		assert.are.same({ "zoomOut" }, firedTriggerIDs())
+	end)
+
+	it("takes a spectator's camera and fires nothing for it", function()
+		startMission({ zoomOut = showsArea({ area = BASE }) })
+		runFrames(15)
+		assert.is_true(sendShown(SPECTATOR_ID, true))
+		runFrames(60)
+		assert.are.same({}, firedTriggerIDs())
+	end)
+
+	it("keeps the area in view while one of two players still shows it", function()
+		startMission({ holdZoom = showsArea({ area = BASE, seconds = 2 }) })
+		runFrames(15)
+		sendShown(PLAYER_ID, true)
+		runFrames(30)
+		sendShown(OTHER_PLAYER_ID, true)
+		runFrames(45)
+		sendShown(PLAYER_ID, false)
+		runFrames(74)
+		assert.are.same({}, firedTriggerIDs())
+		runFrames(75)
+		assert.are.same({ "holdZoom" }, firedTriggerIDs())
+	end)
+
+	it("starts the seconds again once neither of two players shows the area", function()
+		startMission({ holdZoom = showsArea({ area = BASE, seconds = 2 }) })
+		runFrames(15)
+		sendShown(PLAYER_ID, true)
+		sendShown(OTHER_PLAYER_ID, true)
+		runFrames(45)
+		sendShown(PLAYER_ID, false)
+		sendShown(OTHER_PLAYER_ID, false)
+		runFrames(60)
+		sendShown(OTHER_PLAYER_ID, true)
+		runFrames(119)
+		assert.are.same({}, firedTriggerIDs())
+		runFrames(120)
+		assert.are.same({ "holdZoom" }, firedTriggerIDs())
+	end)
+
+	it("counts the seconds of an area already in view from when the trigger's prerequisite fires", function()
+		local intro = showsArea({}, { active = false })
+		intro.type = CAMERA_SHOWS_AREA + 1
+		startMission({
+			intro = intro,
+			holdZoom = showsArea({ area = BASE, seconds = 1 }, { prerequisites = { "intro" } }),
+		})
+		runFrames(15)
+		sendShown(PLAYER_ID, true)
+		runFrames(100)
+		missionApi.Triggers.intro.triggered = true
+		runFrames(130)
+		assert.are.same({}, firedTriggerIDs())
+		runFrames(131)
+		assert.are.same({ "holdZoom" }, firedTriggerIDs())
+	end)
+
+	it("stops counting a player's camera once they become a spectator", function()
+		startMission({ holdZoom = showsArea({ area = BASE, seconds = 2 }) })
+		runFrames(15)
+		sendShown(PLAYER_ID, true)
+		runFrames(30)
+		env.Spring.GetPlayerInfo = function()
+			return "player", true, true
+		end
+		gadget:PlayerChanged(PLAYER_ID)
+		runFrames(120)
+		assert.are.same({}, firedTriggerIDs())
+	end)
+
+	it("stops counting the camera of a player who left", function()
+		startMission({ holdZoom = showsArea({ area = BASE, seconds = 2 }) })
+		runFrames(15)
+		sendShown(PLAYER_ID, true)
+		runFrames(30)
+		gadget:PlayerRemoved(PLAYER_ID, 0)
+		runFrames(120)
+		assert.are.same({}, firedTriggerIDs())
+	end)
+
+	it("takes a message about an area it does not watch and fires nothing for it", function()
+		startMission({ zoomOut = showsArea({ area = BASE }) })
+		runFrames(15)
+		assert.is_true(gadget:RecvLuaMsg("MissionCameraArea:2:1", PLAYER_ID))
+		runFrames(30)
+		assert.are.same({}, firedTriggerIDs())
+	end)
+end)
