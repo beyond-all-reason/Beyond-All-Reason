@@ -38,6 +38,7 @@ Much of the advice below is from prior code review and may save you significant 
   boolean parameter that matters only when another parameter is set.
 - Require at least one of several optional parameters with `requiresOneOf`. Express mutual
   exclusion with one parameter that accepts both forms.
+- Give a new action the verb that existing actions use for the same operation.
 
 ## Loading
 
@@ -215,6 +216,8 @@ return {
 - Register a validator in `validation/parameter_validators.lua`; a type without a validator accepts
   every value. The validator checks a value once, and no later code checks the value again. A
   validator writes no state.
+- The editor reads parameter types and does not read validation code. Write every rule about a
+  parameter's values into the parameter's type.
 - Register a processor in `parameter_processing.lua` when an action needs a converted value, such
   as a team ID from a team name. A spec that calls `actionFunction` directly passes processed
   values.
@@ -233,6 +236,8 @@ return {
   `validation/sections.lua` validates against them. Update the schemas whenever a loader changes.
 - Validate values against the schemas or the game's definitions, never against a list written into
   the code, and report a warning only when the author can act on it.
+- Validate any mission data that can make an action or condition fail. The mission then fails when
+  it loads, and actions and conditions do not log that failure during play.
 - A validator reports on input of any type, including malformed input, so its messages wrap values
   in `tostring`.
 

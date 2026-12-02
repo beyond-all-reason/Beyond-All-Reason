@@ -141,6 +141,8 @@ A warning means the mission can run but the author probably made a mistake.
 - Validation checks that every name and ID a mission uses is also created somewhere in the mission,
   such as a unit name that an action uses and that a loadout gives.
 - Runtime code does not check again what validation guarantees.
+- Validation and the mission editor accept and reject missions by the same schemas, so validation
+  checks only what the schemas define.
 
 ### Callouts
 
