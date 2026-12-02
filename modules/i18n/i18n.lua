@@ -50,6 +50,8 @@ for _, languageDir in ipairs(translationDirs) do
 	languageFiles[languageCode] = translationFiles
 end
 
+languageFiles["test_unicode"] = { "language/test_unicode.json" }
+
 -- Loads all language translation files associated with languageCode.
 local function loadLanguageFiles(languageCode)
 	if languageFiles[languageCode] == nil then
@@ -82,8 +84,6 @@ local function ensureLanguageLoaded(languageCode)
 	loadLanguageFiles(languageCode)
 	languageLoaded[languageCode] = true
 end
-
-i18n.loadFile("language/test_unicode.lua")
 
 i18n.languages = {
 	en = "English",

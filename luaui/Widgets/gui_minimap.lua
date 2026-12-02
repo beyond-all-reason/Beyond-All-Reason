@@ -218,6 +218,19 @@ function widget:Shutdown()
 	end
 end
 
+-- the minimap settings set elsewhere (the options)
+function widget:SettingChanged(key)
+	if key == "MinimapMaxHeight" then
+		local cfgMaxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
+		if cfgMaxHeight ~= maxAllowedHeight then
+			maxAllowedHeight = cfgMaxHeight
+			widget:ViewResize()
+		end
+	elseif key == "MinimapLeftClickMove" then
+		leftClickMove = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
+	end
+end
+
 function widget:Update(dt)
 	local currRot = getCurrentMiniMapRotationOption()
 	if lastRot ~= currRot then
@@ -243,13 +256,6 @@ function widget:Update(dt)
 		return
 	end
 	sec2 = 0
-
-	-- Poll ConfigFloat for external changes (e.g. from gui_options)
-	local cfgMaxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
-	if cfgMaxHeight ~= maxAllowedHeight then
-		maxAllowedHeight = cfgMaxHeight
-		widget:ViewResize()
-	end
 
 	if dualscreenMode then
 		return
