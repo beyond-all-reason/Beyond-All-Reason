@@ -71,12 +71,12 @@ local options = {
 
 	-- NOTE: update language/en/interface.json when you change name or desc
 	{
-		key = "variablespeed",
-		name = "Variable Game Speed",
-		desc = "Allow players to change game speed during the match. When disabled, speed stays at 1x.",
+		key = "fixedspeed",
+		name = "Fixed Game Speed",
+		desc = "Keep game speed at 1x for the entire match. Disable to let players change speed during play.",
 		type = "bool",
 		section = "options_main",
-		def = false,
+		def = true,
 	},
 
 	{
