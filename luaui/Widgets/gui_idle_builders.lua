@@ -490,13 +490,20 @@ local function updateList(force)
 			end
 		end
 		local prevBackgroundX2 = backgroundRect and backgroundRect[3] or 0
+		local prevBackgroundHeight = backgroundRect and backgroundRect[4] - backgroundRect[2] or 0
 		backgroundRect = {
 			floor(posX * vsx),
 			floor(posY * vsy),
 			floor(posX * vsx) + usedWidth,
 			floor(posY * vsy) + usedHeight,
 		}
-		if backgroundRect and backgroundRect[3] ~= prevBackgroundX2 then
+		-- the textures are as high as the bar
+		local heightChanged = usedHeight ~= prevBackgroundHeight
+		if heightChanged and uiTex then
+			gl.DeleteTexture(uiTex)
+			uiTex = nil
+		end
+		if backgroundRect[3] ~= prevBackgroundX2 or heightChanged then
 			if uiBgTex then
 				gl.DeleteTexture(uiBgTex)
 				uiBgTex = nil
@@ -627,8 +634,13 @@ local function checkUnitGroupsPos(isViewresize)
 end
 
 local doCheckUnitGroupsPos = false
-function widget:ViewResize()
+function widget:ViewResize(viewSizeX)
 	vsx, vsy = spGetViewGeometry()
+	-- the widget handler's (a new view size or interface setting), not the one following the menus every frame
+	if viewSizeX then
+		uiScale = Spring.GetConfigFloat("ui_scale", 1)
+		doUpdateForce = true
+	end
 	height = setHeight * uiScale
 
 	local outlineMult = math.clamp(1 / (vsy / 1400), 1, 1.5)

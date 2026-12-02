@@ -918,6 +918,7 @@ end
 
 function widget:ViewResize(x, y)
 	vsx, vsy = spGetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 
 	font, loadedFontSize = WG.fonts.getFont()
 	font2 = WG.fonts.getFont(2, 1.6)
