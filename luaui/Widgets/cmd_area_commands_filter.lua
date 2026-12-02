@@ -356,16 +356,9 @@ local function leaveToEngine(cmdId, options)
 	return cmdId == CMD.ATTACK and options.ctrl and not options.meta
 end
 
-local function giveOrders(cmdId, selectedUnits, filteredTargets, options, maxCommands)
+local function giveOrders(cmdId, selectedUnits, filteredTargets, options, insertedOptions, maxCommands)
 	maxCommands = maxCommands or commandLimit
 	local selectedUnitsLen = #selectedUnits
-	local keepCtrl = options.ctrl and commandInheritsCtrl[cmdId]
-
-	local insertedOptions = keepCtrl and CMD.OPT_CTRL or 0
-	-- A wreck selected by an area rez must still respect an active allied reclaimer.
-	if cmdId == CMD.RESURRECT then
-		insertedOptions = CMD.OPT_INTERNAL
-	end
 	local queuedOpts = insertedOptions + CMD.OPT_SHIFT
 	local firstOpts = options.shift and queuedOpts or insertedOptions
 	local insertFront = options.meta and not options.shift
@@ -387,7 +380,7 @@ local function sortClosestToGroup(units, targets)
 end
 
 --- Each unit gets a chunk of the queue
-local function splitOrders(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
+local function splitOrders(cmdId, selectedUnits, filteredTargets, options, insertedOptions, splitStrategy)
 	local selectedUnitsLen = #selectedUnits
 	local maxAllowedTargetsPerUnit = mathMax(mathFloor(commandLimit / selectedUnitsLen), 1)
 
@@ -395,20 +388,20 @@ local function splitOrders(cmdId, selectedUnits, filteredTargets, options, split
 	local unitTargetsMap =
 		split(selectedUnits, filteredTargets, spGetUnitPosition, sortClosestToGroup, selectedUnitsLen)
 	for selectedUnitId, targets in pairs(unitTargetsMap) do
-		giveOrders(cmdId, { selectedUnitId }, targets, options, maxAllowedTargetsPerUnit)
+		giveOrders(cmdId, { selectedUnitId }, targets, options, insertedOptions, maxAllowedTargetsPerUnit)
 	end
 end
 
 --- All units share the same order queue. Queue can be distributed with shift+meta
-local function defaultHandler(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
+local function defaultHandler(cmdId, selectedUnits, filteredTargets, options, insertedOptions, splitStrategy)
 	if options.shift and options.meta then
-		splitOrders(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
+		splitOrders(cmdId, selectedUnits, filteredTargets, options, insertedOptions, splitStrategy)
 	else
 		-- when meta is held it puts orders at the front of the queue so it reverses their order.
 		-- sorting has to be reversed to fix that
 		local closestFirst = not options.meta
 		sortTargetsByDistance(selectedUnits, filteredTargets, closestFirst)
-		giveOrders(cmdId, selectedUnits, filteredTargets, options)
+		giveOrders(cmdId, selectedUnits, filteredTargets, options, insertedOptions)
 	end
 end
 
@@ -417,7 +410,7 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 	local passengerAssignments = distributeTargetsToTransports(selectedUnits, filteredTargets)
 	-- distributeTargetsToTransports already sorted the targets so no sortTargetsByDistance call here
 	for transportId, targetIds in pairs(passengerAssignments) do
-		giveOrders(cmdId, { transportId }, targetIds, options)
+		giveOrders(cmdId, { transportId }, targetIds, options, 0)
 	end
 end
 
@@ -659,7 +652,12 @@ function widget:CommandNotify(cmdId, params, options)
 		return false
 	end
 
-	currentCommand.handle(cmdId, capableUnits, filteredTargets, options, currentCommand.splitStrategy)
+	local insertedOptions = options.ctrl and commandInheritsCtrl[cmdId] and CMD.OPT_CTRL or 0
+	-- The widget expands an area into targets, but only a direct click can override allied work.
+	if targetType == FEATURE and (cmdId == CMD.RESURRECT or cmdId == CMD.RECLAIM) then
+		insertedOptions = CMD.OPT_INTERNAL
+	end
+	currentCommand.handle(cmdId, capableUnits, filteredTargets, options, insertedOptions, currentCommand.splitStrategy)
 	return true
 end
 

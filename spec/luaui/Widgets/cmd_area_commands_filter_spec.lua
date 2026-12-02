@@ -226,10 +226,7 @@ describe("Area Command Filter drag origin", function()
 			assert.same({ 32201, 32202, 32203 }, orders)
 			local assignedUnits = {}
 			for _, order in ipairs(orderDetails) do
-				assert.same(
-					command == env.CMD.RESURRECT and (env.CMD.OPT_INTERNAL + env.CMD.OPT_SHIFT) or env.CMD.OPT_SHIFT,
-					order.options
-				)
+				assert.same(env.CMD.OPT_INTERNAL + env.CMD.OPT_SHIFT, order.options)
 				assert.equals(command, order.command)
 				assert.equals(1, #order.units)
 				assignedUnits[order.units[1]] = true

@@ -19,32 +19,40 @@ end
 -- Units update every frame; retain the previous frame to avoid unit-update-order gaps.
 local claims = {}
 local waiting = {}
-local directRezTargets = {}
+local directTargets = { [CMD.RECLAIM] = {}, [CMD.RESURRECT] = {} }
 local builders = {}
 local stepsThisFrame = {}
 local stepsFrame = -1
 
-local function markDirectRez(featureID, allyTeam, command, options, target, p2)
+local function markDirectOrder(featureID, allyTeam, command, options, target, p2)
 	if
-		command == CMD.RESURRECT
+		directTargets[command]
 		and p2 == nil
 		and target == featureID + Game.maxUnits
 		and options
 		and math.bit_and(options, CMD.OPT_INTERNAL) == 0
 	then
-		local targets = directRezTargets[allyTeam] or {}
-		directRezTargets[allyTeam] = targets
+		local byAlly = directTargets[command]
+		local targets = byAlly[allyTeam] or {}
+		byAlly[allyTeam] = targets
 		targets[featureID] = true
 	end
 end
 
-local function yieldsToDirectRez(unitID, featureID, allyTeam)
-	local targets = directRezTargets[allyTeam]
+local function yieldsToDirectOrder(unitID, featureID, allyTeam, direction)
+	local opposing = direction == 1 and CMD.RECLAIM or CMD.RESURRECT
+	local targets = directTargets[opposing][allyTeam]
 	if not targets or not targets[featureID] then
 		return false
 	end
-	local command, options = Spring.GetUnitCurrentCommand(unitID)
-	-- Recoil can keep applying reclaim power after an internal order returns to Fight, Patrol or idle.
+	local command, options, _, target, p2 = Spring.GetUnitCurrentCommand(unitID)
+	-- Older engines can keep working after the internal command has returned to its parent.
+	if direction == 1 then
+		return command ~= CMD.RESURRECT
+			or target ~= featureID + Game.maxUnits
+			or p2 ~= nil
+			or (options and math.bit_and(options, CMD.OPT_INTERNAL) ~= 0)
+	end
 	return command == nil
 		or command == CMD.FIGHT
 		or command == CMD.PATROL
@@ -64,7 +72,7 @@ local function workerStillActive(unitID, lastFrame, featureID, allyTeam, directi
 	return frame - lastFrame <= 1
 		and Spring.GetUnitAllyTeam(unitID) == allyTeam
 		and activeWorker(unitID, featureID, direction)
-		and (direction ~= -1 or not yieldsToDirectRez(unitID, featureID, allyTeam))
+		and not yieldsToDirectOrder(unitID, featureID, allyTeam, direction)
 end
 
 local function retainActiveOpposingClaim(byAlly, featureID, allyTeam, direction, frame)
@@ -112,7 +120,7 @@ function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, feature
 		stepsFrame = frame
 	end
 	local direction = part > 0 and 1 or -1
-	if direction == -1 and yieldsToDirectRez(builderID, featureID, allyTeam) then
+	if yieldsToDirectOrder(builderID, featureID, allyTeam, direction) then
 		return false
 	end
 	local byAlly = claims[featureID]
@@ -142,13 +150,14 @@ function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, feature
 end
 
 function gadget:GameFrame(frame)
-	-- The engine checks targeted resurrection orders before they produce a build
-	-- step. Keep a direct rez visible to automatic reclaim during the approach.
+	-- Keep direct orders visible to the engine while opposing automatic workers yield.
 	local checkOrders = next(claims) ~= nil
-	for _, targets in pairs(directRezTargets) do
-		for featureID in pairs(targets) do
-			targets[featureID] = nil
-			checkOrders = true
+	for _, byAlly in pairs(directTargets) do
+		for _, targets in pairs(byAlly) do
+			for featureID in pairs(targets) do
+				targets[featureID] = nil
+				checkOrders = true
+			end
 		end
 	end
 	if checkOrders then
@@ -158,7 +167,7 @@ function gadget:GameFrame(frame)
 			if direction and target and target >= Game.maxUnits and (p2 == nil or p5 ~= nil) then
 				local featureID = target - Game.maxUnits
 				local allyTeam = Spring.GetUnitAllyTeam(unitID)
-				markDirectRez(featureID, allyTeam, command, options, target, p2)
+				markDirectOrder(featureID, allyTeam, command, options, target, p2)
 				if retainActiveOpposingClaim(claims[featureID], featureID, allyTeam, direction, frame) then
 					pauseWorker(unitID, featureID, allyTeam, direction)
 				end
@@ -170,10 +179,8 @@ function gadget:GameFrame(frame)
 		if command ~= CMD.WAIT or tag ~= entry.tag then
 			waiting[unitID] = nil -- The player replaced or removed our wait.
 		else
-			if entry.direction == 1 then
-				local queued, options, _, target, p2 = Spring.GetUnitCurrentCommand(unitID, 2)
-				markDirectRez(entry.feature, entry.allyTeam, queued, options, target, p2)
-			end
+			local queued, options, _, target, p2 = Spring.GetUnitCurrentCommand(unitID, 2)
+			markDirectOrder(entry.feature, entry.allyTeam, queued, options, target, p2)
 			if
 				not retainActiveOpposingClaim(
 					claims[entry.feature],
@@ -209,8 +216,10 @@ end
 
 function gadget:FeatureDestroyed(featureID)
 	claims[featureID] = nil
-	for _, targets in pairs(directRezTargets) do
-		targets[featureID] = nil
+	for _, byAlly in pairs(directTargets) do
+		for _, targets in pairs(byAlly) do
+			targets[featureID] = nil
+		end
 	end
 	stepsThisFrame[featureID] = nil
 end
