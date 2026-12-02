@@ -29,7 +29,7 @@ local ARM_SWING_LIMIT = rad(35)
 local HINGE_TILT = rad(25)
 local FIRE_ANGLE = rad(8)
 local RESTORE_FRAMES = 4 * FRAMES_PER_SECOND
-local LASER_KEEPS_ARM_FRAMES = 2 * tonumber(unitDef.customParams.reaimtime)
+local LASER_KEEPS_ARM_FRAMES = 2 * tonumber(unitDef.customParams.reaimtime) --[[@as number]]
 local LASER_WARMUP_FRAMES = 2 * FRAMES_PER_SECOND
 
 local CANNON_RELOAD_FRAMES = WeaponDefs[unitDef.weapons[FIRST_CANNON].weaponDef].reload * FRAMES_PER_SECOND
@@ -52,7 +52,7 @@ local SWEEP_AFTER_SHOT_FRAMES = 2.5 * FRAMES_PER_SECOND
 local RING_IDLE, RING_TARGETING, RING_FIRING = 1, 2, 3
 local RING_SPIN_AXES = { y_axis, x_axis, z_axis }
 local RING_SPIN_ACCELERATION = rad(200)
-local RING_WOBBLERS = { { ring = 2, axis = z_axis }, { ring = 3, axis = x_axis } }
+local RING_WOBBLERS = { { ring = piece("torus2"), axis = z_axis }, { ring = piece("torus3"), axis = x_axis } }
 local RING_WOBBLE_CHANCE = 0.5
 local RING_WOBBLE_SPEED = rad(60)
 local RING_COLLAPSE = { size = 0.2, speed = 6, holdTime = { 60, 150 }, recoverSpeed = 4, restTime = { 100, 300 } }
@@ -98,12 +98,6 @@ local RING_STATES = {
 	},
 }
 
-local UNARMED_TARGET_VALUE = 50
-local RADAR_TARGET_VALUE = 1000
-local RADAR_TARGET_HEALTH = 10000
-local CURRENT_TARGET_WEIGHT = 1e-12
-local TARGET_TYPE_UNIT = 1
-
 local SHOCK_RADIUS = 600
 local SHOCK_PUSH = 17.5
 local SHOCK_LIFT = 0.12
@@ -129,8 +123,8 @@ local HINGE_COS = cos(HINGE_TILT)
 local SIN_SWING_LIMIT = sin(ARM_SWING_LIMIT)
 local REACH_SLACK = sin(FIRE_ANGLE)
 
-local headYaw = 0
-local headGoal = 0
+local headYaw = 0.0
+local headGoal = 0.0
 local ringMode = RING_IDLE
 local ringAimFrame = -RESTORE_FRAMES
 local ringShotFrame = -RESTORE_FRAMES
@@ -144,14 +138,10 @@ local cannonReadyFrame = 0
 local cannonShotFrame = -RESTORE_FRAMES
 local stunned = false
 local controllerRunning = false
-local targetWeights = {}
-local lockedTargetWeights = {}
 local pushShares = {}
-local lockFrame, lockedTargetID = -1, nil
 
-local function NewArm(index, side, hingeX)
+local function NewArm(side, hingeX)
 	return {
-		index = index,
 		plate = piece(side .. "plate"),
 		gun = piece(side .. "armgun"),
 		cannon = piece(side .. "cannon"),
@@ -170,12 +160,13 @@ local function NewArm(index, side, hingeX)
 	}
 end
 
-local arms = { NewArm(1, "l", -HINGE_SIN), NewArm(2, "r", HINGE_SIN) }
-local cannonNextArm = arms[1]
-local CANNON_SHOT_GAP = CANNON_RELOAD_FRAMES / #arms
+local leftArm, rightArm = NewArm("l", -HINGE_SIN), NewArm("r", HINGE_SIN)
+local arms = { leftArm, rightArm }
+local cannonNextArm = leftArm
+local CANNON_SHOT_GAP = math.floor(CANNON_RELOAD_FRAMES / #arms)
 
 local function ArmOf(weaponNum)
-	return arms[(weaponNum - FIRST_LASER) % #arms + 1]
+	return (weaponNum - FIRST_LASER) % #arms == 0 and leftArm or rightArm
 end
 
 local function StepToward(current, goal, step)
@@ -237,7 +228,7 @@ end
 
 local function ScaleRings(size, speed)
 	for i = 1, #rings do
-		Scale(rings[i], size, speed)
+		Spring.UnitScript.Scale(rings[i], size, speed)
 	end
 end
 
@@ -249,7 +240,7 @@ end
 
 local function PulseRings()
 	while true do
-		local state = RING_STATES[ringMode]
+		local state = RING_STATES[ringMode] ---@as table
 		ScaleRings(
 			state.minSize + random() * (1 - state.minSize),
 			state.resizeSpeed + random() * state.resizeSpeedSpread
@@ -267,15 +258,15 @@ end
 local function JitterRings()
 	local axes = { x_axis, y_axis, z_axis }
 	while true do
-		local state = RING_STATES[ringMode]
+		local state = RING_STATES[ringMode] ---@as table
 		MoveRings(
 			axes[random(1, #axes)],
 			(random() * 2 - 1) * state.shove,
 			state.shoveSpeed + random(0, state.shoveSpeedSpread)
 		)
 		if state.wobble > 0 and random() < RING_WOBBLE_CHANCE then
-			local wobbler = RING_WOBBLERS[random(1, #RING_WOBBLERS)]
-			Turn(rings[wobbler.ring], wobbler.axis, (random() * 2 - 1) * state.wobble, RING_WOBBLE_SPEED)
+			local wobbler = RING_WOBBLERS[random(1, #RING_WOBBLERS)] ---@as table
+			Turn(wobbler.ring, wobbler.axis, (random() * 2 - 1) * state.wobble, RING_WOBBLE_SPEED)
 		end
 		Sleep(random(state.shoveTime[1], state.shoveTime[2]))
 	end
@@ -352,7 +343,7 @@ end
 local function PushShare(otherDefID)
 	local share = pushShares[otherDefID]
 	if not share then
-		local def = UnitDefs[otherDefID]
+		local def = UnitDefs[otherDefID] ---@as table
 		if def.canFly or def.isImmobile then
 			share = 0
 		else
@@ -364,15 +355,16 @@ local function PushShare(otherDefID)
 end
 
 local function EnemiesInFront(radius)
-	local x, y, z = Spring.GetUnitPosition(unitID)
+	local x, y, z = Spring.GetUnitPosition(unitID) ---@as number, number, number
 	local frontX, _, frontZ = Spring.GetUnitDirection(unitID)
-	local myTeam = Spring.GetUnitTeam(unitID)
+	local myTeam = Spring.GetUnitTeam(unitID) ---@as TeamID
 	local nearby = Spring.GetUnitsInCylinder(x, z, radius)
-	local found, count = {}, 0
+	local found = {} ---@type UnitID[]
+	local count = 0
 	for i = 1, #nearby do
 		local otherID = nearby[i]
-		local team = Spring.GetUnitTeam(otherID)
-		local otherX, _, otherZ = Spring.GetUnitPosition(otherID)
+		local team = Spring.GetUnitTeam(otherID) ---@as TeamID
+		local otherX, _, otherZ = Spring.GetUnitPosition(otherID) ---@as number, number, number
 		if
 			team ~= GAIA_TEAM
 			and not Spring.AreTeamsAllied(team, myTeam)
@@ -392,7 +384,7 @@ local function Shockwave()
 	GG.UnitScriptDistortion(unitID, RIPPLE_DEF_ID, nil, SHOCK_RIPPLE, GetGameFrame())
 	for i = 1, #targets do
 		local otherID = targets[i]
-		local otherX, _, otherZ = Spring.GetUnitPosition(otherID)
+		local otherX, _, otherZ = Spring.GetUnitPosition(otherID) ---@as number, number, number
 		local dirX, dirZ = otherX - x, otherZ - z
 		local distance = max(1, sqrt(dirX * dirX + dirZ * dirZ))
 		local speed = SHOCK_PUSH * max(0, 1 - distance / SHOCK_RADIUS) * PushShare(Spring.GetUnitDefID(otherID))
@@ -495,32 +487,6 @@ function script.AimWeapon(weaponNum, heading, pitch)
 	return onTarget
 end
 
--- lower wins; the engine multiplies it by distance and current health, radar-only targets get a fixed health instead
-function script.TargetWeight(weaponNum, targetID)
-	if weaponNum ~= WEAPON_TARGETING then
-		return 1
-	end
-	local frame = GetGameFrame()
-	if frame ~= lockFrame then
-		local targetType, _, currentID = Spring.GetUnitWeaponTarget(unitID, WEAPON_TARGETING)
-		lockFrame, lockedTargetID = frame, targetType == TARGET_TYPE_UNIT and currentID or nil
-	end
-	local targetDefID = Spring.GetUnitDefID(targetID)
-	local weight = targetWeights[targetDefID]
-	if not weight then
-		local def = UnitDefs[targetDefID]
-		local armed = #def.weapons > 0
-		local value = armed and def.metalCost or UNARMED_TARGET_VALUE
-		weight = RADAR_TARGET_HEALTH * RADAR_TARGET_VALUE / (max(1, def.health) * max(1, value))
-		targetWeights[targetDefID] = weight
-		lockedTargetWeights[targetDefID] = armed and weight * CURRENT_TARGET_WEIGHT or weight
-	end
-	if targetID == lockedTargetID then
-		return lockedTargetWeights[targetDefID]
-	end
-	return weight
-end
-
 function script.BlockShot(weaponNum, targetID, userTarget)
 	local frame = GetGameFrame()
 	if weaponNum == WEAPON_RINGS then
@@ -529,7 +495,7 @@ function script.BlockShot(weaponNum, targetID, userTarget)
 		return false
 	end
 	if frame - cannonShotFrame >= RESTORE_FRAMES then
-		cannonNextArm = arms[1]
+		cannonNextArm = leftArm
 	end
 	if frame < cannonReadyFrame then
 		return true
@@ -550,7 +516,7 @@ function script.FireWeapon(weaponNum)
 	elseif weaponNum >= FIRST_CANNON then
 		local arm = ArmOf(weaponNum)
 		cannonShotFrame = frame
-		cannonNextArm = arms[arm.index % #arms + 1]
+		cannonNextArm = arm == leftArm and rightArm or leftArm
 		cannonReadyFrame = frame + CANNON_SHOT_GAP
 		StartThread(CannonRecoil, arm)
 	end
