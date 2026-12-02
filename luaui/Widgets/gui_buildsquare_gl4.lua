@@ -498,6 +498,7 @@ local function getPredictedCellStatus(unitDef, worldX, worldZ, buildHeight)
 
 	local objectType, objectID = spGetGroundBlocked(worldX, worldZ)
 	if objectType == "feature" then
+		---@cast objectID FeatureID
 		local featureDefID = spGetFeatureDefID(objectID)
 		local featureDef = featureDefID and FeatureDefs[featureDefID]
 		if featureDef and featureDef.reclaimable then
@@ -505,6 +506,7 @@ local function getPredictedCellStatus(unitDef, worldX, worldZ, buildHeight)
 		end
 		return STATUS_BLOCKED, STATUS_BLOCKED
 	elseif objectType == "unit" then
+		---@cast objectID UnitID
 		local blockingUnitDefID = spGetUnitDefID(objectID)
 		local blockingUnitDef = blockingUnitDefID and UnitDefs[blockingUnitDefID]
 		if blockingUnitDef and not blockingUnitDef.isImmobile then
@@ -1352,8 +1354,7 @@ local function fillPredictedStatuses(statusList, unitDef, x, buildHeight, z, foo
 			statusIndex = statusIndex + 1
 			local status = STATUS_BLOCKED
 			if placementValid then
-				local objectStatus
-				status, objectStatus = getPredictedCellStatus(
+				local predictedStatus, objectStatus = getPredictedCellStatus(
 					unitDef,
 					x + (xi - footprint.halfXsize) * SQUARE_SIZE,
 					z + (zi - footprint.halfZsize) * SQUARE_SIZE,
@@ -1362,6 +1363,8 @@ local function fillPredictedStatuses(statusList, unitDef, x, buildHeight, z, foo
 				-- Match the in-game preview: terrain does not block open yardmap cells.
 				if footprint.openYardmapCells and footprint.openYardmapCells[statusIndex] then
 					status = objectStatus
+				else
+					status = predictedStatus
 				end
 				-- The engine accepted the order, so a cell the prediction calls blocked is really placeable
 				-- (e.g. an extractor upgrade over stackable / build-only yardmap squares).

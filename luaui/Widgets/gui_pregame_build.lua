@@ -708,6 +708,8 @@ local function getGhostBuildingUnderCursor(mouseX, mouseY)
 	return nil
 end
 
+---@return boolean overlaps
+---@return boolean cancels
 local function DoBuildingRectanglesClash(buildingData1, buildingData2)
 	local building1Width, building1Height = GetBuildingDimensions(buildingData1[1], buildingData1[5])
 	local building2Width, building2Height = GetBuildingDimensions(buildingData2[1], buildingData2[5])
