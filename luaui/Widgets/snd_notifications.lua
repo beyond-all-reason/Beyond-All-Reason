@@ -1113,7 +1113,9 @@ function widget:GameOver(winningAllyTeams)
 		gameOverState = "neutral"
 	end
 
-	soundQueue = {}
+	for i = 1, #soundQueue do
+		soundQueue[i] = {}
+	end
 	if gameOverState == "victory" then
 		queueNotification("BattleVictory", true)
 	elseif gameOverState == "defeat" then
