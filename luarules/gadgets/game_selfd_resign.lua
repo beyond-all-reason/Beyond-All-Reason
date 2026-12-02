@@ -104,12 +104,12 @@ if gadgetHandler:IsSyncedCode() then
 
 		if strikes < allowedStrikes then
 			cancelSelfDestructOrders(teamID)
-			notifyTeamPlayers(teamID, "selfdPolicyWarn", unitCount, selfdUnitCount, strikes)
+			notifyTeamPlayers(teamID, "selfdMassWarned", unitCount, selfdUnitCount, strikes)
 			return
 		end
 
 		-- Final strike: let self-D proceed and emit a single analytics event
-		notifyTeamPlayers(teamID, "selfdMassAnalytics", unitCount, selfdUnitCount)
+		notifyTeamPlayers(teamID, "selfdMassAllowed", unitCount, selfdUnitCount)
 	end
 
 	function gadget:Initialize()
@@ -196,7 +196,7 @@ else -- UNSYNCED
 		return hasActiveHumanTeammate(myTeamID)
 	end
 
-	local function selfdPolicyWarn(_, playerID, unitCount, selfdUnitCount, strikes)
+	local function selfdMassWarned(_, playerID, unitCount, selfdUnitCount, strikes)
 		if not canEmitLocalSelfdEvent(playerID) then
 			return
 		end
@@ -206,7 +206,7 @@ else -- UNSYNCED
 		emitSelfdAnalytics("selfd_mass_warned", unitCount, selfdUnitCount, strikes)
 	end
 
-	local function selfdMassAnalytics(_, playerID, unitCount, selfdUnitCount)
+	local function selfdMassAllowed(_, playerID, unitCount, selfdUnitCount)
 		if not canEmitLocalSelfdEvent(playerID) then
 			return
 		end
@@ -214,12 +214,12 @@ else -- UNSYNCED
 	end
 
 	function gadget:Initialize()
-		gadgetHandler:AddSyncAction("selfdPolicyWarn", selfdPolicyWarn)
-		gadgetHandler:AddSyncAction("selfdMassAnalytics", selfdMassAnalytics)
+		gadgetHandler:AddSyncAction("selfdMassWarned", selfdMassWarned)
+		gadgetHandler:AddSyncAction("selfdMassAllowed", selfdMassAllowed)
 	end
 
 	function gadget:Shutdown()
-		gadgetHandler:RemoveSyncAction("selfdPolicyWarn")
-		gadgetHandler:RemoveSyncAction("selfdMassAnalytics")
+		gadgetHandler:RemoveSyncAction("selfdMassWarned")
+		gadgetHandler:RemoveSyncAction("selfdMassAllowed")
 	end
 end
