@@ -1784,7 +1784,7 @@ local options = {
 	{
 		key = "zombies",
 		name = "Scavenger Zombies",
-		desc = "Corpses left on the battlefield rise again as hostile zombies that attack every player. Revival takes 45 to 120 seconds, with stronger units taking longer and revival speeding up as the game reaches higher tech. Reclaim or resurrect corpses to stop them from rising. After 60 minutes, zombies stay permanently aggressive, and revival times chosen after that use a fixed speed instead of the tech estimate. Corpses already counting down keep their old timer.",
+		desc = "Corpses left on the battlefield rise again as hostile zombies. Revival takes 45 to 120 seconds, with stronger units taking longer and revival speeding up as the game reaches higher tech. Reclaim or resurrect corpses to stop them from rising.",
 		type = "list",
 		def = "disabled",
 		section = "options_extra",
@@ -1794,32 +1794,22 @@ local options = {
 			{
 				key = "basic",
 				name = "Basic",
-				desc = "Unit dies, after a while it comes back to life as a zombie. Destroyed zombies leave heaps.",
-			},
-			{
-				key = "draugr",
-				name = "Draugr",
-				desc = "Basic, and destroyed zombies always leave corpses that can become zombies again.",
+				desc = "Any trace of dead units will resurrect as zombies.",
 			},
 			{
 				key = "wraith",
 				name = "Wraith",
-				desc = "Basic, and ghostly apparitions appear from overkill and from destroyed corpses. When a zombie's corpse is destroyed, it can respawn at an isolated Apparition.",
+				desc = "Basic, but when a unit, corpse, or heap is destroyed entirely, a wraith will appear and place its heap in unoccupied places.",
 			},
 			{
 				key = "hydra",
 				name = "Hydra",
-				desc = "Basic, and each corpse will resurrect between 2 and 6 zombies.",
+				desc = "Basic, and each corpse will resurrect multiple zombies escalating over the course of the game.",
 			},
 			{
 				key = "akumu",
 				name = "Akumu",
-				desc = "Basic, Draugr, Wraith, and Hydra combined.",
-			},
-			{
-				key = "spidergeddon",
-				name = "Spidergeddon (LIMITED TIME)",
-				desc = "A modified Akumu mode, but zombies resurrect as Spiders.",
+				desc = "Basic, Wraith, and Hydra combined.",
 			},
 		},
 	},

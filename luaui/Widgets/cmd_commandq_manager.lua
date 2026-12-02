@@ -40,6 +40,7 @@ function SkipCurrentCommand()
 			RemoveCommand(id, 1, spGetUnitCommandCount(id))
 		end
 	end)
+	return true
 end
 
 function CancelLastCommand()
@@ -54,6 +55,7 @@ function CancelLastCommand()
 			RemoveCommand(id, commandQueueSize, commandQueueSize)
 		end
 	end)
+	return true
 end
 
 -- Helper functions

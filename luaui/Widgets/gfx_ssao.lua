@@ -9,6 +9,8 @@ end
 
 local widgetName = "SSAO"
 local widget = widget ---@type Widget
+-- Keep in sync with the SSAO settings written by the graphics options while disabled.
+local configVersion = 1
 
 function widget:GetInfo()
 	return {
@@ -65,14 +67,9 @@ local glRawBindFBO = gl.RawBindFBO
 -- Configuration Constants
 -----------------------------------------------------------------
 
--- With the unit stencil, draw the passes only on the screen tiles it covers (same output, false = full-screen quads)
-local stencilTileCulling = true
-local TILE_PX = 32 -- the tile size in screen pixels
-
 local shaderConfig = {
 	DEPTH_CLIP01 = tostring((Platform.glSupportClipSpaceControl and 1) or 0), -- no idea
-	MERGE_MISC = 0, -- for future material indices based SSAO evaluation, completely disabled now
-	BLUR_COMPOSITE = 0, -- 1 only in the vertical blur variant that draws onto the screen at DOWNSAMPLE 1
+	MERGE_MISC = 0, -- for future material indices based SSAO evaluation, completely dissabled now
 }
 
 local definesSlidersParamsList = {
@@ -82,7 +79,7 @@ local definesSlidersParamsList = {
 		min = 0,
 		max = 1,
 		digits = 0,
-		tooltip = "Use uniformly distributed rays instead of randomly distributed ones",
+		tooltip = "Use uniformly distributed rays intead of randomly distributed ones",
 	},
 	{
 		name = "SSAO_KERNEL_MINZ",
@@ -98,7 +95,7 @@ local definesSlidersParamsList = {
 		min = 0.2,
 		max = 3,
 		digits = 2,
-		tooltip = "A power term for the lengths of the random vectors, small numbers are longer vectors",
+		tooltip = "A power term for the lenghts of the random vectors, small numbers are longer vectors",
 	},
 	{
 		name = "SSAO_KERNEL_SIZE",
@@ -118,14 +115,6 @@ local definesSlidersParamsList = {
 		tooltip = "world space maximum sampling radius",
 	},
 	{
-		name = "SSAO_RADIUS_FAR_SCALE",
-		default = 3,
-		min = 1,
-		max = 8,
-		digits = 1,
-		tooltip = "How much to grow SSAO radius at far distance to keep AO visible when zoomed out (1 = disabled)",
-	},
-	{
 		name = "SSAO_MIN",
 		default = 0.7,
 		min = 0,
@@ -135,7 +124,7 @@ local definesSlidersParamsList = {
 	},
 	{
 		name = "SSAO_OCCLUSION_POWER",
-		default = 4,
+		default = 3,
 		min = 0,
 		max = 16,
 		digits = 1,
@@ -225,8 +214,9 @@ local definesSlidersParamsList = {
 		min = 0,
 		max = 1,
 		digits = 0,
-		tooltip = "USE_STENCIL set to zero if you don't wanna",
+		tooltip = "USE_STENCIL set to zero if you dont wanna",
 	},
+	{ name = "OFFSET", default = 0, min = 0, max = 1, digits = 0, tooltip = "Set to 2 for half-rez buffers" },
 	{ name = "DOWNSAMPLE", default = 1, min = 1, max = 2, digits = 0, tooltip = "Set to 2 for half-rez buffers" },
 	{ name = "ENABLE", default = 1, min = 0, max = 1, digits = 0, tooltip = "Disable the whole SSAO" },
 	{
@@ -239,7 +229,7 @@ local definesSlidersParamsList = {
 	},
 	{ name = "NOFUSE", default = 0, min = 0, max = 1, digits = 0, tooltip = "Dont use the gbuf fuse texture" },
 
-	{ name = "SSAO_ALPHA_POW", default = 10, min = 1, max = 20, digits = 0, tooltip = "Legacy setting" },
+	{ name = "SSAO_ALPHA_POW", default = 8, min = 1, max = 20, digits = 0, tooltip = "Legacy setting" },
 }
 local function InitShaderDefines()
 	for i, shaderDefine in ipairs(definesSlidersParamsList) do
@@ -251,30 +241,32 @@ local function InitShaderDefines()
 end
 InitShaderDefines()
 
-local function shaderDefinesChangedCallback(name, value, index, oldvalue)
-	--spEcho("shaderDefinesChangedCallback()", name, value, shaderConfig[name])
-	if value ~= oldvalue then
-		widget:ViewResize()
+local configOverrides = {}
+local configRevision = 0
+local configRebuildPending = false
+
+local function SetParameter(name, value)
+	for _, parameter in ipairs(definesSlidersParamsList) do
+		if parameter.name == name then
+			value = tonumber(value)
+			if not value or value ~= value or value == math.huge or value == -math.huge then
+				spEcho("[SSAO] Invalid value for " .. name)
+				return nil
+			end
+			local scale = 10 ^ parameter.digits
+			value = math.max(parameter.min, math.min(parameter.max, math.floor(value * scale + 0.5) / scale))
+			if shaderConfig[name] ~= value then
+				shaderConfig[name] = value
+				configOverrides[name] = value
+				configRevision = configRevision + 1
+				configRebuildPending = true
+			end
+			return value
+		end
 	end
+	spEcho("[SSAO] Unknown parameter: " .. tostring(name))
+	return nil
 end
-
-local vsx, _ = spGetViewGeometry()
-
-local shaderDefinedSliders = {
-	windowtitle = "SSAO Defines",
-	name = "SSAOParams",
-	left = vsx - 540,
-	bottom = 200,
-	right = vsx - 540 + 250,
-	sliderheight = 20,
-	valuetarget = shaderConfig,
-	sliderParamsList = definesSlidersParamsList,
-	callbackfunc = shaderDefinesChangedCallback,
-}
-shaderDefinedSliders.top = shaderDefinedSliders.bottom
-	+ shaderDefinedSliders.sliderheight * (#definesSlidersParamsList + 3)
-
-local shaderDefinedSlidersLayer, shaderDefinedSlidersWindow
 
 local cusMult = 1.4
 local strengthMult = 1
@@ -284,72 +276,77 @@ local initialTonemapA = Spring.GetConfigFloat("tonemapA", 4.75)
 local initialTonemapD = Spring.GetConfigFloat("tonemapD", 0.85)
 local initialTonemapE = Spring.GetConfigFloat("tonemapE", 1.0)
 
-local preset = 3
+local preset = 2
 local presets = {
 	{ -- LOW QUALITY
-		BLUR_CLAMP = 0.17,
+		BLUR_CLAMP = 0.25,
 		BLUR_HALF_KERNEL_SIZE = 3,
-		BLUR_POWER = 1.5,
+		BLUR_POWER = 1.6,
 		BLUR_SIGMA = 2,
 		BRIGHTEN = 30,
-		DOWNSAMPLE = 3,
+		DOWNSAMPLE = 2,
 		MINCOSANGLE = 0.69,
 		MINSELFWEIGHT = 0.3,
 		NOFUSE = 1, -- at low quality, some vram can be saved
+		OFFSET = 1,
 		OUTLIERCORRECTIONFACTOR = 0.66,
-		SSAO_FADE_DIST_0 = 6000, -- BAR camera zooms far past this; pushed out so AO survives strategic zoom
-		SSAO_FADE_DIST_1 = 3000,
-		SSAO_KERNEL_SIZE = 12, -- IGN noise + bilateral blur dissolves a 12-tap kernel cleanly at half-res
-		SSAO_MIN = 0.60,
+		SSAO_FADE_DIST_0 = 2000,
+		SSAO_FADE_DIST_1 = 1000,
+		SSAO_KERNEL_SIZE = 24,
+		SSAO_MIN = 0.69,
 		SSAO_RADIUS = 9,
-		SSAO_RADIUS_FAR_SCALE = 2.5, -- modest scale-up; cheap preset doesn't need maximum reach
-		USE_STENCIL = 0, -- There is a non-zero cpu cost of drawing the stencil, and at low resolutions, it doesn't help really
+		SSAO_OCCLUSION_POWER = 3.0,
+		USE_STENCIL = 0, -- There is a non-zero cpu cost of drawing the stencil, and at low resolutions, it doesnt help really
 	},
 	{ -- MEDIUM QUALITY
-		BLUR_CLAMP = 0.16,
+		BLUR_CLAMP = 0.269,
 		BLUR_HALF_KERNEL_SIZE = 4,
 		BLUR_POWER = 1.6,
-		BLUR_SIGMA = 2.5,
-		BRIGHTEN = 30,
-		DOWNSAMPLE = 2, -- half-res SSAO; bilateral upsample preserves edges via full-res depth ref
-		MINSELFWEIGHT = 0.2,
-		NOFUSE = 1, -- setting this to zero causes issues noticeable on heaps (especially when DOWNSAMPLE > 1)
+		BLUR_SIGMA = 3,
+		BRIGHTEN = 33,
+		DOWNSAMPLE = 1,
 		MINCOSANGLE = 0.70,
 		OUTLIERCORRECTIONFACTOR = 0.16,
-		SSAO_FADE_DIST_0 = 7000,
-		SSAO_FADE_DIST_1 = 3500,
-		SSAO_KERNEL_SIZE = 19, -- bumped slightly vs LOW (12) to compensate for half-res; still ~3.5x cheaper than full-res 32
-		SSAO_MIN = 0.62,
+		SSAO_FADE_DIST_0 = 3000,
+		SSAO_FADE_DIST_1 = 1500,
+		SSAO_KERNEL_SIZE = 32,
+		SSAO_MIN = 0.74,
 		SSAO_RADIUS = 8,
-		SSAO_RADIUS_FAR_SCALE = 3.6,
-		USE_STENCIL = 1,
+		SSAO_OCCLUSION_POWER = 3.0,
 	},
 	{ -- HIGH QUALITY
-		BLUR_CLAMP = 0.145,
-		BLUR_HALF_KERNEL_SIZE = 5, -- slightly wider blur to take full advantage of the structured noise
-		BLUR_POWER = 1.6,
-		BLUR_SIGMA = 3.2,
+		BLUR_CLAMP = 0.1,
+		BLUR_HALF_KERNEL_SIZE = 4,
+		BLUR_POWER = 1.5,
+		BLUR_SIGMA = 2.5,
 		BRIGHTEN = 30,
 		DOWNSAMPLE = 1,
-		MINSELFWEIGHT = 0.2,
-		NOFUSE = 1, -- setting this to zero causes issues noticeable on heaps (especially when DOWNSAMPLE > 1)
 		MINCOSANGLE = 0.75,
 		OUTLIERCORRECTIONFACTOR = 0.10,
-		SSAO_FADE_DIST_0 = 9000,
-		SSAO_FADE_DIST_1 = 4500,
-		SSAO_KERNEL_SIZE = 28, -- was 64 (~2.3x perf win); visually indistinguishable with IGN
-		SSAO_MIN = 0.61,
+		SSAO_FADE_DIST_0 = 3600,
+		SSAO_FADE_DIST_1 = 2000,
+		SSAO_KERNEL_SIZE = 64,
+		SSAO_MIN = 0.71,
 		SSAO_RADIUS = 7,
-		SSAO_RADIUS_FAR_SCALE = 4.5, -- HIGH gets the most reach so contact shadows stay readable at full zoom
-		USE_STENCIL = 1,
+		SSAO_OCCLUSION_POWER = 2.0,
 	},
 }
 
+local presetParameters = {}
+for _, presetConfig in ipairs(presets) do
+	for name in pairs(presetConfig) do
+		presetParameters[name] = true
+	end
+end
+
 local function ActivatePreset(presetID)
 	if presets[presetID] then
-		for k, v in pairs(presets[presetID]) do
-			shaderConfig[k] = v
+		-- Fields omitted by Medium/High use the March defaults, rather than
+		-- retaining Low's NOFUSE, OFFSET, USE_STENCIL or MINSELFWEIGHT values.
+		for name in pairs(presetParameters) do
+			shaderConfig[name] = presets[presetID][name]
 		end
+		InitShaderDefines()
 	end
 end
 
@@ -383,22 +380,15 @@ local gaussianBlurShader
 local ssaoShaderCache
 local gbuffFuseShaderCache
 local gaussianBlurShaderCache
+local shadersReady = false
 
 local texrectShader = nil
-local ssaoCompositeShader = nil -- final composite (depth-rejects grass/decals via gl_FragDepth + LEQUAL)
-local ssaoCompositeShaderCache
--- DOWNSAMPLE 1: vertical blur + composite in one pass
-local blurCompositeShader = nil ---@type table?
-local blurCompositeShaderCache
 local texrectFullVAO = nil
 local texrectPaddedVAO = nil
-local texrectGLObjects = {} -- the quad VAOs and their buffers, deleted together
 
 local unitStencilTexture
 local builtUnitStencilApi
-local tiledPasses = false -- the SSAO and blur passes too, not only the composite (at DOWNSAMPLE 1)
-local tileVAO ---@type VAO?
-local numTiles = 0
+local useUnitStencil = false
 
 -----------------------------------------------------------------
 -- Local Functions
@@ -507,6 +497,7 @@ local function GetSamplingVectorArray(kernelSize)
 			result[i] = points[i + 1]
 		end
 		return result
+
 	else
 		for i = 0, kernelSize - 1 do
 			local x, y, z = mathRandom(), mathRandom(), mathRandom() -- [0, 1]^3
@@ -517,7 +508,7 @@ local function GetSamplingVectorArray(kernelSize)
 			local l = mathSqrt(x * x + y * y + z * z) --norm
 			x, y, z = x / l, y / l, z / l --normalize
 
-			local scale = i / (kernelSize - 1)
+			local scale = i / math.max(1, kernelSize - 1)
 			--scale = scale * scale -- shift most samples closer to the origin
 			scale = math.pow(scale, shaderConfig.SSAO_RANDOM_LENGTH)
 			scale = math.clamp(scale, 0.2, 1.0) --clamp
@@ -529,80 +520,21 @@ local function GetSamplingVectorArray(kernelSize)
 	end
 end
 
--- A full-screen quad; with index and instance buffers attached too, engines without the LuaVAO
--- keep-partial fix (RecoilEngine #3446) keep the VAO instead of rebuilding it every draw
-local function MakeQuadVAO(maxU, maxV)
-	local vao = InstanceVBOTable.MakeTexRectVAO(-1, -1, 1, 1, 0, 0, maxU, maxV)
-	local indexVBO = gl.GetVBO(GL.ELEMENT_ARRAY_BUFFER, false)
-	local instanceVBO = gl.GetVBO(GL.ARRAY_BUFFER, false)
-	if vao and indexVBO and instanceVBO then
-		indexVBO:Define(3)
-		indexVBO:Upload({ 0, 1, 2 })
-		instanceVBO:Define(1, { { id = 1, name = "unused", size = 1 } })
-		instanceVBO:Upload({ 0 })
-		vao:AttachIndexBuffer(indexVBO)
-		vao:AttachInstanceBuffer(instanceVBO)
-		texrectGLObjects[#texrectGLObjects + 1] = indexVBO
-		texrectGLObjects[#texrectGLObjects + 1] = instanceVBO
-	end
-	texrectGLObjects[#texrectGLObjects + 1] = vao
-	return vao
-end
-
--- A unit quad drawn once per screen tile, the tile as instance data; the vertex shader collapses uncovered tiles
----@param tilesX integer
----@param tilesY integer
-local function MakeTileVAO(tilesX, tilesY)
-	local cornerVBO = gl.GetVBO(GL.ARRAY_BUFFER, false)
-	local tileVBO = gl.GetVBO(GL.ARRAY_BUFFER, false)
-	local indexVBO = gl.GetVBO(GL.ELEMENT_ARRAY_BUFFER, false)
-	local vao = gl.GetVAO()
-	if not (cornerVBO and tileVBO and indexVBO and vao) then
-		return nil, 0
-	end
-	local tiles = {}
-	for y = 0, tilesY - 1 do
-		for x = 0, tilesX - 1 do
-			tiles[#tiles + 1] = x
-			tiles[#tiles + 1] = y
-		end
-	end
-	cornerVBO:Define(4, { { id = 0, name = "corner", size = 2 } })
-	cornerVBO:Upload({ 0, 0, 1, 0, 0, 1, 1, 1 })
-	tileVBO:Define(tilesX * tilesY, { { id = 1, name = "tile", size = 2 } })
-	tileVBO:Upload(tiles)
-	indexVBO:Define(6)
-	indexVBO:Upload({ 0, 1, 2, 2, 1, 3 })
-	vao:AttachVertexBuffer(cornerVBO)
-	vao:AttachInstanceBuffer(tileVBO)
-	vao:AttachIndexBuffer(indexVBO)
-	for _, object in ipairs({ cornerVBO, tileVBO, indexVBO, vao }) do
-		texrectGLObjects[#texrectGLObjects + 1] = object
-	end
-	return vao, tilesX * tilesY
-end
-
--- A pass on the covered stencil tiles, or as the full-screen quad it would use otherwise
-local function DrawPass(quadVAO, tiled)
-	if tiled and tileVAO then
-		tileVAO:DrawElements(GL_TRIANGLES, 6, 0, numTiles)
-	else
-		quadVAO:DrawArrays(GL_TRIANGLES)
-	end
-end
-
--- shared by the blur programs (the separate passes and the DOWNSAMPLE 1 composite)
-local function SetBlurUniforms(shader, weights, offsets, strength)
-	shader:SetUniformFloatArrayAlways("weights", weights)
-	shader:SetUniformFloatArrayAlways("offsets", offsets)
-	shader:SetUniformFloatAlways("strengthMult", strength)
-end
-
 -----------------------------------------------------------------
 -- Widget Functions
 -----------------------------------------------------------------
 
+local function CompileShader(cache)
+	local shader = LuaShader.CheckShaderUpdates(cache)
+	if not shader then
+		spEcho("[SSAO] Failed to compile " .. cache.shaderName .. "; disabling SSAO")
+		widgetHandler:RemoveWidget(widget)
+	end
+	return shader
+end
+
 local function InitGL()
+	shadersReady = false
 	local canContinue = LuaShader.isDeferredShadingEnabled and LuaShader.GetAdvShadingActive()
 
 	if not canContinue then
@@ -689,35 +621,17 @@ local function InitGL()
 		spEcho(string.format("Error in [%s] widget: %s", widgetName, string.format("Invalid ssaoBlurFBO")))
 	end
 
-	-- ensure stencil is available
+	-- Runtime stencil availability must not overwrite the requested setting.
 	builtUnitStencilApi = WG.unitstencilapi
-	if shaderConfig.USE_STENCIL == 1 then
-		unitStencilTexture = builtUnitStencilApi and builtUnitStencilApi.GetUnitStencilTexture()
-		shaderConfig.USE_STENCIL = unitStencilTexture and 1 or 0
+	unitStencilTexture = shaderConfig.USE_STENCIL == 1
+		and builtUnitStencilApi
+		and builtUnitStencilApi.GetUnitStencilTexture()
+	useUnitStencil = not not unitStencilTexture
+	local shaderDefines = {}
+	for name, value in pairs(shaderConfig) do
+		shaderDefines[name] = value
 	end
-
-	-- Outside the stencil the passes discard and the composite skips no-ops, so they can be drawn on the screen tiles
-	-- the stencil covers only; not with the debug outputs, nor with the fuse pass (it writes outside the stencil)
-	local tiles = stencilTileCulling
-		and shaderConfig.USE_STENCIL == 1
-		and shaderConfig.NOFUSE == 1
-		and shaderConfig.DEBUG_SSAO == 0
-		and shaderConfig.DEBUG_BLUR == 0
-	-- The passes into the DOWNSAMPLE targets only at full res: at half res they cost little outside the stencil,
-	-- less than the extra work along the diagonals of the small tiles
-	tiledPasses = tiles and shaderConfig.DOWNSAMPLE == 1
-	local stencilApi = WG.unitstencilapi
-	shaderConfig.TILE_PX = TILE_PX
-	shaderConfig.TILE_TEXELS = mathCeil(TILE_PX / (stencilApi and stencilApi.resolution or 4))
-	shaderConfig.TILE_CULL = tiledPasses and 1 or nil
-	local compositeConfig = shaderConfig
-	if tiles and not tiledPasses then
-		compositeConfig = {} ---@type table<string, any>
-		for k, v in pairs(shaderConfig) do
-			compositeConfig[k] = v
-		end
-		compositeConfig.TILE_CULL = 1
-	end
+	shaderDefines.USE_STENCIL = useUnitStencil and 1 or 0
 
 	gbuffFuseShaderCache = {
 		vssrcpath = shadersDir .. "texrect_screen.vert.glsl",
@@ -730,11 +644,14 @@ local function InitGL()
 		},
 		uniformFloat = {},
 		silent = true, -- suppress compilation messages
-		shaderConfig = shaderConfig,
+		shaderConfig = shaderDefines,
 		shaderName = widgetName .. " G-buffer Fuse",
 	}
 
-	gbuffFuseShader = LuaShader.CheckShaderUpdates(gbuffFuseShaderCache)
+	gbuffFuseShader = CompileShader(gbuffFuseShaderCache)
+	if not gbuffFuseShader then
+		return
+	end
 
 	ssaoShaderCache = {
 		vssrcpath = shadersDir .. "texrect_screen.vert.glsl",
@@ -753,11 +670,14 @@ local function InitGL()
 		},
 		uniformFloat = {},
 		silent = true, -- suppress compilation messages
-		shaderConfig = shaderConfig,
+		shaderConfig = shaderDefines,
 		shaderName = widgetName .. " SSAO",
 	}
 
-	ssaoShader = LuaShader.CheckShaderUpdates(ssaoShaderCache)
+	ssaoShader = CompileShader(ssaoShaderCache)
+	if not ssaoShader then
+		return
+	end
 
 	ssaoShader:ActivateWith(function()
 		local samplingKernel = GetSamplingVectorArray(shaderConfig.SSAO_KERNEL_SIZE)
@@ -781,49 +701,27 @@ local function InitGL()
 			strengthMult = 1,
 		},
 		silent = true, -- suppress compilation messages
-		shaderConfig = shaderConfig,
+		shaderConfig = shaderDefines,
 		shaderName = widgetName .. " gaussianBlur",
 	}
 
-	gaussianBlurShader = LuaShader.CheckShaderUpdates(gaussianBlurShaderCache)
+	gaussianBlurShader = CompileShader(gaussianBlurShaderCache)
+	if not gaussianBlurShader then
+		return
+	end
 
 	local gaussWeights, gaussOffsets =
 		GetGaussLinearWeightsOffsets(shaderConfig.BLUR_SIGMA, shaderConfig.BLUR_HALF_KERNEL_SIZE, 1.0)
 
 	strengthMultCached = shaderConfig.SSAO_ALPHA_POW / 7.0
 
-	gaussianBlurShader:ActivateWith(SetBlurUniforms, gaussianBlurShader, gaussWeights, gaussOffsets, strengthMultCached)
+	gaussianBlurShader:ActivateWith(function()
+		gaussianBlurShader:SetUniformFloatArrayAlways("weights", gaussWeights)
+		gaussianBlurShader:SetUniformFloatArrayAlways("offsets", gaussOffsets)
+		gaussianBlurShader:SetUniformFloatAlways("strengthMult", strengthMultCached)
+	end)
 
-	-- At full resolution the vertical blur draws straight onto the screen, which saves a pass
-	if shaderConfig.DOWNSAMPLE == 1 then
-		local blurCompositeConfig = {} ---@type table<string, any>
-		for k, v in pairs(shaderConfig) do
-			blurCompositeConfig[k] = v
-		end
-		blurCompositeConfig.BLUR_COMPOSITE = 1
-		blurCompositeShaderCache = {
-			vssrcpath = shadersDir .. "texrect_screen.vert.glsl",
-			fssrcpath = shadersDir .. "gaussianBlur.frag.glsl",
-			uniformInt = {
-				tex = 0,
-				modelDepthTex = 1,
-				mapDepthTex = 4,
-				unitStencilTex = 7,
-			},
-			uniformFloat = {
-				dir = { 0, 1 }, -- vertical, never changes
-				strengthMult = 1,
-			},
-			silent = true, -- suppress compilation messages
-			shaderConfig = blurCompositeConfig,
-			shaderName = widgetName .. ": blur composite",
-		}
-		local shader = LuaShader.CheckShaderUpdates(blurCompositeShaderCache)
-		shader:ActivateWith(SetBlurUniforms, shader, gaussWeights, gaussOffsets, strengthMultCached)
-		blurCompositeShader = shader
-	end
-
-	texrectShader = LuaShader.CheckShaderUpdates({
+	texrectShader = CompileShader({
 		vssrcpath = shadersDir .. "texrect_screen.vert.glsl",
 		fssrcpath = shadersDir .. "texrect_screen.frag.glsl",
 		uniformInt = {
@@ -837,72 +735,67 @@ local function InitGL()
 		shaderName = widgetName .. ": texrect",
 	})
 
-	-- SSAO final composite shader. Always used. Combines:
-	--   * (optional) joint-bilateral upsample for half-res SSAO
-	--   * gl_FragDepth output from min(model, map) gbuffer depth, so an
-	--     LEQUAL depth test rejects pixels where grass/decals/etc were
-	--     drawn over the original surface after the gbuffer was captured.
-	ssaoCompositeShaderCache = {
-		vssrcpath = shadersDir .. "texrect_screen.vert.glsl",
-		fssrcpath = shadersDir .. "ssaoComposite.frag.glsl",
-		uniformInt = {
-			tex = 0,
-			modelDepthTex = 1,
-			mapDepthTex = 4,
-			viewPosTex = 5,
-			unitStencilTex = 7,
-		},
-		uniformFloat = {},
-		silent = true,
-		shaderConfig = compositeConfig,
-		shaderName = widgetName .. ": SSAO composite",
-	}
-	ssaoCompositeShader = LuaShader.CheckShaderUpdates(ssaoCompositeShaderCache)
-
-	tileVAO, numTiles = nil, 0
-	if tiles then
-		tileVAO, numTiles = MakeTileVAO(mathCeil(vsx / TILE_PX), mathCeil(vsy / TILE_PX))
+	if not texrectShader then
+		return
 	end
 
-	texrectFullVAO = MakeQuadVAO(1, 1)
+	texrectFullVAO = InstanceVBOTable.MakeTexRectVAO(-1, -1, 1, 1, 0, 0, 1, 1)
 
 	-- These are now offset by the half pixel that is needed here due to ceil(vsx/rez)
-	texrectPaddedVAO = MakeQuadVAO(
+	texrectPaddedVAO = InstanceVBOTable.MakeTexRectVAO(
+		-1,
+		-1,
+		1,
+		1,
+		0.0,
+		0.0,
 		1.0 - shaderConfig.TEXPADDINGX / shaderConfig.VSX,
 		1.0 - shaderConfig.TEXPADDINGY / shaderConfig.VSY
 	)
+
+	shadersReady = true
 end
 
 local function CleanGL()
+	shadersReady = false
 	gl.DeleteTexture(ssaoTex)
 	if gbuffFuseViewPosTex then
 		gl.DeleteTexture(gbuffFuseViewPosTex)
 	end
 	gl.DeleteTexture(ssaoBlurTex)
+	ssaoTex, gbuffFuseViewPosTex, ssaoBlurTex = nil, nil, nil
 
 	gl.DeleteFBO(ssaoFBO)
 	if gbuffFuseFBO then
 		gl.DeleteFBO(gbuffFuseFBO)
 	end
 	gl.DeleteFBO(ssaoBlurFBO)
+	ssaoFBO, gbuffFuseFBO, ssaoBlurFBO = nil, nil, nil
 
-	ssaoShader:Finalize()
-	gbuffFuseShader:Finalize()
-	gaussianBlurShader:Finalize()
-	texrectShader:Finalize()
-	if ssaoCompositeShader then
-		ssaoCompositeShader:Finalize()
-		ssaoCompositeShader = nil
+	if ssaoShader then
+		ssaoShader:Finalize()
+		ssaoShader = nil
 	end
-	if blurCompositeShader then
-		blurCompositeShader:Finalize()
-		blurCompositeShader = nil
+	if gbuffFuseShader then
+		gbuffFuseShader:Finalize()
+		gbuffFuseShader = nil
 	end
-
-	for i = 1, #texrectGLObjects do
-		texrectGLObjects[i]:Delete()
+	if gaussianBlurShader then
+		gaussianBlurShader:Finalize()
+		gaussianBlurShader = nil
 	end
-	texrectGLObjects = {}
+	if texrectShader then
+		texrectShader:Finalize()
+		texrectShader = nil
+	end
+	if texrectFullVAO then
+		texrectFullVAO:Delete()
+		texrectFullVAO = nil
+	end
+	if texrectPaddedVAO then
+		texrectPaddedVAO:Delete()
+		texrectPaddedVAO = nil
+	end
 end
 
 function widget:ViewResize()
@@ -916,31 +809,86 @@ end
 
 function widget:Initialize()
 	WG.ssao = {}
+	WG.ssao.getParameters = function()
+		local parameters = {}
+		for i, parameter in ipairs(definesSlidersParamsList) do
+			parameters[i] = {}
+			for key, value in pairs(parameter) do
+				parameters[i][key] = value
+			end
+		end
+		return parameters
+	end
+	WG.ssao.getConfiguration = function()
+		local configuration = {}
+		for _, parameter in ipairs(definesSlidersParamsList) do
+			configuration[parameter.name] = shaderConfig[parameter.name]
+		end
+		return configuration
+	end
+	WG.ssao.getConfigurationRevision = function()
+		return configRevision
+	end
+	WG.ssao.getPresets = function()
+		return { "Low", "Medium", "High" }
+	end
+	WG.ssao.setParameter = SetParameter
+	WG.ssao.resetParameter = function(name)
+		for _, parameter in ipairs(definesSlidersParamsList) do
+			if parameter.name == name then
+				local presetValue = presets[preset][name]
+				local value = presetValue ~= nil and presetValue or parameter.default
+				if shaderConfig[name] ~= value then
+					shaderConfig[name] = value
+					configRevision = configRevision + 1
+					configRebuildPending = true
+				end
+				configOverrides[name] = nil
+				return value
+			end
+		end
+		spEcho("[SSAO] Unknown parameter: " .. tostring(name))
+		return nil
+	end
+	WG.ssao.resetConfiguration = function()
+		for _, parameter in ipairs(definesSlidersParamsList) do
+			shaderConfig[parameter.name] = parameter.default
+		end
+		ActivatePreset(preset)
+		configOverrides = {}
+		configRevision = configRevision + 1
+		configRebuildPending = true
+	end
 	WG.ssao.getPreset = function()
 		return preset
 	end
 	WG.ssao.setPreset = function(value)
+		value = tonumber(value)
+		if not value or not presets[value] then
+			spEcho("[SSAO] Invalid preset: " .. tostring(value))
+			return false
+		end
 		preset = value
 		InitShaderDefines()
 		ActivatePreset(preset)
+		for name in pairs(presetParameters) do
+			configOverrides[name] = nil
+		end
+		configRevision = configRevision + 1
+		configRebuildPending = false
 		CleanGL()
 		InitGL()
+		return true
 	end
 	WG.ssao.getStrength = function()
 		return shaderConfig.SSAO_ALPHA_POW
 	end
 	WG.ssao.setStrength = function(value)
-		shaderConfig.SSAO_ALPHA_POW = value
-		CleanGL()
-		InitGL()
-	end
-	WG.ssao.getRadius = function()
-		return shaderConfig.SSAO_RADIUS
-	end
-	WG.ssao.setRadius = function(value)
-		shaderConfig.SSAO_RADIUS = value
-		CleanGL()
-		InitGL()
+		if SetParameter("SSAO_ALPHA_POW", value) then
+			configRebuildPending = false
+			CleanGL()
+			InitGL()
+		end
 	end
 
 	InitGL()
@@ -948,6 +896,11 @@ end
 
 local sec = 0
 function widget:Update(dt)
+	if configRebuildPending then
+		configRebuildPending = false
+		CleanGL()
+		InitGL()
+	end
 	sec = sec + dt
 	if sec > 1 then
 		sec = 0
@@ -972,35 +925,34 @@ function widget:Shutdown()
 		Spring.SendCommands("luarules updatesun")
 	end
 
-	if shaderDefinedSlidersLayer and shaderDefinedSlidersLayer.Destroy then
-		shaderDefinedSlidersLayer:Destroy()
-	end
-	--if shaderDefinedSlidersWindow and shaderDefinedSlidersWindow.Destroy then shaderDefinedSlidersWindow:Destroy() end
-
+	WG.ssao = nil
 	CleanGL()
 end
 
 local function DoDrawSSAO()
-	-- Unit Stencil GL4 shut down or reloaded since these shaders were built.
 	if WG.unitstencilapi ~= builtUnitStencilApi then
 		CleanGL()
 		InitGL()
 		return
 	end
 
-	local useStencil = shaderConfig.USE_STENCIL == 1
-	if useStencil then
+	if shaderConfig.USE_STENCIL == 1 and builtUnitStencilApi then
 		unitStencilTexture = builtUnitStencilApi.GetUnitStencilTexture()
+		if (not not unitStencilTexture) ~= useUnitStencil then
+			CleanGL()
+			InitGL()
+			return
+		end
 	end
+	local useStencil = useUnitStencil
 
 	glDepthTest(false)
+	glDepthMask(false)
 	glBlending(false)
 
 	if useStencil then
 		glTexture(7, unitStencilTexture)
 	end
-	-- the passes discard pixels outside the stencil, so their targets are cleared to what those would output
-	local clearTargets = shaderConfig.USE_STENCIL == 1 ---@type boolean
 
 	local noFuse = shaderConfig.NOFUSE
 	local prevFBO
@@ -1022,9 +974,7 @@ local function DoDrawSSAO()
 	end
 
 	-- SSAO sampling pass (now in ssaoFBO)
-	if clearTargets then
-		glClear(GL_COLOR_BUFFER_BIT, 1, 0, 1, 1)
-	end
+	glClear(GL_COLOR_BUFFER_BIT, 0, 0, 0, 0)
 	ssaoShader:Activate()
 	if noFuse > 0 then
 		glTexture(1, "$model_gbuffer_zvaltex")
@@ -1033,7 +983,7 @@ local function DoDrawSSAO()
 		glTexture(5, gbuffFuseViewPosTex)
 	end
 	glTexture(0, "$model_gbuffer_normtex")
-	DrawPass(texrectFullVAO, tiledPasses)
+	texrectFullVAO:DrawArrays(GL_TRIANGLES)
 	ssaoShader:Deactivate()
 
 	-- Only unbind texture slots that were actually bound
@@ -1044,31 +994,20 @@ local function DoDrawSSAO()
 		glTexture(5, false)
 	end
 
-	-- At DOWNSAMPLE 1 the vertical blur is the composite pass
-	local compositeShader = ssaoCompositeShader
 	if shaderConfig.DEBUG_SSAO == 0 then
 		-- Blur passes: chain FBOs (ssaoFBO -> ssaoBlurFBO -> ssaoFBO -> screen)
 		glTexture(0, ssaoTex) -- swap slot 0 from normtex to SSAO result
 		gaussianBlurShader:Activate()
 		gaussianBlurShader:SetUniform("dir", 1.0, 0.0) --horizontal blur
 		glRawBindFBO(ssaoBlurFBO) -- chain from ssaoFBO (reads ssaoTex, safe: ssaoFBO not bound)
-		if clearTargets then
-			glClear(GL_COLOR_BUFFER_BIT, 0, 0, 0, 1)
-		end
-		DrawPass(texrectFullVAO, tiledPasses)
+		texrectFullVAO:DrawArrays(GL_TRIANGLES)
 
 		glTexture(0, ssaoBlurTex)
-		if blurCompositeShader then
-			compositeShader = blurCompositeShader
-		else
-			gaussianBlurShader:SetUniform("dir", 0.0, 1.0) --vertical blur
-			glRawBindFBO(ssaoFBO) -- chain from ssaoBlurFBO (reads ssaoBlurTex, safe: ssaoBlurFBO not bound)
-			if clearTargets then
-				glClear(GL_COLOR_BUFFER_BIT, 0, 0, 0, 1)
-			end
-			DrawPass(texrectFullVAO, tiledPasses)
-			glTexture(0, ssaoTex)
-		end
+		gaussianBlurShader:SetUniform("dir", 0.0, 1.0) --vertical blur
+		glRawBindFBO(ssaoFBO) -- chain from ssaoBlurFBO (reads ssaoBlurTex, safe: ssaoBlurFBO not bound)
+		texrectFullVAO:DrawArrays(GL_TRIANGLES)
+
+		glTexture(0, ssaoTex)
 		gaussianBlurShader:Deactivate()
 
 		if shaderConfig.DEBUG_BLUR == 1 then
@@ -1090,60 +1029,30 @@ local function DoDrawSSAO()
 	-- Restore screen FBO once (single restore for entire chain)
 	glRawBindFBO(nil, nil, prevFBO)
 
-	-- Bind gbuffer depth textures + (optional) view-pos for the composite.
-	-- The composite shader writes gl_FragDepth = min(model, map) gbuffer depth
-	-- so the LEQUAL test below rejects pixels where grass/decals/particles
-	-- have been drawn on top of the original surface.
-	glTexture(1, "$model_gbuffer_zvaltex")
-	glTexture(4, "$map_gbuffer_zvaltex")
-	if noFuse == 0 then
-		glTexture(5, gbuffFuseViewPosTex)
-	end
-
-	-- Enable depth test (LEQUAL by default) but keep depth writes off so we
-	-- don't pollute the FB depth buffer for downstream particle/UI passes.
-	glDepthTest(true)
-	glDepthTest(GL.LEQUAL)
-	glDepthMask(false)
-
-	compositeShader:Activate()
-	DrawPass(texrectPaddedVAO, true)
-	compositeShader:Deactivate()
-
-	-- Restore default depth function but keep depth writes OFF: the upcoming
-	-- DrawWorldParticles pass renders translucent geometry that must not
-	-- write to the depth buffer, otherwise later (further) particle layers
-	-- get LEQUAL-rejected and you get triangulated/sliced particle billboards.
-	glDepthTest(GL.LESS)
-
-	glTexture(1, false)
-	glTexture(4, false)
-	if noFuse == 0 then
-		glTexture(5, false)
-	end
+	texrectShader:Activate()
+	texrectPaddedVAO:DrawArrays(GL_TRIANGLES)
+	texrectShader:Deactivate()
 
 	glTexture(0, false)
 	if useStencil then
 		glTexture(7, false)
 	end
 
-	-- Required exit state for DrawWorldPreParticles
+	-- Translucent particles drawn next must not write depth.
+	glDepthMask(false)
+	glDepthTest(GL.LESS)
 	glBlending(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
 	glDepthTest(true)
 
-	-- Our texrect_screen.vert.glsl writes gl_ClipDistance[0..2] = 1.0 to work
-	-- around an engine quirk at DrawWorldPreParticles (recoil#2791). The side
-	-- effect is that GL_CLIP_DISTANCE0..2 remain enabled when we return, and
-	-- subsequent CEG particle vertex shaders (which do not write gl_ClipDistance)
-	-- get undefined values -> visually sliced/clipped particles. Disable here.
-	-- gl.ClipDistance is 0-indexed (maps to GL_CLIP_DISTANCE0 + clipId).
+	-- The AMD/Linux texrect workaround writes these distances. Particle
+	-- shaders do not, so leave their clip planes disabled on return.
 	gl.ClipDistance(0, false)
 	gl.ClipDistance(1, false)
 	gl.ClipDistance(2, false)
 end
 
 function widget:DrawWorldPreParticles(drawAboveWater, drawBelowWater, drawReflection, drawRefraction)
-	if shaderConfig.ENABLE == 0 then
+	if not shadersReady or shaderConfig.ENABLE == 0 then
 		return
 	end
 	if drawAboveWater and not drawReflection and not drawRefraction then
@@ -1152,43 +1061,47 @@ function widget:DrawWorldPreParticles(drawAboveWater, drawBelowWater, drawReflec
 end
 
 function widget:GetConfigData(data)
+	local parameters = {}
+	for name, value in pairs(configOverrides) do
+		parameters[name] = value
+	end
 	return {
+		version = configVersion,
 		strength = shaderConfig.SSAO_ALPHA_POW,
-		radius = shaderConfig.SSAO_RADIUS,
 		preset = preset,
+		parameters = parameters,
 	}
 end
 
-local lastfps = Spring.GetFPS()
-function widget:DrawScreen()
-	if shaderDefinedSlidersLayer then
-		local newfps = Spring.GetFPS()
-		if ssaoShaderCache.updateFlag then
-			ssaoShaderCache.updateFlag = nil
-			lastfps = newfps
-		end
-		local totaldrawus = (1000 / newfps)
-		local lastdelta = (1000 / lastfps - 1000 / newfps)
-
-		gl.Text(string.format("SSAO total %.3f ms delta %.3f ms", totaldrawus, lastdelta), vsx - 600, 20, 16, "do")
-	end
-end
-
 function widget:SetConfigData(data)
-	if data.strength ~= nil then
-		shaderConfig.SSAO_ALPHA_POW = data.strength
+	data = type(data) == "table" and data or {}
+	-- The earlier development version used configVersion for the same data.
+	if (data.version or data.configVersion) ~= configVersion then
+		data = {}
 	end
-	if data.radius ~= nil then
-		shaderConfig.SSAO_RADIUS = data.radius
+	configOverrides = {}
+	preset = 2
+	for _, parameter in ipairs(definesSlidersParamsList) do
+		shaderConfig[parameter.name] = parameter.default
 	end
 	if data.preset ~= nil then
-		preset = data.preset
-		if preset > 3 then
-			preset = 3
+		local savedPreset = tonumber(data.preset)
+		if savedPreset and savedPreset == math.floor(savedPreset) then
+			preset = math.max(1, math.min(#presets, savedPreset))
+		else
+			spEcho("[SSAO] Invalid saved preset: " .. tostring(data.preset))
 		end
 	end
-	spEcho("widget:SetConfigData SSAO preset=", preset)
-	InitShaderDefines()
 	ActivatePreset(preset)
-	--widget:ViewResize()
+	if type(data.parameters) == "table" then
+		for name, value in pairs(data.parameters) do
+			SetParameter(name, value)
+		end
+	end
+	-- Graphics settings write this legacy key while SSAO is disabled.
+	if data.strength ~= nil then
+		SetParameter("SSAO_ALPHA_POW", data.strength)
+	end
+	configRevision = configRevision + 1
+	configRebuildPending = false
 end

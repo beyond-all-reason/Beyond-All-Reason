@@ -196,6 +196,7 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 
 	width = 0.2125
 	height = 0.14 * ui_scale
@@ -355,7 +356,7 @@ function widget:DrawScreen()
 	if not factionpickerBgTex then
 		factionpickerBgTex = gl.CreateTexture(mathFloor(width * vsx), mathFloor(height * vsy), {
 			target = GL.TEXTURE_2D,
-			format = GL.ALPHA,
+			format = GL.RGBA8,
 			fbo = true,
 		})
 		if factionpickerBgTex then
@@ -377,7 +378,7 @@ function widget:DrawScreen()
 			mathFloor(height * vsy) * (vsy < 1400 and 2 or 1),
 			{
 				target = GL.TEXTURE_2D,
-				format = GL.ALPHA,
+				format = GL.RGBA8,
 				fbo = true,
 			}
 		)
