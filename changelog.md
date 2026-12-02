@@ -1,3 +1,7 @@
+# December
+- [Fixed]
+  - AA missiles with retargeting now switch to a new target when their target starts crashing, instead of following the wreck down.
+
 # November
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.
