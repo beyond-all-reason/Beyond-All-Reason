@@ -3,7 +3,13 @@ local Commands = { ATTACK = 20, MANUALFIRE = 105, OPT_INTERNAL = 8 }
 local SCRIPT = "luarules/gadgets/unit_attack_movement.lua"
 
 describe("Lua attack movement", function()
-	local api, controller, def, target, motion, actions, frame, clear, needsTurn
+	local api ---@type table<string, function?>
+	local controller ---@type table<string, function>
+	local def ---@type table
+	local target ---@type {z: number, perceivedZ: number?}
+	local motion ---@type {goalx: number, goaly: number, goalz: number, progressState: string, strafeLeft: boolean}
+	local actions ---@type table[]
+	local frame, clear, needsTurn
 	local function load(mode)
 		api.GetModOptions = function()
 			return { attackmovementmode = mode }

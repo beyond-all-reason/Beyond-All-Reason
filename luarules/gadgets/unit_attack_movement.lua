@@ -29,7 +29,12 @@ local STRAFE_CLOSE_FRACTION = 0.3
 local TARGET_BORDER_FACTOR = 0.8
 local GOAL_BASE_TOLERANCE, GOAL_DISTANCE_FACTOR = 10, 0.2
 local CLOSE_DISTANCE_SQ = 32 * 32
+---@type table<UnitID, {lastApproach: integer, strafeLeft: boolean}>
 local state = {}
+
+-- Engine #3330 adds an options table to the unit and ground query overloads.
+---@alias AttackMovementQueryOptions {orientation: string, userTarget: boolean, manualFire: boolean}
+---@alias AttackMovementQuery (fun(unit: UnitID, weapon: integer, target: UnitID, options: AttackMovementQueryOptions): boolean) | (fun(unit: UnitID, weapon: integer, x: number, y: number, z: number, options: AttackMovementQueryOptions): boolean)
 
 function gadget:Initialize()
 	if not (Spring.GetUnitWeaponTryTarget and Spring.SetUnitFacingTarget and Spring.UnitFinishCommand) then
@@ -51,8 +56,12 @@ local function move(unitID, x, y, z, radius, speed)
 end
 
 local function approach(unitID, targetID, x, y, z, tx, ty, tz, border)
-	local radius = Spring.GetUnitRadius(targetID) * border * TARGET_BORDER_FACTOR
 	local def = UnitDefs[Spring.GetUnitDefID(targetID)]
+	local targetRadius = Spring.GetUnitRadius(targetID)
+	if not def or not targetRadius then
+		return
+	end
+	local radius = targetRadius * border * TARGET_BORDER_FACTOR
 	if def.isImmobile then
 		local footprintRadius = math.sqrt(def.xsize * def.xsize + def.zsize * def.zsize) * 0.5 * Game.squareSize
 		radius = math.max(radius, footprintRadius + 2 * Game.squareSize)
@@ -76,6 +85,9 @@ function gadget:AttackCommandMovement(unitID, cmdTag, cmdID, cmdOptions, targetI
 	local engagementRange = range * ENGAGEMENT_FRACTION
 	local x, y, z, mx, my, mz = Spring.GetUnitPosition(unitID, true)
 	local motion = Spring.GetUnitMoveTypeData(unitID)
+	if not def or not motion or not x or not mx then
+		return false
+	end
 	local memory = state[unitID]
 	if not memory then
 		-- Import only the initial engine-seeded side. Subsequent changes belong
@@ -84,15 +96,16 @@ function gadget:AttackCommandMovement(unitID, cmdTag, cmdID, cmdOptions, targetI
 		state[unitID] = memory
 	end
 	local function query(weaponNum, orientation)
+		local tryTarget = Spring.GetUnitWeaponTryTarget ---@as AttackMovementQuery
 		local options = {
 			orientation = orientation or (targetID and "rotate" or "heading"),
 			userTarget = userTarget,
 			manualFire = targetID ~= nil and manual,
 		}
 		if targetID then
-			return Spring.GetUnitWeaponTryTarget(unitID, weaponNum, targetID, options)
+			return tryTarget(unitID, weaponNum, targetID, options)
 		end
-		return Spring.GetUnitWeaponTryTarget(unitID, weaponNum, tx, ty, tz, options)
+		return tryTarget(unitID, weaponNum, tx, ty, tz, options)
 	end
 	local function face(radius)
 		Spring.SetUnitFacingTarget(unitID, tx, ty, tz, radius)
@@ -135,11 +148,16 @@ function gadget:AttackCommandMovement(unitID, cmdTag, cmdID, cmdOptions, targetI
 
 	local bx, by, bz
 	bx, by, bz, tx, ty, tz = Spring.GetUnitPosition(targetID, true)
+	if not bx or not tx then
+		return false
+	end
 	local dx, dy, dz = mx - tx, my - ty, mz - tz
 	local distanceSq = dx * dx + dz * dz
 	local distance = math.sqrt(distanceSq)
-	local pointingRadius = math.min(Spring.GetUnitSensorRadius(unitID, "los"), engagementRange)
-	local rotateWeapon, needsTurn, border = nil, false, 0
+	local pointingRadius = math.min(Spring.GetUnitSensorRadius(unitID, "los") or 0, engagementRange)
+	local rotateWeapon ---@type integer?
+	local needsTurn = false
+	local border = 0 ---@type number
 	for weaponNum, weapon in ipairs(def.weapons) do
 		local wd = WeaponDefs[weapon.weaponDef]
 		if not manual or wd.manualFire then
@@ -153,6 +171,9 @@ function gadget:AttackCommandMovement(unitID, cmdTag, cmdID, cmdOptions, targetI
 	end
 	if rotateWeapon then
 		local vx, vy, vz, speed = Spring.GetUnitVelocity(targetID)
+		if not vx then
+			return false
+		end
 		local targetBehind = dx * vx + dy * vy + dz * vz < 0
 		if
 			not def.stopToAttack
