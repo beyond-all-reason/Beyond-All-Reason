@@ -142,7 +142,7 @@ def fingerprint(bar, unit, files):
             for n in names:
                 if n.lower() == unit.lower() + ".lua":
                     with open(os.path.join(dirpath, n), "rb") as f:
-                        h.update(b"def:" + f.read())
+                        h.update(b"def:" + f.read().replace(b"\r\n", b"\n"))
                     found += 1
     for base, rel in (("objects3d", obj), ("scripts", script)):
         if not rel:
@@ -157,7 +157,10 @@ def fingerprint(bar, unit, files):
             continue
         found += 1
         with open(path, "rb") as f:
-            h.update(f.read())
+            data = f.read()
+            if path.lower().endswith(".lua"):
+                data = data.replace(b"\r\n", b"\n")
+            h.update(data)
     return h.hexdigest() if found else None
 
 
