@@ -4,7 +4,7 @@ function gadget:GetInfo()
 	return {
 		name = "PvE Boss Devour",
 		desc = "Support for PvE bosses that eat: holds their orders while they eat, turns raised wrecks into their units, scales health by map size, reports hunger, heat and the economy the players lost",
-		author = "Mat_Ba",
+		author = "Egzothicki",
 		date = "2026",
 		license = "GNU GPL, v2 or later",
 		layer = 0,
@@ -14,6 +14,10 @@ end
 
 if not gadgetHandler:IsSyncedCode() then
 	return
+end
+
+if not BAR.Utilities.GetScavTeamID() then
+	return false
 end
 
 local eaters = {}
@@ -29,10 +33,6 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	if (tonumber(unitDef.customParams.techlevel) or 1) >= 3 then
 		bigUnits[unitDefID] = true
 	end
-end
-
-if not next(eaters) then
-	return false
 end
 
 local bosses = {}
