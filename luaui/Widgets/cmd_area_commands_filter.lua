@@ -69,6 +69,9 @@ local commandLimit = 2000
 local function splitRivers(...)
 	return require("modules/split_targets").Rivers(...)
 end
+local function splitRoundRobin(...)
+	return require("modules/split_targets").RoundRobin(...)
+end
 local sendTargetList = VFS.Include("common/luaUtilities/target_list_orders.lua")
 local splitTargets = VFS.Include("common/luaUtilities/split_area_targets.lua")
 
@@ -120,6 +123,34 @@ for defId, def in pairs(UnitDefs) do
 	unitMass[defId] = def.mass
 	unitXSize[defId] = def.xsize
 	cantBeTransported[defId] = def.cantBeTransported
+end
+
+local canAttack, canCapture, canReclaim = {}, {}, {}
+local canGuard, canRepair, canResurrect = {}, {}, {}
+local canSetTarget = {}
+
+for unitDefID, unitDef in pairs(UnitDefs) do
+	canAttack[unitDefID] = unitDef.canAttack and unitDef.maxWeaponRange > 0 or nil
+	-- TODO: can_set_target seems like a good customparam to verify at alldefs.
+	if (unitDef.canAttack or unitDef.customParams.allow_set_target) and unitDef.maxWeaponRange > 0 then
+		for _, weapon in pairs(unitDef.weapons) do
+			local weaponDef = WeaponDefs[weapon.weaponDef] ---@as table
+			if
+				weapon.slavedTo == 0
+				and weaponDef.type ~= "Shield"
+				and not (unitDef.canManualFire and weaponDef.manualFire)
+				and weaponDef.range > 10
+			then
+				canSetTarget[unitDefID] = true
+				break
+			end
+		end
+	end
+	canCapture[unitDefID] = unitDef.canCapture or nil
+	canGuard[unitDefID] = unitDef.canGuard or nil
+	canRepair[unitDefID] = not unitDef.isFactory and (unitDef.canRepair or unitDef.canAssist) or nil
+	canReclaim[unitDefID] = unitDef.canReclaim or nil
+	canResurrect[unitDefID] = unitDef.canResurrect or nil
 end
 
 --- @return table<number,table<number>> Map of transportId -> array of passengerIds
@@ -407,10 +438,11 @@ local function defaultHandler(cmdId, selectedUnits, filteredTargets, options, sp
 	end
 end
 
-local function targetListHandler(cmdId, selectedUnits, filteredTargets, options)
+local function targetListHandler(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
 	local listCommandID = cmdId == CMD.ATTACK and CMD.ATTACK or CMD_UNIT_SET_TARGETS
 	if options.shift and options.meta then
-		local unitTargetsMap = splitTargets(selectedUnits, filteredTargets)
+		local split = splitStrategy or splitTargets
+		local unitTargetsMap = split(selectedUnits, filteredTargets)
 		for selectedUnitID, targetIDs in pairs(unitTargetsMap) do
 			sortTargetsByDistance({ selectedUnitID }, targetIDs, true)
 			giveTargetList(listCommandID, { selectedUnitID }, targetIDs, options)
@@ -421,19 +453,9 @@ local function targetListHandler(cmdId, selectedUnits, filteredTargets, options)
 	end
 end
 
---- Each transport picks one target
+--- Each transport picks one target. Every selected unit is a transport by this point.
 local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
-	local transports = {}
-	for _, unitId in ipairs(selectedUnits) do
-		local unitDefId = spGetUnitDefID(unitId)
-		if unitDefId and transportDefs[unitDefId] then
-			transports[#transports + 1] = unitId
-		end
-	end
-	if #transports == 0 then
-		return
-	end
-	local passengerAssignments = distributeTargetsToTransports(transports, filteredTargets)
+	local passengerAssignments = distributeTargetsToTransports(selectedUnits, filteredTargets)
 	-- distributeTargetsToTransports already sorted the targets so no sortTargetsByDistance call here
 	for transportId, targetIds in pairs(passengerAssignments) do
 		giveOrders(cmdId, { transportId }, targetIds, options)
@@ -444,9 +466,10 @@ end
 ---@field handle function
 ---@field allowedTargetTypes table
 ---@field targetAllegiance number AllUnits = -1, MyUnits = -2, AllyUnits = -3, EnemyUnits = -4
+---@field capableDefs table<number, true>
 ---@field splitStrategy function? Pins the split strategy instead of choosing it by selection size.
 
-local function commandConfig(targetTypes, targetAllegiance, handler, splitStrategy)
+local function commandConfig(targetTypes, targetAllegiance, capableDefs, handler, splitStrategy)
 	local allowedTargetTypes = {}
 	for _, targetType in ipairs(targetTypes) do
 		allowedTargetTypes[targetType] = true
@@ -455,22 +478,51 @@ local function commandConfig(targetTypes, targetAllegiance, handler, splitStrate
 	config.handle = handler or defaultHandler
 	config.allowedTargetTypes = allowedTargetTypes
 	config.targetAllegiance = targetAllegiance
+	config.capableDefs = capableDefs
 	config.splitStrategy = splitStrategy
 	return config
 end
 
 ---@type table<number, CommandConfig>
 local allowedCommands = {
-	[CMD.ATTACK] = commandConfig({ UNIT }, ENEMY_UNITS, targetListHandler),
-	[CMD.CAPTURE] = commandConfig({ UNIT }, ENEMY_UNITS),
-	[GameCMD.UNIT_SET_TARGET] = commandConfig({ UNIT }, ENEMY_UNITS, targetListHandler),
-	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = commandConfig({ UNIT }, ENEMY_UNITS, targetListHandler),
-	[CMD.GUARD] = commandConfig({ UNIT }, ALLY_UNITS),
-	[CMD.REPAIR] = commandConfig({ UNIT }, ALLY_UNITS),
-	[CMD.RECLAIM] = commandConfig({ UNIT, FEATURE }, ALL_UNITS),
-	[CMD.LOAD_UNITS] = commandConfig({ UNIT }, ALL_UNITS, loadUnitsHandler),
-	[CMD.RESURRECT] = commandConfig({ FEATURE }),
+	[CMD.ATTACK] = commandConfig({ UNIT }, ENEMY_UNITS, canAttack, targetListHandler),
+	[CMD.CAPTURE] = commandConfig({ UNIT }, ENEMY_UNITS, canCapture),
+	-- Set Target does not move the unit, so its split has no distance to shorten:
+	[GameCMD.UNIT_SET_TARGET] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, targetListHandler, splitRoundRobin),
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, targetListHandler, splitRoundRobin),
+	[CMD.GUARD] = commandConfig({ UNIT }, ALLY_UNITS, canGuard),
+	[CMD.REPAIR] = commandConfig({ UNIT }, ALLY_UNITS, canRepair),
+	[CMD.RECLAIM] = commandConfig({ UNIT, FEATURE }, ALL_UNITS, canReclaim),
+	[CMD.LOAD_UNITS] = commandConfig({ UNIT }, ALL_UNITS, transportDefs, loadUnitsHandler),
+	[CMD.RESURRECT] = commandConfig({ FEATURE }, nil, canResurrect),
 }
+
+local function getCapableUnits(selectedUnits, capableDefs)
+	local firstDrop
+	for index = 1, #selectedUnits do
+		if not capableDefs[spGetUnitDefID(selectedUnits[index])] then
+			firstDrop = index
+			break
+		end
+	end
+
+	if not firstDrop then
+		return selectedUnits[1] and selectedUnits or nil
+	end
+
+	local keep, count = {}, firstDrop - 1
+	for index = 1, count do
+		keep[index] = selectedUnits[index]
+	end
+	for index = firstDrop + 1, #selectedUnits do
+		local unitID = selectedUnits[index]
+		if capableDefs[spGetUnitDefID(unitID)] then
+			count = count + 1
+			keep[count] = unitID
+		end
+	end
+	return count > 0 and keep or nil
+end
 
 local function filterUnits(targetId, cmdX, cmdZ, radius, options, targetAllegiance)
 	local ctrl = options.ctrl
@@ -636,8 +688,8 @@ function widget:CommandNotify(cmdId, params, options)
 		return false
 	end
 
-	local selectedUnits = spGetSelectedUnits()
-	if #selectedUnits == 0 then
+	local capableUnits = getCapableUnits(spGetSelectedUnits(), currentCommand.capableDefs)
+	if not capableUnits then
 		return false
 	end
 
@@ -655,7 +707,7 @@ function widget:CommandNotify(cmdId, params, options)
 			-- Preserve ground/empty-area behavior for the original command.
 			return false
 		end
-		currentCommand.handle(cmdId, selectedUnits, targets, options)
+		currentCommand.handle(cmdId, capableUnits, targets, options, currentCommand.splitStrategy)
 		return true
 	end
 	local targetType, targetId
@@ -692,7 +744,7 @@ function widget:CommandNotify(cmdId, params, options)
 	if cmdId == CMD.ATTACK then
 		filteredTargets = excludeNeutralWalls(filteredTargets)
 	end
-	currentCommand.handle(cmdId, selectedUnits, filteredTargets, options, currentCommand.splitStrategy)
+	currentCommand.handle(cmdId, capableUnits, filteredTargets, options, currentCommand.splitStrategy)
 	return true
 end
 

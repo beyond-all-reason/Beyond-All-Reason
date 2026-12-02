@@ -18,6 +18,7 @@ local types = {
 	Direction = "Direction",
 	UnitLoadout = "UnitLoadout",
 	FeatureLoadout = "FeatureLoadout",
+	UnitDefCounts = "UnitDefCounts",
 	ResourceIncomeSources = "ResourceIncomeSources",
 	SensorTypes = "SensorTypes",
 	Color = "Color",
@@ -35,16 +36,19 @@ local types = {
 	CutsceneScriptID = "CutsceneScriptID",
 	UnitName = "UnitName",
 	FeatureName = "FeatureName",
+	AreaName = "AreaName",
 	UnitDefName = "UnitDefName",
 	FeatureDefName = "FeatureDefName",
 	WeaponDefName = "WeaponDefName",
 	TeamName = "TeamName",
+	AiTeamName = "AiTeamName",
 	AllianceName = "AllianceName",
 	Facing = "Facing",
 	SoundFile = "SoundFile",
 	Resource = "Resource",
 	VideoFile = "VideoFile",
 	SkyboxFile = "SkyboxFile",
+	ImageFile = "ImageFile",
 	Difficulty = "Difficulty",
 	CameraEasing = "CameraEasing",
 	CameraSequenceEnd = "CameraSequenceEnd",
@@ -54,7 +58,14 @@ local types = {
 	WeaponAttribute = "WeaponAttribute",
 	EffectType = "EffectType",
 	EffectName = "EffectName",
+	SquadName = "SquadName",
+	RegionName = "RegionName",
+	BuildAreaName = "BuildAreaName",
+	BasePlanName = "BasePlanName",
 	AiState = "AiState",
+	SquadTask = "SquadTask",
+	VariableKey = "VariableKey",
+	MessageType = "MessageType",
 
 	-- Number Validators:
 	Number = "Number",
@@ -64,7 +75,7 @@ local types = {
 	TimeOfDay = "TimeOfDay",
 	CompassAngle = "CompassAngle",
 	Elevation = "Elevation",
-	MessageType = "MessageType",
+	Integer = "Integer",
 
 	-- Boolean Validators:
 	Boolean = "Boolean",
@@ -86,13 +97,14 @@ local types = {
 	AttributeValue = "AttributeValue",
 
 	-- Number-or-String-or-Boolean-or-Table Validators:
-	VariableValue = "VariableValue",
+	VariableType = "VariableType",
 
 }
 
 -- Authored mission types may be processed into a different type internally.
 local internalTypes = {
 	[types.TeamName] = "TeamID",
+	[types.AiTeamName] = "TeamID",
 	[types.AllianceName] = "AllyTeamID",
 	[types.AllianceNames] = "AllyTeamIDs",
 	[types.UnitDefNames] = "UnitDefIDSet",
@@ -173,6 +185,10 @@ local enums = {
 		DEFENSIVE = 2,
 		NORMAL = 3,
 		AGGRESSIVE = 4,
+	},
+
+	[types.SquadTask] = {
+		DEFEND = 1,
 	},
 }
 
