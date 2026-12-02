@@ -1,4 +1,5 @@
 # November
+- Mygalomorph. New Scavenger unit, a mutated Pawn. Replaces the Epic Pawn in the gantry build options.
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.
   - Spidergeddon is removed for being too spooky.
@@ -30,17 +31,21 @@
   - Support units stay on hold position when their lab is on maneuver or roam: Ballista, Barrage, Belcher, Inferno, Medusa, Salacia, Hippocampus, Lance, Wheelie
   - Commander D-Gun damage to raptor queens 99999 -> 10, scav bosses 1000 -> 10
 - [Fixed]
+  - Transport load and unload orders are more reliable, and transports keep their command queues intact.
+  - Units clearing a build site move a shorter distance and do better at remaining clear until the build starts.
   - Rejoining a match in progress after having units taken no longer leaves you stuck with a unit limit of zero.
   - Capturing or sharing carriers and drones checks your current unit limit and handles the transfer correctly.
   - Allied AI can be taken in singleplayer again, but not in multiplayer. Work continues with the take command.
   - Spies stun scavenger anti-nukes for the full 20 seconds, the same as normal anti-nukes.
   - Resigning during a pause would turn players into spectators who could not unpause, and the game would never end.
+  - Split area commands only go to selected units capable of performing them. This already worked with load/unload and now is more general.
   - DGun Stall Assist is much better at clearing Wait commands on constructors and factories after you DGun.
   - Prevented an uncommon crash caused by units being deleted mid-update when a team is wiped out after losing.
   - A bug in the animation compiler caused some calls to start or stop an animation also to begin their reverse animation. For example, stopping a radar dish from spinning also started the spin, and vice versa.
   - Shields block explosions and projectiles by the same rules. Applies mostly to FFA. Non-allied damage is always blocked, even against other non-allies.
+  - Widgets that crash or shutdown no longer claim the mouse, keyboard, game pauses, or hiding/showing the interface.
   - Scavenger constructors and factories show the normal grid menu layout in games with ruins or zombies, not only against the Scavengers AI.
-- [Mygalomorph] New Scavenger unit, a mutated Pawn. Replaces the Epic Pawn in the gantry build options.
+  - Zombie wrecks sometimes rose as a whole pack again instead of a single unit, most visibly with commanders.
 
 # October
 - [Lava] will now damage unit wrecks, rocks, and other metal containing features.

@@ -67,7 +67,15 @@ local function loadGadget(options, world)
 			ResolveObjectives = noop,
 			ResolveCutscenes = noop,
 		},
-		["luarules/mission_api/variables.lua"] = { ResolveReferences = noop },
+		["luarules/mission_api/variables.lua"] = {
+			ResolveReferences = noop,
+			GetStartingValues = function()
+				return {}
+			end,
+			GetPersistentKeys = function()
+				return {}
+			end,
+		},
 		["luarules/mission_api/batch.lua"] = {
 			Run = function(call)
 				call()
@@ -94,6 +102,7 @@ local function loadGadget(options, world)
 		["luarules/mission_api/orders.lua"] = { UpdateWaits = noop, OnUnitFromFactory = noop },
 		["luarules/mission_api/marching.lua"] = { UpdateSpeeds = noop },
 		["luarules/mission_api/sounds.lua"] = { ProcessSoundQueue = noop },
+		["luarules/mission_api/areas.lua"] = { UpdateReshapes = noop },
 		["luarules/mission_api/area_tracking.lua"] = { UpdateTrackedAreas = noop },
 		["luarules/mission_api/parameter_types.lua"] = { Types = { EffectType = "EffectType" }, Enums = {} },
 		["luarules/mission_api/effects.lua"] = { ClearExpiredEffects = noop },
