@@ -49,6 +49,14 @@ local function crash(options)
 			GetUnitHealth = function()
 				return 100
 			end,
+			GetUnitTransporter = function()
+				return options.transporter
+			end,
+			GetUnitRulesParam = function(id, key)
+				assert.equal(1, id)
+				assert.equal("carrier_host_unit_id", key)
+				return options.host
+			end,
 			GetUnitMoveTypeData = function()
 				return { aircraftState = options.state or "flying" }
 			end,
@@ -87,18 +95,34 @@ local function crash(options)
 	})
 	SpecEnv.include(env, "luarules/gadgets/unit_crashing_aircraft.lua")
 	if not options.untracked then
-		env.gadget:UnitPreDamaged(1, 1, 0, 120, false, 5)
+		local damage, impulse = env.gadget:UnitPreDamaged(1, 1, 0, 120, false, 5)
+		assert.equal(120, damage)
+		assert.equal(1, impulse)
 	end
+	local enteredCrash = crashing[1] ~= nil
 	frame = frame + (options.frames or 0)
 	env.gadget:UnitDestroyed(1, 1, 0, nil, nil, nil, options.reason or -8)
 	assert.is_nil(crashing[1])
-	return selfD, death, original
+	return selfD, death, original, enteredCrash
 end
 
 describe("Aircraft crash explosions", function()
 	it("uses normal explosion damage and radius when shot on the ground", function()
 		local actual, normal = crash({ state = "landed", frames = 40 })
 		assert.same(normal, actual)
+	end)
+
+	it("lets the lethal hit kill a drone attached to its own carrier", function()
+		local _, _, _, enteredCrash = crash({ host = 17, transporter = 17, y = 40, reason = 5 })
+		assert.is_false(enteredCrash)
+	end)
+
+	it("keeps airborne crash damage after undocking or when carried by another unit", function()
+		for _, options in ipairs({ { host = 17 }, { host = 17, transporter = 9 }, { transporter = 17 } }) do
+			local actual, _, full, enteredCrash = crash(options)
+			assert.is_true(enteredCrash)
+			assert.same(full, actual)
+		end
 	end)
 
 	for _, state in ipairs({ "takeoff", "hovering", "flying", "landing" }) do

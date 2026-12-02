@@ -106,6 +106,12 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if crashable[unitDefID] and (damage > GetUnitHealth(unitID)) and weaponDefID ~= COM_BLAST then
+			-- A drone attached to its carrier dies on the pad with its normal death explosion.
+			local transporter = Spring.GetUnitTransporter(unitID)
+			if transporter and transporter == GetUnitRulesParam(unitID, "carrier_host_unit_id") then
+				return damage, 1
+			end
+
 			-- increase gravity so it crashes faster
 			local moveTypeData = GetUnitMoveTypeData(unitID)
 			if moveTypeData and moveTypeData.aircraftState == "landed" then
