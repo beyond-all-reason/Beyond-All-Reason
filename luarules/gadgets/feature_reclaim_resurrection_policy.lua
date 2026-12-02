@@ -31,32 +31,31 @@ local function activeWorker(unitID, featureID, direction)
 		and not Spring.GetUnitIsStunned(unitID)
 end
 
-local function getClaim(featureID, allyTeam, frame)
-	local byAlly = claims[featureID]
+local function workerStillActive(unitID, lastFrame, featureID, allyTeam, direction, frame)
+	return frame - lastFrame <= 1
+		and Spring.GetUnitAllyTeam(unitID) == allyTeam
+		and activeWorker(unitID, featureID, direction)
+end
+
+local function hasOpposingWorker(byAlly, featureID, allyTeam, direction, frame)
 	local claim = byAlly and byAlly[allyTeam]
-	if not claim then
-		return
+	if not claim or claim.direction == direction then
+		return false
 	end
-	local active = false
 	for unitID, lastFrame in pairs(claim.workers) do
-		if
-			frame - lastFrame <= 1
-			and Spring.GetUnitAllyTeam(unitID) == allyTeam
-			and activeWorker(unitID, featureID, claim.direction)
-		then
-			active = true
-		else
-			claim.workers[unitID] = nil
+		if workerStillActive(unitID, lastFrame, featureID, allyTeam, claim.direction, frame) then
+			return true
 		end
-	end
-	if active then
-		return claim
+		claim.workers[unitID] = nil
 	end
 	byAlly[allyTeam] = nil
+	return false
 end
 
 local function pauseWorker(unitID, featureID, allyTeam, direction)
-	if waiting[unitID] then
+	local _, options = Spring.GetUnitCurrentCommand(unitID)
+	-- Fight and patrol choose another target when their internal work order conflicts.
+	if waiting[unitID] or (options and math.bit_and(options, CMD.OPT_INTERNAL) ~= 0) then
 		return
 	end
 	-- Hide the conflicting target from the engine's automatic target caches too.
@@ -83,11 +82,12 @@ function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, feature
 		stepsFrame = frame
 	end
 	local direction = part > 0 and 1 or -1
-	local claim = getClaim(featureID, allyTeam, frame)
-	if claim and claim.direction ~= direction then
+	local byAlly = claims[featureID]
+	if hasOpposingWorker(byAlly, featureID, allyTeam, direction, frame) then
 		pauseWorker(builderID, featureID, allyTeam, direction)
 		return false
 	end
+	local claim = byAlly and byAlly[allyTeam]
 	if not claim then
 		claims[featureID] = claims[featureID] or {}
 		claim = { direction = direction, workers = {} }
@@ -119,8 +119,7 @@ function gadget:GameFrame(frame)
 			if direction and target and target >= Game.maxUnits and (p2 == nil or p5 ~= nil) then
 				local featureID = target - Game.maxUnits
 				local allyTeam = Spring.GetUnitAllyTeam(unitID)
-				local claim = getClaim(featureID, allyTeam, frame)
-				if claim and claim.direction ~= direction then
+				if hasOpposingWorker(claims[featureID], featureID, allyTeam, direction, frame) then
 					pauseWorker(unitID, featureID, allyTeam, direction)
 				end
 			end
@@ -131,8 +130,7 @@ function gadget:GameFrame(frame)
 		if command ~= CMD.WAIT or tag ~= entry.tag then
 			waiting[unitID] = nil -- The player replaced or removed our wait.
 		else
-			local claim = getClaim(entry.feature, entry.allyTeam, frame)
-			if not claim or claim.direction == entry.direction then
+			if not hasOpposingWorker(claims[entry.feature], entry.feature, entry.allyTeam, entry.direction, frame) then
 				waiting[unitID] = nil
 				Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { entry.tag }, 0)
 			end
@@ -140,8 +138,15 @@ function gadget:GameFrame(frame)
 	end
 	if frame % Game.gameSpeed == 0 then
 		for featureID, byAlly in pairs(claims) do
-			for allyTeam in pairs(byAlly) do
-				getClaim(featureID, allyTeam, frame)
+			for allyTeam, claim in pairs(byAlly) do
+				for unitID, lastFrame in pairs(claim.workers) do
+					if not workerStillActive(unitID, lastFrame, featureID, allyTeam, claim.direction, frame) then
+						claim.workers[unitID] = nil
+					end
+				end
+				if not next(claim.workers) then
+					byAlly[allyTeam] = nil
+				end
 			end
 			if not next(byAlly) then
 				claims[featureID] = nil
@@ -184,8 +189,17 @@ local function protectedResurrecter(unitID)
 	if command ~= CMD.RESURRECT or not target then
 		return false
 	end
-	local claim = getClaim(target - Game.maxUnits, Spring.GetUnitAllyTeam(unitID), Spring.GetGameFrame())
-	return claim ~= nil and claim.direction == 1 and claim.workers[unitID] ~= nil
+	local featureID = target - Game.maxUnits
+	local byAlly = claims[featureID]
+	local claim = byAlly and byAlly[Spring.GetUnitAllyTeam(unitID)]
+	if not claim or claim.direction ~= 1 then
+		return false
+	end
+	local lastFrame = claim.workers[unitID]
+	return lastFrame ~= nil
+		and Spring.GetGameFrame() - lastFrame <= 1
+		and Spring.GetUnitIsDead(unitID) == false
+		and not Spring.GetUnitIsStunned(unitID)
 end
 
 function gadget:Initialize()
