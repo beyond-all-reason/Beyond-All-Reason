@@ -25,7 +25,7 @@ function test()
 		return targetIDs
 	end
 	areaCommandFilter.spGetUnitDefID = function()
-		return 1
+		return UnitDefNames.armpw.id
 	end
 	areaCommandFilter.spGetUnitAllyTeam = function(unitID)
 		return unitID >= 10000 and 1 or 0
