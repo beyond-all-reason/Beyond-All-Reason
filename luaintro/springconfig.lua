@@ -129,7 +129,7 @@ if Spring.GetConfigInt("version", 0) < version then
 
 	-- set icon settings
 	Spring.SetConfigInt("UnitIconsAsUI", 1)
-	Spring.SetConfigFloat("UnitIconScaleUI", 1.05)
+	Spring.SetConfigFloat("UnitIconScaleUI", 1.25)
 	Spring.SetConfigInt("UnitIconFadeVanish", 3000)
 	Spring.SetConfigInt("UnitIconFadeStart", 3000)
 	Spring.SetConfigInt("UnitIconsHideWithUI", 1)

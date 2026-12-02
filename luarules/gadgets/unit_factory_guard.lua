@@ -29,8 +29,6 @@ local CMD_FACTORY_GUARD = GameCMD.FACTORY_GUARD
 local CMD_GUARD = CMD.GUARD
 local CMD_MOVE = CMD.MOVE
 
--- state N has N in every 4 of the builders guard (0: off, 4: all of them); names are translation keys
-local MAX_STATE = 4
 local factoryGuardCmdDesc = {
 	id = CMD_FACTORY_GUARD,
 	type = CMDTYPE.ICON_MODE,
@@ -38,40 +36,36 @@ local factoryGuardCmdDesc = {
 	name = "factoryguard",
 	cursor = "cursornormal",
 	action = "factoryguard",
-	params = { 0, "factoryguard_0", "factoryguard_1", "factoryguard_2", "factoryguard_3", "factoryguard_4" },
+	params = { "0", "factoryguard", "factoryguard" }, -- named like this for translation - 0 is off, 1 is on
 }
 
-local isFactory = {}
 local isAssistBuilder = {}
 for unitDefID, unitDef in pairs(UnitDefs) do
-	if unitDef.isFactory and unitDef.canBeAssisted then
-		local buildOptions = unitDef.buildOptions
-
-		for i = 1, #buildOptions do
-			local buildOptDefID = buildOptions[i]
-			local buildOpt = UnitDefs[buildOptDefID]
-
-			if buildOpt and buildOpt.isBuilder and buildOpt.canAssist then
-				isFactory[unitDefID] = true -- only factories that can build builders are included
-				break
-			end
-		end
-	end
 	if unitDef.isBuilder and unitDef.canAssist then
 		isAssistBuilder[unitDefID] = true
 	end
 end
 
-local guardState = {} -- factoryID -> its state, absent while off
-local buildersOut = {} -- factoryID -> builders without orders it made since its state was set
+local isFactory = {}
+for unitDefID, unitDef in pairs(UnitDefs) do
+	if unitDef.isFactory and unitDef.canBeAssisted then
+		for _, buildOptDefID in ipairs(unitDef.buildOptions) do
+			if isAssistBuilder[buildOptDefID] then
+				isFactory[unitDefID] = true -- only factories that can build builders are included
+				break
+			end
+		end
+	end
+end
+
+local guarding = {} -- factoryID -> true while factory guard is on
 
 local function setFactoryGuardState(unitID, state)
 	local cmdDescID = spFindUnitCmdDesc(unitID, CMD_FACTORY_GUARD)
 	if cmdDescID then
-		factoryGuardCmdDesc.params[1] = state
+		factoryGuardCmdDesc.params[1] = tostring(state)
 		spEditUnitCmdDesc(unitID, cmdDescID, { params = factoryGuardCmdDesc.params })
-		guardState[unitID] = state > 0 and state or nil
-		buildersOut[unitID] = nil -- (the next builder guards)
+		guarding[unitID] = state == 1 or nil
 	end
 end
 
@@ -79,8 +73,9 @@ function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpt
 	--accepts: CMD_FACTORY_GUARD
 	if isFactory[unitDefID] then
 		local state = cmdParams[1]
-		if state and state >= 0 and state <= MAX_STATE and state % 1 == 0 then
-			setFactoryGuardState(unitID, state)
+		if state then
+			-- 2-4 are saved from the quarter steps (#10247, reverted), which all guarded
+			setFactoryGuardState(unitID, state >= 1 and 1 or 0)
 		end
 		return false -- command was used
 	end
@@ -90,7 +85,16 @@ end
 --------------------------------------------------------------------------------
 -- Guard Command Handling
 
-local function GuardFactory(unitID, unitDefID, factID)
+local function GuardFactory(unitID, unitDefID, factID, factDefID)
+	if not isFactory[factDefID] then
+		-- is this a factory?
+		return
+	end
+	if not isAssistBuilder[unitDefID] then
+		-- can this unit assist?
+		return
+	end
+
 	local x, y, z = spGetUnitPosition(factID)
 	if not x then
 		return
@@ -142,42 +146,36 @@ local function GuardFactory(unitID, unitDefID, factID)
 end
 
 function gadget:UnitFromFactory(unitID, unitDefID, unitTeam, factID, factDefID, userOrders)
-	if userOrders then
-		return -- already has user assigned orders
+	if userOrders or not guarding[factID] then
+		return -- already has user assigned orders, or factory guard is off
 	end
-	local share = guardState[factID]
-	if not share or not isAssistBuilder[unitDefID] then
-		return
-	end
-	-- `share` of every 4 guard, spread out and the first one guarding (1/4: G..., 2/4: G.G., 3/4: G.GG);
-	-- the others are left free
-	local out = buildersOut[factID] or 0
-	buildersOut[factID] = (out + 1) % MAX_STATE
-	if (out * share) % MAX_STATE < share then
-		GuardFactory(unitID, unitDefID, factID)
-	end
+
+	GuardFactory(unitID, unitDefID, factID, factDefID)
 end
 
 --------------------------------------------------------------------------------
 -- Unit Handling
 
-function gadget:UnitCreated(unitID, unitDefID, _)
+local function addFactoryGuard(unitID, unitDefID)
 	if isFactory[unitDefID] then
-		factoryGuardCmdDesc.params[1] = 0
+		factoryGuardCmdDesc.params[1] = "0"
 		spInsertUnitCmdDesc(unitID, factoryGuardCmdDesc)
 	end
 end
 
+function gadget:UnitCreated(unitID, unitDefID, _)
+	addFactoryGuard(unitID, unitDefID)
+end
+
 function gadget:UnitDestroyed(unitID)
-	guardState[unitID] = nil
-	buildersOut[unitID] = nil
+	guarding[unitID] = nil
 end
 
 function gadget:Initialize()
 	gadgetHandler:RegisterAllowCommand(CMD_FACTORY_GUARD)
 	local allUnits = Spring.GetAllUnits()
 	for i = 1, #allUnits do
-		gadget:UnitCreated(allUnits[i], Spring.GetUnitDefID(allUnits[i]))
+		addFactoryGuard(allUnits[i], Spring.GetUnitDefID(allUnits[i]))
 	end
 end
 --------------------------------------------------------------------------------

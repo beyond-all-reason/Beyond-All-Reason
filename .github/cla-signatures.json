@@ -429,5 +429,50 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-27T03:23:30.152Z",
     "source": "confirm-license-command"
+  },
+  {
+    "file": "objects3d/Units/legterminus.s3o",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-02T06:25:32.716Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "objects3d/Units/legterminus_dead.s3o",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-02T06:25:32.716Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "unitpics/legterminus.dds",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-02T06:25:32.716Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "unitpics/scavengers/legterminus.dds",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-02T06:25:32.716Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "unittextures/decals/legterminus_13.5_12_aoplane.png",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-02T06:25:32.716Z",
+    "source": "confirm-license-command"
   }
 ]

@@ -17,6 +17,9 @@ end
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
+local InterfaceEvents = VFS.Include("luarules/mission_api/interface_events.lua")
+local interfaceEventCallins = { click = "ElementClicked", hotkey = "HotkeyUsed" }
+
 local conditionTypes, triggers, triggersByType, conditionContext ---@type table, table<string, table>, table, table
 
 local callins ---@type table
@@ -42,6 +45,7 @@ local isUnitMatch ---@type function
 local isUnitIncluded ---@type function
 local untrackUnitID
 local doesFeatureHaveName
+local trackFeature ---@type function
 local untrackFeatureID
 
 -- Shared trigger state (exposed to per-trigger handlers via conditionContext):
@@ -50,6 +54,7 @@ local stockpileState = {}
 local dwellingUnitsInAreas = {}
 local revealedLocations = {}
 local gatheredUnitsInAreas = {}
+local occupiedAreas = {}
 local wasUnderConstruction = {}
 
 -- Local bookkeeping for various concerns: build, reclaim, detection, transfer.
@@ -330,6 +335,12 @@ end
 ----------------------------------------------------------------
 
 local function isFeatureInArea(featureID, area)
+	-- FIXME: shape tables are replaced, not updated, so have to be re-resolved like this.
+	-- FIXME: pre-resolve them without making the mission save/load harder to do?
+	area = GG["MissionAPI"].Modules.Areas.ResolveArea(area)
+	if area == nil then
+		return false
+	end
 	local featureX, _, featureZ = Spring.GetFeaturePosition(featureID)
 	return math.isPointInArea(featureX, featureZ, area)
 end
@@ -667,6 +678,14 @@ end
 
 function gadget:FeatureCreated(featureID, allyTeamID)
 	local featureDefID = Spring.GetFeatureDefID(featureID)
+
+	-- Other gadgets may create features within a spawn action. Assign loadout names only to loadout features.
+	local mapi = GG.MissionAPI
+	if mapi.defIDOfFeatureBeingSpawned == featureDefID then
+		trackFeature(mapi.nameOfFeatureBeingSpawned, featureID)
+		mapi.defIDOfFeatureBeingSpawned = nil
+	end
+
 	dispatchConditionCallin("FeatureCreated", featureID, featureDefID)
 end
 
@@ -690,6 +709,15 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 end
 
 function gadget:RecvLuaMsg(message, playerID)
+	local eventKind, eventID = InterfaceEvents.Read(message)
+	if eventKind then
+		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
+		if not isSpectator and interfaceEventCallins[eventKind] then
+			dispatchConditionCallin(interfaceEventCallins[eventKind], eventID, playerID)
+		end
+		return true
+	end
+
 	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
 	if not teamID then
 		return
@@ -773,12 +801,13 @@ function gadget:Initialize()
 	doesUnitHaveName = tracking.DoesUnitHaveName
 	untrackUnitID = tracking.UntrackUnitID
 	doesFeatureHaveName = tracking.DoesFeatureHaveName
+	trackFeature = tracking.TrackFeature
 	untrackFeatureID = tracking.UntrackFeatureID
 
 	isUnitMatch = GG["MissionAPI"].Modules.UnitQuery.IsUnitMatch
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
-	GG["MissionAPI"].Modules.Variables.ReportVariableWrites(onVariableWritten)
+	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
@@ -797,6 +826,7 @@ function gadget:Initialize()
 		DwellingUnitsInAreas = dwellingUnitsInAreas,
 		RevealedLocations = revealedLocations,
 		GatheredUnitsInAreas = gatheredUnitsInAreas,
+		OccupiedAreas = occupiedAreas,
 		GetReclaimIncomeSnapshot = function(teamID)
 			return teamReclaimIncomeSnapshot[teamID]
 		end,
@@ -859,5 +889,16 @@ function gadget:Initialize()
 		if not needed then
 			gadgetHandler:RemoveCallIn(callinName)
 		end
+	end
+
+	local interfaceEventKinds = {}
+	if hasConditionType[conditionTypes.ElementClicked] then
+		interfaceEventKinds[#interfaceEventKinds + 1] = "click"
+	end
+	if hasConditionType[conditionTypes.HotkeyUsed] then
+		interfaceEventKinds[#interfaceEventKinds + 1] = "hotkey"
+	end
+	if interfaceEventKinds[1] then
+		Spring.SetGameRulesParam(InterfaceEvents.KindsParam, table.concat(interfaceEventKinds, ","))
 	end
 end
