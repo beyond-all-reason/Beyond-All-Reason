@@ -1764,8 +1764,12 @@ function gadgetHandler:AttackCommandMovement(unitID, cmdTag, cmdID, cmdOptions, 
 			return true
 		end
 		local currentID, _, currentTag = Spring.GetUnitCurrentCommand(unitID)
-		if Spring.GetUnitIsDead(unitID) ~= false or currentID ~= cmdID or currentTag ~= cmdTag
-			or (targetID and Spring.GetUnitIsDead(targetID) ~= targetDead) then
+		if
+			Spring.GetUnitIsDead(unitID) ~= false
+			or currentID ~= cmdID
+			or currentTag ~= cmdTag
+			or (targetID and Spring.GetUnitIsDead(targetID) ~= targetDead)
+		then
 			return true
 		end
 	end
