@@ -1776,7 +1776,6 @@ function gadgetHandler:AttackCommandMovement(unitID, cmdTag, cmdID, cmdOptions, 
 	return false
 end
 
-
 function gadgetHandler:CommandFallback(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag)
 	for _, g in ipairs(self.CommandFallbackList) do
 		local used, remove = g:CommandFallback(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag)
