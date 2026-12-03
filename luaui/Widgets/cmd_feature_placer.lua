@@ -844,7 +844,7 @@ local function collectRemovalTargets(worldX, worldZ)
 						x = fx,
 						y = fy,
 						z = fz,
-						heading = (yaw or 0) / (2 * pi) * 65536,
+						heading = -(yaw or 0) / (2 * pi) * 65536,
 						pitch = pitch or 0,
 						roll = roll or 0,
 						scale = getFeatureVisualScale(fid),

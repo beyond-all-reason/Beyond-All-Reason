@@ -1092,9 +1092,10 @@ local function expandPlacement(result)
 	-- place (the mission editor's orders, quantity, ...). Carried through untouched; the
 	-- gadget's sink never sends it.
 	local function add(name, x, z, facing, team, extra)
-		local positions = getSymmetricPositions(x, z, facing * 90)
+		-- symmetry turns angles from +x toward +z, which are 90 minus heading degrees
+		local positions = getSymmetricPositions(x, z, 90 - facing * 90)
 		for index, p in ipairs(positions) do
-			local copyFacing = index == 1 and facing or degreesToFacing(p.rot)
+			local copyFacing = index == 1 and facing or degreesToFacing(90 - p.rot)
 			local spot = makeSpot(name, p.x, p.z, copyFacing, team)
 			if spot then
 				spot.extra = extra
