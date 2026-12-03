@@ -271,6 +271,10 @@ function view.resize()
 	view.refresh()
 end
 
+function widget:SettingChanged(key)
+	upkeep.settingChanged(key)
+end
+
 function widget:ViewResize()
 	upkeep.viewResize()
 	view.resize()
@@ -1294,7 +1298,7 @@ function widget:Update(dt)
 		return
 	end
 
-	model.runScheduled(view.picker and view.picker.option.id)
+	model.runScheduled((draggingSlider and draggingSlider.id) or (view.picker and view.picker.option.id))
 	upkeep.update(dt)
 
 	sec2 = sec2 + dt

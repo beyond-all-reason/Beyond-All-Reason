@@ -287,8 +287,7 @@ config = {
 	showSpectatorPings = true, -- Show map pings from spectators on PIPs
 	showMapDrawings = Spring.GetConfigInt("PipShowMapDrawings", 1) == 1, -- Show non-spectator map drawing lines on PIPs
 	mapDrawingDuration = math.max(0.1, Spring.GetConfigFloat("PipMapDrawingDuration", 15)), -- Seconds before map drawing lines disappear
-	iconScale = Spring.GetConfigFloat("PipIconScale", 1), -- Icon size multiplier on top of the minimap and UI icon scales
-	iconScaleUIShare = 0.5, -- How much of the UI icon scale (UnitIconScaleUI) PIP icons follow: 0.5 = slider 2 gives 1.5x
+	iconScaleUIShare = 0.25, -- How much of the UI icon scale (UnitIconScaleUI) PIP icons follow: 0.25 = slider 2 gives 1.25x
 	showViewRectangleOnMinimap = false, -- Show the PIP view rectangle on the engine minimap
 	showViewRectangleInWorld = false, -- Show the PIP view rectangle as an outline in the 3D world
 	engineMinimapFallback = true, -- Use engine minimap when fully zoomed out (performance fallback)
@@ -598,6 +597,7 @@ local miscState = {
 	minimapRestoreAtMinZoom = false, -- Whether the restored minimap camera was at minimum zoom (snap to recalculated min)
 	minimapInitialRotationSyncPending = false, -- One-shot rotation/layout resync after startup or reload
 	minimapMinimized = false, -- Whether the minimap is hidden via MinimapMinimize config (minimap mode only)
+	minimapMinimizeWanted = Spring.GetConfigInt("MinimapMinimize", 0) == 1, -- the config (SettingChanged keeps it)
 	minimapMinimizeAnimating = false, -- Whether a minimap minimize animation is in progress
 	engineMinimapActive = false, -- Whether engine minimap fallback is currently rendering (tracks transitions)
 	-- minimap mode inside another widget's frame (WG.minimap.setExternalFrame): the screen rect it gives
@@ -1901,9 +1901,9 @@ function gl4Icons.QueueUnitpicWarm(defID)
 end
 
 -- Icon scale on top of MinimapIconScale: part of the in-world icon scale (UnitIconScaleUI, the
--- "Icon scale" setting; config.iconScaleUIShare of its distance from 1) times the PIP's own
--- config.iconScale. Config reads cached (TTL 1s): several per-render paths need them and
--- Spring.GetConfigFloat is an engine call. Sites that WRITE the config reset the expiry.
+-- "Icon scale" setting; config.iconScaleUIShare of its distance from 1). Config reads cached
+-- (TTL 1s): several per-render paths need them and Spring.GetConfigFloat is an engine call.
+-- Lua writes reset the expiry (SettingChanged); the TTL catches console and engine writes.
 function gl4Icons.GetIconScale()
 	local nowClock = os.clock()
 	if nowClock >= (gl4Icons.iconScaleExpiry or 0) then
@@ -1911,7 +1911,7 @@ function gl4Icons.GetIconScale()
 		gl4Icons.minimapIconScaleCached = Spring.GetConfigFloat("MinimapIconScale", 3.5)
 		gl4Icons.iconScaleExpiry = nowClock + 1.0
 	end
-	return (1 + (gl4Icons.iconScaleUICached - 1) * config.iconScaleUIShare) * config.iconScale
+	return 1 + (gl4Icons.iconScaleUICached - 1) * config.iconScaleUIShare
 end
 
 function gl4Icons.GetIconBaseSize()
@@ -10199,6 +10199,7 @@ function widget:Initialize()
 		uiState.inMinMode = false
 		-- Honour MinimapMinimize: start hidden if user had the minimap minimized
 		miscState.minimapMinimized = (miscState.oldMinimapMinimized == 1)
+		miscState.minimapMinimizeWanted = miscState.minimapMinimized
 		miscState.minimapInitialRotationSyncPending = true
 		-- Only reset camera if not restored from config (luaui reload)
 		if not miscState.minimapCameraRestored then
@@ -10399,14 +10400,6 @@ function widget:Initialize()
 	pipApi.getMapDrawingDuration = function()
 		return config.mapDrawingDuration
 	end
-	pipApi.getIconScale = function()
-		return config.iconScale
-	end
-	pipApi.setIconScale = function(value)
-		config.iconScale = tonumber(value) or 1
-		pipR2T.contentNeedsUpdate = true
-		pipR2T.unitsNeedsUpdate = true
-	end
 	pipApi.setMapDrawingDuration = function(value)
 		config.mapDrawingDuration = math.max(0.1, tonumber(value) or 12)
 		miscState.mapLinesDirty = true
@@ -10453,9 +10446,50 @@ function widget:Initialize()
 	UpdateGuishaderBlur()
 end
 
+-- the settings the options and other widgets change: every PIP follows its own (pipApi's setters), the
+-- minimap one the minimap's as well
+function widget:SettingChanged(key, value)
+	local pipApi = WG["pip" .. pipNumber]
+	if pipApi then
+		if key == "PipAltKeyRequiredForZoom" then
+			pipApi.setAltKeyRequiredForZoom(value == 1)
+		elseif key == "PipDrawCommandFX" then
+			pipApi.setDrawCommandFX(value == 1)
+		elseif key == "PipDrawNanoStreams" then
+			pipApi.setDrawNanoStreams(value == 1)
+		elseif key == "PipNanoStreamReflectUsage" then
+			pipApi.setNanoStreamReflectUsage(value == 1)
+		elseif key == "PipShowMapDrawings" then
+			pipApi.setShowMapDrawings(value == 1)
+		elseif key == "PipMapDrawingDuration" then
+			pipApi.setMapDrawingDuration(value)
+		end
+	end
+	if key == "MinimapIconScale" or key == "UnitIconScaleUI" then
+		gl4Icons.iconScaleExpiry = 0 -- re-read now instead of within the cache's second
+		pipR2T.contentNeedsUpdate = true
+		pipR2T.unitsNeedsUpdate = true
+	end
+	if not isMinimapMode then
+		return
+	end
+	if key == "MinimapMaxHeight" then
+		local maxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
+		if math.abs(maxHeight - config.minimapModeMaxHeight) > 0.0001 then
+			config.minimapModeMaxHeight = maxHeight
+			widget:ViewResize()
+		end
+	elseif key == "MinimapLeftClickMove" then
+		config.leftButtonPansCamera = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
+	elseif key == "MinimapMinimize" then
+		miscState.minimapMinimizeWanted = Spring.GetConfigInt("MinimapMinimize", 0) == 1
+	end
+end
+
 function widget:ViewResize()
 	font = WG.fonts.getFont(2)
 	ui.font = font
+	render.uiScale = Spring.GetConfigFloat("ui_scale", 1)
 
 	local oldVsx, oldVsy = render.vsx, render.vsy
 	local oldWidgetScale = render.widgetScale
@@ -22664,14 +22698,6 @@ function widget:Update(dt)
 			UpdateGuishaderBlur()
 		end
 		cache.guishaderWasActive = guishaderActive
-		-- Poll ConfigFloat for external changes (e.g. from gui_options)
-		if isMinimapMode then
-			local cfgMaxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
-			if math.abs(cfgMaxHeight - config.minimapModeMaxHeight) > 0.0001 then
-				config.minimapModeMaxHeight = cfgMaxHeight
-				widget:ViewResize()
-			end
-		end
 		-- Detect team color changes (e.g. anonymous mode toggle, player swaps)
 		local colorsChanged = false
 		for tID, cached in pairs(teamColors) do
@@ -22753,18 +22779,6 @@ function widget:Update(dt)
 			pipR2T.frameNeedsUpdate = true
 			pipR2T.unitsNeedsUpdate = true
 			pipR2T.contentNeedsUpdate = true
-		end
-	end
-
-	-- Periodically re-read the leftClickMove config in case another widget changed it
-	if isMinimapMode then
-		cache.leftClickMoveTimer = (cache.leftClickMoveTimer or 0) + dt
-		if cache.leftClickMoveTimer >= 2.0 then
-			cache.leftClickMoveTimer = 0
-			local cur = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
-			if cur ~= config.leftButtonPansCamera then
-				config.leftButtonPansCamera = cur
-			end
 		end
 	end
 
@@ -22889,10 +22903,10 @@ function widget:Update(dt)
 		miscState.minimapWidgetDisabled = true
 	end
 
-	-- In minimap mode, poll MinimapMinimize to honour the user's minimize setting
+	-- In minimap mode, honour the user's minimize setting (MinimapMinimize)
 	-- Skip while animation is in progress (animation completion handles the state change)
 	if isMinimapMode and not miscState.minimapMinimizeAnimating and not uiState.isAnimating then
-		local wantMinimized = Spring.GetConfigInt("MinimapMinimize", 0) == 1
+		local wantMinimized = miscState.minimapMinimizeWanted
 		if wantMinimized ~= miscState.minimapMinimized then
 			miscState.minimapMinimized = wantMinimized
 			-- Deactivate engine minimap fallback if active (transition code re-fires on next DrawScreen)
@@ -25077,6 +25091,7 @@ function widget:MousePress(mx, my, mButton)
 			if mx >= btnL and mx <= btnR and my >= btnB and my <= btnT then
 				-- Clear minimized state and start expand animation
 				Spring.SetConfigInt("MinimapMinimize", 0)
+				miscState.minimapMinimizeWanted = false
 				miscState.minimapMinimized = false
 				-- Re-establish engine minimap slave and reset fallback so transition code re-fires
 				gl.SlaveMiniMap(true)
@@ -25341,6 +25356,7 @@ function widget:MousePress(mx, my, mButton)
 			-- In minimap mode, clicking the minimize button triggers MinimapMinimize (with animation)
 			if isMinimapMode and config.minimapModeShowMinimizeButton and pipView.HitMinimize(mx, my) then
 				Spring.SetConfigInt("MinimapMinimize", 1)
+				miscState.minimapMinimizeWanted = true
 				Spring.SendCommands("minimap minimize 1")
 				-- Animate shrink to the maximize button position (top-left corner)
 				local buttonSize = math.floor(render.usedButtonSize * config.maximizeSizemult)
