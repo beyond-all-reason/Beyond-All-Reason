@@ -196,6 +196,7 @@ local function registerValueValidators(parameterValidators, context)
 	-- only cross-referenced (see references.lua) and guarded at runtime.
 	parameterValidators[Types.UnitName] = validateString
 	parameterValidators[Types.FeatureName] = validateString
+	parameterValidators[Types.AreaName] = validateString
 	parameterValidators[Types.EffectName] = validateString
 	parameterValidators[Types.SquadName] = validateString
 	parameterValidators[Types.RegionName] = validateString
@@ -273,8 +274,6 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.Difficulty] = getLookupValidator(validateString, "difficulty", function(difficulty)
 		return enums[Types.Difficulty][difficulty]
 	end)
-	-- Must be an array: difficulty.lua resolves the names with ipairs, so any other key
-	-- would leave its name unresolved and the trigger disabled on every difficulty.
 	local validateDifficultyList = getListValidator(parameterValidators[Types.Difficulty])
 	parameterValidators[Types.Difficulties] = function(difficulties)
 		if type(difficulties) == "table" and not isCompactSequence(difficulties) then
@@ -282,6 +281,10 @@ local function registerValueValidators(parameterValidators, context)
 		end
 		return validateDifficultyList(difficulties)
 	end
+
+	parameterValidators[Types.MessageType] = getLookupValidator(validateString, "messageType", function(messageType)
+		return enums[Types.MessageType][messageType]
+	end)
 
 	parameterValidators[Types.Facing] = function(facing)
 		local expectedTypes = { string = true, number = true }
@@ -327,6 +330,14 @@ local function registerValueValidators(parameterValidators, context)
 		end
 	end
 
+	local function validateFileExtension(label, file, extensions)
+		local extension = file:match("%.([^%./]+)$")
+		if not extension or not table.contains(extensions, extension:lower()) then
+			local expected = table.concat(extensions, ", ")
+			return { { message = "Invalid " .. label .. ": " .. file .. ". Expected a file of type: " .. expected } }
+		end
+	end
+
 	-- TODO: Whatever our file extensions are:
 	local videoFileExtensions = { "mp4", "webm" }
 
@@ -336,10 +347,9 @@ local function registerValueValidators(parameterValidators, context)
 			return luaTypeResult
 		end
 
-		local extension = videoFile:match("%.([^%./]+)$")
-		if not extension or not table.contains(videoFileExtensions, extension:lower()) then
-			local expected = table.concat(videoFileExtensions, ", ")
-			return { { message = "Invalid videoFile: " .. videoFile .. ". Expected a file of type: " .. expected } }
+		local extensionResult = validateFileExtension("videoFile", videoFile, videoFileExtensions)
+		if extensionResult then
+			return extensionResult
 		end
 
 		-- TODO: Read the video file as well.
@@ -361,6 +371,24 @@ local function registerValueValidators(parameterValidators, context)
 
 		if not VFS.FileExists(skyboxFile) then
 			return { { message = "Invalid skyboxFile: " .. skyboxFile .. ". File does not exist" } }
+		end
+	end
+
+	local imageFileExtensions = { "png", "jpg", "jpeg", "tga", "dds" }
+
+	parameterValidators[Types.ImageFile] = function(imageFile)
+		local luaTypeResult = validateString(imageFile)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		local extensionResult = validateFileExtension("imageFile", imageFile, imageFileExtensions)
+		if extensionResult then
+			return extensionResult
+		end
+
+		if not VFS.FileExists(imageFile) then
+			return { { message = "Invalid imageFile: " .. imageFile .. ". File does not exist" } }
 		end
 	end
 
@@ -413,8 +441,8 @@ local function registerValueValidators(parameterValidators, context)
 		end
 	end
 
-	--- Variables hold plain values, or tables of them nested to any depth.
-	local function validateVariableValue(value)
+	--- Variables contain plain values, or tables of them nested to any depth.
+	local function validateVariableType(value)
 		local valueType = type(value)
 		if valueType == "number" or valueType == "string" or valueType == "boolean" then
 			return
@@ -433,11 +461,22 @@ local function registerValueValidators(parameterValidators, context)
 					parameterNameSuffix = "." .. tostring(key),
 				}
 			end
-			appendResults(results, validateVariableValue(entry), "." .. tostring(key))
+			appendResults(results, validateVariableType(entry), "." .. tostring(key))
 		end
 		return results
 	end
-	parameterValidators[Types.VariableValue] = validateVariableValue
+	parameterValidators[Types.VariableType] = validateVariableType
+
+	parameterValidators[Types.VariableKey] = function(key)
+		local typeResult = validateString(key)
+		if typeResult then
+			return typeResult
+		end
+
+		if context.Variables[key] == nil then
+			return { { message = "Variable is not declared: " .. key } }
+		end
+	end
 
 	parameterValidators[Types.Color] = function(color)
 		local luaTypeResult = validateTableType(color)
@@ -470,6 +509,17 @@ local function registerValueValidators(parameterValidators, context)
 
 		if quantity < 0 then
 			return { { message = "Quantity must be >= 0, got " .. quantity } }
+		end
+	end
+
+	parameterValidators[Types.Integer] = function(value)
+		local luaTypeResult = parameterValidators[Types.Number](value)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		if value % 1 ~= 0 then
+			return { { message = "Integer must be a whole number, got " .. value } }
 		end
 	end
 
@@ -564,6 +614,10 @@ local function registerSpatialValidators(parameterValidators, context)
 	end
 
 	parameterValidators[Types.Area] = function(area)
+		if type(area) == "string" then
+			return parameterValidators[Types.AreaName](area)
+		end
+
 		local luaTypeResult = validateTableType(area)
 		if luaTypeResult then
 			return luaTypeResult

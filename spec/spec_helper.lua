@@ -88,6 +88,9 @@ _G.Game.envDamageTypes = _G.Game.envDamageTypes
 		-- More are added via code for our lua-scripted damages.
 	}
 
+-- a common module reads its engine feature flags when it loads
+_G.Engine = _G.Engine or { FeatureSupport = {} }
+
 _G.CMD = _G.CMD or {}
 _G.GameCMD = _G.GameCMD or {}
 _G.GG = _G.GG or {}
