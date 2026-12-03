@@ -517,7 +517,7 @@ end
 
 --- A heading (0-65535) as the nearer of the four facings: 0 S, 1 E, 2 N, 3 W.
 local function headingToFacing(heading)
-	return floor(((heading + 8192) % 65536) / 16384) % 4
+	return BAR.Utilities.FacingToNumber(BAR.Utilities.HeadingToFacing(heading))
 end
 
 local function degreesToFacing(deg)

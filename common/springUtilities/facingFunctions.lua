@@ -24,10 +24,10 @@ local function facingToHeading(facing)
 end
 
 ---Convert a heading integer (-32768, 32767) to a named facing letter.
----@param heading integer
+---@param heading integer also 0 to 65535, as map transforms write it
 ---@return string facing one of 's', 'e', 'n', 'w'
 local function headingToFacing(heading)
-	return facingNames[Spring.GetFacingFromHeading(heading)]
+	return facingNames[Spring.GetFacingFromHeading((heading + 32768) % 65536 - 32768)]
 end
 
 ---Convert a named facing to the engine's facing number.
@@ -45,30 +45,21 @@ local function isFacingEW(facing)
 	return facingValue == 1 or facingValue == 3
 end
 
---- Converts an angle in degrees to an engine heading value.
---- Uses standard convention 0°-North, positive rotation clockwise.
---- @param angle number
---- @return integer heading value in range (-32768, 32767)
-local function angleToHeading(angle)
-	local heading = math.floor((angle % 360 - 180) / 180 * -32767)
-	return heading
-end
-
 ---Convert a compass angle in degrees (0 north, clockwise) to a heading.
 ---@param angle number
----@param radians boolean? radians, as Spring.GetUnitHeading(unitID, true) returns them, instead of 0-65535
----@return number heading
-local function compassAngleToHeading(angle, radians)
+---@param radians boolean? radians, as Spring.GetUnitHeading(unitID, true) returns them, instead of a heading
+---@return number heading value in range (-32768, 32767)
+local function angleToHeading(angle, radians)
 	if radians then
 		return math.rad(180 - angle)
 	end
-	return math.floor((angle % 360 - 180) / 360 * -65536)
+	return math.min(math.floor((angle % 360 - 180) / 360 * -65536), 32767) -- north is 32767, as in GetHeadingFromFacing
 end
 
 local headingFromVector = Spring.GetHeadingFromVector
 if Engine.FeatureSupport.headingFromVectorBug then
 	headingFromVector = function(dx, dz)
-		return compassAngleToHeading(math.deg(math.atan2(dx, -dz)))
+		return angleToHeading(math.deg(math.atan2(dx, -dz)))
 	end
 end
 
@@ -82,7 +73,7 @@ local MIN_DIRECTION_DISTANCE = 0.001
 ---@return number heading south when the point to face is the start point
 local function directionToHeading(fromX, fromZ, direction)
 	if direction.angle then
-		return compassAngleToHeading(direction.angle)
+		return angleToHeading(direction.angle)
 	end
 	local dx, dz = direction.x - fromX, direction.z - fromZ
 	if math.abs(dx) < MIN_DIRECTION_DISTANCE and math.abs(dz) < MIN_DIRECTION_DISTANCE then
@@ -92,11 +83,10 @@ local function directionToHeading(fromX, fromZ, direction)
 end
 
 return {
-	CompassAngleToHeading = compassAngleToHeading,
+	AngleToHeading = angleToHeading,
 	DirectionToHeading = directionToHeading,
 	FacingToHeading = facingToHeading,
 	FacingToNumber = facingToNumber,
 	HeadingToFacing = headingToFacing,
 	IsFacingEW = isFacingEW,
-	AngleToHeading = angleToHeading,
 }
