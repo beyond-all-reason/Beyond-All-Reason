@@ -50,7 +50,7 @@ end
 --- @param angle number
 --- @return integer heading value in range (-32768, 32767)
 local function angleToHeading(angle)
-	local heading = math.floor( (angle % 360 - 180) / 180  * -32767 )
+	local heading = math.floor((angle % 360 - 180) / 180 * -32767)
 	return heading
 end
 
@@ -63,6 +63,13 @@ local function compassAngleToHeading(angle, radians)
 		return math.rad(180 - angle)
 	end
 	return math.floor((angle % 360 - 180) / 360 * -65536)
+end
+
+local headingFromVector = Spring.GetHeadingFromVector
+if Engine.FeatureSupport.headingFromVectorBug then
+	headingFromVector = function(dx, dz)
+		return compassAngleToHeading(math.deg(math.atan2(dx, -dz)))
+	end
 end
 
 -- A point closer than this is on the start point itself.
@@ -81,8 +88,7 @@ local function directionToHeading(fromX, fromZ, direction)
 	if math.abs(dx) < MIN_DIRECTION_DISTANCE and math.abs(dz) < MIN_DIRECTION_DISTANCE then
 		return facingToHeading(0)
 	end
-	-- Not Spring.GetHeadingFromVector: before RecoilEngine #3240 it swaps east and west for dz just above zero.
-	return compassAngleToHeading(math.deg(math.atan2(dx, -dz)))
+	return headingFromVector(dx, dz)
 end
 
 return {
