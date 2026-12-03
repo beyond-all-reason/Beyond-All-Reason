@@ -22,11 +22,11 @@ return {
 		{ name = 'action', required = true, type = ParameterTypes.String },
 	},
 	callins = {
-		HotkeyUsed = function(trigger, triggerID, context, action)
-			if trigger.parameters.action ~= action then
+		HotkeyUsed = function(condition, context, action)
+			if condition.parameters.action ~= action then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

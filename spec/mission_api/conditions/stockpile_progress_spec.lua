@@ -42,8 +42,8 @@ describe("mission_api.conditions.stockpile_progress", function()
 		end
 	end)
 
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -53,23 +53,23 @@ describe("mission_api.conditions.stockpile_progress", function()
 
 	local function added(t, context, unitID, unitDefID, progress)
 		progressByUnit[unitID] = progress or 0
-		callins.MetaUnitAdded(t, "t", context, unitID, unitDefID)
+		callins.MetaUnitAdded(t, context, unitID, unitDefID)
 	end
 
 	local function removed(t, context, unitID)
 		progressByUnit[unitID] = nil
-		callins.MetaUnitRemoved(t, "t", context, unitID)
+		callins.MetaUnitRemoved(t, context, unitID)
 	end
 
 	local function completed(t, context, unitID, unitDefID)
-		callins.StockpileChanged(t, "t", context, unitID, unitDefID, 0, 1, 0, 1)
+		callins.StockpileChanged(t, context, unitID, unitDefID, 0, 1, 0, 1)
 	end
 
 	-- Advances to the next poll with the unit's progress at the given value.
 	local function poll(t, context, unitID, progress)
 		progressByUnit[unitID] = progress
 		frame = frame + POLL_FRAMES
-		callins.GameFrame(t, "t", context, frame)
+		callins.GameFrame(t, context, frame)
 	end
 
 	it("declares its type and parameters", function()
@@ -83,7 +83,7 @@ describe("mission_api.conditions.stockpile_progress", function()
 
 	it("fires when the progress crosses the threshold", function()
 		local context, fired = newContext()
-		local t = trigger({ progress = 0.5, includeUnit = { unitName = "silo" } })
+		local t = newCondition({ progress = 0.5, includeUnit = { unitName = "silo" } })
 		added(t, context, 100, 1)
 		poll(t, context, 100, 0.3)
 		assert.are.equal(0, fired())
@@ -95,18 +95,18 @@ describe("mission_api.conditions.stockpile_progress", function()
 
 	it("reads the progress only on poll frames", function()
 		local context, fired = newContext()
-		local t = trigger({ progress = 0.5, includeUnit = { unitName = "silo" } })
+		local t = newCondition({ progress = 0.5, includeUnit = { unitName = "silo" } })
 		added(t, context, 100, 1)
 		progressByUnit[100] = 0.6
-		callins.GameFrame(t, "t", context, POLL_FRAMES - 1)
+		callins.GameFrame(t, context, POLL_FRAMES - 1)
 		assert.are.equal(0, fired())
-		callins.GameFrame(t, "t", context, POLL_FRAMES)
+		callins.GameFrame(t, context, POLL_FRAMES)
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires for an item that completed between polls from below the threshold", function()
 		local context, fired = newContext()
-		local t = trigger({ progress = 0.5, includeUnit = { unitName = "silo" } })
+		local t = newCondition({ progress = 0.5, includeUnit = { unitName = "silo" } })
 		added(t, context, 100, 1, 0.3)
 		completed(t, context, 100, 1)
 		poll(t, context, 100, 0.1)
@@ -115,7 +115,7 @@ describe("mission_api.conditions.stockpile_progress", function()
 
 	it("fires twice when the next item also passes the threshold before the poll", function()
 		local context, fired = newContext()
-		local t = trigger({ progress = 0.5, includeUnit = { unitName = "silo" } })
+		local t = newCondition({ progress = 0.5, includeUnit = { unitName = "silo" } })
 		added(t, context, 100, 1, 0.3)
 		completed(t, context, 100, 1)
 		poll(t, context, 100, 0.6)
@@ -124,7 +124,7 @@ describe("mission_api.conditions.stockpile_progress", function()
 
 	it("does not fire again for an item it fired for before it completed", function()
 		local context, fired = newContext()
-		local t = trigger({ progress = 0.5, includeUnit = { unitName = "silo" } })
+		local t = newCondition({ progress = 0.5, includeUnit = { unitName = "silo" } })
 		added(t, context, 100, 1, 0.3)
 		poll(t, context, 100, 0.6)
 		completed(t, context, 100, 1)
@@ -134,16 +134,16 @@ describe("mission_api.conditions.stockpile_progress", function()
 
 	it("tracks only units that can stockpile", function()
 		local context, fired = newContext()
-		local t = trigger({ progress = 0.5, includeUnit = { unitName = "silo" } })
+		local t = newCondition({ progress = 0.5, includeUnit = { unitName = "silo" } })
 		added(t, context, 100, 3)
 		poll(t, context, 100, 0.6)
 		assert.are.equal(0, fired())
-		assert.is_nil(context.StockpileState.t)
+		assert.is_nil(context.StockpileState[t])
 	end)
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		local t = trigger({ progress = 0.5, includeUnit = { unitDefName = { [1] = true } } })
+		local t = newCondition({ progress = 0.5, includeUnit = { unitDefName = { [1] = true } } })
 		added(t, context, 100, 2)
 		poll(t, context, 100, 0.6)
 		assert.are.equal(0, fired())
@@ -154,7 +154,7 @@ describe("mission_api.conditions.stockpile_progress", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		local t = trigger({ progress = 0.5, includeUnit = { unitName = "silo" } })
+		local t = newCondition({ progress = 0.5, includeUnit = { unitName = "silo" } })
 		added(t, context, 100, 1)
 		poll(t, context, 100, 0.6)
 		assert.are.equal(0, fired())
@@ -162,10 +162,10 @@ describe("mission_api.conditions.stockpile_progress", function()
 
 	it("forgets a unit once it is removed", function()
 		local context, fired = newContext()
-		local t = trigger({ progress = 0.5, includeUnit = { unitName = "silo" } })
+		local t = newCondition({ progress = 0.5, includeUnit = { unitName = "silo" } })
 		added(t, context, 100, 1)
 		removed(t, context, 100)
-		assert.is_nil(context.StockpileState.t)
+		assert.is_nil(context.StockpileState[t])
 		poll(t, context, 100, 0.6)
 		assert.are.equal(0, fired())
 	end)

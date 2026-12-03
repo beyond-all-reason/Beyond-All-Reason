@@ -28,8 +28,8 @@ describe("mission_api.conditions.construction_canceled", function()
 		end
 	end)
 
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -37,14 +37,12 @@ describe("mission_api.conditions.construction_canceled", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
-	local function destroyed(trigger, context, unitDefID, unitTeam)
-		onMetaUnitRemoved(trigger, triggerID, context, 100, unitDefID, unitTeam)
+	local function destroyed(condition, context, unitDefID, unitTeam)
+		onMetaUnitRemoved(condition, context, 100, unitDefID, unitTeam)
 	end
 
-	local function taken(trigger, context, unitDefID, oldTeam)
-		onMetaUnitRemoved(trigger, triggerID, context, 100, unitDefID, oldTeam)
+	local function taken(condition, context, unitDefID, oldTeam)
+		onMetaUnitRemoved(condition, context, 100, unitDefID, oldTeam)
 	end
 
 	it("declares its type and parameters", function()
@@ -60,19 +58,19 @@ describe("mission_api.conditions.construction_canceled", function()
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		destroyed(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0) -- unitDefID 2 = armwin
+		destroyed(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0) -- unitDefID 2 = armwin
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName", function()
 		local context, fired = newContext()
-		destroyed(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 9)
+		destroyed(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 9)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires when an in-progress unit is destroyed", function()
 		local context, fired = newContext()
-		destroyed(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0)
+		destroyed(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0)
 		assert.are.equal(1, fired())
 	end)
 
@@ -81,7 +79,7 @@ describe("mission_api.conditions.construction_canceled", function()
 			return false
 		end
 		local context, fired = newContext()
-		destroyed(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
+		destroyed(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
@@ -90,13 +88,13 @@ describe("mission_api.conditions.construction_canceled", function()
 		context.InFactory = function()
 			return true
 		end
-		destroyed(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
+		destroyed(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires for a nanoframe taken by an enemy team, for the team it was taken from", function()
 		local context, fired = newContext()
-		taken(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0)
+		taken(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0)
 		assert.are.equal(1, fired())
 	end)
 
@@ -105,7 +103,7 @@ describe("mission_api.conditions.construction_canceled", function()
 			return false
 		end
 		local context, fired = newContext()
-		taken(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
+		taken(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
@@ -114,7 +112,7 @@ describe("mission_api.conditions.construction_canceled", function()
 		context.InFactory = function()
 			return true
 		end
-		taken(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
+		taken(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 end)

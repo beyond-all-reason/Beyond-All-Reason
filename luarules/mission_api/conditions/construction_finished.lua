@@ -9,16 +9,16 @@ return {
 		{ name = 'excludeUnit', required = false, type = ParameterTypes.UnitFilters },
 	},
 	callins = {
-		UnitFinished = function(trigger, triggerID, context, unitID, unitDefID, unitTeam)
+		UnitFinished = function(condition, context, unitID, unitDefID, unitTeam)
 			if not context.WasUnderConstruction[unitID] then
 				return
 			end
 
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			if not context.IsUnitIncluded(unitID, parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

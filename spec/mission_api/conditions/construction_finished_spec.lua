@@ -20,8 +20,8 @@ local constructionFinished = MissionSpecEnv.include(env, "luarules/mission_api/c
 local onUnitFinished = constructionFinished.callins.UnitFinished
 
 describe("mission_api.conditions.construction_finished", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -29,10 +29,8 @@ describe("mission_api.conditions.construction_finished", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
-	local function finished(trigger, context, unitDefID, unitTeam)
-		onUnitFinished(trigger, triggerID, context, 100, unitDefID, unitTeam)
+	local function finished(condition, context, unitDefID, unitTeam)
+		onUnitFinished(condition, context, 100, unitDefID, unitTeam)
 	end
 
 	it("declares its type and parameters", function()
@@ -51,44 +49,44 @@ describe("mission_api.conditions.construction_finished", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		finished(trigger({ includeUnit = { unitName = "powerplant" } }), context, 1, 0)
+		finished(newCondition({ includeUnit = { unitName = "powerplant" } }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		finished(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0) -- unitDefID 2 = armwin
+		finished(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0) -- unitDefID 2 = armwin
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName", function()
 		local context, fired = newContext()
-		finished(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 9)
+		finished(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 9)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires for a matching completed unit", function()
 		local context, fired = newContext()
-		finished(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0)
+		finished(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not fire for a unit that was never under construction (spawned, etc)", function()
 		local context, fired = newContext()
 		context.WasUnderConstruction = {} -- gives nil
-		finished(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
+		finished(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
 	it("does not fire when finished on a team allied with teamName", function()
 		local context, fired = newContext()
-		finished(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 2) -- team 2 allied with 0
+		finished(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 2) -- team 2 allied with 0
 		assert.are.equal(0, fired())
 	end)
 
 	it("does not fire when finished on a team hostile to teamName", function()
 		local context, fired = newContext()
-		finished(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 3)
+		finished(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 3)
 		assert.are.equal(0, fired())
 	end)
 end)

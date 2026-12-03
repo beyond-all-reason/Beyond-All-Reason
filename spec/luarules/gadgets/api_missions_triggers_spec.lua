@@ -273,25 +273,25 @@ describe("api_missions_triggers event system", function()
 	local TEAM_DIED, ATTEMPT, VARIABLE_VALUE, DIED_TEAM_ID = 10, 11, 12, 13
 	local missionApi, events, outcomes, arguments, logged ---@type table, string[], boolean[], any[], string[]
 
-	local function onTeamDied(trigger, _, context, teamID)
-		if trigger.parameters.teamID == teamID then
+	local function onTeamDied(condition, context, teamID)
+		if condition.parameters.teamID == teamID then
 			events[#events + 1] = "received " .. teamID
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end
 	end
 
-	local function onAttemptTeamDied(trigger, triggerID, context, teamID)
-		if trigger.parameters.teamID == teamID then
+	local function onAttemptTeamDied(condition, context, teamID)
+		if condition.parameters.teamID == teamID then
 			events[#events + 1] = "received " .. teamID
-			context.ActivateTrigger(trigger, function(_, _, _, argument, activated)
+			context.ActivateTrigger(condition, function(_, _, argument, activated)
 				outcomes[#outcomes + 1] = activated
 				arguments[#arguments + 1] = argument
-			end, triggerID, teamID)
+			end, teamID)
 		end
 	end
 
-	local function onDiedTeamID(trigger, _, context, teamID)
-		context.EvaluateMetric(trigger, teamID)
+	local function onDiedTeamID(condition, context, teamID)
+		context.EvaluateMetric(condition, teamID)
 	end
 
 	local function teamDied(teamID)
