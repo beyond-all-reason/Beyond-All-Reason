@@ -401,6 +401,23 @@ local function publishCameraAreas()
 	end
 end
 
+-- Numbers the CameraShowsArea triggers' areas; triggers on the same area share its view.
+local function watchCameraAreas()
+	local viewOfArea = {}
+	processTriggersOfType(conditionTypes.CameraShowsArea, function(trigger, triggerID)
+		local area = trigger.parameters.area
+		if not viewOfArea[area] then
+			cameraAreas[#cameraAreas + 1] = area
+			viewsByAreaIndex[#viewsByAreaIndex + 1] = { players = {} }
+			viewOfArea[area] = viewsByAreaIndex[#viewsByAreaIndex]
+		end
+		cameraAreaViews[triggerID] = viewOfArea[area]
+	end)
+	if cameraAreas[1] then
+		publishCameraAreas()
+	end
+end
+
 -- An area is in view from the frame one player's camera shows it until no player's does.
 local function setCameraAreaShown(view, playerID, shown)
 	local players = view.players
@@ -976,18 +993,5 @@ function gadget:Initialize()
 		Spring.SetGameRulesParam(InterfaceEvents.KindsParam, table.concat(interfaceEventKinds, ","))
 	end
 
-	-- Triggers on the same area share its view.
-	local viewOfArea = {}
-	processTriggersOfType(conditionTypes.CameraShowsArea, function(trigger, triggerID)
-		local area = trigger.parameters.area
-		if not viewOfArea[area] then
-			cameraAreas[#cameraAreas + 1] = area
-			viewsByAreaIndex[#viewsByAreaIndex + 1] = { players = {} }
-			viewOfArea[area] = viewsByAreaIndex[#viewsByAreaIndex]
-		end
-		cameraAreaViews[triggerID] = viewOfArea[area]
-	end)
-	if cameraAreas[1] then
-		publishCameraAreas()
-	end
+	watchCameraAreas()
 end
