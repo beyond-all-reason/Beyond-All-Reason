@@ -49,6 +49,16 @@ describe("mission_api.battle_log", function()
 			)
 		end)
 
+		it("publishes the image with its entry", function()
+			battleLog.AddMessage(MessageTypes.Message, "mission.gawain_1", nil, "luaui/images/gawain.png")
+
+			assert.are.same({
+				messageType = MessageTypes.Message,
+				messageKey = "mission.gawain_1",
+				image = "luaui/images/gawain.png",
+			}, Json.decode(rulesParams.missionBattleLog_1))
+		end)
+
 		it("tells unsynced once per message", function()
 			battleLog.AddMessage(MessageTypes.Message, "mission.intro")
 			battleLog.AddMessage(MessageTypes.Objective, "mission.escort")

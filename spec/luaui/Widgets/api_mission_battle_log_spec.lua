@@ -18,9 +18,13 @@ describe("luaui.Widgets.api_mission_battle_log", function()
 	end
 
 	-- As luarules/mission_api/battle_log.lua publishes an entry.
-	local function publish(index, messageType, messageKey, messageData)
-		rulesParams["missionBattleLog_" .. index] =
-			Json.encode({ messageType = messageType, messageKey = messageKey, messageData = messageData })
+	local function publish(index, messageType, messageKey, messageData, image)
+		rulesParams["missionBattleLog_" .. index] = Json.encode({
+			messageType = messageType,
+			messageKey = messageKey,
+			messageData = messageData,
+			image = image,
+		})
 		rulesParams.missionBattleLogCount = index
 	end
 
@@ -81,6 +85,16 @@ describe("luaui.Widgets.api_mission_battle_log", function()
 			{ messageType = MessageTypes.Objective, message = "en: mission.escort" },
 		}, loaded.WG.MissionAPI.BattleLog)
 		assert.are.equal(2, #i18nCalls)
+	end)
+
+	it("keeps a message's image", function()
+		publish(1, MessageTypes.Message, "mission.gawain_1", nil, "luaui/images/gawain.png")
+
+		local loaded = loadWidget()
+
+		assert.are.same({
+			{ messageType = MessageTypes.Message, message = "en: mission.gawain_1", image = "luaui/images/gawain.png" },
+		}, loaded.WG.MissionAPI.BattleLog)
 	end)
 
 	it("rebuilds the text in the new language", function()
