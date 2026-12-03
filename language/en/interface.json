@@ -284,7 +284,10 @@
 			"hotkeyTooltip": "%{highlightColor}%{hotkey}%{textColor} - %{tooltip}",
 			"tapHotkeys": "Tap %{highlightColor}%{hotkey}%{textColor} quickly: %{taps}",
 			"tapCount": "%{count}x %{state}",
-			"areamexHotkey": "Press %{highlightColor}%{keys}%{textColor} for area mex: the metal extractor is picked first"
+			"areamexHotkey": "Press %{highlightColor}%{keys}%{textColor} for area mex: the metal extractor is picked first",
+			"moveState": "Move state",
+			"fireState": "Fire state",
+			"stateClicks": "Left-click: next state, right-click: previous state"
 		},
 		"idleBuilders": {
 			"name": "Idle Builders",
