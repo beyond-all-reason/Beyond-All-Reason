@@ -24,7 +24,7 @@ local function facingToHeading(facing)
 end
 
 ---Convert a heading integer (-32768, 32767) to a named facing letter.
----@param heading integer also 0 to 65535, as map transforms write it
+---@param heading integer 0 to 65535
 ---@return string facing one of 's', 'e', 'n', 'w'
 local function headingToFacing(heading)
 	return facingNames[Spring.GetFacingFromHeading((heading + 32768) % 65536 - 32768)]
