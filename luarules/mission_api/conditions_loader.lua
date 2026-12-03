@@ -53,11 +53,18 @@ local function loadConditionDefinitions()
 	}
 end
 
+local function copyValue(value)
+	if type(value) == "table" then
+		return table.copy(value)
+	end
+	return value
+end
+
 local function processRawTriggers(rawTriggers)
 	local triggers = {}
 
 	for triggerID, rawTrigger in pairs(rawTriggers) do
-		local settings = rawTrigger.settings or {}
+		local settings = copyValue(rawTrigger.settings) or {}
 		settings.prerequisites = settings.prerequisites or {}
 		settings.repeating = settings.repeating or false
 		settings.difficulties = settings.difficulties or nil
@@ -65,19 +72,22 @@ local function processRawTriggers(rawTriggers)
 		settings.active = settings.active == nil and true or settings.active
 		settings.stages = settings.stages or {}
 
-		rawTrigger.settings = settings
-		rawTrigger.triggered = false
-		rawTrigger.repeatCount = 0
-
-		local trigger = table.copy(rawTrigger)
+		local trigger = {
+			settings = settings,
+			actions = copyValue(rawTrigger.actions),
+			onActivate = rawTrigger.onActivate,
+			onProgress = rawTrigger.onProgress,
+			triggered = false,
+			repeatCount = 0,
+		}
 		trigger.conditions = {
 			{
 				trigger = trigger,
-				type = trigger.type,
-				parameters = trigger.parameters,
-				count = trigger.count,
-				atLeast = trigger.atLeast,
-				atMost = trigger.atMost,
+				type = rawTrigger.type,
+				parameters = copyValue(rawTrigger.parameters),
+				count = copyValue(rawTrigger.count),
+				atLeast = copyValue(rawTrigger.atLeast),
+				atMost = copyValue(rawTrigger.atMost),
 				-- Threshold bookkeeping:
 				-- - `occurrences` tallies event conditions towards their `count`
 				-- - `metricSatisfied` is the activation edge for metric conditions
@@ -85,8 +95,6 @@ local function processRawTriggers(rawTriggers)
 				metricSatisfied = false,
 			},
 		}
-		trigger.type, trigger.parameters = nil, nil
-		trigger.count, trigger.atLeast, trigger.atMost = nil, nil, nil
 
 		triggers[triggerID] = trigger
 	end
