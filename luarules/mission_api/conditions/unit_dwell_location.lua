@@ -1,11 +1,11 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
-local function onTryActivate(trigger, triggerID, context, unitID, activated)
+local function onTryActivate(condition, context, unitID, activated)
 	if not activated then
 		return
 	end
-	local dwellingUnits = context.DwellingUnitsInAreas[triggerID]
+	local dwellingUnits = context.DwellingUnitsInAreas[condition]
 	-- Prevents a second activation for the same unit, unless it left the area before this one went through.
 	if dwellingUnits and dwellingUnits[unitID] ~= nil then
 		dwellingUnits[unitID] = -1
@@ -23,30 +23,32 @@ return {
 	},
 	callins = {
 		-- Dwell time starts the frame after entering, so a duration of 0 fires on the first frame.
-		GameFrame = function(trigger, triggerID, context, frameNumber)
+		GameFrame = function(condition, context, frameNumber)
+			local trigger = condition.trigger
 			if trigger.triggered and not trigger.settings.repeating then
-				context.DwellingUnitsInAreas[triggerID] = nil
+				context.DwellingUnitsInAreas[condition] = nil
 				return
 			end
-			local dwellingUnits = context.DwellingUnitsInAreas[triggerID]
+			local dwellingUnits = context.DwellingUnitsInAreas[condition]
 			if not dwellingUnits then
 				return
 			end
 
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			for unitID, enteredFrame in pairs(dwellingUnits) do
 				if enteredFrame >= 0 and frameNumber > enteredFrame and frameNumber - enteredFrame >= parameters.duration
 					and context.IsUnitIncluded(unitID, parameters) then
-					context.ActivateTrigger(trigger, onTryActivate, triggerID, unitID)
+					context.ActivateTrigger(condition, onTryActivate, unitID)
 				end
 			end
 		end,
-		UnitsEnteredArea = function(trigger, triggerID, context, unitIDs)
+		UnitsEnteredArea = function(condition, context, unitIDs)
+			local trigger = condition.trigger
 			if trigger.triggered and not trigger.settings.repeating then
 				return
 			end
-			local parameters = trigger.parameters
-			local dwellingUnits = table.ensureTable(context.DwellingUnitsInAreas, triggerID)
+			local parameters = condition.parameters
+			local dwellingUnits = table.ensureTable(context.DwellingUnitsInAreas, condition)
 			local frameNumber = Spring.GetGameFrame()
 			for i = 1, #unitIDs do
 				local unitID = unitIDs[i]
@@ -55,8 +57,8 @@ return {
 				end
 			end
 		end,
-		UnitsLeftArea = function(trigger, triggerID, context, unitIDs)
-			local dwellingUnits = context.DwellingUnitsInAreas[triggerID]
+		UnitsLeftArea = function(condition, context, unitIDs)
+			local dwellingUnits = context.DwellingUnitsInAreas[condition]
 			if not dwellingUnits then return end
 
 			for i = 1, #unitIDs do
