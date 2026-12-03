@@ -75,7 +75,7 @@ describe("mission_api.unit_query", function()
 		local TEAMS_OF_ALLIANCE = { [0] = { 0, 7 }, [1] = { 1 } }
 		local UNITS_OF_TEAM = { [0] = { 100, 101 }, [1] = { 300 }, [7] = { 200, 201 } }
 		local SIGHT_UNIT_DEF_ID = MissionSpecEnv.SIGHT_UNIT_DEF_ID
-		local springBefore
+		local springBefore = {}
 
 		before_each(function()
 			springBefore = {
@@ -92,7 +92,7 @@ describe("mission_api.unit_query", function()
 				return allyTeamID and TEAMS_OF_ALLIANCE[allyTeamID] or { 0, 1, 7 }
 			end
 			env.Spring.GetTeamUnits = function(teamID)
-				return table.copy(UNITS_OF_TEAM[teamID])
+				return UNITS_OF_TEAM[teamID]
 			end
 			local function unitsOfDef(teamID, unitDefID)
 				local units = {}

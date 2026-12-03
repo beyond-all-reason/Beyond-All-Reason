@@ -74,22 +74,20 @@ local function updateTrackedArea(trackedArea)
 	local area = trackedArea.area or areaNames[trackedArea.areaName]
 	local unitIDs = area and getUnitsInArea(area, trackedArea.teamID) or EMPTY
 	local insideBefore, sightBefore = trackedArea.unitIDs, trackedArea.sightUnitIDs
-	local insideNow, sightNow = {}, EMPTY
+	local insideNow, sightNow = {}, nil
 	for i = 1, #unitIDs do
 		local unitID = unitIDs[i]
 		if insideBefore[unitID] then
 			insideNow[unitID] = true
 		-- remembered, so each sight unit costs its def lookup once
 		elseif sightBefore[unitID] or spGetUnitDefID(unitID) == sightUnitDefID then
-			if sightNow == EMPTY then
-				sightNow = {}
-			end
+			sightNow = sightNow or {}
 			sightNow[unitID] = true
 		else
 			insideNow[unitID] = true
 		end
 	end
-	trackedArea.sightUnitIDs = sightNow
+	trackedArea.sightUnitIDs = sightNow or EMPTY
 
 	local left, entered = {}, {}
 	for unitID in pairs(insideBefore) do

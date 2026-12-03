@@ -192,8 +192,10 @@ local function getUnitsOfFilterTeams(unitFilter)
 		elseif Spring.GetTeamUnitDefCount(teamID, sightUnitDefID) == 0 then
 			table.append(units, Spring.GetTeamUnits(teamID))
 		else
+			local teamUnits = Spring.GetTeamUnits(teamID) ---@as UnitID[]
 			local count = #units
-			for _, unitID in ipairs(Spring.GetTeamUnits(teamID)) do
+			for i = 1, #teamUnits do
+				local unitID = teamUnits[i]
 				if spGetUnitDefID(unitID) ~= sightUnitDefID then
 					count = count + 1
 					units[count] = unitID

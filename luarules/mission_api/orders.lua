@@ -327,7 +327,7 @@ local function giveUnitOrders(unitOrders)
 			allyTeamLists[orders] = orderList
 		end
 
-		local unitDefID = Spring.GetUnitDefID(unitID) ---@as UnitDefID
+		local unitDefID = spGetUnitDefID(unitID) ---@as UnitDefID
 		local unitIsFactory = isFactory[unitDefID]
 		local mayIgnoreWait = false
 		for _, order in ipairs(orderList) do
