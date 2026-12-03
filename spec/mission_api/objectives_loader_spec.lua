@@ -3,8 +3,8 @@ local MissionSpecEnv = require("mission_api.spec_helper")
 local env = MissionSpecEnv.new()
 
 MissionSpecEnv.registerModules(env)
-local conditionDefinitions = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
-	.LoadConditionDefinitions()
+local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
+local conditionDefinitions = conditionsLoader.LoadConditionDefinitions()
 GG["MissionAPI"] = nil
 
 local objectivesLoader = MissionSpecEnv.include(env, "luarules/mission_api/objectives_loader.lua")
@@ -152,13 +152,14 @@ describe("mission_api.objectives_loader", function()
 	end)
 
 	describe("ApplyThresholds", function()
-		it("copies resolved thresholds onto the record and recomputes the target", function()
+		it("copies resolved thresholds onto the record's condition and recomputes the target", function()
 			local objectives, rawTriggers = load({ alpha = { textKey = "a", type = types.UnitKilled, count = 2 } })
+			local triggers = conditionsLoader.ProcessRawTriggers(rawTriggers)
 			objectives.alpha.count = 5
 
-			objectivesLoader.ApplyThresholds("alpha", objectives.alpha, rawTriggers)
+			objectivesLoader.ApplyThresholds("alpha", objectives.alpha, triggers)
 
-			assert.are.equal(5, rawTriggers.__objective_alpha.count)
+			assert.are.equal(5, triggers.__objective_alpha.conditions[1].count)
 			assert.are.equal(5, objectives.alpha.target)
 		end)
 

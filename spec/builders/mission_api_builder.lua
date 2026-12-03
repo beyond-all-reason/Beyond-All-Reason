@@ -43,7 +43,7 @@ end, math.huge)
 ---@field ActionDefinitions table
 ---@field ConditionDefinitions table
 ---@field Modules table
----@field ActivateTrigger fun(trigger: table)
+---@field ActivateTrigger fun(condition: table)
 ---@field calls MissionApiMockCalls
 ---@field clearCalls fun()
 
@@ -206,11 +206,19 @@ function MB:WithCurrentStage(stageID)
 	return self
 end
 
+-- Points each condition back at its trigger, as conditions_loader.lua does.
+local function linkConditions(trigger)
+	for _, condition in ipairs(trigger.conditions or {}) do
+		condition.trigger = trigger
+	end
+	return trigger
+end
+
 ---@param triggerID string
----@param trigger table
+---@param trigger table a loaded trigger, its condition fields in `conditions`
 ---@return MissionApiBuilder
 function MB:WithTrigger(triggerID, trigger)
-	self.triggers[triggerID] = trigger or {}
+	self.triggers[triggerID] = linkConditions(trigger or { conditions = { {} } })
 	return self
 end
 
@@ -220,7 +228,7 @@ end
 ---@return MissionApiBuilder
 function MB:WithObjectiveTrigger(objectiveID, trigger)
 	local triggerID = "__objective_" .. objectiveID
-	self.triggers[triggerID] = trigger or { settings = { active = false } }
+	self.triggers[triggerID] = linkConditions(trigger or { settings = { active = false }, conditions = { {} } })
 	self.objectiveTriggers[objectiveID] = triggerID
 	return self
 end
@@ -508,10 +516,10 @@ function MB:Build(installed)
 		ConditionDefinitions = self.conditionDefinitions,
 		Modules = modules,
 		-- Activates when the batch ends, as the triggers gadget's ActivateTrigger does.
-		ActivateTrigger = function(trigger)
+		ActivateTrigger = function(condition)
 			GG["MissionAPI"].Modules.Batch.Defer(function()
 				activateTriggerCalls[#activateTriggerCalls + 1] =
-					{ trigger = trigger, stageID = GG["MissionAPI"].CurrentStageID }
+					{ condition = condition, stageID = GG["MissionAPI"].CurrentStageID }
 			end)
 		end,
 		--- Recorded module calls, keyed by the stub they came from:

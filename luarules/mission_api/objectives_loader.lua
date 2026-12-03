@@ -20,15 +20,15 @@ local stagesLoader = VFS.Include("luarules/mission_api/stages_loader.lua")
 local OBJECTIVE_CONDITION_PREFIX = "__objective_"
 local THRESHOLD_FIELDS = { "count", "atLeast", "atMost" }
 
---- Each objective contributes a condition record to the same space the triggers
---- gadget dispatches over, so objectives reuse every condition handler rather
+--- Each objective with a condition contributes a trigger record to the same space the
+--- triggers gadget dispatches over, so objectives reuse every condition handler rather
 --- than duplicating their matching logic.
 ---
 --- The record carries `onActivate` instead of `actions`: activation completes
 --- the objective rather than invoking mission actions. Records are never
 --- repeating, which is what makes completion latched. They start inactive; the
 --- objective switches its record on and off as it is activated and canceled.
-local function buildConditionRecord(objectiveID, objective, objectiveStages)
+local function buildTriggerRecord(objectiveID, objective, objectiveStages)
 	return {
 		type = objective.type,
 		parameters = objective.parameters or {},
@@ -71,8 +71,9 @@ local function applyThresholds(objectiveID, objective, triggers)
 	if not trigger then
 		return
 	end
+	local condition = trigger.conditions[1]
 	for _, field in ipairs(THRESHOLD_FIELDS) do
-		trigger[field] = objective[field]
+		condition[field] = objective[field]
 	end
 end
 
@@ -91,7 +92,7 @@ local function processRawObjectives(rawObjectives, rawTriggers, rawActions, stag
 
 		if objective.type ~= nil then
 			local triggerID = OBJECTIVE_CONDITION_PREFIX .. objectiveID
-			rawTriggers[triggerID] = buildConditionRecord(objectiveID, objective, stagesByObjective[objectiveID] or {})
+			rawTriggers[triggerID] = buildTriggerRecord(objectiveID, objective, stagesByObjective[objectiveID] or {})
 			GG["MissionAPI"].ObjectiveTriggers[objectiveID] = triggerID
 		end
 	end

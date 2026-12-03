@@ -322,8 +322,8 @@ describe("mission_api.conditions_loader", function()
 			local triggers = conditionsLoader.ProcessRawTriggers(raw)
 
 			assert.are_not.equal(raw.t, triggers.t) -- top-level copy
-			assert.are_not.equal(raw.t.parameters, triggers.t.parameters) -- nested deep copy
-			assert.are.same({ quantity = 1 }, triggers.t.parameters) -- but equal by value
+			assert.are_not.equal(raw.t.parameters, triggers.t.conditions[1].parameters) -- nested deep copy
+			assert.are.same({ quantity = 1 }, triggers.t.conditions[1].parameters) -- but equal by value
 		end)
 
 		it("preserves an explicit active = false", function()

@@ -79,8 +79,10 @@ end
 --- values for the runtime check in api_missions_triggers.lua.
 local function resolveTriggers(triggers)
 	for _, trigger in pairs(triggers) do
-		resolveParameters(trigger.parameters)
-		resolveThresholds(trigger)
+		for _, condition in ipairs(trigger.conditions) do
+			resolveParameters(condition.parameters)
+			resolveThresholds(condition)
+		end
 
 		local triggerDifficulties = trigger.settings.difficulties
 		if triggerDifficulties ~= nil then

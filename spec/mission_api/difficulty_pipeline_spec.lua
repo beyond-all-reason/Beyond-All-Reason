@@ -204,7 +204,7 @@ describe("mission_api difficulty pipeline", function()
 
 	it("resolves trigger parameters and converts the settings gate names to difficulty values", function()
 		local missionApi = loadMission(wrappedMission(), HARD)
-		assert.are.equal(60, missionApi.Triggers.wave.parameters.timeRemaining)
+		assert.are.equal(60, missionApi.Triggers.wave.conditions[1].parameters.timeRemaining)
 		assert.are.same({ MEDIUM, HARD }, missionApi.Triggers.wave.settings.difficulties)
 		assert.are.same({}, missionApi.Triggers.anyDifficulty.settings.difficulties)
 	end)
@@ -224,21 +224,21 @@ describe("mission_api difficulty pipeline", function()
 		assert.are.equal(2, missionApi.Objectives.holdBots.target)
 
 		---@type { count: number, parameters: { unitDefName: string } }
-		local surviveRecord = missionApi.Triggers.__objective_surviveTimer
+		local surviveRecord = missionApi.Triggers.__objective_surviveTimer.conditions[1]
 		assert.are.equal(4, surviveRecord.count)
 		assert.are.equal("armpw", surviveRecord.parameters.unitDefName)
-		assert.are.equal(6, missionApi.Triggers.__objective_killBots.count)
-		assert.are.equal(2, missionApi.Triggers.__objective_holdBots.atLeast)
+		assert.are.equal(6, missionApi.Triggers.__objective_killBots.conditions[1].count)
+		assert.are.equal(2, missionApi.Triggers.__objective_holdBots.conditions[1].atLeast)
 	end)
 
 	it("resolves the same mission differently on another difficulty", function()
 		local missionApi = loadMission(wrappedMission(), EASY)
-		assert.are.equal(120, missionApi.Triggers.wave.parameters.timeRemaining)
+		assert.are.equal(120, missionApi.Triggers.wave.conditions[1].parameters.timeRemaining)
 		assert.are.equal(1, #missionApi.Actions.spawnBots.parameters.unitLoadout)
 		assert.are.equal(2, missionApi.Objectives.surviveTimer.target)
-		assert.are.equal(2, missionApi.Triggers.__objective_surviveTimer.count)
+		assert.are.equal(2, missionApi.Triggers.__objective_surviveTimer.conditions[1].count)
 		assert.are.equal("s1", missionApi.Objectives.killBots.nextStage)
-		assert.are.equal(1, missionApi.Triggers.__objective_holdBots.atLeast)
+		assert.are.equal(1, missionApi.Triggers.__objective_holdBots.conditions[1].atLeast)
 	end)
 
 	it("validates and resolves the difficulties_test dev mission cleanly", function()

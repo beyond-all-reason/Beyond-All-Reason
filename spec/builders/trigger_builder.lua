@@ -1,6 +1,6 @@
 -- Trigger Builder
 -- Builds a loaded trigger: the table api_missions_triggers.lua holds in
--- GG['MissionAPI'].Triggers and hands to a trigger's call-in handlers.
+-- GG['MissionAPI'].Triggers. Its condition is the table call-in handlers receive.
 --
 -- A mission author writes only `parameters` and `settings`; conditions_loader's
 -- ProcessRawTriggers then fills in the settings defaults and the run-time
@@ -11,12 +11,16 @@
 local conditionsLoader = VFS.Include("luarules/mission_api/conditions_loader.lua")
 
 ---@class TriggerMock
----@field parameters table
 ---@field settings table
 ---@field triggered boolean
 ---@field repeatCount number
+---@field conditions ConditionMock[]
+
+---@class ConditionMock
+---@field parameters table
 ---@field occurrences number
 ---@field metricSatisfied boolean
+---@field trigger TriggerMock
 
 ---@class TriggerBuilder
 ---@field parameters table
@@ -73,6 +77,13 @@ end
 ---@return TriggerMock
 function TB:Build()
 	return conditionsLoader.ProcessRawTriggers({ trigger = self:BuildRaw() }).trigger
+end
+
+---The trigger's condition, the table its call-in handlers receive.
+---@param self TriggerBuilder
+---@return ConditionMock
+function TB:BuildCondition()
+	return self:Build().conditions[1]
 end
 
 return TB

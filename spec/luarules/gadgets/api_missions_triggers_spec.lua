@@ -70,15 +70,19 @@ describe("api_missions_triggers loadout names", function()
 
 	local function unitsOwned(unitName, atLeast)
 		return {
-			type = UNITS_OWNED,
-			parameters = { teamName = 0, unitName = unitName },
-			atLeast = atLeast,
+			conditions = {
+				{
+					type = UNITS_OWNED,
+					parameters = { teamName = 0, unitName = unitName },
+					atLeast = atLeast,
+					occurrences = 0,
+					metricSatisfied = false,
+				},
+			},
 			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
-			metricSatisfied = false,
 		}
 	end
 
@@ -135,14 +139,13 @@ describe("api_missions_triggers interface events", function()
 
 	local function waitsFor(conditionType, parameters)
 		return {
-			type = conditionType,
-			parameters = parameters,
+			conditions = {
+				{ type = conditionType, parameters = parameters, occurrences = 0, metricSatisfied = false },
+			},
 			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
-			metricSatisfied = false,
 		}
 	end
 

@@ -112,9 +112,11 @@ end
 
 local function resolveTriggerThresholds(triggers)
 	for _, trigger in pairs(triggers) do
-		for _, fieldName in ipairs(objectivesLoader.ThresholdFields) do
-			if hasVariableReference(trigger[fieldName]) then
-				trigger[fieldName] = resolveValue(trigger[fieldName])
+		for _, condition in ipairs(trigger.conditions) do
+			for _, fieldName in ipairs(objectivesLoader.ThresholdFields) do
+				if hasVariableReference(condition[fieldName]) then
+					condition[fieldName] = resolveValue(condition[fieldName])
+				end
 			end
 		end
 	end
@@ -128,7 +130,9 @@ local function resolveReferences(triggers, actions, objectives, processValue)
 	local registered = {}
 	local conditionSchema = GG["MissionAPI"].ConditionDefinitions.Parameters
 	for _, trigger in pairs(triggers) do
-		registerParameters(trigger.parameters, conditionSchema[trigger.type], registered)
+		for _, condition in ipairs(trigger.conditions) do
+			registerParameters(condition.parameters, conditionSchema[condition.type], registered)
+		end
 	end
 	local actionSchema = GG["MissionAPI"].ActionDefinitions.Parameters
 	for _, action in pairs(actions) do

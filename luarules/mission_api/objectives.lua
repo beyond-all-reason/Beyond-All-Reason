@@ -18,7 +18,7 @@ local function activateEventTrigger(triggerID)
 	if not triggerID then
 		return
 	end
-	GG["MissionAPI"].ActivateTrigger(GG["MissionAPI"].Triggers[triggerID])
+	GG["MissionAPI"].ActivateTrigger(GG["MissionAPI"].Triggers[triggerID].conditions[1])
 end
 
 -- placeholder until UI widget exists
@@ -55,8 +55,9 @@ local function setObjectiveActive(objectiveID, active)
 
 	-- A metric only reports when its value changes. One that was already in range
 	-- while the objective was inactive would otherwise wait for the next change.
-	if active and trigger.lastValue ~= nil then
-		GG["MissionAPI"].EvaluateMetric(trigger, trigger.lastValue)
+	local condition = trigger.conditions[1]
+	if active and condition.lastValue ~= nil then
+		GG["MissionAPI"].EvaluateMetric(condition, condition.lastValue)
 	end
 end
 
