@@ -970,7 +970,7 @@ local function findBadWords(str)
 	end
 end
 
-local function blockBadWords(badWord)
+local function alertBadWords(badWord)
 	addChatLine(
 		Spring.GetGameFrame(),
 		LineTypes.System,
@@ -3841,21 +3841,21 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 
 	if key == 13 or key == 271 then -- RETURN / keypad enter
 		if showTextInput then
-			local badWord = findBadWords(inputText)
 			if inputMode == "label" then
+				local badWord = findBadWords(inputText)
 				if badWord ~= nil and inputText ~= lastMessage then
-					blockBadWords(badWord)
+					alertBadWords(badWord)
 					lastMessage = inputText
-				else
-					if state.mapmarkWorldX and state.mapmarkWorldY and state.mapmarkWorldZ then
-						Spring.MarkerAddPoint(
-							state.mapmarkWorldX,
-							state.mapmarkWorldY,
-							state.mapmarkWorldZ,
-							inputText,
-							false
-						)
-					end
+					inputText = ""
+				end
+				if state.mapmarkWorldX and state.mapmarkWorldY and state.mapmarkWorldZ then
+					Spring.MarkerAddPoint(
+						state.mapmarkWorldX,
+						state.mapmarkWorldY,
+						state.mapmarkWorldZ,
+						inputText,
+						false
+					)
 				end
 				cancelChatInput()
 			elseif ctrl or alt or shift then
@@ -3892,8 +3892,9 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 						cancelChatInput()
 						Spring.SendCommands(command)
 					else
+						local badWord = findBadWords(inputText)
 						if badWord ~= nil and inputText ~= lastMessage then
-							blockBadWords(badWord)
+							alertBadWords(badWord)
 						else
 							if inputMode == "a:" then
 								Spring.SendAllyChat(inputText)
