@@ -110,7 +110,7 @@ return {
 				name = "Heavy g2g barrage plasma battery",
 				noselfdamage = true,
 				range = 1650,
-				reloadtime = 4,
+				reloadtime = 4.2,
 				soundhit = "xplonuk5",
 				soundhitwet = "splslrg",
 				soundstart = "xplolrg5",
