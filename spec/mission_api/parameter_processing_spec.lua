@@ -28,11 +28,11 @@ describe("mission_api.parameter_processing", function()
 		return actions.a.parameters
 	end
 
-	--- Processes trigger 't', and returns its parameters afterwards.
-	local function processTrigger(trigger)
-		local triggers = { t = trigger }
+	--- Processes the condition of trigger 't', and returns its parameters afterwards.
+	local function processCondition(condition)
+		local triggers = { t = { conditions = { condition } } }
 		parameterProcessing.ProcessTriggerParameters(triggers)
-		return triggers.t.parameters
+		return condition.parameters
 	end
 
 	before_each(function()
@@ -191,7 +191,7 @@ describe("mission_api.parameter_processing", function()
 
 	describe("enum sets", function()
 		it("turns the list of values into a set", function()
-			local parameters = processTrigger({
+			local parameters = processCondition({
 				type = conditionTypes.ResourceIncome,
 				parameters = { teamID = 0, resource = "metal", quantity = 1, sources = { "extractor", "reclaim" } },
 			})

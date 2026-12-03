@@ -68,29 +68,46 @@ local function processRawTriggers(rawTriggers)
 		rawTrigger.settings = settings
 		rawTrigger.triggered = false
 		rawTrigger.repeatCount = 0
-		-- Threshold bookkeeping: `occurrences` tallies event conditions towards
-		-- `count`; `metricSatisfied` edge-triggers metric conditions.
-		rawTrigger.occurrences = 0
-		rawTrigger.metricSatisfied = false
 
-		triggers[triggerID] = table.copy(rawTrigger)
+		local trigger = table.copy(rawTrigger)
+		trigger.conditions = {
+			{
+				trigger = trigger,
+				type = trigger.type,
+				parameters = trigger.parameters,
+				count = trigger.count,
+				atLeast = trigger.atLeast,
+				atMost = trigger.atMost,
+				-- Threshold bookkeeping:
+				-- - `occurrences` tallies event conditions towards their `count`
+				-- - `metricSatisfied` is the activation edge for metric conditions
+				occurrences = 0,
+				metricSatisfied = false,
+			},
+		}
+		trigger.type, trigger.parameters = nil, nil
+		trigger.count, trigger.atLeast, trigger.atMost = nil, nil, nil
+
+		triggers[triggerID] = trigger
 	end
 
 	return triggers
 end
 
---- Groups triggers by type once at load, so per-frame call-in dispatch does not
---- have to scan every trigger for every type registered on that call-in.
-local function indexTriggersByType(triggers)
+--- Groups conditions by type once at load, so per-frame call-in dispatch does not
+--- have to scan every condition for every type registered on that call-in.
+local function indexConditionsByType(triggers)
 	local byType = {}
 
-	for triggerID, trigger in pairs(triggers) do
-		local ofType = byType[trigger.type]
-		if not ofType then
-			ofType = {}
-			byType[trigger.type] = ofType
+	for _, trigger in pairs(triggers) do
+		for _, condition in ipairs(trigger.conditions) do
+			local ofType = byType[condition.type]
+			if not ofType then
+				ofType = {}
+				byType[condition.type] = ofType
+			end
+			ofType[#ofType + 1] = condition
 		end
-		ofType[#ofType + 1] = { id = triggerID, trigger = trigger }
 	end
 
 	return byType
@@ -99,5 +116,5 @@ end
 return {
 	LoadConditionDefinitions = loadConditionDefinitions,
 	ProcessRawTriggers = processRawTriggers,
-	IndexTriggersByType = indexTriggersByType,
+	IndexConditionsByType = indexConditionsByType,
 }

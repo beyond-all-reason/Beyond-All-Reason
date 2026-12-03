@@ -99,8 +99,10 @@ local function resolveTriggers(triggers)
 	end
 
 	for _, trigger in pairs(triggers) do
-		resolveParameters(trigger.parameters)
-		resolveThresholds(trigger)
+		for _, condition in ipairs(trigger.conditions) do
+			resolveParameters(condition.parameters)
+			resolveThresholds(condition)
+		end
 
 		local prerequisites = trigger.settings.prerequisites
 		for i = #prerequisites, 1, -1 do

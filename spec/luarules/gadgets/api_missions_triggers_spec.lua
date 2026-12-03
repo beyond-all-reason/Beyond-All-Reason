@@ -70,15 +70,19 @@ describe("api_missions_triggers loadout names", function()
 
 	local function unitsOwned(unitName, atLeast)
 		return {
-			type = UNITS_OWNED,
-			parameters = { teamName = 0, unitName = unitName },
-			atLeast = atLeast,
+			conditions = {
+				{
+					type = UNITS_OWNED,
+					parameters = { teamName = 0, unitName = unitName },
+					atLeast = atLeast,
+					occurrences = 0,
+					metricSatisfied = false,
+				},
+			},
 			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
-			metricSatisfied = false,
 		}
 	end
 
@@ -138,14 +142,13 @@ describe("api_missions_triggers interface events", function()
 
 	local function waitsFor(conditionType, parameters)
 		return {
-			type = conditionType,
-			parameters = parameters,
+			conditions = {
+				{ type = conditionType, parameters = parameters, occurrences = 0, metricSatisfied = false },
+			},
 			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
-			metricSatisfied = false,
 		}
 	end
 
@@ -323,14 +326,18 @@ describe("api_missions_triggers campaign AI signals", function()
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for _, basePlanName in ipairs(basePlanNames) do
 			builder:WithTrigger(basePlanName, {
-				type = BASE_PLAN_FINISHED_CONDITION,
-				parameters = { basePlanName = basePlanName },
+				conditions = {
+					{
+						type = BASE_PLAN_FINISHED_CONDITION,
+						parameters = { basePlanName = basePlanName },
+						occurrences = 0,
+						metricSatisfied = false,
+					},
+				},
 				settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
 				actions = {},
 				triggered = false,
 				repeatCount = 0,
-				occurrences = 0,
-				metricSatisfied = false,
 			})
 		end
 		missionApi = builder:Install(env)
@@ -820,14 +827,13 @@ describe("api_missions_triggers camera areas", function()
 			triggerSettings[key] = value
 		end
 		return {
-			type = CAMERA_SHOWS_AREA,
-			parameters = parameters,
+			conditions = {
+				{ type = CAMERA_SHOWS_AREA, parameters = parameters, occurrences = 0, metricSatisfied = false },
+			},
 			settings = triggerSettings,
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
-			metricSatisfied = false,
 		}
 	end
 
@@ -981,7 +987,7 @@ describe("api_missions_triggers camera areas", function()
 
 	it("fires an area already in view once the trigger's prerequisite fires", function()
 		local intro = showsArea({}, { active = false })
-		intro.type = CAMERA_SHOWS_AREA + 1
+		intro.conditions[1].type = CAMERA_SHOWS_AREA + 1
 		startMission({
 			intro = intro,
 			zoomOut = showsArea({ area = BASE }, { prerequisites = { "intro" } }),
@@ -1043,15 +1049,19 @@ describe("api_missions_triggers reclaim income", function()
 
 	local function readsIncome(teamID, resource, source)
 		return {
-			type = RESOURCE_INCOME,
-			parameters = { teamName = teamID, resource = resource, sources = { [source] = true } },
-			atLeast = math.huge,
+			conditions = {
+				{
+					type = RESOURCE_INCOME,
+					parameters = { teamName = teamID, resource = resource, sources = { [source] = true } },
+					atLeast = math.huge,
+					occurrences = 0,
+					metricSatisfied = false,
+				},
+			},
 			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
-			metricSatisfied = false,
 		}
 	end
 
@@ -1067,7 +1077,7 @@ describe("api_missions_triggers reclaim income", function()
 	end
 
 	local function income(triggerID)
-		return missionApi.Triggers[triggerID].lastValue
+		return missionApi.Triggers[triggerID].conditions[1].lastValue
 	end
 
 	before_each(function()

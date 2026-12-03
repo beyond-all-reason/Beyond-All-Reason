@@ -215,9 +215,9 @@ local function processSchemaParameters(parameters, schema)
 	end
 end
 
-local function processParameters(actionsOrTriggers, schemaParameters)
-	for _, actionOrTrigger in pairs(actionsOrTriggers) do
-		processSchemaParameters(actionOrTrigger.parameters or {}, schemaParameters[actionOrTrigger.type])
+local function processParameters(actionsOrConditions, schemaParameters)
+	for _, actionOrCondition in pairs(actionsOrConditions) do
+		processSchemaParameters(actionOrCondition.parameters or {}, schemaParameters[actionOrCondition.type])
 	end
 end
 
@@ -226,7 +226,9 @@ local function processActionParameters(actions)
 end
 
 local function processTriggerParameters(triggers)
-	processParameters(triggers, conditionsSchemaParameters)
+	for _, trigger in pairs(triggers) do
+		processParameters(trigger.conditions, conditionsSchemaParameters)
+	end
 end
 
 return {
