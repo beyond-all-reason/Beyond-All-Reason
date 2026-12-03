@@ -11,8 +11,8 @@
   - Impulse 0.5 → 1.0 (low traj), 0.5 → 1.5 (high traj)
   - Edgeeffectiveness 0.4 → 0.15
 - [Agitator, Gauntlet]
-  - 1250m / 12500e / 19300 bt → 1100m / 12000 / 21000 bt cost, 3050 → 3400 (Armada)
-  - 1300m / 13500e / 17400 bt → 1150m / 13000 / 22000 bt cost, 3250 → 3800 health (Cortex)
+  - 1250m / 12500e / 19300 bt → 1100m / 12000e / 21000 bt cost, 3050 → 3400 health (Armada)
+  - 1300m / 13500e / 17400 bt → 1150m / 13000e / 22000 bt cost, 3250 → 3800 health (Cortex)
   - Impulse 0.5 → 1.0 (low traj)
   - Edgeeffectiveness 0.4 → 0.15
   - 450 → 430 projectile speed in low trajectory
@@ -27,7 +27,7 @@
 - [Liche] 0.65 → Edgeeffectiveness, 256 → 280 AoE
 - [Karganeth] 0.15 → 0.5 Edgeeffectiveness, 64 → 56 AoE
 - [LPRCs] Impulse 1.1x → 1.5x
-- [Kraken] Impulse added
+- [Gorgon] Impulse added
 - [Pitbull] Impulse added, damage reduction vs ships removed, targetmoveerror removed
 - [Scorpion] Damage reduction vs ships removed, targetmoveerror removed
 - [Pounder]
@@ -109,8 +109,8 @@
   - +6% DPS
   - 550 → 600 weaponvelocity
 - [Missile Ships]
-  - 61.4 → 40 Speed
-  - 3350 → 5000 health
+  - 61.4 → 44 Speed, 3350 → 5000 health (Cortex)
+  - 63   → 46 Speed, 3350 → 5000 health (Armada)
   - 10000 → 30000 energycost, 24000 → 40000 buildtime
   - 68 AoE / 0.15 EE → 68 AoE / 0.5 EE (Cortex)
   - 75 AoE / 0.65 EE → 68 AoE / 0.5 EE (Armada) (Previously Armada ship just had much better AoE, despite the ships having same cost and DPS. There is also no way to see those stats ingame so hard to notice)
@@ -129,7 +129,7 @@
   - 49.5 → 41 speed
   - 0.008 → 0.01 acceleration/deceleration
 - [Epoch]
-  - 310 000 → 450 000 buildtime
+  - 310 000 → 430 000 buildtime
   - 190 000 → 250 000 energycost
   - 53.8 → 45 speed
 - [Minelayers]
