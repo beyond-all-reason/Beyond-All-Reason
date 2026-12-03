@@ -15,8 +15,8 @@ describe("mission_api.conditions.camera_shows_area", function()
 	local context ---@type table
 	local view ---@type { players: table, since: integer? }
 
-	local function trigger(parameters, settings)
-		return TriggerBuilder.new():WithParameters(parameters):WithSettings(settings):Build()
+	local function trigger(settings)
+		return TriggerBuilder.new():WithParameters({ area = area }):WithSettings(settings):Build()
 	end
 
 	local function runFrames(t, fromFrame, toFrame)
@@ -35,12 +35,11 @@ describe("mission_api.conditions.camera_shows_area", function()
 		assert.are.same({
 			type = "CameraShowsArea",
 			area = "Area!",
-			seconds = "Quantity",
 		}, summarizeSchema(cameraShowsArea))
 	end)
 
 	it("fires on the frame after the area comes into view", function()
-		local t = trigger({ area = area })
+		local t = trigger()
 		runFrames(t, 1, 10)
 		view.since = 10
 		runFrames(t, 11, 11)
@@ -48,36 +47,12 @@ describe("mission_api.conditions.camera_shows_area", function()
 	end)
 
 	it("does not fire while the area is out of view", function()
-		runFrames(trigger({ area = area }), 1, 100)
+		runFrames(trigger(), 1, 100)
 		assert.are.equal(0, context.timesFired())
-	end)
-
-	it("waits for the area to stay in view for its seconds", function()
-		local t = trigger({ area = area, seconds = 2 })
-		runFrames(t, 1, 10)
-		view.since = 10
-		runFrames(t, 11, 69)
-		assert.are.equal(0, context.timesFired())
-		runFrames(t, 70, 70)
-		assert.are.equal(1, context.timesFired())
-	end)
-
-	it("starts the seconds again when the area goes out of view and back", function()
-		local t = trigger({ area = area, seconds = 2 })
-		runFrames(t, 1, 10)
-		view.since = 10
-		runFrames(t, 11, 55)
-		view.since = nil
-		runFrames(t, 56, 60)
-		view.since = 60
-		runFrames(t, 61, 119)
-		assert.are.equal(0, context.timesFired())
-		runFrames(t, 120, 120)
-		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("fires once for each time the area is in view", function()
-		local t = trigger({ area = area }, { repeating = true })
+		local t = trigger({ repeating = true })
 		runFrames(t, 1, 10)
 		view.since = 10
 		runFrames(t, 11, 40)
@@ -89,27 +64,17 @@ describe("mission_api.conditions.camera_shows_area", function()
 		assert.are.equal(2, context.timesFired())
 	end)
 
-	it("fires an area already in view at once when the trigger becomes active, with no seconds", function()
-		local t = trigger({ area = area })
-		local isActive = false
+	it("fires an area already in view once the trigger opens", function()
+		local t = trigger()
+		local isOpen = false
 		context.IsTriggerValid = function()
-			return isActive
+			return isOpen
 		end
 		view.since = 5
 		runFrames(t, 6, 100)
 		assert.are.equal(0, context.timesFired())
-		isActive = true
+		isOpen = true
 		runFrames(t, 101, 101)
-		assert.are.equal(1, context.timesFired())
-	end)
-
-	it("counts from when the area came into view when the trigger was active first", function()
-		local t = trigger({ area = area, seconds = 1 })
-		runFrames(t, 1, 50)
-		view.since = 50
-		runFrames(t, 51, 79)
-		assert.are.equal(0, context.timesFired())
-		runFrames(t, 80, 80)
 		assert.are.equal(1, context.timesFired())
 	end)
 end)

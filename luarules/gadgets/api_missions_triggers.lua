@@ -70,12 +70,9 @@ local detectionCount = 0
 local undetectedUnits = {}
 local capturedUnits = {}
 
--- The areas CameraShowsArea waits for, in the order the players' clients number them, and their views.
-local cameraAreas = {} ---@type (string|table)[]
-local viewsByAreaIndex = {} ---@type { players: table<integer, true>, since: integer? }[]
-local publishedCameraAreas
+-- Each CameraShowsArea trigger's view of its area, and the time in view it last fired for.
 local cameraAreaViews = {}
-local cameraAreaWaits = {}
+local cameraAreaFiredFor = {}
 
 local pendingTriggers = {}
 local triggersToEvaluate = {}
@@ -383,61 +380,12 @@ local function hasConstructionStarted(buildeeID, triggerID)
 	return claims and claims[triggerID]
 end
 
-local function isSpectator(playerID)
-	return select(3, Spring.GetPlayerInfo(playerID, false))
-end
-
--- Named areas change shape, so their current shapes are published again whenever they differ.
-local function publishCameraAreas()
-	local resolveArea = GG["MissionAPI"].Modules.Areas.ResolveArea
-	local shapes = {}
-	for areaIndex, area in ipairs(cameraAreas) do
-		shapes[areaIndex] = resolveArea(area) or false
-	end
-	local published = Json.encode(shapes)
-	if published ~= publishedCameraAreas then
-		publishedCameraAreas = published
-		Spring.SetGameRulesParam(CameraAreas.AreasParam, published)
-	end
-end
-
 -- Numbers the CameraShowsArea triggers' areas; triggers on the same area share its view.
 local function watchCameraAreas()
-	local viewOfArea = {}
 	processTriggersOfType(conditionTypes.CameraShowsArea, function(trigger, triggerID)
-		local area = trigger.parameters.area
-		if not viewOfArea[area] then
-			cameraAreas[#cameraAreas + 1] = area
-			viewsByAreaIndex[#viewsByAreaIndex + 1] = { players = {} }
-			viewOfArea[area] = viewsByAreaIndex[#viewsByAreaIndex]
-		end
-		cameraAreaViews[triggerID] = viewOfArea[area]
+		cameraAreaViews[triggerID] = CameraAreas.Watch(trigger.parameters.area)
 	end)
-	if cameraAreas[1] then
-		publishCameraAreas()
-	end
-end
-
--- An area is in view from the frame one player's camera shows it until no player's does.
-local function setCameraAreaShown(view, playerID, shown)
-	local players = view.players
-	if shown then
-		if next(players) == nil then
-			view.since = Spring.GetGameFrame()
-		end
-		players[playerID] = true
-	else
-		players[playerID] = nil
-		if next(players) == nil then
-			view.since = nil
-		end
-	end
-end
-
-local function hideCameraAreasOf(playerID)
-	for _, view in ipairs(viewsByAreaIndex) do
-		setCameraAreaShown(view, playerID, false)
-	end
+	CameraAreas.Update()
 end
 
 ----------------------------------------------------------------
@@ -468,8 +416,8 @@ function gadget:GameFrame(frameNumber)
 
 	dispatchConditionCallin("GameFrame", frameNumber)
 
-	if cameraAreas[1] and frameNumber % CameraAreas.CheckIntervalFrames == 0 then
-		publishCameraAreas()
+	if frameNumber % CameraAreas.UpdateIntervalFrames == 0 then
+		CameraAreas.Update()
 	end
 
 	if frameNumber % seismicIntervalFrames == 0 then
@@ -780,18 +728,14 @@ end
 function gadget:RecvLuaMsg(message, playerID)
 	local eventKind, eventID = InterfaceEvents.Read(message)
 	if eventKind then
-		if not isSpectator(playerID) and interfaceEventCallins[eventKind] then
+		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
+		if not isSpectator and interfaceEventCallins[eventKind] then
 			dispatchConditionCallin(interfaceEventCallins[eventKind], eventID, playerID)
 		end
 		return true
 	end
 
-	local cameraAreaIndex, isShown = CameraAreas.Read(message) ---@type integer?, boolean?
-	if cameraAreaIndex then
-		local view = viewsByAreaIndex[cameraAreaIndex]
-		if view and not isSpectator(playerID) then
-			setCameraAreaShown(view, playerID, isShown)
-		end
+	if CameraAreas.Receive(message, playerID) then
 		return true
 	end
 
@@ -824,17 +768,6 @@ function gadget:RecvLuaMsg(message, playerID)
 	end
 
 	return true
-end
-
--- A player who stops playing shows no area any more, though their client says no change.
-function gadget:PlayerChanged(playerID)
-	if isSpectator(playerID) then
-		hideCameraAreasOf(playerID)
-	end
-end
-
-function gadget:PlayerRemoved(playerID)
-	hideCameraAreasOf(playerID)
 end
 
 function gadget:Initialize()
@@ -917,7 +850,7 @@ function gadget:Initialize()
 		GatheredUnitsInAreas = gatheredUnitsInAreas,
 		OccupiedAreas = occupiedAreas,
 		CameraAreaViews = cameraAreaViews,
-		CameraAreaWaits = cameraAreaWaits,
+		CameraAreaFiredFor = cameraAreaFiredFor,
 		GetReclaimIncomeSnapshot = function(teamID)
 			return teamReclaimIncomeSnapshot[teamID]
 		end,

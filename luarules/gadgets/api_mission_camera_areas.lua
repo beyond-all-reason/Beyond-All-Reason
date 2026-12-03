@@ -17,30 +17,55 @@ end
 
 local CameraAreas = VFS.Include("luarules/mission_api/camera_areas.lua")
 
+-- Real time: the camera moves at the same speed at every game speed.
+local CHECK_SECONDS = 0.25
+-- Settled: per second, moved less than this share of its height above the ground, and turned less.
+local SETTLED_MOVE = 0.05
+local SETTLED_TURN = math.rad(3)
+
 local spGetGroundHeight = Spring.GetGroundHeight
 local spIsSphereInView = Spring.IsSphereInView
+local spGetCameraPosition = Spring.GetCameraPosition
+local spGetCameraDirection = Spring.GetCameraDirection
+local spGetTimer = Spring.GetTimer
+local spDiffTimers = Spring.DiffTimers
 
 local publishedAreas
 local areaPoints = {}
 local isShown = {}
+local lastCheck ---@type integer?
+local lastCamera ---@type [number, number, number, number, number, number]?
 
 -- Over water the player sees the surface, not the sea floor.
+local function surfaceHeight(x, z)
+	return math.max(spGetGroundHeight(x, z), 0)
+end
+
 local function arePointsInView(points)
 	for i = 1, #points, 2 do
 		local x, z = points[i], points[i + 1]
-		if not spIsSphereInView(x, math.max(spGetGroundHeight(x, z), 0), z) then
+		if not spIsSphereInView(x, surfaceHeight(x, z), z) then
 			return false
 		end
 	end
 	return true
 end
 
--- Sent as a Lua rules message, the change reaches RecvLuaMsg on every client on the same frame.
-function gadget:GameFrame(frameNumber)
-	if frameNumber % CameraAreas.CheckIntervalFrames ~= 0 or Spring.GetSpectatingState() then
-		return
+local function hasCameraSettled(seconds)
+	local x, y, z = spGetCameraPosition()
+	local dx, dy, dz = spGetCameraDirection()
+	local last = lastCamera
+	lastCamera = { x, y, z, dx, dy, dz }
+	if not last then
+		return false
 	end
+	local moved = math.sqrt((x - last[1]) ^ 2 + (y - last[2]) ^ 2 + (z - last[3]) ^ 2)
+	local height = math.max(y - surfaceHeight(x, z), 1)
+	local turned = math.acos(math.max(-1, math.min(1, dx * last[4] + dy * last[5] + dz * last[6])))
+	return moved <= SETTLED_MOVE * height * seconds and turned <= SETTLED_TURN * seconds
+end
 
+local function readAreas()
 	local published = Spring.GetGameRulesParam(CameraAreas.AreasParam)
 	if published ~= publishedAreas then
 		publishedAreas = published
@@ -48,10 +73,27 @@ function gadget:GameFrame(frameNumber)
 			areaPoints[areaIndex] = area and CameraAreas.GetAreaPoints(area)
 		end
 	end
+end
 
+-- An area comes into view once the camera has settled on it, and stays until it leaves the screen.
+-- Sent as a Lua rules message, the change reaches RecvLuaMsg on every client on the same frame.
+function gadget:Update()
+	local now = spGetTimer()
+	local seconds = lastCheck and spDiffTimers(now, lastCheck)
+	if seconds and seconds < CHECK_SECONDS then
+		return
+	end
+	lastCheck = now
+	if Spring.GetSpectatingState() then
+		return
+	end
+
+	readAreas()
+	local settled = hasCameraSettled(seconds or CHECK_SECONDS)
 	for areaIndex, points in ipairs(areaPoints) do
-		local shown = points and arePointsInView(points) or false
-		if shown ~= (isShown[areaIndex] or false) then
+		local wasShown = isShown[areaIndex] or false
+		local shown = points and (wasShown or settled) and arePointsInView(points) or false
+		if shown ~= wasShown then
 			isShown[areaIndex] = shown
 			Spring.SendLuaRulesMsg(CameraAreas.Message(areaIndex, shown))
 		end

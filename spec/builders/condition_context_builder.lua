@@ -26,7 +26,7 @@
 ---@field GatheredUnitsInAreas table
 ---@field OccupiedAreas table
 ---@field CameraAreaViews table
----@field CameraAreaWaits table
+---@field CameraAreaFiredFor table
 ---@field GetReclaimIncomeSnapshot fun(teamID: number): table?
 ---@field calls ConditionContextMockCalls
 ---@field timesFired fun(): number
@@ -143,7 +143,7 @@ function TCB:Build()
 		GatheredUnitsInAreas = {},
 		OccupiedAreas = {},
 		CameraAreaViews = {},
-		CameraAreaWaits = {},
+		CameraAreaFiredFor = {},
 		GetReclaimIncomeSnapshot = asFunction(nil),
 
 		--- Recorded context calls, keyed by the function they came from.

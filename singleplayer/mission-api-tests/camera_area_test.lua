@@ -1,5 +1,6 @@
 --- Test mission for CameraShowsArea. Every trigger repeats: look away and back for its message again.
---- The box opens at 5 s and wants 2 s in view, so a box already on screen then shows its message at 7 s.
+--- The box opens at 5 s, so a box already on screen with the camera still shows its message then.
+--- Pan onto it: the message shows once the camera stops moving.
 --- The outer area is added at 15 s. A corner off screen, or a corner's ground above the top edge, shows nothing.
 
 local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
@@ -34,7 +35,6 @@ local triggers = {
 		},
 		parameters = {
 			area = BOX,
-			seconds = 2,
 		},
 		actions = { 'boxInViewMessage' },
 	},
@@ -111,7 +111,7 @@ local actions = {
 	introMessage = {
 		type = actionTypes.SendMessage,
 		parameters = {
-			messageKey = "Show the whole box for 2 s (from 5 s on), or the whole small square.",
+			messageKey = "Show the whole box (from 5 s on), or the whole small square, and hold the camera still.",
 		},
 	},
 
@@ -125,7 +125,7 @@ local actions = {
 	boxInViewMessage = {
 		type = actionTypes.SendMessage,
 		parameters = {
-			messageKey = "box: in view for 2 s",
+			messageKey = "box: in view",
 		},
 	},
 
