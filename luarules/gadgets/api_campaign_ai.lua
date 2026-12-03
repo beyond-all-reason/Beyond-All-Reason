@@ -161,7 +161,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function addToBasePlan(basePlanID, unitDefID, x, z, isRebuilt, teamID)
 		local message = newMessage()
-			:cmdValue(topics.BASE_PLAN_ID, basePlanID)
+			:cmdValue(topics.BASE_REGION_ID, basePlanID)
 			:cmdDictArray(topics.BASE_ADD_BUILDTASK, planParams.UNITDEF, { unitDefID })
 			:paramArray(planParams.POSITION, { x, z })
 			:paramValue(planParams.REBUILD, isRebuilt and 1 or 0)
@@ -169,7 +169,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function cancelBasePlan(basePlanID, teamID)
-		local message = newMessage():cmdValue(topics.BASE_PLAN_CANCEL, basePlanID):toString()
+		local message = newMessage():cmdValue(topics.BASE_REGION_CANCEL, basePlanID):toString()
 		SendToUnsynced(SYNC_ACTION, teamID, message)
 	end
 
