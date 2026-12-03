@@ -39,7 +39,8 @@ A value is text (lines at "\n") or a table of parts, each optional:
   title = "Nettle",                        the title argument goes first
   text = "Light Anti-Air Missile Tower",   lines below the title
   corner = "T2",                           a small label in the top right corner
-  rows = { { "Average speed", "11.5" }, { "Minimum speed", "4", dim = true } },   a table
+  rows = { { "Average speed", "11.5" }, { "Minimum speed", "4", dim = true } },   a table; a row with lit = true is the one
+                                           in use (a band behind it; no stripes then, they would read as one)
   tags = { { tag, tag }, { tag } },        rows of tags, each { icon = "LuaUI/Images/...", label = "Medium", color = { r, g, b, a } },
                                            icon and label optional; an icon that is no file is left out
   note = "...",                            dimmer lines at the bottom
@@ -66,6 +67,7 @@ local NONE = {}
 local PART_TEXT = "\255\244\244\244"
 local PART_DIM = "\255\170\176\174"
 local ROW_STRIPE = { 1, 1, 1, 0.05 }
+local ROW_LIT = { 1, 1, 1, 0.12 }
 local TAG_PLATE = { 1, 1, 1, 0.08 }
 local GRAPH_GRID = { 1, 1, 1, 0.1 }
 local GRAPH_LINE = { 244 / 255, 244 / 255, 244 / 255 } -- PART_TEXT, as the rows' values
@@ -563,7 +565,9 @@ local function measureParts(view, W, H)
 	if rows and #rows > 0 then
 		H = H > 0 and H + gap or H
 		local labelW, valueW = 0, 0
+		parts.rowsLit = false
 		for i = 1, #rows do
+			parts.rowsLit = parts.rowsLit or rows[i].lit == true
 			labelW = mathMax(labelW, font:GetTextWidth(textOf(rows[i][1]) or "") * fontSize)
 			valueW = mathMax(valueW, font:GetTextWidth(textOf(rows[i][2]) or "") * fontSize)
 		end
@@ -712,7 +716,9 @@ local function drawParts(parts, addX, addY, maxWidth)
 	if parts.rowsTop then
 		for i, row in ipairs(view.rows) do
 			local top = addY - parts.rowsTop - (i - 1) * parts.rowH
-			if i % 2 == 0 then
+			if row.lit then
+				RectRound(addX - bgpadding, top - parts.rowH, right + bgpadding, top, 0, 0, 0, 0, 0, ROW_LIT)
+			elseif i % 2 == 0 and not parts.rowsLit then
 				RectRound(addX - bgpadding, top - parts.rowH, right + bgpadding, top, 0, 0, 0, 0, 0, ROW_STRIPE)
 			end
 			local color = row.dim and PART_DIM or PART_TEXT

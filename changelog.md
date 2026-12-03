@@ -1,7 +1,13 @@
 # December
 - [Terminus] New Legion heavy defence building in the Scavengers Units Pack.
+- [Extra Units]
+  - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
+  - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
+  - Dragon's Constitution health 9600 -> 5600, metal cost 1250 -> 1060
+  - Obligator missile damage 255 -> 314
 
 # November
+- [Aircraft] Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.
   - Spidergeddon is removed for being too spooky.
