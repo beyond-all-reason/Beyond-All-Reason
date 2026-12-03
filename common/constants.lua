@@ -28,6 +28,9 @@ Engine.FeatureSupport.targetBorderBug = isEngineMinVersion(2025, 6, 4) and not i
 ---@type boolean Whether the spring camera's smooth height tracking (mode 2) follows the smooth mesh (RecoilEngine #3012).
 Engine.FeatureSupport.smoothCameraHeightTracking = isEngineMinVersion(2026, 9)
 
+---@type boolean Whether Spring.GetHeadingFromVector swaps east and west for dz just above zero (fixed by RecoilEngine #3240).
+Engine.FeatureSupport.headingFromVectorBug = not isEngineMinVersion(2026, 11, 1)
+
 --------------------------------------------------------------------------------
 -- Extended LuaConst -----------------------------------------------------------
 

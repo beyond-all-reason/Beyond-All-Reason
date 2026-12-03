@@ -6,6 +6,7 @@ local env = SpecEnv.new({
 			return ({ [0] = 0, [1] = 16384, [2] = 32767, [3] = -16384 })[facing]
 		end,
 	},
+	Engine = { FeatureSupport = { headingFromVectorBug = true } },
 })
 local facingFunctions = SpecEnv.include(env, "common/springUtilities/facingFunctions.lua")
 

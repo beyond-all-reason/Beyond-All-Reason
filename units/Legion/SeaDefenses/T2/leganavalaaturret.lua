@@ -93,6 +93,7 @@ return {
 				cratermult = 0,
 				cylindertargeting = 1,
 				collidefriendly = false,
+				avoidfriendly = false,
 				edgeeffectiveness = 1,
 				explosiongenerator = "custom:flakshard",
 				gravityaffected = "true",
