@@ -55,6 +55,7 @@ local sqrt = math.sqrt
 local rad = math.rad
 
 local BrushShapes = require("common/brush_shapes")
+local LightAnim = VFS.Include("luaui/Include/light_anim.lua")
 
 ----------------------------------------------------------------
 -- Light type defaults
@@ -123,6 +124,11 @@ local LIGHT_DEFAULTS = {
 ---@field theta number
 ---@field beamLength number
 ---@field elevation number
+---@field soft boolean SOFT look: no haze, no shine, elevation tied to the radius.
+---@field anim table[]? Animation list new lights get.
+---@field look table The panel's look (LightAnim.newLook) the list is made from.
+---@field phase number? 0 to 1, shifts the animation of new lights.
+---@field randomPhase boolean Each new light gets its own phase.
 ---@field dragging boolean
 ---@field dragAction string? `"place"` or `"remove"` during a drag.
 ---@field placeTimer number
@@ -160,10 +166,92 @@ local lp = {
 	-- Elevation offset above ground
 	elevation = 20,
 
+	soft = false,
+	anim = nil,
+	look = LightAnim.newLook(),
+	phase = nil,
+	randomPhase = false,
+
 	dragging = false,
 	dragAction = nil,
 	placeTimer = 0,
 }
+
+-- What the panel shows of the look: per group its name and sliders (label, text, pos).
+---@type table<string, table>
+local lookUI = { motion = {}, glow = {} }
+local animFromLook = true
+local lookYaw, lookType
+
+local function refreshLookUI()
+	for group, ui in pairs(lookUI) do
+		local sliders = LightAnim.lookSliders(lp.look, group)
+		ui.name = lp.look[group]
+		for i = 1, 2 do
+			local s = sliders[i]
+			local v = s and lp.look[s.key]
+			ui[i] = s and { label = s.label, text = LightAnim.valueText(s, v), pos = LightAnim.sliderPos(s, v) } or nil
+		end
+	end
+end
+refreshLookUI()
+
+local function applyLook()
+	animFromLook = true
+	lookYaw, lookType = lp.yaw, lp.lightType
+	lp.anim = LightAnim.lookAnim(lp.look, lp.yaw, lp.lightType)
+	refreshLookUI()
+end
+
+-- The list new lights get. A look's list follows the light type, and a drift the yaw.
+local function currentAnim()
+	if animFromLook and (lookType ~= lp.lightType or (lp.look.motion == "drift" and lookYaw ~= lp.yaw)) then
+		applyLook()
+	end
+	return lp.anim
+end
+
+-- SOFT: no glow ball in the air, no streak, and high enough that the ground
+-- under the light does not burn to a dot.
+---@type number[]?
+local softBefore
+local function applySoft()
+	lp.scattering, lp.specular = 0, 0
+	lp.elevation = max(0, min(2000, floor(lp.lightRadius / 3 + 0.5)))
+end
+
+local function setSoft(on)
+	on = on and true or false
+	if on == lp.soft then
+		return
+	end
+	lp.soft = on
+	if lp.soft then
+		softBefore = { lp.scattering, lp.specular, lp.elevation }
+		applySoft()
+	elseif softBefore then
+		lp.scattering, lp.specular, lp.elevation = softBefore[1], softBefore[2], softBefore[3]
+		softBefore = nil
+	end
+end
+
+-- A value set by hand that SOFT holds ends SOFT; the other values stay.
+local function leaveSoft()
+	lp.soft = false
+	softBefore = nil
+end
+
+local function setLightRadiusValue(v)
+	lp.lightRadius = max(10, min(5000, v))
+	if lp.soft then
+		applySoft()
+	end
+end
+
+local function setElevationValue(v)
+	lp.elevation = max(0, min(2000, v))
+	leaveSoft()
+end
 
 -- Cursor preview light (removed on deactivate)
 ---@type {id: integer?, shape: string?}
@@ -185,6 +273,11 @@ local previewLight = { id = nil, shape = nil }
 ---@field theta number?
 ---@field elevation number?
 ---@field beamLength number?
+---@field modelfactor number?
+---@field specular number?
+---@field scattering number?
+---@field anim table[]?
+---@field phase number?
 local previewLast = { valid = false }
 
 -- Armed preset: MousePress places the whole preset at the cursor, and the
@@ -395,14 +488,7 @@ local MAX_UNDO = 100
 ----------------------------------------------------------------
 -- Utility: Euler angles to direction vector
 ----------------------------------------------------------------
-local function eulerToDirection(pitchDeg, yawDeg)
-	local p = rad(pitchDeg)
-	local y = rad(yawDeg)
-	local dx = cos(p) * sin(y)
-	local dy = sin(p)
-	local dz = cos(p) * cos(y)
-	return dx, dy, dz
-end
+local eulerToDirection = LightAnim.direction
 
 ----------------------------------------------------------------
 -- Utility: Beam endpoint from position, angles, and length
@@ -570,6 +656,27 @@ local function spawnLight(api, def, px, py, pz)
 	return nil
 end
 
+-- Hands a spawned light that carries an animation to the animator widget.
+-- The light needs its pos.
+local function trackAnimated(instanceID, light)
+	---@type table?
+	local animator = WG.LightAnimator
+	if animator and light.anim then
+		animator.track(instanceID, light)
+	end
+end
+
+---@type table?
+local animatorSeen
+
+local function untrackAnimated(instanceID)
+	---@type table?
+	local animator = WG.LightAnimator
+	if animator then
+		animator.untrack(instanceID)
+	end
+end
+
 -- A copy of a light definition with the fields the spawn reads filled in.
 -- Built-in presets and every file the tool writes carry them all; a hand-written
 -- preset may leave some out.
@@ -589,6 +696,8 @@ local function withLightDefaults(l)
 		theta = l.theta,
 		beamLength = l.beamLength,
 		elevation = l.elevation,
+		anim = LightAnim.normalize(l.anim),
+		phase = LightAnim.normalizePhase(l.phase),
 	}
 end
 
@@ -633,8 +742,11 @@ local function addOneLight(px, pz, lightDef, absY)
 			theta = lightDef.theta,
 			beamLength = lightDef.beamLength,
 			elevation = elevation,
+			anim = lightDef.anim,
+			phase = lightDef.phase,
 		}
 		placedLights[instanceID] = record
+		trackAnimated(instanceID, record)
 		return record
 	end
 	return nil
@@ -661,6 +773,7 @@ local function removeOneLight(instanceID)
 	elseif record.type == "beam" then
 		lightShape = "beam"
 	end
+	untrackAnimated(instanceID)
 	lightsAPI.RemoveLight(lightShape, instanceID, nil)
 	placedLights[instanceID] = nil
 end
@@ -683,6 +796,8 @@ local function buildLightDef()
 		roll = lp.roll,
 		theta = lp.theta,
 		beamLength = lp.beamLength,
+		anim = currentAnim(),
+		phase = lp.phase,
 	}
 end
 
@@ -795,8 +910,15 @@ local function placeAtPosition(worldX, worldZ, ma, mb, mc, md)
 		local sx, sz = sin(y), cos(y)
 		lightDef.yaw = math.deg(math.atan2(ma * sx + mb * sz, mc * sx + md * sz)) % 360
 	end
+	if ma then
+		lightDef.anim = LightAnim.transformed(lightDef.anim, ma, mb, mc, md)
+	end
+	local randomPhase = lp.randomPhase and lightDef.anim ~= nil
 
 	if lp.mode == "point" then
+		if randomPhase then
+			lightDef.phase = math.random()
+		end
 		local rec = addOneLight(worldX, worldZ, lightDef)
 		if rec then
 			added[#added + 1] = rec
@@ -808,6 +930,9 @@ local function placeAtPosition(worldX, worldZ, ma, mb, mc, md)
 			if ma then
 				local dx, dz = pos[1] - worldX, pos[2] - worldZ
 				pos[1], pos[2] = worldX + ma * dx + mb * dz, worldZ + mc * dx + md * dz
+			end
+			if randomPhase then
+				lightDef.phase = math.random()
 			end
 			local rec = addOneLight(pos[1], pos[2], lightDef)
 			if rec then
@@ -910,6 +1035,18 @@ local function getMapName()
 	return mapName:gsub("[^%w_%-]", "_")
 end
 
+-- The animation fields of a light as file lines; empty for a still light.
+local function animLines(l)
+	if not l.anim then
+		return ""
+	end
+	local text = "\t\t\tanim = " .. LightAnim.format(l.anim) .. ",\n"
+	if l.phase then
+		text = text .. string.format("\t\t\tphase = %.3f,\n", l.phase)
+	end
+	return text
+end
+
 local function save(explicitPath)
 	local lightList = {}
 	for _, rec in pairs(placedLights) do
@@ -929,6 +1066,8 @@ local function save(explicitPath)
 			theta = rec.theta,
 			beamLength = rec.beamLength,
 			elevation = rec.elevation,
+			anim = rec.anim,
+			phase = rec.phase,
 		}
 	end
 
@@ -943,7 +1082,9 @@ local function save(explicitPath)
 	-- light, then sort the blocks so repeated saves of one scene produce identical
 	-- bytes (project files are diffed in git).
 	local blocks = {}
+	local animated = false
 	for _, l in ipairs(lightList) do
+		animated = animated or l.anim ~= nil
 		local b = { "\t\t{\n" }
 		b[#b + 1] = string.format("\t\t\ttype = %q,\n", l.type)
 		b[#b + 1] = string.format("\t\t\tpos = { %.1f, %.1f, %.1f },\n", l.pos[1], l.pos[2], l.pos[3])
@@ -972,14 +1113,16 @@ local function save(explicitPath)
 		if l.elevation then
 			b[#b + 1] = string.format("\t\t\televation = %.1f,\n", l.elevation)
 		end
+		b[#b + 1] = animLines(l)
 		b[#b + 1] = "\t\t},\n"
 		blocks[#blocks + 1] = table.concat(b)
 	end
 	table.sort(blocks)
 
+	-- Still lights keep version 1, so their files do not change.
 	local lines = {
 		"return {\n",
-		"\tversion = 1,\n",
+		animated and "\tversion = 2,\n" or "\tversion = 1,\n",
 		string.format("\tmapName = %q,\n", Game.mapName or "unknown"),
 		"\tlights = {\n",
 	}
@@ -1116,6 +1259,8 @@ local function saveUserPreset(presetName)
 			theta = rec.theta,
 			beamLength = rec.beamLength,
 			elevation = rec.elevation,
+			anim = rec.anim,
+			phase = rec.phase,
 		}
 	end
 
@@ -1150,6 +1295,7 @@ local function saveUserPreset(presetName)
 		if l.elevation then
 			lines[#lines + 1] = string.format("\t\t\televation = %.1f,\n", l.elevation)
 		end
+		lines[#lines + 1] = animLines(l)
 		lines[#lines + 1] = "\t\t},\n"
 	end
 	lines[#lines + 1] = "\t},\n"
@@ -1237,6 +1383,9 @@ local function applyLightTypeDefaults(lightType)
 	if defaults.beamLength then
 		lp.beamLength = defaults.beamLength
 	end
+	if lp.soft then
+		applySoft()
+	end
 end
 
 ----------------------------------------------------------------
@@ -1246,6 +1395,7 @@ local function removePreviewLight()
 	if not previewLight.id then
 		return
 	end
+	untrackAnimated(previewLight.id)
 	local api = WG.lightsgl4
 	if api and api.RemoveLight then
 		api.RemoveLight(previewLight.shape, previewLight.id, nil)
@@ -1281,13 +1431,21 @@ local function updatePreviewLight(worldX, worldZ)
 		and pl.theta == lp.theta
 		and pl.elevation == lp.elevation
 		and pl.beamLength == lp.beamLength
+		and pl.modelfactor == lp.modelfactor
+		and pl.specular == lp.specular
+		and pl.scattering == lp.scattering
+		and pl.anim == currentAnim()
+		and pl.phase == lp.phase
 	then
 		return
 	end
 	removePreviewLight()
 	local py = (GetGroundHeight(worldX, worldZ) or 0) + lp.elevation
-	local id = spawnLight(api, buildLightDef(), worldX, py, worldZ)
+	local def = buildLightDef()
+	local id = spawnLight(api, def, worldX, py, worldZ)
 	if id then
+		def.pos = { worldX, py, worldZ }
+		trackAnimated(id, def)
 		previewLight.id = id
 		previewLight.shape = lp.lightType
 		local pl2 = previewLast
@@ -1301,6 +1459,8 @@ local function updatePreviewLight(worldX, worldZ)
 		pl2.theta = lp.theta
 		pl2.elevation = lp.elevation
 		pl2.beamLength = lp.beamLength
+		pl2.modelfactor, pl2.specular, pl2.scattering = lp.modelfactor, lp.specular, lp.scattering
+		pl2.anim, pl2.phase = lp.anim, lp.phase
 	end
 end
 
@@ -1317,6 +1477,7 @@ local function removePresetPreviewLights()
 	local api = WG.lightsgl4
 	if api and api.RemoveLight then
 		for _, p in ipairs(presetPreviewLights) do
+			untrackAnimated(p.id)
 			api.RemoveLight(p.shape, p.id, nil)
 		end
 	end
@@ -1356,6 +1517,8 @@ local function updatePresetPreviewLights(worldX, worldZ)
 		local def = withLightDefaults(l)
 		local id = spawnLight(api, def, px, py, pz)
 		if id then
+			def.pos = { px, py, pz }
+			trackAnimated(id, def)
 			presetPreviewLights[#presetPreviewLights + 1] = { shape = def.type, id = id }
 		end
 	end
@@ -1586,6 +1749,11 @@ function widget:Initialize()
 				theta = lp.theta,
 				beamLength = lp.beamLength,
 				elevation = lp.elevation,
+				soft = lp.soft,
+				anim = lp.anim,
+				look = lookUI,
+				phase = lp.phase,
+				randomPhase = lp.randomPhase,
 				undoCount = #undoStack,
 				redoCount = #redoStack,
 			}
@@ -1623,7 +1791,7 @@ function widget:Initialize()
 		end,
 
 		setLightRadius = function(r)
-			lp.lightRadius = max(10, min(5000, r))
+			setLightRadiusValue(r)
 		end,
 		setColor = function(r, g, b)
 			lp.color = { r, g, b }
@@ -1645,8 +1813,56 @@ function widget:Initialize()
 			lp.beamLength = max(10, min(5000, v))
 		end,
 		setElevation = function(v)
-			lp.elevation = max(0, min(2000, v))
+			setElevationValue(v)
 		end,
+		-- Glow ball in the air around the light, 0 to 2.
+		setScattering = function(v)
+			lp.scattering = max(0, min(2, v))
+			if lp.scattering > 0 then
+				leaveSoft()
+			end
+		end,
+		-- Shine streak towards the camera, 0 to 2.
+		setSpecular = function(v)
+			lp.specular = max(0, min(2, v))
+			if lp.specular > 0 then
+				leaveSoft()
+			end
+		end,
+		-- How strongly models take the light next to the ground, 0 to 3.
+		setModelFactor = function(v)
+			lp.modelfactor = max(0, min(3, v))
+		end,
+		setSoft = setSoft,
+		-- The animation list new lights get (see luaui/Include/light_anim.lua); nil for still.
+		setAnim = function(list)
+			lp.look.motion, lp.look.glow = "still", "steady"
+			refreshLookUI()
+			animFromLook = false
+			lp.anim = LightAnim.normalize(list)
+		end,
+		-- A named look: group "motion" (still, lighthouse, scanner, drift) or "glow" (steady, pulse, flicker).
+		setLook = function(group, name)
+			if LightAnim.setLook(lp.look, group, name) then
+				applyLook()
+			end
+		end,
+		-- Slider `index` (1 or 2) of the group's look, at a position 0 to 1000.
+		setLookSlider = function(group, index, pos)
+			local s = LightAnim.lookSliders(lp.look, group)[index]
+			if s then
+				lp.look[s.key] = LightAnim.sliderValue(s, pos)
+				applyLook()
+			end
+		end,
+		setPhase = function(v)
+			lp.phase = LightAnim.normalizePhase(v)
+		end,
+		setRandomPhase = function(on)
+			lp.randomPhase = on and true or false
+		end,
+		-- An animation list turned or mirrored by a 2x2 matrix, for pasted copies.
+		transformAnim = LightAnim.transformed,
 
 		undo = doUndo,
 		redo = doRedo,
@@ -1818,6 +2034,13 @@ function widget:MouseRelease(mx, my, button)
 end
 
 function widget:Update(dt)
+	-- The animator widget loading late or again starts empty: hand the lights over.
+	if WG.LightAnimator ~= animatorSeen then
+		animatorSeen = WG.LightAnimator
+		for instanceID, rec in pairs(placedLights) do
+			trackAnimated(instanceID, rec)
+		end
+	end
 	if not lp.active or not lp.dragging then
 		return
 	end
@@ -1980,7 +2203,7 @@ function widget:KeyPress(key, mods, isRepeat)
 		if mods.ctrl then
 			if lp.mode == "point" then
 				local step = increase and LIGHT_RADIUS_STEP or -LIGHT_RADIUS_STEP
-				lp.lightRadius = max(10, min(5000, lp.lightRadius + step))
+				setLightRadiusValue(lp.lightRadius + step)
 			else
 				local step = increase and RADIUS_STEP or -RADIUS_STEP
 				lp.radius = max(MIN_RADIUS, min(MAX_RADIUS, lp.radius + step))
@@ -1995,7 +2218,7 @@ function widget:KeyPress(key, mods, isRepeat)
 			return true
 		elseif mods.shift then
 			local step = increase and ELEVATION_STEP or -ELEVATION_STEP
-			lp.elevation = max(0, min(2000, lp.elevation + step))
+			setElevationValue(lp.elevation + step)
 			return true
 		elseif spaceHeld then
 			if increase then
@@ -2058,7 +2281,7 @@ function widget:MouseWheel(up, value)
 	-- Shift+Scroll = elevation offset above ground
 	if shift and not ctrl then
 		local step = up and ELEVATION_STEP or -ELEVATION_STEP
-		lp.elevation = max(0, min(2000, lp.elevation + step))
+		setElevationValue(lp.elevation + step)
 		return true
 	end
 
@@ -2077,7 +2300,7 @@ function widget:MouseWheel(up, value)
 	if ctrl then
 		if lp.mode == "point" then
 			local step = up and LIGHT_RADIUS_STEP or -LIGHT_RADIUS_STEP
-			lp.lightRadius = max(10, min(5000, lp.lightRadius + step))
+			setLightRadiusValue(lp.lightRadius + step)
 		else
 			local step = up and RADIUS_STEP or -RADIUS_STEP
 			lp.radius = max(MIN_RADIUS, min(MAX_RADIUS, lp.radius + step))

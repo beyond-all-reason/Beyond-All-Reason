@@ -48,6 +48,7 @@ local pi = math.pi
 local sqrt = math.sqrt
 
 local WorldTool = require("luaui/Include/tf_world_tool")
+local BrushMasks = VFS.Include("common/brush_masks.lua")
 
 -- Constants
 local SPLAT_TEX_NAME = "$ssmf_splat_distr"
@@ -77,8 +78,8 @@ local MAX_INTENSITY = 10.0
 local INTENSITY_STEP = 0.1
 local GRID_STEP = 24 -- elmos between smart-filter sample points
 
--- Shapes, as in the terraform brush
-local SHAPES = { "circle", "square", "triangle", "hexagon", "octagon" }
+-- Shapes, as in the terraform brush; the ring and the image masks ("mask-<id>") too
+local SHAPES = { "circle", "square", "triangle", "hexagon", "octagon", "ring" }
 
 -- State
 local active = false
@@ -201,6 +202,8 @@ local uLocFractalAmount = nil
 local uLocFractalFreq = nil
 ---@type table<string, GL>
 local uLocSf = {} -- smart filter uniform locations, filled by createShaders
+---@type table<string, GL>
+local uLocShape = {} -- ring and image mask uniform locations
 
 -- Copy shader (blit existing texture into FBO)
 ---@type integer?
@@ -324,7 +327,34 @@ local SHAPE_INDEX = {
 	triangle = 2,
 	hexagon = 3,
 	octagon = 4,
+	ring = 5,
 }
+local MASK_SHAPE_INDEX = 6
+
+-- The ring's hole follows the terraform brush's RING WIDTH.
+local function ringInnerRatio()
+	local tb = WG.TerraformBrush
+	local st = tb and tb.getState and tb.getState()
+	return st and st.ringInnerRatio or 0.6
+end
+
+-- FLIP, CUT, PROFILE and EDGE FADE of the terraform brush's image masks, as the shader's maskOpts.
+local function maskOptions()
+	local tb = WG.TerraformBrush
+	if not (tb and tb.maskOptions) then
+		return 1, 0, 1, 0
+	end
+	local flip, cut, gamma, edge = tb.maskOptions()
+	return flip and -1 or 1, cut, gamma, edge
+end
+
+-- Outline helpers know the plain shapes: a mask draws as its square, the ring as its circle.
+local function outlineShape(shape)
+	if BrushMasks.isMask(shape) then
+		return "square"
+	end
+	return shape == "ring" and "circle" or shape
+end
 
 local function invalidateDrawCache()
 	if drawCacheList then
@@ -371,8 +401,11 @@ local PAINT_FRAG_SRC = [[
 	uniform vec2 texSize;         // splat texture dimensions
 	uniform vec2 mapSize;         // map world size
 	uniform float brushCurve;     // falloff exponent
-	uniform int brushShape;       // 0=circle, 1=square, 2=triangle, 3=hexagon, 4=octagon
+	uniform int brushShape;       // 0=circle, 1=square, 2=triangle, 3=hexagon, 4=octagon, 5=ring, 6=image mask
 	uniform float brushRotation;  // rotation in radians
+	uniform sampler2D brushMask;  // the image mask, top row north
+	uniform float ringInner;      // ring hole radius over the brush radius
+	uniform vec4 maskOpts;        // image mask: x mirror (-1 or 1), y low cut, z profile power, w edge fade
 	uniform float fractalAmount;  // 0 = off, 0-1 = brush-edge fBm warp strength
 	uniform float fractalFreq;    // world-space fBm frequency (1/elmos)
 
@@ -507,9 +540,31 @@ local PAINT_FRAG_SRC = [[
 			delta.x * sr + delta.y * cr
 		);
 
-		// Compute distance based on shape
+		// Falloff 1 = full paint; the ring and the image masks carry their own profile
+		float falloff = 0.0;
 		float dist = 0.0;
-		if (brushShape == 0) {
+		if (brushShape == 6) {
+			// the picture is the profile, so the curve does not apply
+			vec2 m = rotDelta / brushRadius;
+			if (abs(m.x) >= 1.0 || abs(m.y) >= 1.0) {
+				gl_FragColor = current;
+				return;
+			}
+			falloff = texture2D(brushMask, vec2(m.x * maskOpts.x, m.y) * 0.5 + 0.5).r;
+			falloff = pow(max(falloff - maskOpts.y, 0.0) / (1.0 - maskOpts.y), maskOpts.z);
+			float edgeT = (1.0 - max(abs(m.x), abs(m.y))) / max(maskOpts.w, 0.0001);
+			if (edgeT < 1.0) {
+				falloff *= edgeT * edgeT * (3.0 - 2.0 * edgeT);
+			}
+		} else if (brushShape == 5) {
+			float halfW = (1.0 - ringInner) * 0.5;
+			float e = abs(length(rotDelta) / brushRadius - (1.0 + ringInner) * 0.5) / halfW;
+			if (e >= 1.0) {
+				gl_FragColor = current;
+				return;
+			}
+			falloff = pow(1.0 - e, brushCurve);
+		} else if (brushShape == 0) {
 			// Circle
 			dist = length(rotDelta) / brushRadius;
 		} else if (brushShape == 1) {
@@ -530,7 +585,14 @@ local PAINT_FRAG_SRC = [[
 			dist = max(a.x + a.y * 0.4142136, a.y + a.x * 0.4142136);
 		}
 
-		if (dist >= 1.0) {
+		if (brushShape < 5) {
+			if (dist >= 1.0) {
+				gl_FragColor = current;
+				return;
+			}
+			falloff = 1.0 - pow(dist, brushCurve);
+		}
+		if (falloff <= 0.0) {
 			gl_FragColor = current;
 			return;
 		}
@@ -541,8 +603,6 @@ local PAINT_FRAG_SRC = [[
 			return;
 		}
 
-		// Falloff
-		float falloff = 1.0 - pow(dist, brushCurve);
 		float amount = brushStrength * falloff;
 		// INFLUENCE scales paint only; erase always lands at full strength
 		if (brushErase == 0) amount *= influenceAt(uv);
@@ -602,6 +662,7 @@ local function createShaders()
 		uniformInt = {
 			tex0 = 0,
 			heightMap = 1,
+			brushMask = 2,
 		},
 	})
 	if not paintShader then
@@ -619,6 +680,8 @@ local function createShaders()
 	uLocBrushCurve = glGetUniformLocation(paintShader, "brushCurve")
 	uLocBrushShape = glGetUniformLocation(paintShader, "brushShape")
 	uLocBrushRotation = glGetUniformLocation(paintShader, "brushRotation")
+	uLocShape.ringInner = glGetUniformLocation(paintShader, "ringInner")
+	uLocShape.maskOpts = glGetUniformLocation(paintShader, "maskOpts")
 	uLocFractalAmount = glGetUniformLocation(paintShader, "fractalAmount")
 	uLocFractalFreq = glGetUniformLocation(paintShader, "fractalFreq")
 	-- Smart filter uniform locations
@@ -878,7 +941,13 @@ local function executePaintStroke(worldX, worldZ, rotDeg)
 		glUniform(uLocTexSize, splatTexWidth, splatTexHeight)
 		glUniform(uLocMapSize, Game.mapSizeX, Game.mapSizeZ)
 		glUniform(uLocBrushCurve, activeCurve)
-		glUniformInt(uLocBrushShape, SHAPE_INDEX[activeShape] or 0)
+		local maskImage = BrushMasks.texture(activeShape)
+		if maskImage then
+			glTexture(2, maskImage)
+		end
+		glUniformInt(uLocBrushShape, maskImage and MASK_SHAPE_INDEX or SHAPE_INDEX[activeShape] or 0)
+		glUniform(uLocShape.ringInner, ringInnerRatio())
+		glUniform(uLocShape.maskOpts, maskOptions())
 		glUniform(uLocBrushRotation, rotDeg * pi / 180)
 		glUniform(uLocFractalAmount, activeFractalAmount)
 		glUniform(uLocFractalFreq, activeFractalFreq)
@@ -904,6 +973,7 @@ local function executePaintStroke(worldX, worldZ, rotDeg)
 
 		glTexRect(-1, -1, 1, 1, 0, 0, 1, 1)
 
+		glTexture(2, false)
 		glTexture(1, false)
 		glTexture(0, false)
 		glUseShader(0)
@@ -1212,6 +1282,11 @@ local function setRadius(r)
 end
 
 local function setShape(s)
+	if BrushMasks.texture(s) then
+		activeShape = s
+		invalidateDrawCache()
+		return
+	end
 	for _, v in ipairs(SHAPES) do
 		if v == s then
 			activeShape = s
@@ -1555,9 +1630,12 @@ local function generateBrushOutline(centerX, centerZ, groundY)
 
 	if shape == "circle" then
 		glDrawGroundCircle(centerX, groundY, centerZ, r, segments)
+	elseif shape == "ring" then
+		glDrawGroundCircle(centerX, groundY, centerZ, r, segments)
+		glDrawGroundCircle(centerX, groundY, centerZ, r * ringInnerRatio(), segments)
 	else
 		-- vertex on +X at the circumradius, the BrushShapes convention the paint shader uses
-		WorldTool.drawShape(shape, centerX, centerZ, r, activeRotation, 1, 2, 1, segments)
+		WorldTool.drawShape(outlineShape(shape), centerX, centerZ, r, activeRotation, 1, 2, 1, segments)
 	end
 
 	-- Draw inner crosshair
@@ -1793,7 +1871,7 @@ function widget:DrawWorld()
 			worldX,
 			worldZ,
 			activeRadius,
-			activeShape,
+			outlineShape(activeShape),
 			activeRotation,
 			1,
 			edgeFade,
@@ -1801,7 +1879,15 @@ function widget:DrawWorld()
 			nil,
 			isPointValid
 		)
-		WorldTool.drawAltitudePrism(worldX, worldZ, activeRadius, activeShape, activeRotation, smartFilter, edgeFade)
+		WorldTool.drawAltitudePrism(
+			worldX,
+			worldZ,
+			activeRadius,
+			outlineShape(activeShape),
+			activeRotation,
+			smartFilter,
+			edgeFade
+		)
 	end
 
 	glColor(1, 1, 1, 1)

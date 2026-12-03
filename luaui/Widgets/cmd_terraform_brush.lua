@@ -929,6 +929,8 @@ local extraState = {
 	-- STAMP with a mask shape: one click lays the whole mask, maskStampHeight elmos at its peak
 	maskStamp = false,
 	maskStampHeight = 200,
+	-- image mask options, shared with the GPU painters: mirror, low cut, profile power, edge fade
+	maskOpts = { flip = false, cut = 0, gamma = 1, edge = 0 },
 }
 
 -- Pen pressure: read tablet pressure from a file written by an external helper
@@ -1475,6 +1477,7 @@ local function sendTerraformMessage(direction, worldX, worldZ, radius, shape, ro
 	local dustStr = (djMode and dustEffects) and "1" or "0"
 	local opacityStr = string.format("%.2f", brushOpacity)
 	local ringStr = string.format("%.2f", ringInnerRatio)
+	shape = extraState.wireShape(shape)
 	local msgMid = " " .. radius .. " " .. shape .. " "
 	local msgTail = " "
 		.. curveStr
@@ -1586,7 +1589,7 @@ extraState.sendStrokeDabs = function(direction, dabs, nDabs, radius, shape, curv
 	local head = " "
 		.. radius
 		.. " "
-		.. shape
+		.. extraState.wireShape(shape)
 		.. " "
 		.. string.format("%.1f", curve)
 		.. " "
@@ -2215,7 +2218,7 @@ local function sendNoiseMessage(worldX, worldZ, radius, shape, rotation, lengthS
 			.. " "
 			.. radius
 			.. " "
-			.. shape
+			.. extraState.wireShape(shape)
 			.. " "
 			.. p.rot
 			.. " "
@@ -2545,6 +2548,11 @@ extraState._mapTransform = VFS.Include("luaui/Include/map_transform.lua")
 extraState.camHold = VFS.Include("luaui/Include/tf_camera_hold.lua")
 -- image masks, the shapes named "mask-<id>"
 extraState.masks = VFS.Include("common/brush_masks.lua")
+
+-- the shape word the gadget gets: an image mask carries its options
+extraState.wireShape = function(shape)
+	return extraState.masks.wire(shape, extraState.maskOpts)
+end
 
 -- Procedural map generator for the New Map feature (noise/symmetry/water shaping).
 extraState._mapgen = require("luaui/Widgets/cmd_terraform_brush_mapgen")
@@ -2950,6 +2958,10 @@ local function getState()
 		autorampPreview = extraState.autorampPreview,
 		maskStamp = extraState.maskStamp,
 		maskStampHeight = extraState.maskStampHeight,
+		maskFlip = extraState.maskOpts.flip,
+		maskCut = extraState.maskOpts.cut,
+		maskGamma = extraState.maskOpts.gamma,
+		maskEdge = extraState.maskOpts.edge,
 		ringInnerRatio = ringInnerRatio,
 		importProgress = importHeightRows and importRowIndex or nil,
 		importTotal = importHeightRows and #importHeightRows or nil,
@@ -4041,6 +4053,32 @@ function widget:Initialize()
 		setMaskStampHeight = function(value)
 			extraState.maskStampHeight = max(8, min(2000, tonumber(value) or 200))
 		end,
+		---The PNG of an image mask, for painters that shape their brush on the GPU.
+		---@param shape string `"mask-<id>"`
+		---@return string? path nil for any other shape
+		maskTexture = function(shape)
+			return extraState.masks.texture(shape)
+		end,
+		---Image mask options, used by every tool that takes a mask.
+		---@param key "flip"|"cut"|"gamma"|"edge"
+		---@param value boolean|number
+		setMaskOption = function(key, value)
+			local o = extraState.maskOpts
+			if key == "flip" then
+				o.flip = value and true or false
+			elseif key == "cut" then
+				o.cut = max(0, min(0.9, tonumber(value) or 0))
+			elseif key == "gamma" then
+				o.gamma = max(0.25, min(4, tonumber(value) or 1))
+			elseif key == "edge" then
+				o.edge = max(0, min(0.5, tonumber(value) or 0))
+			end
+		end,
+		---@return boolean flip, number cut, number gamma, number edge
+		maskOptions = function()
+			local o = extraState.maskOpts
+			return o.flip, o.cut, o.gamma, o.edge
+		end,
 		setRingInnerRatio = setRingInnerRatio,
 		-- Pen pressure API
 		---Enables graphics-tablet pen pressure input.
@@ -4900,7 +4938,7 @@ extraState.updateMaskStampPreview = function()
 		.. ":"
 		.. activeRotation
 		.. ":"
-		.. activeShape
+		.. es.wireShape(activeShape)
 		.. ":"
 		.. activeCurve
 		.. ":"
@@ -4913,7 +4951,7 @@ extraState.updateMaskStampPreview = function()
 		return
 	end
 	es.arPrevKey = key
-	local mask = es.masks.get(activeShape)
+	local mask = es.masks.get(es.wireShape(activeShape))
 	local isRing = activeShape == "ring"
 	local inner = radius * ringInnerRatio
 	local ringMid, ringHalf = (radius + inner) * 0.5, (radius - inner) * 0.5
@@ -5178,7 +5216,7 @@ function widget:Update(dt)
 	-- FOLLOW STROKE steers the angle: it changes every tick, so the next dab
 	-- builds the stamp anyway.
 	if activeMode ~= "ramp" and not (extraState.followStroke and extraState.followAngle) then
-		local warmSig = activeShape
+		local warmSig = extraState.wireShape(activeShape)
 			.. "|"
 			.. activeRadius
 			.. "|"
@@ -5195,7 +5233,7 @@ function widget:Update(dt)
 				"$terraform_warm$"
 					.. activeRadius
 					.. " "
-					.. activeShape
+					.. extraState.wireShape(activeShape)
 					.. " "
 					.. activeRotation
 					.. " "
@@ -5386,7 +5424,7 @@ function widget:Update(dt)
 				.. " "
 				.. activeRadius
 				.. " "
-				.. activeShape
+				.. extraState.wireShape(activeShape)
 				.. " "
 				.. rp.rot
 				.. " "
@@ -5430,7 +5468,7 @@ function widget:Update(dt)
 				.. " "
 				.. activeRadius
 				.. " "
-				.. activeShape
+				.. extraState.wireShape(activeShape)
 				.. " "
 				.. ep.rot
 				.. " "

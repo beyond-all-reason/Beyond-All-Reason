@@ -170,13 +170,16 @@ The SHAPE section is shared by the sculpting modes and most other tools.
 |---|---|---|
 | Circle, Square | C, S | Stretch into an ellipse or rectangle with LENGTH |
 | Hexagon, Octagon, Triangle | H, O, T | |
-| Mask | | Opens a row of masks under the shapes; the button brings back the mask used last. Terrain modes only, not LEVEL, SMOOTH, SMUDGE or RAMP |
+| Mask | | Opens a row of masks under the shapes; the button brings back the mask used last. Terrain modes (not LEVEL, SMOOTH, SMUDGE or RAMP), SURFACE, LAYERS and SPLAT |
 | Mask: Ring | | Hollow: only the band between RING WIDTH and the edge changes. Ctrl+R+Wheel sets the width |
-| Mask: Crater, Hills, Ridge, Plateau, Talus, Terrace | | Landforms stamped from images. SIZE, ROTATION and LENGTH apply, CURVE does not. LOWER presses the same form into the ground |
+| Mask: Crater | | A landform stamped from an image. SIZE, ROTATION and LENGTH apply, CURVE does not. LOWER presses the same form into the ground |
 | Mask: STAMP | | One click lays the whole mask at full strength, HEIGHT elmos at its peak (RAISE and LOWER). A ghost under the cursor shows the result before the click |
+| Mask: FLIP, CUT, PROFILE, EDGE FADE | | Image masks only, in every tool that takes them. FLIP mirrors left to right; CUT drops the lowest part and stretches the rest back to full; PROFILE under 100 makes it fuller, over 100 sharper; EDGE FADE fades it out toward the square border |
 | Fill | | Click inside an enclosed shape on the map to fill it: flat when the walls are level, a smooth surface when they vary |
 
 S and T pick the square and triangle while a terrain mode is active; from any other tool they open SURFACE and LAYERS.
+
+SURFACE and LAYERS paint with every shape and mask in the row. Alt+Wheel turns their brush. A mask paints its own profile, so FALL-OFF hides while an image mask is on, and INTENSITY hides while STAMP is on.
 
 **CLAY** (X) lays flat layers of `INTENSITY x 8` elmos instead of a dome, so strokes build plateaus. With **Settings > Stroke > Clay build-up** on (the default), holding the brush keeps stacking layers; with it off, one stroke lays exactly one layer over the ground it started on.
 

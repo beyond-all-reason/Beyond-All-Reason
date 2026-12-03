@@ -190,6 +190,7 @@ function M.attach(doc, ctx)
 			waterPlaneColor = { gl.GetWaterRendering("planeColor") },
 			waterDiffuseColor = { gl.GetWaterRendering("diffuseColor") },
 			waterSpecularColor = { gl.GetWaterRendering("specularColor") },
+			waterSurfaceAlpha = gl.GetWaterRendering("surfaceAlpha"),
 		}
 	end
 	widgetState.captureEnvDefaults()
@@ -741,6 +742,8 @@ function M.attach(doc, ctx)
 	envSectionToggle("btn-toggle-lt-placement", "img-toggle-lt-placement", "section-lt-placement", true)
 	envSectionToggle("btn-toggle-lt-dist", "img-toggle-lt-dist", "section-lt-dist", true)
 	envSectionToggle("btn-toggle-lp-controls", "img-toggle-lp-controls", "section-lp-controls", true)
+	envSectionToggle("btn-toggle-lp-look", "img-toggle-lp-look", "section-lp-look", true)
+	envSectionToggle("btn-toggle-lp-anim", "img-toggle-lp-anim", "section-lp-anim", true)
 	envSectionToggle("btn-toggle-lp-undo", "img-toggle-lp-undo", "section-lp-undo", false)
 	envSectionToggle("btn-toggle-lp-color", "img-toggle-lp-color", "section-lp-color", true)
 	envSectionToggle("btn-toggle-lp-saveload", "img-toggle-lp-saveload", "section-lp-saveload", false)
@@ -1927,9 +1930,20 @@ function M.attach(doc, ctx)
 				diffuseColor = { 0.90, 0.95, 1.00 },
 				specularColor = { 1.00, 1.00, 1.00 },
 			},
+			-- murky shallows over a sandy floor; the look needs its own surface alpha
+			teizer = {
+				absorb = { 0.03, 0.02, 0.009 },
+				baseColor = { 0.05, 0.70, 0.60 },
+				minColor = { 0.00, 0.01, 0.01 },
+				surfaceColor = { 0.67, 0.80, 1.00 },
+				planeColor = { 0.615, 0.484, 0.383 },
+				diffuseColor = { 0.00, 0.00, 0.00 },
+				specularColor = { 0.50, 0.60, 0.60 },
+				surfaceAlpha = 0.15,
+			},
 		}
 
-		local wtypeButtons = { "default", "ocean", "lava", "acid", "swamp", "ice" }
+		local wtypeButtons = { "default", "ocean", "lava", "acid", "swamp", "ice", "teizer" }
 		---@type table<string, table|nil>
 		local wtypeBtnEls = {}
 		for _, name in ipairs(wtypeButtons) do
@@ -1959,6 +1973,8 @@ function M.attach(doc, ctx)
 				end
 				updatePreview(doc:GetElementById("env-wc-preview-" .. prefix), c[1], c[2], c[3])
 			end
+			local alpha = gl.GetWaterRendering("surfaceAlpha") or 0
+			envSetSlider("slider-env-w-alpha", math.floor(alpha * 1000 + 0.5))
 		end
 
 		local function setWtypeActive(activeName)
@@ -1989,6 +2005,7 @@ function M.attach(doc, ctx)
 							planeColor = d.waterPlaneColor,
 							diffuseColor = d.waterDiffuseColor,
 							specularColor = d.waterSpecularColor,
+							surfaceAlpha = d.waterSurfaceAlpha,
 						}
 						applyWaterTypePreset(defColors)
 					else

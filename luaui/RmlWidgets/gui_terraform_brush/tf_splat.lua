@@ -218,9 +218,9 @@ function M.sync(doc, ctx, spState, setSummary)
 		uiState.updatingFromCode = false
 	end
 
-	-- Re-enable every shape button except mask: the panel's Update disables it for this tool every frame.
-	for shape, element in pairs(widgetState.shapeButtons) do
-		if element and shape ~= "mask" then
+	-- Re-enable every shape button: the splat engine paints with the masks too.
+	for _, element in pairs(widgetState.shapeButtons) do
+		if element then
 			element:SetClass("disabled", false)
 		end
 	end

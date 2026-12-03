@@ -21,18 +21,28 @@ if not VFS.FileExists(FILE, VFS.MAP) then
 	return false
 end
 
-local rad, sin, cos = math.rad, math.sin, math.cos
+local LightAnim = VFS.Include("luaui/Include/light_anim.lua")
+local direction = LightAnim.direction
 
 ---@type table[]?
 local list
 ---@type table?
 local api
 local placed = {} -- instanceID -> light shape
+local animated = {} -- instanceID -> light record, for the animator widget
+---@type table?
+local animatorSeen
 local handed = false
 
-local function direction(pitchDeg, yawDeg)
-	local p, y = rad(pitchDeg), rad(yawDeg)
-	return cos(p) * sin(y), sin(p), cos(p) * cos(y)
+local function trackAll()
+	---@type table?
+	local animator = WG.LightAnimator
+	animatorSeen = animator
+	if animator then
+		for id, rec in pairs(animated) do
+			animator.track(id, rec)
+		end
+	end
 end
 
 local function spawnAll()
@@ -142,18 +152,43 @@ local function spawnAll()
 			end
 			if id then
 				placed[id] = shape
+				local anim = LightAnim.normalize(l.anim)
+				if anim then
+					animated[id] = {
+						type = shape,
+						pos = { x, y, z },
+						color = { c[1] or 1, c[2] or 1, c[3] or 1 },
+						brightness = br,
+						radius = radius,
+						pitch = l.pitch,
+						yaw = l.yaw,
+						theta = l.theta,
+						beamLength = l.beamLength,
+						modelfactor = mf,
+						specular = sp,
+						scattering = sc,
+						lensflare = lf,
+						anim = anim,
+						phase = LightAnim.normalizePhase(l.phase),
+					}
+				end
 			end
 		end
 	end
+	trackAll()
 end
 
 local function removeAll()
 	if api then
 		for id, shape in pairs(placed) do
+			if animatorSeen and animated[id] then
+				animatorSeen.untrack(id)
+			end
 			api.RemoveLight(shape, id, nil)
 		end
 	end
 	placed = {}
+	animated = {}
 end
 
 function widget:Initialize()
@@ -191,7 +226,11 @@ function widget:Update()
 	elseif not handed and WG.lightsgl4 ~= api then
 		-- the deferred lights widget (re)loaded and lost every light
 		placed = {}
+		animated = {}
 		spawnAll()
+	elseif not handed and WG.LightAnimator ~= animatorSeen then
+		-- the animator widget loaded late or again and starts empty
+		trackAll()
 	end
 end
 

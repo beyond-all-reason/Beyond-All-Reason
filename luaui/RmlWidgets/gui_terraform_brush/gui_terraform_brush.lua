@@ -272,6 +272,7 @@ local SOUND_COOLDOWN = 0.04 -- seconds between repeated sounds of the same type
 ---@field panelEngaged boolean?
 ---@field teamSyncEnabled boolean?
 ---@field projectHelperHintSticky boolean?
+---@field projectAutoRunnerState boolean?
 ---@field cloneActive boolean?
 ---@field noTerraform boolean?
 ---@field noTerraformInitDone boolean?
@@ -1053,6 +1054,9 @@ widgetState.pushPerfPrefs = function()
 	-- The project browser's controller reads this every sync; off means the
 	-- windows are plain local browsers.
 	widgetState.teamSyncEnabled = up.teamSync and true or false
+	if widgetState.projectAutoRunner then
+		widgetState.projectAutoRunner()
+	end
 	-- The project widget runs the autosave timer and the sweep; it may load
 	-- after this panel, so the push is retried from Update until it lands.
 	---@type table?
@@ -5000,10 +5004,14 @@ widgetState.projectSyncHelperFiles = function()
 	end
 end
 
-widgetState.projectWriteRunner = function()
+---@param quiet boolean? written by the session itself: no sound, hint or clipboard
+widgetState.projectWriteRunner = function(quiet)
 	local d = widgetState.dmHandle
 	local dir = "Terraform Brush/map library helper"
 	local function fail(key)
+		if quiet then
+			return false
+		end
 		if d then
 			d.projectHelperHint = widgetState.text(key)
 			widgetState.projectHelperHintSticky = false
@@ -5046,19 +5054,20 @@ widgetState.projectWriteRunner = function()
 			"REM repository. Remove it for a read-only helper.",
 			"REM",
 			'REM %~dp0 is this file\'s folder, so ".." is the BAR data directory.',
+			"REM A launcher sets BAR_TEAM_SYNC_QUIET=1: no waiting for a key.",
 			"setlocal",
 			'set "HELPER=%~dp0map library helper"',
 			'set "DATADIR=%~dp0.."',
 			'if not exist "%HELPER%\\start_campaign_maps.ps1" (',
 			"  echo Helper files are missing. Press the helper button in the project browser again.",
-			"  pause",
+			"  if not defined BAR_TEAM_SYNC_QUIET pause",
 			"  exit /b 1",
 			")",
 			'powershell -NoProfile -ExecutionPolicy Bypass -File "%HELPER%\\start_campaign_maps.ps1"'
 				.. ' -DataDir "%DATADIR%" -AllowPush %*',
 			"echo.",
 			"echo The helper has stopped. Run this file again to restart it.",
-			"pause",
+			"if not defined BAR_TEAM_SYNC_QUIET pause",
 			"",
 		}, "\r\n")
 	else
@@ -5076,7 +5085,8 @@ widgetState.projectWriteRunner = function()
 			'SELF="$HERE/$(basename "$0")"',
 			"# Started from a file manager there is no terminal to show the helper in:",
 			"# reopen in one, and keep it open after the helper stops.",
-			'if [ ! -t 1 ] && [ -z "$BAR_TEAM_SYNC_TERMINAL" ]; then',
+			"# A launcher sets BAR_TEAM_SYNC_QUIET=1: no terminal.",
+			'if [ ! -t 1 ] && [ -z "$BAR_TEAM_SYNC_TERMINAL" ] && [ -z "$BAR_TEAM_SYNC_QUIET" ]; then',
 			"  for T in konsole gnome-terminal xfce4-terminal xterm; do",
 			'    if command -v "$T" >/dev/null 2>&1; then',
 			"      export BAR_TEAM_SYNC_TERMINAL=1",
@@ -5157,6 +5167,10 @@ widgetState.projectWriteRunner = function()
 	-- Lua cannot set the executable bit, so on Linux the clipboard gets a
 	-- terminal command that sets it and starts the helper. Later rewrites truncate the
 	-- same file, which keeps the bit.
+	if quiet then
+		Spring.Echo("[Terraform Brush] map library runner written to " .. (absolute or runner))
+		return true, absolute or runner
+	end
 	local hintKey = absolute and "helperReadyPath" or "helperReady"
 	if absolute and not windows then
 		local quoted = "'" .. absolute:gsub("'", "'\\''") .. "'"
@@ -5176,6 +5190,33 @@ widgetState.projectWriteRunner = function()
 	end
 	Spring.Echo("[Terraform Brush] map library runner written to " .. (absolute or runner))
 	return true, absolute or runner
+end
+
+-- An editor session (mapeditor) keeps the runner in step with Team Sync, so a launcher
+-- can start it without the button: on writes it, off leaves one that starts nothing.
+widgetState.projectAutoRunner = function()
+	if not (Spring.GetModOptions() or {}).mapeditor then
+		return
+	end
+	local on = widgetState.teamSyncEnabled and true or false
+	if widgetState.projectAutoRunnerState == on then
+		return
+	end
+	widgetState.projectAutoRunnerState = on
+	if on then
+		widgetState.projectWriteRunner(true)
+		return
+	end
+	os.remove("Terraform Brush/start-map-library-helper.sh")
+	-- The engine lets Lua write a .bat but not delete one.
+	local bat = "Terraform Brush/Start map library helper.bat"
+	if VFS.FileExists(bat, VFS.RAW) then
+		local out = io.open(bat, "wb")
+		if out then
+			out:write("@echo off\r\nREM Team Sync is off (Terraform Brush, Settings, General). Nothing to start.\r\n")
+			out:close()
+		end
+	end
 end
 
 -- ============ Drag and drop: move a project into a folder ============
@@ -6430,6 +6471,28 @@ local initialModel = {
 	lpCadenceStr = "1",
 	lpBrushRadiusStr = "200",
 	lpPlacedCountStr = "0",
+	-- light look: haze, shine, strength on models
+	lpSoft = false,
+	lpHazeStr = "1.00",
+	lpShineStr = "1.00",
+	lpModelsStr = "1.00",
+	-- light animation: the picked looks and their sliders
+	lpAnimMotion = "still",
+	lpAnimGlow = "steady",
+	lpAnimMotion1 = false,
+	lpAnimMotion2 = false,
+	lpAnimGlow1 = false,
+	lpAnimGlow2 = false,
+	lpAnimMotion1Label = "",
+	lpAnimMotion2Label = "",
+	lpAnimGlow1Label = "",
+	lpAnimGlow2Label = "",
+	lpAnimMotion1Str = "",
+	lpAnimMotion2Str = "",
+	lpAnimGlow1Str = "",
+	lpAnimGlow2Str = "",
+	lpAnimRandomPhase = false,
+	lpAnimPlayPaused = false,
 	-- clone tool label strings
 	clStatusStr = "Select an area to clone",
 	clRotationStr = "0\194\176",
@@ -6555,6 +6618,9 @@ local initialModel = {
 	arStart = "average", -- autoramp cliff anchor: "extend"/"subtract"/"average"
 	arPreview = true, -- autoramp WYSIWYG hover preview toggle
 	tfMaskStamp = false,
+	tfStampOn = false, -- a mask stamp is armed: INTENSITY does not apply
+	tfMaskImage = false, -- an image mask is the shape: FALL-OFF does not apply
+	tfMaskFlip = false,
 	tfShapeRowVisible = true,
 	tfSmoothSubmodesVisible = false,
 	tfErodeControlsVisible = false,
@@ -12254,6 +12320,52 @@ local initialModel = {
 		local step = math.max(1, math.floor(s.cadence * 0.2))
 		WG.LightPlacer.setCadence(s.cadence + step)
 	end,
+	onLpSoft = function(_event)
+		playSound("click")
+		if WG.LightPlacer then
+			WG.LightPlacer.setSoft(not WG.LightPlacer.getState().soft)
+		end
+	end,
+	onLpLookSlider = function(_event, which)
+		if uiState.updatingFromCode or not WG.LightPlacer then
+			return
+		end
+		local v = _elemSliderVal("slider-lp-" .. which, 100) / 100
+		if which == "haze" then
+			WG.LightPlacer.setScattering(v)
+		elseif which == "shine" then
+			WG.LightPlacer.setSpecular(v)
+		else
+			WG.LightPlacer.setModelFactor(v)
+		end
+	end,
+	onLpAnimLook = function(_event, group, name)
+		playSound("modeSwitch")
+		if WG.LightPlacer then
+			WG.LightPlacer.setLook(group, name)
+		end
+	end,
+	onLpAnimSlider = function(_event, group, index)
+		if uiState.updatingFromCode or not WG.LightPlacer then
+			return
+		end
+		local pos = _elemSliderVal("slider-lp-anim-" .. group .. "-" .. index, 0)
+		WG.LightPlacer.setLookSlider(group, index, pos)
+	end,
+	onLpAnimRandomPhase = function(_event)
+		playSound("click")
+		if WG.LightPlacer then
+			WG.LightPlacer.setRandomPhase(not WG.LightPlacer.getState().randomPhase)
+		end
+	end,
+	onLpAnimPlayPaused = function(_event)
+		playSound("click")
+		---@type table?
+		local animator = WG.LightAnimator
+		if animator then
+			animator.setPlayPaused(not animator.getPlayPaused())
+		end
+	end,
 	onLpBrushRadiusChange = function(_event)
 		if uiState.updatingFromCode or not WG.LightPlacer then
 			return
@@ -13278,6 +13390,30 @@ local initialModel = {
 		WG.TerraformBrush.setMaskStampHeight(_noSliderVal("mask-stamp-height", 200))
 	end,
 
+	-- data-event-mousedown="onTfMaskFlip()"
+	onTfMaskFlip = function(_event)
+		local tb = WG.TerraformBrush
+		if not tb or not tb.setMaskOption then
+			return
+		end
+		local nv = not tb.getState().maskFlip
+		playSound(nv and "toggleOn" or "toggleOff")
+		tb.setMaskOption("flip", nv)
+		if widgetState.dmHandle then
+			widgetState.dmHandle.tfMaskFlip = nv
+		end
+	end,
+
+	-- data-event-change="onTfMaskOption('cut')": CUT, PROFILE and EDGE FADE sliders, in percent
+	onTfMaskOption = function(_event, key)
+		local tb = WG.TerraformBrush
+		if uiState.updatingFromCode or not tb or not tb.setMaskOption then
+			return
+		end
+		local id = key == "gamma" and "mask-profile" or ("mask-" .. key)
+		tb.setMaskOption(key, _noSliderVal(id, key == "gamma" and 100 or 0) / 100)
+	end,
+
 	-- data-event-click="onTfSetShape('circle')"
 	onTfSetShape = function(_event, shape)
 		playSound("shapeSwitch")
@@ -13306,10 +13442,15 @@ local initialModel = {
 			end
 			WG.FeaturePlacer.setShape(shape)
 		elseif spState and spState.active then
-			if maskLike or shape == "fill" then
+			if shape == "fill" then
 				return
 			end
 			WG.SplatPainter.setShape(shape)
+		elseif widgetState.surfActive and WG.SurfacePainter and WG.SurfacePainter.setShape then
+			if shape == "fill" then
+				return
+			end
+			WG.SurfacePainter.setShape(shape)
 		elseif WG.TerraformBrush then
 			local state = WG.TerraformBrush.getState()
 			if state and state.mode == "ramp" and shape ~= "circle" and shape ~= "square" then
@@ -16134,11 +16275,6 @@ shapeNames = {
 	ring = "Ring",
 	fill = "Fill",
 	["mask-crater"] = "Crater",
-	["mask-hills"] = "Hills",
-	["mask-ridge"] = "Ridge",
-	["mask-plateau"] = "Plateau",
-	["mask-talus"] = "Talus",
-	["mask-terrace"] = "Terrace",
 }
 
 CLAY_UNAVAILABLE_MODES = { noise = true, restore = true, erode = true, autoramp = true }
@@ -16601,13 +16737,12 @@ local guideHints = {
 	["btn-mask"] = "Mask brushes: the brush follows a profile instead of a plain fall-off. Pick the mask in the row below.",
 	["btn-mask-ring"] = "Hollow ring brush that only affects the outer edge of the area. Perfect for craters and moats.",
 	["btn-mask-crater"] = "Crater: a ragged rim around a flat floor. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
-	["btn-mask-hills"] = "Hills: a cluster of rounded, branching hills. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
-	["btn-mask-ridge"] = "Ridge: one sharp mountain ridge with spurs. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
-	["btn-mask-plateau"] = "Plateau: a flat top with steep, eroded sides. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
-	["btn-mask-talus"] = "Talus: a plateau with scree slopes at its foot. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
-	["btn-mask-terrace"] = "Terrace: stepped ground, smooth between the steps. Stamped from an image: SIZE, ROTATION and LENGTH apply, CURVE does not.",
 	["btn-mask-stamp"] = "Stamp: one click lays the whole mask at full strength, HEIGHT elmos at its peak. Right click or LOWER carves it in. A ghost shows the result under the cursor.",
 	["slider-mask-stamp-height"] = "How high the stamped mask rises at its peak, in elmos (how deep it carves in LOWER).",
+	["btn-mask-flip"] = "Mirrors the mask left to right. Works in every tool that takes the mask.",
+	["slider-mask-cut"] = "Drops the lowest part of the mask, in percent of its height, and stretches the rest back to full: cleans up a mask's low skirt so only its features land.",
+	["slider-mask-profile"] = "Reshapes the mask's slopes: under 100 makes it fuller and rounder, over 100 makes the peaks sharper and the base flatter.",
+	["slider-mask-edge"] = "Fades the mask out toward its square border, in percent of its size, so a mask that does not reach zero at its edges leaves no step.",
 	["btn-fill"] = "Fill brush: click inside any enclosed terrain shape to flood-fill it. Flat fill when walls are uniform height; smooth biharmonic surface when walls vary.",
 	["btn-clay-mode"] = "Clay Brush lays flat layers instead of a dome: terrain moves toward a flat plane INTENSITY x 8 elmos above (raise) or below (lower) where the stroke started, never past it, so strokes build plateaus.",
 	-- Overlay / visual toggles
@@ -18016,6 +18151,9 @@ local function attachDeclarativeHandlers(_ctx)
 		{ "slider-ar-talus", "ar-talus" },
 		{ "slider-erode-repose", "erode-repose" },
 		{ "slider-mask-stamp-height", "mask-stamp-height" },
+		{ "slider-mask-cut", "mask-cut" },
+		{ "slider-mask-profile", "mask-profile" },
+		{ "slider-mask-edge", "mask-edge" },
 		-- IMAGE OVERLAY window sliders: same pattern, drag ids match _imgOv.stamp.
 		{ "imgov-slider-opacity", "imgov-opacity" },
 		{ "imgov-slider-offx", "imgov-offx" },
@@ -21680,12 +21818,12 @@ function widget:Update()
 			end
 		end
 
-		-- Disable the mask shapes in feature, weather, splat, metal and light mode
+		-- Disable the mask shapes in feature, weather, metal, grass and light mode
 		local maskBtn = widgetState.shapeButtons.mask
 		if maskBtn then
 			maskBtn:SetClass(
 				"disabled",
-				fpActive or widgetState.unitsActive or wbActive or spActive or mbActive or gbActive or lpActive or false
+				fpActive or widgetState.unitsActive or wbActive or mbActive or gbActive or lpActive or false
 			)
 		end
 
@@ -21715,6 +21853,8 @@ function widget:Update()
 					or wbActive
 					or lpActive
 					or noiseActive
+					or widgetState.surfActive
+					or widgetState.surfHardActive
 					or (tfActive and tfState and tfState.mode == "lower")
 					or false
 			)
@@ -21723,7 +21863,10 @@ function widget:Update()
 		local doc = widgetState.document
 		local clayBtn = doc and getCachedEl(doc, "btn-clay-mode")
 		if clayBtn then
-			clayBtn:SetClass("disabled", mbActive or lpActive or false)
+			clayBtn:SetClass(
+				"disabled",
+				mbActive or lpActive or widgetState.surfActive or widgetState.surfHardActive or false
+			)
 		end
 
 		-- Keep the height-band slider bounds in step with the map's real height range
@@ -21816,8 +21959,7 @@ function widget:Update()
 					or widgetState.cloneActive
 					or widgetState.startposActive
 					or widgetState.envActive
-					or widgetState.surfActive
-					or widgetState.surfHardActive
+					or (widgetState.surfActive and not (WG.SurfacePainter and WG.SurfacePainter.setShape))
 					or widgetState.unitsPointMode
 				if widgetState.dmHandle then
 					if widgetState.dmHandle.tfRampMode ~= false then
@@ -21895,6 +22037,15 @@ function widget:Update()
 		-- active. The module early-outs on dm.envTilesetVisible, so this is cheap when closed.
 		-- No setSummary: the status strip belongs to the active tool.
 		tfTileset.sync(doc, ctx, nil)
+		do
+			-- an image mask on any tool's SHAPE row hides FALL-OFF and shows the mask options
+			local dm = widgetState.dmHandle
+			local shape = dm and dm.activeShape
+			local v = type(shape) == "string" and shape:sub(1, 5) == "mask-"
+			if dm and dm.tfMaskImage ~= v then
+				dm.tfMaskImage = v
+			end
+		end
 		-- Separate call: the shader row must update even without the shader widget, which is
 		-- exactly when tfTileset.sync early-outs.
 		tfTileset.syncShader(doc, ctx)
@@ -21909,6 +22060,10 @@ function widget:Update()
 			-- Hard-submode pin: the SURFACE panel drives the splat engine, so it gets the surf
 			-- sync (surfMode == 'hard'), not the splat one.
 			if widgetState.surfHardActive and tfSurface then
+				local dm = widgetState.dmHandle
+				if dm and spState.shape and dm.activeShape ~= spState.shape then
+					dm.activeShape = spState.shape
+				end
 				tfSurface.sync(
 					doc,
 					ctx,
@@ -21935,7 +22090,12 @@ function widget:Update()
 			tfDecals.sync(doc, ctx, setSummary)
 		elseif widgetState.surfActive then
 			if tfSurface then
-				tfSurface.sync(doc, ctx, WG.SurfacePainter and WG.SurfacePainter.getState(), setSummary)
+				local sfState = WG.SurfacePainter and WG.SurfacePainter.getState()
+				local dm = widgetState.dmHandle
+				if dm and sfState and sfState.shape and dm.activeShape ~= sfState.shape then
+					dm.activeShape = sfState.shape
+				end
+				tfSurface.sync(doc, ctx, sfState, setSummary)
 				-- AUTOMATIC DEPOSIT rows under FILL AND SEED are tileset knobs (ts-* ids)
 				tfTileset.syncDeposit(doc, ctx)
 			end
@@ -22644,6 +22804,41 @@ function widget:Update()
 			end
 			if dm and dm.activeShape ~= state.shape then
 				dm.activeShape = state.shape
+			end
+			if dm then
+				local maskLike = state.shape == "ring"
+					or (type(state.shape) == "string" and state.shape:sub(1, 5) == "mask-")
+				local stampOn = state.maskStamp == true
+					and maskLike
+					and (state.mode == "raise" or state.mode == "lower")
+				if dm.tfStampOn ~= stampOn then
+					dm.tfStampOn = stampOn
+				end
+				if dm.tfMaskFlip ~= (state.maskFlip == true) then
+					dm.tfMaskFlip = state.maskFlip == true
+				end
+				local ds = uiState.draggingSlider
+				if ds ~= "mask-cut" then
+					setAttrValueIfChanged(
+						getCachedEl(doc, "slider-mask-cut"),
+						"slider-mask-cut",
+						tostring(math.floor((state.maskCut or 0) * 100 + 0.5))
+					)
+				end
+				if ds ~= "mask-profile" then
+					setAttrValueIfChanged(
+						getCachedEl(doc, "slider-mask-profile"),
+						"slider-mask-profile",
+						tostring(math.floor((state.maskGamma or 1) * 100 + 0.5))
+					)
+				end
+				if ds ~= "mask-edge" then
+					setAttrValueIfChanged(
+						getCachedEl(doc, "slider-mask-edge"),
+						"slider-mask-edge",
+						tostring(math.floor((state.maskEdge or 0) * 100 + 0.5))
+					)
+				end
 			end
 
 			-- Smooth/Level submode active chip sync (visibility is handled below, after the tool checks)

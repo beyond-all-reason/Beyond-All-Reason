@@ -1150,6 +1150,11 @@ local function applyPaste(targetX, targetZ)
 				def[k] = v
 			end
 			def.yaw = pasteYaw(l.def.yaw)
+			if def.anim and lightApi.transformAnim then
+				local c, s = cos(rotRad), sin(rotRad)
+				local mx, mz = pasteMirrorX and -1 or 1, pasteMirrorZ and -1 or 1
+				def.anim = lightApi.transformAnim(def.anim, c * mx, -s * mz, s * mx, c * mz)
+			end
 			local y = buf.terrain and (l.groundY + pasteHeightOffset + (l.def.elevation or 0)) or nil
 			if keepAt(l.lx, l.lz, wx, wz) then
 				list[#list + 1] = { x = wx, z = wz, y = y, def = def }

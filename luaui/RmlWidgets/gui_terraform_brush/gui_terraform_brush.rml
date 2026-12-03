@@ -1325,7 +1325,7 @@
 				<div class="tf-keybind-badge">T</div>
 				<img class="tf-icon-lg" src="/luaui/images/terraform_brush/shape_triangle.png" />
 			</div>
-			<div id="btn-mask" class="tf-shape-btn" data-class-active="activeShape == 'ring' || activeShape == 'mask-crater' || activeShape == 'mask-hills' || activeShape == 'mask-ridge' || activeShape == 'mask-plateau' || activeShape == 'mask-talus' || activeShape == 'mask-terrace'" data-event-mousedown="onTfSetShape('mask')">
+			<div id="btn-mask" class="tf-shape-btn" data-class-active="activeShape == 'ring' || activeShape == 'mask-crater'" data-event-mousedown="onTfSetShape('mask')">
 				<img class="tf-icon-lg" src="/luaui/images/terraform_brush/mode_splat.png" />
 			</div>
 			<div id="btn-fill" class="tf-shape-btn" data-class-active="activeShape == 'fill'" data-event-mousedown="onTfSetShape('fill')">
@@ -1342,30 +1342,37 @@
 				<div class="tf-full-restore-label">{{tfRestoreLabel2Str}}</div>
 			</div>
 		</div>
-		<div id="tf-mask-row" class="tf-mask-row" data-if="activeShape == 'ring' || activeShape == 'mask-crater' || activeShape == 'mask-hills' || activeShape == 'mask-ridge' || activeShape == 'mask-plateau' || activeShape == 'mask-talus' || activeShape == 'mask-terrace'">
+		<div id="tf-mask-row" class="tf-mask-row" data-if="activeShape == 'ring' || activeShape == 'mask-crater'">
 			<div id="btn-mask-ring" class="tf-mask-tile" data-class-active="activeShape == 'ring'" data-event-mousedown="onTfSetShape('ring')">
 				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/shape_ring.png" />
 			</div>
 			<div id="btn-mask-crater" class="tf-mask-tile" data-class-active="activeShape == 'mask-crater'" data-event-mousedown="onTfSetShape('mask-crater')">
 				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/crater_01.png" />
 			</div>
-			<div id="btn-mask-hills" class="tf-mask-tile" data-class-active="activeShape == 'mask-hills'" data-event-mousedown="onTfSetShape('mask-hills')">
-				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/hills_01.png" />
+		</div>
+		<div id="tf-mask-opts" data-class-hidden="!tfMaskImage">
+			<div class="flex flex-row items-center mb-1">
+				<div id="btn-mask-flip" class="tf-inline-chip tf-inline-chip-lg" data-class-active="tfMaskFlip" data-event-mousedown="onTfMaskFlip()">FLIP</div>
+				<div class="text-sm text-light" style="margin-left: 6dp;">mirror left to right</div>
 			</div>
-			<div id="btn-mask-ridge" class="tf-mask-tile" data-class-active="activeShape == 'mask-ridge'" data-event-mousedown="onTfSetShape('mask-ridge')">
-				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/ridge_01.png" />
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<div class="tf-slider-label text-light">Cut</div>
+				<input type="range" id="slider-mask-cut" class="tf-slider" min="0" max="90" step="1" value="0" data-event-change="onTfMaskOption('cut')" />
+				<input type="text" id="slider-mask-cut-numbox" class="tf-slider-numbox" value="0" />
 			</div>
-			<div id="btn-mask-plateau" class="tf-mask-tile" data-class-active="activeShape == 'mask-plateau'" data-event-mousedown="onTfSetShape('mask-plateau')">
-				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/plateau_01.png" />
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<div class="tf-slider-label text-light">Profile</div>
+				<input type="range" id="slider-mask-profile" class="tf-slider" min="25" max="400" step="5" value="100" data-event-change="onTfMaskOption('gamma')" />
+				<input type="text" id="slider-mask-profile-numbox" class="tf-slider-numbox" value="100" />
 			</div>
-			<div id="btn-mask-talus" class="tf-mask-tile" data-class-active="activeShape == 'mask-talus'" data-event-mousedown="onTfSetShape('mask-talus')">
-				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/talus_01.png" />
-			</div>
-			<div id="btn-mask-terrace" class="tf-mask-tile" data-class-active="activeShape == 'mask-terrace'" data-event-mousedown="onTfSetShape('mask-terrace')">
-				<img class="tf-mask-thumb" src="/luaui/images/terraform_brush/masks/terrace_01.png" />
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<div class="tf-slider-label text-light">Edge fade</div>
+				<input type="range" id="slider-mask-edge" class="tf-slider" min="0" max="50" step="1" value="0" data-event-change="onTfMaskOption('edge')" />
+				<input type="text" id="slider-mask-edge-numbox" class="tf-slider-numbox" value="0" />
 			</div>
 		</div>
-		<div id="tf-mask-stamp" data-if="activeShape == 'ring' || activeShape == 'mask-crater' || activeShape == 'mask-hills' || activeShape == 'mask-ridge' || activeShape == 'mask-plateau' || activeShape == 'mask-talus' || activeShape == 'mask-terrace'">
+		<div id="tf-mask-stamp" data-if="activeShape == 'ring' || activeShape == 'mask-crater'">
+			<div data-if="activeTool == ''">
 			<div class="flex flex-row items-center mb-1">
 				<div id="btn-mask-stamp" class="tf-inline-chip tf-inline-chip-lg" data-class-active="tfMaskStamp" data-event-mousedown="onTfMaskStamp()">STAMP</div>
 				<div class="text-sm text-light" style="margin-left: 6dp;">one click lays the whole mask</div>
@@ -1374,6 +1381,7 @@
 				<div class="tf-slider-label text-light">Height</div>
 				<input type="range" id="slider-mask-stamp-height" class="tf-slider" min="8" max="1000" step="8" value="200" data-event-change="onTfMaskStampHeight()" />
 				<input type="text" id="slider-mask-stamp-height-numbox" class="tf-slider-numbox" value="200" />
+			</div>
 			</div>
 		</div>
 		<div class="flex flex-row items-center mb-1" data-if="tfFollowVisible">
@@ -2808,8 +2816,10 @@
 			<div id="param-chip-rotation" class="tf-overlay-chip active">
 				<div class="tf-overlay-chip-label">Rotation</div>
 			</div>
+			<div data-class-hidden="tfStampOn">
 			<div id="param-chip-intensity" class="tf-overlay-chip active">
 				<div class="tf-overlay-chip-label">Intensity</div>
+			</div>
 			</div>
 			<div id="param-chip-size" class="tf-overlay-chip active">
 				<div class="tf-overlay-chip-label">Size</div>
@@ -2817,8 +2827,10 @@
 			<div id="param-chip-length" class="tf-overlay-chip active">
 				<div class="tf-overlay-chip-label">Length</div>
 			</div>
+			<div data-class-hidden="tfMaskImage">
 			<div id="param-chip-falloff" class="tf-overlay-chip active">
 				<div class="tf-overlay-chip-label">Fall-off</div>
+			</div>
 			</div>
 		</div>
 
@@ -2845,6 +2857,7 @@
 		</div>
 		</div><!-- /param-rotation-row -->
 
+		<div id="tf-intensity-wrap" data-class-hidden="tfStampOn">
 		<div id="param-intensity-row">
 		<div class="flex flex-row items-center mb-1">
 			<div class="text-lg text-light">INTENSITY: <span class="text-xl font-bold tf-slider-val">{{intensity}}</span><span id="stamp-badge" class="tf-stamp-badge hidden">STAMP</span></div>
@@ -2870,6 +2883,7 @@
 			<input type="text" id="slider-intensity-numbox" class="tf-slider-numbox" value="0" />
 		</div>
 		</div><!-- /param-intensity-row -->
+		</div>
 
 		<div id="restore-strength-row" data-if="tfInRestore">
 			<div class="flex flex-row items-center mb-1">
@@ -2964,6 +2978,7 @@
 		</div>
 		</div><!-- /param-length-row -->
 
+		<div id="tf-falloff-wrap" data-class-hidden="tfMaskImage">
 		<div id="param-falloff-row">
 		<div class="flex flex-row items-center mb-1">
 			<div class="text-lg text-light">FALL-OFF: <span class="text-xl font-bold tf-slider-val">{{curve}}</span></div>
@@ -2987,6 +3002,7 @@
 			<input type="text" id="slider-curve-numbox" class="tf-slider-numbox" value="0" />
 		</div>
 		</div><!-- /param-falloff-row -->
+		</div>
 
 		</div><!-- /section-sliders -->
 		</div><!-- /frame-sliders -->
@@ -4691,6 +4707,7 @@
 		</div>
 
 
+		<div data-class-hidden="tfMaskImage">
 		<div class="flex flex-row items-center mb-1">
 			<div class="text-lg text-light">FALL-OFF: <span class="text-xl font-bold tf-slider-val">1.0</span></div>
 			<div id="sp-slider-curve-transport-toggle" class="tf-transport-toggle" style="margin-left: 6dp;">DYNAMIC</div>
@@ -4710,6 +4727,7 @@
 				<img class="tf-icon-sm" src="/luaui/images/terraform_brush/curve_sharp.png" />
 			</div>
 			<input type="text" id="sp-slider-curve-numbox" class="tf-slider-numbox" value="0" />
+		</div>
 		</div>
 
 		<div class="flex flex-row justify-between items-center mb-1">
@@ -5927,6 +5945,119 @@
 		</div><!-- /section-lp-controls -->
 		</div><!-- /frame-lp-controls -->
 
+		<!-- LP: LOOK (soft chip, haze, shine, strength on models) -->
+		<div class="tf-section-frame" id="frame-lp-look">
+			<div id="btn-toggle-lp-look" class="tf-section-title-row" style="cursor: pointer;">
+				<img id="img-toggle-lp-look" class="tf-icon-sm" src="/luaui/images/terraform_brush/minus.png" />
+				<div class="tf-collapsible-title">LOOK</div>
+			</div>
+		<div id="section-lp-look">
+			<div class="flex flex-row items-center gap-1 mb-1 tf-chip-row">
+			<div id="btn-lp-soft" class="tf-overlay-chip" data-class-active="lpSoft" data-event-mousedown="onLpSoft()">
+				<div class="tf-overlay-chip-label">Soft</div>
+			</div>
+			</div>
+			<div class="flex flex-row justify-between items-center mb-1">
+				<div class="text-lg text-light">HAZE: <span class="text-xl font-bold">{{lpHazeStr}}</span></div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<input type="range" id="slider-lp-haze" class="tf-slider" min="0" max="200" step="1" value="100" data-event-change="onLpLookSlider('haze')" />
+			</div>
+			<div class="flex flex-row justify-between items-center mb-1">
+				<div class="text-lg text-light">SHINE: <span class="text-xl font-bold">{{lpShineStr}}</span></div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<input type="range" id="slider-lp-shine" class="tf-slider" min="0" max="200" step="1" value="100" data-event-change="onLpLookSlider('shine')" />
+			</div>
+			<div class="flex flex-row justify-between items-center mb-1">
+				<div class="text-lg text-light">ON MODELS: <span class="text-xl font-bold">{{lpModelsStr}}</span></div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<input type="range" id="slider-lp-models" class="tf-slider" min="0" max="300" step="1" value="100" data-event-change="onLpLookSlider('models')" />
+			</div>
+		</div><!-- /section-lp-look -->
+		</div><!-- /frame-lp-look -->
+
+		<!-- LP: ANIMATION (named looks: one motion, one glow) -->
+		<div class="tf-section-frame" id="frame-lp-anim">
+			<div id="btn-toggle-lp-anim" class="tf-section-title-row" style="cursor: pointer;">
+				<img id="img-toggle-lp-anim" class="tf-icon-sm" src="/luaui/images/terraform_brush/minus.png" />
+				<div class="tf-collapsible-title">ANIMATION</div>
+			</div>
+		<div id="section-lp-anim">
+			<div class="text-lg text-light font-bold mb-1">MOTION</div>
+			<div class="flex flex-row items-center gap-1 mb-1 tf-chip-row">
+			<div id="btn-lp-anim-still" class="tf-overlay-chip" data-class-active="lpAnimMotion == 'still'" data-event-mousedown="onLpAnimLook('motion', 'still')">
+				<div class="tf-overlay-chip-label">Still</div>
+			</div>
+			<div id="btn-lp-anim-lighthouse" class="tf-overlay-chip" data-class-active="lpAnimMotion == 'lighthouse'" data-class-unavailable="lpLightType == 'point'" data-event-mousedown="onLpAnimLook('motion', 'lighthouse')">
+				<div class="tf-overlay-chip-label">Lighthouse</div>
+			</div>
+			<div id="btn-lp-anim-scanner" class="tf-overlay-chip" data-class-active="lpAnimMotion == 'scanner'" data-class-unavailable="lpLightType == 'point'" data-event-mousedown="onLpAnimLook('motion', 'scanner')">
+				<div class="tf-overlay-chip-label">Scanner</div>
+			</div>
+			<div id="btn-lp-anim-drift" class="tf-overlay-chip" data-class-active="lpAnimMotion == 'drift'" data-event-mousedown="onLpAnimLook('motion', 'drift')">
+				<div class="tf-overlay-chip-label">Drift</div>
+			</div>
+			<div id="btn-lp-anim-float" class="tf-overlay-chip" data-class-active="lpAnimMotion == 'float'" data-event-mousedown="onLpAnimLook('motion', 'float')">
+				<div class="tf-overlay-chip-label">Float</div>
+			</div>
+			</div>
+		<div data-if="lpAnimMotion1">
+			<div class="flex flex-row justify-between items-center mb-1">
+				<div class="text-lg text-light">{{lpAnimMotion1Label}}: <span class="text-xl font-bold">{{lpAnimMotion1Str}}</span></div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<input type="range" id="slider-lp-anim-motion-1" class="tf-slider" min="0" max="1000" step="1" value="0" data-event-change="onLpAnimSlider('motion', 1)" />
+			</div>
+		</div>
+		<div data-if="lpAnimMotion2">
+			<div class="flex flex-row justify-between items-center mb-1">
+				<div class="text-lg text-light">{{lpAnimMotion2Label}}: <span class="text-xl font-bold">{{lpAnimMotion2Str}}</span></div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<input type="range" id="slider-lp-anim-motion-2" class="tf-slider" min="0" max="1000" step="1" value="0" data-event-change="onLpAnimSlider('motion', 2)" />
+			</div>
+		</div>
+			<div class="text-lg text-light font-bold mb-1">GLOW</div>
+			<div class="flex flex-row items-center gap-1 mb-1 tf-chip-row">
+			<div id="btn-lp-anim-steady" class="tf-overlay-chip" data-class-active="lpAnimGlow == 'steady'" data-event-mousedown="onLpAnimLook('glow', 'steady')">
+				<div class="tf-overlay-chip-label">Steady</div>
+			</div>
+			<div id="btn-lp-anim-pulse" class="tf-overlay-chip" data-class-active="lpAnimGlow == 'pulse'" data-event-mousedown="onLpAnimLook('glow', 'pulse')">
+				<div class="tf-overlay-chip-label">Pulse</div>
+			</div>
+			<div id="btn-lp-anim-flicker" class="tf-overlay-chip" data-class-active="lpAnimGlow == 'flicker'" data-event-mousedown="onLpAnimLook('glow', 'flicker')">
+				<div class="tf-overlay-chip-label">Flicker</div>
+			</div>
+			</div>
+		<div data-if="lpAnimGlow1">
+			<div class="flex flex-row justify-between items-center mb-1">
+				<div class="text-lg text-light">{{lpAnimGlow1Label}}: <span class="text-xl font-bold">{{lpAnimGlow1Str}}</span></div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<input type="range" id="slider-lp-anim-glow-1" class="tf-slider" min="0" max="1000" step="1" value="0" data-event-change="onLpAnimSlider('glow', 1)" />
+			</div>
+		</div>
+		<div data-if="lpAnimGlow2">
+			<div class="flex flex-row justify-between items-center mb-1">
+				<div class="text-lg text-light">{{lpAnimGlow2Label}}: <span class="text-xl font-bold">{{lpAnimGlow2Str}}</span></div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<input type="range" id="slider-lp-anim-glow-2" class="tf-slider" min="0" max="1000" step="1" value="0" data-event-change="onLpAnimSlider('glow', 2)" />
+			</div>
+		</div>
+			<div class="flex flex-row items-center gap-1 mb-1 tf-chip-row">
+			<div id="btn-lp-anim-random" class="tf-overlay-chip" data-class-active="lpAnimRandomPhase" data-event-mousedown="onLpAnimRandomPhase()">
+				<div class="tf-overlay-chip-label">Random Start</div>
+			</div>
+			<div id="btn-lp-anim-play" class="tf-overlay-chip" data-class-active="lpAnimPlayPaused" data-event-mousedown="onLpAnimPlayPaused()">
+				<div class="tf-overlay-chip-label">Play In Pause</div>
+			</div>
+			</div>
+		</div><!-- /section-lp-anim -->
+		</div><!-- /frame-lp-anim -->
+
 
 		<!-- LP: COLOR -->
 		<div class="tf-section-frame" id="frame-lp-color">
@@ -6502,10 +6633,12 @@
 							<input type="range" id="surf-slider-strength" class="tf-slider" min="1" max="100" step="1" value="15" data-event-change="onSurfSlider('strength')" />
 							<input type="text" id="surf-slider-strength-numbox" class="tf-slider-numbox" readonly value="0.15" />
 						</div>
+						<div data-class-hidden="tfMaskImage">
 						<div class="flex flex-row gap-1 items-center mb-1">
 							<div class="tf-slider-label text-light">Falloff</div>
 							<input type="range" id="surf-slider-falloff" class="tf-slider" min="1" max="50" step="1" value="5" data-event-change="onSurfSlider('falloff')" />
 							<input type="text" id="surf-slider-falloff-numbox" class="tf-slider-numbox" readonly value="0.5" />
+						</div>
 						</div>
 						<div data-if="surfMode == 'soft'">
 							<div class="flex flex-row gap-1 items-center mb-1">
@@ -9688,6 +9821,7 @@
 				<div id="btn-wtype-acid" class="tf-wtype-btn"><div class="tf-wtype-btn-text">Acid</div></div>
 				<div id="btn-wtype-swamp" class="tf-wtype-btn"><div class="tf-wtype-btn-text">Swamp</div></div>
 				<div id="btn-wtype-ice" class="tf-wtype-btn"><div class="tf-wtype-btn-text">Ice</div></div>
+				<div id="btn-wtype-teizer" class="tf-wtype-btn"><div class="tf-wtype-btn-text">Teizer</div></div>
 			</div>
 		</div>
 		<!-- Mirror of the Dimensions WATER LEVEL control: slider-env-wl is kept

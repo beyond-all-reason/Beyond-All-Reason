@@ -93,6 +93,13 @@ function M.attach(doc, ctx)
 		"lp-cadence",
 		"lp-brush-radius",
 		"lp-history",
+		"lp-anim-motion-1",
+		"lp-anim-motion-2",
+		"lp-anim-glow-1",
+		"lp-anim-glow-2",
+		"lp-haze",
+		"lp-shine",
+		"lp-models",
 	}) do
 		local sl = doc:GetElementById("slider-" .. sid)
 		if sl then
@@ -113,6 +120,29 @@ function M.attach(doc, ctx)
 	for idx, c in ipairs(PALETTE) do
 		guideHints["lp-swatch-" .. idx] = c[5] .. " " .. c[4]
 	end
+
+	guideHints["btn-lp-soft"] =
+		"Soft light with no bright dot: no haze, no shine, and the light lifted to a third of its radius. Keep brightness at 0.5 or less."
+	guideHints["slider-lp-haze"] = "Glow in the air around the light. 0 leaves only the light on surfaces."
+	guideHints["slider-lp-shine"] = "Shiny streak on the ground towards the camera."
+	guideHints["slider-lp-models"] = "How strongly models and scenery take the light. Lower it when rocks burn white."
+	guideHints["btn-lp-anim-still"] = "New lights stand still."
+	guideHints["btn-lp-anim-lighthouse"] = "New cones and beams turn all the way round, like a lighthouse."
+	guideHints["btn-lp-anim-scanner"] = "New cones and beams swing left and right around their aim."
+	guideHints["btn-lp-anim-drift"] = "New lights slide out along their yaw and back."
+	guideHints["btn-lp-anim-float"] =
+		"New lights wander around their spot. Costs nothing on point lights, so it suits big clouds."
+	guideHints["btn-lp-anim-steady"] = "New lights keep their brightness."
+	guideHints["btn-lp-anim-pulse"] = "New lights fade down and up in a smooth cycle."
+	guideHints["btn-lp-anim-flicker"] = "New lights waver at random, like fire."
+	guideHints["btn-lp-anim-random"] =
+		"Each new light starts at its own point of the cycle, so a group does not move as one."
+	guideHints["btn-lp-anim-play"] = "Lights keep moving while the game is paused."
+	guideHints["slider-lp-anim-motion-1"] =
+		"Lighthouse: degrees per second, negative turns the other way. Scanner, drift and float: seconds for one cycle."
+	guideHints["slider-lp-anim-motion-2"] = "Scanner: how far it swings to each side. Drift and float: how far it goes."
+	guideHints["slider-lp-anim-glow-1"] = "Pulse: seconds for one cycle. Flicker: changes per second."
+	guideHints["slider-lp-anim-glow-2"] = "How much of the brightness the light loses at its dimmest."
 
 	-- Light Library floating window. The preset lists are built here, not with data-for.
 	widgetState.lightLibraryRootEl = doc:GetElementById("tf-light-library-root")
@@ -479,6 +509,50 @@ function M.sync(doc, ctx, lpState, setSummary)
 			dm.lpBrushRadiusStr = v
 		end
 	end
+	if dm then
+		local soft = lpState.soft and true or false
+		if dm.lpSoft ~= soft then
+			dm.lpSoft = soft
+		end
+		local v = string.format("%.2f", lpState.scattering or 1)
+		if dm.lpHazeStr ~= v then
+			dm.lpHazeStr = v
+		end
+		v = string.format("%.2f", lpState.specular or 1)
+		if dm.lpShineStr ~= v then
+			dm.lpShineStr = v
+		end
+		v = string.format("%.2f", lpState.modelfactor or 1)
+		if dm.lpModelsStr ~= v then
+			dm.lpModelsStr = v
+		end
+	end
+	-- Animation looks: chips, slider labels and which sliders show.
+	local look = lpState.look
+	if dm and look then
+		local function set(field, v)
+			if dm[field] ~= v then
+				dm[field] = v
+			end
+		end
+		set("lpAnimMotion", look.motion.name)
+		set("lpAnimGlow", look.glow.name)
+		for _, g in ipairs({ { "Motion", look.motion }, { "Glow", look.glow } }) do
+			for i = 1, 2 do
+				local s = g[2][i]
+				local field = "lpAnim" .. g[1] .. i
+				set(field, s ~= nil)
+				if s then
+					set(field .. "Label", s.label)
+					set(field .. "Str", s.text)
+				end
+			end
+		end
+		set("lpAnimRandomPhase", lpState.randomPhase and true or false)
+		---@type table?
+		local animator = WG.LightAnimator
+		set("lpAnimPlayPaused", animator ~= nil and animator.getPlayPaused())
+	end
 	-- Re-sync values that change outside the UI (Ctrl/Shift/Space/Alt/R/G/B+Scroll).
 	-- syncAndFlash skips the slider being dragged.
 	if syncAndFlash then
@@ -529,6 +603,23 @@ function M.sync(doc, ctx, lpState, setSummary)
 				"lp-symmetry-mirror-angle",
 				tostring(math.floor(tbs.symmetryMirrorAngle or 0))
 			)
+		end
+		local function pct(v)
+			return tostring(math.floor((v or 1) * 100 + 0.5))
+		end
+		syncAndFlash(getCachedEl(doc, "slider-lp-haze"), "lp-haze", pct(lpState.scattering))
+		syncAndFlash(getCachedEl(doc, "slider-lp-shine"), "lp-shine", pct(lpState.specular))
+		syncAndFlash(getCachedEl(doc, "slider-lp-models"), "lp-models", pct(lpState.modelfactor))
+		if look then
+			for _, g in ipairs({ "motion", "glow" }) do
+				for i = 1, 2 do
+					local s = look[g][i]
+					if s then
+						local key = "lp-anim-" .. g .. "-" .. i
+						syncAndFlash(getCachedEl(doc, "slider-" .. key), key, tostring(s.pos))
+					end
+				end
+			end
 		end
 		local setNum = function(id, v)
 			local el = getCachedEl(doc, id)
