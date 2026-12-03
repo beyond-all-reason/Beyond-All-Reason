@@ -23,7 +23,7 @@ local function facingToHeading(facing)
 	return Spring.GetHeadingFromFacing(facingMap[facing or 0])
 end
 
----Convert a heading integer (-32768, 32767) to a named facing letter.
+---Convert a compass heading (0 to 65535) to a named facing letter.
 ---@param heading integer 0 to 65535
 ---@return string facing one of 's', 'e', 'n', 'w'
 local function headingToFacing(heading)
@@ -45,10 +45,10 @@ local function isFacingEW(facing)
 	return facingValue == 1 or facingValue == 3
 end
 
----Convert a compass angle in degrees (0 north, clockwise) to a heading.
+---Convert a compass angle in degrees (0 north, clockwise) to a relative heading (-32768 to 32768).
 ---@param angle number
 ---@param radians boolean? radians, as Spring.GetUnitHeading(unitID, true) returns them, instead of a heading
----@return number heading value in range (-32768, 32767)
+---@return number heading -32768 to 32767, or radians when radians is set
 local function angleToHeading(angle, radians)
 	if radians then
 		return math.rad(180 - angle)
