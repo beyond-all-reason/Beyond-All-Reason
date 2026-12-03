@@ -37,12 +37,12 @@ describe("mission_api.triggers.area_cleared", function()
 		unitTeams, unitAllyTeams, deadUnits, frameNumber = {}, {}, {}, 0
 	end)
 
-	local function teamTrigger()
-		return TriggerBuilder.new():WithParameters({ area = area, includeUnit = { teamName = 1 } }):Build()
+	local function teamCondition()
+		return TriggerBuilder.new():WithParameters({ area = area, includeUnit = { teamName = 1 } }):BuildCondition()
 	end
 
-	local function allianceTrigger()
-		return TriggerBuilder.new():WithParameters({ area = area, includeUnit = { allianceName = 1 } }):Build()
+	local function allianceCondition()
+		return TriggerBuilder.new():WithParameters({ area = area, includeUnit = { allianceName = 1 } }):BuildCondition()
 	end
 
 	local function newContext()
@@ -54,9 +54,10 @@ describe("mission_api.triggers.area_cleared", function()
 	local function gatedContext()
 		local context = ConditionContextBuilder.new()
 			:WithEnv(env)
-			:WithActivationResult(function(t)
-				local activated = not (t.triggered and not t.settings.repeating)
-				t.triggered = t.triggered or activated
+			:WithActivationResult(function(condition)
+				local trigger = condition.trigger
+				local activated = not (trigger.triggered and not trigger.settings.repeating)
+				trigger.triggered = trigger.triggered or activated
 				return activated
 			end)
 			:Build()
@@ -65,13 +66,13 @@ describe("mission_api.triggers.area_cleared", function()
 
 	local function frame(t, context)
 		frameNumber = frameNumber + 1
-		callins.GameFrame(t, "t", context, frameNumber)
+		callins.GameFrame(t, context, frameNumber)
 	end
 
 	local function clearOnce(t, context, unitID)
-		callins.UnitsEnteredArea(t, "t", context, { unitID })
+		callins.UnitsEnteredArea(t, context, { unitID })
 		frame(t, context)
-		callins.UnitsLeftArea(t, "t", context, { unitID })
+		callins.UnitsLeftArea(t, context, { unitID })
 		frame(t, context)
 	end
 
@@ -85,36 +86,36 @@ describe("mission_api.triggers.area_cleared", function()
 	end)
 
 	it("fires when the last of them is gone, and not before", function()
-		local t = teamTrigger()
+		local t = teamCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, "t", context, { 100, 101 })
-		callins.UnitsLeftArea(t, "t", context, { 100 })
+		callins.UnitsEnteredArea(t, context, { 100, 101 })
+		callins.UnitsLeftArea(t, context, { 100 })
 		frame(t, context)
 		assert.are.equal(0, fired())
 
-		callins.UnitsLeftArea(t, "t", context, { 101 })
+		callins.UnitsLeftArea(t, context, { 101 })
 		frame(t, context)
 		frame(t, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("never fires for an area nobody of theirs was in", function()
-		local t = teamTrigger()
+		local t = teamCondition()
 		local context, fired = newContext()
-		callins.UnitsLeftArea(t, "t", context, { 100 })
+		callins.UnitsLeftArea(t, context, { 100 })
 		frame(t, context)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires once when it does not repeat, and each time when it does", function()
-		local once = teamTrigger()
+		local once = teamCondition()
 		local context, fired = gatedContext()
 		clearOnce(once, context, 100)
 		clearOnce(once, context, 101)
 		assert.are.equal(1, fired())
 
-		local repeating = teamTrigger()
-		repeating.settings.repeating = true
+		local repeating = teamCondition()
+		repeating.trigger.settings.repeating = true
 		context, fired = gatedContext()
 		clearOnce(repeating, context, 100)
 		clearOnce(repeating, context, 101)
@@ -122,7 +123,7 @@ describe("mission_api.triggers.area_cleared", function()
 	end)
 
 	it("asks a refused trigger again half a second later", function()
-		local t = teamTrigger()
+		local t = teamCondition()
 		local asked, accept = 0, false
 		local context = ConditionContextBuilder.new()
 			:WithEnv(env)
@@ -145,12 +146,12 @@ describe("mission_api.triggers.area_cleared", function()
 	end)
 
 	it("with an alliance alone, counts only that alliance's units", function()
-		local t = allianceTrigger()
+		local t = allianceCondition()
 		local context, fired = newContext()
 		unitAllyTeams[200] = 0
-		callins.UnitsEnteredArea(t, "t", context, { 100, 200 })
+		callins.UnitsEnteredArea(t, context, { 100, 200 })
 		frame(t, context)
-		callins.UnitsLeftArea(t, "t", context, { 100 })
+		callins.UnitsLeftArea(t, context, { 100 })
 		frame(t, context)
 		assert.are.equal(1, fired())
 	end)
@@ -158,58 +159,58 @@ describe("mission_api.triggers.area_cleared", function()
 	it("does not count a unit excludeUnit matches", function()
 		local t = TriggerBuilder.new()
 			:WithParameters({ area = area, includeUnit = { allianceName = 1 }, excludeUnit = { { teamName = 5 } } })
-			:Build()
+			:BuildCondition()
 		local context, fired = newContext()
 		unitTeams[300] = 5
-		callins.UnitsEnteredArea(t, "t", context, { 100, 300 })
+		callins.UnitsEnteredArea(t, context, { 100, 300 })
 		frame(t, context)
-		callins.UnitsLeftArea(t, "t", context, { 100 })
+		callins.UnitsLeftArea(t, context, { 100 })
 		frame(t, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("with an alliance alone, a unit inside that changes sides is gone, or holds the area", function()
-		local t = allianceTrigger()
+		local t = allianceCondition()
 		local context, fired = newContext()
 		unitAllyTeams[200] = 0
-		callins.UnitsEnteredArea(t, "t", context, { 100, 200 })
+		callins.UnitsEnteredArea(t, context, { 100, 200 })
 		frame(t, context)
 
 		-- The other side's unit is captured, then theirs dies: still held.
-		callins.MetaUnitRemoved(t, "t", context, 200)
+		callins.MetaUnitRemoved(t, context, 200)
 		unitAllyTeams[200] = 1
-		callins.MetaUnitAdded(t, "t", context, 200)
-		callins.UnitsLeftArea(t, "t", context, { 100 })
+		callins.MetaUnitAdded(t, context, 200)
+		callins.UnitsLeftArea(t, context, { 100 })
 		frame(t, context)
 		assert.are.equal(0, fired())
 
-		callins.MetaUnitRemoved(t, "t", context, 200)
+		callins.MetaUnitRemoved(t, context, 200)
 		unitAllyTeams[200] = 0
-		callins.MetaUnitAdded(t, "t", context, 200)
+		callins.MetaUnitAdded(t, context, 200)
 		frame(t, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires when the last of them dies inside", function()
-		local t = teamTrigger()
+		local t = teamCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, "t", context, { 100 })
+		callins.UnitsEnteredArea(t, context, { 100 })
 		frame(t, context)
 
-		callins.MetaUnitRemoved(t, "t", context, 100)
+		callins.MetaUnitRemoved(t, context, 100)
 		deadUnits[100] = true
 		frame(t, context)
 		assert.are.equal(1, fired())
-		assert.is_nil(context.OccupiedAreas.t.unitIDs[100])
+		assert.is_nil(context.OccupiedAreas[t].unitIDs[100])
 	end)
 
 	it("ignores a unit outside the area changing team", function()
-		local t = teamTrigger()
+		local t = teamCondition()
 		local context = newContext()
-		callins.UnitsEnteredArea(t, "t", context, { 100 })
+		callins.UnitsEnteredArea(t, context, { 100 })
 		frame(t, context)
 
-		callins.MetaUnitRemoved(t, "t", context, 999)
-		assert.is_false(context.OccupiedAreas.t.dirty)
+		callins.MetaUnitRemoved(t, context, 999)
+		assert.is_false(context.OccupiedAreas[t].dirty)
 	end)
 end)

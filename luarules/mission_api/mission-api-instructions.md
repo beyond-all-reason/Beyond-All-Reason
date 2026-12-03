@@ -154,7 +154,7 @@ return {
   condition type works in objectives without more code. These records use trigger IDs that start
   with `__`, so a mission's trigger IDs never start with `__`.
 - A condition whose subject can already hold when its trigger opens, as `CameraShowsArea`'s area can
-  be in view, asks `context.IsTriggerValid(trigger)` before it fires.
+  be in view, asks `context.IsTriggerValid(condition)` before it fires.
 
 ## Adding an event
 
