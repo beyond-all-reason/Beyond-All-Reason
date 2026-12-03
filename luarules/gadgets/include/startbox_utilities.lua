@@ -354,6 +354,38 @@ end
 -- correct in both phases and on both sides of the sync boundary.
 --------------------------------------------------------------------------------
 
+-- Map Randomizer hook: every file that includes this module (gadgets and widgets alike) parses its own copy, so patching
+-- one copy from a widget never reaches the start box overlay. When Map Randomizer has published new start boxes
+-- (rules param "maprand_startboxes") each copy applies them itself. No param = no change.
+do
+	local baseParse = ParseBoxes
+	local randomizerLib, randomizerEntries, randomizerText
+	ParseBoxes = function()
+		local config, source, explicit = baseParse()
+		local text = Spring.GetGameRulesParam and Spring.GetGameRulesParam("maprand_startboxes")
+		if config and text and text ~= "" then
+			if text ~= randomizerText then
+				randomizerText = text
+				randomizerLib, randomizerEntries = nil, nil
+				for _, path in ipairs({ "luarules/gadgets/map_randomizer/kernel/services/startbox_geometry.lua" }) do
+					local ok, lib = pcall(VFS.Include, path)
+					if ok and type(lib) == "table" and lib.applyToConfig then
+						randomizerLib = lib
+						randomizerEntries = lib.deserialize(text)
+						break
+					end
+				end
+			end
+			if randomizerLib then
+				local ok, err = pcall(randomizerLib.applyToConfig, config, randomizerEntries, Game.mapSizeZ - 1)
+				if not ok then
+					Spring.Echo("[Map Randomizer] start box hook failed: " .. tostring(err))
+				end
+			end
+		end
+		return config, source, explicit
+	end
+end
 local PolygonLib = require("common/lib_polygon")
 
 local cachedConfig, cachedSource, cachedExplicit
