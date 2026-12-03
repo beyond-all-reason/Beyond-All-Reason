@@ -284,7 +284,10 @@
 			"hotkeyTooltip": "%{highlightColor}%{hotkey}%{textColor} - %{tooltip}",
 			"tapHotkeys": "Tap %{highlightColor}%{hotkey}%{textColor} quickly: %{taps}",
 			"tapCount": "%{count}x %{state}",
-			"areamexHotkey": "Press %{highlightColor}%{keys}%{textColor} for area mex: the metal extractor is picked first"
+			"areamexHotkey": "Press %{highlightColor}%{keys}%{textColor} for area mex: the metal extractor is picked first",
+			"moveState": "Move state",
+			"fireState": "Fire state",
+			"stateClicks": "Left-click: next state, right-click: previous state"
 		},
 		"idleBuilders": {
 			"name": "Idle Builders",
@@ -1267,6 +1270,21 @@
 				"other": "Boss Healths: %{health}%%"
 			},
 			"bossesKilled": "Bosses Killed: %{nKilled}/%{nTotal}",
+			"bossHealShield": {
+				"one": "Boss Heal Shield is Active!",
+				"other": "Boss Heal Shields are Active!"
+			},
+			"bossHunger": "Boss Hunger",
+			"bossHunting": "Boss Hunting",
+			"bossFeeding": "Boss Feeding",
+			"bossOverheatActive": {
+				"one": "Boss is Overheated!",
+				"other": "Bosses are Overheated!"
+			},
+			"bossOverheatPercentage": {
+				"one": "Boss Overheat: %{value}%%",
+				"other": "Bosses Overheat: %{value}%%"
+			},
 			"bossResistantToList": {
 				"one": "Boss is resistant to:",
 				"other": "Bosses are resistant to:"
@@ -4439,14 +4457,6 @@
 		"easytax_link": {
 			"name": "Changelog",
 			"desc": "Easy Tax v2 description."
-		},
-		"techsplit": {
-			"name": "Tech Split",
-			"desc": "Adds a new tier between T1 and T2 for bots and vehicles"
-		},
-		"techsplit_balance": {
-			"name": "Tech Split Balance Test",
-			"desc": "Adjusts the balance of units in the proposed tech split."
 		},
 		"experimental_defend_firestate": {
 			"name": "Defend Combat Stance",
