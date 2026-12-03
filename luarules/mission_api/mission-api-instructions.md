@@ -101,11 +101,11 @@ return {
 		{ name = 'excludeUnit', required = false, type = ParameterTypes.UnitFilters },
 	},
 	callins = {
-		UnitDestroyed = function(trigger, triggerID, context, unitID, unitDefID, unitTeam)
-			if not context.IsUnitIncluded(unitID, trigger.parameters, unitDefID, unitTeam) then
+		UnitDestroyed = function(condition, context, unitID, unitDefID, unitTeam)
+			if not context.IsUnitIncluded(unitID, condition.parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }
@@ -124,9 +124,9 @@ return {
   expensive callins unless a loaded condition type needs them. When a new condition type handles
   one of those callins, add the type to the matching check in the gadget's
   `Initialize()`.
-- The dispatcher calls a handler for every trigger of its type and does no filtering. The handler
-  tests the callin against its trigger's parameters. An omitted filter matches every unit, so a
-  condition with only optional filters declares `requiresOneOf`.
+- The dispatcher calls a handler for every condition of its type, without filtering. The handler
+  tests the callin against its parameters. An omitted filter matches every unit, so a condition
+  with only optional filters declares `requiresOneOf`.
 - A condition about a unit takes `includeUnit` and `excludeUnit` and tests both with
   `context.IsUnitIncluded`. A condition that involves a second unit, such as a transport, gives
   that unit separate parameters, such as `transportDefName`.
@@ -136,8 +136,8 @@ return {
   passes an `onTryActivate` callback, which receives whether the activation succeeded, and records
   an activation only when the activation succeeded.
 - Conditions read shared state only through `context`. Extend `conditionContext` instead of reading
-  gadget locals or storing a copy of the state for each trigger. A condition that needs shared
-  counters uses `statistics.lua`.
+  gadget locals or storing a copy of the state for each condition, and key state of its own by the
+  condition. A condition that needs shared counters uses `statistics.lua`.
 - A condition that stores state handles every callin that can change its result. For units, those
   callins include movement, completion, `MetaUnitAdded`, and `MetaUnitRemoved`, which run on death
   and on team changes. Test the condition with `repeating` set to true and to false.
