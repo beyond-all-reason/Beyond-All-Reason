@@ -72,7 +72,7 @@ return function(host)
 			metalMult = get("mr_metal_mult"),
 			geoMult = get("mr_geo_mult"),
 			flatness = get("mr_flatness"),
-			scores = get("mr_scores") ~= "off",
+			scores = get("mr_scores") == "on",
 		}
 	end
 end

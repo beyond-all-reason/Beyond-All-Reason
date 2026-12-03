@@ -186,13 +186,13 @@ return {
 	{
 		key = "mr_scores",
 		name = "Map Randomizer scores",
-		desc = "Print quality scores of the generated map to the infolog",
+		desc = "Print quality scores of the generated map to the infolog (costs a few seconds of load time)",
 		type = "list",
-		def = "on",
+		def = "off",
 		section = "options_map_randomizer",
 		hidden = true,
 		items = {
-			{ key = "on", name = "On", desc = "Print the scores" },
+			{ key = "on", name = "On", desc = "Compute and print the scores" },
 			{ key = "off", name = "Off", desc = "Do not compute or print scores" },
 		},
 	},
