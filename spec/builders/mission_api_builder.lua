@@ -599,6 +599,7 @@ local areasModules = {}
 ---@return MissionApiMock
 function MB:Install(env)
 	_G.GG = _G.GG or {}
+	_G.GG.Sight = _G.GG.Sight or { UnitDefID = require("mission_api.spec_helper").SIGHT_UNIT_DEF_ID }
 
 	local target = installedTable
 	if type(target) ~= "table" then

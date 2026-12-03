@@ -8,6 +8,9 @@ local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitDefID = Spring.GetUnitDefID
+
+local sightUnitDefID = GG.Sight.UnitDefID
 
 local trackedUnitIDs = GG.MissionAPI.trackedUnitIDs
 local trackedFeatureIDs = GG.MissionAPI.trackedFeatureIDs
@@ -245,7 +248,7 @@ local function getDeathWaitTargets(wait, unitOrders)
 	local targetIDs = {}
 	-- Pick the same targets that a player-issued deathwait would.
 	for _, unitID in ipairs(unitIDs) do
-		if not unitOrders[unitID] then
+		if not unitOrders[unitID] and spGetUnitDefID(unitID) ~= sightUnitDefID then
 			if spGetUnitLosState(unitID, allyTeam, true) % 4 > 0 then
 				targetIDs[unitID] = true
 			end

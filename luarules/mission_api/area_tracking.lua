@@ -18,6 +18,9 @@
 local table_keys = table.keys
 local spGetUnitsInRectangle = Spring.GetUnitsInRectangle
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spGetUnitDefID = Spring.GetUnitDefID
+
+local sightUnitDefID = GG.Sight.UnitDefID
 
 local areaNames = GG.MissionAPI.areaNames
 
@@ -37,6 +40,7 @@ local EMPTY = {}
 ---@field areaName string?
 ---@field teamID integer?
 ---@field unitIDs table<integer, true> the units inside at the last update
+---@field sightUnitIDs table<integer, true> the sight units inside at the last update, which never enter
 ---@field trackers table<integer, AreaTracker?>
 ---@field updatedList table<integer, AreaTracker?>
 
@@ -64,33 +68,28 @@ local function getUnitsInArea(area, teamID)
 	return spGetUnitsInCylinder(area.x, area.z, area.radius, teamID)
 end
 
----The units in an area for a one-off query. Units on a dummy team are left out.
----@param area table a rectangle { x1, z1, x2, z2 } or circle { x, z, radius }
----@param teamID integer? only this team's units
----@return integer[] unitIDs
-local function getMissionUnitsInArea(area, teamID)
-	local unitIDs = getUnitsInArea(area, teamID)
-	if teamID ~= nil then
-		return unitIDs
-	end
-	return GG.MissionAPI.Modules.UnitQuery.WithoutDummyTeamUnits(unitIDs)
-end
-
 -- A callback may add or remove trackers, and always skips any trackers that have been stopped.
 -- The snapshot this builds is replaced before invocations, so any added callbacks also get it.
 local function updateTrackedArea(trackedArea)
 	local area = trackedArea.area or areaNames[trackedArea.areaName]
 	local unitIDs = area and getUnitsInArea(area, trackedArea.teamID) or EMPTY
-	local insideBefore = trackedArea.unitIDs
-	-- a unit on a dummy team never enters, and only a newcomer needs the check
-	local isOnDummyTeam = trackedArea.teamID == nil and GG.MissionAPI.Modules.UnitQuery.IsOnDummyTeam
-	local insideNow = {}
+	local insideBefore, sightBefore = trackedArea.unitIDs, trackedArea.sightUnitIDs
+	local insideNow, sightNow = {}, EMPTY
 	for i = 1, #unitIDs do
 		local unitID = unitIDs[i]
-		if insideBefore[unitID] or not (isOnDummyTeam and isOnDummyTeam(unitID)) then
+		if insideBefore[unitID] then
+			insideNow[unitID] = true
+		-- remembered, so each sight unit costs its def lookup once
+		elseif sightBefore[unitID] or spGetUnitDefID(unitID) == sightUnitDefID then
+			if sightNow == EMPTY then
+				sightNow = {}
+			end
+			sightNow[unitID] = true
+		else
 			insideNow[unitID] = true
 		end
 	end
+	trackedArea.sightUnitIDs = sightNow
 
 	local left, entered = {}, {}
 	for unitID in pairs(insideBefore) do
@@ -153,6 +152,7 @@ local function trackUnitsInArea(area, teamID, owner, onUnitsEntered, onUnitsLeft
 			areaName = isAreaName and area or nil,
 			teamID = teamID,
 			unitIDs = {},
+			sightUnitIDs = EMPTY,
 			trackers = {},
 			updatedList = {},
 		}
@@ -214,7 +214,7 @@ local function updateTrackedAreas()
 end
 
 return {
-	GetUnitsInArea = getMissionUnitsInArea,
+	GetUnitsInArea = getUnitsInArea,
 	TrackUnitsInArea = trackUnitsInArea,
 	StopTrackingUnits = stopTrackingUnits,
 	UpdateTrackedAreas = updateTrackedAreas,

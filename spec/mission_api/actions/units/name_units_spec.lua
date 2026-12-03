@@ -42,19 +42,11 @@ end
 env.Spring.GetUnitsInCylinder = function(...)
 	return unitsInCylinder
 end
--- Stands in for unit_query.lua: the units listed here are on a dummy team.
-local dummyTeamUnits = {}
-GG["MissionAPI"].Modules.UnitQuery = {
-	WithoutDummyTeamUnits = function(unitIDs)
-		local kept = {}
-		for _, unitID in ipairs(unitIDs) do
-			if not dummyTeamUnits[unitID] then
-				kept[#kept + 1] = unitID
-			end
-		end
-		return kept
-	end,
-}
+-- The units listed here are GG.Sight's hidden units.
+local sightUnits = {}
+env.Spring.GetUnitDefID = function(unitID)
+	return sightUnits[unitID] and env.GG.Sight.UnitDefID or 1
+end
 GG["MissionAPI"].areaNames = {}
 GG["MissionAPI"].areaReshapes = {}
 GG["MissionAPI"].Modules.Areas = MissionSpecEnv.include(env, "luarules/mission_api/areas.lua")
@@ -172,20 +164,17 @@ describe("mission_api.actions.name_units", function()
 		end)
 	end)
 
-	describe("actionFunction - a unit on a dummy team", function()
-		local getTeamListBefore, getAllyTeamListBefore, getTeamUnitsByDefsBefore
+	describe("actionFunction - a sight unit", function()
+		local getTeamUnitsBefore
 
 		before_each(function()
-			getTeamListBefore, getAllyTeamListBefore = env.Spring.GetTeamList, env.Spring.GetAllyTeamList
-			getTeamUnitsByDefsBefore = env.Spring.GetTeamUnitsByDefs
-			dummyTeamUnits = { [99] = true }
+			getTeamUnitsBefore = env.Spring.GetTeamUnits
+			sightUnits = { [99] = true }
 		end)
 
 		after_each(function()
-			env.Spring.GetTeamList, env.Spring.GetAllyTeamList = getTeamListBefore, getAllyTeamListBefore
-			env.Spring.GetTeamUnitsByDefs = getTeamUnitsByDefsBefore
-			env.UnitDefNames = {}
-			dummyTeamUnits = {}
+			env.Spring.GetTeamUnits = getTeamUnitsBefore
+			sightUnits = {}
 		end)
 
 		it("is left unnamed in an area", function()
@@ -196,21 +185,14 @@ describe("mission_api.actions.name_units", function()
 			assert.are.same({ [20] = true, [21] = true }, trackedUnitIDs.zone)
 		end)
 
-		it("is left unnamed by unit def on every team", function()
-			env.UnitDefNames = { tank = { id = 5 } }
-			env.Spring.GetAllyTeamList = function()
-				return { 0 }
-			end
-			env.Spring.GetTeamList = function()
-				return { 0, 7 }
-			end
-			env.Spring.GetTeamUnitsByDefs = function(teamID)
-				return teamID == 7 and { 99 } or { 20 }
+		it("is left unnamed on its team, which keeps its other units", function()
+			env.Spring.GetTeamUnits = function()
+				return { 20, 99 }
 			end
 
-			action.actionFunction("tanks", nil, "tank", nil)
+			action.actionFunction("dummies", 7, nil, nil)
 
-			assert.are.same({ [20] = true }, trackedUnitIDs.tanks)
+			assert.are.same({ [20] = true }, trackedUnitIDs.dummies)
 		end)
 	end)
 

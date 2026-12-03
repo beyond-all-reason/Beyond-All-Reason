@@ -70,10 +70,11 @@ describe("mission_api.unit_query", function()
 		end)
 	end)
 
-	describe("with a dummy team", function()
-		-- Teams 0 and 7 are in alliance 0, team 7 its dummy team; team 1 is alone in alliance 1.
+	describe("with a sight unit", function()
+		-- Teams 0 and 7 are in alliance 0, team 7 its dummy team, holding sight unit 200; team 1 is alone in alliance 1.
 		local TEAMS_OF_ALLIANCE = { [0] = { 0, 7 }, [1] = { 1 } }
-		local UNITS_OF_TEAM = { [0] = { 100, 101 }, [1] = { 300 }, [7] = { 200 } }
+		local UNITS_OF_TEAM = { [0] = { 100, 101 }, [1] = { 300 }, [7] = { 200, 201 } }
+		local SIGHT_UNIT_DEF_ID = MissionSpecEnv.SIGHT_UNIT_DEF_ID
 		local springBefore
 
 		before_each(function()
@@ -82,6 +83,7 @@ describe("mission_api.unit_query", function()
 				GetTeamList = env.Spring.GetTeamList,
 				GetTeamUnits = env.Spring.GetTeamUnits,
 				GetTeamUnitsByDefs = env.Spring.GetTeamUnitsByDefs,
+				GetTeamUnitDefCount = env.Spring.GetTeamUnitDefCount,
 			}
 			env.Spring.GetAllyTeamList = function()
 				return { 0, 1 }
@@ -90,16 +92,24 @@ describe("mission_api.unit_query", function()
 				return allyTeamID and TEAMS_OF_ALLIANCE[allyTeamID] or { 0, 1, 7 }
 			end
 			env.Spring.GetTeamUnits = function(teamID)
-				return UNITS_OF_TEAM[teamID]
+				return table.copy(UNITS_OF_TEAM[teamID])
 			end
-			env.Spring.GetTeamUnitsByDefs = function(teamID)
-				return UNITS_OF_TEAM[teamID]
+			local function unitsOfDef(teamID, unitDefID)
+				local units = {}
+				for _, unitID in ipairs(UNITS_OF_TEAM[teamID]) do
+					if unitDefIDs[unitID] == unitDefID then
+						units[#units + 1] = unitID
+					end
+				end
+				return units
 			end
-			unitDefIDs[200], unitTeams[200] = 1, 7
+			env.Spring.GetTeamUnitsByDefs = unitsOfDef
+			env.Spring.GetTeamUnitDefCount = function(teamID, unitDefID)
+				return #unitsOfDef(teamID, unitDefID)
+			end
+			unitDefIDs[200], unitTeams[200] = SIGHT_UNIT_DEF_ID, 7
+			unitDefIDs[201], unitTeams[201] = 1, 7
 			unitDefIDs[300], unitTeams[300] = 1, 1
-
-			missionApi = MissionApiBuilder.new():WithDummyTeam(0, 7):Install(env)
-			unitQuery = missionApi.Modules.UnitQuery
 		end)
 
 		after_each(function()
@@ -108,50 +118,26 @@ describe("mission_api.unit_query", function()
 			end
 		end)
 
-		it("includes no unit on the dummy team, with or without a filter", function()
-			assert.is_false(unitQuery.IsUnitIncluded(200, {}))
-			assert.is_false(unitQuery.IsUnitIncluded(200, { includeUnit = { allianceName = 0 } }))
+		it("is never included, with or without a filter", function()
+			assert.is_false(unitQuery.IsUnitIncluded(200, {}, SIGHT_UNIT_DEF_ID, 7))
+			assert.is_false(unitQuery.IsUnitIncluded(200, { includeUnit = { teamName = 7 } }, SIGHT_UNIT_DEF_ID))
 		end)
 
-		it("includes no unit whose team the caller gives as the dummy team", function()
-			assert.is_false(unitQuery.IsUnitIncluded(101, {}, 1, 7))
+		it("leaves the other units on its dummy team included", function()
+			assert.is_true(unitQuery.IsUnitIncluded(201, { includeUnit = { teamName = 7 } }))
+			assert.is_true(unitQuery.IsUnitIncluded(201, {}, 1, 7))
 		end)
 
-		it("still includes the units of every other team", function()
-			assert.is_true(unitQuery.IsUnitIncluded(101, {}))
-			assert.is_true(unitQuery.IsUnitIncluded(101, { includeUnit = { allianceName = 0 } }))
+		it("is left out of an alliance's units, its team-mates kept", function()
+			assert.are.same({ 100, 101, 201 }, unitQuery.GetIncludedUnits({ includeUnit = { allianceName = 0 } }))
 		end)
 
-		it("lists an alliance's units without its dummy team's", function()
-			assert.are.same({ 100, 101 }, unitQuery.GetIncludedUnits({ includeUnit = { allianceName = 0 } }))
+		it("is left out of every team's units", function()
+			assert.are.same({ 100, 101, 300, 201 }, unitQuery.GetIncludedUnits({ includeUnit = {} }))
 		end)
 
-		it("lists every team's units without the dummy team's", function()
-			assert.are.same({ 100, 101, 300 }, unitQuery.GetIncludedUnits({ includeUnit = {} }))
-		end)
-
-		it("matches a unit def on every team but the dummy team", function()
-			assert.are.same({ 100, 101, 300 }, unitQuery.GetMatchingUnits(nil, "armpw"))
-		end)
-
-		it("tells a unit on the dummy team from the others", function()
-			assert.is_true(unitQuery.IsOnDummyTeam(200))
-			assert.is_false(unitQuery.IsOnDummyTeam(101))
-		end)
-
-		it("takes the dummy team's units out of a list, in order", function()
-			assert.are.same({ 300, 100 }, unitQuery.WithoutDummyTeamUnits({ 300, 200, 100 }))
-		end)
-	end)
-
-	describe("without a dummy team", function()
-		it("hands a list back as it is", function()
-			local unitIDs = { 100, 101 }
-			assert.are.equal(unitIDs, unitQuery.WithoutDummyTeamUnits(unitIDs))
-		end)
-
-		it("has no unit on a dummy team", function()
-			assert.is_false(unitQuery.IsOnDummyTeam(101))
+		it("matches a unit def on every team, the dummy team too", function()
+			assert.are.same({ 101, 201, 300 }, unitQuery.GetMatchingUnits(nil, "armpw"))
 		end)
 	end)
 end)

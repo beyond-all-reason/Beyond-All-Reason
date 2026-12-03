@@ -1,5 +1,8 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 
+local spGetUnitDefID = Spring.GetUnitDefID
+local sightUnitDefID = GG.Sight.UnitDefID
+
 local function nameUnits(unitName, teamID, unitDefName, area)
 	if area then
 		area = GG['MissionAPI'].Modules.Areas.ResolveArea(area)
@@ -46,11 +49,11 @@ local function nameUnits(unitName, teamID, unitDefName, area)
 		unitsToName = allUnitsOfTeam
 	end
 
-	unitsToName = GG['MissionAPI'].Modules.UnitQuery.WithoutDummyTeamUnits(unitsToName)
-
 	local trackUnit = tracking.TrackUnit
 	for _, unitID in pairs(unitsToName) do
-		trackUnit(unitName, unitID)
+		if spGetUnitDefID(unitID) ~= sightUnitDefID then
+			trackUnit(unitName, unitID)
+		end
 	end
 end
 

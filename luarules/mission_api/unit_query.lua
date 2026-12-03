@@ -10,19 +10,8 @@ local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetTeamAllyTeamID = Spring.GetTeamAllyTeamID
 
-local dummyTeams = GG["MissionAPI"].DummyTeams
-
----Units on a dummy team, such as vision grants, are no mission's units.
----@param teamID TeamID?
----@return boolean
-local function isDummyTeam(teamID)
-	for _, dummyTeamID in pairs(dummyTeams) do
-		if dummyTeamID == teamID then
-			return true
-		end
-	end
-	return false
-end
+-- GG.Sight's hidden units are no mission's units
+local sightUnitDefID = GG.Sight.UnitDefID
 
 ---@param unitName string
 ---@return UnitID[]
@@ -49,9 +38,7 @@ local function unitsWithDef(unitDefID, teamID)
 	local units = {}
 	for _, allyTeamID in ipairs(Spring.GetAllyTeamList()) do
 		for _, alliedTeam in ipairs(Spring.GetTeamList(allyTeamID)) do
-			if not isDummyTeam(alliedTeam) then
-				table.append(units, Spring.GetTeamUnitsByDefs(alliedTeam, unitDefID))
-			end
+			table.append(units, Spring.GetTeamUnitsByDefs(alliedTeam, unitDefID))
 		end
 	end
 	return units
@@ -148,17 +135,15 @@ end
 
 ---Returns whether the unit matches a condition's `includeUnit` and none of its `excludeUnit` filters.
 ---The unit's def, team, and alliance are each looked up at most once.
+---Never a sight unit; a caller without the def passes units from lists that leave them out.
 ---@param unitID UnitID
 ---@param parameters table the condition's parameters
 ---@param unitDefID UnitDefID? the unit's def, when the caller has it
 ---@param teamID TeamID? the unit's team, when the caller has it
 ---@return boolean
 local function isUnitIncluded(unitID, parameters, unitDefID, teamID)
-	if next(dummyTeams) ~= nil then
-		teamID = teamID or spGetUnitTeam(unitID)
-		if isDummyTeam(teamID) then
-			return false
-		end
+	if unitDefID == sightUnitDefID then
+		return false
 	end
 	local matches, allyTeamID
 	local includeUnit = parameters.includeUnit
@@ -182,6 +167,7 @@ local function isUnitIncluded(unitID, parameters, unitDefID, teamID)
 end
 
 ---The units of a unit filter's team, its alliance, or every team, of its unit defs if it gives them.
+---No sight unit, unless the filter names its def.
 ---@param unitFilter table
 ---@return UnitID[]
 local function getUnitsOfFilterTeams(unitFilter)
@@ -201,38 +187,21 @@ local function getUnitsOfFilterTeams(unitFilter)
 
 	local units = {}
 	for _, teamID in ipairs(teamIDs) do
-		if not isDummyTeam(teamID) then
-			if unitDefIDs then
-				table.append(units, Spring.GetTeamUnitsByDefs(teamID, unitDefIDs))
-			else
-				table.append(units, Spring.GetTeamUnits(teamID))
+		if unitDefIDs then
+			table.append(units, Spring.GetTeamUnitsByDefs(teamID, unitDefIDs))
+		elseif Spring.GetTeamUnitDefCount(teamID, sightUnitDefID) == 0 then
+			table.append(units, Spring.GetTeamUnits(teamID))
+		else
+			local count = #units
+			for _, unitID in ipairs(Spring.GetTeamUnits(teamID)) do
+				if spGetUnitDefID(unitID) ~= sightUnitDefID then
+					count = count + 1
+					units[count] = unitID
+				end
 			end
 		end
 	end
 	return units
-end
-
----@param unitID UnitID
----@return boolean
-local function isOnDummyTeam(unitID)
-	return next(dummyTeams) ~= nil and isDummyTeam(spGetUnitTeam(unitID))
-end
-
----The list itself when no team is a dummy team, else a copy without the units on one.
----@param unitIDs UnitID[]
----@return UnitID[]
-local function withoutDummyTeamUnits(unitIDs)
-	if next(dummyTeams) == nil then
-		return unitIDs
-	end
-	local kept = {}
-	for i = 1, #unitIDs do
-		local unitID = unitIDs[i]
-		if not isDummyTeam(spGetUnitTeam(unitID)) then
-			kept[#kept + 1] = unitID
-		end
-	end
-	return kept
 end
 
 ---The units a condition's `includeUnit` matches, less those its `excludeUnit` filters match.
@@ -269,6 +238,4 @@ return {
 	GetIncludedUnits = getIncludedUnits,
 	IsUnitMatch = isUnitMatch,
 	IsUnitIncluded = isUnitIncluded,
-	IsOnDummyTeam = isOnDummyTeam,
-	WithoutDummyTeamUnits = withoutDummyTeamUnits,
 }

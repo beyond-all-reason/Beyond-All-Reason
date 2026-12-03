@@ -5,13 +5,13 @@ local env = MissionSpecEnv.new()
 GG["MissionAPI"] = GG["MissionAPI"] or {}
 GG["MissionAPI"].Modules = GG["MissionAPI"].Modules or {}
 
--- Stands in for unit_query.lua, with one unit on a dummy team.
-local DUMMY_TEAM_UNIT = 999
-GG["MissionAPI"].Modules.UnitQuery = {
-	IsOnDummyTeam = function(unitID)
-		return unitID == DUMMY_TEAM_UNIT
-	end,
-}
+-- One of GG.Sight's hidden units, and how often area tracking asked for a unit's def.
+local SIGHT_UNIT = 999
+local defLookups = {}
+env.Spring.GetUnitDefID = function(unitID)
+	defLookups[unitID] = (defLookups[unitID] or 0) + 1
+	return unitID == SIGHT_UNIT and env.GG.Sight.UnitDefID or 1
+end
 
 local unitsInArea = {}
 env.Spring.GetUnitsInCylinder = function()
@@ -60,11 +60,20 @@ describe("mission_api.effects.disable_radar", function()
 		assert.is_true(hasRadarRemoved(101))
 	end)
 
-	it("never has a unit on a dummy team enter its area", function()
-		unitsInArea = { 100, DUMMY_TEAM_UNIT }
+	it("never has a sight unit enter its area", function()
+		unitsInArea = { 100, SIGHT_UNIT }
 		create()
 		assert.is_true(hasRadarRemoved(100))
-		assert.is_false(hasRadarRemoved(DUMMY_TEAM_UNIT))
+		assert.is_false(hasRadarRemoved(SIGHT_UNIT))
+	end)
+
+	it("looks up each unit's def once while it stays inside, a sight unit's too", function()
+		defLookups = {}
+		unitsInArea = { 100, SIGHT_UNIT }
+		create()
+		areaTracking.UpdateTrackedAreas()
+		areaTracking.UpdateTrackedAreas()
+		assert.are.same({ [100] = 1, [SIGHT_UNIT] = 1 }, defLookups)
 	end)
 
 	it("scales radar to zero", function()

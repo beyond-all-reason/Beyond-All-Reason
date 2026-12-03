@@ -344,6 +344,10 @@ describe("api_sight", function()
 		end)
 	end)
 
+	it("names the def of its units, for callers to leave them out", function()
+		assert.are.equal(VISION_DEF_ID, sightApi.UnitDefID)
+	end)
+
 	describe("AllowUnitTransfer", function()
 		it("keeps a vision unit on its team", function()
 			assert.is_false(gadget:AllowUnitTransfer(1, VISION_DEF_ID, 3, 0, false))
