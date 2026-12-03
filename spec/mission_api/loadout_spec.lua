@@ -55,6 +55,7 @@ local env = MissionSpecEnv.new({
 			return x, y, z
 		end,
 	},
+	Engine = { FeatureSupport = { headingFromVectorBug = true } },
 })
 env.UnitDefs = { { name = "armwar", corpse = "armwar_dead" } }
 env.UnitDefNames = {

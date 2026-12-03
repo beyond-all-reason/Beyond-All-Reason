@@ -1,70 +1,77 @@
 [
   {
     "file": "icons/inverted/scavengerbossv5.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "icons/scavengerbossv5.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "objects3d/Units/scavboss/scavengerbossv5.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Tharsy",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
     "source": "confirm-license-command",
     "proxy_submitter": "Egzothicki",
-    "proxy_status": "pending-author-confirmation"
+    "proxy_status": "pending-author-confirmation",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "objects3d/Units/scavboss/scavengerbossv5_dead.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Tharsy",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
     "source": "confirm-license-command",
     "proxy_submitter": "Egzothicki",
-    "proxy_status": "pending-author-confirmation"
+    "proxy_status": "pending-author-confirmation",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "unitpics/scavengerbossv4.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "unitpics/scavengerbossv5.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "unitpics/scavengers/scavengerbossv5.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "objects3d/Units/armatlas_tractorbeam.s3o",
@@ -149,12 +156,13 @@
   },
   {
     "file": "bitmaps/groundfx/scavbossfirezone.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "unittextures/decals/armsonar_4_4_aoplane.png",
@@ -435,8 +443,8 @@
     "status": "intent",
     "pr": 10310,
     "github_username": "Egzothicki",
-    "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-03T14:15:32.821Z",
     "source": "confirm-license-command"
   },
   {
@@ -444,8 +452,8 @@
     "status": "intent",
     "pr": 10310,
     "github_username": "Egzothicki",
-    "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-03T14:15:32.821Z",
     "source": "confirm-license-command"
   },
   {
@@ -454,7 +462,7 @@
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "signed_at": "2026-12-03T14:15:32.821Z",
     "source": "confirm-license-command"
   },
   {
@@ -463,7 +471,7 @@
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "signed_at": "2026-12-03T14:15:32.821Z",
     "source": "confirm-license-command"
   },
   {
@@ -472,7 +480,16 @@
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "signed_at": "2026-12-03T14:15:32.821Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "sounds/weapons/aarocket2.wav",
+    "status": "intent",
+    "pr": 10309,
+    "github_username": "LitLuigi73",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-03T00:07:23.360Z",
     "source": "confirm-license-command"
   }
 ]
