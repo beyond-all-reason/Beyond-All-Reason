@@ -98,6 +98,7 @@
     - 0.12 → 0.04 acceleration
     - 1214 → 500 turnrate
     - 860 → 1000 missile range
+    - Able to crush T2 walls
 - [Buccaneer]
   - 54 -> 58 speed
 - [Paladin]
