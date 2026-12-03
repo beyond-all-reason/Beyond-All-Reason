@@ -482,5 +482,14 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-12-02T06:25:32.716Z",
     "source": "confirm-license-command"
+  },
+  {
+    "file": "sounds/weapons/aarocket2.wav",
+    "status": "intent",
+    "pr": 10309,
+    "github_username": "LitLuigi73",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-03T00:07:23.360Z",
+    "source": "confirm-license-command"
   }
 ]
