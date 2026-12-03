@@ -98,8 +98,11 @@ function widget:Initialize()
 	if not WG.Analytics then
 		WG.Analytics = Analytics
 	end
+
+	widgetHandler:RegisterGlobal("SendAnalyticsEvent", sendAnalyticsEvent)
 end
 
 function widget:Shutdown()
+	widgetHandler:DeregisterGlobal("SendAnalyticsEvent")
 	WG.Analytics = nil
 end
