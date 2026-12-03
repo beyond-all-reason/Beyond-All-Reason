@@ -80,9 +80,8 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function assembleSquad(squadID, unitIDs, teamID)
-		local message = newMessage()
-			:cmdValue(topics.SQUAD_REQUEST_ID, squadID)
-			:cmdArray(topics.SQUAD_REQUEST_ASSEMBLE, unitIDs)
+		local message =
+			newMessage():cmdValue(topics.SQUAD_REQUEST_ID, squadID):cmdArray(topics.SQUAD_REQUEST_ASSEMBLE, unitIDs)
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
