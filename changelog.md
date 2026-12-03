@@ -1,16 +1,15 @@
-# November
+# December
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
   - -12 speed
   - +10% health
   - +5% DPS
   - 180 → 140 degree firing arc
-  - Edgeeffectiveness 0.5 → 0.15
+  - Edgeeffectiveness 0.65 → 0.15
   - accurate vs immobile targets
 - [Rattlesnake, Persecutor]
   - Impulse 0.5 → 1.0 (low traj), 0.5 → 1.5 (high traj)
   - Edgeeffectiveness 0.4 → 0.15
-  - 600 → 450 projectile speed, and removal of custom gravity in high trajectory → lower arc, longer flight time
 - [Agitator, Gauntlet]
   - 1250m / 12500e / 19300 bt → 1100m / 12000 / 21000 bt cost, 3050 → 3400 (Armada)
   - 1300m / 13500e / 17400 bt → 1150m / 13000 / 22000 bt cost, 3250 → 3800 health (Cortex)
@@ -149,6 +148,7 @@
 - [T2 shipyards]
     - Cheaper to match the cost of land T2 factories
     - 2900m / 9700e / 24000 bt → 2600m / 15000e / 27000bt
+# November
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.
   - Spidergeddon is removed for being too spooky.
