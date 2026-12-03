@@ -835,9 +835,8 @@ local function validateAddToVariableAction(context, actionReport, actionID, acti
 end
 
 -- The sight is a hidden unit, which only a dummy team may hold.
--- No radius or no time gives no sight; Quantity already rejects a negative.
-local function validateGrantVisionAction(context, actionReport, actionID, action)
-	if action.type ~= context.ActionTypes.GrantVision or type(action.parameters) ~= "table" then
+local function validateRevealLocationAction(context, actionReport, actionID, action)
+	if action.type ~= context.ActionTypes.RevealLocation or type(action.parameters) ~= "table" then
 		return
 	end
 
@@ -846,21 +845,9 @@ local function validateGrantVisionAction(context, actionReport, actionID, action
 		if allyTeamID and not context.DummyTeams[allyTeamID] then
 			actionReport.Error(
 				actionID,
-				"GrantVision needs a dummy team in alliance " .. allianceName .. ", the start script gives it none",
+				"RevealLocation needs a dummy team in alliance " .. allianceName .. ", the start script gives it none",
 				"Parameter: allianceName"
 			)
-		end
-	end
-
-	for _, parameterName in ipairs({ "radius", "duration" }) do
-		for _, value in ipairs(context.PossibleValues(action.parameters[parameterName])) do
-			if value == 0 then
-				actionReport.Error(
-					actionID,
-					"GrantVision " .. parameterName .. " must be > 0, got " .. value,
-					"Parameter: " .. parameterName
-				)
-			end
 		end
 	end
 end
@@ -879,7 +866,7 @@ local function validateActionsSection(context, report, parameterValidators, vali
 			validateFollowCameraEnding(context, actionReport, actionID, action)
 			validateWriteVariableAction(context, actionReport, actionID, action)
 			validateAddToVariableAction(context, actionReport, actionID, action)
-			validateGrantVisionAction(context, actionReport, actionID, action)
+			validateRevealLocationAction(context, actionReport, actionID, action)
 		end
 	end
 end

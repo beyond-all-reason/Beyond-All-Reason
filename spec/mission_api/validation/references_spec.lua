@@ -737,12 +737,12 @@ describe("mission_api.validation.references", function()
 		end)
 	end)
 
-	describe("vision names", function()
-		local function grantVision(visionName)
+	describe("reveal names", function()
+		local function revealLocation(revealName)
 			return {
-				type = V.actionTypes.GrantVision,
+				type = V.actionTypes.RevealLocation,
 				parameters = {
-					visionName = visionName,
+					revealName = revealName,
 					position = { x = 0, z = 0 },
 					radius = 300,
 					allianceName = "players",
@@ -754,30 +754,30 @@ describe("mission_api.validation.references", function()
 			V.missionAPI().DummyTeams = { [0] = 3 }
 		end)
 
-		-- Like markers, a grant left for the rest of the mission is ordinary.
-		it("passes a grant that is never removed", function()
+		-- Like markers, a reveal left for the rest of the mission is ordinary.
+		it("passes a reveal that is never unrevealed", function()
 			V.assertValid(V.validate(V.mission()
 				:WithTrigger("t", {
 					type = V.conditionTypes.TimeElapsed,
 					parameters = { seconds = 1 },
 					actions = { "seeBase" },
 				})
-				:WithAction("seeBase", grantVision("base"))))
+				:WithAction("seeBase", revealLocation("base"))))
 		end)
 
-		it("warns about removing a vision that no action grants", function()
+		it("warns about unrevealing a name that no action reveals", function()
 			local result = V.validate(
-				V.mission():WithAction("seeBase", grantVision("base")):WithAction(
-					"removeUnknown",
-					{ type = V.actionTypes.RemoveVision, parameters = { visionName = "noSuchVision" } }
+				V.mission():WithAction("seeBase", revealLocation("base")):WithAction(
+					"unrevealUnknown",
+					{ type = V.actionTypes.UnrevealLocation, parameters = { revealName = "noSuchReveal" } }
 				)
 			)
 
 			V.assertMessage(
 				result,
-				"Vision name is referenced, but never created. Vision name: noSuchVision, Referenced in: action removeUnknown"
+				"Reveal name is referenced, but never created. Reveal name: noSuchReveal, Referenced in: action unrevealUnknown"
 			)
-			V.assertNoMessageContaining(result, "Vision name: base")
+			V.assertNoMessageContaining(result, "Reveal name: base")
 		end)
 	end)
 end)

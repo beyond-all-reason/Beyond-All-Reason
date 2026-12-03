@@ -25,7 +25,7 @@ end, math.huge)
 ---@field trackedFeatureIDs table<string, table<number, boolean>>
 ---@field trackedFeatureNames table<number, table<string, boolean>>
 ---@field markerNames table
----@field visionGrants table<string, integer>
+---@field revealNames table<string, integer>
 ---@field DummyTeams table<integer, integer>
 ---@field lineNames table<string, table[]>
 ---@field areaNames table<string, table>
@@ -501,7 +501,7 @@ function MB:Build(installed)
 		trackedFeatureIDs = trackedFeatureIDs,
 		trackedFeatureNames = trackedFeatureNames,
 		markerNames = self.markerNames,
-		visionGrants = {},
+		revealNames = {},
 		lineNames = self.lineNames,
 		areaNames = {},
 		areaReshapes = {},

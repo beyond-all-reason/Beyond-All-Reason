@@ -737,10 +737,10 @@ local function validate(context, report)
 	validateDrawnNameReferences(
 		context,
 		report,
-		"Vision name",
-		"visionName",
-		actionTypes.GrantVision,
-		actionTypes.RemoveVision
+		"Reveal name",
+		"revealName",
+		actionTypes.RevealLocation,
+		actionTypes.UnrevealLocation
 	)
 
 	validateNameReferences(context, report, {

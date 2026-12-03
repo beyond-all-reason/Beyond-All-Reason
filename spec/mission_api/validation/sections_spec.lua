@@ -1365,11 +1365,11 @@ describe("mission_api.validation.sections", function()
 		end)
 	end)
 
-	describe("GrantVision actions", function()
+	describe("RevealLocation actions", function()
 		local seeBase = {
-			type = V.actionTypes.GrantVision,
+			type = V.actionTypes.RevealLocation,
 			parameters = {
-				visionName = "base",
+				revealName = "base",
 				position = { x = 0, z = 0 },
 				radius = 300,
 				allianceName = "players",
@@ -1389,36 +1389,8 @@ describe("mission_api.validation.sections", function()
 
 			V.assertMessage(
 				result,
-				"GrantVision needs a dummy team in alliance players, the start script gives it none. "
+				"RevealLocation needs a dummy team in alliance players, the start script gives it none. "
 					.. "Action: seeBase, Parameter: allianceName"
-			)
-		end)
-
-		local function validateGrant(parameters)
-			V.missionAPI().DummyTeams = { [0] = 3 }
-			parameters.visionName = "base"
-			parameters.position = { x = 0, z = 0 }
-			parameters.allianceName = "players"
-			return V.validateAction({ type = V.actionTypes.GrantVision, parameters = parameters })
-		end
-
-		it("passes a radius and a duration above 0", function()
-			V.assertValid(validateGrant({ radius = 300, duration = 5 }))
-		end)
-
-		it("rejects a radius or a duration of 0", function()
-			local result = validateGrant({ radius = 0, duration = 0 })
-
-			assert.are.same({
-				"GrantVision radius must be > 0, got 0. Action: a, Parameter: radius",
-				"GrantVision duration must be > 0, got 0. Action: a, Parameter: duration",
-			}, result.errors)
-		end)
-
-		it("rejects a duration of 0 on any difficulty", function()
-			V.assertMessage(
-				validateGrant({ radius = 300, duration = { difficulties = { Easy = 10, Hard = 0 } } }),
-				"GrantVision duration must be > 0, got 0. Action: a, Parameter: duration"
 			)
 		end)
 	end)

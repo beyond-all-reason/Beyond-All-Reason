@@ -1,5 +1,5 @@
---- Test mission for GrantVision and RemoveVision. Needs a dummy team in both alliances.
---- The players have no unit near the site, so only a grant shows the guard there.
+--- Test mission for RevealLocation and UnrevealLocation. Needs a dummy team in both alliances.
+--- The players have no unit near the site, so only a reveal shows the guard there.
 --- A message that starts with "BUG:" must never show.
 
 local conditionTypes = GG["MissionAPI"].ConditionDefinitions.Types
@@ -9,7 +9,7 @@ local SITE = { x = 4500, z = 4900 }
 local GUARD = { unitName = "siteGuard" }
 
 local triggers = {
-	grantToEnemies = {
+	revealToEnemies = {
 		type = conditionTypes.TimeElapsed,
 		parameters = { seconds = 2 },
 		actions = { "enemiesSeeSite" },
@@ -19,17 +19,17 @@ local triggers = {
 		parameters = { seconds = 6 },
 		actions = { "spawnGuard" },
 	},
-	grantToPlayers = {
+	revealToPlayers = {
 		type = conditionTypes.TimeElapsed,
 		parameters = { seconds = 8 },
 		actions = { "playersSeeSite" },
 	},
-	removeFromPlayers = {
+	unrevealFromPlayers = {
 		type = conditionTypes.TimeElapsed,
 		parameters = { seconds = 12 },
 		actions = { "playersLoseSite" },
 	},
-	grantForThreeSeconds = {
+	revealForThreeSeconds = {
 		type = conditionTypes.TimeElapsed,
 		parameters = { seconds = 16 },
 		actions = { "playersGlimpseSite" },
@@ -61,9 +61,9 @@ local triggers = {
 
 local actions = {
 	enemiesSeeSite = {
-		type = actionTypes.GrantVision,
+		type = actionTypes.RevealLocation,
 		parameters = {
-			visionName = "enemySight",
+			revealName = "enemySight",
 			position = SITE,
 			radius = 400,
 			allianceName = "enemies",
@@ -77,21 +77,21 @@ local actions = {
 		},
 	},
 	playersSeeSite = {
-		type = actionTypes.GrantVision,
-		parameters = { visionName = "site", position = SITE, radius = 400, allianceName = "players" },
+		type = actionTypes.RevealLocation,
+		parameters = { revealName = "site", position = SITE, radius = 400, allianceName = "players" },
 	},
 	playersLoseSite = {
-		type = actionTypes.RemoveVision,
-		parameters = { visionName = "site" },
+		type = actionTypes.UnrevealLocation,
+		parameters = { revealName = "site" },
 	},
 	playersGlimpseSite = {
-		type = actionTypes.GrantVision,
-		parameters = { visionName = "glimpse", position = SITE, radius = 400, allianceName = "players", duration = 3 },
+		type = actionTypes.RevealLocation,
+		parameters = { revealName = "glimpse", position = SITE, radius = 400, allianceName = "players", duration = 3 },
 	},
 
 	messageSiteRevealed = {
 		type = actionTypes.SendMessage,
-		parameters = { messageKey = "Location revealed: GrantVision gave the players sight of the site." },
+		parameters = { messageKey = "Location revealed: RevealLocation gave the players sight of the site." },
 	},
 	messageGuardDetected = {
 		type = actionTypes.SendMessage,
