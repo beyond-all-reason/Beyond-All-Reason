@@ -197,7 +197,7 @@ function gadget:RecvLuaMsg(msg)
 					name = name,
 					x = x,
 					z = z,
-					rot = tonumber(rot) or 0,
+					rot = ((tonumber(rot) or 0) + 32768) % 65536 - 32768, -- project files may hold 0 to 65535
 					team = tonumber(team) or 0,
 					neutral = neutral == "1",
 					mission = tonumber(mission),

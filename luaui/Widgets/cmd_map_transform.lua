@@ -258,7 +258,7 @@ end
 --   sub      records hold a nested array under this key (start box anchors)
 --   pos      {x,z} world-elmo field pairs
 --   grid     {x,z} field pairs in grid squares, with the square size
---   heading  engine heading fields (0..65535)
+--   heading  engine heading fields (-32768..32767)
 --   rad/deg  angle-about-Y fields in radians / degrees
 --   size     {x,z} extent field pairs, scaled with the map
 --   radius   isotropic extent fields (scaled by the smaller axis: a circle

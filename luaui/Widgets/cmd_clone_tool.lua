@@ -995,14 +995,12 @@ local function applyPaste(targetX, targetZ)
 			local newHeading = f.heading
 			-- transformPoint mirrors, then turns, and a turn takes its angle off the heading
 			if pasteMirrorX then
-				newHeading = (65536 - newHeading) % 65536
+				newHeading = -newHeading
 			end
 			if pasteMirrorZ then
-				newHeading = (32768 - newHeading) % 65536
+				newHeading = 32768 - newHeading
 			end
-			if pasteRotation ~= 0 then
-				newHeading = (newHeading - floor(pasteRotation / 360 * 65536)) % 65536
-			end
+			newHeading = (newHeading - floor(pasteRotation / 360 * 65536) + 32768) % 65536 - 32768
 			parts[#parts + 1] = f.defName
 			parts[#parts + 1] = tostring(floor(wx))
 			parts[#parts + 1] = tostring(floor(wy))
