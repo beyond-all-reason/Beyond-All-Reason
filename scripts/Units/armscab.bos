@@ -9,6 +9,8 @@ static-var  isMoving, animSpeed, maxSpeed, animFramesPerKeyframe, missiles_stock
 #define SIGNAL_AIM1 256
 #define SIGNAL_MOVE 1
 
+#define DEPLOY_FRAMES 30
+#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 Walk() {//Created by https://github.com/Beherith/Skeletor_S3O from C:\Users\ptasz\Documents\GitHub\support\Animation_sources\armscab_anim_walk.blend 
@@ -296,23 +298,29 @@ Create()
 
 	isOpen = FALSE;
 	animspeed = 4;
+	Weapon1DeployFrames = DEPLOY_FRAMES;
 }
 
 OpenAnim()
 {
-	turn turret to x-axis <90> speed <90>;
-	turn ldoor to y-axis <-25> speed <30>;
-	turn rdoor to y-axis <25> speed <30>;
+	var turretSpeed, doorSpeed;
+	turretSpeed = <90> * DEPLOY_FRAMES / Weapon1DeployFrames;
+	doorSpeed = <30> * DEPLOY_FRAMES / Weapon1DeployFrames;
+	turn turret to x-axis <90> speed turretSpeed;
+	turn ldoor to y-axis <-25> speed doorSpeed;
+	turn rdoor to y-axis <25> speed doorSpeed;
 	wait-for-turn turret around x-axis;
 	wait-for-turn ldoor around y-axis;
 }
 
 CloseAnim()
 {
-	turn turret to x-axis <0> speed <30>;
+	var closeSpeed;
+	closeSpeed = <115> * DEPLOY_FRAMES / Weapon1DeployFrames;
+	turn turret to x-axis <0> speed closeSpeed;
 	wait-for-turn turret around x-axis;
-	turn ldoor to y-axis <0> speed <30>;
-	turn rdoor to y-axis <0> speed <30>;
+	turn ldoor to y-axis <0> speed closeSpeed;
+	turn rdoor to y-axis <0> speed closeSpeed;
 	wait-for-turn ldoor around y-axis;
 }
 

@@ -10,6 +10,8 @@ static-var  Stunned, restore_delay, missiles_stockpiled;
 
 #define SIGNAL_AIM2 512
 
+#define DEPLOY_FRAMES 60
+#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 
@@ -50,19 +52,23 @@ Stop()
 
 OpenAnim()
 {
-	move dtl to x-axis [-10] speed [5];
-	move dbl to x-axis [-10] speed [5];
-	move dtr to x-axis [10] speed [5];
-	move dbr to x-axis [10] speed [5];
+	var doorSpeed;
+	doorSpeed = [5] * DEPLOY_FRAMES / Weapon1DeployFrames;
+	move dtl to x-axis [-10] speed doorSpeed;
+	move dbl to x-axis [-10] speed doorSpeed;
+	move dtr to x-axis [10] speed doorSpeed;
+	move dbr to x-axis [10] speed doorSpeed;
 	wait-for-move dtl along x-axis;
 }
 
 CloseAnim()
 {
-	move dtl to x-axis [0] speed [5];
-	move dbl to x-axis [0] speed [5];
-	move dtr to x-axis [0] speed [5];
-	move dbr to x-axis [0] speed [5];
+	var doorSpeed;
+	doorSpeed = [5] * DEPLOY_FRAMES / Weapon1DeployFrames;
+	move dtl to x-axis [0] speed doorSpeed;
+	move dbl to x-axis [0] speed doorSpeed;
+	move dtr to x-axis [0] speed doorSpeed;
+	move dbr to x-axis [0] speed doorSpeed;
 	wait-for-move dtl along x-axis;
 }
 
@@ -103,6 +109,7 @@ Create()
 	hide greendbl;
 	hide greendbr;
 	show orangelight;
+	Weapon1DeployFrames = DEPLOY_FRAMES;
 
 	start-script InitRockBoat();
 	SLEEP_UNTIL_UNITFINISHED;

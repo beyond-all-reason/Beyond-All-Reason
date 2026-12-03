@@ -11,6 +11,8 @@ static-var  Stunned;
 
 #define SIGNAL_AIM2 512
 
+#define DEPLOY_FRAMES 17
+#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 
@@ -49,15 +51,19 @@ Stop()
 
 OpenAnim()
 {
-	turn door1 to x-axis <40> speed <70>;
-	turn door2 to x-axis <-40> speed <70>;
+	var doorSpeed;
+	doorSpeed = <70> * DEPLOY_FRAMES / Weapon1DeployFrames;
+	turn door1 to x-axis <40> speed doorSpeed;
+	turn door2 to x-axis <-40> speed doorSpeed;
 	wait-for-turn door1 around x-axis;
 }
 
 CloseAnim()
 {
-	turn door1 to x-axis <0> speed <70>;
-	turn door2 to x-axis <0> speed <70>;
+	var doorSpeed;
+	doorSpeed = <70> * DEPLOY_FRAMES / Weapon1DeployFrames;
+	turn door1 to x-axis <0> speed doorSpeed;
+	turn door2 to x-axis <0> speed doorSpeed;
 	wait-for-turn door1 around x-axis;
 }
 
@@ -93,6 +99,7 @@ Create()
 	hide blink;
 	hide antiflare;
 	hide ground;
+	Weapon1DeployFrames = DEPLOY_FRAMES;
 	start-script InitRockBoat();
 	SLEEP_UNTIL_UNITFINISHED;
 	start-script BoatPhysics();

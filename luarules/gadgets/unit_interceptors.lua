@@ -102,7 +102,9 @@ function gadget:Initialize()
 					* WeaponDef.coverageRange
 				local launchTime = tonumber(WeaponDef.customParams.terminal_intercept_time)
 				if launchTime ~= nil and launchTime > 0 then
-					interceptorUnitDefWeapFrames[100000 * weaponNum + unitDefID] = launchTime * Game.gameSpeed
+					local deployTime = tonumber(WeaponDef.customParams.deploy_time) or 0
+					local firingTime = (launchTime + deployTime) * Game.gameSpeed
+					interceptorUnitDefWeapFrames[100000 * weaponNum + unitDefID] = firingTime
 				end
 			end
 			if WeaponDef.interceptor > 0 and WeaponDef.coverageRange then

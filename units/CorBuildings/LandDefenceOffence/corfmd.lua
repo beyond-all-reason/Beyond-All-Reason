@@ -141,8 +141,9 @@ return {
 				weapontype = "StarburstLauncher",
 				weaponvelocity = 6000,
 				customparams = {
+					deploy_time = 1.0,
 					stockpilelimit = 20,
-					terminal_intercept_time = 6.4,
+					terminal_intercept_time = 5.0,
 				},
 				damage = {
 					default = 1500,

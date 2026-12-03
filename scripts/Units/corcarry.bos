@@ -7,6 +7,8 @@ static-var  landingPadSelector;
 static-var  Stunned;
 
 // Signal definitions are default otherwise:
+#define DEPLOY_FRAMES 21
+#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 #define RB_MASS 40
@@ -54,6 +56,7 @@ Create()
 	hide nano1;
 	hide nano2;
 	landingPadSelector = 0;
+	Weapon1DeployFrames = DEPLOY_FRAMES;
 	start-script InitRockBoat();
 	SLEEP_UNTIL_UNITFINISHED;
 	start-script BoatPhysics();
@@ -108,27 +111,31 @@ QueryLandingPad(pieceIndex1, pieceIndex2)
 
 OpenAnim()
 {
-	move dbl to x-axis [-5.6] speed [8];
-	move dbl to z-axis [-5.6] speed [8];
-	move dbr to x-axis [5.6] speed [8];
-	move dbr to z-axis [-5.6] speed [8];
-	move dtl to x-axis [-5.6] speed [8];
-	move dtl to z-axis [5.6] speed [8];
-	move dtr to x-axis [5.6] speed [8];
-	move dtr to z-axis [5.6] speed [8];
+	var doorSpeed;
+	doorSpeed = [8] * DEPLOY_FRAMES / Weapon1DeployFrames;
+	move dbl to x-axis [-5.6] speed doorSpeed;
+	move dbl to z-axis [-5.6] speed doorSpeed;
+	move dbr to x-axis [5.6] speed doorSpeed;
+	move dbr to z-axis [-5.6] speed doorSpeed;
+	move dtl to x-axis [-5.6] speed doorSpeed;
+	move dtl to z-axis [5.6] speed doorSpeed;
+	move dtr to x-axis [5.6] speed doorSpeed;
+	move dtr to z-axis [5.6] speed doorSpeed;
 	wait-for-move dtr along x-axis;
 }
 
 CloseAnim()
 {
-	move dbl to x-axis [0] speed [8];
-	move dbl to z-axis [0] speed [8];
-	move dbr to x-axis [0] speed [8];
-	move dbr to z-axis [0] speed [8];
-	move dtl to x-axis [0] speed [8];
-	move dtl to z-axis [0] speed [8];
-	move dtr to x-axis [0] speed [8];
-	move dtr to z-axis [0] speed [8];
+	var doorSpeed;
+	doorSpeed = [8] * DEPLOY_FRAMES / Weapon1DeployFrames;
+	move dbl to x-axis [0] speed doorSpeed;
+	move dbl to z-axis [0] speed doorSpeed;
+	move dbr to x-axis [0] speed doorSpeed;
+	move dbr to z-axis [0] speed doorSpeed;
+	move dtl to x-axis [0] speed doorSpeed;
+	move dtl to z-axis [0] speed doorSpeed;
+	move dtr to x-axis [0] speed doorSpeed;
+	move dtr to z-axis [0] speed doorSpeed;
 	wait-for-move dtr along x-axis;
 }
 
