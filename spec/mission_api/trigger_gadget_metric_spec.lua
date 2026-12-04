@@ -148,9 +148,10 @@ describe("mission_api trigger gadget metric evaluation", function()
 		local reported = {}
 		local trigger = metricTrigger({ "thirdStage" }, reported)
 
-		evaluateMetric(trigger, 4)
+		-- 0 satisfies `atMost = 0`, so only the stage keeps the edge unconsumed.
+		evaluateMetric(trigger, 0)
 
-		assert.are.equal(4, trigger.lastValue)
+		assert.are.equal(0, trigger.lastValue)
 		assert.is_false(trigger.metricSatisfied)
 	end)
 end)
