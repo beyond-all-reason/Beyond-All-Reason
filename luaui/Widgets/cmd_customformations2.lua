@@ -128,6 +128,8 @@ local draggingPath = false -- True if we are dragging a path for unit(s) to foll
 local lastPathPos = nil -- The last point added to the path, used for min-distance check
 local pathPositions = {} -- All positions added to the path, used to prevent overlapping commands
 
+local defaultClick = require("luaui/Include/default_command_click")
+local press ---@type table?
 local overriddenCmd = nil -- The command we ignored in favor of move
 local overriddenTarget = nil -- The target (for params) we ignored
 
@@ -405,6 +407,11 @@ local function GiveNotifyingOrderToUnit(uArr, oArr, uID, cmdID, cmdParams, cmdOp
 end
 
 function widget:SelectionChanged(sel)
+	if press then
+		press = nil
+		fNodes, fDists = {}, {}
+		draggingPath = false
+	end
 	selectedUnits = sel
 	selectedUnitsCount = spGetSelectedUnitsCount()
 	if #fNodes > 0 and usingCmd == CMD_UNLOADUNIT then
@@ -417,6 +424,9 @@ end
 --------------------------------------------------------------------------------
 
 function widget:MousePress(mx, my, mButton)
+	press = nil
+	overriddenCmd, overriddenTarget = nil, nil
+	local defaultIndex, defaultCmdID
 	lineLength = 0 --for linestipple
 	-- Where did we click
 	inMinimap = spIsAboveMiniMap(mx, my)
@@ -440,8 +450,8 @@ function widget:MousePress(mx, my, mButton)
 		usingCmd = activeCmdID
 		usingRMB = true
 	else
-		local _, defaultCmdID = spGetDefaultCommand() --spGetActiveCommand() returns nil if the default command (typically move) is in use
-		if not defaultCmdID then
+		defaultIndex, defaultCmdID = spGetDefaultCommand()
+		if not defaultIndex or not defaultCmdID then
 			return false
 		end
 
@@ -461,9 +471,6 @@ function widget:MousePress(mx, my, mButton)
 
 			usingCmd = overrideCmdID
 		else
-			overriddenCmd = nil
-			overriddenTarget = nil
-
 			usingCmd = defaultCmdID
 		end
 
@@ -494,6 +501,22 @@ function widget:MousePress(mx, my, mButton)
 		return false
 	end
 
+	if defaultCmdID then
+		local threshold = Spring.GetConfigInt("MouseDragFrontCommandThreshold", 30)
+		press = defaultClick.begin(mx, my, threshold, Spring.GetActiveCmdDesc(defaultIndex))
+		press.id = defaultCmdID
+		if overriddenTarget then
+			press.params = { overriddenTarget }
+			if overriddenTarget < maxUnits then
+				press.unit = overriddenTarget
+			else
+				press.feature = overriddenTarget - maxUnits
+			end
+		else
+			press.params = { pos[1], pos[2], pos[3] }
+		end
+	end
+
 	local alt, ctrl, meta, shift = spGetModKeyState()
 
 	-- Is this line a path candidate (We don't do a path off an overridden command)
@@ -508,6 +531,10 @@ end
 function widget:MouseMove(mx, my, dx, dy, mButton)
 	-- It is possible for MouseMove to fire after MouseRelease
 	if #fNodes == 0 then
+		return false
+	end
+
+	if press and not defaultClick.isDrag(press, mx, my) then
 		return false
 	end
 
@@ -586,6 +613,19 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 end
 
 function widget:MouseRelease(mx, my, mButton)
+	if press then
+		if mButton ~= 3 then
+			return false
+		end
+		local click = press
+		press = nil
+		if not defaultClick.isDrag(click, mx, my) then
+			fNodes, fDists = {}, {}
+			usingRMB = false
+			defaultClick.issue(click, widgetHandler)
+			return true
+		end
+	end
 	lineLength = 0
 
 	-- It is possible for MouseRelease to fire after MouseRelease
@@ -850,6 +890,12 @@ end
 function widget:RecvLuaMsg(msg, playerID)
 	if msg:sub(1, 18) == "LobbyOverlayActive" then
 		chobbyInterface = (msg:sub(1, 19) == "LobbyOverlayActive1")
+	end
+end
+
+function widget:DrawScreen()
+	if press and press.distance <= press.threshold and widgetHandler.mouseOwner == self then
+		Spring.SetMouseCursor(press.cursor, press.cursorScale)
 	end
 end
 
@@ -1398,6 +1444,7 @@ function widget:Initialize()
 	local isFirstPathCommand = true -- Track whether next path command should clear queue
 
 	WG.customformations.StartFormation = function(worldPos, cmdID, fromMinimap)
+		press = nil
 		-- Reset state
 		fNodes = {}
 		fDists = {}
