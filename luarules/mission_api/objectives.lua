@@ -55,7 +55,7 @@ local function setObjectiveActive(objectiveID, active)
 
 	-- A metric only reports when its value changes. One that was already in range
 	-- while the objective was inactive would otherwise wait for the next change.
-	local lastValue = trigger.condition.lastValue
+	local lastValue = trigger.conditions[1].lastValue
 	if active and lastValue ~= nil then
 		GG["MissionAPI"].EvaluateMetric(triggerID, lastValue)
 	end

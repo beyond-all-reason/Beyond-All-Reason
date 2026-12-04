@@ -30,7 +30,7 @@ describe("mission_api.parameter_processing", function()
 
 	--- Processes the condition of trigger 't', and returns its parameters afterwards.
 	local function processCondition(condition)
-		local triggers = { t = { condition = condition } }
+		local triggers = { t = { conditions = { condition } } }
 		parameterProcessing.ProcessTriggerParameters(triggers)
 		return condition.parameters
 	end
