@@ -1,6 +1,5 @@
 ---
---- Checks references: objective events, actions, unit, feature, marker, line, squad, region and
---- base plan names, countdown IDs, cutscene IDs, variables, and thresholds that read written variables.
+--- Checks references: any named or pointer-based identity authored through the mission script.
 --- Malformed entries are skipped, as sections.lua already reports them. A value that differs
 --- by difficulty refers to each of its difficulties' values, see context.PossibleValues.
 ---
@@ -143,6 +142,58 @@ local function validateObjectiveEventReferences(context, report)
 			and not namedTriggerIDs[triggerID]
 		then
 			report.Warn(SECTION, "Trigger", triggerID, "Event trigger has no owners, so it can never fire")
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Trigger prerequisite references
+--------------------------------------------------------------------------------
+
+local function includesTrigger(trigger, difficultyName)
+	local difficultyNames = type(trigger.settings) == "table" and trigger.settings.difficulties
+	if type(difficultyNames) ~= "table" or next(difficultyNames) == nil then
+		return true
+	end
+	return table.contains(difficultyNames, difficultyName)
+end
+
+local function validateTriggerPrerequisites(context, report)
+	local difficulties = context.Enums[context.Types.Difficulty]
+	local difficultyNames = {}
+	for difficultyName in pairs(difficulties) do
+		difficultyNames[#difficultyNames + 1] = difficultyName
+	end
+	table.sort(difficultyNames, function(a, b)
+		return difficulties[a] < difficulties[b]
+	end)
+
+	for triggerID, trigger in pairs(context.Triggers) do
+		local prerequisites = type(trigger) == "table"
+			and type(trigger.settings) == "table"
+			and trigger.settings.prerequisites
+		if type(prerequisites) == "table" and next(prerequisites) ~= nil then
+			for _, difficultyName in ipairs(difficultyNames) do
+				if includesTrigger(trigger, difficultyName) then
+					local includedPrerequisite = false
+					for _, prerequisiteID in ipairs(prerequisites) do
+						local prerequisite = context.Triggers[prerequisiteID]
+						if type(prerequisite) ~= "table" or includesTrigger(prerequisite, difficultyName) then
+							includedPrerequisite = true
+							break
+						end
+					end
+					if not includedPrerequisite then
+						report.Error(
+							SECTION,
+							"Trigger",
+							triggerID,
+							"Trigger has prerequisites, but none are loaded at this difficulty",
+							"Difficulty: " .. difficultyName
+						)
+					end
+				end
+			end
 		end
 	end
 end
@@ -717,6 +768,7 @@ local function validate(context, report)
 
 	validateActionReferences(context, report)
 	validateObjectiveEventReferences(context, report)
+	validateTriggerPrerequisites(context, report)
 	validateDrawnNameReferences(
 		context,
 		report,
