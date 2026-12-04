@@ -494,7 +494,7 @@
   },
   {
     "file": "music/original/events/raptors/peace/West Basinger - Blight.ogg",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10330,
     "github_username": "westbjumpin",
     "license": "LicenseRef-BAR-CLA-1.0",
@@ -502,11 +502,12 @@
     "source": "confirm-license-command",
     "proxy_submitter": "Damgam",
     "proxy_status": "confirmed",
-    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z"
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z",
+    "confirmed_at": "2026-12-04T19:54:34.220Z"
   },
   {
     "file": "music/original/events/raptors/warlow/West Basinger - Salvage Field.ogg",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10330,
     "github_username": "westbjumpin",
     "license": "LicenseRef-BAR-CLA-1.0",
@@ -514,11 +515,12 @@
     "source": "confirm-license-command",
     "proxy_submitter": "Damgam",
     "proxy_status": "confirmed",
-    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z"
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z",
+    "confirmed_at": "2026-12-04T19:54:34.220Z"
   },
   {
     "file": "music/original/events/raptors/warhigh/West Basinger - Against the Tide.ogg",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10330,
     "github_username": "westbjumpin",
     "license": "LicenseRef-BAR-CLA-1.0",
@@ -527,11 +529,12 @@
     "remade": true,
     "proxy_submitter": "Damgam",
     "proxy_status": "confirmed",
-    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z"
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z",
+    "confirmed_at": "2026-12-04T19:54:34.220Z"
   },
   {
     "file": "music/original/events/raptors/warhigh/West Basinger - Valor in Survival.ogg",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10330,
     "github_username": "westbjumpin",
     "license": "LicenseRef-BAR-CLA-1.0",
@@ -540,7 +543,8 @@
     "remade": true,
     "proxy_submitter": "Damgam",
     "proxy_status": "confirmed",
-    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z"
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z",
+    "confirmed_at": "2026-12-04T19:54:34.220Z"
   },
   {
     "file": "unitpics/scavengers/armaap.dds",
