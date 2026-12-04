@@ -19,9 +19,11 @@ local CameraAreas = VFS.Include("luarules/mission_api/camera_areas.lua")
 
 -- Real time: the camera moves at the same speed at every game speed.
 local CHECK_SECONDS = 0.25
--- Settled: per second, moved less than this share of its height above the ground, and turned less.
-local SETTLED_MOVE = 0.05
-local SETTLED_TURN = math.rad(3)
+-- Settled: still this long, where still is moving less than this share of its height above the
+-- ground per second, and turning less.
+local SETTLE_SECONDS = 1
+local STILL_MOVE = 0.05
+local STILL_TURN = math.rad(3)
 
 local spGetGroundHeight = Spring.GetGroundHeight
 local spIsSphereInView = Spring.IsSphereInView
@@ -35,6 +37,7 @@ local areaPoints = {}
 local isShown = {}
 local lastCheck ---@type integer?
 local lastCamera ---@type [number, number, number, number, number, number]?
+local stillFor = 0
 
 -- Over water the player sees the surface, not the sea floor.
 local function surfaceHeight(x, z)
@@ -51,7 +54,7 @@ local function arePointsInView(points)
 	return true
 end
 
-local function hasCameraSettled(seconds)
+local function isCameraStill(seconds)
 	local x, y, z = spGetCameraPosition()
 	local dx, dy, dz = spGetCameraDirection()
 	local last = lastCamera
@@ -62,7 +65,12 @@ local function hasCameraSettled(seconds)
 	local moved = math.sqrt((x - last[1]) ^ 2 + (y - last[2]) ^ 2 + (z - last[3]) ^ 2)
 	local height = math.max(y - surfaceHeight(x, z), 1)
 	local turned = math.acos(math.max(-1, math.min(1, dx * last[4] + dy * last[5] + dz * last[6])))
-	return moved <= SETTLED_MOVE * height * seconds and turned <= SETTLED_TURN * seconds
+	return moved <= STILL_MOVE * height * seconds and turned <= STILL_TURN * seconds
+end
+
+local function hasCameraSettled(seconds)
+	stillFor = isCameraStill(seconds) and stillFor + seconds or 0
+	return stillFor >= SETTLE_SECONDS
 end
 
 local function readAreas()
@@ -84,7 +92,8 @@ function gadget:Update()
 		return
 	end
 	lastCheck = now
-	if Spring.GetSpectatingState() then
+	-- Before the game starts the camera rests on the start view, which the mission has not set yet.
+	if Spring.GetSpectatingState() or Spring.GetGameFrame() < 1 then
 		return
 	end
 

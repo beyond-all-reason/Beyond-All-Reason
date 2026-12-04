@@ -2,6 +2,8 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local GADGET_PATH = "luarules/gadgets/api_mission_camera_areas.lua"
 local CHECK_SECONDS = 0.25
+-- One to see the camera, then a second of it standing still.
+local SETTLE_CHECKS = 5
 
 -- The gadget in unsynced code, or what its file returns in synced code.
 local function load(world, synced)
@@ -21,6 +23,9 @@ local function load(world, synced)
 			end,
 			GetSpectatingState = function()
 				return world.spectating
+			end,
+			GetGameFrame = function()
+				return world.frame
 			end,
 			GetGroundHeight = function()
 				return world.groundHeight
@@ -79,6 +84,7 @@ describe("api_mission_camera_areas", function()
 			pointsChecked = {},
 			luaRulesMessages = {},
 			now = 0,
+			frame = 1,
 			-- Above the middle of the view, looking straight down.
 			camera = { 1000, 1000, 1000, 0, -1, 0 },
 		}
@@ -96,8 +102,8 @@ describe("api_mission_camera_areas", function()
 	it("sends that an area came into view once the camera has settled on it", function()
 		publish({ { x = 1000, z = 1000, radius = 200 } })
 		local gadget = load(world)
-		check(gadget)
-		assert.are.same({}, world.luaRulesMessages, "the first check has no camera to compare with")
+		check(gadget, SETTLE_CHECKS - 1)
+		assert.are.same({}, world.luaRulesMessages, "not still for a second yet")
 		check(gadget)
 		assert.is_false(world.removed)
 		assert.are.same({ "MissionCameraArea:1:1" }, world.luaRulesMessages)
@@ -112,7 +118,7 @@ describe("api_mission_camera_areas", function()
 			check(gadget)
 		end
 		world.camera[4], world.camera[5] = math.sin(math.rad(10)), -math.cos(math.rad(10))
-		check(gadget)
+		check(gadget, SETTLE_CHECKS - 1)
 		assert.are.same({}, world.luaRulesMessages)
 		check(gadget)
 		assert.are.same({ "MissionCameraArea:1:1" }, world.luaRulesMessages)
@@ -123,14 +129,14 @@ describe("api_mission_camera_areas", function()
 		local gadget = load(world)
 		check(gadget)
 		world.camera[1] = 1005
-		check(gadget)
+		check(gadget, SETTLE_CHECKS - 1)
 		assert.are.same({ "MissionCameraArea:1:1" }, world.luaRulesMessages)
 	end)
 
 	it("keeps an area in view while the camera moves on, until it leaves the screen", function()
 		publish({ { x = 1000, z = 1000, radius = 200 } })
 		local gadget = load(world)
-		check(gadget, 2)
+		check(gadget, SETTLE_CHECKS)
 		world.camera[1] = 1500
 		check(gadget)
 		assert.are.same({ "MissionCameraArea:1:1" }, world.luaRulesMessages)
@@ -141,14 +147,14 @@ describe("api_mission_camera_areas", function()
 
 	it("sends nothing for an area that is only partly in view", function()
 		publish({ { x1 = 1500, z1 = 1500, x2 = 2500, z2 = 1800 } })
-		check(load(world), 2)
+		check(load(world), SETTLE_CHECKS)
 		assert.are.same({}, world.luaRulesMessages)
 	end)
 
 	it("checks a circle's centre and 8 points pushed out to hold its rim, at ground height", function()
 		publish({ { x = 1000, z = 1000, radius = 200 } })
 		world.groundHeight = 50
-		check(load(world), 2)
+		check(load(world), SETTLE_CHECKS)
 		assert.are.equal(9, #world.pointsChecked)
 		assert.are.same({ 1000, 50, 1000 }, world.pointsChecked[1])
 		local rimRadius = 200 / math.cos(math.pi / 8)
@@ -162,21 +168,21 @@ describe("api_mission_camera_areas", function()
 	it("checks a point under water at the water's surface", function()
 		publish({ { x1 = 100, z1 = 100, x2 = 300, z2 = 300 } })
 		world.groundHeight = -300
-		check(load(world), 2)
+		check(load(world), SETTLE_CHECKS)
 		assert.are.same({ 100, 0, 100 }, world.pointsChecked[1])
 	end)
 
 	it("sends nothing for an area whose ground rises above the view", function()
 		publish({ { x1 = 100, z1 = 100, x2 = 300, z2 = 300 } })
 		world.groundHeight = 150
-		check(load(world), 2)
+		check(load(world), SETTLE_CHECKS)
 		assert.are.same({}, world.luaRulesMessages)
 	end)
 
 	it("sends a change only, once the area goes out of view", function()
 		publish({ { x1 = 100, z1 = 100, x2 = 300, z2 = 300 } })
 		local gadget = load(world)
-		check(gadget, 3)
+		check(gadget, SETTLE_CHECKS + 1)
 		publish({ { x1 = 100, z1 = 100, x2 = 3000, z2 = 300 } })
 		check(gadget, 2)
 		assert.are.same({ "MissionCameraArea:1:1", "MissionCameraArea:1:0" }, world.luaRulesMessages)
@@ -187,7 +193,7 @@ describe("api_mission_camera_areas", function()
 		local gadget = load(world)
 		check(gadget)
 		assert.are.equal(0, #world.pointsChecked)
-		check(gadget)
+		check(gadget, SETTLE_CHECKS - 1)
 		world.now = world.now + 0.1
 		gadget:Update()
 		assert.are.equal(9, #world.pointsChecked)
@@ -195,14 +201,25 @@ describe("api_mission_camera_areas", function()
 
 	it("counts an area name with no area as out of view", function()
 		publish({ false, { x = 1000, z = 1000, radius = 200 } })
-		check(load(world), 2)
+		check(load(world), SETTLE_CHECKS)
 		assert.are.same({ "MissionCameraArea:2:1" }, world.luaRulesMessages)
+	end)
+
+	it("looks at nothing before the game starts", function()
+		publish({ { x = 1000, z = 1000, radius = 200 } })
+		world.frame = 0
+		local gadget = load(world)
+		check(gadget, 3)
+		assert.are.same({}, world.pointsChecked)
+		world.frame = 1
+		check(gadget, SETTLE_CHECKS)
+		assert.are.same({ "MissionCameraArea:1:1" }, world.luaRulesMessages)
 	end)
 
 	it("sends nothing for a spectator", function()
 		publish({ { x = 1000, z = 1000, radius = 200 } })
 		world.spectating = true
-		check(load(world), 2)
+		check(load(world), SETTLE_CHECKS)
 		assert.are.same({}, world.luaRulesMessages)
 	end)
 end)
