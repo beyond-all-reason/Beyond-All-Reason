@@ -263,3 +263,381 @@ describe("api_missions_triggers interface events", function()
 		assert.are.same({}, firedTriggerIDs())
 	end)
 end)
+
+describe("api_missions_triggers event system", function()
+	-- TEAM_DIED is an event that activates on TeamDied for its teamID; ATTEMPT is the same, and records the outcome.
+	-- DIED_TEAM_ID is a metric whose value is the ID of the team that died last.
+	local TEAM_DIED, ATTEMPT, VARIABLE_VALUE, DIED_TEAM_ID = 10, 11, 12, 13
+	local missionApi, events, outcomes, arguments, logged ---@type table, string[], boolean[], any[], string[]
+
+	local function onTeamDied(trigger, _, context, teamID)
+		if trigger.parameters.teamID == teamID then
+			events[#events + 1] = "received " .. teamID
+			context.ActivateTrigger(trigger)
+		end
+	end
+
+	local function onAttemptTeamDied(trigger, triggerID, context, teamID)
+		if trigger.parameters.teamID == teamID then
+			events[#events + 1] = "received " .. teamID
+			context.ActivateTrigger(trigger, function(_, _, _, argument, activated)
+				outcomes[#outcomes + 1] = activated
+				arguments[#arguments + 1] = argument
+			end, triggerID, teamID)
+		end
+	end
+
+	local function onDiedTeamID(trigger, _, context, teamID)
+		context.EvaluateMetric(trigger, teamID)
+	end
+
+	local function teamDied(teamID)
+		gadget:TeamDied(teamID)
+	end
+
+	local function writeVariable(key, value)
+		missionApi.Modules.Variables.Set(key, value)
+	end
+
+	local function activationCount(triggerID)
+		return missionApi.Triggers[triggerID].repeatCount
+	end
+
+	--- Loads the triggers from their mission form, as api_missions.lua does, and starts the gadget.
+	local function startMission(rawTriggers, rawActions, variables)
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local variableValue = MissionSpecEnv.include(env, "luarules/mission_api/conditions/variable_value.lua")
+		local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
+		-- Loaded into env, so the errors it logs reach env.Spring.Log.
+		local batch = MissionSpecEnv.include(env, "luarules/mission_api/batch.lua")
+
+		local builder = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = {
+					TeamDied = TEAM_DIED,
+					Attempt = ATTEMPT,
+					VariableValue = VARIABLE_VALUE,
+					DiedTeamID = DIED_TEAM_ID,
+				},
+				Kinds = {
+					[TEAM_DIED] = "event",
+					[ATTEMPT] = "event",
+					[VARIABLE_VALUE] = "metric",
+					[DIED_TEAM_ID] = "metric",
+				},
+				Parameters = {},
+				Callins = {
+					TeamDied = {
+						[TEAM_DIED] = onTeamDied,
+						[ATTEMPT] = onAttemptTeamDied,
+						[DIED_TEAM_ID] = onDiedTeamID,
+					},
+					VariablesInitialized = { [VARIABLE_VALUE] = variableValue.callins.VariablesInitialized },
+					VariableWritten = { [VARIABLE_VALUE] = variableValue.callins.VariableWritten },
+				},
+			})
+			:WithActionDefinitions({
+				Functions = {
+					Log = function(label)
+						events[#events + 1] = "ran " .. label
+					end,
+					KillTeam = teamDied,
+					WriteVariable = writeVariable,
+				},
+				Parameters = {
+					Log = { { name = "label" } },
+					KillTeam = { { name = "teamID" } },
+					WriteVariable = { { name = "key" }, { name = "value" } },
+				},
+			})
+			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Batch", batch)
+		for triggerID, trigger in pairs(conditionsLoader.ProcessRawTriggers(rawTriggers)) do
+			builder:WithTrigger(triggerID, trigger)
+		end
+		for actionID, action in pairs(rawActions or {}) do
+			builder:WithAction(actionID, action)
+		end
+		missionApi = builder:Install(env)
+		missionApi.Variables = variables or {}
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		gadget = env.gadget ---@as Gadget
+		gadget:Initialize()
+		gadget:GameStart()
+	end
+
+	local function log(label)
+		return { type = "Log", parameters = { label = label } }
+	end
+
+	local function killTeam(teamID)
+		return { type = "KillTeam", parameters = { teamID = teamID } }
+	end
+
+	local function write(key, value)
+		return { type = "WriteVariable", parameters = { key = key, value = value } }
+	end
+
+	before_each(function()
+		events, outcomes, arguments, logged = {}, {}, {}, {}
+		env.Spring.Log = function(_, _, message)
+			logged[#logged + 1] = message
+		end
+	end)
+
+	describe("dispatch", function()
+		it("gives the callin to every condition before any trigger's actions run", function()
+			startMission({
+				first = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "logFirst" } },
+				second = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "logSecond" } },
+			}, { logFirst = log("first"), logSecond = log("second") })
+
+			teamDied(1)
+
+			assert.are.same({ "received 1", "received 1" }, { events[1], events[2] })
+			table.sort(events)
+			assert.are.same({ "ran first", "ran second", "received 1", "received 1" }, events)
+		end)
+
+		it("gives the callin to every condition first when a condition needs its activation's outcome", function()
+			startMission({
+				first = { type = ATTEMPT, parameters = { teamID = 1 }, actions = { "logFirst" } },
+				second = { type = ATTEMPT, parameters = { teamID = 1 }, actions = { "logSecond" } },
+			}, { logFirst = log("first"), logSecond = log("second") })
+
+			teamDied(1)
+
+			assert.are.same({ "received 1", "received 1" }, { events[1], events[2] })
+			assert.are.same({ true, true }, outcomes)
+		end)
+
+		it("activates a trigger that another trigger's actions reach, within the same callin", function()
+			startMission({
+				first = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "killTeam2" } },
+				second = { type = TEAM_DIED, parameters = { teamID = 2 }, actions = {} },
+			}, { killTeam2 = killTeam(2) })
+
+			teamDied(1)
+
+			assert.are.equal(1, activationCount("second"))
+		end)
+
+		it("ends a cycle of triggers that activate each other with an error, and goes on afterward", function()
+			startMission({
+				ping = {
+					type = TEAM_DIED,
+					parameters = { teamID = 1 },
+					settings = { repeating = true },
+					actions = { "killTeam2" },
+				},
+				pong = {
+					type = TEAM_DIED,
+					parameters = { teamID = 2 },
+					settings = { repeating = true },
+					actions = { "killTeam1" },
+				},
+				later = { type = TEAM_DIED, parameters = { teamID = 3 }, actions = {} },
+			}, { killTeam1 = killTeam(1), killTeam2 = killTeam(2) })
+
+			teamDied(1)
+
+			assert.is_true(activationCount("ping") > 1)
+			assert.are.equal(1, #logged)
+			assert.matches("cascaded", logged[1])
+
+			teamDied(3)
+
+			assert.are.equal(1, activationCount("later"))
+		end)
+	end)
+
+	describe("events", function()
+		it("activates a trigger that does not repeat once", function()
+			startMission({ once = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} } })
+
+			teamDied(1)
+			teamDied(1)
+			teamDied(1)
+
+			assert.are.equal(1, activationCount("once"))
+		end)
+
+		it("activates a repeating trigger on every count-th occurrence", function()
+			startMission({
+				everySecond = {
+					type = TEAM_DIED,
+					parameters = { teamID = 1 },
+					count = 2,
+					settings = { repeating = true },
+					actions = {},
+				},
+			})
+
+			for _ = 1, 5 do
+				teamDied(1)
+			end
+
+			assert.are.equal(2, activationCount("everySecond"))
+		end)
+
+		it("tells the condition whether its activation succeeded", function()
+			startMission({
+				second = { type = ATTEMPT, parameters = { teamID = 1 }, count = 2, actions = {} },
+			})
+
+			teamDied(1)
+			teamDied(1)
+			teamDied(1)
+
+			assert.are.same({ false, true, false }, outcomes)
+			assert.are.same({ 1, 1, 1 }, arguments)
+		end)
+
+		it("does not activate an inactive trigger", function()
+			startMission({
+				inactive = {
+					type = TEAM_DIED,
+					parameters = { teamID = 1 },
+					settings = { active = false },
+					actions = {},
+				},
+			})
+
+			teamDied(1)
+
+			assert.are.equal(0, activationCount("inactive"))
+		end)
+
+		it("activates a trigger only at the difficulties it lists", function()
+			startMission({
+				hardOnly = {
+					type = TEAM_DIED,
+					parameters = { teamID = 1 },
+					settings = { difficulties = { 3 } },
+					actions = {},
+				},
+			})
+
+			missionApi.Difficulty = 1
+			teamDied(1)
+			assert.are.equal(0, activationCount("hardOnly"))
+
+			missionApi.Difficulty = 3
+			teamDied(1)
+			assert.are.equal(1, activationCount("hardOnly"))
+		end)
+	end)
+
+	describe("metrics", function()
+		local function variableAtLeast(key, atLeast, settings, actions)
+			return {
+				type = VARIABLE_VALUE,
+				parameters = { key = key },
+				atLeast = atLeast,
+				settings = settings,
+				actions = actions or {},
+			}
+		end
+
+		it("reads only the value a variable has when the actions that write it are done", function()
+			startMission({
+				writeTwice = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "writeInRange", "writeOut" } },
+				positive = variableAtLeast("x", 1),
+			}, { writeInRange = write("x", 5), writeOut = write("x", 0) }, { x = 0 })
+
+			teamDied(1)
+
+			assert.are.equal(0, activationCount("positive"))
+		end)
+
+		it("activates a metric its prerequisite blocked when the prerequisite activates", function()
+			startMission({
+				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} },
+				positive = variableAtLeast("x", 1, { prerequisites = { "gate" } }),
+			}, {}, { x = 5 })
+
+			assert.are.equal(0, activationCount("positive"))
+
+			teamDied(1)
+
+			assert.are.equal(1, activationCount("positive"))
+		end)
+
+		it("does not activate a blocked metric whose value its prerequisite's actions moved out of range", function()
+			startMission({
+				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "writeOut" } },
+				positive = variableAtLeast("x", 1, { prerequisites = { "gate" } }),
+			}, { writeOut = write("x", 0) }, { x = 5 })
+
+			teamDied(1)
+			assert.are.equal(0, activationCount("positive"))
+
+			writeVariable("x", 5)
+			assert.are.equal(1, activationCount("positive"))
+		end)
+
+		it("re-arms a metric whose own actions move its value out of range", function()
+			startMission({
+				diedTeamPositive = {
+					type = DIED_TEAM_ID,
+					atLeast = 1,
+					settings = { repeating = true },
+					actions = { "killTeam0" },
+				},
+			}, { killTeam0 = killTeam(0) })
+
+			teamDied(5)
+			teamDied(5)
+
+			assert.are.equal(2, activationCount("diedTeamPositive"))
+		end)
+
+		it("reports progress once per batch, with the variable's last value", function()
+			local progress = {}
+			startMission({
+				writeTwice = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "writeThree", "writeFour" } },
+				atLeastTen = {
+					type = VARIABLE_VALUE,
+					parameters = { key = "x" },
+					atLeast = 10,
+					onProgress = function(value)
+						progress[#progress + 1] = value
+					end,
+					actions = {},
+				},
+			}, { writeThree = write("x", 3), writeFour = write("x", 4) }, { x = 0 })
+			progress = {}
+
+			teamDied(1)
+
+			assert.are.same({ 4 }, progress)
+		end)
+	end)
+
+	describe("variables", function()
+		it("runs an action with the value its parameter's variable has when it runs", function()
+			startMission({
+				logName = {
+					type = TEAM_DIED,
+					parameters = { teamID = 1 },
+					settings = { repeating = true },
+					actions = { "logName" },
+				},
+			}, { logName = log({ variable = "name" }) }, { name = "first" })
+			missionApi.Modules.Variables.ResolveReferences(missionApi.Triggers, missionApi.Actions, {})
+
+			teamDied(1)
+			writeVariable("name", "second")
+			teamDied(1)
+
+			assert.are.same({ "received 1", "ran first", "received 1", "ran second" }, events)
+		end)
+	end)
+end)
