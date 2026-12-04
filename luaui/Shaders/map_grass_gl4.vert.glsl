@@ -165,7 +165,7 @@ void main() {
 
   grassNoise.y = grassNoise.y -0.4;
 
-  instanceParamsVS.w = mix(vec3(0.0,1.0,0.0),vec3(0.0,shadeamount,0.0), texcoords0.y).y;
+  instanceParamsVS.w = mix(1.0, shadeamount, texcoords0.y * WINDDARKENING);
 
   grassVertWorldPos = grassVertWorldPos.xyz +  grassNoise.rgb * vertexPos.y * bladeScale * WINDSTRENGTH * grassuniforms.z; // wind is a factor of
 
