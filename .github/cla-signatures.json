@@ -491,5 +491,51 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-12-03T00:07:23.360Z",
     "source": "confirm-license-command"
+  },
+  {
+    "file": "music/original/events/raptors/peace/West Basinger - Blight.ogg",
+    "status": "intent",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "proxy_submitter": "Damgam",
+    "proxy_status": "pending-author-confirmation"
+  },
+  {
+    "file": "music/original/events/raptors/warlow/West Basinger - Salvage Field.ogg",
+    "status": "intent",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "proxy_submitter": "Damgam",
+    "proxy_status": "pending-author-confirmation"
+  },
+  {
+    "file": "music/original/events/raptors/warhigh/West Basinger - Against the Tide.ogg",
+    "status": "intent",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "remade": true,
+    "proxy_submitter": "Damgam",
+    "proxy_status": "pending-author-confirmation"
+  },
+  {
+    "file": "music/original/events/raptors/warhigh/West Basinger - Valor in Survival.ogg",
+    "status": "intent",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "remade": true,
+    "proxy_submitter": "Damgam",
+    "proxy_status": "pending-author-confirmation"
   }
 ]
