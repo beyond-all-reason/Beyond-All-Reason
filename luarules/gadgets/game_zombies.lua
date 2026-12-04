@@ -1342,7 +1342,12 @@ local function expireDueBuildings(frame)
 	for buildingIndex = 1, #expiringBuildings do
 		local unitID = expiringBuildings[buildingIndex]
 		local unitDefID = spring.ValidUnitID(unitID) and spring.GetUnitDefID(unitID)
-		if unitDefID and isZombie(unitID) and zombieUnitDefs[unitDefID].expiryLifetimeFrames then
+		if
+			unitDefID
+			and isZombie(unitID)
+			and isZombieTeam(spring.GetUnitTeam(unitID))
+			and zombieUnitDefs[unitDefID].expiryLifetimeFrames
+		then
 			suppressedDeaths[unitID] = true
 			spring.DestroyUnit(unitID, true, false)
 		end
