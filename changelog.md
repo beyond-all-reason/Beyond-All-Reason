@@ -1,5 +1,5 @@
 # December
-- [Zombies] Every zombie building expires 5 minutes after rising, including the biggest ones. Expiring zombies self-destruct instead of vanishing.
+- [Zombies] All buildings that have risen as zombies self-destruct after 5 minutes. Before, the most expensive ones stayed forever and the rest vanished without an explosion.
 - [Extra Units]
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
