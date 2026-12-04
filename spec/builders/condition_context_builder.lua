@@ -10,6 +10,7 @@
 ---@class ConditionContextMock
 ---@field ActivateTrigger fun(trigger: table, onTryActivate: function?, triggerID: string?, argument: any?)
 ---@field EvaluateMetric fun(trigger: table, value: number)
+---@field IsTriggerValid fun(trigger: table): boolean
 ---@field DoesUnitHaveName fun(unitID: number, name: string): boolean
 ---@field IsUnitIncluded fun(unitID: number, parameters: table, unitDefID: number?, teamID: number?): boolean
 ---@field DoesFeatureHaveName fun(featureID: number, name: string): boolean
@@ -24,6 +25,8 @@
 ---@field DwellingUnitsInAreas table
 ---@field GatheredUnitsInAreas table
 ---@field OccupiedAreas table
+---@field CameraAreaViews table
+---@field CameraAreaFiredFor table
 ---@field GetReclaimIncomeSnapshot fun(teamID: number): table?
 ---@field calls ConditionContextMockCalls
 ---@field timesFired fun(): number
@@ -113,6 +116,7 @@ function TCB:Build()
 		EvaluateMetric = function(trigger, value)
 			evaluateCalls[#evaluateCalls + 1] = { trigger = trigger, value = value }
 		end,
+		IsTriggerValid = asFunction(true),
 		DoesUnitHaveName = asFunction(true),
 		DoesFeatureHaveName = asFunction(true),
 		IsBuildFrameOwner = asFunction(true),
@@ -138,6 +142,8 @@ function TCB:Build()
 		DwellingUnitsInAreas = {},
 		GatheredUnitsInAreas = {},
 		OccupiedAreas = {},
+		CameraAreaViews = {},
+		CameraAreaFiredFor = {},
 		GetReclaimIncomeSnapshot = asFunction(nil),
 
 		--- Recorded context calls, keyed by the function they came from.
