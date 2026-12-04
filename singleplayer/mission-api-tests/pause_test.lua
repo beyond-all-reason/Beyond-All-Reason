@@ -11,18 +11,23 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnScoutCountdown', 'firstPauseCountdown', 'secondPauseCountdown' },
+	},
+
 	spawnScout = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScout',
 		},
 		actions = { 'spawnScout', 'messageIntro' },
 	},
 
 	firstPause = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'firstPause',
 		},
 		actions = { 'pause', 'messagePaused' },
 	},
@@ -42,15 +47,30 @@ local triggers = {
 	},
 
 	secondPause = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 10,
+			countdownID = 'secondPause',
 		},
 		actions = { 'pause', 'messagePausedAgain' },
 	},
 }
 
 local actions = {
+
+	spawnScoutCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScout', seconds = 1, displayed = false },
+	},
+
+	firstPauseCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'firstPause', seconds = 5, displayed = false },
+	},
+
+	secondPauseCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'secondPause', seconds = 10, displayed = false },
+	},
 
 	spawnScout = {
 		type = actionTypes.SpawnUnits,
