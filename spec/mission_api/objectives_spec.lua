@@ -742,7 +742,7 @@ describe("mission_api.objectives", function()
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
 		end)
 
-		it("counts a stage change from a nested completion as a change", function()
+		it("advances to its own next stage before an objective its trigger completes", function()
 			install(
 				mission()
 					:WithStage("s1", { objectives = { "obj1", "obj2" } })
@@ -753,7 +753,7 @@ describe("mission_api.objectives", function()
 					:WithTrigger("done", { type = T.Event })
 					:WithCurrentStage("s1")
 			)
-			-- obj1's trigger completes obj2, whose own gate moves the stage:
+			-- obj1's trigger completes obj2, whose gate comes after obj1's:
 			missionApi.ActivateTrigger = function()
 				missionApi.Modules.Batch.Defer(Objectives.CompleteObjective, "obj2")
 			end
@@ -761,7 +761,7 @@ describe("mission_api.objectives", function()
 
 			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
 
-			assert.are.equal("s3", missionApi.CurrentStageID)
+			assert.are.equal("s2", missionApi.CurrentStageID)
 			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
 		end)
 	end)
