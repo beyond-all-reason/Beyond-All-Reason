@@ -74,6 +74,10 @@ local function spawnUnit(unit, pos, facing, heading)
 		Spring.SetUnitNeutral(unitID, true)
 	end
 
+	if unitID and unit.color and GG.UnitColor then
+		GG.UnitColor.Set(unitID, unit.color)
+	end
+
 	tracking.TrackUnit(unit.unitName, unitID)
 
 	return unitID

@@ -332,6 +332,46 @@ function tipExtras.of(cmd)
 	return text, key
 end
 
+-- what each move state does (the fire state's: OrderMenuFirestate.descrByState)
+local MOVE_STATE_DESCR = {
+	["Hold pos"] = "movestate_hold_pos_descr",
+	Maneuver = "movestate_maneuver_descr",
+	Roam = "movestate_roam_descr",
+}
+
+-- The move and fire state's tooltips (the FlowUI2 order menu's too): the description and hotkeys (text), every
+-- state with what it does in rows (the one in use lit, the others dimmed), the clicks under them. Kept per command
+-- and state: shown every frame while hovered.
+local stanceTips = {} ---@type table<string, table>
+local function stanceTooltip(cmd, text)
+	local fire = cmd.id == CMD.FIRE_STATE
+	local params = cmd.params
+	local current = fire and cmd.virtualIndex or (tonumber(params[1]) or 0) + 1
+	local kept = stanceTips[cmd.action]
+	if kept and kept.current == current and kept.tip.text == text then
+		return kept.tip
+	end
+	local descr = fire and OrderMenuFirestate.descrByState or MOVE_STATE_DESCR
+	local stateRows = {}
+	local function row(label, lit)
+		local key = descr[label]
+		local does = key and getCachedTranslation("commands." .. key) or ""
+		local name = getCachedTranslation("commands." .. label)
+		stateRows[#stateRows + 1] = { name, does, dim = not lit or nil, lit = lit or nil }
+	end
+	for i = 2, #params do
+		row(params[i], i - 1 == current)
+	end
+	-- a fire state the button does not cycle to (a hotkey bound to it): after the ones it does
+	local label = fire and current > #params - 1 and OrderMenuFirestate.stateLabel(cmd)
+	if label then
+		row(label, true)
+	end
+	local tip = { text = text, rows = stateRows, note = getCachedTranslation("ui.orderMenu.stateClicks") }
+	stanceTips[cmd.action] = { current = current, tip = tip }
+	return tip
+end
+
 -- Cancel target button visibility tracking
 ---@type number
 local cancelTargetPollSec = 0
@@ -763,6 +803,8 @@ end
 function widget:ViewResize()
 	tracy.ZoneBeginN("W:OrderMenu:ViewResize")
 	vsx, vsy = spGetViewGeometry()
+	uiScale = Spring.GetConfigFloat("ui_scale", 1)
+	uiOpacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 
 	width = 0.2125
 	height = 0.14 * uiScale
@@ -1642,34 +1684,8 @@ function widget:DrawScreen()
 							end
 							local tapLine = tapHotkeyLine(cmd)
 							local hotkey = tapLine and "" or hotkeyCache[cmd.action]
-							local hotkeyApplied = false
 
-							if cmd.id == CMD.FIRE_STATE then
-								local commandState = OrderMenuFirestate.stateLabel(cmd)
-								local modeDescrKey = commandState and OrderMenuFirestate.descrByState[commandState]
-								if modeDescrKey then
-									local modeDescr = getCachedTranslation("commands." .. modeDescrKey)
-									local generalDescr = tooltip
-									if generalDescr ~= "" and hotkey ~= "" then
-										generalDescr = getCachedTranslation("ui.orderMenu.hotkeyTooltip", {
-											hotkey = hotkey:upper(),
-											tooltip = generalDescr,
-											highlightColor = "\255\255\215\100",
-											textColor = "\255\240\240\240",
-										})
-										hotkeyApplied = true
-									end
-									if modeDescr ~= "" and generalDescr ~= "" then
-										tooltip = modeDescr .. "\n" .. generalDescr
-									elseif modeDescr ~= "" then
-										tooltip = modeDescr
-									elseif generalDescr ~= "" then
-										tooltip = generalDescr
-									end
-								end
-							end
-
-							if tooltip ~= "" and hotkey ~= "" and not hotkeyApplied then
+							if tooltip ~= "" and hotkey ~= "" then
 								tooltip = getCachedTranslation("ui.orderMenu.hotkeyTooltip", {
 									hotkey = hotkey:upper(),
 									tooltip = tooltip,
@@ -1688,12 +1704,15 @@ function widget:DrawScreen()
 							if extra ~= "" then
 								tooltip = tooltip ~= "" and (tooltip .. "\n" .. extra) or extra
 							end
-							if tooltip ~= "" then
+							if cmd.id == CMD.MOVE_STATE or cmd.id == CMD.FIRE_STATE then
+								local title = getCachedTranslation(
+									cmd.id == CMD.FIRE_STATE and "ui.orderMenu.fireState" or "ui.orderMenu.moveState"
+								)
+								WG.tooltip.ShowTooltip("ordermenu", stanceTooltip(cmd, tooltip), nil, nil, title)
+							elseif tooltip ~= "" then
 								local title
 								if isStateCommand[cmd.id] then
-									local commandState = (cmd.id == CMD.FIRE_STATE)
-											and OrderMenuFirestate.stateLabel(cmd)
-										or CustomFirestateDefs.stateLabel(cmd)
+									local commandState = CustomFirestateDefs.stateLabel(cmd)
 									if commandState then
 										title = getCachedTranslation("commands." .. commandState)
 									end
@@ -2020,6 +2039,12 @@ function widget:MousePress(x, y, button)
 							end
 							if cmd.id == CMD.FIRE_STATE and clickedCellDesiredState ~= nil then
 								OrderMenuFirestate.giveVirtualIndex(clickedCellDesiredState, 0)
+							elseif
+								cmd.id
+								and not isStateCommand[cmd.id]
+								and select(2, Spring.GetActiveCommand()) == cmd.id
+							then
+								Spring.SetActiveCommand(nil) -- the active command clicked again: cancelled (the engine would keep it)
 							elseif cmd.id and Spring.GetCmdDescIndex(cmd.id) then
 								Spring.SetActiveCommand(
 									Spring.GetCmdDescIndex(cmd.id),

@@ -1,70 +1,77 @@
 [
   {
     "file": "icons/inverted/scavengerbossv5.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "icons/scavengerbossv5.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "objects3d/Units/scavboss/scavengerbossv5.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Tharsy",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
     "source": "confirm-license-command",
     "proxy_submitter": "Egzothicki",
-    "proxy_status": "pending-author-confirmation"
+    "proxy_status": "pending-author-confirmation",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "objects3d/Units/scavboss/scavengerbossv5_dead.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Tharsy",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
     "source": "confirm-license-command",
     "proxy_submitter": "Egzothicki",
-    "proxy_status": "pending-author-confirmation"
+    "proxy_status": "pending-author-confirmation",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "unitpics/scavengerbossv4.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "unitpics/scavengerbossv5.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "unitpics/scavengers/scavengerbossv5.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "objects3d/Units/armatlas_tractorbeam.s3o",
@@ -149,12 +156,13 @@
   },
   {
     "file": "bitmaps/groundfx/scavbossfirezone.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9493,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-16T08:18:44.720Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-02T20:22:15.483Z"
   },
   {
     "file": "unittextures/decals/armsonar_4_4_aoplane.png",
@@ -429,5 +437,105 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-27T03:23:30.152Z",
     "source": "confirm-license-command"
+  },
+  {
+    "file": "objects3d/Units/legterminus.s3o",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-03T14:15:32.821Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "objects3d/Units/legterminus_dead.s3o",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-03T14:15:32.821Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "unitpics/legterminus.dds",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-03T14:15:32.821Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "unitpics/scavengers/legterminus.dds",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-03T14:15:32.821Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "unittextures/decals/legterminus_13.5_12_aoplane.png",
+    "status": "intent",
+    "pr": 10310,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-03T14:15:32.821Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "sounds/weapons/aarocket2.wav",
+    "status": "intent",
+    "pr": 10309,
+    "github_username": "LitLuigi73",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-03T00:07:23.360Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "music/original/events/raptors/peace/West Basinger - Blight.ogg",
+    "status": "intent",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "proxy_submitter": "Damgam",
+    "proxy_status": "pending-author-confirmation"
+  },
+  {
+    "file": "music/original/events/raptors/warlow/West Basinger - Salvage Field.ogg",
+    "status": "intent",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "proxy_submitter": "Damgam",
+    "proxy_status": "pending-author-confirmation"
+  },
+  {
+    "file": "music/original/events/raptors/warhigh/West Basinger - Against the Tide.ogg",
+    "status": "intent",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "remade": true,
+    "proxy_submitter": "Damgam",
+    "proxy_status": "pending-author-confirmation"
+  },
+  {
+    "file": "music/original/events/raptors/warhigh/West Basinger - Valor in Survival.ogg",
+    "status": "intent",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "remade": true,
+    "proxy_submitter": "Damgam",
+    "proxy_status": "pending-author-confirmation"
   }
 ]

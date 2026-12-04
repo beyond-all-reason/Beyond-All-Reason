@@ -4,7 +4,7 @@
 
 This file lists the recorded license, contributor, and source PR for every art asset under `objects3d/` that has passed through the BAR CLA bot. Assets not yet processed through the CLA flow are not listed here — they fall under the project policy in [legal/POLICY_PROJECT_LICENSE.md](../legal/POLICY_PROJECT_LICENSE.md).
 
-Total assets recorded: **1858**
+Total assets recorded: **1860**
 
 | File | License | Contributor | PR | Date |
 |---|---|---|---|---|
@@ -1707,6 +1707,8 @@ Total assets recorded: **1858**
 | `Units/scavboss/legsrailt4.s3o` | _awaiting license_ | Tharsis | #3846 | 2026-09-01 |
 | `Units/scavboss/legsrailt4_dead.s3o` | _awaiting license_ | Tharsis | #3846 | 2026-09-01 |
 | `Units/scavboss/scavengerbossv4.s3o` | _awaiting license_ | FireStorm | #3080 | 2026-09-01 |
+| `Units/scavboss/scavengerbossv5.s3o` | `LicenseRef-BAR-CLA-1.0` | Tharsis (submitted by Egzothicki) | #9493 | 2026-12-02 |
+| `Units/scavboss/scavengerbossv5_dead.s3o` | `LicenseRef-BAR-CLA-1.0` | Tharsis (submitted by Egzothicki) | #9493 | 2026-12-02 |
 | `Units/scavbuildings/armannit3.s3o` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
 | `Units/scavbuildings/armannit3_dead.s3o` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
 | `Units/scavbuildings/armapt3.s3o` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |

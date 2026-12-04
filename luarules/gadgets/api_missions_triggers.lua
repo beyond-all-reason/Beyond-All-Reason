@@ -17,6 +17,9 @@ end
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
+local InterfaceEvents = VFS.Include("luarules/mission_api/interface_events.lua")
+local interfaceEventCallins = { click = "ElementClicked", hotkey = "HotkeyUsed" }
+
 local conditionTypes, triggers, triggersByType, conditionContext ---@type table, table<string, table>, table, table
 
 local callins ---@type table
@@ -51,6 +54,7 @@ local stockpileState = {}
 local dwellingUnitsInAreas = {}
 local revealedLocations = {}
 local gatheredUnitsInAreas = {}
+local occupiedAreas = {}
 local wasUnderConstruction = {}
 
 -- Local bookkeeping for various concerns: build, reclaim, detection, transfer.
@@ -705,6 +709,15 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 end
 
 function gadget:RecvLuaMsg(message, playerID)
+	local eventKind, eventID = InterfaceEvents.Read(message)
+	if eventKind then
+		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
+		if not isSpectator and interfaceEventCallins[eventKind] then
+			dispatchConditionCallin(interfaceEventCallins[eventKind], eventID, playerID)
+		end
+		return true
+	end
+
 	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
 	if not teamID then
 		return
@@ -794,7 +807,7 @@ function gadget:Initialize()
 	isUnitMatch = GG["MissionAPI"].Modules.UnitQuery.IsUnitMatch
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
-	GG["MissionAPI"].Modules.Variables.ReportVariableWrites(onVariableWritten)
+	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
@@ -813,6 +826,7 @@ function gadget:Initialize()
 		DwellingUnitsInAreas = dwellingUnitsInAreas,
 		RevealedLocations = revealedLocations,
 		GatheredUnitsInAreas = gatheredUnitsInAreas,
+		OccupiedAreas = occupiedAreas,
 		GetReclaimIncomeSnapshot = function(teamID)
 			return teamReclaimIncomeSnapshot[teamID]
 		end,
@@ -875,5 +889,16 @@ function gadget:Initialize()
 		if not needed then
 			gadgetHandler:RemoveCallIn(callinName)
 		end
+	end
+
+	local interfaceEventKinds = {}
+	if hasConditionType[conditionTypes.ElementClicked] then
+		interfaceEventKinds[#interfaceEventKinds + 1] = "click"
+	end
+	if hasConditionType[conditionTypes.HotkeyUsed] then
+		interfaceEventKinds[#interfaceEventKinds + 1] = "hotkey"
+	end
+	if interfaceEventKinds[1] then
+		Spring.SetGameRulesParam(InterfaceEvents.KindsParam, table.concat(interfaceEventKinds, ","))
 	end
 end
