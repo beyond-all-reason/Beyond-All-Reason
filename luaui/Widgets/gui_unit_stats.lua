@@ -127,7 +127,7 @@ local yellow = "\255\255\255\1"
 local orange = "\255\255\128\1"
 local blue = "\255\128\128\255"
 
-local tractorBeams = Spring.GetModOptions().beta_tractorbeam ~= "disabled"
+local tractorBeams = Spring.GetModOptions().beta_tractorbeam == true
 local transportWords = tractorBeams and VFS.Include("luaui/Include/transport_strings.lua")
 
 local metalColor = "\255\196\196\255" -- Light blue

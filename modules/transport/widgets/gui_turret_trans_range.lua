@@ -79,7 +79,7 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
 	transportWithBuilding[unitID] = nil
 end
 
-local tractorBeams = Spring.GetModOptions().beta_tractorbeam ~= "disabled"
+local tractorBeams = Spring.GetModOptions().beta_tractorbeam == true
 
 -- tractor beam transports carry several buildings and set them down on the unload preview's pads
 local function drawTractorRanges()

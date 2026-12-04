@@ -16,7 +16,7 @@ if not gadgetHandler:IsSyncedCode() then
 	return false
 end
 
-if Spring.GetModOptions().beta_tractorbeam == "disabled" then
+if not Spring.GetModOptions().beta_tractorbeam then
 	return false
 end
 
@@ -26,12 +26,7 @@ if not TransportAPI then
 	return false
 end
 
-local modOptions = Spring.GetModOptions() or {}
-local tractorBeamEnabled = modOptions.beta_tractorbeam ~= "disabled"
-local tractorBeamMode = tractorBeamEnabled and modOptions.beta_tractorbeam or nil
-local tractorbeamDefs = tractorBeamMode
-		and VFS.Include("tractor_beams_temp_defs/transporter_defs_" .. tractorBeamMode .. ".lua")
-	or {}
+local tractorbeamDefs = VFS.Include("tractor_beams_temp_defs/transporter_defs_vanilla.lua")
 
 -- TRANSPORTAPI LOCALS
 local GetPassengerSize = TransportAPI.GetPassengerSize

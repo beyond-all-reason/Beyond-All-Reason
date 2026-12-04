@@ -1,5 +1,5 @@
 -- Footprints the tractor beam gadget and unload preview test drop spots with; never spawned or drawn.
-if Spring.GetModOptions().beta_tractorbeam == "disabled" then
+if not Spring.GetModOptions().beta_tractorbeam then
 	return {}
 end
 

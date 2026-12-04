@@ -13,7 +13,7 @@ function widget:GetInfo()
 	}
 end
 
-if Spring.GetModOptions().beta_tractorbeam == "disabled" then
+if not Spring.GetModOptions().beta_tractorbeam then
 	return false
 end
 

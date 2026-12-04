@@ -13,7 +13,7 @@ function widget:GetInfo()
 end
 
 -- tractor beam transports go by seats: Tractor Beam Load shows what fits
-if Spring.GetModOptions().beta_tractorbeam ~= "disabled" then
+if Spring.GetModOptions().beta_tractorbeam == true then
 	return false
 end
 

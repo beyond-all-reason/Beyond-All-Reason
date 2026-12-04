@@ -9,7 +9,7 @@ function gadget:GetInfo()
 		license = "PD",
 		layer = 0,
 		-- tractor beam transports carry their own commander penalty
-		enabled = Spring.GetModOptions().comm_trans_slow and Spring.GetModOptions().beta_tractorbeam == "disabled",
+		enabled = Spring.GetModOptions().comm_trans_slow and not Spring.GetModOptions().beta_tractorbeam,
 	}
 end
 

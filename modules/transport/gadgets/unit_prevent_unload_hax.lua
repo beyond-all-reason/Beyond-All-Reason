@@ -16,7 +16,7 @@ if not gadgetHandler:IsSyncedCode() then
 	return
 end
 
-if Spring.GetModOptions().beta_tractorbeam ~= "disabled" then
+if Spring.GetModOptions().beta_tractorbeam == true then
 	return false
 end
 

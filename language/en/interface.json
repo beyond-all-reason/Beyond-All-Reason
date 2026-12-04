@@ -4440,6 +4440,10 @@
 			"name": "Changelog",
 			"desc": "Easy Tax v2 description."
 		},
+		"beta_tractorbeam": {
+			"name": "Tractor beams",
+			"desc": "Experimental tractor beam transportation method"
+		},
 		"techsplit": {
 			"name": "Tech Split",
 			"desc": "Adds a new tier between T1 and T2 for bots and vehicles"
