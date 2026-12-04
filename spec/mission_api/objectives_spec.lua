@@ -669,6 +669,14 @@ describe("mission_api.objectives", function()
 			assert.are.equal(0, #missionApi.calls.activateTrigger)
 		end)
 
+		it("activates nothing when the difficulty removed the event trigger", function()
+			install(mission():WithObjective("obj1", { active = true, completed = false, onCompleted = "removed" }))
+
+			Objectives.CompleteObjective("obj1")
+
+			assert.are.equal(0, #missionApi.calls.activateTrigger)
+		end)
+
 		it("activates the trigger while the objective's stage is still current", function()
 			install(
 				mission()
