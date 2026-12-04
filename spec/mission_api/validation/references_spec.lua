@@ -32,7 +32,7 @@ describe("mission_api.validation.references", function()
 		it("warns about an action that no trigger references", function()
 			local result = V.validate(
 				V.mission()
-					:WithTrigger("t", V.trigger(V.conditionTypes.TimeElapsed, { seconds = 1 }))
+					:WithTrigger("t", V.trigger(V.conditionTypes.MissionStarted))
 					:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })
 					:WithAction("unused", { type = V.actionTypes.SendMessage, parameters = { messageKey = "unused" } })
 			)
@@ -44,7 +44,7 @@ describe("mission_api.validation.references", function()
 		it("reports every unreferenced action, in sorted order", function()
 			local result = V.validate(
 				V.mission()
-					:WithTrigger("t", V.trigger(V.conditionTypes.TimeElapsed, { seconds = 1 }))
+					:WithTrigger("t", V.trigger(V.conditionTypes.MissionStarted))
 					:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })
 					:WithAction("zzz", { type = V.actionTypes.SendMessage, parameters = { messageKey = "zzz" } })
 					:WithAction("aaa", { type = V.actionTypes.SendMessage, parameters = { messageKey = "aaa" } })
@@ -75,8 +75,7 @@ describe("mission_api.validation.references", function()
 	it("counts mission loadout entries as creating names", function()
 		V.assertValid(V.validate(V.mission()
 			:WithTrigger("t", {
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				actions = { "destroyUnit", "destroyFeature" },
 			})
 			:WithAction("destroyUnit", { type = V.actionTypes.DespawnUnits, parameters = { unitName = "loadoutBot" } })
@@ -111,8 +110,7 @@ describe("mission_api.validation.references", function()
 				parameters = { featureName = "rock" },
 			})
 			:WithTrigger("t", {
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				actions = { "spawn", "create" },
 			})
 			:WithAction("spawn", spawnUnits("bot"))
@@ -124,8 +122,7 @@ describe("mission_api.validation.references", function()
 
 		V.assertValid(V.validate(V.mission()
 			:WithTrigger("t", {
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				actions = { "spawn", "order" },
 			})
 			:WithAction("spawn", spawnUnits("bot"))
@@ -140,8 +137,7 @@ describe("mission_api.validation.references", function()
 	it("treats the units of camera keyframes as name references", function()
 		local result = V.validate(V.mission()
 			:WithTrigger("t", {
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				actions = { "spawn", "shot", "chase", "circle" },
 			})
 			:WithAction("spawn", spawnUnits("hero"))
@@ -174,8 +170,7 @@ describe("mission_api.validation.references", function()
 	it("counts every action taking a unitName as referencing it", function()
 		V.assertValid(V.validate(V.mission()
 			:WithTrigger("t", {
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				actions = { "name", "destroy", "reclaim" },
 			})
 			:WithAction(
@@ -196,8 +191,7 @@ describe("mission_api.validation.references", function()
 				actions = { "ok" },
 			})
 			:WithTrigger("start", {
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				actions = { "spawnDropship", "spawnBot" },
 			})
 			:WithAction("spawnDropship", spawnUnits("dropship"))
@@ -261,8 +255,7 @@ describe("mission_api.validation.references", function()
 		it("passes a marker that is added and never removed", function()
 			V.assertValid(V.validate(V.mission()
 				:WithTrigger("t", {
-					type = V.conditionTypes.TimeElapsed,
-					parameters = { seconds = 1 },
+					type = V.conditionTypes.MissionStarted,
 					actions = { "addPermanent" },
 				})
 				:WithAction("addPermanent", {
@@ -296,8 +289,7 @@ describe("mission_api.validation.references", function()
 		it("passes a line that is drawn and never removed", function()
 			V.assertValid(V.validate(V.mission()
 				:WithTrigger("t", {
-					type = V.conditionTypes.TimeElapsed,
-					parameters = { seconds = 1 },
+					type = V.conditionTypes.MissionStarted,
 					actions = { "drawWall" },
 				})
 				:WithAction("drawWall", {
@@ -336,10 +328,7 @@ describe("mission_api.validation.references", function()
 				mission:WithAction(actionID, action)
 				actionIDs[#actionIDs + 1] = actionID
 			end
-			return mission:WithTrigger(
-				"t",
-				{ type = V.conditionTypes.TimeElapsed, parameters = { seconds = 1 }, actions = actionIDs }
-			)
+			return mission:WithTrigger("t", { type = V.conditionTypes.MissionStarted, actions = actionIDs })
 		end
 
 		local function startCutscene(cutsceneID)
@@ -393,8 +382,7 @@ describe("mission_api.validation.references", function()
 							parameters = { countdownID = "bomb" },
 						})
 						:WithTrigger("start", {
-							type = V.conditionTypes.TimeElapsed,
-							parameters = { seconds = 1 },
+							type = V.conditionTypes.MissionStarted,
 							actions = { "addBomb", "addLone" },
 						})
 						:WithTrigger("bombDone", {
@@ -505,8 +493,7 @@ describe("mission_api.validation.references", function()
 		it("passes a squad that is defined, with a trigger waiting for it", function()
 			V.assertValid(V.validate(V.mission()
 				:WithTrigger("start", {
-					type = V.conditionTypes.TimeElapsed,
-					parameters = { seconds = 1 },
+					type = V.conditionTypes.MissionStarted,
 					actions = { "defineRaiders" },
 				})
 				:WithTrigger("raidersReady", {
@@ -616,8 +603,7 @@ describe("mission_api.validation.references", function()
 				local result = V.validate(V.mission()
 					:WithObjective("obj", { textKey = "ok", [fieldName] = "timer" })
 					:WithTrigger("timer", {
-						type = V.conditionTypes.TimeElapsed,
-						parameters = { seconds = 1 },
+						type = V.conditionTypes.MissionStarted,
 						actions = { "act" },
 					})
 					:WithAction("act", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })
@@ -664,8 +650,7 @@ describe("mission_api.validation.references", function()
 				})
 				:WithTrigger("doneEasy", { type = V.conditionTypes.Event, actions = { "act" } })
 				:WithTrigger("timer", {
-					type = V.conditionTypes.TimeElapsed,
-					parameters = { seconds = 1 },
+					type = V.conditionTypes.MissionStarted,
 					actions = { "act" },
 				})
 				:WithAction("act", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })
@@ -720,8 +705,8 @@ describe("mission_api.validation.references", function()
 			V.missionAPI().Variables = { waveSize = 3 }
 			local result = V.validate(V.mission()
 				:WithTrigger("t", {
-					type = V.conditionTypes.TimeElapsed,
-					parameters = { seconds = { variable = "delay" } },
+					type = V.conditionTypes.CountdownReached,
+					parameters = { countdownID = "bomb", timeRemaining = { variable = "delay" } },
 					actions = { "a" },
 				})
 				:WithAction("a", {
@@ -732,7 +717,7 @@ describe("mission_api.validation.references", function()
 
 			assert.are.same({
 				"Variable is not declared. Variable: delay, "
-					.. "Referenced in: objective o (count), trigger t (seconds)",
+					.. "Referenced in: objective o (count), trigger t (timeRemaining)",
 			}, result.errors)
 		end)
 	end)
