@@ -14,6 +14,9 @@ if not gadgetHandler:IsSyncedCode() then
 	return false
 end
 
+local table_remove = table.remove
+local table_pack = table.pack
+
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
@@ -71,7 +74,6 @@ local capturedUnits = {}
 
 local pendingTriggers = {}
 local inPendingTriggers = {}
-local triggersToEvaluate = {}
 local evaluatePendingTriggers
 
 ----------------------------------------------------------------
@@ -220,14 +222,8 @@ local function evaluateMetric(trigger, value)
 end
 
 evaluatePendingTriggers = function()
-	local count = #pendingTriggers
-	for i = 1, count do
-		triggersToEvaluate[i] = pendingTriggers[i]
-		pendingTriggers[i] = nil
-	end
-	for i = 1, count do
-		local trigger = triggersToEvaluate[i]
-		triggersToEvaluate[i] = nil
+	for _ = 1, #pendingTriggers do
+		local trigger = table_remove(pendingTriggers, 1)
 		inPendingTriggers[trigger] = nil
 		evaluateMetric(trigger, trigger.lastValue)
 	end
@@ -268,8 +264,6 @@ end
 ----------------------------------------------------------------
 --- Trigger Call-in Dispatch:
 ----------------------------------------------------------------
-
-local table_pack = table.pack
 
 -- unpack() does not handle optional parameters, as it cannot pass a value as nil
 local function unpackCallinArgs(args, i)

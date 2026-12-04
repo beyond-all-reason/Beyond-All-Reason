@@ -344,11 +344,15 @@ describe("api_missions_triggers event system", function()
 					end,
 					KillTeam = teamDied,
 					WriteVariable = writeVariable,
+					Fail = function()
+						error("action failed")
+					end,
 				},
 				Parameters = {
 					Log = { { name = "label" } },
 					KillTeam = { { name = "teamID" } },
 					WriteVariable = { { name = "key" }, { name = "value" } },
+					Fail = {},
 				},
 			})
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
@@ -604,6 +608,25 @@ describe("api_missions_triggers event system", function()
 
 			table.remove(events, 1)
 			assert.are.same(blockedOrder, events)
+		end)
+
+		-- error handling is done by the batch but not by the actions dispatcher; so we do this for now:
+		it("keeps blocked metrics listed when one of them fails, and activates them on the next activation", function()
+			startMission({
+				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} },
+				nextActivation = { type = TEAM_DIED, parameters = { teamID = 2 }, actions = {} },
+				failing = variableAtLeast("x1", 1, { prerequisites = { "gate" } }, { "fail" }),
+				afterFailing = variableAtLeast("x2", 1, { prerequisites = { "gate" } }),
+			}, { fail = { type = "Fail", parameters = {} } }, { x1 = 0, x2 = 0 })
+			writeVariable("x1", 5)
+			writeVariable("x2", 5)
+
+			teamDied(1)
+			assert.are.equal(1, #logged)
+			assert.are.equal(0, activationCount("afterFailing"))
+
+			teamDied(2)
+			assert.are.equal(1, activationCount("afterFailing"))
 		end)
 
 		it("re-arms a metric whose own actions move its value out of range", function()
