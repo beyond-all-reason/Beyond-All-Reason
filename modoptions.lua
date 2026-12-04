@@ -2734,6 +2734,16 @@ Example: Armada VS Cortex VS Legion: 273 or 100 010 001 or 256 + 16 + 1]],
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
+-- Map Randomizer (Beta) lobby options: defined once in the gadget's host/option_defs.lua (section, keys, defaults)
+do
+	local ok, defs = pcall(VFS.Include, "luarules/gadgets/map_randomizer/host/option_defs.lua")
+	if ok and type(defs) == "table" then
+		for _, def in ipairs(defs) do
+			options[#options + 1] = def
+		end
+	end
+end
+
 for i = 1, 29 do
 	-- NOTE: update language/en/interface.json when you change name or desc
 	options[#options + 1] = {
