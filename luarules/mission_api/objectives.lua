@@ -139,16 +139,23 @@ local function tryAdvanceStage(objective)
 	stages.ChangeStage(nextStage)
 end
 
+local function tryAdvanceStageUnchanged(objective, changesBefore)
+	if getStages().GetChangeCount() == changesBefore then
+		tryAdvanceStage(objective)
+	end
+end
+
 --- Run the stage's exit routes for an objective that has completed or failed.
 --- This runs in a fixed order: the objective's event trigger, then nextStage,
 --- unless the event trigger already changed the stage itself.
 local function runExitRoutes(objective, eventTriggerID)
-	local stages = getStages()
-	local changesBefore = stages.GetChangeCount()
-	activateEventTrigger(eventTriggerID)
-	if stages.GetChangeCount() == changesBefore then
+	if not eventTriggerID then
 		tryAdvanceStage(objective)
+		return
 	end
+	local changesBefore = getStages().GetChangeCount()
+	activateEventTrigger(eventTriggerID)
+	GG["MissionAPI"].Modules.Batch.Defer(tryAdvanceStageUnchanged, objective, changesBefore)
 end
 
 local function failObjective(objectiveID)
