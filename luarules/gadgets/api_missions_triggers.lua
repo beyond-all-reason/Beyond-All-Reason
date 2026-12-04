@@ -70,6 +70,7 @@ local undetectedUnits = {}
 local capturedUnits = {}
 
 local pendingTriggers = {}
+local inPendingTriggers = {}
 local triggersToEvaluate = {}
 local evaluatePendingTriggers
 
@@ -169,7 +170,7 @@ local function activateTrigger(trigger)
 			actionsDispatcher.Invoke(actionID)
 		end
 	end
-	if next(pendingTriggers) then
+	if pendingTriggers[1] ~= nil then
 		batch.DeferNetValue(evaluatePendingTriggers, pendingTriggers)
 	end
 
@@ -210,21 +211,24 @@ local function evaluateMetric(trigger, value)
 	local activated = activateTrigger(trigger)
 	if not activated then
 		trigger.metricSatisfied = false
-		pendingTriggers[trigger] = true
+		if not inPendingTriggers[trigger] then
+			inPendingTriggers[trigger] = true
+			pendingTriggers[#pendingTriggers + 1] = trigger
+		end
 	end
 	return activated
 end
 
 evaluatePendingTriggers = function()
-	local count = 0
-	for trigger in pairs(pendingTriggers) do
-		count = count + 1
-		triggersToEvaluate[count] = trigger
+	local count = #pendingTriggers
+	for i = 1, count do
+		triggersToEvaluate[i] = pendingTriggers[i]
+		pendingTriggers[i] = nil
 	end
 	for i = 1, count do
 		local trigger = triggersToEvaluate[i]
 		triggersToEvaluate[i] = nil
-		pendingTriggers[trigger] = nil
+		inPendingTriggers[trigger] = nil
 		evaluateMetric(trigger, trigger.lastValue)
 	end
 end

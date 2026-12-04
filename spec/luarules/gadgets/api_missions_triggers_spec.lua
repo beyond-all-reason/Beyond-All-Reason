@@ -583,6 +583,29 @@ describe("api_missions_triggers event system", function()
 			assert.are.equal(1, activationCount("positive"))
 		end)
 
+		it("activates blocked metrics in the order they were blocked", function()
+			local BLOCKED_COUNT = 12
+			local triggers, actions, variables =
+				{ gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} } }, {}, {}
+			for i = 1, BLOCKED_COUNT do
+				triggers["blocked" .. i] = variableAtLeast("x" .. i, 1, { prerequisites = { "gate" } }, { "log" .. i })
+				actions["log" .. i] = log(tostring(i))
+				variables["x" .. i] = 0
+			end
+			startMission(triggers, actions, variables)
+
+			local blockedOrder = {}
+			for i = BLOCKED_COUNT, 1, -1 do
+				writeVariable("x" .. i, 5)
+				blockedOrder[#blockedOrder + 1] = "ran " .. i
+			end
+			events = {}
+			teamDied(1)
+
+			table.remove(events, 1)
+			assert.are.same(blockedOrder, events)
+		end)
+
 		it("re-arms a metric whose own actions move its value out of range", function()
 			startMission({
 				diedTeamPositive = {
