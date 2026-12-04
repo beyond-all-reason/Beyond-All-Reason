@@ -3664,6 +3664,10 @@
 			"name": "Ranked Game",
 			"desc": "Should game results affect OpenSkill. Note that games with AI or games that are not balanced are always unranked."
 		},
+		"fixedspeed": {
+			"name": "Fixed Game Speed",
+			"desc": "Keep game speed at 1x for the entire match. Disable to let players change speed during play."
+		},
 		"allowuserwidgets": {
 			"name": "Allow Custom Widgets",
 			"desc": "Allow custom user widgets or disallow them"
