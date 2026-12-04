@@ -11,7 +11,15 @@ local objectivesLoader = VFS.Include("luarules/mission_api/objectives_loader.lua
 
 local function includeTrigger(trigger, difficulty)
 	local difficultyNames = trigger.settings.difficulties
-	return table.isNilOrEmpty(difficultyNames) or table.contains(difficultyNames, difficulty)
+	if table.isNilOrEmpty(difficultyNames) then
+		return true
+	end
+	for _, name in ipairs(difficultyNames) do
+		if difficulties[name] == difficulty then
+			return true
+		end
+	end
+	return false
 end
 
 local function isDifficultiesTable(value)
