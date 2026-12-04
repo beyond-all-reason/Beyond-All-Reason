@@ -73,6 +73,9 @@ Much of the advice below is from prior code review and may save you significant 
 - Code that runs every frame or on every callin looks up tables built at load instead of searching
   lists, does table lookups before engine calls, and batches engine calls.
 - A gadget that only missions use removes itself outside a mission.
+- `GG.Sight` (`luarules/gadgets/api_sight.lua`) gives `RevealLocation` its sight as a hidden unit
+  on the alliance's dummy team. Code that lists units from the engine skips `GG.Sight.UnitDefID`
+  while iterating, as `UnitQuery`, `AreaTracking`, `NameUnits` and death waits do.
 
 ## Synced and unsynced code
 

@@ -69,4 +69,75 @@ describe("mission_api.unit_query", function()
 			assert.is_false(unitQuery.IsUnitIncluded(100, { includeUnit = { unitName = "pawn" } }))
 		end)
 	end)
+
+	describe("with a sight unit", function()
+		-- Teams 0 and 7 are in alliance 0, team 7 its dummy team, holding sight unit 200; team 1 is alone in alliance 1.
+		local TEAMS_OF_ALLIANCE = { [0] = { 0, 7 }, [1] = { 1 } }
+		local UNITS_OF_TEAM = { [0] = { 100, 101 }, [1] = { 300 }, [7] = { 200, 201 } }
+		local SIGHT_UNIT_DEF_ID = MissionSpecEnv.SIGHT_UNIT_DEF_ID
+		local springBefore = {}
+
+		before_each(function()
+			springBefore = {
+				GetAllyTeamList = env.Spring.GetAllyTeamList,
+				GetTeamList = env.Spring.GetTeamList,
+				GetTeamUnits = env.Spring.GetTeamUnits,
+				GetTeamUnitsByDefs = env.Spring.GetTeamUnitsByDefs,
+				GetTeamUnitDefCount = env.Spring.GetTeamUnitDefCount,
+			}
+			env.Spring.GetAllyTeamList = function()
+				return { 0, 1 }
+			end
+			env.Spring.GetTeamList = function(allyTeamID)
+				return allyTeamID and TEAMS_OF_ALLIANCE[allyTeamID] or { 0, 1, 7 }
+			end
+			env.Spring.GetTeamUnits = function(teamID)
+				return UNITS_OF_TEAM[teamID]
+			end
+			local function unitsOfDef(teamID, unitDefID)
+				local units = {}
+				for _, unitID in ipairs(UNITS_OF_TEAM[teamID]) do
+					if unitDefIDs[unitID] == unitDefID then
+						units[#units + 1] = unitID
+					end
+				end
+				return units
+			end
+			env.Spring.GetTeamUnitsByDefs = unitsOfDef
+			env.Spring.GetTeamUnitDefCount = function(teamID, unitDefID)
+				return #unitsOfDef(teamID, unitDefID)
+			end
+			unitDefIDs[200], unitTeams[200] = SIGHT_UNIT_DEF_ID, 7
+			unitDefIDs[201], unitTeams[201] = 1, 7
+			unitDefIDs[300], unitTeams[300] = 1, 1
+		end)
+
+		after_each(function()
+			for name, stub in pairs(springBefore) do
+				env.Spring[name] = stub
+			end
+		end)
+
+		it("is never included, with or without a filter", function()
+			assert.is_false(unitQuery.IsUnitIncluded(200, {}, SIGHT_UNIT_DEF_ID, 7))
+			assert.is_false(unitQuery.IsUnitIncluded(200, { includeUnit = { teamName = 7 } }, SIGHT_UNIT_DEF_ID))
+		end)
+
+		it("leaves the other units on its dummy team included", function()
+			assert.is_true(unitQuery.IsUnitIncluded(201, { includeUnit = { teamName = 7 } }))
+			assert.is_true(unitQuery.IsUnitIncluded(201, {}, 1, 7))
+		end)
+
+		it("is left out of an alliance's units, its team-mates kept", function()
+			assert.are.same({ 100, 101, 201 }, unitQuery.GetIncludedUnits({ includeUnit = { allianceName = 0 } }))
+		end)
+
+		it("is left out of every team's units", function()
+			assert.are.same({ 100, 101, 300, 201 }, unitQuery.GetIncludedUnits({ includeUnit = {} }))
+		end)
+
+		it("matches a unit def on every team, the dummy team too", function()
+			assert.are.same({ 101, 201, 300 }, unitQuery.GetMatchingUnits(nil, "armpw"))
+		end)
+	end)
 end)

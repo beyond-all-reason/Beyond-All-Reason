@@ -512,6 +512,17 @@ local function registerValueValidators(parameterValidators, context)
 		end
 	end
 
+	parameterValidators[Types.PositiveQuantity] = function(quantity)
+		local luaTypeResult = parameterValidators[Types.Number](quantity)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		if quantity <= 0 then
+			return { { message = "PositiveQuantity must be > 0, got " .. quantity } }
+		end
+	end
+
 	parameterValidators[Types.Integer] = function(value)
 		local luaTypeResult = parameterValidators[Types.Number](value)
 		if luaTypeResult then

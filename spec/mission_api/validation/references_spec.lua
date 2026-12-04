@@ -736,4 +736,48 @@ describe("mission_api.validation.references", function()
 			}, result.errors)
 		end)
 	end)
+
+	describe("reveal names", function()
+		local function revealLocation(revealName)
+			return {
+				type = V.actionTypes.RevealLocation,
+				parameters = {
+					revealName = revealName,
+					position = { x = 0, z = 0 },
+					radius = 300,
+					allianceName = "players",
+				},
+			}
+		end
+
+		before_each(function()
+			V.missionAPI().DummyTeams = { [0] = 3 }
+		end)
+
+		-- Like markers, a reveal left for the rest of the mission is ordinary.
+		it("passes a reveal that is never unrevealed", function()
+			V.assertValid(V.validate(V.mission()
+				:WithTrigger("t", {
+					type = V.conditionTypes.TimeElapsed,
+					parameters = { seconds = 1 },
+					actions = { "seeBase" },
+				})
+				:WithAction("seeBase", revealLocation("base"))))
+		end)
+
+		it("warns about unrevealing a name that no action reveals", function()
+			local result = V.validate(
+				V.mission():WithAction("seeBase", revealLocation("base")):WithAction(
+					"unrevealUnknown",
+					{ type = V.actionTypes.UnrevealLocation, parameters = { revealName = "noSuchReveal" } }
+				)
+			)
+
+			V.assertMessage(
+				result,
+				"Reveal name is referenced, but never created. Reveal name: noSuchReveal, Referenced in: action unrevealUnknown"
+			)
+			V.assertNoMessageContaining(result, "Reveal name: base")
+		end)
+	end)
 end)

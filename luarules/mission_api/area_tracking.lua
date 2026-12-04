@@ -18,6 +18,9 @@
 local table_keys = table.keys
 local spGetUnitsInRectangle = Spring.GetUnitsInRectangle
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spGetUnitDefID = Spring.GetUnitDefID
+
+local sightUnitDefID = GG.Sight.UnitDefID
 
 local areaNames = GG.MissionAPI.areaNames
 
@@ -37,6 +40,7 @@ local EMPTY = {}
 ---@field areaName string?
 ---@field teamID integer?
 ---@field unitIDs table<integer, true> the units inside at the last update
+---@field sightUnitIDs table<integer, true> the sight units inside at the last update, which never enter
 ---@field trackers table<integer, AreaTracker?>
 ---@field updatedList table<integer, AreaTracker?>
 
@@ -69,12 +73,22 @@ end
 local function updateTrackedArea(trackedArea)
 	local area = trackedArea.area or areaNames[trackedArea.areaName]
 	local unitIDs = area and getUnitsInArea(area, trackedArea.teamID) or EMPTY
-	local insideNow = {}
+	local insideBefore, sightBefore = trackedArea.unitIDs, trackedArea.sightUnitIDs
+	local insideNow, sightNow = {}, nil
 	for i = 1, #unitIDs do
-		insideNow[unitIDs[i]] = true
+		local unitID = unitIDs[i]
+		if insideBefore[unitID] then
+			insideNow[unitID] = true
+		-- remembered, so each sight unit costs its def lookup once
+		elseif sightBefore[unitID] or spGetUnitDefID(unitID) == sightUnitDefID then
+			sightNow = sightNow or {}
+			sightNow[unitID] = true
+		else
+			insideNow[unitID] = true
+		end
 	end
+	trackedArea.sightUnitIDs = sightNow or EMPTY
 
-	local insideBefore = trackedArea.unitIDs
 	local left, entered = {}, {}
 	for unitID in pairs(insideBefore) do
 		if not insideNow[unitID] then
@@ -136,6 +150,7 @@ local function trackUnitsInArea(area, teamID, owner, onUnitsEntered, onUnitsLeft
 			areaName = isAreaName and area or nil,
 			teamID = teamID,
 			unitIDs = {},
+			sightUnitIDs = EMPTY,
 			trackers = {},
 			updatedList = {},
 		}

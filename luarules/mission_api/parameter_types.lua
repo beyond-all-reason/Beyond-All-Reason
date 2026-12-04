@@ -70,6 +70,7 @@ local types = {
 	-- Number Validators:
 	Number = "Number",
 	Quantity = "Quantity",
+	PositiveQuantity = "PositiveQuantity",
 	PositiveInteger = "PositiveInteger",
 	Fraction = "Fraction",
 	TimeOfDay = "TimeOfDay",

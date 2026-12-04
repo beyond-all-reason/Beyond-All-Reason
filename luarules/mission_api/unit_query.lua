@@ -10,6 +10,9 @@ local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetTeamAllyTeamID = Spring.GetTeamAllyTeamID
 
+-- GG.Sight's hidden units are no mission's units
+local sightUnitDefID = GG.Sight.UnitDefID
+
 ---@param unitName string
 ---@return UnitID[]
 local function unitsWithName(unitName)
@@ -132,12 +135,16 @@ end
 
 ---Returns whether the unit matches a condition's `includeUnit` and none of its `excludeUnit` filters.
 ---The unit's def, team, and alliance are each looked up at most once.
+---Never a sight unit; a caller without the def passes units from lists that leave them out.
 ---@param unitID UnitID
 ---@param parameters table the condition's parameters
 ---@param unitDefID UnitDefID? the unit's def, when the caller has it
 ---@param teamID TeamID? the unit's team, when the caller has it
 ---@return boolean
 local function isUnitIncluded(unitID, parameters, unitDefID, teamID)
+	if unitDefID == sightUnitDefID then
+		return false
+	end
 	local matches, allyTeamID
 	local includeUnit = parameters.includeUnit
 	if includeUnit ~= nil then
@@ -160,6 +167,7 @@ local function isUnitIncluded(unitID, parameters, unitDefID, teamID)
 end
 
 ---The units of a unit filter's team, its alliance, or every team, of its unit defs if it gives them.
+---No sight unit, unless the filter names its def.
 ---@param unitFilter table
 ---@return UnitID[]
 local function getUnitsOfFilterTeams(unitFilter)
@@ -181,8 +189,18 @@ local function getUnitsOfFilterTeams(unitFilter)
 	for _, teamID in ipairs(teamIDs) do
 		if unitDefIDs then
 			table.append(units, Spring.GetTeamUnitsByDefs(teamID, unitDefIDs))
-		else
+		elseif Spring.GetTeamUnitDefCount(teamID, sightUnitDefID) == 0 then
 			table.append(units, Spring.GetTeamUnits(teamID))
+		else
+			local teamUnits = Spring.GetTeamUnits(teamID) ---@as UnitID[]
+			local count = #units
+			for i = 1, #teamUnits do
+				local unitID = teamUnits[i]
+				if spGetUnitDefID(unitID) ~= sightUnitDefID then
+					count = count + 1
+					units[count] = unitID
+				end
+			end
 		end
 	end
 	return units

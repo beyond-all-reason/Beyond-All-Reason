@@ -42,6 +42,11 @@ end
 env.Spring.GetUnitsInCylinder = function(...)
 	return unitsInCylinder
 end
+-- The units listed here are GG.Sight's hidden units.
+local sightUnits = {}
+env.Spring.GetUnitDefID = function(unitID)
+	return sightUnits[unitID] and env.GG.Sight.UnitDefID or 1
+end
 GG["MissionAPI"].areaNames = {}
 GG["MissionAPI"].areaReshapes = {}
 GG["MissionAPI"].Modules.Areas = MissionSpecEnv.include(env, "luarules/mission_api/areas.lua")
@@ -156,6 +161,38 @@ describe("mission_api.actions.name_units", function()
 			action.actionFunction("zone", nil, nil, area)
 			assert.is_true(trackedUnitIDs["zone"][200] == true)
 			assert.is_true(trackedUnitIDs["zone"][201] == true)
+		end)
+	end)
+
+	describe("actionFunction - a sight unit", function()
+		local getTeamUnitsBefore
+
+		before_each(function()
+			getTeamUnitsBefore = env.Spring.GetTeamUnits
+			sightUnits = { [99] = true }
+		end)
+
+		after_each(function()
+			env.Spring.GetTeamUnits = getTeamUnitsBefore
+			sightUnits = {}
+		end)
+
+		it("is left unnamed in an area", function()
+			unitsInRectangle = { 20, 99, 21 }
+
+			action.actionFunction("zone", nil, nil, { x1 = 0, z1 = 0, x2 = 10, z2 = 10 })
+
+			assert.are.same({ [20] = true, [21] = true }, trackedUnitIDs.zone)
+		end)
+
+		it("is left unnamed on its team, which keeps its other units", function()
+			env.Spring.GetTeamUnits = function()
+				return { 20, 99 }
+			end
+
+			action.actionFunction("dummies", 7, nil, nil)
+
+			assert.are.same({ [20] = true }, trackedUnitIDs.dummies)
 		end)
 	end)
 
