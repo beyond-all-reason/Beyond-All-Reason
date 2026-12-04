@@ -119,35 +119,37 @@ describe("mission_api.difficulty", function()
 			withDifficulty(HARD)
 			local triggers = {
 				t = {
-					condition = { parameters = { seconds = { difficulties = { Easy = 60, Hard = 30 } }, interval = 5 } },
+					conditions = {
+						{ parameters = { seconds = { difficulties = { Easy = 60, Hard = 30 } }, interval = 5 } },
+					},
 					settings = {},
 				},
 			}
 
 			difficulty.ResolveTriggers(triggers)
 
-			assert.are.equal(30, triggers.t.condition.parameters.seconds)
-			assert.are.equal(5, triggers.t.condition.parameters.interval)
+			assert.are.equal(30, triggers.t.conditions[1].parameters.seconds)
+			assert.are.equal(5, triggers.t.conditions[1].parameters.interval)
 		end)
 
 		it("resolves wrapped thresholds on the trigger's condition", function()
 			withDifficulty(HARD)
 			local triggers = {
 				t = {
-					condition = { count = { difficulties = { Easy = 2, Hard = 6 } }, atMost = 10 },
+					conditions = { { count = { difficulties = { Easy = 2, Hard = 6 } }, atMost = 10 } },
 					settings = {},
 				},
 			}
 
 			difficulty.ResolveTriggers(triggers)
 
-			assert.are.equal(6, triggers.t.condition.count)
-			assert.are.equal(10, triggers.t.condition.atMost)
+			assert.are.equal(6, triggers.t.conditions[1].count)
+			assert.are.equal(10, triggers.t.conditions[1].atMost)
 		end)
 
 		it("converts the settings difficulties names into difficulty values in place", function()
 			local triggers = {
-				t = { settings = { difficulties = { "Easy", "Hard" } }, condition = {} },
+				t = { settings = { difficulties = { "Easy", "Hard" } }, conditions = {} },
 			}
 
 			difficulty.ResolveTriggers(triggers)
@@ -157,7 +159,7 @@ describe("mission_api.difficulty", function()
 
 		it("leaves an empty difficulties setting empty", function()
 			local triggers = {
-				t = { settings = { difficulties = {} }, condition = {} },
+				t = { settings = { difficulties = {} }, conditions = {} },
 			}
 
 			difficulty.ResolveTriggers(triggers)
@@ -166,9 +168,9 @@ describe("mission_api.difficulty", function()
 		end)
 
 		it("tolerates conditions without parameters", function()
-			local triggers = { t = { settings = {}, condition = {} } }
+			local triggers = { t = { settings = {}, conditions = { {} } } }
 			difficulty.ResolveTriggers(triggers)
-			assert.are.same({ t = { settings = {}, condition = {} } }, triggers)
+			assert.are.same({ t = { settings = {}, conditions = { {} } } }, triggers)
 		end)
 	end)
 
@@ -214,25 +216,25 @@ describe("mission_api.difficulty", function()
 		it("copies a wrapped count onto the objective's condition record and target", function()
 			withDifficulty(HARD)
 			GG["MissionAPI"].ObjectiveTriggers.o = "__objective_o"
-			GG["MissionAPI"].Triggers.__objective_o = { settings = {}, condition = {} }
+			GG["MissionAPI"].Triggers.__objective_o = { settings = {}, conditions = { {} } }
 			local objectives = { o = { type = 1, count = { difficulties = { Easy = 2, Hard = 4 } } } }
 
 			difficulty.ResolveObjectives(objectives)
 
 			assert.are.equal(4, objectives.o.count)
 			assert.are.equal(4, objectives.o.target)
-			assert.are.equal(4, GG["MissionAPI"].Triggers.__objective_o.condition.count)
+			assert.are.equal(4, GG["MissionAPI"].Triggers.__objective_o.conditions[1].count)
 		end)
 
 		it("copies wrapped metric bounds onto the condition record", function()
 			withDifficulty(EASY)
 			GG["MissionAPI"].ObjectiveTriggers.o = "__objective_o"
-			GG["MissionAPI"].Triggers.__objective_o = { settings = {}, condition = {} }
+			GG["MissionAPI"].Triggers.__objective_o = { settings = {}, conditions = { {} } }
 			local objectives = { o = { type = 1, atLeast = { difficulties = { Easy = 500, Hard = 2000 } } } }
 
 			difficulty.ResolveObjectives(objectives)
 
-			local record = GG["MissionAPI"].Triggers.__objective_o.condition
+			local record = GG["MissionAPI"].Triggers.__objective_o.conditions[1]
 			assert.are.equal(500, record.atLeast)
 			assert.is_nil(record.atMost)
 			assert.are.equal(500, objectives.o.target)

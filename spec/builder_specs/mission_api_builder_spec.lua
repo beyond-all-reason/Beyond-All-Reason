@@ -69,7 +69,7 @@ describe("MissionApiBuilder", function()
 			assert.are.equal(3, api.Objectives.obj1.amount)
 			assert.are.same({ "obj1" }, api.Stages.stage1.objectives)
 			assert.are.equal("stage1", api.CurrentStageID)
-			assert.are.equal("MissionStarted", api.Triggers.trig1.condition.type)
+			assert.are.equal("MissionStarted", api.Triggers.trig1.conditions[1].type)
 			assert.are.equal("Victory", api.Actions.act1.type)
 		end)
 
