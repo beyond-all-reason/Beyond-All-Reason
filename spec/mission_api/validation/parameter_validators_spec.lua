@@ -52,6 +52,26 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
+	describe("MessageType", function()
+		it("rejects a name that is not a message type", function()
+			local result = V.validateAction({
+				type = V.actionTypes.SendMessage,
+				parameters = { messageKey = "mission.intro", messageType = "Shout" },
+			})
+
+			V.assertMessage(result, "Invalid messageType: Shout. Action: a, Parameter: messageType")
+		end)
+
+		it("accepts a message type name", function()
+			local result = V.validateAction({
+				type = V.actionTypes.SendMessage,
+				parameters = { messageKey = "mission.intro", messageType = "Notification" },
+			})
+
+			V.assertValid(result)
+		end)
+	end)
+
 	describe("Number", function()
 		it("rejects the wrong type", function()
 			local result = V.validateTrigger(V.trigger(V.conditionTypes.TimeElapsed, { seconds = "bad" }))
@@ -67,7 +87,7 @@ describe("mission_api.validation.parameter_validators", function()
 		it("rejects the wrong type", function()
 			local result = V.validateAction({
 				type = V.actionTypes.PlaySound,
-				parameters = { soundfile = "x", enqueue = "bad" },
+				parameters = { soundFile = "x", enqueue = "bad" },
 			})
 
 			V.assertMessage(
@@ -90,13 +110,12 @@ describe("mission_api.validation.parameter_validators", function()
 
 	describe("Quantity", function()
 		it("rejects a negative number", function()
-			local result = V.validateTrigger(V.trigger(V.conditionTypes.UnitsOwned, {
-				teamName = "player",
-				quantity = -1,
-				unitDefName = "armwar",
-			}))
+			local result = V.validateAction({
+				type = V.actionTypes.AddCountdown,
+				parameters = { countdownID = "c", seconds = -1 },
+			})
 
-			V.assertMessage(result, "Quantity must be >= 0, got -1. Trigger: t, Parameter: quantity")
+			V.assertMessage(result, "Quantity must be >= 0, got -1. Action: a, Parameter: seconds")
 		end)
 	end)
 
@@ -323,6 +342,71 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
+	describe("UnitDefCounts", function()
+		-- DefineSquad takes a team that an AI runs.
+		before_each(function()
+			V.env.Spring.GetAIInfo = function(teamID)
+				return 0, "AI", 0
+			end
+		end)
+
+		local function validateComposition(composition)
+			return V.validateAction({
+				type = V.actionTypes.DefineSquad,
+				parameters = {
+					squadName = "raiders",
+					teamName = "player",
+					position = { x = 0, z = 0 },
+					gatherRange = 600,
+					composition = composition,
+				},
+			})
+		end
+
+		it("rejects an empty table", function()
+			V.assertMessage(validateComposition({}), "unitDefCounts table is empty. Action: a, Parameter: composition")
+		end)
+
+		it("rejects a unit def that does not exist", function()
+			V.assertMessage(
+				validateComposition({ noSuch = 2 }),
+				"Invalid unitDefName: noSuch. Action: a, Parameter: composition[noSuch]"
+			)
+		end)
+
+		it("rejects a count that is not a whole number above zero", function()
+			V.assertMessage(
+				validateComposition({ armwar = 0 }),
+				"PositiveInteger must be a whole number > 0, got 0. Action: a, Parameter: composition[armwar]"
+			)
+		end)
+
+		it("accepts unit def names with their counts", function()
+			V.assertValid(validateComposition({ armwar = 3 }))
+		end)
+	end)
+
+	describe("SquadTask", function()
+		local function validateTask(task)
+			return V.validateAction({
+				type = V.actionTypes.SetSquadTask,
+				parameters = { squadName = "raiders", task = task, position = { x = 0, z = 0 } },
+			})
+		end
+
+		it("rejects a task the campaign AI's squads do not have", function()
+			V.assertMessage(validateTask("PATROL"), "Invalid task: PATROL. Action: a, Parameter: task")
+		end)
+
+		it("rejects a task of the AI that missions do not get", function()
+			V.assertMessage(validateTask("ATTACK"), "Invalid task: ATTACK. Action: a, Parameter: task")
+		end)
+
+		it("accepts a task by its name", function()
+			V.assertNoMessageContaining(validateTask("DEFEND"), "Parameter: task")
+		end)
+	end)
+
 	describe("FeatureDefName", function()
 		it("rejects the wrong type", function()
 			local result = V.validateAction({
@@ -483,23 +567,23 @@ describe("mission_api.validation.parameter_validators", function()
 
 	describe("SoundFile", function()
 		it("rejects the wrong type", function()
-			local result = V.validateAction({ type = V.actionTypes.PlaySound, parameters = { soundfile = 123 } })
+			local result = V.validateAction({ type = V.actionTypes.PlaySound, parameters = { soundFile = 123 } })
 
 			V.assertMessage(
 				result,
-				"Unexpected parameter type, expected string, got number. Action: a, Parameter: soundfile"
+				"Unexpected parameter type, expected string, got number. Action: a, Parameter: soundFile"
 			)
 		end)
 
 		it("rejects a file that does not exist", function()
 			local result = V.validateAction({
 				type = V.actionTypes.PlaySound,
-				parameters = { soundfile = "nonexistent/file.wav" },
+				parameters = { soundFile = "nonexistent/file.wav" },
 			})
 
 			V.assertMessage(
 				result,
-				"Invalid soundfile: nonexistent/file.wav. File does not exist. Action: a, Parameter: soundfile"
+				"Invalid soundfile: nonexistent/file.wav. File does not exist. Action: a, Parameter: soundFile"
 			)
 		end)
 
@@ -514,14 +598,14 @@ describe("mission_api.validation.parameter_validators", function()
 			end
 
 			local result =
-				V.validateAction({ type = V.actionTypes.PlaySound, parameters = { soundfile = "dummy.wav" } })
+				V.validateAction({ type = V.actionTypes.PlaySound, parameters = { soundFile = "dummy.wav" } })
 
 			V.env.VFS.FileExists = originalFileExists
 			V.env.ReadWAV = originalReadWAV
 
 			V.assertMessage(
 				result,
-				"Invalid soundfile: dummy.wav. File is not a RIFF .wav file. Action: a, Parameter: soundfile"
+				"Invalid soundfile: dummy.wav. File is not a RIFF .wav file. Action: a, Parameter: soundFile"
 			)
 		end)
 	end)
@@ -556,6 +640,54 @@ describe("mission_api.validation.parameter_validators", function()
 			V.env.VFS.FileExists = originalFileExists
 
 			V.assertNoMessageContaining(result, "Parameter: texture")
+		end)
+	end)
+
+	describe("ImageFile", function()
+		--- No action takes an image, so the objective's image field carries the type.
+		local function validateImage(image)
+			return V.validate(V.mission():WithObjective("o", { textKey = "ok", image = image }))
+		end
+
+		it("rejects the wrong type", function()
+			V.assertMessage(
+				validateImage(5),
+				"Unexpected parameter type, expected string, got number. Objective: o, Field: image"
+			)
+		end)
+
+		it("rejects a file that is not an image", function()
+			V.assertMessage(
+				validateImage("videos/intro.mp4"),
+				"Invalid imageFile: videos/intro.mp4. Expected a file of type: png, jpg, jpeg, tga, dds. Objective: o, Field: image"
+			)
+		end)
+
+		it("rejects a path with no extension", function()
+			V.assertMessage(
+				validateImage("maps/v1.2/base"),
+				"Invalid imageFile: maps/v1.2/base. Expected a file of type: png, jpg, jpeg, tga, dds. Objective: o, Field: image"
+			)
+		end)
+
+		it("rejects a file that does not exist", function()
+			V.assertMessage(
+				validateImage("luaui/images/missing.png"),
+				"Invalid imageFile: luaui/images/missing.png. File does not exist. Objective: o, Field: image"
+			)
+		end)
+
+		it("accepts an existing image whatever the case of its extension", function()
+			local originalFileExists = V.env.VFS.FileExists
+			V.env.VFS.FileExists = function(path)
+				return path == "luaui/images/Base.PNG"
+			end
+
+			local result = validateImage("luaui/images/Base.PNG")
+
+			V.env.VFS.FileExists = originalFileExists
+
+			V.assertValid(result)
 		end)
 	end)
 
@@ -665,8 +797,8 @@ describe("mission_api.validation.parameter_validators", function()
 	describe("Area", function()
 		it("rejects the wrong type", function()
 			V.assertMessage(
-				validateArea("bad"),
-				"Unexpected parameter type, expected table, got string. Trigger: t, Parameter: area"
+				validateArea(5),
+				"Unexpected parameter type, expected table, got number. Trigger: t, Parameter: area"
 			)
 		end)
 
@@ -830,6 +962,47 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
+	describe("AiTeamName", function()
+		local function validateAiTeamName(teamName)
+			return V.validateAction({ type = V.actionTypes.ActivateAI, parameters = { teamName = teamName } })
+		end
+
+		before_each(function()
+			V.missionAPI().Teams =
+				{ rebels = 0, [0] = "rebels", loyalists = 1, [1] = "loyalists", raptors = 2, [2] = "raptors" }
+			V.env.Spring.GetAIInfo = function(teamID)
+				if teamID > 0 then
+					return teamID, "AI", 0
+				end
+			end
+			V.env.Spring.GetTeamLuaAI = function(teamID)
+				return teamID == 2 and "RaptorsAI" or nil
+			end
+		end)
+
+		it("accepts a team that a skirmish AI runs", function()
+			V.assertNoMessageContaining(validateAiTeamName("loyalists"), "Parameter:")
+		end)
+
+		it("rejects a team without an AI", function()
+			V.assertMessage(
+				validateAiTeamName("rebels"),
+				"Team is not run by a skirmish AI: rebels. Action: a, Parameter: teamName"
+			)
+		end)
+
+		it("rejects a team that a Lua AI runs", function()
+			V.assertMessage(
+				validateAiTeamName("raptors"),
+				"Team is not run by a skirmish AI: raptors. Action: a, Parameter: teamName"
+			)
+		end)
+
+		it("rejects an unknown team name", function()
+			V.assertMessage(validateAiTeamName("nobody"), "Invalid teamName: nobody. Action: a, Parameter: teamName")
+		end)
+	end)
+
 	describe("Gaia's team", function()
 		it("is a team name a loadout entry can use", function()
 			V.missionAPI().Teams = { rebels = 0, [0] = "rebels", gaia = 1, [1] = "gaia" }
@@ -843,8 +1016,9 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
-	describe("VariableValue", function()
+	describe("VariableType", function()
 		local function validateValue(value)
+			V.missionAPI().Variables = { k = value }
 			return V.validateAction({ type = V.actionTypes.WriteVariable, parameters = { key = "k", value = value } })
 		end
 
@@ -986,7 +1160,14 @@ describe("mission_api.validation.parameter_validators", function()
 			V.env.CMD[name] = i
 			V.env.CMD[i] = name
 		end
-		V.env.GameCMD = { AREA_ATTACK_GROUND = 100, [100] = "AREA_ATTACK_GROUND" }
+		V.env.GameCMD = {
+			AREA_ATTACK_GROUND = 100,
+			[100] = "AREA_ATTACK_GROUND",
+			SMART_TOGGLE = 101,
+			[101] = "SMART_TOGGLE",
+			USER_FIRESTATE = 102,
+			[102] = "USER_FIRESTATE",
+		}
 	end)
 
 	after_each(function()
@@ -1172,13 +1353,49 @@ describe("mission_api.validation.parameter_validators", function()
 			for index = 1, 6 do
 				V.assertMessage(
 					result,
-					"Parameter must be 0 (off) or 1 (on), as a number or {0} / {1}. Action: a, Parameter: orders["
-						.. index
-						.. "][2]"
+					"Parameter must be one of: OFF (0), ON (1). Action: a, Parameter: orders[" .. index .. "][2]"
 				)
 			end
 		end)
 	end
+
+	it("accepts each value of a state command, engine or game", function()
+		local orders = {}
+		for moveState = 0, 2 do
+			orders[#orders + 1] = { V.env.CMD.MOVE_STATE, { moveState } }
+		end
+		for fireState = 0, 3 do
+			orders[#orders + 1] = { V.env.CMD.FIRE_STATE, fireState }
+		end
+		for trajectory = 0, 2 do
+			orders[#orders + 1] = { V.env.GameCMD.SMART_TOGGLE, { trajectory } }
+		end
+		for userFireState = 0, 4 do
+			orders[#orders + 1] = { V.env.GameCMD.USER_FIRESTATE, { userFireState } }
+		end
+
+		V.assertNoMessageContaining(validateOrders(orders), "Parameter: orders")
+	end)
+
+	it("rejects a value a state command does not take", function()
+		local result = validateOrders({
+			{ V.env.CMD.MOVE_STATE, { 3 } },
+			{ V.env.CMD.FIRE_STATE, -1 },
+			{ V.env.GameCMD.SMART_TOGGLE, { 3 } },
+			{ V.env.GameCMD.USER_FIRESTATE, { 5 } },
+		})
+
+		local function message(states, index)
+			return "Parameter must be one of: " .. states .. ". Action: a, Parameter: orders[" .. index .. "][2]"
+		end
+		V.assertMessage(result, message("HOLD_POSITION (0), MANEUVER (1), ROAM (2)", 1))
+		V.assertMessage(result, message("HOLD_FIRE (0), RETURN_FIRE (1), FIRE_AT_WILL (2), FIRE_AT_NEUTRAL (3)", 2))
+		V.assertMessage(result, message("LOW (0), HIGH (1), AUTO (2)", 3))
+		V.assertMessage(
+			result,
+			message("HOLD_FIRE (0), DEFEND (1), RETURN_FIRE (2), FIRE_AT_WILL (3), FIRE_AT_ALL (4)", 4)
+		)
+	end)
 
 	it("rejects AREA_ATTACK without a radius", function()
 		V.assertMessage(
@@ -1189,7 +1406,9 @@ describe("mission_api.validation.parameter_validators", function()
 
 	--- Validates the command parameter of a Command-typed trigger.
 	local function validateCommand(command)
-		return V.validateTrigger(V.trigger(V.conditionTypes.UnitOrdered, { command = command, unitName = "x" }))
+		return V.validateTrigger(
+			V.trigger(V.conditionTypes.UnitOrdered, { command = command, includeUnit = { unitName = "x" } })
+		)
 	end
 
 	describe("Command", function()

@@ -46007,6 +46007,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "bitmaps/groundfx/scavbossfirezone.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "file": "bitmaps/loadpictures/armada.jpg",
     "license": "LicenseRef-BAR-CLA-1.0",
     "contributor": "Rubus",
@@ -51675,6 +51682,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "icons/inverted/scavengerbossv5.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "contributor": "icexuick",
     "date": "2026-05-27T20:11:57Z",
     "file": "icons/inverted/scavnanotc_t1.png",
@@ -53061,6 +53075,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/scavengerbossv5.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
   },
   {
     "contributor": "icexuick",
@@ -76155,6 +76176,22 @@
     "status": "awaiting_license"
   },
   {
+    "file": "objects3d/Units/scavboss/scavengerbossv5.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Tharsis",
+    "pr": 9493,
+    "date": "2026-12-02",
+    "submitted_by": "Egzothicki"
+  },
+  {
+    "file": "objects3d/Units/scavboss/scavengerbossv5_dead.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Tharsis",
+    "pr": 9493,
+    "date": "2026-12-02",
+    "submitted_by": "Egzothicki"
+  },
+  {
     "contributor": "Cremuss",
     "date": "2026-11-07T13:11:19Z",
     "file": "objects3d/Units/scavbuildings/armannit3.s3o",
@@ -90840,6 +90877,20 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/scavengerbossv4.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
+    "file": "unitpics/scavengerbossv5.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "contributor": "Kaiser",
     "date": "2026-09-01T19:51:52Z",
     "file": "unitpics/scavengers/armaak.dds",
@@ -96664,6 +96715,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/scavengers/scavengerbossv5.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-09-01T20:03:33Z",
     "file": "unitpics/scavengers/scavengerdroppod.dds",
@@ -98191,6 +98249,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "unittextures/decals/armsonar_4_4_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
     "contributor": "Beherith",
     "date": "2026-06-16T17:55:36Z",
     "file": "unittextures/decals/armsonar_aoplane.dds",
@@ -98277,6 +98342,21 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "unittextures/decals/armwar_10.5_10.5_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10230,
+    "date": "2026-11-25",
+    "submitted_by": "efrec"
+  },
+  {
+    "file": "unittextures/decals/armwar_8_8_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
   },
   {
     "contributor": "Beherith",
@@ -98755,6 +98835,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "unittextures/decals/corsonar_4_4_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
     "contributor": "Beherith",
     "date": "2026-06-16T17:55:36Z",
     "file": "unittextures/decals/corsonar_aoplane.dds",
@@ -98972,6 +99059,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unittextures/decals/legamphlab_11_11_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
     "contributor": "Protar",
     "date": "2026-09-01T20:21:28Z",
     "file": "unittextures/decals/legamstor_aoplane.dds",
@@ -98981,6 +99075,20 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unittextures/decals/leganavalfusion_11_11_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
+    "file": "unittextures/decals/leganavalmex_7_7_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
     "contributor": "Protar",
     "date": "2026-09-01T20:21:28Z",
     "file": "unittextures/decals/legap_aoplane.dds",
@@ -98988,6 +99096,13 @@
     "pr": "4001",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "unittextures/decals/legapopupdef_5_5_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
   },
   {
     "contributor": "ZephyrSkies",
@@ -99102,6 +99217,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unittextures/decals/leggant_15_15_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
     "contributor": "Protar",
     "date": "2026-09-01T20:21:28Z",
     "file": "unittextures/decals/leggatet3_aoplane.dds",
@@ -99143,6 +99265,13 @@
     "license": "CC-BY-SA-4.0",
     "pr": "4001",
     "source": "manual-audit"
+  },
+  {
+    "file": "unittextures/decals/legjuno_5_5_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
   },
   {
     "contributor": "Tharsis",
@@ -99359,6 +99488,20 @@
     "pr": "5030",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "unittextures/decals/leguwestore_6_6_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
+    "file": "unittextures/decals/leguwmstore_6_6_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
   },
   {
     "contributor": "Protar",
@@ -103940,6 +104083,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unittextures/decals_features/legamphlab_dead_11_11_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
     "contributor": "ZephyrSkies",
     "date": "2026-11-07T13:11:18Z",
     "file": "unittextures/decals_features/legamphtank_dead_4_4_aoplane.dds",
@@ -103957,6 +104107,20 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unittextures/decals_features/leganavalfusion_dead_11_11_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
+    "file": "unittextures/decals_features/leganavalmex_dead_7_7_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
     "contributor": "Protar",
     "date": "2026-09-07T15:04:01Z",
     "file": "unittextures/decals_features/legap_dead_8_8_aoplane.dds",
@@ -103964,6 +104128,13 @@
     "pr": "5030",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "unittextures/decals_features/legapopupdef_dead_5_5_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
   },
   {
     "contributor": "ZephyrSkies",
@@ -104274,6 +104445,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unittextures/decals_features/leggant_dead_15_15_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
     "contributor": "Protar",
     "date": "2026-09-01T20:25:05Z",
     "file": "unittextures/decals_features/leggat_dead_5_5_aoplane.dds",
@@ -104395,6 +104573,13 @@
     "pr": "5030",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "unittextures/decals_features/legjuno_dead_5_5_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
   },
   {
     "contributor": "Tharsis",
@@ -104766,6 +104951,20 @@
     "license": "CC-BY-SA-4.0",
     "pr": "5030",
     "source": "manual-audit"
+  },
+  {
+    "file": "unittextures/decals_features/leguwestore_dead_6_6_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
+  },
+  {
+    "file": "unittextures/decals_features/leguwmstore_dead_6_6_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Beherith",
+    "pr": 10166,
+    "date": "2026-11-20"
   },
   {
     "contributor": "ZephyrSkies",

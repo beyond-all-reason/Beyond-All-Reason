@@ -114,6 +114,7 @@ local sp = {
 	ShareResources = Spring.ShareResources,
 	GetTeamUnitCount = Spring.GetTeamUnitCount,
 	GetTeamResources = Spring.GetTeamResources,
+	GetTeamRealResources = BAR.Utilities.GetTeamRealResources,
 	SendCommands = Spring.SendCommands,
 	GetMouseState = spGetMouseState,
 	GetAIInfo = Spring.GetAIInfo,
@@ -4781,7 +4782,7 @@ function CheckPlayersChange()
 end
 
 function GetNeed(resType, teamID)
-	local current, _, pull, income = sp.GetTeamResources(teamID, resType)
+	local current, _, pull, income = sp.GetTeamRealResources(teamID, resType)
 	if current == nil then
 		return false
 	end
@@ -4986,6 +4987,13 @@ function updateWidgetScale()
 	widgetRight = vsx - bgpadding
 	widgetPosY = bgpadding
 	widgetTop = widgetPosY + widgetHeight + bgpadding
+end
+
+-- (the rows of a crowded list shrink by the interface scale: SortList)
+function widget:SettingChanged(key)
+	if key == "ui_scale" then
+		SortList()
+	end
 end
 
 function widget:ViewResize()

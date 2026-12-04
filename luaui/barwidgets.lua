@@ -36,7 +36,7 @@ local memoryGuard
 -- Avoid deep copies and cycles.
 local function copyTable(source)
 	local copy = {}
-	for k, v in pairs(source) do
+	for k, v in pairs(source or {}) do
 		copy[k] = v
 	end
 	return copy
@@ -115,6 +115,7 @@ local allowunitcontrolwidgets = Spring.GetModOptions().allowunitcontrolwidgets
 local isHeadless = Platform.isHeadless or false
 
 local SandboxedSystem = {}
+local callUserFunction ---@type function
 local SANDBOXED_ERROR_UNIT_CONTROL = "User 'unit control' widgets disallowed on this game"
 local SANDBOXED_ERROR_USER_WIDGETS = "User widgets cannot control other widgets or execute remote code"
 
@@ -136,6 +137,28 @@ end
 if spIsReplay() or spGetSpectatingState() then
 	allowuserwidgets = true
 	allowunitcontrolwidgets = true
+end
+
+-- A config value LuaUI changes is announced to the widgets (widget:SettingChanged): the setters note the
+-- keys whose stored value they changed, widgetHandler:Update hands them out. Replaced on the shared Spring
+-- table, before any widget loads and keeps its own copy of a setter.
+local pendingSettings = {} -- key -> true
+local hasPendingSettings = false
+do
+	local spGetConfigString = Spring.GetConfigString
+	local function announcing(set)
+		return function(key, value, useOverlay)
+			local before = spGetConfigString(key, "")
+			set(key, value, useOverlay)
+			if spGetConfigString(key, "") ~= before then
+				pendingSettings[key] = true
+				hasPendingSettings = true
+			end
+		end
+	end
+	Spring.SetConfigInt = announcing(Spring.SetConfigInt)
+	Spring.SetConfigFloat = announcing(Spring.SetConfigFloat)
+	Spring.SetConfigString = announcing(Spring.SetConfigString)
 end
 
 -- Convenience copies for protected member access.
@@ -312,6 +335,7 @@ local callInLists = {
 	"GameProgress",
 	"CommandsChanged",
 	"LanguageChanged",
+	"SettingChanged",
 	"UnitBlocked",
 	"BuildOptionsChanged",
 	"VisibleUnitAdded",
@@ -366,11 +390,14 @@ local callInLists = {
 	"LavaRenderState",
 	"ClearMapMarks",
 	"RecvSkirmishAIMessage",
+	"InterfaceEvent",
 
 	-- these use mouseOwner instead of lists
 	--  'MouseMove',
 	--  'MouseRelease',
 }
+
+local unlistedCallIns = { "MouseMove", "MouseRelease", "GetConfigData", "SetConfigData" }
 
 local headlessDisabledCallIns = {
 	FontsChanged = true,
@@ -411,6 +438,8 @@ do
 		widgetHandler[listname .. "List"] = {}
 	end
 end
+
+local engineCallIns = Script.GetCallInList()
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
@@ -505,6 +534,7 @@ end
 
 --------------------------------------------------------------------------------
 local unsortedWidgets ---@type table
+local unconfiguredOrders = {} ---@type table<string, true?>
 -- While Initialize inserts the startup widgets, each insert updates only the call-ins its widget has.
 local insertingStartupWidgets = false
 local springYield = Spring.Yield
@@ -620,6 +650,7 @@ local function isHiddenStateCommand(command)
 	end
 	command = stringLower(command)
 	return stringFind(command, "%f[%w_]save%f[^%w_]") ~= nil
+		or stringFind(command, "%f[%w_]savegame%f[^%w_]") ~= nil
 		or stringFind(command, "%f[%w_]luasave%f[^%w_]") ~= nil
 		or stringFind(command, "%f[%w_]dumpstate%f[^%w_]") ~= nil
 end
@@ -863,6 +894,8 @@ local function CreateSandboxedSystem()
 	sandboxedVfs.SubDirs = function(path, pattern, mode)
 		return vfsSubDirs(path, pattern, getUserReadMode(path, mode))
 	end
+	-- Mounts any archive while it runs a function.
+	sandboxedVfs.UseArchive = nil
 	-- This is the nilling trick again. A widget that sets its VFS nil can reach this function.
 	sandboxedVfs.Include = function(path, env, mode)
 		if type(env) ~= "table" then
@@ -938,7 +971,16 @@ local function CreateSandboxedSystem()
 	end
 
 	local sandboxedScript = copyTable(Script)
+	local scriptDelayByFrames = Script.DelayByFrames
 	local scriptLuaUI = Script.LuaUI
+	sandboxedScript.DelayByFrames = function(frames, func, ...)
+		if type(func) ~= "function" then
+			return scriptDelayByFrames(frames, func, ...)
+		end
+		return scriptDelayByFrames(frames, callUserFunction, func, ...)
+	end
+	sandboxedScript.GetGlobal = unavailableFunction
+	sandboxedScript.GetRegistry = unavailableFunction
 	sandboxedScript.LuaUI = setmetatable({}, {
 		__index = function(_, name)
 			if widgetHandler.globals[name] then
@@ -960,6 +1002,8 @@ local function CreateSandboxedSystem()
 
 	local sandboxedSpring = copyTable(Spring)
 	local spSetConfigString = Spring.SetConfigString
+	local spSetConfigInt = Spring.SetConfigInt
+	local spSetConfigFloat = Spring.SetConfigFloat
 	local spCreateDir = Spring.CreateDir
 	local spExtractModArchiveFile = Spring.ExtractModArchiveFile
 	function sandboxedSpring.CreateDir(path)
@@ -986,12 +1030,28 @@ local function CreateSandboxedSystem()
 			spSendCommands(allowed)
 		end
 	end
-	function sandboxedSpring.SetConfigString(key, value, useOverlay)
-		if type(key) == "string" and stringLower(key) == "keybindingfile" then
-			warnOnce(SANDBOXED_ERROR_USER_WIDGETS .. ": SetConfigString " .. key)
-			return
+	local sandboxConfigKeys = { keybindingfile = true, userwidgetmemorylimits = true }
+	local function refuseSandboxConfig(setterName, key)
+		if type(key) == "string" and sandboxConfigKeys[stringLower(key)] then
+			warnOnce(SANDBOXED_ERROR_USER_WIDGETS .. ": " .. setterName .. " " .. key)
+			return true
 		end
-		return spSetConfigString(key, value, useOverlay)
+		return false
+	end
+	function sandboxedSpring.SetConfigString(key, value, useOverlay)
+		if not refuseSandboxConfig("SetConfigString", key) then
+			return spSetConfigString(key, value, useOverlay)
+		end
+	end
+	function sandboxedSpring.SetConfigInt(key, value, useOverlay)
+		if not refuseSandboxConfig("SetConfigInt", key) then
+			return spSetConfigInt(key, value, useOverlay)
+		end
+	end
+	function sandboxedSpring.SetConfigFloat(key, value, useOverlay)
+		if not refuseSandboxConfig("SetConfigFloat", key) then
+			return spSetConfigFloat(key, value, useOverlay)
+		end
 	end
 	-- Would replace the archive on the next launch.
 	function sandboxedSpring.ExtractModArchiveFile(path)
@@ -1010,6 +1070,13 @@ local function CreateSandboxedSystem()
 	sandboxedSpring.Start = refuseEngineRestart
 	sandboxedSpring.Restart = refuseEngineRestart
 	sandboxedSpring.Reload = refuseEngineRestart
+	-- Would steer an AI that this player hosts, such as a mission's campaign AI.
+	function sandboxedSpring.SendSkirmishAIMessage()
+		warnOnce("User widgets cannot send messages to a skirmish AI")
+		return false
+	end
+	sandboxedSpring.GetModOptions = BAR.GetModOptionsCopy
+	local sandboxedGame
 	if not allowunitcontrolwidgets then
 		local function disabledOrder()
 			error(SANDBOXED_ERROR_UNIT_CONTROL, 2)
@@ -1019,6 +1086,10 @@ local function CreateSandboxedSystem()
 				sandboxedSpring[k] = disabledOrder
 			end
 		end
+		sandboxedGame = copyTable(Game)
+		sandboxedGame.Commands = copyTable(Game.Commands)
+		sandboxedGame.Commands.GiveInsertOrderToUnit = disabledOrder
+		sandboxedGame.Commands.ReissueOrder = disabledOrder
 	end
 	local sandboxedLibraries = {
 		table = sandboxedTable,
@@ -1027,6 +1098,7 @@ local function CreateSandboxedSystem()
 		os = sandboxedOs,
 		VFS = sandboxedVfs,
 		Spring = sandboxedSpring,
+		Game = sandboxedGame,
 		Script = sandboxedScript,
 		gl = sandboxedGl,
 		RmlUi = sandboxedRmlUi,
@@ -1053,12 +1125,15 @@ local function CreateSandboxedSystem()
 	SandboxedSystem.RmlUi = grantUserRmlUi() and RmlUi or nil
 end
 
+local releaseRefusedWidget ---@type function
+
 function widgetHandler:Initialize()
 	widgetHandler:CreateQueuedReorderFuncs()
 	widgetHandler:HookReorderSpecialFuncs()
 	self:LoadConfigData()
 	self:SetWindowsHideInterface(Spring.GetConfigInt("WindowsHideInterface", 0) == 1)
 	self:InitPause()
+	self:InitInterfaceEvents()
 
 	if self.allowUserWidgets == nil then
 		self.allowUserWidgets = true
@@ -1068,14 +1143,6 @@ function widgetHandler:Initialize()
 
 	unsortedWidgets = {}
 	CreateSandboxedSystem()
-
-	if self.allowUserWidgets and allowuserwidgets then
-		spEcho("LuaUI: Allowing User Widgets")
-		loadWidgetFiles(WIDGET_DIRNAME, vfsRaw)
-		loadWidgetFiles(RML_WIDGET_DIRNAME, vfsRaw)
-	else
-		spEcho("LuaUI: Disallowing User Widgets")
-	end
 
 	loadWidgetFiles(WIDGET_DIRNAME, vfsZip)
 	loadWidgetFiles(RML_WIDGET_DIRNAME, vfsZip)
@@ -1087,6 +1154,15 @@ function widgetHandler:Initialize()
 	end
 	for _, moduleWidgetDir in ipairs(ModuleHandler.RmlWidgetDirs(vfsZip)) do
 		loadWidgetFiles(moduleWidgetDir, vfsZip)
+	end
+
+	-- After the game's, so game widgets run their files against the real libraries and claim their names first.
+	if self.allowUserWidgets and allowuserwidgets then
+		spEcho("LuaUI: Allowing User Widgets")
+		loadWidgetFiles(WIDGET_DIRNAME, vfsRaw)
+		loadWidgetFiles(RML_WIDGET_DIRNAME, vfsRaw)
+	else
+		spEcho("LuaUI: Disallowing User Widgets")
 	end
 	restoreReplaced()
 
@@ -1138,6 +1214,7 @@ function widgetHandler:Initialize()
 			local ki = self.knownWidgets[name]
 			ki.active, ki.replacedBy = false, by
 			self.orderList[name] = 0
+			releaseRefusedWidget(self, w)
 			spEcho(string.format("Not loading widget %-18s  <%s>  (replaced by %s)", name, basename, by))
 		else
 			local source = self.knownWidgets[name].fromZip and "mod: " or "user:"
@@ -1297,6 +1374,8 @@ end
 
 -- Not a handler method. `fromZip` grants full System to anything with handler access.
 local newWidget ---@type function
+local forgetPausingWidget ---@type function
+local pauseOwners = {} ---@type table<string, table>
 
 -- User widgets can read its own environment and an env it builds. Everything else returns its own env.
 -- Weak values too: a widget's own entry points at itself, and Lua 5.1 keeps a weak key alive
@@ -1321,10 +1400,15 @@ local function getLocalName(level, index)
 	return name
 end
 
+local userWidgets = setmetatable({}, { __mode = "k" }) ---@type table<table, true>
 -- Prevent widgets rewriting their own fields, namely unit control flags.
 local loadedWidgets = setmetatable({}, { __mode = "k" }) ---@type table<table, boolean>
+local retiredWidgets = setmetatable({}, { __mode = "k" }) ---@type table<table, boolean>
 -- What each user widget's proxy hands out as customCommands, kept here so the widget cannot swap it.
 local userCustomCommands = setmetatable({}, { __mode = "k" }) ---@type table<table, table>
+-- Weak values. The proxy's closures hold references to the widget. In 5.1, this prevents collection.
+local widgetProxies = setmetatable({}, { __mode = "kv" }) ---@type table<table, table>
+local widgetActionProxies = setmetatable({}, { __mode = "kv" }) ---@type table<table, table>
 
 local function findPrivilegedCommand(list)
 	if type(list) ~= "table" then
@@ -1366,6 +1450,9 @@ local function moveUserCustomCommands(source, target)
 	end
 end
 
+-- Cannot be global. A user widget could register the name before the first locals-access load.
+local localsAccess
+
 function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 	local basename = Basename(filename)
 	local text = vfsLoadFile(
@@ -1396,6 +1483,7 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 		end
 		setfenv(chunk, widget)
 		local success, err = runWidgetChunk(chunk, widget, fromZip, basename)
+		releaseRefusedWidget(self, widget)
 		if not success then
 			return loadFailed(basename, err)
 		end
@@ -1417,9 +1505,11 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 	setfenv(chunk, widget)
 	local success, err = runWidgetChunk(chunk, widget, fromZip, basename)
 	if not success then
+		releaseRefusedWidget(self, widget)
 		return loadFailed(basename, err)
 	end
 	if err == false then
+		releaseRefusedWidget(self, widget)
 		return nil -- widget asked for a silent death
 	end
 
@@ -1427,11 +1517,19 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 		setmetatable(widget, localsAccess.generateLocalsAccessMetatable(getmetatable(widget)))
 	end
 
-	self:FinalizeWidget(widget, filename, basename)
+	if fromZip then
+		self:FinalizeWidget(widget, filename, basename)
+	else
+		success, err = pcall(self.FinalizeWidget, self, widget, filename, basename)
+		if not success then
+			return loadFailed(basename, err)
+		end
+	end
 	local name = widget.whInfo.name
 
 	if zipOnly[name] and not fromZip then
 		spEcho("Ignoring user copy: " .. filename .. "  (the game provides " .. name .. ")")
+		releaseRefusedWidget(self, widget)
 		return nil
 	end
 
@@ -1442,21 +1540,41 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 		self.orderList[name] = 1 -- always load the widget selector
 	elseif hidden then
 		self.orderList[name] = 1 -- hidden widgets back other widgets, so they always load
+		zipOnly[name] = filename
+		zipOnlyFiles[(stringGsub(stringLower(filename), "\\", "/"))] = name
 	end
 
 	err = self:ValidateWidget(widget)
 	if err then
+		releaseRefusedWidget(self, widget)
 		return loadFailed(basename, err)
 	end
 
 	if widget.GetInfo == nil then
 		-- Do not keep widgets known but unregistered (active, no order entry)
+		releaseRefusedWidget(self, widget)
 		return loadFailed(basename, "no GetInfo() call")
 	end
 
 	local knownInfo = self.knownWidgets[name]
+
+	if knownInfo and knownInfo.fromZip and not fromZip and not reload then
+		for i = #unsortedWidgets, 1, -1 do
+			if unsortedWidgets[i].whInfo.name == name then
+				tableRemove(unsortedWidgets, i)
+			end
+		end
+		self:ForgetWidget(name)
+		knownInfo = nil
+		if unconfiguredOrders[name] then
+			self.orderList[name] = nil -- let the user copy's `enabled` set it
+		end
+		spEcho("Using user copy: " .. filename .. "  (in place of the game's " .. name .. ")")
+	end
+
 	if knownInfo and not reload then
 		if knownInfo.active then
+			releaseRefusedWidget(self, widget)
 			return loadFailed(basename, "duplicate name")
 		end
 	else
@@ -1503,6 +1621,9 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 		if widget.whInfo.enabled and (knownInfo.fromZip or self.allowUserWidgets) then
 			order = 12345
 		end
+		if fromZip then
+			unconfiguredOrders[name] = true
+		end
 	end
 
 	if order then
@@ -1510,6 +1631,7 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 	else
 		self.orderList[name] = 0
 		self.knownWidgets[name].active = false
+		releaseRefusedWidget(self, widget)
 		return nil
 	end
 
@@ -1529,7 +1651,15 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 	-- load the config data
 	local config = self.configData[name]
 	if widget.SetConfigData and config then
-		widget:SetConfigData(config)
+		if fromZip then
+			widget:SetConfigData(config)
+		else
+			success, err = pcall(widget.SetConfigData, widget, config)
+			if not success then
+				knownInfo.active = false
+				return loadFailed(basename, err)
+			end
+		end
 	end
 
 	-- It loaded, so whatever stopped it last time no longer is. What it raised stays in the
@@ -1642,6 +1772,7 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 	-- wrapped calls (closures)
 	widget.widgetHandler = {}
 	local wh = widget.widgetHandler
+	widgetProxies[widget] = wh
 	widget.canControlUnits = canControlUnits
 	local includeMode = fromZip and vfsZip or vfsRawFirst
 	widget.include = function(f)
@@ -1708,6 +1839,7 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 	end
 	if not fromZip then
 		widget.debug = { traceback = debugTraceback, getinfo = debugGetinfoSafe }
+		userWidgets[widget] = true
 		local customCommands = {}
 		userCustomCommands[widget] = customCommands
 		wh.customCommands = customCommands
@@ -1759,7 +1891,7 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 		end
 	end
 	wh.OwnText = function(_)
-		if self.textOwner then
+		if self.textOwner or retiredWidgets[widget] then
 			return false
 		end
 
@@ -1788,14 +1920,14 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 	end
 
 	wh.AddAction = function(_, cmd, func, data, types)
-		return self.actionHandler:AddAction(widget, cmd, func, data, types)
+		return self.actionHandler:AddAction(widget, cmd, func, data, types, not fromZip)
 	end
 	wh.RemoveAction = function(_, cmd, types)
 		return self.actionHandler:RemoveAction(widget, cmd, types)
 	end
 	wh.actionHandler = {
 		AddAction = function(_, _, cmd, func, data, types)
-			return self.actionHandler:AddAction(widget, cmd, func, data, types)
+			return self.actionHandler:AddAction(widget, cmd, func, data, types, not fromZip)
 		end,
 		RemoveAction = function(_, _, cmd, types)
 			return self.actionHandler:RemoveAction(widget, cmd, types)
@@ -1841,6 +1973,9 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 
 	-- Modal windows (see the "Modal windows" block further down)
 	wh.RegisterModalWindow = function(_, isOpen)
+		if retiredWidgets[widget] then
+			return false
+		end
 		return self:RegisterModalWindow(widget, isOpen)
 	end
 	wh.DeregisterModalWindow = function(_)
@@ -1876,25 +2011,49 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 	-- user widgets cannot hide other widgets or stop keybinds, nor release what a game widget asked for
 	if fromZip then
 		wh.HideInterface = function(_, reason, keep)
+			if retiredWidgets[widget] then
+				return false
+			end
 			return self:HideInterface(widget, reason, keep)
 		end
 		wh.ShowInterface = function(_, reason)
 			return self:ShowInterface(reason)
 		end
 		wh.LockKeyboard = function(_, reason, pass)
+			if retiredWidgets[widget] then
+				return false
+			end
 			return self:LockKeyboard(widget, reason, pass)
 		end
 		wh.UnlockKeyboard = function(_, reason)
 			return self:UnlockKeyboard(reason)
 		end
 	end
+	-- see widgetHandler:InterfaceEvent; only game widgets say them
+	wh.InterfaceEventsWanted = function(_)
+		return self:InterfaceEventsWanted()
+	end
+	if fromZip then
+		wh.InterfaceEvent = function(_, kind, id, detail)
+			return self:InterfaceEvent(kind, id, detail)
+		end
+	end
 	-- see widgetHandler:Pause
 	wh.Pause = function(_, source)
-		return self:Pause(source)
+		if retiredWidgets[widget] then
+			return false
+		end
+		local paused = self:Pause(source)
+		if paused then
+			pauseOwners[source] = widget
+		end
+		return paused
 	end
 	wh.Unpause = function(_, source)
 		return self:Unpause(source)
 	end
+
+	widgetActionProxies[widget] = wh.actionHandler
 
 	if not fromZip then
 		-- Warnings are not repeated to avoid clogging the infolog. Error logs are repeated on purpose.
@@ -2009,6 +2168,14 @@ function widgetHandler:ValidateWidget(widget)
 	if widget.GetTooltip and not widget.IsAbove then
 		return "Widget has GetTooltip() but not IsAbove()"
 	end
+	local info = widget.whInfo
+	if type(info.name) ~= "string" then
+		return "GetInfo() name is not a string"
+	elseif type(info.layer) ~= "number" or info.layer ~= info.layer then
+		return "GetInfo() layer is not a number"
+	elseif info.depends ~= nil and type(info.depends) ~= "table" then
+		return "GetInfo() depends is not a list"
+	end
 	return nil
 end
 
@@ -2089,6 +2256,41 @@ local function SafeWrapFuncUser(func, funcName)
 	return wrapper
 end
 
+local function finishUserFunction(widget, guarded, ok, ...)
+	local message
+	if guarded and memoryGuard.leave() then
+		message = memoryGuard.TRIP_ERROR
+	elseif ok then
+		return ...
+	else
+		message = tostring((...))
+	end
+	return widgetFailure(widget, "callback", message)
+end
+
+-- The engine calls DelayByFrames functions outside the handler's call-in wrappers, so a user one runs like a call-in:
+-- under the memory guard, and an error removes its widget. One in an environment no user widget made never runs.
+callUserFunction = function(func, ...)
+	local env = getfenv(func)
+	local widget = ownedEnvs[env]
+	if widget == nil then
+		if env == _G then
+			return func(...)
+		end
+		warnOnce("A user function was not run because no user widget made its environment")
+		return
+	elseif not userWidgets[widget] then
+		return func(...)
+	elseif not table.getKeyOf(widgetHandler.widgets, widget) then
+		return
+	end
+	local guarded = memoryGuard ~= nil and memoryGuard.isUser(widget)
+	if guarded then
+		memoryGuard.enter(widget)
+	end
+	return finishUserFunction(widget, guarded, pcall(func, ...))
+end
+
 local function SafeWrapFunc(func, funcName)
 	if not SAFEDRAW then
 		return SafeWrapFuncNoGL(func, funcName)
@@ -2122,6 +2324,14 @@ local function SafeWrapWidget(widget)
 
 	if widget.Initialize then
 		widget.Initialize = wrap(widget.Initialize, "Initialize")
+	end
+
+	if userWidgets[widget] then
+		for _, funcName in ipairs(unlistedCallIns) do
+			if widget[funcName] then
+				widget[funcName] = wrap(widget[funcName], funcName)
+			end
+		end
 	end
 end
 
@@ -2270,8 +2480,12 @@ function widgetHandler:InsertWidgetRaw(widget)
 		spEcho("Blocked loading: a widget that was not loaded from a file")
 		return
 	end
-	if self:FindWidget(widget.whInfo.name) then
+	local running = self:FindWidget(widget.whInfo.name)
+	if running then
 		spEcho("Blocked loading: " .. widget.whInfo.name .. "  (already running)")
+		if running ~= widget then
+			releaseRefusedWidget(self, widget)
+		end
 		return
 	end
 	if not platformCheck(widget.whInfo.depends) then
@@ -2281,6 +2495,7 @@ function widgetHandler:InsertWidgetRaw(widget)
 		end
 		spEcho("Missing capabilities:  " .. name .. ". Disabling.")
 		self:RecordError(widget.whInfo.basename, nil, "missing capabilities", true)
+		releaseRefusedWidget(self, widget)
 		return
 	end
 	-- Gracefully ignore/reload good control widgets advertising themselves as such, if user 'unit control' widgets disabled.
@@ -2298,6 +2513,7 @@ function widgetHandler:InsertWidgetRaw(widget)
 				true
 			)
 		end
+		releaseRefusedWidget(self, widget)
 		return
 	end
 
@@ -2333,6 +2549,61 @@ function widgetHandler:InsertWidgetRaw(widget)
 	end
 end
 
+local function forgetWidgetRegistrations(handler, widget)
+	handler:ForgetWidgetState(widget)
+	forgetPausingWidget(handler, widget)
+	handler:RemoveWidgetGlobals(widget)
+	handler.actionHandler:RemoveWidgetActions(widget)
+end
+
+local retiredProxyNames = setmetatable({}, { __mode = "k" }) ---@type table<table, string|false>
+local RetiredProxyMeta = {
+	__index = function(proxy, key)
+		local name = retiredProxyNames[proxy]
+		if name then
+			retiredProxyNames[proxy] = false
+			spLog(
+				"barwidgets.lua",
+				LOG.WARNING,
+				name .. " is not running, so widgetHandler." .. tostring(key) .. " does nothing"
+			)
+		end
+		return unavailableFunction
+	end,
+}
+
+-- Keeps the widget from being reinserted through some cleverness.
+-- Empties the proxy so closures that survive cleanup cannot use it.
+local function retireProxy(widget)
+	loadedWidgets[widget] = nil
+	retiredWidgets[widget] = true
+	local wh = widgetProxies[widget]
+	if not wh then
+		return
+	end
+	local info = rawget(widget, "whInfo")
+	local name = tostring(info and info.name or "A widget")
+	local actions = widgetActionProxies[widget]
+	local customCommands = rawget(wh, "customCommands")
+	for key in pairs(wh) do
+		wh[key] = nil
+	end
+	if customCommands then
+		rawset(wh, "customCommands", {})
+	end
+	if actions then
+		for key in pairs(actions) do
+			actions[key] = nil
+		end
+		pcall(setmetatable, actions, RetiredProxyMeta)
+		retiredProxyNames[actions] = name
+		rawset(wh, "actionHandler", actions)
+	end
+	pcall(setmetatable, wh, RetiredProxyMeta)
+	retiredProxyNames[wh] = name
+	rawset(widget, "widgetHandler", wh) -- takes back the real handler if LoadWidget granted it
+end
+
 function widgetHandler:RemoveWidgetRaw(widget)
 	if widget == nil or widget.whInfo == nil then
 		return
@@ -2353,14 +2624,21 @@ function widgetHandler:RemoveWidgetRaw(widget)
 		end
 	end
 	ArrayRemove(self.widgets, widget)
-	self:ForgetWidgetState(widget)
-	self:RemoveWidgetGlobals(widget)
-	self.actionHandler:RemoveWidgetActions(widget)
+	forgetWidgetRegistrations(self, widget)
 	for _, listname in ipairs(callInLists) do
 		ArrayRemove(self[listname .. "List"], widget)
 	end
+	retireProxy(widget)
 	self:UpdateCallIns()
 	self.widgetsRevision = self.widgetsRevision + 1
+end
+
+releaseRefusedWidget = function(handler, widget)
+	forgetWidgetRegistrations(handler, widget)
+	if memoryGuard then
+		memoryGuard.release(widget)
+	end
+	retireProxy(widget)
 end
 
 --------------------------------------------------------------------------------
@@ -2405,6 +2683,10 @@ function widgetHandler:UpdateCallIn(name)
 end
 
 function widgetHandler:UpdateWidgetCallInRaw(name, w)
+	-- The queue can run this after its widget is removed or refused.
+	if not table.getKeyOf(self.widgets, w) then
+		return
+	end
 	local listName = name .. "List"
 	local ciList = self[listName]
 	if ciList then
@@ -2620,8 +2902,20 @@ end
 --
 
 function widgetHandler:RegisterGlobal(owner, name, value)
-	if name == nil or _G[name] or self.globals[name] or CallInsMap[name] then
+	local registeredBy = self.globals[name] ---@as Widget
+	-- Gadgets call these through Script.LuaUI expecting the game-widget globals.
+	-- We take them away from the user's registrations, as a matter of course:
+	local takeFromUser = registeredBy ~= nil and userWidgets[registeredBy] ~= nil and userWidgets[owner] == nil
+	if
+		name == nil
+		or ((_G[name] or registeredBy) and not takeFromUser)
+		or CallInsMap[name]
+		or (userWidgets[owner] ~= nil and engineCallIns[name])
+	then
 		return false
+	end
+	if takeFromUser then
+		spLog("barwidgets.lua", LOG.WARNING, "A custom global " .. tostring(name) .. " was replaced by a game widget")
 	end
 	_G[name] = value
 	self.globals[name] = owner
@@ -2747,8 +3041,8 @@ end
 --      widgetHandler:HideInterface("cutscene")             -- keeps the menu buttons
 --      widgetHandler:HideInterface("cutscene", {"Chat"})   -- keeps chat as well
 --      widgetHandler:ShowInterface("cutscene")
---  The menu buttons stay through every hide, so the player always has the quit dialog,
---  and a drag a now-hidden widget had going is dropped, so its release acts on nothing.
+--  The menu buttons (and the GUI Shader, which draws their dialog) stay through every hide,
+--  so the player always has the quit dialog, and a drag a now-hidden widget had going is dropped, so its release acts on nothing.
 --  Requests are named so two callers cannot switch each other off, and the
 --  interface returns once the last one is released.
 --
@@ -2794,8 +3088,9 @@ local modalPauseAllowed = false -- only in singleplayer and replays
 local interfaceHiddenReasons = {} -- reason -> { owner = widget that asked, keep = set of widget names }
 local interfaceHidden = false
 local interfaceAllowedNames = {} -- union of the names every active reason keeps
--- kept through every hide, so there is always a way back out
-local INTERFACE_ALWAYS_KEEP = { "Top Bar Buttons" }
+-- kept through every hide, so there is always a way back out: the menu buttons, and the GUI Shader,
+-- which draws their quit dialog (insertRenderDlist); it still hides the blur of hidden widgets
+local INTERFACE_ALWAYS_KEEP = { "Top Bar Buttons", "GUI Shader" }
 
 -- Keyboard lock, checked in KeyPress before the text owner and the action handler.
 local keyboardLockReasons = {} -- reason -> { owner, keys = set of key codes, actions = set of action names }
@@ -2851,8 +3146,8 @@ function widgetHandler:DeregisterModalWindow(widget)
 	ModalAllowWidget(widget, modalExempt[widget] == true)
 end
 
--- Called from InsertWidgetRaw/RemoveWidgetRaw, which are defined above this block and
--- so reach the state through the handler rather than as upvalues.
+-- Called from InsertWidgetRaw, which is defined above this block and so reaches the
+-- state through the handler rather than as upvalues.
 function widgetHandler:ApplyModalExempt(widget)
 	if widget.whInfo and widget.whInfo.modalExempt then
 		modalExempt[widget] = true
@@ -3155,6 +3450,7 @@ function widgetHandler:Pause(source)
 		end
 	end
 	pauseSources[source] = true
+	pauseOwners[source] = nil
 	return true
 end
 
@@ -3163,6 +3459,7 @@ end
 function widgetHandler:Unpause(source)
 	if pauseSources[source] then
 		pauseSources[source] = nil
+		pauseOwners[source] = nil
 		if next(pauseSources) == nil then
 			if widgetPaused and isClientPaused() then
 				if inGadgetPause() then
@@ -3182,6 +3479,14 @@ function widgetHandler:Unpause(source)
 		return true
 	end
 	return false
+end
+
+forgetPausingWidget = function(handler, widget)
+	for source, owner in pairs(pauseOwners) do
+		if owner == widget then
+			handler:Unpause(source)
+		end
+	end
 end
 
 local function gameUnpausing()
@@ -3238,6 +3543,10 @@ function widgetHandler:Update()
 	-- window that was opened by the input events just handled
 	self:UpdateModalState(deltaTime)
 
+	if hasPendingSettings then
+		self:FlushSettings()
+	end
+
 	if self.keyBindingsDirty then
 		self.keyBindingsDirty = false
 		tracyZoneBeginN("W:KeyBindingsChanged")
@@ -3256,6 +3565,7 @@ function widgetHandler:Update()
 	tracyZoneEnd()
 
 	self:UpdatePause()
+	self:UpdateInterfaceEvents()
 	return
 end
 
@@ -3283,6 +3593,12 @@ function widgetHandler:RecoverWidgetSelector()
 end
 
 function widgetHandler:ConfigureLayout(command)
+	local ran = self:RunTextCommand(command)
+	self.hotkeyEvents.actionFallback(command, ran)
+	return ran
+end
+
+function widgetHandler:RunTextCommand(command)
 	if command == "reconf" then
 		self:SendConfigData()
 		return true
@@ -3351,6 +3667,7 @@ end
 
 function widgetHandler:CommandNotify(id, params, options)
 	tracyZoneBeginN("W:CommandNotify")
+	self.hotkeyEvents.commandGiven(id)
 	for _, w in ipairs(self.CommandNotifyList) do
 		tracyZoneBeginN(w._tracyCommandNotifyName)
 		local consumed = w:CommandNotify(id, params, options)
@@ -3812,19 +4129,36 @@ function widgetHandler:KeyPress(key, mods, isRepeat, label, unicode, scanCode, a
 		return true
 	end
 
-	local textOwner = self.textOwner
+	local copyActionList = self.actionHandler.CopyActionList
+	local textOwner = self.textOwner ---@as Widget?
 	if textOwner then
-		if (not textOwner.KeyPress) or textOwner:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions) then
+		local ownerActions = userWidgets[textOwner] and actions and copyActionList(actions) or actions
+		if
+			not textOwner.KeyPress or textOwner:KeyPress(key, mods, isRepeat, label, unicode, scanCode, ownerActions)
+		then
 			tracyZoneEnd()
 			return true
 		end
 	end
 
+	-- (see "Interface events": which of the press's actions gets invoked is said as a hotkey)
+	local hotkey = not (keyLocked or isRepeat) and actions and actions[1] and self:InterfaceEventsWanted()
+	if hotkey then
+		self.hotkeyEvents.keyDown()
+	end
+
 	if keyLocked then
 		keyboardSwallowed[scanCode] = "binds"
-	elseif self.actionHandler:KeyAction(true, key, mods, isRepeat, scanCode, actions) then
-		tracyZoneEnd()
-		return true
+	else
+		local shared = hotkey and self.hotkeyEvents.shared or nil
+		local taken, takenAction = self.actionHandler:KeyAction(true, key, mods, isRepeat, scanCode, actions, shared)
+		if taken then
+			if hotkey then
+				self.hotkeyEvents.pressed(actions, takenAction)
+			end
+			tracyZoneEnd()
+			return true
+		end
 	end
 
 	-- A key bound to /widgetselector - F11 - with no selector running to answer it.
@@ -3839,11 +4173,15 @@ function widgetHandler:KeyPress(key, mods, isRepeat, label, unicode, scanCode, a
 
 	for _, w in ipairs(self.KeyPressList) do
 		if allowedWidget(w) then
-			if w:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions) then
+			local widgetActions = userWidgets[w] and actions and copyActionList(actions) or actions
+			if w:KeyPress(key, mods, isRepeat, label, unicode, scanCode, widgetActions) then
 				tracyZoneEnd()
 				return true
 			end
 		end
+	end
+	if hotkey then
+		self.hotkeyEvents.pressed(actions)
 	end
 	tracyZoneEnd()
 	return false
@@ -3860,9 +4198,11 @@ function widgetHandler:KeyRelease(key, mods, label, unicode, scanCode, actions)
 		return true
 	end
 
+	local copyActionList = self.actionHandler.CopyActionList
 	local textOwner = self.textOwner
 	if textOwner then
-		if (not textOwner.KeyRelease) or textOwner:KeyRelease(key, mods, label, unicode, scanCode, actions) then
+		local ownerActions = userWidgets[textOwner] and actions and copyActionList(actions) or actions
+		if (not textOwner.KeyRelease) or textOwner:KeyRelease(key, mods, label, unicode, scanCode, ownerActions) then
 			-- the action handler (actions.lua) never sees this release, so let's forget the key itself
 			self.actionHandler:ClearPressedKey(scanCode)
 			tracyZoneEnd()
@@ -3876,7 +4216,8 @@ function widgetHandler:KeyRelease(key, mods, label, unicode, scanCode, actions)
 	end
 
 	for _, w in ipairs(self.KeyReleaseList) do
-		if w:KeyRelease(key, mods, label, unicode, scanCode, actions) then
+		local widgetActions = userWidgets[w] and actions and copyActionList(actions) or actions
+		if w:KeyRelease(key, mods, label, unicode, scanCode, widgetActions) then
 			tracyZoneEnd()
 			return true
 		end
@@ -3935,6 +4276,7 @@ end
 
 function widgetHandler:MousePress(x, y, button)
 	tracyZoneBeginN("W:MousePress")
+	self.hotkeyEvents.mouse()
 	if self.mouseOwner then
 		-- unfiltered: a drag that started before the window opened has to finish
 		self.mouseOwner:MousePress(x, y, button)
@@ -3973,6 +4315,7 @@ end
 
 function widgetHandler:MouseRelease(x, y, button)
 	tracyZoneBeginN("W:MouseRelease")
+	self.hotkeyEvents.mouse()
 	local mo = self.mouseOwner
 	local _, _, lmb, mmb, rmb = Spring.GetMouseState()
 	if not (lmb or mmb or rmb) then
@@ -4369,6 +4712,84 @@ function widgetHandler:RecvSkirmishAIMessage(aiTeam, dataStr)
 	return
 end
 
+--------------------------------------------------------------------------------
+--
+--  Interface events
+--
+--  What the player does with the interface, by element: widget:InterfaceEvent(kind, id, detail) here and
+--  gadget:InterfaceEvent in LuaRules unsynced (missions). The id names the element by names that stay,
+--  "<panel>.<kind>.<key>" (buildmenu.unit.armmex); the kinds are listed at widgetHandler:InterfaceEvent.
+--  A game widget that has them calls widgetHandler:InterfaceEvent while widgetHandler:InterfaceEventsWanted().
+--  The handler says the "hotkey" ones itself: the bound action a key press invoked, as bound ("attack",
+--  "group select 3"), never the key (luaui/Include/hotkey_events.lua has the rules).
+--  LuaUI cannot call LuaRules, so LuaRules takes the events kept for it each Update while a gadget has the
+--  callin (TakeInterfaceEvents, see luarules/callins/synthetic_callins.lua).
+--
+
+-- the events kept for LuaRules, as kind, id, detail runs; at most max of them, dropped after misses Updates
+-- without a take (LuaRules no longer listens)
+local forRules = { events = {}, count = 0, spare = {}, spareCount = 0, max = 128, misses = 30, missed = 30 }
+
+function widgetHandler:InitInterfaceEvents()
+	local q = forRules
+	local HotkeyEvents = VFS.Include(LUAUI_DIRNAME .. "Include/hotkey_events.lua", nil, VFS.ZIP)
+	self.hotkeyEvents = HotkeyEvents.new(function(action)
+		self:InterfaceEvent("hotkey", action)
+	end, Spring)
+	-- LuaRules unsynced, each Update while a gadget has the callin: what happened since its last take
+	self:RegisterGlobal(self, "TakeInterfaceEvents", function()
+		q.missed = 0
+		local events, count = q.events, q.count
+		if count == 0 then
+			return
+		end
+		-- (the returned table is copied into LuaRules after this: the other one is filled meanwhile)
+		local spare = q.spare
+		for i = 1, q.spareCount * 3 do
+			spare[i] = nil
+		end
+		q.events, q.count, q.spare, q.spareCount = spare, 0, events, count
+		return events, count
+	end)
+end
+
+function widgetHandler:UpdateInterfaceEvents()
+	self.hotkeyEvents.update()
+	local q = forRules
+	if q.missed < q.misses then
+		q.missed = q.missed + 1
+		if q.missed == q.misses then
+			for i = 1, q.count * 3 do
+				q.events[i] = nil
+			end
+			q.count = 0
+		end
+	end
+end
+
+---Whether a widget or gadget has the InterfaceEvent callin: a widget saying them can skip the work while not.
+---@return boolean
+function widgetHandler:InterfaceEventsWanted()
+	return forRules.missed < forRules.misses or self.InterfaceEventList[1] ~= nil
+end
+
+---@param kind string click, change, open, close, hover, leave, dwell, idle, command, select, hotkey
+---@param id string the element, "<namespace>.<kind>.<key>"; of a hotkey, the action
+---@param detail any the mouse button, the new value, ...
+function widgetHandler:InterfaceEvent(kind, id, detail)
+	tracyZoneBeginN("W:InterfaceEvent")
+	local q = forRules
+	if q.missed < q.misses and q.count < q.max then
+		local at, events = q.count * 3, q.events
+		events[at + 1], events[at + 2], events[at + 3] = kind, id, detail
+		q.count = q.count + 1
+	end
+	for _, w in ipairs(self.InterfaceEventList) do
+		w:InterfaceEvent(kind, id, detail)
+	end
+	tracyZoneEnd()
+end
+
 function widgetHandler:GameSetup(state, ready, playerStates)
 	tracyZoneBeginN("W:GameSetup")
 	for _, w in ipairs(self.GameSetupList) do
@@ -4400,6 +4821,46 @@ function widgetHandler:LanguageChanged()
 	tracyZoneBeginN("W:LanguageChanged")
 	for _, w in ipairs(self.LanguageChangedList) do
 		w:LanguageChanged()
+	end
+	tracyZoneEnd()
+end
+
+-- Settings every interface element is sized or tinted by: after one changes, the widgets lay out and draw
+-- again as for a new view size (they read these in ViewResize).
+widgetHandler.interfaceSettings = {
+	ui_scale = true,
+	ui_opacity = true,
+	ui_tilescale = true,
+	ui_tileopacity = true,
+	ui_supersample = true,
+}
+
+---Announces a config key whose change the setters did not see (an engine command or a gadget wrote it);
+---also Script.LuaUI.SettingChanged(key). Widgets hear it on the next Update.
+---@param key string
+function widgetHandler:SettingChanged(key)
+	pendingSettings[key] = true
+	hasPendingSettings = true
+end
+
+-- widget:SettingChanged(key, value) for each key noted since the last Update; value is what is stored
+-- now, a number when it reads as one.
+function widgetHandler:FlushSettings()
+	tracyZoneBeginN("W:SettingChanged")
+	local keys = pendingSettings
+	pendingSettings, hasPendingSettings = {}, false
+	local resize = false
+	for key in pairs(keys) do
+		local stored = Spring.GetConfigString(key, "")
+		local value = tonumber(stored) or stored
+		for _, w in ipairs(self.SettingChangedList) do
+			w:SettingChanged(key, value)
+		end
+		resize = resize or self.interfaceSettings[key] == true
+	end
+	if resize then
+		local vsx, vsy = Spring.GetViewGeometry()
+		self:ViewResize(vsx, vsy)
 	end
 	tracyZoneEnd()
 end

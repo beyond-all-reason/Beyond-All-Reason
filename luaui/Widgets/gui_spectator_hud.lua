@@ -2000,6 +2000,7 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 end
 
 function widget:ViewResize()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 	reInit()
 end
 
