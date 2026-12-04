@@ -168,10 +168,11 @@ describe("mission_api.conditions_loader", function()
 			local T = realDefinitions.Types
 			local C = realDefinitions.Callins
 
-			-- TimeElapsed runs on a hidden countdown, added at GameStart:
-			assert.is_function(C.GameStart[T.TimeElapsed])
-			assert.is_function(C.CountdownEnded[T.TimeElapsed])
-			assert.is_nil(C.GameFrame[T.TimeElapsed])
+			-- Countdowns drive the countdown triggers, and the mission's start drives MissionStarted:
+			assert.is_function(C.GameStart[T.MissionStarted])
+			assert.is_function(C.CountdownEnded[T.CountdownFinished])
+			assert.is_function(C.CountdownTick[T.CountdownReached])
+			assert.is_nil(C.GameFrame[T.CountdownFinished])
 
 			-- Campaign AI signals drive the squad triggers:
 			assert.is_function(C.SquadAssembled[T.SquadAssembled])
