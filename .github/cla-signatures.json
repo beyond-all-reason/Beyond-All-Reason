@@ -501,7 +501,8 @@
     "signed_at": "2026-12-04T09:36:19.504Z",
     "source": "confirm-license-command",
     "proxy_submitter": "Damgam",
-    "proxy_status": "pending-author-confirmation"
+    "proxy_status": "confirmed",
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z"
   },
   {
     "file": "music/original/events/raptors/warlow/West Basinger - Salvage Field.ogg",
@@ -512,7 +513,8 @@
     "signed_at": "2026-12-04T09:36:19.504Z",
     "source": "confirm-license-command",
     "proxy_submitter": "Damgam",
-    "proxy_status": "pending-author-confirmation"
+    "proxy_status": "confirmed",
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z"
   },
   {
     "file": "music/original/events/raptors/warhigh/West Basinger - Against the Tide.ogg",
@@ -524,7 +526,8 @@
     "source": "confirm-license-command",
     "remade": true,
     "proxy_submitter": "Damgam",
-    "proxy_status": "pending-author-confirmation"
+    "proxy_status": "confirmed",
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z"
   },
   {
     "file": "music/original/events/raptors/warhigh/West Basinger - Valor in Survival.ogg",
@@ -536,7 +539,8 @@
     "source": "confirm-license-command",
     "remade": true,
     "proxy_submitter": "Damgam",
-    "proxy_status": "pending-author-confirmation"
+    "proxy_status": "confirmed",
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z"
   },
   {
     "file": "unitpics/scavengers/armaap.dds",
