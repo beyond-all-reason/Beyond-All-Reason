@@ -149,10 +149,6 @@ end
 --- This runs in a fixed order: the objective's event trigger, then nextStage,
 --- unless the event trigger already changed the stage itself.
 local function runExitRoutes(objective, eventTriggerID)
-	if not eventTriggerID then
-		tryAdvanceStage(objective)
-		return
-	end
 	local changesBefore = getStages().GetChangeCount()
 	activateEventTrigger(eventTriggerID)
 	GG["MissionAPI"].Modules.Batch.Defer(tryAdvanceStageUnchanged, objective, changesBefore)
