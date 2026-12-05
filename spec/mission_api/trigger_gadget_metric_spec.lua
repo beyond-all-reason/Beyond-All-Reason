@@ -14,6 +14,8 @@ local MissionSpecEnv = require("mission_api.spec_helper")
 
 local STATISTICS_PATH = "luarules/mission_api/statistics.lua"
 
+local conditionsLoader = VFS.Include("luarules/mission_api/conditions_loader.lua")
+
 local evaluateLastValue, activateTrigger
 
 local function evaluateMetric(condition, value)
@@ -96,23 +98,21 @@ local function loadGadget()
 	env.gadget:Initialize()
 end
 
---- Links a condition and its trigger, as conditions_loader does, and returns the condition.
-local function withTrigger(condition, trigger)
-	trigger.conditions = { condition }
-	condition.trigger = trigger
-	return condition
+--- Loads a trigger from its mission form into GG["MissionAPI"].Triggers, as api_missions.lua does,
+--- and returns its condition.
+local function loadCondition(triggerID, rawTrigger)
+	local trigger = conditionsLoader.ProcessRawTriggers({ [triggerID] = rawTrigger })[triggerID]
+	GG["MissionAPI"].Triggers[triggerID] = trigger
+	return trigger.condition
 end
 
 --- A metric condition and its trigger, shaped the way objectives_loader builds them.
 local function metricCondition(stages, reported)
-	return withTrigger({
+	return loadCondition("metric", {
 		type = "UnitsOwned",
 		parameters = {},
 		atMost = 0,
-	}, {
-		triggered = false,
-		repeatCount = 0,
-		settings = { active = true, stages = stages, prerequisites = {} },
+		settings = { stages = stages },
 		onProgress = function(value)
 			reported[#reported + 1] = value
 		end,
@@ -166,15 +166,11 @@ end)
 
 --- An event condition with a `count` and its trigger, shaped the way the loaders build them.
 local function eventCondition(stages, count, reported, fired)
-	return withTrigger({
+	return loadCondition("event", {
 		type = "TotalUnitsKilled",
 		parameters = {},
 		count = count,
-		occurrences = 0,
-	}, {
-		triggered = false,
-		repeatCount = 0,
-		settings = { active = true, stages = stages, prerequisites = {} },
+		settings = { stages = stages },
 		onProgress = function(occurrences)
 			reported[#reported + 1] = occurrences
 		end,
@@ -240,27 +236,28 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 		batch = GG["MissionAPI"].Modules.Batch
 	end)
 
+	--- A repeating metric trigger that has activated once and whose value is still in range.
 	local function satisfiedRepeatingCondition()
-		return withTrigger({
+		local condition = loadCondition("t", {
 			type = "UnitsOwned",
 			parameters = {},
 			atLeast = 5,
-			metricSatisfied = true,
-			lastValue = 7,
-		}, {
+			settings = { repeating = true },
 			actions = {},
-			triggered = true,
-			repeatCount = 1,
-			settings = { active = true, repeating = true, stages = {}, prerequisites = {} },
 		})
+		condition.metricSatisfied = true
+		condition.lastValue = 7
+		condition.trigger.triggered = true
+		condition.trigger.repeatCount = 1
+		return condition
 	end
 
 	it("does not fire again for a value that leaves its range and comes back before the batch ends", function()
 		local condition = satisfiedRepeatingCondition()
 
 		batch.Run(function()
-			GG["MissionAPI"].EvaluateMetric(condition, 3)
-			GG["MissionAPI"].EvaluateMetric(condition, 7)
+			GG["MissionAPI"].EvaluateMetric("t", 3)
+			GG["MissionAPI"].EvaluateMetric("t", 7)
 		end)
 
 		assert.are.equal(1, condition.trigger.repeatCount)
@@ -289,26 +286,25 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 		local failures = {}
 
 		local function runCase(batches, startsSatisfied, repeating)
-			local condition = withTrigger({
+			local condition = loadCondition("t", {
 				type = "UnitsOwned",
 				parameters = {},
 				atLeast = 5,
-				metricSatisfied = startsSatisfied,
-				lastValue = startsSatisfied and IN_RANGE or OUT_OF_RANGE,
-			}, {
+				settings = { repeating = repeating },
 				actions = {},
-				triggered = startsSatisfied,
-				repeatCount = startsSatisfied and 1 or 0,
-				settings = { active = true, repeating = repeating, stages = {}, prerequisites = {} },
 			})
 			local trigger = condition.trigger
+			condition.metricSatisfied = startsSatisfied
+			condition.lastValue = startsSatisfied and IN_RANGE or OUT_OF_RANGE
+			trigger.triggered = startsSatisfied
+			trigger.repeatCount = startsSatisfied and 1 or 0
 
 			-- The specification: fire when the net value enters the range, re-arm when it leaves.
 			local netValueInRange, expectedRepeatCount = startsSatisfied, trigger.repeatCount
 			for batchIndex, samples in ipairs(batches) do
 				batch.Run(function()
 					for _, value in ipairs(samples) do
-						GG["MissionAPI"].EvaluateMetric(condition, value)
+						GG["MissionAPI"].EvaluateMetric("t", value)
 					end
 				end)
 
@@ -336,7 +332,7 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 			end
 
 			-- Leaves the condition out of range, so the gadget's pending conditions drop it when they are next evaluated.
-			batch.Run(GG["MissionAPI"].EvaluateMetric, condition, OUT_OF_RANGE)
+			batch.Run(GG["MissionAPI"].EvaluateMetric, "t", OUT_OF_RANGE)
 		end
 
 		local function runBatches(batches, startsSatisfied, repeating)

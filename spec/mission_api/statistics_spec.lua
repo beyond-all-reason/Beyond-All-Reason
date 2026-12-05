@@ -12,7 +12,7 @@ describe("mission_api.statistics", function()
 	---@type table<string, table>
 	local conditions -- name -> condition
 	---@type table[]
-	local activated -- ordered list of conditions whose trigger was activated
+	local activated -- conditions passed to activateTrigger, in order
 	---@type table[]
 	local measured -- ordered list of { condition, value } handed to EvaluateMetric
 	local batch ---@type table

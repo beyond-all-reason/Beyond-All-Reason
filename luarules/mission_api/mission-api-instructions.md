@@ -130,22 +130,23 @@ return {
 - A condition about a unit takes `includeUnit` and `excludeUnit` and tests both with
   `context.IsUnitIncluded`. A condition that involves a second unit, such as a transport, gives
   that unit separate parameters, such as `transportDefName`.
-- A condition does not run actions, and does not read the trigger's settings, such as `repeating`.
-  `context.ActivateTrigger` requests an activation, and the triggers gadget decides at the end of
-  the batch whether the trigger's settings and `count` allow it. A condition that needs the outcome
-  passes an `onTryActivate` callback, which receives whether the activation succeeded, and records
-  an activation only when the activation succeeded.
+- A condition does not run actions, and reads only its parameters and thresholds, never
+  `condition.trigger`. `context.ActivateTrigger` requests an activation, and the triggers gadget
+  decides at the end of the batch whether the trigger's settings and `count` allow it. A condition
+  that needs the outcome passes an `onTryActivate` callback, which receives whether the activation
+  succeeded, and records an activation only when the activation succeeded. A condition that stops
+  work once its trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
 - Conditions read shared state only through `context`. Extend `conditionContext` instead of reading
-  gadget locals or storing a copy of the state for each condition, and key state of its own by the
-  condition. A condition that needs shared counters uses `statistics.lua`.
+  gadget locals or storing a copy of the state for each condition, and key the state it stores by
+  the condition. A condition that needs shared counters uses `statistics.lua`.
 - A condition that stores state handles every callin that can change its result. For units, those
   callins include movement, completion, `MetaUnitAdded`, and `MetaUnitRemoved`, which run on death
   and on team changes. Test the condition with `repeating` set to true and to false.
 - Prefer a callin to a poll. When no callin reports the change, poll at a low rate, as
   `seismic_contacts.lua` does, not every frame.
-- `objectives_loader` converts each objective's condition into a condition record, so a new
-  condition type works in objectives without more code. These records use trigger IDs that start
-  with `__`, so a mission's trigger IDs never start with `__`.
+- `objectives_loader` converts each objective's condition into a raw trigger, so a new condition
+  type works in objectives without more code. These triggers use IDs that start with `__`, so a
+  mission's trigger IDs never start with `__`.
 
 ## Adding an event
 

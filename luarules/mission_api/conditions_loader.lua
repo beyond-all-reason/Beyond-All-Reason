@@ -80,20 +80,18 @@ local function processRawTriggers(rawTriggers)
 			triggered = false,
 			repeatCount = 0,
 		}
-		trigger.conditions = {
-			{
-				trigger = trigger,
-				type = rawTrigger.type,
-				parameters = copyValue(rawTrigger.parameters),
-				count = copyValue(rawTrigger.count),
-				atLeast = copyValue(rawTrigger.atLeast),
-				atMost = copyValue(rawTrigger.atMost),
-				-- Threshold bookkeeping:
-				-- - `occurrences` tallies event conditions towards their `count`
-				-- - `metricSatisfied` is the activation edge for metric conditions
-				occurrences = 0,
-				metricSatisfied = false,
-			},
+		trigger.condition = {
+			trigger = trigger,
+			type = rawTrigger.type,
+			parameters = copyValue(rawTrigger.parameters),
+			count = copyValue(rawTrigger.count),
+			atLeast = copyValue(rawTrigger.atLeast),
+			atMost = copyValue(rawTrigger.atMost),
+			-- Threshold bookkeeping:
+			-- - `occurrences` tallies event conditions towards their `count`
+			-- - `metricSatisfied` is the activation edge for metric conditions
+			occurrences = 0,
+			metricSatisfied = false,
 		}
 
 		triggers[triggerID] = trigger
@@ -108,14 +106,13 @@ local function indexConditionsByType(triggers)
 	local byType = {}
 
 	for _, trigger in pairs(triggers) do
-		for _, condition in ipairs(trigger.conditions) do
-			local ofType = byType[condition.type]
-			if not ofType then
-				ofType = {}
-				byType[condition.type] = ofType
-			end
-			ofType[#ofType + 1] = condition
+		local condition = trigger.condition
+		local ofType = byType[condition.type]
+		if not ofType then
+			ofType = {}
+			byType[condition.type] = ofType
 		end
+		ofType[#ofType + 1] = condition
 	end
 
 	return byType

@@ -2,6 +2,7 @@
 -- Install() must be called on the result.
 
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local conditionsLoader = VFS.Include("luarules/mission_api/conditions_loader.lua")
 
 local PARAMETER_TYPES_PATH = "luarules/mission_api/parameter_types.lua"
 local TRACKING_PATH = "luarules/mission_api/tracking.lua"
@@ -206,29 +207,25 @@ function MB:WithCurrentStage(stageID)
 	return self
 end
 
--- Points each condition back at its trigger, as conditions_loader.lua does.
-local function linkConditions(trigger)
-	for _, condition in ipairs(trigger.conditions or {}) do
-		condition.trigger = trigger
-	end
-	return trigger
+local function loadTrigger(rawTrigger)
+	return conditionsLoader.ProcessRawTriggers({ trigger = rawTrigger }).trigger
 end
 
 ---@param triggerID string
----@param trigger table a loaded trigger, its condition fields in `conditions`
+---@param rawTrigger table?
 ---@return MissionApiBuilder
-function MB:WithTrigger(triggerID, trigger)
-	self.triggers[triggerID] = linkConditions(trigger or { conditions = { {} } })
+function MB:WithTrigger(triggerID, rawTrigger)
+	self.triggers[triggerID] = loadTrigger(rawTrigger or {})
 	return self
 end
 
 ---Seed an objective's synthesized trigger, named and related as objectives_loader.lua does.
 ---@param objectiveID string
----@param trigger table?
+---@param rawTrigger table?
 ---@return MissionApiBuilder
-function MB:WithObjectiveTrigger(objectiveID, trigger)
+function MB:WithObjectiveTrigger(objectiveID, rawTrigger)
 	local triggerID = "__objective_" .. objectiveID
-	self.triggers[triggerID] = linkConditions(trigger or { settings = { active = false }, conditions = { {} } })
+	self.triggers[triggerID] = loadTrigger(rawTrigger or { settings = { active = false } })
 	self.objectiveTriggers[objectiveID] = triggerID
 	return self
 end
@@ -516,10 +513,10 @@ function MB:Build(installed)
 		ConditionDefinitions = self.conditionDefinitions,
 		Modules = modules,
 		-- Activates when the batch ends, as the triggers gadget's ActivateTrigger does.
-		ActivateTrigger = function(condition)
+		ActivateTrigger = function(triggerID)
 			GG["MissionAPI"].Modules.Batch.Defer(function()
 				activateTriggerCalls[#activateTriggerCalls + 1] =
-					{ condition = condition, stageID = GG["MissionAPI"].CurrentStageID }
+					{ triggerID = triggerID, stageID = GG["MissionAPI"].CurrentStageID }
 			end)
 		end,
 		--- Recorded module calls, keyed by the stub they came from:

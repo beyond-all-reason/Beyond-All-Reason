@@ -70,19 +70,11 @@ describe("api_missions_triggers loadout names", function()
 
 	local function unitsOwned(unitName, atLeast)
 		return {
-			conditions = {
-				{
-					type = UNITS_OWNED,
-					parameters = { teamName = 0, unitName = unitName },
-					atLeast = atLeast,
-					occurrences = 0,
-					metricSatisfied = false,
-				},
-			},
-			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+			type = UNITS_OWNED,
+			parameters = { teamName = 0, unitName = unitName },
+			atLeast = atLeast,
+			settings = { repeating = true },
 			actions = {},
-			triggered = false,
-			repeatCount = 0,
 		}
 	end
 
@@ -139,13 +131,10 @@ describe("api_missions_triggers interface events", function()
 
 	local function waitsFor(conditionType, parameters)
 		return {
-			conditions = {
-				{ type = conditionType, parameters = parameters, occurrences = 0, metricSatisfied = false },
-			},
-			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+			type = conditionType,
+			parameters = parameters,
+			settings = { repeating = true },
 			actions = {},
-			triggered = false,
-			repeatCount = 0,
 		}
 	end
 
@@ -267,6 +256,66 @@ describe("api_missions_triggers interface events", function()
 	end)
 end)
 
+describe("api_missions_triggers area tracking", function()
+	local UNIT_ENTERED = 14
+	local missionApi ---@type table
+	local onUnitsEnteredByArea ---@type table<table, fun(unitIDs: integer[], key: table)>
+
+	before_each(function()
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local unitEntered = MissionSpecEnv.include(env, "luarules/mission_api/conditions/unit_entered_location.lua")
+
+		onUnitsEnteredByArea = {}
+		missionApi = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { UnitEnteredLocation = UNIT_ENTERED },
+				Kinds = { [UNIT_ENTERED] = "event" },
+				Callins = { UnitsEnteredArea = { [UNIT_ENTERED] = unitEntered.callins.UnitsEnteredArea } },
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("AreaTracking", {
+				TrackUnitsInArea = function(area, teamName, key, onUnitsEntered)
+					onUnitsEnteredByArea[area] = function(unitIDs)
+						onUnitsEntered(unitIDs, key)
+					end
+				end,
+			})
+			:WithModule("UnitQuery", {
+				IsUnitMatch = function()
+					return true
+				end,
+				IsUnitIncluded = function()
+					return true
+				end,
+			})
+			:WithTrigger("arrived", {
+				type = UNIT_ENTERED,
+				parameters = { area = { x = 0, z = 0, radius = 100 }, includeUnit = { teamName = 0 } },
+				actions = {},
+			})
+			:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		gadget = env.gadget ---@as Gadget
+		gadget:Initialize()
+	end)
+
+	it("activates the trigger of the area a unit entered", function()
+		local area = missionApi.Triggers.arrived.condition.parameters.area
+
+		onUnitsEnteredByArea[area]({ 100 })
+
+		assert.are.equal(1, missionApi.Triggers.arrived.repeatCount)
+	end)
+end)
+
 describe("api_missions_triggers event system", function()
 	-- TEAM_DIED is an event that activates on TeamDied for its teamID; ATTEMPT is the same, and records the outcome.
 	-- DIED_TEAM_ID is a metric whose value is the ID of the team that died last.
@@ -311,7 +360,6 @@ describe("api_missions_triggers event system", function()
 		-- The condition files read GG['MissionAPI'].Modules at load time.
 		MissionApiBuilder.new():Install(env)
 		local variableValue = MissionSpecEnv.include(env, "luarules/mission_api/conditions/variable_value.lua")
-		local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
 		-- Loaded into env, so the errors it logs reach env.Spring.Log.
 		local batch = MissionSpecEnv.include(env, "luarules/mission_api/batch.lua")
 
@@ -360,8 +408,8 @@ describe("api_missions_triggers event system", function()
 			})
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Batch", batch)
-		for triggerID, trigger in pairs(conditionsLoader.ProcessRawTriggers(rawTriggers)) do
-			builder:WithTrigger(triggerID, trigger)
+		for triggerID, rawTrigger in pairs(rawTriggers) do
+			builder:WithTrigger(triggerID, rawTrigger)
 		end
 		for actionID, action in pairs(rawActions or {}) do
 			builder:WithAction(actionID, action)

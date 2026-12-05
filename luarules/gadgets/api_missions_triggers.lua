@@ -51,7 +51,7 @@ local doesFeatureHaveName
 local trackFeature ---@type function
 local untrackFeatureID
 
--- Shared trigger state (exposed to per-trigger handlers via conditionContext):
+-- Shared condition state, read by handlers through conditionContext:
 local constructionState = {}
 local stockpileState = {}
 local dwellingUnitsInAreas = {}
@@ -92,6 +92,14 @@ local function processConditionsOfType(conditionType, func)
 	end
 end
 
+local function isTriggerExhausted(trigger)
+	local settings = trigger.settings
+	if not settings.repeating then
+		return trigger.triggered
+	end
+	return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
+end
+
 local function isTriggerValid(trigger)
 	local settings = trigger.settings
 
@@ -112,10 +120,7 @@ local function isTriggerValid(trigger)
 		return false
 	end
 
-	if trigger.triggered and not settings.repeating then
-		return false
-	end
-	if settings.repeating and settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats then
+	if isTriggerExhausted(trigger) then
 		return false
 	end
 	if
@@ -263,6 +268,14 @@ local function deferEvaluation(condition, value)
 	end
 end
 
+local function deferActivationByTriggerID(triggerID)
+	deferActivation(triggers[triggerID].condition)
+end
+
+local function deferEvaluationByTriggerID(triggerID, value)
+	deferEvaluation(triggers[triggerID].condition, value)
+end
+
 ----------------------------------------------------------------
 --- Trigger Call-in Dispatch:
 ----------------------------------------------------------------
@@ -356,7 +369,7 @@ local function inFactory(buildeeID)
 end
 
 -- ConstructionStarted sees a buildee from both UnitCreated and BuildAssisted.
--- Each condition fires once per buildee from the callin that first activates it.
+-- Each condition activates its trigger once per buildee, from the callin whose activation goes through first.
 local function claimConstructionStart(buildeeID, condition)
 	local claims = constructionStarts[buildeeID]
 	if claims then
@@ -790,8 +803,8 @@ function gadget:Initialize()
 		batch = batch,
 	})
 	-- TODO: Resolve flat globals vs imports vs the DI pattern (above).
-	GG["MissionAPI"].ActivateTrigger = deferActivation
-	GG["MissionAPI"].EvaluateMetric = deferEvaluation
+	GG["MissionAPI"].ActivateTrigger = deferActivationByTriggerID
+	GG["MissionAPI"].EvaluateMetric = deferEvaluationByTriggerID
 
 	local tracking = GG["MissionAPI"].Modules.Tracking
 	doesUnitHaveName = tracking.DoesUnitHaveName
@@ -808,6 +821,9 @@ function gadget:Initialize()
 	conditionContext = {
 		ActivateTrigger = deferActivation,
 		EvaluateMetric = deferEvaluation,
+		IsTriggerExhausted = function(condition)
+			return isTriggerExhausted(condition.trigger)
+		end,
 		DoesUnitHaveName = doesUnitHaveName,
 		IsUnitIncluded = isUnitIncluded,
 		DoesFeatureHaveName = doesFeatureHaveName,
@@ -832,17 +848,16 @@ function gadget:Initialize()
 	unitsLeftAreaHandlers = callins.UnitsLeftArea or {}
 	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
 	for _, trigger in pairs(triggers) do
-		for _, condition in ipairs(trigger.conditions) do
-			if unitsEnteredAreaHandlers[condition.type] or unitsLeftAreaHandlers[condition.type] then
-				local parameters = condition.parameters
-				areaTracking.TrackUnitsInArea(
-					parameters.area,
-					parameters.includeUnit.teamName,
-					condition,
-					onUnitsEnteredArea,
-					onUnitsLeftArea
-				)
-			end
+		local condition = trigger.condition
+		if unitsEnteredAreaHandlers[condition.type] or unitsLeftAreaHandlers[condition.type] then
+			local parameters = condition.parameters
+			areaTracking.TrackUnitsInArea(
+				parameters.area,
+				parameters.includeUnit.teamName,
+				condition,
+				onUnitsEnteredArea,
+				onUnitsLeftArea
+			)
 		end
 	end
 
@@ -851,20 +866,19 @@ function gadget:Initialize()
 		hasConditionType[typeID] = false
 	end
 	for _, trigger in pairs(triggers) do
-		for _, condition in ipairs(trigger.conditions) do
-			hasConditionType[condition.type] = true
-			local parameters = condition.parameters
-			if
-				parameters ~= nil
-				and (
-					parameters.builderName
-					or parameters.builderDefName
-					or parameters.factoryName
-					or parameters.factoryDefName
-				)
-			then
-				needsBuildOwnerMap = true
-			end
+		local condition = trigger.condition
+		hasConditionType[condition.type] = true
+		local parameters = condition.parameters
+		if
+			parameters ~= nil
+			and (
+				parameters.builderName
+				or parameters.builderDefName
+				or parameters.factoryName
+				or parameters.factoryDefName
+			)
+		then
+			needsBuildOwnerMap = true
 		end
 	end
 

@@ -10,6 +10,7 @@
 ---@class ConditionContextMock
 ---@field ActivateTrigger fun(condition: table, onTryActivate: function?, argument: any?)
 ---@field EvaluateMetric fun(condition: table, value: number)
+---@field IsTriggerExhausted fun(condition: table): boolean
 ---@field DoesUnitHaveName fun(unitID: number, name: string): boolean
 ---@field IsUnitIncluded fun(unitID: number, parameters: table, unitDefID: number?, teamID: number?): boolean
 ---@field DoesFeatureHaveName fun(featureID: number, name: string): boolean
@@ -120,6 +121,15 @@ function TCB:Build()
 		-- with the condition's bounds, so the mock records the value and nothing more.
 		EvaluateMetric = function(condition, value)
 			evaluateCalls[#evaluateCalls + 1] = { condition = condition, value = value }
+		end,
+		-- A copy of isTriggerExhausted in api_missions_triggers.lua, which the gadget keeps local; keep both in step.
+		IsTriggerExhausted = function(condition)
+			local trigger = condition.trigger
+			local settings = trigger.settings
+			if not settings.repeating then
+				return trigger.triggered
+			end
+			return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 		end,
 		DoesUnitHaveName = asFunction(true),
 		DoesFeatureHaveName = asFunction(true),

@@ -24,8 +24,7 @@ return {
 	callins = {
 		-- Dwell time starts the frame after entering, so a duration of 0 fires on the first frame.
 		GameFrame = function(condition, context, frameNumber)
-			local trigger = condition.trigger
-			if trigger.triggered and not trigger.settings.repeating then
+			if context.IsTriggerExhausted(condition) then
 				context.DwellingUnitsInAreas[condition] = nil
 				return
 			end
@@ -43,8 +42,7 @@ return {
 			end
 		end,
 		UnitsEnteredArea = function(condition, context, unitIDs)
-			local trigger = condition.trigger
-			if trigger.triggered and not trigger.settings.repeating then
+			if context.IsTriggerExhausted(condition) then
 				return
 			end
 			local parameters = condition.parameters
