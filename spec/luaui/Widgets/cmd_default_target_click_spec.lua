@@ -10,10 +10,12 @@ describe("Default Target Click", function()
 	before_each(function()
 		config = { [circleKey] = 4, [boxKey] = 16, MouseDragFrontCommandThreshold = 30 }
 		configReads, command = 0, 40
+		kind, order = nil, nil
 		cursor, scale = "Move", 0.75
 		local function noop() end
 		env = SpecEnv.new({
 			widget = {},
+			WG = {},
 			widgetHandler = { IsAbove = noop, CommandNotify = noop },
 			CMD = { OPT_RIGHT = 16, MOVE = 10 },
 			CMDTYPE = {
@@ -36,6 +38,12 @@ describe("Default Target Click", function()
 				IsAboveMiniMap = noop,
 				GetActiveCmdDesc = function()
 					return { cursor = "Repair", params = {} }
+				end,
+				GetMouseState = function()
+					return 10, 20, false, false, false, false, false
+				end,
+				GetGatherMode = function()
+					return 0
 				end,
 				GetMouseCursor = function()
 					return cursor, scale
@@ -66,6 +74,7 @@ describe("Default Target Click", function()
 			},
 		})
 		SpecEnv.include(env, "luaui/Widgets/cmd_default_target_click.lua")
+		env.widget:Initialize()
 	end)
 
 	it("uses the current circle or box setting at the start of each gesture", function()
@@ -89,7 +98,7 @@ describe("Default Target Click", function()
 		release({ 32 })
 		press(box)
 		release({ 0, 0, 0, 10, 0, 0 })
-		assert.equal(5, configReads)
+		assert.equal(6, configReads)
 	end)
 
 	it("anchors a short move at press and uses the two endpoints of a front in drag order", function()
@@ -121,6 +130,65 @@ describe("Default Target Click", function()
 		end
 		env.widget:MouseRelease(90, 40, 3)
 		assert.same({ 50, 20, 30, 90, 0, 40 }, order)
+	end)
+
+	it("updates the world cursor under a stationary pointer without issuing an order", function()
+		local reads = 0
+		env.Spring.GetActiveCmdDesc = function()
+			reads = reads + 1
+			return command == 20 and { cursor = "Attack" } or { cursor = "", name = "Move" }
+		end
+		for _, sample in ipairs({ { 10, "Move" }, { 20, "Attack" }, { 20, "Attack" }, { 10, "Move" } }) do
+			command, cursor = sample[1], "Wait"
+			env.WG.defaultCommandMouse.UpdateHover()
+			assert.equal(sample[2], cursor)
+			assert.equal(0.75, scale)
+		end
+		assert.is_nil(order)
+		assert.equal(3, reads)
+		env.Spring.GetGatherMode = function()
+			return 1
+		end
+		env.WG.defaultCommandMouse.UpdateHover()
+		assert.equal("GatherWait", cursor)
+		env.Spring.GetDefaultCommand = function()
+			return 0
+		end
+		cursor = "UI"
+		env.WG.defaultCommandMouse.UpdateHover()
+		assert.equal("UI", cursor)
+	end)
+
+	it("keeps the click target when formations accept a gesture and cancels a drag on selection change", function()
+		local moves, cancels, releases = 0, 0, 0
+		env.WG.customformations = {
+			BeginWorldFormation = function()
+				return true, 32
+			end,
+			UpdateWorldFormation = function()
+				moves = moves + 1
+			end,
+			EndWorldFormation = function()
+				releases = releases + 1
+			end,
+			CancelFormation = function()
+				cancels = cancels + 1
+			end,
+		}
+		kind, command = env.CMDTYPE.ICON_UNIT_OR_AREA, 20
+		assert.is_true(env.widget:MousePress(0, 0, 3))
+		env.widget:MouseMove(2, 0, 2, 0)
+		env.widget:MouseRelease(2, 0, 3)
+		assert.same({ 32 }, order)
+		assert.same({ 0, 1, 0 }, { moves, cancels, releases })
+
+		order = nil
+		assert.is_true(env.widget:MousePress(0, 0, 3))
+		env.widget:MouseMove(60, 0, 60, 0)
+		env.widget:SelectionChanged()
+		assert.is_false(env.widget:MouseRelease(60, 0, 3))
+		assert.is_nil(order)
+		assert.same({ 1, 2, 0 }, { moves, cancels, releases })
 	end)
 
 	it("shows the pressed command until release even when the hover cursor changes", function()

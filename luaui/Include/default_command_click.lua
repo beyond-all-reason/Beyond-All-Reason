@@ -14,10 +14,15 @@ function click.options()
 	return { right = true, alt = alt, ctrl = ctrl, meta = meta, shift = shift, coded = coded }
 end
 
+---@param desc CommandDescription
+function click.cursorName(desc)
+	return (desc.cursor and desc.cursor ~= "" and desc.cursor) or desc.name
+end
+
 function click.begin(x, y, threshold, desc)
 	local cursor, cursorScale = Spring.GetMouseCursor()
 	if desc then
-		cursor = (desc.cursor and desc.cursor ~= "" and desc.cursor) or desc.name or cursor
+		cursor = click.cursorName(desc) or cursor
 	end
 	return {
 		x = x,

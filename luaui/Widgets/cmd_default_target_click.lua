@@ -3,8 +3,8 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "Default Target Click",
-		desc = "Applies the default right-click action to the target chosen on press.",
-		layer = 10001, -- CustomFormations2 owns formation gestures first.
+		desc = "Shows the default command under the cursor and handles world right-clicks.",
+		layer = 10000,
 		enabled = true,
 		handler = true,
 	}
@@ -20,6 +20,7 @@ local circleTypes = {
 local circleThreshold = Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
 local boxThreshold = Spring.GetConfigInt("MouseDragBoxCommandThreshold", 16)
 local frontThreshold = Spring.GetConfigInt("MouseDragFrontCommandThreshold", 30)
+local minimapFullProxy = Spring.GetConfigInt("MiniMapFullProxy", 0) == 1
 local press ---@type table?
 
 function widget:SettingChanged(key)
@@ -29,29 +30,126 @@ function widget:SettingChanged(key)
 		boxThreshold = Spring.GetConfigInt(key, 16)
 	elseif key == "MouseDragFrontCommandThreshold" then
 		frontThreshold = Spring.GetConfigInt(key, 30)
+	elseif key == "MiniMapFullProxy" then
+		minimapFullProxy = Spring.GetConfigInt(key, 0) == 1
 	end
+end
+
+local function cancelPress()
+	if press and press.formation and press.formation == WG.customformations then
+		press.formation.CancelFormation()
+	end
+	press = nil
+end
+
+local function worldInput(x, y, minimap)
+	if minimap then
+		return minimapFullProxy
+	end
+	return not widgetHandler:IsAbove(x, y)
+end
+
+local hoverIndex, hoverID, hoverCursor
+
+local function updateHover()
+	if widgetHandler.mouseOwner or Spring.GetSelectedUnitsCount() == 0 or Spring.GetSpectatingState() then
+		return
+	end
+	local x, y, left, middle, right, offscreen, scrolling = Spring.GetMouseState()
+	local _, active = Spring.GetActiveCommand()
+	if left or middle or right or offscreen or scrolling or active then
+		return
+	end
+	if not minimapFullProxy and Spring.IsAboveMiniMap(x, y) then
+		return
+	end
+	-- GetDefaultCommand already excludes LuaUI, RmlUi and engine interface elements.
+	local index, id = Spring.GetDefaultCommand()
+	if not index or not id then
+		return
+	end
+	if index ~= hoverIndex or id ~= hoverID then
+		local desc = Spring.GetActiveCmdDesc(index)
+		hoverCursor = desc and click.cursorName(desc)
+		hoverIndex, hoverID = index, id
+	end
+	if hoverCursor then
+		local cursor = hoverCursor
+		if (cursor == "Move" or cursor == "Fight") and Spring.GetGatherMode() == 1 then
+			cursor = "GatherWait"
+		end
+		local _, scale = Spring.GetMouseCursor()
+		Spring.SetMouseCursor(cursor, scale)
+	end
+end
+
+function widget:Initialize()
+	---@type { UpdateHover: fun(), CancelFormation: fun(formation: table) }?
+	WG.defaultCommandMouse = {
+		UpdateHover = updateHover,
+		CancelFormation = function(formation)
+			if press and press.formation == formation then
+				cancelPress()
+			end
+		end,
+	}
+end
+
+function widget:Shutdown()
+	cancelPress()
+	WG.defaultCommandMouse = nil
+end
+
+function widget:CommandsChanged()
+	hoverIndex = nil
 end
 
 ---@param x integer
 ---@param y integer
 function widget:MousePress(x, y, button)
-	press = nil
+	cancelPress()
 	if button ~= 3 or Spring.GetSelectedUnitsCount() == 0 or Spring.GetSpectatingState() then
 		return false
 	end
-	local _, active = Spring.GetActiveCommand()
-	if active then
-		return false
-	end
 	local minimap = Spring.IsAboveMiniMap(x, y)
-	if minimap and Spring.GetConfigInt("MiniMapFullProxy", 0) ~= 1 then
+	if not worldInput(x, y, minimap) then
 		return false
 	end
-	if not minimap and widgetHandler:IsAbove(x, y) then
+	local index, id, kind = Spring.GetActiveCommand()
+	local active = id ~= nil
+	local formation = WG.customformations ---@type table?
+	if not active then
+		index, id, kind = Spring.GetDefaultCommand()
+	end
+	if not index or not id or not kind then
 		return false
 	end
-	local index, id, kind = Spring.GetDefaultCommand()
-	if not index or not kind then
+
+	local hit, target = Spring.TraceScreenRay(x, y, false, minimap)
+	if formation and formation.BeginWorldFormation then
+		local _, pos = Spring.TraceScreenRay(x, y, true, minimap)
+		if type(pos) == "table" then
+			local claimed, targetParam = formation.BeginWorldFormation(id, not active, minimap, pos, hit, target)
+			if claimed then
+				local gesture = click.begin(x, y, frontThreshold, Spring.GetActiveCmdDesc(index))
+				gesture.id, gesture.formation, gesture.active = id, formation, active
+				if targetParam then
+					---@type number[]
+					gesture.params = { targetParam }
+					if hit == "unit" then
+						gesture.unit = target
+					else
+						gesture.feature = target
+					end
+				else
+					gesture.params = { pos[1], pos[2], pos[3] }
+				end
+				press = gesture
+				return true
+			end
+		end
+	end
+	if active then
 		return false
 	end
 	local circle = circleTypes[kind]
@@ -85,7 +183,6 @@ function widget:MousePress(x, y, button)
 		press = gesture
 		return true
 	end
-	local hit, target = Spring.TraceScreenRay(x, y, false, minimap)
 	if
 		hit == "unit"
 		and type(target) == "number"
@@ -138,15 +235,21 @@ local function dragParams(gesture, x, y)
 	return { a[1], a[2], a[3], math.min(gesture.maxRadius, math.sqrt(dx * dx + dz * dz)) }
 end
 
-function widget:MouseMove(x, y)
-	if press and click.isDrag(press, x, y) then
-		press.preview = dragParams(press, x, y)
+function widget:MouseMove(x, y, dx, dy)
+	if press and (press.active or click.isDrag(press, x, y)) then
+		if press.formation then
+			press.formation.UpdateWorldFormation(x, y, dx, dy)
+		else
+			press.preview = dragParams(press, x, y)
+		end
 	end
 end
 
 function widget:DrawScreen()
-	if press and widgetHandler.mouseOwner == self then
-		Spring.SetMouseCursor(press.cursor, press.cursorScale)
+	if press and widgetHandler.mouseOwner == self and not press.active then
+		if not press.formation or press.distance <= press.threshold then
+			Spring.SetMouseCursor(press.cursor, press.cursorScale)
+		end
 	end
 end
 
@@ -219,7 +322,14 @@ function widget:MouseRelease(x, y, button)
 	end
 	local gesture = press
 	press = nil
-	if click.isDrag(gesture, x, y) then
+	local drag = gesture.active or click.isDrag(gesture, x, y)
+	if gesture.formation then
+		if drag then
+			gesture.formation.EndWorldFormation(x, y)
+			return true
+		end
+		gesture.formation.CancelFormation()
+	elseif drag then
 		gesture.unit, gesture.feature = nil, nil
 		gesture.params = dragParams(gesture, x, y)
 		gesture.options = click.options()
@@ -229,5 +339,6 @@ function widget:MouseRelease(x, y, button)
 end
 
 function widget:SelectionChanged()
-	press = nil
+	hoverIndex = nil
+	cancelPress()
 end
