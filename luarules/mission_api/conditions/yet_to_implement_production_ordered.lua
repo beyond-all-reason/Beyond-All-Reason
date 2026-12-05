@@ -20,7 +20,7 @@ return {
 		{ name = 'ignoreMissionActions', required = false, type = ParameterTypes.Boolean },
 	},
 	callins = {
-		UnitCommand = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, cmdID, cmdParams)
+		UnitCommand = function(condition, context, unitID, unitDefID, unitTeam, cmdID, cmdParams)
 			if not UnitDefs[unitDefID].isFactory then
 				return
 			end
@@ -37,23 +37,23 @@ return {
 			if not buildDef then
 				return
 			end
-			if trigger.parameters.ignoreMissionActions ~= false and GG['MissionAPI'].issuingOrders then
+			if condition.parameters.ignoreMissionActions ~= false and GG['MissionAPI'].issuingOrders then
 				return
 			end
 
-			if trigger.parameters.buildDefName and trigger.parameters.buildDefName ~= buildDef.name then
+			if condition.parameters.buildDefName and condition.parameters.buildDefName ~= buildDef.name then
 				return
 			end
-			if trigger.parameters.unitName and not context.DoesUnitHaveName(unitID, trigger.parameters.unitName) then
+			if condition.parameters.unitName and not context.DoesUnitHaveName(unitID, condition.parameters.unitName) then
 				return
 			end
-			if trigger.parameters.unitDefName and trigger.parameters.unitDefName ~= UnitDefs[unitDefID].name then
+			if condition.parameters.unitDefName and condition.parameters.unitDefName ~= UnitDefs[unitDefID].name then
 				return
 			end
-			if trigger.parameters.teamName and trigger.parameters.teamName ~= unitTeam then
+			if condition.parameters.teamName and condition.parameters.teamName ~= unitTeam then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

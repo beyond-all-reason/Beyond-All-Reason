@@ -53,11 +53,18 @@ local function loadConditionDefinitions()
 	}
 end
 
+local function copyValue(value)
+	if type(value) == "table" then
+		return table.copy(value)
+	end
+	return value
+end
+
 local function processRawTriggers(rawTriggers)
 	local triggers = {}
 
 	for triggerID, rawTrigger in pairs(rawTriggers) do
-		local settings = rawTrigger.settings or {}
+		local settings = copyValue(rawTrigger.settings) or {}
 		settings.prerequisites = settings.prerequisites or {}
 		settings.repeating = settings.repeating or false
 		settings.difficulties = settings.difficulties or nil
@@ -65,32 +72,47 @@ local function processRawTriggers(rawTriggers)
 		settings.active = settings.active == nil and true or settings.active
 		settings.stages = settings.stages or {}
 
-		rawTrigger.settings = settings
-		rawTrigger.triggered = false
-		rawTrigger.repeatCount = 0
-		-- Threshold bookkeeping: `occurrences` tallies event conditions towards
-		-- `count`; `metricSatisfied` edge-triggers metric conditions.
-		rawTrigger.occurrences = 0
-		rawTrigger.metricSatisfied = false
+		local trigger = {
+			settings = settings,
+			actions = copyValue(rawTrigger.actions),
+			onActivate = rawTrigger.onActivate,
+			onProgress = rawTrigger.onProgress,
+			triggered = false,
+			repeatCount = 0,
+		}
+		trigger.condition = {
+			trigger = trigger,
+			type = rawTrigger.type,
+			parameters = copyValue(rawTrigger.parameters),
+			count = copyValue(rawTrigger.count),
+			atLeast = copyValue(rawTrigger.atLeast),
+			atMost = copyValue(rawTrigger.atMost),
+			-- Threshold bookkeeping:
+			-- - `occurrences` tallies event conditions towards their `count`
+			-- - `metricSatisfied` is the activation edge for metric conditions
+			occurrences = 0,
+			metricSatisfied = false,
+		}
 
-		triggers[triggerID] = table.copy(rawTrigger)
+		triggers[triggerID] = trigger
 	end
 
 	return triggers
 end
 
---- Groups triggers by type once at load, so per-frame call-in dispatch does not
---- have to scan every trigger for every type registered on that call-in.
-local function indexTriggersByType(triggers)
+--- Groups conditions by type once at load, so per-frame call-in dispatch does not
+--- have to scan every condition for every type registered on that call-in.
+local function indexConditionsByType(triggers)
 	local byType = {}
 
-	for triggerID, trigger in pairs(triggers) do
-		local ofType = byType[trigger.type]
+	for _, trigger in pairs(triggers) do
+		local condition = trigger.condition
+		local ofType = byType[condition.type]
 		if not ofType then
 			ofType = {}
-			byType[trigger.type] = ofType
+			byType[condition.type] = ofType
 		end
-		ofType[#ofType + 1] = { id = triggerID, trigger = trigger }
+		ofType[#ofType + 1] = condition
 	end
 
 	return byType
@@ -99,5 +121,5 @@ end
 return {
 	LoadConditionDefinitions = loadConditionDefinitions,
 	ProcessRawTriggers = processRawTriggers,
-	IndexTriggersByType = indexTriggersByType,
+	IndexConditionsByType = indexConditionsByType,
 }

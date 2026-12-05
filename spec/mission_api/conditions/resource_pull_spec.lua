@@ -15,16 +15,14 @@ local resourcePull = MissionSpecEnv.include(env, "luarules/mission_api/condition
 local onGameFrame = resourcePull.callins.GameFrame
 
 describe("mission_api.conditions.resource_pull", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
 		local context = ConditionContextBuilder.new():Build()
 		return context, context.sampledValues
 	end
-
-	local triggerID = "t"
 
 	-- Pull comes from a built team, so the tuple GetTeamResources returns keeps the
 	-- engine's field order.
@@ -46,15 +44,15 @@ describe("mission_api.conditions.resource_pull", function()
 	it("only samples once per second", function()
 		local context, sampled = newContext()
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(trigger({ teamName = 0, resource = "metal" }), triggerID, context, 1)
+		onGameFrame(newCondition({ teamName = 0, resource = "metal" }), context, 1)
 		assert.are.same({}, sampled())
 	end)
 
 	it("samples the pull of the named resource", function()
 		local context, sampled = newContext()
 		env.Spring.GetTeamResources = resources(10, 25)
-		onGameFrame(trigger({ teamName = 0, resource = "metal" }), triggerID, context, Game.gameSpeed)
-		onGameFrame(trigger({ teamName = 0, resource = "energy" }), triggerID, context, Game.gameSpeed)
+		onGameFrame(newCondition({ teamName = 0, resource = "metal" }), context, Game.gameSpeed)
+		onGameFrame(newCondition({ teamName = 0, resource = "energy" }), context, Game.gameSpeed)
 		assert.are.same({ 10, 25 }, sampled())
 	end)
 end)

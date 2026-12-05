@@ -20,7 +20,7 @@ return {
 	callins = {
 		-- A dead attacker passes no attacker info. We recover attackerTeam from any projectiles when we can.
 		-- Death and self-destruct explosions use real weapons but have neither an attacker nor a projectile.
-		UnitDamaged = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, damage, paralyzer,
+		UnitDamaged = function(condition, context, unitID, unitDefID, unitTeam, damage, paralyzer,
 		                       weaponDefID, projectileID, attackerID, attackerDefID, attackerTeam)
 			if not canHaveAttacker(weaponDefID) then
 				return
@@ -32,11 +32,11 @@ return {
 			if not attackerTeam or Spring.AreTeamsAllied(attackerTeam, unitTeam) then
 				return
 			end
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			if not context.IsUnitIncluded(unitID, parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }
