@@ -47,14 +47,28 @@ local bestMex
 local unitShape = false
 local activeShape
 
+---@type { x: number, y: number, z: number }?
 local selectedSpot
 local selectedPos
+---@type UnitDefID?
 local selectedMex
+---@type UnitDefID?
 local selectedGeo
 local showMexUpgradeCursor = false
 
 local metalMap = false
-local buildCmd = {}
+local buildCmd = {} ---@type table[]
+---@class QuickMexPress
+---@field x integer
+---@field y integer
+---@field mex UnitDefID
+---@field spot? {x: number, y: number, z: number}
+---@field thresholdSquared number
+---@field dragging? boolean
+---@field radius? number
+
+---@type QuickMexPress?
+local mexPress
 
 -- Pre-allocated reusable tables to avoid per-update allocations
 ---@type { x: number, y: number, z: number }
@@ -62,7 +76,7 @@ local reusePos = { x = 0, y = 0, z = 0 }
 local reuseCmdPos = { 0, 0, 0 }
 local reuseUnitShape = { 0, 0, 0, 0, 0, 0 }
 
-local updateTime = 0
+local updateTime = 0.0
 local lastMx, lastMy = -1, -1
 local selectionDirty = true
 
@@ -79,6 +93,7 @@ end
 
 ---@type table
 local spotFinder
+---@type table
 local spotBuilder
 
 local function getMexActivationRadiusSquared(spot)
@@ -141,19 +156,14 @@ end
 
 local selectedUnits = Spring.GetSelectedUnits()
 function widget:SelectionChanged(sel)
+	mexPress = nil
 	selectedUnits = sel
 	bestMex = spotBuilder.GetBestExtractorFromBuilders(selectedUnits, mexConstructors, mexBuildings)
 	bestGeo = spotBuilder.GetBestExtractorFromBuilders(selectedUnits, geoConstructors, geoBuildings)
 	selectionDirty = true
 end
 
-local function updatePreview(dt)
-	updateTime = updateTime + dt
-	if updateTime < 0.05 then
-		return
-	end
-	updateTime = 0
-
+local function updatePreview(mx, my)
 	if not selectedUnits or #selectedUnits == 0 then
 		clearGhostBuild()
 		return
@@ -176,9 +186,7 @@ local function updatePreview(dt)
 		return
 	end
 
-	local mx, my = spGetMouseState()
-
-	-- Skip all expensive work if mouse hasn't moved and selection hasn't changed
+	-- Keep checking a hovered upgrade while the target can change under a stationary cursor.
 	if mx == lastMx and my == lastMy and not selectionDirty and not showMexUpgradeCursor then
 		return
 	end
@@ -347,39 +355,120 @@ local function updatePreview(dt)
 end
 
 function widget:Update(dt)
-	updatePreview(dt)
+	if mexPress and mexPress.radius then
+		spSetMouseCursor("areamex")
+		return
+	end
+
+	if not mexPress then
+		updateTime = updateTime + dt
+		if updateTime >= 0.05 then
+			updateTime = 0
+			updatePreview(spGetMouseState())
+		end
+	end
+
 	if showMexUpgradeCursor and buildCmd[1] then
 		spSetMouseCursor("upgmex")
 	end
 end
 
+---@param x integer
+---@param y integer
 function widget:MousePress(x, y, button)
-	if not bestMex and not bestGeo then
-		clearGhostBuild()
-		return
+	if button ~= 3 or mexPress or Spring.IsAboveMiniMap(x, y) then
+		return false
 	end
 
-	-- update runs on a timer for performance reasons, but this can result in edge-cases where if
-	-- the click happens at a certain time, the build commands won't be ready yet, and a guard
-	-- command will be issued. We force an update on click to make sure that all the data needed is here and ready
-	lastMx, lastMy = -1, -1 -- force fresh update
-	updatePreview(1)
-
-	if not buildCmd or not buildCmd[1] then
-		return
+	-- A click can arrive before the next throttled hover update.
+	lastMx, lastMy = -1, -1
+	updatePreview(x, y)
+	if not buildCmd[1] then
+		return false
 	end
 
-	if button == 3 then
+	if selectedMex and not select(2, spGetActiveCommand()) then
+		local threshold = Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
+		mexPress = { x = x, y = y, spot = selectedSpot, mex = selectedMex, thresholdSquared = threshold * threshold }
+		return true
+	elseif selectedGeo then
 		local _, _, _, shift = spGetModKeyState()
-		if selectedMex then
-			spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift)
-			return true
+		spotBuilder.ApplyPreviewCmds(buildCmd, geoConstructors, shift)
+		return true
+	end
+	return false
+end
+
+---@param press QuickMexPress
+---@param x integer
+---@param y integer
+local function updateMexDrag(press, x, y)
+	if not press.dragging then
+		if mathDistance2dSquared(x, y, press.x, press.y) <= press.thresholdSquared then
+			return
 		end
-		if selectedGeo then
-			spotBuilder.ApplyPreviewCmds(buildCmd, geoConstructors, shift)
-			return true
+		press.dragging = true
+		clearGhostBuild()
+	end
+	local spot = press.spot
+	press.radius = nil
+	if not (spot and WG.areamex and WG.areamex.buildArea) or Spring.IsAboveMiniMap(x, y) then
+		return
+	end
+	local _, pos = spTraceScreenRay(x, y, true, false, false, true)
+	press.radius = pos and math.sqrt(mathDistance2dSquared(spot.x, spot.z, pos[1], pos[3]))
+end
+
+---@param x integer
+---@param y integer
+function widget:MouseMove(x, y, _dx, _dy, button)
+	if mexPress and button == 3 then
+		updateMexDrag(mexPress, x, y)
+	end
+end
+
+function widget:DrawWorld()
+	if mexPress and mexPress.spot and mexPress.radius then
+		local spot = mexPress.spot
+		gl.Color(0.3, 1, 0.4, 0.9)
+		gl.DrawGroundCircle(spot.x, spot.y, spot.z, mexPress.radius, 64)
+		gl.Color(1, 1, 1, 1)
+	end
+end
+
+---@param x integer
+---@param y integer
+function widget:MouseRelease(x, y, button)
+	if button ~= 3 or not mexPress then
+		return false
+	end
+	updateMexDrag(mexPress, x, y)
+	local press = mexPress
+	mexPress = nil
+	local _, _, _, _, _, offscreen = spGetMouseState()
+	local _, activeCmd = spGetActiveCommand()
+	if
+		offscreen
+		or Spring.IsAboveMiniMap(x, y)
+		or activeCmd
+		or (#selectedUnits == 1 and unitIsCloaked(selectedUnits[1]))
+	then
+		clearGhostBuild()
+		return false
+	end
+	local _, _, _, shift = spGetModKeyState()
+	if press.dragging then
+		if press.spot and press.radius and press.radius > 0 then
+			WG.areamex.buildArea(press.spot.x, press.spot.z, press.radius, press.mex, shift, press.spot)
+		end
+	else
+		lastMx, lastMy = -1, -1
+		updatePreview(press.x, press.y)
+		if buildCmd[1] and selectedMex == press.mex and selectedSpot == press.spot then
+			spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift)
 		end
 	end
+	return true
 end
 
 function widget:Shutdown()

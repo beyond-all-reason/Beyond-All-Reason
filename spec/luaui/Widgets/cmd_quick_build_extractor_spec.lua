@@ -1,13 +1,20 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
-describe("Quick Build cursor", function()
+describe("Quick Mex right mouse gestures", function()
 	---@type table<string, any>
 	local quick
 	---@type table<string, any>
 	local env
+	---@type table<string, any>
+	local area
+	---@type table[]
+	local orders
+	local queue
 	local cursorOverrides = {}
 	local hoveredDef = 0
-	local x = 102
+	---@type table<table, { x: number, y: number, z: number }[]>
+	local optionsBySpot
+	local x, shift = 102, false
 	local spots = {
 		{ x = 100, y = 0, z = 100, worth = 1 },
 		{ x = 150, y = 0, z = 100, worth = 1 },
@@ -15,8 +22,9 @@ describe("Quick Build cursor", function()
 	}
 
 	before_each(function()
-		quick, cursorOverrides = {}, {}
-		x, hoveredDef = 102, 0
+		area, optionsBySpot, queue = {}, {}, {}
+		quick, orders, cursorOverrides = {}, {}, {}
+		x, shift, hoveredDef = 102, false, 0
 		local constructors = { [11] = { building = { -7 } } }
 		local geoConstructors = { [11] = { building = { -11 } } }
 		local function empty() end
@@ -28,7 +36,9 @@ describe("Quick Build cursor", function()
 				[10] = { buildOptions = {}, customParams = {} },
 				[11] = { buildOptions = {}, customParams = { techlevel = "2" } },
 			},
-			widget = quick,
+			Game = { squareSize = 8, extractorRadius = 80 },
+			GameCMD = { AREA_MEX = 30100 },
+			widget = area,
 			WG = {
 				DrawUnitShapeGL4 = function()
 					return 1
@@ -38,6 +48,9 @@ describe("Quick Build cursor", function()
 					metalSpotsList = spots,
 					GetClosestMexSpot = function(mx, mz)
 						return math.getClosestPosition(mx, mz, spots)
+					end,
+					IsMexPositionValid = function(spot, mx, mz)
+						return spot.x == mx and spot.z == mz
 					end,
 					GetClosestGeoSpot = function()
 						return { x = 300, y = 0, z = 300 }
@@ -71,12 +84,29 @@ describe("Quick Build cursor", function()
 					ExtractorCanBeBuiltOnSpot = function()
 						return true
 					end,
+					SpotHasExtractorQueued = function()
+						return false
+					end,
+					GetExtractorBuildOptions = function(spot)
+						return optionsBySpot[spot] or { spot }, 1
+					end,
 					PreviewExtractorCommand = function(pos, mex)
 						return { mex, pos[1], 0, pos[3], 0, 1 }
+					end,
+					ApplyPreviewCmds = function(cmds, _, append)
+						for _, cmd in ipairs(cmds) do
+							orders[#orders + 1] = { cmd[1], cmd[2], cmd[4], append }
+						end
 					end,
 				},
 			},
 			Spring = {
+				GetBuildFacing = function()
+					return 0
+				end,
+				GetConfigInt = function(_, default)
+					return default
+				end,
 				GetSelectedUnits = function()
 					return { 11 }
 				end,
@@ -85,6 +115,12 @@ describe("Quick Build cursor", function()
 				end,
 				GetUnitPosition = function()
 					return 90, 0, 100
+				end,
+				GetUnitCommands = function()
+					return queue
+				end,
+				GetModKeyState = function()
+					return false, false, false, shift
 				end,
 				GetMouseState = function()
 					return x, 100
@@ -98,32 +134,151 @@ describe("Quick Build cursor", function()
 				SetMouseCursor = function(cursor)
 					cursorOverrides[#cursorOverrides + 1] = cursor
 				end,
+				IsAboveMiniMap = function()
+					return false
+				end,
 				GetActiveCommand = empty,
 			},
 		})
+		SpecEnv.include(env, "luaui/Widgets/cmd_area_mex.lua")
+		area:Initialize()
+		area:SelectionChanged({ 11 })
+		env.widget = quick
 		SpecEnv.include(env, "luaui/Widgets/cmd_quick_build_extractor.lua")
 		quick:Initialize()
 		quick:SelectionChanged({ 11 })
 	end)
 
-	it("uses the animated cursor for a buildable T1 to T2 mex upgrade", function()
+	it("places one mex on release and leaves the default cursor in place", function()
+		quick:Update(1)
+		assert.is_not_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		quick:Update(1)
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:Update(1)
+		assert.same({}, cursorOverrides)
+		assert.same({}, orders)
+		shift = true
+		x = x + 2
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 102, 100, true } }, orders)
+	end)
+
+	it("animates the cursor only while a valid T1 to T2 mex upgrade is targeted", function()
 		hoveredDef = 8
 		quick:Update(1)
 		assert.same({ "upgmex" }, cursorOverrides)
 		assert.equal(7, env.WG.QuickBuildExtractor.GetPreviewCommand()[1])
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:Update(1)
+		assert.same({ "upgmex", "upgmex" }, cursorOverrides)
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 90, 100, false } }, orders)
+
+		hoveredDef, x = 0, x + 1
+		quick:Update(1)
+		assert.same({ "upgmex", "upgmex" }, cursorOverrides)
 	end)
 
-	it("keeps the normal cursor for new mexes, same-tier replacements and geo upgrades", function()
+	it("shows the building preview for a same-tier mex replacement and a geo upgrade", function()
+		hoveredDef = 9
 		quick:Update(1)
 		assert.equal(7, env.WG.QuickBuildExtractor.GetPreviewCommand()[1])
-
-		hoveredDef, x = 9, x + 1
-		quick:Update(1)
-		assert.equal(7, env.WG.QuickBuildExtractor.GetPreviewCommand()[1])
-
 		hoveredDef, x = 10, x + 1
 		quick:Update(1)
 		assert.equal(11, env.WG.QuickBuildExtractor.GetPreviewCommand()[1])
 		assert.same({}, cursorOverrides)
+	end)
+
+	it("keeps the default cursor when the upgrade cannot be built", function()
+		hoveredDef = 8
+		env.WG.resource_spot_builder.PreviewExtractorCommand = function() end
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.same({}, cursorOverrides)
+	end)
+
+	it("replaces the single preview with an area and queues only the spots inside it", function()
+		quick:MousePress(x, 100, 3)
+		x = 190
+		quick:MouseMove(x, 100, 88, 0, 3)
+		quick:Update(1)
+		assert.same({ "areamex" }, cursorOverrides)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.same({}, orders)
+		shift = true
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 100, 100, true }, { 7, 150, 100, true } }, orders)
+	end)
+
+	it("visits the clicked spot first even when another spot is closer to the builder", function()
+		area:CommandNotify(30100, { 250, 0, 100, 160 }, { shift = false })
+		assert.same({ { 7, 250, 100, false }, { 7, 150, 100, false }, { 7, 100, 100, false } }, orders)
+	end)
+
+	it("chooses the first placement using both its approach and the remaining route", function()
+		optionsBySpot[spots[1]] = { spots[1], { x = 103, y = 0, z = 103 } }
+		optionsBySpot[spots[2]] = { { x = 150, y = 0, z = 130 } }
+		quick:MousePress(x, 100, 3)
+		quick:MouseRelease(190, 100, 3)
+		assert.same({ { 7, 103, 103, false }, { 7, 150, 130, false } }, orders)
+	end)
+
+	it("matches the shortest of all placement combinations along a three-spot route", function()
+		optionsBySpot[spots[1]] = { spots[1], { x = 108, y = 0, z = 110 } }
+		optionsBySpot[spots[2]] = { spots[2], { x = 148, y = 0, z = 114 } }
+		optionsBySpot[spots[3]] = { { x = 246, y = 0, z = 136 }, { x = 240, y = 0, z = 145 } }
+		local function distance(ax, az, bx, bz)
+			return math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+		end
+		local shortest = math.huge
+		for _, a in ipairs(optionsBySpot[spots[1]]) do
+			for _, b in ipairs(optionsBySpot[spots[2]]) do
+				for _, c in ipairs(optionsBySpot[spots[3]]) do
+					local length = distance(90, 100, a.x, a.z)
+						+ distance(a.x, a.z, b.x, b.z)
+						+ distance(b.x, b.z, c.x, c.z)
+					shortest = math.min(shortest, length)
+				end
+			end
+		end
+		area:CommandNotify(30100, { 100, 0, 100, 180 }, { shift = false })
+		assert.equal(3, #orders)
+		local px, pz, length = 90, 100, 0.0
+		for _, order in ipairs(orders) do
+			length = length + distance(px, pz, order[2], order[3])
+			px, pz = order[2], order[3]
+		end
+		assert.near(shortest, length, 1e-7)
+	end)
+
+	it("uses the queue end for the approach and skips the already queued starting spot", function()
+		queue = { { params = { 200, 0, 100 } } }
+		env.WG.resource_spot_builder.SpotHasExtractorQueued = function(spot)
+			return spot == spots[1]
+		end
+		optionsBySpot[spots[2]] = { spots[2], { x = 160, y = 0, z = 100 } }
+		area:CommandNotify(30100, { 100, 0, 100, 80 }, { shift = true })
+		assert.same({ { 7, 160, 100, true } }, orders)
+	end)
+
+	it("keeps room for a fixed upgrade on a neighboring spot", function()
+		optionsBySpot[spots[1]] = { { x = 100, y = 0, z = 120 }, { x = 138, y = 0, z = 100 } }
+		optionsBySpot[spots[2]] = { { x = 145, y = 0, z = 100 } }
+		area:CommandNotify(30100, { 100, 0, 100, 80 }, { shift = false })
+		assert.same({ { 7, 100, 120, false }, { 7, 145, 100, false } }, orders)
+	end)
+
+	it("moves a later reservation when the clicked spot has only one possible placement", function()
+		optionsBySpot[spots[1]] = { { x = 140, y = 0, z = 100 } }
+		optionsBySpot[spots[2]] = { spots[2], { x = 170, y = 0, z = 100 } }
+		area:CommandNotify(30100, { 100, 0, 100, 80 }, { shift = false })
+		assert.same({ { 7, 140, 100, false }, { 7, 170, 100, false } }, orders)
+	end)
+
+	it("cancels when the selection changes before release", function()
+		quick:MousePress(x, 100, 3)
+		quick:SelectionChanged({})
+		quick:MouseRelease(190, 100, 3)
+		assert.same({}, orders)
 	end)
 end)

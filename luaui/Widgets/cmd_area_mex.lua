@@ -35,24 +35,6 @@ local function setAreaMexType(uDefID)
 	selectedMex = -uDefID
 end
 
-function widget:Initialize()
-	if not WG.resource_spot_builder or not WG.resource_spot_finder then
-		Spring.Echo("Area Mex: the mex/geo resource spot API is missing, disabling")
-		widgetHandler:RemoveWidget()
-		return
-	end
-
-	metalSpots = WG.resource_spot_finder.metalSpotsList
-	metalMap = WG.resource_spot_finder.isMetalMap
-	mexBuildings = WG.resource_spot_builder.GetMexBuildings()
-	mexConstructors = WG.resource_spot_builder.GetMexConstructors()
-
-	WG.areamex = {}
-	WG.areamex.setAreaMexType = function(uDefID)
-		setAreaMexType(uDefID)
-	end
-end
-
 ---Gets the position of the last command in a unit's queue, or nil if the queue is empty
 ---@param unitID UnitID
 ---@return number|nil x
@@ -127,54 +109,150 @@ local function getSpotsInArea(x, z, radius)
 	return validSpots
 end
 
----Make build commands for all passed in spots, but do not apply them
----@param spots table
----@return table An array of commands, in the same format as PreviewExtractorCommand
-local function getCmdsForValidSpots(spots, shift)
-	local cmds = {}
-	for i = 1, #spots do
-		local spot = spots[i]
-		local spotHasQueue = shift and WG.resource_spot_builder.SpotHasExtractorQueued(spot) or false
-		if not spotHasQueue then
-			local pos = { spot.x, spot.y, spot.z }
-			local cmd = WG.resource_spot_builder.PreviewExtractorCommand(pos, selectedMex, spot)
-			if cmd then
-				cmds[#cmds + 1] = cmd
+local function orderSpots(spots, firstSpot, start, mex, facing, shift)
+	local pending, route = {}, {}
+	for _, spot in ipairs(spots) do
+		if not (shift and WG.resource_spot_builder.SpotHasExtractorQueued(spot)) then
+			local positions, owner = WG.resource_spot_builder.GetExtractorBuildOptions(spot, mex, facing)
+			if positions and positions[1] then
+				local site = {
+					spot = spot,
+					positions = positions,
+					owner = owner,
+					placement = math.getClosestPosition(spot.x, spot.z, positions),
+					remaining = {},
+				}
+				if spot == firstSpot then
+					route[1] = site
+				else
+					pending[#pending + 1] = site
+				end
 			end
 		end
 	end
-	return cmds
+
+	local from = route[1] and route[1].spot or start
+	while #pending > 0 do
+		local bestIndex, bestScore = 1, math.huge
+		for i, site in ipairs(pending) do
+			local spot = site.spot
+			local score = math.distance2dSquared(from.x, from.z, spot.x, spot.z) / spot.worth
+			if score < bestScore then
+				bestIndex, bestScore = i, score
+			end
+		end
+		local site = taremove(pending, bestIndex)
+		route[#route + 1] = site
+		from = site.spot
+	end
+	return route
 end
 
----Nearest neighbor search. Spots are passed in to do minor weighting based on mex value
----@param cmds table
----@param spots table
----@param shift boolean Whether shift was held (appending to existing queue)
-local function calculateCmdOrder(cmds, spots, shift)
-	local builderPos = getAvgPositionOfValidBuilders(selectedUnits, mexConstructors, selectedMex, shift)
-	if not builderPos then
-		return {}
+local function distance(a, b)
+	return math.sqrt(math.distance2dSquared(a.x, a.z, b.x, b.z))
+end
+
+local function nearbyPlacements(route, site, count, width, depth)
+	local neighbors = {}
+	for i = 1, count do
+		local other = route[i]
+		local pos = other.placement
+		if
+			other ~= site
+			and pos
+			and math.abs(site.spot.x - pos.x) < Game.extractorRadius + width
+			and math.abs(site.spot.z - pos.z) < Game.extractorRadius + depth
+		then
+			neighbors[#neighbors + 1] = pos
+		end
 	end
-	local orderedCommands = {}
-	local pos = {}
-	while #cmds > 0 do
-		local shortestDist = math.huge
-		local shortestIndex = -1
-		for i = 1, #cmds do
-			local dist = math.distance2dSquared(builderPos.x, builderPos.z, cmds[i][2], cmds[i][4])
-			dist = dist / spots[i].worth
-			if dist < shortestDist then
-				shortestDist = dist
-				shortestIndex = i
-				pos = { x = cmds[i][2], z = cmds[i][4] }
+	return neighbors
+end
+
+local function overlapsPlacement(pos, neighbors, width, depth)
+	for _, other in ipairs(neighbors) do
+		if math.abs(pos.x - other.x) < width and math.abs(pos.z - other.z) < depth then
+			return true
+		end
+	end
+	return false
+end
+
+local function setRemainingDistances(site, following)
+	local dx, dz = following.spot.x - site.spot.x, following.spot.z - site.spot.z
+	local length = math.max(1, math.sqrt(dx * dx + dz * dz))
+	local ux, uz = dx / length, dz / length
+	-- Project onto the leg between spot centers to get a lower bound for each remaining route.
+	local candidates = {}
+	for k, pos in ipairs(following.positions) do
+		local tail = following.remaining[k] or 0
+		local projection = (pos.x - site.spot.x) * ux + (pos.z - site.spot.z) * uz
+		candidates[k] = { pos = pos, tail = tail, bound = projection + tail }
+	end
+	table.sort(candidates, function(a, b)
+		return a.bound < b.bound
+	end)
+	for j, pos in ipairs(site.positions) do
+		local projection = (pos.x - site.spot.x) * ux + (pos.z - site.spot.z) * uz
+		local best = math.huge
+		for _, candidate in ipairs(candidates) do
+			if candidate.bound - projection > best + 1e-7 then
+				break
+			end
+			best = math.min(best, distance(pos, candidate.pos) + candidate.tail)
+		end
+		site.remaining[j] = best
+	end
+end
+
+---@param mex UnitDefID
+local function planPlacements(route, start, mex, facing)
+	-- Work backwards: each candidate stores the shortest remaining distance through the ordered spots.
+	for i = #route - 1, 1, -1 do
+		setRemainingDistances(route[i], route[i + 1])
+	end
+
+	local def = assert(UnitDefs[mex])
+	local width, depth = def.xsize * Game.squareSize, def.zsize * Game.squareSize
+	if facing % 2 == 1 then
+		width, depth = depth, width
+	end
+	-- If central placements overlap, give earlier stops first choice of the available build squares.
+	for i, site in ipairs(route) do
+		local neighbors = nearbyPlacements(route, site, i - 1, width, depth)
+		if overlapsPlacement(site.placement, neighbors, width, depth) then
+			site.placement = nil
+			local best = math.huge
+			for _, pos in ipairs(site.positions) do
+				local dist = distance(site.spot, pos)
+				if dist < best and not overlapsPlacement(pos, neighbors, width, depth) then
+					site.placement, best = pos, dist
+				end
 			end
 		end
-		orderedCommands[#orderedCommands + 1] = cmds[shortestIndex]
-		taremove(cmds, shortestIndex)
-		taremove(spots, shortestIndex)
-		builderPos = pos
 	end
-	return orderedCommands
+
+	local commands, from = {}, start
+	for _, site in ipairs(route) do
+		local neighbors = nearbyPlacements(route, site, #route, width, depth)
+		local best ---@type { x: number, y: number, z: number }?
+		local bestCost = math.huge
+		for j, pos in ipairs(site.positions) do
+			local cost = distance(from, pos) + (site.remaining[j] or 0)
+			if
+				(cost < bestCost or (cost == bestCost and pos == site.placement))
+				and not overlapsPlacement(pos, neighbors, width, depth)
+			then
+				best, bestCost = pos, cost
+			end
+		end
+		site.placement = best
+		if best then
+			commands[#commands + 1] = { mex, best.x, best.y, best.z, facing, site.owner }
+			from = best
+		end
+	end
+	return commands
 end
 
 local function getSelectedBuilderIDs()
@@ -203,6 +281,52 @@ local function mapCommandsToBuildingInfos(cmds)
 	return buildings
 end
 
+local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift, firstSpot)
+	local start = getAvgPositionOfValidBuilders(selectedUnits, mexConstructors, mex, shift)
+	if not start then
+		return
+	end
+	local spots = getSpotsInArea(cmdX, cmdZ, cmdRadius)
+	if WG.skip_allied_upgrade then
+		spots = WG.skip_allied_upgrade.filterOutAlliedSpots(spots, mexBuildings)
+	end
+
+	local facing = Spring.GetBuildFacing() or 1
+	local route = orderSpots(spots, firstSpot, start, mex, facing, shift)
+	local sortedCmds = planPlacements(route, start, mex, facing)
+
+	-- WG["build_split"] has to be guarded because it can be disabled in settings
+	local isBuildSplitActive = WG.build_split and WG.build_split.isActive()
+	if shift and isBuildSplitActive and #sortedCmds > 0 then
+		WG.build_split.splitBuildings(getSelectedBuilderIDs(), mapCommandsToBuildingInfos(sortedCmds), { "shift" })
+	else
+		WG.resource_spot_builder.ApplyPreviewCmds(sortedCmds, mexConstructors, shift)
+	end
+end
+
+function widget:Initialize()
+	if not WG.resource_spot_builder or not WG.resource_spot_finder then
+		Spring.Echo("Area Mex: the mex/geo resource spot API is missing, disabling")
+		widgetHandler:RemoveWidget()
+		return
+	end
+
+	metalSpots = WG.resource_spot_finder.metalSpotsList
+	metalMap = WG.resource_spot_finder.isMetalMap
+	mexBuildings = WG.resource_spot_builder.GetMexBuildings()
+	mexConstructors = WG.resource_spot_builder.GetMexConstructors()
+
+	WG.areamex = {}
+	WG.areamex.setAreaMexType = setAreaMexType
+	if not metalMap then
+		WG.areamex.buildArea = buildArea
+	end
+end
+
+function widget:Shutdown()
+	WG.areamex = nil
+end
+
 function widget:CommandNotify(id, params, options)
 	if id ~= CMD_AREA_MEX then
 		return
@@ -213,28 +337,17 @@ function widget:CommandNotify(id, params, options)
 		return true
 	end
 
-	local spots = getSpotsInArea(cmdX, cmdZ, cmdRadius)
-	if WG.skip_allied_upgrade then
-		spots = WG.skip_allied_upgrade.filterOutAlliedSpots(spots, mexBuildings)
-	end
-
 	if not selectedMex then
 		selectedMex =
 			WG.resource_spot_builder.GetBestExtractorFromBuilders(selectedUnits, mexConstructors, mexBuildings)
 	end
 
-	local alt, ctrl, meta, shift = Spring.GetModKeyState()
-	local cmds = getCmdsForValidSpots(spots, shift)
-	local sortedCmds = calculateCmdOrder(cmds, spots, shift)
-
-	-- WG["build_split"] has to be guarded because it can be disabled in settings
-	local isBuildSplitActive = WG.build_split and WG.build_split.isActive()
-	if options.shift and isBuildSplitActive and #sortedCmds > 0 then
-		WG.build_split.splitBuildings(getSelectedBuilderIDs(), mapCommandsToBuildingInfos(sortedCmds), { "shift" })
-	else
-		WG.resource_spot_builder.ApplyPreviewCmds(sortedCmds, mexConstructors, shift)
+	local finder = WG.resource_spot_finder ---@type table
+	local firstSpot = finder.GetClosestMexSpot(cmdX, cmdZ)
+	if firstSpot and not finder.IsMexPositionValid(firstSpot, cmdX, cmdZ) then
+		firstSpot = nil
 	end
-
+	buildArea(cmdX, cmdZ, cmdRadius, selectedMex, options.shift, firstSpot)
 	selectedMex = nil
 
 	if not options.shift then
