@@ -103,7 +103,7 @@ end
 local function loadCondition(triggerID, rawTrigger)
 	local trigger = conditionsLoader.ProcessRawTriggers({ [triggerID] = rawTrigger })[triggerID]
 	GG["MissionAPI"].Triggers[triggerID] = trigger
-	return trigger.condition
+	return trigger.conditions[1]
 end
 
 --- A metric condition and its trigger, shaped the way objectives_loader builds them.
@@ -160,7 +160,7 @@ describe("mission_api trigger gadget metric evaluation", function()
 		evaluateMetric(condition, 0)
 
 		assert.are.equal(0, condition.lastValue)
-		assert.is_false(condition.metricSatisfied)
+		assert.is_true(condition.trigger.armed)
 	end)
 end)
 
@@ -245,8 +245,8 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 			settings = { repeating = true },
 			actions = {},
 		})
-		condition.metricSatisfied = true
 		condition.lastValue = 7
+		condition.trigger.armed = false
 		condition.trigger.triggered = true
 		condition.trigger.repeatCount = 1
 		return condition
@@ -294,8 +294,8 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 				actions = {},
 			})
 			local trigger = condition.trigger
-			condition.metricSatisfied = startsSatisfied
 			condition.lastValue = startsSatisfied and IN_RANGE or OUT_OF_RANGE
+			trigger.armed = not startsSatisfied
 			trigger.triggered = startsSatisfied
 			trigger.repeatCount = startsSatisfied and 1 or 0
 

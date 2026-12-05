@@ -53,6 +53,13 @@ local function loadConditionDefinitions()
 	}
 end
 
+local function getRawConditions(rawTrigger)
+	if rawTrigger.conditions ~= nil then
+		return rawTrigger.conditions
+	end
+	return { rawTrigger }
+end
+
 local function copyValue(value)
 	if type(value) == "table" then
 		return table.copy(value)
@@ -73,26 +80,31 @@ local function processRawTriggers(rawTriggers)
 		settings.stages = settings.stages or {}
 
 		local trigger = {
+			conditions = {},
 			settings = settings,
 			actions = copyValue(rawTrigger.actions),
 			onActivate = rawTrigger.onActivate,
 			onProgress = rawTrigger.onProgress,
 			triggered = false,
 			repeatCount = 0,
+			isCompound = rawTrigger.conditions ~= nil,
+			armed = true,
 		}
-		trigger.condition = {
-			trigger = trigger,
-			type = rawTrigger.type,
-			parameters = copyValue(rawTrigger.parameters),
-			count = copyValue(rawTrigger.count),
-			atLeast = copyValue(rawTrigger.atLeast),
-			atMost = copyValue(rawTrigger.atMost),
-			-- Threshold bookkeeping:
-			-- - `occurrences` tallies event conditions towards their `count`
-			-- - `metricSatisfied` is the activation edge for metric conditions
-			occurrences = 0,
-			metricSatisfied = false,
-		}
+		for index, rawCondition in ipairs(getRawConditions(rawTrigger)) do
+			trigger.conditions[index] = {
+				trigger = trigger,
+				type = rawCondition.type,
+				parameters = copyValue(rawCondition.parameters),
+				count = copyValue(rawCondition.count),
+				atLeast = copyValue(rawCondition.atLeast),
+				atMost = copyValue(rawCondition.atMost),
+				-- Threshold bookkeeping:
+				-- - `occurrences` tallies event conditions towards their `count`
+				-- - `satisfied` is whether a compound trigger's condition is met
+				occurrences = 0,
+				satisfied = false,
+			}
+		end
 
 		triggers[triggerID] = trigger
 	end
@@ -106,13 +118,14 @@ local function indexConditionsByType(triggers)
 	local byType = {}
 
 	for _, trigger in pairs(triggers) do
-		local condition = trigger.condition
-		local ofType = byType[condition.type]
-		if not ofType then
-			ofType = {}
-			byType[condition.type] = ofType
+		for _, condition in ipairs(trigger.conditions) do
+			local ofType = byType[condition.type]
+			if not ofType then
+				ofType = {}
+				byType[condition.type] = ofType
+			end
+			ofType[#ofType + 1] = condition
 		end
-		ofType[#ofType + 1] = condition
 	end
 
 	return byType
@@ -120,6 +133,7 @@ end
 
 return {
 	LoadConditionDefinitions = loadConditionDefinitions,
-	ProcessRawTriggers = processRawTriggers,
+	GetRawConditions = getRawConditions,
 	IndexConditionsByType = indexConditionsByType,
+	ProcessRawTriggers = processRawTriggers,
 }
