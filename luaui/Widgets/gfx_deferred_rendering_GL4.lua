@@ -268,6 +268,8 @@ end
 ------------------------------ Light and Shader configurations ------------------
 
 local enableProjectileLightFlares = false -- set to true to show lens flare textures on projectile lights
+local largeExplosionLightRadius = 1800
+local largeExplosionLightLimit = 10
 
 local unitDefLights
 local featureDefLights
@@ -417,6 +419,8 @@ local engineNano = {
 }
 
 local lightRemoveQueue = {} -- stores lights that have expired life {gameframe = {lightIDs ... }}
+local largeExplosionLightIDs = {} -- oldest first
+local largeExplosionLightFrames = {} -- spawn frames
 
 local unitDefPeiceMapCache = {} -- maps unitDefID to piecemap
 
@@ -1652,6 +1656,35 @@ for wdid, wd in pairs(WeaponDefs) do
 	end
 end
 
+---@return boolean, integer?
+local function removeLargeExplosionLight(vbo)
+	local liveCount = 0
+	for i = 1, #largeExplosionLightIDs do
+		local instanceID = largeExplosionLightIDs[i]
+		if vbo.instanceIDtoIndex[instanceID] then
+			liveCount = liveCount + 1
+			largeExplosionLightIDs[liveCount] = instanceID
+			largeExplosionLightFrames[liveCount] = largeExplosionLightFrames[i]
+		end
+	end
+	for i = #largeExplosionLightIDs, liveCount + 1, -1 do
+		largeExplosionLightIDs[i] = nil
+		largeExplosionLightFrames[i] = nil
+	end
+	if liveCount < largeExplosionLightLimit then
+		return true
+	end
+	-- Explosion lights past the limit and later in the frame get denied.
+	if largeExplosionLightFrames[1] == gameFrame then
+		return false
+	end
+	-- Lights do not fade in. Older means dimmer. Still, this can cause bad popout:
+	local removedIndex = popElementInstance(vbo, largeExplosionLightIDs[1], true)
+	table.remove(largeExplosionLightIDs, 1)
+	table.remove(largeExplosionLightFrames, 1)
+	return true, removedIndex
+end
+
 -- a sim frame's explosions (px, py, pz, weaponID, ownerID runs), appended and uploaded as one range
 function widget:VisibleExplosionBatch(explosions, count)
 	local vbo = pointLightVBO
@@ -1664,11 +1697,25 @@ function widget:VisibleExplosionBatch(explosions, count)
 		if light and not (targetable[weaponID] and py - 300 > spGetGroundHeight(px, pz)) then
 			local lightParamTable = light.lightParamTable
 			if light.alwaysVisible or spIsSphereInView(px, py, pz, lightParamTable[4]) then
-				local groundHeight = spGetGroundHeight(px, pz) or 1
-				lightParamTable[1] = px
-				lightParamTable[2] = math_max(groundHeight + (light.yOffset or 0), py)
-				lightParamTable[3] = pz
-				AddLight(nil, nil, nil, vbo, lightParamTable, true)
+				local isLarge = lightParamTable[4] >= largeExplosionLightRadius
+				local allowed, removedIndex = true, nil
+				if isLarge then
+					allowed, removedIndex = removeLargeExplosionLight(vbo)
+					if removedIndex and removedIndex - 1 < appendStart then
+						appendStart = removedIndex - 1
+					end
+				end
+				if allowed then
+					local groundHeight = spGetGroundHeight(px, pz) or 1
+					lightParamTable[1] = px
+					lightParamTable[2] = math_max(groundHeight + (light.yOffset or 0), py)
+					lightParamTable[3] = pz
+					local instanceID = AddLight(nil, nil, nil, vbo, lightParamTable, true)
+					if isLarge then
+						largeExplosionLightIDs[#largeExplosionLightIDs + 1] = instanceID
+						largeExplosionLightFrames[#largeExplosionLightFrames + 1] = gameFrame
+					end
+				end
 			end
 		end
 	end
