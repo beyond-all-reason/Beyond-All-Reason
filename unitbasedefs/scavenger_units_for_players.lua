@@ -152,6 +152,7 @@ local function scavengerUnitsForPlayers(name, unitDef)
 		buildoptions[numBuildoptions + 2] = "legministarfall" -- Mini Starfall
 		buildoptions[numBuildoptions + 3] = "legafust3" -- Epic Fusion Reactor
 		buildoptions[numBuildoptions + 4] = "legadveconvt3" -- Epic Energy Converter
+		buildoptions[numBuildoptions + 5] = "legterminus" -- Terminus
 	end
 
 	-- Legion T3 Gantry
