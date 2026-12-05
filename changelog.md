@@ -55,6 +55,7 @@
   - Zombie wrecks sometimes rose as a whole pack again instead of a single unit, most visibly with commanders.
 
 # October
+- [Anti-air] With engine support, mobile AA can prioritize aircraft independently of automatic movement targets. Enabled for static AA and AA weapons on mixed-role units as well.
 - [Lava] will now damage unit wrecks, rocks, and other metal containing features.
 - [Zombies]
   - Zombie factories expire 5 minutes after rising. Expiring zombie buildings now self-destruct instead of vanishing.
