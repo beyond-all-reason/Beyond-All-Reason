@@ -1,7 +1,7 @@
 -- State of one world-space RMB gesture, owned from MousePress to MouseRelease.
 local click = {}
 
-function click.options()
+local function commandOptions()
 	local alt, ctrl, meta, shift = Spring.GetModKeyState()
 	if Spring.GetInvertQueueKey() then
 		shift = not shift
@@ -29,7 +29,6 @@ function click.begin(x, y, threshold, desc)
 		y = y,
 		distance = 0,
 		threshold = threshold,
-		options = click.options(),
 		cursor = cursor,
 		cursorScale = cursorScale,
 	}
@@ -50,8 +49,12 @@ function click.issue(press, handler)
 	if press.feature and not Spring.ValidFeatureID(press.feature) then
 		return
 	end
-	if press.params and not handler:CommandNotify(press.id, press.params, press.options) then
-		Spring.GiveOrder(press.id, press.params, press.options.coded)
+	if not press.params then
+		return
+	end
+	local options = commandOptions()
+	if not handler:CommandNotify(press.id, press.params, options) then
+		Spring.GiveOrder(press.id, press.params, options.coded)
 	end
 end
 

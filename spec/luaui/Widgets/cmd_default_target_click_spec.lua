@@ -17,7 +17,7 @@ describe("Default Target Click", function()
 			widget = {},
 			WG = {},
 			widgetHandler = { IsAbove = noop, CommandNotify = noop },
-			CMD = { OPT_RIGHT = 16, MOVE = 10 },
+			CMD = { OPT_RIGHT = 16, OPT_ALT = 128, OPT_CTRL = 64, OPT_META = 4, OPT_SHIFT = 32, MOVE = 10 },
 			CMDTYPE = {
 				ICON_UNIT_OR_AREA = 1,
 				ICON_UNIT_FEATURE_OR_AREA = 2,
@@ -189,6 +189,43 @@ describe("Default Target Click", function()
 		assert.is_false(env.widget:MouseRelease(60, 0, 3))
 		assert.is_nil(order)
 		assert.same({ 1, 2, 0 }, { moves, cancels, releases })
+	end)
+
+	it("issues the pressed target with the modifiers held at release", function()
+		local keys = { alt = true, meta = true } ---@type table<string, boolean?>
+		env.Spring.GetModKeyState = function()
+			return keys.alt == true, keys.ctrl == true, keys.meta == true, keys.shift == true
+		end
+		local notified, issued
+		env.widgetHandler.CommandNotify = function(_, _, _, options)
+			notified = options
+		end
+		env.Spring.GiveOrder = function(id, params, coded)
+			issued = { id, params, coded }
+		end
+		kind = env.CMDTYPE.ICON_UNIT_OR_AREA
+		local function releaseWith(releaseKeys, queued, mask)
+			assert.is_true(env.widget:MousePress(10, 20, 3))
+			keys = releaseKeys
+			env.widget:MouseRelease(10, 20, 3)
+			assert.same({
+				right = true,
+				alt = keys.alt == true,
+				ctrl = keys.ctrl == true,
+				meta = keys.meta == true,
+				shift = queued,
+				coded = mask,
+			}, notified)
+			assert.same({ command, { 32 }, mask }, issued)
+		end
+		local cmd = env.CMD
+		releaseWith({ ctrl = true, shift = true }, true, cmd.OPT_RIGHT + cmd.OPT_CTRL + cmd.OPT_SHIFT)
+		releaseWith({ alt = true, meta = true }, false, cmd.OPT_RIGHT + cmd.OPT_ALT + cmd.OPT_META)
+		env.Spring.GetInvertQueueKey = function()
+			return true
+		end
+		releaseWith({ shift = true }, false, cmd.OPT_RIGHT)
+		releaseWith({}, true, cmd.OPT_RIGHT + cmd.OPT_SHIFT)
 	end)
 
 	it("shows the pressed command until release even when the hover cursor changes", function()

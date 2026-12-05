@@ -1,4 +1,5 @@
 # December
+- [Controls] A default right-click keeps the target you pressed on and uses the modifier keys held when you release the mouse button.
 - [Controls] With CustomFormations2 disabled, right-drag from one end of a movement front to the other to place it.
 - [Extra Units]
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy

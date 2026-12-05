@@ -332,7 +332,6 @@ function widget:MouseRelease(x, y, button)
 	elseif drag then
 		gesture.unit, gesture.feature = nil, nil
 		gesture.params = dragParams(gesture, x, y)
-		gesture.options = click.options()
 	end
 	click.issue(gesture, widgetHandler)
 	return true
