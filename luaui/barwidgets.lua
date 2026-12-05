@@ -3556,6 +3556,12 @@ function widgetHandler:Update()
 		tracyZoneEnd()
 	end
 
+	-- Set the world cursor before tools and UI widgets apply their own cursors.
+	local mouse = self.WG.defaultCommandMouse
+	if mouse and not (modalActive or interfaceHidden or self.chobbyInterface or Spring.IsGUIHidden()) then
+		mouse.UpdateHover()
+	end
+
 	tracyZoneBeginN("W:Update")
 	for _, w in ipairs(self.UpdateList) do
 		tracyZoneBeginN(w._tracyUpdateName)
