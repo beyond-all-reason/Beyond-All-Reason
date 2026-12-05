@@ -9,7 +9,7 @@
 local difficulties = GG["MissionAPI"].Modules.ParameterTypes.Enums.Difficulty
 local objectivesLoader = VFS.Include("luarules/mission_api/objectives_loader.lua")
 
---- Whether a trigger is included in a mission script at the mission's current difficulty level.
+--- Whether a trigger would be included in the final mission script at a given difficulty level.
 local function includesTrigger(trigger, difficulty)
 	local difficultyNames = type(trigger.settings) == "table" and trigger.settings.difficulties
 	if type(difficultyNames) ~= "table" or next(difficultyNames) == nil then
