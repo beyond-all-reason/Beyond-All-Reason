@@ -700,6 +700,35 @@ describe("mission_api.validation.references", function()
 			V.assertNoMessageContaining(result, "must name an Event trigger")
 		end)
 	end)
+
+	describe("trigger prerequisites", function()
+		it("reports the difficulties where a trigger loads and none of its prerequisites does", function()
+			local result = V.validate(V.mission()
+				:WithTrigger("hardWarning", {
+					type = V.conditionTypes.MissionStarted,
+					settings = { difficulties = { "Hard" } },
+					actions = { "ok" },
+				})
+				:WithTrigger("followUp", {
+					type = V.conditionTypes.MissionStarted,
+					settings = { prerequisites = { "hardWarning" } },
+					actions = { "ok" },
+				})
+				:WithTrigger("followUpOnHard", {
+					type = V.conditionTypes.MissionStarted,
+					settings = { prerequisites = { "hardWarning" }, difficulties = { "Hard" } },
+					actions = { "ok" },
+				})
+				:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } }))
+
+			V.assertMessage(
+				result,
+				"Trigger has prerequisites, but none are loaded at these difficulties. Trigger: followUp, Difficulties: Story, Easy, Medium"
+			)
+			V.assertNoMessageContaining(result, "Trigger: followUpOnHard")
+		end)
+	end)
+
 	describe("variables", function()
 		it("reports a variable that is not declared", function()
 			V.missionAPI().Variables = { waveSize = 3 }
