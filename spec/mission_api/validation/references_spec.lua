@@ -702,8 +702,8 @@ describe("mission_api.validation.references", function()
 	end)
 
 	describe("trigger prerequisites", function()
-		local function mission(followUpSettings)
-			return V.mission()
+		it("reports the difficulties where a trigger loads and none of its prerequisites does", function()
+			local result = V.validate(V.mission()
 				:WithTrigger("hardWarning", {
 					type = V.conditionTypes.MissionStarted,
 					settings = { difficulties = { "Hard" } },
@@ -711,26 +711,21 @@ describe("mission_api.validation.references", function()
 				})
 				:WithTrigger("followUp", {
 					type = V.conditionTypes.MissionStarted,
-					settings = followUpSettings,
+					settings = { prerequisites = { "hardWarning" } },
 					actions = { "ok" },
 				})
-				:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })
-		end
-
-		it("reports a difficulty where a trigger loads and none of its prerequisites does", function()
-			local result = V.validate(mission({ prerequisites = { "hardWarning" } }))
+				:WithTrigger("followUpOnHard", {
+					type = V.conditionTypes.MissionStarted,
+					settings = { prerequisites = { "hardWarning" }, difficulties = { "Hard" } },
+					actions = { "ok" },
+				})
+				:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } }))
 
 			V.assertMessage(
 				result,
-				"Trigger has prerequisites, but none are loaded at this difficulty. Trigger: followUp, Difficulty: Easy"
+				"Trigger has prerequisites, but none are loaded at these difficulties. Trigger: followUp, Difficulties: Story, Easy, Medium"
 			)
-			V.assertNoMessageContaining(result, "Difficulty: Hard")
-		end)
-
-		it("accepts a trigger limited to the difficulties its prerequisites load at", function()
-			local result = V.validate(mission({ prerequisites = { "hardWarning" }, difficulties = { "Hard" } }))
-
-			V.assertNoMessageContaining(result, "none are loaded")
+			V.assertNoMessageContaining(result, "Trigger: followUpOnHard")
 		end)
 	end)
 

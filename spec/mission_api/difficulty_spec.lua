@@ -149,7 +149,7 @@ describe("mission_api.difficulty", function()
 		it("removes the triggers limited to other difficulties, and keeps the rest", function()
 			withDifficulty(EASY)
 			local triggers = {
-				hardOnly = { settings = { difficulties = { "Medium", "Hard" }, prerequisites = {} } },
+				mediumAndHard = { settings = { difficulties = { "Medium", "Hard" }, prerequisites = {} } },
 				easyAndHard = { settings = { difficulties = { "Easy", "Hard" }, prerequisites = {} } },
 				anyDifficulty = { settings = { difficulties = {}, prerequisites = {} } },
 				unlimited = { settings = { prerequisites = {} } },
@@ -157,7 +157,7 @@ describe("mission_api.difficulty", function()
 
 			difficulty.ResolveTriggers(triggers)
 
-			assert.is_nil(triggers.hardOnly)
+			assert.is_nil(triggers.mediumAndHard)
 			assert.is_table(triggers.easyAndHard)
 			assert.is_table(triggers.anyDifficulty)
 			assert.is_table(triggers.unlimited)

@@ -9,9 +9,10 @@
 local difficulties = GG["MissionAPI"].Modules.ParameterTypes.Enums.Difficulty
 local objectivesLoader = VFS.Include("luarules/mission_api/objectives_loader.lua")
 
-local function includeTrigger(trigger, difficulty)
-	local difficultyNames = trigger.settings.difficulties
-	if table.isNilOrEmpty(difficultyNames) then
+--- Whether a trigger is included in a mission script at the mission's current difficulty level.
+local function includesTrigger(trigger, difficulty)
+	local difficultyNames = type(trigger.settings) == "table" and trigger.settings.difficulties
+	if type(difficultyNames) ~= "table" or next(difficultyNames) == nil then
 		return true
 	end
 	for _, name in ipairs(difficultyNames) do
@@ -88,11 +89,11 @@ local function resolveThresholds(condition)
 	end
 end
 
---- Resolve trigger parameters, and remove any triggers excluded by the mission difficulty.
+--- Resolve trigger parameters and remove any triggers excluded by the mission difficulty.
 local function resolveTriggers(triggers)
 	local difficulty = GG["MissionAPI"].Difficulty
 	for triggerID, trigger in pairs(triggers) do
-		if not includeTrigger(trigger, difficulty) then
+		if not includesTrigger(trigger, difficulty) then
 			triggers[triggerID] = nil
 		end
 	end
@@ -154,6 +155,7 @@ end
 
 return {
 	FromName = fromName,
+	IncludesTrigger = includesTrigger,
 	IsDifficultiesTable = isDifficultiesTable,
 	PossibleValues = possibleValues,
 	ResolveTriggers = resolveTriggers,

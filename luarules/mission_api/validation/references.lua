@@ -1,5 +1,5 @@
 ---
---- Checks references: any named or pointer-based identity authored through the mission script.
+--- Checks references: any identity authored through the mission script and reused within it.
 --- Malformed entries are skipped, as sections.lua already reports them. A value that differs
 --- by difficulty refers to each of its difficulties' values, see context.PossibleValues.
 ---
@@ -150,21 +150,13 @@ end
 -- Trigger prerequisite references
 --------------------------------------------------------------------------------
 
-local function includesTrigger(trigger, difficultyName)
-	local difficultyNames = type(trigger.settings) == "table" and trigger.settings.difficulties
-	if type(difficultyNames) ~= "table" or next(difficultyNames) == nil then
-		return true
-	end
-	return table.contains(difficultyNames, difficultyName)
-end
-
 local function validateTriggerPrerequisites(context, report)
 	local difficulties = context.Enums[context.Types.Difficulty]
-	local difficultyNames = {}
+	local difficultyNameList = {}
 	for difficultyName in pairs(difficulties) do
-		difficultyNames[#difficultyNames + 1] = difficultyName
+		difficultyNameList[#difficultyNameList + 1] = difficultyName
 	end
-	table.sort(difficultyNames, function(a, b)
+	table.sort(difficultyNameList, function(a, b)
 		return difficulties[a] < difficulties[b]
 	end)
 
@@ -173,26 +165,31 @@ local function validateTriggerPrerequisites(context, report)
 			and type(trigger.settings) == "table"
 			and trigger.settings.prerequisites
 		if type(prerequisites) == "table" and next(prerequisites) ~= nil then
-			for _, difficultyName in ipairs(difficultyNames) do
-				if includesTrigger(trigger, difficultyName) then
-					local includedPrerequisite = false
+			local hasMissingPrerequisites = {}
+			for _, difficultyName in ipairs(difficultyNameList) do
+				local difficulty = difficulties[difficultyName]
+				if context.IncludesTrigger(trigger, difficulty) then
+					local includesPrerequisite = false
 					for _, prerequisiteID in ipairs(prerequisites) do
 						local prerequisite = context.Triggers[prerequisiteID]
-						if type(prerequisite) ~= "table" or includesTrigger(prerequisite, difficultyName) then
-							includedPrerequisite = true
+						if type(prerequisite) ~= "table" or context.IncludesTrigger(prerequisite, difficulty) then
+							includesPrerequisite = true
 							break
 						end
 					end
-					if not includedPrerequisite then
-						report.Error(
-							SECTION,
-							"Trigger",
-							triggerID,
-							"Trigger has prerequisites, but none are loaded at this difficulty",
-							"Difficulty: " .. difficultyName
-						)
+					if not includesPrerequisite then
+						hasMissingPrerequisites[#hasMissingPrerequisites + 1] = difficultyName
 					end
 				end
+			end
+			if hasMissingPrerequisites[1] ~= nil then
+				report.Error(
+					SECTION,
+					"Trigger",
+					triggerID,
+					"Trigger has prerequisites, but none are loaded at these difficulties",
+					"Difficulties: " .. table.concat(hasMissingPrerequisites, ", ")
+				)
 			end
 		end
 	end
