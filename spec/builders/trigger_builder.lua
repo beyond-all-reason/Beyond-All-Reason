@@ -1,6 +1,6 @@
 -- Trigger Builder
--- Builds a loaded trigger: the table api_missions_triggers.lua holds in
--- GG['MissionAPI'].Triggers. Its condition is the table call-in handlers receive.
+-- Builds a loaded trigger, as GG['MissionAPI'].Triggers stores it. Its condition is the table
+-- call-in handlers receive.
 --
 -- A mission author writes only `parameters` and `settings`; conditions_loader's
 -- ProcessRawTriggers then fills in the settings defaults and the run-time
@@ -83,7 +83,7 @@ end
 ---@param self TriggerBuilder
 ---@return ConditionMock
 function TB:BuildCondition()
-	return self:Build().conditions[1]
+	return self:Build().condition
 end
 
 return TB

@@ -3,7 +3,7 @@ local TriggerBuilder = VFS.Include("spec/builders/trigger_builder.lua")
 describe("TriggerBuilder", function()
 	it("builds the trigger shape the call-in handlers receive", function()
 		local trigger = TriggerBuilder.new():Build()
-		local condition = trigger.conditions[1]
+		local condition = trigger.condition
 
 		assert.are.same({}, condition.parameters)
 		assert.are.same({
@@ -26,7 +26,7 @@ describe("TriggerBuilder", function()
 
 		local trigger = builder:Build()
 
-		assert.are.same({ unitDefName = "armpw", teamID = 0 }, trigger.conditions[1].parameters)
+		assert.are.same({ unitDefName = "armpw", teamID = 0 }, trigger.condition.parameters)
 		assert.is_true(trigger.settings.repeating)
 		assert.is_true(trigger.settings.coop)
 	end)
@@ -48,10 +48,10 @@ describe("TriggerBuilder", function()
 		local first = builder:Build()
 		local second = builder:Build()
 
-		first.conditions[1].parameters.teamID = 9
+		first.condition.parameters.teamID = 9
 		first.settings.stages[1] = "briefing"
 
-		assert.are.equal(0, second.conditions[1].parameters.teamID)
+		assert.are.equal(0, second.condition.parameters.teamID)
 		assert.are.same({}, second.settings.stages)
 	end)
 end)

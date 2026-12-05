@@ -72,9 +72,9 @@ describe("mission_api.conditions.location_revealed", function()
 	it("reads no LOS between checks", function()
 		local context, fired = newContext()
 		inLos = true
-		local t = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY })
+		local condition = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY })
 		for frame = 1, CHECK_FRAME - 1 do
-			onGameFrame(t, context, frame)
+			onGameFrame(condition, context, frame)
 		end
 		assert.are.equal(0, #losReads)
 		assert.are.equal(0, fired())
@@ -82,17 +82,17 @@ describe("mission_api.conditions.location_revealed", function()
 
 	it("fires once while the position stays in LOS, and again after it leaves and returns", function()
 		local context, fired = newContext()
-		local t = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY }, { repeating = true })
+		local condition = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY }, { repeating = true })
 
 		inLos = true
-		onGameFrame(t, context, CHECK_FRAME)
-		onGameFrame(t, context, 2 * CHECK_FRAME)
+		onGameFrame(condition, context, CHECK_FRAME)
+		onGameFrame(condition, context, 2 * CHECK_FRAME)
 		assert.are.equal(1, fired())
 
 		inLos = false
-		onGameFrame(t, context, 3 * CHECK_FRAME)
+		onGameFrame(condition, context, 3 * CHECK_FRAME)
 		inLos = true
-		onGameFrame(t, context, 4 * CHECK_FRAME)
+		onGameFrame(condition, context, 4 * CHECK_FRAME)
 		assert.are.equal(2, fired())
 	end)
 
@@ -105,22 +105,22 @@ describe("mission_api.conditions.location_revealed", function()
 			end)
 			:Build()
 		context.RevealedLocations = {}
-		local t = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY })
+		local condition = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY })
 		inLos = true
 
-		onGameFrame(t, context, CHECK_FRAME)
+		onGameFrame(condition, context, CHECK_FRAME)
 
 		valid = true
-		onGameFrame(t, context, 2 * CHECK_FRAME)
+		onGameFrame(condition, context, 2 * CHECK_FRAME)
 		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("leaves a fired trigger that does not repeat to ActivateTrigger", function()
 		local context, fired = newContext()
-		local t = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY })
-		t.trigger.triggered = true
+		local condition = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY })
+		condition.trigger.triggered = true
 		inLos = true
-		onGameFrame(t, context, CHECK_FRAME)
+		onGameFrame(condition, context, CHECK_FRAME)
 		assert.are.equal(1, fired())
 	end)
 end)

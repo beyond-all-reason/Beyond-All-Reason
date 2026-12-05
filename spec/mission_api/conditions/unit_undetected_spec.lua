@@ -73,7 +73,7 @@ describe("mission_api.conditions.unit_undetected", function()
 		return nextUnitID
 	end
 
-	local function condition(parameters, settings)
+	local function buildCondition(parameters, settings)
 		return TriggerBuilder.new():WithParameters(parameters):WithSettings(settings):BuildCondition()
 	end
 
@@ -83,13 +83,13 @@ describe("mission_api.conditions.unit_undetected", function()
 	end
 
 	---Runs one detection sweep over the given units, which is what the gadget raises per frame.
-	local function update(c, context, unitIDs)
+	local function update(condition, context, unitIDs)
 		DetectionLevels.BeginUpdate()
 		local dirtyUnits = {}
 		for _, unitID in ipairs(unitIDs) do
 			dirtyUnits[unitID] = true
 		end
-		onDetectionUpdate(c, context, dirtyUnits)
+		onDetectionUpdate(condition, context, dirtyUnits)
 	end
 
 	local function seeUnit(unitID, allyTeamID)
@@ -126,11 +126,11 @@ describe("mission_api.conditions.unit_undetected", function()
 			assert.is_nil(unitUndetected.parameters.requiresOneOf)
 		end)
 
-		local function loseUnit(c, context, unitID)
+		local function loseUnit(condition, context, unitID)
 			seeUnit(unitID)
-			update(c, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(c, context, { unitID })
+			update(condition, context, { unitID })
 		end
 
 		it("filters on unitName", function()
@@ -138,13 +138,13 @@ describe("mission_api.conditions.unit_undetected", function()
 			context.DoesUnitHaveName = function()
 				return false
 			end
-			loseUnit(condition({ includeUnit = { unitName = "engineers" } }), context, freshUnitID())
+			loseUnit(buildCondition({ includeUnit = { unitName = "engineers" } }), context, freshUnitID())
 			assert.are.equal(0, fired())
 		end)
 
 		it("filters on unitDefName", function()
 			local context, fired = newContext()
-			loseUnit(condition({ includeUnit = { unitDefName = { [2] = true } } }), context, freshUnitID())
+			loseUnit(buildCondition({ includeUnit = { unitDefName = { [2] = true } } }), context, freshUnitID())
 			assert.are.equal(0, fired())
 		end)
 
@@ -153,35 +153,37 @@ describe("mission_api.conditions.unit_undetected", function()
 			env.Spring.GetUnitTeam = function(_unitID)
 				return 5
 			end
-			local t = condition({ includeUnit = { unitDefName = { [1] = true }, teamName = 3 } })
-			loseUnit(t, context, freshUnitID())
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 3 } })
+			loseUnit(condition, context, freshUnitID())
 			assert.are.equal(0, fired())
 		end)
 
 		it("filters on sensorAllianceName", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } }, sensorAllianceName = SENSOR_ALLY })
+			local condition =
+				buildCondition({ includeUnit = { unitDefName = { [1] = true } }, sensorAllianceName = SENSOR_ALLY })
 			local unitID = freshUnitID()
 
 			-- Seen and then lost by an allyTeam this trigger does not watch.
 			seeUnit(unitID, OTHER_ALLY)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(0, fired())
 		end)
 
 		it("filters on sensorTypes", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } }, sensorTypes = { vision = true } })
+			local condition =
+				buildCondition({ includeUnit = { unitDefName = { [1] = true } }, sensorTypes = { vision = true } })
 			local unitID = freshUnitID()
 
 			-- Held and then lost by radar, which this trigger does not watch.
 			radarUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(0, fired())
 		end)
@@ -193,26 +195,26 @@ describe("mission_api.conditions.unit_undetected", function()
 	describe("what it fires on", function()
 		it("activates for a unit that stops being detected", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(1, fired())
 		end)
 
 		it("activates when the last allyTeam holding it loses it", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID, OTHER_ALLY)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(1, fired())
 		end)
@@ -221,27 +223,27 @@ describe("mission_api.conditions.unit_undetected", function()
 	describe("what it always ignores", function()
 		it("ignores a unit that was never detected", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
-			update(t, context, { unitID })
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(0, fired())
 		end)
 
 		it("ignores a unit that was dead when its level changed", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			env.Spring.GetUnitIsDead = function(_unitID)
 				return true
 			end
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(0, fired())
 		end)
@@ -250,13 +252,13 @@ describe("mission_api.conditions.unit_undetected", function()
 		-- We can specify the gaiaAllyTeam, still, in case that becomes a useful trigger.
 		it("ignores a unit that only Gaia was holding", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID, GAIA_ALLY)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(0, fired())
 		end)
@@ -265,15 +267,15 @@ describe("mission_api.conditions.unit_undetected", function()
 	describe("rising and falling actions", function()
 		it("activates on the fall", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			assert.are.equal(0, fired())
 
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			assert.are.equal(1, fired())
 		end)
 
@@ -281,7 +283,7 @@ describe("mission_api.conditions.unit_undetected", function()
 			local context, fired = newContext()
 			local unitID = freshUnitID()
 			seeUnit(unitID)
-			update(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, { unitID })
+			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 	end)
@@ -292,45 +294,45 @@ describe("mission_api.conditions.unit_undetected", function()
 	describe("activation counts", function()
 		it("adds nothing for updates that change no level", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, context, { unitID })
-			update(t, context, { unitID })
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
+			update(condition, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(1, fired())
 		end)
 
 		it("adds one for each unit that falls in the same update", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local first, second = freshUnitID(), freshUnitID()
 
 			seeUnit(first)
 			seeUnit(second)
-			update(t, context, { first, second })
+			update(condition, context, { first, second })
 			assert.are.equal(0, fired())
 
 			hideUnit(first)
 			hideUnit(second)
-			update(t, context, { first, second })
+			update(condition, context, { first, second })
 			assert.are.equal(2, fired())
 		end)
 
 		it("adds one only for the unit that actually fell", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
-			local falling, holding = freshUnitID(), freshUnitID()
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
+			local falling, stillSeen = freshUnitID(), freshUnitID()
 
 			seeUnit(falling)
-			seeUnit(holding)
-			update(t, context, { falling, holding })
+			seeUnit(stillSeen)
+			update(condition, context, { falling, stillSeen })
 			hideUnit(falling)
-			update(t, context, { falling, holding })
+			update(condition, context, { falling, stillSeen })
 
 			assert.are.equal(1, fired())
 		end)
@@ -351,13 +353,14 @@ describe("mission_api.conditions.unit_undetected", function()
 			local reporting = {}
 			for _, level in ipairs(LEVELS) do
 				local context, fired = newContext()
-				local t = condition({ includeUnit = { unitDefName = { [1] = true } }, sensorTypes = sensorTypes })
+				local condition =
+					buildCondition({ includeUnit = { unitDefName = { [1] = true } }, sensorTypes = sensorTypes })
 				local unitID = freshUnitID()
 
 				level.reach(unitID)
-				update(t, context, { unitID })
+				update(condition, context, { unitID })
 				hideUnit(unitID)
-				update(t, context, { unitID })
+				update(condition, context, { unitID })
 
 				if fired() > 0 then
 					reporting[#reporting + 1] = level.name
@@ -387,24 +390,25 @@ describe("mission_api.conditions.unit_undetected", function()
 			local visionFired, bothFired
 
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } }, sensorTypes = { vision = true } })
+			local condition =
+				buildCondition({ includeUnit = { unitDefName = { [1] = true } }, sensorTypes = { vision = true } })
 			local unitID = freshUnitID()
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			radarUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			visionFired = fired()
 
 			context, fired = newContext()
-			t = condition({
+			condition = buildCondition({
 				includeUnit = { unitDefName = { [1] = true } },
 				sensorTypes = { radar = true, vision = true },
 			})
 			unitID = freshUnitID()
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			radarUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			bothFired = fired()
 
 			assert.are.equal(1, visionFired)
@@ -420,14 +424,14 @@ describe("mission_api.conditions.unit_undetected", function()
 	describe("deduplication", function()
 		it("activates once for a unit that stays undetected across updates", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
 			for _ = 1, 10 do
-				update(t, context, { unitID })
+				update(condition, context, { unitID })
 			end
 
 			assert.are.equal(1, fired())
@@ -436,15 +440,15 @@ describe("mission_api.conditions.unit_undetected", function()
 		-- Descending within a watched set is not a loss of detection.
 		it("activates once for a unit falling from vision through radar to unseen", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			radarUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(1, fired())
 		end)
@@ -456,17 +460,17 @@ describe("mission_api.conditions.unit_undetected", function()
 	describe("a repeating trigger", function()
 		it("activates again for each new fall", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } }, { repeating = true })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } }, { repeating = true })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			seeUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(2, fired())
 		end)
@@ -476,28 +480,28 @@ describe("mission_api.conditions.unit_undetected", function()
 	describe("a destroyed unit", function()
 		it("reports nothing when it is destroyed while detected", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, context, { unitID })
-			onDestroyed(t, context, unitID)
+			update(condition, context, { unitID })
+			onDestroyed(condition, context, unitID)
 
 			assert.are.equal(0, fired())
 		end)
 
 		it("reports nothing on the sweep that follows its death", function()
 			local context, fired = newContext()
-			local t = condition({ includeUnit = { unitDefName = { [1] = true } } })
+			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			local unitID = freshUnitID()
 
 			seeUnit(unitID)
-			update(t, context, { unitID })
-			onDestroyed(t, context, unitID)
+			update(condition, context, { unitID })
+			onDestroyed(condition, context, unitID)
 
 			-- The unit is gone, so its level reads unseen, but the latch went with it.
 			hideUnit(unitID)
-			update(t, context, { unitID })
+			update(condition, context, { unitID })
 
 			assert.are.equal(0, fired())
 		end)

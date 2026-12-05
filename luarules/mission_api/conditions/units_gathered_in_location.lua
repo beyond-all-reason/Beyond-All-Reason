@@ -71,8 +71,7 @@ return {
 		-- Looking at the group costs engine calls per unit, so it is done last: only after something
 		-- changed, before this gathering has fired, and not before a refused trigger's retry frame.
 		GameFrame = function(condition, context, frameNumber)
-			local trigger = condition.trigger
-			if trigger.triggered and not trigger.settings.repeating then
+			if context.IsTriggerExhausted(condition) then
 				return
 			end
 			local gathering = context.GatheredUnitsInAreas[condition]

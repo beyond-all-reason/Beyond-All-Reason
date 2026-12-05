@@ -45,8 +45,8 @@ describe("mission_api.objectives_loader", function()
 		return result, rawTriggers
 	end
 
-	describe("condition records", function()
-		it("contributes a record per objective and remembers its trigger ID", function()
+	describe("raw triggers", function()
+		it("contributes a raw trigger per objective and remembers its trigger ID", function()
 			local _, rawTriggers = load({
 				alpha = { textKey = "a", type = types.CountdownFinished, parameters = { countdownID = "alpha" } },
 			})
@@ -55,18 +55,18 @@ describe("mission_api.objectives_loader", function()
 			assert.are.equal("__objective_alpha", GG["MissionAPI"].ObjectiveTriggers.alpha)
 		end)
 
-		it("copies the condition and its threshold onto the record", function()
+		it("copies the condition and its threshold onto the raw trigger", function()
 			local _, rawTriggers = load({
 				alpha = { textKey = "a", type = types.UnitKilled, parameters = { teamName = "player" }, count = 3 },
 			})
-			local record = rawTriggers.__objective_alpha
+			local rawTrigger = rawTriggers.__objective_alpha
 
-			assert.are.equal(types.UnitKilled, record.type)
-			assert.are.same({ teamName = "player" }, record.parameters)
-			assert.are.equal(3, record.count)
+			assert.are.equal(types.UnitKilled, rawTrigger.type)
+			assert.are.same({ teamName = "player" }, rawTrigger.parameters)
+			assert.are.equal(3, rawTrigger.count)
 		end)
 
-		it("carries metric bounds onto the record", function()
+		it("carries metric bounds onto the raw trigger", function()
 			local _, rawTriggers = load({
 				alpha = { textKey = "a", type = types.UnitsOwned, parameters = {}, atMost = 0 },
 			})
@@ -92,17 +92,17 @@ describe("mission_api.objectives_loader", function()
 
 		it("completes and reports progress through the objectives module instead of running actions", function()
 			local _, rawTriggers = load({ alpha = { textKey = "a", type = types.MissionStarted } })
-			local record = rawTriggers.__objective_alpha
+			local rawTrigger = rawTriggers.__objective_alpha
 
-			record.onActivate()
-			record.onProgress(2)
+			rawTrigger.onActivate()
+			rawTrigger.onProgress(2)
 
-			assert.is_nil(record.actions)
+			assert.is_nil(rawTrigger.actions)
 			assert.are.same({ "alpha" }, completed)
 			assert.are.same({ { "alpha", 2 } }, reported)
 		end)
 
-		it("restricts the record to the stages its objective appears in", function()
+		it("restricts the raw trigger to the stages its objective appears in", function()
 			local _, rawTriggers = load(
 				{ alpha = { textKey = "a", type = types.MissionStarted } },
 				{ first = { objectives = { "alpha" } }, second = { objectives = { "alpha" } } }
@@ -159,7 +159,7 @@ describe("mission_api.objectives_loader", function()
 
 			objectivesLoader.ApplyThresholds("alpha", objectives.alpha, triggers)
 
-			assert.are.equal(5, triggers.__objective_alpha.conditions[1].count)
+			assert.are.equal(5, triggers.__objective_alpha.condition.count)
 			assert.are.equal(5, objectives.alpha.target)
 		end)
 

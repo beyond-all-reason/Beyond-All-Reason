@@ -99,10 +99,8 @@ local function resolveTriggers(triggers)
 	end
 
 	for _, trigger in pairs(triggers) do
-		for _, condition in ipairs(trigger.conditions) do
-			resolveParameters(condition.parameters)
-			resolveThresholds(condition)
-		end
+		resolveParameters(trigger.condition.parameters)
+		resolveThresholds(trigger.condition)
 
 		local prerequisites = trigger.settings.prerequisites
 		for i = #prerequisites, 1, -1 do
@@ -126,7 +124,7 @@ local function resolveCutscenes(cutscenes)
 end
 
 --- Resolve objective fields and the parameters of their inline condition in place.
---- objectives_loader built each condition record before the difficulty was known, so
+--- objectives_loader built each objective's trigger before the difficulty was known, so
 --- the resolved threshold is copied onto it here.
 local function resolveObjectives(objectives)
 	for objectiveID, objective in pairs(objectives) do

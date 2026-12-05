@@ -227,7 +227,8 @@ end
 
 local function processTriggerParameters(triggers)
 	for _, trigger in pairs(triggers) do
-		processParameters(trigger.conditions, conditionsSchemaParameters)
+		local condition = trigger.condition
+		processSchemaParameters(condition.parameters or {}, conditionsSchemaParameters[condition.type])
 	end
 end
 

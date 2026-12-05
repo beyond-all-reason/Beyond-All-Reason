@@ -2,7 +2,7 @@
 --- Objective lifecycle for the Mission API: activation, progress, completion, failure,
 --- cancellation, and visibility. Stage state lives in stages.lua.
 ---
---- An objective with a condition is watched by its condition record (see
+--- An objective with a condition is watched by its trigger's condition (see
 --- objectives_loader); this module only decides what activation, progress and
 --- completion mean. Objectives without a condition are driven by actions alone.
 ---
@@ -17,7 +17,7 @@ end
 local function activateEventTrigger(triggerID)
 	local trigger = triggerID and GG["MissionAPI"].Triggers[triggerID]
 	if trigger then
-		GG["MissionAPI"].ActivateTrigger(trigger.conditions[1])
+		GG["MissionAPI"].ActivateTrigger(triggerID)
 	end
 end
 
@@ -55,9 +55,9 @@ local function setObjectiveActive(objectiveID, active)
 
 	-- A metric only reports when its value changes. One that was already in range
 	-- while the objective was inactive would otherwise wait for the next change.
-	local condition = trigger.conditions[1]
-	if active and condition.lastValue ~= nil then
-		GG["MissionAPI"].EvaluateMetric(condition, condition.lastValue)
+	local lastValue = trigger.condition.lastValue
+	if active and lastValue ~= nil then
+		GG["MissionAPI"].EvaluateMetric(triggerID, lastValue)
 	end
 end
 

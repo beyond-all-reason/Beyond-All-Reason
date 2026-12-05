@@ -17,18 +17,17 @@ local stagesLoader = VFS.Include("luarules/mission_api/stages_loader.lua")
 	},
 ]]
 
-local OBJECTIVE_CONDITION_PREFIX = "__objective_"
+local OBJECTIVE_TRIGGER_PREFIX = "__objective_"
 local THRESHOLD_FIELDS = { "count", "atLeast", "atMost" }
 
---- Each objective with a condition contributes a trigger record to the same space the
---- triggers gadget dispatches over, so objectives reuse every condition handler rather
---- than duplicating their matching logic.
+--- Each objective with a condition adds a raw trigger to the mission's triggers, so
+--- objectives reuse every condition handler rather than duplicating their matching logic.
 ---
---- The record carries `onActivate` instead of `actions`: activation completes
---- the objective rather than invoking mission actions. Records are never
+--- The trigger carries `onActivate` instead of `actions`: activation completes
+--- the objective rather than invoking mission actions. These triggers are never
 --- repeating, which is what makes completion latched. They start inactive; the
---- objective switches its record on and off as it is activated and canceled.
-local function buildTriggerRecord(objectiveID, objective, objectiveStages)
+--- objective switches its trigger on and off as it is activated and canceled.
+local function buildRawTrigger(objectiveID, objective, objectiveStages)
 	return {
 		type = objective.type,
 		parameters = objective.parameters or {},
@@ -62,7 +61,7 @@ local function targetOf(objective)
 end
 
 --- Copies an objective's threshold onto its condition record. Thresholds can depend on
---- the difficulty or a variable, which are only resolved after the records were built.
+--- the difficulty or a variable, which are only resolved after the objective's trigger was built.
 local function applyThresholds(objectiveID, objective, triggers)
 	objective.target = targetOf(objective)
 
@@ -71,7 +70,7 @@ local function applyThresholds(objectiveID, objective, triggers)
 	if not trigger then
 		return
 	end
-	local condition = trigger.conditions[1]
+	local condition = trigger.condition
 	for _, field in ipairs(THRESHOLD_FIELDS) do
 		condition[field] = objective[field]
 	end
@@ -91,8 +90,8 @@ local function processRawObjectives(rawObjectives, rawTriggers, rawActions, stag
 		objective.target = targetOf(objective)
 
 		if objective.type ~= nil then
-			local triggerID = OBJECTIVE_CONDITION_PREFIX .. objectiveID
-			rawTriggers[triggerID] = buildTriggerRecord(objectiveID, objective, stagesByObjective[objectiveID] or {})
+			local triggerID = OBJECTIVE_TRIGGER_PREFIX .. objectiveID
+			rawTriggers[triggerID] = buildRawTrigger(objectiveID, objective, stagesByObjective[objectiveID] or {})
 			GG["MissionAPI"].ObjectiveTriggers[objectiveID] = triggerID
 		end
 	end
@@ -103,6 +102,6 @@ end
 return {
 	ProcessRawObjectives = processRawObjectives,
 	ApplyThresholds = applyThresholds,
-	ObjectiveConditionPrefix = OBJECTIVE_CONDITION_PREFIX,
+	ObjectiveTriggerPrefix = OBJECTIVE_TRIGGER_PREFIX,
 	ThresholdFields = THRESHOLD_FIELDS,
 }
