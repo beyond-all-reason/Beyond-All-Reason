@@ -160,7 +160,7 @@ describe("Quick Mex right mouse gestures", function()
 		shift = true
 		x = x + 2
 		quick:MouseRelease(x, 100, 3)
-		assert.same({ { 7, 102, 100, true } }, orders)
+		assert.same({ { 7, 104, 100, true } }, orders)
 	end)
 
 	it("animates the cursor only while a valid T1 to T2 mex upgrade is targeted", function()
@@ -208,6 +208,50 @@ describe("Quick Mex right mouse gestures", function()
 		shift = true
 		quick:MouseRelease(x, 100, 3)
 		assert.same({ { 7, 100, 100, true }, { 7, 150, 100, true } }, orders)
+	end)
+
+	it("moves the single preview and restores it when the circle shrinks back to one spot", function()
+		assert.is_true(quick:MousePress(x, 100, 3))
+		x = 120
+		quick:MouseMove(x, 100, 18, 0, 3)
+		quick:Update(1)
+		assert.equal(120, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
+		assert.same({}, cursorOverrides)
+
+		x = 180
+		quick:MouseMove(x, 100, 60, 0, 3)
+		quick:Update(1)
+		assert.same({ "areamex" }, cursorOverrides)
+
+		x = 125
+		quick:MouseMove(x, 100, -55, 0, 3)
+		quick:Update(1)
+		assert.equal(125, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
+		assert.same({ "areamex" }, cursorOverrides)
+		assert.same({}, orders)
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 125, 100, false } }, orders)
+	end)
+
+	it("ignores blocked and shift-queued spots when deciding whether to show an area", function()
+		optionsBySpot[spots[2]] = {}
+		assert.is_true(quick:MousePress(x, 100, 3))
+		x = 180
+		quick:MouseMove(x, 100, 78, 0, 3)
+		quick:Update(1)
+		assert.equal(180, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
+		assert.same({}, cursorOverrides)
+
+		optionsBySpot[spots[2]] = nil
+		env.WG.resource_spot_builder.SpotHasExtractorQueued = function(spot)
+			return spot == spots[2]
+		end
+		shift = true
+		quick:Update(1)
+		assert.equal(180, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
+		assert.same({}, cursorOverrides)
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 180, 100, true } }, orders)
 	end)
 
 	it("visits the clicked spot first even when another spot is closer to the builder", function()

@@ -109,24 +109,49 @@ local function getSpotsInArea(x, z, radius)
 	return validSpots
 end
 
+local function getAreaSpots(x, z, radius)
+	local spots = getSpotsInArea(x, z, radius)
+	if WG.skip_allied_upgrade then
+		return WG.skip_allied_upgrade.filterOutAlliedSpots(spots, mexBuildings)
+	end
+	return spots
+end
+
+local function getSpotBuildOptions(spot, mex, facing, shift)
+	if not (shift and WG.resource_spot_builder.SpotHasExtractorQueued(spot)) then
+		return WG.resource_spot_builder.GetExtractorBuildOptions(spot, mex, facing)
+	end
+end
+
+local function hasOtherBuildableSpot(firstSpot, radius, mex, shift)
+	local facing = Spring.GetBuildFacing() or 1
+	for _, spot in ipairs(getAreaSpots(firstSpot.x, firstSpot.z, radius)) do
+		if spot ~= firstSpot then
+			local positions = getSpotBuildOptions(spot, mex, facing, shift)
+			if positions and positions[1] then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function orderSpots(spots, firstSpot, start, mex, facing, shift)
 	local pending, route = {}, {}
 	for _, spot in ipairs(spots) do
-		if not (shift and WG.resource_spot_builder.SpotHasExtractorQueued(spot)) then
-			local positions, owner = WG.resource_spot_builder.GetExtractorBuildOptions(spot, mex, facing)
-			if positions and positions[1] then
-				local site = {
-					spot = spot,
-					positions = positions,
-					owner = owner,
-					placement = math.getClosestPosition(spot.x, spot.z, positions),
-					remaining = {},
-				}
-				if spot == firstSpot then
-					route[1] = site
-				else
-					pending[#pending + 1] = site
-				end
+		local positions, owner = getSpotBuildOptions(spot, mex, facing, shift)
+		if positions and positions[1] then
+			local site = {
+				spot = spot,
+				positions = positions,
+				owner = owner,
+				placement = math.getClosestPosition(spot.x, spot.z, positions),
+				remaining = {},
+			}
+			if spot == firstSpot then
+				route[1] = site
+			else
+				pending[#pending + 1] = site
 			end
 		end
 	end
@@ -286,10 +311,7 @@ local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift, firstSpot)
 	if not start then
 		return
 	end
-	local spots = getSpotsInArea(cmdX, cmdZ, cmdRadius)
-	if WG.skip_allied_upgrade then
-		spots = WG.skip_allied_upgrade.filterOutAlliedSpots(spots, mexBuildings)
-	end
+	local spots = getAreaSpots(cmdX, cmdZ, cmdRadius)
 
 	local facing = Spring.GetBuildFacing() or 1
 	local route = orderSpots(spots, firstSpot, start, mex, facing, shift)
@@ -320,6 +342,7 @@ function widget:Initialize()
 	WG.areamex.setAreaMexType = setAreaMexType
 	if not metalMap then
 		WG.areamex.buildArea = buildArea
+		WG.areamex.hasOtherBuildableSpot = hasOtherBuildableSpot
 	end
 end
 

@@ -64,7 +64,7 @@ local buildCmd = {} ---@type table[]
 ---@field mex UnitDefID
 ---@field spot? {x: number, y: number, z: number}
 ---@field thresholdSquared number
----@field dragging? boolean
+---@field upgrade boolean
 ---@field radius? number
 
 ---@type QuickMexPress?
@@ -152,6 +152,43 @@ local function clearGhostBuild()
 	selectedPos = nil
 	buildCmd[1] = nil
 	lastMx, lastMy = -1, -1
+end
+
+local function drawBuildPreview(cmd)
+	if not cmd then
+		clearGhostBuild()
+		return
+	end
+
+	buildCmd[1] = cmd
+	if activeShape and unitShape then
+		for i = 1, 6 do
+			if unitShape[i] ~= cmd[i] then
+				WG.StopDrawUnitShapeGL4(activeShape)
+				activeShape = nil
+				break
+			end
+		end
+	end
+	reuseUnitShape[1] = mathAbs(cmd[1])
+	for i = 2, 6 do
+		reuseUnitShape[i] = cmd[i]
+	end
+	unitShape = reuseUnitShape
+
+	if not activeShape and WG.DrawUnitShapeGL4 then
+		activeShape = WG.DrawUnitShapeGL4(
+			unitShape[1],
+			unitShape[2],
+			unitShape[3],
+			unitShape[4],
+			unitShape[5] * mathPiHalf,
+			0.66,
+			unitShape[6],
+			0.15,
+			0.3
+		)
+	end
 end
 
 local selectedUnits = Spring.GetSelectedUnits()
@@ -298,77 +335,69 @@ local function updatePreview(mx, my)
 		reuseCmdPos[2] = src.y
 		reuseCmdPos[3] = src.z
 		local cmd = spotBuilder.PreviewExtractorCommand(reuseCmdPos, extractor, selectedSpot, metalMap)
-		if not cmd then
+		drawBuildPreview(cmd)
+	else
+		clearGhostBuild()
+	end
+end
+
+---@param press QuickMexPress
+---@param x integer
+---@param y integer
+local function updateMexDrag(press, x, y)
+	press.radius = nil
+	if Spring.IsAboveMiniMap(x, y) then
+		clearGhostBuild()
+		return
+	end
+
+	local spot = press.spot
+	local _, pos = spTraceScreenRay(x, y, true, false, false, true)
+	local areaMex = WG.areamex
+	if
+		spot
+		and pos
+		and areaMex
+		and areaMex.hasOtherBuildableSpot
+		and mathDistance2dSquared(x, y, press.x, press.y) > press.thresholdSquared
+	then
+		local radius = math.sqrt(mathDistance2dSquared(spot.x, spot.z, pos[1], pos[3]))
+		local _, _, _, shift = spGetModKeyState()
+		if areaMex.hasOtherBuildableSpot(spot, radius, press.mex, shift) then
+			press.radius = radius
 			clearGhostBuild()
 			return
 		end
-		buildCmd[1] = cmd
-		local newDef = mathAbs(extractor)
-		local newX, newY, newZ = cmd[2], cmd[3], cmd[4]
-		-- check equality by position
-		if
-			activeShape
-			and unitShape
-			and (
-				unitShape[1] ~= newDef
-				or unitShape[2] ~= newX
-				or unitShape[3] ~= newY
-				or unitShape[4] ~= newZ
-				or unitShape[5] ~= cmd[5]
-				or unitShape[6] ~= cmd[6]
-			)
-		then
-			WG.StopDrawUnitShapeGL4(activeShape)
-			activeShape = nil
-		end
-		reuseUnitShape[1] = newDef
-		reuseUnitShape[2] = newX
-		reuseUnitShape[3] = newY
-		reuseUnitShape[4] = newZ
-		reuseUnitShape[5] = cmd[5]
-		reuseUnitShape[6] = cmd[6]
-		unitShape = reuseUnitShape
-	else
-		unitShape = false
 	end
 
-	-- Draw ghost
-	if WG.DrawUnitShapeGL4 then
-		if unitShape then
-			if not activeShape then
-				activeShape = WG.DrawUnitShapeGL4(
-					unitShape[1],
-					unitShape[2],
-					unitShape[3],
-					unitShape[4],
-					unitShape[5] * mathPiHalf,
-					0.66,
-					unitShape[6],
-					0.15,
-					0.3
-				)
-			end
-		elseif activeShape then
+	if press.upgrade or not spot or (x == press.x and y == press.y) then
+		lastMx, lastMy = -1, -1
+		updatePreview(press.x, press.y)
+		if selectedMex ~= press.mex or selectedSpot ~= spot then
 			clearGhostBuild()
 		end
+	elseif pos then
+		drawBuildPreview(spotBuilder.PreviewExtractorCommand(pos, press.mex, spot, metalMap))
+	else
+		clearGhostBuild()
 	end
 end
 
 function widget:Update(dt)
-	if mexPress and mexPress.radius then
-		spSetMouseCursor("areamex")
-		return
-	end
-
-	if not mexPress then
-		updateTime = updateTime + dt
-		if updateTime >= 0.05 then
-			updateTime = 0
-			updatePreview(spGetMouseState())
+	updateTime = updateTime + dt
+	if updateTime >= 0.05 then
+		updateTime = 0
+		local mx, my = spGetMouseState()
+		if mexPress then
+			updateMexDrag(mexPress, mx, my)
+		else
+			updatePreview(mx, my)
 		end
 	end
 
-	if showMexUpgradeCursor and buildCmd[1] then
+	if mexPress and mexPress.radius then
+		spSetMouseCursor("areamex")
+	elseif showMexUpgradeCursor and buildCmd[1] then
 		spSetMouseCursor("upgmex")
 	end
 end
@@ -389,7 +418,14 @@ function widget:MousePress(x, y, button)
 
 	if selectedMex and not select(2, spGetActiveCommand()) then
 		local threshold = Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
-		mexPress = { x = x, y = y, spot = selectedSpot, mex = selectedMex, thresholdSquared = threshold * threshold }
+		mexPress = {
+			x = x,
+			y = y,
+			spot = selectedSpot,
+			mex = selectedMex,
+			thresholdSquared = threshold * threshold,
+			upgrade = showMexUpgradeCursor,
+		}
 		return true
 	elseif selectedGeo then
 		local _, _, _, shift = spGetModKeyState()
@@ -397,26 +433,6 @@ function widget:MousePress(x, y, button)
 		return true
 	end
 	return false
-end
-
----@param press QuickMexPress
----@param x integer
----@param y integer
-local function updateMexDrag(press, x, y)
-	if not press.dragging then
-		if mathDistance2dSquared(x, y, press.x, press.y) <= press.thresholdSquared then
-			return
-		end
-		press.dragging = true
-		clearGhostBuild()
-	end
-	local spot = press.spot
-	press.radius = nil
-	if not (spot and WG.areamex and WG.areamex.buildArea) or Spring.IsAboveMiniMap(x, y) then
-		return
-	end
-	local _, pos = spTraceScreenRay(x, y, true, false, false, true)
-	press.radius = pos and math.sqrt(mathDistance2dSquared(spot.x, spot.z, pos[1], pos[3]))
 end
 
 ---@param x integer
@@ -457,17 +473,12 @@ function widget:MouseRelease(x, y, button)
 		return false
 	end
 	local _, _, _, shift = spGetModKeyState()
-	if press.dragging then
-		if press.spot and press.radius and press.radius > 0 then
-			WG.areamex.buildArea(press.spot.x, press.spot.z, press.radius, press.mex, shift, press.spot)
-		end
-	else
-		lastMx, lastMy = -1, -1
-		updatePreview(press.x, press.y)
-		if buildCmd[1] and selectedMex == press.mex and selectedSpot == press.spot then
-			spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift)
-		end
+	if press.spot and press.radius then
+		WG.areamex.buildArea(press.spot.x, press.spot.z, press.radius, press.mex, shift, press.spot)
+	elseif buildCmd[1] then
+		spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift)
 	end
+	lastMx, lastMy = -1, -1
 	return true
 end
 
