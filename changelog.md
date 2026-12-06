@@ -1,4 +1,6 @@
 # December
+- [Fixed] 
+  - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
 - [Extra Units]
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
