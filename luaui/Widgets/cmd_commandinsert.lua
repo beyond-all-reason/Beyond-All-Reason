@@ -29,7 +29,7 @@ local math_sqrt = math.sqrt
 local modifiers = {
 	prepend_between = false,
 	prepend_queue = false,
-}
+} ---@type table<string, boolean>
 
 -- Current position in prepend queue for prepend_queue mode
 local prependPos = 0
@@ -72,15 +72,6 @@ local function releaseHandler(_, _, args)
 	modifiers[args[1]] = false
 end
 
-function widget:Initialize()
-	if Spring.IsReplay() or spGetGameFrame() > 0 then
-		widget:PlayerChanged()
-	end
-
-	widgetHandler:AddAction("commandinsert", pressHandler, nil, "p")
-	widgetHandler:AddAction("commandinsert", releaseHandler, nil, "r")
-end
-
 local function GetUnitOrFeaturePosition(id)
 	if id < Game.maxUnits then
 		return spGetUnitPosition(id)
@@ -110,7 +101,7 @@ local function GetCommandPos(id, p1, p2, p3) --- get the command position
 	return -10, -10, -10
 end
 
-function widget:CommandNotify(id, params, options)
+local function commandNotify(id, params, options, unitIDs)
 	if not (modifiers.prepend_between or modifiers.prepend_queue) then
 		return false
 	end
@@ -149,7 +140,7 @@ function widget:CommandNotify(id, params, options)
 		return false
 	end
 
-	local units = Spring.GetSelectedUnits()
+	local units = unitIDs or Spring.GetSelectedUnits()
 	for i = 1, #units do
 		local unit_id = units[i]
 		local commandCount = math.min(spGetUnitCommandCount(unit_id) or 0, MAX_QUEUE_WALK)
@@ -185,9 +176,34 @@ function widget:CommandNotify(id, params, options)
 	end
 
 	-- When we are editing the build order we want to keep same active command after unset by engine
-	if id < 0 then
+	if id < 0 and not unitIDs then
 		Spring.SetActiveCommand(Spring.GetCmdDescIndex(id), 1, true, false, options.alt, options.ctrl, false, false)
 	end
 
 	return true
+end
+
+function widget:CommandNotify(id, params, options)
+	return commandNotify(id, params, options)
+end
+
+function widget:Initialize()
+	if Spring.IsReplay() or spGetGameFrame() > 0 then
+		widget:PlayerChanged()
+	end
+
+	widgetHandler:AddAction("commandinsert", pressHandler, nil, "p")
+	widgetHandler:AddAction("commandinsert", releaseHandler, nil, "r")
+	WG.command_insert = {
+		tryInsertBuild = function(unitIDs, id, params)
+			if modifiers.prepend_between and not modifiers.prepend_queue then
+				return commandNotify(id, params, { shift = true }, unitIDs)
+			end
+			return false
+		end,
+	}
+end
+
+function widget:Shutdown()
+	WG.command_insert = nil
 end

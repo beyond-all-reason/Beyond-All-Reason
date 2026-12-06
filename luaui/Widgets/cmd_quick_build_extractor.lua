@@ -38,7 +38,7 @@ local mexActivationRadii = setmetatable({}, { __mode = "k" })
 
 local mexConstructors
 local geoConstructors
-local mexBuildings
+local mexBuildings = {} ---@type table<UnitDefID, number?>
 local geoBuildings
 
 local bestGeo
@@ -51,6 +51,7 @@ local selectedSpot
 local selectedPos
 local selectedMex
 local selectedGeo
+local showMexUpgradeCursor = false
 
 local metalMap = false
 local buildCmd = {}
@@ -131,6 +132,7 @@ local function clearGhostBuild()
 	end
 	selectedMex = nil
 	selectedGeo = nil
+	showMexUpgradeCursor = false
 	selectedSpot = nil
 	selectedPos = nil
 	buildCmd[1] = nil
@@ -145,12 +147,7 @@ function widget:SelectionChanged(sel)
 	selectionDirty = true
 end
 
-function widget:Update(dt)
-	if (selectedSpot or selectedPos) and (selectedMex or selectedGeo) then
-		-- we want to do this every frame to avoid cursor flicker. Rest of work can be on a timer
-		spSetMouseCursor(selectedMex and "upgmex" or "upgmex")
-	end
-
+local function updatePreview(dt)
 	updateTime = updateTime + dt
 	if updateTime < 0.05 then
 		return
@@ -182,7 +179,7 @@ function widget:Update(dt)
 	local mx, my = spGetMouseState()
 
 	-- Skip all expensive work if mouse hasn't moved and selection hasn't changed
-	if mx == lastMx and my == lastMy and not selectionDirty then
+	if mx == lastMx and my == lastMy and not selectionDirty and not showMexUpgradeCursor then
 		return
 	end
 	lastMx, lastMy = mx, my
@@ -192,6 +189,7 @@ function widget:Update(dt)
 	selectedPos = nil
 	selectedMex = nil
 	selectedGeo = nil
+	showMexUpgradeCursor = false
 	selectedSpot = nil
 
 	-- First check unit under cursor. If it's an extractor, see if there's valid upgrades
@@ -222,6 +220,11 @@ function widget:Update(dt)
 			reusePos.z = z
 			selectedPos = reusePos
 			if unitIsMex then
+				if mexBuildings[extractor] then
+					local fromTech = math.floor(tonumber(UnitDefs[unitDefID].customParams.techlevel) or 1)
+					local toTech = math.floor(tonumber(UnitDefs[extractor].customParams.techlevel) or 1)
+					showMexUpgradeCursor = fromTech == 1 and toTech == 2
+				end
 				selectedMex = bestMex
 				selectedSpot = spotFinder.GetClosestMexSpot(x, z)
 			else
@@ -322,10 +325,11 @@ function widget:Update(dt)
 	end
 
 	-- Draw ghost
-	if WG.DrawUnitShapeGL4 then
+	local drawUnitShape = WG.DrawUnitShapeGL4 ---@type function?
+	if drawUnitShape then
 		if unitShape then
 			if not activeShape then
-				activeShape = WG.DrawUnitShapeGL4(
+				activeShape = drawUnitShape(
 					unitShape[1],
 					unitShape[2],
 					unitShape[3],
@@ -343,6 +347,13 @@ function widget:Update(dt)
 	end
 end
 
+function widget:Update(dt)
+	updatePreview(dt)
+	if showMexUpgradeCursor and buildCmd[1] then
+		spSetMouseCursor("upgmex")
+	end
+end
+
 function widget:MousePress(x, y, button)
 	if not bestMex and not bestGeo then
 		clearGhostBuild()
@@ -353,7 +364,7 @@ function widget:MousePress(x, y, button)
 	-- the click happens at a certain time, the build commands won't be ready yet, and a guard
 	-- command will be issued. We force an update on click to make sure that all the data needed is here and ready
 	lastMx, lastMy = -1, -1 -- force fresh update
-	widget:Update(1)
+	updatePreview(1)
 
 	if not buildCmd or not buildCmd[1] then
 		return
@@ -362,11 +373,11 @@ function widget:MousePress(x, y, button)
 	if button == 3 then
 		local _, _, _, shift = spGetModKeyState()
 		if selectedMex then
-			spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift)
+			spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift, true)
 			return true
 		end
 		if selectedGeo then
-			spotBuilder.ApplyPreviewCmds(buildCmd, geoConstructors, shift)
+			spotBuilder.ApplyPreviewCmds(buildCmd, geoConstructors, shift, true)
 			return true
 		end
 	end
