@@ -119,13 +119,6 @@ local function isTriggerValid(trigger)
 	if settings.repeating and settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats then
 		return false
 	end
-	if
-		settings.difficulties ~= nil
-		and next(settings.difficulties)
-		and not table.contains(settings.difficulties, GG["MissionAPI"].Difficulty)
-	then
-		return false
-	end
 
 	--[[
 	--TODO: co-op check
@@ -189,8 +182,8 @@ end
 -- fire every sample.
 --
 -- The edge is only consumed once the condition actually fires. A trigger that is
--- satisfied but currently blocked -- by an unmet prerequisite, the wrong stage or
--- difficulty -- keeps its edge and fires as soon as it becomes valid. Otherwise
+-- satisfied but currently blocked -- by an unmet prerequisite or the wrong stage --
+-- keeps its edge and fires as soon as it becomes valid. Otherwise
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
 local function evaluateMetric(trigger, value)
