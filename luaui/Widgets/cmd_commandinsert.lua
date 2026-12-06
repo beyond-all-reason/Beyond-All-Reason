@@ -135,6 +135,12 @@ local function getInsertionIndex(unitID, first, last)
 	end
 end
 
+local function isBetweenActive()
+	return modifiers.prepend_between and not modifiers.prepend_queue
+end
+
+local commandNotify
+
 function widget:Initialize()
 	if Spring.IsReplay() or spGetGameFrame() > 0 then
 		widget:PlayerChanged()
@@ -143,10 +149,14 @@ function widget:Initialize()
 	widgetHandler:AddAction("commandinsert", pressHandler, nil, "p")
 	widgetHandler:AddAction("commandinsert", releaseHandler, nil, "r")
 	WG.command_insert = {
-		isBetweenActive = function()
-			return modifiers.prepend_between and not modifiers.prepend_queue
-		end,
+		isBetweenActive = isBetweenActive,
 		getInsertionIndex = getInsertionIndex,
+		tryInsertBuild = function(unitIDs, id, params)
+			if isBetweenActive() then
+				return commandNotify(id, params, { shift = true }, unitIDs)
+			end
+			return false
+		end,
 	}
 end
 
@@ -154,7 +164,7 @@ function widget:Shutdown()
 	WG.command_insert = nil
 end
 
-function widget:CommandNotify(id, params, options)
+commandNotify = function(id, params, options, unitIDs)
 	if not (modifiers.prepend_between or modifiers.prepend_queue) then
 		return false
 	end
@@ -194,7 +204,7 @@ function widget:CommandNotify(id, params, options)
 	end
 
 	local position = { cx, cy, cz }
-	for _, unitID in ipairs(Spring.GetSelectedUnits()) do
+	for _, unitID in ipairs(unitIDs or Spring.GetSelectedUnits()) do
 		local index = getInsertionIndex(unitID, position, position)
 		if index then
 			spGiveOrderToUnit(unitID, CMD.INSERT, { index, id, opt, unpack(params) }, { "alt" })
@@ -204,9 +214,13 @@ function widget:CommandNotify(id, params, options)
 	end
 
 	-- When we are editing the build order we want to keep same active command after unset by engine
-	if id < 0 then
+	if id < 0 and not unitIDs then
 		Spring.SetActiveCommand(Spring.GetCmdDescIndex(id), 1, true, false, options.alt, options.ctrl, false, false)
 	end
 
 	return true
+end
+
+function widget:CommandNotify(id, params, options)
+	return commandNotify(id, params, options)
 end

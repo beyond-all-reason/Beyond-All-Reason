@@ -637,9 +637,16 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 	end
 
 	local insert = WG.command_insert
-	if shift and insertInRoute and insert and insert.isBetweenActive() then
-		insertPreviewCmds(cmds, mainBuilders, insert.getInsertionIndex)
-		return
+	if shift and insertInRoute and insert then
+		if #cmds == 1 then
+			local cmd = cmds[1]
+			if insert.tryInsertBuild(mainBuilders, -buildingId, { cmd[2], cmd[3], cmd[4], cmd[5] }) then
+				return
+			end
+		elseif insert.isBetweenActive() then
+			insertPreviewCmds(cmds, mainBuilders, insert.getInsertionIndex)
+			return
+		end
 	end
 
 	local _, _, meta, _ = Spring.GetModKeyState()
