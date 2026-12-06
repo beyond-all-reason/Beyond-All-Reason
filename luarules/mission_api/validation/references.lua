@@ -12,16 +12,42 @@ local getParameterNamesWithType = schemaUtils.GetParameterNamesWithType
 local cameraKeyframeSchema = VFS.Include("luarules/mission_api/camera_keyframe_schema.lua")
 local unitFilterFields = VFS.Include("luarules/mission_api/unit_filter_schema.lua").UnitFilterFields
 local thresholdFields = VFS.Include("luarules/mission_api/objectives_loader.lua").ThresholdFields
+local getRawConditions = VFS.Include("luarules/mission_api/conditions_loader.lua").GetRawConditions
 
 --------------------------------------------------------------------------------
 -- Shared helpers
 --------------------------------------------------------------------------------
 
-local function parametersOf(actionOrTrigger)
-	if type(actionOrTrigger) ~= "table" or type(actionOrTrigger.parameters) ~= "table" then
+local function parametersOf(actionOrCondition)
+	if type(actionOrCondition) ~= "table" or type(actionOrCondition.parameters) ~= "table" then
 		return nil
 	end
-	return actionOrTrigger.parameters
+	return actionOrCondition.parameters
+end
+
+--- A trigger's conditions, each with the source it is reported under, and its position
+--- when the trigger lists its `conditions`.
+local function getTriggerConditions(trigger, triggerID)
+	local triggerConditions = {}
+	if type(trigger) ~= "table" then
+		return triggerConditions
+	end
+	local rawConditions = getRawConditions(trigger)
+	if type(rawConditions) ~= "table" then
+		return triggerConditions
+	end
+	for position, condition in ipairs(rawConditions) do
+		if type(condition) == "table" then
+			local isListed = trigger.conditions ~= nil
+			triggerConditions[#triggerConditions + 1] = {
+				condition = condition,
+				position = isListed and position or nil,
+				source = isListed and ("trigger " .. triggerID .. " condition " .. position)
+					or ("trigger " .. triggerID),
+			}
+		end
+	end
+	return triggerConditions
 end
 
 local function recordSource(sourcesByName, name, source)
@@ -391,24 +417,27 @@ local function collectTriggerNames(context, nameKind, referencedNames)
 	local filterListNames = getParameterNamesWithType(context.ConditionParameters, context.Types.UnitFilters)
 
 	for triggerID, trigger in pairs(context.Triggers) do
-		local parameters = parametersOf(trigger)
-		if parameters then
-			collectParameterNames(
-				context,
-				referencingParameterNames[trigger.type],
-				parameters,
-				"trigger " .. triggerID,
-				referencedNames
-			)
-			collectUnitFilterNames(
-				context,
-				unitFilterNameFields,
-				filterNames[trigger.type],
-				filterListNames[trigger.type],
-				parameters,
-				"trigger " .. triggerID,
-				referencedNames
-			)
+		for _, triggerCondition in ipairs(getTriggerConditions(trigger, triggerID)) do
+			local condition = triggerCondition.condition
+			local parameters = parametersOf(condition)
+			if parameters then
+				collectParameterNames(
+					context,
+					referencingParameterNames[condition.type],
+					parameters,
+					triggerCondition.source,
+					referencedNames
+				)
+				collectUnitFilterNames(
+					context,
+					unitFilterNameFields,
+					filterNames[condition.type],
+					filterListNames[condition.type],
+					parameters,
+					triggerCondition.source,
+					referencedNames
+				)
+			end
 		end
 	end
 end
@@ -496,9 +525,12 @@ local function validateCreatedNameReferences(context, report, label, parameterNa
 
 	local referencingConditionTypes = getTypesWithParameterType(context.ConditionParameters, parameterType)
 	for triggerID, trigger in pairs(context.Triggers) do
-		if referencingConditionTypes[type(trigger) == "table" and trigger.type] then
-			for _, name in ipairs(namesOf(parametersOf(trigger))) do
-				recordSource(referencedNames, name, "trigger " .. triggerID)
+		for _, triggerCondition in ipairs(getTriggerConditions(trigger, triggerID)) do
+			local condition = triggerCondition.condition
+			if referencingConditionTypes[condition.type] then
+				for _, name in ipairs(namesOf(parametersOf(condition))) do
+					recordSource(referencedNames, name, triggerCondition.source)
+				end
 			end
 		end
 	end
@@ -529,11 +561,17 @@ local function validateAreaNameReferences(context, report)
 	local triggerAreaNameParameters = getParameterNamesWithType(context.ConditionParameters, context.Types.AreaName)
 	local triggerAreaParameters = getParameterNamesWithType(context.ConditionParameters, context.Types.Area)
 
-	local function collectTriggerReferences(trigger, source)
-		local parameters = parametersOf(trigger)
+	local function collectConditionReferences(condition, source)
+		local parameters = parametersOf(condition)
 		if parameters then
-			collectParameterNames(context, triggerAreaNameParameters[trigger.type], parameters, source, referencedNames)
-			collectParameterNames(context, triggerAreaParameters[trigger.type], parameters, source, referencedNames)
+			collectParameterNames(
+				context,
+				triggerAreaNameParameters[condition.type],
+				parameters,
+				source,
+				referencedNames
+			)
+			collectParameterNames(context, triggerAreaParameters[condition.type], parameters, source, referencedNames)
 		end
 	end
 
@@ -550,11 +588,13 @@ local function validateAreaNameReferences(context, report)
 	end
 
 	for triggerID, trigger in pairs(context.Triggers) do
-		collectTriggerReferences(trigger, "trigger " .. triggerID)
+		for _, triggerCondition in ipairs(getTriggerConditions(trigger, triggerID)) do
+			collectConditionReferences(triggerCondition.condition, triggerCondition.source)
+		end
 	end
 	for objectiveID, objective in pairs(context.Objectives) do
 		if type(objective) == "table" then
-			collectTriggerReferences(objective, "objective " .. objectiveID .. " (condition)")
+			collectConditionReferences(objective, "objective " .. objectiveID .. " (condition)")
 		end
 	end
 
@@ -587,8 +627,11 @@ local function validateCutsceneIDReferences(context, report)
 
 	local referencingConditionTypes = getTypesWithParameterType(context.ConditionParameters, context.Types.CutsceneID)
 	for triggerID, trigger in pairs(context.Triggers) do
-		if referencingConditionTypes[type(trigger) == "table" and trigger.type] then
-			recordCutsceneIDs(parametersOf(trigger), "trigger " .. triggerID)
+		for _, triggerCondition in ipairs(getTriggerConditions(trigger, triggerID)) do
+			local condition = triggerCondition.condition
+			if referencingConditionTypes[condition.type] then
+				recordCutsceneIDs(parametersOf(condition), triggerCondition.source)
+			end
 		end
 	end
 	for objectiveID, objective in pairs(context.Objectives) do
@@ -635,11 +678,12 @@ local function validateVariableReferences(context, report)
 	end
 
 	for triggerID, trigger in pairs(context.Triggers) do
-		recordKeys(parametersOf(trigger), "trigger " .. triggerID)
-		if type(trigger) == "table" then
+		for _, triggerCondition in ipairs(getTriggerConditions(trigger, triggerID)) do
+			local condition = triggerCondition.condition
+			recordKeys(parametersOf(condition), triggerCondition.source)
 			recordKeys(
-				{ count = trigger.count, atLeast = trigger.atLeast, atMost = trigger.atMost },
-				"trigger " .. triggerID
+				{ count = condition.count, atLeast = condition.atLeast, atMost = condition.atMost },
+				triggerCondition.source
 			)
 		end
 	end
@@ -681,7 +725,7 @@ local function validateThresholdVariableReferences(context, report)
 		return
 	end
 
-	local function checkThresholdField(value, fieldName, label, id)
+	local function checkThresholdField(value, fieldName, label, id, position)
 		context.CallOnVariableKeys(value, function(key)
 			if writtenKeys[key] then
 				report.Error(
@@ -689,22 +733,24 @@ local function validateThresholdVariableReferences(context, report)
 					label,
 					id,
 					"Threshold reads variable '" .. tostring(key) .. "', which the mission writes",
-					"Field: " .. fieldName
+					(position and ("Condition: " .. position .. ", ") or "") .. "Field: " .. fieldName
 				)
 			end
 		end)
 	end
 
-	local function checkThresholds(condition, label, id)
+	local function checkThresholds(condition, label, id, position)
 		if type(condition) == "table" then
 			for _, fieldName in ipairs(thresholdFields) do
-				checkThresholdField(condition[fieldName], fieldName, label, id)
+				checkThresholdField(condition[fieldName], fieldName, label, id, position)
 			end
 		end
 	end
 
 	for triggerID, trigger in pairs(context.Triggers) do
-		checkThresholds(trigger, "Trigger", triggerID)
+		for _, triggerCondition in ipairs(getTriggerConditions(trigger, triggerID)) do
+			checkThresholds(triggerCondition.condition, "Trigger", triggerID, triggerCondition.position)
+		end
 	end
 	for objectiveID, objective in pairs(context.Objectives) do
 		checkThresholds(objective, "Objective", objectiveID)
