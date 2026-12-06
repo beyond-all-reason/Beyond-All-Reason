@@ -372,11 +372,11 @@ function widget:MousePress(x, y, button)
 	if button == 3 then
 		local _, _, _, shift = spGetModKeyState()
 		if selectedMex then
-			spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift)
+			spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift, true)
 			return true
 		end
 		if selectedGeo then
-			spotBuilder.ApplyPreviewCmds(buildCmd, geoConstructors, shift)
+			spotBuilder.ApplyPreviewCmds(buildCmd, geoConstructors, shift, true)
 			return true
 		end
 	end

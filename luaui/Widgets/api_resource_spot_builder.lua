@@ -618,15 +618,69 @@ local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	return finalCommand
 end
 
-local function ApplyPreviewCmds(cmds, constructorIds, shift)
+local function trySplitPreviewCmds(cmds, constructorIds)
+	local split = WG.build_split
+	if not (split and split.isActive()) then
+		return false
+	end
+
+	local builders = {}
+	for _, unitID in ipairs(selectedUnits) do
+		if constructorIds[unitID] then
+			builders[#builders + 1] = unitID
+		end
+	end
+	if #builders < 2 then
+		return false
+	end
+
+	local buildings = {}
+	for i, cmd in ipairs(cmds) do
+		buildings[i] = { unitDefID = cmd[1], position = { cmd[2], cmd[3], cmd[4] }, facing = cmd[5] }
+	end
+	return split.trySplitExtractorOrders(builders, buildings)
+end
+
+local function insertPreviewCmds(cmds, builders, getInsertionIndex)
+	local first, last = cmds[1], cmds[#cmds]
+	local entry, exit = { first[2], first[3], first[4] }, { last[2], last[3], last[4] }
+	for _, unitID in ipairs(builders) do
+		local index = getInsertionIndex(unitID, entry, exit)
+		for i, cmd in ipairs(cmds) do
+			local cmdID = -cmd[1]
+			if index then
+				spGiveOrderToUnit(
+					unitID,
+					CMD.INSERT,
+					{ index + i - 1, cmdID, CMD.OPT_SHIFT, cmd[2], cmd[3], cmd[4], cmd[5] },
+					{ "alt" }
+				)
+			else
+				spGiveOrderToUnit(unitID, cmdID, { cmd[2], cmd[3], cmd[4], cmd[5] }, { "shift" })
+			end
+		end
+	end
+end
+
+local function ApplyPreviewCmds(cmds, constructorIds, shift, useBuildModifiers)
 	if not cmds or #cmds <= 0 then
 		return
 	end
+	if shift and useBuildModifiers and trySplitPreviewCmds(cmds, constructorIds) then
+		return
+	end
+
 	local units = selectedUnits
 	local buildingId = cmds[1][1] -- assume they are all the same building id
 	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift)
 
 	if not mainBuilders or #mainBuilders <= 0 then
+		return
+	end
+
+	local insert = WG.command_insert
+	if shift and useBuildModifiers and insert and insert.isBetweenActive() then
+		insertPreviewCmds(cmds, mainBuilders, insert.getInsertionIndex)
 		return
 	end
 
