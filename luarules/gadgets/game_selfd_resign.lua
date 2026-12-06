@@ -119,7 +119,7 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:GameFrame(n)
 		if n % 15 == 1 then
 			for teamID, _ in pairs(selfdCheckTeamUnits) do
-				if not isLastAliveNonGaiaAllyTeam(teamID) then
+				if Spring.GetTeamUnitCount(teamID) > 1 and not isLastAliveNonGaiaAllyTeam(teamID) then
 					local units = spGetTeamUnits(teamID)
 					local unitCount = #units
 					local triggerResignAmount = math.ceil(unitCount * thresholdPercentage)
