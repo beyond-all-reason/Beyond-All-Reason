@@ -16,7 +16,7 @@ if not gadgetHandler:IsSyncedCode() then
 	return
 end
 
-local areaOfEffectMinimum = 900
+local areaOfEffectMinimum = 450 -- the radius, half of the unitdef files' values
 local spacingFrames = 20 -- choose a generously-low value to forget an explosion
 
 local areaOfEffect = {}
