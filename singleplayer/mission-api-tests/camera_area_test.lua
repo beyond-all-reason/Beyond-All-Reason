@@ -12,17 +12,14 @@ local SQUARE = { x1 = 600, z1 = 600, x2 = 900, z2 = 900 }
 local triggers = {
 
 	intro = {
-		type = conditionTypes.TimeElapsed,
-		parameters = {
-			seconds = 1,
-		},
-		actions = { 'drawBox', 'drawSquare', 'introMessage' },
+		type = conditionTypes.MissionStarted,
+		actions = { 'drawBox', 'drawSquare', 'introMessage', 'boxOpensCountdown', 'addOuterAreaCountdown' },
 	},
 
 	boxOpens = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'boxOpens',
 		},
 		actions = { 'boxOpensMessage' },
 	},
@@ -51,9 +48,9 @@ local triggers = {
 	},
 
 	addOuterArea = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 15,
+			countdownID = 'addOuterArea',
 		},
 		actions = { 'addOuterArea', 'addOuterAreaMessage' },
 	},
@@ -71,6 +68,24 @@ local triggers = {
 }
 
 local actions = {
+
+	boxOpensCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'boxOpens',
+			seconds = 5,
+			displayed = false,
+		},
+	},
+
+	addOuterAreaCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'addOuterArea',
+			seconds = 15,
+			displayed = false,
+		},
+	},
 
 	drawBox = {
 		type = actionTypes.DrawLines,
