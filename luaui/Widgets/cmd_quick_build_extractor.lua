@@ -429,7 +429,7 @@ function widget:MousePress(x, y, button)
 		return true
 	elseif selectedGeo then
 		local _, _, _, shift = spGetModKeyState()
-		spotBuilder.ApplyPreviewCmds(buildCmd, geoConstructors, shift)
+		spotBuilder.ApplyPreviewCmds(buildCmd, geoConstructors, shift, true)
 		return true
 	end
 	return false
@@ -476,7 +476,7 @@ function widget:MouseRelease(x, y, button)
 	if press.spot and press.radius then
 		WG.areamex.buildArea(press.spot.x, press.spot.z, press.radius, press.mex, shift, press.spot)
 	elseif buildCmd[1] then
-		spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift)
+		spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift, true)
 	end
 	lastMx, lastMy = -1, -1
 	return true
