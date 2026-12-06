@@ -469,7 +469,7 @@ end
 ---Gives build order to the units that can make the selected building, all other builders get guard commands to the primary builders
 ---@param units table
 ---@param constructorIds table
----@param buildingId table
+---@param buildingId UnitDefID
 ---@param shift table
 ---@return table main builders, the ones that can make the selected building
 local function sortBuilders(units, constructorIds, buildingId, shift)
@@ -684,7 +684,7 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 				fakeShift = true
 			end
 			local opt = fakeShift and { "shift" } or {}
-			Spring.GiveOrderToUnitArray(unitArray, -buildingId, orderParams, opt)
+			Spring.GiveOrderToUnitArray(unitArray, -buildingId --[[@as integer]], orderParams, opt)
 		end
 	end
 end
