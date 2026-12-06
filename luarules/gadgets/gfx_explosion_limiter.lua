@@ -44,7 +44,7 @@ local gameFrame = -1
 local function hasNearExplosion(x, z, radius)
 	for i = shownFirst, shownLast do
 		local dx, dz = shownX[i] - x, shownZ[i] - z
-		local spacing = (radius + shownRadius[i]) / 3
+		local spacing = (radius + shownRadius[i]) / 6 -- only removed when overlapping
 		if dx * dx + dz * dz < spacing * spacing then
 			return true
 		end
