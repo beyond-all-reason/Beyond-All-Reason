@@ -443,12 +443,91 @@ function widget:MouseMove(x, y, _dx, _dy, button)
 	end
 end
 
+-- Match Recoil's DrawSelectCircle, including the additive fill and center post.
+local function drawAreaCylinder(x, z, radius, bottom, top)
+	local segments = 128
+	local step = 2 * math.pi / segments
+	gl.BeginEnd(GL.QUAD_STRIP, function()
+		for i = 0, segments do
+			local angle = (i % segments) * step
+			local vx, vz = x + radius * math.sin(angle), z + radius * math.cos(angle)
+			gl.Vertex(vx, top, vz)
+			gl.Vertex(vx, bottom, vz)
+		end
+	end)
+	gl.BeginEnd(GL.TRIANGLE_FAN, function()
+		for i = 0, segments - 1 do
+			local angle = i * step
+			gl.Vertex(x + radius * math.sin(angle), top, z + radius * math.cos(angle))
+		end
+	end)
+	gl.BeginEnd(GL.TRIANGLE_FAN, function()
+		for i = segments - 1, 0, -1 do
+			local angle = i * step
+			gl.Vertex(x + radius * math.sin(angle), bottom, z + radius * math.cos(angle))
+		end
+	end)
+end
+
+local function drawAreaPreview(x, y, z, radius)
+	gl.PushAttrib()
+	gl.Texture(false)
+	gl.Fog(false)
+	gl.Color(0.5, 0.5, 0.5, 0.25)
+
+	local _, stencil = gl.GetFixedState("stencil")
+	if gl.DepthClamp and stencil.GL_STENCIL_BITS > 0 then
+		local _, _, minHeight, maxHeight = Spring.GetGroundExtremes()
+		gl.Blending(GL.SRC_ALPHA, GL.ONE)
+		gl.DepthMask(false)
+		gl.Culling(false)
+		gl.DepthTest(true)
+		gl.DepthClamp(true)
+		gl.ColorMask(false, false, false, false)
+		gl.StencilTest(true)
+		gl.StencilMask(1)
+		gl.StencilFunc(GL.ALWAYS, 0, 1)
+		gl.StencilOp(GL.KEEP, GL.INCR, GL.KEEP)
+		drawAreaCylinder(x, z, radius, minHeight - 250, maxHeight + 10000)
+
+		gl.DepthTest(false)
+		gl.StencilFunc(GL.NOTEQUAL, 0, 1)
+		gl.StencilOp(GL.ZERO, GL.ZERO, GL.ZERO)
+		gl.ColorMask(true, true, true, true)
+		gl.Culling(GL.FRONT)
+		drawAreaCylinder(x, z, radius, minHeight - 250, maxHeight + 10000)
+
+		gl.DepthClamp(false)
+		gl.StencilTest(false)
+		gl.Culling(false)
+		gl.DepthTest(true)
+		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+		gl.Color(0.5, 0.5, 0.5, 0.9)
+		gl.LineWidth(2)
+		local ground = math.max(0, Spring.GetGroundHeight(x, z))
+		gl.BeginEnd(GL.LINES, function()
+			gl.Vertex(x, ground, z)
+			gl.Vertex(x, ground + 128, z)
+		end)
+	else
+		gl.DepthTest(false)
+		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+		gl.BeginEnd(GL.TRIANGLE_FAN, function()
+			gl.Vertex(x, y, z)
+			for i = 0, 40 do
+				local angle = i * math.pi / 20
+				local vx, vz = x + radius * math.cos(angle), z + radius * math.sin(angle)
+				gl.Vertex(vx, math.max(0, Spring.GetGroundHeight(vx, vz)), vz)
+			end
+		end)
+	end
+	gl.PopAttrib()
+end
+
 function widget:DrawWorld()
 	if mexPress and mexPress.spot and mexPress.radius then
 		local spot = mexPress.spot
-		gl.Color(0.3, 1, 0.4, 0.9)
-		gl.DrawGroundCircle(spot.x, spot.y, spot.z, mexPress.radius, 64)
-		gl.Color(1, 1, 1, 1)
+		drawAreaPreview(spot.x, spot.y, spot.z, mexPress.radius)
 	end
 end
 
@@ -474,7 +553,7 @@ function widget:MouseRelease(x, y, button)
 	end
 	local _, _, _, shift = spGetModKeyState()
 	if press.spot and press.radius then
-		WG.areamex.buildArea(press.spot.x, press.spot.z, press.radius, press.mex, shift, press.spot)
+		WG.areamex.buildArea(press.spot.x, press.spot.z, press.radius, press.mex, shift)
 	elseif buildCmd[1] then
 		spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift, true)
 	end

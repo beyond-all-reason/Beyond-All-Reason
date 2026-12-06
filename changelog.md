@@ -1,5 +1,5 @@
 # December
-- [Controls] Quick Mex places the extractor when you release the right mouse button. Hold right-click to adjust the extractor placement. Drag far enough to include a second buildable spot to switch to Area Mex. Area Mex starts with the clicked spot when available and chooses build positions that shorten the route between spots.
+- [Controls] Quick Mex places the extractor when you release the right mouse button. Hold right-click to adjust the extractor placement. Drag far enough to include a second buildable spot to switch to Area Mex. Area Mex chooses the order and build positions to shorten travel between spots.
 - [Extra Units]
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out

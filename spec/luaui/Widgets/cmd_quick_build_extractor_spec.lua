@@ -10,6 +10,7 @@ describe("Quick Mex right mouse gestures", function()
 	---@type table[]
 	local orders
 	local queue
+	local builderZ
 	local cursorOverrides = {}
 	local hoveredDef = 0
 	---@type table<table, { x: number, y: number, z: number }[]>
@@ -24,13 +25,20 @@ describe("Quick Mex right mouse gestures", function()
 	before_each(function()
 		area, optionsBySpot, queue = {}, {}, {}
 		quick, orders, cursorOverrides = {}, {}, {}
-		x, shift, hoveredDef = 102, false, 0
+		x, shift, hoveredDef, builderZ = 102, false, 0, 100
 		local constructors = { [11] = { building = { -7 } } }
 		local geoConstructors = { [11] = { building = { -11 } } }
 		local function empty() end
 		env = SpecEnv.new({
 			UnitDefs = {
-				[7] = { buildOptions = {}, xsize = 2, zsize = 2, customParams = { techlevel = "2" } },
+				[6] = { buildOptions = {}, buildDistance = 0, customParams = {} },
+				[7] = {
+					buildOptions = {},
+					xsize = 2,
+					zsize = 2,
+					buildeeBuildRadius = 0,
+					customParams = { techlevel = "2" },
+				},
 				[8] = { buildOptions = {}, customParams = {} },
 				[9] = { buildOptions = {}, customParams = { techlevel = "2" } },
 				[10] = { buildOptions = {}, customParams = {} },
@@ -110,11 +118,11 @@ describe("Quick Mex right mouse gestures", function()
 				GetSelectedUnits = function()
 					return { 11 }
 				end,
-				GetUnitDefID = function()
-					return hoveredDef
+				GetUnitDefID = function(id)
+					return id == 11 and 6 or hoveredDef
 				end,
 				GetUnitPosition = function()
-					return 90, 0, 100
+					return 90, 0, builderZ
 				end,
 				GetUnitCommands = function()
 					return queue
@@ -279,9 +287,33 @@ describe("Quick Mex right mouse gestures", function()
 		assert.same({}, orders)
 	end)
 
-	it("visits the clicked spot first even when another spot is closer to the builder", function()
+	it("starts from the builder rather than the center of the area", function()
 		area:CommandNotify(30100, { 250, 0, 100, 160 }, { shift = false })
-		assert.same({ { 7, 250, 100, false }, { 7, 150, 100, false }, { 7, 100, 100, false } }, orders)
+		assert.same({ { 7, 100, 100, false }, { 7, 150, 100, false }, { 7, 250, 100, false } }, orders)
+	end)
+
+	it("starts a Shift-drag route near the end of the existing queue", function()
+		queue = { { params = { 155, 0, 100 } } }
+		shift = true
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(190, 100, 3)
+		assert.same({ { 7, 150, 100, true }, { 7, 100, 100, true } }, orders)
+	end)
+
+	it("places the first mex on the builder side when it shortens the route", function()
+		builderZ = 50
+		optionsBySpot[spots[1]] = { spots[1], { x = 100, y = 0, z = 80 } }
+		optionsBySpot[spots[2]] = { spots[2] }
+		area:CommandNotify(30100, { 150, 0, 100, 80 }, { shift = false })
+		assert.same({ { 7, 100, 80, false }, { 7, 150, 100, false } }, orders)
+	end)
+
+	it("uses build range to place the first mex where the builder can start immediately", function()
+		builderZ = 50
+		env.UnitDefs[6].buildDistance = 35
+		optionsBySpot[spots[1]] = { { x = 110, y = 0, z = 85 }, { x = 85, y = 0, z = 80 } }
+		area:CommandNotify(30100, { 150, 0, 100, 80 }, { shift = false })
+		assert.same({ { 7, 85, 80, false }, { 7, 150, 100, false } }, orders)
 	end)
 
 	it("chooses the first placement using both its approach and the remaining route", function()
@@ -337,7 +369,7 @@ describe("Quick Mex right mouse gestures", function()
 		assert.same({ { 7, 100, 120, false }, { 7, 145, 100, false } }, orders)
 	end)
 
-	it("moves a later reservation when the clicked spot has only one possible placement", function()
+	it("moves a later reservation when the first spot has only one possible placement", function()
 		optionsBySpot[spots[1]] = { { x = 140, y = 0, z = 100 } }
 		optionsBySpot[spots[2]] = { spots[2], { x = 170, y = 0, z = 100 } }
 		area:CommandNotify(30100, { 100, 0, 100, 80 }, { shift = false })

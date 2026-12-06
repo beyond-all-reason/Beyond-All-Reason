@@ -56,11 +56,12 @@ end
 ---@param constructorIds table<UnitID, ResourceSpotConstructor?> All mex constructors
 ---@param buildingId UnitDefID Specific mex that we want to build
 ---@param useQueueEnd boolean Whether to use the end-of-queue position (for shift-queuing)
----@return table { x, z }
+---@return { x: number, z: number, unitID: UnitID? }?
 local function getAvgPositionOfValidBuilders(units, constructorIds, buildingId, useQueueEnd)
 	-- Add highest producing constructors to mainBuilders table + give guard orders to "inferior" constructors
 	local builderCount = 0
-	local tX, tZ = 0, 0
+	local builderID
+	local tX, tZ = 0.0, 0.0
 	for i = 1, #units do
 		local id = units[i]
 		local constructor = constructorIds[id]
@@ -76,9 +77,10 @@ local function getAvgPositionOfValidBuilders(units, constructorIds, buildingId, 
 						local _
 						x, _, z = spGetUnitPosition(id)
 					end
-					if z then
+					if x and z then
 						tX, tZ = tX + x, tZ + z
 						builderCount = builderCount + 1
+						builderID = id
 					end
 				end
 			end
@@ -88,7 +90,7 @@ local function getAvgPositionOfValidBuilders(units, constructorIds, buildingId, 
 	if builderCount == 0 then
 		return
 	end
-	return { x = tX / builderCount, z = tZ / builderCount }
+	return { x = tX / builderCount, z = tZ / builderCount, unitID = builderCount == 1 and builderID or nil }
 end
 
 ---Get all mex spots in an area
@@ -136,27 +138,22 @@ local function hasOtherBuildableSpot(firstSpot, radius, mex, shift)
 	return false
 end
 
-local function orderSpots(spots, firstSpot, start, mex, facing, shift)
+local function orderSpots(spots, start, mex, facing, shift)
 	local pending, route = {}, {}
 	for _, spot in ipairs(spots) do
 		local positions, owner = getSpotBuildOptions(spot, mex, facing, shift)
 		if positions and positions[1] then
-			local site = {
+			pending[#pending + 1] = {
 				spot = spot,
 				positions = positions,
 				owner = owner,
 				placement = math.getClosestPosition(spot.x, spot.z, positions),
 				remaining = {},
 			}
-			if spot == firstSpot then
-				route[1] = site
-			else
-				pending[#pending + 1] = site
-			end
 		end
 	end
 
-	local from = route[1] and route[1].spot or start
+	local from = start
 	while #pending > 0 do
 		local bestIndex, bestScore = 1, math.huge
 		for i, site in ipairs(pending) do
@@ -230,16 +227,51 @@ local function setRemainingDistances(site, following)
 	end
 end
 
+-- Estimate the first stop and departure on flat ground. The engine can start building
+-- as soon as the builder is in range, leaving it short of the extractor's center.
+local function firstPlacementCost(start, pos, following, range)
+	local dist = distance(start, pos)
+	local approach = math.max(0, dist - range)
+	local stop = start
+	if approach > 0 then
+		local fraction = approach / dist
+		stop = { x = start.x + (pos.x - start.x) * fraction, z = start.z + (pos.z - start.z) * fraction }
+	end
+	if not following then
+		return approach, stop
+	end
+	local tail = math.huge
+	for j, candidate in ipairs(following.positions) do
+		tail = math.min(tail, math.max(0, distance(stop, candidate) - range) + (following.remaining[j] or 0))
+	end
+	return approach + tail, stop
+end
+
+---@param start { x: number, z: number, unitID: UnitID? }
 ---@param mex UnitDefID
 local function planPlacements(route, start, mex, facing)
-	-- Work backwards: each candidate stores the shortest remaining distance through the ordered spots.
-	for i = #route - 1, 1, -1 do
-		setRemainingDistances(route[i], route[i + 1])
-	end
-
 	local def = UnitDefs[mex]
 	if not def then
 		return {}
+	end
+	local builderDefID ---@type UnitDefID?
+	if start.unitID then
+		builderDefID = Spring.GetUnitDefID(start.unitID)
+	end
+	local builderDef = builderDefID and UnitDefs[builderDefID] ---@type { buildDistance: number }?
+	local range = 0.0
+	if builderDef then
+		local radius = def.buildeeBuildRadius or -1
+		if radius < 0 then
+			local dimensions = Spring.GetUnitDefDimensions(mex)
+			radius = dimensions and dimensions.radius or 0
+		end
+		range = builderDef.buildDistance + radius
+	end
+
+	-- Work backwards: each candidate stores the shortest remaining distance through the ordered spots.
+	for i = #route - 1, range > 0 and 2 or 1, -1 do
+		setRemainingDistances(route[i], route[i + 1])
 	end
 	local width, depth = def.xsize * Game.squareSize, def.zsize * Game.squareSize
 	if facing % 2 == 1 then
@@ -261,23 +293,30 @@ local function planPlacements(route, start, mex, facing)
 	end
 
 	local commands, from = {}, start
-	for _, site in ipairs(route) do
+	for i, site in ipairs(route) do
 		local neighbors = nearbyPlacements(route, site, #route, width, depth)
 		local best ---@type { x: number, y: number, z: number }?
-		local bestCost = math.huge
+		local bestCost = math.huge ---@type number
+		local bestStop = nil
 		for j, pos in ipairs(site.positions) do
-			local cost = distance(from, pos) + (site.remaining[j] or 0)
+			local cost, stop
+			if i == 1 and range > 0 then
+				cost, stop = firstPlacementCost(from, pos, route[2], range)
+			else
+				local approach = math.max(0, distance(from, pos) - (i == 2 and range or 0))
+				cost = approach + (site.remaining[j] or 0)
+			end
 			if
 				(cost < bestCost or (cost == bestCost and pos == site.placement))
 				and not overlapsPlacement(pos, neighbors, width, depth)
 			then
-				best, bestCost = pos, cost
+				best, bestCost, bestStop = pos, cost, stop
 			end
 		end
 		site.placement = best
 		if best then
 			commands[#commands + 1] = { mex, best.x, best.y, best.z, facing, site.owner }
-			from = best
+			from = bestStop or best
 		end
 	end
 	return commands
@@ -306,7 +345,7 @@ local function trySplitArea(cmds)
 	return split.trySplitExtractorOrders(builders, buildings)
 end
 
-local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift, firstSpot)
+local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift)
 	local insert = WG.command_insert
 	local append = shift and not (insert and insert.isBetweenActive())
 	local start = getAvgPositionOfValidBuilders(selectedUnits, mexConstructors, mex, append)
@@ -316,7 +355,7 @@ local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift, firstSpot)
 	local spots = getAreaSpots(cmdX, cmdZ, cmdRadius)
 
 	local facing = Spring.GetBuildFacing() or 1
-	local route = orderSpots(spots, firstSpot, start, mex, facing, shift)
+	local route = orderSpots(spots, start, mex, facing, shift)
 	local sortedCmds = planPlacements(route, start, mex, facing)
 
 	if shift and #sortedCmds > 0 and trySplitArea(sortedCmds) then
@@ -364,12 +403,7 @@ function widget:CommandNotify(id, params, options)
 			WG.resource_spot_builder.GetBestExtractorFromBuilders(selectedUnits, mexConstructors, mexBuildings)
 	end
 
-	local finder = WG.resource_spot_finder ---@type table
-	local firstSpot = finder.GetClosestMexSpot(cmdX, cmdZ)
-	if firstSpot and not finder.IsMexPositionValid(firstSpot, cmdX, cmdZ) then
-		firstSpot = nil
-	end
-	buildArea(cmdX, cmdZ, cmdRadius, selectedMex, options.shift, firstSpot)
+	buildArea(cmdX, cmdZ, cmdRadius, selectedMex, options.shift)
 	selectedMex = nil
 
 	if not options.shift then
