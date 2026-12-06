@@ -17,7 +17,7 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 local areaOfEffectMinimum = 450 -- the radius, half of the unitdef files' values
-local spacingFrames = 20 -- choose a generously-low value to forget an explosion
+local spacingFrames = 5 -- choose a generously-low value to forget an explosion
 
 local areaOfEffect = {}
 local explosionGenerators = {} -- some weapons are using explosion lights way larger than their areas of effect
@@ -37,15 +37,15 @@ for weaponDefID, weaponDef in pairs(WeaponDefs) do
 	end
 end
 
-local shownFrame, shownX, shownZ = {}, {}, {}
+local shownFrame, shownX, shownZ, shownRadius = {}, {}, {}, {} -- all on the same index
 local shownFirst, shownLast = 1, 0
 local gameFrame = -1
 
 local function hasNearExplosion(x, z, radius)
-	local radiusSquared = radius * radius
 	for i = shownFirst, shownLast do
 		local dx, dz = shownX[i] - x, shownZ[i] - z
-		if dx * dx + dz * dz < radiusSquared then
+		local spacing = (radius + shownRadius[i]) / 3
+		if dx * dx + dz * dz < spacing * spacing then
 			return true
 		end
 	end
@@ -55,6 +55,7 @@ end
 function gadget:GameFrame(frame)
 	while shownFirst <= shownLast and shownFrame[shownFirst] + spacingFrames < frame do
 		shownX[shownFirst], shownZ[shownFirst], shownFrame[shownFirst] = nil, nil, nil
+		shownRadius[shownFirst] = nil
 		shownFirst = shownFirst + 1
 	end
 	if shownFirst > shownLast then
@@ -73,6 +74,7 @@ function gadget:Explosion(weaponDefID, px, py, pz)
 	end
 	shownLast = shownLast + 1
 	shownX[shownLast], shownZ[shownLast], shownFrame[shownLast] = px, pz, gameFrame
+	shownRadius[shownLast] = radius
 	return false
 end
 
