@@ -618,24 +618,6 @@ local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	return finalCommand
 end
 
-local function insertPreviewCmd(cmd, builders, getInsertionIndex)
-	local cmdID = -cmd[1]
-	local position = { cmd[2], cmd[3], cmd[4] }
-	for _, unitID in ipairs(builders) do
-		local index = getInsertionIndex(unitID, position, position)
-		if index then
-			spGiveOrderToUnit(
-				unitID,
-				CMD.INSERT,
-				{ index, cmdID, CMD.OPT_SHIFT, cmd[2], cmd[3], cmd[4], cmd[5] },
-				{ "alt" }
-			)
-		else
-			spGiveOrderToUnit(unitID, cmdID, { cmd[2], cmd[3], cmd[4], cmd[5] }, { "shift" })
-		end
-	end
-end
-
 local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 	if not cmds or #cmds <= 0 then
 		return
@@ -649,9 +631,11 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 	end
 
 	local insert = WG.command_insert
-	if #cmds == 1 and shift and insertInRoute and insert and insert.isBetweenActive() then
-		insertPreviewCmd(cmds[1], mainBuilders, insert.getInsertionIndex)
-		return
+	if #cmds == 1 and shift and insertInRoute and insert then
+		local cmd = cmds[1]
+		if insert.tryInsertBuild(mainBuilders, -buildingId, { cmd[2], cmd[3], cmd[4], cmd[5] }) then
+			return
+		end
 	end
 
 	local _, _, meta, _ = Spring.GetModKeyState()

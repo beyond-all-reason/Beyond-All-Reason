@@ -17,7 +17,6 @@ describe("Extractor build queue modifiers", function()
 
 	before_each(function()
 		sent, selected = {}, { 11 }
-		local function empty() end
 		env = SpecEnv.new({
 			UnitDefs = {
 				[1] = { extractsMetal = 0, buildOptions = { 2 } },
@@ -74,7 +73,6 @@ describe("Extractor build queue modifiers", function()
 						sent[#sent + 1] = { id, cmd, params, options }
 					end
 				end,
-				SetActiveCommand = empty,
 			},
 		})
 		loadWidget("cmd_commandinsert")
