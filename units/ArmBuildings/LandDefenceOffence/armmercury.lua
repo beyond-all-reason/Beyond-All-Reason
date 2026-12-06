@@ -120,7 +120,7 @@ return {
 				smoketrailcastshadow = false,
 				soundhit = "impact",
 				soundhitwet = "splslrg",
-				soundstart = "aarocket",
+				soundstart = "aarocket2",
 				sprayangle = 10000,
 				startvelocity = 1400,
 				stockpile = true,
