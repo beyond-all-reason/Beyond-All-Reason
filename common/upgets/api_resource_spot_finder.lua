@@ -100,7 +100,8 @@ local function GetSpotsGeo()
 	local features = Spring.GetAllFeatures()
 	local spotCount = 0
 	for i = 1, #features do
-		if geoFeatureDefs[Spring.GetFeatureDefID(features[i])] then
+		-- a feature the map randomizer retired is only waiting for its removal on the first game frame
+		if geoFeatureDefs[Spring.GetFeatureDefID(features[i])] and not Spring.GetFeatureRulesParam(features[i], "maprand_retired") then
 			local x, y, z = Spring.GetFeaturePosition(features[i])
 			-- some maps place each vent twice (SMF and LuaGaia featureplacer, e.g. Delta Siege Dry)
 			local key = GetFootprintPos(x) * 65536 + GetFootprintPos(z)

@@ -83,7 +83,8 @@ local function checkGeothermalFeatures()
 	local spotCount = 0
 	local seen = {}
 	for i = 1, #features do
-		if geoFeatureDefs[spGetFeatureDefID(features[i])] then
+		-- a feature the map randomizer retired is only waiting for its removal on the first game frame
+		if geoFeatureDefs[spGetFeatureDefID(features[i])] and not Spring.GetFeatureRulesParam(features[i], "maprand_retired") then
 			local x, y, z = spGetFeaturePosition(features[i])
 			-- some maps place each vent twice (SMF and LuaGaia featureplacer, e.g. Delta Siege Dry)
 			local key = spotKey(x, z)
