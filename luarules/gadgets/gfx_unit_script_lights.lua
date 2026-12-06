@@ -28,11 +28,15 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:Initialize()
 		gadgetHandler:RegisterGlobal("UnitScriptLight", UnitScriptLight)
 		gadgetHandler:RegisterGlobal("UnitScriptDistortion", UnitScriptDistortion)
+		GG.UnitScriptLight = UnitScriptLight
+		GG.UnitScriptDistortion = UnitScriptDistortion
 	end
 
 	function gadget:Shutdown()
 		gadgetHandler:DeregisterGlobal("UnitScriptLight")
 		gadgetHandler:DeregisterGlobal("UnitScriptDistortion")
+		GG.UnitScriptLight = nil
+		GG.UnitScriptDistortion = nil
 	end
 else -- UNSYNCED
 	local myAllyTeamID = Spring.GetLocalAllyTeamID()
