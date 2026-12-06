@@ -12,11 +12,12 @@ local ENTRY_PARAM_PREFIX = "missionBattleLog_"
 ---@field messageType integer from the MessageType enum
 ---@field messageKey string I18N key
 ---@field messageData table? I18N interpolation values
+---@field image string? shown with the message, such as the speaker's face
 
 -- Each entry is published as its own game rules param, so LuaUI can read the log back after a reload.
-local function addMessage(messageType, messageKey, messageData)
+local function addMessage(messageType, messageKey, messageData, image)
 	local log = GG["MissionAPI"].BattleLogRaw
-	local entry = { messageType = messageType, messageKey = messageKey, messageData = messageData }
+	local entry = { messageType = messageType, messageKey = messageKey, messageData = messageData, image = image }
 	log[#log + 1] = entry
 
 	Spring.SetGameRulesParam(ENTRY_PARAM_PREFIX .. #log, Json.encode(entry))
