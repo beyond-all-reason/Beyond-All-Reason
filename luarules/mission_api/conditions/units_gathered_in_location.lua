@@ -12,11 +12,11 @@ local RETRY_FRAMES = 15
 ---@field retryFrame integer? after a refused activation, the frame to ask again
 
 ---@return Gathering
-local function getGathering(context, triggerID)
-	local gathering = context.GatheredUnitsInAreas[triggerID]
+local function getGathering(context, condition)
+	local gathering = context.GatheredUnitsInAreas[condition]
 	if not gathering then
 		gathering = { unitIDs = {}, changed = false, activated = false } ---@type Gathering
-		context.GatheredUnitsInAreas[triggerID] = gathering
+		context.GatheredUnitsInAreas[condition] = gathering
 	end
 	return gathering
 end
@@ -36,15 +36,15 @@ local function isGathered(parameters, unitIDsInside)
 	return anyWaitedFor
 end
 
-local function markChanged(context, triggerID)
-	local gathering = context.GatheredUnitsInAreas[triggerID]
+local function markChanged(context, condition)
+	local gathering = context.GatheredUnitsInAreas[condition]
 	if gathering then
 		gathering.changed = true
 	end
 end
 
-local function onTryActivate(trigger, triggerID, context, frameNumber, activated)
-	local gathering = context.GatheredUnitsInAreas[triggerID]
+local function onTryActivate(condition, context, frameNumber, activated)
+	local gathering = context.GatheredUnitsInAreas[condition]
 	if not gathering then
 		return
 	end
@@ -70,11 +70,11 @@ return {
 	callins = {
 		-- Looking at the group costs engine calls per unit, so it is done last: only after something
 		-- changed, before this gathering has fired, and not before a refused trigger's retry frame.
-		GameFrame = function(trigger, triggerID, context, frameNumber)
-			if trigger.triggered and not trigger.settings.repeating then
+		GameFrame = function(condition, context, frameNumber)
+			if context.IsTriggerExhausted(condition) then
 				return
 			end
-			local gathering = context.GatheredUnitsInAreas[triggerID]
+			local gathering = context.GatheredUnitsInAreas[condition]
 			if not gathering or not gathering.changed or gathering.activated then
 				return
 			end
@@ -82,24 +82,24 @@ return {
 				return
 			end
 
-			if not isGathered(trigger.parameters, gathering.unitIDs) then
+			if not isGathered(condition.parameters, gathering.unitIDs) then
 				gathering.changed = false
 				gathering.retryFrame = nil
 			else
-				context.ActivateTrigger(trigger, onTryActivate, triggerID, frameNumber)
+				context.ActivateTrigger(condition, onTryActivate, frameNumber)
 			end
 		end,
-		UnitsEnteredArea = function(trigger, triggerID, context, unitIDs)
-			local gathering = getGathering(context, triggerID)
+		UnitsEnteredArea = function(condition, context, unitIDs)
+			local gathering = getGathering(context, condition)
 			for i = 1, #unitIDs do
 				gathering.unitIDs[unitIDs[i]] = true
 			end
 			gathering.changed = true
 		end,
 		-- One of them walking out parts the group. One that died or changed team only leaves it.
-		UnitsLeftArea = function(trigger, triggerID, context, unitIDs)
-			local parameters = trigger.parameters
-			local gathering = getGathering(context, triggerID)
+		UnitsLeftArea = function(condition, context, unitIDs)
+			local parameters = condition.parameters
+			local gathering = getGathering(context, condition)
 			for i = 1, #unitIDs do
 				local unitID = unitIDs[i]
 				gathering.unitIDs[unitID] = nil
@@ -110,23 +110,23 @@ return {
 			gathering.changed = true
 		end,
 		-- One built inside the area was in it all along, and counts once it is finished.
-		UnitFinished = function(trigger, triggerID, context, unitID)
-			local gathering = context.GatheredUnitsInAreas[triggerID]
+		UnitFinished = function(condition, context, unitID)
+			local gathering = context.GatheredUnitsInAreas[condition]
 			if gathering and gathering.unitIDs[unitID] then
 				gathering.changed = true
 			end
 		end,
 		-- One of them lost outside the area can complete the group.
-		UnitDestroyed = function(trigger, triggerID, context, unitID)
-			if context.IsUnitIncluded(unitID, trigger.parameters) then
-				markChanged(context, triggerID)
+		UnitDestroyed = function(condition, context, unitID)
+			if context.IsUnitIncluded(unitID, condition.parameters) then
+				markChanged(context, condition)
 			end
 		end,
-		UnitGiven = function(trigger, triggerID, context, unitID, unitDefID, newTeam, oldTeam)
-			local parameters = trigger.parameters
+		UnitGiven = function(condition, context, unitID, unitDefID, newTeam, oldTeam)
+			local parameters = condition.parameters
 			if context.IsUnitIncluded(unitID, parameters, unitDefID, newTeam)
 				or context.IsUnitIncluded(unitID, parameters, unitDefID, oldTeam) then
-				markChanged(context, triggerID)
+				markChanged(context, condition)
 			end
 		end,
 	},

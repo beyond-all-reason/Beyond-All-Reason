@@ -9,16 +9,14 @@ local teamDestroyed = VFS.Include("luarules/mission_api/conditions/team_destroye
 local onTeamDied = teamDestroyed.callins.TeamDied
 
 describe("mission_api.conditions.team_destroyed", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
 		local context = ConditionContextBuilder.new():Build()
 		return context, context.timesFired
 	end
-
-	local triggerID = "t"
 
 	it("declares its type and required teamName parameter", function()
 		assert.are.equal("TeamDestroyed", teamDestroyed.type)
@@ -28,13 +26,13 @@ describe("mission_api.conditions.team_destroyed", function()
 
 	it("fires when the matching team dies", function()
 		local context, fired = newContext()
-		onTeamDied(trigger({ teamName = 5 }), triggerID, context, 5)
+		onTeamDied(condition({ teamName = 5 }), context, 5)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not fire for a different team", function()
 		local context, fired = newContext()
-		onTeamDied(trigger({ teamName = 5 }), triggerID, context, 6)
+		onTeamDied(condition({ teamName = 5 }), context, 6)
 		assert.are.equal(0, fired())
 	end)
 end)

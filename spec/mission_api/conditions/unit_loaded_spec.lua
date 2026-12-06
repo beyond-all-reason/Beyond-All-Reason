@@ -18,8 +18,8 @@ local unitLoaded = MissionSpecEnv.include(env, "luarules/mission_api/conditions/
 local onUnitLoaded = unitLoaded.callins.UnitLoaded
 
 describe("mission_api.conditions.unit_loaded", function()
-	local function trigger(parameters)
-		return { parameters = parameters or {}, settings = {} }
+	local function condition(parameters)
+		return { parameters = parameters or {} }
 	end
 
 	local function newContext()
@@ -37,11 +37,9 @@ describe("mission_api.conditions.unit_loaded", function()
 		end
 	end
 
-	local triggerID = "t"
-
 	-- unitID 100 is the passenger and unitID 50 the transport; the gadget resolves the transport's defID.
-	local function loaded(trigger, context, unitDefID, unitTeam, transportDefID)
-		onUnitLoaded(trigger, triggerID, context, 100, unitDefID, unitTeam, 50, transportDefID or 10)
+	local function loaded(condition, context, unitDefID, unitTeam, transportDefID)
+		onUnitLoaded(condition, context, 100, unitDefID, unitTeam, 50, transportDefID or 10)
 	end
 
 	it("declares its type and parameters", function()
@@ -60,19 +58,19 @@ describe("mission_api.conditions.unit_loaded", function()
 
 	it("fires when a unit is loaded into a transport", function()
 		local context, fired = newContext()
-		loaded(trigger({ passengerDefName = "armpw", teamName = 0 }), context, 1, 0)
+		loaded(condition({ passengerDefName = "armpw", teamName = 0 }), context, 1, 0)
 		assert.are.equal(1, fired())
 	end)
 
 	it("filters by passengerDefName", function()
 		local context, fired = newContext()
-		loaded(trigger({ passengerDefName = "armpw" }), context, 2, 0) -- unitDefID 2 = armck
+		loaded(condition({ passengerDefName = "armpw" }), context, 2, 0) -- unitDefID 2 = armck
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName, which is the passenger's team", function()
 		local context, fired = newContext()
-		loaded(trigger({ passengerDefName = "armpw", teamName = 9 }), context, 1, 0)
+		loaded(condition({ passengerDefName = "armpw", teamName = 9 }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
@@ -81,7 +79,7 @@ describe("mission_api.conditions.unit_loaded", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		loaded(trigger({ passengerName = "passenger" }), context, 1, 0)
+		loaded(condition({ passengerName = "passenger" }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
@@ -90,23 +88,23 @@ describe("mission_api.conditions.unit_loaded", function()
 		context.DoesUnitHaveName = function(unitID)
 			return unitID == 100 -- the passenger has the name, the transport does not
 		end
-		loaded(trigger({ passengerName = "passenger", transportName = "dropship" }), context, 1, 0)
+		loaded(condition({ passengerName = "passenger", transportName = "dropship" }), context, 1, 0)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by transportDefName", function()
 		local context, fired = newContext()
-		loaded(trigger({ passengerDefName = "armpw", transportDefName = "corvalk" }), context, 1, 0, 10) -- 10 = armatlas
+		loaded(condition({ passengerDefName = "armpw", transportDefName = "corvalk" }), context, 1, 0, 10) -- 10 = armatlas
 		assert.are.equal(0, fired())
-		loaded(trigger({ passengerDefName = "armpw", transportDefName = "corvalk" }), context, 1, 0, 11)
+		loaded(condition({ passengerDefName = "armpw", transportDefName = "corvalk" }), context, 1, 0, 11)
 		assert.are.equal(1, fired())
 	end)
 
 	-- Spring.UnitAttach raises UnitLoaded for docking drones, hats, and attached turrets.
 	it("does not fire when the loader is not a transport, even when named", function()
 		local context, fired = newContext()
-		loaded(trigger({ passengerDefName = "armpw" }), context, 1, 0, 20) -- 20 = a drone carrier
-		loaded(trigger({ passengerDefName = "armpw", transportDefName = "armdronecarryland" }), context, 1, 0, 20)
+		loaded(condition({ passengerDefName = "armpw" }), context, 1, 0, 20) -- 20 = a drone carrier
+		loaded(condition({ passengerDefName = "armpw", transportDefName = "armdronecarryland" }), context, 1, 0, 20)
 		assert.are.equal(0, fired())
 	end)
 end)

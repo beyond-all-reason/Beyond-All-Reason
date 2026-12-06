@@ -33,7 +33,6 @@ local callins = ConditionContextBuilder.DispatchedCallins(unitsGathered.callins)
 
 describe("mission_api.conditions.units_gathered_in_location", function()
 	local tracking = GG["MissionAPI"].Modules.Tracking
-	local triggerID = "t"
 	local area = { x = 0, z = 0, radius = 100 }
 	local frameNumber = 0
 
@@ -49,10 +48,10 @@ describe("mission_api.conditions.units_gathered_in_location", function()
 		tracking.UntrackUnitName("squad")
 	end)
 
-	local function squadTrigger()
+	local function squadCondition()
 		return TriggerBuilder.new()
 			:WithParameters({ area = area, includeUnit = { unitName = "squad", teamName = 0 } })
-			:Build()
+			:BuildCondition()
 	end
 
 	local function newContext()
@@ -64,20 +63,21 @@ describe("mission_api.conditions.units_gathered_in_location", function()
 	local function gatedContext()
 		local context = ConditionContextBuilder.new()
 			:WithEnv(env)
-			:WithActivationResult(function(t)
-				if t.triggered and not t.settings.repeating then
+			:WithActivationResult(function(condition)
+				local trigger = condition.trigger
+				if trigger.triggered and not trigger.settings.repeating then
 					return false
 				end
-				t.triggered = true
+				trigger.triggered = true
 				return true
 			end)
 			:Build()
 		return context, context.timesFired
 	end
 
-	local function frame(t, context, id)
+	local function frame(condition, context)
 		frameNumber = frameNumber + 1
-		callins.GameFrame(t, id or triggerID, context, frameNumber)
+		callins.GameFrame(condition, context, frameNumber)
 	end
 
 	it("declares its type and parameters", function()
@@ -90,167 +90,167 @@ describe("mission_api.conditions.units_gathered_in_location", function()
 	end)
 
 	it("fires once, when the last of them gets inside, and not again while they stay", function()
-		local t = squadTrigger()
-		t.settings.repeating = true
+		local condition = squadCondition()
+		condition.trigger.settings.repeating = true
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101 })
+		frame(condition, context)
 		assert.are.equal(0, fired())
 
-		callins.UnitsEnteredArea(t, triggerID, context, { 102 })
-		frame(t, context)
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 102 })
+		frame(condition, context)
+		frame(condition, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires again for each new gathering when it repeats", function()
-		local t = squadTrigger()
-		t.settings.repeating = true
+		local condition = squadCondition()
+		condition.trigger.settings.repeating = true
 		local context, fired = gatedContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101, 102 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101, 102 })
+		frame(condition, context)
 		for _ = 1, 2 do
-			callins.UnitsLeftArea(t, triggerID, context, { 102 })
-			frame(t, context)
-			callins.UnitsEnteredArea(t, triggerID, context, { 102 })
-			frame(t, context)
+			callins.UnitsLeftArea(condition, context, { 102 })
+			frame(condition, context)
+			callins.UnitsEnteredArea(condition, context, { 102 })
+			frame(condition, context)
 		end
 		assert.are.equal(3, fired())
 	end)
 
 	it("fires once when it does not repeat, and stops looking at them", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context, fired = gatedContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101, 102 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101, 102 })
+		frame(condition, context)
 		looks = 0
-		callins.UnitsLeftArea(t, triggerID, context, { 102 })
-		frame(t, context)
-		callins.UnitsEnteredArea(t, triggerID, context, { 102 })
+		callins.UnitsLeftArea(condition, context, { 102 })
+		frame(condition, context)
+		callins.UnitsEnteredArea(condition, context, { 102 })
 		for _ = 1, 30 do
-			frame(t, context)
+			frame(condition, context)
 		end
 		assert.are.equal(1, fired())
 		assert.are.equal(0, looks)
 	end)
 
 	it("does not fire again when one of them dies inside", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101, 102 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101, 102 })
+		frame(condition, context)
 		dead[102] = true
-		callins.UnitDestroyed(t, triggerID, context, 102)
+		callins.UnitDestroyed(condition, context, 102)
 		tracking.UntrackUnitID(102)
-		callins.UnitsLeftArea(t, triggerID, context, { 102 })
-		frame(t, context)
+		callins.UnitsLeftArea(condition, context, { 102 })
+		frame(condition, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not fire again when another unit walks out", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context, fired = newContext()
 		context.DoesUnitHaveName = function(unitID)
 			return unitID ~= 200
 		end
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101, 102, 200 })
-		frame(t, context)
-		callins.UnitsLeftArea(t, triggerID, context, { 200 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101, 102, 200 })
+		frame(condition, context)
+		callins.UnitsLeftArea(condition, context, { 200 })
+		frame(condition, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("is not held up by other units in the area", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 200, 101, 102 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 200, 101, 102 })
+		frame(condition, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not look at them once it fired, while they stay", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101, 102 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101, 102 })
+		frame(condition, context)
 		looks = 0
-		callins.UnitsEnteredArea(t, triggerID, context, { 200 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 200 })
+		frame(condition, context)
 		assert.are.equal(0, looks)
 	end)
 
 	it("does not look at them on a frame after nothing changed", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101 })
+		frame(condition, context)
 		looks = 0
-		frame(t, context)
+		frame(condition, context)
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		callins.UnitDestroyed(t, triggerID, context, 300)
-		frame(t, context)
+		callins.UnitDestroyed(condition, context, 300)
+		frame(condition, context)
 		assert.are.equal(0, looks)
 	end)
 
 	it("stops waiting for one that died outside", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101 })
-		frame(t, context)
-		callins.UnitDestroyed(t, triggerID, context, 102)
+		callins.UnitsEnteredArea(condition, context, { 100, 101 })
+		frame(condition, context)
+		callins.UnitDestroyed(condition, context, 102)
 		tracking.UntrackUnitID(102)
-		frame(t, context)
+		frame(condition, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("stops waiting for one that was captured or given away outside", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101 })
+		frame(condition, context)
 		unitTeams[102] = 1
-		callins.UnitGiven(t, triggerID, context, 102, 1, 1, 0)
-		frame(t, context)
+		callins.UnitGiven(condition, context, 102, 1, 1, 0)
+		frame(condition, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not wait for one still being built", function()
 		beingBuilt[102] = true
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101 })
+		frame(condition, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("counts one built inside the area once it is finished", function()
 		beingBuilt = { [100] = true, [101] = true, [102] = true }
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101, 102 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101, 102 })
+		frame(condition, context)
 		beingBuilt = {}
-		frame(t, context)
+		frame(condition, context)
 		assert.are.equal(0, fired())
 
-		callins.UnitFinished(t, triggerID, context, 102)
-		frame(t, context)
+		callins.UnitFinished(condition, context, 102)
+		frame(condition, context)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not fire once every one of them is gone", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 200 })
+		callins.UnitsEnteredArea(condition, context, { 200 })
 		tracking.UntrackUnitName("squad")
-		frame(t, context)
+		frame(condition, context)
 		assert.are.equal(0, fired())
 	end)
 
 	it("asks a refused trigger again half a second later while they are all inside", function()
-		local t = squadTrigger()
+		local condition = squadCondition()
 		local valid, asks = false, 0
 		local context = ConditionContextBuilder.new()
 			:WithEnv(env)
@@ -259,28 +259,28 @@ describe("mission_api.conditions.units_gathered_in_location", function()
 				return valid
 			end)
 			:Build()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101, 102 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101, 102 })
+		frame(condition, context)
 		valid = true
 		for _ = 1, 14 do
-			frame(t, context)
+			frame(condition, context)
 		end
 		assert.are.equal(1, asks)
 		assert.are.equal(0, context.timesFired())
 
-		frame(t, context)
-		frame(t, context)
+		frame(condition, context)
+		frame(condition, context)
 		assert.are.equal(2, asks)
 		assert.are.equal(1, context.timesFired())
 	end)
 
-	it("keeps each trigger to itself", function()
-		local t = squadTrigger()
+	it("keeps each condition to itself", function()
+		local first, second = squadCondition(), squadCondition()
 		local context, fired = newContext()
-		callins.UnitsEnteredArea(t, "first", context, { 100, 101, 102 })
-		callins.UnitsEnteredArea(t, "second", context, { 100, 101 })
-		frame(t, context, "first")
-		frame(t, context, "second")
+		callins.UnitsEnteredArea(first, context, { 100, 101, 102 })
+		callins.UnitsEnteredArea(second, context, { 100, 101 })
+		frame(first, context)
+		frame(second, context)
 		assert.are.equal(1, fired())
 	end)
 end)

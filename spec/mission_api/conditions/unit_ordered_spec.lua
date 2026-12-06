@@ -20,8 +20,8 @@ local unitOrdered = MissionSpecEnv.include(env, "luarules/mission_api/conditions
 local onUnitCommand = unitOrdered.callins.UnitCommand
 
 describe("mission_api.conditions.unit_ordered", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function buildCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -29,21 +29,10 @@ describe("mission_api.conditions.unit_ordered", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
-	local function order(t, context, cmdID, cmdParams, opts)
+	local function order(c, context, cmdID, cmdParams, opts)
 		opts = opts or {}
 		GG["MissionAPI"].issuingOrders = opts.issuingOrders
-		onUnitCommand(
-			t,
-			triggerID,
-			context,
-			opts.unitID or 100,
-			opts.unitDefID or 1,
-			opts.unitTeam or 0,
-			cmdID,
-			cmdParams
-		)
+		onUnitCommand(c, context, opts.unitID or 100, opts.unitDefID or 1, opts.unitTeam or 0, cmdID, cmdParams)
 		GG["MissionAPI"].issuingOrders = nil
 	end
 
@@ -67,7 +56,7 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("filters by command", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.RECLAIM,
 			{ 1, 2, 3, 4 }
@@ -80,14 +69,19 @@ describe("mission_api.conditions.unit_ordered", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		order(trigger({ command = CMD.MOVE, includeUnit = { unitName = "scouts" } }), context, CMD.MOVE, { 0, 0, 0 })
+		order(
+			buildCondition({ command = CMD.MOVE, includeUnit = { unitName = "scouts" } }),
+			context,
+			CMD.MOVE,
+			{ 0, 0, 0 }
+		)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [2] = true } } }),
+			buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [2] = true } } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 }
@@ -98,7 +92,7 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("filters by teamName", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true }, teamName = 9 } }),
+			buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true }, teamName = 9 } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 }
@@ -109,7 +103,7 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("fires when a matching unit receives the command", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 }
@@ -121,7 +115,7 @@ describe("mission_api.conditions.unit_ordered", function()
 		-- Packed insert params: { insertIndex, innerCmdID, innerCodedOptions, ...innerParams }
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.INSERT,
 			{ 0, CMD.MOVE, 0, 0, 0, 0 }
@@ -132,7 +126,7 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("filters by command through a queue insertion", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.INSERT,
 			{ 0, CMD.RECLAIM, 0, 1, 2, 3, 4 }
@@ -143,14 +137,19 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("matches a build order by its command id", function()
 		-- A build order for corfast (unitDefID 2) is command -2 after processing.
 		local context, fired = newContext()
-		order(trigger({ command = -2, includeUnit = { unitDefName = { [1] = true } } }), context, -2, { 100, 0, 200 })
+		order(
+			buildCondition({ command = -2, includeUnit = { unitDefName = { [1] = true } } }),
+			context,
+			-2,
+			{ 100, 0, 200 }
+		)
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires on any command when command is CMD.ANY", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.ANY, includeUnit = { unitDefName = { [1] = true } } }),
+			buildCondition({ command = CMD.ANY, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.RECLAIM,
 			{ 1, 2, 3, 4 }
@@ -161,7 +160,7 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("fires on any build order when command is CMD.BUILD", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.BUILD, includeUnit = { unitDefName = { [1] = true } } }),
+			buildCondition({ command = CMD.BUILD, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			-2,
 			{ 100, 0, 200 }
@@ -172,7 +171,7 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("filters non-build commands when command is CMD.BUILD", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.BUILD, includeUnit = { unitDefName = { [1] = true } } }),
+			buildCondition({ command = CMD.BUILD, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 }
@@ -183,7 +182,7 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("fires on a build order inserted into the queue when command is CMD.BUILD", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.BUILD, includeUnit = { unitDefName = { [1] = true } } }),
+			buildCondition({ command = CMD.BUILD, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.INSERT,
 			{ 0, -2, 0, 100, 0, 200 }
@@ -194,7 +193,7 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("filters mission-issued orders by default", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 },
@@ -206,7 +205,11 @@ describe("mission_api.conditions.unit_ordered", function()
 	it("fires on mission-issued orders when ignoreMissionActions is false", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } }, ignoreMissionActions = false }),
+			buildCondition({
+				command = CMD.MOVE,
+				includeUnit = { unitDefName = { [1] = true } },
+				ignoreMissionActions = false,
+			}),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 },
@@ -217,10 +220,10 @@ describe("mission_api.conditions.unit_ordered", function()
 
 	it("re-fires on every order, with no deduplication", function()
 		local context, fired = newContext()
-		local t = trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } })
-		order(t, context, CMD.MOVE, { 0, 0, 0 })
-		order(t, context, CMD.MOVE, { 0, 0, 0 })
-		order(t, context, CMD.MOVE, { 0, 0, 0 })
+		local condition = buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } })
+		order(condition, context, CMD.MOVE, { 0, 0, 0 })
+		order(condition, context, CMD.MOVE, { 0, 0, 0 })
+		order(condition, context, CMD.MOVE, { 0, 0, 0 })
 		assert.are.equal(3, fired())
 	end)
 end)

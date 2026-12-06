@@ -54,8 +54,8 @@ return {
 		--
 		-- Missing normal orders is okay; these are "unlikely to be executed by the recipient unit".
 		-- For orders that go to the factory queue specifically, though, we need a separate trigger.
-		UnitCommand = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, cmdID, cmdParams)
-			if not matchesCommand(trigger.parameters.command, cmdID, cmdParams) then
+		UnitCommand = function(condition, context, unitID, unitDefID, unitTeam, cmdID, cmdParams)
+			if not matchesCommand(condition.parameters.command, cmdID, cmdParams) then
 				return
 			end
 			if UnitDefs[unitDefID].isFactory then
@@ -66,14 +66,14 @@ return {
 					return
 				end
 			end
-			if trigger.parameters.ignoreMissionActions ~= false and GG['MissionAPI'].issuingOrders then
+			if condition.parameters.ignoreMissionActions ~= false and GG['MissionAPI'].issuingOrders then
 				return
 			end
 
-			if not context.IsUnitIncluded(unitID, trigger.parameters, unitDefID, unitTeam) then
+			if not context.IsUnitIncluded(unitID, condition.parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

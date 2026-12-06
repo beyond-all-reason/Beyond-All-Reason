@@ -34,8 +34,8 @@ describe("mission_api.conditions.production_started", function()
 		end
 	end)
 
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -43,12 +43,10 @@ describe("mission_api.conditions.production_started", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
 	-- unitID 100 is the buildee
 	-- builderID carries the factory's defID anyway so this is double-used; see GetUnitDefID above.
-	local function produced(trigger, context, unitDefID, unitTeam, builderID)
-		onUnitCreated(trigger, triggerID, context, 100, unitDefID, unitTeam, builderID)
+	local function produced(condition, context, unitDefID, unitTeam, builderID)
+		onUnitCreated(condition, context, 100, unitDefID, unitTeam, builderID)
 	end
 
 	it("declares its type and parameters", function()
@@ -65,20 +63,20 @@ describe("mission_api.conditions.production_started", function()
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		produced(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0, 10) -- unitDefID 2 = armck
+		produced(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0, 10) -- unitDefID 2 = armck
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName", function()
 		local context, fired = newContext()
-		produced(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 9, 10)
+		produced(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 9, 10)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by factoryDefName", function()
 		local context, fired = newContext()
 		produced(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, factoryDefName = "armvp" }),
+			newCondition({ includeUnit = { unitDefName = { [1] = true } }, factoryDefName = "armvp" }),
 			context,
 			1,
 			0,
@@ -86,7 +84,7 @@ describe("mission_api.conditions.production_started", function()
 		) -- factory 10 = armlab
 		assert.are.equal(0, fired())
 		produced(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, factoryDefName = "armlab" }),
+			newCondition({ includeUnit = { unitDefName = { [1] = true } }, factoryDefName = "armlab" }),
 			context,
 			1,
 			0,
@@ -100,19 +98,25 @@ describe("mission_api.conditions.production_started", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		produced(trigger({ includeUnit = { unitDefName = { [1] = true } }, factoryName = "botlab" }), context, 1, 0, 10)
+		produced(
+			newCondition({ includeUnit = { unitDefName = { [1] = true } }, factoryName = "botlab" }),
+			context,
+			1,
+			0,
+			10
+		)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires for a matching production", function()
 		local context, fired = newContext()
-		produced(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0, 10)
+		produced(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0, 10)
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires once per buildee, so a queue of them fires once each", function()
 		local context, fired = newContext()
-		local watchThePawns = trigger({ includeUnit = { unitDefName = { [1] = true } } })
+		local watchThePawns = newCondition({ includeUnit = { unitDefName = { [1] = true } } })
 		produced(watchThePawns, context, 1, 0, 10)
 		produced(watchThePawns, context, 1, 0, 10)
 		assert.are.equal(2, fired())
@@ -120,13 +124,13 @@ describe("mission_api.conditions.production_started", function()
 
 	it("does not fire for a build frame placed by a constructor", function()
 		local context, fired = newContext()
-		produced(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, 20) -- builder 20 = armck
+		produced(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, 20) -- builder 20 = armck
 		assert.are.equal(0, fired())
 	end)
 
 	it("does not fire for a unit that has no builder", function()
 		local context, fired = newContext()
-		produced(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, nil)
+		produced(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, nil)
 		assert.are.equal(0, fired())
 	end)
 
@@ -135,7 +139,7 @@ describe("mission_api.conditions.production_started", function()
 			return false
 		end
 		local context, fired = newContext()
-		produced(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, 10)
+		produced(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, 10)
 		assert.are.equal(0, fired())
 	end)
 end)
