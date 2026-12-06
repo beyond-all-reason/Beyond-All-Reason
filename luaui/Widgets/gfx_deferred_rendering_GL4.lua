@@ -297,6 +297,7 @@ local radiusMultiplier = 1.0
 local intensityMultiplier = 1.0
 local screenSpaceShadows = 2
 
+local gpu = require("luaui/Include/gpu")
 local isPotatoGpu = false
 local gpuMem = (Platform.gpuMemorySize and Platform.gpuMemorySize or 1000) / 1000
 if Platform ~= nil and Platform.gpuVendor == "Intel" then
@@ -309,6 +310,10 @@ if isPotatoGpu then
 	screenSpaceShadows = 0
 elseif gpuMem and gpuMem > 0 and gpuMem < 5000 then
 	screenSpaceShadows = 1
+end
+-- AMD drivers time out on heavy overdraw with MSAA above x2
+if gpu.isAMD and Spring.GetConfigInt("MSAALevel", 0) > 2 then
+	largeExplosionLightLimit = 4
 end
 
 -- the 3d noise texture used for this shader
