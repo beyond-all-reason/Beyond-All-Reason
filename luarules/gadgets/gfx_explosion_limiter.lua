@@ -66,9 +66,6 @@ end
 
 function gadget:Explosion(weaponDefID, px, py, pz)
 	local radius = areaOfEffect[weaponDefID]
-	if radius == nil then
-		return true
-	end
 	if hasNearExplosion(px, pz, radius) then
 		return true
 	end
