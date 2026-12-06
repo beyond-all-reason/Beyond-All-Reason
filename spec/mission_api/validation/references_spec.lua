@@ -758,8 +758,7 @@ describe("mission_api.validation.references", function()
 		it("passes a reveal that is never unrevealed", function()
 			V.assertValid(V.validate(V.mission()
 				:WithTrigger("t", {
-					type = V.conditionTypes.TimeElapsed,
-					parameters = { seconds = 1 },
+					type = V.conditionTypes.MissionStarted,
 					actions = { "seeBase" },
 				})
 				:WithAction("seeBase", revealLocation("base"))))

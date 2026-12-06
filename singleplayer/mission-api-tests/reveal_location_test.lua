@@ -9,29 +9,39 @@ local SITE = { x = 4500, z = 4900 }
 local GUARD = { unitName = "siteGuard" }
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			"revealToEnemiesCountdown",
+			"spawnGuardCountdown",
+			"revealToPlayersCountdown",
+			"unrevealFromPlayersCountdown",
+			"revealForThreeSecondsCountdown",
+		},
+	},
 	revealToEnemies = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 2 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = "revealToEnemies" },
 		actions = { "enemiesSeeSite" },
 	},
 	spawnGuard = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 6 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = "spawnGuard" },
 		actions = { "spawnGuard" },
 	},
 	revealToPlayers = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 8 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = "revealToPlayers" },
 		actions = { "playersSeeSite" },
 	},
 	unrevealFromPlayers = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 12 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = "unrevealFromPlayers" },
 		actions = { "playersLoseSite" },
 	},
 	revealForThreeSeconds = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 16 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = "revealForThreeSeconds" },
 		actions = { "playersGlimpseSite" },
 	},
 
@@ -60,6 +70,27 @@ local triggers = {
 }
 
 local actions = {
+	revealToEnemiesCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = "revealToEnemies", seconds = 2, displayed = false },
+	},
+	spawnGuardCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = "spawnGuard", seconds = 6, displayed = false },
+	},
+	revealToPlayersCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = "revealToPlayers", seconds = 8, displayed = false },
+	},
+	unrevealFromPlayersCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = "unrevealFromPlayers", seconds = 12, displayed = false },
+	},
+	revealForThreeSecondsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = "revealForThreeSeconds", seconds = 16, displayed = false },
+	},
+
 	enemiesSeeSite = {
 		type = actionTypes.RevealLocation,
 		parameters = {
