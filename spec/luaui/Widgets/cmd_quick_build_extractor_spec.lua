@@ -369,6 +369,13 @@ describe("Quick Mex right mouse gestures", function()
 		assert.same({ { 7, 100, 120, false }, { 7, 145, 100, false } }, orders)
 	end)
 
+	it("preserves a later spot when the shorter route blocks its only placement", function()
+		optionsBySpot[spots[1]] = { { x = 136, y = 0, z = 100 }, { x = 100, y = 0, z = 140 } }
+		optionsBySpot[spots[2]] = { { x = 145, y = 0, z = 100 } }
+		area:CommandNotify(30100, { 100, 0, 100, 80 }, { shift = false })
+		assert.same({ { 7, 100, 140, false }, { 7, 145, 100, false } }, orders)
+	end)
+
 	it("moves a later reservation when the first spot has only one possible placement", function()
 		optionsBySpot[spots[1]] = { { x = 140, y = 0, z = 100 } }
 		optionsBySpot[spots[2]] = { spots[2], { x = 170, y = 0, z = 100 } }

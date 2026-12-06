@@ -277,9 +277,20 @@ local function planPlacements(route, start, mex, facing)
 	if facing % 2 == 1 then
 		width, depth = depth, width
 	end
-	-- If central placements overlap, give earlier stops first choice of the available build squares.
-	for i, site in ipairs(route) do
-		local neighbors = nearbyPlacements(route, site, i - 1, width, depth)
+	-- Reserve fixed placements before flexible ones, preserving route order within each group.
+	local reservations = {}
+	for _, site in ipairs(route) do
+		if #site.positions == 1 then
+			reservations[#reservations + 1] = site
+		end
+	end
+	for _, site in ipairs(route) do
+		if #site.positions > 1 then
+			reservations[#reservations + 1] = site
+		end
+	end
+	for i, site in ipairs(reservations) do
+		local neighbors = nearbyPlacements(reservations, site, i - 1, width, depth)
 		if overlapsPlacement(site.placement, neighbors, width, depth) then
 			site.placement = nil
 			local best = math.huge
