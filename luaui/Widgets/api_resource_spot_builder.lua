@@ -603,29 +603,6 @@ local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	end
 end
 
-local function trySplitPreviewCmds(cmds, constructorIds)
-	local split = WG.build_split
-	if not (split and split.isActive()) then
-		return false
-	end
-
-	local builders = {}
-	for _, unitID in ipairs(selectedUnits) do
-		if constructorIds[unitID] then
-			builders[#builders + 1] = unitID
-		end
-	end
-	if #builders < 2 then
-		return false
-	end
-
-	local buildings = {}
-	for i, cmd in ipairs(cmds) do
-		buildings[i] = { unitDefID = cmd[1], position = { cmd[2], cmd[3], cmd[4] }, facing = cmd[5] }
-	end
-	return split.trySplitExtractorOrders(builders, buildings)
-end
-
 local function insertPreviewCmds(cmds, builders, getInsertionIndex)
 	local first, last = cmds[1], cmds[#cmds]
 	local entry, exit = { first[2], first[3], first[4] }, { last[2], last[3], last[4] }
@@ -647,14 +624,10 @@ local function insertPreviewCmds(cmds, builders, getInsertionIndex)
 	end
 end
 
-local function ApplyPreviewCmds(cmds, constructorIds, shift, useBuildModifiers)
+local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 	if not cmds or #cmds <= 0 then
 		return
 	end
-	if shift and useBuildModifiers and trySplitPreviewCmds(cmds, constructorIds) then
-		return
-	end
-
 	local units = selectedUnits
 	local buildingId = cmds[1][1] -- assume they are all the same building id
 	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift)
@@ -664,7 +637,7 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift, useBuildModifiers)
 	end
 
 	local insert = WG.command_insert
-	if shift and useBuildModifiers and insert and insert.isBetweenActive() then
+	if shift and insertInRoute and insert and insert.isBetweenActive() then
 		insertPreviewCmds(cmds, mainBuilders, insert.getInsertionIndex)
 		return
 	end

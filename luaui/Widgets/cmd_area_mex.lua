@@ -280,6 +280,29 @@ local function planPlacements(route, start, mex, facing)
 	return commands
 end
 
+local function trySplitArea(cmds)
+	local split = WG.build_split
+	if not (split and split.isActive()) then
+		return false
+	end
+
+	local builders = {}
+	for _, unitID in ipairs(selectedUnits) do
+		if mexConstructors[unitID] then
+			builders[#builders + 1] = unitID
+		end
+	end
+	if #builders < 2 then
+		return false
+	end
+
+	local buildings = {}
+	for i, cmd in ipairs(cmds) do
+		buildings[i] = { unitDefID = cmd[1], position = { cmd[2], cmd[3], cmd[4] }, facing = cmd[5] }
+	end
+	return split.trySplitExtractorOrders(builders, buildings)
+end
+
 local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift, firstSpot)
 	local insert = WG.command_insert
 	local append = shift and not (insert and insert.isBetweenActive())
@@ -293,6 +316,9 @@ local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift, firstSpot)
 	local route = orderSpots(spots, firstSpot, start, mex, facing, shift)
 	local sortedCmds = planPlacements(route, start, mex, facing)
 
+	if shift and #sortedCmds > 0 and trySplitArea(sortedCmds) then
+		return
+	end
 	WG.resource_spot_builder.ApplyPreviewCmds(sortedCmds, mexConstructors, shift, true)
 end
 

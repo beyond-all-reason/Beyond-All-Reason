@@ -254,6 +254,31 @@ describe("Quick Mex right mouse gestures", function()
 		assert.same({ { 7, 180, 100, true } }, orders)
 	end)
 
+	it("uses Build Split only when Area Mex has multiple selected mex constructors", function()
+		local constructors = env.WG.resource_spot_builder.GetMexConstructors()
+		constructors[12] = constructors[11]
+		local splitOrders = {}
+		env.WG.build_split = {
+			isActive = function()
+				return true
+			end,
+			trySplitExtractorOrders = function(builders, buildings, _)
+				splitOrders = { builders, buildings[1].position[1], buildings[2].position[1] }
+				return true
+			end,
+		}
+		local params = { 100, 0, 100, 80 }
+		area:CommandNotify(30100, params, { shift = true })
+		assert.same({}, splitOrders)
+		assert.same({ { 7, 100, 100, true }, { 7, 150, 100, true } }, orders)
+
+		orders = {}
+		area:SelectionChanged({ 11, 12 })
+		area:CommandNotify(30100, params, { shift = true })
+		assert.same({ { 11, 12 }, 100, 150 }, splitOrders)
+		assert.same({}, orders)
+	end)
+
 	it("visits the clicked spot first even when another spot is closer to the builder", function()
 		area:CommandNotify(30100, { 250, 0, 100, 160 }, { shift = false })
 		assert.same({ { 7, 250, 100, false }, { 7, 150, 100, false }, { 7, 100, 100, false } }, orders)
