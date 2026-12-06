@@ -1439,6 +1439,9 @@ local function weaponDef_Post(name, wDef)
 			end
 		end
 	end
+
+	-- Properties that aren't exposed to synced code:
+	customparams.explosiongenerator = wDef.explosiongenerator
 end
 
 -- process effects
