@@ -16,12 +16,23 @@ if not gadgetHandler:IsSyncedCode() then
 	return
 end
 
-local areaOfEffectMinimum = 800 -- by weapon aoe; some are using explosion lights way larger than themselves, so this value is tiny
-local spacingFrames = 30 -- choose a generously-low value to forget an explosion
+local areaOfEffectMinimum = 900
+local spacingFrames = 20 -- choose a generously-low value to forget an explosion
 
 local areaOfEffect = {}
+local explosionGenerators = {} -- some weapons are using explosion lights way larger than their areas of effect
 for weaponDefID, weaponDef in pairs(WeaponDefs) do
 	if weaponDef.damageAreaOfEffect >= areaOfEffectMinimum then
+		areaOfEffect[weaponDefID] = weaponDef.damageAreaOfEffect
+		local explosionGenerator = weaponDef.customParams.explosiongenerator
+		if explosionGenerator then
+			explosionGenerators[string.lower(explosionGenerator)] = true
+		end
+	end
+end
+for weaponDefID, weaponDef in pairs(WeaponDefs) do
+	local explosionGenerator = weaponDef.customParams.explosiongenerator
+	if explosionGenerator ~= nil and explosionGenerators[string.lower(explosionGenerator)] then
 		areaOfEffect[weaponDefID] = weaponDef.damageAreaOfEffect
 	end
 end
