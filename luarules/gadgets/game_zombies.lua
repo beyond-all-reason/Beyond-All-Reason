@@ -210,8 +210,6 @@ local FRAMES = {
 }
 local BUILDING = {
 	EXPIRING_LIFETIME = Game.gameSpeed * 60 * 5, -- we don't want random zombie immobile trash taking up unit cap forever.
-	PERMANENT_POWER_LIMIT = 5000, -- to preserve more impactful units
-	EXPIRING_FACTORY_LIFETIME = Game.gameSpeed * 60 * 5,
 	EXPIRING_CONSTRUCTOR_POWER_LIMIT = 1000,
 }
 local WRECK_GRID = {
@@ -454,11 +452,9 @@ do
 	end
 
 	local function getExpiryLifetimeFrames(unitDef, rezPower)
-		if unitDef.isFactory then
-			return BUILDING.EXPIRING_FACTORY_LIFETIME
-		elseif unitDef.speed <= 0 and rezPower <= BUILDING.PERMANENT_POWER_LIMIT then
+		if unitDef.isFactory or unitDef.speed <= 0 then
 			return BUILDING.EXPIRING_LIFETIME
-		elseif unitDef.isBuilder and unitDef.speed > 0 and rezPower < BUILDING.EXPIRING_CONSTRUCTOR_POWER_LIMIT then
+		elseif unitDef.isBuilder and rezPower < BUILDING.EXPIRING_CONSTRUCTOR_POWER_LIMIT then
 			return BUILDING.EXPIRING_LIFETIME
 		end
 	end
@@ -1346,9 +1342,14 @@ local function expireDueBuildings(frame)
 	for buildingIndex = 1, #expiringBuildings do
 		local unitID = expiringBuildings[buildingIndex]
 		local unitDefID = spring.ValidUnitID(unitID) and spring.GetUnitDefID(unitID)
-		if unitDefID and isZombie(unitID) and zombieUnitDefs[unitDefID].expiryLifetimeFrames then
+		if
+			unitDefID
+			and isZombie(unitID)
+			and isZombieTeam(spring.GetUnitTeam(unitID))
+			and zombieUnitDefs[unitDefID].expiryLifetimeFrames
+		then
 			suppressedDeaths[unitID] = true
-			spring.DestroyUnit(unitID, false, true)
+			spring.DestroyUnit(unitID, true, false)
 		end
 	end
 end
