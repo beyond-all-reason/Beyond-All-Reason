@@ -38,7 +38,7 @@ local mexActivationRadii = setmetatable({}, { __mode = "k" })
 
 local mexConstructors
 local geoConstructors
-local mexBuildings
+local mexBuildings = {} ---@type table<UnitDefID, number?>
 local geoBuildings
 
 local bestGeo
@@ -325,10 +325,11 @@ local function updatePreview(dt)
 	end
 
 	-- Draw ghost
-	if WG.DrawUnitShapeGL4 then
+	local drawUnitShape = WG.DrawUnitShapeGL4 ---@type function?
+	if drawUnitShape then
 		if unitShape then
 			if not activeShape then
-				activeShape = WG.DrawUnitShapeGL4(
+				activeShape = drawUnitShape(
 					unitShape[1],
 					unitShape[2],
 					unitShape[3],

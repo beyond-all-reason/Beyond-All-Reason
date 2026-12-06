@@ -29,7 +29,7 @@ local math_sqrt = math.sqrt
 local modifiers = {
 	prepend_between = false,
 	prepend_queue = false,
-}
+} ---@type table<string, boolean>
 
 -- Current position in prepend queue for prepend_queue mode
 local prependPos = 0
@@ -72,29 +72,6 @@ local function releaseHandler(_, _, args)
 	modifiers[args[1]] = false
 end
 
-local commandNotify
-
-function widget:Initialize()
-	if Spring.IsReplay() or spGetGameFrame() > 0 then
-		widget:PlayerChanged()
-	end
-
-	widgetHandler:AddAction("commandinsert", pressHandler, nil, "p")
-	widgetHandler:AddAction("commandinsert", releaseHandler, nil, "r")
-	WG.command_insert = {
-		tryInsertBuild = function(unitIDs, id, params)
-			if modifiers.prepend_between and not modifiers.prepend_queue then
-				return commandNotify(id, params, { shift = true }, unitIDs)
-			end
-			return false
-		end,
-	}
-end
-
-function widget:Shutdown()
-	WG.command_insert = nil
-end
-
 local function GetUnitOrFeaturePosition(id)
 	if id < Game.maxUnits then
 		return spGetUnitPosition(id)
@@ -124,7 +101,7 @@ local function GetCommandPos(id, p1, p2, p3) --- get the command position
 	return -10, -10, -10
 end
 
-commandNotify = function(id, params, options, unitIDs)
+local function commandNotify(id, params, options, unitIDs)
 	if not (modifiers.prepend_between or modifiers.prepend_queue) then
 		return false
 	end
@@ -208,4 +185,25 @@ end
 
 function widget:CommandNotify(id, params, options)
 	return commandNotify(id, params, options)
+end
+
+function widget:Initialize()
+	if Spring.IsReplay() or spGetGameFrame() > 0 then
+		widget:PlayerChanged()
+	end
+
+	widgetHandler:AddAction("commandinsert", pressHandler, nil, "p")
+	widgetHandler:AddAction("commandinsert", releaseHandler, nil, "r")
+	WG.command_insert = {
+		tryInsertBuild = function(unitIDs, id, params)
+			if modifiers.prepend_between and not modifiers.prepend_queue then
+				return commandNotify(id, params, { shift = true }, unitIDs)
+			end
+			return false
+		end,
+	}
+end
+
+function widget:Shutdown()
+	WG.command_insert = nil
 end
