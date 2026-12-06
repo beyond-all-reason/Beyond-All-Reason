@@ -629,7 +629,7 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 		return
 	end
 	local units = selectedUnits
-	local buildingId = cmds[1][1] -- assume they are all the same building id
+	local buildingId = cmds[1][1] ---@type UnitDefID All orders have the same building ID.
 	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift)
 
 	if not mainBuilders or #mainBuilders <= 0 then

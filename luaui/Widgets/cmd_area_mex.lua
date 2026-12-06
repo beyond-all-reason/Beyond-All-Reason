@@ -24,8 +24,8 @@ local taremove = table.remove
 
 local toggledMetal, retoggleLos
 local selectedMex
-local selectedUnits
-local mexConstructors
+local selectedUnits = {} ---@type UnitID[]
+local mexConstructors = {} ---@type table<UnitID, ResourceSpotConstructor?>
 local mexBuildings
 local metalSpots
 
@@ -237,7 +237,10 @@ local function planPlacements(route, start, mex, facing)
 		setRemainingDistances(route[i], route[i + 1])
 	end
 
-	local def = assert(UnitDefs[mex])
+	local def = UnitDefs[mex]
+	if not def then
+		return {}
+	end
 	local width, depth = def.xsize * Game.squareSize, def.zsize * Game.squareSize
 	if facing % 2 == 1 then
 		width, depth = depth, width

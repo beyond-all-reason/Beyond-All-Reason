@@ -38,7 +38,7 @@ local mexActivationRadii = setmetatable({}, { __mode = "k" })
 
 local mexConstructors
 local geoConstructors
-local mexBuildings
+local mexBuildings = {} ---@type table<UnitDefID, number?>
 local geoBuildings
 
 local bestGeo

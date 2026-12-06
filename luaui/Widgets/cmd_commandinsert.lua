@@ -27,7 +27,7 @@ local MAX_QUEUE_WALK = 100
 local modifiers = {
 	prepend_between = false,
 	prepend_queue = false,
-}
+} ---@type table<string, boolean>
 
 -- Current position in prepend queue for prepend_queue mode
 local prependPos = 0
@@ -111,7 +111,8 @@ local function getInsertionIndex(unitID, first, last)
 		return
 	end
 
-	local bestCost, bestIndex = math.huge, nil
+	local bestCost = math.huge
+	local bestIndex ---@type integer?
 	for i = 1, commandCount do
 		local cmdID, _, _, p1, p2, p3 = spGetUnitCurrentCommand(unitID, i)
 		if not cmdID then
@@ -139,32 +140,7 @@ local function isBetweenActive()
 	return modifiers.prepend_between and not modifiers.prepend_queue
 end
 
-local commandNotify
-
-function widget:Initialize()
-	if Spring.IsReplay() or spGetGameFrame() > 0 then
-		widget:PlayerChanged()
-	end
-
-	widgetHandler:AddAction("commandinsert", pressHandler, nil, "p")
-	widgetHandler:AddAction("commandinsert", releaseHandler, nil, "r")
-	WG.command_insert = {
-		isBetweenActive = isBetweenActive,
-		getInsertionIndex = getInsertionIndex,
-		tryInsertBuild = function(unitIDs, id, params)
-			if isBetweenActive() then
-				return commandNotify(id, params, { shift = true }, unitIDs)
-			end
-			return false
-		end,
-	}
-end
-
-function widget:Shutdown()
-	WG.command_insert = nil
-end
-
-commandNotify = function(id, params, options, unitIDs)
+local function commandNotify(id, params, options, unitIDs)
 	if not (modifiers.prepend_between or modifiers.prepend_queue) then
 		return false
 	end
@@ -223,4 +199,27 @@ end
 
 function widget:CommandNotify(id, params, options)
 	return commandNotify(id, params, options)
+end
+
+function widget:Initialize()
+	if Spring.IsReplay() or spGetGameFrame() > 0 then
+		widget:PlayerChanged()
+	end
+
+	widgetHandler:AddAction("commandinsert", pressHandler, nil, "p")
+	widgetHandler:AddAction("commandinsert", releaseHandler, nil, "r")
+	WG.command_insert = {
+		isBetweenActive = isBetweenActive,
+		getInsertionIndex = getInsertionIndex,
+		tryInsertBuild = function(unitIDs, id, params)
+			if isBetweenActive() then
+				return commandNotify(id, params, { shift = true }, unitIDs)
+			end
+			return false
+		end,
+	}
+end
+
+function widget:Shutdown()
+	WG.command_insert = nil
 end
