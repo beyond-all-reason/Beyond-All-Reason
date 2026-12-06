@@ -17,7 +17,7 @@ ExecuteRestoreAfterDelay()
         return (1);
     }
     turn barrel to x-axis <-13> speed <25.0>;
-    spin turret around y-axis speed <20.0>;
+    spin turret around y-axis speed <20.5>;
 }
 SetStunned(State)
 {
