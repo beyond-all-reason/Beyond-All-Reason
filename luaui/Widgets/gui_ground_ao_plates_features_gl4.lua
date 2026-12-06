@@ -41,6 +41,15 @@ local glDepthTest = gl.DepthTest
 local GL_BACK = GL.BACK
 local GL_LEQUAL = GL.LEQUAL
 
+-- Shrink the plate as CUS shrinks the feature.
+-- Assumes the fade distance as 80% of the draw distance to avoid storing it explicitly from the setting.
+local postVertex = "float fadeDistance = 0.8 * iconDistance;"
+	.. "float fadeDistanceSquared = fadeDistance * fadeDistance;"
+	.. "float cameraDistanceSquared = cameraDistance * cameraDistance;"
+	.. "float drawDistanceSquared = iconDistance * iconDistance;"
+	.. "float featureFadeFactor = clamp(1.0 - (cameraDistanceSquared - fadeDistanceSquared) / (drawDistanceSquared - fadeDistanceSquared), 0.0, 1.0);"
+	.. "v_lengthwidthcornerheight.xy *= featureFadeFactor;"
+
 local function AddPrimitiveAtUnit(featureID, featureDefID, noUpload)
 	local gf = Spring.GetGameFrame()
 	featureDefID = featureDefID or Spring.GetFeatureDefID(featureID)
@@ -181,8 +190,7 @@ function widget:Initialize()
 	shaderConfig.USE_SECONDARY_TEXTURE = plateAtlas.runtimeTexture and 1 or 0
 	shaderConfig.FULL_ROTATION = 1
 	shaderConfig.CLIPTOLERANCE = 1.2
-	-- MATCH CUS position as seed to sin, then pass it through geoshader into fragshader
-	--shaderConfig.POST_VERTEX = "v_parameters.w = max(-0.2, sin(timeInfo.x * 2.0/30.0 + (v_centerpos.x + v_centerpos.z) * 0.1)) + 0.2; // match CUS glow rate"
+	shaderConfig.POST_VERTEX = postVertex
 	shaderConfig.ZPULL = 512.0 -- send 16 elmos forward in depth buffer"
 	shaderConfig.POST_SHADING = "fragColor.rgba = vec4(texcolor.rgb, pow(texcolor.a,0.85) * g_uv.z);"
 	shaderConfig.MAXVERTICES = 4
