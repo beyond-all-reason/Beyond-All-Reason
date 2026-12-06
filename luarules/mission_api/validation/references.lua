@@ -736,6 +736,14 @@ local function validate(context, report)
 		actionTypes.ApplyStatusEffect,
 		actionTypes.ClearStatusEffect
 	)
+	validateDrawnNameReferences(
+		context,
+		report,
+		"Reveal name",
+		"revealName",
+		actionTypes.RevealLocation,
+		actionTypes.UnrevealLocation
+	)
 
 	validateNameReferences(context, report, {
 		label = "Unit name",

@@ -123,6 +123,40 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
+	describe("PositiveQuantity", function()
+		local function validateReveal(radius, duration)
+			V.missionAPI().DummyTeams = { [0] = 3 }
+			return V.validateAction({
+				type = V.actionTypes.RevealLocation,
+				parameters = {
+					revealName = "base",
+					position = { x = 0, z = 0 },
+					allianceName = "players",
+					radius = radius,
+					duration = duration,
+				},
+			})
+		end
+
+		it("passes a number above 0", function()
+			V.assertValid(validateReveal(300, 0.5))
+		end)
+
+		it("rejects 0 and a negative number", function()
+			assert.are.same({
+				"PositiveQuantity must be > 0, got 0. Action: a, Parameter: radius",
+				"PositiveQuantity must be > 0, got -1. Action: a, Parameter: duration",
+			}, validateReveal(0, -1).errors)
+		end)
+
+		it("rejects 0 on any difficulty", function()
+			V.assertMessage(
+				validateReveal(300, { difficulties = { Easy = 10, Hard = 0 } }),
+				"PositiveQuantity must be > 0, got 0. Action: a, Parameter: duration.difficulties.Hard"
+			)
+		end)
+	end)
+
 	describe("Fraction", function()
 		local function validateProgress(progress)
 			return V.validateTrigger(V.trigger(V.conditionTypes.ConstructionProgress, {

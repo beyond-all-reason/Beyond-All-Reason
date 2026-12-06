@@ -190,6 +190,10 @@ function TCB:Build()
 	end
 
 	context.IsUnitIncluded = function(unitID, parameters, unitDefID, teamID)
+		local sight = instance.env.GG and instance.env.GG.Sight
+		if sight and unitDefID == sight.UnitDefID then
+			return false
+		end
 		local matches, allyTeamID
 		if parameters.includeUnit ~= nil then
 			matches, unitDefID, teamID, allyTeamID =
