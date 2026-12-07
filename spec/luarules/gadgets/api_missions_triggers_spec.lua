@@ -105,6 +105,7 @@ describe("api_missions_triggers loadout names", function()
 			:WithTrigger("oneOutpost", unitsOwned("outpost", 1))
 			:WithTrigger("twoOutposts", unitsOwned("outpost", 2))
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 			:Install(env)
 
 		---@diagnostic disable -- return_overload doesn't work here, emmylua has no idea what our lua builtins are
@@ -174,6 +175,7 @@ describe("api_missions_triggers interface events", function()
 			})
 			:WithActionDefinitions({ Functions = {}, Parameters = {} })
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 		for triggerID, trigger in pairs(triggers) do
 			builder:WithTrigger(triggerID, trigger)
 		end
@@ -356,6 +358,7 @@ describe("api_missions_triggers event system", function()
 				},
 			})
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 			:WithModule("Batch", batch)
 		for triggerID, trigger in pairs(conditionsLoader.ProcessRawTriggers(rawTriggers)) do
 			builder:WithTrigger(triggerID, trigger)
