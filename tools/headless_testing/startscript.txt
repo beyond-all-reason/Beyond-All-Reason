@@ -23,6 +23,7 @@
   }
   [PLAYER0]
   {
+    name=TestRunner;
     team=0;
   }
 }
