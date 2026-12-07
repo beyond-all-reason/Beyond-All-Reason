@@ -16,9 +16,7 @@ if not gadgetHandler:IsSyncedCode() then
 	return false
 end
 
-local minStorageMetal = 1000
-local minStorageEnergy = 1000
-local mathMax = math.max
+local startingResources = {}
 
 local function GetTeamPlayerCounts()
 	local teamPlayerCounts = {}
@@ -72,8 +70,9 @@ local function setup()
 		local startingMetalStorage = startMetalStorage * teamMultiplier * multiplier
 		local startingEnergyStorage = startEnergyStorage * teamMultiplier * multiplier
 
-		Spring.SetTeamResource(teamID, "ms", mathMax(minStorageMetal, startingMetalStorage, startingMetal))
-		Spring.SetTeamResource(teamID, "es", mathMax(minStorageEnergy, startingEnergyStorage, startingEnergy))
+		startingResources[teamID] = { metal = startingMetal, energy = startingEnergy }
+		Spring.SetTeamResource(teamID, "ms", startingMetalStorage)
+		Spring.SetTeamResource(teamID, "es", startingEnergyStorage)
 		Spring.SetTeamResource(teamID, "m", startingMetal)
 		Spring.SetTeamResource(teamID, "e", startingEnergy)
 	end
@@ -84,6 +83,14 @@ function gadget:Initialize()
 		return
 	end
 	setup()
+end
+
+function gadget:GameStart()
+	-- Units placed before the game starts, start units included, have added their storage by now.
+	for teamID, resources in pairs(startingResources) do
+		Spring.SetTeamResource(teamID, "m", resources.metal)
+		Spring.SetTeamResource(teamID, "e", resources.energy)
+	end
 end
 
 function gadget:TeamDied(teamID)
