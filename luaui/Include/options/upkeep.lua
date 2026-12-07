@@ -490,7 +490,7 @@ function upkeep.gameFrame(n)
 end
 
 local function devmodeCmd(_, _, params)
-	Spring.SendCommands("option devmode")
+	Spring.SendCommands("option devui")
 end
 
 local function profileCmd(_, _, params)
@@ -610,7 +610,7 @@ function upkeep.initialize(widget)
 			--Spring.SendCommands("advmapshading 0")
 			Spring.SendCommands("Shadows 0 1024")
 			Spring.SetConfigInt("Shadows", 0)
-			Spring.GetConfigInt("ShadowQuality", 0)
+			Spring.SetConfigInt("ShadowQuality", 0)
 			Spring.SetConfigInt("ShadowMapSize", 1024)
 			Spring.SetConfigInt("Shadows", 0)
 			Spring.SetConfigInt("MSAALevel", 0)

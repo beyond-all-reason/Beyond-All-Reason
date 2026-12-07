@@ -16,24 +16,47 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'restrictCountdown', 'liftCapCountdown' },
+	},
+
 	restrict = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'restrict',
 		},
 		actions = { 'capMexes', 'gruntsRetreatEarly', 'noScouts', 'messageRestrict' },
 	},
 
 	liftCap = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 75,
+			countdownID = 'liftCap',
 		},
 		actions = { 'liftMexCap', 'messageLiftCap' },
 	},
 }
 
 local actions = {
+
+	restrictCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'restrict',
+			seconds = 1,
+			displayed = false,
+		},
+	},
+
+	liftCapCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'liftCap',
+			seconds = 75,
+			displayed = false,
+		},
+	},
 
 	capMexes = {
 		type = actionTypes.SetAiMexCap,
