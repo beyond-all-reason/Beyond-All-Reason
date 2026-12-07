@@ -322,6 +322,14 @@ local function onVariableWritten(key)
 	batch.DeferNetValue(dispatchVariableWritten, key)
 end
 
+local function markDetectionDirty(unitID)
+	if not detections[unitID] then
+		detections[unitID] = true
+		detectionCount = detectionCount + 1
+	end
+end
+
+
 local function onCameraControlChanged(started)
 	dispatchConditionCallin("CameraControlChanged", started)
 end
@@ -330,11 +338,8 @@ local function onCameraActionChanged(started)
 	dispatchConditionCallin("CameraActionChanged", started)
 end
 
-local function markDetectionDirty(unitID)
-	if not detections[unitID] then
-		detections[unitID] = true
-		detectionCount = detectionCount + 1
-	end
+local function onCutsceneChanged(cutsceneID, started)
+	dispatchConditionCallin("CutsceneChanged", cutsceneID, started)
 end
 
 ----------------------------------------------------------------
@@ -825,8 +830,10 @@ function gadget:Initialize()
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
 	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
-	camera.CameraControlChanged(onCameraControlChanged)
+
+  camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
+	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
