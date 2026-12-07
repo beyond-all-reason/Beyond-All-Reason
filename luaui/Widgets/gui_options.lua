@@ -2504,7 +2504,7 @@ local function pressOnHeader(mx, my)
 	elseif not model.devMode and inRect(layout.switchHit, mx, my) then
 		if model.devUI then
 			-- the way its own row turns it off: reloads the UI
-			applyOptionValueByID("devmode", false)
+			applyOptionValueByID("devui", false)
 		else
 			model.advSettings = not model.advSettings
 			view.build()

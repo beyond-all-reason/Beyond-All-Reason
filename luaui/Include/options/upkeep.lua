@@ -490,7 +490,7 @@ function upkeep.gameFrame(n)
 end
 
 local function devmodeCmd(_, _, params)
-	Spring.SendCommands("option devmode")
+	Spring.SendCommands("option devui")
 end
 
 local function profileCmd(_, _, params)
