@@ -24,7 +24,7 @@
 - [Recluse] 0.65 → 0.5 Edgeeffectiveness, 90 → 100 AoE, -4% DPS
 - [Janus] 0.15 → 0.5 Edgeeffectiveness, 128 → 108 AoE
 - [Wasp] 0.15 → 0.5 Edgeeffectiveness, 128 → 108 AoE
-- [Liche] 0.65 → Edgeeffectiveness, 256 → 280 AoE
+- [Liche] 0.65 → 0.5 Edgeeffectiveness, 256 → 280 AoE
 - [Karganeth] 0.15 → 0.5 Edgeeffectiveness, 64 → 56 AoE
 - [LPRCs] Impulse 1.1x → 1.5x
 - [Gorgon] Impulse added
