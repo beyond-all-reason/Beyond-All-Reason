@@ -195,6 +195,10 @@ local SOUND_COOLDOWN = 0.04 -- seconds between repeated sounds of the same type
 ---@field envUnitLightingRootEl table?
 ---@field envMapRootEl table?
 ---@field envBlockoutRootEl table?
+---@field filtersRootEl table?
+---@field filtersOpen boolean
+---@field filters table? tf_filters.lua window state: setOpen, tick
+---@field autoPaint table? tf_autopaint.lua SURFACE > AUTO PAINT state: tick
 ---@field envSceneryRootEl table?
 ---@field gridRootEl table?
 ---@field grid table? tf_grid.lua
@@ -466,6 +470,8 @@ widgetState = { -- forward-declared above playSound so mute check works
 	envUnitLightingRootEl = nil,
 	envMapRootEl = nil,
 	envBlockoutRootEl = nil,
+	filtersRootEl = nil,
+	filtersOpen = false,
 	envSceneryRootEl = nil,
 	gridRootEl = nil,
 	envWaterRootEl = nil,
@@ -1676,6 +1682,7 @@ widgetState.overlayWindows = {
 	"tf-env-unit-lighting-root",
 	"tf-env-map-root",
 	"tf-env-blockout-root",
+	"tf-filters-root",
 	"tf-env-scenery-root",
 	"tf-grid-root",
 	"tf-env-water-root",
@@ -1703,6 +1710,7 @@ widgetState.overlayFlags = {
 	["tf-env-unit-lighting-root"] = "envUnitLightingVisible",
 	["tf-env-map-root"] = "envMapVisible",
 	["tf-env-blockout-root"] = "envBlockoutVisible",
+	["tf-filters-root"] = "filtersVisible",
 	["tf-env-scenery-root"] = "envSceneryVisible",
 	["tf-grid-root"] = "gridWindowVisible",
 	["tf-env-water-root"] = "envWaterVisible",
@@ -6036,6 +6044,8 @@ local initialModel = {
 	tsHgRef = 0,
 	tsHgTarget = "low",
 	tsHgTargetName = "GRADE LOW",
+	tsTopoOn = false, -- TOPO LINES master switch (checkbox src, grays the rows)
+	tsErosOn = true, -- EROSION TINT master switch (checkbox src, grays the rows)
 	tsStrataCount = 4,
 	tsStrataBase = true,
 	tsStrataInter = true,
@@ -6689,6 +6699,7 @@ local initialModel = {
 	envUnitLightingVisible = false,
 	envMapVisible = false,
 	envBlockoutVisible = false,
+	filtersVisible = false,
 	envSceneryVisible = false,
 	gridWindowVisible = false,
 	envWaterVisible = false,
@@ -14930,6 +14941,32 @@ local initialModel = {
 		end
 		playSound("click")
 	end,
+	onTsToggleTopo = function(_event)
+		local api = WG.TilesetTerrain
+		if not (api and api.setKnob and api.getKnobs) then
+			return
+		end
+		local on = (api.getKnobs().topoEnabled or 0) < 1
+		api.setKnob("topoEnabled", on and 1 or 0)
+		local dm = widgetState.dmHandle
+		if dm then
+			dm.tsTopoOn = on
+		end
+		playSound(on and "toggleOn" or "toggleOff")
+	end,
+	onTsToggleEros = function(_event)
+		local api = WG.TilesetTerrain
+		if not (api and api.setKnob and api.getKnobs) then
+			return
+		end
+		local on = (api.getKnobs().erosEnabled or 0) < 1
+		api.setKnob("erosEnabled", on and 1 or 0)
+		local dm = widgetState.dmHandle
+		if dm then
+			dm.tsErosOn = on
+		end
+		playSound(on and "toggleOn" or "toggleOff")
+	end,
 	onTsStopsMode = function(_event, n)
 		if WG.TilesetTerrain and WG.TilesetTerrain.setKnob then
 			WG.TilesetTerrain.setKnob("stopsMode", tonumber(n) or 1)
@@ -17668,6 +17705,9 @@ local function wireSliderNumbox(slider, numbox)
 	end, false)
 end
 
+-- rows a module builds after attach (tf_filters, tf_autopaint) wire their own pairs
+widgetState.wireSliderNumbox = wireSliderNumbox
+
 -- Find and wire all slider+numbox pairs: numboxes by class, the slider id by
 -- stripping the "-numbox" suffix.
 local function attachSliderInputBoxes(doc)
@@ -17922,6 +17962,8 @@ widgetState.tfUnits = require("luaui/RmlWidgets/gui_terraform_brush/tf_units")
 widgetState.tfBlockout = require("luaui/RmlWidgets/gui_terraform_brush/tf_blockout")
 widgetState.tfScenery = require("luaui/RmlWidgets/gui_terraform_brush/tf_scenery")
 widgetState.tfGrid = require("luaui/RmlWidgets/gui_terraform_brush/tf_grid")
+widgetState.tfFilters = require("luaui/RmlWidgets/gui_terraform_brush/tf_filters")
+widgetState.tfAutoPaint = require("luaui/RmlWidgets/gui_terraform_brush/tf_autopaint")
 widgetState.tfExport = require("luaui/RmlWidgets/gui_terraform_brush/tf_export")
 local tfGrass = require("luaui/RmlWidgets/gui_terraform_brush/tf_grass")
 local tfGuide = require("luaui/RmlWidgets/gui_terraform_brush/tf_guide")
@@ -19164,6 +19206,8 @@ local function attachEventListeners()
 	widgetState.tfBlockout.attach(doc, ctx)
 	widgetState.tfScenery.attach(doc, ctx)
 	widgetState.tfGrid.attach(doc, ctx)
+	widgetState.tfFilters.attach(doc, ctx)
+	widgetState.tfAutoPaint.attach(doc, ctx)
 	widgetState.tfExport.attach(doc, ctx)
 	widgetState.attachWheelLockGesture(doc)
 	tfTileset.attach(doc, ctx)
@@ -19310,6 +19354,7 @@ local function attachEventListeners()
 		makeWindowDraggable("tf-env-unit-lighting-handle", widgetState.envUnitLightingRootEl)
 		makeWindowDraggable("tf-env-map-handle", widgetState.envMapRootEl)
 		makeWindowDraggable("tf-env-blockout-handle", widgetState.envBlockoutRootEl)
+		makeWindowDraggable("tf-filters-handle", widgetState.filtersRootEl)
 		makeWindowDraggable("tf-env-scenery-handle", widgetState.envSceneryRootEl)
 		makeWindowDraggable("tf-grid-handle", widgetState.gridRootEl)
 		makeWindowDraggable("tf-env-water-handle", widgetState.envWaterRootEl)
@@ -20856,6 +20901,11 @@ local HEIGHT_BAND_SLIDERS = {
 	"surf-hard-slider-alt-max",
 	"surf-slider-inf-alt-min",
 	"surf-slider-inf-alt-max",
+	-- built by tf_filters / tf_autopaint after attach; they clear heightBandLo to get stamped
+	"slider-filter-heightMin",
+	"slider-filter-heightMax",
+	"slider-surf-auto-heightMin",
+	"slider-surf-auto-heightMax",
 }
 
 -- Widen those sliders to a padded envelope of the map's height range, never narrower
@@ -21657,6 +21707,13 @@ function widget:Update()
 					setDm("envUnitLightingVisible", widgetState.envUnitLightingOpen or false)
 					setDm("envMapVisible", widgetState.envMapOpen or false)
 					setDm("envBlockoutVisible", widgetState.envBlockoutOpen or false)
+					setDm("filtersVisible", widgetState.filtersOpen or false)
+					if widgetState.filtersOpen and widgetState.filters then
+						widgetState.filters.tick()
+					end
+					if widgetState.autoPaint then
+						widgetState.autoPaint.tick()
+					end
 					setDm("envSceneryVisible", widgetState.envSceneryOpen or false)
 					setDm("gridWindowVisible", widgetState.gridOpen or false)
 					if widgetState.grid then

@@ -30,6 +30,8 @@ local MSG = {
 	FILL_SHAPE = "$terraform_fill$",
 	REMAP = "$terraform_remap$",
 	AUTORAMP = "$terraform_autoramp$",
+	FILTER_BEGIN = "$terraform_filter_begin$",
+	FILTER_END = "$terraform_filter_end$",
 }
 local DEFAULT_RADIUS = 100
 local UPDATE_INTERVAL = 0.05
@@ -2573,6 +2575,19 @@ extraState._newmapApplyHeights = function(cols)
 	importRowIndex = 0
 end
 
+-- Whole-map filter result (WG.TerraformFilters): the same column stream, but the
+-- gadget snapshots the map first so the apply is one undo step.
+extraState._applyHeightColumns = function(cols, label)
+	if extraState._importStatus() or type(cols) ~= "table" or #cols == 0 then
+		return false
+	end
+	SendLuaRulesMsg(MSG.FILTER_BEGIN .. (label or "Filter"))
+	extraState._filterApplying = true
+	importHeightRows = cols
+	importRowIndex = 0
+	return true
+end
+
 -- Read (and consume) the recipe left by the dialog before the reload. io.open
 -- for both read and write, so the VFS cache cannot return a stale copy.
 extraState._newmapConsumeRecipe = function()
@@ -3538,6 +3553,7 @@ local function doImportHeightmapSend()
 					.. ": /cheat stayed off. Enable cheats and import again."
 			)
 			extraState._importGateWaits = nil
+			extraState._filterApplying = nil
 			importHeightRows = nil
 			importRowIndex = 0
 		end
@@ -3571,12 +3587,17 @@ local function doImportHeightmapSend()
 	markTessellationDirty()
 
 	if importRowIndex >= totalCols then
-		Echo("[Terraform Brush] Heightmap import complete!")
 		importHeightRows = nil
 		importRowIndex = 0
 		-- The mesh and shadow pass do not refresh where the camera has not
 		-- dirtied them, so IMPORT_END makes the gadget dirty the whole map.
-		SendLuaRulesMsg((extraState._newmapCertify and "$c$" or "") .. MSG.IMPORT_END)
+		if extraState._filterApplying then
+			extraState._filterApplying = nil
+			SendLuaRulesMsg(MSG.FILTER_END)
+		else
+			Echo("[Terraform Brush] Heightmap import complete!")
+			SendLuaRulesMsg((extraState._newmapCertify and "$c$" or "") .. MSG.IMPORT_END)
+		end
 		tessellationDirtyFrames = 60
 		extraState._importNeedsShadowRefresh = 60
 		-- The tileset shader anchors gravel/plateau placement to the ground
@@ -4345,6 +4366,20 @@ function widget:Initialize()
 			)
 			extraState._noteBulkTerrainChange()
 			return true
+		end,
+		---Writes a whole heightmap as one undoable step, streamed over several frames.
+		---@param columns number[][] `columns[x + 1][z + 1]` = height of heightmap vertex (x, z), 8-elmo grid.
+		---@param label string? Undo history label.
+		---@return boolean started `false` while another import or apply is still streaming.
+		applyHeightColumns = function(columns, label)
+			return extraState._applyHeightColumns(columns, label)
+		end,
+		---Is a heightmap import or filter apply still streaming? Returns busy, columns sent, columns total.
+		---@return boolean busy
+		---@return integer sent
+		---@return integer total
+		getImportStatus = function()
+			return extraState._importStatus()
 		end,
 		---Draws the water level preview plane for the Dimensions window slider.
 		---@param level number|string? The world height the water should end up at, or `nil` to clear the preview.

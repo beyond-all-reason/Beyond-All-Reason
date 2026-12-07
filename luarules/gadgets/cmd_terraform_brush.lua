@@ -109,6 +109,8 @@ local STROKE_END_HEADER = "$terraform_stroke_end$"
 local NOISE_HEADER = "$terraform_noise$"
 local ERODE_HEADER = "$terraform_erode$"
 local WARM_HEADER = "$terraform_warm$"
+local FILTER_BEGIN_HEADER = "$terraform_filter_begin$"
+local FILTER_END_HEADER = "$terraform_filter_end$"
 local REMAP_HEADER = "$terraform_remap$"
 local REMAP_HEADER_LENGTH = #REMAP_HEADER
 local AUTORAMP_HEADER = "$terraform_autoramp$"
@@ -2818,6 +2820,35 @@ function gadget:RecvLuaMsg(msg, playerID)
 		if sCount > 0 then
 			applyHeightChangesFlat(snapFlat, sCount)
 		end
+		return true
+	end
+
+	-- Whole-map filter apply: one undo entry for the whole map, then the columns
+	-- stream in as plain IMPORT messages and FILTER_END closes it.
+	if msg:sub(1, #FILTER_BEGIN_HEADER) == FILTER_BEGIN_HEADER then
+		if not isTerraformAllowed(certified, playerID) then
+			echoGate("[Terraform Brush] Requires /cheat to be enabled (type /cheat or reactivate the tool)")
+			return true
+		end
+		local label = msg:sub(#FILTER_BEGIN_HEADER + 1)
+		-- its own stroke on both sides, so stroke-undo never takes a neighbour along
+		currentStrokeId = currentStrokeId + 1
+		snapshotWholeMap(label ~= "" and label or "Filter")
+		currentStrokeId = currentStrokeId + 1
+		SendToUnsynced("TerraformBrushStacks", #undoStack, #redoStack)
+		return true
+	end
+
+	if msg == FILTER_END_HEADER then
+		if not isTerraformAllowed(certified, playerID) then
+			echoGate("[Terraform Brush] Requires /cheat to be enabled (type /cheat or reactivate the tool)")
+			return true
+		end
+		Spring.AdjustHeightMap(0, 0, Game.mapSizeX, Game.mapSizeZ, 0)
+		Spring.RebuildSmoothMesh(0, 0, Game.mapSizeX, Game.mapSizeZ)
+		resnapAllFeatures()
+		importDoneCounter = importDoneCounter + 1
+		Spring.SetGameRulesParam("tfb_import_done", importDoneCounter)
 		return true
 	end
 

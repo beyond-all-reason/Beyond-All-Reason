@@ -872,6 +872,53 @@ local function stepTileset()
 	return true
 end
 
+-- Erosion tint masks (cmd_terraform_filters.lua): the baked mask PNG, plus erosion.lua with the
+-- filter settings it was baked with. Without the filters widget the previous save's files stay.
+local function stepErosion()
+	local F = WG.TerraformFilters
+	if not (F and F.getMaskFile) then
+		local prev = job.prev and job.prev.sections and job.prev.sections.erosion
+		if prev and fileSize(job.dir .. "erosion.png") then
+			sectionOk("erosion", "erosion.png", tonumber(prev.bytes) or 0, "carried forward from previous save")
+		else
+			sectionSkip("erosion", "terraform filters widget not loaded")
+		end
+		return true
+	end
+	local src = F.getMaskFile()
+	if not src then
+		os.remove(job.dir .. "erosion.png")
+		os.remove(job.dir .. "erosion.lua")
+		sectionSkip("erosion", "no baked erosion masks")
+		return true
+	end
+	local bytes = copyFile(src, job.dir .. "erosion.png")
+	if not bytes then
+		sectionSkip("erosion", "could not copy the erosion masks into the project", true)
+		return true
+	end
+	local state = F.getState()
+	local keys = {}
+	for k, v in pairs(state.params or {}) do
+		if type(k) == "string" and type(v) == "number" then
+			keys[#keys + 1] = k
+		end
+	end
+	table.sort(keys)
+	local lines = { "return {", string.format("\tfilter = %q,", tostring(state.filter or "erosion")), "\tparams = {" }
+	for _, k in ipairs(keys) do
+		lines[#lines + 1] = string.format("\t\t%s = %s,", k, fmtNum(state.params[k]))
+	end
+	lines[#lines + 1] = "\t},"
+	lines[#lines + 1] = "}"
+	lines[#lines + 1] = ""
+	if not writeFile(job.dir .. "erosion.lua", table.concat(lines, "\n")) then
+		warn("erosion.lua write failed: the masks load without the settings they were baked with")
+	end
+	sectionOk("erosion", "erosion.png", bytes, #keys .. " filter settings")
+	return true
+end
+
 -- Baked diffuse capture (per-square PNGs + enabled shading channels). Compiled
 -- maps capture every square so external diffuse travels with the project; blank
 -- canvases save only painted squares. Layers are not saved, only the baked result.
@@ -2038,6 +2085,7 @@ local function stepManifest()
 		"splat",
 		"surface",
 		"tileset",
+		"erosion",
 		"diffuse",
 		"metal",
 		"features",
@@ -2079,6 +2127,9 @@ local function stepManifest()
 				end
 				if name == "surface" then
 					extraFields = ' meta = "surface.lua",'
+				end
+				if name == "erosion" then
+					extraFields = ' meta = "erosion.lua",'
 				end
 				if name == "minimap" and job.minimapSize then
 					extraFields = string.format(" width = %d, height = %d,", job.minimapSize.w, job.minimapSize.h)
@@ -2202,6 +2253,7 @@ local STEPS = {
 	{ name = "splat", run = stepSplat },
 	{ name = "surface", run = stepSurface },
 	{ name = "tileset", run = stepTileset },
+	{ name = "erosion", run = stepErosion },
 	{ name = "diffuse", run = stepDiffuse },
 	{ name = "metal", run = stepMetal },
 	{ name = "features", run = stepFeatures },
@@ -3492,6 +3544,39 @@ local function phaseTileset(c)
 	return true
 end
 
+-- Erosion tint masks. The project's mask replaces this canvas's own; a project without one
+-- clears it, so a mask baked for another map never shows here.
+local function phaseErosion()
+	local F = WG.TerraformFilters
+	local sec = loadJob.manifest.sections and loadJob.manifest.sections.erosion
+	if not (F and F.reloadMask) then
+		if sec then
+			loadSkip("erosion", "terraform filters widget not loaded")
+		end
+		return true
+	end
+	local path = sectionFile("erosion")
+	local dst = F.getMaskPath()
+	if path then
+		Spring.CreateDir(dst:match("^(.*)/[^/]*$") or "")
+		if not copyFile(path, dst) then
+			loadSkip("erosion", "could not stage erosion.png for the tileset shader")
+			return true
+		end
+	else
+		os.remove(dst)
+	end
+	F.reloadMask()
+	if path then
+		local meta = type(sec.meta) == "string" and readLuaFile(loadJob.dir .. sec.meta) or nil
+		if type(meta) == "table" then
+			F.setState(meta)
+		end
+		loadOk("erosion", nil)
+	end
+	return true
+end
+
 -- Phase 3: diffuse. Square PNGs go into the painter's seed and composite
 -- textures (later paint bakes over them), channel PNGs into its channel
 -- textures. Files are found by glob; the save side keeps diffuse/ exact.
@@ -4015,6 +4100,7 @@ local LOAD_PHASES = {
 	{ name = "dnts+splat", run = phaseDntsSplat },
 	{ name = "surface", run = phaseSurface },
 	{ name = "tileset", run = phaseTileset },
+	{ name = "erosion", run = phaseErosion },
 	{ name = "diffuse", run = phaseDiffuse },
 	{ name = "metal", run = phaseMetal },
 	{ name = "features", run = phaseFeatures },

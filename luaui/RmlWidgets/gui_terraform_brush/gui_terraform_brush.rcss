@@ -5108,6 +5108,10 @@ margin-top: 3dp;
 /* Scenery window: the lit chip is the current choice */
 #tf-env-scenery-root .tf-mode-btn.active { border-color: #fbbf24; background-color: #3a2c10; }
 #tf-env-scenery-root .tf-mode-btn.active .tf-btn-text { color: #fde68a; }
+
+/* Terrain filters window: the lit chip is the filter being tuned */
+#tf-filters-root .tf-mode-btn.active { border-color: #fbbf24; background-color: #3a2c10; }
+#tf-filters-root .tf-mode-btn.active .tf-btn-text { color: #fde68a; }
 #tf-env-scenery-root .tf-mode-btn.disabled,
 #tf-env-scenery-root .tf-env-btn.disabled { opacity: 0.4; }
 

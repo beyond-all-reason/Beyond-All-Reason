@@ -160,7 +160,7 @@ local KNOBS = {
 	{ "metalGlowR", "%.2f" },
 	{ "metalGlowG", "%.2f" },
 	{ "metalGlowB", "%.2f" },
-	-- HEIGHT TINT. The colour knobs (gradeLow*, strataColorN*, snow*, stop*)
+	-- HEIGHT TINT. The colour knobs (gradeLow*, strataColorN*, snow*, topoColor*, stop*)
 	-- have no rows of their own: the selected chip edits them through the shared
 	-- ts-hg-slider-* sliders (syncHeightTint below).
 	{ "hgRefMin", "%.0f" },
@@ -188,6 +188,29 @@ local KNOBS = {
 	{ "tidePeriod", "%.1f" },
 	{ "tideStrength", "%.2f" },
 	{ "tideWobble", "%.1f" },
+	{ "topoOpacity", "%.2f" },
+	{ "topoInterval", "%.1f" },
+	{ "topoWidth", "%.2f" },
+	{ "topoMinPx", "%.2f" },
+	{ "topoFarFade", "%.2f" },
+	{ "topoOffset", "%.1f" },
+	{ "topoHeightMin", "%.0f" },
+	{ "topoHeightMax", "%.0f" },
+	{ "topoSlopeMin", "%.0f" },
+	{ "topoSlopeMax", "%.0f" },
+	{ "topoSlopeSoft", "%.1f" },
+	{ "topoWobble", "%.1f" },
+	{ "topoWobbleScale", "%.0f" },
+	{ "topoBreakAmount", "%.2f" },
+	{ "topoBreakScale", "%.0f" },
+	{ "topoBreakSoft", "%.2f" },
+	{ "topoRelief", "%.2f" },
+	{ "erosFlow", "%.2f" },
+	{ "erosFlowSpread", "%.2f" },
+	{ "erosWear", "%.2f" },
+	{ "erosWearSpread", "%.2f" },
+	{ "erosDepo", "%.2f" },
+	{ "erosDepoSpread", "%.2f" },
 	{ "snowStrength", "%.2f" },
 	{ "snowLine", "%.0f" },
 	{ "snowBand", "%.0f" },
@@ -223,6 +246,10 @@ local HG_TARGETS = {
 	mid = rgbTarget("gradeMid"),
 	high = rgbTarget("gradeHigh"),
 	snow = rgbTarget("snow"),
+	topo = rgbTarget("topoColor"),
+	erosFlow = rgbTarget("erosFlow"),
+	erosWear = rgbTarget("erosWear"),
+	erosDepo = rgbTarget("erosDepo"),
 }
 for n = 1, 8 do
 	HG_TARGETS["s" .. n] = rgbTarget("strataColor" .. n)
@@ -233,6 +260,10 @@ local HG_TARGET_NAMES = {
 	mid = "GRADE MID",
 	high = "GRADE HIGH",
 	snow = "SNOW",
+	topo = "TOPO LINES",
+	erosFlow = "EROSION FLOW",
+	erosWear = "EROSION WEAR",
+	erosDepo = "EROSION SAND",
 }
 for n = 1, 8 do
 	HG_TARGET_NAMES["s" .. n] = "BED " .. n
@@ -868,6 +899,14 @@ local function syncHeightTint(doc, ctx, knobs, dm)
 	local sm = math.floor((knobs.stopsMode or 1) + 0.5)
 	if dm.tsStopsMode ~= sm then
 		dm.tsStopsMode = sm
+	end
+	local topoOn = (knobs.topoEnabled or 0) >= 1
+	if dm.tsTopoOn ~= topoOn then
+		dm.tsTopoOn = topoOn
+	end
+	local erosOn = (knobs.erosEnabled or 0) >= 1
+	if dm.tsErosOn ~= erosOn then
+		dm.tsErosOn = erosOn
 	end
 	local target = dm.tsHgTarget
 	if not HG_TARGETS[target] then

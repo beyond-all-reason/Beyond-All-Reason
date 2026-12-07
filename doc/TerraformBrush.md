@@ -162,6 +162,53 @@ Selecting NOISE opens the **Noise Parameters** window. The brush shape, size and
 | LACUNARITY | 1.0 to 4.0 | 2.0 | How much finer each layer is |
 | SEED | 0 to 9999 | 0 | Picks a different pattern; RANDOM rolls a new one |
 
+### EROSION (whole map)
+
+**EROSION** in the SCENE menu opens the **Erosion** window: two filters, EROSION and TERRACES, that work on the whole map at once, computed on the GPU. With **Live preview** on, the terrain shows the result while you tune it, but the map itself does not change: units, pathing and shadows still use the old ground. The preview needs the tileset shader (SCENE > TILESET > Shader); without it, APPLY still works. **APPLY** writes the result to the map as one undo step (a few seconds on a large map) and turns the preview off, so the filter is not applied twice. **RESET** puts the open filter's sliders back.
+
+**EROSION** lets rain run downhill over the map: it cuts gullies into slopes and drops the sediment in valleys and at the foot of cliffs.
+
+| Control | Range | Default | What it does |
+|---|---|---|---|
+| Iterations | 10 to 2000 | 200 | How long it rains; more is deeper erosion |
+| Rain | 0.005 to 0.5 | 0.05 | Water added each step |
+| Capacity | 0.1 to 8 | 2.0 | How much sediment flowing water can carry |
+| Erosion | 0 to 1 | 0.20 | How fast the ground is cut |
+| Deposition | 0 to 1 | 0.20 | How fast carried sediment settles |
+| Evaporation | 0.001 to 0.2 | 0.020 | How fast water dries up; lower makes longer rivers |
+| Talus angle | 15 to 80 | 45 | Slopes steeper than this crumble into scree |
+| Talus relax | 0 to 1 | 0.20 | How fast they crumble (0 turns it off) |
+| Rock layers | 0 to 1 | 0 | Bands of hard rock at fixed heights resist erosion, so walls form steps and ledges, like a canyon |
+| Layer thickness | 4 to 300 | 40 | Height of one rock band, in elmos |
+| Layer warp | 0 to 200 | 20 | Lets the bands wander up and down across the map |
+| Mask resolution | 1 to 8 | 4 | How much finer than the heightmap the tint masks are (4 = 2 elmos per texel), smoothed with a cubic curve so the 8-elmo grid does not show. Lowered automatically above 8192 texels |
+| Mask blur | 0 to 64 | 0 | Softens the masks, in elmos; above about 8 the water stains fade out |
+
+For EROSION, **Preview as** picks what the live preview shows: **TINT** colours the erosion masks through the tileset shader's EROSION TINT (the heightmap stays as it is), **SHAPE** shows the changed heightmap.
+
+**BAKE TINT MASKS** (EROSION only) leaves the heightmap alone and saves where the water ran, where rock wore away and where sediment settled, at the Mask resolution above. The heightmap only has a point every 8 elmos, so this is where the erosion shows its detail: the tileset shader colours it in TILESET > WORLDSPACE TINT > EROSION TINT. The masks are saved with a map project (`erosion.png`, with the settings they were baked with in `erosion.lua`) and ship inside an exported map. Without a project they are kept per map in `LuaUI/Config/TerrainErosion/` and come back on the next start. **CLEAR** removes them. Strength does not apply to the masks; min and max height do. The window's settings are kept per map too, so you pick up where you left off on that map; a map you have not used before starts from the last settings you used.
+
+**TERRACES** steps the slopes into flat treads and steep risers.
+
+| Control | Range | Default | What it does |
+|---|---|---|---|
+| Step height | 4 to 400 | 48 | Height of one step, in elmos |
+| Sharpness | 1 to 20 | 4 | 1 is a gentle ripple, 20 a sharp cliff edge |
+| Variation | 0 to 1 | 0.30 | Shifts each step's riser up or down so steps differ |
+| Warp | 0 to 200 | 30 | Makes the step edges wander instead of following the contour lines |
+| Warp scale | 50 to 4000 | 600 | Size of that wandering, in elmos |
+
+**STRENGTH AND HEIGHT RANGE** applies to every filter.
+
+| Control | Range | Default | What it does |
+|---|---|---|---|
+| Strength | 0 to 1 | 1.00 | How much of the filtered result is used |
+| Min height / Max height | -1000 to 5000 | -1000 / 5000 | Only ground between these heights is filtered (measured on the map before filtering) |
+| Height fade | 0 to 1000 | 50 | Distance over which the filter fades out beyond min and max |
+| Seed | 0 to 100 | 1 | Picks a different pattern of rock bands and step variation |
+
+Changing the heightmap with a brush while the preview is on restarts the filter from the new ground.
+
 ### Shapes
 
 The SHAPE section is shared by the sculpting modes and most other tools.
@@ -246,6 +293,7 @@ Paints the soft top materials of the active biome (sand, grass, gravel and so on
 - **INFLUENCE**: an altitude band and a slope band, each with a feather, that fade a stroke out instead of cutting it. SURFACE remembers a profile per texture; **Copy to all** stamps it onto every slot.
 - **FILL AND SEED**: **FILL WITH NOISE** seeds the whole map from the tileset's noise field using the slots whose V chip is on, as a starting point to erase and adjust. CLEAR VARIANT and CLEAR ALL ask for a second click.
 - **AUTOMATIC DEPOSIT**: picks a slot that collects on its own like wind-blown sand: on slopes facing away from **Wind from** (0 is north, 90 east) and in hollows, wherever nothing was painted. 0 turns it off.
+- **AUTO PAINT**: paints the slot selected in the palette (or BASE) over the whole map, wherever the ground matches: **Min/Max height** and **Min/Max slope**, each with a fade, **Hollow / ridge** (below 0 only the hollows, above 0 only the ridges, measured over **Curve radius**), **Noise** with **Noise scale**, plus a finer second layer (**Detail noise**, **Detail scale**), which only takes paint away inside the bands and frays their edges, and **Strength**. **ADD** puts it on top of the slot's paint, **REPLACE** starts the slot over. **Preview** shows the result on the terrain before anything is written; it refreshes once the sliders stop moving. **AUTO PAINT** writes it as one undo step. Unlike AUTOMATIC DEPOSIT this is real paint: it saves and exports with the mask, and can be erased like any stroke.
 - **SCULPTED FEATURES**: notes for tilesets that tag their sculpted layers.
 - **GRADING**: a tint for the selected slot only, and tint and desaturate controls for all tops together and for the rock (intermediate and cliff) together.
 - **Ctrl (sneak peek)**: hold Ctrl to see the selected material inside the brush ring as if the stroke had landed.
@@ -302,7 +350,7 @@ Opened from SCENE. It holds the tileset shader's settings and stays open while y
 | WATER | Shallow water tint and clarity, walkable depth, a glow on deep floors |
 | OLD-MAP BLEND | How much cliffs borrow the colours of the map's own texture |
 | BIOME TINT, LAYER TINTS | One tint over the whole biome; a tint per layer |
-| WORLDSPACE TINT (WIP) | Tinting by world height: WET SHORE, AXIS, GRADE, STRATA, GRADIENT STOPS, COLOUR, RAMP (a gradient image from `LuaUI/Config/TilesetRamps/`), SATURATION, TIDE RINGS, SNOW LINE |
+| WORLDSPACE TINT (WIP) | Tinting by world height: WET SHORE, AXIS, GRADE, STRATA, GRADIENT STOPS, COLOUR, RAMP (a gradient image from `LuaUI/Config/TilesetRamps/`), SATURATION, TIDE RINGS, TOPO LINES (contour lines over the whole map at a height step, between two heights and two slopes, with an on/off switch, opacity, a minimum pixel width, a distance fade (how quickly hairlines and their relief thin out when zoomed out), wobble with its own noise scale, a breakup noise that fades them out in large soft patches (amount, size, softness), and relief in the normal map), EROSION TINT (colours the masks baked in the [EROSION](#erosion-whole-map) window: water stains, worn rock, sediment; FLOW, WEAR and SAND chips), SNOW LINE |
 | DEBUG | Debug views of the shader's inputs |
 | CONFIG & PRESETS | Save and Browse presets (one file each in `Terraform Brush/TilesetPresets/`, loading one also switches to its biome), Restore Defaults, Dump Config (prints the settings to the console) |
 
@@ -566,6 +614,7 @@ The **SCENE** tool (V) is a menu of floating windows for everything that is not 
 | MAP RENDERING | Render toggles (sky, water, ground), deferred rendering, map parameters (detail normals, void water, void ground) |
 | WATER | WATER TYPE (Default, Ocean, Lava, Acid, Swamp, Ice), FLUID LEVEL, toggles, WATER COLORS, SURFACE, MATERIAL, FRESNEL, PERLIN NOISE, BLUR & WAVES |
 | DIMENSIONS | MAP TRANSFORM, HEIGHT EXTREMES, WATER LEVEL, HEIGHT RANGE (see below) |
+| EROSION | Whole-map erosion and terraces, and the erosion tint masks (see [EROSION](#erosion-whole-map)) |
 | TILESET | The tileset shader's settings (see [TILESET window](#tileset-window)) |
 
 **Sun PRESETS.** Sun-only presets are times of day. Map moods and your own saved files also carry fog, sky, water and skybox; **SUN ONLY** applies just their sun, **FULL ENVIRONMENT** all of it. **Save** writes the whole live environment under a name to `Terraform Brush/Environments/`, so a look carries to any map.
@@ -873,6 +922,7 @@ All paths are relative to the game's data folder (the folder the game writes its
 | `splat.png` | The splat or LAYERS texture |
 | `surface.lua`, `surface.png` | SURFACE paint |
 | `surface_holes.png` | Terrain holes: red = hole, green = blocks units, blue = hard edge |
+| `erosion.lua`, `erosion.png` | Erosion tint masks: red = water flow, green = worn rock, blue = settled sediment |
 | `tileset.lua` | The TILESET settings, biome and metal spot style |
 | `environment.lua` | The scene: sun, fog, lighting, water, skybox |
 | `diffuse/` | DIFFUSE paint |

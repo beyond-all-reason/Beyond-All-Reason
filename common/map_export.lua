@@ -892,10 +892,20 @@ function MapExport.run(opts)
 					report.missing[#report.missing + 1] = "ramp image " .. tileset.ramp
 				end
 			end
+			-- the erosion tint masks ship inside the map too
+			local eros = sections.erosion
+			if
+				type(eros) == "table"
+				and type(eros.file) == "string"
+				and copyFromProject(eros.file, "mapconfig/tileset/erosion.png")
+			then
+				tileset.erosion = "mapconfig/tileset/erosion.png"
+			end
 			emitTable("mapconfig/tileset/tileset.lua", header, tileset)
 			report.sections.tileset = "mapconfig/tileset/ (renderer = tileset)"
 				.. (tileset.surface and ", surface masks" or "")
 				.. (tileset.surface_holes and ", terrain holes" or "")
+				.. (tileset.erosion and ", erosion masks" or "")
 				.. (tileset.ramp and tileset.ramp:find("/") and ", ramp image" or "")
 		else
 			fail("tileset: " .. tostring(err))

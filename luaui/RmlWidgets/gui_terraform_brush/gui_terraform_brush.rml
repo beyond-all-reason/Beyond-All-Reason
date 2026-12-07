@@ -5513,6 +5513,11 @@
 			</div>
 		</div>
 		<div class="flex flex-row gap-1 mb-1">
+			<div id="btn-env-erosion" class="tf-env-btn" style="flex: 1;">
+				<div class="tf-env-btn-text">EROSION</div>
+			</div>
+		</div>
+		<div class="flex flex-row gap-1 mb-1">
 			<div id="btn-env-tileset" class="tf-env-btn" style="flex: 1;">
 				<img class="tf-env-btn-icon" src="/luaui/images/terraform_brush/mode_splat.png" />
 				<div class="tf-env-btn-text">TILESET</div>
@@ -6918,6 +6923,37 @@
 					</div>
 				</div><!-- /frame-surf-fill -->
 
+				<!-- AUTO PAINT (tf_autopaint.lua): the selected slot over the whole map by height, slope,
+				     curvature and noise; previewed on the terrain, written on AUTO PAINT as one undo step -->
+				<div class="tf-section-frame tf-collapsed" id="frame-surf-auto" data-if="surfMode == 'soft'">
+					<div id="btn-toggle-surf-auto" class="tf-section-title-row" style="cursor: pointer;">
+						<img id="img-toggle-surf-auto" class="tf-icon-sm" src="/luaui/images/terraform_brush/plus.png" />
+						<div class="tf-collapsible-title">AUTO PAINT</div>
+						<div id="btn-surf-auto-reset" class="tf-env-reset-btn">RESET</div>
+					</div>
+					<div id="section-surf-auto" class="hidden">
+						<div class="text-base text-light mb-1" style="opacity: 0.7;">Paints the slot selected in the palette over the whole map, wherever the ground falls inside the bands below. ADD puts it on top of the slot's paint, REPLACE starts the slot over. Hollow / ridge below 0 keeps the hollows, above 0 the ridges.</div>
+						<div id="surf-auto-target" class="text-sm text-keybind mb-1"></div>
+						<div class="flex flex-row gap-1 items-center mb-1">
+							<div id="btn-surf-auto-add" class="tf-overlay-chip active">
+								<div class="tf-overlay-chip-label">ADD</div>
+							</div>
+							<div id="btn-surf-auto-replace" class="tf-overlay-chip">
+								<div class="tf-overlay-chip-label">REPLACE</div>
+							</div>
+							<img id="btn-surf-auto-preview" class="tf-icon-sm" src="/luaui/images/terraform_brush/check_off.png" style="cursor: pointer; margin-left: 8dp;" />
+							<div class="text-sm text-light">Preview</div>
+						</div>
+						<div id="surf-auto-rows"></div>
+						<div class="flex flex-row gap-1 mb-1">
+							<div id="btn-surf-auto-paint" class="tf-lp-action-btn" style="flex: 1;">
+								<div class="tf-action-btn-text">AUTO PAINT</div>
+							</div>
+						</div>
+						<div id="surf-auto-status" class="text-sm text-keybind mb-1"></div>
+					</div>
+				</div><!-- /frame-surf-auto -->
+
 				<!-- SCULPTED FEATURES -->
 				<div class="tf-section-frame tf-collapsed" id="frame-surf-sculpt" data-if="surfMode == 'soft'">
 					<div id="btn-toggle-surf-sculpt" class="tf-section-title-row" style="cursor: pointer;">
@@ -8319,6 +8355,161 @@
 								</div>
 							</div><!-- /section-ts-hsub-tide -->
 						</div><!-- /frame-ts-hsub-tide -->
+						<div class="tf-section-frame tf-collapsed ts-subsection" id="frame-ts-hsub-topo">
+							<div id="btn-toggle-ts-hsub-topo" class="tf-section-title-row" style="cursor: pointer;">
+								<img id="img-toggle-ts-hsub-topo" class="tf-icon-sm" src="/luaui/images/terraform_brush/plus.png" />
+								<div class="tf-collapsible-title">TOPO LINES</div>
+								<div class="tf-env-reset-btn" data-event-click="onTilesetSectionReset('topo')">RESET</div>
+							</div>
+							<div id="section-ts-hsub-topo" class="hidden">
+								<div class="text-sm text-light mb-1" style="opacity: 0.7;">Contour lines over the whole map at a fixed height step, between two heights and two slopes. Width is measured along the ground. Breakup fades them out in large soft patches. Relief carves them into the normal map: + ridge, - groove. The TOPO chip picks their colour.</div>
+								<div class="flex flex-row gap-1 items-center mb-1">
+									<img id="btn-ts-topo-on" class="tf-icon-sm" data-attr-src="tsTopoOn ? '/luaui/images/terraform_brush/check_on.png' : '/luaui/images/terraform_brush/check_off.png'" src="/luaui/images/terraform_brush/check_off.png" style="cursor: pointer;" data-event-mousedown="onTsToggleTopo()" />
+									<div class="text-sm text-light">Show topo lines</div>
+								</div>
+								<div id="ts-topo-body" data-class-disabled="!tsTopoOn">
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Opacity</div>
+										<input type="range" id="ts-slider-topoOpacity" class="tf-slider" min="0" max="1" step="0.005" value="0.80" data-event-change="onTilesetKnob('topoOpacity')" />
+										<input type="text" id="ts-slider-topoOpacity-numbox" class="tf-slider-numbox" readonly value="0.80" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Interval (elmo)</div>
+										<input type="range" id="ts-slider-topoInterval" class="tf-slider" min="1" max="256" step="0.5" value="16.0" data-event-change="onTilesetKnob('topoInterval')" />
+										<input type="text" id="ts-slider-topoInterval-numbox" class="tf-slider-numbox" readonly value="16.0" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Width (elmo)</div>
+										<input type="range" id="ts-slider-topoWidth" class="tf-slider" min="0.05" max="8" step="0.05" value="1.00" data-event-change="onTilesetKnob('topoWidth')" />
+										<input type="text" id="ts-slider-topoWidth-numbox" class="tf-slider-numbox" readonly value="1.00" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Min width (px)</div>
+										<input type="range" id="ts-slider-topoMinPx" class="tf-slider" min="0" max="3" step="0.05" value="0.00" data-event-change="onTilesetKnob('topoMinPx')" />
+										<input type="text" id="ts-slider-topoMinPx-numbox" class="tf-slider-numbox" readonly value="0.00" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Distance fade</div>
+										<input type="range" id="ts-slider-topoFarFade" class="tf-slider" min="0" max="1" step="0.01" value="0.80" data-event-change="onTilesetKnob('topoFarFade')" />
+										<input type="text" id="ts-slider-topoFarFade-numbox" class="tf-slider-numbox" readonly value="0.80" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Offset (elmo)</div>
+										<input type="range" id="ts-slider-topoOffset" class="tf-slider" min="0" max="256" step="0.5" value="0.0" data-event-change="onTilesetKnob('topoOffset')" />
+										<input type="text" id="ts-slider-topoOffset-numbox" class="tf-slider-numbox" readonly value="0.0" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Min height</div>
+										<input type="range" id="ts-slider-topoHeightMin" class="tf-slider" min="-1000" max="5000" step="5" value="-1000" data-event-change="onTilesetKnob('topoHeightMin')" />
+										<input type="text" id="ts-slider-topoHeightMin-numbox" class="tf-slider-numbox" readonly value="-1000" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Max height</div>
+										<input type="range" id="ts-slider-topoHeightMax" class="tf-slider" min="-1000" max="5000" step="5" value="5000" data-event-change="onTilesetKnob('topoHeightMax')" />
+										<input type="text" id="ts-slider-topoHeightMax-numbox" class="tf-slider-numbox" readonly value="5000" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Min slope</div>
+										<input type="range" id="ts-slider-topoSlopeMin" class="tf-slider" min="0" max="90" step="1" value="0" data-event-change="onTilesetKnob('topoSlopeMin')" />
+										<input type="text" id="ts-slider-topoSlopeMin-numbox" class="tf-slider-numbox" readonly value="0" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Max slope</div>
+										<input type="range" id="ts-slider-topoSlopeMax" class="tf-slider" min="0" max="90" step="1" value="90" data-event-change="onTilesetKnob('topoSlopeMax')" />
+										<input type="text" id="ts-slider-topoSlopeMax-numbox" class="tf-slider-numbox" readonly value="90" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Slope fade</div>
+										<input type="range" id="ts-slider-topoSlopeSoft" class="tf-slider" min="0" max="20" step="0.5" value="4.0" data-event-change="onTilesetKnob('topoSlopeSoft')" />
+										<input type="text" id="ts-slider-topoSlopeSoft-numbox" class="tf-slider-numbox" readonly value="4.0" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Wobble</div>
+										<input type="range" id="ts-slider-topoWobble" class="tf-slider" min="0" max="30" step="0.5" value="0.0" data-event-change="onTilesetKnob('topoWobble')" />
+										<input type="text" id="ts-slider-topoWobble-numbox" class="tf-slider-numbox" readonly value="0.0" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Wobble scale</div>
+										<input type="range" id="ts-slider-topoWobbleScale" class="tf-slider" min="20" max="3000" step="10" value="600" data-event-change="onTilesetKnob('topoWobbleScale')" />
+										<input type="text" id="ts-slider-topoWobbleScale-numbox" class="tf-slider-numbox" readonly value="600" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Breakup</div>
+										<input type="range" id="ts-slider-topoBreakAmount" class="tf-slider" min="0" max="1" step="0.01" value="0.00" data-event-change="onTilesetKnob('topoBreakAmount')" />
+										<input type="text" id="ts-slider-topoBreakAmount-numbox" class="tf-slider-numbox" readonly value="0.00" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Breakup size</div>
+										<input type="range" id="ts-slider-topoBreakScale" class="tf-slider" min="100" max="8000" step="50" value="1500" data-event-change="onTilesetKnob('topoBreakScale')" />
+										<input type="text" id="ts-slider-topoBreakScale-numbox" class="tf-slider-numbox" readonly value="1500" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Breakup softness</div>
+										<input type="range" id="ts-slider-topoBreakSoft" class="tf-slider" min="0" max="1" step="0.01" value="0.50" data-event-change="onTilesetKnob('topoBreakSoft')" />
+										<input type="text" id="ts-slider-topoBreakSoft-numbox" class="tf-slider-numbox" readonly value="0.50" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Relief</div>
+										<input type="range" id="ts-slider-topoRelief" class="tf-slider" min="-1" max="1" step="0.01" value="0.00" data-event-change="onTilesetKnob('topoRelief')" />
+										<input type="text" id="ts-slider-topoRelief-numbox" class="tf-slider-numbox" readonly value="0.00" />
+									</div>
+									<div class="flex flex-row gap-1 mb-1">
+										<div id="ts-hg-chip-topo" class="ts-hg-chip" data-class-active="tsHgTarget == 'topo'" data-event-mousedown="onTsHgTarget('topo')"><div class="ts-hg-chip-label">TOPO</div></div>
+									</div>
+								</div>
+							</div><!-- /section-ts-hsub-topo -->
+						</div><!-- /frame-ts-hsub-topo -->
+						<div class="tf-section-frame tf-collapsed ts-subsection" id="frame-ts-hsub-eros">
+							<div id="btn-toggle-ts-hsub-eros" class="tf-section-title-row" style="cursor: pointer;">
+								<img id="img-toggle-ts-hsub-eros" class="tf-icon-sm" src="/luaui/images/terraform_brush/plus.png" />
+								<div class="tf-collapsible-title">EROSION TINT</div>
+								<div class="tf-env-reset-btn" data-event-click="onTilesetSectionReset('eros')">RESET</div>
+							</div>
+							<div id="section-ts-hsub-eros" class="hidden">
+								<div class="text-sm text-light mb-1" style="opacity: 0.7;">Colours where water ran, where rock wore away and where sediment settled, from the masks that BAKE TINT MASKS saves (TERRAIN, EROSION). Spread above 1 reaches fainter traces. The FLOW, WEAR and SAND chips pick the colours.</div>
+								<div class="flex flex-row gap-1 items-center mb-1">
+									<img id="btn-ts-eros-on" class="tf-icon-sm" data-attr-src="tsErosOn ? '/luaui/images/terraform_brush/check_on.png' : '/luaui/images/terraform_brush/check_off.png'" src="/luaui/images/terraform_brush/check_on.png" style="cursor: pointer;" data-event-mousedown="onTsToggleEros()" />
+									<div class="text-sm text-light">Show erosion tint</div>
+								</div>
+								<div id="ts-eros-body" data-class-disabled="!tsErosOn">
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Water stains</div>
+										<input type="range" id="ts-slider-erosFlow" class="tf-slider" min="0" max="1" step="0.01" value="0.60" data-event-change="onTilesetKnob('erosFlow')" />
+										<input type="text" id="ts-slider-erosFlow-numbox" class="tf-slider-numbox" readonly value="0.60" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Stain spread</div>
+										<input type="range" id="ts-slider-erosFlowSpread" class="tf-slider" min="0.25" max="4" step="0.05" value="0.50" data-event-change="onTilesetKnob('erosFlowSpread')" />
+										<input type="text" id="ts-slider-erosFlowSpread-numbox" class="tf-slider-numbox" readonly value="0.50" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Worn rock</div>
+										<input type="range" id="ts-slider-erosWear" class="tf-slider" min="0" max="1" step="0.01" value="0.30" data-event-change="onTilesetKnob('erosWear')" />
+										<input type="text" id="ts-slider-erosWear-numbox" class="tf-slider-numbox" readonly value="0.30" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Worn spread</div>
+										<input type="range" id="ts-slider-erosWearSpread" class="tf-slider" min="0.25" max="4" step="0.05" value="1.00" data-event-change="onTilesetKnob('erosWearSpread')" />
+										<input type="text" id="ts-slider-erosWearSpread-numbox" class="tf-slider-numbox" readonly value="1.00" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Sediment</div>
+										<input type="range" id="ts-slider-erosDepo" class="tf-slider" min="0" max="1" step="0.01" value="0.50" data-event-change="onTilesetKnob('erosDepo')" />
+										<input type="text" id="ts-slider-erosDepo-numbox" class="tf-slider-numbox" readonly value="0.50" />
+									</div>
+									<div class="flex flex-row gap-1 items-center mb-1">
+										<div class="tf-slider-label text-light">Sediment spread</div>
+										<input type="range" id="ts-slider-erosDepoSpread" class="tf-slider" min="0.25" max="4" step="0.05" value="1.00" data-event-change="onTilesetKnob('erosDepoSpread')" />
+										<input type="text" id="ts-slider-erosDepoSpread-numbox" class="tf-slider-numbox" readonly value="1.00" />
+									</div>
+									<div class="flex flex-row gap-1 mb-1">
+										<div id="ts-hg-chip-erosFlow" class="ts-hg-chip" data-class-active="tsHgTarget == 'erosFlow'" data-event-mousedown="onTsHgTarget('erosFlow')"><div class="ts-hg-chip-label">FLOW</div></div>
+										<div id="ts-hg-chip-erosWear" class="ts-hg-chip" data-class-active="tsHgTarget == 'erosWear'" data-event-mousedown="onTsHgTarget('erosWear')"><div class="ts-hg-chip-label">WEAR</div></div>
+										<div id="ts-hg-chip-erosDepo" class="ts-hg-chip" data-class-active="tsHgTarget == 'erosDepo'" data-event-mousedown="onTsHgTarget('erosDepo')"><div class="ts-hg-chip-label">SAND</div></div>
+									</div>
+								</div>
+							</div><!-- /section-ts-hsub-eros -->
+						</div><!-- /frame-ts-hsub-eros -->
 						<div class="tf-section-frame tf-collapsed ts-subsection" id="frame-ts-hsub-snow">
 							<div id="btn-toggle-ts-hsub-snow" class="tf-section-title-row" style="cursor: pointer;">
 								<img id="img-toggle-ts-hsub-snow" class="tf-icon-sm" src="/luaui/images/terraform_brush/plus.png" />
@@ -9705,6 +9896,72 @@
 		</div>
 		</div><!-- /tf-panel-body -->
 	</div><!-- /tf-grid-root -->
+
+	<!-- ============ EROSION (floating window, TERRAIN > EROSION); slider rows are built by tf_filters.lua ============ -->
+	<div id="tf-filters-root" class="tf-env-float-window widget-shadow rounded-md bg-darkest p-2-5" data-if="filtersVisible" style="left: 40vw; top: 18vh; width: 340dp;">
+		<div class="flex flex-row justify-between items-center mb-2">
+			<div id="tf-filters-handle" class="tf-drag-handle text-xl font-bold text-light text-outline-darker" style="flex: 1;">Erosion</div>
+			<div id="btn-filters-close" class="tf-header-btn tf-quit-btn"><img class="tf-icon-sm" src="/luaui/images/terraform_brush/close.png" /></div>
+		</div>
+		<div class="tf-panel-body">
+		<div class="text-sm text-keybind mb-1">Erosion and terraces over the whole map, previewed live on the terrain (needs the tileset shader). The heightmap only changes on APPLY, which is one undo step.</div>
+		<div class="flex flex-row gap-1 mb-1">
+			<div id="btn-filter-erosion" class="tf-mode-btn">
+				<img class="tf-icon-md" src="/luaui/images/terraform_brush/mode_lower.png" />
+				<div class="tf-btn-text">EROSION</div>
+			</div>
+			<div id="btn-filter-terraces" class="tf-mode-btn">
+				<img class="tf-icon-md" src="/luaui/images/terraform_brush/mode_ramp.png" />
+				<div class="tf-btn-text">TERRACES</div>
+			</div>
+		</div>
+		<div class="flex flex-row gap-1 items-center mb-1">
+			<img id="btn-filters-preview" class="tf-icon-sm" src="/luaui/images/terraform_brush/check_on.png" style="cursor: pointer;" />
+			<div class="text-sm text-light" style="flex: 1;">Live preview</div>
+			<div id="btn-filters-apply" class="tf-mode-btn" style="flex: 0 0 110dp; height: 30dp; justify-content: center; padding-bottom: 0dp;">
+				<div class="tf-btn-text">APPLY</div>
+			</div>
+		</div>
+		<div id="filters-mode-row" class="flex flex-row gap-1 items-center mb-1">
+			<div class="text-sm text-light" style="flex: 1;">Preview as</div>
+			<div id="btn-filters-mode-tint" class="tf-mode-btn" style="flex: 0 0 90dp; height: 26dp; justify-content: center; padding-bottom: 0dp;">
+				<div class="tf-btn-text">TINT</div>
+			</div>
+			<div id="btn-filters-mode-shape" class="tf-mode-btn" style="flex: 0 0 90dp; height: 26dp; justify-content: center; padding-bottom: 0dp;">
+				<div class="tf-btn-text">SHAPE</div>
+			</div>
+		</div>
+		<div id="filters-status" class="text-sm text-keybind mb-1">Ready</div>
+		<div class="tf-section-frame" id="frame-filters-params">
+			<div class="tf-section-title-row">
+				<div id="lbl-filters-group" class="tf-collapsible-title">EROSION</div>
+				<div id="btn-filters-reset" class="tf-env-reset-btn">RESET</div>
+			</div>
+			<div id="filters-desc" class="text-sm text-light mb-1" style="opacity: 0.7;"></div>
+			<div id="filters-rows-erosion"></div>
+			<div id="filters-rows-terraces"></div>
+			<div id="filters-bake-row">
+				<div class="text-sm text-light mb-1" style="opacity: 0.7;">BAKE TINT MASKS keeps the map's shape and saves where water ran, rock wore away and sediment settled, smoothed onto a finer grid. The tileset shader colours them in its EROSION TINT section (TILESET, WORLDSPACE TINT); preview them with TINT above.</div>
+				<div id="filters-rows-mask"></div>
+				<div class="flex flex-row gap-1 mb-1">
+					<div id="btn-filters-bake" class="tf-mode-btn" style="flex: 1; height: 30dp; justify-content: center; padding-bottom: 0dp;">
+						<div class="tf-btn-text">BAKE TINT MASKS</div>
+					</div>
+					<div id="btn-filters-clear-masks" class="tf-mode-btn" style="flex: 0 0 80dp; height: 30dp; justify-content: center; padding-bottom: 0dp;">
+						<div class="tf-btn-text">CLEAR</div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="tf-section-frame" id="frame-filters-mask">
+			<div class="tf-section-title-row">
+				<div class="tf-collapsible-title">STRENGTH AND HEIGHT RANGE</div>
+			</div>
+			<div class="text-sm text-light mb-1" style="opacity: 0.7;">How much of the result is used, only between the min and max height (of the map before filtering), fading out over the fade distance.</div>
+			<div id="filters-rows-common"></div>
+		</div>
+		</div>
+	</div><!-- /tf-filters-root -->
 
 	<!-- ============ BLOCKOUT (floating window) ============ -->
 	<div id="tf-env-blockout-root" class="tf-env-float-window widget-shadow rounded-md bg-darkest p-2-5" data-if="envBlockoutVisible" style="left: 44vw; top: 30vh;">

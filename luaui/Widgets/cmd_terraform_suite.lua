@@ -22,6 +22,7 @@ end
 -- panels expect their WG.* backends to exist when they initialize.
 local SUITE_WIDGETS = {
 	"Terraform Brush",
+	"Terraform Filters",
 	"Clone Tool",
 	"Decal Capture",
 	"Decal Placer",
@@ -199,6 +200,9 @@ local function applyMapTileset(T, cfg)
 	end
 	if cfg.metal_lights ~= nil then
 		T.setMetalLights(cfg.metal_lights)
+	end
+	if type(cfg.erosion) == "string" and T.setErosionMask then
+		T.setErosionMask(":l:" .. cfg.erosion)
 	end
 	if type(cfg.slot4_material) == "string" and cfg.slot4_material ~= "" then
 		T.setSlot4Material(cfg.slot4_material)
