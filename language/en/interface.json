@@ -4662,7 +4662,7 @@
 		},
 		"startmetal": {
 			"name": "Starting Metal",
-			"desc": "Determines the metal that each player starts with, up to their storage"
+			"desc": "Determines the metal that each player starts with. Quantities above max storage will overflow."
 		},
 		"startmetalstorage": {
 			"name": "Starting Metal Storage",
@@ -4670,7 +4670,7 @@
 		},
 		"startenergy": {
 			"name": "Starting Energy",
-			"desc": "Determines the energy that each player starts with, up to their storage"
+			"desc": "Determines the energy that each player starts with. Quantities above max storage will overflow."
 		},
 		"startenergystorage": {
 			"name": "Starting Energy Storage",

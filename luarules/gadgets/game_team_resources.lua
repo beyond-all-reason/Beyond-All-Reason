@@ -88,8 +88,13 @@ end
 function gadget:GameStart()
 	-- Units placed before the game starts, start units included, have added their storage by now.
 	for teamID, resources in pairs(startingResources) do
-		Spring.SetTeamResource(teamID, "m", resources.metal)
-		Spring.SetTeamResource(teamID, "e", resources.energy)
+		local incomeMultiplier = select(7, Spring.GetTeamInfo(teamID, false)) or 0.0
+		if incomeMultiplier > 0.0 then
+			Spring.SetTeamResource(teamID, "m", 0)
+			Spring.SetTeamResource(teamID, "e", 0)
+			Spring.AddTeamResource(teamID, "m", resources.metal / incomeMultiplier)
+			Spring.AddTeamResource(teamID, "e", resources.energy / incomeMultiplier)
+		end
 	end
 end
 
