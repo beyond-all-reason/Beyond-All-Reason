@@ -111,7 +111,7 @@
   - 550 → 600 weaponvelocity
 - [Missile Ships]
   - 61.4 → 44 Speed, 3350 → 5000 health (Cortex)
-  - 63   → 46 Speed, 3350 → 5000 health (Armada)
+  - 63   → 46 Speed, 3350 → 4500 health (Armada)
   - 10000 → 30000 energycost, 24000 → 40000 buildtime
   - 68 AoE / 0.15 EE → 68 AoE / 0.5 EE (Cortex)
   - 75 AoE / 0.65 EE → 68 AoE / 0.5 EE (Armada) (Previously Armada ship just had much better AoE, despite the ships having same cost and DPS. There is also no way to see those stats ingame so hard to notice)
