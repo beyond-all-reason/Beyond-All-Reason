@@ -10,8 +10,9 @@ ENV BAR_STARTSCRIPT=startscript.txt
 ARG CUSTOM_ENGINE_URL=""
 
 # spring-headless links libsdl2, maybe remove once the engine patches up.
+# Without recommends, curl and pr-downloader need ca-certificates listed to verify HTTPS.
 RUN apt-get -o Acquire::Retries=5 update && \
-    apt-get -o Acquire::Retries=5 install -y curl jq p7zip-full libsdl2-2.0-0 && \
+    apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates curl jq p7zip-full libsdl2-2.0-0 && \
     rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p maps games engine
