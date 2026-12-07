@@ -78,7 +78,7 @@ if gadgetHandler:IsSyncedCode() then
 		local units = spGetTeamUnits(teamID)
 		for i = 1, #units do
 			local unitID = units[i]
-			if spGetUnitSelfDTime(unitID) > 0 then
+			if (spGetUnitSelfDTime(unitID) or 0) > 0 then
 				Spring.GiveOrderToUnit(unitID, CMD_SELFD, {}, 0)
 			end
 		end
@@ -119,7 +119,7 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:GameFrame(n)
 		if n % 15 == 1 then
 			for teamID, _ in pairs(selfdCheckTeamUnits) do
-				if not isLastAliveNonGaiaAllyTeam(teamID) then
+				if not isLastAliveNonGaiaAllyTeam(teamID) and hasActiveHumanTeammate(teamID) then
 					local units = spGetTeamUnits(teamID)
 					local unitCount = #units
 					local triggerResignAmount = math.ceil(unitCount * thresholdPercentage)
@@ -128,7 +128,7 @@ if gadgetHandler:IsSyncedCode() then
 					local skippedUnitCount = 0
 					for i = 1, unitCount do
 						local unitID = units[i]
-						if spGetUnitSelfDTime(unitID) > 0 then
+						if (spGetUnitSelfDTime(unitID) or 0) > 0 then
 							selfdUnitCount = selfdUnitCount + 1
 						else
 							skippedUnitCount = skippedUnitCount + 1
@@ -161,7 +161,7 @@ if gadgetHandler:IsSyncedCode() then
 		fromSynced,
 		fromLua
 	)
-		if teamID ~= gaiaTeamID and not isLastAliveNonGaiaAllyTeam(teamID) then
+		if teamID ~= gaiaTeamID and not isLastAliveNonGaiaAllyTeam(teamID) and hasActiveHumanTeammate(teamID) then
 			selfdCheckTeamUnits[teamID] = true
 		end
 		return true

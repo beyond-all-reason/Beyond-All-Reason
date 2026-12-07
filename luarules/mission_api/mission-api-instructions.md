@@ -1,0 +1,300 @@
+# Mission API instructions
+
+Read this file before you change `luarules/mission_api/`, `luarules/gadgets/api_mission*.lua`,
+`singleplayer/mission-api-tests/`, or `spec/mission_api/`. This file describes how to change the
+Mission API. `luarules/mission_api/mission-api-design.md` describes what the Mission API is and how
+it behaves for mission authors. The root `AGENTS.md` and `CONTRIBUTING.md` contain general rules.
+Much of the advice below is from prior code review and may save you significant time on rework.
+
+## Reuse before you build
+
+- Before you write code, search for code that already does the job: in `common/`, in `modules/`,
+  in the engine, and in the Mission API's modules. Call that code instead of copying it.
+- Put code that is not specific to missions in `common/`, in `modules/`, or in the system
+  responsible for it. Put code that two action or condition files share in a module under
+  `mission_api/`.
+- Do not build a second system for something that the engine or another gadget already does, such
+  as unit formations or visual effects.
+- Define every list and every shared value once, and derive other values from that definition or
+  from the game's definitions.
+- Do not add a layer, wrapper, or module that does nothing its caller could not do directly.
+- Add a new condition type, action type, parameter type, or mechanism only for a mission that uses
+  it. A proposal to remove a type or mechanism names its replacement.
+
+## Vocabulary for authors
+
+- Parameters, schema fields, and their comments describe what the mission author sees, such as
+  `skippable`. Only module code and commit messages use mechanism names, such as `publish`.
+- Use one term for each concept across all files. A rename changes every file, spec, and mission
+  that uses the old name.
+- Give every name a specific meaning; the names `list`, `thing`, and `byTeam` do not say what they
+  identify. When two specific words fit, use the more general word. Write ID suffixes as `ID`, as
+  in `teamID`, never `teamId`.
+- Declare a set of options as an enum, never as a set of strings, and give every constant a name
+  that says what it is.
+- Never show the author internals, such as integer values, indexes, or a choice between two
+  implementations. Parameters identify units and teams by the author's names, never by IDs.
+- Give each parameter one meaning, and give no two parameters the same meaning. Do not add a
+  boolean parameter that matters only when another parameter is set.
+- Require at least one of several optional parameters with `requiresOneOf`. Express mutual
+  exclusion with one parameter that accepts both forms.
+- Give a new action the verb that existing actions use for the same operation.
+
+## Loading
+
+- Module and definition files run when the load sequence includes them, and they read
+  `GG['MissionAPI']` at that time. A file reads a value that the load sequence registers later
+  only inside a function or in `Initialize()`, never at the top level. `api_missions.lua` shows the
+  sequence.
+- `api_missions.lua` runs the load sequence inside `xpcall`, because the gadget handler calls
+  `Initialize()` unprotected. An error during loading fails the mission like a validation error,
+  and does not stop LuaRules.
+- The loaders number condition and action types in the order that they find the files, so adding
+  or renaming a file changes the numbers. Code compares a type against the `Types` table of its
+  definitions, and never stores, sends, or hard-codes a type number.
+- The loaders run before the difficulty resolution, while a value that varies by difficulty is
+  still a table of values, so a loader does not read parameter values. A parameter value varies by
+  difficulty when the value is a table with a non-nil `difficulties` field.
+
+## Runtime structure
+
+- `GG['MissionAPI']` contains the definitions, the processed mission, the tracking tables, and
+  `Modules`. Code reads and writes shared state through the module that maintains it, never through
+  the table directly.
+- A module leaves its state consistent after every call. A caller never has to finish an operation
+  that it started, such as ending a batch.
+- Only a module or `api_missions_triggers.lua` dispatches callins and runs batches.
+- Code looks up a gadget's `GG` table when it calls the gadget, not when the file loads, because
+  specs load every file without those gadgets.
+- `GG['MissionAPIActionHelper']` (`api_missions_action_helpers.lua`) runs behavior that continues
+  over several frames. An action does not.
+- Code that reproduces or drives engine behavior matches the engine exactly, in details such as
+  which unit is the sensor and which unit is the target, or how the engine tests a build site.
+- Code that runs every frame or on every callin looks up tables built at load instead of searching
+  lists, does table lookups before engine calls, and batches engine calls.
+- A gadget that only missions use removes itself outside a mission.
+
+## Synced and unsynced code
+
+- Synced code sends requests to unsynced code as game rules params or `SendToUnsynced` messages.
+  The widget that receives a request decides how to present it and supplies its default values.
+- Widgets send player input, and the campaign AI sends replies, to synced code as Lua rules
+  messages. `RecvLuaMsg` in `api_missions_triggers.lua` receives these messages and passes each
+  message to the module that it addresses.
+- Interface timers measure real time in seconds, never game frames, because a player reads at the
+  same speed at every game speed.
+
+## Adding a condition type
+
+Each condition type has one file in `luarules/mission_api/conditions/` with a snake_case name, and
+the file returns one table:
+
+```lua
+local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
+local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
+
+return {
+	type = 'UnitKilled',
+	kind = ConditionKinds.Event,
+	parameters = {
+		{ name = 'includeUnit', required = true,  type = ParameterTypes.UnitFilter },
+		{ name = 'excludeUnit', required = false, type = ParameterTypes.UnitFilters },
+	},
+	callins = {
+		UnitDestroyed = function(trigger, triggerID, context, unitID, unitDefID, unitTeam)
+			if not context.IsUnitIncluded(unitID, trigger.parameters, unitDefID, unitTeam) then
+				return
+			end
+			context.ActivateTrigger(trigger)
+		end,
+	},
+}
+```
+
+- The `type` is a unique PascalCase name that matches the file name. A `requiresOneOf` list goes
+  on the `parameters` array itself.
+- A new condition type tests a fact that no existing type tests. When a proposed type overlaps an
+  existing type, add a parameter to the existing type, or narrow the new type until the two types
+  test different facts. Do not add a type that only forwards a callin.
+- Every condition type sets `kind` to `ConditionKinds.Event` or `ConditionKinds.Metric`. An event
+  condition's handler calls `context.ActivateTrigger`, and a metric condition's handler calls
+  `context.EvaluateMetric` with the current value.
+- A handler listens to callins that `api_missions_triggers.lua` already dispatches. A new callin
+  needs a gadget callin and a `dispatchConditionCallin` line in that file. The gadget removes some
+  expensive callins unless a loaded condition type needs them. When a new condition type handles
+  one of those callins, add the type to the matching check in the gadget's
+  `Initialize()`.
+- The dispatcher calls a handler for every trigger of its type and does no filtering. The handler
+  tests the callin against its trigger's parameters. An omitted filter matches every unit, so a
+  condition with only optional filters declares `requiresOneOf`.
+- A condition about a unit takes `includeUnit` and `excludeUnit` and tests both with
+  `context.IsUnitIncluded`. A condition that involves a second unit, such as a transport, gives
+  that unit separate parameters, such as `transportDefName`.
+- A condition does not run actions, and does not read the trigger's settings, such as `repeating`.
+  `context.ActivateTrigger` requests an activation, and the triggers gadget decides at the end of
+  the batch whether the trigger's settings and `count` allow it. A condition that needs the outcome
+  passes an `onTryActivate` callback, which receives whether the activation succeeded, and records
+  an activation only when the activation succeeded.
+- Conditions read shared state only through `context`. Extend `conditionContext` instead of reading
+  gadget locals or storing a copy of the state for each trigger. A condition that needs shared
+  counters uses `statistics.lua`.
+- A condition that stores state handles every callin that can change its result. For units, those
+  callins include movement, completion, `MetaUnitAdded`, and `MetaUnitRemoved`, which run on death
+  and on team changes. Test the condition with `repeating` set to true and to false.
+- Prefer a callin to a poll. When no callin reports the change, poll at a low rate, as
+  `seismic_contacts.lua` does, not every frame.
+- `objectives_loader` converts each objective's condition into a condition record, so a new
+  condition type works in objectives without more code. These records use trigger IDs that start
+  with `__`, so a mission's trigger IDs never start with `__`.
+
+## Adding an event
+
+An event is a callin that the Mission API raises itself, such as a squad assembling or a player
+clicking an interface element.
+
+- Raise an event for a change that the mission does not cause: a player's input, a campaign AI
+  decision, or an engine callin.
+- An action raises an event when the action has a duration or a latency, and the author has no
+  other way to detect when the action ends to within a frame. An action whose duration the author
+  sets exactly raises no event when it ends; it simply does not need one.
+- The module that performs the change raises the event when the change happens. Never infer the
+  event from the change's effects elsewhere, such as inferring the end of a cutscene from the game
+  unpausing.
+- An event identifies its subject by a name or ID that the author gave and that a condition can
+  filter on. A module raises events for a subject without a name or ID only when at most one
+  instance of that subject exists at a time, such as the camera.
+- Name the event for what the author sees happen, such as `SquadAssembled`, not for the module code
+  that produces it.
+- `api_missions_triggers.lua` dispatches the event to conditions in the same way as an engine
+  callin.
+
+## Adding an action type
+
+Each action file is in a category directory under `luarules/mission_api/actions/`, because
+`actions_loader` reads only files one directory below `actions/`. The file returns an array of
+action definitions, which usually has one entry:
+
+```lua
+return {
+	{
+		type = 'AddMapMarker',
+		parameters = {
+			{ name = 'markerName', required = true,  type = ParameterTypes.String },
+			{ name = 'position',   required = true,  type = ParameterTypes.Position },
+			{ name = 'markerType', required = false, type = ParameterTypes.String },
+			{ name = 'label',      required = false, type = ParameterTypes.String },
+		},
+		actionFunction = addMapMarker,
+	},
+}
+```
+
+- Add a parameter to an existing action before you add a new action.
+- The dispatcher passes parameters to `actionFunction` in schema order, including trailing optional
+  parameters. The schema order is the function's signature, so reordering, inserting, or renaming a
+  parameter breaks the function and every mission that uses it.
+- An action receives processed values, such as a team ID for a `TeamName` parameter. Name the
+  argument for the processed value, such as `teamID`, and never convert the value again.
+- An action can run many times, and every run reads the same parameter tables, so an action copies
+  any part of its parameters before it changes that part.
+- Engine calls run callins synchronously. An action that destroys or changes units can cause other
+  actions to change the table that the first action iterates, so the first action iterates a copy,
+  and a comment on that loop names the re-entry.
+- Do not guard against what validation, the loaders, or the engine already guarantee. A dying unit
+  has a valid ID until the engine removes it, so an action skips a unit only when the engine call
+  would refuse it.
+- Mission code gives orders through `Modules.Orders`. These orders do not include the changes that
+  a player's client makes from the selection, such as formation moves.
+
+## Adding a parameter type
+
+- Use the types in `parameter_types.lua`, including the enums, and add a type only when no existing
+  type fits.
+- A value with a unit of measure has a dedicated parameter type, because the editor shows a bare
+  `Number` without its unit. Positions use `Position`, angles use `CompassAngle` or `Facing`, and
+  times are in seconds.
+- Register a validator in `validation/parameter_validators.lua`; a type without a validator accepts
+  every value. The validator checks a value once, and no later code checks the value again. A
+  validator writes no state.
+- The editor reads parameter types and does not read validation code. Write every rule about a
+  parameter's values into the parameter's type.
+- Register a processor in `parameter_processing.lua` when an action needs a converted value, such
+  as a team ID from a team name. A spec that calls `actionFunction` directly passes processed
+  values.
+- A parameter type for a list of records declares the record fields in a schema file, as
+  `camera_keyframe_schema.lua` does.
+- Types and validators are generic. Their names and comments do not mention the action they were
+  added for.
+
+## Validation
+
+- A validation error stops the mission. Report an error only when the mission cannot run, and
+  report a warning otherwise.
+- Code reports every error and warning during loading through `validation/report.lua`. The report
+  distinguishes a fault in the code from a fault in the mission.
+- The `*_schema.lua` files define what a mission declares. The editor reads them, and
+  `validation/sections.lua` validates against them. Update the schemas whenever a loader changes.
+- Validate values against the schemas or the game's definitions, never against a list written into
+  the code, and report a warning only when the author can act on it.
+- Validate any mission data that can make an action or condition fail. The mission then fails when
+  it loads, and actions and conditions do not log that failure during play.
+- A validator reports on input of any type, including malformed input, so its messages wrap values
+  in `tostring`.
+
+## Code and comments
+
+Review here enforces two rules from `CONTRIBUTING.md` most often: `ipairs` for arrays, and no magic
+numbers. Review also expects code to choose between `false` and `nil` on purpose.
+
+- Add a new entry to the existing group in a table or a file, not at the end. Put a callin among the
+  callins of its kind, and put a parameter beside the parameters it qualifies.
+- An annotation types a value, a `---` doc line states a caller's contract, and a `--` comment gives
+  a reason. None of them describes what the code does, records a fixed bug, or explains the engine.
+- Schemas, `parameter_types.lua`, and `validation/parameter_validators.lua` contain no
+  documentation. A note like "can be negative" or `Rectangle: { x1, z1, x2, z2 }` repeats the type
+  and becomes wrong when the type changes.
+- Do not repeat a log message or restate a repository-wide pattern in a comment, and delete a
+  comment that no longer matches the code.
+- Rename a function that needs a comment to say what it does. The name says what the function does
+  and what it acts on, in the vocabulary of the system it touches.
+- Write the direct form. Do not add a helper for one table access, a packed parameter table, or an
+  export without a caller.
+
+## Testing
+
+- `require("mission_api.spec_helper")` returns `MissionSpecEnv`, which contains the ambient globals
+  that the modules read at load time; its header explains how. Put per-test stubs on the env
+  (`env.Spring`, `env.UnitDefs`), and extend the helper instead of stubbing again in each file.
+- `MissionApiBuilder.new():...:Install()` (`spec/builders/mission_api_builder.lua`) builds
+  `GG['MissionAPI']` and records module calls under `mock.calls`. Use it instead of building
+  `GG['MissionAPI']` by hand, call `Install()` again in `before_each` because the state is global,
+  and do not put mission terms in the general builders.
+- `require("mission_api.schema_spec_helper")` flattens a definition to
+  `{ type = ..., param = "Type!" }`, so one `assert.are.same` covers the whole schema. A condition
+  or action spec asserts its schema this way, which catches a reorder that breaks the positional
+  dispatch.
+- Test `actionFunction` and `callins.<Name>` directly with a hand-built `trigger` table and a
+  `context` stub (`spec/builders/condition_context_builder.lua`). Never start the gadgets.
+- `conditions_loader_spec.lua` asserts each callin that a condition type listens to.
+- A bug fix adds a spec that fails without the fix.
+- Each `it` tests one behavior, its description matches its assertions, and a normal case comes
+  before any special case.
+- A spy records every value it receives, so a reader never has to determine which values it
+  dropped.
+- A stand-in behaves like the real code. A fake `VFS.Include` fails the way the real one does, or
+  the specs never test the `xpcall` paths around it.
+- When a module that a mission depends on is missing, the mission fails, so no spec expects a quiet
+  no-op.
+- Test the sizes at which a shape fails, such as a grid of 2, 3, 5, and 8 units, not only the sizes
+  that fit it.
+
+## Pull requests
+
+- `Mission API:` is a pull request title prefix, not a commit subject prefix.
+- A pull request changes one thing. A refactor and an unrelated fix go in separate pull requests.
+- A stacked pull request's description gives its scope and whether it is a refactor, which changes
+  no behavior or schema, or a feature.
+- The API is at version zero, and no released mission depends on it, so a change may break
+  compatibility. Migrate the missions instead of adding aliases or fallbacks.
+- The schemas declare co-op, but the runtime does not implement it, so do not write code that
+  depends on co-op.

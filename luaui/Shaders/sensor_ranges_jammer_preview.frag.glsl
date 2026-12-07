@@ -248,8 +248,8 @@ void main() {
 		allied = alliedAt(cell);
 	}
 
-	// the previewed jammer's coverage blends in over the muted allied coverage. An inactive one jams nothing: it is a
-	// faint hint where no allied jammer covers the spot, allied coverage shows as it is.
+	// the previewed jammer's coverage blends in over the muted allied coverage. An inactive one jams nothing: its fill
+	// is INACTIVE_ALPHA (none by default, only its outline), allied coverage shows as it is.
 	float alliedFade = allied * alliedParams.y * alliedAlpha;
 	float fillFade = mix(mix(alliedFade, 1.0, weight), max(alliedFade, weight * inactiveAlpha), inactive) * mapFill;
 	float jammedFade = max(alliedFade, ownIn * weight * (1.0 - inactive)) * mapLine; // how strongly a jammer covers the spot

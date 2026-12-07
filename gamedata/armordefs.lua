@@ -53,12 +53,8 @@ local armorDefs = {
 	scavboss = {
 		"armcomboss",
 		"corcomboss",
-		"scavengerbossv4_veryeasy",
-		"scavengerbossv4_easy",
-		"scavengerbossv4_normal",
-		"scavengerbossv4_hard",
-		"scavengerbossv4_veryhard",
-		"scavengerbossv4_epic",
+		"scavengerbossv4",
+		"scavengerbossv5",
 	},
 	indestructable = {
 		"xmasball1_1",
@@ -654,6 +650,12 @@ local armorDefs = {
 
 		"legnavydestro",
 		"legnavyartyship",
+		"leganavyaaship",
+		"leganavyartyship",
+		"leganavybattleship",
+		"leganavycruiser",
+		"leganavyflagship",
+		"leganavymissileship",
 	},
 
 	subs = {

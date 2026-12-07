@@ -1,5 +1,3 @@
-include("keysym.h.lua")
-
 local versionNumber = "1.2"
 
 local widget = widget ---@type Widget
@@ -1068,6 +1066,7 @@ end
 local function toggleCursorRange(_, _, args)
 	cursor_unit_range = not cursor_unit_range
 	spEcho("Cursor unit range set to: " .. (cursor_unit_range and "ON" or "OFF"))
+	return true
 end
 
 -- direction should be 1 or -1 (next or previous bitmap value)
@@ -1138,6 +1137,7 @@ local function cycleUnitDisplayHandler(_, _, _, data)
 	local data = data or {}
 	local direction = data.direction
 	cycleUnitDisplay(direction)
+	return true
 end
 
 function widget:PlayerChanged(playerID)
@@ -1314,12 +1314,14 @@ function widget:Update(dt)
 			return
 		end
 
-		local desc, args = spTraceScreenRay(mx, my, false)
 		local mUnitID
-		if desc and desc == "unit" then
-			mUnitID = args
-		else
-			mUnitID = nil
+		if widgetHandler:ModalAllows(widget) then
+			local desc, args = spTraceScreenRay(mx, my, false)
+			if desc == "unit" then
+				mUnitID = args
+			end
+		end
+		if not mUnitID then
 			RemoveSelectedUnit(mouseUnit, true)
 			mouseUnit = nil
 		end

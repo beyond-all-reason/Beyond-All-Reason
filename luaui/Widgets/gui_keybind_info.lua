@@ -19,6 +19,7 @@ local mathFloor = math.floor
 local spGetViewGeometry = Spring.GetViewGeometry
 
 local keybindEditor = require("luaui/Include/keybind_editor_view")
+local editorModel = keybindEditor.model
 
 local doUpdate
 
@@ -34,6 +35,13 @@ local screenHeightOrg = listHeightOrg
 local screenWidthOrg = listWidthOrg
 local screenHeight = screenHeightOrg
 local screenWidth = screenWidthOrg
+-- The settings window it is a page of (WG.keybinds.dock), else false: its rect is that one's beside its
+-- column, with no backdrop of its own, a little narrower than its own window.
+local docked = false
+local dockedShare = 0.95
+-- leaving that page: the unsaved edits' question is up, and what follows its answer
+local leaving = { asking = false, done = nil }
+local api -- WG.keybinds, while it is this widget's
 
 local glCreateList = gl.CreateList
 local glCallList = gl.CallList
@@ -55,14 +63,6 @@ local screenY = mathFloor((vsy * centerPosY) + (screenHeight / 2))
 local math_isInRect = math.isInRect
 
 local keybinds, backgroundGuishader, show, wasShown
--- Input ownership is taken once on open and given back on close, rather than every
--- frame, so chat's handling is restored exactly as it was found.
-local ownsInput = false
-local panelHasInput = false
-local textInputStarted = false
--- Keys already down when the panel opened. Their release has to be let through, or
--- whatever they started stays stuck on once the panel starts swallowing releases.
-local heldAtOpen = {}
 
 -- Panel backdrop, baked into a display list rather than redrawn per frame.
 local function drawWindow()
@@ -93,16 +93,19 @@ end
 -- 1080p screen gives 68 - the page grows to keys of about a hundred pixels: fifteen of them
 -- plus the panel's margins across, and the keyboard's proportions with the bands around it
 -- down. The 96 is those bands at 1080p: the panel's padding, the header and the footer.
-local function pageSize(page)
+-- share: that much of the width (as a page of the settings window), a grown keyboard page's height along.
+local function pageSize(page, share)
+	share = share or 1
+	local listWidth = mathFloor(listWidthOrg * share + 0.5)
 	if page ~= "keyboard" then
-		return listWidthOrg, listHeightOrg
+		return listWidth, listHeightOrg
 	end
 	local listKeys = (listHeightOrg - 96) / 7.5 * widgetScale
 	if listKeys >= 90 then
-		return listWidthOrg, listHeightOrg
+		return listWidth, listHeightOrg
 	end
 	local keysOrg = 100 * 15 / widgetScale
-	local width = mathFloor(math.max(listWidthOrg, math.min(1560, keysOrg + 40)))
+	local width = mathFloor(math.max(listWidthOrg, math.min(1560, keysOrg + 40)) * share + 0.5)
 	local height = mathFloor(math.max(listHeightOrg, (width - 40) * 0.5 + 96))
 
 	return width, height
@@ -114,10 +117,19 @@ function widget:ViewResize()
 	widgetScale = (vsy / 1080)
 	screenWidthOrg, screenHeightOrg = pageSize(currentPage)
 
-	screenHeight = mathFloor(screenHeightOrg * widgetScale)
-	screenWidth = mathFloor(screenWidthOrg * widgetScale)
-	screenX = mathFloor((vsx * centerPosX) - (screenWidth / 2))
-	screenY = mathFloor((vsy * centerPosY) + (screenHeight / 2))
+	-- the window a modal dims: its own, or the one it is a page of
+	local wx1, wy1, wx2, wy2
+	if docked then
+		local x1, y1, x2, y2 = docked.rect()
+		screenX, screenY, screenWidth, screenHeight = x1, y2, x2 - x1, y2 - y1
+		wx1, wy1, wx2, wy2 = docked.frame()
+	else
+		screenHeight = mathFloor(screenHeightOrg * widgetScale)
+		screenWidth = mathFloor(screenWidthOrg * widgetScale)
+		screenX = mathFloor((vsx * centerPosX) - (screenWidth / 2))
+		screenY = mathFloor((vsy * centerPosY) + (screenHeight / 2))
+		wx1, wy1, wx2, wy2 = screenX, screenY - screenHeight, screenX + screenWidth, screenY
+	end
 
 	elementCorner = WG.FlowUI.elementCorner
 
@@ -127,6 +139,7 @@ function widget:ViewResize()
 	keybindEditor.init()
 	-- So guishader drops the popups' blur rects along with this widget.
 	keybindEditor.setOwner(widget)
+	keybindEditor.setDocked(docked ~= false)
 	local pad = mathFloor(8 * widgetScale)
 	-- The inset area the panel lays out in, and after it the window it sits in: a modal
 	-- dims the whole window, border and all, not just the area inside it.
@@ -136,10 +149,10 @@ function widget:ViewResize()
 		screenX + screenWidth - pad,
 		screenY - pad,
 		widgetScale,
-		screenX,
-		screenY - screenHeight,
-		screenX + screenWidth,
-		screenY
+		wx1,
+		wy1,
+		wx2,
+		wy2
 	)
 
 	if keybinds then
@@ -157,8 +170,9 @@ function widget:ViewResize()
 	end
 end
 
--- Draws the panel and keeps the guishader rect in step with it.
-function widget:DrawScreen()
+-- Draws the panel and keeps the guishader rect in step with it. As a page of the settings window that
+-- one draws it, over its own backdrop and blur.
+local function drawPanel()
 	-- draw the help
 	if doUpdate then
 		if keybinds then
@@ -177,9 +191,11 @@ function widget:DrawScreen()
 
 	if show or showOnceMore then
 		gl.Texture(false) -- some other widget left it on
-		glCallList(keybinds)
+		if not docked then
+			glCallList(keybinds)
+		end
 		keybindEditor.draw()
-		if WG.guishader and backgroundGuishader == nil then
+		if not docked and WG.guishader and backgroundGuishader == nil then
 			backgroundGuishader = glCreateList(function()
 				RectRound(screenX, screenY - screenHeight, screenX + screenWidth, screenY, elementCorner, 0, 1, 1, 1)
 			end)
@@ -203,9 +219,29 @@ function widget:DrawScreen()
 	end
 end
 
+function widget:DrawScreen()
+	if not docked then
+		drawPanel()
+	end
+end
+
+-- Whether something of the editor's floats over it: a dialog, the key capture, the selection form, an open picker.
+local function covered()
+	local m = editorModel
+	if m.dialog or m.capturing or m.selectionBuilder:isOpen() then
+		return true
+	end
+	local preset, compare = m.presetDropdown, m.compareDropdown
+	return (preset and preset:isOpen() or compare and compare:isOpen()) and true or false
+end
+
 -- The editor may want to ask about unsaved keybind changes first, in which case it
--- closes the panel itself once the player answers.
+-- closes the panel itself once the player answers. As a page, its window closes (and asks).
 local function closePanel()
+	if docked then
+		docked.close()
+		return
+	end
 	keybindEditor.confirmClose(function()
 		show = false
 		keybindEditor.blur()
@@ -228,9 +264,7 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode)
 	return true
 end
 
--- The engine runs bound actions on release as well as on press, so releases have to be
--- swallowed too. A key already down when the panel opened is let through instead, or
--- whatever it started stays stuck on.
+-- Swallowed like the presses, but for a key that was already down when the panel opened.
 function widget:KeyRelease(key, mods, label, unicode, scanCode, actions)
 	if not show then
 		return false
@@ -238,13 +272,7 @@ function widget:KeyRelease(key, mods, label, unicode, scanCode, actions)
 
 	keybindEditor.keyRelease(key, scanCode)
 
-	if heldAtOpen[key] then
-		heldAtOpen[key] = nil
-
-		return false
-	end
-
-	return true
+	return not editorModel.releaseGoesThrough(key)
 end
 
 function widget:TextInput(utf8char)
@@ -253,6 +281,10 @@ function widget:TextInput(utf8char)
 	end
 
 	return false
+end
+
+local function overPanel(x, y)
+	return math_isInRect(x, y, screenX, screenY - screenHeight, screenX + screenWidth, screenY)
 end
 
 -- Clicks inside the panel go to the editor; a click outside closes it.
@@ -268,13 +300,22 @@ local function mouseEvent(x, y, button, release)
 			return false
 		end
 
-		if math_isInRect(x, y, screenX, screenY - screenHeight, screenX + screenWidth, screenY) then
+		if overPanel(x, y) then
 			if not release then
 				keybindEditor.mousePress(x, y, button)
 			end
 
 			return true
 		elseif not release then
+			-- As a page the rest of its window is the settings': theirs, but while something of the
+			-- editor's floats, which takes it (its cancel).
+			if docked then
+				if covered() then
+					keybindEditor.mousePress(x, y, button)
+					return true
+				end
+				return false
+			end
 			-- Only a press outside closes. A release out here belongs to a drag that started
 			-- inside, which the handler routes to us wherever it ends up.
 			showOnceMore = show -- show once more because the guishader lags behind
@@ -295,6 +336,11 @@ function widget:MouseRelease(x, y, button)
 	return mouseEvent(x, y, button, true)
 end
 
+-- The engine asks this before it picks the cursor and the default command from what is under the panel.
+function widget:IsAbove(x, y)
+	return show == true and not Spring.IsGUIHidden() and overPanel(x, y)
+end
+
 -- Swallowed across the whole panel, not just the list: a wheel that gets through zooms
 -- the camera behind an open editor.
 function widget:MouseWheel(up, value)
@@ -312,6 +358,59 @@ function widget:MouseWheel(up, value)
 	return true
 end
 
+local function ownText()
+	return widgetHandler:OwnText()
+end
+
+local function disownText()
+	widgetHandler:DisownText()
+end
+
+-- Closed as a page: at once, and its hold on the keys and the text with it (its window takes the text
+-- next; a release at the next Update would stop that one's text input).
+local function closeDocked()
+	show = false
+	keybindEditor.blur()
+	editorModel.holdInput(false, ownText, disownText)
+end
+
+-- Leaving the page, for another one or as its window closes: unsaved edits ask first. done() once it is
+-- closed; asked again while the question is up, the later done takes over.
+local function leave(done)
+	local asking = leaving.asking and editorModel.dialog
+	leaving.asking, leaving.done = true, done
+	if asking then
+		return
+	end
+	keybindEditor.confirmClose(function()
+		local after = leaving.done
+		leaving.asking, leaving.done = false, nil
+		closeDocked()
+		if after then
+			after()
+		end
+	end, function()
+		leaving.asking, leaving.done = false, nil
+	end)
+end
+
+-- WG.keybinds.toggle: a page of the settings window when that one takes pages, else its own window.
+local function toggle(state)
+	local wanted = state
+	if wanted == nil then
+		wanted = not show
+	end
+
+	if not wanted then
+		closePanel()
+	elseif not show then
+		local options = WG.options
+		if not (options and options.openPage and options.openPage("keybinds")) then
+			show = true
+		end
+	end
+end
+
 -- Holds input ownership for as long as the panel is open.
 function widget:Update()
 	-- Re-snapshot the live keymap each time the panel opens so bindings made since
@@ -321,55 +420,12 @@ function widget:Update()
 	end
 	wasShown = show
 
-	-- Text ownership is what puts this panel ahead of actionHandler, which otherwise runs
-	-- before every widget and would fire the keybinds being edited. It has to go through
-	-- OwnText: widgetHandler here is a per-widget proxy, so assigning textOwner on it just
-	-- writes a dead field.
-	if show then
-		if not panelHasInput then
-			panelHasInput = true
-			heldAtOpen = Spring.GetPressedKeys and Spring.GetPressedKeys() or {}
-			ownsInput = widgetHandler:OwnText()
-
-			-- Chat has to be asked to let go, and toggling its input flag is the only public
-			-- way to make it cancel. The flag goes straight back because gui_chat persists it,
-			-- and a config save while the panel is open would leave chat input dead next
-			-- launch. isInputActive is the accessor that means chat is holding input;
-			-- getHandleInput is a saved option that reads true whoever the owner is, so poking
-			-- on that cancels the settings search box or the widget selector's filter instead.
-			if not ownsInput and WG.chat and WG.chat.isInputActive and WG.chat.isInputActive() then
-				WG.chat.setHandleInput(false)
-				WG.chat.setHandleInput(true)
-				ownsInput = widgetHandler:OwnText()
-			end
-		elseif not ownsInput then
-			ownsInput = widgetHandler:OwnText()
-		end
-
-		-- Only once it is ours. Starting SDL text input for a field we never took, then
-		-- stopping it again on close, is what kills that field.
-		if ownsInput and not textInputStarted then
-			textInputStarted = true
-			if Spring.SDLStartTextInput then
-				Spring.SDLStartTextInput()
-			end
-		end
-	elseif panelHasInput then
-		panelHasInput = false
-		if ownsInput then
-			ownsInput = false
-			widgetHandler:DisownText()
-		end
-		if textInputStarted then
-			textInputStarted = false
-			if Spring.SDLStopTextInput then
-				Spring.SDLStopTextInput()
-			end
-		end
-	end
+	-- It has to go through OwnText: widgetHandler here is a per-widget proxy, so assigning textOwner on it
+	-- just writes a dead field.
+	editorModel.holdInput(show, ownText, disownText)
 end
 
--- Registers the panel's action, its WG surface and the build-menu hook.
+-- Registers the panel's action and its WG surface.
 function widget:Initialize()
 	refreshText()
 
@@ -379,7 +435,7 @@ function widget:Initialize()
 		if words and words[1] then
 			keybindEditor.setPage(words[1])
 		end
-		show = true
+		toggle(true)
 		doUpdate = true
 		return true
 	end, nil, "t")
@@ -392,29 +448,15 @@ function widget:Initialize()
 		return keybindEditor.applyProfile(line)
 	end, nil, "tp")
 
-	-- Sent as commands because widgetHandler here is a per-widget proxy, which carries no
-	-- Enable/DisableWidget.
-	keybindEditor.setMenuToggle(function(useGrid)
-		if useGrid == nil then
-			return
-		end
-
-		if useGrid then
-			Spring.SendCommands("luaui disablewidget Build menu")
-			Spring.SendCommands("luaui enablewidget Grid menu")
-		else
-			Spring.SendCommands("luaui disablewidget Grid menu")
-			Spring.SendCommands("luaui enablewidget Build menu")
-		end
-	end)
-
 	-- The panel takes the size its page wants; a page switch lays everything out again.
 	keybindEditor.setPageHook(function(page)
 		currentPage = page
 		local width, height = pageSize(page)
 		if width ~= screenWidthOrg or height ~= screenHeightOrg then
 			local resize = widget.ViewResize
-			if resize then
+			if docked then
+				docked.resized() -- (its window is sized by the page, and lays this out)
+			elseif resize then
 				resize(widget, vsx, vsy)
 			end
 		end
@@ -426,18 +468,43 @@ function widget:Initialize()
 	end)
 
 	WG.keybinds = {}
-	WG.keybinds.toggle = function(state)
-		local wanted = state
-		if wanted == nil then
-			wanted = not show
-		end
-
-		if wanted then
+	WG.keybinds.toggle = toggle
+	-- What the settings window shows it as a page with: its size at 1080p, attach(host) with
+	-- host = { rect(), frame(), close(), resized() }, and the way out (leave asks about unsaved edits).
+	WG.keybinds.dock = {
+		size = function()
+			return pageSize(currentPage, dockedShare)
+		end,
+		attach = function(host)
+			docked = host
 			show = true
-		else
-			closePanel()
-		end
-	end
+			widget:ViewResize()
+			editorModel.holdInput(true, ownText, disownText) -- (now: the keys are the game's until it is held)
+		end,
+		detach = function()
+			if show then
+				closeDocked()
+			end
+			docked = false
+			widget:ViewResize()
+		end,
+		attached = function()
+			return docked ~= false
+		end,
+		-- its window's rect changed
+		relayout = function()
+			widget:ViewResize()
+		end,
+		draw = drawPanel,
+		covered = function()
+			return show == true and covered()
+		end,
+		inside = function(x, y)
+			return show == true and docked ~= false and overPanel(x, y)
+		end,
+		leave = leave,
+	}
+	api = WG.keybinds
 	WG.keybinds.isvisible = function()
 		return show
 	end
@@ -455,11 +522,9 @@ end
 function widget:Shutdown()
 	keybindEditor.blur()
 	widgetHandler:DisownText()
-	if ownsInput then
-		ownsInput = false
-		if Spring.SDLStopTextInput then
-			Spring.SDLStopTextInput()
-		end
+	editorModel.releaseInput()
+	if WG.keybinds == api then
+		WG.keybinds = nil
 	end
 	if keybinds then
 		glDeleteList(keybinds)

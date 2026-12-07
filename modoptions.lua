@@ -1794,27 +1794,22 @@ local options = {
 			{
 				key = "basic",
 				name = "Basic",
-				desc = "The dead come back to life",
+				desc = "Any trace of dead units will resurrect as zombies.",
 			},
 			{
 				key = "wraith",
 				name = "Wraith",
-				desc = "Basic, and Wraiths appear from overkill and from destroyed corpses. When a zombie's corpse is destroyed, it can respawn at any isolated Wraith.",
+				desc = "Basic, but when a unit, corpse, or heap is destroyed entirely, a wraith will appear and place its heap in unoccupied places.",
 			},
 			{
 				key = "hydra",
 				name = "Hydra",
-				desc = "Basic, and each corpse will resurrect between 2 and 6 zombies.",
+				desc = "Basic, and each corpse will resurrect multiple zombies escalating over the course of the game.",
 			},
 			{
 				key = "akumu",
 				name = "Akumu",
 				desc = "Basic, Wraith, and Hydra combined.",
-			},
-			{
-				key = "spidergeddon",
-				name = "Spidergeddon (LIMITED TIME)",
-				desc = "A modified Akumu mode, but zombies resurrect as Spiders.",
 			},
 		},
 	},
@@ -1918,28 +1913,6 @@ local options = {
 	},
 
 	-- Hidden Tests
-
-	-- NOTE: update language/en/interface.json when you change name or desc
-	{
-		key = "techsplit",
-		name = "Tech Split",
-		desc = "Adds a new tier between T1 and T2 for bots and vehicles",
-		type = "bool",
-		hidden = true,
-		section = "options_experimental",
-		def = false,
-	},
-
-	-- NOTE: update language/en/interface.json when you change name or desc
-	{
-		key = "techsplit_balance",
-		name = "Tech Split Balance Test",
-		desc = "Adjusts the balance of units in the proposed tech split.",
-		type = "bool",
-		hidden = true,
-		section = "options_experimental",
-		def = false,
-	},
 
 	-- NOTE: update language/en/interface.json when you change name or desc
 	{

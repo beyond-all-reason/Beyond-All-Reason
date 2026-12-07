@@ -57,8 +57,6 @@ local junoReworkTweaks = require("unitbasedefs/juno_rework").Tweaks
 local navalBalanceTweaks = require("unitbasedefs/naval_balance_tweaks").Tweaks
 local skyshiftUnitTweaks = require("unitbasedefs/skyshiftunits_post").skyshiftUnitTweaks
 local proposed_unit_reworksTweaks = require("unitbasedefs/proposed_unit_reworks_defs").proposed_unit_reworksTweaks
-local techsplitTweaks = require("unitbasedefs/techsplit_defs").techsplitTweaks
-local techsplit_balanceTweaks = require("unitbasedefs/techsplit_balance_defs").techsplit_balanceTweaks
 
 local airRework = require("unitbasedefs/air_rework_defs")
 local airReworkUnitTweaks = airRework.UnitTweaks
@@ -114,6 +112,7 @@ local shipList = {
 	BOAT5 = true,
 	BOAT9 = true,
 	EPICSHIP = true,
+	HOVER7 = true,
 }
 
 local subList = {
@@ -224,30 +223,6 @@ local function unitDef_Post(name, uDef)
 	local buildoptions = uDef.buildoptions
 	local weapondefs = uDef.weapondefs
 	local weapons = uDef.weapons
-
-	local ZOMBIE_WRAITH_RESPAWN_POOL_UNITS = {
-		legsrail = true,
-		corkarg = true,
-		cortermite = true,
-		armsptk = true,
-		armspid = true,
-		corkarganetht4 = true,
-		corthermite = true,
-		armvang = true,
-		armsptkt4 = true,
-		legpede = true,
-		corsktl = true,
-		armflea = true,
-		leganavybattleship = true,
-		legkark = true,
-	}
-	if modOptions.zombies == "spidergeddon" and ZOMBIE_WRAITH_RESPAWN_POOL_UNITS[basename] then
-		customparams.zombie_wraith_respawn_pool = true
-		customparams.zombie_wraith_respawn_delay_multiplier = 3
-		customparams.zombie_wraith_respawn_chance = 1
-		customparams.zombie_rez_power_speed_multiplier = 1.2
-		customparams.zombie_wraith_spawn_max_units_per_spawn_multiplier = 1.8
-	end
 
 	if not uDef.icontype then
 		uDef.icontype = name
@@ -573,6 +548,11 @@ local function unitDef_Post(name, uDef)
 		uDef.radaremitheight = radarHeight
 	end
 
+	-- GG.Sight's unit sees from high up, so hills do not cut into its disc
+	if name == "vision_grant" then
+		uDef.sightemitheight = 1000
+	end
+
 	-- Wreck and heap standardization
 	if not customparams.iscommander and not customparams.iseffigy then
 		if uDef.featuredefs and uDef.health then
@@ -679,18 +659,6 @@ local function unitDef_Post(name, uDef)
 	-- Factory costs test
 
 	if modOptions.factory_costs == true then
-	end
-
-	----------------
-	-- Tech Split --
-	----------------
-
-	if modOptions.techsplit == true then
-		uDef = techsplitTweaks(name, uDef)
-	end
-
-	if modOptions.techsplit_balance == true then
-		uDef = techsplit_balanceTweaks(name, uDef)
 	end
 
 	-- Multipliers Modoptions
@@ -1223,8 +1191,8 @@ local function weaponDef_Post(name, wDef)
 			wDef.targetborder = 1 --Aim for just inside the hitsphere
 
 			if
-				Engine.FeatureSupport.targetBorderBug and wDef.weapontype == "BeamLaser"
-				or wDef.weapontype == "LightningCannon"
+				Engine.FeatureSupport.targetBorderBug
+				and (wDef.weapontype == "BeamLaser" or wDef.weapontype == "LightningCannon")
 			then
 				wDef.targetborder = 0.33 --approximates in current engine with bugged calculation, to targetborder = 1.
 			end
@@ -1232,14 +1200,11 @@ local function weaponDef_Post(name, wDef)
 
 		-- Prevent weapons from aiming only at auto-generated targets beyond their own range.
 		if wDef.proximitypriority then
-			local range = math.max(wDef.range or 10, 1) -- prevent div0 -- todo: account for multiplier_weaponrange
-			local rangeBoost = math.max(
-				range
-					+ ((customparams.exclude_preaim and 0) or (customparams.preaim_range or math.max(range * 0.1, 20))),
-				range
-			) -- see unit_preaim
-			local proximity = math.max(wDef.proximitypriority, (-0.4 * rangeBoost - 100) / range) -- see CGameHelper::GenerateWeaponTargets
-			wDef.proximitypriority = math.clamp(proximity, -1, 10) -- upper range allowed for targeting weapons for drone bombers which can overrange massively
+			local range = math.max(wDef.range or 10, 0) -- todo: account for multiplier_weaponrange
+			local boosted = customparams.exclude_preaim and range
+				or range + math.max(20, range * 0.1, (customparams.preaim_range or 0) - range) -- see preaim_range
+			local proximity = math.max(wDef.proximitypriority, (-0.4 * boosted - 100) / boosted) -- see CGameHelper::GenerateWeaponTargets
+			wDef.proximitypriority = math.clamp(proximity, -1, 10)
 		end
 
 		if wDef.craterareaofeffect then

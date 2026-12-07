@@ -105,19 +105,26 @@ local function distance(point1, point2)
 	if not point1 or not point2 then
 		return -1
 	end
+	local x1, y1, z1 = point1[1], point1[2], point1[3]
+	local x2, y2, z2 = point2[1], point2[2], point2[3]
+	if not x1 or not y1 or not z1 or not x2 or not y2 or not z2 then
+		return -1
+	end
 
-	return math.diag(point1[1] - point2[1], point1[2] - point2[2], point1[3] - point2[3])
+	return math.diag(x1 - x2, y1 - y2, z1 - z2)
 end
 
 local function timeToTarget(start, endpoint, speed)
 	local dist = distance(start, endpoint)
+	if dist < 0 then
+		return math.huge
+	end
 	return dist / speed
 end
 
 local function getValidRallyCommandDestination(unitID)
 	local cmdID, options, tag, targetX, targetY, targetZ = Spring.GetUnitCurrentCommand(unitID, 2)
-	local cmdValid = cmdID == CMD.MOVE or cmdID < 0
-	if cmdID == nil or not cmdValid then
+	if cmdID == nil or (cmdID ~= CMD.MOVE and cmdID >= 0) then
 		return nil
 	end
 
@@ -480,6 +487,13 @@ function widget:UnitCommandNotify(unitID, cmdID, cmdParams, cmdOpts)
 	end
 end
 
+function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOpts, cmdTag)
+	if (cmdID == CMD.REMOVE or cmdID == CMD.STOP) and activeTransportToUnit[unitID] then
+		inactivateTransport(unitID)
+		pendingGuardTransports[unitID] = nil
+	end
+end
+
 function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 	if not cmdOpts or not cmdParams then
 		return
@@ -509,7 +523,7 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 end
 
 local function inactivateFactory(unitID)
-	for _, transportID in ipairs(factoryToGuardingTransports[unitID]) do
+	for transportID in pairs(factoryToGuardingTransports[unitID]) do
 		inactivateTransport(transportID)
 	end
 
