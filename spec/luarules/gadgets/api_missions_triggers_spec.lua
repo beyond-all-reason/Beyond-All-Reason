@@ -53,7 +53,7 @@ local env = MissionSpecEnv.new({
 			return 0
 		end,
 		GetHeadingFromFacing = function(facing)
-			return facing * 16384
+			return ({ [0] = 0, [1] = 16384, [2] = 32767, [3] = -16384 })[facing]
 		end,
 		GetUnitIsBeingBuilt = function()
 			return false
