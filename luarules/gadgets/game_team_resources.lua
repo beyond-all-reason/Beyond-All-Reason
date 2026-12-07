@@ -19,7 +19,6 @@ end
 local minStorageMetal = 1000
 local minStorageEnergy = 1000
 local mathMax = math.max
-local gaiaTeamID = Spring.GetGaiaTeamID()
 
 local function GetTeamPlayerCounts()
 	local teamPlayerCounts = {}
@@ -34,7 +33,7 @@ local function GetTeamPlayerCounts()
 	return teamPlayerCounts
 end
 
-local function setup(addResources, skipGaia)
+local function setup()
 	local startMetalStorage = Spring.GetModOptions().startmetalstorage
 	local startEnergyStorage = Spring.GetModOptions().startenergystorage
 	local startMetal = Spring.GetModOptions().startmetal
@@ -45,8 +44,6 @@ local function setup(addResources, skipGaia)
 	end
 	local bonusMultiplierEnabled = Spring.GetModOptions().bonusstartresourcemultiplier
 
-	local commanderMinMetal, commanderMinEnergy = 0, 0
-
 	-- Coop mode specific modification. Store amount of non-spectating players per team
 	local teamPlayerCounts = {}
 	if GG.coopMode then
@@ -54,11 +51,6 @@ local function setup(addResources, skipGaia)
 	end
 
 	local teamList = Spring.GetTeamList()
-	if skipGaia then
-		teamList = table.filterArray(teamList, function(teamID)
-			return teamID ~= gaiaTeamID
-		end)
-	end
 	for i = 1, #teamList do
 		local teamID = teamList[i]
 
@@ -80,27 +72,10 @@ local function setup(addResources, skipGaia)
 		local startingMetalStorage = startMetalStorage * teamMultiplier * multiplier
 		local startingEnergyStorage = startEnergyStorage * teamMultiplier * multiplier
 
-		-- Get the player's start unit to make sure starting storage is no less than its storage
-		local com = UnitDefs[Spring.GetTeamRulesParam(teamID, "startUnit")]
-		if com then
-			commanderMinMetal = com.metalStorage or 0
-			commanderMinEnergy = com.energyStorage or 0
-		end
-
-		Spring.SetTeamResource(
-			teamID,
-			"ms",
-			mathMax(minStorageMetal, startingMetalStorage, startingMetal, commanderMinMetal)
-		)
-		Spring.SetTeamResource(
-			teamID,
-			"es",
-			mathMax(minStorageEnergy, startingEnergyStorage, startingEnergy, commanderMinEnergy)
-		)
-		if addResources then
-			Spring.SetTeamResource(teamID, "m", startingMetal)
-			Spring.SetTeamResource(teamID, "e", startingEnergy)
-		end
+		Spring.SetTeamResource(teamID, "ms", mathMax(minStorageMetal, startingMetalStorage, startingMetal))
+		Spring.SetTeamResource(teamID, "es", mathMax(minStorageEnergy, startingEnergyStorage, startingEnergy))
+		Spring.SetTeamResource(teamID, "m", startingMetal)
+		Spring.SetTeamResource(teamID, "e", startingEnergy)
 	end
 end
 
@@ -108,12 +83,7 @@ function gadget:Initialize()
 	if Spring.GetGameFrame() > 0 then
 		return
 	end
-	setup(true)
-end
-
-function gadget:GameStart()
-	-- reset because commander added additional storage as well
-	setup(false, true)
+	setup()
 end
 
 function gadget:TeamDied(teamID)

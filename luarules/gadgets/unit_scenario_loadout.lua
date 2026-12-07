@@ -22,7 +22,6 @@ local nanoturretunitIDs = {}
 
 local loadoutcomplete = false
 
-local additionalStorage = {}
 local gaiaTeamID = Spring.GetGaiaTeamID()
 
 function gadget:Initialize()
@@ -60,18 +59,6 @@ function gadget:GamePreload()
 							)
 							if unitID then
 								Spring.GiveOrderToUnit(unitID, CMD.STOP, {}, 0)
-								if
-									UnitDefNames[unit.name].energyStorage > 0
-									or UnitDefNames[unit.name].metalStorage > 0
-								then
-									if additionalStorage[unit.team] == nil then
-										additionalStorage[unit.team] = { metal = 0, energy = 0 }
-									end
-									additionalStorage[unit.team].metal = additionalStorage[unit.team].metal
-										+ (UnitDefNames[unit.name].metalStorage or 0)
-									additionalStorage[unit.team].energy = additionalStorage[unit.team].energy
-										+ (UnitDefNames[unit.name].energyStorage or 0)
-								end
 							end
 							if UnitDefNames[unit.name].customParams.isnanoturret then
 								nanoturretunitIDs[unitID] = true
@@ -121,15 +108,6 @@ function gadget:GameFrame(n)
 			for unitID, _ in pairs(nanoturretunitIDs) do
 				Spring.GiveOrderToUnit(unitID, CMD.STOP, {}, 0)
 			end
-		end
-		if next(additionalStorage) then
-			for teamID, additionalstorage in pairs(additionalStorage) do
-				local m, mstore = Spring.GetTeamResources(teamID, "metal")
-				local e, estore = Spring.GetTeamResources(teamID, "energy")
-				Spring.SetTeamResource(teamID, "ms", mstore + additionalstorage.metal)
-				Spring.SetTeamResource(teamID, "es", estore + additionalstorage.energy)
-			end
-			additionalStorage = nil
 		end
 		gadgetHandler:RemoveGadget()
 	end
