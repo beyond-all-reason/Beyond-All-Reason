@@ -25,11 +25,9 @@ if not gadgetHandler:IsSyncedCode() then
 	return false
 end
 
--- these are used in poschecks.lua so aren't localized here
+local gaiaStorageMin = 1000
 local mapsizeX = Game.mapSizeX
 local mapsizeZ = Game.mapSizeZ
-local GaiaTeamID = Spring.GetGaiaTeamID()
-local GaiaAllyTeamID = select(6, Spring.GetTeamInfo(GaiaTeamID))
 
 local ruinDensity = Spring.GetModOptions().ruins_density
 local ruinDensityMultiplier = 1
@@ -52,10 +50,12 @@ elseif ruinDensity == "verydense" then
 end
 
 math_random = math.random -- not a local cause the includes below use it
-
 local blueprintController = require("luarules/gadgets/ruins/Blueprints/BYAR/blueprint_controller")
 local positionCheckLibrary = require("luarules/Utilities/damgam_lib/position_checks")
 local scavConfig = require("luarules/configs/scav_spawn_defs")
+
+local GaiaTeamID = Spring.GetGaiaTeamID()
+local GaiaAllyTeamID = select(6, Spring.GetTeamInfo(GaiaTeamID))
 
 -- spawnAmountBudget scales ruin amounts with map area.
 local spawnAmountBudget = (math.ceil(math.ceil(mapsizeX * mapsizeZ) / 1000000)) * 3
@@ -769,6 +769,12 @@ function gadget:GamePreload()
 
 	SpawnMexGeoRandomStructures()
 	SpawnRandomStructures()
+
+	-- Ruin weapons fire from Gaia's resources, and Gaia has no start unit to add storage.
+	local _, metalStorage = Spring.GetTeamResources(GaiaTeamID, "metal")
+	local _, energyStorage = Spring.GetTeamResources(GaiaTeamID, "energy")
+	Spring.SetTeamResource(GaiaTeamID, "ms", math.max(metalStorage, gaiaStorageMin))
+	Spring.SetTeamResource(GaiaTeamID, "es", math.max(energyStorage, gaiaStorageMin))
 end
 
 function gadget:GameFramePost(n)
