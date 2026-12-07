@@ -575,14 +575,20 @@ QueryWeapon2(pieceIndex)
 	pieceIndex = lflare1 + gun_1;
 }
 
+WaitForTorso()
+{
+	wait-for-turn torso around y-axis;
+	return (1);
+}
+
 AimWeapon2(heading, pitch)
 {
 	var relativeHeading;
 
 	signal SIGNAL_AIM2;
 	isAiming = TRUE;
-	
-	wait-for-turn torso around y-axis;
+
+	call-script WaitForTorso();
 	
 	turn lshoulder to y-axis <-5> speed <25>;
 
