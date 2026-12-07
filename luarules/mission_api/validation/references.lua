@@ -462,15 +462,17 @@ end
 -- Countdown ID and squad, region and base plan name references
 --------------------------------------------------------------------------------
 
---- For a name that one action creates and others refer to. A created name need not be referred
+--- For a name that some actions create and others refer to. A created name need not be referred
 --- to, so only a reference to a name that nothing creates warns.
-local function validateCreatedNameReferences(context, report, label, parameterName, parameterType, creatingActionType)
+local function validateCreatedNameReferences(context, report, label, parameterName, parameterType, creatingActionTypes)
 	local createdNames = {}
 	local referencedNames = {}
 
-	-- The creating action takes the name too, but it creates rather than refers to one.
+	-- The creating actions take the name too, but they create rather than refer to one.
 	local referencingActionTypes = getTypesWithParameterType(context.ActionParameters, parameterType)
-	referencingActionTypes[creatingActionType] = nil
+	for creatingActionType in pairs(creatingActionTypes) do
+		referencingActionTypes[creatingActionType] = nil
+	end
 
 	local function namesOf(parameters)
 		local names = {}
@@ -484,7 +486,7 @@ local function validateCreatedNameReferences(context, report, label, parameterNa
 
 	for actionID, action in pairs(context.Actions) do
 		for _, name in ipairs(namesOf(parametersOf(action))) do
-			if action.type == creatingActionType then
+			if creatingActionTypes[action.type] then
 				createdNames[name] = true
 			elseif referencingActionTypes[action.type] then
 				recordSource(referencedNames, name, "action " .. actionID)
@@ -764,16 +766,19 @@ local function validate(context, report)
 		"Countdown",
 		"countdownID",
 		Types.CountdownID,
-		actionTypes.AddCountdown
+		{ [actionTypes.AddCountdown] = true }
 	)
-	validateCreatedNameReferences(context, report, "Squad name", "squadName", Types.SquadName, actionTypes.DefineSquad)
+	validateCreatedNameReferences(context, report, "Squad name", "squadName", Types.SquadName, {
+		[actionTypes.DefineSquad] = true,
+		[actionTypes.AssembleSquad] = true,
+	})
 	validateCreatedNameReferences(
 		context,
 		report,
 		"Region name",
 		"regionName",
 		Types.RegionName,
-		actionTypes.DefineAiRegion
+		{ [actionTypes.DefineAiRegion] = true }
 	)
 	validateCreatedNameReferences(
 		context,
@@ -781,7 +786,7 @@ local function validate(context, report)
 		"Base plan name",
 		"basePlanName",
 		Types.BasePlanName,
-		actionTypes.AddToBasePlan
+		{ [actionTypes.AddToBasePlan] = true }
 	)
 	validateCutsceneIDReferences(context, report)
 	validateVariableReferences(context, report)

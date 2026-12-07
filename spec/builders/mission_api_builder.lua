@@ -43,7 +43,7 @@ end, math.huge)
 ---@field ActionDefinitions table
 ---@field ConditionDefinitions table
 ---@field Modules table
----@field ActivateTrigger fun(trigger: table): boolean
+---@field ActivateTrigger fun(trigger: table)
 ---@field calls MissionApiMockCalls
 ---@field clearCalls fun()
 
@@ -507,10 +507,12 @@ function MB:Build(installed)
 		ActionDefinitions = self.actionDefinitions,
 		ConditionDefinitions = self.conditionDefinitions,
 		Modules = modules,
+		-- Activates when the batch ends, as the triggers gadget's ActivateTrigger does.
 		ActivateTrigger = function(trigger)
-			activateTriggerCalls[#activateTriggerCalls + 1] =
-				{ trigger = trigger, stageID = GG["MissionAPI"].CurrentStageID }
-			return true
+			GG["MissionAPI"].Modules.Batch.Defer(function()
+				activateTriggerCalls[#activateTriggerCalls + 1] =
+					{ trigger = trigger, stageID = GG["MissionAPI"].CurrentStageID }
+			end)
 		end,
 		--- Recorded module calls, keyed by the stub they came from:
 		--- `calls.playSound` records `Modules.Sounds.PlaySound`.

@@ -9,15 +9,20 @@ local actionTypes  = GG['MissionAPI'].ActionDefinitions.Types
 local outpost = { x = 1000, z = 1000, radius = 300 }
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'killGuardsCountdown', 'killTowerCountdown' },
+	},
+
 	killGuards = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 5 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'killGuards' },
 		actions = { 'killGuards' },
 	},
 
 	killTower = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 10 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'killTower' },
 		actions = { 'killTower' },
 	},
 
@@ -52,6 +57,16 @@ local triggers = {
 }
 
 local actions = {
+	killGuardsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'killGuards', seconds = 5, displayed = false },
+	},
+
+	killTowerCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'killTower', seconds = 10, displayed = false },
+	},
+
 	killGuards = {
 		type = actionTypes.DestroyUnits,
 		parameters = { unitName = 'guards' },

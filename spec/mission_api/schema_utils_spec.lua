@@ -32,7 +32,7 @@ describe("mission_api.schema_utils", function()
 		it("does not include condition types that lack a UnitName parameter", function()
 			local result =
 				schemaUtils.GetTypesWithParameterType(conditionDefinitions.Parameters, parameterTypes.Types.UnitName)
-			assert.is_nil(result[conditionTypes.TimeElapsed])
+			assert.is_nil(result[conditionTypes.CountdownFinished])
 			assert.is_nil(result[conditionTypes.ResourceStored])
 		end)
 
@@ -66,7 +66,7 @@ describe("mission_api.schema_utils", function()
 			local result =
 				schemaUtils.GetParameterNamesWithType(conditionDefinitions.Parameters, parameterTypes.Types.UnitName)
 
-			assert.is_nil(result[conditionTypes.TimeElapsed])
+			assert.is_nil(result[conditionTypes.CountdownFinished])
 		end)
 
 		it("returns an empty table when no types have the given parameter type", function()

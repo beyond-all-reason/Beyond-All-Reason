@@ -319,6 +319,8 @@ local buttonSets = { headerButtons, footerButtons }
 
 -- Panel state in one table, with the functions only this state needs hanging off it.
 local state = {
+	-- a page of the settings window (view.setDocked): no title, the search field in its place
+	docked = false,
 	headerH = 0,
 	footerH = 0,
 	layoutPending = false,
@@ -521,7 +523,8 @@ local function layoutHeader()
 
 	model.presetDropdown:setRect(pickerX1, rowBottom, pickerX1 + presetW, rowTop, btnFs)
 	-- Twice the gap on this side, so the caption reads as the picker's and not the field's.
-	model.searchBox:setRect(listX1, rowBottom, metrics.presetLabelX - gap * 2, rowTop, btnFs)
+	local searchX1 = state.docked and area.x1 or listX1
+	model.searchBox:setRect(searchX1, rowBottom, metrics.presetLabelX - gap * 2, rowTop, btnFs)
 
 	local fTop = area.y1 + state.footerH - floor(4 * scale)
 	local fBottom = area.y1 + floor(4 * scale)
@@ -803,6 +806,11 @@ end
 -- the widget goes away. Optional: with no owner the rects are simply always allowed.
 function view.setOwner(w)
 	shade.owner = w
+end
+
+-- As a page of the settings window its entry there names it: set before setArea.
+function view.setDocked(docked)
+	state.docked = docked and true or false
 end
 
 -- Which page the body shows: "keyboard" for the overview, anything else for the list. The
@@ -1248,7 +1256,9 @@ local function drawSidebar(hoverIdx)
 		look.sidebarFill,
 		look.sidebarFillTop
 	)
-	queueText(colorText .. L.title, area.x1 + metrics.sidePad, area.y2 - metrics.titleY, metrics.titleFs, "ov")
+	if not state.docked then
+		queueText(colorText .. L.title, area.x1 + metrics.sidePad, area.y2 - metrics.titleY, metrics.titleFs, "ov")
+	end
 
 	local ax1, ay1, ax2, ay2 = state.addBindRect()
 	drawButtonFace({ ax1, ay1, ax2, ay2 }, hover.btn == "addBind" and confirmFillHover or confirmFill)
@@ -2187,7 +2197,9 @@ end
 -- The keyboard page's body: the panel title where the list page puts it, then the keyboard.
 function state.drawKeyboardPage(hoverIdx)
 	model.ensureKeyboard()
-	queueText(colorText .. L.title, area.x1 + metrics.sidePad, area.y2 - metrics.titleY, metrics.titleFs, "ov")
+	if not state.docked then
+		queueText(colorText .. L.title, area.x1 + metrics.sidePad, area.y2 - metrics.titleY, metrics.titleFs, "ov")
+	end
 	KeyboardView.draw(model.keyboard, hoverIdx)
 end
 
@@ -2695,7 +2707,8 @@ end
 
 -- Routes a click to whichever layer is on top: modal, dropdown, sidebar, then the list.
 function view.mousePress(x, y, button)
-	if not isInRect(x, y, area.x1, area.y1, area.x2, area.y2) then
+	-- (docked, the host also hands over presses on the rest of its window while a modal or a picker is up)
+	if not state.docked and not isInRect(x, y, area.x1, area.y1, area.x2, area.y2) then
 		return false
 	end
 

@@ -11,80 +11,133 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnCountdown', 'saveAndLockCountdown', 'flyInCountdown', 'orbitCountdown', 'followCountdown',
+			'shakeCountdown', 'restoreCountdown', 'releaseCountdown', 'unlockCountdown',
+		},
+	},
+
 	spawn = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawn',
 		},
 		actions = { 'spawnUnits', 'raidersMove', 'messageIntro' },
 	},
 
 	saveAndLock = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'saveAndLock',
 		},
 		actions = { 'saveCamera', 'lockInput' },
 	},
 
 	flyIn = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'flyIn',
 		},
 		actions = { 'messageFlyIn', 'flyIn' },
 	},
 
 	orbit = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 15,
+			countdownID = 'orbit',
 		},
 		actions = { 'messageOrbit', 'orbitHero' },
 	},
 
 	follow = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 25,
+			countdownID = 'follow',
 		},
 		actions = { 'messageFollow', 'followRaiders' },
 	},
 
 	shake = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 30,
+			countdownID = 'shake',
 		},
 		actions = { 'messageShake', 'shake', 'nuke' },
 	},
 
 	restore = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 36,
+			countdownID = 'restore',
 		},
 		actions = { 'messageRestore', 'restoreCamera' },
 	},
 
 	release = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 45,
+			countdownID = 'release',
 		},
 		actions = { 'messageRelease', 'releaseSequence' },
 	},
 
 	unlock = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 52,
+			countdownID = 'unlock',
 		},
 		actions = { 'unlockInput', 'messageDone' },
 	},
 }
 
 local actions = {
+
+	spawnCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawn', seconds = 1, displayed = false },
+	},
+
+	saveAndLockCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'saveAndLock', seconds = 2, displayed = false },
+	},
+
+	flyInCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'flyIn', seconds = 3, displayed = false },
+	},
+
+	orbitCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orbit', seconds = 15, displayed = false },
+	},
+
+	followCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'follow', seconds = 25, displayed = false },
+	},
+
+	shakeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'shake', seconds = 30, displayed = false },
+	},
+
+	restoreCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'restore', seconds = 36, displayed = false },
+	},
+
+	releaseCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'release', seconds = 45, displayed = false },
+	},
+
+	unlockCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'unlock', seconds = 52, displayed = false },
+	},
 
 	spawnUnits = {
 		type = actionTypes.SpawnUnits,

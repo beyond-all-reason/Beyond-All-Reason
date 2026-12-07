@@ -202,10 +202,7 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.RegionName] = validateString
 	parameterValidators[Types.BuildAreaName] = validateString
 	parameterValidators[Types.BasePlanName] = validateString
-	-- IDs starting with __ are the Mission API's own (TimeElapsed's countdowns).
-	parameterValidators[Types.CountdownID] = getLookupValidator(validateString, "countdownID", function(countdownID)
-		return countdownID:sub(1, 2) ~= "__"
-	end)
+	parameterValidators[Types.CountdownID] = validateString
 	parameterValidators[Types.CutsceneID] = validateString
 	-- TODO: A cutscene-type script has no definition yet.
 	parameterValidators[Types.CutsceneScriptID] = validateString

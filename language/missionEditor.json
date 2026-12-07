@@ -2579,16 +2579,6 @@
 					}
 				}
 			},
-			"TimeElapsed": {
-				"name": "",
-				"description": "",
-				"parameters": {
-					"seconds": {
-						"name": "",
-						"description": ""
-					}
-				}
-			},
 			"TotalUnitsBuilt": {
 				"name": "",
 				"description": "",
