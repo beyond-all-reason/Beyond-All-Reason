@@ -1590,6 +1590,8 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 		-- seen for a widget that ends up not being loaded: whInfo belongs to the instance, and
 		-- a widget that is off has no instance.
 		knownInfo.enabled = widget.whInfo.enabled
+		-- Its GetInfo layer, for the same reason (the widget selector orders by it).
+		knownInfo.layer = widget.whInfo.layer
 		-- What it takes the place of (GetInfo `replaces`), for the widgets it switches off.
 		knownInfo.replaces = widget.whInfo.replaces
 		-- And whether it draws through RmlUi, which nothing else records. Read out of the
