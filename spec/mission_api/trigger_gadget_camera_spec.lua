@@ -53,12 +53,15 @@ local function loadMission()
 	})
 
 	GG["MissionAPI"] = { Difficulty = 0, Objectives = {}, trackedUnitNames = {} }
+
+	camera = MissionSpecEnv.include(env, "luarules/mission_api/camera.lua")
+
 	local modules = MissionSpecEnv.registerModules(env)
 	modules.AreaTracking = { TrackUnitsInArea = function() end }
 	modules.Stages = { GetCurrentStageID = function() end }
 	modules.Tracking = {}
-	camera = MissionSpecEnv.include(env, "luarules/mission_api/camera.lua")
 	modules.Camera = camera
+	modules.Cutscenes = { CutsceneChanged = function() end }
 
 	local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
 	local definitions = conditionsLoader.LoadConditionDefinitions()

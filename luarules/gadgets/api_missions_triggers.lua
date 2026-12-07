@@ -329,7 +329,6 @@ local function markDetectionDirty(unitID)
 	end
 end
 
-
 local function onCameraControlChanged(started)
 	dispatchConditionCallin("CameraControlChanged", started)
 end
@@ -831,7 +830,7 @@ function gadget:Initialize()
 
 	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
 
-  camera.CameraControlChanged(onCameraControlChanged)
+	camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
 	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
 
