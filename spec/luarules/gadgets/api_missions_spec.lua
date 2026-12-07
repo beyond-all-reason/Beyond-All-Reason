@@ -137,6 +137,49 @@ local function loadGadget(options, world)
 			end,
 			-- The gadget marks the game as a mission when it loads one.
 			SetGameRulesParam = function() end,
+			-- Teams and their units, for the storage the loadout's units carry: world.teams[teamID] =
+			-- { metal = storage, energy = storage, units = { [unitID] = { def = unitDefID, building = bool } } }
+			GetTeamList = function()
+				local list = {}
+				for teamID in pairs(world.teams or {}) do
+					list[#list + 1] = teamID
+				end
+				table.sort(list)
+				return list
+			end,
+			GetTeamUnits = function(teamID)
+				local list = {}
+				for unitID in pairs(world.teams[teamID].units) do
+					list[#list + 1] = unitID
+				end
+				table.sort(list)
+				return list
+			end,
+			GetUnitIsBeingBuilt = function(unitID)
+				for _, team in pairs(world.teams) do
+					if team.units[unitID] then
+						return team.units[unitID].building == true
+					end
+				end
+			end,
+			GetUnitDefID = function(unitID)
+				for _, team in pairs(world.teams) do
+					if team.units[unitID] then
+						return team.units[unitID].def
+					end
+				end
+			end,
+			GetTeamResources = function(teamID, resource)
+				return 0, world.teams[teamID][resource]
+			end,
+			SetTeamResource = function(teamID, key, value)
+				world.teams[teamID][key == "ms" and "metal" or "energy"] = value
+			end,
+		},
+		UnitDefs = {
+			{ metalStorage = 0, energyStorage = 0 },
+			{ metalStorage = 500, energyStorage = 9000 },
+			{ metalStorage = 3000, energyStorage = 0 },
 		},
 	}, { __index = _G })
 
@@ -179,7 +222,7 @@ describe("api_missions load guard", function()
 	local world
 
 	local function start(options)
-		world = { logged = {}, echoed = {} }
+		world = { logged = {}, echoed = {}, teams = options and options.teams }
 		---@type table
 		local gadget, env = loadGadget(options or {}, world)
 		gadget:Initialize()
@@ -213,6 +256,29 @@ describe("api_missions load guard", function()
 		assert.is_true(world.spawned)
 		assert.is_nil(world.gameOver)
 		assert.is_nil(world.removed)
+	end)
+
+	it("adds the storage of the loadout's finished units to their team, once", function()
+		local env = start({
+			teams = {
+				[0] = { metal = 1000, energy = 1000, units = { [1] = { def = 1 } } },
+				[1] = {
+					metal = 1000,
+					energy = 1000,
+					units = {
+						[2] = { def = 2 },
+						[3] = { def = 2 },
+						[4] = { def = 3 },
+						[5] = { def = 3, building = true },
+					},
+				},
+			},
+		})
+		local gadget = env.gadget ---@type table
+		gadget:GameFrame(2)
+
+		assert.are.same({ 1000, 1000 }, { world.teams[0].metal, world.teams[0].energy })
+		assert.are.same({ 5000, 19000 }, { world.teams[1].metal, world.teams[1].energy })
 	end)
 
 	it("blames the mission file when it raises while loading", function()

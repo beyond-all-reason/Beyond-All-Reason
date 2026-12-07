@@ -235,12 +235,40 @@ function gadget:GamePreload()
 	end)
 end
 
+-- The loadout stands before the game starts, and the start resets each team's storage. Its units'
+-- storage is added back: without it the storage goes negative as they die, and a team below
+-- zero energy cannot fire.
+local function restoreLoadoutStorage()
+	for _, teamID in ipairs(Spring.GetTeamList() or {}) do
+		---@type number, number
+		local metal, energy = 0, 0
+		for _, unitID in ipairs(Spring.GetTeamUnits(teamID) or {}) do
+			---@type table?
+			local unitDef = UnitDefs[Spring.GetUnitDefID(unitID)]
+			if unitDef and not Spring.GetUnitIsBeingBuilt(unitID) then
+				metal = metal + (unitDef.metalStorage or 0)
+				energy = energy + (unitDef.energyStorage or 0)
+			end
+		end
+		if metal > 0 or energy > 0 then
+			local _, metalStorage = Spring.GetTeamResources(teamID, "metal")
+			local _, energyStorage = Spring.GetTeamResources(teamID, "energy")
+			Spring.SetTeamResource(teamID, "ms", metalStorage + metal)
+			Spring.SetTeamResource(teamID, "es", energyStorage + energy)
+		end
+	end
+end
+
 function gadget:GameFrame(frameNumber)
 	if not missionLoaded then
 		Spring.GameOver({}) -- This logs 2 lines and UI shows only 2 lines, so we Echo missionLoadError after this
 		Spring.Echo(missionLoadError)
 		gadgetHandler:RemoveGadget()
 		return
+	end
+
+	if frameNumber == 1 then
+		restoreLoadoutStorage()
 	end
 
 	GG["MissionAPI"].Modules.Sounds.ProcessSoundQueue(frameNumber)
