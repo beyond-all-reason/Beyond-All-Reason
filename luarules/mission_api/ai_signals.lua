@@ -61,9 +61,11 @@ local function readSignal(message, playerID)
 	end
 
 	local reader = readersBySignal[signal]
-	if not reader and not unknownSignals[signal] then
-		unknownSignals[signal] = true
-		Spring.Log("ai_signals.lua", LOG.WARNING, "[Mission API] Unknown campaign AI signal: " .. signal)
+	if not reader then
+		if not unknownSignals[signal] then
+			unknownSignals[signal] = true
+			Spring.Log("ai_signals.lua", LOG.WARNING, "[Mission API] Unknown campaign AI signal: " .. signal)
+		end
 		return
 	end
 
