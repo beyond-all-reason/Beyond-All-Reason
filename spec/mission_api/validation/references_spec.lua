@@ -514,6 +514,32 @@ describe("mission_api.validation.references", function()
 				:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })))
 		end)
 
+		it("passes a squad that AssembleSquad creates from named units", function()
+			V.assertValid(V.validate(V.mission()
+				:WithTrigger("start", {
+					type = V.conditionTypes.MissionStarted,
+					actions = { "assembleGuards" },
+				})
+				:WithTrigger("guardsReady", {
+					type = V.conditionTypes.SquadAssembled,
+					parameters = { squadName = "guards" },
+					actions = { "ok" },
+				})
+				:WithAction("assembleGuards", {
+					type = V.actionTypes.AssembleSquad,
+					parameters = { squadName = "guards", teamName = "player", unitName = "guardBots" },
+				})
+				:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })
+				:WithUnitLoadout({
+					{
+						unitDefName = "armwar",
+						position = { x = 0, z = 0 },
+						teamName = "player",
+						unitName = "guardBots",
+					},
+				})))
+		end)
+
 		it("warns about a squad a trigger refers to, but no action defines", function()
 			local result = V.validate(V.mission()
 				:WithTrigger("watchGhost", {

@@ -53,7 +53,7 @@ local env = MissionSpecEnv.new({
 			return 0
 		end,
 		GetHeadingFromFacing = function(facing)
-			return facing * 16384
+			return ({ [0] = 0, [1] = 16384, [2] = 32767, [3] = -16384 })[facing]
 		end,
 		GetUnitIsBeingBuilt = function()
 			return false
@@ -101,6 +101,8 @@ describe("api_missions_triggers loadout names", function()
 			:WithTrigger("oneOutpost", unitsOwned("outpost", 1))
 			:WithTrigger("twoOutposts", unitsOwned("outpost", 2))
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 			:Install(env)
 
 		---@diagnostic disable -- return_overload doesn't work here, emmylua has no idea what our lua builtins are
@@ -166,6 +168,12 @@ describe("api_missions_triggers interface events", function()
 			})
 			:WithActionDefinitions({ Functions = {}, Parameters = {} })
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", {
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+				ReadCameraActionEnded = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 		for triggerID, trigger in pairs(triggers) do
 			builder:WithTrigger(triggerID, trigger)
 		end
@@ -275,6 +283,8 @@ describe("api_missions_triggers area tracking", function()
 			})
 			:WithActionDefinitions({ Functions = {}, Parameters = {} })
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 			:WithModule("AreaTracking", {
 				TrackUnitsInArea = function(area, teamName, key, onUnitsEntered)
 					onUnitsEnteredByArea[area] = function(unitIDs)
@@ -406,8 +416,10 @@ describe("api_missions_triggers event system", function()
 					Fail = {},
 				},
 			})
-			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Batch", batch)
+			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 		for triggerID, rawTrigger in pairs(rawTriggers) do
 			builder:WithTrigger(triggerID, rawTrigger)
 		end
