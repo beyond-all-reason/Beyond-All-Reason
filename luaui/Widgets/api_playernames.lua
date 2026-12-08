@@ -36,16 +36,19 @@ local reconnected = false -- flag to track if this is a reconnection/reload
 
 local spGetPlayerInfo = Spring.GetPlayerInfo
 local myPlayerID = Spring.GetLocalPlayerID()
-local myAccountID
+local myPlayerInfo = select(11, spGetPlayerInfo(myPlayerID))
+local myAccountID = myPlayerInfo and tonumber(myPlayerInfo.accountid)
 
-local function clearOwnHistory()
-	myPlayerID = Spring.GetLocalPlayerID()
-	local _, _, _, _, _, _, _, _, _, _, playerInfo = spGetPlayerInfo(myPlayerID)
-	myAccountID = playerInfo and tonumber(playerInfo.accountid)
-	currentNames[myPlayerID] = nil
-	if myAccountID then
-		history[myAccountID] = nil
-		currentAccounts[myAccountID] = nil
+local function clearAccountHistory(accountID)
+	if accountID then
+		history[accountID] = nil
+		currentAccounts[accountID] = nil
+		for playerID in pairs(currentNames) do
+			local _, _, _, _, _, _, _, _, _, _, playerInfo = spGetPlayerInfo(playerID)
+			if playerInfo and tonumber(playerInfo.accountid) == accountID then
+				currentNames[playerID] = nil
+			end
+		end
 	end
 end
 
@@ -373,7 +376,7 @@ local function setaliasCmd(_, _, params)
 end
 
 function widget:Initialize()
-	clearOwnHistory()
+	clearAccountHistory(myAccountID)
 	local playerList = Spring.GetPlayerList()
 	for _, playerID in ipairs(playerList) do
 		local _, _, _, _, _, _, _, _, _, _, playerInfo = spGetPlayerInfo(playerID)
@@ -419,7 +422,7 @@ function widget:GameStart()
 end
 
 function widget:GetConfigData()
-	clearOwnHistory()
+	clearAccountHistory(myAccountID)
 	return {
 		gameID = Game.gameID and Game.gameID or Spring.GetGameRulesParam("GameID"),
 		applyFirstEncounteredName = applyFirstEncounteredName,
@@ -440,5 +443,5 @@ function widget:SetConfigData(data)
 	if data.applyFirstEncounteredName ~= nil then
 		applyFirstEncounteredName = data.applyFirstEncounteredName
 	end
-	clearOwnHistory()
+	clearAccountHistory(myAccountID)
 end
