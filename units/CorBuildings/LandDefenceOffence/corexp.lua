@@ -25,7 +25,7 @@ return {
 		metalstorage = 75,
 		nochasecategory = "MOBILE",
 		objectname = "Units/COREXP.s3o",
-		onoffable = false,
+		onoffable = true,
 		script = "Units/COREXP.cob",
 		seismicsignature = 0,
 		selfdestructas = "mediumBuildingExplosionGenericSelfd",
