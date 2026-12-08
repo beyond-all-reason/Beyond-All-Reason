@@ -117,6 +117,7 @@ local soundButton = "LuaUI/Sounds/buildbar_waypoint.wav"
 
 local uiOpacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 local uiScale = Spring.GetConfigFloat("ui_scale", 1)
+local HudLayout = require("luaui/Include/hud_layout")
 
 ---@alias OrderMenuRect [number, number, number, number]
 
@@ -812,6 +813,9 @@ function widget:ViewResize()
 			posX = 0
 		end
 	end
+	if HudLayout.isAlternative() then
+		posX = HudLayout.mirroredLeft(1, posX, width)
+	end
 
 	backgroundRect = { posX * vsx, (posY - height) * vsy, (posX + width) * vsx, posY * vsy }
 	local activeBgpadding = math_floor((backgroundPadding * 1.4) + 0.5)
@@ -850,6 +854,12 @@ function widget:ViewResize()
 	-- Reset fingerprint so the next refresh always re-renders into the new texture
 	prevCmdCount = -1
 	tracy.ZoneEnd()
+end
+
+function widget:SettingChanged(key)
+	if key == HudLayout.CONFIG_KEY then
+		widget:ViewResize()
+	end
 end
 
 local function reloadBindings()

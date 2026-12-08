@@ -20,6 +20,8 @@ local mathMax = math.max
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetSpectatingState = Spring.GetSpectatingState
 
+local HudLayout = require("luaui/Include/hud_layout")
+
 local alwaysShow = true -- always show AT LEAST the label
 local alwaysShowLabel = true -- always show the label regardless
 local showWhenSpec = false
@@ -76,7 +78,7 @@ local doUpdate = true
 
 local groupButtons = {}
 
-local font, font2, buildmenuBottomPosition, dlist, dlistGuishader, ordermenuPosY
+local font, font2, buildmenuBottomPosition, dlist, dlistGuishader, ordermenuPosX, ordermenuPosY
 ---@type ScreenRect?
 local backgroundRect
 local guishaderWasActive = false
@@ -108,7 +110,11 @@ function widget:ViewResize()
 	if WG.ordermenu then
 		omPosX, omPosY, omWidth, omHeight = WG.ordermenu.getPosition()
 	end
+	ordermenuPosX = omPosX
 	ordermenuPosY = omPosY
+	if WG.ordermenu and HudLayout.isAlternative() then
+		omPosX = HudLayout.mirroredLeft(1, omPosX, omWidth)
+	end
 
 	if buildmenuBottomPosition then
 		posY = omHeight + (widgetSpaceMargin / vsy)
@@ -163,10 +169,17 @@ function widget:Initialize()
 	---@return number right
 	---@return number top
 	WG.unitgroups.getPosition = function()
-		return posX,
+		return HudLayout.isAlternative() and backgroundRect and backgroundRect[1] / vsx or posX,
 			backgroundRect and backgroundRect[2] or posY,
 			backgroundRect and backgroundRect[3] or posX,
 			backgroundRect and backgroundRect[4] or posY + usedHeight
+	end
+end
+
+function widget:SettingChanged(key)
+	if key == HudLayout.CONFIG_KEY then
+		widget:ViewResize()
+		doUpdate = true
 	end
 end
 
@@ -276,9 +289,9 @@ local function drawContent()
 
 	if numGroups == 0 or alwaysShowLabel then
 		local groupRect = {
-			floor(posX * vsx),
-			floor(posY * vsy),
-			floor(posX * vsx) + usedWidth - (groupWidth * numGroups),
+			backgroundRect[1],
+			backgroundRect[2],
+			backgroundRect[3] - (groupWidth * numGroups),
 			floor(posY * vsy) + usedHeight,
 		}
 		local fontSize = height * vsy * 0.25
@@ -582,6 +595,10 @@ local function updateList()
 			startOffsetX = groupWidth
 		end
 		usedWidth = (groupWidth * mult) + backgroundPadding + backgroundPadding + startOffsetX
+		local left = floor(posX * vsx)
+		if HudLayout.isAlternative() then
+			left = HudLayout.mirroredLeft(vsx, left, usedWidth)
+		end
 		if usedWidth > uiTexWidth then
 			uiTexWidth = usedWidth
 			if uiTex then
@@ -590,15 +607,23 @@ local function updateList()
 			end
 		end
 
+		local prevBackgroundX1 = backgroundRect and backgroundRect[1] or 0
 		local prevBackgroundX2 = backgroundRect and backgroundRect[3] or 0
 		local prevBackgroundY1 = backgroundRect and backgroundRect[2] or 0
 		backgroundRect = {
-			floor(posX * vsx),
+			left,
 			floor(posY * vsy),
-			floor(posX * vsx) + usedWidth,
+			left + usedWidth,
 			floor(posY * vsy) + usedHeight,
 		}
-		if backgroundRect and (backgroundRect[3] ~= prevBackgroundX2 or backgroundRect[2] ~= prevBackgroundY1) then
+		if
+			backgroundRect
+			and (
+				backgroundRect[1] ~= prevBackgroundX1
+				or backgroundRect[3] ~= prevBackgroundX2
+				or backgroundRect[2] ~= prevBackgroundY1
+			)
+		then
 			if uiBgTex then
 				gl.DeleteTexture(uiBgTex)
 				uiBgTex = nil
@@ -809,9 +834,10 @@ function widget:Update(dt)
 			end
 		end
 		if WG.ordermenu then
+			local prevOrdermenuPosX = ordermenuPosX
 			local prevOrdermenuPosY = ordermenuPosY
-			ordermenuPosY = select(2, WG.ordermenu.getPosition())
-			if ordermenuPosY ~= prevOrdermenuPosY then
+			ordermenuPosX, ordermenuPosY = WG.ordermenu.getPosition()
+			if ordermenuPosX ~= prevOrdermenuPosX or ordermenuPosY ~= prevOrdermenuPosY then
 				widget:ViewResize()
 				doUpdate = true
 			end

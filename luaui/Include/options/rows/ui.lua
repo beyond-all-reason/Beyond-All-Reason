@@ -201,6 +201,25 @@ return function(model)
 			type = "bool",
 			value = GetWidgetToggleValue("GUI Shader"),
 		},
+		{
+			id = "hudlayout",
+			group = "ui",
+			category = types.basic,
+			prefix = BAR.I18N("ui.settings.option.interface"),
+			name = BAR.I18N("ui.settings.option.hudlayout"),
+			type = "select",
+			options = {
+				BAR.I18N("ui.settings.option.hudlayout_classic"),
+				BAR.I18N("ui.settings.option.hudlayout_alternative"),
+			},
+			value = require("luaui/Include/hud_layout").isAlternative() and 2 or 1,
+			description = BAR.I18N("ui.settings.option.hudlayout_descr"),
+			onchange = function(option, value)
+				local layout = require("luaui/Include/hud_layout")
+				Spring.SetConfigInt(layout.CONFIG_KEY, value == 2 and layout.ALTERNATIVE or layout.CLASSIC)
+				Spring.ForceLayoutUpdate()
+			end,
+		},
 
 		{
 			id = "minimap_maxheight",

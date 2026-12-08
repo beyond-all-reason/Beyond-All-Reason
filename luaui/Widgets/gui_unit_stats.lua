@@ -1,5 +1,9 @@
 local widget = widget ---@type Widget
 
+widget._alternativeHud = {
+	layout = require("luaui/Include/hud_layout"),
+}
+
 function widget:GetInfo()
 	return {
 		name = "Unit Stats",
@@ -189,8 +193,10 @@ local COMPUTE_INTERVAL = 6
 local panelTex = nil
 local panelTexW, panelTexH = 0, 0
 local panelOffsets = { 0, 0, 0, 0 } -- left, bottom, right, top offsets from screenX/screenY
+local titlePanelOffsets = { 0, 0, 0, 0 }
+local statsPanelOffsets = { 0, 0, 0, 0 }
 local PANEL_REF_X, PANEL_REF_Y = 1000, 2000
-local cachedGuishaderX, cachedGuishaderY = nil, nil
+local cachedGuishaderX, cachedGuishaderY, cachedGuishaderScale = nil, nil, nil
 
 local spec = spGetSpectatingState()
 
@@ -290,6 +296,14 @@ local function renderPanelToTexture(uDefID, uID)
 	panelOffsets[2] = panelBottom - refY
 	panelOffsets[3] = panelRight - refX
 	panelOffsets[4] = panelTop - refY
+	titlePanelOffsets[1] = tLeft - refX
+	titlePanelOffsets[2] = tBottom - refY
+	titlePanelOffsets[3] = tRight - refX
+	titlePanelOffsets[4] = tTop - refY
+	statsPanelOffsets[1] = sLeft - refX
+	statsPanelOffsets[2] = sBottom - refY
+	statsPanelOffsets[3] = sRight - refX
+	statsPanelOffsets[4] = sTop - refY
 
 	-- Create/resize texture
 	if panelTex and (w ~= panelTexW or h ~= panelTexH) then
@@ -362,6 +376,7 @@ local function renderPanelToTexture(uDefID, uID)
 	-- Reset guishader position so it gets updated
 	cachedGuishaderX = nil
 	cachedGuishaderY = nil
+	cachedGuishaderScale = nil
 end
 
 local function GetTeamColorCode(teamID)
@@ -414,6 +429,9 @@ function RemoveGuishader()
 		gl.DeleteList(dlistGuishaderStats)
 		dlistGuishaderStats = nil
 	end
+	cachedGuishaderX = nil
+	cachedGuishaderY = nil
+	cachedGuishaderScale = nil
 end
 
 local function invalidateContent()
@@ -421,6 +439,7 @@ local function invalidateContent()
 	cachedUnitID = nil
 	cachedGuishaderX = nil
 	cachedGuishaderY = nil
+	cachedGuishaderScale = nil
 	if textDlist then
 		gl.DeleteList(textDlist)
 		textDlist = nil
@@ -1212,61 +1231,105 @@ local function drawStats(uDefID, uID)
 
 	-- === Rendering (every frame) ===
 
-	-- Screen position
-	local screenX = mx + xOffset
-	local screenY = my + yOffset
-
-	-- Screen-bound correction (bottom)
-	local bottomEdge = screenY + panelOffsets[2]
-	if bottomEdge < 0 then
-		screenY = screenY - bottomEdge
+	local screenX, screenY = mx + xOffset, my + yOffset
+	local displayScale = 1
+	if widget._alternativeHud.layout.isAlternative() and WG.buildmenu and WG.buildmenu.getRect then
+		local _, _, buildRight, buildTop = WG.buildmenu.getRect()
+		if buildRight and buildTop and panelTexW > 0 and panelTexH > 0 then
+			local fittedScale = widget._alternativeHud.layout.fitScale(
+				panelTexW,
+				panelTexH,
+				math.min(buildRight, vsx),
+				vsy - buildTop - bgpadding
+			)
+			if fittedScale > 0 then
+				displayScale = fittedScale
+				screenX = buildRight - (panelOffsets[3] * displayScale)
+				screenY = buildTop + bgpadding - (panelOffsets[2] * displayScale)
+			end
+		end
 	end
-	-- Screen-bound correction (right)
-	if screenX + panelOffsets[3] > vsx then
-		screenX = vsx - panelOffsets[3]
+
+	-- Keep the complete panel in view, including when its alternative-layout scale changes.
+	local panelLeft = screenX + (panelOffsets[1] * displayScale)
+	local panelRight = screenX + (panelOffsets[3] * displayScale)
+	if panelRight > vsx then
+		screenX = screenX - (panelRight - vsx)
+	end
+	panelLeft = screenX + (panelOffsets[1] * displayScale)
+	if panelLeft < 0 then
+		screenX = screenX - panelLeft
+	end
+	local panelBottom = screenY + (panelOffsets[2] * displayScale)
+	if panelBottom < 0 then
+		screenY = screenY - panelBottom
+	end
+	local panelTop = screenY + (panelOffsets[4] * displayScale)
+	if panelTop > vsy then
+		screenY = screenY - (panelTop - vsy)
 	end
 
 	-- Blit cached panel texture
 	gl.R2tHelper.BlendTexRect(
 		panelTex,
-		screenX + panelOffsets[1],
-		screenY + panelOffsets[2],
-		screenX + panelOffsets[3],
-		screenY + panelOffsets[4],
+		screenX + (panelOffsets[1] * displayScale),
+		screenY + (panelOffsets[2] * displayScale),
+		screenX + (panelOffsets[3] * displayScale),
+		screenY + (panelOffsets[4] * displayScale),
 		true
 	)
 
 	-- Update guishader only when position changed
 	if WG.guishader then
-		if cachedGuishaderX ~= screenX or cachedGuishaderY ~= screenY then
+		if cachedGuishaderX ~= screenX or cachedGuishaderY ~= screenY or cachedGuishaderScale ~= displayScale then
 			guishaderEnabled = true
 			cachedGuishaderX = screenX
 			cachedGuishaderY = screenY
+			cachedGuishaderScale = displayScale
 
-			local titleFontSize = cachedTitleFontSize
-			local tLeft = floor(screenX - bgpadding)
-			local tBottom = ceil(screenY - bgpadding)
-			local tRight = floor(screenX + cachedTitleTextWidth + (titleFontSize * 3.5))
-			local tTop = floor(screenY + (titleFontSize * 1.8) + bgpadding)
+			local tLeft = floor(screenX + (titlePanelOffsets[1] * displayScale))
+			local tBottom = ceil(screenY + (titlePanelOffsets[2] * displayScale))
+			local tRight = floor(screenX + (titlePanelOffsets[3] * displayScale))
+			local tTop = floor(screenY + (titlePanelOffsets[4] * displayScale))
 
 			if dlistGuishaderTitle then
 				gl.DeleteList(dlistGuishaderTitle)
 			end
 			dlistGuishaderTitle = gl.CreateList(function()
-				RectRound(tLeft, tBottom, tRight, tTop, elementCorner, 1, 1, 1, 0)
+				RectRound(
+					tLeft,
+					tBottom,
+					tRight,
+					tTop,
+					mathMax(1, mathFloor((elementCorner or 0) * displayScale)),
+					1,
+					1,
+					1,
+					0
+				)
 			end)
 			WG.guishader.InsertScreenDlist(dlistGuishaderTitle, "unit_stats_title")
 
-			local sLeft = floor(screenX - bgpadding)
-			local sBottom = ceil(screenY + cachedContentBottom + (fontSize / 3) + (bgpadding * 0.3))
-			local sRight = ceil(screenX + cachedMaxWidth + bgpadding)
-			local sTop = ceil(screenY - bgpadding)
+			local sLeft = floor(screenX + (statsPanelOffsets[1] * displayScale))
+			local sBottom = ceil(screenY + (statsPanelOffsets[2] * displayScale))
+			local sRight = ceil(screenX + (statsPanelOffsets[3] * displayScale))
+			local sTop = ceil(screenY + (statsPanelOffsets[4] * displayScale))
 
 			if dlistGuishaderStats then
 				gl.DeleteList(dlistGuishaderStats)
 			end
 			dlistGuishaderStats = gl.CreateList(function()
-				RectRound(sLeft, sBottom, sRight, sTop, elementCorner, 0, 1, 1, 1)
+				RectRound(
+					sLeft,
+					sBottom,
+					sRight,
+					sTop,
+					mathMax(1, mathFloor((elementCorner or 0) * displayScale)),
+					0,
+					1,
+					1,
+					1
+				)
 			end)
 			WG.guishader.InsertScreenDlist(dlistGuishaderStats, "unit_stats_data")
 		end

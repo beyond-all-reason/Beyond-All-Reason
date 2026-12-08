@@ -35,7 +35,6 @@ local math_floor = math.floor
 local math_ceil = math.ceil
 local math_max = math.max
 local math_min = math.min
-
 local GL_SRC_ALPHA = GL.SRC_ALPHA
 local GL_ONE_MINUS_SRC_ALPHA = GL.ONE_MINUS_SRC_ALPHA
 local GL_ONE = GL.ONE
@@ -119,6 +118,9 @@ local startDefID
 
 -- Configurable values
 local stickToBottom = false
+widget._alternativeHud = {
+	layout = require("luaui/Include/hud_layout"),
+}
 local alwaysReturn = false
 local autoSelectFirst = true
 local alwaysShow = false
@@ -1591,6 +1593,9 @@ function widget:Initialize()
 	WG.buildmenu.getBottomPosition = function()
 		return stickToBottom
 	end
+	WG.buildmenu.getRect = function()
+		return backgroundRect.x, backgroundRect.y, backgroundRect.xEnd, backgroundRect.yEnd
+	end
 	WG.buildmenu.setBottomPosition = function(value)
 		stickToBottom = value
 		widget:ViewResize()
@@ -1720,6 +1725,12 @@ function widget:ViewResize()
 	bgpadding = WG.FlowUI.elementPadding
 	iconMargin = math.floor((bgpadding * 0.5) + 0.5)
 	elementCorner = WG.FlowUI.elementCorner
+	if WG.ordermenu then
+		local oposX, _, owidth, oheight = WG.ordermenu.getPosition()
+		ordermenuLeft = widget._alternativeHud.layout.isAlternative() and math_floor(vsx - (oposX * vsx) + 0.5)
+			or math_floor((oposX + owidth) * vsx)
+		ordermenuHeight = oheight
+	end
 	RectRound = WG.FlowUI.Draw.RectRound
 	RectRoundProgress = WG.FlowUI.Draw.RectRoundProgress
 	UiUnit = WG.FlowUI.Draw.Unit
@@ -1751,7 +1762,6 @@ function widget:ViewResize()
 	if stickToBottom then
 		local posY = math_floor(0.14 * ui_scale * vsy)
 		local posYEnd = 0
-		local posX = ordermenuLeft + widgetSpaceMargin
 		local height = posY
 		builderButtonSize = math_floor(categoryButtonHeight * 1.75)
 
@@ -1760,6 +1770,11 @@ function widget:ViewResize()
 		cellSize = math_floor((height - bgpadding) / rows)
 
 		local categoryWidth = 10 * categoryFontSize * ui_scale
+		local panelWidth = categoryWidth + (cellSize * columns) + (bgpadding * 2)
+		local classicLeft = ordermenuLeft + widgetSpaceMargin
+		local posX = widget._alternativeHud.layout.isAlternative()
+				and widget._alternativeHud.layout.mirroredLeft(vsx, classicLeft, panelWidth)
+			or classicLeft
 
 		-- assemble rects left to right
 		categoriesRect:set(posX + bgpadding, posYEnd, posX + categoryWidth, posY - bgpadding)
@@ -1771,7 +1786,7 @@ function widget:ViewResize()
 			posY - bgpadding
 		)
 
-		backgroundRect:set(posX, posYEnd, buildpicsRect.xEnd + bgpadding, posY)
+		backgroundRect:set(posX, posYEnd, posX + panelWidth, posY)
 
 		local buttonHeight = categoriesRect:getHeight() / 4
 		backRect:set(
@@ -1802,10 +1817,9 @@ function widget:ViewResize()
 		width = width / (vsx / vsy) * 1.78 -- make smaller for ultrawide screens
 		width = width * ui_scale
 
-		-- 0.14 is the space required to put this above the bottom-left UI element
+		-- 0.14 is the space required to put this above the bottom info panel
 		local posYEnd = math_floor(0.14 * ui_scale * vsy) + widgetSpaceMargin
 		local posY = math_floor(posYEnd + ((0.74 * vsx) * width)) / vsy
-		local posX = 0
 
 		if WG.ordermenu and not WG.ordermenu.getBottomPosition() then
 			local _, oposY, _, oheight = WG.ordermenu.getPosition()
@@ -1814,7 +1828,11 @@ function widget:ViewResize()
 			end
 		end
 
-		local posXEnd = math_floor(width * vsx)
+		local panelWidth = math_floor(width * vsx)
+		local posX = widget._alternativeHud.layout.isAlternative()
+				and widget._alternativeHud.layout.mirroredLeft(vsx, 0, panelWidth)
+			or 0
+		local posXEnd = posX + panelWidth
 
 		-- make pixel aligned
 		width = posXEnd - posX
@@ -1893,6 +1911,12 @@ function widget:ViewResize()
 end
 
 -- PERF: It seems we get i18n resources inside draw functions, we should do that in state instead
+function widget:SettingChanged(key)
+	if key == widget._alternativeHud.layout.CONFIG_KEY then
+		widget:ViewResize()
+	end
+end
+
 function widget:LanguageChanged()
 	backRect.opts.name = BAR.I18N("ui.buildMenu.back")
 	refreshUnitNames()
@@ -1945,7 +1969,8 @@ function widget:Update(dt)
 		local prevOrdermenuHeight = ordermenuHeight
 		if WG.ordermenu then
 			local oposX, _, owidth, oheight = WG.ordermenu.getPosition()
-			ordermenuLeft = math_floor((oposX + owidth) * vsx)
+			ordermenuLeft = widget._alternativeHud.layout.isAlternative() and math_floor(vsx - (oposX * vsx) + 0.5)
+				or math_floor((oposX + owidth) * vsx)
 			ordermenuHeight = oheight
 		end
 		if

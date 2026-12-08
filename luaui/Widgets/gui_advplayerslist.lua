@@ -357,12 +357,12 @@ local lastUsedPipNum = 0
 
 local widgetTop = 0
 local widgetRight = 1
-local widgetHeight = 0
+local widgetHeight = 0 ---@type number
 local prevWidgetHeight = 0
 local widgetWidth = 0
 local prevWidgetWidth = 0
 local widgetPosX = vsx - 200
-local widgetPosY = 0
+local widgetPosY = 0 ---@type number
 local widgetScale = 0
 
 local expandDown = false
@@ -378,11 +378,41 @@ local drawList = {}
 local teamN
 local prevClickTime = osClock()
 
+-- Keep alternative-layout state off chunk locals to stay below Lua's 200-local limit.
+widget._alternativeHud = {
+	layout = require("luaui/Include/hud_layout"),
+	alternative = false --[[@as boolean]],
+	fullDrawList = {},
+	fullDrawListOffset = {},
+	fullWidgetHeight = 0,
+	scrollOffset = 0 --[[@as number]],
+	scrollMax = 0 --[[@as number]],
+	scrollDragging = false --[[@as boolean]],
+	scrollDragOffset = 0 --[[@as number]],
+}
+
 -- Cached font scale factors (only depend on vsy, updated in ViewResize)
 local fontScaleHigh = 1 -- math.clamp(1+((1-(vsy/1200))*0.75), 1, 1.25)
 local fontScaleMed = 1 -- math.clamp(1+((1-(vsy/1200))*0.5), 1, 1.2)
 local fontScaleLow = 1 -- math.clamp(1+((1-(vsy/1200))*0.4), 1, 1.15)
 local fontScaleSpec = 1 -- math.clamp(1+((1-(vsy/1200))*0.66), 1, 1.33)
+
+function widget._alternativeHud.updateVisibleRows()
+	local hud = widget._alternativeHud
+	if not hud.alternative or hud.scrollMax <= 0 then
+		drawList = hud.fullDrawList
+		drawListOffset = hud.fullDrawListOffset
+		return
+	end
+
+	drawList, drawListOffset = hud.layout.visibleRows(
+		hud.fullDrawList,
+		hud.fullDrawListOffset,
+		hud.scrollOffset,
+		widgetHeight,
+		playerOffset * playerScale
+	)
+end
 local specListShow = true
 local enemyListShow = true
 local enemyListShowUserPref = true -- Stores user preference, separate from auto-disabled state
@@ -1013,6 +1043,8 @@ function widget:RankingEvent(ranking)
 end
 
 function widget:Initialize()
+	local hud = widget._alternativeHud
+	hud.alternative = hud.layout.isAlternative()
 	widget:ViewResize()
 	UpdateRecentBroadcasters()
 
@@ -1067,6 +1099,9 @@ function widget:Initialize()
 	end
 	WG.advplayerlist_api.GetPosition = function()
 		return apiAbsPosition
+	end
+	WG.advplayerlist_api.GetIsVisible = function()
+		return widgetHeight > 0 and #drawList > 0
 	end
 	WG.advplayerlist_api.GetAbsoluteResbars = function()
 		return absoluteResbarValues
@@ -1644,10 +1679,13 @@ function SortList()
 	-- calls the sorting for specs if see spec is on
 	vOffset = SortSpecs(vOffset)
 
-	-- set the widget height according to space needed to show team
-	widgetHeight = vOffset + 3
-	if widgetHeight ~= prevWidgetHeight then
-		prevWidgetHeight = widgetHeight
+	-- Keep the full content height separate from the visible viewport.
+	widget._alternativeHud.fullWidgetHeight = vOffset + 3
+	widgetHeight = widget._alternativeHud.fullWidgetHeight
+	widget._alternativeHud.fullDrawList = drawList
+	widget._alternativeHud.fullDrawListOffset = drawListOffset
+	if widget._alternativeHud.fullWidgetHeight ~= prevWidgetHeight then
+		prevWidgetHeight = widget._alternativeHud.fullWidgetHeight
 		forceMainListRefresh = true
 	end
 
@@ -1876,12 +1914,19 @@ function widget:DrawScreen()
 	local drawGameFrame = spGetGameFrame()
 	local drawState = self._advPlayersListDrawState
 	local renderOnlyFrame = drawGameFrame == drawState.lastDrawGameFrame
-	if updateMainLists and (renderOnlyFrame or not drawState.sawSpareDrawFrame) then
+	local hud = widget._alternativeHud
+	if updateMainLists and (hud.alternative or renderOnlyFrame or not drawState.sawSpareDrawFrame) then
 		doCreateLists(updateMainLists[1], updateMainLists[2], updateMainLists[3])
 		updateMainLists = nil
+		if hud.alternative then
+			hud.drawnRows, hud.drawnOffsets = drawList, drawListOffset
+		end
 	end
 	drawState.sawSpareDrawFrame = renderOnlyFrame
 	drawState.lastDrawGameFrame = drawGameFrame
+	if hud.alternative and widgetHeight <= 0 then
+		return
+	end
 
 	-- draw the background element
 	if mainListBgTex then
@@ -1914,6 +1959,10 @@ function widget:DrawScreen()
 			apiAbsPosition[1],
 			true
 		)
+	end
+
+	if hud.alternative then
+		gl.Scissor(0, apiAbsPosition[3], vsx, apiAbsPosition[1] - apiAbsPosition[3])
 	end
 
 	-- Push matrix to preserve GL state for other widgets
@@ -2011,6 +2060,10 @@ function widget:DrawScreen()
 				end
 			end
 		end
+	end
+
+	if hud.alternative then
+		gl.Scissor(false)
 	end
 
 	-- draw share energy/metal sliders
@@ -2281,9 +2334,31 @@ function CheckTime()
 	end
 end
 
+function widget._alternativeHud.getScrollbarRect()
+	local hud = widget._alternativeHud
+	if hud.scrollMax <= 0 or widgetHeight <= 0 then
+		return nil
+	end
+
+	local width = 5
+	local left = widgetPosX + widgetWidth - width - 2
+	local bottom = widgetPosY
+	local right = left + width
+	local top = widgetPosY + widgetHeight
+	local thumbHeight = mathMin(widgetHeight, mathMax(14, widgetHeight * widgetHeight / hud.fullWidgetHeight))
+	local thumbBottom = top - thumbHeight
+	if hud.scrollMax > 0 then
+		thumbBottom = thumbBottom - (hud.scrollOffset / hud.scrollMax) * (widgetHeight - thumbHeight)
+	end
+
+	return left, bottom, right, top, thumbBottom, thumbBottom + thumbHeight
+end
+
 function drawMainList()
 	local leader
 	leaderboardOffset = nil
+	specsLabelOffset = nil
+	enemyLabelOffset = nil
 	for i, drawObject in ipairs(drawList) do
 		if drawObject == -5 then
 			specsLabelOffset = drawListOffset[i]
@@ -2353,6 +2428,16 @@ function drawMainList()
 		if tipText ~= nil then
 			drawTipText = tipText
 		end
+	end
+
+	local left, bottom, right, top, thumbBottom, thumbTop = widget._alternativeHud.getScrollbarRect()
+	if left then
+		gl.Texture(false)
+		gl.Color(0.08, 0.08, 0.08, 0.55)
+		gl.Rect(left, bottom, right, top)
+		gl.Color(0.85, 0.85, 0.85, 0.8)
+		gl.Rect(left, thumbBottom, right, thumbTop)
+		gl.Color(1, 1, 1, 1)
 	end
 
 	if drawTipText ~= nil then
@@ -4049,12 +4134,61 @@ end
 --  Mouse
 ---------------------------------------------------------------------------------------------------
 
+---@return boolean consumed
+function widget:MouseWheel(up, value)
+	local hud = widget._alternativeHud
+	if not hud.alternative or hud.scrollMax <= 0 or widgetHeight <= 0 or energyPlayer or metalPlayer then
+		return false
+	end
+
+	local x, y = sp.GetMouseState()
+	if not math_isInRect(x, y, apiAbsPosition[2], apiAbsPosition[3], apiAbsPosition[4], apiAbsPosition[1]) then
+		return false
+	end
+
+	local wheelSteps = mathMax(1, math.abs(value or 1))
+	local delta = playerOffset * playerScale * 3 * wheelSteps
+	hud.scrollOffset = math.clamp(hud.scrollOffset + (up and -delta or delta), 0, hud.scrollMax)
+	widget._alternativeHud.updateVisibleRows()
+	forceMainListRefresh = true
+	return true
+end
+
 function widget:MousePress(x, y, button)
+	local hud = widget._alternativeHud
+	if button == 1 and hud.alternative and hud.scrollMax > 0 and not energyPlayer and not metalPlayer then
+		local left, bottom, right, top, thumbBottom, thumbTop = widget._alternativeHud.getScrollbarRect()
+		if left and IsOnRect(x, y, left, bottom, right, top) then
+			local localY = widgetPosY + ((y - widgetPosY) / widgetScale)
+			if IsOnRect(x, y, left, thumbBottom, right, thumbTop) then
+				hud.scrollDragOffset = localY - thumbBottom
+			else
+				hud.scrollDragOffset = (thumbTop - thumbBottom) / 2
+				local maxThumbBottom = top - (thumbTop - thumbBottom)
+				local targetBottom = math.clamp(localY - hud.scrollDragOffset, bottom, maxThumbBottom)
+				local thumbTravel = maxThumbBottom - bottom
+				hud.scrollOffset = thumbTravel > 0 and ((maxThumbBottom - targetBottom) / thumbTravel) * hud.scrollMax
+					or 0
+				widget._alternativeHud.updateVisibleRows()
+				forceMainListRefresh = true
+			end
+			hud.scrollDragging = true
+			return true
+		end
+	end
+
 	--super ugly code here
 	local t = false -- true if the object is a team leader
 	local clickedPlayer
 	local posY
 	local clickTime = osClock()
+	local clickedRows, clickedOffsets = drawList, drawListOffset
+	if hud.alternative then
+		if not hud.drawnRows or not hud.drawnOffsets or y < apiAbsPosition[3] or y > apiAbsPosition[1] then
+			return false
+		end
+		clickedRows, clickedOffsets = hud.drawnRows, hud.drawnOffsets
+	end
 
 	if IsOnRect(x, y, apiAbsPosition[2], apiAbsPosition[3], apiAbsPosition[4], apiAbsPosition[1]) then
 		forceMainListRefresh = true
@@ -4066,34 +4200,37 @@ function widget:MousePress(x, y, button)
 		shareAmount = 0
 
 		-- spectators label onclick
-		posY = widgetPosY + widgetHeight - specsLabelOffset
-		if numberOfSpecs > 0 and IsOnRect(x, y, widgetPosX + 2, posY + 2, widgetPosX + widgetWidth - 2, posY + 20) then
-			specListShow = not specListShow
-			SortList()
-			SetModulesPositionX() --why?
-			CreateLists()
-			return true
+		if numberOfSpecs > 0 and specsLabelOffset then
+			posY = widgetPosY + widgetHeight - specsLabelOffset
+			if IsOnRect(x, y, widgetPosX + 2, posY + 2, widgetPosX + widgetWidth - 2, posY + 20) then
+				specListShow = not specListShow
+				SortList()
+				SetModulesPositionX() --why?
+				CreateLists()
+				return true
+			end
 		end
 
 		-- enemies label onclick
-		posY = widgetPosY + widgetHeight - enemyLabelOffset
-		if
-			numberOfEnemies > 0 and IsOnRect(x, y, widgetPosX + 2, posY + 2, widgetPosX + widgetWidth - 2, posY + 20)
-		then
-			enemyListShow = not enemyListShow
-			enemyListShowUserPref = enemyListShow -- User explicitly toggled, update preference
-			SortList()
-			SetModulesPositionX() --why?
-			CreateLists()
-			return true
+		if numberOfEnemies > 0 and enemyLabelOffset then
+			posY = widgetPosY + widgetHeight - enemyLabelOffset
+			if IsOnRect(x, y, widgetPosX + 2, posY + 2, widgetPosX + widgetWidth - 2, posY + 20) then
+				enemyListShow = not enemyListShow
+				enemyListShowUserPref = enemyListShow -- User explicitly toggled, update preference
+				SortList()
+				SetModulesPositionX() --why?
+				CreateLists()
+				return true
+			end
 		end
 
-		for _, i in ipairs(drawList) do
+		for index, i in ipairs(clickedRows) do
 			-- i = object #
 			if i > -1 then
 				clickedPlayer = player[i]
 				clickedPlayer.id = i
-				posY = widgetPosY + widgetHeight - (clickedPlayer.posY or 0)
+				local offset = hud.alternative and clickedOffsets and clickedOffsets[index] or clickedPlayer.posY
+				posY = widgetPosY + widgetHeight - (offset or 0)
 			end
 
 			if mySpecStatus then
@@ -4378,6 +4515,24 @@ function widget:MousePress(x, y, button)
 end
 
 function widget:MouseMove(x, y, dx, dy, button)
+	local hud = widget._alternativeHud
+	if hud.scrollDragging then
+		local _, bottom, _, top, thumbBottom, thumbTop = widget._alternativeHud.getScrollbarRect()
+		if not bottom then
+			hud.scrollDragging = false
+			return
+		end
+		local thumbHeight = thumbTop - thumbBottom
+		local maxThumbBottom = top - thumbHeight
+		local localY = widgetPosY + ((y - widgetPosY) / widgetScale)
+		local targetBottom = math.clamp(localY - hud.scrollDragOffset, bottom, maxThumbBottom)
+		local thumbTravel = maxThumbBottom - bottom
+		hud.scrollOffset = thumbTravel > 0 and ((maxThumbBottom - targetBottom) / thumbTravel) * hud.scrollMax or 0
+		widget._alternativeHud.updateVisibleRows()
+		forceMainListRefresh = true
+		return
+	end
+
 	if energyPlayer ~= nil or metalPlayer ~= nil then
 		-- move energy/metal share slider
 		if sliderOrigin == nil then
@@ -4404,6 +4559,12 @@ function widget:MouseMove(x, y, dx, dy, button)
 end
 
 function widget:MouseRelease(x, y, button)
+	local hud = widget._alternativeHud
+	if button == 1 and hud.scrollDragging then
+		hud.scrollDragging = false
+		return true
+	end
+
 	if button == 1 then
 		if firstclick ~= nil then
 			-- double click system for share units
@@ -4953,6 +5114,23 @@ function widget:Update(delta)
 	end
 	guishaderWasActive = guishaderNow
 
+	local hud = widget._alternativeHud
+	if hud.alternative then
+		local bottomPanelHeight = 0
+		if WG.buildmenu and WG.buildmenu.getRect and WG.buildmenu.getIsShowing() then
+			local _, _, right, top = WG.buildmenu.getRect()
+			if right and right > widgetPosX then
+				bottomPanelHeight = top
+			end
+		end
+		if WG.info then
+			bottomPanelHeight = mathMax(bottomPanelHeight, select(4, WG.info.getRect()) or 0)
+		end
+		if hud.bottomPanelHeight ~= bottomPanelHeight then
+			hud.bottomPanelHeight = bottomPanelHeight
+			forceMainListRefresh = true
+		end
+	end
 	if forceMainListRefresh then
 		SortList()
 		SetModulesPositionX()
@@ -4985,13 +5163,48 @@ function updateWidgetScale()
 	end
 	widgetPosX = vsx - (widgetWidth * widgetScale) - bgpadding
 	widgetRight = vsx - bgpadding
-	widgetPosY = bgpadding
+	local hud = widget._alternativeHud
+	if hud.alternative then
+		local bottomPanelHeight = hud.bottomPanelHeight or 0
+		local controlsHeight = (WG.playertv and WG.playertv.isActive() and 40 or 18) * widgetScale
+		local topPanelCount = (WG.unittotals and 1 or 0) + (WG.displayinfo and 1 or 0)
+		if WG.music and WG.music.GetShowGui() then
+			topPanelCount = topPanelCount + 1
+		end
+		local topPanelsHeight = topPanelCount * 22 * widgetScale
+		widgetPosY, widgetHeight = hud.layout.playerListViewport(
+			vsy,
+			hud.fullWidgetHeight,
+			bottomPanelHeight,
+			controlsHeight,
+			topPanelsHeight,
+			widgetScale,
+			bgpadding,
+			WG.FlowUI.elementMargin
+		)
+		hud.scrollMax = mathMax(0, hud.fullWidgetHeight - widgetHeight)
+		hud.scrollOffset = math.clamp(hud.scrollOffset, 0, hud.scrollMax)
+	else
+		widgetPosY = bgpadding
+		widgetHeight = hud.fullWidgetHeight
+		hud.scrollMax = 0
+		hud.scrollOffset = 0
+	end
+	widget._alternativeHud.updateVisibleRows()
 	widgetTop = widgetPosY + widgetHeight + bgpadding
 end
 
 -- (the rows of a crowded list shrink by the interface scale: SortList)
 function widget:SettingChanged(key)
 	if key == "ui_scale" then
+		SortList()
+	elseif key == widget._alternativeHud.layout.CONFIG_KEY then
+		local hud = widget._alternativeHud
+		hud.alternative = hud.layout.isAlternative()
+		hud.drawnRows, hud.drawnOffsets = nil, nil
+		hud.scrollOffset = 0
+		hud.scrollDragging = false
+		widget:ViewResize(vsx, vsy)
 		SortList()
 	end
 end

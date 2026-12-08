@@ -1,5 +1,9 @@
 local widget = widget ---@type Widget
 
+widget._alternativeHud = {
+	layout = require("luaui/Include/hud_layout"),
+}
+
 function widget:GetInfo()
 	return {
 		name = "AdvPlayersList Game Info",
@@ -149,11 +153,18 @@ local function updatePosition(force)
 		advplayerlistPos = WG.unittotals.GetPosition()
 	elseif WG.music ~= nil then
 		advplayerlistPos = WG.music.GetPosition()
-	elseif WG.advplayerlist_api then
+	elseif
+		WG.advplayerlist_api
+		and (not widget._alternativeHud.layout.isAlternative() or WG.advplayerlist_api.GetIsVisible())
+	then
 		advplayerlistPos = WG.advplayerlist_api.GetPosition()
 	else
 		local scale = (vsy / 880) * (1 + (Spring.GetConfigFloat("ui_scale", 1) - 1) / 1.25)
-		advplayerlistPos = { 0, vsx - (220 * scale), 0, vsx, scale }
+		local bottom = 0
+		if widget._alternativeHud.layout.isAlternative() then
+			bottom = widget._alternativeHud.layout.topRightFallbackBottom(vsy, widgetHeight, 1, scale)
+		end
+		advplayerlistPos = { bottom, vsx - (220 * scale), bottom, vsx, scale }
 	end
 	if advplayerlistPos[5] ~= nil then
 		left = advplayerlistPos[2]

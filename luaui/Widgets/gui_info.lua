@@ -125,6 +125,7 @@ local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spColorString = BAR.Utilities.Color.ToString
 
 local math_floor = math.floor
+local HudLayout = require("luaui/Include/hud_layout")
 local math_ceil = math.ceil
 local math_min = math.min
 local math_max = math.max
@@ -805,7 +806,11 @@ function widget:ViewResize()
 	UiElement = WG.FlowUI.Draw.Element
 	UiUnit = WG.FlowUI.Draw.Unit
 
-	backgroundRect = { 0, 0, width * vsx, height * vsy }
+	local left = 0
+	if HudLayout.isAlternative() then
+		left = HudLayout.mirroredLeft(vsx, 0, width * vsx)
+	end
+	backgroundRect = { left, 0, left + width * vsx, height * vsy }
 
 	doUpdate = true
 	if infoBgTex then
@@ -822,6 +827,12 @@ function widget:ViewResize()
 	font, loadedFontSize = WG.fonts.getFont()
 	font2 = WG.fonts.getFont(2)
 	tracy.ZoneEnd()
+end
+
+function widget:SettingChanged(key)
+	if key == HudLayout.CONFIG_KEY then
+		widget:ViewResize()
+	end
 end
 
 function GetColor(colormap, slider)
@@ -907,6 +918,9 @@ function widget:Initialize()
 	end
 	WG.info.clearDisplayUnitDefID = function()
 		cfgDisplayUnitDefID = nil
+	end
+	WG.info.getRect = function()
+		return backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4]
 	end
 	WG.info.getPosition = function()
 		return width, height
@@ -2819,6 +2833,7 @@ function widget:DrawScreen()
 		gl.R2tHelper.RenderToTexture(infoBgTex, function()
 			gl.Translate(-1, -1, 0)
 			gl.Scale(2 / (width * vsx), 2 / (height * vsy), 0)
+			gl.Translate(-backgroundRect[1], -backgroundRect[2], 0)
 			drawInfoBackground()
 		end, true)
 		tracy.ZoneEnd()
@@ -2866,6 +2881,7 @@ function widget:DrawScreen()
 		gl.R2tHelper.RenderToTexture(infoTex, function()
 			gl.Translate(-1, -1, 0)
 			gl.Scale(2 / (width * vsx), 2 / (height * vsy), 0)
+			gl.Translate(-backgroundRect[1], -backgroundRect[2], 0)
 			drawInfo()
 		end, true)
 		tracy.ZoneEnd()

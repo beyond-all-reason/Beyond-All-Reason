@@ -570,6 +570,7 @@ end
 
 -- Consolidated misc state
 local miscState = {
+	hudLayout = require("luaui/Include/hud_layout"),
 	inMiniMapZoneNames = setmetatable({}, { __mode = "k" }), -- per-widget tracy zone names of the DrawInMiniMap overlays
 	startX = nil,
 	startZ = nil,
@@ -10473,7 +10474,9 @@ function widget:SettingChanged(key, value)
 	if not isMinimapMode then
 		return
 	end
-	if key == "MinimapMaxHeight" then
+	if key == miscState.hudLayout.CONFIG_KEY then
+		widget:ViewResize()
+	elseif key == "MinimapMaxHeight" then
 		local maxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
 		if math.abs(maxHeight - config.minimapModeMaxHeight) > 0.0001 then
 			config.minimapModeMaxHeight = maxHeight
@@ -10562,11 +10565,10 @@ function widget:ViewResize()
 			render.dim.l, render.dim.r = math.floor(ext.l), math.floor(ext.l) + usedWidth
 			render.dim.b, render.dim.t = math.floor(ext.t) - usedHeight, math.floor(ext.t)
 		else
-			-- Position at top-left corner touching the screen edges (no padding offset)
-			render.dim.l = 0
-			render.dim.r = usedWidth
-			render.dim.b = render.vsy - usedHeight
-			render.dim.t = render.vsy
+			local layout = miscState.hudLayout
+			local bottom = layout.minimapBottom(render.vsy, usedHeight, stripH, layout.isAlternative())
+			render.dim.l, render.dim.r = 0, usedWidth
+			render.dim.b, render.dim.t = bottom, bottom + usedHeight
 		end
 
 		-- Keep savedDimensions in sync so maximize always expands to the correct

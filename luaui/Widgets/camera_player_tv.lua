@@ -1,4 +1,5 @@
 local widget = widget ---@type Widget
+local HudLayout = require("luaui/Include/hud_layout")
 
 function widget:GetInfo()
 	return {
@@ -618,7 +619,9 @@ end
 
 local function updatePosition()
 	local prevPos = parentPos
-	if WG.displayinfo ~= nil then
+	if HudLayout.isAlternative() and WG.advplayerlist_api ~= nil then
+		parentPos = WG.advplayerlist_api.GetPosition()
+	elseif WG.displayinfo ~= nil then
 		parentPos = WG.displayinfo.GetPosition() -- returns {top,left,bottom,right,widgetScale}
 	elseif WG.unittotals ~= nil then
 		parentPos = WG.unittotals.GetPosition() -- returns {top,left,bottom,right,widgetScale}
@@ -632,18 +635,31 @@ local function updatePosition()
 	end
 	if parentPos[5] ~= nil then
 		left = parentPos[2]
-		bottom = parentPos[1]
 		right = parentPos[4]
-		top = parentPos[1] + mathFloor(widgetHeight * parentPos[5])
+		if HudLayout.isAlternative() then
+			top = parentPos[3] or parentPos[1]
+			bottom = top - mathFloor(widgetHeight * parentPos[5])
+		else
+			bottom = parentPos[1]
+			top = parentPos[1] + mathFloor(widgetHeight * parentPos[5])
+		end
 		widgetScale = parentPos[5]
 		if
 			prevPos[1] == nil
 			or prevPos[1] ~= parentPos[1]
+			or prevPos[3] ~= parentPos[3]
 			or prevPos[2] ~= parentPos[2]
 			or prevPos[5] ~= parentPos[5]
 		then
 			widget:ViewResize()
 		end
+	end
+end
+
+function widget:SettingChanged(key)
+	if key == HudLayout.CONFIG_KEY then
+		updatePosition()
+		widget:ViewResize()
 	end
 end
 

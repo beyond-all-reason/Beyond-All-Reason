@@ -22,6 +22,7 @@ local spGetViewGeometry = Spring.GetViewGeometry
 local minimapToWorld = require("luaui/Include/minimap_utils").minimapToWorld
 local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
 local ROTATION = require("luaui/Include/minimap_utils").ROTATION
+local HudLayout = require("luaui/Include/hud_layout")
 
 local maxWidthFraction = 0.25
 local maxAllowedWidth = maxWidthFraction
@@ -108,6 +109,8 @@ function widget:ViewResize()
 	if WG.topbar ~= nil then
 		local topbarArea = WG.topbar.GetPosition()
 		maxAllowedWidth = mathMin(maxWidthFraction, (topbarArea[1] - (elementMargin * 6)) / vsx)
+	else
+		maxAllowedWidth = maxWidthFraction
 	end
 
 	maxWidth = mathMin(maxAllowedHeight * ratio, maxAllowedWidth * (vsx / vsy))
@@ -120,7 +123,9 @@ function widget:ViewResize()
 	usedWidth = mathFloor(maxWidth * vsy)
 	usedHeight = mathFloor(maxHeight * vsy)
 
-	backgroundRect = { 0, vsy - usedHeight - elementPadding, usedWidth + elementPadding, vsy }
+	local panelHeight = usedHeight + elementPadding
+	local bottom = HudLayout.minimapBottom(vsy, panelHeight, 0, HudLayout.isAlternative())
+	backgroundRect = { 0, bottom, usedWidth + elementPadding, bottom + panelHeight }
 	if externalFrame then
 		local f = externalFrame
 		usedWidth, usedHeight = mathFloor(f.r - f.l), mathFloor(f.t - f.b)
@@ -167,6 +172,12 @@ function widget:Initialize()
 			return externalFrame.outerHeight
 		end
 		return usedHeight + elementPadding
+	end
+	WG.minimap.getHudBounds = function()
+		if minimized or maximized or dualscreenMode then
+			return nil
+		end
+		return backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4]
 	end
 	-- l, b, r, t: the map's screen rect; outerHeight: the frame's reach down from the screen's top
 	-- (what getHeight reports). No arguments: back to its own place and background. resizing (the
@@ -228,6 +239,8 @@ function widget:SettingChanged(key)
 		end
 	elseif key == "MinimapLeftClickMove" then
 		leftClickMove = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
+	elseif key == HudLayout.CONFIG_KEY then
+		widget:ViewResize()
 	end
 end
 

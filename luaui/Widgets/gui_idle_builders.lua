@@ -41,7 +41,8 @@ local vsx, vsy = spGetViewGeometry()
 
 local spec = spGetSpectatingState()
 
-local widgetSpaceMargin, backgroundPadding, elementCorner, RectRound, UiElement, UiUnit
+local widgetSpaceMargin = 0
+local backgroundPadding, elementCorner, RectRound, UiElement, UiUnit
 
 local spValidUnitID = Spring.ValidUnitID
 local spGetUnitIsDead = Spring.GetUnitIsDead
@@ -54,6 +55,8 @@ local myTeamID = Spring.GetLocalTeamID()
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetCameraPosition = Spring.GetCameraPosition
 local spTraceScreenRay = Spring.TraceScreenRay
+
+local HudLayout = require("luaui/Include/hud_layout")
 
 local floor = mathFloor
 local ceil = math.ceil
@@ -389,6 +392,23 @@ local function isWorkerUnitIdle(unitID, unitDefID)
 		or (unitConf[unitDefID] and spGetFactoryCommandCount(unitID) or spGetUnitCommandCount(unitID)) == 0
 end
 
+local function updatePositionFromUnitGroups()
+	if not WG.unitgroups then
+		return false
+	end
+
+	local groupLeft, groupBottom, groupRight = WG.unitgroups.getPosition()
+	local oldPosX, oldPosY = posX, posY
+	posY = groupBottom / vsy
+	if HudLayout.isAlternative() then
+		-- The group API returns a normalized left edge and pixel bottom/right edges.
+		posX = groupLeft - ((usedWidth + widgetSpaceMargin) / vsx)
+	else
+		posX = (groupRight + widgetSpaceMargin) / vsx
+	end
+	return posX ~= oldPosX or posY ~= oldPosY
+end
+
 local function updateList(force)
 	local prevIdleList = idleList
 	idleList = {}
@@ -482,6 +502,7 @@ local function updateList(force)
 			startOffsetX = iconWidth
 		end
 		usedWidth = (iconWidth * mult) + backgroundPadding + backgroundPadding + startOffsetX
+		updatePositionFromUnitGroups()
 		if usedWidth > uiTexWidth then
 			uiTexWidth = usedWidth
 			if uiTex then
@@ -489,6 +510,7 @@ local function updateList(force)
 				uiTex = nil
 			end
 		end
+		local prevBackgroundX1 = backgroundRect and backgroundRect[1] or 0
 		local prevBackgroundX2 = backgroundRect and backgroundRect[3] or 0
 		local prevBackgroundHeight = backgroundRect and backgroundRect[4] - backgroundRect[2] or 0
 		backgroundRect = {
@@ -503,7 +525,7 @@ local function updateList(force)
 			gl.DeleteTexture(uiTex)
 			uiTex = nil
 		end
-		if backgroundRect[3] ~= prevBackgroundX2 or heightChanged then
+		if backgroundRect[1] ~= prevBackgroundX1 or backgroundRect[3] ~= prevBackgroundX2 or heightChanged then
 			if uiBgTex then
 				gl.DeleteTexture(uiBgTex)
 				uiBgTex = nil
@@ -592,11 +614,7 @@ end
 
 local function checkUnitGroupsPos(isViewresize)
 	if WG.unitgroups then
-		local _, py, sx, _ = WG.unitgroups.getPosition()
-		local oldPosX, oldPosY = posX, posY
-		posY = py / vsy
-		posX = (sx + widgetSpaceMargin) / vsx
-		if posX ~= oldPosX or posY ~= oldPosY then
+		if updatePositionFromUnitGroups() then
 			if not isViewresize then
 				widget:ViewResize()
 			end
@@ -692,10 +710,7 @@ function widget:ViewResize(viewSizeX)
 	usedHeight = iconSize + (posY - height > 0 and backgroundPadding or 0)
 
 	if WG.unitgroups then
-		local px, py, sx, sy = WG.unitgroups.getPosition()
-		local oldPosX, oldPosY = posX, posY
-		posY = py / vsy
-		posX = (sx + widgetSpaceMargin) / vsx
+		updatePositionFromUnitGroups()
 	end
 end
 

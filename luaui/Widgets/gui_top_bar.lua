@@ -21,6 +21,7 @@ local mathMin = math.min
 local mathIsInRect = math.isInRect
 local mathSin = math.sin
 local PI = math.pi
+local HudLayout = require("luaui/Include/hud_layout")
 
 -- Localized string functions
 local stringFormat = string.format
@@ -170,7 +171,8 @@ local my = -1
 local widgetScale = (0.80 + (vsx * vsy / 6000000))
 local xPos = mathFloor(vsx * cfg.relXpos)
 local showResourceBars = true
-local widgetSpaceMargin, bgpadding, RectRound, RectRoundOutline, TexturedRectRound, UiElement, UiSliderKnob
+local widgetSpaceMargin = 0
+local bgpadding, RectRound, RectRoundOutline, TexturedRectRound, UiElement, UiSliderKnob
 local updateRes = { metal = { false, false, false, false }, energy = { false, false, false, false } }
 
 -- Display Lists (consolidated into table to save local slots)
@@ -1552,10 +1554,14 @@ function init()
 		end
 
 		WG.topbar.GetFreeArea = function()
+			local right = topbarArea[3] - widgetSpaceMargin
+			if not HudLayout.isAlternative() then
+				right = topbarArea[3] - width - widgetSpaceMargin
+			end
 			return {
 				topbarArea[1] + filledWidth,
 				topbarArea[2],
-				topbarArea[3] - width - widgetSpaceMargin,
+				right,
 				topbarArea[4],
 				widgetScale,
 			}

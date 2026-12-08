@@ -20,6 +20,7 @@ end
 -- filling in its own half of the API, so either can run without the other.
 
 local Editbox = require("luaui/Include/keybind_editbox")
+local HudLayout = require("luaui/Include/hud_layout")
 local KEY_ESCAPE = Spring.GetKeyCode("esc")
 local KEY_RETURN = Spring.GetKeyCode("return")
 local KEY_KP_ENTER = Spring.GetKeyCode("numpad_enter")
@@ -254,6 +255,19 @@ local function updateButtons()
 	buttonsArea.buttons[lastbutton][1] = buttonsArea.buttons[lastbutton][1] - sidePadding
 	offset = offset + sidePadding
 	buttonsArea[1] = buttonsArea[3] - offset - margin
+	if HudLayout.isAlternative() then
+		local shift = -buttonsArea[1]
+		for _, params in pairs(buttonsArea.buttons) do
+			params[1] = params[1] + shift
+			params[3] = params[3] + shift
+			params[6] = params[6] + shift
+			if params[7] then
+				params[7].x = params[7].x + shift
+			end
+		end
+		buttonsArea[1] = 0
+		buttonsArea[3] = buttonsArea[3] + shift
+	end
 
 	if dlist.buttons then
 		glDeleteList(dlist.buttons)
@@ -364,7 +378,8 @@ local function updateLayout()
 	local smallVPad = cfg.useSkew and mathFloor((topbarArea[4] - topbarArea[2]) * (1 - cfg.smallElementHeightFraction))
 		or 0
 	local width = mathFloor((topbarArea[3] - topbarArea[1]) / 4)
-	buttonsArea = { topbarArea[3] - width, topbarArea[2] + smallVPad, topbarArea[3], topbarArea[4] }
+	local left = HudLayout.isAlternative() and 0 or topbarArea[3] - width
+	buttonsArea = { left, topbarArea[2] + smallVPad, left + width, topbarArea[4] }
 
 	updateButtons()
 	rebuildBackground()
@@ -385,6 +400,12 @@ function widget:ViewResize()
 	font2 = WG.fonts.getFont(2)
 
 	updateLayout()
+end
+
+function widget:SettingChanged(key)
+	if key == HudLayout.CONFIG_KEY then
+		widget:ViewResize()
+	end
 end
 
 local function drawQuitScreen()
@@ -1391,7 +1412,9 @@ local function provideTopBarFallbacks()
 		return { topbarArea[1], topbarArea[2], topbarArea[3], topbarArea[4], widgetScale, buttonsBottom }
 	end)
 	provide("GetFreeArea", function()
-		-- no resource bars to make room for, so everything left of the strip is free
+		if HudLayout.isAlternative() then
+			return { buttonsArea[3], topbarArea[2], topbarArea[3], topbarArea[4], widgetScale }
+		end
 		return { topbarArea[1], topbarArea[2], buttonsArea[1], topbarArea[4], widgetScale }
 	end)
 	provide("GetSkewConfig", function()

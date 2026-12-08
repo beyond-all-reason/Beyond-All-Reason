@@ -24,6 +24,7 @@ local spGetMyTeamID = Spring.GetLocalTeamID
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetSpectatingState = Spring.GetSpectatingState
 
+local HudLayout = require("luaui/Include/hud_layout")
 local dynamicBuildOptions = require("common/dynamicBuildOptions")
 
 local pairs = pairs
@@ -687,6 +688,12 @@ function widget:ViewResize()
 	local widgetSpaceMargin = WG.FlowUI.elementMargin
 	bgpadding = WG.FlowUI.elementPadding
 	elementCorner = WG.FlowUI.elementCorner
+	local alternative = HudLayout.isAlternative()
+	if alternative and WG.ordermenu then
+		local oposX, _, _, oheight = WG.ordermenu.getPosition()
+		ordermenuLeft = math_floor(vsx - (oposX * vsx) + 0.5)
+		ordermenuHeight = oheight
+	end
 
 	RectRound = WG.FlowUI.Draw.RectRound
 	RectRoundProgress = WG.FlowUI.Draw.RectRoundProgress
@@ -700,7 +707,8 @@ function widget:ViewResize()
 		posY = math_floor(0.14 * ui_scale * vsy) / vsy
 		posY2 = 0
 		posX = ordermenuLeft + widgetSpaceMargin
-		posX2 = advplayerlistLeft - widgetSpaceMargin
+		local neighborLeft = alternative and (vsx - HudLayout.minimapRight()) or advplayerlistLeft
+		posX2 = neighborLeft - widgetSpaceMargin
 		width = (posX2 - posX) / vsx
 		height = posY
 		minColls = math_max(8, math_floor((width / vsx) * 25))
@@ -743,6 +751,9 @@ function widget:ViewResize()
 		height = math_floor(height * vsy) / vsy
 	end
 
+	if alternative then
+		posX, posX2 = vsx - posX2, vsx - posX
+	end
 	backgroundRect = { posX, (posY - height) * vsy, posX2, posY * vsy }
 
 	checkGuishader(true)
@@ -758,6 +769,13 @@ function widget:LanguageChanged()
 	refreshUnitNames()
 	clear()
 	doUpdate = true
+end
+
+function widget:SettingChanged(key)
+	if key == HudLayout.CONFIG_KEY then
+		widget:ViewResize()
+		forceRefreshNextFrame = true
+	end
 end
 
 -- update queue number
@@ -875,28 +893,31 @@ function widget:Update(dt)
 			widget:ViewResize()
 		end
 
-		if stickToBottom then
+		local alternative = HudLayout.isAlternative()
+		local neighborLeft = alternative and (vsx - HudLayout.minimapRight()) or advplayerlistLeft
+		if stickToBottom and not alternative then
 			if WG.advplayerlist_api ~= nil then
 				local advplayerlistPos = WG.advplayerlist_api.GetPosition() -- returns {top,left,bottom,right,widgetScale}
 				advplayerlistLeft = advplayerlistPos[2]
+				neighborLeft = advplayerlistLeft
 			end
 		end
 		local prevOrdermenuLeft = ordermenuLeft
 		local prevOrdermenuHeight = ordermenuHeight
 		if WG.ordermenu then
 			local oposX, oposY, owidth, oheight = WG.ordermenu.getPosition()
-			ordermenuLeft = math_floor((oposX + owidth) * vsx)
+			ordermenuLeft = alternative and math_floor(vsx - (oposX * vsx) + 0.5) or math_floor((oposX + owidth) * vsx)
 			ordermenuHeight = oheight
 		end
 		if
 			not prevAdvplayerlistLeft
-			or advplayerlistLeft ~= prevAdvplayerlistLeft
+			or neighborLeft ~= prevAdvplayerlistLeft
 			or not prevOrdermenuLeft
 			or ordermenuLeft ~= prevOrdermenuLeft
 			or not prevOrdermenuHeight
 			or ordermenuHeight ~= prevOrdermenuHeight
 		then
-			prevAdvplayerlistLeft = advplayerlistLeft
+			prevAdvplayerlistLeft = neighborLeft
 			widget:ViewResize()
 		end
 
@@ -2413,6 +2434,10 @@ function widget:Initialize()
 		widget:Update(1000)
 		widget:ViewResize()
 		clear()
+	end
+
+	WG.buildmenu.getRect = function()
+		return backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4]
 	end
 	WG.buildmenu.getSize = function()
 		return posY, posY2

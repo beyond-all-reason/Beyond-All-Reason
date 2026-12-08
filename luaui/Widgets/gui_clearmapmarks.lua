@@ -14,6 +14,7 @@ end
 
 -- Localized Spring API for performance
 local spEcho = Spring.Echo
+local HudLayout = require("luaui/Include/hud_layout")
 
 local iconTexture = ":n:LuaUI/Images/mapmarksfx/eraser.dds"
 local iconSize = 18
@@ -74,22 +75,42 @@ local function updatePosition(force)
 	if WG.advplayerlist_api ~= nil then
 		local vsx, _ = Spring.GetViewGeometry()
 		local margin = WG.FlowUI.elementPadding
+		local prevXPos, prevYPos, prevImgSize = xPos, yPos, usedImgSize
 		xPos = vsx - margin
 		local prevPos = advplayerlistPos
-		advplayerlistPos = WG.advplayerlist_api.GetPosition() -- returns {top,left,bottom,right,widgetScale}
-		usedImgSize = math.floor(iconSize * advplayerlistPos[5])
-		--xPos = advplayerlistPos[2] + margin + usedImgSize
-		yPos = advplayerlistPos[3]
-		if advplayerlistPos[3] < 0 then
-			yPos = 0
+		local playerListVisible = not HudLayout.isAlternative()
+			or not WG.advplayerlist_api.GetIsVisible
+			or WG.advplayerlist_api.GetIsVisible()
+		local fallbackPosition
+		if not playerListVisible and WG.music and WG.music.GetPosition then
+			fallbackPosition = WG.music.GetPosition()
 		end
-		yPos = yPos + margin
+		advplayerlistPos = fallbackPosition or WG.advplayerlist_api.GetPosition() -- {top,left,bottom,right,widgetScale}
+		usedImgSize = math.floor(iconSize * advplayerlistPos[5])
+		local anchorBottom = advplayerlistPos[3]
+		if anchorBottom < 0 then
+			anchorBottom = 0
+		end
+		if HudLayout.isAlternative() then
+			local controls = WG.playertv and WG.playertv.isActive() and WG.playertv.GetPosition()
+			if controls then
+				anchorBottom = controls[3]
+			end
+			yPos = math.floor(anchorBottom - usedImgSize - margin)
+		else
+			yPos = anchorBottom + margin
+		end
 		if
 			(
 				prevPos[1] == nil
 				or prevPos[1] ~= advplayerlistPos[1]
 				or prevPos[2] ~= advplayerlistPos[2]
+				or prevPos[3] ~= advplayerlistPos[3]
+				or prevPos[4] ~= advplayerlistPos[4]
 				or prevPos[5] ~= advplayerlistPos[5]
+				or prevXPos ~= xPos
+				or prevYPos ~= yPos
+				or prevImgSize ~= usedImgSize
 			) or force
 		then
 			createList(usedImgSize)
