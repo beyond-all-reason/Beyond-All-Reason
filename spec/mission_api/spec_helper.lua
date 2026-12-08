@@ -156,6 +156,7 @@ function MissionSpecEnv.registerModules(env)
 	modules.SeismicContacts = modules.SeismicContacts or includeModule("luarules/mission_api/seismic_contacts.lua")
 	modules.DetectionLevels = modules.DetectionLevels or includeModule("luarules/mission_api/detection_levels.lua")
 	modules.Batch = modules.Batch or includeModule("luarules/mission_api/batch.lua")
+	modules.InterfaceEvents = modules.InterfaceEvents or includeModule("luarules/mission_api/interface_events.lua")
 	return modules
 end
 
