@@ -486,6 +486,7 @@ end
 
 function widget:ViewResize(n_vsx, n_vsy)
 	vsx, vsy = Spring.GetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 	widgetScale = (1 + ((vsy - 850) / 1800)) * (0.95 + (ui_scale - 1) / 2.5)
 
 	bgpadding = WG.FlowUI.elementPadding

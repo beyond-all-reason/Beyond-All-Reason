@@ -14,62 +14,117 @@ local stages = {
 local objectives = {
 	surviveWaves = {
 		textKey = 'survive',
-		amount = {
+		-- No condition type: the surviveTick trigger steps it, and count sets how many steps complete it.
+		count = {
 			difficulties = { Easy = 2, Medium = 3, Hard = 4 },
-		},
-		trigger = {
-			type = conditionTypes.TimeElapsed,
-			parameters = {
-				seconds = {
-					difficulties = { Easy = 30, Hard = 20 },
-				},
-			},
 		},
 	},
 }
 
 local triggers = {
-	announceDifficulty = {
-		type = conditionTypes.TimeElapsed,
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'surviveTickCountdown', 'announceDifficultyCountdown', 'spawnWaveCountdown', 'hardOnlyCountdown',
+			'clearWaveCountdown',
+		},
+	},
+
+	surviveTick = {
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'surviveTick',
+		},
+		actions = { 'surviveTick' },
+	},
+
+	announceDifficulty = {
+		type = conditionTypes.CountdownFinished,
+		parameters = {
+			countdownID = 'announceDifficulty',
 		},
 		actions = { 'announceDifficulty' },
 	},
 
 	spawnWave = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = {
-				difficulties = { Easy = 15, Hard = 8 },
-			},
+			countdownID = 'spawnWave',
 		},
 		actions = { 'spawnWave', 'announceWave' },
 	},
 
 	hardOnly = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = {
 			difficulties = { 'Medium', 'Hard' },
 		},
 		parameters = {
-			seconds = 5,
+			countdownID = 'hardOnly',
 		},
 		actions = { 'announceHardOnly' },
 	},
 
 	clearWave = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = {
-				difficulties = { Easy = 25, Hard = 14 },
-			},
+			countdownID = 'clearWave',
 		},
 		actions = { 'clearWave' },
 	},
 }
 
 local actions = {
+	surviveTickCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'surviveTick',
+			seconds = {
+				difficulties = { Easy = 30, Hard = 20 },
+			},
+			displayed = false,
+		},
+	},
+
+	announceDifficultyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'announceDifficulty', seconds = 1, displayed = false },
+	},
+
+	spawnWaveCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'spawnWave',
+			seconds = {
+				difficulties = { Easy = 15, Hard = 8 },
+			},
+			displayed = false,
+		},
+	},
+
+	hardOnlyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'hardOnly', seconds = 5, displayed = false },
+	},
+
+	clearWaveCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'clearWave',
+			seconds = {
+				difficulties = { Easy = 25, Hard = 14 },
+			},
+			displayed = false,
+		},
+	},
+
+	surviveTick = {
+		type = actionTypes.UpdateObjective,
+		parameters = {
+			objectiveID = 'surviveWaves',
+		},
+	},
+
 	announceDifficulty = {
 		type = actionTypes.SendMessage,
 		parameters = {

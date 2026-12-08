@@ -63,7 +63,7 @@ local function createValueValidators(context, parameterValidators)
 	end
 
 	--- The value is checked as the variables are at the start of the mission. While any is
-	--- unset it can't be checked, and references.lua warns about that variable instead.
+	--- undeclared it can't be checked, and references.lua reports that variable instead.
 	local function validateValueWithVariables(valueType, value)
 		if not context.HasVariableReference(value) then
 			return validateValue(valueType, value)
@@ -75,7 +75,7 @@ local function createValueValidators(context, parameterValidators)
 				results[#results + 1] = { message = "Variable key must be a string, got " .. type(key) }
 			end
 		end)
-		if #results > 0 or context.HasUnsetVariable(value) then
+		if #results > 0 or context.HasUndeclaredVariable(value) then
 			return results
 		end
 		return validateValue(valueType, context.ResolveValue(value))
@@ -211,7 +211,7 @@ local function createEntryValidator(context, validateValue)
 end
 
 --------------------------------------------------------------------------------
--- Schema driven parameter validation, shared by triggers, actions and objective triggers
+-- Schema driven parameter validation, shared by triggers, actions and objective conditions
 --------------------------------------------------------------------------------
 
 --- Every parameter may differ by difficulty, and read its value from variables.
@@ -219,7 +219,7 @@ local function createSchemaValidator(context, parameterValidators, validateParam
 	local validateTableType = parameterValidators[context.Types.Table]
 
 	--- @param name string what the entity is called in messages. An objective's inline
-	---        trigger is reported against the objective, but named 'Objective trigger'.
+	---        condition is reported against the objective, but named 'Objective condition'.
 	--- @param schemaParameters table parameter schemas indexed by entity type
 	return function(reporter, id, name, schemaParameters, entityType, parameters)
 		if not entityType then
@@ -309,7 +309,7 @@ local function validateStagesSection(context, report, validateValue, validateEnt
 end
 
 --------------------------------------------------------------------------------
--- Stockpile triggers, as triggers and as objective triggers
+-- Stockpile conditions, on triggers and on objectives
 --------------------------------------------------------------------------------
 
 --- A unit def known only by name, as in the standalone validator, has no weapons to check.
@@ -415,57 +415,69 @@ local function validateUnitFilterExclusions(context, reporter, id, trigger)
 	end
 end
 
---------------------------------------------------------------------------------
--- Objectives: fields and inline triggers
---------------------------------------------------------------------------------
-
---- The objective's `amount` is its threshold, so the inline trigger carries none of its own.
-local function validateObjectiveInlineTrigger(context, objectiveReport, validateSchema, objective, objectiveID)
-	local trigger = objective.trigger
-	if type(trigger) ~= "table" or context.IsDifficultiesTable(trigger) or context.IsVariableReference(trigger) then
+local function validateVariableValueCondition(context, reporter, id, condition)
+	if condition.type ~= context.ConditionTypes.VariableValue or type(condition.parameters) ~= "table" then
 		return
 	end
 
-	if trigger.settings ~= nil then
-		objectiveReport.Error(objectiveID, "Objective trigger must not have a 'settings' field")
-	end
-	if trigger.actions ~= nil then
-		objectiveReport.Error(objectiveID, "Objective trigger must not have an 'actions' field")
-	end
-	for _, fieldName in ipairs(THRESHOLD_FIELDS) do
-		if trigger[fieldName] ~= nil then
-			objectiveReport.Error(
-				objectiveID,
-				"Objective trigger must not have a '" .. fieldName .. "' field; use the objective's amount"
+	for _, key in ipairs(context.PossibleValues(condition.parameters.key)) do
+		local value = context.Variables[key]
+		if value ~= nil and type(value) ~= "number" then
+			reporter.Error(
+				id,
+				"Variable '" .. key .. "' is a " .. type(value) .. ", so VariableValue cannot check it",
+				"Parameter: key"
 			)
 		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Objectives: fields and inline conditions
+--------------------------------------------------------------------------------
+
+--- Objectives declare their condition inline, in the same flat shape as a trigger:
+--- `type`, `parameters` and a threshold. An objective without a `type` is completed by
+--- actions alone; `count` then sets how many UpdateObjective steps complete it.
+local function validateObjectiveCondition(
+	context,
+	objectiveReport,
+	validateSchema,
+	validateValue,
+	objective,
+	objectiveID
+)
+	if objective.type == nil then
+		if objective.parameters ~= nil then
+			objectiveReport.Error(objectiveID, "Objective has parameters but no condition type")
+		end
+		if objective.atLeast ~= nil or objective.atMost ~= nil then
+			objectiveReport.Error(objectiveID, "Objective has atLeast/atMost but no condition type")
+		end
+		validateConditionThreshold(context, objectiveReport, objectiveID, objective, validateValue)
+		return
 	end
 
 	validateSchema(
 		objectiveReport,
 		objectiveID,
-		"Objective trigger",
+		"Objective condition",
 		context.ConditionParameters,
-		trigger.type,
-		trigger.parameters
+		objective.type,
+		objective.parameters
 	)
-	validateStockpileTrigger(context, objectiveReport, objectiveID, trigger)
-	validateUnitFilterExclusions(context, objectiveReport, objectiveID, trigger)
+	validateConditionThreshold(context, objectiveReport, objectiveID, objective, validateValue)
+	validateStockpileTrigger(context, objectiveReport, objectiveID, objective)
+	validateUnitFilterExclusions(context, objectiveReport, objectiveID, objective)
+	validateVariableValueCondition(context, objectiveReport, objectiveID, objective)
 end
 
 local function validateObjectivesSection(context, report, validateFieldValue, validateEntry, validateSchema)
 	local objectiveReport = reporterFor(report, SECTIONS.Objectives, "Objective")
 
-	-- The inline trigger is registered before the difficulty and variables are resolved,
-	-- so it can't vary. Its parameters can, as any trigger's.
-	local function validateField(fieldType, value, fieldName)
-		if fieldName == "trigger" and context.IsDifficultiesTable(value) then
-			return { { message = "Objective 'trigger' field does not support difficulties" } }
-		end
-		if fieldName == "trigger" and context.IsVariableReference(value) then
-			return { { message = "Objective 'trigger' field does not support variables" } }
-		end
-		return validateFieldValue(fieldType, value)
+	local allowedKeys = table.copy(objectiveFieldTypes)
+	for _, fieldName in ipairs({ "type", "parameters", "count", "atLeast", "atMost" }) do
+		allowedKeys[fieldName] = true
 	end
 
 	for objectiveID, objective in pairs(context.Objectives) do
@@ -476,9 +488,32 @@ local function validateObjectivesSection(context, report, validateFieldValue, va
 				objectiveReport.Error(objectiveID, "Objective has empty textKey")
 			end
 
-			validateNoUnknownKeys(objectiveReport, objectiveID, objective, objectiveFieldTypes, "Field")
-			validateTypedFields(objectiveReport, objectiveID, validateField, objectiveFieldTypes, objective, "Field")
-			validateObjectiveInlineTrigger(context, objectiveReport, validateSchema, objective, objectiveID)
+			validateNoUnknownKeys(objectiveReport, objectiveID, objective, allowedKeys, "Field")
+			validateTypedFields(
+				objectiveReport,
+				objectiveID,
+				validateFieldValue,
+				objectiveFieldTypes,
+				objective,
+				"Field"
+			)
+			-- The condition record is registered before the difficulty and variables are resolved,
+			-- so its type can't vary. Its parameters and threshold can, as any trigger's.
+			if type(objective.type) == "table" then
+				objectiveReport.Error(
+					objectiveID,
+					"Objective condition type does not support difficulties or variables"
+				)
+			else
+				validateObjectiveCondition(
+					context,
+					objectiveReport,
+					validateSchema,
+					validateFieldValue,
+					objective,
+					objectiveID
+				)
+			end
 		end
 	end
 end
@@ -567,6 +602,7 @@ local function validateTriggersSection(
 			)
 			validateStockpileTrigger(context, triggerReport, triggerID, trigger)
 			validateUnitFilterExclusions(context, triggerReport, triggerID, trigger)
+			validateVariableValueCondition(context, triggerReport, triggerID, trigger)
 		end
 	end
 end
@@ -753,6 +789,51 @@ local function validateFollowCameraEnding(context, actionReport, actionID, actio
 	end
 end
 
+-- A variable keeps the type of its starting value.
+local function validateWriteVariableAction(context, actionReport, actionID, action)
+	if action.type ~= context.ActionTypes.WriteVariable or type(action.parameters) ~= "table" then
+		return
+	end
+
+	for _, key in ipairs(context.PossibleValues(action.parameters.key)) do
+		local current = context.Variables[key]
+		if current ~= nil then
+			for _, value in ipairs(context.PossibleValues(action.parameters.value)) do
+				if value ~= nil and type(value) ~= type(current) then
+					actionReport.Error(
+						actionID,
+						"Variable '"
+							.. key
+							.. "' is a "
+							.. type(current)
+							.. ", so WriteVariable cannot write a "
+							.. type(value)
+							.. " to it",
+						"Parameter: value"
+					)
+				end
+			end
+		end
+	end
+end
+
+local function validateAddToVariableAction(context, actionReport, actionID, action)
+	if action.type ~= context.ActionTypes.AddToVariable or type(action.parameters) ~= "table" then
+		return
+	end
+
+	for _, key in ipairs(context.PossibleValues(action.parameters.key)) do
+		local current = context.Variables[key]
+		if current ~= nil and type(current) ~= "number" then
+			actionReport.Error(
+				actionID,
+				"Variable '" .. key .. "' is a " .. type(current) .. ", so AddToVariable cannot add to it",
+				"Parameter: key"
+			)
+		end
+	end
+end
+
 local function validateActionsSection(context, report, parameterValidators, validateEntry, validateSchema)
 	local actionReport = reporterFor(report, SECTIONS.Actions, "Action")
 	local validateAttributeAction = createAttributeActionValidator(context, parameterValidators)
@@ -765,6 +846,8 @@ local function validateActionsSection(context, report, parameterValidators, vali
 			validateIssueOrdersAction(context, actionReport, actionID, action)
 			validateAddBuildOptionAction(context, actionReport, actionID, action)
 			validateFollowCameraEnding(context, actionReport, actionID, action)
+			validateWriteVariableAction(context, actionReport, actionID, action)
+			validateAddToVariableAction(context, actionReport, actionID, action)
 		end
 	end
 end
@@ -817,6 +900,57 @@ local function validateLoadoutsSection(context, report, parameterValidators)
 end
 
 --------------------------------------------------------------------------------
+-- Variables: the mission's variables and their starting values
+--------------------------------------------------------------------------------
+
+local function validateVariablesSection(context, report, parameterValidators)
+	local variableReport = reporterFor(report, SECTIONS.Variables, "Variable")
+	local validateVariableType = parameterValidators[context.Types.VariableType]
+	local declarations = {
+		{ field = "Variables", values = context.DeclaredVariables },
+		{ field = "PersistentVariables", values = context.DeclaredPersistentVariables },
+	}
+
+	for _, declaration in ipairs(declarations) do
+		for key, value in pairs(declaration.values) do
+			local id = tostring(key)
+			if type(key) ~= "string" then
+				variableReport.Error(
+					id,
+					"Variable key must be a string, got " .. type(key),
+					"In: " .. declaration.field
+				)
+			end
+			for _, result in ipairs(validateVariableType(value) or {}) do
+				variableReport.Error(
+					id .. (result.parameterNameSuffix or ""),
+					result.message,
+					"In: " .. declaration.field
+				)
+			end
+		end
+	end
+
+	for key, value in pairs(context.DeclaredPersistentVariables) do
+		if context.DeclaredVariables[key] ~= nil then
+			variableReport.Error(tostring(key), "Variable is declared in both Variables and PersistentVariables")
+		end
+		local savedValue = context.SavedVariables[key]
+		if savedValue ~= nil and type(savedValue) ~= type(value) then
+			variableReport.Warn(
+				tostring(key),
+				"Saved value is a "
+					.. type(savedValue)
+					.. ", but the variable is a "
+					.. type(value)
+					.. ", so the saved value is ignored",
+				"In: PersistentVariables"
+			)
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
 
 local function validate(context, report, parameterValidators)
 	local validateValue, validateValueWithDifficulties, validateValueWithDifficultiesAndVariables =
@@ -840,6 +974,7 @@ local function validate(context, report, parameterValidators)
 	validateActionsSection(context, report, parameterValidators, validateEntry, validateSchema)
 	validateCutscenesSection(context, report, validateValueWithDifficulties, validateEntry)
 	validateLoadoutsSection(context, report, parameterValidators)
+	validateVariablesSection(context, report, parameterValidators)
 end
 
 return {

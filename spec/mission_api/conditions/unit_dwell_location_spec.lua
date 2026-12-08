@@ -14,9 +14,10 @@ end
 MissionApiBuilder.new():Install()
 
 local unitDwellLocation = MissionSpecEnv.include(env, "luarules/mission_api/conditions/unit_dwell_location.lua")
-local onUnitsEnteredArea = unitDwellLocation.callins.UnitsEnteredArea
-local onUnitsLeftArea = unitDwellLocation.callins.UnitsLeftArea
-local onGameFrame = unitDwellLocation.callins.GameFrame
+local callins = ConditionContextBuilder.DispatchedCallins(unitDwellLocation.callins)
+local onUnitsEnteredArea = callins.UnitsEnteredArea
+local onUnitsLeftArea = callins.UnitsLeftArea
+local onGameFrame = callins.GameFrame
 
 describe("mission_api.conditions.unit_dwell_location", function()
 	before_each(function()

@@ -116,45 +116,48 @@ describe("mission_api difficulty pipeline", function()
 			Objectives = {
 				surviveTimer = {
 					textKey = "survive",
-					amount = { difficulties = { Easy = 2, Hard = 4 } },
-					trigger = {
-						type = conditionTypes.TimeElapsed,
-						parameters = { seconds = { difficulties = { Easy = 90, Hard = 45 } } },
+					type = conditionTypes.TotalUnitsBuilt,
+					parameters = {
+						teamName = "player",
+						unitDefName = { difficulties = { Easy = "armwar", Hard = "armpw" } },
 					},
+					count = { difficulties = { Easy = 2, Hard = 4 } },
 				},
 				killBots = {
 					textKey = "kill",
-					amount = { difficulties = { Easy = 3, Hard = 6 } },
+					type = conditionTypes.TotalUnitsKilled,
+					parameters = { teamName = "player", unitName = "bot" },
+					count = { difficulties = { Easy = 3, Hard = 6 } },
 					nextStage = { difficulties = { Easy = "s1", Hard = "s2" } },
-					trigger = {
-						type = conditionTypes.TotalUnitsKilled,
-						parameters = { teamName = "player", unitName = "bot" },
-					},
 				},
 				holdBots = {
 					textKey = "hold",
-					amount = { difficulties = { Easy = 1, Hard = 2 } },
-					trigger = {
-						type = conditionTypes.UnitsOwned,
-						parameters = { teamName = "player", unitName = "bot" },
-					},
+					type = conditionTypes.UnitsOwned,
+					parameters = { teamName = "player", unitName = "bot" },
+					atLeast = { difficulties = { Easy = 1, Hard = 2 } },
 				},
 			},
 			Triggers = {
 				wave = {
-					type = conditionTypes.TimeElapsed,
-					parameters = { seconds = { difficulties = { Easy = 120, Hard = 60 } } },
+					type = conditionTypes.CountdownReached,
+					parameters = {
+						countdownID = "waveTimer",
+						timeRemaining = { difficulties = { Easy = 120, Hard = 60 } },
+					},
 					settings = { difficulties = { "Medium", "Hard" } },
 					actions = { "spawnBots", "announce" },
 				},
 				anyDifficulty = {
-					type = conditionTypes.TimeElapsed,
-					parameters = { seconds = 5 },
+					type = conditionTypes.MissionStarted,
 					settings = { difficulties = {} },
-					actions = { "announce" },
+					actions = { "startWaveTimer", "announce" },
 				},
 			},
 			Actions = {
+				startWaveTimer = {
+					type = actionTypes.AddCountdown,
+					parameters = { countdownID = "waveTimer", seconds = 300 },
+				},
 				spawnBots = {
 					type = actionTypes.SpawnUnits,
 					parameters = {
@@ -201,7 +204,7 @@ describe("mission_api difficulty pipeline", function()
 
 	it("resolves trigger parameters and converts the settings gate names to difficulty values", function()
 		local missionApi = loadMission(wrappedMission(), HARD)
-		assert.are.equal(60, missionApi.Triggers.wave.parameters.seconds)
+		assert.are.equal(60, missionApi.Triggers.wave.parameters.timeRemaining)
 		assert.are.same({ MEDIUM, HARD }, missionApi.Triggers.wave.settings.difficulties)
 		assert.are.same({}, missionApi.Triggers.anyDifficulty.settings.difficulties)
 	end)
@@ -212,28 +215,25 @@ describe("mission_api difficulty pipeline", function()
 		assert.are.equal(2, #missionApi.Actions.spawnBots.parameters.unitLoadout)
 	end)
 
-	it("resolves objective fields and copies the amount onto the condition records", function()
+	it("resolves objective fields and copies thresholds onto the condition records", function()
 		local missionApi = loadMission(wrappedMission(), HARD)
 
-		assert.are.equal(4, missionApi.Objectives.surviveTimer.amount)
 		assert.are.equal(4, missionApi.Objectives.surviveTimer.target)
 		assert.are.equal(6, missionApi.Objectives.killBots.target)
 		assert.are.equal("s2", missionApi.Objectives.killBots.nextStage)
 		assert.are.equal(2, missionApi.Objectives.holdBots.target)
 
-		---@type { count: number, settings: { repeating: boolean }, parameters: { seconds: number } }
+		---@type { count: number, parameters: { unitDefName: string } }
 		local surviveRecord = missionApi.Triggers.__objective_surviveTimer
 		assert.are.equal(4, surviveRecord.count)
-		assert.is_falsy(surviveRecord.settings.repeating)
-		assert.are.equal(45, surviveRecord.parameters.seconds)
+		assert.are.equal("armpw", surviveRecord.parameters.unitDefName)
 		assert.are.equal(6, missionApi.Triggers.__objective_killBots.count)
 		assert.are.equal(2, missionApi.Triggers.__objective_holdBots.atLeast)
-		assert.is_nil(missionApi.Triggers.__objective_holdBots.count)
 	end)
 
 	it("resolves the same mission differently on another difficulty", function()
 		local missionApi = loadMission(wrappedMission(), EASY)
-		assert.are.equal(120, missionApi.Triggers.wave.parameters.seconds)
+		assert.are.equal(120, missionApi.Triggers.wave.parameters.timeRemaining)
 		assert.are.equal(1, #missionApi.Actions.spawnBots.parameters.unitLoadout)
 		assert.are.equal(2, missionApi.Objectives.surviveTimer.target)
 		assert.are.equal(2, missionApi.Triggers.__objective_surviveTimer.count)
@@ -247,8 +247,14 @@ describe("mission_api difficulty pipeline", function()
 		local missionApi = loadMission(mission, HARD)
 
 		assert.are.same({}, logged)
-		assert.are.equal(8, missionApi.Triggers.spawnWave.parameters.seconds)
-		assert.are.equal(4, missionApi.Objectives.surviveWaves.amount)
+		local spawnWaveSeconds
+		for _, action in pairs(missionApi.Actions) do
+			if action.type == actionTypes.AddCountdown and action.parameters.countdownID == "spawnWave" then
+				spawnWaveSeconds = action.parameters.seconds
+			end
+		end
+		assert.are.equal(8, spawnWaveSeconds)
+		assert.are.equal(4, missionApi.Objectives.surviveWaves.target)
 		assert.are.same({ MEDIUM, HARD }, missionApi.Triggers.hardOnly.settings.difficulties)
 	end)
 
@@ -256,8 +262,11 @@ describe("mission_api difficulty pipeline", function()
 		local _, result = loadMission({
 			Triggers = {
 				wave = {
-					type = conditionTypes.TimeElapsed,
-					parameters = { seconds = { difficulties = { Easy = 120, Hard = "soon" } } },
+					type = conditionTypes.CountdownReached,
+					parameters = {
+						countdownID = "waveTimer",
+						timeRemaining = { difficulties = { Easy = 120, Hard = "soon" } },
+					},
 					actions = { "announce" },
 				},
 			},

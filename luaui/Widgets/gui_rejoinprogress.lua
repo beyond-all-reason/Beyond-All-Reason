@@ -350,6 +350,7 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = gl.GetViewSizes()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 	width = mathFloor(vsy * 0.23)
 	height = mathFloor(vsy * 0.046)
 	widgetScale = (vsy / height) * 0.0425

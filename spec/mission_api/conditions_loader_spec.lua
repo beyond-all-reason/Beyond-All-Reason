@@ -168,10 +168,21 @@ describe("mission_api.conditions_loader", function()
 			local T = realDefinitions.Types
 			local C = realDefinitions.Callins
 
-			-- TimeElapsed runs on a hidden countdown, added at GameStart:
-			assert.is_function(C.GameStart[T.TimeElapsed])
-			assert.is_function(C.CountdownEnded[T.TimeElapsed])
-			assert.is_nil(C.GameFrame[T.TimeElapsed])
+			-- Countdowns drive the countdown triggers, and the mission's start drives MissionStarted:
+			assert.is_function(C.GameStart[T.MissionStarted])
+			assert.is_function(C.CountdownEnded[T.CountdownFinished])
+			assert.is_function(C.CountdownTick[T.CountdownReached])
+			assert.is_nil(C.GameFrame[T.CountdownFinished])
+
+			-- Campaign AI signals drive the squad triggers:
+			assert.is_function(C.SquadAssembled[T.SquadAssembled])
+			assert.is_function(C.SquadDisbanded[T.SquadDisbanded])
+			assert.is_function(C.SquadEnteredRegion[T.SquadEnteredRegion])
+			assert.is_function(C.SquadLeftRegion[T.SquadLeftRegion])
+
+			-- A player's interface events drive the interface triggers:
+			assert.is_function(C.ElementClicked[T.ElementClicked])
+			assert.is_function(C.HotkeyUsed[T.HotkeyUsed])
 
 			-- GameFrame drives resource triggers:
 			assert.is_function(C.GameFrame[T.ResourceStored])
@@ -191,6 +202,11 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.UnitFinished[T.UnitsGatheredInLocation])
 			assert.is_function(C.UnitDestroyed[T.UnitsGatheredInLocation])
 			assert.is_function(C.UnitGiven[T.UnitsGatheredInLocation])
+			assert.is_function(C.UnitsEnteredArea[T.AreaCleared])
+			assert.is_function(C.UnitsLeftArea[T.AreaCleared])
+			assert.is_function(C.GameFrame[T.AreaCleared])
+			assert.is_function(C.MetaUnitAdded[T.AreaCleared])
+			assert.is_function(C.MetaUnitRemoved[T.AreaCleared])
 
 			-- Event-driven triggers:
 			assert.is_function(C.MetaUnitAdded[T.UnitExists])
