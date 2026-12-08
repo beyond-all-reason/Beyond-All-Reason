@@ -2,7 +2,9 @@ local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 
 -- Moves the camera through keyframes, see camera_keyframe_schema.lua.
 local function playCameraSequence(keyframes, ending, restoreSlot, restoreDuration, restoreEasing, releaseDuration, releaseEasing, clock)
+	local cameraActionID = GG['MissionAPI'].Modules.Camera.StartCameraAction()
 	SendToUnsynced('MissionCameraPlay', {
+		cameraActionID = cameraActionID,
 		keyframes = GG['MissionAPI'].Modules.Camera.BuildKeyframes(keyframes),
 		ending = ending,
 		restoreSlot = restoreSlot,
