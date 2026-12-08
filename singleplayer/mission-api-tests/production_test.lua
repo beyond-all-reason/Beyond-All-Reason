@@ -18,18 +18,23 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'disableProductionCountdown', 'defineReservesCountdown', 'enableProductionCountdown' },
+	},
+
 	disableProduction = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 60,
+			countdownID = 'disableProduction',
 		},
 		actions = { 'disableProduction', 'messageDisableProduction' },
 	},
 
 	defineReserves = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 75,
+			countdownID = 'defineReserves',
 		},
 		actions = { 'defineReserves' },
 	},
@@ -43,15 +48,30 @@ local triggers = {
 	},
 
 	enableProduction = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 150,
+			countdownID = 'enableProduction',
 		},
 		actions = { 'enableProduction', 'messageEnableProduction' },
 	},
 }
 
 local actions = {
+
+	disableProductionCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'disableProduction', seconds = 60, displayed = false },
+	},
+
+	defineReservesCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'defineReserves', seconds = 75, displayed = false },
+	},
+
+	enableProductionCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'enableProduction', seconds = 150, displayed = false },
+	},
 
 	disableProduction = {
 		type = actionTypes.DisableProduction,

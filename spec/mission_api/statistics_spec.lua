@@ -15,6 +15,7 @@ describe("mission_api.statistics", function()
 	local activated -- ordered list of activated triggers
 	---@type table[]
 	local measured -- ordered list of { trigger, value } handed to EvaluateMetric
+	local batch ---@type table
 
 	-- Fakes injected in place of the gadget's trigger core:
 	local function processTriggersOfType(conditionType, func)
@@ -45,12 +46,13 @@ describe("mission_api.statistics", function()
 		activated = {}
 		measured = {}
 		GG["MissionAPI"] = {}
+		batch = VFS.Include("luarules/mission_api/batch.lua")
 		statistics.Init({
 			processTriggersOfType = processTriggersOfType,
 			activateTrigger = activateTrigger,
 			evaluateLastValue = evaluateLastValue,
 			conditionKinds = conditionKinds,
-			batch = VFS.Include("luarules/mission_api/batch.lua"),
+			batch = batch,
 		})
 	end)
 
@@ -83,6 +85,19 @@ describe("mission_api.statistics", function()
 			statistics.Increment(EVENT_TYPE, 0, "armwar", {})
 
 			assert.are.equal(0, #measured)
+		end)
+
+		it("activates once the batch's callin is done; never during the callin", function()
+			triggers.eventDeferred = makeTrigger(EVENT_TYPE, { teamName = 0 })
+
+			local activatedDuringCallin
+			batch.Run(function()
+				statistics.Increment(EVENT_TYPE, 0, "armwar", {})
+				activatedDuringCallin = #activated
+			end)
+
+			assert.are.equal(0, activatedDuringCallin)
+			assert.are.equal(1, #activated)
 		end)
 	end)
 
@@ -117,6 +132,18 @@ describe("mission_api.statistics", function()
 			statistics.Decrement(METRIC_TYPE, 0, "armwar", {})
 
 			assert.are.equal(0, #activated)
+		end)
+
+		it("reports a batch's changes once, with the net value; never an intermediate result", function()
+			triggers.metricNetValue = makeTrigger(METRIC_TYPE, { teamName = 0 })
+
+			batch.Run(function()
+				statistics.Increment(METRIC_TYPE, 0, "armwar", {})
+				statistics.Increment(METRIC_TYPE, 0, "armwar", {})
+			end)
+
+			assert.are.equal(1, #measured)
+			assert.are.equal(2, measured[1].value)
 		end)
 	end)
 

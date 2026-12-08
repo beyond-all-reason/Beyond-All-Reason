@@ -3,10 +3,25 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnTurretAndBotsCountdown',
+			'squadSetOffCountdown',
+			'spawnCancelDemoCountdown',
+			'reclaimCancelDemoCountdown',
+			'spawnAssistDemoCountdown',
+			'joinAssistDemoCountdown',
+			'spawnReclaimDemoCountdown',
+			'orderReclaimDemoCountdown',
+			'spawnProductionDemoCountdown',
+		},
+	},
+
 	spawnTurretAndBots = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnTurretAndBots',
 		},
 		actions = { 'spawnTurret', 'spawnBots', 'moveBots1' },
 	},
@@ -74,9 +89,9 @@ local triggers = {
 	},
 
 	squadSetOff = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'squadSetOff',
 		},
 		actions = { 'spawnSquad', 'moveSquad' },
 	},
@@ -153,17 +168,17 @@ local triggers = {
 	},
 
 	spawnCancelDemo = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 10, -- The build is underway before the reclaim.
+			countdownID = 'spawnCancelDemo',
 		},
 		actions = { 'spawnCanceler', 'orderCancelerBuild' },
 	},
 
 	reclaimCancelDemo = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 21, -- Reclaim mid-build: ~11s into a ~32s solar.
+			countdownID = 'reclaimCancelDemo',
 		},
 		actions = { 'nameDoomedSolar', 'reclaimDoomedSolar' },
 	},
@@ -177,17 +192,17 @@ local triggers = {
 	},
 
 	spawnAssistDemo = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 30,
+			countdownID = 'spawnAssistDemo',
 		},
 		actions = { 'spawnPlacer', 'orderPlacerBuild' },
 	},
 
 	joinAssistDemo = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 36, -- The build is in progress, so an identical build-order becomes a build-assist.
+			countdownID = 'joinAssistDemo',
 		},
 		actions = { 'spawnAssister', 'orderAssisterBuild' },
 	},
@@ -202,18 +217,18 @@ local triggers = {
 	},
 
 	spawnReclaimDemo = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 50,
+			countdownID = 'spawnReclaimDemo',
 		},
 		actions = { 'spawnDoomedRadar', 'spawnReclaimer' },
 	},
 
 	-- Split off the spawn, since an order does not take on the frame its target unit is spawned.
 	orderReclaimDemo = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 52,
+			countdownID = 'orderReclaimDemo',
 		},
 		actions = { 'orderReclaimerReclaim' },
 	},
@@ -244,9 +259,9 @@ local triggers = {
 	},
 
 	spawnProductionDemo = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 45,
+			countdownID = 'spawnProductionDemo',
 		},
 		actions = { 'spawnFactories', 'orderBotLabBuilds', 'orderVehiclePlantBuilds' },
 	},
@@ -292,6 +307,63 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnTurretAndBotsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnTurretAndBots', seconds = 1, displayed = false },
+	},
+
+	squadSetOffCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'squadSetOff', seconds = 3, displayed = false },
+	},
+
+	spawnCancelDemoCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'spawnCancelDemo',
+			seconds = 10, -- The build is underway before the reclaim.
+			displayed = false,
+		},
+	},
+
+	reclaimCancelDemoCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'reclaimCancelDemo',
+			seconds = 21, -- Reclaim mid-build: ~11s into a ~32s solar.
+			displayed = false,
+		},
+	},
+
+	spawnAssistDemoCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnAssistDemo', seconds = 30, displayed = false },
+	},
+
+	joinAssistDemoCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'joinAssistDemo',
+			seconds = 36, -- The build is in progress, so an identical build-order becomes a build-assist.
+			displayed = false,
+		},
+	},
+
+	spawnReclaimDemoCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnReclaimDemo', seconds = 50, displayed = false },
+	},
+
+	orderReclaimDemoCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderReclaimDemo', seconds = 52, displayed = false },
+	},
+
+	spawnProductionDemoCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnProductionDemo', seconds = 45, displayed = false },
+	},
 
 	spawnTurret = {
 		type = actionTypes.SpawnUnits,
