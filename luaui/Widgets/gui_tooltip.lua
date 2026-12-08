@@ -39,13 +39,16 @@ A value is text (lines at "\n") or a table of parts, each optional:
   title = "Nettle",                        the title argument goes first
   text = "Light Anti-Air Missile Tower",   lines below the title
   corner = "T2",                           a small label in the top right corner
-  rows = { { "Average speed", "11.5" }, { "Minimum speed", "4", dim = true } },   a table
+  rows = { { "Average speed", "11.5" }, { "Minimum speed", "4", dim = true } },   a table; a row with lit = true is the one
+                                           in use (a band behind it; no stripes then, they would read as one); a value
+                                           may hold more lines ("\n"), the row grows to hold them
   tags = { { tag, tag }, { tag } },        rows of tags, each { icon = "LuaUI/Images/...", label = "Medium", color = { r, g, b, a } },
                                            icon and label optional; an icon that is no file is left out
   note = "...",                            dimmer lines at the bottom
   graph = { points = { x, y, ... }, xMax = 9000, yMax = 15, left = "-5:00", right = "0:00" },
                                            a small line chart: x 0 to xMax, y 0 to yMax, what to call its left and right ends;
-                                           in the values' colour unless given color = { r, g, b }
+                                           in the values' colour unless given color = { r, g, b }; yLabel = "15%" in place
+                                           of yMax's number at its top
   cost = { metal = 80, energy = 900 },     in the bottom right corner (numbers rounded; a number as a string, "2.04", as it is)
 Tables are compared by value and copied: a new one each call redraws nothing while it is the same.
 
@@ -66,6 +69,7 @@ local NONE = {}
 local PART_TEXT = "\255\244\244\244"
 local PART_DIM = "\255\170\176\174"
 local ROW_STRIPE = { 1, 1, 1, 0.05 }
+local ROW_LIT = { 1, 1, 1, 0.12 }
 local TAG_PLATE = { 1, 1, 1, 0.08 }
 local GRAPH_GRID = { 1, 1, 1, 0.1 }
 local GRAPH_LINE = { 244 / 255, 244 / 255, 244 / 255 } -- PART_TEXT, as the rows' values
@@ -563,13 +567,24 @@ local function measureParts(view, W, H)
 	if rows and #rows > 0 then
 		H = H > 0 and H + gap or H
 		local labelW, valueW = 0, 0
-		for i = 1, #rows do
-			labelW = mathMax(labelW, font:GetTextWidth(textOf(rows[i][1]) or "") * fontSize)
-			valueW = mathMax(valueW, font:GetTextWidth(textOf(rows[i][2]) or "") * fontSize)
-		end
+		parts.rowsLit = false
 		parts.rowsTop, parts.rowH = H, math_floor(fontSize * 1.42)
+		-- each row's lines, its top from the first's and its height: a value's more lines a text line apart
+		parts.rowValues, parts.rowTops, parts.rowHeights = {}, {}, {}
+		local top = 0
+		for i = 1, #rows do
+			parts.rowsLit = parts.rowsLit or rows[i].lit == true
+			labelW = mathMax(labelW, font:GetTextWidth(textOf(rows[i][1]) or "") * fontSize)
+			local lines = string_lines(textOf(rows[i][2]) or "")
+			for k = 1, #lines do
+				valueW = mathMax(valueW, font:GetTextWidth(lines[k]) * fontSize)
+			end
+			local h = parts.rowH + math_floor((#lines - 1) * lineHeight + 0.5)
+			parts.rowValues[i], parts.rowTops[i], parts.rowHeights[i] = lines, top, h
+			top = top + h
+		end
 		parts.valueX = math_ceil(labelW) + fontSize * 2
-		H = H + #rows * parts.rowH
+		H = H + top
 		span(H, parts.valueX + math_ceil(valueW))
 	end
 	local tags = view.tags
@@ -620,7 +635,8 @@ local function measureParts(view, W, H)
 		H = H > 0 and H + gap or H
 		parts.graphTop, parts.graphH = H, math_floor(42 * widgetScale)
 		parts.axisFs = math_floor(fontSize * 0.8)
-		parts.axisW = math_ceil(font:GetTextWidth(tostring(graph.yMax)) * parts.axisFs) + math_floor(5 * widgetScale)
+		parts.axisW = math_ceil(font:GetTextWidth(graph.yLabel or tostring(graph.yMax)) * parts.axisFs)
+			+ math_floor(5 * widgetScale)
 		parts.axisH = math_floor(fontSize * 1.15)
 		H = H + parts.graphH + parts.axisH
 		span(H, parts.axisW + math_floor(170 * widgetScale))
@@ -711,14 +727,19 @@ local function drawParts(parts, addX, addY, maxWidth)
 	end
 	if parts.rowsTop then
 		for i, row in ipairs(view.rows) do
-			local top = addY - parts.rowsTop - (i - 1) * parts.rowH
-			if i % 2 == 0 then
-				RectRound(addX - bgpadding, top - parts.rowH, right + bgpadding, top, 0, 0, 0, 0, 0, ROW_STRIPE)
+			local top = addY - parts.rowsTop - parts.rowTops[i]
+			local bottom = top - parts.rowHeights[i]
+			if row.lit then
+				RectRound(addX - bgpadding, bottom, right + bgpadding, top, 0, 0, 0, 0, 0, ROW_LIT)
+			elseif i % 2 == 0 and not parts.rowsLit then
+				RectRound(addX - bgpadding, bottom, right + bgpadding, top, 0, 0, 0, 0, 0, ROW_STRIPE)
 			end
 			local color = row.dim and PART_DIM or PART_TEXT
 			local cy = math_floor(top - parts.rowH * 0.5)
 			text(color .. (textOf(row[1]) or ""), addX, cy, fontSize, "ov")
-			text(color .. (textOf(row[2]) or ""), addX + parts.valueX, cy, fontSize, "ov")
+			for k, line in ipairs(parts.rowValues[i]) do
+				text(color .. line, addX + parts.valueX, math_floor(cy - (k - 1) * lineHeight), fontSize, "ov")
+			end
 		end
 	end
 	if parts.tagsTop then
@@ -760,7 +781,7 @@ local function drawParts(parts, addX, addY, maxWidth)
 		gl.Rect(left, bottom, right, bottom + 1)
 		local labelY = bottom - math_floor(parts.axisH * 0.5)
 		text(
-			PART_DIM .. tostring(g.yMax),
+			PART_DIM .. (g.yLabel or tostring(g.yMax)),
 			left - math_floor(5 * widgetScale),
 			top - math_floor(parts.axisFs * 0.5),
 			parts.axisFs,
@@ -918,6 +939,7 @@ end
 
 function widget:ViewResize(x, y)
 	vsx, vsy = spGetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 
 	font, loadedFontSize = WG.fonts.getFont()
 	font2 = WG.fonts.getFont(2, 1.6)

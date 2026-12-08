@@ -30,69 +30,75 @@ local objectives = {
 
 	surviveAlpha = {
 		textKey = 'survive_alpha_countdown',
-		trigger = {
-			type = conditionTypes.CountdownFinished,
-			parameters = {
-				countdownID = 'alpha',
-			},
+		type = conditionTypes.CountdownFinished,
+		parameters = {
+			countdownID = 'alpha',
 		},
 	},
 }
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'addCountdownsCountdown', 'pauseHeldCountdown', 'cancelDoomedCountdown', 'unpauseHeldCountdown',
+			'setAdjustedCountdown', 'addAdjustedTimeCountdown', 'removeAdjustedTimeCountdown',
+		},
+	},
+
 	addCountdowns = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'addCountdowns',
 		},
 		actions = { 'addAlpha', 'addDoomed', 'addHeld', 'addAdjusted', 'addHidden' },
 	},
 
 	pauseHeld = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'pauseHeld',
 		},
 		actions = { 'pauseHeld' },
 	},
 
 	cancelDoomed = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 4,
+			countdownID = 'cancelDoomed',
 		},
 		actions = { 'cancelDoomed' },
 	},
 
 	unpauseHeld = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'unpauseHeld',
 		},
 		actions = { 'unpauseHeld' },
 	},
 
 	setAdjusted = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 4,
+			countdownID = 'setAdjusted',
 		},
 		actions = { 'setAdjusted' },
 	},
 
 	addAdjustedTime = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'addAdjustedTime',
 		},
 		actions = { 'addAdjustedTime' },
 	},
 
 	removeAdjustedTime = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 8,
+			countdownID = 'removeAdjustedTime',
 		},
 		actions = { 'removeAdjustedTime' },
 	},
@@ -158,6 +164,41 @@ local triggers = {
 }
 
 local actions = {
+
+	addCountdownsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'addCountdowns', seconds = 1, displayed = false },
+	},
+
+	pauseHeldCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'pauseHeld', seconds = 3, displayed = false },
+	},
+
+	cancelDoomedCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'cancelDoomed', seconds = 4, displayed = false },
+	},
+
+	unpauseHeldCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'unpauseHeld', seconds = 6, displayed = false },
+	},
+
+	setAdjustedCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'setAdjusted', seconds = 4, displayed = false },
+	},
+
+	addAdjustedTimeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'addAdjustedTime', seconds = 6, displayed = false },
+	},
+
+	removeAdjustedTimeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'removeAdjustedTime', seconds = 8, displayed = false },
+	},
 
 	addAlpha = {
 		type = actionTypes.AddCountdown,

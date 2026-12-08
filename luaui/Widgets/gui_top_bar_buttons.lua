@@ -225,9 +225,6 @@ local function updateButtons()
 	if WG.options then
 		addButton("options", BAR.I18N("ui.topbar.button.settings"))
 	end
-	if WG.keybinds then
-		addButton("keybinds", BAR.I18N("ui.topbar.button.keys"))
-	end
 	if WG.changelog and not isScenario then
 		addButton("changelog", BAR.I18N("ui.topbar.button.changes"))
 	end
@@ -372,6 +369,8 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = gl.GetViewSizes()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	height = orgHeight * (1 + (ui_scale - 1) / 1.7)
 
 	bgpadding = WG.FlowUI.elementPadding
 	RectRound = WG.FlowUI.Draw.RectRound
@@ -1023,8 +1022,6 @@ local function applyButtonAction(button)
 		toggleWindow("scavengerinfo")
 	elseif button == "mission" then
 		toggleWindow("missioninfo")
-	elseif button == "keybinds" then
-		toggleWindow("keybinds")
 	elseif button == "changelog" then
 		toggleWindow("changelog")
 	elseif button == "stats" then
@@ -1429,7 +1426,6 @@ local function currentButtonSignature()
 	end
 	return table.concat({
 		WG.options and 1 or 0,
-		WG.keybinds and 1 or 0,
 		WG.changelog and 1 or 0,
 		WG.teamstats and 1 or 0,
 		WG.scavengerinfo and 1 or 0,

@@ -3,6 +3,14 @@
 --- The actions send them through api_mission_camera.lua, unsynced, to LuaUI.
 ---
 
+local CAMERA_ACTION_ENDED_PATTERN = "^MissionCameraActionEnded:([1-9]%d*)$"
+
+local cameraActionCount = 0
+local playingCameraActionID ---@type integer?
+local isCameraControlled = false
+local onCameraControlChanged ---@type fun(started: boolean)?
+local onCameraActionChanged ---@type fun(started: boolean)?
+
 ---@param unitName string?
 ---@param position { x: number, y: number, z: number }?
 ---@param offset { x: number, y: number, z: number }?
@@ -19,7 +27,7 @@ local function buildTarget(unitName, position, offset, relativeToHeading)
 	end
 
 	-- LuaUI only knows where units in LOS are, so it starts from where synced sees them.
-	local unitIDs = GG["MissionAPI"].Modules.UnitQuery.MatchingUnits(unitName)
+	local unitIDs = GG["MissionAPI"].Modules.UnitQuery.GetMatchingUnits(unitName)
 	local x, y, z = Spring.GetUnitArrayCentroid(unitIDs)
 	return {
 		unitIDs = unitIDs,
@@ -60,7 +68,87 @@ local function buildKeyframes(keyframes)
 	return built
 end
 
+local function endPlayingCameraAction()
+	if playingCameraActionID then
+		playingCameraActionID = nil
+		if onCameraActionChanged then
+			onCameraActionChanged(false)
+		end
+	end
+end
+
+---@return integer cameraActionID
+local function startCameraAction()
+	endPlayingCameraAction()
+	if not isCameraControlled then
+		isCameraControlled = true
+		if onCameraControlChanged then
+			onCameraControlChanged(true)
+		end
+	end
+
+	cameraActionCount = cameraActionCount + 1
+	local cameraActionID = cameraActionCount
+	playingCameraActionID = cameraActionID
+	if onCameraActionChanged then
+		onCameraActionChanged(true)
+	end
+	return cameraActionID
+end
+
+local function endCameraControl()
+	endPlayingCameraAction()
+	if isCameraControlled then
+		isCameraControlled = false
+		if onCameraControlChanged then
+			onCameraControlChanged(false)
+		end
+	end
+end
+
+---@param cameraActionID integer
+local function onCameraActionEnded(cameraActionID)
+	if cameraActionID == playingCameraActionID then
+		endPlayingCameraAction()
+	end
+end
+
+local function isCameraActionPlaying()
+	return playingCameraActionID ~= nil
+end
+
+---@return integer? cameraActionID `nil` unless a player sent the message
+local function readCameraActionEnded(message, playerID)
+	local cameraActionIDText = message:match(CAMERA_ACTION_ENDED_PATTERN)
+	if not cameraActionIDText then
+		return
+	end
+
+	local spectator = select(3, Spring.GetPlayerInfo(playerID, false))
+	if spectator then
+		return
+	end
+
+	local cameraActionID = tonumber(cameraActionIDText) ---@as integer
+	return cameraActionID
+end
+
+local function cameraControlChanged(callback)
+	onCameraControlChanged = callback
+end
+
+local function cameraActionChanged(callback)
+	onCameraActionChanged = callback
+end
+
 return {
 	BuildTarget = buildTarget,
 	BuildKeyframes = buildKeyframes,
+	StartCameraAction = startCameraAction,
+	EndCameraControl = endCameraControl,
+	OnCameraActionEnded = onCameraActionEnded,
+	IsCameraActionPlaying = isCameraActionPlaying,
+	ReadCameraActionEnded = readCameraActionEnded,
+	CameraControlChanged = cameraControlChanged,
+	CameraActionChanged = cameraActionChanged,
 }

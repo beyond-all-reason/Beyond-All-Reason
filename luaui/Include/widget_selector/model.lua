@@ -31,14 +31,28 @@ local look = {}
 ---@field categories table[]
 ---@field rows table[]
 ---@field buttons table[]
----@field confirm fun(title: string, message: string, accept: function, danger: boolean?, field: boolean?, initial: string?)
+---@field confirm fun(title: string, message: string, accept: function, danger: boolean?, field: boolean?, initial: string?, opts: table?) opts: ok and cancel labels, decline (run by the cancel button, not by Esc)
 ---@field searchText fun(): string?
 ---@field onSetsChanged fun()
 ---@field onCategoriesBuilt fun()
 ---@field onContentChanged fun()
 local model = {
 	look = look,
-	hover = { sb = 0, row = 0, sw = 0, tog = 0, bar = 0, catBar = 0, clr = 0, dat = 0, star = 0, btn = "", dlg = "" },
+	-- (err: over a row's error tag, which copies its errors)
+	hover = {
+		sb = 0,
+		row = 0,
+		sw = 0,
+		tog = 0,
+		bar = 0,
+		catBar = 0,
+		clr = 0,
+		dat = 0,
+		star = 0,
+		err = 0,
+		btn = "",
+		dlg = "",
+	},
 	-- every widget the panel can show, by name, and what the column and the list show of them
 	entries = {},
 	entryByName = {},
@@ -87,11 +101,11 @@ look.groupText = setmetatable({}, {
 -- A category the search found nothing in. It stays in the column, so the column does not
 -- jump about under the typing, but it reads quieter than the ones holding matches.
 look.emptyText = "\255\95\95\95"
--- The row tooltip's colours. Every line there is a label and what it labels, and one grey for both
--- made the lines a block to read through: the labels step back and the values come forward. The
--- names of other widgets get a colour of their own, being what a reader follows from one tooltip to
--- the next, and widgets that never check for what they use are in the warning colour, since those
--- are the ones that would break.
+-- The row tooltip's colours. Its labels and values are a table the tooltip colours itself; these mark
+-- what steps back inside a value (`label`) and what comes forward (`value`). The names of other
+-- widgets get a colour of their own, being what a reader follows from one tooltip to the next, and
+-- widgets that never check for what they use are in the warning colour, since those are the ones
+-- that would break.
 look.tip = {
 	label = "\255\140\140\140",
 	value = "\255\225\225\225",
@@ -260,9 +274,11 @@ model.tagColors, model.codeColors, model.cost = tagColors, codeColors, cost
 -- locals threaded through the layout, the draw, the hover test and the press.
 local switches = {
 	{ key = "enabledOnly" },
-	-- Beside it, the other switch that narrows the list rather than ordering it.
-	{ key = "errorsOnly" },
+	-- Beside it, the other switch that narrows the list rather than ordering it. Only while some widget has
+	-- raised an error, with how many have beside it (`counted`: the model field holding the number).
+	{ key = "errorsOnly", counted = "errorWidgets" },
 	{ key = "byOrder" },
+	{ key = "byLayer" },
 	{ key = "profiler" },
 	-- Only offered while the column it orders by is showing. `sub` is what keeps it out
 	-- of the header the rest of the time.
@@ -270,6 +286,30 @@ local switches = {
 }
 
 model.switches = switches
+model.errorWidgets, model.layerSample = 0, "0"
+
+-- Whether a header switch is offered: a sub-switch while what it qualifies is on, a counted one while its
+-- count is not 0.
+function model.switchShown(sw)
+	if sw.sub and not model.filters[sw.sub] then
+		return false
+	end
+
+	return not sw.counted or (model[sw.counted] or 0) > 0
+end
+
+-- A layer as the list shows it: whole numbers in full (a 32-bit %d would wrap the -1e10 some widgets ask for).
+function model.layerText(layer)
+	if layer == math.huge then
+		return "inf"
+	elseif layer == -math.huge then
+		return "-inf"
+	elseif layer == math.floor(layer) then
+		return string.format("%.0f", layer)
+	end
+
+	return tostring(layer)
+end
 
 local allowuserwidgets = true
 -- What the header switches are set to, keyed the way they name themselves so a switch is
@@ -278,7 +318,7 @@ local allowuserwidgets = true
 -- `enabledOnly` keeps anything the config says
 -- to load, whether or not it is running. `byOrder` sorts by where each widget sits in the
 -- handler's list rather than by name, which is the only way the load order can be seen.
--- `errorsOnly` keeps the widgets that have raised an error this session - the rows tagged
+-- `byLayer` sorts by each widget's layer, running or not. `errorsOnly` keeps the widgets that have raised an error this session - the rows tagged
 -- error. Remembered like the rest, though the log it goes by starts again with every reload,
 -- so it can come back to a shorter list than it left.
 -- The switches, and one field that is not a switch. A reload tears every widget down and
@@ -294,7 +334,8 @@ local allowuserwidgets = true
 -- `profiler` starts on rather than off: what a widget costs is the thing this panel is
 -- most often opened to find out, and a column nobody knows is there is a column nobody
 -- switches on. It is the one switch here that is not free - see where it is restored.
-local filters = { enabledOnly = false, errorsOnly = false, byOrder = false, profiler = true, byLoad = false }
+local filters =
+	{ enabledOnly = false, errorsOnly = false, byOrder = false, byLayer = false, profiler = true, byLoad = false }
 model.filters = filters
 
 -- Named sets of widgets. A set is the list of widgets that were enabled when it was
@@ -474,16 +515,15 @@ function deps.names(list, limit, sep)
 	return table.concat(shown, sep .. ", ") .. (#list > limit and (sep .. "  +" .. (#list - limit)) or "")
 end
 
--- The dependency lines of a row's tooltip, each ending in a newline, or "". What the widget uses,
--- by the widget providing it, with anything switched off marked - red where the widget never
--- checks for it, quiet where it does. And, for a widget others use, how many running ones do.
-function deps.tooltip(row, maxWidth)
+-- The dependency rows of a row's tooltip, added to `rows` as { label, value }, the values unwrapped. What
+-- the widget uses, by the widget providing it, with anything switched off marked - red where the widget
+-- never checks for it, quiet where it does. And, for a widget others use, how many running ones do.
+function deps.rows(row, rows)
 	local own = row.data.deps
 	if not (own and deps.providers) then
-		return ""
+		return
 	end
 	local tip = look.tip
-	local out = ""
 
 	local names, state = {}, {}
 	for _, key in ipairs(deps.keys(own.uses)) do
@@ -523,8 +563,7 @@ function deps.tooltip(row, maxWidth)
 				parts[i] = deps.colored(name)
 			end
 		end
-		local line = tip.label .. L.depsUses .. ":  " .. deps.names(parts, 8, tip.label)
-		out = out .. text.carryColors(model.font:WrapText(line, maxWidth)) .. "\n"
+		rows[#rows + 1] = { L.depsUses, deps.names(parts, 8, tip.label) }
 	end
 
 	local users, unchecked = deps.users(row.name, false)
@@ -541,31 +580,21 @@ function deps.tooltip(row, maxWidth)
 
 			return a < b
 		end)
-		local line = tip.label
-			.. L.depsUsedBy
-			.. ":  "
-			.. tip.value
-			.. #users
-			.. tip.label
-			.. " "
-			.. (#users == 1 and L.depsRunningOne or L.depsRunning)
+		local value = #users .. tip.label .. " " .. (#users == 1 and L.depsRunningOne or L.depsRunning)
 		if #unchecked > 0 then
-			line = line .. " (" .. tip.warn .. #unchecked .. " " .. L.depsUnchecked .. tip.label .. ")"
+			value = value .. " (" .. tip.warn .. #unchecked .. " " .. L.depsUnchecked .. tip.label .. ")"
 		end
 		local parts = {}
 		-- In their groups' colours too, so the ones that never check are marked after the name.
 		for i, name in ipairs(users) do
 			parts[i] = deps.colored(name) .. (blind[name] and (tip.warn .. " !") or "")
 		end
-		line = line .. " - " .. deps.names(parts, 3, tip.label)
-		out = out .. text.carryColors(model.font:WrapText(line, maxWidth)) .. "\n"
+		rows[#rows + 1] = { L.depsUsedBy, value .. " - " .. deps.names(parts, 3, tip.label) }
 	end
-
-	return out
 end
 
 -- For a widget that has raised errors: the things it uses that are switched off, where that is a
--- likely reason - it never checks the key is there, or one of its errors names the key.
+-- likely reason - it never checks the key is there, or one of its errors names the key. Lines, or "".
 function deps.causes(row)
 	local own = row.data.deps
 	if not (own and row.errors and deps.providers) then
@@ -595,12 +624,52 @@ function deps.causes(row)
 				text = string.gsub(text, "%%{provider}", function()
 					return provider
 				end)
-				out = out .. tagColors.iserrorSoft .. text .. "\n"
+				out = out .. (out ~= "" and "\n" or "") .. tagColors.iserrorSoft .. text
 			end
 		end
 	end
 
 	return out
+end
+
+-- What switching `name` on would want switched on with it: for each key it uses without checking it is
+-- there that nothing running provides, the widget providing it (the first, by name).
+function deps.needed(name)
+	local data = widgetHandler.knownWidgets[name]
+	local own = data and data.deps
+	local out = {}
+	if not (own and deps.providers) then
+		return out
+	end
+	local seen = {}
+	for _, key in ipairs(deps.keys(own.uses)) do
+		if not own.guards[key] and deps.provider(key) == false then
+			local provider = deps.providers[key][1]
+			if provider ~= name and not seen[provider] then
+				seen[provider] = true
+				out[#out + 1] = provider
+			end
+		end
+	end
+
+	return out
+end
+
+-- What the switch-on question says: what `name` uses that is off.
+function deps.neededWarning(name, needed)
+	local list = deps.names(needed, 4)
+	local one = #needed == 1
+	local msg = BAR.I18N(
+		"ui.widgetselector." .. (one and "depsneededone" or "depsneeded"),
+		{ name = name, list = list, default = one and L.depsNeededOneFallback or L.depsNeededFallback }
+	)
+	msg = string.gsub(msg, "%%{name}", function()
+		return name
+	end)
+
+	return (string.gsub(msg, "%%{list}", function()
+		return list
+	end))
 end
 
 -- What the switch-off warning says: how many running widgets use what `name` provides without
@@ -653,6 +722,8 @@ local function buildEntries()
 	model.entries = {}
 	model.entryByName = {}
 	model.localWidgetCount = 0
+	model.errorWidgets = 0
+	model.layerSample = "0" -- the longest layer text, what the list's layer column is measured on
 
 	-- Where each running widget sits in the handler's list. That index is the load order:
 	-- SaveConfigData writes it out as orderList[name], and it is the order the call-ins
@@ -678,7 +749,8 @@ local function buildEntries()
 				state = stateOf(name, data),
 				hasConfig = sweep.hasConfig(name),
 				order = order[name],
-				layer = layer[name],
+				-- (a widget that is off: the layer its GetInfo asked for, as barwidgets kept it)
+				layer = layer[name] or data.layer,
 				desc = desc,
 				isLocal = not data.fromZip,
 				-- Whether it draws through RmlUi, which barwidgets reads out of the source at load:
@@ -707,7 +779,21 @@ local function buildEntries()
 			if not data.fromZip then
 				model.localWidgetCount = model.localWidgetCount + 1
 			end
+			if log then
+				model.errorWidgets = model.errorWidgets + 1
+			end
+			local entry = model.entries[#model.entries]
+			if entry.layer then
+				entry.layerText = model.layerText(entry.layer)
+				if #entry.layerText > #model.layerSample then
+					model.layerSample = entry.layerText
+				end
+			end
 		end
+	end
+	-- With no errors the switch is gone, and it would leave an empty list behind it.
+	if model.errorWidgets == 0 then
+		filters.errorsOnly = false
 	end
 end
 
@@ -846,6 +932,19 @@ function sortBy.order(a, b)
 	return a.name < b.name
 end
 
+-- By layer, lowest first as the handler runs them, running or not; within a layer by load order. A widget
+-- without a known layer follows.
+function sortBy.layer(a, b)
+	if a.layer ~= b.layer then
+		if a.layer and b.layer then
+			return a.layer < b.layer
+		end
+		return a.layer ~= nil
+	end
+
+	return sortBy.order(a, b)
+end
+
 -- Mod widgets first and then the player's own, each alphabetical, with the profiler on
 -- top: it is the one a player opens this panel to reach in a hurry.
 function sortBy.name(a, b)
@@ -886,6 +985,10 @@ end
 function sortBy.pick()
 	if filters.byLoad and filters.profiler then
 		return sortBy.cost
+	end
+
+	if filters.byLayer then
+		return sortBy.layer
 	end
 
 	return filters.byOrder and sortBy.order or sortBy.name
@@ -996,11 +1099,156 @@ rebuildRows = function()
 	else
 		table.sort(model.rows, sortBy.pick())
 	end
+
+	-- a new search puts the keyboard's row on the best match, so typing and Enter switches it
+	local typed = model.searchText() or ""
+	if typed ~= model.cursorSearch then
+		model.cursorSearch = typed
+		model.cursor = (typed ~= "" and model.rows[1]) and model.rows[1].name or nil
+	end
 end
 
 model.rebuildRows = rebuildRows
 model.buildCategories = buildCategories
 model.deps = deps
+
+-- What each widget cost over the last half minute, for the row tooltip's graph: per widget a ring of half-second
+-- buckets, each the highest share of the frame (%) sampled in it, so a spike shows however briefly it lasted. Only
+-- kept while the cost column is on, which is what samples. `clock` starts at the first sample.
+model.costHistory = { step = 0.5, slots = 60, rings = {}, seen = -1 }
+
+-- The profiler's sample (the panels call this in its place), keeping the history as new numbers land.
+function model.sampleCost()
+	local fresh = profiling.sample()
+	local h = model.costHistory
+	if profiling.gen ~= h.seen then
+		h.seen = profiling.gen
+		local now = Spring.GetTimer()
+		h.clock = h.clock or now
+		local bucket = math.floor(Spring.DiffTimers(now, h.clock) / h.step)
+		for name, entry in pairs(profiling.stats) do
+			local ring = h.rings[name]
+			if not ring then
+				ring = { since = bucket, last = bucket }
+				for i = 1, h.slots do
+					ring[i] = 0
+				end
+				h.rings[name] = ring
+			end
+			-- buckets no sample landed in carry the last one on, rather than reading as a drop to nothing
+			if bucket > ring.last then
+				local carry = ring[ring.last % h.slots + 1]
+				for b = ring.last + 1, math.min(bucket, ring.last + h.slots) do
+					ring[b % h.slots + 1] = b == bucket and 0 or carry
+				end
+				ring.last = bucket
+			end
+			local i = bucket % h.slots + 1
+			local v = 100 * (entry.share or 0)
+			if v > ring[i] then
+				ring[i] = v
+			end
+		end
+	end
+
+	return fresh
+end
+
+-- A widget's cost over the last half minute as a tooltip graph part, or nil with too little of it yet. Up to the last
+-- full bucket: the one filling now would read as a drop.
+function model.costGraph(name)
+	local h = model.costHistory
+	local ring = h.rings[name]
+	if not ring then
+		return nil
+	end
+	local last = ring.last - 1
+	local first = math.max(ring.since, last - h.slots + 2)
+	if last - first < 3 then
+		return nil
+	end
+	local points, top = {}, 0
+	for b = first, last do
+		local v = ring[b % h.slots + 1]
+		points[#points + 1] = (b - (last - h.slots + 1)) * h.step
+		points[#points + 1] = v
+		if v > top then
+			top = v
+		end
+	end
+	-- the top of the scale: the next of 1, 2 and 5 times a power of ten above the highest reading
+	local yMax = 0.1
+	while yMax < top do
+		local d = math.floor(math.log10(yMax) + 1e-9)
+		local base = yMax / 10 ^ d
+		yMax = (base < 1.5 and 2 or base < 3.5 and 5 or 10) * 10 ^ d
+	end
+	local label = (yMax < 1 and string.format("%.1f", yMax) or string.format("%d", yMax)) .. "%"
+
+	return {
+		points = points,
+		xMax = (h.slots - 1) * h.step,
+		yMax = yMax,
+		yLabel = label,
+		left = "-0:30",
+		right = "0:00",
+	}
+end
+
+-- A widget's errors as text to paste into a bug report: the widget and its file, the game and the engine, then each
+-- error in full, newest first, with where it happened and how often.
+function model.errorsText(row)
+	local out = { row.name .. " (" .. tostring(row.data.basename) .. ")" }
+	local game, engine = Game and Game.gameVersion, Engine and Engine.versionFull
+	if game or engine then
+		out[#out + 1] = "game " .. tostring(game) .. ", engine " .. tostring(engine)
+	end
+	local entries = row.errors and row.errors.entries or {}
+	for i = #entries, 1, -1 do
+		local e = entries[i]
+		local where = e.memory and L.errorsMemory or e.callin and (e.callin .. "()") or L.errorsLoading
+		out[#out + 1] = ""
+		out[#out + 1] = "[" .. where .. ((e.count or 1) > 1 and (", x" .. e.count) or "") .. "]"
+		out[#out + 1] = tostring(e.message)
+	end
+
+	return table.concat(out, "\n")
+end
+
+-- Copies them (a press on the row's error tag); its tooltip says so until the cursor leaves the tag.
+function model.copyErrors(row)
+	if row and row.errors then
+		Spring.SetClipboard(model.errorsText(row))
+		model.copied = row.name
+	end
+end
+
+-- The keyboard's row (by name, so it stays on its widget however the list is rebuilt): Up and Down move it, Enter
+-- switches it, Ctrl+Enter stars it. A new search puts it on the best match.
+function model.cursorIndex()
+	local name = model.cursor
+	if name then
+		for i = 1, #model.rows do
+			if model.rows[i].name == name then
+				return i
+			end
+		end
+	end
+	return nil
+end
+
+-- Moves it `delta` rows (onto row `from` when it is on none) and answers where it is now.
+function model.moveCursor(delta, from)
+	local n = #model.rows
+	if n == 0 then
+		return nil
+	end
+	local i = model.cursorIndex()
+	i = math.max(1, math.min(n, i and i + delta or from))
+	model.cursor = model.rows[i].name
+
+	return i
+end
 model.sweep = sweep
 
 -- What is switched on right now, as a set. Anything the config says to load counts,
@@ -1587,6 +1835,7 @@ function model.loadLabels()
 	L.enabledOnly = tr("enabledonly", "Enabled only")
 	L.errorsOnly = tr("errorsonly", "Errors only")
 	L.byOrder = tr("byorder", "By load order")
+	L.byLayer = tr("bylayer", "By layer")
 	L.sets = tr("sets", "Widget sets")
 	L.noSet = tr("noset", "No set")
 	L.loadset = tr("loadset", "Load")
@@ -1669,6 +1918,21 @@ function model.loadLabels()
 	L.depsWarnOneFallback =
 		"A running widget uses what %{name} provides without checking it is there, so switching it off will most likely break it:"
 	L.depsCauseFallback = "%{key} comes from %{provider}, which is off"
+	L.depsNeededOneFallback =
+		"%{name} uses what %{list} provides without checking it is there, and %{list} is off: on its own, %{name} will most likely break."
+	L.depsNeededFallback =
+		"%{name} uses what %{list} provide without checking it is there, and they are off: on its own, %{name} will most likely break."
+	L.depsNeededTitle = tr("depsneededtitle", "Switch on what it uses?")
+	L.depsBoth = tr("depsboth", "Switch both on")
+	L.depsAll = tr("depsall", "Switch all on")
+	L.depsOnly = tr("depsonly", "Only this one")
+	L.copyErrors = tr("copyerrors", "Copy errors")
+	L.copyErrorsDesc = tr(
+		"copyerrorsdesc",
+		"Copies everything this widget has raised this session to the clipboard, in full and with where it happened, ready to paste into a bug report."
+	)
+	L.copiedErrors = tr("copiederrors", "Copied to the clipboard.")
+	L.costGraph = tr("costgraph", "Processor time, the last 30 seconds")
 	L.close = tr("close", "Close")
 	L.cleardataTitle = tr("cleardatatitle", "Clear saved settings")
 	-- The fallbacks only. These two carry the widget's name, and i18n fills a %{...} in
@@ -1721,6 +1985,10 @@ function model.loadLabels()
 			"byorderdesc",
 			"Order the list the way the widgets load, which is the order their call-ins run in. Anything not running has no place in that order and follows at the end."
 		),
+		byLayer = tr(
+			"bylayerdesc",
+			"Order the list by each widget's layer, lowest first, whether it is running or not. The layer decides where a widget loads: the lower, the sooner its call-ins run."
+		),
 		profiler = tr(
 			"profilerdesc",
 			"Show what each widget costs: processor time as a share of the frame, and memory allocated per second. Measuring it means timing every call-in of every widget, so this is only paid for while it is switched on."
@@ -1763,9 +2031,10 @@ function model.buildButtons()
 		{
 			id = "userwidgets",
 			label = widgetHandler.allowUserWidgets and L.disallowUser or L.allowUser,
-			-- Red while they are allowed, because the press takes them away; green while
+			-- Amber while they are allowed, because the press takes them away (not red: red asks
+			-- first, and this one needs no asking, the same button brings them back); green while
 			-- they are not, because the press brings them back.
-			danger = widgetHandler.allowUserWidgets,
+			warn = widgetHandler.allowUserWidgets,
 			good = not widgetHandler.allowUserWidgets,
 		},
 		{ id = "reset", label = L.reset, danger = true },
@@ -1855,7 +2124,6 @@ function model.showTooltip(row)
 		if model.hover.btn == "userwidgets" then
 			caption = widgetHandler.allowUserWidgets and L.disallowUser or L.allowUser
 			body = widgetHandler.allowUserWidgets and L.disallowUserWarn or L.allowUserWarn
-			danger = widgetHandler.allowUserWidgets
 		else
 			body = L.desc[model.hover.btn]
 			for _, b in ipairs(model.buttons) do
@@ -1874,7 +2142,7 @@ function model.showTooltip(row)
 				caption,
 				body,
 				danger or false,
-				(danger and look.tip.danger or "") .. caption .. "\n",
+				(danger and look.tip.danger or "") .. caption,
 				"\255\255\255\255"
 					.. string.gsub(
 						model.font:WrapText(body, WG.tooltip.getFontsize() * 90),
@@ -1896,6 +2164,26 @@ function model.showTooltip(row)
 
 	local maxWidth = WG.tooltip.getFontsize() * 90
 
+	-- Over the error tag, what a press on it does, and once pressed that it did (until the cursor leaves it).
+	if model.hover.err == 1 then
+		local copied = model.copied == row.name
+		if not tipCache.same("err", row.name, copied, false) then
+			local body = copied and L.copiedErrors or L.copyErrorsDesc
+			tipCache.keep(
+				"err",
+				row.name,
+				copied,
+				false,
+				L.copyErrors,
+				"\255\255\255\255" .. string.gsub(model.font:WrapText(body, maxWidth), "[\n]", "\n\255\255\255\255")
+			)
+		end
+		WG.tooltip.ShowTooltip("widgetselector", tipCache.text, nil, nil, tipCache.title)
+
+		return
+	end
+	model.copied = nil
+
 	-- The row's two buttons come first, ahead of the row's own held tooltip below. That one is kept for
 	-- the row alone, and moving along the row onto a button does not change the row - so over the
 	-- buttons it went on showing the row's details.
@@ -1910,7 +2198,7 @@ function model.showTooltip(row)
 				row.name,
 				starred,
 				false,
-				(starred and L.starRemove or L.starAdd) .. "\n",
+				starred and L.starRemove or L.starAdd,
 				"\255\255\255\255"
 					.. string.gsub(model.font:WrapText(L.starDesc, maxWidth), "[\n]", "\n\255\255\255\255")
 			)
@@ -1931,7 +2219,7 @@ function model.showTooltip(row)
 				row.name,
 				row.state,
 				false,
-				look.tip.danger .. L.cleardataTitle .. "\n",
+				look.tip.danger .. L.cleardataTitle,
 				"\255\255\255\255" .. string.gsub(model.font:WrapText(warn, maxWidth), "[\n]", "\n\255\255\255\255")
 			)
 		end
@@ -1945,15 +2233,15 @@ function model.showTooltip(row)
 	if model.hover.dat == 1 then
 		local data = widgetHandler.configData[row.name]
 		if not tipCache.same("data", row.name, data, false) then
-			tipCache.keep("data", row.name, data, false, L.showdata .. "\n", dataView.preview(row.name, maxWidth))
+			tipCache.keep("data", row.name, data, false, L.showdata, dataView.preview(row.name, maxWidth))
 		end
 		WG.tooltip.ShowTooltip("widgetselector", tipCache.text, nil, nil, tipCache.title)
 
 		return
 	end
 
-	-- Everything below builds two strings with a wrap and a substitution in them, and none
-	-- of what they are built from moves while the cursor rests on one row. Held until the
+	-- Everything below builds a content table with wraps and substitutions in it, and none
+	-- of what it is built from moves while the cursor rests on one row. Held until the
 	-- row, its state or its place in the order changes. Keyed on the row itself rather than
 	-- its name: a new error rebuilds the rows, and a tooltip held by name would go on showing
 	-- the errors it was built with.
@@ -1968,7 +2256,8 @@ function model.showTooltip(row)
 
 	local d = row.data
 	-- The same three states the row is painted in, said in words: green is running,
-	-- amber is enabled but not running, red is off.
+	-- amber is enabled but not running, red is off. The name above it stays in the title's own
+	-- colour: this line says the state.
 	local stateColor, stateWord = "\255\255\160\160", L.stateOff
 	if row.state == 1 then
 		stateColor, stateWord = "\255\130\255\160", L.stateOn
@@ -1980,20 +2269,19 @@ function model.showTooltip(row)
 	-- story in one reading.
 	stateWord = stateWord .. "  \255\140\140\140(" .. (d.enabled and L.defaultOn or L.defaultOff) .. ")"
 
-	local title = stateColor .. row.name .. "\n"
-
-	local tip = stateColor .. stateWord .. "\n"
+	-- Lines joined rather than each ended: a last line break is an empty line at the tooltip's bottom.
+	local tip = stateColor .. stateWord
 	-- Straight after the state, because for a widget that has raised errors they are the
 	-- thing worth reading. Newest first and at most three, each the message before where it
 	-- happened, with Lua's [string "LuaUI/Widgets/x.lua"] cut down to the file name - the path
-	-- is on the File line below, and a glance wants the line number. The one that stopped the
+	-- is on the File row below, and a glance wants the line number. The one that stopped the
 	-- widget is in the tag's red; any others, or all of them once it runs again, quieter.
 	if row.errors then
 		local errorEntries = row.errors.entries
 		local shown = 0
 		for i = #errorEntries, 1, -1 do
 			if shown == 3 then
-				tip = tip .. "\255\150\150\150+" .. i .. " " .. L.errorsMore .. "\n"
+				tip = tip .. "\n\255\150\150\150+" .. i .. " " .. L.errorsMore
 				break
 			end
 			shown = shown + 1
@@ -2011,53 +2299,60 @@ function model.showTooltip(row)
 			end
 			local color = (row.stoppedBy and e == row.errors.stopped) and tagColors.iserror or tagColors.iserrorSoft
 			tip = tip
+				.. "\n"
 				.. color
 				.. string.gsub(model.font:WrapText(L.iserror .. ":  " .. msg, maxWidth), "[\n]", "\n" .. color)
 				.. "\255\140\140\140  ("
 				.. where
-				.. ")\n"
+				.. ")"
 		end
-		tip = tip .. deps.causes(row)
+		local causes = deps.causes(row)
+		if causes ~= "" then
+			tip = tip .. "\n" .. causes
+		end
 	end
-	if d.desc and d.desc ~= "" then
+	local desc = d.desc and string.gsub(d.desc, "%s+$", "")
+	if desc and desc ~= "" then
 		tip = tip
-			.. "\255\255\255\255"
-			.. string.gsub(model.font:WrapText(d.desc, maxWidth), "[\n]", "\n\255\255\255\255")
-			.. "\n"
+			.. "\n\255\255\255\255"
+			.. string.gsub(model.font:WrapText(desc, maxWidth), "[\n]", "\n\255\255\255\255")
 	end
-	local label, value = look.tip.label, look.tip.value
+
+	-- What the widget is, as a table: the tooltip lines the labels up and leaves their colours to it.
+	local rows = {}
 	if d.author and d.author ~= "" then
-		tip = tip .. label .. L.author .. ":  " .. value .. d.author .. "\n"
+		rows[#rows + 1] = { L.author, d.author }
 	end
 	if row.order then
-		tip = tip
-			.. label
-			.. L.order
-			.. ":  "
-			.. value
-			.. row.order
-			.. label
-			.. "   ("
-			.. L.layer
-			.. " "
-			.. value
-			.. tostring(row.layer)
-			.. label
-			.. ")\n"
+		rows[#rows + 1] = { L.order, row.order }
 	end
-	tip = tip
-		.. label
-		.. L.file
-		.. ":  "
-		.. value
-		.. (d.basename or "")
-		.. (row.isLocal and (label .. "   (" .. tagColors.islocal .. L.islocal .. label .. ")") or "")
-		.. "\n"
-		.. deps.tooltip(row, maxWidth)
+	if row.layer then
+		rows[#rows + 1] = { L.layer, model.layerText(row.layer) }
+	end
+	local label = look.tip.label
+	rows[#rows + 1] = {
+		L.file,
+		(d.basename or "")
+			.. (row.isLocal and (label .. "   (" .. tagColors.islocal .. L.islocal .. label .. ")") or ""),
+	}
+	deps.rows(row, rows)
+	-- A row is as wide as its longest line, so the values wrap in what the label column leaves of the width
+	-- the text wraps in (the font's own size, as WrapText measures; the column gap about two characters).
+	local labelW = 0
+	for i = 1, #rows do
+		labelW = math.max(labelW, model.font:GetTextWidth(rows[i][1]))
+	end
+	local valueWidth = math.max(maxWidth * 0.5, maxWidth - (labelW + 2) * model.font.size)
+	for i = 1, #rows do
+		rows[i][2] = text.carryColors(model.font:WrapText(tostring(rows[i][2]), valueWidth))
+	end
+
 	-- With the cost column on, what the widget is spending it on, broken down the way the
-	-- profiler breaks it down: time, allocations, callin. A tooltip is one string in a
-	-- proportional face, so the columns are padded to a fixed number of characters rather
-	-- than measured - digits are the same width in most faces, which is what carries it.
+	-- profiler breaks it down: time, allocations, callin. Under the table, in lines of their
+	-- own: a tooltip line is one string in a proportional face, so the columns are padded to a
+	-- fixed number of characters rather than measured - digits are the same width in most
+	-- faces, which is what carries it.
+	local note
 	if filters.profiler then
 		local detail = profiling.callins(row.name)
 		if detail then
@@ -2079,16 +2374,28 @@ function model.showTooltip(row)
 			-- The heading sits at the head of its column rather than right-aligned with the
 			-- figures under it: a heading shorter than the numbers below would otherwise float
 			-- off to the right of them, which is what a reader sees as the column being indented.
-			tip = tip .. "\n" .. "\255\160\255\160" .. string.format("%-7s %-13s %s", "time", "allocs", "callin")
+			note = "\255\160\255\160" .. string.format("%-7s %-13s %s", "time", "allocs", "callin")
 			for i = 1, #list do
 				local e = list[i]
-				tip = tip .. "\n\255\175\175\175" .. string.format("%6.2f%% %9.1fkB/s %s", e.t, e.s, e.name)
+				note = note .. "\n\255\175\175\175" .. string.format("%6.2f%% %9.1fkB/s %s", e.t, e.s, e.name)
 			end
-			tip = tip .. "\n\255\160\255\160" .. string.format("%6.2f%% %9.1fkB/s %s", sumT, sumS, L.total)
+			note = note .. "\n\255\160\255\160" .. string.format("%6.2f%% %9.1fkB/s %s", sumT, sumS, L.total)
 		end
 	end
+	-- And under it how that went over the last half minute: steady or in spikes. Named by the last line above it.
+	local graph = filters.profiler and model.costGraph(row.name) or nil
+	if graph then
+		note = (note and (note .. "\n") or "") .. L.costGraph
+	end
 
-	tipCache.keep("row", row, row.state, (row.order or 0) + gen * 100000, title, tip)
+	tipCache.keep(
+		"row",
+		row,
+		row.state,
+		(row.order or 0) + gen * 100000,
+		row.name,
+		{ text = tip, rows = rows, note = note, graph = graph }
+	)
 	WG.tooltip.ShowTooltip("widgetselector", tipCache.text, nil, nil, tipCache.title)
 end
 
@@ -2098,12 +2405,10 @@ model.tipCache = tipCache
 function model.toggleFilter(key)
 	local filters = model.filters
 	filters[key] = not filters[key]
-	-- Two ways of ordering the same list, so switching one on takes the other off
-	-- rather than leaving the header claiming both.
-	if key == "byLoad" and filters.byLoad then
-		filters.byOrder = false
-	elseif key == "byOrder" and filters.byOrder then
-		filters.byLoad = false
+	-- Ways of ordering the same list, so switching one on takes the others off
+	-- rather than leaving the header claiming two.
+	if filters[key] and (key == "byOrder" or key == "byLayer" or key == "byLoad") then
+		filters.byOrder, filters.byLayer, filters.byLoad = key == "byOrder", key == "byLayer", key == "byLoad"
 	end
 	applyProfiling()
 end
@@ -2119,11 +2424,37 @@ function model.clickRow(overRow, button)
 			local _
 			_, unchecked = deps.users(name, true)
 		end
+		-- Switching on one that uses, without checking, what a widget that is off provides asks
+		-- whether to switch that on too; Esc leaves both as they are.
+		local needed = overRow.state == 0 and deps.needed(name) or {}
 		if #unchecked > 0 then
 			model.confirm(name, deps.warning(name, unchecked), function()
 				widgetHandler:ToggleWidget(name)
 				sweep.dirty = true
 			end, true)
+		elseif #needed > 0 then
+			model.confirm(
+				L.depsNeededTitle,
+				deps.neededWarning(name, needed),
+				function()
+					for _, provider in ipairs(needed) do
+						widgetHandler:EnableWidget(provider)
+					end
+					widgetHandler:EnableWidget(name)
+					sweep.dirty = true
+				end,
+				false,
+				nil,
+				nil,
+				{
+					ok = #needed > 1 and L.depsAll or L.depsBoth,
+					cancel = L.depsOnly,
+					decline = function()
+						widgetHandler:EnableWidget(name)
+						sweep.dirty = true
+					end,
+				}
+			)
 		else
 			widgetHandler:ToggleWidget(name)
 			sweep.dirty = true
@@ -2232,6 +2563,7 @@ function model.getConfigData()
 		enabledOnly = filters.enabledOnly,
 		errorsOnly = filters.errorsOnly,
 		byOrder = filters.byOrder,
+		byLayer = filters.byLayer,
 		profiler = filters.profiler,
 		byLoad = filters.byLoad,
 		category = model.selectedCategory,
@@ -2278,6 +2610,7 @@ function model.setConfigData(data)
 	filters.enabledOnly = data.enabledOnly == true
 	filters.errorsOnly = data.errorsOnly == true
 	filters.byOrder = data.byOrder == true
+	filters.byLayer = data.byLayer == true and not filters.byOrder
 	-- Restored like the rest of the switches. It is not free - the column costs every
 	-- widget in the game a wrapper round every callin for as long as it is on - but a
 	-- switch that quietly forgets itself every session is worse than one that costs
@@ -2291,7 +2624,7 @@ function model.setConfigData(data)
 	-- off - GetConfigData writes the field either way, so only a config that has never seen
 	-- this panel is missing it.
 	filters.profiler = data.profiler ~= false
-	filters.byLoad = filters.profiler and data.byLoad == true
+	filters.byLoad = filters.profiler and data.byLoad == true and not (filters.byOrder or filters.byLayer)
 	model.selectedCategory = type(data.category) == "string" and data.category or nil
 	filters.reopen = data.reopen == true and "restore" or nil
 end

@@ -4,40 +4,80 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 -- One squad of fast and slow bots marching on a timer. Each march shows one parameter.
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'startCountdown', 'keepShapeCountdown', 'turnShapeCountdown', 'queueTwoMovesCountdown', 'holdPaceCountdown',
+		},
+	},
+
 	start = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'start',
 		},
 		actions = { 'spawnSquad' },
 	},
 
 	keepShape = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'keepShape',
 		},
 		actions = { 'moveEastKeepingShape', 'messageKeepShape' },
 	},
 
 	turnShape = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 43,
+			countdownID = 'turnShape',
 		},
 		actions = { 'moveSouthFacingSouth', 'messageTurnShape' },
 	},
 
 	queueTwoMoves = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 83,
+			countdownID = 'queueTwoMoves',
 		},
 		actions = { 'moveNorth', 'queueMoveEastFacingNorth', 'messageQueue' },
+	},
+
+	holdPace = {
+		type = conditionTypes.CountdownFinished,
+		parameters = {
+			countdownID = 'holdPace',
+		},
+		actions = { 'moveWestHoldingPace', 'messageHoldPace' },
 	},
 }
 
 local actions = {
+
+	startCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'start', seconds = 1, displayed = false },
+	},
+
+	keepShapeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'keepShape', seconds = 3, displayed = false },
+	},
+
+	turnShapeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'turnShape', seconds = 43, displayed = false },
+	},
+
+	queueTwoMovesCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'queueTwoMoves', seconds = 83, displayed = false },
+	},
+
+	holdPaceCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'holdPace', seconds = 150, displayed = false },
+	},
 
 	spawnSquad = {
 		type = actionTypes.SpawnUnits,
@@ -106,6 +146,22 @@ local actions = {
 		type = actionTypes.SendMessage,
 		parameters = {
 			messageKey = "Two moves, the second queued and facing a point to the north.",
+		},
+	},
+
+	moveWestHoldingPace = {
+		type = actionTypes.IssueOrders,
+		parameters = {
+			unitName = 'squad',
+			orders = { { CMD.MOVE, { 2000, 0, 3000 } } },
+			marching = true,
+		},
+	},
+
+	messageHoldPace = {
+		type = actionTypes.SendMessage,
+		parameters = {
+			messageKey = "Marching west: the fast bots hold the slow one's pace.",
 		},
 	},
 }
