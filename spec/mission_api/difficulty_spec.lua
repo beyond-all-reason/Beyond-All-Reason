@@ -122,7 +122,7 @@ describe("mission_api.difficulty", function()
 					conditions = {
 						{ parameters = { seconds = { difficulties = { Easy = 60, Hard = 30 } }, interval = 5 } },
 					},
-					settings = {},
+					settings = { prerequisites = {} },
 				},
 			}
 
@@ -137,7 +137,7 @@ describe("mission_api.difficulty", function()
 			local triggers = {
 				t = {
 					conditions = { { count = { difficulties = { Easy = 2, Hard = 6 } }, atMost = 10 } },
-					settings = {},
+					settings = { prerequisites = {} },
 				},
 			}
 
@@ -147,30 +147,43 @@ describe("mission_api.difficulty", function()
 			assert.are.equal(10, triggers.t.conditions[1].atMost)
 		end)
 
-		it("converts the settings difficulties names into difficulty values in place", function()
+		it("removes the triggers limited to other difficulties, and keeps the rest", function()
+			withDifficulty(EASY)
 			local triggers = {
-				t = { settings = { difficulties = { "Easy", "Hard" } }, conditions = {} },
+				mediumAndHard = {
+					settings = { difficulties = { "Medium", "Hard" }, prerequisites = {} },
+					conditions = {},
+				},
+				easyAndHard = { settings = { difficulties = { "Easy", "Hard" }, prerequisites = {} }, conditions = {} },
+				anyDifficulty = { settings = { difficulties = {}, prerequisites = {} }, conditions = {} },
+				unlimited = { settings = { prerequisites = {} }, conditions = {} },
 			}
 
 			difficulty.ResolveTriggers(triggers)
 
-			assert.are.same({ EASY, HARD }, triggers.t.settings.difficulties)
+			assert.is_nil(triggers.mediumAndHard)
+			assert.is_table(triggers.easyAndHard)
+			assert.is_table(triggers.anyDifficulty)
+			assert.is_table(triggers.unlimited)
 		end)
 
-		it("leaves an empty difficulties setting empty", function()
+		it("removes a prerequisite that names a removed trigger, and keeps the others", function()
+			withDifficulty(EASY)
 			local triggers = {
-				t = { settings = { difficulties = {} }, conditions = {} },
+				hardWarning = { settings = { difficulties = { "Hard" }, prerequisites = {} }, conditions = {} },
+				intro = { settings = { prerequisites = {} }, conditions = {} },
+				followUp = { settings = { prerequisites = { "hardWarning", "intro" } }, conditions = {} },
 			}
 
 			difficulty.ResolveTriggers(triggers)
 
-			assert.are.same({}, triggers.t.settings.difficulties)
+			assert.are.same({ "intro" }, triggers.followUp.settings.prerequisites)
 		end)
 
 		it("tolerates conditions without parameters", function()
-			local triggers = { t = { settings = {}, conditions = { {} } } }
+			local triggers = { t = { settings = { prerequisites = {} }, conditions = { {} } } }
 			difficulty.ResolveTriggers(triggers)
-			assert.are.same({ t = { settings = {}, conditions = { {} } } }, triggers)
+			assert.are.same({ t = { settings = { prerequisites = {} }, conditions = { {} } } }, triggers)
 		end)
 	end)
 
@@ -201,6 +214,16 @@ describe("mission_api.difficulty", function()
 
 			assert.are.equal("hardText", objectives.o.textKey)
 			assert.are.equal("s2", objectives.o.nextStage)
+		end)
+
+		it("removes an event trigger that names a removed trigger, and keeps the others", function()
+			GG["MissionAPI"].Triggers.intro = { settings = { prerequisites = {} }, conditions = {} }
+			local objectives = { o = { onActivated = "intro", onCompleted = "hardWarning" } }
+
+			difficulty.ResolveObjectives(objectives)
+
+			assert.are.equal("intro", objectives.o.onActivated)
+			assert.is_nil(objectives.o.onCompleted)
 		end)
 
 		it("resolves inline condition parameters, in the same shared table", function()

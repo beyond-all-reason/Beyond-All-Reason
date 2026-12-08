@@ -104,11 +104,6 @@ local function isTriggerExhausted(trigger)
 	return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 end
 
-local function hasDifficulty(trigger)
-	local difficulties = trigger.settings.difficulties
-	return difficulties == nil or next(difficulties) == nil or table.contains(difficulties, GG["MissionAPI"].Difficulty)
-end
-
 local function isTriggerValid(trigger)
 	local settings = trigger.settings
 
@@ -129,7 +124,7 @@ local function isTriggerValid(trigger)
 		return false
 	end
 
-	if isTriggerExhausted(trigger) or not hasDifficulty(trigger) then
+	if isTriggerExhausted(trigger) then
 		return false
 	end
 
@@ -173,7 +168,7 @@ local function evaluateCompoundTrigger(trigger)
 			return
 		end
 	end
-	if not trigger.armed or isTriggerExhausted(trigger) or not hasDifficulty(trigger) then
+	if not trigger.armed or isTriggerExhausted(trigger) then
 		return
 	end
 	if not isTriggerValid(trigger) then
@@ -255,8 +250,8 @@ end
 -- fire every sample.
 --
 -- The edge is only consumed once the condition actually fires. A trigger that is
--- satisfied but currently blocked -- by an unmet prerequisite, the wrong stage or
--- difficulty -- keeps its edge and fires as soon as it becomes valid. Otherwise
+-- satisfied but currently blocked -- by an unmet prerequisite or the wrong stage --
+-- keeps its edge and fires as soon as it becomes valid. Otherwise
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
 local function evaluateMetric(condition, value)

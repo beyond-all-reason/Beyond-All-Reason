@@ -7,7 +7,23 @@
 ---
 
 local difficulties = GG["MissionAPI"].Modules.ParameterTypes.Enums.Difficulty
+local parameterTypes = GG["MissionAPI"].Modules.ParameterTypes.Types
 local objectivesLoader = VFS.Include("luarules/mission_api/objectives_loader.lua")
+local objectiveFields = VFS.Include("luarules/mission_api/objectives_schema.lua").Settings
+
+--- Whether a trigger would be included in the final mission script at a given difficulty level.
+local function includesTrigger(trigger, difficulty)
+	local difficultyNames = type(trigger.settings) == "table" and trigger.settings.difficulties
+	if type(difficultyNames) ~= "table" or next(difficultyNames) == nil then
+		return true
+	end
+	for _, name in ipairs(difficultyNames) do
+		if difficulties[name] == difficulty then
+			return true
+		end
+	end
+	return false
+end
 
 local function isDifficultiesTable(value)
 	return type(value) == "table" and value.difficulties ~= nil
@@ -75,19 +91,25 @@ local function resolveThresholds(condition)
 	end
 end
 
---- Resolve trigger parameters, and convert the settings.difficulties names into difficulty
---- values for the runtime check in api_missions_triggers.lua.
+--- Resolve trigger parameters and remove any triggers excluded by the mission difficulty.
 local function resolveTriggers(triggers)
+	local difficulty = GG["MissionAPI"].Difficulty
+	for triggerID, trigger in pairs(triggers) do
+		if not includesTrigger(trigger, difficulty) then
+			triggers[triggerID] = nil
+		end
+	end
+
 	for _, trigger in pairs(triggers) do
 		for _, condition in ipairs(trigger.conditions) do
 			resolveParameters(condition.parameters)
 			resolveThresholds(condition)
 		end
 
-		local triggerDifficulties = trigger.settings.difficulties
-		if triggerDifficulties ~= nil then
-			for i, difficultyName in pairs(triggerDifficulties) do
-				triggerDifficulties[i] = difficulties[difficultyName]
+		local prerequisites = trigger.settings.prerequisites
+		for i = #prerequisites, 1, -1 do
+			if triggers[prerequisites[i]] == nil then
+				table.remove(prerequisites, i)
 			end
 		end
 	end
@@ -105,18 +127,25 @@ local function resolveCutscenes(cutscenes)
 	end
 end
 
---- Resolve objective fields and the parameters of their inline condition in place.
+--- Resolve objective fields and the parameters of their inline condition in place, and remove
+--- the event triggers that were excluded by the mission difficulty.
 --- objectives_loader built each objective's trigger before the difficulty was known, so
 --- the resolved threshold is copied onto it here.
 local function resolveObjectives(objectives)
+	local triggers = GG["MissionAPI"].Triggers
 	for objectiveID, objective in pairs(objectives) do
 		for fieldName, value in pairs(objective) do
 			if fieldName ~= "parameters" and isDifficultiesTable(value) then
 				objective[fieldName] = resolve(value)
 			end
 		end
+		for fieldName, fieldType in pairs(objectiveFields) do
+			if fieldType == parameterTypes.TriggerID and triggers[objective[fieldName]] == nil then
+				objective[fieldName] = nil
+			end
+		end
 		resolveParameters(objective.parameters)
-		objectivesLoader.ApplyThresholds(objectiveID, objective, GG["MissionAPI"].Triggers)
+		objectivesLoader.ApplyThresholds(objectiveID, objective, triggers)
 	end
 end
 
@@ -137,6 +166,7 @@ end
 
 return {
 	FromName = fromName,
+	IncludesTrigger = includesTrigger,
 	IsDifficultiesTable = isDifficultiesTable,
 	PossibleValues = possibleValues,
 	ResolveTriggers = resolveTriggers,
