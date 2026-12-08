@@ -673,7 +673,11 @@ function widget:MouseRelease(mx, my, mButton)
 
 		if
 			fDists[#fNodes] < adjustedMinFormationLength
-			or (usingCmd == CMD.UNLOAD_UNIT and not unloadSlots and fDists[#fNodes] < 64 * (selectedTransportsCount - 1))
+			or (
+				usingCmd == CMD.UNLOAD_UNIT
+				and not unloadSlots
+				and fDists[#fNodes] < 64 * (selectedTransportsCount - 1)
+			)
 		then
 			-- We should check if any units are able to execute it,
 			-- but the order is small enough network-wise that the tiny bug potential isn't worth it.
