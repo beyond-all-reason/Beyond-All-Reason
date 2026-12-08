@@ -15,9 +15,10 @@ local function getStages()
 end
 
 local function activateEventTrigger(triggerID)
-	if triggerID and GG["MissionAPI"].Triggers[triggerID] then
-		GG["MissionAPI"].ActivateTrigger(triggerID)
+	if not triggerID then
+		return
 	end
+	GG["MissionAPI"].ActivateTrigger(triggerID)
 end
 
 -- placeholder until UI widget exists

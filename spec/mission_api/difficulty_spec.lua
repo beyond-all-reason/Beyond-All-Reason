@@ -214,6 +214,16 @@ describe("mission_api.difficulty", function()
 			assert.are.equal("s2", objectives.o.nextStage)
 		end)
 
+		it("removes an event trigger that names a removed trigger, and keeps the others", function()
+			GG["MissionAPI"].Triggers.intro = { settings = { prerequisites = {} }, condition = {} }
+			local objectives = { o = { onActivated = "intro", onCompleted = "hardWarning" } }
+
+			difficulty.ResolveObjectives(objectives)
+
+			assert.are.equal("intro", objectives.o.onActivated)
+			assert.is_nil(objectives.o.onCompleted)
+		end)
+
 		it("resolves inline condition parameters, in the same shared table", function()
 			withDifficulty(MEDIUM)
 			local parameters = { seconds = { difficulties = { Easy = 60, Medium = 45 } } }
