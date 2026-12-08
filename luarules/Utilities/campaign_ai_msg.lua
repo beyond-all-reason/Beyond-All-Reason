@@ -30,17 +30,22 @@ local topic = { -- Message topic
 	AI_MILITARY_PARAMS = 17,
 
 	-- Base starts at 100
-	BASE_PLAN_ID = 101,
-	BASE_ADD_BUILDTASK = 102,
-	BASE_DEL_BUILDTASK = 103,
-	BASE_PLAN_CANCEL = 104,
-	BASE_PARAMS = 105,
+	BASE_REGION_ID = 101,
+	BASE_REGION_CANCEL = 102,
+	BASE_ADD_BUILDTASK = 103,
+	BASE_DEL_BUILDTASK = 104,
+	BASE_PLAN_CANCEL = 105,
+	BASE_PARAMS = 106,
+	BASE_REGION_ZONE = 107,
+	BASE_ZONE_CANCEL = 108,
+	BASE_REGION_SNAPSHOT = 109,
 
 	-- Squad Request starts at 200
 	SQUAD_REQUEST_ID = 201,
 	SQUAD_REQUEST_COMPOSE = 202,
 	SQUAD_REQUEST_CANCEL = 203,
 	SQUAD_REQUEST_PARAMS = 204,
+	SQUAD_REQUEST_ASSEMBLE = 205,
 	-- Squad starts at 210
 	SQUAD_ID = 211,
 	SQUAD_DISBAND = 212,
@@ -64,7 +69,7 @@ local topic = { -- Message topic
 local signal = { -- Trigger signal
 	PREFIX = "ai_", -- signal message prefix
 	SQUAD_FINISHED = 201,
-	SQUAD_DESTROYED = 202,
+	SQUAD_DISBANDED = 202,
 	REGION_ENTER = 301,
 	REGION_EXIT = 302,
 }
@@ -114,6 +119,17 @@ local base = {
 	-- Base maintenance parameters
 	RECLAIM_CONVERT = 11, -- efficiency ratio threshold
 	RECLAIM_ENERGY = 12, -- efficiency ratio threshold
+
+	REGION_STATE = 21, -- active, inactive, maintenance
+
+	REGION_ZONE = 22, -- define polygon zone
+	REGION_MASK = 23, -- list of UnitDefIDs to form SBlockingMap::StructMask
+}
+
+local baseState = {
+	ACTIVE = 1,
+	INACTIVE = 2,
+	MAINTENANCE = 3,
 }
 
 local plan = { -- Build plan params
@@ -241,6 +257,7 @@ return {
 	UpdateLoop = updateLoop,
 	Construct = construct,
 	Base = base,
+	BaseState = baseState,
 	Plan = plan,
 	Military = military,
 	Squad = squad,

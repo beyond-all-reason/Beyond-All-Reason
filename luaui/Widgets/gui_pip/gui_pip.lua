@@ -287,6 +287,7 @@ config = {
 	showSpectatorPings = true, -- Show map pings from spectators on PIPs
 	showMapDrawings = Spring.GetConfigInt("PipShowMapDrawings", 1) == 1, -- Show non-spectator map drawing lines on PIPs
 	mapDrawingDuration = math.max(0.1, Spring.GetConfigFloat("PipMapDrawingDuration", 15)), -- Seconds before map drawing lines disappear
+	iconScaleUIShare = 0.25, -- How much of the UI icon scale (UnitIconScaleUI) PIP icons follow: 0.25 = slider 2 gives 1.25x
 	showViewRectangleOnMinimap = false, -- Show the PIP view rectangle on the engine minimap
 	showViewRectangleInWorld = false, -- Show the PIP view rectangle as an outline in the 3D world
 	engineMinimapFallback = true, -- Use engine minimap when fully zoomed out (performance fallback)
@@ -596,6 +597,7 @@ local miscState = {
 	minimapRestoreAtMinZoom = false, -- Whether the restored minimap camera was at minimum zoom (snap to recalculated min)
 	minimapInitialRotationSyncPending = false, -- One-shot rotation/layout resync after startup or reload
 	minimapMinimized = false, -- Whether the minimap is hidden via MinimapMinimize config (minimap mode only)
+	minimapMinimizeWanted = Spring.GetConfigInt("MinimapMinimize", 0) == 1, -- the config (SettingChanged keeps it)
 	minimapMinimizeAnimating = false, -- Whether a minimap minimize animation is in progress
 	engineMinimapActive = false, -- Whether engine minimap fallback is currently rendering (tracks transitions)
 	-- minimap mode inside another widget's frame (WG.minimap.setExternalFrame): the screen rect it gives
@@ -1898,15 +1900,22 @@ function gl4Icons.QueueUnitpicWarm(defID)
 	end
 end
 
--- Cached MinimapIconScale config read (TTL 1s): several per-render paths need it and
--- Spring.GetConfigFloat is an engine call. Sites that WRITE the config reset the expiry.
-function gl4Icons.GetMinimapIconScale()
+-- Icon scale on top of MinimapIconScale: part of the in-world icon scale (UnitIconScaleUI, the
+-- "Icon scale" setting; config.iconScaleUIShare of its distance from 1). Config reads cached
+-- (TTL 1s): several per-render paths need them and Spring.GetConfigFloat is an engine call.
+-- Lua writes reset the expiry (SettingChanged); the TTL catches console and engine writes.
+function gl4Icons.GetIconScale()
 	local nowClock = os.clock()
-	if nowClock >= (gl4Icons.minimapIconScaleExpiry or 0) then
+	if nowClock >= (gl4Icons.iconScaleExpiry or 0) then
+		gl4Icons.iconScaleUICached = Spring.GetConfigFloat("UnitIconScaleUI", 1)
 		gl4Icons.minimapIconScaleCached = Spring.GetConfigFloat("MinimapIconScale", 3.5)
-		gl4Icons.minimapIconScaleExpiry = nowClock + 1.0
+		gl4Icons.iconScaleExpiry = nowClock + 1.0
 	end
-	return gl4Icons.minimapIconScaleCached
+	return 1 + (gl4Icons.iconScaleUICached - 1) * config.iconScaleUIShare
+end
+
+function gl4Icons.GetIconBaseSize()
+	return gl4Icons.GetIconScale() * gl4Icons.minimapIconScaleCached
 end
 
 function gl4Icons.DeactivateUnitpics()
@@ -3113,6 +3122,73 @@ local shaders = {
 		uniformInt = {
 			losTex = 0,
 			radarTex = 1,
+		},
+	},
+	-- Shroud: ground never seen, from Height Fog GL4's fog of war mask (G = ever seen).
+	-- Reads the mask as the world pass does: cells rounded off at a mip, same edge softness.
+	shroud = nil,
+	shroudCode = {
+		vertex = [[
+			#version 150 compatibility
+			out vec2 maskUV;
+			void main() {
+				maskUV = gl_MultiTexCoord0.st;
+				gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+			}
+		]],
+		fragment = [[
+			#version 150 compatibility
+			uniform sampler2D maskTex;
+			uniform sampler2D cloudTex; // the fog texture: B wisps
+			uniform vec4 shroud; // rgb colour, a amount
+			uniform vec4 edge; // x mip the 64 elmo cells are rounded at, y softness, w erosion (0 = plain edge)
+			uniform vec4 cloud; // x uv per elmo, y detail tiling, z turbulence, w stretch along the wind
+			uniform vec4 flow; // xy wind direction, z side drift
+			uniform vec4 drift; // xy elmos drifted, zw map size
+			in vec2 maskUV;
+			// four taps of a coarse mip half a texel apart (fow_bake.frag.glsl)
+			vec2 Rounded(vec2 uv, float lod) {
+				vec2 texel = exp2(lod) / vec2(textureSize(maskTex, 0)) * 0.5;
+				return 0.25 * (textureLod(maskTex, uv + texel * vec2(1.0, 0.4), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(-0.4, 1.0), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(-1.0, -0.4), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(0.4, -1.0), lod).rg);
+			}
+			// FowTap of height_fog.frag.glsl
+			vec4 CloudTap(vec2 xz, float tiling, float speed, float sideDrift) {
+				vec2 moved = xz - drift.xy * speed;
+				vec2 p = vec2(dot(moved, flow.xy), dot(moved, vec2(-flow.y, flow.x)));
+				p.x /= cloud.w;
+				p.y += flow.z * sideDrift;
+				return texture(cloudTex, p * cloud.x * tiling);
+			}
+			void main() {
+				if (any(lessThan(maskUV, vec2(0.0))) || any(greaterThan(maskUV, vec2(1.0)))) {
+					discard;
+				}
+				vec2 mask = edge.x > 0.0 ? Rounded(maskUV, edge.x) : textureLod(maskTex, maskUV, 0.0).rg;
+				float middle = 0.5;
+				float width = edge.y;
+				if (edge.w > 0.0) {
+					// zoomed in, the fog texture's wisps break the edge up. They move it both ways inside
+					// the rounded edge's own width, so the covered area holds at every zoom
+					// (the world pass pulls its edge back over the wide band instead)
+					vec2 xz = maskUV * drift.zw;
+					vec2 warp = (CloudTap(xz + 311.0, 0.43, 0.35, 0.11).rb - 0.5) * cloud.z;
+					float wisps = mix(CloudTap(xz + warp, 1.0, 1.0, 0.0).b,
+						CloudTap(xz + warp * 0.5 + 517.0, cloud.y, 1.6, 0.07).b, 0.35);
+					middle += (wisps - 0.5) * 0.5 * edge.w;
+					width = mix(width, 0.12, edge.w);
+				}
+				// in sight counts as seen
+				float never = 1.0 - smoothstep(middle - width, middle + width, max(mask.g, mask.r));
+				float amount = never * shroud.a;
+				gl_FragColor = vec4(shroud.rgb * amount, amount); // premultiplied
+			}
+		]],
+		uniformInt = {
+			maskTex = 0,
+			cloudTex = 1,
 		},
 	},
 	-- Decal blit: mixes decal texture towards white (multiply identity) to reduce intensity
@@ -8087,7 +8163,7 @@ end
 -- creation and per-frame so shards track the drawn icon size through zoom changes.
 function gl4Icons.GetEffectiveIconRadius()
 	local zoom = cameraState.zoom
-	local baseMult = gl4Icons.GetMinimapIconScale() * (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
+	local baseMult = gl4Icons.GetIconBaseSize() * (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 	local radius = baseMult * math.sqrt(zoom)
 	radius = radius * (1.0 + 0.18 * math.min(math.max((render.vsy - 1080) / (2880 - 1080), 0), 1))
 	if config.iconDensityScaling then
@@ -8417,7 +8493,7 @@ local function GetUnitAtPoint(wx, wz)
 	else
 		-- Low zoom: use distMult for easier clicking on small icons
 		local distMult = math.min(math.max(1, 2.2 - (cameraState.zoom * 3.3)), 3)
-		clickRadius = config.iconRadius * cameraState.zoom * distMult * 0.8
+		clickRadius = config.iconRadius * cameraState.zoom * distMult * 0.8 * gl4Icons.GetIconScale()
 	end
 
 	-- Determine which allyTeam's visibility to check
@@ -8906,9 +8982,15 @@ local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius)
 
 	-- For build commands (negative cmdID), don't check for units at the position
 	-- We want to build AT the position, not command any unit that might be there
-	-- Also for PATROL and FIGHT, always target ground position instead of units
+	-- Also for PATROL, FIGHT, and unloads, always target ground position instead of units
 	local id = nil
-	if cmdID > 0 and cmdID ~= CMD.PATROL and cmdID ~= CMD.FIGHT then
+	if
+		cmdID > 0
+		and cmdID ~= CMD.PATROL
+		and cmdID ~= CMD.FIGHT
+		and cmdID ~= CMD.UNLOAD_UNIT
+		and cmdID ~= CMD.UNLOAD_UNITS
+	then
 		id = GetIDAtPoint(wx, wz)
 
 		-- For ATTACK command, only target if it's an enemy unit
@@ -9131,7 +9213,7 @@ local function RegisterMinimapWGAPI()
 			if miscState.baseMinimapIconScale then
 				Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 				Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-				gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+				gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 				miscState.baseMinimapIconScale = nil
 			end
 			Spring.SendCommands("minimap minimize 1")
@@ -9777,6 +9859,18 @@ function widget:Initialize()
 		shaders.losShowRadarLoc = gl.GetUniformLocation(shaders.los, "showRadar")
 	end
 
+	-- only with the fog of war widget around; without it the pass never draws
+	shaders.shroud = gl.CreateShader(shaders.shroudCode)
+	if shaders.shroud then
+		shaders.shroudLoc = gl.GetUniformLocation(shaders.shroud, "shroud")
+		shaders.shroudEdgeLoc = gl.GetUniformLocation(shaders.shroud, "edge")
+		shaders.shroudCloudLoc = gl.GetUniformLocation(shaders.shroud, "cloud")
+		shaders.shroudFlowLoc = gl.GetUniformLocation(shaders.shroud, "flow")
+		shaders.shroudDriftLoc = gl.GetUniformLocation(shaders.shroud, "drift")
+	else
+		Spring.Echo("PIP: Failed to compile shroud shader: " .. (gl.GetShaderLog() or "no log"))
+	end
+
 	-- Initialize decal overlay shaders + GL4 quad VBO
 	if pipUseGeometryShader then
 		shaders.decalGS = gl.CreateShader(shaders.decalCode)
@@ -10184,6 +10278,7 @@ function widget:Initialize()
 		uiState.inMinMode = false
 		-- Honour MinimapMinimize: start hidden if user had the minimap minimized
 		miscState.minimapMinimized = (miscState.oldMinimapMinimized == 1)
+		miscState.minimapMinimizeWanted = miscState.minimapMinimized
 		miscState.minimapInitialRotationSyncPending = true
 		-- Only reset camera if not restored from config (luaui reload)
 		if not miscState.minimapCameraRestored then
@@ -10430,9 +10525,50 @@ function widget:Initialize()
 	UpdateGuishaderBlur()
 end
 
+-- the settings the options and other widgets change: every PIP follows its own (pipApi's setters), the
+-- minimap one the minimap's as well
+function widget:SettingChanged(key, value)
+	local pipApi = WG["pip" .. pipNumber]
+	if pipApi then
+		if key == "PipAltKeyRequiredForZoom" then
+			pipApi.setAltKeyRequiredForZoom(value == 1)
+		elseif key == "PipDrawCommandFX" then
+			pipApi.setDrawCommandFX(value == 1)
+		elseif key == "PipDrawNanoStreams" then
+			pipApi.setDrawNanoStreams(value == 1)
+		elseif key == "PipNanoStreamReflectUsage" then
+			pipApi.setNanoStreamReflectUsage(value == 1)
+		elseif key == "PipShowMapDrawings" then
+			pipApi.setShowMapDrawings(value == 1)
+		elseif key == "PipMapDrawingDuration" then
+			pipApi.setMapDrawingDuration(value)
+		end
+	end
+	if key == "MinimapIconScale" or key == "UnitIconScaleUI" then
+		gl4Icons.iconScaleExpiry = 0 -- re-read now instead of within the cache's second
+		pipR2T.contentNeedsUpdate = true
+		pipR2T.unitsNeedsUpdate = true
+	end
+	if not isMinimapMode then
+		return
+	end
+	if key == "MinimapMaxHeight" then
+		local maxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
+		if math.abs(maxHeight - config.minimapModeMaxHeight) > 0.0001 then
+			config.minimapModeMaxHeight = maxHeight
+			widget:ViewResize()
+		end
+	elseif key == "MinimapLeftClickMove" then
+		config.leftButtonPansCamera = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
+	elseif key == "MinimapMinimize" then
+		miscState.minimapMinimizeWanted = Spring.GetConfigInt("MinimapMinimize", 0) == 1
+	end
+end
+
 function widget:ViewResize()
 	font = WG.fonts.getFont(2)
 	ui.font = font
+	render.uiScale = Spring.GetConfigFloat("ui_scale", 1)
 
 	local oldVsx, oldVsy = render.vsx, render.vsy
 	local oldWidgetScale = render.widgetScale
@@ -11070,6 +11206,10 @@ function widget:Shutdown()
 			shaders.los = nil
 			shaders.losShowRadarLoc = nil
 		end
+		if shaders.shroud then
+			gl.DeleteShader(shaders.shroud)
+			shaders.shroud = nil
+		end
 
 		if shaders.minimapShading then
 			gl.DeleteShader(shaders.minimapShading)
@@ -11142,7 +11282,7 @@ function widget:Shutdown()
 		if miscState.baseMinimapIconScale then
 			Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 			Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-			gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+			gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 			miscState.baseMinimapIconScale = nil
 		end
 		-- Restore original minimize state
@@ -12631,7 +12771,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 	-- Simplifies to: unitBaseSize * (mapX*mapZ/40000)^0.25 * sqrt(zoom).
 	-- Independent of PIP pixel dimensions (aspect ratio doesn't affect icon size).
 	local resScale = render.contentScale or 1
-	local unitBaseSize = gl4Icons.GetMinimapIconScale()
+	local unitBaseSize = gl4Icons.GetIconBaseSize()
 	local iconRadiusZoomDistMult = unitBaseSize
 		* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 		* math.sqrt(cameraState.zoom)
@@ -14237,7 +14377,7 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 
 	-- identical sizing to GL4DrawIcons (in pip pixels), converted to elmos at the end
 	local resScale = render.contentScale or 1
-	local unitBaseSize = gl4Icons.GetMinimapIconScale()
+	local unitBaseSize = gl4Icons.GetIconBaseSize()
 	local iconRadiusZoomDistMult = unitBaseSize
 		* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 		* math.sqrt(cameraState.zoom)
@@ -15588,7 +15728,7 @@ function miscState.hist.DrawIcons()
 		return 1
 	end
 	local resScale = render.contentScale or 1
-	local unitBaseSize = gl4Icons.GetMinimapIconScale()
+	local unitBaseSize = gl4Icons.GetIconBaseSize()
 	local iconRadiusZoomDistMult = unitBaseSize
 		* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 		* math.sqrt(cameraState.zoom)
@@ -17252,7 +17392,7 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 		-- Cap icon size for nametag/health bar positioning to match the capped shader icons
 		local cappedIconRadius = math.min(
 			iconRadiusZoomDistMult,
-			gl4Icons.GetMinimapIconScale()
+			gl4Icons.GetIconBaseSize()
 				* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 				* math.sqrt(0.95)
 				* resScale
@@ -18321,7 +18461,7 @@ local function DrawBuildCursorWithRotation()
 					local buildIcon = cache.unitIcon[selectedMex]
 					if buildIcon then
 						local resScale = render.contentScale or 1
-						local unitBaseSize = gl4Icons.GetMinimapIconScale()
+						local unitBaseSize = gl4Icons.GetIconBaseSize()
 						local iconRadiusZoomDistMult = unitBaseSize
 							* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 							* math.sqrt(cameraState.zoom)
@@ -19927,11 +20067,7 @@ local function DrawTrackedPlayerMinimap()
 		cLeft = mmCenterX - cWidth / 2
 		cRight = mmCenterX + cWidth / 2
 		cBottom = mmCenterY - cHeight / 2
-		_frag.uvx1 = 0
-		_frag.uvy1 = 1
-		_frag.uvx2 = 1
-		_frag.uvy2 = 0
-		glFunc.BeginEnd(glConst.QUADS, drawRotatedFragQuad)
+		cTop = mmCenterY + cHeight / 2
 	else
 		cLeft, cRight, cBottom, cTop = mmLeft, mmRight, mmBottom, mmTop
 		cWidth = minimapWidth
@@ -20005,6 +20141,11 @@ local function DrawTrackedPlayerMinimap()
 		gl.BlendEquation(GL.FUNC_ADD)
 		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 	end
+
+	-- Shroud over ground never seen (premultiplied)
+	gl.Blending(GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+	pools.DrawShroud(cLeft, cBottom, cRight, cTop)
+	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
 	-- Draw view rectangle (dynamic, updates every frame)
 	local worldL = math.max(0, math.min(mapInfo.mapSizeX, render.world.l))
@@ -20271,6 +20412,110 @@ pools.ComputeFeatureFade = function()
 		fade = 0
 	end
 	return fade
+end
+
+-- Shroud over ground never seen, between the features and the units of the composite: it hides
+-- ground, water, decals and features; units and radar dots stay on top. Height Fog GL4 owns the
+-- mask (doc/AtmosphereFog.md): our own allyteam only. Asked every frame, two masks swap.
+-- With a rect (the corner minimap): the whole map on it, inside the caller's rotation.
+pools.shroudState = {}
+pools.DrawShroud = function(mapL, mapB, mapR, mapT)
+	local fog = WG.heightfog
+	local mask = fog and shaders.shroud and fog.getFowMask()
+	if not mask then
+		return
+	end
+	-- kept while rewinding: ground never seen now was not seen then either
+	local show, allyTeam = miscState.hist.LosView()
+	if not show or allyTeam ~= Spring.GetLocalAllyTeamID() then
+		return
+	end
+	local look = pools.shroudState
+	local revision = fog.getRevision()
+	if look.revision ~= revision then
+		local params = fog.getParams()
+		look.revision = revision
+		look.amount, look.round, look.soft = params.fowShroud, params.fowRound, params.fowEdge
+		look.r, look.g, look.b = params.fowShroudColor[1], params.fowShroudColor[2], params.fowShroudColor[3]
+		-- wisps: only the weather layer erodes the never seen edge
+		look.erosion = (params.fowLayer and params.fowErodeSeen) and params.fowErosion or 0
+		look.zoomNear = math.log(math.max(params.fowZoomNear, 1))
+		look.zoomFar = math.log(math.max(params.fowZoomFar, params.fowZoomNear + 1))
+		look.texture = params.fowTexture
+		look.tile, look.detail = 1 / params.fowScale, params.fowDetailTiling
+		look.turbulence, look.stretch = params.fowTurbulence, math.max(params.fowStretch, 0.05)
+		local angle = math.rad(params.fowFlowAngle)
+		look.windX, look.windZ = math.cos(angle), math.sin(angle)
+		look.flowSpeed = params.fowFlowSpeed * params.fowMotion
+	end
+	-- scripted fade of the whole fog of war
+	local amount = look.amount * (fog.getFowStrength and fog.getFowStrength() or 1)
+	if amount <= 0 then
+		return
+	end
+	-- the look by zoom, as the world's by camera distance: the distance that shows the ground at this scale
+	local erosion = 0
+	if look.erosion > 0 then
+		local _, vsy = Spring.GetViewGeometry()
+		local zoom = mapL and (mapR - mapL) / mapInfo.mapSizeX or cameraState.zoom
+		local distance = vsy / (0.8284 * zoom) -- 2 tan(fov / 2) at 45 degrees
+		local far = (math.log(distance) - look.zoomNear) / (look.zoomFar - look.zoomNear)
+		far = math.min(math.max(far, 0), 1)
+		erosion = look.erosion * (1 - far * far * (3 - 2 * far))
+	end
+
+	-- a square around the window centre that covers it at any rotation, in map uv
+	local cx = (render.dim.l + render.dim.r) * 0.5
+	local cy = (render.dim.b + render.dim.t) * 0.5
+	local half = 0.5 * math.diag(render.dim.r - render.dim.l, render.dim.t - render.dim.b)
+	local reach = half / cameraState.zoom
+	local rotated = not mapL and render.minimapRotation ~= 0
+	if rotated then
+		glFunc.PushMatrix()
+		glFunc.Translate(cx, cy, 0)
+		glFunc.Rotate(render.minimapRotation * 180 / math.pi, 0, 0, 1)
+		glFunc.Translate(-cx, -cy, 0)
+	end
+	gl.UseShader(shaders.shroud)
+	gl.Uniform(shaders.shroudLoc, look.r, look.g, look.b, amount)
+	gl.Uniform(shaders.shroudEdgeLoc, look.round, look.soft, 0, erosion)
+	if erosion > 0 then
+		local driftX, driftZ = fog.getDrift()
+		gl.Uniform(shaders.shroudCloudLoc, look.tile, look.detail, look.turbulence, look.stretch)
+		gl.Uniform(
+			shaders.shroudFlowLoc,
+			look.windX,
+			look.windZ,
+			(Spring.GetGameFrame() + Spring.GetFrameTimeOffset()) / 30 * look.flowSpeed,
+			0
+		)
+		gl.Uniform(shaders.shroudDriftLoc, driftX, driftZ, mapInfo.mapSizeX, mapInfo.mapSizeZ)
+		glFunc.Texture(1, look.texture)
+	end
+	glFunc.Texture(0, mask)
+	-- world z grows down the screen
+	if mapL then
+		gl.TexRect(mapL, mapB, mapR, mapT, 0, 1, 1, 0)
+	else
+		gl.TexRect(
+			cx - half,
+			cy - half,
+			cx + half,
+			cy + half,
+			(cameraState.wcx - reach) / mapInfo.mapSizeX,
+			(cameraState.wcz + reach) / mapInfo.mapSizeZ,
+			(cameraState.wcx + reach) / mapInfo.mapSizeX,
+			(cameraState.wcz - reach) / mapInfo.mapSizeZ
+		)
+	end
+	glFunc.Texture(0, false)
+	if erosion > 0 then
+		glFunc.Texture(1, false)
+	end
+	gl.UseShader(0)
+	if rotated then
+		glFunc.PopMatrix()
+	end
 end
 
 -- Draw the feature models (two-pass premultiplied trick) into the bound features FBO.
@@ -21692,13 +21937,17 @@ function widget:DrawScreen()
 				math.floor(pipHeight)
 			)
 		)
-		-- Apply density-scaled icon size for engine minimap
-		if config.iconDensityScaling and miscState.baseMinimapIconScale then
-			local totalUnits = #miscState.pipUnits
-			local unitFraction = math.min(totalUnits / config.iconDensityMaxUnits, 1.0)
-			local densityScale = 1.0 - (1.0 - config.iconDensityMinScale) * unitFraction
-			local resBoost = 1.0 + 0.18 * math.min(math.max((render.vsy - 1080) / (2880 - 1080), 0), 1)
-			Spring.SendCommands("minimap unitsize " .. (miscState.baseMinimapIconScale * densityScale * resBoost))
+		-- Apply the icon scale (and density scaling) to the engine minimap's icon size
+		if miscState.baseMinimapIconScale then
+			local unitSize = miscState.baseMinimapIconScale * gl4Icons.GetIconScale()
+			if config.iconDensityScaling then
+				local totalUnits = #miscState.pipUnits
+				local unitFraction = math.min(totalUnits / config.iconDensityMaxUnits, 1.0)
+				local densityScale = 1.0 - (1.0 - config.iconDensityMinScale) * unitFraction
+				local resBoost = 1.0 + 0.18 * math.min(math.max((render.vsy - 1080) / (2880 - 1080), 0), 1)
+				unitSize = unitSize * densityScale * resBoost
+			end
+			Spring.SendCommands("minimap unitsize " .. unitSize)
 		end
 		-- Keep minimap unminimized so the engine updates its internal FBO each frame.
 		-- SlaveMiniMap(true) prevents the engine from drawing it visually — we control
@@ -21741,7 +21990,7 @@ function widget:DrawScreen()
 			if miscState.baseMinimapIconScale then
 				Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 				Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-				gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+				gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 				miscState.baseMinimapIconScale = nil
 			end
 			Spring.SendCommands("minimap minimize 1")
@@ -22069,6 +22318,8 @@ function widget:DrawScreen()
 					glFunc.Color(1, 1, 1, 1)
 				end
 			end
+
+			pools.DrawShroud()
 
 			-- Blit oversized units texture (expensive layers: units, features, projectiles)
 			-- Uses premultiplied alpha: FBO was rendered with BlendFuncSeparate for correct alpha
@@ -22637,14 +22888,6 @@ function widget:Update(dt)
 			UpdateGuishaderBlur()
 		end
 		cache.guishaderWasActive = guishaderActive
-		-- Poll ConfigFloat for external changes (e.g. from gui_options)
-		if isMinimapMode then
-			local cfgMaxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
-			if math.abs(cfgMaxHeight - config.minimapModeMaxHeight) > 0.0001 then
-				config.minimapModeMaxHeight = cfgMaxHeight
-				widget:ViewResize()
-			end
-		end
 		-- Detect team color changes (e.g. anonymous mode toggle, player swaps)
 		local colorsChanged = false
 		for tID, cached in pairs(teamColors) do
@@ -22726,18 +22969,6 @@ function widget:Update(dt)
 			pipR2T.frameNeedsUpdate = true
 			pipR2T.unitsNeedsUpdate = true
 			pipR2T.contentNeedsUpdate = true
-		end
-	end
-
-	-- Periodically re-read the leftClickMove config in case another widget changed it
-	if isMinimapMode then
-		cache.leftClickMoveTimer = (cache.leftClickMoveTimer or 0) + dt
-		if cache.leftClickMoveTimer >= 2.0 then
-			cache.leftClickMoveTimer = 0
-			local cur = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
-			if cur ~= config.leftButtonPansCamera then
-				config.leftButtonPansCamera = cur
-			end
 		end
 	end
 
@@ -22862,10 +23093,10 @@ function widget:Update(dt)
 		miscState.minimapWidgetDisabled = true
 	end
 
-	-- In minimap mode, poll MinimapMinimize to honour the user's minimize setting
+	-- In minimap mode, honour the user's minimize setting (MinimapMinimize)
 	-- Skip while animation is in progress (animation completion handles the state change)
 	if isMinimapMode and not miscState.minimapMinimizeAnimating and not uiState.isAnimating then
-		local wantMinimized = Spring.GetConfigInt("MinimapMinimize", 0) == 1
+		local wantMinimized = miscState.minimapMinimizeWanted
 		if wantMinimized ~= miscState.minimapMinimized then
 			miscState.minimapMinimized = wantMinimized
 			-- Deactivate engine minimap fallback if active (transition code re-fires on next DrawScreen)
@@ -22873,7 +23104,7 @@ function widget:Update(dt)
 				if miscState.baseMinimapIconScale then
 					Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 					Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-					gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+					gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 					miscState.baseMinimapIconScale = nil
 				end
 				miscState.engineMinimapActive = false
@@ -23158,7 +23389,7 @@ function widget:Update(dt)
 						if miscState.baseMinimapIconScale then
 							Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 							Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-							gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+							gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 							miscState.baseMinimapIconScale = nil
 						end
 						Spring.SendCommands("minimap minimize 1")
@@ -25050,6 +25281,7 @@ function widget:MousePress(mx, my, mButton)
 			if mx >= btnL and mx <= btnR and my >= btnB and my <= btnT then
 				-- Clear minimized state and start expand animation
 				Spring.SetConfigInt("MinimapMinimize", 0)
+				miscState.minimapMinimizeWanted = false
 				miscState.minimapMinimized = false
 				-- Re-establish engine minimap slave and reset fallback so transition code re-fires
 				gl.SlaveMiniMap(true)
@@ -25314,6 +25546,7 @@ function widget:MousePress(mx, my, mButton)
 			-- In minimap mode, clicking the minimize button triggers MinimapMinimize (with animation)
 			if isMinimapMode and config.minimapModeShowMinimizeButton and pipView.HitMinimize(mx, my) then
 				Spring.SetConfigInt("MinimapMinimize", 1)
+				miscState.minimapMinimizeWanted = true
 				Spring.SendCommands("minimap minimize 1")
 				-- Animate shrink to the maximize button position (top-left corner)
 				local buttonSize = math.floor(render.usedButtonSize * config.maximizeSizemult)

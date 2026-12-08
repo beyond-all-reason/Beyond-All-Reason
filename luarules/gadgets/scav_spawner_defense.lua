@@ -164,6 +164,7 @@ if gadgetHandler:IsSyncedCode() then
 		CurrentTimer = config.bossStagger.time + 1,
 		currentlyStaggered = false,
 	}
+	local bossOwnsStagger = UnitDefNames[config.bossName].customParams.ownstagger ~= nil
 	local bossIDs = {}
 	local bosses = { resistances = bossResistance, statuses = {}, playerDamages = {} }
 	local scavTeamID = BAR.Utilities.GetScavTeamID()
@@ -370,6 +371,8 @@ if gadgetHandler:IsSyncedCode() then
 		pastFirstBoss = true
 		nSpawnedBosses = 0
 		nKilledBosses = 0
+		nTotalBosses = nTotalBosses + 1
+		SetGameRulesParam("scavBossesTotal", nTotalBosses)
 		bossResistance = {}
 		aliveBossesMaxHealth = 0
 		bosses.resistances = bossResistance
@@ -393,6 +396,7 @@ if gadgetHandler:IsSyncedCode() then
 			config.healthMod = config.healthMod + 0.25
 		end
 		config.bossName = nextDifficulty.bossName
+		bossOwnsStagger = UnitDefNames[config.bossName].customParams.ownstagger ~= nil
 		config.burrowSpawnRate = nextDifficulty.burrowSpawnRate
 		config.turretSpawnRate = nextDifficulty.turretSpawnRate
 		config.bossSpawnMult = nextDifficulty.bossSpawnMult
@@ -1330,7 +1334,7 @@ if gadgetHandler:IsSyncedCode() then
 			end
 		end
 
-		if next(bossIDs) ~= nil then
+		if next(bossIDs) ~= nil and not bossOwnsStagger then
 			if bossStagger.currentlyStaggered == false then
 				if bossStagger.CurrentHealth > 0 then
 					SetGameRulesParam(
@@ -2335,6 +2339,7 @@ if gadgetHandler:IsSyncedCode() then
 			if
 				config.scavBehaviours.SKIRMISH[attackerDefID]
 				and (unitTeam ~= scavTeamID)
+				and (attackerTeam == scavTeamID)
 				and attackerID
 				and (mRandom() < config.scavBehaviours.SKIRMISH[attackerDefID].chance)
 				and unitTeam ~= attackerTeam
@@ -2442,6 +2447,7 @@ if gadgetHandler:IsSyncedCode() then
 			elseif
 				config.scavBehaviours.BERSERK[attackerDefID]
 				and (unitTeam ~= scavTeamID)
+				and (attackerTeam == scavTeamID)
 				and attackerID
 				and (mRandom() < config.scavBehaviours.BERSERK[attackerDefID].chance)
 				and unitTeam ~= attackerTeam
@@ -3068,6 +3074,13 @@ if gadgetHandler:IsSyncedCode() then
 				unitSquadTable[unitID] = nil
 			end
 			capturableUnits[unitID] = true
+			unitCowardCooldown[unitID] = nil
+			if newTeam ~= gaiaTeamID and not UnitDefs[unitDefID].canMove then
+				squadPotentialTarget:Add(unitID)
+				if config.highValueTargets[unitDefID] then
+					squadPotentialHighValueTarget:Add(unitID)
+				end
+			end
 		end
 
 		if newTeam == scavTeamID then

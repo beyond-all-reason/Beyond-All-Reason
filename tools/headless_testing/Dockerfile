@@ -1,15 +1,18 @@
-FROM ubuntu:devel
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 
 WORKDIR /bar
 
 ENV BAR_ROOT=/bar
 ENV BAR_CONFIG_JSON=./config.json
 ENV BAR_CONFIG_ENV=./config.env
+ENV BAR_STARTSCRIPT=startscript.txt
 
 ARG CUSTOM_ENGINE_URL=""
 
-RUN apt-get update && \
-    apt-get install -y curl jq p7zip-full && \
+# spring-headless links libsdl2, maybe remove once the engine patches up.
+# Without recommends, curl and pr-downloader need ca-certificates listed to verify HTTPS.
+RUN apt-get -o Acquire::Retries=5 update && \
+    apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates curl jq p7zip-full libsdl2-2.0-0 && \
     rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p maps games engine
@@ -31,4 +34,4 @@ COPY ./startscript.txt .
 COPY ./springsettings.cfg .
 COPY --chmod=755 ./start.sh .
 
-ENTRYPOINT ./start.sh /bar /bar/startscript.txt
+ENTRYPOINT ./start.sh /bar /bar/$BAR_STARTSCRIPT

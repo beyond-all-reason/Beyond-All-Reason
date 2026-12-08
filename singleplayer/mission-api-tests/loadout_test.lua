@@ -7,56 +7,86 @@ local actionTypes    = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
-	intro = {
-		type = conditionTypes.TimeElapsed,
-		parameters = {
-			seconds = 0,
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'movePlayerConCountdown', 'destroyWreckCountdown', 'spawnReinforcementsCountdown',
+			'actOnReinforcementsCountdown', 'victoryCountdown',
 		},
+	},
+
+	intro = {
+		type = conditionTypes.MissionStarted,
 		actions = { 'messageIntro' },
 	},
 
 	movePlayerCon = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'movePlayerCon',
 		},
 		actions = { 'movePlayerCon' },
 	},
 
 	destroyWreck = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 4,
+			countdownID = 'destroyWreck',
 		},
 		actions = { 'destroyWreck', 'messageWreckDestroyed' },
 	},
 
 	spawnReinforcements = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 7,
+			countdownID = 'spawnReinforcements',
 		},
 		actions = { 'spawnReinforcements', 'createFeatures', 'messageReinforcementsArrived' },
 	},
 
 	actOnReinforcements = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 10,
+			countdownID = 'actOnReinforcements',
 		},
 		actions = { 'moveReinforcements', 'destroyReinforcementWreck', 'messageReinforcementsActedOn' },
 	},
 
 	victory = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'victory',
 		},
 		actions = { 'messageEnd', 'victory' },
 	},
 }
 
 local actions = {
+
+	movePlayerConCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'movePlayerCon', seconds = 2, displayed = false },
+	},
+
+	destroyWreckCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'destroyWreck', seconds = 4, displayed = false },
+	},
+
+	spawnReinforcementsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnReinforcements', seconds = 7, displayed = false },
+	},
+
+	actOnReinforcementsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'actOnReinforcements', seconds = 10, displayed = false },
+	},
+
+	victoryCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'victory', seconds = 20, displayed = false },
+	},
 
 	messageIntro = {
 		type = actionTypes.SendMessage,
@@ -166,6 +196,14 @@ local actions = {
 }
 
 local unitLoadout    = {
+	-- Enemy team (team 1): stands next to the player's con without moving or firing.
+	{ unitDefName = 'corak', position = { x = 1650, z = 1850 }, facing = 'e', teamName = 'enemy',
+	  orders = {
+	    { CMD.MOVE_STATE, { CMD.MOVESTATE_HOLDPOS }, {} },
+	    { CMD.FIRE_STATE, { CMD.FIRESTATE_HOLDFIRE }, {} },
+	  },
+	},
+
 	-- Player team (team 0).
 	{ unitDefName = 'armck', position = { x = 1780, z = 1850 }, orientation = 'e', teamName = 'player', unitName = 'player-con' },
 	{ unitDefName = 'corck', position = { x = 1780, z = 1800 }, orientation = 'e', teamName = 'player',

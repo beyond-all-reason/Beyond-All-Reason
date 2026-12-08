@@ -35,8 +35,11 @@ describe("mission_api.conditions_loader", function()
 			env.VFS.DirList = function()
 				return paths
 			end
-			env.VFS.Include = function(path)
-				return defsByPath[path]
+			env.VFS.Include = function(path, ...)
+				if defsByPath[path] then
+					return defsByPath[path]
+				end
+				return origInclude(path, ...)
 			end
 
 			local ok, result = pcall(conditionsLoader.LoadConditionDefinitions)
@@ -48,9 +51,9 @@ describe("mission_api.conditions_loader", function()
 
 		it("assigns sequential type IDs in directory-list order", function()
 			local definitions = loadWith({
-				{ path = "a.lua", def = { type = "Alpha" } },
-				{ path = "b.lua", def = { type = "Beta" } },
-				{ path = "c.lua", def = { type = "Gamma" } },
+				{ path = "a.lua", def = { type = "Alpha", kind = "event" } },
+				{ path = "b.lua", def = { type = "Beta", kind = "event" } },
+				{ path = "c.lua", def = { type = "Gamma", kind = "event" } },
 			})
 
 			assert.are.same({ Alpha = 1, Beta = 2, Gamma = 3 }, definitions.Types)
@@ -59,8 +62,8 @@ describe("mission_api.conditions_loader", function()
 		it("keeps a definition's parameters and defaults missing ones to an empty table", function()
 			local alphaParameters = { { name = "a" } }
 			local definitions = loadWith({
-				{ path = "a.lua", def = { type = "Alpha", parameters = alphaParameters } },
-				{ path = "b.lua", def = { type = "Beta" } }, -- no parameters field
+				{ path = "a.lua", def = { type = "Alpha", kind = "event", parameters = alphaParameters } },
+				{ path = "b.lua", def = { type = "Beta", kind = "event" } }, -- no parameters field
 			})
 
 			-- Kept as-is (same reference, not copied):
@@ -75,12 +78,16 @@ describe("mission_api.conditions_loader", function()
 			local betaUnitDestroyed = function() end
 
 			local definitions = loadWith({
-				{ path = "a.lua", def = { type = "Alpha", callins = { GameFrame = alphaGameFrame } } },
+				{ path = "a.lua", def = { type = "Alpha", kind = "event", callins = { GameFrame = alphaGameFrame } } },
 				{
 					path = "b.lua",
-					def = { type = "Beta", callins = { GameFrame = betaGameFrame, UnitDestroyed = betaUnitDestroyed } },
+					def = {
+						type = "Beta",
+						kind = "event",
+						callins = { GameFrame = betaGameFrame, UnitDestroyed = betaUnitDestroyed },
+					},
 				},
-				{ path = "c.lua", def = { type = "Gamma" } }, -- statistics-like: no callins
+				{ path = "c.lua", def = { type = "Gamma", kind = "event" } }, -- statistics-like: no callins
 			})
 
 			-- One callin shared by two types, keyed by type ID:
@@ -95,14 +102,45 @@ describe("mission_api.conditions_loader", function()
 			end
 		end)
 
-		it("returns only Types, Parameters, and Callins", function()
-			local definitions = loadWith({ { path = "a.lua", def = { type = "Alpha" } } })
+		it("returns the shared settings schema", function()
+			local definitions = loadWith({ { path = "a.lua", def = { type = "Alpha", kind = "event" } } })
+			local ParameterTypes = parameterTypes.Types
+
+			assert.are.same({
+				prerequisites = ParameterTypes.TriggerIDs,
+				repeating = ParameterTypes.Boolean,
+				maxRepeats = ParameterTypes.Quantity,
+				difficulties = ParameterTypes.Difficulties,
+				coop = ParameterTypes.Boolean,
+				active = ParameterTypes.Boolean,
+				stages = ParameterTypes.StageIDs,
+			}, definitions.Settings)
+		end)
+
+		it("returns only Types, Kinds, Settings, Parameters, and Callins", function()
+			local definitions = loadWith({ { path = "a.lua", def = { type = "Alpha", kind = "event" } } })
 
 			local keys = {}
 			for key in pairs(definitions) do
 				keys[key] = true
 			end
-			assert.are.same({ Types = true, Parameters = true, Callins = true }, keys)
+			assert.are.same({
+				Types = true,
+				Kinds = true,
+				Settings = true,
+				Parameters = true,
+				Callins = true,
+			}, keys)
+		end)
+
+		it("records the kind per type ID", function()
+			local definitions = loadWith({
+				{ path = "a.lua", def = { type = "Alpha", kind = "event" } },
+				{ path = "b.lua", def = { type = "Beta", kind = "metric" } },
+			})
+
+			assert.are.equal("event", definitions.Kinds[definitions.Types.Alpha])
+			assert.are.equal("metric", definitions.Kinds[definitions.Types.Beta])
 		end)
 
 		it("handles an empty triggers directory", function()
@@ -130,10 +168,21 @@ describe("mission_api.conditions_loader", function()
 			local T = realDefinitions.Types
 			local C = realDefinitions.Callins
 
-			-- TimeElapsed runs on a hidden countdown, added at GameStart:
-			assert.is_function(C.GameStart[T.TimeElapsed])
-			assert.is_function(C.CountdownEnded[T.TimeElapsed])
-			assert.is_nil(C.GameFrame[T.TimeElapsed])
+			-- Countdowns drive the countdown triggers, and the mission's start drives MissionStarted:
+			assert.is_function(C.GameStart[T.MissionStarted])
+			assert.is_function(C.CountdownEnded[T.CountdownFinished])
+			assert.is_function(C.CountdownTick[T.CountdownReached])
+			assert.is_nil(C.GameFrame[T.CountdownFinished])
+
+			-- Campaign AI signals drive the squad triggers:
+			assert.is_function(C.SquadAssembled[T.SquadAssembled])
+			assert.is_function(C.SquadDisbanded[T.SquadDisbanded])
+			assert.is_function(C.SquadEnteredRegion[T.SquadEnteredRegion])
+			assert.is_function(C.SquadLeftRegion[T.SquadLeftRegion])
+
+			-- A player's interface events drive the interface triggers:
+			assert.is_function(C.ElementClicked[T.ElementClicked])
+			assert.is_function(C.HotkeyUsed[T.HotkeyUsed])
 
 			-- GameFrame drives resource triggers:
 			assert.is_function(C.GameFrame[T.ResourceStored])
@@ -153,6 +202,11 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.UnitFinished[T.UnitsGatheredInLocation])
 			assert.is_function(C.UnitDestroyed[T.UnitsGatheredInLocation])
 			assert.is_function(C.UnitGiven[T.UnitsGatheredInLocation])
+			assert.is_function(C.UnitsEnteredArea[T.AreaCleared])
+			assert.is_function(C.UnitsLeftArea[T.AreaCleared])
+			assert.is_function(C.GameFrame[T.AreaCleared])
+			assert.is_function(C.MetaUnitAdded[T.AreaCleared])
+			assert.is_function(C.MetaUnitRemoved[T.AreaCleared])
 
 			-- Event-driven triggers:
 			assert.is_function(C.MetaUnitAdded[T.UnitExists])
@@ -218,7 +272,6 @@ describe("mission_api.conditions_loader", function()
 			assert.is_false(settings.coop)
 			assert.is_true(settings.active)
 			assert.are.same({}, settings.stages)
-			assert.is_nil(settings.maxRepeats)
 			assert.is_nil(settings.difficulties)
 		end)
 
@@ -230,7 +283,6 @@ describe("mission_api.conditions_loader", function()
 					settings = {
 						prerequisites = { "p1" },
 						repeating = true,
-						maxRepeats = 3,
 						difficulties = difficulties,
 						coop = true,
 						stages = { "stage1" },
@@ -241,7 +293,6 @@ describe("mission_api.conditions_loader", function()
 			local settings = triggers.t.settings
 			assert.are.same({ "p1" }, settings.prerequisites)
 			assert.is_true(settings.repeating)
-			assert.are.equal(3, settings.maxRepeats)
 			assert.are.same({ "Hard" }, settings.difficulties)
 			assert.is_true(settings.coop)
 			assert.are.same({ "stage1" }, settings.stages)

@@ -1,26 +1,6 @@
 if not gadgetHandler:IsSyncedCode() then
 	return
 end
---[[
-local function rot_to_facing(rotation)
-	
-	"south" | "s" | 0 == 0
-	"east" | "e" | 1  == 16384
-	"north" | "n" | 2 == +32 or -32k
-	"west" | "w" | 3 == -16384
-	
-	if rotation < 8192 and rotation > -8192 then
-		return 0
-	end
-	if rotation > 8192 and rotation < 24576 then
-		return 1
-	end
-	if rotation < -8192 and rotation > -24576 then
-		return 3
-	end
-	return 2
-end
-]]
 --
 --
 --[[
@@ -1697,7 +1677,14 @@ local function Loadout()
 	for k, unit in pairs(loadout) do
 		if UnitDefNames[unit.name] then
 			-- Spring.Echo("trying to spawn a unit, synced is", Script.GetSynced())
-			local unitID = Spring.CreateUnit(unit.name, unit.x, unit.y, unit.z, unit.rot, unit.teamID)
+			local unitID = Spring.CreateUnit(
+				unit.name,
+				unit.x,
+				unit.y,
+				unit.z,
+				BAR.Utilities.HeadingToFacing(unit.rot),
+				unit.teamID
+			)
 			for i = 1, #unit.queue do
 				local order = unit.queue[i]
 				local position = { order.position.px, order.position.py, order.position.pz }
@@ -1711,7 +1698,14 @@ function ObjectiveLoadout()
 	for i, unitGroup in ipairs(objectiveUnits) do
 		for j, unit in ipairs(unitGroup) do
 			if UnitDefNames[unit.name] then
-				local unitID = Spring.CreateUnit(unit.name, unit.x, unit.y, unit.z, unit.rot, unit.teamID)
+				local unitID = Spring.CreateUnit(
+					unit.name,
+					unit.x,
+					unit.y,
+					unit.z,
+					BAR.Utilities.HeadingToFacing(unit.rot),
+					unit.teamID
+				)
 				objectiveUnitsAlive[unitID] = true
 				if unit.objectiveUnitID then
 					objectiveUnits[unitID] = unit.objectiveUnitID
@@ -1745,7 +1739,14 @@ local function BackupOne()
 	for k, unit in pairs(backupOne) do
 		if UnitDefNames[unit.name] then
 			-- Spring.Echo("trying to spawn a unit, synced is", Script.GetSynced())
-			local unitID = Spring.CreateUnit(unit.name, unit.x, unit.y, unit.z, unit.rot, unit.teamID)
+			local unitID = Spring.CreateUnit(
+				unit.name,
+				unit.x,
+				unit.y,
+				unit.z,
+				BAR.Utilities.HeadingToFacing(unit.rot),
+				unit.teamID
+			)
 			for i = 1, #unit.queue do
 				local order = unit.queue[i]
 				local position = { order.position.px, order.position.py, order.position.pz }
@@ -1759,7 +1760,14 @@ local function BackupTwo()
 	for k, unit in pairs(backupTwo) do
 		if UnitDefNames[unit.name] then
 			-- Spring.Echo("trying to spawn a unit, synced is", Script.GetSynced())
-			local unitID = Spring.CreateUnit(unit.name, unit.x, unit.y, unit.z, unit.rot, unit.teamID)
+			local unitID = Spring.CreateUnit(
+				unit.name,
+				unit.x,
+				unit.y,
+				unit.z,
+				BAR.Utilities.HeadingToFacing(unit.rot),
+				unit.teamID
+			)
 			for i = 1, #unit.queue do
 				local order = unit.queue[i]
 				local position = { order.position.px, order.position.py, order.position.pz }
@@ -1773,7 +1781,14 @@ local function Timed()
 	for k, unit in pairs(timed) do
 		if UnitDefNames[unit.name] then
 			-- Spring.Echo("trying to spawn a unit, synced is", Script.GetSynced())
-			local unitID = Spring.CreateUnit(unit.name, unit.x, unit.y, unit.z, unit.rot, unit.teamID)
+			local unitID = Spring.CreateUnit(
+				unit.name,
+				unit.x,
+				unit.y,
+				unit.z,
+				BAR.Utilities.HeadingToFacing(unit.rot),
+				unit.teamID
+			)
 			for i = 1, #unit.queue do
 				local order = unit.queue[i]
 				local position = { order.position.px, order.position.py, order.position.pz }
@@ -1787,7 +1802,14 @@ local function Special()
 	for k, unit in pairs(special) do
 		if UnitDefNames[unit.name] then
 			-- Spring.Echo("trying to spawn a unit, synced is", Script.GetSynced())
-			local unitID = Spring.CreateUnit(unit.name, unit.x, unit.y, unit.z, unit.rot, unit.teamID)
+			local unitID = Spring.CreateUnit(
+				unit.name,
+				unit.x,
+				unit.y,
+				unit.z,
+				BAR.Utilities.HeadingToFacing(unit.rot),
+				unit.teamID
+			)
 			for i = 1, #unit.queue do
 				local order = unit.queue[i]
 				local position = { order.position.px, order.position.py, order.position.pz }

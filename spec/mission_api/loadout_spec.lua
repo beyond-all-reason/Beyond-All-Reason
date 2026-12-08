@@ -2,7 +2,7 @@ local MissionApiBuilder = VFS.Include("spec/builders/mission_api_builder.lua")
 local MissionSpecEnv = require("mission_api.spec_helper")
 
 local HEADING_EAST = 16384
-local HEADING_NORTH = 32768
+local HEADING_NORTH = 32767
 
 ---@type table<integer, table>
 local createdFeatures
@@ -14,6 +14,8 @@ local createdUnits
 local turnedUnits
 ---@type table<integer, number[]>
 local turnedUpDirs
+---@type { unitID: integer, color: table }[]
+local colored
 
 -- A created unit stands on a slope, as CreateUnit leaves a vehicle on uneven ground.
 local SLOPE_UP_DIR = { 0.1, 0.99, 0 }
@@ -25,7 +27,7 @@ local env = MissionSpecEnv.new({
 			return 0
 		end,
 		GetHeadingFromFacing = function(facing)
-			return facing * HEADING_EAST
+			return ({ [0] = 0, [1] = HEADING_EAST, [2] = HEADING_NORTH, [3] = -HEADING_EAST })[facing]
 		end,
 		GetFacingFromHeading = function(heading)
 			return math.floor((heading + HEADING_EAST / 2) % (4 * HEADING_EAST) / HEADING_EAST)
@@ -53,6 +55,7 @@ local env = MissionSpecEnv.new({
 			return x, y, z
 		end,
 	},
+	Engine = { FeatureSupport = { headingFromVectorBug = true } },
 })
 env.UnitDefs = { { name = "armwar", corpse = "armwar_dead" } }
 env.UnitDefNames = {
@@ -63,6 +66,11 @@ env.FeatureDefNames = { armwar_dead = { id = 1 } }
 env.BAR = { Utilities = MissionSpecEnv.include(env, "common/springUtilities/facingFunctions.lua") }
 
 MissionApiBuilder.new():Install(env)
+env.GG.UnitColor = {
+	Set = function(unitID, color)
+		colored[#colored + 1] = { unitID = unitID, color = color }
+	end,
+}
 
 local loadout = MissionSpecEnv.include(env, "luarules/mission_api/loadout.lua")
 
@@ -119,6 +127,35 @@ describe("mission_api.loadout feature orientation", function()
 		spawnedHeading({ orientation = { angle = 100 } })
 
 		assert.are.equal("e", resurrectFacings[1])
+	end)
+end)
+
+describe("mission_api.loadout unit color", function()
+	before_each(function()
+		createdUnits, turnedUnits, turnedUpDirs, colored = {}, {}, {}, {}
+	end)
+
+	it("gives each unit of an entry its color", function()
+		loadout.SpawnUnitLoadout({
+			{
+				unitDefName = "armwar",
+				position = { x = 0, z = 0 },
+				teamName = 0,
+				quantity = 2,
+				color = { r = 1, g = 0.5, b = 0 },
+			},
+		})
+
+		local orange = { r = 1, g = 0.5, b = 0 }
+		assert.are.same({ { unitID = 1, color = orange }, { unitID = 2, color = orange } }, colored)
+	end)
+
+	it("colors nothing for an entry without a color", function()
+		loadout.SpawnUnitLoadout({
+			{ unitDefName = "armwar", position = { x = 0, z = 0 }, teamName = 0 },
+		})
+
+		assert.are.same({}, colored)
 	end)
 end)
 

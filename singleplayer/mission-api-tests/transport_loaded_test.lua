@@ -8,19 +8,24 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnSceneCountdown', 'orderTransportCountdown' },
+	},
+
 	spawnScene = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScene',
 		},
 		actions = { 'spawnDropship', 'spawnPassenger', 'spawnConstructor' },
 	},
 
 	-- Split off the spawn, since an order does not take on the frame its target unit is spawned.
 	orderTransport = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'orderTransport',
 		},
 		actions = { 'orderDropshipLoadAndUnload' },
 	},
@@ -47,7 +52,7 @@ local triggers = {
 		type = conditionTypes.TransportUnloaded,
 		parameters = {
 			transportName = 'dropship',
-			unitName = 'passenger',
+			passengerName = 'passenger',
 		},
 		actions = { 'messageDropshipUnloaded' },
 	},
@@ -74,6 +79,16 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnSceneCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScene', seconds = 1, displayed = false },
+	},
+
+	orderTransportCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderTransport', seconds = 3, displayed = false },
+	},
 
 	spawnDropship = {
 		type = actionTypes.SpawnUnits,
