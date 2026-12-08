@@ -9,7 +9,7 @@ local env = MissionSpecEnv.new()
 Builders.MissionApi.new():Install()
 
 local locationRevealed = MissionSpecEnv.include(env, "luarules/mission_api/conditions/location_revealed.lua")
-local onGameFrame = locationRevealed.callins.GameFrame
+local onGameFrame = Builders.ConditionContext.DispatchedCallins(locationRevealed.callins).GameFrame
 
 -- Half a second at the root spec_helper's gameSpeed of 30.
 local CHECK_FRAME = 15
@@ -97,19 +97,22 @@ describe("mission_api.conditions.location_revealed", function()
 	end)
 
 	it("fires once it becomes eligible while the position is already in LOS", function()
-		local context, fired = newContext()
+		local valid = false
+		local context = Builders.ConditionContext
+			.new()
+			:WithActivationResult(function()
+				return valid
+			end)
+			:Build()
+		context.RevealedLocations = {}
 		local t = trigger({ position = position, sensorAllianceName = SENSOR_ALLY })
 		inLos = true
 
-		local activate = context.ActivateTrigger
-		context.ActivateTrigger = function()
-			return false
-		end
 		onGameFrame(t, "t", context, CHECK_FRAME)
 
-		context.ActivateTrigger = activate
+		valid = true
 		onGameFrame(t, "t", context, 2 * CHECK_FRAME)
-		assert.are.equal(1, fired())
+		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("leaves a fired trigger that does not repeat to ActivateTrigger", function()

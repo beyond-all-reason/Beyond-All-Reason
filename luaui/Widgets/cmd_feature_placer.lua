@@ -658,7 +658,7 @@ local function ensureLayout(params)
 		-- One feature under the cursor. Generated here rather than through the
 		-- scatter generators, which would offset it away from the crosshair.
 		local rng = Scatter.newRng(preview.seed)
-		local baseHeading = floor(params.rotation / 360 * 65536) % 65536
+		local baseHeading = floor(params.rotation / 360 * 65536)
 		local spread = floor(params.rotRandom / 100 * 32768)
 		local scale = nil
 		if params.scaleMin ~= 1 or params.scaleMax ~= 1 then
@@ -668,7 +668,7 @@ local function ensureLayout(params)
 			dx = 0,
 			dz = 0,
 			defName = params.defNames[rng:int(1, #params.defNames)],
-			heading = (baseHeading + rng:int(-spread, spread)) % 65536,
+			heading = (baseHeading + rng:int(-spread, spread) + 32768) % 65536 - 32768,
 			scale = scale,
 		}
 		entry.pitch, entry.roll = Scatter.rollTilt(rng, params.tiltRandom)
@@ -844,7 +844,7 @@ local function collectRemovalTargets(worldX, worldZ)
 						x = fx,
 						y = fy,
 						z = fz,
-						heading = (yaw or 0) / (2 * pi) * 65536,
+						heading = -(yaw or 0) / (2 * pi) * 65536,
 						pitch = pitch or 0,
 						roll = roll or 0,
 						scale = getFeatureVisualScale(fid),

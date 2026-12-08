@@ -641,17 +641,6 @@ end
 
 local lastMessage
 
-local function findBadWords(str)
-	str = string.lower(str)
-	for w in str:gmatch("%w+") do
-		for _, bw in ipairs(badWords) do
-			if sfind(w, bw) then
-				return w
-			end
-		end
-	end
-end
-
 local function addConsoleLine(gameFrame, lineType, text, orgLineID, consoleLineID)
 	if not text or text == "" then
 		return
@@ -722,6 +711,10 @@ local function setCurrentChatLine(line)
 		end
 		i = i - 1
 	end
+end
+
+local function teamChatColor(allyTeamID)
+	return allyTeamID == myAllyTeamID and colorAllyStr or colorOtherAllyStr
 end
 
 local function addChatLine(
@@ -844,8 +837,25 @@ local function addChatLine(
 		wordwrappedText = ChatEmoji.WordWrapPlain(textLines, lineMaxWidth, font, usedFontSize, channelTagWidth)
 	end
 
-	local lineColor = #wordwrappedText > 1 and ChatEmoji.GetLeadingColorPrefix(wordwrappedText[1]) or ""
+	local lineColor = ChatEmoji.GetLeadingColorPrefix(wordwrappedText[1])
+	local teamChatAllyTeamID
+	if lineType == LineTypes.Player and channelScope == "TEAM" and playernames[name] then
+		local allyTeamID = playernames[name][1]
+		-- Processors may supply their own color. Only defer the normal team-chat color.
+		if lineColor == teamChatColor(allyTeamID) then
+			teamChatAllyTeamID = allyTeamID
+		end
+	end
 	for i, line in ipairs(wordwrappedText) do
+		local lineText = line
+		if teamChatAllyTeamID then
+			-- Wrapping can repeat the leading color when it splits a long word.
+			if ssub(line, 1, #lineColor) == lineColor then
+				lineText = ssub(line, #lineColor + 1)
+			end
+		elseif i > 1 then
+			lineText = lineColor .. line
+		end
 		chatLines[chatLineID] = {
 			startTime = startTime,
 			gameFrame = i == 1 and gameFrame,
@@ -862,7 +872,8 @@ local function addChatLine(
 				and playernames[name][5]
 				and ColorIsDark(playernames[name][5][1], playernames[name][5][2], playernames[name][5][3])
 			) or false,
-			text = (i > 1 and lineColor or "") .. line,
+			text = lineText,
+			teamChatAllyTeamID = teamChatAllyTeamID,
 			richText = hasEmoji and ChatEmoji.HasEmojiCandidate(line),
 			orgLineID = orgLineID,
 			ignore = ignore,
@@ -946,6 +957,27 @@ local function cancelChatInput()
 	Spring.SDLStopTextInput()
 	widgetHandler.textOwner = nil -- non handler = true: widgetHandler:DisownText()
 	state.uiDirty = true
+end
+
+local function findBadWords(str)
+	str = string.lower(str)
+	for w in str:gmatch("%w+") do
+		for _, bw in ipairs(badWords) do
+			if sfind(w, bw) then
+				return w
+			end
+		end
+	end
+end
+
+local function alertBadWords(badWord)
+	addChatLine(
+		Spring.GetGameFrame(),
+		LineTypes.System,
+		"Moderation",
+		"\255\255\000\000" .. BAR.I18N("ui.chat.moderation.prefix"),
+		BAR.I18N("ui.chat.moderation.blocked", { badWord = badWord })
+	)
 end
 
 state.startMapmarkInput = function(x, y, z, triggerKey, triggerScanCode, waitForTriggerRelease)
@@ -1516,7 +1548,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 		end
 
 		if channel == "allies" then
-			c = playernames[name][1] == myAllyTeamID and colorAllyStr or colorOtherAllyStr
+			c = teamChatColor(playernames[name][1])
 		elseif channel == "spectators" then
 			c = colorSpecStr
 		else
@@ -1649,6 +1681,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 			"ClientReadNet",
 			"Address",
 			"self%-destruct in ",
+			"Set UnitIconScaleUI to ", -- options re-apply the resolution-adjusted icon scale on load and resize
 		}
 
 		-- Check bypass patterns
@@ -2073,23 +2106,17 @@ drawChatLine = function(i)
 		)
 		return right, left
 	else
+		local allyTeamID = chatLines[i].teamChatAllyTeamID
+		local text = allyTeamID and teamChatColor(allyTeamID) .. chatLines[i].text or chatLines[i].text
 		if chatLines[i].richText then
-			ChatEmoji.DrawRichText(
-				font,
-				chatLines[i].text,
-				textPosX,
-				fontHeightOffset,
-				usedFontSize,
-				"o",
-				{ 0, 0, 0, 1 }
-			)
+			ChatEmoji.DrawRichText(font, text, textPosX, fontHeightOffset, usedFontSize, "o", { 0, 0, 0, 1 })
 		else
 			font:Begin(true)
 			font:SetOutlineColor(0, 0, 0, 1)
-			font:Print(chatLines[i].text, textPosX, fontHeightOffset, usedFontSize, "o")
+			font:Print(text, textPosX, fontHeightOffset, usedFontSize, "o")
 			font:End()
 		end
-		return state.textRight(font, chatLines[i].text, textPosX, usedFontSize, chatLines[i].richText), left
+		return state.textRight(font, text, textPosX, usedFontSize, chatLines[i].richText), left
 	end
 end
 
@@ -2225,36 +2252,6 @@ function widget:Update(dt)
 					autocompleteCommands[#autocompleteCommands + 1] = "option " .. option
 				end
 			end
-		end
-
-		-- detect spectator filter change
-		if
-			hideSpecChat ~= (Spring.GetConfigInt("HideSpecChat", 0) == 1)
-			or hideSpecChatPlayer ~= (Spring.GetConfigInt("HideSpecChatPlayer", 1) == 1)
-		then
-			hideSpecChat = (Spring.GetConfigInt("HideSpecChat", 0) == 1)
-			hideSpecChatPlayer = (Spring.GetConfigInt("HideSpecChatPlayer", 1) == 1)
-			for i = 1, #chatLines do
-				if chatLines[i].lineType == LineTypes.Spectator then
-					if shouldHideSpecMessage() then
-						chatLines[i].ignore = true
-					else
-						chatLines[i].ignore = WG.ignoredAccounts[chatLines[i].playerName] and true or nil
-					end
-				elseif chatLines[i].lineType == LineTypes.Mapmark then
-					-- filter spectator map points
-					local spectator = playernames[chatLines[i].playerName] and playernames[chatLines[i].playerName][2]
-						or false
-					if spectator then
-						if shouldHideSpecMessage() then
-							chatLines[i].ignore = true
-						else
-							chatLines[i].ignore = WG.ignoredAccounts[chatLines[i].playerName] and true or nil
-						end
-					end
-				end
-			end
-			state.uiDirty = true
 		end
 	end
 
@@ -3816,6 +3813,12 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 	if key == 13 or key == 271 then -- RETURN / keypad enter
 		if showTextInput then
 			if inputMode == "label" then
+				local badWord = findBadWords(inputText)
+				if badWord ~= nil and inputText ~= lastMessage then
+					alertBadWords(badWord)
+					lastMessage = inputText
+					inputText = ""
+				end
 				if state.mapmarkWorldX and state.mapmarkWorldY and state.mapmarkWorldZ then
 					Spring.MarkerAddPoint(
 						state.mapmarkWorldX,
@@ -3862,13 +3865,7 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 					else
 						local badWord = findBadWords(inputText)
 						if badWord ~= nil and inputText ~= lastMessage then
-							addChatLine(
-								Spring.GetGameFrame(),
-								LineTypes.System,
-								"Moderation",
-								"\255\255\000\000" .. BAR.I18N("ui.chat.moderation.prefix"),
-								BAR.I18N("ui.chat.moderation.blocked", { badWord = badWord })
-							)
+							alertBadWords(badWord)
 						else
 							if inputMode == "a:" then
 								Spring.SendAllyChat(inputText)
@@ -4469,8 +4466,36 @@ function widget:AddConsoleLine(lines, priority)
 	end
 end
 
+-- the spectator chat filter changed (the options, /hidespecchat): the lines already there follow
+function widget:SettingChanged(key)
+	if key ~= "HideSpecChat" and key ~= "HideSpecChatPlayer" then
+		return
+	end
+	hideSpecChat = (Spring.GetConfigInt("HideSpecChat", 0) == 1)
+	hideSpecChatPlayer = (Spring.GetConfigInt("HideSpecChatPlayer", 1) == 1)
+	local ignored = WG.ignoredAccounts or {}
+	for i = 1, #chatLines do
+		local line = chatLines[i]
+		local spectatorLine = line.lineType == LineTypes.Spectator
+		if not spectatorLine and line.lineType == LineTypes.Mapmark then
+			-- spectator map points
+			spectatorLine = playernames[line.playerName] and playernames[line.playerName][2] or false
+		end
+		if spectatorLine then
+			if shouldHideSpecMessage() then
+				line.ignore = true
+			else
+				line.ignore = ignored[line.playerName] and true or nil
+			end
+		end
+	end
+	state.uiDirty = true
+end
+
 function widget:ViewResize()
 	vsx, vsy = Spring.GetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 	state.minimapViewportY = select(4, Spring.GetViewGeometry())
 
 	widgetScale = vsy * 0.00075 * ui_scale
@@ -4553,7 +4578,11 @@ end
 function widget:PlayerChanged(playerID)
 	mySpec = spGetSpectatingState()
 	myTeamID = spGetMyTeamID()
-	myAllyTeamID = Spring.GetLocalAllyTeamID()
+	local allyTeamID = Spring.GetLocalAllyTeamID()
+	if myAllyTeamID ~= allyTeamID then
+		myAllyTeamID = allyTeamID
+		state.uiDirty = true
+	end
 	if mySpec and inputMode == "a:" then
 		inputMode = "s:"
 	end

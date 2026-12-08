@@ -6,6 +6,7 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 local PARAMETER_TYPES_PATH = "luarules/mission_api/parameter_types.lua"
 local TRACKING_PATH = "luarules/mission_api/tracking.lua"
 local UNIT_QUERY_PATH = "luarules/mission_api/unit_query.lua"
+local AREAS_PATH = "luarules/mission_api/areas.lua"
 local DIFFICULTIES_PATH = "luarules/mission_api/difficulties.json"
 
 local LOWEST_DIFFICULTY = table.reduce(Json.decode(VFS.LoadFile(DIFFICULTIES_PATH)), function(lowest, difficulty)
@@ -25,6 +26,8 @@ end, math.huge)
 ---@field trackedFeatureNames table<number, table<string, boolean>>
 ---@field markerNames table
 ---@field lineNames table<string, table[]>
+---@field areaNames table<string, table>
+---@field areaReshapes table<string, table>
 ---@field soundFiles table<string, number>
 ---@field soundQueue table
 ---@field Countdowns table<string, MissionCountdown>
@@ -40,7 +43,7 @@ end, math.huge)
 ---@field ActionDefinitions table
 ---@field ConditionDefinitions table
 ---@field Modules table
----@field ActivateTrigger fun(trigger: table): boolean
+---@field ActivateTrigger fun(trigger: table)
 ---@field calls MissionApiMockCalls
 ---@field clearCalls fun()
 
@@ -462,6 +465,8 @@ function MB:Build(installed)
 		Stages = stages,
 		Objectives = objectives,
 		ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua"),
+		Batch = VFS.Include("luarules/mission_api/batch.lua"),
+		Variables = VFS.Include("luarules/mission_api/variables.lua"),
 	}
 
 	if self.realParameterTypes then
@@ -485,6 +490,8 @@ function MB:Build(installed)
 		trackedFeatureNames = trackedFeatureNames,
 		markerNames = self.markerNames,
 		lineNames = self.lineNames,
+		areaNames = {},
+		areaReshapes = {},
 		soundFiles = self.soundFiles,
 		soundQueue = self.soundQueue,
 		Countdowns = self.countdowns,
@@ -500,10 +507,12 @@ function MB:Build(installed)
 		ActionDefinitions = self.actionDefinitions,
 		ConditionDefinitions = self.conditionDefinitions,
 		Modules = modules,
+		-- Activates when the batch ends, as the triggers gadget's ActivateTrigger does.
 		ActivateTrigger = function(trigger)
-			activateTriggerCalls[#activateTriggerCalls + 1] =
-				{ trigger = trigger, stageID = GG["MissionAPI"].CurrentStageID }
-			return true
+			GG["MissionAPI"].Modules.Batch.Defer(function()
+				activateTriggerCalls[#activateTriggerCalls + 1] =
+					{ trigger = trigger, stageID = GG["MissionAPI"].CurrentStageID }
+			end)
 		end,
 		--- Recorded module calls, keyed by the stub they came from:
 		--- `calls.playSound` records `Modules.Sounds.PlaySound`.
@@ -572,6 +581,7 @@ local installedTable = nil
 
 ---The real modules, included once per env and kept, as the gadget includes them once.
 local unitQueryModules = {}
+local areasModules = {}
 
 ---Build the mock and install it as GG['MissionAPI'].
 ---@param env table? A SpecEnv to load the real modules into, so they read its globals.
@@ -601,6 +611,11 @@ function MB:Install(env)
 		local scope = env or _G
 		unitQueryModules[scope] = unitQueryModules[scope] or scope.VFS.Include(UNIT_QUERY_PATH)
 		target.Modules.UnitQuery = unitQueryModules[scope]
+	end
+	if not self.moduleOverrides.Areas then
+		local scope = env or _G
+		areasModules[scope] = areasModules[scope] or scope.VFS.Include(AREAS_PATH)
+		target.Modules.Areas = areasModules[scope]
 	end
 
 	return target

@@ -4989,6 +4989,13 @@ function updateWidgetScale()
 	widgetTop = widgetPosY + widgetHeight + bgpadding
 end
 
+-- (the rows of a crowded list shrink by the interface scale: SortList)
+function widget:SettingChanged(key)
+	if key == "ui_scale" then
+		SortList()
+	end
+end
+
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
 

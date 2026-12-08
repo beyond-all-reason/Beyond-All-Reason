@@ -46007,6 +46007,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "bitmaps/groundfx/scavbossfirezone.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "file": "bitmaps/loadpictures/armada.jpg",
     "license": "LicenseRef-BAR-CLA-1.0",
     "contributor": "Rubus",
@@ -51675,6 +51682,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "icons/inverted/scavengerbossv5.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "contributor": "icexuick",
     "date": "2026-05-27T20:11:57Z",
     "file": "icons/inverted/scavnanotc_t1.png",
@@ -53061,6 +53075,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/scavengerbossv5.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
   },
   {
     "contributor": "icexuick",
@@ -61014,6 +61035,14 @@
     "status": "awaiting_license"
   },
   {
+    "file": "music/original/events/raptors/peace/West Basinger - Blight.ogg",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "westbjumpin",
+    "pr": 10330,
+    "date": "2026-12-04",
+    "submitted_by": "Damgam"
+  },
+  {
     "contributor": "West Basinger",
     "date": "2026-08-31T12:02:58Z",
     "file": "music/original/events/raptors/peace/West Basinger - Infestation.ogg",
@@ -61041,13 +61070,16 @@
     "status": "awaiting_license"
   },
   {
-    "contributor": "West Basinger",
-    "date": "2026-08-31T12:02:58Z",
+    "contributor": "westbjumpin",
+    "date": "2026-12-04",
     "file": "music/original/events/raptors/warhigh/West Basinger - Against the Tide.ogg",
-    "license": "",
-    "pr": "6540",
-    "source": "manual-audit",
-    "status": "awaiting_license"
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "pr": 10330,
+    "replaces": {
+      "contributor": "West Basinger",
+      "license": ""
+    },
+    "submitted_by": "Damgam"
   },
   {
     "contributor": "West Basinger",
@@ -61086,13 +61118,16 @@
     "status": "awaiting_license"
   },
   {
-    "contributor": "West Basinger",
-    "date": "2026-08-31T12:02:58Z",
+    "contributor": "westbjumpin",
+    "date": "2026-12-04",
     "file": "music/original/events/raptors/warhigh/West Basinger - Valor in Survival.ogg",
-    "license": "",
-    "pr": "6540",
-    "source": "manual-audit",
-    "status": "awaiting_license"
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "pr": 10330,
+    "replaces": {
+      "contributor": "West Basinger",
+      "license": ""
+    },
+    "submitted_by": "Damgam"
   },
   {
     "file": "music/original/events/raptors/warlow/West Basinger - Alien Scouts.ogg",
@@ -61147,6 +61182,14 @@
     "pr": "7989",
     "date": "2026-11-06",
     "source": "manual-audit"
+  },
+  {
+    "file": "music/original/events/raptors/warlow/West Basinger - Salvage Field.ogg",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "westbjumpin",
+    "pr": 10330,
+    "date": "2026-12-04",
+    "submitted_by": "Damgam"
   },
   {
     "contributor": "Matteo Dell'Acqua",
@@ -76155,6 +76198,22 @@
     "status": "awaiting_license"
   },
   {
+    "file": "objects3d/Units/scavboss/scavengerbossv5.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Tharsis",
+    "pr": 9493,
+    "date": "2026-12-02",
+    "submitted_by": "Egzothicki"
+  },
+  {
+    "file": "objects3d/Units/scavboss/scavengerbossv5_dead.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Tharsis",
+    "pr": 9493,
+    "date": "2026-12-02",
+    "submitted_by": "Egzothicki"
+  },
+  {
     "contributor": "Cremuss",
     "date": "2026-11-07T13:11:19Z",
     "file": "objects3d/Units/scavbuildings/armannit3.s3o",
@@ -90840,6 +90899,20 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/scavengerbossv4.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
+    "file": "unitpics/scavengerbossv5.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
+  },
+  {
     "contributor": "Kaiser",
     "date": "2026-09-01T19:51:52Z",
     "file": "unitpics/scavengers/armaak.dds",
@@ -96662,6 +96735,13 @@
     "pr": "manual-audit",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "unitpics/scavengers/scavengerbossv5.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9493,
+    "date": "2026-12-02"
   },
   {
     "contributor": "Mr Bob",

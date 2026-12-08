@@ -19,6 +19,14 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'introCountdown', 'wakeUpCountdown', 'allowEnergyCountdown', 'takeGuardsCountdown',
+			'returnGuardsCountdown', 'deactivateCountdown', 'activateCountdown',
+		},
+	},
+
 	-- Fires while the loadout spawns, before the engine has created the AI.
 	constructorSpawned = {
 		type = conditionTypes.UnitExists,
@@ -29,63 +37,98 @@ local triggers = {
 	},
 
 	intro = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'intro',
 		},
 		actions = { 'messageIntro' },
 	},
 
 	wakeUp = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'wakeUp',
 		},
 		actions = { 'disableSolar', 'disableWind', 'setNormal', 'messageWakeUp' },
 	},
 
 	allowEnergy = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 50,
+			countdownID = 'allowEnergy',
 		},
 		actions = { 'enableSolar', 'enableWind', 'messageAllowEnergy' },
 	},
 
 	takeGuards = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 70,
+			countdownID = 'takeGuards',
 		},
 		actions = { 'disableGuardsControl', 'moveGuards', 'messageTakeGuards' },
 	},
 
 	returnGuards = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 100,
+			countdownID = 'returnGuards',
 		},
 		actions = { 'enableGuardsControl', 'messageReturnGuards' },
 	},
 
 	deactivate = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 115,
+			countdownID = 'deactivate',
 		},
 		actions = { 'deactivateAI', 'messageDeactivate' },
 	},
 
 	activate = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 130,
+			countdownID = 'activate',
 		},
 		actions = { 'activateAI', 'messageActivate' },
 	},
 }
 
 local actions = {
+
+	introCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'intro', seconds = 1, displayed = false },
+	},
+
+	wakeUpCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'wakeUp', seconds = 20, displayed = false },
+	},
+
+	allowEnergyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'allowEnergy', seconds = 50, displayed = false },
+	},
+
+	takeGuardsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'takeGuards', seconds = 70, displayed = false },
+	},
+
+	returnGuardsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'returnGuards', seconds = 100, displayed = false },
+	},
+
+	deactivateCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'deactivate', seconds = 115, displayed = false },
+	},
+
+	activateCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'activate', seconds = 130, displayed = false },
+	},
 
 	setPassive = {
 		type = actionTypes.SetAiState,

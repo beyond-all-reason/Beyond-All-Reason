@@ -274,6 +274,8 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = gl.GetViewSizes()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	height = orgHeight * (1 + (ui_scale - 1) / 1.7)
 	widgetScale = (vsy / height) * 0.0425 * ui_scale
 	xPos = mathFloor(vsx * cfg.relXpos)
 
@@ -1004,30 +1006,25 @@ local function updateResbar(res)
 		resbarDrawinfo[res].textIncome[1] = "\255\100\210\100" .. short(r[res][4])
 	end
 
-	dlist.resbar[res][1] = glCreateList(function()
-		glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-
-		-- Icon
-		glColor(1, 1, 1, 1)
+	-- The icon, drawn by drawUi and not in the list below: its texture is named by its size, and a texture
+	-- first named inside a list compile is not loaded (a white square after a resize or a scale change).
+	do
 		local iconPadding = mathFloor((area[4] - area[2]) / 7)
 		local iconSize = mathFloor(area[4] - area[2] - iconPadding - iconPadding)
 		local bgpaddingHalf = mathFloor((bgpadding * 0.5) + 0.5)
 		local texSize = mathFloor(iconSize * 2)
-
-		if res == "metal" then
-			glTexture(":lr" .. texSize .. "," .. texSize .. ":LuaUI/Images/metal.png")
-		else
-			glTexture(":lr" .. texSize .. "," .. texSize .. ":LuaUI/Images/energy.png")
-		end
-
 		local iconSkewShift = res == "metal" and skewSideInset or 0
-		glTexRect(
+		resbarDrawinfo[res].icon = {
+			":lr" .. texSize .. "," .. texSize .. ":LuaUI/Images/" .. res .. ".png",
 			area[1] + bgpaddingHalf + iconPadding + iconSkewShift,
 			area[2] + bgpaddingHalf + iconPadding,
 			area[1] + bgpaddingHalf + iconPadding + iconSkewShift + iconSize,
-			area[4] + bgpaddingHalf - iconPadding
-		)
-		glTexture(false)
+			area[4] + bgpaddingHalf - iconPadding,
+		}
+	end
+
+	dlist.resbar[res][1] = glCreateList(function()
+		glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
 		-- Bar background
 		local addedSize = mathFloor(((barArea[4] - barArea[2]) * 0.15) + 0.5)
@@ -2276,8 +2273,20 @@ local function drawUiBackground()
 	end
 end
 
+local function drawResbarIcon(icon)
+	if icon then
+		glTexture(icon[1])
+		glTexRect(icon[2], icon[3], icon[4], icon[5])
+	end
+end
+
 local function drawUi()
 	if showResourceBars and dlist.resbar.energy and dlist.resbar.energy[1] then
+		glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+		glColor(1, 1, 1, 1)
+		drawResbarIcon(resbarDrawinfo.energy.icon)
+		drawResbarIcon(resbarDrawinfo.metal.icon)
+		glTexture(false)
 		glCallList(dlist.resbar.energy[1])
 		glCallList(dlist.resbar.metal[1])
 	end
