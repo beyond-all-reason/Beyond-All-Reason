@@ -107,7 +107,7 @@ describe("api_missions_triggers loadout names", function()
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
-			:WithModule("InterfaceEvents", { PublishAwaitedKinds = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
 			:Install(env)
 
 		---@diagnostic disable -- return_overload doesn't work here, emmylua has no idea what our lua builtins are
@@ -183,7 +183,7 @@ describe("api_missions_triggers interface events", function()
 				ReadCameraActionEnded = function() end,
 			})
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
-			:WithModule("InterfaceEvents", MissionSpecEnv.include(env, "luarules/mission_api/interface_events.lua"))
+			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
 		for triggerID, trigger in pairs(triggers) do
 			builder:WithTrigger(triggerID, trigger)
 		end
@@ -373,7 +373,7 @@ describe("api_missions_triggers event system", function()
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
-			:WithModule("InterfaceEvents", { PublishAwaitedKinds = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
 		for triggerID, trigger in pairs(conditionsLoader.ProcessRawTriggers(rawTriggers)) do
 			builder:WithTrigger(triggerID, trigger)
 		end

@@ -42,7 +42,7 @@ local function installMissionApi(currentStageID)
 			Variables = { VariableWritten = function() end },
 			Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end },
 			Cutscenes = { CutsceneChanged = function() end },
-			InterfaceEvents = { PublishAwaitedKinds = function() end },
+			Interface = { PublishAwaitedKinds = function() end },
 			Stages = {
 				GetCurrentStageID = function()
 					return GG["MissionAPI"].CurrentStageID

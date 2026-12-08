@@ -34,7 +34,7 @@ local runBatch, deferBatch ---@type function, function
 local statistics ---@type table
 local countdowns
 local camera ---@type table
-local interfaceEvents ---@type table
+local interface ---@type table
 local squads, aiRegions, aiSignals ---@type table, table, table
 local unknownAISignals = {}
 local detectionLevels
@@ -711,7 +711,7 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 end
 
 function gadget:RecvLuaMsg(message, playerID)
-	local interfaceEventCallin, eventID = interfaceEvents.ReadEvent(message, playerID)
+	local interfaceEventCallin, eventID = interface.ReadEvent(message, playerID)
 	if interfaceEventCallin then
 		dispatchConditionCallin(interfaceEventCallin, eventID, playerID)
 		return true
@@ -790,7 +790,7 @@ function gadget:Initialize()
 	detectionLevels = GG["MissionAPI"].Modules.DetectionLevels
 	countdowns = GG["MissionAPI"].Modules.Countdowns
 	camera = GG["MissionAPI"].Modules.Camera
-	interfaceEvents = GG["MissionAPI"].Modules.InterfaceEvents
+	interface = GG["MissionAPI"].Modules.Interface
 	squads = GG["MissionAPI"].Modules.Squads
 	aiRegions = GG["MissionAPI"].Modules.AiRegions
 	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
@@ -822,7 +822,7 @@ function gadget:Initialize()
 	camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
 	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
-	interfaceEvents.PublishAwaitedKinds(callins)
+	interface.PublishAwaitedKinds(callins)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,

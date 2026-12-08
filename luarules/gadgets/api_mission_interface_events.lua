@@ -15,19 +15,19 @@ if gadgetHandler:IsSyncedCode() then
 	return false
 end
 
-local InterfaceEvents = VFS.Include("luarules/mission_api/interface_events.lua")
+local Interface = VFS.Include("luarules/mission_api/interface.lua")
 
 local isKindAwaited ---@type table<string, true>
 
 -- Sent as a Lua rules message, the event reaches RecvLuaMsg on every client on the same frame.
 function gadget:InterfaceEvent(kind, id)
 	if isKindAwaited[kind] and not Spring.GetSpectatingState() then
-		Spring.SendLuaRulesMsg(InterfaceEvents.WriteEvent(kind, id))
+		Spring.SendLuaRulesMsg(Interface.WriteEvent(kind, id))
 	end
 end
 
 function gadget:Initialize()
-	isKindAwaited = InterfaceEvents.GetAwaitedKinds()
+	isKindAwaited = Interface.GetAwaitedKinds()
 	-- While a gadget has the call-in LuaUI works its interface events out, so it is not kept without need.
 	if not isKindAwaited then
 		gadgetHandler:RemoveGadget()
