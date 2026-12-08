@@ -459,7 +459,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local debugcommands = nil
 	function gadget:Initialize()
-		-- widgets check this before sending |vol=
+		-- widgets check this before sending the volume field
 		Spring.SetGameRulesParam("modbroadcast_volume", 1)
 		if Spring.GetModOptions() and Spring.GetModOptions().debugcommands then
 			local debugString = Spring.GetModOptions().debugcommands
@@ -731,14 +731,10 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 		elseif cmd == "modbroadcast" then
-			local colorKey, soundID, text = msg:match("modbroadcast:([^:]*):([^:]*):(.*)$")
-			if colorKey and (soundID and soundID ~= "" or text and text ~= "") then
-				-- optional "|vol=<hundredths>" suffix on the sound id
-				local baseID, volText = (soundID or ""):match("^(.-)|vol=(%d+)$")
-				if baseID then
-					soundID = baseID
-				end
-				local volume = volText and tonumber(volText) / 100 or 0.7
+			local colorKey, soundID, volumeText, text = msg:match("modbroadcast:([^:]*):([^:]*):([^:]*):(.*)$")
+			if colorKey and (soundID ~= "" or text ~= "") then
+				-- volume in whole hundredths, empty = default 0.7
+				local volume = (tonumber(volumeText) or 70) / 100
 				SendToUnsynced("modbroadcast", colorKey, soundID, text, volume)
 			end
 		end
@@ -2279,7 +2275,7 @@ else -- UNSYNCED
 			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] <message text>")
 			return
 		end
-		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modbroadcast:" .. colorKey .. ":" .. soundID .. ":" .. text)
+		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modbroadcast:" .. colorKey .. ":" .. soundID .. "::" .. text)
 	end
 
 	function spawnunitexplosion(_, line, words, playerID)
