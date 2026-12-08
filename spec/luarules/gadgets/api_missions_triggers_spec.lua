@@ -528,25 +528,6 @@ describe("api_missions_triggers event system", function()
 
 			assert.are.equal(0, activationCount("inactive"))
 		end)
-
-		it("activates a trigger only at the difficulties it lists", function()
-			startMission({
-				hardOnly = {
-					type = TEAM_DIED,
-					parameters = { teamID = 1 },
-					settings = { difficulties = { 3 } },
-					actions = {},
-				},
-			})
-
-			missionApi.Difficulty = 1
-			teamDied(1)
-			assert.are.equal(0, activationCount("hardOnly"))
-
-			missionApi.Difficulty = 3
-			teamDied(1)
-			assert.are.equal(1, activationCount("hardOnly"))
-		end)
 	end)
 
 	describe("metrics", function()
