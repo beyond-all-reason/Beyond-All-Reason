@@ -68,6 +68,7 @@ local topic = { -- Message topic
 
 local signal = { -- Trigger signal
 	PREFIX = "ai_", -- signal message prefix
+	BASE_PLAN_FINISHED = 101,
 	SQUAD_FINISHED = 201,
 	SQUAD_DISBANDED = 202,
 	REGION_ENTER = 301,

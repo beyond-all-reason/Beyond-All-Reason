@@ -278,6 +278,124 @@ describe("api_missions_triggers interface events", function()
 	end)
 end)
 
+describe("api_missions_triggers campaign AI signals", function()
+	local BASE_PLAN_FINISHED_CONDITION = 14
+	local BASE_PLAN_FINISHED_SIGNAL, UNKNOWN_SIGNAL = 101, 999
+	local AI_HOST_PLAYER_ID, TEAM_ID = 2, 3
+	local missionApi, basePlans, logged ---@type table, table, string[]
+
+	local function activatedTriggerIDs()
+		local triggerIDs = {}
+		for triggerID, trigger in pairs(missionApi.Triggers) do
+			if trigger.repeatCount > 0 then
+				triggerIDs[#triggerIDs + 1] = triggerID
+			end
+		end
+		table.sort(triggerIDs)
+		return triggerIDs
+	end
+
+	local function startMission(basePlanNames)
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local basePlanFinished = MissionSpecEnv.include(env, "luarules/mission_api/conditions/base_plan_finished.lua")
+		basePlans = MissionSpecEnv.include(env, "luarules/mission_api/base_plans.lua")
+
+		local builder = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { BasePlanFinished = BASE_PLAN_FINISHED_CONDITION },
+				Kinds = { [BASE_PLAN_FINISHED_CONDITION] = "event" },
+				Callins = {
+					BasePlanFinished = { [BASE_PLAN_FINISHED_CONDITION] = basePlanFinished.callins.BasePlanFinished },
+				},
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", {
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+				ReadCameraActionEnded = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
+			:WithModule("BasePlans", basePlans)
+		for _, basePlanName in ipairs(basePlanNames) do
+			builder:WithTrigger(basePlanName, {
+				type = BASE_PLAN_FINISHED_CONDITION,
+				parameters = { basePlanName = basePlanName },
+				settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+				actions = {},
+				triggered = false,
+				repeatCount = 0,
+				occurrences = 0,
+				metricSatisfied = false,
+			})
+		end
+		missionApi = builder:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		gadget = env.gadget ---@as Gadget
+		gadget:Initialize()
+	end
+
+	local function receiveSignal(signal, id)
+		GG.CampaignAI = {
+			ReadSignal = function()
+				return TEAM_ID, signal, id
+			end,
+		}
+		return gadget:RecvLuaMsg("CampaignAISignal", AI_HOST_PLAYER_ID)
+	end
+
+	before_each(function()
+		logged = {}
+		env.Spring.Log = function(_, _, message)
+			logged[#logged + 1] = message
+		end
+	end)
+
+	after_each(function()
+		GG.CampaignAI = nil
+	end)
+
+	it("activates the trigger of the base plan that the AI finished", function()
+		startMission({ "north", "south" })
+		basePlans.GetOrStart("north", TEAM_ID)
+		local basePlanID = basePlans.GetOrStart("south", TEAM_ID)
+		assert.is_true(receiveSignal(BASE_PLAN_FINISHED_SIGNAL, basePlanID))
+		assert.are.same({ "south" }, activatedTriggerIDs())
+	end)
+
+	it("drops a canceled base plan's signal without a warning", function()
+		startMission({ "north" })
+		local basePlanID = basePlans.GetOrStart("north", TEAM_ID)
+		basePlans.Cancel("north")
+		assert.is_true(receiveSignal(BASE_PLAN_FINISHED_SIGNAL, basePlanID))
+		assert.are.same({}, activatedTriggerIDs())
+		assert.are.same({}, logged)
+	end)
+
+	it("warns once about a signal it does not know", function()
+		startMission({})
+		assert.is_true(receiveSignal(UNKNOWN_SIGNAL, 1))
+		assert.is_true(receiveSignal(UNKNOWN_SIGNAL, 2))
+		assert.are.same({ "Unknown campaign AI signal: " .. UNKNOWN_SIGNAL }, logged)
+	end)
+
+	it("leaves a message that is not a signal to other gadgets", function()
+		startMission({})
+		GG.CampaignAI = {
+			ReadSignal = function() end,
+		}
+		assert.is_nil(gadget:RecvLuaMsg("someOtherMessage", AI_HOST_PLAYER_ID))
+	end)
+end)
+
 describe("api_missions_triggers event system", function()
 	-- TEAM_DIED is an event that activates on TeamDied for its teamID; ATTEMPT is the same, and records the outcome.
 	-- DIED_TEAM_ID is a metric whose value is the ID of the team that died last.

@@ -35,8 +35,7 @@ local statistics ---@type table
 local countdowns
 local camera ---@type table
 local interface ---@type table
-local squads, aiRegions, aiSignals ---@type table, table, table
-local unknownAISignals = {}
+local aiSignals, squads, aiRegions, basePlans ---@type table, table, table, table
 local detectionLevels
 local seismicContacts ---@type table
 local seismicIntervalFrames ---@type integer
@@ -330,6 +329,57 @@ end
 
 local function onCutsceneChanged(cutsceneID, started)
 	dispatchConditionCallin("CutsceneChanged", cutsceneID, started)
+end
+
+local onAiSignal
+do
+	---@type table<integer, fun(teamID:TeamID, id:integer?, detail:integer?)?>
+	local aiSignalCallbacks = {
+		[aiSignals.BASE_PLAN_FINISHED] = function(teamID, id)
+			local basePlanName = basePlans.GetName(teamID, id)
+			if basePlanName then
+				dispatchConditionCallin("BasePlanFinished", basePlanName, teamID)
+			end
+		end,
+		[aiSignals.SQUAD_FINISHED] = function(teamID, id)
+			local squadName = squads.Assemble(teamID, id)
+			if squadName then
+				dispatchConditionCallin("SquadAssembled", squadName, teamID)
+			end
+		end,
+		[aiSignals.SQUAD_DISBANDED] = function(teamID, id, detail)
+			local repeating = detail == 1
+			local squadName = squads.End(teamID, id, repeating)
+			if squadName then
+				dispatchConditionCallin("SquadDisbanded", squadName, teamID)
+			end
+		end,
+		[aiSignals.REGION_ENTER] = function(teamID, id, detail)
+			local regionName = aiRegions.GetName(teamID, id)
+			local squadName = squads.GetName(teamID, detail)
+			if regionName and squadName then
+				dispatchConditionCallin("SquadEnteredRegion", regionName, squadName, teamID)
+			end
+		end,
+		[aiSignals.REGION_EXIT] = function(teamID, id, detail)
+			local regionName = aiRegions.GetName(teamID, id)
+			local squadName = squads.GetName(teamID, detail)
+			if regionName and squadName then
+				dispatchConditionCallin("SquadLeftRegion", regionName, squadName, teamID)
+			end
+		end,
+	}
+	local unknownAISignals = {}
+
+	onAiSignal = function(teamID, signal, id, detail)
+		local callback = aiSignalCallbacks[signal]
+		if callback then
+			callback(teamID, id, detail)
+		elseif not unknownAISignals[signal] then
+			unknownAISignals[signal] = true
+			Spring.Log("Mission API triggers", LOG.WARNING, "Unknown campaign AI signal: " .. signal)
+		end
+	end
 end
 
 ----------------------------------------------------------------
@@ -727,34 +777,10 @@ function gadget:RecvLuaMsg(message, playerID)
 	end
 
 	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
-	if not teamID then
-		return
+	if teamID then
+		onAiSignal(teamID, signal, id, detail)
+		return true
 	end
-
-	if signal == aiSignals.SQUAD_FINISHED then
-		local squadName = squads.Assemble(teamID, id)
-		if squadName then
-			dispatchConditionCallin("SquadAssembled", squadName, teamID)
-		end
-	elseif signal == aiSignals.SQUAD_DISBANDED then
-		-- The AI says whether the squad gathers again, 1 or 0. The AI of engine 2026.11.02 does not say yet.
-		local squadName = squads.End(teamID, id, detail and detail == 1)
-		if squadName then
-			dispatchConditionCallin("SquadDisbanded", squadName, teamID)
-		end
-	elseif signal == aiSignals.REGION_ENTER or signal == aiSignals.REGION_EXIT then
-		local regionName = aiRegions.GetName(teamID, id)
-		local squadName = squads.GetName(teamID, detail)
-		if regionName and squadName then
-			local callin = signal == aiSignals.REGION_ENTER and "SquadEnteredRegion" or "SquadLeftRegion"
-			dispatchConditionCallin(callin, regionName, squadName, teamID)
-		end
-	elseif not unknownAISignals[signal] then
-		unknownAISignals[signal] = true
-		Spring.Log("Mission API triggers", LOG.WARNING, "Unknown campaign AI signal: " .. signal)
-	end
-
-	return true
 end
 
 function gadget:Initialize()
@@ -793,6 +819,7 @@ function gadget:Initialize()
 	interface = GG["MissionAPI"].Modules.Interface
 	squads = GG["MissionAPI"].Modules.Squads
 	aiRegions = GG["MissionAPI"].Modules.AiRegions
+	basePlans = GG["MissionAPI"].Modules.BasePlans
 	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
 
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")
