@@ -35,7 +35,7 @@ local statistics ---@type table
 local countdowns
 local camera ---@type table
 local interface ---@type table
-local aiSignals, squads, aiRegions, basePlans ---@type table, table, table, table
+local aiSignals ---@type table
 local detectionLevels
 local seismicContacts ---@type table
 local seismicIntervalFrames ---@type integer
@@ -331,54 +331,10 @@ local function onCutsceneChanged(cutsceneID, started)
 	dispatchConditionCallin("CutsceneChanged", cutsceneID, started)
 end
 
-local onAiSignal
-do
-	---@type table<integer, fun(teamID:TeamID, id:integer?, detail:integer?)?>
-	local aiSignalCallbacks = {
-		[aiSignals.BASE_PLAN_FINISHED] = function(teamID, id)
-			local basePlanName = basePlans.GetName(teamID, id)
-			if basePlanName then
-				dispatchConditionCallin("BasePlanFinished", basePlanName, teamID)
-			end
-		end,
-		[aiSignals.SQUAD_FINISHED] = function(teamID, id)
-			local squadName = squads.Assemble(teamID, id)
-			if squadName then
-				dispatchConditionCallin("SquadAssembled", squadName, teamID)
-			end
-		end,
-		[aiSignals.SQUAD_DISBANDED] = function(teamID, id, detail)
-			local repeating = detail == 1
-			local squadName = squads.End(teamID, id, repeating)
-			if squadName then
-				dispatchConditionCallin("SquadDisbanded", squadName, teamID)
-			end
-		end,
-		[aiSignals.REGION_ENTER] = function(teamID, id, detail)
-			local regionName = aiRegions.GetName(teamID, id)
-			local squadName = squads.GetName(teamID, detail)
-			if regionName and squadName then
-				dispatchConditionCallin("SquadEnteredRegion", regionName, squadName, teamID)
-			end
-		end,
-		[aiSignals.REGION_EXIT] = function(teamID, id, detail)
-			local regionName = aiRegions.GetName(teamID, id)
-			local squadName = squads.GetName(teamID, detail)
-			if regionName and squadName then
-				dispatchConditionCallin("SquadLeftRegion", regionName, squadName, teamID)
-			end
-		end,
-	}
-	local unknownAISignals = {}
-
-	onAiSignal = function(teamID, signal, id, detail)
-		local callback = aiSignalCallbacks[signal]
-		if callback then
-			callback(teamID, id, detail)
-		elseif not unknownAISignals[signal] then
-			unknownAISignals[signal] = true
-			Spring.Log("Mission API triggers", LOG.WARNING, "Unknown campaign AI signal: " .. signal)
-		end
+local function dispatchAiSignal(callinName, ...)
+	if callinName then
+		dispatchConditionCallin(callinName, ...)
+		return true
 	end
 end
 
@@ -776,11 +732,7 @@ function gadget:RecvLuaMsg(message, playerID)
 		return true
 	end
 
-	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
-	if teamID then
-		onAiSignal(teamID, signal, id, detail)
-		return true
-	end
+	return dispatchAiSignal(aiSignals.ReadSignal(message, playerID))
 end
 
 function gadget:Initialize()
@@ -817,10 +769,7 @@ function gadget:Initialize()
 	countdowns = GG["MissionAPI"].Modules.Countdowns
 	camera = GG["MissionAPI"].Modules.Camera
 	interface = GG["MissionAPI"].Modules.Interface
-	squads = GG["MissionAPI"].Modules.Squads
-	aiRegions = GG["MissionAPI"].Modules.AiRegions
-	basePlans = GG["MissionAPI"].Modules.BasePlans
-	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
+	aiSignals = GG["MissionAPI"].Modules.AiSignals
 
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")
 	statistics.Init({

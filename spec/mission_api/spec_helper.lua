@@ -157,6 +157,7 @@ function MissionSpecEnv.registerModules(env)
 	modules.DetectionLevels = modules.DetectionLevels or includeModule("luarules/mission_api/detection_levels.lua")
 	modules.Batch = modules.Batch or includeModule("luarules/mission_api/batch.lua")
 	modules.Interface = modules.Interface or includeModule("luarules/mission_api/interface.lua")
+	modules.AiSignals = modules.AiSignals or includeModule("luarules/mission_api/ai_signals.lua")
 	return modules
 end
 

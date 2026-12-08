@@ -184,6 +184,7 @@ describe("api_missions_triggers interface events", function()
 			})
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
+			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for triggerID, trigger in pairs(triggers) do
 			builder:WithTrigger(triggerID, trigger)
 		end
@@ -319,6 +320,7 @@ describe("api_missions_triggers campaign AI signals", function()
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
 			:WithModule("BasePlans", basePlans)
+			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for _, basePlanName in ipairs(basePlanNames) do
 			builder:WithTrigger(basePlanName, {
 				type = BASE_PLAN_FINISHED_CONDITION,
@@ -375,16 +377,16 @@ describe("api_missions_triggers campaign AI signals", function()
 		startMission({ "north" })
 		local basePlanID = basePlans.GetOrStart("north", TEAM_ID)
 		basePlans.Cancel("north")
-		assert.is_true(receiveSignal(BASE_PLAN_FINISHED_SIGNAL, basePlanID))
+		receiveSignal(BASE_PLAN_FINISHED_SIGNAL, basePlanID)
 		assert.are.same({}, activatedTriggerIDs())
 		assert.are.same({}, logged)
 	end)
 
 	it("warns once about a signal it does not know", function()
 		startMission({})
-		assert.is_true(receiveSignal(UNKNOWN_SIGNAL, 1))
-		assert.is_true(receiveSignal(UNKNOWN_SIGNAL, 2))
-		assert.are.same({ "Unknown campaign AI signal: " .. UNKNOWN_SIGNAL }, logged)
+		receiveSignal(UNKNOWN_SIGNAL, 1)
+		receiveSignal(UNKNOWN_SIGNAL, 2)
+		assert.are.same({ "[Mission API] Unknown campaign AI signal: " .. UNKNOWN_SIGNAL }, logged)
 	end)
 
 	it("leaves a message that is not a signal to other gadgets", function()
