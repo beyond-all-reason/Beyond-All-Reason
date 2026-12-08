@@ -148,7 +148,6 @@ Rock_Main_Cannon()
 {
 	turn base to z-axis <0> - (GET KSIN(KT1heading)) speed <50.005495>;
 	turn base to x-axis <0> - (GET KCOS(KT1heading)) speed <50.005495>;
-	wait-for-turn base around z-axis;
 	wait-for-turn base around x-axis;
 	turn base to z-axis <0.0> speed <20.0>;
 	turn base to x-axis <0.0> speed <20.0>;
