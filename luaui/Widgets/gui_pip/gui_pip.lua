@@ -21523,6 +21523,11 @@ local function HandleHoverAndCursor(mx, my)
 				-- Only check features if zoom level is high enough to render them
 				if cameraState.zoom >= config.zoomFeatures then
 					local fID = GetFeatureAtPoint(wx, wz)
+					-- under a shroud (WG.shroud) a feature on never seen ground is not there to hover
+					local shroud = WG.shroud
+					if fID and shroud and shroud.active and shroud.isFeatureHidden(fID) then
+						fID = nil
+					end
 					if fID then
 						WG.info.setCustomHover("feature", fID)
 						interactionState.lastHoveredFeatureID = fID

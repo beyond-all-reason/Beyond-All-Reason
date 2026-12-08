@@ -822,6 +822,15 @@ describe("mission_api.validation.sections", function()
 					"Unexpected parameter type, expected string, got table. Trigger: t, Setting: prerequisites[1]"
 				)
 			end)
+
+			it("reports a table that is not an array", function()
+				local result = validateSettings({ prerequisites = { gate = "t" } })
+
+				V.assertMessage(
+					result,
+					"Expected a list of trigger IDs without gaps. Trigger: t, Setting: prerequisites"
+				)
+			end)
 		end)
 
 		describe("stages", function()

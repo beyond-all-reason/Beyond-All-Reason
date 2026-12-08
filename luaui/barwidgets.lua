@@ -161,6 +161,21 @@ do
 	Spring.SetConfigString = announcing(Spring.SetConfigString)
 end
 
+-- One widget at a time can filter what the cursor trace reports (widgetHandler:SetTraceScreenRayFilter): the
+-- shroud turns a feature on never seen ground into a ground hit. Replaced before any widget keeps its own
+-- copy, and only in a game that ships the fog of war widget: every other game keeps the engine's function.
+local traceFilter = {} -- fn(trace, ...), owner
+if VFS.FileExists(LUAUI_DIRNAME .. "Widgets/gfx_height_fog_gl4.lua") then
+	local spTraceScreenRay = Spring.TraceScreenRay
+	Spring.TraceScreenRay = function(...)
+		local filter = traceFilter.fn
+		if filter then
+			return filter(spTraceScreenRay, ...)
+		end
+		return spTraceScreenRay(...)
+	end
+end
+
 -- Convenience copies for protected member access.
 local table = copyTable(table)
 local string = copyTable(string)
@@ -1887,6 +1902,17 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 	wh.IsMouseOwner = function(_)
 		return (self.mouseOwner == widget)
 	end
+	-- filter(trace, ...) stands in for Spring.TraceScreenRay(...); nil ends it. Dropped with the widget.
+	wh.SetTraceScreenRayFilter = function(_, filter)
+		if not fromZip then
+			return
+		end
+		if filter then
+			traceFilter.fn, traceFilter.owner = filter, widget
+		elseif traceFilter.owner == widget then
+			traceFilter.fn, traceFilter.owner = nil, nil
+		end
+	end
 	wh.DisownMouse = function(_)
 		if self.mouseOwner == widget then
 			self.mouseOwner = nil
@@ -2556,6 +2582,9 @@ local function forgetWidgetRegistrations(handler, widget)
 	forgetPausingWidget(handler, widget)
 	handler:RemoveWidgetGlobals(widget)
 	handler.actionHandler:RemoveWidgetActions(widget)
+	if traceFilter.owner == widget then
+		traceFilter.fn, traceFilter.owner = nil, nil
+	end
 end
 
 local retiredProxyNames = setmetatable({}, { __mode = "k" }) ---@type table<table, string|false>

@@ -230,7 +230,13 @@ local function registerValueValidators(parameterValidators, context)
 
 	--- List validators, checking each element with its own type's validator:
 	parameterValidators[Types.StageIDs] = getListValidator(parameterValidators[Types.StageID])
-	parameterValidators[Types.TriggerIDs] = getListValidator(parameterValidators[Types.TriggerID])
+	local validateTriggerIDList = getListValidator(parameterValidators[Types.TriggerID])
+	parameterValidators[Types.TriggerIDs] = function(triggerIDs)
+		if type(triggerIDs) == "table" and not isCompactSequence(triggerIDs) then
+			return { { message = "Expected a list of trigger IDs without gaps" } }
+		end
+		return validateTriggerIDList(triggerIDs)
+	end
 	parameterValidators[Types.ObjectiveIDs] = getListValidator(parameterValidators[Types.ObjectiveID])
 
 	parameterValidators[Types.UnitDefCounts] = function(unitDefCounts)
