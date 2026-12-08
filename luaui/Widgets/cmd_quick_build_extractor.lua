@@ -118,7 +118,7 @@ function widget:Initialize()
 	mexBuildings = spotBuilder.GetMexBuildings()
 	geoBuildings = spotBuilder.GetGeoBuildings()
 
-	local metalSpots = spotFinder.metalSpotsList
+	local metalSpots = spotFinder.allMetalSpots
 	if not metalSpots or (#metalSpots > 0 and #metalSpots <= 2) then
 		metalMap = true
 	end
