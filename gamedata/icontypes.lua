@@ -204,11 +204,11 @@ local icontypes = {
 		size = 1.36499989,
 	},
 	armhvytrans = {
-		bitmap = "icons/air_trans.png",
+		bitmap = "icons/air_t15_trans.png",
 		size = 1.5,
 	},
 	corhvytrans = {
-		bitmap = "icons/air_trans.png",
+		bitmap = "icons/air_t15_trans.png",
 		size = 1.5,
 	},
 	armavp = {
@@ -336,7 +336,7 @@ local icontypes = {
 		size = 1.46999991,
 	},
 	armdfly = {
-		bitmap = "icons/air_trans.png",
+		bitmap = "icons/air_t2_trans.png",
 		size = 1.83749986,
 	},
 	armdl = {
@@ -2089,7 +2089,7 @@ local icontypes = {
 		size = 1.46999991,
 	},
 	corseah = {
-		bitmap = "icons/air_trans.png",
+		bitmap = "icons/air_t2_trans.png",
 		size = 1.83749986,
 	},
 	corseal = {
@@ -2529,7 +2529,7 @@ local icontypes = {
 		size = 0.85000002,
 	},
 	legatrans = {
-		bitmap = "icons/air_trans.png",
+		bitmap = "icons/air_t15_trans.png",
 		size = 1.5,
 	},
 	legavantinuke = {
@@ -3871,17 +3871,18 @@ local icontypes = {
 
 -- Assign each icontype a drawOrder for the engine's icon sorting (UnitIconsSorted
 -- config): structures (0) draw below ground units (1), air units (2) and commanders (3).
--- Icontypes are named after their unit def, so classify by parsing the raw unit files;
--- this parser runs engine-side without access to UnitDefs.
+-- Icontypes are named after their unit def. The engine's parser has no UnitDefs and classifies by
+-- parsing the raw unit files; widgets read the loaded defs instead (the file scan costs ~160 ms
+-- per include).
 local ORDER_STRUCTURE, ORDER_GROUND, ORDER_AIR, ORDER_COMMANDER = 0, 1, 2, 3
 
 local function isTrue(v)
 	return v == true or v == 1 or v == "true" or v == "1"
 end
 
-local function unitDrawOrder(def)
-	local cp = def.customparams or {}
-	if isTrue(def.canfly) then
+local function unitDrawOrder(canFly, customParams, speed)
+	local cp = customParams or {}
+	if isTrue(canFly) then
 		return ORDER_AIR
 	elseif
 		isTrue(cp.iscommander)
@@ -3890,19 +3891,28 @@ local function unitDrawOrder(def)
 		or isTrue(cp.isscavdecoycommander)
 	then
 		return ORDER_COMMANDER
-	elseif (tonumber(def.speed) or 0) == 0 then
+	elseif (tonumber(speed) or 0) == 0 then
 		return ORDER_STRUCTURE
 	end
 	return ORDER_GROUND
 end
 
-for _, file in ipairs(VFS.DirList("units/", "*.lua", nil, true)) do
-	local success, defs = pcall(VFS.Include, file)
-	if success and type(defs) == "table" then
-		for unitName, def in pairs(defs) do
-			local icontype = icontypes[unitName]
-			if icontype and type(def) == "table" and icontype.drawOrder == nil then
-				icontype.drawOrder = unitDrawOrder(def)
+if UnitDefNames then
+	for unitName, def in pairs(UnitDefNames) do
+		local icontype = icontypes[unitName]
+		if icontype and icontype.drawOrder == nil then
+			icontype.drawOrder = unitDrawOrder(def.canFly, def.customParams, def.speed)
+		end
+	end
+else
+	for _, file in ipairs(VFS.DirList("units/", "*.lua", nil, true)) do
+		local success, defs = pcall(VFS.Include, file)
+		if success and type(defs) == "table" then
+			for unitName, def in pairs(defs) do
+				local icontype = icontypes[unitName]
+				if icontype and type(def) == "table" and icontype.drawOrder == nil then
+					icontype.drawOrder = unitDrawOrder(def.canfly, def.customparams, def.speed)
+				end
 			end
 		end
 	end
