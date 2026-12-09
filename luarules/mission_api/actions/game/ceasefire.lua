@@ -32,7 +32,7 @@ local function removeAttackOrders(allyTeamID, otherAllyTeamID)
 	end
 end
 
-local function makeCeasefire(allyTeamID, otherAllyTeamID, mutual)
+local function startCeasefire(allyTeamID, otherAllyTeamID, mutual)
 	Spring.SetAlly(allyTeamID, otherAllyTeamID, true)
 	removeAttackOrders(allyTeamID, otherAllyTeamID)
 	if mutual ~= false then
@@ -41,7 +41,7 @@ local function makeCeasefire(allyTeamID, otherAllyTeamID, mutual)
 	end
 end
 
-local function breakCeasefire(allyTeamID, otherAllyTeamID, mutual)
+local function endCeasefire(allyTeamID, otherAllyTeamID, mutual)
 	Spring.SetAlly(allyTeamID, otherAllyTeamID, false)
 	if mutual ~= false then
 		Spring.SetAlly(otherAllyTeamID, allyTeamID, false)
@@ -50,21 +50,21 @@ end
 
 return {
 	{
-		type = "MakeCeasefire",
+		type = "StartCeasefire",
 		parameters = {
 			{ name = "allianceName", required = true, type = ParameterTypes.AllianceName },
 			{ name = "otherAllianceName", required = true, type = ParameterTypes.AllianceName },
 			{ name = "mutual", required = false, type = ParameterTypes.Boolean },
 		},
-		actionFunction = makeCeasefire,
+		actionFunction = startCeasefire,
 	},
 	{
-		type = "BreakCeasefire",
+		type = "EndCeasefire",
 		parameters = {
 			{ name = "allianceName", required = true, type = ParameterTypes.AllianceName },
 			{ name = "otherAllianceName", required = true, type = ParameterTypes.AllianceName },
 			{ name = "mutual", required = false, type = ParameterTypes.Boolean },
 		},
-		actionFunction = breakCeasefire,
+		actionFunction = endCeasefire,
 	},
 }

@@ -732,11 +732,10 @@ local function validateChangeTeamAction(context, actionReport, actionID, action)
 	end
 end
 
--- the engine accepts an alliance that ceases fire on itself
 local function validateCeasefireAction(context, actionReport, actionID, action)
 	local parameters = action.parameters
-	local isCeasefire = action.type == context.ActionTypes.MakeCeasefire
-		or action.type == context.ActionTypes.BreakCeasefire
+	local isCeasefire = action.type == context.ActionTypes.StartCeasefire
+		or action.type == context.ActionTypes.EndCeasefire
 	if not isCeasefire or type(parameters) ~= "table" then
 		return
 	end

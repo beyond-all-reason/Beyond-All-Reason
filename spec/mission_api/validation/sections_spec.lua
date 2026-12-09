@@ -641,7 +641,7 @@ describe("mission_api.validation.sections", function()
 		it("passes two different alliances", function()
 			V.assertNoMessageContaining(
 				V.validate(V.mission():WithAction("truce", {
-					type = V.actionTypes.MakeCeasefire,
+					type = V.actionTypes.StartCeasefire,
 					parameters = { allianceName = "players", otherAllianceName = "raptors" },
 				})),
 				"both sides of the ceasefire"
@@ -651,11 +651,11 @@ describe("mission_api.validation.sections", function()
 		it("rejects the same alliance on both sides", function()
 			local result = V.validate(V.mission()
 				:WithAction("truce", {
-					type = V.actionTypes.MakeCeasefire,
+					type = V.actionTypes.StartCeasefire,
 					parameters = { allianceName = "raptors", otherAllianceName = "raptors" },
 				})
 				:WithAction("betrayal", {
-					type = V.actionTypes.BreakCeasefire,
+					type = V.actionTypes.EndCeasefire,
 					parameters = { allianceName = "players", otherAllianceName = "players", mutual = false },
 				}))
 
@@ -668,7 +668,7 @@ describe("mission_api.validation.sections", function()
 		it("rejects an alliance that can be on both sides at some difficulty", function()
 			V.assertMessage(
 				V.validate(V.mission():WithAction("truce", {
-					type = V.actionTypes.MakeCeasefire,
+					type = V.actionTypes.StartCeasefire,
 					parameters = {
 						allianceName = "players",
 						otherAllianceName = { difficulties = { Easy = "raptors", Hard = "players" } },
