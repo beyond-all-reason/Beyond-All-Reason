@@ -2432,9 +2432,9 @@ local unitGrids = {
 			{ "armnavaldefturret", "armanavaldefturret", "", "" },
 		},
 		{
-			{ "armfrad", "armarad" }, -- fl radar, adv radar
+			{ "armfrad", "armarad", "armfdrag" }, -- fl radar, adv radar, shark's teeth
 			{}, --
-			{ "", "", "", "armfmine3" }, -- naval mine
+			{ "", "", "armfmine3" }, -- naval mine
 		},
 		{
 			{ "armsy", "armcs" }, -- shipyard, sea con
@@ -2456,9 +2456,9 @@ local unitGrids = {
 			{ "cornavaldefturret", "coranavaldefturret", "", "" },
 		},
 		{
-			{ "corfrad", "corarad" }, -- fl radar, adv radar
+			{ "corfrad", "corarad", "corfdrag" }, -- fl radar, adv radar, shark's teeth
 			{}, --
-			{ "", "", "", "corfmine3" }, -- naval mine
+			{ "", "", "corfmine3" }, -- naval mine
 		},
 		{
 			{ "corsy", "corcs" }, -- shipyard, sea con
@@ -2482,7 +2482,7 @@ local unitGrids = {
 		{
 			{ "legfrad", "legarad", "legfdrag" }, -- fl radar, adv radar, shark's teeth
 			{}, --
-			{ "corfmine3" }, -- naval mine
+			{ "", "", "corfmine3" }, -- naval mine
 		},
 		{
 			{ "legsy", "legnavyconship" }, -- shipyard, sea con
