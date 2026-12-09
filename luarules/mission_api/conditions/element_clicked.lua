@@ -1,12 +1,6 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
--- A player clicked an element of the interface, with any mouse button.
-
--- Elements go by the names the interface gives them, such as `buildmenu.unit.armmex`
--- or `ordermenu.attack`, which stay the same in every language and layout.
-
--- A hotkey that does the same as the click does not count; see HotkeyUsed.
 return {
 	type = 'ElementClicked',
 	kind = ConditionKinds.Event,

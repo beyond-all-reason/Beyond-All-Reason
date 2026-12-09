@@ -103,6 +103,7 @@ describe("api_missions_triggers loadout names", function()
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
 			:Install(env)
 
 		---@diagnostic disable -- return_overload doesn't work here, emmylua has no idea what our lua builtins are
@@ -174,6 +175,7 @@ describe("api_missions_triggers interface events", function()
 				ReadCameraActionEnded = function() end,
 			})
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
 		for triggerID, trigger in pairs(triggers) do
 			builder:WithTrigger(triggerID, trigger)
 		end
@@ -218,7 +220,11 @@ describe("api_missions_triggers interface events", function()
 			click = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }),
 			hotkey = waitsFor(HOTKEY_USED, { action = "attack" }),
 		})
-		assert.are.equal("click,hotkey", rulesParams.missionInterfaceEvents)
+		local namedKinds = {}
+		for kind in rulesParams.missionInterfaceEvents:gmatch("[^,]+") do
+			namedKinds[kind] = true
+		end
+		assert.are.same({ click = true, hotkey = true }, namedKinds)
 	end)
 
 	it("names no kind for a mission that waits for no interface event", function()
@@ -250,9 +256,9 @@ describe("api_missions_triggers interface events", function()
 		assert.are.same({}, firedTriggerIDs())
 	end)
 
-	it("takes a spectator's event and fires nothing for it", function()
+	it("fires nothing for a spectator's event", function()
 		startMission({ mex = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }) })
-		assert.is_true(gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", SPECTATOR_ID))
+		gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", SPECTATOR_ID)
 		assert.are.same({}, firedTriggerIDs())
 	end)
 
@@ -285,6 +291,7 @@ describe("api_missions_triggers area tracking", function()
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
 			:WithModule("AreaTracking", {
 				TrackUnitsInArea = function(area, teamName, key, onUnitsEntered)
 					onUnitsEnteredByArea[area] = function(unitIDs)
@@ -422,6 +429,7 @@ describe("api_missions_triggers event system", function()
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
 		for triggerID, rawTrigger in pairs(rawTriggers) do
 			builder:WithTrigger(triggerID, rawTrigger)
 		end

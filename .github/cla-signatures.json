@@ -422,21 +422,23 @@
   },
   {
     "file": "icons/air_t15_trans.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10248,
     "github_username": "TheChronographer",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-27T03:23:30.152Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T10:49:58.989Z"
   },
   {
     "file": "icons/inverted/air_t15_trans.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10248,
     "github_username": "TheChronographer",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-27T03:23:30.152Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T10:49:58.989Z"
   },
   {
     "file": "objects3d/Units/legterminus.s3o",

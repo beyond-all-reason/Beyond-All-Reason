@@ -21,8 +21,6 @@ local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaim
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
 local ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua")
-local InterfaceEvents = VFS.Include("luarules/mission_api/interface_events.lua")
-local interfaceEventCallins = { click = "ElementClicked", hotkey = "HotkeyUsed" }
 
 local triggers ---@type table<string, table>
 local conditionKinds, conditionTypes, conditionsByType, conditionContext ---@type table, table, table, table
@@ -39,6 +37,7 @@ local runBatch, deferBatch ---@type function, function
 local statistics ---@type table
 local countdowns
 local camera ---@type table
+local interface ---@type table
 local squads, aiRegions, aiSignals ---@type table, table, table
 local unknownAISignals = {}
 local detectionLevels
@@ -790,12 +789,9 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 end
 
 function gadget:RecvLuaMsg(message, playerID)
-	local eventKind, eventID = InterfaceEvents.Read(message)
-	if eventKind then
-		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
-		if not isSpectator and interfaceEventCallins[eventKind] then
-			dispatchConditionCallin(interfaceEventCallins[eventKind], eventID, playerID)
-		end
+	local interfaceEventCallin, eventID = interface.ReadEvent(message, playerID)
+	if interfaceEventCallin then
+		dispatchConditionCallin(interfaceEventCallin, eventID, playerID)
 		return true
 	end
 
@@ -873,6 +869,7 @@ function gadget:Initialize()
 	detectionLevels = GG["MissionAPI"].Modules.DetectionLevels
 	countdowns = GG["MissionAPI"].Modules.Countdowns
 	camera = GG["MissionAPI"].Modules.Camera
+	interface = GG["MissionAPI"].Modules.Interface
 	squads = GG["MissionAPI"].Modules.Squads
 	aiRegions = GG["MissionAPI"].Modules.AiRegions
 	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
@@ -904,6 +901,7 @@ function gadget:Initialize()
 	camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
 	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
+	interface.PublishAwaitedKinds(callins)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
@@ -992,16 +990,5 @@ function gadget:Initialize()
 		if not needed then
 			gadgetHandler:RemoveCallIn(callinName)
 		end
-	end
-
-	local interfaceEventKinds = {}
-	if hasConditionType[conditionTypes.ElementClicked] then
-		interfaceEventKinds[#interfaceEventKinds + 1] = "click"
-	end
-	if hasConditionType[conditionTypes.HotkeyUsed] then
-		interfaceEventKinds[#interfaceEventKinds + 1] = "hotkey"
-	end
-	if interfaceEventKinds[1] then
-		Spring.SetGameRulesParam(InterfaceEvents.KindsParam, table.concat(interfaceEventKinds, ","))
 	end
 end
