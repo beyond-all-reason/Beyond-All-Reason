@@ -778,5 +778,13 @@ describe("mission_api.validation.references", function()
 			)
 			V.assertNoMessageContaining(result, "Reveal name: base")
 		end)
+
+		it("passes unrevealing a name that an action reveals", function()
+			local loseBase = { type = V.actionTypes.UnrevealLocation, parameters = { revealName = "base" } }
+			local result =
+				V.validate(V.mission():WithAction("seeBase", revealLocation("base")):WithAction("loseBase", loseBase))
+
+			V.assertNoMessageContaining(result, "Reveal name")
+		end)
 	end)
 end)

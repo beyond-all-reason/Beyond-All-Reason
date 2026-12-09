@@ -273,6 +273,15 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
+	describe("RevealName", function()
+		it("rejects a name that is not a string", function()
+			V.assertMessage(
+				V.validateAction({ type = V.actionTypes.UnrevealLocation, parameters = { revealName = 7 } }),
+				"Unexpected parameter type, expected string, got number. Action: a, Parameter: revealName"
+			)
+		end)
+	end)
+
 	describe("PositiveInteger", function()
 		local function validateTimeRemaining(timeRemaining)
 			return V.validateTrigger(

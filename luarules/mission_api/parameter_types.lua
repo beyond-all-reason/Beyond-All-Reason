@@ -58,6 +58,7 @@ local types = {
 	WeaponAttribute = "WeaponAttribute",
 	EffectType = "EffectType",
 	EffectName = "EffectName",
+	RevealName = "RevealName",
 	SquadName = "SquadName",
 	RegionName = "RegionName",
 	BuildAreaName = "BuildAreaName",

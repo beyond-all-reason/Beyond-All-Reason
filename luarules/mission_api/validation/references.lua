@@ -1,6 +1,6 @@
 ---
---- Checks references: objective events, actions, unit, feature, marker, line, squad, region and
---- base plan names, countdown IDs, cutscene IDs, variables, and thresholds that read written variables.
+--- Checks references: objective events, actions, unit, feature, marker, line, squad, region, base
+--- plan and reveal names, countdown IDs, cutscene IDs, variables, and thresholds that read written variables.
 --- Malformed entries are skipped, as sections.lua already reports them. A value that differs
 --- by difficulty refers to each of its difficulties' values, see context.PossibleValues.
 ---
@@ -459,7 +459,7 @@ local function validateNameReferences(context, report, nameKind)
 end
 
 --------------------------------------------------------------------------------
--- Countdown ID and squad, region and base plan name references
+-- Countdown ID and squad, region, base plan and reveal name references
 --------------------------------------------------------------------------------
 
 --- For a name that one action creates and others refer to. A created name need not be referred
@@ -734,14 +734,6 @@ local function validate(context, report)
 		actionTypes.ApplyStatusEffect,
 		actionTypes.ClearStatusEffect
 	)
-	validateDrawnNameReferences(
-		context,
-		report,
-		"Reveal name",
-		"revealName",
-		actionTypes.RevealLocation,
-		actionTypes.UnrevealLocation
-	)
 
 	validateNameReferences(context, report, {
 		label = "Unit name",
@@ -790,6 +782,14 @@ local function validate(context, report)
 		"basePlanName",
 		Types.BasePlanName,
 		actionTypes.AddToBasePlan
+	)
+	validateCreatedNameReferences(
+		context,
+		report,
+		"Reveal name",
+		"revealName",
+		Types.RevealName,
+		actionTypes.RevealLocation
 	)
 	validateCutsceneIDReferences(context, report)
 	validateVariableReferences(context, report)

@@ -25,7 +25,7 @@ return {
 	{
 		type = "RevealLocation",
 		parameters = {
-			{ name = "revealName", required = true, type = ParameterTypes.String },
+			{ name = "revealName", required = true, type = ParameterTypes.RevealName },
 			{ name = "position", required = true, type = ParameterTypes.Position },
 			{ name = "radius", required = true, type = ParameterTypes.PositiveQuantity },
 			{ name = "allianceName", required = true, type = ParameterTypes.AllianceName },
@@ -36,7 +36,7 @@ return {
 	{
 		type = "UnrevealLocation",
 		parameters = {
-			{ name = "revealName", required = true, type = ParameterTypes.String },
+			{ name = "revealName", required = true, type = ParameterTypes.RevealName },
 		},
 		actionFunction = unrevealLocation,
 	},

@@ -52,7 +52,7 @@ describe("mission_api.actions.reveal_location", function()
 	it("declares RevealLocation with a required alliance and an optional duration, both above 0", function()
 		assert.are.same({
 			type = "RevealLocation",
-			revealName = "String!",
+			revealName = "RevealName!",
 			position = "Position!",
 			radius = "PositiveQuantity!",
 			allianceName = "AllianceName!",
@@ -63,7 +63,7 @@ describe("mission_api.actions.reveal_location", function()
 	it("declares UnrevealLocation by reveal name", function()
 		assert.are.same({
 			type = "UnrevealLocation",
-			revealName = "String!",
+			revealName = "RevealName!",
 		}, summarizeSchema(actionOf("UnrevealLocation")))
 	end)
 

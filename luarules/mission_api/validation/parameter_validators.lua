@@ -198,6 +198,7 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.FeatureName] = validateString
 	parameterValidators[Types.AreaName] = validateString
 	parameterValidators[Types.EffectName] = validateString
+	parameterValidators[Types.RevealName] = validateString
 	parameterValidators[Types.SquadName] = validateString
 	parameterValidators[Types.RegionName] = validateString
 	parameterValidators[Types.BuildAreaName] = validateString
