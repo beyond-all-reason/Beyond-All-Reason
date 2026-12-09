@@ -51,6 +51,7 @@ describe("ground attack order rings", function()
 				orderScanCycle = 1,
 				attackAimUnits = {},
 				manualAimUnits = {},
+				markerAimUnits = {},
 				setTargetPositions = {},
 				setTargetActiveIndices = {},
 			},
@@ -89,14 +90,27 @@ describe("ground attack order rings", function()
 		assert.same({ 1400, false }, { targets[2].x, targets[2].active })
 	end)
 
-	it("skips units whose weapon has no persistent order indicator", function()
-		weapon.primary.type = "juno"
-		queues[1] = { { CMD_ATTACK, 0, 1, 1200, 678, 3107 } }
-		selectUnits({ 1 })
+	it("picks the footprint by weapon type and shares one marker per position", function()
+		local laser = { primary = { type = "direct", aoe = 4, ee = 0 } }
+		local flamer = { primary = { type = "noexplode", aoe = 60, ee = 0 } }
+		local sector = { primary = { type = "sector", aoe = 210, ee = 0.5 } }
+		local order = { { CMD_ATTACK, 0, 1, 1200, 678, 3107 } }
+		queues[1], queues[2], queues[3], queues[4] = order, order, order, order
+		env.State.attackAimUnits = {
+			{ unitID = 1, weaponInfos = weapon },
+			{ unitID = 2, weaponInfos = laser },
+			{ unitID = 3, weaponInfos = flamer },
+			{ unitID = 4, weaponInfos = sector },
+		}
+		updateUnits()
 		scan()
 
-		assert.equals(0, #env.State.orderTargets)
-		assert.equals(0, commandReads, "the queue of a Juno is never read")
+		local footprints = {}
+		for i, target in ipairs(env.State.orderTargets) do
+			footprints[i] = target.weaponInfo.orderFootprint
+		end
+		assert.same({ "aoe", "marker", "sector" }, footprints)
+		assert.equals(4, env.State.orderTargets[3].unitID, "the sector is drawn from the unit executing the order")
 	end)
 
 	it("spreads a selection larger than the read budget over several scans", function()
