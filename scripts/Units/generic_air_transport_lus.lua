@@ -179,6 +179,5 @@ end
 ---@return number wreckLevel
 function script.Killed(recentDamage, maxHealth)
 	local severity = recentDamage * 100 / maxHealth -- percent scale, matches setup.killed maxSeverity tiers
-	Spring.Echo("Transport severity: " .. severity)
 	return GenericAnimator.Killed(severity)
 end
