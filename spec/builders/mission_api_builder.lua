@@ -26,6 +26,8 @@ end, math.huge)
 ---@field trackedFeatureIDs table<string, table<number, boolean>>
 ---@field trackedFeatureNames table<number, table<string, boolean>>
 ---@field markerNames table
+---@field revealNames table<string, integer>
+---@field DummyTeams table<integer, integer>
 ---@field lineNames table<string, table[]>
 ---@field areaNames table<string, table>
 ---@field areaReshapes table<string, table>
@@ -112,6 +114,7 @@ function MB.new()
 	return setmetatable({
 		difficulty = LOWEST_DIFFICULTY,
 		teams = {}, -- team ID to name, and name to team ID
+		dummyTeams = {}, -- allyteam ID to team ID
 		trackedUnits = {}, -- array of { name, id }
 		trackedFeatures = {}, -- array of { name, id }
 		markerNames = {},
@@ -148,6 +151,14 @@ end
 function MB:WithTeam(name, teamID)
 	self.teams[name] = teamID
 	self.teams[teamID] = name
+	return self
+end
+
+---@param allyTeamID number
+---@param teamID number
+---@return MissionApiBuilder
+function MB:WithDummyTeam(allyTeamID, teamID)
+	self.dummyTeams[allyTeamID] = teamID
 	return self
 end
 
@@ -485,11 +496,13 @@ function MB:Build(installed)
 	local mock = {
 		Difficulty = self.difficulty,
 		Teams = self.teams,
+		DummyTeams = self.dummyTeams,
 		trackedUnitIDs = trackedUnitIDs,
 		trackedUnitNames = trackedUnitNames,
 		trackedFeatureIDs = trackedFeatureIDs,
 		trackedFeatureNames = trackedFeatureNames,
 		markerNames = self.markerNames,
+		revealNames = {},
 		lineNames = self.lineNames,
 		areaNames = {},
 		areaReshapes = {},
@@ -590,6 +603,7 @@ local cameraAreasModules = {}
 ---@return MissionApiMock
 function MB:Install(env)
 	_G.GG = _G.GG or {}
+	_G.GG.Sight = _G.GG.Sight or { UnitDefID = require("mission_api.spec_helper").SIGHT_UNIT_DEF_ID }
 
 	local target = installedTable
 	if type(target) ~= "table" then

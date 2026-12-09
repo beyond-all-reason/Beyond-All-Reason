@@ -49,6 +49,7 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].areaNames = {}
 	GG["MissionAPI"].areaReshapes = {}
 	GG["MissionAPI"].effectNames = {}
+	GG["MissionAPI"].revealNames = {}
 	GG["MissionAPI"].markerNames = {}
 	GG["MissionAPI"].lineNames = {}
 	GG["MissionAPI"].unitMarkers = {}
