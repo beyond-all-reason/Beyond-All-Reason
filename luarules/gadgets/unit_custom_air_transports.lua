@@ -1670,7 +1670,7 @@ function gadget:AllowCommand(
 		local snapDefID = buildingDefID or GetUnloadPadType(unitID, cmdParams[4], cmdOptions.shift)
 		local snapFacing = buildingDefID and cmdParams[5] or 0
 		local newPosX, newPosY, newPosZ = spClosestBuildPos(unitTeam, snapDefID, posX, posY, posZ, 512, 0, snapFacing)
-		if newPosX >= 0 and (newPosX ~= posX or newPosY ~= posY or newPosZ ~= posZ) then
+		if newPosX and newPosX >= 0 and (newPosX ~= posX or newPosY ~= posY or newPosZ ~= posZ) then
 			cmdParams[1], cmdParams[2], cmdParams[3] = newPosX, newPosY, newPosZ
 			reissueOrder(unitID, CMD.UNLOAD_UNIT, cmdParams, cmdOptions, cmdTag, fromInsert)
 			return false
@@ -1693,7 +1693,7 @@ function gadget:AllowCommand(
 		local posX, posY, posZ = cmdParams[1], cmdParams[2], cmdParams[3]
 		local newPosX, newPosY, newPosZ =
 			spClosestBuildPos(unitTeam, GetUnloadPadType(unitID), posX, posY, posZ, 512, 0, 0)
-		if newPosX >= 0 and (newPosX ~= posX or newPosY ~= posY or newPosZ ~= posZ) then
+		if newPosX and newPosX >= 0 and (newPosX ~= posX or newPosY ~= posY or newPosZ ~= posZ) then
 			cmdParams[1], cmdParams[2], cmdParams[3] = newPosX, newPosY, newPosZ
 			cmdParams[4] = nil
 			cmdParams[5] = nil
