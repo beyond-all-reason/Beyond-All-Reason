@@ -22,7 +22,8 @@ local function addMessage(messageType, messageKey, messageData, speakerKey, imag
 		messageType = messageType,
 		messageKey = messageKey,
 		messageData = messageData,
-		speakerKey = speakerKey,
+		-- an empty key is no speaker: I18N refuses to translate one
+		speakerKey = speakerKey ~= "" and speakerKey or nil,
 		image = image,
 	}
 	log[#log + 1] = entry

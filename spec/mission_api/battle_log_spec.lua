@@ -49,6 +49,15 @@ describe("mission_api.battle_log", function()
 			)
 		end)
 
+		it("publishes an empty speaker key as no speaker", function()
+			battleLog.AddMessage(MessageTypes.Message, "mission.gawain_1", nil, "")
+
+			assert.are.same(
+				{ messageType = MessageTypes.Message, messageKey = "mission.gawain_1" },
+				Json.decode(rulesParams.missionBattleLog_1)
+			)
+		end)
+
 		it("publishes the speaker and the image with their entry", function()
 			local image = "luaui/images/gawain.png"
 			battleLog.AddMessage(MessageTypes.Message, "mission.gawain_1", nil, "mission.speaker_gawain", image)

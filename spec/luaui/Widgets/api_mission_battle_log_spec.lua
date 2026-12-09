@@ -107,6 +107,7 @@ describe("luaui.Widgets.api_mission_battle_log", function()
 			{
 				messageType = MessageTypes.Message,
 				message = "en: mission.gawain_1",
+				speakerKey = "mission.speaker_gawain",
 				speaker = "en: mission.speaker_gawain",
 			},
 		}, loaded.WG.MissionAPI.BattleLog)
