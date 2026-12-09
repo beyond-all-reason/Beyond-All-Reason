@@ -49,13 +49,15 @@ describe("mission_api.battle_log", function()
 			)
 		end)
 
-		it("publishes the image with its entry", function()
-			battleLog.AddMessage(MessageTypes.Message, "mission.gawain_1", nil, "luaui/images/gawain.png")
+		it("publishes the speaker and the image with their entry", function()
+			local image = "luaui/images/gawain.png"
+			battleLog.AddMessage(MessageTypes.Message, "mission.gawain_1", nil, "mission.speaker_gawain", image)
 
 			assert.are.same({
 				messageType = MessageTypes.Message,
 				messageKey = "mission.gawain_1",
-				image = "luaui/images/gawain.png",
+				speakerKey = "mission.speaker_gawain",
+				image = image,
 			}, Json.decode(rulesParams.missionBattleLog_1))
 		end)
 
