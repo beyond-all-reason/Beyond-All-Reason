@@ -255,6 +255,17 @@ function widget:UnitDestroyed(unitID)
 	unitsAllyTeam[unitID] = nil
 end
 
+function widget:WantsUnitCommandBatch()
+	-- A batch skips UnitCommand for every receiver, including allied unit audio.
+	return not hasSound
+		or (
+			(gameFrame == usedFrame or commandSoundCount <= 1)
+			and gameFrame < allyCommandUnitDelayLastFrame + allyCommandUnitDelayFrames
+		)
+end
+
+function widget:UnitCommandBatch() end
+
 function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOpts, cmdTag)
 	if not hasSound then
 		return
