@@ -20,7 +20,7 @@ ExecuteRestoreAfterDelay()
     }
 	set-signal-mask 0;
 	turn launcher to x-axis <-30> speed <50>;
-	spin turret around y-axis speed <30>;
+	spin turret around y-axis speed <30.2>;
 }
 SetStunned(State)
 {
