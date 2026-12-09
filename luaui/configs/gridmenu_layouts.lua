@@ -2293,8 +2293,8 @@ local unitGrids = {
 		},
 		{
 			{ "corlab", "corck" }, -- bot lab, bot con
-			{ "cornanotc", "corcs" }, -- nano, sea con
-			{ "cormando" }, -- commando
+			{ "cornanotc", "cormando" }, -- nano, commando
+			{ "corcs" }, -- sea con
 		},
 	},
 
