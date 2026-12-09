@@ -1122,6 +1122,7 @@ function M.attach(doc, ctx)
 			"w-blurbase",
 			"w-blurexp",
 			"w-refldist",
+			"w-tideamp",
 			"w-waveoff",
 			"w-wavelen",
 			"w-foamdist",
@@ -1843,6 +1844,30 @@ function M.attach(doc, ctx)
 			Spring.SetWaterParams({ [setParam] = val })
 			Spring.SendCommands("water 4")
 		end)
+	end
+
+	-- the swell needs an engine with the parameter; the row is greyed without it
+	local waterTide = widgetState.waterTide
+	envSlider("slider-env-w-tideamp", function(v)
+		return v / 100
+	end, function()
+		return waterTide.get() * 100
+	end, function(val)
+		-- the thumb snapping to its step is not a change of the engine's value
+		if math.abs(val - waterTide.get()) < 0.025 then
+			return
+		end
+		waterTide.set(math.min(math.max(val, 0), 1))
+	end)
+	local tideRow = doc:GetElementById("row-env-w-tideamp")
+	if tideRow then
+		tideRow:SetClass("disabled", not waterTide.hasParam())
+	end
+	-- restamp after an environment is applied
+	widgetState.refreshEnvWaterTide = function()
+		uiState.updatingFromCode = true
+		envSetSlider("slider-env-w-tideamp", math.floor(waterTide.get() * 100 + 0.5))
+		uiState.updatingFromCode = false
 	end
 
 	-- ---- Water color sliders ----

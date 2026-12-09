@@ -28,6 +28,7 @@ Version numbers follow the improvements-branch scheme (`tf-brush-improvements-N`
 - SURFACE: **RMB CLEARS THIS LAYER** makes the right button (and ERASE) take off only the selected layer and leave the others; the palette strip has a row of its own for it.
 - Undo and redo say in the console what they stepped over and how many steps are left, in every tool: `Undo: Raise x5 (12 left)`, `Redo: Place 14 feature(s) (0 left)`.
 - Water window: a **Teizer** water type beside Ocean, Lava, Acid, Swamp and Ice, the murky Teizer water of the campaign maps.
+- Water window: **tide amp** under BLUR & WAVES sets how far the water rises and falls, from the full swell down to still water. A low one makes a map read as a bigger place. Saved with the environment. Needs an engine with the `swellAmplitude` water parameter; greyed out on older ones.
 - **Mask brushes.** MASK takes the ring's place in the SHAPE row and opens a row of masks under it: RING, and CRATER, stamped from an image. **STAMP** lays a whole mask in one click at the HEIGHT you set, with a ghost of the result under the cursor.
 - **SURFACE and LAYERS take the SHAPE row.** Both paint with the square, triangle, hexagon, octagon, the ring and the image masks; Alt+Wheel turns the brush. SPLAT paints with the masks too.
 - **Mask options.** FLIP, CUT, PROFILE and EDGE FADE under the mask tiles shape an image mask in every tool. FALL-OFF hides while an image mask is on, INTENSITY while STAMP is on.

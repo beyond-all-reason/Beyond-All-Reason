@@ -10521,6 +10521,13 @@
 			<div id="btn-env-w-refldist-up" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
 			<input type="text" id="slider-env-w-refldist-numbox" class="tf-slider-numbox" value="0" />
 		</div>
+		<div id="row-env-w-tideamp" class="flex flex-row gap-1 items-center mb-1">
+			<div class="text-sm text-keybind" style="width: 70dp;">tide amp %</div>
+			<div id="btn-env-w-tideamp-down" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+			<input type="range" id="slider-env-w-tideamp" class="tf-slider" min="0" max="100" step="5" value="100" />
+			<div id="btn-env-w-tideamp-up" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+			<input type="text" id="slider-env-w-tideamp-numbox" class="tf-slider-numbox" value="100" />
+		</div>
 		<div class="flex flex-row gap-1 items-center mb-1">
 			<div class="text-sm text-keybind" style="width: 70dp;">wave offset</div>
 			<div id="btn-env-w-waveoff-down" class="tf-sm-btn"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>

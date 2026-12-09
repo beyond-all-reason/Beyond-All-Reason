@@ -612,7 +612,7 @@ The **SCENE** tool (V) is a menu of floating windows for everything that is not 
 | GROUND LIGHTING | Ground ambient, diffuse and specular colours |
 | UNIT LIGHTING | Unit ambient, diffuse and specular colours |
 | MAP RENDERING | Render toggles (sky, water, ground), deferred rendering, map parameters (detail normals, void water, void ground) |
-| WATER | WATER TYPE (Default, Ocean, Lava, Acid, Swamp, Ice), FLUID LEVEL, toggles, WATER COLORS, SURFACE, MATERIAL, FRESNEL, PERLIN NOISE, BLUR & WAVES |
+| WATER | WATER TYPE (Default, Ocean, Lava, Acid, Swamp, Ice, Teizer), FLUID LEVEL, toggles, WATER COLORS, SURFACE, MATERIAL, FRESNEL, PERLIN NOISE, BLUR & WAVES (with tide amp: how far the water rises and falls, on engines with the `swellAmplitude` water parameter) |
 | DIMENSIONS | MAP TRANSFORM, HEIGHT EXTREMES, WATER LEVEL, HEIGHT RANGE (see below) |
 | EROSION | Whole-map erosion and terraces, and the erosion tint masks (see [EROSION](#erosion-whole-map)) |
 | TILESET | The tileset shader's settings (see [TILESET window](#tileset-window)) |

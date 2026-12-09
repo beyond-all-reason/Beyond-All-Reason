@@ -303,6 +303,8 @@ local SOUND_COOLDOWN = 0.04 -- seconds between repeated sounds of the same type
 ---@field _pendingFogOff integer?
 ---@field _pendingForceStart integer?
 ---@field refreshEnvSunAzEl function?
+---@field refreshEnvWaterTide function?
+---@field waterTide table
 ---@field updateTransportBtns function?
 ---@field projectSyncCell function?
 ---@field applySkybox function?
@@ -2535,6 +2537,32 @@ widgetState.refreshEnvSunAzEl = function()
 	uiState.updatingFromCode = false
 end
 
+-- Water swell, 0..1 of the engine's default 3 elmos. Only engines with the
+-- swellAmplitude water parameter have it.
+widgetState.waterTide = { FULL = 3 }
+widgetState.waterTide.hasParam = function()
+	local t = widgetState.waterTide
+	if t.param == nil then
+		t.param = pcall(gl.GetWaterRendering, "swellAmplitude")
+	end
+	return t.param
+end
+widgetState.waterTide.get = function()
+	local t = widgetState.waterTide
+	if not t.hasParam() then
+		return 1
+	end
+	return math.min(math.max(gl.GetWaterRendering("swellAmplitude") / t.FULL, 0), 1)
+end
+widgetState.waterTide.set = function(tide)
+	local t = widgetState.waterTide
+	if not t.hasParam() then
+		return
+	end
+	Spring.SetWaterParams({ swellAmplitude = tide * t.FULL })
+	Spring.SendCommands("water 4")
+end
+
 -- Apply a full environment config (schema = env_presets.lua / onEnvSave) to the
 -- engine, the same way onEnvLoad does. Every field is optional.
 ---@param d table<string, any>? An environment snapshot as produced by
@@ -2654,8 +2682,21 @@ widgetState.applyEnvConfig = function(d)
 		Spring.SetMapRenderingParams(mrParams)
 	end
 	if type(d.water) == "table" then
-		Spring.SetWaterParams(d.water)
+		local water = d.water
+		if water.swellAmplitude ~= nil and not widgetState.waterTide.hasParam() then
+			-- an engine without the parameter rejects the key
+			water = {}
+			for k, v in pairs(d.water) do
+				if k ~= "swellAmplitude" then
+					water[k] = v
+				end
+			end
+		end
+		Spring.SetWaterParams(water)
 		Spring.SendCommands("water 4")
+		if widgetState.refreshEnvWaterTide then
+			widgetState.refreshEnvWaterTide()
+		end
 	end
 	local wcMap = {
 		waterColors_absorb = "absorb",
@@ -3051,6 +3092,11 @@ widgetState.buildEnvConfigContent = function(opts)
 		else
 			outLines[#outLines + 1] = "\t\t" .. p .. " = " .. string.format("%.4f", val or 0) .. ","
 		end
+	end
+	if widgetState.waterTide.hasParam() then
+		outLines[#outLines + 1] = "\t\tswellAmplitude = "
+			.. string.format("%.4f", gl.GetWaterRendering("swellAmplitude"))
+			.. ","
 	end
 	outLines[#outLines + 1] = "\t},"
 	outLines[#outLines + 1] = ""
