@@ -142,6 +142,11 @@ function script.Deactivate() GenericAnimator.Deactivate()        end
 ---@param v number moveRate
 function script.MoveRate(v)  GenericAnimator.MoveRate(v)         end
 
----@param s number|nil damageState
----@return number|nil restoreState
-function script.Killed(s)    return GenericAnimator.Killed(s)    end
+---@param recentDamage number
+---@param maxHealth number
+---@return number wreckLevel
+function script.Killed(recentDamage, maxHealth)
+    local severity = recentDamage * 100 / maxHealth -- percent scale, matches setup.killed maxSeverity tiers
+    Spring.Echo("Transport severity: " .. severity)
+    return GenericAnimator.Killed(severity)
+end
