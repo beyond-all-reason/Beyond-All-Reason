@@ -1,7 +1,7 @@
 return {
 	coresuppt3 = {
-		maxacc = 0.015,
-		maxdec = 0.015,
+		maxacc = 0.028,
+		maxdec = 0.028,
 		buildangle = 16384,
 		energycost = 600000,
 		metalcost = 30000,
@@ -16,8 +16,8 @@ return {
 		floater = true,
 		footprintx = 8,
 		footprintz = 8,
-		health = 89000,
-		speed = 75.0,
+		health = 110000,
+		speed = 65.0,
 		minwaterdepth = 12,
 		movementclass = "BOAT9",
 		nochasecategory = "UNDERWATER VTOL",
@@ -28,7 +28,7 @@ return {
 		sightdistance = 700,
 		turninplace = true,
 		turninplaceanglelimit = 90,
-		turnrate = 120,
+		turnrate = 210,
 		waterline = 0,
 		customparams = {
 			unitgroup = "weapon",
@@ -107,7 +107,7 @@ return {
 				noselfdamage = true,
 				proximitypriority = -1,
 				range = 900,
-				reloadtime = 4,
+				reloadtime = 3,
 				rgbcolor = "1 0.8 0",
 				rgbcolor2 = "0.8 0 0",
 				soundhitdry = "",
