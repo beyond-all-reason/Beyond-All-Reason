@@ -1604,7 +1604,8 @@ function gadget:AllowCommand(
 		if not transporterClaims[transporterID] then
 			return true
 		end
-		if not spAreTeamsAllied(unitTeam, spGetUnitTeam(transporterID)) then
+		local transporterTeam = spGetUnitTeam(transporterID)
+		if not transporterTeam or not spAreTeamsAllied(unitTeam, transporterTeam) then
 			return false
 		end
 		if fromInsert then
