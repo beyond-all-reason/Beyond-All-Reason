@@ -28,12 +28,19 @@ local active
 ---------------------------------------------------------------------------
 -- local function resolveSFX(...)  -- Convert pipe-separated SFX key names into a combined Explode() bitmask
 
----@param sfxStr string  pipe-separated SFX key names (e.g. "SHATTER|EXPLODE_SHRAPNEL")
+---@param sfxStr string  pipe-separated SFX key names (e.g. "SHATTER|NO_HEATCLOUD"), see the SFX table in the engine (LuaConstCOB.cpp)
 ---@return number bitmask
 local function resolveSFX(sfxStr)
 	local val = 0
+	local seen = {}
 	for key in sfxStr:gmatch("[^|]+") do
-		val = val + (SFX[key] or 0)
+		local flag = SFX[key]
+		if flag == nil then
+			Spring.Echo("[GenericAnimator] unknown SFX key '" .. key .. "' in '" .. sfxStr .. "'")
+		elseif not seen[flag] then -- flags are distinct bits; dedupe so aliases (EXPLODE / EXPLODE_ON_HIT) don't double-add
+			seen[flag] = true
+			val = val + flag
+		end
 	end
 	return val
 end
