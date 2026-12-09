@@ -309,16 +309,29 @@ local function AddFNode(pos)
 	return true
 end
 
+-- Ground-attack orders keep sea floor height; other orders stay on the water surface.
+local function GetSurfaceHeight(x, z)
+	return max(spGetGroundHeight(x, z), 0)
+end
+
+local function GetOrderPos(pos)
+	if usingCmd == CMD_ATTACK then
+		return { pos[1], spGetGroundHeight(pos[1], pos[3]), pos[3] }
+	end
+	return pos
+end
+
 local function GetInterpNodes(mUnits)
 	local number = #mUnits
 	local spacing = fDists[#fNodes] / (#mUnits - 1)
+	local getHeight = usingCmd == CMD_ATTACK and spGetGroundHeight or GetSurfaceHeight
 
 	local interpNodes = {}
 
 	local sPos = fNodes[1]
 	local sX = sPos[1]
 	local sZ = sPos[3]
-	local sY = max(spGetGroundHeight(sX, sZ), 0)
+	local sY = getHeight(sX, sZ)
 	local sDist = 0
 
 	local eIdx = 2
@@ -347,14 +360,14 @@ local function GetInterpNodes(mUnits)
 		local nFrac = (reqDist - sDist) / (eDist - sDist)
 		local nX = sX * (1 - nFrac) + eX * nFrac
 		local nZ = sZ * (1 - nFrac) + eZ * nFrac
-		local nY = max(spGetGroundHeight(nX, nZ), 0)
+		local nY = getHeight(nX, nZ)
 		interpNodes[n + 1] = { nX, nY, nZ }
 	end
 
 	ePos = fNodes[#fNodes]
 	eX = ePos[1]
 	eZ = ePos[3]
-	eY = max(spGetGroundHeight(eX, eZ), 0)
+	eY = getHeight(eX, eZ)
 	interpNodes[number] = { eX, eY, eZ }
 
 	return interpNodes
@@ -547,7 +560,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 			end
 			local cmdOpts = GetCmdOpts(false, ctrl, meta, rawShift, usingRMB) -- using alt uses springs box formation, so we set it off always
 
-			GiveNotifyingOrder(usingCmd, pos, cmdOpts)
+			GiveNotifyingOrder(usingCmd, GetOrderPos(pos), cmdOpts)
 			lastPathPos = pos
 			pathPositions[1] = { pos[1], pos[2], pos[3] }
 
@@ -574,7 +587,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 					local _, ctrl, meta, _ = GetModKeys()
 					local cmdOpts = GetCmdOpts(false, ctrl, meta, true, usingRMB)
 
-					GiveNotifyingOrder(usingCmd, pos, cmdOpts)
+					GiveNotifyingOrder(usingCmd, GetOrderPos(pos), cmdOpts)
 					lastPathPos = pos
 					pathPositions[#pathPositions + 1] = { pos[1], pos[2], pos[3] }
 				end
@@ -1473,7 +1486,7 @@ function widget:Initialize()
 							isFirstPathCommand = false
 						end
 						local cmdOpts = GetCmdOpts(alt, ctrl, meta, shift, usingRMB)
-						GiveNotifyingOrder(usingCmd, worldPos, cmdOpts)
+						GiveNotifyingOrder(usingCmd, GetOrderPos(worldPos), cmdOpts)
 						lastPathPos = worldPos
 						pathPositions[#pathPositions + 1] = { worldPos[1], worldPos[2], worldPos[3] }
 					end
