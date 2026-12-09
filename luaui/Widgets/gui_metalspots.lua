@@ -135,16 +135,6 @@ local spotShader = nil
 
 local LuaShader = gl.LuaShader
 local InstanceVBOTable = gl.InstanceVBOTable
-local lava = BAR.Lava ---@type Lava
-
--- Rings below this level are drawn in the late, depth tested pass. On lava it is the top of the
--- tide, so a ring keeps its pass while the tide swings and changes it only as the lava rises or falls.
-local function getWaterLevel()
-	if lava.isLavaMap then
-		return lava.getLevel() + lava.tideAmplitude
-	end
-	return 0
-end
 
 local pushElementInstance = InstanceVBOTable.pushElementInstance
 local drawInstanceVBO = InstanceVBOTable.drawInstanceVBO
@@ -161,10 +151,10 @@ local shaderSourceCache = {
 	uniformInt = {
 		heightMap = 0,
 		textAtlas = 1,
-		drawPass = 0,
 	},
 	uniformFloat = {
 		visibilitycontrols = { 0, 0, 0, 0 },
+		drawPass = 0,
 		waterLevel = 0,
 	},
 	shaderConfig = shaderConfig,
@@ -751,69 +741,82 @@ function widget:GameFrame(gf)
 	end
 end
 
+local lava = BAR.Lava ---@type Lava
+
+-- Rings below this level are drawn in the late pass, after the water. On lava it is the top of the
+-- tide, so a ring keeps its pass while the tide swings and changes it only as the lava rises or falls.
+local function getWaterLevel()
+	if lava.isLavaMap then
+		return lava.getLevel() + lava.tideAmplitude
+	end
+	return 0
+end
+
 local function spotsHidden()
 	return chobbyInterface or (metalViewOnly and spGetMapDrawMode() ~= "metal") or spIsGUIHidden()
 end
 
-local function drawSpots(drawPass, waterLevel)
-	local shader = spotShader
-	if not shader then
+-- Draw above-water metalspots before units (old method, no ghost occlusion)
+function widget:DrawWorldPreUnit()
+	if spotsHidden() then
+		return
+	end
+	local wl = getWaterLevel()
+	if spotBoundsDirty then
+		updateSpotBounds()
+	end
+	if spotMaxY < wl - waterMargin then -- every spot is under water
 		return
 	end
 
-	local underwater = drawPass == 1
 	gl.Culling(true)
 	gl.Texture(0, "$heightmap")
 	gl.Texture(1, AtlasTextureID)
+	gl.DepthTest(GL.LEQUAL)
 	gl.DepthMask(false)
-	if underwater then
-		gl.DepthTest(GL.LEQUAL)
-		gl.PolygonOffset(-40, -40)
-	else
-		gl.DepthTest(false)
-	end
 
-	shader:Activate()
-	shader:SetUniformInt("drawPass", drawPass)
-	shader:SetUniformFloat("waterLevel", waterLevel)
+	spotShader:Activate()
+	spotShader:SetUniformFloat("drawPass", 0)
+	spotShader:SetUniformFloat("waterLevel", wl)
 	drawInstanceVBO(spotInstanceVBO)
-	shader:Deactivate()
+	spotShader:Deactivate()
 
-	if underwater then
-		gl.PolygonOffset(false)
-		gl.DepthTest(false)
-	end
 	gl.Culling(false)
 	gl.Texture(0, false)
 	gl.Texture(1, false)
 end
 
-local waterLevelForLatePass
-
-function widget:DrawWorldPreUnit()
-	waterLevelForLatePass = nil
+-- Draw underwater metalspots after water (not distorted by water shader)
+function widget:DrawWorld()
 	if spotsHidden() then
 		return
 	end
-	local waterLevel = getWaterLevel()
+	local wl = getWaterLevel()
 	if spotBoundsDirty then
 		updateSpotBounds()
 	end
-	if spotMinY >= waterLevel + waterMargin then
-		drawSpots(2, waterLevel)
+	if spotMinY >= wl + waterMargin then -- every spot is above water
 		return
 	end
-	waterLevelForLatePass = waterLevel
-	if spotMaxY >= waterLevel - waterMargin then
-		drawSpots(0, waterLevel)
-	end
-end
 
-function widget:DrawWorld()
-	if waterLevelForLatePass then
-		-- A late pass keeps the underwater rings clear of water distortion.
-		drawSpots(1, waterLevelForLatePass)
-	end
+	gl.Culling(true)
+	gl.Texture(0, "$heightmap")
+	gl.Texture(1, AtlasTextureID)
+	gl.DepthTest(GL.LEQUAL)
+	gl.DepthMask(false)
+	gl.PolygonOffset(-40, -40)
+
+	spotShader:Activate()
+	spotShader:SetUniformFloat("drawPass", 1)
+	spotShader:SetUniformFloat("waterLevel", wl)
+	drawInstanceVBO(spotInstanceVBO)
+	spotShader:Deactivate()
+
+	gl.PolygonOffset(false)
+	gl.DepthTest(false)
+	gl.Culling(false)
+	gl.Texture(0, false)
+	gl.Texture(1, false)
 end
 
 function widget:GetConfigData(data)

@@ -3,7 +3,7 @@
 uniform sampler2D heightMap;
 
 uniform vec4 visibilitycontrols;
-uniform int drawPass; // 0 = above-water, 1 = underwater, 2 = both
+uniform float drawPass; // 0 = above-water only, 1 = underwater only
 uniform float waterLevel; // spots below this level belong to the underwater pass
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Beherith (mysterme@gmail.com)
@@ -57,11 +57,11 @@ void main()
 	float groundHeight = heightAtWorldPos(worldpos_radius.xz);
 
 	// drawPass 0 = above-water only (DrawWorldPreUnit), 1 = underwater only (DrawWorld)
-	if (drawPass == 0 && groundHeight < waterLevel) {
+	if (drawPass < 0.5 && groundHeight < waterLevel) {
 		gl_Position = cameraViewProj * vec4(-1000,-1000,-1000,1);
 		return;
 	}
-	if (drawPass == 1 && groundHeight >= waterLevel) {
+	if (drawPass > 0.5 && groundHeight >= waterLevel) {
 		gl_Position = cameraViewProj * vec4(-1000,-1000,-1000,1);
 		return;
 	}
@@ -77,6 +77,8 @@ void main()
 
 	vec3 worldXYZ = vec3(worldpos_radius.x, groundHeight + 5.0, worldpos_radius.z);
 	vertexWorldPos = vertexWorldPos * (12.0 + ROTDIR) * 2.0 * worldpos_radius.w + worldXYZ;
+	// drape the ring over the terrain, so slopes do not cut into it
+	vertexWorldPos.y = heightAtWorldPos(vertexWorldPos.xz) + 5.0;
 
 	//dump to FS:
 	gl_Position = cameraViewProj * vec4(vertexWorldPos,1.0);

@@ -41,11 +41,9 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetMapDrawMode = Spring.GetMapDrawMode
 
----@type { x: number, y: number, z: number, occupied: boolean, instanceID: number, flipFrame: number }[]
-local spots = {} -- sorted by height for the two draw passes
+local spots = {} -- {x, y, z, occupied, instanceID}
 local numSpots = 0
 local numFree = 0 -- spots whose ring is shown
-local numUnderwater = 0
 local fadedFrame = 0 -- from this frame on, every ring of an occupied spot has faded out
 local checkspots = true
 local sceduledCheckedSpotsFrame = spGetGameFrame()
@@ -87,19 +85,16 @@ local function checkGeothermalFeatures()
 	for i = 1, #features do
 		if geoFeatureDefs[spGetFeatureDefID(features[i])] then
 			local x, y, z = spGetFeaturePosition(features[i])
-			if x and y and z then
-				-- some maps place each vent twice (SMF and LuaGaia featureplacer, e.g. Delta Siege Dry)
-				local key = spotKey(x, z)
-				if not seen[key] then
-					seen[key] = true
-					spotCount = spotCount + 1
-					spots[spotCount] = { x = x, y = y, z = z, occupied = false, instanceID = key, flipFrame = -1000 }
-				end
+			-- some maps place each vent twice (SMF and LuaGaia featureplacer, e.g. Delta Siege Dry)
+			local key = spotKey(x, z)
+			if not seen[key] then
+				seen[key] = true
+				spotCount = spotCount + 1
+				spots[spotCount] = { x = x, y = y, z = z, occupied = false, instanceID = key }
 			end
 		end
 	end
 	numSpots = spotCount
-	numUnderwater = 0
 end
 
 -- GL4 stuff
@@ -120,24 +115,16 @@ local spotShader = nil
 
 local LuaShader = gl.LuaShader
 local InstanceVBOTable = gl.InstanceVBOTable
-local lava = BAR.Lava ---@type Lava
-
--- Rings below this level are drawn in the late, depth tested pass. On lava it is the top of the
--- tide, so a ring keeps its pass while the tide swings and changes it only as the lava rises or falls.
-local function getWaterLevel()
-	if lava.isLavaMap then
-		return lava.getLevel() + lava.tideAmplitude
-	end
-	return 0
-end
 
 local pushElementInstance = InstanceVBOTable.pushElementInstance
+local drawInstanceVBO = InstanceVBOTable.drawInstanceVBO
 local uploadElementRange = InstanceVBOTable.uploadElementRange
 
 local vsSrc = [[
 #version 420
 #line 10000
 uniform float timer;
+uniform sampler2D heightMap;
 
 layout (location = 0) in vec4 localpos_dir_angle;
 layout (location = 1) in vec4 worldpos_radius;
@@ -148,6 +135,11 @@ out DataVS {
 };
 
 //__ENGINEUNIFORMBUFFERDEFS__
+
+float heightAtWorldPos(vec2 w){
+	vec2 uvhm = vec2(clamp(w.x, 8.0, mapSize.x - 8.0), clamp(w.y, 8.0, mapSize.y - 8.0)) / mapSize.xy;
+	return textureLod(heightMap, uvhm, 0.0).x;
+}
 
 void main()
 {
@@ -176,7 +168,8 @@ void main()
 
 	// scale the circle and move to world pos:
 	vertexWorldPos = vertexWorldPos * (12.0 + localpos_dir_angle.z) *2.0* worldpos_radius.w + worldpos_radius.xyz;
-	vertexWorldPos.y += 2.0;
+	// drape the ring over the terrain, so slopes do not cut into it
+	vertexWorldPos.y = heightAtWorldPos(vertexWorldPos.xz) + 2.0;
 
 	//dump to FS:
 	gl_Position = cameraViewProj * vec4(vertexWorldPos,1.0);
@@ -347,26 +340,8 @@ local function isSpotOccupied(spot)
 	return false
 end
 
-local function rebuildSpotInstances()
-	local instanceTable = spotInstanceVBO
-	---@cast instanceTable -?
-	table.sort(spots, function(a, b)
-		return a.y < b.y
-	end)
-	InstanceVBOTable.clearInstanceTable(instanceTable)
-	for _, spot in ipairs(spots) do
-		pushElementInstance(
-			instanceTable,
-			{ spot.x, spot.y, spot.z, 1, spot.occupied and 0 or 1, spot.flipFrame, 0, 0 },
-			spot.instanceID,
-			nil,
-			true -- noUpload
-		)
-	end
-	InstanceVBOTable.uploadAllElements(instanceTable)
-end
-
-local function updateSpotInstance(spot)
+-- Uploads the spot's height, and its occupancy if it flipped at flipFrame
+local function updateSpotInstance(spot, flipFrame)
 	local instanceTable = spotInstanceVBO
 	---@cast instanceTable -?
 	local index = instanceTable.instanceIDtoIndex[spot.instanceID] ---@type integer?
@@ -374,22 +349,24 @@ local function updateSpotInstance(spot)
 		local offset = (index - 1) * instanceTable.instanceStep
 		local instanceData = instanceTable.instanceData
 		instanceData[offset + 2] = spot.y
-		instanceData[offset + 5] = spot.occupied and 0 or 1
-		instanceData[offset + 6] = spot.flipFrame
+		if flipFrame then
+			instanceData[offset + 5] = spot.occupied and 0 or 1
+			instanceData[offset + 6] = flipFrame
+		end
 		uploadElementRange(instanceTable, index - 1, index)
 	end
 end
 
 local function checkGeothermalspots()
 	local gf = spGetGameFrame()
-	for _, spot in ipairs(spots) do
+	for i = 1, numSpots do
+		local spot = spots[i]
 		local occupied = isSpotOccupied(spot)
 		if occupied ~= spot.occupied then
 			spot.occupied = occupied
-			spot.flipFrame = gf
 			numFree = numFree + (occupied and -1 or 1)
 			fadedFrame = gf + fadeFrames
-			updateSpotInstance(spot)
+			updateSpotInstance(spot, gf)
 		end
 	end
 	sceduledCheckedSpotsFrame = gf + pollFrames
@@ -434,14 +411,22 @@ function widget:Initialize()
 	end
 	numFree = 0
 	fadedFrame = 0
-	for _, spot in ipairs(spots) do
+	for i = 1, numSpots do
+		local spot = spots[i]
 		spot.y = spGetGroundHeight(spot.x, spot.z)
 		spot.occupied = isSpotOccupied(spot)
 		if not spot.occupied then
 			numFree = numFree + 1
 		end
+		pushElementInstance(
+			spotInstanceVBO,
+			{ spot.x, spot.y, spot.z, 1, spot.occupied and 0 or 1, -1000, 0, 0 },
+			spot.instanceID,
+			nil,
+			true -- noUpload
+		)
 	end
-	rebuildSpotInstances()
+	InstanceVBOTable.uploadAllElements(spotInstanceVBO)
 end
 
 function widget:Shutdown()
@@ -481,25 +466,16 @@ end
 function widget:UnsyncedHeightMapUpdate(x1, z1, x2, z2)
 	-- heightmap squares to elmos, one square wider for the interpolated ground height
 	x1, z1, x2, z2 = x1 * 8 - 8, z1 * 8 - 8, x2 * 8 + 8, z2 * 8 + 8
-	local needsSort = false
-	for i, spot in ipairs(spots) do
+	for i = 1, numSpots do
+		local spot = spots[i]
 		local x, z = spot.x, spot.z
 		if x >= x1 and x <= x2 and z >= z1 and z <= z2 then
 			local y = spGetGroundHeight(x, z)
 			if y ~= spot.y then
 				spot.y = y
-				local previous, nextSpot = spots[i - 1], spots[i + 1]
-				if (previous and previous.y > y) or (nextSpot and nextSpot.y < y) then
-					needsSort = true
-				end
-				if not needsSort then
-					updateSpotInstance(spot)
-				end
+				updateSpotInstance(spot)
 			end
 		end
-	end
-	if needsSort then
-		rebuildSpotInstances()
 	end
 end
 
@@ -531,62 +507,33 @@ function widget:GameFrame(gf)
 	end
 end
 
-local function drawSpots(firstInstance, count, underwater)
-	local shader = spotShader
-	local instanceTable = spotInstanceVBO
-	if count == 0 or not shader or not instanceTable or not instanceTable.VAO then
-		return
-	end
-
-	gl.DepthMask(false)
-	if underwater then
-		gl.DepthTest(GL.LEQUAL)
-		gl.PolygonOffset(-64, -64)
-	else
-		gl.DepthTest(false)
-	end
-
-	shader:Activate()
-	instanceTable.VAO:DrawElements(GL.TRIANGLES, instanceTable.numVertices, 0, count, 0, firstInstance)
-	shader:Deactivate()
-
-	if underwater then
-		gl.PolygonOffset(false)
-		gl.DepthTest(false)
-	end
-end
-
-local drawAfterWater = 0
-
-function widget.DrawWorldPreUnit()
-	drawAfterWater = 0
+function widget:DrawWorld()
+	-- Draw after water so underwater spots are not distorted by the water shader.
 	if numFree == 0 and spGetGameFrame() >= fadedFrame then -- every ring has faded out
 		return
 	end
-	if chobbyInterface or spIsGUIHidden() or (metalViewOnly and spGetMapDrawMode() ~= "metal") then
+	if chobbyInterface then
+		return
+	end
+	if spIsGUIHidden() then
+		return
+	end
+	if metalViewOnly and spGetMapDrawMode() ~= "metal" then
 		return
 	end
 
-	local waterLevel = getWaterLevel()
-	local spot = spots[numUnderwater]
-	while spot and spot.y >= waterLevel do
-		numUnderwater = numUnderwater - 1
-		spot = spots[numUnderwater]
-	end
-	spot = spots[numUnderwater + 1]
-	while spot and spot.y < waterLevel do
-		numUnderwater = numUnderwater + 1
-		spot = spots[numUnderwater + 1]
-	end
-	drawAfterWater = numUnderwater
-	drawSpots(drawAfterWater, numSpots - drawAfterWater, false)
-end
+	gl.DepthTest(GL.LEQUAL)
+	gl.DepthMask(false)
+	gl.PolygonOffset(-64, -64)
 
-function widget:DrawWorld()
-	if drawAfterWater > 0 then
-		-- A late pass keeps the underwater rings clear of water distortion.
-		drawSpots(0, drawAfterWater, true)
-	end
+	gl.Texture(0, "$heightmap")
+	spotShader:Activate()
+	drawInstanceVBO(spotInstanceVBO)
+	spotShader:Deactivate()
+	gl.Texture(0, false)
+
+	gl.PolygonOffset(false)
+	gl.DepthTest(false)
 end
 
 function widget:GetConfigData(data)
