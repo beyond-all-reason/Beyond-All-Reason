@@ -525,6 +525,8 @@ local function deleteTextures()
 	end
 end
 
+local gl4Ready = false
+
 local function initgl4()
 	if not hasMapDepth then
 		goodbye("AllowDeferredMapRendering is off, the coverage is projected through the map depth buffer")
@@ -578,7 +580,16 @@ local function initgl4()
 		end
 		layer.tex, layer.sdfTex = tex, sdfTex
 	end
+	gl4Ready = true
 	return true
+end
+
+-- Defer shader compilation and FBO/texture allocation until a jammer is previewed or present on the map.
+local function ensureGl4()
+	if gl4Ready then
+		return true
+	end
+	return initgl4()
 end
 
 local updateEnemyTracking ---@type fun() -- defined with the enemy jammers below
@@ -1442,6 +1453,17 @@ function widget:DrawWorld()
 	end
 	local showEnemy = enemyViewAllyTeamID and true or false -- tracked while enemy coverage is wanted
 
+	if not gl4Ready then
+		local hasAllied = showAllied and next(jammerUnits) ~= nil
+		local hasEnemy = showEnemy and next(enemyJammers) ~= nil
+		if not (radius or hasAllied or hasEnemy) then
+			return
+		end
+		if not ensureGl4() then
+			return
+		end
+	end
+
 	local now = osClock()
 	local drawFrame = spGetDrawFrame()
 	gl.DepthTest(false)
@@ -1518,7 +1540,7 @@ end
 -- DrawWorld is drawing: the engine renders its minimap texture from Game::Update, before DrawWorld and at its
 -- own refresh rate, so the previous draw frame has to count as current here.
 function widget:DrawInMiniMap()
-	if not settings.minimap or spGetDrawFrame() - minimapFrame > 1 then
+	if not gl4Ready or not settings.minimap or spGetDrawFrame() - minimapFrame > 1 then
 		return
 	end
 	-- the live check keeps the preview on the minimap from outliving its command / selection
@@ -1557,7 +1579,8 @@ function widget:Initialize()
 		widgetHandler:RemoveWidget()
 		return
 	end
-	if not initgl4() then
+	if not hasMapDepth then
+		goodbye("AllowDeferredMapRendering is off, the coverage is projected through the map depth buffer")
 		return
 	end
 	scanAlliedUnits()
@@ -1573,15 +1596,23 @@ end
 
 function widget:Shutdown()
 	WG.jammerPreview = nil
+	if not gl4Ready then
+		return
+	end
 	deleteTextures()
 	for _, shader in ipairs({ discShader, smoothShader }) do
-		shader:Delete()
-	end
-	for _, layer in ipairs(layers) do
-		for _, shader in ipairs({ layer.sheetShader, layer.minimapShader }) do
+		if shader then
 			shader:Delete()
 		end
 	end
+	for _, layer in ipairs(layers) do
+		for _, shader in ipairs({ layer.sheetShader, layer.minimapShader }) do
+			if shader then
+				shader:Delete()
+			end
+		end
+	end
+	gl4Ready = false
 end
 
 -- the ghosts, for the next load of the widget (restoreGhosts)
