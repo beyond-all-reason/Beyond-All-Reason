@@ -1604,6 +1604,9 @@ function gadget:AllowCommand(
 		end
 		if fromInsert then
 			return false
+		if not spAreTeamsAllied(unitTeam, spGetUnitTeam(transporterID)) then
+			return false
+		end
 		end
 		spGiveOrderToUnit(transporterID, CMD.INSERT, { 0, CMD_LOAD_UNIT, 0, unitID }, { "alt" })
 		if not cmdOptions.shift then
