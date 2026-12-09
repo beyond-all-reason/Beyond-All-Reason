@@ -216,6 +216,30 @@ describe("api_mission_camera_areas", function()
 		assert.are.same({ "MissionCameraArea:1:1" }, world.luaRulesMessages)
 	end)
 
+	it("counts a long gap between two checks as half a second of standing still", function()
+		publish({ { x = 1000, z = 1000, radius = 200 } })
+		local gadget = load(world)
+		check(gadget)
+		world.now = world.now + 10
+		gadget:Update()
+		assert.are.same({}, world.luaRulesMessages)
+		check(gadget, 2)
+		assert.are.same({ "MissionCameraArea:1:1" }, world.luaRulesMessages)
+	end)
+
+	it("does not take a camera that moved over a long gap as still", function()
+		publish({ { x = 1000, z = 1000, radius = 200 } })
+		local gadget = load(world)
+		check(gadget, SETTLE_CHECKS - 1)
+		world.camera[1] = 1300
+		world.now = world.now + 10
+		gadget:Update()
+		check(gadget, SETTLE_CHECKS - 2)
+		assert.are.same({}, world.luaRulesMessages)
+		check(gadget)
+		assert.are.same({ "MissionCameraArea:1:1" }, world.luaRulesMessages)
+	end)
+
 	it("sends nothing for a spectator", function()
 		publish({ { x = 1000, z = 1000, radius = 200 } })
 		world.spectating = true

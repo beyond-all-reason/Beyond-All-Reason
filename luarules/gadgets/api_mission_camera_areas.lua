@@ -19,6 +19,8 @@ local CameraAreas = VFS.Include("luarules/mission_api/camera_areas.lua")
 
 -- Real time: the camera moves at the same speed at every game speed.
 local CHECK_SECONDS = 0.25
+-- A longer gap between two checks, such as a stall, counts as this long.
+local MAX_CHECK_SECONDS = 2 * CHECK_SECONDS
 -- Settled: still this long, where still is moving less than this share of its height above the
 -- ground per second, and turning less.
 local SETTLE_SECONDS = 1
@@ -34,7 +36,7 @@ local spDiffTimers = Spring.DiffTimers
 
 local publishedAreas
 local areaPoints = {}
-local isShown = {}
+local isInView = {}
 local lastCheck ---@type integer?
 local lastCamera ---@type [number, number, number, number, number, number]?
 local stillFor = 0
@@ -98,13 +100,13 @@ function gadget:Update()
 	end
 
 	readAreas()
-	local settled = hasCameraSettled(seconds or CHECK_SECONDS)
+	local settled = hasCameraSettled(math.min(seconds or CHECK_SECONDS, MAX_CHECK_SECONDS))
 	for areaIndex, points in ipairs(areaPoints) do
-		local wasShown = isShown[areaIndex] or false
-		local shown = points and (wasShown or settled) and arePointsInView(points) or false
-		if shown ~= wasShown then
-			isShown[areaIndex] = shown
-			Spring.SendLuaRulesMsg(CameraAreas.Message(areaIndex, shown))
+		local wasInView = isInView[areaIndex] or false
+		local inView = points and (wasInView or settled) and arePointsInView(points) or false
+		if inView ~= wasInView then
+			isInView[areaIndex] = inView
+			Spring.SendLuaRulesMsg(CameraAreas.Message(areaIndex, inView))
 		end
 	end
 end
