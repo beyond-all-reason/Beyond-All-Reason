@@ -563,6 +563,8 @@ local function getSet(radiusCells)
 	return set or nil
 end
 
+local gl4Ready = false
+
 local function initgl4()
 	if not hasMapDepth then
 		goodbye("AllowDeferredMapRendering is off, the sheet is projected through the map depth buffer")
@@ -646,7 +648,16 @@ local function initgl4()
 			sets[def.radiusCells] = set
 		end
 	end
+	gl4Ready = true
 	return true
+end
+
+-- Defer shader compilation and FBO/texture/SSBO allocation until the first radar is previewed.
+local function ensureGl4()
+	if gl4Ready then
+		return true
+	end
+	return initgl4()
 end
 
 local function readConfig()
@@ -675,17 +686,24 @@ function widget:Initialize()
 		widgetHandler:RemoveWidget()
 		return
 	end
-	if not initgl4() then
+	if not hasMapDepth then
+		goodbye("AllowDeferredMapRendering is off, the sheet is projected through the map depth buffer")
 		return
 	end
 	readConfig()
 end
 
 function widget:Shutdown()
+	if not gl4Ready then
+		return
+	end
 	deleteTextures()
 	for _, shader in ipairs({ mipShader, coverageShader, smoothShader, sheetShader, minimapShader }) do
-		shader:Delete()
+		if shader then
+			shader:Delete()
+		end
 	end
+	gl4Ready = false
 end
 
 function widget:SelectionChanged(sel)
@@ -1182,6 +1200,9 @@ function widget:DrawWorld()
 	if not def then
 		return
 	end
+	if not gl4Ready and not ensureGl4() then
+		return
+	end
 	local set = sets[def.radiusCells]
 	if not set then
 		return
@@ -1342,7 +1363,7 @@ end
 function widget:DrawInMiniMap()
 	-- the live check keeps the minimap from outliving the preview; the frame gate ensures DrawWorld has
 	-- prepared the coverage of the current radar (the engine refreshes its minimap texture before DrawWorld)
-	if not settings.minimap or spGetDrawFrame() - lastDrawFrame > 1 or not previewedRadarDef() then
+	if not gl4Ready or not settings.minimap or spGetDrawFrame() - lastDrawFrame > 1 or not previewedRadarDef() then
 		return
 	end
 	local set = sets[lastRadius]
