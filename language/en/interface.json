@@ -4662,19 +4662,19 @@
 		},
 		"startmetal": {
 			"name": "Starting Metal",
-			"desc": "Determines amount of metal and metal storage that each player will start with"
+			"desc": "Determines the metal that each player starts with. Quantities above max storage will overflow."
 		},
 		"startmetalstorage": {
 			"name": "Starting Metal Storage",
-			"desc": "Only works if it's higher than Starting metal. Determines amount of metal and metal storage that each player will start with"
+			"desc": "Determines the metal storage that each player starts with, before the storage of their commander and other units"
 		},
 		"startenergy": {
 			"name": "Starting Energy",
-			"desc": "Determines amount of energy and energy storage that each player will start with"
+			"desc": "Determines the energy that each player starts with. Quantities above max storage will overflow."
 		},
 		"startenergystorage": {
 			"name": "Starting Energy Storage",
-			"desc": "Only works if it's higher than Starting energy. Determines amount of energy and energy storage that each player will start with"
+			"desc": "Determines the energy storage that each player starts with, before the storage of their commander and other units"
 		},
 		"bonusstartresourcemultiplier": {
 			"name": "Apply Bonus to Starting Resources",

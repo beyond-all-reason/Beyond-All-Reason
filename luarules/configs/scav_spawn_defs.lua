@@ -9,13 +9,19 @@ local difficulties = {
 }
 
 local difficulty = difficulties[Spring.GetModOptions().scav_difficulty]
+local commanderDef = (UnitDefNames.armcom or UnitDefNames.corcom or UnitDefNames.legcom)
+	or { metalStorage = 500, energyStorage = 500 }
+local startMetal =
+	math.min(Spring.GetModOptions().startmetal, Spring.GetModOptions().startmetalstorage + commanderDef.metalStorage)
+local startEnergy =
+	math.min(Spring.GetModOptions().startenergy, Spring.GetModOptions().startenergystorage + commanderDef.energyStorage)
 local economyScale = 1
 	* Spring.GetModOptions().multiplier_resourceincome
 	* (0.67 + (Spring.GetModOptions().multiplier_metalextraction * 0.33))
 	* (0.67 + (Spring.GetModOptions().multiplier_energyconversion * 0.33))
 	* (0.67 + (Spring.GetModOptions().multiplier_energyproduction * 0.33))
-	* (((((Spring.GetModOptions().startmetal - 1000) / 9000) + 1) * 0.1) + 0.9)
-	* (((((Spring.GetModOptions().startenergy - 1000) / 9000) + 1) * 0.1) + 0.9)
+	* (((((startMetal - 1000) / 9000) + 1) * 0.1) + 0.9)
+	* (((((startEnergy - 1000) / 9000) + 1) * 0.1) + 0.9)
 
 economyScale = math.min(5, (economyScale * 0.33) + 0.67)
 

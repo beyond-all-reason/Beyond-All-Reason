@@ -155,6 +155,10 @@
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
   - Dragon's Constitution health 9600 -> 5600, metal cost 1250 -> 1060
   - Obligator missile damage 255 -> 314
+- [Custom]
+  - Starting resources in excess of starting storage now overflow immediately. Make sure to set up both values correctly.
+- [Fixed]
+  - Starting units keep their storage. Losing them no longer takes a team's storage below zero.
 
 # November
 - [Aircraft] Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
