@@ -85,10 +85,14 @@ end
 
 function gadget:AllowUnitTransfer(unitID, unitDefID, oldTeam, newTeam, capture)
 	pendingUnitCaps[unitID] = nil
-	if capture or newTeam == forcedTeamID or BAR.Utilities.CanTeamReceiveUnits(newTeam, 1) then
+	if capture or BAR.Utilities.CanTeamReceiveUnits(newTeam, 1) then
 		return true
 	end
-	if GG.CanShareUnitCap and GG.CanShareUnitCap(oldTeam, newTeam) then
+	-- With shared unit capacity, its rule decides, also for a forced transfer.
+	if not GG.CanShareUnitCap then
+		return newTeam == forcedTeamID
+	end
+	if GG.CanShareUnitCap(oldTeam, newTeam) then
 		pendingUnitCaps[unitID] = { oldTeam, newTeam }
 		return true
 	end

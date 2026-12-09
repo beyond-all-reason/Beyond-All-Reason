@@ -118,27 +118,29 @@ local function setup(donorCount, donorCap, takerCount, takerCap)
 		},
 	})
 	local veto, linked, throw = false, false, false
-	-- Engine contract: adjust capacity before AllowUnitTransfer, then callbacks around the owner change.
-	env.Spring.TransferUnit = function(id, to, given, adjust)
+	local idle ---@type table
+	-- Call-ins in layer order: Take Manager, then the share limiter, then the gadgets that
+	-- move linked units from UnitGiven.
+	env.Spring.TransferUnit = function(id, to, given)
 		if throw then
 			error("transfer failed")
 		end
 		local from = units[id]
 		attempts[#attempts + 1] = id
-		if adjust then
-			caps[from], caps[to] = (caps[from] - 1) % 4294967296, caps[to] + 1
-		end
-		if not limiter:AllowUnitTransfer(id, 1, from, to, given == false) or veto then
-			if adjust then
-				caps[from], caps[to] = (caps[from] + 1) % 4294967296, caps[to] - 1
-			end
+		local capture = given == false
+		if
+			not idle:AllowUnitTransfer(id, 1, from, to, capture)
+			or not limiter:AllowUnitTransfer(id, 1, from, to, capture)
+			or veto
+		then
 			return false
 		end
-		if linked and id == 1 then
-			env.Spring.TransferUnit(2, to, false)
-		end
 		units[id] = to
+		idle:UnitGiven(id, 1, to, from)
 		limiter:UnitGiven(id, 1, to, from)
+		if linked and id == 1 then
+			env.Spring.TransferUnit(2, to, true)
+		end
 		return true
 	end
 	SpecEnv.include(env, "luarules/gadgets/game_prevent_excessive_share.lua")
@@ -146,9 +148,10 @@ local function setup(donorCount, donorCap, takerCount, takerCap)
 	limiter:Initialize()
 	env.gadget = {}
 	SpecEnv.include(env, "luarules/gadgets/cmd_idle_players.lua")
-	env.gadget:Initialize()
-	env.gadget:RecvLuaMsg(env.validationIdle .. "idleplayers 0", 0)
-	env.gadget:GameFrame(15)
+	idle = env.gadget
+	idle:Initialize()
+	idle:RecvLuaMsg(env.validationIdle .. "idleplayers 0", 0)
+	idle:GameFrame(15)
 	return {
 		caps = caps,
 		units = units,
@@ -195,7 +198,7 @@ describe("take2 capacity accounting", function()
 		assert.same({ [0] = 0, [1] = 4, [2] = 500 }, t.caps)
 	end)
 
-	it("accounts for linked units moved by UnitTaken without transferring them twice", function()
+	it("accounts for linked units moved by UnitGiven without transferring them twice", function()
 		local t = setup(2, 2, 2, 2)
 		t.linked()
 		t.take()

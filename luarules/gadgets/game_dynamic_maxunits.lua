@@ -490,7 +490,6 @@ function gadget:TeamDied(teamID)
 
 	local redistributionAmount = Spring.GetTeamMaxUnits(teamID)
 
-	-- Waiting teams still count as alive, but cannot receive capacity before their first share.
 	-- redistribute to teammates (respecting per-team maxunits limit)
 	local allyID = select(6, Spring.GetTeamInfo(teamID, false))
 	local teams = Spring.GetTeamList(allyID)
@@ -513,7 +512,6 @@ function gadget:TeamDied(teamID)
 				and teams[i] ~= gaiaTeamID
 				and not isScavengerOrRaptor(teams[i])
 				and not select(3, Spring.GetTeamInfo(teams[i], false))
-				and spGetTeamRulesParam(teams[i], "unitCapRestorePending") ~= 1
 			then -- not dead, not gaia, not scav/raptor
 				local targetTeamID = teams[i]
 				local currentMaxUnits = Spring.GetTeamMaxUnits(targetTeamID)
@@ -550,7 +548,6 @@ function gadget:TeamDied(teamID)
 					and teams[i] ~= gaiaTeamID
 					and not isScavengerOrRaptor(teams[i])
 					and not select(3, Spring.GetTeamInfo(teams[i], false))
-					and spGetTeamRulesParam(teams[i], "unitCapRestorePending") ~= 1
 				then -- not dead, not gaia, not scav/raptor
 					local targetTeamID = teams[i]
 					local currentMaxUnits = Spring.GetTeamMaxUnits(targetTeamID)

@@ -1,4 +1,5 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local GadgetOrder = VFS.Include("spec/support/gadget_order.lua")
 
 local function setup()
 	local units = { [10] = 2, [11] = 2, [20] = 1 }
@@ -157,12 +158,6 @@ local function setup()
 			return false
 		end
 		units[id] = to
-		-- Simulate nested UnitGiven transfers before the limiter receives the parent's callback.
-		for _, child in ipairs(linked[id] or {}) do
-			if units[child] ~= to then
-				env.Spring.TransferUnit(child, to, given)
-			end
-		end
 		for _, gadget in ipairs(gadgets) do
 			if gadget.UnitGiven then
 				gadget:UnitGiven(id, unitDefID, to, from)
@@ -170,12 +165,27 @@ local function setup()
 		end
 		return true
 	end
+	-- Stands in for the carrier and attached-turret gadgets, which move their linked units
+	-- from UnitGiven, in a layer after the share limiter.
+	gadgets[1] = {
+		GetInfo = function()
+			return { name = "Linked Units", layer = 12 }
+		end,
+		UnitGiven = function(_, id, _, to, from)
+			for _, child in ipairs(linked[id] or {}) do
+				if units[child] == from then
+					env.Spring.TransferUnit(child, to, true)
+				end
+			end
+		end,
+	}
 	local function loadGadget(path)
 		env.gadget = {}
 		SpecEnv.include(env, path)
 		local gadget = env.gadget
 		gadget:Initialize()
 		gadgets[#gadgets + 1] = gadget
+		GadgetOrder.sort(gadgets)
 		return gadget
 	end
 	local limiter = loadGadget("luarules/gadgets/game_prevent_excessive_share.lua")
@@ -205,11 +215,12 @@ local function setup()
 		idle = idle,
 		reload = function()
 			idle:Shutdown()
-			env.gadget = {}
-			SpecEnv.include(env, "luarules/gadgets/cmd_idle_players.lua")
-			idle = env.gadget
-			gadgets[2] = idle
-			idle:Initialize()
+			for i = #gadgets, 1, -1 do
+				if gadgets[i] == idle then
+					table.remove(gadgets, i)
+				end
+			end
+			idle = loadGadget("luarules/gadgets/cmd_idle_players.lua")
 			refresh()
 		end,
 		dynamic = dynamic,
@@ -248,6 +259,17 @@ describe("Giving back taken units", function()
 		t.command("giveback", 2)
 		assert.equal(2, t.units[10])
 		assert.equal(2, t.units[11])
+	end)
+
+	it("refuses a take that the donor's capacity cannot cover", function()
+		local t = setup()
+		-- A full taker, and a donor holding no capacity for its own units.
+		t.caps[1], t.caps[2] = 1, 0
+		t.command("take2", 2)
+		assert.equal(2, t.units[10])
+		assert.equal(2, t.units[11])
+		assert.equal(1, t.caps[1])
+		assert.equal(0, t.caps[2])
 	end)
 
 	it("returns only surviving taken units, keeping newly built units and all resources", function()

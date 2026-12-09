@@ -1024,7 +1024,7 @@ local function CreateSandboxedSystem()
 			if type(command) == "string" and (isPrivilegedCommand(command) or isHiddenStateCommand(command)) then
 				warnOnce(SANDBOXED_ERROR_USER_WIDGETS .. ": " .. command)
 			else
-				allowed[#allowed + 1] = redirectTakeCommand(command, inMultiplayer)
+				allowed[#allowed + 1] = redirectTakeCommand(command, inMultiplayer, inMultiplayer)
 			end
 		end
 		if allowed[1] ~= nil then

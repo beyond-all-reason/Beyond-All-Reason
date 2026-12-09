@@ -1,8 +1,12 @@
+-- The engine's /take, and /giveback, as the Take Manager's chat actions.
+-- Shared by typed chat commands and by commands sent from user widgets.
+
 ---@param command any
----@param multiplayer boolean
+---@param redirectTake boolean
+---@param redirectGiveBack boolean
 ---@return any
-return function(command, multiplayer)
-	if not multiplayer or type(command) ~= "string" then
+return function(command, redirectTake, redirectGiveBack)
+	if type(command) ~= "string" then
 		return command
 	end
 
@@ -11,10 +15,11 @@ return function(command, multiplayer)
 	if not prefix then
 		prefix, action, args = command:match("^(%s*)(%S+)(.*)$")
 	end
-	if action and action:lower() == "take" then
+	action = action and action:lower()
+	if redirectTake and action == "take" then
 		return prefix .. "luarules take2" .. args
 	end
-	if action and action:lower() == "giveback" then
+	if redirectGiveBack and action == "giveback" then
 		return prefix .. "luarules giveback" .. args
 	end
 	return command

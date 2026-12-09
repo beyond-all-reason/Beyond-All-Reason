@@ -89,11 +89,12 @@ local function setup()
 		end
 		teams[1].count = teams[1].count - 1
 		teams[2].count = teams[2].count + 1
-		if env.gadget.UnitGiven then
-			env.gadget:UnitGiven(id, 1, 2, 1)
-		end
+		-- Layer order, as for AllowUnitTransfer: Dynamic Maxunits, then the share limiter.
 		if dynamic.UnitGiven then
 			dynamic:UnitGiven(id, 1, 2, 1)
+		end
+		if env.gadget.UnitGiven then
+			env.gadget:UnitGiven(id, 1, 2, 1)
 		end
 		return true
 	end
@@ -251,28 +252,18 @@ describe("Team death capacity after a take", function()
 			return teams, give, env, dynamic
 		end
 
-		it("gates pending recipients during " .. scenario, function()
+		it("gives a taken team its portion before the first share during " .. scenario, function()
 			local teams, _, env, dynamic = deathSetup()
 			dynamic:TeamDied(3)
-			assert.equal(0, teams[2].cap)
-			assert.equal(1, env.Spring.GetTeamRulesParam(2, "unitCapRestorePending"))
-			assert.equal(2, teams[1].cap) -- eligible recipients retain the existing allocation
-			assert.equal(2, teams[3].cap)
-		end)
-
-		it("allows recipients after a successful share during " .. scenario, function()
-			local teams, give, env, dynamic = deathSetup()
-			teams[1].cap, teams[1].count = 1, 1
-			assert.is_true(give(10))
-			assert.equal(0, env.Spring.GetTeamRulesParam(2, "unitCapRestorePending"))
-			dynamic:TeamDied(3)
+			-- A dead team's capacity is taken from no player, so none of it is held back.
 			assert.equal(2, teams[2].cap)
 			assert.equal(2, teams[1].cap)
-			assert.equal(1, teams[3].cap)
+			assert.equal(0, teams[3].cap)
+			assert.equal(1, env.Spring.GetTeamRulesParam(2, "unitCapRestorePending"))
 		end)
 	end
 
-	it("does not treat pending allies as dead and donate their capacity to enemies", function()
+	it("leaves a dead team's capacity with its taken ally rather than the enemy", function()
 		local teams, _, env, dynamic = setup()
 		teams[1].count, teams[1].dead = 0, true
 		teams[3] = { cap = 0, count = 0, ally = 2 }
@@ -281,8 +272,8 @@ describe("Team death capacity after a take", function()
 		end
 		env.Spring.SetTeamRulesParam(2, "unitCapRestorePending", 1)
 		dynamic:TeamDied(1)
-		assert.equal(0, teams[2].cap)
+		assert.equal(2, teams[2].cap)
 		assert.equal(0, teams[3].cap)
-		assert.equal(4, teams[1].cap)
+		assert.equal(2, teams[1].cap)
 	end)
 end)

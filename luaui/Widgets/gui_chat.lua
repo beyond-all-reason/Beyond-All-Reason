@@ -43,6 +43,7 @@ local utf8 = require("common/luaUtilities/utf8")
 
 local L_DEPRECATED = LOG.DEPRECATED
 local isDevSingle = (BAR.Utilities.IsDevMode() and BAR.Utilities.Gametype.IsSinglePlayer())
+local redirectTakeCommand = require("luaui/Include/take_command")
 
 -- Configuration consolidated into table to reduce local variable count
 local vsx, vsy = gl.GetViewSizes()
@@ -3830,13 +3831,9 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 						local command = ssub(inputText, 2)
 						if command == "lr" then
 							command = "luaui reload"
-						elseif command:lower():find("^take%f[%W]") then
-							command = "luarules take2" .. ssub(command, 5)
-						elseif
-							command:lower():find("^giveback%f[%W]") and not BAR.Utilities.Gametype.IsSinglePlayer()
-						then
-							command = "luarules giveback" .. ssub(command, 9)
 						else
+							-- take2 also serves singleplayer; giveback exists only in multiplayer
+							command = redirectTakeCommand(command, true, not BAR.Utilities.Gametype.IsSinglePlayer())
 							local configKey, commandSuffix = command:match("^[sS][eE][tT]%s+(%S+)(.*)$")
 							if configKey then
 								for _, configParam in ipairs(autocompleteGivecatFilters.configParams) do
