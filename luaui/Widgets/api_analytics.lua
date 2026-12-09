@@ -17,17 +17,20 @@ local spGetMyPlayerID = Spring.GetLocalPlayerID
 local spGetGameFrame = Spring.GetGameFrame
 local spLog = Spring.Log
 local spSendLuaUIMsg = Spring.SendLuaUIMsg
+local spGetGameRulesParam = Spring.GetGameRulesParam
 
 local pendingAnalytics = {}
 
 local function analyticsCoroutine(eventType, eventData)
 	local myPlayerName = spGetPlayerInfo(spGetMyPlayerID())
 	local frameNumber = spGetGameFrame()
+	local gameID = spGetGameRulesParam("GameID")
 	local jsondict = {}
 	-- Add static fields
 	jsondict.eventtype = eventType
 	jsondict.username = myPlayerName
 	jsondict.frame = frameNumber
+	jsondict.gameID = gameID
 
 	-- Add eventData incrementally
 	if type(eventData) == "table" then

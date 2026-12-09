@@ -31,15 +31,12 @@ local totalOffence = 0
 local offenceBuckets = {}
 local currentTime = 0 -- accumulated real time in seconds
 
-local function emitCmdLimiterAnalytics(eventType, offences, cmdCount)
+local function emitCmdLimiterAnalytics(eventType, offences)
 	if not Script.LuaUI("SendAnalyticsEvent") then
 		return
 	end
 	Script.LuaUI.SendAnalyticsEvent(eventType, {
-		time = Spring.GetGameFrame(),
-		gameID = Game.gameID or Spring.GetGameRulesParam("GameID"),
 		offences = offences,
-		cmdCount = cmdCount,
 	})
 end
 
@@ -66,14 +63,14 @@ function gadget:CommandNotify(cmdID, cmdParams, cmdOpts)
 						Spring.Echo(
 							"\255\255\040\040YOU QUEUED TOO MUCH BUILDINGS TOO MANY TIMES, YOU HAVE BEEN FORCE RESIGNED!"
 						)
-						emitCmdLimiterAnalytics("cmd_limiter_resigned", totalOffence, totalCmdCount)
+						emitCmdLimiterAnalytics("cmd_limiter_resigned", totalOffence)
 						Spring.SendCommands("spectator")
 					elseif totalOffence >= startWarningOffences then
 						--Spring.I18N('ui.cmdlimiter.forceresignwarning')
 						Spring.Echo(
 							"\255\255\085\085YOU HAVE QUEUED TOO MUCH BUILDINGS IN A SHORT PERIOD, KEEP DOING THIS AND YOU WILL GET AUTO RESIGNED!"
 						)
-						emitCmdLimiterAnalytics("cmd_limiter_warned", totalOffence, totalCmdCount)
+						emitCmdLimiterAnalytics("cmd_limiter_warned", totalOffence)
 					end
 				end
 				totalCmdCount = totalCmdCount - mathFloor(maxCommands / 2) -- remove some so user can instantly queue something next without instantly being warned again
