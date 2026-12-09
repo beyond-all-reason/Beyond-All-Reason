@@ -227,13 +227,25 @@ local function isTransportingUnit(transportID, unitID)
 	end
 end
 
+local function isGuardingFactory(transportID, factoryID)
+	for i = 1, spGetUnitCommandCount(transportID), 1 do
+		local cmdID, _, _, targetID = spGetUnitCurrentCommand(transportID, i)
+		if cmdID == CMD.GUARD and targetID == factoryID then
+			return true
+		end
+	end
+	return false
+end
+
 local function handleTransport(transportID, target)
 	-- Check if transport has loaded unit
 	if not IsUnitAlive(target) then
 		-- unit has been blown up, reset to idle
 		transportState[transportID] = transport_states.idle
 		activeTransportToUnit[transportID] = nil
-		Spring.GiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], CMD.OPT_SHIFT) -- go back to base
+		if not isGuardingFactory(transportID, transportToFactory[transportID]) then
+			Spring.GiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], CMD.OPT_SHIFT) -- go back to base
+		end
 		return
 	else
 		-- Order the built unit to stop if it's out of the factory
