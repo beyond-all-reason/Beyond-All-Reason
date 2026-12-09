@@ -9,13 +9,12 @@ local actions = MissionSpecEnv.include(env, "luarules/mission_api/actions/game/c
 local makeCeasefire, breakCeasefire = actions[1], actions[2]
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
-local CMD = env.CMD
+local CMD = env.CMD ---@type table
 
 describe("mission_api.actions.ceasefire", function()
-	local mission
-	local alliances
-	---@type table<integer, table[]>
-	local commandsByUnit
+	local mission ---@type table
+	local alliances ---@type table[]
+	local commandsByUnit ---@type table<integer, table[]>
 
 	before_each(function()
 		mission = MissionApiBuilder.new():Install()

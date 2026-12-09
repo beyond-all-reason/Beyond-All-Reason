@@ -358,7 +358,7 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 end)
 
 describe("mission_api trigger gadget kill statistic", function()
-	local env
+	local env ---@type table
 
 	before_each(function()
 		installMissionApi(nil)

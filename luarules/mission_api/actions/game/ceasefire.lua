@@ -10,7 +10,7 @@ local function removeAttackOrders(allyTeamID, otherAllyTeamID)
 	local unitOrders = {}
 	for _, teamID in ipairs(Spring.GetTeamList(allyTeamID)) do
 		for _, unitID in ipairs(Spring.GetTeamUnits(teamID)) do
-			local tags
+			local tags ---@type integer[]?
 			for _, command in ipairs(Spring.GetUnitCommands(unitID, -1)) do
 				local params = command.params
 				if
