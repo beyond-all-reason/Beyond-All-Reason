@@ -67,7 +67,7 @@ local empReworkWeaponTweaks = empRework.WeaponTweaks
 
 local scavWeaponDefPost = require("gamedata/scavengers/weapondef_post").scavWeaponDefPost
 local tractorBeamEnabled = modOptions.beta_tractorbeam == true
-local _tractorbeamDefs = tractorBeamEnabled and VFS.Include("tractor_beams_temp_defs/transporter_defs_vanilla.lua")
+local _tractorbeamDefs = tractorBeamEnabled and VFS.Include("unitbasedefs/tractor_beam_defs.lua")
 	or {}
 local transporterDefs = _tractorbeamDefs.transporters
 local transporterDefaults = _tractorbeamDefs.transporterDefaults

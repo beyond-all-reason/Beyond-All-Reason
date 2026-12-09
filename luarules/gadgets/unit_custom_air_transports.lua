@@ -26,7 +26,7 @@ if not TransportAPI then
 	return false
 end
 
-local tractorbeamDefs = VFS.Include("tractor_beams_temp_defs/transporter_defs_vanilla.lua")
+local tractorbeamDefs = VFS.Include("unitbasedefs/tractor_beam_defs.lua")
 
 -- TRANSPORTAPI LOCALS
 local GetPassengerSize = TransportAPI.GetPassengerSize
