@@ -219,8 +219,22 @@
 			"maximize": "Maximize\nALT+CLICK-DRAG to Move",
 			"worldminimize": "ALT+CLICK to Minimize PiP\nALT+CLICK-DRAG to Move PiP\nALT+SCROLL to zoom",
 			"worldmaximize": "ALT+CLICK Maximize PiP\nALT+CLICK-DRAG to Move PiP\nALT+SCROLL to zoom",
-			"help": "Zoom with ALT+scroll (configurable in Settings)\nMiddle-click to move the game camera\nMiddle-click (or ALT+leftmouse) drag to pan the camera",
-			"help_leftclick": "\nLeft-click moves the game camera when fully zoomed out\nZoom in to select units and give commands (or disable 'left click moves camera' in Settings)",
+			"controls": {
+				"title": "Controls",
+				"zoom": "Zoom",
+				"moveCamera": "Move the game camera there",
+				"moveCameraZoomedOut": "The same, while fully zoomed out",
+				"pan": "Pan the view",
+				"zoomNote": "Settings: 'require ALT to zoom' sets the zoom key.",
+				"leftClickNote": "Zoom in to select units and give orders,\nor switch off 'left click moves camera' in Settings.",
+				"keys": {
+					"scroll": "Scroll",
+					"altScroll": "Alt + Scroll",
+					"middleClick": "Middle-click",
+					"leftClick": "Left-click",
+					"middleDrag": "Middle-drag\nAlt + Left-drag"
+				}
+			},
 			"minimap_minimize": "Minimize minimap",
 			"minimap_maximize": "Maximize minimap",
 			"history": "Show the rewind timeline",
