@@ -202,7 +202,7 @@ local dropPlaced = false -- disarm after a single drop
 local rearmDrop = false -- re-arm after a click on a blocked building spot
 local lineReserve ---@type UnloadRect[]? pads already handed out along the line custom formations is giving
 local areaDrag ---@type { cx: number, cz: number }? where an area unload drag started
-local testCache, testCacheFrame = {}, -math.huge ---@type table<number, boolean>, number
+local testCache, testCacheFrame = {}, -math.huge ---@type table<number, table<number, table<number, boolean>>>, number
 local lastQueueScan = -math.huge
 
 local function selectedTransports()
@@ -325,13 +325,24 @@ local function spotFree(defID, x, y, z, facing)
 	if frame - testCacheFrame >= REPLAN_FRAMES then
 		testCache, testCacheFrame = {}, frame
 	end
-	local key = ((defID * 4 + facing) * 65536 + mathFloor(x)) * 65536 + mathFloor(z)
-	local free = testCache[key]
+	-- one table level per part of the key: a packed number would not fit a float
+	local defKey, cellX, cellZ = defID * 4 + facing, mathFloor(x), mathFloor(z)
+	local byX = testCache[defKey]
+	if not byX then
+		byX = {}
+		testCache[defKey] = byX
+	end
+	local byZ = byX[cellX]
+	if not byZ then
+		byZ = {}
+		byX[cellX] = byZ
+	end
+	local free = byZ[cellZ]
 	if free == nil then
 		local status, featureID = spTestBuildOrder(defID, x, y, z, facing)
 		local hx, hz = footprintHalf(defID, facing)
 		free = (status == FREE or status == MOBILE) and not featureID and not nearFactory(x, z, hx, hz)
-		testCache[key] = free
+		byZ[cellZ] = free
 	end
 	return free
 end
