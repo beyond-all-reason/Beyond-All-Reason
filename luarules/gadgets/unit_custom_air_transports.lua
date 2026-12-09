@@ -218,6 +218,14 @@ local function inUnloadRange(transporterPosX, transporterPosY, transporterPosZ, 
 	return dist2D(transporterPosX, transporterPosZ, goalX, goalZ) <= UNLOAD_RADIUS and dY >= 0
 end
 
+---@param unitID number
+---@param targetID number
+---@return boolean allied
+local function alliedUnits(unitID, targetID)
+	local unitTeam = spGetUnitTeam(unitID)
+	local targetTeam = spGetUnitTeam(targetID)
+	return spAreTeamsAllied(unitTeam, targetTeam)
+end
 
 ---@param cx number
 ---@param cz number
@@ -1124,6 +1132,9 @@ function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdO
 	if cmdID == CMD.LOAD_ONTO then
 		if fromInsert then
 			spEcho("Warning: CMD_LOAD_ONTO is deprecated and will be removed in a future update; this command will be ignored")
+			return false
+		end
+		if not alliedUnits(unitID, cmdParams[1]) then
 			return false
 		end
 		spEcho("Warning: CMD_LOAD_ONTO is deprecated and will be removed in a future update; use CMD.INSERT + CMD_LOAD_UNIT instead")
