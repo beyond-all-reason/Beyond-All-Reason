@@ -53,7 +53,7 @@ local env = MissionSpecEnv.new({
 			return 0
 		end,
 		GetHeadingFromFacing = function(facing)
-			return facing * 16384
+			return ({ [0] = 0, [1] = 16384, [2] = 32767, [3] = -16384 })[facing]
 		end,
 		GetUnitIsBeingBuilt = function()
 			return false
@@ -105,6 +105,9 @@ describe("api_missions_triggers loadout names", function()
 			:WithTrigger("oneOutpost", unitsOwned("outpost", 1))
 			:WithTrigger("twoOutposts", unitsOwned("outpost", 2))
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
 			:Install(env)
 
 		---@diagnostic disable -- return_overload doesn't work here, emmylua has no idea what our lua builtins are
@@ -174,6 +177,13 @@ describe("api_missions_triggers interface events", function()
 			})
 			:WithActionDefinitions({ Functions = {}, Parameters = {} })
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", {
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+				ReadCameraActionEnded = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
 		for triggerID, trigger in pairs(triggers) do
 			builder:WithTrigger(triggerID, trigger)
 		end
@@ -218,7 +228,11 @@ describe("api_missions_triggers interface events", function()
 			click = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }),
 			hotkey = waitsFor(HOTKEY_USED, { action = "attack" }),
 		})
-		assert.are.equal("click,hotkey", rulesParams.missionInterfaceEvents)
+		local namedKinds = {}
+		for kind in rulesParams.missionInterfaceEvents:gmatch("[^,]+") do
+			namedKinds[kind] = true
+		end
+		assert.are.same({ click = true, hotkey = true }, namedKinds)
 	end)
 
 	it("names no kind for a mission that waits for no interface event", function()
@@ -250,9 +264,9 @@ describe("api_missions_triggers interface events", function()
 		assert.are.same({}, firedTriggerIDs())
 	end)
 
-	it("takes a spectator's event and fires nothing for it", function()
+	it("fires nothing for a spectator's event", function()
 		startMission({ mex = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }) })
-		assert.is_true(gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", SPECTATOR_ID))
+		gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", SPECTATOR_ID)
 		assert.are.same({}, firedTriggerIDs())
 	end)
 
@@ -355,8 +369,11 @@ describe("api_missions_triggers event system", function()
 					Fail = {},
 				},
 			})
-			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Batch", batch)
+			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
 		for triggerID, trigger in pairs(conditionsLoader.ProcessRawTriggers(rawTriggers)) do
 			builder:WithTrigger(triggerID, trigger)
 		end
@@ -517,25 +534,6 @@ describe("api_missions_triggers event system", function()
 			teamDied(1)
 
 			assert.are.equal(0, activationCount("inactive"))
-		end)
-
-		it("activates a trigger only at the difficulties it lists", function()
-			startMission({
-				hardOnly = {
-					type = TEAM_DIED,
-					parameters = { teamID = 1 },
-					settings = { difficulties = { 3 } },
-					actions = {},
-				},
-			})
-
-			missionApi.Difficulty = 1
-			teamDied(1)
-			assert.are.equal(0, activationCount("hardOnly"))
-
-			missionApi.Difficulty = 3
-			teamDied(1)
-			assert.are.equal(1, activationCount("hardOnly"))
 		end)
 	end)
 

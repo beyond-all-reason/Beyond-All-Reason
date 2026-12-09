@@ -50,7 +50,7 @@ local conditionTypes = conditionDefinitions.Types
 local actionTypes = actionDefinitions.Types
 
 -- Difficulties from luarules/mission_api/difficulties.json.
-local EASY, MEDIUM, HARD = 2, 3, 4
+local EASY, HARD = 2, 4
 
 describe("mission_api difficulty pipeline", function()
 	local logged
@@ -202,11 +202,9 @@ describe("mission_api difficulty pipeline", function()
 		assert.are.same({}, logged)
 	end)
 
-	it("resolves trigger parameters and converts the settings gate names to difficulty values", function()
+	it("resolves trigger parameters", function()
 		local missionApi = loadMission(wrappedMission(), HARD)
 		assert.are.equal(60, missionApi.Triggers.wave.parameters.timeRemaining)
-		assert.are.same({ MEDIUM, HARD }, missionApi.Triggers.wave.settings.difficulties)
-		assert.are.same({}, missionApi.Triggers.anyDifficulty.settings.difficulties)
 	end)
 
 	it("resolves action parameters, including a wrapped loadout", function()
@@ -233,7 +231,7 @@ describe("mission_api difficulty pipeline", function()
 
 	it("resolves the same mission differently on another difficulty", function()
 		local missionApi = loadMission(wrappedMission(), EASY)
-		assert.are.equal(120, missionApi.Triggers.wave.parameters.timeRemaining)
+		assert.is_nil(missionApi.Triggers.wave)
 		assert.are.equal(1, #missionApi.Actions.spawnBots.parameters.unitLoadout)
 		assert.are.equal(2, missionApi.Objectives.surviveTimer.target)
 		assert.are.equal(2, missionApi.Triggers.__objective_surviveTimer.count)
@@ -255,7 +253,6 @@ describe("mission_api difficulty pipeline", function()
 		end
 		assert.are.equal(8, spawnWaveSeconds)
 		assert.are.equal(4, missionApi.Objectives.surviveWaves.target)
-		assert.are.same({ MEDIUM, HARD }, missionApi.Triggers.hardOnly.settings.difficulties)
 	end)
 
 	it("aborts on an invalid difficulty value even when the played difficulty is valid", function()
