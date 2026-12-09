@@ -35,6 +35,7 @@ local statistics ---@type table
 local countdowns
 local squads, aiRegions, aiSignals ---@type table, table, table
 local cameraAreas ---@type table
+local cameraAreasIntervalFrames ---@type integer
 local unknownAISignals = {}
 local detectionLevels
 local seismicContacts ---@type table
@@ -404,7 +405,7 @@ function gadget:GameFrame(frameNumber)
 
 	dispatchConditionCallin("GameFrame", frameNumber)
 
-	if frameNumber % cameraAreas.UpdateIntervalFrames == 0 then
+	if frameNumber % cameraAreasIntervalFrames == 0 then
 		cameraAreas.Update()
 	end
 
@@ -793,6 +794,7 @@ function gadget:Initialize()
 	squads = GG["MissionAPI"].Modules.Squads
 	aiRegions = GG["MissionAPI"].Modules.AiRegions
 	cameraAreas = GG["MissionAPI"].Modules.CameraAreas
+	cameraAreasIntervalFrames = cameraAreas.UpdateIntervalFrames
 	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
 
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")

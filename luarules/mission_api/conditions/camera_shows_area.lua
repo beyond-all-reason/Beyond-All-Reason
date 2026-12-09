@@ -1,5 +1,6 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
+local CameraAreas = GG['MissionAPI'].Modules.CameraAreas
 
 -- Any playing player's camera has the whole area in view and has stopped moving. A camera action
 -- that holds on the area counts too, so gate the trigger while one plays. A repeating trigger fires
@@ -12,10 +13,9 @@ return {
 	},
 	callins = {
 		GameFrame = function(trigger, triggerID, context)
-			local cameraAreas = GG['MissionAPI'].Modules.CameraAreas
 			-- Once per time in view, also when the trigger opens while the area is in view.
-			if cameraAreas.IsViewPending(triggerID) and context.IsTriggerValid(trigger) then
-				cameraAreas.SetViewFired(triggerID)
+			if CameraAreas.IsViewPending(triggerID) and context.IsTriggerValid(trigger) then
+				CameraAreas.SetViewFired(triggerID)
 				context.ActivateTrigger(trigger)
 			end
 		end,

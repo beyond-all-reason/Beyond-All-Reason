@@ -152,7 +152,6 @@ return {
 	UpdateIntervalFrames = math.floor(0.5 * Game.gameSpeed),
 
 	Message = message,
-	Read = read,
 	GetAreaPoints = getAreaPoints,
 
 	Watch = watch,

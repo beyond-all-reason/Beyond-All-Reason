@@ -301,12 +301,11 @@ describe("api_missions_triggers camera areas", function()
 	end
 
 	local function startMission(triggers)
-		-- The condition file reads GG['MissionAPI'].Modules at load time.
-		MissionApiBuilder.new():Install(env)
-		local cameraShowsArea = MissionSpecEnv.include(env, "luarules/mission_api/conditions/camera_shows_area.lua")
-
 		-- Included anew, so no mission sees the views of the one before.
 		local cameraAreas = MissionSpecEnv.include(env, "luarules/mission_api/camera_areas.lua")
+		-- The condition file reads GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():WithModule("CameraAreas", cameraAreas):Install(env)
+		local cameraShowsArea = MissionSpecEnv.include(env, "luarules/mission_api/conditions/camera_shows_area.lua")
 
 		local builder = MissionApiBuilder.new()
 			:WithConditionDefinitions({

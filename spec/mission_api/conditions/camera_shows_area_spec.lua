@@ -5,6 +5,18 @@ local ConditionContextBuilder = VFS.Include("spec/builders/condition_context_bui
 -- The trigger file reads GG['MissionAPI'].Modules.ParameterTypes at load time.
 MissionApiBuilder.new():Install()
 
+-- The area's view as the camera areas module keeps it for the one trigger here.
+local view ---@type { since: integer? }
+local firedFor ---@type integer?
+GG["MissionAPI"].Modules.CameraAreas = {
+	IsViewPending = function()
+		return view.since ~= nil and firedFor ~= view.since
+	end,
+	SetViewFired = function()
+		firedFor = view.since
+	end,
+}
+
 local cameraShowsArea = VFS.Include("luarules/mission_api/conditions/camera_shows_area.lua")
 local onGameFrame = cameraShowsArea.callins.GameFrame
 local summarizeSchema = require("mission_api.schema_spec_helper")
@@ -13,8 +25,6 @@ describe("mission_api.conditions.camera_shows_area", function()
 	local triggerID = "t"
 	local area = { x = 1000, z = 1000, radius = 200 }
 	local context ---@type table
-	local firedFor ---@type integer?
-	local view ---@type { since: integer? }
 
 	local function trigger(settings)
 		return TriggerBuilder.new():WithParameters({ area = area }):WithSettings(settings):Build()
@@ -29,14 +39,6 @@ describe("mission_api.conditions.camera_shows_area", function()
 	before_each(function()
 		context = ConditionContextBuilder.new():Build()
 		view, firedFor = {}, nil
-		GG["MissionAPI"].Modules.CameraAreas = {
-			IsViewPending = function()
-				return view.since ~= nil and firedFor ~= view.since
-			end,
-			SetViewFired = function()
-				firedFor = view.since
-			end,
-		}
 	end)
 
 	it("declares its type and parameters", function()
