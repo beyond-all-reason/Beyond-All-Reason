@@ -31,10 +31,10 @@ local mathHuge = math.huge
 local mathDistance2dSquared = math.distance2dSquared
 local mathPiHalf = math.pi / 2
 
--- Squared distances from the spot center within which a right-click starts a quick build. They are fixed, so
--- the same click is a build or a move on every map. Holding the button reaches the rest of a larger spot.
+-- Squared distance from the geo spot center within which a right-click starts a quick build; the mex distance is
+-- spotBuilder.QuickMexRadiusSquared. Both are fixed, so the same click is a build or a move on every map. Holding
+-- the button reaches the rest of a larger spot.
 local geoPlacementRadius = 5000
-local mexPlacementRadius = 2000
 
 ---@type table<UnitID, ResourceSpotConstructor?>
 local mexConstructors = {}
@@ -404,7 +404,7 @@ local function updatePreview(mx, my)
 		end
 
 		-- Figure out if mex or geo is in range
-		if mexDist < mathHuge and mexDist < geoDist and mexDist < mexPlacementRadius then
+		if mexDist < mathHuge and mexDist < geoDist and mexDist < spotBuilder.QuickMexRadiusSquared then
 			selectedMex = bestMex
 			extractor = bestMex
 			selectedSpot = nearestMex
