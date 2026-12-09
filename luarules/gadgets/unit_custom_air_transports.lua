@@ -1015,30 +1015,31 @@ function gadget:CommandFallback(transporterID, transporterDefID, transporterTeam
 			local cx, cy, cz, radius = cmdParams[1], cmdParams[2], cmdParams[3], cmdParams[4]
 			-- coroutine params on start
 			local co = coroutine.create(function()
-				while true do
-					coroutine.yield()
-					coroutine.lastKnownParams = { cx, cy, cz, radius }
-					local posX, posY, posZ = spGetUnitPosition(transporterID)
-					local disttoArea = dist2D(posX, posZ, cx, cz)
-					while (disttoArea > 2*radius) and (spGetGameFrame()%15 ~= transporterID%15) do -- throttle
-						coroutine.yield()
-						posX, posY, posZ = spGetUnitPosition(transporterID)
-						disttoArea = dist2D(posX, posZ, cx, cz)
-					end
-					local Q = spGetUnitCommands(transporterID, 1)
-					local cmd = Q and Q[1]
-					if not (cmd and cmd.id == CMD_AREA_LOAD) then
-						RemoveAreaLoadCoroutine(transporterID)
-						releaseAllClaims(transporterID)
-						break
-					-- handle changes in area without respawning a new coroutine
-					elseif coroutine.lastKnownParams[1] ~= cmd.params[1] or coroutine.lastKnownParams[2] ~= cmd.params[2] or coroutine.lastKnownParams[3] ~= cmd.params[3] or coroutine.lastKnownParams[4] ~= cmd.params[4] then
-						releaseAllClaims(transporterID)
-						coroutine.lastKnownParams = cmd.params
-						cx, cy, cz, radius = cmd.params[1], cmd.params[2], cmd.params[3], cmd.params[4]
-					end
-					ExecuteAreaLoad(transporterID, transporterDefID, transporterTeamID, cx, cy, cz, radius)					
-				end
+			    while true do
+			        coroutine.yield()
+			        local posX, posY, posZ = spGetUnitPosition(transporterID)
+			        local disttoArea = dist2D(posX, posZ, cx, cz)
+			        while (disttoArea > 2*radius) and (spGetGameFrame()%15 ~= transporterID%15) do -- throttle
+			            coroutine.yield()
+			            posX, posY, posZ = spGetUnitPosition(transporterID)
+			            disttoArea = dist2D(posX, posZ, cx, cz)
+			        end
+			        local Q = spGetUnitCommands(transporterID, 1)
+			        local cmd = Q and Q[1]
+			        if not (cmd and cmd.id == CMD_AREA_LOAD) then
+			            RemoveAreaLoadCoroutine(transporterID)
+			            releaseAllClaims(transporterID)
+			            break
+			        else
+			            local p = cmd.params
+			            if p[1] ~= cx or p[2] ~= cy or p[3] ~= cz or p[4] ~= radius then
+			                -- area changed: drop old claims and track the new area
+			                releaseAllClaims(transporterID)
+			                cx, cy, cz, radius = p[1], p[2], p[3], p[4]
+			            end
+			        end
+			        ExecuteAreaLoad(transporterID, transporterDefID, transporterTeamID, cx, cy, cz, radius)
+			    end
 			end)
 			if transporterCoroutines[transporterID] then
 				RemoveSuccessiveCoroutine(transporterID)
