@@ -540,8 +540,8 @@ end
 
 -- claims readable by allies: the load preview draws which transport picks which unit
 local ALLIED_READ = { allied = true }
-local function publishClaim(passengerID, transporterID)
-	if spValidUnitID(passengerID) then
+local function publishClaim(passengerID, transporterID, transporterAllyTeam)
+	if spValidUnitID(passengerID) and spGetUnitAllyTeam(passengerID) == transporterAllyTeam then
 		spSetUnitRulesParam(passengerID, "transportClaimedBy", transporterID or 0, ALLIED_READ)
 	end
 end
@@ -586,7 +586,7 @@ local function releasePassenger(passengerID, transporterAllyTeam)
 	else
 		queuedSeats[transporterID] = 0
 	end
-	publishClaim(passengerID, nil)
+	publishClaim(passengerID, nil, transporterAllyTeam)
 	publishClaimedSeats(transporterID)
 end
 
@@ -611,7 +611,7 @@ local function claimPassenger(transporterID, passengerID, passengerSize, manualC
 		total = total + (GetPassengerSize(transporterClaims[transporterID][i]) or 0)
 	end
 	queuedSeats[transporterID] = total
-	publishClaim(passengerID, transporterID)
+	publishClaim(passengerID, transporterID, transporterAllyTeam)
 	publishClaimedSeats(transporterID)
 	return true
 end
@@ -627,7 +627,7 @@ local function releaseAllClaims(transporterID)
 	for i = 1, #claims do
 		local passengerID = claims[i]
 		claimedBy[transporterAllyTeam][passengerID] = nil
-		publishClaim(passengerID, nil)
+		publishClaim(passengerID, nil, transporterAllyTeam)
 	end
 	if ALLOW_ENEMY_LOAD_MODE >= 3 and consecutiveFramesOverEnemyPassenger[transporterID] then
 		consecutiveFramesOverEnemyPassenger[transporterID] = {}
