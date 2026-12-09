@@ -683,7 +683,7 @@ if gadgetHandler:IsSyncedCode() then
 		elseif cmd == "godmodeally" then
 			godmodeally(words)
 		elseif cmd == "playertoteam" then
-			playertoteam(words)
+			playertoteam(words, playerID)
 		elseif cmd == "killteam" then
 			killteam(words)
 		elseif cmd == "modmarker" then
@@ -769,8 +769,23 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	function playertoteam(words)
-		Spring.AssignPlayerToTeam(tonumber(words[2]), tonumber(words[3]))
+	function playertoteam(words, requestPlayerID)
+		local targetPlayerID, teamID = tonumber(words[2]), tonumber(words[3])
+		if not targetPlayerID or not teamID then
+			return
+		end
+		if teamID >= 0 then
+			Spring.AssignPlayerToTeam(targetPlayerID, teamID)
+			return
+		end
+		-- Team -1 = spectate. No synced call does that, so the target's own client resigns.
+		-- The server keeps its own spectator flags, which AssignPlayerToTeam never updates:
+		-- in multiplayer it refuses the resign from anyone who joined as a spectator.
+		local name, _, spec = Spring.GetPlayerInfo(targetPlayerID, false)
+		if name and not spec then
+			local resignAccepted = #Spring.GetPlayerList() <= 1 or startPlayers[name] ~= nil
+			SendToUnsynced("devhelper_spectate", targetPlayerID, requestPlayerID, resignAccepted)
+		end
 	end
 
 	function killteam(words)
@@ -944,7 +959,7 @@ if gadgetHandler:IsSyncedCode() then
 						local fDefID = FeatureDefNames[UnitDefs[unitDefID].corpse].id
 						local fID = Spring.CreateFeature(fDefID, x, y, z, heading, unitTeam)
 						if fID then
-							Spring.SetFeatureResurrect(fID, unitDefID, heading)
+							Spring.SetFeatureResurrect(fID, unitDefID, BAR.Utilities.HeadingToFacing(heading))
 						end
 					end
 				end
@@ -1255,6 +1270,19 @@ else -- UNSYNCED
 			end
 			pendingSelectRequests[requestKey] = nil
 		end)
+		gadgetHandler:AddSyncAction("devhelper_spectate", function(_, targetPlayerID, requestPlayerID, resignAccepted)
+			if resignAccepted then
+				if targetPlayerID == myPlayerID then
+					Spring.SendCommands("spectator")
+				end
+			elseif requestPlayerID == myPlayerID then
+				Spring.Echo(
+					"playertoteam: the server still lists "
+						.. (Spring.GetPlayerInfo(targetPlayerID, false) or targetPlayerID)
+						.. " as a spectator, so it would refuse their resign"
+				)
+			end
+		end)
 	end
 
 	function gadget:Shutdown()
@@ -1299,6 +1327,7 @@ else -- UNSYNCED
 		gadgetHandler:RemoveSyncAction("modwhisper_deliver")
 		gadgetHandler:RemoveSyncAction("modbroadcast")
 		gadgetHandler:RemoveSyncAction("devhelper_selectunits")
+		gadgetHandler:RemoveSyncAction("devhelper_spectate")
 	end
 	function loadMissiles(_, line, words, playerID)
 		if playerID ~= Spring.GetLocalPlayerID() then
@@ -2106,8 +2135,12 @@ else -- UNSYNCED
 			words[2] = words[1]
 			words[1] = Spring.GetLocalPlayerID()
 		end
-		if tonumber(words[2]) < (#Spring.GetTeamList()) - 1 then
-			Spring.SendLuaRulesMsg(PACKET_HEADER .. ":playertoteam:" .. words[1] .. ":" .. words[2])
+		if words[2] == "spec" or words[2] == "spectator" then
+			words[2] = -1
+		end
+		local teamID = tonumber(words[2])
+		if teamID and teamID < (#Spring.GetTeamList()) - 1 then
+			Spring.SendLuaRulesMsg(PACKET_HEADER .. ":playertoteam:" .. words[1] .. ":" .. teamID)
 		end
 	end
 

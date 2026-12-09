@@ -57,8 +57,6 @@ local junoReworkTweaks = require("unitbasedefs/juno_rework").Tweaks
 local navalBalanceTweaks = require("unitbasedefs/naval_balance_tweaks").Tweaks
 local skyshiftUnitTweaks = require("unitbasedefs/skyshiftunits_post").skyshiftUnitTweaks
 local proposed_unit_reworksTweaks = require("unitbasedefs/proposed_unit_reworks_defs").proposed_unit_reworksTweaks
-local techsplitTweaks = require("unitbasedefs/techsplit_defs").techsplitTweaks
-local techsplit_balanceTweaks = require("unitbasedefs/techsplit_balance_defs").techsplit_balanceTweaks
 
 local airRework = require("unitbasedefs/air_rework_defs")
 local airReworkUnitTweaks = airRework.UnitTweaks
@@ -550,6 +548,11 @@ local function unitDef_Post(name, uDef)
 		uDef.radaremitheight = radarHeight
 	end
 
+	-- GG.Sight's unit sees from high up, so hills do not cut into its disc
+	if name == "vision_grant" then
+		uDef.sightemitheight = 1000
+	end
+
 	-- Wreck and heap standardization
 	if not customparams.iscommander and not customparams.iseffigy then
 		if uDef.featuredefs and uDef.health then
@@ -623,6 +626,12 @@ local function unitDef_Post(name, uDef)
 		uDef.idletime = 1800
 	end
 
+	-- myGravity for air units is a multiplier of the map/global gravity.
+	-- Base gravity is set in modrules, system.forcedMapGravityStrength = 130
+	if uDef.canfly == true and uDef.mygravity == nil then
+		uDef.mygravity = 0.3
+	end
+
 	--Juno Rework
 	if modOptions.junorework == true then
 		junoReworkTweaks(name, uDef)
@@ -656,18 +665,6 @@ local function unitDef_Post(name, uDef)
 	-- Factory costs test
 
 	if modOptions.factory_costs == true then
-	end
-
-	----------------
-	-- Tech Split --
-	----------------
-
-	if modOptions.techsplit == true then
-		uDef = techsplitTweaks(name, uDef)
-	end
-
-	if modOptions.techsplit_balance == true then
-		uDef = techsplit_balanceTweaks(name, uDef)
 	end
 
 	-- Multipliers Modoptions
@@ -1046,26 +1043,6 @@ local function weaponDef_Post(name, wDef)
 
 	if not SaveDefsToCustomParams then
 		-------------- EXPERIMENTAL MODOPTIONS
-
-		-- Standard Gravity
-		local gravityOverwriteExemptions =
-			{ --add the name of the weapons (or just the name of the unit followed by _ ) to this table to exempt from gravity standardization.
-				"cormship_",
-				"armmship_",
-			}
-		if wDef.gravityaffected == "true" and wDef.mygravity == nil then
-			local isExempt = false
-
-			for _, exemption in ipairs(gravityOverwriteExemptions) do
-				if string.find(name, exemption) then
-					isExempt = true
-					break
-				end
-			end
-			if not isExempt then
-				wDef.mygravity = 0.1445
-			end
-		end
 
 		if wDef.weapontype == "BeamLaser" and wDef.impactonly == 1 then
 			wDef.impactonly = nil

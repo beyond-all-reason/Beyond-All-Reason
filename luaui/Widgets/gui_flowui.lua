@@ -32,16 +32,38 @@ WG.FlowUI = WG.FlowUI or {}
 WG.FlowUI.version = 1
 WG.FlowUI.initialized = false
 
-WG.FlowUI.opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
-WG.FlowUI.clampedOpacity = mathMax(0.75, WG.FlowUI.opacity)
-WG.FlowUI.scale = Spring.GetConfigFloat("ui_scale", 1)
-WG.FlowUI.tileOpacity = Spring.GetConfigFloat("ui_tileopacity", 0.014)
-WG.FlowUI.tileScale = Spring.GetConfigFloat("ui_tilescale", 7)
+---The interface settings, read again in every ViewResize: the widget handler runs one after any of them
+---changes (widgetHandler.interfaceSettings).
+---@return boolean changed
+local function readSettings()
+	local flowUI = WG.FlowUI
+	local opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
+	local scale = Spring.GetConfigFloat("ui_scale", 1)
+	local tileOpacity = Spring.GetConfigFloat("ui_tileopacity", 0.014)
+	local tileScale = Spring.GetConfigFloat("ui_tilescale", 7)
+	-- ui_supersample (options: sharpness): 0 auto, 1 off, 2 always (the default). Widgets that render to
+	-- texture make their content textures WG.FlowUI.supersample times the screen's pixels: pictures are
+	-- drawn from their sharper mips and averaged down when shown
+	local supersampleMode = Spring.GetConfigInt("ui_supersample", 2)
+	if
+		opacity == flowUI.opacity
+		and scale == flowUI.scale
+		and tileOpacity == flowUI.tileOpacity
+		and tileScale == flowUI.tileScale
+		and supersampleMode == flowUI.supersampleMode
+	then
+		return false
+	end
+	flowUI.opacity = opacity
+	flowUI.clampedOpacity = mathMax(0.75, opacity)
+	flowUI.scale = scale
+	flowUI.tileOpacity = tileOpacity
+	flowUI.tileScale = tileScale
+	flowUI.supersampleMode = supersampleMode
+	return true
+end
+readSettings()
 WG.FlowUI.tileSize = WG.FlowUI.tileScale
--- ui_supersample (options: sharpness): 0 auto, 1 off, 2 always (the default). Widgets that render to
--- texture make their content textures WG.FlowUI.supersample times the screen's pixels: pictures are
--- drawn from their sharper mips and averaged down when shown
-WG.FlowUI.supersampleMode = Spring.GetConfigInt("ui_supersample", 2)
 
 -- Guishader display list lifecycle helpers
 
@@ -95,7 +117,8 @@ local function ViewResize(vsx, vsy)
 	if not vsy then
 		vsx, vsy = spGetViewGeometry()
 	end
-	if WG.FlowUI.vsx and (WG.FlowUI.vsx == vsx and WG.FlowUI.vsy == vsy) then
+	local settingsChanged = readSettings()
+	if not settingsChanged and WG.FlowUI.vsx == vsx and WG.FlowUI.vsy == vsy then
 		return
 	end
 	ResetUnitDisplayListCache()

@@ -1066,6 +1066,7 @@ end
 local function toggleCursorRange(_, _, args)
 	cursor_unit_range = not cursor_unit_range
 	spEcho("Cursor unit range set to: " .. (cursor_unit_range and "ON" or "OFF"))
+	return true
 end
 
 -- direction should be 1 or -1 (next or previous bitmap value)
@@ -1136,6 +1137,7 @@ local function cycleUnitDisplayHandler(_, _, _, data)
 	local data = data or {}
 	local direction = data.direction
 	cycleUnitDisplay(direction)
+	return true
 end
 
 function widget:PlayerChanged(playerID)

@@ -165,8 +165,13 @@ function initiateXmas()
 					local groundType, groundType2 = Spring.GetGroundInfo(x, z)
 					if type(groundType) == "string" and groundType ~= "void" or groundType2 ~= "void" then -- 105 compatibility
 						local caneType = math.ceil(random(1, 7))
-						local featureID = Spring.CreateFeature("candycane" .. caneType, x, y, z, random(0, 360))
-						Spring.SetFeatureRotation(featureID, random(-12, 12), random(-12, 12), random(-180, 180))
+						local featureID = Spring.CreateFeature("candycane" .. caneType, x, y, z)
+						Spring.SetFeatureRotation(
+							featureID,
+							math.rad(random(-12, 12)),
+							math.rad(random(-180, 180)),
+							math.rad(random(-12, 12))
+						)
 					end
 				end
 			end
@@ -224,7 +229,7 @@ function gadget:GameFrame(n)
 					decorations[uID] = Spring.GetGameFrame()
 						+ hasDecoration[data[5]][3]
 						+ (random() * (hasDecoration[data[5]][3] * 0.33))
-					Spring.SetUnitRotation(uID, random() * 360, random() * 360, random() * 360)
+					Spring.SetUnitRotation(uID, random() * math.tau, random() * math.tau, random() * math.tau)
 					local impulseMult = hasDecoration[data[5]][2]
 					Spring.AddUnitImpulse(
 						uID,
@@ -244,7 +249,7 @@ function gadget:GameFrame(n)
 		if not decorations[unitID] then
 			decorationCount = decorationCount + 1
 			decorations[unitID] = Spring.GetGameFrame() + 2000 + (random() * 1000)
-			Spring.SetUnitRotation(unitID, random() * 360, random() * 360, random() * 360)
+			Spring.SetUnitRotation(unitID, random() * math.tau, random() * math.tau, random() * math.tau)
 			--Spring.AddUnitImpulse(unitID, (random()-0.5)*2, 3.8+(random()*1), (random()-0.5)*2)
 			local impulseMult = 80
 			Spring.AddUnitImpulse(
@@ -272,13 +277,13 @@ function gadget:FeatureCreated(featureID, allyTeam)
 		local dx, dy, dz, rightx, righty, rightz = Spring.GetFeatureDirection(featureID)
 		local heading = Spring.GetFeatureHeading(featureID)
 		local teamID = Spring.GetFeatureTeam(featureID)
+		local featureResurrect, resurrectFacing = Spring.GetFeatureResurrect(featureID)
 		Spring.DestroyFeature(featureID)
 		local xmasFeatureID = Spring.CreateFeature(xmasComwreckDefID, px, py, pz, heading, teamID)
 		if xmasFeatureID then
 			Spring.SetFeatureRotation(xmasFeatureID, rx, ry, rz)
 			Spring.SetFeatureDirection(xmasFeatureID, dx, dy, dz, rightx, righty, rightz)
-			local featureResurrect = Spring.GetFeatureResurrect(featureID)
-			Spring.SetFeatureResurrect(xmasFeatureID, featureResurrect, "s", 0)
+			Spring.SetFeatureResurrect(xmasFeatureID, featureResurrect, resurrectFacing, 0)
 		end
 	end
 end

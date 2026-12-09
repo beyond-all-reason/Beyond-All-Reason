@@ -154,8 +154,7 @@ function helper.validateAction(action)
 	return helper.validate(helper
 		.mission()
 		:WithTrigger("t", {
-			type = helper.conditionTypes.TimeElapsed,
-			parameters = { seconds = 1 },
+			type = helper.conditionTypes.MissionStarted,
 			actions = { "a" },
 		})
 		:WithAction("a", action))

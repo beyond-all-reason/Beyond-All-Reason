@@ -674,6 +674,8 @@ end
 function widget:ViewResize()
 	tracy.ZoneBeginN("W:BuildMenu:ViewResize")
 	vsx, vsy = spGetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 
 	local outlineMult = math.clamp(1 / (vsy / 1400), 1, 1.5)
 	font2 = WG.fonts.getFont(2)

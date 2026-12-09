@@ -993,16 +993,14 @@ local function applyPaste(targetX, targetZ)
 			local f, wx, wz = e.f, e.wx, e.wz
 			local wy = spGetGroundHeight(wx, wz)
 			local newHeading = f.heading
-			if pasteRotation ~= 0 then
-				-- heading is 0-65535 range, add rotation
-				newHeading = (newHeading + floor(pasteRotation / 360 * 65536)) % 65536
-			end
+			-- transformPoint mirrors, then turns, and a turn takes its angle off the heading
 			if pasteMirrorX then
-				newHeading = (65536 - newHeading) % 65536
+				newHeading = -newHeading
 			end
 			if pasteMirrorZ then
-				newHeading = (32768 - newHeading) % 65536
+				newHeading = 32768 - newHeading
 			end
+			newHeading = (newHeading - floor(pasteRotation / 360 * 65536) + 32768) % 65536 - 32768
 			parts[#parts + 1] = f.defName
 			parts[#parts + 1] = tostring(floor(wx))
 			parts[#parts + 1] = tostring(floor(wy))

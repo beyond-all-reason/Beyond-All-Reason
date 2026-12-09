@@ -23,6 +23,7 @@
 ---@field StockpileState table
 ---@field DwellingUnitsInAreas table
 ---@field GatheredUnitsInAreas table
+---@field OccupiedAreas table
 ---@field GetReclaimIncomeSnapshot fun(teamID: number): table?
 ---@field calls ConditionContextMockCalls
 ---@field timesFired fun(): number
@@ -36,6 +37,8 @@
 ---@class ConditionContextBuilder
 local TCB = {}
 TCB.__index = TCB
+
+local batch = VFS.Include("luarules/mission_api/batch.lua")
 
 ---Constant values are wrapped, so `:WithInFactory(true)` and
 ---`:WithInFactory(function(id) ... end)` both work.
@@ -97,15 +100,21 @@ function TCB:Build()
 	local constructionStarts = {}
 
 	local context ---@type ConditionContextMock
+
+	local function activateTrigger(trigger, onTryActivate, triggerID, argument)
+		local activated = getActivationResult(trigger)
+		if activated then
+			activateCalls[#activateCalls + 1] = { trigger = trigger }
+		end
+		if onTryActivate then
+			onTryActivate(trigger, triggerID, context, argument, activated)
+		end
+	end
+
 	context = {
+		-- Activates when the batch ends, as the triggers gadget's ActivateTrigger does.
 		ActivateTrigger = function(trigger, onTryActivate, triggerID, argument)
-			local activated = getActivationResult(trigger)
-			if activated then
-				activateCalls[#activateCalls + 1] = { trigger = trigger }
-			end
-			if onTryActivate then
-				onTryActivate(trigger, triggerID, context, argument, activated)
-			end
+			batch.Defer(activateTrigger, trigger, onTryActivate, triggerID, argument)
 		end,
 		-- Metric conditions only report what they sampled; the gadget compares it
 		-- with the trigger's bounds, so the mock records the value and nothing more.
@@ -136,6 +145,7 @@ function TCB:Build()
 		StockpileState = {},
 		DwellingUnitsInAreas = {},
 		GatheredUnitsInAreas = {},
+		OccupiedAreas = {},
 		GetReclaimIncomeSnapshot = asFunction(nil),
 
 		--- Recorded context calls, keyed by the function they came from.
@@ -213,6 +223,19 @@ function TCB:Build()
 	end
 
 	return context
+end
+
+---The condition's call-in handlers, each run as the triggers gadget dispatches a call-in: as one batch.
+---@param callins table<string, function>
+---@return table<string, function>
+function TCB.DispatchedCallins(callins)
+	local dispatched = {}
+	for callinName, handler in pairs(callins) do
+		dispatched[callinName] = function(...)
+			batch.Run(handler, ...)
+		end
+	end
+	return dispatched
 end
 
 return TCB

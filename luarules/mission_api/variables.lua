@@ -193,7 +193,7 @@ local function setVariable(key, value)
 end
 
 --- Calls onVariableWritten(key) after each write.
-local function reportVariableWrites(callback)
+local function variableWritten(callback)
 	onVariableWritten = callback
 end
 
@@ -208,5 +208,5 @@ return {
 	GetPersistentKeys = getPersistentKeys,
 	Get = getVariable,
 	Set = setVariable,
-	ReportVariableWrites = reportVariableWrites,
+	VariableWritten = variableWritten,
 }

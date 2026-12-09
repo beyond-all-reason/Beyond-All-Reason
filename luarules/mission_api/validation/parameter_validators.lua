@@ -196,15 +196,13 @@ local function registerValueValidators(parameterValidators, context)
 	-- only cross-referenced (see references.lua) and guarded at runtime.
 	parameterValidators[Types.UnitName] = validateString
 	parameterValidators[Types.FeatureName] = validateString
+	parameterValidators[Types.AreaName] = validateString
 	parameterValidators[Types.EffectName] = validateString
 	parameterValidators[Types.SquadName] = validateString
 	parameterValidators[Types.RegionName] = validateString
 	parameterValidators[Types.BuildAreaName] = validateString
 	parameterValidators[Types.BasePlanName] = validateString
-	-- IDs starting with __ are the Mission API's own (TimeElapsed's countdowns).
-	parameterValidators[Types.CountdownID] = getLookupValidator(validateString, "countdownID", function(countdownID)
-		return countdownID:sub(1, 2) ~= "__"
-	end)
+	parameterValidators[Types.CountdownID] = validateString
 	parameterValidators[Types.CutsceneID] = validateString
 	-- TODO: A cutscene-type script has no definition yet.
 	parameterValidators[Types.CutsceneScriptID] = validateString
@@ -232,7 +230,13 @@ local function registerValueValidators(parameterValidators, context)
 
 	--- List validators, checking each element with its own type's validator:
 	parameterValidators[Types.StageIDs] = getListValidator(parameterValidators[Types.StageID])
-	parameterValidators[Types.TriggerIDs] = getListValidator(parameterValidators[Types.TriggerID])
+	local validateTriggerIDList = getListValidator(parameterValidators[Types.TriggerID])
+	parameterValidators[Types.TriggerIDs] = function(triggerIDs)
+		if type(triggerIDs) == "table" and not isCompactSequence(triggerIDs) then
+			return { { message = "Expected a list of trigger IDs without gaps" } }
+		end
+		return validateTriggerIDList(triggerIDs)
+	end
 	parameterValidators[Types.ObjectiveIDs] = getListValidator(parameterValidators[Types.ObjectiveID])
 
 	parameterValidators[Types.UnitDefCounts] = function(unitDefCounts)
@@ -281,6 +285,10 @@ local function registerValueValidators(parameterValidators, context)
 		return validateDifficultyList(difficulties)
 	end
 
+	parameterValidators[Types.MessageType] = getLookupValidator(validateString, "messageType", function(messageType)
+		return enums[Types.MessageType][messageType]
+	end)
+
 	parameterValidators[Types.Facing] = function(facing)
 		local expectedTypes = { string = true, number = true }
 		local actualType = type(facing)
@@ -325,6 +333,14 @@ local function registerValueValidators(parameterValidators, context)
 		end
 	end
 
+	local function validateFileExtension(label, file, extensions)
+		local extension = file:match("%.([^%./]+)$")
+		if not extension or not table.contains(extensions, extension:lower()) then
+			local expected = table.concat(extensions, ", ")
+			return { { message = "Invalid " .. label .. ": " .. file .. ". Expected a file of type: " .. expected } }
+		end
+	end
+
 	-- TODO: Whatever our file extensions are:
 	local videoFileExtensions = { "mp4", "webm" }
 
@@ -334,10 +350,9 @@ local function registerValueValidators(parameterValidators, context)
 			return luaTypeResult
 		end
 
-		local extension = videoFile:match("%.([^%./]+)$")
-		if not extension or not table.contains(videoFileExtensions, extension:lower()) then
-			local expected = table.concat(videoFileExtensions, ", ")
-			return { { message = "Invalid videoFile: " .. videoFile .. ". Expected a file of type: " .. expected } }
+		local extensionResult = validateFileExtension("videoFile", videoFile, videoFileExtensions)
+		if extensionResult then
+			return extensionResult
 		end
 
 		-- TODO: Read the video file as well.
@@ -359,6 +374,24 @@ local function registerValueValidators(parameterValidators, context)
 
 		if not VFS.FileExists(skyboxFile) then
 			return { { message = "Invalid skyboxFile: " .. skyboxFile .. ". File does not exist" } }
+		end
+	end
+
+	local imageFileExtensions = { "png", "jpg", "jpeg", "tga", "dds" }
+
+	parameterValidators[Types.ImageFile] = function(imageFile)
+		local luaTypeResult = validateString(imageFile)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		local extensionResult = validateFileExtension("imageFile", imageFile, imageFileExtensions)
+		if extensionResult then
+			return extensionResult
+		end
+
+		if not VFS.FileExists(imageFile) then
+			return { { message = "Invalid imageFile: " .. imageFile .. ". File does not exist" } }
 		end
 	end
 
@@ -584,6 +617,10 @@ local function registerSpatialValidators(parameterValidators, context)
 	end
 
 	parameterValidators[Types.Area] = function(area)
+		if type(area) == "string" then
+			return parameterValidators[Types.AreaName](area)
+		end
+
 		local luaTypeResult = validateTableType(area)
 		if luaTypeResult then
 			return luaTypeResult

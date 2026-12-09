@@ -75,6 +75,38 @@ end
 
 local metalSpots
 local geoSpots
+-- every spot on the map; metalSpots and geoSpots hold the ones the spot filter lets through
+local allMetalSpots, allGeoSpots
+local spotFilter ---@type (fun(spot: table): boolean)? true leaves the spot out
+
+local function copySpots(spots)
+	if type(spots) ~= "table" then
+		return spots
+	end
+	local copy = {}
+	for i = 1, #spots do
+		copy[i] = spots[i]
+	end
+	return copy
+end
+
+-- in place: everything that cached the list follows
+local function refillSpots(list, all, filter)
+	if type(list) ~= "table" or type(all) ~= "table" then
+		return
+	end
+	local count = 0
+	for i = 1, #all do
+		local spot = all[i]
+		if not (filter and filter(spot)) then
+			count = count + 1
+			list[count] = spot
+		end
+	end
+	for i = #list, count + 1, -1 do
+		list[i] = nil
+	end
+end
 
 ------------------------------------------------------------
 -- Find geothermal spots
@@ -153,6 +185,29 @@ local function GetValidStrips(spot)
 	end
 	spot.validLeft = validLeft
 	spot.validRight = validRight
+end
+
+-- Bounding circle of the valid placement strips, independent of unit footprint and obstacles.
+-- Cache per spot: the metal geometry does not change when buildings are placed or removed.
+local function GetMexPlacementRadiusSquared(spot)
+	if spot.placementRadiusSquared then
+		return spot.placementRadiusSquared
+	end
+	if not spot.validLeft then
+		GetValidStrips(spot)
+	end
+	---@type number
+	local radiusSquared = 0
+	for z, left in pairs(spot.validLeft) do
+		local right = spot.validRight[z]
+		if left <= right then
+			local dx = max(math.abs(left - spot.x), math.abs(right - spot.x))
+			local dz = z - spot.z
+			radiusSquared = max(radiusSquared, dx * dx + dz * dz)
+		end
+	end
+	spot.placementRadiusSquared = radiusSquared
+	return radiusSquared
 end
 
 local function GetBuildingPositions(spot, uDefID, facing, testBuild)
@@ -391,13 +446,24 @@ function upget:Initialize()
 	end
 
 	geoSpots = GetSpotsGeo()
+	allMetalSpots, allGeoSpots = copySpots(metalSpots), copySpots(geoSpots)
 	globalScope.resource_spot_finder = {}
 	globalScope.resource_spot_finder.metalSpotsList = metalSpots
 	globalScope.resource_spot_finder.geoSpotsList = geoSpots
+	-- The two lists above are what the interface offers: ApplyFilter(fn) leaves out the spots fn(spot) is
+	-- true for (the shroud hides spots on never seen ground), nil brings all back. These hold every spot.
+	globalScope.resource_spot_finder.allMetalSpots = allMetalSpots
+	globalScope.resource_spot_finder.allGeoSpots = allGeoSpots
+	globalScope.resource_spot_finder.ApplyFilter = function(filter)
+		spotFilter = filter
+		refillSpots(metalSpots, allMetalSpots, filter)
+		refillSpots(geoSpots, allGeoSpots, filter)
+	end
 	globalScope.resource_spot_finder.isMetalMap = isMetalMap
 	globalScope.resource_spot_finder.GetClosestMexSpot = getClosestMex
 	globalScope.resource_spot_finder.GetClosestGeoSpot = getClosestGeo
 	globalScope.resource_spot_finder.GetBuildingPositions = GetBuildingPositions
+	globalScope.resource_spot_finder.GetMexPlacementRadiusSquared = GetMexPlacementRadiusSquared
 	globalScope.resource_spot_finder.IsMexPositionValid = IsBuildingPositionValid
 
 	-- The map editor's metal brush changes the metal map mid-game: Refresh rebuilds the metal spots
@@ -410,15 +476,14 @@ function upget:Initialize()
 		end
 		local spots, metalMap = GetSpotsMetal()
 		if type(metalSpots) == "table" and type(spots) == "table" then
-			for i = #metalSpots, 1, -1 do
-				metalSpots[i] = nil
-			end
-			for i = 1, #spots do
-				metalSpots[i] = spots[i]
-			end
+			refillSpots(allMetalSpots, spots)
+			refillSpots(metalSpots, allMetalSpots, spotFilter)
 		else
 			metalSpots = spots
+			allMetalSpots = copySpots(spots)
+			refillSpots(metalSpots, allMetalSpots, spotFilter)
 			globalScope.resource_spot_finder.metalSpotsList = metalSpots
+			globalScope.resource_spot_finder.allMetalSpots = allMetalSpots
 		end
 		isMetalMap = metalMap
 		globalScope.resource_spot_finder.isMetalMap = isMetalMap

@@ -24,7 +24,6 @@ if gadgetHandler:IsSyncedCode() then
 	local GetUnitAllyTeam = Spring.GetUnitAllyTeam
 	local GetTeamList = Spring.GetTeamList
 	local GetUnitHealth = Spring.GetUnitHealth
-	local GetUnitsInCylinder = Spring.GetUnitsInCylinder
 	local SetAlly = Spring.SetAlly
 	local ValidUnitID = Spring.ValidUnitID
 	local min = math.min
@@ -75,7 +74,7 @@ if gadgetHandler:IsSyncedCode() then
 							if allianceStatus[teamBID][teamAID] and not BalliedToA then
 								if AalliedToB then
 									-- if we're allied, break our alliance back
-									SetAlly(teamBID, teamAID, false)
+									SetAlly(allyTeamAID, allyTeamBID, false)
 								end
 								SendToUnsynced("AllianceBroken", teamAID, teamBID)
 							end
@@ -92,8 +91,8 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function checkAndBreakAlliance(attackerTeam, targetTeam, attackerAllyTeam, targetAllyTeam)
-		if AreTeamsAllied(attackerTeam, targetTeam) and targetAllyTeam ~= attackerAllyTeam then
-			SetAlly(attackerTeam, targetTeam, false)
+		if AreTeamsAllied(targetTeam, attackerTeam) and targetAllyTeam ~= attackerAllyTeam then
+			SetAlly(attackerAllyTeam, targetAllyTeam, false)
 			SendToUnsynced("Backstab", targetTeam, attackerTeam)
 			return true
 		end
@@ -164,13 +163,6 @@ if gadgetHandler:IsSyncedCode() then
 					end
 					break
 				end
-			end
-		elseif #cmdParams == 4 and (cmdID == CMD_ATTACK or cmdID == CMD_LOOPBACKATTACK) then
-			local attackerAllyTeam = GetUnitAllyTeam(unitID)
-			local units = GetUnitsInCylinder(cmdParams[1], cmdParams[3], cmdParams[4])
-			for i = 1, #units do
-				local targetID = units[i]
-				checkAndBreakAlliance(attackerTeam, GetUnitTeam(targetID), attackerAllyTeam, GetUnitAllyTeam(targetID))
 			end
 		end
 	end

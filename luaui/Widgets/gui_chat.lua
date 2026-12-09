@@ -641,17 +641,6 @@ end
 
 local lastMessage
 
-local function findBadWords(str)
-	str = string.lower(str)
-	for w in str:gmatch("%w+") do
-		for _, bw in ipairs(badWords) do
-			if sfind(w, bw) then
-				return w
-			end
-		end
-	end
-end
-
 local function addConsoleLine(gameFrame, lineType, text, orgLineID, consoleLineID)
 	if not text or text == "" then
 		return
@@ -968,6 +957,27 @@ local function cancelChatInput()
 	Spring.SDLStopTextInput()
 	widgetHandler.textOwner = nil -- non handler = true: widgetHandler:DisownText()
 	state.uiDirty = true
+end
+
+local function findBadWords(str)
+	str = string.lower(str)
+	for w in str:gmatch("%w+") do
+		for _, bw in ipairs(badWords) do
+			if sfind(w, bw) then
+				return w
+			end
+		end
+	end
+end
+
+local function alertBadWords(badWord)
+	addChatLine(
+		Spring.GetGameFrame(),
+		LineTypes.System,
+		"Moderation",
+		"\255\255\000\000" .. BAR.I18N("ui.chat.moderation.prefix"),
+		BAR.I18N("ui.chat.moderation.blocked", { badWord = badWord })
+	)
 end
 
 state.startMapmarkInput = function(x, y, z, triggerKey, triggerScanCode, waitForTriggerRelease)
@@ -1671,6 +1681,7 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 			"ClientReadNet",
 			"Address",
 			"self%-destruct in ",
+			"Set UnitIconScaleUI to ", -- options re-apply the resolution-adjusted icon scale on load and resize
 		}
 
 		-- Check bypass patterns
@@ -2241,36 +2252,6 @@ function widget:Update(dt)
 					autocompleteCommands[#autocompleteCommands + 1] = "option " .. option
 				end
 			end
-		end
-
-		-- detect spectator filter change
-		if
-			hideSpecChat ~= (Spring.GetConfigInt("HideSpecChat", 0) == 1)
-			or hideSpecChatPlayer ~= (Spring.GetConfigInt("HideSpecChatPlayer", 1) == 1)
-		then
-			hideSpecChat = (Spring.GetConfigInt("HideSpecChat", 0) == 1)
-			hideSpecChatPlayer = (Spring.GetConfigInt("HideSpecChatPlayer", 1) == 1)
-			for i = 1, #chatLines do
-				if chatLines[i].lineType == LineTypes.Spectator then
-					if shouldHideSpecMessage() then
-						chatLines[i].ignore = true
-					else
-						chatLines[i].ignore = WG.ignoredAccounts[chatLines[i].playerName] and true or nil
-					end
-				elseif chatLines[i].lineType == LineTypes.Mapmark then
-					-- filter spectator map points
-					local spectator = playernames[chatLines[i].playerName] and playernames[chatLines[i].playerName][2]
-						or false
-					if spectator then
-						if shouldHideSpecMessage() then
-							chatLines[i].ignore = true
-						else
-							chatLines[i].ignore = WG.ignoredAccounts[chatLines[i].playerName] and true or nil
-						end
-					end
-				end
-			end
-			state.uiDirty = true
 		end
 	end
 
@@ -3832,6 +3813,12 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 	if key == 13 or key == 271 then -- RETURN / keypad enter
 		if showTextInput then
 			if inputMode == "label" then
+				local badWord = findBadWords(inputText)
+				if badWord ~= nil and inputText ~= lastMessage then
+					alertBadWords(badWord)
+					lastMessage = inputText
+					inputText = ""
+				end
 				if state.mapmarkWorldX and state.mapmarkWorldY and state.mapmarkWorldZ then
 					Spring.MarkerAddPoint(
 						state.mapmarkWorldX,
@@ -3878,13 +3865,7 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 					else
 						local badWord = findBadWords(inputText)
 						if badWord ~= nil and inputText ~= lastMessage then
-							addChatLine(
-								Spring.GetGameFrame(),
-								LineTypes.System,
-								"Moderation",
-								"\255\255\000\000" .. BAR.I18N("ui.chat.moderation.prefix"),
-								BAR.I18N("ui.chat.moderation.blocked", { badWord = badWord })
-							)
+							alertBadWords(badWord)
 						else
 							if inputMode == "a:" then
 								Spring.SendAllyChat(inputText)
@@ -4485,8 +4466,36 @@ function widget:AddConsoleLine(lines, priority)
 	end
 end
 
+-- the spectator chat filter changed (the options, /hidespecchat): the lines already there follow
+function widget:SettingChanged(key)
+	if key ~= "HideSpecChat" and key ~= "HideSpecChatPlayer" then
+		return
+	end
+	hideSpecChat = (Spring.GetConfigInt("HideSpecChat", 0) == 1)
+	hideSpecChatPlayer = (Spring.GetConfigInt("HideSpecChatPlayer", 1) == 1)
+	local ignored = WG.ignoredAccounts or {}
+	for i = 1, #chatLines do
+		local line = chatLines[i]
+		local spectatorLine = line.lineType == LineTypes.Spectator
+		if not spectatorLine and line.lineType == LineTypes.Mapmark then
+			-- spectator map points
+			spectatorLine = playernames[line.playerName] and playernames[line.playerName][2] or false
+		end
+		if spectatorLine then
+			if shouldHideSpecMessage() then
+				line.ignore = true
+			else
+				line.ignore = ignored[line.playerName] and true or nil
+			end
+		end
+	end
+	state.uiDirty = true
+end
+
 function widget:ViewResize()
 	vsx, vsy = Spring.GetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 	state.minimapViewportY = select(4, Spring.GetViewGeometry())
 
 	widgetScale = vsy * 0.00075 * ui_scale

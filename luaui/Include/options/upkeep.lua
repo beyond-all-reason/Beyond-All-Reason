@@ -1,14 +1,16 @@
 -- What the options widget does for the game whether its window is open or not: engine settings kept in
 -- line, water, input grabbing, muting offscreen, carrying state over a restart. Knows of no window
 -- and no settings list; the state here is what the settings read and change, and is saved with them.
-Spring.SendCommands("resbar 0")
+-- the engine's own resource bar and fps, clock and speed readouts: off, whether the widgets replacing them run or not
+Spring.SendCommands("resbar 0", "fps 0", "clock 0", "speed 0")
 
-local hardware = VFS.Include("luaui/Include/options/hardware.lua")
+local hardware = require("luaui/Include/options/hardware")
 
 local version = 1.5 -- used to toggle previously default enabled/disabled widgets to the newer default in widget:initialize()
 local newerVersion = false -- configdata will set this true if it's a newer version
 
 local firstlaunchsetupDone = false
+local msaaWarningPending = false
 
 local continuouslyClean = Spring.GetConfigInt("ContinuouslyClearMapmarks", 0) == 1
 
@@ -180,6 +182,33 @@ local function adjustShadowQuality()
 end
 upkeep.adjustShadowQuality = adjustShadowQuality
 
+-- The engine sizes strategic icons by the view's long side, so they take the same share of the screen
+-- at every resolution. unitIconScaleResolution scales them up with lower resolutions: 1x at 4K, 1.5x
+-- at 1080p, 1.67x at 720p. unitIconScaleAspect sizes them by the average of both sides instead,
+-- scaled to leave 16:9 unchanged, so wide screens don't get bigger icons. The iconscaleui command
+-- saves its value, so UnitIconScaleUI is set back to the slider's.
+local unitIconScaleResolution = true
+local unitIconScaleAspect = true
+local appliedUnitIconScale
+local function applyUnitIconScale()
+	local scale = Spring.GetConfigFloat("UnitIconScaleUI", 1)
+	local viewX, viewY = Spring.GetViewGeometry()
+	local engineScale = scale
+	if unitIconScaleResolution then
+		engineScale = engineScale * (1.5 - 0.5 * (math.min(math.max(viewY, 720), 2160) - 1080) / 1080)
+	end
+	if unitIconScaleAspect then
+		-- at 16:9 the average is 25/32 of the long side
+		engineScale = engineScale * (viewX + viewY) * 0.5 / math.max(viewX, viewY, 1) * 32 / 25
+	end
+	if engineScale ~= appliedUnitIconScale then
+		appliedUnitIconScale = engineScale
+		Spring.SendCommands("iconscaleui " .. engineScale)
+		Spring.SetConfigFloat("UnitIconScaleUI", scale)
+	end
+end
+upkeep.applyUnitIconScale = applyUnitIconScale
+
 function upkeep.viewResize()
 	vsx, vsy = Spring.GetViewGeometry()
 
@@ -190,6 +219,7 @@ function upkeep.viewResize()
 	end
 
 	adjustShadowQuality()
+	applyUnitIconScale()
 end
 
 local function detectWater()
@@ -237,6 +267,11 @@ local function resetUserVolume()
 		Spring.SetConfigInt("snd_volmaster", prevOffscreenVolume)
 		prevOffscreenVolume = nil
 	end
+end
+
+---Whether "mute when offscreen" holds the master volume down: snd_volmaster is not the player's own then.
+function upkeep.masterVolumeMuted()
+	return prevOffscreenVolume ~= nil
 end
 
 -- runs from the start; update waits until the settings have been made
@@ -303,6 +338,12 @@ function upkeep.update(dt)
 		end
 	end
 
+	-- the messages widget loads after this one
+	if msaaWarningPending and WG.messages then
+		msaaWarningPending = false
+		WG.messages.addMessage(BAR.I18N("ui.settings.option.msaa_amd_warning"))
+	end
+
 	--if tonumber(Spring.GetConfigInt("CameraSmoothing", 0)) == 1 then
 	--	Spring.SetCameraState(nil, 1)
 	--else
@@ -346,8 +387,6 @@ function upkeep.update(dt)
 	sec2 = sec2 + dt
 	if sec2 > 0.5 then
 		sec2 = 0
-		continuouslyClean = Spring.GetConfigInt("ContinuouslyClearMapmarks", 0) == 1
-		cachedMuteOffscreen = Spring.GetConfigInt("muteOffscreen", 0) == 1
 
 		-- make sure widget is enabled
 		if
@@ -360,6 +399,15 @@ function upkeep.update(dt)
 		end
 
 		updateGrabinput()
+	end
+end
+
+---The window's widget:SettingChanged.
+function upkeep.settingChanged(key)
+	if key == "ContinuouslyClearMapmarks" then
+		continuouslyClean = Spring.GetConfigInt("ContinuouslyClearMapmarks", 0) == 1
+	elseif key == "muteOffscreen" then
+		cachedMuteOffscreen = Spring.GetConfigInt("muteOffscreen", 0) == 1
 	end
 end
 
@@ -449,7 +497,7 @@ function upkeep.gameFrame(n)
 end
 
 local function devmodeCmd(_, _, params)
-	Spring.SendCommands("option devmode")
+	Spring.SendCommands("option devui")
 end
 
 local function profileCmd(_, _, params)
@@ -569,7 +617,7 @@ function upkeep.initialize(widget)
 			--Spring.SendCommands("advmapshading 0")
 			Spring.SendCommands("Shadows 0 1024")
 			Spring.SetConfigInt("Shadows", 0)
-			Spring.GetConfigInt("ShadowQuality", 0)
+			Spring.SetConfigInt("ShadowQuality", 0)
 			Spring.SetConfigInt("ShadowMapSize", 1024)
 			Spring.SetConfigInt("Shadows", 0)
 			Spring.SetConfigInt("MSAALevel", 0)
@@ -602,9 +650,15 @@ function upkeep.initialize(widget)
 			Spring.SetConfigInt("MaxSounds", 128)
 		end
 
-		-- limit MSAA
+		-- Windows especially has timeouts that restart the graphics driver non-gracefully.
 		if Spring.GetConfigInt("MSAALevel", 0) > 8 then
 			Spring.SetConfigInt("MSAALevel", 8)
+		end
+
+		local msaaMayCrash = hardware.gpu.isAMD and Spring.GetConfigInt("MSAALevel", 0) > 2
+		if msaaMayCrash and not msaaWarningPending then
+			msaaWarningPending = true
+			Spring.Echo(BAR.I18N("ui.settings.option.msaa_amd_warning"))
 		end
 	end
 
@@ -624,6 +678,7 @@ function upkeep.initialize(widget)
 	end
 
 	Spring.SendCommands("minimap unitsize " .. (Spring.GetConfigFloat("MinimapIconScale", 3.5))) -- spring won't remember what you set with '/minimap iconssize #'
+	applyUnitIconScale()
 
 	widgetHandler.actionHandler:AddAction(widget, "devmode", devmodeCmd, nil, "t")
 	widgetHandler.actionHandler:AddAction(widget, "profile", profileCmd, nil, "t")

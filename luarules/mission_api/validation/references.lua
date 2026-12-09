@@ -1,6 +1,5 @@
 ---
---- Checks references: objective events, actions, unit, feature, marker, line, squad, region and
---- base plan names, countdown IDs, cutscene IDs, variables, and thresholds that read written variables.
+--- Checks references: any identity authored through the mission script and reused within it.
 --- Malformed entries are skipped, as sections.lua already reports them. A value that differs
 --- by difficulty refers to each of its difficulties' values, see context.PossibleValues.
 ---
@@ -143,6 +142,55 @@ local function validateObjectiveEventReferences(context, report)
 			and not namedTriggerIDs[triggerID]
 		then
 			report.Warn(SECTION, "Trigger", triggerID, "Event trigger has no owners, so it can never fire")
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Trigger prerequisite references
+--------------------------------------------------------------------------------
+
+local function validateTriggerPrerequisites(context, report)
+	local difficulties = context.Enums[context.Types.Difficulty]
+	local difficultyNameList = {}
+	for difficultyName in pairs(difficulties) do
+		difficultyNameList[#difficultyNameList + 1] = difficultyName
+	end
+	table.sort(difficultyNameList, function(a, b)
+		return difficulties[a] < difficulties[b]
+	end)
+
+	for triggerID, trigger in pairs(context.Triggers) do
+		local prerequisites = type(trigger) == "table"
+			and type(trigger.settings) == "table"
+			and trigger.settings.prerequisites
+		if type(prerequisites) == "table" and next(prerequisites) ~= nil then
+			local hasMissingPrerequisites = {}
+			for _, difficultyName in ipairs(difficultyNameList) do
+				local difficulty = difficulties[difficultyName]
+				if context.IncludesTrigger(trigger, difficulty) then
+					local includesPrerequisite = false
+					for _, prerequisiteID in ipairs(prerequisites) do
+						local prerequisite = context.Triggers[prerequisiteID]
+						if type(prerequisite) ~= "table" or context.IncludesTrigger(prerequisite, difficulty) then
+							includesPrerequisite = true
+							break
+						end
+					end
+					if not includesPrerequisite then
+						hasMissingPrerequisites[#hasMissingPrerequisites + 1] = difficultyName
+					end
+				end
+			end
+			if hasMissingPrerequisites[1] ~= nil then
+				report.Error(
+					SECTION,
+					"Trigger",
+					triggerID,
+					"Trigger has prerequisites, but none are loaded at these difficulties",
+					"Difficulties: " .. table.concat(hasMissingPrerequisites, ", ")
+				)
+			end
 		end
 	end
 end
@@ -462,15 +510,17 @@ end
 -- Countdown ID and squad, region and base plan name references
 --------------------------------------------------------------------------------
 
---- For a name that one action creates and others refer to. A created name need not be referred
+--- For a name that some actions create and others refer to. A created name need not be referred
 --- to, so only a reference to a name that nothing creates warns.
-local function validateCreatedNameReferences(context, report, label, parameterName, parameterType, creatingActionType)
+local function validateCreatedNameReferences(context, report, label, parameterName, parameterType, creatingActionTypes)
 	local createdNames = {}
 	local referencedNames = {}
 
-	-- The creating action takes the name too, but it creates rather than refers to one.
+	-- The creating actions take the name too, but they create rather than refer to one.
 	local referencingActionTypes = getTypesWithParameterType(context.ActionParameters, parameterType)
-	referencingActionTypes[creatingActionType] = nil
+	for creatingActionType in pairs(creatingActionTypes) do
+		referencingActionTypes[creatingActionType] = nil
+	end
 
 	local function namesOf(parameters)
 		local names = {}
@@ -484,7 +534,7 @@ local function validateCreatedNameReferences(context, report, label, parameterNa
 
 	for actionID, action in pairs(context.Actions) do
 		for _, name in ipairs(namesOf(parametersOf(action))) do
-			if action.type == creatingActionType then
+			if creatingActionTypes[action.type] then
 				createdNames[name] = true
 			elseif referencingActionTypes[action.type] then
 				recordSource(referencedNames, name, "action " .. actionID)
@@ -509,6 +559,54 @@ local function validateCreatedNameReferences(context, report, label, parameterNa
 	end
 
 	reportUncreatedNames(report, label, createdNames, referencedNames)
+end
+
+--------------------------------------------------------------------------------
+-- Area name references
+--------------------------------------------------------------------------------
+
+--- AddArea adds an area under its areaName. Every other area name parameter refers to one,
+--- and so does an area parameter given a name in place of a shape.
+local function validateAreaNameReferences(context, report)
+	local addedNames = {}
+	local referencedNames = {}
+
+	local actionAreaNameParameters = getParameterNamesWithType(context.ActionParameters, context.Types.AreaName)
+	actionAreaNameParameters[context.ActionTypes.AddArea] = nil
+	local actionAreaParameters = getParameterNamesWithType(context.ActionParameters, context.Types.Area)
+	local triggerAreaNameParameters = getParameterNamesWithType(context.ConditionParameters, context.Types.AreaName)
+	local triggerAreaParameters = getParameterNamesWithType(context.ConditionParameters, context.Types.Area)
+
+	local function collectTriggerReferences(trigger, source)
+		local parameters = parametersOf(trigger)
+		if parameters then
+			collectParameterNames(context, triggerAreaNameParameters[trigger.type], parameters, source, referencedNames)
+			collectParameterNames(context, triggerAreaParameters[trigger.type], parameters, source, referencedNames)
+		end
+	end
+
+	for actionID, action in pairs(context.Actions) do
+		local parameters = parametersOf(action)
+		if parameters then
+			local source = "action " .. actionID
+			if action.type == context.ActionTypes.AddArea then
+				collectParameterNames(context, { "areaName" }, parameters, source, addedNames)
+			end
+			collectParameterNames(context, actionAreaNameParameters[action.type], parameters, source, referencedNames)
+			collectParameterNames(context, actionAreaParameters[action.type], parameters, source, referencedNames)
+		end
+	end
+
+	for triggerID, trigger in pairs(context.Triggers) do
+		collectTriggerReferences(trigger, "trigger " .. triggerID)
+	end
+	for objectiveID, objective in pairs(context.Objectives) do
+		if type(objective) == "table" then
+			collectTriggerReferences(objective, "objective " .. objectiveID .. " (condition)")
+		end
+	end
+
+	reportUncreatedNames(report, "Area name", addedNames, referencedNames)
 end
 
 --------------------------------------------------------------------------------
@@ -669,6 +767,7 @@ local function validate(context, report)
 
 	validateActionReferences(context, report)
 	validateObjectiveEventReferences(context, report)
+	validateTriggerPrerequisites(context, report)
 	validateDrawnNameReferences(
 		context,
 		report,
@@ -709,22 +808,26 @@ local function validate(context, report)
 		creatingActionTypes = { [actionTypes.CreateFeatures] = true },
 	})
 
+	validateAreaNameReferences(context, report)
 	validateCreatedNameReferences(
 		context,
 		report,
 		"Countdown",
 		"countdownID",
 		Types.CountdownID,
-		actionTypes.AddCountdown
+		{ [actionTypes.AddCountdown] = true }
 	)
-	validateCreatedNameReferences(context, report, "Squad name", "squadName", Types.SquadName, actionTypes.DefineSquad)
+	validateCreatedNameReferences(context, report, "Squad name", "squadName", Types.SquadName, {
+		[actionTypes.DefineSquad] = true,
+		[actionTypes.AssembleSquad] = true,
+	})
 	validateCreatedNameReferences(
 		context,
 		report,
 		"Region name",
 		"regionName",
 		Types.RegionName,
-		actionTypes.DefineAiRegion
+		{ [actionTypes.DefineAiRegion] = true }
 	)
 	validateCreatedNameReferences(
 		context,
@@ -732,7 +835,7 @@ local function validate(context, report)
 		"Base plan name",
 		"basePlanName",
 		Types.BasePlanName,
-		actionTypes.AddToBasePlan
+		{ [actionTypes.AddToBasePlan] = true }
 	)
 	validateCutsceneIDReferences(context, report)
 	validateVariableReferences(context, report)

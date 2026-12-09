@@ -20,8 +20,9 @@ local unitDefs = UnitDefsBuilder.new():WithUnitDefs({
 env.UnitDefs = unitDefs:GetUnitDefsByID()
 
 local constructionStarted = MissionSpecEnv.include(env, "luarules/mission_api/conditions/construction_started.lua")
-local onUnitCreated = constructionStarted.callins.UnitCreated
-local onBuildAssisted = constructionStarted.callins.BuildAssisted -- Custom callin from the trigger gadget.
+local callins = ConditionContextBuilder.DispatchedCallins(constructionStarted.callins)
+local onUnitCreated = callins.UnitCreated
+local onBuildAssisted = callins.BuildAssisted -- Custom callin from the trigger gadget.
 
 describe("mission_api.conditions.construction_started", function()
 	before_each(function()

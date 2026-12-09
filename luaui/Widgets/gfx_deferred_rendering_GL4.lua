@@ -560,8 +560,8 @@ end
 
 ---Builds one light instance buffer and attaches its VAO.
 ---@return InstanceVBOTable? instanceTable `nil` when the buffer could not be created.
-local function createLightInstanceVBO(vboLayout, vertexVBO, numVertices, indexVBO, VBOname, unitIDattribID)
-	local targetLightVBO = InstanceVBOTable.makeInstanceVBOTable(vboLayout, 16, VBOname, unitIDattribID)
+local function createLightInstanceVBO(vboLayout, vertexVBO, numVertices, indexVBO, VBOname, unitIDattribID, initialSize)
+	local targetLightVBO = InstanceVBOTable.makeInstanceVBOTable(vboLayout, initialSize or 16, VBOname, unitIDattribID)
 	if vertexVBO == nil or targetLightVBO == nil then
 		goodbye("Failed to make " .. VBOname)
 	end
@@ -600,7 +600,7 @@ local function initGL4()
 	}
 
 	local pointVBO, _, pointIndexVBO, _ = InstanceVBOTable.makeSphereVBO(8, 4, 1)
-	pointLightVBO = createLightInstanceVBO(vboLayout, pointVBO, nil, pointIndexVBO, "Point Light VBO")
+	pointLightVBO = createLightInstanceVBO(vboLayout, pointVBO, nil, pointIndexVBO, "Point Light VBO", nil, 256)
 	unitPointLightVBO = createLightInstanceVBO(vboLayout, pointVBO, nil, pointIndexVBO, "Unit Point Light VBO", 10)
 	cursorPointLightVBO = createLightInstanceVBO(vboLayout, pointVBO, nil, pointIndexVBO, "Cursor Point Light VBO")
 	predictivePointLightVBO =
@@ -1781,6 +1781,17 @@ function widget:VisibleUnitsChanged(extVisibleUnits, extNumVisibleUnits)
 	uploadAllElements(unitPointLightVBO) -- upload them all
 	uploadAllElements(unitBeamLightVBO) -- upload them all
 	uploadAllElements(unitConeLightVBO) -- upload them all
+end
+
+-- The options' headlights and build lights: the light config leaves those out as it loads, so it is
+-- loaded again and the units' lights made anew.
+function widget:SettingChanged(key)
+	if key == "headlights" or key == "buildlights" then
+		LoadLightConfig()
+		if WG.unittrackerapi and WG.unittrackerapi.visibleUnits then
+			widget:VisibleUnitsChanged(WG.unittrackerapi.visibleUnits, nil)
+		end
+	end
 end
 
 function widget:VisibleUnitRemoved(unitID) -- remove all the lights for this unit

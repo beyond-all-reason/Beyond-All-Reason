@@ -194,7 +194,9 @@ end
 local isHeadless = (Platform and Platform.isHeadless) or false
 
 if IsSyncedCode() then
-	local devModeEnabled = string.find(string.upper(Game.gameVersion), "$VERSION", 1, true)
+	-- (Dev Mode Toggle's switch, devModeToggle, outlasts a LuaRules reload)
+	local devModeEnabled = Spring.GetGameRulesParam("devModeToggle")
+		or string.find(string.upper(Game.gameVersion), "$VERSION", 1, true)
 	Spring.SetGameRulesParam("isDevMode", devModeEnabled)
 end
 

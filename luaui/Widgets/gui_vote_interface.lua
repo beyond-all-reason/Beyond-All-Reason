@@ -59,7 +59,8 @@ local votesRequired, votesEligible
 local votesCountYes = 0
 local votesCountNo = 0
 local minimized = false
-local voteStartTime
+local voteStartTime -- when the host last said the vote runs: the fallback timeout counts from it
+local blurArea = {} -- the window rect the blur list was made for
 
 local function isTeamPlayer(playerName)
 	local players = Spring.GetPlayerList()
@@ -84,25 +85,45 @@ local function CloseVote()
 		votesCountYes = 0
 		votesCountNo = 0
 		minimized = false
+		gl.DeleteList(voteDlist)
 		voteDlist = nil
 		voteName = nil
 		weAreVoteOwner = nil
 		eligibleToVote = false
-		if WG.guishader then
-			WG.guishader.DeleteDlist("voteinterface")
+		-- (the guishader deletes the list it holds; one it does not know is deleted here)
+		if not (WG.guishader and WG.guishader.DeleteDlist("voteinterface")) and dlistGuishader then
+			gl.DeleteList(dlistGuishader)
 		end
-		gl.DeleteList(voteDlist)
+		dlistGuishader = nil
 	end
+end
+
+-- the button under the mouse, as the window's list marks it (hovered)
+local function buttonAt(x, y)
+	if not (eligibleToVote and not minimized and not voteEndText and windowArea) then
+		return nil
+	end
+	if
+		not weAreVoteOwner
+		and math_isInRect(x, y, yesButtonArea[1], yesButtonArea[2], yesButtonArea[3], yesButtonArea[4])
+	then
+		return "y"
+	elseif math_isInRect(x, y, noButtonArea[1], noButtonArea[2], noButtonArea[3], noButtonArea[4]) then
+		return "n"
+	elseif math_isInRect(x, y, closeButtonArea[1], closeButtonArea[2], closeButtonArea[3], closeButtonArea[4]) then
+		return "esc"
+	end
+	return nil
 end
 
 local function StartVote(name) -- when called without params its just to refresh (when hovering over buttons)
 	if name then
 		CloseVote()
+		voteStartTime = os.clock()
 	end
 	if voteDlist then
 		gl.DeleteList(voteDlist)
 	end
-	voteStartTime = os.clock()
 	voteDlist = gl.CreateList(function()
 		if name then
 			voteName = name
@@ -527,11 +548,18 @@ local function StartVote(name) -- when called without params its just to refresh
 		gl.Color(1, 1, 1, 1)
 	end)
 
-	-- background blur
+	-- background blur: its list made again only when the window moved or changed size
 	if WG.guishader then
-		dlistGuishader = gl.CreateList(function()
-			RectRound(windowArea[1], windowArea[2], windowArea[3], windowArea[4], elementCorner)
-		end)
+		local b, w = blurArea, windowArea
+		if not dlistGuishader or b[1] ~= w[1] or b[2] ~= w[2] or b[3] ~= w[3] or b[4] ~= w[4] then
+			if dlistGuishader then
+				gl.DeleteList(dlistGuishader)
+			end
+			b[1], b[2], b[3], b[4] = w[1], w[2], w[3], w[4]
+			dlistGuishader = gl.CreateList(function()
+				RectRound(w[1], w[2], w[3], w[4], elementCorner)
+			end)
+		end
 		WG.guishader.InsertDlist(dlistGuishader, "voteinterface", nil, widget)
 	end
 end
@@ -543,6 +571,7 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 
 	widgetSpaceMargin = WG.FlowUI.elementMargin
 	bgpadding = WG.FlowUI.elementPadding
@@ -554,6 +583,10 @@ function widget:ViewResize()
 
 	font = WG.fonts.getFont()
 	font2 = WG.fonts.getFont(2)
+
+	if voteDlist then
+		StartVote() -- the open vote is drawn again at the new size
+	end
 end
 
 function widget:PlayerChanged(playerID)
@@ -655,7 +688,7 @@ function widget:AddConsoleLine(lines, priority)
 				-- vote called
 				-- > [teh]cluster1[00] * [teh]N0by called a vote for command "stop" [!vote y, !vote n, !vote b]
 				-- > [teh]cluster2[06] * [ur]mum called a vote for command "stop please" [!vote y, !vote n, !vote b]
-				if sfind(line, " called a vote ", nil, true) then
+				if sfind(line, " called a vote ", nil, true) and sfind(line, ' "', nil, true) then
 					-- find who started the vote, and see if we're allied
 					local ownerPlayername = false
 					local alliedWithVoteOwner = false
@@ -773,42 +806,20 @@ function widget:AddConsoleLine(lines, priority)
 				end
 
 				-- > [teh]cluster1[00] * 10 users allowed to vote.
-				if voteDlist and sfind(slower(line), " users allowed to vote.", nil, true) then
-					local text = ssub(
-						line,
-						sfind(slower(line), "* ", nil, true) + 2,
-						sfind(slower(line), " users allowed to vote.", nil, true) - 1
-					)
-					if text then
-						votesEligible = tonumber(text)
-					end
+				local allowed = voteDlist and slower(line):match("%* (%d+) users allowed to vote%.")
+				if allowed then
+					votesEligible = tonumber(allowed)
 				end
 
 				-- > [teh]cluster1[00] * Vote in progress: "stop" [y:1/4, n:1/3] (43s remaining)
 				-- > [teh]cluster2[00] * Vote in progress: "resign Raghna TEAM" [y:2/4(3), n:0/2(3)] (57s remaining)
 				-- > [teh]cluster2[00] * Vote in progress: "resign [teh]Teddy TEAM" [y:1/1(4), n:0/1(3), votes:1/3] (40s remaining)
-				if voteDlist and sfind(slower(line), "vote in progress:", nil, true) then
-					local text = ssub(line, sfind(slower(line), "vote in progress:", nil, true) + 18)
-					text = ssub(text, sfind(text, '" [', nil, true) + 3)
-					text = ssub(text, 1, sfind(text, "]", nil, true) - 1)
-					-- yes votes
-					local str = ssub(text, sfind(text, "y:", nil, true) + 2)
-					local yesVotes = ssub(str, 1, sfind(str, "/", nil, true) - 1)
-					local yesVotesNeeded = ssub(str, sfind(str, "/", nil, true) + 1, sfind(str, ",", nil, true) - 1)
-					if yesVotesNeeded and sfind(yesVotesNeeded, "(", nil, true) then
-						yesVotesNeeded = ssub(yesVotesNeeded, 1, sfind(yesVotesNeeded, "(", nil, true) - 1)
-					end
-					-- no votes
-					str = ssub(text, sfind(text, "n:", nil, true) + 2)
-					local noVotes = ssub(str, 1, sfind(str, "/", nil, true) - 1)
-					local noVotesNeeded = ssub(str, sfind(str, "/", nil, true) + 1)
-					if sfind(str, ",", nil, true) then
-						noVotesNeeded = ssub(noVotesNeeded, 1, sfind(str, ",", nil, true) - 1)
-					end
-					if noVotesNeeded and sfind(noVotesNeeded, "(", nil, true) then
-						noVotesNeeded = ssub(noVotesNeeded, 1, sfind(noVotesNeeded, "(", nil, true) - 1)
-					end
-					if yesVotes and yesVotesNeeded and noVotes and noVotesNeeded then
+				-- (the counts are in the brackets after the quoted command; a line in another shape is left alone)
+				local counts = voteDlist and slower(line):match('vote in progress: ".*" %[(.-)%]')
+				if counts then
+					local yesVotes, yesVotesNeeded = counts:match("y:(%d+)/(%d+)")
+					local noVotes, noVotesNeeded = counts:match("n:(%d+)/(%d+)")
+					if yesVotes and noVotes then
 						yesVotesNeeded = tonumber(yesVotesNeeded)
 						noVotesNeeded = tonumber(noVotesNeeded)
 						votesCountYes = tonumber(yesVotes)
@@ -821,6 +832,7 @@ function widget:AddConsoleLine(lines, priority)
 								votesEligible = yesVotesNeeded + noVotesNeeded - 1
 							end
 						end
+						voteStartTime = os.clock()
 						StartVote()
 					end
 				end
@@ -832,23 +844,15 @@ end
 function widget:MousePress(x, y, button)
 	if voteDlist and eligibleToVote and not voteEndText and button == 1 then
 		if math_isInRect(x, y, windowArea[1], windowArea[2], windowArea[3], windowArea[4]) then
-			if
-				not weAreVoteOwner
-				and math_isInRect(x, y, yesButtonArea[1], yesButtonArea[2], yesButtonArea[3], yesButtonArea[4])
-			then
+			-- (nothing while minimized: its buttons do not show)
+			local pressed = buttonAt(x, y)
+			if pressed == "y" then
 				Spring.SendCommands("say !vote y")
 				MinimizeVote()
-			elseif math_isInRect(x, y, noButtonArea[1], noButtonArea[2], noButtonArea[3], noButtonArea[4]) then
-				if weAreVoteOwner then
-					Spring.SendCommands("say !endvote")
-					MinimizeVote()
-				else
-					Spring.SendCommands("say !vote n")
-					MinimizeVote()
-				end
-			elseif
-				math_isInRect(x, y, closeButtonArea[1], closeButtonArea[2], closeButtonArea[3], closeButtonArea[4])
-			then
+			elseif pressed == "n" then
+				Spring.SendCommands(weAreVoteOwner and "say !endvote" or "say !vote n")
+				MinimizeVote()
+			elseif pressed == "esc" then
 				Spring.SendCommands("say !vote b")
 				MinimizeVote()
 			end
@@ -865,34 +869,10 @@ function widget:DrawScreen()
 	if voteDlist then
 		if not WG.topbar or not WG.topbar.showingQuit() then
 			if eligibleToVote then
+				-- drawn again when the mouse comes onto another button or leaves one
 				local x, y, _ = spGetMouseState()
-				if hovered then
+				if buttonAt(x, y) ~= hovered then
 					StartVote() -- refresh
-				elseif
-					windowArea and math_isInRect(x, y, windowArea[1], windowArea[2], windowArea[3], windowArea[4])
-				then
-					if
-						not weAreVoteOwner
-							and math_isInRect(
-								x,
-								y,
-								yesButtonArea[1],
-								yesButtonArea[2],
-								yesButtonArea[3],
-								yesButtonArea[4]
-							)
-						or math_isInRect(x, y, noButtonArea[1], noButtonArea[2], noButtonArea[3], noButtonArea[4])
-						or math_isInRect(
-							x,
-							y,
-							closeButtonArea[1],
-							closeButtonArea[2],
-							closeButtonArea[3],
-							closeButtonArea[4]
-						)
-					then
-						StartVote() -- refresh
-					end
 				end
 			end
 			gl.CallList(voteDlist)

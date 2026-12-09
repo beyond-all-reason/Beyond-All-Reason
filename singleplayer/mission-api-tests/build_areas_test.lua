@@ -15,16 +15,30 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'defineTeethCountdown' },
+	},
+
 	defineTeeth = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'defineTeeth',
 		},
 		actions = { 'defineTeeth', 'messageDefineTeeth' },
 	},
 }
 
 local actions = {
+
+	defineTeethCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'defineTeeth',
+			seconds = 5,
+			displayed = false,
+		},
+	},
 
 	defineTeeth = {
 		type = actionTypes.DefineBuildArea,

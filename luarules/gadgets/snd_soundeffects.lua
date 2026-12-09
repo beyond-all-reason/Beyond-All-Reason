@@ -33,7 +33,8 @@ local AllyUnitFinishedSoundDelayFrames = 1
 local AllyUnitCreatedSoundDelayFrames = 1
 
 -- InitValues
-local PreviouslySelectedUnits = {}
+local prevSelectedSet = {}
+local prevSelectedCount = 0
 local ActiveStateTrackingUnitList = {}
 local selectionChanged = false
 
@@ -77,8 +78,8 @@ local spGetUnitPosition = Spring.GetUnitPosition
 local spIsUnitInView = Spring.IsUnitInView
 local spIsUnitInLos = Spring.IsUnitInLos
 local spGetSelectedUnits = Spring.GetSelectedUnits
+local spGetSelectedUnitsCount = Spring.GetSelectedUnitsCount
 local spGetMouseState = Spring.GetMouseState
-local spGetGameFrame = Spring.GetGameFrame
 local spPlaySoundFile = Spring.PlaySoundFile
 
 local math_random = math.random
@@ -156,55 +157,66 @@ function gadget:Update()
 	end
 end
 
+local function clearPrevSelectedSet()
+	for unitID in pairs(prevSelectedSet) do
+		prevSelectedSet[unitID] = nil
+	end
+	prevSelectedCount = 0
+end
+
+local function setPrevSelectedSet(selectedUnits, count)
+	for unitID in pairs(prevSelectedSet) do
+		prevSelectedSet[unitID] = nil
+	end
+
+	for i = 1, count do
+		prevSelectedSet[selectedUnits[i]] = true
+	end
+
+	prevSelectedCount = count
+end
+
 function gadget:GameFrame(n)
 	if not enabled then
 		return
 	end
 
-	CurrentGameFrame = spGetGameFrame()
+	CurrentGameFrame = n
+
 	if not selectionChanged then
-		selectionChanged = false
-		local selectedUnits = spGetSelectedUnits()
-		local selectedUnitsCount = #selectedUnits
+		local selectedUnitsCount = spGetSelectedUnitsCount()
 		if selectedUnitsCount == 0 then
-			selectionChanged = false
-			PreviouslySelectedUnits = nil
-		elseif selectedUnitsCount > 0 then
-			table.sort(selectedUnits)
-			if not PreviouslySelectedUnits then
+			if prevSelectedCount > 0 then
+				clearPrevSelectedSet()
+			end
+		else
+			local selectedUnits = spGetSelectedUnits()
+			selectedUnitsCount = #selectedUnits
+			if selectedUnitsCount ~= prevSelectedCount then
 				selectionChanged = true
-				PreviouslySelectedUnits = selectedUnits
+				setPrevSelectedSet(selectedUnits, selectedUnitsCount)
 			else
 				for i = 1, selectedUnitsCount do
-					if not PreviouslySelectedUnits[i] then
+					if not prevSelectedSet[selectedUnits[i]] then
 						selectionChanged = true
-						PreviouslySelectedUnits = selectedUnits
-					elseif
-						selectedUnits[i] ~= PreviouslySelectedUnits[i] or #selectedUnits ~= #PreviouslySelectedUnits
-					then
-						selectionChanged = true
-						PreviouslySelectedUnits = selectedUnits
+						setPrevSelectedSet(selectedUnits, selectedUnitsCount)
 						break
-					else
-						selectionChanged = false
-						PreviouslySelectedUnits = selectedUnits
 					end
 				end
 			end
 		end
-	elseif selectionChanged then
+	else
 		local _, _, LMBPress, _, _, offscreen = spGetMouseState()
 		if not LMBPress and not offscreen then
 			selectionChanged = false
-			local units = spGetSelectedUnits()
-			table.sort(units)
-			PreviouslySelectedUnits = units
-			local unitcount = #units
+			local selectedUnits = spGetSelectedUnits()
+			local unitcount = #selectedUnits
+			setPrevSelectedSet(selectedUnits, unitcount)
 			if unitcount > 1 then
-				local unitID = units[math_random(1, unitcount)]
+				local unitID = selectedUnits[math_random(1, unitcount)]
 				PlaySelectSound(unitID)
 			elseif unitcount == 1 then
-				local unitID = units[1]
+				local unitID = selectedUnits[1]
 				PlaySelectSound(unitID)
 			end
 		end
@@ -217,29 +229,24 @@ function gadget:GameFrame(n)
 
 		if previousActiveState ~= currentlyActive then
 			local posx, posy, posz = spGetUnitPosition(unitID)
+			local soundDefs = GUIUnitSoundEffects[unitDefID]
 			if currentlyActive == 1 then
 				ActiveStateTrackingUnitList[unitID] = 1
-				if myTeamID == unitsTeam[unitID] then
-					if GUIUnitSoundEffects[unitDefID].BaseSoundDeactivate then
-						local sound = GUIUnitSoundEffects[unitDefID].BaseSoundDeactivate
+				local sound = soundDefs.BaseSoundDeactivate
+				if sound then
+					if myTeamID == unitsTeam[unitID] then
 						spPlaySoundFile(pickSound(sound), 1, posx, posy, posz, "sfx")
-					end
-				elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
-					if GUIUnitSoundEffects[unitDefID].BaseSoundDeactivate then
-						local sound = GUIUnitSoundEffects[unitDefID].BaseSoundDeactivate
+					elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
 						spPlaySoundFile(pickSound(sound), 0.5, posx, posy, posz, "sfx")
 					end
 				end
 			elseif currentlyActive == 2 then
 				ActiveStateTrackingUnitList[unitID] = 2
-				if myTeamID == unitsTeam[unitID] then
-					if GUIUnitSoundEffects[unitDefID].BaseSoundActivate then
-						local sound = GUIUnitSoundEffects[unitDefID].BaseSoundActivate
+				local sound = soundDefs.BaseSoundActivate
+				if sound then
+					if myTeamID == unitsTeam[unitID] then
 						spPlaySoundFile(pickSound(sound), 1, posx, posy, posz, "sfx")
-					end
-				elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
-					if GUIUnitSoundEffects[unitDefID].BaseSoundActivate then
-						local sound = GUIUnitSoundEffects[unitDefID].BaseSoundActivate
+					elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
 						spPlaySoundFile(pickSound(sound), 0.5, posx, posy, posz, "sfx")
 					end
 				end

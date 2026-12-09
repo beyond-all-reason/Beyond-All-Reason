@@ -6,24 +6,39 @@ local actionTypes = GG["MissionAPI"].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { "setupCountdown", "liftCountdown" },
+	},
+
 	setup = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = "setup",
 		},
 		actions = { "spawnBuilders", "limitTowers", "messageIntro" },
 	},
 
 	lift = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 60,
+			countdownID = "lift",
 		},
 		actions = { "unlimitTowers", "messageLift" },
 	},
 }
 
 local actions = {
+
+	setupCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = "setup", seconds = 1, displayed = false },
+	},
+
+	liftCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = "lift", seconds = 60, displayed = false },
+	},
 
 	spawnBuilders = {
 		type = actionTypes.SpawnUnits,

@@ -48,7 +48,7 @@ describe("mission_api.objectives_loader", function()
 	describe("condition records", function()
 		it("contributes a record per objective and remembers its trigger ID", function()
 			local _, rawTriggers = load({
-				alpha = { textKey = "a", type = types.TimeElapsed, parameters = { gameFrame = 3 } },
+				alpha = { textKey = "a", type = types.CountdownFinished, parameters = { countdownID = "alpha" } },
 			})
 
 			assert.is_not_nil(rawTriggers.__objective_alpha)
@@ -76,13 +76,13 @@ describe("mission_api.objectives_loader", function()
 
 		-- As a lower bound, 0 would be met before the player did anything.
 		it("defaults parameters to an empty table", function()
-			local _, rawTriggers = load({ alpha = { textKey = "a", type = types.TimeElapsed } })
+			local _, rawTriggers = load({ alpha = { textKey = "a", type = types.MissionStarted } })
 
 			assert.are.same({}, rawTriggers.__objective_alpha.parameters)
 		end)
 
 		it("starts inactive and is never repeating, so completion stays latched", function()
-			local _, rawTriggers = load({ alpha = { textKey = "a", type = types.TimeElapsed } })
+			local _, rawTriggers = load({ alpha = { textKey = "a", type = types.MissionStarted } })
 			local settings = rawTriggers.__objective_alpha.settings
 
 			assert.is_false(settings.active)
@@ -91,7 +91,7 @@ describe("mission_api.objectives_loader", function()
 		end)
 
 		it("completes and reports progress through the objectives module instead of running actions", function()
-			local _, rawTriggers = load({ alpha = { textKey = "a", type = types.TimeElapsed } })
+			local _, rawTriggers = load({ alpha = { textKey = "a", type = types.MissionStarted } })
 			local record = rawTriggers.__objective_alpha
 
 			record.onActivate()
@@ -104,7 +104,7 @@ describe("mission_api.objectives_loader", function()
 
 		it("restricts the record to the stages its objective appears in", function()
 			local _, rawTriggers = load(
-				{ alpha = { textKey = "a", type = types.TimeElapsed } },
+				{ alpha = { textKey = "a", type = types.MissionStarted } },
 				{ first = { objectives = { "alpha" } }, second = { objectives = { "alpha" } } }
 			)
 			local stages = rawTriggers.__objective_alpha.settings.stages

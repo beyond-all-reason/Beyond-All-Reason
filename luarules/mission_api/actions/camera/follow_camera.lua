@@ -2,7 +2,9 @@ local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 
 -- Follows a unit (the middle of the group when several share the name) or watches a position.
 local function followCamera(unitName, position, distance, pitch, yaw, fov, duration, transitionDuration, easing, smoothing, ending, restoreSlot, restoreDuration, restoreEasing, releaseDuration, releaseEasing, clock)
+	local cameraActionID = GG['MissionAPI'].Modules.Camera.StartCameraAction()
 	SendToUnsynced('MissionCameraFollow', {
+		cameraActionID = cameraActionID,
 		target = GG['MissionAPI'].Modules.Camera.BuildTarget(unitName, position),
 		distance = distance,
 		pitch = pitch,

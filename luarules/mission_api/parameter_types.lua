@@ -36,6 +36,7 @@ local types = {
 	CutsceneScriptID = "CutsceneScriptID",
 	UnitName = "UnitName",
 	FeatureName = "FeatureName",
+	AreaName = "AreaName",
 	UnitDefName = "UnitDefName",
 	FeatureDefName = "FeatureDefName",
 	WeaponDefName = "WeaponDefName",
@@ -47,6 +48,7 @@ local types = {
 	Resource = "Resource",
 	VideoFile = "VideoFile",
 	SkyboxFile = "SkyboxFile",
+	ImageFile = "ImageFile",
 	Difficulty = "Difficulty",
 	CameraEasing = "CameraEasing",
 	CameraSequenceEnd = "CameraSequenceEnd",
@@ -63,6 +65,7 @@ local types = {
 	AiState = "AiState",
 	SquadTask = "SquadTask",
 	VariableKey = "VariableKey",
+	MessageType = "MessageType",
 
 	-- Number Validators:
 	Number = "Number",
@@ -72,7 +75,6 @@ local types = {
 	TimeOfDay = "TimeOfDay",
 	CompassAngle = "CompassAngle",
 	Elevation = "Elevation",
-	MessageType = "MessageType",
 	Integer = "Integer",
 
 	-- Boolean Validators:

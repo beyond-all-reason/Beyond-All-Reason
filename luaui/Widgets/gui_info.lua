@@ -786,6 +786,7 @@ end
 function widget:ViewResize()
 	tracy.ZoneBeginN("W:Info:ViewResize")
 	ViewResizeUpdate = true
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
 
 	vsx, vsy = Spring.GetViewGeometry()
 
@@ -3253,6 +3254,17 @@ function checkChanges()
 		-- tooltip text
 	else
 		local newTooltip = spGetCurrentTooltip()
+		-- under a shroud (WG.shroud) the engine's text would still name a feature on never seen ground
+		local shroud = WG.shroud
+		if
+			shroud
+			and shroud.active
+			and hoverType == "ground"
+			and type(hoverData) == "table"
+			and shroud.isHidden(hoverData[1], hoverData[3])
+		then
+			newTooltip = ""
+		end
 		if newTooltip ~= currentTooltip then
 			currentTooltip = newTooltip
 			doUpdate = true

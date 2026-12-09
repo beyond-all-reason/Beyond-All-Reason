@@ -2,48 +2,81 @@ local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'addMarkersCountdown', 'drawLinesCountdown', 'removeMarkerCountdown', 'removeLineCountdown',
+			'removeAllCountdown',
+		},
+	},
+
 	addMarkers = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'addMarkers',
 		},
 		actions = { 'addMarkerToRemove', 'addMarkerToKeep', 'messageAddMarkers' },
 	},
 
 	drawLines = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'drawLines',
 		},
 		actions = { 'drawLines', 'drawTriangle', 'messageDrawLines' },
 	},
 
 	removeMarker = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 12,
+			countdownID = 'removeMarker',
 		},
 		actions = { 'removeMarker', 'messageRemoveMarker' },
 	},
 
 	removeLine = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 15,
+			countdownID = 'removeLine',
 		},
 		actions = { 'removeBox', 'messageRemoveLine' },
 	},
 
 	removeAll = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 18,
+			countdownID = 'removeAll',
 		},
 		actions = { 'removeAll', 'removeAllLines', 'messageRemoveAll' },
 	},
 }
 
 local actions = {
+	addMarkersCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'addMarkers', seconds = 3, displayed = false },
+	},
+
+	drawLinesCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'drawLines', seconds = 6, displayed = false },
+	},
+
+	removeMarkerCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'removeMarker', seconds = 12, displayed = false },
+	},
+
+	removeLineCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'removeLine', seconds = 15, displayed = false },
+	},
+
+	removeAllCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'removeAll', seconds = 18, displayed = false },
+	},
+
 	addMarkerToRemove = {
 		type = actionTypes.AddMapMarker,
 		parameters = {

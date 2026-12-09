@@ -28,6 +28,16 @@ per-test `PASS` / `FAIL` / `SKIP` lines are in the console output and `$BAR_DATA
 Do not use `start.sh` for this: it deletes `LuaUI/Config` in the write directory, which is disposable in the
 container but is your real configuration in an installed client.
 
+## Running on a holiday date
+
+Holiday content loads only in a game dated inside its event (`common/holidays.lua`). To run the suite on a date, add
+`date_year`, `date_month`, and `date_day` to the start script's `[MODOPTIONS]`. With docker compose, put that start
+script in `testlog/` and name it in `BAR_STARTSCRIPT`:
+
+```sh
+BAR_STARTSCRIPT=testlog/startscript.txt docker compose up
+```
+
 ## test file locations
 Some tests exist in
  - [common/testing/infologtest.lua](../../common/testing/infologtest.lua)
@@ -36,3 +46,5 @@ Some tests exist in
 
 ## CICD
 Note: these tests are run as part of GitHub Actions on every PR.
+
+Every night at 02:00 UTC they also run once for each holiday event, on a date in `test_integration_holidays.yml`.

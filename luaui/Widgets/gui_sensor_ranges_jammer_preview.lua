@@ -116,7 +116,7 @@ local shaderConfig = {
 	MINIMAP_OUTLINE_ALPHA = 0.4, -- opacity of the OUTLINE_COLOR border on the minimap around the previewed jammer's coverage
 	MINIMAP_ALLIED_OUTLINE_ALPHA = 0.25, -- opacity of that border around cells covered only by other allied jammers
 	MINIMAP_OUTLINE_WIDTH = 2, -- minimap outline width in pixels at 1080p, scaled with the screen's vertical resolution
-	INACTIVE_ALPHA = 0.5, -- fill opacity of a selected jammer that does not jam (off, stunned, paused or unpaid), relative to a jamming one's
+	INACTIVE_ALPHA = 0.0, -- fill opacity of a selected jammer that does not jam (off, stunned, paused or unpaid), relative to a jamming one's: none, only its outline
 	INACTIVE_OUTLINE_ALPHA = 0.4, -- opacity of its outline, relative to a jamming one's
 	MIN_COVERAGE = 0.04, -- cells fainter than this are not drawn
 	SPAWN_SPEED = 18.0, -- jammer ranges per second the spawn ripple travels outward
@@ -1578,8 +1578,9 @@ function widget:Shutdown()
 		shader:Delete()
 	end
 	for _, layer in ipairs(layers) do
-		layer.sheetShader:Delete()
-		layer.minimapShader:Delete()
+		for _, shader in ipairs({ layer.sheetShader, layer.minimapShader }) do
+			shader:Delete()
+		end
 	end
 end
 

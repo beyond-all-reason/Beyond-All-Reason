@@ -48,6 +48,7 @@ local screenHeightOrg = 610
 local screenWidthOrg = 950
 -- the window's sizes in pixels at 1080p, and how its list is laid out
 local tuning = {
+	pageSide = 238, -- what a page's panel gets beside it: the column and the gap after it
 	controlsWidth = 200, -- the column the controls share; sliders and dropdowns span it
 	controlsAlignLeft = true, -- toggles at the left edge of that column, else at its right end
 	compactColumns = 2, -- toggles per line in grids: notifications, playlist tracks, auto cloak units
@@ -209,6 +210,10 @@ local view = {
 	picker = false --[[@as table|false]],
 	-- a press went to the picker, so its release does nothing else
 	pickerHeld = false --[[@as boolean]],
+	-- the page shown in place of the rows ("keybinds": the keybind editor, its panel beside the column)
+	page = false --[[@as string|false]],
+	-- whether the keybind editor offered its page when last looked (its entry in the column)
+	hadDock = false --[[@as boolean]],
 }
 
 -- the parts of the window, each drawing itself and recording in layout where it went
@@ -232,13 +237,48 @@ end
 
 local showOnceMore = false -- used because of GUI shader delay
 
+-- The keybind editor's dock (WG.keybinds.dock): what shows its panel as a page of this window.
+function view.dock()
+	local keybinds = WG.keybinds ---@type table?
+	return keybinds and keybinds.dock or nil
+end
+
+-- The window's size at 1080p: the settings', or on a page what that needs beside the column, at least as high.
+function view.windowSize()
+	local dock = view.page and view.dock()
+	if dock then
+		local w, h = dock.size()
+		return w + tuning.pageSide, math.max(screenHeightOrg, h)
+	end
+	return screenWidthOrg, screenHeightOrg
+end
+
+-- What the page's panel asks of this window: its rect beside the column (its own padding is the gap), this
+-- window's whole rect (what its dialogs dim), closing, and another size for it.
+view.host = {
+	rect = function()
+		local s = widgetScale
+		return screenX + math.floor(8 * s) + math.floor(230 * s), screenY - screenHeight, screenX + screenWidth, screenY
+	end,
+	frame = function()
+		return screenX, screenY - screenHeight, screenX + screenWidth, screenY
+	end,
+	close = function()
+		view.close()
+	end,
+	resized = function()
+		view.resize()
+	end,
+}
+
 function view.resize()
 	vsx, vsy = Spring.GetViewGeometry()
 
 	widgetScale = (vsy / 1080)
 
-	screenHeight = math.floor(screenHeightOrg * widgetScale)
-	screenWidth = math.floor(screenWidthOrg * widgetScale)
+	local widthOrg, heightOrg = view.windowSize()
+	screenHeight = math.floor(heightOrg * widgetScale)
+	screenWidth = math.floor(widthOrg * widgetScale)
 	screenX = math.floor((vsx * centerPosX) - (screenWidth / 2))
 	screenY = math.floor((vsy * centerPosY) + (screenHeight / 2))
 
@@ -266,9 +306,30 @@ function view.resize()
 	end
 	view.setLayout()
 
-	backgroundGuishader = glDeleteList(backgroundGuishader)
+	view.updateBlur()
 	view.build()
 	view.refresh()
+end
+
+-- The blur behind the window at its rect now, handed to guishader at once: that builds its regions before this
+-- widget draws, and takes a list made again under the deleted one's id for no change (the old size's blur stays).
+function view.updateBlur()
+	local old = backgroundGuishader
+	backgroundGuishader = nil
+	if show and WG.guishader then
+		backgroundGuishader = glCreateList(function()
+			local w = layout.window
+			RectRound(w[1], w[2], w[3], w[4], elementCorner, 1, 1, 1, 1)
+		end)
+		WG.guishader.InsertDlist(backgroundGuishader, "options", true, widget)
+	end
+	if old then
+		glDeleteList(old)
+	end
+end
+
+function widget:SettingChanged(key)
+	upkeep.settingChanged(key)
 end
 
 function widget:ViewResize()
@@ -277,7 +338,7 @@ function widget:ViewResize()
 end
 
 function widget:TextInput(char) -- if it isn't working: chobby probably hijacked it
-	if not upkeep.chobbyInterface and not Spring.IsGUIHidden() and show then
+	if not upkeep.chobbyInterface and not Spring.IsGUIHidden() and show and not view.page then
 		-- typing searches straight away; until then the field shows what it is for
 		searchBox:focus()
 		searchBox:textInput(char)
@@ -302,6 +363,16 @@ function view.makeSearchBox()
 	})
 end
 
+-- The text input is the window's while it shows its rows; a page takes it itself.
+function view.ownText()
+	if show and not view.page then
+		widgetHandler.textOwner = widget --widgetHandler:OwnText()
+		Spring.SDLStartTextInput() -- because: touch chobby's text edit field once and widget:TextInput is gone for the game, so we make sure its started!
+	elseif widgetHandler.textOwner == widget then
+		widgetHandler.textOwner = nil
+	end
+end
+
 -- Opening takes text input for the search field, so typing searches straight away; closing gives
 -- it back. The search itself is kept for the next time.
 function view.open()
@@ -309,8 +380,10 @@ function view.open()
 		WG.topbar.hideWindows()
 	end
 	show = true
-	widgetHandler.textOwner = widget --widgetHandler:OwnText()
-	Spring.SDLStartTextInput() -- because: touch chobby's text edit field once and widget:TextInput is gone for the game, so we make sure its started!
+	view.ownText()
+	if searchBox and not backgroundGuishader then
+		view.updateBlur() -- (with the window's first frame, not one after it)
+	end
 	if searchBox then
 		-- other widgets may have changed settings while it was closed
 		view.build()
@@ -319,7 +392,74 @@ function view.open()
 	model.forceUpdate = true -- Update reads again what can change elsewhere, like the window's size
 end
 
+-- Shows a page in place of the rows and opens the window on it (WG.options.openPage): the keybind editor's
+-- panel beside the column, the window sized for it. False without that page.
+function view.openPage(name)
+	local dock = name == "keybinds" and view.dock()
+	if not (dock and searchBox) then
+		return false
+	end
+	if view.page == name and show and dock.attached() then
+		return true
+	end
+	-- what the rows held is let go; a search would leave the column without its tabs
+	openSelect, selectClickAllowHide, draggingSlider = nil, nil, nil
+	view.closePicker()
+	listScroller:drag(0, false)
+	if searchBox:getText() ~= "" then
+		searchBox:setText("")
+	end
+	searchBox:blur()
+	view.page = name
+	view.open() -- (its text input is the page's)
+	view.resize()
+	dock.attach(view.host)
+	view.refresh()
+	return true
+end
+
+-- The page is gone: the settings' size and rows again. quiet: only let go of it (a shutdown).
+function view.closePage(quiet)
+	local dock = view.dock()
+	view.page = false
+	if dock and dock.attached() then
+		dock.detach()
+	end
+	if not quiet then
+		view.ownText()
+		view.resize()
+	end
+end
+
+-- Leaves the page, then after(): its unsaved edits ask first, and staying is an answer.
+function view.leavePage(after)
+	local function left()
+		view.closePage()
+		if after then
+			after()
+		end
+	end
+	local dock = view.dock()
+	if dock and dock.attached() then
+		dock.leave(left)
+	else
+		left()
+	end
+end
+
+-- Closes the window; from a page with unsaved edits once that is answered.
 function view.close()
+	if view.page then
+		view.leavePage(view.closeNow)
+	else
+		view.closeNow()
+	end
+end
+
+function view.closeNow()
+	if view.page then
+		view.closePage(true)
+	end
 	show = false
 	openSelect = nil
 	draggingSlider = nil
@@ -492,6 +632,11 @@ function view.setLayout()
 		rowTop,
 		math.floor((rowTop - rowBottom) * 0.5)
 	)
+	-- a page's panel takes its rect from this window's: laid out after it
+	local dock = view.page and view.dock()
+	if dock and dock.attached() then
+		dock.relayout()
+	end
 end
 
 -- A family is folded or opened by hand, or all open under "unfold all". Otherwise it starts folded
@@ -967,7 +1112,8 @@ function draw.sidebar()
 			and y - metrics.groupHeight >= bottom
 		then
 			local r = { x1, y - metrics.groupHeight, x2, y }
-			local open = not searching and group.id == currentGroupTab
+			-- (on a page no tab is open)
+			local open = not searching and not view.page and group.id == currentGroupTab
 			local selected = open or group == litGroup
 			if selected then
 				RectRound(
@@ -1030,11 +1176,26 @@ function draw.sidebar()
 				end
 			end
 
-			-- the keybinds are a window of their own: this entry switches to it
-			if group.id == "control" and not searching and WG.keybinds and y - metrics.groupHeight >= bottom then
+			-- the keybind editor is a page: this entry shows it in place of the rows, lit like a tab meanwhile
+			if group.id == "control" and not searching and view.dock() and y - metrics.groupHeight >= bottom then
 				local r = { x1, y - metrics.groupHeight, x2, y }
+				local selected = view.page == "keybinds"
+				if selected then
+					RectRound(
+						r[1] + metrics.inset,
+						r[2],
+						r[3] - metrics.inset,
+						r[4],
+						metrics.csSmall,
+						1,
+						1,
+						1,
+						1,
+						look.selectedFill
+					)
+				end
 				font:Print(
-					look.group .. BAR.I18N("ui.keybinds.title"),
+					(selected and look.groupSelected or look.group) .. BAR.I18N("ui.keybinds.title"),
 					x1 + metrics.sidePad,
 					math.floor((r[2] + r[4]) * 0.5),
 					metrics.groupFs,
@@ -1258,23 +1419,31 @@ function DrawWindow()
 	glTexture(false)
 	local w, a = layout.window, layout.area
 	UiElement(w[1], w[2], w[3], w[4], 1, 1, 1, 1, 1, 1, 1, 1, WG.FlowUI.clampedOpacity)
-	RectRound(
-		layout.listX1,
-		a[2],
-		a[3],
-		layout.stripTop,
-		metrics.csSmall,
-		1,
-		1,
-		1,
-		1,
-		look.stripFill,
-		look.stripFillTop
-	)
+	-- (a page draws itself beside the column)
+	local rows = not view.page
+	if rows then
+		RectRound(
+			layout.listX1,
+			a[2],
+			a[3],
+			layout.stripTop,
+			metrics.csSmall,
+			1,
+			1,
+			1,
+			1,
+			look.stripFill,
+			look.stripFillTop
+		)
+	end
 	font:Begin()
 	font:SetOutlineColor(0, 0, 0, 0.4)
 	draw.sidebar()
-	draw.lines()
+	if rows then
+		draw.lines()
+	else
+		layout.rows, layout.rowOf = {}, {}
+	end
 	font:End()
 	glColor(1, 1, 1, 1)
 end
@@ -1294,8 +1463,24 @@ function widget:Update(dt)
 		return
 	end
 
-	model.runScheduled(view.picker and view.picker.option.id)
+	model.runScheduled((draggingSlider and draggingSlider.id) or (view.picker and view.picker.option.id))
 	upkeep.update(dt)
+
+	-- the keybind editor came or went (a reload, switched off): its entry in the column, and the page it is
+	local dock = view.dock()
+	if view.page then
+		if not dock then
+			view.closePage()
+		elseif show and not dock.attached() then
+			dock.attach(view.host)
+		end
+	end
+	if (dock ~= nil) ~= view.hadDock then
+		view.hadDock = dock ~= nil
+		if show and windowList then
+			view.refresh()
+		end
+	end
 
 	sec2 = sec2 + dt
 	if sec2 > 0.5 then
@@ -1374,6 +1559,30 @@ function draw.header(mx, my)
 	draw.switch(layout.switch, layout.switchHit, on, caption, mx, my)
 end
 
+-- The column's entry under the mouse lit, unless it is the one showing. True when the mouse is on one.
+function draw.sidebarHover(mx, my)
+	for _, entry in ipairs(layout.sidebar) do
+		local r = entry.rect
+		if inRect(r, mx, my) then
+			local showing = entry.window and view.page == entry.window
+				or (entry.group and not view.page and entry.group.id == currentGroupTab and not view.searching())
+			if not showing then
+				UiSelectHighlight(
+					r[1] + metrics.inset,
+					r[2],
+					r[3] - metrics.inset,
+					r[4],
+					metrics.csSmall,
+					look.hoverOpacity,
+					look.white
+				)
+			end
+			return true
+		end
+	end
+	return false
+end
+
 -- The selected row is marked, and what the mouse is over lights up: a tab or section in the column, the
 -- part of a row that folds its family, or a row (green when clicking it does something) and its
 -- control. Returns the hovered row, for the strip.
@@ -1402,22 +1611,8 @@ function draw.hover(mx, my, ml)
 	if view.picker then
 		return layout.rowOf[view.picker.option]
 	end
-	for _, entry in ipairs(layout.sidebar) do
-		local r = entry.rect
-		if inRect(r, mx, my) then
-			if not (entry.group and entry.group.id == currentGroupTab and not view.searching()) then
-				UiSelectHighlight(
-					r[1] + metrics.inset,
-					r[2],
-					r[3] - metrics.inset,
-					r[4],
-					metrics.csSmall,
-					look.hoverOpacity,
-					look.white
-				)
-			end
-			return nil
-		end
+	if draw.sidebarHover(mx, my) then
+		return nil
 	end
 	if my < layout.listBottom or my > layout.listTop then
 		return nil
@@ -1926,28 +2121,35 @@ function widget:DrawScreen()
 
 			glCallList(windowList)
 			if WG.guishader and not backgroundGuishader then
-				backgroundGuishader = glCreateList(function()
-					local w = layout.window
-					RectRound(w[1], w[2], w[3], w[4], elementCorner, 1, 1, 1, 1)
-				end)
-				WG.guishader.InsertDlist(backgroundGuishader, "options", nil, self)
+				view.updateBlur()
 			end
 			showOnceMore = false
 
-			searchBox:draw()
-			font:Begin()
-			font:SetOutlineColor(0, 0, 0, 0.4)
-			draw.header(mx, my)
-			draw.scrollbar(mx, my)
-			draw.strip(draw.hover(mx, my, ml), mx, my)
-			font:End()
-			if openSelect ~= nil then
-				draw.selectPopup(mx, my)
-			elseif prevSelectHover ~= nil then
-				prevSelectHover = nil
-			end
-			if view.picker then
-				draw.picker(mx, my)
+			if view.page then
+				-- the column live, then the page's panel over the window (a float of its takes the mouse)
+				local dock = view.dock()
+				if dock then
+					if not dock.covered() then
+						draw.sidebarHover(mx, my)
+					end
+					dock.draw()
+				end
+			else
+				searchBox:draw()
+				font:Begin()
+				font:SetOutlineColor(0, 0, 0, 0.4)
+				draw.header(mx, my)
+				draw.scrollbar(mx, my)
+				draw.strip(draw.hover(mx, my, ml), mx, my)
+				font:End()
+				if openSelect ~= nil then
+					draw.selectPopup(mx, my)
+				elseif prevSelectHover ~= nil then
+					prevSelectHover = nil
+				end
+				if view.picker then
+					draw.picker(mx, my)
+				end
 			end
 			glColor(1, 1, 1, 1)
 		elseif WG.guishader and backgroundGuishader then
@@ -1972,7 +2174,8 @@ end
 -- Enter an open dropdown too; while the search field is typed in, it keeps left, right, Enter, Home
 -- and End. Every other key goes to the search field, and none reach the game while the window is open.
 function widget:KeyPress(key, mods)
-	if not show then
+	-- (a page takes its keys itself)
+	if not show or view.page then
 		return false
 	end
 	if view.picker and (key == 27 or key == 13 or key == 271) then
@@ -2100,6 +2303,12 @@ end
 
 -- opens the tab an option is on, unfolds its family and scrolls its row into view
 function view.reveal(option)
+	if view.page then -- (the rows first)
+		view.leavePage(function()
+			view.reveal(option)
+		end)
+		return
+	end
 	if searchBox and searchBox:getText() ~= "" then
 		searchBox:setText("")
 	end
@@ -2137,6 +2346,11 @@ function widget:MouseWheel(up, value)
 		return
 	end
 	local mx, my = Spring.GetMouseState()
+	-- a page scrolls itself; the column has nothing to scroll (taken all the same: no zoom behind the window)
+	local dock = view.page and view.dock()
+	if dock then
+		return not dock.inside(mx, my)
+	end
 	-- on the color picker the list stays put
 	local part = view.picker and view.picker.ui:partAt(mx, my)
 	if type(part) == "number" then
@@ -2290,7 +2504,7 @@ local function pressOnHeader(mx, my)
 	elseif not model.devMode and inRect(layout.switchHit, mx, my) then
 		if model.devUI then
 			-- the way its own row turns it off: reloads the UI
-			applyOptionValueByID("devmode", false)
+			applyOptionValueByID("devui", false)
 		else
 			model.advSettings = not model.advSettings
 			view.build()
@@ -2305,30 +2519,17 @@ local function pressOnHeader(mx, my)
 	return true
 end
 
--- Toggles another window as the top bar's button for it does: this one closes, as only one is open at a time.
-function view.switchTo(name)
-	local window = WG[name]
-	if not window then
-		return
-	end
-	local wasOpen = window.isvisible()
-	view.pressedInside = nil
-	if WG.topbar and WG.topbar.hideWindows then
-		WG.topbar.hideWindows()
-	else
-		view.close()
-	end
-	if not wasOpen then
-		window.toggle(true)
-	end
-end
-
--- a press in the column: open a tab or another window, or scroll to a section (or a tab's search results)
+-- a press in the column: open a tab or a page, or scroll to a section (or a tab's search results)
 local function pressOnSidebar(mx, my)
 	for _, entry in ipairs(layout.sidebar) do
 		if inRect(entry.rect, mx, my) then
 			if entry.window then
-				view.switchTo(entry.window)
+				view.openPage(entry.window)
+			elseif entry.group and view.page then
+				local group = entry.group
+				view.leavePage(function()
+					view.openTab(group)
+				end)
 			elseif entry.group and not view.searching() then
 				if entry.group.id == currentGroupTab then
 					view.scrollBy(-view.scroll)
@@ -2364,6 +2565,12 @@ function mouseEvent(mx, my, button, release)
 	-- A press on a top bar button is the top bar's to handle: it closes the open windows
 	-- and opens the one that was clicked. Closing (and consuming) here would swallow it.
 	if WG.topbar and WG.topbar.buttonAt and WG.topbar.buttonAt(mx, my) then
+		return false
+	end
+
+	-- a page takes its own presses, and all of them while something of its floats
+	local dock = view.page and view.dock()
+	if dock and not release and (dock.covered() or dock.inside(mx, my)) then
 		return false
 	end
 
@@ -2412,12 +2619,16 @@ function mouseEvent(mx, my, button, release)
 				return true
 			end
 
-			if inWindow then
+			if inWindow and not view.page then
 				releaseOnRows(mx, my)
 				view.refresh()
 			end
 		elseif inWindow and not openSelect then
 			view.pressedInside = true
+			if view.page then -- (the column is all there is of this window's: the rest is the page's)
+				pressOnSidebar(mx, my)
+				return true
+			end
 			if searchBox:mousePress(mx, my) then
 				return true
 			end
@@ -2516,6 +2727,11 @@ function widget:Initialize()
 	WG.options.isvisible = function()
 		return show
 	end
+	-- its pages: openPage(name) shows one (opening the window), page() names the one shown
+	WG.options.openPage = view.openPage
+	WG.options.page = function()
+		return view.page or nil
+	end
 	WG.options.disallowEsc = function()
 		if openSelect or view.picker then
 			--or draggingSlider then
@@ -2530,7 +2746,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
-	view.close()
+	view.closeNow()
 	if windowList then
 		glDeleteList(windowList)
 		glDeleteList(backgroundGuishader)

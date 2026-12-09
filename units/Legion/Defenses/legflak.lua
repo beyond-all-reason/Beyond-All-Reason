@@ -105,6 +105,7 @@ return {
 				burst = 3,
 				burstrate = 0.02,
 				avoidfeature = false,
+				avoidfriendly = false,
 				burnblow = true,
 				canattackground = false,
 				cegtag = "flaktrailaamg",
