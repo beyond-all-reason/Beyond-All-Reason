@@ -116,6 +116,7 @@ local COLVOL_AXIS = { X = 0, Y = 1, Z = 2 } ---@type table<string, VolumeAxisInd
 ---@field radius number?
 ---@field height number?
 ---@field offsets? xyz aimpoint offsets, unit-space coordinates `{ x, y, z }`
+---@field midOffsets? xyz midpoint offsets, unit-space coordinates `{ x, y, z }`, used with `offsets` (default := half the unit height)
 
 ---See `LuaUtils::PushColVolTable`.
 ---@class UnitDefCollisionVolume
@@ -304,8 +305,8 @@ dynamicUnitCollisionVolume.armpb = {
 	off = { 40, 40, 40, 0, -8, 0, 3, 1, 1 },
 }
 dynamicUnitCollisionVolume.armplat = {
-	on = { 96, 66, 96, 0, 33, 0, 1, 1, 1 },
-	off = { 96, 44, 96, 0, 0, 0, 1, 1, 1 },
+	on = { 96, 66, 96, 0, 33, 0, 1, 1, 1, midOffsets = { 0, 0, 0 }, offsets = { 0, 0, 0 }, radius = 52 },
+	off = { 96, 44, 96, 0, 11, 0, 1, 1, 1, midOffsets = { 0, -11, 0 }, offsets = { 0, 0, 0 }, radius = 48 },
 }
 dynamicUnitCollisionVolume.armsolar = {
 	on = { 73, 76, 73, 0, -18, 1, 0, 1, 0 },
@@ -321,17 +322,15 @@ dynamicUnitCollisionVolume.cordoom = {
 }
 
 dynamicUnitCollisionVolume.corplat = {
-	on = { 96, 60, 96, 0, 28, 0, 1, 1, 1 },
-	off = { 96, 42, 96, 0, -20, 0, 1, 1, 1 },
+	on = { 96, 60, 96, 0, 28, 0, 1, 1, 1, midOffsets = { 0, 28, 0 }, offsets = { 0, 28, 0 }, radius = 51 },
+	off = { 96, 42, 96, 0, 15, 0, 1, 1, 1, midOffsets = { 0, -7, 0 }, offsets = { 0, 28, 0 }, radius = 48 },
 }
 dynamicUnitCollisionVolume.legsplab = {
-	on = { 96, 76, 96, 0, 24, 0, 1, 1, 1 },
-	off = { 96, 46, 96, 0, -12, 0, 1, 1, 1 },
+	on = { 96, 76, 96, 0, 24, 0, 1, 1, 1, midOffsets = { 0, 21.3, 0 }, offsets = { 0, 21.3, 0 }, radius = 55.76 }, -- value is correct, ignore
+	off = { 96, 46, 96, 0, 9.3, 0, 1, 1, 1, midOffsets = { 0, 0, 0 }, offsets = { 0, 21.3, 0 }, radius = 48 },
 }
 dynamicUnitCollisionVolume.legsolar = {
-
 	on = { 70, 70, 70, 0, -12, 1, 0, 1, 0 },
-
 	off = { 40, 76, 40, 0, -10, 1, 0, 1, 0 },
 }
 
