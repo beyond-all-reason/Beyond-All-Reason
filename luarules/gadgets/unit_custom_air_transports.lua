@@ -1085,7 +1085,7 @@ function gadget:AllowUnitTransportUnload(transporterID, transporterDefID, transp
 	local blocked = spTestBuildOrder(unloadPadType, goalX, goalY, goalZ, 0)
 	if blocked == 0 then
 		goalX, goalY, goalZ = spClosestBuildPos(transporterTeamID, unloadPadType, goalX, goalY, goalZ, 512, 0, 0)
-		if not goalX then 
+		if goalX == -1 then 
 			-- this currently does not happen because even unsynced ClosestBuildPos avoids out of sight buildings
 			-- But in hope of getting a fix for this LOSHack, i prepared a final check in the case 
 			-- we only then discovered there was a blocking structure once we started getting LOS.
