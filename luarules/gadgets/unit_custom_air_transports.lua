@@ -1422,7 +1422,6 @@ function gadget:CommandFallback(
 			local co = coroutine.create(function()
 				while true do
 					coroutine.yield()
-					coroutine.lastKnownParams = { cx, cy, cz, radius }
 					local posX, posY, posZ = spGetUnitPosition(transporterID)
 					---@cast posX -?
 					local disttoArea = distance2d(posX, posZ, cx, cz)
@@ -1440,17 +1439,12 @@ function gadget:CommandFallback(
 						releaseAllClaims(transporterID)
 						break
 					end
-					---@cast cmd.params -?
-					-- handle changes in area without respawning a new coroutine
-					if
-						coroutine.lastKnownParams[1] ~= cmd.params[1]
-						or coroutine.lastKnownParams[2] ~= cmd.params[2]
-						or coroutine.lastKnownParams[3] ~= cmd.params[3]
-						or coroutine.lastKnownParams[4] ~= cmd.params[4]
-					then
+					local p = cmd.params
+					---@cast p -?
+					if p[1] ~= cx or p[2] ~= cy or p[3] ~= cz or p[4] ~= radius then
+						-- area changed: drop old claims and track the new area
 						releaseAllClaims(transporterID)
-						coroutine.lastKnownParams = cmd.params
-						cx, cy, cz, radius = cmd.params[1], cmd.params[2], cmd.params[3], cmd.params[4]
+						cx, cy, cz, radius = p[1], p[2], p[3], p[4]
 					end
 					ExecuteAreaLoad(transporterID, transporterDefID, transporterTeamID, cx, cy, cz, radius)
 				end
