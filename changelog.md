@@ -166,6 +166,8 @@
   - The previous final boss is now called Colossus and appears as a miniboss, one alive at most.
   - Each boss is a single unit and its stats follow the lobby difficulty. Health scales with player count and map size.
   - Endless mode spawns one more boss each round.
+- [Fixed] 
+  - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
 
 # November
 - [Aircraft] Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
