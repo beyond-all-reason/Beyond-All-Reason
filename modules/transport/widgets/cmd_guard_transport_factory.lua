@@ -230,8 +230,8 @@ end
 local function handleTransport(transportID, target)
 	-- Check if transport has loaded unit
 	if not IsUnitAlive(target) then
-		-- unit has been blown up, reset to unloaded
-		transportState[transportID] = transport_states.unloaded
+		-- unit has been blown up, reset to idle
+		transportState[transportID] = transport_states.idle
 		activeTransportToUnit[transportID] = nil
 		Spring.GiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], CMD.OPT_SHIFT) -- go back to base
 		return
