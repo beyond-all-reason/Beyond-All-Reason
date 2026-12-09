@@ -13,6 +13,25 @@ local spGetTeamAllyTeamID = Spring.GetTeamAllyTeamID
 -- GG.Sight's hidden units are no mission's units
 local sightUnitDefID = GG.Sight.UnitDefID
 
+---Takes the sight units out of a list of units from the engine.
+---@param unitIDs UnitID[]
+---@param knownUnitIDs table<UnitID, true>? units known to be none, which need no def lookup
+---@return UnitID[] unitIDs the same list
+local function removeSightUnits(unitIDs, knownUnitIDs)
+	local count = 0
+	for i = 1, #unitIDs do
+		local unitID = unitIDs[i]
+		if (knownUnitIDs and knownUnitIDs[unitID]) or spGetUnitDefID(unitID) ~= sightUnitDefID then
+			count = count + 1
+			unitIDs[count] = unitID
+		end
+	end
+	for i = #unitIDs, count + 1, -1 do
+		unitIDs[i] = nil
+	end
+	return unitIDs
+end
+
 ---@param unitName string
 ---@return UnitID[]
 local function unitsWithName(unitName)
@@ -54,7 +73,7 @@ local function getMatchingUnits(unitName, unitDefName, teamID)
 	local unitDefID = unitDef and unitDef.id ---@as UnitDefID?
 
 	if not unitName then
-		return unitDefID and unitsWithDef(unitDefID, teamID) or {}
+		return unitDefID and removeSightUnits(unitsWithDef(unitDefID, teamID)) or {}
 	end
 
 	if unitDefName and not unitDefID then
@@ -167,7 +186,6 @@ local function isUnitIncluded(unitID, parameters, unitDefID, teamID)
 end
 
 ---The units of a unit filter's team, its alliance, or every team, of its unit defs if it gives them.
----No sight unit, unless the filter names its def.
 ---@param unitFilter table
 ---@return UnitID[]
 local function getUnitsOfFilterTeams(unitFilter)
@@ -189,21 +207,11 @@ local function getUnitsOfFilterTeams(unitFilter)
 	for _, teamID in ipairs(teamIDs) do
 		if unitDefIDs then
 			table.append(units, Spring.GetTeamUnitsByDefs(teamID, unitDefIDs))
-		elseif Spring.GetTeamUnitDefCount(teamID, sightUnitDefID) == 0 then
-			table.append(units, Spring.GetTeamUnits(teamID))
 		else
-			local teamUnits = Spring.GetTeamUnits(teamID) ---@as UnitID[]
-			local count = #units
-			for i = 1, #teamUnits do
-				local unitID = teamUnits[i]
-				if spGetUnitDefID(unitID) ~= sightUnitDefID then
-					count = count + 1
-					units[count] = unitID
-				end
-			end
+			table.append(units, Spring.GetTeamUnits(teamID))
 		end
 	end
-	return units
+	return removeSightUnits(units)
 end
 
 ---The units a condition's `includeUnit` matches, less those its `excludeUnit` filters match.
@@ -240,4 +248,5 @@ return {
 	GetIncludedUnits = getIncludedUnits,
 	IsUnitMatch = isUnitMatch,
 	IsUnitIncluded = isUnitIncluded,
+	RemoveSightUnits = removeSightUnits,
 }

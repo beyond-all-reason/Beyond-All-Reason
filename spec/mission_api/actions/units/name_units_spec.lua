@@ -50,6 +50,7 @@ end
 GG["MissionAPI"].areaNames = {}
 GG["MissionAPI"].areaReshapes = {}
 GG["MissionAPI"].Modules.Areas = MissionSpecEnv.include(env, "luarules/mission_api/areas.lua")
+GG["MissionAPI"].Modules.UnitQuery = MissionSpecEnv.include(env, "luarules/mission_api/unit_query.lua")
 GG["MissionAPI"].Modules.AreaTracking = MissionSpecEnv.include(env, "luarules/mission_api/area_tracking.lua")
 
 local actions = MissionSpecEnv.include(env, "luarules/mission_api/actions/units/name_units.lua")
@@ -193,6 +194,17 @@ describe("mission_api.actions.name_units", function()
 			action.actionFunction("dummies", 7, nil, nil)
 
 			assert.are.same({ [20] = true }, trackedUnitIDs.dummies)
+		end)
+
+		it("is left unnamed when its unit def is asked for", function()
+			env.UnitDefNames = { vision_grant = { id = env.GG.Sight.UnitDefID } }
+			env.Spring.GetTeamUnitsByDefs = function()
+				return { 99 }
+			end
+
+			action.actionFunction("sights", 7, "vision_grant", nil)
+
+			assert.is_nil(trackedUnitIDs.sights)
 		end)
 	end)
 

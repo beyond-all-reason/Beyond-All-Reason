@@ -95,9 +95,10 @@ describe("mission_api.unit_query", function()
 				return UNITS_OF_TEAM[teamID]
 			end
 			local function unitsOfDef(teamID, unitDefID)
+				local wantedDefIDs = type(unitDefID) == "table" and unitDefID or { unitDefID }
 				local units = {}
 				for _, unitID in ipairs(UNITS_OF_TEAM[teamID]) do
-					if unitDefIDs[unitID] == unitDefID then
+					if table.contains(wantedDefIDs, unitDefIDs[unitID]) then
 						units[#units + 1] = unitID
 					end
 				end
@@ -116,6 +117,8 @@ describe("mission_api.unit_query", function()
 			for name, stub in pairs(springBefore) do
 				env.Spring[name] = stub
 			end
+			env.UnitDefNames.vision_grant = nil
+			unitDefIDs = {}
 		end)
 
 		it("is never included, with or without a filter", function()
@@ -138,6 +141,34 @@ describe("mission_api.unit_query", function()
 
 		it("matches a unit def on every team, the dummy team too", function()
 			assert.are.same({ 101, 201, 300 }, unitQuery.GetMatchingUnits(nil, "armpw"))
+		end)
+
+		it("is not matched by its own unit def", function()
+			env.UnitDefNames.vision_grant = { id = SIGHT_UNIT_DEF_ID }
+
+			assert.are.same({}, unitQuery.GetMatchingUnits(nil, "vision_grant"))
+			assert.are.same({}, unitQuery.GetMatchingUnits(nil, "vision_grant", 7))
+			assert.are.same(
+				{},
+				unitQuery.GetIncludedUnits({ includeUnit = { unitDefName = { [SIGHT_UNIT_DEF_ID] = true } } })
+			)
+		end)
+
+		it("is taken out of a list of units, the list kept in order", function()
+			assert.are.same({ 100, 201, 300 }, unitQuery.RemoveSightUnits({ 100, 200, 201, 300 }))
+		end)
+
+		it("is taken out of a list without looking up the units known to be none", function()
+			local lookedUp = {}
+			unitDefIDs = setmetatable({}, {
+				__index = function(_, unitID)
+					lookedUp[#lookedUp + 1] = unitID
+					return unitID == 200 and SIGHT_UNIT_DEF_ID or 1
+				end,
+			})
+
+			assert.are.same({ 100, 201 }, unitQuery.RemoveSightUnits({ 100, 200, 201 }, { [100] = true }))
+			assert.are.same({ 200, 201 }, lookedUp)
 		end)
 	end)
 end)

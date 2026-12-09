@@ -15,8 +15,9 @@ end
 
 local unitsInArea = {}
 env.Spring.GetUnitsInCylinder = function()
-	return unitsInArea
+	return { unpack(unitsInArea) }
 end
+GG["MissionAPI"].Modules.UnitQuery = MissionSpecEnv.include(env, "luarules/mission_api/unit_query.lua")
 local areaTracking = MissionSpecEnv.include(env, "luarules/mission_api/area_tracking.lua")
 GG["MissionAPI"].Modules.AreaTracking = areaTracking
 
@@ -67,13 +68,18 @@ describe("mission_api.effects.disable_radar", function()
 		assert.is_false(hasRadarRemoved(SIGHT_UNIT))
 	end)
 
-	it("looks up each unit's def once while it stays inside, a sight unit's too", function()
+	it("looks up a unit's def once while it stays inside", function()
 		defLookups = {}
 		unitsInArea = { 100, SIGHT_UNIT }
 		create()
 		areaTracking.UpdateTrackedAreas()
 		areaTracking.UpdateTrackedAreas()
-		assert.are.same({ [100] = 1, [SIGHT_UNIT] = 1 }, defLookups)
+		assert.are.equal(1, defLookups[100])
+	end)
+
+	it("lists the units in an area without a sight unit", function()
+		unitsInArea = { 100, SIGHT_UNIT, 101 }
+		assert.are.same({ 100, 101 }, areaTracking.GetUnitsInArea(AREA))
 	end)
 
 	it("scales radar to zero", function()

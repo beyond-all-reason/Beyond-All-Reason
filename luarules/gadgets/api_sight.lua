@@ -125,7 +125,6 @@ end
 GG.Sight = {
 	Add = add,
 	Remove = remove,
-	-- the hidden units' def, so callers can leave them out
 	UnitDefID = sightUnitDefID,
 }
 

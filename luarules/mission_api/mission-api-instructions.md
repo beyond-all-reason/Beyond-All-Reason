@@ -74,8 +74,8 @@ Much of the advice below is from prior code review and may save you significant 
   lists, does table lookups before engine calls, and batches engine calls.
 - A gadget that only missions use removes itself outside a mission.
 - `GG.Sight` (`luarules/gadgets/api_sight.lua`) gives `RevealLocation` its sight as a hidden unit
-  on the alliance's dummy team. Code that lists units from the engine skips `GG.Sight.UnitDefID`
-  while iterating, as `UnitQuery`, `AreaTracking`, `NameUnits` and death waits do.
+  on the alliance's dummy team. `UnitQuery` and `AreaTracking` leave these units out, so code takes
+  its units from them, and passes a callin's `unitDefID` to `IsUnitIncluded`.
 
 ## Synced and unsynced code
 
