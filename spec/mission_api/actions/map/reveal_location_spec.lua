@@ -10,7 +10,7 @@ local position = { x = 1000, y = 50, z = 2000 }
 -- Every call GG.Sight received; Add gives no grant while atUnitLimit is set.
 local sightCalls, nextGrantID, atUnitLimit = {}, 0, false
 local sightBefore = env.GG.Sight
-env.GG.Sight = {
+local sight = {
 	UnitDefID = sightBefore.UnitDefID,
 	Add = function(...)
 		sightCalls[#sightCalls + 1] = { "Add", ... }
@@ -28,7 +28,6 @@ env.GG.Sight = {
 -- The action file keeps the tables it finds at load, and every Install() refills those same tables.
 MissionApiBuilder.new():WithDummyTeam(PLAYERS_ALLIANCE, PLAYERS_DUMMY_TEAM):Install()
 local actions = MissionSpecEnv.include(env, "luarules/mission_api/actions/map/reveal_location.lua")
-env.GG.Sight = sightBefore
 
 local function actionOf(actionType)
 	for _, action in ipairs(actions) do
@@ -47,6 +46,11 @@ describe("mission_api.actions.reveal_location", function()
 	before_each(function()
 		missionApi = MissionApiBuilder.new():WithDummyTeam(PLAYERS_ALLIANCE, PLAYERS_DUMMY_TEAM):Install()
 		sightCalls, nextGrantID, atUnitLimit = {}, 0, false
+		env.GG.Sight = sight
+	end)
+
+	after_each(function()
+		env.GG.Sight = sightBefore
 	end)
 
 	it("declares RevealLocation with a required alliance and an optional duration, both above 0", function()

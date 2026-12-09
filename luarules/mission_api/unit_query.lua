@@ -10,8 +10,8 @@ local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetTeamAllyTeamID = Spring.GetTeamAllyTeamID
 
--- GG.Sight's hidden units are no mission's units
-local sightUnitDefID = GG.Sight.UnitDefID
+-- GG.Sight's hidden units are no mission's units; false where the gadget is not loaded
+local sightUnitDefID = GG.Sight and GG.Sight.UnitDefID or false
 
 ---Takes the sight units out of a list of units from the engine.
 ---@param unitIDs UnitID[]
