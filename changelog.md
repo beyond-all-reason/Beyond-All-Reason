@@ -139,7 +139,8 @@
     - 57m → 90m cost, 335 → 450 health (Armada)
     - 52m → 85m cost, 210 → 350 health (Legion)
 - [Mines] 
-  - Rearranged Commando and T2 engineers grid menu to better match build grid locations in other builders. For commando: medium mines are also available in the combat menu for quick selection (default x).
+  - Rearranged Commando and T2 engineers grid menu to better match build grid locations in other builders. 
+  - For Commando: medium mines are also available in the combat menu for quick selection (default x).
   - Heavy mine 2800e / 700 bt → 2500e / 500 bt
 - [T1 vehicle constructors]
     - -15% health

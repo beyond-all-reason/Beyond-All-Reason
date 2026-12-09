@@ -73,8 +73,8 @@ local unitlist = {
 	{ "corlab", "corsy" },
 	{ "armllt", "armtl" },
 	{ "corllt", "cortl" },
-	{ "armmine3", "armfmine3"},
-	{ "cormine3", "corfmine3"},
+	{ "armmine3", "armfmine3" },
+	{ "cormine3", "corfmine3" },
 	{ "armnanotc", "armnanotcplat" },
 	{ "cornanotc", "cornanotcplat" },
 	{ "armvp", "armamsub" },
@@ -100,7 +100,7 @@ local legionUnitlist = {
 	{ "leglab", "legsy" },
 	{ "leglht", "legtl" },
 	{ "leghive", "legfhive" },
-	--{ "legmine3", "legfmine3"}, --uncomment when legfmine3 is added to the game
+	--{ "legmine3", "legfmine3" }, --uncomment when legfmine3 is added to the game
 	{ "legnanotc", "legnanotcplat" },
 	{ "legvp", "legamphlab" },
 	{ "leggeo", "leguwgeo" },
