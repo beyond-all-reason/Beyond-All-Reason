@@ -41,7 +41,7 @@ return {
                 pieces = { -- list of pieces to explode and sfx types
                     [1] = { 
                         name = string pieceName,  
-                        sfx = string sfxType, 
+                        sfx = string sfxType, -- "|"-separated keys of the engine SFX table for Explode, e.g. "NONE|NO_HEATCLOUD" (NONE = no flying piece), "SMOKE|FIRE|EXPLODE|NO_HEATCLOUD", "SHATTER"
                         -- optional: ["useJets"] = bool useJets, if true, the explosion will be emitted from all pieces in the "jets" list instead
                     },
                     [2] = ...,
