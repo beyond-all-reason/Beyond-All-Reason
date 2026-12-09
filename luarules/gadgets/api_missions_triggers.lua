@@ -36,6 +36,8 @@ local countdowns
 local camera ---@type table
 local interface ---@type table
 local squads, aiRegions, aiSignals ---@type table, table, table
+local cameraAreas ---@type table
+local cameraAreasIntervalFrames ---@type integer
 local unknownAISignals = {}
 local detectionLevels
 local seismicContacts ---@type table
@@ -405,6 +407,10 @@ function gadget:GameFrame(frameNumber)
 
 	dispatchConditionCallin("GameFrame", frameNumber)
 
+	if frameNumber % cameraAreasIntervalFrames == 0 then
+		cameraAreas.Update()
+	end
+
 	if frameNumber % seismicIntervalFrames == 0 then
 		local n = seismicContacts.UpdateContacts(undetectedUnits)
 		for i = 1, n do
@@ -726,6 +732,10 @@ function gadget:RecvLuaMsg(message, playerID)
 		return true
 	end
 
+	if cameraAreas.Receive(message, playerID) then
+		return true
+	end
+
 	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
 	if not teamID then
 		return
@@ -793,6 +803,8 @@ function gadget:Initialize()
 	interface = GG["MissionAPI"].Modules.Interface
 	squads = GG["MissionAPI"].Modules.Squads
 	aiRegions = GG["MissionAPI"].Modules.AiRegions
+	cameraAreas = GG["MissionAPI"].Modules.CameraAreas
+	cameraAreasIntervalFrames = cameraAreas.UpdateIntervalFrames
 	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
 
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")
@@ -827,6 +839,7 @@ function gadget:Initialize()
 	conditionContext = {
 		ActivateTrigger = deferActivation,
 		EvaluateMetric = deferEvaluation,
+		IsTriggerValid = isTriggerValid,
 		DoesUnitHaveName = doesUnitHaveName,
 		IsUnitIncluded = isUnitIncluded,
 		DoesFeatureHaveName = doesFeatureHaveName,
@@ -862,6 +875,11 @@ function gadget:Initialize()
 			)
 		end
 	end
+
+	processTriggersOfType(conditionTypes.CameraShowsArea, function(trigger, triggerID)
+		cameraAreas.Watch(triggerID, trigger.parameters.area)
+	end)
+	cameraAreas.Update()
 
 	local hasConditionType = {}
 	for _, typeID in pairs(conditionTypes) do
