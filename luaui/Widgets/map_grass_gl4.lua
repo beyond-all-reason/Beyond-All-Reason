@@ -96,7 +96,8 @@ local grassConfig = {
 		ALPHATHRESHOLD = 0.01, --alpha limit under which to discard a fragment
 		WINDSTRENGTH = 0.06, -- how much the wind will blow the grass
 		WINDSCALE = 0.33, -- how fast the wind texture moves
-		WINDSAMPLESCALE = 0.0007, -- tiling resolution of the noise texture
+		WINDSAMPLESCALE = 0.0004, -- tiling resolution of the noise texture, lower = larger wind gusts and darkening patches
+		WINDDARKENING = 0.5, -- how strongly the wind noise darkens blade tips: 0 = none, 1 = full
 		FADESTART = 5000, -- distance at which grass starts to fade
 		FADEEND = 8000, --distance at which grass completely fades out
 		SHADOWFACTOR = 0.25, -- how much shadowed grass gets darkened, lower values mean more shadows
@@ -758,7 +759,7 @@ end
 
 local function clearGeothermalGrass()
 	if WG.resource_spot_finder then
-		local spots = WG.resource_spot_finder.geoSpotsList
+		local spots = WG.resource_spot_finder.allGeoSpots
 		if spots then
 			for i = 1, #spots do
 				local spot = spots[i]
@@ -776,7 +777,7 @@ end
 -- because not all maps have done this for us
 local function clearMetalspotGrass()
 	if WG.resource_spot_finder then
-		local spots = WG.resource_spot_finder.metalSpotsList
+		local spots = WG.resource_spot_finder.allMetalSpots
 		if spots then
 			local maxValue = 15
 			for i = 1, #spots do

@@ -443,8 +443,8 @@
     "status": "intent",
     "pr": 10310,
     "github_username": "Egzothicki",
-    "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-03T14:15:32.821Z",
     "source": "confirm-license-command"
   },
   {
@@ -452,8 +452,8 @@
     "status": "intent",
     "pr": 10310,
     "github_username": "Egzothicki",
-    "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-03T14:15:32.821Z",
     "source": "confirm-license-command"
   },
   {
@@ -462,7 +462,7 @@
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "signed_at": "2026-12-03T14:15:32.821Z",
     "source": "confirm-license-command"
   },
   {
@@ -471,7 +471,7 @@
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "signed_at": "2026-12-03T14:15:32.821Z",
     "source": "confirm-license-command"
   },
   {
@@ -480,7 +480,640 @@
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-02T06:25:32.716Z",
+    "signed_at": "2026-12-03T14:15:32.821Z",
     "source": "confirm-license-command"
+  },
+  {
+    "file": "sounds/weapons/aarocket2.wav",
+    "status": "intent",
+    "pr": 10309,
+    "github_username": "LitLuigi73",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-03T00:07:23.360Z",
+    "source": "confirm-license-command"
+  },
+  {
+    "file": "music/original/events/raptors/peace/West Basinger - Blight.ogg",
+    "status": "confirmed",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "proxy_submitter": "Damgam",
+    "proxy_status": "confirmed",
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z",
+    "confirmed_at": "2026-12-04T19:54:34.220Z"
+  },
+  {
+    "file": "music/original/events/raptors/warlow/West Basinger - Salvage Field.ogg",
+    "status": "confirmed",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "proxy_submitter": "Damgam",
+    "proxy_status": "confirmed",
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z",
+    "confirmed_at": "2026-12-04T19:54:34.220Z"
+  },
+  {
+    "file": "music/original/events/raptors/warhigh/West Basinger - Against the Tide.ogg",
+    "status": "confirmed",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "remade": true,
+    "proxy_submitter": "Damgam",
+    "proxy_status": "confirmed",
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z",
+    "confirmed_at": "2026-12-04T19:54:34.220Z"
+  },
+  {
+    "file": "music/original/events/raptors/warhigh/West Basinger - Valor in Survival.ogg",
+    "status": "confirmed",
+    "pr": 10330,
+    "github_username": "westbjumpin",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T09:36:19.504Z",
+    "source": "confirm-license-command",
+    "remade": true,
+    "proxy_submitter": "Damgam",
+    "proxy_status": "confirmed",
+    "authorship_confirmed_at": "2026-12-04T17:42:56.300Z",
+    "confirmed_at": "2026-12-04T19:54:34.220Z"
+  },
+  {
+    "file": "unitpics/scavengers/armaap.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armaap.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armanavaldefturret.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armanavaldefturret.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armantiship.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armantiship.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armdronecarry.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armdronecarry.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armexcalibur.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armexcalibur.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armhvytrans.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armhvytrans.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armlship.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armlship.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armnanotc2plat.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armnanotc2plat.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armnavaldefturret.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armnavaldefturret.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armseadragon.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armseadragon.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armsfig2.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armsfig2.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armshockwave.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armshockwave.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armtrident.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armtrident.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armuwageo.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armuwageo.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armuwgeo.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armuwgeo.dds"
+  },
+  {
+    "file": "unitpics/scavengers/armvang.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/armvang.dds"
+  },
+  {
+    "file": "unitpics/scavengers/comeffigy.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/comeffigy.dds"
+  },
+  {
+    "file": "unitpics/scavengers/coraap.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/coraap.dds"
+  },
+  {
+    "file": "unitpics/scavengers/coranavaldefturret.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/coranavaldefturret.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corantiship.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corantiship.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corcrwh.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corcrwh.dds"
+  },
+  {
+    "file": "unitpics/scavengers/cordemon.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/cordemon.dds"
+  },
+  {
+    "file": "unitpics/scavengers/cordesolator.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/cordesolator.dds"
+  },
+  {
+    "file": "unitpics/scavengers/cordronecarry.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/cordronecarry.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corfship.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corfship.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corhltfus.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corhltfus.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corhvytrans.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corhvytrans.dds"
+  },
+  {
+    "file": "unitpics/scavengers/cornanotc2plat.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/cornanotc2plat.dds"
+  },
+  {
+    "file": "unitpics/scavengers/cornavaldefturret.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/cornavaldefturret.dds"
+  },
+  {
+    "file": "unitpics/scavengers/coronager.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/coronager.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corphantom.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corphantom.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corprince.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corprince.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corprinter.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corprinter.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corsala.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corsala.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corsentinel.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corsentinel.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corsfig2.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corsfig2.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corshiva.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corshiva.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corsiegebreaker.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corsiegebreaker.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corsok.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corsok.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corsumo.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corsumo.dds"
+  },
+  {
+    "file": "unitpics/scavengers/coruwageo.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/coruwageo.dds"
+  },
+  {
+    "file": "unitpics/scavengers/coruwgeo.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/coruwgeo.dds"
+  },
+  {
+    "file": "unitpics/scavengers/corves.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/corves.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legapollyon.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legapollyon.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legbombard.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legbombard.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legbunk.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legbunk.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legcomecon.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legcomecon.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legcomoff.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legcomoff.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legcomt2com.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legcomt2com.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legcomt2def.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legcomt2def.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legcomt2off.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legcomt2off.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legestor.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/LEGESTOR.dds"
+  },
+  {
+    "file": "unitpics/scavengers/leggatet3.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/leggatet3.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legionnaire.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legionnaire.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legmech.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legmech.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legnap.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legnap.dds"
+  },
+  {
+    "file": "unitpics/scavengers/legnavaldefturret.dds",
+    "status": "intent",
+    "pr": 10246,
+    "github_username": "Egzothicki",
+    "license": "CC-BY-SA-4.0",
+    "signed_at": "2026-12-04T17:27:59.878Z",
+    "source": "confirm-license-command",
+    "derived_from": "unitpics/legnavaldefturret.dds"
   }
 ]

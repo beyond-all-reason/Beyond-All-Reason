@@ -17,10 +17,15 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'defineRaidersCountdown' },
+	},
+
 	defineRaiders = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'defineRaiders',
 		},
 		actions = { 'defineRaiders' },
 	},
@@ -43,6 +48,11 @@ local triggers = {
 }
 
 local actions = {
+
+	defineRaidersCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'defineRaiders', seconds = 5, displayed = false },
+	},
 
 	defineRaiders = {
 		type = actionTypes.DefineSquad,

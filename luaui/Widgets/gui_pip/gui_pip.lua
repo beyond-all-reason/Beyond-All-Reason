@@ -3124,6 +3124,73 @@ local shaders = {
 			radarTex = 1,
 		},
 	},
+	-- Shroud: ground never seen, from Height Fog GL4's fog of war mask (G = ever seen).
+	-- Reads the mask as the world pass does: cells rounded off at a mip, same edge softness.
+	shroud = nil,
+	shroudCode = {
+		vertex = [[
+			#version 150 compatibility
+			out vec2 maskUV;
+			void main() {
+				maskUV = gl_MultiTexCoord0.st;
+				gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+			}
+		]],
+		fragment = [[
+			#version 150 compatibility
+			uniform sampler2D maskTex;
+			uniform sampler2D cloudTex; // the fog texture: B wisps
+			uniform vec4 shroud; // rgb colour, a amount
+			uniform vec4 edge; // x mip the 64 elmo cells are rounded at, y softness, w erosion (0 = plain edge)
+			uniform vec4 cloud; // x uv per elmo, y detail tiling, z turbulence, w stretch along the wind
+			uniform vec4 flow; // xy wind direction, z side drift
+			uniform vec4 drift; // xy elmos drifted, zw map size
+			in vec2 maskUV;
+			// four taps of a coarse mip half a texel apart (fow_bake.frag.glsl)
+			vec2 Rounded(vec2 uv, float lod) {
+				vec2 texel = exp2(lod) / vec2(textureSize(maskTex, 0)) * 0.5;
+				return 0.25 * (textureLod(maskTex, uv + texel * vec2(1.0, 0.4), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(-0.4, 1.0), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(-1.0, -0.4), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(0.4, -1.0), lod).rg);
+			}
+			// FowTap of height_fog.frag.glsl
+			vec4 CloudTap(vec2 xz, float tiling, float speed, float sideDrift) {
+				vec2 moved = xz - drift.xy * speed;
+				vec2 p = vec2(dot(moved, flow.xy), dot(moved, vec2(-flow.y, flow.x)));
+				p.x /= cloud.w;
+				p.y += flow.z * sideDrift;
+				return texture(cloudTex, p * cloud.x * tiling);
+			}
+			void main() {
+				if (any(lessThan(maskUV, vec2(0.0))) || any(greaterThan(maskUV, vec2(1.0)))) {
+					discard;
+				}
+				vec2 mask = edge.x > 0.0 ? Rounded(maskUV, edge.x) : textureLod(maskTex, maskUV, 0.0).rg;
+				float middle = 0.5;
+				float width = edge.y;
+				if (edge.w > 0.0) {
+					// zoomed in, the fog texture's wisps break the edge up. They move it both ways inside
+					// the rounded edge's own width, so the covered area holds at every zoom
+					// (the world pass pulls its edge back over the wide band instead)
+					vec2 xz = maskUV * drift.zw;
+					vec2 warp = (CloudTap(xz + 311.0, 0.43, 0.35, 0.11).rb - 0.5) * cloud.z;
+					float wisps = mix(CloudTap(xz + warp, 1.0, 1.0, 0.0).b,
+						CloudTap(xz + warp * 0.5 + 517.0, cloud.y, 1.6, 0.07).b, 0.35);
+					middle += (wisps - 0.5) * 0.5 * edge.w;
+					width = mix(width, 0.12, edge.w);
+				}
+				// in sight counts as seen
+				float never = 1.0 - smoothstep(middle - width, middle + width, max(mask.g, mask.r));
+				float amount = never * shroud.a;
+				gl_FragColor = vec4(shroud.rgb * amount, amount); // premultiplied
+			}
+		]],
+		uniformInt = {
+			maskTex = 0,
+			cloudTex = 1,
+		},
+	},
 	-- Decal blit: mixes decal texture towards white (multiply identity) to reduce intensity
 	decalBlit = nil,
 	decalBlitCode = {
@@ -9792,6 +9859,18 @@ function widget:Initialize()
 		shaders.losShowRadarLoc = gl.GetUniformLocation(shaders.los, "showRadar")
 	end
 
+	-- only with the fog of war widget around; without it the pass never draws
+	shaders.shroud = gl.CreateShader(shaders.shroudCode)
+	if shaders.shroud then
+		shaders.shroudLoc = gl.GetUniformLocation(shaders.shroud, "shroud")
+		shaders.shroudEdgeLoc = gl.GetUniformLocation(shaders.shroud, "edge")
+		shaders.shroudCloudLoc = gl.GetUniformLocation(shaders.shroud, "cloud")
+		shaders.shroudFlowLoc = gl.GetUniformLocation(shaders.shroud, "flow")
+		shaders.shroudDriftLoc = gl.GetUniformLocation(shaders.shroud, "drift")
+	else
+		Spring.Echo("PIP: Failed to compile shroud shader: " .. (gl.GetShaderLog() or "no log"))
+	end
+
 	-- Initialize decal overlay shaders + GL4 quad VBO
 	if pipUseGeometryShader then
 		shaders.decalGS = gl.CreateShader(shaders.decalCode)
@@ -11126,6 +11205,10 @@ function widget:Shutdown()
 			gl.DeleteShader(shaders.los)
 			shaders.los = nil
 			shaders.losShowRadarLoc = nil
+		end
+		if shaders.shroud then
+			gl.DeleteShader(shaders.shroud)
+			shaders.shroud = nil
 		end
 
 		if shaders.minimapShading then
@@ -19984,11 +20067,7 @@ local function DrawTrackedPlayerMinimap()
 		cLeft = mmCenterX - cWidth / 2
 		cRight = mmCenterX + cWidth / 2
 		cBottom = mmCenterY - cHeight / 2
-		_frag.uvx1 = 0
-		_frag.uvy1 = 1
-		_frag.uvx2 = 1
-		_frag.uvy2 = 0
-		glFunc.BeginEnd(glConst.QUADS, drawRotatedFragQuad)
+		cTop = mmCenterY + cHeight / 2
 	else
 		cLeft, cRight, cBottom, cTop = mmLeft, mmRight, mmBottom, mmTop
 		cWidth = minimapWidth
@@ -20062,6 +20141,11 @@ local function DrawTrackedPlayerMinimap()
 		gl.BlendEquation(GL.FUNC_ADD)
 		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 	end
+
+	-- Shroud over ground never seen (premultiplied)
+	gl.Blending(GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+	pools.DrawShroud(cLeft, cBottom, cRight, cTop)
+	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
 	-- Draw view rectangle (dynamic, updates every frame)
 	local worldL = math.max(0, math.min(mapInfo.mapSizeX, render.world.l))
@@ -20328,6 +20412,110 @@ pools.ComputeFeatureFade = function()
 		fade = 0
 	end
 	return fade
+end
+
+-- Shroud over ground never seen, between the features and the units of the composite: it hides
+-- ground, water, decals and features; units and radar dots stay on top. Height Fog GL4 owns the
+-- mask (doc/AtmosphereFog.md): our own allyteam only. Asked every frame, two masks swap.
+-- With a rect (the corner minimap): the whole map on it, inside the caller's rotation.
+pools.shroudState = {}
+pools.DrawShroud = function(mapL, mapB, mapR, mapT)
+	local fog = WG.heightfog
+	local mask = fog and shaders.shroud and fog.getFowMask()
+	if not mask then
+		return
+	end
+	-- kept while rewinding: ground never seen now was not seen then either
+	local show, allyTeam = miscState.hist.LosView()
+	if not show or allyTeam ~= Spring.GetLocalAllyTeamID() then
+		return
+	end
+	local look = pools.shroudState
+	local revision = fog.getRevision()
+	if look.revision ~= revision then
+		local params = fog.getParams()
+		look.revision = revision
+		look.amount, look.round, look.soft = params.fowShroud, params.fowRound, params.fowEdge
+		look.r, look.g, look.b = params.fowShroudColor[1], params.fowShroudColor[2], params.fowShroudColor[3]
+		-- wisps: only the weather layer erodes the never seen edge
+		look.erosion = (params.fowLayer and params.fowErodeSeen) and params.fowErosion or 0
+		look.zoomNear = math.log(math.max(params.fowZoomNear, 1))
+		look.zoomFar = math.log(math.max(params.fowZoomFar, params.fowZoomNear + 1))
+		look.texture = params.fowTexture
+		look.tile, look.detail = 1 / params.fowScale, params.fowDetailTiling
+		look.turbulence, look.stretch = params.fowTurbulence, math.max(params.fowStretch, 0.05)
+		local angle = math.rad(params.fowFlowAngle)
+		look.windX, look.windZ = math.cos(angle), math.sin(angle)
+		look.flowSpeed = params.fowFlowSpeed * params.fowMotion
+	end
+	-- scripted fade of the whole fog of war
+	local amount = look.amount * (fog.getFowStrength and fog.getFowStrength() or 1)
+	if amount <= 0 then
+		return
+	end
+	-- the look by zoom, as the world's by camera distance: the distance that shows the ground at this scale
+	local erosion = 0
+	if look.erosion > 0 then
+		local _, vsy = Spring.GetViewGeometry()
+		local zoom = mapL and (mapR - mapL) / mapInfo.mapSizeX or cameraState.zoom
+		local distance = vsy / (0.8284 * zoom) -- 2 tan(fov / 2) at 45 degrees
+		local far = (math.log(distance) - look.zoomNear) / (look.zoomFar - look.zoomNear)
+		far = math.min(math.max(far, 0), 1)
+		erosion = look.erosion * (1 - far * far * (3 - 2 * far))
+	end
+
+	-- a square around the window centre that covers it at any rotation, in map uv
+	local cx = (render.dim.l + render.dim.r) * 0.5
+	local cy = (render.dim.b + render.dim.t) * 0.5
+	local half = 0.5 * math.diag(render.dim.r - render.dim.l, render.dim.t - render.dim.b)
+	local reach = half / cameraState.zoom
+	local rotated = not mapL and render.minimapRotation ~= 0
+	if rotated then
+		glFunc.PushMatrix()
+		glFunc.Translate(cx, cy, 0)
+		glFunc.Rotate(render.minimapRotation * 180 / math.pi, 0, 0, 1)
+		glFunc.Translate(-cx, -cy, 0)
+	end
+	gl.UseShader(shaders.shroud)
+	gl.Uniform(shaders.shroudLoc, look.r, look.g, look.b, amount)
+	gl.Uniform(shaders.shroudEdgeLoc, look.round, look.soft, 0, erosion)
+	if erosion > 0 then
+		local driftX, driftZ = fog.getDrift()
+		gl.Uniform(shaders.shroudCloudLoc, look.tile, look.detail, look.turbulence, look.stretch)
+		gl.Uniform(
+			shaders.shroudFlowLoc,
+			look.windX,
+			look.windZ,
+			(Spring.GetGameFrame() + Spring.GetFrameTimeOffset()) / 30 * look.flowSpeed,
+			0
+		)
+		gl.Uniform(shaders.shroudDriftLoc, driftX, driftZ, mapInfo.mapSizeX, mapInfo.mapSizeZ)
+		glFunc.Texture(1, look.texture)
+	end
+	glFunc.Texture(0, mask)
+	-- world z grows down the screen
+	if mapL then
+		gl.TexRect(mapL, mapB, mapR, mapT, 0, 1, 1, 0)
+	else
+		gl.TexRect(
+			cx - half,
+			cy - half,
+			cx + half,
+			cy + half,
+			(cameraState.wcx - reach) / mapInfo.mapSizeX,
+			(cameraState.wcz + reach) / mapInfo.mapSizeZ,
+			(cameraState.wcx + reach) / mapInfo.mapSizeX,
+			(cameraState.wcz - reach) / mapInfo.mapSizeZ
+		)
+	end
+	glFunc.Texture(0, false)
+	if erosion > 0 then
+		glFunc.Texture(1, false)
+	end
+	gl.UseShader(0)
+	if rotated then
+		glFunc.PopMatrix()
+	end
 end
 
 -- Draw the feature models (two-pass premultiplied trick) into the bound features FBO.
@@ -21335,6 +21523,11 @@ local function HandleHoverAndCursor(mx, my)
 				-- Only check features if zoom level is high enough to render them
 				if cameraState.zoom >= config.zoomFeatures then
 					local fID = GetFeatureAtPoint(wx, wz)
+					-- under a shroud (WG.shroud) a feature on never seen ground is not there to hover
+					local shroud = WG.shroud
+					if fID and shroud and shroud.active and shroud.isFeatureHidden(fID) then
+						fID = nil
+					end
 					if fID then
 						WG.info.setCustomHover("feature", fID)
 						interactionState.lastHoveredFeatureID = fID
@@ -22130,6 +22323,8 @@ function widget:DrawScreen()
 					glFunc.Color(1, 1, 1, 1)
 				end
 			end
+
+			pools.DrawShroud()
 
 			-- Blit oversized units texture (expensive layers: units, features, projectiles)
 			-- Uses premultiplied alpha: FBO was rendered with BlendFuncSeparate for correct alpha

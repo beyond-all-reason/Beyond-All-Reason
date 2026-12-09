@@ -14,11 +14,11 @@ if not gadgetHandler:IsSyncedCode() then
 	return false
 end
 
+local table_remove = table.remove
+local table_pack = table.pack
+
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
-
-local InterfaceEvents = VFS.Include("luarules/mission_api/interface_events.lua")
-local interfaceEventCallins = { click = "ElementClicked", hotkey = "HotkeyUsed" }
 
 local conditionTypes, triggers, triggersByType, conditionContext ---@type table, table<string, table>, table, table
 
@@ -33,6 +33,8 @@ local batch ---@type table
 local runBatch, deferBatch ---@type function, function
 local statistics ---@type table
 local countdowns
+local camera ---@type table
+local interface ---@type table
 local squads, aiRegions, aiSignals ---@type table, table, table
 local unknownAISignals = {}
 local detectionLevels
@@ -70,7 +72,7 @@ local undetectedUnits = {}
 local capturedUnits = {}
 
 local pendingTriggers = {}
-local triggersToEvaluate = {}
+local inPendingTriggers = {}
 local evaluatePendingTriggers
 
 ----------------------------------------------------------------
@@ -114,13 +116,6 @@ local function isTriggerValid(trigger)
 		return false
 	end
 	if settings.repeating and settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats then
-		return false
-	end
-	if
-		settings.difficulties ~= nil
-		and next(settings.difficulties)
-		and not table.contains(settings.difficulties, GG["MissionAPI"].Difficulty)
-	then
 		return false
 	end
 
@@ -169,7 +164,7 @@ local function activateTrigger(trigger)
 			actionsDispatcher.Invoke(actionID)
 		end
 	end
-	if next(pendingTriggers) then
+	if pendingTriggers[1] ~= nil then
 		batch.DeferNetValue(evaluatePendingTriggers, pendingTriggers)
 	end
 
@@ -186,8 +181,8 @@ end
 -- fire every sample.
 --
 -- The edge is only consumed once the condition actually fires. A trigger that is
--- satisfied but currently blocked -- by an unmet prerequisite, the wrong stage or
--- difficulty -- keeps its edge and fires as soon as it becomes valid. Otherwise
+-- satisfied but currently blocked -- by an unmet prerequisite or the wrong stage --
+-- keeps its edge and fires as soon as it becomes valid. Otherwise
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
 local function evaluateMetric(trigger, value)
@@ -210,21 +205,18 @@ local function evaluateMetric(trigger, value)
 	local activated = activateTrigger(trigger)
 	if not activated then
 		trigger.metricSatisfied = false
-		pendingTriggers[trigger] = true
+		if not inPendingTriggers[trigger] then
+			inPendingTriggers[trigger] = true
+			pendingTriggers[#pendingTriggers + 1] = trigger
+		end
 	end
 	return activated
 end
 
 evaluatePendingTriggers = function()
-	local count = 0
-	for trigger in pairs(pendingTriggers) do
-		count = count + 1
-		triggersToEvaluate[count] = trigger
-	end
-	for i = 1, count do
-		local trigger = triggersToEvaluate[i]
-		triggersToEvaluate[i] = nil
-		pendingTriggers[trigger] = nil
+	for _ = 1, #pendingTriggers do
+		local trigger = table_remove(pendingTriggers, 1)
+		inPendingTriggers[trigger] = nil
 		evaluateMetric(trigger, trigger.lastValue)
 	end
 end
@@ -264,8 +256,6 @@ end
 ----------------------------------------------------------------
 --- Trigger Call-in Dispatch:
 ----------------------------------------------------------------
-
-local table_pack = table.pack
 
 -- unpack() does not handle optional parameters, as it cannot pass a value as nil
 local function unpackCallinArgs(args, i)
@@ -328,6 +318,18 @@ local function markDetectionDirty(unitID)
 		detections[unitID] = true
 		detectionCount = detectionCount + 1
 	end
+end
+
+local function onCameraControlChanged(started)
+	dispatchConditionCallin("CameraControlChanged", started)
+end
+
+local function onCameraActionChanged(started)
+	dispatchConditionCallin("CameraActionChanged", started)
+end
+
+local function onCutsceneChanged(cutsceneID, started)
+	dispatchConditionCallin("CutsceneChanged", cutsceneID, started)
 end
 
 ----------------------------------------------------------------
@@ -709,11 +711,17 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 end
 
 function gadget:RecvLuaMsg(message, playerID)
-	local eventKind, eventID = InterfaceEvents.Read(message)
-	if eventKind then
-		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
-		if not isSpectator and interfaceEventCallins[eventKind] then
-			dispatchConditionCallin(interfaceEventCallins[eventKind], eventID, playerID)
+	local interfaceEventCallin, eventID = interface.ReadEvent(message, playerID)
+	if interfaceEventCallin then
+		dispatchConditionCallin(interfaceEventCallin, eventID, playerID)
+		return true
+	end
+
+	local cameraActionID = camera.ReadCameraActionEnded(message, playerID)
+	if cameraActionID then
+		runBatch(camera.OnCameraActionEnded, cameraActionID)
+		if not camera.IsCameraActionPlaying() then
+			runBatch(camera.EndCameraControl)
 		end
 		return true
 	end
@@ -781,6 +789,8 @@ function gadget:Initialize()
 	seismicIntervalFrames = seismicContacts.UpdateInterval
 	detectionLevels = GG["MissionAPI"].Modules.DetectionLevels
 	countdowns = GG["MissionAPI"].Modules.Countdowns
+	camera = GG["MissionAPI"].Modules.Camera
+	interface = GG["MissionAPI"].Modules.Interface
 	squads = GG["MissionAPI"].Modules.Squads
 	aiRegions = GG["MissionAPI"].Modules.AiRegions
 	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
@@ -808,6 +818,11 @@ function gadget:Initialize()
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
 	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
+
+	camera.CameraControlChanged(onCameraControlChanged)
+	camera.CameraActionChanged(onCameraActionChanged)
+	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
+	interface.PublishAwaitedKinds(callins)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
@@ -889,16 +904,5 @@ function gadget:Initialize()
 		if not needed then
 			gadgetHandler:RemoveCallIn(callinName)
 		end
-	end
-
-	local interfaceEventKinds = {}
-	if hasConditionType[conditionTypes.ElementClicked] then
-		interfaceEventKinds[#interfaceEventKinds + 1] = "click"
-	end
-	if hasConditionType[conditionTypes.HotkeyUsed] then
-		interfaceEventKinds[#interfaceEventKinds + 1] = "hotkey"
-	end
-	if interfaceEventKinds[1] then
-		Spring.SetGameRulesParam(InterfaceEvents.KindsParam, table.concat(interfaceEventKinds, ","))
 	end
 end

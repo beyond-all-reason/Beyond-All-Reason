@@ -19,6 +19,20 @@ return function(model)
 	return {
 		-- DEV
 		{
+			-- the game's dev mode, as a $VERSION build has it (dbg_devmode_toggle switches it and reloads the UI)
+			id = "devmode",
+			group = "dev",
+			category = types.dev,
+			available = upkeep.isSinglePlayer and not Spring.IsReplay(),
+			name = BAR.I18N("ui.settings.option.gamedevmode"),
+			type = "bool",
+			value = model.devMode,
+			description = BAR.I18N("ui.settings.option.gamedevmode_descr"),
+			onchange = function(option, value)
+				Spring.SendLuaRulesMsg("devmode:" .. (value and 1 or 0))
+			end,
+		},
+		{
 			id = "customwidgets",
 			group = "dev",
 			category = types.dev,

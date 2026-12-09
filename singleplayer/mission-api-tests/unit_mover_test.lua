@@ -2,112 +2,196 @@ local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnTanksCountdown',
+			'teleportTanksWithoutSetDirectionCountdown',
+			'teleportTanksWithSetDirection1Countdown',
+			'teleportTanksWithSetDirection2Countdown',
+			'teleportTanksWithoutSetDirection2Countdown',
+			'teleportTanksWithSetAngle1Countdown',
+			'teleportTanksWithSetAngle2Countdown',
+			'teleportTanksWithSetAngle3Countdown',
+			'teleportTanksWithSetAngle4Countdown',
+			'teleportTanksWithSetAngle5Countdown',
+			'teleportTanksWithSetAngle6Countdown',
+			'teleportTanksWithSetAngle7Countdown',
+			'teleportTanksWithSetAngle8Countdown',
+		},
+	},
+
     spawnTanks = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'spawnTanks',
 		},
 		actions = { 'spawnTanks' },
 	},
 
     teleportTanksWithoutSetDirection = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'teleportTanksWithoutSetDirection',
 		},
 		actions = { 'teleportTanksWithoutSetDirection1' },
 	},
 
     teleportTanksWithSetDirection1 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 10,
+			countdownID = 'teleportTanksWithSetDirection1',
 		},
 		actions = { 'teleportTanksWithSetDirection1' },
 	},
 
     teleportTanksWithSetDirection2 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 15,
+			countdownID = 'teleportTanksWithSetDirection2',
 		},
 		actions = { 'teleportTanksWithSetDirection2' },
 	},
 
     teleportTanksWithoutSetDirection2 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'teleportTanksWithoutSetDirection2',
 		},
 		actions = { 'teleportTanksWithoutSetDirection1' },
 	},
 
 	teleportTanksWithSetAngle1 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 25,
+			countdownID = 'teleportTanksWithSetAngle1',
 		},
 		actions = { 'teleportTanksWithSetAngle1' },
 	},
 
 	teleportTanksWithSetAngle2 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 27,
+			countdownID = 'teleportTanksWithSetAngle2',
 		},
 		actions = { 'teleportTanksWithSetAngle2' },
 	},
 
 	teleportTanksWithSetAngle3 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 29,
+			countdownID = 'teleportTanksWithSetAngle3',
 		},
 		actions = { 'teleportTanksWithSetAngle3' },
 	},
 
 	teleportTanksWithSetAngle4 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 31,
+			countdownID = 'teleportTanksWithSetAngle4',
 		},
 		actions = { 'teleportTanksWithSetAngle4' },
 	},
 
 	teleportTanksWithSetAngle5 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 33,
+			countdownID = 'teleportTanksWithSetAngle5',
 		},
 		actions = { 'teleportTanksWithSetAngle5' },
 	},
 
 	teleportTanksWithSetAngle6 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 35,
+			countdownID = 'teleportTanksWithSetAngle6',
 		},
 		actions = { 'teleportTanksWithSetAngle6' },
 	},
 
 	teleportTanksWithSetAngle7 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 37,
+			countdownID = 'teleportTanksWithSetAngle7',
 		},
 		actions = { 'teleportTanksWithSetAngle7' },
 	},
 
 	teleportTanksWithSetAngle8 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 39,
+			countdownID = 'teleportTanksWithSetAngle8',
 		},
 		actions = { 'teleportTanksWithSetAngle8' },
 	},
 }
 
 local actions = {
+
+	spawnTanksCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnTanks', seconds = 3, displayed = false },
+	},
+
+	teleportTanksWithoutSetDirectionCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithoutSetDirection', seconds = 5, displayed = false },
+	},
+
+	teleportTanksWithSetDirection1Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetDirection1', seconds = 10, displayed = false },
+	},
+
+	teleportTanksWithSetDirection2Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetDirection2', seconds = 15, displayed = false },
+	},
+
+	teleportTanksWithoutSetDirection2Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithoutSetDirection2', seconds = 20, displayed = false },
+	},
+
+	teleportTanksWithSetAngle1Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetAngle1', seconds = 25, displayed = false },
+	},
+
+	teleportTanksWithSetAngle2Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetAngle2', seconds = 27, displayed = false },
+	},
+
+	teleportTanksWithSetAngle3Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetAngle3', seconds = 29, displayed = false },
+	},
+
+	teleportTanksWithSetAngle4Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetAngle4', seconds = 31, displayed = false },
+	},
+
+	teleportTanksWithSetAngle5Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetAngle5', seconds = 33, displayed = false },
+	},
+
+	teleportTanksWithSetAngle6Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetAngle6', seconds = 35, displayed = false },
+	},
+
+	teleportTanksWithSetAngle7Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetAngle7', seconds = 37, displayed = false },
+	},
+
+	teleportTanksWithSetAngle8Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'teleportTanksWithSetAngle8', seconds = 39, displayed = false },
+	},
 
     spawnTanks = {
 		type = actionTypes.SpawnUnits,

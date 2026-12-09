@@ -996,7 +996,7 @@ local unitGrids = {
 		},
 		{
 			{ "corvipe", "cordoom", "cortoast", "cormaw" }, -- pop-up gauss, DDM, pop-up artillery, dragon maw
-			{ "corflak", "corscreamer", "corhllt", "cornaa" }, -- flak, long-range AA, twin guard, floating flak
+			{ "corflak", "corscreamer", "corhllt", "corenaa" }, -- flak, long-range AA, twin guard, floating flak
 			{ "cordl", "", "coratl" }, -- coastal torpedo launcher, empty, adv torpedo launcher
 		},
 		{
@@ -1018,7 +1018,7 @@ local unitGrids = {
 		},
 		{
 			{ "corvipe", "cordoom", "cortoast", "cormaw" }, -- pop-up gauss, DDM, pop-up artillery, dragon maw
-			{ "corflak", "corscreamer", "corhllt", "cornaa" }, -- flak, long-range AA, twin guard, floating flak
+			{ "corflak", "corscreamer", "corhllt", "corenaa" }, -- flak, long-range AA, twin guard, floating flak
 			{ "cordl", "", "coratl" }, -- coastal torpedo launcher, empty, adv torpedo launcher
 		},
 		{
@@ -1040,7 +1040,7 @@ local unitGrids = {
 		},
 		{
 			{ "corvipe", "cordoom", "cortoast", "cormaw" }, -- pop-up gauss, DDM, pop-up artillery, dragon maw
-			{ "corflak", "corscreamer", "corhllt", "cornaa" }, -- flak, long-range AA, twin guard, floating flak
+			{ "corflak", "corscreamer", "corhllt", "corenaa" }, -- flak, long-range AA, twin guard, floating flak
 			{ "cordl", "", "coratl" }, -- coastal torpedo launcher, empty, adv torpedo launcher
 		},
 		{
@@ -1062,7 +1062,7 @@ local unitGrids = {
 		},
 		{
 			{ "corvipe", "cordoom", "cortoast", "cormaw" }, -- pop-up gauss, DDM, pop-up artillery, dragon maw
-			{ "corflak", "corscreamer", "corhllt", "cornaa" }, -- flak, long-range AA, twin guard, floating flak
+			{ "corflak", "corscreamer", "corhllt", "corenaa" }, -- flak, long-range AA, twin guard, floating flak
 			{ "cordl", "", "coratl" }, -- coastal torpedo launcher, empty, adv torpedo launcher
 		},
 		{
@@ -1084,7 +1084,7 @@ local unitGrids = {
 		},
 		{
 			{ "corvipe", "cordoom", "cortoast", "cormaw" }, -- pop-up gauss, DDM, pop-up artillery, dragon maw
-			{ "corflak", "corscreamer", "corhllt", "cornaa" }, -- flak, long-range AA, twin guard, floating flak
+			{ "corflak", "corscreamer", "corhllt", "corenaa" }, -- flak, long-range AA, twin guard, floating flak
 			{ "cordl", "", "coratl" }, -- coastal torpedo launcher, empty, adv torpedo launcher
 		},
 		{
@@ -1106,7 +1106,7 @@ local unitGrids = {
 		},
 		{
 			{ "corvipe", "cordoom", "cortoast", "cormaw" }, -- pop-up gauss, DDM, pop-up artillery, dragon maw
-			{ "corflak", "corscreamer", "corhllt", "cornaa" }, -- flak, long-range AA, twin guard, floating flak
+			{ "corflak", "corscreamer", "corhllt", "corenaa" }, -- flak, long-range AA, twin guard, floating flak
 			{ "cordl", "", "coratl" }, -- coastal torpedo launcher, empty, adv torpedo launcher
 		},
 		{

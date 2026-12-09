@@ -40,6 +40,9 @@ local function installMissionApi(currentStageID)
 			DetectionLevels = {},
 			Batch = VFS.Include("luarules/mission_api/batch.lua"),
 			Variables = { VariableWritten = function() end },
+			Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end },
+			Cutscenes = { CutsceneChanged = function() end },
+			Interface = { PublishAwaitedKinds = function() end },
 			Stages = {
 				GetCurrentStageID = function()
 					return GG["MissionAPI"].CurrentStageID
@@ -148,9 +151,10 @@ describe("mission_api trigger gadget metric evaluation", function()
 		local reported = {}
 		local trigger = metricTrigger({ "thirdStage" }, reported)
 
-		evaluateMetric(trigger, 4)
+		-- 0 satisfies `atMost = 0`, so only the stage keeps the edge unconsumed.
+		evaluateMetric(trigger, 0)
 
-		assert.are.equal(4, trigger.lastValue)
+		assert.are.equal(0, trigger.lastValue)
 		assert.is_false(trigger.metricSatisfied)
 	end)
 end)

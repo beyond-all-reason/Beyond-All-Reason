@@ -804,8 +804,8 @@ handover.aiKeys = {}
 handover.spotCount = function(kind)
 	local finder = WG.resource_spot_finder
 	if finder then
-		local list = (kind == "metal" and not finder.isMetalMap and finder.metalSpotsList)
-			or (kind == "geo" and finder.geoSpotsList)
+		local list = (kind == "metal" and not finder.isMetalMap and finder.allMetalSpots)
+			or (kind == "geo" and finder.allGeoSpots)
 		return type(list) == "table" and #list or 0
 	end
 	local info = WG.teamStats and WG.teamStats.getInfo()

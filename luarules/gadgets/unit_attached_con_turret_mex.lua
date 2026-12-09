@@ -229,16 +229,17 @@ local function createRemains(unitID, unitDefID, unitTeam)
 	-- killing-blow severity picks between wreck, heap and nothing
 	local maxHealth = UnitDefs[unitDefID].health
 	local facing = Spring.GetUnitBuildFacing(unitID)
+	local heading = BAR.Utilities.FacingToHeading(facing)
 
 	if damage > maxHealth * 0.5 then
 		return -- obliterated: nothing left to salvage
 	elseif damage <= maxHealth * 0.25 then
-		local featureID = Spring.CreateFeature(buildAsUnitName .. "_dead", xx, yy, zz, facing, unitTeam)
+		local featureID = Spring.CreateFeature(buildAsUnitName .. "_dead", xx, yy, zz, heading, unitTeam)
 		if featureID then
 			Spring.SetFeatureResurrect(featureID, buildAsUnitName, facing, 0)
 		end
 	else
-		Spring.CreateFeature(buildAsUnitName .. "_heap", xx, yy, zz, facing, unitTeam)
+		Spring.CreateFeature(buildAsUnitName .. "_heap", xx, yy, zz, heading, unitTeam)
 	end
 end
 
