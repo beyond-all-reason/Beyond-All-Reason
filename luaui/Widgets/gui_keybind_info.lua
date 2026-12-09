@@ -83,7 +83,11 @@ local function drawWindow()
 	)
 end
 
+-- a keymap reload that arrived while the panel was closed
+local stale = false
+
 local function refreshText()
+	stale = false
 	keybindEditor.refresh()
 end
 
@@ -445,6 +449,9 @@ function widget:Initialize()
 	-- the name: profile names hold spaces, and the engine hands back the args it was bound
 	-- with, so this matches the action ids the editor lists.
 	widgetHandler:AddAction("keybindprofile", function(_, line)
+		if stale then
+			refreshText()
+		end
 		return keybindEditor.applyProfile(line)
 	end, nil, "tp")
 
@@ -509,7 +516,12 @@ function widget:Initialize()
 		return show
 	end
 	WG.keybinds.reloadBindings = function()
-		refreshText()
+		-- closed, it reads the keymap again when it opens, or before a profile is applied
+		if show then
+			refreshText()
+		else
+			stale = true
+		end
 		doUpdate = true
 	end
 	WG.keybinds.hasStagedEdits = function()

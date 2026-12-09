@@ -578,6 +578,8 @@ local miscState = {
 	hadSavedConfig = false,
 	savedGameID = nil, -- GameID from saved config for new game detection
 	hasOpenedPIPThisGame = false, -- Whether PIP has been opened/maximized at least once this game
+	cameraPointed = false, -- Whether the camera spot comes from this game (its config, the API, a first open)
+	defTables = nil, -- The per-def tables Initialize filled, for a PIP that starts later
 	pipUnits = {},
 	pipFeatures = {},
 	pipViewAllyTeamID = nil, -- Allyteam whose LOS is represented by the current PIP render
@@ -6563,6 +6565,10 @@ local function StartMaximizeAnimation()
 		t = render.dim.t,
 	}
 
+	if not miscState.cameraPointed and not isMinimapMode then
+		FocusCameraOnOwnUnits()
+		miscState.cameraPointed = true
+	end
 	if interactionState.areTracking then
 		UpdateTracking()
 	end
@@ -9351,6 +9357,60 @@ function DisableAutoCameraModes()
 	end
 end
 
+-- Points a PIP that was not pointed anywhere this game at the player's base: the own structure
+-- nearest the cost-weighted middle of them (any own unit without structures), else the start position.
+function FocusCameraOnOwnUnits()
+	if
+		Spring.GetSpectatingState()
+		or interactionState.areTracking
+		or interactionState.trackingPlayerID
+		or miscState.tvEnabled
+	then
+		return
+	end
+	local units = Spring.GetTeamUnits(Spring.GetLocalTeamID()) or {}
+	local xs, zs, costs, count, structures = {}, {}, {}, 0, false
+	for i = 1, #units do
+		local unitDefID = Spring.GetUnitDefID(units[i])
+		local isStructure = cache.isBuilding[unitDefID] == true
+		if isStructure and not structures then
+			structures, count = true, 0 -- a base: only its structures count from here on
+		end
+		if isStructure == structures then
+			local x, _, z = Spring.GetUnitPosition(units[i])
+			if x then
+				count = count + 1
+				xs[count], zs[count], costs[count] = x, z, math.max(cache.unitCost[unitDefID] or 1, 1)
+			end
+		end
+	end
+
+	local focusX, focusZ = miscState.startX, miscState.startZ
+	if count > 0 then
+		local midX, midZ, total = 0, 0, 0
+		for i = 1, count do
+			midX, midZ, total = midX + xs[i] * costs[i], midZ + zs[i] * costs[i], total + costs[i]
+		end
+		midX, midZ = midX / total, midZ / total
+		local nearest = math.huge
+		for i = 1, count do
+			local distSq = (xs[i] - midX) ^ 2 + (zs[i] - midZ) ^ 2
+			if distSq < nearest then
+				nearest, focusX, focusZ = distSq, xs[i], zs[i]
+			end
+		end
+		miscState.cameraPointed = true
+	elseif not focusX or focusX < 0 then
+		return
+	end
+
+	local pipWidth, pipHeight = GetEffectivePipDimensions()
+	local zoom = cameraState.targetZoom
+	cameraState.wcx = ClampCameraAxis(focusX, pipWidth / zoom, mapInfo.mapSizeX, config.mapEdgeMargin)
+	cameraState.wcz = ClampCameraAxis(focusZ, pipHeight / zoom, mapInfo.mapSizeZ, config.mapEdgeMargin)
+	cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz
+end
+
 function ApplyApiCameraTarget(targetWcx, targetWcz, targetZoom, transitionTime, clearTracking)
 	local hasPos = (type(targetWcx) == "number") or (type(targetWcz) == "number")
 	local hasZoom = (type(targetZoom) == "number")
@@ -9370,6 +9430,7 @@ function ApplyApiCameraTarget(targetWcx, targetWcz, targetZoom, transitionTime, 
 	end
 
 	if hasPos then
+		miscState.cameraPointed = true
 		local desiredWcx = (type(targetWcx) == "number") and targetWcx or cameraState.targetWcx
 		local desiredWcz = (type(targetWcz) == "number") and targetWcz or cameraState.targetWcz
 		local pipWidth, pipHeight = GetEffectivePipDimensions()
@@ -9685,8 +9746,34 @@ function widget:Initialize()
 		glFunc.Texture(false)
 	end)
 
-	local iconTypes = require("gamedata/icontypes")
-	for uDefID, uDef in pairs(UnitDefs) do
+	-- The per-def tables are the same in every PIP: one that already runs hands over its own, which
+	-- leaves the def loops below nothing to read.
+	local shared
+	for n = 0, 4 do
+		local sibling = n ~= pipNumber and WG["pip" .. n]
+		shared = sibling and sibling.GetDefTables and sibling.GetDefTables()
+		if shared then
+			break
+		end
+	end
+	if shared then
+		for name, source in pairs(shared.cache) do
+			local target = cache[name]
+			if target then
+				for defID, value in pairs(source) do
+					target[defID] = value
+				end
+			end
+		end
+		for defID, layer in pairs(shared.unitDefLayer) do
+			gl4Icons.unitDefLayer[defID] = layer
+		end
+		gl4Icons.maxLayer = shared.maxLayer
+		cache.maxUnitRadius, cache.maxIconSize = shared.maxUnitRadius, shared.maxIconSize
+	end
+
+	local iconTypes = shared and {} or require("gamedata/icontypes")
+	for uDefID, uDef in pairs(shared and {} or UnitDefs) do
 		cache.xsizes[uDefID] = uDef.xsize * 4
 		cache.zsizes[uDefID] = uDef.zsize * 4
 		cache.radiusSqs[uDefID] = uDef.radius * uDef.radius
@@ -9808,7 +9895,7 @@ function widget:Initialize()
 		end
 	end
 
-	for fDefID, fDef in pairs(FeatureDefs) do
+	for fDefID, fDef in pairs(shared and {} or FeatureDefs) do
 		if fDef.modelname == "" then
 			cache.noModelFeatures[fDefID] = true
 		end
@@ -9990,7 +10077,7 @@ function widget:Initialize()
 	-- Localize weapon data for performance
 	-- Default missile colors fallback (wDefID 0)
 	cache.missileColors[0] = { 0.88, 0.88, 0.84, 0.92, 0.92, 0.88, 0.82, 0.82, 0.78, 1.0, 0.7, 0.3 }
-	for wDefID, wDef in pairs(WeaponDefs) do
+	for wDefID, wDef in pairs(shared and {} or WeaponDefs) do
 		-- Check weapon type
 		if wDef.type == "BeamLaser" then
 			cache.weaponIsLaser[wDefID] = true
@@ -10139,6 +10226,20 @@ function widget:Initialize()
 		end
 	end
 
+	-- every table the def loops filled: nothing else in the cache holds anything this early
+	miscState.defTables = {
+		cache = {},
+		unitDefLayer = gl4Icons.unitDefLayer,
+		maxLayer = gl4Icons.maxLayer,
+		maxUnitRadius = cache.maxUnitRadius,
+		maxIconSize = cache.maxIconSize,
+	}
+	for name, value in pairs(cache) do
+		if type(value) == "table" and next(value) ~= nil then
+			miscState.defTables.cache[name] = value
+		end
+	end
+
 	gameHasStarted = (Spring.GetGameFrame() > 0)
 	miscState.startX, _, miscState.startZ = Spring.GetTeamStartPosition(Spring.GetLocalTeamID())
 
@@ -10240,20 +10341,8 @@ function widget:Initialize()
 			-- Zoom out to cover most of the map
 			cameraState.zoom = 0.1
 			cameraState.targetZoom = 0.1
-		elseif (not cameraState.wcx or not cameraState.wcz) and miscState.startX and miscState.startX >= 0 then
-			-- Only set camera position if not already loaded from config (for players)
-			-- Set zoom to 0.5 for players
-			cameraState.zoom = 0.5
-			cameraState.targetZoom = 0.5
-			-- Apply map margin limits to start position
-			local pipWidth, pipHeight = GetEffectivePipDimensions()
-			local visibleWorldWidth = pipWidth / cameraState.zoom
-			local visibleWorldHeight = pipHeight / cameraState.zoom
-			cameraState.wcx =
-				ClampCameraAxis(miscState.startX, visibleWorldWidth, mapInfo.mapSizeX, config.mapEdgeMargin)
-			cameraState.wcz =
-				ClampCameraAxis(miscState.startZ, visibleWorldHeight, mapInfo.mapSizeZ, config.mapEdgeMargin)
-			cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz -- Initialize targets
+		elseif not miscState.cameraPointed and not isMinimapMode then
+			FocusCameraOnOwnUnits()
 		end
 	end
 
@@ -10432,6 +10521,9 @@ function widget:Initialize()
 	-- Expose ghost building cache so sibling PIPs can share data on reload
 	pipApi.GetGhostBuildings = function()
 		return ghostBuildings
+	end
+	pipApi.GetDefTables = function()
+		return miscState.defTables
 	end
 	pipApi.getDrawCommandFX = function()
 		return config.drawCommandFX
@@ -11541,6 +11633,8 @@ function widget:SetConfigData(data)
 			cameraState.wcz = data.wcz
 		end
 		cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz -- Initialize targets from config
+		-- a spot saved in another game says nothing about this one: Initialize picks a new one
+		miscState.cameraPointed = isSameGame == true
 
 		-- Validate zoom level (must be between 0 and zoomMax)
 		if data.zoom and isValidNumber(data.zoom, 0, GetEffectiveZoomMax()) then
