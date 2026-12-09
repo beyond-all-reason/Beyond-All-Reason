@@ -47506,6 +47506,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "icons/air_t15_trans.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "TheChronographer",
+    "pr": 10248,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "icexuick",
     "date": "2026-05-27T20:11:57Z",
     "file": "icons/air_t1_hover_sea.png",
@@ -49476,6 +49483,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "6423",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/inverted/air_t15_trans.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "TheChronographer",
+    "pr": 10248,
+    "date": "2026-12-09"
   },
   {
     "contributor": "icexuick",

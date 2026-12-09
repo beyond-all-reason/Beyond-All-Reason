@@ -1686,6 +1686,12 @@ function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 	if snapX then
 		x, z, statuses = snapX, snapZ, snapCellStatuses
 	end
+	-- Never seen ground under a shroud (WG.shroud): building is refused there, and the squares say only
+	-- that. No statuses reads as blocked throughout; the cells around would show what stands there.
+	local shroud = WG.shroud
+	if shroud and shroud.active and shroud.isHidden(x, z) then
+		statuses, extendedCells = {}, 0
+	end
 	local footprintCellCount = footprint.cellCount
 	local footprintIsValid = true
 	for cellIdx = 1, footprintCellCount do

@@ -20,9 +20,6 @@ local table_pack = table.pack
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
-local InterfaceEvents = VFS.Include("luarules/mission_api/interface_events.lua")
-local interfaceEventCallins = { click = "ElementClicked", hotkey = "HotkeyUsed" }
-
 local conditionTypes, triggers, triggersByType, conditionContext ---@type table, table<string, table>, table, table
 
 local callins ---@type table
@@ -37,6 +34,7 @@ local runBatch, deferBatch ---@type function, function
 local statistics ---@type table
 local countdowns
 local camera ---@type table
+local interface ---@type table
 local squads, aiRegions, aiSignals ---@type table, table, table
 local unknownAISignals = {}
 local detectionLevels
@@ -120,13 +118,6 @@ local function isTriggerValid(trigger)
 	if settings.repeating and settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats then
 		return false
 	end
-	if
-		settings.difficulties ~= nil
-		and next(settings.difficulties)
-		and not table.contains(settings.difficulties, GG["MissionAPI"].Difficulty)
-	then
-		return false
-	end
 
 	--[[
 	--TODO: co-op check
@@ -190,8 +181,8 @@ end
 -- fire every sample.
 --
 -- The edge is only consumed once the condition actually fires. A trigger that is
--- satisfied but currently blocked -- by an unmet prerequisite, the wrong stage or
--- difficulty -- keeps its edge and fires as soon as it becomes valid. Otherwise
+-- satisfied but currently blocked -- by an unmet prerequisite or the wrong stage --
+-- keeps its edge and fires as soon as it becomes valid. Otherwise
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
 local function evaluateMetric(trigger, value)
@@ -720,12 +711,9 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 end
 
 function gadget:RecvLuaMsg(message, playerID)
-	local eventKind, eventID = InterfaceEvents.Read(message)
-	if eventKind then
-		local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
-		if not isSpectator and interfaceEventCallins[eventKind] then
-			dispatchConditionCallin(interfaceEventCallins[eventKind], eventID, playerID)
-		end
+	local interfaceEventCallin, eventID = interface.ReadEvent(message, playerID)
+	if interfaceEventCallin then
+		dispatchConditionCallin(interfaceEventCallin, eventID, playerID)
 		return true
 	end
 
@@ -802,6 +790,7 @@ function gadget:Initialize()
 	detectionLevels = GG["MissionAPI"].Modules.DetectionLevels
 	countdowns = GG["MissionAPI"].Modules.Countdowns
 	camera = GG["MissionAPI"].Modules.Camera
+	interface = GG["MissionAPI"].Modules.Interface
 	squads = GG["MissionAPI"].Modules.Squads
 	aiRegions = GG["MissionAPI"].Modules.AiRegions
 	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
@@ -833,6 +822,7 @@ function gadget:Initialize()
 	camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
 	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
+	interface.PublishAwaitedKinds(callins)
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
@@ -914,16 +904,5 @@ function gadget:Initialize()
 		if not needed then
 			gadgetHandler:RemoveCallIn(callinName)
 		end
-	end
-
-	local interfaceEventKinds = {}
-	if hasConditionType[conditionTypes.ElementClicked] then
-		interfaceEventKinds[#interfaceEventKinds + 1] = "click"
-	end
-	if hasConditionType[conditionTypes.HotkeyUsed] then
-		interfaceEventKinds[#interfaceEventKinds + 1] = "hotkey"
-	end
-	if interfaceEventKinds[1] then
-		Spring.SetGameRulesParam(InterfaceEvents.KindsParam, table.concat(interfaceEventKinds, ","))
 	end
 end
