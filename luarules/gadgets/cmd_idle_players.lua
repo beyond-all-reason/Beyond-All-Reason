@@ -35,6 +35,7 @@ local errorKeys = {
 if gadgetHandler:IsSyncedCode() then
 	local playerInfoTable = {}
 	local currentGameFrame = 0
+	local gamePaused = false
 
 	local GetUnitTeam = Spring.GetUnitTeam
 	local GetPlayerList = Spring.GetPlayerList
@@ -139,7 +140,17 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function isPlayerControlled(teamID)
+		if gamePaused and GetTeamRulesParam(teamID, "numActivePlayers") == 0 then
+			updatePlayersInfo()
+		end
+		return GetTeamRulesParam(teamID, "numActivePlayers") ~= 0
+	end
+
 	local function takeTeam(cmd, line, words, playerID)
+		if gamePaused then
+			updatePlayersInfo()
+		end
 		if not isSinglePlayer and not CheckPlayerState(playerID) then
 			SendToUnsynced("NotifyError", playerID, errorKeys.shareAFK)
 			return -- exclude taking rights from lagged players, etc
@@ -225,6 +236,10 @@ if gadgetHandler:IsSyncedCode() then
 		updatePlayersInfo()
 	end
 
+	function gadget:GamePaused(playerID, paused)
+		gamePaused = paused
+	end
+
 	function gadget:RecvLuaMsg(msg, playerID)
 		if #msg < 2 + AFKMessageSize then
 			return
@@ -255,12 +270,12 @@ if gadgetHandler:IsSyncedCode() then
 
 	function gadget:AllowResourceTransfer(fromTeamID, toTeamID, restype, level)
 		-- prevent resources to leak to uncontrolled teams
-		return GetTeamRulesParam(toTeamID, "numActivePlayers") ~= 0 or IsCheatingEnabled()
+		return isPlayerControlled(toTeamID) or IsCheatingEnabled()
 	end
 
 	function gadget:AllowUnitTransfer(unitID, unitDefID, fromTeamID, toTeamID, capture)
 		-- prevent units to be shared to uncontrolled teams
-		return capture or GetTeamRulesParam(toTeamID, "numActivePlayers") ~= 0 or IsCheatingEnabled()
+		return capture or isPlayerControlled(toTeamID) or IsCheatingEnabled()
 	end
 else -- UNSYNCED
 	local GetLastUpdateSeconds = Spring.GetLastUpdateSeconds
