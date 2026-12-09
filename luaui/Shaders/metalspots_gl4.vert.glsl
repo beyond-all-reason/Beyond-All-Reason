@@ -4,7 +4,7 @@ uniform sampler2D heightMap;
 
 uniform vec4 visibilitycontrols;
 uniform int drawPass; // 0 = above-water, 1 = underwater, 2 = both
-uniform float waterLevel; // dynamic water/lava surface level in elmos
+uniform float waterLevel; // spots below this level belong to the underwater pass
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Beherith (mysterme@gmail.com)
 // This shader is part of the Beyond All Reason repository.  

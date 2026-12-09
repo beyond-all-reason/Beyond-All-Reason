@@ -46,7 +46,6 @@ local spots = {} -- sorted by height for the two draw passes
 local numSpots = 0
 local numFree = 0 -- spots whose ring is shown
 local numUnderwater = 0
-local lavaWaterLevel
 local fadedFrame = 0 -- from this frame on, every ring of an occupied spot has faded out
 local checkspots = true
 local sceduledCheckedSpotsFrame = spGetGameFrame()
@@ -121,7 +120,16 @@ local spotShader = nil
 
 local LuaShader = gl.LuaShader
 local InstanceVBOTable = gl.InstanceVBOTable
-local getWaterLevel = require("luaui/Include/resource_spot_water_level")
+local lava = BAR.Lava ---@type Lava
+
+-- Rings below this level are drawn in the late, depth tested pass. On lava it is the top of the
+-- tide, so a ring keeps its pass while the tide swings and changes it only as the lava rises or falls.
+local function getWaterLevel()
+	if lava.isLavaMap then
+		return lava.getLevel() + lava.tideAmplitude
+	end
+	return 0
+end
 
 local pushElementInstance = InstanceVBOTable.pushElementInstance
 local uploadElementRange = InstanceVBOTable.uploadElementRange
@@ -523,10 +531,6 @@ function widget:GameFrame(gf)
 	end
 end
 
-function widget:LavaRenderState(tideLevel)
-	lavaWaterLevel = tideLevel
-end
-
 local function drawSpots(firstInstance, count, underwater)
 	local shader = spotShader
 	local instanceTable = spotInstanceVBO
@@ -563,7 +567,7 @@ function widget.DrawWorldPreUnit()
 		return
 	end
 
-	local waterLevel = getWaterLevel(lavaWaterLevel)
+	local waterLevel = getWaterLevel()
 	local spot = spots[numUnderwater]
 	while spot and spot.y >= waterLevel do
 		numUnderwater = numUnderwater - 1

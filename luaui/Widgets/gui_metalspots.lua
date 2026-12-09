@@ -57,7 +57,6 @@ end
 
 local showValue = false
 local metalViewOnly = false
-local lavaWaterLevel = nil
 
 local circleSpaceUsage = 0.62
 local circleInnerOffset = 0.28
@@ -136,7 +135,16 @@ local spotShader = nil
 
 local LuaShader = gl.LuaShader
 local InstanceVBOTable = gl.InstanceVBOTable
-local getWaterLevel = require("luaui/Include/resource_spot_water_level")
+local lava = BAR.Lava ---@type Lava
+
+-- Rings below this level are drawn in the late, depth tested pass. On lava it is the top of the
+-- tide, so a ring keeps its pass while the tide swings and changes it only as the lava rises or falls.
+local function getWaterLevel()
+	if lava.isLavaMap then
+		return lava.getLevel() + lava.tideAmplitude
+	end
+	return 0
+end
 
 local pushElementInstance = InstanceVBOTable.pushElementInstance
 local drawInstanceVBO = InstanceVBOTable.drawInstanceVBO
@@ -743,10 +751,6 @@ function widget:GameFrame(gf)
 	end
 end
 
-function widget:LavaRenderState(tideLevel)
-	lavaWaterLevel = tideLevel
-end
-
 local function spotsHidden()
 	return chobbyInterface or (metalViewOnly and spGetMapDrawMode() ~= "metal") or spIsGUIHidden()
 end
@@ -791,7 +795,7 @@ function widget:DrawWorldPreUnit()
 	if spotsHidden() then
 		return
 	end
-	local waterLevel = getWaterLevel(lavaWaterLevel)
+	local waterLevel = getWaterLevel()
 	if spotBoundsDirty then
 		updateSpotBounds()
 	end
