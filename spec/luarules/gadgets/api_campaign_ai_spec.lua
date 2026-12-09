@@ -263,6 +263,11 @@ describe("api_campaign_ai", function()
 			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:4=0" } }, world.sent)
 		end)
 
+		it("sets how long a squad waits to regather, give or take its variance", function()
+			campaignAI.SetSquadRegatherDelay(5, 20, 2.5, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:7=20,2.5" } }, world.sent)
+		end)
+
 		it("sets a gathering squad's retreat threshold in its definition", function()
 			campaignAI.SetSquadRetreat(5, 0.25, false, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:5=0.25" } }, world.sent)

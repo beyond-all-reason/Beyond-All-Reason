@@ -40,6 +40,13 @@ local function setSquadEscort(squadName, unitName)
 	GG["CampaignAI"].SetSquadEscort(squadID, unitID, teamID)
 end
 
+local function setSquadRegatherDelay(squadName, seconds, variance)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.Get(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadRegatherDelay(squadID, seconds, variance or 0, teamID)
+	end
+end
+
 return {
 	{
 		type = "SetSquadRetreatThreshold",
@@ -64,5 +71,14 @@ return {
 			{ name = "unitName", required = true, type = ParameterTypes.UnitName },
 		},
 		actionFunction = setSquadEscort,
+	},
+	{
+		type = "SetSquadRegatherDelay",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "seconds", required = true, type = ParameterTypes.Quantity },
+			{ name = "variance", required = false, type = ParameterTypes.Quantity }, -- seconds either way
+		},
+		actionFunction = setSquadRegatherDelay,
 	},
 }

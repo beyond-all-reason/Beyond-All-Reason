@@ -1525,6 +1525,24 @@
 					}
 				}
 			},
+			"SetSquadRegatherDelay": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"seconds": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"variance": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"SetSquadRetreatThreshold": {
 				"name": "",
 				"description": "",
