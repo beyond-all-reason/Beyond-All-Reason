@@ -25,7 +25,7 @@ return {
 		metalstorage = 75,
 		mincloakdistance = 66,
 		objectname = "Units/ARMAMEX.s3o",
-		onoffable = true,
+		onoffable = false,
 		script = "Units/ARMAMEX.cob",
 		seismicsignature = 0,
 		selfdestructas = "empblast",
