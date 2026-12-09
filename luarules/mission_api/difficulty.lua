@@ -127,8 +127,6 @@ end
 
 --- Resolve objective fields and the parameters of their inline condition in place, and remove
 --- the event triggers that were excluded by the mission difficulty.
---- objectives_loader built each objective's trigger before the difficulty was known, so
---- the resolved threshold is copied onto it here.
 local function resolveObjectives(objectives)
 	local triggers = GG["MissionAPI"].Triggers
 	for objectiveID, objective in pairs(objectives) do
