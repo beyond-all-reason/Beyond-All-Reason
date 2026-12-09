@@ -538,7 +538,8 @@ local function EnemyLoadable(passengerID)
 	return ALLOW_ENEMY_LOAD_MODE > 2 or spGetUnitIsStunned(passengerID) == true
 end
 
--- claims readable by allies: the load preview draws which transport picks which unit
+-- claims readable by allies: the load preview draws which transport picks which unit.
+-- An enemy passenger gets none: its own team would be the one to read it.
 local ALLIED_READ = { allied = true }
 local function publishClaim(passengerID, transporterID, transporterAllyTeam)
 	if spValidUnitID(passengerID) and spGetUnitAllyTeam(passengerID) == transporterAllyTeam then
@@ -1530,7 +1531,8 @@ function gadget:AllowUnitTransportUnload(
 	local blocked = spTestBuildOrder(unloadPadType, goalX, goalY, goalZ, facing)
 	if blocked == 0 then
 		goalX, goalY, goalZ = spClosestBuildPos(transporterTeamID, unloadPadType, goalX, goalY, goalZ, 512, 0, facing)
-		if not goalX then
+		-- no spot found comes back as -1, 0, 0
+		if not goalX or goalX < 0 then
 			-- for a building out of sight that blocks the spot once seen
 			spEcho(
 				"Error: no valid unload position found near target point for transporter "
@@ -1602,11 +1604,11 @@ function gadget:AllowCommand(
 		if not transporterClaims[transporterID] then
 			return true
 		end
-		if fromInsert then
-			return false
 		if not spAreTeamsAllied(unitTeam, spGetUnitTeam(transporterID)) then
 			return false
 		end
+		if fromInsert then
+			return false
 		end
 		spGiveOrderToUnit(transporterID, CMD.INSERT, { 0, CMD_LOAD_UNIT, 0, unitID }, { "alt" })
 		if not cmdOptions.shift then
@@ -1667,7 +1669,7 @@ function gadget:AllowCommand(
 		local snapDefID = buildingDefID or GetUnloadPadType(unitID, cmdParams[4], cmdOptions.shift)
 		local snapFacing = buildingDefID and cmdParams[5] or 0
 		local newPosX, newPosY, newPosZ = spClosestBuildPos(unitTeam, snapDefID, posX, posY, posZ, 512, 0, snapFacing)
-		if newPosX ~= posX or newPosY ~= posY or newPosZ ~= posZ then
+		if newPosX >= 0 and (newPosX ~= posX or newPosY ~= posY or newPosZ ~= posZ) then
 			cmdParams[1], cmdParams[2], cmdParams[3] = newPosX, newPosY, newPosZ
 			reissueOrder(unitID, CMD.UNLOAD_UNIT, cmdParams, cmdOptions, cmdTag, fromInsert)
 			return false
@@ -1690,7 +1692,7 @@ function gadget:AllowCommand(
 		local posX, posY, posZ = cmdParams[1], cmdParams[2], cmdParams[3]
 		local newPosX, newPosY, newPosZ =
 			spClosestBuildPos(unitTeam, GetUnloadPadType(unitID), posX, posY, posZ, 512, 0, 0)
-		if newPosX ~= posX or newPosY ~= posY or newPosZ ~= posZ then
+		if newPosX >= 0 and (newPosX ~= posX or newPosY ~= posY or newPosZ ~= posZ) then
 			cmdParams[1], cmdParams[2], cmdParams[3] = newPosX, newPosY, newPosZ
 			cmdParams[4] = nil
 			cmdParams[5] = nil
