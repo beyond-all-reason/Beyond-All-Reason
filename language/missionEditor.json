@@ -2251,6 +2251,16 @@
 					}
 				}
 			},
+			"ElementClicked": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"elementID": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"Event": {
 				"name": "",
 				"description": ""
@@ -2308,6 +2318,16 @@
 						"description": ""
 					},
 					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
+			"HotkeyUsed": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"action": {
 						"name": "",
 						"description": ""
 					}
@@ -2574,16 +2594,6 @@
 				"description": "",
 				"parameters": {
 					"teamName": {
-						"name": "",
-						"description": ""
-					}
-				}
-			},
-			"TimeElapsed": {
-				"name": "",
-				"description": "",
-				"parameters": {
-					"seconds": {
 						"name": "",
 						"description": ""
 					}

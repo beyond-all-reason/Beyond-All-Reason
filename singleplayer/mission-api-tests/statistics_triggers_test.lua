@@ -9,42 +9,53 @@ local triggers = {
 
 	-- ── Spawns ────────────────────────────────────────────────────────────────
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnBotsCountdown',
+			'killFriendlyBotCountdown',
+			'spawnCaptureCountdown',
+			'orderCaptureCountdown',
+			'spawnBuildersCountdown',
+		},
+	},
+
 	spawnBots = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnBots',
 		},
 		actions = { 'spawnFriendlyBot', 'spawnEnemyBot', 'nameFriendlyBotAlias', 'nameEnemyBotAlias' },
 	},
 
 	killFriendlyBot = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'killFriendlyBot',
 		},
 		actions = { 'killFriendlyBot' },
 	},
 
 	spawnCapture = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 8,
+			countdownID = 'spawnCapture',
 		},
 		actions = { 'spawnCapturable', 'spawnCapturer', 'nameCaptureTargetAlias' },
 	},
 
 	orderCapture = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 9,
+			countdownID = 'orderCapture',
 		},
 		actions = { 'orderCapture' },
 	},
 
 	spawnBuilders = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 17,
+			countdownID = 'spawnBuilders',
 		},
 		actions = { 'spawnConstructor', 'orderBuild' },
 	},
@@ -198,6 +209,33 @@ local triggers = {
 }
 
 local actions = {
+
+	-- ── Countdowns ────────────────────────────────────────────────────────────
+
+	spawnBotsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnBots', seconds = 1, displayed = false },
+	},
+
+	killFriendlyBotCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'killFriendlyBot', seconds = 6, displayed = false },
+	},
+
+	spawnCaptureCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnCapture', seconds = 8, displayed = false },
+	},
+
+	orderCaptureCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderCapture', seconds = 9, displayed = false },
+	},
+
+	spawnBuildersCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnBuilders', seconds = 17, displayed = false },
+	},
 
 	-- ── Spawn ─────────────────────────────────────────────────────────────────
 

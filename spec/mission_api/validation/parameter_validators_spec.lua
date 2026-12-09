@@ -74,11 +74,15 @@ describe("mission_api.validation.parameter_validators", function()
 
 	describe("Number", function()
 		it("rejects the wrong type", function()
-			local result = V.validateTrigger(V.trigger(V.conditionTypes.TimeElapsed, { seconds = "bad" }))
+			local result = V.validateTrigger(V.trigger(V.conditionTypes.UnitDwellLocation, {
+				area = { x = 0, z = 0, radius = 10 },
+				includeUnit = { teamName = "player" },
+				duration = "bad",
+			}))
 
 			V.assertMessage(
 				result,
-				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: seconds"
+				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: duration"
 			)
 		end)
 	end)
@@ -258,18 +262,6 @@ describe("mission_api.validation.parameter_validators", function()
 		it("accepts straight up and straight down", function()
 			V.assertNoMessageContaining(validateElevation(90), "Parameter: sunElevation")
 			V.assertNoMessageContaining(validateElevation(-90), "Parameter: sunElevation")
-		end)
-	end)
-
-	describe("CountdownID", function()
-		it("rejects an ID starting with __, which the Mission API keeps for its own countdowns", function()
-			V.assertMessage(
-				V.validateAction({
-					type = V.actionTypes.AddCountdown,
-					parameters = { countdownID = "__timeElapsed_t", seconds = 5 },
-				}),
-				"Invalid countdownID: __timeElapsed_t. Action: a, Parameter: countdownID"
-			)
 		end)
 	end)
 
@@ -1672,7 +1664,7 @@ describe("mission_api.validation.parameter_validators", function()
 
 		it("passes well-formed keyframes", function()
 			local hero = { unitDefName = "armwar", position = { x = 0, z = 0 }, teamName = "player", unitName = "hero" }
-			local trigger = { type = V.conditionTypes.TimeElapsed, parameters = { seconds = 1 }, actions = { "a" } }
+			local trigger = { type = V.conditionTypes.MissionStarted, actions = { "a" } }
 			local keyframes = {
 				{ position = { x = 0, z = 0 }, lookAtUnitName = "hero", duration = 0 },
 				{ unitName = "hero", offsetZ = -200, offsetY = 100, relativeToHeading = true, path = "spline" },

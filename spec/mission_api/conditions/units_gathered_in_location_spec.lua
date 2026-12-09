@@ -38,7 +38,7 @@ local env = MissionSpecEnv.new({
 MissionApiBuilder.new():Install(env)
 
 local unitsGathered = MissionSpecEnv.include(env, "luarules/mission_api/conditions/units_gathered_in_location.lua")
-local callins = unitsGathered.callins
+local callins = ConditionContextBuilder.DispatchedCallins(unitsGathered.callins)
 
 describe("mission_api.conditions.units_gathered_in_location", function()
 	local tracking = GG["MissionAPI"].Modules.Tracking

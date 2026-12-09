@@ -7,24 +7,31 @@ local actionTypes  = GG['MissionAPI'].ActionDefinitions.Types
 local options      = GG['MissionAPI'].Options
 
 local triggers = {
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'victoryCountdown' },
+	},
+
 	intro = {
-		type = conditionTypes.TimeElapsed,
-		parameters = {
-			seconds = 0,
-		},
+		type = conditionTypes.MissionStarted,
 		actions = { 'messageIntro' },
 	},
 
 	victory = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'victory',
 		},
 		actions = { 'victory' },
 	},
 }
 
 local actions = {
+	victoryCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'victory', seconds = 20, displayed = false },
+	},
+
 	messageIntro = {
 		type = actionTypes.SendMessage,
 		parameters = {

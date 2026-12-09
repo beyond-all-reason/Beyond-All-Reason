@@ -157,14 +157,14 @@ function DefinitionsModule.defineUnitCategories()
 	DefCat("HEAVY_LIGHT_LASER", { [SIDES.ARMADA] = "armbeamer", [SIDES.CORTEX] = "corhllt", [SIDES.LEGION] = "legmg" })
 	DefCat("HEAVY_LASER", { [SIDES.ARMADA] = "armhlt", [SIDES.CORTEX] = "corhlt", [SIDES.LEGION] = "leghive" })
 	DefCat("MISSILE_DEFENSE", { [SIDES.ARMADA] = "armrl", [SIDES.CORTEX] = "corrl", [SIDES.LEGION] = "legrl" })
-	DefCat("SAM_SITE", { [SIDES.ARMADA] = "armcir", [SIDES.CORTEX] = "cormadsam", [SIDES.LEGION] = "legrhapsis" })
+	DefCat("SAM_SITE", { [SIDES.ARMADA] = "armferret", [SIDES.CORTEX] = "cormadsam", [SIDES.LEGION] = "legrhapsis" })
 	DefCat(
 		"POPUP_AREA_DEFENSE",
 		{ [SIDES.ARMADA] = "armpb", [SIDES.CORTEX] = "corvipe", [SIDES.LEGION] = "legbombard" }
 	)
 	DefCat(
-		"POPUP_AIR_DEFENSE",
-		{ [SIDES.ARMADA] = "armferret", [SIDES.CORTEX] = "corerad", [SIDES.LEGION] = "leglupara" }
+		"MEDIUM_RANGE_ANTI_AIR",
+		{ [SIDES.ARMADA] = "armcir", [SIDES.CORTEX] = "corerad", [SIDES.LEGION] = "leglupara" }
 	)
 	DefCat("FLAK", { [SIDES.ARMADA] = "armflak", [SIDES.CORTEX] = "corflak", [SIDES.LEGION] = "legflak" })
 	DefCat(

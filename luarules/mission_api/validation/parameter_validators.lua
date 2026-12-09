@@ -203,10 +203,7 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.RegionName] = validateString
 	parameterValidators[Types.BuildAreaName] = validateString
 	parameterValidators[Types.BasePlanName] = validateString
-	-- IDs starting with __ are the Mission API's own (TimeElapsed's countdowns).
-	parameterValidators[Types.CountdownID] = getLookupValidator(validateString, "countdownID", function(countdownID)
-		return countdownID:sub(1, 2) ~= "__"
-	end)
+	parameterValidators[Types.CountdownID] = validateString
 	parameterValidators[Types.CutsceneID] = validateString
 	-- TODO: A cutscene-type script has no definition yet.
 	parameterValidators[Types.CutsceneScriptID] = validateString
@@ -234,7 +231,13 @@ local function registerValueValidators(parameterValidators, context)
 
 	--- List validators, checking each element with its own type's validator:
 	parameterValidators[Types.StageIDs] = getListValidator(parameterValidators[Types.StageID])
-	parameterValidators[Types.TriggerIDs] = getListValidator(parameterValidators[Types.TriggerID])
+	local validateTriggerIDList = getListValidator(parameterValidators[Types.TriggerID])
+	parameterValidators[Types.TriggerIDs] = function(triggerIDs)
+		if type(triggerIDs) == "table" and not isCompactSequence(triggerIDs) then
+			return { { message = "Expected a list of trigger IDs without gaps" } }
+		end
+		return validateTriggerIDList(triggerIDs)
+	end
 	parameterValidators[Types.ObjectiveIDs] = getListValidator(parameterValidators[Types.ObjectiveID])
 
 	parameterValidators[Types.UnitDefCounts] = function(unitDefCounts)

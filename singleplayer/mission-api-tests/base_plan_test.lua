@@ -31,10 +31,15 @@ end
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'planOutpostCountdown', 'cancelOutpostCountdown' },
+	},
+
 	planOutpost = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'planOutpost',
 		},
 		actions = {
 			'laserTower1', 'radarTower', 'laserTower2',
@@ -44,15 +49,33 @@ local triggers = {
 	},
 
 	cancelOutpost = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 120,
+			countdownID = 'cancelOutpost',
 		},
 		actions = { 'cancelOutpost', 'messageCancelOutpost' },
 	},
 }
 
 local actions = {
+
+	planOutpostCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'planOutpost',
+			seconds = 5,
+			displayed = false,
+		},
+	},
+
+	cancelOutpostCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = 'cancelOutpost',
+			seconds = 120,
+			displayed = false,
+		},
+	},
 
 	laserTower1 = structure('corllt', 4300, 1400, true),
 	radarTower = structure('corrad', 4350, 1550),

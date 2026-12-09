@@ -69,6 +69,7 @@ local function createValidationContext(mission, report)
 
 		-- Difficulties, since any parameter may hold one value per difficulty:
 		IsDifficultiesTable = difficulty.IsDifficultiesTable,
+		IncludesTrigger = difficulty.IncludesTrigger,
 		-- Variables are resolved first, to their values at the start of the mission.
 		PossibleValues = function(value)
 			if variables.HasVariableReference(value) then
