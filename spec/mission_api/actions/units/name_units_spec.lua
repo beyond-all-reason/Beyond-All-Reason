@@ -28,6 +28,15 @@ end
 env.Spring.GetTeamUnitsByDefs = function(teamID, defID)
 	return {}
 end
+env.Spring.GetTeamUnitDefCount = function(teamID, unitDefID)
+	local count = 0
+	for _, unitID in ipairs(env.Spring.GetTeamUnits(teamID)) do
+		if env.Spring.GetUnitDefID(unitID) == unitDefID then
+			count = count + 1
+		end
+	end
+	return count
+end
 env.Spring.GetAllyTeamList = function()
 	return {}
 end

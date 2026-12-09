@@ -28,6 +28,9 @@ local env = MissionSpecEnv.new({
 		GetTeamUnits = function()
 			return { 100, 101, 102 }
 		end,
+		GetTeamUnitDefCount = function()
+			return 0
+		end,
 	},
 })
 

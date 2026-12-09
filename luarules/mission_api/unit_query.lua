@@ -73,7 +73,7 @@ local function getMatchingUnits(unitName, unitDefName, teamID)
 	local unitDefID = unitDef and unitDef.id ---@as UnitDefID?
 
 	if not unitName then
-		return unitDefID and removeSightUnits(unitsWithDef(unitDefID, teamID)) or {}
+		return unitDefID and unitDefID ~= sightUnitDefID and unitsWithDef(unitDefID, teamID) or {}
 	end
 
 	if unitDefName and not unitDefID then
@@ -200,7 +200,12 @@ local function getUnitsOfFilterTeams(unitFilter)
 
 	local unitDefIDs
 	if unitFilter.unitDefName ~= nil then
-		unitDefIDs = table.keys(unitFilter.unitDefName)
+		unitDefIDs = {}
+		for unitDefID in pairs(unitFilter.unitDefName) do
+			if unitDefID ~= sightUnitDefID then
+				unitDefIDs[#unitDefIDs + 1] = unitDefID
+			end
+		end
 	end
 
 	local units = {}
@@ -208,10 +213,15 @@ local function getUnitsOfFilterTeams(unitFilter)
 		if unitDefIDs then
 			table.append(units, Spring.GetTeamUnitsByDefs(teamID, unitDefIDs))
 		else
-			table.append(units, Spring.GetTeamUnits(teamID))
+			local teamUnits = Spring.GetTeamUnits(teamID) ---@as UnitID[]
+			-- one count for the team, so a team without sight units costs no lookup per unit
+			if Spring.GetTeamUnitDefCount(teamID, sightUnitDefID) > 0 then
+				removeSightUnits(teamUnits)
+			end
+			table.append(units, teamUnits)
 		end
 	end
-	return removeSightUnits(units)
+	return units
 end
 
 ---The units a condition's `includeUnit` matches, less those its `excludeUnit` filters match.
