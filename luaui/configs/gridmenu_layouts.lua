@@ -2379,7 +2379,7 @@ local unitGrids = {
 		},
 		{
 			{ "", "cormine2", "", "cormaw" }, -- med. mine, flame turret
-			{ "", "corvalk" }, -- transport
+			{}, --
 			{}, --
 		},
 		{
