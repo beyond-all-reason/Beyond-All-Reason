@@ -185,10 +185,12 @@ function script.MoveRate(v)
 	GenericAnimator.MoveRate(v)
 end
 
----@param s number damageState
----@return number|nil restoreState
-function script.Killed(s)
-	return GenericAnimator.Killed(s)
+---@param recentDamage number
+---@param maxHealth number
+---@return number wreckLevel
+function script.Killed(recentDamage, maxHealth)
+	local severity = recentDamage * 100 / maxHealth -- percent scale, matches setup.killed maxSeverity tiers
+	return GenericAnimator.Killed(severity)
 end
 
 ---@param wpnNum number weaponNumber
