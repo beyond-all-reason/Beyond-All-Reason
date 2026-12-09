@@ -47506,6 +47506,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "icons/air_t15_trans.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "TheChronographer",
+    "pr": 10248,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "icexuick",
     "date": "2026-05-27T20:11:57Z",
     "file": "icons/air_t1_hover_sea.png",
@@ -49476,6 +49483,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "6423",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/inverted/air_t15_trans.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "TheChronographer",
+    "pr": 10248,
+    "date": "2026-12-09"
   },
   {
     "contributor": "icexuick",
@@ -61035,6 +61049,14 @@
     "status": "awaiting_license"
   },
   {
+    "file": "music/original/events/raptors/peace/West Basinger - Blight.ogg",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "westbjumpin",
+    "pr": 10330,
+    "date": "2026-12-04",
+    "submitted_by": "Damgam"
+  },
+  {
     "contributor": "West Basinger",
     "date": "2026-08-31T12:02:58Z",
     "file": "music/original/events/raptors/peace/West Basinger - Infestation.ogg",
@@ -61062,13 +61084,16 @@
     "status": "awaiting_license"
   },
   {
-    "contributor": "West Basinger",
-    "date": "2026-08-31T12:02:58Z",
+    "contributor": "westbjumpin",
+    "date": "2026-12-04",
     "file": "music/original/events/raptors/warhigh/West Basinger - Against the Tide.ogg",
-    "license": "",
-    "pr": "6540",
-    "source": "manual-audit",
-    "status": "awaiting_license"
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "pr": 10330,
+    "replaces": {
+      "contributor": "West Basinger",
+      "license": ""
+    },
+    "submitted_by": "Damgam"
   },
   {
     "contributor": "West Basinger",
@@ -61107,13 +61132,16 @@
     "status": "awaiting_license"
   },
   {
-    "contributor": "West Basinger",
-    "date": "2026-08-31T12:02:58Z",
+    "contributor": "westbjumpin",
+    "date": "2026-12-04",
     "file": "music/original/events/raptors/warhigh/West Basinger - Valor in Survival.ogg",
-    "license": "",
-    "pr": "6540",
-    "source": "manual-audit",
-    "status": "awaiting_license"
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "pr": 10330,
+    "replaces": {
+      "contributor": "West Basinger",
+      "license": ""
+    },
+    "submitted_by": "Damgam"
   },
   {
     "file": "music/original/events/raptors/warlow/West Basinger - Alien Scouts.ogg",
@@ -61168,6 +61196,14 @@
     "pr": "7989",
     "date": "2026-11-06",
     "source": "manual-audit"
+  },
+  {
+    "file": "music/original/events/raptors/warlow/West Basinger - Salvage Field.ogg",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "westbjumpin",
+    "pr": 10330,
+    "date": "2026-12-04",
+    "submitted_by": "Damgam"
   },
   {
     "contributor": "Matteo Dell'Acqua",

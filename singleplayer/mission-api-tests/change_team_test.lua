@@ -11,18 +11,23 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnConstructorsCountdown', 'switchToEnemyCountdown' },
+	},
+
 	spawnConstructors = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnConstructors',
 		},
 		actions = { 'spawnConstructors', 'messageIntro' },
 	},
 
 	switchToEnemy = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'switchToEnemy',
 		},
 		actions = { 'changeToEnemy', 'messageOnEnemy' },
 	},
@@ -38,6 +43,16 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnConstructorsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnConstructors', seconds = 1, displayed = false },
+	},
+
+	switchToEnemyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'switchToEnemy', seconds = 5, displayed = false },
+	},
 
 	spawnConstructors = {
 		type = actionTypes.SpawnUnits,

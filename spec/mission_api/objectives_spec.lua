@@ -569,7 +569,7 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 
-			Objectives.FailObjective("obj1")
+			missionApi.Modules.Batch.Run(Objectives.FailObjective, "obj1")
 
 			assert.are.equal("s1", missionApi.calls.activateTrigger[1].stageID)
 			assert.are.equal("s2", missionApi.CurrentStageID)
@@ -599,13 +599,16 @@ describe("mission_api.objectives", function()
 					:WithTrigger("failed", { type = T.Event })
 					:WithCurrentStage("s1")
 			)
+			-- The trigger's actions, as the gadget runs them when the batch ends:
 			missionApi.ActivateTrigger = function()
-				Stages.ChangeStage("s9")
+				missionApi.Modules.Batch.Defer(Stages.ChangeStage, "s9")
 			end
+			local changesBefore = Stages.GetChangeCount()
 
-			Objectives.FailObjective("obj1")
+			missionApi.Modules.Batch.Run(Objectives.FailObjective, "obj1")
 
 			assert.are.equal("s9", missionApi.CurrentStageID)
+			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
 		end)
 	end)
 
@@ -666,6 +669,14 @@ describe("mission_api.objectives", function()
 			assert.are.equal(0, #missionApi.calls.activateTrigger)
 		end)
 
+		it("activates nothing when the event trigger is limited to other difficulties", function()
+			install(mission():WithObjective("obj1", { active = true, completed = false, onCompleted = "removed" }))
+
+			Objectives.CompleteObjective("obj1")
+
+			assert.are.equal(0, #missionApi.calls.activateTrigger)
+		end)
+
 		it("activates the trigger while the objective's stage is still current", function()
 			install(
 				mission()
@@ -676,7 +687,7 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 
-			Objectives.CompleteObjective("obj1")
+			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s1", missionApi.calls.activateTrigger[1].stageID)
 			assert.are.equal("s2", missionApi.CurrentStageID)
@@ -707,14 +718,16 @@ describe("mission_api.objectives", function()
 					:WithTrigger("done", { type = T.Event })
 					:WithCurrentStage("s1")
 			)
-			-- The trigger's actions, as the gadget would run them:
+			-- The trigger's actions, as the gadget runs them when the batch ends:
 			missionApi.ActivateTrigger = function()
-				Stages.ChangeStage("s9")
+				missionApi.Modules.Batch.Defer(Stages.ChangeStage, "s9")
 			end
+			local changesBefore = Stages.GetChangeCount()
 
-			Objectives.CompleteObjective("obj1")
+			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s9", missionApi.CurrentStageID)
+			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
 		end)
 
 		it("counts a change back into the same stage as a change", function()
@@ -727,15 +740,17 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 			missionApi.ActivateTrigger = function()
-				Stages.ChangeStage("s1")
+				missionApi.Modules.Batch.Defer(Stages.ChangeStage, "s1")
 			end
+			local changesBefore = Stages.GetChangeCount()
 
-			Objectives.CompleteObjective("obj1")
+			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
 
 			assert.are.equal("s1", missionApi.CurrentStageID)
+			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
 		end)
 
-		it("counts a stage change from a nested completion as a change", function()
+		it("advances to its own next stage before an objective its trigger completes", function()
 			install(
 				mission()
 					:WithStage("s1", { objectives = { "obj1", "obj2" } })
@@ -746,14 +761,16 @@ describe("mission_api.objectives", function()
 					:WithTrigger("done", { type = T.Event })
 					:WithCurrentStage("s1")
 			)
-			-- obj1's trigger completes obj2, whose own gate moves the stage:
+			-- obj1's trigger completes obj2, whose gate comes after obj1's:
 			missionApi.ActivateTrigger = function()
-				Objectives.CompleteObjective("obj2")
+				missionApi.Modules.Batch.Defer(Objectives.CompleteObjective, "obj2")
 			end
+			local changesBefore = Stages.GetChangeCount()
 
-			Objectives.CompleteObjective("obj1")
+			missionApi.Modules.Batch.Run(Objectives.CompleteObjective, "obj1")
 
-			assert.are.equal("s3", missionApi.CurrentStageID)
+			assert.are.equal("s2", missionApi.CurrentStageID)
+			assert.are.equal(changesBefore + 1, Stages.GetChangeCount())
 		end)
 	end)
 	describe("UpdateObjective", function()
