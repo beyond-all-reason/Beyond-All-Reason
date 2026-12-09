@@ -1,6 +1,6 @@
 ---
 --- The areas CameraShowsArea waits for, between synced code and the players' cameras: synced code
---- publishes their shapes and keeps who shows each, api_mission_camera_areas.lua reports each view.
+--- publishes their shapes and keeps who has each in view, api_mission_camera_areas.lua reports each view.
 ---
 
 local PREFIX = "MissionCameraArea:"
@@ -12,29 +12,32 @@ local RIM_POINTS = 8
 local RIM_SCALE = 1 / math.cos(math.pi / RIM_POINTS)
 
 ---@class CameraAreaView
----@field players table<integer, true> the playing players whose camera shows the area
+---@field players table<integer, true> the playing players whose camera has the area in view
 ---@field since integer? the frame the area came into view, nil while out of view
 
 -- In the order the clients number them.
 local areas = {} ---@type (string|table)[]
 local views = {} ---@type CameraAreaView[]
 local viewOfArea = {} ---@type table<string|table, CameraAreaView>
+local viewOfTrigger = {} ---@type table<string, CameraAreaView>
+-- The time in view each trigger last fired for, as the frame it began.
+local firedFor = {} ---@type table<string, integer>
 local publishedAreas ---@type string?
 
 ---@param areaIndex integer the area's place in the list
----@param shown boolean
+---@param inView boolean
 ---@return string message the Lua rules message that carries the change
-local function message(areaIndex, shown)
-	return PREFIX .. areaIndex .. ":" .. (shown and "1" or "0")
+local function message(areaIndex, inView)
+	return PREFIX .. areaIndex .. ":" .. (inView and "1" or "0")
 end
 
 ---@param luaRulesMessage string
 ---@return integer? areaIndex nil for a message that carries no camera area
----@return boolean? shown
+---@return boolean? inView
 local function read(luaRulesMessage)
-	local areaIndex, shown = luaRulesMessage:match(PATTERN)
+	local areaIndex, inView = luaRulesMessage:match(PATTERN)
 	if areaIndex then
-		return tonumber(areaIndex), shown == "1"
+		return tonumber(areaIndex), inView == "1"
 	end
 end
 
@@ -60,10 +63,10 @@ local function isPlaying(playerID)
 	return active and not spectator
 end
 
--- An area is in view from the frame one player's camera shows it until no player's does.
-local function setShown(view, playerID, shown)
+-- An area is in view from the frame one player's camera holds it until no player's does.
+local function setInView(view, playerID, inView)
 	local players = view.players
-	if shown then
+	if inView then
 		if next(players) == nil then
 			view.since = Spring.GetGameFrame()
 		end
@@ -76,10 +79,10 @@ local function setShown(view, playerID, shown)
 	end
 end
 
----The view of `area`, shared by every trigger that waits for the same area.
+---Triggers that wait for the same area share its view.
+---@param triggerID string
 ---@param area string|table
----@return CameraAreaView
-local function watch(area)
+local function watch(triggerID, area)
 	local view = viewOfArea[area]
 	if not view then
 		view = { players = {} }
@@ -87,7 +90,19 @@ local function watch(area)
 		views[#views + 1] = view
 		viewOfArea[area] = view
 	end
-	return view
+	viewOfTrigger[triggerID] = view
+end
+
+---@param triggerID string
+---@return boolean pending the trigger's area is in view and the trigger has not fired for it yet
+local function isViewPending(triggerID)
+	local since = viewOfTrigger[triggerID].since
+	return since ~= nil and firedFor[triggerID] ~= since
+end
+
+---@param triggerID string
+local function setViewFired(triggerID)
+	firedFor[triggerID] = viewOfTrigger[triggerID].since
 end
 
 ---Takes a player's camera report; false for a message that is not one.
@@ -95,13 +110,13 @@ end
 ---@param playerID integer
 ---@return boolean
 local function receive(luaRulesMessage, playerID)
-	local areaIndex, shown = read(luaRulesMessage)
+	local areaIndex, inView = read(luaRulesMessage)
 	if not areaIndex then
 		return false
 	end
 	local view = views[areaIndex]
 	if view and isPlaying(playerID) then
-		setShown(view, playerID, shown)
+		setInView(view, playerID, inView)
 	end
 	return true
 end
@@ -125,7 +140,7 @@ local function update()
 	for _, view in ipairs(views) do
 		for playerID in pairs(view.players) do
 			if not isPlaying(playerID) then
-				setShown(view, playerID, false)
+				setInView(view, playerID, false)
 			end
 		end
 	end
@@ -143,4 +158,6 @@ return {
 	Watch = watch,
 	Receive = receive,
 	Update = update,
+	IsViewPending = isViewPending,
+	SetViewFired = setViewFired,
 }

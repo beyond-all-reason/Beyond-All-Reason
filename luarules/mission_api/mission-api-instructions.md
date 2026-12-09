@@ -86,7 +86,7 @@ Much of the advice below is from prior code review and may save you significant 
 - The camera is unsynced too. `camera_areas.lua` publishes the shapes of the areas
   `CameraShowsArea` waits for in the `missionCameraAreas` game rules param; the unsynced
   `api_mission_camera_areas.lua` sends a Lua rules message when one comes into or goes out of the
-  player's view, and `camera_areas.lua` keeps who shows each area. Spectators never count.
+  player's view, and `camera_areas.lua` keeps who has each area in view. Spectators never count.
 
 ## Adding a condition type
 

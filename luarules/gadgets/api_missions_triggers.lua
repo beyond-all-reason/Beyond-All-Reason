@@ -19,7 +19,6 @@ local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
 local InterfaceEvents = VFS.Include("luarules/mission_api/interface_events.lua")
 local interfaceEventCallins = { click = "ElementClicked", hotkey = "HotkeyUsed" }
-local CameraAreas = VFS.Include("luarules/mission_api/camera_areas.lua")
 
 local conditionTypes, triggers, triggersByType, conditionContext ---@type table, table<string, table>, table, table
 
@@ -35,6 +34,7 @@ local runBatch, deferBatch ---@type function, function
 local statistics ---@type table
 local countdowns
 local squads, aiRegions, aiSignals ---@type table, table, table
+local cameraAreas ---@type table
 local unknownAISignals = {}
 local detectionLevels
 local seismicContacts ---@type table
@@ -69,10 +69,6 @@ local detections = {}
 local detectionCount = 0
 local undetectedUnits = {}
 local capturedUnits = {}
-
--- Each CameraShowsArea trigger's view of its area, and the time in view it last fired for.
-local cameraAreaViews = {}
-local cameraAreaFiredFor = {}
 
 local pendingTriggers = {}
 local triggersToEvaluate = {}
@@ -380,14 +376,6 @@ local function hasConstructionStarted(buildeeID, triggerID)
 	return claims and claims[triggerID]
 end
 
--- Numbers the CameraShowsArea triggers' areas; triggers on the same area share its view.
-local function watchCameraAreas()
-	processTriggersOfType(conditionTypes.CameraShowsArea, function(trigger, triggerID)
-		cameraAreaViews[triggerID] = CameraAreas.Watch(trigger.parameters.area)
-	end)
-	CameraAreas.Update()
-end
-
 ----------------------------------------------------------------
 --- Call-ins:
 ----------------------------------------------------------------
@@ -416,8 +404,8 @@ function gadget:GameFrame(frameNumber)
 
 	dispatchConditionCallin("GameFrame", frameNumber)
 
-	if frameNumber % CameraAreas.UpdateIntervalFrames == 0 then
-		CameraAreas.Update()
+	if frameNumber % cameraAreas.UpdateIntervalFrames == 0 then
+		cameraAreas.Update()
 	end
 
 	if frameNumber % seismicIntervalFrames == 0 then
@@ -735,7 +723,7 @@ function gadget:RecvLuaMsg(message, playerID)
 		return true
 	end
 
-	if CameraAreas.Receive(message, playerID) then
+	if cameraAreas.Receive(message, playerID) then
 		return true
 	end
 
@@ -804,6 +792,7 @@ function gadget:Initialize()
 	countdowns = GG["MissionAPI"].Modules.Countdowns
 	squads = GG["MissionAPI"].Modules.Squads
 	aiRegions = GG["MissionAPI"].Modules.AiRegions
+	cameraAreas = GG["MissionAPI"].Modules.CameraAreas
 	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
 
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")
@@ -849,8 +838,6 @@ function gadget:Initialize()
 		RevealedLocations = revealedLocations,
 		GatheredUnitsInAreas = gatheredUnitsInAreas,
 		OccupiedAreas = occupiedAreas,
-		CameraAreaViews = cameraAreaViews,
-		CameraAreaFiredFor = cameraAreaFiredFor,
 		GetReclaimIncomeSnapshot = function(teamID)
 			return teamReclaimIncomeSnapshot[teamID]
 		end,
@@ -871,6 +858,11 @@ function gadget:Initialize()
 			)
 		end
 	end
+
+	processTriggersOfType(conditionTypes.CameraShowsArea, function(trigger, triggerID)
+		cameraAreas.Watch(triggerID, trigger.parameters.area)
+	end)
+	cameraAreas.Update()
 
 	local hasConditionType = {}
 	for _, typeID in pairs(conditionTypes) do
@@ -925,6 +917,4 @@ function gadget:Initialize()
 	if interfaceEventKinds[1] then
 		Spring.SetGameRulesParam(InterfaceEvents.KindsParam, table.concat(interfaceEventKinds, ","))
 	end
-
-	watchCameraAreas()
 end
