@@ -1,6 +1,7 @@
 # December
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
 - [Controls] Quick Mex: a right-click builds an extractor only close to the center of a metal spot, as it did before. The extractor is ordered when you release the button. Hold right-click and move the cursor to pick any other position on the spot. An extractor already on the spot is upgraded only by right-clicking the extractor itself, and only if the replacement can be built there. If the preferred extractor cannot be placed on an empty spot, Quick Mex tries other extractors available to the selected builders. A cloaked builder keeps its normal right-click orders.
+- [Controls] Quick Area Mex: hold right-click on a metal spot and drag far enough to include a second buildable spot to switch to Area Mex. Area Mex chooses the order and build positions to shorten travel between spots.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
   - -12 speed

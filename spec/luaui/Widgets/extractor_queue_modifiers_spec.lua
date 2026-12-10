@@ -84,4 +84,33 @@ describe("Extractor build queue modifiers", function()
 		api.ApplyPreviewCmds({ { 2, 50, 0, 100, 0 } }, api.GetMexConstructors(), true, true)
 		assert.same({ { 11, insertID, { 1, -2, 32, 50, 0, 100, 0 }, { "alt" } } }, sent)
 	end)
+
+	it("keeps an ordered area block together when inserting between movement orders", function()
+		loadWidget("api_resource_spot_builder")
+		local api = env.WG.resource_spot_builder ---@type table<string, function>
+		api.ApplyPreviewCmds({ { 2, 60, 0, 100, 0 }, { 2, 40, 0, 100, 0 } }, api.GetMexConstructors(), true, true)
+		assert.same({
+			{ 11, insertID, { 1, -2, 32, 60, 0, 100, 0 }, { "alt" } },
+			{ 11, insertID, { 2, -2, 32, 40, 0, 100, 0 }, { "alt" } },
+		}, sent)
+	end)
+
+	it("inserts the individual order for each builder without invoking Build Split", function()
+		selected = builders
+		env.WG.build_split = {
+			isActive = function()
+				return true
+			end,
+			trySplitExtractorOrders = function()
+				error("Quick Build must not call Build Split")
+			end,
+		}
+		loadWidget("api_resource_spot_builder")
+		local api = env.WG.resource_spot_builder ---@type table<string, function>
+		api.ApplyPreviewCmds({ { 2, 50, 0, 100, 0 } }, api.GetMexConstructors(), true, true)
+		assert.same({
+			{ 11, insertID, { 1, -2, 32, 50, 0, 100, 0 }, { "alt" } },
+			{ 12, insertID, { 1, -2, 32, 50, 0, 100, 0 }, { "alt" } },
+		}, sent)
+	end)
 end)

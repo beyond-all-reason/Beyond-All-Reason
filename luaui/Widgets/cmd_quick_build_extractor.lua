@@ -69,7 +69,9 @@ local buildCmd = {} ---@type table[]
 ---@field extractor UnitDefID
 ---@field geo boolean
 ---@field spot? {x: number, y: number, z: number}
+---@field thresholdSquared number
 ---@field upgrade boolean
+---@field radius? number
 
 ---@type QuickBuildPress?
 local buildPress
@@ -457,6 +459,7 @@ end
 ---@param x integer
 ---@param y integer
 local function updatePressDrag(press, x, y)
+	press.radius = nil
 	if Spring.IsAboveMiniMap(x, y) then
 		clearGhostBuild()
 		return
@@ -464,6 +467,24 @@ local function updatePressDrag(press, x, y)
 
 	local spot = press.spot
 	local _, pos = spTraceScreenRay(x, y, true, false, false, true)
+	local areaMex = WG.areamex
+	if
+		spot
+		and not press.geo
+		and pos
+		and areaMex
+		and areaMex.hasOtherBuildableSpot
+		and mathDistance2dSquared(x, y, press.x, press.y) > press.thresholdSquared
+	then
+		local radius = math.sqrt(mathDistance2dSquared(spot.x, spot.z, pos[1], pos[3]))
+		local _, _, _, shift = spGetModKeyState()
+		if areaMex.hasOtherBuildableSpot(spot, radius, press.extractor, shift) then
+			press.radius = radius
+			clearGhostBuild()
+			return
+		end
+	end
+
 	if press.upgrade or not spot or (x == press.x and y == press.y) then
 		lastMx, lastMy = -1, -1
 		updatePreview(press.x, press.y)
@@ -495,7 +516,9 @@ function widget:Update(dt)
 	end
 
 	-- Set the cursor every frame to avoid flicker. The rest of the work runs on the timer.
-	if showMexUpgradeCursor and buildCmd[1] then
+	if buildPress and buildPress.radius then
+		spSetMouseCursor("areamex")
+	elseif showMexUpgradeCursor and buildCmd[1] then
 		spSetMouseCursor("upgmex")
 	end
 end
@@ -516,12 +539,14 @@ function widget:MousePress(x, y, button)
 
 	local extractor = selectedMex or selectedGeo
 	if extractor and not select(2, spGetActiveCommand()) then
+		local threshold = Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
 		buildPress = {
 			x = x,
 			y = y,
 			spot = selectedSpot,
 			extractor = extractor,
 			geo = selectedGeo ~= nil,
+			thresholdSquared = threshold * threshold,
 			upgrade = showMexUpgradeCursor,
 		}
 		return true
@@ -535,6 +560,87 @@ function widget:MouseMove(x, y, _dx, _dy, button)
 	if buildPress and button == 3 then
 		updatePressDrag(buildPress, x, y)
 	end
+end
+
+-- Match Recoil's DrawSelectCircle, including the additive fill and center post.
+local function drawAreaCylinder(x, z, radius, bottom, top)
+	local segments = 128
+	local step = 2 * math.pi / segments
+	gl.BeginEnd(GL.QUAD_STRIP, function()
+		for i = 0, segments do
+			local angle = (i % segments) * step
+			local vx, vz = x + radius * math.sin(angle), z + radius * math.cos(angle)
+			gl.Vertex(vx, top, vz)
+			gl.Vertex(vx, bottom, vz)
+		end
+	end)
+	gl.BeginEnd(GL.TRIANGLE_FAN, function()
+		for i = 0, segments - 1 do
+			local angle = i * step
+			gl.Vertex(x + radius * math.sin(angle), top, z + radius * math.cos(angle))
+		end
+	end)
+	gl.BeginEnd(GL.TRIANGLE_FAN, function()
+		for i = segments - 1, 0, -1 do
+			local angle = i * step
+			gl.Vertex(x + radius * math.sin(angle), bottom, z + radius * math.cos(angle))
+		end
+	end)
+end
+
+local function drawAreaPreview(x, y, z, radius)
+	gl.PushAttrib()
+	gl.Texture(false)
+	gl.Fog(false)
+	gl.Color(0.5, 0.5, 0.5, 0.25)
+
+	local _, stencil = gl.GetFixedState("stencil")
+	if gl.DepthClamp and stencil.GL_STENCIL_BITS > 0 then
+		local _, _, minHeight, maxHeight = Spring.GetGroundExtremes()
+		gl.Blending(GL.SRC_ALPHA, GL.ONE)
+		gl.DepthMask(false)
+		gl.Culling(false)
+		gl.DepthTest(true)
+		gl.DepthClamp(true)
+		gl.ColorMask(false, false, false, false)
+		gl.StencilTest(true)
+		gl.StencilMask(1)
+		gl.StencilFunc(GL.ALWAYS, 0, 1)
+		gl.StencilOp(GL.KEEP, GL.INCR, GL.KEEP)
+		drawAreaCylinder(x, z, radius, minHeight - 250, maxHeight + 10000)
+
+		gl.DepthTest(false)
+		gl.StencilFunc(GL.NOTEQUAL, 0, 1)
+		gl.StencilOp(GL.ZERO, GL.ZERO, GL.ZERO)
+		gl.ColorMask(true, true, true, true)
+		gl.Culling(GL.FRONT)
+		drawAreaCylinder(x, z, radius, minHeight - 250, maxHeight + 10000)
+
+		gl.DepthClamp(false)
+		gl.StencilTest(false)
+		gl.Culling(false)
+		gl.DepthTest(true)
+		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+		gl.Color(0.5, 0.5, 0.5, 0.9)
+		gl.LineWidth(2)
+		local ground = math.max(0, Spring.GetGroundHeight(x, z))
+		gl.BeginEnd(GL.LINES, function()
+			gl.Vertex(x, ground, z)
+			gl.Vertex(x, ground + 128, z)
+		end)
+	else
+		gl.DepthTest(false)
+		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+		gl.BeginEnd(GL.TRIANGLE_FAN, function()
+			gl.Vertex(x, y, z)
+			for i = 0, 40 do
+				local angle = i * math.pi / 20
+				local vx, vz = x + radius * math.cos(angle), z + radius * math.sin(angle)
+				gl.Vertex(vx, math.max(0, Spring.GetGroundHeight(vx, vz)), vz)
+			end
+		end)
+	end
+	gl.PopAttrib()
 end
 
 ---@param x integer
@@ -553,7 +659,9 @@ function widget:MouseRelease(x, y, button)
 		return false
 	end
 	local _, _, _, shift = spGetModKeyState()
-	if buildCmd[1] then
+	if press.spot and press.radius then
+		WG.areamex.buildArea(press.spot.x, press.spot.z, press.radius, press.extractor, shift)
+	elseif buildCmd[1] then
 		spotBuilder.ApplyPreviewCmds(buildCmd, press.geo and geoConstructors or mexConstructors, shift, true)
 	end
 	lastMx, lastMy = -1, -1
@@ -566,6 +674,10 @@ local function makeLine(x1, y1, z1, x2, y2, z2)
 end
 
 function widget:DrawWorld()
+	if buildPress and buildPress.spot and buildPress.radius then
+		local spot = buildPress.spot
+		drawAreaPreview(spot.x, spot.y, spot.z, buildPress.radius)
+	end
 	local target = cursorTarget
 	if not target then
 		return
