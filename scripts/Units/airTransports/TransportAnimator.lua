@@ -343,8 +343,9 @@ function TransportAnimator.Load(passengerData, doAnim)
 		passengerData.cachedPosY = nil
 		passengerData.cachedPosZ = nil
 		if not aborted then
+			---@type { isBuilding: boolean, levelGround: boolean }?
 			local passengerDef = UnitDefs[spGetUnitDefID(passengerData.id)]
-			if passengerDef.isBuilding and passengerDef.levelGround then
+			if passengerDef and passengerDef.isBuilding and passengerDef.levelGround then
 				-- UnitAttach restores a building's foundation at its current position.
 				spMoveCtrlSetPosition(passengerData.id, passengerPosX, passengerPosY, passengerPosZ)
 			end
