@@ -18,9 +18,14 @@ describe("luaui.Widgets.api_mission_battle_log", function()
 	end
 
 	-- As luarules/mission_api/battle_log.lua publishes an entry.
-	local function publish(index, messageType, messageKey, messageData)
-		rulesParams["missionBattleLog_" .. index] =
-			Json.encode({ messageType = messageType, messageKey = messageKey, messageData = messageData })
+	local function publish(index, messageType, messageKey, messageData, speakerKey, image)
+		rulesParams["missionBattleLog_" .. index] = Json.encode({
+			messageType = messageType,
+			messageKey = messageKey,
+			messageData = messageData,
+			speakerKey = speakerKey,
+			image = image,
+		})
 		rulesParams.missionBattleLogCount = index
 	end
 
@@ -81,6 +86,36 @@ describe("luaui.Widgets.api_mission_battle_log", function()
 			{ messageType = MessageTypes.Objective, message = "en: mission.escort" },
 		}, loaded.WG.MissionAPI.BattleLog)
 		assert.are.equal(2, #i18nCalls)
+	end)
+
+	it("keeps a message's image", function()
+		publish(1, MessageTypes.Message, "mission.gawain_1", nil, nil, "luaui/images/gawain.png")
+
+		local loaded = loadWidget()
+
+		assert.are.same({
+			{ messageType = MessageTypes.Message, message = "en: mission.gawain_1", image = "luaui/images/gawain.png" },
+		}, loaded.WG.MissionAPI.BattleLog)
+	end)
+
+	it("translates a message's speaker, again when the language changes", function()
+		publish(1, MessageTypes.Message, "mission.gawain_1", nil, "mission.speaker_gawain")
+
+		local loaded = loadWidget()
+
+		assert.are.same({
+			{
+				messageType = MessageTypes.Message,
+				message = "en: mission.gawain_1",
+				speakerKey = "mission.speaker_gawain",
+				speaker = "en: mission.speaker_gawain",
+			},
+		}, loaded.WG.MissionAPI.BattleLog)
+
+		language = "fr"
+		loaded.env.widget:LanguageChanged()
+
+		assert.are.equal("fr: mission.speaker_gawain", loaded.WG.MissionAPI.BattleLog[1].speaker)
 	end)
 
 	it("rebuilds the text in the new language", function()
