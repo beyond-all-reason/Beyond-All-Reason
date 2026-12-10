@@ -20,8 +20,6 @@ local spGetMouseState = Spring.GetMouseState
 local spSetMouseCursor = Spring.SetMouseCursor
 local spGetModKeyState = Spring.GetModKeyState
 
-local CMD_RECLAIM = CMD.RECLAIM
-
 local spGetActiveCommand = Spring.GetActiveCommand
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitPosition = Spring.GetUnitPosition
@@ -71,7 +69,7 @@ local buildCmd = {} ---@type table[]
 ---@field geo boolean
 ---@field spot? {x: number, y: number, z: number}
 ---@field thresholdSquared number
----@field upgrade boolean
+---@field upgradeTarget? UnitID
 ---@field radius? number
 
 ---@type QuickBuildPress?
@@ -148,16 +146,24 @@ function widget:Initialize()
 	end
 end
 
-local function clearCursorGhost()
-	if cursorShape then
-		WG.StopDrawUnitShapeGL4(cursorShape)
-		cursorShape = nil
+local function stopShape(shape)
+	if shape and WG.StopDrawUnitShapeGL4 then
+		WG.StopDrawUnitShapeGL4(shape)
 	end
+end
+
+local function clearCursorGhost()
+	stopShape(cursorShape)
+	cursorShape = nil
 	cursorTarget = nil
 end
 
 -- Shows the extractor where the cursor points whenever the preview snapped away from it.
 local function updateCursorGhost(cmd)
+	if not WG.DrawUnitShapeGL4 then
+		clearCursorGhost()
+		return
+	end
 	local mx, my = spGetMouseState()
 	local _, pos = spTraceScreenRay(mx, my, true, false, false, true)
 	if not pos or not pos[1] then
@@ -182,21 +188,19 @@ local function updateCursorGhost(cmd)
 			or target[5] ~= cmd[5]
 		)
 	then
-		WG.StopDrawUnitShapeGL4(cursorShape)
+		stopShape(cursorShape)
 		cursorShape = nil
 	end
 	cursorPos.x, cursorPos.y, cursorPos.z = x, y, z
 	cursorTarget = cmd
-	if not cursorShape and WG.DrawUnitShapeGL4 then
+	if not cursorShape then
 		cursorShape = WG.DrawUnitShapeGL4(unitDefID, x, y, z, cmd[5] * mathPiHalf, 0.4, cmd[6], 0.15, 0.3)
 	end
 end
 
 local function clearGhostBuild()
-	if WG.DrawUnitShapeGL4 and activeShape then
-		WG.StopDrawUnitShapeGL4(activeShape)
-		activeShape = nil
-	end
+	stopShape(activeShape)
+	activeShape = nil
 	clearCursorGhost()
 	selectedMex = nil
 	selectedGeo = nil
@@ -217,7 +221,7 @@ local function drawBuildPreview(cmd)
 	if activeShape and unitShape then
 		for i = 1, 6 do
 			if unitShape[i] ~= cmd[i] then
-				WG.StopDrawUnitShapeGL4(activeShape)
+				stopShape(activeShape)
 				activeShape = nil
 				break
 			end
@@ -283,6 +287,18 @@ function widget:SelectionChanged(sel)
 	selectionDirty = true
 end
 
+local function previewCandidate(extractor, unitID)
+	if unitID and not spotBuilder.ExtractorCanBeUpgraded(unitID, extractor) then
+		return nil
+	end
+	local cmd = spotBuilder.PreviewExtractorCommand(reuseCmdPos, extractor, selectedSpot, metalMap)
+	-- Occupied spots bypass the placement search in PreviewExtractorCommand.
+	if cmd and unitID and spTestBuildOrder(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5]) == 0 then
+		return nil
+	end
+	return cmd
+end
+
 local function updatePreview(mx, my)
 	if not selectedUnits or #selectedUnits == 0 then
 		clearGhostBuild()
@@ -301,7 +317,7 @@ local function updatePreview(mx, my)
 	end
 
 	local _, activeCmd = spGetActiveCommand()
-	if activeCmd and (activeCmd < 0 or activeCmd == CMD_RECLAIM) then
+	if activeCmd then
 		clearGhostBuild()
 		return
 	end
@@ -342,8 +358,9 @@ local function updatePreview(mx, my)
 	-- First check unit under cursor. If it's an extractor, see if there's valid upgrades
 	-- If it's not an extractor, simply exit
 	local type, rayParams = spTraceScreenRay(mx, my)
-	local unitUuid = type == "unit" and rayParams
-	local unitDefID = type == "unit" and spGetUnitDefID(rayParams)
+	local unitUuid = type == "unit" and rayParams or nil
+	---@cast unitUuid UnitID?
+	local unitDefID = unitUuid and spGetUnitDefID(unitUuid)
 
 	if unitUuid and unitDefID then
 		local unitIsMex = mexBuildings[unitDefID]
@@ -351,30 +368,16 @@ local function updatePreview(mx, my)
 		if unitIsMex or unitIsGeo then
 			local x, y, z = spGetUnitPosition(unitUuid)
 
-			extractor = unitIsMex and bestMex or bestGeo
-			if not extractor then
-				clearGhostBuild()
-				return
-			end
-			local canUpgrade = spotBuilder.ExtractorCanBeUpgraded(unitUuid, extractor)
-			if not canUpgrade then
-				clearGhostBuild()
-				return
-			end
-
 			reusePos.x = x
 			reusePos.y = y
 			reusePos.z = z
 			selectedPos = reusePos
 			if unitIsMex then
-				if mexBuildings[extractor] then
-					local fromTech = math.floor(tonumber(UnitDefs[unitDefID].customParams.techlevel) or 1)
-					local toTech = math.floor(tonumber(UnitDefs[extractor].customParams.techlevel) or 1)
-					showMexUpgradeCursor = fromTech == 1 and toTech == 2
-				end
+				extractor = bestMex
 				selectedMex = bestMex
 				selectedSpot = spotFinder.GetClosestMexSpot(x, z)
 			else
+				extractor = bestGeo
 				selectedGeo = bestGeo
 				selectedSpot = spotFinder.GetClosestGeoSpot(x, z)
 			end
@@ -434,23 +437,23 @@ local function updatePreview(mx, my)
 		reuseCmdPos[1] = src.x
 		reuseCmdPos[2] = src.y
 		reuseCmdPos[3] = src.z
-		local cmd = spotBuilder.PreviewExtractorCommand(reuseCmdPos, extractor, selectedSpot, metalMap)
-		if not cmd and selectedMex and selectedSpot and not unitUuid then
+		local cmd = previewCandidate(extractor, unitUuid)
+		if not cmd and selectedMex then
 			for _, mex in ipairs(mexAlternatives) do
-				local alternative = spotBuilder.PreviewExtractorCommand(reuseCmdPos, mex, selectedSpot, metalMap)
-				if alternative then
-					cmd = alternative
+				cmd = previewCandidate(mex, unitUuid)
+				if cmd then
 					selectedMex = mex
 					break
 				end
 			end
 		end
-		-- An upgrade uses the occupied position directly, bypassing the normal placement search.
-		if cmd and unitUuid and spTestBuildOrder(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5]) == 0 then
-			clearGhostBuild()
-			return
+		if cmd and selectedMex and unitDefID then
+			local fromTech = math.floor(tonumber(UnitDefs[unitDefID].customParams.techlevel) or 1)
+			local toTech = math.floor(tonumber(UnitDefs[selectedMex].customParams.techlevel) or 1)
+			showMexUpgradeCursor = fromTech == 1 and toTech == 2
 		end
 		drawBuildPreview(cmd)
+		return unitUuid
 	else
 		clearGhostBuild()
 	end
@@ -486,13 +489,13 @@ local function updatePressDrag(press, x, y)
 		end
 	end
 
-	if press.upgrade or not spot or (x == press.x and y == press.y) then
+	if press.upgradeTarget or not spot or (x == press.x and y == press.y) then
 		lastMx, lastMy = -1, -1
-		updatePreview(press.x, press.y)
-		if (selectedMex or selectedGeo) ~= press.extractor or selectedSpot ~= spot then
+		local target = updatePreview(press.x, press.y)
+		if target ~= press.upgradeTarget or (selectedMex or selectedGeo) ~= press.extractor or selectedSpot ~= spot then
 			clearGhostBuild()
 		end
-	elseif pos then
+	elseif pos and not spotBuilder.SpotHasExtractor(spot) then
 		drawBuildPreview(spotBuilder.PreviewExtractorCommand(pos, press.extractor, spot, metalMap))
 	else
 		clearGhostBuild()
@@ -500,6 +503,18 @@ local function updatePressDrag(press, x, y)
 end
 
 function widget:Update(dt)
+	if buildPress and not widgetHandler:IsMouseOwner() then
+		buildPress = nil
+		clearGhostBuild()
+	end
+	if not widgetHandler:ModalAllows(widget) or select(2, spGetActiveCommand()) then
+		buildPress = nil
+		clearGhostBuild()
+		return
+	end
+	if not WG.DrawUnitShapeGL4 then
+		activeShape = nil
+	end
 	updateTime = updateTime + dt
 	if updateTime >= 0.05 then
 		updateTime = 0
@@ -527,19 +542,20 @@ end
 ---@param x integer
 ---@param y integer
 function widget:MousePress(x, y, button)
-	if button ~= 3 or buildPress or Spring.IsAboveMiniMap(x, y) then
+	if button ~= 3 or (buildPress and widgetHandler:IsMouseOwner()) or Spring.IsAboveMiniMap(x, y) then
 		return false
 	end
 
+	buildPress = nil
 	-- A click can arrive before the next throttled hover update.
 	lastMx, lastMy = -1, -1
-	updatePreview(x, y)
+	local upgradeTarget = updatePreview(x, y)
 	if not buildCmd[1] then
 		return false
 	end
 
 	local extractor = selectedMex or selectedGeo
-	if extractor and not select(2, spGetActiveCommand()) then
+	if extractor then
 		local threshold = Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
 		buildPress = {
 			x = x,
@@ -548,7 +564,7 @@ function widget:MousePress(x, y, button)
 			extractor = extractor,
 			geo = selectedGeo ~= nil,
 			thresholdSquared = threshold * threshold,
-			upgrade = showMexUpgradeCursor,
+			upgradeTarget = upgradeTarget,
 		}
 		return true
 	end
