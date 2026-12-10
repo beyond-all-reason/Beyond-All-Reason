@@ -554,7 +554,7 @@ function widget:MouseRelease(x, y, button)
 	end
 	local _, _, _, shift = spGetModKeyState()
 	if buildCmd[1] then
-		spotBuilder.ApplyPreviewCmds(buildCmd, press.geo and geoConstructors or mexConstructors, shift)
+		spotBuilder.ApplyPreviewCmds(buildCmd, press.geo and geoConstructors or mexConstructors, shift, true)
 	end
 	lastMx, lastMy = -1, -1
 	return true

@@ -618,7 +618,7 @@ local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	return finalCommand
 end
 
-local function ApplyPreviewCmds(cmds, constructorIds, shift)
+local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 	if not cmds or #cmds <= 0 then
 		return
 	end
@@ -628,6 +628,14 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift)
 
 	if not mainBuilders or #mainBuilders <= 0 then
 		return
+	end
+
+	local insert = WG.command_insert
+	if #cmds == 1 and shift and insertInRoute and insert then
+		local cmd = cmds[1]
+		if insert.tryInsertBuild(mainBuilders, -buildingId, { cmd[2], cmd[3], cmd[4], cmd[5] }) then
+			return
+		end
 	end
 
 	local _, _, meta, _ = Spring.GetModKeyState()
