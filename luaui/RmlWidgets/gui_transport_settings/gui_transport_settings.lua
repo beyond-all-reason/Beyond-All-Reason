@@ -13,7 +13,7 @@ function widget:GetInfo()
 	}
 end
 
-if not Spring.GetModOptions().beta_tractorbeam then
+if not Spring.GetModOptions().beta_tractorbeam or not BAR.Utilities.IsDevMode() then
 	return false
 end
 
