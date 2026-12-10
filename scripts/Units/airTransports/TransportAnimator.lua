@@ -346,7 +346,9 @@ function TransportAnimator.Load(passengerData, doAnim)
 			---@type { isBuilding: boolean, levelGround: boolean }?
 			local passengerDef = UnitDefs[spGetUnitDefID(passengerData.id)]
 			if passengerDef and passengerDef.isBuilding and passengerDef.levelGround then
-				-- UnitAttach restores a building's foundation at its current position.
+				-- Keep the beam at the cargo slot while UnitAttach restores the foundation at the pickup site.
+				passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ =
+					spGetUnitPiecePosDir(transporterID, passengerData.slotID)
 				spMoveCtrlSetPosition(passengerData.id, passengerPosX, passengerPosY, passengerPosZ)
 			end
 		end
