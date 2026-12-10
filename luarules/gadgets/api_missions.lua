@@ -49,6 +49,7 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].areaNames = {}
 	GG["MissionAPI"].areaReshapes = {}
 	GG["MissionAPI"].effectNames = {}
+	GG["MissionAPI"].revealNames = {}
 	GG["MissionAPI"].markerNames = {}
 	GG["MissionAPI"].lineNames = {}
 	GG["MissionAPI"].unitMarkers = {}
@@ -82,11 +83,13 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].Modules.BattleLog = VFS.Include("luarules/mission_api/battle_log.lua")
 	GG["MissionAPI"].Modules.Cutscenes = VFS.Include("luarules/mission_api/cutscenes.lua")
 	GG["MissionAPI"].Modules.Camera = VFS.Include("luarules/mission_api/camera.lua")
+	GG["MissionAPI"].Modules.Interface = VFS.Include("luarules/mission_api/interface.lua")
 	GG["MissionAPI"].Modules.MapLines = VFS.Include("luarules/mission_api/map_lines.lua")
 	GG["MissionAPI"].Modules.UnitMarkers = VFS.Include("luarules/mission_api/unit_markers.lua")
 	GG["MissionAPI"].Modules.SeismicContacts = VFS.Include("luarules/mission_api/seismic_contacts.lua")
 	GG["MissionAPI"].Modules.DetectionLevels = VFS.Include("luarules/mission_api/detection_levels.lua")
 	GG["MissionAPI"].Modules.Areas = VFS.Include("luarules/mission_api/areas.lua")
+	GG["MissionAPI"].Modules.CameraAreas = VFS.Include("luarules/mission_api/camera_areas.lua")
 	GG["MissionAPI"].Modules.AreaTracking = VFS.Include("luarules/mission_api/area_tracking.lua")
 	GG["MissionAPI"].Modules.Effects = VFS.Include("luarules/mission_api/effects.lua")
 

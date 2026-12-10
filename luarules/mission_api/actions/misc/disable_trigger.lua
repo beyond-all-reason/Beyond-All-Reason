@@ -1,7 +1,10 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 
 local function disableTrigger(triggerID)
-	GG['MissionAPI'].Triggers[triggerID].settings.active = false
+	local trigger = GG['MissionAPI'].Triggers[triggerID] -- nil when limited by difficulty
+	if trigger then
+		trigger.settings.active = false
+	end
 end
 
 return {

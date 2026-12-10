@@ -155,6 +155,19 @@
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
   - Dragon's Constitution health 9600 -> 5600, metal cost 1250 -> 1060
   - Obligator missile damage 255 -> 314
+- [Scavengers]
+  - New final boss: the Devourer. Its weapons fire in turns.
+  - Devour Ability: the boss grows hungry over time, shown as a Boss Hunger bar on the Scavengers panel. When hungry it attempts to consume all that's around it. If it eats enough, it releases a deadly blast.
+  - Raise Ability: once below 60% health it resurrects wrecks to become its Scavenger servants.
+  - Burnout Ability: it stops, marks three zones on the ground around it, then sets them ablaze with a deadly electric fire from the inside out.
+  - Healback Ability: after losing a lot of health quickly, it restores some of what's lost and shields itself for a few seconds. Damage absorbed by that shield heals it.
+  - Overheats when in battle. When overheated it stops and takes extra damage, then releases a shockwave as it recovers.
+  - It stomps to push back units that crowd it.
+  - The previous final boss is now called Colossus and appears as a miniboss, one alive at most.
+  - Each boss is a single unit and its stats follow the lobby difficulty. Health scales with player count and map size.
+  - Endless mode spawns one more boss each round.
+- [Fixed] 
+  - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
 
 # November
 - [Aircraft] Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.

@@ -726,6 +726,35 @@ describe("mission_api.validation.references", function()
 			V.assertNoMessageContaining(result, "must name an Event trigger")
 		end)
 	end)
+
+	describe("trigger prerequisites", function()
+		it("reports the difficulties where a trigger loads and none of its prerequisites does", function()
+			local result = V.validate(V.mission()
+				:WithTrigger("hardWarning", {
+					type = V.conditionTypes.MissionStarted,
+					settings = { difficulties = { "Hard" } },
+					actions = { "ok" },
+				})
+				:WithTrigger("followUp", {
+					type = V.conditionTypes.MissionStarted,
+					settings = { prerequisites = { "hardWarning" } },
+					actions = { "ok" },
+				})
+				:WithTrigger("followUpOnHard", {
+					type = V.conditionTypes.MissionStarted,
+					settings = { prerequisites = { "hardWarning" }, difficulties = { "Hard" } },
+					actions = { "ok" },
+				})
+				:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } }))
+
+			V.assertMessage(
+				result,
+				"Trigger has prerequisites, but none are loaded at these difficulties. Trigger: followUp, Difficulties: Story, Easy, Medium"
+			)
+			V.assertNoMessageContaining(result, "Trigger: followUpOnHard")
+		end)
+	end)
+
 	describe("variables", function()
 		it("reports a variable that is not declared", function()
 			V.missionAPI().Variables = { waveSize = 3 }
@@ -745,6 +774,57 @@ describe("mission_api.validation.references", function()
 				"Variable is not declared. Variable: delay, "
 					.. "Referenced in: objective o (count), trigger t (timeRemaining)",
 			}, result.errors)
+		end)
+	end)
+
+	describe("reveal names", function()
+		local function revealLocation(revealName)
+			return {
+				type = V.actionTypes.RevealLocation,
+				parameters = {
+					revealName = revealName,
+					position = { x = 0, z = 0 },
+					radius = 300,
+					allianceName = "players",
+				},
+			}
+		end
+
+		before_each(function()
+			V.missionAPI().DummyTeams = { [0] = 3 }
+		end)
+
+		-- Like markers, a reveal left for the rest of the mission is ordinary.
+		it("passes a reveal that is never unrevealed", function()
+			V.assertValid(V.validate(V.mission()
+				:WithTrigger("t", {
+					type = V.conditionTypes.MissionStarted,
+					actions = { "seeBase" },
+				})
+				:WithAction("seeBase", revealLocation("base"))))
+		end)
+
+		it("warns about unrevealing a name that no action reveals", function()
+			local result = V.validate(
+				V.mission():WithAction("seeBase", revealLocation("base")):WithAction(
+					"unrevealUnknown",
+					{ type = V.actionTypes.UnrevealLocation, parameters = { revealName = "noSuchReveal" } }
+				)
+			)
+
+			V.assertMessage(
+				result,
+				"Reveal name is referenced, but never created. Reveal name: noSuchReveal, Referenced in: action unrevealUnknown"
+			)
+			V.assertNoMessageContaining(result, "Reveal name: base")
+		end)
+
+		it("passes unrevealing a name that an action reveals", function()
+			local loseBase = { type = V.actionTypes.UnrevealLocation, parameters = { revealName = "base" } }
+			local result =
+				V.validate(V.mission():WithAction("seeBase", revealLocation("base")):WithAction("loseBase", loseBase))
+
+			V.assertNoMessageContaining(result, "Reveal name")
 		end)
 	end)
 end)

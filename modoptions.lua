@@ -211,7 +211,6 @@ local options = {
 			},
 		},
 	},
-
 	-- NOTE: update language/en/interface.json when you change name or desc
 	{
 		key = "dominion_elimination_threshold_multiplier",
@@ -1910,6 +1909,16 @@ local options = {
 		column = 1.65,
 		linkheight = 325,
 		linkwidth = 350,
+	},
+
+	-- NOTE: update language/en/interface.json when you change name or desc
+	{
+		key = "beta_tractorbeam",
+		name = "Tractor beams",
+		desc = "Experimental tractor beam transportation method",
+		type = "bool",
+		section = "options_experimental",
+		def = false,
 	},
 
 	-- Hidden Tests

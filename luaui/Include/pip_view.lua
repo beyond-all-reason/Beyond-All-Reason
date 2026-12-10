@@ -5,6 +5,7 @@
 --   DrawMapMask(stripH)  the map's shape, runs inside gl.CreateList
 --   DrawTrackingBorder()  DrawControls(mx, my, lmb)  DrawTimeline(lay, mx, my)  over the map
 --   DrawTrackedName()  DrawTrackedResources()
+--   EndDraw()  optional: after everything the window drew this frame
 --   DrawMinimized(mx, my)  instead of all of those while minimized
 --   UpdateBlur()  RemoveBlur()
 --   HitResize(mx, my)  HitMinimize(mx, my)  ButtonIndexAt(mx, my)  what the mouse is on (over the map)
