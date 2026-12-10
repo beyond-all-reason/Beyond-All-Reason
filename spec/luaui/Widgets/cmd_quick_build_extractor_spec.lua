@@ -13,6 +13,7 @@ describe("Quick Mex right mouse gestures", function()
 	---@type table<integer, boolean>
 	local cloaked
 	local builderZ
+	local areaDraws
 	local cursorOverrides = {}
 	---@type table<integer, boolean>
 	local blockedMexes = {}
@@ -35,6 +36,7 @@ describe("Quick Mex right mouse gestures", function()
 		quick, orders, cursorOverrides = {}, {}, {}
 		x, shift, hoveredDef, builderZ, occupied = 102, false, 0, 100, false
 		overMinimap, cameraShift = false, 0
+		areaDraws = {}
 		blockedMexes = {}
 		local constructors =
 			{ [11] = { building = { -7 } }, [14] = { building = { -7, -8 } }, [15] = { building = { -9 } } }
@@ -59,12 +61,24 @@ describe("Quick Mex right mouse gestures", function()
 			Game = { squareSize = 8, extractorRadius = 80 },
 			GameCMD = { AREA_MEX = 30100 },
 			widget = area,
+			includes = {
+				["modules/graphics/area_command_preview.lua"] = {
+					New = function()
+						return {
+							DrawWorld = function(_, ...)
+								areaDraws[#areaDraws + 1] = { ... }
+							end,
+						}
+					end,
+				},
+			},
 			WG = {
 				DrawUnitShapeGL4 = function()
 					return 1
 				end,
 				StopDrawUnitShapeGL4 = empty,
 				resource_spot_finder = {
+					metalSpotsList = spots,
 					allMetalSpots = spots,
 					GetClosestMexSpot = function(mx, mz)
 						return math.getClosestPosition(mx, mz, spots)
@@ -326,6 +340,22 @@ describe("Quick Mex right mouse gestures", function()
 		x = 104
 		quick:Update(1)
 		assert.same({ { 102, 0.66 }, { 100, 0.66 }, { 104, 0.4 } }, shapes)
+		local vertices = {}
+		env.GL = { LINE_STRIP = 3 }
+		env.gl = {
+			DepthTest = function() end,
+			LineWidth = function() end,
+			Color = function() end,
+			BeginEnd = function(mode, draw, ...)
+				assert.equal(env.GL.LINE_STRIP, mode)
+				draw(...)
+			end,
+			Vertex = function(...)
+				vertices[#vertices + 1] = { ... }
+			end,
+		}
+		quick:DrawWorld()
+		assert.same({ { 104, 0, 100 }, { 100, 0, 100 } }, vertices)
 	end)
 
 	it("animates the cursor only while a valid T1 to T2 mex upgrade is targeted", function()
@@ -367,6 +397,8 @@ describe("Quick Mex right mouse gestures", function()
 		x = 190
 		quick:MouseMove(x, 100, 88, 0, 3)
 		quick:Update(1)
+		quick:DrawWorld()
+		assert.same({ { 30100, 100, 0, 100, 90 } }, areaDraws)
 		assert.same({ "areamex" }, cursorOverrides)
 		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
 		assert.same({}, orders)
