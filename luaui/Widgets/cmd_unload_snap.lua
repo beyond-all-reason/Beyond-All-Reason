@@ -47,6 +47,12 @@ local metalSpots = {}
 local geoSpots = {}
 
 local queuedUnitShapes = {}
+local pendingUnloadUnits = {}
+local PENDING_UNLOAD_TIMEOUT = 5
+
+local function isCustomUnload(cmdID)
+	return cmdID == GameCMD.CUSTOM_UNLOAD_UNIT or cmdID == GameCMD.CUSTOM_UNLOAD_ALL
+end
 
 local function MakeLine(x1, y1, z1, x2, y2, z2)
 	gl.Vertex(x1, y1, z1)
@@ -71,21 +77,54 @@ local function clear()
 	buildCmd = {}
 end
 
-function widget:Update()
+function widget:Update(dt)
 	local activeCmdID
-	for unitID, data in pairs(queuedUnitShapes) do
-		local found = false
+	for unitID, pending in pairs(pendingUnloadUnits) do
 		local Q = Spring.GetUnitCommands(unitID, 10)
-		for i = 1, #Q do
+		local data = queuedUnitShapes[unitID]
+		local found
+		local firstUnload
+		for i = 1, Q and #Q or 0 do
 			local cmd = Q[i]
-			if cmd.id == data.cmdID and math.floor(cmd.params[1]/16)*16 == data.cmdParams[1] and math.floor(cmd.params[3]/16)*16 == data.cmdParams[3] then
-				found = true
-				break
+			if isCustomUnload(cmd.id) and cmd.params and cmd.params[1] and cmd.params[2] and cmd.params[3] then
+				firstUnload = firstUnload or cmd
+				local passengerID = cmd.id == GameCMD.CUSTOM_UNLOAD_UNIT and cmd.params[4] or nil
+				if
+					data
+					and cmd.id == data.cmdID
+					and passengerID == data.passengerID
+					and cmd.params[1] == data.cmdParams[1]
+					and cmd.params[2] == data.cmdParams[2]
+					and cmd.params[3] == data.cmdParams[3]
+				then
+					found = cmd
+					break
+				end
 			end
 		end
 		if not found then
-			WG.StopDrawUnitShapeGL4(data.unitShapeID)
-			queuedUnitShapes[unitID] = nil
+			found = firstUnload
+			if data then
+				WG.StopDrawUnitShapeGL4(data.unitShapeID)
+				queuedUnitShapes[unitID] = nil
+			end
+			if found then
+				local passengerID = found.id == GameCMD.CUSTOM_UNLOAD_UNIT and found.params[4] or nil
+				local unloadPadDefID = TransportAPI.GetUnloadPadType(unitID, passengerID)
+				if unloadPadDefID then
+					local unitShape =
+						{ unloadPadDefID, found.params[1], found.params[2], found.params[3], 0, pending.teamID }
+					RegisterQueuedUnitShape(unitID, unitShape, found.id, passengerID)
+				end
+			end
+		end
+		if found then
+			pending.age = 0
+		else
+			pending.age = pending.age + dt
+			if pending.age >= PENDING_UNLOAD_TIMEOUT then
+				pendingUnloadUnits[unitID] = nil
+			end
 		end
 	end
 
@@ -220,7 +259,17 @@ function MouseRelease(x, y, button)
 	if button == 1 and buildCmd and buildCmd[1] then
 		local alt, ctrl, meta, shift = Spring.GetModKeyState()
 		shift = Spring.GetInvertQueueKey() and (not shift) or shift
-		Spring.GiveOrderToUnitArray(Spring.GetSelectedUnits(), buildCmd[1][1], {buildCmd[1][2], buildCmd[1][3], buildCmd[1][4]}, shift and {"shift"} or {})
+		local units = Spring.GetSelectedUnits()
+		for i = 1, #units do
+			local unitID = units[i]
+			pendingUnloadUnits[unitID] = { teamID = Spring.GetUnitTeam(unitID), age = 0 }
+		end
+		Spring.GiveOrderToUnitArray(
+			units,
+			buildCmd[1][1],
+			{ buildCmd[1][2], buildCmd[1][3], buildCmd[1][4] },
+			shift and { "shift" } or {}
+		)
 	end
 	LastCursorPosX, LastCursorPosY = nil, nil
 	buttonOneState = false
@@ -228,23 +277,21 @@ function MouseRelease(x, y, button)
 end
 
 function widget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions)
-	if cmdID == CMD.UNLOAD_UNIT then
-		local unloadPadDefID = TransportAPI.GetUnloadPadType(unitID)
-		local unitShape = { unloadPadDefID, cmdParams[1], cmdParams[2], cmdParams[3], 0, teamID }
-		RegisterQueuedUnitShape(unitID, unitShape)
+	if isCustomUnload(cmdID) or (cmdID == CMD.INSERT and cmdParams and isCustomUnload(cmdParams[2])) then
+		pendingUnloadUnits[unitID] = { teamID = teamID, age = 0 }
 	end
 end
 
-function RegisterQueuedUnitShape(unitID, unitShape)
-	if queuedUnitShapes[unitID] then -- remove any previous shape for this unit, if it exists, 
-		--a function to make sure we draw first in queue, not last, might be wanted though
+function RegisterQueuedUnitShape(unitID, unitShape, cmdID, passengerID)
+	if queuedUnitShapes[unitID] then
 		WG.StopDrawUnitShapeGL4(queuedUnitShapes[unitID].unitShapeID)
 		queuedUnitShapes[unitID] = nil
 	end
 	local unitShapeID = WG.DrawUnitShapeGL4(unitShape[1], unitShape[2], unitShape[3], unitShape[4], unitShape[5], 0.66, unitShape[6], 0.15, 0.3)
 	queuedUnitShapes[unitID] = {
-		cmdID = CMD.UNLOAD_UNIT,
-		cmdParams = { math.floor(unitShape[2]/16)*16, math.floor(unitShape[3]/16)*16, math.floor(unitShape[4]/16)*16 },
+		cmdID = cmdID,
+		passengerID = passengerID,
+		cmdParams = { unitShape[2], unitShape[3], unitShape[4] },
 		unitShapeID = unitShapeID, -- store full to retrieve
 	}
 end
@@ -280,4 +327,7 @@ function widget:Shutdown()
 		return
 	end
 	clear()
+	for _, data in pairs(queuedUnitShapes) do
+		WG.StopDrawUnitShapeGL4(data.unitShapeID)
+	end
 end

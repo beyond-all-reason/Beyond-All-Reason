@@ -134,23 +134,29 @@ for uDefID, def in pairs(UnitDefs) do
 end
 
 ---@param transporterID number
----@param passengerID number
+---@param passengerID number|nil
 ---@param goalX number
 ---@param goalY number
 ---@param goalZ number
+---@param unloadAll boolean|nil
 ---@return table passengerIDs
-function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ)
-	local Q = spGetUnitCommands(transporterID, 2)
-	local isAreaUnload = Q and Q[1] and (
-		Q[1].id == CMD.UNLOAD_UNITS or
-		(
-			Q[1].id == CMD.UNLOAD_UNIT and
-			(
-				(#Q > 1 and Q[2] and Q[2].id == CMD.UNLOAD_UNITS) or
-				Q[1].params[4] == nil -- no defined unitID: issued by customFormation/areaUnload widgets
+function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ, unloadAll)
+	local isAreaUnload = unloadAll
+	if isAreaUnload == nil then
+		local Q = spGetUnitCommands(transporterID, 2)
+		isAreaUnload = Q
+			and Q[1]
+			and (
+				Q[1].id == CMD.UNLOAD_UNITS
+				or (
+					Q[1].id == CMD.UNLOAD_UNIT
+					and (
+						(#Q > 1 and Q[2] and Q[2].id == CMD.UNLOAD_UNITS)
+						or Q[1].params[4] == nil -- no defined unitID: issued by customFormation/areaUnload widgets
+					)
+				)
 			)
-		)
-	)
+	end
 	if isAreaUnload then
 		-- multi passengers, filter per unit
 		local units = spGetUnitIsTransporting(transporterID)
