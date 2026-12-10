@@ -1631,24 +1631,6 @@ projectileDefLightsNames.leginc_heatraylarge = GetLightClass("LaserProjectile", 
 	lifetime = 3,
 })
 
---legterminus
-projectileDefLightsNames.legterminus_unstable_heatray = GetLightClass("LaserProjectile", nil, "Small", {
-	r = 1.0,
-	g = 0.65,
-	b = 0.1,
-	a = 0.18,
-	color2r = 0.15,
-	color2g = 0.04,
-	color2b = 0.015,
-	colortime = 0.03,
-	modelfactor = 0.5,
-	specular = -0.1,
-	scattering = 2.9,
-	lensflare = 0,
-	lifetime = 3,
-	sustain = 2,
-})
-
 --legeheatraymech
 explosionLightsNames.legeheatraymech_heatray1 = GetLightClass("Explosion", "Fire", "SmallMedium", {
 	r = 0.26,

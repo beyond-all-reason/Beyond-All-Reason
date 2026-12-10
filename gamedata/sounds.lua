@@ -17,14 +17,6 @@ local Sounds = {
 		FailedCommand = {
 			file = "sounds/replies/cantdo4.wav",
 		},
-		TerminusHeatray = {
-			file = "sounds/weapons/heatray3lp.wav",
-			gain = 0.45,
-			pitch = 0.9,
-			pitchmod = 0.04,
-			dopplerscale = 1.0,
-			rolloff = 1.4,
-		},
 	},
 }
 

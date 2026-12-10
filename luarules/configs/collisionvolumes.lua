@@ -555,12 +555,6 @@ staticPieceCollisionVolume.legmed = {
 	[1] = { 7, 35, 15, 0, 40, -5, 2, 1 },
 }
 
-staticPieceCollisionVolume.legterminus = {
-	[0] = { 114, 72, 140, 0, 32, -8, 2, 0 },
-	[1] = { 80, 60, 64, 0, 24, -4, 2, 0 },
-	[4] = { 56, 58, 108, 13, 17, 3, 2, 0 },
-	[14] = { 56, 58, 108, -13, 17, 3, 2, 0 },
-}
 staticPieceCollisionVolume.legehovertank = {
 	[0] = { 63, 32, 63, 0, -15, 0, 1, 1 },
 	[20] = { 25, 12, 37, 0, 0, -6, 2, 1 },

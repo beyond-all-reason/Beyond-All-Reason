@@ -836,7 +836,6 @@ return {
 	legdtm = "legion_dragonstail",
 	legministarfall = "legion_ministarfall",
 	legrwall = "legion_dragonsconstitution",
-	legterminus = "legion_terminus",
 	-- units/Scavengers/Buildings/Economy
 	armafust3 = "armada_epicfusionreactor",
 	armmmkrt3 = "armada_epicenergyconverter",
