@@ -227,10 +227,10 @@ local function isTransportingUnit(transportID, unitID)
 	end
 end
 
-local function isGuardingFactory(transportID, factoryID)
-	for i = 1, spGetUnitCommandCount(transportID), 1 do
-		local cmdID, _, _, targetID = spGetUnitCurrentCommand(transportID, i)
-		if cmdID == CMD.GUARD and targetID == factoryID then
+local function isCommandQueued(unitID, tag)
+	for i = 1, spGetUnitCommandCount(unitID), 1 do
+		local _, _, queuedTag = spGetUnitCurrentCommand(unitID, i)
+		if queuedTag == tag then
 			return true
 		end
 	end
@@ -243,9 +243,7 @@ local function handleTransport(transportID, target)
 		-- unit has been blown up, reset to idle
 		transportState[transportID] = transport_states.idle
 		activeTransportToUnit[transportID] = nil
-		if not isGuardingFactory(transportID, transportToFactory[transportID]) then
-			Spring.GiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], CMD.OPT_SHIFT) -- go back to base
-		end
+		Spring.GiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], 0) -- go back to base
 		return
 	else
 		-- Order the built unit to stop if it's out of the factory
@@ -526,6 +524,7 @@ function widget:UnitCmdDone(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 		transportState[unitID] ~= transport_states.picking_up
 		or not isLoadCommand[cmdID]
 		or cmdParams[1] ~= target
+		or isCommandQueued(unitID, cmdTag)
 		or not IsUnitAlive(target)
 		or isTransportingUnit(unitID, target)
 	then
