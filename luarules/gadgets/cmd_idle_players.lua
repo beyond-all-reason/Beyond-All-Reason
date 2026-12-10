@@ -244,7 +244,7 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end -- invalid message
 		if b3 == nullai_b1 and msg:sub(3, 2 + NullAIMessageSize) == NullAIMessage then
-			local teamID = tonumber(msg:sub(2 + NullAIMessageSize + 1))
+			local teamID = tonumber(msg:sub(2 + NullAIMessageSize + 1)) --[[@as TeamID?]]
 			if
 				teamID
 				and not nullAiTeams[teamID]
@@ -439,7 +439,7 @@ else -- UNSYNCED
 		notIdle()
 
 		local myPlayerID = Spring.GetMyPlayerID()
-		for _, teamID in ipairs(Spring.GetTeamList()) do
+		for _, teamID in ipairs(Spring.GetTeamList() or {}) do
 			if select(4, Spring.GetTeamInfo(teamID, false)) then
 				local _, _, aiHost, aiShortName = Spring.GetAIInfo(teamID)
 				if aiHost == myPlayerID and aiShortName == "NullAI" then
