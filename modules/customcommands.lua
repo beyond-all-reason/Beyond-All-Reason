@@ -41,6 +41,7 @@ local gameCommands = {
 	WANT_CLOAK = 37382,
 	HOUND_WEAPON_TOGGLE = 37383, -- unused
 	SMART_TOGGLE = 37384,
+	WANTED_SPEED = 38825,
 
 	-- tractor beam transports
 	TRANSPORT_AREA_LOAD = 39751,
