@@ -319,8 +319,8 @@ local function updatePreview(mx, my)
 			return
 		end
 
-		local canBuild = spotBuilder.ExtractorCanBeBuiltOnSpot(selectedSpot, extractor)
-		if not canBuild then
+		-- An extractor already on the spot is only upgraded by hovering it directly
+		if spotBuilder.SpotHasExtractor(selectedSpot) then
 			clearGhostBuild()
 			return
 		end

@@ -12,6 +12,7 @@ describe("Quick Build right-click", function()
 	local cursorOverrides = {}
 	local hoveredDef = 0
 	local x, shift = 102, false
+	local occupied = false
 	local geoSpot = { x = 300, y = 0, z = 300 }
 	local spots = {
 		{ x = 100, y = 0, z = 100, worth = 1 },
@@ -21,7 +22,7 @@ describe("Quick Build right-click", function()
 
 	before_each(function()
 		quick, cursorOverrides, orders, cloaked = {}, {}, {}, {}
-		x, shift, hoveredDef = 102, false, 0
+		x, shift, hoveredDef, occupied = 102, false, 0, false
 		local constructors = { [11] = { building = { -7 } } }
 		local geoConstructors = { [11] = { building = { -11 } } }
 		local function empty() end
@@ -41,7 +42,7 @@ describe("Quick Build right-click", function()
 				end,
 				StopDrawUnitShapeGL4 = empty,
 				resource_spot_finder = {
-					metalSpotsList = spots,
+					allMetalSpots = spots,
 					GetClosestMexSpot = function(mx, mz)
 						return math.getClosestPosition(mx, mz, spots)
 					end,
@@ -73,6 +74,9 @@ describe("Quick Build right-click", function()
 					end,
 					ExtractorCanBeBuiltOnSpot = function()
 						return true
+					end,
+					SpotHasExtractor = function()
+						return occupied
 					end,
 					PreviewExtractorCommand = function(pos, mex)
 						return { mex, pos[1], 0, pos[3], 0, 1 }
@@ -166,6 +170,18 @@ describe("Quick Build right-click", function()
 		assert.is_false(quick:MousePress(x, 100, 3))
 		assert.is_false(quick:MouseRelease(x, 100, 3))
 		assert.same({}, orders)
+	end)
+
+	it("upgrades an extractor already on the spot only when hovering it", function()
+		occupied = true
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.is_false(quick:MousePress(x, 100, 3))
+
+		hoveredDef = 8
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 90, 100, false, true } }, orders)
 	end)
 
 	it("moves the placement beyond that distance while the button is held", function()

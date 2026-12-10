@@ -730,6 +730,7 @@ function widget:Initialize()
 		FindNearestValidSpotForExtractor = findNearestValidSpotForExtractor,
 		PreviewExtractorCommand = PreviewExtractorCommand,
 		ApplyPreviewCmds = ApplyPreviewCmds,
+		SpotHasExtractor = spotHasExtractor,
 		SpotHasExtractorQueued = spotHasExtractorQueued,
 		GetSelectedBuildQueue = getSelectedBuildQueue,
 		GetBestExtractorFromBuilders = getBestExtractorFromBuilders,
