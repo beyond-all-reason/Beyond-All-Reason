@@ -32,8 +32,12 @@ describe("mission_api.actions.ceasefire", function()
 		env.Spring.GetUnitAllyTeam = function(unitID)
 			return unitID < 10 and 0 or 1
 		end
-		env.Spring.GetUnitCommands = function(unitID)
-			return commandsByUnit[unitID]
+		env.Spring.GetUnitCommandCount = function(unitID)
+			return #commandsByUnit[unitID]
+		end
+		env.Spring.GetUnitCurrentCommand = function(unitID, index)
+			local command = commandsByUnit[unitID][index]
+			return command.id, 0, command.tag, unpack(command.params)
 		end
 	end)
 

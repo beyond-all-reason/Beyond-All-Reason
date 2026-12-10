@@ -8,18 +8,20 @@ local isUnitTargetCommand = {
 
 local function removeAttackOrders(allyTeamID, otherAllyTeamID)
 	local unitOrders = {}
-	for _, teamID in ipairs(Spring.GetTeamList(allyTeamID)) do
-		for _, unitID in ipairs(Spring.GetTeamUnits(teamID)) do
+	local teamIDs = Spring.GetTeamList(allyTeamID) ---@as TeamID[]
+	for _, teamID in ipairs(teamIDs) do
+		local unitIDs = Spring.GetTeamUnits(teamID) ---@as UnitID[]
+		for _, unitID in ipairs(unitIDs) do
 			local tags ---@type integer[]?
-			for _, command in ipairs(Spring.GetUnitCommands(unitID, -1)) do
-				local params = command.params
+			for index = 1, Spring.GetUnitCommandCount(unitID) do
+				local commandID, _, commandTag, targetID, secondParameter = Spring.GetUnitCurrentCommand(unitID, index)
 				if
-					isUnitTargetCommand[command.id]
-					and #params == 1
-					and Spring.GetUnitAllyTeam(params[1]) == otherAllyTeamID
+					isUnitTargetCommand[commandID]
+					and secondParameter == nil
+					and Spring.GetUnitAllyTeam(targetID) == otherAllyTeamID
 				then
 					tags = tags or {}
-					tags[#tags + 1] = command.tag
+					tags[#tags + 1] = commandTag
 				end
 			end
 			if tags then
