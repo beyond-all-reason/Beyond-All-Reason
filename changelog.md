@@ -152,7 +152,6 @@
 - [T2 shipyards]
     - Cheaper to match the cost of land T2 factories
     - 2900m / 9700e / 24000 bt → 2600m / 15000e / 27000bt
-- [Terminus] New Legion heavy defence building in the Scavengers Units Pack.
 - [Extra Units]
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out

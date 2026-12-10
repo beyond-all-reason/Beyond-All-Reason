@@ -6264,21 +6264,6 @@ local definitions = {
 	},
 }
 
-do
-	local scale = 1.5
-	local large = table.copy(definitions["ministarfire-explosion"])
-	large.centerflare.properties.size = large.centerflare.properties.size * scale
-	large.centerflare.properties.sizegrowth = large.centerflare.properties.sizegrowth * scale
-	large.groundflash.flashsize = large.groundflash.flashsize * scale
-	for _, dust in ipairs({ large.grounddust, large.grounddust2 }) do
-		dust.properties.particlesize = dust.properties.particlesize * scale
-		dust.properties.particlesizespread = dust.properties.particlesizespread * scale
-		dust.properties.particlespeed = dust.properties.particlespeed * scale
-	end
-	large.outerflash.properties.size = large.outerflash.properties.size * scale
-	definitions["ministarfire-explosion-large"] = large
-end
-
 local size = 0.7
 
 definitions.t3unitexplosionmed = table.copy(definitions.t3unitexplosion)

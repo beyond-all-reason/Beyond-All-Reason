@@ -2891,25 +2891,6 @@ local unitDistortions = {
 		},
 	},
 
-	legterminus = {
-		rings = {
-			distortionType = "point",
-			pieceName = "head",
-			distortionConfig = {
-				posx = 0,
-				posy = 27,
-				posz = -8,
-				radius = 36,
-				noiseStrength = 2,
-				noiseScaleSpace = -0.6,
-				distanceFalloff = 1.0,
-				windAffected = -1,
-				effectStrength = 1.5,
-				lifeTime = 0,
-				effectType = 0,
-			},
-		},
-	},
 	legafus = {
 		distortion = {
 			distortionType = "point",
@@ -4576,31 +4557,6 @@ local unitEventDistortionsNames = {
 			},
 		},
 
-		legterminus = {
-			[1] = {
-				-- front shockwave ripple
-				alwaysVisible = true,
-				distortionType = "point",
-				distortionName = "legterminusshockwave",
-				pieceName = "base",
-				distortionConfig = {
-					posx = 0,
-					posy = 0,
-					posz = 80,
-					radius = 600,
-					noiseStrength = 2,
-					noiseScaleSpace = 0.10,
-					effectStrength = 1.5,
-					lifeTime = 20,
-					decay = 10,
-					rampUp = 10,
-					shockWidth = 6,
-					refractiveIndex = -2.1,
-					startRadius = 0.16,
-					effectType = "groundShockwave",
-				},
-			},
-		},
 		corkorg = {
 			[1] = {
 				-- Footstep shockwave

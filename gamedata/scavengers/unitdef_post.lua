@@ -594,7 +594,6 @@ local function scavUnitDef_Post(name, uDef)
 		uDef.buildoptions[numBuildoptions + 2] = "legministarfall_scav" -- Mini Starfall
 		uDef.buildoptions[numBuildoptions + 3] = "legafust3_scav" -- Epic Fusion Reactor
 		uDef.buildoptions[numBuildoptions + 4] = "legadveconvt3_scav" -- Epic Energy Converter
-		uDef.buildoptions[numBuildoptions + 5] = "legterminus_scav" -- Terminus
 	end
 
 	-- Legion T3 Gantry
