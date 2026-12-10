@@ -1,0 +1,209 @@
+local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+
+describe("Quick Build right-click", function()
+	---@type table<string, any>
+	local quick
+	---@type table<string, any>
+	local env
+	---@type table[]
+	local orders
+	---@type table<integer, boolean>
+	local cloaked
+	local cursorOverrides = {}
+	local hoveredDef = 0
+	local x, shift = 102, false
+	local geoSpot = { x = 300, y = 0, z = 300 }
+	local spots = {
+		{ x = 100, y = 0, z = 100, worth = 1 },
+		{ x = 400, y = 0, z = 100, worth = 1 },
+		{ x = 700, y = 0, z = 100, worth = 1 },
+	}
+
+	before_each(function()
+		quick, cursorOverrides, orders, cloaked = {}, {}, {}, {}
+		x, shift, hoveredDef = 102, false, 0
+		local constructors = { [11] = { building = { -7 } } }
+		local geoConstructors = { [11] = { building = { -11 } } }
+		local function empty() end
+		env = SpecEnv.new({
+			UnitDefs = {
+				[6] = { buildOptions = { 7 }, canCloak = true, customParams = {} },
+				[7] = { buildOptions = {}, xsize = 2, zsize = 2, customParams = { techlevel = "2" } },
+				[8] = { buildOptions = {}, customParams = {} },
+				[9] = { buildOptions = {}, customParams = { techlevel = "2" } },
+				[10] = { buildOptions = {}, customParams = {} },
+				[11] = { buildOptions = {}, customParams = { techlevel = "2" } },
+			},
+			widget = quick,
+			WG = {
+				DrawUnitShapeGL4 = function()
+					return 1
+				end,
+				StopDrawUnitShapeGL4 = empty,
+				resource_spot_finder = {
+					metalSpotsList = spots,
+					GetClosestMexSpot = function(mx, mz)
+						return math.getClosestPosition(mx, mz, spots)
+					end,
+					GetClosestGeoSpot = function()
+						return geoSpot
+					end,
+				},
+				resource_spot_builder = {
+					GetMexConstructors = function()
+						return constructors
+					end,
+					GetGeoConstructors = function()
+						return geoConstructors
+					end,
+					GetMexBuildings = function()
+						return { [7] = 1, [8] = 0.25, [9] = 0.75 }
+					end,
+					GetGeoBuildings = function()
+						return { [10] = 1, [11] = 2 }
+					end,
+					GetBestExtractorFromBuilders = function(_, builders)
+						if builders == constructors then
+							return 7
+						end
+						return 11
+					end,
+					ExtractorCanBeUpgraded = function()
+						return true
+					end,
+					ExtractorCanBeBuiltOnSpot = function()
+						return true
+					end,
+					PreviewExtractorCommand = function(pos, mex)
+						return { mex, pos[1], 0, pos[3], 0, 1 }
+					end,
+					ApplyPreviewCmds = function(cmds, _, append, insertInRoute)
+						for _, cmd in ipairs(cmds) do
+							orders[#orders + 1] = { cmd[1], cmd[2], cmd[4], append, insertInRoute }
+						end
+					end,
+				},
+			},
+			Spring = {
+				GetSelectedUnits = function()
+					return { 11 }
+				end,
+				GetUnitDefID = function(id)
+					if id == 13 then
+						return 6
+					end
+					return hoveredDef
+				end,
+				GetUnitStates = function(id)
+					return false, false, false, false, cloaked[id] or false
+				end,
+				GetModKeyState = function()
+					return false, false, false, shift
+				end,
+				IsAboveMiniMap = function()
+					return false
+				end,
+				GetUnitPosition = function()
+					return 90, 0, 100
+				end,
+				GetMouseState = function()
+					return x, 100
+				end,
+				TraceScreenRay = function(mx)
+					if hoveredDef ~= 0 then
+						return "unit", 12
+					end
+					return "ground", { mx, 0, 100 }
+				end,
+				SetMouseCursor = function(cursor)
+					cursorOverrides[#cursorOverrides + 1] = cursor
+				end,
+				GetActiveCommand = empty,
+			},
+		})
+		SpecEnv.include(env, "luaui/Widgets/cmd_quick_build_extractor.lua")
+		quick:Initialize()
+		quick:SelectionChanged({ 11 })
+	end)
+
+	it("uses the animated cursor for a buildable T1 to T2 mex upgrade", function()
+		hoveredDef = 8
+		quick:Update(1)
+		assert.same({ "upgmex" }, cursorOverrides)
+		assert.equal(7, env.WG.QuickBuildExtractor.GetPreviewCommand()[1])
+	end)
+
+	it("keeps the normal cursor for new mexes, same-tier replacements and geo upgrades", function()
+		quick:Update(1)
+		assert.equal(7, env.WG.QuickBuildExtractor.GetPreviewCommand()[1])
+
+		hoveredDef, x = 9, x + 1
+		quick:Update(1)
+		assert.equal(7, env.WG.QuickBuildExtractor.GetPreviewCommand()[1])
+
+		hoveredDef, x = 10, x + 1
+		quick:Update(1)
+		assert.equal(11, env.WG.QuickBuildExtractor.GetPreviewCommand()[1])
+		assert.same({}, cursorOverrides)
+	end)
+
+	it("orders the mex when the right button is released", function()
+		assert.is_true(quick:MousePress(x, 100, 3))
+		assert.same({}, orders)
+		shift = true
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 102, 100, true, true } }, orders)
+	end)
+
+	it("starts only within the fixed distance from the spot center", function()
+		x = 144
+		quick:Update(1)
+		assert.is_not_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+
+		x = 146
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.is_false(quick:MousePress(x, 100, 3))
+		assert.is_false(quick:MouseRelease(x, 100, 3))
+		assert.same({}, orders)
+	end)
+
+	it("moves the placement beyond that distance while the button is held", function()
+		assert.is_true(quick:MousePress(x, 100, 3))
+		x = 170
+		quick:MouseMove(x, 100, 68, 0, 3)
+		assert.equal(170, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
+		assert.same({}, orders)
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 170, 100, false, true } }, orders)
+	end)
+
+	it("leaves the right-click alone while any selected builder is cloaked", function()
+		quick:SelectionChanged({ 11, 13 })
+		cloaked[13] = true
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.is_false(quick:MousePress(x, 100, 3))
+
+		cloaked[13] = false
+		assert.is_true(quick:MousePress(x, 100, 3))
+		cloaked[13] = true
+		quick:MouseRelease(x, 100, 3)
+		assert.same({}, orders)
+	end)
+
+	it("orders a geo on release like a mex", function()
+		hoveredDef = 10
+		assert.is_true(quick:MousePress(x, 100, 3))
+		assert.same({}, orders)
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 11, 90, 100, false, true } }, orders)
+	end)
+
+	it("cancels when the selection changes before release", function()
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:SelectionChanged({})
+		assert.is_false(quick:MouseRelease(x, 100, 3))
+		assert.same({}, orders)
+	end)
+end)

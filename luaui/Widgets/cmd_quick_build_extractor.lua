@@ -30,15 +30,14 @@ local mathHuge = math.huge
 local mathDistance2dSquared = math.distance2dSquared
 local mathPiHalf = math.pi / 2
 
--- Squared activation distances. Keep the familiar minimum; larger mex placement areas extend it per spot.
+-- Squared distances from the spot center within which a right-click starts a quick build. They are fixed, so
+-- the same click is a build or a move on every map. Holding the button reaches the rest of a larger spot.
 local geoPlacementRadius = 5000
 local mexPlacementRadius = 2000
-local mexPlacementPadding = 16 -- one build-grid step beyond the outermost placement
-local mexActivationRadii = setmetatable({}, { __mode = "k" })
 
 local mexConstructors
 local geoConstructors
-local mexBuildings
+local mexBuildings = {} ---@type table<UnitDefID, number?>
 local geoBuildings
 
 local bestGeo
@@ -47,13 +46,27 @@ local bestMex
 local unitShape = false
 local activeShape
 
+---@type { x: number, y: number, z: number }?
 local selectedSpot
 local selectedPos
+---@type UnitDefID?
 local selectedMex
+---@type UnitDefID?
 local selectedGeo
+local showMexUpgradeCursor = false
 
 local metalMap = false
-local buildCmd = {}
+local buildCmd = {} ---@type table[]
+---@class QuickBuildPress
+---@field x integer
+---@field y integer
+---@field extractor UnitDefID
+---@field geo boolean
+---@field spot? {x: number, y: number, z: number}
+---@field upgrade boolean
+
+---@type QuickBuildPress?
+local buildPress
 
 -- Pre-allocated reusable tables to avoid per-update allocations
 ---@type { x: number, y: number, z: number }
@@ -61,7 +74,7 @@ local reusePos = { x = 0, y = 0, z = 0 }
 local reuseCmdPos = { 0, 0, 0 }
 local reuseUnitShape = { 0, 0, 0, 0, 0, 0 }
 
-local updateTime = 0
+local updateTime = 0.0
 local lastMx, lastMy = -1, -1
 local selectionDirty = true
 
@@ -72,23 +85,22 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	end
 end
 local spGetUnitStates = Spring.GetUnitStates
-local function unitIsCloaked(uDefId)
-	return isCloakableBuilder[spGetUnitDefID(uDefId)] and select(5, spGetUnitStates(uDefId, false, true))
+local selectedCloakableBuilders = {} ---@type integer[]
+
+-- Starting a build decloaks the builder, so a cloaked builder keeps its normal right-click orders.
+local function hasCloakedBuilder()
+	for i = 1, #selectedCloakableBuilders do
+		if select(5, spGetUnitStates(selectedCloakableBuilders[i], false, true)) then
+			return true
+		end
+	end
+	return false
 end
 
 ---@type table
 local spotFinder
+---@type table
 local spotBuilder
-
-local function getMexActivationRadiusSquared(spot)
-	local radiusSquared = mexActivationRadii[spot]
-	if not radiusSquared then
-		local radius = math.sqrt(spotFinder.GetMexPlacementRadiusSquared(spot)) + mexPlacementPadding
-		radiusSquared = math.max(mexPlacementRadius, radius * radius)
-		mexActivationRadii[spot] = radiusSquared
-	end
-	return radiusSquared
-end
 
 function widget:Initialize()
 	if not WG.DrawUnitShapeGL4 then
@@ -131,39 +143,72 @@ local function clearGhostBuild()
 	end
 	selectedMex = nil
 	selectedGeo = nil
+	showMexUpgradeCursor = false
 	selectedSpot = nil
 	selectedPos = nil
 	buildCmd[1] = nil
 	lastMx, lastMy = -1, -1
 end
 
+local function drawBuildPreview(cmd)
+	if not cmd then
+		clearGhostBuild()
+		return
+	end
+
+	buildCmd[1] = cmd
+	if activeShape and unitShape then
+		for i = 1, 6 do
+			if unitShape[i] ~= cmd[i] then
+				WG.StopDrawUnitShapeGL4(activeShape)
+				activeShape = nil
+				break
+			end
+		end
+	end
+	reuseUnitShape[1] = mathAbs(cmd[1])
+	for i = 2, 6 do
+		reuseUnitShape[i] = cmd[i]
+	end
+	unitShape = reuseUnitShape
+
+	if not activeShape and WG.DrawUnitShapeGL4 then
+		activeShape = WG.DrawUnitShapeGL4(
+			unitShape[1],
+			unitShape[2],
+			unitShape[3],
+			unitShape[4],
+			unitShape[5] * mathPiHalf,
+			0.66,
+			unitShape[6],
+			0.15,
+			0.3
+		)
+	end
+end
+
 local selectedUnits = Spring.GetSelectedUnits()
 function widget:SelectionChanged(sel)
+	buildPress = nil
 	selectedUnits = sel
+	selectedCloakableBuilders = {}
+	for i = 1, #sel do
+		if isCloakableBuilder[spGetUnitDefID(sel[i])] then
+			selectedCloakableBuilders[#selectedCloakableBuilders + 1] = sel[i]
+		end
+	end
 	bestMex = spotBuilder.GetBestExtractorFromBuilders(selectedUnits, mexConstructors, mexBuildings)
 	bestGeo = spotBuilder.GetBestExtractorFromBuilders(selectedUnits, geoConstructors, geoBuildings)
 	selectionDirty = true
 end
 
-function widget:Update(dt)
-	if (selectedSpot or selectedPos) and (selectedMex or selectedGeo) then
-		-- we want to do this every frame to avoid cursor flicker. Rest of work can be on a timer
-		spSetMouseCursor(selectedMex and "upgmex" or "upgmex")
-	end
-
-	updateTime = updateTime + dt
-	if updateTime < 0.05 then
-		return
-	end
-	updateTime = 0
-
+local function updatePreview(mx, my)
 	if not selectedUnits or #selectedUnits == 0 then
 		clearGhostBuild()
 		return
 	end
 
-	-- Don't do anything with cloaked units
-	if #selectedUnits == 1 and unitIsCloaked(selectedUnits[1]) then
+	if hasCloakedBuilder() then
 		clearGhostBuild()
 		return
 	end
@@ -179,10 +224,8 @@ function widget:Update(dt)
 		return
 	end
 
-	local mx, my = spGetMouseState()
-
-	-- Skip all expensive work if mouse hasn't moved and selection hasn't changed
-	if mx == lastMx and my == lastMy and not selectionDirty then
+	-- Keep checking a hovered upgrade while the target can change under a stationary cursor.
+	if mx == lastMx and my == lastMy and not selectionDirty and not showMexUpgradeCursor then
 		return
 	end
 	lastMx, lastMy = mx, my
@@ -192,6 +235,7 @@ function widget:Update(dt)
 	selectedPos = nil
 	selectedMex = nil
 	selectedGeo = nil
+	showMexUpgradeCursor = false
 	selectedSpot = nil
 
 	-- First check unit under cursor. If it's an extractor, see if there's valid upgrades
@@ -222,6 +266,11 @@ function widget:Update(dt)
 			reusePos.z = z
 			selectedPos = reusePos
 			if unitIsMex then
+				if mexBuildings[extractor] then
+					local fromTech = math.floor(tonumber(UnitDefs[unitDefID].customParams.techlevel) or 1)
+					local toTech = math.floor(tonumber(UnitDefs[extractor].customParams.techlevel) or 1)
+					showMexUpgradeCursor = fromTech == 1 and toTech == 2
+				end
 				selectedMex = bestMex
 				selectedSpot = spotFinder.GetClosestMexSpot(x, z)
 			else
@@ -248,18 +297,16 @@ function widget:Update(dt)
 		local nearestGeo = spotFinder.GetClosestGeoSpot(gpx, gpz)
 
 		local mexDist = mathHuge
-		local mexRadiusSquared = mexPlacementRadius
 		local geoDist = mathHuge
 		if nearestMex and bestMex then
 			mexDist = mathDistance2dSquared(nearestMex.x, nearestMex.z, gpx, gpz)
-			mexRadiusSquared = getMexActivationRadiusSquared(nearestMex)
 		end
 		if nearestGeo and bestGeo then
 			geoDist = mathDistance2dSquared(nearestGeo.x, nearestGeo.z, gpx, gpz)
 		end
 
 		-- Figure out if mex or geo is in range
-		if mexDist < mathHuge and mexDist < geoDist and mexDist <= mexRadiusSquared then
+		if mexDist < mathHuge and mexDist < geoDist and mexDist < mexPlacementRadius then
 			selectedMex = bestMex
 			extractor = bestMex
 			selectedSpot = nearestMex
@@ -287,89 +334,111 @@ function widget:Update(dt)
 		reuseCmdPos[2] = src.y
 		reuseCmdPos[3] = src.z
 		local cmd = spotBuilder.PreviewExtractorCommand(reuseCmdPos, extractor, selectedSpot, metalMap)
-		if not cmd then
-			clearGhostBuild()
-			return
-		end
-		buildCmd[1] = cmd
-		local newDef = mathAbs(extractor)
-		local newX, newY, newZ = cmd[2], cmd[3], cmd[4]
-		-- check equality by position
-		if
-			activeShape
-			and unitShape
-			and (
-				unitShape[1] ~= newDef
-				or unitShape[2] ~= newX
-				or unitShape[3] ~= newY
-				or unitShape[4] ~= newZ
-				or unitShape[5] ~= cmd[5]
-				or unitShape[6] ~= cmd[6]
-			)
-		then
-			WG.StopDrawUnitShapeGL4(activeShape)
-			activeShape = nil
-		end
-		reuseUnitShape[1] = newDef
-		reuseUnitShape[2] = newX
-		reuseUnitShape[3] = newY
-		reuseUnitShape[4] = newZ
-		reuseUnitShape[5] = cmd[5]
-		reuseUnitShape[6] = cmd[6]
-		unitShape = reuseUnitShape
+		drawBuildPreview(cmd)
 	else
-		unitShape = false
-	end
-
-	-- Draw ghost
-	if WG.DrawUnitShapeGL4 then
-		if unitShape then
-			if not activeShape then
-				activeShape = WG.DrawUnitShapeGL4(
-					unitShape[1],
-					unitShape[2],
-					unitShape[3],
-					unitShape[4],
-					unitShape[5] * mathPiHalf,
-					0.66,
-					unitShape[6],
-					0.15,
-					0.3
-				)
-			end
-		elseif activeShape then
-			clearGhostBuild()
-		end
+		clearGhostBuild()
 	end
 end
 
-function widget:MousePress(x, y, button)
-	if not bestMex and not bestGeo then
+---@param press QuickBuildPress
+---@param x integer
+---@param y integer
+local function updatePressDrag(press, x, y)
+	if Spring.IsAboveMiniMap(x, y) then
 		clearGhostBuild()
 		return
 	end
 
-	-- update runs on a timer for performance reasons, but this can result in edge-cases where if
-	-- the click happens at a certain time, the build commands won't be ready yet, and a guard
-	-- command will be issued. We force an update on click to make sure that all the data needed is here and ready
-	lastMx, lastMy = -1, -1 -- force fresh update
-	widget:Update(1)
+	local spot = press.spot
+	local _, pos = spTraceScreenRay(x, y, true, false, false, true)
+	if press.upgrade or not spot or (x == press.x and y == press.y) then
+		lastMx, lastMy = -1, -1
+		updatePreview(press.x, press.y)
+		if (selectedMex or selectedGeo) ~= press.extractor or selectedSpot ~= spot then
+			clearGhostBuild()
+		end
+	elseif pos then
+		drawBuildPreview(spotBuilder.PreviewExtractorCommand(pos, press.extractor, spot, metalMap))
+	else
+		clearGhostBuild()
+	end
+end
 
-	if not buildCmd or not buildCmd[1] then
-		return
+function widget:Update(dt)
+	updateTime = updateTime + dt
+	if updateTime >= 0.05 then
+		updateTime = 0
+		local mx, my = spGetMouseState()
+		if buildPress then
+			updatePressDrag(buildPress, mx, my)
+		else
+			updatePreview(mx, my)
+		end
 	end
 
-	if button == 3 then
-		local _, _, _, shift = spGetModKeyState()
-		if selectedMex then
-			spotBuilder.ApplyPreviewCmds(buildCmd, mexConstructors, shift)
-			return true
-		end
-		if selectedGeo then
-			spotBuilder.ApplyPreviewCmds(buildCmd, geoConstructors, shift)
-			return true
-		end
+	if showMexUpgradeCursor and buildCmd[1] then
+		spSetMouseCursor("upgmex")
 	end
+end
+
+---@param x integer
+---@param y integer
+function widget:MousePress(x, y, button)
+	if button ~= 3 or buildPress or Spring.IsAboveMiniMap(x, y) then
+		return false
+	end
+
+	-- A click can arrive before the next throttled hover update.
+	lastMx, lastMy = -1, -1
+	updatePreview(x, y)
+	if not buildCmd[1] then
+		return false
+	end
+
+	local extractor = selectedMex or selectedGeo
+	if extractor and not select(2, spGetActiveCommand()) then
+		buildPress = {
+			x = x,
+			y = y,
+			spot = selectedSpot,
+			extractor = extractor,
+			geo = selectedGeo ~= nil,
+			upgrade = showMexUpgradeCursor,
+		}
+		return true
+	end
+	return false
+end
+
+---@param x integer
+---@param y integer
+function widget:MouseMove(x, y, _dx, _dy, button)
+	if buildPress and button == 3 then
+		updatePressDrag(buildPress, x, y)
+	end
+end
+
+---@param x integer
+---@param y integer
+function widget:MouseRelease(x, y, button)
+	if button ~= 3 or not buildPress then
+		return false
+	end
+	updatePressDrag(buildPress, x, y)
+	local press = buildPress
+	buildPress = nil
+	local _, _, _, _, _, offscreen = spGetMouseState()
+	local _, activeCmd = spGetActiveCommand()
+	if offscreen or Spring.IsAboveMiniMap(x, y) or activeCmd or hasCloakedBuilder() then
+		clearGhostBuild()
+		return false
+	end
+	local _, _, _, shift = spGetModKeyState()
+	if buildCmd[1] then
+		spotBuilder.ApplyPreviewCmds(buildCmd, press.geo and geoConstructors or mexConstructors, shift, true)
+	end
+	lastMx, lastMy = -1, -1
+	return true
 end
 
 function widget:Shutdown()
