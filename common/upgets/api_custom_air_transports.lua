@@ -122,21 +122,24 @@ for uDefID, def in pairs(UnitDefs) do
 end
 
 ---@param transporterID UnitID
----@param passengerID UnitID
+---@param passengerID UnitID|nil
 ---@param goalX number
 ---@param goalY number
 ---@param goalZ number
+---@param unloadAll boolean|nil
 ---@return UnitID[] passengerIDs
-function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ)
-	local Q = spGetUnitCommands(transporterID, 2)
-	local first, second = Q and Q[1], Q and Q[2]
-	-- an UNLOAD_UNIT without a unitID: a drop at a point
-	local noTargetUnit = first and not (first.params and first.params[4])
-	local isAreaUnload = first
-		and (
-			first.id == CMD.UNLOAD_UNITS
-			or (first.id == CMD.UNLOAD_UNIT and ((second and second.id == CMD.UNLOAD_UNITS) or noTargetUnit))
-		)
+function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ, unloadAll)
+	local isAreaUnload = unloadAll
+	if isAreaUnload == nil then
+		local Q = spGetUnitCommands(transporterID, 2)
+		local first, second = Q and Q[1], Q and Q[2]
+		local noTargetUnit = first and not (first.params and first.params[4])
+		isAreaUnload = first
+			and (
+				first.id == CMD.UNLOAD_UNITS
+				or (first.id == CMD.UNLOAD_UNIT and ((second and second.id == CMD.UNLOAD_UNITS) or noTargetUnit))
+			)
+	end
 	if isAreaUnload then
 		-- multi passengers, filter per unit
 		local units = spGetUnitIsTransporting(transporterID)

@@ -55,6 +55,7 @@ local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spUnitFinishCommand = Spring.UnitFinishCommand
 local spValidUnitID = Spring.ValidUnitID
 local spGetUnitCommands = Spring.GetUnitCommands
+local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
@@ -71,6 +72,8 @@ local spSetUnitPosition = Spring.SetUnitPosition
 local spSetUnitRadiusAndHeight = Spring.SetUnitRadiusAndHeight
 local spTestBuildOrder = Spring.TestBuildOrder
 local spClosestBuildPos = Spring.ClosestBuildPos
+local spGetUnitSensorRadius = Spring.GetUnitSensorRadius
+local spCallAsTeam = CallAsTeam
 local spGetUnitIsStunned = Spring.GetUnitIsStunned
 local spFindUnitCmdDesc = Spring.FindUnitCmdDesc
 local spGetUnitCmdDescs = Spring.GetUnitCmdDescs ---@type fun(unitID: integer, first: integer?, last: integer?): table[]
@@ -84,6 +87,10 @@ local UNLOAD_RADIUS = tractorbeamDefs.UNLOAD_RADIUS or 32 -- elmos XZ; transport
 local CMD_AREA_LOAD = GameCMD.TRANSPORT_AREA_LOAD
 local CMD_LOAD_UNIT = GameCMD.TRANSPORT_LOAD_UNIT
 local CMD_LOAD_WAIT = GameCMD.TRANSPORT_LOAD_WAIT
+local CMD_UNLOAD_UNIT = GameCMD.CUSTOM_UNLOAD_UNIT
+local CMD_UNLOAD_ALL = GameCMD.CUSTOM_UNLOAD_ALL
+local UNLOAD_POSITION_CHECK_INTERVAL = 30
+local MAX_UNLOAD_SEARCH_RADIUS = 512
 local CACHED_CYLINDER_UNITS_LIFESPAN = 1 -- frames
 local CACHED_CYLINDER_UNITS_ROUNDING = 16 -- rounds position and radius to nearest multiple of this to reduce cache misses
 -- enemies: 1 never, 2 stunned only, 3 also unstunned ones barely moving under the transport for
@@ -128,6 +135,9 @@ local boardingOrder = {} -- passengerID → transporterID its player sent it to 
 
 ---@type table<UnitID, table<UnitID, true>>
 local droppedBy = {} -- transporterID → passengers it set down in its current run of unloads
+local unloadCoroutines = {}
+local replacingUnload = {}
+local maxStructureFootprint = 0
 
 -- customparams loadradius and unloadradius, per transporterDefID
 local ownLoadRadius = {} ---@type table<integer, number?>
@@ -139,6 +149,13 @@ for udefID, def in ipairs(UnitDefs) do
 		isAirTransport[udefID] = true
 		ownLoadRadius[udefID] = tonumber(def.customParams.loadradius)
 		ownUnloadRadius[udefID] = tonumber(def.customParams.unloadradius)
+	end
+	if
+		(def.isBuilding or def.isFactory)
+		and not def.customParams.not_counted
+		and def.name:sub(1, 10) ~= "unloadsize"
+	then
+		maxStructureFootprint = math.max(maxStructureFootprint, def.xsize, def.zsize)
 	end
 end
 
@@ -188,6 +205,79 @@ end
 local function isUnderwater(passengerID, y)
 	local height = spGetUnitHeight(passengerID)
 	return not height or y + height < 0
+end
+
+local isImmobileDef = {}
+for defID, ud in pairs(UnitDefs) do
+	isImmobileDef[defID] = ud.speed == 0 or nil
+end
+
+local function buildingUnloadDefID(passengerID)
+	local passengerDefID = passengerID and spValidUnitID(passengerID) and spGetUnitDefID(passengerID)
+	return passengerDefID and isImmobileDef[passengerDefID] and passengerDefID or nil
+end
+
+local function GetUnloadSearchRadius(unitID)
+	local losRadius = spGetUnitSensorRadius(unitID, "los")
+	if not losRadius then
+		spEcho("Error: unable to determine LOS radius for transporter " .. unitID)
+		return nil
+	end
+	local radius = math.min(MAX_UNLOAD_SEARCH_RADIUS, losRadius - maxStructureFootprint * Game.squareSize)
+	if radius < Game.buildSquareSize then
+		spEcho("Error: insufficient LOS for unload position search for transporter " .. unitID)
+		return nil
+	end
+	return radius
+end
+
+local function FindUnloadCommandPosition(unitID, unitTeam, padType, x, y, z, facing)
+	local radius = GetUnloadSearchRadius(unitID)
+	if not radius or not padType then
+		return nil
+	end
+	local padDef = UnitDefs[padType]
+	local minDistance = -math.ceil(math.max(padDef.xsize, padDef.zsize) / 2) - 2
+	local newX, newY, newZ =
+		spCallAsTeam(unitTeam, spClosestBuildPos, unitTeam, padType, x, y, z, radius, minDistance, facing)
+	if not newX or newX < 0 then
+		spEcho("Error: no valid unload position found near target point for transporter " .. unitID)
+		return nil
+	end
+	return newX, newY, newZ
+end
+
+local function ApplyUnloadChange(unitID, tag, x, y, z)
+	local cmdID, options, currentTag = spGetUnitCurrentCommand(unitID)
+	if (cmdID ~= CMD_UNLOAD_UNIT and cmdID ~= CMD_UNLOAD_ALL) or currentTag ~= tag then
+		return false
+	end
+	if not x then
+		spGiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
+		return true
+	end
+	local queue = spGetUnitCommands(unitID, 2)
+	local params = queue[1].params
+	local previousNextTag = queue[2] and queue[2].tag
+	local insert = { 1, cmdID, options, x, y, z }
+	local originalIndex = cmdID == CMD_UNLOAD_UNIT and 6 or 4
+	if cmdID == CMD_UNLOAD_UNIT then
+		insert[#insert + 1] = params[4]
+		insert[#insert + 1] = params[5] or 0
+	end
+	for i = 0, 2 do
+		insert[#insert + 1] = params[originalIndex + i] or params[1 + i]
+	end
+	replacingUnload[unitID] = true
+	spGiveOrderToUnit(unitID, CMD.INSERT, insert, CMD.OPT_ALT)
+	replacingUnload[unitID] = nil
+	queue = spGetUnitCommands(unitID, 2)
+	if queue[1] and queue[1].tag == tag and queue[2] and queue[2].tag ~= previousNextTag and queue[2].id == cmdID then
+		spGiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
+		return true
+	end
+	spEcho("Error: unable to insert replacement unload command for transporter " .. unitID)
+	return false
 end
 
 -- a state toggle is not an order: it leaves a unit on its way
@@ -1167,6 +1257,8 @@ function gadget:Initialize()
 	end
 	spSetCustomCommandDrawData(CMD_AREA_LOAD, CMD.LOAD_UNITS, { 0.6, 0.6, 1, 0.5 }, true)
 	spSetCustomCommandDrawData(CMD_LOAD_UNIT, CMD.LOAD_UNITS, { 0.6, 0.6, 1, 0.5 }, true)
+	spSetCustomCommandDrawData(CMD_UNLOAD_UNIT, CMD.UNLOAD_UNITS, { 0.6, 0.6, 1, 0.5 }, true)
+	spSetCustomCommandDrawData(CMD_UNLOAD_ALL, CMD.UNLOAD_UNITS, { 0.6, 0.6, 1, 0.5 }, true)
 	gadgetHandler:RegisterAllowCommand(CMD.LOAD_UNITS)
 	gadgetHandler:RegisterAllowCommand(CMD.LOAD_ONTO)
 	gadgetHandler:RegisterAllowCommand(CMD.UNLOAD_UNIT)
@@ -1216,7 +1308,13 @@ function gadget:UnitCmdDone(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 		if not (cmds[1] and (cmds[1].id == CMD_AREA_LOAD or cmds[1].id == CMD.LOAD_UNITS)) then
 			releaseAllClaims(unitID)
 		end
-		if droppedBy[unitID] and not (cmds[1] and cmds[1].id == CMD.UNLOAD_UNIT) then
+		if
+			droppedBy[unitID]
+			and not (
+				cmds[1]
+				and (cmds[1].id == CMD.UNLOAD_UNIT or cmds[1].id == CMD_UNLOAD_UNIT or cmds[1].id == CMD_UNLOAD_ALL)
+			)
+		then
 			droppedBy[unitID] = nil
 		end
 	end
@@ -1229,6 +1327,7 @@ function gadget:UnitGiven(unitID, unitDefID, oldTeam, newTeam)
 	releaseAllClaims(unitID)
 	boardingOrder[unitID] = nil
 	droppedBy[unitID] = nil
+	unloadCoroutines[unitID] = nil
 	clearBoarding(unitID)
 end
 
@@ -1239,6 +1338,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	releaseAllClaims(unitID)
 	boardingOrder[unitID] = nil
 	droppedBy[unitID] = nil
+	unloadCoroutines[unitID] = nil
 	clearBoarding(unitID)
 	local transporterID = spGetUnitTransporter(unitID)
 	if not transporterID then
@@ -1260,6 +1360,25 @@ end
 ---@param transporterID UnitID
 local function tryNextUnload(transporterID)
 	local Q = spGetUnitCommands(transporterID, 1)
+	local command = Q and Q[1]
+	if command and (command.id == CMD_UNLOAD_UNIT or command.id == CMD_UNLOAD_ALL) then
+		local used, remove = gadget:CommandFallback(
+			transporterID,
+			spGetUnitDefID(transporterID),
+			spGetUnitTeam(transporterID),
+			command.id,
+			command.params,
+			command.options,
+			command.tag
+		)
+		if used and remove then
+			local _, _, tag = spGetUnitCurrentCommand(transporterID)
+			if tag == command.tag then
+				spUnitFinishCommand(transporterID)
+			end
+		end
+		return
+	end
 	local params = Q and Q[1] and Q[1].id == CMD.UNLOAD_UNIT and Q[1].params
 	local passengerID = params and params[4] ---@as UnitID?
 	local dropped = droppedBy[transporterID]
@@ -1280,6 +1399,18 @@ local function tryNextUnload(transporterID)
 end
 
 function gadget:GameFrame(frame)
+	for unitID, state in pairs(unloadCoroutines) do
+		local cmdID, _, tag = spGetUnitCurrentCommand(unitID)
+		if cmdID ~= state.cmdID or tag ~= state.tag then
+			unloadCoroutines[unitID] = nil
+		elseif not state.finished then
+			local ok, err = coroutine.resume(state.co)
+			if not ok then
+				spEcho("Error in unload coroutine for transporter " .. unitID .. ": " .. err)
+				state.finished = true
+			end
+		end
+	end
 	for transporterID in pairs(droppedBy) do
 		tryNextUnload(transporterID)
 	end
@@ -1336,73 +1467,206 @@ function gadget:GameFrame(frame)
 	successiveLoadCoroutinesCount = successiveLoadCoroutinesCount - offset
 end
 
--- CMD_AREA_LOAD and CMD_LOAD_UNIT: one pass here, then a coroutine claims and loads until the command
--- leaves the queue; an area load is finished by a later fallback once nothing is left to claim
----@return boolean used
----@return boolean remove
-function gadget:CommandFallback(
-	transporterID,
-	transporterDefID,
-	transporterTeamID,
-	cmdID,
-	cmdParams,
-	cmdOptions,
-	cmdTag
-)
-	if cmdID == CMD_LOAD_WAIT then -- wait until the load anim is finished
-		local canUnload = spGetUnitRulesParam(transporterID, "canUnload") == 1
-		if canUnload then
-			return true, true
-		else
-			return true, false
-		end
+local function FindFinalUnloadPosition(unitTeam, padType, x, y, z, facing)
+	local radius = Game.buildSquareSize * 4
+	local newX, newY, newZ = spClosestBuildPos(unitTeam, padType, x, y, z, radius, 0, facing)
+	if
+		not newX
+		or newX < 0
+		or distance2d(x, z, newX, newZ) > radius
+		or spTestBuildOrder(padType, newX, newY, newZ, facing) == 0
+	then
+		return nil
 	end
+	return newX, newY, newZ
+end
 
-	if cmdID == CMD_LOAD_UNIT then
-		-- first pass before coroutine for an early escape
-		ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, transporterTeamID)
-		if not transporterCoroutines[transporterID] or transporterCoroutines[transporterID].type ~= "successive" then
-			local co = coroutine.create(function()
-				while true do
-					coroutine.yield()
-					local posX, posY, posZ = spGetUnitPosition(transporterID)
-					local passengerPosX, passengerPosY, passengerPosZ = spGetUnitPosition(cmdParams[1] --[[@as UnitID]])
-					---@cast posX -?
-					---@cast passengerPosX -?
-					local disttoArea = distance2d(posX, posZ, passengerPosX, passengerPosZ)
-					while (disttoArea > 1024) and (spGetGameFrame() % 15 ~= transporterID % 15) do -- throttle
-						coroutine.yield()
-						---@diagnostic disable-next-line: assign-type-mismatch
-						posX, posY, posZ = spGetUnitPosition(transporterID)
-						---@diagnostic disable-next-line: assign-type-mismatch
-						passengerPosX, passengerPosY, passengerPosZ = spGetUnitPosition(cmdParams[1] --[[@as UnitID]])
-						---@cast posX -?
-						---@cast passengerPosX -?
-						disttoArea = distance2d(posX, posZ, passengerPosX, passengerPosZ)
-					end
-					local Q = spGetUnitCommands(transporterID, 1)
-					local cmd = Q and Q[1]
-					if not (cmd and cmd.id == CMD_LOAD_UNIT) then
-						RemoveSuccessiveCoroutine(transporterID)
-						releaseAllClaims(transporterID)
-						clearBoarding(transporterID)
-						break
-					end
-					ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, transporterTeamID)
-				end
-			end)
-			if transporterCoroutines[transporterID] then
-				RemoveAreaLoadCoroutine(transporterID)
-			end
-			successiveLoadCoroutinesCount = successiveLoadCoroutinesCount + 1
-			successiveLoadCoroutines[successiveLoadCoroutinesCount] = { co = co, transporterID = transporterID }
-			transporterCoroutines[transporterID] = { type = "successive", index = successiveLoadCoroutinesCount }
-		end
+local function UnloadFallback(transporterID, transporterDefID, transporterTeamID, cmdID, cmdParams, cmdTag)
+	if replacingUnload[transporterID] then
 		return true, false
 	end
-	if cmdID ~= CMD_AREA_LOAD then
-		return false, false
+	if
+		not customTransportUnload[transporterDefID]
+		or not cmdParams[1]
+		or not cmdParams[2]
+		or not cmdParams[3]
+		or (cmdID == CMD_UNLOAD_UNIT and (not cmdParams[4] or (#cmdParams ~= 4 and #cmdParams ~= 5 and #cmdParams ~= 8)))
+		or (cmdID == CMD_UNLOAD_ALL and #cmdParams ~= 3 and #cmdParams ~= 6)
+	then
+		spEcho("Error: invalid custom unload command for transporter " .. transporterID)
+		return true, true
 	end
+	local state = unloadCoroutines[transporterID]
+	if not state or state.tag ~= cmdTag then
+		state = { tag = cmdTag, cmdID = cmdID, finished = false }
+		unloadCoroutines[transporterID] = state
+		local x, y, z = cmdParams[1], cmdParams[2], cmdParams[3]
+		local passengerID = cmdID == CMD_UNLOAD_UNIT and cmdParams[4] or nil
+		local facing = passengerID and (cmdParams[5] or 0) or 0
+		local originalIndex = passengerID and 6 or 4
+		local originalX = cmdParams[originalIndex] or x
+		local originalY = cmdParams[originalIndex + 1] or y
+		local originalZ = cmdParams[originalIndex + 2] or z
+		state.co = coroutine.create(function()
+			while true do
+				coroutine.yield()
+				local currentID, _, currentTag = spGetUnitCurrentCommand(transporterID)
+				if currentID ~= cmdID or currentTag ~= cmdTag then
+					return
+				end
+				local passengers = spGetUnitIsTransporting(transporterID)
+				local canUnload = spGetUnitRulesParam(transporterID, "canUnload") ~= 0
+				if #passengers == 0 then
+					if canUnload then
+						state.finished = true
+						return
+					end
+				elseif passengerID and spGetUnitTransporter(passengerID) ~= transporterID then
+					if canUnload then
+						state.finished = true
+						return
+					end
+				else
+					local buildingDefID = buildingUnloadDefID(passengerID)
+					local padType = buildingDefID or GetUnloadPadType(transporterID, passengerID)
+					if not padType then
+						spEcho("Error: no unload pad for transporter " .. transporterID)
+						state.finished = true
+						return
+					end
+					local tx, ty, tz = spGetUnitPosition(transporterID)
+					local readyToUnload = canUnload
+						and inUnloadRange(tx, ty, tz, x, y, z, unloadRadiusOf(transporterDefID))
+					if
+						(
+							readyToUnload
+							or spGetGameFrame() % UNLOAD_POSITION_CHECK_INTERVAL
+								== transporterID % UNLOAD_POSITION_CHECK_INTERVAL
+						)
+						and spCallAsTeam(transporterTeamID, spTestBuildOrder, padType, x, y, z, facing) == 0
+					then
+						local newX, newY, newZ = FindUnloadCommandPosition(
+							transporterID,
+							transporterTeamID,
+							padType,
+							originalX,
+							originalY,
+							originalZ,
+							facing
+						)
+						if ApplyUnloadChange(transporterID, cmdTag, newX, newY, newZ) then
+							return
+						end
+					else
+						spSetUnitMoveGoal(transporterID, x, y, z)
+						if readyToUnload then
+							local dropX, dropY, dropZ
+							if buildingDefID then
+								if spTestBuildOrder(padType, x, y, z, facing) ~= 0 then
+									dropX, dropY, dropZ = x, y, z
+								end
+							else
+								dropX, dropY, dropZ =
+									FindFinalUnloadPosition(transporterTeamID, padType, x, y, z, facing)
+							end
+							if not dropX then
+								spEcho("Error: no valid final unload position for transporter " .. transporterID)
+								state.finished = true
+								return
+							end
+							if spTestBuildOrder(padType, dropX, dropY, dropZ, facing) == 1 then
+								BuggerOff(dropX, dropY, dropZ, padType, transporterID)
+							end
+							local targets = GetUnloadTargets(
+								transporterID,
+								passengerID,
+								dropX,
+								dropY,
+								dropZ,
+								cmdID == CMD_UNLOAD_ALL
+							)
+							local dropped = droppedBy[transporterID] or {}
+							droppedBy[transporterID] = dropped
+							for i = 1, #targets do
+								local targetID = targets[i]
+								if not dropped[targetID] and not isUnderwater(targetID, dropY) then
+									dropped[targetID] = true
+									customTransportUnload[transporterDefID](
+										transporterID,
+										"PerformUnload",
+										targetID,
+										dropX,
+										dropY,
+										dropZ,
+										buildingDefID ~= nil,
+										buildingDefID and facing
+									)
+								end
+							end
+							state.finished = true
+							spUnitFinishCommand(transporterID)
+							return
+						end
+					end
+				end
+			end
+		end)
+	end
+	return true, state.finished
+end
+
+local function UnloadUnitFallback(transporterID, transporterDefID, transporterTeamID, cmdParams, cmdTag)
+	return UnloadFallback(transporterID, transporterDefID, transporterTeamID, CMD_UNLOAD_UNIT, cmdParams, cmdTag)
+end
+
+local function UnloadAllFallback(transporterID, transporterDefID, transporterTeamID, cmdParams, cmdTag)
+	return UnloadFallback(transporterID, transporterDefID, transporterTeamID, CMD_UNLOAD_ALL, cmdParams, cmdTag)
+end
+
+local function LoadUnitFallback(transporterID, transporterDefID, transporterTeamID, cmdParams)
+	-- first pass before coroutine for an early escape
+	ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, transporterTeamID)
+	if not transporterCoroutines[transporterID] or transporterCoroutines[transporterID].type ~= "successive" then
+		local co = coroutine.create(function()
+			while true do
+				coroutine.yield()
+				local posX, posY, posZ = spGetUnitPosition(transporterID)
+				local passengerPosX, passengerPosY, passengerPosZ = spGetUnitPosition(cmdParams[1] --[[@as UnitID]])
+				---@cast posX -?
+				---@cast passengerPosX -?
+				local disttoArea = distance2d(posX, posZ, passengerPosX, passengerPosZ)
+				while (disttoArea > 1024) and (spGetGameFrame() % 15 ~= transporterID % 15) do -- throttle
+					coroutine.yield()
+					---@diagnostic disable-next-line: assign-type-mismatch
+					posX, posY, posZ = spGetUnitPosition(transporterID)
+					---@diagnostic disable-next-line: assign-type-mismatch
+					passengerPosX, passengerPosY, passengerPosZ = spGetUnitPosition(cmdParams[1] --[[@as UnitID]])
+					---@cast posX -?
+					---@cast passengerPosX -?
+					disttoArea = distance2d(posX, posZ, passengerPosX, passengerPosZ)
+				end
+				local Q = spGetUnitCommands(transporterID, 1)
+				local cmd = Q and Q[1]
+				if not (cmd and cmd.id == CMD_LOAD_UNIT) then
+					RemoveSuccessiveCoroutine(transporterID)
+					releaseAllClaims(transporterID)
+					clearBoarding(transporterID)
+					break
+				end
+				ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, transporterTeamID)
+			end
+		end)
+		if transporterCoroutines[transporterID] then
+			RemoveAreaLoadCoroutine(transporterID)
+		end
+		successiveLoadCoroutinesCount = successiveLoadCoroutinesCount + 1
+		successiveLoadCoroutines[successiveLoadCoroutinesCount] = { co = co, transporterID = transporterID }
+		transporterCoroutines[transporterID] = { type = "successive", index = successiveLoadCoroutinesCount }
+	end
+	return true, false
+end
+
+local function AreaLoadFallback(transporterID, transporterDefID, transporterTeamID, cmdParams)
 	-- first pass before coroutine for an early escape
 	local finished = ExecuteAreaLoad(
 		transporterID,
@@ -1462,6 +1726,29 @@ function gadget:CommandFallback(
 	return true, true
 end
 
+function gadget:CommandFallback(
+	transporterID,
+	transporterDefID,
+	transporterTeamID,
+	cmdID,
+	cmdParams,
+	cmdOptions,
+	cmdTag
+)
+	if cmdID == CMD_UNLOAD_UNIT then
+		return UnloadUnitFallback(transporterID, transporterDefID, transporterTeamID, cmdParams, cmdTag)
+	elseif cmdID == CMD_UNLOAD_ALL then
+		return UnloadAllFallback(transporterID, transporterDefID, transporterTeamID, cmdParams, cmdTag)
+	elseif cmdID == CMD_LOAD_UNIT then
+		return LoadUnitFallback(transporterID, transporterDefID, transporterTeamID, cmdParams)
+	elseif cmdID == CMD_AREA_LOAD then
+		return AreaLoadFallback(transporterID, transporterDefID, transporterTeamID, cmdParams)
+	elseif cmdID == CMD_LOAD_WAIT then
+		return true, spGetUnitRulesParam(transporterID, "canUnload") == 1
+	end
+	return false, false
+end
+
 -- still required for the default load command
 function gadget:AllowUnitTransport(
 	transporterID,
@@ -1489,16 +1776,6 @@ function gadget:AllowUnitTransport(
 			passengerTeamID
 		)
 		and CanPassengerFitInTransporter(transporterID, passengerID, 0)
-end
-
--- a named unload of a building is placed like a build order: its own footprint, exactly on the spot
-local isImmobileDef = {}
-for defID, ud in pairs(UnitDefs) do
-	isImmobileDef[defID] = ud.speed == 0 or nil
-end
-local function buildingUnloadDefID(passengerID)
-	local passengerDefID = passengerID and spValidUnitID(passengerID) and spGetUnitDefID(passengerID)
-	return passengerDefID and isImmobileDef[passengerDefID] and passengerDefID or nil
 end
 
 -- called every frame once the transport is within its loadingRadius of the drop, like a CommandFallback
@@ -1621,6 +1898,41 @@ function gadget:AllowCommand(
 	-- the rest is for air transports only
 	if not isAirTransport[unitDefID] then
 		return true
+	end
+
+	if customTransportUnload[unitDefID] and (cmdID == CMD.UNLOAD_UNIT or cmdID == CMD.UNLOAD_UNITS) then
+		local x, y, z = cmdParams[1], cmdParams[2], cmdParams[3]
+		if not x or not y or not z then
+			spEcho("Error: invalid unload position for transporter " .. unitID)
+			return false
+		end
+		local passengerID = cmdID == CMD.UNLOAD_UNIT and cmdParams[4] or nil
+		if passengerID and not spValidUnitID(passengerID) then
+			passengerID = nil
+		end
+		local buildingDefID = buildingUnloadDefID(passengerID)
+		local facing = buildingDefID and (cmdParams[5] or 0) or 0
+		local padType = buildingDefID or GetUnloadPadType(unitID, passengerID, cmdOptions.shift)
+		if not padType then
+			spEcho("Error: no unload pad for transporter " .. unitID)
+			return false
+		end
+		if buildingDefID and spCallAsTeam(unitTeam, spTestBuildOrder, padType, x, y, z, facing) == 0 then
+			return false
+		end
+		local newX, newY, newZ = FindUnloadCommandPosition(unitID, unitTeam, padType, x, y, z, facing)
+		if not newX then
+			return false
+		end
+		local params = { newX, newY, newZ }
+		if passengerID then
+			params[4] = passengerID
+			if buildingDefID then
+				params[5] = facing
+			end
+		end
+		reissueOrder(unitID, passengerID and CMD_UNLOAD_UNIT or CMD_UNLOAD_ALL, params, cmdOptions, cmdTag, fromInsert)
+		return false
 	end
 
 	-- LOAD_UNITS => reissue an area command or a successive load command depending on the number of params

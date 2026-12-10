@@ -24,6 +24,12 @@ local TransportUI = VFS.Include("luaui/Include/transport_ui.lua")
 
 local CMD_UNLOAD_UNIT = CMD.UNLOAD_UNIT
 local UNLOAD_COMMANDS = { [CMD.UNLOAD_UNIT] = true, [CMD.UNLOAD_UNITS] = true }
+local QUEUED_UNLOAD_COMMANDS = {
+	[CMD.UNLOAD_UNIT] = true,
+	[CMD.UNLOAD_UNITS] = true,
+	[GameCMD.CUSTOM_UNLOAD_UNIT] = true,
+	[GameCMD.CUSTOM_UNLOAD_ALL] = true,
+}
 local LOAD_COMMANDS = {
 	[GameCMD.TRANSPORT_AREA_LOAD] = true,
 	[GameCMD.TRANSPORT_LOAD_UNIT] = true,
@@ -32,7 +38,6 @@ local LOAD_COMMANDS = {
 
 local SEARCH_RADIUS = 512 -- same radius the gadget snaps with
 local BUILD_SQUARE = Game.squareSize * 2
-local FACTORY_YARD_MARGIN = Game.squareSize * 2 -- ClosestBuildPos keeps 2 squares off factories with an open yard
 local SEARCH_BUDGET = 6000 -- TestBuildOrder calls per plan, all transports together
 local LINE_BUDGET = SEARCH_BUDGET / 4 -- per transport of a drawn line, which plans many at once
 local REPLAN_FRAMES = 15 -- cargo and queues change without a cursor move
@@ -55,7 +60,7 @@ local spGetUnitCommands = Spring.GetUnitCommands
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitHeading = Spring.GetUnitHeading
-local spGetUnitsInRectangle = Spring.GetUnitsInRectangle
+local spGetUnitSensorRadius = Spring.GetUnitSensorRadius
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 local spGetUnitRadius = Spring.GetUnitRadius
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
@@ -86,22 +91,22 @@ local mapSizeX, mapSizeZ = Game.mapSizeX, Game.mapSizeZ
 
 local TransportAPI ---@type table
 
-local isFactory = {} ---@type table<integer, true>
 local isImmobile = {} ---@type table<integer, boolean> these land on the build grid, facing a cardinal direction
 local defHalfX, defHalfZ = {}, {} ---@type table<integer, number>, table<integer, number>
 local defRadius = {} ---@type table<integer, number>
-local maxFactoryHalf, maxRadius = 0, 0 ---@type number, number
+local maxRadius = 0 ---@type number
+local maxStructureFootprint = 0
 for unitDefID, ud in pairs(UnitDefs) do
 	isImmobile[unitDefID] = ud.speed == 0
 	defRadius[unitDefID] = ud.radius
 	maxRadius = mathMax(maxRadius, ud.radius)
 	defHalfX[unitDefID] = ud.xsize * Game.squareSize * 0.5
 	defHalfZ[unitDefID] = ud.zsize * Game.squareSize * 0.5
-	if ud.isFactory then
-		isFactory[unitDefID] = true
-		maxFactoryHalf = mathMax(maxFactoryHalf, defHalfX[unitDefID], defHalfZ[unitDefID])
+	if (ud.isBuilding or ud.isFactory) and not ud.customParams.not_counted and ud.name:sub(1, 10) ~= "unloadsize" then
+		maxStructureFootprint = mathMax(maxStructureFootprint, ud.xsize, ud.zsize)
 	end
 end
+maxStructureFootprint = maxStructureFootprint * Game.squareSize
 
 -- build squares around the target, nearest first
 local searchOffsets = {} ---@type { dx: number, dz: number, dist2: number }[]
@@ -147,6 +152,7 @@ end
 ---@field facing integer? build facing of a building
 ---@field hx number? room kept clear around it, when smaller than the pad
 ---@field hz number?
+---@field spots UnloadSpot[]?
 
 ---@class UnloadPad : QueuedPad
 ---@field transportID integer
@@ -302,23 +308,7 @@ local function queuedRects()
 	return rects
 end
 
-local function nearFactory(x, z, hx, hz)
-	local reach = FACTORY_YARD_MARGIN + maxFactoryHalf
-	local units = spGetUnitsInRectangle(x - hx - reach, z - hz - reach, x + hx + reach, z + hz + reach)
-	for i = 1, #units do
-		local defID = spGetUnitDefID(units[i]) -- nil for radar dots: unknown, not counted
-		if defID and isFactory[defID] then
-			local ux, _, uz = spGetUnitPosition(units[i])
-			local yardX, yardZ = defHalfX[defID] + FACTORY_YARD_MARGIN, defHalfZ[defID] + FACTORY_YARD_MARGIN
-			if ux and mathAbs(x - ux) < hx + yardX and mathAbs(z - uz) < hz + yardZ then
-				return true
-			end
-		end
-	end
-	return false
-end
-
--- a spot the gadget keeps as it is: free or only units in the way, no feature, off factory yards.
+-- a spot the gadget keeps as it is: free or only units in the way, with no feature.
 -- Cached for a few frames: hovering re-tests the same squares many times.
 local function spotFree(defID, x, y, z, facing)
 	local frame = spGetGameFrame()
@@ -340,8 +330,7 @@ local function spotFree(defID, x, y, z, facing)
 	local free = byZ[cellZ]
 	if free == nil then
 		local status, featureID = spTestBuildOrder(defID, x, y, z, facing)
-		local hx, hz = footprintHalf(defID, facing)
-		free = (status == FREE or status == MOBILE) and not featureID and not nearFactory(x, z, hx, hz)
+		free = (status == FREE or status == MOBILE) and not featureID
 		byZ[cellZ] = free
 	end
 	return free
@@ -352,11 +341,16 @@ end
 ---@param keepX number? room to keep clear of the reserved spots, the pad's own size when nil
 ---@param keepZ number?
 ---@return number? x, number? y, number? z, number budget
-local function findPadSpot(padDefID, cx, cz, reserved, budget, ignore, keepX, keepZ)
+local function findPadSpot(padDefID, cx, cz, reserved, budget, ignore, keepX, keepZ, transportID)
 	local hx, hz = defHalfX[padDefID], defHalfZ[padDefID]
+	local los = spGetUnitSensorRadius(transportID, "los")
+	local radius = los and mathMin(SEARCH_RADIUS, los - maxStructureFootprint)
+	if not radius or radius < BUILD_SQUARE then
+		return nil, nil, nil, budget
+	end
 	keepX, keepZ = keepX or hx, keepZ or hz
 	for i = 1, #searchOffsets do
-		if budget <= 0 then
+		if budget <= 0 or searchOffsets[i].dist2 * BUILD_SQUARE * BUILD_SQUARE > radius * radius then
 			break
 		end
 		local wx, wz = cx + searchOffsets[i].dx, cz + searchOffsets[i].dz
@@ -382,6 +376,8 @@ local function rememberIssued(pad)
 	queuedPads[#queuedPads + 1] = queued
 end
 
+local landingSpots
+
 ---@return QueuedPad[]
 local function collectQueuedPads(transports)
 	local pads = {}
@@ -390,16 +386,38 @@ local function collectQueuedPads(transports)
 		local queue = spGetUnitCommands(unitID, -1) or {}
 		for j = 1, #queue do
 			local params = queue[j].params
-			if queue[j].id == CMD_UNLOAD_UNIT and params then
+			local commandID = queue[j].id
+			if QUEUED_UNLOAD_COMMANDS[commandID] and params and params[1] and params[2] and params[3] then
 				-- a queued building takes its own footprint, everything else the unload pad
-				local passengerID = params[4] --[[@as integer?]]
+				local passengerID = (commandID == CMD_UNLOAD_UNIT or commandID == GameCMD.CUSTOM_UNLOAD_UNIT)
+						and params[4]
+					or nil
 				local buildingDefID = passengerID and spGetUnitDefID(passengerID)
 				local isBuilding = buildingDefID and isImmobile[buildingDefID]
+				local cargo = passengerID and { passengerID } or spGetUnitIsTransporting(unitID) or {}
 				local padDefID = isBuilding and buildingDefID
-					or TransportAPI.GetUnloadPadType(unitID, passengerID, true)
+					or (TransportAPI.IsTractorTransport(unitID) and TransportAPI.GetUnloadPadType(
+						unitID,
+						passengerID,
+						true
+					))
+					or (cargo[1] and spGetUnitDefID(cargo[1]))
 				if padDefID then
 					local facing = isBuilding and params[5] or nil
 					local pad = { padDefID = padDefID, x = params[1], y = params[2], z = params[3], facing = facing }
+					if isBuilding then
+						pad.spots = {
+							{
+								defID = buildingDefID,
+								x = params[1],
+								y = params[2],
+								z = params[3],
+								rot = -(facing or 0) * HALF_PI,
+							},
+						}
+					else
+						pad.spots = landingSpots(unitID, cargo, params[1], params[3])
+					end
 					if buildingDefID and not isBuilding then
 						pad.hx, pad.hz = passengerHalf(buildingDefID)
 					end
@@ -499,7 +517,7 @@ end
 -- the transport arrives with (facing the pad from where it is now)
 ---@param from UnloadPad? the transport's drop before this one, where it comes from
 ---@return UnloadSpot[] spots, number arrive
-local function landingSpots(transportID, passengers, padX, padZ, from)
+landingSpots = function(transportID, passengers, padX, padZ, from)
 	local layout, heading, tx, tz = cargoLayout(transportID, passengers)
 	local spots = {}
 	if not layout then
@@ -668,7 +686,7 @@ local function addNamedPad(p, transportID, passengerID, x, z, reserved, budget)
 	end
 	local px, py, pz
 	local own = ownUnits(transportID)
-	px, py, pz, budget = findPadSpot(padDefID, x, z, reserved, budget, own, hx, hz)
+	px, py, pz, budget = findPadSpot(padDefID, x, z, reserved, budget, own, hx, hz, transportID)
 	if not (px and py and pz) then
 		p.failed[#p.failed + 1] = { unitID = transportID, padDefID = padDefID, passengerID = passengerID, x = x, z = z }
 		return budget
@@ -706,7 +724,7 @@ end
 -- a transport's whole cargo on the free pad nearest x, z
 ---@param p UnloadPlan
 local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget)
-	local px, py, pz, left = findPadSpot(padDefID, x, z, reserved, budget)
+	local px, py, pz, left = findPadSpot(padDefID, x, z, reserved, budget, nil, nil, nil, transportID)
 	if px and py and pz then
 		---@type UnloadPad
 		local pad = {
@@ -875,6 +893,35 @@ local function syncGhosts()
 			end
 		end
 	end
+	for i = 1, #queuedPads do
+		local spots = queuedPads[i].spots or {}
+		for j = 1, #spots do
+			local spot = spots[j]
+			count = count + 1
+			local ghost = ghosts[count]
+			if ghost and ghost.defID ~= spot.defID then
+				if ghost.id then
+					WG.StopDrawUnitShapeGL4(ghost.id)
+				end
+				ghost = nil
+			end
+			if not ghost or ghost.x ~= spot.x or ghost.z ~= spot.z or ghost.rot ~= spot.rot then
+				local id = WG.DrawUnitShapeGL4(
+					spot.defID,
+					spot.x,
+					spot.y,
+					spot.z,
+					spot.rot,
+					GHOST_ALPHA,
+					myTeam,
+					0,
+					0,
+					ghost and ghost.id
+				)
+				ghosts[count] = { id = id, defID = spot.defID, x = spot.x, z = spot.z, rot = spot.rot }
+			end
+		end
+	end
 	trimGhosts(count)
 end
 
@@ -946,7 +993,10 @@ local function dropHere(transportID, passengerID)
 	end
 	local queue = spGetUnitCommands(transportID, -1) or {}
 	for i = 1, #queue do
-		if queue[i].id == CMD_UNLOAD_UNIT and queue[i].params[4] == passengerID then
+		if
+			(queue[i].id == CMD_UNLOAD_UNIT or queue[i].id == GameCMD.CUSTOM_UNLOAD_UNIT)
+			and queue[i].params[4] == passengerID
+		then
 			return true -- already on its way down
 		end
 	end
@@ -959,7 +1009,7 @@ local function dropHere(transportID, passengerID)
 	end
 	-- in front of the transport's other orders, behind the unloads already there: quick clicks go down in order
 	local front = 0
-	while queue[front + 1] and queue[front + 1].id == CMD_UNLOAD_UNIT do
+	while queue[front + 1] and QUEUED_UNLOAD_COMMANDS[queue[front + 1].id] do
 		front = front + 1
 	end
 	local append = front > 0
@@ -1154,7 +1204,7 @@ end
 
 local function clearPreview()
 	plan = nil
-	trimGhosts(0)
+	syncGhosts()
 end
 
 function widget:Update()
@@ -1188,19 +1238,16 @@ function widget:Update()
 		drop = nil
 		plan = nil
 	end
-	if not mode then
-		if #queuedPads > 0 then
-			queuedPads = {}
-		end
-		clearPreview()
-		return
-	end
-
 	-- by draw frame: the preview keeps up while paused
 	local drawFrame = Spring.GetDrawFrame()
 	if drawFrame - lastQueueScan >= REPLAN_FRAMES then
 		lastQueueScan = drawFrame
-		queuedPads = collectQueuedPads(selectedTransports())
+		queuedPads = collectQueuedPads(spGetSelectedUnits())
+	end
+	if not mode then
+		plan = nil
+		syncGhosts()
+		return
 	end
 
 	if lineNodes then
@@ -1281,7 +1328,7 @@ function widget:UnitCommandNotify(unitID, cmdID, params, options)
 	if not padDefID then
 		return false
 	end
-	local x, y, z = findPadSpot(padDefID, params[1], params[3], lineReserve, LINE_BUDGET)
+	local x, y, z = findPadSpot(padDefID, params[1], params[3], lineReserve, LINE_BUDGET, nil, nil, nil, unitID)
 	if not (x and y and z) then
 		return false -- the gadget snaps the raw point
 	end
