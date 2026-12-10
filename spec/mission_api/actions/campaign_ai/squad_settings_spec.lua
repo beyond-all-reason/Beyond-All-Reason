@@ -7,7 +7,10 @@ local env = MissionSpecEnv.new()
 MissionApiBuilder.new():Install()
 
 local actions = MissionSpecEnv.include(env, "luarules/mission_api/actions/campaign_ai/squad_settings.lua")
-local setSquadRetreatThreshold, setSquadTarget, setSquadEscort = actions[1], actions[2], actions[3]
+local setSquadRetreatThreshold = actions[1]
+local setSquadGatherPoint = actions[2]
+local setSquadTarget = actions[3]
+local setSquadEscort = actions[4]
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
 local TEAM_ID = 3
@@ -51,6 +54,9 @@ describe("mission_api.actions.squad_settings", function()
 			SetSquadRetreat = function(...)
 				sent[#sent + 1] = { "retreat", ... }
 			end,
+			SetSquadGatherPoint = function(...)
+				sent[#sent + 1] = { "gather point", ... }
+			end,
 			SetSquadTarget = function(...)
 				sent[#sent + 1] = { "target", ... }
 			end,
@@ -92,6 +98,47 @@ describe("mission_api.actions.squad_settings", function()
 
 		it("sends nothing for a squad that is not live", function()
 			setSquadRetreatThreshold.actionFunction("raiders", 0.3)
+			assert.are.same({}, sent)
+		end)
+	end)
+
+	describe("SetSquadGatherPoint", function()
+		it("declares its type and parameters", function()
+			assert.are.same({
+				type = "SetSquadGatherPoint",
+				squadName = "SquadName!",
+				position = "Position",
+				gatherRange = "Quantity",
+				requiresOneOf = { "position", "gatherRange" },
+			}, summarizeSchema(setSquadGatherPoint))
+		end)
+
+		it("moves where a squad that is still gathering gathers", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadGatherPoint.actionFunction("raiders", { x = 4300, z = 1600 }, 600)
+			assert.are.same({ { "gather point", squadID, 4300, 1600, 600, false, TEAM_ID } }, sent)
+		end)
+
+		it("tells the AI when the squad has its units", function()
+			local squadID = assembledSquad("raiders")
+			setSquadGatherPoint.actionFunction("raiders", { x = 4300, z = 1600 }, 600)
+			assert.are.same({ { "gather point", squadID, 4300, 1600, 600, true, TEAM_ID } }, sent)
+		end)
+
+		it("keeps the gather range when only a position is given", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadGatherPoint.actionFunction("raiders", { x = 4300, z = 1600 })
+			assert.are.same({ { "gather point", squadID, 4300, 1600, nil, false, TEAM_ID } }, sent)
+		end)
+
+		it("keeps the position when only a gather range is given", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadGatherPoint.actionFunction("raiders", nil, 600)
+			assert.are.same({ { "gather point", squadID, nil, nil, 600, false, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing for a squad that is not live", function()
+			setSquadGatherPoint.actionFunction("raiders", { x = 4300, z = 1600 }, 600)
 			assert.are.same({}, sent)
 		end)
 	end)

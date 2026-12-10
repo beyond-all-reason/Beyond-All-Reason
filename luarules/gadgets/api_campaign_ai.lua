@@ -128,6 +128,24 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
+	local function setSquadGatherPoint(squadID, x, z, gatherRange, isAssembled, teamID)
+		local message = newMessage():cmdValue(topics.SQUAD_REQUEST_ID, squadID)
+
+		if x and z then
+			message:cmdDictArray(topics.SQUAD_REQUEST_PARAMS, squadParams.POSITION, { x, z })
+		end
+
+		if gatherRange then
+			message:cmdDictArray(topics.SQUAD_REQUEST_PARAMS, squadParams.GATHER_RANGE, { gatherRange })
+		end
+
+		if x and z and not isAssembled then
+			message:cmdValue(topics.SQUAD_ID, squadID):cmdDictArray(topics.SQUAD_PARAMS, squadParams.POSITION, { x, z })
+		end
+
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
 	local function setSquadTarget(squadID, unitID, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_ID, squadID)
@@ -221,6 +239,7 @@ if gadgetHandler:IsSyncedCode() then
 		DisbandSquad = disbandSquad,
 		SetSquadRegather = setSquadRegather,
 		SetSquadRetreat = setSquadRetreat,
+		SetSquadGatherPoint = setSquadGatherPoint,
 		SetSquadTarget = setSquadTarget,
 		SetSquadEscort = setSquadEscort,
 		SetSquadGroupRange = setSquadGroupRange,

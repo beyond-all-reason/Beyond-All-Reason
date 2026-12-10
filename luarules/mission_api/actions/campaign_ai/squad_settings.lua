@@ -17,6 +17,19 @@ local function setSquadRetreatThreshold(squadName, threshold)
 	end
 end
 
+local function setSquadGatherPoint(squadName, position, gatherRange)
+	local squadID, teamID, isAssembled = GG["MissionAPI"].Modules.Squads.Get(squadName)
+	if not squadID then
+		return
+	end
+
+	local x, z
+	if position then
+		x, z = position.x, position.z
+	end
+	GG["CampaignAI"].SetSquadGatherPoint(squadID, x, z, gatherRange, isAssembled, teamID)
+end
+
 local function setSquadTarget(squadName, unitName)
 	local unitID = getUnitID(unitName)
 	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
@@ -70,6 +83,16 @@ return {
 			{ name = "threshold", required = false, type = ParameterTypes.Fraction }, -- of a unit's health; 0 never retreats
 		},
 		actionFunction = setSquadRetreatThreshold,
+	},
+	{
+		type = "SetSquadGatherPoint",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "position", required = false, type = ParameterTypes.Position },
+			{ name = "gatherRange", required = false, type = ParameterTypes.Quantity }, -- elmos
+			requiresOneOf = { "position", "gatherRange" },
+		},
+		actionFunction = setSquadGatherPoint,
 	},
 	{
 		type = "SetSquadTarget",
