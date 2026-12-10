@@ -1031,6 +1031,8 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local targetHealthCaches = {}
+
 	local function updateLowestHealthTarget(unitID, unitData)
 		local targets, teamID, weapons = unitData.targets, unitData.teamID, unitData.weapons
 		local currentIndex = unitData.currentIndex
@@ -1046,11 +1048,17 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 
+		-- Visible health depends on the attacker's ally team.
+		local healthCache = ensureTable(targetHealthCaches, unitData.allyTeam)
 		local bestIndex, bestHealth
 		for index = 1, #targets do
 			local target = targets[index].target
 			if checkTarget(teamID, target) then
-				local health = CallAsTeam(teamID, spGetUnitHealth, target) or math.huge
+				local health = healthCache[target]
+				if health == nil then
+					health = CallAsTeam(teamID, spGetUnitHealth, target) or math.huge
+					healthCache[target] = health
+				end
 				if (not bestHealth or health < bestHealth) and testTarget(unitID, teamID, weapons, target) then
 					bestIndex, bestHealth = index, health
 				end
@@ -1148,6 +1156,9 @@ if gadgetHandler:IsSyncedCode() then
 	-- the unit is able to fire. So we re-apply the target every frame to prevent target jittering.
 	function gadget:GameFrame(frame)
 		teamQueryCaches = {}
+		for allyTeam in pairsNext, targetHealthCaches do
+			targetHealthCaches[allyTeam] = nil
+		end
 		if frame % 15 == 0 then
 			processSlowListUpdates()
 		else
