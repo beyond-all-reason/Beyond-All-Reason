@@ -91,6 +91,8 @@ local positionCmds = {
 	[CMD.MANUALFIRE] = true,
 	[CMD.UNLOAD_UNIT] = true,
 	[CMD.UNLOAD_UNITS] = true,
+	[GameCMD.CUSTOM_UNLOAD_UNIT] = true,
+	[GameCMD.CUSTOM_UNLOAD_ALL] = true,
 	[CMD.LOAD_UNITS] = true,
 	[CMD.GUARD] = true,
 	[CMD.AREA_ATTACK] = true,
@@ -186,6 +188,7 @@ local CMD_MOVE = CMD.MOVE
 local CMD_ATTACK = CMD.ATTACK
 local CMD_UNLOADUNIT = CMD.UNLOAD_UNIT
 local CMD_UNLOADUNITS = CMD.UNLOAD_UNITS
+local CMD_UNLOAD_ALL = GameCMD.CUSTOM_UNLOAD_ALL -- the unload button of tractor beam transports
 local CMD_OPT_ALT = CMD.OPT_ALT
 local CMD_OPT_CTRL = CMD.OPT_CTRL
 local CMD_OPT_META = CMD.OPT_META
@@ -265,7 +268,7 @@ end
 
 local function CanUnitExecute(uID, cmdID)
 	if cmdID == CMD_UNLOADUNIT then
-		cmdID = CMD_UNLOADUNITS
+		return spFindUnitCmdDesc(uID, CMD_UNLOAD_ALL) ~= nil or spFindUnitCmdDesc(uID, CMD_UNLOADUNITS) ~= nil
 	end
 	return (spFindUnitCmdDesc(uID, cmdID) ~= nil)
 end
@@ -475,7 +478,7 @@ function widget:MousePress(mx, my, mButton)
 	end
 
 	-- Without this, the unloads issued will use the area of the last area unload
-	if usingCmd == CMD_UNLOADUNITS then
+	if usingCmd == CMD_UNLOADUNITS or usingCmd == CMD_UNLOAD_ALL then
 		usingCmd = CMD_UNLOADUNIT
 	end
 	if usingCmd == CMD_UNLOADUNIT then
@@ -1433,6 +1436,9 @@ function widget:Initialize()
 
 		-- Set command
 		usingCmd = cmdID or CMD_MOVE
+		if usingCmd == CMD_UNLOADUNITS or usingCmd == CMD_UNLOAD_ALL then
+			usingCmd = CMD_UNLOADUNIT
+		end
 		if usingCmd == CMD_UNLOADUNIT then
 			selectedTransportsCount = #GetExecutingUnits(usingCmd)
 		end

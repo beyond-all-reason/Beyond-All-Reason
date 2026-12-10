@@ -2834,6 +2834,16 @@ end
 -- makes sure it gets unloaded at a free spot -- NO, we don't need that here, because allowCommand already snaps to valid pos.
 -- so we just give the unload command at current pos anyways
 local mapSizeX, mapSizeZ = Game.mapSizeX, Game.mapSizeZ
+
+-- tractor beam transports take their own unload command; the others the engine's
+local function unloadUnitCmd(transportID)
+	local api = WG.TransportAPI
+	if api and api.IsTractorTransport(transportID) then
+		return GameCMD.CUSTOM_UNLOAD_UNIT
+	end
+	return CMD.UNLOAD_UNIT
+end
+
 local function unloadTransport(transportID, unitID, x, z, shift, depth)
 	if not depth then
 		depth = 1
@@ -2845,7 +2855,12 @@ local function unloadTransport(transportID, unitID, x, z, shift, depth)
 	local areaUnits = Spring.GetUnitsInSphere(x, y, z, unitSphereRadius)
 	if #areaUnits == 0 then -- unblocked spot!
 		unloadParams[1], unloadParams[2], unloadParams[3], unloadParams[4] = x, y, z, unitID
-		Spring.GiveOrderToUnit(transportID, CMD.UNLOAD_UNIT, unloadParams, shift and shiftTable or emptyTable)
+		Spring.GiveOrderToUnit(
+			transportID,
+			unloadUnitCmd(transportID),
+			unloadParams,
+			shift and shiftTable or emptyTable
+		)
 	else
 		-- unload is blocked by unit at ground just lets find free alternative spot in a radius around it
 		local samples = 8
@@ -2863,7 +2878,7 @@ local function unloadTransport(transportID, unitID, x, z, shift, depth)
 						unloadParams[1], unloadParams[2], unloadParams[3], unloadParams[4] = x, y, z, unitID
 						Spring.GiveOrderToUnit(
 							transportID,
-							CMD.UNLOAD_UNIT,
+							unloadUnitCmd(transportID),
 							unloadParams,
 							shift and shiftTable or emptyTable
 						)
@@ -2968,7 +2983,7 @@ function widget:MouseRelease(x, y, button)
 								end
 							end
 						end
-						Spring.GiveOrderToUnit(displayUnitID, CMD.UNLOAD_UNIT, { x, y, z, unitID }, { "" })
+						Spring.GiveOrderToUnit(displayUnitID, unloadUnitCmd(displayUnitID), { x, y, z, unitID }, { "" })
 						return -1
 					end
 				end

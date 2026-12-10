@@ -261,7 +261,7 @@ end
 ---@param transporterID UnitID
 ---@param passengerID UnitID|nil
 ---@param queued boolean|nil the unload goes behind the current queue: count queued loads as cargo (ignored with a passengerID)
----@return number|nil padTypeDefID
+---@return number|nil padTypeDefID the whole cargo's pad, or with a passengerID one sized for that passenger's seats
 function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued)
 	local transporterSeats = spGetUnitRulesParam(transporterID, "transporterSeats") -- set by CargoHandler
 	if not transporterSeats then
@@ -275,8 +275,12 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued)
 	local passengers = passengerID and { passengerID }
 		or (queued and TransportAPI.GetExpectedCargo(transporterID))
 		or spGetUnitIsTransporting(transporterID)
-	local suffix = TransportAPI.HasAmphibCargo(passengers) and "_amphib" or ""
-	local padSize = SEATS_TO_PAD_SIZE[transporterSeats] or 10
+	-- nothing aboard: the amphibious pad, so an empty transport shows where it could set down any cargo
+	local noCargo = not passengers or #passengers == 0
+	local suffix = (noCargo or TransportAPI.HasAmphibCargo(passengers)) and "_amphib" or ""
+	local padSize = passengerID and SEATS_TO_PAD_SIZE[TransportAPI.GetPassengerSize(passengerID)]
+		or SEATS_TO_PAD_SIZE[transporterSeats]
+		or 10
 	local pad = UnitDefNames["unloadsize" .. padSize .. suffix]
 	---@cast pad table
 	return pad.id
