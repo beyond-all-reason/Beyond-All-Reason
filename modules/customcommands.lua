@@ -49,6 +49,8 @@ local gameCommands = {
 	TRANSPORT_LOAD_WAIT = 39753,
 
 	AREA_ATTACK_GROUND = 39954,
+	SMARTFIGHT = 39955,
+	REPOSITION = 39960,
 
 	-- terraform
 	RAW_MOVE = 39812,
