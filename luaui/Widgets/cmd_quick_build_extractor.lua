@@ -278,7 +278,6 @@ local function updatePreview(mx, my)
 		and gz == lastGz
 		and previewAge < PREVIEW_MAX_AGE
 		and not selectionDirty
-		and not showMexUpgradeCursor
 	then
 		return
 	end
@@ -434,17 +433,16 @@ function widget:Update(dt)
 		activeShape = nil
 	end
 	updateTime = updateTime + dt
-	if updateTime >= 0.05 then
+	if buildPress then
+		local mx, my = spGetMouseState()
+		updatePressDrag(buildPress, mx, my)
+	elseif updateTime >= 0.05 then
 		updateTime = 0
 		local mx, my = spGetMouseState()
-		if buildPress then
-			updatePressDrag(buildPress, mx, my)
-		else
-			updatePreview(mx, my)
-		end
+		updatePreview(mx, my)
 	end
 
-	-- Set the cursor every frame to avoid flicker. The rest of the work runs on the timer.
+	-- Set the cursor every frame to avoid flicker. The hover preview runs on the timer.
 	if showMexUpgradeCursor and buildCmd[1] then
 		spSetMouseCursor("upgmex")
 	end
@@ -478,14 +476,6 @@ function widget:MousePress(x, y, button)
 		return true
 	end
 	return false
-end
-
----@param x integer
----@param y integer
-function widget:MouseMove(x, y, _dx, _dy, button)
-	if buildPress and button == 3 then
-		updatePressDrag(buildPress, x, y)
-	end
 end
 
 ---@param x integer

@@ -300,7 +300,7 @@ describe("Quick Build right-click", function()
 	it("moves the placement beyond that distance while the button is held", function()
 		assert.is_true(quick:MousePress(x, 100, 3))
 		x = 170
-		quick:MouseMove(x, 100, 68, 0, 3)
+		quick:Update(0)
 		assert.equal(170, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
 		assert.same({}, orders)
 		quick:MouseRelease(x, 100, 3)
