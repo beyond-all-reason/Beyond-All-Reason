@@ -66,11 +66,9 @@ local metalmapSizeZ = Game.mapSizeZ - 1.5 * metalMapSquareSize
 local metalmapStartX = 1.5 * metalMapSquareSize
 local metalmapStartZ = 1.5 * metalMapSquareSize
 
-local unitXoff = {}
-local unitZoff = {}
+local unitXsize, unitZsize = {}, {}
 for udefID, def in ipairs(UnitDefs) do
-	unitXoff[udefID] = (4 * def.xsize) % 16
-	unitZoff[udefID] = (4 * def.zsize) % 16
+	unitXsize[udefID], unitZsize[udefID] = def.xsize, def.zsize
 end
 
 local metalSpots
@@ -141,6 +139,8 @@ local function GetSpotsGeo()
 				spotCount = spotCount + 1
 				spots[spotCount] = {
 					isGeo = true,
+					ventX = x,
+					ventZ = z,
 					x = GetFootprintPos(x),
 					y = y,
 					z = GetFootprintPos(z),
@@ -187,34 +187,48 @@ local function GetValidStrips(spot)
 	spot.validRight = validRight
 end
 
+local function appendBuildRow(positions, uDefID, facing, testBuild, z, left, right, xoff)
+	local firstX = ceil((left - xoff) / metalMapSquareSize) * metalMapSquareSize + xoff
+	for x = firstX, right, metalMapSquareSize do
+		local y = spGetGroundHeight(x, z)
+		if not testBuild or spTestBuildOrder(uDefID, x, y, z, facing) ~= 0 then
+			positions[#positions + 1] = { x = x, y = y, z = z }
+		end
+	end
+end
+
 local function GetBuildingPositions(spot, uDefID, facing, testBuild)
-	local xoff, zoff
-	if facing == 0 or facing == 2 then
-		xoff = unitXoff[uDefID]
-		zoff = unitZoff[uDefID]
-	else
-		xoff = unitZoff[uDefID]
-		zoff = unitXoff[uDefID]
-	end
-
-	if not spot.validLeft then
-		GetValidStrips(spot)
-	end
-
 	local positions = {}
-	local validLeft = spot.validLeft
-	local validRight = spot.validRight
-	for z, vLeft in pairs(validLeft) do
-		if z % 16 == zoff then
-			for x = metalMapSquareSize * ceil((vLeft + xoff) / metalMapSquareSize) - xoff, metalMapSquareSize * floor((validRight[z] + xoff) / metalMapSquareSize) - xoff, metalMapSquareSize do
-				local y = spGetGroundHeight(x, z)
-				if not (testBuild and spTestBuildOrder(uDefID, x, y, z, facing) == 0) then
-					positions[#positions + 1] = { x = x, y = y, z = z }
-				end
+	local xsize, zsize = unitXsize[uDefID], unitZsize[uDefID]
+	if not xsize or not zsize then
+		return positions
+	end
+	if facing == 1 or facing == 3 then
+		xsize, zsize = zsize, xsize
+	end
+	local halfX, halfZ = xsize * squareSize / 2, zsize * squareSize / 2
+	local xoff, zoff = halfX % metalMapSquareSize, halfZ % metalMapSquareSize
+	if spot.isGeo then
+		-- Recoil requires a vent strictly inside the footprint, half a map square in from each edge.
+		halfX, halfZ = halfX - squareSize / 2, halfZ - squareSize / 2
+		local left = max(buildmapStartX, floor(spot.ventX - halfX) + 1)
+		local right = min(buildmapSizeX, ceil(spot.ventX + halfX) - 1)
+		local top = max(buildmapStartZ, floor(spot.ventZ - halfZ) + 1)
+		local bottom = min(buildmapSizeZ, ceil(spot.ventZ + halfZ) - 1)
+		local firstZ = ceil((top - zoff) / metalMapSquareSize) * metalMapSquareSize + zoff
+		for z = firstZ, bottom, metalMapSquareSize do
+			appendBuildRow(positions, uDefID, facing, testBuild, z, left, right, xoff)
+		end
+	else
+		if not spot.validLeft then
+			GetValidStrips(spot)
+		end
+		for z, left in pairs(spot.validLeft) do
+			if z % metalMapSquareSize == zoff then
+				appendBuildRow(positions, uDefID, facing, testBuild, z, left, spot.validRight[z], xoff)
 			end
 		end
 	end
-
 	return positions
 end
 
