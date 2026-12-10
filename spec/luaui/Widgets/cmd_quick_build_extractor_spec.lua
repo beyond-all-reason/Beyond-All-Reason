@@ -88,9 +88,9 @@ describe("Quick Build right-click", function()
 						end
 						return { mex, pos[1], 0, pos[3], 0, 1 }
 					end,
-					ApplyPreviewCmds = function(cmds, _, append, insertInRoute)
+					ApplyPreviewCmds = function(cmds, _, append)
 						for _, cmd in ipairs(cmds) do
-							orders[#orders + 1] = { cmd[1], cmd[2], cmd[4], append, insertInRoute }
+							orders[#orders + 1] = { cmd[1], cmd[2], cmd[4], append }
 						end
 					end,
 				},
@@ -166,7 +166,7 @@ describe("Quick Build right-click", function()
 		assert.same({}, orders)
 		shift = true
 		quick:MouseRelease(x, 100, 3)
-		assert.same({ { 7, 102, 100, true, true } }, orders)
+		assert.same({ { 7, 102, 100, true } }, orders)
 	end)
 
 	it("falls back to the best buildable mex from the selected builders", function()
@@ -176,7 +176,7 @@ describe("Quick Build right-click", function()
 		assert.is_true(quick:MousePress(x, 100, 3))
 		assert.same({}, orders)
 		quick:MouseRelease(x, 100, 3)
-		assert.same({ { 9, 102, 100, false, true } }, orders)
+		assert.same({ { 9, 102, 100, false } }, orders)
 	end)
 
 	it("can use a builder's second mex option and leaves the click alone if none fit", function()
@@ -185,7 +185,7 @@ describe("Quick Build right-click", function()
 
 		assert.is_true(quick:MousePress(x, 100, 3))
 		quick:MouseRelease(x, 100, 3)
-		assert.same({ { 8, 102, 100, false, true } }, orders)
+		assert.same({ { 8, 102, 100, false } }, orders)
 
 		blockedMexes[8] = true
 		assert.is_false(quick:MousePress(x, 100, 3))
@@ -227,7 +227,7 @@ describe("Quick Build right-click", function()
 		hoveredDef = 8
 		assert.is_true(quick:MousePress(x, 100, 3))
 		quick:MouseRelease(x, 100, 3)
-		assert.same({ { 7, 90, 100, false, true } }, orders)
+		assert.same({ { 7, 90, 100, false } }, orders)
 	end)
 
 	it("moves the placement beyond that distance while the button is held", function()
@@ -237,7 +237,7 @@ describe("Quick Build right-click", function()
 		assert.equal(170, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
 		assert.same({}, orders)
 		quick:MouseRelease(x, 100, 3)
-		assert.same({ { 7, 170, 100, false, true } }, orders)
+		assert.same({ { 7, 170, 100, false } }, orders)
 	end)
 
 	it("leaves the right-click alone while any selected builder is cloaked", function()
@@ -259,7 +259,7 @@ describe("Quick Build right-click", function()
 		assert.is_true(quick:MousePress(x, 100, 3))
 		assert.same({}, orders)
 		quick:MouseRelease(x, 100, 3)
-		assert.same({ { 11, 90, 100, false, true } }, orders)
+		assert.same({ { 11, 90, 100, false } }, orders)
 	end)
 
 	it("cancels when the selection changes before release", function()
