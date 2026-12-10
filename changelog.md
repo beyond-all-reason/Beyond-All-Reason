@@ -1,4 +1,5 @@
 # December
+- [All_Metal_Extractors] Disabled on/off button
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
   - -12 speed
