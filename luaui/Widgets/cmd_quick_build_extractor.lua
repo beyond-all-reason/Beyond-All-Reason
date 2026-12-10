@@ -61,15 +61,7 @@ local showMexUpgradeCursor = false
 
 local metalMap = false
 local buildCmd = {} ---@type table[]
----@class QuickBuildPress
----@field x integer
----@field y integer
----@field extractor UnitDefID
----@field geo boolean
----@field spot? {x: number, y: number, z: number}
----@field upgradeTarget? UnitID
-
----@type QuickBuildPress?
+---@type {x: integer, y: integer, extractor: UnitDefID, geo: boolean, spot?: {x: number, y: number, z: number}, upgradeTarget?: UnitID}?
 local buildPress
 
 -- Pre-allocated reusable tables to avoid per-update allocations
@@ -456,7 +448,6 @@ local function updatePreview(mx, my)
 	end
 end
 
----@param press QuickBuildPress
 ---@param x integer
 ---@param y integer
 local function updatePressDrag(press, x, y)
