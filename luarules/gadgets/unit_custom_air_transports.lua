@@ -100,6 +100,9 @@ local CACHED_CYLINDER_UNITS_ROUNDING = 16 -- rounds position and radius to neare
 local ALLOW_ENEMY_LOAD_MODE = tractorbeamDefs.ALLOW_ENEMY_LOAD_MODE or 2
 local ENEMY_LOAD_RADIUS_MULTIPLIER = tractorbeamDefs.ENEMY_LOAD_RADIUS_MULTIPLIER or 0.5 -- of LOAD_RADIUS (modes 4-5)
 local MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY = tractorbeamDefs.MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY or 60 -- modes 3-5
+-- how long an enemy may stay out of LOS and radar before a load on it is dropped; the engine's TARGET_LOST_TIMER,
+-- 4 slow updates of 16 frames
+local TARGET_LOST_FRAMES = 4 * 16
 
 -- CONSTANTS
 local MAP_SIZE_X = Game.mapSizeX
@@ -133,6 +136,8 @@ local unloadAllCoroutinesCount = 0
 local transporterCoroutines = {} -- transporterID → { type = "area", "successive", "unload_unit" or "unload_all", index = number }
 ---@type table<UnitID, table<UnitID, number>>
 local consecutiveFramesOverEnemyPassenger = {} -- transporterID → { passengerID → number frames }; populated for modes 3-5
+---@type table<UnitID, table<UnitID, integer>>
+local targetLostSince = {} -- transporterID → { passengerID → frame its enemy went out of LOS and radar }
 
 ---@type table<UnitID, UnitID>
 local boardingOrder = {} -- passengerID → transporterID its player sent it to board
@@ -243,6 +248,9 @@ local function FindUnloadCommandPosition(unitID, unitTeam, padType, x, y, z, fac
 		return nil
 	end
 	local padDef = UnitDefs[padType]
+	-- ClosestBuildPos only checks line of sight in its first test; its next two (immobile objects, then open-yard
+	-- factories) read the real blocking map in an area grown by minDistance (the second by 2 squares more), which
+	-- leaks hidden buildings. This negative value shrinks both areas to nothing.
 	local minDistance = -math.ceil(math.max(padDef.xsize, padDef.zsize) / 2) - 2
 	local newX, newY, newZ =
 		spCallAsTeam(unitTeam, spClosestBuildPos, unitTeam, padType, x, y, z, radius, minDistance, facing)
@@ -717,6 +725,7 @@ end
 ---@param transporterAllyTeam AllyTeamID
 ---@param transporterTeamID TeamID
 ---@param passengerTeamID TeamID?
+---@param ignoreSight boolean? skip the check that an enemy is in LOS or radar
 ---@return boolean
 local function CanBeTransportedDynamic(
 	passengerID,
@@ -725,7 +734,8 @@ local function CanBeTransportedDynamic(
 	transporterID,
 	transporterAllyTeam,
 	transporterTeamID,
-	passengerTeamID
+	passengerTeamID,
+	ignoreSight
 )
 	if not spValidUnitID(passengerID) then
 		return false
@@ -762,11 +772,73 @@ local function CanBeTransportedDynamic(
 	if cantLoadAsEnemy then
 		return false
 	end
+	if ignoreSight then
+		return true
+	end
 	local losState = spGetUnitLosState(passengerID, transporterAllyTeam, false)
 	if not losState or not (losState.los or losState.radar) then
 		return false
 	end
 	return true
+end
+
+-- an enemy the transporter's team sees neither in LOS nor on radar: lost, or cloaked
+---@param passengerID UnitID
+---@param transporterAllyTeam AllyTeamID
+---@return boolean
+local function IsOutOfSight(passengerID, transporterAllyTeam)
+	local losState = spGetUnitLosState(passengerID, transporterAllyTeam, false)
+	return not losState or not (losState.los or losState.radar)
+end
+
+-- Like CanBeTransportedDynamic for a passenger already queued or claimed, except that an enemy out of sight only
+-- fails once it has been out of sight for TARGET_LOST_FRAMES: a load on it isn't dropped at the first lost frame.
+-- While it is lost the load is kept but nothing moves towards it or loads it (see IsOutOfSight in the callers).
+---@param transporterID UnitID
+---@return boolean
+local function CanKeepTransporting(
+	transporterID,
+	passengerID,
+	passengerDefID,
+	passengerPosY,
+	transporterAllyTeam,
+	transporterTeamID,
+	passengerTeamID
+)
+	if
+		not CanBeTransportedDynamic(
+			passengerID,
+			passengerDefID,
+			passengerPosY,
+			transporterID,
+			transporterAllyTeam,
+			transporterTeamID,
+			passengerTeamID,
+			true
+		)
+	then
+		return false
+	end
+	local lostSince = targetLostSince[transporterID]
+	if
+		spAreTeamsAllied(passengerTeamID --[[@as TeamID]], transporterTeamID)
+		or not IsOutOfSight(passengerID, transporterAllyTeam)
+	then
+		if lostSince then
+			lostSince[passengerID] = nil
+		end
+		return true
+	end
+	if not lostSince then
+		lostSince = {}
+		targetLostSince[transporterID] = lostSince
+	end
+	local since = lostSince[passengerID]
+	if not since then
+		since = spGetGameFrame()
+		lostSince[passengerID] = since
+	end
+	return spGetGameFrame() - since < TARGET_LOST_FRAMES
 end
 
 ---@param passengerID UnitID
@@ -837,6 +909,16 @@ local function CanBeTransportedNow(
 			passengerPosZ,
 			loadRadius
 		)
+	end
+
+	-- an enemy that is out of sight (lost, cloaked) is never loaded
+	if
+		IsOutOfSight(passengerID, spGetUnitAllyTeam(transporterID) --[[@as AllyTeamID]])
+	then
+		if ALLOW_ENEMY_LOAD_MODE >= 3 and consecutiveFramesOverEnemyPassenger[transporterID] then
+			consecutiveFramesOverEnemyPassenger[transporterID][passengerID] = nil
+		end
+		return false
 	end
 
 	local isStunned = spGetUnitIsStunned(passengerID)
@@ -956,6 +1038,9 @@ local function releasePassenger(passengerID, transporterAllyTeam)
 	end
 	if ALLOW_ENEMY_LOAD_MODE >= 3 and consecutiveFramesOverEnemyPassenger[transporterID] then
 		consecutiveFramesOverEnemyPassenger[transporterID][passengerID] = nil
+	end
+	if targetLostSince[transporterID] then
+		targetLostSince[transporterID][passengerID] = nil
 	end
 	claimedBy[transporterAllyTeam][passengerID] = nil
 	if transporterClaims[transporterID] ~= nil then
@@ -1150,11 +1235,11 @@ local function ExecuteLoadUnits(
 			)
 		end
 		if
-			not CanBeTransportedDynamic(
+			not CanKeepTransporting(
+				transporterID,
 				passengerID,
 				passengerDefID,
 				passengerPosY,
-				transporterID,
 				transporterAllyTeam,
 				transporterTeamID,
 				passengerTeamID
@@ -1214,9 +1299,13 @@ local function ExecuteLoadUnits(
 
 	local passenger1 = transporterClaims[transporterID][1]
 	if passenger1 and spValidUnitID(passenger1) then
-		local skipMoveGoal = ALLOW_ENEMY_LOAD_MODE >= 5
-			and not spAreTeamsAllied(spGetUnitTeam(passenger1) --[[@as TeamID]], transporterTeamID)
-			and not spGetUnitIsStunned(passenger1)
+		local isEnemy = not spAreTeamsAllied(spGetUnitTeam(passenger1) --[[@as TeamID]], transporterTeamID)
+		-- an enemy out of sight is not chased: it may just have cloaked, and heading for it would give it away
+		local skipMoveGoal = isEnemy
+			and (
+				IsOutOfSight(passenger1, transporterAllyTeam)
+				or (ALLOW_ENEMY_LOAD_MODE >= 5 and not spGetUnitIsStunned(passenger1))
+			)
 		if not skipMoveGoal then
 			local passenger1x, passenger1y, passenger1z = spGetUnitPosition(passenger1)
 			---@cast passenger1x -?
@@ -1293,11 +1382,11 @@ local function ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, trans
 			if not CanBeTransportedStatic(passengerID, passengerDefID, transporterID) then
 				idsToRemove[passengerID] = true
 			elseif
-				not CanBeTransportedDynamic(
+				not CanKeepTransporting(
+					transporterID,
 					passengerID,
 					passengerDefID,
 					passengerPosY,
-					transporterID,
 					transporterAllyTeam,
 					transporterTeamID,
 					passengerTeamID
@@ -1341,11 +1430,11 @@ local function ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, trans
 		end
 		local passengerTeamID = spGetUnitTeam(passengerID)
 		if
-			not CanBeTransportedDynamic(
+			not CanKeepTransporting(
+				transporterID,
 				passengerID,
 				passengerDefID,
 				passengerPosY,
-				transporterID,
 				transporterAllyTeam,
 				transporterTeamID,
 				passengerTeamID
@@ -1416,9 +1505,13 @@ local function ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, trans
 	end
 	local passenger1 = transporterClaims[transporterID][1]
 	if passenger1 and spValidUnitID(passenger1) then --it could have been loaded
-		local skipMoveGoal = ALLOW_ENEMY_LOAD_MODE >= 5
-			and not spAreTeamsAllied(spGetUnitTeam(passenger1) --[[@as TeamID]], transporterTeamID)
-			and not spGetUnitIsStunned(passenger1)
+		local isEnemy = not spAreTeamsAllied(spGetUnitTeam(passenger1) --[[@as TeamID]], transporterTeamID)
+		-- an enemy out of sight is not chased: it may just have cloaked, and heading for it would give it away
+		local skipMoveGoal = isEnemy
+			and (
+				IsOutOfSight(passenger1, transporterAllyTeam)
+				or (ALLOW_ENEMY_LOAD_MODE >= 5 and not spGetUnitIsStunned(passenger1))
+			)
 		if not skipMoveGoal then
 			local passenger1x, passenger1y, passenger1z = spGetUnitPosition(passenger1)
 			---@cast passenger1x -?
@@ -2029,6 +2122,7 @@ function gadget:UnitGiven(unitID, unitDefID, oldTeam, newTeam)
 	releaseAllClaims(unitID)
 	boardingOrder[unitID] = nil
 	droppedBy[unitID] = nil
+	targetLostSince[unitID] = nil
 	RemoveUnloadCoroutine(unitID)
 	clearBoarding(unitID)
 end
@@ -2040,6 +2134,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	releaseAllClaims(unitID)
 	boardingOrder[unitID] = nil
 	droppedBy[unitID] = nil
+	targetLostSince[unitID] = nil
 	RemoveUnloadCoroutine(unitID)
 	clearBoarding(unitID)
 	local transporterID = spGetUnitTransporter(unitID)
