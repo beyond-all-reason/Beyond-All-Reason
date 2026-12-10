@@ -75169,6 +75169,20 @@
     "status": "awaiting_license"
   },
   {
+    "file": "objects3d/Units/legterminus.s3o",
+    "license": "CC-BY-SA-4.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
+    "file": "objects3d/Units/legterminus_dead.s3o",
+    "license": "CC-BY-SA-4.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-09-01T20:11:59Z",
     "file": "objects3d/Units/legtide.s3o",
@@ -89873,6 +89887,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/legterminus.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-09-01T19:51:52Z",
     "file": "unitpics/legtide.dds",
@@ -96647,6 +96668,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/scavengers/legterminus.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-09-01T19:51:52Z",
     "file": "unitpics/scavengers/legtide.dds",
@@ -99587,6 +99615,13 @@
     "pr": "5030",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "unittextures/decals/legterminus_13.5_12_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
   },
   {
     "file": "unittextures/decals/leguwestore_6_6_aoplane.png",
