@@ -16,14 +16,14 @@ local facingMap = {
 local facingNames = { [0] = "s", [1] = "e", [2] = "n", [3] = "w" }
 
 -- TODO: remove this if/when Spring.CreateFeature and/or Spring.GetHeadingFromFacing supports named facings
----Convert a named facing to a heading integer (engine uses 0-65535 headings).
+---Convert a named facing to a heading integer (-32768, 32767).
 ---@param facing string|integer
----@return integer heading value in 0-65535 range
+---@return integer heading value in range (-32768, 32767)
 local function facingToHeading(facing)
 	return Spring.GetHeadingFromFacing(facingMap[facing or 0])
 end
 
----Convert a heading integer (engine 0-65535) to a named facing letter.
+---Convert a heading integer (-32768, 32767) to a named facing letter.
 ---@param heading integer
 ---@return string facing one of 's', 'e', 'n', 'w'
 local function headingToFacing(heading)
@@ -47,13 +47,20 @@ end
 
 ---Convert a compass angle in degrees (0 north, clockwise) to a heading.
 ---@param angle number
----@param radians boolean? radians, as Spring.GetUnitHeading(unitID, true) returns them, instead of 0-65535
----@return number heading
-local function compassAngleToHeading(angle, radians)
+---@param radians boolean? radians, as Spring.GetUnitHeading(unitID, true) returns them, instead of a heading
+---@return number heading -32768 to 32767, or radians when radians is set
+local function angleToHeading(angle, radians)
 	if radians then
 		return math.rad(180 - angle)
 	end
-	return math.floor((angle % 360 - 180) / 360 * -65536)
+	return math.min(math.floor((angle % 360 - 180) / 360 * -65536), 32767) -- north is 32767, as in GetHeadingFromFacing
+end
+
+local headingFromVector = Spring.GetHeadingFromVector
+if Engine.FeatureSupport.headingFromVectorBug then
+	headingFromVector = function(dx, dz)
+		return angleToHeading(math.deg(math.atan2(dx, -dz)))
+	end
 end
 
 -- A point closer than this is on the start point itself.
@@ -66,18 +73,17 @@ local MIN_DIRECTION_DISTANCE = 0.001
 ---@return number heading south when the point to face is the start point
 local function directionToHeading(fromX, fromZ, direction)
 	if direction.angle then
-		return compassAngleToHeading(direction.angle)
+		return angleToHeading(direction.angle)
 	end
 	local dx, dz = direction.x - fromX, direction.z - fromZ
 	if math.abs(dx) < MIN_DIRECTION_DISTANCE and math.abs(dz) < MIN_DIRECTION_DISTANCE then
 		return facingToHeading(0)
 	end
-	-- Not Spring.GetHeadingFromVector: before RecoilEngine #3240 it swaps east and west for dz just above zero.
-	return compassAngleToHeading(math.deg(math.atan2(dx, -dz)))
+	return headingFromVector(dx, dz)
 end
 
 return {
-	CompassAngleToHeading = compassAngleToHeading,
+	AngleToHeading = angleToHeading,
 	DirectionToHeading = directionToHeading,
 	FacingToHeading = facingToHeading,
 	FacingToNumber = facingToNumber,

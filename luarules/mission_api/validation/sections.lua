@@ -834,6 +834,24 @@ local function validateAddToVariableAction(context, actionReport, actionID, acti
 	end
 end
 
+-- The sight is a hidden unit, which only a dummy team may hold.
+local function validateRevealLocationAction(context, actionReport, actionID, action)
+	if action.type ~= context.ActionTypes.RevealLocation or type(action.parameters) ~= "table" then
+		return
+	end
+
+	for _, allianceName in ipairs(context.PossibleValues(action.parameters.allianceName)) do
+		local allyTeamID = type(allianceName) == "string" and context.Alliances[allianceName]
+		if allyTeamID and not context.DummyTeams[allyTeamID] then
+			actionReport.Error(
+				actionID,
+				"RevealLocation needs a dummy team in alliance " .. allianceName .. ", the start script gives it none",
+				"Parameter: allianceName"
+			)
+		end
+	end
+end
+
 local function validateActionsSection(context, report, parameterValidators, validateEntry, validateSchema)
 	local actionReport = reporterFor(report, SECTIONS.Actions, "Action")
 	local validateAttributeAction = createAttributeActionValidator(context, parameterValidators)
@@ -848,6 +866,7 @@ local function validateActionsSection(context, report, parameterValidators, vali
 			validateFollowCameraEnding(context, actionReport, actionID, action)
 			validateWriteVariableAction(context, actionReport, actionID, action)
 			validateAddToVariableAction(context, actionReport, actionID, action)
+			validateRevealLocationAction(context, actionReport, actionID, action)
 		end
 	end
 end

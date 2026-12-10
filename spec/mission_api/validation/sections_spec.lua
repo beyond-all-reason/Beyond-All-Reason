@@ -232,8 +232,11 @@ describe("mission_api.validation.sections", function()
 		it("accepts difficulty-wrapped thresholds and condition parameters", function()
 			V.assertValid(validateObjective({
 				textKey = "ok",
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = { difficulties = { Easy = 60, Hard = 30 } } },
+				type = V.conditionTypes.StockpileCount,
+				parameters = {
+					count = { difficulties = { Easy = 4, Hard = 2 } },
+					includeUnit = { unitDefName = "armwar" },
+				},
 				count = { difficulties = { Easy = 2, Hard = 5 } },
 			}))
 		end)
@@ -241,8 +244,7 @@ describe("mission_api.validation.sections", function()
 		it("reports an invalid value in a wrapped field", function()
 			local result = validateObjective({
 				textKey = "ok",
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				count = { difficulties = { Easy = "x" } },
 			})
 
@@ -256,8 +258,7 @@ describe("mission_api.validation.sections", function()
 		it("reports a difficulty-wrapped condition type", function()
 			local result = validateObjective({
 				textKey = "ok",
-				type = { difficulties = { Easy = V.conditionTypes.TimeElapsed } },
-				parameters = { seconds = 1 },
+				type = { difficulties = { Easy = V.conditionTypes.MissionStarted } },
 			})
 
 			V.assertMessage(result, "Objective condition type does not support difficulties or variables. Objective: o")
@@ -292,8 +293,7 @@ describe("mission_api.validation.sections", function()
 		it("passes for a well-formed event objective", function()
 			V.assertValid(validateObjective({
 				textKey = "Survive.",
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 90 },
+				type = V.conditionTypes.MissionStarted,
 			}))
 		end)
 
@@ -335,11 +335,14 @@ describe("mission_api.validation.sections", function()
 		it("reports a missing required parameter", function()
 			local result = validateObjective({
 				textKey = "ok",
-				type = V.conditionTypes.TimeElapsed,
+				type = V.conditionTypes.CountdownFinished,
 				parameters = {},
 			})
 
-			V.assertMessage(result, "Objective condition missing required parameter. Objective: o, Parameter: seconds")
+			V.assertMessage(
+				result,
+				"Objective condition missing required parameter. Objective: o, Parameter: countdownID"
+			)
 		end)
 
 		it("reports parameters without a condition type", function()
@@ -362,8 +365,7 @@ describe("mission_api.validation.sections", function()
 		it("rejects atLeast/atMost on an event objective", function()
 			local result = validateObjective({
 				textKey = "ok",
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				atLeast = 3,
 			})
 
@@ -392,8 +394,7 @@ describe("mission_api.validation.sections", function()
 	local function validateSettings(settings)
 		return V.validate(V.mission()
 			:WithTrigger("t", {
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				settings = settings,
 				actions = { "ok" },
 			})
@@ -402,7 +403,7 @@ describe("mission_api.validation.sections", function()
 
 	describe("trigger shape", function()
 		it("passes for a well-formed trigger", function()
-			V.assertValid(V.validateTrigger(V.trigger(V.conditionTypes.TimeElapsed, { seconds = 1 })))
+			V.assertValid(V.validateTrigger(V.trigger(V.conditionTypes.MissionStarted)))
 		end)
 
 		it("reports a missing type", function()
@@ -418,8 +419,7 @@ describe("mission_api.validation.sections", function()
 		end)
 
 		it("reports a trigger ID that is not a string", function()
-			local result =
-				V.validate(V.mission():WithTrigger(123, V.trigger(V.conditionTypes.TimeElapsed, { seconds = 1 })))
+			local result = V.validate(V.mission():WithTrigger(123, V.trigger(V.conditionTypes.MissionStarted)))
 
 			V.assertMessage(result, "Unexpected parameter type, expected string, got number. Trigger: 123, Field: ID")
 		end)
@@ -433,17 +433,14 @@ describe("mission_api.validation.sections", function()
 
 	describe("actions", function()
 		it("reports a trigger without actions", function()
-			local result = V.validate(
-				V.mission():WithTrigger("t", { type = V.conditionTypes.TimeElapsed, parameters = { seconds = 1 } })
-			)
+			local result = V.validate(V.mission():WithTrigger("t", { type = V.conditionTypes.MissionStarted }))
 
 			V.assertMessage(result, "Trigger has no actions. Trigger: t")
 		end)
 
 		it("reports an 'actions' field that is not a table", function()
 			local result = V.validateTrigger({
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				actions = "notATable",
 			})
 
@@ -452,8 +449,7 @@ describe("mission_api.validation.sections", function()
 
 		it("reports an action ID that does not exist", function()
 			local result = V.validateTrigger({
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				actions = { "doesNotExist" },
 			})
 
@@ -465,8 +461,7 @@ describe("mission_api.validation.sections", function()
 		--- Validates a mission whose cutscenes are all started, so only the cutscene checks report.
 		local function validateCutscenes(cutscenes)
 			local mission = V.mission():WithTrigger("t", {
-				type = V.conditionTypes.TimeElapsed,
-				parameters = { seconds = 1 },
+				type = V.conditionTypes.MissionStarted,
 				actions = {},
 			})
 			local actions = mission.fields.Triggers.t.actions
@@ -779,7 +774,7 @@ describe("mission_api.validation.sections", function()
 	describe("settings", function()
 		-- The loaders apply the setting defaults, and they run after validation.
 		it("passes for a trigger without a settings table", function()
-			V.assertValid(V.validateTrigger(V.trigger(V.conditionTypes.TimeElapsed, { seconds = 1 })))
+			V.assertValid(V.validateTrigger(V.trigger(V.conditionTypes.MissionStarted)))
 		end)
 
 		it("reports settings that are not a table", function()
@@ -825,6 +820,15 @@ describe("mission_api.validation.sections", function()
 				V.assertMessage(
 					result,
 					"Unexpected parameter type, expected string, got table. Trigger: t, Setting: prerequisites[1]"
+				)
+			end)
+
+			it("reports a table that is not an array", function()
+				local result = validateSettings({ prerequisites = { gate = "t" } })
+
+				V.assertMessage(
+					result,
+					"Expected a list of trigger IDs without gaps. Trigger: t, Setting: prerequisites"
 				)
 			end)
 		end)
@@ -887,7 +891,7 @@ describe("mission_api.validation.sections", function()
 	it("reports an action ID that is not a string", function()
 		local result = V.validate(
 			V.mission()
-				:WithTrigger("t", V.trigger(V.conditionTypes.TimeElapsed, { seconds = 1 }))
+				:WithTrigger("t", V.trigger(V.conditionTypes.MissionStarted))
 				:WithAction(123, { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })
 		)
 
@@ -896,9 +900,7 @@ describe("mission_api.validation.sections", function()
 
 	it("reports action data that is not a table", function()
 		local result = V.validate(
-			V.mission()
-				:WithTrigger("t", V.trigger(V.conditionTypes.TimeElapsed, { seconds = 1 }))
-				:WithAction("ok", "notATable")
+			V.mission():WithTrigger("t", V.trigger(V.conditionTypes.MissionStarted)):WithAction("ok", "notATable")
 		)
 
 		V.assertMessage(result, "Unexpected parameter type, expected table, got string. Action: ok, Field: data")
@@ -933,9 +935,9 @@ describe("mission_api.validation.sections", function()
 	end)
 
 	it("reports a missing required trigger parameter", function()
-		local result = V.validateTrigger(V.trigger(V.conditionTypes.TimeElapsed, {}))
+		local result = V.validateTrigger(V.trigger(V.conditionTypes.CountdownFinished, {}))
 
-		V.assertMessage(result, "Trigger missing required parameter. Trigger: t, Parameter: seconds")
+		V.assertMessage(result, "Trigger missing required parameter. Trigger: t, Parameter: countdownID")
 	end)
 
 	it("reports parameters that are not a table", function()
@@ -1012,68 +1014,72 @@ describe("mission_api.validation.sections", function()
 	end)
 
 	describe("difficulties parameters", function()
-		local function validateSeconds(seconds)
-			return V.validateTrigger(V.trigger(V.conditionTypes.TimeElapsed, { seconds = seconds }))
+		local function validateDuration(duration)
+			return V.validateTrigger(V.trigger(V.conditionTypes.UnitDwellLocation, {
+				area = { x = 0, z = 0, radius = 10 },
+				includeUnit = { teamName = "player" },
+				duration = duration,
+			}))
 		end
 
 		it("accepts a wrapped parameter with valid difficulties and values", function()
-			V.assertValid(validateSeconds({ difficulties = { Easy = 60, Hard = 30 } }))
+			V.assertValid(validateDuration({ difficulties = { Easy = 60, Hard = 30 } }))
 		end)
 
 		it("satisfies the required-parameter check", function()
-			V.assertValid(validateSeconds({ difficulties = { Medium = 45 } }))
+			V.assertValid(validateDuration({ difficulties = { Medium = 45 } }))
 		end)
 
 		it("reports a difficulty that does not exist", function()
-			local result = validateSeconds({ difficulties = { Bogus = 60, Easy = 1 } })
+			local result = validateDuration({ difficulties = { Bogus = 60, Easy = 1 } })
 
-			V.assertMessage(result, "Invalid difficulty: Bogus. Trigger: t, Parameter: seconds.difficulties.Bogus")
+			V.assertMessage(result, "Invalid difficulty: Bogus. Trigger: t, Parameter: duration.difficulties.Bogus")
 		end)
 
 		it("validates every value, including ones under a difficulty that does not exist", function()
-			local result = validateSeconds({ difficulties = { Easy = "bad", Bogus = "worse" } })
+			local result = validateDuration({ difficulties = { Easy = "bad", Bogus = "worse" } })
 
 			V.assertMessage(
 				result,
-				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: seconds.difficulties.Easy"
+				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: duration.difficulties.Easy"
 			)
-			V.assertMessage(result, "Invalid difficulty: Bogus. Trigger: t, Parameter: seconds.difficulties.Bogus")
+			V.assertMessage(result, "Invalid difficulty: Bogus. Trigger: t, Parameter: duration.difficulties.Bogus")
 			V.assertMessage(
 				result,
-				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: seconds.difficulties.Bogus"
+				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: duration.difficulties.Bogus"
 			)
 		end)
 
 		it("reports keys other than 'difficulties' in the wrapper", function()
-			local result = validateSeconds({ difficulties = { Easy = 1 }, extra = 2 })
+			local result = validateDuration({ difficulties = { Easy = 1 }, extra = 2 })
 
 			V.assertMessage(
 				result,
-				"Difficulties parameter must have no keys other than 'difficulties', got: extra. Trigger: t, Parameter: seconds"
+				"Difficulties parameter must have no keys other than 'difficulties', got: extra. Trigger: t, Parameter: duration"
 			)
 		end)
 
 		it("reports difficulties that are not a table", function()
-			local result = validateSeconds({ difficulties = 5 })
+			local result = validateDuration({ difficulties = 5 })
 
 			V.assertMessage(
 				result,
-				"Unexpected parameter type, expected table, got number. Trigger: t, Parameter: seconds.difficulties"
+				"Unexpected parameter type, expected table, got number. Trigger: t, Parameter: duration.difficulties"
 			)
 		end)
 
 		it("reports an empty difficulties table", function()
-			local result = validateSeconds({ difficulties = {} })
+			local result = validateDuration({ difficulties = {} })
 
-			V.assertMessage(result, "Difficulties table is empty. Trigger: t, Parameter: seconds.difficulties")
+			V.assertMessage(result, "Difficulties table is empty. Trigger: t, Parameter: duration.difficulties")
 		end)
 
 		it("reports a nested difficulties table through the value's own validator", function()
-			local result = validateSeconds({ difficulties = { Easy = { difficulties = { Easy = 1 } } } })
+			local result = validateDuration({ difficulties = { Easy = { difficulties = { Easy = 1 } } } })
 
 			V.assertMessage(
 				result,
-				"Unexpected parameter type, expected number, got table. Trigger: t, Parameter: seconds.difficulties.Easy"
+				"Unexpected parameter type, expected number, got table. Trigger: t, Parameter: duration.difficulties.Easy"
 			)
 		end)
 
@@ -1312,33 +1318,37 @@ describe("mission_api.validation.sections", function()
 			V.missionAPI().Variables = { waveSize = 3, wrongType = "three", stage = "s1" }
 		end)
 
-		local function waitFor(quantity)
-			return V.validateTrigger(V.trigger(V.conditionTypes.TimeElapsed, { seconds = quantity }))
+		local function waitFor(duration)
+			return V.validateTrigger(V.trigger(V.conditionTypes.UnitDwellLocation, {
+				area = { x = 0, z = 0, radius = 10 },
+				includeUnit = { teamName = "player" },
+				duration = duration,
+			}))
 		end
 
 		it("checks a parameter against the variable's value at the start of the mission", function()
 			V.assertValid(waitFor({ variable = "waveSize" }))
 			V.assertMessage(
 				waitFor({ variable = "wrongType" }),
-				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: seconds"
+				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: duration"
 			)
 		end)
 
 		it("does not check a parameter whose variable is undeclared", function()
-			V.assertNoMessageContaining(waitFor({ variable = "undeclared" }), "Parameter: seconds")
+			V.assertNoMessageContaining(waitFor({ variable = "undeclared" }), "Parameter: duration")
 		end)
 
 		it("reports a variable key that is not a string", function()
 			V.assertMessage(
 				waitFor({ variable = 1 }),
-				"Variable key must be a string, got number. Trigger: t, Parameter: seconds"
+				"Variable key must be a string, got number. Trigger: t, Parameter: duration"
 			)
 		end)
 
 		it("checks variables in every difficulty's value", function()
 			V.assertMessage(
 				waitFor({ difficulties = { Easy = 1, Hard = { variable = "wrongType" } } }),
-				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: seconds.difficulties.Hard"
+				"Unexpected parameter type, expected number, got string. Trigger: t, Parameter: duration.difficulties.Hard"
 			)
 		end)
 
@@ -1361,6 +1371,36 @@ describe("mission_api.validation.sections", function()
 			V.assertMessage(
 				V.validate(V.mission():WithObjective("o", { textKey = "ok", type = { variable = "waveSize" } })),
 				"Objective condition type does not support difficulties or variables. Objective: o"
+			)
+		end)
+	end)
+
+	describe("RevealLocation actions", function()
+		local seeBase = {
+			type = V.actionTypes.RevealLocation,
+			parameters = {
+				revealName = "base",
+				position = { x = 0, z = 0 },
+				radius = 300,
+				allianceName = "players",
+			},
+		}
+
+		it("passes when the alliance has a dummy team", function()
+			V.missionAPI().DummyTeams = { [0] = 3 }
+
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertNoMessageContaining(result, "dummy team")
+		end)
+
+		it("rejects an alliance without a dummy team", function()
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertMessage(
+				result,
+				"RevealLocation needs a dummy team in alliance players, the start script gives it none. "
+					.. "Action: seeBase, Parameter: allianceName"
 			)
 		end)
 	end)
