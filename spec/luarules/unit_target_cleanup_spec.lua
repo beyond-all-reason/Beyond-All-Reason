@@ -202,6 +202,33 @@ describe("Set Target invalid-target cleanup", function()
 		end)
 	end
 
+	-- Replacing a list keeps the active target until the next update, so the
+	-- current index no longer says which entry the unit is shooting at.
+	it("releases an active target that dies after its list was replaced", function()
+		local g = loadTargetGadget()
+		g.set(10)
+		g.set(20)
+		g.set(10, true)
+		assert.are.equal(10, g.target())
+		g.deadTargets[10] = true
+		g.update(15)
+		assert.is_nil(g.target())
+		assert.is_nil(g.rules.unitTargetID)
+		assert.are.equal(1, #g.env.GG.GetUnitTargetList(1))
+	end)
+
+	it("keeps the active target when another entry of a replaced list dies", function()
+		local g = loadTargetGadget()
+		g.set(10)
+		g.set(20)
+		g.set(10, true)
+		g.deadTargets[20] = true
+		g.update(15)
+		assert.are.equal(10, g.target())
+		assert.are.equal(10, g.rules.unitTargetID)
+		assert.are.equal(1, #g.env.GG.GetUnitTargetList(1))
+	end)
+
 	it("clears the assignment when its last target starts crashing", function()
 		local g = loadTargetGadget()
 		g.set(10)

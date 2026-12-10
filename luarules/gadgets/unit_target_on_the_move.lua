@@ -537,7 +537,9 @@ if gadgetHandler:IsSyncedCode() then
 		local removed = tremove(unitData.targets, index)
 		if removed then
 			unitData.currentTargets[removed.target] = nil
-			if index == unitData.currentIndex then
+			-- Compare targets, not indices: replacing the list keeps the active
+			-- target until the next update, so the index can point elsewhere.
+			if removed.target == unitData.activeTarget then
 				setTargetPassive(unitID, unitData)
 			elseif index < unitData.currentIndex then
 				unitData.currentIndex = unitData.currentIndex - 1
@@ -566,6 +568,8 @@ if gadgetHandler:IsSyncedCode() then
 		local currentTargets = unitData.currentTargets
 		local oldIndex = unitData.currentIndex
 		local currentIndex = oldIndex
+		local activeTarget = unitData.activeTarget
+		local activeRemoved = false
 		local minIndex
 		local moveToIndex = 0
 		for i = 1, n do
@@ -583,7 +587,10 @@ if gadgetHandler:IsSyncedCode() then
 					minIndex = i
 				end
 				if oldIndex == i then
-					currentIndex = 0 -- invalid, see below
+					currentIndex = 1
+				end
+				if activeTarget ~= nil and targetList[i].target == activeTarget then
+					activeRemoved = true
 				end
 			end
 		end
@@ -593,7 +600,7 @@ if gadgetHandler:IsSyncedCode() then
 		for i = moveToIndex + 1, n do
 			targetList[i] = nil
 		end
-		if currentIndex == 0 then
+		if activeRemoved then
 			setTargetPassive(unitID, unitData)
 		else
 			unitData.currentIndex = currentIndex
