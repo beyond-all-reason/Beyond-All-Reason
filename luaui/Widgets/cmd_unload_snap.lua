@@ -1246,8 +1246,10 @@ function widget:SelectionChanged()
 	drop = nil
 end
 
--- custom formations swallows a short unload click when several transports are selected: give it here
-local function releaseSwallowedClick(rmb)
+-- custom formations swallows a short unload click when several transports are selected, and the engine drops an
+-- unshifted click unless some selected unit accepts it (a transport only does when its own spot search succeeds,
+-- which fails for water and shores): give such a click here
+local function releaseSwallowedClick(held)
 	if not press then
 		return
 	end
@@ -1255,9 +1257,16 @@ local function releaseSwallowedClick(rmb)
 	if owner and not (owner.whInfo and owner.whInfo.name == "CustomFormations2") then
 		press.otherOwner = true
 	end
-	if not rmb then
+	if not held then
 		if plan and not (press.notified or press.formation or press.otherOwner) then
-			issuePlan(plan, plan.shift and { "shift" } or {})
+			if plan.place == false then
+				rearmDrop = drop ~= nil
+			else
+				issuePlan(plan, plan.shift and { "shift" } or {})
+				if press.left and not plan.shift and unloadMode() == "active" then
+					spSetActiveCommand(0)
+				end
+			end
 		end
 		press = nil
 	end
@@ -1277,7 +1286,7 @@ function widget:Update()
 	if not rmb then
 		lineNodes = nil
 	end
-	releaseSwallowedClick(rmb)
+	releaseSwallowedClick(press and press.left and lmb or rmb)
 
 	local mode = not Spring.GetSpectatingState() and unloadMode() or nil
 	-- a single drop is one click; a shift click would leave the unload armed for the whole cargo
@@ -1372,6 +1381,14 @@ function widget:MousePress(mx, my, button)
 	if button == 1 and not drop and unloadMode() == "active" and not widgetHandler:IsAbove(mx, my) then
 		local x, _, z = TransportUI.cursorGround(mx, my)
 		areaDrag = x and z and { cx = x, cz = z } or nil
+	end
+	if
+		button == 1
+		and unloadMode() == "active"
+		and not widgetHandler:IsAbove(mx, my)
+		and not Spring.IsAboveMiniMap(mx, my)
+	then
+		press = { left = true }
 	end
 	return false -- custom formations still gets the drag for line unloads
 end
