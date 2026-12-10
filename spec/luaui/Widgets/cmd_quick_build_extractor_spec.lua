@@ -67,6 +67,9 @@ describe("Quick Build right-click", function()
 					GetClosestGeoSpot = function()
 						return geoSpot
 					end,
+					GetMexPlacementRadiusSquared = function()
+						return 100 * 100
+					end,
 				},
 				resource_spot_builder = {
 					GetMexConstructors = function()
