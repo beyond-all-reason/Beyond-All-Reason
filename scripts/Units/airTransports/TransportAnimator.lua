@@ -484,7 +484,9 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 			spMoveCtrlSetRotation(passengerData.id, goalRotX, goalRotY, goalRotZ)
 			spMoveCtrlDisable(passengerData.id)
 			if groundHeight < 0 then
-				spSetUnitPhysicalStateBit(passengerData.id, 512 + 256) -- ensure correct water/land state after unloading
+				-- FLYING | SKIDDING lands and clears itself in the engine's skid code; FALLING (the parachute state)
+				-- only clears once the unit is below its ground height, which a hover set down on the surface never is
+				spSetUnitPhysicalStateBit(passengerData.id, 128 + 512)
 			end
 			callUnitScriptOnUnload(passengerData.id)
 		end
