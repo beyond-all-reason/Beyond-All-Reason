@@ -733,7 +733,6 @@ if gadgetHandler:IsSyncedCode() then
 		elseif cmd == "modbroadcast" then
 			local colorKey, soundID, volumeText, text = msg:match("modbroadcast:([^:]*):([^:]*):([^:]*):(.*)$")
 			if colorKey and (soundID ~= "" or text ~= "") then
-				-- volume in whole hundredths, empty = default 0.7
 				local volume = (tonumber(volumeText) or 70) / 100
 				SendToUnsynced("modbroadcast", colorKey, soundID, text, volume)
 			end
@@ -2245,8 +2244,8 @@ else -- UNSYNCED
 		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modwhisper:" .. target .. ":" .. message)
 	end
 
-	-- /luarules modbroadcast [color] [sound] <message text> - color/sound
-	-- auto-detected from leading words, both optional.
+	-- /luarules modbroadcast [color] [sound] [vol=N] <message text> - color/sound/volume
+	-- auto-detected from leading words, all optional. N is whole hundredths (70 = 0.7).
 	local MODBROADCAST_COLOR_NAMES = { white = true, red = true, yellow = true, green = true, cyan = true }
 	function modbroadcast(_, line, words, playerID)
 		if playerID ~= Spring.GetLocalPlayerID() then
@@ -2256,7 +2255,7 @@ else -- UNSYNCED
 			return
 		end
 		if not words[1] then
-			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] <message text>")
+			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] [vol=N] <message text>")
 			return
 		end
 		local idx = 1
@@ -2270,12 +2269,18 @@ else -- UNSYNCED
 			soundID = words[idx]
 			idx = idx + 1
 		end
+		local volumeText = ""
+		local volumeWord = words[idx] and words[idx]:match("^vol=(%d+)$")
+		if volumeWord then
+			volumeText = volumeWord
+			idx = idx + 1
+		end
 		local text = words[idx] and table.concat(words, " ", idx) or ""
 		if soundID == "" and text == "" then
-			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] <message text>")
+			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] [vol=N] <message text>")
 			return
 		end
-		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modbroadcast:" .. colorKey .. ":" .. soundID .. "::" .. text)
+		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modbroadcast:" .. colorKey .. ":" .. soundID .. ":" .. volumeText .. ":" .. text)
 	end
 
 	function spawnunitexplosion(_, line, words, playerID)
