@@ -83,6 +83,11 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local CMD_REMOVE = CMD.REMOVE
 
+local isLoadCommand = {
+	[CMD.LOAD_UNITS] = true,
+	[GameCMD.TRANSPORT_LOAD_UNIT] = true,
+}
+
 local function getCachedUnitDef(unitID)
 	local unitDefID = spGetUnitDefID(unitID)
 	if not unitDefID then
@@ -222,13 +227,23 @@ local function isTransportingUnit(transportID, unitID)
 	end
 end
 
+local function isCommandQueued(unitID, tag)
+	for i = 1, spGetUnitCommandCount(unitID), 1 do
+		local _, _, queuedTag = spGetUnitCurrentCommand(unitID, i)
+		if queuedTag == tag then
+			return true
+		end
+	end
+	return false
+end
+
 local function handleTransport(transportID, target)
 	-- Check if transport has loaded unit
 	if not IsUnitAlive(target) then
-		-- unit has been blown up, reset to unloaded
-		transportState[transportID] = transport_states.unloaded
+		-- unit has been blown up, reset to idle
+		transportState[transportID] = transport_states.idle
 		activeTransportToUnit[transportID] = nil
-		Spring.GiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], CMD.OPT_SHIFT) -- go back to base
+		Spring.GiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], 0) -- go back to base
 		return
 	else
 		-- Order the built unit to stop if it's out of the factory
@@ -343,6 +358,15 @@ local function canTransport(transportID, unitID)
 
 	local uDefObj = cachedUnitDefs[udef]
 	local tDefObj = cachedUnitDefs[tdef]
+
+	-- tractor beam transports go by free seats
+	local TransportAPI = WG.TransportAPI
+	if TransportAPI and TransportAPI.IsTractorTransport(transportID) then
+		if uDefObj.cantBeTransported then
+			return false
+		end
+		return TransportAPI.CanPassengerFitInTransporter(transportID, unitID, TransportAPI.GetPendingSeats(transportID))
+	end
 
 	if uDefObj.xsize > tDefObj.transportSize * Game.footprintScale then
 		return false
@@ -488,10 +512,30 @@ function widget:UnitCommandNotify(unitID, cmdID, cmdParams, cmdOpts)
 end
 
 function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOpts, cmdTag)
-	if (cmdID == CMD.REMOVE or cmdID == CMD.STOP) and activeTransportToUnit[unitID] then
+	if (cmdID == CMD_REMOVE or cmdID == CMD.STOP) and activeTransportToUnit[unitID] then
 		inactivateTransport(unitID)
 		pendingGuardTransports[unitID] = nil
 	end
+end
+
+function widget:UnitCmdDone(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOpts, cmdTag)
+	local target = activeTransportToUnit[unitID]
+	if
+		transportState[unitID] ~= transport_states.picking_up
+		or not isLoadCommand[cmdID]
+		or cmdParams[1] ~= target
+		or isCommandQueued(unitID, cmdTag)
+		or not IsUnitAlive(target)
+		or isTransportingUnit(unitID, target)
+	then
+		return
+	end
+	if Spring.GetUnitRulesParam(target, "inLoadAnim") == unitID then
+		return
+	end
+	transportState[unitID] = transport_states.unloaded
+	tryDeactivateWait(target)
+	spGiveOrderToUnit(unitID, CMD.GUARD, transportToFactory[unitID], CMD.OPT_SHIFT)
 end
 
 function widget:CommandNotify(cmdID, cmdParams, cmdOpts)

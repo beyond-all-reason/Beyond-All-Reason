@@ -40,8 +40,10 @@ local function installMissionApi(currentStageID)
 			DetectionLevels = {},
 			Batch = VFS.Include("luarules/mission_api/batch.lua"),
 			Variables = { VariableWritten = function() end },
+			CameraAreas = { UpdateIntervalFrames = 15, Watch = function() end, Update = function() end },
 			Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end },
 			Cutscenes = { CutsceneChanged = function() end },
+			Interface = { PublishAwaitedKinds = function() end },
 			Stages = {
 				GetCurrentStageID = function()
 					return GG["MissionAPI"].CurrentStageID

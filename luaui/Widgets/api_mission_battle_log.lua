@@ -20,6 +20,9 @@ local ENTRY_PARAM_PREFIX = "missionBattleLog_"
 ---@class MissionBattleLogMessage
 ---@field messageType integer
 ---@field message string as displayed to the player
+---@field speakerKey string? the same for one speaker in every language
+---@field speaker string? who says it, translated
+---@field image string?
 
 ---@type MissionBattleLogEntry[]
 local battleLogRaw = {}
@@ -27,7 +30,13 @@ local battleLogRaw = {}
 local battleLog = {}
 
 local function translate(entry)
-	return { messageType = entry.messageType, message = BAR.I18N(entry.messageKey, entry.messageData) }
+	return {
+		messageType = entry.messageType,
+		message = BAR.I18N(entry.messageKey, entry.messageData),
+		speakerKey = entry.speakerKey,
+		speaker = entry.speakerKey and BAR.I18N(entry.speakerKey),
+		image = entry.image,
+	}
 end
 
 local function readNewEntries()

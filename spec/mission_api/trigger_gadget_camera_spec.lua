@@ -62,6 +62,7 @@ local function loadMission()
 	modules.Tracking = {}
 	modules.Camera = camera
 	modules.Cutscenes = { CutsceneChanged = function() end }
+	modules.CameraAreas = MissionSpecEnv.include(env, "luarules/mission_api/camera_areas.lua")
 
 	local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
 	local definitions = conditionsLoader.LoadConditionDefinitions()
