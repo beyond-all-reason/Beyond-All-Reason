@@ -1,6 +1,7 @@
 local ParameterTypes = GG["MissionAPI"].Modules.ParameterTypes.Types
 
 local AI_DEFAULT_RETREAT = -1 -- each unit by its own type's setting
+local AI_DEFAULT_GROUP_RANGE = -1 -- calculates based on units count in a squad
 
 -- One unit, the one with the lowest ID, so every run picks the same.
 local function getUnitID(unitName)
@@ -40,6 +41,27 @@ local function setSquadEscort(squadName, unitName)
 	GG["CampaignAI"].SetSquadEscort(squadID, unitID, teamID)
 end
 
+local function setSquadGroupRange(squadName, range)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadGroupRange(squadID, range or AI_DEFAULT_GROUP_RANGE, teamID)
+	end
+end
+
+local function enableSquadSameSpeed(squadName)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadSameSpeed(squadID, true, teamID)
+	end
+end
+
+local function disableSquadSameSpeed(squadName)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadSameSpeed(squadID, false, teamID)
+	end
+end
+
 return {
 	{
 		type = "SetSquadRetreatThreshold",
@@ -64,5 +86,27 @@ return {
 			{ name = "unitName", required = true, type = ParameterTypes.UnitName },
 		},
 		actionFunction = setSquadEscort,
+	},
+	{
+		type = "SetSquadGroupRange",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "range", required = false, type = ParameterTypes.Fraction },
+		},
+		actionFunction = setSquadGroupRange,
+	},
+	{
+		type = "EnableSquadSameSpeed",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+		},
+		actionFunction = enableSquadSameSpeed,
+	},
+	{
+		type = "DisableSquadSameSpeed",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+		},
+		actionFunction = disableSquadSameSpeed,
 	},
 }

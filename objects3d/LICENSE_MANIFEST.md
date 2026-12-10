@@ -4,7 +4,7 @@
 
 This file lists the recorded license, contributor, and source PR for every art asset under `objects3d/` that has passed through the BAR CLA bot. Assets not yet processed through the CLA flow are not listed here — they fall under the project policy in [legal/POLICY_PROJECT_LICENSE.md](../legal/POLICY_PROJECT_LICENSE.md).
 
-Total assets recorded: **1869**
+Total assets recorded: **1871**
 
 | File | License | Contributor | PR | Date |
 |---|---|---|---|---|
@@ -1587,6 +1587,8 @@ Total assets recorded: **1869**
 | `Units/legsy_dead.s3o` | _awaiting license_ | Tharsis | #6123 | 2026-09-01 |
 | `Units/legtarg.s3o` | _awaiting license_ | Protar | #4393 | 2026-09-07 |
 | `Units/legtarg_dead.s3o` | _awaiting license_ | Protar | #4393 | 2026-09-07 |
+| `Units/legterminus.s3o` | `CC-BY-SA-4.0` | Egzothicki | #10310 | 2026-12-10 |
+| `Units/legterminus_dead.s3o` | `CC-BY-SA-4.0` | Egzothicki | #10310 | 2026-12-10 |
 | `Units/legtide.s3o` | _awaiting license_ | Mr Bob | #4951 | 2026-09-01 |
 | `Units/legtide_dead.s3o` | _awaiting license_ | Mr Bob | #4951 | 2026-09-01 |
 | `Units/legtl.s3o` | `CC-BY-SA-4.0` | ZephyrSkies | #4909 | 2026-11-07 |

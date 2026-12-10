@@ -151,6 +151,8 @@ local squad = { -- Squad params
 	REBUILD = 4,
 	RETREAT = 5,
 	PRIO_TARGET = 6,
+	GROUP_RANGE = 7,
+	SAME_SPEED = 8,
 }
 
 local task = { -- Task types
