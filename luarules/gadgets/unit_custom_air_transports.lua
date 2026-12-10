@@ -223,12 +223,10 @@ end
 local function GetUnloadSearchRadius(unitID)
 	local losRadius = spGetUnitSensorRadius(unitID, "los")
 	if not losRadius then
-		spEcho("Error: unable to determine LOS radius for transporter " .. unitID)
 		return nil
 	end
 	local radius = math.min(MAX_UNLOAD_SEARCH_RADIUS, losRadius - maxStructureFootprint * Game.squareSize)
 	if radius < Game.buildSquareSize then
-		spEcho("Error: insufficient LOS for unload position search for transporter " .. unitID)
 		return nil
 	end
 	return radius
@@ -244,7 +242,6 @@ local function FindUnloadCommandPosition(unitID, unitTeam, padType, x, y, z, fac
 	local newX, newY, newZ =
 		spCallAsTeam(unitTeam, spClosestBuildPos, unitTeam, padType, x, y, z, radius, minDistance, facing)
 	if not newX or newX < 0 then
-		spEcho("Error: no valid unload position found near target point for transporter " .. unitID)
 		return nil
 	end
 	return newX, newY, newZ
@@ -295,7 +292,6 @@ local function ApplyUnloadChange(unitID, tag, x, y, z)
 		spGiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
 		return true
 	end
-	spEcho("Error: unable to insert replacement unload command for transporter " .. unitID)
 	return false
 end
 
@@ -1477,7 +1473,6 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 		if drop.aboard then
 			drop.padType = drop.buildingDefID or GetUnloadPadType(transporterID, drop.passengerID)
 			if not drop.padType then
-				spEcho("Error: no unload pad for transporter " .. transporterID)
 				FinishUnloadCommand(transporterID, drop.tag)
 				return
 			end
@@ -1528,7 +1523,6 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 				FindFinalUnloadPosition(transporterTeamID, drop.padType, drop.x, drop.y, drop.z, drop.facing)
 		end
 		if not dropX then
-			spEcho("Error: no valid final unload position for transporter " .. transporterID)
 			FinishUnloadCommand(transporterID, drop.tag)
 			failed = true
 		elseif isUnderwater(drop.passengerID, dropY) then
@@ -1606,7 +1600,6 @@ local function ExecuteUnloadAll(
 
 	local padType = GetUnloadPadType(transporterID)
 	if not padType then
-		spEcho("Error: no unload pad for transporter " .. transporterID)
 		spUnitFinishCommand(transporterID)
 		return
 	end
@@ -1631,7 +1624,6 @@ local function ExecuteUnloadAll(
 	end
 	local dropX, dropY, dropZ = FindFinalUnloadPosition(transporterTeamID, padType, x, y, z, 0)
 	if not dropX then
-		spEcho("Error: no valid final unload position for transporter " .. transporterID)
 		spUnitFinishCommand(transporterID)
 		return
 	end
@@ -1712,7 +1704,6 @@ local function UnloadUnitFallback(transporterID, transporterDefID, transporterTe
 		return true, false
 	end
 	if not customTransportUnload[transporterDefID] or not ReadUnloadUnitParams(cmdParams) then
-		spEcho("Error: invalid custom unload command for transporter " .. transporterID)
 		spUnitFinishCommand(transporterID)
 		return true, false
 	end
@@ -1739,7 +1730,6 @@ local function UnloadAllFallback(transporterID, transporterDefID, transporterTea
 		return true, false
 	end
 	if not customTransportUnload[transporterDefID] or not ReadUnloadAllParams(cmdParams) then
-		spEcho("Error: invalid custom unload command for transporter " .. transporterID)
 		spUnitFinishCommand(transporterID)
 		return true, false
 	end
@@ -2177,11 +2167,6 @@ function gadget:AllowUnitTransportUnload(
 		-- no spot found comes back as -1, 0, 0
 		if not goalX or goalX < 0 then
 			-- for a building out of sight that blocks the spot once seen
-			spEcho(
-				"Error: no valid unload position found near target point for transporter "
-					.. transporterID
-					.. ", aborting unload"
-			)
 			return false
 		end
 	end
@@ -2290,7 +2275,6 @@ function gadget:AllowCommand(
 		end
 		local x, y, z = cmdParams[1], cmdParams[2], cmdParams[3]
 		if not x or not y or not z then
-			spEcho("Error: invalid unload position for transporter " .. unitID)
 			return false
 		end
 		local passengerID = (cmdID == CMD.UNLOAD_UNIT or cmdID == CMD_UNLOAD_UNIT) and cmdParams[4] or nil
@@ -2301,7 +2285,6 @@ function gadget:AllowCommand(
 		local facing = buildingDefID and (cmdParams[5] or 0) or 0
 		local padType = buildingDefID or GetUnloadPadType(unitID, passengerID, cmdOptions.shift)
 		if not padType then
-			spEcho("Error: no unload pad for transporter " .. unitID)
 			return false
 		end
 		if buildingDefID and spCallAsTeam(unitTeam, spTestBuildOrder, padType, x, y, z, facing) == 0 then
