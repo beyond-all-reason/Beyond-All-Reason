@@ -583,7 +583,7 @@ end
 ---@param extractor table
 ---@param spot table must be a full spot, not just position. isMex or isGeo field required for things to work.
 ---@param metalMap boolean if this is for a metal map. If so it's used for upgrade visualizing only and takes a different code path.
----@return table format is { buildingId, x, y, z, facing, owner }
+---@return table? command { buildingId, x, y, z, facing, owner }
 local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	if metalMap and not spot then
 		return previewMetalMapExtractorCommand(params, extractor)

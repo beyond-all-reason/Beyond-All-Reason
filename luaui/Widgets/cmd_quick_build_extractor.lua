@@ -24,6 +24,7 @@ local CMD_RECLAIM = CMD.RECLAIM
 local spGetActiveCommand = Spring.GetActiveCommand
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitPosition = Spring.GetUnitPosition
+local spTestBuildOrder = Spring.TestBuildOrder
 
 local mathAbs = math.abs
 local mathHuge = math.huge
@@ -35,7 +36,8 @@ local mathPiHalf = math.pi / 2
 local geoPlacementRadius = 5000
 local mexPlacementRadius = 2000
 
-local mexConstructors
+---@type table<UnitID, ResourceSpotConstructor?>
+local mexConstructors = {}
 local geoConstructors
 local mexBuildings = {} ---@type table<UnitDefID, number?>
 local geoBuildings
@@ -188,6 +190,29 @@ local function drawBuildPreview(cmd)
 end
 
 local selectedUnits = Spring.GetSelectedUnits()
+local mexAlternatives = {} ---@type UnitDefID[]
+
+local function updateMexAlternatives()
+	mexAlternatives = {}
+	local seen = {}
+	for i = 1, #selectedUnits do
+		local constructor = mexConstructors[selectedUnits[i]]
+		if constructor then
+			for _, building in ipairs(constructor.building) do
+				local mex = -building
+				---@cast mex UnitDefID
+				if mex ~= bestMex and not seen[mex] then
+					seen[mex] = true
+					mexAlternatives[#mexAlternatives + 1] = mex
+				end
+			end
+		end
+	end
+	table.sort(mexAlternatives, function(a, b)
+		return mexBuildings[a] > mexBuildings[b] or (mexBuildings[a] == mexBuildings[b] and a < b)
+	end)
+end
+
 function widget:SelectionChanged(sel)
 	buildPress = nil
 	selectedUnits = sel
@@ -198,6 +223,7 @@ function widget:SelectionChanged(sel)
 		end
 	end
 	bestMex = spotBuilder.GetBestExtractorFromBuilders(selectedUnits, mexConstructors, mexBuildings)
+	updateMexAlternatives()
 	bestGeo = spotBuilder.GetBestExtractorFromBuilders(selectedUnits, geoConstructors, geoBuildings)
 	selectionDirty = true
 end
@@ -334,6 +360,21 @@ local function updatePreview(mx, my)
 		reuseCmdPos[2] = src.y
 		reuseCmdPos[3] = src.z
 		local cmd = spotBuilder.PreviewExtractorCommand(reuseCmdPos, extractor, selectedSpot, metalMap)
+		if not cmd and selectedMex and selectedSpot and not unitUuid then
+			for _, mex in ipairs(mexAlternatives) do
+				local alternative = spotBuilder.PreviewExtractorCommand(reuseCmdPos, mex, selectedSpot, metalMap)
+				if alternative then
+					cmd = alternative
+					selectedMex = mex
+					break
+				end
+			end
+		end
+		-- An upgrade uses the occupied position directly, bypassing the normal placement search.
+		if cmd and unitUuid and spTestBuildOrder(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5]) == 0 then
+			clearGhostBuild()
+			return
+		end
 		drawBuildPreview(cmd)
 	else
 		clearGhostBuild()

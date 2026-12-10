@@ -10,6 +10,8 @@ describe("Quick Build right-click", function()
 	---@type table<integer, boolean>
 	local cloaked
 	local cursorOverrides = {}
+	---@type table<integer, boolean>
+	local blockedMexes = {}
 	local hoveredDef = 0
 	local x, shift = 102, false
 	local occupied = false
@@ -23,7 +25,9 @@ describe("Quick Build right-click", function()
 	before_each(function()
 		quick, cursorOverrides, orders, cloaked = {}, {}, {}, {}
 		x, shift, hoveredDef, occupied = 102, false, 0, false
-		local constructors = { [11] = { building = { -7 } } }
+		blockedMexes = {}
+		local constructors =
+			{ [11] = { building = { -7 } }, [14] = { building = { -7, -8 } }, [15] = { building = { -9 } } }
 		local geoConstructors = { [11] = { building = { -11 } } }
 		local function empty() end
 		env = SpecEnv.new({
@@ -79,6 +83,9 @@ describe("Quick Build right-click", function()
 						return occupied
 					end,
 					PreviewExtractorCommand = function(pos, mex)
+						if not occupied and blockedMexes[mex] then
+							return nil
+						end
 						return { mex, pos[1], 0, pos[3], 0, 1 }
 					end,
 					ApplyPreviewCmds = function(cmds, _, append, insertInRoute)
@@ -119,6 +126,9 @@ describe("Quick Build right-click", function()
 					end
 					return "ground", { mx, 0, 100 }
 				end,
+				TestBuildOrder = function(unitDefID)
+					return blockedMexes[unitDefID] and 0 or 2
+				end,
 				SetMouseCursor = function(cursor)
 					cursorOverrides[#cursorOverrides + 1] = cursor
 				end,
@@ -157,6 +167,42 @@ describe("Quick Build right-click", function()
 		shift = true
 		quick:MouseRelease(x, 100, 3)
 		assert.same({ { 7, 102, 100, true, true } }, orders)
+	end)
+
+	it("falls back to the best buildable mex from the selected builders", function()
+		quick:SelectionChanged({ 11, 14, 15 })
+		blockedMexes[7] = true
+
+		assert.is_true(quick:MousePress(x, 100, 3))
+		assert.same({}, orders)
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 9, 102, 100, false, true } }, orders)
+	end)
+
+	it("can use a builder's second mex option and leaves the click alone if none fit", function()
+		quick:SelectionChanged({ 11, 14 })
+		blockedMexes[7] = true
+
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 8, 102, 100, false, true } }, orders)
+
+		blockedMexes[8] = true
+		assert.is_false(quick:MousePress(x, 100, 3))
+		assert.equal(1, #orders)
+	end)
+
+	it("leaves a right-click alone when the replacement cannot be placed on the existing mex", function()
+		occupied = true
+		hoveredDef = 8
+		blockedMexes[7] = true
+
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.same({}, cursorOverrides)
+		assert.is_false(quick:MousePress(x, 100, 3))
+		assert.is_false(quick:MouseRelease(x, 100, 3))
+		assert.same({}, orders)
 	end)
 
 	it("starts only within the fixed distance from the spot center", function()
