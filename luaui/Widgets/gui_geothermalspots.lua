@@ -33,6 +33,7 @@ local outersize = 3.32 -- outersize-innersize = circle width
 
 local occupiedRadius = 110 -- a geothermal extractor within this range occupies the spot
 local pollFrames = 151 -- every spot is re-checked this often (enemy extractors fire no callins)
+local shroudGeneration, shroudRevision = 0, 0 -- WG.shroud state last applied
 local fadeFrames = 16 -- a ring fades in or out over 15 frames in the shader
 
 local spIsGUIHidden = Spring.IsGUIHidden
@@ -323,7 +324,12 @@ local function initGL4()
 end
 
 -- Returns whether a visible geothermal extractor is on the spot
+-- A spot on never seen ground under a shroud (WG.shroud) counts as taken too: it is not shown.
 local function isSpotOccupied(spot)
+	local shroud = WG.shroud
+	if shroud and shroud.active and shroud.isHidden(spot.x, spot.z) then
+		return true
+	end
 	local units = spGetUnitsInSphere(spot.x, spot.y, spot.z, occupiedRadius)
 	for j = 1, #units do
 		if extractors[spGetUnitDefID(units[j])] then
@@ -494,6 +500,12 @@ function widget:GameFrame(gf)
 		geoRebuildFrame = nil
 		widget:Initialize()
 		return
+	end
+	local shroud = WG.shroud
+	local generation, revision = shroud and shroud.generation or 0, shroud and shroud.revision or 0
+	if generation ~= shroudGeneration or revision ~= shroudRevision then
+		shroudGeneration, shroudRevision = generation, revision
+		checkspots = true
 	end
 	if checkspots or gf >= sceduledCheckedSpotsFrame then
 		checkGeothermalspots()

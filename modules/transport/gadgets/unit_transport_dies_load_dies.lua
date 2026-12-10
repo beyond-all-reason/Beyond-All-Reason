@@ -27,6 +27,10 @@ function gadget:GetInfo()
 	}
 end
 
+if Spring.GetModOptions().beta_tractorbeam == true then
+	return false
+end
+
 local isParatrooper = {}
 
 for udid, ud in pairs(UnitDefs) do

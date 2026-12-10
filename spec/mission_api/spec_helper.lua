@@ -90,6 +90,9 @@ local function ignoreWrite() end
 
 local MissionSpecEnv = {}
 
+-- GG.Sight's def in specs, apart from any def a spec uses
+MissionSpecEnv.SIGHT_UNIT_DEF_ID = 9999
+
 ---A SpecEnv holding the mission stubs. Its GG is the spec file's own, which is where
 ---Builders.MissionApi installs GG['MissionAPI'].
 ---@param overrides table|nil globals for the env; a table for Spring, CMD or math is
@@ -119,6 +122,7 @@ function MissionSpecEnv.new(overrides)
 
 	local env = SpecEnv.new(globals)
 
+	env.GG.Sight = env.GG.Sight or { UnitDefID = MissionSpecEnv.SIGHT_UNIT_DEF_ID }
 	env.GG.UnitAttributes = {
 		SetUnitDefAttribute = ignoreWrite,
 		SetUnitAttribute = ignoreWrite,
@@ -156,6 +160,7 @@ function MissionSpecEnv.registerModules(env)
 	modules.SeismicContacts = modules.SeismicContacts or includeModule("luarules/mission_api/seismic_contacts.lua")
 	modules.DetectionLevels = modules.DetectionLevels or includeModule("luarules/mission_api/detection_levels.lua")
 	modules.Batch = modules.Batch or includeModule("luarules/mission_api/batch.lua")
+	modules.Interface = modules.Interface or includeModule("luarules/mission_api/interface.lua")
 	return modules
 end
 

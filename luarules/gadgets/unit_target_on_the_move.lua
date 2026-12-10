@@ -222,7 +222,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function isAlliedUnit(teamID, unitID)
 		local unitTeam = spGetUnitTeam(unitID)
-		return unitTeam and spAreTeamsAllied(teamID, unitTeam)
+		return unitTeam and spAreTeamsAllied(unitTeam, teamID)
 	end
 
 	local function testTargetUnit(unitID, weaponList, target)
@@ -828,7 +828,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			elseif nParams == 1 then
 				local target = cmdParams[1]
-				if spValidUnitID(target) and not spAreTeamsAllied(unitTeam, spGetUnitTeam(target)) then
+				if spValidUnitID(target) and not spAreTeamsAllied(spGetUnitTeam(target), unitTeam) then
 					if allowTargetUnit(unitID, weaponList, target) then
 						addTargetList = {
 							{
