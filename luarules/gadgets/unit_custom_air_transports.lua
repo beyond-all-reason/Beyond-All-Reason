@@ -1008,7 +1008,7 @@ end
 -- an enemy an area load may pick: stunned, or any once hovering over one is enough to lift it
 ---@param passengerID UnitID
 local function EnemyLoadable(passengerID)
-	return ALLOW_ENEMY_LOAD_MODE > 2 or spGetUnitIsStunned(passengerID) == true
+	return ALLOW_ENEMY_LOAD_MODE > 1 or spGetUnitIsStunned(passengerID) == true
 end
 
 -- claims readable by allies: the load preview draws which transport picks which unit.
