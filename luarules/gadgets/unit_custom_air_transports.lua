@@ -89,8 +89,8 @@ local UNLOAD_RADIUS = tractorbeamDefs.UNLOAD_RADIUS or 32 -- elmos XZ; transport
 local CMD_AREA_LOAD = GameCMD.TRANSPORT_AREA_LOAD
 local CMD_LOAD_UNIT = GameCMD.TRANSPORT_LOAD_UNIT
 local CMD_LOAD_WAIT = GameCMD.TRANSPORT_LOAD_WAIT
-local CMD_UNLOAD_UNIT = GameCMD.CUSTOM_UNLOAD_UNIT
-local CMD_UNLOAD_ALL = GameCMD.CUSTOM_UNLOAD_ALL
+local CMD_UNLOAD_UNIT = GameCMD.TRANSPORT_UNLOAD_UNIT
+local CMD_UNLOAD_ALL = GameCMD.TRANSPORT_UNLOAD_ALL
 local UNLOAD_POSITION_CHECK_INTERVAL = 30
 local MAX_UNLOAD_SEARCH_RADIUS = 512
 local CACHED_CYLINDER_UNITS_LIFESPAN = 1 -- frames
@@ -2275,7 +2275,7 @@ function gadget:AllowCommand(
 			return true
 		end
 		if not isCustomUnload then
-			-- every tractor beam unload should come as CUSTOM_UNLOAD_UNIT / CUSTOM_UNLOAD_ALL: report this
+			-- every tractor beam unload should come as TRANSPORT_UNLOAD_UNIT / TRANSPORT_UNLOAD_ALL: report this
 			spEcho(
 				("[TRACTOR UNLOAD BUG] engine %s given to tractor transport %d (player %s, fromLua %s, fromSynced %s, fromInsert %s, params %s): a widget or gadget still uses the engine unload command, please report"):format(
 					cmdID == CMD.UNLOAD_UNIT and "UNLOAD_UNIT" or "UNLOAD_UNITS",

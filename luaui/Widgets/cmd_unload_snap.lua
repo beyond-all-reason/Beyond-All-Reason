@@ -21,8 +21,8 @@ end
 -- drops go to spots TestBuildOrder found free (LOS aware, unlike ClosestBuildPos), so the ghost is where it lands
 
 local TransportUI = VFS.Include("luaui/Include/transport_ui.lua")
-local CMD_UNLOAD_ALL = GameCMD.CUSTOM_UNLOAD_ALL -- a drop of the whole cargo; the transports' unload button
-local CMD_UNLOAD_NAMED = GameCMD.CUSTOM_UNLOAD_UNIT -- a drop of one passenger
+local CMD_UNLOAD_ALL = GameCMD.TRANSPORT_UNLOAD_ALL -- a drop of the whole cargo; the transports' unload button
+local CMD_UNLOAD_NAMED = GameCMD.TRANSPORT_UNLOAD_UNIT -- a drop of one passenger
 -- the engine's own unload commands still count: other transports and other widgets give them
 local AREA_UNLOAD_COMMANDS = { [CMD_UNLOAD_ALL] = true, [CMD.UNLOAD_UNITS] = true }
 local NAMED_UNLOAD_COMMANDS = { [CMD_UNLOAD_NAMED] = true, [CMD.UNLOAD_UNIT] = true }
@@ -33,6 +33,13 @@ local UNLOAD_COMMANDS = {
 	[CMD.UNLOAD_UNIT] = true,
 }
 local QUEUED_UNLOAD_COMMANDS = UNLOAD_COMMANDS
+-- the engine command that does the same for a transport without a tractor beam
+local ENGINE_UNLOAD = {
+	[CMD_UNLOAD_ALL] = CMD.UNLOAD_UNITS,
+	[CMD.UNLOAD_UNITS] = CMD.UNLOAD_UNITS,
+	[CMD_UNLOAD_NAMED] = CMD.UNLOAD_UNIT,
+	[CMD.UNLOAD_UNIT] = CMD.UNLOAD_UNIT,
+}
 local LOAD_COMMANDS = {
 	[GameCMD.TRANSPORT_AREA_LOAD] = true,
 	[GameCMD.TRANSPORT_LOAD_UNIT] = true,
@@ -1404,7 +1411,7 @@ function widget:UnitCommandNotify(unitID, cmdID, params, options)
 end
 
 -- other transports in the selection still get the engine's plain order
-local function passToOtherTransports(_, params, options)
+local function passToOtherTransports(cmdID, params, options)
 	if drop then
 		return
 	end
@@ -1413,7 +1420,7 @@ local function passToOtherTransports(_, params, options)
 		local unitID = selected[i]
 		local carried = spGetUnitIsTransporting(unitID)
 		if carried and #carried > 0 and not TransportAPI.IsTractorTransport(unitID) then
-			spGiveOrderToUnit(unitID, CMD.UNLOAD_UNITS, params, options.coded)
+			spGiveOrderToUnit(unitID, ENGINE_UNLOAD[cmdID], params, options.coded)
 		end
 	end
 end

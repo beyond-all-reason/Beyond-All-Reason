@@ -1,7 +1,7 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local UNLOAD_UNIT, UNLOAD_UNITS, INSERT, REMOVE = 81, 80, 1, 2
-local CUSTOM_UNLOAD_UNIT, CUSTOM_UNLOAD_ALL = 39754, 39755
+local TRANSPORT_UNLOAD_UNIT, TRANSPORT_UNLOAD_ALL = 39754, 39755
 
 local function fixture()
 	local frame, canUnload, canLoad, los = 0, 1, 1, 300
@@ -144,8 +144,8 @@ local function fixture()
 			TRANSPORT_AREA_LOAD = 39751,
 			TRANSPORT_LOAD_UNIT = 39752,
 			TRANSPORT_LOAD_WAIT = 39753,
-			CUSTOM_UNLOAD_UNIT = CUSTOM_UNLOAD_UNIT,
-			CUSTOM_UNLOAD_ALL = CUSTOM_UNLOAD_ALL,
+			TRANSPORT_UNLOAD_UNIT = TRANSPORT_UNLOAD_UNIT,
+			TRANSPORT_UNLOAD_ALL = TRANSPORT_UNLOAD_ALL,
 		},
 		CMD = {
 			LOAD_ONTO = 75,
@@ -255,7 +255,7 @@ describe("custom air transport unloads", function()
 		control.building(true)
 		assert.is_false(gadget:AllowCommand(7, 1, 3, UNLOAD_UNIT, { 100, 10, 100, 5, 3 }, { coded = 0 }, 1))
 		assert.same({ 3, 4, 100, 10, 100, 140, -12, 3 }, searches[1])
-		assert.same({ CUSTOM_UNLOAD_UNIT, { 128, 10, 100, 5, 3 } }, orders[1])
+		assert.same({ TRANSPORT_UNLOAD_UNIT, { 128, 10, 100, 5, 3 } }, orders[1])
 	end)
 
 	it("rejects a visibly blocked building click without issuing an order", function()
@@ -278,7 +278,7 @@ describe("custom air transport unloads", function()
 	it("preserves the first snapped center and facing when replacing a visibly blocked command", function()
 		local gadget, queue, _, searches, _, _, control = fixture()
 		control.building(true)
-		queue[1] = { id = CUSTOM_UNLOAD_UNIT, tag = 10, options = 32, params = { 100, 10, 100, 5, 3 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_UNIT, tag = 10, options = 32, params = { 100, 10, 100, 5, 3 } }
 		queue[2] = { id = 99, tag = 11, options = 0, params = {} }
 		start(gadget, queue)
 		control.frame(1)
@@ -304,7 +304,7 @@ describe("custom air transport unloads", function()
 
 	it("adjusts a hidden-blocked mobile drop locally without replacing its command", function()
 		local gadget, queue, _, searches, drops, _, control = fixture()
-		queue[1] = { id = CUSTOM_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5 } }
 		queue[2] = { id = 99, tag = 11, options = 0, params = {} }
 		control.hiddenBlocked(true)
 		control.finalX(116)
@@ -323,7 +323,7 @@ describe("custom air transport unloads", function()
 		local gadget, queue, _, _, drops, _, control = fixture()
 		control.hiddenBlocked(true)
 		control.finalX(164)
-		queue[1] = { id = CUSTOM_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5 } }
 		start(gadget, queue)
 		control.frame(1)
 		gadget:GameFrame(1)
@@ -336,7 +336,7 @@ describe("custom air transport unloads", function()
 		local gadget, queue, _, searches, drops, _, control = fixture()
 		control.visibleBlocked(true)
 		control.finalX(-1)
-		queue[1] = { id = CUSTOM_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
 		start(gadget, queue)
 		control.frame(1)
 		gadget:GameFrame(1)
@@ -351,7 +351,7 @@ describe("custom air transport unloads", function()
 		local gadget, queue, _, searches, _, errors, control = fixture()
 		control.visibleBlocked(true)
 		control.rejectInsert(true)
-		queue[1] = { id = CUSTOM_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
 		start(gadget, queue)
 		control.frame(7)
 		gadget:GameFrame(7)
@@ -364,7 +364,7 @@ describe("custom air transport unloads", function()
 
 	it("does not unload after the active command is canceled", function()
 		local gadget, queue, _, _, drops, _, control = fixture()
-		queue[1] = { id = CUSTOM_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
 		start(gadget, queue)
 		queue[1] = nil
 		control.frame(7)
@@ -378,7 +378,7 @@ describe("custom air transport unloads", function()
 		local gadget, queue, _, _, drops, _, control = fixture()
 		control.building(true)
 		control.hiddenBlocked(true)
-		queue[1] = { id = CUSTOM_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5, 2 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5, 2 } }
 		start(gadget, queue)
 		control.frame(1)
 		gadget:GameFrame(1)
@@ -394,7 +394,7 @@ describe("custom air transport unloads", function()
 		local gadget, queue, _, searches, drops, _, control = fixture()
 		control.hiddenBlocked(true)
 		control.finalX(-1)
-		queue[1] = { id = CUSTOM_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
 		start(gadget, queue)
 		control.frame(1)
 		gadget:GameFrame(1)
@@ -411,7 +411,7 @@ describe("custom air transport unloads", function()
 			local gadget, queue, _, _, drops, _, control = fixture()
 			control.hiddenBlocked(true)
 			control.finalX(x)
-			queue[1] = { id = CUSTOM_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
+			queue[1] = { id = TRANSPORT_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
 			start(gadget, queue)
 			control.frame(1)
 			gadget:GameFrame(1)
@@ -425,8 +425,8 @@ describe("custom air transport unloads", function()
 
 	it("starts consecutive unloads while the previous animation is still active", function()
 		local gadget, queue, _, _, drops, _, control = fixture()
-		queue[1] = { id = CUSTOM_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5 } }
-		queue[2] = { id = CUSTOM_UNLOAD_UNIT, tag = 11, options = 0, params = { 100, 10, 100, 6 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5 } }
+		queue[2] = { id = TRANSPORT_UNLOAD_UNIT, tag = 11, options = 0, params = { 100, 10, 100, 6 } }
 		start(gadget, queue)
 		for i = 1, 4 do
 			control.frame(i)
@@ -438,7 +438,7 @@ describe("custom air transport unloads", function()
 
 	it("waits for an active load before unloading", function()
 		local gadget, queue, _, _, drops, _, control = fixture()
-		queue[1] = { id = CUSTOM_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
+		queue[1] = { id = TRANSPORT_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
 		control.canUnload(0)
 		start(gadget, queue)
 		control.frame(1)

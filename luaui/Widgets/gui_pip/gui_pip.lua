@@ -2497,8 +2497,8 @@ local cmdColors = {
 	[CMD.LOAD_UNITS] = { 0.4, 0.9, 0.9, 0.7 },
 	[CMD.UNLOAD_UNIT] = { 1.0, 0.8, 0.0, 0.7 },
 	[CMD.UNLOAD_UNITS] = { 1.0, 0.8, 0.0, 0.7 },
-	[GameCMD.CUSTOM_UNLOAD_UNIT] = { 1.0, 0.8, 0.0, 0.7 },
-	[GameCMD.CUSTOM_UNLOAD_ALL] = { 1.0, 0.8, 0.0, 0.7 },
+	[GameCMD.TRANSPORT_UNLOAD_UNIT] = { 1.0, 0.8, 0.0, 0.7 },
+	[GameCMD.TRANSPORT_UNLOAD_ALL] = { 1.0, 0.8, 0.0, 0.7 },
 	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = { 1.0, 0.75, 0.0, 0.3 },
 }
 
@@ -2516,8 +2516,8 @@ local cmdCursors = {
 	[CMD.LOAD_UNITS] = "Load units",
 	[CMD.UNLOAD_UNIT] = "Unload units",
 	[CMD.UNLOAD_UNITS] = "Unload units",
-	[GameCMD.CUSTOM_UNLOAD_UNIT] = "Unload units",
-	[GameCMD.CUSTOM_UNLOAD_ALL] = "Unload units",
+	[GameCMD.TRANSPORT_UNLOAD_UNIT] = "Unload units",
+	[GameCMD.TRANSPORT_UNLOAD_ALL] = "Unload units",
 	[CMD.DGUN] = "Attack", -- DGun cursor doesn't work, use Attack instead
 	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = "settarget",
 }
@@ -2536,8 +2536,8 @@ local positionCmds = {
 	[38521] = true, -- jump
 	[CMD.UNLOAD_UNIT] = true,
 	[CMD.UNLOAD_UNITS] = true,
-	[GameCMD.CUSTOM_UNLOAD_UNIT] = true,
-	[GameCMD.CUSTOM_UNLOAD_ALL] = true,
+	[GameCMD.TRANSPORT_UNLOAD_UNIT] = true,
+	[GameCMD.TRANSPORT_UNLOAD_ALL] = true,
 	[CMD.LOAD_UNITS] = true,
 	[CMD.GUARD] = true,
 }
@@ -9031,8 +9031,8 @@ local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius)
 		and cmdID ~= CMD.FIGHT
 		and cmdID ~= CMD.UNLOAD_UNIT
 		and cmdID ~= CMD.UNLOAD_UNITS
-		and cmdID ~= GameCMD.CUSTOM_UNLOAD_UNIT
-		and cmdID ~= GameCMD.CUSTOM_UNLOAD_ALL
+		and cmdID ~= GameCMD.TRANSPORT_UNLOAD_UNIT
+		and cmdID ~= GameCMD.TRANSPORT_UNLOAD_ALL
 	then
 		id = GetIDAtPoint(wx, wz)
 
@@ -15205,8 +15205,8 @@ function miscState.hist.Init()
 		CMD.LOAD_UNITS,
 		CMD.UNLOAD_UNIT,
 		CMD.UNLOAD_UNITS,
-		GameCMD.CUSTOM_UNLOAD_UNIT,
-		GameCMD.CUSTOM_UNLOAD_ALL,
+		GameCMD.TRANSPORT_UNLOAD_UNIT,
+		GameCMD.TRANSPORT_UNLOAD_ALL,
 		GameCMD.UNIT_SET_TARGET_NO_GROUND,
 	}
 	hist.cmdKind, hist.cmdColor = {}, {}

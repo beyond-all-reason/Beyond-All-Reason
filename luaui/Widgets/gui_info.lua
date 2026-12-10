@@ -2839,7 +2839,7 @@ local mapSizeX, mapSizeZ = Game.mapSizeX, Game.mapSizeZ
 local function unloadUnitCmd(transportID)
 	local api = WG.TransportAPI
 	if api and api.IsTractorTransport(transportID) then
-		return GameCMD.CUSTOM_UNLOAD_UNIT
+		return GameCMD.TRANSPORT_UNLOAD_UNIT
 	end
 	return CMD.UNLOAD_UNIT
 end
