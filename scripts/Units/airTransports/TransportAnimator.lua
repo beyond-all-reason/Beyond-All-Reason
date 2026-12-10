@@ -343,12 +343,14 @@ function TransportAnimator.Load(passengerData, doAnim)
 		passengerData.cachedPosY = nil
 		passengerData.cachedPosZ = nil
 		if not aborted then
-			---@type { isBuilding: boolean, levelGround: boolean }?
+			---@type table
 			local passengerDef = UnitDefs[spGetUnitDefID(passengerData.id)]
-			if passengerDef and passengerDef.isBuilding and passengerDef.levelGround then
-				-- Keep the beam at the cargo slot while UnitAttach restores the foundation at the pickup site.
+			if passengerDef.isBuilding and passengerDef.levelGround then
+				-- Keep the beam pointed at the cargo slot during attachment.
 				passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ =
 					spGetUnitPiecePosDir(transporterID, passengerData.slotID)
+
+				-- UnitAttach restores the ground at the building's position, so move it back to its original foundation.
 				spMoveCtrlSetPosition(passengerData.id, passengerPosX, passengerPosY, passengerPosZ)
 			end
 		end
