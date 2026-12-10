@@ -660,6 +660,7 @@ local function ProcessDGunCommand(unitID, unitDefID, cmdParams)
 	-- If no allies threatened, then it's a nominal dgun
 	if not risksAllies and not allyThreatInfo then
 		ForwardAnalyticsEvent("dgun_nominal", {
+			time = spGetGameFrame(),
 			position = { targetX, targetY, targetZ },
 			gameID = GetGameID(),
 			reason = "No allies threatened",
@@ -670,6 +671,7 @@ local function ProcessDGunCommand(unitID, unitDefID, cmdParams)
 	-- If frontline indicators are present, then all DGuns are ok
 	if enemiesNearby then
 		ForwardAnalyticsEvent("dgun_grief_negative", {
+			time = spGetGameFrame(),
 			position = { targetX, targetY, targetZ },
 			gameID = GetGameID(),
 			reason = explanation,
@@ -680,6 +682,7 @@ local function ProcessDGunCommand(unitID, unitDefID, cmdParams)
 	-- If no frontline indicators are present and we don't threaten enough allied metal (or we are Dgunning to prevent capture), it's ok
 	if not risksAllies and allyThreatInfo then
 		ForwardAnalyticsEvent("dgun_grief_negative", {
+			time = spGetGameFrame(),
 			position = { targetX, targetY, targetZ },
 			gameID = GetGameID(),
 			reason = allyThreatInfo,
@@ -689,6 +692,7 @@ local function ProcessDGunCommand(unitID, unitDefID, cmdParams)
 
 	-- Otherwise it's classified as griefing
 	ForwardAnalyticsEvent("dgun_grief_positive", {
+		time = spGetGameFrame(),
 		position = { targetX, targetY, targetZ },
 		gameID = GetGameID(),
 		reason = allyThreatInfo,
@@ -696,8 +700,8 @@ local function ProcessDGunCommand(unitID, unitDefID, cmdParams)
 end
 
 -- Observe DGun commands and write analytics for local commanders only.
-function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams)
-	if unitTeam ~= myTeamID or not isCommander[unitDefID] then
+function gadget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpts, cmdTag, playerID)
+	if playerID ~= myPlayerID or not isCommander[unitDefID] then
 		return
 	end
 
