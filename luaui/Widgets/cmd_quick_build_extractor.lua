@@ -47,6 +47,10 @@ local bestMex
 
 local unitShape = false
 local activeShape
+-- The extractor at the cursor and the line from it to the preview, as extractor snap shows them.
+local cursorShape
+local cursorPos = { x = 0, y = 0, z = 0 }
+local cursorTarget ---@type table? the preview command the line leads to
 
 ---@type { x: number, y: number, z: number }?
 local selectedSpot
@@ -78,6 +82,9 @@ local reuseUnitShape = { 0, 0, 0, 0, 0, 0 }
 
 local updateTime = 0.0
 local lastMx, lastMy = -1, -1
+local lastGx, lastGz ---@type number?, number?
+local previewAge = 0
+local PREVIEW_MAX_AGE = 5 -- updates, a quarter of a second
 local selectionDirty = true
 
 local isCloakableBuilder = {}
@@ -138,11 +145,56 @@ function widget:Initialize()
 	end
 end
 
+local function clearCursorGhost()
+	if cursorShape then
+		WG.StopDrawUnitShapeGL4(cursorShape)
+		cursorShape = nil
+	end
+	cursorTarget = nil
+end
+
+-- Shows the extractor where the cursor points whenever the preview snapped away from it.
+local function updateCursorGhost(cmd)
+	local mx, my = spGetMouseState()
+	local _, pos = spTraceScreenRay(mx, my, true, false, false, true)
+	if not pos or not pos[1] then
+		clearCursorGhost()
+		return
+	end
+	local unitDefID = mathAbs(cmd[1])
+	local x, y, z = Spring.Pos2BuildPos(unitDefID, pos[1], pos[2], pos[3], cmd[5])
+	if not x or mathDistance2dSquared(x, z, cmd[2], cmd[4]) < 1 then
+		clearCursorGhost()
+		return
+	end
+	local target = cursorTarget
+	if
+		cursorShape
+		and (
+			cursorPos.x ~= x
+			or cursorPos.y ~= y
+			or cursorPos.z ~= z
+			or not target
+			or target[1] ~= cmd[1]
+			or target[5] ~= cmd[5]
+		)
+	then
+		WG.StopDrawUnitShapeGL4(cursorShape)
+		cursorShape = nil
+	end
+	cursorPos.x, cursorPos.y, cursorPos.z = x, y, z
+	cursorTarget = cmd
+	if not cursorShape and WG.DrawUnitShapeGL4 then
+		cursorShape = WG.DrawUnitShapeGL4(unitDefID, x, y, z, cmd[5] * mathPiHalf, 0.4, cmd[6], 0.15, 0.3)
+	end
+end
+
 local function clearGhostBuild()
 	if WG.DrawUnitShapeGL4 and activeShape then
 		WG.StopDrawUnitShapeGL4(activeShape)
 		activeShape = nil
 	end
+	clearCursorGhost()
 	selectedMex = nil
 	selectedGeo = nil
 	showMexUpgradeCursor = false
@@ -239,6 +291,12 @@ local function updatePreview(mx, my)
 		return
 	end
 
+	-- The ground behind the minimap is not what a click on the minimap targets.
+	if Spring.IsAboveMiniMap(mx, my) then
+		clearGhostBuild()
+		return
+	end
+
 	local _, activeCmd = spGetActiveCommand()
 	if activeCmd and (activeCmd < 0 or activeCmd == CMD_RECLAIM) then
 		clearGhostBuild()
@@ -250,11 +308,25 @@ local function updatePreview(mx, my)
 		return
 	end
 
-	-- Keep checking a hovered upgrade while the target can change under a stationary cursor.
-	if mx == lastMx and my == lastMy and not selectionDirty and not showMexUpgradeCursor then
+	-- The preview is kept while nothing it depends on has changed. The cursor can rest while the camera
+	-- moves the ground under it, so the ground position is compared as well. Buildings and queues
+	-- change without any input, so the preview is also rebuilt after a few updates.
+	local _, hoverPos = spTraceScreenRay(mx, my, true, false, false, true)
+	local gx, gz = hoverPos and hoverPos[1], hoverPos and hoverPos[3]
+	previewAge = previewAge + 1
+	if
+		mx == lastMx
+		and my == lastMy
+		and gx == lastGx
+		and gz == lastGz
+		and previewAge < PREVIEW_MAX_AGE
+		and not selectionDirty
+		and not showMexUpgradeCursor
+	then
 		return
 	end
-	lastMx, lastMy = mx, my
+	lastMx, lastMy, lastGx, lastGz = mx, my, gx, gz
+	previewAge = 0
 	selectionDirty = false
 
 	local extractor
@@ -417,6 +489,12 @@ function widget:Update(dt)
 		end
 	end
 
+	-- The extractor at the cursor follows the mouse every frame; the preview itself runs on the timer.
+	if buildCmd[1] then
+		updateCursorGhost(buildCmd[1])
+	end
+
+	-- Set the cursor every frame to avoid flicker. The rest of the work runs on the timer.
 	if showMexUpgradeCursor and buildCmd[1] then
 		spSetMouseCursor("upgmex")
 	end
@@ -480,6 +558,24 @@ function widget:MouseRelease(x, y, button)
 	end
 	lastMx, lastMy = -1, -1
 	return true
+end
+
+local function makeLine(x1, y1, z1, x2, y2, z2)
+	gl.Vertex(x1, y1, z1)
+	gl.Vertex(x2, y2, z2)
+end
+
+function widget:DrawWorld()
+	local target = cursorTarget
+	if not target then
+		return
+	end
+	gl.DepthTest(false)
+	gl.LineWidth(2)
+	gl.Color(1, 1, 0, 0.45)
+	gl.BeginEnd(GL.LINE_STRIP, makeLine, cursorPos.x, cursorPos.y, cursorPos.z, target[2], target[3], target[4])
+	gl.LineWidth(1.0)
+	gl.DepthTest(true)
 end
 
 function widget:Shutdown()

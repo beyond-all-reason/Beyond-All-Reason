@@ -15,6 +15,8 @@ describe("Quick Build right-click", function()
 	local hoveredDef = 0
 	local x, shift = 102, false
 	local occupied = false
+	local overMinimap = false
+	local cameraShift = 0
 	local geoSpot = { x = 300, y = 0, z = 300 }
 	local spots = {
 		{ x = 100, y = 0, z = 100, worth = 1 },
@@ -25,6 +27,7 @@ describe("Quick Build right-click", function()
 	before_each(function()
 		quick, cursorOverrides, orders, cloaked = {}, {}, {}, {}
 		x, shift, hoveredDef, occupied = 102, false, 0, false
+		overMinimap, cameraShift = false, 0
 		blockedMexes = {}
 		local constructors =
 			{ [11] = { building = { -7 } }, [14] = { building = { -7, -8 } }, [15] = { building = { -9 } } }
@@ -112,7 +115,7 @@ describe("Quick Build right-click", function()
 					return false, false, false, shift
 				end,
 				IsAboveMiniMap = function()
-					return false
+					return overMinimap
 				end,
 				GetUnitPosition = function()
 					return 90, 0, 100
@@ -120,11 +123,14 @@ describe("Quick Build right-click", function()
 				GetMouseState = function()
 					return x, 100
 				end,
-				TraceScreenRay = function(mx)
-					if hoveredDef ~= 0 then
+				Pos2BuildPos = function(_, px, py, pz)
+					return px, py, pz
+				end,
+				TraceScreenRay = function(mx, _, onlyCoords)
+					if hoveredDef ~= 0 and not onlyCoords then
 						return "unit", 12
 					end
-					return "ground", { mx, 0, 100 }
+					return "ground", { mx + cameraShift, 0, 100 }
 				end,
 				TestBuildOrder = function(unitDefID)
 					return blockedMexes[unitDefID] and 0 or 2
@@ -252,6 +258,58 @@ describe("Quick Build right-click", function()
 		cloaked[13] = true
 		quick:MouseRelease(x, 100, 3)
 		assert.same({}, orders)
+	end)
+
+	it("shows no preview and leaves the right-click alone over the minimap", function()
+		overMinimap = true
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.is_false(quick:MousePress(x, 100, 3))
+
+		overMinimap = false
+		quick:Update(1)
+		assert.equal(7, env.WG.QuickBuildExtractor.GetPreviewCommand()[1])
+		assert.is_true(quick:MousePress(x, 100, 3))
+		overMinimap = true
+		quick:MouseRelease(x, 100, 3)
+		assert.same({}, orders)
+	end)
+
+	it("follows the ground when the camera moves under a resting cursor", function()
+		quick:Update(1)
+		assert.equal(102, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
+		cameraShift = 10
+		quick:Update(1)
+		assert.equal(112, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
+	end)
+
+	it("rebuilds a resting preview after a few updates", function()
+		quick:Update(1)
+		assert.is_not_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		occupied = true
+		quick:Update(1)
+		assert.is_not_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		for _ = 1, 4 do
+			quick:Update(1)
+		end
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+	end)
+
+	it("shows the extractor at the cursor only while the preview snaps away from it", function()
+		local shapes = {}
+		env.WG.DrawUnitShapeGL4 = function(_, px, _, _, _, alpha)
+			shapes[#shapes + 1] = { px, alpha }
+			return #shapes
+		end
+		quick:Update(1)
+		assert.same({ { 102, 0.66 } }, shapes)
+
+		env.WG.resource_spot_builder.PreviewExtractorCommand = function(_, mex)
+			return { mex, 100, 0, 100, 0, 1 }
+		end
+		x = 104
+		quick:Update(1)
+		assert.same({ { 102, 0.66 }, { 100, 0.66 }, { 104, 0.4 } }, shapes)
 	end)
 
 	it("orders a geo on release like a mex", function()
