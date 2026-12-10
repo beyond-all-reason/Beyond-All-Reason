@@ -559,20 +559,20 @@ local function previewMetalMapExtractorCommand(params, extractor)
 end
 
 -- Buildable positions on a spot (a TestBuildOrder per position), kept for the rest of the game frame
----@type table<table, { frame: integer, unitDefID: UnitDefID, positions: table[] }>
+---@type table<table, { frame: integer, unitDefID: UnitDefID, facing: integer, positions: table[] }>
 local spotPositions = setmetatable({}, { __mode = "k" })
 
-local function getBuildingPositions(spot, unitDefID)
+local function getBuildingPositions(spot, unitDefID, facing)
 	local frame = spGetGameFrame()
 	local cached = spotPositions[spot]
-	if cached and cached.frame == frame and cached.unitDefID == unitDefID then
+	if cached and cached.frame == frame and cached.unitDefID == unitDefID and cached.facing == facing then
 		return cached.positions
 	end
-	local positions = WG.resource_spot_finder.GetBuildingPositions(spot, unitDefID, 0, true)
+	local positions = WG.resource_spot_finder.GetBuildingPositions(spot, unitDefID, facing, true)
 	if cached then
-		cached.frame, cached.unitDefID, cached.positions = frame, unitDefID, positions
+		cached.frame, cached.unitDefID, cached.facing, cached.positions = frame, unitDefID, facing, positions
 	else
-		spotPositions[spot] = { frame = frame, unitDefID = unitDefID, positions = positions }
+		spotPositions[spot] = { frame = frame, unitDefID = unitDefID, facing = facing, positions = positions }
 	end
 	return positions
 end
@@ -607,7 +607,7 @@ local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 		targetPos = { x = occupiedPos[1], y = occupiedPos[2], z = occupiedPos[3] }
 		targetOwner = spGetUnitTeam(occupiedSpot) -- because gadget "Mex Upgrade Reclaimer" will share a t2 mex build upon ally t1 mex
 	else
-		local buildingPositions = getBuildingPositions(spot, -buildingId)
+		local buildingPositions = getBuildingPositions(spot, -buildingId, facing)
 		targetPos = math.getClosestPosition(cmdX, cmdZ, buildingPositions)
 		targetOwner = spGetMyTeamID()
 	end
