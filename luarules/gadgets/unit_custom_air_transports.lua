@@ -190,6 +190,15 @@ local function isUnderwater(passengerID, y)
 	return not height or y + height < 0
 end
 
+local isImmobileDef = {}
+for defID, ud in pairs(UnitDefs) do
+	isImmobileDef[defID] = ud.speed == 0 or nil
+end
+local function buildingUnloadDefID(passengerID)
+	local passengerDefID = passengerID and spValidUnitID(passengerID) and spGetUnitDefID(passengerID)
+	return passengerDefID and isImmobileDef[passengerDefID] and passengerDefID or nil
+end
+
 -- a state toggle is not an order: it leaves a unit on its way
 ---@param unitID UnitID
 ---@param cmdID integer
@@ -273,6 +282,99 @@ local function BuggerOff(x, y, z, padDefID, transporterID)
 			spSetUnitMoveGoal(unitID, x - dirX * padSize, y, z - dirZ * padSize, 8)
 		end
 	end
+end
+
+-- live settings for balance tests: cheats only, published to everyone as game rules params
+local SPEED_OVERRIDES = { speedModMode = true, speedModStrength = true, comSpeedModStrength = true } ---@type table<string, boolean>
+local liveSettings = {
+	enemyLoadMode = { 1, 5, true },
+	loadRadius = { 32, 512 },
+	unloadRadius = { 16, 256 },
+	enemyRadiusMult = { 0.1, 1 },
+	enemyLoadFrames = { 1, 600, true },
+	speedModMode = { -1, 2, true }, -- -1: each transport's own setting
+	speedModStrength = { -1, 1 },
+	comSpeedModStrength = { -1, 1 },
+	unloadSpeed = { -1, 300 }, -- -1: each transport's own
+	unloadTime = { 0.1, 1 },
+}
+local liveDefaults = { unloadTime = math.max(0.1, math.min(1, tractorbeamDefs.UNLOAD_TIME or 1)) } ---@type table<string, number>
+
+local function getLiveSetting(key)
+	if key == "enemyLoadMode" then
+		return ALLOW_ENEMY_LOAD_MODE
+	elseif key == "loadRadius" then
+		return LOAD_RADIUS
+	elseif key == "unloadRadius" then
+		return UNLOAD_RADIUS
+	elseif key == "enemyRadiusMult" then
+		return ENEMY_LOAD_RADIUS_MULTIPLIER
+	elseif key == "enemyLoadFrames" then
+		return MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY
+	end
+	return Spring.GetGameRulesParam("tractorbeam_" .. key) or liveDefaults[key] or -1
+end
+
+-- UNIT LIFECYCLE
+local function setLiveSetting(key, value)
+	if key == "enemyLoadMode" then
+		ALLOW_ENEMY_LOAD_MODE = value
+	elseif key == "loadRadius" then
+		LOAD_RADIUS = value
+	elseif key == "unloadRadius" then
+		UNLOAD_RADIUS = value
+	elseif key == "enemyRadiusMult" then
+		ENEMY_LOAD_RADIUS_MULTIPLIER = value
+	elseif key == "enemyLoadFrames" then
+		MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY = value
+	end
+	Spring.SetGameRulesParam("tractorbeam_" .. key, value)
+end
+
+local function refreshTransportSpeeds()
+	for transporterID in pairs(transporterClaims) do
+		local refresh = spValidUnitID(transporterID) and GetScriptFunc(transporterID, "RefreshSpeed")
+		if refresh then
+			refresh(transporterID, "RefreshSpeed")
+		end
+	end
+end
+
+---@param unitID UnitID
+---@param unitDefID UnitDefID
+local function registerUnit(unitID, unitDefID)
+	if customTransportLoad[unitDefID] == nil or customTransportUnload[unitDefID] == nil then
+		customTransportLoad[unitDefID] = GetScriptFunc(unitID, "PerformLoad")
+		customTransportUnload[unitDefID] = GetScriptFunc(unitID, "PerformUnload")
+	end
+	if isAirTransport[unitDefID] then
+		consecutiveFramesOverEnemyPassenger[unitID] = {} -- always: the enemy load mode can change live
+		transporterClaims[unitID] = {}
+		queuedSeats[unitID] = 0
+	end
+end
+
+-- the engine asks about a queued unload only every half second: a transport in a run of drops asks itself
+---@param transporterID UnitID
+local function tryNextUnload(transporterID)
+	local Q = spGetUnitCommands(transporterID, 1)
+	local params = Q and Q[1] and Q[1].id == CMD.UNLOAD_UNIT and Q[1].params
+	local passengerID = params and params[4] ---@as UnitID?
+	local dropped = droppedBy[transporterID]
+	if not (passengerID and dropped and not dropped[passengerID] and spValidUnitID(passengerID)) then
+		return
+	end
+	gadget:AllowUnitTransportUnload(
+		transporterID,
+		spGetUnitDefID(transporterID) --[[@as UnitDefID]],
+		spGetUnitTeam(transporterID) --[[@as TeamID]],
+		passengerID,
+		spGetUnitDefID(passengerID) --[[@as UnitDefID]],
+		spGetUnitTeam(passengerID) --[[@as TeamID]],
+		params[1],
+		params[2],
+		params[3]
+	)
 end
 
 -- CORE LOGIC FUNCTIONS
@@ -1038,62 +1140,6 @@ end
 
 -- GADGET FUNCTIONS
 
--- UNIT LIFECYCLE
--- live settings for balance tests: cheats only, published to everyone as game rules params
-local SPEED_OVERRIDES = { speedModMode = true, speedModStrength = true, comSpeedModStrength = true } ---@type table<string, boolean>
-local liveSettings = {
-	enemyLoadMode = { 1, 5, true },
-	loadRadius = { 32, 512 },
-	unloadRadius = { 16, 256 },
-	enemyRadiusMult = { 0.1, 1 },
-	enemyLoadFrames = { 1, 600, true },
-	speedModMode = { -1, 2, true }, -- -1: each transport's own setting
-	speedModStrength = { -1, 1 },
-	comSpeedModStrength = { -1, 1 },
-	unloadSpeed = { -1, 300 }, -- -1: each transport's own
-	unloadTime = { 0.1, 1 },
-}
-local liveDefaults = { unloadTime = math.max(0.1, math.min(1, tractorbeamDefs.UNLOAD_TIME or 1)) } ---@type table<string, number>
-
-local function getLiveSetting(key)
-	if key == "enemyLoadMode" then
-		return ALLOW_ENEMY_LOAD_MODE
-	elseif key == "loadRadius" then
-		return LOAD_RADIUS
-	elseif key == "unloadRadius" then
-		return UNLOAD_RADIUS
-	elseif key == "enemyRadiusMult" then
-		return ENEMY_LOAD_RADIUS_MULTIPLIER
-	elseif key == "enemyLoadFrames" then
-		return MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY
-	end
-	return Spring.GetGameRulesParam("tractorbeam_" .. key) or liveDefaults[key] or -1
-end
-
-local function setLiveSetting(key, value)
-	if key == "enemyLoadMode" then
-		ALLOW_ENEMY_LOAD_MODE = value
-	elseif key == "loadRadius" then
-		LOAD_RADIUS = value
-	elseif key == "unloadRadius" then
-		UNLOAD_RADIUS = value
-	elseif key == "enemyRadiusMult" then
-		ENEMY_LOAD_RADIUS_MULTIPLIER = value
-	elseif key == "enemyLoadFrames" then
-		MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY = value
-	end
-	Spring.SetGameRulesParam("tractorbeam_" .. key, value)
-end
-
-local function refreshTransportSpeeds()
-	for transporterID in pairs(transporterClaims) do
-		local refresh = spValidUnitID(transporterID) and GetScriptFunc(transporterID, "RefreshSpeed")
-		if refresh then
-			refresh(transporterID, "RefreshSpeed")
-		end
-	end
-end
-
 function gadget:RecvLuaMsg(msg, playerID)
 	local key, raw = msg:match("^tractorbeam_set (%a+) (%-?[%d%.]+)$")
 	local range = key and liveSettings[key]
@@ -1120,20 +1166,6 @@ function gadget:RecvLuaMsg(msg, playerID)
 	end
 	spEcho("Transport settings: " .. playerName .. " set " .. key .. " to " .. value)
 	return true
-end
-
----@param unitID UnitID
----@param unitDefID UnitDefID
-local function registerUnit(unitID, unitDefID)
-	if customTransportLoad[unitDefID] == nil or customTransportUnload[unitDefID] == nil then
-		customTransportLoad[unitDefID] = GetScriptFunc(unitID, "PerformLoad")
-		customTransportUnload[unitDefID] = GetScriptFunc(unitID, "PerformUnload")
-	end
-	if isAirTransport[unitDefID] then
-		consecutiveFramesOverEnemyPassenger[unitID] = {} -- always: the enemy load mode can change live
-		transporterClaims[unitID] = {}
-		queuedSeats[unitID] = 0
-	end
 end
 
 function gadget:Initialize()
@@ -1255,29 +1287,6 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 end
 
 -- CMD LIFECYCLE
-
--- the engine asks about a queued unload only every half second: a transport in a run of drops asks itself
----@param transporterID UnitID
-local function tryNextUnload(transporterID)
-	local Q = spGetUnitCommands(transporterID, 1)
-	local params = Q and Q[1] and Q[1].id == CMD.UNLOAD_UNIT and Q[1].params
-	local passengerID = params and params[4] ---@as UnitID?
-	local dropped = droppedBy[transporterID]
-	if not (passengerID and dropped and not dropped[passengerID] and spValidUnitID(passengerID)) then
-		return
-	end
-	gadget:AllowUnitTransportUnload(
-		transporterID,
-		spGetUnitDefID(transporterID) --[[@as UnitDefID]],
-		spGetUnitTeam(transporterID) --[[@as TeamID]],
-		passengerID,
-		spGetUnitDefID(passengerID) --[[@as UnitDefID]],
-		spGetUnitTeam(passengerID) --[[@as TeamID]],
-		params[1],
-		params[2],
-		params[3]
-	)
-end
 
 function gadget:GameFrame(frame)
 	for transporterID in pairs(droppedBy) do
@@ -1492,15 +1501,6 @@ function gadget:AllowUnitTransport(
 end
 
 -- a named unload of a building is placed like a build order: its own footprint, exactly on the spot
-local isImmobileDef = {}
-for defID, ud in pairs(UnitDefs) do
-	isImmobileDef[defID] = ud.speed == 0 or nil
-end
-local function buildingUnloadDefID(passengerID)
-	local passengerDefID = passengerID and spValidUnitID(passengerID) and spGetUnitDefID(passengerID)
-	return passengerDefID and isImmobileDef[passengerDefID] and passengerDefID or nil
-end
-
 -- called every frame once the transport is within its loadingRadius of the drop, like a CommandFallback
 function gadget:AllowUnitTransportUnload(
 	transporterID,
