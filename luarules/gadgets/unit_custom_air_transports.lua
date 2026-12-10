@@ -1467,25 +1467,18 @@ function gadget:GameFrame(frame)
 	successiveLoadCoroutinesCount = successiveLoadCoroutinesCount - offset
 end
 
-local function FindFinalUnloadPosition(padType, x, y, z, facing)
-	if spTestBuildOrder(padType, x, y, z, facing) ~= 0 then
-		return x, y, z
+local function FindFinalUnloadPosition(unitTeam, padType, x, y, z, facing)
+	local radius = Game.buildSquareSize * 4
+	local newX, newY, newZ = spClosestBuildPos(unitTeam, padType, x, y, z, radius, 0, facing)
+	if
+		not newX
+		or newX < 0
+		or distance2d(x, z, newX, newZ) > radius
+		or spTestBuildOrder(padType, newX, newY, newZ, facing) == 0
+	then
+		return nil
 	end
-	local square = Game.buildSquareSize
-	local bestX, bestY, bestZ, bestDistance
-	for dx = -2, 2 do
-		for dz = -2, 2 do
-			local distance = dx * dx + dz * dz
-			if distance > 0 and distance <= 4 and (not bestDistance or distance < bestDistance) then
-				local candidateX, candidateZ = x + dx * square, z + dz * square
-				local candidateY = spGetGroundHeight(candidateX, candidateZ)
-				if spTestBuildOrder(padType, candidateX, candidateY, candidateZ, facing) ~= 0 then
-					bestX, bestY, bestZ, bestDistance = candidateX, candidateY, candidateZ, distance
-				end
-			end
-		end
-	end
-	return bestX, bestY, bestZ
+	return newX, newY, newZ
 end
 
 local function UnloadFallback(transporterID, transporterDefID, transporterTeamID, cmdID, cmdParams, cmdTag)
@@ -1541,9 +1534,15 @@ local function UnloadFallback(transporterID, transporterDefID, transporterTeamID
 						state.finished = true
 						return
 					end
+					local tx, ty, tz = spGetUnitPosition(transporterID)
+					local readyToUnload = canUnload
+						and inUnloadRange(tx, ty, tz, x, y, z, unloadRadiusOf(transporterDefID))
 					if
-						spGetGameFrame() % UNLOAD_POSITION_CHECK_INTERVAL
-							== transporterID % UNLOAD_POSITION_CHECK_INTERVAL
+						(
+							readyToUnload
+							or spGetGameFrame() % UNLOAD_POSITION_CHECK_INTERVAL
+								== transporterID % UNLOAD_POSITION_CHECK_INTERVAL
+						)
 						and spCallAsTeam(transporterTeamID, spTestBuildOrder, padType, x, y, z, facing) == 0
 					then
 						local newX, newY, newZ = FindUnloadCommandPosition(
@@ -1559,16 +1558,16 @@ local function UnloadFallback(transporterID, transporterDefID, transporterTeamID
 							return
 						end
 					else
-						local tx, ty, tz = spGetUnitPosition(transporterID)
 						spSetUnitMoveGoal(transporterID, x, y, z)
-						if canUnload and inUnloadRange(tx, ty, tz, x, y, z, unloadRadiusOf(transporterDefID)) then
+						if readyToUnload then
 							local dropX, dropY, dropZ
 							if buildingDefID then
 								if spTestBuildOrder(padType, x, y, z, facing) ~= 0 then
 									dropX, dropY, dropZ = x, y, z
 								end
 							else
-								dropX, dropY, dropZ = FindFinalUnloadPosition(padType, x, y, z, facing)
+								dropX, dropY, dropZ =
+									FindFinalUnloadPosition(transporterTeamID, padType, x, y, z, facing)
 							end
 							if not dropX then
 								spEcho("Error: no valid final unload position for transporter " .. transporterID)

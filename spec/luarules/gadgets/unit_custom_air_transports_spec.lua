@@ -8,7 +8,7 @@ local function fixture()
 	local passengers = { 5, 6 }
 	local queue, orders, searches, drops, errors = {}, {}, {}, {}, {}
 	local teamRead, visibleBlocked, hiddenBlocked, allBlocked = false, false, false, false
-	local building, nextX, blockedX, nextTag, rejectInsert = false, 128, 100, 20, false
+	local building, nextX, finalX, blockedX, nextTag, rejectInsert = false, 128, 100, 100, 20, false
 	local gadget
 	local script = {
 		PerformUnload = function(passenger, x, y, z, exact, facing)
@@ -100,7 +100,7 @@ local function fixture()
 		end,
 		ClosestBuildPos = function(...)
 			searches[#searches + 1] = { ... }
-			return nextX, 10, 100
+			return teamRead and nextX or finalX, 10, 100
 		end,
 		GiveOrderToUnit = function(unitID, id, params)
 			if id == INSERT then
@@ -231,6 +231,9 @@ local function fixture()
 		nextX = function(value)
 			nextX = value
 		end,
+		finalX = function(value)
+			finalX = value
+		end,
 		blockedX = function(value)
 			blockedX = value
 		end,
@@ -304,15 +307,44 @@ describe("custom air transport unloads", function()
 		queue[1] = { id = CUSTOM_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5 } }
 		queue[2] = { id = 99, tag = 11, options = 0, params = {} }
 		control.hiddenBlocked(true)
+		control.finalX(116)
 		start(gadget, queue)
 		control.frame(1)
 		gadget:GameFrame(1)
 		control.frame(2)
 		gadget:GameFrame(2)
 		assert.equal(1, #drops)
-		assert.is_true((drops[1][2] - 100) ^ 2 + (drops[1][4] - 100) ^ 2 <= 32 ^ 2)
-		assert.same({}, searches)
+		assert.equal(116, drops[1][2])
+		assert.same({ 3, 2, 100, 10, 100, 64, 0, 0 }, searches[1])
 		assert.equal(11, queue[1].tag)
+	end)
+
+	it("accepts a final position exactly 64 elmos from the goal", function()
+		local gadget, queue, _, _, drops, _, control = fixture()
+		control.hiddenBlocked(true)
+		control.finalX(164)
+		queue[1] = { id = CUSTOM_UNLOAD_UNIT, tag = 10, options = 0, params = { 100, 10, 100, 5 } }
+		start(gadget, queue)
+		control.frame(1)
+		gadget:GameFrame(1)
+		control.frame(2)
+		gadget:GameFrame(2)
+		assert.equal(164, drops[1][2])
+	end)
+
+	it("retargets a visible blocker on arrival without waiting for the periodic check", function()
+		local gadget, queue, _, searches, drops, _, control = fixture()
+		control.visibleBlocked(true)
+		control.finalX(-1)
+		queue[1] = { id = CUSTOM_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
+		start(gadget, queue)
+		control.frame(1)
+		gadget:GameFrame(1)
+		control.frame(2)
+		gadget:GameFrame(2)
+		assert.same({ 128, 10, 100, 100, 10, 100 }, queue[1].params)
+		assert.same({ 3, 2, 100, 10, 100, 140, -6, 0 }, searches[1])
+		assert.same({}, drops)
 	end)
 
 	it("keeps the original command if inserting a replacement fails", function()
@@ -360,7 +392,8 @@ describe("custom air transport unloads", function()
 
 	it("drops a mobile unload if no nearby physical position is available", function()
 		local gadget, queue, _, searches, drops, _, control = fixture()
-		control.allBlocked(true)
+		control.hiddenBlocked(true)
+		control.finalX(-1)
 		queue[1] = { id = CUSTOM_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
 		start(gadget, queue)
 		control.frame(1)
@@ -370,7 +403,24 @@ describe("custom air transport unloads", function()
 		local _, finished = start(gadget, queue)
 		assert.is_true(finished)
 		assert.same({}, drops)
-		assert.same({}, searches)
+		assert.same({ 3, 2, 100, 10, 100, 64, 0, 0 }, searches[1])
+	end)
+
+	it("does not unload at a returned position outside the final radius or physically blocked", function()
+		for _, x in ipairs({ 165, 100 }) do
+			local gadget, queue, _, _, drops, _, control = fixture()
+			control.hiddenBlocked(true)
+			control.finalX(x)
+			queue[1] = { id = CUSTOM_UNLOAD_ALL, tag = 10, options = 0, params = { 100, 10, 100 } }
+			start(gadget, queue)
+			control.frame(1)
+			gadget:GameFrame(1)
+			control.frame(2)
+			gadget:GameFrame(2)
+			local _, finished = start(gadget, queue)
+			assert.is_true(finished)
+			assert.same({}, drops)
+		end
 	end)
 
 	it("starts consecutive unloads while the previous animation is still active", function()
