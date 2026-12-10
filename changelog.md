@@ -1,5 +1,6 @@
 # December
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
+  - Fixed terrain rising beneath transports when picking up buildings.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
   - -12 speed

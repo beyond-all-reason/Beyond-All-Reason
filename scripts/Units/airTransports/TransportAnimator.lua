@@ -342,6 +342,13 @@ function TransportAnimator.Load(passengerData, doAnim)
 		passengerData.cachedPosX = nil
 		passengerData.cachedPosY = nil
 		passengerData.cachedPosZ = nil
+		if not aborted then
+			local passengerDef = UnitDefs[spGetUnitDefID(passengerData.id)]
+			if passengerDef.isBuilding and passengerDef.levelGround then
+				-- UnitAttach restores a building's foundation at its current position.
+				spMoveCtrlSetPosition(passengerData.id, passengerPosX, passengerPosY, passengerPosZ)
+			end
+		end
 		spMoveCtrlDisable(passengerData.id)
 	end
 
