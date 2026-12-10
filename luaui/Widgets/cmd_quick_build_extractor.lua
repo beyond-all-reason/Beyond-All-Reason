@@ -45,10 +45,6 @@ local bestMex
 
 local unitShape = false
 local activeShape
--- The extractor at the cursor and the line from it to the preview, as extractor snap shows them.
-local cursorShape
-local cursorPos = { x = 0, y = 0, z = 0 }
-local cursorTarget ---@type table? the preview command the line leads to
 
 ---@type { x: number, y: number, z: number }?
 local selectedSpot
@@ -141,56 +137,9 @@ local function stopShape(shape)
 	end
 end
 
-local function clearCursorGhost()
-	stopShape(cursorShape)
-	cursorShape = nil
-	cursorTarget = nil
-end
-
--- Shows the extractor where the cursor points whenever the preview snapped away from it.
-local function updateCursorGhost(cmd)
-	if not WG.DrawUnitShapeGL4 then
-		clearCursorGhost()
-		return
-	end
-	local mx, my = spGetMouseState()
-	local _, pos = spTraceScreenRay(mx, my, true, false, false, true)
-	if not pos or not pos[1] then
-		clearCursorGhost()
-		return
-	end
-	local unitDefID = mathAbs(cmd[1])
-	local x, y, z = Spring.Pos2BuildPos(unitDefID, pos[1], pos[2], pos[3], cmd[5])
-	if not x or mathDistance2dSquared(x, z, cmd[2], cmd[4]) < 1 then
-		clearCursorGhost()
-		return
-	end
-	local target = cursorTarget
-	if
-		cursorShape
-		and (
-			cursorPos.x ~= x
-			or cursorPos.y ~= y
-			or cursorPos.z ~= z
-			or not target
-			or target[1] ~= cmd[1]
-			or target[5] ~= cmd[5]
-		)
-	then
-		stopShape(cursorShape)
-		cursorShape = nil
-	end
-	cursorPos.x, cursorPos.y, cursorPos.z = x, y, z
-	cursorTarget = cmd
-	if not cursorShape then
-		cursorShape = WG.DrawUnitShapeGL4(unitDefID, x, y, z, cmd[5] * mathPiHalf, 0.4, cmd[6], 0.15, 0.3)
-	end
-end
-
 local function clearGhostBuild()
 	stopShape(activeShape)
 	activeShape = nil
-	clearCursorGhost()
 	selectedMex = nil
 	selectedGeo = nil
 	showMexUpgradeCursor = false
@@ -495,11 +444,6 @@ function widget:Update(dt)
 		end
 	end
 
-	-- The extractor at the cursor follows the mouse every frame; the preview itself runs on the timer.
-	if buildCmd[1] then
-		updateCursorGhost(buildCmd[1])
-	end
-
 	-- Set the cursor every frame to avoid flicker. The rest of the work runs on the timer.
 	if showMexUpgradeCursor and buildCmd[1] then
 		spSetMouseCursor("upgmex")
@@ -565,24 +509,6 @@ function widget:MouseRelease(x, y, button)
 	end
 	lastMx, lastMy = -1, -1
 	return true
-end
-
-local function makeLine(x1, y1, z1, x2, y2, z2)
-	gl.Vertex(x1, y1, z1)
-	gl.Vertex(x2, y2, z2)
-end
-
-function widget:DrawWorld()
-	local target = cursorTarget
-	if not target then
-		return
-	end
-	gl.DepthTest(false)
-	gl.LineWidth(2)
-	gl.Color(1, 1, 0, 0.45)
-	gl.BeginEnd(GL.LINE_STRIP, makeLine, cursorPos.x, cursorPos.y, cursorPos.z, target[2], target[3], target[4])
-	gl.LineWidth(1.0)
-	gl.DepthTest(true)
 end
 
 function widget:Shutdown()

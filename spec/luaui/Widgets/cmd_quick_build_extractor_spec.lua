@@ -134,9 +134,6 @@ describe("Quick Build right-click", function()
 				GetMouseState = function()
 					return x, 100
 				end,
-				Pos2BuildPos = function(_, px, py, pz)
-					return px, py, pz
-				end,
 				TraceScreenRay = function(mx, _, onlyCoords)
 					if hoveredDef ~= 0 and not onlyCoords then
 						return "unit", 12
@@ -364,23 +361,6 @@ describe("Quick Build right-click", function()
 			quick:Update(1)
 		end
 		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
-	end)
-
-	it("shows the extractor at the cursor only while the preview snaps away from it", function()
-		local shapes = {}
-		env.WG.DrawUnitShapeGL4 = function(_, px, _, _, _, alpha)
-			shapes[#shapes + 1] = { px, alpha }
-			return #shapes
-		end
-		quick:Update(1)
-		assert.same({ { 102, 0.66 } }, shapes)
-
-		env.WG.resource_spot_builder.PreviewExtractorCommand = function(_, mex)
-			return { mex, 100, 0, 100, 0, 1 }
-		end
-		x = 104
-		quick:Update(1)
-		assert.same({ { 102, 0.66 }, { 100, 0.66 }, { 104, 0.4 } }, shapes)
 	end)
 
 	it("orders a geo on release like a mex", function()
