@@ -66,39 +66,18 @@ local empReworkUnitTweaks = empRework.UnitTweaks
 local empReworkWeaponTweaks = empRework.WeaponTweaks
 
 local scavWeaponDefPost = require("gamedata/scavengers/weapondef_post").scavWeaponDefPost
-
-local tractorBeamEnabled = modOptions.beta_tractorbeam ~= "disabled"
-local tractorBeamMode = tractorBeamEnabled and modOptions.beta_tractorbeam or nil
-local _tractorbeamDefs       = tractorBeamMode and VFS.Include("tractor_beams_temp_defs/transporter_defs_"..tractorBeamMode..".lua") or {}
-local transporterDefs        = _tractorbeamDefs.transporters
-local transporterDefaults    = _tractorbeamDefs.transporterDefaults
-local passengerSizes         = _tractorbeamDefs.passengerSizes
-local labBuildoptions        = _tractorbeamDefs.labBuildoptions
+local tractorBeamEnabled = modOptions.beta_tractorbeam == true
+local _tractorbeamDefs = tractorBeamEnabled and VFS.Include("unitbasedefs/tractor_beam_defs.lua") or {}
+local transporterDefs = _tractorbeamDefs.transporters
+local transporterDefaults = _tractorbeamDefs.transporterDefaults
+local labBuildoptions = _tractorbeamDefs.labBuildoptions
+local transporterUnloadSpeed = _tractorbeamDefs.UNLOAD_SPEED or -1
 local knownTransporters = {}
 
 if transporterDefs then
 	-- Set of all transport names managed by transporter_defs (used to scrub factory buildoptions).
-	for k in pairs(transporterDefs) do knownTransporters[k] = true end
-end
-
--- Convert a raw passengersize float to (nseats, oversized) where nseats is the nearest
--- lower power-of-2 and oversized is "1" (1.5× weight) or "-1" (0.5× weight) when needed.
-local function passengerSizeToParams(size)
-	if size == 0.5  then return 1,  "-1" end -- 1 * 0.5
-	if size == 1    then return 1,  nil  end
-	if size == 1.5  then return 1,  "1"  end -- 1 * 1.5
-	if size == 2    then return 2,  nil  end
-	if size == 3    then return 2,  "1"  end -- 2 * 1.5
-	if size == 4    then return 4,  nil  end
-	if size == 6    then return 4,  "1"  end -- 4 * 1.5
-	if size == 8    then return 8,  nil  end
-	if size == 16   then return 16, nil  end
-	-- generic fallback: floor to nearest power-of-2
-	local p = 1
-	while p * 2 <= size do p = p * 2 end
-	if size == p * 1.5 then return p, "1"
-	elseif size == p * 0.5 then return p / 2, "1" -- shouldn't happen with known values
-	else return p, nil
+	for k in pairs(transporterDefs) do
+		knownTransporters[k] = true
 	end
 end
 
@@ -154,7 +133,6 @@ local subList = {
 	UBOAT4 = true,
 	EPICSUBMARINE = true,
 }
-
 
 local amphibList = {
 	VBOT6 = true,
@@ -287,6 +265,7 @@ local function unitDef_Post(name, uDef)
 	end
 
 	----------------------------------------------------------------------------------------------------------
+
 	--- beta tractorbeam mod option
 	if tractorBeamEnabled then
 		-- apply transporter overrides
@@ -303,25 +282,17 @@ local function unitDef_Post(name, uDef)
 					uDef[k] = v
 				end
 			end
-			-- apply per-unit customparams
-			if tentry.customparams then
-				if not uDef.customparams then uDef.customparams = {} end
-				for k, v in pairs(tentry.customparams) do
+			-- per-unit customparams: a tag the unit already has stays, so tweakunits and tweakdefs win
+			if not uDef.customparams then
+				uDef.customparams = {}
+			end
+			for k, v in pairs(tentry.customparams or {}) do
+				if uDef.customparams[k] == nil then
 					uDef.customparams[k] = v
 				end
 			end
-		end
-		-- apply passenger sizes (nseats + oversized tag) from passengerSizes table
-		local pentry = passengerSizes[name]
-		if pentry then
-			local nseats, oversized = passengerSizeToParams(pentry.passengercategory)
-			if not uDef.customparams then uDef.customparams = {} end
-			-- skip if already set by tweakUnits/tweakDefs
-			if uDef.customparams.nseats == nil then
-				uDef.customparams.nseats = nseats
-			end
-			if oversized and uDef.customparams.oversized == nil then
-				uDef.customparams.oversized = oversized
+			if transporterUnloadSpeed >= 0 and uDef.customparams.unloadspeed == nil then
+				uDef.customparams.unloadspeed = transporterUnloadSpeed
 			end
 		end
 		-- apply lab buildoptions: strip known transporters then re-add only the listed ones
@@ -712,6 +683,12 @@ local function unitDef_Post(name, uDef)
 	end
 	if uDef.idletime == nil then
 		uDef.idletime = 1800
+	end
+
+	-- myGravity for air units is a multiplier of the map/global gravity.
+	-- Base gravity is set in modrules, system.forcedMapGravityStrength = 130
+	if uDef.canfly == true and uDef.mygravity == nil then
+		uDef.mygravity = 0.3
 	end
 
 	--Juno Rework
@@ -1125,26 +1102,6 @@ local function weaponDef_Post(name, wDef)
 
 	if not SaveDefsToCustomParams then
 		-------------- EXPERIMENTAL MODOPTIONS
-
-		-- Standard Gravity
-		local gravityOverwriteExemptions =
-			{ --add the name of the weapons (or just the name of the unit followed by _ ) to this table to exempt from gravity standardization.
-				"cormship_",
-				"armmship_",
-			}
-		if wDef.gravityaffected == "true" and wDef.mygravity == nil then
-			local isExempt = false
-
-			for _, exemption in ipairs(gravityOverwriteExemptions) do
-				if string.find(name, exemption) then
-					isExempt = true
-					break
-				end
-			end
-			if not isExempt then
-				wDef.mygravity = 0.1445
-			end
-		end
 
 		if wDef.weapontype == "BeamLaser" and wDef.impactonly == 1 then
 			wDef.impactonly = nil

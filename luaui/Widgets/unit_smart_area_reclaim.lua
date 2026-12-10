@@ -292,10 +292,16 @@ function widget:CommandNotify(id, params, options)
 
 		-- Sort features by above water, below water, metal value, energy value
 		local features = Spring.GetFeaturesInCylinder(x, z, r)
+		-- under a shroud, features on never seen ground are left out
+		local shroud = WG.shroud
+		shroud = shroud and shroud.active and shroud
 		for i = 1, #features, 1 do
 			local featureID = features[i]
 			local _, featY, _ = GetFeaturePosition(featureID)
 			local featM, _, featE = GetFeatureResources(featureID)
+			if shroud and shroud.isFeatureHidden(featureID) then
+				featY = 0
+			end
 			if featY < 0 then
 				if featM > 0 then
 					rmtw[#rmtw + 1] = featureID

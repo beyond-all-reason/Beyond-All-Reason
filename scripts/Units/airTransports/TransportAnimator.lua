@@ -1,43 +1,50 @@
 TransportAnimator = {}
 
 -- SPRING API LOCALS
-local spGetGameFrame              = Spring.GetGameFrame
-local spGetUnitPosition           = Spring.GetUnitPosition
-local spGetUnitRotation           = Spring.GetUnitRotation
-local spGetUnitPiecePosDir        = Spring.GetUnitPiecePosDir
-local spSpawnCEG                  = Spring.SpawnCEG
-local spMoveCtrlEnable            = Spring.MoveCtrl.Enable
-local spMoveCtrlDisable           = Spring.MoveCtrl.Disable
-local spMoveCtrlSetPosition       = Spring.MoveCtrl.SetPosition
-local spMoveCtrlSetRotation       = Spring.MoveCtrl.SetRotation
+local spGetGameFrame = Spring.GetGameFrame
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitRotation = Spring.GetUnitRotation
+local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
+local spSpawnCEG = Spring.SpawnCEG
+local spMoveCtrlEnable = Spring.MoveCtrl.Enable
+local spMoveCtrlDisable = Spring.MoveCtrl.Disable
+local spMoveCtrlSetPosition = Spring.MoveCtrl.SetPosition
+local spMoveCtrlSetRotation = Spring.MoveCtrl.SetRotation
 local spMoveCtrlSetGunshipMoveTypeData = Spring.MoveCtrl.SetGunshipMoveTypeData
-local spUnitAttach                = Spring.UnitAttach
-local spUnitDetach                = Spring.UnitDetach
-local spValidUnitID               = Spring.ValidUnitID
-local spGetUnitIsDead             = Spring.GetUnitIsDead
-local spGetGroundHeight           = Spring.GetGroundHeight
-local spGetGroundNormal           = Spring.GetGroundNormal
-local spSetUnitRadiusAndHeight    = Spring.SetUnitRadiusAndHeight
-local spGetUnitDefID              = Spring.GetUnitDefID
-local spSetUnitRulesParam         = Spring.SetUnitRulesParam
-local spSetUnitPhysicalStateBit   = Spring.SetUnitPhysicalStateBit
-local spPos2BuildPos              = Spring.Pos2BuildPos
-local spGetUnitCommands           = Spring.GetUnitCommands
-local spUnitScript                = Spring.UnitScript
-local spGetCOBScriptID            = Spring.GetCOBScriptID
-local spCallCOBScript             = Spring.CallCOBScript
-local spSetUnitBlocking           = Spring.SetUnitBlocking
+local spUnitAttach = Spring.UnitAttach
+local spUnitDetach = Spring.UnitDetach
+local spValidUnitID = Spring.ValidUnitID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetGroundNormal = Spring.GetGroundNormal
+local spSetUnitRadiusAndHeight = Spring.SetUnitRadiusAndHeight
+local spGetUnitDefID = Spring.GetUnitDefID
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spSetUnitPhysicalStateBit = Spring.SetUnitPhysicalStateBit
+local spPos2BuildPos = Spring.Pos2BuildPos
+local spGetUnitCommands = Spring.GetUnitCommands
+local spUnitScript = Spring.UnitScript
+local spGetCOBScriptID = Spring.GetCOBScriptID
+local spCallCOBScript = Spring.CallCOBScript
+local spSetUnitBlocking = Spring.SetUnitBlocking
+local spGetUnitVelocity = Spring.GetUnitVelocity
+local CMD_ATTACK = CMD.ATTACK
 
 -- CONSTANTS
-local PI              = math.pi
-local SIG_WATCH       = 2 -- signal to stop the WatchBeam thread when cargo state changes
-local SIG_LOAD        = 4 -- signal to kill all in-flight Load threads (used by ReorganizeAndLoad)
+local PI = math.pi
+local ALLIED_READ = CargoHandler.ALLIED_READ
+local SIG_WATCH = 2 -- signal to stop the WatchBeam thread when cargo state changes
+local SIG_LOAD = 4 -- signal to kill all in-flight Load threads (used by ReorganizeAndLoad)
 
 TransportAnimator.SIG_LOAD = SIG_LOAD
 
 -- VARIABLES
-local loadTime, cegScaleFactor, cegName
-local progress         -- set in Init from precomputedProgress[unitDefID]
+local loadTime ---@type number
+local cegScaleFactor ---@type number
+local cegName ---@type string
+local heightOffsetMult ---@type number
+local radiusOffsetMult ---@type number
+local progress ---@type table<integer, number>
 local beamsBySlotID = {}
 
 local cachedFrame = -1
@@ -50,6 +57,7 @@ local currentTransporterPosX, currentTransporterPosY, currentTransporterPosZ, cu
 -- local function getTransporterState()        -- Cache and return transporter pos/rot for the current frame
 -- local function resetSlot(...)               -- Instantly zero all LUS Move/Turn offsets on a slot piece
 -- local function isDead(...)                  -- Returns true if unit is no longer a valid live unit
+-- local function callScript(...)              -- Call a function of the passenger's LUS or COB script, if it has it
 -- local function callUnitScriptOnLoad(...)    -- Call BeingLoaded/StopMoving on the passenger's unit script
 -- local function callUnitScriptOnUnload(...)  -- Call BeingUnloaded/StartMoving on the passenger's unit script
 
@@ -57,7 +65,9 @@ local currentTransporterPosX, currentTransporterPosY, currentTransporterPosZ, cu
 -- @return    number  angle in (-pi, pi]
 local function shortAngle(a)
 	a = a % (2 * PI)
-	if a > PI then a = a - 2 * PI end
+	if a > PI then
+		a = a - 2 * PI
+	end
 	return a
 end
 
@@ -69,66 +79,87 @@ local function getTransporterState()
 		currentTransporterRotX, currentTransporterRotY, currentTransporterRotZ = spGetUnitRotation(transporterID)
 		cachedFrame = f
 	end
-	return currentTransporterPosX, currentTransporterPosY, currentTransporterPosZ, currentTransporterRotX, currentTransporterRotY, currentTransporterRotZ
+	---@cast currentTransporterPosX -?
+	---@cast currentTransporterPosY -?
+	---@cast currentTransporterPosZ -?
+	---@cast currentTransporterRotX -?
+	---@cast currentTransporterRotY -?
+	---@cast currentTransporterRotZ -?
+	return currentTransporterPosX,
+		currentTransporterPosY,
+		currentTransporterPosZ,
+		currentTransporterRotX,
+		currentTransporterRotY,
+		currentTransporterRotZ
 end
 
 -- @param slotID  number  LUS piece ID of the cargo slot
 local function resetSlot(slotID)
-	Move(slotID, 1, 0)  Move(slotID, 2, 0)  Move(slotID, 3, 0)
-	Turn(slotID, 1, 0)  Turn(slotID, 2, 0)  Turn(slotID, 3, 0)
+	Move(slotID, 1, 0)
+	Move(slotID, 2, 0)
+	Move(slotID, 3, 0)
+	Turn(slotID, 1, 0)
+	Turn(slotID, 2, 0)
+	Turn(slotID, 3, 0)
 end
 
--- Returns true if the unit is no longer a valid live unit.
 -- @param  id  number  unitID
 -- @return     boolean
 local function isDead(id)
 	return not spValidUnitID(id) or spGetUnitIsDead(id)
 end
 
--- @param id  number  unitID of the passenger being loaded
-local function callUnitScriptOnLoad(id)
+-- @param  id    number  unitID
+-- @param  name  string  script function name
+-- @return       boolean  true if the script has it
+local function callScript(id, name)
 	local lusEnv = spUnitScript.GetScriptEnv(id)
 	if lusEnv and lusEnv["script"] then
-		if lusEnv["script"]["BeingLoaded"] then
-			spUnitScript.CallAsUnit(id, lusEnv["script"]["BeingLoaded"])
-		elseif lusEnv["script"]["StopMoving"] then
-			spUnitScript.CallAsUnit(id, lusEnv["script"]["StopMoving"])
+		local fn = lusEnv["script"][name] ---@type function?
+		if fn then
+			spUnitScript.CallAsUnit(id, fn)
+			return true
 		end
-	else
-		local cobFuncIDBeingLoaded = spGetCOBScriptID(id, "BeingLoaded")
-		local cobFuncIDStopMoving = spGetCOBScriptID(id, "StopMoving")
-		if cobFuncIDBeingLoaded then
-			spCallCOBScript(id, cobFuncIDBeingLoaded, 1)
-		elseif cobFuncIDStopMoving then
-			spCallCOBScript(id, cobFuncIDStopMoving, 1)
-		end
+		return false
 	end
+	local cobFuncID = spGetCOBScriptID(id, name)
+	if cobFuncID then
+		spCallCOBScript(id, cobFuncID, 1)
+		return true
+	end
+	return false
+end
+
+-- @param id  number  unitID of the passenger being loaded
+local function callUnitScriptOnLoad(id)
+	if not callScript(id, "BeingLoaded") then
+		callScript(id, "StopMoving")
+	end
+end
+
+-- a landed unit that stays put to shoot never gets StopMoving: take it out of its walk
+-- @param id  number  unitID of the passenger set down
+local function stopIfStanding(id)
+	Sleep(500)
+	if isDead(id) or (select(4, spGetUnitVelocity(id)) or 0) > 0.1 then
+		return
+	end
+	local Q = spGetUnitCommands(id, 1)
+	if Q[1] and Q[1].id ~= CMD_ATTACK then
+		return
+	end
+	callScript(id, "StopMoving")
 end
 
 -- @param id  number  unitID of the passenger being unloaded
 local function callUnitScriptOnUnload(id)
-	local lusEnv = spUnitScript.GetScriptEnv(id)
-	if lusEnv and lusEnv["script"] then
-		if lusEnv["script"]["BeingUnloaded"] then
-			spUnitScript.CallAsUnit(id, lusEnv["script"]["BeingUnloaded"])
-		elseif lusEnv["script"]["StartMoving"] then
-			local Q = spGetUnitCommands(id, 1)
-			if Q[1] then -- only call StartMoving if the unit has a move order queued, to avoid interrupting other scripts (e.g. building placement)
-				spUnitScript.CallAsUnit(id, lusEnv["script"]["StartMoving"])
-			end
-		end
-	else
-		local cobFuncIDBeingUnloaded = spGetCOBScriptID(id, "BeingUnloaded")
-		local cobFuncIDStartMoving = spGetCOBScriptID(id, "StartMoving")
-
-		if cobFuncIDBeingUnloaded then
-			spCallCOBScript(id, cobFuncIDBeingUnloaded, 1)
-		elseif cobFuncIDStartMoving then
-			local Q = spGetUnitCommands(id, 1)
-			if Q[1] then -- only call StartMoving if the unit has a move order queued, to avoid interrupting other scripts (e.g. building placement)
-				spCallCOBScript(id, cobFuncIDStartMoving, 1)
-			end
-		end
+	if callScript(id, "BeingUnloaded") then
+		return
+	end
+	-- only with an order queued, so other scripts (a building set down) are not interrupted
+	local Q = spGetUnitCommands(id, 1)
+	if Q[1] and callScript(id, "StartMoving") then
+		StartThread(stopIfStanding, id)
 	end
 end
 
@@ -142,25 +173,32 @@ end
 -- function TransportAnimator.Load(...)      -- Coroutine: animate a passenger from the ground into its slot via MoveCtrl
 -- function TransportAnimator.Unload(...)    -- Coroutine: animate a passenger from its slot back to the ground
 
--- @param setup  table  per-unit anim/slot config loaded from <unitName>/setup.lua
+-- @param setup  table  cargo config from loadPadDefs.lua
 function TransportAnimator.Init(setup)
-	loadTime       = tonumber(UnitDefs[unitDefID].customParams.loadtime)
+	loadTime = tonumber(UnitDefs[unitDefID].customParams.loadtime) ---@as number
 	cegScaleFactor = 1.0
-	cegName        = UnitDefs[unitDefID].customParams.transportcegname or "tractorbeam"
-	heightOffsetMult   = cegName == "armada_ion" and 1 or cegName == "cortex_grapple" and 0.5 or cegName == "legion_grav_distort" and 0.2 or 1
-	radiusOffsetMult   = cegName == "armada_ion" and 0 or cegName == "cortex_grapple" and 0.85 or cegName == "legion_grav_distort" and 0 or 1
+	cegName = UnitDefs[unitDefID].customParams.transportcegname or "tractorbeam"
+	heightOffsetMult = cegName == "armada_ion" and 1
+		or cegName == "cortex_grapple" and 0.5
+		or cegName == "legion_grav_distort" and 0.2
+		or 1
+	radiusOffsetMult = cegName == "armada_ion" and 0
+		or cegName == "cortex_grapple" and 0.85
+		or cegName == "legion_grav_distort" and 0
+		or 1
 
 	progress = GG.TransportAPI.precomputedProgress[unitDefID]
 
-	-- resolve beam piece name strings from setup into piece IDs, keyed by slot piece ID
-	if setup.beams then
-		for slotName, beamNames in pairs(setup.beams) do
-			local slotID = piece(slotName)
-			beamsBySlotID[slotID] = {}
-			for i, bname in ipairs(beamNames) do
-				beamsBySlotID[slotID][i] = piece(bname)
+	-- slot N_link_X_Z_WxH hangs from beam_(X+2i)_(Z+2j) for i < W, j < H
+	for _, slot in ipairs(setup.slots) do
+		local x, z, w, h = slot.name:match("_link_(%d+)_(%d+)_(%d+)x(%d+)$")
+		local beams = {}
+		for i = 0, w - 1 do
+			for j = 0, h - 1 do
+				beams[#beams + 1] = piece("beam_" .. (x + 2 * i) .. "_" .. (z + 2 * j))
 			end
 		end
+		beamsBySlotID[piece(slot.name)] = beams
 	end
 end
 
@@ -193,10 +231,12 @@ function TransportAnimator.WatchBeams()
 		for passengerID, passengerData in pairs(cargo.passengers) do
 			if passengerData.beamPieces then
 				if not passengerData.cachedPosX then
-					passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ = spGetUnitPosition(passengerID)
+					passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ =
+						spGetUnitPosition(passengerID)
 				end
 				for _, beamPiece in ipairs(passengerData.beamPieces) do
 					beamPieceX, beamPieceY, beamPieceZ = spGetUnitPiecePosDir(transporterID, beamPiece)
+					---@cast beamPieceX -?
 					if passengerData.cachedPosX then
 						-- loading or unloading: beam originates from the unit surface toward the beam piece,
 						-- offset by radius from the top-center so multi-beam pieces spread around the unit
@@ -214,15 +254,20 @@ function TransportAnimator.WatchBeams()
 						else
 							cegSpawnX, cegSpawnY, cegSpawnZ = cegTopX, cegTopY, cegTopZ
 						end
-						spSpawnCEG(cegName,
-							cegSpawnX, cegSpawnY, cegSpawnZ,
+						spSpawnCEG(
+							cegName,
+							cegSpawnX,
+							cegSpawnY,
+							cegSpawnZ,
 							beamPieceX - cegSpawnX,
 							beamPieceY - cegSpawnY,
 							beamPieceZ - cegSpawnZ,
-						cegScaleFactor, 0)
+							cegScaleFactor,
+							0
+						)
 					end
 				end
-				passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ = nil,nil,nil
+				passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ = nil, nil, nil
 			end
 		end
 		Sleep(66)
@@ -240,9 +285,10 @@ function TransportAnimator.Load(passengerData, doAnim)
 	passengerData.beamPieces = beamsBySlotID[passengerData.slotID]
 	TransportAPI.DisablePassenger(passengerData.id)
 	CargoHandler.BeginLoading(cargo)
-	spSetUnitRulesParam(passengerData.id, "inLoadAnim", transporterID)
+	spSetUnitRulesParam(passengerData.id, "inLoadAnim", transporterID, ALLIED_READ)
 
 	local passengerPosX, passengerPosY, passengerPosZ = spGetUnitPosition(passengerData.id)
+	---@cast passengerPosX -?
 	local passengerRotX, passengerRotY, passengerRotZ = spGetUnitRotation(passengerData.id)
 	callUnitScriptOnLoad(passengerData.id)
 
@@ -251,7 +297,9 @@ function TransportAnimator.Load(passengerData, doAnim)
 	Move(passengerData.slotID, 2, -passengerData.height)
 
 	local count = CargoHandler.Register(passengerData.id, passengerData, cargo)
-	if count == 1 then TransportAnimator.HasCargo(true) end
+	if count == 1 then
+		TransportAnimator.HasCargo(true)
+	end
 
 	local aborted = false
 	-- reusable local vars to avoid allocations in this hot loop
@@ -268,6 +316,7 @@ function TransportAnimator.Load(passengerData, doAnim)
 			passengerData.animProgress = normalizedProgress
 
 			slotPosX, slotPosY, slotPosZ = spGetUnitPiecePosDir(transporterID, passengerData.slotID)
+			---@cast slotPosX -?
 			_, _, _, transporterRotX, transporterRotY, transporterRotZ = getTransporterState()
 
 			newPassengerPosX = (1 - normalizedProgress) * passengerPosX + normalizedProgress * slotPosX
@@ -281,27 +330,35 @@ function TransportAnimator.Load(passengerData, doAnim)
 			spMoveCtrlSetPosition(passengerData.id, newPassengerPosX, newPassengerPosY, newPassengerPosZ)
 			spMoveCtrlSetRotation(passengerData.id, newPassengerRotX, newPassengerRotY, newPassengerRotZ)
 
-			passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ = newPassengerPosX, newPassengerPosY, newPassengerPosZ
+			passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ =
+				newPassengerPosX, newPassengerPosY, newPassengerPosZ
 
 			Sleep(33)
-			if isDead(passengerData.id) then aborted = true ; break end
+			if isDead(passengerData.id) then
+				aborted = true
+				break
+			end
 		end
-		passengerData.cachedPosX = nil ; passengerData.cachedPosY = nil ; passengerData.cachedPosZ = nil
+		passengerData.cachedPosX = nil
+		passengerData.cachedPosY = nil
+		passengerData.cachedPosZ = nil
 		spMoveCtrlDisable(passengerData.id)
 	end
 
 	if not aborted then
 		passengerData.animProgress = 1
-		spUnitAttach(transporterID,passengerData.id, passengerData.slotID)
+		spUnitAttach(transporterID, passengerData.id, passengerData.slotID)
 		spSetUnitBlocking(passengerData.id, nil, nil, false, false) -- should not collide with projectiles or ray segments while attached
 	else
 		passengerData.animProgress = nil
 		local count = CargoHandler.Unregister(passengerData.id, cargo)
-		if count == 0 then TransportAnimator.HasCargo(false) end
+		if count == 0 then
+			TransportAnimator.HasCargo(false)
+		end
 	end
 	TransportAPI.EnablePassenger(passengerData.id)
 
-	spSetUnitRulesParam(passengerData.id, "inLoadAnim", 0)
+	spSetUnitRulesParam(passengerData.id, "inLoadAnim", 0, ALLIED_READ)
 	CargoHandler.EndLoading(cargo)
 end
 
@@ -310,31 +367,48 @@ end
 -- @param goalPosY       number   world-space Y hint (actual Y is clamped to ground height)
 -- @param goalPosZ       number   world-space Z of the drop point
 -- @param doAnim         boolean  if false, detach in-place only  (default: true)
-function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, doAnim)
-	if passengerData.unloading then return end
+-- @param exact          boolean  set down on the goal itself, not at the slot's offset
+-- @param facing         number   build facing of a building set down exactly
+function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, doAnim, exact, facing)
+	if passengerData.unloading then
+		return
+	end
 	TransportAPI.DisablePassenger(passengerData.id)
 	passengerData.unloading = true
 	CargoHandler.BeginUnloading(cargo)
 	spUnitDetach(passengerData.id)
 	spSetUnitBlocking(passengerData.id, nil, nil, true, true) -- restore upon starting the detach process
-	
+
 	if doAnim ~= false then
-		spSetUnitRulesParam(passengerData.id, "inUnloadAnim", 1)
+		spSetUnitRulesParam(passengerData.id, "inUnloadAnim", 1, ALLIED_READ)
 		local slotPosX, slotPosY, slotPosZ = spGetUnitPiecePosDir(transporterID, passengerData.slotID)
-		local transporterPosX, _, transporterPosZ, startTransporterRotX, startTransporterRotY, startTransporterRotZ = getTransporterState()
-		goalPosX, goalPosZ = goalPosX + (slotPosX - transporterPosX), goalPosZ + (slotPosZ - transporterPosZ)
-		goalPosY = math.max(0,spGetGroundHeight(goalPosX, goalPosZ))
+		---@cast slotPosX -?
+		local transporterPosX, _, transporterPosZ, startTransporterRotX, startTransporterRotY, startTransporterRotZ =
+			getTransporterState()
+		if not exact then
+			goalPosX, goalPosZ = goalPosX + (slotPosX - transporterPosX), goalPosZ + (slotPosZ - transporterPosZ)
+		end
+		goalPosY = math.max(0, spGetGroundHeight(goalPosX, goalPosZ))
 		local passengerDefID = spGetUnitDefID(passengerData.id)
 		local startRotX, startRotY, startRotZ = spGetUnitRotation(passengerData.id)
 		local goalRotX, goalRotY, goalRotZ
 		if UnitDefs[passengerDefID] and UnitDefs[passengerDefID].speed == 0 then
-			spSetUnitRadiusAndHeight(passengerData.id, slotPosY - spGetGroundHeight(slotPosX, slotPosZ) + 20, passengerData.height) -- reset radius/height in case we were transporting a building with custom values
-			goalRotY = math.floor(startRotY/(PI/2) + 0.5) *(PI/2) -- cardinal facing
-			goalPosX, goalPosY, goalPosZ = spPos2BuildPos(passengerDefID, goalPosX, goalPosY, goalPosZ) -- always align buildings on build grid
+			spSetUnitRadiusAndHeight(
+				passengerData.id,
+				slotPosY - spGetGroundHeight(slotPosX, slotPosZ) + 20,
+				passengerData.height
+			) -- reset radius/height in case we were transporting a building with custom values
+			if facing then
+				goalRotY = -facing * (PI / 2) -- build facing 1 (east) is yaw -pi/2
+			else
+				goalRotY = math.floor(startRotY / (PI / 2) + 0.5) * (PI / 2) -- cardinal facing
+			end
+			---@cast passengerDefID -?
+			goalPosX, goalPosY, goalPosZ = spPos2BuildPos(passengerDefID, goalPosX, goalPosY, goalPosZ, facing or 0) -- always align buildings on build grid
 		else
 			spSetUnitRadiusAndHeight(passengerData.id, 0, passengerData.height) -- reset radius/height in case we were transporting a building with custom values
 		end
-		
+
 		if UnitDefs[passengerDefID] and UnitDefs[passengerDefID].upright then
 			goalRotX, goalRotY, goalRotZ = 0, (goalRotY or startRotY), 0
 		else
@@ -350,36 +424,47 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 		local newPassengerRotX, newPassengerRotY, newPassengerRotZ
 		local normalizedProgress
 		local transporterRotX, transporterRotY, transporterRotZ
-		for frame = 0, loadTime - 1 do
-			normalizedProgress = progress[frame]
+		-- the same curve, played faster
+		local ownTime = tonumber(UnitDefs[unitDefID].customParams.unloadtime) or loadTime
+		local unloadTime = math.max(1, math.floor(ownTime * TransportAPI.LiveSetting("unloadTime", 1) + 0.5))
+		for frame = 0, unloadTime - 1 do
+			normalizedProgress = progress[math.floor(frame * loadTime / unloadTime)]
 
 			passengerData.animProgress = 1 - normalizedProgress -- keep track of our progress for Killed() script
 
+			---@diagnostic disable-next-line: assign-type-mismatch
 			slotPosX, slotPosY, slotPosZ = spGetUnitPiecePosDir(transporterID, passengerData.slotID)
-			_,_,_, transporterRotX, transporterRotY, transporterRotZ = getTransporterState()
+			---@cast slotPosX -?
+			_, _, _, transporterRotX, transporterRotY, transporterRotZ = getTransporterState()
 
-			newPassengerPosX, newPassengerPosY, newPassengerPosZ = 
+			newPassengerPosX, newPassengerPosY, newPassengerPosZ =
 				normalizedProgress * goalPosX + (1 - normalizedProgress) * slotPosX,
 				normalizedProgress * goalPosY + (1 - normalizedProgress) * slotPosY,
 				normalizedProgress * goalPosZ + (1 - normalizedProgress) * slotPosZ
 
-			newPassengerRotX, newPassengerRotY, newPassengerRotZ = 
-				goalRotX * normalizedProgress + (startRotX + shortAngle(transporterRotX - startTransporterRotX)) * (1 - normalizedProgress),
-				goalRotY * normalizedProgress + (startRotY + shortAngle(transporterRotY - startTransporterRotY)) * (1 - normalizedProgress),
-				goalRotZ * normalizedProgress + (startRotZ + shortAngle(transporterRotZ - startTransporterRotZ)) * (1 - normalizedProgress)
-			
-			spMoveCtrlSetPosition(passengerData.id,
-				 newPassengerPosX, newPassengerPosY, newPassengerPosZ)
-			spMoveCtrlSetRotation(passengerData.id,
-				newPassengerRotX, newPassengerRotY,	newPassengerRotZ)
+			newPassengerRotX, newPassengerRotY, newPassengerRotZ =
+				goalRotX * normalizedProgress
+					+ (startRotX + shortAngle(transporterRotX - startTransporterRotX)) * (1 - normalizedProgress),
+				goalRotY * normalizedProgress
+					+ (startRotY + shortAngle(transporterRotY - startTransporterRotY)) * (1 - normalizedProgress),
+				goalRotZ * normalizedProgress
+					+ (startRotZ + shortAngle(transporterRotZ - startTransporterRotZ)) * (1 - normalizedProgress)
 
-			passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ = newPassengerPosX, newPassengerPosY, newPassengerPosZ
+			spMoveCtrlSetPosition(passengerData.id, newPassengerPosX, newPassengerPosY, newPassengerPosZ)
+			spMoveCtrlSetRotation(passengerData.id, newPassengerRotX, newPassengerRotY, newPassengerRotZ)
+
+			passengerData.cachedPosX, passengerData.cachedPosY, passengerData.cachedPosZ =
+				newPassengerPosX, newPassengerPosY, newPassengerPosZ
 
 			Sleep(33)
-			if isDead(passengerData.id) then aborted = true ; break end
+			if isDead(passengerData.id) then
+				aborted = true
+				break
+			end
 		end
-		passengerData.cachedPosX = nil ; passengerData.cachedPosY = nil ; passengerData.cachedPosZ = nil -- invalidate cache
-		-- Spring.SetUnitRadiusAndHeight(passengerData.id, radius, height) -- reset radius/height in case we were transporting a building with custom values
+		passengerData.cachedPosX = nil
+		passengerData.cachedPosY = nil
+		passengerData.cachedPosZ = nil -- invalidate cache
 
 		if not aborted then -- unload anim completed, ensure unit is at final position/rotation
 			local groundHeight = spGetGroundHeight(goalPosX, goalPosZ)
@@ -395,9 +480,11 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 
 	resetSlot(passengerData.slotID)
 	local count = CargoHandler.Unregister(passengerData.id, cargo)
-	spSetUnitRulesParam(passengerData.id, "inUnloadAnim", 0)
+	spSetUnitRulesParam(passengerData.id, "inUnloadAnim", 0, ALLIED_READ)
 	TransportAPI.EnablePassenger(passengerData.id)
 	spSetUnitRadiusAndHeight(passengerData.id, passengerData.radius, passengerData.height) -- reset radius/height in case we were transporting a building with custom values
-	if count == 0 then TransportAnimator.HasCargo(false) end
+	if count == 0 then
+		TransportAnimator.HasCargo(false)
+	end
 	CargoHandler.EndUnloading(cargo)
 end

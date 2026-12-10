@@ -12,13 +12,12 @@ function gadget:GetInfo()
 	}
 end
 
-if Spring.GetModOptions and Spring.GetModOptions().beta_tractorbeam ~= "disabled" then
-	Spring.Echo("Custom transports enabled via modoption, skipping gadget"..gadget:GetInfo().name)
-	return false
-end
-
 if not gadgetHandler:IsSyncedCode() then
 	return
+end
+
+if Spring.GetModOptions().beta_tractorbeam == true then
+	return false
 end
 
 local frameMargin = 10

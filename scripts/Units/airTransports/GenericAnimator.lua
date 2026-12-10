@@ -1,25 +1,27 @@
 GenericAnimator = {}
 
 -- SPRING API LOCALS
-local spMoveCtrlDisable         = Spring.MoveCtrl.Disable
-local spValidUnitID             = Spring.ValidUnitID
-local spGetUnitIsDead           = Spring.GetUnitIsDead
-local spSetUnitRadiusAndHeight  = Spring.SetUnitRadiusAndHeight
-local spSetUnitRulesParam       = Spring.SetUnitRulesParam
+local spMoveCtrlDisable = Spring.MoveCtrl.Disable
+local spValidUnitID = Spring.ValidUnitID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spSetUnitRadiusAndHeight = Spring.SetUnitRadiusAndHeight
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spSetUnitPhysicalStateBit = Spring.SetUnitPhysicalStateBit
-local spGetUnitDefID            = Spring.GetUnitDefID
-local spAddUnitDamage           = Spring.AddUnitDamage
-local spGetUnitHealth           = Spring.GetUnitHealth
+local spGetUnitDefID = Spring.GetUnitDefID
+local spAddUnitDamage = Spring.AddUnitDamage
+local spGetUnitHealth = Spring.GetUnitHealth
 
 -- CONSTANTS
-local CARGO_KILL_DAMAGE_RATIO = 2  -- fraction of current HP dealt to each passenger on transporter death, scaled by animProgress
-local CARGO_KILL_WEAPON_ID    = -6 -- -CSolidObject::DAMAGE_EXTSOURCE_KILLED; skipped by engine (releaseHeld=true), applied manually here
+local ALLIED_READ = CargoHandler.ALLIED_READ
+local CARGO_KILL_DAMAGE_RATIO = 2 -- fraction of current HP dealt to each passenger on transporter death, scaled by animProgress
+local CARGO_KILL_WEAPON_ID = -6 -- -CSolidObject::DAMAGE_EXTSOURCE_KILLED; skipped by engine (releaseHeld=true), applied manually here
 
 -- VARIABLES
 local thrusterPieces = {}
 local jetPieces = {}
 local hoverPiece, hoverScale, hoverSpeed
-local moveAngles, moveSpeeds
+local moveAngles ---@type table<number, number>
+local moveSpeeds ---@type table<number, number>
 local killedTiers = {}
 local active
 
@@ -51,7 +53,7 @@ end
 -- function GenericAnimator.Init(...)         -- Resolve piece name strings from setup; pre-compute killed tier entries
 -- function GenericAnimator.Activate()        -- Show thruster smoke/flame pieces and mark unit as active
 -- function GenericAnimator.Deactivate()      -- Hide thruster smoke/flame pieces and mark unit as inactive
--- function GenericAnimator.HideThrusters()   -- Explicit startup hide; identical to Deactivate (named for script.Create clarity)
+-- function GenericAnimator.HideThrusters()   -- Hide thruster smoke/flame pieces at startup
 -- function GenericAnimator.MoveRate(...)     -- Tilt jet nozzle pieces by angle keyed to move-rate value
 -- function GenericAnimator.Killed(...)       -- Damage/release all cargo, explode pieces by severity tier, return wreck level
 -- function GenericAnimator.IdleHover()       -- Continuous thread: bob the hover piece up and down for ambient animation
@@ -60,12 +62,12 @@ end
 function GenericAnimator.Init(setup)
 	thrusterPieces = {}
 	for _, name in ipairs(setup.thrusters or {}) do
-		thrusterPieces[#thrusterPieces+1] = piece(name)
+		thrusterPieces[#thrusterPieces + 1] = piece(name)
 	end
 
 	jetPieces = {}
 	for _, name in ipairs(setup.jets or {}) do
-		jetPieces[#jetPieces+1] = piece(name)
+		jetPieces[#jetPieces + 1] = piece(name)
 	end
 
 	hoverPiece = piece(setup.idleHover.piece)
@@ -83,32 +85,35 @@ function GenericAnimator.Init(setup)
 		for _, entry in ipairs(tier.pieces) do
 			if entry.useJets then
 				for _, jp in ipairs(jetPieces) do
-					resolvedPieces[#resolvedPieces+1] = { pieceID=jp, sfx=resolveSFX(entry.sfx) }
+					resolvedPieces[#resolvedPieces + 1] = { pieceID = jp, sfx = resolveSFX(entry.sfx) }
 				end
 			else
-				resolvedPieces[#resolvedPieces+1] = { pieceID=piece(entry.name), sfx=resolveSFX(entry.sfx) }
+				resolvedPieces[#resolvedPieces + 1] = { pieceID = piece(entry.name), sfx = resolveSFX(entry.sfx) }
 			end
 		end
-		killedTiers[#killedTiers+1] = { maxSeverity=tier.maxSeverity, wreck=tier.wreck, pieces=resolvedPieces }
+		killedTiers[#killedTiers + 1] = { maxSeverity = tier.maxSeverity, wreck = tier.wreck, pieces = resolvedPieces }
 	end
 end
 
-
 function GenericAnimator.Activate()
-	for _, p in ipairs(thrusterPieces) do Show(p) end
+	for _, p in ipairs(thrusterPieces) do
+		Show(p)
+	end
 	active = true
 end
 
 function GenericAnimator.Deactivate()
-	for _, p in ipairs(thrusterPieces) do Hide(p) end
+	for _, p in ipairs(thrusterPieces) do
+		Hide(p)
+	end
 	active = false
 end
 
-
 function GenericAnimator.HideThrusters()
-	for _, p in ipairs(thrusterPieces) do Hide(p) end
+	for _, p in ipairs(thrusterPieces) do
+		Hide(p)
+	end
 end
-
 
 ---@param val number  move-rate index (e.g. 0=hover, 1=forward flight)
 function GenericAnimator.MoveRate(val)
@@ -119,27 +124,35 @@ function GenericAnimator.MoveRate(val)
 	end
 end
 
-
-
 ---@param severity number  damage severity value from engine
 ---@return number wreckLevel
 function GenericAnimator.Killed(severity)
 	for passengerID, passengerData in pairs(cargo.passengers) do
 		spMoveCtrlDisable(passengerID) -- safe to call on attached passengers too
 		if spValidUnitID(passengerID) and not spGetUnitIsDead(passengerID) then
-			spSetUnitRulesParam(passengerID, "inLoadAnim", 0)
-			spSetUnitRulesParam(passengerID, "inUnloadAnim", 0)
-			TransportAPI.EnablePassenger(passengerID) -- re-enable if mid-unload (no-op if mid-load, abilities were never disabled)
+			spSetUnitRulesParam(passengerID, "inLoadAnim", 0, ALLIED_READ)
+			spSetUnitRulesParam(passengerID, "inUnloadAnim", 0, ALLIED_READ)
+			TransportAPI.EnablePassenger(passengerID) -- undo DisablePassenger of a load or unload in progress
 			spSetUnitRadiusAndHeight(passengerID, passengerData.radius, passengerData.height)
-			spSetUnitPhysicalStateBit(passengerID, 128 + 512)  -- PSTATE_BIT_FLYING | PSTATE_BIT_SKIDDING (matches engine ReleasePassengers releaseHeld path)
+			spSetUnitPhysicalStateBit(passengerID, 128 + 512) -- PSTATE_BIT_FLYING | PSTATE_BIT_SKIDDING (matches engine ReleasePassengers releaseHeld path)
 		end
 
 		local passengerDefID = spGetUnitDefID(passengerID)
-		local isParatrooper = passengerDefID and UnitDefs[passengerDefID] and UnitDefs[passengerDefID].customParams.paratrooper
+		local isParatrooper = passengerDefID
+			and UnitDefs[passengerDefID]
+			and UnitDefs[passengerDefID].customParams.paratrooper
 		-- paratroopers survive intact; all other units take damage proportional to how far into the
 		-- load/unload animation they were when the transporter died (animProgress == 1 means fully loaded)
 		if not isParatrooper and passengerData.animProgress and passengerData.animProgress > 0 then
-			spAddUnitDamage(passengerID, spGetUnitHealth(passengerID) * passengerData.animProgress * CARGO_KILL_DAMAGE_RATIO, 0, -1, CARGO_KILL_WEAPON_ID)
+			local health = spGetUnitHealth(passengerID)
+			---@cast health -?
+			spAddUnitDamage(
+				passengerID,
+				health * passengerData.animProgress * CARGO_KILL_DAMAGE_RATIO,
+				0,
+				-1,
+				CARGO_KILL_WEAPON_ID
+			)
 		end
 	end
 	-- walk severity tiers from least to most severe; use the first tier whose maxSeverity covers this death
@@ -151,7 +164,7 @@ function GenericAnimator.Killed(severity)
 			return tier.wreck
 		end
 	end
-	local last = killedTiers[#killedTiers]
+	local last = killedTiers[#killedTiers] ---@type table?
 	if last then
 		for _, entry in ipairs(last.pieces) do
 			Explode(entry.pieceID, entry.sfx)
@@ -161,10 +174,9 @@ function GenericAnimator.Killed(severity)
 	return 1
 end
 
-
 function GenericAnimator.IdleHover()
 	while true do
-		Move(hoverPiece, 2,  (active and hoverScale) or 0, hoverSpeed)
+		Move(hoverPiece, 2, (active and hoverScale) or 0, hoverSpeed)
 		Sleep(math.random(200, 600))
 		Move(hoverPiece, 2, (active and -hoverScale) or 0, hoverSpeed)
 		Sleep(math.random(200, 600))

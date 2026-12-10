@@ -822,6 +822,15 @@ describe("mission_api.validation.sections", function()
 					"Unexpected parameter type, expected string, got table. Trigger: t, Setting: prerequisites[1]"
 				)
 			end)
+
+			it("reports a table that is not an array", function()
+				local result = validateSettings({ prerequisites = { gate = "t" } })
+
+				V.assertMessage(
+					result,
+					"Expected a list of trigger IDs without gaps. Trigger: t, Setting: prerequisites"
+				)
+			end)
 		end)
 
 		describe("stages", function()
@@ -1362,6 +1371,36 @@ describe("mission_api.validation.sections", function()
 			V.assertMessage(
 				V.validate(V.mission():WithObjective("o", { textKey = "ok", type = { variable = "waveSize" } })),
 				"Objective condition type does not support difficulties or variables. Objective: o"
+			)
+		end)
+	end)
+
+	describe("RevealLocation actions", function()
+		local seeBase = {
+			type = V.actionTypes.RevealLocation,
+			parameters = {
+				revealName = "base",
+				position = { x = 0, z = 0 },
+				radius = 300,
+				allianceName = "players",
+			},
+		}
+
+		it("passes when the alliance has a dummy team", function()
+			V.missionAPI().DummyTeams = { [0] = 3 }
+
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertNoMessageContaining(result, "dummy team")
+		end)
+
+		it("rejects an alliance without a dummy team", function()
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertMessage(
+				result,
+				"RevealLocation needs a dummy team in alliance players, the start script gives it none. "
+					.. "Action: seeBase, Parameter: allianceName"
 			)
 		end)
 	end)
