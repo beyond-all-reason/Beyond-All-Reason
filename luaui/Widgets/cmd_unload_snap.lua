@@ -46,7 +46,7 @@ local LOAD_COMMANDS = {
 	[GameCMD.TRANSPORT_LOAD_WAIT] = true,
 }
 
-local SEARCH_RADIUS = 512 -- the gadget's own search is capped by the transport's LOS, this one is not
+local SEARCH_RADIUS = 512 -- same radius the gadget snaps with
 local BUILD_SQUARE = Game.squareSize * 2
 local SEARCH_BUDGET = 6000 -- TestBuildOrder calls per plan, all transports together
 local LINE_BUDGET = SEARCH_BUDGET / 4 -- per transport of a drawn line, which plans many at once
@@ -350,10 +350,9 @@ end
 ---@return number? x, number? y, number? z, number budget
 local function findPadSpot(padDefID, cx, cz, reserved, budget, ignore, keepX, keepZ, overlap)
 	local hx, hz = defHalfX[padDefID], defHalfZ[padDefID]
-	local radius = SEARCH_RADIUS
 	keepX, keepZ = keepX or hx, keepZ or hz
 	for i = 1, #searchOffsets do
-		if budget <= 0 or searchOffsets[i].dist2 * BUILD_SQUARE * BUILD_SQUARE > radius * radius then
+		if budget <= 0 then
 			break
 		end
 		local wx, wz = cx + searchOffsets[i].dx, cz + searchOffsets[i].dz
