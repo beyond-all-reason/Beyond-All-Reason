@@ -1,4 +1,5 @@
 # December
+- [Alt + Set Target] Units keep their active target while they can attack it. When they need a replacement, they prioritize attackable targets with the lowest visible remaining health.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
