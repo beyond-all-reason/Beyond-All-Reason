@@ -16,6 +16,8 @@ describe("Quick Build right-click", function()
 	local x, shift = 102, false
 	local occupied = false
 	local overMinimap = false
+	local activeCommand
+	local mouseOwner = true
 	local cameraShift = 0
 	local geoSpot = { x = 300, y = 0, z = 300 }
 	local spots = {
@@ -29,6 +31,7 @@ describe("Quick Build right-click", function()
 		x, shift, hoveredDef, occupied = 102, false, 0, false
 		overMinimap, cameraShift = false, 0
 		blockedMexes = {}
+		activeCommand, mouseOwner = nil, true
 		local constructors =
 			{ [11] = { building = { -7 } }, [14] = { building = { -7, -8 } }, [15] = { building = { -9 } } }
 		local geoConstructors = { [11] = { building = { -11 } } }
@@ -43,6 +46,14 @@ describe("Quick Build right-click", function()
 				[11] = { buildOptions = {}, customParams = { techlevel = "2" } },
 			},
 			widget = quick,
+			widgetHandler = {
+				ModalAllows = function()
+					return true
+				end,
+				IsMouseOwner = function()
+					return mouseOwner
+				end,
+			},
 			WG = {
 				DrawUnitShapeGL4 = function()
 					return 1
@@ -139,7 +150,9 @@ describe("Quick Build right-click", function()
 				SetMouseCursor = function(cursor)
 					cursorOverrides[#cursorOverrides + 1] = cursor
 				end,
-				GetActiveCommand = empty,
+				GetActiveCommand = function()
+					return 0, activeCommand
+				end,
 			},
 		})
 		SpecEnv.include(env, "luaui/Widgets/cmd_quick_build_extractor.lua")
@@ -212,6 +225,57 @@ describe("Quick Build right-click", function()
 		assert.same({}, orders)
 	end)
 
+	it("upgrades with the first eligible mex that fits the occupied position", function()
+		quick:SelectionChanged({ 11, 14, 15 })
+		occupied, hoveredDef = true, 8
+		blockedMexes[7] = true
+		env.WG.resource_spot_builder.ExtractorCanBeUpgraded = function(_, candidate)
+			return candidate ~= 8
+		end
+		quick:Update(1)
+		assert.same({ "upgmex" }, cursorOverrides)
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 9, 90, 100, false } }, orders)
+		blockedMexes[9] = true
+		assert.is_false(quick:MousePress(x, 100, 3))
+	end)
+
+	it("clears the upgrade preview as soon as another command is active", function()
+		hoveredDef = 8
+		quick:Update(1)
+		activeCommand = 10 -- CMD.MOVE
+		quick:Update(0)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.same({ "upgmex" }, cursorOverrides)
+		assert.is_false(quick:MousePress(x, 100, 3))
+	end)
+
+	it("accepts a fresh press after losing mouse ownership during a drag", function()
+		assert.is_true(quick:MousePress(x, 100, 3))
+		mouseOwner, x = false, 170
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		x = 102
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 102, 100, false } }, orders)
+	end)
+
+	it("can place a snapped extractor after its shape renderer is unloaded", function()
+		env.WG.resource_spot_builder.PreviewExtractorCommand = function(_, mex)
+			return { mex, 100, 0, 100, 0, 1 }
+		end
+		quick:Update(1)
+		env.WG.DrawUnitShapeGL4, env.WG.StopDrawUnitShapeGL4 = nil, nil
+		x = 108
+		quick:Update(1)
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 7, 100, 100, false } }, orders)
+		quick:Shutdown()
+	end)
+
 	it("starts only within the fixed distance from the spot center", function()
 		x = 144
 		quick:Update(1)
@@ -245,6 +309,13 @@ describe("Quick Build right-click", function()
 		assert.same({}, orders)
 		quick:MouseRelease(x, 100, 3)
 		assert.same({ { 7, 170, 100, false } }, orders)
+	end)
+
+	it("cancels a drag from empty ground if the spot becomes occupied", function()
+		assert.is_true(quick:MousePress(x, 100, 3))
+		occupied, x = true, 170
+		quick:MouseRelease(x, 100, 3)
+		assert.same({}, orders)
 	end)
 
 	it("leaves the right-click alone while any selected builder is cloaked", function()
