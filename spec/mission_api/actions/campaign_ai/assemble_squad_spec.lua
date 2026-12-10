@@ -57,6 +57,11 @@ describe("mission_api.actions.assemble_squad", function()
 		assert.are.same({ { 1, { 201, 203 }, TEAM_ID } }, sent)
 	end)
 
+	it("records the squad as assembled immediately, since the AI assembles it as it reads the message", function()
+		assembleSquad.actionFunction("raiders", TEAM_ID, "convoy")
+		assert.are.same({ 1, TEAM_ID, true }, { squads.Get("raiders") })
+	end)
+
 	it("defines no squad when none of the named units are on its team", function()
 		unitTeams[201], unitTeams[203] = OTHER_TEAM_ID, OTHER_TEAM_ID
 		assembleSquad.actionFunction("raiders", TEAM_ID, "convoy")

@@ -28,6 +28,7 @@ local function assembleSquad(squadName, teamID, unitName)
 	end
 
 	GG["CampaignAI"].AssembleSquad(squadID, unitIDs, teamID)
+	GG["MissionAPI"].Modules.Squads.Assemble(teamID, squadID)
 end
 
 return {
