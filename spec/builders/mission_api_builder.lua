@@ -53,6 +53,7 @@ end, math.huge)
 --- Recorded calls, keyed by the module stub that produced them.
 ---@class MissionApiMockCalls
 ---@field spawnUnitLoadout table
+---@field spawnUnitGroup table
 ---@field spawnFeatureLoadout table
 ---@field giveOrders table
 ---@field playSound table
@@ -355,6 +356,7 @@ function MB:Build(installed)
 	end
 
 	local spawnUnitCalls = {}
+	local spawnUnitGroupCalls = {}
 	local spawnFeatureCalls = {}
 	local giveOrdersCalls = {}
 	local playSoundCalls = {}
@@ -379,6 +381,22 @@ function MB:Build(installed)
 	local loadout = {
 		SpawnUnitLoadout = function(unitLoadout)
 			spawnUnitCalls[#spawnUnitCalls + 1] = { loadout = unitLoadout }
+		end,
+		SpawnUnitGroup = function(unitDefCounts, position, teamID, orientation, unitName)
+			spawnUnitGroupCalls[#spawnUnitGroupCalls + 1] = {
+				unitDefCounts = unitDefCounts,
+				position = position,
+				teamID = teamID,
+				orientation = orientation,
+				unitName = unitName,
+			}
+			local unitIDs = {}
+			for _, count in pairs(unitDefCounts) do
+				for _ = 1, count do
+					unitIDs[#unitIDs + 1] = #unitIDs + 1
+				end
+			end
+			return unitIDs
 		end,
 		SpawnFeatureLoadout = function(featureLoadout)
 			spawnFeatureCalls[#spawnFeatureCalls + 1] = { loadout = featureLoadout }
@@ -532,6 +550,7 @@ function MB:Build(installed)
 		--- `calls.playSound` records `Modules.Sounds.PlaySound`.
 		calls = {
 			spawnUnitLoadout = spawnUnitCalls,
+			spawnUnitGroup = spawnUnitGroupCalls,
 			spawnFeatureLoadout = spawnFeatureCalls,
 			giveOrders = giveOrdersCalls,
 			playSound = playSoundCalls,
@@ -556,6 +575,7 @@ function MB:Build(installed)
 		clearCalls = function()
 			local tracked = {
 				spawnUnitCalls,
+				spawnUnitGroupCalls,
 				spawnFeatureCalls,
 				playSoundCalls,
 				enqueueSoundCalls,

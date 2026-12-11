@@ -131,6 +131,41 @@ local function spawnUnitLoadout(unitLoadout)
 	end
 end
 
+--- Spawns units of several unit defs as one grid, with cells that fit the largest of them.
+---@param unitDefCounts table<string, integer>
+---@return integer[] unitIDs
+local function spawnUnitGroup(unitDefCounts, position, teamID, orientation, unitName)
+	local unitDefNames = table.keys(unitDefCounts)
+	table.sort(unitDefNames)
+
+	local quantity = 0
+	local cellSize = 0
+	for _, unitDefName in ipairs(unitDefNames) do
+		local unitDef = UnitDefNames[unitDefName]
+		---@cast unitDef table
+		quantity = quantity + unitDefCounts[unitDefName]
+		cellSize = math.max(cellSize, unitDef.xsize, unitDef.zsize)
+	end
+	cellSize = cellSize * Game.squareSize
+
+	local unit = { position = position, orientation = orientation, teamName = teamID, unitName = unitName }
+	local heading, facing = orientationOf(unit)
+	local turnTo = type(orientation) == "table" and heading or nil
+	-- Without a height, each unit stands on the ground under it.
+	local positions = generateGridPositions(position.x, nil, position.z, quantity, cellSize, cellSize)
+
+	local unitIDs = {}
+	local positionIndex = 0
+	for _, unitDefName in ipairs(unitDefNames) do
+		unit.unitDefName = unitDefName
+		for _ = 1, unitDefCounts[unitDefName] do
+			positionIndex = positionIndex + 1
+			unitIDs[#unitIDs + 1] = spawnUnit(unit, positions[positionIndex], facing, turnTo)
+		end
+	end
+	return unitIDs
+end
+
 --- Features
 
 local gaiaTeamID = Spring.GetGaiaTeamID()
@@ -171,5 +206,6 @@ end
 
 return {
 	SpawnUnitLoadout = spawnUnitLoadout,
+	SpawnUnitGroup = spawnUnitGroup,
 	SpawnFeatureLoadout = spawnFeatureLoadout,
 }

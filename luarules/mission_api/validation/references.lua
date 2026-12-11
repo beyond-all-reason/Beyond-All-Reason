@@ -794,7 +794,11 @@ local function validate(context, report)
 		loadoutLabel = "UnitLoadout",
 		loadoutParameter = "unitLoadout",
 		loadoutActionType = actionTypes.SpawnUnits,
-		creatingActionTypes = { [actionTypes.SpawnUnits] = true, [actionTypes.NameUnits] = true },
+		creatingActionTypes = {
+			[actionTypes.SpawnUnits] = true,
+			[actionTypes.NameUnits] = true,
+			[actionTypes.SpawnSquad] = true,
+		},
 	})
 
 	validateNameReferences(context, report, {
@@ -820,6 +824,7 @@ local function validate(context, report)
 	validateCreatedNameReferences(context, report, "Squad name", "squadName", Types.SquadName, {
 		[actionTypes.DefineSquad] = true,
 		[actionTypes.AssembleSquad] = true,
+		[actionTypes.SpawnSquad] = true,
 	})
 	validateCreatedNameReferences(
 		context,
