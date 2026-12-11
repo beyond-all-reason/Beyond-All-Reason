@@ -1319,6 +1319,16 @@
 					}
 				}
 			},
+			"RetreatSquad": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"squadName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"RotateUnits": {
 				"name": "",
 				"description": "",
@@ -2589,6 +2599,20 @@
 						"name": "",
 						"description": ""
 					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
+			"SquadRetreated": {
+				"name": "",
+				"description": "",
+				"parameters": {
 					"squadName": {
 						"name": "",
 						"description": ""

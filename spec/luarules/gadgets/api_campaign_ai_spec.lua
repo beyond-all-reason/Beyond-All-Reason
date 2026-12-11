@@ -253,6 +253,11 @@ describe("api_campaign_ai", function()
 			assert.same({ { teamID = TEAM_ID, message = "1|212:5" } }, world.sent)
 		end)
 
+		it("orders a squad to retreat", function()
+			campaignAI.RetreatSquad(5, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|217:5" } }, world.sent)
+		end)
+
 		it("has a squad regather", function()
 			campaignAI.SetSquadRegather(5, true, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:4=1" } }, world.sent)

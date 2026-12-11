@@ -752,6 +752,11 @@ function gadget:RecvLuaMsg(message, playerID)
 		if squadName then
 			dispatchConditionCallin("SquadDisbanded", squadName, teamID)
 		end
+	elseif signal == aiSignals.SQUAD_RETREATED then
+		local squadName = squads.GetName(teamID, id)
+		if squadName then
+			dispatchConditionCallin("SquadRetreated", squadName, teamID)
+		end
 	elseif signal == aiSignals.REGION_ENTER or signal == aiSignals.REGION_EXIT then
 		local regionName = aiRegions.GetName(teamID, id)
 		local squadName = squads.GetName(teamID, detail)

@@ -23,6 +23,7 @@ local logged ---@type string[]
 local triggersGadget, syncedHalf, unsyncedHalf ---@type Gadget, Gadget, Gadget
 local squads ---@type table
 local setSquadTask ---@type table
+local retreatSquad ---@type table
 local activated ---@type string[] the squad conditions whose triggers ran, in order
 local actions ---@type table<string, fun()> what each mission action does, by action ID
 
@@ -62,6 +63,8 @@ local function readAsCampaignAI(message)
 			end
 		elseif command == topics.SQUAD_TASK and fakeAI.squads[selectedID] then
 			fakeAI.received[#fakeAI.received + 1] = "task " .. selectedID
+		elseif command == topics.SQUAD_RETREAT and fakeAI.squads[tonumber(values)] then
+			fakeAI.received[#fakeAI.received + 1] = "retreat " .. values
 		end
 	end
 end
@@ -210,13 +213,14 @@ local function loadMission()
 
 	local assembleSquad = MissionSpecEnv.include(env, "luarules/mission_api/actions/campaign_ai/assemble_squad.lua")[1]
 	setSquadTask = MissionSpecEnv.include(env, "luarules/mission_api/actions/campaign_ai/set_squad_task.lua")[1]
+	retreatSquad = MissionSpecEnv.include(env, "luarules/mission_api/actions/campaign_ai/retreat_squad.lua")[1]
 	actions.assembleRaiders = function()
 		assembleSquad.actionFunction("raiders", AI_TEAM_ID, "raiders")
 	end
 	actions.runRaiders = function()
 		setSquadTask.actionFunction("raiders", "DEFEND", { x = 4150, z = 1500 })
 	end
-	for _, conditionType in ipairs({ "SquadAssembled", "SquadDisbanded" }) do
+	for _, conditionType in ipairs({ "SquadAssembled", "SquadDisbanded", "SquadRetreated" }) do
 		actions[conditionType] = function()
 			activated[#activated + 1] = conditionType
 		end
@@ -239,6 +243,7 @@ local function loadMission()
 		start = { type = definitions.Types.MissionStarted, actions = { "assembleRaiders", "runRaiders" } },
 		assembled = onRaiders("SquadAssembled"),
 		disbanded = onRaiders("SquadDisbanded"),
+		retreated = onRaiders("SquadRetreated"),
 		mission = { type = definitions.Types.Event, settings = { repeating = true }, actions = { "mission" } },
 	})
 
@@ -359,5 +364,33 @@ describe("mission_api squads assembled from units, against a fake campaign AI an
 		runFrame()
 		assert.are.same({ "SquadAssembled", "SquadDisbanded", "SquadAssembled" }, activated)
 		assert.is_true(isAssembled("raiders"))
+	end)
+
+	it("fires SquadRetreated when the AI reports that the retreating squad has reached its base", function()
+		startGame(true)
+		runFrame()
+
+		runMissionAction(function()
+			retreatSquad.actionFunction("raiders")
+		end)
+		runFrames(10)
+		assert.are.equal("retreat " .. FIRST_SQUAD_ID, fakeAI.received[#fakeAI.received])
+		assert.are.same({ "SquadAssembled" }, activated)
+
+		signalFromFakeAI(signals.SQUAD_RETREATED .. ":" .. FIRST_SQUAD_ID)
+		runFrame()
+		assert.are.same({ "SquadAssembled", "SquadRetreated" }, activated)
+		assert.is_true(isAssembled("raiders"))
+		assert.are.same({}, logged)
+	end)
+
+	it("fires nothing when a squad that was canceled on its retreat reaches the base", function()
+		startGame(true)
+		runFrame()
+
+		squads.Cancel("raiders")
+		signalFromFakeAI(signals.SQUAD_RETREATED .. ":" .. FIRST_SQUAD_ID)
+		runFrame()
+		assert.are.same({ "SquadAssembled" }, activated)
 	end)
 end)
