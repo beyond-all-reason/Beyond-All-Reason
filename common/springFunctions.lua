@@ -30,6 +30,7 @@ utilities = {
 	GetRaptorAllyTeamID = team.GetRaptorAllyTeamID,
 	GetTeamRealResources = team.GetTeamRealResources,
 	CanTeamReceiveUnits = team.CanTeamReceiveUnits,
+	IsSkirmishAITeam = team.IsSkirmishAITeam,
 
 	GetHostCommandPlayerID = player.GetHostCommandPlayerID,
 	IsPlayerLagging = player.IsPlayerLagging,

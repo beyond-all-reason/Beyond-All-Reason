@@ -4,7 +4,7 @@
 
 This file lists the recorded license, contributor, and source PR for every art asset under `unitpics/` that has passed through the BAR CLA bot. Assets not yet processed through the CLA flow are not listed here — they fall under the project policy in [legal/POLICY_PROJECT_LICENSE.md](../legal/POLICY_PROJECT_LICENSE.md).
 
-Total assets recorded: **1500**
+Total assets recorded: **1502**
 
 | File | License | Contributor | PR | Date |
 |---|---|---|---|---|
@@ -701,6 +701,7 @@ Total assets recorded: **1500**
 | `legstronghold.dds` | _awaiting license_ | Tharsis | manual-audit | 2026-09-01 |
 | `legsy.dds` | _awaiting license_ | Tharsis | #3223 | 2026-09-01 |
 | `legtarg.dds` | _awaiting license_ | Protar | #4393 | 2026-09-01 |
+| `legterminus.dds` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #10310 | 2026-12-10 |
 | `legtide.dds` | _awaiting license_ | Mr Bob | #4951 | 2026-09-01 |
 | `legtl.dds` | `CC-BY-SA-4.0` | ZephyrSkies | #4909 | 2026-11-07 |
 | `legtriarius.dds` | _awaiting license_ | Hornet | #3185 | 2026-09-07 |
@@ -1482,6 +1483,7 @@ Total assets recorded: **1500**
 | `scavengers/legstronghold.dds` | _awaiting license_ | Tharsis | #7224 | 2026-09-01 |
 | `scavengers/legsy.dds` | _awaiting license_ | Tharsis | #7224 | 2026-09-01 |
 | `scavengers/legtarg.dds` | _awaiting license_ | Protar | #7224 | 2026-09-01 |
+| `scavengers/legterminus.dds` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #10310 | 2026-12-10 |
 | `scavengers/legtide.dds` | _awaiting license_ | Mr Bob | #7224 | 2026-09-01 |
 | `scavengers/legtl.dds` | `CC-BY-SA-4.0` | ZephyrSkies | #7224 | 2026-11-07 |
 | `scavengers/leguwestore.dds` | _awaiting license_ | Protar | #7224 | 2026-09-01 |

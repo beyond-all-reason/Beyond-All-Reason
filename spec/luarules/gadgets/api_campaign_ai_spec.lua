@@ -263,6 +263,11 @@ describe("api_campaign_ai", function()
 			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:4=0" } }, world.sent)
 		end)
 
+		it("sets how long a squad waits to regather, give or take its variance", function()
+			campaignAI.SetSquadRegatherDelay(5, 20, 2.5, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:7=20,2.5" } }, world.sent)
+		end)
+
 		it("sets a gathering squad's retreat threshold in its definition", function()
 			campaignAI.SetSquadRetreat(5, 0.25, false, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:5=0.25" } }, world.sent)
@@ -271,6 +276,29 @@ describe("api_campaign_ai", function()
 		it("sets an assembled squad's retreat threshold in its definition and for its units", function()
 			campaignAI.SetSquadRetreat(5, 0, true, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:5=0|211:5|214:5=0" } }, world.sent)
+		end)
+
+		it("moves where a gathering squad gathers, and the units that have joined it", function()
+			campaignAI.SetSquadGatherPoint(5, 4300, 1600, 600, false, TEAM_ID)
+			assert.same(
+				{ { teamID = TEAM_ID, message = "1|201:5|204:1=4300,1600|204:2=600|211:5|214:1=4300,1600" } },
+				world.sent
+			)
+		end)
+
+		it("moves where an assembled squad gathers, and none of its units", function()
+			campaignAI.SetSquadGatherPoint(5, 4300, 1600, 600, true, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:1=4300,1600|204:2=600" } }, world.sent)
+		end)
+
+		it("leaves a squad's gather range as it was when only a position is given", function()
+			campaignAI.SetSquadGatherPoint(5, 4300, 1600, nil, false, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:1=4300,1600|211:5|214:1=4300,1600" } }, world.sent)
+		end)
+
+		it("leaves where a squad gathers as it was when only a gather range is given", function()
+			campaignAI.SetSquadGatherPoint(5, nil, nil, 600, false, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:2=600" } }, world.sent)
 		end)
 
 		it("sets a squad's target", function()

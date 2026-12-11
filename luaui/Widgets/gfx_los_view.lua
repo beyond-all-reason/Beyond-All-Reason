@@ -18,6 +18,7 @@ local spGetSpectatingState = Spring.GetSpectatingState
 
 local myPlayerID = Spring.GetLocalPlayerID()
 local lastMapDrawMode = Spring.GetMapDrawMode()
+local isSpectating = spGetSpectatingState()
 
 local function TurnOnLOS()
 	if Spring.GetMapDrawMode() ~= "los" then
@@ -32,6 +33,8 @@ local function TurnOffLOS()
 end
 
 function widget:Initialize()
+	myPlayerID = Spring.GetLocalPlayerID()
+	isSpectating = spGetSpectatingState()
 	if spGetGameFrame() > 0 and lastMapDrawMode == "los" then
 		TurnOnLOS()
 	else
@@ -44,7 +47,8 @@ function widget:GameFrame(frame) -- somehow widget:GameStart() didn't work
 	if frame == 1 and not gamestarted then
 		gamestarted = true
 		myPlayerID = Spring.GetLocalPlayerID()
-		if spGetSpectatingState() then
+		isSpectating = spGetSpectatingState()
+		if isSpectating then
 			TurnOffLOS()
 		else
 			TurnOnLOS()
@@ -58,12 +62,16 @@ function widget:Shutdown()
 end
 
 function widget:PlayerChanged(playerID)
-	if spGetGameFrame() > 0 then
-		if playerID == myPlayerID then
-			if spGetSpectatingState() then
-				TurnOffLOS()
-			else
-				TurnOnLOS()
+	if playerID == myPlayerID then
+		local nowSpectating = spGetSpectatingState()
+		if nowSpectating ~= isSpectating then
+			isSpectating = nowSpectating
+			if spGetGameFrame() > 0 then
+				if isSpectating then
+					TurnOffLOS()
+				else
+					TurnOnLOS()
+				end
 			end
 		end
 	end

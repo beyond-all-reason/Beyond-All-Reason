@@ -36,6 +36,8 @@ local countdowns
 local camera ---@type table
 local interface ---@type table
 local aiSignals ---@type table
+local cameraAreas ---@type table
+local cameraAreasIntervalFrames ---@type integer
 local detectionLevels
 local seismicContacts ---@type table
 local seismicIntervalFrames ---@type integer
@@ -411,6 +413,10 @@ function gadget:GameFrame(frameNumber)
 
 	dispatchConditionCallin("GameFrame", frameNumber)
 
+	if frameNumber % cameraAreasIntervalFrames == 0 then
+		cameraAreas.Update()
+	end
+
 	if frameNumber % seismicIntervalFrames == 0 then
 		local n = seismicContacts.UpdateContacts(undetectedUnits)
 		for i = 1, n do
@@ -570,7 +576,7 @@ local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attacker
 	statistics.Increment(conditionTypes.TotalUnitsLost, unitTeam, unitDefName, unitNames)
 
 	-- The attacker's team kills an enemy unit:
-	if attackerTeam and not Spring.AreTeamsAllied(attackerTeam, unitTeam) then
+	if attackerTeam and Spring.GetTeamAllyTeamID(attackerTeam) ~= Spring.GetTeamAllyTeamID(unitTeam) then
 		statistics.Increment(conditionTypes.TotalUnitsKilled, attackerTeam, unitDefName, unitNames)
 	end
 
@@ -732,6 +738,10 @@ function gadget:RecvLuaMsg(message, playerID)
 		return true
 	end
 
+	if cameraAreas.Receive(message, playerID) then
+		return true
+	end
+
 	return dispatchAiSignal(aiSignals.ReadSignal(message, playerID))
 end
 
@@ -770,6 +780,8 @@ function gadget:Initialize()
 	camera = GG["MissionAPI"].Modules.Camera
 	interface = GG["MissionAPI"].Modules.Interface
 	aiSignals = GG["MissionAPI"].Modules.AiSignals
+	cameraAreas = GG["MissionAPI"].Modules.CameraAreas
+	cameraAreasIntervalFrames = cameraAreas.UpdateIntervalFrames
 
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")
 	statistics.Init({
@@ -803,6 +815,7 @@ function gadget:Initialize()
 	conditionContext = {
 		ActivateTrigger = deferActivation,
 		EvaluateMetric = deferEvaluation,
+		IsTriggerValid = isTriggerValid,
 		DoesUnitHaveName = doesUnitHaveName,
 		IsUnitIncluded = isUnitIncluded,
 		DoesFeatureHaveName = doesFeatureHaveName,
@@ -838,6 +851,11 @@ function gadget:Initialize()
 			)
 		end
 	end
+
+	processTriggersOfType(conditionTypes.CameraShowsArea, function(trigger, triggerID)
+		cameraAreas.Watch(triggerID, trigger.parameters.area)
+	end)
+	cameraAreas.Update()
 
 	local hasConditionType = {}
 	for _, typeID in pairs(conditionTypes) do
