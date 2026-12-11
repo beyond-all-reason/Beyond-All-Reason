@@ -1850,7 +1850,7 @@ local pipUseGeometryShader = (gl.LuaShader and gl.LuaShader.isGeometryShaderSupp
 local gl4Icons = {
 	INSTANCE_STEP = 12, -- floats per icon instance (3 x vec4)
 	MAX_INSTANCES = 16384, -- pre-allocated capacity (covers 16k units without resize)
-	LAYER_GROUND = 1, -- icontype drawOrder used when an icontype has none (0 structures .. 3 commanders)
+	LAYER_GROUND = 10, -- first mobile icontype drawOrder (lower ones are structures); also the fallback
 	enabled = false, -- Set true after successful init
 	atlas = nil, -- Engine '$icons' texture string
 	atlasUVs = {}, -- [unitDefID] = {u0, v0, u1, v1} (UV rect in atlas, Y-flipped)
@@ -1862,10 +1862,10 @@ local gl4Icons = {
 	uniformLocs = {}, -- Cached uniform locations
 	unitDefCache = {}, -- [unitID] = unitDefID (lazy-populated, cleared on unit death/give)
 	unitTeamCache = {}, -- [unitID] = teamID (lazy-populated, cleared on unit give)
-	unitDefLayer = {}, -- [unitDefID] = icontype drawOrder (0=structure,1=ground,2=air,3=commander) — built once at init
-	maxLayer = 3,
+	unitDefLayer = {}, -- [unitDefID] = icontype drawOrder (see gamedata/icontypes.lua) — built once at init
+	maxLayer = 10, -- highest drawOrder in use, at least LAYER_GROUND
 	instanceData = nil, -- Pre-allocated flat float array (MAX_INSTANCES * INSTANCE_STEP)
-	sortKeys = {}, -- [unitID] = sortKey (layer*1e6 + x+z) for stable position-based draw order
+	sortKeys = {}, -- [unitID] = sortKey (layer*1e5 + z) for stable position-based draw order
 	cachedPosX = {}, -- [unitID] = worldX (cached from sort pass, reused in processUnit)
 	cachedPosZ = {}, -- [unitID] = worldZ (cached from sort pass, reused in processUnit)
 	_buildingBuf = {}, -- Reused buffer: immobile building IDs for current frame
@@ -15988,27 +15988,47 @@ function miscState.hist.DrawIcons()
 			entries = {}
 			gl4Icons.unitpicEntries = entries
 		end
+		-- in drawOrder: count per layer, then write each unit into its layer's slot range
+		local maxLayer = gl4Icons.maxLayer
+		local defaultLayer = gl4Icons.LAYER_GROUND
+		local picNext = hist.picLayerNext or {}
+		hist.picLayerNext = picNext
+		for layer = 0, maxLayer do
+			picNext[layer] = 0
+		end
+		for k = 1, inViewCount do
+			local i = inView[k]
+			if not visMask or visMask[i] > 0 then
+				local layer = layerTbl[outDef[i]] or defaultLayer
+				picNext[layer] = picNext[layer] + 1
+			end
+		end
 		local count = 0
-		for layer = 0, gl4Icons.maxLayer do
-			for k = 1, inViewCount do
-				local i = inView[k]
+		for layer = 0, maxLayer do
+			local layerUnits = picNext[layer]
+			picNext[layer] = count
+			count = count + layerUnits
+		end
+		for k = 1, inViewCount do
+			local i = inView[k]
+			if not visMask or visMask[i] > 0 then
 				local def = outDef[i]
-				if (layerTbl[def] or 1) == layer and (not visMask or visMask[i] > 0) then
-					count = count + 1
-					local up = entries[count]
-					if not up then
-						up = {}
-						entries[count] = up
-					end
-					up[1] = wtp.offsetX + outX[i] * wtp.scaleX
-					up[2] = wtp.offsetZ + outZ[i] * wtp.scaleZ
-					up[3] = def
-					up[4] = outTeam[i]
-					up[5] = selSet ~= nil and selSet[outId[i]] == true
-					up[6] = outBuild[i] or 1
-					up[7] = outId[i]
-					up[8] = (outHealth[i] or 100) / 100
+				local layer = layerTbl[def] or defaultLayer
+				local slot = picNext[layer] + 1
+				picNext[layer] = slot
+				local up = entries[slot]
+				if not up then
+					up = {}
+					entries[slot] = up
 				end
+				up[1] = wtp.offsetX + outX[i] * wtp.scaleX
+				up[2] = wtp.offsetZ + outZ[i] * wtp.scaleZ
+				up[3] = def
+				up[4] = outTeam[i]
+				up[5] = selSet ~= nil and selSet[outId[i]] == true
+				up[6] = outBuild[i] or 1
+				up[7] = outId[i]
+				up[8] = (outHealth[i] or 100) / 100
 			end
 		end
 		if count > 0 then
@@ -16057,9 +16077,10 @@ function miscState.hist.DrawIcons()
 		local instStep = gl4Icons.INSTANCE_STEP
 		local maxInst = gl4Icons.MAX_INSTANCES
 		local F_RADAR, F_GHOST = hist.lib.F_RADAR, hist.lib.F_GHOST
-		-- structures on their own VBO; the mobile VBO holds the other layers in drawOrder, so
+		-- structure layers on their own VBO, the mobile layers on the other, both in drawOrder:
 		-- count per layer first and write each unit straight into its layer's slot range
 		local maxLayer = gl4Icons.maxLayer
+		local groundLayer = gl4Icons.LAYER_GROUND
 		local layerOf = hist.layerOf or {}
 		hist.layerOf = layerOf
 		local layerCount = hist.layerCount or {}
@@ -16074,9 +16095,9 @@ function miscState.hist.DrawIcons()
 			local layer = -1
 			local x, z = outX[i], outZ[i]
 			if vis > 0 and x >= viewL and x <= viewR and z >= viewT and z <= viewB then
-				layer = layerTbl[outDef[i]] or 1
+				layer = layerTbl[outDef[i]] or groundLayer
 				layerCount[layer] = layerCount[layer] + 1
-				if layer == 0 then
+				if layer < groundLayer then
 					local uid = outId[i]
 					bIdSum = bIdSum + uid
 					bPosSum = bPosSum + outX[i] + outZ[i]
@@ -16087,44 +16108,43 @@ function miscState.hist.DrawIcons()
 			end
 			layerOf[i] = layer
 		end
+		local layerNext = hist.layerNext or {}
+		hist.layerNext = layerNext
+		local bTotal = 0
+		for layer = 0, groundLayer - 1 do
+			layerNext[layer] = bTotal
+			bTotal = bTotal + layerCount[layer]
+		end
 		-- flags, health and build progress only change when a tick is applied
 		local bldgSame = bldgKept
 			and not bFlash
 			and not hist.bldgFlash
-			and hist.bldgN == layerCount[0]
+			and hist.bldgN == bTotal
 			and hist.bldgIdSum == bIdSum
 			and hist.bldgPosSum == bPosSum
 			and hist.bldgTick == view.appliedTick
 			and hist.bldgGen == hist.builtGen
 			and hist.bldgAlly == hist.builtAlly
 			and hist.bldgFiltered == (visMask ~= nil)
-		hist.bldgN, hist.bldgIdSum, hist.bldgPosSum, hist.bldgFlash = layerCount[0], bIdSum, bPosSum, bFlash
+		hist.bldgN, hist.bldgIdSum, hist.bldgPosSum, hist.bldgFlash = bTotal, bIdSum, bPosSum, bFlash
 		hist.bldgTick, hist.bldgGen, hist.bldgAlly = view.appliedTick, hist.builtGen, hist.builtAlly
 		hist.bldgFiltered = visMask ~= nil
-		local layerNext = hist.layerNext or {}
-		hist.layerNext = layerNext
 		local base = 0
-		for layer = 1, maxLayer do
+		for layer = groundLayer, maxLayer do
 			layerNext[layer] = base
 			base = base + layerCount[layer]
 		end
-		local bCount = 0
+		local bCount = math.min(bTotal, maxInst)
 		local mCount = math.min(base, maxInst)
 		for i = 1, n do
 			local layer = layerOf[i]
 			local d ---@type table<number, number>?
 			local off = 0
-			if layer == 0 then
-				if not bldgSame and bCount < maxInst then
-					d = bdata
-					off = bCount * instStep
-					bCount = bCount + 1
-				end
-			elseif layer > 0 then
+			if layer >= groundLayer or (layer >= 0 and not bldgSame) then
 				local slot = layerNext[layer]
 				if slot < maxInst then
 					layerNext[layer] = slot + 1
-					d = data
+					d = layer < groundLayer and bdata or data
 					off = slot * instStep
 				end
 			end

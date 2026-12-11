@@ -1543,6 +1543,24 @@
 					}
 				}
 			},
+			"SetSquadGatherPoint": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"gatherRange": {
+						"name": "",
+						"description": ""
+					},
+					"position": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"SetSquadRetreatThreshold": {
 				"name": "",
 				"description": "",
@@ -2269,16 +2287,6 @@
 					}
 				}
 			},
-			"ElementClicked": {
-				"name": "",
-				"description": "",
-				"parameters": {
-					"elementID": {
-						"name": "",
-						"description": ""
-					}
-				}
-			},
 			"Event": {
 				"name": "",
 				"description": ""
@@ -2336,16 +2344,6 @@
 						"description": ""
 					},
 					"teamName": {
-						"name": "",
-						"description": ""
-					}
-				}
-			},
-			"HotkeyUsed": {
-				"name": "",
-				"description": "",
-				"parameters": {
-					"action": {
 						"name": "",
 						"description": ""
 					}

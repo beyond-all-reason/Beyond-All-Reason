@@ -35,6 +35,22 @@ local currentAccounts = {} -- accountID to name
 local reconnected = false -- flag to track if this is a reconnection/reload
 
 local spGetPlayerInfo = Spring.GetPlayerInfo
+local myPlayerID = Spring.GetLocalPlayerID()
+local myPlayerInfo = select(11, spGetPlayerInfo(myPlayerID))
+local myAccountID = myPlayerInfo and tonumber(myPlayerInfo.accountid)
+
+local function clearAccountHistory(accountID)
+	if accountID then
+		history[accountID] = nil
+		currentAccounts[accountID] = nil
+		for playerID in pairs(currentNames) do
+			local _, _, _, _, _, _, _, _, _, _, playerInfo = spGetPlayerInfo(playerID)
+			if playerInfo and tonumber(playerInfo.accountid) == accountID then
+				currentNames[playerID] = nil
+			end
+		end
+	end
+end
 
 local packedHistoryFormatVersion = 2
 
@@ -176,6 +192,11 @@ local function unpackHistory(packed)
 end
 
 local function getPlayername(playerID, accountID, skipAlias)
+	if playerID == myPlayerID or (not playerID and myAccountID and accountID == myAccountID) then
+		local name = spGetPlayerInfo(myPlayerID)
+		return name
+	end
+
 	if playerID then
 		accountID = nil
 	elseif accountID then
@@ -196,7 +217,7 @@ local function getPlayername(playerID, accountID, skipAlias)
 	end
 
 	if name ~= "unknown" then
-		if accountID then
+		if accountID and accountID ~= myAccountID then
 			-- find if name exists inhistory
 			local inHistory = false
 			if history[accountID] then
@@ -319,7 +340,7 @@ local function setaliasCmd(_, _, params)
 		if playerID then
 			local name, _, _, _, _, _, _, _, _, _, playerInfo = spGetPlayerInfo(playerID)
 			local accountID = (playerInfo and playerInfo.accountid) and tonumber(playerInfo.accountid)
-			if accountID then
+			if accountID and accountID ~= myAccountID then
 				local alias = params[2]
 				if alias then
 					spEcho(BAR.I18N("ui.playernames.setalias", { name = name, accountID = accountID, alias = alias }))
@@ -355,6 +376,7 @@ local function setaliasCmd(_, _, params)
 end
 
 function widget:Initialize()
+	clearAccountHistory(myAccountID)
 	local playerList = Spring.GetPlayerList()
 	for _, playerID in ipairs(playerList) do
 		local _, _, _, _, _, _, _, _, _, _, playerInfo = spGetPlayerInfo(playerID)
@@ -400,6 +422,7 @@ function widget:GameStart()
 end
 
 function widget:GetConfigData()
+	clearAccountHistory(myAccountID)
 	return {
 		gameID = Game.gameID and Game.gameID or Spring.GetGameRulesParam("GameID"),
 		applyFirstEncounteredName = applyFirstEncounteredName,
@@ -420,4 +443,5 @@ function widget:SetConfigData(data)
 	if data.applyFirstEncounteredName ~= nil then
 		applyFirstEncounteredName = data.applyFirstEncounteredName
 	end
+	clearAccountHistory(myAccountID)
 end
