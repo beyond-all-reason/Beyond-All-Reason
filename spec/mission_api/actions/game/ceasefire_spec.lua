@@ -15,10 +15,17 @@ describe("mission_api.actions.ceasefire", function()
 	local mission ---@type table
 	local alliances ---@type table[]
 	local commandsByUnit ---@type table<integer, table[]>
+	local ceasefireUpdateCount ---@type integer
 
 	before_each(function()
 		mission = MissionApiBuilder.new():Install()
 		alliances = {}
+		ceasefireUpdateCount = 0
+		GG.CampaignAI = {
+			UpdateCeasefires = function()
+				ceasefireUpdateCount = ceasefireUpdateCount + 1
+			end,
+		}
 		commandsByUnit = { [1] = {}, [2] = {}, [11] = {}, [12] = {} }
 		env.Spring.SetAlly = function(allyTeamID, otherAllyTeamID, allied)
 			alliances[#alliances + 1] = { allyTeamID, otherAllyTeamID, allied }
@@ -39,6 +46,10 @@ describe("mission_api.actions.ceasefire", function()
 			local command = commandsByUnit[unitID][index]
 			return command.id, 0, command.tag, unpack(command.params)
 		end
+	end)
+
+	after_each(function()
+		GG.CampaignAI = nil
 	end)
 
 	it("declares StartCeasefire's type and parameters", function()
@@ -105,6 +116,11 @@ describe("mission_api.actions.ceasefire", function()
 			startCeasefire.actionFunction(0, 1, false)
 			assert.are.same({}, mission.calls.giveOrders)
 		end)
+
+		it("has the campaign AIs update their ceasefires once", function()
+			startCeasefire.actionFunction(0, 1)
+			assert.are.equal(1, ceasefireUpdateCount)
+		end)
 	end)
 
 	describe("EndCeasefire", function()
@@ -122,6 +138,11 @@ describe("mission_api.actions.ceasefire", function()
 			commandsByUnit[1] = { { id = CMD.ATTACK, params = { 11 }, tag = 100 } }
 			endCeasefire.actionFunction(0, 1)
 			assert.are.same({}, mission.calls.giveOrders)
+		end)
+
+		it("has the campaign AIs update their ceasefires once", function()
+			endCeasefire.actionFunction(0, 1)
+			assert.are.equal(1, ceasefireUpdateCount)
 		end)
 	end)
 end)

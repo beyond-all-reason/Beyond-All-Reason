@@ -41,6 +41,7 @@ local function startCeasefire(allyTeamID, otherAllyTeamID, mutual)
 		Spring.SetAlly(otherAllyTeamID, allyTeamID, true)
 		removeAttackOrders(otherAllyTeamID, allyTeamID)
 	end
+	GG["CampaignAI"].UpdateCeasefires()
 end
 
 local function endCeasefire(allyTeamID, otherAllyTeamID, mutual)
@@ -48,6 +49,7 @@ local function endCeasefire(allyTeamID, otherAllyTeamID, mutual)
 	if mutual ~= false then
 		Spring.SetAlly(otherAllyTeamID, allyTeamID, false)
 	end
+	GG["CampaignAI"].UpdateCeasefires()
 end
 
 return {

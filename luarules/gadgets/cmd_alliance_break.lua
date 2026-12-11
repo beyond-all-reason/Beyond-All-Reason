@@ -75,6 +75,9 @@ if gadgetHandler:IsSyncedCode() then
 								if AalliedToB then
 									-- if we're allied, break our alliance back
 									SetAlly(allyTeamAID, allyTeamBID, false)
+									if GG.CampaignAI then
+										GG.CampaignAI.UpdateCeasefires()
+									end
 								end
 								SendToUnsynced("AllianceBroken", teamAID, teamBID)
 							end
@@ -93,6 +96,9 @@ if gadgetHandler:IsSyncedCode() then
 	local function checkAndBreakAlliance(attackerTeam, targetTeam, attackerAllyTeam, targetAllyTeam)
 		if AreTeamsAllied(targetTeam, attackerTeam) and targetAllyTeam ~= attackerAllyTeam then
 			SetAlly(attackerAllyTeam, targetAllyTeam, false)
+			if GG.CampaignAI then
+				GG.CampaignAI.UpdateCeasefires()
+			end
 			SendToUnsynced("Backstab", targetTeam, attackerTeam)
 			return true
 		end
