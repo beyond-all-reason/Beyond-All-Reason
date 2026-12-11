@@ -1945,6 +1945,36 @@
 					}
 				}
 			},
+			"SpawnSquad": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"composition": {
+						"name": "",
+						"description": ""
+					},
+					"orientation": {
+						"name": "",
+						"description": ""
+					},
+					"position": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					},
+					"unitName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"SpawnUnits": {
 				"name": "",
 				"description": "",

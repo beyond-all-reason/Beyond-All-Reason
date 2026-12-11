@@ -3,18 +3,26 @@ local MissionSpecEnv = require("mission_api.spec_helper")
 
 local TEAM_ID = 2
 local CENTER = { x = 1000, y = 500, z = 1000 }
+local HEADING_EAST = 16384
+-- Pos2BuildPos stand-in offset, so a spec can tell its result was used.
+local SNAP_OFFSET = 8
 
 -- Sizes in map squares, twice the footprint a unitdef file gives. A tank's cell is 48 elmos.
 local unitDefNames = {
 	bot = { id = 1, xsize = 4, zsize = 4 },
 	tank = { id = 2, xsize = 6, zsize = 6 },
+	rover = { id = 3, xsize = 4, zsize = 6 },
+	turret = { id = 4, xsize = 4, zsize = 4, isImmobile = true },
 }
 
 ---@type table<integer, table>
 local created
+---@type table<integer, integer>
+local turned
 -- How many of the next CreateUnit calls fail, as they do at the unit limit.
 local refusedCount = 0
 
+-- Differs from the point's height everywhere, so a spec can tell which height a unit was given.
 local function groundHeight(x, z)
 	return x + z
 end
@@ -25,7 +33,19 @@ local env = MissionSpecEnv.new({
 	Spring = {
 		GetGroundHeight = groundHeight,
 		GetHeadingFromFacing = function(facing)
-			return ({ [0] = 0, [1] = 16384, [2] = 32767, [3] = -16384 })[facing]
+			return ({ [0] = 0, [1] = HEADING_EAST, [2] = 32767, [3] = -HEADING_EAST })[facing]
+		end,
+		GetFacingFromHeading = function(heading)
+			return math.floor((heading + HEADING_EAST / 2) % (4 * HEADING_EAST) / HEADING_EAST)
+		end,
+		Pos2BuildPos = function(_, x, y, z)
+			return x + SNAP_OFFSET, y, z + SNAP_OFFSET
+		end,
+		GetUnitVectors = function()
+			return { 0, 0, 1 }, { 0, 1, 0 }, { 1, 0, 0 }
+		end,
+		SetUnitHeadingAndUpDir = function(unitID, heading)
+			turned[unitID] = heading
 		end,
 		CreateUnit = function(unitDefName, x, y, z, facing, teamID)
 			if refusedCount > 0 then
@@ -66,6 +86,7 @@ end
 describe("mission_api.loadout group", function()
 	before_each(function()
 		created = {}
+		turned = {}
 		refusedCount = 0
 	end)
 
@@ -73,10 +94,18 @@ describe("mission_api.loadout group", function()
 		loadout.SpawnUnitGroup({ tank = 1, bot = 2 }, CENTER, TEAM_ID)
 
 		assert.are.same({
-			{ unitDefName = "bot", x = 976, y = 1952, z = 976, facing = 0, teamID = TEAM_ID },
-			{ unitDefName = "bot", x = 976, y = 2000, z = 1024, facing = 0, teamID = TEAM_ID },
-			{ unitDefName = "tank", x = 1024, y = 2000, z = 976, facing = 0, teamID = TEAM_ID },
+			{ unitDefName = "bot", x = 976, y = 500, z = 976, facing = 0, teamID = TEAM_ID },
+			{ unitDefName = "bot", x = 976, y = 500, z = 1024, facing = 0, teamID = TEAM_ID },
+			{ unitDefName = "tank", x = 1024, y = 500, z = 976, facing = 0, teamID = TEAM_ID },
 		}, created)
+	end)
+
+	it("creates every unit at the point's height, as SpawnUnits does", function()
+		loadout.SpawnUnitGroup({ tank = 2, bot = 3 }, CENTER, TEAM_ID)
+
+		for _, record in ipairs(created) do
+			assert.are.equal(CENTER.y, record.y)
+		end
 	end)
 
 	it("returns the IDs of the units it created", function()
@@ -113,6 +142,27 @@ describe("mission_api.loadout group", function()
 		loadout.SpawnUnitGroup({ tank = 1, bot = 1 }, CENTER, TEAM_ID, "east")
 
 		assert.are.same({ "east", "east" }, { created[1].facing, created[2].facing })
+	end)
+
+	it("turns a non-square unit's cell with its facing", function()
+		-- 32 elmos wide and 48 deep facing south; facing east, the rows step by its 32 elmo width.
+		loadout.SpawnUnitGroup({ rover = 2 }, CENTER, TEAM_ID, "east")
+
+		local xs, zs = sortedPositions(created)
+		assert.are.same({ 1000 }, xs)
+		assert.are.same({ 984, 1016 }, zs)
+	end)
+
+	it("puts a building where Pos2BuildPos puts it", function()
+		loadout.SpawnUnitGroup({ turret = 1 }, CENTER, TEAM_ID)
+
+		assert.are.same({ CENTER.x + SNAP_OFFSET, CENTER.z + SNAP_OFFSET }, { created[1].x, created[1].z })
+	end)
+
+	it("turns a mobile unit to a direction, and leaves a building on its facing", function()
+		loadout.SpawnUnitGroup({ bot = 1, turret = 1 }, CENTER, TEAM_ID, { angle = 90 })
+
+		assert.are.same({ [1] = HEADING_EAST }, turned)
 	end)
 
 	it("gives every unit the unit name", function()

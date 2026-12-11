@@ -78,6 +78,17 @@ describe("mission_api.actions.spawn_squad", function()
 			assert.are.equal(1, #assembled)
 		end)
 
+		it("leaves a squad of that name that gathers again as it is", function()
+			action.actionFunction("wave", TEAM_ID, POSITION, { corak = 3 })
+			squads.SetRegathers("wave", true)
+			-- The AI disbands the wave, and it gathers again under its ID.
+			squads.End(TEAM_ID, 1, true)
+
+			action.actionFunction("wave", TEAM_ID, POSITION, { corak = 5 })
+			assert.are.same({ 1, TEAM_ID, false }, { squads.Get("wave") })
+			assert.are.equal(1, #missionApi.calls.spawnUnitGroup)
+		end)
+
 		it("frees the squad name when the engine creates no unit", function()
 			MissionApiBuilder.new()
 				:WithModule("Squads", squads)
