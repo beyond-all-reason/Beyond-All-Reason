@@ -98,6 +98,7 @@ CallInsList = {
 	"DrawInMiniMap",
 
 	"DrawBuildSquare",
+	"DrawAreaCommandDrag",
 
 	"DrawOpaqueUnitsLua",
 	"DrawOpaqueFeaturesLua",
