@@ -11,6 +11,8 @@ local setSquadRetreatThreshold = actions[1]
 local setSquadGatherPoint = actions[2]
 local setSquadTarget = actions[3]
 local setSquadEscort = actions[4]
+local setSquadRegatherDelay = actions[5]
+
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
 local TEAM_ID = 3
@@ -62,6 +64,9 @@ describe("mission_api.actions.squad_settings", function()
 			end,
 			SetSquadEscort = function(...)
 				sent[#sent + 1] = { "escort", ... }
+			end,
+			SetSquadRegatherDelay = function(...)
+				sent[#sent + 1] = { "regather delay", ... }
 			end,
 		}
 	end)
@@ -211,6 +216,40 @@ describe("mission_api.actions.squad_settings", function()
 		it("sends nothing for a name no unit has", function()
 			assembledSquad("raiders")
 			setSquadEscort.actionFunction("raiders", "ghost")
+			assert.are.same({}, sent)
+		end)
+	end)
+
+	describe("SetSquadRegatherDelay", function()
+		it("declares its type and parameters", function()
+			assert.are.same({
+				type = "SetSquadRegatherDelay",
+				squadName = "SquadName!",
+				seconds = "Quantity!",
+				variance = "Quantity",
+			}, summarizeSchema(setSquadRegatherDelay))
+		end)
+
+		it("sets the delay and its variance of a squad that is still gathering", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadRegatherDelay.actionFunction("raiders", 20, 5)
+			assert.are.same({ { "regather delay", squadID, 20, 5, TEAM_ID } }, sent)
+		end)
+
+		it("sets the delay of an assembled squad", function()
+			local squadID = assembledSquad("raiders")
+			setSquadRegatherDelay.actionFunction("raiders", 20, 5)
+			assert.are.same({ { "regather delay", squadID, 20, 5, TEAM_ID } }, sent)
+		end)
+
+		it("waits exactly the delay when no variance is given", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadRegatherDelay.actionFunction("raiders", 20)
+			assert.are.same({ { "regather delay", squadID, 20, 0, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing for a squad that is not live", function()
+			setSquadRegatherDelay.actionFunction("raiders", 20, 5)
 			assert.are.same({}, sent)
 		end)
 	end)
