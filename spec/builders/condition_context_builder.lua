@@ -11,6 +11,7 @@
 ---@field ActivateTrigger fun(condition: table, onTryActivate: function?, argument: any?)
 ---@field EvaluateMetric fun(condition: table, value: number)
 ---@field IsTriggerExhausted fun(condition: table): boolean
+---@field IsTriggerValid fun(condition: table): boolean
 ---@field DoesUnitHaveName fun(unitID: number, name: string): boolean
 ---@field IsUnitIncluded fun(unitID: number, parameters: table, unitDefID: number?, teamID: number?): boolean
 ---@field DoesFeatureHaveName fun(featureID: number, name: string): boolean
@@ -131,6 +132,7 @@ function TCB:Build()
 			end
 			return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 		end,
+		IsTriggerValid = asFunction(true),
 		DoesUnitHaveName = asFunction(true),
 		DoesFeatureHaveName = asFunction(true),
 		IsBuildFrameOwner = asFunction(true),
@@ -200,6 +202,10 @@ function TCB:Build()
 	end
 
 	context.IsUnitIncluded = function(unitID, parameters, unitDefID, teamID)
+		local sight = instance.env.GG and instance.env.GG.Sight
+		if sight and unitDefID == sight.UnitDefID then
+			return false
+		end
 		local matches, allyTeamID
 		if parameters.includeUnit ~= nil then
 			matches, unitDefID, teamID, allyTeamID =

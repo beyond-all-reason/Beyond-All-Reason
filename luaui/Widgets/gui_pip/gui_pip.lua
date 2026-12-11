@@ -285,6 +285,35 @@ config = {
 	autoMaximizeOnGameStart = false, -- Automatically maximize PIP when the game starts (players only, not spectators)
 	hideAICommands = true, -- Hide command queues from AI players (default: enabled)
 	showSpectatorPings = true, -- Show map pings from spectators on PIPs
+	mapMarker = { -- The map ping marker: corner brackets that burst in, dip, turn upright and fade out
+		lifetime = 5, -- Seconds a marker lives
+		fadeTime = 1.5, -- Its last seconds, fading out
+		shrinkTime = 1.5, -- Its last seconds, shrinking to endSize
+		replacedFadeTime = 0.4, -- Seconds to fade once the same player marks nearby again
+		-- half sizes in px at 1080p, each on its own
+		startSize = 450, -- Where it bursts in from
+		dipSize = 22.5, -- Bottom of the dip that follows the burst (the same as size = no dip)
+		size = 45, -- At rest
+		endSize = 31.5, -- What it shrinks to by the end (the same as size = no shrink)
+		startFit = 0.6, -- When startSize reaches past what the PIP shows: how much of that excess is taken off (0 = none, 1 = starts at its edge)
+		sizeAtMinZoom = 0.45, -- Size multiplier fully zoomed out...
+		sizePerZoom = 0.66, -- ...plus this per unit of zoom
+		thickness = 4, -- Line thickness in px at 1080p
+		backing = 1.3, -- Dark backing around the lines, in px
+		armLength = 0.33, -- Share of a side each bracket arm covers (0.5 closes the square)
+		burstTime = 0.56, -- Seconds from startSize down to size
+		springBack = 6, -- How fast it comes back up out of the dip
+		springBounce = 5, -- How fast it swings past full size after (0 = no overshoot)
+		turn = 180, -- Degrees it turns in total (a multiple of 90 ends upright)
+		turnSettle = 3, -- How soon the turn comes to rest (higher = sooner)
+		brighten = 1.15, -- Team colour multiplier
+		flashTime = 0.3, -- Seconds it goes from white to the team colour (0 = no flash)
+		coreWidth = 0.5, -- Light stripe along the arms, as a share of the thickness (0 = none)
+		coreLight = 0.6, -- How far that stripe goes from the team colour to white
+		echoes = 15, -- Fainter copies trailing the motion (0 = none; drawn in the shader, so cheap)
+		echoLag = 0.02, -- Seconds each copy trails the one before it
+		echoAlpha = 0.4, -- Opacity of the first copy (the n-th has 1/n of it)
+	},
 	showMapDrawings = Spring.GetConfigInt("PipShowMapDrawings", 1) == 1, -- Show non-spectator map drawing lines on PIPs
 	mapDrawingDuration = math.max(0.1, Spring.GetConfigFloat("PipMapDrawingDuration", 15)), -- Seconds before map drawing lines disappear
 	iconScaleUIShare = 0.25, -- How much of the UI icon scale (UnitIconScaleUI) PIP icons follow: 0.25 = slider 2 gives 1.25x
@@ -1821,7 +1850,7 @@ local pipUseGeometryShader = (gl.LuaShader and gl.LuaShader.isGeometryShaderSupp
 local gl4Icons = {
 	INSTANCE_STEP = 12, -- floats per icon instance (3 x vec4)
 	MAX_INSTANCES = 16384, -- pre-allocated capacity (covers 16k units without resize)
-	LAYER_GROUND = 1, -- icontype drawOrder used when an icontype has none (0 structures .. 3 commanders)
+	LAYER_GROUND = 10, -- first mobile icontype drawOrder (lower ones are structures); also the fallback
 	enabled = false, -- Set true after successful init
 	atlas = nil, -- Engine '$icons' texture string
 	atlasUVs = {}, -- [unitDefID] = {u0, v0, u1, v1} (UV rect in atlas, Y-flipped)
@@ -1833,10 +1862,10 @@ local gl4Icons = {
 	uniformLocs = {}, -- Cached uniform locations
 	unitDefCache = {}, -- [unitID] = unitDefID (lazy-populated, cleared on unit death/give)
 	unitTeamCache = {}, -- [unitID] = teamID (lazy-populated, cleared on unit give)
-	unitDefLayer = {}, -- [unitDefID] = icontype drawOrder (0=structure,1=ground,2=air,3=commander) — built once at init
-	maxLayer = 3,
+	unitDefLayer = {}, -- [unitDefID] = icontype drawOrder (see gamedata/icontypes.lua) — built once at init
+	maxLayer = 10, -- highest drawOrder in use, at least LAYER_GROUND
 	instanceData = nil, -- Pre-allocated flat float array (MAX_INSTANCES * INSTANCE_STEP)
-	sortKeys = {}, -- [unitID] = sortKey (layer*1e6 + x+z) for stable position-based draw order
+	sortKeys = {}, -- [unitID] = sortKey (layer*1e5 + z) for stable position-based draw order
 	cachedPosX = {}, -- [unitID] = worldX (cached from sort pass, reused in processUnit)
 	cachedPosZ = {}, -- [unitID] = worldZ (cached from sort pass, reused in processUnit)
 	_buildingBuf = {}, -- Reused buffer: immobile building IDs for current frame
@@ -3054,7 +3083,7 @@ local buttons = {
 	},
 	{
 		texture = "LuaUI/Images/pip/PipHelp.png",
-		tooltipKey = "ui.pip.help",
+		tooltipKey = "ui.pip.controls.title",
 		command = "pip_help",
 		OnPress = function()
 			-- No action: the help button only shows its tooltip on hover
@@ -9694,7 +9723,9 @@ function UpdateDebugCameraSequenceApi(now)
 end
 
 function RegisterPipGlobal(name, func)
-	widgetHandler:RegisterGlobal(name, func)
+	-- (handler = true: this is the handler itself, which takes the owner first. Without it the function
+	-- became a key the handler kept, and with it every PIP ever switched off)
+	widgetHandler:RegisterGlobal(widget, name, func)
 	local globals = miscState.registeredPipGlobals
 	globals[#globals + 1] = name
 end
@@ -9715,6 +9746,11 @@ end
 
 function widget:Initialize()
 	RebuildAllUnitsCache()
+
+	-- switched on by hand (not loaded with the interface): open, whatever state it was last left in
+	if not isMinimapMode and not widgetHandler.startingUp then
+		uiState.inMinMode = false
+	end
 
 	-- Avoid lazy texture loads stalling the first button-strip draw on hover, and the first projectile
 	-- draw (the atlas load took ~15 ms).
@@ -9957,6 +9993,8 @@ function widget:Initialize()
 	else
 		Spring.Echo("PIP: Failed to compile shroud shader: " .. (gl.GetShaderLog() or "no log"))
 	end
+
+	shaders.CreateMapMarker()
 
 	-- Initialize decal overlay shaders + GL4 quad VBO
 	if pipUseGeometryShader then
@@ -10404,6 +10442,10 @@ function widget:Initialize()
 		pipR2T.contentMaskLastWidth = -1
 		UpdateGuishaderBlur()
 	end
+	-- a look registered for every PIP is this one's from its first frame
+	if WG.pipViewFactory then
+		pipApi.setView(WG.pipViewFactory)
+	end
 	pipApi.IsAbove = function(mx, my)
 		return widget:IsAbove(mx, my)
 	end
@@ -10660,6 +10702,8 @@ end
 function widget:ViewResize()
 	font = WG.fonts.getFont(2)
 	ui.font = font
+	-- the commander names: the heavy outline of the Commander Name Tags widget's font
+	miscState.nameFont = WG.fonts.getFont(2, 1, 0.17, 10)
 	render.uiScale = Spring.GetConfigFloat("ui_scale", 1)
 
 	local oldVsx, oldVsy = render.vsx, render.vsy
@@ -11302,6 +11346,10 @@ function widget:Shutdown()
 			gl.DeleteShader(shaders.shroud)
 			shaders.shroud = nil
 		end
+		if shaders.mapMarker then
+			gl.DeleteShader(shaders.mapMarker)
+			shaders.mapMarker = nil
+		end
 
 		if shaders.minimapShading then
 			gl.DeleteShader(shaders.minimapShading)
@@ -11410,7 +11458,7 @@ function widget:Shutdown()
 	-- Clean up API (must happen AFTER the anotherPipActive check above)
 	local globals = miscState.registeredPipGlobals
 	for i = 1, #globals do
-		widgetHandler:DeregisterGlobal(globals[i])
+		widgetHandler:DeregisterGlobal(widget, globals[i])
 		globals[i] = nil
 	end
 	WG["pip" .. pipNumber] = nil
@@ -15940,27 +15988,47 @@ function miscState.hist.DrawIcons()
 			entries = {}
 			gl4Icons.unitpicEntries = entries
 		end
+		-- in drawOrder: count per layer, then write each unit into its layer's slot range
+		local maxLayer = gl4Icons.maxLayer
+		local defaultLayer = gl4Icons.LAYER_GROUND
+		local picNext = hist.picLayerNext or {}
+		hist.picLayerNext = picNext
+		for layer = 0, maxLayer do
+			picNext[layer] = 0
+		end
+		for k = 1, inViewCount do
+			local i = inView[k]
+			if not visMask or visMask[i] > 0 then
+				local layer = layerTbl[outDef[i]] or defaultLayer
+				picNext[layer] = picNext[layer] + 1
+			end
+		end
 		local count = 0
-		for layer = 0, gl4Icons.maxLayer do
-			for k = 1, inViewCount do
-				local i = inView[k]
+		for layer = 0, maxLayer do
+			local layerUnits = picNext[layer]
+			picNext[layer] = count
+			count = count + layerUnits
+		end
+		for k = 1, inViewCount do
+			local i = inView[k]
+			if not visMask or visMask[i] > 0 then
 				local def = outDef[i]
-				if (layerTbl[def] or 1) == layer and (not visMask or visMask[i] > 0) then
-					count = count + 1
-					local up = entries[count]
-					if not up then
-						up = {}
-						entries[count] = up
-					end
-					up[1] = wtp.offsetX + outX[i] * wtp.scaleX
-					up[2] = wtp.offsetZ + outZ[i] * wtp.scaleZ
-					up[3] = def
-					up[4] = outTeam[i]
-					up[5] = selSet ~= nil and selSet[outId[i]] == true
-					up[6] = outBuild[i] or 1
-					up[7] = outId[i]
-					up[8] = (outHealth[i] or 100) / 100
+				local layer = layerTbl[def] or defaultLayer
+				local slot = picNext[layer] + 1
+				picNext[layer] = slot
+				local up = entries[slot]
+				if not up then
+					up = {}
+					entries[slot] = up
 				end
+				up[1] = wtp.offsetX + outX[i] * wtp.scaleX
+				up[2] = wtp.offsetZ + outZ[i] * wtp.scaleZ
+				up[3] = def
+				up[4] = outTeam[i]
+				up[5] = selSet ~= nil and selSet[outId[i]] == true
+				up[6] = outBuild[i] or 1
+				up[7] = outId[i]
+				up[8] = (outHealth[i] or 100) / 100
 			end
 		end
 		if count > 0 then
@@ -16009,9 +16077,10 @@ function miscState.hist.DrawIcons()
 		local instStep = gl4Icons.INSTANCE_STEP
 		local maxInst = gl4Icons.MAX_INSTANCES
 		local F_RADAR, F_GHOST = hist.lib.F_RADAR, hist.lib.F_GHOST
-		-- structures on their own VBO; the mobile VBO holds the other layers in drawOrder, so
+		-- structure layers on their own VBO, the mobile layers on the other, both in drawOrder:
 		-- count per layer first and write each unit straight into its layer's slot range
 		local maxLayer = gl4Icons.maxLayer
+		local groundLayer = gl4Icons.LAYER_GROUND
 		local layerOf = hist.layerOf or {}
 		hist.layerOf = layerOf
 		local layerCount = hist.layerCount or {}
@@ -16026,9 +16095,9 @@ function miscState.hist.DrawIcons()
 			local layer = -1
 			local x, z = outX[i], outZ[i]
 			if vis > 0 and x >= viewL and x <= viewR and z >= viewT and z <= viewB then
-				layer = layerTbl[outDef[i]] or 1
+				layer = layerTbl[outDef[i]] or groundLayer
 				layerCount[layer] = layerCount[layer] + 1
-				if layer == 0 then
+				if layer < groundLayer then
 					local uid = outId[i]
 					bIdSum = bIdSum + uid
 					bPosSum = bPosSum + outX[i] + outZ[i]
@@ -16039,44 +16108,43 @@ function miscState.hist.DrawIcons()
 			end
 			layerOf[i] = layer
 		end
+		local layerNext = hist.layerNext or {}
+		hist.layerNext = layerNext
+		local bTotal = 0
+		for layer = 0, groundLayer - 1 do
+			layerNext[layer] = bTotal
+			bTotal = bTotal + layerCount[layer]
+		end
 		-- flags, health and build progress only change when a tick is applied
 		local bldgSame = bldgKept
 			and not bFlash
 			and not hist.bldgFlash
-			and hist.bldgN == layerCount[0]
+			and hist.bldgN == bTotal
 			and hist.bldgIdSum == bIdSum
 			and hist.bldgPosSum == bPosSum
 			and hist.bldgTick == view.appliedTick
 			and hist.bldgGen == hist.builtGen
 			and hist.bldgAlly == hist.builtAlly
 			and hist.bldgFiltered == (visMask ~= nil)
-		hist.bldgN, hist.bldgIdSum, hist.bldgPosSum, hist.bldgFlash = layerCount[0], bIdSum, bPosSum, bFlash
+		hist.bldgN, hist.bldgIdSum, hist.bldgPosSum, hist.bldgFlash = bTotal, bIdSum, bPosSum, bFlash
 		hist.bldgTick, hist.bldgGen, hist.bldgAlly = view.appliedTick, hist.builtGen, hist.builtAlly
 		hist.bldgFiltered = visMask ~= nil
-		local layerNext = hist.layerNext or {}
-		hist.layerNext = layerNext
 		local base = 0
-		for layer = 1, maxLayer do
+		for layer = groundLayer, maxLayer do
 			layerNext[layer] = base
 			base = base + layerCount[layer]
 		end
-		local bCount = 0
+		local bCount = math.min(bTotal, maxInst)
 		local mCount = math.min(base, maxInst)
 		for i = 1, n do
 			local layer = layerOf[i]
 			local d ---@type table<number, number>?
 			local off = 0
-			if layer == 0 then
-				if not bldgSame and bCount < maxInst then
-					d = bdata
-					off = bCount * instStep
-					bCount = bCount + 1
-				end
-			elseif layer > 0 then
+			if layer >= groundLayer or (layer >= 0 and not bldgSame) then
 				local slot = layerNext[layer]
 				if slot < maxInst then
 					layerNext[layer] = slot + 1
-					d = data
+					d = layer < groundLayer and bdata or data
 					off = slot * instStep
 				end
 			end
@@ -17512,7 +17580,8 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 		local fadeStart = config.comNametagZoomThreshold
 		local nametagAlpha = math.min(1.0, (cameraState.zoom - fadeStart) / 0.04)
 
-		font:Begin()
+		local nameFont = miscState.nameFont or font
+		nameFont:Begin()
 		-- Commander membership (pools.pipCommanders) is refreshed above; the engine
 		-- icon path never fills the GL4 position caches, so positions fall back to
 		-- live queries inside the loop.
@@ -17599,22 +17668,22 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 						if displayName then
 							local nameY = cy + iconHalf + nametagFontSize * 0.35
 							if entry then
-								font:SetTextColor(entry.r, entry.g, entry.b, nametagAlpha)
-								font:SetOutlineColor(entry.oR, entry.oG, entry.oB, nametagAlpha)
+								nameFont:SetTextColor(entry.r, entry.g, entry.b, nametagAlpha)
+								nameFont:SetOutlineColor(entry.oR, entry.oG, entry.oB, nametagAlpha)
 							else
 								-- Fallback color for scav/raptor teams without cache entry
 								local tc = teamColors[tID]
 								local r, g, b = tc and tc[1] or 1, tc and tc[2] or 1, tc and tc[3] or 1
 								local isDark = (r + g * 1.2 + b * 0.4) < 0.65
-								font:SetTextColor(r, g, b, nametagAlpha)
-								font:SetOutlineColor(
+								nameFont:SetTextColor(r, g, b, nametagAlpha)
+								nameFont:SetOutlineColor(
 									isDark and 1 or 0,
 									isDark and 1 or 0,
 									isDark and 1 or 0,
 									nametagAlpha
 								)
 							end
-							font:Print(displayName, cx, nameY, nametagFontSize, "con")
+							nameFont:Print(displayName, cx, nameY, nametagFontSize, "con")
 						end
 						-- Collect health bar data (only when in actual LOS, not radar)
 						if comHealthBars and inLos then
@@ -17644,7 +17713,7 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 				end -- inLos or inRadar
 			end
 		end
-		font:End()
+		nameFont:End()
 
 		-- Draw commander health bars below icons (matches unitpic health bar style)
 		if comHealthCount > 0 then
@@ -18268,9 +18337,181 @@ pools.DrawMapLines = function()
 	glFunc.Color(1, 1, 1, 1)
 end
 
--- Helper function to draw map markers with rotating rectangles
+-- The map marker's shader: one quad per marker, with the brackets, their backing, core and echoes worked
+-- out per pixel, so the echo count costs the CPU nothing. config.mapMarker is baked in as constants.
+function shaders.CreateMapMarker()
+	local cfg = config.mapMarker
+	local rest = math.max(1, cfg.size)
+	local start = cfg.startSize / rest
+	local burstTime = math.max(0.01, cfg.burstTime)
+	local dipDepth = math.max(0, 1 - cfg.dipSize / rest)
+	-- the dip goes on down at the speed the burst ends with (0.4638: that curve's slope there)
+	local dipTime = math.max(0.0001, dipDepth / math.max(0.01, 0.4638 * math.abs(start - 1) / burstTime))
+	local shrinkTime = math.max(0.01, cfg.shrinkTime)
+	local echoes = math.max(0, math.min(64, math.floor(cfg.echoes)))
+	local constants = {
+		REST_SIZE = rest,
+		END_SIZE = cfg.endSize / rest,
+		BURST_TIME = burstTime,
+		DIP_DEPTH = dipDepth,
+		DIP_TIME = dipTime,
+		SPRING_BACK = cfg.springBack,
+		SPRING_BOUNCE = cfg.springBounce,
+		SHRINK_START = cfg.lifetime - shrinkTime,
+		SHRINK_TIME = shrinkTime,
+		TURN = math.rad(cfg.turn),
+		TURN_SETTLE = cfg.turnSettle,
+		LINE_HALF = cfg.thickness * 0.5,
+		BACKING = cfg.backing,
+		ARM_END = 1 - 2 * cfg.armLength,
+		CORE_WIDTH = cfg.coreWidth,
+		CORE_ON = cfg.coreWidth > 0 and 1 or 0,
+		CORE_LIGHT = cfg.coreLight,
+		ECHO_LAG = cfg.echoLag,
+		ECHO_ALPHA = cfg.echoAlpha,
+	}
+	local defines = { string.format("#define ECHOES %d\n", echoes) }
+	for name, value in pairs(constants) do
+		defines[#defines + 1] = string.format("#define %s (%.6f)\n", name, value)
+	end
+
+	shaders.mapMarker = gl.CreateShader({
+		vertex = [[
+			varying vec4 markerColor;
+			varying vec4 markerData;
+			void main() {
+				markerColor = gl_Color;
+				markerData = gl_MultiTexCoord0;
+				gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+			}
+		]],
+		fragment = table.concat(defines) .. [[
+			uniform vec3 scales; // x: sizes, y: line widths, z: the size it starts at (1 = at rest)
+			varying vec4 markerColor;
+			varying vec4 markerData; // xy: px from the marker's middle, z: age, w: echoes on
+
+			// size at an age, relative to the size at rest: burst, dip, spring back, shrink
+			float sizeAt(float age) {
+				if (age < BURST_TIME) {
+					float p = age / BURST_TIME;
+					return 1.0 + (scales.z - 1.0) * exp(-1.4 * p) * (3.0 * cos(0.8411 * p) - 2.0);
+				}
+				if (age < BURST_TIME + DIP_TIME) {
+					return 1.0 - DIP_DEPTH * (age - BURST_TIME) / DIP_TIME;
+				}
+				if (age < SHRINK_START) {
+					float t = age - BURST_TIME - DIP_TIME;
+					return 1.0 - DIP_DEPTH * exp(-SPRING_BACK * t) * cos(SPRING_BOUNCE * t);
+				}
+				float u = (age - SHRINK_START) / SHRINK_TIME;
+				return 1.0 - (1.0 - END_SIZE) * u * u;
+			}
+
+			// the marker as it was at an age: xy = the pixel in its turned frame, folded into one corner,
+			// z = its half size
+			vec3 placed(vec2 p, float age) {
+				float angle = TURN * (1.0 - exp(-TURN_SETTLE * age));
+				float c = cos(angle);
+				float s = sin(angle);
+				return vec3(abs(vec2(c * p.x + s * p.y, c * p.y - s * p.x)), REST_SIZE * scales.x * sizeAt(age));
+			}
+
+			// how much of the pixel the brackets cover, for lines of this half width; tip moves the arms' ends
+			float covered(vec3 at, float width, float tip) {
+				float outer = at.z + width;
+				float inner = max(0.0, at.z - width);
+				float armEnd = min(at.z * ARM_END + tip, inner);
+				float reach = max(at.x, at.y);
+				float dist = max(max(reach - outer, inner - reach), armEnd - min(at.x, at.y));
+				return clamp(0.5 - dist, 0.0, 1.0);
+			}
+
+			void main() {
+				vec2 p = markerData.xy;
+				float age = markerData.z;
+				float lineHalf = LINE_HALF * scales.y;
+				vec3 rgb = vec3(0.0); // premultiplied
+				float alpha = 0.0;
+
+				// fainter copies trail the motion, as the engine's minimap pings do
+				if (markerData.w > 0.5) {
+					for (int k = ECHOES; k >= 1; k--) {
+						float echoAge = age - float(k) * ECHO_LAG;
+						if (echoAge > 0.0) {
+							float echo = covered(placed(p, echoAge), lineHalf, lineHalf) * markerColor.a * ECHO_ALPHA / float(k);
+							rgb = rgb * (1.0 - echo) + markerColor.rgb * echo;
+							alpha = alpha * (1.0 - echo) + echo;
+						}
+					}
+				}
+
+				vec3 at = placed(p, age);
+				float backing = covered(at, lineHalf + BACKING, lineHalf - BACKING) * markerColor.a * 0.5;
+				rgb = rgb * (1.0 - backing);
+				alpha = alpha * (1.0 - backing) + backing;
+
+				float body = covered(at, lineHalf, lineHalf) * markerColor.a;
+				rgb = rgb * (1.0 - body) + markerColor.rgb * body;
+				alpha = alpha * (1.0 - body) + body;
+
+				// a light core along the arms: a plain team colour is easily lost on the map
+				float core = covered(at, lineHalf * CORE_WIDTH, lineHalf * (2.0 - CORE_WIDTH)) * markerColor.a * CORE_ON;
+				rgb = rgb * (1.0 - core) + mix(markerColor.rgb, vec3(1.0), CORE_LIGHT) * core;
+				alpha = alpha * (1.0 - core) + core;
+
+				gl_FragColor = vec4(rgb / max(alpha, 0.0001), alpha);
+			}
+		]],
+	})
+	if not shaders.mapMarker then
+		Spring.Echo("PIP: Failed to compile map marker shader: " .. (gl.GetShaderLog() or "no log"))
+		return
+	end
+	-- what the quads need of it on the CPU
+	shaders.mapMarkerInfo = {
+		scales = gl.GetUniformLocation(shaders.mapMarker, "scales"),
+		start = start,
+		burstTime = burstTime,
+		echoSpan = echoes * cfg.echoLag,
+		-- past this age the echoes lie under the marker
+		echoesEnd = echoes > 0 and burstTime + dipTime + 4 / math.max(0.1, cfg.springBack) + cfg.echoLag or 0,
+		-- the largest size after the burst, relative to the size at rest
+		largest = math.max(
+			1 + dipDepth * math.exp(-cfg.springBack * math.pi / math.max(0.001, cfg.springBounce)),
+			cfg.endSize / rest
+		),
+	}
+end
+
+-- Helper function to draw map markers: four corner brackets that burst in, turn and settle upright
+-- (config.mapMarker holds their timing, sizes and highlights)
 local function DrawMapMarkers()
-	if #miscState.mapMarkers == 0 then
+	local markers = miscState.mapMarkers
+	local n = #markers
+	if n == 0 then
+		return
+	end
+
+	local cfg = config.mapMarker
+	local currentTime = os.clock()
+
+	-- Remove expired markers
+	local i = 1
+	while i <= n do
+		local marker = markers[i]
+		if
+			currentTime - marker.time > cfg.lifetime
+			or (marker.fadeStart and (currentTime - marker.fadeStart) > cfg.replacedFadeTime)
+		then
+			markers[i] = markers[n]
+			markers[n] = nil
+			n = n - 1
+		else
+			i = i + 1
+		end
+	end
+	local info = shaders.mapMarkerInfo
+	if n == 0 or not shaders.mapMarker or not info then
 		return
 	end
 
@@ -18278,121 +18519,82 @@ local function DrawMapMarkers()
 	local shouldShowLOS, losAllyTeam = ShouldShowLOS()
 	local filterByAllyTeam = shouldShowLOS and losAllyTeam ~= nil
 
-	local currentTime = os.clock()
-	local resScale = render.contentScale or 1
-	local lineSize = math.floor(4 * render.widgetScale * resScale)
-	-- Scale baseSize based on zoom level (more zoomed out = slightly smaller markers)
-	local zoomScale = 0.45 + (cameraState.zoom * 0.66) -- Scale between 0.7 and 1.0
-	local baseSize = 45 * render.widgetScale * zoomScale * resScale
+	local scale = render.widgetScale * (render.contentScale or 1)
+	-- more zoomed out = slightly smaller markers
+	local sizeScale = scale * (cfg.sizeAtMinZoom + cameraState.zoom * cfg.sizePerZoom)
+	local baseSize = cfg.size * sizeScale
+	local pad = cfg.thickness * 0.5 * scale + cfg.backing + 1.5
+	-- Expand bounds check to include margin outside the PIP for edge markers
+	local edgeMargin = (baseSize * 1.25) * render.widgetScale
+	-- zoomed in, the burst would start beyond what the PIP shows and be seen late: most of that excess is taken off
+	local start = info.start
+	local visible = math.min(render.dim.r - render.dim.l, render.dim.t - render.dim.b) * 0.5
+	if start > 1 and baseSize * start > visible then
+		start = math.max(1, (visible + (baseSize * start - visible) * (1 - cfg.startFit)) / baseSize)
+	end
 
-	glFunc.Texture(false)
-
-	-- Remove expired markers and draw active ones
-	local i = 1
-	local n = #miscState.mapMarkers
-	while i <= n do
-		local marker = miscState.mapMarkers[i]
-		local age = currentTime - marker.time
-
-		if age > 4 or (marker.fadeStart and (currentTime - marker.fadeStart) > 0.4) then
-			miscState.mapMarkers[i] = miscState.mapMarkers[n]
-			miscState.mapMarkers[n] = nil
-			n = n - 1
-		else
-			-- Filter markers by allyteam if LOS view is limited
-			local shouldDraw = true
-			if filterByAllyTeam and marker.teamID then
-				local markerAllyTeam = Spring.GetTeamAllyTeamID(marker.teamID)
-				shouldDraw = (markerAllyTeam == losAllyTeam)
-			end
-
-			if shouldDraw then
-				-- Draw marker if it's within the visible area (with margin for edge visibility)
-				local sx, sy = WorldToPipCoords(marker.x, marker.z)
-
-				-- Expand bounds check to include margin outside the PIP for edge markers
-				local edgeMargin = (baseSize * 1.25) * render.widgetScale
-				if
-					sx >= render.dim.l - edgeMargin
-					and sx <= render.dim.r + edgeMargin
-					and sy >= render.dim.b - edgeMargin
-					and sy <= render.dim.t + edgeMargin
-				then
-					-- Calculate rotation based on time (rotate at 180 degrees per second)
-					local rotation = (age * 180) % 360
-
-					-- Size animation: elastic burst → bouncy settle → shrink to zero
-					-- Uses damped oscillation with V-shaped valleys for instant bounce-back
-					local sizeScale
-					if age < 2.8 then
-						-- Damped spring with |cos| waveform: smooth peaks, V-shaped valleys
-						-- Valleys are angular (derivative discontinuity) so marker snaps back immediately
-						local A = 12
-						local decay = 2.5
-						local freq = 1.5
-						local wave = 1.5 * math.abs(math.cos(freq * age)) - 1
-						sizeScale = 1 + A * math.exp(-decay * age) * wave
-						if sizeScale < 0.15 then
-							sizeScale = 0.15
-						end
-					else
-						-- Shrink to zero: 1.0x → 0 over remaining 1.2s
-						local t = (age - 2.8) / 1.2
-						sizeScale = math.max(0, 1.0 * (1 - t * t)) -- quadratic ease-in
-					end
-					local size = baseSize * sizeScale
-
-					-- Fade out: start fading earlier, slightly faster
-					local alpha
-					if marker.fadeStart then
-						local fadeDur = 0.4
-						local fadeAge = currentTime - marker.fadeStart
-						alpha = math.max(0, 1 - fadeAge / fadeDur)
-					else
-						alpha = age < 2.2 and 1 or math.max(0, 1 - (age - 2.2) / 1.8)
-					end
-
-					-- Use team color, white for spectators, or default yellow
-					local r, g, b = 1, 1, 0 -- Default yellow
-					if marker.isSpectator then
-						r, g, b = 1, 1, 1 -- White for spectators
-					elseif marker.teamID then
-						r, g, b = Spring.GetTeamColor(marker.teamID)
-					end
-
-					-- Draw rotating rectangle
-					glFunc.PushMatrix()
-					glFunc.Translate(sx, sy, 0)
-					glFunc.Rotate(rotation, 0, 0, 1)
-
-					-- background
-					glFunc.Color(0, 0, 0, alpha * 0.5)
-					glFunc.LineWidth(lineSize + 2.5)
-					gl.BeginEnd(GL.LINE_LOOP, function()
-						glFunc.Vertex(-size, -size)
-						glFunc.Vertex(size, -size)
-						glFunc.Vertex(size, size)
-						glFunc.Vertex(-size, size)
-					end)
-					-- colored
-					glFunc.Color(r * 1.15, g * 1.15, b * 1.15, alpha)
-					glFunc.LineWidth(lineSize)
-					gl.BeginEnd(GL.LINE_LOOP, function()
-						glFunc.Vertex(-size, -size)
-						glFunc.Vertex(size, -size)
-						glFunc.Vertex(size, size)
-						glFunc.Vertex(-size, size)
-					end)
-
-					glFunc.PopMatrix()
+	local function quads()
+		for j = 1, n do
+			local marker = markers[j]
+			local sx, sy = WorldToPipCoords(marker.x, marker.z)
+			if
+				sx >= render.dim.l - edgeMargin
+				and sx <= render.dim.r + edgeMargin
+				and sy >= render.dim.b - edgeMargin
+				and sy <= render.dim.t + edgeMargin
+				and not (filterByAllyTeam and marker.teamID and Spring.GetTeamAllyTeamID(marker.teamID) ~= losAllyTeam)
+			then
+				local age = currentTime - marker.time
+				local alpha
+				if marker.fadeStart then
+					alpha = math.max(0, 1 - (currentTime - marker.fadeStart) / cfg.replacedFadeTime)
+				else
+					alpha = math.max(0, math.min(1, (cfg.lifetime - age) / cfg.fadeTime))
 				end
-			end -- end if shouldDraw
 
-			i = i + 1
+				-- Use team color, white for spectators, or default yellow
+				local r, g, b = 1, 1, 0 -- Default yellow
+				if marker.isSpectator then
+					r, g, b = 1, 1, 1 -- White for spectators
+				elseif marker.teamID then
+					r, g, b = Spring.GetTeamColor(marker.teamID)
+				end
+				-- brightened, and white for the first moment
+				local bright = cfg.brighten
+				r, g, b = math.min(1, r * bright), math.min(1, g * bright), math.min(1, b * bright)
+				if age < cfg.flashTime then
+					local flash = 1 - age / cfg.flashTime
+					r, g, b = r + (1 - r) * flash, g + (1 - g) * flash, b + (1 - b) * flash
+				end
+
+				-- the quad holds the largest copy drawn: during the burst that is the oldest echo
+				local largest = info.largest
+				local oldest = math.max(0, age - info.echoSpan)
+				if oldest < info.burstTime then
+					local p = oldest / info.burstTime
+					largest = math.max(largest, 1 + (start - 1) * math.exp(-1.4 * p) * (3 * math.cos(0.8411 * p) - 2))
+				end
+				local e = baseSize * largest * 1.4143 + pad -- (turned: its corners reach further)
+				local echoes = age - cfg.echoLag < info.echoesEnd and 1 or 0
+
+				glFunc.Color(r, g, b, alpha)
+				glFunc.TexCoord(-e, -e, age, echoes)
+				glFunc.Vertex(sx - e, sy - e)
+				glFunc.TexCoord(e, -e, age, echoes)
+				glFunc.Vertex(sx + e, sy - e)
+				glFunc.TexCoord(e, e, age, echoes)
+				glFunc.Vertex(sx + e, sy + e)
+				glFunc.TexCoord(-e, e, age, echoes)
+				glFunc.Vertex(sx - e, sy + e)
+			end
 		end
 	end
 
-	glFunc.LineWidth(1.0)
+	glFunc.Texture(false)
+	gl.UseShader(shaders.mapMarker)
+	gl.UniformFloat(info.scales, sizeScale, scale, start)
+	gl.BeginEnd(GL.QUADS, quads)
+	gl.UseShader(0)
 	glFunc.Color(1, 1, 1, 1)
 end
 
@@ -18414,7 +18616,7 @@ function miscState.hist.DrawMapMarks()
 	for i = 1, view.markCount do
 		local m = view.marks[i]
 		local age = (vf - m.frame) / 30
-		if age >= 0 and age <= 4 and (not m.isSpectator or config.showSpectatorPings) then
+		if age >= 0 and age <= config.mapMarker.lifetime and (not m.isSpectator or config.showSpectatorPings) then
 			local e = {
 				x = m.x,
 				z = m.z,
@@ -22736,6 +22938,11 @@ function widget:DrawScreen()
 	-- minimap terrain on top of our PIP. The engine minimap is minimized instead.
 	-- DrawInMiniMap overlays from other widgets are handled in RenderPipContents() during R2T.
 	-- Widgets can check WG['minimap'].isPipMinimapActive() or WG['minimap'].isDrawingInPip to adapt.
+
+	-- a look with something to draw over all of it (optional)
+	if pipView.EndDraw then
+		pipView.EndDraw()
+	end
 
 	glFunc.Color(1, 1, 1, 1)
 	tracy.ZoneEnd()

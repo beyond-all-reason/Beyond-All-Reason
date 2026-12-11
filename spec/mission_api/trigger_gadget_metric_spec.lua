@@ -17,6 +17,7 @@ local STATISTICS_PATH = "luarules/mission_api/statistics.lua"
 local conditionsLoader = VFS.Include("luarules/mission_api/conditions_loader.lua")
 
 local evaluateLastValue, activateTrigger
+local increments = {}
 
 local function evaluateMetric(condition, value)
 	condition.lastValue = value
@@ -42,6 +43,7 @@ local function installMissionApi(currentStageID)
 			DetectionLevels = {},
 			Batch = VFS.Include("luarules/mission_api/batch.lua"),
 			Variables = { VariableWritten = function() end },
+			CameraAreas = { UpdateIntervalFrames = 15, Watch = function() end, Update = function() end },
 			Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end },
 			Cutscenes = { CutsceneChanged = function() end },
 			Interface = { PublishAwaitedKinds = function() end },
@@ -90,7 +92,9 @@ local function loadGadget()
 					evaluateLastValue = dependencies.evaluateLastValue
 					activateTrigger = dependencies.activateTrigger
 				end,
-				Increment = function() end,
+				Increment = function(conditionType, teamID)
+					increments[#increments + 1] = { conditionType, teamID }
+				end,
 				Decrement = function() end,
 			},
 		},
@@ -99,6 +103,7 @@ local function loadGadget()
 	-- The gadget defines itself onto the env's `gadget` as a side effect.
 	MissionSpecEnv.include(env, "luarules/gadgets/api_missions_triggers.lua")
 	env.gadget:Initialize()
+	return env
 end
 
 --- Loads a trigger from its mission form into GG["MissionAPI"].Triggers, as api_missions.lua does,
@@ -358,5 +363,44 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 		end
 
 		assert.are.equal(0, #failures, table.concat(failures, ";", 1, math.min(#failures, 12)))
+	end)
+end)
+
+describe("mission_api trigger gadget kill statistic", function()
+	local env ---@type table
+
+	before_each(function()
+		installMissionApi(nil)
+		GG["MissionAPI"].ConditionDefinitions.Types = {
+			TotalUnitsLost = "TotalUnitsLost",
+			TotalUnitsKilled = "TotalUnitsKilled",
+		}
+		GG["MissionAPI"].Modules.UnitMarkers = { RemoveUnitMarkers = function() end }
+		env = loadGadget()
+		env.UnitDefs[1] = { name = "armpw" }
+		increments = {}
+	end)
+
+	local function killedTeams()
+		local teams = {}
+		for _, increment in ipairs(increments) do
+			if increment[1] == "TotalUnitsKilled" then
+				teams[#teams + 1] = increment[2]
+			end
+		end
+		return teams
+	end
+
+	it("counts a kill of another alliance's unit under a ceasefire", function()
+		env.Spring.AreTeamsAllied = function()
+			return true
+		end
+		env.gadget:UnitDestroyed(100, 1, 0, 50, 1, 1, 7)
+		assert.are.same({ 1 }, killedTeams())
+	end)
+
+	it("does not count a kill of a unit in the killer's alliance", function()
+		env.gadget:UnitDestroyed(100, 1, 0, 50, 1, 0, 7)
+		assert.are.same({}, killedTeams())
 	end)
 end)

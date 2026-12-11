@@ -52,6 +52,7 @@ local model = {
 		err = 0,
 		btn = "",
 		dlg = "",
+		col = "", -- the column whose heading the cursor is over (its key)
 	},
 	-- every widget the panel can show, by name, and what the column and the list show of them
 	entries = {},
@@ -277,12 +278,13 @@ local switches = {
 	-- Beside it, the other switch that narrows the list rather than ordering it. Only while some widget has
 	-- raised an error, with how many have beside it (`counted`: the model field holding the number).
 	{ key = "errorsOnly", counted = "errorWidgets" },
-	{ key = "byOrder" },
-	{ key = "byLayer" },
-	{ key = "profiler" },
+	-- (`headed`: not in a window with the columns' header, model.headed, which orders and picks columns there)
+	{ key = "byOrder", headed = true },
+	{ key = "byLayer", headed = true },
+	{ key = "profiler", headed = true },
 	-- Only offered while the column it orders by is showing. `sub` is what keeps it out
 	-- of the header the rest of the time.
-	{ key = "byLoad", sub = "profiler" },
+	{ key = "byLoad", sub = "profiler", headed = true },
 }
 
 model.switches = switches
@@ -291,7 +293,7 @@ model.errorWidgets, model.layerSample = 0, "0"
 -- Whether a header switch is offered: a sub-switch while what it qualifies is on, a counted one while its
 -- count is not 0.
 function model.switchShown(sw)
-	if sw.sub and not model.filters[sw.sub] then
+	if (sw.sub and not model.filters[sw.sub]) or (sw.headed and model.headed) then
 		return false
 	end
 
@@ -337,6 +339,102 @@ local allowuserwidgets = true
 local filters =
 	{ enabledOnly = false, errorsOnly = false, byOrder = false, byLayer = false, profiler = true, byLoad = false }
 model.filters = filters
+
+-- The list's columns, left to right, and what orders it (model.sort: a column's key, `desc` the other way round).
+-- A window with a header over the list (model.headed, set before the saved settings are read: the FlowUI2 one) shows
+-- the `shown` ones; a press on a heading orders by it, a second turns it round. Widget Selector has its header
+-- switches for the same: By load order, By layer and By cost set the order, Cost shows the two cost columns.
+-- fixed: always there. first "desc": highest first on the first press. cost: measured, the profiling runs while one
+-- shows. nosort: orders nothing.
+model.columns = {
+	{ key = "cpu", cost = true, first = "desc", shown = true },
+	{ key = "mem", cost = true, first = "desc", shown = true },
+	{ key = "peak", cost = true, first = "desc", shown = false },
+	{ key = "state", fixed = true, first = "desc", shown = true },
+	{ key = "order", shown = false },
+	{ key = "layer", shown = false },
+	{ key = "star", first = "desc", shown = true },
+	{ key = "group", shown = true },
+	{ key = "name", fixed = true, shown = true },
+	{ key = "desc", nosort = true, shown = true },
+	{ key = "author", shown = false },
+	{ key = "file", shown = false },
+	{ key = "users", first = "desc", shown = false },
+	{ key = "settings", first = "desc", shown = true },
+}
+model.column = {}
+for _, c in ipairs(model.columns) do
+	c.default = c.shown
+	model.column[c.key] = c
+end
+model.sort = { key = "name", desc = false }
+
+-- The list ordered by a column. Widget Selector's switches follow.
+function model.setSort(key, desc)
+	model.sort.key, model.sort.desc = key, desc == true
+	filters.byOrder, filters.byLayer, filters.byLoad = key == "order", key == "layer", key == "cpu"
+end
+
+-- A heading pressed: ordered by its column, its first way; pressed again, the other way round. While a search ranks
+-- the rows (model.ranked) the first press on the column it was ordered by only puts that order back.
+function model.pressSort(key)
+	local c = model.column[key]
+	if not c or c.nosort then
+		return false
+	end
+	if model.sort.key ~= key then
+		model.setSort(key, c.first == "desc")
+	elseif not model.ranked then
+		model.setSort(key, not model.sort.desc)
+	end
+	model.sort.overSearch = true
+
+	return true
+end
+
+-- Whether the order follows figures that move (a cost): the windows hold it while the cursor is over the list.
+function model.sortMoves()
+	return model.column[model.sort.key].cost == true
+end
+
+-- The cost columns decide whether anything is measured (filters.profiler: one shows).
+function model.syncCost()
+	filters.profiler = false
+	for _, c in ipairs(model.columns) do
+		if c.cost and c.shown then
+			filters.profiler = true
+		end
+	end
+	model.applyProfiling()
+end
+
+-- A column shown or hidden (shown nil: the other of what it is). Hiding the one the list is ordered by orders it by
+-- name. The rows are the window's to build again (refreshContent: Used by is only counted while it shows).
+function model.showColumn(key, shown)
+	local c = model.column[key]
+	if not c or c.fixed then
+		return
+	end
+	if shown == nil then
+		shown = not c.shown
+	end
+	c.shown = shown
+	if not shown and model.sort.key == key then
+		model.setSort("name")
+	end
+	model.syncCost()
+end
+
+-- The columns as they ship.
+function model.resetColumns()
+	for _, c in ipairs(model.columns) do
+		c.shown = c.default
+	end
+	if not model.column[model.sort.key].shown then
+		model.setSort("name")
+	end
+	model.syncCost()
+end
 
 -- Named sets of widgets. A set is the list of widgets that were enabled when it was
 -- saved; applying one switches on everything in it and switches off everything else, so
@@ -493,6 +591,27 @@ function deps.users(name, sole)
 	table.sort(unchecked)
 
 	return users, unchecked
+end
+
+-- How many running widgets use something each widget provides, by provider (the Used by column: deps.users for
+-- every widget at once).
+function deps.userCounts()
+	local counts = {}
+	for user, data in pairs(widgetHandler.knownWidgets) do
+		if data.active and data.deps then
+			local seen = {}
+			for key in pairs(data.deps.uses) do
+				for _, provider in ipairs(deps.providers[key] or {}) do
+					if provider ~= user and not seen[provider] then
+						seen[provider] = true
+						counts[provider] = (counts[provider] or 0) + 1
+					end
+				end
+			end
+		end
+	end
+
+	return counts
 end
 
 -- A widget's name in the colour of the group it is in, the one its square carries in the list.
@@ -729,6 +848,7 @@ local function buildEntries()
 	-- SaveConfigData writes it out as orderList[name], and it is the order the call-ins
 	-- run in. A widget that is not running has no place in it.
 	local order, layer = {}, {}
+	local users = model.column.users.shown and deps.userCounts() or nil
 	for i = 1, #widgetHandler.widgets do
 		local w = widgetHandler.widgets[i]
 		if w.whInfo then
@@ -751,6 +871,8 @@ local function buildEntries()
 				order = order[name],
 				-- (a widget that is off: the layer its GetInfo asked for, as barwidgets kept it)
 				layer = layer[name] or data.layer,
+				-- (counted while its column shows)
+				users = users and users[name] or nil,
 				desc = desc,
 				isLocal = not data.fromZip,
 				-- Whether it draws through RmlUi, which barwidgets reads out of the source at load:
@@ -914,84 +1036,95 @@ local function buildContent()
 	buildCategories()
 end
 
--- By where they load, when the switch asks for it: what runs first is what draws first
--- and gets the call-ins first, and reading it off the list is the only way to see it.
--- Anything not running has no place in that order, so it follows, alphabetically.
--- The orderings the list can be in. One table rather than four locals: this chunk is at
--- Lua's ceiling of 200, and they belong together anyway.
+-- The orderings the list can be in (model.sort). One table rather than locals: this chunk is at Lua's ceiling of
+-- 200, and they belong together anyway.
 local sortBy = {}
 
-function sortBy.order(a, b)
-	if a.order and b.order then
-		return a.order < b.order
+-- A category's place in the column.
+sortBy.groupRank = { [OTHER] = #GROUP_ORDER + 1 }
+for i, g in ipairs(GROUP_ORDER) do
+	sortBy.groupRank[g] = i
+end
+
+-- What each column orders by, of a row. One without it (not running: no load order, nothing measured) comes last
+-- whichever way round the order is.
+sortBy.value = {
+	-- (without its case: A-Z as it reads)
+	name = function(e)
+		return e.searchName
+	end,
+	-- running, then switched on but not running, then off
+	state = function(e)
+		return e.state
+	end,
+	-- where it loads: the order the call-ins run in
+	order = function(e)
+		return e.order
+	end,
+	layer = function(e)
+		return tonumber(e.layer)
+	end,
+	-- on exactly the figure the row shows: on another average of the same widget a row reading 0.4% could stand
+	-- above one reading 2.0%. What keeps it from reshuffling under the cursor is the windows' hold (sortMoves)
+	cpu = function(e)
+		local s = profiling.stats[e.name]
+		return s and s.load
+	end,
+	mem = function(e)
+		local s = profiling.stats[e.name]
+		return s and s.space
+	end,
+	peak = function(e)
+		return profiling.stats[e.name] and model.costPeak(e.name)
+	end,
+	star = function(e)
+		return fav.names[e.name] and 1 or 0
+	end,
+	group = function(e)
+		return sortBy.groupRank[e.group]
+	end,
+	author = function(e)
+		return e.searchAuthor ~= "" and e.searchAuthor or nil
+	end,
+	file = function(e)
+		return e.searchFile ~= "" and e.searchFile or nil
+	end,
+	users = function(e)
+		return e.users
+	end,
+	settings = function(e)
+		return e.hasConfig and 1 or 0
+	end,
+}
+
+-- By the column's value, the way round asked for; within a layer by load order, as the handler runs them; then by
+-- name.
+function sortBy.compare(a, b)
+	local sort = model.sort
+	local value = sortBy.value[sort.key] or sortBy.value.name
+	local va, vb = value(a), value(b)
+	if va ~= vb then
+		if va == nil or vb == nil then
+			return vb == nil
+		end
+		if sort.desc then
+			return va > vb
+		end
+
+		return va < vb
 	end
-	if a.order or b.order then
+	if sort.key == "layer" and a.order ~= b.order then
+		if a.order and b.order then
+			return a.order < b.order
+		end
+
 		return a.order ~= nil
 	end
-
-	return a.name < b.name
-end
-
--- By layer, lowest first as the handler runs them, running or not; within a layer by load order. A widget
--- without a known layer follows.
-function sortBy.layer(a, b)
-	if a.layer ~= b.layer then
-		if a.layer and b.layer then
-			return a.layer < b.layer
-		end
-		return a.layer ~= nil
-	end
-
-	return sortBy.order(a, b)
-end
-
--- Mod widgets first and then the player's own, each alphabetical, with the profiler on
--- top: it is the one a player opens this panel to reach in a hurry.
-function sortBy.name(a, b)
-	if a.name == "Widget Profiler" then
-		return true
-	elseif b.name == "Widget Profiler" then
-		return false
-	end
-	if a.isLocal ~= b.isLocal then
-		return b.isLocal
+	if a.searchName ~= b.searchName then
+		return a.searchName < b.searchName
 	end
 
 	return a.name < b.name
-end
-
--- Heaviest first, on exactly the figure the row shows. Ordering on some other average of
--- the same widget puts a row reading 0.4% above one reading 2.0%, and a list a reader
--- cannot check is worse than no order at all. What keeps it from reshuffling under the
--- cursor is the hold in Update, not a slower number.
---
--- Anything not running has nothing measured and sorts to the bottom.
-function sortBy.cost(a, b)
-	local sa = profiling.stats[a.name]
-	local sb = profiling.stats[b.name]
-	if sa and sb then
-		if sa.load ~= sb.load then
-			return sa.load > sb.load
-		end
-		return a.name < b.name
-	end
-	if sa or sb then
-		return sa ~= nil
-	end
-
-	return a.name < b.name
-end
-
-function sortBy.pick()
-	if filters.byLoad and filters.profiler then
-		return sortBy.cost
-	end
-
-	if filters.byLayer then
-		return sortBy.layer
-	end
-
-	return filters.byOrder and sortBy.order or sortBy.name
 end
 
 -- The rows the list shows: what the column, the search box and the filter switches left.
@@ -1005,6 +1138,12 @@ rebuildRows = function()
 	-- Filled once and rewritten per widget rather than allocated for each of them.
 	local primary, secondary = { "" }, { "", "", "" }
 	local scored = not query.empty and {} or nil
+	-- What is typed ranks the rows, until a heading is pressed: then they are in the header's order (until the
+	-- field is empty again).
+	if not scored then
+		model.sort.overSearch = nil
+	end
+	model.ranked = scored ~= nil and not model.sort.overSearch
 	-- While something is typed, the column counts what each category would show with it, so its
 	-- numbers say where the matches are rather than how much there is in all. That takes scoring
 	-- every widget the switches leave, not only the selected category's. The categories stay
@@ -1087,17 +1226,17 @@ rebuildRows = function()
 
 	if scored then
 		table.sort(scored, function(a, b)
-			if a.score ~= b.score then
+			if model.ranked and a.score ~= b.score then
 				return a.score > b.score
 			end
 
-			return sortBy.pick()(a.e, b.e)
+			return sortBy.compare(a.e, b.e)
 		end)
 		for i = 1, #scored do
 			model.rows[i] = scored[i].e
 		end
 	else
-		table.sort(model.rows, sortBy.pick())
+		table.sort(model.rows, sortBy.compare)
 	end
 
 	-- a new search puts the keyboard's row on the best match, so typing and Enter switches it
@@ -1152,6 +1291,28 @@ function model.sampleCost()
 	end
 
 	return fresh
+end
+
+-- The highest of a widget's readings over the last half minute (% of the frame), nil with none: the Peak column.
+-- Looked through once per bucket and widget, and only when asked.
+function model.costPeak(name)
+	local h = model.costHistory
+	local ring = h.rings[name]
+	if not ring then
+		return nil
+	end
+	if ring.peakAt ~= ring.last then
+		local top = 0
+		for i = 1, h.slots do
+			if ring[i] > top then
+				top = ring[i]
+			end
+		end
+		ring.peakAt, ring.peak = ring.last, top
+	end
+	local now = ring[ring.last % h.slots + 1]
+
+	return now > ring.peak and now or ring.peak
 end
 
 -- A widget's cost over the last half minute as a tooltip graph part, or nil with too little of it yet. Up to the last
@@ -1691,9 +1852,11 @@ local function applyProfiling()
 		profiling.subscribe(widget, 0.3)
 	else
 		profiling.unsubscribe(widget)
-		-- Nothing left to order by, so the sub-switch goes with it rather than sitting on
+		-- Nothing left to order by, so an order by cost goes with it rather than staying on
 		-- with a list it can no longer arrange.
-		filters.byLoad = false
+		if model.sortMoves() then
+			model.setSort("name")
+		end
 	end
 end
 
@@ -1892,6 +2055,52 @@ function model.loadLabels()
 	L.defaultOff = tr("defaultoff", "default disabled")
 	L.profiler = tr("profiler", "Cost")
 	L.byLoad = tr("byload", "By cost")
+	-- the columns: the heading over each (the star and the category have a mark), its name in the columns' menu
+	-- and its tooltip, and the tooltip's line under it (none where the name says it all) before what a press does
+	L.colCaption = {
+		cpu = tr("column.cpu", "CPU"),
+		mem = tr("column.mem", "Mem"),
+		peak = tr("column.peak", "Peak"),
+		state = tr("column.state", "On"),
+		order = tr("column.order", "Order"),
+		layer = tr("column.layer", "Layer"),
+		name = tr("column.name", "Name"),
+		desc = tr("column.desc", "Description"),
+		author = tr("column.author", "Author"),
+		file = tr("column.file", "File"),
+		users = tr("column.users", "Used by"),
+		settings = tr("column.settings", "Settings"),
+	}
+	L.colName = {
+		cpu = tr("columnname.cpu", "CPU"),
+		mem = tr("columnname.mem", "Memory"),
+		peak = tr("columnname.peak", "Peak CPU"),
+		state = tr("columnname.state", "Switched on"),
+		order = tr("columnname.order", "Load order"),
+		layer = tr("columnname.layer", "Layer"),
+		star = tr("columnname.star", "Favorite"),
+		group = tr("columnname.group", "Category"),
+		name = tr("columnname.name", "Name"),
+		desc = tr("columnname.desc", "Description"),
+		author = tr("columnname.author", "Author"),
+		file = tr("columnname.file", "File"),
+		users = tr("columnname.users", "Used by"),
+		settings = tr("columnname.settings", "Saved settings"),
+	}
+	L.colDesc = {
+		cpu = tr("columndesc.cpu", "Processor time, as a share of the frame."),
+		mem = tr("columndesc.mem", "Memory allocated per second."),
+		peak = tr("columndesc.peak", "Highest CPU share in the last 30 seconds."),
+		state = tr("columndesc.state", "Running, switched on but not running, or off."),
+		order = tr("columndesc.order", "The order the widgets' call-ins run in."),
+		layer = tr("columndesc.layer", "Lower layers run sooner."),
+		group = tr("columndesc.group", "By the start of the file name."),
+		users = tr("columndesc.users", "Running widgets that use what this one provides."),
+		settings = tr("columndesc.settings", "Widgets that have saved settings."),
+	}
+	L.colHint = tr("columnhint", "Click to sort, right-click for columns.")
+	L.colHintPlain = tr("columnhintplain", "Right-click for columns.")
+	L.resetColumns = tr("resetcolumns", "Reset columns")
 	L.cleardata = tr("cleardata", "Reset")
 	L.starAdd = tr("staradd", "Add to favorites")
 	L.starRemove = tr("starremove", "Remove from favorites")
@@ -2118,6 +2327,13 @@ function model.showTooltip(row)
 	elseif model.hover.tog > 0 and switches[model.hover.tog] and switches[model.hover.tog].draw then
 		local sw = switches[model.hover.tog]
 		caption, body = sw.label, L.desc[sw.key]
+	elseif model.column[model.hover.col] then
+		local c = model.column[model.hover.col]
+		caption = L.colName[c.key]
+		-- (kept short: a line on the column where its name does not say it, what a press does stepped back)
+		body = (L.colDesc[c.key] and (L.colDesc[c.key] .. "\n") or "")
+			.. look.tip.label
+			.. (c.nosort and L.colHintPlain or L.colHint)
 	elseif model.hover.btn ~= "" then
 		-- The user-widgets button says two different things depending on which way it is
 		-- pointing, so its wording is picked here rather than baked into the table.
@@ -2404,13 +2620,26 @@ model.tipCache = tipCache
 -- A header switch pressed.
 function model.toggleFilter(key)
 	local filters = model.filters
-	filters[key] = not filters[key]
-	-- Ways of ordering the same list, so switching one on takes the others off
-	-- rather than leaving the header claiming two.
-	if filters[key] and (key == "byOrder" or key == "byLayer" or key == "byLoad") then
-		filters.byOrder, filters.byLayer, filters.byLoad = key == "byOrder", key == "byLayer", key == "byLoad"
+	if key == "byOrder" or key == "byLayer" or key == "byLoad" then
+		-- Ways of ordering the same list, so switching one on takes the others off
+		-- rather than leaving the header claiming two; off, it is by name again.
+		local to = key == "byOrder" and "order" or key == "byLayer" and "layer" or "cpu"
+		if filters[key] then
+			model.setSort("name")
+		else
+			model.setSort(to, to == "cpu")
+		end
+		applyProfiling()
+	elseif key == "profiler" then
+		-- Cost: the two cost columns (a third only stays while they do)
+		local on = not filters.profiler
+		model.column.cpu.shown, model.column.mem.shown = on, on
+		model.column.peak.shown = model.column.peak.shown and on
+		model.syncCost()
+	else
+		filters[key] = not filters[key]
+		applyProfiling()
 	end
-	applyProfiling()
 end
 
 -- A click on a row, not on any of its buttons: the left button switches it, the other two move it in the order.
@@ -2558,6 +2787,18 @@ function model.heldAtFocus(key)
 	return false
 end
 
+-- Which of the columns that can be hidden show.
+function model.savedColumns()
+	local shown = {}
+	for _, c in ipairs(model.columns) do
+		if not c.fixed then
+			shown[c.key] = c.shown
+		end
+	end
+
+	return shown
+end
+
 function model.getConfigData()
 	return {
 		enabledOnly = filters.enabledOnly,
@@ -2566,6 +2807,9 @@ function model.getConfigData()
 		byLayer = filters.byLayer,
 		profiler = filters.profiler,
 		byLoad = filters.byLoad,
+		sort = model.sort.key,
+		sortDesc = model.sort.desc,
+		columns = model.savedColumns(),
 		category = model.selectedCategory,
 		sets = model.sets,
 		pickedSet = model.pickedSet,
@@ -2609,22 +2853,52 @@ function model.setConfigData(data)
 	end
 	filters.enabledOnly = data.enabledOnly == true
 	filters.errorsOnly = data.errorsOnly == true
-	filters.byOrder = data.byOrder == true
-	filters.byLayer = data.byLayer == true and not filters.byOrder
-	-- Restored like the rest of the switches. It is not free - the column costs every
-	-- widget in the game a wrapper round every callin for as long as it is on - but a
-	-- switch that quietly forgets itself every session is worse than one that costs
-	-- something, and the switch says plainly what it does. Acting on it waits for the
-	-- first Update: this runs while the handler is still loading widgets, which is no
-	-- time to start wrapping their callins.
+	-- The columns that show. The cost columns are restored like the rest. They are not free - they cost every
+	-- widget in the game a wrapper round every callin for as long as one shows - but a column that quietly
+	-- forgets itself every session is worse than one that costs something, and its tooltip says plainly what it
+	-- does. Acting on it waits for the first Update: this runs while the handler is still loading widgets, which
+	-- is no time to start wrapping their callins.
 	--
-	-- The odd one out in this block: read as on unless it was saved off, rather than off
-	-- unless it was saved on. That is what makes the default above stand for someone who
-	-- has never touched the switch, while still letting anyone who switched it off keep it
-	-- off - GetConfigData writes the field either way, so only a config that has never seen
-	-- this panel is missing it.
-	filters.profiler = data.profiler ~= false
-	filters.byLoad = filters.profiler and data.byLoad == true and not (filters.byOrder or filters.byLayer)
+	-- A config from before there were columns has the Cost switch in their place, read as on unless it was saved
+	-- off: that is what makes the default stand for someone who has never touched it.
+	local saved = type(data.columns) == "table" and data.columns or nil
+	for _, c in ipairs(model.columns) do
+		if not c.fixed then
+			if saved and type(saved[c.key]) == "boolean" then
+				c.shown = saved[c.key]
+			elseif c.cost and not saved then
+				c.shown = c.default and data.profiler ~= false
+			else
+				c.shown = c.default
+			end
+		end
+	end
+	-- What the list is ordered by: a column (before there were columns: the three switches). Without a header only
+	-- what Widget Selector has a switch for, its own way round; with one the column shows.
+	local key = type(data.sort) == "string" and data.sort
+		or data.byOrder == true and "order"
+		or data.byLayer == true and "layer"
+		or data.byLoad == true and "cpu"
+		or "name"
+	local c = model.column[key]
+	local switched = key == "order" or key == "layer" or (key == "cpu" and model.column.cpu.shown)
+	if not c or c.nosort or not (model.headed or switched) then
+		key, c = "name", model.column.name
+	end
+	if model.headed and not c.fixed then
+		c.shown = true
+	end
+	local desc = c.first == "desc"
+	if model.headed and type(data.sortDesc) == "boolean" then
+		desc = data.sortDesc
+	end
+	model.setSort(key, desc)
+	filters.profiler = false
+	for _, column in ipairs(model.columns) do
+		if column.cost and column.shown then
+			filters.profiler = true
+		end
+	end
 	model.selectedCategory = type(data.category) == "string" and data.category or nil
 	filters.reopen = data.reopen == true and "restore" or nil
 end

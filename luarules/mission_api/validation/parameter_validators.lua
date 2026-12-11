@@ -198,6 +198,7 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.FeatureName] = validateString
 	parameterValidators[Types.AreaName] = validateString
 	parameterValidators[Types.EffectName] = validateString
+	parameterValidators[Types.RevealName] = validateString
 	parameterValidators[Types.SquadName] = validateString
 	parameterValidators[Types.RegionName] = validateString
 	parameterValidators[Types.BuildAreaName] = validateString
@@ -512,6 +513,17 @@ local function registerValueValidators(parameterValidators, context)
 
 		if quantity < 0 then
 			return { { message = "Quantity must be >= 0, got " .. quantity } }
+		end
+	end
+
+	parameterValidators[Types.PositiveQuantity] = function(quantity)
+		local luaTypeResult = parameterValidators[Types.Number](quantity)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		if quantity <= 0 then
+			return { { message = "PositiveQuantity must be > 0, got " .. quantity } }
 		end
 	end
 

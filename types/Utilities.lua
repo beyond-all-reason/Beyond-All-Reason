@@ -42,6 +42,7 @@
 ---@field GetRaptorAllyTeamID fun(): integer?
 ---@field GetTeamRealResources fun(teamID: TeamID, resource: "metal"|"energy"): current: number, storage: number, pull: number, income: number, expense: number, share: number, sent: number, received: number, excess: number
 ---@field CanTeamReceiveUnits fun(teamID: integer, unitCount: integer): boolean
+---@field IsSkirmishAITeam fun(teamID: TeamID): boolean
 ---@field IsDevMode fun(): boolean
 ---@field ShowDevUI fun(): boolean
 ---@field IsDevModeCached fun(): boolean

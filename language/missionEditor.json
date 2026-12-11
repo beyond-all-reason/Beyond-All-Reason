@@ -1525,6 +1525,42 @@
 					}
 				}
 			},
+			"SetSquadRegatherDelay": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"seconds": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"variance": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
+			"SetSquadGatherPoint": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"gatherRange": {
+						"name": "",
+						"description": ""
+					},
+					"position": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"SetSquadRetreatThreshold": {
 				"name": "",
 				"description": "",
@@ -1945,6 +1981,36 @@
 					}
 				}
 			},
+			"SpawnSquad": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"composition": {
+						"name": "",
+						"description": ""
+					},
+					"orientation": {
+						"name": "",
+						"description": ""
+					},
+					"position": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					},
+					"unitName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"SpawnUnits": {
 				"name": "",
 				"description": "",
@@ -2159,6 +2225,20 @@
 			}
 		},
 		"conditions": {
+			"BasePlanFinished": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"basePlanName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"ConstructionCanceled": {
 				"name": "",
 				"description": "",
@@ -2251,16 +2331,6 @@
 					}
 				}
 			},
-			"ElementClicked": {
-				"name": "",
-				"description": "",
-				"parameters": {
-					"elementID": {
-						"name": "",
-						"description": ""
-					}
-				}
-			},
 			"Event": {
 				"name": "",
 				"description": ""
@@ -2318,16 +2388,6 @@
 						"description": ""
 					},
 					"teamName": {
-						"name": "",
-						"description": ""
-					}
-				}
-			},
-			"HotkeyUsed": {
-				"name": "",
-				"description": "",
-				"parameters": {
-					"action": {
 						"name": "",
 						"description": ""
 					}

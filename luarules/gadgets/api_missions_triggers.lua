@@ -35,8 +35,9 @@ local statistics ---@type table
 local countdowns
 local camera ---@type table
 local interface ---@type table
-local squads, aiRegions, aiSignals ---@type table, table, table
-local unknownAISignals = {}
+local aiSignals ---@type table
+local cameraAreas ---@type table
+local cameraAreasIntervalFrames ---@type integer
 local detectionLevels
 local seismicContacts ---@type table
 local seismicIntervalFrames ---@type integer
@@ -343,6 +344,13 @@ local function onCutsceneChanged(cutsceneID, started)
 	dispatchConditionCallin("CutsceneChanged", cutsceneID, started)
 end
 
+local function dispatchAiSignal(callinName, ...)
+	if callinName then
+		dispatchConditionCallin(callinName, ...)
+		return true
+	end
+end
+
 ----------------------------------------------------------------
 --- Utility Functions:
 ----------------------------------------------------------------
@@ -415,6 +423,10 @@ function gadget:GameFrame(frameNumber)
 	end
 
 	dispatchConditionCallin("GameFrame", frameNumber)
+
+	if frameNumber % cameraAreasIntervalFrames == 0 then
+		cameraAreas.Update()
+	end
 
 	if frameNumber % seismicIntervalFrames == 0 then
 		local n = seismicContacts.UpdateContacts(undetectedUnits)
@@ -575,7 +587,7 @@ local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attacker
 	statistics.Increment(conditionTypes.TotalUnitsLost, unitTeam, unitDefName, unitNames)
 
 	-- The attacker's team kills an enemy unit:
-	if attackerTeam and not Spring.AreTeamsAllied(attackerTeam, unitTeam) then
+	if attackerTeam and Spring.GetTeamAllyTeamID(attackerTeam) ~= Spring.GetTeamAllyTeamID(unitTeam) then
 		statistics.Increment(conditionTypes.TotalUnitsKilled, attackerTeam, unitDefName, unitNames)
 	end
 
@@ -737,35 +749,11 @@ function gadget:RecvLuaMsg(message, playerID)
 		return true
 	end
 
-	local teamID, signal, id, detail = GG.CampaignAI.ReadSignal(message, playerID)
-	if not teamID then
-		return
+	if cameraAreas.Receive(message, playerID) then
+		return true
 	end
 
-	if signal == aiSignals.SQUAD_FINISHED then
-		local squadName = squads.Assemble(teamID, id)
-		if squadName then
-			dispatchConditionCallin("SquadAssembled", squadName, teamID)
-		end
-	elseif signal == aiSignals.SQUAD_DISBANDED then
-		-- The AI says whether the squad gathers again, 1 or 0. The AI of engine 2026.11.02 does not say yet.
-		local squadName = squads.End(teamID, id, detail and detail == 1)
-		if squadName then
-			dispatchConditionCallin("SquadDisbanded", squadName, teamID)
-		end
-	elseif signal == aiSignals.REGION_ENTER or signal == aiSignals.REGION_EXIT then
-		local regionName = aiRegions.GetName(teamID, id)
-		local squadName = squads.GetName(teamID, detail)
-		if regionName and squadName then
-			local callin = signal == aiSignals.REGION_ENTER and "SquadEnteredRegion" or "SquadLeftRegion"
-			dispatchConditionCallin(callin, regionName, squadName, teamID)
-		end
-	elseif not unknownAISignals[signal] then
-		unknownAISignals[signal] = true
-		Spring.Log("Mission API triggers", LOG.WARNING, "Unknown campaign AI signal: " .. signal)
-	end
-
-	return true
+	return dispatchAiSignal(aiSignals.ReadSignal(message, playerID))
 end
 
 function gadget:Initialize()
@@ -802,9 +790,9 @@ function gadget:Initialize()
 	countdowns = GG["MissionAPI"].Modules.Countdowns
 	camera = GG["MissionAPI"].Modules.Camera
 	interface = GG["MissionAPI"].Modules.Interface
-	squads = GG["MissionAPI"].Modules.Squads
-	aiRegions = GG["MissionAPI"].Modules.AiRegions
-	aiSignals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
+	aiSignals = GG["MissionAPI"].Modules.AiSignals
+	cameraAreas = GG["MissionAPI"].Modules.CameraAreas
+	cameraAreasIntervalFrames = cameraAreas.UpdateIntervalFrames
 
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")
 	statistics.Init({
@@ -840,6 +828,9 @@ function gadget:Initialize()
 		EvaluateMetric = deferEvaluation,
 		IsTriggerExhausted = function(condition)
 			return isTriggerExhausted(condition.trigger)
+		end,
+		IsTriggerValid = function(condition)
+			return isTriggerValid(condition.trigger)
 		end,
 		DoesUnitHaveName = doesUnitHaveName,
 		IsUnitIncluded = isUnitIncluded,
@@ -877,6 +868,11 @@ function gadget:Initialize()
 			)
 		end
 	end
+
+	processConditionsOfType(conditionTypes.CameraShowsArea, function(condition)
+		cameraAreas.Watch(condition, condition.parameters.area)
+	end)
+	cameraAreas.Update()
 
 	local hasConditionType = {}
 	for _, typeID in pairs(conditionTypes) do

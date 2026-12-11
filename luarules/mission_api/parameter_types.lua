@@ -58,6 +58,7 @@ local types = {
 	WeaponAttribute = "WeaponAttribute",
 	EffectType = "EffectType",
 	EffectName = "EffectName",
+	RevealName = "RevealName",
 	SquadName = "SquadName",
 	RegionName = "RegionName",
 	BuildAreaName = "BuildAreaName",
@@ -70,6 +71,7 @@ local types = {
 	-- Number Validators:
 	Number = "Number",
 	Quantity = "Quantity",
+	PositiveQuantity = "PositiveQuantity",
 	PositiveInteger = "PositiveInteger",
 	Fraction = "Fraction",
 	TimeOfDay = "TimeOfDay",
