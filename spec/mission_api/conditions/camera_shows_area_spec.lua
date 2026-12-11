@@ -5,7 +5,7 @@ local ConditionContextBuilder = VFS.Include("spec/builders/condition_context_bui
 -- The trigger file reads GG['MissionAPI'].Modules.ParameterTypes at load time.
 MissionApiBuilder.new():Install()
 
--- The area's view as the camera areas module keeps it for the one trigger here.
+-- The area's view as the camera areas module keeps it for the one condition here.
 local view ---@type { since: integer? }
 local firedFor ---@type integer?
 GG["MissionAPI"].Modules.CameraAreas = {
