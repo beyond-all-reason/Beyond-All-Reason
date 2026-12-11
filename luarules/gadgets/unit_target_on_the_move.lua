@@ -221,6 +221,7 @@ if gadgetHandler:IsSyncedCode() then
 		if list.refCount == 0 then
 			removeListFromValidationQueue(list)
 			targetListStore:removeSharedTargetList(list)
+			pendingTargetListUpdates[list.id] = nil -- earlier GC of lists
 			if sentSharedTargetLists[list.id] ~= nil then
 				sentSharedTargetLists[list.id] = nil
 				pendingTargetListReleases[list.id] = true
