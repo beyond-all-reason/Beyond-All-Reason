@@ -33,17 +33,20 @@ end
 local function commandIDs()
 	return {
 		INSERT = 1,
+		REMOVE = 2,
 		WAIT = 5,
 		TIMEWAIT = 6,
 		DEATHWAIT = 7,
 		SQUADWAIT = 8,
 		GATHERWAIT = 9,
 		MOVE = 10,
+		FIGHT = 16,
 		ATTACK = 20,
 		GUARD = 25,
 		REPAIR = 40,
 		LOAD_UNITS = 75,
 		RECLAIM = 90,
+		MANUALFIRE = 105,
 		RESURRECT = 125,
 		CAPTURE = 130,
 		--

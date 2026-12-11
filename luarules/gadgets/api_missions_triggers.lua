@@ -570,7 +570,7 @@ local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attacker
 	statistics.Increment(conditionTypes.TotalUnitsLost, unitTeam, unitDefName, unitNames)
 
 	-- The attacker's team kills an enemy unit:
-	if attackerTeam and not Spring.AreTeamsAllied(attackerTeam, unitTeam) then
+	if attackerTeam and Spring.GetTeamAllyTeamID(attackerTeam) ~= Spring.GetTeamAllyTeamID(unitTeam) then
 		statistics.Increment(conditionTypes.TotalUnitsKilled, attackerTeam, unitDefName, unitNames)
 	end
 

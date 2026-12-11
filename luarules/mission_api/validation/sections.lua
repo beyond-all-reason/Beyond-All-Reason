@@ -732,6 +732,29 @@ local function validateChangeTeamAction(context, actionReport, actionID, action)
 	end
 end
 
+local function validateCeasefireAction(context, actionReport, actionID, action)
+	local parameters = action.parameters
+	local isCeasefire = action.type == context.ActionTypes.StartCeasefire
+		or action.type == context.ActionTypes.EndCeasefire
+	if not isCeasefire or type(parameters) ~= "table" then
+		return
+	end
+
+	local otherAllianceNames = {}
+	for _, otherAllianceName in ipairs(context.PossibleValues(parameters.otherAllianceName)) do
+		otherAllianceNames[otherAllianceName] = true
+	end
+	for _, allianceName in ipairs(context.PossibleValues(parameters.allianceName)) do
+		if otherAllianceNames[allianceName] then
+			actionReport.Error(
+				actionID,
+				"Alliance '" .. tostring(allianceName) .. "' is on both sides of the ceasefire",
+				"Parameter: otherAllianceName"
+			)
+		end
+	end
+end
+
 -- direction turns a marching group only, elsewhere it is ignored
 local function validateIssueOrdersAction(context, actionReport, actionID, action)
 	local parameters = action.parameters
@@ -861,6 +884,7 @@ local function validateActionsSection(context, report, parameterValidators, vali
 			validateSchema(actionReport, actionID, "Action", context.ActionParameters, action.type, action.parameters)
 			validateAttributeAction(actionReport, actionID, action)
 			validateChangeTeamAction(context, actionReport, actionID, action)
+			validateCeasefireAction(context, actionReport, actionID, action)
 			validateIssueOrdersAction(context, actionReport, actionID, action)
 			validateAddBuildOptionAction(context, actionReport, actionID, action)
 			validateFollowCameraEnding(context, actionReport, actionID, action)
