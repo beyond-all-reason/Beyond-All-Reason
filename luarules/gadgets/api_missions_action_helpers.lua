@@ -3,10 +3,10 @@ local gadget = gadget ---@type Gadget
 function gadget:GetInfo()
 	return {
 		name = "Mission API Actions Helper",
-		desc = "Execute certain Mission API actions which cannot be completely done within the actions currently.",
+		desc = "Executes Mission API actions which cannot be completely done within the actions currently.",
 		date = "2026",
 		layer = 1, -- after api_missions.lua sets inMission
-		enabled = true,
+		enabled = true, -- auto disables
 	}
 end
 
@@ -46,56 +46,105 @@ if not gadgetHandler:IsSyncedCode() then
 	return -- end unsynced
 end
 
+local spGetTeamInfo = Spring.GetTeamInfo
+local spGetTeamResources = Spring.GetTeamResources
 local spAddTeamResource = Spring.AddTeamResource
 local spUseTeamResource = Spring.UseTeamResource
 
 GG.MissionAPIActionHelper = {}
 
-local framesHalfSecond = math.round(0.5 * Game.gameSpeed, 0)
+local incomeUpdateFrames = math.round(0.5 * Game.gameSpeed, 0)
+local teamIncomeInterval = Game.gameSpeed
 
-local resourcing = {
-	active = false,
-	metalPerSecond = {},
-	energyPerSecond = {},
+local resourceIncome = {
+	active = false --[[@as boolean]],
+	minimum = { metal = {}, energy = {} },
+	rate = { metal = {}, energy = {} },
 }
 
-GG.MissionAPIActionHelper.addMetalPerSecond = function(teamID, metalPerSecond)
-	if not resourcing.metalPerSecond[teamID] then
-		resourcing.metalPerSecond[teamID] = 0
+local function setMinimumIncome(teamID, resource, amount)
+	local data = resourceIncome.minimum[resource][teamID]
+	if data ~= nil then
+		data.minimum = amount
+	else
+		resourceIncome.minimum[resource][teamID] = {
+			minimum = amount,
+			owed = 0,
+			paid = 0,
+			paidLastInterval = 0,
+		}
 	end
-	resourcing.metalPerSecond[teamID] = resourcing.metalPerSecond[teamID] + metalPerSecond
-
-	resourcing.active = true
+	resourceIncome.active = true
 end
 
-GG.MissionAPIActionHelper.addEnergyPerSecond = function(teamID, energyPerSecond)
-	if not resourcing.energyPerSecond[teamID] then
-		resourcing.energyPerSecond[teamID] = 0
-	end
-	resourcing.energyPerSecond[teamID] = resourcing.energyPerSecond[teamID] + energyPerSecond
+GG.MissionAPIActionHelper.setMinimumMetalIncome = function(teamID, metal)
+	setMinimumIncome(teamID, "metal", metal)
+end
 
-	resourcing.active = true
+GG.MissionAPIActionHelper.setMinimumEnergyIncome = function(teamID, energy)
+	setMinimumIncome(teamID, "energy", energy)
+end
+
+local function addIncomePerSecond(teamID, resource, amount)
+	local rate = resourceIncome.rate
+	rate[resource][teamID] = (rate[resource][teamID] or 0.0) + amount
+	resourceIncome.active = true
+end
+
+GG.MissionAPIActionHelper.addMetalPerSecond = function(teamID, metal)
+	addIncomePerSecond(teamID, "metal", metal)
+end
+
+GG.MissionAPIActionHelper.addEnergyPerSecond = function(teamID, energy)
+	addIncomePerSecond(teamID, "energy", energy)
+end
+
+local function getMinimumIncome(resource, teamID, teamMinimum)
+	local _, _, isDead, _, _, _, incomeMultiplier = spGetTeamInfo(teamID, false)
+	---@cast isDead boolean -- FIXME
+	if isDead or incomeMultiplier <= 0 then
+		return 0.0
+	end
+	local reportedIncome = select(4, spGetTeamResources(teamID, resource)) ---@as number
+	-- The reported income is the last window's total which includes any minimum amounts received:
+	local incomeWithoutPayments = reportedIncome / incomeMultiplier - teamMinimum.paidLastInterval
+	return math.max(0.0, teamMinimum.minimum - incomeWithoutPayments)
+end
+
+local function addMinimumIncome(resource, frame)
+	local closedInterval = frame % teamIncomeInterval == 0 and frame >= 2 * teamIncomeInterval
+	for teamID, teamMinimum in pairs(resourceIncome.minimum[resource]) do
+		if closedInterval then
+			teamMinimum.owed = getMinimumIncome(resource, teamID, teamMinimum)
+		end
+		if teamMinimum.owed > 0 then
+			local payment = teamMinimum.owed * 0.5
+			spAddTeamResource(teamID, resource, payment)
+			teamMinimum.paid = teamMinimum.paid + payment
+		end
+		if closedInterval then
+			teamMinimum.paidLastInterval = teamMinimum.paid
+			teamMinimum.paid = 0
+		end
+	end
+end
+
+local function addIncomeRate(resource)
+	for teamID, amount in pairs(resourceIncome.rate[resource]) do
+		if amount > 0 then
+			spAddTeamResource(teamID, resource, amount * 0.5)
+		elseif amount < 0 then
+			spUseTeamResource(teamID, resource, -amount * 0.5)
+		end
+	end
 end
 
 function gadget:GameFrame(frame)
-	---------------
-	-- Resourcing
-	---------------
-	if resourcing.active and frame % framesHalfSecond == 0 then
-		for teamID, amount in pairs(resourcing.metalPerSecond) do
-			if amount > 0 then
-				spAddTeamResource(teamID, "metal", amount * 0.5)
-			elseif amount < 0 then
-				spUseTeamResource(teamID, "metal", -amount * 0.5)
-			end
-		end
-		for teamID, amount in pairs(resourcing.energyPerSecond) do
-			if amount > 0 then
-				spAddTeamResource(teamID, "energy", amount * 0.5)
-			elseif amount < 0 then
-				spUseTeamResource(teamID, "energy", -amount * 0.5)
-			end
-		end
+	if resourceIncome.active and frame % incomeUpdateFrames == 0 then
+		addIncomeRate("metal")
+		addIncomeRate("energy")
+		addMinimumIncome("metal", frame)
+		addMinimumIncome("energy", frame)
 	end
 end
 
