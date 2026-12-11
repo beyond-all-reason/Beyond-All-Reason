@@ -54,7 +54,7 @@ local spUseTeamResource = Spring.UseTeamResource
 GG.MissionAPIActionHelper = {}
 
 local incomeUpdateFrames = math.round(0.5 * Game.gameSpeed, 0)
-local teamIncomeInterval = Game.gameSpeed
+local incomeReportFrames = Game.gameSpeed
 
 local resourceIncome = {
 	active = false --[[@as boolean]],
@@ -112,7 +112,7 @@ local function getMinimumIncome(resource, teamID, teamMinimum)
 end
 
 local function addMinimumIncome(resource, frame)
-	local closedInterval = frame % teamIncomeInterval == 0 and frame >= 2 * teamIncomeInterval
+	local closedInterval = frame % incomeReportFrames == 0 and frame >= 2 * incomeReportFrames
 	for teamID, teamMinimum in pairs(resourceIncome.minimum[resource]) do
 		if closedInterval then
 			teamMinimum.owed = getMinimumIncome(resource, teamID, teamMinimum)
