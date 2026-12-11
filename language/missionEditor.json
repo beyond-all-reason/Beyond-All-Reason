@@ -2225,6 +2225,20 @@
 			}
 		},
 		"conditions": {
+			"BasePlanFinished": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"basePlanName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"ConstructionCanceled": {
 				"name": "",
 				"description": "",
