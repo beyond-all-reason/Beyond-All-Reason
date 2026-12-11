@@ -8,6 +8,7 @@ local PARAMETER_TYPES_PATH = "luarules/mission_api/parameter_types.lua"
 local TRACKING_PATH = "luarules/mission_api/tracking.lua"
 local UNIT_QUERY_PATH = "luarules/mission_api/unit_query.lua"
 local AREAS_PATH = "luarules/mission_api/areas.lua"
+local CAMERA_AREAS_PATH = "luarules/mission_api/camera_areas.lua"
 local DIFFICULTIES_PATH = "luarules/mission_api/difficulties.json"
 
 local LOWEST_DIFFICULTY = table.reduce(Json.decode(VFS.LoadFile(DIFFICULTIES_PATH)), function(lowest, difficulty)
@@ -26,6 +27,8 @@ end, math.huge)
 ---@field trackedFeatureIDs table<string, table<number, boolean>>
 ---@field trackedFeatureNames table<number, table<string, boolean>>
 ---@field markerNames table
+---@field revealNames table<string, integer>
+---@field DummyTeams table<integer, integer>
 ---@field lineNames table<string, table[]>
 ---@field areaNames table<string, table>
 ---@field areaReshapes table<string, table>
@@ -51,6 +54,7 @@ end, math.huge)
 --- Recorded calls, keyed by the module stub that produced them.
 ---@class MissionApiMockCalls
 ---@field spawnUnitLoadout table
+---@field spawnUnitGroup table
 ---@field spawnFeatureLoadout table
 ---@field giveOrders table
 ---@field playSound table
@@ -112,6 +116,7 @@ function MB.new()
 	return setmetatable({
 		difficulty = LOWEST_DIFFICULTY,
 		teams = {}, -- team ID to name, and name to team ID
+		dummyTeams = {}, -- allyteam ID to team ID
 		trackedUnits = {}, -- array of { name, id }
 		trackedFeatures = {}, -- array of { name, id }
 		markerNames = {},
@@ -148,6 +153,14 @@ end
 function MB:WithTeam(name, teamID)
 	self.teams[name] = teamID
 	self.teams[teamID] = name
+	return self
+end
+
+---@param allyTeamID number
+---@param teamID number
+---@return MissionApiBuilder
+function MB:WithDummyTeam(allyTeamID, teamID)
+	self.dummyTeams[allyTeamID] = teamID
 	return self
 end
 
@@ -348,6 +361,7 @@ function MB:Build(installed)
 	end
 
 	local spawnUnitCalls = {}
+	local spawnUnitGroupCalls = {}
 	local spawnFeatureCalls = {}
 	local giveOrdersCalls = {}
 	local playSoundCalls = {}
@@ -372,6 +386,22 @@ function MB:Build(installed)
 	local loadout = {
 		SpawnUnitLoadout = function(unitLoadout)
 			spawnUnitCalls[#spawnUnitCalls + 1] = { loadout = unitLoadout }
+		end,
+		SpawnUnitGroup = function(unitDefCounts, position, teamID, orientation, unitName)
+			spawnUnitGroupCalls[#spawnUnitGroupCalls + 1] = {
+				unitDefCounts = unitDefCounts,
+				position = position,
+				teamID = teamID,
+				orientation = orientation,
+				unitName = unitName,
+			}
+			local unitIDs = {}
+			for _, count in pairs(unitDefCounts) do
+				for _ = 1, count do
+					unitIDs[#unitIDs + 1] = #unitIDs + 1
+				end
+			end
+			return unitIDs
 		end,
 		SpawnFeatureLoadout = function(featureLoadout)
 			spawnFeatureCalls[#spawnFeatureCalls + 1] = { loadout = featureLoadout }
@@ -489,11 +519,13 @@ function MB:Build(installed)
 	local mock = {
 		Difficulty = self.difficulty,
 		Teams = self.teams,
+		DummyTeams = self.dummyTeams,
 		trackedUnitIDs = trackedUnitIDs,
 		trackedUnitNames = trackedUnitNames,
 		trackedFeatureIDs = trackedFeatureIDs,
 		trackedFeatureNames = trackedFeatureNames,
 		markerNames = self.markerNames,
+		revealNames = {},
 		lineNames = self.lineNames,
 		areaNames = {},
 		areaReshapes = {},
@@ -523,6 +555,7 @@ function MB:Build(installed)
 		--- `calls.playSound` records `Modules.Sounds.PlaySound`.
 		calls = {
 			spawnUnitLoadout = spawnUnitCalls,
+			spawnUnitGroup = spawnUnitGroupCalls,
 			spawnFeatureLoadout = spawnFeatureCalls,
 			giveOrders = giveOrdersCalls,
 			playSound = playSoundCalls,
@@ -547,6 +580,7 @@ function MB:Build(installed)
 		clearCalls = function()
 			local tracked = {
 				spawnUnitCalls,
+				spawnUnitGroupCalls,
 				spawnFeatureCalls,
 				playSoundCalls,
 				enqueueSoundCalls,
@@ -587,12 +621,14 @@ local installedTable = nil
 ---The real modules, included once per env and kept, as the gadget includes them once.
 local unitQueryModules = {}
 local areasModules = {}
+local cameraAreasModules = {}
 
 ---Build the mock and install it as GG['MissionAPI'].
 ---@param env table? A SpecEnv to load the real modules into, so they read its globals.
 ---@return MissionApiMock
 function MB:Install(env)
 	_G.GG = _G.GG or {}
+	_G.GG.Sight = _G.GG.Sight or { UnitDefID = require("mission_api.spec_helper").SIGHT_UNIT_DEF_ID }
 
 	local target = installedTable
 	if type(target) ~= "table" then
@@ -621,6 +657,11 @@ function MB:Install(env)
 		local scope = env or _G
 		areasModules[scope] = areasModules[scope] or scope.VFS.Include(AREAS_PATH)
 		target.Modules.Areas = areasModules[scope]
+	end
+	if not self.moduleOverrides.CameraAreas then
+		local scope = env or _G
+		cameraAreasModules[scope] = cameraAreasModules[scope] or scope.VFS.Include(CAMERA_AREAS_PATH)
+		target.Modules.CameraAreas = cameraAreasModules[scope]
 	end
 
 	return target

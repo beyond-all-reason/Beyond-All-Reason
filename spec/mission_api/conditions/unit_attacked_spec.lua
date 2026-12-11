@@ -21,12 +21,12 @@ local onUnitDamaged = unitAttacked.callins.UnitDamaged
 
 describe("mission_api.conditions.unit_attacked", function()
 	before_each(function()
-		-- Teams 0 and 1 are enemies; team 2 is allied with team 0.
+		-- Teams 0 and 2 are in alliance 0; team 1 is in alliance 1.
+		env.Spring.GetTeamAllyTeamID = function(teamID)
+			return teamID == 1 and 1 or 0
+		end
 		env.Spring.AreTeamsAllied = function(team1ID, team2ID)
-			if team1ID == team2ID then
-				return true
-			end
-			return (team1ID == 0 and team2ID == 2) or (team1ID == 2 and team2ID == 0)
+			return env.Spring.GetTeamAllyTeamID(team1ID) == env.Spring.GetTeamAllyTeamID(team2ID)
 		end
 	end)
 
@@ -188,6 +188,21 @@ describe("mission_api.conditions.unit_attacked", function()
 			attackerTeam = 2,
 		})
 		assert.are.equal(0, fired())
+	end)
+
+	it("fires for damage from another alliance under a ceasefire", function()
+		env.Spring.AreTeamsAllied = function()
+			return true
+		end
+		local context, fired = newContext()
+		damaged(condition({ includeUnit = { unitDefName = { [1] = true } } }), context, {
+			unitDefID = 1,
+			unitTeam = 0,
+			damage = 50,
+			weaponDefID = WEAPON,
+			attackerTeam = 1,
+		})
+		assert.are.equal(1, fired())
 	end)
 
 	it("fires for a dead attacker's projectile once its team is recovered", function()

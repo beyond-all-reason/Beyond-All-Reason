@@ -114,6 +114,13 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
+	local function setSquadRegatherDelay(squadID, seconds, variance, teamID)
+		local message = newMessage()
+			:cmdValue(topics.SQUAD_REQUEST_ID, squadID)
+			:cmdDictArray(topics.SQUAD_REQUEST_PARAMS, squadParams.REPEAT_DELAY, { seconds, variance })
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
 	local function setSquadRetreat(squadID, retreat, isAssembled, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_REQUEST_ID, squadID)
@@ -128,6 +135,24 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
+	local function setSquadGatherPoint(squadID, x, z, gatherRange, isAssembled, teamID)
+		local message = newMessage():cmdValue(topics.SQUAD_REQUEST_ID, squadID)
+
+		if x and z then
+			message:cmdDictArray(topics.SQUAD_REQUEST_PARAMS, squadParams.POSITION, { x, z })
+		end
+
+		if gatherRange then
+			message:cmdDictArray(topics.SQUAD_REQUEST_PARAMS, squadParams.GATHER_RANGE, { gatherRange })
+		end
+
+		if x and z and not isAssembled then
+			message:cmdValue(topics.SQUAD_ID, squadID):cmdDictArray(topics.SQUAD_PARAMS, squadParams.POSITION, { x, z })
+		end
+
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
 	local function setSquadTarget(squadID, unitID, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_ID, squadID)
@@ -137,6 +162,20 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function setSquadEscort(squadID, unitID, teamID)
 		local message = newMessage():cmdValue(topics.SQUAD_ID, squadID):cmdValue(topics.SQUAD_ESCORT, unitID)
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
+	local function setSquadGroupRange(squadID, range, teamID)
+		local message = newMessage()
+			:cmdValue(topics.SQUAD_ID, squadID)
+			:cmdDictArray(topics.SQUAD_PARAMS, squadParams.GROUP_RANGE, { range })
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
+	local function setSquadSameSpeed(squadID, isSameSpeed, teamID)
+		local message = newMessage()
+			:cmdValue(topics.SQUAD_ID, squadID)
+			:cmdDictArray(topics.SQUAD_PARAMS, squadParams.SAME_SPEED, { isSameSpeed and 1 or 0 })
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
@@ -206,9 +245,13 @@ if gadgetHandler:IsSyncedCode() then
 		CancelSquad = cancelSquad,
 		DisbandSquad = disbandSquad,
 		SetSquadRegather = setSquadRegather,
+		SetSquadRegatherDelay = setSquadRegatherDelay,
 		SetSquadRetreat = setSquadRetreat,
+		SetSquadGatherPoint = setSquadGatherPoint,
 		SetSquadTarget = setSquadTarget,
 		SetSquadEscort = setSquadEscort,
+		SetSquadGroupRange = setSquadGroupRange,
+		SetSquadSameSpeed = setSquadSameSpeed,
 		DefineAiRegion = defineAiRegion,
 		ClearAiRegion = clearAiRegion,
 		DefineBuildArea = defineBuildArea,

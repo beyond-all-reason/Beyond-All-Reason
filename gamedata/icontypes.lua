@@ -3865,25 +3865,52 @@ local icontypes = {
 	default = {
 		size = 1,
 		radiusadjust = 1,
-		drawOrder = 1, -- unidentified radar contacts are usually mobiles; keep them above structures
+		drawOrder = 10, -- ORDER_GROUND: unidentified radar contacts are usually mobiles; keep them above structures
 	},
 }
 
--- Assign each icontype a drawOrder for the engine's icon sorting (UnitIconsSorted
--- config): structures (0) draw below ground units (1), air units (2) and commanders (3).
+-- Assign each icontype a drawOrder for the engine's icon sorting: higher draws on top, equal
+-- orders sort by view depth. Structures stay below ground units, those below aircraft, commanders
+-- on top. Structures order by what reading a base needs first, mobiles by icon size so a big
+-- unit stays readable inside a swarm.
 -- Icontypes are named after their unit def. The engine's parser has no UnitDefs and classifies by
 -- parsing the raw unit files; widgets read the loaded defs instead (the file scan costs ~160 ms
 -- per include).
-local ORDER_STRUCTURE, ORDER_GROUND, ORDER_AIR, ORDER_COMMANDER = 0, 1, 2, 3
+local ORDER_CLUTTER, ORDER_BASE, ORDER_DEFENCE, ORDER_STRATEGIC = 0, 1, 2, 3 -- structures
+local ORDER_GROUND, ORDER_AIR, ORDER_COMMANDER = 10, 20, 30 -- ground and air add a size tier (0..3)
+local CLUTTER_SIZE = 0.6 -- structures with a smaller icon: walls, mines
+local TIER_SIZES = { 1.3, 1.8, 2.9 } -- icon size where a mobile becomes medium, heavy, super
+
+local structureGroupOrder = {
+	weapon = ORDER_DEFENCE,
+	aa = ORDER_DEFENCE,
+	sub = ORDER_DEFENCE,
+	emp = ORDER_DEFENCE,
+	weaponaa = ORDER_DEFENCE,
+	weaponsub = ORDER_DEFENCE,
+	nuke = ORDER_STRATEGIC,
+	antinuke = ORDER_STRATEGIC,
+}
 
 local function isTrue(v)
 	return v == true or v == 1 or v == "true" or v == "1"
 end
 
-local function unitDrawOrder(canFly, customParams, speed)
+local function sizeTier(iconSize)
+	local tier = 0
+	for i = 1, #TIER_SIZES do
+		if iconSize >= TIER_SIZES[i] then
+			tier = i
+		end
+	end
+	return tier
+end
+
+local function unitDrawOrder(canFly, customParams, speed, iconSize)
 	local cp = customParams or {}
+	iconSize = iconSize or 1
 	if isTrue(canFly) then
-		return ORDER_AIR
+		return ORDER_AIR + sizeTier(iconSize)
 	elseif
 		isTrue(cp.iscommander)
 		or isTrue(cp.isdecoycommander)
@@ -3892,29 +3919,76 @@ local function unitDrawOrder(canFly, customParams, speed)
 	then
 		return ORDER_COMMANDER
 	elseif (tonumber(speed) or 0) == 0 then
-		return ORDER_STRUCTURE
+		if iconSize < CLUTTER_SIZE then
+			return ORDER_CLUTTER
+		end
+		return structureGroupOrder[cp.unitgroup] or ORDER_BASE
 	end
-	return ORDER_GROUND
+	return ORDER_GROUND + sizeTier(iconSize)
+end
+
+local decoys = {} -- [unit name] = the unit it poses as
+
+local function assignDrawOrder(unitName, canFly, customParams, speed)
+	local icontype = icontypes[unitName]
+	if icontype and icontype.drawOrder == nil then
+		icontype.drawOrder = unitDrawOrder(canFly, customParams, speed, icontype.size)
+		if customParams and customParams.decoyfor then
+			decoys[unitName] = customParams.decoyfor
+		end
+	end
 end
 
 if UnitDefNames then
 	for unitName, def in pairs(UnitDefNames) do
-		local icontype = icontypes[unitName]
-		if icontype and icontype.drawOrder == nil then
-			icontype.drawOrder = unitDrawOrder(def.canFly, def.customParams, def.speed)
-		end
+		assignDrawOrder(unitName, def.canFly, def.customParams, def.speed)
 	end
 else
+	-- Unit files read mod options and game helpers while loading, which this parser lacks. Only
+	-- canfly, speed and customparams are read here, so a stand-in that answers anything will do.
+	local any = {}
+	local function one()
+		return 1
+	end
+	setmetatable(any, {
+		__index = function()
+			return any
+		end,
+		__call = function()
+			return any
+		end,
+		__add = one,
+		__sub = one,
+		__mul = one,
+		__div = one,
+		__concat = function()
+			return ""
+		end,
+	})
+	local scanSpring = setmetatable({}, {
+		__index = function(_, key)
+			return Spring[key] or any
+		end,
+	})
+	local scanEnv = setmetatable({ Spring = scanSpring, BAR = any }, { __index = _G })
+
 	for _, file in ipairs(VFS.DirList("units/", "*.lua", nil, true)) do
-		local success, defs = pcall(VFS.Include, file)
+		local success, defs = pcall(VFS.Include, file, scanEnv)
 		if success and type(defs) == "table" then
 			for unitName, def in pairs(defs) do
-				local icontype = icontypes[unitName]
-				if icontype and type(def) == "table" and icontype.drawOrder == nil then
-					icontype.drawOrder = unitDrawOrder(def.canfly, def.customparams, def.speed)
+				if type(def) == "table" then
+					assignDrawOrder(unitName, def.canfly, def.customparams, def.speed)
 				end
 			end
 		end
+	end
+end
+
+-- a decoy sorts like the unit it poses as, or the stacking gives it away
+for unitName, target in pairs(decoys) do
+	local targetIcon = icontypes[target]
+	if targetIcon and targetIcon.drawOrder then
+		icontypes[unitName].drawOrder = targetIcon.drawOrder
 	end
 end
 

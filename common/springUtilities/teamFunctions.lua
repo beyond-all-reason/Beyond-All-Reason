@@ -270,4 +270,10 @@ return {
 				<= Spring.GetTeamMaxUnits(teamID)
 			)
 	end,
+	---@param teamID TeamID
+	---@return boolean
+	IsSkirmishAITeam = function(teamID)
+		local _, _, _, isAiTeam = Spring.GetTeamInfo(teamID, false)
+		return isAiTeam == true
+	end,
 }

@@ -717,6 +717,52 @@ describe("mission_api.validation.sections", function()
 		end)
 	end)
 
+	describe("ceasefire actions", function()
+		before_each(function()
+			V.missionAPI().Alliances = { players = 0, [0] = "players", raptors = 1, [1] = "raptors" }
+		end)
+
+		it("passes two different alliances", function()
+			V.assertNoMessageContaining(
+				V.validate(V.mission():WithAction("truce", {
+					type = V.actionTypes.StartCeasefire,
+					parameters = { allianceName = "players", otherAllianceName = "raptors" },
+				})),
+				"both sides of the ceasefire"
+			)
+		end)
+
+		it("rejects the same alliance on both sides", function()
+			local result = V.validate(V.mission()
+				:WithAction("truce", {
+					type = V.actionTypes.StartCeasefire,
+					parameters = { allianceName = "raptors", otherAllianceName = "raptors" },
+				})
+				:WithAction("betrayal", {
+					type = V.actionTypes.EndCeasefire,
+					parameters = { allianceName = "players", otherAllianceName = "players", mutual = false },
+				}))
+
+			assert.are.same({
+				"Alliance 'players' is on both sides of the ceasefire. Action: betrayal, Parameter: otherAllianceName",
+				"Alliance 'raptors' is on both sides of the ceasefire. Action: truce, Parameter: otherAllianceName",
+			}, result.errors)
+		end)
+
+		it("rejects an alliance that can be on both sides at some difficulty", function()
+			V.assertMessage(
+				V.validate(V.mission():WithAction("truce", {
+					type = V.actionTypes.StartCeasefire,
+					parameters = {
+						allianceName = "players",
+						otherAllianceName = { difficulties = { Easy = "raptors", Hard = "players" } },
+					},
+				})),
+				"Alliance 'players' is on both sides of the ceasefire. Action: truce, Parameter: otherAllianceName"
+			)
+		end)
+	end)
+
 	describe("build option actions with a team", function()
 		local function validateBuildOption(actionType, parameters)
 			parameters.builtDefName = "armsolar"
@@ -1455,6 +1501,36 @@ describe("mission_api.validation.sections", function()
 			V.assertMessage(
 				V.validate(V.mission():WithObjective("o", { textKey = "ok", type = { variable = "waveSize" } })),
 				"Objective condition type does not support difficulties or variables. Objective: o"
+			)
+		end)
+	end)
+
+	describe("RevealLocation actions", function()
+		local seeBase = {
+			type = V.actionTypes.RevealLocation,
+			parameters = {
+				revealName = "base",
+				position = { x = 0, z = 0 },
+				radius = 300,
+				allianceName = "players",
+			},
+		}
+
+		it("passes when the alliance has a dummy team", function()
+			V.missionAPI().DummyTeams = { [0] = 3 }
+
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertNoMessageContaining(result, "dummy team")
+		end)
+
+		it("rejects an alliance without a dummy team", function()
+			local result = V.validate(V.mission():WithAction("seeBase", seeBase))
+
+			V.assertMessage(
+				result,
+				"RevealLocation needs a dummy team in alliance players, the start script gives it none. "
+					.. "Action: seeBase, Parameter: allianceName"
 			)
 		end)
 	end)

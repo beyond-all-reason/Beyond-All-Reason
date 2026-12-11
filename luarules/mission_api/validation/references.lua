@@ -536,7 +536,7 @@ local function validateNameReferences(context, report, nameKind)
 end
 
 --------------------------------------------------------------------------------
--- Countdown ID and squad, region and base plan name references
+-- Countdown ID and squad, region, base plan and reveal name references
 --------------------------------------------------------------------------------
 
 --- For a name that some actions create and others refer to. A created name need not be referred
@@ -840,7 +840,11 @@ local function validate(context, report)
 		loadoutLabel = "UnitLoadout",
 		loadoutParameter = "unitLoadout",
 		loadoutActionType = actionTypes.SpawnUnits,
-		creatingActionTypes = { [actionTypes.SpawnUnits] = true, [actionTypes.NameUnits] = true },
+		creatingActionTypes = {
+			[actionTypes.SpawnUnits] = true,
+			[actionTypes.NameUnits] = true,
+			[actionTypes.SpawnSquad] = true,
+		},
 	})
 
 	validateNameReferences(context, report, {
@@ -866,6 +870,7 @@ local function validate(context, report)
 	validateCreatedNameReferences(context, report, "Squad name", "squadName", Types.SquadName, {
 		[actionTypes.DefineSquad] = true,
 		[actionTypes.AssembleSquad] = true,
+		[actionTypes.SpawnSquad] = true,
 	})
 	validateCreatedNameReferences(
 		context,
@@ -882,6 +887,14 @@ local function validate(context, report)
 		"basePlanName",
 		Types.BasePlanName,
 		{ [actionTypes.AddToBasePlan] = true }
+	)
+	validateCreatedNameReferences(
+		context,
+		report,
+		"Reveal name",
+		"revealName",
+		Types.RevealName,
+		{ [actionTypes.RevealLocation] = true }
 	)
 	validateCutsceneIDReferences(context, report)
 	validateVariableReferences(context, report)
