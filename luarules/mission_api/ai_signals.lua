@@ -22,7 +22,7 @@ local function readSquadFinished(teamID, squadID)
 end
 
 local function readSquadDisbanded(teamID, squadID, gathersAgain)
-	local squadName = GG["MissionAPI"].Modules.Squads.End(teamID, squadID, gathersAgain == 1)
+	local squadName = GG["MissionAPI"].Modules.Squads.End(teamID, squadID, gathersAgain and gathersAgain == 1)
 	if squadName then
 		return "SquadDisbanded", squadName, teamID
 	end
