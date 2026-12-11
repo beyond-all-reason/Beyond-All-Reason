@@ -224,6 +224,11 @@ local function buildingUnloadDefID(passengerID)
 	return passengerDefID and isImmobileDef[passengerDefID] and passengerDefID or nil
 end
 
+-- returns the search radius in which a transporter will attempt to unload if the initial goal is blocked
+-- Clamped to MAX_UNLOAD_SEARCH_RADIUS
+-- The radius cannot exceed the unit's LOS (minus the max structure footprint) to avoid looping between attempts outside of LOS
+---@param unitID UnitID
+---@return number|nil searchRadius
 local function GetUnloadSearchRadius(unitID)
 	local losRadius = spGetUnitSensorRadius(unitID, "los")
 	if not losRadius then
@@ -236,6 +241,18 @@ local function GetUnloadSearchRadius(unitID)
 	return radius
 end
 
+-- returns the position where the transporter can unload the unit, or nil if no valid position is found
+-- Uses a LOS-safe version of ClosestBuildPos to find a valid unload position as to avoid los hacks
+---@param unitID UnitID
+---@param unitTeam number
+---@param padType UnitDefID
+---@param x number
+---@param y number
+---@param z number
+---@param facing number
+---@return number|nil newX
+---@return number|nil newY
+---@return number|nil newZ
 local function FindUnloadCommandPosition(unitID, unitTeam, padType, x, y, z, facing)
 	local radius = GetUnloadSearchRadius(unitID)
 	if not radius or not padType then
@@ -251,6 +268,14 @@ local function FindUnloadCommandPosition(unitID, unitTeam, padType, x, y, z, fac
 	return newX, newY, newZ
 end
 
+-- Reapplies (changes) an existing unload command with new coordinates; keeps original coordinates intact as the last 3 cmdParams
+-- such that the unit does not stray away from its intended unload location indefinetly
+---@param unitID UnitID
+---@param tag integer
+---@param x number
+---@param y number
+---@param z number
+---@return boolean success
 local function ApplyUnloadChange(unitID, tag, x, y, z)
 	local queue = spGetUnitCommands(unitID, -1)
 	local index
@@ -529,6 +554,18 @@ local function registerUnit(unitID, unitDefID)
 	end
 end
 
+-- Finds a valid unload position for a transport pad, wihtout consideration for LOS (LOS hack method)
+-- This ensures a unit is never unloaded on a cloaked structure or an invalid build position
+-- returns nil if no valid position is found
+---@param unitTeam number
+---@param padType UnitDefID
+---@param x number
+---@param y number
+---@param z number
+---@param facing number
+---@return number? newX
+---@return number? newY
+---@return number? newZ
 local function FindFinalUnloadPosition(unitTeam, padType, x, y, z, facing)
 	local radius = Game.buildSquareSize * 4
 	local newX, newY, newZ = spClosestBuildPos(unitTeam, padType, x, y, z, radius, 0, facing)
