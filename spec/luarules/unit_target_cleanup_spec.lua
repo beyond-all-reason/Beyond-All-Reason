@@ -239,6 +239,60 @@ describe("Set Target invalid-target cleanup", function()
 		assert.are.equal(140, #g.env.GG.GetUnitTargetList(2))
 	end)
 
+	it("inherits the current builder list and detaches only on the next edit", function()
+		local g = loadTargetGadget({ [2] = 1, [3] = 1 })
+		local gg = g.env.GG
+		g.set(10)
+		g.set(20, true)
+		g.env.gadget:UnitCreated(2, 1, 1, 1)
+		g.set(30, true)
+		g.env.gadget:UnitCreated(3, 1, 1, 1)
+		assert.equal(2, #gg.GetUnitTargetList(2))
+		assert.equal(30, gg.GetUnitTargetList(3)[3].target)
+		assert.equal(gg.GetUnitTargetListID(1), gg.GetUnitTargetListID(3))
+		assert.is_nil(gg.GetUnitTargetList(1).sharedList)
+	end)
+
+	it("preserves unseen expiry when an area command appends several targets", function()
+		local g = loadTargetGadget(nil, { 30, 40 })
+		g.set(10)
+		g.set(20, true)
+		g.losStates[10] = 0
+		g.canTarget(function(targetID)
+			return targetID ~= 10
+		end)
+		g.update(15)
+		g.set({ 100, 0, 100, 100 }, true)
+		g.update(30)
+		g.update(45)
+		assert.are.equal(4, #g.env.GG.GetUnitTargetList(1))
+		g.update(60)
+		local targets = g.env.GG.GetUnitTargetList(1)
+		assert.are.equal(3, #targets)
+		assert.are.equal(20, targets[1].target)
+	end)
+
+	it("preserves unseen expiry when a single append detaches a shared list", function()
+		local g = loadTargetGadget({ [2] = 1 })
+		for unitID = 1, 2 do
+			g.env.gadget:AllowCommand(unitID, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, { 10, 20 }, { coded = 0 }, 1, 1)
+		end
+		assert.are.equal(g.env.GG.GetUnitTargetListID(1), g.env.GG.GetUnitTargetListID(2))
+		g.losStates[10] = 0
+		g.canTarget(function(targetID)
+			return targetID ~= 10
+		end)
+		g.update(15)
+		g.set(30, true)
+		g.update(30)
+		g.update(45)
+		g.update(60)
+		assert.are.equal(2, #g.env.GG.GetUnitTargetList(1))
+		assert.are.equal(20, g.env.GG.GetUnitTargetList(1)[1].target)
+		assert.are.equal(1, #g.env.GG.GetUnitTargetList(2))
+		assert.are.equal(20, g.env.GG.GetUnitTargetList(2)[1].target)
+	end)
+
 	for _, kind in ipairs({ "dead", "crashing" }) do
 		it("skips a " .. kind .. " active target on the next selection update", function()
 			local g = loadTargetGadget()
@@ -420,6 +474,68 @@ describe("Set Target review regressions", function()
 			assert.equal(521, list[512].target)
 		end
 	end)
+	it("keeps the original expiry of unseen targets behind a prepend", function()
+		local g = loadTargetGadget()
+		order(g, { 10, 20 })
+		g.losStates[20] = 0
+		g.update(15)
+		order(g, { 30 }, { meta = true })
+		g.update(30)
+		g.update(60)
+		local list = g.env.GG.GetUnitTargetList(1)
+		assert.equal(2, #list)
+		assert.equal(30, list[1].target)
+		assert.equal(10, list[2].target)
+	end)
+
+	it("does not reuse a prepend result after its only owner has extended it", function()
+		local g = loadTargetGadget({ [2] = 1 })
+		for unitID = 1, 2 do
+			order(g, { 10, 20 }, nil, unitID)
+		end
+		order(g, { 30 }, { meta = true })
+		g.set(40, true)
+		order(g, { 30 }, { meta = true }, 2)
+		local gg = g.env.GG
+		assert.equal(4, #gg.GetUnitTargetList(1))
+		assert.equal(3, #gg.GetUnitTargetList(2))
+		assert.equal(2, gg.GetUnitTargetIndex(2))
+	end)
+
+	it("retains a ground target when a different owner already has the resulting list", function()
+		local g = loadTargetGadget({ [2] = 1 })
+		local gg = g.env.GG
+		order(g, { 10 })
+		order(g, { 10 }, nil, 2)
+		g.env.gadget:AllowCommand(2, 1, 1, g.env.GameCMD.UNIT_SET_TARGET, { 100, 0, 100 }, { shift = true }, 1, 1)
+		g.update(1)
+		g.set({ 100, 0, 100 })
+		order(g, { 10 }, { meta = true })
+		assert.equal(gg.GetUnitTargetListID(2), gg.GetUnitTargetListID(1))
+		assert.equal(2, gg.GetUnitTargetIndex(1))
+		assert.same({ 100, 0, 100 }, gg.GetUnitTarget(1))
+	end)
+
+	it("shares a prepend without changing the order used by a later replacement", function()
+		local g = loadTargetGadget({ [2] = 1, [3] = 1 })
+		local gg = g.env.GG
+		for unitID = 1, 2 do
+			order(g, { 10, 20, 30 }, nil, unitID)
+		end
+		for unitID = 1, 2 do
+			order(g, { 20, 40 }, { meta = true, ctrl = true }, unitID)
+		end
+		order(g, { 20, 40 }, { ctrl = true }, 3)
+		assert.equal(gg.GetUnitTargetListID(1), gg.GetUnitTargetListID(2))
+		assert.equal(2, #gg.GetUnitTargetList(3))
+		local list = gg.GetUnitTargetList(1)
+		assert.equal(4, #list)
+		assert.is_true(list[1].ignoreStop)
+		assert.equal(10, list[3].target)
+		assert.equal(30, list[4].target)
+		assert.equal(3, gg.GetUnitTargetIndex(1))
+	end)
+
 	it("gives prepended targets priority within the same 512 entry limit", function()
 		local g = loadTargetGadget()
 		order(g, ids(1000, 1511))
@@ -436,6 +552,41 @@ describe("Set Target review regressions", function()
 		g.set({ 100, 0, 100, 100 })
 		assert.equal(512, #g.env.GG.GetUnitTargetList(1))
 	end)
+	it("shares identical lists produced by individual appends", function()
+		local g = loadTargetGadget({ [2] = 1 })
+		order(g, { 10 }, nil, 1)
+		order(g, { 10 }, nil, 2)
+		for unitID = 1, 2 do
+			g.env.gadget:AllowCommand(unitID, 1, 1, g.env.GameCMD.UNIT_SET_TARGET, { 11 }, { shift = true }, 1, 1)
+		end
+		assert.equal(g.env.GG.GetUnitTargetListID(1), g.env.GG.GetUnitTargetListID(2))
+	end)
+	it("does not resend unchanged active indices or rewrite their rules parameter", function()
+		local g = loadTargetGadget()
+		g.set(10)
+		g.update(1)
+		local writes = 0
+		g.env.Spring.SetUnitTarget(1, 99)
+		-- The gadget caches Spring functions, so observe the rules table writes.
+		g.rules.unitTargetID = nil
+		setmetatable(g.rules, {
+			__newindex = function(t, key, value)
+				if key == "unitTargetID" then
+					writes = writes + 1
+				end
+				rawset(t, key, value)
+			end,
+		})
+		local first = #g.events + 1
+		for frame = 2, 20 do
+			g.update(frame)
+		end
+		assert.equal(10, g.target())
+		assert.equal(0, writes)
+		for index = first, #g.events do
+			assert.are_not.equal("targetIndex", g.events[index][1])
+		end
+	end)
 	it("asks every unit which explicit targets its weapons accept", function()
 		-- Units 1 to 3 share a team and a unit type; unit 2 stands in for a submerged one.
 		local g = loadTargetGadget({ [2] = 1, [3] = 1 })
@@ -448,6 +599,8 @@ describe("Set Target review regressions", function()
 		assert.equal(3, #g.env.GG.GetUnitTargetList(1))
 		assert.equal(1, #g.env.GG.GetUnitTargetList(2))
 		assert.equal(30, g.env.GG.GetUnitTargetList(2)[1].target)
+		assert.equal(g.env.GG.GetUnitTargetListID(1), g.env.GG.GetUnitTargetListID(3))
+		assert.is_not.equal(g.env.GG.GetUnitTargetListID(1), g.env.GG.GetUnitTargetListID(2))
 	end)
 
 	it("asks every unit which area targets its weapons accept", function()
@@ -481,5 +634,27 @@ describe("Set Target review regressions", function()
 		end
 		assert.equal(2, #g.env.GG.GetUnitTargetList(1))
 		assert.is_nil(g.env.GG.GetUnitTargetList(2))
+	end)
+
+	it("does not change the list of other owners when one of them appends", function()
+		local g = loadTargetGadget({ [2] = 1 })
+		for unitID = 1, 2 do
+			g.env.gadget:AllowCommand(unitID, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, { 10, 20 }, { coded = 0 }, 1, 1)
+		end
+		g.set(30, true)
+		assert.equal(3, #g.env.GG.GetUnitTargetList(1))
+		assert.equal(2, #g.env.GG.GetUnitTargetList(2))
+		-- A later unit given the original targets in the same frame still gets two of them.
+		g.env.gadget:AllowCommand(2, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, { 10, 20 }, { coded = 0 }, 1, 1)
+		assert.equal(2, #g.env.GG.GetUnitTargetList(2))
+	end)
+
+	it("does not hand out an extended list to later units of the same order", function()
+		local g = loadTargetGadget({ [2] = 1 })
+		g.env.gadget:AllowCommand(1, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, { 10, 20 }, { coded = 0 }, 1, 1)
+		g.set(30, true)
+		g.env.gadget:AllowCommand(2, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, { 10, 20 }, { coded = 0 }, 1, 1)
+		assert.equal(3, #g.env.GG.GetUnitTargetList(1))
+		assert.equal(2, #g.env.GG.GetUnitTargetList(2))
 	end)
 end)

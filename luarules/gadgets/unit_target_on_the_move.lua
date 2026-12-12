@@ -19,8 +19,14 @@ local CMD_UNIT_SET_TARGET_RECTANGLE = GameCMD.UNIT_SET_TARGET_RECTANGLE
 local CMD_UNIT_SET_TARGETS = GameCMD.UNIT_SET_TARGETS
 
 if gadgetHandler:IsSyncedCode() then
+	local SharedTargetListStore = VFS.Include("luarules/Utilities/shared_target_list_store.lua")
+
+	-- Ground targets within this many elmos are treated as the same target when
+	-- applying the command that removes a target near the clicked position.
 	local deleteMaxDistance = 30
+	-- Maximum entries per Set Target list, including ground targets and appends.
 	local targetListLengthMax = 512
+	-- Keep a unit target for this many seconds after it leaves LOS or radar.
 	local unseenGraceTime = 1.5
 
 	local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
@@ -48,7 +54,6 @@ if gadgetHandler:IsSyncedCode() then
 	local spGetUnitStates = Spring.GetUnitStates
 	local spSetUnitRulesParam = Spring.SetUnitRulesParam
 
-	local tremove = table.remove
 	local ensureTable = table.ensureTable
 	local max = math.max
 	local min = math.min
@@ -137,9 +142,39 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local setTargetData = {} -- holds all unit data
+	---@type table<integer, table?>
+	local setTargetData = {} -- explicit Set Target state
 	local activeTargets = {}
 	local pausedTargets = {}
+
+	-- Units share ordered entries but keep their own active target.
+	---@type SharedTargetListStore
+	local targetListStore = SharedTargetListStore.new()
+
+	local function releaseTargetList(list, unitData)
+		if not list then
+			return
+		end
+		list.units[unitData.unitID] = nil
+		list.refCount = list.refCount - 1
+		if list.refCount == 0 then
+			targetListStore:removeSharedTargetList(list)
+		end
+	end
+
+	local function assignTargetList(unitData, list)
+		if unitData.targetList == list then
+			return
+		end
+		releaseTargetList(unitData.targetList, unitData)
+		unitData.targetList = list
+		unitData.targets = list and list.entries or nil
+		if list then
+			list.refCount = list.refCount + 1
+			-- Numeric owner keys keep synced iteration independent of table addresses.
+			list.units[unitData.unitID] = unitData
+		end
+	end
 
 	-- Unlike the physical sim, unit, command, and "AI" AI respond to performance bottlenecks.
 	-- Use a work queue with a sliding index to process target lists in chunks on every frame.
@@ -147,9 +182,6 @@ if gadgetHandler:IsSyncedCode() then
 	local workQueueLookup = {} -- unitID => queue index lookup -- TODO: shadows activeTargets
 	local workQueueLength = 0
 	local workQueueIndex = 1
-	-- At most chunkSizeMin units will be processed on every frame except slow update frames.
-	-- So the update interval below is matched only from (updateFrames x chunkSizeMin) units,
-	-- and up to (updateFrames x chunkSizeMax) units, and could be lower or higher otherwise.
 	local updateFrames = 0.1667 * Game.gameSpeed
 	local chunkSizeMin = 32
 	local chunkSizeMax = 1024
@@ -179,7 +211,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local unseenGracePasses = math.floor(unseenGraceTime / 0.5)
+	local unseenGraceFrames = math.floor(unseenGraceTime * Game.gameSpeed)
 
 	--------------------------------------------------------------------------------
 	-- Commands
@@ -329,19 +361,26 @@ if gadgetHandler:IsSyncedCode() then
 		return hasAutoTarget(options) or not testTarget(unitID, unitData.teamID, unitData.weapons, param1)
 	end
 
+	local function reapplyTarget(unitID, targetData)
+		local target = targetData.target
+		if type(target) == "number" then
+			spSetUnitTarget(unitID, target, false, targetData.userTarget)
+		else
+			spSetUnitTarget(unitID, target[1], target[2], target[3], false, targetData.userTarget)
+		end
+	end
+
 	local function setTargetActive(unitID, unitData, targetIndex)
 		local targetData = unitData.targets[targetIndex]
 		local target = targetData.target
+		local changed = unitData.activeTarget ~= target or unitData.currentIndex ~= targetIndex
 		unitData.activeTarget = target
 		unitData.currentIndex = targetIndex
-		if type(target) == "number" then
-			spSetUnitTarget(unitID, target, false, targetData.userTarget)
-			spSetUnitRulesParam(unitID, "unitTargetID", target)
-		else
-			spSetUnitTarget(unitID, target[1], target[2], target[3], false, targetData.userTarget)
-			spSetUnitRulesParam(unitID, "unitTargetID", nil)
+		reapplyTarget(unitID, targetData)
+		if changed then
+			spSetUnitRulesParam(unitID, "unitTargetID", type(target) == "number" and target or nil)
+			SendToUnsynced("targetIndex", unitID, targetIndex, true)
 		end
-		SendToUnsynced("targetIndex", unitID, targetIndex, true)
 	end
 
 	-- Drop any automatic command that would restore a dropped target to the unit or its weapons.
@@ -396,12 +435,12 @@ if gadgetHandler:IsSyncedCode() then
 	local TARGET_UNSEEN = 2
 	local TARGET_GONE = 3
 
-	local function getTargetTrackingState(target, alwaysSeen, allyTeam)
+	local function getTargetTrackingState(target, alwaysSeen, allyTeam, teamID)
 		if type(target) ~= "number" then
 			-- Target is a ground attack
 			return TARGET_AVAILABLE
 		end
-		if isDeadOrCrashing(target) then
+		if isDeadOrCrashing(target) or isAlliedUnit(teamID, target) then
 			return TARGET_GONE
 		end
 		if alwaysSeen then
@@ -420,23 +459,21 @@ if gadgetHandler:IsSyncedCode() then
 
 	--------------------------------------------------------------------------------
 	-- Unit adding/removal
-
-	local function sendTargetsToUnsynced(unitID)
-		local targetList = setTargetData[unitID].targets
-		local targetCount = #targetList
-		for index = 1, targetCount do
+	local function queueTargetsToUnsynced(unitID, minIndex)
+		local unitData = setTargetData[unitID]
+		local targetList = unitData.targets
+		local n = #targetList
+		for index = (minIndex or 1), n do
 			local targetData = targetList[index]
-			if not targetData.sent then
-				targetData.sent = true
-				local target = targetData.target
-				if type(target) == "number" then
-					SendToUnsynced("targetList", unitID, index, targetData.userTarget, target)
-				else
-					SendToUnsynced("targetList", unitID, index, targetData.userTarget, target[1], target[2], target[3])
-				end
+			local target = targetData.target
+			if type(target) == "number" then
+				SendToUnsynced("targetList", unitID, index, targetData.userTarget, target)
+			else
+				SendToUnsynced("targetList", unitID, index, targetData.userTarget, target[1], target[2], target[3])
 			end
 		end
-		SendToUnsynced("targetList", unitID, targetCount + 1)
+		SendToUnsynced("targetList", unitID, n + 1) -- truncate the list
+		SendToUnsynced("targetIndex", unitID, unitData.currentIndex, unitData.activeTarget ~= nil)
 	end
 
 	local function removeUnit(unitID)
@@ -449,6 +486,7 @@ if gadgetHandler:IsSyncedCode() then
 		activeTargets[unitID] = nil
 		pausedTargets[unitID] = nil
 		removeFromQueue(unitID)
+		assignTargetList(unitData, nil)
 		SendToUnsynced("targetList", unitID, 0) -- clear command gfx
 		spSetUnitRulesParam(unitID, "hasPriorityTarget", nil)
 	end
@@ -469,99 +507,116 @@ if gadgetHandler:IsSyncedCode() then
 	---@type table<string, any>
 	local explicitTargetListCache = {}
 
+	-- Accepted variants are shared only within one frame. Cache each edit by
+	-- its source list, so identical orders build a single result for all owners.
+	---@param source SharedTargetList?
+	---@param mode "replace"|"append"|"prepend"
+	---@return SharedTargetList, integer?
+	local function resolveTargetList(unitID, teamID, source, order, mode)
+		local sourceID = source and mode ~= "replace" and source.id or 0
+		local results = order.results
+		local list = results and results[sourceID]
+		if list and list.refCount > 0 then
+			return list
+		end
+
+		local entries = order.entries
+		if source and mode == "append" then
+			local firstNewIndex
+			list, firstNewIndex = targetListStore:append(source, entries, targetListLengthMax)
+			if firstNewIndex then
+				-- An exclusive edit can change a cached source or result in place.
+				if next(explicitTargetListCache) then
+					explicitTargetListCache = {}
+				end
+				return list, firstNewIndex
+			end
+		elseif source and mode == "prepend" then
+			list = targetListStore:prepend(source, entries, targetListLengthMax)
+		else
+			local allyTeam = spGetUnitAllyTeam(unitID)
+			---@cast allyTeam AllyTeamID -- AllowCommand supplies a live unit.
+			list = targetListStore:getOrCreateSharedTargetList(entries, teamID, allyTeam)
+		end
+
+		if results then
+			results[sourceID] = list
+		end
+		return list
+	end
+
 	local function sameTarget(a, b)
 		return a == b or (type(a) == "table" and type(b) == "table" and a[1] == b[1] and a[2] == b[2] and a[3] == b[3])
 	end
 
-	local function addUnitTargets(unitID, unitDefID, targetList, append)
+	local function retainedIndex(list, target)
+		if type(target) == "number" then
+			return list.lookup[target]
+		end
+		if target then
+			for i, entry in ipairs(list.entries) do
+				if sameTarget(entry.target, target) then
+					return i
+				end
+			end
+		end
+	end
+
+	local function applyTargetList(unitID, unitDefID, list, mode, firstNewIndex)
 		if not spValidUnitID(unitID) then
 			return
 		end
 
 		local data = setTargetData[unitID]
-		if not data then
-			data = {
-				targets = {},
-				currentTargets = {},
+			or {
+				unitID = unitID,
 				teamID = spGetUnitTeam(unitID),
 				allyTeam = spGetUnitAllyTeam(unitID),
 				weapons = unitWeapons[unitDefID],
 				currentIndex = 1,
 			}
-		elseif not append then
-			data.targets = {}
-			data.currentTargets = {}
-		end
-
-		local teamID = data.teamID
-		local targets, currentTargets = data.targets, data.currentTargets
-		local targetCount = #targets
-		local limitCount = targetListLengthMax - targetCount
-		for i = 1, #targetList do
-			if limitCount == 0 then
-				break
+		if mode ~= "append" then
+			-- Keep the active target if it survived the edit.
+			local index = retainedIndex(list, data.activeTarget)
+			if index then
+				data.activeTarget = list.entries[index].target
+			elseif data.activeTarget then
+				setTargetPassive(unitID, data)
 			end
-			local targetData = targetList[i]
-			local target = targetData.target
-			if not currentTargets[target] and checkTarget(teamID, target) then
-				limitCount = limitCount - 1
-				targetCount = targetCount + 1
-				targets[targetCount] = targetData
-				if type(target) == "number" then
-					currentTargets[target] = true
-				end
-				targetData.sent = false
-			end
+			data.currentIndex = index or 1
 		end
-
-		if targetCount == 0 then
-			if setTargetData[unitID] then
-				removeUnit(unitID)
-			end
-			return
-		end
-
+		assignTargetList(data, list)
 		setTargetData[unitID] = data
 		spSetUnitRulesParam(unitID, "hasPriorityTarget", 1)
 		activeTargets[unitID] = data
 		pausedTargets[unitID] = nil
 		addToQueue(unitID)
-		sendTargetsToUnsynced(unitID)
 
 		if not hasTargetPrecedence(unitID, data) then
 			pauseTargeting(unitID, data)
-		elseif not data.activeTarget and testTarget(unitID, data.teamID, data.weapons, targets[1].target) then
+		elseif not data.activeTarget and testTarget(unitID, data.teamID, data.weapons, list.entries[1].target) then
 			setTargetActive(unitID, data, 1)
 		end
+		queueTargetsToUnsynced(unitID, firstNewIndex)
 	end
 
-	local function refreshSendData(unitID, unitData, minIndex)
-		local targetList = unitData.targets
-		local n = #targetList
-		for index = (minIndex or 1), n do
-			local targetData = targetList[index]
-			targetData.sent = true
-			local target = targetData.target
-			if type(target) == "number" then
-				SendToUnsynced("targetList", unitID, index, targetData.userTarget, target)
-			else
-				SendToUnsynced("targetList", unitID, index, targetData.userTarget, target[1], target[2], target[3])
-			end
-		end
-		SendToUnsynced("targetList", unitID, n + 1) -- truncate the list
-		SendToUnsynced("targetIndex", unitID, unitData.currentIndex, unitData.activeTarget ~= nil)
-	end
-
-	local function removeTarget(unitID, unitData, index)
-		local removed = tremove(unitData.targets, index)
+	local function removeTarget(unitID, unitData, index, selecting)
+		local removed = unitData.targets[index]
 		if removed then
-			unitData.currentTargets[removed.target] = nil
-			if index == unitData.currentIndex then
-				setTargetPassive(unitID, unitData)
+			local replacement = targetListStore:getSharedTargetListWithout(unitData.targetList, index)
+			if not replacement then
+				removeUnit(unitID)
+				return
+			end
+			assignTargetList(unitData, replacement)
+			if unitData.activeTarget ~= nil and removed.target == unitData.activeTarget then
+				if not selecting then
+					setTargetPassive(unitID, unitData)
+				end
 			elseif index < unitData.currentIndex then
 				unitData.currentIndex = unitData.currentIndex - 1
 			end
-			SendToUnsynced("targetDrop", unitID, index)
+			queueTargetsToUnsynced(unitID, index)
 		end
 	end
 
@@ -582,43 +637,46 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 		-- Otherwise there really are targets to keep:
-		local currentTargets = unitData.currentTargets
 		local oldIndex = unitData.currentIndex
 		local currentIndex = oldIndex
+		local activeTarget = unitData.activeTarget
+		local activeRemoved = false
 		local minIndex
-		local moveToIndex = 0
+		local entries = {}
 		for i = 1, n do
 			if targetList[i].ignoreStop then
-				moveToIndex = moveToIndex + 1
+				local moveToIndex = #entries + 1
+				entries[moveToIndex] = targetList[i]
 				if oldIndex == i then
 					currentIndex = moveToIndex
 				end
-				if moveToIndex ~= i then
-					targetList[moveToIndex] = targetList[i]
-				end
 			else
-				currentTargets[targetList[i].target] = nil
 				if not minIndex then
 					minIndex = i
 				end
 				if oldIndex == i then
-					currentIndex = 0 -- invalid, see below
+					currentIndex = 1
+				end
+				if activeTarget ~= nil and targetList[i].target == activeTarget then
+					activeRemoved = true
 				end
 			end
 		end
 		if not minIndex then
 			return
 		end
-		for i = moveToIndex + 1, n do
-			targetList[i] = nil
-		end
-		if currentIndex == 0 then
+		assignTargetList(
+			unitData,
+			targetListStore:getOrCreateSharedTargetList(entries, unitData.teamID, unitData.allyTeam)
+		)
+		if activeRemoved then
 			setTargetPassive(unitID, unitData)
 		else
 			unitData.currentIndex = currentIndex
 			-- The active target remains the same.
 		end
-		refreshSendData(unitID, unitData, minIndex)
+		---@diagnostic disable-next-line: assign-type-mismatch -- Both inputs are integer indices.
+		queueTargetsToUnsynced(unitID, minIndex)
 	end
 
 	---A single entry in a unit's target queue, as tracked on the synced side.
@@ -627,7 +685,6 @@ if gadgetHandler:IsSyncedCode() then
 	---@field alwaysSeen boolean? Target does not need to stay in sensor range to be kept.
 	---@field ignoreStop boolean? Target survives a Stop command.
 	---@field userTarget boolean? Target was set by the player rather than by Lua.
-	---@field unseen integer Number of slow updates an unseen unit remains tracked.
 	---@field sent boolean? Target has already been pushed to the unit's weapons.
 
 	---Returns the unit's currently active target.
@@ -643,7 +700,15 @@ if gadgetHandler:IsSyncedCode() then
 	---@param unitID UnitID
 	---@return UnitTargetEntry[]? targets `nil` when the unit has no targets.
 	function GG.GetUnitTargetList(unitID)
-		return activeTargets[unitID] and activeTargets[unitID].targets
+		return setTargetData[unitID] and setTargetData[unitID].targets
+	end
+
+	---Returns the immutable shared target-list identifier used by a unit.
+	---@param unitID UnitID
+	---@return integer? listID
+	function GG.GetUnitTargetListID(unitID)
+		local unitData = setTargetData[unitID]
+		return unitData and unitData.targetList and unitData.targetList.id
 	end
 
 	---Returns the position in the target queue that is currently active.
@@ -673,14 +738,43 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function inheritTargetList(list, teamID, allyTeam)
+		local entries
+		if list.teamID ~= teamID or list.allyTeam ~= allyTeam then
+			entries = {}
+		end
+		for i, entry in ipairs(list.entries) do
+			if not checkTarget(teamID, entry.target) then
+				-- Only copy if the builder still has a target awaiting removal.
+				if not entries then
+					entries = {}
+					for j = 1, i - 1 do
+						entries[j] = list.entries[j]
+					end
+				end
+			elseif entries then
+				entries[#entries + 1] = entry
+			end
+		end
+		if not entries then
+			return list
+		elseif entries[1] then
+			return targetListStore:getOrCreateSharedTargetList(entries, teamID, allyTeam)
+		end
+	end
+
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 		if validUnits[unitDefID] then
 			spInsertUnitCmdDesc(unitID, unitSetTargetNoGroundCmdDesc)
 			spInsertUnitCmdDesc(unitID, unitSetTargetCircleCmdDesc)
 			spInsertUnitCmdDesc(unitID, unitCancelTargetCmdDesc)
 			spInsertUnitCmdDesc(unitID, unitSetTargetsCmdDesc)
-			if setTargetData[builderID] and validUnits[unitDefID] then
-				addUnitTargets(unitID, unitDefID, setTargetData[builderID].targets, false)
+			local builder = builderID and setTargetData[builderID]
+			if builder then
+				local list = inheritTargetList(builder.targetList, unitTeam, spGetUnitAllyTeam(unitID))
+				if list then
+					applyTargetList(unitID, unitDefID, list, "replace")
+				end
 			end
 		end
 	end
@@ -811,7 +905,7 @@ if gadgetHandler:IsSyncedCode() then
 				target = targetID,
 			}
 		end
-		local variant = { entries = entries, indices = indices }
+		local variant = { entries = entries, indices = indices, results = {} }
 		cached.variants[#cached.variants + 1] = variant
 		return variant
 	end
@@ -835,7 +929,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		local alwaysSeen = type(target) ~= "number" or unitAlwaysSeen[spGetUnitDefID(target)]
 		local entry = { target = target, alwaysSeen = alwaysSeen, ignoreStop = ignoreStop, userTarget = userTarget }
-		local order = { teamID = teamID, mode = mode, entries = { entry } }
+		local order = { teamID = teamID, mode = mode, entries = { entry }, results = {} }
 		explicitTargetListCache.single = order
 		return order
 	end
@@ -946,23 +1040,9 @@ if gadgetHandler:IsSyncedCode() then
 			end
 
 			if order then
-				-- The order may be reused, but sent and unseen belong to each unit.
-				local entries = {}
-				for i, entry in ipairs(order.entries) do
-					entries[i] = {
-						target = entry.target,
-						userTarget = entry.userTarget,
-						alwaysSeen = entry.alwaysSeen,
-						ignoreStop = entry.ignoreStop,
-						unseen = unseenGracePasses,
-					}
-				end
-				if mode == "prepend" and unitData then
-					for _, entry in ipairs(unitData.targets) do
-						entries[#entries + 1] = entry
-					end
-				end
-				addUnitTargets(unitID, unitDefID, entries, mode == "append")
+				local source = unitData and unitData.targetList
+				local list, firstNewIndex = resolveTargetList(unitID, unitTeam, source, order, mode)
+				applyTargetList(unitID, unitDefID, list, mode, firstNewIndex)
 			elseif unitData and mode == "replace" then
 				removeUnit(unitID)
 			end
@@ -994,7 +1074,7 @@ if gadgetHandler:IsSyncedCode() then
 						end
 					end
 				end
-				if not unitData.targets[1] then
+				if unitData.targets and not unitData.targets[1] then
 					removeUnit(unitID)
 				end
 			end
@@ -1045,28 +1125,28 @@ if gadgetHandler:IsSyncedCode() then
 	--------------------------------------------------------------------------------
 	-- Target update
 
-	local function processSlowListUpdates()
+	local function processSlowListUpdates(frame)
 		for unitID, unitData in pairsNext, setTargetData do
-			local targets = unitData.targets
-			for index = #targets, 1, -1 do
-				local targetData = targets[index]
-				local targetState = getTargetTrackingState(targetData.target, targetData.alwaysSeen, unitData.allyTeam)
-				if targetState == TARGET_AVAILABLE then
-					targetData.unseen = unseenGracePasses
-				elseif targetState == TARGET_GONE or targetData.unseen == 0 then
+			local list = unitData.targetList
+			for index = #list.entries, 1, -1 do
+				local entry = list.entries[index]
+				local target = entry.target
+				local state = getTargetTrackingState(target, entry.alwaysSeen, list.allyTeam, list.teamID)
+				local expires = list.unseenUntil[target]
+				if state == TARGET_AVAILABLE then
+					list.unseenUntil[target] = nil
+				elseif state == TARGET_GONE or (expires and frame >= expires) then
 					removeTarget(unitID, unitData, index)
-				else -- TARGET_UNSEEN
-					targetData.unseen = targetData.unseen - 1
+				else
+					list.unseenUntil[target] = expires or frame + unseenGraceFrames
 				end
 			end
-			if not targets[1] then
-				removeUnit(unitID)
-			elseif activeTargets[unitID] then
-				if not hasTargetPrecedence(unitID, unitData) then
-					pauseTargeting(unitID, unitData)
-				end
-			else
-				if hasTargetPrecedence(unitID, unitData) then
+			if unitData.targets then
+				if activeTargets[unitID] then
+					if not hasTargetPrecedence(unitID, unitData) then
+						pauseTargeting(unitID, unitData)
+					end
+				elseif hasTargetPrecedence(unitID, unitData) then
 					unpauseTargeting(unitID, unitData)
 				end
 			end
@@ -1079,59 +1159,20 @@ if gadgetHandler:IsSyncedCode() then
 			removeFromQueue(unitID)
 			return
 		end
-		local targets, teamID, weapons = unitData.targets, unitData.teamID, unitData.weapons
-		local currentTargets = unitData.currentTargets
-		local targetCount = #targets
-		local activeIndex = 0
-		local updateIndex = 0 -- table.remove is slow, as is iterating forward then backward, so we do an erase-remove
-		for index = 1, targetCount do
-			local targetData = targets[index]
-			if checkTarget(teamID, targetData.target) then
-				updateIndex = updateIndex + 1
-				if testTarget(unitID, teamID, weapons, targetData.target) then
-					if updateIndex ~= index then
-						targets[updateIndex] = targetData
-					end
-					activeIndex = updateIndex
-					updateIndex = index
-					-- if moveToIndex == index then
-					break -- Avoid continuing tests for better performance.
-					-- end
-				end
-				if updateIndex ~= index then
-					targets[updateIndex] = targetData
-				end
+		local index = 1
+		while unitData.targets and index <= #unitData.targets do
+			local target = unitData.targets[index].target
+			if not checkTarget(unitData.teamID, target) then
+				removeTarget(unitID, unitData, index, true)
+			elseif testTarget(unitID, unitData.teamID, unitData.weapons, target) then
+				setTargetActive(unitID, unitData, index)
+				return
 			else
-				currentTargets[targetData.target] = nil
-				SendToUnsynced("targetDrop", unitID, updateIndex + 1)
+				index = index + 1
 			end
 		end
-		if updateIndex == 0 then
-			removeUnit(unitID)
-		elseif activeIndex == 0 then
+		if unitData.targets then
 			setTargetPassive(unitID, unitData)
-			if updateIndex + 1 <= targetCount then
-				-- Remove entries only once we are done shifting indices.
-				for index = updateIndex + 1, targetCount do
-					targets[index] = nil
-				end
-				SendToUnsynced("targetList", unitID, updateIndex + 1)
-			end
-		else
-			setTargetActive(unitID, unitData, activeIndex)
-			-- We broke iter early so have to finish shifting indices.
-			local removedCount = updateIndex - activeIndex
-			local removeFromIndex = targetCount - removedCount + 1
-			for index = activeIndex + 1, targetCount - removedCount do
-				updateIndex = updateIndex + 1
-				targets[index] = targets[updateIndex]
-			end
-			if removeFromIndex <= targetCount then
-				for index = removeFromIndex, targetCount do
-					targets[index] = nil
-				end
-				SendToUnsynced("targetList", unitID, removeFromIndex)
-			end
 		end
 	end
 
@@ -1150,16 +1191,13 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	-- Weapons re-read the unit target on any frame, and an Attack command will replace it whenever
-	-- the unit is able to fire. So we re-apply the target every frame to prevent target jittering.
 	function gadget:GameFrame(frame)
 		teamQueryCaches = {}
 		explicitTargetListCache = {}
 		if frame % 15 == 0 then
-			processSlowListUpdates()
-		else
-			processTargetListChunk()
+			processSlowListUpdates(frame)
 		end
+		processTargetListChunk()
 	end
 else -- UNSYNCED
 	-- How many units' target lists are fully drawn before any are skipped.
