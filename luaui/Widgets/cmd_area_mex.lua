@@ -320,34 +320,33 @@ local function planPlacements(route, start, mex, facing)
 	return commands
 end
 
-local function getSelectedBuilderIDs()
+local function trySplitArea(cmds)
+	local split = WG.build_split
+	if not (split and split.isActive()) then
+		return false
+	end
+
 	local builders = {}
-	for i = 1, #selectedUnits do
-		local unitID = selectedUnits[i]
+	for _, unitID in ipairs(selectedUnits) do
 		if mexConstructors[unitID] then
 			builders[#builders + 1] = unitID
 		end
 	end
-	return builders
-end
-
----@return BuildingInfo[]
-local function mapCommandsToBuildingInfos(cmds)
-	local buildings = {}
-	for i = 1, #cmds do
-		local cmd = cmds[i]
-		---@type BuildingInfo
-		local buildingInfo = {}
-		buildingInfo.unitDefID = cmd[1]
-		buildingInfo.position = { cmd[2], cmd[3], cmd[4] }
-		buildingInfo.facing = cmd[5]
-		buildings[#buildings + 1] = buildingInfo
+	if #builders < 2 then
+		return false
 	end
-	return buildings
+
+	local buildings = {}
+	for i, cmd in ipairs(cmds) do
+		buildings[i] = { unitDefID = cmd[1], position = { cmd[2], cmd[3], cmd[4] }, facing = cmd[5] }
+	end
+	return split.trySplitExtractorOrders(builders, buildings)
 end
 
 local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift)
-	local start = getAvgPositionOfValidBuilders(selectedUnits, mexConstructors, mex, shift)
+	local insert = WG.command_insert
+	local append = shift and not (insert and insert.isBetweenActive())
+	local start = getAvgPositionOfValidBuilders(selectedUnits, mexConstructors, mex, append)
 	if not start then
 		return
 	end
@@ -357,12 +356,10 @@ local function buildArea(cmdX, cmdZ, cmdRadius, mex, shift)
 	local route = orderSpots(spots, start, mex, facing, shift)
 	local sortedCmds = planPlacements(route, start, mex, facing)
 
-	local isBuildSplitActive = WG.build_split and WG.build_split.isActive()
-	if shift and isBuildSplitActive and #sortedCmds > 0 then
-		WG.build_split.splitBuildings(getSelectedBuilderIDs(), mapCommandsToBuildingInfos(sortedCmds), { "shift" })
-	else
-		WG.resource_spot_builder.ApplyPreviewCmds(sortedCmds, mexConstructors, shift)
+	if shift and #sortedCmds > 0 and trySplitArea(sortedCmds) then
+		return
 	end
+	WG.resource_spot_builder.ApplyPreviewCmds(sortedCmds, mexConstructors, shift, true)
 end
 
 function widget:Initialize()
