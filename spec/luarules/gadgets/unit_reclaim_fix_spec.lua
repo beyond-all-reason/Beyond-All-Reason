@@ -1,14 +1,11 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
--- Feature 5 is of def 1 (20 metal, reclaim time 100), feature 6 of def 2 (worth nothing).
--- Both live features hold 40 metal and reclaim time 50, unless a spec sets their resources.
-local FEATURE_DEF = { [5] = 1, [6] = 2 }
-
----@param options { reworks: boolean?, frame: integer?, rulesParams: table?, resources: table? }?
-local function load(options)
-	options = options or {}
-	local reclaimed, resourceReads = {}, { count = 0 }
-	local rulesParams = options.rulesParams or {}
+-- One builder with reclaim speed 60, so the extra step is 4.6 / reclaim time (4.0 with the reworks).
+-- Each feature's live resources come from `resources`; its def plays no part.
+---@param resources table<integer, { metal: number, energy: number?, time: number }>
+---@param reworks boolean?
+local function load(resources, reworks)
+	local reclaimed = {}
 	local env = SpecEnv.new({
 		gadget = {},
 		gadgetHandler = {
@@ -19,34 +16,16 @@ local function load(options)
 		GG = { AccumulateFeatureBuildStep = function() end },
 		Game = { gameSpeed = 30 },
 		UnitDefs = { { reclaimSpeed = 60 } },
-		FeatureDefs = {
-			{ metal = 20, energy = 0, reclaimTime = 100 },
-			{ metal = 0, energy = 0, reclaimTime = 10 },
-		},
 		Spring = {
 			GetModOptions = function()
-				return { proposed_unit_reworks = options.reworks == true }
-			end,
-			GetGameFrame = function()
-				return options.frame or 0
-			end,
-			GetAllFeatures = function()
-				return { 5, 6 }
+				return { proposed_unit_reworks = reworks == true }
 			end,
 			GetUnitDefID = function()
 				return 1
 			end,
 			GetFeatureResources = function(featureID)
-				resourceReads.count = resourceReads.count + 1
-				local r = (options.resources or {})[featureID] or { metal = 40, time = 50 }
-				return r.metal, r.metal, 0, 0, 1, r.time
-			end,
-			GetFeatureRulesParam = function(featureID, key)
-				return (rulesParams[featureID] or {})[key]
-			end,
-			SetFeatureRulesParam = function(featureID, key, value)
-				rulesParams[featureID] = rulesParams[featureID] or {}
-				rulesParams[featureID][key] = value
+				local r = resources[featureID]
+				return r.metal, r.metal, r.energy or 0, r.energy or 0, 1, r.time
 			end,
 			SetFeatureReclaim = function(featureID, left)
 				reclaimed[featureID] = left
@@ -55,93 +34,46 @@ local function load(options)
 		},
 	})
 	SpecEnv.include(env, "luarules/gadgets/unit_reclaim_fix.lua")
-	env.gadget:Initialize()
 	local function step(featureID)
-		env.gadget:AllowFeatureBuildStep(11, 0, featureID, FEATURE_DEF[featureID], -0.01)
+		env.gadget:AllowFeatureBuildStep(11, 0, featureID, 1, -0.01)
 	end
-	return env, step, reclaimed, resourceReads, rulesParams
+	return step, reclaimed
 end
 
 describe("Reclaim Fix", function()
-	it("reclaims by the def's time when the feature has no resources of its own", function()
-		local _, step, reclaimed = load()
+	it("reclaims by the feature's own reclaim time", function()
+		local step, reclaimed = load({ [5] = { metal = 40, time = 50 }, [6] = { metal = 40, time = 100 } })
 
 		step(5)
+		step(6)
 
-		assert.is_near(1 - 4.6 / 100, reclaimed[5], 1e-6)
+		assert.is_near(1 - 4.6 / 50, reclaimed[5], 1e-6)
+		assert.is_near(1 - 4.6 / 100, reclaimed[6], 1e-6)
 	end)
 
-	it("reclaims by the feature's own time once it is marked", function()
-		local env, step, reclaimed, _, rulesParams = load()
+	it("counts energy as a resource too", function()
+		local step, reclaimed = load({ [5] = { metal = 0, energy = 30, time = 50 } })
 
-		env.GG.UseFeatureOwnResources(5)
 		step(5)
 
 		assert.is_near(1 - 4.6 / 50, reclaimed[5], 1e-6)
-		assert.are.equal(1, rulesParams[5].ownResources)
 	end)
 
-	it("leaves a def worth nothing alone, reading nothing from the engine", function()
-		local _, step, reclaimed, resourceReads = load()
+	it("leaves a feature worth nothing, or with no reclaim time, alone", function()
+		local step, reclaimed = load({ [5] = { metal = 0, time = 50 }, [6] = { metal = 40, time = 0 } })
 
-		step(6)
-
-		assert.is_nil(reclaimed[6])
-		assert.are.equal(0, resourceReads.count)
-	end)
-
-	it("reclaims a def worth nothing by its own resources once marked", function()
-		local env, step, reclaimed = load()
-
-		env.GG.UseFeatureOwnResources(6)
-		step(6)
-
-		assert.is_near(1 - 4.6 / 50, reclaimed[6], 1e-6)
-	end)
-
-	it("leaves a marked feature with no resources of its own alone", function()
-		local env, step, reclaimed = load({ resources = { [5] = { metal = 0, time = 50 } } })
-
-		env.GG.UseFeatureOwnResources(5)
 		step(5)
+		step(6)
 
 		assert.is_nil(reclaimed[5])
+		assert.is_nil(reclaimed[6])
 	end)
 
 	it("uses the reworked step under proposed_unit_reworks", function()
-		local env, step, reclaimed = load({ reworks = true })
-
-		step(5)
-		env.GG.UseFeatureOwnResources(6)
-		step(6)
-
-		assert.is_near(1 - 4.0 / 100, reclaimed[5], 1e-6)
-		assert.is_near(1 - 4.0 / 50, reclaimed[6], 1e-6)
-	end)
-
-	it("forgets a destroyed feature, so a new one with its ID uses its def", function()
-		local env, step, reclaimed = load()
-
-		env.GG.UseFeatureOwnResources(5)
-		env.gadget:FeatureDestroyed(5, 0)
-		step(5)
-
-		assert.is_near(1 - 4.6 / 100, reclaimed[5], 1e-6)
-	end)
-
-	it("picks the marks up again after a reload mid-game", function()
-		local _, step, reclaimed = load({ frame = 300, rulesParams = { [5] = { ownResources = 1 } } })
+		local step, reclaimed = load({ [5] = { metal = 40, time = 50 } }, true)
 
 		step(5)
 
-		assert.is_near(1 - 4.6 / 50, reclaimed[5], 1e-6)
-	end)
-
-	it("reads no marks when it starts with the game", function()
-		local _, step, reclaimed = load({ rulesParams = { [5] = { ownResources = 1 } } })
-
-		step(5)
-
-		assert.is_near(1 - 4.6 / 100, reclaimed[5], 1e-6)
+		assert.is_near(1 - 4.0 / 50, reclaimed[5], 1e-6)
 	end)
 end)
