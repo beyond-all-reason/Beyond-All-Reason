@@ -91,8 +91,8 @@ local function loadTargetGadget()
 				checks[#checks + 1] = targetID
 				return canTarget(targetID)
 			end,
-			GetUnitWeaponTestTarget = function()
-				return true
+			GetUnitWeaponTestTarget = function(_, _, targetID)
+				return canTarget(targetID)
 			end,
 			GetUnitCurrentCommand = function(_, index)
 				if currentCommand and (not index or index == 1) then
@@ -273,6 +273,23 @@ describe("Alt Set Target health priority", function()
 		end)
 		g.update(3)
 		assert.are.equal(30, g.target())
+	end)
+
+	it("can acquire a fallback that surfaces after its only candidate update", function()
+		local surfaced = false
+		local g = loadTargetGadget()
+		g.canTarget(function(targetID)
+			return targetID ~= 20 or surfaced
+		end)
+		g.setTypeTargets({ 0, 10 })
+		g.setTypeTargets({ 0, 20 }, true)
+		g.deadTargets[10] = true
+		g.update(1)
+		assert.is_nil(g.target())
+
+		surfaced = true
+		g.update(2)
+		assert.are.equal(20, g.target())
 	end)
 
 	it("applies additions and removals without resetting its active target", function()

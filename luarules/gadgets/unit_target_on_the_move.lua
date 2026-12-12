@@ -756,14 +756,16 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 
+		local allyTeam = spGetUnitAllyTeam(unitID)
 		local additions = {}
 		for index = removeCount + 2, #params do
 			local targetID = params[index]
+			-- A tracked contact may surface later. Test weapon eligibility when choosing it.
 			if
 				targetID % 1 == 0
 				and spValidUnitID(targetID)
-				and checkTarget(unitTeam, targetID)
-				and allowTargetUnit(unitID, unitWeapons[unitDefID], targetID)
+				and not isAlliedUnit(unitTeam, targetID)
+				and getTargetTrackingState(targetID, false, allyTeam) == TARGET_AVAILABLE
 			then
 				additions[#additions + 1] = makeUnitTarget(targetID, true, false)
 			end
