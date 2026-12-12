@@ -617,13 +617,13 @@ end
 function gadget:AllowFeatureBuildStep(builderID, builderTeamID, featureID, featureDefID, buildStep)
 	-- Negative buildStep means reclaim
 	if buildStep < 0 then
-		local featureDef = FeatureDefs[featureDefID] ---@as table
 		reclaimedFeatures[featureID] = builderTeamID
 
-		-- Accumulate reclaim incomes - buildStep is fraction of feature's total reclaim
+		-- buildStep is a fraction of the feature's own totals
+		local _, maxMetal, _, maxEnergy = Spring.GetFeatureResources(featureID)
 		local t = table.ensureTable(teamReclaimIncome, builderTeamID)
-		t.metal = (t.metal or 0) + math.abs(buildStep) * featureDef.metal
-		t.energy = (t.energy or 0) + math.abs(buildStep) * featureDef.energy
+		t.metal = (t.metal or 0) + math.abs(buildStep) * maxMetal
+		t.energy = (t.energy or 0) + math.abs(buildStep) * maxEnergy
 	end
 	return true
 end
