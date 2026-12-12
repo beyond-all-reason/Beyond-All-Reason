@@ -142,7 +142,6 @@
   - Heavy mine 2800e / 700 bt → 2500e / 500 bt
   - Consistent build grid locations across builders: fixed for T2 engineers and Commando.
   - Medium mines are selected by default in the Commando's grid combat menu.
-
 - [T1 vehicle constructors]
     - -15% health
 - [T2 mexes]
