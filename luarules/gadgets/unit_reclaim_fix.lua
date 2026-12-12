@@ -29,7 +29,7 @@ local SetFeatureRulesParam = Spring.SetFeatureRulesParam
 
 local featureListReclaimTime = {}
 local unitListReclaimSpeed = {}
----@type table<integer, true> features reclaimed by their own resources and reclaim time
+---@type table<integer, boolean> features reclaimed by their own resources and reclaim time
 local ownResources = {}
 
 for unitDefID, defs in pairs(UnitDefs) do
