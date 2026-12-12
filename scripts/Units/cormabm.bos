@@ -10,6 +10,9 @@ static-var  restore_delay, missiles_stockpiled, isOpen;
 #define SIGNAL_MOVE 1
 #define SIGNAL_AIM1 256
 
+#define DEPLOY_FRAMES 15
+#include "../weapon_deploy_time.h"
+
 
 #define BASEPIECE base
 #define HITSPEED <55.0>
@@ -38,6 +41,7 @@ Create()
 	hide greendbl;
 	show orangelight;
 	isOpen = FALSE;
+	Weapon1DeployFrames = DEPLOY_FRAMES;
 }
 
 StartMoving(reversing)
@@ -56,19 +60,21 @@ StopMoving()
 
 ExecuteRestoreAfterDelay()
 {
+	var doorSpeed;
     if (Stunned) {
         return (1);
     }
 	set-signal-mask 0;
 	isOpen = FALSE;
-	move dbl to x-axis [0] speed [1];
-	move dbl to z-axis [0] speed [1];
-	move dbr to x-axis [0] speed [1];
-	move dbr to z-axis [0] speed [1];
-	move dtl to x-axis [0] speed [1];
-	move dtl to z-axis [0] speed [1];
-	move dtr to x-axis [0] speed [1];
-	move dtr to z-axis [0] speed [1];
+	doorSpeed = [8] * DEPLOY_FRAMES / Weapon1DeployFrames;
+	move dbl to x-axis [0] speed doorSpeed;
+	move dbl to z-axis [0] speed doorSpeed;
+	move dbr to x-axis [0] speed doorSpeed;
+	move dbr to z-axis [0] speed doorSpeed;
+	move dtl to x-axis [0] speed doorSpeed;
+	move dtl to z-axis [0] speed doorSpeed;
+	move dtr to x-axis [0] speed doorSpeed;
+	move dtr to z-axis [0] speed doorSpeed;
 }
 
 SetMaxReloadTime(reloadMS)
@@ -91,19 +97,21 @@ RestoreAfterDelay()
 
 AimWeapon1(heading, pitch)
 {
+	var doorSpeed;
 	signal SIGNAL_AIM1;
 	set-signal-mask SIGNAL_AIM1;
 
-	if( !isOpen ) 
+	if( !isOpen )
 	{
-		move dbl to x-axis [-4] speed [8];
-		move dbl to z-axis [-4] speed [8];
-		move dbr to x-axis [4] speed [8];
-		move dbr to z-axis [-4] speed [8];
-		move dtl to x-axis [-4] speed [8];  
-		move dtl to z-axis [4] speed [8];
-		move dtr to x-axis [4] speed [8];
-		move dtr to z-axis [4] speed [8];
+		doorSpeed = [8] * DEPLOY_FRAMES / Weapon1DeployFrames;
+		move dbl to x-axis [-4] speed doorSpeed;
+		move dbl to z-axis [-4] speed doorSpeed;
+		move dbr to x-axis [4] speed doorSpeed;
+		move dbr to z-axis [-4] speed doorSpeed;
+		move dtl to x-axis [-4] speed doorSpeed;
+		move dtl to z-axis [4] speed doorSpeed;
+		move dtr to x-axis [4] speed doorSpeed;
+		move dtr to z-axis [4] speed doorSpeed;
 		wait-for-move dtr along x-axis;
 		isOpen = TRUE;
 	}
