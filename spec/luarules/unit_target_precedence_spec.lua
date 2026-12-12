@@ -220,6 +220,41 @@ describe("Set Target precedence after shared-list updates", function()
 		end
 	end)
 
+	for _, shared in ipairs({ false, true }) do
+		local label = shared and "explicit shared list" or "legacy single target"
+		it("keeps a new " .. label .. " paused during Wait and resumes it afterward", function()
+			local g = loadTargetGadget()
+			g.command(g.env.CMD.WAIT)
+			g.set(10, false, shared)
+			assert.is_nil(g.target())
+			assert.are.equal(1, g.rules.hasPriorityTarget)
+			g.env.gadget:GameFrame(1)
+			local referenced, paused = false, false
+			for _, event in ipairs(g.events) do
+				referenced = referenced or event[1] == "targetListReference"
+				paused = paused or (event[1] == "targetPause" and event[3] == true)
+			end
+			assert.is_true(referenced)
+			assert.is_true(paused)
+			g.command(nil)
+			g.env.gadget:GameFrame(15)
+			g.env.gadget:GameFrame(16)
+			assert.are.equal(10, g.target())
+		end)
+
+		it("does not let an appended " .. label .. " override a manual Attack", function()
+			local g = loadTargetGadget()
+			g.set(10, false, shared)
+			assert.are.equal(10, g.target())
+			g.command(g.env.CMD.ATTACK, 30)
+			g.set(11, true, shared)
+			assert.are.equal(30, g.target())
+			assert.are.equal(1, g.rules.hasPriorityTarget)
+			assert.is_nil(g.env.GG.GetUnitTargetIndex(1))
+			assert.are.equal(2, #g.env.GG.GetUnitTargetList(1))
+		end)
+	end
+
 	it("keeps Cancel Target available while paused and clears it on cancellation", function()
 		local g = loadTargetGadget()
 		g.command(g.env.CMD.WAIT)

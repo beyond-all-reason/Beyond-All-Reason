@@ -18,6 +18,10 @@ local CMD_UNIT_CANCEL_TARGET = GameCMD.UNIT_CANCEL_TARGET
 local CMD_UNIT_SET_TARGET_RECTANGLE = GameCMD.UNIT_SET_TARGET_RECTANGLE
 local CMD_UNIT_SET_TARGETS = GameCMD.UNIT_SET_TARGETS
 
+local TARGET_AVAILABLE = 1
+local TARGET_UNSEEN = 2
+local TARGET_GONE = 3
+
 if gadgetHandler:IsSyncedCode() then
 	local SharedTargetListStore = VFS.Include("luarules/Utilities/shared_target_list_store.lua")
 
@@ -162,12 +166,21 @@ if gadgetHandler:IsSyncedCode() then
 	-- Automatic target removal reassigns every unit referencing the old list.
 	---@type SharedTargetListStore
 	local targetListStore = SharedTargetListStore.new()
+	-- nil: not sent; false: partially sent; true: complete and safe to reference.
+	local sentSharedTargetLists = {}
 	---@type table<integer, SharedTargetList?>
 	local validationWorkQueue = {}
 	---@type table<SharedTargetList, integer?>
 	local validationWorkQueueLookup = {}
 	local validationWorkQueueLength = 0
 	local validationWorkQueueIndex = 1
+	local pendingTargetListUpdates = {}
+	local pendingTargetListReferences = {}
+	local pendingTargetListReleases = {}
+	local pendingTargetIndices = {}
+	local pendingTargetPauses = {}
+	-- Maximum shared-list entries sent to unsynced Lua in one simulation frame.
+	local targetListSendBudget = 8192
 
 	local function addListToValidationQueue(list)
 		if validationWorkQueueLookup[list.id] then
@@ -210,6 +223,11 @@ if gadgetHandler:IsSyncedCode() then
 		if list.refCount == 0 then
 			removeListFromValidationQueue(list)
 			targetListStore:removeSharedTargetList(list)
+			pendingTargetListUpdates[list.id] = nil -- earlier GC of lists
+			if sentSharedTargetLists[list.id] ~= nil then
+				sentSharedTargetLists[list.id] = nil
+				pendingTargetListReleases[list.id] = true
+			end
 		end
 	end
 
@@ -433,7 +451,7 @@ if gadgetHandler:IsSyncedCode() then
 		reapplyTarget(unitID, targetData)
 		if changed then
 			spSetUnitRulesParam(unitID, "unitTargetID", type(target) == "number" and target or nil)
-			SendToUnsynced("targetIndex", unitID, targetIndex, true)
+			pendingTargetIndices[unitID] = targetIndex
 		end
 	end
 
@@ -482,12 +500,8 @@ if gadgetHandler:IsSyncedCode() then
 			spSetUnitTarget(unitID, nil)
 		end
 		spSetUnitRulesParam(unitID, "unitTargetID", nil)
-		SendToUnsynced("targetIndex", unitID, 1, false)
+		pendingTargetIndices[unitID] = -1
 	end
-
-	local TARGET_AVAILABLE = 1
-	local TARGET_UNSEEN = 2
-	local TARGET_GONE = 3
 
 	local function getTargetTrackingState(target, alwaysSeen, allyTeam, teamID)
 		if type(target) ~= "number" then
@@ -513,21 +527,107 @@ if gadgetHandler:IsSyncedCode() then
 
 	--------------------------------------------------------------------------------
 	-- Unit adding/removal
-	local function queueTargetsToUnsynced(unitID, minIndex)
-		local unitData = setTargetData[unitID]
-		local targetList = unitData.targets
-		local n = #targetList
-		for index = (minIndex or 1), n do
-			local targetData = targetList[index]
-			local target = targetData.target
-			if type(target) == "number" then
-				SendToUnsynced("targetList", unitID, index, targetData.userTarget, target)
-			else
-				SendToUnsynced("targetList", unitID, index, targetData.userTarget, target[1], target[2], target[3])
+	local function sendSharedTargetEntryToUnsynced(list, index)
+		local targetData = list.entries[index]
+		local target = targetData.target
+		local trackingState = list.unavailable[target] or TARGET_AVAILABLE
+		if type(target) == "number" then
+			SendToUnsynced("targetListShared", list.id, index, targetData.userTarget, trackingState, target)
+		else
+			SendToUnsynced(
+				"targetListShared",
+				list.id,
+				index,
+				targetData.userTarget,
+				trackingState,
+				target[1],
+				target[2],
+				target[3]
+			)
+		end
+	end
+
+	local function queueTargetsToUnsynced(unitID, minIndex, unitData)
+		unitData = unitData or setTargetData[unitID]
+		if not unitData then
+			return
+		end
+		local list = unitData.targetList
+		local firstIndex = not sentSharedTargetLists[list.id] and 1 or minIndex
+		if firstIndex then
+			local update = pendingTargetListUpdates[list.id]
+			if not update then
+				pendingTargetListUpdates[list.id] = { list = list, firstIndex = firstIndex, nextIndex = firstIndex }
+			elseif firstIndex < update.firstIndex then
+				update.firstIndex = firstIndex
+				update.nextIndex = firstIndex
 			end
 		end
-		SendToUnsynced("targetList", unitID, n + 1) -- truncate the list
-		SendToUnsynced("targetIndex", unitID, unitData.currentIndex, unitData.activeTarget ~= nil)
+		local references = pendingTargetListReferences
+		references[unitID] = true
+	end
+
+	local function flushTargetsToUnsynced()
+		for listID in pairsNext, pendingTargetListReleases do
+			SendToUnsynced("targetListRelease", listID)
+		end
+		pendingTargetListReleases = {}
+
+		---@type number
+		local remainingBudget = targetListSendBudget
+		for listID, update in pairsNext, pendingTargetListUpdates do
+			local list = update.list
+			if list.refCount == 0 then
+				pendingTargetListUpdates[listID] = nil
+			elseif remainingBudget > 0 then
+				if update.nextIndex > #list.entries then
+					SendToUnsynced("targetListShared", listID, #list.entries + 1)
+					sentSharedTargetLists[listID] = true
+					pendingTargetListUpdates[listID] = nil
+				else
+					if sentSharedTargetLists[listID] == nil then
+						sentSharedTargetLists[listID] = false
+					end
+					local lastIndex = min(#list.entries, update.nextIndex + remainingBudget - 1)
+					for index = update.nextIndex, lastIndex do
+						sendSharedTargetEntryToUnsynced(list, index)
+					end
+					remainingBudget = remainingBudget - (lastIndex - update.nextIndex + 1)
+					update.nextIndex = lastIndex + 1
+					if update.nextIndex > #list.entries then
+						SendToUnsynced("targetListShared", listID, #list.entries + 1)
+						sentSharedTargetLists[listID] = true
+						pendingTargetListUpdates[listID] = nil
+					end
+				end
+			end
+		end
+
+		for unitID in pairsNext, pendingTargetListReferences do
+			local unitData = setTargetData[unitID]
+			if unitData and unitData.targetList and sentSharedTargetLists[unitData.targetList.id] then
+				SendToUnsynced("targetListReference", unitID, unitData.targetList.id)
+				pendingTargetListReferences[unitID] = nil
+			elseif not unitData or not unitData.targetList then
+				pendingTargetListReferences[unitID] = nil
+			end
+		end
+
+		for unitID, indexData in pairsNext, pendingTargetIndices do
+			local unitData = setTargetData[unitID]
+			if unitData and sentSharedTargetLists[unitData.targetList.id] then
+				SendToUnsynced("targetIndex", unitID, math.abs(indexData), indexData > 0)
+				pendingTargetIndices[unitID] = nil
+			end
+		end
+
+		for unitID, paused in pairsNext, pendingTargetPauses do
+			local unitData = setTargetData[unitID]
+			if unitData and sentSharedTargetLists[unitData.targetList.id] then
+				SendToUnsynced("targetPause", unitID, paused)
+				pendingTargetPauses[unitID] = nil
+			end
+		end
 	end
 
 	local function removeUnit(unitID)
@@ -541,6 +641,9 @@ if gadgetHandler:IsSyncedCode() then
 		pausedTargets[unitID] = nil
 		removeFromQueue(unitID)
 		assignTargetList(unitData, nil)
+		pendingTargetListReferences[unitID] = nil
+		pendingTargetIndices[unitID] = nil
+		pendingTargetPauses[unitID] = nil
 		SendToUnsynced("targetList", unitID, 0) -- clear command gfx
 		spSetUnitRulesParam(unitID, "hasPriorityTarget", nil)
 	end
@@ -550,12 +653,14 @@ if gadgetHandler:IsSyncedCode() then
 		activeTargets[unitID] = nil
 		pausedTargets[unitID] = unitData
 		removeFromQueue(unitID)
+		pendingTargetPauses[unitID] = true
 	end
 
 	local function unpauseTargeting(unitID, unitData)
 		activeTargets[unitID] = unitData
 		pausedTargets[unitID] = nil
 		addToQueue(unitID)
+		pendingTargetPauses[unitID] = false
 	end
 
 	---@type table<string, any>
@@ -635,6 +740,9 @@ if gadgetHandler:IsSyncedCode() then
 			local index = retainedIndex(list, data.activeTarget)
 			if index then
 				data.activeTarget = list.entries[index].target
+				if index ~= data.currentIndex then
+					pendingTargetIndices[unitID] = index
+				end
 			elseif data.activeTarget then
 				setTargetPassive(unitID, data)
 			end
@@ -654,6 +762,12 @@ if gadgetHandler:IsSyncedCode() then
 			setTargetActive(unitID, data, 1)
 		end
 		queueTargetsToUnsynced(unitID, firstNewIndex)
+		pendingTargetPauses[unitID] = pausedTargets[unitID] ~= nil
+	end
+
+	local function refreshSendData(unitID, unitData, minIndex)
+		queueTargetsToUnsynced(unitID)
+		pendingTargetIndices[unitID] = unitData.activeTarget and unitData.currentIndex or -unitData.currentIndex
 	end
 
 	local function removeTarget(unitID, unitData, index, selecting)
@@ -676,7 +790,7 @@ if gadgetHandler:IsSyncedCode() then
 				unitData.scanIndex = unitData.scanIndex - 1
 			end
 			unitData.scanIndex = min(unitData.scanIndex, #replacement.entries)
-			queueTargetsToUnsynced(unitID, index)
+			refreshSendData(unitID, unitData, index)
 		end
 	end
 
@@ -737,7 +851,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		---@diagnostic disable-next-line: assign-type-mismatch -- Both inputs are integer indices.
 		unitData.scanIndex = min(unitData.scanIndex, #entries)
-		queueTargetsToUnsynced(unitID, minIndex)
+		refreshSendData(unitID, unitData, minIndex)
 	end
 
 	---A single entry in a unit's target queue, as tracked on the synced side.
@@ -1222,8 +1336,12 @@ if gadgetHandler:IsSyncedCode() then
 		for oldIndex, newIndex in pairs(oldToNewIndex) do
 			---@diagnostic disable-next-line: need-check-nil -- The map only contains retained entry indices.
 			local target = oldList.entries[oldIndex].target
+			local wasUnavailable = newList.unavailable[target]
 			newList.unavailable[target] = oldList.unavailable[target]
 			newList.unseenUntil[target] = oldList.unseenUntil[target]
+			if wasUnavailable ~= newList.unavailable[target] and sentSharedTargetLists[newList.id] then
+				sendSharedTargetEntryToUnsynced(newList, newIndex)
+			end
 		end
 
 		local function nextRetainedIndex(oldIndex)
@@ -1258,6 +1376,7 @@ if gadgetHandler:IsSyncedCode() then
 				unitData.currentIndex = newCurrentIndex or 1
 				unitData.scanIndex = newScanIndex
 				queueTargetsToUnsynced(unitID)
+				pendingTargetIndices[unitID] = unitData.activeTarget and unitData.currentIndex or -unitData.currentIndex
 			end
 		end
 	end
@@ -1301,10 +1420,14 @@ if gadgetHandler:IsSyncedCode() then
 			local removeTargetFromList = false
 			checks = checks + 1
 
+			local wasUnavailable = list.unavailable[target]
 			local targetState = getTargetTrackingState(target, targetData.alwaysSeen, list.allyTeam, list.teamID)
 			-- Keep the reason so fullview can reveal unseen targets without revealing
 			-- dead/crashing ones, including transitions from unseen to gone.
 			list.unavailable[target] = targetState ~= TARGET_AVAILABLE and targetState or nil
+			if wasUnavailable ~= list.unavailable[target] and sentSharedTargetLists[list.id] then
+				sendSharedTargetEntryToUnsynced(list, index)
+			end
 			if targetState == TARGET_AVAILABLE then
 				list.unseenUntil[target] = nil
 			elseif targetState == TARGET_UNSEEN then
@@ -1445,6 +1568,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 		end
+		flushTargetsToUnsynced()
 	end
 else -- UNSYNCED
 	-- How many units' target lists are fully drawn before any are skipped.
@@ -1496,7 +1620,9 @@ else -- UNSYNCED
 
 	local drawAllTargets = {}
 	local drawTarget = {}
+	---@type table<integer, table?>
 	local targetList = {}
+	local sharedTargetLists = {}
 
 	function gadget:Initialize()
 		gadgetHandler:AddChatAction(
@@ -1511,7 +1637,11 @@ else -- UNSYNCED
 		)
 		gadgetHandler:AddSyncAction("targetList", handleTargetListEvent)
 		gadgetHandler:AddSyncAction("targetDrop", handleTargetDropEvent)
+		gadgetHandler:AddSyncAction("targetListShared", handleSharedTargetListEvent)
+		gadgetHandler:AddSyncAction("targetListReference", handleTargetListReferenceEvent)
+		gadgetHandler:AddSyncAction("targetListRelease", handleTargetListReleaseEvent)
 		gadgetHandler:AddSyncAction("targetIndex", handleTargetIndexEvent)
+		gadgetHandler:AddSyncAction("targetPause", handleTargetPauseEvent)
 		gadgetHandler:AddSyncAction("failCommand", handleFailCommand)
 
 		-- register cursor
@@ -1533,7 +1663,11 @@ else -- UNSYNCED
 		gadgetHandler:RemoveChatAction("targetdrawunit")
 		gadgetHandler:RemoveSyncAction("targetList")
 		gadgetHandler:RemoveSyncAction("targetDrop")
+		gadgetHandler:RemoveSyncAction("targetListShared")
+		gadgetHandler:RemoveSyncAction("targetListReference")
+		gadgetHandler:RemoveSyncAction("targetListRelease")
 		gadgetHandler:RemoveSyncAction("targetIndex")
+		gadgetHandler:RemoveSyncAction("targetPause")
 		gadgetHandler:RemoveSyncAction("failCommand")
 	end
 
@@ -1541,6 +1675,8 @@ else -- UNSYNCED
 	---@class UnitTargetEntryUnsynced
 	---@field target UnitOrPosition
 	---@field userTarget boolean? Target was set by the player rather than by Lua.
+	---@field unavailable boolean? Target is unavailable to the owning allyTeam.
+	---@field gone boolean? Target is dead or crashing, even if its unit ID still exists.
 
 	---Returns the unsynced mirror of the unit's target queue.
 	---@param unitID UnitID
@@ -1553,7 +1689,10 @@ else -- UNSYNCED
 	---@param unitID UnitID
 	---@return integer? index `nil` when the unit has no known targets.
 	function GG.getUnitTargetIndex(unitID)
-		return targetList[unitID] and targetList[unitID].currentIndex
+		local data = targetList[unitID]
+		if data and not data.paused then
+			return data.targetIndex
+		end
 	end
 
 	function handleFailCommand(_, teamID)
@@ -1612,12 +1751,69 @@ else -- UNSYNCED
 		end
 	end
 
+	function handleSharedTargetListEvent(_, listID, index, userTarget, trackingState, targetA, targetB, targetC)
+		local targets = sharedTargetLists[listID]
+		if not targets then
+			targets = {}
+			sharedTargetLists[listID] = targets
+		end
+		if not targetA then
+			for removeIndex = #targets, index, -1 do
+				targets[removeIndex] = nil
+			end
+			return
+		end
+		targets[index] = {
+			userTarget = userTarget,
+			unavailable = trackingState ~= TARGET_AVAILABLE,
+			gone = trackingState == TARGET_GONE,
+			target = (not targetB and targetA) or { targetA, targetB, targetC },
+		}
+	end
+
+	function handleTargetListReferenceEvent(_, unitID, listID)
+		local lists = targetList
+		if listID == 0 then
+			lists[unitID] = nil
+			return
+		end
+		local targets = sharedTargetLists[listID]
+		if not targets then
+			return
+		end
+		local unitData = lists[unitID]
+		if not unitData then
+			unitData = {
+				targetIndex = 1,
+				targetActive = false,
+			}
+			lists[unitID] = unitData
+		end
+		unitData.listID = listID
+		unitData.targets = targets
+		if unitData.targetIndex > #targets then
+			unitData.targetIndex = 1
+			unitData.targetActive = false
+		end
+	end
+
+	function handleTargetListReleaseEvent(_, listID)
+		sharedTargetLists[listID] = nil
+	end
+
 	function handleTargetIndexEvent(_, unitID, index, active)
 		if not targetList[unitID] then
 			return
 		end
 		targetList[unitID].targetIndex = index
 		targetList[unitID].targetActive = active
+	end
+
+	function handleTargetPauseEvent(_, unitID, paused)
+		local unitData = targetList[unitID]
+		if unitData then
+			unitData.paused = paused
+		end
 	end
 
 	function handleUnitTargetDrawEvent(_, _, params)
@@ -1633,34 +1829,41 @@ else -- UNSYNCED
 	end
 
 	local unitIconsDrawn = {}
-	local function drawUnitTarget(cacheKey, x, y, z)
+	local sharedQueuesDrawn = {}
+	local function drawUnitTarget(cacheKey, x, y, z, commandID)
 		glVertex(x, y, z)
+		cacheKey = commandID .. ":" .. cacheKey
 		if not unitIconsDrawn[cacheKey] then
 			-- avoid sending WorldIcons to engine at the same unit/location
-			spAddWorldIcon(CMD_UNIT_SET_TARGET, x, y, z)
+			spAddWorldIcon(commandID, x, y, z)
 			unitIconsDrawn[cacheKey] = true
 		end
 	end
 
+	-- Fullview overrides sensor visibility, not whether a target is still alive.
+	local function isValidTargetData(targetData)
+		return not targetData.gone
+			and (
+				type(targetData.target) == "table"
+				or ((fullview or not targetData.unavailable) and spValidUnitID(targetData.target))
+			)
+	end
+
 	local function drawTargetCommand(targetData)
-		if targetData and targetData.userTarget then
+		if targetData and targetData.userTarget and isValidTargetData(targetData) then
 			local target = targetData.target
 			local isUnitTarget = type(target) == "number"
+			local commandID = CMD_UNIT_SET_TARGET
 
-			if isUnitTarget and spValidUnitID(target) then
+			if isUnitTarget then
 				local _, _, _, x2, y2, z2 = spGetUnitPosition(target, false, true)
-				drawUnitTarget(target, x2, y2, z2)
+				drawUnitTarget(target, x2, y2, z2, commandID)
 			elseif not isUnitTarget and target then
 				-- 3d coordinate target
 				local x2, y2, z2 = target[1], target[2], target[3]
-				drawUnitTarget(x2 + y2 + z2, x2, y2, z2)
+				drawUnitTarget(x2 + y2 + z2, x2, y2, z2, commandID)
 			end
 		end
-	end
-
-	-- TODO: Need to handle unit ghosts. None of it works well currently.
-	local function isValidTargetData(targetData)
-		return type(targetData.target) == "table" or spValidUnitID(targetData.target)
 	end
 
 	local function getFirstValidTarget(targets)
@@ -1763,26 +1966,36 @@ else -- UNSYNCED
 		local init = false
 		local skipChunkSize, skipChunkLeft = 8, unitsFullDrawCount
 		local skipSize, skipLeft = 0, 0
-		for unitID, unitData in pairsNext, targetList do
-			if fullview or spGetUnitAllyTeam(unitID) == myAllyTeam then
-				if shouldDrawDecorations(unitID) then
-					if skipLeft == 0 then
-						if not init then
-							init = initDrawing()
-						end
+		do
+			local lists = targetList
+			for unitID, unitData in pairsNext, lists do
+				if fullview or spGetUnitAllyTeam(unitID) == myAllyTeam then
+					if shouldDrawDecorations(unitID) then
+						if skipLeft == 0 then
+							if not init then
+								init = initDrawing()
+							end
 
-						glBeginEnd(GL_LINES, drawCurrentTarget, unitID, unitData)
-						glBeginEnd(GL_LINE_STRIP, drawTargetQueue, unitData)
+							glColor(queueColour)
+							if not unitData.paused then
+								glBeginEnd(GL_LINES, drawCurrentTarget, unitID, unitData)
+							end
+							local queueKey = unitData.listID or unitID
+							if not sharedQueuesDrawn[queueKey] then
+								sharedQueuesDrawn[queueKey] = true
+								glBeginEnd(GL_LINE_STRIP, drawTargetQueue, unitData)
+							end
 
-						-- Use a gradual backoff to skip drawing commands at high unit counts.
-						skipChunkLeft = skipChunkLeft - 1
-						if skipChunkLeft == 0 then
-							skipChunkLeft = skipChunkSize
-							skipSize = math_min(16, 2 * (skipSize > 0 and skipSize or 1))
+							-- Use a gradual backoff to skip drawing commands at high unit counts.
+							skipChunkLeft = skipChunkLeft - 1
+							if skipChunkLeft == 0 then
+								skipChunkLeft = skipChunkSize
+								skipSize = math_min(16, 2 * (skipSize > 0 and skipSize or 1))
+							end
+							skipLeft = skipSize
+						else
+							skipLeft = skipLeft - 1
 						end
-						skipLeft = skipSize
-					else
-						skipLeft = skipLeft - 1
 					end
 				end
 			end
@@ -1792,6 +2005,7 @@ else -- UNSYNCED
 		end
 		drawTarget = {}
 		unitIconsDrawn = {}
+		sharedQueuesDrawn = {}
 	end
 
 	function gadget:DrawWorld()

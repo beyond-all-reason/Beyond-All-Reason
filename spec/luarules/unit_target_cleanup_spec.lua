@@ -386,6 +386,129 @@ describe("Set Target invalid-target cleanup", function()
 	end)
 end)
 
+local function loadTargetDrawing(synced, fullview)
+	local actions, icons = {}, {}
+	local function noop() end
+	local env = setmetatable({
+		gadget = {},
+		GG = {},
+		GameCMD = synced.env.GameCMD,
+		CMD = synced.env.CMD,
+		GL = { LINE_BITS = 1, LINE_STRIP = 2, LINES = 3 },
+		gl = setmetatable({
+			BeginEnd = function(_, fn, ...)
+				fn(...)
+			end,
+		}, {
+			__index = function()
+				return noop
+			end,
+		}),
+		gadgetHandler = {
+			IsSyncedCode = function()
+				return false
+			end,
+			AddChatAction = noop,
+			AddSyncAction = function(_, name, fn)
+				actions[name] = fn
+			end,
+		},
+		Spring = setmetatable({
+			GetLocalAllyTeamID = function()
+				return 1
+			end,
+			GetLocalTeamID = function()
+				return 1
+			end,
+			GetSpectatingState = function()
+				return fullview, fullview
+			end,
+			GetUnitAllyTeam = function()
+				return 1
+			end,
+			GetUnitTeam = function()
+				return 1
+			end,
+			IsUnitSelected = function()
+				return true
+			end,
+			ValidUnitID = function()
+				return true
+			end,
+			GetUnitPosition = function(id)
+				return id, 0, 0, id, 0, 0
+			end,
+			GetUnitWeaponTarget = function()
+				return 1, true, 10
+			end,
+			AddWorldIcon = function(_, x)
+				icons[x] = true
+			end,
+		}, {
+			__index = function()
+				return noop
+			end,
+		}),
+		CallAsTeam = function(_, fn, ...)
+			return fn(...)
+		end,
+	}, { __index = _G })
+	local chunk = assert(loadfile("luarules/gadgets/unit_target_on_the_move.lua"))
+	setfenv(chunk, env)
+	chunk()
+	env.gadget:Initialize()
+	local nextEvent = 1
+	return function()
+		for i = nextEvent, #synced.events do
+			local event = synced.events[i]
+			if actions[event[1]] then
+				actions[event[1]](unpack(event))
+			end
+		end
+		nextEvent = #synced.events + 1
+		icons = {}
+		env.gadget:DrawWorld()
+		return icons
+	end,
+		env.GG
+end
+
+describe("Set Target drawing while shared-list removal is pending", function()
+	for _, fullview in ipairs({ false, true }) do
+		for _, kind in ipairs({ "dead", "crashing" }) do
+			it("hides a " .. kind .. " queued target with fullview=" .. tostring(fullview), function()
+				local g = loadTargetGadget()
+				local draw = loadTargetDrawing(g, fullview)
+				g.set(10)
+				g.set(20, true)
+				g.update(1)
+				assert.is_true(draw()[20])
+				g[kind == "dead" and "deadTargets" or "crashingTargets"][20] = true
+				g.update(2)
+				assert.are.equal(1, #g.env.GG.GetUnitTargetList(1))
+				local icons = draw()
+				assert.is_true(icons[10])
+				assert.is_nil(icons[20])
+			end)
+		end
+	end
+
+	it("keeps unseen live targets visible to fullview, then hides them when they crash", function()
+		local g = loadTargetGadget()
+		local playerDraw, spectatorDraw = loadTargetDrawing(g, false), loadTargetDrawing(g, true)
+		g.set(10)
+		g.set(20, true)
+		g.losStates[20] = 0
+		g.update(1)
+		assert.is_nil(playerDraw()[20])
+		assert.is_true(spectatorDraw()[20])
+		g.crashingTargets[20] = true
+		g.update(2)
+		assert.is_nil(spectatorDraw()[20])
+	end)
+end)
+
+-- Load the real controller alongside the targeting gadget, sharing only GG.
 local function loadCrashController(shared)
 	local destroyed = {}
 	local controller
@@ -497,6 +620,68 @@ describe("Set Target review regressions", function()
 		end
 		return result
 	end
+	for _, finishTransfer in ipairs({ false, true }) do
+		it(
+			"releases unsynced lists after " .. (finishTransfer and "complete" or "partial") .. " transmission",
+			function()
+				local teams = {}
+				for unitID = 1, 17 do
+					teams[unitID] = 1
+				end
+				local g = loadTargetGadget(teams)
+				-- Mixed lengths cross the 8192-entry budget inside a list, regardless
+				-- of iteration order. Each unit owns a distinct shared list.
+				for unitID = 1, 17 do
+					local first = 1000 + unitID * 600
+					order(g, ids(first, first + (unitID == 17 and 511 or 499)), nil, unitID)
+				end
+				g.update(1)
+				local started, complete = {}, {}
+				for _, event in ipairs(g.events) do
+					if event[1] == "targetListShared" then
+						if event[6] then
+							started[event[2]] = true
+						else
+							complete[event[2]] = true
+						end
+					end
+				end
+				local partialID
+				for listID in pairs(started) do
+					if not complete[listID] then
+						assert.is_nil(partialID)
+						partialID = listID
+					end
+				end
+				assert.is_not_nil(partialID)
+				for _, event in ipairs(g.events) do
+					if event[1] == "targetListReference" then
+						assert.is_not.equal(partialID, event[3])
+					end
+				end
+				if finishTransfer then
+					g.update(2)
+				end
+				local firstReleaseEvent = #g.events + 1
+				for unitID = 1, 17 do
+					g.env.gadget:UnitDestroyed(unitID, 1, 1)
+				end
+				for frame = 3, 7 do
+					g.update(frame)
+				end
+				local released = {}
+				for index = firstReleaseEvent, #g.events do
+					local event = g.events[index]
+					if event[1] == "targetListRelease" then
+						assert.is_nil(released[event[2]])
+						released[event[2]] = true
+					end
+					assert.is_not.equal("targetListShared", event[1])
+				end
+				assert.same(started, released)
+			end
+		)
+	end
 	it("caps replacement lists at 512 distinct targets", function()
 		local g = loadTargetGadget()
 		local targets = ids(10, 609)
@@ -523,14 +708,31 @@ describe("Set Target review regressions", function()
 			assert.equal(521, list[512].target)
 		end
 	end)
+	it("hides the unsynced index while a manual attack takes precedence", function()
+		local g = loadTargetGadget()
+		local draw, mirror = loadTargetDrawing(g, true)
+		order(g, { 10, 20 })
+		g.command(g.env.CMD.ATTACK, 30)
+		g.update(15)
+		draw()
+		assert.is_nil(mirror.getUnitTargetIndex(1))
+		assert.equal(2, #mirror.getUnitTargetList(1))
+		g.command(nil)
+		g.update(30)
+		draw()
+		assert.equal(1, mirror.getUnitTargetIndex(1))
+	end)
+
 	for _, count in ipairs({ 129, 255, 256, 257, 512 }) do
 		it("retains the engaged target at index " .. count .. " during competing writes", function()
 			local g = loadTargetGadget()
+			local draw, mirror = loadTargetDrawing(g, true)
 			g.canTarget(function(target)
 				return target == 900
 			end)
 			order(g, { 900 })
 			g.update(1)
+			draw()
 			order(g, ids(10, count + 8), { meta = true })
 			for frame = 2, 8 do
 				g.env.Spring.SetUnitTarget(1, 999)
@@ -539,6 +741,14 @@ describe("Set Target review regressions", function()
 				assert.equal(count, g.env.GG.GetUnitTargetIndex(1))
 				assert.is_true(#g.checks <= 128)
 			end
+			draw()
+			local list = mirror.getUnitTargetList(1)
+			assert.equal(count, #list)
+			for index = 1, count - 1 do
+				assert.equal(9 + index, list[index].target)
+			end
+			assert.equal(count, mirror.getUnitTargetIndex(1))
+			assert.equal(900, list[count].target)
 		end)
 	end
 
@@ -774,6 +984,33 @@ describe("Set Target review regressions", function()
 		end
 		assert.equal(2, #g.env.GG.GetUnitTargetList(1))
 		assert.is_nil(g.env.GG.GetUnitTargetList(2))
+	end)
+
+	it("extends a list with a single owner instead of replacing it", function()
+		local g = loadTargetGadget()
+		g.set(10)
+		g.update(1)
+		local listID = g.env.GG.GetUnitTargetListID(1)
+		for i = #g.events, 1, -1 do
+			g.events[i] = nil
+		end
+		for targetID = 11, 40 do
+			g.set(targetID, true)
+		end
+		assert.equal(listID, g.env.GG.GetUnitTargetListID(1))
+		assert.equal(31, #g.env.GG.GetUnitTargetList(1))
+		g.update(2)
+		-- Unsynced learns about the new entries of the list it already knows.
+		local sent = {}
+		for _, event in ipairs(g.events) do
+			if event[1] == "targetListShared" and event[2] == listID and event[6] then
+				sent[event[3]] = event[6]
+			end
+		end
+		assert.is_nil(sent[1])
+		for index = 2, 31 do
+			assert.equal(9 + index, sent[index])
+		end
 	end)
 
 	it("does not change the list of other owners when one of them appends", function()
