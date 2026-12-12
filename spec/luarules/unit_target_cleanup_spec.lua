@@ -523,6 +523,25 @@ describe("Set Target review regressions", function()
 			assert.equal(521, list[512].target)
 		end
 	end)
+	for _, count in ipairs({ 129, 255, 256, 257, 512 }) do
+		it("retains the engaged target at index " .. count .. " during competing writes", function()
+			local g = loadTargetGadget()
+			g.canTarget(function(target)
+				return target == 900
+			end)
+			order(g, { 900 })
+			g.update(1)
+			order(g, ids(10, count + 8), { meta = true })
+			for frame = 2, 8 do
+				g.env.Spring.SetUnitTarget(1, 999)
+				g.update(frame)
+				assert.equal(900, g.target())
+				assert.equal(count, g.env.GG.GetUnitTargetIndex(1))
+				assert.is_true(#g.checks <= 128)
+			end
+		end)
+	end
+
 	it("keeps the original expiry of unseen targets behind a prepend", function()
 		local g = loadTargetGadget()
 		order(g, { 10, 20 })

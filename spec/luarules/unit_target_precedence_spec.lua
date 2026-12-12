@@ -184,6 +184,53 @@ local function loadTargetGadget(sourceCount, unitTeams)
 	}
 end
 
+describe("Set Target precedence after shared-list updates", function()
+	for _, frame in ipairs({ 1, 15 }) do
+		it("reasserts targets outside the scan chunk on frame " .. frame, function()
+			local g = loadTargetGadget(80)
+			for unitID = 1, 80 do
+				g.set(1000, false, true, unitID)
+				g.env.Spring.SetUnitTarget(unitID, 2000)
+			end
+			g.update(frame)
+			for unitID = 1, 80 do
+				assert.are.equal(1000, g.targetsByUnit[unitID])
+			end
+			assert.is_true(#g.checks <= 32)
+		end)
+	end
+
+	it("reasserts engaged targets after the scan budget is exhausted", function()
+		local g = loadTargetGadget(400)
+		local targets = {}
+		for index = 1, 300 do
+			targets[index] = 1000 + index
+		end
+		for unitID = 1, 400 do
+			g.set(targets, false, true, unitID)
+			g.env.Spring.SetUnitTarget(unitID, 2000)
+		end
+		g.canTarget(function()
+			return false
+		end)
+		g.update(1)
+		assert.are.equal(8192, #g.checks)
+		for unitID = 65, 400 do
+			assert.are.equal(1001, g.targetsByUnit[unitID])
+		end
+	end)
+
+	it("keeps Cancel Target available while paused and clears it on cancellation", function()
+		local g = loadTargetGadget()
+		g.command(g.env.CMD.WAIT)
+		g.set(10)
+		assert.are.equal(1, g.rules.hasPriorityTarget)
+		g.env.gadget:AllowCommand(1, 1, 1, g.env.GameCMD.UNIT_CANCEL_TARGET, {}, { coded = 0 }, 1, 1)
+		assert.is_nil(g.rules.hasPriorityTarget)
+		assert.is_nil(g.env.GG.GetUnitTargetList(1))
+	end)
+end)
+
 describe("Set Target scan budgets", function()
 	it("bounds shared validation on slow frames and eventually visits every list", function()
 		local g = loadTargetGadget(40)
@@ -266,6 +313,83 @@ describe("Set Target scan budgets", function()
 		end
 	end)
 
+	it("does not exhaust the frame budget on already acquired first targets", function()
+		local g = loadTargetGadget(400)
+		local targets = {}
+		for i = 1, 128 do
+			targets[i] = 1000 + i
+		end
+		for sourceID = 1, 400 do
+			g.set(targets, false, true, sourceID)
+		end
+		g.update(1)
+		assert.is_true(#g.checks > 64, "the old 128-entry sweeps stop after 64 units")
+		assert.is_true(#g.checks <= 80)
+		for _, targetID in ipairs(g.checks) do
+			assert.are.equal(1001, targetID)
+		end
+	end)
+
+	it("switches to the next attackable target in the same update", function()
+		local g = loadTargetGadget()
+		g.set({ 10, 20, 30 }, false, true)
+		assert.are.equal(10, g.target())
+		g.canTarget(function(targetID)
+			return targetID ~= 10
+		end)
+		g.update(1)
+		assert.are.equal(20, g.target())
+		assert.same({ 10, 20 }, g.checks)
+	end)
+
+	it("restores an unchanged Set Target after the engine replaces its weapon target", function()
+		local g = loadTargetGadget()
+		g.set(10)
+		assert.are.equal(10, g.target())
+		-- Simulate automatic engine targeting between gadget updates.
+		g.env.Spring.SetUnitTarget(1, 20)
+		g.update(1)
+		assert.are.equal(10, g.target())
+	end)
+
+	it("checks a single target only once per update", function()
+		local g = loadTargetGadget()
+		g.set(10, false, true)
+		g.update(1)
+		assert.same({ 10 }, g.checks)
+		assert.are.equal(10, g.target())
+	end)
+
+	it("checks every short-list entry at most once, including unavailable weapon targets", function()
+		local g = loadTargetGadget()
+		g.canTarget(function()
+			return false
+		end)
+		g.set({ 10, 20, 30 }, false, true)
+		g.update(1)
+		assert.same({ 10, 20, 30 }, g.checks)
+		g.canTarget(function(targetID)
+			return targetID == 20
+		end)
+		g.update(2)
+		assert.same({ 10, 20 }, g.checks)
+		assert.are.equal(20, g.target())
+	end)
+
+	it("stops at the first attackable target even in a long list", function()
+		local g = loadTargetGadget()
+		local targets = {}
+		for i = 1, 300 do
+			targets[i] = 1000 + i
+		end
+		g.set(targets, false, true)
+		g.update(1)
+		assert.are.equal(1001, g.target())
+		g.update(2)
+		assert.same({ 1001 }, g.checks)
+		assert.are.equal(1001, g.target())
+	end)
+
 	it("shares validation removals with every owner before resuming target acquisition", function()
 		local g = loadTargetGadget(80)
 		for unitID = 1, 80 do
@@ -287,4 +411,32 @@ describe("Set Target scan budgets", function()
 		end
 	end)
 
+	it("continues a long scan across updates and eventually reacquires a higher-priority target", function()
+		local g = loadTargetGadget()
+		local targets = {}
+		for i = 1, 300 do
+			targets[i] = 1000 + i
+		end
+		g.canTarget(function(targetID)
+			return targetID == 1300
+		end)
+		g.set(targets, false, true)
+		for frame = 1, 3 do
+			g.update(frame)
+			assert.are.equal(frame < 3 and 128 or 44, #g.checks)
+			local seen = {}
+			for _, targetID in ipairs(g.checks) do
+				assert.is_nil(seen[targetID])
+				seen[targetID] = true
+			end
+		end
+		assert.are.equal(1300, g.target())
+		g.canTarget(function(targetID)
+			return targetID == 1001 or targetID == 1300
+		end)
+		for frame = 4, 6 do
+			g.update(frame)
+		end
+		assert.are.equal(1001, g.target())
+	end)
 end)

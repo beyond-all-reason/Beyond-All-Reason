@@ -28,6 +28,10 @@ if gadgetHandler:IsSyncedCode() then
 	local targetListLengthMax = 512
 	-- Keep a unit target for this many seconds after it leaves LOS or radar.
 	local unseenGraceTime = 1.5
+	-- Per-unit and global caps on expensive weapon-targetability checks. The
+	-- global cap prevents a large shared order from monopolizing a sim frame.
+	local targetChecksPerUnitUpdate = 128
+	local targetChecksPerFrame = 8192
 	-- Per-list and global caps on LOS, death, and alliance validity checks. List
 	-- validation is shared, so each target is checked once rather than per unit.
 	local listValidityChecksPerUpdate = 256
@@ -624,9 +628,10 @@ if gadgetHandler:IsSyncedCode() then
 				allyTeam = spGetUnitAllyTeam(unitID),
 				weapons = unitWeapons[unitDefID],
 				currentIndex = 1,
+				scanIndex = 1,
 			}
 		if mode ~= "append" then
-			-- Keep the active target if it survived the edit.
+			-- Restart the priority scan without losing the target between scan slices.
 			local index = retainedIndex(list, data.activeTarget)
 			if index then
 				data.activeTarget = list.entries[index].target
@@ -634,6 +639,7 @@ if gadgetHandler:IsSyncedCode() then
 				setTargetPassive(unitID, data)
 			end
 			data.currentIndex = index or 1
+			data.scanIndex = 1
 		end
 		assignTargetList(data, list)
 		setTargetData[unitID] = data
@@ -666,6 +672,10 @@ if gadgetHandler:IsSyncedCode() then
 			elseif index < unitData.currentIndex then
 				unitData.currentIndex = unitData.currentIndex - 1
 			end
+			if index < unitData.scanIndex then
+				unitData.scanIndex = unitData.scanIndex - 1
+			end
+			unitData.scanIndex = min(unitData.scanIndex, #replacement.entries)
 			queueTargetsToUnsynced(unitID, index)
 		end
 	end
@@ -726,6 +736,7 @@ if gadgetHandler:IsSyncedCode() then
 			-- The active target remains the same.
 		end
 		---@diagnostic disable-next-line: assign-type-mismatch -- Both inputs are integer indices.
+		unitData.scanIndex = min(unitData.scanIndex, #entries)
 		queueTargetsToUnsynced(unitID, minIndex)
 	end
 
@@ -1237,6 +1248,7 @@ if gadgetHandler:IsSyncedCode() then
 			local unitID = unitData.unitID
 			if unitData.targetList == oldList then
 				local newCurrentIndex = oldToNewIndex[unitData.currentIndex]
+				local newScanIndex = nextRetainedIndex(unitData.scanIndex or 1)
 				local activeTarget = unitData.activeTarget
 				if activeTarget ~= nil and removedTargets[activeTarget] then
 					setTargetPassive(unitID, unitData)
@@ -1244,6 +1256,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 				assignTargetList(unitData, newList)
 				unitData.currentIndex = newCurrentIndex or 1
+				unitData.scanIndex = newScanIndex
 				queueTargetsToUnsynced(unitID)
 			end
 		end
@@ -1343,44 +1356,78 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local function updateTargetList(unitID)
+	local function updateTargetList(unitID, frame, checkBudget)
 		local unitData = activeTargets[unitID]
 		if not unitData then
 			removeFromQueue(unitID)
-			return
+			return 0
 		end
-		local index = 1
-		while unitData.targets and index <= #unitData.targets do
+		unitData.lastTargetUpdateFrame = frame
+
+		local checks = 0
+		local maxChecks = min(targetChecksPerUnitUpdate, checkBudget, #unitData.targets)
+		local index = unitData.scanIndex or 1
+		local activeIndex = unitData.activeTarget and unitData.currentIndex
+		local activeIsAttackable = false
+		-- Keep an active target refreshed while a long list is searched over several updates.
+		if activeIndex and (activeIndex < index or activeIndex >= index + maxChecks) then
+			checks = checks + 1
+			local target = unitData.activeTarget
+			activeIsAttackable = checkTarget(unitData.teamID, target)
+				and testTarget(unitID, unitData.teamID, unitData.weapons, target)
+		end
+
+		while checks < maxChecks and unitData.targets and index <= #unitData.targets do
 			local target = unitData.targets[index].target
+			checks = checks + 1
 			if not checkTarget(unitData.teamID, target) then
 				removeTarget(unitID, unitData, index, true)
+				activeIndex = unitData.activeTarget and unitData.currentIndex
 			elseif testTarget(unitID, unitData.teamID, unitData.weapons, target) then
-				setTargetActive(unitID, unitData, index)
-				return
+				if not activeIsAttackable or not activeIndex or index <= activeIndex then
+					setTargetActive(unitID, unitData, index)
+				else
+					setTargetActive(unitID, unitData, activeIndex)
+				end
+				unitData.scanIndex = 1
+				return checks
 			else
 				index = index + 1
 			end
 		end
+
 		if unitData.targets then
-			setTargetPassive(unitID, unitData)
+			unitData.scanIndex = index > #unitData.targets and 1 or index
+			if activeIsAttackable and activeIndex then
+				setTargetActive(unitID, unitData, activeIndex)
+			else
+				setTargetPassive(unitID, unitData)
+			end
 		end
+		return checks
 	end
 
-	local function processTargetListChunk()
+	local function processTargetListChunk(frame)
 		if workQueueLength == 0 then
 			return
 		end
 		local processCount = clamp(workQueueLength / updateFrames, min(workQueueLength, chunkSizeMin), chunkSizeMax)
+		local checks = 0
 		for _ = 1, processCount do
+			if checks >= targetChecksPerFrame then
+				break
+			end
 			if workQueueIndex > workQueueLength then
 				workQueueIndex = 1
 			end
 			local unitID = updateWorkQueue[workQueueIndex]
 			workQueueIndex = workQueueIndex + 1
-			updateTargetList(unitID)
+			checks = checks + updateTargetList(unitID, frame, targetChecksPerFrame - checks)
 		end
 	end
 
+	-- Weapons re-read the unit target on any frame, and an Attack command will replace it whenever
+	-- the unit is able to fire. So we re-apply the target every frame to prevent target jittering.
 	function gadget:GameFrame(frame)
 		teamQueryCaches = {}
 		explicitTargetListCache = {}
@@ -1388,7 +1435,16 @@ if gadgetHandler:IsSyncedCode() then
 		if frame % 15 == 0 then
 			processSlowListUpdates()
 		end
-		processTargetListChunk()
+		processTargetListChunk(frame)
+		for unitID, unitData in pairsNext, activeTargets do
+			if unitData.activeTarget and unitData.lastTargetUpdateFrame ~= frame then
+				if checkTarget(unitData.teamID, unitData.activeTarget) then
+					reapplyTarget(unitID, unitData.targets[unitData.currentIndex])
+				else
+					setTargetPassive(unitID, unitData)
+				end
+			end
+		end
 	end
 else -- UNSYNCED
 	-- How many units' target lists are fully drawn before any are skipped.
