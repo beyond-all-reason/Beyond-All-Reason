@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------------
---- Detection levels and per-trigger latches for UnitDetected and UnitUndetected.
+--- Detection levels and per-condition latches for UnitDetected and UnitUndetected.
 ---
---- Both triggers read the same level stream and must agree on when a unit rises
+--- Both condition types read the same level stream and must agree on when a unit rises
 --- into, or falls out of, the sensors that each of them was configured to watch.
 --------------------------------------------------------------------------------
 
@@ -152,20 +152,20 @@ local function compileLevelMask(sensorTypes)
 end
 
 ---Build the DetectionUpdate artificial callin for UnitDetected and UnitUndetected.
----Each runs the same update except for only one boolean comparison, and owns their
----own triggers, while sharing a common set of detection levels.
+---Each runs the same update on its conditions except for one boolean comparison, and both
+---share one set of detection levels.
 ---@param fireOnDetection boolean true := rising, false := falling
 ---@param matchesUnit fun(parameters, context, unitID, unitDefID): boolean
 local function newDetectionUpdate(fireOnDetection, matchesUnit)
-	return function(trigger, triggerID, context, dirtyUnits)
-		local parameters = trigger.parameters
+	return function(condition, context, dirtyUnits)
+		local parameters = condition.parameters
 		local sensorAllyTeam = parameters.sensorAllianceName
-		local latched = table.ensureTable(latches, triggerID)
+		local latched = table.ensureTable(latches, condition)
 
-		local levelMask = trigger.levelMask
+		local levelMask = condition.levelMask
 		if not levelMask then
 			levelMask = compileLevelMask(parameters.sensorTypes)
-			trigger.levelMask = levelMask
+			condition.levelMask = levelMask
 		end
 
 		for unitID in pairs(dirtyUnits) do
@@ -180,7 +180,7 @@ local function newDetectionUpdate(fireOnDetection, matchesUnit)
 					and Spring.GetUnitIsDead(unitID) == false
 					and matchesUnit(parameters, context, unitID, Spring.GetUnitDefID(unitID))
 				then
-					context.ActivateTrigger(trigger)
+					context.ActivateTrigger(condition)
 				end
 			end
 		end
@@ -189,8 +189,8 @@ end
 
 ---Remove any detection latches against a unit without reporting anything.
 ---Use this to match the engine behavior, i.e. death is not non-detection.
-local function clear(triggerID, unitID)
-	local latch = latches[triggerID]
+local function clear(condition, unitID)
+	local latch = latches[condition]
 	if latch then
 		latch[unitID] = nil
 	end

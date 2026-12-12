@@ -97,7 +97,7 @@ local function registerParameters(parameters, schema, registered)
 end
 
 --- Objective fields and condition thresholds resolve once, when the mission starts.
---- objectives_loader built each objective's condition record before variables were
+--- objectives_loader built each objective's trigger before variables were
 --- known, so the resolved threshold is copied onto it here.
 local function resolveObjectiveFields(objectives, triggers)
 	for objectiveID, objective in pairs(objectives) do
@@ -112,9 +112,10 @@ end
 
 local function resolveTriggerThresholds(triggers)
 	for _, trigger in pairs(triggers) do
+		local condition = trigger.condition
 		for _, fieldName in ipairs(objectivesLoader.ThresholdFields) do
-			if hasVariableReference(trigger[fieldName]) then
-				trigger[fieldName] = resolveValue(trigger[fieldName])
+			if hasVariableReference(condition[fieldName]) then
+				condition[fieldName] = resolveValue(condition[fieldName])
 			end
 		end
 	end
@@ -128,7 +129,8 @@ local function resolveReferences(triggers, actions, objectives, processValue)
 	local registered = {}
 	local conditionSchema = GG["MissionAPI"].ConditionDefinitions.Parameters
 	for _, trigger in pairs(triggers) do
-		registerParameters(trigger.parameters, conditionSchema[trigger.type], registered)
+		local condition = trigger.condition
+		registerParameters(condition.parameters, conditionSchema[condition.type], registered)
 	end
 	local actionSchema = GG["MissionAPI"].ActionDefinitions.Parameters
 	for _, action in pairs(actions) do

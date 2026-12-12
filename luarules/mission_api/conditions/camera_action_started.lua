@@ -5,11 +5,11 @@ return {
 	kind = ConditionKinds.Event,
 	parameters = {},
 	callins = {
-		CameraActionChanged = function(trigger, triggerID, context, started)
+		CameraActionChanged = function(condition, context, started)
 			if started ~= true then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

@@ -16,12 +16,12 @@
 
 local ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua")
 
-local statisticsTriggerCounts = {}
-local processTriggersOfType, activateTrigger, evaluateLastValue, conditionKinds
+local statisticsConditionCounts = {}
+local processConditionsOfType, activateTrigger, evaluateLastValue, conditionKinds
 local batch ---@type table
 
 local function init(dependencies)
-	processTriggersOfType = dependencies.processTriggersOfType
+	processConditionsOfType = dependencies.processConditionsOfType
 	activateTrigger = dependencies.activateTrigger
 	evaluateLastValue = dependencies.evaluateLastValue
 	conditionKinds = dependencies.conditionKinds
@@ -33,25 +33,26 @@ local function updateUnitStatistics(conditionType, teamID, unitDefName, unitName
 
 	local isMetric = conditionKinds[conditionType] == ConditionKinds.Metric
 
-	processTriggersOfType(conditionType, function(trigger, triggerID)
-		if teamID ~= trigger.parameters.teamName then
+	processConditionsOfType(conditionType, function(condition)
+		local parameters = condition.parameters
+		if teamID ~= parameters.teamName then
 			return
 		end
-		if trigger.parameters.unitDefName and unitDefName ~= trigger.parameters.unitDefName then
+		if parameters.unitDefName and unitDefName ~= parameters.unitDefName then
 			return
 		end
-		if trigger.parameters.unitName and not unitNames[trigger.parameters.unitName] then
+		if parameters.unitName and not unitNames[parameters.unitName] then
 			return
 		end
 
-		local count = (statisticsTriggerCounts[triggerID] or 0) + direction
-		statisticsTriggerCounts[triggerID] = count
+		local count = (statisticsConditionCounts[condition] or 0) + direction
+		statisticsConditionCounts[condition] = count
 
 		if isMetric then
-			trigger.lastValue = count
-			batch.DeferNetValue(evaluateLastValue, trigger)
+			condition.lastValue = count
+			batch.DeferNetValue(evaluateLastValue, condition)
 		elseif direction > 0 then
-			batch.Defer(activateTrigger, trigger)
+			batch.Defer(activateTrigger, condition)
 		end
 	end)
 end

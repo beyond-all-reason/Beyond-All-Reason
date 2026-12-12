@@ -497,7 +497,7 @@ local function validateObjectivesSection(context, report, validateFieldValue, va
 				objective,
 				"Field"
 			)
-			-- The condition record is registered before the difficulty and variables are resolved,
+			-- The objective's trigger is built before the difficulty and variables are resolved,
 			-- so its type can't vary. Its parameters and threshold can, as any trigger's.
 			if type(objective.type) == "table" then
 				objectiveReport.Error(

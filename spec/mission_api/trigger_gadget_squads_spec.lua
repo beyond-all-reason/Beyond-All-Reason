@@ -260,7 +260,7 @@ end
 ---Runs a step as the action of a trigger, which is the batch every mission action runs in.
 local function runMissionAction(step)
 	actions.mission = step
-	GG["MissionAPI"].ActivateTrigger(GG["MissionAPI"].Triggers.mission)
+	GG["MissionAPI"].ActivateTrigger("mission")
 end
 
 local function isAssembled(squadName)

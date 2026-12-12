@@ -34,8 +34,8 @@ describe("mission_api.conditions.construction_started", function()
 		end
 	end)
 
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	-- The gadget's build claims live across the mission; each built context carries its own,
@@ -45,17 +45,15 @@ describe("mission_api.conditions.construction_started", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
 	-- unitID 100 is the nanoframe
 	-- builderID carries the builder's defID anyway so this is double-used; see GetUnitDefID above; maybe too confusing.
-	local function created(trigger, context, unitDefID, unitTeam, builderID)
-		onUnitCreated(trigger, triggerID, context, 100, unitDefID, unitTeam, builderID)
+	local function created(condition, context, unitDefID, unitTeam, builderID)
+		onUnitCreated(condition, context, 100, unitDefID, unitTeam, builderID)
 	end
 
 	-- goes through AllowUnitCreation => is rejected but becomes a build-assist.
-	local function assisted(trigger, context, unitDefID, unitTeam, builderID)
-		onBuildAssisted(trigger, triggerID, context, 100, unitDefID, unitTeam, builderID)
+	local function assisted(condition, context, unitDefID, unitTeam, builderID)
+		onBuildAssisted(condition, context, 100, unitDefID, unitTeam, builderID)
 	end
 
 	it("declares its type and parameters", function()
@@ -77,20 +75,20 @@ describe("mission_api.conditions.construction_started", function()
 
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
-		created(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0, 10) -- unitDefID 2 = armwin
+		created(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 2, 0, 10) -- unitDefID 2 = armwin
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName", function()
 		local context, fired = newContext()
-		created(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 9, 10)
+		created(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 9, 10)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by builderDefName", function()
 		local context, fired = newContext()
 		created(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "corck" }),
+			newCondition({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "corck" }),
 			context,
 			1,
 			0,
@@ -98,7 +96,7 @@ describe("mission_api.conditions.construction_started", function()
 		) -- builder 10 = armck
 		assert.are.equal(0, fired())
 		created(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "armck" }),
+			newCondition({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "armck" }),
 			context,
 			1,
 			0,
@@ -113,7 +111,7 @@ describe("mission_api.conditions.construction_started", function()
 			return false
 		end
 		created(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, builderName = "engineer" }),
+			newCondition({ includeUnit = { unitDefName = { [1] = true } }, builderName = "engineer" }),
 			context,
 			1,
 			0,
@@ -127,20 +125,20 @@ describe("mission_api.conditions.construction_started", function()
 			return false
 		end
 		local context, fired = newContext()
-		created(trigger({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, 10)
+		created(newCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, 1, 0, 10)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires for a matching construction", function()
 		local context, fired = newContext()
-		created(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0, 10)
+		created(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0, 10)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not fire a builder-filtered trigger when there is no builder", function()
 		local context, fired = newContext()
 		created(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "armck" }),
+			newCondition({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "armck" }),
 			context,
 			1,
 			0,
@@ -151,14 +149,14 @@ describe("mission_api.conditions.construction_started", function()
 
 	it("fires for a matching build-assist", function()
 		local context, fired = newContext()
-		assisted(trigger({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0, 10)
+		assisted(newCondition({ includeUnit = { unitDefName = { [1] = true }, teamName = 0 } }), context, 1, 0, 10)
 		assert.are.equal(1, fired())
 	end)
 
 	it("filters a build-assist by its assisting builder", function()
 		local context, fired = newContext()
 		assisted(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "corck" }),
+			newCondition({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "corck" }),
 			context,
 			1,
 			0,
@@ -166,7 +164,7 @@ describe("mission_api.conditions.construction_started", function()
 		) -- builder 10 = armck
 		assert.are.equal(0, fired())
 		assisted(
-			trigger({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "armck" }),
+			newCondition({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "armck" }),
 			context,
 			1,
 			0,
@@ -177,7 +175,7 @@ describe("mission_api.conditions.construction_started", function()
 
 	it("fires for an assist when the build frame itself did not match", function()
 		local context, fired = newContext()
-		local watchTheCorck = trigger({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "corck" })
+		local watchTheCorck = newCondition({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "corck" })
 		created(watchTheCorck, context, 1, 0, 10) -- placed by armck, so no match and no claim
 		assert.are.equal(0, fired())
 		assisted(watchTheCorck, context, 1, 0, 11) -- joined by corck
@@ -186,7 +184,7 @@ describe("mission_api.conditions.construction_started", function()
 
 	it("does not fire again for a buildee it already started on", function()
 		local context, fired = newContext()
-		local watchTheSolar = trigger({ includeUnit = { unitDefName = { [1] = true } } })
+		local watchTheSolar = newCondition({ includeUnit = { unitDefName = { [1] = true } } })
 		created(watchTheSolar, context, 1, 0, 10)
 		assisted(watchTheSolar, context, 1, 0, 11)
 		assert.are.equal(1, fired())
@@ -194,7 +192,7 @@ describe("mission_api.conditions.construction_started", function()
 
 	it("fires once for a buildee no matter how many builders join it", function()
 		local context, fired = newContext()
-		local watchTheSolar = trigger({ includeUnit = { unitDefName = { [1] = true } } })
+		local watchTheSolar = newCondition({ includeUnit = { unitDefName = { [1] = true } } })
 		assisted(watchTheSolar, context, 1, 0, 10)
 		assisted(watchTheSolar, context, 1, 0, 11)
 		assert.are.equal(1, fired())
@@ -208,7 +206,7 @@ describe("mission_api.conditions.construction_started", function()
 				return valid
 			end)
 			:Build()
-		local watchTheSolar = trigger({ includeUnit = { unitDefName = { [1] = true } } })
+		local watchTheSolar = newCondition({ includeUnit = { unitDefName = { [1] = true } } })
 
 		created(watchTheSolar, context, 1, 0, 10)
 		assert.are.equal(0, context.timesFired())

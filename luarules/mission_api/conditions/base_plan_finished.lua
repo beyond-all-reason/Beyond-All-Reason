@@ -10,15 +10,15 @@ return {
 		requiresOneOf = { 'basePlanName', 'teamName' },
 	},
 	callins = {
-		BasePlanFinished = function(trigger, triggerID, context, basePlanName, teamID)
-			local parameters = trigger.parameters
+		BasePlanFinished = function(condition, context, basePlanName, teamID)
+			local parameters = condition.parameters
 			if parameters.basePlanName and parameters.basePlanName ~= basePlanName then
 				return
 			end
 			if parameters.teamName and parameters.teamName ~= teamID then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

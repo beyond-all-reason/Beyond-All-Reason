@@ -73,12 +73,8 @@ describe("api_missions_triggers loadout names", function()
 			type = UNITS_OWNED,
 			parameters = { teamName = 0, unitName = unitName },
 			atLeast = atLeast,
-			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+			settings = { repeating = true },
 			actions = {},
-			triggered = false,
-			repeatCount = 0,
-			occurrences = 0,
-			metricSatisfied = false,
 		}
 	end
 
@@ -140,12 +136,8 @@ describe("api_missions_triggers interface events", function()
 		return {
 			type = conditionType,
 			parameters = parameters,
-			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+			settings = { repeating = true },
 			actions = {},
-			triggered = false,
-			repeatCount = 0,
-			occurrences = 0,
-			metricSatisfied = false,
 		}
 	end
 
@@ -279,6 +271,69 @@ describe("api_missions_triggers interface events", function()
 	end)
 end)
 
+describe("api_missions_triggers area tracking", function()
+	local UNIT_ENTERED = 14
+	local missionApi ---@type table
+	local onUnitsEnteredByArea ---@type table<table, fun(unitIDs: integer[], key: table)>
+
+	before_each(function()
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local unitEntered = MissionSpecEnv.include(env, "luarules/mission_api/conditions/unit_entered_location.lua")
+
+		onUnitsEnteredByArea = {}
+		missionApi = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { UnitEnteredLocation = UNIT_ENTERED },
+				Kinds = { [UNIT_ENTERED] = "event" },
+				Callins = { UnitsEnteredArea = { [UNIT_ENTERED] = unitEntered.callins.UnitsEnteredArea } },
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
+			:WithModule("AreaTracking", {
+				TrackUnitsInArea = function(area, teamName, key, onUnitsEntered)
+					onUnitsEnteredByArea[area] = function(unitIDs)
+						onUnitsEntered(unitIDs, key)
+					end
+				end,
+			})
+			:WithModule("UnitQuery", {
+				IsUnitMatch = function()
+					return true
+				end,
+				IsUnitIncluded = function()
+					return true
+				end,
+			})
+			:WithTrigger("arrived", {
+				type = UNIT_ENTERED,
+				parameters = { area = { x = 0, z = 0, radius = 100 }, includeUnit = { teamName = 0 } },
+				actions = {},
+			})
+			:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		gadget = env.gadget ---@as Gadget
+		gadget:Initialize()
+	end)
+
+	it("activates the trigger of the area a unit entered", function()
+		local area = missionApi.Triggers.arrived.condition.parameters.area
+
+		onUnitsEnteredByArea[area]({ 100 })
+
+		assert.are.equal(1, missionApi.Triggers.arrived.repeatCount)
+	end)
+end)
+
 describe("api_missions_triggers campaign AI signals", function()
 	local BASE_PLAN_FINISHED_CONDITION = 14
 	local BASE_PLAN_FINISHED_SIGNAL, UNKNOWN_SIGNAL = 101, 999
@@ -325,12 +380,8 @@ describe("api_missions_triggers campaign AI signals", function()
 			builder:WithTrigger(basePlanName, {
 				type = BASE_PLAN_FINISHED_CONDITION,
 				parameters = { basePlanName = basePlanName },
-				settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+				settings = { repeating = true },
 				actions = {},
-				triggered = false,
-				repeatCount = 0,
-				occurrences = 0,
-				metricSatisfied = false,
 			})
 		end
 		missionApi = builder:Install(env)
@@ -404,25 +455,25 @@ describe("api_missions_triggers event system", function()
 	local TEAM_DIED, ATTEMPT, VARIABLE_VALUE, DIED_TEAM_ID = 10, 11, 12, 13
 	local missionApi, events, outcomes, arguments, logged ---@type table, string[], boolean[], any[], string[]
 
-	local function onTeamDied(trigger, _, context, teamID)
-		if trigger.parameters.teamID == teamID then
+	local function onTeamDied(condition, context, teamID)
+		if condition.parameters.teamID == teamID then
 			events[#events + 1] = "received " .. teamID
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end
 	end
 
-	local function onAttemptTeamDied(trigger, triggerID, context, teamID)
-		if trigger.parameters.teamID == teamID then
+	local function onAttemptTeamDied(condition, context, teamID)
+		if condition.parameters.teamID == teamID then
 			events[#events + 1] = "received " .. teamID
-			context.ActivateTrigger(trigger, function(_, _, _, argument, activated)
+			context.ActivateTrigger(condition, function(_, _, argument, activated)
 				outcomes[#outcomes + 1] = activated
 				arguments[#arguments + 1] = argument
-			end, triggerID, teamID)
+			end, teamID)
 		end
 	end
 
-	local function onDiedTeamID(trigger, _, context, teamID)
-		context.EvaluateMetric(trigger, teamID)
+	local function onDiedTeamID(condition, context, teamID)
+		context.EvaluateMetric(condition, teamID)
 	end
 
 	local function teamDied(teamID)
@@ -442,7 +493,6 @@ describe("api_missions_triggers event system", function()
 		-- The condition files read GG['MissionAPI'].Modules at load time.
 		MissionApiBuilder.new():Install(env)
 		local variableValue = MissionSpecEnv.include(env, "luarules/mission_api/conditions/variable_value.lua")
-		local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
 		-- Loaded into env, so the errors it logs reach env.Spring.Log.
 		local batch = MissionSpecEnv.include(env, "luarules/mission_api/batch.lua")
 
@@ -494,8 +544,8 @@ describe("api_missions_triggers event system", function()
 			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 			:WithModule("Interface", { PublishAwaitedKinds = function() end })
-		for triggerID, trigger in pairs(conditionsLoader.ProcessRawTriggers(rawTriggers)) do
-			builder:WithTrigger(triggerID, trigger)
+		for triggerID, rawTrigger in pairs(rawTriggers) do
+			builder:WithTrigger(triggerID, rawTrigger)
 		end
 		for actionID, action in pairs(rawActions or {}) do
 			builder:WithAction(actionID, action)
@@ -928,9 +978,11 @@ describe("api_missions_triggers camera areas", function()
 
 	it("publishes the shapes of the areas its triggers wait for, once per area", function()
 		startMission({
-			zoomOut = showsArea({ area = BASE }),
-			lookAgain = showsArea({ area = BASE }),
+			zoomOut = showsArea({ area = "base" }),
+			lookAgain = showsArea({ area = "base" }),
 		})
+		missionApi.Modules.Areas.AddArea("base", BASE)
+		runFrames(15)
 		assert.are.same({ BASE }, Json.decode(rulesParams.missionCameraAreas))
 	end)
 

@@ -20,7 +20,7 @@ local table_pack = table.pack
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
-local conditionTypes, triggers, triggersByType, conditionContext ---@type table, table<string, table>, table, table
+local triggers, conditionTypes, conditionsByType, conditionContext ---@type table<string, table>, table, table, table
 
 local callins ---@type table
 local unitsEnteredAreaHandlers ---@type table<string, function?>
@@ -51,7 +51,7 @@ local doesFeatureHaveName
 local trackFeature ---@type function
 local untrackFeatureID
 
--- Shared trigger state (exposed to per-trigger handlers via conditionContext):
+-- Shared condition state, read by handlers through conditionContext:
 local constructionState = {}
 local stockpileState = {}
 local dwellingUnitsInAreas = {}
@@ -72,25 +72,32 @@ local detectionCount = 0
 local undetectedUnits = {}
 local capturedUnits = {}
 
-local pendingTriggers = {}
-local inPendingTriggers = {}
-local evaluatePendingTriggers
+local pendingConditions = {}
+local inPendingConditions = {}
+local evaluatePendingConditions
 
 ----------------------------------------------------------------
 --- Trigger Functions:
 ----------------------------------------------------------------
 
--- Iterates only the triggers of the given type, using the load-time index so
--- that per-frame call-ins do not scan every trigger in the mission.
-local function processTriggersOfType(conditionType, func)
-	local ofType = triggersByType[conditionType]
+-- Iterates only the conditions of the given type, using the load-time index so
+-- that per-frame call-ins do not scan every condition in the mission.
+local function processConditionsOfType(conditionType, func)
+	local ofType = conditionsByType[conditionType]
 	if not ofType then
 		return
 	end
 	for i = 1, #ofType do
-		local entry = ofType[i]
-		func(entry.trigger, entry.id)
+		func(ofType[i])
 	end
+end
+
+local function isTriggerExhausted(trigger)
+	local settings = trigger.settings
+	if not settings.repeating then
+		return trigger.triggered
+	end
+	return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 end
 
 local function isTriggerValid(trigger)
@@ -113,10 +120,7 @@ local function isTriggerValid(trigger)
 		return false
 	end
 
-	if trigger.triggered and not settings.repeating then
-		return false
-	end
-	if settings.repeating and settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats then
+	if isTriggerExhausted(trigger) then
 		return false
 	end
 
@@ -128,16 +132,17 @@ local function isTriggerValid(trigger)
 	return true
 end
 
-local function activateTrigger(trigger)
+local function activateTrigger(condition)
 	-- Event conditions tally occurrences and fire once per `count` of them, so
 	-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
 	-- or 1 for the common "every occurrence" case.
 	-- The tally runs even while the trigger is blocked by its stage or
 	-- prerequisites, so what the player already did still counts once it opens.
-	local count = trigger.count
+	local trigger = condition.trigger
+	local count = condition.count
 	local isTallied = count and count > 1
 	if isTallied then
-		trigger.occurrences = (trigger.occurrences or 0) + 1
+		condition.occurrences = condition.occurrences + 1
 	end
 
 	if not isTriggerValid(trigger) then
@@ -145,9 +150,9 @@ local function activateTrigger(trigger)
 	end
 
 	if isTallied then
-		if trigger.occurrences < (trigger.repeatCount + 1) * count then
+		if condition.occurrences < (trigger.repeatCount + 1) * count then
 			if trigger.onProgress then
-				trigger.onProgress(trigger.occurrences)
+				trigger.onProgress(condition.occurrences)
 			end
 			return false
 		end
@@ -165,15 +170,16 @@ local function activateTrigger(trigger)
 			actionsDispatcher.Invoke(actionID)
 		end
 	end
-	if pendingTriggers[1] ~= nil then
-		batch.DeferNetValue(evaluatePendingTriggers, pendingTriggers)
+	if pendingConditions[1] ~= nil then
+		batch.DeferNetValue(evaluatePendingConditions, pendingConditions)
 	end
 
 	return true
 end
 
-local function isMetricSatisfied(trigger, value)
-	return (trigger.atLeast == nil or value >= trigger.atLeast) and (trigger.atMost == nil or value <= trigger.atMost)
+local function isMetricSatisfied(condition, value)
+	return (condition.atLeast == nil or value >= condition.atLeast)
+		and (condition.atMost == nil or value <= condition.atMost)
 end
 
 -- Metric conditions compare a sampled value against `atLeast`/`atMost`. They are
@@ -186,72 +192,81 @@ end
 -- keeps its edge and fires as soon as it becomes valid. Otherwise
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
-local function evaluateMetric(trigger, value)
-	trigger.lastValue = value
+local function evaluateMetric(condition, value)
+	condition.lastValue = value
+	local trigger = condition.trigger
 
-	if not isMetricSatisfied(trigger, value) then
-		trigger.metricSatisfied = false
+	if not isMetricSatisfied(condition, value) then
+		condition.metricSatisfied = false
 		if trigger.onProgress and isTriggerValid(trigger) then
 			trigger.onProgress(value)
 		end
 		return false
 	end
 
-	if trigger.metricSatisfied then
+	if condition.metricSatisfied then
 		return false
 	end
 
 	-- Marked first, so that the trigger's actions cannot activate it again.
-	trigger.metricSatisfied = true
-	local activated = activateTrigger(trigger)
+	condition.metricSatisfied = true
+	local activated = activateTrigger(condition)
 	if not activated then
-		trigger.metricSatisfied = false
-		if not inPendingTriggers[trigger] then
-			inPendingTriggers[trigger] = true
-			pendingTriggers[#pendingTriggers + 1] = trigger
+		condition.metricSatisfied = false
+		if not inPendingConditions[condition] then
+			inPendingConditions[condition] = true
+			pendingConditions[#pendingConditions + 1] = condition
 		end
 	end
 	return activated
 end
 
-evaluatePendingTriggers = function()
-	for _ = 1, #pendingTriggers do
-		local trigger = table_remove(pendingTriggers, 1)
-		inPendingTriggers[trigger] = nil
-		evaluateMetric(trigger, trigger.lastValue)
+evaluatePendingConditions = function()
+	for _ = 1, #pendingConditions do
+		local condition = table_remove(pendingConditions, 1)
+		inPendingConditions[condition] = nil
+		evaluateMetric(condition, condition.lastValue)
 	end
 end
 
-local function activateTriggerAndReport(trigger, onTryActivate, triggerID, argument)
-	local activated = activateTrigger(trigger)
-	onTryActivate(trigger, triggerID, conditionContext, argument, activated)
+local function activateTriggerAndReport(condition, onTryActivate, argument)
+	local activated = activateTrigger(condition)
+	onTryActivate(condition, conditionContext, argument, activated)
 end
 
----Activates the trigger when the batch ends, and returns nothing.
----A condition that needs the outcome passes onTryActivate(trigger, triggerID, context, argument, activated).
-local function deferActivation(trigger, onTryActivate, triggerID, argument)
+---Activates the condition's trigger when the batch ends, and returns nothing.
+---A condition that needs the outcome passes onTryActivate(condition, context, argument, activated).
+local function deferActivation(condition, onTryActivate, argument)
 	if onTryActivate then
-		deferBatch(activateTriggerAndReport, trigger, onTryActivate, triggerID, argument)
+		deferBatch(activateTriggerAndReport, condition, onTryActivate, argument)
 	else
-		deferBatch(activateTrigger, trigger)
+		deferBatch(activateTrigger, condition)
 	end
 end
 
-local function evaluateLastValue(trigger)
-	evaluateMetric(trigger, trigger.lastValue)
+local function evaluateLastValue(condition)
+	evaluateMetric(condition, condition.lastValue)
 end
 
 ---Evaluates the metric against its net value when the batch ends.
-local function deferEvaluation(trigger, value)
-	local satisfied = isMetricSatisfied(trigger, value)
-	if not satisfied and not trigger.metricSatisfied then
-		evaluateMetric(trigger, value)
+local function deferEvaluation(condition, value)
+	local satisfied = isMetricSatisfied(condition, value)
+	if not satisfied and not condition.metricSatisfied then
+		evaluateMetric(condition, value)
 	else
-		trigger.lastValue = value
-		if satisfied ~= trigger.metricSatisfied then
-			batch.DeferNetValue(evaluateLastValue, trigger)
+		condition.lastValue = value
+		if satisfied ~= condition.metricSatisfied then
+			batch.DeferNetValue(evaluateLastValue, condition)
 		end
 	end
+end
+
+local function deferActivationByTriggerID(triggerID)
+	deferActivation(triggers[triggerID].condition)
+end
+
+local function deferEvaluationByTriggerID(triggerID, value)
+	deferEvaluation(triggers[triggerID].condition, value)
 end
 
 ----------------------------------------------------------------
@@ -269,14 +284,14 @@ end
 
 local function dispatchToHandlers(handlersByType, args)
 	for conditionType, handler in pairs(handlersByType) do
-		processTriggersOfType(conditionType, function(trigger, triggerID)
-			handler(trigger, triggerID, conditionContext, unpackCallinArgs(args))
+		processConditionsOfType(conditionType, function(condition)
+			handler(condition, conditionContext, unpackCallinArgs(args))
 		end)
 	end
 end
 
--- Dispatches a logical call-in to every per-trigger handler registered for it.
--- Each handler receives (trigger, triggerID, conditionContext, ...call-in args).
+-- Dispatches a logical call-in to every per-condition handler registered for it.
+-- Each handler receives (condition, conditionContext, ...call-in args).
 local function dispatchConditionCallin(callinName, ...)
 	local handlersByType = callins[callinName]
 	if not handlersByType then
@@ -288,21 +303,17 @@ end
 -- Location triggers share area tracking's per-frame poll, one per distinct area and team,
 -- and handlers receive only the units that crossed a tracking boundary.
 
----@param triggerID string
-local function onUnitsEnteredArea(unitIDs, triggerID)
-	local trigger = triggers[triggerID]
-	local handler = unitsEnteredAreaHandlers[trigger.type]
+local function onUnitsEnteredArea(unitIDs, condition)
+	local handler = unitsEnteredAreaHandlers[condition.type]
 	if handler then
-		runBatch(handler, trigger, triggerID, conditionContext, unitIDs)
+		runBatch(handler, condition, conditionContext, unitIDs)
 	end
 end
 
----@param triggerID string
-local function onUnitsLeftArea(unitIDs, triggerID)
-	local trigger = triggers[triggerID]
-	local handler = unitsLeftAreaHandlers[trigger.type]
+local function onUnitsLeftArea(unitIDs, condition)
+	local handler = unitsLeftAreaHandlers[condition.type]
 	if handler then
-		runBatch(handler, trigger, triggerID, conditionContext, unitIDs)
+		runBatch(handler, condition, conditionContext, unitIDs)
 	end
 end
 
@@ -370,19 +381,19 @@ local function inFactory(buildeeID)
 end
 
 -- ConstructionStarted sees a buildee from both UnitCreated and BuildAssisted.
--- Each trigger fires once per buildee from the callin that first activates it.
-local function claimConstructionStart(buildeeID, triggerID)
+-- Each condition activates its trigger once per buildee, from the callin whose activation goes through first.
+local function claimConstructionStart(buildeeID, condition)
 	local claims = constructionStarts[buildeeID]
 	if claims then
-		claims[triggerID] = true
+		claims[condition] = true
 		return
 	end
-	constructionStarts[buildeeID] = { [triggerID] = true }
+	constructionStarts[buildeeID] = { [condition] = true }
 end
 
-local function hasConstructionStarted(buildeeID, triggerID)
+local function hasConstructionStarted(buildeeID, condition)
 	local claims = constructionStarts[buildeeID]
-	return claims and claims[triggerID]
+	return claims and claims[condition]
 end
 
 ----------------------------------------------------------------
@@ -753,18 +764,18 @@ function gadget:Initialize()
 
 	conditionTypes = GG["MissionAPI"].ConditionDefinitions.Types
 	triggers = GG["MissionAPI"].Triggers
-	triggersByType = VFS.Include("luarules/mission_api/conditions_loader.lua").IndexTriggersByType(triggers)
+	conditionsByType = VFS.Include("luarules/mission_api/conditions_loader.lua").IndexConditionsByType(triggers)
 	trackedUnitNames = GG["MissionAPI"].trackedUnitNames
 	callins = {}
 	for callinName, handlersByType in pairs(GG["MissionAPI"].ConditionDefinitions.Callins) do
-		local handlersWithTriggers = {}
+		local handlersWithConditions = {}
 		for conditionType, handler in pairs(handlersByType) do
-			if triggersByType[conditionType] then
-				handlersWithTriggers[conditionType] = handler
+			if conditionsByType[conditionType] then
+				handlersWithConditions[conditionType] = handler
 			end
 		end
-		if next(handlersWithTriggers) then
-			callins[callinName] = handlersWithTriggers
+		if next(handlersWithConditions) then
+			callins[callinName] = handlersWithConditions
 		end
 	end
 
@@ -785,15 +796,15 @@ function gadget:Initialize()
 
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")
 	statistics.Init({
-		processTriggersOfType = processTriggersOfType,
+		processConditionsOfType = processConditionsOfType,
 		activateTrigger = activateTrigger,
 		evaluateLastValue = evaluateLastValue,
 		conditionKinds = GG["MissionAPI"].ConditionDefinitions.Kinds,
 		batch = batch,
 	})
 	-- TODO: Resolve flat globals vs imports vs the DI pattern (above).
-	GG["MissionAPI"].ActivateTrigger = deferActivation
-	GG["MissionAPI"].EvaluateMetric = deferEvaluation
+	GG["MissionAPI"].ActivateTrigger = deferActivationByTriggerID
+	GG["MissionAPI"].EvaluateMetric = deferEvaluationByTriggerID
 
 	local tracking = GG["MissionAPI"].Modules.Tracking
 	doesUnitHaveName = tracking.DoesUnitHaveName
@@ -815,7 +826,12 @@ function gadget:Initialize()
 	conditionContext = {
 		ActivateTrigger = deferActivation,
 		EvaluateMetric = deferEvaluation,
-		IsTriggerValid = isTriggerValid,
+		IsTriggerExhausted = function(condition)
+			return isTriggerExhausted(condition.trigger)
+		end,
+		IsTriggerValid = function(condition)
+			return isTriggerValid(condition.trigger)
+		end,
 		DoesUnitHaveName = doesUnitHaveName,
 		IsUnitIncluded = isUnitIncluded,
 		DoesFeatureHaveName = doesFeatureHaveName,
@@ -839,21 +855,22 @@ function gadget:Initialize()
 	unitsEnteredAreaHandlers = callins.UnitsEnteredArea or {}
 	unitsLeftAreaHandlers = callins.UnitsLeftArea or {}
 	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
-	for triggerID, trigger in pairs(triggers) do
-		if unitsEnteredAreaHandlers[trigger.type] or unitsLeftAreaHandlers[trigger.type] then
-			local parameters = trigger.parameters
+	for _, trigger in pairs(triggers) do
+		local condition = trigger.condition
+		if unitsEnteredAreaHandlers[condition.type] or unitsLeftAreaHandlers[condition.type] then
+			local parameters = condition.parameters
 			areaTracking.TrackUnitsInArea(
 				parameters.area,
 				parameters.includeUnit.teamName,
-				triggerID,
+				condition,
 				onUnitsEnteredArea,
 				onUnitsLeftArea
 			)
 		end
 	end
 
-	processTriggersOfType(conditionTypes.CameraShowsArea, function(trigger, triggerID)
-		cameraAreas.Watch(triggerID, trigger.parameters.area)
+	processConditionsOfType(conditionTypes.CameraShowsArea, function(condition)
+		cameraAreas.Watch(condition, condition.parameters.area)
 	end)
 	cameraAreas.Update()
 
@@ -862,8 +879,9 @@ function gadget:Initialize()
 		hasConditionType[typeID] = false
 	end
 	for _, trigger in pairs(triggers) do
-		hasConditionType[trigger.type] = true
-		local parameters = trigger.parameters
+		local condition = trigger.condition
+		hasConditionType[condition.type] = true
+		local parameters = condition.parameters
 		if
 			parameters ~= nil
 			and (

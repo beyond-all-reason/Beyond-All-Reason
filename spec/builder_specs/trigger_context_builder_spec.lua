@@ -34,26 +34,28 @@ describe("ConditionContextBuilder", function()
 	describe("ActivateTrigger", function()
 		it("counts and records activations", function()
 			local context = ConditionContextBuilder.new():Build()
-			local trigger = TriggerBuilder.new():Build()
+			local condition = TriggerBuilder.new():BuildCondition()
 
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 
 			assert.are.equal(1, context.timesFired())
-			assert.are.equal(trigger, context.calls.activateTrigger[1].trigger)
+			assert.are.equal(condition, context.calls.activateTrigger[1].condition)
 		end)
 	end)
 
 	describe("construction claims", function()
-		it("claims a buildee once per trigger", function()
+		it("claims a buildee once per condition", function()
 			local context = ConditionContextBuilder.new():Build()
+			local condition = TriggerBuilder.new():BuildCondition()
+			local otherCondition = TriggerBuilder.new():BuildCondition()
 
-			assert.is_falsy(context.HasConstructionStarted(100, "t"))
+			assert.is_falsy(context.HasConstructionStarted(100, condition))
 
-			context.ClaimConstructionStart(100, "t")
+			context.ClaimConstructionStart(100, condition)
 
-			assert.is_true(context.HasConstructionStarted(100, "t"))
-			assert.is_falsy(context.HasConstructionStarted(100, "other"))
-			assert.is_falsy(context.HasConstructionStarted(101, "t"))
+			assert.is_true(context.HasConstructionStarted(100, condition))
+			assert.is_falsy(context.HasConstructionStarted(100, otherCondition))
+			assert.is_falsy(context.HasConstructionStarted(101, condition))
 		end)
 	end)
 

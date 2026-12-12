@@ -19,16 +19,16 @@ return {
 	callins = {
 		-- Construction doesn't have the ambiguous decision-making between factory/buildee capture
 		-- but we copy the behavior of ProductionCanceled anyway so that this remains unsurprising.
-		MetaUnitRemoved = function(trigger, triggerID, context, unitID, unitDefID, unitTeam)
+		MetaUnitRemoved = function(condition, context, unitID, unitDefID, unitTeam)
 			if not Spring.GetUnitIsBeingBuilt(unitID) or context.InFactory(unitID) then
 				return
 			end
 
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			if not context.IsUnitIncluded(unitID, parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

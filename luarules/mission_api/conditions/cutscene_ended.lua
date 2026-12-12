@@ -8,15 +8,15 @@ return {
 		{ name = "cutsceneID", required = false, type = ParameterTypes.CutsceneID },
 	},
 	callins = {
-		CutsceneChanged = function(trigger, triggerID, context, cutsceneID, started)
+		CutsceneChanged = function(condition, context, cutsceneID, started)
 			if started ~= false then
 				return
 			end
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			if parameters.cutsceneID and parameters.cutsceneID ~= cutsceneID then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

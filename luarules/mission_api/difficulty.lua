@@ -7,7 +7,9 @@
 ---
 
 local difficulties = GG["MissionAPI"].Modules.ParameterTypes.Enums.Difficulty
+local parameterTypes = GG["MissionAPI"].Modules.ParameterTypes.Types
 local objectivesLoader = VFS.Include("luarules/mission_api/objectives_loader.lua")
+local objectiveFields = VFS.Include("luarules/mission_api/objectives_schema.lua").Settings
 
 --- Whether a trigger would be included in the final mission script at a given difficulty level.
 local function includesTrigger(trigger, difficulty)
@@ -99,8 +101,8 @@ local function resolveTriggers(triggers)
 	end
 
 	for _, trigger in pairs(triggers) do
-		resolveParameters(trigger.parameters)
-		resolveThresholds(trigger)
+		resolveParameters(trigger.condition.parameters)
+		resolveThresholds(trigger.condition)
 
 		local prerequisites = trigger.settings.prerequisites
 		for i = #prerequisites, 1, -1 do
@@ -123,18 +125,23 @@ local function resolveCutscenes(cutscenes)
 	end
 end
 
---- Resolve objective fields and the parameters of their inline condition in place.
---- objectives_loader built each condition record before the difficulty was known, so
---- the resolved threshold is copied onto it here.
+--- Resolve objective fields and the parameters of their inline condition in place, and remove
+--- the event triggers that were excluded by the mission difficulty.
 local function resolveObjectives(objectives)
+	local triggers = GG["MissionAPI"].Triggers
 	for objectiveID, objective in pairs(objectives) do
 		for fieldName, value in pairs(objective) do
 			if fieldName ~= "parameters" and isDifficultiesTable(value) then
 				objective[fieldName] = resolve(value)
 			end
 		end
+		for fieldName, fieldType in pairs(objectiveFields) do
+			if fieldType == parameterTypes.TriggerID and triggers[objective[fieldName]] == nil then
+				objective[fieldName] = nil
+			end
+		end
 		resolveParameters(objective.parameters)
-		objectivesLoader.ApplyThresholds(objectiveID, objective, GG["MissionAPI"].Triggers)
+		objectivesLoader.ApplyThresholds(objectiveID, objective, triggers)
 	end
 end
 

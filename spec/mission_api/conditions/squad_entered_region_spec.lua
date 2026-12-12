@@ -14,8 +14,8 @@ local TEAM_ID = 3
 describe("mission_api.conditions.squad_entered_region", function()
 	local function timesFired(parameters, regionName, squadName, teamID)
 		local context = ConditionContextBuilder.new():Build()
-		local trigger = TriggerBuilder.new():WithParameters(parameters):Build()
-		onSquadEnteredRegion(trigger, "t", context, regionName, squadName, teamID)
+		local condition = TriggerBuilder.new():WithParameters(parameters):BuildCondition()
+		onSquadEnteredRegion(condition, context, regionName, squadName, teamID)
 		return context.timesFired()
 	end
 
