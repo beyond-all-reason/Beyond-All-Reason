@@ -326,7 +326,7 @@ describe("api_missions_triggers area tracking", function()
 	end)
 
 	it("activates the trigger of the area a unit entered", function()
-		local area = missionApi.Triggers.arrived.condition.parameters.area
+		local area = missionApi.Triggers.arrived.conditions[1].parameters.area
 
 		onUnitsEnteredByArea[area]({ 100 })
 
@@ -452,7 +452,7 @@ end)
 describe("api_missions_triggers event system", function()
 	-- TEAM_DIED is an event that activates on TeamDied for its teamID; ATTEMPT is the same, and records the outcome.
 	-- DIED_TEAM_ID is a metric whose value is the ID of the team that died last.
-	local TEAM_DIED, ATTEMPT, VARIABLE_VALUE, DIED_TEAM_ID = 10, 11, 12, 13
+	local TEAM_DIED, ATTEMPT, VARIABLE_VALUE, DIED_TEAM_ID, COMPOUND = 10, 11, 12, 13, 14
 	local missionApi, events, outcomes, arguments, logged ---@type table, string[], boolean[], any[], string[]
 
 	local function onTeamDied(condition, context, teamID)
@@ -503,12 +503,14 @@ describe("api_missions_triggers event system", function()
 					Attempt = ATTEMPT,
 					VariableValue = VARIABLE_VALUE,
 					DiedTeamID = DIED_TEAM_ID,
+					Compound = COMPOUND,
 				},
 				Kinds = {
 					[TEAM_DIED] = "event",
 					[ATTEMPT] = "event",
 					[VARIABLE_VALUE] = "metric",
 					[DIED_TEAM_ID] = "metric",
+					[COMPOUND] = "event",
 				},
 				Parameters = {},
 				Callins = {
@@ -852,6 +854,98 @@ describe("api_missions_triggers event system", function()
 			teamDied(1)
 
 			assert.are.same({ "received 1", "ran first", "received 1", "ran second" }, events)
+		end)
+	end)
+
+	describe("compound triggers", function()
+		it("activates blocked compound triggers in the order they were blocked", function()
+			local BLOCKED_COUNT = 12
+			local triggers, actions, variables =
+				{ gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} } }, {}, {}
+			for i = 1, BLOCKED_COUNT do
+				triggers["blocked" .. i] = {
+					type = COMPOUND,
+					conditions = { { type = VARIABLE_VALUE, parameters = { key = "x" .. i }, atLeast = 1 } },
+					settings = { prerequisites = { "gate" } },
+					actions = { "log" .. i },
+				}
+				actions["log" .. i] = log(tostring(i))
+				variables["x" .. i] = 0
+			end
+			startMission(triggers, actions, variables)
+
+			local blockedOrder = {}
+			for i = BLOCKED_COUNT, 1, -1 do
+				writeVariable("x" .. i, 5)
+				blockedOrder[#blockedOrder + 1] = "ran " .. i
+			end
+			events = {}
+			teamDied(1)
+
+			table.remove(events, 1)
+			assert.are.same(blockedOrder, events)
+		end)
+
+		it("activates once an event and a metric are both satisfied", function()
+			startMission({
+				both = {
+					type = COMPOUND,
+					conditions = {
+						{ type = TEAM_DIED, parameters = { teamID = 1 } },
+						{ type = VARIABLE_VALUE, parameters = { key = "x" }, atLeast = 1 },
+					},
+					actions = {},
+				},
+			}, {}, { x = 0 })
+
+			teamDied(1)
+			assert.are.equal(0, activationCount("both"))
+			writeVariable("x", 5)
+			assert.are.equal(1, activationCount("both"))
+		end)
+
+		it("re-arms a repeating trigger only after one of its conditions stops being met", function()
+			startMission({
+				both = {
+					type = COMPOUND,
+					conditions = {
+						{ type = VARIABLE_VALUE, parameters = { key = "x" }, atLeast = 1 },
+						{ type = VARIABLE_VALUE, parameters = { key = "y" }, atLeast = 1 },
+					},
+					settings = { repeating = true },
+					actions = {},
+				},
+			}, {}, { x = 0, y = 0 })
+
+			writeVariable("x", 5)
+			writeVariable("y", 5)
+			writeVariable("x", 6)
+			assert.are.equal(1, activationCount("both"))
+			writeVariable("x", 0)
+			writeVariable("x", 5)
+			assert.are.equal(2, activationCount("both"))
+		end)
+
+		it("keeps the occurrences of an event condition beyond its count after activating", function()
+			startMission({
+				both = {
+					type = COMPOUND,
+					conditions = {
+						{ type = TEAM_DIED, parameters = { teamID = 1 }, count = 2 },
+						{ type = VARIABLE_VALUE, parameters = { key = "x" }, atLeast = 1 },
+					},
+					settings = { repeating = true },
+					actions = {},
+				},
+			}, {}, { x = 0 })
+
+			teamDied(1)
+			teamDied(1)
+			teamDied(1)
+			writeVariable("x", 5)
+			assert.are.equal(1, activationCount("both"))
+			teamDied(1)
+			assert.are.equal(2, activationCount("both"))
 		end)
 	end)
 end)

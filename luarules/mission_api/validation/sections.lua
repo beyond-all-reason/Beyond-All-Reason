@@ -154,6 +154,7 @@ local function validateNoUnknownKeys(reporter, id, values, allowedKeys, valueLab
 end
 
 local THRESHOLD_FIELDS = { "count", "atLeast", "atMost" }
+local CONDITION_FIELDS = { "type", "parameters", "count", "atLeast", "atMost" }
 
 --- Checks a condition's threshold against its kind, so that picking a type from the
 --- wrong family is an error rather than a silently ignored field:
@@ -457,6 +458,10 @@ local function validateObjectiveCondition(
 		validateConditionThreshold(context, objectiveReport, objectiveID, objective, validateValue)
 		return
 	end
+	if objective.type == context.ConditionTypes.Compound then
+		objectiveReport.Error(objectiveID, "A Compound is a trigger type, so it cannot be an objective's condition")
+		return
+	end
 
 	validateSchema(
 		objectiveReport,
@@ -476,7 +481,7 @@ local function validateObjectivesSection(context, report, validateFieldValue, va
 	local objectiveReport = reporterFor(report, SECTIONS.Objectives, "Objective")
 
 	local allowedKeys = table.copy(objectiveFieldTypes)
-	for _, fieldName in ipairs({ "type", "parameters", "count", "atLeast", "atMost" }) do
+	for _, fieldName in ipairs(CONDITION_FIELDS) do
 		allowedKeys[fieldName] = true
 	end
 
@@ -572,7 +577,106 @@ local ALLOWED_TRIGGER_KEYS = {
 	count = true,
 	atLeast = true,
 	atMost = true,
+	conditions = true,
 }
+
+local ALLOWED_CONDITION_KEYS = table.invert(CONDITION_FIELDS)
+
+--- Reports against the trigger, naming the condition's position before any other details.
+local function conditionReporter(triggerReport, position)
+	local label = "Condition: " .. position
+	local function withLabel(details)
+		return details and (label .. ", " .. details) or label
+	end
+	return {
+		Error = function(id, message, details)
+			triggerReport.Error(id, message, withLabel(details))
+		end,
+		Warn = function(id, message, details)
+			triggerReport.Warn(id, message, withLabel(details))
+		end,
+	}
+end
+
+local function validateTriggerCondition(context, reporter, triggerID, condition, validateSchema, validateThresholdValue)
+	validateConditionThreshold(context, reporter, triggerID, condition, validateThresholdValue)
+	validateSchema(reporter, triggerID, "Trigger", context.ConditionParameters, condition.type, condition.parameters)
+	validateStockpileTrigger(context, reporter, triggerID, condition)
+	validateUnitFilterExclusions(context, reporter, triggerID, condition)
+	validateVariableValueCondition(context, reporter, triggerID, condition)
+end
+
+local function validateTriggerConditions(
+	context,
+	triggerReport,
+	triggerID,
+	trigger,
+	validateTableType,
+	validateSchema,
+	validateThresholdValue
+)
+	if trigger.parameters ~= nil then
+		triggerReport.Error(
+			triggerID,
+			"Trigger has conditions, so this field goes on each condition",
+			"Field: parameters"
+		)
+	end
+	for _, fieldName in ipairs(THRESHOLD_FIELDS) do
+		if trigger[fieldName] ~= nil then
+			triggerReport.Error(
+				triggerID,
+				"Trigger has conditions, so this field goes on each condition",
+				"Field: " .. fieldName
+			)
+		end
+	end
+
+	if trigger.conditions == nil then
+		triggerReport.Error(triggerID, "Trigger has no conditions")
+		return
+	end
+	local conditionsTypeResult = validateTableType(trigger.conditions)
+	if conditionsTypeResult then
+		triggerReport.Error(triggerID, conditionsTypeResult[1].message, "Field: conditions")
+		return
+	end
+	local conditionCount = 0
+	for _ in pairs(trigger.conditions) do
+		conditionCount = conditionCount + 1
+	end
+	if conditionCount == 0 then
+		triggerReport.Error(triggerID, "Trigger has no conditions")
+		return
+	end
+	for key in pairs(trigger.conditions) do
+		if type(key) ~= "number" or key < 1 or key > conditionCount or key % 1 ~= 0 then
+			triggerReport.Error(
+				triggerID,
+				"Trigger conditions must be a list numbered from 1, with no gaps",
+				"Key: " .. tostring(key)
+			)
+		end
+	end
+
+	for position, condition in ipairs(trigger.conditions) do
+		local reporter = conditionReporter(triggerReport, position)
+		local conditionTypeResult = validateTableType(condition)
+		if conditionTypeResult then
+			reporter.Error(triggerID, conditionTypeResult[1].message)
+		elseif condition.type == context.ConditionTypes.Event then
+			reporter.Error(
+				triggerID,
+				"An Event is raised by naming its trigger, so it cannot be one of several conditions"
+			)
+		elseif condition.type == context.ConditionTypes.Compound then
+			reporter.Error(triggerID, "A Compound is a trigger type, so it cannot be one of several conditions")
+		else
+			validateNoUnknownKeys(reporter, triggerID, condition, ALLOWED_CONDITION_KEYS, "Field")
+			validateTriggerCondition(context, reporter, triggerID, condition, validateSchema, validateThresholdValue)
+		end
+	end
+end
 
 local function validateTriggersSection(
 	context,
@@ -590,19 +694,29 @@ local function validateTriggersSection(
 		if validateEntry(triggerReport, triggerID, trigger) then
 			validateNoUnknownKeys(triggerReport, triggerID, trigger, ALLOWED_TRIGGER_KEYS, "Field")
 			validateTriggerActions(context, triggerReport, trigger, triggerID)
-			validateConditionThreshold(context, triggerReport, triggerID, trigger, validateThresholdValue)
 			validateTriggerSettings(triggerReport, validateValue, validateTableType, trigger, triggerID)
-			validateSchema(
-				triggerReport,
-				triggerID,
-				"Trigger",
-				context.ConditionParameters,
-				trigger.type,
-				trigger.parameters
-			)
-			validateStockpileTrigger(context, triggerReport, triggerID, trigger)
-			validateUnitFilterExclusions(context, triggerReport, triggerID, trigger)
-			validateVariableValueCondition(context, triggerReport, triggerID, trigger)
+			if trigger.type == context.ConditionTypes.Compound then
+				validateTriggerConditions(
+					context,
+					triggerReport,
+					triggerID,
+					trigger,
+					validateTableType,
+					validateSchema,
+					validateThresholdValue
+				)
+			elseif trigger.conditions ~= nil then
+				triggerReport.Error(triggerID, "Only a Compound trigger has conditions", "Field: conditions")
+			else
+				validateTriggerCondition(
+					context,
+					triggerReport,
+					triggerID,
+					trigger,
+					validateSchema,
+					validateThresholdValue
+				)
+			end
 		end
 	end
 end

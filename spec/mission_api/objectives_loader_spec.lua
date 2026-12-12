@@ -159,7 +159,7 @@ describe("mission_api.objectives_loader", function()
 
 			objectivesLoader.ApplyThresholds("alpha", objectives.alpha, triggers)
 
-			assert.are.equal(5, triggers.__objective_alpha.condition.count)
+			assert.are.equal(5, triggers.__objective_alpha.conditions[1].count)
 			assert.are.equal(5, objectives.alpha.target)
 		end)
 

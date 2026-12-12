@@ -20,7 +20,10 @@ local table_pack = table.pack
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
-local triggers, conditionTypes, conditionsByType, conditionContext ---@type table<string, table>, table, table, table
+local ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua")
+
+local triggers ---@type table<string, table>
+local conditionKinds, conditionTypes, conditionsByType, conditionContext ---@type table, table, table, table
 
 local callins ---@type table
 local unitsEnteredAreaHandlers ---@type table<string, function?>
@@ -72,9 +75,10 @@ local detectionCount = 0
 local undetectedUnits = {}
 local capturedUnits = {}
 
-local pendingConditions = {}
-local inPendingConditions = {}
+local pendingConditions, inPendingConditions = {}, {}
 local evaluatePendingConditions
+local pendingCompoundTriggers, inPendingCompoundTriggers = {}, {}
+local evaluatePendingCompoundTriggers
 
 ----------------------------------------------------------------
 --- Trigger Functions:
@@ -132,13 +136,86 @@ local function isTriggerValid(trigger)
 	return true
 end
 
+local function activate(trigger)
+	trigger.triggered = true
+	trigger.repeatCount = trigger.repeatCount + 1
+
+	if trigger.onActivate then
+		-- Objectives do not have an action list. They have an onActivate event.
+		-- Activating an objective completes it rather than running any actions.
+		trigger.onActivate(trigger)
+	else
+		for _, actionID in ipairs(trigger.actions) do
+			actionsDispatcher.Invoke(actionID)
+		end
+	end
+	if pendingConditions[1] ~= nil then
+		batch.DeferNetValue(evaluatePendingConditions, pendingConditions)
+	end
+	if pendingCompoundTriggers[1] ~= nil then
+		batch.DeferNetValue(evaluatePendingCompoundTriggers, pendingCompoundTriggers)
+	end
+end
+
+-- A compound trigger activates when all of its conditions are satisfied at the end of a batch.
+-- They are edge-triggered like metrics, and re-armed once any condition stops being satisfied.
+-- When activated, their event conditions are restarted but metric conditions keep their state.
+local function evaluateCompoundTrigger(trigger)
+	local conditions = trigger.conditions
+	for i = 1, #conditions do
+		if not conditions[i].satisfied then
+			trigger.armed = true
+			return
+		end
+	end
+	if not trigger.armed or isTriggerExhausted(trigger) then
+		return
+	end
+	if not isTriggerValid(trigger) then
+		if not inPendingCompoundTriggers[trigger] then
+			inPendingCompoundTriggers[trigger] = true
+			pendingCompoundTriggers[#pendingCompoundTriggers + 1] = trigger
+		end
+		return
+	end
+
+	trigger.armed = false
+	for i = 1, #conditions do
+		local condition = conditions[i]
+		if conditionKinds[condition.type] == ConditionKinds.Event then
+			local count = condition.count or 1
+			condition.occurrences = condition.occurrences - count
+			condition.satisfied = condition.occurrences >= count
+			trigger.armed = true
+		end
+	end
+	activate(trigger)
+end
+
+evaluatePendingCompoundTriggers = function()
+	for _ = 1, #pendingCompoundTriggers do
+		local trigger = table_remove(pendingCompoundTriggers, 1)
+		inPendingCompoundTriggers[trigger] = nil
+		evaluateCompoundTrigger(trigger)
+	end
+end
+
 local function activateTrigger(condition)
+	local trigger = condition.trigger
+	if trigger.isCompound then
+		condition.occurrences = condition.occurrences + 1
+		if condition.occurrences >= (condition.count or 1) then
+			condition.satisfied = true
+			batch.DeferNetValue(evaluateCompoundTrigger, trigger)
+		end
+		return true
+	end
+
 	-- Event conditions tally occurrences and fire once per `count` of them, so
 	-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
 	-- or 1 for the common "every occurrence" case.
 	-- The tally runs even while the trigger is blocked by its stage or
 	-- prerequisites, so what the player already did still counts once it opens.
-	local trigger = condition.trigger
 	local count = condition.count
 	local isTallied = count and count > 1
 	if isTallied then
@@ -158,22 +235,7 @@ local function activateTrigger(condition)
 		end
 	end
 
-	trigger.triggered = true
-	trigger.repeatCount = trigger.repeatCount + 1
-
-	-- Objective conditions carry onActivate instead of actions: activation
-	-- completes the objective rather than invoking mission actions.
-	if trigger.onActivate then
-		trigger.onActivate(trigger)
-	else
-		for _, actionID in ipairs(trigger.actions) do
-			actionsDispatcher.Invoke(actionID)
-		end
-	end
-	if pendingConditions[1] ~= nil then
-		batch.DeferNetValue(evaluatePendingConditions, pendingConditions)
-	end
-
+	activate(trigger)
 	return true
 end
 
@@ -195,30 +257,29 @@ end
 local function evaluateMetric(condition, value)
 	condition.lastValue = value
 	local trigger = condition.trigger
+	local satisfied = isMetricSatisfied(condition, value)
 
-	if not isMetricSatisfied(condition, value) then
-		condition.metricSatisfied = false
+	if trigger.isCompound then
+		if satisfied ~= condition.satisfied then
+			condition.satisfied = satisfied
+			batch.DeferNetValue(evaluateCompoundTrigger, trigger)
+		end
+	elseif not satisfied then
+		trigger.armed = true
 		if trigger.onProgress and isTriggerValid(trigger) then
 			trigger.onProgress(value)
 		end
-		return false
-	end
-
-	if condition.metricSatisfied then
-		return false
-	end
-
-	-- Marked first, so that the trigger's actions cannot activate it again.
-	condition.metricSatisfied = true
-	local activated = activateTrigger(condition)
-	if not activated then
-		condition.metricSatisfied = false
-		if not inPendingConditions[condition] then
-			inPendingConditions[condition] = true
-			pendingConditions[#pendingConditions + 1] = condition
+	elseif trigger.armed then
+		-- Disarmed first, so that the trigger's actions cannot activate it again.
+		trigger.armed = false
+		if not activateTrigger(condition) then
+			trigger.armed = true
+			if not inPendingConditions[condition] then
+				inPendingConditions[condition] = true
+				pendingConditions[#pendingConditions + 1] = condition
+			end
 		end
 	end
-	return activated
 end
 
 evaluatePendingConditions = function()
@@ -250,23 +311,29 @@ end
 
 ---Evaluates the metric against its net value when the batch ends.
 local function deferEvaluation(condition, value)
+	if condition.trigger.isCompound then
+		condition.lastValue = value
+		batch.DeferNetValue(evaluateLastValue, condition)
+		return
+	end
 	local satisfied = isMetricSatisfied(condition, value)
-	if not satisfied and not condition.metricSatisfied then
+	local armed = condition.trigger.armed
+	if not satisfied and armed then
 		evaluateMetric(condition, value)
 	else
 		condition.lastValue = value
-		if satisfied ~= condition.metricSatisfied then
+		if satisfied == armed then
 			batch.DeferNetValue(evaluateLastValue, condition)
 		end
 	end
 end
 
 local function deferActivationByTriggerID(triggerID)
-	deferActivation(triggers[triggerID].condition)
+	deferActivation(triggers[triggerID].conditions[1])
 end
 
 local function deferEvaluationByTriggerID(triggerID, value)
-	deferEvaluation(triggers[triggerID].condition, value)
+	deferEvaluation(triggers[triggerID].conditions[1], value)
 end
 
 ----------------------------------------------------------------
@@ -756,6 +823,37 @@ function gadget:RecvLuaMsg(message, playerID)
 	return dispatchAiSignal(aiSignals.ReadSignal(message, playerID))
 end
 
+local function createConditionContext()
+	return {
+		ActivateTrigger = deferActivation,
+		EvaluateMetric = deferEvaluation,
+		IsTriggerExhausted = function(condition)
+			return isTriggerExhausted(condition.trigger)
+		end,
+		IsTriggerValid = function(condition)
+			return isTriggerValid(condition.trigger)
+		end,
+		DoesUnitHaveName = doesUnitHaveName,
+		IsUnitIncluded = isUnitIncluded,
+		DoesFeatureHaveName = doesFeatureHaveName,
+		IsBuildFrameOwner = isBuildFrameOwner,
+		InFactory = inFactory,
+		ClaimConstructionStart = claimConstructionStart,
+		HasConstructionStarted = hasConstructionStarted,
+		WasUnderConstruction = wasUnderConstruction,
+		IsFeatureInArea = isFeatureInArea,
+		ConstructionState = constructionState,
+		StockpileState = stockpileState,
+		DwellingUnitsInAreas = dwellingUnitsInAreas,
+		RevealedLocations = revealedLocations,
+		GatheredUnitsInAreas = gatheredUnitsInAreas,
+		OccupiedAreas = occupiedAreas,
+		GetReclaimIncomeSnapshot = function(teamID)
+			return teamReclaimIncomeSnapshot[teamID]
+		end,
+	}
+end
+
 function gadget:Initialize()
 	if not Spring.GetGameRulesParam("inMission") then
 		gadgetHandler:RemoveGadget()
@@ -763,6 +861,7 @@ function gadget:Initialize()
 	end
 
 	conditionTypes = GG["MissionAPI"].ConditionDefinitions.Types
+	conditionKinds = GG["MissionAPI"].ConditionDefinitions.Kinds
 	triggers = GG["MissionAPI"].Triggers
 	conditionsByType = VFS.Include("luarules/mission_api/conditions_loader.lua").IndexConditionsByType(triggers)
 	trackedUnitNames = GG["MissionAPI"].trackedUnitNames
@@ -799,7 +898,7 @@ function gadget:Initialize()
 		processConditionsOfType = processConditionsOfType,
 		activateTrigger = activateTrigger,
 		evaluateLastValue = evaluateLastValue,
-		conditionKinds = GG["MissionAPI"].ConditionDefinitions.Kinds,
+		conditionKinds = conditionKinds,
 		batch = batch,
 	})
 	-- TODO: Resolve flat globals vs imports vs the DI pattern (above).
@@ -823,49 +922,23 @@ function gadget:Initialize()
 	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
 	interface.PublishAwaitedKinds(callins)
 
-	conditionContext = {
-		ActivateTrigger = deferActivation,
-		EvaluateMetric = deferEvaluation,
-		IsTriggerExhausted = function(condition)
-			return isTriggerExhausted(condition.trigger)
-		end,
-		IsTriggerValid = function(condition)
-			return isTriggerValid(condition.trigger)
-		end,
-		DoesUnitHaveName = doesUnitHaveName,
-		IsUnitIncluded = isUnitIncluded,
-		DoesFeatureHaveName = doesFeatureHaveName,
-		IsBuildFrameOwner = isBuildFrameOwner,
-		InFactory = inFactory,
-		ClaimConstructionStart = claimConstructionStart,
-		HasConstructionStarted = hasConstructionStarted,
-		WasUnderConstruction = wasUnderConstruction,
-		IsFeatureInArea = isFeatureInArea,
-		ConstructionState = constructionState,
-		StockpileState = stockpileState,
-		DwellingUnitsInAreas = dwellingUnitsInAreas,
-		RevealedLocations = revealedLocations,
-		GatheredUnitsInAreas = gatheredUnitsInAreas,
-		OccupiedAreas = occupiedAreas,
-		GetReclaimIncomeSnapshot = function(teamID)
-			return teamReclaimIncomeSnapshot[teamID]
-		end,
-	}
+	conditionContext = createConditionContext()
 
 	unitsEnteredAreaHandlers = callins.UnitsEnteredArea or {}
 	unitsLeftAreaHandlers = callins.UnitsLeftArea or {}
 	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
 	for _, trigger in pairs(triggers) do
-		local condition = trigger.condition
-		if unitsEnteredAreaHandlers[condition.type] or unitsLeftAreaHandlers[condition.type] then
-			local parameters = condition.parameters
-			areaTracking.TrackUnitsInArea(
-				parameters.area,
-				parameters.includeUnit.teamName,
-				condition,
-				onUnitsEnteredArea,
-				onUnitsLeftArea
-			)
+		for _, condition in ipairs(trigger.conditions) do
+			if unitsEnteredAreaHandlers[condition.type] or unitsLeftAreaHandlers[condition.type] then
+				local parameters = condition.parameters
+				areaTracking.TrackUnitsInArea(
+					parameters.area,
+					parameters.includeUnit.teamName,
+					condition,
+					onUnitsEnteredArea,
+					onUnitsLeftArea
+				)
+			end
 		end
 	end
 
@@ -879,19 +952,20 @@ function gadget:Initialize()
 		hasConditionType[typeID] = false
 	end
 	for _, trigger in pairs(triggers) do
-		local condition = trigger.condition
-		hasConditionType[condition.type] = true
-		local parameters = condition.parameters
-		if
-			parameters ~= nil
-			and (
-				parameters.builderName
-				or parameters.builderDefName
-				or parameters.factoryName
-				or parameters.factoryDefName
-			)
-		then
-			needsBuildOwnerMap = true
+		for _, condition in ipairs(trigger.conditions) do
+			hasConditionType[condition.type] = true
+			local parameters = condition.parameters
+			if
+				parameters ~= nil
+				and (
+					parameters.builderName
+					or parameters.builderDefName
+					or parameters.factoryName
+					or parameters.factoryDefName
+				)
+			then
+				needsBuildOwnerMap = true
+			end
 		end
 	end
 

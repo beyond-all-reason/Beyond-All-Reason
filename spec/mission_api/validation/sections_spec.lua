@@ -431,6 +431,90 @@ describe("mission_api.validation.sections", function()
 		end)
 	end)
 
+	describe("trigger conditions", function()
+		local GAP_MESSAGE = "Trigger conditions must be a list numbered from 1, with no gaps. Trigger: t, Key: "
+
+		local function condition()
+			return { type = V.conditionTypes.MissionStarted }
+		end
+
+		local function validateConditions(conditions)
+			return V.validateTrigger({ type = V.conditionTypes.Compound, conditions = conditions, actions = { "ok" } })
+		end
+
+		it("passes for a list of conditions", function()
+			V.assertValid(validateConditions({ condition(), condition() }))
+		end)
+
+		it("reports conditions on a trigger that is not a Compound", function()
+			local result = V.validateTrigger({
+				type = V.conditionTypes.MissionStarted,
+				conditions = { condition(), condition() },
+				actions = { "ok" },
+			})
+
+			V.assertMessage(result, "Only a Compound trigger has conditions. Trigger: t, Field: conditions")
+		end)
+
+		it("reports a Compound without conditions", function()
+			V.assertMessage(validateConditions(nil), "Trigger has no conditions. Trigger: t")
+		end)
+
+		it("reports a Compound among the conditions", function()
+			V.assertMessage(
+				validateConditions({ condition(), { type = V.conditionTypes.Compound } }),
+				"A Compound is a trigger type, so it cannot be one of several conditions. Trigger: t, Condition: 2"
+			)
+		end)
+
+		it("reports an Event among the conditions", function()
+			V.assertMessage(
+				validateConditions({ { type = V.conditionTypes.Event } }),
+				"An Event is raised by naming its trigger, so it cannot be one of several conditions. Trigger: t, Condition: 1"
+			)
+		end)
+
+		it("reports conditions that are not a table", function()
+			V.assertMessage(
+				validateConditions(5),
+				"Unexpected parameter type, expected table, got number. Trigger: t, Field: conditions"
+			)
+		end)
+
+		it("reports a condition field on the Compound trigger itself", function()
+			local result = V.validateTrigger({
+				type = V.conditionTypes.Compound,
+				conditions = { condition() },
+				count = 2,
+				actions = { "ok" },
+			})
+
+			V.assertMessage(
+				result,
+				"Trigger has conditions, so this field goes on each condition. Trigger: t, Field: count"
+			)
+		end)
+
+		it("reports an objective whose condition type is Compound", function()
+			V.assertMessage(
+				validateObjective({ textKey = "ok", type = V.conditionTypes.Compound }),
+				"A Compound is a trigger type, so it cannot be an objective's condition. Objective: o"
+			)
+		end)
+
+		it("reports a gap in the list", function()
+			V.assertMessage(validateConditions({ condition(), nil, condition() }), GAP_MESSAGE .. "3")
+		end)
+
+		it("reports a list that does not start at 1", function()
+			V.assertMessage(validateConditions({ [2] = condition() }), GAP_MESSAGE .. "2")
+		end)
+
+		it("reports a named entry", function()
+			V.assertMessage(validateConditions({ condition(), other = condition() }), GAP_MESSAGE .. "other")
+		end)
+	end)
+
 	describe("actions", function()
 		it("reports a trigger without actions", function()
 			local result = V.validate(V.mission():WithTrigger("t", { type = V.conditionTypes.MissionStarted }))
