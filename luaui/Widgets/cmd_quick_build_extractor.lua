@@ -1,4 +1,5 @@
 local widget = widget ---@type Widget
+local areaPreview = require("modules/graphics/area_command_preview").New()
 
 function widget:GetInfo()
 	return {
@@ -67,8 +68,9 @@ local buildCmd = {} ---@type table[]
 ---@field extractor UnitDefID
 ---@field geo boolean
 ---@field spot? {x: number, y: number, z: number}
----@field thresholdSquared? number
+---@field thresholdSquared number
 ---@field upgradeTarget? UnitID
+---@field radius? number
 ---@field removeTags? table<UnitID, integer>
 
 ---@type QuickBuildPress?
@@ -462,6 +464,7 @@ end
 ---@param x integer
 ---@param y integer
 local function updatePressDrag(press, x, y)
+	press.radius = nil
 	if Spring.IsAboveMiniMap(x, y) then
 		clearGhostBuild()
 		return
@@ -469,6 +472,24 @@ local function updatePressDrag(press, x, y)
 
 	local spot = press.spot
 	local _, pos = spTraceScreenRay(x, y, true, false, false, true)
+	local areaMex = WG.areamex
+	if
+		spot
+		and not press.geo
+		and pos
+		and areaMex
+		and areaMex.hasOtherBuildableSpot
+		and mathDistance2dSquared(x, y, press.x, press.y) > press.thresholdSquared
+	then
+		local radius = math.sqrt(mathDistance2dSquared(spot.x, spot.z, pos[1], pos[3]))
+		local _, _, _, shift = spGetModKeyState()
+		if areaMex.hasOtherBuildableSpot(spot, radius, press.extractor, shift) then
+			press.radius = radius
+			clearGhostBuild()
+			return
+		end
+	end
+
 	if press.upgradeTarget or not spot or (x == press.x and y == press.y) then
 		lastMx, lastMy = -1, -1
 		local target = updatePreview(press.x, press.y)
@@ -512,7 +533,9 @@ function widget:Update(dt)
 	end
 
 	-- Set the cursor every frame to avoid flicker. The rest of the work runs on the timer.
-	if showMexUpgradeCursor and buildCmd[1] then
+	if buildPress and buildPress.radius then
+		spSetMouseCursor("areamex")
+	elseif showMexUpgradeCursor and buildCmd[1] then
 		spSetMouseCursor("upgmex")
 	end
 end
@@ -582,14 +605,14 @@ function widget:MousePress(x, y, button)
 
 	local extractor = selectedMex or selectedGeo or (removeTags and bestMex)
 	if extractor then
-		local threshold = removeTags and Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
+		local threshold = Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
 		buildPress = {
 			x = x,
 			y = y,
 			spot = selectedSpot,
 			extractor = extractor,
 			geo = selectedGeo ~= nil,
-			thresholdSquared = threshold and threshold * threshold,
+			thresholdSquared = threshold * threshold,
 			upgradeTarget = upgradeTarget,
 			removeTags = removeTags,
 		}
@@ -622,11 +645,9 @@ function widget:MouseRelease(x, y, button)
 		return false
 	end
 	local _, _, _, shift = spGetModKeyState()
-	if
-		press.removeTags
-		and press.thresholdSquared
-		and mathDistance2dSquared(x, y, press.x, press.y) <= press.thresholdSquared
-	then
+	if press.spot and press.radius then
+		WG.areamex.buildArea(press.spot.x, press.spot.z, press.radius, press.extractor, shift)
+	elseif press.removeTags and mathDistance2dSquared(x, y, press.x, press.y) <= press.thresholdSquared then
 		for unitID, tag in pairs(press.removeTags) do
 			Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
 		end
@@ -644,6 +665,10 @@ local function makeLine(x1, y1, z1, x2, y2, z2)
 end
 
 function widget:DrawWorld()
+	if buildPress and buildPress.spot and buildPress.radius then
+		local spot = buildPress.spot
+		areaPreview:DrawWorld(GameCMD.AREA_MEX, spot.x, spot.y, spot.z, buildPress.radius)
+	end
 	local target = cursorTarget
 	if not target then
 		return
@@ -657,6 +682,7 @@ function widget:DrawWorld()
 end
 
 function widget:Shutdown()
+	areaPreview:Delete()
 	WG.QuickBuildExtractor = nil
 	clearGhostBuild()
 end

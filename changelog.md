@@ -5,6 +5,7 @@
 - [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
 - [Controls] Quick Mex: right-click a queued metal extractor to cancel just that build, even when placed away from the spot center.
 - [Controls] Area Mex chooses build positions along the route to reduce builder travel distance.
+- [Controls] Quick Area Mex: hold right-click on a metal spot and drag to include a second buildable spot.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
   - -12 speed

@@ -125,6 +125,19 @@ local function getSpotBuildOptions(spot, mex, facing, shift)
 	end
 end
 
+local function hasOtherBuildableSpot(firstSpot, radius, mex, shift)
+	local facing = Spring.GetBuildFacing() or 1
+	for _, spot in ipairs(getAreaSpots(firstSpot.x, firstSpot.z, radius)) do
+		if spot ~= firstSpot then
+			local positions = getSpotBuildOptions(spot, mex, facing, shift)
+			if positions and positions[1] then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function orderSpots(spots, start, mex, facing, shift)
 	local pending, route = {}, {}
 	for _, spot in ipairs(spots) do
@@ -376,6 +389,10 @@ function widget:Initialize()
 
 	WG.areamex = {}
 	WG.areamex.setAreaMexType = setAreaMexType
+	if not metalMap then
+		WG.areamex.buildArea = buildArea
+		WG.areamex.hasOtherBuildableSpot = hasOtherBuildableSpot
+	end
 end
 
 function widget:Shutdown()
