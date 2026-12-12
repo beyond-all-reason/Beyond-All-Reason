@@ -97,6 +97,7 @@ return {
 			corhrk_rocket = {
 				areaofeffect = 70,
 				avoidfeature = false,
+				castshadow = true,
 				cegtag = "missiletrailmedium-starburst",
 				craterareaofeffect = 70,
 				craterboost = 0,
@@ -117,7 +118,7 @@ return {
 				smokesize = 12,
 				smoketime = 30,
 				smoketrail = true,
-				smoketrailcastshadow = true,
+				smoketrailcastshadow = false,
 				soundhit = "xplomed4",
 				soundhitwet = "splssml",
 				soundstart = "Rockhvy1",
