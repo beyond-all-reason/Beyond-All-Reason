@@ -1,0 +1,15 @@
+# Replaces the engine's campaign AI with the build in CAMPAIGN_AI_DIR, for test missions.
+services:
+  bar:
+    volumes:
+      - ${CAMPAIGN_AI_DIR:?CAMPAIGN_AI_DIR names the CampaignAI/stable build to use}:/campaign-ai:ro,z
+    entrypoint:
+      - sh
+      - -c
+      - |
+        for skirmish in engine/*/AI/Skirmish; do
+          [ -d "$$skirmish" ] || exit 1
+          rm -rf "$$skirmish/CampaignAI/stable" && mkdir -p "$$skirmish/CampaignAI" &&
+            cp -r /campaign-ai "$$skirmish/CampaignAI/stable" || exit 1
+        done
+        exec ./start.sh /bar "/bar/$$BAR_STARTSCRIPT"
