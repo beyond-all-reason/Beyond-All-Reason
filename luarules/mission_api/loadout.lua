@@ -200,18 +200,11 @@ end
 ---The entry's own resources, over its def's.
 local function applyFeatureEntry(featureID, feature)
 	if feature.metal or feature.energy or feature.reclaimTime then
-		local _, maxMetal, _, maxEnergy, reclaimLeft, reclaimTime = Spring.GetFeatureResources(featureID)
-		local metal, energy = feature.metal or maxMetal, feature.energy or maxEnergy
-		Spring.SetFeatureResources(
-			featureID,
-			metal,
-			energy,
-			feature.reclaimTime or reclaimTime,
-			reclaimLeft,
-			metal,
-			energy
-		)
-		GG.UseFeatureOwnResources(featureID)
+		local _, maxMetal, _, maxEnergy, reclaimLeft, defReclaimTime = Spring.GetFeatureResources(featureID)
+		local metal = feature.metal or maxMetal
+		local energy = feature.energy or maxEnergy
+		local reclaimTime = feature.reclaimTime or defReclaimTime
+		Spring.SetFeatureResources(featureID, metal, energy, reclaimTime, reclaimLeft, metal, energy)
 	end
 end
 

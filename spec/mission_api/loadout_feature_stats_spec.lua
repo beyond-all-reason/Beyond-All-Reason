@@ -41,7 +41,6 @@ env.FeatureDefNames = { armwar_dead = { id = 1 }, rock = { id = 2 } }
 env.BAR = { Utilities = MissionSpecEnv.include(env, "common/springUtilities/facingFunctions.lua") }
 
 MissionApiBuilder.new():Install(env)
-env.GG.UseFeatureOwnResources = record("UseFeatureOwnResources")
 
 local loadout = MissionSpecEnv.include(env, "luarules/mission_api/loadout.lua")
 
@@ -78,7 +77,6 @@ describe("mission_api.loadout feature stats", function()
 		spawn({ metal = 300, reclaimTime = 900 })
 
 		assert.are.same({ { "SetFeatureResources", 7, 300, 0, 900, 1, 300, 0 } }, callsOf("SetFeatureResources"))
-		assert.are.same({ { "UseFeatureOwnResources", 7 } }, callsOf("UseFeatureOwnResources"))
 	end)
 
 	it("keeps the corpse's unit as the resurrect target", function()

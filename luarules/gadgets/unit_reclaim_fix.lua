@@ -24,23 +24,11 @@ local mathMax = math.max
 
 local accumulateFeatureBuildStep = GG.AccumulateFeatureBuildStep
 
-local GetFeatureRulesParam = Spring.GetFeatureRulesParam
-local SetFeatureRulesParam = Spring.SetFeatureRulesParam
-
-local featureListReclaimTime = {}
 local unitListReclaimSpeed = {}
----@type table<integer, boolean> features reclaimed by their own resources and reclaim time
-local ownResources = {}
 
 for unitDefID, defs in pairs(UnitDefs) do
 	if defs.reclaimSpeed > 0 then
 		unitListReclaimSpeed[unitDefID] = defs.reclaimSpeed / Game.gameSpeed
-	end
-end
-
-for featureDefID, fdefs in pairs(FeatureDefs) do
-	if mathMax(fdefs.metal, fdefs.energy) > 0 then
-		featureListReclaimTime[featureDefID] = fdefs.reclaimTime
 	end
 end
 
@@ -64,36 +52,12 @@ if Spring.GetModOptions().proposed_unit_reworks == true then
 	getStep = getStepWithUnitReworks
 end
 
----Reclaim this feature by its own resources and reclaim time, not its def's.
----@param featureID integer
-function GG.UseFeatureOwnResources(featureID)
-	ownResources[featureID] = true
-	-- Kept for a luarules reload
-	SetFeatureRulesParam(featureID, "ownResources", 1)
-end
-
-function gadget:Initialize()
-	if Spring.GetGameFrame() > 0 then
-		for _, featureID in ipairs(Spring.GetAllFeatures()) do
-			if GetFeatureRulesParam(featureID, "ownResources") == 1 then
-				ownResources[featureID] = true
-			end
-		end
-	end
-end
-
 function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, featureDefID, step)
 	if step > 0 then
 		return true
 	end
-	local reclaimTime = featureListReclaimTime[featureDefID]
-	local reclaimLeft
-	if ownResources[featureID] then
-		local _, maxMetal, _, maxEnergy, left, ownTime = GetFeatureResources(featureID)
-		reclaimTime = (mathMax(maxMetal, maxEnergy) > 0 and ownTime > 0) and ownTime or nil
-		reclaimLeft = left
-	end
-	if reclaimTime == nil then
+	local _, maxMetal, _, maxEnergy, reclaimLeft, reclaimTime = GetFeatureResources(featureID)
+	if mathMax(maxMetal, maxEnergy) <= 0 or reclaimTime <= 0 then
 		return true
 	end
 
@@ -102,7 +66,6 @@ function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, feature
 		return true
 	end
 
-	reclaimLeft = reclaimLeft or select(5, GetFeatureResources(featureID))
 	SetFeatureReclaim(featureID, reclaimLeft - newstep)
 	accumulateFeatureBuildStep(featureID, -newstep)
 	return true
@@ -122,7 +85,6 @@ function gadget:FeatureCreated(featureID, allyTeamID)
 end
 
 function gadget:FeatureDestroyed(featureID, allyTeamID)
-	ownResources[featureID] = nil
 	local bpx, bpy, bpz = GetFeaturePosition(featureID)
 	local _, _, _, _, reclaimLeft = GetFeatureResources(featureID)
 	--Spring.Echo("died:", featureID, bpx,bpy,bpz,reclaimLeft, heap)
