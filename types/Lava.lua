@@ -5,6 +5,7 @@
 ---@field diffuseEmitTex string
 ---@field normalHeightTex string
 ---@field level number
+---@field getLevel fun(): number
 ---@field grow number
 ---@field damage number
 ---@field damageFeatures boolean|number

@@ -4,7 +4,7 @@ uniform sampler2D heightMap;
 
 uniform vec4 visibilitycontrols;
 uniform float drawPass; // 0 = above-water only, 1 = underwater only
-uniform float waterLevel; // dynamic water/lava surface level in elmos
+uniform float waterLevel; // spots below this level belong to the underwater pass
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Beherith (mysterme@gmail.com)
 // This shader is part of the Beyond All Reason repository.  
@@ -77,6 +77,8 @@ void main()
 
 	vec3 worldXYZ = vec3(worldpos_radius.x, groundHeight + 5.0, worldpos_radius.z);
 	vertexWorldPos = vertexWorldPos * (12.0 + ROTDIR) * 2.0 * worldpos_radius.w + worldXYZ;
+	// drape the ring over the terrain, so slopes do not cut into it
+	vertexWorldPos.y = heightAtWorldPos(vertexWorldPos.xz) + 5.0;
 
 	//dump to FS:
 	gl_Position = cameraViewProj * vec4(vertexWorldPos,1.0);
