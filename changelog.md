@@ -175,7 +175,7 @@
   - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
 
 # November
-- [Aircraft] Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
+- Mygalomorph. New Scavenger unit, a mutated Pawn. Replaces the Epic Pawn in the gantry build options.
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.
   - Spidergeddon is removed for being too spooky.
@@ -207,6 +207,7 @@
   - Support units stay on hold position when their lab is on maneuver or roam: Ballista, Barrage, Belcher, Inferno, Medusa, Salacia, Hippocampus, Lance, Wheelie
   - Commander D-Gun damage to raptor queens 99999 -> 10, scav bosses 1000 -> 10
 - [Fixed]
+  - Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
   - Transport load and unload orders are more reliable, and transports keep their command queues intact.
   - Units clearing a build site move a shorter distance and do better at remaining clear until the build starts.
   - Rejoining a match in progress after having units taken no longer leaves you stuck with a unit limit of zero.
