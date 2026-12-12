@@ -1,4 +1,5 @@
 # December
+- [Alt + Set Target] Units keep their active target while they can attack it. When they need a replacement, they prioritize attackable targets with the lowest visible remaining health.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
 - [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
 - [T2 Artillery (Mauser, Quaker)]

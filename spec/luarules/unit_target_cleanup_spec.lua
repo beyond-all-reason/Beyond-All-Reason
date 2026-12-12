@@ -1,10 +1,21 @@
 local function loadTargetGadget()
 	local currentCommand
-	local target
+	local targets = {}
 	local rules = {}
 	local events = {}
 	local checks = {}
 	local deadTargets = {}
+	local visibleHealth = {}
+	local healthByTeam = {}
+	local healthReads = {}
+	local attackerTeams = { [1] = 1, [2] = 3 }
+	local attackerAllyTeams = { [1] = 1, [2] = 1 }
+
+	local function getUnitHealth(unitID, teamID)
+		healthReads[unitID] = (healthReads[unitID] or 0) + 1
+		local healthForTeam = healthByTeam[teamID] or visibleHealth
+		return healthForTeam[unitID]
+	end
 	local crashingTargets = {}
 	local canTarget = function(_targetID)
 		return true
@@ -33,6 +44,7 @@ local function loadTargetGadget()
 			UNIT_SET_TARGET_NO_GROUND = 1002,
 			UNIT_CANCEL_TARGET = 1003,
 			UNIT_SET_TARGET_RECTANGLE = 1004,
+			UNIT_SET_TARGET_BY_TYPE = 1008,
 			UNIT_SET_TARGETS = 1005,
 			ATTACK_TARGETS = 1006,
 			AREA_ATTACK_GROUND = 1007,
@@ -57,14 +69,15 @@ local function loadTargetGadget()
 				return 1
 			end,
 			GetUnitTeam = function(unitID)
-				return unitID == 1 and 1 or 2
+				return attackerTeams[unitID] or 2
 			end,
 			GetUnitAllyTeam = function(unitID)
-				return unitID == 1 and 1 or 2
+				return attackerAllyTeams[unitID] or 2
 			end,
 			AreTeamsAllied = function(a, b)
 				return a == b
 			end,
+			GetUnitHealth = getUnitHealth,
 			GetUnitIsDead = function(unitID)
 				return deadTargets[unitID] or false
 			end,
@@ -78,8 +91,8 @@ local function loadTargetGadget()
 				checks[#checks + 1] = targetID
 				return canTarget(targetID)
 			end,
-			GetUnitWeaponTestTarget = function()
-				return true
+			GetUnitWeaponTestTarget = function(_, _, targetID)
+				return canTarget(targetID)
 			end,
 			GetUnitCurrentCommand = function(_, index)
 				if currentCommand and (not index or index == 1) then
@@ -89,8 +102,8 @@ local function loadTargetGadget()
 			GetUnitStates = function()
 				return 2
 			end,
-			SetUnitTarget = function(_, newTarget)
-				target = newTarget
+			SetUnitTarget = function(unitID, newTarget)
+				targets[unitID] = newTarget
 			end,
 			SetUnitRulesParam = function(_, key, value)
 				rules[key] = value
@@ -104,7 +117,11 @@ local function loadTargetGadget()
 		SendToUnsynced = function(...)
 			events[#events + 1] = { ... }
 		end,
-		CallAsTeam = function(_, fn, ...)
+		CallAsTeam = function(teamID, fn, ...)
+			if fn == getUnitHealth then
+				local targetID = ...
+				return getUnitHealth(targetID, teamID)
+			end
 			return fn(...)
 		end,
 	}
@@ -134,6 +151,10 @@ local function loadTargetGadget()
 		env = env,
 		checks = checks,
 		deadTargets = deadTargets,
+		visibleHealth = visibleHealth,
+		healthByTeam = healthByTeam,
+		healthReads = healthReads,
+		attackerAllyTeams = attackerAllyTeams,
 		crashingTargets = crashingTargets,
 		canTarget = function(fn)
 			canTarget = fn
@@ -149,8 +170,21 @@ local function loadTargetGadget()
 		command = function(id, targetID)
 			currentCommand = id and { id, 0, 99, targetID }
 		end,
-		target = function()
-			return target
+		target = function(unitID)
+			return targets[unitID or 1]
+		end,
+		setTypeTargets = function(params, append, unitID)
+			unitID = unitID or 1
+			env.gadget:AllowCommand(
+				unitID,
+				1,
+				attackerTeams[unitID],
+				env.GameCMD.UNIT_SET_TARGET_BY_TYPE,
+				params,
+				{ shift = append, coded = 0 },
+				1,
+				1
+			)
 		end,
 		set = function(targetID, append)
 			env.gadget:AllowCommand(
@@ -209,6 +243,124 @@ describe("Set Target invalid-target cleanup", function()
 		g.update(1)
 		assert.is_nil(g.target())
 		assert.is_nil(g.env.GG.GetUnitTargetList(1))
+	end)
+end)
+
+describe("Alt Set Target health priority", function()
+	it("keeps the active target and chooses the lowest-health attackable replacement when it fails", function()
+		local g = loadTargetGadget()
+		g.visibleHealth[10] = 100
+		g.visibleHealth[20] = 80
+		g.visibleHealth[30] = 20
+		g.visibleHealth[40] = 1
+		g.canTarget(function(id)
+			return id ~= 40
+		end)
+		g.setTypeTargets({ 0, 10, 20, 30, 40 })
+		assert.are.equal(10, g.target())
+		g.update(1)
+		assert.are.equal(10, g.target())
+		assert.same({ 10 }, g.checks)
+
+		g.canTarget(function(id)
+			return id ~= 10 and id ~= 40
+		end)
+		g.update(2)
+		assert.are.equal(30, g.target())
+
+		g.canTarget(function()
+			return true
+		end)
+		g.update(3)
+		assert.are.equal(30, g.target())
+	end)
+
+	it("can acquire a fallback that surfaces after its only candidate update", function()
+		local surfaced = false
+		local g = loadTargetGadget()
+		g.canTarget(function(targetID)
+			return targetID ~= 20 or surfaced
+		end)
+		g.setTypeTargets({ 0, 10 })
+		g.setTypeTargets({ 0, 20 }, true)
+		g.deadTargets[10] = true
+		g.update(1)
+		assert.is_nil(g.target())
+
+		surfaced = true
+		g.update(2)
+		assert.are.equal(20, g.target())
+	end)
+
+	it("applies additions and removals without resetting its active target", function()
+		local g = loadTargetGadget()
+		g.visibleHealth[20] = 40
+		g.visibleHealth[30] = 1
+		g.visibleHealth[40] = 20
+		g.setTypeTargets({ 0, 10, 20, 30 })
+		g.setTypeTargets({ 1, 30, 40 }, true)
+		g.update(1)
+		assert.are.equal(10, g.target())
+
+		g.deadTargets[10] = true
+		g.update(2)
+		assert.are.equal(40, g.target())
+	end)
+
+	it("uses a visible health value before an otherwise eligible target of unknown health", function()
+		local g = loadTargetGadget()
+		g.visibleHealth[30] = 20
+		g.setTypeTargets({ 0, 10, 20, 30 })
+		g.deadTargets[10] = true
+		g.update(1)
+		assert.are.equal(30, g.target())
+	end)
+
+	it("shares known and unknown health lookups within an ally team for one frame", function()
+		local g = loadTargetGadget()
+		g.visibleHealth[20] = 80
+		g.visibleHealth[30] = 20
+		g.visibleHealth[50] = 90
+		g.setTypeTargets({ 0, 10, 20, 30, 40, 50 })
+		g.setTypeTargets({ 0, 10, 20, 30, 40, 50 }, false, 2)
+		g.deadTargets[10] = true
+		g.update(1)
+		assert.are.equal(30, g.target())
+		assert.are.equal(30, g.target(2))
+		assert.same({ [20] = 1, [30] = 1, [40] = 1, [50] = 1 }, g.healthReads)
+
+		g.deadTargets[30] = true
+		g.visibleHealth[50] = 10
+		g.update(2)
+		assert.are.equal(50, g.target())
+		assert.are.equal(50, g.target(2))
+		assert.same({ [20] = 2, [30] = 1, [40] = 2, [50] = 2 }, g.healthReads)
+	end)
+
+	it("reads health separately for attackers with different ally-team visibility", function()
+		local g = loadTargetGadget()
+		g.attackerAllyTeams[2] = 3
+		g.healthByTeam[1] = { [20] = 10, [30] = 40 }
+		g.healthByTeam[3] = { [30] = 40 }
+		g.setTypeTargets({ 0, 10, 20, 30 })
+		g.setTypeTargets({ 0, 10, 20, 30 }, false, 2)
+		g.deadTargets[10] = true
+		g.update(1)
+		assert.are.equal(20, g.target())
+		assert.are.equal(30, g.target(2))
+		assert.same({ [20] = 2, [30] = 2 }, g.healthReads)
+	end)
+
+	it("leaves regular Set Target in list order", function()
+		local g = loadTargetGadget()
+		g.visibleHealth[20] = 80
+		g.visibleHealth[30] = 1
+		g.setTypeTargets({ 0, 10, 20, 30 })
+		g.set(20)
+		g.set(30, true)
+		g.update(1)
+		assert.are.equal(20, g.target())
+		assert.is_nil(g.rules.hasUnitTypeTargets)
 	end)
 end)
 
