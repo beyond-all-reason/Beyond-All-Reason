@@ -398,7 +398,7 @@ local COMBAT_ENGINEER_UNITS =
 
 -- Pre-compute isCombat for every defID in one pass.
 --
--- Squad eligibility is "any mobile unit, minus exclusions and decorations"
+-- Squad eligibility is "any mobile unit, minus exclusions and OBJECTs"
 local function classifyUnitdefs()
 	local excluded = {}
 	if config.excludeConstructors then
@@ -416,13 +416,7 @@ local function classifyUnitdefs()
 
 	for defID, def in pairs(UnitDefs) do
 		-- Squad eligibility, speed is needed because mines canMove for some reason
-		if
-			def.canMove
-			and def.speed
-			and def.speed > 0
-			and not def.customParams.decoration
-			and not excluded[def.name]
-		then
+		if def.canMove and def.speed and def.speed > 0 and not def.modCategories.object and not excluded[def.name] then
 			isCombat[defID] = true
 		else
 			isCombat[defID] = false
