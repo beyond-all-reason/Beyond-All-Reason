@@ -28,6 +28,10 @@ if gadgetHandler:IsSyncedCode() then
 	local targetListLengthMax = 512
 	-- Keep a unit target for this many seconds after it leaves LOS or radar.
 	local unseenGraceTime = 1.5
+	-- Per-list and global caps on LOS, death, and alliance validity checks. List
+	-- validation is shared, so each target is checked once rather than per unit.
+	local listValidityChecksPerUpdate = 256
+	local listValidityChecksPerFrame = 8192
 
 	local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
 	local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
@@ -147,9 +151,51 @@ if gadgetHandler:IsSyncedCode() then
 	local activeTargets = {}
 	local pausedTargets = {}
 
-	-- Units share ordered entries but keep their own active target.
+	-- Units with the same targets share one list object. The active target and
+	-- range scan position remain unit-specific, while LOS and death are checked
+	-- once for the shared list. When one unit edits its targets, only its list
+	-- reference is reassigned to the shared list matching the new contents.
+	-- Automatic target removal reassigns every unit referencing the old list.
 	---@type SharedTargetListStore
 	local targetListStore = SharedTargetListStore.new()
+	---@type table<integer, SharedTargetList?>
+	local validationWorkQueue = {}
+	---@type table<SharedTargetList, integer?>
+	local validationWorkQueueLookup = {}
+	local validationWorkQueueLength = 0
+	local validationWorkQueueIndex = 1
+
+	local function addListToValidationQueue(list)
+		if validationWorkQueueLookup[list.id] then
+			return
+		end
+		validationWorkQueueLength = validationWorkQueueLength + 1
+		validationWorkQueue[validationWorkQueueLength] = list
+		validationWorkQueueLookup[list.id] = validationWorkQueueLength
+	end
+
+	local function removeListFromValidationQueue(list)
+		local index = validationWorkQueueLookup[list.id]
+		if not index then
+			return
+		end
+		if index ~= validationWorkQueueLength then
+			local movedList = validationWorkQueue[validationWorkQueueLength]
+			---@cast movedList SharedTargetList
+			validationWorkQueue[index] = movedList
+			---@diagnostic disable-next-line: inject-field -- Dynamic list-object lookup.
+			validationWorkQueueLookup[movedList.id] = index
+		end
+		validationWorkQueue[validationWorkQueueLength] = nil
+		validationWorkQueueLength = validationWorkQueueLength - 1
+		validationWorkQueueLookup[list.id] = nil
+		if validationWorkQueueIndex > index then
+			validationWorkQueueIndex = validationWorkQueueIndex - 1
+		end
+		if validationWorkQueueIndex > validationWorkQueueLength then
+			validationWorkQueueIndex = 1
+		end
+	end
 
 	local function releaseTargetList(list, unitData)
 		if not list then
@@ -158,6 +204,7 @@ if gadgetHandler:IsSyncedCode() then
 		list.units[unitData.unitID] = nil
 		list.refCount = list.refCount - 1
 		if list.refCount == 0 then
+			removeListFromValidationQueue(list)
 			targetListStore:removeSharedTargetList(list)
 		end
 	end
@@ -170,6 +217,9 @@ if gadgetHandler:IsSyncedCode() then
 		unitData.targetList = list
 		unitData.targets = list and list.entries or nil
 		if list then
+			if list.refCount == 0 then
+				addListToValidationQueue(list)
+			end
 			list.refCount = list.refCount + 1
 			-- Numeric owner keys keep synced iteration independent of table addresses.
 			list.units[unitData.unitID] = unitData
@@ -1125,31 +1175,171 @@ if gadgetHandler:IsSyncedCode() then
 	--------------------------------------------------------------------------------
 	-- Target update
 
-	local function processSlowListUpdates(frame)
+	local function processSlowListUpdates()
 		for unitID, unitData in pairsNext, setTargetData do
-			local list = unitData.targetList
-			for index = #list.entries, 1, -1 do
-				local entry = list.entries[index]
-				local target = entry.target
-				local state = getTargetTrackingState(target, entry.alwaysSeen, list.allyTeam, list.teamID)
-				local expires = list.unseenUntil[target]
-				if state == TARGET_AVAILABLE then
-					list.unseenUntil[target] = nil
-				elseif state == TARGET_GONE or (expires and frame >= expires) then
-					removeTarget(unitID, unitData, index)
-				else
-					list.unseenUntil[target] = expires or frame + unseenGraceFrames
+			if not unitData.targets[1] then
+				removeUnit(unitID)
+			elseif activeTargets[unitID] then
+				if not hasTargetPrecedence(unitID, unitData) then
+					pauseTargeting(unitID, unitData)
 				end
-			end
-			if unitData.targets then
-				if activeTargets[unitID] then
-					if not hasTargetPrecedence(unitID, unitData) then
-						pauseTargeting(unitID, unitData)
-					end
-				elseif hasTargetPrecedence(unitID, unitData) then
+			else
+				if hasTargetPrecedence(unitID, unitData) then
 					unpauseTargeting(unitID, unitData)
 				end
 			end
+		end
+	end
+
+	---@param oldList SharedTargetList
+	---@param retainedEntries table[]
+	---@param oldToNewIndex table<integer, integer?>
+	local function replaceSharedTargetList(oldList, retainedEntries, oldToNewIndex)
+		local owners = {}
+		for _, data in pairsNext, oldList.units do
+			owners[#owners + 1] = data
+		end
+
+		if not retainedEntries[1] then
+			for _, data in ipairs(owners) do
+				removeUnit(data.unitID)
+			end
+			return
+		end
+
+		local newList = targetListStore:getOrCreateSharedTargetList(retainedEntries, oldList.teamID, oldList.allyTeam)
+		for oldIndex, newIndex in pairs(oldToNewIndex) do
+			---@diagnostic disable-next-line: need-check-nil -- The map only contains retained entry indices.
+			local target = oldList.entries[oldIndex].target
+			newList.unavailable[target] = oldList.unavailable[target]
+			newList.unseenUntil[target] = oldList.unseenUntil[target]
+		end
+
+		local function nextRetainedIndex(oldIndex)
+			for index = oldIndex, #oldList.entries do
+				if oldToNewIndex[index] then
+					return oldToNewIndex[index]
+				end
+			end
+			return 1
+		end
+		if newList.refCount == 0 then
+			newList.validationIndex = nextRetainedIndex(oldList.validationIndex)
+		end
+		local removedTargets = {}
+		for oldIndex, entry in ipairs(oldList.entries) do
+			if not oldToNewIndex[oldIndex] then
+				removedTargets[entry.target] = true
+			end
+		end
+
+		for _, unitData in ipairs(owners) do
+			local unitID = unitData.unitID
+			if unitData.targetList == oldList then
+				local newCurrentIndex = oldToNewIndex[unitData.currentIndex]
+				local activeTarget = unitData.activeTarget
+				if activeTarget ~= nil and removedTargets[activeTarget] then
+					setTargetPassive(unitID, unitData)
+					newCurrentIndex = nil
+				end
+				assignTargetList(unitData, newList)
+				unitData.currentIndex = newCurrentIndex or 1
+				queueTargetsToUnsynced(unitID)
+			end
+		end
+	end
+
+	function GG.ClearTargetListsForAllianceChange(teamA, teamB)
+		-- Validate each shared list once. Breaking an alliance must not erase
+		-- orders against unrelated teams or ground positions.
+		local lists = {}
+		for _, unitData in pairsNext, setTargetData do
+			if unitData.teamID == teamA or unitData.teamID == teamB then
+				lists[unitData.targetList.id] = unitData.targetList
+			end
+		end
+		for _, list in pairsNext, lists do
+			local entries, indices = {}, {}
+			for index, entry in ipairs(list.entries) do
+				if type(entry.target) ~= "number" or not isAlliedUnit(list.teamID, entry.target) then
+					entries[#entries + 1] = entry
+					indices[index] = #entries
+				end
+			end
+			if #entries ~= #list.entries then
+				replaceSharedTargetList(list, entries, indices)
+			end
+		end
+	end
+
+	local function updateSharedTargetList(list, frame, checkBudget)
+		local checks = 0
+		local maxChecks = min(listValidityChecksPerUpdate, checkBudget, #list.entries)
+		local index = list.validationIndex or 1
+		---@type table<integer, boolean>?
+		local removeIndices
+
+		while checks < maxChecks and list.entries[1] do
+			if index > #list.entries then
+				index = 1
+			end
+			local targetData = list.entries[index]
+			local target = targetData.target
+			local removeTargetFromList = false
+			checks = checks + 1
+
+			local targetState = getTargetTrackingState(target, targetData.alwaysSeen, list.allyTeam, list.teamID)
+			-- Keep the reason so fullview can reveal unseen targets without revealing
+			-- dead/crashing ones, including transitions from unseen to gone.
+			list.unavailable[target] = targetState ~= TARGET_AVAILABLE and targetState or nil
+			if targetState == TARGET_AVAILABLE then
+				list.unseenUntil[target] = nil
+			elseif targetState == TARGET_UNSEEN then
+				local expires = list.unseenUntil[target]
+				if not expires then
+					list.unseenUntil[target] = frame + unseenGraceFrames
+				elseif frame >= expires then
+					removeTargetFromList = true
+				end
+			else
+				removeTargetFromList = true
+			end
+
+			if removeTargetFromList then
+				removeIndices = removeIndices or {}
+				removeIndices[index] = true
+			end
+			index = index + 1
+		end
+
+		list.validationIndex = index > #list.entries and 1 or index
+		if removeIndices then
+			local retainedEntries = {}
+			local oldToNewIndex = {}
+			for oldIndex = 1, #list.entries do
+				if not removeIndices[oldIndex] then
+					local newIndex = #retainedEntries + 1
+					retainedEntries[newIndex] = list.entries[oldIndex]
+					oldToNewIndex[oldIndex] = newIndex
+				end
+			end
+			replaceSharedTargetList(list, retainedEntries, oldToNewIndex)
+		end
+		return checks
+	end
+
+	local function processSharedTargetLists(frame)
+		local checks = 0
+		local processedLists = 0
+		local listsAtStart = validationWorkQueueLength
+		while checks < listValidityChecksPerFrame and processedLists < listsAtStart and validationWorkQueueLength > 0 do
+			if validationWorkQueueIndex > validationWorkQueueLength then
+				validationWorkQueueIndex = 1
+			end
+			local list = validationWorkQueue[validationWorkQueueIndex]
+			validationWorkQueueIndex = validationWorkQueueIndex + 1
+			processedLists = processedLists + 1
+			checks = checks + updateSharedTargetList(list, frame, listValidityChecksPerFrame - checks)
 		end
 	end
 
@@ -1194,8 +1384,9 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:GameFrame(frame)
 		teamQueryCaches = {}
 		explicitTargetListCache = {}
+		processSharedTargetLists(frame)
 		if frame % 15 == 0 then
-			processSlowListUpdates(frame)
+			processSlowListUpdates()
 		end
 		processTargetListChunk()
 	end

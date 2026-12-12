@@ -327,6 +327,55 @@ describe("Set Target invalid-target cleanup", function()
 		end)
 	end
 
+	it("keeps an unseen target's expiry when other entries die during selection", function()
+		local g = loadTargetGadget()
+		g.set(10)
+		g.set(20, true)
+		g.set(30, true)
+		g.set(40, true)
+		g.losStates[20] = 0
+		g.canTarget(function(targetID)
+			return targetID ~= 20
+		end)
+		g.update(15)
+		g.deadTargets[10] = true
+		g.update(16)
+		g.update(30)
+		g.deadTargets[30] = true
+		g.update(31)
+		g.update(45)
+		assert.are.equal(2, #g.env.GG.GetUnitTargetList(1))
+		g.update(60)
+		assert.are.equal(1, #g.env.GG.GetUnitTargetList(1))
+		assert.are.equal(40, g.env.GG.GetUnitTargetList(1)[1].target)
+		g.losStates[20] = 3
+		g.canTarget(function()
+			return true
+		end)
+		g.update(61)
+		assert.are.equal(40, g.target())
+	end)
+
+	it("does not shorten grace while both the source and reduced lists remain active", function()
+		local g = loadTargetGadget({ [2] = 1 })
+		for unitID = 1, 2 do
+			g.env.gadget:AllowCommand(unitID, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, { 10, 20, 30 }, { coded = 0 }, 1, 1)
+		end
+		g.losStates[20] = 0
+		g.canTarget(function(targetID)
+			return targetID ~= 20
+		end)
+		g.update(15)
+		g.env.gadget:AllowCommand(1, 1, 1, g.env.GameCMD.UNIT_CANCEL_TARGET, { 10 }, { coded = 0 }, 1, 1)
+		g.update(30)
+		g.update(45)
+		assert.are.equal(2, #g.env.GG.GetUnitTargetList(1))
+		assert.are.equal(3, #g.env.GG.GetUnitTargetList(2))
+		g.update(60)
+		assert.are.equal(1, #g.env.GG.GetUnitTargetList(1))
+		assert.are.equal(2, #g.env.GG.GetUnitTargetList(2))
+	end)
+
 	it("clears the assignment when its last target starts crashing", function()
 		local g = loadTargetGadget()
 		g.set(10)
@@ -552,6 +601,45 @@ describe("Set Target review regressions", function()
 		g.set({ 100, 0, 100, 100 })
 		assert.equal(512, #g.env.GG.GetUnitTargetList(1))
 	end)
+	-- Replacing a list keeps the active target until the next update, so the
+	-- current index no longer says which entry is being shot at.
+	local function targetIDWrites(g)
+		local writes = {}
+		g.rules.unitTargetID = nil
+		setmetatable(g.rules, {
+			__newindex = function(_, key, value)
+				if key == "unitTargetID" then
+					writes[#writes + 1] = value or "none"
+				else
+					rawset(g.rules, key, value)
+				end
+			end,
+		})
+		return writes
+	end
+	it("releases an active target that dies after its list was replaced", function()
+		local g = loadTargetGadget()
+		order(g, { 10, 20 })
+		assert.are.equal(10, g.target())
+		order(g, { 20, 10 })
+		assert.are.equal(10, g.target())
+		local writes = targetIDWrites(g)
+		g.deadTargets[10] = true
+		g.update(15)
+		assert.same({ "none", 20 }, writes)
+		assert.are.equal(20, g.target())
+	end)
+	it("keeps the active target when another entry of a replaced list dies", function()
+		local g = loadTargetGadget()
+		order(g, { 10, 20 })
+		order(g, { 20, 10 })
+		local writes = targetIDWrites(g)
+		g.deadTargets[20] = true
+		g.update(15)
+		assert.same({}, writes)
+		assert.are.equal(10, g.target())
+		assert.are.equal(1, #g.env.GG.GetUnitTargetList(1))
+	end)
 	it("shares identical lists produced by individual appends", function()
 		local g = loadTargetGadget({ [2] = 1 })
 		order(g, { 10 }, nil, 1)
@@ -587,6 +675,39 @@ describe("Set Target review regressions", function()
 			assert.are_not.equal("targetIndex", g.events[index][1])
 		end
 	end)
+	it("retains third-party and ground targets when alliances change", function()
+		local allied = false
+		local g = loadTargetGadget({ [1] = 1, [2] = 1, [10] = 2, [20] = 3 }, nil, function(a, b)
+			return allied and a == 2 and b == 1
+		end)
+		order(g, { 10, 20 }, nil, 1)
+		order(g, { 10, 20 }, nil, 2)
+		for unitID = 1, 2 do
+			g.env.gadget:AllowCommand(
+				unitID,
+				1,
+				1,
+				g.env.GameCMD.UNIT_SET_TARGET,
+				{ 100, 0, 100 },
+				{ shift = true },
+				1,
+				1
+			)
+		end
+		allied = true
+		g.env.GG.ClearTargetListsForAllianceChange(1, 2)
+		for unitID = 1, 2 do
+			local list = g.env.GG.GetUnitTargetList(unitID)
+			assert.equal(2, #list)
+			assert.equal(20, list[1].target)
+			assert.same({ 100, 0, 100 }, list[2].target)
+		end
+		assert.equal(g.env.GG.GetUnitTargetListID(1), g.env.GG.GetUnitTargetListID(2))
+		allied = false
+		g.env.GG.ClearTargetListsForAllianceChange(1, 2)
+		assert.equal(20, g.env.GG.GetUnitTargetList(1)[1].target)
+	end)
+
 	it("asks every unit which explicit targets its weapons accept", function()
 		-- Units 1 to 3 share a team and a unit type; unit 2 stands in for a submerged one.
 		local g = loadTargetGadget({ [2] = 1, [3] = 1 })

@@ -58,6 +58,12 @@ if gadgetHandler:IsSyncedCode() then
 		unitArmorType[unitDefID] = unitDef.armorType
 	end
 
+	local function clearTargetLists(teamA, teamB)
+		if GG.ClearTargetListsForAllianceChange then
+			GG.ClearTargetListsForAllianceChange(teamA, teamB)
+		end
+	end
+
 	function gadget:GameFrame(n)
 		if n % UPDATE_FRAMES ~= 0 then
 			return
@@ -77,10 +83,12 @@ if gadgetHandler:IsSyncedCode() then
 									-- if we're allied, break our alliance back
 									SetAlly(allyTeamAID, allyTeamBID, false)
 								end
+								clearTargetLists(teamAID, teamBID)
 								SendToUnsynced("AllianceBroken", teamAID, teamBID)
 							end
 							-- if teamB wasn't allied with teamA, and now it is, inform teamA about the change
 							if not allianceStatus[teamBID][teamAID] and BalliedToA then
+								clearTargetLists(teamAID, teamBID)
 								SendToUnsynced("AllianceMade", teamAID, teamBID)
 							end
 							allianceStatus[teamAID][teamBID] = AalliedToB
@@ -94,6 +102,7 @@ if gadgetHandler:IsSyncedCode() then
 	local function checkAndBreakAlliance(attackerTeam, targetTeam, attackerAllyTeam, targetAllyTeam)
 		if AreTeamsAllied(targetTeam, attackerTeam) and targetAllyTeam ~= attackerAllyTeam then
 			SetAlly(attackerAllyTeam, targetAllyTeam, false)
+			clearTargetLists(attackerTeam, targetTeam)
 			SendToUnsynced("Backstab", targetTeam, attackerTeam)
 			return true
 		end
