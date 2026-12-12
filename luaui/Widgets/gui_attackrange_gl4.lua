@@ -1380,7 +1380,12 @@ end
 
 local groundnukeair = { "ground", "nano", "AA" }
 local cannonlrpc = { "cannon", "lrpc" }
-local function DRAWRINGS(primitiveType, linethickness)
+-- Classes whose inner rings are skipped on a full-map minimap. Their fill and outer ring still
+-- draw, so many overlapping build ranges show as the outline of their union.
+local overviewOutlineOnlyClasses = { nano = true }
+local noHiddenClasses = {}
+local function DRAWRINGS(primitiveType, linethickness, hiddenClasses)
+	hiddenClasses = hiddenClasses or noHiddenClasses
 	if not show_selected_weapon_ranges and not isBuilding then
 		return
 	end
@@ -1392,7 +1397,7 @@ local function DRAWRINGS(primitiveType, linethickness)
 			local iT = attackRangeVAOs[atkRangeClass]
 			stencilMask = 2 ^ (4 * (i - 1) + (j - 1)) -- from 1 to 128
 			drawcounts[stencilMask] = iT.usedElements
-			if iT.usedElements > 0 then --and buttonConfig[allyState][wt] then
+			if iT.usedElements > 0 and not hiddenClasses[wt] then
 				if linethickness then
 					glLineWidth(colorConfig[wt][linethickness] * cameraHeightFactor)
 				end
@@ -1413,7 +1418,7 @@ local function DRAWRINGS(primitiveType, linethickness)
 				local stencilOffset = colorConfig.cannon_separate_stencil and 3 or 0
 				stencilMask = 2 ^ (4 * (i - 1) + stencilOffset) -- if 0 then it's on the same as "ground"
 				drawcounts[stencilMask] = iT.usedElements
-				if iT.usedElements > 0 then
+				if iT.usedElements > 0 and not hiddenClasses[wt] then
 					if linethickness then
 						glLineWidth(colorConfig[wt][linethickness] * cameraHeightFactor)
 					end
@@ -1600,6 +1605,17 @@ function widget:DrawWorld(inMiniMap)
 		-- Stencil path: the minimap (tiny discs), and the fallback when the coverage mask is unavailable.
 		-- For PIP minimap, use thicker lines since PIP is larger than engine minimap
 		local inPip = inMiniMap and WG.minimap and WG.minimap.isDrawingInPip
+		local isOverview = inMiniMap
+		if inPip and WG.minimap.getNormalizedVisibleArea then
+			local left, right, bottom, top = WG.minimap.getNormalizedVisibleArea()
+			-- PIP reports world Z from bottom (high) to top (low).
+			local edgeTolerance = 0.001
+			isOverview = left <= edgeTolerance
+				and right >= 1 - edgeTolerance
+				and bottom >= 1 - edgeTolerance
+				and top <= edgeTolerance
+		end
+		local innerRingHiddenClasses = isOverview and overviewOutlineOnlyClasses or noHiddenClasses
 		if inPip then
 			cameraHeightFactor = 2.5 -- PIP is larger, needs thicker lines
 		else
@@ -1661,7 +1677,11 @@ function widget:DrawWorld(inMiniMap)
 			attackRangeShader:SetUniform("lineAlphaUniform", colorConfig.internalalpha)
 			attackRangeShader:SetUniform("drawMode", 2.0)
 			attackRangeShader:SetUniform("fadeDistOffset", 0)
-			DRAWRINGS(GL_LINE_LOOP, inMiniMap and "minimapinternallinethickness" or "internallinethickness") -- DRAW THE INNER RINGS
+			DRAWRINGS(
+				GL_LINE_LOOP,
+				inMiniMap and "minimapinternallinethickness" or "internallinethickness",
+				innerRingHiddenClasses
+			) -- DRAW THE INNER RINGS
 		end
 
 		attackRangeShader:Deactivate()
