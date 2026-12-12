@@ -24,9 +24,13 @@ local mathMax = math.max
 
 local accumulateFeatureBuildStep = GG.AccumulateFeatureBuildStep
 
-local featureListMaxResource = {}
+local GetFeatureRulesParam = Spring.GetFeatureRulesParam
+local SetFeatureRulesParam = Spring.SetFeatureRulesParam
+
 local featureListReclaimTime = {}
 local unitListReclaimSpeed = {}
+---@type table<integer, true> features reclaimed by their own resources and reclaim time
+local ownResources = {}
 
 for unitDefID, defs in pairs(UnitDefs) do
 	if defs.reclaimSpeed > 0 then
@@ -35,29 +39,22 @@ for unitDefID, defs in pairs(UnitDefs) do
 end
 
 for featureDefID, fdefs in pairs(FeatureDefs) do
-	local maxResource = mathMax(fdefs.metal, fdefs.energy)
-
-	if maxResource > 0 then
-		featureListMaxResource[featureDefID] = maxResource
+	if mathMax(fdefs.metal, fdefs.energy) > 0 then
 		featureListReclaimTime[featureDefID] = fdefs.reclaimTime
 	end
 end
 
-local function getStep(featureDefID, unitDefID)
-	local maxResource = featureListMaxResource[featureDefID]
-	local reclaimTime = featureListReclaimTime[featureDefID]
+local function getStep(reclaimTime, unitDefID)
 	local reclaimSpeed = unitListReclaimSpeed[unitDefID]
-	if maxResource == nil or reclaimTime == nil or reclaimSpeed == nil then
+	if reclaimSpeed == nil then
 		return nil
 	end
 	return ((0.05 * reclaimSpeed + 4.5) / reclaimTime) --there's [reclaimSpeed / reclaimTime] amount of reclaim, added on top of this from engine
 end
 
-local function getStepWithUnitReworks(featureDefID, unitDefID)
-	local maxResource = featureListMaxResource[featureDefID]
-	local reclaimTime = featureListReclaimTime[featureDefID]
+local function getStepWithUnitReworks(reclaimTime, unitDefID)
 	local reclaimSpeed = unitListReclaimSpeed[unitDefID]
-	if maxResource == nil or reclaimTime == nil or reclaimSpeed == nil then
+	if reclaimSpeed == nil then
 		return nil
 	end
 	return ((4.4 - 0.2 * reclaimSpeed) / reclaimTime) --there's [reclaimSpeed / reclaimTime] amount of reclaim, added on top of this from engine
@@ -67,19 +64,46 @@ if Spring.GetModOptions().proposed_unit_reworks == true then
 	getStep = getStepWithUnitReworks
 end
 
+---Reclaim this feature by its own resources and reclaim time, not its def's.
+---@param featureID integer
+function GG.UseFeatureOwnResources(featureID)
+	ownResources[featureID] = true
+	-- Kept for a luarules reload
+	SetFeatureRulesParam(featureID, "ownResources", 1)
+end
+
+function gadget:Initialize()
+	if Spring.GetGameFrame() > 0 then
+		for _, featureID in ipairs(Spring.GetAllFeatures()) do
+			if GetFeatureRulesParam(featureID, "ownResources") == 1 then
+				ownResources[featureID] = true
+			end
+		end
+	end
+end
+
 function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, featureDefID, step)
-	if step > 0 or featureListMaxResource[featureDefID] == nil then
+	if step > 0 then
 		return true
 	end
-	local unitDefID = GetUnitDefID(builderID)
+	local reclaimTime = featureListReclaimTime[featureDefID]
+	local reclaimLeft
+	if ownResources[featureID] then
+		local _, maxMetal, _, maxEnergy, left, ownTime = GetFeatureResources(featureID)
+		reclaimTime = (mathMax(maxMetal, maxEnergy) > 0 and ownTime > 0) and ownTime or nil
+		reclaimLeft = left
+	end
+	if reclaimTime == nil then
+		return true
+	end
 
-	local newstep = getStep(featureDefID, unitDefID)
+	local newstep = getStep(reclaimTime, GetUnitDefID(builderID))
 	if newstep == nil then
 		return true
 	end
 
-	local newpercent = select(5, GetFeatureResources(featureID)) - newstep
-	SetFeatureReclaim(featureID, newpercent)
+	reclaimLeft = reclaimLeft or select(5, GetFeatureResources(featureID))
+	SetFeatureReclaim(featureID, reclaimLeft - newstep)
 	accumulateFeatureBuildStep(featureID, -newstep)
 	return true
 end
@@ -98,6 +122,7 @@ function gadget:FeatureCreated(featureID, allyTeamID)
 end
 
 function gadget:FeatureDestroyed(featureID, allyTeamID)
+	ownResources[featureID] = nil
 	local bpx, bpy, bpz = GetFeaturePosition(featureID)
 	local _, _, _, _, reclaimLeft = GetFeatureResources(featureID)
 	--Spring.Echo("died:", featureID, bpx,bpy,bpz,reclaimLeft, heap)
