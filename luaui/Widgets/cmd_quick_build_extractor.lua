@@ -57,7 +57,17 @@ local showMexUpgradeCursor = false
 
 local metalMap = false
 local buildCmd = {} ---@type table[]
----@type {x: integer, y: integer, extractor: UnitDefID, geo: boolean, spot?: {x: number, y: number, z: number}, upgradeTarget?: UnitID}?
+---@class (private) QuickBuildPress
+---@field x integer
+---@field y integer
+---@field extractor UnitDefID
+---@field geo boolean
+---@field spot? {x: number, y: number, z: number}
+---@field thresholdSquared? number
+---@field upgradeTarget? UnitID
+---@field removeTags? table<UnitID, integer>
+
+---@type QuickBuildPress?
 local buildPress
 
 -- Pre-allocated reusable tables to avoid per-update allocations
@@ -396,6 +406,7 @@ local function updatePreview(mx, my)
 	end
 end
 
+---@param press QuickBuildPress
 ---@param x integer
 ---@param y integer
 local function updatePressDrag(press, x, y)
@@ -448,6 +459,53 @@ function widget:Update(dt)
 	end
 end
 
+---@param mex UnitDefID
+local function insideMexFootprint(mex, dx, dz, facing)
+	local def = UnitDefs[mex]
+	if not def then
+		return false
+	end
+	local width, depth = def.xsize, def.zsize
+	if facing % 2 == 1 then
+		width, depth = depth, width
+	end
+	local halfSquare = Game.squareSize * 0.5
+	return mathAbs(dx) < width * halfSquare and mathAbs(dz) < depth * halfSquare
+end
+
+-- A drag can place a mex outside the activation radius. Only the queued footprint should claim that click.
+---@param mx integer
+---@param my integer
+---@return table<UnitID, integer>?
+local function queuedMexAtCursor(mx, my)
+	if not bestMex or metalMap or selectedGeo or hasCloakedBuilder() or select(2, spGetActiveCommand()) then
+		return
+	end
+	local kind, pos = spTraceScreenRay(mx, my)
+	if kind ~= "ground" or not pos or not pos[1] or not pos[3] then
+		return
+	end
+
+	local tags
+	for _, unitID in ipairs(selectedUnits) do
+		if mexConstructors[unitID] then
+			for i = Spring.GetUnitCommandCount(unitID) or 0, 1, -1 do
+				local id, _, tag, x, _, z, facing = Spring.GetUnitCurrentCommand(unitID, i)
+				if id and id < 0 and tag and x and z then
+					local mex = -id
+					---@cast mex UnitDefID
+					if mexBuildings[mex] and insideMexFootprint(mex, pos[1] - x, pos[3] - z, facing or 0) then
+						tags = tags or {}
+						tags[unitID] = tag
+						break
+					end
+				end
+			end
+		end
+	end
+	return tags
+end
+
 ---@param x integer
 ---@param y integer
 function widget:MousePress(x, y, button)
@@ -459,19 +517,23 @@ function widget:MousePress(x, y, button)
 	-- A click can arrive before the next throttled hover update.
 	lastMx, lastMy = -1, -1
 	local upgradeTarget = updatePreview(x, y)
-	if not buildCmd[1] then
+	local removeTags = queuedMexAtCursor(x, y)
+	if not buildCmd[1] and not removeTags then
 		return false
 	end
 
-	local extractor = selectedMex or selectedGeo
+	local extractor = selectedMex or selectedGeo or (removeTags and bestMex)
 	if extractor then
+		local threshold = removeTags and Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
 		buildPress = {
 			x = x,
 			y = y,
 			spot = selectedSpot,
 			extractor = extractor,
 			geo = selectedGeo ~= nil,
+			thresholdSquared = threshold and threshold * threshold,
 			upgradeTarget = upgradeTarget,
+			removeTags = removeTags,
 		}
 		return true
 	end
@@ -494,7 +556,16 @@ function widget:MouseRelease(x, y, button)
 		return false
 	end
 	local _, _, _, shift = spGetModKeyState()
-	if buildCmd[1] then
+	if
+		press.removeTags
+		and press.thresholdSquared
+		and mathDistance2dSquared(x, y, press.x, press.y) <= press.thresholdSquared
+	then
+		for unitID, tag in pairs(press.removeTags) do
+			Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
+		end
+		clearGhostBuild()
+	elseif buildCmd[1] then
 		spotBuilder.ApplyPreviewCmds(buildCmd, press.geo and geoConstructors or mexConstructors, shift)
 	end
 	lastMx, lastMy = -1, -1
