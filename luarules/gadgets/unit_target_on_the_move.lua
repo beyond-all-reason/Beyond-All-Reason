@@ -1095,6 +1095,62 @@ else -- UNSYNCED
 	local drawTarget = {}
 	local targetList = {}
 
+	local LUAUI_TARGET_CALLIN = "UnitSetTargetListChanged"
+	local luauiHasCallin = false
+	local luauiDirtyUnits = {}
+	local luauiSentUnits = {}
+
+	local function isGroundTarget(targetData)
+		return targetData.userTarget and type(targetData.target) == "table"
+	end
+
+	---Sends the unit's user-set ground positions to LuaUI, `nil` when there are none.
+	---@param unitID UnitID
+	local function pushTargetListToLuaUI(unitID)
+		local unitData = targetList[unitID]
+		local positions
+		local activeIndex
+		if unitData and unitData.groundTargetCount > 0 and (fullview or spGetUnitAllyTeam(unitID) == myAllyTeam) then
+			positions = {}
+			local count = 0
+			for index, targetData in ipairs(unitData.targets) do
+				if isGroundTarget(targetData) then
+					count = count + 1
+					positions[count] = targetData.target
+					if index == unitData.targetIndex and unitData.targetActive then
+						activeIndex = count
+					end
+				end
+			end
+		end
+		if positions or luauiSentUnits[unitID] then
+			luauiSentUnits[unitID] = positions and true or nil
+			Script.LuaUI[LUAUI_TARGET_CALLIN](unitID, positions, activeIndex)
+		end
+	end
+
+	function gadget:Update()
+		local hasCallin = Script.LuaUI(LUAUI_TARGET_CALLIN)
+		if not hasCallin then
+			luauiHasCallin = false
+			return
+		end
+		if not luauiHasCallin then
+			-- The receiving widget (re)loaded or the viewpoint changed.
+			luauiHasCallin = true
+			for unitID in pairs(luauiSentUnits) do
+				luauiDirtyUnits[unitID] = true
+			end
+			for unitID in pairs(targetList) do
+				luauiDirtyUnits[unitID] = true
+			end
+		end
+		for unitID in pairs(luauiDirtyUnits) do
+			luauiDirtyUnits[unitID] = nil
+			pushTargetListToLuaUI(unitID)
+		end
+	end
+
 	function gadget:Initialize()
 		gadgetHandler:AddChatAction(
 			"targetdrawteam",
@@ -1123,6 +1179,7 @@ else -- UNSYNCED
 		myAllyTeam = spGetMyAllyTeamID()
 		myTeam = spGetMyTeamID()
 		mySpec, fullview = spGetSpectatingState()
+		luauiHasCallin = false
 	end
 
 	function gadget:Shutdown()
@@ -1171,12 +1228,16 @@ else -- UNSYNCED
 				targets = {},
 				targetIndex = 1,
 				targetActive = false,
+				groundTargetCount = 0,
 			}
 			targetList[unitID] = unitData
 		end
 		if removeFromIndex then
 			local targets = unitData.targets
 			for i = #targets, removeFromIndex, -1 do
+				if isGroundTarget(targets[i]) then
+					unitData.groundTargetCount = unitData.groundTargetCount - 1
+				end
 				targets[i] = nil
 			end
 			if removeFromIndex <= unitData.targetIndex then
@@ -1191,30 +1252,49 @@ else -- UNSYNCED
 		--tracy.ZoneBeginN(string.format("handleTargetListEvent %d %d ", unitID, index))
 		local unitData = getUnitTargetList(unitID, not targetA and index)
 		if unitData and targetA then
-			unitData.targets[index] = {
+			local targets = unitData.targets
+			local targetData = {
 				userTarget = userTarget,
 				target = (not targetB and targetA) or { targetA, targetB, targetC },
 			}
+			local groundTargetCount = unitData.groundTargetCount
+			if targets[index] and isGroundTarget(targets[index]) then
+				groundTargetCount = groundTargetCount - 1
+			end
+			if isGroundTarget(targetData) then
+				groundTargetCount = groundTargetCount + 1
+			end
+			unitData.groundTargetCount = groundTargetCount
+			targets[index] = targetData
 			if index == unitData.targetIndex then
 				unitData.targetActive = false
 			end
 		end
+		luauiDirtyUnits[unitID] = true
 		--tracy.ZoneEnd()
 	end
 
 	function handleTargetDropEvent(_, unitID, index)
 		local unitData = getUnitTargetList(unitID, false)
 		if unitData then
-			table_remove(unitData.targets, index)
+			local removed = table_remove(unitData.targets, index)
+			if removed and isGroundTarget(removed) then
+				unitData.groundTargetCount = unitData.groundTargetCount - 1
+			end
+			luauiDirtyUnits[unitID] = true
 		end
 	end
 
 	function handleTargetIndexEvent(_, unitID, index, active)
-		if not targetList[unitID] then
+		local unitData = targetList[unitID]
+		if not unitData then
 			return
 		end
-		targetList[unitID].targetIndex = index
-		targetList[unitID].targetActive = active
+		if unitData.targetIndex ~= index or unitData.targetActive ~= active then
+			luauiDirtyUnits[unitID] = true
+		end
+		unitData.targetIndex = index
+		unitData.targetActive = active
 	end
 
 	function handleUnitTargetDrawEvent(_, _, params)
