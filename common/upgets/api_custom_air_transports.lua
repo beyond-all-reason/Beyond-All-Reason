@@ -71,7 +71,8 @@ local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 -- function TransportAPI.GetPassengerSize(...)            -- Return seat cost of a unit: customParams.nseats, else by mass
 -- function TransportAPI.GetPassengerSizeForDef(...)      -- Same, for a unit def (build menu, stats)
 -- function TransportAPI.IsTractorTransport(...)          -- Return true if the unit is a tractor beam transport
--- function TransportAPI.GetExpectedCargo(...)            -- Return carried units plus the single-unit loads still queued
+-- function TransportAPI.GetExpectedCargo(...)            -- Return carried units plus the units claimed or still queued to load
+-- function TransportAPI.GetClaimedUnits(...)             -- Return the units a transporter has claimed (area load or queued loads)
 -- function TransportAPI.GetUnloadPadType(...)            -- Return unload pad defID for a given transporter and optional passenger
 -- function TransportAPI.CanPassengerFitInTransporter(...)-- Return true if the passenger can fit in the transporter
 -- function TransportAPI.IsTransportFull(...)             -- Return true if the transporter has no remaining seat capacity
@@ -122,21 +123,24 @@ for uDefID, def in pairs(UnitDefs) do
 end
 
 ---@param transporterID UnitID
----@param passengerID UnitID
+---@param passengerID UnitID|nil
 ---@param goalX number
 ---@param goalY number
 ---@param goalZ number
+---@param unloadAll boolean|nil
 ---@return UnitID[] passengerIDs
-function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ)
-	local Q = spGetUnitCommands(transporterID, 2)
-	local first, second = Q and Q[1], Q and Q[2]
-	-- an UNLOAD_UNIT without a unitID: a drop at a point
-	local noTargetUnit = first and not (first.params and first.params[4])
-	local isAreaUnload = first
-		and (
-			first.id == CMD.UNLOAD_UNITS
-			or (first.id == CMD.UNLOAD_UNIT and ((second and second.id == CMD.UNLOAD_UNITS) or noTargetUnit))
-		)
+function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ, unloadAll)
+	local isAreaUnload = unloadAll
+	if isAreaUnload == nil then
+		local Q = spGetUnitCommands(transporterID, 2)
+		local first, second = Q and Q[1], Q and Q[2]
+		local noTargetUnit = first and not (first.params and first.params[4])
+		isAreaUnload = first
+			and (
+				first.id == CMD.UNLOAD_UNITS
+				or (first.id == CMD.UNLOAD_UNIT and ((second and second.id == CMD.UNLOAD_UNITS) or noTargetUnit))
+			)
+	end
 	if isAreaUnload then
 		-- multi passengers, filter per unit
 		local units = spGetUnitIsTransporting(transporterID)
@@ -226,9 +230,38 @@ local function queuedLoads(transporterID)
 end
 
 ---@param transporterID UnitID
----@return UnitID[] passengerIDs carried units plus the single-unit loads still in the queue
-function TransportAPI.GetExpectedCargo(transporterID)
+---@return UnitID[] passengerIDs the units the transporter has claimed, for an area load or a queued single load
+function TransportAPI.GetClaimedUnits(transporterID)
+	local list = {}
+	local text = spGetUnitRulesParam(transporterID, "transporterClaimedUnits")
+	if type(text) == "string" then
+		for id in text:gmatch("%d+") do
+			local passengerID = tonumber(id) --[[@as UnitID]]
+			if spValidUnitID(passengerID) then
+				list[#list + 1] = passengerID
+			end
+		end
+	end
+	return list
+end
+
+---@param transporterID UnitID
+---@param withoutClaims boolean? leave out the claimed units: an unload that replaces the queue frees them
+---@return UnitID[] passengerIDs carried units plus the units queued to load, and the claimed ones
+function TransportAPI.GetExpectedCargo(transporterID, withoutClaims)
 	local cargo = queuedLoads(transporterID)
+	if not withoutClaims then
+		local listed = {} ---@type table<UnitID, true>
+		for i = 1, #cargo do
+			listed[cargo[i]] = true
+		end
+		local claimed = TransportAPI.GetClaimedUnits(transporterID)
+		for i = 1, #claimed do
+			if not listed[claimed[i]] then
+				cargo[#cargo + 1] = claimed[i]
+			end
+		end
+	end
 	local carried = spGetUnitIsTransporting(transporterID) or {}
 	for i = 1, #carried do
 		cargo[#cargo + 1] = carried[i]
@@ -258,8 +291,9 @@ end
 ---@param transporterID UnitID
 ---@param passengerID UnitID|nil
 ---@param queued boolean|nil the unload goes behind the current queue: count queued loads as cargo (ignored with a passengerID)
----@return number|nil padTypeDefID
-function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued)
+---@param withoutClaims boolean? with queued, leave out the claimed units
+---@return number|nil padTypeDefID the whole cargo's pad, or with a passengerID one sized for that passenger's seats
+function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, withoutClaims)
 	local transporterSeats = spGetUnitRulesParam(transporterID, "transporterSeats") -- set by CargoHandler
 	if not transporterSeats then
 		spEcho(
@@ -270,10 +304,14 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued)
 		return nil
 	end
 	local passengers = passengerID and { passengerID }
-		or (queued and TransportAPI.GetExpectedCargo(transporterID))
+		or (queued and TransportAPI.GetExpectedCargo(transporterID, withoutClaims))
 		or spGetUnitIsTransporting(transporterID)
-	local suffix = TransportAPI.HasAmphibCargo(passengers) and "_amphib" or ""
-	local padSize = SEATS_TO_PAD_SIZE[transporterSeats] or 10
+	-- nothing aboard: the amphibious pad, so an empty transport shows where it could set down any cargo
+	local noCargo = not passengers or #passengers == 0
+	local suffix = (noCargo or TransportAPI.HasAmphibCargo(passengers)) and "_amphib" or ""
+	local padSize = passengerID and SEATS_TO_PAD_SIZE[TransportAPI.GetPassengerSize(passengerID)]
+		or SEATS_TO_PAD_SIZE[transporterSeats]
+		or 10
 	local pad = UnitDefNames["unloadsize" .. padSize .. suffix]
 	---@cast pad table
 	return pad.id
