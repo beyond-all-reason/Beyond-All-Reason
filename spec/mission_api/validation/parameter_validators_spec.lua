@@ -1552,6 +1552,33 @@ describe("mission_api.validation.parameter_validators", function()
 	end)
 
 	describe("FeatureLoadout", function()
+		local function entry(fields)
+			local feature = { featureDefName = "rockdef", position = { x = 0, z = 0 } }
+			for key, value in pairs(fields) do
+				feature[key] = value
+			end
+			return feature
+		end
+
+		it("passes for an entry with its own resources", function()
+			local result = validateFeatureLoadout({ entry({ metal = 300, energy = 0, reclaimTime = 900 }) })
+
+			V.assertNoMessageContaining(result, "featureLoadout")
+		end)
+
+		it("checks the resources against their types", function()
+			local result = validateFeatureLoadout({ entry({ reclaimTime = 0, metal = "lots" }) })
+
+			V.assertMessage(
+				result,
+				"PositiveQuantity must be > 0, got 0. Action: a, Parameter: featureLoadout[1].reclaimTime"
+			)
+			V.assertMessage(
+				result,
+				"Unexpected parameter type, expected number, got string. Action: a, Parameter: featureLoadout[1].metal"
+			)
+		end)
+
 		it("passes for a well-formed entry", function()
 			local result = validateFeatureLoadout({ { featureDefName = "rockdef", position = { x = 0, z = 0 } } })
 
