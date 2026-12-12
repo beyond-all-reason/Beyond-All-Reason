@@ -20,7 +20,7 @@ return {
 		metalstorage = 600,
 		minwaterdepth = 15,
 		objectname = "Units/CORUWMME.s3o",
-		onoffable = true,
+		onoffable = false,
 		script = "Units/CORUWMME.cob",
 		seismicsignature = 0,
 		selfdestructas = "largeBuildingExplosionGenericSelfd-uw",
