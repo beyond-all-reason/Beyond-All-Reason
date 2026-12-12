@@ -1,4 +1,4 @@
-local function loadTargetGadget()
+local function loadTargetGadget(unitTeams, areaTargets, allied)
 	local currentCommand
 	local target
 	local rules = {}
@@ -6,7 +6,11 @@ local function loadTargetGadget()
 	local checks = {}
 	local deadTargets = {}
 	local crashingTargets = {}
+	local losStates = {}
 	local canTarget = function(_targetID)
+		return true
+	end
+	local allowTarget = function(_unitID, _targetID)
 		return true
 	end
 	local env = {
@@ -50,6 +54,10 @@ local function loadTargetGadget()
 		},
 		WeaponDefs = { { type = "Cannon", range = 1000, customParams = {} } },
 		Spring = {
+			InsertUnitCmdDesc = function() end,
+			GetUnitsInCylinder = function()
+				return areaTargets or {}
+			end,
 			ValidUnitID = function()
 				return true
 			end,
@@ -57,19 +65,19 @@ local function loadTargetGadget()
 				return 1
 			end,
 			GetUnitTeam = function(unitID)
-				return unitID == 1 and 1 or 2
+				return unitTeams and unitTeams[unitID] or (unitID == 1 and 1 or 2)
 			end,
 			GetUnitAllyTeam = function(unitID)
-				return unitID == 1 and 1 or 2
+				return unitTeams and unitTeams[unitID] or (unitID == 1 and 1 or 2)
 			end,
 			AreTeamsAllied = function(a, b)
-				return a == b
+				return a == b or (allied and allied(a, b))
 			end,
 			GetUnitIsDead = function(unitID)
 				return deadTargets[unitID] or false
 			end,
-			GetUnitLosState = function()
-				return 3
+			GetUnitLosState = function(unitID)
+				return losStates[unitID] or 3
 			end,
 			GetUnitMoveTypeData = function()
 				error("target selection must not allocate movement data")
@@ -78,8 +86,17 @@ local function loadTargetGadget()
 				checks[#checks + 1] = targetID
 				return canTarget(targetID)
 			end,
-			GetUnitWeaponTestTarget = function()
+			GetGroundHeight = function()
+				return 0
+			end,
+			GetUnitWeaponTestRange = function()
 				return true
+			end,
+			GetUnitWeaponHaveFreeLineOfFire = function()
+				return true
+			end,
+			GetUnitWeaponTestTarget = function(unitID, _, targetID)
+				return allowTarget(unitID, targetID)
 			end,
 			GetUnitCurrentCommand = function(_, index)
 				if currentCommand and (not index or index == 1) then
@@ -117,6 +134,10 @@ local function loadTargetGadget()
 		end,
 	}, { __index = math })
 	env.table = setmetatable({
+		ensureTable = function(parent, key)
+			parent[key] = parent[key] or {}
+			return parent[key]
+		end,
 		map = function(values, fn)
 			local result = {}
 			for k, v in pairs(values) do
@@ -135,8 +156,12 @@ local function loadTargetGadget()
 		checks = checks,
 		deadTargets = deadTargets,
 		crashingTargets = crashingTargets,
+		losStates = losStates,
 		canTarget = function(fn)
 			canTarget = fn
+		end,
+		allowTarget = function(fn)
+			allowTarget = fn
 		end,
 		update = function(frame)
 			for i = #checks, 1, -1 do
@@ -168,6 +193,52 @@ local function loadTargetGadget()
 end
 
 describe("Set Target invalid-target cleanup", function()
+	it("retains all individually appended targets", function()
+		local g = loadTargetGadget()
+		for targetID = 10, 149 do
+			g.set(targetID, true)
+		end
+		local targets = g.env.GG.GetUnitTargetList(1)
+		assert.are.equal(140, #targets)
+		assert.are.equal(10, targets[1].target)
+		assert.are.equal(149, targets[140].target)
+	end)
+
+	it("retains all targets from compact Set Target commands", function()
+		local g = loadTargetGadget()
+		local targets = {}
+		for targetID = 10, 149 do
+			targets[#targets + 1] = targetID
+		end
+		g.env.gadget:AllowCommand(1, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, targets, { coded = 0 }, 1, 1)
+		assert.are.equal(140, #g.env.GG.GetUnitTargetList(1))
+	end)
+
+	it("retains all targets from shifted area commands", function()
+		local areaTargets = {}
+		for targetID = 20, 149 do
+			areaTargets[#areaTargets + 1] = targetID
+		end
+		local g = loadTargetGadget(nil, areaTargets)
+		g.set(10)
+		g.set({ 100, 0, 100, 100 }, true)
+		local targets = g.env.GG.GetUnitTargetList(1)
+		assert.are.equal(131, #targets)
+		assert.are.equal(10, targets[1].target)
+		assert.are.equal(149, targets[131].target)
+	end)
+
+	it("inherits a builder's entire compact target list", function()
+		local g = loadTargetGadget({ [2] = 1 })
+		local targets = {}
+		for targetID = 10, 149 do
+			targets[#targets + 1] = targetID
+		end
+		g.env.gadget:AllowCommand(1, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, targets, { coded = 0 }, 1, 1)
+		g.env.gadget:UnitCreated(2, 1, 1, 1)
+		assert.are.equal(140, #g.env.GG.GetUnitTargetList(2))
+	end)
+
 	for _, kind in ipairs({ "dead", "crashing" }) do
 		it("skips a " .. kind .. " active target on the next selection update", function()
 			local g = loadTargetGadget()
@@ -212,7 +283,6 @@ describe("Set Target invalid-target cleanup", function()
 	end)
 end)
 
--- Load the real controller alongside the targeting gadget, sharing only GG.
 local function loadCrashController(shared)
 	local destroyed = {}
 	local controller
@@ -301,5 +371,115 @@ describe("Shared crashing membership", function()
 		controller:UnitPreDamaged(11, 1, 2, 101, true, 1)
 		controller:UnitPreDamaged(12, 1, 2, 101, false, 99)
 		assert.same({}, shared.Crashing)
+	end)
+end)
+
+describe("Set Target review regressions", function()
+	local function order(g, targets, options, unitID)
+		g.env.gadget:AllowCommand(
+			unitID or 1,
+			1,
+			1,
+			g.env.GameCMD.UNIT_SET_TARGETS,
+			targets,
+			options or { coded = 0 },
+			1,
+			1
+		)
+	end
+	local function ids(first, last)
+		local result = {}
+		for id = first, last do
+			result[#result + 1] = id
+		end
+		return result
+	end
+	it("caps replacement lists at 512 distinct targets", function()
+		local g = loadTargetGadget()
+		local targets = ids(10, 609)
+		table.insert(targets, 1, 10)
+		order(g, targets)
+		local list = g.env.GG.GetUnitTargetList(1)
+		assert.equal(512, #list)
+		assert.equal(10, list[1].target)
+		assert.equal(521, list[512].target)
+	end)
+	it("caps repeated single appends and compact appends consistently", function()
+		for _, compact in ipairs({ false, true }) do
+			local g = loadTargetGadget()
+			order(g, ids(10, 509))
+			if compact then
+				order(g, ids(500, 609), { shift = true })
+			else
+				for id = 500, 609 do
+					g.set(id, true)
+				end
+			end
+			local list = g.env.GG.GetUnitTargetList(1)
+			assert.equal(512, #list)
+			assert.equal(521, list[512].target)
+		end
+	end)
+	it("gives prepended targets priority within the same 512 entry limit", function()
+		local g = loadTargetGadget()
+		order(g, ids(1000, 1511))
+		order(g, ids(10, 29), { meta = true })
+		local list = g.env.GG.GetUnitTargetList(1)
+		assert.equal(512, #list)
+		assert.equal(10, list[1].target)
+		assert.equal(29, list[20].target)
+		assert.equal(1000, list[21].target)
+		assert.equal(1491, list[512].target)
+	end)
+	it("caps area orders using the same list limit", function()
+		local g = loadTargetGadget(nil, ids(10, 609))
+		g.set({ 100, 0, 100, 100 })
+		assert.equal(512, #g.env.GG.GetUnitTargetList(1))
+	end)
+	it("asks every unit which explicit targets its weapons accept", function()
+		-- Units 1 to 3 share a team and a unit type; unit 2 stands in for a submerged one.
+		local g = loadTargetGadget({ [2] = 1, [3] = 1 })
+		g.allowTarget(function(unitID, targetID)
+			return unitID ~= 2 or targetID == 30
+		end)
+		for unitID = 1, 3 do
+			g.env.gadget:AllowCommand(unitID, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, { 10, 20, 30 }, { coded = 0 }, 1, 1)
+		end
+		assert.equal(3, #g.env.GG.GetUnitTargetList(1))
+		assert.equal(1, #g.env.GG.GetUnitTargetList(2))
+		assert.equal(30, g.env.GG.GetUnitTargetList(2)[1].target)
+	end)
+
+	it("asks every unit which area targets its weapons accept", function()
+		local g = loadTargetGadget({ [2] = 1 }, { 10, 20, 30 })
+		g.allowTarget(function(unitID, targetID)
+			return unitID ~= 2 or targetID == 30
+		end)
+		for unitID = 1, 2 do
+			g.env.gadget:AllowCommand(
+				unitID,
+				1,
+				1,
+				g.env.GameCMD.UNIT_SET_TARGET,
+				{ 100, 0, 100, 100 },
+				{ coded = 0 },
+				1,
+				1
+			)
+		end
+		assert.equal(3, #g.env.GG.GetUnitTargetList(1))
+		assert.equal(1, #g.env.GG.GetUnitTargetList(2))
+	end)
+
+	it("leaves a unit without a list when it accepts none of the explicit targets", function()
+		local g = loadTargetGadget({ [2] = 1 })
+		g.allowTarget(function(unitID)
+			return unitID ~= 2
+		end)
+		for unitID = 1, 2 do
+			g.env.gadget:AllowCommand(unitID, 1, 1, g.env.GameCMD.UNIT_SET_TARGETS, { 10, 20 }, { coded = 0 }, 1, 1)
+		end
+		assert.equal(2, #g.env.GG.GetUnitTargetList(1))
+		assert.is_nil(g.env.GG.GetUnitTargetList(2))
 	end)
 end)

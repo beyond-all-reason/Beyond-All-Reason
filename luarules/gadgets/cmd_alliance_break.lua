@@ -30,6 +30,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local CMD_UNIT_SET_TARGET = GameCMD.UNIT_SET_TARGET
 	local CMD_UNIT_SET_TARGET_RECTANGLE = GameCMD.UNIT_SET_TARGET_RECTANGLE
+	local CMD_UNIT_SET_TARGETS = GameCMD.UNIT_SET_TARGETS
 	local CMD_ATTACK = CMD.ATTACK
 	local CMD_LOOPBACKATTACK = CMD.LOOPBACKATTACK
 	local CMD_MANUALFIRE = CMD.MANUALFIRE
@@ -104,6 +105,7 @@ if gadgetHandler:IsSyncedCode() then
 		gadgetHandler:RegisterUnitCommand(CMD_MANUALFIRE)
 		gadgetHandler:RegisterUnitCommand(CMD_UNIT_SET_TARGET)
 		gadgetHandler:RegisterUnitCommand(CMD_UNIT_SET_TARGET_RECTANGLE)
+		gadgetHandler:RegisterUnitCommand(CMD_UNIT_SET_TARGETS)
 	end
 
 	function gadget:UnitCommand(
@@ -127,6 +129,19 @@ if gadgetHandler:IsSyncedCode() then
 					GetUnitAllyTeam(unitID),
 					GetUnitAllyTeam(targetID)
 				)
+			end
+		elseif cmdID == CMD_UNIT_SET_TARGETS then
+			local attackerAllyTeam = GetUnitAllyTeam(unitID)
+			for i = 1, #cmdParams do
+				local targetID = cmdParams[i]
+				if ValidUnitID(targetID) then
+					checkAndBreakAlliance(
+						attackerTeam,
+						GetUnitTeam(targetID),
+						attackerAllyTeam,
+						GetUnitAllyTeam(targetID)
+					)
+				end
 			end
 		elseif
 			#cmdParams >= 3

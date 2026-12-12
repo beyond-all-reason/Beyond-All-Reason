@@ -16,10 +16,11 @@ local CMD_UNIT_SET_TARGET_NO_GROUND = GameCMD.UNIT_SET_TARGET_NO_GROUND
 local CMD_UNIT_SET_TARGET = GameCMD.UNIT_SET_TARGET
 local CMD_UNIT_CANCEL_TARGET = GameCMD.UNIT_CANCEL_TARGET
 local CMD_UNIT_SET_TARGET_RECTANGLE = GameCMD.UNIT_SET_TARGET_RECTANGLE
+local CMD_UNIT_SET_TARGETS = GameCMD.UNIT_SET_TARGETS
 
 if gadgetHandler:IsSyncedCode() then
 	local deleteMaxDistance = 30
-	local targetListLengthMax = 128
+	local targetListLengthMax = 512
 	local unseenGraceTime = 1.5
 
 	local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
@@ -214,6 +215,17 @@ if gadgetHandler:IsSyncedCode() then
 		action = "canceltarget",
 		tooltip = "Removes top priority target, if set",
 		hidden = false,
+		queueing = false,
+	}
+
+	local unitSetTargetsCmdDesc = {
+		id = CMD_UNIT_SET_TARGETS,
+		type = CMDTYPE.ICON,
+		name = "Set Targets",
+		action = "settargets",
+		cursor = "settarget",
+		tooltip = tooltipText,
+		hidden = true,
 		queueing = false,
 	}
 
@@ -454,6 +466,13 @@ if gadgetHandler:IsSyncedCode() then
 		addToQueue(unitID)
 	end
 
+	---@type table<string, any>
+	local explicitTargetListCache = {}
+
+	local function sameTarget(a, b)
+		return a == b or (type(a) == "table" and type(b) == "table" and a[1] == b[1] and a[2] == b[2] and a[3] == b[3])
+	end
+
 	local function addUnitTargets(unitID, unitDefID, targetList, append)
 		if not spValidUnitID(unitID) then
 			return
@@ -639,10 +658,12 @@ if gadgetHandler:IsSyncedCode() then
 		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGET)
 		gadgetHandler:RegisterCMDID(CMD_UNIT_CANCEL_TARGET)
 		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGET_RECTANGLE)
+		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGETS)
 		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGET_NO_GROUND)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET_NO_GROUND)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET_RECTANGLE)
+		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGETS)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_CANCEL_TARGET)
 
 		local allUnits = spGetAllUnits()
@@ -657,6 +678,7 @@ if gadgetHandler:IsSyncedCode() then
 			spInsertUnitCmdDesc(unitID, unitSetTargetNoGroundCmdDesc)
 			spInsertUnitCmdDesc(unitID, unitSetTargetCircleCmdDesc)
 			spInsertUnitCmdDesc(unitID, unitCancelTargetCmdDesc)
+			spInsertUnitCmdDesc(unitID, unitSetTargetsCmdDesc)
 			if setTargetData[builderID] and validUnits[unitDefID] then
 				addUnitTargets(unitID, unitDefID, setTargetData[builderID].targets, false)
 			end
@@ -707,8 +729,115 @@ if gadgetHandler:IsSyncedCode() then
 		return false
 	end
 
+	-- Indices of the targets one unit accepts, reused for every unit asked.
+	local acceptedTargetIndices = {}
+
+	local function getExplicitTargetList(unitID, unitDefID, unitTeam, targetIDs, ignoreStop, userTarget, mode)
+		local cacheKey = table.concat({ unitTeam, unitDefID, mode, ignoreStop and 1 or 0, userTarget and 1 or 0 }, ":")
+		local cached = explicitTargetListCache[cacheKey]
+		if cached and #cached.targetIDs == #targetIDs then
+			for index = 1, #targetIDs do
+				if cached.targetIDs[index] ~= targetIDs[index] then
+					cached = nil
+					break
+				end
+			end
+		else
+			cached = nil
+		end
+
+		if not cached then
+			-- These checks give the same answer for every unit of the team.
+			local candidates = {}
+			local seen = {}
+			local targetIDCopy = {}
+			for index = 1, #targetIDs do
+				local targetID = targetIDs[index]
+				targetIDCopy[index] = targetID
+				if not seen[targetID] and spValidUnitID(targetID) and checkTarget(unitTeam, targetID) then
+					seen[targetID] = true
+					candidates[#candidates + 1] = index
+				end
+			end
+			cached = { targetIDs = targetIDCopy, candidates = candidates, variants = {} }
+			---@diagnostic disable-next-line: inject-field -- Dynamic string-keyed cache.
+			explicitTargetListCache[cacheKey] = cached
+		end
+
+		-- Whether a weapon may target a unit also depends on its owner, e.g. on the
+		-- owner being underwater, so each unit is asked. Units that agree share a list.
+		local weaponList = unitWeapons[unitDefID]
+		local candidates = cached.candidates
+		local accepted = acceptedTargetIndices
+		local count = 0
+		for i = 1, #candidates do
+			if count >= targetListLengthMax then
+				break
+			end
+			local index = candidates[i]
+			if allowTargetUnit(unitID, weaponList, targetIDs[index]) then
+				count = count + 1
+				accepted[count] = index
+			end
+		end
+		if count == 0 then
+			return
+		end
+
+		for _, variant in ipairs(cached.variants) do
+			local indices = variant.indices
+			if #indices == count then
+				local matches = true
+				for i = 1, count do
+					if indices[i] ~= accepted[i] then
+						matches = false
+						break
+					end
+				end
+				if matches then
+					return variant
+				end
+			end
+		end
+
+		local entries, indices = {}, {}
+		for i = 1, count do
+			local targetID = targetIDs[accepted[i]]
+			indices[i] = accepted[i]
+			entries[i] = {
+				alwaysSeen = unitAlwaysSeen[spGetUnitDefID(targetID)],
+				ignoreStop = ignoreStop,
+				userTarget = userTarget,
+				target = targetID,
+			}
+		end
+		local variant = { entries = entries, indices = indices }
+		cached.variants[#cached.variants + 1] = variant
+		return variant
+	end
+
 	local function inCancelDistance(posA, posB)
 		return diag(posA[1] - posB[1], posA[2] - posB[2], posA[3] - posB[3]) < deleteMaxDistance
+	end
+
+	---@param target UnitOrPosition
+	local function singleTargetOrder(teamID, mode, target, ignoreStop, userTarget)
+		local cached = explicitTargetListCache.single
+		if cached and cached.teamID == teamID and cached.mode == mode then
+			local entry = cached.entries[1]
+			if
+				entry.ignoreStop == ignoreStop
+				and entry.userTarget == userTarget
+				and sameTarget(entry.target, target)
+			then
+				return cached
+			end
+		end
+		local alwaysSeen = type(target) ~= "number" or unitAlwaysSeen[spGetUnitDefID(target)]
+		local entry = { target = target, alwaysSeen = alwaysSeen, ignoreStop = ignoreStop, userTarget = userTarget }
+		local order = { teamID = teamID, mode = mode, entries = { entry } }
+		explicitTargetListCache.single = order
+		return order
 	end
 
 	local function processCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions)
@@ -726,20 +855,25 @@ if gadgetHandler:IsSyncedCode() then
 			cmdID == CMD_UNIT_SET_TARGET_NO_GROUND
 			or cmdID == CMD_UNIT_SET_TARGET
 			or cmdID == CMD_UNIT_SET_TARGET_RECTANGLE
+			or cmdID == CMD_UNIT_SET_TARGETS
 		then
-			local addTargetList
+			---@type table?
+			local order
 
 			local weaponList = unitWeapons[unitDefID]
-			local append = cmdOptions.shift or false
+			local mode = cmdOptions.shift and "append" or cmdOptions.meta and "prepend" or "replace"
 			local userTarget = not cmdOptions.internal
 			local ignoreStop = cmdOptions.ctrl
 
-			if nParams > 3 then
+			if cmdID == CMD_UNIT_SET_TARGETS then
+				order = getExplicitTargetList(unitID, unitDefID, unitTeam, cmdParams, ignoreStop, userTarget, mode)
+			elseif nParams > 3 then
 				if not cmdOptions.internal then
 					SendToUnsynced("settarget_line_sound", unitTeam, -1, unitID, cmdID)
 				end
 
 				local targets
+				local queryHash
 				if nParams == 6 then
 					local top, bot, left, right
 					if cmdParams[1] < cmdParams[4] then
@@ -757,16 +891,16 @@ if gadgetHandler:IsSyncedCode() then
 						top = cmdParams[3]
 					end
 					local teamCache = ensureTable(teamQueryCaches, spGetUnitAllyTeam(unitID))
-					local hash = left + top + right + bot
-					targets = teamCache[hash]
+					queryHash = left + top + right + bot
+					targets = teamCache[queryHash]
 					if not targets then
 						targets = CallAsTeam(unitTeam, spGetUnitsInRectangle, left, top, right, bot, ENEMY_UNITS)
-						teamCache[hash] = targets
+						teamCache[queryHash] = targets
 					end
 				elseif nParams == 4 then
 					local teamCache = ensureTable(teamQueryCaches, spGetUnitAllyTeam(unitID))
-					local hash = -(cmdParams[1] + cmdParams[2] + cmdParams[3] + cmdParams[4])
-					targets = teamCache[hash]
+					queryHash = -(cmdParams[1] + cmdParams[2] + cmdParams[3] + cmdParams[4])
+					targets = teamCache[queryHash]
 					if not targets then
 						targets = CallAsTeam(
 							unitTeam,
@@ -776,28 +910,11 @@ if gadgetHandler:IsSyncedCode() then
 							cmdParams[4],
 							ENEMY_UNITS
 						)
-						teamCache[hash] = targets
+						teamCache[queryHash] = targets
 					end
 				end
 				if targets and targets[1] then
-					local targetList, count = {}, 0
-					for i = 1, #targets do
-						local target = targets[i]
-						if allowTargetUnit(unitID, weaponList, target) then
-							count = count + 1
-							targetList[count] = {
-								alwaysSeen = unitAlwaysSeen[spGetUnitDefID(target)],
-								ignoreStop = ignoreStop,
-								userTarget = userTarget,
-								target = target,
-								unseen = unseenGracePasses,
-								sent = false,
-							}
-						end
-					end
-					if count > 0 then
-						addTargetList = targetList
-					end
+					order = getExplicitTargetList(unitID, unitDefID, unitTeam, targets, ignoreStop, userTarget, mode)
 				end
 			elseif nParams == 3 then
 				if cmdID == CMD_UNIT_SET_TARGET_NO_GROUND then
@@ -815,38 +932,38 @@ if gadgetHandler:IsSyncedCode() then
 					target[2] = max(target[2], 0)
 				end
 				if allowTargetPos(unitID, weaponList, target) then
-					addTargetList = {
-						{
-							alwaysSeen = true,
-							ignoreStop = ignoreStop,
-							userTarget = userTarget,
-							target = target,
-							unseen = unseenGracePasses,
-							sent = false,
-						},
-					}
+					order = singleTargetOrder(unitTeam, mode, target, ignoreStop, userTarget)
 				end
 			elseif nParams == 1 then
 				local target = cmdParams[1]
-				if spValidUnitID(target) and not spAreTeamsAllied(spGetUnitTeam(target), unitTeam) then
-					if allowTargetUnit(unitID, weaponList, target) then
-						addTargetList = {
-							{
-								alwaysSeen = unitAlwaysSeen[spGetUnitDefID(target)],
-								ignoreStop = ignoreStop,
-								userTarget = userTarget,
-								target = target,
-								unseen = unseenGracePasses,
-								sent = false,
-							},
-						}
-					end
+				if
+					spValidUnitID(target)
+					and checkTarget(unitTeam, target)
+					and allowTargetUnit(unitID, weaponList, target)
+				then
+					order = singleTargetOrder(unitTeam, mode, target, ignoreStop, userTarget)
 				end
 			end
 
-			if addTargetList then
-				addUnitTargets(unitID, unitDefID, addTargetList, append)
-			elseif unitData and not append then
+			if order then
+				-- The order may be reused, but sent and unseen belong to each unit.
+				local entries = {}
+				for i, entry in ipairs(order.entries) do
+					entries[i] = {
+						target = entry.target,
+						userTarget = entry.userTarget,
+						alwaysSeen = entry.alwaysSeen,
+						ignoreStop = entry.ignoreStop,
+						unseen = unseenGracePasses,
+					}
+				end
+				if mode == "prepend" and unitData then
+					for _, entry in ipairs(unitData.targets) do
+						entries[#entries + 1] = entry
+					end
+				end
+				addUnitTargets(unitID, unitDefID, entries, mode == "append")
+			elseif unitData and mode == "replace" then
 				removeUnit(unitID)
 			end
 			--tracy.ZoneEnd()
@@ -1037,6 +1154,7 @@ if gadgetHandler:IsSyncedCode() then
 	-- the unit is able to fire. So we re-apply the target every frame to prevent target jittering.
 	function gadget:GameFrame(frame)
 		teamQueryCaches = {}
+		explicitTargetListCache = {}
 		if frame % 15 == 0 then
 			processSlowListUpdates()
 		else

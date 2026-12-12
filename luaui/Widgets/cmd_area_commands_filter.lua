@@ -59,6 +59,7 @@ local ALL_UNITS = Spring.ALL_UNITS
 local FEATURE = "feature"
 local UNIT = "unit"
 local giveNativeAttackOrders = VFS.Include("common/luaUtilities/native_attack_orders.lua")
+local CMD_UNIT_SET_TARGETS = GameCMD.UNIT_SET_TARGETS
 
 local objectifiedUnitDefs = {}
 for unitDefID, unitDef in pairs(UnitDefs) do
@@ -75,6 +76,7 @@ end
 local function splitRoundRobin(...)
 	return require("modules/split_targets").RoundRobin(...)
 end
+local sendTargetList = VFS.Include("common/luaUtilities/target_list_orders.lua")
 
 local myAllyTeamID
 
@@ -406,6 +408,13 @@ local function sortClosestToGroup(units, targets)
 	sortTargetsByDistance(units, targets, true)
 end
 
+local function giveTargetList(listCommandID, selectedUnits, targetIDs, options)
+	if listCommandID == CMD.ATTACK then
+		return giveNativeAttackOrders(selectedUnits, targetIDs, options, spGiveOrderArrayToUnitArray)
+	end
+	return sendTargetList(listCommandID, selectedUnits, targetIDs, options, spGiveOrderToUnitArray)
+end
+
 local function splitTargetsPerUnit(selectedUnits, filteredTargets, splitStrategy)
 	local split = splitStrategy or splitRivers
 	return split(selectedUnits, filteredTargets, spGetUnitPosition, sortClosestToGroup, #selectedUnits)
@@ -436,7 +445,7 @@ local function defaultHandler(cmdId, selectedUnits, filteredTargets, options, sp
 end
 
 --- Batching shrinks the packets, but the engine still queues one Attack per unit and target.
---- Above the command limit those orders stay with the splitter.
+--- Above the command limit those orders stay with the splitter. Set Target lists are shared, so they have no such product.
 local function exceedsCommandLimit(cmdId, selectedUnits, filteredTargets)
 	return cmdId == CMD.ATTACK and #selectedUnits * #filteredTargets > commandLimit
 end
@@ -445,14 +454,15 @@ local function targetListHandler(cmdId, selectedUnits, filteredTargets, options,
 	if exceedsCommandLimit(cmdId, selectedUnits, filteredTargets) then
 		return defaultHandler(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
 	end
+	local listCommandID = cmdId == CMD.ATTACK and CMD.ATTACK or CMD_UNIT_SET_TARGETS
 	if options.shift and options.meta then
 		local unitTargetsMap = splitTargetsPerUnit(selectedUnits, filteredTargets, splitStrategy)
 		for selectedUnitID, targetIDs in pairs(unitTargetsMap) do
-			giveNativeAttackOrders({ selectedUnitID }, targetIDs, options, spGiveOrderArrayToUnitArray)
+			giveTargetList(listCommandID, { selectedUnitID }, targetIDs, options)
 		end
 	else
 		sortTargetsByDistance(selectedUnits, filteredTargets, true)
-		giveNativeAttackOrders(selectedUnits, filteredTargets, options, spGiveOrderArrayToUnitArray)
+		giveTargetList(listCommandID, selectedUnits, filteredTargets, options)
 	end
 end
 
@@ -491,8 +501,14 @@ local allowedCommands = {
 	[CMD.ATTACK] = commandConfig({ UNIT }, ENEMY_UNITS, canAttack, targetListHandler),
 	[CMD.CAPTURE] = commandConfig({ UNIT }, ENEMY_UNITS, canCapture),
 	-- Set Target does not move the unit, so its split has no distance to shorten:
-	[GameCMD.UNIT_SET_TARGET] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, nil, splitRoundRobin),
-	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, nil, splitRoundRobin),
+	[GameCMD.UNIT_SET_TARGET] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, targetListHandler, splitRoundRobin),
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = commandConfig(
+		{ UNIT },
+		ENEMY_UNITS,
+		canSetTarget,
+		targetListHandler,
+		splitRoundRobin
+	),
 	[CMD.GUARD] = commandConfig({ UNIT }, ALLY_UNITS, canGuard),
 	[CMD.REPAIR] = commandConfig({ UNIT }, ALLY_UNITS, canRepair),
 	[CMD.RECLAIM] = commandConfig({ UNIT, FEATURE }, ALL_UNITS, canReclaim),
@@ -567,9 +583,11 @@ local function filterUnits(targetId, cmdX, cmdZ, radius, options, targetAllegian
 	return filteredTargets
 end
 
---- Attack skips neutral walls unless the area holds nothing else.
+--- Attack and Set Target skip neutral walls unless the area holds nothing else.
 local excludesWalls = {
 	[CMD.ATTACK] = true,
+	[GameCMD.UNIT_SET_TARGET] = true,
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = true,
 }
 
 local function excludeNeutralWalls(targets)

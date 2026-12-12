@@ -223,7 +223,7 @@ describe("Area Command Filter drag origin", function()
 		assert.same({ 101, 102, 103 }, orders)
 	end)
 
-	for _, command in ipairs({ 20 }) do
+	for _, command in ipairs({ 20, 34923, 34924 }) do
 		it("keeps neutral walls out of unmodified and filtered areas for command " .. command, function()
 			areaUnits = { 101, 102, 900 }
 			activeCommand = command
@@ -236,6 +236,12 @@ describe("Area Command Filter drag origin", function()
 			assert.same({ 101, 102 }, orders)
 		end)
 	end
+
+	it("still targets walls when the area holds nothing else", function()
+		areaUnits = { 900 }
+		assert.is_true(notify({}, nil, 34923))
+		assert.same({ 900 }, orders)
+	end)
 
 	describe("above the command limit", function()
 		before_each(function()
@@ -264,6 +270,14 @@ describe("Area Command Filter drag origin", function()
 			end
 		end)
 
+		it("still sends one shared Set Target list", function()
+			assert.is_true(notify({}, nil, 34923))
+			assert.equals(1, #orderDetails)
+			for _, order in ipairs(orderDetails) do
+				assert.equals(env.GameCMD.UNIT_SET_TARGETS, order.command)
+			end
+			assert.equals(41, #orders)
+		end)
 	end)
 
 	it("expires a cancelled gesture after release", function()
