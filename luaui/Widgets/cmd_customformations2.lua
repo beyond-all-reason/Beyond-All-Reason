@@ -284,6 +284,14 @@ local function GetExecutingUnits(cmdID)
 	return units
 end
 
+-- the command a path is given with: a tractor beam transport takes its own unload command, not the engine's
+local function PathCmd()
+	if usingCmd == CMD_UNLOADUNIT and selectedUnitsCount == 1 and spFindUnitCmdDesc(selectedUnits[1], CMD_UNLOAD_ALL) then
+		return CMD_UNLOAD_ALL
+	end
+	return usingCmd
+end
+
 local function AddFNode(pos)
 	local px, pz = pos[1], pos[3]
 	if px < 0 or pz < 0 or px > mapSizeX or pz > mapSizeZ then
@@ -562,7 +570,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 			end
 			local cmdOpts = GetCmdOpts(false, ctrl, meta, rawShift, usingRMB) -- using alt uses springs box formation, so we set it off always
 
-			GiveNotifyingOrder(usingCmd, pos, cmdOpts)
+			GiveNotifyingOrder(PathCmd(), pos, cmdOpts)
 			lastPathPos = pos
 			pathPositions[1] = { pos[1], pos[2], pos[3] }
 
@@ -589,7 +597,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 					local _, ctrl, meta, _ = GetModKeys()
 					local cmdOpts = GetCmdOpts(false, ctrl, meta, true, usingRMB)
 
-					GiveNotifyingOrder(usingCmd, pos, cmdOpts)
+					GiveNotifyingOrder(PathCmd(), pos, cmdOpts)
 					lastPathPos = pos
 					pathPositions[#pathPositions + 1] = { pos[1], pos[2], pos[3] }
 				end
@@ -1499,7 +1507,7 @@ function widget:Initialize()
 							isFirstPathCommand = false
 						end
 						local cmdOpts = GetCmdOpts(alt, ctrl, meta, shift, usingRMB)
-						GiveNotifyingOrder(usingCmd, worldPos, cmdOpts)
+						GiveNotifyingOrder(PathCmd(), worldPos, cmdOpts)
 						lastPathPos = worldPos
 						pathPositions[#pathPositions + 1] = { worldPos[1], worldPos[2], worldPos[3] }
 					end
