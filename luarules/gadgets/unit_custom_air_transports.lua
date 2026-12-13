@@ -2069,29 +2069,33 @@ function gadget:UnitCmdDone(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 	end
 end
 
-function gadget:UnitGiven(unitID, unitDefID, oldTeam, newTeam)
-	local transporterAllyTeam = spGetUnitAllyTeam(unitID)
-	---@cast transporterAllyTeam -?
-	releasePassenger(unitID, transporterAllyTeam)
-	releaseAllClaims(unitID)
-	boardingOrder[unitID] = nil
-	droppedBy[unitID] = nil
-	RemoveUnloadCoroutine(unitID)
-	clearBoarding(unitID)
-end
-
-function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+-- everything the gadget holds on a unit that leaves its hands: its claim as a passenger, its own claims and boarding
+-- orders, its coroutine. A destroyed unit also loses its per-transporter state.
+---@param unitID UnitID
+---@param destroyed boolean? false when given to another team
+---@return nil
+local function cleanupUnit(unitID, destroyed)
 	local transporterAllyTeam = spGetUnitAllyTeam(unitID)
 	---@cast transporterAllyTeam -?
 	releasePassenger(unitID, transporterAllyTeam)
 	releaseAllClaims(unitID)
 	RemoveTransporterCoroutine(unitID)
-	consecutiveFramesOverEnemyPassenger[unitID] = nil
-	transporterClaims[unitID] = nil
-	queuedSeats[unitID] = nil
 	boardingOrder[unitID] = nil
 	droppedBy[unitID] = nil
 	clearBoarding(unitID)
+	if destroyed then
+		consecutiveFramesOverEnemyPassenger[unitID] = nil
+		transporterClaims[unitID] = nil
+		queuedSeats[unitID] = nil
+	end
+end
+
+function gadget:UnitGiven(unitID, unitDefID, oldTeam, newTeam)
+	cleanupUnit(unitID, false)
+end
+
+function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+	cleanupUnit(unitID, true)
 	local transporterID = spGetUnitTransporter(unitID)
 	if not transporterID then
 		return
