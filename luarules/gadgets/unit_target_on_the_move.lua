@@ -177,6 +177,7 @@ if gadgetHandler:IsSyncedCode() then
 	local validationWorkQueueIndex = 1
 	local pendingTargetListUpdates = {}
 	local pendingTargetListReferences = {}
+	local pendingAttackListReferences = {}
 	local pendingTargetListReleases = {}
 	local pendingTargetIndices = {}
 	local pendingTargetPauses = {}
@@ -575,7 +576,7 @@ if gadgetHandler:IsSyncedCode() then
 				update.nextIndex = firstIndex
 			end
 		end
-		local references = pendingTargetListReferences
+		local references = unitData.renderAsAttack and pendingAttackListReferences or pendingTargetListReferences
 		references[unitID] = true
 	end
 
@@ -622,6 +623,14 @@ if gadgetHandler:IsSyncedCode() then
 				pendingTargetListReferences[unitID] = nil
 			elseif not unitData or not unitData.targetList then
 				pendingTargetListReferences[unitID] = nil
+			end
+		end
+
+		for unitID in pairsNext, pendingAttackListReferences do
+			local unitData = attackTargetData[unitID]
+			if unitData and sentSharedTargetLists[unitData.targetList.id] then
+				SendToUnsynced("targetListReference", unitID, unitData.targetList.id, true)
+				pendingAttackListReferences[unitID] = nil
 			end
 		end
 
@@ -1110,6 +1119,8 @@ if gadgetHandler:IsSyncedCode() then
 		if data and (sourceKey == nil or data.sourceKey == sourceKey) then
 			assignTargetList(data, nil)
 			attackTargetData[unitID] = nil
+			pendingAttackListReferences[unitID] = nil
+			SendToUnsynced("targetListReference", unitID, 0, true)
 		end
 	end
 
@@ -1142,6 +1153,7 @@ if gadgetHandler:IsSyncedCode() then
 		data.sourceKey = sourceKey
 		attackTargetData[unitID] = data
 		assignTargetList(data, resolveTargetList(unitID, teamID, nil, targets, "replace"))
+		queueTargetsToUnsynced(unitID, nil, data)
 		return data.targetList.id
 	end
 
@@ -1449,6 +1461,7 @@ if gadgetHandler:IsSyncedCode() then
 			local unitID = unitData.unitID
 			if unitData.renderAsAttack then
 				assignTargetList(unitData, newList)
+				queueTargetsToUnsynced(unitID, nil, unitData)
 			elseif unitData.targetList == oldList then
 				local newCurrentIndex = oldToNewIndex[unitData.currentIndex]
 				local newScanIndex = nextRetainedIndex(unitData.scanIndex or 1)
@@ -1708,11 +1721,15 @@ else -- UNSYNCED
 	local lineWidth = 1.4
 	local queueColour = { 1, 0.75, 0, 0.3 }
 	local commandColour = { 1, 0.5, 0, 0.62 }
+	local attackQueueColour = { 1, 0.2, 0.2, 0.4 }
+	local attackCommandColour = { 1, 0, 0, 0.7 }
 
 	local drawAllTargets = {}
 	local drawTarget = {}
 	---@type table<integer, table?>
 	local targetList = {}
+	local attackTargetList = {}
+	local targetLists = { targetList, attackTargetList }
 	local sharedTargetLists = {}
 
 	function gadget:Initialize()
@@ -1862,8 +1879,8 @@ else -- UNSYNCED
 		}
 	end
 
-	function handleTargetListReferenceEvent(_, unitID, listID)
-		local lists = targetList
+	function handleTargetListReferenceEvent(_, unitID, listID, renderAsAttack)
+		local lists = renderAsAttack and attackTargetList or targetList
 		if listID == 0 then
 			lists[unitID] = nil
 			return
@@ -1882,6 +1899,7 @@ else -- UNSYNCED
 		end
 		unitData.listID = listID
 		unitData.targets = targets
+		unitData.renderAsAttack = renderAsAttack
 		if unitData.targetIndex > #targets then
 			unitData.targetIndex = 1
 			unitData.targetActive = false
@@ -1940,11 +1958,11 @@ else -- UNSYNCED
 			)
 	end
 
-	local function drawTargetCommand(targetData)
+	local function drawTargetCommand(targetData, renderAsAttack)
 		if targetData and targetData.userTarget and isValidTargetData(targetData) then
 			local target = targetData.target
 			local isUnitTarget = type(target) == "number"
-			local commandID = CMD_UNIT_SET_TARGET
+			local commandID = renderAsAttack and CMD.ATTACK or CMD_UNIT_SET_TARGET
 
 			if isUnitTarget then
 				local _, _, _, x2, y2, z2 = spGetUnitPosition(target, false, true)
@@ -2020,17 +2038,17 @@ else -- UNSYNCED
 		glVertex(x1, y1, z1)
 
 		if targetActive then
-			glColor(commandColour)
-			drawTargetCommand(targetData)
-			glColor(queueColour)
+			glColor(unitData.renderAsAttack and attackCommandColour or commandColour)
+			drawTargetCommand(targetData, unitData.renderAsAttack)
+			glColor(unitData.renderAsAttack and attackQueueColour or queueColour)
 		else
-			drawTargetCommand(targetData)
+			drawTargetCommand(targetData, unitData.renderAsAttack)
 		end
 	end
 
 	local function drawTargetQueue(unitData)
 		for _, targetData in ipairs(unitData.targets) do
-			drawTargetCommand(targetData)
+			drawTargetCommand(targetData, unitData.renderAsAttack)
 		end
 	end
 
@@ -2057,8 +2075,7 @@ else -- UNSYNCED
 		local init = false
 		local skipChunkSize, skipChunkLeft = 8, unitsFullDrawCount
 		local skipSize, skipLeft = 0, 0
-		do
-			local lists = targetList
+		for _, lists in ipairs(targetLists) do
 			for unitID, unitData in pairsNext, lists do
 				if fullview or spGetUnitAllyTeam(unitID) == myAllyTeam then
 					if shouldDrawDecorations(unitID) then
@@ -2067,11 +2084,14 @@ else -- UNSYNCED
 								init = initDrawing()
 							end
 
-							glColor(queueColour)
+							glColor(unitData.renderAsAttack and attackQueueColour or queueColour)
 							if not unitData.paused then
 								glBeginEnd(GL_LINES, drawCurrentTarget, unitID, unitData)
 							end
 							local queueKey = unitData.listID or unitID
+							if unitData.renderAsAttack then
+								queueKey = -queueKey
+							end
 							if not sharedQueuesDrawn[queueKey] then
 								sharedQueuesDrawn[queueKey] = true
 								glBeginEnd(GL_LINE_STRIP, drawTargetQueue, unitData)

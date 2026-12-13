@@ -538,6 +538,29 @@ describe("Independent Attack and Set Target lists", function()
 		assert.is_nil(g.env.GG.GetUnitAttackTargetList(1))
 		assert.are.equal(11, g.env.GG.GetUnitTargetList(1)[1].target)
 	end)
+
+	it("sends independent drawing references and clears both assignments on unit destruction", function()
+		local g = loadTargetGadget()
+		g.set(10)
+		g.env.GG.SetUnitAttackTargetList(1, 1, { 20 }, {})
+		g.update(1)
+		local setReference, attackReference
+		for _, event in ipairs(g.events) do
+			if event[1] == "targetListReference" then
+				if event[4] then
+					attackReference = event[3]
+				else
+					setReference = event[3]
+				end
+			end
+		end
+		assert.are.equal(g.env.GG.GetUnitTargetListID(1), setReference)
+		assert.are.equal(g.env.GG.GetUnitAttackTargetListID(1), attackReference)
+		g.env.gadget:UnitDestroyed(1)
+		assert.is_nil(g.env.GG.GetUnitTargetList(1))
+		assert.is_nil(g.env.GG.GetUnitAttackTargetList(1))
+	end)
+
 end)
 
 describe("Stacked Set Target limits", function()
