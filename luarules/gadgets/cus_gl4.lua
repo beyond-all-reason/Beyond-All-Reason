@@ -2678,6 +2678,25 @@ local function DisableCUSGL4(optName, _, _, playerID)
 	gadget:Shutdown()
 end
 
+-- Tree Wind setting: only trees lose the wind bit, raptors use it for their wobble
+local OPTION_TREEWIND = 2048
+local function SetTreeWind(enabled)
+	for _, binName in ipairs({ "tree", "treepbr" }) do
+		local bin = uniformBins[binName]
+		if HasBit(bin.bitOptions, OPTION_TREEWIND) ~= enabled then
+			bin.bitOptions = bin.bitOptions + (enabled and OPTION_TREEWIND or -OPTION_TREEWIND)
+		end
+	end
+end
+SetTreeWind(Spring.GetConfigInt("TreeWind", 1) == 1)
+
+local function TreeWindCUSGL4(_, line, _, playerID)
+	if playerID ~= Spring.GetLocalPlayerID() then
+		return
+	end
+	SetTreeWind(tonumber(line) ~= 0)
+end
+
 local xmasChecked = false
 function gadget:GameFrame(n)
 	-- unit_xmas sets it while synced gadgets load, so reading it once is enough (SYNCED reads cross Lua states)
@@ -2893,6 +2912,7 @@ local RefreshUnit -- defined with UpdateUnit below
 function gadget:Initialize()
 	gadgetHandler:AddChatAction("reloadcusgl4", ReloadCUSGL4)
 	gadgetHandler:AddChatAction("disablecusgl4", DisableCUSGL4)
+	gadgetHandler:AddChatAction("treewind", TreeWindCUSGL4)
 	gadgetHandler:AddChatAction("cusgl4updaterate", CUSGL4updaterate)
 	gadgetHandler:AddChatAction("debugcusgl4", DebugCUSGL4)
 	gadgetHandler:AddChatAction("dumpcusgl4", DumpCUSGL4)
