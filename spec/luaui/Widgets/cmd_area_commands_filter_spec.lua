@@ -85,7 +85,17 @@ describe("Area Command Filter drag origin", function()
 				OPT_RIGHT = 16,
 				OPT_META = 4,
 			},
-			GameCMD = { UNIT_SET_TARGET = 34923, UNIT_SET_TARGET_NO_GROUND = 34924, UNIT_SET_TARGETS = 34926 },
+			GameCMD = {
+				UNIT_SET_TARGET = 34923,
+				UNIT_SET_TARGET_NO_GROUND = 34924,
+				UNIT_SET_TARGETS = 34926,
+				ATTACK_TARGETS = 34927,
+			},
+			Script = {
+				GetCallInList = function()
+					return {}
+				end,
+			},
 			Spring = {
 				ENEMY_UNITS = -4,
 				ALLY_UNITS = -2,
@@ -269,6 +279,25 @@ describe("Area Command Filter drag origin", function()
 				assert.equals(50, #order.units)
 			end
 		end)
+
+		for _, filtered in ipairs({ false, true }) do
+			it("sends one shared Attack list with filtering " .. tostring(filtered), function()
+				env.Script.GetCallInList = function()
+					return { RenderUnitDestroyed = { unsynced = false }, UnitAttackTargetChanged = {} }
+				end
+				local chunk = assert(loadfile(widgetPath))
+				setfenv(chunk, env)
+				chunk()
+				widget:Initialize()
+				widget:MousePress(10, 20, 1)
+				assert.is_true(notify({ alt = filtered }))
+				assert.equals(1, #orderDetails)
+				local order = assert(orderDetails[1])
+				assert.equals(env.GameCMD.ATTACK_TARGETS, order.command)
+				assert.equals(50, #order.units)
+				assert.equals(41, #orders)
+			end)
+		end
 
 		it("still sends one shared Set Target list", function()
 			assert.is_true(notify({}, nil, 34923))

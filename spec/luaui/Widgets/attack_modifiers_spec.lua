@@ -28,6 +28,11 @@ local function loadWidgets(withWall, wallOnly)
 			UNIT_CANCEL_TARGET = 34924,
 			ATTACK_TARGETS = 34927,
 		},
+		Script = {
+			GetCallInList = function()
+				return { RenderUnitDestroyed = { unsynced = false }, UnitAttackTargetChanged = {} }
+			end,
+		},
 		Game = { maxUnits = 32000 },
 		UnitDefs = {
 			{ canAttack = true, maxWeaponRange = 100, customParams = {}, weapons = {} },

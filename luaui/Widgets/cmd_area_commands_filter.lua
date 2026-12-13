@@ -58,6 +58,7 @@ local ALLY_UNITS = Spring.ALLY_UNITS
 local ALL_UNITS = Spring.ALL_UNITS
 local FEATURE = "feature"
 local UNIT = "unit"
+local compactAttack = VFS.Include("common/luaUtilities/attack_list_supported.lua")
 local giveNativeAttackOrders = VFS.Include("common/luaUtilities/native_attack_orders.lua")
 local CMD_UNIT_SET_TARGETS = GameCMD.UNIT_SET_TARGETS
 
@@ -447,14 +448,15 @@ end
 --- Batching shrinks the packets, but the engine still queues one Attack per unit and target.
 --- Above the command limit those orders stay with the splitter. Set Target lists are shared, so they have no such product.
 local function exceedsCommandLimit(cmdId, selectedUnits, filteredTargets)
-	return cmdId == CMD.ATTACK and #selectedUnits * #filteredTargets > commandLimit
+	return not compactAttack and cmdId == CMD.ATTACK and #selectedUnits * #filteredTargets > commandLimit
 end
 
 local function targetListHandler(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
 	if exceedsCommandLimit(cmdId, selectedUnits, filteredTargets) then
 		return defaultHandler(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
 	end
-	local listCommandID = cmdId == CMD.ATTACK and CMD.ATTACK or CMD_UNIT_SET_TARGETS
+	local attackCommand = compactAttack and GameCMD.ATTACK_TARGETS or CMD.ATTACK
+	local listCommandID = cmdId == CMD.ATTACK and attackCommand or CMD_UNIT_SET_TARGETS
 	if options.shift and options.meta then
 		local unitTargetsMap = splitTargetsPerUnit(selectedUnits, filteredTargets, splitStrategy)
 		for selectedUnitID, targetIDs in pairs(unitTargetsMap) do
