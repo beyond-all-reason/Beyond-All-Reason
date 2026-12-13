@@ -16,10 +16,27 @@ local CMD_ATTACK_TARGETS = GameCMD.ATTACK_TARGETS
 
 if gadgetHandler:IsSyncedCode() then
 	local spGiveOrderToUnit = Spring.GiveOrderToUnit
+	local spGetUnitCommands = Spring.GetUnitCommands
+	local targetListStates = {}
+	local pendingQueueChecks = {}
+	local hasTargetLifecycle = VFS.Include("common/luaUtilities/attack_list_supported.lua")
+	-- Units whose first target-list command is being rewritten into a reference.
+	-- Inserting the reference triggers a nested CommandFallback for the original
+	-- command; that call must not issue anything.
+	local rewritingQueue = {}
 
 	local canAttack = {}
+	local isDroneCarrier = {}
 	for unitDefID, unitDef in pairs(UnitDefs) do
 		canAttack[unitDefID] = unitDef.canAttack
+		-- The carrier gadget dispatches drones from UnitCommand and reads the
+		-- current native Attack. Controller inserts and removals also trigger it.
+		for _, weapon in ipairs(unitDef.weapons) do
+			if WeaponDefs[weapon.weaponDef].customParams.carried_unit then
+				isDroneCarrier[unitDefID] = true
+				break
+			end
+		end
 	end
 
 	local commandDescription = {
@@ -32,6 +49,179 @@ if gadgetHandler:IsSyncedCode() then
 		hidden = true,
 		queueing = true,
 	}
+
+	local executionSnapshots = setmetatable({}, { __mode = "k" })
+	local function executionSnapshot(targets)
+		local snapshot = executionSnapshots[targets]
+		if snapshot then
+			return snapshot
+		end
+		snapshot = {}
+		for _, target in ipairs(targets) do
+			local entry = { target = target.target }
+			snapshot[#snapshot + 1] = entry
+		end
+		executionSnapshots[targets] = snapshot
+		return snapshot
+	end
+
+	-- Native queues can still start an Attack after UnitDestroyed until the target is deleted.
+	-- Crashing-target rejection follows RecoilEngine #3348; native 2026.07.04 queues still differ.
+	local function isAttackableTarget(targetID)
+		if not Spring.ValidUnitID(targetID) then
+			return false
+		end
+		local moveTypeData = Spring.GetUnitMoveTypeData(targetID)
+		return not moveTypeData or moveTypeData.aircraftState ~= "crashing"
+	end
+
+	-- Crashing targets still occupy native queue positions until execution or
+	-- deletion removes them. Retain that suffix even after the last attackable
+	-- target: it must still stop movement when the active Attack ends.
+	local function lastPendingIndex(targets)
+		for index = #targets, 1, -1 do
+			if Spring.ValidUnitID(targets[index].target) then
+				return index
+			end
+		end
+		return 0
+	end
+
+	local function clearState(unitID)
+		pendingQueueChecks[unitID] = nil
+		rewritingQueue[unitID] = nil
+		local state = targetListStates[unitID]
+		if not state then
+			return
+		end
+		if GG.ClearUnitAttackTargetList then
+			GG.ClearUnitAttackTargetList(unitID, state)
+		end
+		targetListStates[unitID] = nil
+	end
+
+	local function isControllerReference(command, state)
+		return command
+			and command.id == CMD_ATTACK_TARGETS
+			and #command.params == 1
+			and command.params[1] == -state.referenceID
+	end
+
+	-- Finishing a native mobile Attack stops its movement before advancing the
+	-- queue. Removing a reference behind an active command must not stop that command.
+	local function stopExhaustedController(unitID, state)
+		local front = (spGetUnitCommands(unitID, 1) or {})[1]
+		if isControllerReference(front, state) then
+			Spring.ClearUnitGoal(unitID, false)
+		end
+	end
+
+	local function removeExhaustedController(unitID, state, tag)
+		stopExhaustedController(unitID, state)
+		spGiveOrderToUnit(unitID, CMD.REMOVE, { tag }, CMD.OPT_INTERNAL)
+		clearState(unitID)
+	end
+
+	-- Expose the pending native-equivalent queue head without advancing it.
+	-- The reference check prevents a removed/replaced controller from supplying
+	-- a target before its deferred queue cleanup has run.
+	local function getPendingAttackTarget(unitID, reference)
+		local state = targetListStates[unitID]
+		if not state or not state.referenceID or reference ~= -state.referenceID then
+			return
+		end
+		for index = state.nextTargetIndex, #state.targets do
+			local targetID = state.targets[index].target
+			if Spring.ValidUnitID(targetID) then
+				return targetID
+			end
+		end
+	end
+
+	local function recheckController(unitID, state)
+		local targets = GG.GetUnitAttackTargetList and GG.GetUnitAttackTargetList(unitID)
+		if not targets then
+			return false
+		end
+		-- Rendering/Set Target prunes crashing entries before the engine deletes
+		-- them. Keep the execution snapshot: those entries still occupy native
+		-- queue positions and can trigger death-dependent advancement.
+		state.targets = state.targets or executionSnapshot(targets)
+		return true
+	end
+
+	-- A nanoframe may stop being neutral before the list reaches the front.
+	-- Give the native filters the original orders while their restrictions apply.
+	local function needsNativeAdmission(targetIDs, shifted)
+		for _, targetID in ipairs(targetIDs) do
+			if Spring.GetUnitNeutral(targetID) then
+				return true
+			end
+		end
+		-- Crashing targets still occupy a native queue slot until skipped or deleted.
+		if shifted and #targetIDs == 1 then
+			local targetID = targetIDs[1]
+			return (GG.Crashing and GG.Crashing[targetID]) or Spring.GetUnitIsDead(targetID)
+		end
+		return false
+	end
+
+	-- RecoilEngine #3344 workaround: 2026.07.04 CMD.INSERT omits target death dependencies.
+	-- A throwaway object command registers the dependency so dead targets leave the queue immediately.
+	-- The dependency outlives that command and covers the inserted Attack on the same target.
+	-- Remove this helper and its call once the minimum supported engine includes #3344.
+	local dependencyCommands = { CMD.FIGHT, CMD.GUARD }
+	local function registerTargetDependency(unitID, targetID)
+		local before = Spring.GetUnitCommandCount(unitID) or 0
+		for index = 1, #dependencyCommands do
+			local cmdID = dependencyCommands[index]
+			spGiveOrderToUnit(unitID, cmdID, { targetID }, CMD.OPT_SHIFT)
+			if (Spring.GetUnitCommandCount(unitID) or 0) > before then
+				local queue = spGetUnitCommands(unitID, -1) or {}
+				local last = queue[#queue]
+				if last and last.id == cmdID and #last.params == 1 and last.params[1] == targetID then
+					spGiveOrderToUnit(unitID, CMD.REMOVE, { last.tag }, CMD.OPT_INTERNAL)
+				end
+				return
+			end
+		end
+	end
+
+	-- Insert one ordinary Attack for the next attackable target. Returns false
+	-- when the list is exhausted. When nothing remains after the issued target,
+	-- the reference is removed right away: a native queue would then hold only
+	-- this Attack, and ground units brake for their goal only when at most one
+	-- command is queued.
+	local function issueNextTarget(unitID, state, referenceTag)
+		while state.nextTargetIndex <= #state.targets do
+			local entry = state.targets[state.nextTargetIndex]
+			local targetID = entry.target
+			state.nextTargetIndex = state.nextTargetIndex + 1
+			if isAttackableTarget(targetID) then
+				-- Keep the reference behind a normal player Attack. INTERNAL would
+				-- let automatic targeting and Set Target override the player's order.
+				local queueLength = Spring.GetUnitCommandCount(unitID) or 0
+				-- Front insertion resets targetDied; the native pre-#3346 order-drop bug is not emulated for A/B parity.
+				spGiveOrderToUnit(unitID, CMD.INSERT, { 0, CMD.ATTACK, 0, targetID }, CMD.OPT_ALT)
+				if targetListStates[unitID] ~= state then
+					-- The Attack ended in the same call and a nested CommandFallback
+					-- already moved on or removed the controller.
+					return true
+				end
+				if (Spring.GetUnitCommandCount(unitID) or 0) > queueLength then
+					registerTargetDependency(unitID, targetID)
+					if state.nextTargetIndex > lastPendingIndex(state.targets) then
+						removeExhaustedController(unitID, state, referenceTag)
+					end
+					return true
+				end
+				-- AllowCommand rejected the Attack (for example the only-target-category
+				-- gadget). A native queue never held that order, so continue with the
+				-- next entry now instead of at the unit's next SlowUpdate.
+			end
+		end
+		return false
+	end
 
 	-- Native orders preserve admission filters, carrier callbacks and target
 	-- deletion during construction, before the unit can run CommandFallback.
@@ -52,14 +242,162 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function createController(unitID, unitDefID, targetIDs)
+		local state = { nextTargetIndex = 1 }
+		targetListStates[unitID] = state
+		state.referenceID = GG.SetUnitAttackTargetList(unitID, unitDefID, targetIDs, state)
+		if not state.referenceID or not recheckController(unitID, state) then
+			clearState(unitID)
+			return
+		end
+		return state
+	end
+
 	function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions)
 		if cmdID ~= CMD_ATTACK_TARGETS then
 			return true
 		end
-		if canAttack[unitDefID] then
+		local isReference = #cmdParams == 1 and cmdParams[1] < 0
+		-- Apply per-target restrictions at admission. A fully rejected list must
+		-- never clear or extend the unit's current queue.
+		if
+			not isReference
+			and not cmdOptions.internal
+			and canAttack[unitDefID]
+			and (
+				not Spring.RegisterCommand
+				or not hasTargetLifecycle
+				or isDroneCarrier[unitDefID]
+				or needsNativeAdmission(cmdParams, cmdOptions.shift)
+				or Spring.GetUnitIsBeingBuilt(unitID)
+				or (GG.AttackListMatchesTargetCategory and not GG.AttackListMatchesTargetCategory(unitDefID, cmdParams))
+				or (GG.AttackListMatchesBomberTargets and not GG.AttackListMatchesBomberTargets(unitDefID, cmdParams))
+			)
+		then
 			giveNativeAttacks(unitID, cmdParams, cmdOptions)
+			return false
 		end
-		return false
+		return canAttack[unitDefID] and cmdParams[1] ~= nil and (not isReference or cmdOptions.internal)
+	end
+
+	function gadget:CommandFallback(unitID, unitDefID, unitTeam, cmdID, cmdParams, _, cmdTag)
+		if cmdID ~= CMD_ATTACK_TARGETS then
+			return false
+		end
+
+		if rewritingQueue[unitID] then
+			---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
+			return true, false
+		end
+
+		local state = targetListStates[unitID]
+		local isReference = #cmdParams == 1 and cmdParams[1] < 0
+		if isReference then
+			local referenceID = -cmdParams[1]
+			if not state or state.referenceID ~= referenceID then
+				clearState(unitID)
+				---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
+				return true, true
+			end
+			state.cmdTag = cmdTag
+		elseif not state or state.cmdTag ~= cmdTag then
+			clearState(unitID)
+			if not GG.SetUnitAttackTargetList then
+				---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
+				return true, true
+			end
+			state = createController(unitID, unitDefID, cmdParams)
+			if not state then
+				---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
+				return true, true
+			end
+
+			-- Replace the full target-ID command with a one-parameter reference,
+			-- then start on the first target immediately, like a native Attack does.
+			state.cmdTag = cmdTag
+			rewritingQueue[unitID] = true
+			spGiveOrderToUnit(
+				unitID,
+				CMD.INSERT,
+				{ 1, CMD_ATTACK_TARGETS, CMD.OPT_INTERNAL, -state.referenceID },
+				CMD.OPT_ALT
+			)
+			spGiveOrderToUnit(unitID, CMD.REMOVE, { cmdTag }, CMD.OPT_INTERNAL)
+			rewritingQueue[unitID] = nil
+			local front = (spGetUnitCommands(unitID, 1) or {})[1]
+			if not isControllerReference(front, state) then
+				clearState(unitID)
+				---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
+				return true, false
+			end
+			state.cmdTag = front.tag
+			if not issueNextTarget(unitID, state, front.tag) then
+				removeExhaustedController(unitID, state, front.tag)
+			end
+			---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
+			return true, false
+		end
+
+		if not recheckController(unitID, state) then
+			stopExhaustedController(unitID, state)
+			clearState(unitID)
+			---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
+			return true, true
+		end
+
+		if issueNextTarget(unitID, state, cmdTag) then
+			---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
+			return true, false
+		end
+
+		stopExhaustedController(unitID, state)
+		clearState(unitID)
+		---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
+		return true, true
+	end
+
+	function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions)
+		if
+			targetListStates[unitID]
+			and not cmdOptions.shift
+			and not cmdOptions.internal
+			and cmdID ~= CMD_ATTACK_TARGETS
+			and cmdID ~= CMD.INSERT
+			and cmdID ~= CMD.REMOVE
+		then
+			pendingQueueChecks[unitID] = true
+		end
+	end
+
+	function gadget:GameFrame()
+		for unitID in pairs(pendingQueueChecks) do
+			local state = targetListStates[unitID]
+			local retained = false
+			if state then
+				for _, command in ipairs(spGetUnitCommands(unitID, -1) or {}) do
+					if isControllerReference(command, state) then
+						retained = true
+						break
+					end
+				end
+			end
+			if not retained then
+				clearState(unitID)
+			end
+			pendingQueueChecks[unitID] = nil
+		end
+	end
+
+	function gadget:UnitDestroyed(unitID)
+		clearState(unitID)
+	end
+
+	function gadget:UnitGiven(unitID)
+		clearState(unitID)
+	end
+
+	function gadget:UnitTaken(unitID)
+		clearState(unitID)
 	end
 
 	function gadget:UnitCreated(unitID, unitDefID)
@@ -69,11 +407,16 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:Initialize()
+		GG.GetPendingAttackTarget = getPendingAttackTarget
 		gadgetHandler:RegisterCMDID(CMD_ATTACK_TARGETS)
 		if Spring.RegisterCommand then
 			Spring.RegisterCommand(CMD_ATTACK_TARGETS, { movement = true, attack = true })
 		end
+		gadgetHandler:RegisterUnitCommand(CMD.ANY)
 		gadgetHandler:RegisterAllowCommand(CMD_ATTACK_TARGETS)
+	end
+	function gadget:Shutdown()
+		GG.GetPendingAttackTarget = nil
 	end
 else
 	function gadget:Initialize()
