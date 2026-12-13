@@ -99,6 +99,7 @@ local CACHED_CYLINDER_UNITS_ROUNDING = 16 -- rounds position and radius to neare
 local ALLOW_ENEMY_LOAD_MODE = tractorbeamDefs.ALLOW_ENEMY_LOAD_MODE or 2
 local ENEMY_LOAD_RADIUS_MULTIPLIER = tractorbeamDefs.ENEMY_LOAD_RADIUS_MULTIPLIER or 0.5 -- of LOAD_RADIUS (modes 4-5)
 local MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY = tractorbeamDefs.MIN_CONSECUTIVE_FRAMES_TO_LOAD_ENEMY or 60 -- modes 3-5
+local UNLOAD_BATCH_THRESHOLD = 4
 
 -- CONSTANTS
 local MAP_SIZE_X = Game.mapSizeX
@@ -1463,7 +1464,7 @@ local function pickUnloadBatch(drops, maxRadius)
 		if near then
 			batch[#batch + 1] = drop
 			local x, z, radius = smallestCircle(batch)
-			if radius <= maxRadius + 0.01 then
+			if radius <= maxRadius - UNLOAD_BATCH_THRESHOLD then
 				hoverX, hoverZ = x, z
 			else
 				batch[#batch] = nil
@@ -1473,20 +1474,30 @@ local function pickUnloadBatch(drops, maxRadius)
 	return batch, hoverX, hoverZ
 end
 
--- Successive unloads: the batch is set down all at once, once the transport hovers at its centre and every
--- passenger of it can go. Setting down some earlier would slow the transport on its way to the rest.
+-- What a transporter's successive unloads work from between frames: the run of unload commands at the front, the
+-- batch one hover spot serves, and that spot. Only a search builds it; every later frame just checks it still holds.
+---@class UnloadState
+---@field drops UnloadDrop[] the run of unload commands at the front, in queue order
+---@field batch UnloadDrop[]
+---@field hoverX number
+---@field hoverY number
+---@field hoverZ number
+---@field canUnload boolean
+---@field unloadRadius number
+
+local unloadStates = {} ---@type table<UnitID, UnloadState>
+
+-- Greedy search: formulate the drops from the queue for the first time, pick the first batch and its hover spot, and
+-- store them. The commands that can never be done go.
 ---@param transporterID UnitID
----@param transporterDefID UnitDefID
----@param transporterTeamID TeamID
-local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, transporterTeamID)
+---@param canUnload boolean
+---@param unloadRadius number
+---@return UnloadState? state nil when no drop is left
+local function searchUnloadBatch(transporterID, canUnload, unloadRadius)
 	local queue = spGetUnitCommands(transporterID, -1)
 	if not queue then
-		return
+		return nil
 	end
-	local canUnload = spGetUnitRulesParam(transporterID, "canUnload") ~= 0
-	local unloadRadius = unloadRadiusOf(transporterDefID)
-
-	-- 1: the run of unload commands at the front; the ones that can never be done go
 	local drops = {} ---@type UnloadDrop[]
 	for i = 1, #queue do
 		local cmd = queue[i]
@@ -1525,15 +1536,71 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 		end
 	end
 	if #drops == 0 then
-		return
+		return nil
 	end
-
-	-- 2: the batch one hover spot serves
 	local batch, hoverX, hoverZ = pickUnloadBatch(drops, unloadRadius)
 	local hoverY = 0 ---@type number
 	for i = 1, #batch do
 		hoverY = hoverY + batch[i].y / #batch
 	end
+	return {
+		drops = drops,
+		batch = batch,
+		hoverX = hoverX,
+		hoverY = hoverY,
+		hoverZ = hoverZ,
+		canUnload = canUnload,
+		unloadRadius = unloadRadius,
+	}
+end
+
+-- Small update: the stored drops still are the run at the front of the queue (a replaced or finished command has a
+-- new tag, so a moved spot shows too), the same passengers are aboard, and nothing else changed.
+---@param transporterID UnitID
+---@param state UnloadState
+---@param canUnload boolean
+---@param unloadRadius number
+---@return boolean
+local function unloadStateHolds(transporterID, state, canUnload, unloadRadius)
+	if state.canUnload ~= canUnload or state.unloadRadius ~= unloadRadius then
+		return false
+	end
+	local drops = state.drops
+	for i = 1, #drops do
+		local drop = drops[i]
+		local cmdID, _, tag = spGetUnitCurrentCommand(transporterID, i)
+		if cmdID ~= CMD_UNLOAD_UNIT or tag ~= drop.tag then
+			return false
+		end
+		if (spGetUnitTransporter(drop.passengerID) == transporterID) ~= drop.aboard then
+			return false
+		end
+	end
+	return spGetUnitCurrentCommand(transporterID, #drops + 1) ~= CMD_UNLOAD_UNIT -- no unload joined the run
+end
+
+-- Successive unloads: the batch is set down all at once, once the transport hovers at its centre and every
+-- passenger of it can go. Setting down some earlier would slow the transport on its way to the rest.
+-- Two branches: a greedy search when there is nothing stored or something changed, otherwise the small update
+-- carries on with the stored batch and hover spot.
+---@param transporterID UnitID
+---@param transporterDefID UnitDefID
+---@param transporterTeamID TeamID
+local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, transporterTeamID)
+	local canUnload = spGetUnitRulesParam(transporterID, "canUnload") ~= 0
+	local unloadRadius = unloadRadiusOf(transporterDefID)
+
+	local state = unloadStates[transporterID]
+	if not (state and unloadStateHolds(transporterID, state, canUnload, unloadRadius)) then
+		state = searchUnloadBatch(transporterID, canUnload, unloadRadius)
+		unloadStates[transporterID] = state
+		if not state then
+			return
+		end
+	end
+	local batch, hoverX, hoverY, hoverZ = state.batch, state.hoverX, state.hoverY, state.hoverZ
+
+	-- 1: the batch is ready when every passenger of it is aboard and within range
 	local tx, ty, tz = spGetUnitPosition(transporterID)
 	---@cast tx -?
 	---@cast ty -?
@@ -1546,13 +1613,13 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 	end
 	local ready = everyoneAboard and inRange
 
-	-- 3: a blocked spot is replaced by one at the nearest free spot
+	-- 2: a blocked spot is replaced by one at the nearest free spot
 	local atCheckFrame = spGetGameFrame() % UNLOAD_POSITION_CHECK_INTERVAL
 		== transporterID % UNLOAD_POSITION_CHECK_INTERVAL
 	for i = 1, #batch do
 		local drop = batch[i]
 		if drop.aboard then
-			local padType = drop.buildingDefID or GetUnloadPadType(transporterID, drop.passengerID)
+			local padType = drop.padType or drop.buildingDefID or GetUnloadPadType(transporterID, drop.passengerID)
 			drop.padType = padType
 			if not padType then
 				FinishUnloadCommand(transporterID, drop.tag)
@@ -1583,7 +1650,7 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 		return
 	end
 
-	-- 4: every drop spot is settled before the first passenger goes
+	-- 3: every drop spot is settled before the first passenger goes
 	local failed = false
 	for i = 1, #batch do
 		local drop = batch[i]
@@ -1611,6 +1678,7 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 		end
 	end
 	if failed then
+		unloadStates[transporterID] = nil
 		return
 	end
 
@@ -1646,6 +1714,7 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 		end
 		FinishUnloadCommand(transporterID, drop.tag)
 	end
+	unloadStates[transporterID] = nil -- the batch is gone from the queue: the next frame searches again
 end
 
 ---@param transporterID UnitID
@@ -2081,6 +2150,7 @@ local function cleanupUnit(unitID, destroyed)
 		consecutiveFramesOverEnemyPassenger[unitID] = nil
 		transporterClaims[unitID] = nil
 		queuedSeats[unitID] = nil
+		unloadStates[unitID] = nil
 	end
 end
 
