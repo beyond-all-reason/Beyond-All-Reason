@@ -3,7 +3,7 @@ return {
 		maxacc = 0.36,
 		maxdec = 0.72,
 		energycost = 420,
-		metalcost = 30,
+		metalcost = 28,
 		buildpic = "LEGGOB.DDS",
 		buildtime = 900,
 		canmove = true,

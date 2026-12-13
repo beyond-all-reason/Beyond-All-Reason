@@ -180,7 +180,7 @@ return {
 				tolerance = 12000,
 				turret = true,
 				weapontype = "LaserCannon",
-				weaponvelocity = 950,
+				weaponvelocity = 923,
 				damage = {
 					default = 7,
 					vtol = 7,

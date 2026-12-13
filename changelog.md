@@ -155,6 +155,13 @@
 - [T2 shipyards]
     - Cheaper to match the cost of land T2 factories
     - 2900m / 9700e / 24000 bt → 2600m / 15000e / 27000bt
+- [Legion changes]
+  - Goblin metal cost 30 -> 28
+  - Bugfix to Enyo (seaplane gunship) to prevent it from firing backwards
+  - Bugfix to Triton's mg weapon range
+  - Ultor (T2 missile ship) updated to match other faction's changes
+  - Scylla range increased 750 -> 800
+  - Corinth (T2 arty ship) energy and buildtime increased (125000 -> 165000 E, 204750 -> 275000 bt), speed decreased 48 -> 43 to match changes to other faction's flagships
 - [Extra Units]
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out

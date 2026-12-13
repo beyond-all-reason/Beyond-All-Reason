@@ -88,7 +88,7 @@ return {
 				sizeDecay = 0.07,
 				stages = 10,
 				alphaDecay = 0.10,
-				turret = true,
+				turret = false,
 				weapontype = "Cannon",
 				weaponvelocity = 600,
 				damage = {
