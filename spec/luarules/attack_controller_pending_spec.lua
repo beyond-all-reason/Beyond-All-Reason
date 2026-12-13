@@ -143,6 +143,26 @@ local function loadController(deletionCallin, hasTargetChanged)
 		eraseActive = function()
 			table.remove(queue, 1)
 		end,
+		delete = function(id)
+			dead[id] = true
+			env.gadget:RenderUnitDestroyed(id)
+			deleted[id] = true
+		end,
+		reuse = function(id)
+			dead[id], deleted[id] = nil, nil
+		end,
+		stun = function()
+			stunned = true
+		end,
+		prune = function(id)
+			local result = {}
+			for _, entry in ipairs(targets) do
+				if entry.target ~= id then
+					result[#result + 1] = entry
+				end
+			end
+			targets = result
+		end,
 	}
 end
 
@@ -167,6 +187,55 @@ describe("pending Attack controller targets", function()
 		local g = loadController()
 		g.crashing[20] = true
 		assert.are.equal(20, g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
+	it("issues a queued attack during the frame between target death and deletion", function()
+		local g = loadController()
+		g.dead[20] = true
+		g.env.gadget:UnitDestroyed(20)
+		g.eraseActive()
+		local reference = g.queue[1]
+		g.env.gadget:CommandFallback(1, 1, 0, reference.id, reference.params, 0, reference.tag)
+		assert.are.same({ 20, 20 }, { g.queue[1].id, g.queue[1].params[1] })
+		assert.are.equal(30, g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
+	it("advances at RenderUnitDestroyed, not at UnitDestroyed", function()
+		local g = loadController()
+		g.eraseActive()
+		g.dead[20] = true
+		g.env.gadget:UnitDestroyed(20)
+		assert.are.equal(34927, g.queue[1].id)
+		g.delete(20)
+		assert.are.equal(20, g.queue[1].id)
+		assert.are.equal(30, g.queue[1].params[1])
+	end)
+	it("notifies RenderUnitDestroyed while the target ID is still valid", function()
+		local controller = loadController()
+		local onRenderUnitDestroyed = controller.env.gadget.RenderUnitDestroyed
+		controller.env.gadget.RenderUnitDestroyed = function(self, targetID)
+			assert.is_true(controller.env.Spring.ValidUnitID(targetID))
+			onRenderUnitDestroyed(self, targetID)
+		end
+		controller.delete(20)
+		assert.is_false(controller.env.Spring.ValidUnitID(20))
+	end)
+	it("advances even when the shared list was pruned before deletion", function()
+		local g = loadController()
+		g.eraseActive()
+		g.prune(20)
+		g.delete(20)
+		assert.are.equal(30, g.queue[1].params[1])
+	end)
+	it("keeps pruned future targets in the execution snapshot across fallback", function()
+		local g = loadController()
+		g.prune(30)
+		g.eraseActive()
+		local front = g.queue[1]
+		g.env.gadget:CommandFallback(1, 1, 0, front.id, front.params, 0, front.tag)
+		assert.are.equal(20, g.queue[1].params[1])
+		assert.are.equal(30, g.env.GG.GetPendingAttackTarget(1, -1))
+		g.eraseActive()
+		g.delete(30)
+		assert.are.equal(40, g.queue[1].params[1])
 	end)
 	it("applies native target restrictions before a list can replace a unit's queue", function()
 		for _, rule in ipairs({ "AttackListMatchesTargetCategory", "AttackListMatchesBomberTargets" }) do
@@ -198,6 +267,43 @@ describe("pending Attack controller targets", function()
 		local g = loadController({ unsynced = true })
 		assertNativePair(g, 1, { 50, 60 })
 	end)
+	it("does not revive a deleted future target when the engine reuses its ID", function()
+		local g = loadController()
+		g.delete(30)
+		g.reuse(30)
+		g.eraseActive()
+		local front = g.queue[1]
+		g.env.gadget:CommandFallback(1, 1, 0, front.id, front.params, 0, front.tag)
+		assert.are.equal(20, g.queue[1].params[1])
+		assert.are.equal(40, g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
+	it("does not interrupt a still-active native Attack", function()
+		local g = loadController()
+		g.delete(20)
+		assert.are.equal(10, g.queue[1].params[1])
+		assert.are.equal(30, g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
+	it("does not wake a stunned controller", function()
+		local g = loadController()
+		g.eraseActive()
+		g.stun()
+		g.delete(20)
+		assert.are.equal(34927, g.queue[1].id)
+	end)
+	it("advances a dying owner's native queue until its own deletion", function()
+		local g = loadController()
+		g.env.gadget:UnitDestroyed(1)
+		g.env.GG.GetUnitAttackTargetList = function()
+			return nil
+		end
+		g.eraseActive()
+		local ref = g.queue[1]
+		g.env.gadget:CommandFallback(1, 1, 0, ref.id, ref.params, 0, ref.tag)
+		assert.are.equal(20, g.queue[1].params[1])
+		assert.are.equal(30, g.env.GG.GetPendingAttackTarget(1, -1))
+		g.delete(1)
+		assert.is_nil(g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
 end)
 
 describe("controller completion and neutralized targets", function()
@@ -210,6 +316,25 @@ describe("controller completion and neutralized targets", function()
 		assert.is_true(handled)
 		assert.is_true(remove)
 		assert.same({ { 1, false } }, g.stops)
+	end)
+	it("retains crashing pending orders until execution or deletion", function()
+		local g = loadController()
+		g.eraseActive()
+		g.crashing[20], g.crashing[30] = true, true
+		g.delete(40)
+		assert.are.equal(34927, g.queue[1].id)
+		assert.same({}, g.stops)
+		g.delete(20)
+		assert.same({}, g.queue)
+		assert.same({ { 1, false } }, g.stops)
+	end)
+	it("keeps the active Attack and its crashing suffix until the native removal phase", function()
+		local g = loadController()
+		g.crashing[20], g.crashing[30] = true, true
+		g.delete(40)
+		assert.are.equal(10, g.queue[1].params[1])
+		assert.are.equal(2, #g.queue)
+		assert.same({}, g.stops)
 	end)
 	it("uses native orders if only RenderUnitDestroyed is available", function()
 		local g = loadController(nil, false)

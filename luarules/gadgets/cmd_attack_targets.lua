@@ -19,6 +19,10 @@ if gadgetHandler:IsSyncedCode() then
 	local spGetUnitCommands = Spring.GetUnitCommands
 	local targetListStates = {}
 	local pendingQueueChecks = {}
+	local tailGroups = {}
+	local nextTailGroupID = 0
+	local groupsByTail = {}
+	local pendingTargetUnits = {}
 	local hasTargetLifecycle = VFS.Include("common/luaUtilities/attack_list_supported.lua")
 	-- Units whose first target-list command is being rewritten into a reference.
 	-- Inserting the reference triggers a nested CommandFallback for the original
@@ -51,6 +55,7 @@ if gadgetHandler:IsSyncedCode() then
 	}
 
 	local executionSnapshots = setmetatable({}, { __mode = "k" })
+	local entriesByTarget = {}
 	local function executionSnapshot(targets)
 		local snapshot = executionSnapshots[targets]
 		if snapshot then
@@ -60,6 +65,12 @@ if gadgetHandler:IsSyncedCode() then
 		for _, target in ipairs(targets) do
 			local entry = { target = target.target }
 			snapshot[#snapshot + 1] = entry
+			local entries = entriesByTarget[entry.target]
+			if not entries then
+				entries = setmetatable({}, { __mode = "k" })
+				entriesByTarget[entry.target] = entries
+			end
+			entries[entry] = true
 		end
 		executionSnapshots[targets] = snapshot
 		return snapshot
@@ -80,11 +91,85 @@ if gadgetHandler:IsSyncedCode() then
 	-- target: it must still stop movement when the active Attack ends.
 	local function lastPendingIndex(targets)
 		for index = #targets, 1, -1 do
-			if Spring.ValidUnitID(targets[index].target) then
+			if not targets[index].deleted and Spring.ValidUnitID(targets[index].target) then
 				return index
 			end
 		end
 		return 0
+	end
+
+	local function unwatchTail(unitID, state)
+		local group = state.tailGroup
+		if not group then
+			return
+		end
+		group.units[unitID] = nil
+		state.tailGroup = nil
+		if next(group.units) == nil then
+			tailGroups[group.targets] = nil
+			if group.targetID then
+				local groups = groupsByTail[group.targetID]
+				groups[group.id] = nil
+				if next(groups) == nil then
+					groupsByTail[group.targetID] = nil
+				end
+			end
+		end
+	end
+
+	local function watchTail(unitID, state)
+		local targets = state.targets
+		if state.tailGroup and state.tailGroup.targets == targets then
+			return state.tailGroup
+		end
+		unwatchTail(unitID, state)
+		local group = tailGroups[targets]
+		if not group then
+			local lastIndex = lastPendingIndex(state.targets)
+			local targetID = lastIndex > 0 and state.targets[lastIndex].target or nil
+			nextTailGroupID = nextTailGroupID + 1
+			group = { id = nextTailGroupID, targets = targets, lastIndex = lastIndex, targetID = targetID, units = {} }
+			tailGroups[targets] = group
+			if targetID then
+				groupsByTail[targetID] = groupsByTail[targetID] or {}
+				groupsByTail[targetID][group.id] = group
+			end
+		end
+		group.units[unitID] = state
+		state.tailGroup = group
+		return group
+	end
+
+	local function unwatchPendingTarget(unitID, state)
+		local targetID = state.pendingTargetID
+		local units = targetID and pendingTargetUnits[targetID]
+		if units then
+			units[unitID] = nil
+			if next(units) == nil then
+				pendingTargetUnits[targetID] = nil
+			end
+		end
+		state.pendingTargetID = nil
+	end
+
+	local function nextPendingTarget(state)
+		for index = state.nextTargetIndex, #state.targets do
+			local targetID = state.targets[index].target
+			if not state.targets[index].deleted and Spring.ValidUnitID(targetID) then
+				return targetID
+			end
+		end
+	end
+
+	local function watchPendingTarget(unitID, state)
+		unwatchPendingTarget(unitID, state)
+		local targetID = nextPendingTarget(state)
+		if targetID then
+			state.pendingTargetID = targetID
+			local units = pendingTargetUnits[targetID] or {}
+			pendingTargetUnits[targetID] = units
+			units[unitID] = state
+		end
 	end
 
 	local function clearState(unitID)
@@ -94,6 +179,8 @@ if gadgetHandler:IsSyncedCode() then
 		if not state then
 			return
 		end
+		unwatchTail(unitID, state)
+		unwatchPendingTarget(unitID, state)
 		if GG.ClearUnitAttackTargetList then
 			GG.ClearUnitAttackTargetList(unitID, state)
 		end
@@ -130,23 +217,20 @@ if gadgetHandler:IsSyncedCode() then
 		if not state or not state.referenceID or reference ~= -state.referenceID then
 			return
 		end
-		for index = state.nextTargetIndex, #state.targets do
-			local targetID = state.targets[index].target
-			if Spring.ValidUnitID(targetID) then
-				return targetID
-			end
-		end
+		return nextPendingTarget(state)
 	end
 
 	local function recheckController(unitID, state)
 		local targets = GG.GetUnitAttackTargetList and GG.GetUnitAttackTargetList(unitID)
-		if not targets then
+		if not targets and not (state.ownerDestroyed and state.targets) then
 			return false
 		end
 		-- Rendering/Set Target prunes crashing entries before the engine deletes
 		-- them. Keep the execution snapshot: those entries still occupy native
 		-- queue positions and can trigger death-dependent advancement.
 		state.targets = state.targets or executionSnapshot(targets)
+		watchTail(unitID, state)
+		watchPendingTarget(unitID, state)
 		return true
 	end
 
@@ -197,7 +281,8 @@ if gadgetHandler:IsSyncedCode() then
 			local entry = state.targets[state.nextTargetIndex]
 			local targetID = entry.target
 			state.nextTargetIndex = state.nextTargetIndex + 1
-			if isAttackableTarget(targetID) then
+			watchPendingTarget(unitID, state)
+			if not entry.deleted and isAttackableTarget(targetID) then
 				-- Keep the reference behind a normal player Attack. INTERNAL would
 				-- let automatic targeting and Set Target override the player's order.
 				local queueLength = Spring.GetUnitCommandCount(unitID) or 0
@@ -388,8 +473,71 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	-- Only lists whose last live target died can become exhausted in this callin.
+	local function dropExhaustedControllers(destroyedID)
+		local groups = groupsByTail[destroyedID]
+		if not groups then
+			return
+		end
+		groupsByTail[destroyedID] = nil
+		for listID, group in pairs(groups) do
+			group.lastIndex = lastPendingIndex(group.targets)
+			group.targetID = group.lastIndex > 0 and group.targets[group.lastIndex].target or nil
+			if group.targetID then
+				groupsByTail[group.targetID] = groupsByTail[group.targetID] or {}
+				groupsByTail[group.targetID][listID] = group
+			end
+			for unitID, state in pairs(group.units) do
+				if state.nextTargetIndex > group.lastIndex then
+					removeExhaustedController(unitID, state, state.cmdTag)
+				end
+			end
+		end
+	end
+
 	function gadget:UnitDestroyed(unitID)
-		clearState(unitID)
+		-- The displayed list is released at death. The native queue can still
+		-- advance on a target's deletion before the owner's own deletion.
+		local state = targetListStates[unitID]
+		if state then
+			state.ownerDestroyed = true
+		end
+	end
+
+	function gadget:RenderUnitDestroyed(targetID)
+		clearState(targetID)
+		-- A recycled engine ID must not revive an old queued target. Mark the
+		-- shared execution entries before advancing any controller.
+		local entries = entriesByTarget[targetID]
+		if entries then
+			for entry in pairs(entries) do
+				entry.deleted = true
+			end
+			entriesByTarget[targetID] = nil
+		end
+		executionSnapshots = setmetatable({}, { __mode = "k" })
+		local units = pendingTargetUnits[targetID]
+		if units then
+			-- Issuing an Attack can reenter the controller and mutate this index.
+			local unitIDs = {}
+			for unitID in pairs(units) do
+				unitIDs[#unitIDs + 1] = unitID
+			end
+			table.sort(unitIDs)
+			for _, unitID in ipairs(unitIDs) do
+				local state = units[unitID]
+				if state and targetListStates[unitID] == state then
+					watchPendingTarget(unitID, state)
+					local front = (spGetUnitCommands(unitID, 1) or {})[1]
+					if isControllerReference(front, state) and not Spring.GetUnitIsStunned(unitID) then
+						if not recheckController(unitID, state) or not issueNextTarget(unitID, state, front.tag) then
+							removeExhaustedController(unitID, state, front.tag)
+						end
+					end
+				end
+			end
+		end
+		dropExhaustedControllers(targetID)
 	end
 
 	function gadget:UnitGiven(unitID)
