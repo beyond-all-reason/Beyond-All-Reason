@@ -3,9 +3,9 @@ local gadget = gadget ---@type Gadget
 function gadget:GetInfo()
 	return {
 		name = "Analytics API",
-		desc = "Sends analytics events for gadgets, independently of LuaUI",
+		desc = "Sends analytics events for moderation and gameplay reporting",
 		author = "efrec",
-		date = "December 2026",
+		date = "2026-12-13",
 		license = "GNU GPL, v2 or later",
 		layer = 0,
 		enabled = true,
