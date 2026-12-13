@@ -192,7 +192,7 @@ else -- UNSYNCED
 	end
 
 	local function selfdMassAnalytics(_, playerID, unitCount, selfdUnitCount)
-		if playerID ~= myPlayerID then
+		if playerID ~= myPlayerID or Spring.GetSpectatingState() then
 			return
 		end
 		if isLastAliveNonGaiaAllyTeam(myTeamID) then
