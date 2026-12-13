@@ -44,10 +44,11 @@ local geoBuildings
 local bestGeo
 local bestMex
 
-local unitShape = false
+local unitShape = false ---@type false|number[]
 local activeShape
 -- The extractor at the cursor and the line from it to the preview, as extractor snap shows them.
 local cursorShape
+---@type { x: number, y: number, z: number }
 local cursorPos = { x = 0, y = 0, z = 0 }
 local cursorTarget ---@type table? the preview command the line leads to
 
@@ -171,7 +172,7 @@ local function updateCursorGhost(cmd)
 		clearCursorGhost()
 		return
 	end
-	local unitDefID = mathAbs(cmd[1])
+	local unitDefID = mathAbs(cmd[1]) ---@as UnitDefID
 	local x, y, z = Spring.Pos2BuildPos(unitDefID, pos[1], pos[2], pos[3], cmd[5])
 	if not x or mathDistance2dSquared(x, z, cmd[2], cmd[4]) < 1 then
 		clearCursorGhost()
@@ -228,7 +229,7 @@ local function drawBuildPreview(cmd)
 			end
 		end
 	end
-	reuseUnitShape[1] = mathAbs(cmd[1])
+	reuseUnitShape[1] = mathAbs(cmd[1]) ---@as UnitDefID
 	for i = 2, 6 do
 		reuseUnitShape[i] = cmd[i]
 	end
