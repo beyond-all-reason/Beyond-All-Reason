@@ -19,12 +19,27 @@ local function getAreaColor(cmdID)
 	return areaColors[CMD[cmdID] or GameCMD[cmdID]] or defaultAreaColor
 end
 
+---@class (private) AreaCommandPreview
+---@field hasStencil? boolean
+---@field hasBuffers? boolean
+---@field shader? integer
+---@field vertexBuffer? VBO
+---@field vertexArray? VAO
 local AreaCommandPreview = {}
 AreaCommandPreview.__index = AreaCommandPreview
 
 function AreaCommandPreview.New()
 	return setmetatable({}, AreaCommandPreview)
 end
+
+---@class (private) BufferedAreaCommandPreview: AreaCommandPreview
+---@field shader integer
+---@field vertexArray VAO
+---@field postStart integer
+---@field miniMapStart integer
+---@field offsetUniform GL
+---@field scaleUniform GL
+---@field colorUniform GL
 
 local segments = 128
 
@@ -59,11 +74,12 @@ local function makeGeometry()
 		vertices[#vertices + 1] = z
 	end
 
-	local ring = {}
+	local ring = {} ---@type table<integer, number[]>
 	for i = 0, segments - 1 do
 		local angle = i * 2 * math.pi / segments
 		ring[i] = { math.sin(angle), math.cos(angle) }
 	end
+	---@param i integer
 	local function cylinderVertex(i, y)
 		local point = ring[i % segments]
 		vertex(point[1], y, point[2])
@@ -173,6 +189,7 @@ function AreaCommandPreview:DrawWorld(cmdID, x, y, z, radius)
 		return
 	end
 
+	---@cast self BufferedAreaCommandPreview
 	local _, _, minHeight, maxHeight = Spring.GetGroundExtremes()
 	local bottom, top = minHeight - 250, maxHeight + 10000
 	gl.PushAttrib()
@@ -220,6 +237,7 @@ function AreaCommandPreview:DrawInMiniMap(cmdID, x, z, radius)
 		return false
 	end
 
+	---@cast self BufferedAreaCommandPreview
 	local color = getAreaColor(cmdID)
 	local _, _, width, height = Spring.GetMiniMapGeometry()
 	gl.PushAttrib()
