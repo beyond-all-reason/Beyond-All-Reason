@@ -89,9 +89,13 @@ if gadgetHandler:IsSyncedCode() then
 	-- Crashing targets still occupy native queue positions until execution or
 	-- deletion removes them. Retain that suffix even after the last attackable
 	-- target: it must still stop movement when the active Attack ends.
-	local function lastPendingIndex(targets)
+	local function lastPendingIndex(targets, removedEntries)
 		for index = #targets, 1, -1 do
-			if not targets[index].deleted and Spring.ValidUnitID(targets[index].target) then
+			if
+				not targets[index].deleted
+				and not (removedEntries and removedEntries[targets[index]])
+				and Spring.ValidUnitID(targets[index].target)
+			then
 				return index
 			end
 		end
@@ -155,7 +159,11 @@ if gadgetHandler:IsSyncedCode() then
 	local function nextPendingTarget(state)
 		for index = state.nextTargetIndex, #state.targets do
 			local targetID = state.targets[index].target
-			if not state.targets[index].deleted and Spring.ValidUnitID(targetID) then
+			if
+				not state.targets[index].deleted
+				and not (state.removedEntries and state.removedEntries[state.targets[index]])
+				and Spring.ValidUnitID(targetID)
+			then
 				return targetID
 			end
 		end
@@ -282,7 +290,11 @@ if gadgetHandler:IsSyncedCode() then
 			local targetID = entry.target
 			state.nextTargetIndex = state.nextTargetIndex + 1
 			watchPendingTarget(unitID, state)
-			if not entry.deleted and isAttackableTarget(targetID) then
+			if
+				not entry.deleted
+				and not (state.removedEntries and state.removedEntries[entry])
+				and isAttackableTarget(targetID)
+			then
 				-- Keep the reference behind a normal player Attack. INTERNAL would
 				-- let automatic targeting and Set Target override the player's order.
 				local queueLength = Spring.GetUnitCommandCount(unitID) or 0
@@ -295,7 +307,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 				if (Spring.GetUnitCommandCount(unitID) or 0) > queueLength then
 					registerTargetDependency(unitID, targetID)
-					if state.nextTargetIndex > lastPendingIndex(state.targets) then
+					if state.nextTargetIndex > lastPendingIndex(state.targets, state.removedEntries) then
 						removeExhaustedController(unitID, state, referenceTag)
 					end
 					return true
@@ -492,6 +504,35 @@ if gadgetHandler:IsSyncedCode() then
 					removeExhaustedController(unitID, state, state.cmdTag)
 				end
 			end
+		end
+	end
+
+	function gadget:UnitAttackTargetChanged(unitID, unitDefID, unitTeam, oldTarget, newTarget, reason)
+		if reason ~= "neutralized" then
+			return
+		end
+		local targetID = oldTarget.unitID
+		local state = targetListStates[unitID]
+		if not state then
+			return
+		end
+		-- SetNeutral removes this target only from units actually targeting it.
+		-- Do not mutate shared entries: other units retain their queued Attack.
+		local removed = state.removedEntries or {}
+		state.removedEntries = removed
+		for index = state.nextTargetIndex, #state.targets do
+			local entry = state.targets[index]
+			if entry.target == targetID then
+				removed[entry] = true
+			end
+		end
+		watchPendingTarget(unitID, state)
+		if not state.pendingTargetID then
+			-- Native neutralization erases commands without StopMove or immediate
+			-- execution of their successor; retain that ordering here too.
+			local tag = state.cmdTag
+			clearState(unitID)
+			return { tag }
 		end
 	end
 
