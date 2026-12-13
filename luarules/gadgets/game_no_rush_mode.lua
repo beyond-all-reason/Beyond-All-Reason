@@ -43,6 +43,16 @@ local CommandsToCatchMap =
 		[34923] = true, -- Set Target
 	}
 
+local noAreaCommands = { -- commands that cannot ever use params[4] as an area
+		[CMD.MOVE] = true, -- i can't find if the "line dragged" move is an actual 4th param, it seems not;
+		[CMD.PATROL] = true, -- no 4th params, one 4th params is probably a game-side modified malformed command
+		--[CMD.FIGHT] = true, -- to be defined, it seems to take a variety of 1 to >= 6 params and i couldn't tell which are those yet.
+		[CMD.UNLOAD_UNIT] = true, -- params[4] is passengerID|nil
+		[GameCMD.TRANSPORT_UNLOAD_UNIT] = true, -- params[4] is passengerID|nil
+		[GameCMD.TRANSPORT_UNLOAD_ALL] = true, -- params[4] is originalX|nil
+		[CMD.DGUN] = true, -- never a 4th param
+}
+
 local CommandsToCatchUnit = { -- CMDTYPES: ICON_UNIT, ICON_UNIT_OR_MAP, ICON_UNIT_OR_AREA
 	[CMD.ATTACK] = true,
 	[CMD.GUARD] = true,
@@ -139,7 +149,7 @@ if gadgetHandler:IsSyncedCode() then
 					allowed = false
 				end
 
-				if cmdParams[4] and not cmdParams[6] then -- might be map pos with radius, check radius range too
+				if (not noAreaCommands[cmdID]) and cmdParams[4] and not cmdParams[6] then -- might be map pos with radius, check radius range too
 					if
 						not RushStartboxCheck(cmdParams[1] + cmdParams[4], cmdParams[2], cmdParams[3], allyTeamID)
 						or not RushStartboxCheck(cmdParams[1] - cmdParams[4], cmdParams[2], cmdParams[3], allyTeamID)
