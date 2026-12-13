@@ -118,19 +118,27 @@ local claimedBy = {} -- allyTeam → passengerID → transporterID
 local queuedSeats = {} -- transporterID → number seats
 ---@type table<UnitID, UnitID[]>
 local transporterClaims = {} -- transporterID → { passengerID, passengerID, ... }
----@type table<integer, {co: thread?, transporterID: UnitID}>
-local areaLoadCoroutines = {} -- index → { co, transporterID }
----@type table<integer, {co: thread?, transporterID: UnitID}>
-local successiveLoadCoroutines = {} -- index → { co, transporterID }
 ---@type table<string, {frame: number, units: UnitID[]}>
 local cylinderCache = {}
 local isAirTransport = {} -- transporterDefID → bool;
-local offset = 0 -- reusable offset for coroutines cleanup in GameFrame
-local areaLoadCoroutinesCount = 0
-local successiveLoadCoroutinesCount = 0
-local unloadUnitCoroutinesCount = 0
-local unloadAllCoroutinesCount = 0
-local transporterCoroutines = {} -- transporterID → { type = "area", "successive", "unload_unit" or "unload_all", index = number }
+
+---@class TransporterCoroutine
+---@field co thread
+---@field transporterID UnitID
+---@field type "area"|"successive"|"unload_unit"|"unload_all"
+---@field dead boolean? retired: skipped, and dropped from its list at the next compaction
+
+-- one list per kind, resumed in this order every frame; entries keep their creation order
+---@type table<string, { label: string, list: TransporterCoroutine[], dirty: boolean }>
+local coroutineKinds = {
+	unload_unit = { label = "CMD_UNLOAD_UNIT", list = {}, dirty = false },
+	unload_all = { label = "CMD_UNLOAD_ALL", list = {}, dirty = false },
+	area = { label = "CMD_AREA_LOAD", list = {}, dirty = false },
+	successive = { label = "CMD_LOAD_UNIT", list = {}, dirty = false },
+}
+local coroutineOrder = { "unload_unit", "unload_all", "area", "successive" }
+---@type table<UnitID, TransporterCoroutine>
+local transporterCoroutines = {} -- transporterID → its coroutine, at most one
 ---@type table<UnitID, table<UnitID, number>>
 local consecutiveFramesOverEnemyPassenger = {} -- transporterID → { passengerID → number frames }; populated for modes 3-5
 
@@ -139,10 +147,6 @@ local boardingOrder = {} -- passengerID → transporterID its player sent it to 
 
 ---@type table<UnitID, table<UnitID, true>>
 local droppedBy = {} -- transporterID → passengers it set down in its current run of unloads
----@type table<integer, {co: thread?, transporterID: UnitID}>
-local unloadUnitCoroutines = {} -- index → { co, transporterID }
----@type table<integer, {co: thread?, transporterID: UnitID}>
-local unloadAllCoroutines = {} -- index → { co, transporterID }
 local replacingUnload = {}
 local snappingUnload = {} -- transporterID → true while the gadget reissues an unload at its snapped spot
 local maxStructureFootprint = 0
@@ -641,59 +645,13 @@ end
 
 -- CORE LOGIC FUNCTIONS
 
----@param transporterID UnitID
----@return nil
-local function RemoveAreaLoadCoroutine(transporterID)
-	local index = transporterCoroutines[transporterID] and transporterCoroutines[transporterID].index
-	if not index then
-		return spEcho("Error in RemoveAreaLoadCoroutine: no coroutine found for transporterID " .. transporterID)
-	end
-	areaLoadCoroutines[index] = nil
-	transporterCoroutines[transporterID] = nil
-end
-
----@param transporterID UnitID
----@return nil
-local function RemoveSuccessiveCoroutine(transporterID)
-	local index = transporterCoroutines[transporterID] and transporterCoroutines[transporterID].index
-	if not index then
-		return spEcho("Error in RemoveSuccessiveCoroutine: no coroutine found for transporterID " .. transporterID)
-	end
-	successiveLoadCoroutines[index] = nil
-	transporterCoroutines[transporterID] = nil
-end
-
----@param transporterID UnitID
----@return nil
-local function RemoveUnloadUnitCoroutine(transporterID)
-	local index = transporterCoroutines[transporterID] and transporterCoroutines[transporterID].index
-	if not index then
-		return
-	end
-	unloadUnitCoroutines[index] = nil
-	transporterCoroutines[transporterID] = nil
-end
-
----@param transporterID UnitID
----@return nil
-local function RemoveUnloadAllCoroutine(transporterID)
-	local index = transporterCoroutines[transporterID] and transporterCoroutines[transporterID].index
-	if not index then
-		return
-	end
-	unloadAllCoroutines[index] = nil
-	transporterCoroutines[transporterID] = nil
-end
-
--- the unload coroutine of the transporter, if it has one
----@param transporterID UnitID
----@return nil
-local function RemoveUnloadCoroutine(transporterID)
-	local coroutineType = transporterCoroutines[transporterID] and transporterCoroutines[transporterID].type
-	if coroutineType == "unload_unit" then
-		RemoveUnloadUnitCoroutine(transporterID)
-	elseif coroutineType == "unload_all" then
-		RemoveUnloadAllCoroutine(transporterID)
+-- a retired coroutine is skipped from now on and leaves its list at the next compaction
+---@param entry TransporterCoroutine
+local function retireCoroutine(entry)
+	entry.dead = true -- mark this coroutine as dead
+	coroutineKinds[entry.type].dirty = true -- mark the list of this coroutine type as dirty
+	if transporterCoroutines[entry.transporterID] == entry then
+		transporterCoroutines[entry.transporterID] = nil
 	end
 end
 
@@ -701,14 +659,22 @@ end
 ---@param transporterID UnitID
 ---@return nil
 local function RemoveTransporterCoroutine(transporterID)
-	local coroutineType = transporterCoroutines[transporterID] and transporterCoroutines[transporterID].type
-	if coroutineType == "area" then
-		RemoveAreaLoadCoroutine(transporterID)
-	elseif coroutineType == "successive" then
-		RemoveSuccessiveCoroutine(transporterID)
-	else
-		RemoveUnloadCoroutine(transporterID)
+	local entry = transporterCoroutines[transporterID]
+	if entry then
+		retireCoroutine(entry)
 	end
+end
+
+-- the transporter's coroutine from now on, in place of any it had
+---@param transporterID UnitID
+---@param coroutineType "area"|"successive"|"unload_unit"|"unload_all"
+---@param co thread
+local function StartCoroutine(transporterID, coroutineType, co)
+	RemoveTransporterCoroutine(transporterID)
+	local entry = { co = co, transporterID = transporterID, type = coroutineType } ---@type TransporterCoroutine
+	local list = coroutineKinds[coroutineType].list
+	list[#list + 1] = entry
+	transporterCoroutines[transporterID] = entry
 end
 
 ---@param passengerID UnitID
@@ -1863,17 +1829,14 @@ local function UnloadUnitFallback(transporterID, transporterDefID, transporterTe
 				while true do
 					coroutine.yield()
 					if spGetUnitCurrentCommand(transporterID) ~= CMD_UNLOAD_UNIT then
-						RemoveUnloadUnitCoroutine(transporterID)
+						RemoveTransporterCoroutine(transporterID)
 						tryNextUnload(transporterID)
 						break
 					end
 					ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, transporterTeamID)
 				end
 			end)
-			RemoveTransporterCoroutine(transporterID)
-			unloadUnitCoroutinesCount = unloadUnitCoroutinesCount + 1
-			unloadUnitCoroutines[unloadUnitCoroutinesCount] = { co = co, transporterID = transporterID }
-			transporterCoroutines[transporterID] = { type = "unload_unit", index = unloadUnitCoroutinesCount }
+			StartCoroutine(transporterID, "unload_unit", co)
 		else
 			tryNextUnload(transporterID) -- the first pass finished the run: an unload of the other kind may follow
 		end
@@ -1897,17 +1860,14 @@ local function UnloadAllFallback(transporterID, transporterDefID, transporterTea
 				while true do
 					coroutine.yield()
 					if spGetUnitCurrentCommand(transporterID) ~= CMD_UNLOAD_ALL then
-						RemoveUnloadAllCoroutine(transporterID)
+						RemoveTransporterCoroutine(transporterID)
 						tryNextUnload(transporterID)
 						break
 					end
 					StepUnloadAll(transporterID, transporterDefID, transporterTeamID)
 				end
 			end)
-			RemoveTransporterCoroutine(transporterID)
-			unloadAllCoroutinesCount = unloadAllCoroutinesCount + 1
-			unloadAllCoroutines[unloadAllCoroutinesCount] = { co = co, transporterID = transporterID }
-			transporterCoroutines[transporterID] = { type = "unload_all", index = unloadAllCoroutinesCount }
+			StartCoroutine(transporterID, "unload_all", co)
 		else
 			tryNextUnload(transporterID) -- the first pass finished the run: an unload of the other kind may follow
 		end
@@ -1941,7 +1901,7 @@ local function LoadUnitFallback(transporterID, transporterDefID, transporterTeam
 				local Q = spGetUnitCommands(transporterID, 1)
 				local cmd = Q and Q[1]
 				if not (cmd and cmd.id == CMD_LOAD_UNIT) then
-					RemoveSuccessiveCoroutine(transporterID)
+					RemoveTransporterCoroutine(transporterID)
 					releaseAllClaims(transporterID)
 					clearBoarding(transporterID)
 					break
@@ -1949,10 +1909,7 @@ local function LoadUnitFallback(transporterID, transporterDefID, transporterTeam
 				ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, transporterTeamID)
 			end
 		end)
-		RemoveTransporterCoroutine(transporterID)
-		successiveLoadCoroutinesCount = successiveLoadCoroutinesCount + 1
-		successiveLoadCoroutines[successiveLoadCoroutinesCount] = { co = co, transporterID = transporterID }
-		transporterCoroutines[transporterID] = { type = "successive", index = successiveLoadCoroutinesCount }
+		StartCoroutine(transporterID, "successive", co)
 	end
 	return true, false
 end
@@ -1983,7 +1940,7 @@ local function AreaLoadFallback(transporterID, transporterDefID, transporterTeam
 					local Q = spGetUnitCommands(transporterID, 1)
 					local cmd = Q and Q[1]
 					if not (cmd and cmd.id == CMD_AREA_LOAD) then
-						RemoveAreaLoadCoroutine(transporterID)
+						RemoveTransporterCoroutine(transporterID)
 						releaseAllClaims(transporterID)
 						break
 					end
@@ -1997,10 +1954,7 @@ local function AreaLoadFallback(transporterID, transporterDefID, transporterTeam
 					ExecuteAreaLoad(transporterID, transporterDefID, transporterTeamID, cx, cy, cz, radius)
 				end
 			end)
-			RemoveTransporterCoroutine(transporterID)
-			areaLoadCoroutinesCount = areaLoadCoroutinesCount + 1
-			areaLoadCoroutines[areaLoadCoroutinesCount] = { co = co, transporterID = transporterID }
-			transporterCoroutines[transporterID] = { type = "area", index = areaLoadCoroutinesCount }
+			StartCoroutine(transporterID, "area", co)
 		end
 	end
 	return true, false
@@ -2173,109 +2127,47 @@ end
 
 -- CMD LIFECYCLE
 
+-- resumes every coroutine of a kind, in creation order; the ones that ended or failed are retired and dropped from the
+-- list afterwards. A coroutine started meanwhile is appended after n and first runs next frame.
+---@param coroutineType string
+local function stepCoroutines(coroutineType)
+	local kind = coroutineKinds[coroutineType]
+	local list = kind.list
+	for i = 1, #list do -- iterate over all coroutines of this kind
+		local entry = list[i]
+		if not entry.dead then
+			if coroutine.status(entry.co) == "suspended" then
+				local ok, err = coroutine.resume(entry.co)
+				if not ok then
+					spEcho("Error in " .. kind.label .. " coroutine for transporter " .. entry.transporterID .. ": " .. err)
+					retireCoroutine(entry) -- mark this coroutine as dead due to error
+				end
+			else
+				retireCoroutine(entry) -- mark this coroutine as dead because it is not suspended
+			end
+		end
+	end
+	if kind.dirty then -- if the list has been modified, clean up dead coroutines
+		kind.dirty = false
+		local kept = 0
+		local total = #list
+		for i = 1, total do
+			local entry = list[i]
+			if not entry.dead then
+				kept = kept + 1
+				list[kept] = entry
+			end
+		end
+		for i = total, kept + 1, -1 do
+			list[i] = nil
+		end
+	end
+end
+
 function gadget:GameFrame(frame)
-	-- resumes and compacts in one pass; an entry removed from inside a coroutine may stay until next frame
-	offset = 0
-	for i = 1, unloadUnitCoroutinesCount do
-		local co = unloadUnitCoroutines[i] and unloadUnitCoroutines[i].co or nil
-		if co then
-			local transporterID = unloadUnitCoroutines[i].transporterID
-			local status = coroutine.status(co)
-			if status == "suspended" then
-				local ok, err = coroutine.resume(co)
-				if not ok then
-					spEcho("Error in CMD_UNLOAD_UNIT coroutine for transporter " .. transporterID .. ": " .. err)
-					RemoveUnloadUnitCoroutine(transporterID)
-				end
-			else
-				RemoveUnloadUnitCoroutine(transporterID)
-			end
-		end
-		while unloadUnitCoroutines[i + offset] == nil and (i + offset) <= unloadUnitCoroutinesCount do
-			offset = offset + 1
-		end
-		unloadUnitCoroutines[i] = unloadUnitCoroutines[i + offset]
-		if i + offset <= unloadUnitCoroutinesCount then
-			transporterCoroutines[unloadUnitCoroutines[i + offset].transporterID].index = i
-		end
+	for i = 1, #coroutineOrder do
+		stepCoroutines(coroutineOrder[i])
 	end
-	unloadUnitCoroutinesCount = unloadUnitCoroutinesCount - offset
-	offset = 0
-	for i = 1, unloadAllCoroutinesCount do
-		local co = unloadAllCoroutines[i] and unloadAllCoroutines[i].co or nil
-		if co then
-			local transporterID = unloadAllCoroutines[i].transporterID
-			local status = coroutine.status(co)
-			if status == "suspended" then
-				local ok, err = coroutine.resume(co)
-				if not ok then
-					spEcho("Error in CMD_UNLOAD_ALL coroutine for transporter " .. transporterID .. ": " .. err)
-					RemoveUnloadAllCoroutine(transporterID)
-				end
-			else
-				RemoveUnloadAllCoroutine(transporterID)
-			end
-		end
-		while unloadAllCoroutines[i + offset] == nil and (i + offset) <= unloadAllCoroutinesCount do
-			offset = offset + 1
-		end
-		unloadAllCoroutines[i] = unloadAllCoroutines[i + offset]
-		if i + offset <= unloadAllCoroutinesCount then
-			transporterCoroutines[unloadAllCoroutines[i + offset].transporterID].index = i
-		end
-	end
-	unloadAllCoroutinesCount = unloadAllCoroutinesCount - offset
-	-- resumes and compacts in one pass; an entry removed from inside a coroutine may stay until next frame
-	offset = 0
-	for i = 1, areaLoadCoroutinesCount do
-		local co = areaLoadCoroutines[i] and areaLoadCoroutines[i].co or nil
-		if co then
-			local transporterID = areaLoadCoroutines[i].transporterID
-			local status = coroutine.status(co)
-			if status == "suspended" then
-				local ok, err = coroutine.resume(co)
-				if not ok then
-					spEcho("Error in CMD_AREA_LOAD coroutine for transporter " .. transporterID .. ": " .. err)
-					RemoveAreaLoadCoroutine(transporterID)
-				end
-			else
-				RemoveAreaLoadCoroutine(transporterID)
-			end
-		end
-		while areaLoadCoroutines[i + offset] == nil and (i + offset) <= areaLoadCoroutinesCount do
-			offset = offset + 1
-		end
-		areaLoadCoroutines[i] = areaLoadCoroutines[i + offset]
-		if i + offset <= areaLoadCoroutinesCount then
-			transporterCoroutines[areaLoadCoroutines[i + offset].transporterID].index = i
-		end
-	end
-	areaLoadCoroutinesCount = areaLoadCoroutinesCount - offset
-	offset = 0
-	for i = 1, successiveLoadCoroutinesCount do
-		local co = successiveLoadCoroutines[i] and successiveLoadCoroutines[i].co or nil
-		if co then
-			local transporterID = successiveLoadCoroutines[i].transporterID
-			local status = coroutine.status(co)
-			if status == "suspended" then
-				local ok, err = coroutine.resume(co)
-				if not ok then
-					spEcho("Error in CMD_LOAD_UNIT coroutine for transporter " .. transporterID .. ": " .. err)
-					RemoveSuccessiveCoroutine(transporterID)
-				end
-			else
-				RemoveSuccessiveCoroutine(transporterID)
-			end
-		end
-		while successiveLoadCoroutines[i + offset] == nil and (i + offset) <= successiveLoadCoroutinesCount do
-			offset = offset + 1
-		end
-		successiveLoadCoroutines[i] = successiveLoadCoroutines[i + offset]
-		if i + offset <= successiveLoadCoroutinesCount then
-			transporterCoroutines[successiveLoadCoroutines[i + offset].transporterID].index = i
-		end
-	end
-	successiveLoadCoroutinesCount = successiveLoadCoroutinesCount - offset
 end
 
 ---@return boolean used
