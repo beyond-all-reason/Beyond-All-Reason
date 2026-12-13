@@ -1,4 +1,12 @@
 # December
+-[Grunt]-3% DPS
+-[Rascal] 26m -> 27m
+- [Instigator]820 -> 830 health, -5% DPS, 2300 -> 2400 buildtime
+- [Pawn / Blitz] 1180 -> 900 sprayangle
+- [Factories] Armada T1 factory costs lowered, to match Cortex
+  - Armada bot lab 500m -> 470m
+  - Armada veh plant 590m -> 570m
+  - Armada air plant 650m -> 630m
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
   - -12 speed

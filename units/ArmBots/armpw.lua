@@ -122,7 +122,7 @@ return {
 				size = 1.75,
 				soundhitwet = "splshbig",
 				soundstart = "flashemg",
-				sprayangle = 1180,
+				sprayangle = 900,
 				tolerance = 5000,
 				turret = true,
 				weapontimer = 0.1,

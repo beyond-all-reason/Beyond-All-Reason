@@ -1,7 +1,7 @@
 return {
 	corgator = {
 		buildpic = "CORGATOR.DDS",
-		buildtime = 2300,
+		buildtime = 2400,
 		canmove = true,
 		collisionvolumeoffsets = "0 -1 1",
 		collisionvolumescales = "23 24 33",
@@ -11,7 +11,7 @@ return {
 		explodeas = "smallexplosiongeneric",
 		footprintx = 2,
 		footprintz = 2,
-		health = 820,
+		health = 830,
 		leavetracks = true,
 		maxacc = 0.04631,
 		maxdec = 0.1,
@@ -117,7 +117,7 @@ return {
 				name = "Laser",
 				noselfdamage = true,
 				range = 230,
-				reloadtime = 0.8,
+				reloadtime = 0.9,
 				rgbcolor = "1 0 0",
 				soundhitdry = "",
 				soundhitwet = "sizzle",
@@ -133,7 +133,7 @@ return {
 					turretspeedy = 192.5,
 				},
 				damage = {
-					default = 75,
+					default = 80,
 					vtol = 14,
 				},
 			},

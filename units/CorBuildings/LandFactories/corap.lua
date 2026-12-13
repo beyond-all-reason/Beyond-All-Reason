@@ -3,7 +3,7 @@ return {
 		activatewhenbuilt = true,
 		builder = true,
 		buildpic = "CORAP.DDS",
-		buildtime = 5380,
+		buildtime = 5400,
 		canmove = true,
 		canReclaim = false,
 		collisionvolumeoffsets = "0 0 0",

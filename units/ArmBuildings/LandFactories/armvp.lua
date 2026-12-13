@@ -20,7 +20,7 @@ return {
 		maxdec = 0,
 		maxslope = 15,
 		maxwaterdepth = 0,
-		metalcost = 590,
+		metalcost = 570,
 		metalstorage = 100,
 		objectname = "Units/ARMVP.s3o",
 		script = "Units/ARMVP.cob",

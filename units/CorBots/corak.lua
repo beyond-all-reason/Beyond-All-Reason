@@ -128,7 +128,7 @@ return {
 					turretspeedy = 300,
 				},
 				damage = {
-					default = 37,
+					default = 36,
 					vtol = 7,
 				},
 			},
