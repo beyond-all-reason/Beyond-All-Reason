@@ -18,12 +18,16 @@ if gadgetHandler:IsSyncedCode() then
 	local spGiveOrderToUnit = Spring.GiveOrderToUnit
 	local spGetUnitCommands = Spring.GetUnitCommands
 	local targetListStates = {}
+	local pendingPrepends = {}
 	local pendingQueueChecks = {}
 	local tailGroups = {}
 	local nextTailGroupID = 0
 	local groupsByTail = {}
 	local pendingTargetUnits = {}
 	local hasTargetLifecycle = VFS.Include("common/luaUtilities/attack_list_supported.lua")
+	-- Set while the controller inserts its own Attack so the command callins can
+	-- tell it apart from a player's prepended Attack.
+	local issuingControllerAttack = false
 	-- Units whose first target-list command is being rewritten into a reference.
 	-- Inserting the reference triggers a nested CommandFallback for the original
 	-- command; that call must not issue anything.
@@ -181,6 +185,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function clearState(unitID)
+		pendingPrepends[unitID] = nil
 		pendingQueueChecks[unitID] = nil
 		rewritingQueue[unitID] = nil
 		local state = targetListStates[unitID]
@@ -228,7 +233,31 @@ if gadgetHandler:IsSyncedCode() then
 		return nextPendingTarget(state)
 	end
 
-	local function recheckController(unitID, state)
+	local function getControllerAttackCommands(unitID, state)
+		if not state then
+			return
+		end
+		local commands = spGetUnitCommands(unitID, -1) or {}
+		if #commands < 2 or not isControllerReference(commands[#commands], state) then
+			return
+		end
+		for index = 1, #commands - 1 do
+			local command = commands[index]
+			if
+				not command
+				or command.id ~= CMD.ATTACK
+				or not command.params
+				or #command.params ~= 1
+				or not Spring.ValidUnitID(command.params[1])
+			then
+				return
+			end
+		end
+		return commands
+	end
+
+	-- A prepend replaces the queue prefix and restarts the cursor at its first target.
+	local function recheckController(unitID, state, restartFromFront)
 		local targets = GG.GetUnitAttackTargetList and GG.GetUnitAttackTargetList(unitID)
 		if not targets and not (state.ownerDestroyed and state.targets) then
 			return false
@@ -238,6 +267,16 @@ if gadgetHandler:IsSyncedCode() then
 		-- queue positions and can trigger death-dependent advancement.
 		state.targets = state.targets or executionSnapshot(targets)
 		watchTail(unitID, state)
+		if restartFromFront then
+			local commands = getControllerAttackCommands(unitID, state)
+			if not commands then
+				return false
+			end
+			state.nextTargetIndex = 1
+			for index = 1, #commands - 1 do
+				spGiveOrderToUnit(unitID, CMD.REMOVE, { commands[index].tag }, CMD.OPT_INTERNAL)
+			end
+		end
 		watchPendingTarget(unitID, state)
 		return true
 	end
@@ -310,7 +349,7 @@ if gadgetHandler:IsSyncedCode() then
 		if state.nextTargetIndex == 1 and cancelsQueuedAttack(commands, cmdParams) then
 			return false
 		end
-		if not recheckController(unitID, state) then
+		if not recheckController(unitID, state, false) then
 			return false
 		end
 		local requested = {}
@@ -354,6 +393,95 @@ if gadgetHandler:IsSyncedCode() then
 		return true
 	end
 
+	local function prependToActiveController(unitID, unitDefID)
+		local state = targetListStates[unitID]
+		if not state or not GG.SetUnitAttackTargetList then
+			return false
+		end
+		local commands = getControllerAttackCommands(unitID, state)
+		if not commands then
+			return false
+		end
+
+		local targetIDs = {}
+		local seenTargets = {}
+		for index = 1, #commands - 1 do
+			local queuedTargetID = commands[index].params[1]
+			if not seenTargets[queuedTargetID] then
+				seenTargets[queuedTargetID] = true
+				targetIDs[#targetIDs + 1] = queuedTargetID
+			end
+		end
+		for index = state.nextTargetIndex, #state.targets do
+			local queuedTargetID = state.targets[index].target
+			if
+				not state.targets[index].deleted
+				and not (state.removedEntries and state.removedEntries[state.targets[index]])
+				and type(queuedTargetID) == "number"
+				and not seenTargets[queuedTargetID]
+			then
+				seenTargets[queuedTargetID] = true
+				targetIDs[#targetIDs + 1] = queuedTargetID
+			end
+		end
+
+		local listID = GG.SetUnitAttackTargetList(unitID, unitDefID, targetIDs, state)
+		if not listID then
+			return false
+		end
+		state.targets = {}
+		for _, targetID in ipairs(targetIDs) do
+			state.targets[#state.targets + 1] = { target = targetID }
+		end
+		state.targets = executionSnapshot(state.targets)
+		return recheckController(unitID, state, true)
+	end
+
+	local function collectAdjacentTargetCommands(unitID, cmdParams, cmdTag)
+		local commands = spGetUnitCommands(unitID, -1) or {}
+		local commandIndex
+		for index = 1, #commands do
+			if commands[index].tag == cmdTag then
+				commandIndex = index
+				break
+			end
+		end
+		if not commandIndex then
+			return cmdParams
+		end
+
+		local combinedTargets = {}
+		local seenTargets = {}
+		local function appendTargets(targetIDs)
+			for index = 1, #targetIDs do
+				local targetID = targetIDs[index]
+				if not seenTargets[targetID] then
+					seenTargets[targetID] = true
+					combinedTargets[#combinedTargets + 1] = targetID
+				end
+			end
+		end
+		appendTargets(cmdParams)
+
+		for index = commandIndex + 1, #commands do
+			local command = commands[index]
+			local params = command and command.params
+			if
+				not command
+				or command.id ~= CMD_ATTACK_TARGETS
+				or not command.options
+				or not command.options.shift
+				or not params
+				or (#params == 1 and params[1] < 0)
+			then
+				break
+			end
+			appendTargets(params)
+			spGiveOrderToUnit(unitID, CMD.REMOVE, { command.tag }, CMD.OPT_INTERNAL)
+		end
+		return combinedTargets
+	end
+
 	-- RecoilEngine #3344 workaround: 2026.07.04 CMD.INSERT omits target death dependencies.
 	-- A throwaway object command registers the dependency so dead targets leave the queue immediately.
 	-- The dependency outlives that command and covers the inserted Attack on the same target.
@@ -394,8 +522,10 @@ if gadgetHandler:IsSyncedCode() then
 				-- Keep the reference behind a normal player Attack. INTERNAL would
 				-- let automatic targeting and Set Target override the player's order.
 				local queueLength = Spring.GetUnitCommandCount(unitID) or 0
+				issuingControllerAttack = true
 				-- Front insertion resets targetDied; the native pre-#3346 order-drop bug is not emulated for A/B parity.
 				spGiveOrderToUnit(unitID, CMD.INSERT, { 0, CMD.ATTACK, 0, targetID }, CMD.OPT_ALT)
+				issuingControllerAttack = false
 				if targetListStates[unitID] ~= state then
 					-- The Attack ended in the same call and a nested CommandFallback
 					-- already moved on or removed the controller.
@@ -439,7 +569,7 @@ if gadgetHandler:IsSyncedCode() then
 		local state = { nextTargetIndex = 1 }
 		targetListStates[unitID] = state
 		state.referenceID = GG.SetUnitAttackTargetList(unitID, unitDefID, targetIDs, state)
-		if not state.referenceID or not recheckController(unitID, state) then
+		if not state.referenceID or not recheckController(unitID, state, false) then
 			clearState(unitID)
 			return
 		end
@@ -560,7 +690,8 @@ if gadgetHandler:IsSyncedCode() then
 				---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
 				return true, true
 			end
-			state = createController(unitID, unitDefID, cmdParams)
+			local targetIDs = collectAdjacentTargetCommands(unitID, cmdParams, cmdTag)
+			state = createController(unitID, unitDefID, targetIDs)
 			if not state then
 				---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
 				return true, true
@@ -592,7 +723,7 @@ if gadgetHandler:IsSyncedCode() then
 			return true, false
 		end
 
-		if not recheckController(unitID, state) then
+		if not recheckController(unitID, state, false) then
 			stopExhaustedController(unitID, state)
 			clearState(unitID)
 			---@diagnostic disable-next-line: redundant-return-value -- Recoil consumes handled and remove.
@@ -611,6 +742,26 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions)
+		local insertedTargetID = cmdID == CMD.INSERT
+			and #cmdParams == 4
+			and cmdParams[1] == 0
+			and cmdParams[2] == CMD.ATTACK
+			and cmdParams[3] == 0
+			and cmdParams[4]
+		if
+			insertedTargetID
+			and not issuingControllerAttack
+			and not cmdOptions.internal
+			and Spring.ValidUnitID(insertedTargetID)
+			and not Spring.AreTeamsAllied(unitTeam, Spring.GetUnitTeam(insertedTargetID))
+			and getControllerAttackCommands(unitID, targetListStates[unitID])
+		then
+			-- Recoil exposes the embedded Attack to AllowCommand, but UnitCommand
+			-- retains this outer Insert. Wait until the next sim frame, when the
+			-- prepended command is visible in the queue, then fold that queue prefix
+			-- back into the controller list.
+			pendingPrepends[unitID] = unitDefID
+		end
 		if
 			targetListStates[unitID]
 			and not cmdOptions.shift
@@ -624,6 +775,10 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:GameFrame()
+		for unitID, unitDefID in pairs(pendingPrepends) do
+			prependToActiveController(unitID, unitDefID)
+			pendingPrepends[unitID] = nil
+		end
 		for unitID in pairs(pendingQueueChecks) do
 			local state = targetListStates[unitID]
 			local retained = false
@@ -728,7 +883,10 @@ if gadgetHandler:IsSyncedCode() then
 					watchPendingTarget(unitID, state)
 					local front = (spGetUnitCommands(unitID, 1) or {})[1]
 					if isControllerReference(front, state) and not Spring.GetUnitIsStunned(unitID) then
-						if not recheckController(unitID, state) or not issueNextTarget(unitID, state, front.tag) then
+						if
+							not recheckController(unitID, state, false)
+							or not issueNextTarget(unitID, state, front.tag)
+						then
 							removeExhaustedController(unitID, state, front.tag)
 						end
 					end

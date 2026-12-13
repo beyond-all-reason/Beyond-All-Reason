@@ -3,6 +3,7 @@ local function loadCommands()
 	local env = setmetatable({
 		CMD = { ATTACK = 20, INSERT = 1, STOP = 0, OPT_SHIFT = 32, OPT_CTRL = 64, OPT_META = 4, OPT_ALT = 128 },
 		GameCMD = {
+			ATTACK_TARGETS = 34927,
 			UNIT_SET_TARGETS = 34926,
 			UNIT_SET_TARGET = 34923,
 			UNIT_CANCEL_TARGET = 34924,
@@ -67,7 +68,7 @@ local function assertDelivery(orders, sources, targets, commandID, options, cmd)
 end
 
 describe("target-list packet delivery", function()
-	for _, commandName in ipairs({ "UNIT_SET_TARGETS" }) do
+	for _, commandName in ipairs({ "ATTACK_TARGETS", "UNIT_SET_TARGETS" }) do
 		for _, operation in ipairs({ "replace", "append", "prepend" }) do
 			it(
 				"preserves " .. commandName .. " order during " .. operation .. " across source and target batches",
@@ -105,6 +106,7 @@ describe("target-list packet delivery", function()
 		local env, send = loadCommands()
 		local orders, emit = collector()
 		assert.is_false(send(env.GameCMD.UNIT_SET_TARGETS, { 1 }, {}, {}, emit))
+		assert.is_false(send(env.GameCMD.ATTACK_TARGETS, { 1 }, {}, {}, emit))
 		assert.are.equal(0, #orders)
 	end)
 end)
