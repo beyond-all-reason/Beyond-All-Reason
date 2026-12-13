@@ -7,8 +7,9 @@ function widget:GetInfo()
 		author = "uBdead",
 		date = "Oct 2025",
 		license = "GPL-v2",
-		layer = -1, -- expose API at init arbitrarily early, hopefully before want to use the API
+		layer = -1, -- arbitrarily early, hopefully before want to use the API
 		enabled = true,
+		hidden = true,
 	}
 end
 
@@ -19,14 +20,13 @@ function widget:Update()
 end
 
 function widget:Initialize()
-	local Analytics = {}
-
-	Analytics.SendEvent = analyticsEvents.sendEvent
-
-	-- Initialize the analytics API
-	if not WG.Analytics then
-		WG.Analytics = Analytics
+	if WG.Analytics ~= nil or analyticsEvents == nil then
+		return
 	end
+
+	WG.Analytics = {
+		SendEvent = analyticsEvents.sendEvent,
+	}
 end
 
 function widget:Shutdown()

@@ -17,6 +17,14 @@ if gadgetHandler:IsSyncedCode() then
 end
 
 local analyticsEvents = require("common/analyticsEvents")
+local spGetSpectatingState = Spring.GetSpectatingState
+
+local function sendEvent(eventType, eventData)
+	if spGetSpectatingState() then
+		return
+	end
+	analyticsEvents.sendEvent(eventType, eventData)
+end
 
 function gadget:Update()
 	analyticsEvents.stepPendingEvents()
@@ -24,7 +32,7 @@ end
 
 function gadget:Initialize()
 	GG.Analytics = {
-		SendEvent = analyticsEvents.sendEvent,
+		SendEvent = sendEvent,
 	}
 end
 
