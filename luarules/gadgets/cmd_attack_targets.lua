@@ -242,6 +242,45 @@ if gadgetHandler:IsSyncedCode() then
 		return true
 	end
 
+	-- Restore the suffix before a repeated order so Recoil can cancel the
+	-- matching Attack, including an active Attack with immediate side effects.
+	-- Keep the reference until the suffix is queued, so the unit never goes idle.
+	local function restoreNativeQueue(unitID, state, reference)
+		clearState(unitID)
+		for index = state.nextTargetIndex, #state.targets do
+			local entry = state.targets[index]
+			if
+				not entry.deleted
+				and not (state.removedEntries and state.removedEntries[entry])
+				and Spring.ValidUnitID(entry.target)
+			then
+				spGiveOrderToUnit(unitID, CMD.ATTACK, { entry.target }, CMD.OPT_SHIFT)
+			end
+		end
+		spGiveOrderToUnit(unitID, CMD.REMOVE, { reference.tag }, CMD.OPT_INTERNAL)
+	end
+
+	-- A shifted Attack toggles a matching queued object Attack or Fight, even
+	-- if STOP just generated it automatically. A single list command cannot
+	-- take part in that cancellation. Let the engine apply the original orders.
+	local function cancelsQueuedAttack(commands, targetIDs)
+		local queuedTargets
+		for _, command in ipairs(commands) do
+			if (command.id == CMD.ATTACK or command.id == CMD.FIGHT) and #command.params == 1 then
+				queuedTargets = queuedTargets or {}
+				queuedTargets[command.params[1]] = true
+			end
+		end
+		if queuedTargets then
+			for _, id in ipairs(targetIDs) do
+				if queuedTargets[id] then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
 	-- A nanoframe may stop being neutral before the list reaches the front.
 	-- Give the native filters the original orders while their restrictions apply.
 	local function needsNativeAdmission(targetIDs, shifted)
@@ -256,6 +295,63 @@ if gadgetHandler:IsSyncedCode() then
 			return (GG.Crashing and GG.Crashing[targetID]) or Spring.GetUnitIsDead(targetID)
 		end
 		return false
+	end
+
+	local function appendToActiveController(unitID, unitDefID, cmdParams)
+		local state = targetListStates[unitID]
+		if not state or not GG.AppendUnitAttackTargetList then
+			return false
+		end
+
+		local commands = spGetUnitCommands(unitID, -1) or {}
+		if not isControllerReference(commands[#commands], state) then
+			return false
+		end
+		if state.nextTargetIndex == 1 and cancelsQueuedAttack(commands, cmdParams) then
+			return false
+		end
+		if not recheckController(unitID, state) then
+			return false
+		end
+		local requested = {}
+		for _, targetID in ipairs(cmdParams) do
+			requested[targetID] = true
+		end
+		for _, entry in ipairs(state.targets) do
+			if
+				not entry.deleted
+				and not (state.removedEntries and state.removedEntries[entry])
+				and requested[entry.target]
+			then
+				restoreNativeQueue(unitID, state, commands[#commands])
+				return false
+			end
+		end
+		if needsNativeAdmission(cmdParams, true) then
+			return false
+		end
+		local listID = GG.AppendUnitAttackTargetList(unitID, unitDefID, cmdParams, state)
+		if not listID then
+			return false
+		end
+		local updated = GG.GetUnitAttackTargetList(unitID)
+		local executionTargets, seen = {}, {}
+		for _, entry in ipairs(state.targets) do
+			executionTargets[#executionTargets + 1] = entry
+			if not entry.deleted and not (state.removedEntries and state.removedEntries[entry]) then
+				seen[entry.target] = true
+			end
+		end
+		for _, entry in ipairs(executionSnapshot(updated or {})) do
+			if requested[entry.target] and not seen[entry.target] then
+				executionTargets[#executionTargets + 1] = entry
+				seen[entry.target] = true
+			end
+		end
+		state.targets = executionTargets
+		watchTail(unitID, state)
+		watchPendingTarget(unitID, state)
+		return true
 	end
 
 	-- RecoilEngine #3344 workaround: 2026.07.04 CMD.INSERT omits target death dependencies.
@@ -350,7 +446,44 @@ if gadgetHandler:IsSyncedCode() then
 		return state
 	end
 
+	-- A shifted list behind another command may lose targets or be toggled
+	-- before CommandFallback runs. Track it immediately, leaving the current
+	-- order in front. A later list separated by another order keeps its own
+	-- command until the first controller releases its assignment.
+	local function queueController(unitID, unitDefID, targetIDs)
+		if not GG.SetUnitAttackTargetList then
+			return false
+		end
+		local state = createController(unitID, unitDefID, targetIDs)
+		if not state then
+			return false
+		end
+		spGiveOrderToUnit(unitID, CMD_ATTACK_TARGETS, { -state.referenceID }, CMD.OPT_INTERNAL + CMD.OPT_SHIFT)
+		local commands = spGetUnitCommands(unitID, -1) or {}
+		local reference = commands[#commands]
+		if not isControllerReference(reference, state) then
+			clearState(unitID)
+			return false
+		end
+		state.cmdTag = reference.tag
+		return true
+	end
+
 	function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions)
+		if cmdID == CMD.ATTACK then
+			local targetID = #cmdParams == 1 and cmdParams[1]
+			if
+				cmdOptions.shift
+				and not cmdOptions.internal
+				and targetID
+				and Spring.ValidUnitID(targetID)
+				and not Spring.AreTeamsAllied(unitTeam, Spring.GetUnitTeam(targetID))
+				and appendToActiveController(unitID, unitDefID, cmdParams)
+			then
+				return false
+			end
+			return true
+		end
 		if cmdID ~= CMD_ATTACK_TARGETS then
 			return true
 		end
@@ -373,6 +506,30 @@ if gadgetHandler:IsSyncedCode() then
 		then
 			giveNativeAttacks(unitID, cmdParams, cmdOptions)
 			return false
+		end
+		if cmdOptions.shift and not cmdOptions.internal and not isReference and canAttack[unitDefID] then
+			if appendToActiveController(unitID, unitDefID, cmdParams) then
+				return false
+			end
+			-- A duplicate may have restored the native suffix during append.
+			local commands = spGetUnitCommands(unitID, -1) or {}
+			if cancelsQueuedAttack(commands, cmdParams) then
+				giveNativeAttacks(unitID, cmdParams, cmdOptions)
+				return false
+			end
+			if commands[1] then
+				local state = targetListStates[unitID]
+				if not state and queueController(unitID, unitDefID, cmdParams) then
+					return false
+				end
+				-- A standalone list command would take ownership from the next
+				-- reference on activation. Keep an unmerged object order native.
+				local last = commands[#commands]
+				if #cmdParams == 1 and (not state or (last.id == CMD.ATTACK and #last.params == 1)) then
+					giveNativeAttacks(unitID, cmdParams, cmdOptions)
+					return false
+				end
+			end
 		end
 		return canAttack[unitDefID] and cmdParams[1] ~= nil and (not isReference or cmdOptions.internal)
 	end
@@ -602,6 +759,7 @@ if gadgetHandler:IsSyncedCode() then
 			Spring.RegisterCommand(CMD_ATTACK_TARGETS, { movement = true, attack = true })
 		end
 		gadgetHandler:RegisterUnitCommand(CMD.ANY)
+		gadgetHandler:RegisterAllowCommand(CMD.ATTACK)
 		gadgetHandler:RegisterAllowCommand(CMD_ATTACK_TARGETS)
 	end
 	function gadget:Shutdown()

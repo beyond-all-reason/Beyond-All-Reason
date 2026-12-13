@@ -116,6 +116,18 @@ local function loadController(deletionCallin, hasTargetChanged)
 		end
 		return listID
 	end
+	env.GG.AppendUnitAttackTargetList = function(_, _, ids)
+		local updated = {}
+		for _, entry in ipairs(targets) do
+			updated[#updated + 1] = entry
+		end
+		for _, id in ipairs(ids) do
+			updated[#updated + 1] = { target = id }
+		end
+		targets = updated
+		listID = listID + 1
+		return listID
+	end
 	env.GG.GetUnitAttackTargetList = function()
 		return targets
 	end
@@ -237,6 +249,126 @@ describe("pending Attack controller targets", function()
 		g.delete(30)
 		assert.are.equal(40, g.queue[1].params[1])
 	end)
+	it("keeps pruned pending targets when appending another Attack", function()
+		local g = loadController()
+		g.prune(30)
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 20, { 50 }, { shift = true, coded = 32 }))
+		g.eraseActive()
+		local front = g.queue[1]
+		g.env.gadget:CommandFallback(1, 1, 0, front.id, front.params, 0, front.tag)
+		assert.are.equal(20, g.queue[1].params[1])
+		assert.are.equal(30, g.env.GG.GetPendingAttackTarget(1, -1))
+		g.eraseActive()
+		g.delete(30)
+		assert.are.equal(40, g.queue[1].params[1])
+		assert.are.equal(50, g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
+	it("restores pending orders before a native Shift-Attack toggles a controller target", function()
+		local g = loadController()
+		local active = g.queue[1]
+		g.env.GG.Crashing = { [30] = 100 }
+		g.prune(30)
+		assert.is_true(g.env.gadget:AllowCommand(1, 1, 0, 20, { 30 }, { shift = true, coded = 32 }))
+		assert.are.equal(active, g.queue[1])
+		assert.are.equal(4, #g.queue)
+		for index, target in ipairs({ 20, 30, 40 }) do
+			local order = assert(g.queue[index + 1])
+			assert.are.same({ 20, { target }, 32 }, { order.id, order.params, order.options })
+		end
+		assert.is_nil(g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
+	it("drops deleted targets behind a Move before the controller reaches the front", function()
+		local g = loadController()
+		g.env.gadget:UnitGiven(1)
+		local move = { id = 10, params = { 100, 0, 100 }, tag = 42 }
+		g.queue[1], g.queue[2] = move, nil
+		local shift = { shift = true, coded = 32 }
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 34927, { 50 }, shift))
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 34927, { 60 }, shift))
+		assert.are.equal(2, #g.queue)
+		local ref = assert(g.env.Spring.GetUnitCommands(1, -1)[2]).params[1]
+		assert.are.equal(50, g.env.GG.GetPendingAttackTarget(1, ref))
+		g.delete(60)
+		g.reuse(60)
+		g.delete(50)
+		assert.are.same({ move }, g.queue)
+		assert.are.equal(0, #g.stops)
+	end)
+	it("restores a queued list before a native Shift-Attack can toggle a pending target", function()
+		local g = loadController()
+		g.env.gadget:UnitGiven(1)
+		local attack = g.queue[1]
+		g.queue[2] = nil
+		local shift = { shift = true, coded = 32 }
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 34927, { 50, 60 }, shift))
+		assert.is_true(g.env.gadget:AllowCommand(1, 1, 0, 20, { 50 }, shift))
+		assert.are.equal(attack, g.queue[1])
+		assert.are.equal(3, #g.queue)
+		for index, target in ipairs({ 50, 60 }) do
+			local command = assert(g.queue[index + 1])
+			assert.are.same({ 20, target }, { command.id, command.params[1] })
+		end
+	end)
+	it("keeps a crashing target ahead of the next shifted list without replacing its reference", function()
+		local g = loadController()
+		g.env.gadget:UnitGiven(1)
+		g.queue[2] = nil
+		g.env.GG.Crashing = { [50] = 100 }
+		local shift = { shift = true, coded = 32 }
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 34927, { 50 }, shift))
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 34927, { 60 }, shift))
+		local commands = g.env.Spring.GetUnitCommands(1, -1)
+		local queued, reference = assert(commands[2]), assert(commands[3])
+		assert.are.same({ 20, { 50 }, 32 }, { queued.id, queued.params, queued.options })
+		assert.are.equal(60, g.env.GG.GetPendingAttackTarget(1, reference.params[1]))
+	end)
+	it("keeps a rejected single target native before the next queued reference", function()
+		local g = loadController()
+		g.env.gadget:UnitGiven(1)
+		g.queue[2] = nil
+		local assign = g.env.GG.SetUnitAttackTargetList
+		g.env.GG.SetUnitAttackTargetList = function() end
+		local shift = { shift = true, coded = 32 }
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 34927, { 50 }, shift))
+		g.env.GG.SetUnitAttackTargetList = assign
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 34927, { 60 }, shift))
+		local commands = g.env.Spring.GetUnitCommands(1, -1)
+		assert.are.same({ 20, 50 }, { commands[2].id, commands[2].params[1] })
+		assert.are.equal(60, g.env.GG.GetPendingAttackTarget(1, commands[3].params[1]))
+	end)
+	it("keeps following object orders native when a native attack separates them from the controller", function()
+		local g = loadController()
+		g.env.Spring.GiveOrderToUnit(1, 20, { 50 }, 32)
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 34927, { 60 }, { shift = true, coded = 32 }))
+		assert.are.same({ 20, 60 }, { g.queue[4].id, g.queue[4].params[1] })
+		assert.are.equal(20, g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
+	it("allows the engine to cancel the native prefix of a queued controller", function()
+		for _, commandID in ipairs({ 20, 16 }) do
+			local g = loadController()
+			g.env.gadget:UnitGiven(1)
+			g.queue[1] = { id = commandID, params = { 30 }, tag = 7 }
+			g.queue[2] = nil
+			local shift = { shift = true, coded = 32 }
+			assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 34927, { 10, 20 }, shift))
+			assert.is_true(g.env.gadget:AllowCommand(1, 1, 0, 20, { 30 }, shift))
+			assert.are.equal(10, g.env.GG.GetPendingAttackTarget(1, -1))
+		end
+	end)
+	it("preserves native cancellation when a shifted list repeats a queued attack or fight target", function()
+		for _, commandID in ipairs({ 20, 16 }) do
+			local g = loadController()
+			local gadget = g.env.gadget
+			g.queue[1] = { id = commandID, params = { 30 }, options = { internal = true }, tag = 7 }
+			g.queue[2] = nil
+			assert.is_false(gadget:AllowCommand(2, 1, 0, 34927, { 10, 20, 30 }, { shift = true, coded = 32 }))
+			assert.are.equal(4, #g.queue)
+			for index, target in ipairs({ 10, 20, 30 }) do
+				local order = assert(g.queue[index + 1])
+				assert.are.same({ 20, { target }, 32 }, { order.id, order.params, order.options })
+			end
+		end
+	end)
 	it("applies native target restrictions before a list can replace a unit's queue", function()
 		for _, rule in ipairs({ "AttackListMatchesTargetCategory", "AttackListMatchesBomberTargets" }) do
 			local g = loadController()
@@ -275,6 +407,16 @@ describe("pending Attack controller targets", function()
 		local front = g.queue[1]
 		g.env.gadget:CommandFallback(1, 1, 0, front.id, front.params, 0, front.tag)
 		assert.are.equal(20, g.queue[1].params[1])
+		assert.are.equal(40, g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
+	it("does not revive a recycled ID through an unrelated append", function()
+		local g = loadController()
+		g.delete(30)
+		g.reuse(30)
+		assert.is_false(g.env.gadget:AllowCommand(1, 1, 0, 20, { 50 }, { shift = true, coded = 32 }))
+		g.eraseActive()
+		local front = g.queue[1]
+		g.env.gadget:CommandFallback(1, 1, 0, front.id, front.params, 0, front.tag)
 		assert.are.equal(40, g.env.GG.GetPendingAttackTarget(1, -1))
 	end)
 	it("does not interrupt a still-active native Attack", function()
@@ -375,6 +517,17 @@ describe("controller completion and neutralized targets", function()
 		assert.are.equal(30, g.env.GG.GetPendingAttackTarget(1, -1))
 		assert.same({}, g.stops)
 	end)
+	it("can explicitly append a target removed by neutralization", function()
+		local g = loadController()
+		notifyNeutralized(g, 1, 20)
+		g.env.gadget:AllowCommand(1, 1, 0, 20, { 20 }, { shift = true, coded = 32 })
+		g.delete(30)
+		g.delete(40)
+		assert.are.equal(20, g.env.GG.GetPendingAttackTarget(1, -1))
+	end)
+end)
+
+describe("neutralized controller reference cleanup", function()
 	it("returns the exhausted reference tag without finishing or stopping it in Lua", function()
 		local g = loadController()
 		g.eraseActive()
