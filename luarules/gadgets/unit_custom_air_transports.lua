@@ -1099,6 +1099,7 @@ local function ExecuteLoadUnits(
 	transporterPosZ
 )
 	local transporterAllyTeam = spGetUnitAllyTeam(transporterID)
+	local canLoad = spGetUnitRulesParam(transporterID, "canLoad") == 1
 	---@cast transporterAllyTeam -?
 	for i = #transporterClaims[transporterID], 1, -1 do
 		local passengerID = transporterClaims[transporterID][i]
@@ -1143,6 +1144,7 @@ local function ExecuteLoadUnits(
 		if removalFlag then
 			releasePassenger(passengerID, transporterAllyTeam)
 		elseif
+			canLoad and
 			CanBeTransportedNow(
 				passengerID,
 				passengerTeamID,
@@ -1238,6 +1240,8 @@ end
 local function ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, transporterTeamID)
 	local idsToRemove = {} ---@type table<UnitID, true>
 	local transporterAllyTeam = spGetUnitAllyTeam(transporterID)
+	local canLoad = spGetUnitRulesParam(transporterID, "canLoad") == 1
+
 	---@cast transporterAllyTeam -?
 
 	-- 1: Get current queue, remove invalid units, claim valid ones
@@ -1322,6 +1326,7 @@ local function ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, trans
 		if removalFlag then
 			idsToRemove[passengerID] = true
 		elseif
+			canLoad and
 			CanBeTransportedNow(
 				passengerID,
 				passengerTeamID,
@@ -1361,12 +1366,11 @@ local function ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, trans
 	for passengerID in pairs(idsToRemove) do
 		releasePassenger(passengerID, transporterAllyTeam)
 		-- a load command is only done once no unload animation is running either (canLoad is back up)
-		local unloadingOver = spGetUnitRulesParam(transporterID, "canLoad") == 1
 		if (queue[2] and queue[2].id ~= CMD_LOAD_UNIT) or not queue[2] then
-			if unloadingOver then
+			if canLoad then
 				spUnitFinishCommand(transporterID)
 			end
-		elseif unloadingOver then
+		elseif canLoad then
 			for i = 1, #queue do
 				local queued = queue[i]
 				---@cast queued.params -?
