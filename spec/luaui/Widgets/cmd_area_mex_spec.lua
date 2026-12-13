@@ -5,7 +5,11 @@ describe("Area Mex placement", function()
 	local env
 	---@type table<string, any>
 	local area
-	local builderZ, queue, orders, optionsBySpot
+	local builderZ, queue
+	---@type table[]
+	local orders
+	---@type table<table, { x: number, y: number, z: number }[]>
+	local optionsBySpot
 	local spots = {
 		{ x = 100, y = 0, z = 100, worth = 1 },
 		{ x = 150, y = 0, z = 100, worth = 1 },
