@@ -246,20 +246,17 @@ function TransportAPI.GetClaimedUnits(transporterID)
 end
 
 ---@param transporterID UnitID
----@param withoutClaims boolean? leave out the claimed units: an unload that replaces the queue frees them
 ---@return UnitID[] passengerIDs carried units plus the units queued to load, and the claimed ones
-function TransportAPI.GetExpectedCargo(transporterID, withoutClaims)
+function TransportAPI.GetExpectedCargo(transporterID)
 	local cargo = queuedLoads(transporterID)
-	if not withoutClaims then
-		local listed = {} ---@type table<UnitID, true>
-		for i = 1, #cargo do
-			listed[cargo[i]] = true
-		end
-		local claimed = TransportAPI.GetClaimedUnits(transporterID)
-		for i = 1, #claimed do
-			if not listed[claimed[i]] then
-				cargo[#cargo + 1] = claimed[i]
-			end
+	local listed = {} ---@type table<UnitID, true>
+	for i = 1, #cargo do
+		listed[cargo[i]] = true
+	end
+	local claimed = TransportAPI.GetClaimedUnits(transporterID)
+	for i = 1, #claimed do
+		if not listed[claimed[i]] then
+			cargo[#cargo + 1] = claimed[i]
 		end
 	end
 	local carried = spGetUnitIsTransporting(transporterID) or {}
@@ -291,9 +288,8 @@ end
 ---@param transporterID UnitID
 ---@param passengerID UnitID|nil
 ---@param queued boolean|nil the unload goes behind the current queue: count queued loads as cargo (ignored with a passengerID)
----@param withoutClaims boolean? with queued, leave out the claimed units
 ---@return number|nil padTypeDefID the whole cargo's pad, or with a passengerID one sized for that passenger's seats
-function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, withoutClaims)
+function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued)
 	local transporterSeats = spGetUnitRulesParam(transporterID, "transporterSeats") -- set by CargoHandler
 	if not transporterSeats then
 		spEcho(
@@ -304,7 +300,7 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, witho
 		return nil
 	end
 	local passengers = passengerID and { passengerID }
-		or (queued and TransportAPI.GetExpectedCargo(transporterID, withoutClaims))
+		or (queued and TransportAPI.GetExpectedCargo(transporterID))
 		or spGetUnitIsTransporting(transporterID)
 	-- nothing aboard: the amphibious pad, so an empty transport shows where it could set down any cargo
 	local noCargo = not passengers or #passengers == 0
