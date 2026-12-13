@@ -298,7 +298,7 @@ local function ApplyUnloadChange(unitID, tag, x, y, z)
 	end
 	local cmdID = cmd.id
 	if not x then
-		spGiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
+		spGiveOrderToUnit(unitID, CMD.REMOVE, tag)
 		return true
 	end
 	local _, options = spGetUnitCurrentCommand(unitID, index)
@@ -325,7 +325,7 @@ local function ApplyUnloadChange(unitID, tag, x, y, z)
 		and replaced.tag ~= previousNextTag
 		and replaced.id == cmdID
 	then
-		spGiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
+		spGiveOrderToUnit(unitID, CMD.REMOVE, tag)
 		return true
 	end
 	return false
@@ -339,7 +339,7 @@ local function FinishUnloadCommand(transporterID, tag)
 	if currentTag == tag then
 		spUnitFinishCommand(transporterID)
 	else
-		spGiveOrderToUnit(transporterID, CMD.REMOVE, { tag }, 0)
+		spGiveOrderToUnit(transporterID, CMD.REMOVE, tag)
 	end
 end
 
@@ -1405,7 +1405,7 @@ local function ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, trans
 				local queued = queue[i]
 				---@cast queued.params -?
 				if queued.id == CMD_LOAD_UNIT and queued.params[1] == passengerID then
-					spGiveOrderToUnit(transporterID, CMD.REMOVE, { queued.tag }, 0)
+					spGiveOrderToUnit(transporterID, CMD.REMOVE, queued.tag)
 					break
 				end
 			end
