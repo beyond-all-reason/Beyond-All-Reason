@@ -110,3 +110,46 @@ describe("target-list packet delivery", function()
 		assert.are.equal(0, #orders)
 	end)
 end)
+
+describe("wall-filter target-list delivery", function()
+	for _, operation in ipairs({ "replace", "append", "prepend" }) do
+		it("splits the 1200-attacker wall-filter order during " .. operation, function()
+			local env = loadCommands()
+			local sources, targets = sequence(1200), sequence(1600, 10000)
+			local area = sequence(1600, 10000)
+			area[#area + 1] = 20000
+			local orders, emit = collector()
+			env.Script = {
+				GetCallInList = function()
+					return { RenderUnitDestroyed = { unsynced = false }, UnitAttackTargetChanged = {} }
+				end,
+			}
+			env.widget = {}
+			env.require = function(name)
+				assert.equal("modules/split_targets", name)
+				return {}
+			end
+			env.UnitDefs = { { customParams = {} }, { customParams = { objectify = true } } }
+			env.Spring = {
+				GetUnitDefID = function(id)
+					return id == 20000 and 2 or 1
+				end,
+				GetUnitNeutral = function(id)
+					return id == 20000
+				end,
+				GetSelectedUnits = function()
+					return sources
+				end,
+				GetUnitsInCylinder = function()
+					return area
+				end,
+				GiveOrderToUnitArray = emit,
+			}
+			env.VFS.Include("luaui/Widgets/cmd_exclude_walls_area_attacks.lua")
+			local options = { shift = operation == "append", meta = operation == "prepend", coded = 0 }
+			assert.is_true(env.widget:CommandNotify(env.CMD.ATTACK, { 0, 0, 0, 1000 }, options))
+			assert.is_true(#orders > 1)
+			assertDelivery(orders, sources, targets, env.GameCMD.ATTACK_TARGETS, options, env.CMD)
+		end)
+	end
+end)

@@ -192,7 +192,7 @@ describe("Attack modifiers through area widgets", function()
 						assert.are.equal(env.CMD.OPT_ALT, order.opts)
 					end
 					local cmdID = inserted and order.params[2] or order.id
-					assert.is_true(cmdID == env.CMD.ATTACK or cmdID == env.GameCMD.ATTACK_TARGETS)
+					assert.are.equal(env.GameCMD.ATTACK_TARGETS, cmdID)
 					for _, unit in ipairs(order.units) do
 						if not inserted and not has(opts, env.CMD.OPT_SHIFT) then
 							queues[unit] = {}

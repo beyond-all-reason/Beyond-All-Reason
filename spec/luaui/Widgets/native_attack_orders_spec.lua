@@ -116,6 +116,11 @@ describe("native Attack packet batching", function()
 	end)
 	it("uses the batched native sender for wall-filtered area Attacks", function()
 		local _, env = loadSender()
+		env.Script = {
+			GetCallInList = function()
+				return {}
+			end,
+		}
 		env.GameCMD = { UNIT_CANCEL_TARGET = 34924, UNIT_SET_TARGET = 34923 }
 		env.UnitDefs = { { customParams = {} }, { customParams = { objectify = true } } }
 		env.widget = {}

@@ -32,7 +32,18 @@ local COMMAND_LIMIT = 2000
 
 local splitRivers = require("modules/split_targets").Rivers
 
-local sendAttackOrders = VFS.Include("common/luaUtilities/native_attack_orders.lua")
+local compactAttack = VFS.Include("common/luaUtilities/attack_list_supported.lua")
+local sendNativeAttackOrders = VFS.Include("common/luaUtilities/native_attack_orders.lua")
+local sendTargetList = VFS.Include("common/luaUtilities/target_list_orders.lua")
+local spGiveOrderToUnitArray = Spring.GiveOrderToUnitArray
+
+local function sendAttackOrders(units, targets, options)
+	if compactAttack then
+		return sendTargetList(GameCMD.ATTACK_TARGETS, units, targets, options, spGiveOrderToUnitArray)
+	end
+	return sendNativeAttackOrders(units, targets, options, spGiveOrderArrayToUnitArray)
+end
+
 for id, unitDef in pairs(UnitDefs) do
 	if unitDef.customParams.objectify then
 		excludedUnitsDefID[id] = true
@@ -103,16 +114,16 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 	end
 	if #targetIDs > 0 and somethingWasExcluded then
 		-- The command limiter excludes walls already and splits what batching cannot reduce.
-		if #selected * #targetIDs > COMMAND_LIMIT then
+		if not compactAttack and #selected * #targetIDs > COMMAND_LIMIT then
 			return false
 		end
 		if cmdOpts.shift and cmdOpts.meta then
 			local assignments = splitRivers(selected, targetIDs, spGetUnitPosition, sortClosestToUnits, #selected)
 			for _, unitID in ipairs(selected) do
-				sendAttackOrders({ unitID }, assignments[unitID], cmdOpts, spGiveOrderArrayToUnitArray)
+				sendAttackOrders({ unitID }, assignments[unitID], cmdOpts)
 			end
 		else
-			sendAttackOrders(selected, targetIDs, cmdOpts, spGiveOrderArrayToUnitArray)
+			sendAttackOrders(selected, targetIDs, cmdOpts)
 		end
 		return true
 	end
