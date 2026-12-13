@@ -292,7 +292,7 @@ local definitions = {
 				pos = [[0, 75, 0]],
 				rotParams = [[0, 0, -180 r360]],
 				texture = [[barshockwave]],
-				animParams = [[8,12,120]],
+				animParams = [[12,8,120]],
 			},
 		},
 		airflash_anim = {
@@ -875,7 +875,7 @@ local definitions = {
 				sizegrowth = 1.01,
 				sizemod = 1,
 				texture = [[BARFlame02]],
-				animParams = [[16,6,170 r80]],
+				animParams = [[8,12,170 r80]],
 				useairlos = true,
 				alwaysvisible = true,
 				--castShadow         = true,
