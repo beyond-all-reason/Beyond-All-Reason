@@ -217,7 +217,7 @@ end
 
 local isImmobileDef = {}
 for defID, ud in pairs(UnitDefs) do
-	isImmobileDef[defID] = ud.speed == 0 or nil
+	isImmobileDef[defID] = ud.isImmobile
 end
 
 local function buildingUnloadDefID(passengerID)
@@ -2435,7 +2435,7 @@ function gadget:AllowCommand(
 		end
 		if not isCustomUnload then
 			-- every tractor beam unload should come as TRANSPORT_UNLOAD_UNIT / TRANSPORT_UNLOAD_ALL: report this
-			spEcho(
+			--[[spEcho(
 				("[TRACTOR UNLOAD BUG] engine %s given to tractor transport %d (player %s, fromLua %s, fromSynced %s, fromInsert %s, params %s): a widget or gadget still uses the engine unload command, please report"):format(
 					cmdID == CMD.UNLOAD_UNIT and "UNLOAD_UNIT" or "UNLOAD_UNITS",
 					unitID,
@@ -2446,6 +2446,7 @@ function gadget:AllowCommand(
 					table.concat(cmdParams, ",")
 				)
 			)
+			--]]
 		end
 		local x, y, z = cmdParams[1], cmdParams[2], cmdParams[3]
 		if not x or not y or not z then
