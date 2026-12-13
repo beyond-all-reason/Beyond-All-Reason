@@ -75,7 +75,7 @@ local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 -- function TransportAPI.GetUnloadPadType(...)            -- Return unload pad defID for a given transporter and optional passenger
 -- function TransportAPI.CanPassengerFitInTransporter(...)-- Return true if the passenger can fit in the transporter
 -- function TransportAPI.IsTransportFull(...)             -- Return true if the transporter has no remaining seat capacity
--- function TransportAPI.GetPendingSeats(...)             -- Return seats claimed or queued to load, not yet aboard
+-- function TransportAPI.GetPendingSeats(...)             -- Return the change in occupied seats after queued orders
 -- function TransportAPI.GetPassengerWeight(...)          -- Return passenger weight (seat cost × oversize multiplier)
 -- function TransportAPI.IsPassengerCommander(...)        -- Return true if the passenger is a commander unit
 -- function TransportAPI.EnablePassenger(...)             -- Restore build range and weapons after transport
@@ -237,19 +237,51 @@ function TransportAPI.GetExpectedCargo(transporterID)
 end
 
 ---@param transporterID UnitID
----@return number seats the transporter has claimed or still has queued to load, on top of transporterUsedSeats
+---@return number change relative to transporterUsedSeats, negative when a queued drop frees seats
 function TransportAPI.GetPendingSeats(transporterID)
+	-- Only the last order for each passenger after the last full drop affects the next pickup.
+	local queue = spGetUnitCommands(transporterID, -1) or {}
+	local lastLoad = {} ---@type table<UnitID, boolean> true for a pickup, false for a named drop
+	local emptied = false
+	for i = #queue, 1, -1 do
+		local cmd = queue[i]
+		local params = cmd.params
+		if cmd.id == CMD.UNLOAD_UNITS or (cmd.id == CMD.UNLOAD_UNIT and params and not params[4]) then
+			emptied = true
+			break
+		end
+		local load = cmd.id == CMD_LOAD_UNIT
+		if (load or cmd.id == CMD.UNLOAD_UNIT) and params then
+			local passengerID = params[load and 1 or 4] ---@as UnitID
+			if passengerID and lastLoad[passengerID] == nil and spValidUnitID(passengerID) then
+				lastLoad[passengerID] = load
+			end
+		end
+	end
+
 	local pending = spGetUnitRulesParam(transporterID, "transporterClaimedSeats") or 0
 	---@cast pending number
-	local queued = queuedLoads(transporterID)
-	for i = 1, #queued do
-		local passengerID = queued[i]
-		if
-			spGetUnitRulesParam(passengerID, "transportClaimedBy") ~= transporterID
-			and spGetUnitRulesParam(passengerID, "inLoadAnim") ~= transporterID
-			and spGetUnitTransporter(passengerID) ~= transporterID
-		then
+	if emptied then
+		pending = -(spGetUnitRulesParam(transporterID, "transporterUsedSeats") or 0)
+	elseif spGetUnitRulesParam(transporterID, "canLoad") == 0 then
+		-- Passengers detach at the start of the unload animation but occupy seats until it ends.
+		pending = pending - (spGetUnitRulesParam(transporterID, "transporterUsedSeats") or 0)
+		local carried = spGetUnitIsTransporting(transporterID) or {}
+		for _, passengerID in ipairs(carried) do
 			pending = pending + TransportAPI.GetPassengerSize(passengerID)
+		end
+	end
+
+	for passengerID, load in pairs(lastLoad) do
+		local counted = not emptied
+			and (
+				spGetUnitRulesParam(passengerID, "transportClaimedBy") == transporterID
+				or spGetUnitRulesParam(passengerID, "inLoadAnim") == transporterID
+				or spGetUnitTransporter(passengerID) == transporterID
+			)
+		if counted ~= load then
+			local size = TransportAPI.GetPassengerSize(passengerID)
+			pending = pending + (load and size or -size)
 		end
 	end
 	return pending
