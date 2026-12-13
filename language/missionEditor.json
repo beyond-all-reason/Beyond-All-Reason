@@ -671,6 +671,16 @@
 					}
 				}
 			},
+			"DisableAllyBaseReclaim": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"DisableBuildOption": {
 				"name": "",
 				"description": "",
@@ -770,6 +780,16 @@
 						"description": ""
 					},
 					"positions": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
+			"EnableAllyBaseReclaim": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"teamName": {
 						"name": "",
 						"description": ""
 					}

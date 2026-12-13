@@ -65,6 +65,11 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message)
 	end
 
+	local function setAllyBaseReclaimEnabled(isEnabled, teamID)
+		local message = newMessage():cmdValue(topics.SET_ALLY_BASE_RECLAIM, isEnabled and 1 or 0):toString()
+		SendToUnsynced(SYNC_ACTION, teamID, message)
+	end
+
 	local function defineSquad(squadID, unitCounts, x, z, gatherRange, attackRange, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_REQUEST_ID, squadID)
@@ -239,6 +244,7 @@ if gadgetHandler:IsSyncedCode() then
 		SetMexCap = setMexCap,
 		SetMilitaryQuota = setMilitaryQuota,
 		SetUnitDefRetreat = setUnitDefRetreat,
+		SetAllyBaseReclaimEnabled = setAllyBaseReclaimEnabled,
 		DefineSquad = defineSquad,
 		AssembleSquad = assembleSquad,
 		SetSquadTask = setSquadTask,

@@ -211,6 +211,16 @@ describe("api_campaign_ai", function()
 			assert.same({ { teamID = TEAM_ID, message = "1|11:279=0.5" } }, world.sent)
 		end)
 
+		it("has the AI leave its allies' bases alone when it reclaims", function()
+			campaignAI.SetAllyBaseReclaimEnabled(false, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|18:0" } }, world.sent)
+		end)
+
+		it("lets the AI reclaim in its allies' bases again", function()
+			campaignAI.SetAllyBaseReclaimEnabled(true, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|18:1" } }, world.sent)
+		end)
+
 		it("stops the AI's production at factories", function()
 			campaignAI.SetProductionEnabled({ 101, 102 }, false, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|12:0=101,102" } }, world.sent)
