@@ -51,3 +51,17 @@ Every night at 02:00 UTC they also run once for each holiday event, on a date in
 
 Every night at 03:00 UTC, `test_missions_nightly.yml` smoke-tests each mission in `singleplayer/mission-api-tests`.
 It builds the campaign AI itself, and pins and caches the image, and logs against the error baseline on master.
+
+## Attack and Set Target regression tests
+
+Use `runtestsheadless target_lists` in the startscript for a focused run.
+Check `testlog/results.json` for failures and skips.
+
+- Both engine paths cover manual orders, Stop, queue skipping and rejected targets.
+- Engines with synced `RenderUnitDestroyed` and `UnitAttackTargetChanged` also exercise
+  compact references, Shift and Space edits, ground orders, Wait and target deletion.
+- Busted checks packet sizes, the native command limit and shared-list ownership.
+
+Run `/runscenario attack_target_list_mixed_capabilities` or
+`/runscenario attack_shared_set_target_combat` with controller support for
+mixed selections or a 1,000-unit combat benchmark. These are manual checks.
