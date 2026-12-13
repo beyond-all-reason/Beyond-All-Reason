@@ -18,6 +18,7 @@ local SharedTargetListStore = {}
 ---@field unseenUntilShared boolean? Expiry storage also belongs to a related reduced list
 ---@field validationIndex integer
 ---@field refCount integer
+---@field attackRefCount integer
 
 ---@class SharedTargetListRemoval
 ---@field entries UnitTargetEntry[]
@@ -89,6 +90,7 @@ function Store:createTargetList(entries, teamID, allyTeam, key, lookup)
 		unseenUntil = {},
 		validationIndex = 1,
 		refCount = 0,
+		attackRefCount = 0,
 	}
 	self.nextListID = self.nextListID + 1
 	return list

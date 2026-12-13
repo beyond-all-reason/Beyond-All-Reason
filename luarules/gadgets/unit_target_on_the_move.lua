@@ -156,6 +156,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	---@type table<integer, table?>
 	local setTargetData = {} -- explicit Set Target state
+	local attackTargetData = {} -- command-controller state, independent of Set Target
 	local activeTargets = {}
 	local pausedTargets = {}
 
@@ -214,12 +215,20 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	-- A unit may own the same list twice. Reserve its odd key for Attack.
+	local function ownerKey(unitData)
+		return 2 * unitData.unitID + (unitData.renderAsAttack and 1 or 0)
+	end
+
 	local function releaseTargetList(list, unitData)
 		if not list then
 			return
 		end
-		list.units[unitData.unitID] = nil
+		list.units[ownerKey(unitData)] = nil
 		list.refCount = list.refCount - 1
+		if unitData.renderAsAttack then
+			list.attackRefCount = list.attackRefCount - 1
+		end
 		if list.refCount == 0 then
 			removeListFromValidationQueue(list)
 			targetListStore:removeSharedTargetList(list)
@@ -243,8 +252,11 @@ if gadgetHandler:IsSyncedCode() then
 				addListToValidationQueue(list)
 			end
 			list.refCount = list.refCount + 1
+			if unitData.renderAsAttack then
+				list.attackRefCount = list.attackRefCount + 1
+			end
 			-- Numeric owner keys keep synced iteration independent of table addresses.
-			list.units[unitData.unitID] = unitData
+			list.units[ownerKey(unitData)] = unitData
 		end
 	end
 
@@ -955,14 +967,17 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitGiven(unitID, unitDefID, unitTeam)
+		GG.ClearUnitAttackTargetList(unitID)
 		removeUnit(unitID)
 	end
 
 	function gadget:UnitTaken(unitID, unitDefID, unitTeam)
+		GG.ClearUnitAttackTargetList(unitID)
 		removeUnit(unitID)
 	end
 
 	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+		GG.ClearUnitAttackTargetList(unitID)
 		removeUnit(unitID)
 	end
 
@@ -1035,16 +1050,19 @@ if gadgetHandler:IsSyncedCode() then
 
 		-- Whether a weapon may target a unit also depends on its owner, e.g. on the
 		-- owner being underwater, so each unit is asked. Units that agree share a list.
+		-- A materialized Attack goes through native AllowCommand checks. Only
+		-- Set Target requires the per-owner weapon test and the list limit.
+		local attack = mode == "attack"
 		local weaponList = unitWeapons[unitDefID]
 		local candidates = cached.candidates
 		local accepted = acceptedTargetIndices
 		local count = 0
 		for i = 1, #candidates do
-			if count >= targetListLengthMax then
+			if not attack and count >= targetListLengthMax then
 				break
 			end
 			local index = candidates[i]
-			if allowTargetUnit(unitID, weaponList, targetIDs[index]) then
+			if attack or allowTargetUnit(unitID, weaponList, targetIDs[index]) then
 				count = count + 1
 				accepted[count] = index
 			end
@@ -1083,6 +1101,67 @@ if gadgetHandler:IsSyncedCode() then
 		local variant = { entries = entries, indices = indices, results = {} }
 		cached.variants[#cached.variants + 1] = variant
 		return variant
+	end
+
+	---Attack commands own a separate assignment even when the immutable value is
+	---also used by Set Target. Clearing either assignment releases only its reference.
+	function GG.ClearUnitAttackTargetList(unitID, sourceKey)
+		local data = attackTargetData[unitID]
+		if data and (sourceKey == nil or data.sourceKey == sourceKey) then
+			assignTargetList(data, nil)
+			attackTargetData[unitID] = nil
+		end
+	end
+
+	function GG.GetUnitAttackTargetList(unitID)
+		local data = attackTargetData[unitID]
+		return data and data.targets
+	end
+
+	function GG.GetUnitAttackTargetListID(unitID)
+		local data = attackTargetData[unitID]
+		return data and data.targetList.id
+	end
+
+	function GG.SetUnitAttackTargetList(unitID, unitDefID, targetIDs, sourceKey)
+		if not validUnits[unitDefID] or not spValidUnitID(unitID) then
+			return
+		end
+		local teamID = spGetUnitTeam(unitID)
+		local targets = getExplicitTargetList(unitID, unitDefID, teamID, targetIDs, false, true, "attack")
+		if not targets then
+			return
+		end
+		local data = attackTargetData[unitID]
+			or {
+				unitID = unitID,
+				teamID = teamID,
+				allyTeam = spGetUnitAllyTeam(unitID),
+				renderAsAttack = true,
+			}
+		data.sourceKey = sourceKey
+		attackTargetData[unitID] = data
+		assignTargetList(data, resolveTargetList(unitID, teamID, nil, targets, "replace"))
+		return data.targetList.id
+	end
+
+	function GG.AppendUnitAttackTargetList(unitID, unitDefID, targetIDs, sourceKey)
+		local data = attackTargetData[unitID]
+		if not data or data.sourceKey ~= sourceKey then
+			return
+		end
+		local combined, seen = {}, {}
+		for _, entry in ipairs(data.targets) do
+			combined[#combined + 1] = entry.target
+			seen[entry.target] = true
+		end
+		for _, targetID in ipairs(targetIDs) do
+			if not seen[targetID] then
+				combined[#combined + 1] = targetID
+				seen[targetID] = true
+			end
+		end
+		return GG.SetUnitAttackTargetList(unitID, unitDefID, combined, sourceKey)
 	end
 
 	local function inCancelDistance(posA, posB)
@@ -1327,7 +1406,11 @@ if gadgetHandler:IsSyncedCode() then
 
 		if not retainedEntries[1] then
 			for _, data in ipairs(owners) do
-				removeUnit(data.unitID)
+				if data.renderAsAttack then
+					GG.ClearUnitAttackTargetList(data.unitID)
+				else
+					removeUnit(data.unitID)
+				end
 			end
 			return
 		end
@@ -1364,7 +1447,9 @@ if gadgetHandler:IsSyncedCode() then
 
 		for _, unitData in ipairs(owners) do
 			local unitID = unitData.unitID
-			if unitData.targetList == oldList then
+			if unitData.renderAsAttack then
+				assignTargetList(unitData, newList)
+			elseif unitData.targetList == oldList then
 				local newCurrentIndex = oldToNewIndex[unitData.currentIndex]
 				local newScanIndex = nextRetainedIndex(unitData.scanIndex or 1)
 				local activeTarget = unitData.activeTarget
@@ -1402,10 +1487,16 @@ if gadgetHandler:IsSyncedCode() then
 				replaceSharedTargetList(list, entries, indices)
 			end
 		end
+		for unitID, data in pairsNext, attackTargetData do
+			if data.teamID == teamA or data.teamID == teamB then
+				GG.ClearUnitAttackTargetList(unitID)
+			end
+		end
 	end
 
 	local function updateSharedTargetList(list, frame, checkBudget)
 		local checks = 0
+		-- Native Attack orders survive loss of vision.
 		local maxChecks = min(listValidityChecksPerUpdate, checkBudget, #list.entries)
 		local index = list.validationIndex or 1
 		---@type table<integer, boolean>?
@@ -1428,7 +1519,7 @@ if gadgetHandler:IsSyncedCode() then
 			if wasUnavailable ~= list.unavailable[target] and sentSharedTargetLists[list.id] then
 				sendSharedTargetEntryToUnsynced(list, index)
 			end
-			if targetState == TARGET_AVAILABLE then
+			if targetState == TARGET_AVAILABLE or (targetState == TARGET_UNSEEN and list.attackRefCount > 0) then
 				list.unseenUntil[target] = nil
 			elseif targetState == TARGET_UNSEEN then
 				local expires = list.unseenUntil[target]
