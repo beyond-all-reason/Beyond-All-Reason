@@ -571,6 +571,7 @@ local function rememberIssued(pad, transportID, replacesQueue)
 		hz = pad.hz,
 		transportID = transportID,
 		includeBuildings = pad.includeBuildings,
+		spots = pad.spots,
 	}
 	recentPads[#recentPads + 1] = { pad = queued, timer = spGetTimer(), passengerID = pad.passengerID }
 	queuedPads[#queuedPads + 1] = queued
@@ -591,6 +592,11 @@ local function collectQueuedPads(transports)
 	for i = 1, #transports do
 		local unitID = transports[i]
 		local queue = spGetUnitCommands(unitID, -1) or {}
+		local tractor = #queue > 0 and TransportAPI.IsTractorTransport(unitID)
+		local unloadTrace = {} ---@type table<integer, integer[]>
+		if tractor then
+			TransportAPI.GetExpectedCargo(unitID, unloadTrace)
+		end
 		for j = 1, #queue do
 			local params = queue[j].params
 			local commandID = queue[j].id
@@ -599,12 +605,11 @@ local function collectQueuedPads(transports)
 				local passengerID = (NAMED_UNLOAD_COMMANDS[commandID] and params[4] or nil) --[[@as UnitID?]]
 				local buildingDefID = passengerID and spGetUnitDefID(passengerID)
 				local isBuilding = buildingDefID and isImmobile[buildingDefID]
-				local tractor = TransportAPI.IsTractorTransport(unitID)
 				local cargo
-				if passengerID then
+				if tractor then
+					cargo = unloadTrace[j] or {}
+				elseif passengerID then
 					cargo = { passengerID }
-				elseif tractor then
-					cargo = cargoOf(unitID, false) or {}
 				else
 					cargo = spGetUnitIsTransporting(unitID) or {}
 				end
@@ -612,8 +617,9 @@ local function collectQueuedPads(transports)
 					or (tractor and TransportAPI.GetUnloadPadType(
 						unitID,
 						passengerID,
-						true,
-						params[TransportAPI.UNLOAD_ALL_INCLUDE_BUILDINGS_PARAM] ~= 0
+						false,
+						params[TransportAPI.UNLOAD_ALL_INCLUDE_BUILDINGS_PARAM] ~= 0,
+						cargo
 					))
 					or (cargo[1] and spGetUnitDefID(cargo[1]))
 				if padDefID then
@@ -626,17 +632,18 @@ local function collectQueuedPads(transports)
 						facing = facing,
 						building = isBuilding == true,
 						transportID = unitID,
+						spots = {},
 					}
 					if isBuilding then
-						pad.spots = {
-							{
+						if #cargo > 0 then
+							pad.spots[1] = {
 								defID = buildingDefID --[[@as integer]],
 								x = params[1],
 								y = params[2],
 								z = params[3],
 								rot = -(facing or 0) * HALF_PI,
-							},
-						}
+							}
+						end
 					else
 						pad.spots = landingSpots(unitID, cargo, params[1], params[3], nil, passengerID ~= nil)
 					end
@@ -1119,6 +1126,8 @@ end
 local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, includeBuildings)
 	local px, py, pz, left = findUnloadSpot(transportID, padDefID, x, z, reserved, budget, nil, nil, nil, nil, p)
 	if px and py and pz then
+		local cargo = cargoOf(transportID, p.shift, false, includeBuildings) or {}
+		cargo = TransportAPI.GetUnloadablePassengers(cargo, px, py, pz)
 		---@type UnloadPad
 		local pad = {
 			transportID = transportID,
@@ -1126,7 +1135,7 @@ local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, inc
 			x = px,
 			y = py,
 			z = pz,
-			spots = landingSpots(transportID, cargoOf(transportID, p.shift, false, includeBuildings) or {}, px, pz),
+			spots = landingSpots(transportID, cargo, px, pz),
 			includeBuildings = includeBuildings,
 		}
 		p.pads[#p.pads + 1] = pad
@@ -1247,7 +1256,8 @@ local function refreshPlan(old, cx, cz, shift)
 			fillCargoPads(result, chosen, i, cx, cz, reserved, SEARCH_BUDGET)
 			return result
 		end
-		pad.spots = landingSpots(pad.transportID, chosen[i].cargo or {}, pad.x, pad.z)
+		local cargo = TransportAPI.GetUnloadablePassengers(chosen[i].cargo or {}, pad.x, pad.y, pad.z)
+		pad.spots = landingSpots(pad.transportID, cargo, pad.x, pad.z)
 		reserved[#reserved + 1] = padRect(pad)
 	end
 	old.frame = spGetGameFrame()

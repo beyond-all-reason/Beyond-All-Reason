@@ -14,6 +14,7 @@
   - Building placement drops one building per click. Shift-drag draws a line, Ctrl+Shift locks its axis, Alt+Shift fills a box, and Ctrl+Alt+Shift draws a hollow box. Blocked slots are skipped; queued placements use green footprints.
   - Mixed building cargo is placed one type per click or drag, advancing in unit-type order between gestures. Ordered icons and remaining counts appear beside the cursor.
   - Unload snapping starts at the engine's nearest suitable site and keeps valid earlier pads when later drops need replanning.
+  - Landing previews use terrain-eligible projected cargo and show what each queued unload will release.
   - Building unload shapes use the normal per-building build spacing and spacing controls.
   - Building unload shapes search past blocked positions across the full drawn shape instead of stopping at a cargo-based candidate limit.
   - Queued unloads with uncertain cargo include buildings; a full unload on land clears projected cargo uncertainty.

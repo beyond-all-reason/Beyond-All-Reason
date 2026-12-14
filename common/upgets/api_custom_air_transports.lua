@@ -628,8 +628,9 @@ end
 ---@param passengerID UnitID|nil
 ---@param queued boolean|nil use end-of-queue cargo (ignored with a passengerID)
 ---@param includeBuildings boolean? defaults to true
+---@param passengers UnitID[]? overrides current/end-of-queue cargo with a snapshot
 ---@return number|nil padTypeDefID a shared unload pad, or a named building's own definition
-function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, includeBuildings)
+function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, includeBuildings, passengers)
 	local transporterSeats = spGetUnitRulesParam(transporterID, "transporterSeats") -- set by CargoHandler
 	if not transporterSeats then
 		spEcho(
@@ -640,7 +641,6 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, inclu
 		return nil
 	end
 	local padSize = SEATS_TO_PAD_SIZE[transporterSeats] or 10
-	local passengers
 	if passengerID then
 		local defID = spGetUnitDefID(passengerID)
 		local def = defID and UnitDefs[defID]
@@ -653,21 +653,23 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, inclu
 		-- Runtime map-square counts are twice the footprint dimensions used in pad names.
 		padSize = math.max(def.xsize, def.zsize) * 0.5
 		passengers = { passengerID }
-	elseif queued then
-		passengers = TransportAPI.GetExpectedCargo(transporterID)
-		if not passengers then
-			return nil
-		end
-	else
-		local cargo = TransportAPI.GetUnitIsTransporting(transporterID)
-		if not cargo then
-			return nil
-		end
-		passengers = {}
-		for i = 1, #cargo do
-			local record = cargo[i]
-			if record.state ~= 3 then
-				passengers[#passengers + 1] = record.passengerID
+	elseif not passengers then
+		if queued then
+			passengers = TransportAPI.GetExpectedCargo(transporterID)
+			if not passengers then
+				return nil
+			end
+		else
+			local cargo = TransportAPI.GetUnitIsTransporting(transporterID)
+			if not cargo then
+				return nil
+			end
+			passengers = {}
+			for i = 1, #cargo do
+				local record = cargo[i]
+				if record.state ~= 3 then
+					passengers[#passengers + 1] = record.passengerID
+				end
 			end
 		end
 	end
