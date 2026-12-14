@@ -64,11 +64,12 @@ local EMPTY = {}
 ---@field transportID integer
 ---@field passengerID integer
 ---@field claimed boolean? the transport has claimed it, not only queued it
+---@field uncertain boolean?
 
 local transports = {} ---@type integer[] selected tractor beam transports
 local selected = {} ---@type table<number, true> the whole selection
 local onlyTransports = false
-local projectedSeatDeltas = {} ---@type table<integer, number> projected seat delta per transport
+local projectedSeatDeltas = {} ---@type table<integer, number|false> projected seat delta, or false when uncertain
 
 local rings = {} ---@type { x: number, y: number, z: number, radius: number, fits: boolean, uncertain: boolean }[]
 local picks = {} ---@type LoadPick[] predicted for the area being dragged
@@ -104,8 +105,10 @@ local function getProjectedSeatDeltas()
 	for i = 1, #transports do
 		local transportID = transports[i]
 		local cargo, projectedSeats = TransportAPI.GetExpectedCargo(transportID)
-		if cargo and projectedSeats then
-			seatDeltas[transportID] = projectedSeats - (spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0)
+		if cargo then
+			seatDeltas[transportID] = projectedSeats
+					and projectedSeats - (spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0)
+				or false
 		end
 	end
 	return seatDeltas
@@ -130,7 +133,7 @@ local function loadEligibility(unitID, owed)
 			local amount = owed == EMPTY and 0 or owed[transportID]
 			local used = spGetUnitRulesParam(transportID, "transporterUsedSeats")
 			local capacity = spGetUnitRulesParam(transportID, "transporterSeats")
-			if amount == nil or type(used) ~= "number" or type(capacity) ~= "number" then
+			if amount == nil or amount == false or type(used) ~= "number" or type(capacity) ~= "number" then
 				capacityExceeded = false
 			elseif used + amount + size <= capacity then
 				capacityExceeded = false
@@ -230,12 +233,12 @@ local function predictAreaLoad(cx, cz, radius, shift)
 	for i = 1, #order do
 		local transport = order[i]
 		local seatDelta = seatDeltas == EMPTY and 0 or seatDeltas[transport.id]
-		while seatDelta do
+		while seatDelta ~= nil do
 			local best, bestDist
 			for j = 1, #candidates do
 				local candidate = candidates[j]
 				local fits = not taken[candidate.id]
-					and TransportAPI.CanPassengerFitInTransporter(transport.id, candidate.id, seatDelta)
+					and TransportUI.canQueuePassenger(TransportAPI, transport.id, candidate.id, seatDelta)
 				if fits then
 					local dx, dz = candidate.x - transport.x, candidate.z - transport.z
 					local dist = dx * dx + dz * dz + candidate.offset
@@ -248,8 +251,10 @@ local function predictAreaLoad(cx, cz, radius, shift)
 				break
 			end
 			taken[best.id] = true
-			seatDelta = seatDelta + best.size
-			result[#result + 1] = { transportID = transport.id, passengerID = best.id }
+			if type(seatDelta) == "number" then
+				seatDelta = seatDelta + best.size
+			end
+			result[#result + 1] = { transportID = transport.id, passengerID = best.id, uncertain = seatDelta == false }
 		end
 	end
 	return result
@@ -419,7 +424,7 @@ local function countSeats(seatDeltas)
 		local usedSeats = spGetUnitRulesParam(transportID, "transporterUsedSeats")
 		seatsTotal = seatsTotal + (spGetUnitRulesParam(transportID, "transporterSeats") or 0)
 		local seatDelta = seatDeltas == EMPTY and 0 or seatDeltas[transportID]
-		if seatDelta == nil or type(usedSeats) ~= "number" then
+		if seatDelta == nil or seatDelta == false or type(usedSeats) ~= "number" then
 			seatsUsed = nil
 		elseif seatsUsed then
 			seatsUsed = seatsUsed + usedSeats + seatDelta
@@ -530,6 +535,10 @@ local function pickLines(list, colored)
 		local pick = list[i]
 		if colored then
 			gl.Color(0.6, 0.6, 1, pick.claimed and 0.7 or 0.25)
+		elseif pick.uncertain then
+			gl.Color(1, 0.55, 0.1, 0.6)
+		else
+			gl.Color(0.35, 1, 0.45, 0.6)
 		end
 		unitLine(pick.transportID, pick.passengerID)
 	end

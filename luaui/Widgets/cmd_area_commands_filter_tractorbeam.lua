@@ -96,15 +96,16 @@ local function distributeTargetsToTransports(transports, targets, shifted)
 	local validTransports = createTransportsBySlotSize()
 
 	-- A shift order uses the projected cargo; a plain order replaces the queue.
-	local queuedSizePerTransport = {}
+	local queuedSizePerTransport = {} ---@type table<integer, number|false>
 	for _, transportID in ipairs(transports) do
 		if shifted then
 			local cargo, seats = TransportAPI.GetExpectedCargo(transportID)
-			if not cargo or not seats then
+			if not cargo then
 				return nil
 			end
 			queuedSizePerTransport[transportID] = seats
-				- (spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0)
+					and seats - (spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0)
+				or false
 		else
 			queuedSizePerTransport[transportID] = 0
 		end
@@ -113,7 +114,8 @@ local function distributeTargetsToTransports(transports, targets, shifted)
 	-- 1: exclude already full transports
 	-- 2: sort transports into seat sizes categories
 	for _, transportID in ipairs(transports) do
-		if not TransportAPI.IsTransportFull(transportID, queuedSizePerTransport[transportID]) then
+		local queuedSize = queuedSizePerTransport[transportID]
+		if queuedSize == false or not TransportAPI.IsTransportFull(transportID, queuedSize) then
 			for i = 0, 5 do
 				local slotSize = 2 ^ i
 				local rulesParamString = "transporterHasSlotOfSize" .. slotSize
@@ -144,11 +146,13 @@ local function distributeTargetsToTransports(transports, targets, shifted)
 		local passengerData = passengersData[i]
 		local passengerID = passengerData.id
 		for _, transportID in ipairs(passengerData.matchingTransports) do
-			local queuedSize = queuedSizePerTransport[transportID] or 0
-			if TransportAPI.CanPassengerFitInTransporter(transportID, passengerID, queuedSize) then
+			local queuedSize = queuedSizePerTransport[transportID]
+			if TransportUI.canQueuePassenger(TransportAPI, transportID, passengerID, queuedSize) then
 				passengerAssignments[transportID] = passengerAssignments[transportID] or {}
 				tableInsert(passengerAssignments[transportID], passengerID)
-				queuedSizePerTransport[transportID] = queuedSize + passengerData.size
+				if type(queuedSize) == "number" then
+					queuedSizePerTransport[transportID] = queuedSize + passengerData.size
+				end
 				break
 			end
 		end
