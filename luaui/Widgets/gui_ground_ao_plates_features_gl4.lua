@@ -43,12 +43,14 @@ local GL_LEQUAL = GL.LEQUAL
 
 -- Shrink the plate as CUS shrinks the feature.
 -- Assumes the fade distance as 80% of the draw distance to avoid storing it explicitly from the setting.
-local postVertex = "float fadeDistance = 0.8 * iconDistance;"
-	.. "float fadeDistanceSquared = fadeDistance * fadeDistance;"
-	.. "float cameraDistanceSquared = cameraDistance * cameraDistance;"
-	.. "float drawDistanceSquared = iconDistance * iconDistance;"
-	.. "float featureFadeFactor = clamp(1.0 - (cameraDistanceSquared - fadeDistanceSquared) / (drawDistanceSquared - fadeDistanceSquared), 0.0, 1.0);"
-	.. "v_lengthwidthcornerheight.xy *= featureFadeFactor;"
+local postVertex = ([[
+float fadeDistance = 0.8 * iconDistance;
+float fadeDistanceSquared = fadeDistance * fadeDistance;
+float cameraDistanceSquared = cameraDistance * cameraDistance;
+float drawDistanceSquared = iconDistance * iconDistance;
+float featureFadeFactor = clamp(1.0 - (cameraDistanceSquared - fadeDistanceSquared) / (drawDistanceSquared - fadeDistanceSquared), 0.0, 1.0);
+v_lengthwidthcornerheight.xy *= featureFadeFactor;
+]]):gsub("\n", " ") -- will become a one-line #define entry
 
 local function AddPrimitiveAtUnit(featureID, featureDefID, noUpload)
 	local gf = Spring.GetGameFrame()
