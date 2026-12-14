@@ -136,7 +136,7 @@ return {
 				turret = true,
 				weapontimer = 0.1,
 				weapontype = "Cannon",
-				weaponvelocity = 275,
+				weaponvelocity = 600,
 				damage = {
 					default = 15,
 				},
@@ -146,6 +146,7 @@ return {
 			[1] = {
 				def = "MINESWEEP",
 				onlytargetcategory = "MINE",
+				badtargetcategory = "VTOL",
 			},
 		},
 	},
