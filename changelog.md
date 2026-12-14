@@ -12,10 +12,11 @@
   - Queued area loads remain usable when future capacity is uncertain; tentative pickup lines are orange.
   - Normal Unload orders leave buildings aboard. Use Unload Buildings to place them; press the unload key again to switch between mobile units and buildings. Building placement previews stay near the cursor when multiple transports are selected.
   - Building placement drops one building per click. Shift-drag draws a line, Ctrl+Shift locks its axis, Alt+Shift fills a box, and Ctrl+Alt+Shift draws a hollow box. Blocked slots are skipped; queued placements use green footprints.
+  - Mixed building cargo is placed one type per click or drag, advancing in unit-type order between gestures. Ordered icons and remaining counts appear beside the cursor.
   - Building unload shapes use the normal per-building build spacing and spacing controls.
   - Building unload shapes search past blocked positions across the full drawn shape instead of stopping at a cargo-based candidate limit.
   - Queued unloads with uncertain cargo include buildings; a full unload on land clears projected cargo uncertainty.
-  - Shift unload switches between remaining cargo kinds, then disarms when both are exhausted. Rearming still works while Shift is held.
+  - Shift unload switches between remaining cargo kinds, then disarms when both are exhausted. Rearming still works while Shift is held, and building placement uses the standard unload cursor.
 - [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost

@@ -190,6 +190,19 @@ end
 ---@field ez number
 ---@field lock boolean?
 
+---@class BuildingCount
+---@field defID integer
+---@field count integer
+---@field texture string
+---@field text string
+
+---@class BuildingPassenger
+---@field transportID integer
+---@field passengerID integer
+---@field defID integer
+---@field x number
+---@field z number
+
 ---@class UnloadPlan
 ---@field cx number
 ---@field cz number
@@ -201,6 +214,8 @@ end
 ---@field place boolean? nil for cargo on pads; for buildings placed like a build order, whether any fits
 ---@field shapeKind string?
 ---@field shapeLock boolean?
+---@field buildingCounts BuildingCount[]?
+---@field buildingTextWidth number?
 ---@field spread boolean? every passenger has its own drop
 ---@field area boolean? made for an area being dragged
 ---@field pads UnloadPad[]
@@ -240,6 +255,7 @@ local spacingValue ---@type number?
 local spacingSource
 local spacingMouseCapture = false
 local spacingReleasedDuringDrag = false
+local cursorList = { width = 0, height = 0, iconSize = 32 }
 
 local function selectedTransports()
 	return TransportUI.tractorTransports(TransportAPI, spGetSelectedUnits())
@@ -763,19 +779,21 @@ landingSpots = function(transportID, passengers, padX, padZ, from, exact)
 end
 
 ---@return { id: integer, passengers: integer[] }[]
+---@return boolean uncertain
 local function buildingsToPlace(shift)
 	if drop then
-		return isBuildingUnit(drop[2]) and { { id = drop[1], passengers = { drop[2] } } } or {}
+		return isBuildingUnit(drop[2]) and { { id = drop[1], passengers = { drop[2] } } } or {}, false
 	end
-	local loads = {}
+	local loads, uncertain = {}, false
 	local transports = selectedTransports()
 	for i = 1, #transports do
-		local buildings = cargoOf(transports[i], shift, true)
+		local buildings, unknown = cargoOf(transports[i], shift, true)
+		uncertain = uncertain or buildings == nil or unknown == true
 		if buildings and #buildings > 0 then
 			loads[#loads + 1] = { id = transports[i], passengers = buildings }
 		end
 	end
-	return loads
+	return loads, uncertain
 end
 
 local function firstBuildingDefID(shift)
@@ -894,85 +912,107 @@ local function currentShape(cx, cz, shift)
 	}
 end
 
--- Each free slot takes the next building from its nearest transport.
+-- Each gesture places one type; carriers compete by distance within it.
 ---@param loads { id: integer, passengers: integer[] }[]
 ---@param shape BuildShape
 ---@return UnloadPlan?
-local function placementPlan(loads, shape, shift)
+local function placementPlan(loads, shape, shift, uncertain)
 	local facing = spGetBuildFacing() or 0
 	local result = newPlan(shape.ex, shape.ez, shift)
 	result.facing, result.place = facing, false
 	result.shapeKind, result.shapeLock = shape.kind, shape.lock
-	local step, total = 0, 0
-	local pools = {} ---@type { id: integer, list: integer[], index: integer, x: number, z: number }[]
+	result.buildingCounts = {}
+	local cargo = {} ---@type BuildingPassenger[]
 	local ignore = {} ---@type table<integer, true>
 	for i = 1, #loads do
 		local load = loads[i]
 		local tx, _, tz = spGetUnitPosition(load.id)
 		if tx then
-			pools[#pools + 1] = { id = load.id, list = load.passengers, index = 1, x = tx, z = tz }
-			total = total + #load.passengers
 			for unitID in pairs(ownUnits(load.id)) do
 				ignore[unitID] = true
 			end
 			for j = 1, #load.passengers do
 				local defID = spGetUnitDefID(load.passengers[j])
 				if defID then
-					local hx, hz = footprintHalf(defID, facing)
-					step = mathMax(step, mathMax(2 * hx, 2 * hz) + BUILD_SQUARE * buildingSpacing(defID))
+					cargo[#cargo + 1] = {
+						transportID = load.id,
+						passengerID = load.passengers[j],
+						defID = defID,
+						x = tx,
+						z = tz,
+					}
 				end
 			end
 		end
 	end
-	if step == 0 then
+	if #cargo == 0 then
 		return result
 	end
+	table.sort(cargo, function(a, b)
+		if a.defID ~= b.defID then
+			return a.defID < b.defID
+		end
+		return a.passengerID < b.passengerID
+	end)
+	for i = 1, #cargo do
+		local defID = cargo[i].defID
+		local group = result.buildingCounts[#result.buildingCounts]
+		if group and group.defID == defID then
+			group.count = group.count + 1
+		else
+			result.buildingCounts[#result.buildingCounts + 1] =
+				{ defID = defID, count = 1, texture = "#" .. defID, text = "" }
+		end
+	end
+	for i = 1, #result.buildingCounts do
+		local group = result.buildingCounts[i]
+		group.text = tostring(group.count) .. (uncertain and "+" or "")
+	end
+	local firstType = result.buildingCounts[1]
+	local hx, hz = footprintHalf(firstType.defID, facing)
+	local step = mathMax(2 * hx, 2 * hz) + BUILD_SQUARE * buildingSpacing(firstType.defID)
 	local facingAngle = facing * HALF_PI
 	local slotCount, positionAt = shapeSlots(shape, step)
 	local reserved = shift and queuedRects() or {}
 	local placed = {} ---@type UnloadRect[]
+	local nextPassenger = 1
 	for i = 0, slotCount - 1 do
-		local wx, wz = positionAt(i)
-		local pool, poolDist
-		for j = 1, #pools do
-			local candidate = pools[j]
-			if candidate.list[candidate.index] then
-				local dist = (candidate.x - wx) ^ 2 + (candidate.z - wz) ^ 2
-				if not poolDist or dist < poolDist then
-					pool, poolDist = candidate, dist
-				end
-			end
-		end
-		if not pool then
+		if nextPassenger > firstType.count then
 			break
 		end
-		local passengerID = pool.list[pool.index]
-		local defID = spGetUnitDefID(passengerID)
-		if not defID then
-			pool.index = pool.index + 1
-		else
-			local hx, hz = footprintHalf(defID, facing)
-			local bx, by, bz = spPos2BuildPos(defID, wx, spGetGroundHeight(wx, wz), wz, facing)
-			if not overlaps(bx, bz, hx, hz, placed) then
-				placed[#placed + 1] = { x = bx, z = bz, hx = hx, hz = hz }
-				local fits = spotFree(defID, bx, by, bz, facing)
-					and standingClear(bx, by, bz, ignore)
-					and not overlaps(bx, bz, hx, hz, reserved)
-				result.place = result.place or fits
-				result.pads[#result.pads + 1] = {
-					transportID = pool.id,
-					padDefID = defID,
-					x = bx,
-					y = by,
-					z = bz,
-					passengerID = passengerID,
-					spots = fits and { { defID = defID, x = bx, y = by, z = bz, rot = facingAngle } } or {},
-					fits = fits,
-					facing = facing,
-				}
-				if fits then
-					pool.index = pool.index + 1
-				end
+		local wx, wz = positionAt(i)
+		local entry = cargo[nextPassenger]
+		local chosen = nextPassenger
+		local nearest = (entry.x - wx) ^ 2 + (entry.z - wz) ^ 2
+		for j = nextPassenger + 1, firstType.count do
+			local candidate = cargo[j]
+			local dist = (candidate.x - wx) ^ 2 + (candidate.z - wz) ^ 2
+			if dist < nearest or (dist == nearest and candidate.passengerID < entry.passengerID) then
+				chosen, entry, nearest = j, candidate, dist
+			end
+		end
+		local defID = entry.defID
+		local bx, by, bz = spPos2BuildPos(defID, wx, spGetGroundHeight(wx, wz), wz, facing)
+		if not overlaps(bx, bz, hx, hz, placed) then
+			placed[#placed + 1] = { x = bx, z = bz, hx = hx, hz = hz }
+			local fits = spotFree(defID, bx, by, bz, facing)
+				and standingClear(bx, by, bz, ignore)
+				and not overlaps(bx, bz, hx, hz, reserved)
+			result.place = result.place or fits
+			result.pads[#result.pads + 1] = {
+				transportID = entry.transportID,
+				padDefID = defID,
+				x = bx,
+				y = by,
+				z = bz,
+				passengerID = entry.passengerID,
+				spots = fits and { { defID = defID, x = bx, y = by, z = bz, rot = facingAngle } } or {},
+				fits = fits,
+				facing = facing,
+			}
+			if fits then
+				cargo[nextPassenger], cargo[chosen] = cargo[chosen], cargo[nextPassenger]
+				nextPassenger = nextPassenger + 1
 			end
 		end
 	end
@@ -1057,7 +1097,8 @@ end
 ---@return UnloadPlan?
 local function makePlan(cx, cz, shift)
 	if placingBuildings(shift) then
-		return placementPlan(buildingsToPlace(shift), currentShape(cx, cz, shift), shift)
+		local loads, uncertain = buildingsToPlace(shift)
+		return placementPlan(loads, currentShape(cx, cz, shift), shift, uncertain)
 	end
 	local reserved = shift and queuedRects() or {}
 	local result = newPlan(cx, cz, shift)
@@ -1607,6 +1648,7 @@ function widget:Initialize()
 		widgetHandler:RemoveWidget(self)
 		return
 	end
+	self:ViewResize(Spring.GetViewGeometry())
 	widgetHandler.actionHandler:AddAction(self, "buildfacing", handleFacingAction, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "buildspacing", handleSpacingAction, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "transport_unload_all_here", unloadAllHere, nil, "p")
@@ -1646,6 +1688,11 @@ function widget:Initialize()
 	}
 end
 
+function widget:ViewResize(vsx, vsy)
+	cursorList.width, cursorList.height = vsx, vsy
+	cursorList.iconSize = 32 * (vsy / 1080) * Spring.GetConfigFloat("ui_scale", 1)
+end
+
 function widget:Shutdown()
 	trimGhosts(0)
 	WG.UnloadSnap = nil
@@ -1677,7 +1724,7 @@ function widget:CommandsChanged()
 		type = CMDTYPE.ICON_MAP,
 		name = BAR.I18N("commands.transport_unload_buildings"),
 		tooltip = BAR.I18N("commands.transport_unload_buildings_tooltip"),
-		cursor = "Unload",
+		cursor = "Unload units",
 		action = "transport_unload_buildings",
 	}
 end
@@ -2192,4 +2239,64 @@ function widget:DrawWorld()
 	gl.LineWidth(1)
 	gl.Color(1, 1, 1, 1)
 	gl.DepthTest(true)
+end
+
+function widget:DrawScreen()
+	local p = plan
+	if not p then
+		return
+	end
+	local counts = p.buildingCounts
+	if
+		not counts
+		or #counts == 0
+		or Spring.IsGUIHidden()
+		or not unloadMode()
+		or not placingBuildings(TransportUI.shiftHeld())
+		or not WG.fonts
+	then
+		return
+	end
+	local mx, my = Spring.GetMouseState()
+	if widgetHandler:IsAbove(mx, my) or Spring.IsAboveMiniMap(mx, my) then
+		return
+	end
+	local font = WG.fonts.getFont(2)
+	if not font then
+		return
+	end
+	local size = cursorList.iconSize
+	if not p.buildingTextWidth then
+		local textWidth = 0
+		for i = 1, #counts do
+			textWidth = mathMax(textWidth, font:GetTextWidth(counts[i].text))
+		end
+		p.buildingTextWidth = textWidth
+	end
+	local padding = size * 0.15
+	local cellWidth, cellHeight = size + size * 0.45 * p.buildingTextWidth + 2 * padding, size * 1.15
+	local columns = mathMin(#counts, mathMax(1, mathFloor((cursorList.width - 2 * padding) / cellWidth)))
+	local rows = math.ceil(#counts / columns)
+	local width, height = columns * cellWidth + 2 * padding, rows * cellHeight + padding
+	local x = mathMax(0, mathMin(mx + size, cursorList.width - width))
+	local y = mathMax(0, mathMin(my - size - height, cursorList.height - height))
+	gl.Color(0, 0, 0, 0.65)
+	gl.Rect(x, y, x + width, y + height)
+	gl.Color(1, 1, 1, 1)
+	for i = 1, #counts do
+		local ix = x + padding + ((i - 1) % columns) * cellWidth
+		local iy = y + height - padding - size - mathFloor((i - 1) / columns) * cellHeight
+		gl.Texture(counts[i].texture)
+		gl.TexRect(ix, iy, ix + size, iy + size, 0, 1, 1, 0)
+	end
+	gl.Texture(false)
+	font:Begin()
+	font:SetTextColor(1, 1, 1, 1)
+	font:SetOutlineColor(0, 0, 0, 1)
+	for i = 1, #counts do
+		local ix = x + padding + ((i - 1) % columns) * cellWidth
+		local iy = y + height - padding - size - mathFloor((i - 1) / columns) * cellHeight
+		font:Print(counts[i].text, ix + size + padding, iy + size * 0.3, size * 0.45, "o")
+	end
+	font:End()
 end

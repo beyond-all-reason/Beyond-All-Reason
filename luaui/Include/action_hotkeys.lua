@@ -15,4 +15,8 @@ for _, keybinding in pairs(Spring.GetKeyBindings()) do
 	end
 end
 
+actionHotkeys.transport_unload_buildings = actionHotkeys.transport_unload_buildings
+	or actionHotkeys.transport_unload_cycle
+	or actionHotkeys.unloadunits
+
 return actionHotkeys
