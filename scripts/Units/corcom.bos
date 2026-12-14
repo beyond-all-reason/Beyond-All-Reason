@@ -24,6 +24,8 @@ static-var last_primary_heading,last_primary_pitch;
 static-var animFramesPerKeyframe;
 // sea laser (weapon 2) range bookkeeping, see UnitSpeed()
 static-var seaLaserRange, seaLaserDisabled;
+// dgun (weapon 3) range bookkeeping, see UnitSpeed()
+static-var dgunRange, dgunDisabled;
 
 
 Walk() {//Created by https://github.com/Beherith/Skeletor_S3O from N:\animations\corcom_anim_walk_stance_v7.blend 
@@ -776,6 +778,22 @@ UnitSpeed(){
 				seaLaserDisabled = 0;
 			}
 		}
+		// The engine never fires the dgun (fireSubmersed = false) while its aim piece (torso) is under
+		// water, but still lets it report "in range", so a dgun order stops the commander under water
+		// and it never fires. Take the dgun's range away while submerged so it keeps walking out.
+		// Restore it only once the piece is 16 elmo above water: the walk animation moves it, and if it
+		// dipped back under after the commander stopped to fire, nothing would make it walk on.
+		if (get PIECE_Y(torso) <= 0) {
+			if (dgunDisabled != 1) {
+				get WEAPON_RANGE(-3, 0);
+				dgunDisabled = 1;
+			}
+		} else if (get PIECE_Y(torso) > 1048576) { // 16 elmo
+			if (dgunDisabled != 0) {
+				get WEAPON_RANGE(-3, dgunRange);
+				dgunDisabled = 0;
+			}
+		}
 		if ((isMoving) OR (isAiming) OR (isBuilding)) {
 			if (isDancing) {
 				call-script StopDancing();
@@ -826,6 +844,8 @@ Create()
 	animSpeed = 6;
 	seaLaserRange = get WEAPON_RANGE(2);
 	seaLaserDisabled = -1;
+	dgunRange = get WEAPON_RANGE(3);
+	dgunDisabled = -1;
 	start-script UnitSpeed();
 }
 
