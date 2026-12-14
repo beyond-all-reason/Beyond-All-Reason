@@ -41,6 +41,7 @@ local DEPTH = {
 
 local SLOPE = {
 	NONE = 0,
+	SHORELINE = 7, -- natural shores are ~4 to ~22 degrees
 	MINIMUM = 27,
 	MODERATE = 33, -- just below angle of repose
 	DIFFICULT = 54,
@@ -149,12 +150,14 @@ local moveDatas = {
 	BOAT3 = {
 		crushstrength = CRUSH.LIGHT - 1,
 		footprint = 3,
+		maxslope = SLOPE.SHORELINE,
 		minwaterdepth = DEPTH.MIN_SHALLOW,
 	},
 	--armmls armroy armaas corrsub corroy armship coracsub armserp  corpship  corarch
 	BOAT4 = {
 		crushstrength = CRUSH.LIGHT - 1,
 		footprint = 4,
+		maxslope = SLOPE.SHORELINE,
 		minwaterdepth = DEPTH.MIN_SHALLOW,
 	},
 	-- cruisers / missile ships / transport ships
@@ -162,18 +165,21 @@ local moveDatas = {
 	BOAT5 = {
 		crushstrength = CRUSH.SMALL - 2,
 		footprint = 5,
+		maxslope = SLOPE.SHORELINE,
 		minwaterdepth = DEPTH.MIN_SHALLOW,
 	},
 	-- armcarry armdronecarry armepoch corblackhy armbats corbats corcarry cordronecarry corsentinel armtrident coresuppt3
 	BOAT9 = {
 		crushstrength = CRUSH.HEAVY + 2,
 		footprint = 9,
+		maxslope = SLOPE.SHORELINE,
 		minwaterdepth = DEPTH.MIN_SHALLOW,
 	},
 
 	--critter_goldfish coracsub armacsub armserp corrsub armsubk correcl corshark corsub
 	UBOAT4 = {
 		footprint = 4,
+		maxslope = SLOPE.SHORELINE,
 		minwaterdepth = DEPTH.SUBMERGED,
 		crushstrength = CRUSH.TINY,
 		submarine = true,

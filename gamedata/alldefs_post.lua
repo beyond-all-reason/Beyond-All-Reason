@@ -151,6 +151,15 @@ local commanderList = {
 	SCAVCOMMANDERBOT = true,
 }
 
+local shipSlideTolerances = {}
+for _, moveDef in ipairs(VFS.Include("gamedata/movedefs.lua")) do
+	local SLOPE_STRANDED_SHIP_SLIDES = 16 -- degrees; a natural coast is about 4 to 22 degrees
+	if moveDef.name:find("BOAT") and moveDef.maxslope then
+		local engineMaxSlope = 1.0 - math.cos(math.rad(math.min(moveDef.maxslope, 60.0) * 1.5)) -- ignore; ridiculous
+		shipSlideTolerances[moveDef.name] = (1.0 - math.cos(math.rad(SLOPE_STRANDED_SHIP_SLIDES))) / engineMaxSlope
+	end
+end
+
 local categories = {}
 
 -- Manual categories: OBJECT T4AIR LIGHTAIRSCOUT GROUNDSCOUT RAPTOR
@@ -245,6 +254,9 @@ local function unitDef_Post(name, uDef)
 	--global physics behavior changes
 	if uDef.health then
 		uDef.minCollisionSpeed = 75 / Game.gameSpeed -- define the minimum velocity(speed) required for all units to suffer fall/collision damage.
+	end
+	if shipSlideTolerances[uDef.movementclass] then
+		uDef.slidetolerance = shipSlideTolerances[uDef.movementclass]
 	end
 
 	-- Event Model Replacements: -----------------------------------------------------------------------------
