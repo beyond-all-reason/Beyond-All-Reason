@@ -19,7 +19,7 @@ return {
 		footprintx = 6,
 		footprintz = 6,
 		sightemitheight = 72,
-		health = 28000,
+		health = 26900,
 		maxslope = 10,
 		maxwaterdepth = 0,
 		nochasecategory = "MOBILE",

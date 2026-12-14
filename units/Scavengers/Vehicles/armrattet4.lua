@@ -121,7 +121,7 @@ return {
 				weaponvelocity = 450,
 				customparams = {
 					turretspeedx = 45,
-					turretspeedy = 80,
+					turretspeedy = 64,
 				},
 				damage = {
 					commanders = 400,

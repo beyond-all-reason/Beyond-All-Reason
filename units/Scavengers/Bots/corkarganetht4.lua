@@ -200,9 +200,9 @@ return {
 				weapontype = "MissileLauncher",
 				weaponvelocity = 500,
 				damage = {
-					default = 660,
+					default = 670,
 					subs = 150,
-					vtol = 660,
+					vtol = 670,
 				},
 				customparams = {
 					projectile_destruction_method = "descend",

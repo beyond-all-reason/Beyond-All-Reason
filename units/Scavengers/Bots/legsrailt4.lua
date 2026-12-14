@@ -14,7 +14,7 @@ return {
 		explodeas = "explosiont3",
 		footprintx = 5,
 		footprintz = 5,
-		health = 40000,
+		health = 32600,
 		maxslope = 17,
 		speed = 21.0,
 		maxwaterdepth = 0,
