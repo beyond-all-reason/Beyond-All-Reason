@@ -10,6 +10,7 @@
   - Improved: Amphibious unload commands can be queued/planned when the cargo is still unknown (empty or not yet loaded).
   - Right-click offers Load for size-compatible cargo even when full; hold Ctrl to force known-overcapacity single-target load orders.
   - Load previews show seats before and after the hovered passenger, explicit unknown capacity, and clearer fit/full colors.
+  - Queued area loads remain usable when future capacity is uncertain; tentative pickup lines are orange.
 
 # December
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.

@@ -52,6 +52,23 @@ function TransportUI.tractorTransports(api, units)
 	return transports
 end
 
+---@param api table WG.TransportAPI
+---@param transportID integer
+---@param passengerID integer
+---@param queuedSize number|false|nil false for uncertain seats, nil for unavailable cargo
+---@return boolean
+function TransportUI.canQueuePassenger(api, transportID, passengerID, queuedSize)
+	if queuedSize == false then
+		local size = api.GetPassengerSize(passengerID)
+		local capacity = Spring.GetUnitRulesParam(transportID, "transporterSeats")
+		return size > 0
+			and type(capacity) == "number"
+			and size <= capacity
+			and Spring.GetUnitRulesParam(transportID, "transporterHasSlotOfSize" .. size) == true
+	end
+	return queuedSize ~= nil and api.CanPassengerFitInTransporter(transportID, passengerID, queuedSize)
+end
+
 -- an X lying on the ground, for GL.LINES
 function TransportUI.crossVertices(x, y, z, size)
 	gl.Vertex(x - size, y, z - size)
