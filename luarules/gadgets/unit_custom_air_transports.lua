@@ -229,18 +229,6 @@ local function buildingUnloadDefID(passengerID)
 	return passengerDefID and isImmobileDef[passengerDefID] and passengerDefID or nil
 end
 
-local function mobilePassengers(passengers)
-	local result = {}
-	for i = 1, #passengers do
-		local passengerID = passengers[i]
-		local defID = spGetUnitDefID(passengerID)
-		if defID and not isImmobileDef[defID] then
-			result[#result + 1] = passengerID
-		end
-	end
-	return result
-end
-
 -- returns the search radius in which a transporter will attempt to unload if the initial goal is blocked
 -- Clamped to MAX_UNLOAD_SEARCH_RADIUS
 -- The radius cannot exceed the unit's LOS (minus the max structure footprint) to avoid looping between attempts outside of LOS
@@ -347,8 +335,8 @@ local function ApplyUnloadChange(unitID, tag, x, y, z)
 	for i = 0, 2 do
 		insert[#insert + 1] = params[originalIndex + i] or params[1 + i]
 	end
-	if cmdID == CMD_UNLOAD_ALL and params[7] ~= nil then
-		insert[#insert + 1] = params[7]
+	if cmdID == CMD_UNLOAD_ALL and params[TransportAPI.UNLOAD_ALL_INCLUDE_BUILDINGS_PARAM] ~= nil then
+		insert[#insert + 1] = params[TransportAPI.UNLOAD_ALL_INCLUDE_BUILDINGS_PARAM]
 	end
 	replacingUnload[unitID] = true
 	spGiveOrderToUnit(unitID, CMD.INSERT, insert, CMD.OPT_ALT)
@@ -649,7 +637,7 @@ end
 ---@return number? x, number? y, number? z, number? originalX, number? originalY, number? originalZ, boolean? includeBuildings
 local function ReadUnloadAllParams(cmdParams)
 	local count = #cmdParams
-	local includeBuildings = cmdParams[7]
+	local includeBuildings = cmdParams[TransportAPI.UNLOAD_ALL_INCLUDE_BUILDINGS_PARAM]
 	if
 		not (cmdParams[1] and cmdParams[2] and cmdParams[3])
 		or (count ~= 3 and count ~= 6 and count ~= 7)
@@ -1801,7 +1789,7 @@ local function ExecuteUnloadAll(
 	includeBuildings
 )
 	local passengers = spGetUnitIsTransporting(transporterID)
-	local eligible = includeBuildings and passengers or mobilePassengers(passengers)
+	local eligible = includeBuildings and passengers or TransportAPI.GetMobilePassengers(passengers)
 	local canUnload = spGetUnitRulesParam(transporterID, "canUnload") ~= 0
 	if #eligible == 0 then
 		if canUnload then
@@ -1812,18 +1800,10 @@ local function ExecuteUnloadAll(
 		return
 	end
 
-	local padType = GetUnloadPadType(transporterID)
+	local padType = GetUnloadPadType(transporterID, nil, false, includeBuildings)
 	if not padType then
 		spUnitFinishCommand(transporterID)
 		return
-	end
-	if
-		not includeBuildings
-		and TransportAPI.HasAmphibCargo(passengers)
-		and not TransportAPI.HasAmphibCargo(eligible)
-	then
-		local padName = UnitDefs[padType].name:gsub("_amphib$", "")
-		padType = UnitDefNames[padName].id
 	end
 	local tx, ty, tz = spGetUnitPosition(transporterID)
 	---@cast tx -?
@@ -1872,14 +1852,11 @@ local function ExecuteUnloadAll(
 	if spTestBuildOrder(padType, dropX, dropY, dropZ, 0) == 1 then
 		BuggerOff(dropX, dropY, dropZ, padType, transporterID)
 	end
-	local targets = GetUnloadTargets(transporterID, nil, dropX, dropY, dropZ, true)
+	local targets = GetUnloadTargets(transporterID, nil, dropX, dropY, dropZ, true, includeBuildings)
 	if not targets then
 		spEcho("Error: unload targets unavailable for transporter " .. transporterID)
 		spUnitFinishCommand(transporterID)
 		return
-	end
-	if not includeBuildings then
-		targets = mobilePassengers(targets)
 	end
 	local dropped = droppedBy[transporterID] or {}
 	droppedBy[transporterID] = dropped

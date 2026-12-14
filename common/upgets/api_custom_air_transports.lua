@@ -60,6 +60,9 @@ local SEATS_TO_PAD_SIZE = { -- transporterSeats → unload pad size
 
 local CMD_LOAD_UNIT = GameCMD.TRANSPORT_LOAD_UNIT
 
+-- Unload-all params: destination XYZ, original XYZ, then 0 for mobile-only or 1 for all cargo (default).
+TransportAPI.UNLOAD_ALL_INCLUDE_BUILDINGS_PARAM = 7
+
 -- VARIABLES
 local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 
@@ -68,6 +71,7 @@ local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 -- function TransportAPI.GetUnitTransporter(...)          -- Read the passenger's transporter
 -- function TransportAPI.HasAmphibCargo(...)              -- Return true if any passenger is amphibious or hover
 -- function TransportAPI.GetUnloadTargets(...)            -- Return filtered list of passengers valid to unload at goal position
+-- function TransportAPI.GetUnloadablePassengers(...)     -- Filter passengers by unload position and terrain
 -- function TransportAPI.GetPassengerSize(...)            -- Return seat cost of a unit: customParams.nseats, else by mass
 -- function TransportAPI.GetPassengerSizeForDef(...)      -- Same, for a unit def (build menu, stats)
 -- function TransportAPI.IsTractorTransport(...)          -- Return true if the unit is a tractor beam transport
@@ -360,14 +364,47 @@ for uDefID, def in pairs(UnitDefs) do
 	end
 end
 
+---@param passengers UnitID[]
+---@return UnitID[]
+function TransportAPI.GetMobilePassengers(passengers)
+	local result = {}
+	for i = 1, #passengers do
+		local passengerID = passengers[i]
+		local defID = spGetUnitDefID(passengerID)
+		if not (defID and UnitDefs[defID].isImmobile) then
+			result[#result + 1] = passengerID
+		end
+	end
+	return result
+end
+
+---@param passengers UnitID[]
+---@param goalX number
+---@param goalY number
+---@param goalZ number
+---@return UnitID[]
+function TransportAPI.GetUnloadablePassengers(passengers, goalX, goalY, goalZ)
+	local result = {}
+	local ground = spGetGroundHeight(goalX, goalZ)
+	for i = 1, #passengers do
+		local passengerID = passengers[i]
+		local height = spGetUnitHeight(passengerID)
+		if height and goalY + height >= 0 and (TransportAPI.HasAmphibCargo({ passengerID }) or height + ground > 0) then
+			result[#result + 1] = passengerID
+		end
+	end
+	return result
+end
+
 ---@param transporterID UnitID
 ---@param passengerID UnitID|nil
 ---@param goalX number
 ---@param goalY number
 ---@param goalZ number
 ---@param unloadAll boolean|nil
+---@param includeBuildings boolean? defaults to true
 ---@return UnitID[]|nil passengerIDs
-function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ, unloadAll)
+function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ, unloadAll, includeBuildings)
 	local isAreaUnload = unloadAll
 	if isAreaUnload == nil then
 		local Q = spGetUnitCommands(transporterID, 2)
@@ -385,26 +422,14 @@ function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY,
 		if not units then
 			return nil
 		end
-		local writeIndex = 1
 		local passengerIDs = {}
-		local gy = spGetGroundHeight(goalX, goalZ)
 		for idx = 1, #units do
-			local uID = units[idx].passengerID
-			if TransportAPI.HasAmphibCargo({ uID }) then
-				-- Amphibious units float at water level (y=0); land units need ground contact.
-				passengerIDs[writeIndex] = uID
-				writeIndex = writeIndex + 1
-			else
-				-- land units require valid ground position, exclude from unloadees if this is not the case
-				local uHeight = spGetUnitHeight(uID)
-				---@cast uHeight -?
-				if uHeight + gy > 0 then
-					passengerIDs[writeIndex] = uID
-					writeIndex = writeIndex + 1
-				end
-			end
+			passengerIDs[#passengerIDs + 1] = units[idx].passengerID
 		end
-		return passengerIDs
+		if includeBuildings == false then
+			passengerIDs = TransportAPI.GetMobilePassengers(passengerIDs)
+		end
+		return TransportAPI.GetUnloadablePassengers(passengerIDs, goalX, goalY, goalZ)
 	end
 	-- only one passenger, no filter needed
 	return { passengerID }
@@ -537,8 +562,9 @@ end
 ---@param transporterID UnitID
 ---@param passengerID UnitID|nil
 ---@param queued boolean|nil the unload goes behind the current queue: count queued loads as cargo (ignored with a passengerID)
+---@param includeBuildings boolean? defaults to true
 ---@return number|nil padTypeDefID the whole cargo's pad, or with a passengerID one sized for that passenger's seats
-function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued)
+function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, includeBuildings)
 	local transporterSeats = spGetUnitRulesParam(transporterID, "transporterSeats") -- set by CargoHandler
 	if not transporterSeats then
 		spEcho(
@@ -569,7 +595,10 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued)
 			end
 		end
 	end
-	-- nothing aboard: the amphibious pad, so an empty transport shows where it could set down any cargo
+	if not passengerID and includeBuildings == false then
+		passengers = TransportAPI.GetMobilePassengers(passengers)
+	end
+	-- No eligible cargo: use the amphibious pad for an empty unload preview.
 	local noCargo = not passengers or #passengers == 0
 	local suffix = (noCargo or TransportAPI.HasAmphibCargo(passengers)) and "_amphib" or ""
 	local padSize = passengerID and SEATS_TO_PAD_SIZE[TransportAPI.GetPassengerSize(passengerID)]
