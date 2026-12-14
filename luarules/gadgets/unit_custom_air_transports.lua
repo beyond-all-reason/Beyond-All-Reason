@@ -107,6 +107,7 @@ local MOBILITY_DIST = MAP_SIZE_X * MAP_SIZE_Z -- priority offset: mobile < immob
 local ALLIED_DIST = 2 * MOBILITY_DIST -- priority offset: own team < allied < enemy
 local ENEMY_DIST = 2 * ALLIED_DIST
 local MAX_DIST_SQ = 2 * ENEMY_DIST -- guaranteed > any real sq distance on the map
+local ALLIED_READ = { allied = true }
 
 -- VARS
 local customTransportLoad = {} -- transporterDefID → LUS function or COB script function
@@ -571,6 +572,16 @@ local function replaceUnloadButton(unitID)
 	spRemoveUnitCmdDesc(unitID, index + 1)
 end
 
+---@param transporterID UnitID
+local function publishClaimedSeats(transporterID)
+	if spValidUnitID(transporterID) then
+		spSetUnitRulesParam(transporterID, "transporterClaimedSeats", queuedSeats[transporterID] or 0, ALLIED_READ)
+		local claims = transporterClaims[transporterID]
+		local list = claims and #claims > 0 and table.concat(claims, ",") or ""
+		spSetUnitRulesParam(transporterID, "transporterClaimedUnits", list, ALLIED_READ)
+	end
+end
+
 ---@param unitID UnitID
 ---@param unitDefID UnitDefID
 local function registerUnit(unitID, unitDefID)
@@ -587,6 +598,7 @@ local function registerUnit(unitID, unitDefID)
 		consecutiveFramesOverEnemyPassenger[unitID] = {} -- always: the enemy load mode can change live
 		transporterClaims[unitID] = {}
 		queuedSeats[unitID] = 0
+		publishClaimedSeats(unitID)
 		if customTransportUnload[unitDefID] then
 			replaceUnloadButton(unitID)
 		end
@@ -937,19 +949,9 @@ end
 
 -- claims readable by allies: the load preview draws which transport picks which unit.
 -- An enemy passenger gets none: its own team would be the one to read it.
-local ALLIED_READ = { allied = true }
 local function publishClaim(passengerID, transporterID, transporterAllyTeam)
 	if spValidUnitID(passengerID) and spGetUnitAllyTeam(passengerID) == transporterAllyTeam then
 		spSetUnitRulesParam(passengerID, "transportClaimedBy", transporterID or 0, ALLIED_READ)
-	end
-end
-local function publishClaimedSeats(transporterID)
-	if spValidUnitID(transporterID) then
-		spSetUnitRulesParam(transporterID, "transporterClaimedSeats", queuedSeats[transporterID] or 0, ALLIED_READ)
-		-- the claimed units themselves, for the unload preview to size its pads by
-		local claims = transporterClaims[transporterID]
-		local list = claims and #claims > 0 and table.concat(claims, ",") or ""
-		spSetUnitRulesParam(transporterID, "transporterClaimedUnits", list, ALLIED_READ)
 	end
 end
 
