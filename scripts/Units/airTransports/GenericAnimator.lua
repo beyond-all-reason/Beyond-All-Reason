@@ -136,6 +136,7 @@ function GenericAnimator.Killed(severity)
 			spSetUnitRadiusAndHeight(passengerID, passengerData.radius, passengerData.height)
 			spSetUnitPhysicalStateBit(passengerID, 128 + 512) -- PSTATE_BIT_FLYING | PSTATE_BIT_SKIDDING (matches engine ReleasePassengers releaseHeld path)
 		end
+		TransportAPI.ReleaseUnloadFootprint(passengerID)
 
 		local passengerDefID = spGetUnitDefID(passengerID)
 		local isParatrooper = passengerDefID

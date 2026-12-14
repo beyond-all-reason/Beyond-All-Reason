@@ -8,6 +8,7 @@ local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
 local spSpawnCEG = Spring.SpawnCEG
 local spMoveCtrlEnable = Spring.MoveCtrl.Enable
 local spMoveCtrlDisable = Spring.MoveCtrl.Disable
+local spMoveCtrlSetNoBlocking = Spring.MoveCtrl.SetNoBlocking
 local spMoveCtrlSetPosition = Spring.MoveCtrl.SetPosition
 local spMoveCtrlSetRotation = Spring.MoveCtrl.SetRotation
 local spMoveCtrlSetGunshipMoveTypeData = Spring.MoveCtrl.SetGunshipMoveTypeData
@@ -17,8 +18,8 @@ local spValidUnitID = Spring.ValidUnitID
 local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetGroundNormal = Spring.GetGroundNormal
-local spSetUnitRadiusAndHeight = Spring.SetUnitRadiusAndHeight
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spSetUnitPhysicalStateBit = Spring.SetUnitPhysicalStateBit
 local spPos2BuildPos = Spring.Pos2BuildPos
@@ -334,7 +335,7 @@ function TransportAnimator.Load(passengerData, doAnim)
 				newPassengerPosX, newPassengerPosY, newPassengerPosZ
 
 			Sleep(33)
-			if isDead(passengerData.id) then
+			if isDead(passengerData.id) or spGetUnitRulesParam(passengerData.id, "inLoadAnim") ~= transporterID then
 				aborted = true
 				break
 			end
@@ -405,20 +406,15 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 		local startRotX, startRotY, startRotZ = spGetUnitRotation(passengerData.id)
 		local goalRotX, goalRotY, goalRotZ
 		if UnitDefs[passengerDefID] and UnitDefs[passengerDefID].speed == 0 then
-			spSetUnitRadiusAndHeight(
-				passengerData.id,
-				slotPosY - spGetGroundHeight(slotPosX, slotPosZ) + 20,
-				passengerData.height
-			) -- reset radius/height in case we were transporting a building with custom values
 			if facing then
 				goalRotY = -facing * (PI / 2) -- build facing 1 (east) is yaw -pi/2
 			else
 				goalRotY = math.floor(startRotY / (PI / 2) + 0.5) * (PI / 2) -- cardinal facing
 			end
+			local buildFacing = facing or (-math.floor(goalRotY / (PI / 2) + 0.5)) % 4
 			---@cast passengerDefID -?
-			goalPosX, goalPosY, goalPosZ = spPos2BuildPos(passengerDefID, goalPosX, goalPosY, goalPosZ, facing or 0) -- always align buildings on build grid
-		else
-			spSetUnitRadiusAndHeight(passengerData.id, 0, passengerData.height) -- reset radius/height in case we were transporting a building with custom values
+			goalPosX, goalPosY, goalPosZ = spPos2BuildPos(passengerDefID, goalPosX, goalPosY, goalPosZ, buildFacing) -- always align buildings on build grid
+			TransportAPI.ReserveUnloadFootprint(passengerData.id, transporterID, goalPosX, goalPosZ, buildFacing)
 		end
 
 		if UnitDefs[passengerDefID] and UnitDefs[passengerDefID].upright then
@@ -429,6 +425,9 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 		end
 
 		spMoveCtrlEnable(passengerData.id) -- unlike Load(), Unload moves the unit via movectrl after detaching
+		if UnitDefs[passengerDefID].isImmobile then
+			spMoveCtrlSetNoBlocking(passengerData.id, true)
+		end
 
 		local aborted = false
 		-- reusable local vars to avoid allocations in this hot loop
@@ -469,7 +468,7 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 				newPassengerPosX, newPassengerPosY, newPassengerPosZ
 
 			Sleep(33)
-			if isDead(passengerData.id) then
+			if isDead(passengerData.id) or spGetUnitRulesParam(passengerData.id, "inUnloadAnim") ~= 1 then
 				aborted = true
 				break
 			end
@@ -487,6 +486,7 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 				-- Disabling MoveCtrl removes blocking; static units do not restore it themselves.
 				spSetUnitBlocking(passengerData.id, true)
 			end
+			TransportAPI.ReleaseUnloadFootprint(passengerData.id)
 			if groundHeight < 0 then
 				-- FLYING | SKIDDING lands and clears itself in the engine's skid code; FALLING (the parachute state)
 				-- only clears once the unit is below its ground height, which a hover set down on the surface never is
@@ -496,11 +496,11 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 		end
 	end
 
+	TransportAPI.ReleaseUnloadFootprint(passengerData.id)
 	resetSlot(passengerData.slotID)
 	local count = CargoHandler.Unregister(passengerData.id, cargo)
 	spSetUnitRulesParam(passengerData.id, "inUnloadAnim", 0, ALLIED_READ)
 	TransportAPI.EnablePassenger(passengerData.id)
-	spSetUnitRadiusAndHeight(passengerData.id, passengerData.radius, passengerData.height) -- reset radius/height in case we were transporting a building with custom values
 	if count == 0 then
 		TransportAnimator.HasCargo(false)
 	end

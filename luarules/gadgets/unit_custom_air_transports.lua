@@ -68,7 +68,6 @@ local spGetGameFrame = Spring.GetGameFrame
 local spMoveCtrlDisable = Spring.MoveCtrl.Disable
 local spGetAllyTeamList = Spring.GetAllyTeamList
 local spSetUnitPosition = Spring.SetUnitPosition
-local spSetUnitRadiusAndHeight = Spring.SetUnitRadiusAndHeight
 local spTestBuildOrder = Spring.TestBuildOrder
 local spClosestBuildPos = Spring.ClosestBuildPos
 local spGetUnitSensorRadius = Spring.GetUnitSensorRadius
@@ -2033,14 +2032,7 @@ function gadget:Initialize()
 		local unitDefID = spGetUnitDefID(unitID)
 		---@cast unitDefID -?
 		if spGetUnitRulesParam(unitID, "inUnloadAnim") == 1 then
-			spEcho("Repairing unit " .. unitID .. " stuck in unload anim on gadget initialization")
-			spMoveCtrlDisable(unitID)
-			spSetUnitRulesParam(unitID, "inUnloadAnim", 0, ALLIED_READ)
-			EnablePassenger(unitID)
-			spSetUnitRadiusAndHeight(unitID, UnitDefs[unitDefID].radius, UnitDefs[unitDefID].height)
-			local unitPosX, _, unitPosZ = spGetUnitPosition(unitID)
-			---@cast unitPosX -?
-			spSetUnitPosition(unitID, unitPosX, spGetGroundHeight(unitPosX, unitPosZ), unitPosZ)
+			TransportAPI.RepairUnload(unitID)
 		end
 		if (spGetUnitRulesParam(unitID, "inLoadAnim") or 0) > 0 then
 			spEcho("Repairing unit " .. unitID .. " stuck in load anim on gadget initialization")

@@ -23,7 +23,8 @@ if not Spring.GetModOptions().beta_tractorbeam then
 	return false
 end
 
-globalScope.TransportAPI = {}
+-- Unit scripts retain this table across gadget reloads.
+globalScope.TransportAPI = globalScope.TransportAPI or {}
 local TransportAPI = globalScope.TransportAPI
 
 -- SPRING API LOCALS
@@ -82,6 +83,151 @@ local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 -- function TransportAPI.EnablePassenger(...)             -- Restore build range and weapons after transport
 -- function TransportAPI.DisablePassenger(...)            -- Remove build range and weapons during transport
 -- function TransportAPI.CalculateTransporterSpeed(...)   -- Return speed multiplier based on cargo weight and mode settings
+
+if gadget then
+	-- Building-mask tiles span two ground squares; the engine initializes their mask to 1.
+	local tileSize = 2 * Game.squareSize
+	local tilesX, tilesZ = Game.mapSizeX / tileSize, Game.mapSizeZ / tileSize
+	local reservations = {} ---@type table<UnitID, { transporterID: UnitID, tiles: integer[], x: number, z: number, facing: integer }>
+	local tileOwners = {} ---@type table<integer, integer>
+	local RESERVATION_PARAM = "unloadReservation"
+	local PRIVATE_READ = { private = true }
+
+	---@param passengerID UnitID
+	---@param transporterID UnitID
+	---@param minX integer
+	---@param maxX integer
+	---@param minZ integer
+	---@param maxZ integer
+	---@param x number
+	---@param z number
+	---@param facing integer
+	local function reserveTiles(passengerID, transporterID, minX, maxX, minZ, maxZ, x, z, facing)
+		local tiles = {}
+		reservations[passengerID] = { transporterID = transporterID, tiles = tiles, x = x, z = z, facing = facing }
+		for tz = minZ, maxZ do
+			for tx = minX, maxX do
+				local tile = tz * tilesX + tx
+				local owners = tileOwners[tile] or 0
+				tiles[#tiles + 1] = tile
+				tileOwners[tile] = owners + 1
+				if owners == 0 then
+					Spring.SetSquareBuildingMask(tx, tz, 0)
+				end
+			end
+		end
+	end
+
+	---@param passengerID UnitID
+	function TransportAPI.ReleaseUnloadFootprint(passengerID)
+		local reservation = reservations[passengerID]
+		if not reservation then
+			return
+		end
+		for i = 1, #reservation.tiles do
+			local tile = reservation.tiles[i]
+			local owners = tileOwners[tile] - 1
+			if owners == 0 then
+				tileOwners[tile] = nil
+				Spring.SetSquareBuildingMask(tile % tilesX, math.floor(tile / tilesX), 1)
+			else
+				tileOwners[tile] = owners
+			end
+		end
+		reservations[passengerID] = nil
+		if spValidUnitID(passengerID) then
+			Spring.SetUnitRulesParam(passengerID, RESERVATION_PARAM, nil, PRIVATE_READ)
+		end
+	end
+
+	---@param passengerID UnitID
+	function TransportAPI.RepairUnload(passengerID)
+		if spValidUnitID(passengerID) and not Spring.GetUnitIsDead(passengerID) then
+			spEcho("Repairing unit " .. passengerID .. " stuck in unload anim")
+			Spring.SetUnitRulesParam(passengerID, "inUnloadAnim", 0, { allied = true })
+			Spring.MoveCtrl.Disable(passengerID)
+			TransportAPI.EnablePassenger(passengerID)
+			local def = UnitDefs[spGetUnitDefID(passengerID)]
+			Spring.SetUnitRadiusAndHeight(passengerID, def.radius, def.height)
+			local x, _, z = Spring.GetUnitPosition(passengerID)
+			---@cast x -?
+			---@cast z -?
+			local reservation = reservations[passengerID]
+			local height
+			if reservation then
+				x, z = reservation.x, reservation.z
+				height = math.max(0, spGetGroundHeight(x, z))
+				Spring.SetUnitRotation(passengerID, 0, -reservation.facing * math.pi / 2, 0)
+			else
+				height = spGetGroundHeight(x, z)
+			end
+			Spring.SetUnitPosition(passengerID, x, height, z)
+			Spring.SetUnitBlocking(passengerID, true, nil, true, true)
+		end
+		TransportAPI.ReleaseUnloadFootprint(passengerID)
+	end
+
+	---@param passengerID UnitID
+	---@param transporterID UnitID
+	---@param x number snapped landing position
+	---@param z number
+	---@param facing integer
+	function TransportAPI.ReserveUnloadFootprint(passengerID, transporterID, x, z, facing)
+		TransportAPI.ReleaseUnloadFootprint(passengerID)
+		local def = UnitDefs[spGetUnitDefID(passengerID)]
+		local halfX, halfZ = def.xsize * Game.squareSize * 0.5, def.zsize * Game.squareSize * 0.5
+		if facing % 2 == 1 then
+			halfX, halfZ = halfZ, halfX
+		end
+		local minX = math.max(0, math.floor((x - halfX) / tileSize))
+		local maxX = math.min(tilesX - 1, math.ceil((x + halfX) / tileSize) - 1)
+		local minZ = math.max(0, math.floor((z - halfZ) / tileSize))
+		local maxZ = math.min(tilesZ - 1, math.ceil((z + halfZ) / tileSize) - 1)
+		Spring.SetUnitRulesParam(
+			passengerID,
+			RESERVATION_PARAM,
+			string.format("%d:%d:%d:%d", transporterID, x, z, facing),
+			PRIVATE_READ
+		)
+		reserveTiles(passengerID, transporterID, minX, maxX, minZ, maxZ, x, z, facing)
+	end
+
+	function upget:Initialize()
+		local units = Spring.GetAllUnits()
+		for i = 1, #units do
+			local passengerID = units[i]
+			local encoded = spGetUnitRulesParam(passengerID, RESERVATION_PARAM)
+			if encoded ~= nil then
+				local message = "Invalid unload reservation for unit " .. passengerID
+				assert(type(encoded) == "string", message)
+				local carrier, targetX, targetZ, targetFacing = encoded:match("^(%d+):(%d+):(%d+):(%d+)$")
+				local transporterID = assert(tonumber(carrier), message)
+				local x, z = assert(tonumber(targetX), message), assert(tonumber(targetZ), message)
+				local facing = assert(tonumber(targetFacing), message)
+				assert(x <= Game.mapSizeX and z <= Game.mapSizeZ and facing <= 3, message)
+				TransportAPI.ReserveUnloadFootprint(passengerID, transporterID, x, z, facing)
+			end
+		end
+		for passengerID in pairs(reservations) do
+			TransportAPI.RepairUnload(passengerID)
+		end
+	end
+
+	function upget:UnitDestroyed(unitID)
+		TransportAPI.ReleaseUnloadFootprint(unitID)
+		for passengerID, reservation in pairs(reservations) do
+			if reservation.transporterID == unitID then
+				TransportAPI.ReleaseUnloadFootprint(passengerID)
+			end
+		end
+	end
+
+	function upget:Shutdown()
+		for passengerID in pairs(reservations) do
+			TransportAPI.RepairUnload(passengerID)
+		end
+	end
+end
 
 ---@param passengers UnitID[]|nil
 ---@return boolean hasAmphibCargo
