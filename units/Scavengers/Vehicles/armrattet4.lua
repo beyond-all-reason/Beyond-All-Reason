@@ -5,7 +5,7 @@ return {
 		energycost = 250000,
 		metalcost = 25000,
 		buildpic = "scavengers/armrattet4.DDS",
-		buildtime = 250000,
+		buildtime = 520000,
 		canmove = true,
 		collisionvolumeoffsets = "0 0 -2",
 		collisionvolumescales = "80 51 98",

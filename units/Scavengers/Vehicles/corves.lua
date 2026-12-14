@@ -5,7 +5,7 @@ return {
 		energycost = 550000,
 		metalcost = 26000,
 		buildpic = "corves.DDS",
-		buildtime = 260000,
+		buildtime = 550000,
 		canmove = true,
 		collisionvolumeoffsets = "0 0 0",
 		collisionvolumescales = "61 48 67",

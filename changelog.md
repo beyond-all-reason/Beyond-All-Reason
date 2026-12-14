@@ -165,9 +165,9 @@
   - Epic Goblin health 15800 -> 19600, range 475 -> 525
   - Epic Tumbleweed speed 20.1 -> 23.6, metal cost 15000 -> 10400, energy cost 150000 -> 169000, health 67000 -> 52000
   - Epic Recluse rocket damage 500 -> 620, reload 10s -> 8.2s, speed 36 -> 42, health 28000 -> 23500, metal cost 7500 -> 6600, energy cost 75000 -> 81000
-  - Ratte shell damage 1200 -> 1050
-  - Vesuvius metal cost 30000 -> 26000, build time 550000 -> 260000, main cannon area of effect 350 -> 380 with less falloff
-  - Epic Karganeth missile damage 700 -> 660
+  - Ratte shell damage 1200 -> 1050, build time 250000 -> 520000
+  - Vesuvius metal cost 30000 -> 26000, main cannon area of effect 350 -> 380 with less falloff
+  - Epic Karganeth missile damage 700 -> 660, build time 120000 -> 210000
   - Deadeye health 2700 -> 1740, blaster damage 834 -> 928, much smaller explosion when it dies
 - [Scavengers]
   - New final boss: the Devourer. Its weapons fire in turns.
