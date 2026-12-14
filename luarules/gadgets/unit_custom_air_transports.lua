@@ -1738,6 +1738,10 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 			BuggerOff(dropX, dropY, dropZ, padType, transporterID)
 		end
 		local targets = GetUnloadTargets(transporterID, drop.passengerID, dropX, dropY, dropZ, false)
+		if not targets then
+			spEcho("Error: unload targets unavailable for transporter " .. transporterID)
+			return
+		end
 		for j = 1, #targets do
 			local targetID = targets[j]
 			if not dropped[targetID] and not isUnderwater(targetID, dropY) then
@@ -1856,6 +1860,11 @@ local function ExecuteUnloadAll(
 		BuggerOff(dropX, dropY, dropZ, padType, transporterID)
 	end
 	local targets = GetUnloadTargets(transporterID, nil, dropX, dropY, dropZ, true)
+	if not targets then
+		spEcho("Error: unload targets unavailable for transporter " .. transporterID)
+		spUnitFinishCommand(transporterID)
+		return
+	end
 	if not includeBuildings then
 		targets = mobilePassengers(targets)
 	end

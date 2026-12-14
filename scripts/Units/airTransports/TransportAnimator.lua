@@ -303,7 +303,7 @@ function TransportAnimator.Load(passengerData, doAnim)
 	resetSlot(passengerData.slotID)
 	Move(passengerData.slotID, 2, -passengerData.height)
 
-	local count = CargoHandler.Register(passengerData.id, passengerData, cargo)
+	local count = CargoHandler.Register(passengerData.id, passengerData, cargo, CargoHandler.LOADING)
 	if count == 1 then
 		TransportAnimator.HasCargo(true)
 	end
@@ -367,6 +367,7 @@ function TransportAnimator.Load(passengerData, doAnim)
 	if not aborted then
 		passengerData.animProgress = 1
 		spUnitAttach(transporterID, passengerData.id, passengerData.slotID)
+		CargoHandler.SetCargoState(passengerData, CargoHandler.CARRIED, cargo)
 		spSetUnitBlocking(passengerData.id, nil, nil, false, false) -- should not collide with projectiles or ray segments while attached
 	else
 		passengerData.animProgress = nil
@@ -395,6 +396,7 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 	end
 	TransportAPI.DisablePassenger(passengerData.id)
 	passengerData.unloading = true
+	CargoHandler.SetCargoState(passengerData, CargoHandler.UNLOADING, cargo)
 	CargoHandler.BeginUnloading(cargo)
 	spUnitDetach(passengerData.id)
 	spSetUnitBlocking(passengerData.id, nil, nil, true, true) -- restore upon starting the detach process
