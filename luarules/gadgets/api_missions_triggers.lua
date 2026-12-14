@@ -592,8 +592,18 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	runBatch(onUnitDestroyed, unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
 end
 
-function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag)
-	dispatchConditionCallin("UnitCommand", unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag)
+function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, _, _, _, fromInsert)
+	dispatchConditionCallin(
+		"UnitCommand",
+		unitID,
+		unitDefID,
+		unitTeam,
+		cmdID,
+		cmdParams,
+		cmdOptions,
+		cmdTag,
+		fromInsert
+	)
 end
 
 function gadget:UnitIdlePost(unitID, idled)
