@@ -23,7 +23,7 @@ return {
 		metalcost = 50,
 		metalstorage = 50,
 		objectname = "Units/ARMMEX.s3o",
-		onoffable = true,
+		onoffable = false,
 		script = "Units/ARMMEX.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallMex",

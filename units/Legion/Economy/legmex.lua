@@ -23,7 +23,7 @@ return {
 		maxslope = 30,
 		metalstorage = 50,
 		objectname = "Units/LEGMEX.s3o",
-		onoffable = true,
+		onoffable = false,
 		script = "Units/LEGMEX.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallMex",

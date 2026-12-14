@@ -20,7 +20,7 @@ return {
 		metalstorage = 600,
 		minwaterdepth = 15,
 		objectname = "Units/leganavalmex.s3o",
-		onoffable = true,
+		onoffable = false,
 		script = "Units/leganavalmex.cob",
 		seismicsignature = 0,
 		selfdestructas = "largeBuildingExplosionGenericSelfd-uw",
