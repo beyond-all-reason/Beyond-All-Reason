@@ -10,6 +10,9 @@
   - Right-click offers Load for size-compatible cargo even when full; hold Ctrl to force known-overcapacity single-target load orders.
   - Load previews show seats before and after the hovered passenger, explicit unknown capacity, and clearer fit/full colors.
   - Queued area loads remain usable when future capacity is uncertain; tentative pickup lines are orange.
+  - Normal Unload orders leave buildings aboard. Use Unload Buildings to place them; press the unload key again to switch between mobile units and buildings. Building placement previews stay near the cursor when multiple transports are selected.
+  - Queued unloads with uncertain cargo include buildings; a full unload on land clears projected cargo uncertainty.
+  - Shift unload switches between remaining cargo kinds, then disarms when both are exhausted. Rearming still works while Shift is held.
 - [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost

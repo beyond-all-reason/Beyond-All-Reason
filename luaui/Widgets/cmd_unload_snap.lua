@@ -21,8 +21,9 @@ end
 -- drops go to spots TestBuildOrder found free (LOS aware, unlike ClosestBuildPos), so the ghost is where it lands
 
 local TransportUI = VFS.Include("luaui/Include/transport_ui.lua")
-local CMD_UNLOAD_ALL = GameCMD.TRANSPORT_UNLOAD_ALL -- a drop of the whole cargo; the transports' unload button
+local CMD_UNLOAD_ALL = GameCMD.TRANSPORT_UNLOAD_ALL -- mobile cargo; buildings use named drops
 local CMD_UNLOAD_NAMED = GameCMD.TRANSPORT_UNLOAD_UNIT -- a drop of one passenger
+local CMD_UNLOAD_BUILDING = GameCMD.TRANSPORT_UNLOAD_BUILDING
 -- the engine's own unload commands still count: other transports and other widgets give them
 local AREA_UNLOAD_COMMANDS = { [CMD_UNLOAD_ALL] = true, [CMD.UNLOAD_UNITS] = true }
 local NAMED_UNLOAD_COMMANDS = { [CMD_UNLOAD_NAMED] = true, [CMD.UNLOAD_UNIT] = true }
@@ -33,6 +34,10 @@ local UNLOAD_COMMANDS = {
 	[CMD.UNLOAD_UNIT] = true,
 }
 local QUEUED_UNLOAD_COMMANDS = UNLOAD_COMMANDS
+local UNLOAD_MODE_COMMANDS = { [CMD_UNLOAD_BUILDING] = true }
+for cmdID in pairs(UNLOAD_COMMANDS) do
+	UNLOAD_MODE_COMMANDS[cmdID] = true
+end
 -- the engine command that does the same for a transport without a tractor beam
 local ENGINE_UNLOAD = {
 	[CMD_UNLOAD_ALL] = CMD.UNLOAD_UNITS,
@@ -101,7 +106,7 @@ local defHalfX, defHalfZ = {}, {} ---@type table<integer, number>, table<integer
 local defRadius = {} ---@type table<integer, number>
 local maxRadius = 0 ---@type number
 for unitDefID, ud in pairs(UnitDefs) do
-	isImmobile[unitDefID] = ud.speed == 0
+	isImmobile[unitDefID] = ud.isImmobile == true
 	defRadius[unitDefID] = ud.radius
 	maxRadius = mathMax(maxRadius, ud.radius)
 	defHalfX[unitDefID] = ud.xsize * Game.squareSize * 0.5
@@ -155,6 +160,7 @@ end
 ---@field spots UnloadSpot[]?
 ---@field transportID integer? the transport whose queue holds it
 ---@field passengerID integer? a single named drop
+---@field includeBuildings boolean?
 
 ---@class UnloadPad : QueuedPad
 ---@field transportID integer
@@ -167,6 +173,7 @@ end
 ---@field unitID integer
 ---@field padDefID integer
 ---@field passengerID integer?
+---@field includeBuildings boolean?
 ---@field hasCargo boolean?
 ---@field dist number?
 ---@field x number? the point asked for, when not the plan's
@@ -194,6 +201,7 @@ end
 ---@field heading number
 ---@field ox number
 ---@field oz number
+---@field transportID integer
 
 local plan ---@type UnloadPlan?
 local ghosts = {} ---@type { id: any, defID: integer, x: number, z: number, rot: number }[]
@@ -204,29 +212,116 @@ local lineDirty = false
 local press ---@type { notified: boolean?, formation: boolean?, otherOwner: boolean? }? a right press custom formations may swallow
 local drop ---@type { [1]: integer, [2]: integer }? transportID, passengerID picked in the info panel
 local dropPlaced = false -- disarm after a single drop
+local disarmWhenEmpty = false
 local rearmDrop = false -- re-arm after a click on a blocked building spot
 local lineReserve ---@type UnloadRect[]? pads already handed out along the line custom formations is giving
 local areaDrag ---@type { cx: number, cz: number, reach: number? }? where an area unload drag started, and how far a click there reaches
 local testCache, testCacheFrame = {}, -math.huge ---@type table<number, table<number, table<number, boolean>>>, number
 local lastQueueScan = -math.huge
+local kindsCache = {} ---@type table<integer, { time: any, units: integer, buildings: integer, known: boolean }>
+local forceBuildings = false
+local lastBuildingsAboard = false
 
 local function selectedTransports()
 	return TransportUI.tractorTransports(TransportAPI, spGetSelectedUnits())
 end
 
 local function unloadMode()
-	return TransportUI.commandMode(UNLOAD_COMMANDS)
+	return TransportUI.commandMode(UNLOAD_MODE_COMMANDS)
 end
 
--- the passengers an unload sets down: those aboard and, behind the queue, the ones claimed or queued to load
+local function isBuildingUnit(unitID)
+	local defID = spGetUnitDefID(unitID)
+	return defID ~= nil and isImmobile[defID] == true
+end
+
 ---@param unitID integer
 ---@param shift boolean?
----@return integer[]?
-local function cargoOf(unitID, shift)
+---@return integer[]? cargo
+---@return number? seats
+local function rawCargo(unitID, shift)
 	if shift then
 		return TransportAPI.GetExpectedCargo(unitID)
 	end
-	return spGetUnitIsTransporting(unitID) or {}
+	local manifest = TransportAPI.GetUnitIsTransporting(unitID)
+	if not manifest then
+		return nil
+	end
+	local cargo = {}
+	for i = 1, #manifest do
+		if manifest[i].state ~= 3 then
+			cargo[#cargo + 1] = manifest[i].passengerID
+		end
+	end
+	return cargo
+end
+
+---@param unitID integer
+---@param shift boolean?
+---@param buildings boolean?
+---@param includeUncertainBuildings boolean?
+---@return integer[]?
+---@return boolean? uncertain
+local function cargoOf(unitID, shift, buildings, includeUncertainBuildings)
+	local cargo, seats = rawCargo(unitID, shift)
+	if not cargo then
+		return nil
+	end
+	local uncertain = shift and seats == nil
+	local result = {}
+	for i = 1, #cargo do
+		if (includeUncertainBuildings and uncertain) or isBuildingUnit(cargo[i]) == (buildings == true) then
+			result[#result + 1] = cargo[i]
+		end
+	end
+	return result, uncertain
+end
+
+---@return integer units, integer buildings, boolean known
+local function cargoKinds(shift)
+	local slot = shift and 2 or 1
+	local now = spGetTimer()
+	local cached = kindsCache[slot]
+	if cached and spDiffTimers(now, cached.time) < 0.1 then
+		return cached.units, cached.buildings, cached.known
+	end
+	local units, buildings, known = 0, 0, true
+	local transports = selectedTransports()
+	for i = 1, #transports do
+		local cargo, seats = rawCargo(transports[i], shift)
+		if cargo then
+			for j = 1, #cargo do
+				if isBuildingUnit(cargo[j]) then
+					buildings = buildings + 1
+				else
+					units = units + 1
+				end
+			end
+			if shift and seats == nil then
+				units = units + 1 -- unknown area pickups may still contain mobile units
+				known = false
+			end
+		else
+			known = false
+		end
+	end
+	kindsCache[slot] = { time = now, units = units, buildings = buildings, known = known }
+	return units, buildings, known
+end
+
+local function placingBuildings(shift)
+	if forceBuildings then
+		return true
+	end
+	if drop then
+		return isBuildingUnit(drop[2])
+	end
+	local _, active = Spring.GetActiveCommand()
+	if active == CMD_UNLOAD_BUILDING then
+		return true
+	end
+	local units, buildings = cargoKinds(shift)
+	return units == 0 and buildings > 0
 end
 
 local function isCarrying(transportID, passengerID)
@@ -391,6 +486,7 @@ local function rememberIssued(pad, transportID, replacesQueue)
 		hx = pad.hx,
 		hz = pad.hz,
 		transportID = transportID,
+		includeBuildings = pad.includeBuildings,
 	}
 	recentPads[#recentPads + 1] = { pad = queued, timer = spGetTimer(), passengerID = pad.passengerID }
 	queuedPads[#queuedPads + 1] = queued
@@ -419,12 +515,21 @@ local function collectQueuedPads(transports)
 				local passengerID = (NAMED_UNLOAD_COMMANDS[commandID] and params[4] or nil) --[[@as UnitID?]]
 				local buildingDefID = passengerID and spGetUnitDefID(passengerID)
 				local isBuilding = buildingDefID and isImmobile[buildingDefID]
-				local cargo = (passengerID and { passengerID } or spGetUnitIsTransporting(unitID) or {}) --[[@as UnitID[] ]]
+				local tractor = TransportAPI.IsTractorTransport(unitID)
+				local cargo
+				if passengerID then
+					cargo = { passengerID }
+				elseif tractor then
+					cargo = cargoOf(unitID, false) or {}
+				else
+					cargo = spGetUnitIsTransporting(unitID) or {}
+				end
 				local padDefID = isBuilding and buildingDefID
-					or (TransportAPI.IsTractorTransport(unitID) and TransportAPI.GetUnloadPadType(
+					or (tractor and TransportAPI.GetUnloadPadType(
 						unitID,
 						passengerID,
-						true
+						true,
+						params[TransportAPI.UNLOAD_ALL_INCLUDE_BUILDINGS_PARAM] ~= 0
 					))
 					or (cargo[1] and spGetUnitDefID(cargo[1]))
 				if padDefID then
@@ -476,11 +581,10 @@ local function collectQueuedPads(transports)
 	return pads
 end
 
--- units flying in are counted in the used seats before they are aboard, whatever the shift: they are set down
--- after the animation. Claimed or queued ones are in the expected cargo, which only a queued unload waits for.
 ---@param unitID integer
 local function hasCargoAboard(unitID)
-	return (spGetUnitRulesParam(unitID, "transporterUsedSeats") or 0) > 0
+	local cargo = cargoOf(unitID, false)
+	return cargo ~= nil and #cargo > 0
 end
 
 -- what each transport would set down, and which of them count: those with cargo, claims or units flying in. The empty
@@ -490,6 +594,7 @@ end
 ---@field unitID integer
 ---@field cargo integer[]
 ---@field hasCargo boolean
+---@field includeBuildings boolean?
 
 ---@param transports integer[]
 ---@param shift boolean?
@@ -499,12 +604,12 @@ local function unloadCandidates(transports, shift)
 	local anyCargo, anyClaims, unavailable = false, false, false
 	for i = 1, #transports do
 		local unitID = transports[i]
-		local cargo = cargoOf(unitID, shift)
+		local cargo, uncertain = cargoOf(unitID, shift, false, true)
 		local claims = TransportAPI.GetClaimedUnits(unitID)
 		if cargo then
 			local hasCargo = #cargo > 0 or hasCargoAboard(unitID)
-			anyCargo = anyCargo or hasCargo
-			all[#all + 1] = { unitID = unitID, cargo = cargo, hasCargo = hasCargo }
+			anyCargo = anyCargo or hasCargo or uncertain
+			all[#all + 1] = { unitID = unitID, cargo = cargo, hasCargo = hasCargo, includeBuildings = uncertain }
 		else
 			unavailable = true
 		end
@@ -517,7 +622,7 @@ local function unloadCandidates(transports, shift)
 	local fallback = SHOW_FALLBACK_PADS and not anyCargo and not anyClaims and not unavailable
 	local counted = {} ---@type UnloadCandidate[]
 	for i = 1, #all do
-		if all[i].hasCargo or fallback then
+		if all[i].hasCargo or all[i].includeBuildings or fallback then
 			counted[#counted + 1] = all[i]
 		end
 	end
@@ -536,11 +641,17 @@ local function chooseTransports(cx, cz, shift)
 	for i = 1, #candidates do
 		local candidate = candidates[i]
 		local unitID = candidate.unitID
-		local padDefID = TransportAPI.GetUnloadPadType(unitID, nil, shift) ---@type integer?
+		local padDefID = TransportAPI.GetUnloadPadType(unitID, nil, shift, candidate.includeBuildings == true) ---@type integer?
 		local ux, _, uz = spGetUnitPosition(unitID)
 		if padDefID and ux then
 			local dist = (ux - cx) * (ux - cx) + (uz - cz) * (uz - cz)
-			chosen[#chosen + 1] = { unitID = unitID, hasCargo = candidate.hasCargo, padDefID = padDefID, dist = dist }
+			chosen[#chosen + 1] = {
+				unitID = unitID,
+				hasCargo = candidate.hasCargo,
+				padDefID = padDefID,
+				dist = dist,
+				includeBuildings = candidate.includeBuildings,
+			}
 		end
 	end
 	-- big pads claim the inner spots, then the closest transport goes first
@@ -580,6 +691,7 @@ local function cargoLayout(transportID, passengers)
 			local ox, oz = aboard and px - tx or 0, aboard and pz - tz or 0
 			layout[#layout + 1] = {
 				id = passengerID,
+				transportID = transportID,
 				defID = defID,
 				fwd = ox * sinH + oz * cosH,
 				side = ox * cosH - oz * sinH,
@@ -629,38 +741,20 @@ landingSpots = function(transportID, passengers, padX, padZ, from, exact)
 	return spots, arrive
 end
 
--- buildings to set down: one picked in the info panel, or the whole cargo of the only selected transport
--- when all of it is buildings
----@return integer? transportID, integer[]? passengers
+---@return { id: integer, passengers: integer[] }[]
 local function buildingsToPlace(shift)
 	if drop then
-		local defID = spGetUnitDefID(drop[2])
-		if defID and isImmobile[defID] then
-			return drop[1], { drop[2] }
-		end
-		return nil
+		return isBuildingUnit(drop[2]) and { { id = drop[1], passengers = { drop[2] } } } or {}
 	end
+	local loads = {}
 	local transports = selectedTransports()
-	if #transports ~= 1 then
-		return nil
-	end
-	local transportID = transports[1]
-	local carried = spGetUnitIsTransporting(transportID) or {} ---@type integer[]
-	local expected = shift and TransportAPI.GetExpectedCargo(transportID)
-	if shift and not expected then
-		return nil
-	end
-	local moreComing = expected and #expected > #carried
-	if #carried == 0 or moreComing then
-		return nil
-	end
-	for i = 1, #carried do
-		local defID = spGetUnitDefID(carried[i])
-		if not (defID and isImmobile[defID]) then
-			return nil
+	for i = 1, #transports do
+		local buildings = cargoOf(transports[i], shift, true)
+		if buildings and #buildings > 0 then
+			loads[#loads + 1] = { id = transports[i], passengers = buildings }
 		end
 	end
-	return transportID, carried
+	return loads
 end
 
 ---@return UnloadPlan
@@ -669,59 +763,76 @@ local function newPlan(cx, cz, shift)
 end
 
 -- buildings set down like a build order, in their cargo layout turned by the build facing
+---@param loads { id: integer, passengers: integer[] }[]
 ---@return UnloadPlan?
-local function placementPlan(transportID, passengers, cx, cz, shift)
-	local layout = cargoLayout(transportID, passengers)
-	if not layout or #layout == 0 then
+local function placementPlan(loads, cx, cz, shift)
+	local layout = {} ---@type CargoOffset[]
+	local ignore = {} ---@type table<integer, true>
+	for i = 1, #loads do
+		local load = loads[i]
+		local entries = cargoLayout(load.id, load.passengers)
+		if entries then
+			for j = 1, #entries do
+				layout[#layout + 1] = entries[j]
+			end
+			for unitID in pairs(ownUnits(load.id)) do
+				ignore[unitID] = true
+			end
+		end
+	end
+	if #layout == 0 then
 		return nil
 	end
 	local facing = spGetBuildFacing() or 0
 	local facingAngle = facing * HALF_PI
 	local sinF, cosF = mathSin(facingAngle), mathCos(facingAngle)
 
-	local minGap, widest = math.huge, 0 ---@type number, number
 	for i = 1, #layout do
 		local entry = layout[i]
 		if #layout > 1 then
 			entry.ox, entry.oz = turned(entry.fwd, entry.side, sinF, cosF)
 		end
-		widest = mathMax(widest, 2 * defHalfX[entry.defID], 2 * defHalfZ[entry.defID])
-		for j = 1, i - 1 do
-			local other = layout[j] --[[@as CargoOffset]]
-			minGap = mathMin(minGap, mathSqrt((entry.ox - other.ox) ^ 2 + (entry.oz - other.oz) ^ 2))
-		end
 	end
-	local spread = (#layout > 1 and minGap > 0 and minGap < widest) and widest / minGap or 1
 
 	local reserved = shift and queuedRects() or {}
-	local ignore = ownUnits(transportID)
 	local placed = {} ---@type UnloadRect[]
 	local result = newPlan(cx, cz, shift)
 	result.facing, result.place = facing, true
 	for i = 1, #layout do
 		local entry = layout[i]
 		local hx, hz = footprintHalf(entry.defID, facing)
-		local wx, wz = cx + entry.ox * spread, cz + entry.oz * spread
+		local wx, wz = cx + entry.ox, cz + entry.oz
 		local bx, by, bz = spPos2BuildPos(entry.defID, wx, spGetGroundHeight(wx, wz), wz, facing)
-		-- grid snapping can still bring two together: step this one outward until it is clear
-		local stepX, stepZ = entry.ox >= 0 and BUILD_SQUARE or -BUILD_SQUARE, 0
+		local stepX, stepZ = entry.ox >= 0 and 1 or -1, 0
 		if mathAbs(entry.oz) > mathAbs(entry.ox) then
-			stepX, stepZ = 0, entry.oz >= 0 and BUILD_SQUARE or -BUILD_SQUARE
+			stepX, stepZ = 0, entry.oz >= 0 and 1 or -1
 		end
-		for _ = 1, 8 do
-			if not overlaps(bx, bz, hx, hz, placed) then
-				break
+		if overlaps(bx, bz, hx, hz, placed) then
+			-- Clear the occupied strip in one pass, keeping every move on the build grid.
+			for j = 1, #placed do
+				local other = placed[j]
+				if stepX ~= 0 and mathAbs(bz - other.z) < hz + other.hz then
+					local distance = (other.x - bx) * stepX + hx + other.hx
+					if distance > 0 then
+						bx = bx + stepX * math.ceil(distance / BUILD_SQUARE) * BUILD_SQUARE
+					end
+				elseif stepZ ~= 0 and mathAbs(bx - other.x) < hx + other.hx then
+					local distance = (other.z - bz) * stepZ + hz + other.hz
+					if distance > 0 then
+						bz = bz + stepZ * math.ceil(distance / BUILD_SQUARE) * BUILD_SQUARE
+					end
+				end
 			end
-			local nx, nz = bx + stepX, bz + stepZ
-			bx, by, bz = spPos2BuildPos(entry.defID, nx, spGetGroundHeight(nx, nz), nz, facing)
+			bx, by, bz = spPos2BuildPos(entry.defID, bx, spGetGroundHeight(bx, bz), bz, facing)
 		end
-		placed[#placed + 1] = { x = bx, z = bz, hx = hx, hz = hz }
 		local fits = spotFree(entry.defID, bx, by, bz, facing)
 			and standingClear(bx, by, bz, ignore)
 			and not overlaps(bx, bz, hx, hz, reserved)
+			and not overlaps(bx, bz, hx, hz, placed)
+		placed[#placed + 1] = { x = bx, z = bz, hx = hx, hz = hz }
 		result.place = result.place and fits
 		result.pads[i] = {
-			transportID = transportID,
+			transportID = entry.transportID,
 			padDefID = entry.defID,
 			x = bx,
 			y = by,
@@ -783,7 +894,7 @@ end
 
 -- a transport's whole cargo on the free pad nearest x, z
 ---@param p UnloadPlan
-local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget)
+local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, includeBuildings)
 	local px, py, pz, left = findPadSpot(padDefID, x, z, reserved, budget)
 	if px and py and pz then
 		---@type UnloadPad
@@ -793,21 +904,27 @@ local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget)
 			x = px,
 			y = py,
 			z = pz,
-			spots = landingSpots(transportID, spGetUnitIsTransporting(transportID) or {}, px, pz),
+			spots = landingSpots(transportID, cargoOf(transportID, p.shift, false, includeBuildings) or {}, px, pz),
+			includeBuildings = includeBuildings,
 		}
 		p.pads[#p.pads + 1] = pad
 		reserved[#reserved + 1] = padRect(pad)
 	else
-		p.failed[#p.failed + 1] = { unitID = transportID, padDefID = padDefID, x = x, z = z }
+		p.failed[#p.failed + 1] = {
+			unitID = transportID,
+			padDefID = padDefID,
+			x = x,
+			z = z,
+			includeBuildings = includeBuildings,
+		}
 	end
 	return left
 end
 
 ---@return UnloadPlan?
 local function makePlan(cx, cz, shift)
-	local placeTransport, buildings = buildingsToPlace(shift)
-	if placeTransport then
-		return placementPlan(placeTransport, buildings, cx, cz, shift)
+	if placingBuildings(shift) then
+		return placementPlan(buildingsToPlace(shift), cx, cz, shift)
 	end
 	local reserved = shift and queuedRects() or {}
 	local result = newPlan(cx, cz, shift)
@@ -821,7 +938,16 @@ local function makePlan(cx, cz, shift)
 	end
 	local budget = SEARCH_BUDGET ---@type number
 	for i = 1, #chosen do
-		budget = addCargoPad(result, chosen[i].unitID, chosen[i].padDefID, cx, cz, reserved, budget)
+		budget = addCargoPad(
+			result,
+			chosen[i].unitID,
+			chosen[i].padDefID,
+			cx,
+			cz,
+			reserved,
+			budget,
+			chosen[i].includeBuildings
+		)
 	end
 	return result
 end
@@ -863,8 +989,8 @@ end
 local function spreadPlan(cx, cz, radius, shift, transports, reserved)
 	local loads, total = {}, 0
 	for i = 1, #transports do
-		local carried = cargoOf(transports[i], shift)
-		if not carried then
+		local carried, uncertain = cargoOf(transports[i], shift)
+		if not carried or uncertain then
 			return nil
 		end
 		local x, _, z = spGetUnitPosition(transports[i])
@@ -912,7 +1038,7 @@ end
 -- cargo for a drawn line, for the transports that count in the selection (see unloadCandidates). Every unload
 -- transport selected must be a tractor beam one.
 ---@param shift boolean? the key held when not given
----@return { unitID: integer, cargo: integer[], along: number }[]? loads, integer points
+---@return { unitID: integer, cargo: integer[], along: number, includeBuildings: boolean? }[]? loads, integer points
 local function lineCargo(shift)
 	if shift == nil then
 		shift = TransportUI.shiftHeld()
@@ -932,8 +1058,16 @@ local function lineCargo(shift)
 	local candidates = unloadCandidates(transports, shift)
 	for i = 1, #candidates do
 		local candidate = candidates[i]
-		loads[#loads + 1] = { unitID = candidate.unitID, cargo = candidate.cargo, along = 0 }
+		loads[#loads + 1] = {
+			unitID = candidate.unitID,
+			cargo = candidate.cargo,
+			along = 0,
+			includeBuildings = candidate.includeBuildings,
+		}
 		total = total + #candidate.cargo
+	end
+	if #loads == 1 and loads[1].includeBuildings then
+		return nil, 0
 	end
 	-- several transports: a point each for the whole cargo; one transport: a point per passenger
 	local points = #loads > 1 and #loads or total
@@ -1028,16 +1162,63 @@ local function syncGhosts()
 	trimGhosts(count)
 end
 
--- transports only have the area unload button; CommandNotify gets its click as a point
 local function armUnload()
 	local index = Spring.GetCmdDescIndex(CMD_UNLOAD_ALL) or Spring.GetCmdDescIndex(CMD.UNLOAD_UNITS)
 	return index ~= nil and spSetActiveCommand(index)
+end
+
+local function armBuildingUnload()
+	local index = Spring.GetCmdDescIndex(CMD_UNLOAD_BUILDING)
+	return index ~= nil and spSetActiveCommand(index)
+end
+
+local function unloadKey()
+	local units, buildings = cargoKinds(TransportUI.shiftHeld())
+	local _, active = Spring.GetActiveCommand()
+	if units == 0 or buildings == 0 or not UNLOAD_MODE_COMMANDS[active or 0] then
+		return
+	end
+	local armed = active == CMD_UNLOAD_BUILDING and armUnload() or active ~= CMD_UNLOAD_BUILDING and armBuildingUnload()
+	if armed then
+		drop, plan = nil, nil
+		return true
+	end
+end
+
+local function cycleUnload()
+	local units, buildings = cargoKinds(TransportUI.shiftHeld())
+	local _, active = Spring.GetActiveCommand()
+	local armed
+	if active == CMD_UNLOAD_BUILDING then
+		armed = units > 0 and armUnload()
+	elseif UNLOAD_MODE_COMMANDS[active or 0] then
+		armed = buildings > 0 and armBuildingUnload()
+	else
+		armed = units == 0 and buildings > 0 and armBuildingUnload() or armUnload()
+	end
+	if armed then
+		drop, plan = nil, nil
+	end
+	return armed or nil
 end
 
 local function finishDrop()
 	if drop then
 		drop = nil
 		dropPlaced = true
+	end
+end
+
+local function unloadAllParams(x, y, z, includeBuildings)
+	local params = { x, y, z, x, y, z }
+	params[TransportAPI.UNLOAD_ALL_INCLUDE_BUILDINGS_PARAM] = includeBuildings and 1 or 0
+	return params
+end
+
+local function markQueuedUnload(shift)
+	if shift and unloadMode() == "active" then
+		disarmWhenEmpty = true
+		kindsCache = {}
 	end
 end
 
@@ -1049,10 +1230,16 @@ local function issuePlan(p, options, insertAt)
 	end
 	-- a transport's later drops queue behind its first
 	local given = {} ---@type table<integer, true>
-	local function give(transportID, params)
+	local function give(transportID, params, includeBuildings)
 		local cmdID = params[4] and CMD_UNLOAD_NAMED or CMD_UNLOAD_ALL
+		if cmdID == CMD_UNLOAD_ALL then
+			params = unloadAllParams(params[1], params[2], params[3], includeBuildings)
+		end
 		if insertAt then
-			local order = { insertAt, cmdID, 0, params[1], params[2], params[3], params[4], params[5] }
+			local order = { insertAt, cmdID, 0 }
+			for i = 1, #params do
+				order[#order + 1] = params[i]
+			end
 			spGiveOrderToUnit(transportID, CMD.INSERT, order, CMD.OPT_ALT)
 			insertAt = insertAt + 1
 			return
@@ -1063,14 +1250,17 @@ local function issuePlan(p, options, insertAt)
 	for i = 1, #p.pads do
 		local pad = p.pads[i]
 		local replacesQueue = not insertAt and not given[pad.transportID] and not hasShift(options)
-		give(pad.transportID, { pad.x, pad.y, pad.z, pad.passengerID, p.place and p.facing or nil })
+		give(pad.transportID, { pad.x, pad.y, pad.z, pad.passengerID, p.place and p.facing or nil }, pad.includeBuildings)
 		rememberIssued(pad, pad.transportID, replacesQueue)
 	end
 	-- no free spot found here: hand the raw point to the gadget, which searches with everything it knows
 	for i = 1, #p.failed do
 		local entry = p.failed[i]
 		local x, z = entry.x or p.cx, entry.z or p.cz
-		give(entry.unitID, { x, spGetGroundHeight(x, z), z, entry.passengerID })
+		give(entry.unitID, { x, spGetGroundHeight(x, z), z, entry.passengerID }, entry.includeBuildings)
+	end
+	if next(given) then
+		markQueuedUnload(p.shift)
 	end
 	finishDrop()
 end
@@ -1081,7 +1271,11 @@ local function dropUnit(transportID, passengerID)
 	if #selected ~= 1 or selected[1] ~= transportID or not TransportAPI.IsTractorTransport(transportID) then
 		return false
 	end
-	if not isCarrying(transportID, passengerID) or not armUnload() then
+	if not isCarrying(transportID, passengerID) then
+		return false
+	end
+	local arm = isBuildingUnit(passengerID) and armBuildingUnload or armUnload
+	if not arm() then
 		return false
 	end
 	drop = { transportID, passengerID }
@@ -1152,9 +1346,18 @@ local function linePlan(nodes, shift)
 	for i = 1, #loads do
 		local load = loads[i]
 		if #loads > 1 then
-			local padDefID = TransportAPI.GetUnloadPadType(load.unitID, nil, shift) ---@type integer?
+			local padDefID = TransportAPI.GetUnloadPadType(load.unitID, nil, shift, load.includeBuildings == true) ---@type integer?
 			if padDefID then
-				budget = addCargoPad(result, load.unitID, padDefID, nodes[i][1], nodes[i][3], reserved, budget)
+				budget = addCargoPad(
+					result,
+					load.unitID,
+					padDefID,
+					nodes[i][1],
+					nodes[i][3],
+					reserved,
+					budget,
+					load.includeBuildings
+				)
 			end
 		else
 			for j = 1, #load.cargo do
@@ -1190,7 +1393,7 @@ local function hereRadius(cargo)
 	return 2 * widest * mathSqrt(#cargo) / SPREAD_PACKING
 end
 
--- hotkey: every selected transport sets its whole cargo down where it is
+-- hotkey: every selected transport sets its mobile cargo down where it is
 local function unloadAllHere()
 	if Spring.GetSpectatingState() then
 		return false
@@ -1244,6 +1447,8 @@ function widget:Initialize()
 	end
 	widgetHandler.actionHandler:AddAction(self, "buildfacing", handleFacingAction, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "transport_unload_all_here", unloadAllHere, nil, "p")
+	widgetHandler.actionHandler:AddAction(self, "transport_unload_cycle", cycleUnload, nil, "p")
+	widgetHandler.actionHandler:AddAction(self, "unloadunits", unloadKey, nil, "p")
 	WG.UnloadSnap = {
 		DropUnit = dropUnit,
 		DropHere = dropHere,
@@ -1283,11 +1488,32 @@ function widget:Shutdown()
 	WG.UnloadSnap = nil
 	widgetHandler.actionHandler:RemoveAction(self, "buildfacing", "p")
 	widgetHandler.actionHandler:RemoveAction(self, "transport_unload_all_here", "p")
+	widgetHandler.actionHandler:RemoveAction(self, "transport_unload_cycle", "p")
+	widgetHandler.actionHandler:RemoveAction(self, "unloadunits", "p")
 end
 
 function widget:SelectionChanged()
 	plan = nil
 	drop = nil
+	disarmWhenEmpty = false
+	kindsCache = {}
+end
+
+function widget:CommandsChanged()
+	local _, current = cargoKinds(false)
+	local _, queued = cargoKinds(true)
+	if current + queued == 0 then
+		return
+	end
+	local commands = widgetHandler.customCommands
+	commands[#commands + 1] = {
+		id = CMD_UNLOAD_BUILDING,
+		type = CMDTYPE.ICON_MAP,
+		name = BAR.I18N("commands.transport_unload_buildings"),
+		tooltip = BAR.I18N("commands.transport_unload_buildings_tooltip"),
+		cursor = "Unload",
+		action = "transport_unload_buildings",
+	}
 end
 
 -- custom formations swallows a short unload click when several transports are selected: give it here
@@ -1313,6 +1539,11 @@ local function clearPreview()
 end
 
 function widget:Update()
+	if WG.TransportAPI and WG.TransportAPI ~= TransportAPI then
+		TransportAPI = WG.TransportAPI
+		kindsCache = {}
+		plan = nil
+	end
 	local mx, my, lmb, _, rmb = Spring.GetMouseState()
 	lineReserve = nil -- custom formations gives a whole line inside one mouse release
 	if not lmb then
@@ -1335,13 +1566,41 @@ function widget:Update()
 	-- a click on a blocked spot gives no order and leaves the single drop armed, like a build order would
 	if rearmDrop then
 		rearmDrop = false
-		if drop and mode ~= "active" and armUnload() then
-			mode = "active"
+		if drop and mode ~= "active" then
+			local arm = isBuildingUnit(drop[2]) and armBuildingUnload or armUnload
+			if arm() then
+				mode = "active"
+			end
 		end
 	end
 	if drop and (mode ~= "active" or not isCarrying(drop[1], drop[2])) then
 		drop = nil
 		plan = nil
+	end
+	local shift = mode ~= nil and TransportUI.shiftHeld()
+	if mode ~= "active" or not shift then
+		disarmWhenEmpty = false
+	end
+	if mode == "active" and not drop and shift then
+		local units, buildings, known = cargoKinds(true)
+		local _, active = Spring.GetActiveCommand()
+		if disarmWhenEmpty and known and units == 0 and buildings == 0 then
+			disarmWhenEmpty = false
+			plan = nil
+			spSetActiveCommand(0)
+			mode = nil
+		elseif active == CMD_UNLOAD_BUILDING and buildings == 0 and units > 0 then
+			armUnload()
+			plan = nil
+		elseif active ~= CMD_UNLOAD_BUILDING and units == 0 and buildings > 0 then
+			armBuildingUnload()
+			plan = nil
+		end
+	end
+	local buildingsAboard = select(2, cargoKinds(false)) + select(2, cargoKinds(true)) > 0
+	if buildingsAboard ~= lastBuildingsAboard then
+		lastBuildingsAboard = buildingsAboard
+		Spring.ForceLayoutUpdate()
 	end
 	-- by draw frame: the preview keeps up while paused
 	local drawFrame = Spring.GetDrawFrame()
@@ -1370,7 +1629,6 @@ function widget:Update()
 		clearPreview()
 		return
 	end
-	local shift = TransportUI.shiftHeld()
 	local squareX, squareZ = mathFloor(cx / BUILD_SQUARE), mathFloor(cz / BUILD_SQUARE)
 	local radius = areaDrag and mathSqrt((cx - areaDrag.cx) ^ 2 + (cz - areaDrag.cz) ^ 2) or 0
 	local area = areaDrag ~= nil and areaDrag.reach ~= nil and radius > areaDrag.reach
@@ -1380,6 +1638,7 @@ function widget:Update()
 		or plan.squareZ ~= squareZ
 		or plan.shift ~= shift
 		or plan.area ~= area
+		or (plan.place ~= nil) ~= placingBuildings(shift)
 		or (plan.facing and plan.facing ~= spGetBuildFacing())
 		or spGetGameFrame() - plan.frame >= REPLAN_FRAMES
 	then
@@ -1414,7 +1673,13 @@ function widget:MousePress(mx, my, button)
 	then
 		press = {}
 	end
-	if button == 1 and not drop and unloadMode() == "active" and not widgetHandler:IsAbove(mx, my) then
+	if
+		button == 1
+		and not drop
+		and unloadMode() == "active"
+		and not placingBuildings(TransportUI.shiftHeld())
+		and not widgetHandler:IsAbove(mx, my)
+	then
 		local x, _, z = TransportUI.cursorGround(mx, my)
 		areaDrag = x and z and { cx = x, cz = z } or nil
 	end
@@ -1434,13 +1699,21 @@ function widget:UnitCommandNotify(unitID, cmdID, params, options)
 		return false
 	end
 	local shift = options.shift
+	local cargo, uncertain = cargoOf(unitID, shift)
+	local includeBuildings = uncertain or cargo == nil
 	lineReserve = lineReserve or (shift and queuedRects() or {})
 	-- no pad type or no free spot found here: hand the raw point to the gadget, which snaps it with the custom command
 	local function rawPoint()
-		spGiveOrderToUnit(unitID, CMD_UNLOAD_ALL, { params[1], params[2], params[3] }, options.coded)
+		spGiveOrderToUnit(
+			unitID,
+			CMD_UNLOAD_ALL,
+			unloadAllParams(params[1], params[2], params[3], includeBuildings),
+			options.coded
+		)
+		markQueuedUnload(shift)
 		return true
 	end
-	local padDefID = TransportAPI.GetUnloadPadType(unitID, nil, shift)
+	local padDefID = TransportAPI.GetUnloadPadType(unitID, nil, shift, includeBuildings)
 	if not padDefID then
 		return rawPoint()
 	end
@@ -1448,16 +1721,17 @@ function widget:UnitCommandNotify(unitID, cmdID, params, options)
 	if not (x and y and z) then
 		return rawPoint()
 	end
-	local pad = { padDefID = padDefID, x = x, y = y, z = z }
+	local pad = { padDefID = padDefID, x = x, y = y, z = z, includeBuildings = includeBuildings }
 	lineReserve[#lineReserve + 1] = padRect(pad)
-	spGiveOrderToUnit(unitID, CMD_UNLOAD_ALL, { x, y, z }, options.coded)
+	spGiveOrderToUnit(unitID, CMD_UNLOAD_ALL, unloadAllParams(x, y, z, includeBuildings), options.coded)
+	markQueuedUnload(shift)
 	rememberIssued(pad, unitID, not shift)
 	return true
 end
 
 -- other transports in the selection still get the engine's plain order
 local function passToOtherTransports(cmdID, params, options)
-	if drop then
+	if drop or cmdID == CMD_UNLOAD_BUILDING then
 		return
 	end
 	local selected = spGetSelectedUnits()
@@ -1471,10 +1745,21 @@ local function passToOtherTransports(cmdID, params, options)
 end
 
 function widget:CommandNotify(cmdID, params, options)
+	if cmdID == CMD_UNLOAD_BUILDING then
+		if params[3] then
+			forceBuildings = true
+			local p = makePlan(params[1], params[3], options.shift)
+			forceBuildings = false
+			if p and p.place then
+				issuePlan(p, options.coded)
+			end
+		end
+		return true
+	end
 	if not UNLOAD_COMMANDS[cmdID] or (NAMED_UNLOAD_COMMANDS[cmdID] and params[4]) or not params[3] then
 		return false -- not a drop at a point (an unload of one named passenger is gui_info's)
 	end
-	local radius = AREA_UNLOAD_COMMANDS[cmdID] and not drop and params[4] or 0
+	local radius = AREA_UNLOAD_COMMANDS[cmdID] and not drop and not placingBuildings(options.shift) and params[4] or 0
 	if radius > 0 then
 		local click = makePlan(params[1], params[3], options.shift)
 		if radius > planReach(click, params[1], params[3]) then
@@ -1494,6 +1779,7 @@ function widget:CommandNotify(cmdID, params, options)
 	if
 		not p
 		or p.area
+		or (p.place ~= nil) ~= placingBuildings(options.shift)
 		or p.shift ~= options.shift
 		or p.squareX ~= mathFloor(params[1] / BUILD_SQUARE)
 		or p.squareZ ~= mathFloor(params[3] / BUILD_SQUARE)
