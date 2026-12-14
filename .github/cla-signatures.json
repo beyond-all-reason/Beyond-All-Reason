@@ -1131,5 +1131,15 @@
     "signed_at": "2026-12-04T17:27:59.878Z",
     "source": "confirm-license-command",
     "derived_from": "unitpics/legnavaldefturret.dds"
+  },
+  {
+    "file": "unitpics/corhltfus.dds",
+    "status": "intent",
+    "pr": 10472,
+    "github_username": "LitLuigi73",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-14T07:46:29.538Z",
+    "source": "confirm-license-command",
+    "remade": true
   }
 ]
