@@ -46,6 +46,7 @@ if gadgetHandler:IsSyncedCode() then
 	local selfdBlastUnits = {}
 	local sceduledRestoreHeightmap = {}
 	local CMD_SELFD = CMD.SELFD
+	local isEnqueuedFirst = Game.Commands.IsEnqueuedFirst
 	local enemyNearbyCacheFrame = {}
 	local enemyNearbyCacheValue = {}
 
@@ -423,7 +424,6 @@ if gadgetHandler:IsSyncedCode() then
 		gadgetHandler:RegisterUnitCommand(CMD.ANY)
 	end
 
-	-- log selfd commands
 	function gadget:UnitCommand(
 		unitID,
 		unitDefID,
@@ -434,9 +434,12 @@ if gadgetHandler:IsSyncedCode() then
 		cmdTag,
 		playerID,
 		fromSynced,
-		fromLua
+		fromLua,
+		fromInsert
 	)
-		if cmdID == CMD_SELFD then
+		if
+			cmdID == CMD_SELFD and (not fromInsert or isEnqueuedFirst(unitID, cmdID, cmdTag, cmdOptions, fromInsert))
+		then
 			if (Spring.GetUnitSelfDTime(unitID) or 0) > 0 then
 				selfdCmdUnits[unitID] = nil
 			else

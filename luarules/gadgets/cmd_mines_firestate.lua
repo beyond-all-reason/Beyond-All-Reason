@@ -19,6 +19,8 @@ end
 -- setting Spring.UnitScript locals fails here, maybe due to alphabetical order of loading?
 -- due to the relatively low expected number of mines firestates changes, i'm not bothering with optimizations here.
 
+local isEnqueuedFirst = Game.Commands.IsEnqueuedFirst
+
 local handledUnitDefIDs = {}
 
 for unitDefID, unitDef in pairs(UnitDefs) do
@@ -31,8 +33,11 @@ function gadget:Initialize()
 	gadgetHandler:RegisterUnitCommand(CMD.FIRE_STATE)
 end
 
-function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOpts, cmdTag)
+function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOpts, cmdTag, _, _, _, fromInsert)
 	if not handledUnitDefIDs[unitDefID] then
+		return
+	end
+	if fromInsert and not isEnqueuedFirst(unitID, cmdID, cmdTag, cmdOpts, fromInsert) then
 		return
 	end
 	if cmdID == CMD.FIRE_STATE then
