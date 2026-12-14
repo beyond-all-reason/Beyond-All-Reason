@@ -401,6 +401,12 @@ local function findRings(cx, cz, owed)
 end
 
 function widget:Update()
+	local api = WG.TransportAPI
+	if api and api ~= TransportAPI then
+		TransportAPI = api
+		pending, claims, rings, picks = {}, {}, {}, {}
+		refreshSelection()
+	end
 	if #transports == 0 or Spring.GetSpectatingState() then
 		clearPreview()
 		if #claims > 0 then
@@ -410,7 +416,8 @@ function widget:Update()
 	end
 	-- by draw frame: the preview keeps up while paused
 	local frame = Spring.GetDrawFrame()
-	if frame - lastRefresh < REFRESH_FRAMES then
+	local sinceRefresh = frame - lastRefresh
+	if sinceRefresh >= 0 and sinceRefresh < REFRESH_FRAMES then
 		return
 	end
 	lastRefresh = frame

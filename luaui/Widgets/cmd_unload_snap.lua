@@ -1353,7 +1353,8 @@ function widget:Update()
 	end
 	-- by draw frame: the preview keeps up while paused
 	local drawFrame = Spring.GetDrawFrame()
-	if drawFrame - lastQueueScan >= REPLAN_FRAMES then
+	local sinceQueueScan = drawFrame - lastQueueScan
+	if sinceQueueScan < 0 or sinceQueueScan >= REPLAN_FRAMES then
 		lastQueueScan = drawFrame
 		queuedPads = collectQueuedPads(spGetSelectedUnits())
 	end
