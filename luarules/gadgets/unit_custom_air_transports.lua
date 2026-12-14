@@ -591,6 +591,16 @@ local function replaceUnloadButton(unitID)
 	spRemoveUnitCmdDesc(unitID, index + 1)
 end
 
+---@param transporterID UnitID
+local function publishClaimedSeats(transporterID)
+	if spValidUnitID(transporterID) then
+		spSetUnitRulesParam(transporterID, "transporterClaimedSeats", queuedSeats[transporterID] or 0, ALLIED_READ)
+		local claims = transporterClaims[transporterID]
+		local list = claims and #claims > 0 and table.concat(claims, ",") or ""
+		spSetUnitRulesParam(transporterID, "transporterClaimedUnits", list, ALLIED_READ)
+	end
+end
+
 ---@param unitID UnitID
 ---@param unitDefID UnitDefID
 local function registerUnit(unitID, unitDefID)
@@ -607,6 +617,7 @@ local function registerUnit(unitID, unitDefID)
 		consecutiveFramesOverEnemyPassenger[unitID] = {} -- always: the enemy load mode can change live
 		transporterClaims[unitID] = {}
 		queuedSeats[unitID] = 0
+		publishClaimedSeats(unitID)
 		if customTransportUnload[unitDefID] then
 			replaceUnloadButton(unitID)
 		end
@@ -931,15 +942,6 @@ end
 local function publishClaim(passengerID, transporterID, transporterAllyTeam)
 	if spValidUnitID(passengerID) and spGetUnitAllyTeam(passengerID) == transporterAllyTeam then
 		spSetUnitRulesParam(passengerID, "transportClaimedBy", transporterID or 0, ALLIED_READ)
-	end
-end
-local function publishClaimedSeats(transporterID)
-	if spValidUnitID(transporterID) then
-		spSetUnitRulesParam(transporterID, "transporterClaimedSeats", queuedSeats[transporterID] or 0, ALLIED_READ)
-		-- the claimed units themselves, for the unload preview to size its pads by
-		local claims = transporterClaims[transporterID]
-		local list = claims and #claims > 0 and table.concat(claims, ",") or ""
-		spSetUnitRulesParam(transporterID, "transporterClaimedUnits", list, ALLIED_READ)
 	end
 end
 

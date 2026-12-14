@@ -365,7 +365,12 @@ local function canTransport(transportID, unitID)
 		if uDefObj.cantBeTransported then
 			return false
 		end
-		return TransportAPI.CanPassengerFitInTransporter(transportID, unitID, TransportAPI.GetPendingSeats(transportID))
+		local cargo, seats = TransportAPI.GetExpectedCargo(transportID)
+		if not cargo or not seats then
+			return false
+		end
+		local used = Spring.GetUnitRulesParam(transportID, "transporterUsedSeats") or 0
+		return TransportAPI.CanPassengerFitInTransporter(transportID, unitID, seats - used)
 	end
 
 	if uDefObj.xsize > tDefObj.transportSize * Game.footprintScale then

@@ -63,7 +63,7 @@ local EMPTY = {}
 local transports = {} ---@type integer[] selected tractor beam transports
 local selected = {} ---@type table<number, true> the whole selection
 local onlyTransports = false
-local pending = {} ---@type table<integer, number> seats claimed or queued per transport, refreshed with the preview
+local pending = {} ---@type table<integer, number> projected seat delta per transport
 
 local rings = {} ---@type { x: number, y: number, z: number, radius: number, fits: boolean }[]
 local picks = {} ---@type LoadPick[] predicted for the area being dragged
@@ -96,7 +96,11 @@ end
 local function countPending()
 	local seats = {}
 	for i = 1, #transports do
-		seats[transports[i]] = TransportAPI.GetPendingSeats(transports[i])
+		local transportID = transports[i]
+		local cargo, used = TransportAPI.GetExpectedCargo(transportID)
+		if cargo and used then
+			seats[transportID] = used - (spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0)
+		end
 	end
 	return seats
 end
@@ -144,7 +148,8 @@ local function bestTransportFor(unitID, owed)
 	for i = 1, #transports do
 		local transportID = transports[i]
 		local tx, _, tz = spGetUnitPosition(transportID)
-		if tx and TransportAPI.CanPassengerFitInTransporter(transportID, unitID, owed[transportID] or 0) then
+		local amount = owed == EMPTY and 0 or owed[transportID]
+		if tx and amount and TransportAPI.CanPassengerFitInTransporter(transportID, unitID, amount) then
 			local dist = (tx - ux) * (tx - ux) + (tz - uz) * (tz - uz)
 			if not bestDist or dist < bestDist then
 				best, bestDist = transportID, dist
@@ -197,8 +202,8 @@ local function predictAreaLoad(cx, cz, radius, shift)
 	local result = {}
 	for i = 1, #order do
 		local transport = order[i]
-		local owed = owedByTransport[transport.id] or 0
-		while true do
+		local owed = owedByTransport == EMPTY and 0 or owedByTransport[transport.id]
+		while owed do
 			local best, bestDist
 			for j = 1, #candidates do
 				local candidate = candidates[j]
@@ -378,8 +383,13 @@ local function countSeats(owed)
 	for i = 1, #transports do
 		local transportID = transports[i]
 		local used = spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0
+		local amount = owed == EMPTY and 0 or owed[transportID]
+		if not amount then
+			seatsTotal = 0
+			return
+		end
 		seatsTotal = seatsTotal + (spGetUnitRulesParam(transportID, "transporterSeats") or 0)
-		seatsUsed = seatsUsed + used + (owed[transportID] or 0)
+		seatsUsed = seatsUsed + used + amount
 	end
 end
 
