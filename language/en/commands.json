@@ -53,6 +53,8 @@
 		"loadunits_tooltip": "Load unit or multiple units within an area in the transport",
 		"unloadunits": "Unload units",
 		"unloadunits_tooltip": "Unload unit or multiple units within an area in the transport",
+		"transport_unload_buildings": "Unload Buildings",
+		"transport_unload_buildings_tooltip": "Place carried buildings on the build grid. Press the unload key again to switch between mobile units and buildings.",
 		"stockpile": "Stockpile %{stockpileStatus}",
 		"stockpile_tooltip": "[ stockpiled number ] / [ target stockpile number ]",
 		"stockpile_limit": "Maximum stockpile: %{limit}",
