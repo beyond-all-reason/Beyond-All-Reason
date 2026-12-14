@@ -164,6 +164,7 @@ function GenericAnimator.TransportDestroyed()
 			TransportAPI.ReleaseUnloadFootprint(passengerID)
 		end
 	end
+	CargoHandler.ClearCargoBroadcast(cargo)
 end
 
 ---@param severity number  damage severity value from engine

@@ -15,9 +15,7 @@ function upget:GetInfo()
 	}
 end
 
-if gadget and not gadgetHandler:IsSyncedCode() then
-	return false
-end
+local unsyncedGadget = gadget and not gadgetHandler:IsSyncedCode()
 
 if not Spring.GetModOptions().beta_tractorbeam then
 	return false
@@ -33,7 +31,6 @@ local spValidUnitID = Spring.ValidUnitID
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitHeight = Spring.GetUnitHeight
 local spGetUnitCommands = Spring.GetUnitCommands
-local spGetUnitIsTransporting = Spring.GetUnitIsTransporting
 local spGetUnitTransporter = Spring.GetUnitTransporter
 local spGetGameRulesParam = Spring.GetGameRulesParam
 local spGetGroundHeight = Spring.GetGroundHeight
@@ -67,6 +64,7 @@ local CMD_LOAD_UNIT = GameCMD.TRANSPORT_LOAD_UNIT
 local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 
 -- MODULE FUNCTIONS
+-- function TransportAPI.GetUnitIsTransporting(...)       -- Read slot-ordered cargo records from the transporter
 -- function TransportAPI.HasAmphibCargo(...)              -- Return true if any passenger is amphibious or hover
 -- function TransportAPI.GetUnloadTargets(...)            -- Return filtered list of passengers valid to unload at goal position
 -- function TransportAPI.GetPassengerSize(...)            -- Return seat cost of a unit: customParams.nseats, else by mass
@@ -84,7 +82,7 @@ local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 -- function TransportAPI.DisablePassenger(...)            -- Remove build range and weapons during transport
 -- function TransportAPI.CalculateTransporterSpeed(...)   -- Return speed multiplier based on cargo weight and mode settings
 
-if gadget then
+if gadget and not unsyncedGadget then
 	-- Building-mask tiles span two ground squares; the engine initializes their mask to 1.
 	local tileSize = 2 * Game.squareSize
 	local tilesX, tilesZ = Game.mapSizeX / tileSize, Game.mapSizeZ / tileSize
@@ -229,6 +227,75 @@ if gadget then
 	end
 end
 
+---@class TransportCargoRecord
+---@field slot integer
+---@field passengerID UnitID
+---@field state integer 1 loading, 2 carried, 3 unloading
+
+local function wellFormedUnitID(unitID)
+	return type(unitID) == "number" and unitID >= 0 and unitID < math.huge and unitID == math.floor(unitID)
+end
+
+---@param transporterID UnitID
+---@return TransportCargoRecord[]|nil cargo
+function TransportAPI.GetUnitIsTransporting(transporterID)
+	if not wellFormedUnitID(transporterID) then
+		spEcho("Error: TransportAPI.GetUnitIsTransporting: invalid transporter ID " .. tostring(transporterID))
+		return nil
+	end
+	if not spValidUnitID(transporterID) then
+		return nil
+	end
+	local text = spGetUnitRulesParam(transporterID, "transporterCurrentCargo")
+	if text == nil then
+		return nil
+	end
+	if type(text) ~= "string" then
+		spEcho("Error: TransportAPI.GetUnitIsTransporting: invalid cargo manifest for transporter " .. transporterID)
+		return nil
+	end
+	local cargo = {} ---@type TransportCargoRecord[]
+	if text == "" then
+		return cargo
+	end
+	local slots, passengers = {}, {}
+	for entry in (text .. ","):gmatch("(.-),") do
+		local slotText, passengerText, stateText = entry:match("^(%d+):(%d+):([123])$")
+		if not slotText or not passengerText or not stateText then
+			spEcho(
+				"Error: TransportAPI.GetUnitIsTransporting: invalid cargo manifest for transporter " .. transporterID
+			)
+			return nil
+		end
+		local slot, passengerID, state = tonumber(slotText), tonumber(passengerText), tonumber(stateText)
+		if
+			not slot
+			or slot < 1
+			or slot >= math.huge
+			or not passengerID
+			or passengerID >= math.huge
+			or not state
+			or slots[slot]
+			or passengers[passengerID]
+		then
+			spEcho(
+				"Error: TransportAPI.GetUnitIsTransporting: invalid cargo manifest for transporter " .. transporterID
+			)
+			return nil
+		end
+		slots[slot], passengers[passengerID] = true, true
+		cargo[#cargo + 1] = { slot = slot, passengerID = passengerID, state = state }
+	end
+	table.sort(cargo, function(a, b)
+		return a.slot < b.slot
+	end)
+	return cargo
+end
+
+if unsyncedGadget then
+	return
+end
+
 ---@param passengers UnitID[]|nil
 ---@return boolean hasAmphibCargo
 function TransportAPI.HasAmphibCargo(passengers)
@@ -274,7 +341,7 @@ end
 ---@param goalY number
 ---@param goalZ number
 ---@param unloadAll boolean|nil
----@return UnitID[] passengerIDs
+---@return UnitID[]|nil passengerIDs
 function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ, unloadAll)
 	local isAreaUnload = unloadAll
 	if isAreaUnload == nil then
@@ -289,12 +356,15 @@ function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY,
 	end
 	if isAreaUnload then
 		-- multi passengers, filter per unit
-		local units = spGetUnitIsTransporting(transporterID)
+		local units = TransportAPI.GetUnitIsTransporting(transporterID)
+		if not units then
+			return nil
+		end
 		local writeIndex = 1
 		local passengerIDs = {}
 		local gy = spGetGroundHeight(goalX, goalZ)
 		for idx = 1, #units do
-			local uID = units[idx]
+			local uID = units[idx].passengerID
 			if TransportAPI.HasAmphibCargo({ uID }) then
 				-- Amphibious units float at water level (y=0); land units need ground contact.
 				passengerIDs[writeIndex] = uID
@@ -392,8 +462,12 @@ function TransportAPI.GetClaimedUnits(transporterID)
 end
 
 ---@param transporterID UnitID
----@return UnitID[] passengerIDs carried units plus the units queued to load, and the claimed ones
+---@return UnitID[]|nil passengerIDs carried units plus the units queued to load, and the claimed ones
 function TransportAPI.GetExpectedCargo(transporterID)
+	local carried = TransportAPI.GetUnitIsTransporting(transporterID)
+	if not carried then
+		return nil
+	end
 	local cargo = queuedLoads(transporterID)
 	local listed = {} ---@type table<UnitID, true>
 	for i = 1, #cargo do
@@ -403,11 +477,15 @@ function TransportAPI.GetExpectedCargo(transporterID)
 	for i = 1, #claimed do
 		if not listed[claimed[i]] then
 			cargo[#cargo + 1] = claimed[i]
+			listed[claimed[i]] = true
 		end
 	end
-	local carried = spGetUnitIsTransporting(transporterID) or {}
 	for i = 1, #carried do
-		cargo[#cargo + 1] = carried[i]
+		local record = carried[i]
+		if record.state ~= 3 and not listed[record.passengerID] then
+			cargo[#cargo + 1] = record.passengerID
+			listed[record.passengerID] = true
+		end
 	end
 	return cargo
 end
@@ -445,9 +523,27 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued)
 		)
 		return nil
 	end
-	local passengers = passengerID and { passengerID }
-		or (queued and TransportAPI.GetExpectedCargo(transporterID))
-		or spGetUnitIsTransporting(transporterID)
+	local passengers
+	if passengerID then
+		passengers = { passengerID }
+	elseif queued then
+		passengers = TransportAPI.GetExpectedCargo(transporterID)
+		if not passengers then
+			return nil
+		end
+	else
+		local cargo = TransportAPI.GetUnitIsTransporting(transporterID)
+		if not cargo then
+			return nil
+		end
+		passengers = {}
+		for i = 1, #cargo do
+			local record = cargo[i]
+			if record.state ~= 3 then
+				passengers[#passengers + 1] = record.passengerID
+			end
+		end
+	end
 	-- nothing aboard: the amphibious pad, so an empty transport shows where it could set down any cargo
 	local noCargo = not passengers or #passengers == 0
 	local suffix = (noCargo or TransportAPI.HasAmphibCargo(passengers)) and "_amphib" or ""

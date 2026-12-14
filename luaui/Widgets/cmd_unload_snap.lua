@@ -221,7 +221,7 @@ end
 -- the passengers an unload sets down: those aboard and, behind the queue, the ones claimed or queued to load
 ---@param unitID integer
 ---@param shift boolean?
----@return integer[]
+---@return integer[]?
 local function cargoOf(unitID, shift)
 	if shift then
 		return TransportAPI.GetExpectedCargo(unitID)
@@ -496,16 +496,25 @@ end
 ---@return UnloadCandidate[]
 local function unloadCandidates(transports, shift)
 	local all = {} ---@type UnloadCandidate[]
-	local anyCargo, anyClaims = false, false
+	local anyCargo, anyClaims, unavailable = false, false, false
 	for i = 1, #transports do
 		local unitID = transports[i]
 		local cargo = cargoOf(unitID, shift)
-		local hasCargo = #cargo > 0 or hasCargoAboard(unitID)
-		anyCargo = anyCargo or hasCargo
-		anyClaims = anyClaims or #TransportAPI.GetClaimedUnits(unitID) > 0
-		all[#all + 1] = { unitID = unitID, cargo = cargo, hasCargo = hasCargo }
+		local claims = TransportAPI.GetClaimedUnits(unitID)
+		if cargo then
+			local hasCargo = #cargo > 0 or hasCargoAboard(unitID)
+			anyCargo = anyCargo or hasCargo
+			all[#all + 1] = { unitID = unitID, cargo = cargo, hasCargo = hasCargo }
+		else
+			unavailable = true
+		end
+		if claims then
+			anyClaims = anyClaims or #claims > 0
+		else
+			unavailable = true
+		end
 	end
-	local fallback = SHOW_FALLBACK_PADS and not anyCargo and not anyClaims
+	local fallback = SHOW_FALLBACK_PADS and not anyCargo and not anyClaims and not unavailable
 	local counted = {} ---@type UnloadCandidate[]
 	for i = 1, #all do
 		if all[i].hasCargo or fallback then
@@ -637,7 +646,11 @@ local function buildingsToPlace(shift)
 	end
 	local transportID = transports[1]
 	local carried = spGetUnitIsTransporting(transportID) or {} ---@type integer[]
-	local moreComing = shift == true and #TransportAPI.GetExpectedCargo(transportID) > #carried
+	local expected = shift and TransportAPI.GetExpectedCargo(transportID)
+	if shift and not expected then
+		return nil
+	end
+	local moreComing = expected and #expected > #carried
 	if #carried == 0 or moreComing then
 		return nil
 	end
@@ -851,6 +864,9 @@ local function spreadPlan(cx, cz, radius, shift, transports, reserved)
 	local loads, total = {}, 0
 	for i = 1, #transports do
 		local carried = cargoOf(transports[i], shift)
+		if not carried then
+			return nil
+		end
 		local x, _, z = spGetUnitPosition(transports[i])
 		if x and #carried > 0 then
 			loads[#loads + 1] = { unitID = transports[i], cargo = carried, x = x, z = z }
@@ -1187,7 +1203,7 @@ local function unloadAllHere()
 	for i = 1, #transports do
 		local x, _, z = spGetUnitPosition(transports[i])
 		local carried = cargoOf(transports[i], shift)
-		if x and z and #carried > 0 then
+		if x and z and carried and #carried > 0 then
 			local p = spreadPlan(x, z, hereRadius(carried), shift, { transports[i] }, reserved)
 			if p then
 				issuePlan(p, shift and CMD.OPT_SHIFT or 0)
