@@ -3,7 +3,7 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "Tractor Beam Load",
-		desc = "Right click loads while a seat is free, and shows which units fit and which transport picks them",
+		desc = "Right click offers loads for compatible cargo; Ctrl overrides known capacity limits",
 		author = "PtaQ",
 		version = "v1.0",
 		date = "November 2026",
@@ -111,6 +111,32 @@ end
 -- a plain order replaces the queue, so only a shift order counts what is already pending
 local function seatDeltasForOrder(shift)
 	return shift and projectedSeatDeltas or EMPTY
+end
+
+---@return boolean compatible
+---@return boolean capacityExceeded
+local function loadEligibility(unitID, owed)
+	local size = TransportAPI.GetPassengerSize(unitID)
+	local slotKey = "transporterHasSlotOfSize" .. size
+	local compatible, capacityExceeded = false, true
+	for i = 1, #transports do
+		local transportID = transports[i]
+		if spGetUnitRulesParam(transportID, slotKey) == true then
+			compatible = true
+			local amount = owed == EMPTY and 0 or owed[transportID]
+			local used = spGetUnitRulesParam(transportID, "transporterUsedSeats")
+			local capacity = spGetUnitRulesParam(transportID, "transporterSeats")
+			if
+				amount == nil
+				or type(used) ~= "number"
+				or type(capacity) ~= "number"
+				or used + amount + size <= capacity
+			then
+				capacityExceeded = false
+			end
+		end
+	end
+	return compatible, compatible and capacityExceeded
 end
 
 -- an enemy an area load picks: the gadget's rule for the live enemy loading mode
@@ -339,21 +365,28 @@ function widget:DefaultCommand(targetType, targetID)
 	if not isLoadable(targetID, spGetUnitDefID(targetID)) or spGetUnitTeam(targetID) ~= spGetMyTeamID() then
 		return
 	end
-	if bestTransportFor(targetID, seatDeltasForOrder(TransportUI.shiftHeld())) then
+	if loadEligibility(targetID, EMPTY) then
 		return CMD_LOAD_UNITS
 	end
 end
 
--- several transports told to load one unit: only the nearest one with a seat for it goes
+-- Ctrl leaves the original selection-wide load order untouched.
 function widget:CommandNotify(cmdID, params, options)
-	if cmdID ~= CMD_LOAD_UNITS or #params ~= 1 or #transports < 2 then
+	if cmdID ~= CMD_LOAD_UNITS or #params ~= 1 or #transports == 0 or options.ctrl then
 		return false
 	end
-	if options.shift and takenBySelection(params[1]) then
+	if #transports > 1 and options.shift and takenBySelection(params[1]) then
 		return true
 	end
-	local transportID = bestTransportFor(params[1], options.shift and getProjectedSeatDeltas() or EMPTY)
-	if not transportID then
+	local seatDeltas = options.shift and getProjectedSeatDeltas() or EMPTY
+	local transportID = bestTransportFor(params[1], seatDeltas)
+	if not transportID and onlyTransports then
+		local _, capacityExceeded = loadEligibility(params[1], seatDeltas)
+		if capacityExceeded then
+			return true
+		end
+	end
+	if #transports < 2 or not transportID then
 		return false
 	end
 	Spring.GiveOrderToUnit(transportID, CMD_LOAD_UNITS, params, options.coded)
