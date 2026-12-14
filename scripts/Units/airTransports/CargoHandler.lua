@@ -8,6 +8,7 @@ local spGetUnitRotation = Spring.GetUnitRotation
 local spGetUnitHeight = Spring.GetUnitHeight
 local spGetUnitRadius = Spring.GetUnitRadius
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spValidUnitID = Spring.ValidUnitID
 local spMoveCtrlSetGunshipMoveTypeData = Spring.MoveCtrl.SetGunshipMoveTypeData
 
 -- CUSTOM SETTINGS
@@ -15,6 +16,7 @@ local spMoveCtrlSetGunshipMoveTypeData = Spring.MoveCtrl.SetGunshipMoveTypeData
 
 -- CONSTANTS
 local ALLIED_READ = { allied = true } -- readable by allies
+local PASSENGER_TRANSPORT_READ = { allied = true, inlos = true }
 CargoHandler.ALLIED_READ = ALLIED_READ
 CargoHandler.LOADING = 1
 CargoHandler.CARRIED = 2
@@ -28,7 +30,7 @@ CargoHandler.UNLOADING = 3
 -- function CargoHandler.Init(...)                -- Initialize cargo and slot tables from setup config; return the cargo table
 -- function CargoHandler.PublishCargo(...)        -- Publish slot, passenger ID, and cargo state
 -- function CargoHandler.SetCargoState(...)       -- Update and publish a passenger's cargo state
--- function CargoHandler.ClearCargoBroadcast(...) -- Clear the published manifest when the transporter dies
+-- function CargoHandler.ClearCargoBroadcast(...) -- Clear the manifest and ownership when the transporter dies
 -- function CargoHandler.HideSlots(...)           -- Hide all slot pieces at startup so they only appear during loading
 -- function CargoHandler.HasSlotOfSize(...)       -- Return true if this transporter has any slot accepting the given seat cost
 -- function CargoHandler.CanLoad(...)             -- Set the rulesParam the gadget reads to block or allow new load attempts
@@ -179,6 +181,12 @@ end
 
 ---@param cargo table
 function CargoHandler.ClearCargoBroadcast(cargo)
+	for _, slotID in ipairs(cargo.slotIDs) do
+		local passengerID = cargo.slots[slotID].cargo
+		if passengerID and cargo.passengers[passengerID] and spValidUnitID(passengerID) then
+			spSetUnitRulesParam(passengerID, "transporterID", 0, PASSENGER_TRANSPORT_READ)
+		end
+	end
 	publishCargoString(cargo.transporterID, "")
 end
 
@@ -406,6 +414,7 @@ end
 function CargoHandler.Register(passengerID, passengerData, cargo, state)
 	cargo.passengers[passengerID] = passengerData
 	passengerData.cargoState = state or CargoHandler.CARRIED
+	spSetUnitRulesParam(passengerID, "transporterID", cargo.transporterID, PASSENGER_TRANSPORT_READ)
 	CargoHandler.PublishCargo(cargo)
 	cargo.count = cargo.count + 1
 	cargo.transporterUsedSeats = cargo.transporterUsedSeats + (cargo.slots[passengerData.slotID].size or 0)
@@ -435,6 +444,9 @@ function CargoHandler.Unregister(passengerID, cargo) -- marks the end of unloadi
 	end
 	cargo.passengers[passengerID] = nil
 	if passengerData then
+		if spValidUnitID(passengerID) then
+			spSetUnitRulesParam(passengerID, "transporterID", 0, PASSENGER_TRANSPORT_READ)
+		end
 		CargoHandler.PublishCargo(cargo)
 	end
 	cargo.count = math.max(0, cargo.count - 1)

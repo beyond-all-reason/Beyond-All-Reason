@@ -65,6 +65,7 @@ local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 
 -- MODULE FUNCTIONS
 -- function TransportAPI.GetUnitIsTransporting(...)       -- Read slot-ordered cargo records from the transporter
+-- function TransportAPI.GetUnitTransporter(...)          -- Read the passenger's transporter
 -- function TransportAPI.HasAmphibCargo(...)              -- Return true if any passenger is amphibious or hover
 -- function TransportAPI.GetUnloadTargets(...)            -- Return filtered list of passengers valid to unload at goal position
 -- function TransportAPI.GetPassengerSize(...)            -- Return seat cost of a unit: customParams.nseats, else by mass
@@ -290,6 +291,30 @@ function TransportAPI.GetUnitIsTransporting(transporterID)
 		return a.slot < b.slot
 	end)
 	return cargo
+end
+
+---@param passengerID UnitID
+---@return UnitID|nil transporterID the transporter if it is visible to the caller
+function TransportAPI.GetUnitTransporter(passengerID)
+	if not wellFormedUnitID(passengerID) then
+		spEcho("Error: TransportAPI.GetUnitTransporter: invalid passenger ID " .. tostring(passengerID))
+		return nil
+	end
+	if not spValidUnitID(passengerID) then
+		return nil
+	end
+	local transporterID = spGetUnitRulesParam(passengerID, "transporterID")
+	if transporterID == nil or transporterID == 0 then
+		return nil
+	end
+	if type(transporterID) ~= "number" or transporterID < 0 or transporterID >= math.huge or transporterID % 1 ~= 0 then
+		spEcho("Error: TransportAPI.GetUnitTransporter: invalid transporter ID for passenger " .. passengerID)
+		return nil
+	end
+	if not spValidUnitID(transporterID) then
+		return nil
+	end
+	return transporterID
 end
 
 if unsyncedGadget then
