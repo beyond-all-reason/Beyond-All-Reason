@@ -168,7 +168,7 @@
   - Ratte shell damage 1200 -> 1050, build time 250000 -> 520000, turret turn speed 80 -> 64
   - Vesuvius metal cost 30000 -> 26000, main cannon area of effect 350 -> 380 with less falloff
   - Epic Karganeth missile damage 700 -> 670, build time 120000 -> 210000
-  - Deadeye health 2700 -> 1740, blaster damage 834 -> 804, much smaller explosion when it dies
+  - Deadeye health 2700 -> 1980, much smaller explosion when it dies
 - [Scavengers]
   - New final boss: the Devourer. Its weapons fire in turns.
   - Devour Ability: the boss grows hungry over time, shown as a Boss Hunger bar on the Scavengers panel. When hungry it attempts to consume all that's around it. If it eats enough, it releases a deadly blast.

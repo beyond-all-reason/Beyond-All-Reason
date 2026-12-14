@@ -14,7 +14,7 @@ return {
 		explodeas = "tidalSelfd",
 		footprintx = 4,
 		footprintz = 4,
-		health = 1740,
+		health = 1980,
 		maxslope = 16,
 		speed = 40,
 		maxwaterdepth = 22,
@@ -144,7 +144,7 @@ return {
 				duration = 0.05,
 				sprayAngle = 0.1,
 				damage = {
-					default = 804,
+					default = 834,
 					commanders = 342,
 				},
 			},
