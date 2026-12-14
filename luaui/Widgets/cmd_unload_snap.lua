@@ -77,6 +77,8 @@ local spPos2BuildPos = Spring.Pos2BuildPos
 local spTestBuildOrder = Spring.TestBuildOrder
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetBuildFacing = Spring.GetBuildFacing
+local spGetBuildSpacing = Spring.GetBuildSpacing
+local spSetBuildSpacing = Spring.SetBuildSpacing
 local spGetGameFrame = Spring.GetGameFrame
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
@@ -153,6 +155,7 @@ end
 ---@field y number
 ---@field z number
 ---@field facing integer? build facing of a building
+---@field building boolean?
 ---@field hx number? room kept clear around it, when smaller than the pad
 ---@field hz number?
 ---@field spots UnloadSpot[]?
@@ -177,6 +180,14 @@ end
 ---@field x number? the point asked for, when not the plan's
 ---@field z number?
 
+---@class BuildShape
+---@field kind "single"|"line"|"box"|"hollow"
+---@field sx number
+---@field sz number
+---@field ex number
+---@field ez number
+---@field lock boolean?
+
 ---@class UnloadPlan
 ---@field cx number
 ---@field cz number
@@ -185,7 +196,9 @@ end
 ---@field shift boolean
 ---@field frame integer
 ---@field facing integer? build facing, buildings only
----@field place boolean? nil for cargo on pads; for buildings placed like a build order, whether they all fit
+---@field place boolean? nil for cargo on pads; for buildings placed like a build order, whether any fits
+---@field shapeKind string?
+---@field shapeLock boolean?
 ---@field spread boolean? every passenger has its own drop
 ---@field area boolean? made for an area being dragged
 ---@field pads UnloadPad[]
@@ -214,11 +227,17 @@ local disarmWhenEmpty = false
 local rearmDrop = false -- re-arm after a click on a blocked building spot
 local lineReserve ---@type UnloadRect[]? pads already handed out along the line custom formations is giving
 local areaDrag ---@type { cx: number, cz: number, reach: number? }? where an area unload drag started, and how far a click there reaches
+local buildDrag ---@type { x: number, z: number }?
 local testCache, testCacheFrame = {}, -math.huge ---@type table<number, table<number, table<number, boolean>>>, number
 local lastQueueScan = -math.huge
 local kindsCache = {} ---@type table<integer, { time: any, units: integer, buildings: integer, known: boolean }>
 local forceBuildings = false
 local lastBuildingsAboard = false
+local spacingDefID ---@type integer?
+local spacingValue ---@type number?
+local spacingSource
+local spacingMouseCapture = false
+local spacingReleasedDuringDrag = false
 
 local function selectedTransports()
 	return TransportUI.tractorTransports(TransportAPI, spGetSelectedUnits())
@@ -308,7 +327,7 @@ local function cargoKinds(shift)
 end
 
 local function placingBuildings(shift)
-	if forceBuildings then
+	if forceBuildings or buildDrag then
 		return true
 	end
 	if drop then
@@ -475,6 +494,7 @@ local function rememberIssued(pad, transportID, replacesQueue)
 		y = pad.y,
 		z = pad.z,
 		facing = pad.facing,
+		building = pad.passengerID ~= nil and isBuildingUnit(pad.passengerID),
 		hx = pad.hx,
 		hz = pad.hz,
 		transportID = transportID,
@@ -532,6 +552,7 @@ local function collectQueuedPads(transports)
 						y = params[2],
 						z = params[3],
 						facing = facing,
+						building = isBuilding == true,
 						transportID = unitID,
 					}
 					if isBuilding then
@@ -749,91 +770,203 @@ local function buildingsToPlace(shift)
 	return loads
 end
 
+local function firstBuildingDefID(shift)
+	local loads = buildingsToPlace(shift)
+	local firstDefID
+	for i = 1, #loads do
+		local passengers = loads[i].passengers
+		for j = 1, #passengers do
+			local defID = spGetUnitDefID(passengers[j])
+			if defID and (not firstDefID or defID < firstDefID) then
+				firstDefID = defID
+			end
+		end
+	end
+	return firstDefID
+end
+
+local function buildingSpacing(defID)
+	local source = WG.PersistentBuildSpacing
+	if defID ~= spacingDefID or source ~= spacingSource then
+		spacingDefID, spacingSource = defID, source
+		spacingValue = source and source.Get(defID) or spGetBuildSpacing()
+	end
+	return assert(spacingValue, "Building spacing was not initialized")
+end
+
 ---@return UnloadPlan
 local function newPlan(cx, cz, shift)
 	return { cx = cx, cz = cz, shift = shift, frame = spGetGameFrame(), pads = {}, failed = {} }
 end
 
--- buildings set down like a build order, in their cargo layout turned by the build facing
----@param loads { id: integer, passengers: integer[] }[]
----@return UnloadPlan?
-local function placementPlan(loads, cx, cz, shift)
-	local layout = {} ---@type CargoOffset[]
-	local ignore = {} ---@type table<integer, true>
-	for i = 1, #loads do
-		local load = loads[i]
-		local entries = cargoLayout(load.id, load.passengers)
-		if entries then
-			for j = 1, #entries do
-				layout[#layout + 1] = entries[j]
+---@param shape BuildShape
+---@param step number
+---@return integer count
+---@return fun(index: integer): number, number positionAt
+local function shapeSlots(shape, step)
+	if shape.kind == "single" then
+		return 1, function()
+			return shape.ex, shape.ez
+		end
+	end
+	local sx, sz = shape.sx, shape.sz
+	local dx, dz = shape.ex - sx, shape.ez - sz
+	if shape.kind == "line" then
+		if shape.lock then
+			if mathAbs(dx) >= mathAbs(dz) then
+				dz = 0
+			else
+				dx = 0
 			end
-			for unitID in pairs(ownUnits(load.id)) do
-				ignore[unitID] = true
+		end
+		-- The dominant axis sets spacing so diagonal footprints do not overlap.
+		local length = mathMax(mathAbs(dx), mathAbs(dz))
+		local ux, uz = 0, 0
+		if length > 0 then
+			ux, uz = dx / length, dz / length
+		end
+		return mathFloor(length / step) + 1,
+			function(index)
+				return sx + ux * index * step, sz + uz * index * step
 			end
-		end
 	end
-	if #layout == 0 then
-		return nil
+	local columns, rows = mathFloor(mathAbs(dx) / step) + 1, mathFloor(mathAbs(dz) / step) + 1
+	local signX, signZ = dx >= 0 and 1 or -1, dz >= 0 and 1 or -1
+	if shape.kind == "box" or columns == 1 or rows == 1 then
+		return columns * rows,
+			function(index)
+				return sx + signX * (index % columns) * step, sz + signZ * mathFloor(index / columns) * step
+			end
 	end
-	local facing = spGetBuildFacing() or 0
-	local facingAngle = facing * HALF_PI
-	local sinF, cosF = mathSin(facingAngle), mathCos(facingAngle)
-
-	for i = 1, #layout do
-		local entry = layout[i]
-		if #layout > 1 then
-			entry.ox, entry.oz = turned(entry.fwd, entry.side, sinF, cosF)
-		end
-	end
-
-	local reserved = shift and queuedRects() or {}
-	local placed = {} ---@type UnloadRect[]
-	local result = newPlan(cx, cz, shift)
-	result.facing, result.place = facing, true
-	for i = 1, #layout do
-		local entry = layout[i]
-		local hx, hz = footprintHalf(entry.defID, facing)
-		local wx, wz = cx + entry.ox, cz + entry.oz
-		local bx, by, bz = spPos2BuildPos(entry.defID, wx, spGetGroundHeight(wx, wz), wz, facing)
-		local stepX, stepZ = entry.ox >= 0 and 1 or -1, 0
-		if mathAbs(entry.oz) > mathAbs(entry.ox) then
-			stepX, stepZ = 0, entry.oz >= 0 and 1 or -1
-		end
-		if overlaps(bx, bz, hx, hz, placed) then
-			-- Clear the occupied strip in one pass, keeping every move on the build grid.
-			for j = 1, #placed do
-				local other = placed[j]
-				if stepX ~= 0 and mathAbs(bz - other.z) < hz + other.hz then
-					local distance = (other.x - bx) * stepX + hx + other.hx
-					if distance > 0 then
-						bx = bx + stepX * math.ceil(distance / BUILD_SQUARE) * BUILD_SQUARE
-					end
-				elseif stepZ ~= 0 and mathAbs(bx - other.x) < hx + other.hx then
-					local distance = (other.z - bz) * stepZ + hz + other.hz
-					if distance > 0 then
-						bz = bz + stepZ * math.ceil(distance / BUILD_SQUARE) * BUILD_SQUARE
+	return 2 * (columns + rows) - 4,
+		function(index)
+			local i, j
+			if index < columns then
+				i, j = index, 0
+			else
+				index = index - columns
+				if index < rows - 1 then
+					i, j = columns - 1, index + 1
+				else
+					index = index - (rows - 1)
+					if index < columns - 1 then
+						i, j = columns - 2 - index, rows - 1
+					else
+						i, j = 0, rows - 2 - (index - (columns - 1))
 					end
 				end
 			end
-			bx, by, bz = spPos2BuildPos(entry.defID, bx, spGetGroundHeight(bx, bz), bz, facing)
+			return sx + signX * i * step, sz + signZ * j * step
 		end
-		local fits = spotFree(entry.defID, bx, by, bz, facing)
-			and standingClear(bx, by, bz, ignore)
-			and not overlaps(bx, bz, hx, hz, reserved)
-			and not overlaps(bx, bz, hx, hz, placed)
-		placed[#placed + 1] = { x = bx, z = bz, hx = hx, hz = hz }
-		result.place = result.place and fits
-		result.pads[i] = {
-			transportID = entry.transportID,
-			padDefID = entry.defID,
-			x = bx,
-			y = by,
-			z = bz,
-			passengerID = entry.id,
-			spots = { { defID = entry.defID, x = bx, y = by, z = bz, rot = facingAngle } },
-			fits = fits,
-			facing = facing,
-		}
+end
+
+---@return "single"|"line"|"box"|"hollow", boolean?
+local function buildShapeMode(shift)
+	if not buildDrag then
+		return "single"
+	end
+	local alt, ctrl = Spring.GetModKeyState()
+	local kind = "single"
+	if shift then
+		kind = alt and (ctrl and "hollow" or "box") or "line"
+	end
+	return kind, ctrl and not alt
+end
+
+---@return BuildShape
+local function currentShape(cx, cz, shift)
+	local kind, lock = buildShapeMode(shift)
+	return {
+		kind = kind,
+		sx = buildDrag and buildDrag.x or cx,
+		sz = buildDrag and buildDrag.z or cz,
+		ex = cx,
+		ez = cz,
+		lock = lock,
+	}
+end
+
+-- Each free slot takes the next building from its nearest transport.
+---@param loads { id: integer, passengers: integer[] }[]
+---@param shape BuildShape
+---@return UnloadPlan?
+local function placementPlan(loads, shape, shift)
+	local facing = spGetBuildFacing() or 0
+	local result = newPlan(shape.ex, shape.ez, shift)
+	result.facing, result.place = facing, false
+	result.shapeKind, result.shapeLock = shape.kind, shape.lock
+	local step, total = 0, 0
+	local pools = {} ---@type { id: integer, list: integer[], index: integer, x: number, z: number }[]
+	local ignore = {} ---@type table<integer, true>
+	for i = 1, #loads do
+		local load = loads[i]
+		local tx, _, tz = spGetUnitPosition(load.id)
+		if tx then
+			pools[#pools + 1] = { id = load.id, list = load.passengers, index = 1, x = tx, z = tz }
+			total = total + #load.passengers
+			for unitID in pairs(ownUnits(load.id)) do
+				ignore[unitID] = true
+			end
+			for j = 1, #load.passengers do
+				local defID = spGetUnitDefID(load.passengers[j])
+				if defID then
+					local hx, hz = footprintHalf(defID, facing)
+					step = mathMax(step, mathMax(2 * hx, 2 * hz) + BUILD_SQUARE * buildingSpacing(defID))
+				end
+			end
+		end
+	end
+	if step == 0 then
+		return result
+	end
+	local facingAngle = facing * HALF_PI
+	local slotCount, positionAt = shapeSlots(shape, step)
+	local reserved = shift and queuedRects() or {}
+	local placed = {} ---@type UnloadRect[]
+	for i = 0, slotCount - 1 do
+		local wx, wz = positionAt(i)
+		local pool, poolDist
+		for j = 1, #pools do
+			local candidate = pools[j]
+			if candidate.list[candidate.index] then
+				local dist = (candidate.x - wx) ^ 2 + (candidate.z - wz) ^ 2
+				if not poolDist or dist < poolDist then
+					pool, poolDist = candidate, dist
+				end
+			end
+		end
+		if not pool then
+			break
+		end
+		local passengerID = pool.list[pool.index]
+		local defID = spGetUnitDefID(passengerID)
+		if not defID then
+			pool.index = pool.index + 1
+		else
+			local hx, hz = footprintHalf(defID, facing)
+			local bx, by, bz = spPos2BuildPos(defID, wx, spGetGroundHeight(wx, wz), wz, facing)
+			if not overlaps(bx, bz, hx, hz, placed) then
+				placed[#placed + 1] = { x = bx, z = bz, hx = hx, hz = hz }
+				local fits = spotFree(defID, bx, by, bz, facing)
+					and standingClear(bx, by, bz, ignore)
+					and not overlaps(bx, bz, hx, hz, reserved)
+				result.place = result.place or fits
+				result.pads[#result.pads + 1] = {
+					transportID = pool.id,
+					padDefID = defID,
+					x = bx,
+					y = by,
+					z = bz,
+					passengerID = passengerID,
+					spots = fits and { { defID = defID, x = bx, y = by, z = bz, rot = facingAngle } } or {},
+					fits = fits,
+					facing = facing,
+				}
+				if fits then
+					pool.index = pool.index + 1
+				end
+			end
+		end
 	end
 	return result
 end
@@ -913,7 +1046,7 @@ end
 ---@return UnloadPlan?
 local function makePlan(cx, cz, shift)
 	if placingBuildings(shift) then
-		return placementPlan(buildingsToPlace(shift), cx, cz, shift)
+		return placementPlan(buildingsToPlace(shift), currentShape(cx, cz, shift), shift)
 	end
 	local reserved = shift and queuedRects() or {}
 	local result = newPlan(cx, cz, shift)
@@ -1169,7 +1302,7 @@ local function unloadKey()
 	end
 	local armed = active == CMD_UNLOAD_BUILDING and armUnload() or active ~= CMD_UNLOAD_BUILDING and armBuildingUnload()
 	if armed then
-		drop, plan = nil, nil
+		drop, plan, buildDrag = nil, nil, nil
 		return true
 	end
 end
@@ -1186,7 +1319,7 @@ local function cycleUnload()
 		armed = units == 0 and buildings > 0 and armBuildingUnload() or armUnload()
 	end
 	if armed then
-		drop, plan = nil, nil
+		drop, plan, buildDrag = nil, nil, nil
 	end
 	return armed or nil
 end
@@ -1238,9 +1371,11 @@ local function issuePlan(p, options, insertAt)
 	end
 	for i = 1, #p.pads do
 		local pad = p.pads[i]
-		local replacesQueue = not insertAt and not given[pad.transportID] and not hasShift(options)
-		give(pad.transportID, { pad.x, pad.y, pad.z, pad.passengerID, p.place and p.facing or nil }, pad.includeBuildings)
-		rememberIssued(pad, pad.transportID, replacesQueue)
+		if p.place == nil or pad.fits then
+			local replacesQueue = not insertAt and not given[pad.transportID] and not hasShift(options)
+			give(pad.transportID, { pad.x, pad.y, pad.z, pad.passengerID, p.place and p.facing or nil }, pad.includeBuildings)
+			rememberIssued(pad, pad.transportID, replacesQueue)
+		end
 	end
 	-- no free spot found here: hand the raw point to the gadget, which searches with everything it knows
 	for i = 1, #p.failed do
@@ -1408,6 +1543,33 @@ end
 
 local FACING_NAMES = { south = 0, east = 1, north = 2, west = 3 }
 
+local function handleSpacingAction(_, _, args)
+	if Spring.GetSpectatingState() or not unloadMode() then
+		return
+	end
+	local shift = TransportUI.shiftHeld()
+	if not placingBuildings(shift) then
+		return
+	end
+	local arg = args and args[1]
+	local direction = arg == "inc" and 1 or (arg == "dec" and -1 or nil)
+	if not direction then
+		return
+	end
+	local defID = firstBuildingDefID(shift)
+	if not defID then
+		return
+	end
+	spacingValue = mathMax(0, buildingSpacing(defID) + direction)
+	if spacingSource then
+		spacingSource.Set(defID, spacingValue)
+	else
+		spSetBuildSpacing(spacingValue)
+	end
+	plan = nil
+	return true
+end
+
 -- the build rotate keys (any binding of the buildfacing action) turn buildings being placed from a transport
 local function handleFacingAction(_, _, args)
 	if not (plan and plan.place ~= nil and unloadMode()) then
@@ -1435,6 +1597,7 @@ function widget:Initialize()
 		return
 	end
 	widgetHandler.actionHandler:AddAction(self, "buildfacing", handleFacingAction, nil, "p")
+	widgetHandler.actionHandler:AddAction(self, "buildspacing", handleSpacingAction, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "transport_unload_all_here", unloadAllHere, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "transport_unload_cycle", cycleUnload, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "unloadunits", unloadKey, nil, "p")
@@ -1476,6 +1639,7 @@ function widget:Shutdown()
 	trimGhosts(0)
 	WG.UnloadSnap = nil
 	widgetHandler.actionHandler:RemoveAction(self, "buildfacing", "p")
+	widgetHandler.actionHandler:RemoveAction(self, "buildspacing", "p")
 	widgetHandler.actionHandler:RemoveAction(self, "transport_unload_all_here", "p")
 	widgetHandler.actionHandler:RemoveAction(self, "transport_unload_cycle", "p")
 	widgetHandler.actionHandler:RemoveAction(self, "unloadunits", "p")
@@ -1483,8 +1647,10 @@ end
 
 function widget:SelectionChanged()
 	plan = nil
+	spacingDefID = nil
 	drop = nil
 	disarmWhenEmpty = false
+	buildDrag = nil
 	kindsCache = {}
 end
 
@@ -1534,6 +1700,12 @@ function widget:Update()
 		plan = nil
 	end
 	local mx, my, lmb, _, rmb = Spring.GetMouseState()
+	if spacingMouseCapture then
+		spacingMouseCapture = false
+		if not buildDrag and widgetHandler.mouseOwner == self then
+			widgetHandler.mouseOwner = nil
+		end
+	end
 	lineReserve = nil -- custom formations gives a whole line inside one mouse release
 	if not lmb then
 		areaDrag = nil
@@ -1544,6 +1716,19 @@ function widget:Update()
 	releaseSwallowedClick(rmb)
 
 	local mode = not Spring.GetSpectatingState() and unloadMode() or nil
+	-- A side-button release can clear the engine's mouse owner while the left button is still held.
+	if spacingReleasedDuringDrag and (not buildDrag or mode ~= "active" or not lmb) then
+		if widgetHandler.mouseOwner == self then
+			widgetHandler.mouseOwner = nil
+		end
+		if buildDrag and mode == "active" and not lmb then
+			self:MouseRelease(mx, my, 1)
+		end
+		spacingReleasedDuringDrag = false
+	end
+	if buildDrag and (mode ~= "active" or not lmb) then
+		buildDrag, plan = nil, nil
+	end
 	-- a single drop is one click; a shift click would leave the unload armed for the whole cargo
 	if dropPlaced then
 		dropPlaced = false
@@ -1567,10 +1752,13 @@ function widget:Update()
 		plan = nil
 	end
 	local shift = mode ~= nil and TransportUI.shiftHeld()
+	if not mode or not placingBuildings(shift) then
+		spacingDefID = nil
+	end
 	if mode ~= "active" or not shift then
 		disarmWhenEmpty = false
 	end
-	if mode == "active" and not drop and shift then
+	if mode == "active" and not drop and not buildDrag and shift then
 		local units, buildings, known = cargoKinds(true)
 		local _, active = Spring.GetActiveCommand()
 		if disarmWhenEmpty and known and units == 0 and buildings == 0 then
@@ -1618,6 +1806,7 @@ function widget:Update()
 		clearPreview()
 		return
 	end
+	local shapeKind, shapeLock = buildShapeMode(shift)
 	local squareX, squareZ = mathFloor(cx / BUILD_SQUARE), mathFloor(cz / BUILD_SQUARE)
 	local radius = areaDrag and mathSqrt((cx - areaDrag.cx) ^ 2 + (cz - areaDrag.cz) ^ 2) or 0
 	local area = areaDrag ~= nil and areaDrag.reach ~= nil and radius > areaDrag.reach
@@ -1629,6 +1818,7 @@ function widget:Update()
 		or plan.area ~= area
 		or (plan.place ~= nil) ~= placingBuildings(shift)
 		or (plan.facing and plan.facing ~= spGetBuildFacing())
+		or (plan.place ~= nil and (plan.shapeKind ~= shapeKind or plan.shapeLock ~= shapeLock))
 		or spGetGameFrame() - plan.frame >= REPLAN_FRAMES
 	then
 		if areaDrag then
@@ -1654,6 +1844,37 @@ end
 ---@param mx integer
 ---@param my integer
 function widget:MousePress(mx, my, button)
+	if button == 4 or button == 5 then
+		local _, ctrl, meta, shift = Spring.GetModKeyState()
+		if shift and not ctrl and not meta and handleSpacingAction(nil, nil, { button == 4 and "inc" or "dec" }) then
+			spacingMouseCapture = not buildDrag
+			return true
+		end
+		return false
+	end
+	if buildDrag then
+		if button == 3 then
+			buildDrag, drop, plan = nil, nil, nil
+			spSetActiveCommand(0)
+		end
+		return true
+	end
+	if
+		button == 1
+		and unloadMode() == "active"
+		and not Spring.GetSpectatingState()
+		and not widgetHandler:IsAbove(mx, my)
+		and not Spring.IsAboveMiniMap(mx, my)
+		and placingBuildings(TransportUI.shiftHeld())
+	then
+		local x, _, z = TransportUI.cursorGround(mx, my)
+		if x and z then
+			spacingMouseCapture = false
+			spacingReleasedDuringDrag = false
+			buildDrag, areaDrag, plan = { x = x, z = z }, nil, nil
+			return true
+		end
+	end
 	if
 		button == 3
 		and unloadMode() == "default"
@@ -1672,7 +1893,36 @@ function widget:MousePress(mx, my, button)
 		local x, _, z = TransportUI.cursorGround(mx, my)
 		areaDrag = x and z and { cx = x, cz = z } or nil
 	end
+	if spacingMouseCapture and widgetHandler.mouseOwner == self then
+		widgetHandler.mouseOwner = nil
+	end
+	spacingMouseCapture = false
 	return false -- custom formations still gets the drag for line unloads
+end
+
+function widget:MouseRelease(mx, my, button)
+	if buildDrag and (button == 4 or button == 5) then
+		spacingReleasedDuringDrag = true
+	end
+	if not buildDrag or button ~= 1 then
+		return false
+	end
+	spacingReleasedDuringDrag = false
+	if unloadMode() ~= "active" or Spring.GetSpectatingState() then
+		buildDrag, plan = nil, nil
+		return true
+	end
+	local cx, _, cz = TransportUI.cursorGround(mx, my)
+	local shift = TransportUI.shiftHeld()
+	local p = cx and cz and makePlan(cx, cz, shift)
+	buildDrag, plan = nil, nil
+	if p and p.place then
+		issuePlan(p, shift and CMD.OPT_SHIFT or 0)
+		if not shift then
+			spSetActiveCommand(0)
+		end
+	end
+	return true
 end
 
 -- a drawn line: custom formations hands out one unload per transport; each gets the free pad nearest its point,
@@ -1917,9 +2167,13 @@ function widget:DrawWorld()
 		return
 	end
 	gl.DepthTest(false)
-	-- faint, so the new drop reads apart from them
 	for i = 1, #queuedPads do
-		drawBrackets(queuedPads[i], 1.5, 0.3)
+		local pad = queuedPads[i]
+		if pad.building then
+			drawFootprint(pad.padDefID, pad.x, pad.z, true, pad.facing)
+		else
+			drawBrackets(pad, 1.5, 0.3)
+		end
 	end
 	if plan then
 		drawPlan(plan)

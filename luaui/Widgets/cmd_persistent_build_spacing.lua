@@ -27,14 +27,38 @@ for udid, ud in pairs(UnitDefs) do
 	unitNames[udid] = ud.name
 end
 
+local function getSpacing(unitDefID)
+	local name = assert(unitNames[unitDefID], "Unknown unit definition for build spacing")
+	return math.min(maxBuildSpacing, buildSpacing[name] or defaultSpacing)
+end
+
+local function setSpacing(unitDefID, spacing)
+	local name = assert(unitNames[unitDefID], "Unknown unit definition for build spacing")
+	buildSpacing[name] = spacing
+	if select(2, spGetActiveCommand()) == -unitDefID then
+		spSetBuildSpacing(spacing)
+	end
+	lastCmdID = nil
+end
+
+function widget:Initialize()
+	WG.PersistentBuildSpacing = { Get = getSpacing, Set = setSpacing }
+end
+
+function widget:Shutdown()
+	WG.PersistentBuildSpacing = nil
+end
+
 function widget:Update()
 	local _, cmdID = spGetActiveCommand()
 	if cmdID and cmdID < 0 then
 		if cmdID ~= lastCmdID then
-			spSetBuildSpacing(math.min(maxBuildSpacing, buildSpacing[unitNames[-cmdID]] or defaultSpacing))
+			spSetBuildSpacing(getSpacing(-cmdID))
 			lastCmdID = cmdID
 		end
 		buildSpacing[unitNames[-cmdID]] = spGetBuildSpacing()
+	else
+		lastCmdID = nil
 	end
 end
 
