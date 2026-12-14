@@ -1457,6 +1457,32 @@ end
 
 local unloadStates = {} ---@type table<UnitID, UnloadState>
 
+local function settlingDropNear(padType, x, z, facing)
+	local def = UnitDefs[padType]
+	if not def then
+		return false
+	end
+	local swap = facing == 1 or facing == 3
+	local hx = (swap and def.zsize or def.xsize) * Game.squareSize * 0.5
+	local hz = (swap and def.xsize or def.zsize) * Game.squareSize * 0.5
+	local reach = math.max(hx, hz)
+	local units = spGetUnitsInCylinder(x, z, MAX_UNLOAD_SEARCH_RADIUS)
+	for i = 1, #units do
+		local unitID = units[i]
+		if spGetUnitRulesParam(unitID, "inUnloadAnim") == 1 then
+			local ux, _, uz = spGetUnitPosition(unitID)
+			if ux then
+				local radius = Spring.GetUnitRadius(unitID) or 0
+				local dx, dz = ux - x, uz - z
+				if dx * dx + dz * dz < (radius + reach) ^ 2 then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- Greedy search: formulate the drops from the queue for the first time, pick the first batch and its hover spot, and
 -- store them. The commands that can never be done go.
 ---@param transporterID UnitID
@@ -1600,6 +1626,10 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 				and spCallAsTeam(transporterTeamID, spTestBuildOrder, padType, drop.x, drop.y, drop.z, drop.facing)
 					== 0
 			then
+				if drop.buildingDefID and settlingDropNear(padType, drop.x, drop.z, drop.facing) then
+					spSetUnitMoveGoal(transporterID, hoverX, hoverY, hoverZ)
+					return
+				end
 				local newX, newY, newZ = FindUnloadCommandPosition(
 					transporterID,
 					transporterTeamID,

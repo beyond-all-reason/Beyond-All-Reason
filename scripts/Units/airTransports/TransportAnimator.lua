@@ -483,6 +483,10 @@ function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, d
 			spMoveCtrlSetPosition(passengerData.id, goalPosX, math.max(0, groundHeight), goalPosZ)
 			spMoveCtrlSetRotation(passengerData.id, goalRotX, goalRotY, goalRotZ)
 			spMoveCtrlDisable(passengerData.id)
+			if UnitDefs[passengerDefID].isImmobile then
+				-- Disabling MoveCtrl removes blocking; static units do not restore it themselves.
+				spSetUnitBlocking(passengerData.id, true)
+			end
 			if groundHeight < 0 then
 				-- FLYING | SKIDDING lands and clears itself in the engine's skid code; FALLING (the parachute state)
 				-- only clears once the unit is below its ground height, which a hover set down on the surface never is
