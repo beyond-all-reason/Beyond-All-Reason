@@ -111,6 +111,7 @@ local MAX_DIST_SQ = 2 * ENEMY_DIST -- guaranteed > any real sq distance on the m
 -- VARS
 local customTransportLoad = {} -- transporterDefID → LUS function or COB script function
 local customTransportUnload = {} -- transporterDefID → LUS function or COB script function
+local customTransportDestroyed = {} -- transporterDefID → LUS function or COB script function
 ---@type table<AllyTeamID, table<UnitID, UnitID?>>
 local claimedBy = {} -- allyTeam → passengerID → transporterID
 ---@type table<UnitID, number>
@@ -552,9 +553,14 @@ end
 ---@param unitID UnitID
 ---@param unitDefID UnitDefID
 local function registerUnit(unitID, unitDefID)
-	if customTransportLoad[unitDefID] == nil or customTransportUnload[unitDefID] == nil then
+	if
+		customTransportLoad[unitDefID] == nil
+		or customTransportUnload[unitDefID] == nil
+		or customTransportDestroyed[unitDefID] == nil
+	then
 		customTransportLoad[unitDefID] = GetScriptFunc(unitID, "PerformLoad")
 		customTransportUnload[unitDefID] = GetScriptFunc(unitID, "PerformUnload")
+		customTransportDestroyed[unitDefID] = GetScriptFunc(unitID, "TransportDestroyed")
 	end
 	if isAirTransport[unitDefID] then
 		consecutiveFramesOverEnemyPassenger[unitID] = {} -- always: the enemy load mode can change live
@@ -2145,6 +2151,10 @@ function gadget:UnitGiven(unitID, unitDefID, oldTeam, newTeam)
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+	local transportDestroyed = customTransportDestroyed[unitDefID]
+	if isAirTransport[unitDefID] and transportDestroyed then
+		transportDestroyed(unitID, "TransportDestroyed")
+	end
 	cleanupUnit(unitID, true)
 	local transporterID = spGetUnitTransporter(unitID)
 	if not transporterID then
