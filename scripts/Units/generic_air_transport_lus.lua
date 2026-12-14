@@ -92,6 +92,7 @@ function script.Create()
 			end
 		end
 	end
+	CargoHandler.PublishCargo(cargo)
 
 	-- start idleHover thread
 	StartThread(GenericAnimator.IdleHover)

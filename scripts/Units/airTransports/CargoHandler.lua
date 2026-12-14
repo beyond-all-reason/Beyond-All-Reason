@@ -16,6 +16,9 @@ local spMoveCtrlSetGunshipMoveTypeData = Spring.MoveCtrl.SetGunshipMoveTypeData
 -- CONSTANTS
 local ALLIED_READ = { allied = true } -- readable by allies
 CargoHandler.ALLIED_READ = ALLIED_READ
+CargoHandler.LOADING = 1
+CargoHandler.CARRIED = 2
+CargoHandler.UNLOADING = 3
 
 -- LOCAL HELPERS
 -- local function RequiresMet(...)           -- Returns true if every required slot is currently empty
@@ -23,6 +26,9 @@ CargoHandler.ALLIED_READ = ALLIED_READ
 
 -- MODULE FUNCTIONS
 -- function CargoHandler.Init(...)                -- Initialize cargo and slot tables from setup config; return the cargo table
+-- function CargoHandler.PublishCargo(...)        -- Publish slot, passenger ID, and cargo state
+-- function CargoHandler.SetCargoState(...)       -- Update and publish a passenger's cargo state
+-- function CargoHandler.ClearCargoBroadcast(...) -- Clear the published manifest when the transporter dies
 -- function CargoHandler.HideSlots(...)           -- Hide all slot pieces at startup so they only appear during loading
 -- function CargoHandler.HasSlotOfSize(...)       -- Return true if this transporter has any slot accepting the given seat cost
 -- function CargoHandler.CanLoad(...)             -- Set the rulesParam the gadget reads to block or allow new load attempts
@@ -56,8 +62,10 @@ function CargoHandler.Init(setup)
 
 	local slots = {}
 	local slotsBySize = {} -- [size] = array of slotIDs
-	for _, slotCfg in ipairs(setup.slots) do
+	local slotIDs = {}
+	for slotNumber, slotCfg in ipairs(setup.slots) do
 		local pid = nameToID[slotCfg.name]
+		slotIDs[slotNumber] = pid
 		local reqs = {}
 		for _, reqName in ipairs(slotCfg.requires) do
 			reqs[#reqs + 1] = nameToID[reqName]
@@ -86,10 +94,12 @@ function CargoHandler.Init(setup)
 	local cargo = {
 		transporterID = transporterID, -- transporter unit ID
 		slots = slots, -- [slotID] = { size, cargo, requires, overlapping } (see above)
+		slotIDs = slotIDs, -- slot number -> piece ID
 		slotsBySize = slotsBySize, -- [size] = array of slotIDs of that size
 		passengers = {}, -- [passengerID] = passengerData  ({ id, height, radius, slotID, beamPieces, animProgress })
 		count = 0, -- number of units currently loaded
-		transporterUsedSeats = 0, -- sum of seat costs of all loaded units
+		transporterUsedSeats = 0, -- seats reserved until the unload animation finishes
+		activeUsedSeats = 0, -- seats occupied by loading and carried passengers
 		transporterSeats = tonumber(uDef.customParams.transporterseats or 0), -- total seat capacity of this transporter
 		transporterMaxSpeed = uDef.speed, -- base max speed of the transporter, used for speed calculations
 		transporterUnloadSpeed = tonumber(uDef.customParams.unloadspeed) or -1, -- speed kept while unloading; below 0: a fifth of its max
@@ -128,6 +138,48 @@ function CargoHandler.Init(setup)
 	CargoHandler.CanLoad(true)
 	CargoHandler.CanUnload(true)
 	return cargo
+end
+
+local function publishCargoString(transporterID, cargoString)
+	spSetUnitRulesParam(transporterID, "transporterCurrentCargo", cargoString, ALLIED_READ)
+end
+
+---@param cargo table
+function CargoHandler.PublishCargo(cargo)
+	-- Slot numbers follow setup order; each entry is slot:passengerID:state.
+	local entries = {}
+	for slotNumber, slotID in ipairs(cargo.slotIDs) do
+		local passengerID = cargo.slots[slotID].cargo
+		local passengerData = passengerID and cargo.passengers[passengerID]
+		if passengerData then
+			entries[#entries + 1] = slotNumber .. ":" .. passengerID .. ":" .. passengerData.cargoState
+		end
+	end
+	publishCargoString(cargo.transporterID, table.concat(entries, ","))
+end
+
+local function changeActiveUsedSeats(cargo, change)
+	cargo.activeUsedSeats = cargo.activeUsedSeats + change
+	spSetUnitRulesParam(cargo.transporterID, "transporterUsedSeats", cargo.activeUsedSeats, ALLIED_READ)
+end
+
+---@param passengerData table
+---@param state number
+---@param cargo table
+function CargoHandler.SetCargoState(passengerData, state, cargo)
+	local wasActive = passengerData.cargoState ~= CargoHandler.UNLOADING
+	local isActive = state ~= CargoHandler.UNLOADING
+	if wasActive ~= isActive then
+		local seats = cargo.slots[passengerData.slotID].size
+		changeActiveUsedSeats(cargo, isActive and seats or -seats)
+	end
+	passengerData.cargoState = state
+	CargoHandler.PublishCargo(cargo)
+end
+
+---@param cargo table
+function CargoHandler.ClearCargoBroadcast(cargo)
+	publishCargoString(cargo.transporterID, "")
 end
 
 ---@param cargo table
@@ -349,12 +401,17 @@ end
 ---@param passengerID UnitID
 ---@param passengerData table
 ---@param cargo table
+---@param state number|nil
 ---@return number count  total passengers currently loaded
-function CargoHandler.Register(passengerID, passengerData, cargo)
+function CargoHandler.Register(passengerID, passengerData, cargo, state)
 	cargo.passengers[passengerID] = passengerData
+	passengerData.cargoState = state or CargoHandler.CARRIED
+	CargoHandler.PublishCargo(cargo)
 	cargo.count = cargo.count + 1
 	cargo.transporterUsedSeats = cargo.transporterUsedSeats + (cargo.slots[passengerData.slotID].size or 0)
-	spSetUnitRulesParam(cargo.transporterID, "transporterUsedSeats", cargo.transporterUsedSeats, ALLIED_READ)
+	if passengerData.cargoState ~= CargoHandler.UNLOADING then
+		changeActiveUsedSeats(cargo, cargo.slots[passengerData.slotID].size)
+	end
 	cargo.passengersTotalWeight = cargo.passengersTotalWeight
 		+ (TransportAPI.GetPassengerWeight(passengerID, cargo) or 0)
 	cargo.loadedCommandersCount = cargo.loadedCommandersCount
@@ -369,12 +426,17 @@ end
 function CargoHandler.Unregister(passengerID, cargo) -- marks the end of unloading
 	local passengerData = cargo.passengers[passengerID]
 	if passengerData and passengerData.slotID then
+		if passengerData.cargoState ~= CargoHandler.UNLOADING then
+			changeActiveUsedSeats(cargo, -cargo.slots[passengerData.slotID].size)
+		end
 		cargo.transporterUsedSeats =
 			math.max(0, cargo.transporterUsedSeats - (cargo.slots[passengerData.slotID].size or 0))
-		spSetUnitRulesParam(cargo.transporterID, "transporterUsedSeats", cargo.transporterUsedSeats, ALLIED_READ)
 		CargoHandler.ReleaseSlot(passengerData.slotID, cargo)
 	end
 	cargo.passengers[passengerID] = nil
+	if passengerData then
+		CargoHandler.PublishCargo(cargo)
+	end
 	cargo.count = math.max(0, cargo.count - 1)
 	cargo.passengersTotalWeight =
 		math.max(0, cargo.passengersTotalWeight - (TransportAPI.GetPassengerWeight(passengerID, cargo) or 0))

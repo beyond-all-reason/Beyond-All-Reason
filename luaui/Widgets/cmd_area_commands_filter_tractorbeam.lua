@@ -253,7 +253,11 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 	for _, transportId in ipairs(transports) do
 		isSelectedTransport[transportId] = true
 		if options.shift then
-			for _, passengerId in ipairs(TransportAPI.GetExpectedCargo(transportId)) do
+			local cargo = TransportAPI.GetExpectedCargo(transportId)
+			if not cargo then
+				return false
+			end
+			for _, passengerId in ipairs(cargo) do
 				queuedLoad[passengerId] = true
 			end
 		end
@@ -490,7 +494,9 @@ function widget:CommandNotify(cmdId, params, options)
 		return false
 	end
 
-	currentCommand.handle(cmdId, selectedUnits, filteredTargets, options)
+	if currentCommand.handle(cmdId, selectedUnits, filteredTargets, options) == false then
+		return false
+	end
 	return true
 end
 
