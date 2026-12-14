@@ -18,8 +18,6 @@ if not Spring.GetModOptions().beta_tractorbeam then
 	return false
 end
 
--- drops go to spots TestBuildOrder found free (LOS aware, unlike ClosestBuildPos), so the ghost is where it lands
-
 local TransportUI = VFS.Include("luaui/Include/transport_ui.lua")
 local CMD_UNLOAD_ALL = GameCMD.TRANSPORT_UNLOAD_ALL -- mobile cargo; buildings use named drops
 local CMD_UNLOAD_NAMED = GameCMD.TRANSPORT_UNLOAD_UNIT -- a drop of one passenger
@@ -60,7 +58,6 @@ local SPREAD_PACKING = 1.77 -- spiral points sit about radius * this / sqrt(coun
 local GOLDEN_ANGLE = math.pi * (3 - math.sqrt(5))
 
 -- TestBuildOrder: 0 blocked, 1 mobile unit in the way, 2 free; a feature comes back as a 2nd value
--- (ClosestBuildPos never keeps such a spot)
 local MOBILE, FREE = 1, 2
 
 local spGetSelectedUnits = Spring.GetSelectedUnits
@@ -77,6 +74,8 @@ local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spSetActiveCommand = Spring.SetActiveCommand
 local spPos2BuildPos = Spring.Pos2BuildPos
 local spTestBuildOrder = Spring.TestBuildOrder
+local spClosestBuildPos = Spring.ClosestBuildPos
+local spGetUnitTeam = Spring.GetUnitTeam
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetBuildFacing = Spring.GetBuildFacing
 local spGetBuildSpacing = Spring.GetBuildSpacing
@@ -179,6 +178,7 @@ end
 ---@field includeBuildings boolean?
 ---@field hasCargo boolean?
 ---@field dist number?
+---@field cargo integer[]?
 ---@field x number? the point asked for, when not the plan's
 ---@field z number?
 
@@ -220,6 +220,10 @@ end
 ---@field area boolean? made for an area being dragged
 ---@field pads UnloadPad[]
 ---@field failed UnloadEntry[] transports that found no spot
+---@field chosen UnloadEntry[]?
+---@field signature string?
+---@field start { x: number, z: number }|false|nil
+---@field cursors table<string, integer>
 
 ---@class CargoOffset
 ---@field id integer
@@ -473,11 +477,12 @@ end
 ---@param keepX number? room to keep clear of the reserved spots, the pad's own size when nil
 ---@param keepZ number?
 ---@param overlap number? share of a pad's width it may overlap the reserved ones
----@return number? x, number? y, number? z, number budget
-local function findPadSpot(padDefID, cx, cz, reserved, budget, ignore, keepX, keepZ, overlap)
+---@param from integer?
+---@return number? x, number? y, number? z, number budget, integer? index
+local function findPadSpot(padDefID, cx, cz, reserved, budget, ignore, keepX, keepZ, overlap, from)
 	local hx, hz = defHalfX[padDefID], defHalfZ[padDefID]
 	keepX, keepZ = keepX or hx, keepZ or hz
-	for i = 1, #searchOffsets do
+	for i = from or 1, #searchOffsets do
 		if budget <= 0 then
 			break
 		end
@@ -488,12 +493,55 @@ local function findPadSpot(padDefID, cx, cz, reserved, budget, ignore, keepX, ke
 				budget = budget - 1
 				local free = spotFree(padDefID, bx, by, bz, 0)
 				if free and (not ignore or standingClear(bx, by, bz, ignore)) then
-					return bx, by, bz, budget
+					return bx, by, bz, budget, i + 1
 				end
 			end
 		end
 	end
-	return nil, nil, nil, budget
+	return nil, nil, nil, budget, nil
+end
+
+local function snapSearchStart(transportID, padDefID, x, z)
+	local teamID = spGetUnitTeam(transportID)
+	local def = UnitDefs[padDefID]
+	if not teamID or not def then
+		return nil
+	end
+	-- Disable ClosestBuildPos's extra, non-LOS-aware blocker scans.
+	local minDistance = -math.ceil(mathMax(def.xsize, def.zsize) / 2) - 2
+	local sx, _, sz = spClosestBuildPos(teamID, padDefID, x, spGetGroundHeight(x, z), z, SEARCH_RADIUS, minDistance, 0)
+	if not sx or sx < 0 or not sz then
+		return nil
+	end
+	return sx, sz
+end
+
+---@param p UnloadPlan?
+local function findUnloadSpot(transportID, padDefID, x, z, reserved, budget, ignore, keepX, keepZ, overlap, p)
+	local sx, sz
+	if p and p.start ~= nil then
+		if p.start then
+			sx, sz = p.start.x, p.start.z
+		elseif p.chosen and p.chosen[1] and p.chosen[1].padDefID ~= padDefID then
+			sx, sz = snapSearchStart(transportID, padDefID, x, z)
+		end
+	else
+		sx, sz = snapSearchStart(transportID, padDefID, x, z)
+	end
+	if not (sx and sz) then
+		return nil, nil, nil, budget
+	end
+	local cursors = p and p.cursors
+	local key, from
+	if cursors and not ignore then
+		key = padDefID .. ":" .. mathFloor(sx) .. ":" .. mathFloor(sz)
+		from = cursors[key]
+	end
+	local px, py, pz, left, index = findPadSpot(padDefID, sx, sz, reserved, budget, ignore, keepX, keepZ, overlap, from)
+	if cursors and key and index then
+		cursors[key] = index
+	end
+	return px, py, pz, left
 end
 
 ---@param pad QueuedPad
@@ -687,6 +735,7 @@ local function chooseTransports(cx, cz, shift)
 				hasCargo = candidate.hasCargo,
 				padDefID = padDefID,
 				dist = dist,
+				cargo = candidate.cargo,
 				includeBuildings = candidate.includeBuildings,
 			}
 		end
@@ -822,7 +871,7 @@ end
 
 ---@return UnloadPlan
 local function newPlan(cx, cz, shift)
-	return { cx = cx, cz = cz, shift = shift, frame = spGetGameFrame(), pads = {}, failed = {} }
+	return { cx = cx, cz = cz, shift = shift, frame = spGetGameFrame(), pads = {}, failed = {}, cursors = {} }
 end
 
 ---@param shape BuildShape
@@ -1031,7 +1080,7 @@ local function addNamedPad(p, transportID, passengerID, x, z, reserved, budget)
 	local px, py, pz
 	local hx, hz ---@type number?, number? the pad's own footprint is the room a passenger takes
 	local own = ownUnits(transportID)
-	px, py, pz, budget = findPadSpot(padDefID, x, z, reserved, budget, own, hx, hz, 0)
+	px, py, pz, budget = findUnloadSpot(transportID, padDefID, x, z, reserved, budget, own, hx, hz, 0, p)
 	if not (px and py and pz) then
 		p.failed[#p.failed + 1] = { unitID = transportID, padDefID = padDefID, passengerID = passengerID, x = x, z = z }
 		return budget
@@ -1068,7 +1117,7 @@ end
 -- a transport's whole cargo on the free pad nearest x, z
 ---@param p UnloadPlan
 local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, includeBuildings)
-	local px, py, pz, left = findPadSpot(padDefID, x, z, reserved, budget)
+	local px, py, pz, left = findUnloadSpot(transportID, padDefID, x, z, reserved, budget, nil, nil, nil, nil, p)
 	if px and py and pz then
 		---@type UnloadPad
 		local pad = {
@@ -1094,6 +1143,53 @@ local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, inc
 	return left
 end
 
+local function snapStart(chosen, x, z)
+	local first = chosen[1]
+	if first then
+		local sx, sz = snapSearchStart(first.unitID, first.padDefID, x, z)
+		if sx and sz then
+			return { x = sx, z = sz }
+		end
+	end
+	return false
+end
+
+local function planSignature(chosen)
+	local parts = {}
+	for i = 1, #chosen do
+		local entry = chosen[i]
+		parts[#parts + 1] = table.concat({
+			entry.unitID,
+			entry.padDefID,
+			entry.hasCargo and 1 or 0,
+			entry.includeBuildings and 1 or 0,
+			table.concat(entry.cargo or {}, ","),
+		}, ":")
+	end
+	for i = 1, #queuedPads do
+		local pad = queuedPads[i]
+		parts[#parts + 1] = table.concat({
+			pad.transportID or 0,
+			pad.padDefID,
+			pad.x,
+			pad.z,
+			pad.facing or 0,
+			pad.hx or 0,
+			pad.hz or 0,
+		}, ":")
+	end
+	return table.concat(parts, ";")
+end
+
+---@param p UnloadPlan
+---@param chosen UnloadEntry[]
+local function fillCargoPads(p, chosen, first, x, z, reserved, budget)
+	for i = first, #chosen do
+		local entry = chosen[i]
+		budget = addCargoPad(p, entry.unitID, entry.padDefID, x, z, reserved, budget, entry.includeBuildings)
+	end
+end
+
 ---@return UnloadPlan?
 local function makePlan(cx, cz, shift)
 	if placingBuildings(shift) then
@@ -1110,20 +1206,52 @@ local function makePlan(cx, cz, shift)
 	if not chosen then
 		return nil
 	end
-	local budget = SEARCH_BUDGET ---@type number
-	for i = 1, #chosen do
-		budget = addCargoPad(
-			result,
-			chosen[i].unitID,
-			chosen[i].padDefID,
-			cx,
-			cz,
-			reserved,
-			budget,
-			chosen[i].includeBuildings
-		)
-	end
+	result.chosen = chosen
+	result.signature = planSignature(chosen)
+	result.start = snapStart(chosen, cx, cz)
+	fillCargoPads(result, chosen, 1, cx, cz, reserved, SEARCH_BUDGET)
 	return result
+end
+
+---@param old UnloadPlan
+---@return UnloadPlan?
+local function refreshPlan(old, cx, cz, shift)
+	if not old.chosen or not old.signature then
+		return nil
+	end
+	local chosen = chooseTransports(cx, cz, shift)
+	if not chosen or planSignature(chosen) ~= old.signature then
+		return nil
+	end
+	local start = snapStart(chosen, cx, cz)
+	if not start or not old.start or start.x ~= old.start.x or start.z ~= old.start.z then
+		return nil
+	end
+	local reserved = shift and queuedRects() or {}
+	for i = 1, #chosen do
+		local pad = old.pads[i]
+		local hx, hz = defHalfX[chosen[i].padDefID], defHalfZ[chosen[i].padDefID]
+		if
+			not pad
+			or pad.transportID ~= chosen[i].unitID
+			or not spotFree(pad.padDefID, pad.x, pad.y, pad.z, 0)
+			or overlaps(pad.x, pad.z, hx, hz, reserved)
+		then
+			local result = newPlan(cx, cz, shift)
+			result.chosen, result.signature, result.start = chosen, old.signature, start
+			reserved = shift and queuedRects() or {}
+			for j = 1, i - 1 do
+				result.pads[j] = old.pads[j]
+				reserved[#reserved + 1] = padRect(old.pads[j])
+			end
+			fillCargoPads(result, chosen, i, cx, cz, reserved, SEARCH_BUDGET)
+			return result
+		end
+		pad.spots = landingSpots(pad.transportID, chosen[i].cargo or {}, pad.x, pad.z)
+		reserved[#reserved + 1] = padRect(pad)
+	end
+	old.frame = spGetGameFrame()
+	return old
 end
 
 -- how far from its point a plain click's plan reaches. An area unload only spreads once its circle is wider.
@@ -1868,8 +1996,7 @@ function widget:Update()
 	local squareX, squareZ = mathFloor(cx / BUILD_SQUARE), mathFloor(cz / BUILD_SQUARE)
 	local radius = areaDrag and mathSqrt((cx - areaDrag.cx) ^ 2 + (cz - areaDrag.cz) ^ 2) or 0
 	local area = areaDrag ~= nil and areaDrag.reach ~= nil and radius > areaDrag.reach
-	if
-		not plan
+	local cursorMoved = not plan
 		or plan.squareX ~= squareX
 		or plan.squareZ ~= squareZ
 		or plan.shift ~= shift
@@ -1877,9 +2004,12 @@ function widget:Update()
 		or (plan.place ~= nil) ~= placingBuildings(shift)
 		or (plan.facing and plan.facing ~= spGetBuildFacing())
 		or (plan.place ~= nil and (plan.shapeKind ~= shapeKind or plan.shapeLock ~= shapeLock))
-		or spGetGameFrame() - plan.frame >= REPLAN_FRAMES
-	then
-		if areaDrag then
+	local stale = plan ~= nil and spGetGameFrame() - plan.frame >= REPLAN_FRAMES
+	if cursorMoved or stale then
+		local refreshed = plan and not cursorMoved and not areaDrag and refreshPlan(plan, cx, cz, shift)
+		if refreshed then
+			plan = refreshed
+		elseif areaDrag then
 			-- a circle no wider than what a click covers is the click; a wider one is shown as it will be filled
 			local click = makePlan(areaDrag.cx, areaDrag.cz, shift)
 			areaDrag.reach = planReach(click, areaDrag.cx, areaDrag.cz)
@@ -2014,7 +2144,7 @@ function widget:UnitCommandNotify(unitID, cmdID, params, options)
 	if not padDefID then
 		return rawPoint()
 	end
-	local x, y, z = findPadSpot(padDefID, params[1], params[3], lineReserve, LINE_BUDGET)
+	local x, y, z = findUnloadSpot(unitID, padDefID, params[1], params[3], lineReserve, LINE_BUDGET)
 	if not (x and y and z) then
 		return rawPoint()
 	end
