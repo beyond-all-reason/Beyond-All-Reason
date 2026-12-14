@@ -1,6 +1,7 @@
 # December
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
   - Building unloads reserve the landing footprint and suppress the moving passenger's footprint until touchdown.
+  - Reclaiming a carrier restores its passengers and applies the same cargo damage as other carrier deaths.
   - Interrupted building unloads recover at their reserved landing position after a gadget reload.
 - [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
 - [T2 Artillery (Mauser, Quaker)]

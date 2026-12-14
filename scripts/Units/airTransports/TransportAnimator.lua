@@ -36,6 +36,7 @@ local PI = math.pi
 local ALLIED_READ = CargoHandler.ALLIED_READ
 local SIG_WATCH = 2 -- signal to stop the WatchBeam thread when cargo state changes
 local SIG_LOAD = 4 -- signal to kill all in-flight Load threads (used by ReorganizeAndLoad)
+local SIG_UNLOAD = 8
 
 TransportAnimator.SIG_LOAD = SIG_LOAD
 
@@ -169,6 +170,7 @@ end
 ---------------------------------------------------------------------------
 -- function TransportAnimator.Init(...)      -- Cache loadTime, CEG params, easing curve and beam piece IDs from unitDef and setup
 -- function TransportAnimator.HasCargo(...)  -- Toggle dontLand flag and start/stop the WatchBeams CEG thread
+-- function TransportAnimator.StopAnimations() -- Stop load, unload and beam threads on carrier destruction
 -- function TransportAnimator.Snap(...)      -- Instantly position slot at carry height; used on save/load restore
 -- function TransportAnimator.WatchBeams()   -- Per-frame coroutine: spawn tractor-beam CEGs between beam pieces and passengers
 -- function TransportAnimator.Load(...)      -- Coroutine: animate a passenger from the ground into its slot via MoveCtrl
@@ -210,6 +212,10 @@ function TransportAnimator.HasCargo(hasCargo)
 	if hasCargo then
 		StartThread(TransportAnimator.WatchBeams)
 	end
+end
+
+function TransportAnimator.StopAnimations()
+	Signal(SIG_WATCH + SIG_LOAD + SIG_UNLOAD)
 end
 
 -- @param passengerData  table  passenger entry from cargo.passengers
@@ -383,6 +389,7 @@ end
 -- @param exact          boolean  set down on the goal itself, not at the slot's offset
 -- @param facing         number   build facing of a building set down exactly
 function TransportAnimator.Unload(passengerData, goalPosX, goalPosY, goalPosZ, doAnim, exact, facing)
+	SetSignalMask(SIG_UNLOAD)
 	if passengerData.unloading then
 		return
 	end
