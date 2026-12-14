@@ -82,6 +82,17 @@ local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 -- function TransportAPI.DisablePassenger(...)            -- Remove build range and weapons during transport
 -- function TransportAPI.CalculateTransporterSpeed(...)   -- Return speed multiplier based on cargo weight and mode settings
 
+---@param passengerID UnitID
+---@return boolean
+local function isAmphibPassenger(passengerID)
+	local defID = spGetUnitDefID(passengerID)
+	if not defID then
+		return false
+	end
+	local categories = UnitDefs[defID].modCategories ---@type table<string, boolean>
+	return categories["canbeuw"] == true or categories["hover"] == true
+end
+
 ---@param passengers UnitID[]|nil
 ---@return boolean hasAmphibCargo
 function TransportAPI.HasAmphibCargo(passengers)
@@ -89,15 +100,18 @@ function TransportAPI.HasAmphibCargo(passengers)
 		return false
 	end
 	for _, passengerID in ipairs(passengers) do
-		local udefID = spGetUnitDefID(passengerID)
-		if udefID then
-			local def = UnitDefs[udefID] ---@type table<string, any>
-			if def.modCategories["canbeuw"] == true or def.modCategories["hover"] == true then
-				return true
-			end
+		if isAmphibPassenger(passengerID) then
+			return true
 		end
 	end
 	return false
+end
+
+---@param passengerID UnitID
+---@param groundHeight number
+---@return boolean
+local function canDropAtHeight(passengerID, groundHeight)
+	return isAmphibPassenger(passengerID) or (spGetUnitHeight(passengerID) or 0) + groundHeight > 0
 end
 
 -- Precompute easing curves for smooth load animations: avoids per-frame curve calculation.
@@ -138,25 +152,12 @@ function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY,
 			or (first.id == CMD.UNLOAD_UNIT and ((second and second.id == CMD.UNLOAD_UNITS) or noTargetUnit))
 		)
 	if isAreaUnload then
-		-- multi passengers, filter per unit
 		local units = spGetUnitIsTransporting(transporterID)
-		local writeIndex = 1
 		local passengerIDs = {}
-		local gy = spGetGroundHeight(goalX, goalZ)
-		for idx = 1, #units do
-			local uID = units[idx]
-			if TransportAPI.HasAmphibCargo({ uID }) then
-				-- Amphibious units float at water level (y=0); land units need ground contact.
-				passengerIDs[writeIndex] = uID
-				writeIndex = writeIndex + 1
-			else
-				-- land units require valid ground position, exclude from unloadees if this is not the case
-				local uHeight = spGetUnitHeight(uID)
-				---@cast uHeight -?
-				if uHeight + gy > 0 then
-					passengerIDs[writeIndex] = uID
-					writeIndex = writeIndex + 1
-				end
+		local groundHeight = spGetGroundHeight(goalX, goalZ)
+		for i = 1, #units do
+			if canDropAtHeight(units[i], groundHeight) then
+				passengerIDs[#passengerIDs + 1] = units[i]
 			end
 		end
 		return passengerIDs
@@ -239,40 +240,54 @@ end
 ---@param transporterID UnitID
 ---@return number change relative to transporterUsedSeats, negative when a queued drop frees seats
 function TransportAPI.GetPendingSeats(transporterID)
-	-- Only the last order for each passenger after the last full drop affects the next pickup.
 	local queue = spGetUnitCommands(transporterID, -1) or {}
-	local lastLoad = {} ---@type table<UnitID, boolean> true for a pickup, false for a named drop
+	local aboardAfterQueue = {} ---@type table<UnitID, boolean> nil if no order affects this passenger
 	local emptied = false
+	-- Only the shallowest later drop matters. If a passenger cannot unload there, it stays aboard.
+	local highestDrop = nil ---@type number?
 	for i = #queue, 1, -1 do
 		local cmd = queue[i]
 		local params = cmd.params
-		if cmd.id == CMD.UNLOAD_UNITS or (cmd.id == CMD.UNLOAD_UNIT and params and not params[4]) then
-			emptied = true
-			break
-		end
-		local load = cmd.id == CMD_LOAD_UNIT
-		if (load or cmd.id == CMD.UNLOAD_UNIT) and params then
+		local unnamed = cmd.id == CMD.UNLOAD_UNITS or (cmd.id == CMD.UNLOAD_UNIT and params and not params[4])
+		if unnamed and params and params[1] and params[3] then
+			local groundHeight = spGetGroundHeight(params[1], params[3])
+			if groundHeight >= 0 then
+				emptied = true
+				break
+			end
+			highestDrop = math.max(highestDrop or groundHeight, groundHeight)
+		elseif params and (cmd.id == CMD_LOAD_UNIT or cmd.id == CMD.UNLOAD_UNIT) then
+			local load = cmd.id == CMD_LOAD_UNIT
 			local passengerID = params[load and 1 or 4] ---@as UnitID
-			if passengerID and lastLoad[passengerID] == nil and spValidUnitID(passengerID) then
-				lastLoad[passengerID] = load
+			if passengerID and aboardAfterQueue[passengerID] == nil and spValidUnitID(passengerID) then
+				aboardAfterQueue[passengerID] = load and not (highestDrop and canDropAtHeight(passengerID, highestDrop))
 			end
 		end
 	end
 
 	local pending = spGetUnitRulesParam(transporterID, "transporterClaimedSeats") or 0
 	---@cast pending number
+	local unloading = spGetUnitRulesParam(transporterID, "canLoad") == 0
 	if emptied then
 		pending = -(spGetUnitRulesParam(transporterID, "transporterUsedSeats") or 0)
-	elseif spGetUnitRulesParam(transporterID, "canLoad") == 0 then
+	elseif unloading then
 		-- Passengers detach at the start of the unload animation but occupy seats until it ends.
 		pending = pending - (spGetUnitRulesParam(transporterID, "transporterUsedSeats") or 0)
+	end
+
+	if not emptied and (unloading or highestDrop) then
 		local carried = spGetUnitIsTransporting(transporterID) or {}
 		for _, passengerID in ipairs(carried) do
-			pending = pending + TransportAPI.GetPassengerSize(passengerID)
+			if unloading then
+				pending = pending + TransportAPI.GetPassengerSize(passengerID)
+			end
+			if highestDrop and aboardAfterQueue[passengerID] == nil and canDropAtHeight(passengerID, highestDrop) then
+				aboardAfterQueue[passengerID] = false
+			end
 		end
 	end
 
-	for passengerID, load in pairs(lastLoad) do
+	for passengerID, load in pairs(aboardAfterQueue) do
 		local counted = not emptied
 			and (
 				spGetUnitRulesParam(passengerID, "transportClaimedBy") == transporterID
