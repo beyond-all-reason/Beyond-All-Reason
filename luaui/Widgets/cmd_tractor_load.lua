@@ -32,6 +32,7 @@ local LABEL_SIZE = 15
 
 local FITS_COLOR = "\255\220\255\220"
 local FULL_COLOR = "\255\255\140\120"
+local UNCERTAIN_COLOR = "\255\255\180\80"
 
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitDefID = Spring.GetUnitDefID
@@ -40,6 +41,7 @@ local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 local spGetUnitCommands = Spring.GetUnitCommands
 local spGetMouseState = Spring.GetMouseState
+local spTraceScreenRay = Spring.TraceScreenRay
 local spGetMyTeamID = Spring.GetMyTeamID
 
 local TransportAPI ---@type table
@@ -65,10 +67,11 @@ local selected = {} ---@type table<number, true> the whole selection
 local onlyTransports = false
 local pending = {} ---@type table<integer, number> projected seat delta per transport
 
-local rings = {} ---@type { x: number, y: number, z: number, radius: number, fits: boolean }[]
+local rings = {} ---@type { x: number, y: number, z: number, radius: number, fits: boolean, uncertain: boolean }[]
 local picks = {} ---@type LoadPick[] predicted for the area being dragged
 local claims = {} ---@type LoadPick[] of the selected transports
-local seatsUsed, seatsTotal = 0, 0 ---@type number, number
+local seatsUsed, seatsTotal = 0, 0 ---@type number?, number
+local seatsHovered ---@type number?
 local areaStart ---@type { [1]: number, [2]: number, [3]: number }? a load drag
 local lastRefresh = -math.huge
 local labelSize = LABEL_SIZE ---@type number
@@ -112,10 +115,11 @@ end
 
 ---@return boolean compatible
 ---@return boolean capacityExceeded
+---@return boolean knownFit
 local function loadEligibility(unitID, owed)
 	local size = TransportAPI.GetPassengerSize(unitID)
 	local slotKey = "transporterHasSlotOfSize" .. size
-	local compatible, capacityExceeded = false, true
+	local compatible, capacityExceeded, knownFit = false, true, false
 	for i = 1, #transports do
 		local transportID = transports[i]
 		if spGetUnitRulesParam(transportID, slotKey) == true then
@@ -123,17 +127,15 @@ local function loadEligibility(unitID, owed)
 			local amount = owed == EMPTY and 0 or owed[transportID]
 			local used = spGetUnitRulesParam(transportID, "transporterUsedSeats")
 			local capacity = spGetUnitRulesParam(transportID, "transporterSeats")
-			if
-				amount == nil
-				or type(used) ~= "number"
-				or type(capacity) ~= "number"
-				or used + amount + size <= capacity
-			then
+			if amount == nil or type(used) ~= "number" or type(capacity) ~= "number" then
 				capacityExceeded = false
+			elseif used + amount + size <= capacity then
+				capacityExceeded = false
+				knownFit = true
 			end
 		end
 	end
-	return compatible, compatible and capacityExceeded
+	return compatible, compatible and capacityExceeded, knownFit
 end
 
 -- an enemy an area load picks: the gadget's rule for the live enemy loading mode
@@ -415,18 +417,18 @@ local function countSeats(owed)
 	seatsUsed, seatsTotal = 0, 0
 	for i = 1, #transports do
 		local transportID = transports[i]
-		local used = spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0
-		local amount = owed == EMPTY and 0 or owed[transportID]
-		if not amount then
-			seatsTotal = 0
-			return
-		end
+		local used = spGetUnitRulesParam(transportID, "transporterUsedSeats")
 		seatsTotal = seatsTotal + (spGetUnitRulesParam(transportID, "transporterSeats") or 0)
-		seatsUsed = seatsUsed + used + amount
+		local amount = owed == EMPTY and 0 or owed[transportID]
+		if amount == nil or type(used) ~= "number" then
+			seatsUsed = nil
+		elseif seatsUsed then
+			seatsUsed = seatsUsed + used + amount
+		end
 	end
 end
 
-local function findRings(cx, cz, owed)
+local function findRings(cx, cz, owed, force)
 	rings = {}
 	local units = spGetUnitsInCylinder(cx, cz, PREVIEW_RADIUS)
 	for i = 1, #units do
@@ -436,8 +438,15 @@ local function findRings(cx, cz, owed)
 			local x, y, z = Spring.GetUnitBasePosition(unitID)
 			if x and y and z then
 				local radius = footprint[unitDefID] + RING_MARGIN
-				rings[#rings + 1] =
-					{ x = x, y = y, z = z, radius = radius, fits = bestTransportFor(unitID, owed) ~= nil }
+				local compatible, capacityExceeded, knownFit = loadEligibility(unitID, owed)
+				rings[#rings + 1] = {
+					x = x,
+					y = y,
+					z = z,
+					radius = radius,
+					fits = compatible and (not capacityExceeded or force),
+					uncertain = not knownFit,
+				}
 			end
 		end
 	end
@@ -482,17 +491,24 @@ function widget:Update()
 	local owed = owedSeats(shift)
 	countSeats(owed)
 
+	seatsHovered = nil
+	local targetType, targetID = spTraceScreenRay(mx, my)
+	if targetType == "unit" and isLoadable(targetID, spGetUnitDefID(targetID), true) then
+		local size = TransportAPI.GetPassengerSize(targetID)
+		seatsHovered = size > 0 and size or nil
+	end
+
 	local cx, _, cz = TransportUI.cursorGround(mx, my)
 	rings = {}
 	picks = {}
 	if not (cx and cz) then
 		return
 	end
+	local alt, ctrl = Spring.GetModKeyState()
 	if TransportUI.settingOn("rings") then
-		findRings(cx, cz, owed)
+		findRings(cx, cz, owed, ctrl)
 	end
 	-- with Alt or Ctrl the area filter turns the drag into its own per-unit loads
-	local alt, ctrl = Spring.GetModKeyState()
 	if areaStart and not alt and not ctrl then
 		local radius = math.sqrt((cx - areaStart[1]) ^ 2 + (cz - areaStart[3]) ^ 2)
 		if radius >= MIN_AREA_RADIUS then
@@ -526,16 +542,19 @@ function widget:DrawWorldPreUnit()
 	end
 	gl.DepthTest(false)
 
-	-- fits: a bold ring; no seat for it: a thin ring and a cross
 	for i = 1, #rings do
 		local ring = rings[i]
 		if ring.fits then
 			gl.LineWidth(2.5)
-			gl.Color(0.35, 1, 0.45, 0.75)
+			if ring.uncertain then
+				gl.Color(1, 0.55, 0.1, 0.75)
+			else
+				gl.Color(0.35, 1, 0.45, 0.75)
+			end
 			gl.DrawGroundCircle(ring.x, ring.y, ring.z, ring.radius, 24)
 		else
-			gl.LineWidth(1)
-			gl.Color(0.75, 0.75, 0.75, 0.45)
+			gl.LineWidth(1.5)
+			gl.Color(1, 0.25, 0.2, 0.7)
 			gl.DrawGroundCircle(ring.x, ring.y, ring.z, ring.radius, 16)
 			gl.BeginEnd(GL.LINES, TransportUI.crossVertices, ring.x, ring.y + 2, ring.z, ring.radius * 0.35)
 		end
@@ -568,9 +587,14 @@ function widget:DrawScreen()
 		return
 	end
 	local mx, my = spGetMouseState()
-	local color = seatsUsed >= seatsTotal and FULL_COLOR or FITS_COLOR
+	local after = seatsUsed and seatsHovered and seatsUsed + seatsHovered
+	local color = not seatsUsed and UNCERTAIN_COLOR
+		or (seatsUsed >= seatsTotal or (after and after > seatsTotal)) and FULL_COLOR
+		or FITS_COLOR
+	local text = not seatsUsed and "???/" .. seatsTotal
+		or seatsUsed .. (after and "->" .. after or "") .. "/" .. seatsTotal
 	font:Begin()
 	font:SetOutlineColor(0, 0, 0, 1)
-	font:Print(color .. seatsUsed .. "/" .. seatsTotal, mx + labelSize * 1.2, my - labelSize * 1.6, labelSize, "o")
+	font:Print(color .. text, mx + labelSize * 1.2, my - labelSize * 1.6, labelSize, "o")
 	font:End()
 end

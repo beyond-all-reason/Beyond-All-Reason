@@ -8,6 +8,7 @@
   - Before unloading begins, transports return to the original unload intent if its landing site becomes free again.
   - Named mobile unloads use shared square pads sized to the passenger footprint; buildings keep their own placement definitions.
   - Right-click offers Load for size-compatible cargo even when full; hold Ctrl to force known-overcapacity single-target load orders.
+  - Load previews show seats before and after the hovered passenger, explicit unknown capacity, and clearer fit/full colors.
 - [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
