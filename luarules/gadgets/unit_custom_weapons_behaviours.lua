@@ -173,9 +173,11 @@ end
 ---@param targetType TargetType
 local function setProjectileTarget(projectileID, target, targetType)
 	if targetType == 1 then
+		---@cast target UnitID
 		spSetProjectileTarget(projectileID, target, targetedUnit)
 		return true
 	elseif targetType == 2 then
+		---@cast target Position3D
 		spSetProjectileTarget(projectileID, target[1], target[2], target[3])
 		return true
 	end
