@@ -2654,6 +2654,9 @@ function DrawPlayer(playerID, leader, vOffset, mouseX, mouseY, onlyMainList, onl
 	if tipY and accountID then
 		NameTip(mouseX, playerID, accountID, nameIsAlias)
 	end
+	if tipY and not spec then
+		CommanderLostTip(mouseX, playerID)
+	end
 	if not spec then
 		--player
 		if onlyMainList2 and drawAllyButton and not dead and alliances ~= nil and #alliances > 0 then
@@ -3468,10 +3471,17 @@ function DrawName(name, nameIsAlias, team, posY, dark, playerID, accountID, desy
 	end
 	font2:End()
 
+	if pDraw then
+		pDraw.commanderMarkerOffset = nil
+	end
 	if commanderMarkerWidth > 0 then
 		local size = 12 * playerScale
-		local x = m_name.posX + widgetPosX + 4 + xPadding + (font2:GetTextWidth(nameText) * fontsize)
+		local offset = 4 + xPadding + (font2:GetTextWidth(nameText) * fontsize)
+		local x = m_name.posX + widgetPosX + offset
 		local y = posY + (2 * playerScale)
+		if pDraw then
+			pDraw.commanderMarkerOffset = offset
+		end
 		gl_Color(1, 1, 1, 0.85)
 		gl_Texture(pics.commanderLostPic)
 		DrawRect(x, y, x + size, y + size)
@@ -3818,6 +3828,19 @@ function ShareTip(mouseX, playerID)
 			tipText = BAR.I18N("ui.playersList.shareMetal")
 			tipTextTime = osClock()
 		end
+	end
+end
+
+function CommanderLostTip(mouseX, playerID)
+	local offset = player[playerID] and player[playerID].commanderMarkerOffset
+	if
+		offset
+		and mouseX >= widgetPosX + (m_name.posX + offset) * widgetScale
+		and mouseX <= widgetPosX + (m_name.posX + offset + (12 * playerScale)) * widgetScale
+	then
+		tipText = BAR.I18N("ui.playersList.commanderLost")
+		tipTextTitle = nil
+		tipTextTime = osClock()
 	end
 end
 

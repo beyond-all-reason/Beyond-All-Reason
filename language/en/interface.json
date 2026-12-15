@@ -110,6 +110,7 @@
 			"shareEnergy": "Click-and-drag to share energy",
 			"becomeEnemy": "Click to become enemy",
 			"becomeAlly": "Click to become ally",
+			"commanderLost": "No commander left",
 			"thousands": "%{number}k",
 			"milliseconds": "%{number} ms",
 			"seconds": "%{number} sec",
