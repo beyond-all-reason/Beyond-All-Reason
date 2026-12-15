@@ -86,6 +86,7 @@ local spSetBuildSpacing = Spring.SetBuildSpacing
 local spGetGameFrame = Spring.GetGameFrame
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
+local spWorldToScreenCoords = Spring.WorldToScreenCoords
 
 local mathAbs = math.abs
 local mathFloor = math.floor
@@ -100,6 +101,7 @@ local HALF_PI = math.pi / 2
 local GHOST_ALPHA = 0.6
 local UNLOAD_R, UNLOAD_G, UNLOAD_B = 1.0, 0.8, 0.0
 local DASH, DASH_PERIOD = 14, 24
+local INSET_PROBE = 16
 
 local mapSizeX, mapSizeZ = Game.mapSizeX, Game.mapSizeZ
 
@@ -2484,6 +2486,22 @@ local function groundY(x, z)
 	return mathMax(spGetGroundHeight(x, z), 0) + 2
 end
 
+local function insetHalf(x, z, hx, hz, width)
+	local screenX, screenY = spWorldToScreenCoords(x, groundY(x, z), z)
+	local axisXX, axisXY = spWorldToScreenCoords(x + INSET_PROBE, groundY(x + INSET_PROBE, z), z)
+	local axisZX, axisZY = spWorldToScreenCoords(x, groundY(x, z + INSET_PROBE), z + INSET_PROBE)
+	axisXX, axisXY = axisXX - screenX, axisXY - screenY
+	axisZX, axisZY = axisZX - screenX, axisZY - screenY
+	local area = mathAbs(axisXX * axisZY - axisXY * axisZX)
+	if area == 0 then
+		return hx * 0.75, hz * 0.75
+	end
+	-- Perpendicular screen distances include the dark stroke and leave a pixel between adjacent outlines.
+	local inset = (width + 3) * 0.5 * INSET_PROBE / area
+	return hx - mathMin(hx * 0.25, inset * mathSqrt(axisZX * axisZX + axisZY * axisZY)),
+		hz - mathMin(hz * 0.25, inset * mathSqrt(axisXX * axisXX + axisXY * axisXY))
+end
+
 -- corner brackets of a drop zone, following the ground
 local function bracketVertices(x, z, hx, hz)
 	local lx, lz = hx * 0.4, hz * 0.4
@@ -2548,12 +2566,13 @@ end
 ---@param pad QueuedPad
 local function drawBrackets(pad, width, alpha)
 	local hx, hz = footprintHalf(pad.padDefID, pad.facing)
+	hx, hz = insetHalf(pad.x, pad.z, pad.hx or hx, pad.hz or hz, width)
 	if pad.uncertain then
-		drawLinesColored(bracketVertices, width, 1, 0.45, 0.05, alpha, pad.x, pad.z, pad.hx or hx, pad.hz or hz)
+		drawLinesColored(bracketVertices, width, 1, 0.45, 0.05, alpha, pad.x, pad.z, hx, hz)
 	elseif pad.fallback then
-		drawLinesColored(bracketVertices, width, 1, 0.15, 0, alpha, pad.x, pad.z, pad.hx or hx, pad.hz or hz)
+		drawLinesColored(bracketVertices, width, 1, 0.15, 0, alpha, pad.x, pad.z, hx, hz)
 	else
-		drawLines(bracketVertices, width, alpha, pad.x, pad.z, pad.hx or hx, pad.hz or hz)
+		drawLines(bracketVertices, width, alpha, pad.x, pad.z, hx, hz)
 	end
 end
 
