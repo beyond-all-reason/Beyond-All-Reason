@@ -14,6 +14,7 @@ local env = MissionSpecEnv.new({
 MissionApiBuilder.new():Install()
 
 local action = MissionSpecEnv.include(env, "luarules/mission_api/actions/features/set_feature_reclaimable.lua")[1]
+env.BAR = { Utilities = MissionSpecEnv.include(env, "common/springUtilities/objectFunctions.lua") }
 
 local CMD = env.CMD ---@type table
 
