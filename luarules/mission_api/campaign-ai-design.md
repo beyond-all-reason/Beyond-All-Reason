@@ -31,17 +31,17 @@ responsibilities of other systems.
 
 - The AI begins, changes, or ends a behavior on request. It responds only when it begins, ends, or
   makes meaningful progress on a behavior.
-- The AI ignores a request for something that is already true. It also ignores a request to change
-  or end a squad or base plan that does not exist.
+- The AI ignores a request for something that is already true or to update nonexistent references.
+- Otherwise, if the AI cannot begin or complete a behavior, it responds that the behavior ended.
 
 ## AI states
 
-The author sets the AI's state to limit what the AI does in the absence of a request.
+The author can limit what the AI does in the absence of a request with a list of options:
 
 - **Passive.** The AI does not act.
 - **Defensive.** The AI defends and rebuilds.
-- **Normal.** The AI also builds its economy.
-- **Aggressive.** The AI also expands.
+- **Normal.** The AI also builds its economy and can attack.
+- **Aggressive.** The AI also expands outside of its base.
 
 ## Squads
 
@@ -68,3 +68,9 @@ The author sets the AI's state to limit what the AI does in the absence of a req
 
 - The AI identifies players by team, never as "the player".
 - The AI can patrol, repair, and resurrect in an ally's base, but it does not reclaim there.
+
+## Releases
+
+- The AI ships with engine releases and the relay ships with the game; they need version tolerances.
+- Ergo: Give new messages or parameters a new number, and never change what a released number means.
+- The AI and the signal relay log any message or parameter that they do not recognize one time each.
