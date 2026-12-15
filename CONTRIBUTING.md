@@ -103,7 +103,7 @@ Code is licensed under GNU GPL v2 or later (SPDX identifier `GPL-2.0-or-later`);
 
 Art and audio are licensed per file. When a pull request adds art or audio, the CLA bot inserts a license choice into the PR description: tick **BAR Project License (CLA)** or **CC-BY-SA 4.0**, then comment `/confirm-license`. Edits and moves of existing assets need no new license. If you submit someone else's work, use the proxy checkbox so the artist can confirm with `/confirm-authorship`. The policy, CLA text and FAQ are in [legal/](legal/); see [LICENSE.md](LICENSE.md) for the overview.
 
-Purchased or stock assets (asset stores, marketplaces, sound libraries) may not be added to this repository, even if you own a licence, because most store licences forbid distributing them openly. BAR Team B.V. buys such assets directly and keeps them in a separate repository. If you want to recommend adding an asset pack, contact the directors of BAR Team B.V. to coordinate.
+Purchased or stock assets (asset stores, marketplaces, sound libraries) may not be contributed, even if you bought them yourself. Buying an asset gives you a licence to use it, not the right to license it to BAR, so the project cannot accept it under the CLA or CC-BY-SA 4.0. BAR Team B.V. buys such assets directly and keeps them in a separate repository. If you want to recommend adding an asset pack, contact the directors of BAR Team B.V. to coordinate.
 
 Expect your code to be modified. We encourage you to use release versioning and to increment versions when modifying other contributor’s gadgets/widgets. This helps to distinguish the many copies of very-similar code that are sometimes floating around.
 
