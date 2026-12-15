@@ -3441,13 +3441,7 @@ function DrawName(name, nameIsAlias, team, posY, dark, playerID, accountID, desy
 			font2:SetOutlineColor(0, 0, 0, 1)
 		end
 		font2:SetTextColor(1, 0.45, 0.45, 1)
-		font2:Print(
-			BAR.I18N("ui.playersList.desynced"),
-			suffixPosX,
-			posY + (5.7 * playerScale),
-			8 * pScale,
-			"o"
-		)
+		font2:Print(BAR.I18N("ui.playersList.desynced"), suffixPosX, posY + (5.7 * playerScale), 8 * pScale, "o")
 	elseif pDraw and not pDraw.dead and pDraw.incomeMultiplier and pDraw.incomeMultiplier ~= 1 then
 		if dark then
 			font2:SetOutlineColor(0, 0, 0, 1)
