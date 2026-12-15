@@ -427,7 +427,7 @@ end
 
 -- room a passenger set down on its own takes
 local function passengerHalf(defID)
-	local half = mathMax(defHalfX[defID], defHalfZ[defID], defRadius[defID])
+	local half = mathMax(defHalfX[defID], defHalfZ[defID])
 	return half, half
 end
 
@@ -1741,7 +1741,11 @@ local function issuePlan(p, options, insertAt)
 		local pad = p.pads[i]
 		if p.place == nil or pad.fits then
 			local replacesQueue = not insertAt and not given[pad.transportID] and not hasShift(options)
-			give(pad.transportID, { pad.x, pad.y, pad.z, pad.passengerID, p.place and p.facing or nil }, pad.includeBuildings)
+			give(
+				pad.transportID,
+				{ pad.x, pad.y, pad.z, pad.passengerID, p.place and p.facing or nil },
+				pad.includeBuildings
+			)
 			rememberIssued(pad, pad.transportID, replacesQueue)
 		end
 	end
