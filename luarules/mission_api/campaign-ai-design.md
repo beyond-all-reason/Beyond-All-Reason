@@ -8,17 +8,17 @@ This document describes what the campaign AI is and how it behaves for mission a
 The author requests behaviors from the campaign AI in a mission, and the AI decides how to carry
 them out. The AI also evaluates the game and pursues long-term tasks without a request.
 
-- The author controls units directly to tell the story through the units' actions. The author
-  explicitly takes these units from the AI and returns them.
+- Authors control units directly when they need to tell the story through the units' actions.
+- The AI provides spontaneity, resistance, and cohesion to the gameplay experience.
 - Write mission concepts, such as squads and base plans, in AngelScript. Write tasks and the
   evaluation of the game state in C++. Set the values that the AI uses in its decisions, such as the
   importance of each unit type, in the JSON definitions.
 
 ## Design exclusions
 
-The AI practices only the fundamentals of gameplay: it builds forces, scouts, manages threats, and
-conducts raids, attacks, defenses, retreats, and escorts. It does not take on the responsibilities
-of other systems.
+The AI practices only the fundamentals of gameplay: it builds an economy and units, scouts, manages
+threats, and conducts raids, attacks, defenses, retreats, and escorts. It does not take on the
+responsibilities of other systems.
 
 - **Engine.** The AI reads the game state from the engine whenever it makes a decision. The game
   sends the AI a message about a change only when the engine does not report that change.
@@ -34,10 +34,28 @@ of other systems.
 - The AI ignores a request for something that is already true. It also ignores a request to change
   or end a squad or base plan that does not exist.
 
+## AI states
+
+The author sets the AI's state to limit what the AI does in the absence of a request.
+
+- **Passive.** The AI does not act.
+- **Defensive.** The AI defends and rebuilds.
+- **Normal.** The AI also builds its economy.
+- **Aggressive.** The AI also expands.
+
 ## Squads
 
 - A squad is a group of combat units that carries out a requested behavior.
-- The AI does not let combat units roam outside a squad.
+- The AI does not let a combat unit roam far from its assigned position. The assigned position of a
+  unit in a squad is with the squad.
+
+### Unit control
+
+- The AI stops controlling a unit when the author explicitly takes it or when a player on the AI's
+  team gives it an order. The AI controls the unit again only after the mission script returns it.
+- A unit leaves its squad when the AI stops controlling the unit, and it does not rejoin the squad
+  when the author returns it.
+- The author can also return combat units by assigning them to a new squad.
 
 ## Bases
 
@@ -46,7 +64,7 @@ of other systems.
 - The author can leave a team without a base, and the AI does not choose a substitute.
 - The AI decides where its units go in a base and how far out to defend it.
 
-## Other teams
+### Other teams
 
 - The AI identifies players by team, never as "the player".
 - The AI can patrol, repair, and resurrect in an ally's base, but it does not reclaim there.
