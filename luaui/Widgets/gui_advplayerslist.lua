@@ -185,6 +185,7 @@ local pics = {
 	sharePic = images.imageDirectory .. "share.dds",
 	idPic = images.imageDirectory .. "id.dds",
 	tsPic = images.imageDirectory .. "ts.dds",
+	commanderLostPic = ":l:LuaUI/Images/skull.dds",
 
 	rank0 = images.imageDirectory .. "ranks/1.png",
 	rank1 = images.imageDirectory .. "ranks/2.png",
@@ -315,6 +316,32 @@ local sideDefs = {
 	teamTwo = "cortex",
 	teamThree = "legion",
 }
+
+-- Teams left without a commander, as published by the Com Counter gadget
+local commanderLost = {
+	teams = {},
+	any = false,
+	teamList = Spring.GetTeamList(),
+	markerWidth = 14,
+	pollFrames = 15,
+}
+
+function commanderLost.update()
+	local changed = false
+	local any = false
+	local teamList = commanderLost.teamList
+	for i = 1, #teamList do
+		local teamID = teamList[i]
+		local lost = sp.GetTeamRulesParam(teamID, "commanderLost") == 1
+		if lost ~= (commanderLost.teams[teamID] == true) then
+			commanderLost.teams[teamID] = lost
+			changed = true
+		end
+		any = any or lost
+	end
+	commanderLost.any = any
+	return changed
+end
 
 --Name for absent/resigned players
 local absentName = " --- "
@@ -644,7 +671,7 @@ local isPvE = BAR.Utilities.Gametype.IsPvE()
 ---------------------------------------------------------------------------------------------------
 
 function SetModulesPositionX()
-	m_name.width = SetMaxPlayerNameWidth()
+	m_name.width = SetMaxPlayerNameWidth() + (commanderLost.any and commanderLost.markerWidth or 0)
 	tableSort(modules, function(v1, v2)
 		return v1.position < v2.position
 	end)
@@ -1137,6 +1164,9 @@ function widget:GameFrame(n)
 			-- when PvE: rank players inside each team based on production and damage dealt
 			if isPvE and not isSinglePlayer and n % 250 == 1 then
 				rankTeamPlayers()
+			end
+			if n % commanderLost.pollFrames == 0 and commanderLost.update() then
+				forceMainListRefresh = true
 			end
 		end
 	end
@@ -3393,8 +3423,19 @@ function DrawName(name, nameIsAlias, team, posY, dark, playerID, accountID, desy
 	local nameYOffset = isAbsent and 5 or 4
 	font2:Print(nameText, m_name.posX + widgetPosX + 3 + xPadding, posY + (nameYOffset * playerScale), fontsize, "o")
 
+	local commanderMarkerWidth = 0
+	if commanderLost.teams[team] and not isAbsent and not (pDraw and pDraw.dead) then
+		commanderMarkerWidth = commanderLost.markerWidth * playerScale
+	end
+
 	--desynced = playerID == 1
 	local pScale = (0.5 + playerScale) * 0.67 --dont scale too much for the already smaller bonus font
+	local suffixPosX = m_name.posX
+		+ widgetPosX
+		+ 5
+		+ xPadding
+		+ (font2:GetTextWidth(nameText) * 14 * pScale)
+		+ commanderMarkerWidth
 	if desynced then
 		if dark then
 			font2:SetOutlineColor(0, 0, 0, 1)
@@ -3402,7 +3443,7 @@ function DrawName(name, nameIsAlias, team, posY, dark, playerID, accountID, desy
 		font2:SetTextColor(1, 0.45, 0.45, 1)
 		font2:Print(
 			BAR.I18N("ui.playersList.desynced"),
-			m_name.posX + widgetPosX + 5 + xPadding + (font2:GetTextWidth(nameText) * 14 * pScale),
+			suffixPosX,
 			posY + (5.7 * playerScale),
 			8 * pScale,
 			"o"
@@ -3415,7 +3456,7 @@ function DrawName(name, nameIsAlias, team, posY, dark, playerID, accountID, desy
 			font2:SetTextColor(0.5, 1, 0.5, 1)
 			font2:Print(
 				"+" .. mathFloor((pDraw.incomeMultiplier - 1 + 0.005) * 100) .. "%",
-				m_name.posX + widgetPosX + 5 + xPadding + (font2:GetTextWidth(nameText) * 14 * pScale),
+				suffixPosX,
 				posY + (5.7 * playerScale),
 				8 * pScale,
 				"o"
@@ -3424,7 +3465,7 @@ function DrawName(name, nameIsAlias, team, posY, dark, playerID, accountID, desy
 			font2:SetTextColor(1, 0.5, 0.5, 1)
 			font2:Print(
 				mathFloor((pDraw.incomeMultiplier - 1 + 0.005) * 100) .. "%",
-				m_name.posX + widgetPosX + 5 + xPadding + (font2:GetTextWidth(nameText) * 14 * pScale),
+				suffixPosX,
 				posY + (5.7 * playerScale),
 				8 * pScale,
 				"o"
@@ -3432,6 +3473,17 @@ function DrawName(name, nameIsAlias, team, posY, dark, playerID, accountID, desy
 		end
 	end
 	font2:End()
+
+	if commanderMarkerWidth > 0 then
+		local size = 12 * playerScale
+		local x = m_name.posX + widgetPosX + 4 + xPadding + (font2:GetTextWidth(nameText) * fontsize)
+		local y = posY + (2 * playerScale)
+		gl_Color(1, 1, 1, 0.85)
+		gl_Texture(pics.commanderLostPic)
+		DrawRect(x, y, x + size, y + size)
+		gl_Texture(false)
+		gl_Color(1, 1, 1, 1)
+	end
 
 	if ignored or desynced or (pDraw and pDraw.dead) then
 		local x = m_name.posX + widgetPosX + 2 + xPadding
