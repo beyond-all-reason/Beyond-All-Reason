@@ -125,7 +125,7 @@ return {
 				},
 				damage = {
 					commanders = 400,
-					default = 1050,
+					default = 1200,
 					shields = 400,
 					subs = 50,
 				},
