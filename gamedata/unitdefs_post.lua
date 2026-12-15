@@ -555,5 +555,14 @@ end
 postProcessAllUnitDefs()
 postProcessRegularUnitDefs()
 postProcessScavengerUnitDefs()
+if modOptions.beta_tractorbeam then
+	for name, def in pairs(VFS.Include("units/other/unloadpads.lua")) do
+		if not UnitDefs[name] then
+			normalizeUnitDef(def)
+			UnitDefs[name] = def
+			unitDef_Post(name, def)
+		end
+	end
+end
 exportYardmaps()
 publishTweakFailures()

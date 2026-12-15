@@ -4,6 +4,7 @@
   - Building unloads reserve the landing footprint and suppress the moving passenger's footprint until touchdown.
   - Reclaiming a carrier restores its passengers and applies the same cargo damage as other carrier deaths.
   - Interrupted building unloads recover at their reserved landing position after a gadget reload.
+  - Named passenger unloads land at the commanded position without seat offsets or a final silent resnap.
 - [Controls] Quick Mex and Geo show a faint extractor at the cursor with a line to the snapped build position.
 - [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
 - [Controls] Area Mex chooses build positions along the route to reduce builder travel distance.
