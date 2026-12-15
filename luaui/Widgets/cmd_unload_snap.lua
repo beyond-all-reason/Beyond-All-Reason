@@ -48,6 +48,7 @@ local SEARCH_BUDGET = 6000 -- TestBuildOrder calls per plan, all transports toge
 local LINE_BUDGET = SEARCH_BUDGET / 4 -- per transport of a drawn line, which plans many at once
 local REPLAN_FRAMES = 15 -- cargo and queues change without a cursor move
 local RECENT_SECONDS = 2 -- an order shows up in the queue only after a round trip; hold its pad until then
+local DISCOVERY_SECONDS = 3
 local ARRIVE_TURN_DIST = 64 -- closer than this the transport arrives without turning to face the pad
 local CROSS_SIZE = 20
 local SHOW_FALLBACK_PADS = true -- a pad for a selection with nothing aboard, claimed or flying in, to show where it could unload
@@ -59,6 +60,8 @@ local GOLDEN_ANGLE = math.pi * (3 - math.sqrt(5))
 local MOBILE, FREE = 1, 2
 
 local spGetSelectedUnits = Spring.GetSelectedUnits
+local spGetMyTeamID = Spring.GetMyTeamID
+local spGetTeamUnits = Spring.GetTeamUnits
 local spGetUnitIsTransporting = Spring.GetUnitIsTransporting
 local spGetUnitTransporter = Spring.GetUnitTransporter
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
@@ -235,8 +238,10 @@ end
 
 local plan ---@type UnloadPlan?
 local ghosts = {} ---@type { id: any, defID: integer, x: number, z: number, rot: number }[]
-local queuedPads = {} ---@type QueuedPad[] unloads the selection already has queued
+local queuedPads = {} ---@type QueuedPad[] unloads already queued
 local recentPads = {} ---@type { pad: QueuedPad, timer: any, passengerID: integer? }[] pads just ordered, until the queue shows them
+local trackedTransports = {} ---@type table<integer, true>
+local trackedTeam, wasSpectating, lastDiscovery
 local lineNodes ---@type number[][]? a line being drawn with custom formations
 local lineDirty = false
 local press ---@type { notified: boolean?, formation: boolean?, otherOwner: boolean? }? a right press custom formations may swallow
@@ -431,11 +436,16 @@ local function overlaps(x, z, hx, hz, rects)
 	return false
 end
 
+---@param shift boolean?
+---@param replacing table<integer, boolean>?
 ---@return UnloadRect[]
-local function queuedRects()
+local function queuedRects(shift, replacing)
 	local rects = {}
 	for i = 1, #queuedPads do
-		rects[i] = padRect(queuedPads[i])
+		local pad = queuedPads[i]
+		if shift or not replacing or not pad.transportID or not replacing[pad.transportID] then
+			rects[#rects + 1] = padRect(pad)
+		end
 	end
 	return rects
 end
@@ -540,7 +550,7 @@ local function findUnloadSpot(transportID, padDefID, x, z, reserved, budget, ign
 end
 
 ---@param pad QueuedPad
----@param transportID integer?
+---@param transportID integer
 ---@param replacesQueue boolean? an unshifted order takes the transport's whole queue: its earlier drops are gone
 local function rememberIssued(pad, transportID, replacesQueue)
 	if replacesQueue and transportID then
@@ -581,11 +591,63 @@ end
 
 ---@type fun(transportID: integer, passengers: integer[], padX: number, padZ: number, from: UnloadPad?, exact: boolean?): UnloadSpot[], number
 local landingSpots
+
+---@param extraUnit integer?
+---@return integer[]
+local function queueScanUnits(extraUnit)
+	local team = spGetMyTeamID()
+	local spectating = Spring.GetSpectatingState()
+	if team ~= trackedTeam or spectating ~= wasSpectating then
+		trackedTransports, recentPads = {}, {}
+		trackedTeam, wasSpectating, lastDiscovery = team, spectating, nil
+	end
+	local units, seen = {}, {} ---@type integer[], table<integer, true>
+	---@param unitID integer
+	local function add(unitID)
+		if not seen[unitID] then
+			seen[unitID] = true
+			units[#units + 1] = unitID
+		end
+	end
+	local selected = spGetSelectedUnits()
+	for i = 1, #selected do
+		add(selected[i])
+	end
+	if extraUnit then
+		add(extraUnit)
+	end
+	for unitID in pairs(trackedTransports) do
+		if not spectating and spGetUnitTeam(unitID) == team then
+			add(unitID)
+		else
+			trackedTransports[unitID] = nil
+		end
+	end
+	local now = spGetTimer()
+	local elapsed = lastDiscovery and spDiffTimers(now, lastDiscovery)
+	if not spectating and (not elapsed or elapsed < 0 or elapsed >= DISCOVERY_SECONDS) then
+		lastDiscovery = now
+		local teamUnits = spGetTeamUnits(team)
+		for i = 1, #teamUnits do
+			local unitID = teamUnits[i]
+			if not seen[unitID] and TransportAPI.IsTractorTransport(unitID) then
+				add(unitID)
+			end
+		end
+	end
+	table.sort(units)
+	return units
+end
+
+---@param transports integer[]
 ---@return QueuedPad[]
 local function collectQueuedPads(transports)
 	local pads = {}
+	local team, spectating = spGetMyTeamID(), Spring.GetSpectatingState()
 	for i = 1, #transports do
 		local unitID = transports[i]
+		local ownUnit = not spectating and spGetUnitTeam(unitID) == team
+		trackedTransports[unitID] = nil
 		local queue = spGetUnitCommands(unitID, -1) or {}
 		local tractor = #queue > 0 and TransportAPI.IsTractorTransport(unitID)
 		local unloadTrace = {} ---@type table<integer, integer[]>
@@ -646,6 +708,9 @@ local function collectQueuedPads(transports)
 						pad.hx, pad.hz = passengerHalf(buildingDefID)
 					end
 					pads[#pads + 1] = pad
+					if ownUnit then
+						trackedTransports[unitID] = true
+					end
 				end
 			end
 		end
@@ -659,13 +724,25 @@ local function collectQueuedPads(transports)
 	end
 	for i = #recentPads, 1, -1 do
 		local recent = recentPads[i]
-		if spDiffTimers(now, recent.timer) > RECENT_SECONDS or inQueue[recent.pad.transportID] then
+		local transportID = assert(recent.pad.transportID, "Recent unload pad has no transport")
+		if
+			spDiffTimers(now, recent.timer) > RECENT_SECONDS
+			or inQueue[transportID]
+			or spGetUnitTeam(transportID) ~= team
+		then
 			table.remove(recentPads, i)
 		else
 			pads[#pads + 1] = recent.pad
+			if not spectating then
+				trackedTransports[transportID] = true
+			end
 		end
 	end
 	return pads
+end
+
+local function refreshQueuedPads(extraUnit)
+	queuedPads = collectQueuedPads(queueScanUnits(extraUnit))
 end
 
 ---@param unitID integer
@@ -967,7 +1044,7 @@ end
 ---@param loads { id: integer, passengers: integer[] }[]
 ---@param shape BuildShape
 ---@return UnloadPlan?
-local function placementPlan(loads, shape, shift, uncertain)
+local function placementPlan(loads, shape, shift, uncertain, preserveQueue)
 	local facing = spGetBuildFacing() or 0
 	local result = newPlan(shape.ex, shape.ez, shift)
 	result.facing, result.place = facing, false
@@ -1024,7 +1101,8 @@ local function placementPlan(loads, shape, shift, uncertain)
 	local step = mathMax(2 * hx, 2 * hz) + BUILD_SQUARE * buildingSpacing(firstType.defID)
 	local facingAngle = facing * HALF_PI
 	local slotCount, positionAt = shapeSlots(shape, step)
-	local reserved = shift and queuedRects() or {}
+	local reservations = {} ---@type table<integer, UnloadRect[]>
+	local queued = (shift or preserveQueue) and queuedRects(true)
 	local placed = {} ---@type UnloadRect[]
 	local nextPassenger = 1
 	for i = 0, slotCount - 1 do
@@ -1046,6 +1124,11 @@ local function placementPlan(loads, shape, shift, uncertain)
 		local bx, by, bz = spPos2BuildPos(defID, wx, spGetGroundHeight(wx, wz), wz, facing)
 		if not overlaps(bx, bz, hx, hz, placed) then
 			placed[#placed + 1] = { x = bx, z = bz, hx = hx, hz = hz }
+			local reserved = queued or reservations[entry.transportID]
+			if not reserved then
+				reserved = queuedRects(false, { [entry.transportID] = true })
+				reservations[entry.transportID] = reserved
+			end
 			local fits = spotFree(defID, bx, by, bz, facing)
 				and standingClear(bx, by, bz, ignore)
 				and not overlaps(bx, bz, hx, hz, reserved)
@@ -1198,14 +1281,14 @@ local function fillCargoPads(p, chosen, first, x, z, reserved, budget)
 end
 
 ---@return UnloadPlan?
-local function makePlan(cx, cz, shift)
+local function makePlan(cx, cz, shift, preserveQueue)
 	if placingBuildings(shift) then
 		local loads, uncertain = buildingsToPlace(shift)
-		return placementPlan(loads, currentShape(cx, cz, shift), shift, uncertain)
+		return placementPlan(loads, currentShape(cx, cz, shift), shift, uncertain, preserveQueue)
 	end
-	local reserved = shift and queuedRects() or {}
 	local result = newPlan(cx, cz, shift)
 	if drop then
+		local reserved = queuedRects(shift or preserveQueue, { [drop[1]] = true })
 		addNamedPad(result, drop[1], drop[2], cx, cz, reserved, SEARCH_BUDGET)
 		return result
 	end
@@ -1213,6 +1296,11 @@ local function makePlan(cx, cz, shift)
 	if not chosen then
 		return nil
 	end
+	local replacing = {}
+	for i = 1, #chosen do
+		replacing[chosen[i].unitID] = true
+	end
+	local reserved = queuedRects(shift, replacing)
 	result.chosen = chosen
 	result.signature = planSignature(chosen)
 	result.start = snapStart(chosen, cx, cz)
@@ -1234,7 +1322,11 @@ local function refreshPlan(old, cx, cz, shift)
 	if not start or not old.start or start.x ~= old.start.x or start.z ~= old.start.z then
 		return nil
 	end
-	local reserved = shift and queuedRects() or {}
+	local replacing = {}
+	for i = 1, #chosen do
+		replacing[chosen[i].unitID] = true
+	end
+	local reserved = queuedRects(shift, replacing)
 	for i = 1, #chosen do
 		local pad = old.pads[i]
 		local hx, hz = defHalfX[chosen[i].padDefID], defHalfZ[chosen[i].padDefID]
@@ -1246,7 +1338,7 @@ local function refreshPlan(old, cx, cz, shift)
 		then
 			local result = newPlan(cx, cz, shift)
 			result.chosen, result.signature, result.start = chosen, old.signature, start
-			reserved = shift and queuedRects() or {}
+			reserved = queuedRects(shift, replacing)
 			for j = 1, i - 1 do
 				result.pads[j] = old.pads[j]
 				reserved[#reserved + 1] = padRect(old.pads[j])
@@ -1311,6 +1403,13 @@ local function spreadPlan(cx, cz, radius, shift, transports, reserved)
 	end
 	if total == 0 then
 		return nil
+	end
+	if not reserved then
+		local replacing = {}
+		for i = 1, #loads do
+			replacing[loads[i].unitID] = true
+		end
+		reserved = queuedRects(shift, replacing)
 	end
 	local points = sunflower(cx, cz, radius, total)
 	local result = newPlan(cx, cz, shift)
@@ -1408,7 +1507,7 @@ local function syncGhosts()
 		return
 	end
 	local pads = plan and plan.pads or {} ---@type UnloadPad[]
-	local myTeam = Spring.GetMyTeamID()
+	local myTeam = spGetMyTeamID()
 	local count = 0
 	for i = 1, #pads do
 		local spots = pads[i].spots
@@ -1621,10 +1720,10 @@ local function dropHere(transportID, passengerID)
 		front = front + 1
 	end
 	local append = front > 0
-	queuedPads = collectQueuedPads({ transportID })
+	refreshQueuedPads(transportID)
 	local armed = drop ~= nil
 	drop = { transportID, passengerID }
-	local p = makePlan(x, z, append)
+	local p = makePlan(x, z, append, true)
 	drop = nil
 	dropPlaced = dropPlaced or armed
 	plan = nil
@@ -1652,7 +1751,11 @@ local function linePlan(nodes, shift)
 	table.sort(loads, function(a, b)
 		return a.along < b.along
 	end)
-	local reserved = shift and queuedRects() or {}
+	local replacing = {}
+	for i = 1, #loads do
+		replacing[loads[i].unitID] = true
+	end
+	local reserved = queuedRects(shift, replacing)
 	local result = newPlan(first[1], first[3], shift)
 	local budget, node = SEARCH_BUDGET, 0 ---@type number, integer
 	for i = 1, #loads do
@@ -1712,8 +1815,15 @@ local function unloadAllHere()
 	end
 	local transports = selectedTransports()
 	local shift = TransportUI.shiftHeld()
-	queuedPads = collectQueuedPads(transports)
-	local reserved = shift and queuedRects() or {}
+	refreshQueuedPads()
+	local replacing = {}
+	for i = 1, #transports do
+		local carried = cargoOf(transports[i], shift)
+		if carried and #carried > 0 then
+			replacing[transports[i]] = true
+		end
+	end
+	local reserved = queuedRects(shift, replacing)
 	local given = false
 	for i = 1, #transports do
 		local x, _, z = spGetUnitPosition(transports[i])
@@ -1784,6 +1894,7 @@ function widget:Initialize()
 		widgetHandler:RemoveWidget(self)
 		return
 	end
+	trackedTeam, wasSpectating = spGetMyTeamID(), Spring.GetSpectatingState()
 	self:ViewResize(Spring.GetViewGeometry())
 	widgetHandler.actionHandler:AddAction(self, "buildfacing", handleFacingAction, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "buildspacing", handleSpacingAction, nil, "p")
@@ -1817,7 +1928,7 @@ function widget:Initialize()
 		PreviewAt = function(x, z, shift, radius)
 			local p = makePlan(x, z, shift)
 			if radius and radius > planReach(p, x, z) then
-				p = spreadPlan(x, z, radius, shift, selectedTransports(), {}) or p
+				p = spreadPlan(x, z, radius, shift, selectedTransports()) or p
 			end
 			return p and p.pads
 		end,
@@ -1978,7 +2089,7 @@ function widget:Update()
 	local sinceQueueScan = drawFrame - lastQueueScan
 	if sinceQueueScan < 0 or sinceQueueScan >= REPLAN_FRAMES then
 		lastQueueScan = drawFrame
-		queuedPads = collectQueuedPads(spGetSelectedUnits())
+		refreshQueuedPads()
 	end
 	if not mode then
 		plan = nil
@@ -2024,8 +2135,7 @@ function widget:Update()
 			area = radius > areaDrag.reach
 			plan = click
 			if area then
-				local reserved = shift and queuedRects() or {}
-				plan = spreadPlan(areaDrag.cx, areaDrag.cz, radius, shift, selectedTransports(), reserved) or click
+				plan = spreadPlan(areaDrag.cx, areaDrag.cz, radius, shift, selectedTransports()) or click
 			end
 		else
 			plan = makePlan(cx, cz, shift)
@@ -2136,7 +2246,7 @@ function widget:UnitCommandNotify(unitID, cmdID, params, options)
 	local shift = options.shift
 	local cargo, uncertain = cargoOf(unitID, shift)
 	local includeBuildings = uncertain or cargo == nil
-	lineReserve = lineReserve or (shift and queuedRects() or {})
+	lineReserve = lineReserve or queuedRects(shift, { [unitID] = true })
 	-- no pad type or no free spot found here: hand the raw point to the gadget, which snaps it with the custom command
 	local function rawPoint()
 		spGiveOrderToUnit(
@@ -2198,8 +2308,7 @@ function widget:CommandNotify(cmdID, params, options)
 	if radius > 0 then
 		local click = makePlan(params[1], params[3], options.shift)
 		if radius > planReach(click, params[1], params[3]) then
-			local reserved = options.shift and queuedRects() or {}
-			local spread = spreadPlan(params[1], params[3], radius, options.shift, selectedTransports(), reserved)
+			local spread = spreadPlan(params[1], params[3], radius, options.shift, selectedTransports())
 			if spread then
 				if press then
 					press.notified = true
