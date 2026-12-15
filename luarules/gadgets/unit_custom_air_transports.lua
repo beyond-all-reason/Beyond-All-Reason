@@ -288,6 +288,25 @@ local function FindUnloadCommandPosition(unitID, unitTeam, padType, x, y, z, fac
 	return newX, newY, newZ
 end
 
+---@param unitTeam TeamID
+---@param padType UnitDefID
+---@param x number
+---@param y number
+---@param z number
+---@param facing integer
+---@param snap boolean
+---@return number? x, number? y, number? z
+local function FreeUnloadIntent(unitTeam, padType, x, y, z, facing, snap)
+	if snap then
+		x, y, z = Spring.Pos2BuildPos(padType, x, y, z, facing)
+	end
+	local result, featureID = spCallAsTeam(unitTeam, spTestBuildOrder, padType, x, y, z, facing)
+	if result == 2 and not featureID then
+		return x, y, z
+	end
+	return nil
+end
+
 -- Keep the original unload coordinates when replanning so transports do not drift from the requested drop.
 ---@param unitID UnitID
 ---@param tag integer
@@ -1645,6 +1664,23 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 				FinishUnloadCommand(transporterID, drop.tag)
 				return
 			end
+			if (ready or atCheckFrame) and (drop.x ~= drop.originalX or drop.z ~= drop.originalZ) then
+				local intentX, intentY, intentZ = FreeUnloadIntent(
+					transporterTeamID,
+					padType,
+					drop.originalX,
+					drop.originalY,
+					drop.originalZ,
+					drop.facing,
+					drop.buildingDefID ~= nil
+				)
+				if intentX and (intentX ~= drop.x or intentZ ~= drop.z) then
+					---@cast intentY -?
+					---@cast intentZ -?
+					ApplyUnloadChange(transporterID, drop.tag, intentX, intentY, intentZ)
+					return
+				end
+			end
 			if
 				(ready or atCheckFrame)
 				and spCallAsTeam(transporterTeamID, spTestBuildOrder, padType, drop.x, drop.y, drop.z, drop.facing)
@@ -1790,6 +1826,21 @@ local function ExecuteUnloadAll(
 	---@cast ty -?
 	---@cast tz -?
 	local readyToUnload = canUnload and inTransportRange(tx, ty, tz, x, y, z, unloadRadiusOf(transporterDefID))
+	if
+		(
+			readyToUnload
+			or spGetGameFrame() % UNLOAD_POSITION_CHECK_INTERVAL == transporterID % UNLOAD_POSITION_CHECK_INTERVAL
+		) and (x ~= originalX or z ~= originalZ)
+	then
+		local intentX, intentY, intentZ =
+			FreeUnloadIntent(transporterTeamID, padType, originalX, originalY, originalZ, 0, true)
+		if intentX and (intentX ~= x or intentZ ~= z) then
+			---@cast intentY -?
+			---@cast intentZ -?
+			ApplyUnloadChange(transporterID, cmdTag, intentX, intentY, intentZ)
+			return
+		end
+	end
 	if
 		(
 			readyToUnload
@@ -2444,6 +2495,14 @@ function gadget:AllowCommand(
 		-- a custom drop already on its snapped spot, in its plain form, is taken as it is
 		if cmdID == newCmdID and #cmdParams == #params and newX == x and newY == y and newZ == z then
 			return true
+		end
+		if newX ~= x or newY ~= y or newZ ~= z then
+			if passengerID then
+				params[5] = facing
+				params[6], params[7], params[8] = x, y, z
+			else
+				params[4], params[5], params[6] = x, y, z
+			end
 		end
 		snappingUnload[unitID] = true
 		reissueOrder(unitID, newCmdID, params, cmdOptions, cmdTag, fromInsert)
