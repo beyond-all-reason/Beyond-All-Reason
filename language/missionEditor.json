@@ -1421,6 +1421,20 @@
 					}
 				}
 			},
+			"SetFeatureReclaimable": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"featureName": {
+						"name": "",
+						"description": ""
+					},
+					"reclaimable": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"SetMapLighting": {
 				"name": "",
 				"description": "",
