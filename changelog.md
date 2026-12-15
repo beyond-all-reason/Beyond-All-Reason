@@ -1,6 +1,7 @@
 # December
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
   - Building unloads reserve the landing footprint and suppress the moving passenger's footprint until touchdown.
+  - Nano anti-stacking waits for beam unloading to finish and ignores passengers still unloading.
   - Reclaiming a carrier restores its passengers and applies the same cargo damage as other carrier deaths.
   - Interrupted building unloads recover at their reserved landing position after a gadget reload.
   - Named passenger unloads land at the commanded position without seat offsets or a final silent resnap.
