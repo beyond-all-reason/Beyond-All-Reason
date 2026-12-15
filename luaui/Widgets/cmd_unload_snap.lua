@@ -746,7 +746,7 @@ local function addNamedPad(p, transportID, passengerID, x, z, reserved, budget)
 	local px, py, pz
 	local hx, hz ---@type number?, number? the pad's own footprint is the room a passenger takes
 	local own = ownUnits(transportID)
-	px, py, pz, budget = findPadSpot(padDefID, x, z, reserved, budget, own, hx, hz, PAD_OVERLAP)
+	px, py, pz, budget = findPadSpot(padDefID, x, z, reserved, budget, own, hx, hz, 0)
 	if not (px and py and pz) then
 		p.failed[#p.failed + 1] = { unitID = transportID, padDefID = padDefID, passengerID = passengerID, x = x, z = z }
 		return budget
