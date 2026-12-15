@@ -1,0 +1,169 @@
+name: Run Test Missions Nightly
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ENGINE_TAG: '2026.11.06'
+  CAMPAIGN_AI_SHA: 58d494c7db1890c3a4ffe130722431166ec7086a
+  MAPS: Quicksilver Remake 1.24
+  SHARD_COUNT: 3
+
+jobs:
+  campaign-ai:
+    name: Build the campaign AI
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Restore the build
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: campaign-ai-stable
+          key: campaign-ai-${{ env.ENGINE_TAG }}-${{ env.CAMPAIGN_AI_SHA }}
+
+      - name: Checkout the engine and the campaign AI
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$ENGINE_TAG" --recurse-submodules --shallow-submodules \
+            https://github.com/beyond-all-reason/RecoilEngine.git engine
+          git -C engine/AI/Skirmish/CampaignAI fetch --depth 1 origin "$CAMPAIGN_AI_SHA"
+          git -C engine/AI/Skirmish/CampaignAI -c advice.detachedHead=false checkout FETCH_HEAD
+          # build.sh refuses submodules that differ from the index.
+          git -C engine add AI/Skirmish/CampaignAI
+
+      # The install target builds only the AI and lays out the stable/ folder the engine loads.
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cd engine
+          docker-build-v2/build.sh --configure linux
+          docker-build-v2/build.sh --compile linux --target AI/Skirmish/CampaignAI/install
+          strip --strip-debug build-amd64-linux/install/AI/Skirmish/CampaignAI/stable/libSkirmishAI.so
+          cp -r build-amd64-linux/install/AI/Skirmish/CampaignAI/stable ../campaign-ai-stable
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: campaign-ai
+          path: campaign-ai-stable
+
+  # Each start script runs once without a mission, so a mission fails only on the error lines it adds.
+  baselines:
+    name: Baseline games
+    needs: campaign-ai
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download the campaign AI
+        uses: actions/download-artifact@v4
+        with:
+          name: campaign-ai
+          path: campaign-ai-stable
+
+      - name: Build Test Image
+        run: |
+          docker compose -f tools/headless_testing/docker-compose.yml build \
+            --build-arg "CUSTOM_ENGINE_URL=https://github.com/beyond-all-reason/RecoilEngine/releases/download/$ENGINE_TAG/recoil_${ENGINE_TAG}_amd64-linux.7z" \
+            --build-arg "MAPS=$MAPS" \
+            bar
+        timeout-minutes: 15
+
+      - name: Run the games
+        env:
+          CAMPAIGN_AI_DIR: ${{ github.workspace }}/campaign-ai-stable
+        run: |
+          startScripts=$(for mission in singleplayer/mission-api-tests/*.lua; do
+            bash .github/scripts/test_mission_start_script.sh "$mission"
+          done | sort -u)
+          failed=0
+          for startScript in $startScripts; do
+            bash .github/scripts/run_test_mission.sh "$startScript" "" "baselines/$(basename "$startScript" .txt).log" || failed=1
+          done
+          exit $failed
+
+      - name: Upload the baselines
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-mission-baselines
+          path: baselines
+
+  missions:
+    name: Test missions, shard ${{ matrix.shard }}
+    # A mission whose baseline game failed fails on its own, so the others still run.
+    needs: [campaign-ai, baselines]
+    if: ${{ !cancelled() && needs.campaign-ai.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download the campaign AI
+        uses: actions/download-artifact@v4
+        with:
+          name: campaign-ai
+          path: campaign-ai-stable
+
+      - name: Download the baselines
+        uses: actions/download-artifact@v4
+        with:
+          name: test-mission-baselines
+          path: baselines
+
+      - name: Build Test Image
+        run: |
+          docker compose -f tools/headless_testing/docker-compose.yml build \
+            --build-arg "CUSTOM_ENGINE_URL=https://github.com/beyond-all-reason/RecoilEngine/releases/download/$ENGINE_TAG/recoil_${ENGINE_TAG}_amd64-linux.7z" \
+            --build-arg "MAPS=$MAPS" \
+            bar
+        timeout-minutes: 15
+
+      - name: Run the missions
+        env:
+          CAMPAIGN_AI_DIR: ${{ github.workspace }}/campaign-ai-stable
+          SHARD: ${{ matrix.shard }}
+        run: bash .github/scripts/run_test_missions.sh "$SHARD" "$SHARD_COUNT" baselines missions
+
+      - name: Upload the mission logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-mission-logs-${{ matrix.shard }}
+          path: missions
+
+  # A separate job, so the token that can write issues never shares a job with the game.
+  report-failures:
+    needs: [campaign-ai, baselines, missions]
+    if: failure() && !github.event.repository.fork && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - name: Report failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Test missions nightly failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "Failed on $GITHUB_SHA: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "Failed on $GITHUB_SHA: $RUN_URL"
+          fi

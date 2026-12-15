@@ -31,6 +31,13 @@ local Dropdown = require("luaui/Include/keybind_dropdown")
 local Editbox = require("luaui/Include/keybind_editbox")
 local KEY_ESCAPE = Spring.GetKeyCode("esc")
 local KEY_RETURN = Spring.GetKeyCode("return")
+-- The keys that move the keyboard's row, from the search field.
+local ROW_KEYS = {
+	[Spring.GetKeyCode("up")] = -1,
+	[Spring.GetKeyCode("down")] = 1,
+	[Spring.GetKeyCode("pageup")] = "-page",
+	[Spring.GetKeyCode("pagedown")] = "page",
+}
 local text = require("luaui/Include/keybind_text")
 -- What the widgets are, how they are listed and what each control says. This file is the window on it.
 local model = VFS.Include("luaui/Include/widget_selector/model.lua")
@@ -95,7 +102,6 @@ local metrics = {
 	rowPad = 6,
 	sidePad = 12,
 	catInset = 4,
-	accentW = 3,
 	edgeInset = 4,
 	headerH = 34,
 	headerGap = 4,
@@ -132,27 +138,27 @@ local look = {
 	white = { 1, 1, 1 },
 	rowHoverOpacity = 0.14,
 	hoverOpacity = 0.14,
-	-- A widget is in one of three states, and each is marked three ways at once - the
-	-- switch in front of it, a band across the row and a bar down its left edge - so it
-	-- still reads in a list being scrolled past quickly, where a change of text colour
-	-- alone reads as noise.
+	-- A widget is in one of three states, and each is marked two ways at once - the
+	-- switch in front of it and a band across the row - so it still reads in a list being
+	-- scrolled past quickly, where a change of text colour alone reads as noise.
 	--
 	-- Running: loaded and doing its job.
 	activeFill = { 0.45, 0.95, 0.5, 0.1 },
-	activeAccent = { 0.4, 0.95, 0.45, 0.95 },
 	-- Enabled but not running: the config says load it and it is not loaded, so it errored
 	-- out or its conditions were not met.
 	pendingFill = { 1, 0.8, 0.35, 0.09 },
-	pendingAccent = { 1, 0.78, 0.3, 0.9 },
-	-- Asked for and it would not load. The same three marks the other states get, in the
+	-- Asked for and it would not load. The same marks the other states get, in the
 	-- colour the panel uses for everything that has gone wrong.
 	errorFill = { 1, 0.35, 0.35, 0.12 },
-	errorAccent = { 1, 0.35, 0.35, 0.95 },
 	buttonFill = { 0.18, 0.18, 0.18, 1 },
 	-- Anything that cannot be undone without a reload. The same stops the keybind
 	-- editor's destructive buttons use, so the two panels read alike.
 	dangerFill = { 0.46, 0.1, 0.1, 1 },
 	dangerFillHover = { 0.66, 0.14, 0.14, 1 },
+	-- What takes something away without asking, because the same button puts it back.
+	warnFill = { 0.5, 0.25, 0.06, 1 },
+	warnFillHover = { 0.68, 0.34, 0.08, 1 },
+	warnText = "\255\255\210\170",
 	-- And the other half of that pair: an accept that saves something.
 	confirmFill = { 0.17, 0.38, 0.21, 1 },
 	confirmFillHover = { 0.24, 0.52, 0.29, 1 },
@@ -329,10 +335,17 @@ local function dialogGeometry()
 	local cy = mathFloor((area.y1 + area.y2) * 0.5)
 	local bx1, bx2 = cx - mathFloor(w * 0.5), cx + mathFloor(w * 0.5)
 	local by1, by2 = cy - mathFloor(h * 0.5), cy + mathFloor(h * 0.5)
-	local bw = mathFloor(130 * s)
 	local bh = mathFloor(30 * s)
 	local pad = mathFloor(16 * s)
 	local by = by1 + pad
+	-- Wider for labels longer than Cancel and Confirm, up to half the box each.
+	local bw = mathFloor(130 * s)
+	if dialog and font then
+		local o, sfs = dialog.opts, mathFloor(metrics.rowHeight * 0.5)
+		bw = mathMax(bw, mathFloor(font:GetTextWidth(o.ok or "") * sfs) + pad * 2)
+		bw = mathMax(bw, mathFloor(font:GetTextWidth(o.cancel or "") * sfs) + pad * 2)
+		bw = math.min(bw, mathFloor((w - pad * 3) * 0.5))
+	end
 
 	dialogCancel = { bx1 + pad, by, bx1 + pad + bw, by + bh }
 	dialogOk = { bx2 - pad - bw, by, bx2 - pad, by + bh }
@@ -474,9 +487,10 @@ end
 
 -- Raises the modal. Everything routed through here is something a reload undoes only by
 -- accident, so the wording says what goes rather than asking "are you sure".
--- `field` puts a name box in the dialog and hands what was typed to `accept`.
-local function confirm(title, message, accept, danger, field, initial)
-	dialog = { title = title, message = message, accept = accept, danger = danger, field = field }
+-- `field` puts a name box in the dialog and hands what was typed to `accept`. `opts` names the buttons (`ok`,
+-- `cancel`) and gives the cancel button an action of its own (`decline`); Escape still only closes.
+local function confirm(title, message, accept, danger, field, initial, opts)
+	dialog = { title = title, message = message, accept = accept, danger = danger, field = field, opts = opts or {} }
 	-- Laid out here rather than at the first frame of it: the cursor is tested against
 	-- these buttons before anything is drawn, and empty rects there are a crash.
 	dialogGeometry()
@@ -577,7 +591,6 @@ setLayout = function()
 	metrics.catRowHeight = mathFloor(29 * s)
 	metrics.rowFs = mathFloor(metrics.rowHeight * 0.55)
 	metrics.catFs = mathFloor(metrics.catRowHeight * 0.55 * 0.85)
-	metrics.accentW = mathMax(2, mathFloor(3 * s))
 	metrics.rowPad = mathFloor(6 * s)
 	metrics.sidePad = mathFloor(12 * s)
 	metrics.catInset = mathFloor(4 * s)
@@ -616,10 +629,10 @@ setLayout = function()
 	metrics.cpuW = look.mono and mathFloor(look.mono:GetTextWidth(cost.sampleCpu) * metrics.loadFs) or mathFloor(34 * s)
 	metrics.memW = look.mono and mathFloor(look.mono:GetTextWidth(cost.sampleMem) * metrics.loadFs) or mathFloor(30 * s)
 	-- What the switch leaves above and below itself inside the row. It is held the same
-	-- distance from the accent bar down the left edge, so the air around it reads as even
-	-- rather than pinched on one side.
+	-- distance from the row's left edge, so the air around it reads as even rather than
+	-- pinched on one side.
 	metrics.switchGap = mathFloor((metrics.rowHeight - metrics.switchH) * 0.5)
-	metrics.cpuX1 = listX1 + metrics.accentW + metrics.switchGap
+	metrics.cpuX1 = listX1 + metrics.switchGap
 	metrics.memX1 = metrics.cpuX1 + metrics.cpuW + metrics.rowPad
 	if filters.profiler then
 		switchX1 = metrics.memX1 + metrics.memW + metrics.rowPad * 2
@@ -632,6 +645,10 @@ setLayout = function()
 	metrics.orderW = 0
 	if filters.byOrder then
 		metrics.orderW = font and mathFloor(font:GetTextWidth("8888") * metrics.rowFs) or mathFloor(34 * s)
+	elseif filters.byLayer then
+		-- the layers instead, as wide as the longest
+		metrics.orderW = font and mathFloor(font:GetTextWidth(model.layerSample) * metrics.rowFs)
+			or mathFloor(#model.layerSample * 9 * s)
 	end
 	-- The star, ahead of everything that names the widget - which is where the column
 	-- carries it ahead of the Favourites label, so the two read as the same mark. A column
@@ -654,7 +671,6 @@ setLayout = function()
 	metrics.starHit1 = metrics.starX1 - metrics.rowPad
 	metrics.starHit2 = metrics.swatchX1 - metrics.rowPad
 	nameX1 = metrics.swatchX1 + metrics.swatch + metrics.swatchGap
-	listTop = area.y2 - metrics.headerH - metrics.headerGap
 	local footerTop = area.y1 + metrics.footerH
 	listBottom = footerTop + metrics.footerGap
 	barX1 = area.x2 - metrics.edgeInset - metrics.barW
@@ -663,14 +679,13 @@ setLayout = function()
 	descX1 = listX1 + mathFloor((listRight - listX1) * split)
 
 	-- The header band: the switches against the right edge, and the search field takes
-	-- whatever width they leave it.
+	-- whatever width they leave it - or a band of their own under it (see below).
 	local rowTop = area.y2 - mathFloor(4 * s)
 	local rowBottom = area.y2 - metrics.headerH + mathFloor(4 * s)
+	local searchTop, searchBottom = rowTop, rowBottom
 	local fs = mathFloor((rowTop - rowBottom) * 0.5)
 	local togW = mathFloor(38 * s)
 	local togH = mathFloor((rowTop - rowBottom) * 0.62)
-	local togY = mathFloor((rowTop + rowBottom) * 0.5)
-	local togY1 = togY - mathFloor(togH * 0.5)
 	metrics.toggleFs = mathFloor(metrics.rowFs * 1.05)
 	-- Outlined text spreads past the box it is measured in, so the caption's first glyph
 	-- already sits a little left of where its advance box starts. This buys the caption
@@ -678,29 +693,79 @@ setLayout = function()
 	metrics.captionBleed = mathFloor(metrics.toggleFs * 0.2 + 0.5)
 
 	local x2 = area.x2 - metrics.edgeInset
+	local gap = mathFloor(14 * s)
+	-- A switch's caption: its name, and a count after it in the error colour; bare, the count
+	-- alone (nil: nothing beside the toggle).
+	local function caption(sw, full)
+		local count = sw.counted and model[sw.counted]
+		local n = count and (model.tagColors.iserror .. count) or nil
+		if full then
+			return n and (sw.label .. " " .. n) or sw.label
+		end
+		return n
+	end
+	-- What a switch takes left of its toggle.
+	local function captionW(text)
+		if not text then
+			return metrics.rowPad
+		end
+		local w = font and mathFloor(font:GetTextWidth(text) * metrics.toggleFs) or mathFloor(90 * s)
+		return metrics.rowPad * 2 + w + metrics.captionBleed
+	end
+	-- What the switches take with the first `keep` shown (from the right) captioned, and how many show.
+	-- A sub-switch is only there while what it qualifies is on, a counted one while its count is
+	-- not 0. No rect means it is not drawn and cannot be hit, so nothing else has to know about it.
+	local function switchesW(keep)
+		local w, n = 0, 0
+		for i = 1, #switches do
+			local sw = switches[i]
+			sw.label = L[sw.key]
+			if model.switchShown(sw) then
+				n = n + 1
+				w = w + (n > 1 and gap or 0) + togW + captionW(caption(sw, n <= keep))
+			end
+		end
+		return w, n
+	end
+	-- Right of the search field while they all fit there with their captions and the field keeps its
+	-- least room; otherwise a band of their own under it, which may reach under the title, the column
+	-- and the list one band lower.
+	local least = listX1 + mathFloor(28 * s) + mathFloor(130 * s)
+	local ownRow = x2 - switchesW(math.huge) < least
+	listTop = area.y2 - metrics.headerH * (ownRow and 2 or 1) - metrics.headerGap
+	if ownRow then
+		rowTop, rowBottom = rowTop - metrics.headerH, rowBottom - metrics.headerH
+		least = area.x1 + metrics.sidePad
+	end
+	local togY1 = mathFloor((rowTop + rowBottom) * 0.5) - mathFloor(togH * 0.5)
+	-- Where even that is too narrow, the captions go one switch at a time from the left: the
+	-- tooltip still names each.
+	local _, keep = switchesW(0)
+	while keep > 0 and x2 - switchesW(keep) < least do
+		keep = keep - 1
+	end
 	local lastSwitch
+	local shown = 0
 	for i = 1, #switches do
 		local sw = switches[i]
-		sw.label = L[sw.key]
-		-- A sub-switch is only there while what it qualifies is on. No rect means it is not
-		-- drawn and cannot be hit, so nothing else has to know about it.
-		if sw.sub and not filters[sw.sub] then
-			sw.draw, sw.hit = nil, nil
+		if not model.switchShown(sw) then
+			sw.draw, sw.hit, sw.caption = nil, nil, nil
 		else
-			local w = font and mathFloor(font:GetTextWidth(sw.label) * metrics.toggleFs) or mathFloor(90 * s)
+			shown = shown + 1
+			sw.caption = caption(sw, shown <= keep)
 			sw.draw = { x2 - togW, togY1, x2, togY1 + togH }
 			-- The caption is part of the control: a switch this small is a poor click target on
 			-- its own, and the words beside it are what names the thing being switched.
-			sw.hit =
-				{ sw.draw[1] - metrics.rowPad * 2 - w - metrics.captionBleed, rowBottom, x2 + metrics.rowPad, rowTop }
-			x2 = sw.hit[1] - mathFloor(14 * s)
+			sw.hit = { sw.draw[1] - captionW(sw.caption), rowBottom, x2 + metrics.rowPad, rowTop }
+			x2 = sw.hit[1] - gap
 			lastSwitch = sw
 		end
 	end
 
 	-- Wider than the gaps inside a switch, so the last caption reads as belonging to the
 	-- switch beside it rather than to the field it would otherwise sit against.
-	searchBox:setRect(listX1, rowBottom, lastSwitch.hit[1] - mathFloor(28 * s), rowTop, fs)
+	local searchX2 = ownRow and area.x2 - metrics.edgeInset or lastSwitch.hit[1] - mathFloor(28 * s)
+	searchBox:setRect(listX1, searchBottom, searchX2, searchTop, fs)
 
 	-- The sets block, measured up from the foot of the category card.
 	local setsPad = mathFloor(8 * s)
@@ -822,7 +887,8 @@ local function fitRow(row)
 
 	if metrics.orderW > 0 then
 		-- Nothing running has no place in the order, and a dash says that better than a gap.
-		row.fitOrder = colorDim .. (row.order and tostring(row.order) or "-")
+		row.fitOrder = colorDim
+			.. (filters.byLayer and (row.layerText or "-") or row.order and tostring(row.order) or "-")
 	end
 	local nameW = descX1 - nameX1 - metrics.rowPad
 	row.fitName = nameColor .. text.fit(font, row.name, nameW, metrics.rowFs)
@@ -909,7 +975,29 @@ function fav.draw(cx, cy, r, on, hovered)
 	glColor(1, 1, 1, 1)
 end
 
-local function drawRow(row, top, bottom, hovered, overSwitch, overClear, overData, overStar)
+-- Where a row's error tag is across, with half a gap either side to aim at: right-aligned against the settings buttons.
+local function errorTagSpan()
+	local x2 = metrics.dataX1 - metrics.rowPad
+	local half = mathFloor(metrics.rowPad * 0.5)
+
+	return x2 - metrics.errorTagW - half, x2 + half
+end
+
+local function overErrorTag(x, row)
+	if not (row and row.errors) then
+		return false
+	end
+	local x1, x2 = errorTagSpan()
+
+	return x >= x1 and x <= x2
+end
+
+-- The keyboard's row (model.cursor), while the search field has the keyboard: nil otherwise.
+local function keyboardRowName()
+	return model.cursor and searchBox and searchBox:isFocused() and not dialog and model.cursor or nil
+end
+
+local function drawRow(row, top, bottom, hovered, overSwitch, overClear, overData, overStar, overErr, picked)
 	fitRow(row)
 
 	-- A widget an error stopped reads as its own state rather than as the amber one: it is
@@ -917,15 +1005,20 @@ local function drawRow(row, top, bottom, hovered, overSwitch, overClear, overDat
 	local fill = (row.stoppedBy and look.errorFill)
 		or (row.state == 1 and look.activeFill)
 		or (row.state == 0.5 and look.pendingFill)
-	local accent = (row.stoppedBy and look.errorAccent)
-		or (row.state == 1 and look.activeAccent)
-		or (row.state == 0.5 and look.pendingAccent)
 	if fill then
 		RectRound(listX1, bottom, listRight, top, metrics.csSmall, 1, 1, 1, 1, fill)
-		RectRound(listX1, bottom + 1, listX1 + metrics.accentW, top - 1, metrics.csSmall, 1, 1, 1, 1, accent)
 	end
-	if hovered then
-		Highlight(listX1, bottom, listRight, top, metrics.csSmall, look.rowHoverOpacity, look.white)
+	-- The keyboard's row (see keyboardRowName) lights softer than the one under the cursor.
+	if hovered or picked then
+		Highlight(
+			listX1,
+			bottom,
+			listRight,
+			top,
+			metrics.csSmall,
+			hovered and look.rowHoverOpacity or look.rowHoverOpacity * 0.6,
+			look.white
+		)
 	end
 
 	local ty = mathFloor((top + bottom) * 0.5)
@@ -974,6 +1067,12 @@ local function drawRow(row, top, bottom, hovered, overSwitch, overClear, overDat
 	-- is in its tooltip - each is nearly always one short line, which a tooltip shows at a
 	-- glance and a window of its own made a click and a close out of.
 	if row.errors then
+		-- A press on it copies the errors, so it lights like a button under the cursor.
+		if overErr then
+			local half = mathFloor(metrics.clearH * 0.5)
+			local x1, x2 = errorTagSpan()
+			Highlight(x1, ty - half, x2, ty + half, metrics.csButton, look.hoverOpacity, look.white)
+		end
 		local tint = row.stoppedBy and tagColors.iserror or tagColors.iserrorSoft
 		queueText(tint .. L.iserror, tagX, ty, metrics.rowFs, "rov")
 		tagX = tagX - metrics.errorTagW - metrics.rowPad
@@ -1073,6 +1172,7 @@ local function drawCostColumns()
 end
 
 local function drawRows()
+	local picked = keyboardRowName()
 	for i = 1, #model.rows - scroll do
 		local row = model.rows[scroll + i]
 		if not row then
@@ -1091,7 +1191,9 @@ local function drawRows()
 			hover.row == i and hover.sw == 1,
 			hover.row == i and hover.clr == 1,
 			hover.row == i and hover.dat == 1,
-			hover.row == i and hover.star == 1
+			hover.row == i and hover.star == 1,
+			hover.row == i and hover.err == 1,
+			picked == row.name
 		)
 	end
 end
@@ -1308,20 +1410,22 @@ local function drawSwitch(draw, hit, label, state, hovered)
 		Highlight(hit[1], hit[2], hit[3], hit[4], metrics.csSmall, look.rowHoverOpacity, look.white)
 	end
 	UiToggle(draw[1], draw[2], draw[3], draw[4], state, hovered)
-	queueText(
-		(state and colorSelected or colorDim) .. label,
-		draw[1] - metrics.rowPad,
-		mathFloor((hit[2] + hit[4]) * 0.5),
-		metrics.toggleFs,
-		"rov"
-	)
+	if label then
+		queueText(
+			(state and colorSelected or colorDim) .. label,
+			draw[1] - metrics.rowPad,
+			mathFloor((hit[2] + hit[4]) * 0.5),
+			metrics.toggleFs,
+			"rov"
+		)
+	end
 end
 
 local function drawHeader()
 	for i = 1, #switches do
 		local sw = switches[i]
 		if sw.draw then
-			drawSwitch(sw.draw, sw.hit, sw.label, filters[sw.key], hover.tog == i)
+			drawSwitch(sw.draw, sw.hit, sw.caption, filters[sw.key], hover.tog == i)
 		end
 	end
 end
@@ -1332,6 +1436,7 @@ local function drawFooter()
 		if r then
 			local hovered = hover.btn == b.id
 			local fill = b.danger and (hovered and look.dangerFillHover or look.dangerFill)
+				or b.warn and (hovered and look.warnFillHover or look.warnFill)
 				or b.good and (hovered and look.confirmFillHover or look.confirmFill)
 				or nil
 			drawButtonFace(r, fill or look.buttonFill)
@@ -1341,7 +1446,8 @@ local function drawFooter()
 				Highlight(r[1], r[2], r[3], r[4], metrics.csButton, look.hoverOpacity, look.white)
 			end
 			queueText(
-				(b.danger and colorDanger or b.good and colorGood or colorText) .. (b.label or ""),
+				(b.danger and colorDanger or b.warn and look.warnText or b.good and colorGood or colorText)
+					.. (b.label or ""),
 				mathFloor((r[1] + r[3]) * 0.5),
 				mathFloor((r[2] + r[4]) * 0.5),
 				metrics.buttonFs,
@@ -1398,7 +1504,7 @@ local function drawDialog(d)
 		font:Print(colorDim .. lines[i], cx, top - (i - 1) * step, sfs, "cov")
 	end
 	font:Print(
-		colorText .. L.cancel,
+		colorText .. (d.opts.cancel or L.cancel),
 		mathFloor((dialogCancel[1] + dialogCancel[3]) * 0.5),
 		mathFloor((dialogCancel[2] + dialogCancel[4]) * 0.5),
 		sfs,
@@ -1406,7 +1512,7 @@ local function drawDialog(d)
 	)
 	if not blocked then
 		font:Print(
-			(d.danger and colorDanger or colorGood) .. (d.field and L.save or L.confirm),
+			(d.danger and colorDanger or colorGood) .. (d.opts.ok or d.field and L.save or L.confirm),
 			mathFloor((dialogOk[1] + dialogOk[3]) * 0.5),
 			mathFloor((dialogOk[2] + dialogOk[4]) * 0.5),
 			sfs,
@@ -1571,7 +1677,7 @@ end
 
 local function panelChanged(mx, my)
 	hover.sb, hover.row, hover.sw, hover.tog, hover.bar, hover.catBar = 0, 0, 0, 0, 0, 0
-	hover.clr, hover.dat, hover.star = 0, 0, 0
+	hover.clr, hover.dat, hover.star, hover.err = 0, 0, 0, 0
 	hover.btn, hover.dlg = "", ""
 
 	if dataView.name then
@@ -1614,6 +1720,8 @@ local function panelChanged(mx, my)
 				hover.clr = 1
 			elseif hover.row > 0 and mx >= metrics.dataX1 and rowClearable(hover.row) then
 				hover.dat = 1
+			elseif hover.row > 0 and overErrorTag(mx, model.rows[scroll + hover.row]) then
+				hover.err = 1
 			end
 		elseif listScroller:isOverThumb(mx, my) then
 			hover.bar = 1
@@ -1665,9 +1773,11 @@ local function panelChanged(mx, my)
 	now[18] = hover.star
 	now[19] = hover.catBar
 	now[20] = catScroller:isDragging()
+	now[21] = hover.err
+	now[22] = keyboardRowName() or false
 
 	local changed = false
-	for i = 1, 20 do
+	for i = 1, 22 do
 		if was[i] ~= now[i] then
 			was[i] = now[i]
 			changed = true
@@ -1756,7 +1866,15 @@ model.onCategoriesBuilt = function()
 	-- Fewer categories than before can leave the column scrolled past its own end.
 	setCatScroll(catScroll)
 end
-model.onContentChanged = clampScroll
+local laidErrors = 0
+model.onContentChanged = function()
+	-- (the errors switch comes, goes or counts another)
+	if laidErrors ~= model.errorWidgets and listTop ~= 0 then
+		laidErrors = model.errorWidgets
+		setLayout()
+	end
+	clampScroll()
+end
 local refreshContent = model.refreshContent
 
 function widget:ViewResize()
@@ -1953,7 +2071,7 @@ function widget:Update()
 		profiling.setDetail(over and over.name or nil)
 	end
 
-	if filters.profiler and profiling.sample() and filters.byLoad and show then
+	if filters.profiler and model.sampleCost() and filters.byLoad and show then
 		-- Ordering by cost means the list moves under the cursor, and a row that slides
 		-- away between aiming at it and clicking it is how the wrong widget gets switched
 		-- off. So while the cursor is anywhere over the list the order is held exactly as
@@ -2085,7 +2203,52 @@ end
 -- Input
 ----------------------------------------------------------------
 
-function widget:KeyPress(key, _mods, _isRepeat, _label, _unicode, _scanCode, actions)
+local function click()
+	if playSounds then
+		Spring.PlaySoundFile(buttonclick, 0.6, "ui")
+	end
+end
+
+-- A key for the keyboard's row, from the search field: the arrows and Page Up/Down move it (onto the first row in view
+-- when it is on none), Enter switches its widget, Ctrl+Enter stars it. Answers whether it was one of those.
+local function keyboardRow(key, mods)
+	local step = ROW_KEYS[key]
+	if step then
+		local page = pageRows()
+		step = step == "page" and page or step == "-page" and -page or step
+		local i = model.moveCursor(step, scroll + 1)
+		if i then
+			if i <= scroll then
+				setScroll(i - 1)
+			elseif i > scroll + page then
+				setScroll(i - page)
+			end
+		end
+
+		return true
+	end
+	if key ~= KEY_RETURN then
+		return false
+	end
+	local i = model.cursorIndex()
+	local row = i and model.rows[i]
+	if not row then
+		return false
+	end
+	if mods and mods.ctrl then
+		fav.toggle(row.name)
+		buildCategories()
+		rebuildRows()
+		clampScroll()
+	else
+		model.clickRow(row, 1)
+	end
+	click()
+
+	return true
+end
+
+function widget:KeyPress(key, mods, _isRepeat, _label, _unicode, _scanCode, actions)
 	if not show or not uiBound then
 		return false
 	end
@@ -2146,7 +2309,9 @@ function widget:KeyPress(key, _mods, _isRepeat, _label, _unicode, _scanCode, act
 				return false
 			end
 		end
-		searchBox:keyPress(key)
+		if not keyboardRow(key, mods) then
+			searchBox:keyPress(key)
+		end
 
 		return true
 	end
@@ -2241,12 +2406,6 @@ local function selectCategory(key)
 	end
 end
 
-local function click()
-	if playSounds then
-		Spring.PlaySoundFile(buttonclick, 0.6, "ui")
-	end
-end
-
 -- A press inside the panel goes to the modal, the field, the switches, the column, the
 -- scrollbar, a row or a footer button; a press outside closes it.
 -- The column's bar ahead of its entries, which reach under it and would take the press as a pick.
@@ -2299,8 +2458,11 @@ local function mouseEvent(x, y, button, release)
 					d.accept(typed)
 				end
 			elseif math_isInRect(x, y, dialogCancel[1], dialogCancel[2], dialogCancel[3], dialogCancel[4]) then
-				closeDialog()
+				local d = closeDialog()
 				click()
+				if d and d.opts.decline then
+					d.opts.decline()
+				end
 			end
 		end
 
@@ -2360,6 +2522,11 @@ local function mouseEvent(x, y, button, release)
 				setScroll(0)
 				rebuildRows()
 				click()
+				-- Not a row's press as well: the layout may just have moved a row under the cursor,
+				-- the switches changing rows, and letting go would then switch that widget.
+				pressedRow, pressedButton, pressedOn = nil, 0, nil
+
+				return true
 			elseif i then
 				selectCategory(model.categories[i].key)
 			else
@@ -2393,6 +2560,8 @@ local function mouseEvent(x, y, button, release)
 			onButton = "clear"
 		elseif overRow and overRow.hasConfig and x >= metrics.dataX1 and x < clearX1 then
 			onButton = "data"
+		elseif overErrorTag(x, overRow) then
+			onButton = "errors"
 		end
 		if not release then
 			pressedRow = overRow and overRow.name or nil
@@ -2416,6 +2585,8 @@ local function mouseEvent(x, y, button, release)
 						clampScroll()
 					elseif onButton == "data" then
 						dataView.open(overRow.name)
+					elseif onButton == "errors" then
+						model.copyErrors(overRow)
 					-- Named rather than left as an else: this is the branch that throws settings
 					-- away, and a button added later must not fall through into it.
 					elseif onButton == "clear" then

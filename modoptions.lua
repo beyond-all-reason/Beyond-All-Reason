@@ -211,7 +211,6 @@ local options = {
 			},
 		},
 	},
-
 	-- NOTE: update language/en/interface.json when you change name or desc
 	{
 		key = "dominion_elimination_threshold_multiplier",
@@ -1912,29 +1911,17 @@ local options = {
 		linkwidth = 350,
 	},
 
+	-- NOTE: update language/en/interface.json when you change name or desc
+	{
+		key = "beta_tractorbeam",
+		name = "Tractor beams",
+		desc = "Experimental tractor beam transportation method",
+		type = "bool",
+		section = "options_experimental",
+		def = false,
+	},
+
 	-- Hidden Tests
-
-	-- NOTE: update language/en/interface.json when you change name or desc
-	{
-		key = "techsplit",
-		name = "Tech Split",
-		desc = "Adds a new tier between T1 and T2 for bots and vehicles",
-		type = "bool",
-		hidden = true,
-		section = "options_experimental",
-		def = false,
-	},
-
-	-- NOTE: update language/en/interface.json when you change name or desc
-	{
-		key = "techsplit_balance",
-		name = "Tech Split Balance Test",
-		desc = "Adjusts the balance of units in the proposed tech split.",
-		type = "bool",
-		hidden = true,
-		section = "options_experimental",
-		def = false,
-	},
 
 	-- NOTE: update language/en/interface.json when you change name or desc
 	{

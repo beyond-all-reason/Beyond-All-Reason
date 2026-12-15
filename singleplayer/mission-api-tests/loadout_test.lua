@@ -7,56 +7,86 @@ local actionTypes    = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
-	intro = {
-		type = conditionTypes.TimeElapsed,
-		parameters = {
-			seconds = 0,
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'movePlayerConCountdown', 'destroyWreckCountdown', 'spawnReinforcementsCountdown',
+			'actOnReinforcementsCountdown', 'victoryCountdown',
 		},
+	},
+
+	intro = {
+		type = conditionTypes.MissionStarted,
 		actions = { 'messageIntro' },
 	},
 
 	movePlayerCon = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'movePlayerCon',
 		},
 		actions = { 'movePlayerCon' },
 	},
 
 	destroyWreck = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 4,
+			countdownID = 'destroyWreck',
 		},
 		actions = { 'destroyWreck', 'messageWreckDestroyed' },
 	},
 
 	spawnReinforcements = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 7,
+			countdownID = 'spawnReinforcements',
 		},
 		actions = { 'spawnReinforcements', 'createFeatures', 'messageReinforcementsArrived' },
 	},
 
 	actOnReinforcements = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 10,
+			countdownID = 'actOnReinforcements',
 		},
 		actions = { 'moveReinforcements', 'destroyReinforcementWreck', 'messageReinforcementsActedOn' },
 	},
 
 	victory = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'victory',
 		},
 		actions = { 'messageEnd', 'victory' },
 	},
 }
 
 local actions = {
+
+	movePlayerConCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'movePlayerCon', seconds = 2, displayed = false },
+	},
+
+	destroyWreckCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'destroyWreck', seconds = 4, displayed = false },
+	},
+
+	spawnReinforcementsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnReinforcements', seconds = 7, displayed = false },
+	},
+
+	actOnReinforcementsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'actOnReinforcements', seconds = 10, displayed = false },
+	},
+
+	victoryCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'victory', seconds = 20, displayed = false },
+	},
 
 	messageIntro = {
 		type = actionTypes.SendMessage,

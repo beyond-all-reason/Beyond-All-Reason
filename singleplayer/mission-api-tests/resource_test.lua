@@ -9,146 +9,166 @@ local triggers = {
 
 	-- ── Bootstrap ─────────────────────────────────────────────────────────────
 
-	start = {
-		type = conditionTypes.TimeElapsed,
-		parameters = {
-			seconds = 0,
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'waveMetalAndEnergyCountdown',
+			'waveMetalAndEnergyRemoveCountdown',
+			'waveMetalOnlyCountdown',
+			'waveMetalOnlyRemoveCountdown',
+			'waveEnergyOnlyCountdown',
+			'waveEnergyOnlyRemoveCountdown',
+			'waveMexCountdown',
+			'waveFusionCountdown',
+			'waveMetalMakerCountdown',
+			'waveNukeCountdown',
+			'waveReclaimCountdown',
+			'orderIncomeReclaimerCountdown',
+			'waveUnitReclaimCountdown',
+			'orderUnitIncomeReclaimerCountdown',
+			'waveMetalAndEnergyPerSecondCountdown',
+			'waveMetalAndEnergyPerSecondRemoveCountdown',
+			'waveMetalAndEnergyPerSecond2Countdown',
 		},
+	},
+
+	start = {
+		type = conditionTypes.MissionStarted,
 		actions = { 'spawnMetalStorage', 'spawnEnergyStorage' },
 	},
 
 	waveMetalAndEnergy = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 4,
+			countdownID = 'waveMetalAndEnergy',
 		},
 		actions = { 'addMetalAndEnergy', 'messageWaveMetalAndEnergy' },
 	},
 
 	waveMetalAndEnergyRemove = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'waveMetalAndEnergyRemove',
 		},
 		actions = { 'removeMetalAndEnergy', 'messageWaveMetalAndEnergyRemove' },
 	},
 
 	waveMetalOnly = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 8,
+			countdownID = 'waveMetalOnly',
 		},
 		actions = { 'addMetalOnly', 'messageWaveMetalOnly' },
 	},
 
 	waveMetalOnlyRemove = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 10,
+			countdownID = 'waveMetalOnlyRemove',
 		},
 		actions = { 'removeMetalOnly', 'messageWaveMetalOnlyRemove' },
 	},
 
 	waveEnergyOnly = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 12,
+			countdownID = 'waveEnergyOnly',
 		},
 		actions = { 'addEnergyOnly', 'messageWaveEnergyOnly' },
 	},
 
 	waveEnergyOnlyRemove = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 14,
+			countdownID = 'waveEnergyOnlyRemove',
 		},
 		actions = { 'removeEnergyOnly', 'messageWaveEnergyOnlyRemove' },
 	},
 
 	waveMex = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 16,
+			countdownID = 'waveMex',
 		},
 		actions = { 'spawnMex', 'messageWaveMex' },
 	},
 
 	waveFusion = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'waveFusion',
 		},
 		actions = { 'spawnFusion', 'messageWaveFusion' },
 	},
 
 	waveMetalMaker = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 24,
+			countdownID = 'waveMetalMaker',
 		},
 		actions = { 'spawnMetalMaker', 'messageWaveMetalMaker' },
 	},
 
 	waveNuke = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 30,
+			countdownID = 'waveNuke',
 		},
 		actions = { 'spawnNuke', 'messageWaveNuke' },
 	},
 
 	waveReclaim = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 32,
+			countdownID = 'waveReclaim',
 		},
 		actions = { 'createWreckToReclaimIncome', 'spawnIncomeReclaimer', 'messageWaveReclaim' },
 	},
 
 	orderIncomeReclaimer = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 33,
+			countdownID = 'orderIncomeReclaimer',
 		},
 		actions = { 'orderIncomeReclaimerReclaim' },
 	},
 
 	waveUnitReclaim = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 36,
+			countdownID = 'waveUnitReclaim',
 		},
 		actions = { 'spawnUnitReclaimTarget', 'messageWaveUnitReclaim' },
 	},
 
 	orderUnitIncomeReclaimer = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 37,
+			countdownID = 'orderUnitIncomeReclaimer',
 		},
 		actions = { 'orderUnitIncomeReclaimerReclaim' },
 	},
 
 	waveMetalAndEnergyPerSecond = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 40,
+			countdownID = 'waveMetalAndEnergyPerSecond',
 		},
 		actions = { 'addMetalAndEnergyPerSecond', 'messageWaveMetalAndEnergyPerSecond'},
 	},
 
 	waveMetalAndEnergyPerSecondRemove = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 47,
+			countdownID = 'waveMetalAndEnergyPerSecondRemove',
 		},
 		actions = { 'removeMetalAndEnergyPerSecond', 'messageWaveMetalAndEnergyPerSecondRemove'},
 	},
 
 	waveMetalAndEnergyPerSecond2 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 53,
+			countdownID = 'waveMetalAndEnergyPerSecond2',
 		},
 		actions = { 'addMetalAndEnergyPerSecond', 'messageWaveMetalAndEnergyPerSecond'},
 	},
@@ -317,6 +337,93 @@ local triggers = {
 }
 
 local actions = {
+
+	-- ── Countdowns ────────────────────────────────────────────────────────────
+
+	waveMetalAndEnergyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveMetalAndEnergy', seconds = 4, displayed = false },
+	},
+
+	waveMetalAndEnergyRemoveCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveMetalAndEnergyRemove', seconds = 6, displayed = false },
+	},
+
+	waveMetalOnlyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveMetalOnly', seconds = 8, displayed = false },
+	},
+
+	waveMetalOnlyRemoveCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveMetalOnlyRemove', seconds = 10, displayed = false },
+	},
+
+	waveEnergyOnlyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveEnergyOnly', seconds = 12, displayed = false },
+	},
+
+	waveEnergyOnlyRemoveCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveEnergyOnlyRemove', seconds = 14, displayed = false },
+	},
+
+	waveMexCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveMex', seconds = 16, displayed = false },
+	},
+
+	waveFusionCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveFusion', seconds = 20, displayed = false },
+	},
+
+	waveMetalMakerCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveMetalMaker', seconds = 24, displayed = false },
+	},
+
+	waveNukeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveNuke', seconds = 30, displayed = false },
+	},
+
+	waveReclaimCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveReclaim', seconds = 32, displayed = false },
+	},
+
+	orderIncomeReclaimerCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderIncomeReclaimer', seconds = 33, displayed = false },
+	},
+
+	waveUnitReclaimCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveUnitReclaim', seconds = 36, displayed = false },
+	},
+
+	orderUnitIncomeReclaimerCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderUnitIncomeReclaimer', seconds = 37, displayed = false },
+	},
+
+	waveMetalAndEnergyPerSecondCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveMetalAndEnergyPerSecond', seconds = 40, displayed = false },
+	},
+
+	waveMetalAndEnergyPerSecondRemoveCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveMetalAndEnergyPerSecondRemove', seconds = 47, displayed = false },
+	},
+
+	waveMetalAndEnergyPerSecond2Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'waveMetalAndEnergyPerSecond2', seconds = 53, displayed = false },
+	},
 
 	-- ── Setup ─────────────────────────────────────────────────────────────────
 

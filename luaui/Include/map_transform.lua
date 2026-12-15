@@ -11,7 +11,7 @@
 -- flipScreen turns a screen-space flip into the right internal mirror.
 --
 -- Conventions:
---   * Headings are engine units (0..65535, dir = (sin, cos): 0 = south, 16384 =
+--   * Headings are engine units (-32768..32767, dir = (sin, cos): 0 = south, 16384 =
 --     east). A 90 degree clockwise map rotation is heading - 16384.
 --   * Mirrors keep the silhouette, not the chirality (there is no mirrored mesh),
 --     so for either mirror axis roll -> -roll and pitch stays. A pure rotation
@@ -238,8 +238,8 @@ function MapTransform:heading(h)
 	elseif self.mirrorZ then
 		v = HEADING_FULL / 2 - v
 	end
-	v = (v - self.rot * (HEADING_FULL / 360)) % HEADING_FULL
-	return floor(v + 0.5) % HEADING_FULL
+	v = v - self.rot * (HEADING_FULL / 360)
+	return (floor(v + 0.5) + HEADING_FULL / 2) % HEADING_FULL - HEADING_FULL / 2
 end
 
 -- The same turn applied to a radian angle about Y (ground decals, cone lights).

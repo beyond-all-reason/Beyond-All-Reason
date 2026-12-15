@@ -11,7 +11,8 @@ local function SwapUnit(unitID, newUnitName)
 	local unitResurrected = Spring.GetUnitRulesParam(unitID, "resurrected")
 
 	-- Spawn new unit, and if successful, despawn old one.
-	local newUnitID = Spring.CreateUnit(newUnitName, unitPosX, unitPosY, unitPosZ, 0, unitTeam)
+	local newUnitID =
+		Spring.CreateUnit(newUnitName, unitPosX, unitPosY, unitPosZ, Spring.GetUnitBuildFacing(unitID), unitTeam)
 	if newUnitID then
 		Spring.DestroyUnit(unitID, false, true)
 		GG.ScavengersSpawnEffectUnitID(newUnitID)

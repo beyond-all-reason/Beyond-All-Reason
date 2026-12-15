@@ -117,8 +117,8 @@ return {
 			end
 		end,
 		-- One of them lost outside the area can complete the group.
-		UnitDestroyed = function(trigger, triggerID, context, unitID)
-			if context.IsUnitIncluded(unitID, trigger.parameters) then
+		UnitDestroyed = function(trigger, triggerID, context, unitID, unitDefID, unitTeam)
+			if context.IsUnitIncluded(unitID, trigger.parameters, unitDefID, unitTeam) then
 				markChanged(context, triggerID)
 			end
 		end,

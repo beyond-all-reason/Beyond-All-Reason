@@ -37,7 +37,7 @@ end
 -- The turn from heading to the direction, seen from the point x, z.
 local function getTurn(direction, heading, x, z)
 	if direction.angle then
-		return BAR.Utilities.CompassAngleToHeading(direction.angle, true) - heading
+		return BAR.Utilities.AngleToHeading(direction.angle, true) - heading
 	end
 	if direction.x ~= x or direction.z ~= z then
 		return math.atan2(direction.x - x, direction.z - z) - heading

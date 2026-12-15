@@ -3,100 +3,159 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnEnergyGrid1Countdown',
+			'killConsCountdown',
+			'selfDestructConsCountdown',
+			'reclaimConsCountdown',
+			'transferCons1Countdown',
+			'transferCons2Countdown',
+			'despawnEnergyGrid1Countdown',
+			'doNotKillConsCountdown',
+			'explosionOnFusionsCountdown',
+			'gameEndCountdown',
+		},
+	},
+
 	spawnCons1 = {
-		type = conditionTypes.TimeElapsed,
-		settings = {
-			repeating = true,
-			maxRepeats = 3,
-		},
-		parameters = {
-			seconds = 0,
-		},
+		type = conditionTypes.MissionStarted,
 		actions = { 'spawnCons1' },
 	},
 
 	spawnEnergyGrid1 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 40,
+			countdownID = 'spawnEnergyGrid1',
 		},
 		actions = { 'spawnEnergyGrid1', 'nameEnergyGrid1' },
 	},
 
 	killCons = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 7,
+			countdownID = 'killCons',
 		},
 		actions = { 'killCons1', 'messageConsKilled' },
 	},
 
 	selfDestructCons = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 16,
+			countdownID = 'selfDestructCons',
 		},
 		actions = { 'selfDestructCons1', 'messageSelfDestructCons1' },
 	},
 
 	reclaimCons = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 25,
+			countdownID = 'reclaimCons',
 		},
 		actions = { 'despawnCons1', 'messageConsReclaimed' },
 	},
 
 	transferCons1 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 30,
+			countdownID = 'transferCons1',
 		},
 		actions = { 'transferCons1', 'messageTransferCons1' },
 	},
 
 	transferCons2 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 37,
+			countdownID = 'transferCons2',
 		},
 		actions = { 'transferCons2', 'messageTransferCons2' },
 	},
 
 	despawnEnergyGrid1 = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 43,
+			countdownID = 'despawnEnergyGrid1',
 		},
 		actions = { 'despawnEnergyGrid1', 'messageEnergyGrid1Reclaimed' },
 	},
 
 	doNotKillCons = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 47,
+			countdownID = 'doNotKillCons',
 		},
 		actions = { 'unnameCons', 'killCons1', 'messageConsNotKilled' },
 	},
 
 	explosionOnFusions = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 50,
+			countdownID = 'explosionOnFusions',
 		},
 		actions = { 'spawnExplosion' },
 	},
 
 	gameEnd = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 57,
+			countdownID = 'gameEnd',
 		},
 		actions = { 'gameEnd' },
 	},
 }
 
 local actions = {
+	spawnEnergyGrid1Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnEnergyGrid1', seconds = 40, displayed = false },
+	},
+
+	killConsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'killCons', seconds = 7, displayed = false },
+	},
+
+	selfDestructConsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'selfDestructCons', seconds = 16, displayed = false },
+	},
+
+	reclaimConsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'reclaimCons', seconds = 25, displayed = false },
+	},
+
+	transferCons1Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'transferCons1', seconds = 30, displayed = false },
+	},
+
+	transferCons2Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'transferCons2', seconds = 37, displayed = false },
+	},
+
+	despawnEnergyGrid1Countdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'despawnEnergyGrid1', seconds = 43, displayed = false },
+	},
+
+	doNotKillConsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'doNotKillCons', seconds = 47, displayed = false },
+	},
+
+	explosionOnFusionsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'explosionOnFusions', seconds = 50, displayed = false },
+	},
+
+	gameEndCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'gameEnd', seconds = 57, displayed = false },
+	},
+
 	spawnCons1 = {
 		type = actionTypes.SpawnUnits,
 		parameters = {

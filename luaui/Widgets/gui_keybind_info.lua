@@ -35,6 +35,13 @@ local screenHeightOrg = listHeightOrg
 local screenWidthOrg = listWidthOrg
 local screenHeight = screenHeightOrg
 local screenWidth = screenWidthOrg
+-- The settings window it is a page of (WG.keybinds.dock), else false: its rect is that one's beside its
+-- column, with no backdrop of its own, a little narrower than its own window.
+local docked = false
+local dockedShare = 0.95
+-- leaving that page: the unsaved edits' question is up, and what follows its answer
+local leaving = { asking = false, done = nil }
+local api -- WG.keybinds, while it is this widget's
 
 local glCreateList = gl.CreateList
 local glCallList = gl.CallList
@@ -76,7 +83,11 @@ local function drawWindow()
 	)
 end
 
+-- a keymap reload that arrived while the panel was closed
+local stale = false
+
 local function refreshText()
+	stale = false
 	keybindEditor.refresh()
 end
 
@@ -86,16 +97,19 @@ end
 -- 1080p screen gives 68 - the page grows to keys of about a hundred pixels: fifteen of them
 -- plus the panel's margins across, and the keyboard's proportions with the bands around it
 -- down. The 96 is those bands at 1080p: the panel's padding, the header and the footer.
-local function pageSize(page)
+-- share: that much of the width (as a page of the settings window), a grown keyboard page's height along.
+local function pageSize(page, share)
+	share = share or 1
+	local listWidth = mathFloor(listWidthOrg * share + 0.5)
 	if page ~= "keyboard" then
-		return listWidthOrg, listHeightOrg
+		return listWidth, listHeightOrg
 	end
 	local listKeys = (listHeightOrg - 96) / 7.5 * widgetScale
 	if listKeys >= 90 then
-		return listWidthOrg, listHeightOrg
+		return listWidth, listHeightOrg
 	end
 	local keysOrg = 100 * 15 / widgetScale
-	local width = mathFloor(math.max(listWidthOrg, math.min(1560, keysOrg + 40)))
+	local width = mathFloor(math.max(listWidthOrg, math.min(1560, keysOrg + 40)) * share + 0.5)
 	local height = mathFloor(math.max(listHeightOrg, (width - 40) * 0.5 + 96))
 
 	return width, height
@@ -107,10 +121,19 @@ function widget:ViewResize()
 	widgetScale = (vsy / 1080)
 	screenWidthOrg, screenHeightOrg = pageSize(currentPage)
 
-	screenHeight = mathFloor(screenHeightOrg * widgetScale)
-	screenWidth = mathFloor(screenWidthOrg * widgetScale)
-	screenX = mathFloor((vsx * centerPosX) - (screenWidth / 2))
-	screenY = mathFloor((vsy * centerPosY) + (screenHeight / 2))
+	-- the window a modal dims: its own, or the one it is a page of
+	local wx1, wy1, wx2, wy2
+	if docked then
+		local x1, y1, x2, y2 = docked.rect()
+		screenX, screenY, screenWidth, screenHeight = x1, y2, x2 - x1, y2 - y1
+		wx1, wy1, wx2, wy2 = docked.frame()
+	else
+		screenHeight = mathFloor(screenHeightOrg * widgetScale)
+		screenWidth = mathFloor(screenWidthOrg * widgetScale)
+		screenX = mathFloor((vsx * centerPosX) - (screenWidth / 2))
+		screenY = mathFloor((vsy * centerPosY) + (screenHeight / 2))
+		wx1, wy1, wx2, wy2 = screenX, screenY - screenHeight, screenX + screenWidth, screenY
+	end
 
 	elementCorner = WG.FlowUI.elementCorner
 
@@ -120,6 +143,7 @@ function widget:ViewResize()
 	keybindEditor.init()
 	-- So guishader drops the popups' blur rects along with this widget.
 	keybindEditor.setOwner(widget)
+	keybindEditor.setDocked(docked ~= false)
 	local pad = mathFloor(8 * widgetScale)
 	-- The inset area the panel lays out in, and after it the window it sits in: a modal
 	-- dims the whole window, border and all, not just the area inside it.
@@ -129,10 +153,10 @@ function widget:ViewResize()
 		screenX + screenWidth - pad,
 		screenY - pad,
 		widgetScale,
-		screenX,
-		screenY - screenHeight,
-		screenX + screenWidth,
-		screenY
+		wx1,
+		wy1,
+		wx2,
+		wy2
 	)
 
 	if keybinds then
@@ -150,8 +174,9 @@ function widget:ViewResize()
 	end
 end
 
--- Draws the panel and keeps the guishader rect in step with it.
-function widget:DrawScreen()
+-- Draws the panel and keeps the guishader rect in step with it. As a page of the settings window that
+-- one draws it, over its own backdrop and blur.
+local function drawPanel()
 	-- draw the help
 	if doUpdate then
 		if keybinds then
@@ -170,9 +195,11 @@ function widget:DrawScreen()
 
 	if show or showOnceMore then
 		gl.Texture(false) -- some other widget left it on
-		glCallList(keybinds)
+		if not docked then
+			glCallList(keybinds)
+		end
 		keybindEditor.draw()
-		if WG.guishader and backgroundGuishader == nil then
+		if not docked and WG.guishader and backgroundGuishader == nil then
 			backgroundGuishader = glCreateList(function()
 				RectRound(screenX, screenY - screenHeight, screenX + screenWidth, screenY, elementCorner, 0, 1, 1, 1)
 			end)
@@ -196,9 +223,29 @@ function widget:DrawScreen()
 	end
 end
 
+function widget:DrawScreen()
+	if not docked then
+		drawPanel()
+	end
+end
+
+-- Whether something of the editor's floats over it: a dialog, the key capture, the selection form, an open picker.
+local function covered()
+	local m = editorModel
+	if m.dialog or m.capturing or m.selectionBuilder:isOpen() then
+		return true
+	end
+	local preset, compare = m.presetDropdown, m.compareDropdown
+	return (preset and preset:isOpen() or compare and compare:isOpen()) and true or false
+end
+
 -- The editor may want to ask about unsaved keybind changes first, in which case it
--- closes the panel itself once the player answers.
+-- closes the panel itself once the player answers. As a page, its window closes (and asks).
 local function closePanel()
+	if docked then
+		docked.close()
+		return
+	end
 	keybindEditor.confirmClose(function()
 		show = false
 		keybindEditor.blur()
@@ -264,6 +311,15 @@ local function mouseEvent(x, y, button, release)
 
 			return true
 		elseif not release then
+			-- As a page the rest of its window is the settings': theirs, but while something of the
+			-- editor's floats, which takes it (its cancel).
+			if docked then
+				if covered() then
+					keybindEditor.mousePress(x, y, button)
+					return true
+				end
+				return false
+			end
 			-- Only a press outside closes. A release out here belongs to a drag that started
 			-- inside, which the handler routes to us wherever it ends up.
 			showOnceMore = show -- show once more because the guishader lags behind
@@ -314,6 +370,51 @@ local function disownText()
 	widgetHandler:DisownText()
 end
 
+-- Closed as a page: at once, and its hold on the keys and the text with it (its window takes the text
+-- next; a release at the next Update would stop that one's text input).
+local function closeDocked()
+	show = false
+	keybindEditor.blur()
+	editorModel.holdInput(false, ownText, disownText)
+end
+
+-- Leaving the page, for another one or as its window closes: unsaved edits ask first. done() once it is
+-- closed; asked again while the question is up, the later done takes over.
+local function leave(done)
+	local asking = leaving.asking and editorModel.dialog
+	leaving.asking, leaving.done = true, done
+	if asking then
+		return
+	end
+	keybindEditor.confirmClose(function()
+		local after = leaving.done
+		leaving.asking, leaving.done = false, nil
+		closeDocked()
+		if after then
+			after()
+		end
+	end, function()
+		leaving.asking, leaving.done = false, nil
+	end)
+end
+
+-- WG.keybinds.toggle: a page of the settings window when that one takes pages, else its own window.
+local function toggle(state)
+	local wanted = state
+	if wanted == nil then
+		wanted = not show
+	end
+
+	if not wanted then
+		closePanel()
+	elseif not show then
+		local options = WG.options
+		if not (options and options.openPage and options.openPage("keybinds")) then
+			show = true
+		end
+	end
+end
+
 -- Holds input ownership for as long as the panel is open.
 function widget:Update()
 	-- Re-snapshot the live keymap each time the panel opens so bindings made since
@@ -338,7 +439,7 @@ function widget:Initialize()
 		if words and words[1] then
 			keybindEditor.setPage(words[1])
 		end
-		show = true
+		toggle(true)
 		doUpdate = true
 		return true
 	end, nil, "t")
@@ -348,6 +449,9 @@ function widget:Initialize()
 	-- the name: profile names hold spaces, and the engine hands back the args it was bound
 	-- with, so this matches the action ids the editor lists.
 	widgetHandler:AddAction("keybindprofile", function(_, line)
+		if stale then
+			refreshText()
+		end
 		return keybindEditor.applyProfile(line)
 	end, nil, "tp")
 
@@ -357,7 +461,9 @@ function widget:Initialize()
 		local width, height = pageSize(page)
 		if width ~= screenWidthOrg or height ~= screenHeightOrg then
 			local resize = widget.ViewResize
-			if resize then
+			if docked then
+				docked.resized() -- (its window is sized by the page, and lays this out)
+			elseif resize then
 				resize(widget, vsx, vsy)
 			end
 		end
@@ -369,23 +475,53 @@ function widget:Initialize()
 	end)
 
 	WG.keybinds = {}
-	WG.keybinds.toggle = function(state)
-		local wanted = state
-		if wanted == nil then
-			wanted = not show
-		end
-
-		if wanted then
+	WG.keybinds.toggle = toggle
+	-- What the settings window shows it as a page with: its size at 1080p, attach(host) with
+	-- host = { rect(), frame(), close(), resized() }, and the way out (leave asks about unsaved edits).
+	WG.keybinds.dock = {
+		size = function()
+			return pageSize(currentPage, dockedShare)
+		end,
+		attach = function(host)
+			docked = host
 			show = true
-		else
-			closePanel()
-		end
-	end
+			widget:ViewResize()
+			editorModel.holdInput(true, ownText, disownText) -- (now: the keys are the game's until it is held)
+		end,
+		detach = function()
+			if show then
+				closeDocked()
+			end
+			docked = false
+			widget:ViewResize()
+		end,
+		attached = function()
+			return docked ~= false
+		end,
+		-- its window's rect changed
+		relayout = function()
+			widget:ViewResize()
+		end,
+		draw = drawPanel,
+		covered = function()
+			return show == true and covered()
+		end,
+		inside = function(x, y)
+			return show == true and docked ~= false and overPanel(x, y)
+		end,
+		leave = leave,
+	}
+	api = WG.keybinds
 	WG.keybinds.isvisible = function()
 		return show
 	end
 	WG.keybinds.reloadBindings = function()
-		refreshText()
+		-- closed, it reads the keymap again when it opens, or before a profile is applied
+		if show then
+			refreshText()
+		else
+			stale = true
+		end
 		doUpdate = true
 	end
 	WG.keybinds.hasStagedEdits = function()
@@ -399,6 +535,9 @@ function widget:Shutdown()
 	keybindEditor.blur()
 	widgetHandler:DisownText()
 	editorModel.releaseInput()
+	if WG.keybinds == api then
+		WG.keybinds = nil
+	end
 	if keybinds then
 		glDeleteList(keybinds)
 		keybinds = nil

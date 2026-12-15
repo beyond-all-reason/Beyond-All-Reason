@@ -820,7 +820,7 @@ return {
 				pos = [[0, 75, 0]],
 				rotParams = [[0, 0, -180 r360]],
 				texture = [[barshockwave]],
-				animParams = [[8,12,70]],
+				animParams = [[12,8,70]],
 			},
 		},
 	},
@@ -843,7 +843,7 @@ return {
 				length = [[500]],
 				fronttexture = [[none]],
 				sidetexture = [[BARFlame02]],
-				animParams = [[16,6,60]], -- animated sidetexture params
+				animParams = [[8,12,60]], -- animated sidetexture params
 				size = [[380 r20]],
 				sizegrowth = [[0.3 r0.1]],
 				ttl = 60,

@@ -361,7 +361,7 @@ end
 if not table.isNilOrEmpty then
 	---Check if the table is empty.
 	---@param tbl table
-	---@return number
+	---@return boolean
 	function table.isNilOrEmpty(tbl)
 		return tbl == nil or table.isEmpty(tbl)
 	end

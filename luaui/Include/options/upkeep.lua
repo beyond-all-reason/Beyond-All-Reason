@@ -4,12 +4,13 @@
 -- the engine's own resource bar and fps, clock and speed readouts: off, whether the widgets replacing them run or not
 Spring.SendCommands("resbar 0", "fps 0", "clock 0", "speed 0")
 
-local hardware = VFS.Include("luaui/Include/options/hardware.lua")
+local hardware = require("luaui/Include/options/hardware")
 
 local version = 1.5 -- used to toggle previously default enabled/disabled widgets to the newer default in widget:initialize()
 local newerVersion = false -- configdata will set this true if it's a newer version
 
 local firstlaunchsetupDone = false
+local msaaWarningPending = false
 
 local continuouslyClean = Spring.GetConfigInt("ContinuouslyClearMapmarks", 0) == 1
 
@@ -337,6 +338,12 @@ function upkeep.update(dt)
 		end
 	end
 
+	-- the messages widget loads after this one
+	if msaaWarningPending and WG.messages then
+		msaaWarningPending = false
+		WG.messages.addMessage(BAR.I18N("ui.settings.option.msaa_amd_warning"))
+	end
+
 	--if tonumber(Spring.GetConfigInt("CameraSmoothing", 0)) == 1 then
 	--	Spring.SetCameraState(nil, 1)
 	--else
@@ -490,7 +497,7 @@ function upkeep.gameFrame(n)
 end
 
 local function devmodeCmd(_, _, params)
-	Spring.SendCommands("option devmode")
+	Spring.SendCommands("option devui")
 end
 
 local function profileCmd(_, _, params)
@@ -610,7 +617,7 @@ function upkeep.initialize(widget)
 			--Spring.SendCommands("advmapshading 0")
 			Spring.SendCommands("Shadows 0 1024")
 			Spring.SetConfigInt("Shadows", 0)
-			Spring.GetConfigInt("ShadowQuality", 0)
+			Spring.SetConfigInt("ShadowQuality", 0)
 			Spring.SetConfigInt("ShadowMapSize", 1024)
 			Spring.SetConfigInt("Shadows", 0)
 			Spring.SetConfigInt("MSAALevel", 0)
@@ -643,9 +650,15 @@ function upkeep.initialize(widget)
 			Spring.SetConfigInt("MaxSounds", 128)
 		end
 
-		-- limit MSAA
+		-- Windows especially has timeouts that restart the graphics driver non-gracefully.
 		if Spring.GetConfigInt("MSAALevel", 0) > 8 then
 			Spring.SetConfigInt("MSAALevel", 8)
+		end
+
+		local msaaMayCrash = hardware.gpu.isAMD and Spring.GetConfigInt("MSAALevel", 0) > 2
+		if msaaMayCrash and not msaaWarningPending then
+			msaaWarningPending = true
+			Spring.Echo(BAR.I18N("ui.settings.option.msaa_amd_warning"))
 		end
 	end
 

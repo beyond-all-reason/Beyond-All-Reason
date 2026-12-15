@@ -28,7 +28,7 @@ return {
 		yardmap = "wwwwwwwwwwwwwwww",
 		customparams = {
 			model_author = "Tharsis, ZephyrSkies",
-			normaltex = "unittextures/cor_normal.dds",
+			normaltex = "unittextures/leg_normal.dds",
 			removewait = true,
 			subfolder = "Legion/SeaDefenses/T2",
 			techlevel = 2,
@@ -93,6 +93,7 @@ return {
 				cratermult = 0,
 				cylindertargeting = 1,
 				collidefriendly = false,
+				avoidfriendly = false,
 				edgeeffectiveness = 1,
 				explosiongenerator = "custom:flakshard",
 				gravityaffected = "true",
