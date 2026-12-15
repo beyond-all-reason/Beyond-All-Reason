@@ -43,10 +43,9 @@ Generative AI tools may not be used to create or redraw media (for example text-
 This covers dialogue, lore, codex entries, unit descriptions, store page and marketing text, and localization.  
 AI may be used for text in issues, discussions and documentation, subject to the rules above.
 
-**Standard tooling is allowed.**  
-Established game development tools that nobody would think of as AI art are fine, even when they use machine learning. For example: procedural terrain generation, ML-based texture upscaling, render denoising, animation smoothing and AI-powered audio plugins.  
-These tools may process media made by a human, but must not invent new content.  
-Rule of thumb: if using a tool would require an AI disclosure on the game's Steam page, it is not allowed.
+**Procedural tools are allowed.**  
+Tools that build content from rules and parameters set by a human are fine. For example: procedural terrain generation, noise and pattern generators, and node-based material and texture tools.  
+These tools must not use generative AI models.
 
 **Purchased assets may not be contributed.**  
 Do not add assets bought from asset stores or marketplaces, even if you own a licence. Most store licences forbid distributing their assets openly.  
