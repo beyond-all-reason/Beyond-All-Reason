@@ -22,6 +22,7 @@
   - Mobile-unit unload pad outlines are inset in screen space to keep neighboring pads distinct; building outlines and landing footprints are unchanged.
   - Cargo panels show loading, carried, and unloading passengers before faded pickup claims, with animated beam indicators. Passenger clicks stay tied to the displayed icon; claims and passengers already unloading cannot be unloaded again.
   - Named mobile unloads use square unload pads sized to their largest footprint dimension, with consistent land/amphibious terrain rules. Buildings retain their own footprints. Named drops land at the commanded position without seat offsets or a final silent resnap; whole-cargo unloads keep their existing layout.
+  - Pickup previews, named-unload controls, and factory guards respect logical cargo ownership throughout beam animations. Factory guards wait for loading to finish before delivery and for unloading to finish before returning.
   - Building unload shapes use the normal per-building build spacing and spacing controls.
   - Building unload shapes search past blocked positions across the full drawn shape instead of stopping at a cargo-based candidate limit.
   - Queued unloads with uncertain cargo include buildings; a full unload on land clears projected cargo uncertainty.

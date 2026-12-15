@@ -41,7 +41,6 @@ local spGetFeatureDefID = Spring.GetFeatureDefID
 local spGetFeaturesInCylinder = Spring.GetFeaturesInCylinder
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
-local spGetUnitTransporter = Spring.GetUnitTransporter
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetFeaturePosition = Spring.GetFeaturePosition
@@ -259,7 +258,7 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 	if #transports == 0 then
 		return
 	end
-	-- skip units already aboard, being lifted, claimed, or queued by these transports;
+	-- skip units owned by a carrier, animating, claimed, or queued by these transports;
 	-- a plain order frees the selected transports' own claims
 	local isSelectedTransport, queuedLoad = {}, {}
 	for _, transportId in ipairs(transports) do
@@ -277,10 +276,8 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 	local freeTargets = {}
 	for _, targetId in ipairs(filteredTargets) do
 		local owner = spGetUnitRulesParam(targetId, "transportClaimedBy") or 0
-		local aboard = spGetUnitTransporter(targetId) ~= nil
-		local lifting = (spGetUnitRulesParam(targetId, "inLoadAnim") or 0) > 0
 		local claimedElsewhere = owner ~= 0 and (options.shift or not isSelectedTransport[owner])
-		if not (aboard or lifting or claimedElsewhere or queuedLoad[targetId]) then
+		if not (TransportUI.isPassengerBusy(TransportAPI, targetId) or claimedElsewhere or queuedLoad[targetId]) then
 			freeTargets[#freeTargets + 1] = targetId
 		end
 	end
