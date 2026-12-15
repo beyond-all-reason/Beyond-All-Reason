@@ -501,12 +501,18 @@ end
 
 ---@param transporterID UnitID
 ---@param unloadTrace table<integer, UnitID[]>|nil cleared and filled with known unloaded passengers by queue index
+---@param cargoTrace table<integer, UnitID[]>|nil cleared and filled with known cargo before each queued unload
 ---@return UnitID[]|nil passengerIDs projected passengers, or nil if the projection is unavailable
 ---@return number|nil seats nil if the projected passengers or capacity are uncertain
-function TransportAPI.GetExpectedCargo(transporterID, unloadTrace)
+function TransportAPI.GetExpectedCargo(transporterID, unloadTrace, cargoTrace)
 	if unloadTrace then
 		for index in pairs(unloadTrace) do
 			unloadTrace[index] = nil
+		end
+	end
+	if cargoTrace then
+		for index in pairs(cargoTrace) do
+			cargoTrace[index] = nil
 		end
 	end
 	local manifest = TransportAPI.GetUnitIsTransporting(transporterID)
@@ -563,6 +569,21 @@ function TransportAPI.GetExpectedCargo(transporterID, unloadTrace)
 	for i = 1, #queue do
 		local command = queue[i]
 		local params = command.params or {}
+		if
+			cargoTrace
+			and (
+				command.id == CMD_UNLOAD_ALL
+				or command.id == CMD.UNLOAD_UNITS
+				or command.id == CMD_UNLOAD_UNIT
+				or command.id == CMD.UNLOAD_UNIT
+			)
+		then
+			local snapshot = {}
+			for j = 1, #cargo do
+				snapshot[j] = cargo[j]
+			end
+			cargoTrace[i] = snapshot
+		end
 		if command.id == CMD_LOAD_UNIT then
 			add(params[1])
 		elseif command.id == CMD_AREA_LOAD then
