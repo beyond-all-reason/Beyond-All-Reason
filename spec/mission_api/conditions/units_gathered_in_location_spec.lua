@@ -204,13 +204,14 @@ describe("mission_api.conditions.units_gathered_in_location", function()
 	end)
 
 	it("is not stirred by the end of a sight unit on a team it waits for", function()
-		local t = TriggerBuilder.new():WithParameters({ area = area, includeUnit = { teamName = 0 } }):Build()
+		local condition =
+			TriggerBuilder.new():WithParameters({ area = area, includeUnit = { teamName = 0 } }):BuildCondition()
 		local context = newContext()
-		callins.UnitsEnteredArea(t, triggerID, context, { 100, 101 })
-		frame(t, context)
+		callins.UnitsEnteredArea(condition, context, { 100, 101 })
+		frame(condition, context)
 		looks = 0
-		callins.UnitDestroyed(t, triggerID, context, 300, MissionSpecEnv.SIGHT_UNIT_DEF_ID, 0)
-		frame(t, context)
+		callins.UnitDestroyed(condition, context, 300, MissionSpecEnv.SIGHT_UNIT_DEF_ID, 0)
+		frame(condition, context)
 		assert.are.equal(0, looks)
 	end)
 
