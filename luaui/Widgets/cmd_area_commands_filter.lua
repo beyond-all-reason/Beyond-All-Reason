@@ -34,6 +34,7 @@ local mathFloor = math.floor
 local mathMax = math.max
 
 local spGiveOrderToUnitArray = Spring.GiveOrderToUnitArray
+local spGiveOrderArrayToUnitArray = Spring.GiveOrderArrayToUnitArray
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 local spWorldToScreenCoords = Spring.WorldToScreenCoords
@@ -41,6 +42,7 @@ local spTraceScreenRay = Spring.TraceScreenRay
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitNeutral = Spring.GetUnitNeutral
 local spGetFeatureDefID = Spring.GetFeatureDefID
 local spGetFeaturesInCylinder = Spring.GetFeaturesInCylinder
 local spGetSpectatingState = Spring.GetSpectatingState
@@ -56,12 +58,25 @@ local ALLY_UNITS = Spring.ALLY_UNITS
 local ALL_UNITS = Spring.ALL_UNITS
 local FEATURE = "feature"
 local UNIT = "unit"
+local giveNativeAttackOrders = VFS.Include("common/luaUtilities/native_attack_orders.lua")
+local CMD_UNIT_SET_TARGETS = GameCMD.UNIT_SET_TARGETS
+
+local objectifiedUnitDefs = {}
+for unitDefID, unitDef in pairs(UnitDefs) do
+	if unitDef.customParams.objectify then
+		objectifiedUnitDefs[unitDefID] = true
+	end
+end
 
 local commandLimit = 2000
 
-local SplitTargets = require("modules/split_targets")
-local splitRoundRobin = SplitTargets.RoundRobin
-local splitRivers = SplitTargets.Rivers
+local function splitRivers(...)
+	return require("modules/split_targets").Rivers(...)
+end
+local function splitRoundRobin(...)
+	return require("modules/split_targets").RoundRobin(...)
+end
+local sendTargetList = VFS.Include("common/luaUtilities/target_list_orders.lua")
 
 local myAllyTeamID
 
@@ -393,14 +408,24 @@ local function sortClosestToGroup(units, targets)
 	sortTargetsByDistance(units, targets, true)
 end
 
+local function giveTargetList(listCommandID, selectedUnits, targetIDs, options)
+	if listCommandID == CMD.ATTACK then
+		return giveNativeAttackOrders(selectedUnits, targetIDs, options, spGiveOrderArrayToUnitArray)
+	end
+	return sendTargetList(listCommandID, selectedUnits, targetIDs, options, spGiveOrderToUnitArray)
+end
+
+local function splitTargetsPerUnit(selectedUnits, filteredTargets, splitStrategy)
+	local split = splitStrategy or splitRivers
+	return split(selectedUnits, filteredTargets, spGetUnitPosition, sortClosestToGroup, #selectedUnits)
+end
+
 --- Each unit gets a chunk of the queue
 local function splitOrders(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
 	local selectedUnitsLen = #selectedUnits
 	local maxAllowedTargetsPerUnit = mathMax(mathFloor(commandLimit / selectedUnitsLen), 1)
 
-	local split = splitStrategy or splitRivers
-	local unitTargetsMap =
-		split(selectedUnits, filteredTargets, spGetUnitPosition, sortClosestToGroup, selectedUnitsLen)
+	local unitTargetsMap = splitTargetsPerUnit(selectedUnits, filteredTargets, splitStrategy)
 	for selectedUnitId, targets in pairs(unitTargetsMap) do
 		giveOrders(cmdId, { selectedUnitId }, targets, options, maxAllowedTargetsPerUnit)
 	end
@@ -416,6 +441,28 @@ local function defaultHandler(cmdId, selectedUnits, filteredTargets, options, sp
 		local closestFirst = not options.meta
 		sortTargetsByDistance(selectedUnits, filteredTargets, closestFirst)
 		giveOrders(cmdId, selectedUnits, filteredTargets, options)
+	end
+end
+
+--- Batching shrinks the packets, but the engine still queues one Attack per unit and target.
+--- Above the command limit those orders stay with the splitter. Set Target lists are shared, so they have no such product.
+local function exceedsCommandLimit(cmdId, selectedUnits, filteredTargets)
+	return cmdId == CMD.ATTACK and #selectedUnits * #filteredTargets > commandLimit
+end
+
+local function targetListHandler(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
+	if exceedsCommandLimit(cmdId, selectedUnits, filteredTargets) then
+		return defaultHandler(cmdId, selectedUnits, filteredTargets, options, splitStrategy)
+	end
+	local listCommandID = cmdId == CMD.ATTACK and CMD.ATTACK or CMD_UNIT_SET_TARGETS
+	if options.shift and options.meta then
+		local unitTargetsMap = splitTargetsPerUnit(selectedUnits, filteredTargets, splitStrategy)
+		for selectedUnitID, targetIDs in pairs(unitTargetsMap) do
+			giveTargetList(listCommandID, { selectedUnitID }, targetIDs, options)
+		end
+	else
+		sortTargetsByDistance(selectedUnits, filteredTargets, true)
+		giveTargetList(listCommandID, selectedUnits, filteredTargets, options)
 	end
 end
 
@@ -451,11 +498,17 @@ end
 
 ---@type table<number, CommandConfig>
 local allowedCommands = {
-	[CMD.ATTACK] = commandConfig({ UNIT }, ENEMY_UNITS, canAttack),
+	[CMD.ATTACK] = commandConfig({ UNIT }, ENEMY_UNITS, canAttack, targetListHandler),
 	[CMD.CAPTURE] = commandConfig({ UNIT }, ENEMY_UNITS, canCapture),
 	-- Set Target does not move the unit, so its split has no distance to shorten:
-	[GameCMD.UNIT_SET_TARGET] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, nil, splitRoundRobin),
-	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, nil, splitRoundRobin),
+	[GameCMD.UNIT_SET_TARGET] = commandConfig({ UNIT }, ENEMY_UNITS, canSetTarget, targetListHandler, splitRoundRobin),
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = commandConfig(
+		{ UNIT },
+		ENEMY_UNITS,
+		canSetTarget,
+		targetListHandler,
+		splitRoundRobin
+	),
 	[CMD.GUARD] = commandConfig({ UNIT }, ALLY_UNITS, canGuard),
 	[CMD.REPAIR] = commandConfig({ UNIT }, ALLY_UNITS, canRepair),
 	[CMD.RECLAIM] = commandConfig({ UNIT, FEATURE }, ALL_UNITS, canReclaim),
@@ -530,6 +583,29 @@ local function filterUnits(targetId, cmdX, cmdZ, radius, options, targetAllegian
 	return filteredTargets
 end
 
+--- Attack and Set Target skip neutral walls unless the area holds nothing else.
+local excludesWalls = {
+	[CMD.ATTACK] = true,
+	[GameCMD.UNIT_SET_TARGET] = true,
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = true,
+}
+
+local function excludeNeutralWalls(targets)
+	if not targets or not targets[1] then
+		return
+	end
+
+	local targetsWithoutNeutralWalls = {}
+	for index = 1, #targets do
+		local targetID = targets[index]
+		---@cast targetID integer
+		if not objectifiedUnitDefs[spGetUnitDefID(targetID)] or not spGetUnitNeutral(targetID) then
+			targetsWithoutNeutralWalls[#targetsWithoutNeutralWalls + 1] = targetID
+		end
+	end
+	return targetsWithoutNeutralWalls[1] and targetsWithoutNeutralWalls or targets
+end
+
 local function getTechLevel(unitDefName)
 	local unitDef = UnitDefNames[unitDefName]
 	return unitDef and unitDef.customParams.techlevel
@@ -558,6 +634,7 @@ local function filterFeatures(targetId, cmdX, cmdZ, radius, options, targetUnitD
 
 	for i = 1, #featuresInArea do
 		local featureId = featuresInArea[i]
+		---@cast featureId integer
 		local shouldInsert = alt and spGetFeatureDefID(featureId) == featureDefId
 		if split and not alt then
 			shouldInsert = true
@@ -615,9 +692,6 @@ end
 function widget:CommandNotify(cmdId, params, options)
 	local start = areaStart
 	areaStart = nil
-	if not (options.alt or options.ctrl) then
-		return false
-	end
 
 	if #params ~= 4 then
 		return false
@@ -637,6 +711,22 @@ function widget:CommandNotify(cmdId, params, options)
 	end
 
 	local cmdX, cmdY, cmdZ, radius = params[1], params[2], params[3], params[4]
+	if not (options.alt or options.ctrl) then
+		if not excludesWalls[cmdId] then
+			return false
+		end
+		local targets = excludeNeutralWalls(spGetUnitsInCylinder(cmdX, cmdZ, radius, ENEMY_UNITS))
+		if not targets then
+			-- Preserve ground/empty-area behavior for the original command.
+			return false
+		end
+		if exceedsCommandLimit(cmdId, capableUnits, targets) then
+			-- The area attack limiter splits the original command.
+			return false
+		end
+		currentCommand.handle(cmdId, capableUnits, targets, options, currentCommand.splitStrategy)
+		return true
+	end
 	local targetType, targetId
 	if start and start.commandID == cmdId and start.button == (options.right and 3 or 1) then
 		targetType, targetId = start.targetType, start.targetID
@@ -652,8 +742,10 @@ function widget:CommandNotify(cmdId, params, options)
 	local filteredTargets
 
 	if targetType == UNIT then
+		---@cast targetId integer
 		filteredTargets = filterUnits(targetId, cmdX, cmdZ, radius, options, currentCommand.targetAllegiance)
 	elseif targetType == FEATURE then
+		---@cast targetId integer
 		local unitDefName = spGetFeatureResurrect(targetId)
 		-- filter only wrecks which can be resurrected
 		if unitDefName == nil or unitDefName == "" then
@@ -666,6 +758,9 @@ function widget:CommandNotify(cmdId, params, options)
 		return false
 	end
 
+	if excludesWalls[cmdId] then
+		filteredTargets = excludeNeutralWalls(filteredTargets)
+	end
 	currentCommand.handle(cmdId, capableUnits, filteredTargets, options, currentCommand.splitStrategy)
 	return true
 end
