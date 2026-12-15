@@ -88,10 +88,14 @@ end
 
 function gadget:AllowUnitTransfer(unitID, unitDefID, oldTeam, newTeam, capture)
 	local unitCount = spGetTeamUnitCount(newTeam)
-	if capture or spIsCheatingEnabled() or unitCount < gameMaxUnits or GG.IsTransferForced(newTeam) then
+	if capture or spIsCheatingEnabled() or unitCount < gameMaxUnits then
 		return true
 	end
-	return false
+	-- With shared unit capacity, its rule decides, also for a forced transfer.
+	if GG.CanShareUnitCap then
+		return GG.CanShareUnitCap(oldTeam, newTeam)
+	end
+	return GG.IsTransferForced(newTeam)
 end
 
 -- Below is implementation of the overflow mechanic in lua with taxing added.
