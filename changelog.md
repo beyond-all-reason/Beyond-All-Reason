@@ -8,6 +8,7 @@
   - Improved: Unload previews are more reliable and better reflect planned pickups and drops.
   - Improved: Unload placement no longer reveals hidden obstacles when orders are given. Transports can adjust to blocked landing sites and return to the requested site if it becomes clear.
   - Improved: Amphibious unload commands can be queued/planned when the cargo is still unknown (empty or not yet loaded)
+  - Named mobile unloads use shared square pads sized to the passenger footprint; buildings keep their own placement definitions.
 
 # December
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
