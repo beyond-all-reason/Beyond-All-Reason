@@ -51,7 +51,6 @@ local RECENT_SECONDS = 2 -- an order shows up in the queue only after a round tr
 local DISCOVERY_SECONDS = 3
 local ARRIVE_TURN_DIST = 64 -- closer than this the transport arrives without turning to face the pad
 local CROSS_SIZE = 20
-local SHOW_FALLBACK_PADS = true -- a pad for a selection with nothing aboard, claimed or flying in, to show where it could unload
 local STANDING_MARGIN = 4 -- kept off a standing unit's radius
 local SPREAD_PACKING = 1.77 -- spiral points sit about radius * this / sqrt(count) apart
 local GOLDEN_ANGLE = math.pi * (3 - math.sqrt(5))
@@ -164,6 +163,8 @@ end
 ---@field transportID integer? the transport whose queue holds it
 ---@field passengerID integer? a single named drop
 ---@field includeBuildings boolean?
+---@field uncertain boolean?
+---@field fallback boolean?
 
 ---@class UnloadPad : QueuedPad
 ---@field transportID integer
@@ -178,6 +179,7 @@ end
 ---@field passengerID integer?
 ---@field includeBuildings boolean?
 ---@field hasCargo boolean?
+---@field uncertain boolean?
 ---@field dist number?
 ---@field cargo integer[]?
 ---@field x number? the point asked for, when not the plan's
@@ -210,6 +212,7 @@ end
 ---@field squareX integer?
 ---@field squareZ integer?
 ---@field shift boolean
+---@field ctrl boolean?
 ---@field frame integer
 ---@field facing integer? build facing, buildings only
 ---@field place boolean? nil for cargo on pads; for buildings placed like a build order, whether any fits
@@ -266,6 +269,16 @@ local cursorList = { width = 0, height = 0, iconSize = 32 }
 
 local function selectedTransports()
 	return TransportUI.tractorTransports(TransportAPI, spGetSelectedUnits())
+end
+
+---@param ctrl boolean?
+---@return boolean
+local function fallbackPadsAllowed(ctrl)
+	if ctrl ~= nil then
+		return ctrl
+	end
+	local _, held = Spring.GetModKeyState()
+	return held
 end
 
 local function unloadMode()
@@ -745,63 +758,61 @@ local function refreshQueuedPads(extraUnit)
 	queuedPads = collectQueuedPads(queueScanUnits(extraUnit))
 end
 
----@param unitID integer
-local function hasCargoAboard(unitID)
-	local cargo = cargoOf(unitID, false)
-	return cargo ~= nil and #cargo > 0
-end
-
--- what each transport would set down, and which of them count: those with cargo, claims or units flying in. The empty
--- ones only count when the whole selection is: none with cargo, claims or a unit flying in (and fallback pads on).
--- Claims only count with shift, as an unshifted order replaces the queue and frees them.
 ---@class UnloadCandidate
 ---@field unitID integer
 ---@field cargo integer[]
 ---@field hasCargo boolean
 ---@field includeBuildings boolean?
+---@field uncertain boolean?
+
+---@param entry UnloadCandidate|UnloadEntry
+---@return integer
+local function cargoPriority(entry)
+	return entry.uncertain and 2 or (entry.hasCargo and 1 or 3)
+end
 
 ---@param transports integer[]
 ---@param shift boolean?
+---@param ctrl boolean?
 ---@return UnloadCandidate[]
-local function unloadCandidates(transports, shift)
-	local all = {} ---@type UnloadCandidate[]
-	local anyCargo, anyClaims, unavailable = false, false, false
+---@return boolean unavailable
+local function unloadCandidates(transports, shift, ctrl)
+	local counted = {} ---@type UnloadCandidate[]
+	local unavailable = false
+	local forceEmpty = fallbackPadsAllowed(ctrl)
 	for i = 1, #transports do
 		local unitID = transports[i]
 		local cargo, uncertain = cargoOf(unitID, shift, false, true)
-		local claims = TransportAPI.GetClaimedUnits(unitID)
 		if cargo then
-			local hasCargo = #cargo > 0 or hasCargoAboard(unitID)
-			anyCargo = anyCargo or hasCargo or uncertain
-			all[#all + 1] = { unitID = unitID, cargo = cargo, hasCargo = hasCargo, includeBuildings = uncertain }
-		else
-			unavailable = true
-		end
-		if claims then
-			anyClaims = anyClaims or #claims > 0
+			local hasCargo = #cargo > 0
+			if hasCargo or uncertain or forceEmpty then
+				counted[#counted + 1] = {
+					unitID = unitID,
+					cargo = cargo,
+					hasCargo = hasCargo,
+					includeBuildings = uncertain,
+					uncertain = uncertain,
+				}
+			end
 		else
 			unavailable = true
 		end
 	end
-	local fallback = SHOW_FALLBACK_PADS and not anyCargo and not anyClaims and not unavailable
-	local counted = {} ---@type UnloadCandidate[]
-	for i = 1, #all do
-		if all[i].hasCargo or all[i].includeBuildings or fallback then
-			counted[#counted + 1] = all[i]
-		end
-	end
-	return counted
+	return counted, unavailable
 end
 
 ---@return UnloadEntry[]?
-local function chooseTransports(cx, cz, shift)
+local function chooseTransports(cx, cz, shift, ctrl)
 	local transports = selectedTransports()
 	if #transports == 0 then
 		return nil
 	end
 
 	local chosen = {} ---@type UnloadEntry[]
-	local candidates = unloadCandidates(transports, shift)
+	local candidates, unavailable = unloadCandidates(transports, shift, ctrl)
+	if #candidates == 0 and unavailable then
+		return nil
+	end
 	for i = 1, #candidates do
 		local candidate = candidates[i]
 		local unitID = candidate.unitID
@@ -816,16 +827,24 @@ local function chooseTransports(cx, cz, shift)
 				dist = dist,
 				cargo = candidate.cargo,
 				includeBuildings = candidate.includeBuildings,
+				uncertain = candidate.uncertain,
 			}
 		end
 	end
-	-- big pads claim the inner spots, then the closest transport goes first
+	-- Certain cargo takes the nearest spots, then uncertain cargo, then empty transports.
 	table.sort(chosen, function(a, b)
+		local rankA, rankB = cargoPriority(a), cargoPriority(b)
+		if rankA ~= rankB then
+			return rankA < rankB
+		end
 		local sizeA, sizeB = defHalfX[a.padDefID], defHalfX[b.padDefID]
 		if sizeA ~= sizeB then
 			return sizeA > sizeB
 		end
-		return a.dist < b.dist
+		if a.dist ~= b.dist then
+			return a.dist < b.dist
+		end
+		return a.unitID < b.unitID
 	end)
 	return chosen
 end
@@ -949,8 +968,17 @@ local function buildingSpacing(defID)
 end
 
 ---@return UnloadPlan
-local function newPlan(cx, cz, shift)
-	return { cx = cx, cz = cz, shift = shift, frame = spGetGameFrame(), pads = {}, failed = {}, cursors = {} }
+local function newPlan(cx, cz, shift, ctrl)
+	return {
+		cx = cx,
+		cz = cz,
+		shift = shift,
+		ctrl = fallbackPadsAllowed(ctrl),
+		frame = spGetGameFrame(),
+		pads = {},
+		failed = {},
+		cursors = {},
+	}
 end
 
 ---@param shape BuildShape
@@ -1205,9 +1233,13 @@ end
 -- a transport's whole cargo on the free pad nearest x, z
 ---@param p UnloadPlan
 local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, includeBuildings)
+	local cargo, uncertain = cargoOf(transportID, p.shift, false, includeBuildings)
+	if not cargo then
+		return budget
+	end
+	local fallback = #cargo == 0 and not uncertain
 	local px, py, pz, left = findUnloadSpot(transportID, padDefID, x, z, reserved, budget, nil, nil, nil, p)
 	if px and py and pz then
-		local cargo = cargoOf(transportID, p.shift, false, includeBuildings) or {}
 		cargo = TransportAPI.GetUnloadablePassengers(cargo, px, py, pz)
 		---@type UnloadPad
 		local pad = {
@@ -1218,6 +1250,8 @@ local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, inc
 			z = pz,
 			spots = landingSpots(transportID, cargo, px, pz),
 			includeBuildings = includeBuildings,
+			uncertain = uncertain,
+			fallback = fallback,
 		}
 		p.pads[#p.pads + 1] = pad
 		reserved[#reserved + 1] = padRect(pad)
@@ -1281,18 +1315,18 @@ local function fillCargoPads(p, chosen, first, x, z, reserved, budget)
 end
 
 ---@return UnloadPlan?
-local function makePlan(cx, cz, shift, preserveQueue)
+local function makePlan(cx, cz, shift, preserveQueue, ctrl)
 	if placingBuildings(shift) then
 		local loads, uncertain = buildingsToPlace(shift)
 		return placementPlan(loads, currentShape(cx, cz, shift), shift, uncertain, preserveQueue)
 	end
-	local result = newPlan(cx, cz, shift)
+	local result = newPlan(cx, cz, shift, ctrl)
 	if drop then
 		local reserved = queuedRects(shift or preserveQueue, { [drop[1]] = true })
 		addNamedPad(result, drop[1], drop[2], cx, cz, reserved, SEARCH_BUDGET)
 		return result
 	end
-	local chosen = chooseTransports(cx, cz, shift)
+	local chosen = chooseTransports(cx, cz, shift, ctrl)
 	if not chosen then
 		return nil
 	end
@@ -1314,7 +1348,7 @@ local function refreshPlan(old, cx, cz, shift)
 	if not old.chosen or not old.signature then
 		return nil
 	end
-	local chosen = chooseTransports(cx, cz, shift)
+	local chosen = chooseTransports(cx, cz, shift, old.ctrl)
 	if not chosen or planSignature(chosen) ~= old.signature then
 		return nil
 	end
@@ -1336,7 +1370,7 @@ local function refreshPlan(old, cx, cz, shift)
 			or not spotFree(pad.padDefID, pad.x, pad.y, pad.z, 0)
 			or overlaps(pad.x, pad.z, hx, hz, reserved)
 		then
-			local result = newPlan(cx, cz, shift)
+			local result = newPlan(cx, cz, shift, old.ctrl)
 			result.chosen, result.signature, result.start = chosen, old.signature, start
 			reserved = queuedRects(shift, replacing)
 			for j = 1, i - 1 do
@@ -1388,17 +1422,31 @@ end
 
 -- an area unload: every passenger gets its own spot, spread over the circle
 ---@return UnloadPlan?
-local function spreadPlan(cx, cz, radius, shift, transports, reserved)
-	local loads, total = {}, 0
-	for i = 1, #transports do
-		local carried, uncertain = cargoOf(transports[i], shift)
-		if not carried or uncertain then
+local function spreadPlan(cx, cz, radius, shift, transports, reserved, ctrl)
+	local loads, empty, total, passengers = {}, {}, 0, 0
+	local candidates, unavailable = unloadCandidates(transports, shift, ctrl)
+	if unavailable then
+		return nil
+	end
+	for i = 1, #candidates do
+		local candidate = candidates[i]
+		if candidate.uncertain then
 			return nil
 		end
-		local x, _, z = spGetUnitPosition(transports[i])
-		if x and #carried > 0 then
-			loads[#loads + 1] = { unitID = transports[i], cargo = carried, x = x, z = z }
-			total = total + #carried
+		local unitID, carried = candidate.unitID, candidate.cargo
+		local x, _, z = spGetUnitPosition(unitID)
+		if x then
+			if #carried > 0 then
+				loads[#loads + 1] = { unitID = unitID, cargo = carried, x = x, z = z }
+				passengers = passengers + #carried
+				total = total + #carried
+			else
+				local padDefID = TransportAPI.GetUnloadPadType(unitID, nil, shift, false)
+				if padDefID then
+					empty[#empty + 1] = { unitID = unitID, padDefID = padDefID, x = x, z = z }
+					total = total + 1
+				end
+			end
 		end
 	end
 	if total == 0 then
@@ -1409,37 +1457,48 @@ local function spreadPlan(cx, cz, radius, shift, transports, reserved)
 		for i = 1, #loads do
 			replacing[loads[i].unitID] = true
 		end
+		for i = 1, #empty do
+			replacing[empty[i].unitID] = true
+		end
 		reserved = queuedRects(shift, replacing)
 	end
 	local points = sunflower(cx, cz, radius, total)
-	local result = newPlan(cx, cz, shift)
+	local result = newPlan(cx, cz, shift, ctrl)
 	result.spread = true
 	local budget = SEARCH_BUDGET ---@type number
+	local function takePoint(x, z)
+		local best ---@type SunflowerPoint?
+		local bestDist ---@type number?
+		for j = 1, total do
+			local point = points[j]
+			local dist = (point.x - x) ^ 2 + (point.z - z) ^ 2
+			if not point.taken and (not bestDist or dist < bestDist) then
+				best, bestDist = point, dist
+			end
+		end
+		assert(best, "Unload area has no remaining point")
+		best.taken = true
+		return best
+	end
 	-- transports take turns, each picking the free point nearest to its last one
-	local left, turn = total, 0
+	local left, turn = passengers, 0
 	while left > 0 do
 		turn = turn + 1
 		for i = 1, #loads do
 			local load = loads[i]
 			local passengerID = load.cargo[turn]
 			if passengerID then
-				local best ---@type SunflowerPoint?
-				local bestDist ---@type number?
-				for j = 1, total do
-					local point = points[j]
-					---@cast point -?
-					local dist = (point.x - load.x) ^ 2 + (point.z - load.z) ^ 2
-					if not point.taken and (not bestDist or dist < bestDist) then
-						best, bestDist = point, dist
-					end
-				end
-				---@cast best -?
-				best.taken = true
+				local best = takePoint(load.x, load.z)
 				load.x, load.z = best.x, best.z
 				budget = addNamedPad(result, load.unitID, passengerID, best.x, best.z, reserved, budget)
 				left = left - 1
 			end
 		end
+	end
+	for i = 1, #empty do
+		local entry = empty[i]
+		local point = takePoint(entry.x, entry.z)
+		budget = addCargoPad(result, entry.unitID, entry.padDefID, point.x, point.z, reserved, budget, false)
 	end
 	return result
 end
@@ -1448,7 +1507,7 @@ end
 -- transport selected must be a tractor beam one.
 ---@param shift boolean? the key held when not given
 ---@return { unitID: integer, cargo: integer[], along: number, includeBuildings: boolean? }[]? loads, integer points
-local function lineCargo(shift)
+local function lineCargo(shift, ctrl)
 	if shift == nil then
 		shift = TransportUI.shiftHeld()
 	end
@@ -1464,7 +1523,7 @@ local function lineCargo(shift)
 		end
 	end
 	local loads, total = {}, 0
-	local candidates = unloadCandidates(transports, shift)
+	local candidates = unloadCandidates(transports, shift, ctrl)
 	for i = 1, #candidates do
 		local candidate = candidates[i]
 		loads[#loads + 1] = {
@@ -1737,8 +1796,8 @@ end
 -- a line drawn with custom formations: transports take it in the order they stand along it, several
 -- a node each for their whole cargo, a lone one a node per passenger
 ---@return UnloadPlan?
-local function linePlan(nodes, shift)
-	local loads, points = lineCargo(shift)
+local function linePlan(nodes, shift, ctrl)
+	local loads, points = lineCargo(shift, ctrl)
 	if not loads or points ~= #nodes then
 		return nil
 	end
@@ -1756,7 +1815,7 @@ local function linePlan(nodes, shift)
 		replacing[loads[i].unitID] = true
 	end
 	local reserved = queuedRects(shift, replacing)
-	local result = newPlan(first[1], first[3], shift)
+	local result = newPlan(first[1], first[3], shift, ctrl)
 	local budget, node = SEARCH_BUDGET, 0 ---@type number, integer
 	for i = 1, #loads do
 		local load = loads[i]
@@ -1786,7 +1845,7 @@ local function linePlan(nodes, shift)
 end
 
 local function giveLine(nodes, options)
-	local p = linePlan(nodes, options.shift)
+	local p = linePlan(nodes, options.shift, options.ctrl == true)
 	lineNodes = nil
 	if not p then
 		return false
@@ -1813,23 +1872,36 @@ local function unloadAllHere()
 	if Spring.GetSpectatingState() then
 		return false
 	end
-	local transports = selectedTransports()
 	local shift = TransportUI.shiftHeld()
+	local candidates = unloadCandidates(selectedTransports(), shift)
+	table.sort(candidates, function(a, b)
+		local rankA, rankB = cargoPriority(a), cargoPriority(b)
+		if rankA ~= rankB then
+			return rankA < rankB
+		end
+		return a.unitID < b.unitID
+	end)
 	refreshQueuedPads()
 	local replacing = {}
-	for i = 1, #transports do
-		local carried = cargoOf(transports[i], shift)
-		if carried and #carried > 0 then
-			replacing[transports[i]] = true
-		end
+	for i = 1, #candidates do
+		replacing[candidates[i].unitID] = true
 	end
 	local reserved = queuedRects(shift, replacing)
 	local given = false
-	for i = 1, #transports do
-		local x, _, z = spGetUnitPosition(transports[i])
-		local carried = cargoOf(transports[i], shift)
-		if x and z and carried and #carried > 0 then
-			local p = spreadPlan(x, z, hereRadius(carried), shift, { transports[i] }, reserved)
+	for i = 1, #candidates do
+		local entry = candidates[i]
+		local x, _, z = spGetUnitPosition(entry.unitID)
+		if x and z then
+			local p
+			if entry.uncertain or not entry.hasCargo then
+				local padDefID = TransportAPI.GetUnloadPadType(entry.unitID, nil, shift, entry.includeBuildings == true)
+				if padDefID then
+					p = newPlan(x, z, shift)
+					addCargoPad(p, entry.unitID, padDefID, x, z, reserved, SEARCH_BUDGET, entry.includeBuildings)
+				end
+			else
+				p = spreadPlan(x, z, hereRadius(entry.cargo), shift, { entry.unitID }, reserved)
+			end
 			if p then
 				issuePlan(p, shift and CMD.OPT_SHIFT or 0)
 				given = true
@@ -2119,6 +2191,7 @@ function widget:Update()
 		or plan.squareX ~= squareX
 		or plan.squareZ ~= squareZ
 		or plan.shift ~= shift
+		or (plan.place == nil and plan.ctrl ~= fallbackPadsAllowed())
 		or plan.area ~= area
 		or (plan.place ~= nil) ~= placingBuildings(shift)
 		or (plan.facing and plan.facing ~= spGetBuildFacing())
@@ -2245,6 +2318,9 @@ function widget:UnitCommandNotify(unitID, cmdID, params, options)
 	end
 	local shift = options.shift
 	local cargo, uncertain = cargoOf(unitID, shift)
+	if cargo and #cargo == 0 and not uncertain and not options.ctrl then
+		return true
+	end
 	local includeBuildings = uncertain or cargo == nil
 	lineReserve = lineReserve or queuedRects(shift, { [unitID] = true })
 	-- no pad type or no free spot found here: hand the raw point to the gadget, which snaps it with the custom command
@@ -2306,9 +2382,10 @@ function widget:CommandNotify(cmdID, params, options)
 	end
 	local radius = AREA_UNLOAD_COMMANDS[cmdID] and not drop and not placingBuildings(options.shift) and params[4] or 0
 	if radius > 0 then
-		local click = makePlan(params[1], params[3], options.shift)
+		local click = makePlan(params[1], params[3], options.shift, nil, options.ctrl == true)
 		if radius > planReach(click, params[1], params[3]) then
-			local spread = spreadPlan(params[1], params[3], radius, options.shift, selectedTransports())
+			local spread =
+				spreadPlan(params[1], params[3], radius, options.shift, selectedTransports(), nil, options.ctrl == true)
 			if spread then
 				if press then
 					press.notified = true
@@ -2325,12 +2402,17 @@ function widget:CommandNotify(cmdID, params, options)
 		or p.area
 		or (p.place ~= nil) ~= placingBuildings(options.shift)
 		or p.shift ~= options.shift
+		or (p.place == nil and p.ctrl ~= (options.ctrl == true))
 		or p.squareX ~= mathFloor(params[1] / BUILD_SQUARE)
 		or p.squareZ ~= mathFloor(params[3] / BUILD_SQUARE)
 	then
-		p = makePlan(params[1], params[3], options.shift)
+		p = makePlan(params[1], params[3], options.shift, nil, options.ctrl == true)
 	end
 	if not p or (#p.pads == 0 and #p.failed == 0) then
+		if p and not drop then
+			passToOtherTransports(cmdID, params, options)
+			return true
+		end
 		return false
 	end
 	if press then
@@ -2413,7 +2495,13 @@ end
 ---@param pad QueuedPad
 local function drawBrackets(pad, width, alpha)
 	local hx, hz = footprintHalf(pad.padDefID, pad.facing)
-	drawLines(bracketVertices, width, alpha, pad.x, pad.z, pad.hx or hx, pad.hz or hz)
+	if pad.uncertain then
+		drawLinesColored(bracketVertices, width, 1, 0.45, 0.05, alpha, pad.x, pad.z, pad.hx or hx, pad.hz or hz)
+	elseif pad.fallback then
+		drawLinesColored(bracketVertices, width, 1, 0.15, 0, alpha, pad.x, pad.z, pad.hx or hx, pad.hz or hz)
+	else
+		drawLines(bracketVertices, width, alpha, pad.x, pad.z, pad.hx or hx, pad.hz or hz)
+	end
 end
 
 -- a building placed like a build order: green where it can go, red where it cannot (blueprint colours)
