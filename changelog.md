@@ -15,6 +15,7 @@
   - Mixed building cargo is placed one type per click or drag, advancing in unit-type order between gestures. Ordered icons and remaining counts appear beside the cursor.
   - Unload snapping starts at the engine's nearest suitable site and keeps valid earlier pads when later drops need replanning.
   - Landing previews use terrain-eligible projected cargo and show what each queued unload will release.
+  - Queued unload pads and cargo previews remain visible and reserved after deselecting their transports.
   - Building unload shapes use the normal per-building build spacing and spacing controls.
   - Building unload shapes search past blocked positions across the full drawn shape instead of stopping at a cargo-based candidate limit.
   - Queued unloads with uncertain cargo include buildings; a full unload on land clears projected cargo uncertainty.
