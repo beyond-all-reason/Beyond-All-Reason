@@ -67,6 +67,7 @@ local spGetUnitTransporter = Spring.GetUnitTransporter
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitCommands = Spring.GetUnitCommands
 local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitHeading = Spring.GetUnitHeading
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
@@ -185,6 +186,7 @@ end
 ---@field uncertain boolean?
 ---@field dist number?
 ---@field cargo integer[]?
+---@field roster integer[]?
 ---@field x number? the point asked for, when not the plan's
 ---@field z number?
 
@@ -335,6 +337,7 @@ end
 ---@param includeUncertainBuildings boolean?
 ---@return integer[]?
 ---@return boolean? uncertain
+---@return integer[]? roster
 local function cargoOf(unitID, shift, buildings, includeUncertainBuildings)
 	local cargo, seats = rawCargo(unitID, shift)
 	if not cargo then
@@ -347,7 +350,7 @@ local function cargoOf(unitID, shift, buildings, includeUncertainBuildings)
 			result[#result + 1] = cargo[i]
 		end
 	end
-	return result, uncertain
+	return result, uncertain, cargo
 end
 
 ---@return integer units, integer buildings, boolean known
@@ -686,8 +689,9 @@ local function collectQueuedPads(transports)
 		local queue = spGetUnitCommands(unitID, -1) or {}
 		local tractor = #queue > 0 and TransportAPI.IsTractorTransport(unitID)
 		local unloadTrace = {} ---@type table<integer, integer[]>
+		local cargoTrace = {} ---@type table<integer, integer[]>
 		if tractor then
-			TransportAPI.GetExpectedCargo(unitID, unloadTrace)
+			TransportAPI.GetExpectedCargo(unitID, unloadTrace, cargoTrace)
 		end
 		for j = 1, #queue do
 			local params = queue[j].params
@@ -737,7 +741,8 @@ local function collectQueuedPads(transports)
 							}
 						end
 					else
-						pad.spots = landingSpots(unitID, cargo, params[1], params[3], nil, passengerID ~= nil)
+						pad.spots =
+							landingSpots(unitID, cargo, params[1], params[3], nil, passengerID ~= nil, cargoTrace[j])
 					end
 					if buildingDefID and not isBuilding then
 						pad.hx, pad.hz = passengerHalf(buildingDefID)
@@ -783,6 +788,7 @@ end
 ---@class UnloadCandidate
 ---@field unitID integer
 ---@field cargo integer[]
+---@field roster integer[]?
 ---@field hasCargo boolean
 ---@field includeBuildings boolean?
 ---@field uncertain boolean?
@@ -804,13 +810,14 @@ local function unloadCandidates(transports, shift, ctrl)
 	local forceEmpty = fallbackPadsAllowed(ctrl)
 	for i = 1, #transports do
 		local unitID = transports[i]
-		local cargo, uncertain = cargoOf(unitID, shift, false, true)
+		local cargo, uncertain, roster = cargoOf(unitID, shift, false, true)
 		if cargo then
 			local hasCargo = #cargo > 0
 			if hasCargo or uncertain or forceEmpty then
 				counted[#counted + 1] = {
 					unitID = unitID,
 					cargo = cargo,
+					roster = roster,
 					hasCargo = hasCargo,
 					includeBuildings = uncertain,
 					uncertain = uncertain,
@@ -848,6 +855,7 @@ local function chooseTransports(cx, cz, shift, ctrl)
 				padDefID = padDefID,
 				dist = dist,
 				cargo = candidate.cargo,
+				roster = candidate.roster,
 				includeBuildings = candidate.includeBuildings,
 				uncertain = candidate.uncertain,
 			}
@@ -877,24 +885,169 @@ local function turned(fwd, side, sinA, cosA)
 	return fwd * sinA + side * cosA, fwd * cosA - side * sinA
 end
 
+local previewSlotPieces
+-- Scope slot helpers to stay below Lua 5.1's 200-local limit.
+do
+	local loadPadDefs = VFS.Include("scripts/Units/airTransports/loadPadsDefinitions/loadPadDefs.lua")
+	local slotPieceMaps = {} ---@type table<integer, table<string, integer>>
+	local slotWarnings = {} ---@type table<string, boolean>
+	local spGetUnitPieceMap = Spring.GetUnitPieceMap
+
+	---@param slots {name: string, size: number, overlapping: boolean, requires: string[]}[]
+	---@param passengers integer[]
+	---@param manifest TransportCargoRecord[]?
+	---@return table<integer, integer>? assigned passenger IDs to canonical slot indices
+	local function packPreviewSlots(slots, passengers, manifest)
+		local present, assigned, occupied, pending = {}, {}, {}, {}
+		for i = 1, #passengers do
+			present[passengers[i]] = true
+		end
+		if manifest then
+			for i = 1, #manifest do
+				local record = manifest[i]
+				if present[record.passengerID] and record.state ~= 3 and slots[record.slot] then
+					assigned[record.passengerID] = record.slot
+					occupied[slots[record.slot].name] = true
+				end
+			end
+		end
+		for i = 1, #passengers do
+			local passengerID = passengers[i]
+			if not assigned[passengerID] then
+				pending[#pending + 1] = { id = passengerID, size = TransportAPI.GetPassengerSize(passengerID) }
+			end
+		end
+		table.sort(pending, function(a, b)
+			if a.size ~= b.size then
+				return a.size > b.size
+			end
+			return a.id < b.id
+		end)
+		for i = 1, #pending do
+			local passenger = pending[i]
+			local best
+			for j = 1, #slots do
+				local slot = slots[j]
+				if slot.size == passenger.size and not occupied[slot.name] then
+					local blocked = false
+					for k = 1, #slot.requires do
+						if occupied[slot.requires[k]] then
+							blocked = true
+							break
+						end
+					end
+					if not blocked and (not best or not slot.overlapping) then
+						best = j
+						if not slot.overlapping then
+							break
+						end
+					end
+				end
+			end
+			if not best then
+				return nil
+			end
+			assigned[passenger.id] = best
+			occupied[slots[best].name] = true
+		end
+		return assigned
+	end
+
+	local function warnPreviewSlot(defID, reason)
+		local key = defID .. ":" .. reason
+		if not slotWarnings[key] then
+			slotWarnings[key] = true
+			Spring.Echo("[Unload Snap] Transport " .. defID .. ": " .. reason)
+		end
+	end
+
+	---@param transportID integer
+	---@param passengers integer[]
+	---@return table<integer, integer>? pieces passenger IDs to model piece indices
+	---@return boolean? repacked
+	previewSlotPieces = function(transportID, passengers)
+		local defID = spGetUnitDefID(transportID)
+		if not defID then
+			return nil
+		end
+		local setup = loadPadDefs["size" .. (UnitDefs[defID].customParams.transporterseats or "0")]
+		if not setup then
+			warnPreviewSlot(defID, "missing cargo slot definitions")
+			return nil
+		end
+		local pieceMap = slotPieceMaps[defID]
+		if not pieceMap then
+			pieceMap = spGetUnitPieceMap(transportID)
+			if not pieceMap then
+				return nil
+			end
+			slotPieceMaps[defID] = pieceMap
+		end
+		local manifest = TransportAPI.GetUnitIsTransporting(transportID)
+		if not manifest then
+			return nil
+		end
+		local slots = setup.cargo.slots
+		local assigned = packPreviewSlots(slots, passengers, manifest)
+		local repacked = assigned == nil
+		if repacked then
+			-- A future pickup can require the transport script to rearrange its existing cargo.
+			assigned = packPreviewSlots(slots, passengers)
+		end
+		if not assigned then
+			warnPreviewSlot(defID, "no compatible preview cargo layout")
+			return nil
+		end
+		local pieces = {}
+		for passengerID, slotIndex in pairs(assigned) do
+			local name = slots[slotIndex].name
+			local pieceID = pieceMap[name]
+			if pieceID then
+				pieces[passengerID] = pieceID
+			else
+				warnPreviewSlot(defID, "missing cargo slot piece " .. name)
+			end
+		end
+		return pieces, repacked
+	end
+end
+
 -- each passenger's offset from the transport, forward and sideways of the transport's heading
 ---@return CargoOffset[]? layout, number heading, number tx, number tz
-local function cargoLayout(transportID, passengers)
+local function cargoLayout(transportID, passengers, exact, roster)
 	local tx, _, tz = spGetUnitPosition(transportID)
 	if not tx then
 		return nil, 0, 0, 0
 	end
 	local heading = spGetUnitHeading(transportID, true) or 0
 	local sinH, cosH = mathSin(heading), mathCos(heading)
+	local tractor = not exact and TransportAPI.IsTractorTransport(transportID)
+	local slotPieces, repacked
+	if tractor then
+		for i = 1, #passengers do
+			if spGetUnitTransporter(passengers[i]) ~= transportID then
+				slotPieces, repacked = previewSlotPieces(transportID, roster or passengers)
+				break
+			end
+		end
+	end
 	local layout = {} ---@type CargoOffset[]
 	for i = 1, #passengers do
 		local passengerID = passengers[i]
 		local defID = spGetUnitDefID(passengerID)
 		local px, _, pz = spGetUnitPosition(passengerID)
+		local aboard = spGetUnitTransporter(passengerID) == transportID
+		if tractor and (not aboard or repacked) then
+			local pieceID = slotPieces and slotPieces[passengerID]
+			if pieceID then
+				px, _, pz = spGetUnitPiecePosDir(transportID, pieceID)
+			else
+				px = nil
+			end
+		end
 		if defID and px then
-			-- a passenger still to be loaded lands on the pad itself: it has no offset from the transport yet
-			local aboard = spGetUnitTransporter(passengerID) == transportID
-			local ox, oz = aboard and px - tx or 0, aboard and pz - tz or 0
+			local offset = not exact and (aboard or tractor)
+			local ox, oz = offset and px - tx or 0, offset and pz - tz or 0
 			layout[#layout + 1] = {
 				id = passengerID,
 				transportID = transportID,
@@ -913,9 +1066,10 @@ end
 -- Whole-cargo unloads keep seat offsets; named passengers land on the commanded point.
 ---@param from UnloadPad? the transport's drop before this one, where it comes from
 ---@param exact boolean?
+---@param roster integer[]? all cargo aboard at this drop, including passengers staying aboard
 ---@return UnloadSpot[] spots, number arrive
-landingSpots = function(transportID, passengers, padX, padZ, from, exact)
-	local layout, heading, tx, tz = cargoLayout(transportID, passengers)
+landingSpots = function(transportID, passengers, padX, padZ, from, exact, roster)
+	local layout, heading, tx, tz = cargoLayout(transportID, passengers, exact, roster)
 	local spots = {}
 	if not layout then
 		return spots, heading
@@ -1255,7 +1409,7 @@ end
 -- a transport's whole cargo on the free pad nearest x, z
 ---@param p UnloadPlan
 local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, includeBuildings)
-	local cargo, uncertain = cargoOf(transportID, p.shift, false, includeBuildings)
+	local cargo, uncertain, roster = cargoOf(transportID, p.shift, false, includeBuildings)
 	if not cargo then
 		return budget
 	end
@@ -1270,7 +1424,7 @@ local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, inc
 			x = px,
 			y = py,
 			z = pz,
-			spots = landingSpots(transportID, cargo, px, pz),
+			spots = landingSpots(transportID, cargo, px, pz, nil, nil, roster),
 			includeBuildings = includeBuildings,
 			uncertain = uncertain,
 			fallback = fallback,
@@ -1403,7 +1557,7 @@ local function refreshPlan(old, cx, cz, shift)
 			return result
 		end
 		local cargo = TransportAPI.GetUnloadablePassengers(chosen[i].cargo or {}, pad.x, pad.y, pad.z)
-		pad.spots = landingSpots(pad.transportID, cargo, pad.x, pad.z)
+		pad.spots = landingSpots(pad.transportID, cargo, pad.x, pad.z, nil, nil, chosen[i].roster)
 		reserved[#reserved + 1] = padRect(pad)
 	end
 	old.frame = spGetGameFrame()

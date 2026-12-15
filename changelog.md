@@ -16,6 +16,7 @@
   - Mixed building cargo is placed one type per click or drag, advancing in unit-type order between gestures. Ordered icons and remaining counts appear beside the cursor.
   - Unload snapping starts at the engine's nearest suitable site and keeps valid earlier pads when later drops need replanning.
   - Landing previews use terrain-eligible projected cargo and show what each queued unload will release.
+  - Future cargo previews estimate compatible passenger slots instead of stacking at the transport center, then follow actual slot assignments as loading begins.
   - Queued unload pads and cargo previews remain visible and reserved after deselecting their transports.
   - Empty transports only receive unload orders while Ctrl is held, including area and current-position unloads. Pads prioritize known cargo (amber), uncertain cargo (orange), then forced empty transports (red).
   - Unload commands remain armed when an ignored empty selection or blocked building placement issues no order. Escape, right-click, changing selection, and selecting another command still cancel retries.
