@@ -6,6 +6,7 @@
   - Interrupted building unloads recover at their reserved landing position after a gadget reload.
   - Named passenger unloads land at the commanded position without seat offsets or a final silent resnap.
   - Before unloading begins, transports return to the original unload intent if its landing site becomes free again.
+  - Named mobile unloads use shared square pads sized to the passenger footprint; buildings keep their own placement definitions.
 - [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost

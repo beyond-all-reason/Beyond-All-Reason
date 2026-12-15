@@ -628,7 +628,7 @@ end
 ---@param passengerID UnitID|nil
 ---@param queued boolean|nil use end-of-queue cargo (ignored with a passengerID)
 ---@param includeBuildings boolean? defaults to true
----@return number|nil padTypeDefID the whole cargo's pad, or with a passengerID one sized for that passenger's seats
+---@return number|nil padTypeDefID a shared unload pad, or a named building's own definition
 function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, includeBuildings)
 	local transporterSeats = spGetUnitRulesParam(transporterID, "transporterSeats") -- set by CargoHandler
 	if not transporterSeats then
@@ -639,8 +639,19 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, inclu
 		)
 		return nil
 	end
+	local padSize = SEATS_TO_PAD_SIZE[transporterSeats] or 10
 	local passengers
 	if passengerID then
+		local defID = spGetUnitDefID(passengerID)
+		local def = defID and UnitDefs[defID]
+		if not def then
+			return nil
+		end
+		if def.isImmobile then
+			return defID
+		end
+		-- Runtime map-square counts are twice the footprint dimensions used in pad names.
+		padSize = math.max(def.xsize, def.zsize) * 0.5
 		passengers = { passengerID }
 	elseif queued then
 		passengers = TransportAPI.GetExpectedCargo(transporterID)
@@ -666,11 +677,12 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, inclu
 	-- No eligible cargo: use the amphibious pad for an empty unload preview.
 	local noCargo = not passengers or #passengers == 0
 	local suffix = (noCargo or TransportAPI.HasAmphibCargo(passengers)) and "_amphib" or ""
-	local padSize = passengerID and SEATS_TO_PAD_SIZE[TransportAPI.GetPassengerSize(passengerID)]
-		or SEATS_TO_PAD_SIZE[transporterSeats]
-		or 10
-	local pad = UnitDefNames["unloadsize" .. padSize .. suffix]
-	---@cast pad table
+	local name = "unloadsize" .. padSize .. suffix
+	local pad = UnitDefNames[name]
+	if not pad then
+		spEcho("Error: TransportAPI.GetUnloadPadType: missing unload pad " .. name)
+		return nil
+	end
 	return pad.id
 end
 
