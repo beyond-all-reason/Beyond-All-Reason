@@ -400,10 +400,14 @@ local function placingBuildings(shift)
 end
 
 local function isCarrying(transportID, passengerID)
-	local carried = spGetUnitIsTransporting(transportID) or {}
-	for i = 1, #carried do
-		if carried[i] == passengerID then
-			return true
+	local cargo = TransportAPI.GetUnitIsTransporting(transportID)
+	if not cargo then
+		return false
+	end
+	for i = 1, #cargo do
+		local record = cargo[i]
+		if record.passengerID == passengerID then
+			return record.state ~= 3
 		end
 	end
 	return false

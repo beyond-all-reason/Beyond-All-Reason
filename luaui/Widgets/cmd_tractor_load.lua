@@ -155,10 +155,7 @@ local function isLoadable(unitID, unitDefID, withEnemies)
 	if not unitDefID or cantBeTransported[unitDefID] or selected[unitID] then
 		return false
 	end
-	if Spring.GetUnitTransporter(unitID) or Spring.GetUnitIsBeingBuilt(unitID) then
-		return false
-	end
-	if (spGetUnitRulesParam(unitID, "inLoadAnim") or 0) > 0 or spGetUnitRulesParam(unitID, "inUnloadAnim") == 1 then
+	if TransportUI.isPassengerBusy(TransportAPI, unitID) or Spring.GetUnitIsBeingBuilt(unitID) then
 		return false
 	end
 	local teamID = spGetUnitTeam(unitID)
