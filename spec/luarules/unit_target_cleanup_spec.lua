@@ -33,6 +33,7 @@ local function loadTargetGadget()
 			UNIT_SET_TARGET_NO_GROUND = 1002,
 			UNIT_CANCEL_TARGET = 1003,
 			UNIT_SET_TARGET_RECTANGLE = 1004,
+			UNIT_SET_TARGET_BY_TYPE = 1008,
 			UNIT_SET_TARGETS = 1005,
 			ATTACK_TARGETS = 1006,
 			AREA_ATTACK_GROUND = 1007,
@@ -78,8 +79,8 @@ local function loadTargetGadget()
 				checks[#checks + 1] = targetID
 				return canTarget(targetID)
 			end,
-			GetUnitWeaponTestTarget = function()
-				return true
+			GetUnitWeaponTestTarget = function(_, _, targetID)
+				return canTarget(targetID)
 			end,
 			GetUnitCurrentCommand = function(_, index)
 				if currentCommand and (not index or index == 1) then
@@ -152,6 +153,9 @@ local function loadTargetGadget()
 		target = function()
 			return target
 		end,
+		setTypeTargets = function(params, append)
+			env.gadget:AllowCommand(1, 1, 1, env.GameCMD.UNIT_SET_TARGET_BY_TYPE, params, { shift = append })
+		end,
 		set = function(targetID, append)
 			env.gadget:AllowCommand(
 				1,
@@ -209,6 +213,58 @@ describe("Set Target invalid-target cleanup", function()
 		g.update(1)
 		assert.is_nil(g.target())
 		assert.is_nil(g.env.GG.GetUnitTargetList(1))
+	end)
+end)
+
+describe("Alt Set Target", function()
+	it("can acquire a fallback that surfaces after its only candidate update", function()
+		local surfaced = false
+		local g = loadTargetGadget()
+		g.canTarget(function(targetID)
+			return targetID ~= 20 or surfaced
+		end)
+		g.setTypeTargets({ 0, 10 })
+		g.setTypeTargets({ 0, 20 }, true)
+		g.deadTargets[10] = true
+		g.update(1)
+		assert.is_nil(g.target())
+
+		surfaced = true
+		g.update(2)
+		assert.are.equal(20, g.target())
+	end)
+
+	it("applies additions and removals without resetting its active target", function()
+		local g = loadTargetGadget()
+		g.setTypeTargets({ 0, 10, 20, 30 })
+		g.setTypeTargets({ 1, 30, 40 }, true)
+		g.update(1)
+		assert.are.equal(10, g.target())
+
+		g.deadTargets[10] = true
+		g.update(2)
+		assert.are.equal(20, g.target())
+		g.deadTargets[20] = true
+		g.update(3)
+		assert.are.equal(40, g.target())
+	end)
+
+	it("keeps the replacement when the first target comes back into range", function()
+		local g = loadTargetGadget()
+		g.setTypeTargets({ 0, 10, 20 })
+		g.canTarget(function(id)
+			return id ~= 10
+		end)
+		g.update(1)
+		assert.are.equal(20, g.target())
+		assert.same({ 10, 20 }, g.checks)
+
+		g.canTarget(function()
+			return true
+		end)
+		g.update(2)
+		assert.are.equal(20, g.target())
+		assert.same({ 20 }, g.checks)
 	end)
 end)
 

@@ -16,6 +16,7 @@ local CMD_UNIT_SET_TARGET_NO_GROUND = GameCMD.UNIT_SET_TARGET_NO_GROUND
 local CMD_UNIT_SET_TARGET = GameCMD.UNIT_SET_TARGET
 local CMD_UNIT_CANCEL_TARGET = GameCMD.UNIT_CANCEL_TARGET
 local CMD_UNIT_SET_TARGET_RECTANGLE = GameCMD.UNIT_SET_TARGET_RECTANGLE
+local CMD_UNIT_SET_TARGET_BY_TYPE = GameCMD.UNIT_SET_TARGET_BY_TYPE
 
 if gadgetHandler:IsSyncedCode() then
 	local deleteMaxDistance = 30
@@ -439,6 +440,9 @@ if gadgetHandler:IsSyncedCode() then
 		removeFromQueue(unitID)
 		SendToUnsynced("targetList", unitID, 0) -- clear command gfx
 		spSetUnitRulesParam(unitID, "hasPriorityTarget", nil)
+		if unitData.byType then
+			spSetUnitRulesParam(unitID, "hasUnitTypeTargets", nil)
+		end
 	end
 
 	local function pauseTargeting(unitID, unitData)
@@ -454,7 +458,7 @@ if gadgetHandler:IsSyncedCode() then
 		addToQueue(unitID)
 	end
 
-	local function addUnitTargets(unitID, unitDefID, targetList, append)
+	local function addUnitTargets(unitID, unitDefID, targetList, append, byType)
 		if not spValidUnitID(unitID) then
 			return
 		end
@@ -502,6 +506,10 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 
+		if data.byType ~= byType then
+			data.byType = byType
+			spSetUnitRulesParam(unitID, "hasUnitTypeTargets", byType and 1 or nil)
+		end
 		setTargetData[unitID] = data
 		spSetUnitRulesParam(unitID, "hasPriorityTarget", 1)
 		activeTargets[unitID] = data
@@ -511,7 +519,11 @@ if gadgetHandler:IsSyncedCode() then
 
 		if not hasTargetPrecedence(unitID, data) then
 			pauseTargeting(unitID, data)
-		elseif not data.activeTarget and testTarget(unitID, data.teamID, data.weapons, targets[1].target) then
+		elseif
+			not data.activeTarget
+			and (not byType or not append)
+			and testTarget(unitID, data.teamID, data.weapons, targets[1].target)
+		then
 			setTargetActive(unitID, data, 1)
 		end
 	end
@@ -639,10 +651,12 @@ if gadgetHandler:IsSyncedCode() then
 		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGET)
 		gadgetHandler:RegisterCMDID(CMD_UNIT_CANCEL_TARGET)
 		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGET_RECTANGLE)
+		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGET_BY_TYPE)
 		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGET_NO_GROUND)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET_NO_GROUND)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET_RECTANGLE)
+		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET_BY_TYPE)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_CANCEL_TARGET)
 
 		local allUnits = spGetAllUnits()
@@ -709,6 +723,71 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function inCancelDistance(posA, posB)
 		return diag(posA[1] - posB[1], posA[2] - posB[2], posA[3] - posB[3]) < deleteMaxDistance
+	end
+
+	local function makeUnitTarget(targetID, userTarget, ignoreStop)
+		return {
+			alwaysSeen = unitAlwaysSeen[spGetUnitDefID(targetID)],
+			ignoreStop = ignoreStop,
+			userTarget = userTarget,
+			target = targetID,
+			unseen = unseenGracePasses,
+			sent = false,
+		}
+	end
+
+	local function updateUnitTypeTargets(unitID, unitDefID, params, append)
+		-- The first parameter counts the removals. The remaining IDs are additions.
+		local removeCount = params[1]
+		if
+			not removeCount
+			or removeCount < 0
+			or removeCount % 1 ~= 0
+			or removeCount >= #params
+			or removeCount > targetListLengthMax
+			or #params - removeCount - 1 > targetListLengthMax
+			or (not append and removeCount ~= 0)
+		then
+			return
+		end
+		local unitData = setTargetData[unitID]
+		if append and unitData and not unitData.byType then
+			return
+		end
+
+		if not append then
+			removeUnit(unitID)
+		elseif unitData and removeCount > 0 then
+			local removals = {}
+			for index = 2, removeCount + 1 do
+				removals[params[index]] = true
+			end
+			for index = #unitData.targets, 1, -1 do
+				if removals[unitData.targets[index].target] then
+					removeTarget(unitID, unitData, index)
+				end
+			end
+		end
+
+		local allyTeam = spGetUnitAllyTeam(unitID)
+		local additions = {}
+		for index = removeCount + 2, #params do
+			local targetID = params[index]
+			-- A submerged contact may surface without another widget update.
+			if
+				targetID % 1 == 0
+				and spValidUnitID(targetID)
+				and getTargetTrackingState(targetID, false, allyTeam) == TARGET_AVAILABLE
+			then
+				additions[#additions + 1] = makeUnitTarget(targetID, true, false)
+			end
+		end
+
+		if additions[1] then
+			addUnitTargets(unitID, unitDefID, additions, append, true)
+		elseif append and unitData and not unitData.targets[1] then
+			removeUnit(unitID)
+		end
 	end
 
 	local function processCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions)
@@ -785,14 +864,7 @@ if gadgetHandler:IsSyncedCode() then
 						local target = targets[i]
 						if allowTargetUnit(unitID, weaponList, target) then
 							count = count + 1
-							targetList[count] = {
-								alwaysSeen = unitAlwaysSeen[spGetUnitDefID(target)],
-								ignoreStop = ignoreStop,
-								userTarget = userTarget,
-								target = target,
-								unseen = unseenGracePasses,
-								sent = false,
-							}
+							targetList[count] = makeUnitTarget(target, userTarget, ignoreStop)
 						end
 					end
 					if count > 0 then
@@ -830,16 +902,7 @@ if gadgetHandler:IsSyncedCode() then
 				local target = cmdParams[1]
 				if spValidUnitID(target) and not spAreTeamsAllied(spGetUnitTeam(target), unitTeam) then
 					if allowTargetUnit(unitID, weaponList, target) then
-						addTargetList = {
-							{
-								alwaysSeen = unitAlwaysSeen[spGetUnitDefID(target)],
-								ignoreStop = ignoreStop,
-								userTarget = userTarget,
-								target = target,
-								unseen = unseenGracePasses,
-								sent = false,
-							},
-						}
+						addTargetList = { makeUnitTarget(target, userTarget, ignoreStop) }
 					end
 				end
 			end
@@ -906,11 +969,14 @@ if gadgetHandler:IsSyncedCode() then
 		fromLua,
 		fromInsert
 	)
-		-- Accepts: CMD_UNIT_SET_TARGET_NO_GROUND, CMD_UNIT_SET_TARGET, CMD_UNIT_SET_TARGET_RECTANGLE, CMD_UNIT_CANCEL_TARGET.
 		--tracy.ZoneBeginN(string.format("AllowCommand %s %s", tostring(fromSynced), tostring(fromLua)))
 		--tracy.Message(string.format("Allowcommand params %s %s", table.toString(cmdOptions), table.toString(cmdParams)))
 		if validUnits[unitDefID] then
-			processCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions)
+			if cmdID == CMD_UNIT_SET_TARGET_BY_TYPE then
+				updateUnitTypeTargets(unitID, unitDefID, cmdParams, cmdOptions.shift)
+			else
+				processCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions)
+			end
 		end
 		--tracy.ZoneEnd()
 		return false -- consume command
@@ -956,10 +1022,34 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function selectTypeTarget(unitID, unitData)
+		local targets, teamID, weapons = unitData.targets, unitData.teamID, unitData.weapons
+		local active = unitData.activeTarget
+		if active and checkTarget(teamID, active) and testTarget(unitID, teamID, weapons, active) then
+			return unitData.currentIndex
+		end
+
+		for index = 1, #targets do
+			local target = targets[index].target
+			if target ~= active and checkTarget(teamID, target) and testTarget(unitID, teamID, weapons, target) then
+				return index
+			end
+		end
+	end
+
 	local function updateTargetList(unitID)
 		local unitData = activeTargets[unitID]
 		if not unitData then
 			removeFromQueue(unitID)
+			return
+		end
+		if unitData.byType then
+			local index = selectTypeTarget(unitID, unitData)
+			if index then
+				setTargetActive(unitID, unitData, index)
+			else
+				setTargetPassive(unitID, unitData)
+			end
 			return
 		end
 		local targets, teamID, weapons = unitData.targets, unitData.teamID, unitData.weapons
