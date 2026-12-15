@@ -489,7 +489,7 @@ describe("api_missions_triggers event system", function()
 	end
 
 	--- Loads the triggers from their mission form, as api_missions.lua does, and starts the gadget.
-	local function startMission(rawTriggers, rawActions, variables)
+	local function startMission(rawTriggers, rawActions, variables, addStages)
 		-- The condition files read GG['MissionAPI'].Modules at load time.
 		MissionApiBuilder.new():Install(env)
 		local variableValue = MissionSpecEnv.include(env, "luarules/mission_api/conditions/variable_value.lua")
@@ -549,6 +549,9 @@ describe("api_missions_triggers event system", function()
 		end
 		for actionID, action in pairs(rawActions or {}) do
 			builder:WithAction(actionID, action)
+		end
+		if addStages then
+			addStages(builder)
 		end
 		missionApi = builder:Install(env)
 		missionApi.Variables = variables or {}
@@ -752,6 +755,35 @@ describe("api_missions_triggers event system", function()
 			assert.are.equal(0, activationCount("positive"))
 
 			writeVariable("x", 5)
+			assert.are.equal(1, activationCount("positive"))
+		end)
+
+		-- NOTE: accepting a pending test because resolving it requires a separate code change; see BAR #10341.
+		pending("activates a metric its stage blocked when a completed objective changes the stage", function()
+			startMission({
+				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "killTeam2" } },
+				positive = variableAtLeast("x", 1, { stages = { "second" } }),
+			}, { killTeam2 = killTeam(2) }, { x = 5 }, function(builder)
+				builder
+					:WithModule("Stages", MissionSpecEnv.include(env, "luarules/mission_api/stages.lua"))
+					:WithModule("Objectives", MissionSpecEnv.include(env, "luarules/mission_api/objectives.lua"))
+					:WithStage("first", { objectives = { "team2Dies" } })
+					:WithStage("second", { objectives = {} })
+					:WithCurrentStage("first")
+					:WithObjective("team2Dies", { active = true, completed = false, nextStage = "second" })
+					:WithObjectiveTrigger("team2Dies", {
+						type = TEAM_DIED,
+						parameters = { teamID = 2 },
+						onActivate = function()
+							missionApi.Modules.Objectives.CompleteObjective("team2Dies")
+						end,
+					})
+			end)
+
+			teamDied(1)
+
+			-- Tripwires, expected to fail, "pending" suppresses:
+			assert.are.equal("second", missionApi.CurrentStageID)
 			assert.are.equal(1, activationCount("positive"))
 		end)
 
