@@ -1681,13 +1681,8 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 		local padType = drop.padType
 		---@cast padType -?
 		local dropX, dropY, dropZ
-		if drop.buildingDefID then
-			if spTestBuildOrder(padType, drop.x, drop.y, drop.z, drop.facing) ~= 0 then
-				dropX, dropY, dropZ = drop.x, drop.y, drop.z
-			end
-		else
-			dropX, dropY, dropZ =
-				FindFinalUnloadPosition(transporterTeamID, padType, drop.x, drop.y, drop.z, drop.facing)
+		if spTestBuildOrder(padType, drop.x, drop.y, drop.z, drop.facing) ~= 0 then
+			dropX, dropY, dropZ = drop.x, drop.y, drop.z
 		end
 		if not dropX then
 			FinishUnloadCommand(transporterID, drop.tag)
@@ -1731,7 +1726,7 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 					dropX,
 					dropY,
 					dropZ,
-					drop.buildingDefID ~= nil,
+					true,
 					drop.buildingDefID and drop.facing
 				)
 			end
@@ -2324,7 +2319,7 @@ function gadget:AllowUnitTransportUnload(
 	-- passengerID is set for area unloads too; only a named unload carries the unit as its 4th param
 	local buildingDefID = unloadParams and buildingUnloadDefID(unloadParams[4])
 	local facing = (buildingDefID and unloadParams and unloadParams[5] or 0) --[[@as FacingInteger]]
-	local unloadPadType = buildingDefID or GetUnloadPadType(transporterID)
+	local unloadPadType = buildingDefID or GetUnloadPadType(transporterID, unloadParams and unloadParams[4])
 	local blocked = spTestBuildOrder(unloadPadType, goalX, goalY, goalZ, facing)
 	if blocked == 0 then
 		goalX, goalY, goalZ = spClosestBuildPos(transporterTeamID, unloadPadType, goalX, goalY, goalZ, 512, 0, facing)

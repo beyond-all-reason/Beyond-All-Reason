@@ -161,9 +161,6 @@ end
 ---@field passengerID integer? a single named drop
 ---@field spots UnloadSpot[] where each passenger lands
 ---@field arrive number? heading the transport gets there with
----@field orderX number? where the transport is sent, when not the pad itself
----@field orderY number?
----@field orderZ number?
 ---@field fits boolean? a building's spot is free
 
 ---@class UnloadEntry
@@ -406,7 +403,7 @@ local function hasShift(options)
 	return type(options) == "number" and options % 64 >= CMD.OPT_SHIFT
 end
 
----@type fun(transportID: integer, passengers: integer[], padX: number, padZ: number, from: UnloadPad?): UnloadSpot[], number
+---@type fun(transportID: integer, passengers: integer[], padX: number, padZ: number, from: UnloadPad?, exact: boolean?): UnloadSpot[], number
 local landingSpots
 ---@return QueuedPad[]
 local function collectQueuedPads(transports)
@@ -451,7 +448,7 @@ local function collectQueuedPads(transports)
 							},
 						}
 					else
-						pad.spots = landingSpots(unitID, cargo, params[1], params[3])
+						pad.spots = landingSpots(unitID, cargo, params[1], params[3], nil, passengerID ~= nil)
 					end
 					if buildingDefID and not isBuilding then
 						pad.hx, pad.hz = passengerHalf(buildingDefID)
@@ -586,11 +583,11 @@ local function cargoLayout(transportID, passengers)
 	return layout, heading, tx, tz
 end
 
--- where each passenger touches down: the animator keeps its offset from the transport, turned to the heading
--- the transport arrives with (facing the pad from where it is now)
+-- Whole-cargo unloads keep seat offsets; named passengers land on the commanded point.
 ---@param from UnloadPad? the transport's drop before this one, where it comes from
+---@param exact boolean?
 ---@return UnloadSpot[] spots, number arrive
-landingSpots = function(transportID, passengers, padX, padZ, from)
+landingSpots = function(transportID, passengers, padX, padZ, from, exact)
 	local layout, heading, tx, tz = cargoLayout(transportID, passengers)
 	local spots = {}
 	if not layout then
@@ -598,7 +595,7 @@ landingSpots = function(transportID, passengers, padX, padZ, from)
 	end
 	local arrive = heading
 	if from then
-		tx, tz, arrive = from.orderX or from.x, from.orderZ or from.z, from.arrive or heading
+		tx, tz, arrive = from.x, from.z, from.arrive or heading
 	end
 	local dx, dz = padX - tx, padZ - tz
 	if dx * dx + dz * dz > ARRIVE_TURN_DIST * ARRIVE_TURN_DIST then
@@ -607,7 +604,10 @@ landingSpots = function(transportID, passengers, padX, padZ, from)
 	local sinA, cosA = mathSin(arrive), mathCos(arrive)
 	for i = 1, #layout do
 		local passenger = layout[i]
-		local ox, oz = turned(passenger.fwd, passenger.side, sinA, cosA)
+		local ox, oz = 0, 0
+		if not exact then
+			ox, oz = turned(passenger.fwd, passenger.side, sinA, cosA)
+		end
 		local x, z = padX + ox, padZ + oz
 		local y = mathMax(spGetGroundHeight(x, z), 0)
 		local rot = passenger.heading - heading + arrive
@@ -722,28 +722,6 @@ local function placementPlan(transportID, passengers, cx, cz, shift)
 	return result
 end
 
--- the passenger keeps its seat offset from the transport: order the transport so that it lands on the pad
----@param pad UnloadPad
----@param from UnloadPad?
-local function centreOnLanding(pad, own, from)
-	local spot = pad.spots[1]
-	if not spot then
-		return
-	end
-	local qx, qz = 2 * pad.x - spot.x, 2 * pad.z - spot.z
-	local qy
-	qx, qy, qz = spPos2BuildPos(pad.padDefID, qx, spGetGroundHeight(qx, qz), qz)
-	if not (spotFree(pad.padDefID, qx, qy, qz, 0) and standingClear(qx, qy, qz, own)) then
-		return
-	end
-	local spots, arrive = landingSpots(pad.transportID, { pad.passengerID }, qx, qz, from)
-	if spots[1] then
-		pad.orderX, pad.orderY, pad.orderZ = qx, qy, qz
-		pad.spots, pad.arrive = spots, arrive
-		pad.x, pad.z = spots[1].x, spots[1].z
-	end
-end
-
 -- one passenger's own drop: the free spot nearest x, z, clear of the spots already handed out
 ---@param p UnloadPlan
 local function addNamedPad(p, transportID, passengerID, x, z, reserved, budget)
@@ -783,8 +761,7 @@ local function addNamedPad(p, transportID, passengerID, x, z, reserved, budget)
 				break
 			end
 		end
-		pad.spots, pad.arrive = landingSpots(transportID, { passengerID }, px, pz, from)
-		centreOnLanding(pad, own, from)
+		pad.spots, pad.arrive = landingSpots(transportID, { passengerID }, px, pz, from, true)
 	end
 	p.pads[#p.pads + 1] = pad
 	reserved[#reserved + 1] = padRect(pad)
@@ -1069,9 +1046,8 @@ local function issuePlan(p, options, insertAt)
 	end
 	for i = 1, #p.pads do
 		local pad = p.pads[i]
-		local x, y, z = pad.orderX or pad.x, pad.orderY or pad.y, pad.orderZ or pad.z
 		local replacesQueue = not insertAt and not given[pad.transportID] and not hasShift(options)
-		give(pad.transportID, { x, y, z, pad.passengerID, p.place and p.facing or nil })
+		give(pad.transportID, { pad.x, pad.y, pad.z, pad.passengerID, p.place and p.facing or nil })
 		rememberIssued(pad, pad.transportID, replacesQueue)
 	end
 	-- no free spot found here: hand the raw point to the gadget, which searches with everything it knows
