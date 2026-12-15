@@ -2336,15 +2336,9 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 	end
 end
 
-function gadget:UnitCommand(unitID, unitDefID, _, cmdID, cmdParams)
+function gadget:UnitCommand(unitID, unitDefID, _, cmdID)
 	if not zombieUnitDefs[unitDefID].canWorkCorpses then
 		return
-	end
-	if cmdID == CMD.INSERT then
-		-- Shift-queued orders arrive as CMD.INSERT. Param 1 is the queue index and param 2 is the
-		-- real command id, stored as a float. Floor it so the corpse-command check below still
-		-- matches reclaim, resurrect, fight, or patrol. A missing param becomes 0, which does not.
-		cmdID = floor(cmdParams and cmdParams[2] or 0)
 	end
 	if CORPSE_COMMANDS[cmdID] then
 		watchBuilder(unitID)
@@ -2695,10 +2689,7 @@ local ZOMBIE_CHAT_ACTIONS = {
 		description = "Set zombie mode (basic/wraith/hydra/akumu)",
 		run = function(words, playerID)
 			if #words == 0 then
-				spring.SendMessageToPlayer(
-					playerID,
-					"Usage: /luarules zombiemode basic|wraith|hydra|akumu"
-				)
+				spring.SendMessageToPlayer(playerID, "Usage: /luarules zombiemode basic|wraith|hydra|akumu")
 				return
 			end
 			local mode = string.lower(words[1])
@@ -2818,7 +2809,6 @@ function gadget:Initialize()
 	gadgetHandler:RegisterUnitCommand(CMD.RESURRECT)
 	gadgetHandler:RegisterUnitCommand(CMD.FIGHT)
 	gadgetHandler:RegisterUnitCommand(CMD.PATROL)
-	gadgetHandler:RegisterUnitCommand(CMD.INSERT)
 	local units = spring.GetAllUnits()
 	for unitIndex = 1, #units do
 		local unitID = units[unitIndex]
