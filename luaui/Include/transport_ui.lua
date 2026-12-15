@@ -1,6 +1,19 @@
 -- Helpers the tractor beam transport widgets share.
 local TransportUI = {}
 
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+
+---@param api table?
+---@param passengerID integer
+---@return boolean
+function TransportUI.isPassengerBusy(api, passengerID)
+	return spGetUnitTransporter(passengerID) ~= nil
+		or (api ~= nil and api.GetUnitTransporter(passengerID) ~= nil)
+		or (spGetUnitRulesParam(passengerID, "inLoadAnim") or 0) > 0
+		or spGetUnitRulesParam(passengerID, "inUnloadAnim") == 1
+end
+
 -- shift, flipped when the invert queue key option is on
 function TransportUI.shiftHeld()
 	local _, _, _, shift = Spring.GetModKeyState()
