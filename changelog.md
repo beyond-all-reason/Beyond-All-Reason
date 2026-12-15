@@ -19,6 +19,7 @@
   - Landing previews use terrain-eligible projected cargo and show what each queued unload will release.
   - Queued unload pads and cargo previews remain visible and reserved after deselecting their transports.
   - Empty transports only receive unload orders while Ctrl is held, including area and current-position unloads. Pads prioritize known cargo (amber), uncertain cargo (orange), then forced empty transports (red).
+  - Unload commands remain armed when an ignored empty selection or blocked building placement issues no order. Escape, right-click, changing selection, and selecting another command still cancel retries.
   - Building unload shapes use the normal per-building build spacing and spacing controls.
   - Building unload shapes search past blocked positions across the full drawn shape instead of stopping at a cargo-based candidate limit.
   - Queued unloads with uncertain cargo include buildings; a full unload on land clears projected cargo uncertainty.

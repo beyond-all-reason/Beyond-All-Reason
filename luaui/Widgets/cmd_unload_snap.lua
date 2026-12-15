@@ -51,6 +51,7 @@ local RECENT_SECONDS = 2 -- an order shows up in the queue only after a round tr
 local DISCOVERY_SECONDS = 3
 local ARRIVE_TURN_DIST = 64 -- closer than this the transport arrives without turning to face the pad
 local CROSS_SIZE = 20
+local KEY_ESCAPE = 0x1B
 local STANDING_MARGIN = 4 -- kept off a standing unit's radius
 local SPREAD_PACKING = 1.77 -- spiral points sit about radius * this / sqrt(count) apart
 local GOLDEN_ANGLE = math.pi * (3 - math.sqrt(5))
@@ -251,7 +252,9 @@ local press ---@type { notified: boolean?, formation: boolean?, otherOwner: bool
 local drop ---@type { [1]: integer, [2]: integer }? transportID, passengerID picked in the info panel
 local dropPlaced = false -- disarm after a single drop
 local disarmWhenEmpty = false
-local rearmDrop = false -- re-arm after a click on a blocked building spot
+local rearmCommand ---@type integer?
+local lastArmedCommand ---@type integer?
+local issuedSinceUpdate = false
 local lineReserve ---@type UnloadRect[]? pads already handed out along the line custom formations is giving
 local areaDrag ---@type { cx: number, cz: number, reach: number? }? where an area unload drag started, and how far a click there reaches
 local buildDrag ---@type { x: number, z: number }?
@@ -283,6 +286,19 @@ end
 
 local function unloadMode()
 	return TransportUI.commandMode(UNLOAD_MODE_COMMANDS)
+end
+
+local function requestRearm()
+	if issuedSinceUpdate or Spring.GetSpectatingState() then
+		return
+	end
+	local _, active = Spring.GetActiveCommand()
+	if active and active ~= 0 then
+		rearmCommand = UNLOAD_MODE_COMMANDS[active] and active or nil
+	else
+		-- The engine can clear the clicked command before delivering CommandNotify.
+		rearmCommand = lastArmedCommand
+	end
 end
 
 local function isBuildingUnit(unitID)
@@ -1684,6 +1700,7 @@ local function unloadAllParams(x, y, z, includeBuildings)
 end
 
 local function markQueuedUnload(shift)
+	issuedSinceUpdate, rearmCommand = true, nil
 	if shift and unloadMode() == "active" then
 		disarmWhenEmpty = true
 		kindsCache = {}
@@ -1692,13 +1709,16 @@ end
 
 ---@param p UnloadPlan
 ---@param insertAt integer? queue position the drops go in at, the orders behind them kept
+---@return boolean issued
 local function issuePlan(p, options, insertAt)
 	if p.place == false then
-		return
+		return false
 	end
+	local issued = false
 	-- a transport's later drops queue behind its first
 	local given = {} ---@type table<integer, true>
 	local function give(transportID, params, includeBuildings)
+		issued = true
 		local cmdID = params[4] and CMD_UNLOAD_NAMED or CMD_UNLOAD_ALL
 		if cmdID == CMD_UNLOAD_ALL then
 			params = unloadAllParams(params[1], params[2], params[3], includeBuildings)
@@ -1729,10 +1749,11 @@ local function issuePlan(p, options, insertAt)
 		local x, z = entry.x or p.cx, entry.z or p.cz
 		give(entry.unitID, { x, spGetGroundHeight(x, z), z, entry.passengerID }, entry.includeBuildings)
 	end
-	if next(given) then
+	if issued then
 		markQueuedUnload(p.shift)
+		finishDrop()
 	end
-	finishDrop()
+	return issued
 end
 
 -- the info panel's cargo icons: arm the unload command for one passenger of the selected transport
@@ -2026,6 +2047,8 @@ function widget:SelectionChanged()
 	plan = nil
 	spacingDefID = nil
 	drop = nil
+	rearmCommand, lastArmedCommand = nil, nil
+	issuedSinceUpdate = false
 	disarmWhenEmpty = false
 	buildDrag = nil
 	kindsCache = {}
@@ -2092,6 +2115,16 @@ function widget:Update()
 	end
 	releaseSwallowedClick(rmb)
 
+	local retry = rearmCommand
+	rearmCommand = nil
+	issuedSinceUpdate = false
+	local _, activeCommand = Spring.GetActiveCommand()
+	if retry and not Spring.GetSpectatingState() and (not activeCommand or activeCommand == 0) then
+		local index = Spring.GetCmdDescIndex(retry)
+		if index then
+			spSetActiveCommand(index)
+		end
+	end
 	local mode = not Spring.GetSpectatingState() and unloadMode() or nil
 	-- A side-button release can clear the engine's mouse owner while the left button is still held.
 	if spacingReleasedDuringDrag and (not buildDrag or mode ~= "active" or not lmb) then
@@ -2112,16 +2145,6 @@ function widget:Update()
 		if mode == "active" then
 			spSetActiveCommand(0)
 			mode = nil
-		end
-	end
-	-- a click on a blocked spot gives no order and leaves the single drop armed, like a build order would
-	if rearmDrop then
-		rearmDrop = false
-		if drop and mode ~= "active" then
-			local arm = isBuildingUnit(drop[2]) and armBuildingUnload or armUnload
-			if arm() then
-				mode = "active"
-			end
 		end
 	end
 	if drop and (mode ~= "active" or not isCarrying(drop[1], drop[2])) then
@@ -2151,6 +2174,8 @@ function widget:Update()
 			plan = nil
 		end
 	end
+	local _, active = Spring.GetActiveCommand()
+	lastArmedCommand = not Spring.GetSpectatingState() and UNLOAD_MODE_COMMANDS[active or 0] and active or nil
 	local buildingsAboard = select(2, cargoKinds(false)) + select(2, cargoKinds(true)) > 0
 	if buildingsAboard ~= lastBuildingsAboard then
 		lastBuildingsAboard = buildingsAboard
@@ -2223,6 +2248,13 @@ end
 ---@param mx integer
 ---@param my integer
 function widget:MousePress(mx, my, button)
+	if button == 3 then
+		rearmCommand, lastArmedCommand = nil, nil
+	elseif button == 1 then
+		local _, active = Spring.GetActiveCommand()
+		lastArmedCommand = UNLOAD_MODE_COMMANDS[active or 0] and active or nil
+		issuedSinceUpdate = false
+	end
 	if button == 4 or button == 5 then
 		local _, ctrl, meta, shift = Spring.GetModKeyState()
 		if shift and not ctrl and not meta and handleSpacingAction(nil, nil, { button == 4 and "inc" or "dec" }) then
@@ -2279,6 +2311,13 @@ function widget:MousePress(mx, my, button)
 	return false -- custom formations still gets the drag for line unloads
 end
 
+function widget:KeyPress(key)
+	if key == KEY_ESCAPE then
+		rearmCommand, lastArmedCommand = nil, nil
+	end
+	return false
+end
+
 function widget:MouseRelease(mx, my, button)
 	if buildDrag and (button == 4 or button == 5) then
 		spacingReleasedDuringDrag = true
@@ -2319,6 +2358,7 @@ function widget:UnitCommandNotify(unitID, cmdID, params, options)
 	local shift = options.shift
 	local cargo, uncertain = cargoOf(unitID, shift)
 	if cargo and #cargo == 0 and not uncertain and not options.ctrl then
+		requestRearm()
 		return true
 	end
 	local includeBuildings = uncertain or cargo == nil
@@ -2353,26 +2393,35 @@ end
 -- other transports in the selection still get the engine's plain order
 local function passToOtherTransports(cmdID, params, options)
 	if drop or cmdID == CMD_UNLOAD_BUILDING then
-		return
+		return false
 	end
+	local issued = false
 	local selected = spGetSelectedUnits()
 	for i = 1, #selected do
 		local unitID = selected[i]
 		local carried = spGetUnitIsTransporting(unitID)
 		if carried and #carried > 0 and not TransportAPI.IsTractorTransport(unitID) then
 			spGiveOrderToUnit(unitID, ENGINE_UNLOAD[cmdID], params, options.coded)
+			issued = true
 		end
 	end
+	if issued then
+		issuedSinceUpdate, rearmCommand = true, nil
+	end
+	return issued
 end
 
 function widget:CommandNotify(cmdID, params, options)
+	if not UNLOAD_MODE_COMMANDS[cmdID] then
+		rearmCommand, lastArmedCommand = nil, nil
+	end
 	if cmdID == CMD_UNLOAD_BUILDING then
 		if params[3] then
 			forceBuildings = true
 			local p = makePlan(params[1], params[3], options.shift)
 			forceBuildings = false
-			if p and p.place then
-				issuePlan(p, options.coded)
+			if not (p and issuePlan(p, options.coded)) then
+				requestRearm()
 			end
 		end
 		return true
@@ -2410,7 +2459,9 @@ function widget:CommandNotify(cmdID, params, options)
 	end
 	if not p or (#p.pads == 0 and #p.failed == 0) then
 		if p and not drop then
-			passToOtherTransports(cmdID, params, options)
+			if not passToOtherTransports(cmdID, params, options) then
+				requestRearm()
+			end
 			return true
 		end
 		return false
@@ -2419,7 +2470,7 @@ function widget:CommandNotify(cmdID, params, options)
 		press.notified = true
 	end
 	if p.place == false then
-		rearmDrop = drop ~= nil
+		requestRearm()
 		return true
 	end
 	issuePlan(p, options.coded)
