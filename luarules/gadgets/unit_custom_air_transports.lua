@@ -229,6 +229,18 @@ local function buildingUnloadDefID(passengerID)
 	return passengerDefID and isImmobileDef[passengerDefID] and passengerDefID or nil
 end
 
+local function mobilePassengers(passengers)
+	local result = {}
+	for i = 1, #passengers do
+		local passengerID = passengers[i]
+		local defID = spGetUnitDefID(passengerID)
+		if defID and not isImmobileDef[defID] then
+			result[#result + 1] = passengerID
+		end
+	end
+	return result
+end
+
 -- returns the search radius in which a transporter will attempt to unload if the initial goal is blocked
 -- Clamped to MAX_UNLOAD_SEARCH_RADIUS
 -- The radius cannot exceed the unit's LOS (minus the max structure footprint) to avoid looping between attempts outside of LOS
@@ -276,8 +288,7 @@ local function FindUnloadCommandPosition(unitID, unitTeam, padType, x, y, z, fac
 	return newX, newY, newZ
 end
 
--- Reapplies (changes) an existing unload command with new coordinates; keeps original coordinates intact as the last 3 cmdParams
--- such that the unit does not stray away from its intended unload location indefinetly
+-- Keep the original unload coordinates when replanning so transports do not drift from the requested drop.
 ---@param unitID UnitID
 ---@param tag integer
 ---@param x number?
@@ -316,6 +327,9 @@ local function ApplyUnloadChange(unitID, tag, x, y, z)
 	end
 	for i = 0, 2 do
 		insert[#insert + 1] = params[originalIndex + i] or params[1 + i]
+	end
+	if cmdID == CMD_UNLOAD_ALL and params[7] ~= nil then
+		insert[#insert + 1] = params[7]
 	end
 	replacingUnload[unitID] = true
 	spGiveOrderToUnit(unitID, CMD.INSERT, insert, CMD.OPT_ALT)
@@ -612,15 +626,20 @@ local function ReadUnloadUnitParams(cmdParams)
 	return x, y, z, cmdParams[4], cmdParams[5] or 0, cmdParams[6] or x, cmdParams[7] or y, cmdParams[8] or z
 end
 
--- the params of a custom unload-all command: x, y, z and the point first asked for
----@return number? x, number? y, number? z, number? originalX, number? originalY, number? originalZ
+-- Unload-all parameters: destination, original destination, and optional 0 for mobile-only or 1 for all cargo.
+---@return number? x, number? y, number? z, number? originalX, number? originalY, number? originalZ, boolean? includeBuildings
 local function ReadUnloadAllParams(cmdParams)
 	local count = #cmdParams
-	if not (cmdParams[1] and cmdParams[2] and cmdParams[3]) or (count ~= 3 and count ~= 6) then
+	local includeBuildings = cmdParams[7]
+	if
+		not (cmdParams[1] and cmdParams[2] and cmdParams[3])
+		or (count ~= 3 and count ~= 6 and count ~= 7)
+		or (includeBuildings ~= nil and includeBuildings ~= 0 and includeBuildings ~= 1)
+	then
 		return nil
 	end
 	local x, y, z = cmdParams[1], cmdParams[2], cmdParams[3]
-	return x, y, z, cmdParams[4] or x, cmdParams[5] or y, cmdParams[6] or z
+	return x, y, z, cmdParams[4] or x, cmdParams[5] or y, cmdParams[6] or z, includeBuildings ~= 0
 end
 
 -- the engine asks about a queued unload only every half second, and a coroutine ends when the front command is no
@@ -1732,6 +1751,7 @@ end
 ---@param originalX number the point first asked for, searched around again when the spot gets blocked
 ---@param originalY number
 ---@param originalZ number
+---@param includeBuildings boolean
 local function ExecuteUnloadAll(
 	transporterID,
 	transporterDefID,
@@ -1742,11 +1762,13 @@ local function ExecuteUnloadAll(
 	z,
 	originalX,
 	originalY,
-	originalZ
+	originalZ,
+	includeBuildings
 )
 	local passengers = spGetUnitIsTransporting(transporterID)
+	local eligible = includeBuildings and passengers or mobilePassengers(passengers)
 	local canUnload = spGetUnitRulesParam(transporterID, "canUnload") ~= 0
-	if #passengers == 0 then
+	if #eligible == 0 then
 		if canUnload then
 			spUnitFinishCommand(transporterID)
 			return
@@ -1759,6 +1781,14 @@ local function ExecuteUnloadAll(
 	if not padType then
 		spUnitFinishCommand(transporterID)
 		return
+	end
+	if
+		not includeBuildings
+		and TransportAPI.HasAmphibCargo(passengers)
+		and not TransportAPI.HasAmphibCargo(eligible)
+	then
+		local padName = UnitDefs[padType].name:gsub("_amphib$", "")
+		padType = UnitDefNames[padName].id
 	end
 	local tx, ty, tz = spGetUnitPosition(transporterID)
 	---@cast tx -?
@@ -1793,6 +1823,9 @@ local function ExecuteUnloadAll(
 		BuggerOff(dropX, dropY, dropZ, padType, transporterID)
 	end
 	local targets = GetUnloadTargets(transporterID, nil, dropX, dropY, dropZ, true)
+	if not includeBuildings then
+		targets = mobilePassengers(targets)
+	end
 	local dropped = droppedBy[transporterID] or {}
 	droppedBy[transporterID] = dropped
 	for i = 1, #targets do
@@ -1828,7 +1861,7 @@ local function StepUnloadAll(transporterID, transporterDefID, transporterTeamID)
 	if not (cmd and cmd.id == CMD_UNLOAD_ALL) then
 		return
 	end
-	local x, y, z, originalX, originalY, originalZ = ReadUnloadAllParams(cmd.params)
+	local x, y, z, originalX, originalY, originalZ, includeBuildings = ReadUnloadAllParams(cmd.params)
 	local tag = cmd.tag
 	---@cast tag -?
 	if x then
@@ -1837,6 +1870,7 @@ local function StepUnloadAll(transporterID, transporterDefID, transporterTeamID)
 		---@cast originalX -?
 		---@cast originalY -?
 		---@cast originalZ -?
+		---@cast includeBuildings -?
 		ExecuteUnloadAll(
 			transporterID,
 			transporterDefID,
@@ -1847,7 +1881,8 @@ local function StepUnloadAll(transporterID, transporterDefID, transporterTeamID)
 			z,
 			originalX,
 			originalY,
-			originalZ
+			originalZ,
+			includeBuildings
 		)
 	end
 end
@@ -2357,7 +2392,7 @@ function gadget:AllowCommand(
 	if
 		customTransportUnload[unitDefID] and (isCustomUnload or cmdID == CMD.UNLOAD_UNIT or cmdID == CMD.UNLOAD_UNITS)
 	then
-		-- our own reissues and replacements, and a drop that already carries its original point (6 or 8 params)
+		-- our own reissues and replacements, and a drop that already carries its original point
 		if isCustomUnload and (snappingUnload[unitID] or replacingUnload[unitID] or #cmdParams >= 6) then
 			return true
 		end
