@@ -21,7 +21,6 @@ local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 local spGetClosestEnemyUnit = Spring.GetClosestEnemyUnit
 local spAreTeamsAllied = Spring.AreTeamsAllied
 local spGetUnitTeam = Spring.GetUnitTeam
-local spGiveOrderArrayToUnit = Spring.GiveOrderArrayToUnit
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetTimer = Spring.GetTimer
@@ -37,7 +36,6 @@ local spGetGroundHeight = Spring.GetGroundHeight
 local spValidUnitID = Spring.ValidUnitID
 local ENEMY_UNITS = Spring.ENEMY_UNITS
 
-local table_insert = table.insert
 local math_sin = math.sin
 local math_cos = math.cos
 local math_pi = math.pi
@@ -60,13 +58,14 @@ local COST_BLEND_RATIO = 0.2 -- smaller number = more smoothing
 local POLLING_RATE = 5
 local CMD_STOP = CMD.STOP
 local CMD_UNIT_CANCEL_TARGET = GameCMD.UNIT_CANCEL_TARGET
-local CMD_SET_TARGET = GameCMD.UNIT_SET_TARGET
+local CMD_SET_TARGET_BY_TYPE = GameCMD.UNIT_SET_TARGET_BY_TYPE
 -- Set target on units that aren't in range yet but may come in range soon
 local UNIT_RANGE_MULTIPLIER = 1.5
 -- Radius in elmos to search for nearby enemy units when click misses
 local SNAP_RADIUS = 100
--- Number of targets that can be assigned. Used to set up the table pools.
 local TARGET_BY_TYPE_COUNT_MAX = 128
+-- A full turnover can remove and add one entire list in a single update.
+local TARGET_CHANGES_PER_POLL = 2 * TARGET_BY_TYPE_COUNT_MAX
 
 local isSetTargetCommand = {
 	[GameCMD.UNIT_SET_TARGET] = true,
@@ -198,74 +197,74 @@ local function FindNearestEnemyUnit(x, y, z, radius, myTeam)
 	return closestUnit
 end
 
-local commandsToGivePool = table.new(TARGET_BY_TYPE_COUNT_MAX, 0)
-local nextCmdOpts = { "shift" }
-for i = 1, TARGET_BY_TYPE_COUNT_MAX do
-	commandsToGivePool[i] = { CMD_SET_TARGET, -1, nextCmdOpts }
-end
-local commandsToGiveCache = table.new(TARGET_BY_TYPE_COUNT_MAX + 1, 0) ---@type CreateCommand[]
-local commandsToGiveCount = 0
 local sentTargets = {}
+local shiftOptions = { "shift" }
 
-local function targetUnitsInRangeWithDef(unitID, targetUnitDefIDTable)
-	local candidateUnits = GetUnitsInAttackRangeWithDef(unitID, targetUnitDefIDTable)
+local function targetUnitsInRangeWithDef(unitID, targetUnitDefIDTable, remainingChanges)
+	local previous = sentTargets[unitID]
+	local synced = spGetUnitRulesParam(unitID, "hasUnitTypeTargets") == 1
+	if previous and synced then
+		previous.confirmed = true
+	elseif previous and previous.confirmed then
+		-- The gadget discarded the list, so the next order must replace it.
+		previous = nil
+	end
 
-	-- Always keep the originally-targeted unit on the list, even when it is out of
-	-- range. This is less confusing for the player.
-	if trackedUnitsToTargetID[unitID] then
-		if spGetUnitDefID(trackedUnitsToTargetID[unitID]) then
-			table_insert(candidateUnits, 1, trackedUnitsToTargetID[unitID])
-		else
-			trackedUnitsToTargetID[unitID] = nil
+	local original = trackedUnitsToTargetID[unitID]
+	if original and not spGetUnitDefID(original) then
+		trackedUnitsToTargetID[unitID] = nil
+		original = nil
+	end
+
+	local candidates = GetUnitsInAttackRangeWithDef(unitID, targetUnitDefIDTable)
+	local available = {}
+	for index = 1, #candidates do
+		available[candidates[index]] = true
+	end
+
+	local targets = {}
+	local params = { 0 }
+	if previous then
+		-- Actual range can exceed the widget's search radius.
+		local active = spGetUnitRulesParam(unitID, "unitTargetID")
+		for index = 1, #previous do
+			local id = previous[index]
+			if available[id] or id == original or id == active then
+				targets[#targets + 1] = id
+				available[id] = nil
+			else
+				params[#params + 1] = id
+			end
+		end
+		params[1] = #params - 1
+	elseif original then
+		targets[1] = original
+		params[2] = original
+		available[original] = nil
+	end
+
+	for index = 1, #candidates do
+		if #targets == TARGET_BY_TYPE_COUNT_MAX then
+			break
+		end
+		local id = candidates[index]
+		if available[id] then
+			targets[#targets + 1] = id
+			params[#params + 1] = id
+			available[id] = nil
 		end
 	end
 
-	if candidateUnits[1] then
-		local unitTargetID = spGetUnitRulesParam(unitID, "unitTargetID")
-		local commandTarget = { CMD_SET_TARGET, unitTargetID }
-		local commandsToGive = commandsToGiveCache
-		for index = 1, commandsToGiveCount do
-			commandsToGive[index] = nil
-		end
-		commandsToGive[1] = { CMD_SET_TARGET, candidateUnits[1] } ---@as CreateCommand
-		local candidateCount = #candidateUnits
-		for index = 2, candidateCount do
-			if candidateUnits[index] == unitTargetID then
-				-- Keep the active target at the front of the target list to avoid target flap.
-				commandsToGive[1][3] = nextCmdOpts -- First command gains shift modifier.
-				table_insert(commandsToGive, 1, commandTarget)
-			elseif index <= TARGET_BY_TYPE_COUNT_MAX then
-				local commandTable = commandsToGivePool[index]
-				commandTable[2] = candidateUnits[index]
-				commandsToGive[index] = commandTable
-			end
-		end
-		-- TODO: change the engine not to luaH_next through arrays; use an array iterator for arrays.
-		commandsToGiveCount = #commandsToGive
-
-		local sent = sentTargets[unitID]
-		if sent == nil then
-			sent = {}
-			sentTargets[unitID] = sent
-		end
-		local changed = sent[commandsToGiveCount + 1] ~= nil
-		for index = 1, commandsToGiveCount do
-			local targetID = (commandsToGive[index] --[[@as CreateCommand]])[2]
-			if sent[index] ~= targetID then
-				sent[index] = targetID
-				changed = true
-			end
-		end
-		if changed then
-			for index = commandsToGiveCount + 1, #sent do
-				sent[index] = nil
-			end
-			spGiveOrderArrayToUnit(unitID, commandsToGive)
-		end
-	elseif sentTargets[unitID] ~= nil then
-		sentTargets[unitID] = nil
-		spGiveOrderToUnit(unitID, CMD_UNIT_CANCEL_TARGET)
+	local changes = #params - 1
+	if changes > remainingChanges then
+		return nil
 	end
+	if changes == 0 or not spGiveOrderToUnit(unitID, CMD_SET_TARGET_BY_TYPE, params, previous and shiftOptions) then
+		return 0
+	end
+	targets.confirmed = synced
+	sentTargets[unitID] = targets[1] and targets or nil
+	return changes
 end
 
 function widget:DrawWorld()
@@ -349,10 +348,15 @@ function widget:GameFrame(frame)
 
 	local tLoop = spGetTimer()
 	local processed = 0
+	local remainingChanges = TARGET_CHANGES_PER_POLL
 	local unitID, targetUnitDefIDTable = next(trackedUnitsToTargetedDefs, resumeKey)
-	while unitID ~= nil and processed < math_floor(unitsToUpdate) do
-		targetUnitsInRangeWithDef(unitID, targetUnitDefIDTable)
+	while unitID ~= nil and remainingChanges > 0 and processed < math_floor(unitsToUpdate) do
+		local changeCount = targetUnitsInRangeWithDef(unitID, targetUnitDefIDTable, remainingChanges)
 		processed = processed + 1
+		if not changeCount then
+			break
+		end
+		remainingChanges = remainingChanges - changeCount
 		resumeKey = unitID
 		unitID, targetUnitDefIDTable = next(trackedUnitsToTargetedDefs, unitID)
 	end
@@ -432,6 +436,7 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 		return
 	end
 
+	local initialTarget = { 0, targetID }
 	for _, unitID in ipairs(selectedUnits) do
 		local newTargetedDefs = {}
 		if cmdOpts.shift and trackedUnitsToTargetedDefs[unitID] then
@@ -443,9 +448,8 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 
 		trackedUnitsToTargetID[unitID] = targetID
 
-		spGiveOrderToUnit(unitID, CMD_UNIT_CANCEL_TARGET)
-		if #selectedUnits < MAX_UNITS_PER_UPDATE then
-			targetUnitsInRangeWithDef(unitID, newTargetedDefs)
+		if spGiveOrderToUnit(unitID, CMD_SET_TARGET_BY_TYPE, initialTarget) then
+			sentTargets[unitID] = { targetID }
 		end
 	end
 
