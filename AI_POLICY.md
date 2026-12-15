@@ -37,7 +37,8 @@ AI may assist with explanations, summaries, or drafting, but must not replace un
 
 **AI-generated media is not permitted.**  
 This includes, but is not limited to: art, textures, 3D models, skyboxes, concept art, images, videos, voices and audio, placeholders included.  
-Generative AI tools may not be used to create or redraw media (for example text-to-image, image-to-image, generative fill or expand, text-to-texture, AI voice generation), even if a human edits the result afterwards.
+Generative AI tools may not be used to create or redraw media (for example text-to-image, image-to-image, generative fill or expand, text-to-texture, AI voice generation), even if a human edits the result afterwards.  
+Third-party assets must be human-made as well.
 
 **Text that ships with the game must be written by humans.**  
 This covers dialogue, lore, codex entries, unit descriptions, store page and marketing text, and localization.  
@@ -46,12 +47,6 @@ AI may be used for text in issues, discussions and documentation, subject to the
 **Procedural tools are allowed.**  
 Tools that build content from rules and parameters set by a human are fine. For example: procedural terrain generation, noise and pattern generators, and node-based material and texture tools.  
 These tools must not use generative AI models.
-
-**Purchased assets may not be contributed.**  
-Do not add assets bought from asset stores or marketplaces, even if you own a licence. Most store licences forbid distributing their assets openly.  
-Purchased assets are bought directly by BAR Team B.V. and kept in a separate repository.  
-If you want to recommend adding an asset pack, contact the directors of BAR Team B.V. to coordinate.  
-Any other third-party asset must be human-made, with its source and licence recorded in the `LICENSE_MANIFEST.md` of its directory.
 
 ## Enforcement
 
