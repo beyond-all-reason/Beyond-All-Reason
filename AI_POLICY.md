@@ -36,8 +36,23 @@ AI may assist with explanations, summaries, or drafting, but must not replace un
 ## Prohibited content
 
 **AI-generated media is not permitted.**  
-This includes, but is not limited to: art, images, videos, and audio.  
-Only text and code are eligible for AI assistance, subject to the rules above.
+This includes, but is not limited to: art, textures, 3D models, skyboxes, concept art, images, videos, voices and audio, placeholders included.  
+Generative AI tools may not be used to create or redraw media (for example text-to-image, image-to-image, generative fill or expand, text-to-texture, AI voice generation), even if a human edits the result afterwards.
+
+**Text that ships with the game must be written by humans.**  
+This covers dialogue, lore, codex entries, unit descriptions, store page and marketing text, and localization.  
+AI may be used for text in issues, discussions and documentation, subject to the rules above.
+
+**Standard tooling is allowed.**  
+Established game development tools that nobody would think of as AI art are fine, even when they use machine learning. For example: procedural terrain generation, ML-based texture upscaling, render denoising, animation smoothing and AI-powered audio plugins.  
+These tools may process media made by a human, but must not invent new content.  
+Rule of thumb: if using a tool would require an AI disclosure on the game's Steam page, it is not allowed.
+
+**Purchased assets may not be contributed.**  
+Do not add assets bought from asset stores or marketplaces, even if you own a licence. Most store licences forbid distributing their assets openly.  
+Purchased assets are bought directly by BAR Team B.V. and kept in a separate repository.  
+If you want to recommend adding an asset pack, contact the directors of BAR Team B.V. to coordinate.  
+Any other third-party asset must be human-made, with its source and licence recorded in the `LICENSE_MANIFEST.md` of its directory.
 
 ## Enforcement
 
@@ -49,6 +64,8 @@ Maintainers may enforce this policy at their discretion.
 Beyond All Reason is maintained by humans.
 
 Every issue, discussion, and pull request is read and reviewed by maintainers who volunteer their time and expertise. Submitting low-effort, unverified, or poorly understood work shifts the burden of validation onto maintainers and is considered disrespectful of that effort.
+
+The ban on AI-generated media exists to respect the artists who make BAR, to keep the trust of our players, and to keep every asset in the game fully human-authored.
 
 The primary behavior this policy seeks to prevent is **Vibe Coding**, defined as the uncritical generation and submission of AI-produced code without sufficient understanding, verification, or accountability by the contributor. This policy exists to prevent wasted maintainer time and to ensure high standards of code quality and maintainability.
 

@@ -107,4 +107,4 @@ Expect your code to be modified. We encourage you to use release versioning and 
 
 ## AI Policy
 
-Refer to the [AI Usage Policy](AI_POLICY.md) if you used an AI to generate production code.
+Read the [AI Usage Policy](AI_POLICY.md) before using AI for code, text or any game content. AI-generated media is not accepted, and purchased assets may not be contributed.
