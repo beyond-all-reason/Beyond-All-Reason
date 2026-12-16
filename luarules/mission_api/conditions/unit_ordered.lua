@@ -23,11 +23,11 @@ local CMD_BUILD  = CMD.BUILD
 
 -- Commands here use the engine commandID, including build orders, which we must convert,
 -- or are matched against one of the Command qualifiers: "AnyCommand" or "AnyUnitDef".
-local function matchesCommand(command, cmdID, cmdParams)
+local function matchesCommand(command, cmdID, fromInsert)
 	return (command == CMD_ANY and cmdID)
 		or (command == CMD_BUILD and cmdID < 0)
 		or (cmdID == command)
-		or (cmdID == CMD_INSERT and cmdParams and matchesCommand(command, cmdParams[2]))
+		or (command == CMD_INSERT and fromInsert ~= nil)
 end
 
 -- A factory runs only its non-queueing commands. Build and rally orders it
@@ -54,14 +54,11 @@ return {
 		--
 		-- Missing normal orders is okay; these are "unlikely to be executed by the recipient unit".
 		-- For orders that go to the factory queue specifically, though, we need a separate trigger.
-		UnitCommand = function(condition, context, unitID, unitDefID, unitTeam, cmdID, cmdParams)
-			if not matchesCommand(condition.parameters.command, cmdID, cmdParams) then
+		UnitCommand = function(condition, context, unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, fromInsert)
+			if not matchesCommand(condition.parameters.command, cmdID, fromInsert) then
 				return
 			end
 			if UnitDefs[unitDefID].isFactory then
-				if cmdID == CMD_INSERT and cmdParams then
-					cmdID = cmdParams[2]
-				end
 				if not factoryLikelyExecutes(unitID, cmdID) then
 					return
 				end

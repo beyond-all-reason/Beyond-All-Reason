@@ -47945,6 +47945,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "icons/armmygalomorph.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
     "contributor": "icexuick",
     "date": "2026-05-27T20:09:56Z",
     "file": "icons/armpwt4.png",
@@ -49906,6 +49913,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/inverted/armmygalomorph.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "icexuick",
@@ -66101,6 +66115,20 @@
     "license": "CC-BY-SA-4.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "objects3d/Units/armmygalomorph.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
+    "file": "objects3d/Units/armmygalomorph_dead.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "Beherith",
@@ -85166,6 +85194,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "unitpics/armmygalomorph.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
     "contributor": "Beherith",
     "date": "2026-09-01T19:52:22Z",
     "file": "unitpics/armnanotc.dds",
@@ -92254,6 +92289,13 @@
     "license": "CC-BY-SA-4.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "unitpics/scavengers/armmygalomorph.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "Beherith",

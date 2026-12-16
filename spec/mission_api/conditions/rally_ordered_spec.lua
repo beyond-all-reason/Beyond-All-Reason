@@ -43,7 +43,18 @@ describe("mission_api.conditions.rally_ordered", function()
 	local function order(condition, context, cmdID, cmdParams, opts)
 		opts = opts or {}
 		GG["MissionAPI"].issuingOrders = opts.issuingOrders
-		onUnitCommand(condition, context, opts.unitID or 100, opts.unitDefID or 1, opts.unitTeam or 0, cmdID, cmdParams)
+		onUnitCommand(
+			condition,
+			context,
+			opts.unitID or 100,
+			opts.unitDefID or 1,
+			opts.unitTeam or 0,
+			cmdID,
+			cmdParams,
+			{},
+			0,
+			opts.fromInsert
+		)
 		GG["MissionAPI"].issuingOrders = nil
 	end
 
@@ -122,8 +133,9 @@ describe("mission_api.conditions.rally_ordered", function()
 		order(
 			newCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
-			CMD.INSERT,
-			{ 0, CMD.MOVE, 0, 0, 0, 0 }
+			CMD.MOVE,
+			{ 0, 0, 0 },
+			{ fromInsert = { alt = true } }
 		)
 		assert.are.equal(1, fired())
 	end)

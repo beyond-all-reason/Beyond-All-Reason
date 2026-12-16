@@ -32,7 +32,18 @@ describe("mission_api.conditions.unit_ordered", function()
 	local function order(c, context, cmdID, cmdParams, opts)
 		opts = opts or {}
 		GG["MissionAPI"].issuingOrders = opts.issuingOrders
-		onUnitCommand(c, context, opts.unitID or 100, opts.unitDefID or 1, opts.unitTeam or 0, cmdID, cmdParams)
+		onUnitCommand(
+			c,
+			context,
+			opts.unitID or 100,
+			opts.unitDefID or 1,
+			opts.unitTeam or 0,
+			cmdID,
+			cmdParams,
+			{},
+			0,
+			opts.fromInsert
+		)
 		GG["MissionAPI"].issuingOrders = nil
 	end
 
@@ -112,13 +123,14 @@ describe("mission_api.conditions.unit_ordered", function()
 	end)
 
 	it("fires on a command inserted into the queue", function()
-		-- Packed insert params: { insertIndex, innerCmdID, innerCodedOptions, ...innerParams }
+		-- The gadget handler unpacks inserts: the inner command arrives with the insert's options as fromInsert.
 		local context, fired = newContext()
 		order(
 			buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
-			CMD.INSERT,
-			{ 0, CMD.MOVE, 0, 0, 0, 0 }
+			CMD.MOVE,
+			{ 0, 0, 0 },
+			{ fromInsert = { alt = true } }
 		)
 		assert.are.equal(1, fired())
 	end)
@@ -128,8 +140,9 @@ describe("mission_api.conditions.unit_ordered", function()
 		order(
 			buildCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
-			CMD.INSERT,
-			{ 0, CMD.RECLAIM, 0, 1, 2, 3, 4 }
+			CMD.RECLAIM,
+			{ 1, 2, 3, 4 },
+			{ fromInsert = { alt = true } }
 		)
 		assert.are.equal(0, fired())
 	end)
@@ -184,8 +197,9 @@ describe("mission_api.conditions.unit_ordered", function()
 		order(
 			buildCondition({ command = CMD.BUILD, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
-			CMD.INSERT,
-			{ 0, -2, 0, 100, 0, 200 }
+			-2,
+			{ 100, 0, 200 },
+			{ fromInsert = { alt = true } }
 		)
 		assert.are.equal(1, fired())
 	end)

@@ -14,9 +14,9 @@ DeathAnim() {// For N:\animations\raptor_allterrain_death_V1.blend Created by ht
 	//turn aimx1 to x-axis <0> speed <120>;
 		if (TRUE) { //Frame:5
 			death_speed = (DEATHSPEED * 5) /10;
-			move body to x-axis (((([-0.817180] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([24.515392] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) / death_speed; //delta=-0.82
-			move body to z-axis (((([-3.299798] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([98.993940] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) / death_speed; //delta=-3.30
-			move body to y-axis (((([-2.633106] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([78.993180] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) / death_speed; //delta=-2.63
+			move body to x-axis (((([-0.817180]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) speed (((([24.515392]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) / death_speed; //delta=-0.82
+			move body to z-axis (((([-3.299798]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) speed (((([98.993940]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) / death_speed; //delta=-3.30
+			move body to y-axis (((([-2.633106]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) speed (((([78.993180]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) / death_speed; //delta=-2.63
 			turn body to x-axis ((<-8.535503> *DEATHAMPLIDUTE)/100) speed ((<256.065090> *DEATHAMPLIDUTE)/100) / death_speed; //delta=8.54
 			turn body to z-axis ((<-0.631129> *DEATHAMPLIDUTE)/100) speed ((<18.933877> *DEATHAMPLIDUTE)/100) / death_speed; //delta=0.63
 			turn body to y-axis ((<1.158035> *DEATHAMPLIDUTE)/100) speed ((<34.741056> *DEATHAMPLIDUTE)/100) / death_speed; //delta=1.16
@@ -190,9 +190,9 @@ DeathAnim() {// For N:\animations\raptor_allterrain_death_V1.blend Created by ht
 		}
 		if (TRUE) { //Frame:30
 			death_speed = (DEATHSPEED * 18) /10;
-			move body to x-axis (((([-8.589146] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([233.158978] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) / death_speed; //delta=-7.77
-			move body to z-axis (((([-2.222166] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([32.328951] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) / death_speed; //delta=1.08
-			move body to y-axis (((([-16.997599] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([430.934780] *MOVESCALE)/100) *DEATHAMPLIDUTE)/100) / death_speed; //delta=-14.36
+			move body to x-axis (((([-8.589146]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) speed (((([233.158978]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) / death_speed; //delta=-7.77
+			move body to z-axis (((([-2.222166]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) speed (((([32.328951]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) / death_speed; //delta=1.08
+			move body to y-axis (((([-16.997599]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) speed (((([430.934780]/100) *MOVESCALE)/100) *DEATHAMPLIDUTE) / death_speed; //delta=-14.36
 			turn body to x-axis ((<1.119639> *DEATHAMPLIDUTE)/100) speed ((<234.244556> *DEATHAMPLIDUTE)/100) / death_speed; //delta=-7.81
 			turn body to z-axis ((<59.670629> *DEATHAMPLIDUTE)/100) speed ((<1462.988254> *DEATHAMPLIDUTE)/100) / death_speed; //delta=-48.77
 			turn body to y-axis ((<5.931963> *DEATHAMPLIDUTE)/100) speed ((<81.930798> *DEATHAMPLIDUTE)/100) / death_speed; //delta=2.73

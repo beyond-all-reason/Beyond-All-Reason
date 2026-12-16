@@ -4,7 +4,7 @@
 
 This file lists the recorded license, contributor, and source PR for every art asset under `unitpics/` that has passed through the BAR CLA bot. Assets not yet processed through the CLA flow are not listed here — they fall under the project policy in [legal/POLICY_PROJECT_LICENSE.md](../legal/POLICY_PROJECT_LICENSE.md).
 
-Total assets recorded: **1502**
+Total assets recorded: **1504**
 
 | File | License | Contributor | PR | Date |
 |---|---|---|---|---|
@@ -157,6 +157,7 @@ Total assets recorded: **1502**
 | `armmoho.dds` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
 | `armmship.dds` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `armmstor.dds` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
+| `armmygalomorph.dds` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9392 | 2026-12-16 |
 | `armnanotc.dds` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-09-01 |
 | `armnanotc2plat.dds` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-09-01 |
 | `armnanotcplat.dds` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-09-01 |
@@ -974,6 +975,7 @@ Total assets recorded: **1502**
 | `scavengers/armmoho.dds` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
 | `scavengers/armmship.dds` | _awaiting license_ | FireStorm | manual-audit | 2026-09-01 |
 | `scavengers/armmstor.dds` | `CC-BY-SA-4.0` | Cremuss | manual-audit | 2026-11-07 |
+| `scavengers/armmygalomorph.dds` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9392 | 2026-12-16 |
 | `scavengers/armnanotc.dds` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-09-01 |
 | `scavengers/armnanotcplat.dds` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-09-01 |
 | `scavengers/armpb.dds` | `LicenseRef-BAR-CLA-1.0` | Beherith | manual-audit | 2026-09-01 |

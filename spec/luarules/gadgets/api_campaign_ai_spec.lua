@@ -43,6 +43,9 @@ local function loadHalf(synced, world)
 			GetAIInfo = function(teamID)
 				return 0, "Enemy", world.aiHostPlayerIDs[teamID], world.aiShortNames[teamID]
 			end,
+			GetTeamList = function()
+				return world.teamIDs
+			end,
 			Log = function(_, _, message)
 				world.logged[#world.logged + 1] = message
 			end,
@@ -78,6 +81,7 @@ describe("api_campaign_ai", function()
 			luaRulesMessages = {},
 			aiHostPlayerIDs = { [TEAM_ID] = AI_HOST_PLAYER_ID },
 			aiShortNames = { [TEAM_ID] = "CampaignAI" },
+			teamIDs = { 0, TEAM_ID },
 			logged = {},
 		}
 	end)
@@ -147,6 +151,17 @@ describe("api_campaign_ai", function()
 			world.aiShortNames[TEAM_ID] = "UNKNOWN"
 			campaignAI.SetAiState(1, TEAM_ID)
 			assert.same({ {}, {} }, { world.sent, world.logged })
+		end)
+
+		it("has every campaign AI update its ceasefires, without a warning for other AIs", function()
+			world.teamIDs = { 0, TEAM_ID, 4, 5 }
+			world.aiShortNames[4] = "BARb"
+			world.aiShortNames[5] = "CampaignAI"
+			campaignAI.UpdateCeasefires()
+			assert.same({
+				{ { teamID = TEAM_ID, message = "1|7:" }, { teamID = 5, message = "1|7:" } },
+				{},
+			}, { world.sent, world.logged })
 		end)
 
 		it("enables unit defs for the team's AI", function()
@@ -336,11 +351,14 @@ describe("api_campaign_ai", function()
 			assert.same({ { teamID = TEAM_ID, message = "1|102:5" } }, world.sent)
 		end)
 
-		it("uses one sync action for messages and one for signals", function()
-			local names = table.keys(world.syncActions)
-			table.sort(names)
-			assert.same({ "CampaignAI", "CampaignAISignal" }, names)
-		end)
+		it(
+			"uses one sync action for messages to a team, one for broadcasts to every campaign AI, and one for signals",
+			function()
+				local names = table.keys(world.syncActions)
+				table.sort(names)
+				assert.same({ "CampaignAI", "CampaignAIBroadcast", "CampaignAISignal" }, names)
+			end
+		)
 	end)
 
 	describe("a signal from the AI", function()

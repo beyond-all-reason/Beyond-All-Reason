@@ -12,6 +12,7 @@ end
 
 local SYNC_ACTION = "CampaignAI"
 local SYNC_ACTION_SIGNAL = SYNC_ACTION .. "Signal"
+local SYNC_ACTION_BROADCAST = SYNC_ACTION .. "Broadcast"
 local MESSAGE_SIGNAL = SYNC_ACTION_SIGNAL .. ":"
 
 if gadgetHandler:IsSyncedCode() then
@@ -39,6 +40,10 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function setAiState(state, teamID)
 		SendToUnsynced(SYNC_ACTION, teamID, newMessage():cmdValue(topics.SET_AI_STATE, state):toString())
+	end
+
+	local function updateCeasefires()
+		SendToUnsynced(SYNC_ACTION_BROADCAST, newMessage():cmdArray(topics.UPDATE_CEASEFIRES, {}):toString())
 	end
 
 	local function setProductionEnabled(unitIDs, isEnabled, teamID)
@@ -235,6 +240,7 @@ if gadgetHandler:IsSyncedCode() then
 		SetUnitsCtrlEnabled = setUnitsCtrlEnabled,
 		SetAiActive = setAiActive,
 		SetAiState = setAiState,
+		UpdateCeasefires = updateCeasefires,
 		SetProductionEnabled = setProductionEnabled,
 		SetMexCap = setMexCap,
 		SetMilitaryQuota = setMilitaryQuota,
@@ -307,6 +313,15 @@ else
 		end
 	end
 
+	local function broadcastToAIs(_, message)
+		for _, teamID in ipairs(Spring.GetTeamList()) do
+			local _, _, _, shortName = Spring.GetAIInfo(teamID)
+			if shortName == AI_SHORT_NAME then
+				sendToAI(nil, teamID, message)
+			end
+		end
+	end
+
 	function gadget:GameStart()
 		aisExist = true
 
@@ -329,10 +344,12 @@ else
 		aisExist = Spring.GetGameFrame() > 0
 		gadgetHandler:AddSyncAction(SYNC_ACTION, sendToAI)
 		gadgetHandler:AddSyncAction(SYNC_ACTION_SIGNAL, relaySignal)
+		gadgetHandler:AddSyncAction(SYNC_ACTION_BROADCAST, broadcastToAIs)
 	end
 
 	function gadget:Shutdown()
 		gadgetHandler:RemoveSyncAction(SYNC_ACTION)
 		gadgetHandler:RemoveSyncAction(SYNC_ACTION_SIGNAL)
+		gadgetHandler:RemoveSyncAction(SYNC_ACTION_BROADCAST)
 	end
 end

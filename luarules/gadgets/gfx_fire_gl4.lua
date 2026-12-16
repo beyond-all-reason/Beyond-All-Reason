@@ -350,7 +350,7 @@ void main() {
 
 	// Animation atlas frame selection
 	if (type < 0.5) {
-		// fire atlas (16 cols x 6 rows)
+		// fire atlas (8 cols x 12 rows; 6 variants of 16 frames spanning 2 rows each)
 		animFrame = floor(t * 15.0 + 0.5);
 		rowVariant = floor(seed * 6.0);
 	} else {
@@ -400,10 +400,13 @@ void main() {
 		color = mix(particleColor.rgb, vec3(1.0, 0.95, 0.7), core * 0.5);
 		a = shape * particleColor.a;
 	} else if (ptype < 0.5) {
-		// fire
+		// fire (8 cols x 12 rows; each 16-frame variant spans 2 consecutive rows)
+		float fireFrame = clamp(floor(animFrame + 0.5), 0.0, 15.0);
+		float fireCol = mod(fireFrame, 8.0);
+		float fireRow = clamp(floor(rowVariant + 0.5), 0.0, 5.0) * 2.0 + floor(fireFrame * 0.125);
 		vec2 uv = vec2(
-			(animFrame + texCoords.x) * 0.0625,
-			(clamp(rowVariant, 0.0, 5.0) + texCoords.y) * 0.16667
+			(fireCol + texCoords.x) * 0.125,
+			(fireRow + texCoords.y) * (1.0 / 12.0)
 		);
 		vec4 texSample = texture(fireTex, uv);
 		color = particleColor.rgb * texSample.rgb;

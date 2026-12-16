@@ -8,6 +8,8 @@ ENV BAR_CONFIG_ENV=./config.env
 ENV BAR_STARTSCRIPT=startscript.txt
 
 ARG CUSTOM_ENGINE_URL=""
+# Map names separated by "|".
+ARG MAPS="Supreme Isthmus v2.1"
 
 # spring-headless links libsdl2, maybe remove once the engine patches up.
 # Without recommends, curl and pr-downloader need ca-certificates listed to verify HTTPS.
@@ -28,7 +30,7 @@ RUN export $(cat $BAR_CONFIG_ENV | xargs) && \
     ./download-engine.sh
 
 COPY --chmod=755 ./download-maps.sh .
-RUN export $(cat $BAR_CONFIG_ENV | xargs) && ./download-maps.sh
+RUN export $(cat $BAR_CONFIG_ENV | xargs) && ./download-maps.sh "$MAPS"
 
 COPY ./startscript.txt .
 COPY ./springsettings.cfg .

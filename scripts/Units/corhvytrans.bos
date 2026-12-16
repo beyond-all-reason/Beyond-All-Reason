@@ -1,7 +1,7 @@
 
 #include "../recoil_common_includes.h"
 
-piece  base, link, base, jetfl, jetfr, jetbl, jetbr, thrustfl, thrustfr, thrustbl, thrustbr;
+piece  base, link, jetfl, jetfr, jetbl, jetbr, thrustfl, thrustfr, thrustbl, thrustbr;
 
 
 #define BASEPIECE base
