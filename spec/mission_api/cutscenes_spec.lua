@@ -62,6 +62,7 @@ describe("mission_api.cutscenes", function()
 				outro = { videoFile = "videos/outro.webm" },
 				landing = { script = { length = 2 } },
 				briefing = { script = { length = 2, showRadar = true } },
+				free = { script = { length = 2, lockInput = false } },
 			},
 		}
 	end)
@@ -119,6 +120,12 @@ describe("mission_api.cutscenes", function()
 		it("locks input and hides radar dots, without a pause", function()
 			cutscenes.StartCutscene("landing")
 			assert.are.same({ "playerInputLock 1", "Hide radar" }, calls)
+		end)
+
+		it("leaves input and radar dots alone with lockInput false", function()
+			cutscenes.StartCutscene("free")
+			cutscenes.Update(160)
+			assert.are.same({}, calls)
 		end)
 
 		it("leaves radar dots on with showRadar", function()
