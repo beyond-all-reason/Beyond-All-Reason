@@ -175,9 +175,20 @@ describe("MissionApiBuilder", function()
 
 			api.Modules.Loadout.SpawnUnitLoadout({ "a" })
 			api.Modules.Loadout.SpawnFeatureLoadout({ "b" })
+			local unitIDs = api.Modules.Loadout.SpawnUnitGroup({ bot = 2 }, { x = 1, z = 2 }, 3, "west", "wave")
 
 			assert.are.equal(1, #api.calls.spawnUnitLoadout)
 			assert.are.same({ "a" }, api.calls.spawnUnitLoadout[1].loadout)
+			assert.are.same({
+				{
+					unitDefCounts = { bot = 2 },
+					position = { x = 1, z = 2 },
+					teamID = 3,
+					orientation = "west",
+					unitName = "wave",
+				},
+			}, api.calls.spawnUnitGroup)
+			assert.are.same({ 1, 2 }, unitIDs)
 			assert.are.equal(1, #api.calls.spawnFeatureLoadout)
 			assert.are.same({ "b" }, api.calls.spawnFeatureLoadout[1].loadout)
 		end)
@@ -228,6 +239,7 @@ describe("MissionApiBuilder", function()
 			local api = MissionApiBuilder.new():Build()
 
 			api.Modules.Loadout.SpawnUnitLoadout({})
+			api.Modules.Loadout.SpawnUnitGroup({ bot = 1 }, { x = 0, z = 0 }, 0)
 			api.Modules.Loadout.SpawnFeatureLoadout({})
 			api.Modules.Sounds.PlaySound("a.wav")
 			api.Modules.Sounds.EnqueueSound("b.wav")
@@ -242,6 +254,7 @@ describe("MissionApiBuilder", function()
 			api.clearCalls()
 
 			assert.are.equal(0, #api.calls.spawnUnitLoadout)
+			assert.are.equal(0, #api.calls.spawnUnitGroup)
 			assert.are.equal(0, #api.calls.spawnFeatureLoadout)
 			assert.are.equal(0, #api.calls.playSound)
 			assert.are.equal(0, #api.calls.enqueueSound)

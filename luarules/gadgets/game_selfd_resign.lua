@@ -202,10 +202,9 @@ else -- UNSYNCED
 			return
 		end
 
-		if Script.LuaUI("SelfDResignAnalytics") then
-			Script.LuaUI.SelfDResignAnalytics("selfd_mass_allowed", {
+		if GG.Analytics then
+			GG.Analytics.SendEvent("selfd_mass_allowed", {
 				time = Spring.GetGameFrame(),
-				gameID = Game.gameID or Spring.GetGameRulesParam("GameID"),
 				unitCount = unitCount,
 				selfdUnitCount = selfdUnitCount,
 			})

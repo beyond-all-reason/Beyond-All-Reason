@@ -17,6 +17,19 @@ local function setSquadRetreatThreshold(squadName, threshold)
 	end
 end
 
+local function setSquadGatherPoint(squadName, position, gatherRange)
+	local squadID, teamID, isAssembled = GG["MissionAPI"].Modules.Squads.Get(squadName)
+	if not squadID then
+		return
+	end
+
+	local x, z
+	if position then
+		x, z = position.x, position.z
+	end
+	GG["CampaignAI"].SetSquadGatherPoint(squadID, x, z, gatherRange, isAssembled, teamID)
+end
+
 local function setSquadTarget(squadName, unitName)
 	local unitID = getUnitID(unitName)
 	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
@@ -39,6 +52,13 @@ local function setSquadEscort(squadName, unitName)
 	end
 
 	GG["CampaignAI"].SetSquadEscort(squadID, unitID, teamID)
+end
+
+local function setSquadRegatherDelay(squadName, seconds, variance)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.Get(squadName)
+	if squadID then
+		GG["CampaignAI"].SetSquadRegatherDelay(squadID, seconds, variance or 0, teamID)
+	end
 end
 
 local function setSquadGroupRange(squadName, range)
@@ -72,6 +92,16 @@ return {
 		actionFunction = setSquadRetreatThreshold,
 	},
 	{
+		type = "SetSquadGatherPoint",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "position", required = false, type = ParameterTypes.Position },
+			{ name = "gatherRange", required = false, type = ParameterTypes.Quantity }, -- elmos
+			requiresOneOf = { "position", "gatherRange" },
+		},
+		actionFunction = setSquadGatherPoint,
+	},
+	{
 		type = "SetSquadTarget",
 		parameters = {
 			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
@@ -86,6 +116,15 @@ return {
 			{ name = "unitName", required = true, type = ParameterTypes.UnitName },
 		},
 		actionFunction = setSquadEscort,
+	},
+	{
+		type = "SetSquadRegatherDelay",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "seconds", required = true, type = ParameterTypes.Quantity },
+			{ name = "variance", required = false, type = ParameterTypes.Quantity }, -- seconds either way
+		},
+		actionFunction = setSquadRegatherDelay,
 	},
 	{
 		type = "SetSquadGroupRange",

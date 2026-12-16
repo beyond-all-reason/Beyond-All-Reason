@@ -285,25 +285,26 @@ config = {
 	autoMaximizeOnGameStart = false, -- Automatically maximize PIP when the game starts (players only, not spectators)
 	hideAICommands = true, -- Hide command queues from AI players (default: enabled)
 	showSpectatorPings = true, -- Show map pings from spectators on PIPs
-	mapMarker = { -- The map ping marker: corner brackets that burst in, dip, turn upright and fade out
-		lifetime = 5, -- Seconds a marker lives
+	mapMarker = { -- The map ping marker: corner brackets that burst in, dip, bounce until they settle, turn upright and fade out
+		lifetime = 5.5, -- Seconds a marker lives
 		fadeTime = 1.5, -- Its last seconds, fading out
 		shrinkTime = 1.5, -- Its last seconds, shrinking to endSize
 		replacedFadeTime = 0.4, -- Seconds to fade once the same player marks nearby again
 		-- half sizes in px at 1080p, each on its own
-		startSize = 450, -- Where it bursts in from
-		dipSize = 22.5, -- Bottom of the dip that follows the burst (the same as size = no dip)
-		size = 45, -- At rest
-		endSize = 31.5, -- What it shrinks to by the end (the same as size = no shrink)
+		startSize = 600, -- Where it bursts in from
+		dipSize = 36, -- Bottom of the dip that follows the burst, where the bounces start (the same as size = no dip, no bounces)
+		size = 64, -- At rest
+		endSize = 52, -- What it shrinks to by the end (the same as size = no shrink)
 		startFit = 0.6, -- When startSize reaches past what the PIP shows: how much of that excess is taken off (0 = none, 1 = starts at its edge)
 		sizeAtMinZoom = 0.45, -- Size multiplier fully zoomed out...
 		sizePerZoom = 0.66, -- ...plus this per unit of zoom
 		thickness = 4, -- Line thickness in px at 1080p
 		backing = 1.3, -- Dark backing around the lines, in px
-		armLength = 0.33, -- Share of a side each bracket arm covers (0.5 closes the square)
+		armLength = 0.34, -- Share of a side each bracket arm covers (0.5 closes the square)
 		burstTime = 0.56, -- Seconds from startSize down to size
-		springBack = 6, -- How fast it comes back up out of the dip
-		springBounce = 5, -- How fast it swings past full size after (0 = no overshoot)
+		bounceRate = 10, -- Radians per second of the bounces out of the dip (11: out and back in 0.57 s; 0 = no overshoot)
+		bounceSettle = 2.5, -- How fast the bounces die down (1.1: they halve every 0.63 s)
+		bounceLight = 0.66, -- How far the colour goes toward white at the widest of the first bounce (0 = none)
 		turn = 180, -- Degrees it turns in total (a multiple of 90 ends upright)
 		turnSettle = 3, -- How soon the turn comes to rest (higher = sooner)
 		brighten = 1.15, -- Team colour multiplier
@@ -18349,14 +18350,17 @@ function shaders.CreateMapMarker()
 	local dipTime = math.max(0.0001, dipDepth / math.max(0.01, 0.4638 * math.abs(start - 1) / burstTime))
 	local shrinkTime = math.max(0.01, cfg.shrinkTime)
 	local echoes = math.max(0, math.min(64, math.floor(cfg.echoes)))
+	local bounceRate = math.max(0, cfg.bounceRate)
+	local bounceSettle = math.max(0.01, cfg.bounceSettle)
 	local constants = {
 		REST_SIZE = rest,
 		END_SIZE = cfg.endSize / rest,
 		BURST_TIME = burstTime,
 		DIP_DEPTH = dipDepth,
 		DIP_TIME = dipTime,
-		SPRING_BACK = cfg.springBack,
-		SPRING_BOUNCE = cfg.springBounce,
+		BOUNCE_RATE = bounceRate,
+		BOUNCE_SETTLE = bounceSettle,
+		BOUNCE_LIGHT = dipDepth > 0 and math.max(0, cfg.bounceLight) / dipDepth or 0,
 		SHRINK_START = cfg.lifetime - shrinkTime,
 		SHRINK_TIME = shrinkTime,
 		TURN = math.rad(cfg.turn),
@@ -18390,7 +18394,13 @@ function shaders.CreateMapMarker()
 			varying vec4 markerColor;
 			varying vec4 markerData; // xy: px from the marker's middle, z: age, w: echoes on
 
-			// size at an age, relative to the size at rest: burst, dip, spring back, shrink
+			// the bounces out of the dip: in and out past the size at rest, dying down
+			float bounceAt(float age) {
+				float t = max(0.0, age - BURST_TIME - DIP_TIME);
+				return -DIP_DEPTH * exp(-BOUNCE_SETTLE * t) * cos(BOUNCE_RATE * t);
+			}
+
+			// size at an age, relative to the size at rest: burst, dip, bounces, shrink
 			float sizeAt(float age) {
 				if (age < BURST_TIME) {
 					float p = age / BURST_TIME;
@@ -18399,12 +18409,8 @@ function shaders.CreateMapMarker()
 				if (age < BURST_TIME + DIP_TIME) {
 					return 1.0 - DIP_DEPTH * (age - BURST_TIME) / DIP_TIME;
 				}
-				if (age < SHRINK_START) {
-					float t = age - BURST_TIME - DIP_TIME;
-					return 1.0 - DIP_DEPTH * exp(-SPRING_BACK * t) * cos(SPRING_BOUNCE * t);
-				}
-				float u = (age - SHRINK_START) / SHRINK_TIME;
-				return 1.0 - (1.0 - END_SIZE) * u * u;
+				float u = clamp((age - SHRINK_START) / SHRINK_TIME, 0.0, 1.0);
+				return 1.0 + bounceAt(age) - (1.0 - END_SIZE) * u * u;
 			}
 
 			// the marker as it was at an age: xy = the pixel in its turned frame, folded into one corner,
@@ -18450,13 +18456,15 @@ function shaders.CreateMapMarker()
 				rgb = rgb * (1.0 - backing);
 				alpha = alpha * (1.0 - backing) + backing;
 
+				// lighter while a bounce takes it past the size at rest
+				vec3 color = mix(markerColor.rgb, vec3(1.0), BOUNCE_LIGHT * max(0.0, bounceAt(age)));
 				float body = covered(at, lineHalf, lineHalf) * markerColor.a;
-				rgb = rgb * (1.0 - body) + markerColor.rgb * body;
+				rgb = rgb * (1.0 - body) + color * body;
 				alpha = alpha * (1.0 - body) + body;
 
 				// a light core along the arms: a plain team colour is easily lost on the map
 				float core = covered(at, lineHalf * CORE_WIDTH, lineHalf * (2.0 - CORE_WIDTH)) * markerColor.a * CORE_ON;
-				rgb = rgb * (1.0 - core) + mix(markerColor.rgb, vec3(1.0), CORE_LIGHT) * core;
+				rgb = rgb * (1.0 - core) + mix(color, vec3(1.0), CORE_LIGHT) * core;
 				alpha = alpha * (1.0 - core) + core;
 
 				gl_FragColor = vec4(rgb / max(alpha, 0.0001), alpha);
@@ -18467,6 +18475,12 @@ function shaders.CreateMapMarker()
 		Spring.Echo("PIP: Failed to compile map marker shader: " .. (gl.GetShaderLog() or "no log"))
 		return
 	end
+	-- the first bounce's widest, past the size at rest
+	local overshoot = 0
+	if bounceRate > 0 then
+		local phase = math.atan(bounceSettle / bounceRate)
+		overshoot = dipDepth * math.exp(-bounceSettle * (math.pi - phase) / bounceRate) * math.cos(phase)
+	end
 	-- what the quads need of it on the CPU
 	shaders.mapMarkerInfo = {
 		scales = gl.GetUniformLocation(shaders.mapMarker, "scales"),
@@ -18474,12 +18488,9 @@ function shaders.CreateMapMarker()
 		burstTime = burstTime,
 		echoSpan = echoes * cfg.echoLag,
 		-- past this age the echoes lie under the marker
-		echoesEnd = echoes > 0 and burstTime + dipTime + 4 / math.max(0.1, cfg.springBack) + cfg.echoLag or 0,
+		echoesEnd = echoes > 0 and burstTime + dipTime + 4 / bounceSettle + cfg.echoLag or 0,
 		-- the largest size after the burst, relative to the size at rest
-		largest = math.max(
-			1 + dipDepth * math.exp(-cfg.springBack * math.pi / math.max(0.001, cfg.springBounce)),
-			cfg.endSize / rest
-		),
+		largest = math.max(1 + overshoot, cfg.endSize / rest),
 	}
 end
 

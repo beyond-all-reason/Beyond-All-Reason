@@ -540,6 +540,48 @@ describe("mission_api.validation.references", function()
 				})))
 		end)
 
+		it("passes a squad that SpawnSquad creates", function()
+			V.assertValid(V.validate(V.mission()
+				:WithTrigger("start", {
+					type = V.conditionTypes.MissionStarted,
+					actions = { "spawnWave" },
+				})
+				:WithTrigger("waveGone", {
+					type = V.conditionTypes.SquadDisbanded,
+					parameters = { squadName = "wave" },
+					actions = { "ok" },
+				})
+				:WithAction("spawnWave", {
+					type = V.actionTypes.SpawnSquad,
+					parameters = {
+						squadName = "wave",
+						teamName = "player",
+						position = { x = 100, z = 100 },
+						composition = { armwar = 2 },
+					},
+				})
+				:WithAction("ok", { type = V.actionTypes.SendMessage, parameters = { messageKey = "ok" } })))
+		end)
+
+		it("passes a unit name that SpawnSquad gives its units", function()
+			V.assertValid(V.validate(V.mission()
+				:WithTrigger("start", {
+					type = V.conditionTypes.MissionStarted,
+					actions = { "spawnWave", "despawnWave" },
+				})
+				:WithAction("spawnWave", {
+					type = V.actionTypes.SpawnSquad,
+					parameters = {
+						squadName = "wave",
+						teamName = "player",
+						position = { x = 100, z = 100 },
+						composition = { armwar = 2 },
+						unitName = "bots",
+					},
+				})
+				:WithAction("despawnWave", { type = V.actionTypes.DespawnUnits, parameters = { unitName = "bots" } })))
+		end)
+
 		it("warns about a squad a trigger refers to, but no action defines", function()
 			local result = V.validate(V.mission()
 				:WithTrigger("watchGhost", {

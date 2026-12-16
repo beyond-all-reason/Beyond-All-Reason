@@ -61,6 +61,7 @@ if gadgetHandler:IsSyncedCode() then
 		if n % UPDATE_FRAMES ~= 0 then
 			return
 		end
+		local updated = false
 		for _, allyTeamAID in pairs(allyTeamList) do
 			for _, allyTeamBID in pairs(allyTeamList) do
 				if allyTeamAID ~= allyTeamBID then
@@ -77,15 +78,20 @@ if gadgetHandler:IsSyncedCode() then
 									SetAlly(allyTeamAID, allyTeamBID, false)
 								end
 								SendToUnsynced("AllianceBroken", teamAID, teamBID)
+								updated = true
 							end
 							-- if teamB wasn't allied with teamA, and now it is, inform teamA about the change
 							if not allianceStatus[teamBID][teamAID] and BalliedToA then
 								SendToUnsynced("AllianceMade", teamAID, teamBID)
+								updated = true
 							end
 							allianceStatus[teamAID][teamBID] = AalliedToB
 						end
 					end
 				end
+			end
+			if updated and GG.CampaignAI then
+				GG.CampaignAI.UpdateCeasefires()
 			end
 		end
 	end
@@ -93,6 +99,9 @@ if gadgetHandler:IsSyncedCode() then
 	local function checkAndBreakAlliance(attackerTeam, targetTeam, attackerAllyTeam, targetAllyTeam)
 		if AreTeamsAllied(targetTeam, attackerTeam) and targetAllyTeam ~= attackerAllyTeam then
 			SetAlly(attackerAllyTeam, targetAllyTeam, false)
+			if GG.CampaignAI then
+				GG.CampaignAI.UpdateCeasefires()
+			end
 			SendToUnsynced("Backstab", targetTeam, attackerTeam)
 			return true
 		end

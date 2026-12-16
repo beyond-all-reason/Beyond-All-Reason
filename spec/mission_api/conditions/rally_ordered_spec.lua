@@ -53,7 +53,10 @@ describe("mission_api.conditions.rally_ordered", function()
 			opts.unitDefID or 1,
 			opts.unitTeam or 0,
 			cmdID,
-			cmdParams
+			cmdParams,
+			{},
+			0,
+			opts.fromInsert
 		)
 		GG["MissionAPI"].issuingOrders = nil
 	end
@@ -133,8 +136,9 @@ describe("mission_api.conditions.rally_ordered", function()
 		order(
 			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
-			CMD.INSERT,
-			{ 0, CMD.MOVE, 0, 0, 0, 0 }
+			CMD.MOVE,
+			{ 0, 0, 0 },
+			{ fromInsert = { alt = true } }
 		)
 		assert.are.equal(1, fired())
 	end)

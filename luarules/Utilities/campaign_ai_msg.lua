@@ -20,6 +20,7 @@ local topic = { -- Message topic
 	ENABLE_UNITS_CONTROL = 4, -- array of unitIDs
 	DISABLE_UNITS_CONTROL = 5, -- array of unitIDs
 	SET_AI_STATE = 6, -- passive, defensive, aggressive
+	UPDATE_CEASEFIRES = 7, -- no params
 
 	SET_UNITDEF_RETREAT_HP = 11,
 	SET_FACTORY_ACTIVE = 12,
@@ -68,6 +69,7 @@ local topic = { -- Message topic
 
 local signal = { -- Trigger signal
 	PREFIX = "ai_", -- signal message prefix
+	BASE_PLAN_FINISHED = 101,
 	SQUAD_FINISHED = 201,
 	SQUAD_DISBANDED = 202,
 	REGION_ENTER = 301,
@@ -151,8 +153,9 @@ local squad = { -- Squad params
 	REBUILD = 4,
 	RETREAT = 5,
 	PRIO_TARGET = 6,
-	GROUP_RANGE = 7,
-	SAME_SPEED = 8,
+	REPEAT_DELAY = 7,
+	GROUP_RANGE = 8,
+	SAME_SPEED = 9,
 }
 
 local task = { -- Task types

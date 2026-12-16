@@ -43,6 +43,9 @@ local function loadHalf(synced, world)
 			GetAIInfo = function(teamID)
 				return 0, "Enemy", world.aiHostPlayerIDs[teamID], world.aiShortNames[teamID]
 			end,
+			GetTeamList = function()
+				return world.teamIDs
+			end,
 			Log = function(_, _, message)
 				world.logged[#world.logged + 1] = message
 			end,
@@ -78,6 +81,7 @@ describe("api_campaign_ai", function()
 			luaRulesMessages = {},
 			aiHostPlayerIDs = { [TEAM_ID] = AI_HOST_PLAYER_ID },
 			aiShortNames = { [TEAM_ID] = "CampaignAI" },
+			teamIDs = { 0, TEAM_ID },
 			logged = {},
 		}
 	end)
@@ -147,6 +151,17 @@ describe("api_campaign_ai", function()
 			world.aiShortNames[TEAM_ID] = "UNKNOWN"
 			campaignAI.SetAiState(1, TEAM_ID)
 			assert.same({ {}, {} }, { world.sent, world.logged })
+		end)
+
+		it("has every campaign AI update its ceasefires, without a warning for other AIs", function()
+			world.teamIDs = { 0, TEAM_ID, 4, 5 }
+			world.aiShortNames[4] = "BARb"
+			world.aiShortNames[5] = "CampaignAI"
+			campaignAI.UpdateCeasefires()
+			assert.same({
+				{ { teamID = TEAM_ID, message = "1|7:" }, { teamID = 5, message = "1|7:" } },
+				{},
+			}, { world.sent, world.logged })
 		end)
 
 		it("enables unit defs for the team's AI", function()
@@ -263,6 +278,11 @@ describe("api_campaign_ai", function()
 			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:4=0" } }, world.sent)
 		end)
 
+		it("sets how long a squad waits to regather, give or take its variance", function()
+			campaignAI.SetSquadRegatherDelay(5, 20, 2.5, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:7=20,2.5" } }, world.sent)
+		end)
+
 		it("sets a gathering squad's retreat threshold in its definition", function()
 			campaignAI.SetSquadRetreat(5, 0.25, false, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:5=0.25" } }, world.sent)
@@ -271,6 +291,29 @@ describe("api_campaign_ai", function()
 		it("sets an assembled squad's retreat threshold in its definition and for its units", function()
 			campaignAI.SetSquadRetreat(5, 0, true, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:5=0|211:5|214:5=0" } }, world.sent)
+		end)
+
+		it("moves where a gathering squad gathers, and the units that have joined it", function()
+			campaignAI.SetSquadGatherPoint(5, 4300, 1600, 600, false, TEAM_ID)
+			assert.same(
+				{ { teamID = TEAM_ID, message = "1|201:5|204:1=4300,1600|204:2=600|211:5|214:1=4300,1600" } },
+				world.sent
+			)
+		end)
+
+		it("moves where an assembled squad gathers, and none of its units", function()
+			campaignAI.SetSquadGatherPoint(5, 4300, 1600, 600, true, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:1=4300,1600|204:2=600" } }, world.sent)
+		end)
+
+		it("leaves a squad's gather range as it was when only a position is given", function()
+			campaignAI.SetSquadGatherPoint(5, 4300, 1600, nil, false, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:1=4300,1600|211:5|214:1=4300,1600" } }, world.sent)
+		end)
+
+		it("leaves where a squad gathers as it was when only a gather range is given", function()
+			campaignAI.SetSquadGatherPoint(5, nil, nil, 600, false, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|201:5|204:2=600" } }, world.sent)
 		end)
 
 		it("sets a squad's target", function()
@@ -308,11 +351,14 @@ describe("api_campaign_ai", function()
 			assert.same({ { teamID = TEAM_ID, message = "1|102:5" } }, world.sent)
 		end)
 
-		it("uses one sync action for messages and one for signals", function()
-			local names = table.keys(world.syncActions)
-			table.sort(names)
-			assert.same({ "CampaignAI", "CampaignAISignal" }, names)
-		end)
+		it(
+			"uses one sync action for messages to a team, one for broadcasts to every campaign AI, and one for signals",
+			function()
+				local names = table.keys(world.syncActions)
+				table.sort(names)
+				assert.same({ "CampaignAI", "CampaignAIBroadcast", "CampaignAISignal" }, names)
+			end
+		)
 	end)
 
 	describe("a signal from the AI", function()

@@ -25,6 +25,8 @@ minTimeToTake = Spring.GetModOptions().startpostype == 2 and 1 or minTimeToTake
 
 local AFKMessage = "idleplayers "
 local AFKMessageSize = #AFKMessage
+local NullAIMessage = "nullai "
+local NullAIMessageSize = #NullAIMessage
 
 local errorKeys = {
 	shareAFK = "shareAFK",
@@ -34,7 +36,9 @@ local errorKeys = {
 
 if gadgetHandler:IsSyncedCode() then
 	local playerInfoTable = {}
+	local nullAiTeams = {}
 	local currentGameFrame = 0
+	local gamePaused = false
 
 	local GetUnitTeam = Spring.GetUnitTeam
 	local GetPlayerList = Spring.GetPlayerList
@@ -61,6 +65,7 @@ if gadgetHandler:IsSyncedCode() then
 	-- Cache prefix bytes for allocation-free hot-path check
 	local vb1, vb2 = string.byte(validation, 1, 2)
 	local afk_b1 = string.byte(AFKMessage, 1) -- first byte of "idleplayers "
+	local nullai_b1 = string.byte(NullAIMessage, 1) -- first byte of "nullai "
 
 	local function CheckPlayerState(playerID)
 		local newval = playerInfoTable[playerID]
@@ -79,7 +84,7 @@ if gadgetHandler:IsSyncedCode() then
 		local TeamToRemainingPlayers = {}
 		local aiOwners = {}
 		for _, teamID in ipairs(GetTeamList()) do --initialize team count
-			if select(4, GetTeamInfo(teamID, false)) then
+			if select(4, GetTeamInfo(teamID, false)) and not nullAiTeams[teamID] then
 				-- store who hosts that engine ai, team will be controlled if player is present
 				local aiHost = select(3, GetAIInfo(teamID))
 				local hostedAis = aiOwners[aiHost] or {}
@@ -139,7 +144,17 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function isPlayerControlled(teamID)
+		if gamePaused and GetTeamRulesParam(teamID, "numActivePlayers") == 0 then
+			updatePlayersInfo()
+		end
+		return GetTeamRulesParam(teamID, "numActivePlayers") ~= 0
+	end
+
 	local function takeTeam(cmd, line, words, playerID)
+		if gamePaused then
+			updatePlayersInfo()
+		end
 		if not isSinglePlayer and not CheckPlayerState(playerID) then
 			SendToUnsynced("NotifyError", playerID, errorKeys.shareAFK)
 			return -- exclude taking rights from lagged players, etc
@@ -186,7 +201,8 @@ if gadgetHandler:IsSyncedCode() then
 				if unitsTaken > 0 or taken.metal > 0 or taken.energy > 0 then
 					numTaken = numTaken + 1
 					SendToUnsynced("TeamTaken", playerID, teamID, unitsTaken, taken.energy, taken.metal)
-					local isEliminableAI = isSinglePlayer and select(4, GetTeamInfo(teamID, false))
+					local isAI = select(4, GetTeamInfo(teamID, false))
+					local isEliminableAI = isAI and (isSinglePlayer or nullAiTeams[teamID])
 					if isEliminableAI and #GetTeamUnits(teamID) == 0 then
 						Spring.KillTeam(teamID) -- game_end won't eliminate an empty AI team
 					end
@@ -201,6 +217,7 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:Initialize()
 		gadgetHandler:AddChatAction(takeCommand, takeTeam, "Take control of units and resources from inactive players")
 		if isSinglePlayer then
+			gadgetHandler:RemoveCallIn("GameStart")
 			gadgetHandler:RemoveCallIn("GameFrame")
 			gadgetHandler:RemoveCallIn("RecvLuaMsg")
 			gadgetHandler:RemoveCallIn("AllowResourceTransfer")
@@ -214,6 +231,10 @@ if gadgetHandler:IsSyncedCode() then
 		gadgetHandler:RemoveChatAction(takeCommand)
 	end
 
+	function gadget:GameStart()
+		updatePlayersInfo()
+	end
+
 	function gadget:GameFrame(currentFrame)
 		currentGameFrame = currentFrame
 		if currentFrame == 10 then
@@ -225,15 +246,32 @@ if gadgetHandler:IsSyncedCode() then
 		updatePlayersInfo()
 	end
 
+	function gadget:GamePaused(playerID, paused)
+		gamePaused = paused
+	end
+
 	function gadget:RecvLuaMsg(msg, playerID)
-		if #msg < 2 + AFKMessageSize then
+		if #msg < 2 + NullAIMessageSize then
 			return
 		end
 		local b1, b2, b3 = string.byte(msg, 1, 3)
-		if b1 ~= vb1 or b2 ~= vb2 or b3 ~= afk_b1 then
+		if b1 ~= vb1 or b2 ~= vb2 then
 			return
 		end -- invalid message
-		if msg:sub(3, 2 + AFKMessageSize) ~= AFKMessage then
+		if b3 == nullai_b1 and msg:sub(3, 2 + NullAIMessageSize) == NullAIMessage then
+			local teamID = tonumber(msg:sub(2 + NullAIMessageSize + 1)) --[[@as TeamID?]]
+			if
+				teamID
+				and not nullAiTeams[teamID]
+				and select(4, GetTeamInfo(teamID, false))
+				and select(3, GetAIInfo(teamID)) == playerID
+			then
+				nullAiTeams[teamID] = true
+				updatePlayersInfo()
+			end
+			return
+		end
+		if #msg < 2 + AFKMessageSize or b3 ~= afk_b1 or msg:sub(3, 2 + AFKMessageSize) ~= AFKMessage then
 			return
 		end
 		local afk = tonumber(msg:sub(2 + AFKMessageSize + 1))
@@ -255,12 +293,12 @@ if gadgetHandler:IsSyncedCode() then
 
 	function gadget:AllowResourceTransfer(fromTeamID, toTeamID, restype, level)
 		-- prevent resources to leak to uncontrolled teams
-		return GetTeamRulesParam(toTeamID, "numActivePlayers") ~= 0 or IsCheatingEnabled()
+		return isPlayerControlled(toTeamID) or IsCheatingEnabled()
 	end
 
 	function gadget:AllowUnitTransfer(unitID, unitDefID, fromTeamID, toTeamID, capture)
 		-- prevent units to be shared to uncontrolled teams
-		return capture or GetTeamRulesParam(toTeamID, "numActivePlayers") ~= 0 or IsCheatingEnabled()
+		return capture or isPlayerControlled(toTeamID) or IsCheatingEnabled()
 	end
 else -- UNSYNCED
 	local GetLastUpdateSeconds = Spring.GetLastUpdateSeconds
@@ -414,6 +452,16 @@ else -- UNSYNCED
 		gadgetHandler:AddSyncAction("TeamTaken", teamTaken)
 		gadgetHandler:AddChatAction("initialQueueTime", onInitialQueueTime)
 		notIdle()
+
+		local myPlayerID = Spring.GetMyPlayerID()
+		for _, teamID in ipairs(Spring.GetTeamList() or {}) do
+			if select(4, Spring.GetTeamInfo(teamID, false)) then
+				local _, _, aiHost, aiShortName = Spring.GetAIInfo(teamID)
+				if aiHost == myPlayerID and aiShortName == "NullAI" then
+					SendLuaRulesMsg(validation .. NullAIMessage .. teamID)
+				end
+			end
+		end
 	end
 
 	function gadget:Shutdown()

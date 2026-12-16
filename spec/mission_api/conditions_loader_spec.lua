@@ -174,7 +174,8 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.CountdownTick[T.CountdownReached])
 			assert.is_nil(C.GameFrame[T.CountdownFinished])
 
-			-- Campaign AI signals drive the squad triggers:
+			-- Campaign AI triggers:
+			assert.is_function(C.BasePlanFinished[T.BasePlanFinished])
 			assert.is_function(C.SquadAssembled[T.SquadAssembled])
 			assert.is_function(C.SquadDisbanded[T.SquadDisbanded])
 			assert.is_function(C.SquadEnteredRegion[T.SquadEnteredRegion])

@@ -95,6 +95,7 @@ local CMD_REPAIR = CMD.REPAIR
 local CMD_FIRE_STATE = CMD.FIRE_STATE
 local CMD_MOVE_STATE = CMD.MOVE_STATE
 local CMD_STOCKPILE = CMD.STOCKPILE
+local isEnqueuedFirst = Game.Commands.IsEnqueuedFirst
 
 local spawnDefs = {}
 local hasAmmoDrones = false -- some drone type has limited ammo (needs the ProjectileCreated callin)
@@ -1985,7 +1986,8 @@ function gadget:UnitCommand(
 	cmdTag,
 	playerID,
 	fromSynced,
-	fromLua
+	fromLua,
+	fromInsert
 )
 	if inUnitCommand then
 		return
@@ -1995,12 +1997,15 @@ function gadget:UnitCommand(
 		return
 	end
 	inUnitCommand = true
-	if cmdID == CMD_FIRE_STATE then
-		carrierMetaData.cachedFireState = cmdParams[1]
-	elseif cmdID == CMD_MOVE_STATE then
-		carrierMetaData.cachedMoveState = cmdParams[1]
+	local immediate = not fromInsert or isEnqueuedFirst(unitID, cmdID, cmdTag, cmdOptions, fromInsert)
+	if immediate then
+		if cmdID == CMD_FIRE_STATE then
+			carrierMetaData.cachedFireState = cmdParams[1]
+		elseif cmdID == CMD_MOVE_STATE then
+			carrierMetaData.cachedMoveState = cmdParams[1]
+		end
 	end
-	if cmdID == CMD_STOP then
+	if cmdID == CMD_STOP and immediate then
 		local px, py, pz = spGetUnitPosition(unitID)
 		for subUnitID in pairsNext, carrierMetaData.subUnitsList do
 			if unitID == droneCarrierIdList[subUnitID] then
