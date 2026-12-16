@@ -15,8 +15,14 @@ local areaColors = {
 	CAPTURE = { 1.0, 1.0, 0.3 },
 }
 
-local function getAreaColor(cmdID)
-	return areaColors[CMD[cmdID] or GameCMD[cmdID]] or defaultAreaColor
+local function getAreaColor(cmdID, r, g, b)
+	if r ~= nil then
+		return r, g, b
+	end
+
+	-- Direct callers such as Quick Area Mex can draw without an engine call-in.
+	local color = areaColors[CMD[cmdID] or GameCMD[cmdID]] or defaultAreaColor
+	return color[1], color[2], color[3]
 end
 
 ---@class (private) AreaCommandPreview
@@ -157,11 +163,11 @@ local function ensureBuffers(preview)
 	return preview.hasBuffers
 end
 
-local function drawTerrainFan(x, y, z, radius, color)
+local function drawTerrainFan(x, y, z, radius, r, g, b)
 	gl.PushAttrib()
 	gl.Texture(false)
 	gl.Fog(false)
-	gl.Color(color[1], color[2], color[3], 0.25)
+	gl.Color(r, g, b, 0.25)
 	gl.DepthTest(false)
 	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 	gl.BeginEnd(GL.TRIANGLE_FAN, function()
@@ -175,8 +181,8 @@ local function drawTerrainFan(x, y, z, radius, color)
 	gl.PopAttrib()
 end
 
-function AreaCommandPreview:DrawWorld(cmdID, x, y, z, radius)
-	local color = getAreaColor(cmdID)
+function AreaCommandPreview:DrawWorld(cmdID, x, y, z, radius, r, g, b)
+	r, g, b = getAreaColor(cmdID, r, g, b)
 	if self.hasStencil == nil then
 		local _, stencil
 		if gl.GetFixedState and gl.DepthClamp then
@@ -185,7 +191,7 @@ function AreaCommandPreview:DrawWorld(cmdID, x, y, z, radius)
 		self.hasStencil = stencil ~= nil and stencil.GL_STENCIL_BITS > 0
 	end
 	if not (self.hasStencil and ensureBuffers(self)) then
-		drawTerrainFan(x, y, z, radius, color)
+		drawTerrainFan(x, y, z, radius, r, g, b)
 		return
 	end
 
@@ -196,7 +202,7 @@ function AreaCommandPreview:DrawWorld(cmdID, x, y, z, radius)
 	gl.UseShader(self.shader)
 	gl.Uniform(self.offsetUniform, x, bottom, z)
 	gl.Uniform(self.scaleUniform, radius, top - bottom, radius)
-	gl.Uniform(self.colorUniform, color[1], color[2], color[3], 0.25)
+	gl.Uniform(self.colorUniform, r, g, b, 0.25)
 
 	-- Mark terrain inside the cylinder, then blend the fill while clearing those stencil bits.
 	gl.Blending(GL.SRC_ALPHA, GL.ONE)
@@ -226,19 +232,19 @@ function AreaCommandPreview:DrawWorld(cmdID, x, y, z, radius)
 	gl.LineWidth(2)
 	gl.Uniform(self.offsetUniform, x, math.max(0, Spring.GetGroundHeight(x, z)), z)
 	gl.Uniform(self.scaleUniform, 1, 128, 1)
-	gl.Uniform(self.colorUniform, color[1], color[2], color[3], 0.9)
+	gl.Uniform(self.colorUniform, r, g, b, 0.9)
 	self.vertexArray:DrawArrays(GL.LINES, 2, self.postStart)
 	gl.UseShader(0)
 	gl.PopAttrib()
 end
 
-function AreaCommandPreview:DrawInMiniMap(cmdID, x, z, radius)
+function AreaCommandPreview:DrawInMiniMap(cmdID, x, z, radius, r, g, b)
 	if not ensureBuffers(self) then
 		return false
 	end
 
 	---@cast self BufferedAreaCommandPreview
-	local color = getAreaColor(cmdID)
+	r, g, b = getAreaColor(cmdID, r, g, b)
 	local _, _, width, height = Spring.GetMiniMapGeometry()
 	gl.PushAttrib()
 	gl.PushMatrix()
@@ -252,7 +258,7 @@ function AreaCommandPreview:DrawInMiniMap(cmdID, x, z, radius)
 	gl.UseShader(self.shader)
 	gl.Uniform(self.offsetUniform, 0, 0, 0)
 	gl.Uniform(self.scaleUniform, 1, 1, 1)
-	gl.Uniform(self.colorUniform, color[1], color[2], color[3], 0.5)
+	gl.Uniform(self.colorUniform, r, g, b, 0.5)
 	self.vertexArray:DrawArrays(GL.TRIANGLE_FAN, segments + 2, self.miniMapStart)
 	gl.UseShader(0)
 	gl.PopMatrix()
