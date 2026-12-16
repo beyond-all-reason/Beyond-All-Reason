@@ -24,8 +24,7 @@ out DataVS {
 #line 10090
 
 float heightAtWorldPos(vec2 w){
-	vec2 uvhm = vec2(clamp(w.x, 8.0, mapSize.x - 8.0), clamp(w.y, 8.0, mapSize.y - 8.0)) / mapSize.xy;
-	return textureLod(heightMap, uvhm, 0.0).x;
+	return textureLod(heightMap, heightmapUVatWorldPos(w), 0.0).x;
 }
 
 #define ROTDIR localpos_dir_angle.z
