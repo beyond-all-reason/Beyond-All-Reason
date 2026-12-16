@@ -1,6 +1,5 @@
 #!/bin/bash
 # Usage: run_test_mission.sh <start script> <mission file, or "" for a game without one> <console log>
-# Needs: CAMPAIGN_AI_DIR (docker-compose.missions.yml).
 # Runs headless with a given start script and mission entry point, sped up, until a natural quit or forced expiry.
 # The Autoquit widget quits after a game over and copies the game's output to <console log>.
 # Fails loudly when LuaUI or LuaRules cannot load, when the game stops other than a game over, or at RUN_SECONDS.
@@ -10,7 +9,7 @@ START_SCRIPT=$1
 MISSION=$2
 LOG=$3
 
-COMPOSE=(docker compose -f tools/headless_testing/docker-compose.yml -f tools/headless_testing/docker-compose.missions.yml)
+COMPOSE=(docker compose -f tools/headless_testing/docker-compose.yml)
 QUIT_FRAME=10800 # 6 minutes of game time
 GAME_SPEED=100 # an upper bound; the server slows the game to what the CPU can simulate
 RUN_SECONDS=540 # QUIT_FRAME at real time, includes loading so let it be a bit overlong
