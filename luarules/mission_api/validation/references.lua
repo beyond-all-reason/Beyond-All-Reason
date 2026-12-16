@@ -70,13 +70,31 @@ end
 -- Action references
 --------------------------------------------------------------------------------
 
---- An action only ever runs because a trigger names it.
+--- An action only ever runs because a trigger or a cutscene step names it.
 local function validateActionReferences(context, report)
 	local referencedActionIDs = {}
-	for _, trigger in pairs(context.Triggers) do
-		if type(trigger) == "table" and type(trigger.actions) == "table" then
-			for _, actionID in pairs(trigger.actions) do
+	local function recordActions(actionIDs)
+		if type(actionIDs) == "table" then
+			for _, actionID in pairs(actionIDs) do
 				referencedActionIDs[actionID] = true
+			end
+		end
+	end
+	for _, trigger in pairs(context.Triggers) do
+		if type(trigger) == "table" then
+			recordActions(trigger.actions)
+		end
+	end
+	for _, cutscene in pairs(context.Cutscenes) do
+		if type(cutscene) == "table" then
+			for _, script in ipairs(context.PossibleValues(cutscene.script)) do
+				if type(script) == "table" and type(script.steps) == "table" then
+					for _, step in pairs(script.steps) do
+						if type(step) == "table" then
+							recordActions(step.actions)
+						end
+					end
+				end
 			end
 		end
 	end
@@ -94,7 +112,7 @@ local function validateActionReferences(context, report)
 			SECTION,
 			nil,
 			nil,
-			"Actions not referenced by any trigger: " .. table.concat(unreferencedActionIDs, ", ")
+			"Actions not referenced by any trigger or cutscene step: " .. table.concat(unreferencedActionIDs, ", ")
 		)
 	end
 end

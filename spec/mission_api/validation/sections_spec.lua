@@ -533,9 +533,49 @@ describe("mission_api.validation.sections", function()
 
 		it("reports an unknown script field", function()
 			V.assertMessage(
-				validateCutscenes({ landing = { script = { duration = 10, steps = {} } } }),
-				"Unknown script field 'steps'. Cutscene: landing, Field: script"
+				validateCutscenes({ landing = { script = { duration = 10, pause = true } } }),
+				"Unknown script field 'pause'. Cutscene: landing, Field: script"
 			)
+		end)
+
+		describe("script steps", function()
+			local function validateScript(script)
+				return V.validate(
+					V.mission()
+						:WithTrigger("t", { type = V.conditionTypes.MissionStarted, actions = { "play" } })
+						:WithAction(
+							"play",
+							{ type = V.actionTypes.StartCutscene, parameters = { cutsceneID = "scene" } }
+						)
+						:WithAction("say", { type = V.actionTypes.SendMessage, parameters = { messageKey = "hello" } })
+						:WithCutscene("scene", { script = script })
+				)
+			end
+
+			it("passes steps that run the mission's actions", function()
+				V.assertValid(validateScript({ duration = 10, steps = { { at = 2, actions = { "say" } } } }))
+			end)
+
+			it("reports a step naming an action that does not exist", function()
+				V.assertMessage(
+					validateScript({ duration = 10, steps = { { at = 2, actions = { "nowhere" } } } }),
+					"Invalid actionID: nowhere. Cutscene: scene, Field: script.steps[1].actions[1]"
+				)
+			end)
+
+			it("reports a step without actions", function()
+				V.assertMessage(
+					validateScript({ duration = 10, steps = { { at = 2 } } }),
+					"Missing required parameter. Cutscene: scene, Field: script.steps[1].actions"
+				)
+			end)
+
+			it("warns about a step after the script's end", function()
+				V.assertMessage(
+					validateScript({ duration = 10, steps = { { at = 12, actions = { "say" } } } }),
+					"Step comes after the script's end, so it never runs. Cutscene: scene, Field: script.steps[1].at"
+				)
+			end)
 		end)
 
 		it("accepts video file types in any case", function()

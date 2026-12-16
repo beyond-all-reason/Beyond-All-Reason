@@ -125,6 +125,8 @@ local function collateSchemas()
 		cameraKeyframeAtMostOneOf = table.copy(cameraKeyframeSchema.AtMostOneOf),
 		cutsceneScriptSettings = collateSettings(cutscenesSchema.ScriptSettings, "cutsceneScriptSettings"),
 		cutsceneScriptRequired = table.copy(cutscenesSchema.ScriptRequired),
+		cutsceneStepSettings = collateSettings(cutscenesSchema.StepSettings, "cutsceneStepSettings"),
+		cutsceneStepRequired = table.copy(cutscenesSchema.StepRequired),
 		parameterTypes = collateNames(parameterTypes.Types, "parameterTypes"),
 		enums = {},
 	}

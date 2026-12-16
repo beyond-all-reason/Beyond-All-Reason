@@ -3200,6 +3200,20 @@
 			"showRadar": {
 				"name": "",
 				"description": ""
+			},
+			"steps": {
+				"name": "",
+				"description": ""
+			}
+		},
+		"cutsceneStepSettings": {
+			"actions": {
+				"name": "",
+				"description": ""
+			},
+			"at": {
+				"name": "",
+				"description": ""
 			}
 		},
 		"cutsceneSettings": {
@@ -3529,6 +3543,14 @@
 			}
 		},
 		"parameterTypes": {
+			"ActionID": {
+				"name": "",
+				"description": ""
+			},
+			"ActionIDs": {
+				"name": "",
+				"description": ""
+			},
 			"AiState": {
 				"name": "",
 				"description": ""
@@ -3606,6 +3628,10 @@
 				"description": ""
 			},
 			"CutsceneScript": {
+				"name": "",
+				"description": ""
+			},
+			"CutsceneSteps": {
 				"name": "",
 				"description": ""
 			},

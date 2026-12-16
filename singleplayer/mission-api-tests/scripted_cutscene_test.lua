@@ -1,17 +1,34 @@
 ---
 --- Scripted cutscene test mission, for teams 'player' and 'enemy' of the mission API test start script.
 ---
---- A radar station sees three enemy tanks out of sight. At 4 s a skippable scripted cutscene runs
---- for 8 s: input is locked and the radar dots vanish; Esc ends it early. At 16 s a second one runs
---- for 4 s with showRadar: input is locked again, but the dots stay.
+--- A radar station sees three enemy tanks out of sight. At 4 s a skippable 8 s scene locks input
+--- and hides the dots; its steps speak at 0, 3 and 6 s, and Esc ends it early and drops the lines left.
+--- At 16 s a 4 s scene with showRadar locks input again, but the dots stay.
 ---
 
 local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local cutscenes = {
-	scene = { script = { duration = 8 } },
-	briefing = { script = { duration = 4, showRadar = true } },
+	scene = {
+		script = {
+			duration = 8,
+			steps = {
+				{ at = 0, actions = { 'messageSceneStart' } },
+				{ at = 3, actions = { 'messageScene3' } },
+				{ at = 6, actions = { 'messageScene6' } },
+			},
+		},
+	},
+	briefing = {
+		script = {
+			duration = 4,
+			showRadar = true,
+			steps = {
+				{ at = 0, actions = { 'messageBriefing' } },
+			},
+		},
+	},
 }
 
 local triggers = {
@@ -99,6 +116,26 @@ local actions = {
 	playBriefing = {
 		type = actionTypes.StartCutscene,
 		parameters = { cutsceneID = 'briefing' },
+	},
+
+	messageSceneStart = {
+		type = actionTypes.SendMessage,
+		parameters = { messageKey = "Scene step at 0 s: input is locked and the radar dots are gone." },
+	},
+
+	messageScene3 = {
+		type = actionTypes.SendMessage,
+		parameters = { messageKey = "Scene step at 3 s." },
+	},
+
+	messageScene6 = {
+		type = actionTypes.SendMessage,
+		parameters = { messageKey = "Scene step at 6 s: Esc before now skips this line." },
+	},
+
+	messageBriefing = {
+		type = actionTypes.SendMessage,
+		parameters = { messageKey = "Briefing step at 0 s: input is locked, the radar dots stay." },
 	},
 
 	messageEnded = {
