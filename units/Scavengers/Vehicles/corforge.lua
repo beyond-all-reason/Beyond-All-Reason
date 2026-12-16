@@ -51,7 +51,6 @@ return {
 			model_author = "MASHUP",
 			normaltex = "unittextures/cor_normal.dds",
 			subfolder = "CorVehicles/T2",
-			paralyzemultiplier = 1,
 			techlevel = 2,
 		},
 		featuredefs = {
