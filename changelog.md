@@ -156,6 +156,7 @@
     - Cheaper to match the cost of land T2 factories
     - 2900m / 9700e / 24000 bt → 2600m / 15000e / 27000bt
 - [Extra Units]
+  - New unit: the Mygalomorph. Replaces the Epic Pawn in the Armada Gantry.
   - Forge renamed to Smithy. Metal cost 330 -> 310, health 2000 -> 1500, speed 49.5 -> 62, buildpower 140 -> 120, no EMP resist. Flamethrower range 410 -> 215, area of effect 128 -> 48, DPS 158 -> 153, and made accurate.
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
@@ -176,7 +177,6 @@
   - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
 
 # November
-- [Aircraft] Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.
   - Spidergeddon is removed for being too spooky.
@@ -208,6 +208,7 @@
   - Support units stay on hold position when their lab is on maneuver or roam: Ballista, Barrage, Belcher, Inferno, Medusa, Salacia, Hippocampus, Lance, Wheelie
   - Commander D-Gun damage to raptor queens 99999 -> 10, scav bosses 1000 -> 10
 - [Fixed]
+  - Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
   - Transport load and unload orders are more reliable, and transports keep their command queues intact.
   - Units clearing a build site move a shorter distance and do better at remaining clear until the build starts.
   - Rejoining a match in progress after having units taken no longer leaves you stuck with a unit limit of zero.
