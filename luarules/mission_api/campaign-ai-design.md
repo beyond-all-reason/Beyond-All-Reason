@@ -59,10 +59,11 @@ The author can limit what the AI does in the absence of a request with a list of
 
 ## Bases
 
-- A base is an area that the author draws for one team. The AI does not infer a base from
-  structures, terrain, resources, and so on.
-- The author can leave a team without a base, and the AI does not choose a substitute.
-- The AI decides where its units go in a base and how far out to defend it.
+- A base is where one team builds structures and defends them. It is a set of regions each with
+  their own rules for building and defending in and around them.
+- The AI never infers base information, e.g. from structures or terrain, including for a player.
+- An AI team with no base regions can build anywhere but in an allied team's base regions.
+- 
 
 ### Other teams
 
