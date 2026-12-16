@@ -37,7 +37,7 @@ describe("mission_api.validation.references", function()
 					:WithAction("unused", { type = V.actionTypes.SendMessage, parameters = { messageKey = "unused" } })
 			)
 
-			assert.are.same({ "Actions not referenced by any trigger: unused" }, result.warnings)
+			assert.are.same({ "Actions not referenced by any trigger or cutscene step: unused" }, result.warnings)
 			assert.is_true(result.ok)
 		end)
 
@@ -50,7 +50,26 @@ describe("mission_api.validation.references", function()
 					:WithAction("aaa", { type = V.actionTypes.SendMessage, parameters = { messageKey = "aaa" } })
 			)
 
-			assert.are.same({ "Actions not referenced by any trigger: aaa, zzz" }, result.warnings)
+			assert.are.same({ "Actions not referenced by any trigger or cutscene step: aaa, zzz" }, result.warnings)
+		end)
+
+		it("counts an action a cutscene step runs, under any difficulty", function()
+			local result = V.validate(
+				V.mission()
+					:WithTrigger("t", { type = V.conditionTypes.MissionStarted, actions = { "play" } })
+					:WithAction("play", { type = V.actionTypes.StartCutscene, parameters = { cutsceneID = "scene" } })
+					:WithAction("say", { type = V.actionTypes.SendMessage, parameters = { messageKey = "say" } })
+					:WithCutscene("scene", {
+						script = {
+							difficulties = {
+								Easy = { duration = 5 },
+								Hard = { duration = 5, steps = { { at = 1, actions = { "say" } } } },
+							},
+						},
+					})
+			)
+
+			assert.are.same({}, result.warnings)
 		end)
 	end)
 

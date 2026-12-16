@@ -9,10 +9,18 @@ local scriptSettings = {
 	duration = Types.PositiveQuantity,
 	lockInput = Types.Boolean,
 	showRadar = Types.Boolean,
+	steps = Types.CutsceneSteps,
+}
+
+local stepSettings = {
+	at = Types.Quantity,
+	actions = Types.ActionIDs,
 }
 
 return {
 	Settings = parameters,
 	ScriptSettings = scriptSettings,
 	ScriptRequired = { "duration" },
+	StepSettings = stepSettings,
+	StepRequired = { "at", "actions" },
 }
