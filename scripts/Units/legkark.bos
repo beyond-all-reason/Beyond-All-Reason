@@ -588,7 +588,10 @@ AimWeapon2(heading, pitch)
 	signal SIGNAL_AIM2;
 	isAiming = TRUE;
 
-	call-script WaitForTorso();
+	if(torsoHeading != heading)
+	{
+		call-script WaitForTorso();
+	}
 	
 	turn lshoulder to y-axis <-5> speed <25>;
 
