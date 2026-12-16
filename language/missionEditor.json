@@ -3188,6 +3188,16 @@
 				"description": ""
 			}
 		},
+		"cutsceneScriptSettings": {
+			"length": {
+				"name": "",
+				"description": ""
+			},
+			"showRadar": {
+				"name": "",
+				"description": ""
+			}
+		},
 		"cutsceneSettings": {
 			"script": {
 				"name": "",
@@ -3591,7 +3601,7 @@
 				"name": "",
 				"description": ""
 			},
-			"CutsceneScriptID": {
+			"CutsceneScript": {
 				"name": "",
 				"description": ""
 			},

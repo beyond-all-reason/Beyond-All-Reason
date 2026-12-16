@@ -14,6 +14,7 @@ local loadoutSchema = VFS.Include("luarules/mission_api/loadout_schema.lua")
 local stateCommands = VFS.Include("common/stateCommands.lua")
 local cameraKeyframeSchema = VFS.Include("luarules/mission_api/camera_keyframe_schema.lua")
 local unitFilterSchema = VFS.Include("luarules/mission_api/unit_filter_schema.lua")
+local cutscenesSchema = VFS.Include("luarules/mission_api/cutscenes_schema.lua")
 
 local isCompactSequence = table.isCompactSequence
 
@@ -98,6 +99,27 @@ local function getListValidator(elementValidator, emptyMessage)
 		end
 		return results
 	end
+end
+
+--- Validates each field of a table against its type in a settings schema.
+local function validateSettingsFields(parameterValidators, value, settings, objectName)
+	-- Fields in name order, so the messages come out in the same order every run.
+	local fields = {}
+	for field in pairs(value) do
+		fields[#fields + 1] = tostring(field)
+	end
+	table.sort(fields)
+
+	local results = {}
+	for _, field in ipairs(fields) do
+		local fieldType = settings[field]
+		if fieldType then
+			appendResults(results, parameterValidators[fieldType](value[field]), "." .. field)
+		else
+			results[#results + 1] = { message = "Unknown " .. objectName .. " field '" .. field .. "'" }
+		end
+	end
+	return results
 end
 
 --------------------------------------------------------------------------------
@@ -205,8 +227,20 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.BasePlanName] = validateString
 	parameterValidators[Types.CountdownID] = validateString
 	parameterValidators[Types.CutsceneID] = validateString
-	-- TODO: A cutscene-type script has no definition yet.
-	parameterValidators[Types.CutsceneScriptID] = validateString
+	parameterValidators[Types.CutsceneScript] = function(script)
+		local luaTypeResult = validateTableType(script)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		local results = validateSettingsFields(parameterValidators, script, cutscenesSchema.ScriptSettings, "script")
+		for _, field in ipairs(cutscenesSchema.ScriptRequired) do
+			if script[field] == nil then
+				results[#results + 1] = { message = "Missing required parameter", parameterNameSuffix = "." .. field }
+			end
+		end
+		return results
+	end
 
 	parameterValidators[Types.TeamName] = getLookupValidator(validateString, "teamName", function(teamName)
 		return context.Teams[teamName]
@@ -1220,22 +1254,7 @@ local function registerCameraValidators(parameterValidators, context)
 			return luaTypeResult
 		end
 
-		-- Fields in name order, so the messages come out in the same order every run.
-		local fields = {}
-		for field in pairs(keyframe) do
-			fields[#fields + 1] = tostring(field)
-		end
-		table.sort(fields)
-
-		local results = {}
-		for _, field in ipairs(fields) do
-			local fieldType = cameraKeyframeSchema.Settings[field]
-			if fieldType then
-				appendResults(results, parameterValidators[fieldType](keyframe[field]), "." .. field)
-			else
-				results[#results + 1] = { message = "Unknown keyframe field '" .. field .. "'" }
-			end
-		end
+		local results = validateSettingsFields(parameterValidators, keyframe, cameraKeyframeSchema.Settings, "keyframe")
 
 		local eyeCount = countPresent(keyframe, eyeFields)
 		if eyeCount == 0 then

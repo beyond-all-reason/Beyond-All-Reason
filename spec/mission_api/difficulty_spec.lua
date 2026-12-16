@@ -262,14 +262,14 @@ describe("mission_api.difficulty", function()
 				withDifficulty(HARD)
 				local cutscenes = {
 					intro = { videoFile = { difficulties = { Easy = "videos/easy.mp4", Hard = "videos/hard.mp4" } } },
-					landing = { script = "landingParty" },
+					landing = { script = { length = 10 } },
 				}
 
 				difficulty.ResolveCutscenes(cutscenes)
 
 				assert.are.same({
 					intro = { videoFile = "videos/hard.mp4" },
-					landing = { script = "landingParty" },
+					landing = { script = { length = 10 } },
 				}, cutscenes)
 			end)
 		end)
