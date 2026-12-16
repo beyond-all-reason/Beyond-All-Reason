@@ -13,7 +13,7 @@ local videoSkippable = false
 local playingCutsceneIDs = {} ---@type string[] oldest first
 local onCutsceneChanged ---@type fun(cutsceneID: string, started: boolean)?
 
----@type { cutsceneID: string, endFrame: integer, skippable: boolean, showRadar: boolean, lockBefore: any }?
+---@type { cutsceneID: string, endFrame: integer, skippable: boolean, lockInput: boolean, hideRadar: boolean, lockBefore: any }?
 local playingScript
 
 -- Esc skips what is on screen: a video over a script.
@@ -46,8 +46,10 @@ local function finishScript()
 		return
 	end
 	playingScript = nil
-	Spring.SetGameRulesParam(INPUT_LOCK_PARAM, script.lockBefore)
-	if not script.showRadar then
+	if script.lockInput then
+		Spring.SetGameRulesParam(INPUT_LOCK_PARAM, script.lockBefore)
+	end
+	if script.hideRadar then
 		GG.MissionRadar.Show()
 	end
 	sendCanSkip()
@@ -63,12 +65,16 @@ local function startScript(cutsceneID, script, skippable)
 		cutsceneID = cutsceneID,
 		endFrame = Spring.GetGameFrame() + math.ceil(script.length * Game.gameSpeed),
 		skippable = skippable == true,
-		showRadar = script.showRadar == true,
+		lockInput = script.lockInput ~= false,
+		-- radar dots hide only while input is locked
+		hideRadar = script.lockInput ~= false and script.showRadar ~= true,
 		-- a lock the mission set before the scene stays after it
 		lockBefore = Spring.GetGameRulesParam(INPUT_LOCK_PARAM) or 0,
 	}
-	Spring.SetGameRulesParam(INPUT_LOCK_PARAM, 1)
-	if not playingScript.showRadar then
+	if playingScript.lockInput then
+		Spring.SetGameRulesParam(INPUT_LOCK_PARAM, 1)
+	end
+	if playingScript.hideRadar then
 		GG.MissionRadar.Hide()
 	end
 	sendCanSkip()
