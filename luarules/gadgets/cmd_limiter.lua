@@ -32,10 +32,10 @@ local offenceBuckets = {}
 local currentTime = 0 -- accumulated real time in seconds
 
 local function emitCmdLimiterAnalytics(eventType, offences)
-	if not Script.LuaUI("SendAnalyticsEvent") then
+	if not GG.Analytics then
 		return
 	end
-	Script.LuaUI.SendAnalyticsEvent(eventType, {
+	GG.Analytics.SendEvent(eventType, {
 		offences = offences,
 	})
 end
