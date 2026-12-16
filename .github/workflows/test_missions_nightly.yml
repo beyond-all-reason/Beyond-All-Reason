@@ -145,9 +145,32 @@ jobs:
           name: test-mission-logs-${{ matrix.shard }}
           path: missions
 
+  # This job checks the AI that the newest engine release contains, not the pinned release.
+  released-campaign-ai:
+    name: Compare messages with the released campaign AI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download the released campaign AI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --repo beyond-all-reason/RecoilEngine --json tagName --jq '[.[].tagName | select(startswith("20"))] | max')
+          sha=$(gh api "repos/beyond-all-reason/RecoilEngine/contents/AI/Skirmish/CampaignAI?ref=$tag" --jq .sha)
+          echo "Engine $tag contains campaign-ai $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          git init --quiet released-campaign-ai
+          git -C released-campaign-ai fetch --quiet --depth 1 https://github.com/beyond-all-reason/campaign-ai.git "$sha"
+          git -C released-campaign-ai -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+
+      - name: Compare the messages
+        run: python3 .github/scripts/compare_campaign_ai_messages.py luarules/Utilities/campaign_ai_msg.lua released-campaign-ai/data/script
+
   # A separate job, so the token that can write issues never shares a job with the game.
   report-failures:
-    needs: [campaign-ai, baselines, missions]
+    needs: [campaign-ai, baselines, missions, released-campaign-ai]
     if: failure() && !github.event.repository.fork && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
