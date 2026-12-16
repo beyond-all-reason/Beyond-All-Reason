@@ -59,11 +59,10 @@ The author can limit what the AI does in the absence of a request with a list of
 
 ## Bases
 
-- A base is where one team builds structures and defends them. It is a set of regions each with
-  their own rules for building and defending in and around them.
+- A base is where one team builds structures and defends them. It is composed of regions defined
+  from the mission script with their own rules for building and defending in and around them.
 - The AI never infers base information, e.g. from structures or terrain, including for a player.
 - An AI team with no base regions can build anywhere but in an allied team's base regions.
-- 
 
 ### Other teams
 
