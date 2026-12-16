@@ -16,7 +16,7 @@ return {
 		footprintx = 4,
 		footprintz = 4,
 		mass = 1500000,
-		health = 52000,
+		health = 60000,
 		maxslope = 32,
 		speed = 23.6,
 		maxwaterdepth = 112,

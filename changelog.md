@@ -163,7 +163,7 @@
   - Epic Pulsar range 1800 -> 1580, damage 48000 -> 40000, damage to commanders 480 -> 3000, reload 15s -> 12.5s
   - Epic Arquebus damage 6000 -> 9000, damage to commanders 1000 -> 1400, range 1600 -> 1460, shot charge time 12s -> 10s, build time 300000 -> 240000, health 40000 -> 36000
   - Epic Goblin health 15800 -> 19600, range 475 -> 525
-  - Epic Tumbleweed speed 20.1 -> 23.6, metal cost 15000 -> 10400, energy cost 150000 -> 169000, health 67000 -> 52000
+  - Epic Tumbleweed speed 20.1 -> 23.6, metal cost 15000 -> 10400, energy cost 150000 -> 169000, health 67000 -> 60000
   - Epic Recluse rocket damage 500 -> 620, reload 10s -> 8.2s, speed 36 -> 42, health 28000 -> 23500, metal cost 7500 -> 6600, energy cost 75000 -> 81000
   - Ratte build time 250000 -> 520000, turret turn speed 80 -> 64
   - Vesuvius metal cost 30000 -> 26000, main cannon area of effect 350 -> 380 with less falloff
