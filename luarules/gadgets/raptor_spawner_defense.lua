@@ -2323,14 +2323,8 @@ if gadgetHandler:IsSyncedCode() then
 				color = raptorEggColors[mRandom(1, #raptorEggColors)]
 			end
 
-			local egg = CreateFeature(
-				"raptor_egg_" .. size .. "_" .. color,
-				x,
-				y + 20,
-				z,
-				mRandom(-999999, 999999),
-				raptorTeamID
-			)
+			local egg =
+				CreateFeature("raptor_egg_" .. size .. "_" .. color, x, y + 20, z, mRandom(-32768, 32767), raptorTeamID)
 			if egg then
 				SetFeatureMoveCtrl(egg, false, 1, 1, 1, 1, 1, 1, 1, 1, 1)
 				SetFeatureVelocity(egg, mRandom(-30, 30) * 0.01, mRandom(150, 350) * 0.01, mRandom(-30, 30) * 0.01)

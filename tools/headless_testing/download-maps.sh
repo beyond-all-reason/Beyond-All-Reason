@@ -1,3 +1,8 @@
 #!/bin/bash
+# Usage: download-maps.sh "<map name>|<map name>..."
+set -euo pipefail
 
-engine/*/pr-downloader --filesystem-writepath "$BAR_ROOT" --download-map "Supreme Isthmus v2.1"
+IFS='|' read -ra maps <<< "$1"
+for map in "${maps[@]}"; do
+  engine/*/pr-downloader --filesystem-writepath "$BAR_ROOT" --download-map "$map"
+done

@@ -114,6 +114,7 @@ local sp = {
 	ShareResources = Spring.ShareResources,
 	GetTeamUnitCount = Spring.GetTeamUnitCount,
 	GetTeamResources = Spring.GetTeamResources,
+	GetTeamRealResources = BAR.Utilities.GetTeamRealResources,
 	SendCommands = Spring.SendCommands,
 	GetMouseState = spGetMouseState,
 	GetAIInfo = Spring.GetAIInfo,
@@ -3364,7 +3365,7 @@ function DrawName(name, nameIsAlias, team, posY, dark, playerID, accountID, desy
 	if nameIsAlias then
 		nameText = "." .. nameText
 	elseif pDraw.history and #pDraw.history > 1 then
-		nameText = "*" .. nameText
+		nameText = " " .. nameText .. "*"
 	else
 		nameText = " " .. nameText
 	end
@@ -3473,7 +3474,7 @@ function DrawSmallName(name, nameIsAlias, team, posY, dark, playerID, accountID,
 	if nameIsAlias then
 		nameText = "." .. name
 	elseif pSmall.history and #pSmall.history > 1 then
-		nameText = "*" .. name
+		nameText = " " .. name .. "*"
 	elseif not accountID then -- these are spectators that joined late and would have a duplicate accountID (we)
 		nameText = "    " .. name
 	else
@@ -4758,6 +4759,20 @@ function CheckPlayersChange()
 		end
 	end
 
+	-- AI teams become takeable when their host leaves
+	if curGameFrame > 0 then
+		for teamID = 0, teamN - 1 do
+			local p = player[teamID + specOffset]
+			if p and p.ai and p.allyteam == myAllyTeamID then
+				local totake = IsTakeable(teamID) == true
+				if totake ~= p.totake then
+					p.totake = totake
+					sorting = true
+				end
+			end
+		end
+	end
+
 	if sorting then
 		-- sorts the list again if change needs it
 		SortList()
@@ -4767,7 +4782,7 @@ function CheckPlayersChange()
 end
 
 function GetNeed(resType, teamID)
-	local current, _, pull, income = sp.GetTeamResources(teamID, resType)
+	local current, _, pull, income = sp.GetTeamRealResources(teamID, resType)
 	if current == nil then
 		return false
 	end
@@ -4972,6 +4987,13 @@ function updateWidgetScale()
 	widgetRight = vsx - bgpadding
 	widgetPosY = bgpadding
 	widgetTop = widgetPosY + widgetHeight + bgpadding
+end
+
+-- (the rows of a crowded list shrink by the interface scale: SortList)
+function widget:SettingChanged(key)
+	if key == "ui_scale" then
+		SortList()
+	end
 end
 
 function widget:ViewResize()

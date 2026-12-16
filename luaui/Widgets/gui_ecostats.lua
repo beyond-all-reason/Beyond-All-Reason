@@ -1583,6 +1583,7 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = glGetViewSizes()
+	ui_scale = spGetConfigFloat("ui_scale", 1)
 	widgetPosX, widgetPosY = xRelPos * vsx, yRelPos * vsy
 	widgetScale = ((vsy / 2000) * 0.5) * (0.95 + (ui_scale - 1) / 1.5) -- only used for rounded corners atm
 

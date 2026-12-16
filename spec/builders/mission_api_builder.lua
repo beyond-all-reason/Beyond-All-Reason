@@ -6,6 +6,8 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 local PARAMETER_TYPES_PATH = "luarules/mission_api/parameter_types.lua"
 local TRACKING_PATH = "luarules/mission_api/tracking.lua"
 local UNIT_QUERY_PATH = "luarules/mission_api/unit_query.lua"
+local AREAS_PATH = "luarules/mission_api/areas.lua"
+local CAMERA_AREAS_PATH = "luarules/mission_api/camera_areas.lua"
 local DIFFICULTIES_PATH = "luarules/mission_api/difficulties.json"
 
 local LOWEST_DIFFICULTY = table.reduce(Json.decode(VFS.LoadFile(DIFFICULTIES_PATH)), function(lowest, difficulty)
@@ -24,10 +26,13 @@ end, math.huge)
 ---@field trackedFeatureIDs table<string, table<number, boolean>>
 ---@field trackedFeatureNames table<number, table<string, boolean>>
 ---@field markerNames table
+---@field revealNames table<string, integer>
+---@field DummyTeams table<integer, integer>
 ---@field lineNames table<string, table[]>
+---@field areaNames table<string, table>
+---@field areaReshapes table<string, table>
 ---@field soundFiles table<string, number>
 ---@field soundQueue table
----@field ManagedObjectives table
 ---@field Countdowns table<string, MissionCountdown>
 ---@field Objectives table
 ---@field Stages table
@@ -39,19 +44,21 @@ end, math.huge)
 ---@field UnitLoadout table
 ---@field FeatureLoadout table
 ---@field ActionDefinitions table
----@field TriggerDefinitions table
+---@field ConditionDefinitions table
 ---@field Modules table
----@field ActivateTrigger fun(trigger: table): boolean
+---@field ActivateTrigger fun(trigger: table)
 ---@field calls MissionApiMockCalls
 ---@field clearCalls fun()
 
 --- Recorded calls, keyed by the module stub that produced them.
 ---@class MissionApiMockCalls
 ---@field spawnUnitLoadout table
+---@field spawnUnitGroup table
 ---@field spawnFeatureLoadout table
 ---@field giveOrders table
 ---@field playSound table
 ---@field enqueueSound table
+---@field stopSound table
 ---@field processSoundQueue table
 ---@field activateStage table
 ---@field changeStage table
@@ -63,7 +70,8 @@ end, math.huge)
 ---@field failObjective table
 ---@field hideObjective table
 ---@field showObjective table
----@field updateObjectiveProgress table
+---@field reportProgress table
+---@field setObjectiveActive table
 ---@field echoObjectiveUpdate table
 ---@field activateTrigger table
 
@@ -107,13 +115,13 @@ function MB.new()
 	return setmetatable({
 		difficulty = LOWEST_DIFFICULTY,
 		teams = {}, -- team ID to name, and name to team ID
+		dummyTeams = {}, -- allyteam ID to team ID
 		trackedUnits = {}, -- array of { name, id }
 		trackedFeatures = {}, -- array of { name, id }
 		markerNames = {},
 		lineNames = {},
 		soundFiles = {},
 		soundQueue = {},
-		managedObjectives = {},
 		countdowns = {},
 		objectives = {},
 		stages = {},
@@ -122,7 +130,7 @@ function MB.new()
 		unitLoadout = {},
 		featureLoadout = {},
 		actionDefinitions = {},
-		triggerDefinitions = {},
+		conditionDefinitions = {},
 		objectiveTriggers = {},
 		currentStageID = nil,
 		moduleOverrides = {},
@@ -144,6 +152,14 @@ end
 function MB:WithTeam(name, teamID)
 	self.teams[name] = teamID
 	self.teams[teamID] = name
+	return self
+end
+
+---@param allyTeamID number
+---@param teamID number
+---@return MissionApiBuilder
+function MB:WithDummyTeam(allyTeamID, teamID)
+	self.dummyTeams[allyTeamID] = teamID
 	return self
 end
 
@@ -230,14 +246,6 @@ function MB:WithAction(actionID, action)
 	return self
 end
 
----@param objectiveID string
----@param metadata table
----@return MissionApiBuilder
-function MB:WithManagedObjective(objectiveID, metadata)
-	self.managedObjectives[objectiveID] = metadata or {}
-	return self
-end
-
 ---Seed a countdown, shaped as countdowns.lua AddCountdown() creates them.
 ---@param countdownID string
 ---@param countdown MissionCountdown?
@@ -279,8 +287,8 @@ end
 
 ---@param definitions table
 ---@return MissionApiBuilder
-function MB:WithTriggerDefinitions(definitions)
-	self.triggerDefinitions = definitions or {}
+function MB:WithConditionDefinitions(definitions)
+	self.conditionDefinitions = definitions or {}
 	return self
 end
 
@@ -307,6 +315,8 @@ end
 ---stubs then share with any module already holding them.
 ---@return MissionApiMock
 function MB:Build(installed)
+	-- Stage stubs read and write the table the modules will see: the installed one, or the mock itself.
+	local stateTable = installed
 	installed = installed or {}
 
 	local trackedUnitIDs = refill(installed.trackedUnitIDs, {})
@@ -318,12 +328,12 @@ function MB:Build(installed)
 	local tracking = SpecEnv.include(
 		SpecEnv.new({
 			GG = {
-				MissionAPI = {
+				MissionAPI = setmetatable({
 					trackedUnitIDs = trackedUnitIDs,
 					trackedUnitNames = trackedUnitNames,
 					trackedFeatureIDs = trackedFeatureIDs,
 					trackedFeatureNames = trackedFeatureNames,
-				},
+				}, { __index = installed }),
 			},
 		}),
 		TRACKING_PATH
@@ -346,16 +356,19 @@ function MB:Build(installed)
 	end
 
 	local spawnUnitCalls = {}
+	local spawnUnitGroupCalls = {}
 	local spawnFeatureCalls = {}
 	local giveOrdersCalls = {}
 	local playSoundCalls = {}
 	local enqueueSoundCalls = {}
+	local stopSoundCalls = {}
 	local processSoundQueueCalls = {}
 	local activateStageCalls = {}
 	local changeStageCalls = {}
 	local tryAdvanceCalls = {}
 	local activateObjectiveCalls = {}
-	local updateProgressCalls = {}
+	local reportProgressCalls = {}
+	local setObjectiveActiveCalls = {}
 	local cancelObjectiveCalls = {}
 	local updateObjectiveCalls = {}
 	local completeObjectiveCalls = {}
@@ -368,6 +381,22 @@ function MB:Build(installed)
 	local loadout = {
 		SpawnUnitLoadout = function(unitLoadout)
 			spawnUnitCalls[#spawnUnitCalls + 1] = { loadout = unitLoadout }
+		end,
+		SpawnUnitGroup = function(unitDefCounts, position, teamID, orientation, unitName)
+			spawnUnitGroupCalls[#spawnUnitGroupCalls + 1] = {
+				unitDefCounts = unitDefCounts,
+				position = position,
+				teamID = teamID,
+				orientation = orientation,
+				unitName = unitName,
+			}
+			local unitIDs = {}
+			for _, count in pairs(unitDefCounts) do
+				for _ = 1, count do
+					unitIDs[#unitIDs + 1] = #unitIDs + 1
+				end
+			end
+			return unitIDs
 		end,
 		SpawnFeatureLoadout = function(featureLoadout)
 			spawnFeatureCalls[#spawnFeatureCalls + 1] = { loadout = featureLoadout }
@@ -390,17 +419,41 @@ function MB:Build(installed)
 		EnqueueSound = function(soundfile, volume, position)
 			enqueueSoundCalls[#enqueueSoundCalls + 1] = { soundfile = soundfile, volume = volume, position = position }
 		end,
+		StopSound = function(soundfile)
+			stopSoundCalls[#stopSoundCalls + 1] = { soundfile = soundfile }
+		end,
 		ProcessSoundQueue = function(frameNumber)
 			processSoundQueueCalls[#processSoundQueueCalls + 1] = { frame = frameNumber }
 		end,
 	}
 
-	local objectives = {
+	-- Mirrors stages.lua, keeping CurrentStageID up to date so a spec can read where a change left it.
+	local stages = {
+		GetCurrentStageID = function()
+			return stateTable.CurrentStageID
+		end,
+		GetChangeCount = function()
+			return #changeStageCalls
+		end,
+		SetInitialStage = function(stageID)
+			stateTable.CurrentStageID = stageID
+		end,
+		GetStage = function(stageID)
+			return stateTable.Stages[stageID]
+		end,
 		ActivateStage = function(stageID)
 			activateStageCalls[#activateStageCalls + 1] = { stageID = stageID }
+			stateTable.CurrentStageID = stageID
 		end,
 		ChangeStage = function(stageID)
 			changeStageCalls[#changeStageCalls + 1] = { stageID = stageID }
+			stateTable.CurrentStageID = stageID
+		end,
+	}
+
+	local objectives = {
+		SetObjectiveActive = function(objectiveID, active)
+			setObjectiveActiveCalls[#setObjectiveActiveCalls + 1] = { objectiveID = objectiveID, active = active }
 		end,
 		TryAdvanceStage = function(objective)
 			tryAdvanceCalls[#tryAdvanceCalls + 1] = { objective = objective }
@@ -414,6 +467,9 @@ function MB:Build(installed)
 		UpdateObjective = function(objectiveID)
 			updateObjectiveCalls[#updateObjectiveCalls + 1] = { objectiveID = objectiveID }
 		end,
+		ReportProgress = function(objectiveID, progress)
+			reportProgressCalls[#reportProgressCalls + 1] = { objectiveID = objectiveID, progress = progress }
+		end,
 		CompleteObjective = function(objectiveID)
 			completeObjectiveCalls[#completeObjectiveCalls + 1] = { objectiveID = objectiveID }
 		end,
@@ -426,23 +482,6 @@ function MB:Build(installed)
 		ShowObjective = function(objectiveID)
 			showObjectiveCalls[#showObjectiveCalls + 1] = { objectiveID = objectiveID }
 		end,
-		UpdateObjectiveProgress = function(
-			objectiveID,
-			eventTeamID,
-			eventUnitDefName,
-			eventUnitNames,
-			direction,
-			managedObjMetadata
-		)
-			updateProgressCalls[#updateProgressCalls + 1] = {
-				objectiveID = objectiveID,
-				teamID = eventTeamID,
-				unitDefName = eventUnitDefName,
-				unitNames = eventUnitNames,
-				direction = direction,
-				metadata = managedObjMetadata,
-			}
-		end,
 		EchoObjectiveUpdate = function(objectiveID, objective)
 			echoCalls[#echoCalls + 1] = { objectiveID = objectiveID, objective = objective }
 		end,
@@ -453,7 +492,11 @@ function MB:Build(installed)
 		Loadout = loadout,
 		Orders = missionOrders,
 		Sounds = sounds,
+		Stages = stages,
 		Objectives = objectives,
+		ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua"),
+		Batch = VFS.Include("luarules/mission_api/batch.lua"),
+		Variables = VFS.Include("luarules/mission_api/variables.lua"),
 	}
 
 	if self.realParameterTypes then
@@ -471,15 +514,18 @@ function MB:Build(installed)
 	local mock = {
 		Difficulty = self.difficulty,
 		Teams = self.teams,
+		DummyTeams = self.dummyTeams,
 		trackedUnitIDs = trackedUnitIDs,
 		trackedUnitNames = trackedUnitNames,
 		trackedFeatureIDs = trackedFeatureIDs,
 		trackedFeatureNames = trackedFeatureNames,
 		markerNames = self.markerNames,
+		revealNames = {},
 		lineNames = self.lineNames,
+		areaNames = {},
+		areaReshapes = {},
 		soundFiles = self.soundFiles,
 		soundQueue = self.soundQueue,
-		ManagedObjectives = self.managedObjectives,
 		Countdowns = self.countdowns,
 		Objectives = self.objectives,
 		Stages = self.stages,
@@ -491,21 +537,25 @@ function MB:Build(installed)
 		ObjectiveTriggers = self.objectiveTriggers,
 		ObjectiveStages = objectiveStages,
 		ActionDefinitions = self.actionDefinitions,
-		TriggerDefinitions = self.triggerDefinitions,
+		ConditionDefinitions = self.conditionDefinitions,
 		Modules = modules,
+		-- Activates when the batch ends, as the triggers gadget's ActivateTrigger does.
 		ActivateTrigger = function(trigger)
-			activateTriggerCalls[#activateTriggerCalls + 1] =
-				{ trigger = trigger, stageID = GG["MissionAPI"].CurrentStageID }
-			return true
+			GG["MissionAPI"].Modules.Batch.Defer(function()
+				activateTriggerCalls[#activateTriggerCalls + 1] =
+					{ trigger = trigger, stageID = GG["MissionAPI"].CurrentStageID }
+			end)
 		end,
 		--- Recorded module calls, keyed by the stub they came from:
 		--- `calls.playSound` records `Modules.Sounds.PlaySound`.
 		calls = {
 			spawnUnitLoadout = spawnUnitCalls,
+			spawnUnitGroup = spawnUnitGroupCalls,
 			spawnFeatureLoadout = spawnFeatureCalls,
 			giveOrders = giveOrdersCalls,
 			playSound = playSoundCalls,
 			enqueueSound = enqueueSoundCalls,
+			stopSound = stopSoundCalls,
 			processSoundQueue = processSoundQueueCalls,
 			activateStage = activateStageCalls,
 			changeStage = changeStageCalls,
@@ -517,22 +567,26 @@ function MB:Build(installed)
 			failObjective = failObjectiveCalls,
 			hideObjective = hideObjectiveCalls,
 			showObjective = showObjectiveCalls,
-			updateObjectiveProgress = updateProgressCalls,
+			reportProgress = reportProgressCalls,
+			setObjectiveActive = setObjectiveActiveCalls,
 			echoObjectiveUpdate = echoCalls,
 			activateTrigger = activateTriggerCalls,
 		},
 		clearCalls = function()
 			local tracked = {
 				spawnUnitCalls,
+				spawnUnitGroupCalls,
 				spawnFeatureCalls,
 				playSoundCalls,
 				enqueueSoundCalls,
+				stopSoundCalls,
 				processSoundQueueCalls,
 				activateStageCalls,
 				changeStageCalls,
 				tryAdvanceCalls,
 				activateObjectiveCalls,
-				updateProgressCalls,
+				reportProgressCalls,
+				setObjectiveActiveCalls,
 				updateObjectiveCalls,
 				cancelObjectiveCalls,
 				completeObjectiveCalls,
@@ -551,6 +605,7 @@ function MB:Build(installed)
 		end,
 	}
 
+	stateTable = stateTable or mock
 	return mock
 end
 
@@ -560,12 +615,15 @@ local installedTable = nil
 
 ---The real modules, included once per env and kept, as the gadget includes them once.
 local unitQueryModules = {}
+local areasModules = {}
+local cameraAreasModules = {}
 
 ---Build the mock and install it as GG['MissionAPI'].
 ---@param env table? A SpecEnv to load the real modules into, so they read its globals.
 ---@return MissionApiMock
 function MB:Install(env)
 	_G.GG = _G.GG or {}
+	_G.GG.Sight = _G.GG.Sight or { UnitDefID = require("mission_api.spec_helper").SIGHT_UNIT_DEF_ID }
 
 	local target = installedTable
 	if type(target) ~= "table" then
@@ -589,6 +647,16 @@ function MB:Install(env)
 		local scope = env or _G
 		unitQueryModules[scope] = unitQueryModules[scope] or scope.VFS.Include(UNIT_QUERY_PATH)
 		target.Modules.UnitQuery = unitQueryModules[scope]
+	end
+	if not self.moduleOverrides.Areas then
+		local scope = env or _G
+		areasModules[scope] = areasModules[scope] or scope.VFS.Include(AREAS_PATH)
+		target.Modules.Areas = areasModules[scope]
+	end
+	if not self.moduleOverrides.CameraAreas then
+		local scope = env or _G
+		cameraAreasModules[scope] = cameraAreasModules[scope] or scope.VFS.Include(CAMERA_AREAS_PATH)
+		target.Modules.CameraAreas = cameraAreasModules[scope]
 	end
 
 	return target

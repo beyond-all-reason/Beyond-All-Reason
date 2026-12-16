@@ -119,7 +119,11 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:GameFrame(n)
 		if n % 15 == 1 then
 			for teamID, _ in pairs(selfdCheckTeamUnits) do
-				if not isLastAliveNonGaiaAllyTeam(teamID) then
+				if
+					Spring.GetTeamUnitCount(teamID) > 1
+					and not isLastAliveNonGaiaAllyTeam(teamID)
+					and hasActiveHumanTeammate(teamID)
+				then
 					local units = spGetTeamUnits(teamID)
 					local unitCount = #units
 					local triggerResignAmount = math.ceil(unitCount * thresholdPercentage)
@@ -161,7 +165,7 @@ if gadgetHandler:IsSyncedCode() then
 		fromSynced,
 		fromLua
 	)
-		if teamID ~= gaiaTeamID and not isLastAliveNonGaiaAllyTeam(teamID) then
+		if teamID ~= gaiaTeamID and not isLastAliveNonGaiaAllyTeam(teamID) and hasActiveHumanTeammate(teamID) then
 			selfdCheckTeamUnits[teamID] = true
 		end
 		return true
@@ -198,10 +202,9 @@ else -- UNSYNCED
 			return
 		end
 
-		if Script.LuaUI("SelfDResignAnalytics") then
-			Script.LuaUI.SelfDResignAnalytics("selfd_mass_allowed", {
+		if GG.Analytics then
+			GG.Analytics.SendEvent("selfd_mass_allowed", {
 				time = Spring.GetGameFrame(),
-				gameID = Game.gameID or Spring.GetGameRulesParam("GameID"),
 				unitCount = unitCount,
 				selfdUnitCount = selfdUnitCount,
 			})

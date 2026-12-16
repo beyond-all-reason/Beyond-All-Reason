@@ -95,6 +95,7 @@ local CMD_REPAIR = CMD.REPAIR
 local CMD_FIRE_STATE = CMD.FIRE_STATE
 local CMD_MOVE_STATE = CMD.MOVE_STATE
 local CMD_STOCKPILE = CMD.STOCKPILE
+local isEnqueuedFirst = Game.Commands.IsEnqueuedFirst
 
 local spawnDefs = {}
 local hasAmmoDrones = false -- some drone type has limited ammo (needs the ProjectileCreated callin)
@@ -681,8 +682,10 @@ local function addDroneToCarrier(ownerID, carrierData, dronetypeIndex, subUnitID
 	droneData.bearing, droneData.bearingJitter =
 		findFreeBearing(carrierData, dronetypeIndex, carrierData.maxunits[dronetypeIndex])
 	carrierData.subUnitsList[subUnitID] = droneData
+	if not droneCarrierIdList[subUnitID] then
+		totalDroneCount = totalDroneCount + 1
+	end
 	droneCarrierIdList[subUnitID] = ownerID
-	totalDroneCount = totalDroneCount + 1
 	return dockingpiece
 end
 
@@ -877,45 +880,9 @@ local function spawnUnit(spawnData)
 	end
 end
 
-local function attachToNewCarrier(newCarrier, subUnitID)
+local function attachToNewCarrier(newCarrier, subUnitID, dronetypeIndex)
 	if carrierMetaList[newCarrier] then
-		spSetUnitRulesParam(subUnitID, "carrier_host_unit_id", newCarrier, PRIVATE)
-		droneCarrierIdList[subUnitID] = newCarrier
-		local subUnitCount = carrierMetaList[newCarrier].subUnitCount
-		subUnitCount = subUnitCount + 1
-		carrierMetaList[newCarrier].subUnitCount = subUnitCount
-		local dockingpiece
-		local dockingpieceindex
-		if carrierMetaList[newCarrier].docking then
-			for i = 1, #carrierMetaList[newCarrier].availablePieces do
-				if carrierMetaList[newCarrier].availablePieces[i].dockingPieceAvailable then
-					dockingpiece = carrierMetaList[newCarrier].availablePieces[i].dockingPiece
-					dockingpieceindex = i
-					carrierMetaList[newCarrier].availablePieces[i].dockingPieceAvailable = false
-					break
-				end
-			end
-		else
-			dockingpiece = 1
-			dockingpieceindex = 1
-		end
-		local droneCurrentHealth, droneMaxHealth = spGetUnitHealth(subUnitID)
-		local droneData = {
-			active = true,
-			docked = false,
-			stayDocked = false,
-			activeDocking = false,
-			inFormation = false,
-			engaged = false,
-			dockingPiece = dockingpiece,
-			dockingPieceIndex = dockingpieceindex,
-			remainingAmmo = 0,
-			maxAmmo = 0,
-			originalMaxHealth = droneMaxHealth or 1,
-			approachSpeed = droneApproachSpeed(UnitDefs[spGetUnitDefID(subUnitID)]),
-		}
-		carrierMetaList[newCarrier].subUnitsList[subUnitID] = droneData
-		totalDroneCount = totalDroneCount + 1
+		addDroneToCarrier(newCarrier, carrierMetaList[newCarrier], dronetypeIndex, subUnitID)
 	else
 		local oldCarrierID = Spring.GetUnitRulesParam(subUnitID, "carrier_host_unit_id")
 		if oldCarrierID and carrierMetaList[oldCarrierID] then
@@ -1476,7 +1443,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 				if carrierMetaList[unitID].subUnitsList[subUnitID] then
 					if evolvedCarrierID then
 						undockSequence(unitID, subUnitID)
-						attachToNewCarrier(evolvedCarrierID, subUnitID)
+						attachToNewCarrier(evolvedCarrierID, subUnitID, droneMetaData.dronetypeIndex)
 					else
 						applyCarrierDeaththroe(carrierMetaList[unitID], subUnitID, droneMetaData)
 					end
@@ -2019,7 +1986,8 @@ function gadget:UnitCommand(
 	cmdTag,
 	playerID,
 	fromSynced,
-	fromLua
+	fromLua,
+	fromInsert
 )
 	if inUnitCommand then
 		return
@@ -2029,12 +1997,15 @@ function gadget:UnitCommand(
 		return
 	end
 	inUnitCommand = true
-	if cmdID == CMD_FIRE_STATE then
-		carrierMetaData.cachedFireState = cmdParams[1]
-	elseif cmdID == CMD_MOVE_STATE then
-		carrierMetaData.cachedMoveState = cmdParams[1]
+	local immediate = not fromInsert or isEnqueuedFirst(unitID, cmdID, cmdTag, cmdOptions, fromInsert)
+	if immediate then
+		if cmdID == CMD_FIRE_STATE then
+			carrierMetaData.cachedFireState = cmdParams[1]
+		elseif cmdID == CMD_MOVE_STATE then
+			carrierMetaData.cachedMoveState = cmdParams[1]
+		end
 	end
-	if cmdID == CMD_STOP then
+	if cmdID == CMD_STOP and immediate then
 		local px, py, pz = spGetUnitPosition(unitID)
 		for subUnitID in pairsNext, carrierMetaData.subUnitsList do
 			if unitID == droneCarrierIdList[subUnitID] then

@@ -27,6 +27,10 @@ function gadget:GetInfo()
 	}
 end
 
+if Spring.GetModOptions().beta_tractorbeam == true then
+	return false
+end
+
 local isParatrooper = {}
 
 for udid, ud in pairs(UnitDefs) do
@@ -49,7 +53,9 @@ function gadget:UnitUnloaded(unitID, unitDefID, teamID, transportID)
 
 	if isParatrooper[unitDefID] then
 		--commandos are given a move order to the location of the ground below where the transport died; remove it
-		Spring.GiveOrderToUnit(unitID, CMD.STOP, {}, 0)
+		if isDeadOrCrashing(transportID) then
+			Spring.GiveOrderToUnit(unitID, CMD.STOP, {}, 0)
+		end
 		return
 	end
 

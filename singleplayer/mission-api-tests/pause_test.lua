@@ -6,51 +6,71 @@
 --- Ordering the scout ends each scripted pause (orders still arrive while paused).
 ---
 
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnScoutCountdown', 'firstPauseCountdown', 'secondPauseCountdown' },
+	},
+
 	spawnScout = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScout',
 		},
 		actions = { 'spawnScout', 'messageIntro' },
 	},
 
 	firstPause = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'firstPause',
 		},
 		actions = { 'pause', 'messagePaused' },
 	},
 
 	-- Fires while paused: commands are relayed and processed between frames.
 	scoutOrdered = {
-		type = triggerTypes.UnitOrdered,
+		type = conditionTypes.UnitOrdered,
 		settings = {
 			repeating = true,
 			maxRepeats = 10,
 		},
 		parameters = {
 			command = CMD.ANY,
-			unitName = 'scout',
+			includeUnit = { unitName = 'scout' },
 		},
 		actions = { 'unpause', 'messageUnpaused' },
 	},
 
 	secondPause = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 10,
+			countdownID = 'secondPause',
 		},
 		actions = { 'pause', 'messagePausedAgain' },
 	},
 }
 
 local actions = {
+
+	spawnScoutCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScout', seconds = 1, displayed = false },
+	},
+
+	firstPauseCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'firstPause', seconds = 5, displayed = false },
+	},
+
+	secondPauseCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'secondPause', seconds = 10, displayed = false },
+	},
 
 	spawnScout = {
 		type = actionTypes.SpawnUnits,

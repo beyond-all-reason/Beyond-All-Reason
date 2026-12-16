@@ -33,17 +33,20 @@ end
 local function commandIDs()
 	return {
 		INSERT = 1,
+		REMOVE = 2,
 		WAIT = 5,
 		TIMEWAIT = 6,
 		DEATHWAIT = 7,
 		SQUADWAIT = 8,
 		GATHERWAIT = 9,
 		MOVE = 10,
+		FIGHT = 16,
 		ATTACK = 20,
 		GUARD = 25,
 		REPAIR = 40,
 		LOAD_UNITS = 75,
 		RECLAIM = 90,
+		MANUALFIRE = 105,
 		RESURRECT = 125,
 		CAPTURE = 130,
 		--
@@ -90,6 +93,9 @@ local function ignoreWrite() end
 
 local MissionSpecEnv = {}
 
+-- GG.Sight's def in specs, apart from any def a spec uses
+MissionSpecEnv.SIGHT_UNIT_DEF_ID = 9999
+
 ---A SpecEnv holding the mission stubs. Its GG is the spec file's own, which is where
 ---Builders.MissionApi installs GG['MissionAPI'].
 ---@param overrides table|nil globals for the env; a table for Spring, CMD or math is
@@ -119,6 +125,7 @@ function MissionSpecEnv.new(overrides)
 
 	local env = SpecEnv.new(globals)
 
+	env.GG.Sight = env.GG.Sight or { UnitDefID = MissionSpecEnv.SIGHT_UNIT_DEF_ID }
 	env.GG.UnitAttributes = {
 		SetUnitDefAttribute = ignoreWrite,
 		SetUnitAttribute = ignoreWrite,
@@ -149,11 +156,15 @@ function MissionSpecEnv.registerModules(env)
 		return SpecEnv.include(env, path)
 	end
 	modules.ParameterTypes = modules.ParameterTypes or includeModule("luarules/mission_api/parameter_types.lua")
+	modules.ConditionKinds = modules.ConditionKinds or includeModule("luarules/mission_api/condition_kinds.lua")
 	modules.Difficulty = modules.Difficulty or includeModule("luarules/mission_api/difficulty.lua")
 	modules.Variables = modules.Variables or includeModule("luarules/mission_api/variables.lua")
 	modules.UnitQuery = modules.UnitQuery or includeModule("luarules/mission_api/unit_query.lua")
 	modules.SeismicContacts = modules.SeismicContacts or includeModule("luarules/mission_api/seismic_contacts.lua")
 	modules.DetectionLevels = modules.DetectionLevels or includeModule("luarules/mission_api/detection_levels.lua")
+	modules.Batch = modules.Batch or includeModule("luarules/mission_api/batch.lua")
+	modules.Interface = modules.Interface or includeModule("luarules/mission_api/interface.lua")
+	modules.AiSignals = modules.AiSignals or includeModule("luarules/mission_api/ai_signals.lua")
 	return modules
 end
 

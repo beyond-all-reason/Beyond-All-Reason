@@ -85,6 +85,7 @@ local buildmenuShowingPosY = 0
 
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
+	uiScale = Spring.GetConfigFloat("ui_scale", 1)
 	height = setHeight * uiScale
 
 	font2 = WG.fonts.getFont()

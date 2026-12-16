@@ -195,6 +195,7 @@ local CMD_OPT_RIGHT = CMD.OPT_RIGHT
 local keyShift = 304
 local selectedUnits = spGetSelectedUnits()
 local selectedUnitsCount = spGetSelectedUnitsCount()
+local selectedTransportsCount = 0
 
 --------------------------------------------------------------------------------
 -- Helper Functions
@@ -308,9 +309,13 @@ local function AddFNode(pos)
 	return true
 end
 
-local function GetInterpNodes(mUnits)
-	local number = #mUnits
-	local spacing = fDists[#fNodes] / (#mUnits - 1)
+-- tractor beam transports: how many points an unload line has
+local function UnloadLineSlots()
+	return usingCmd == CMD_UNLOADUNIT and WG.UnloadSnap and WG.UnloadSnap.LineSlots() or nil
+end
+
+local function GetInterpNodes(number)
+	local spacing = fDists[#fNodes] / (number - 1)
 
 	local interpNodes = {}
 
@@ -406,6 +411,9 @@ end
 function widget:SelectionChanged(sel)
 	selectedUnits = sel
 	selectedUnitsCount = spGetSelectedUnitsCount()
+	if #fNodes > 0 and usingCmd == CMD_UNLOADUNIT then
+		selectedTransportsCount = #GetExecutingUnits(usingCmd)
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -470,6 +478,9 @@ function widget:MousePress(mx, my, mButton)
 	if usingCmd == CMD_UNLOADUNITS then
 		usingCmd = CMD_UNLOADUNIT
 	end
+	if usingCmd == CMD_UNLOADUNIT then
+		selectedTransportsCount = #GetExecutingUnits(usingCmd)
+	end
 
 	-- Is this command eligible for a custom formation ?
 	if not (formationCmds[usingCmd] and (not multiUnitOnlyCmds[usingCmd] or #GetExecutingUnits(usingCmd) > 1)) then
@@ -490,7 +501,10 @@ function widget:MousePress(mx, my, mButton)
 	local alt, ctrl, meta, shift = spGetModKeyState()
 
 	-- Is this line a path candidate (We don't do a path off an overridden command)
-	pathCandidate = (not overriddenCmd) and selectedUnitsCount == 1 and (not shift or repeatForSingleUnit)
+	pathCandidate = not overriddenCmd
+		and selectedUnitsCount == 1
+		and (not shift or repeatForSingleUnit)
+		and not UnloadLineSlots()
 
 	-- Initialize path positions tracking
 	pathPositions = {}
@@ -521,6 +535,11 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 	-- Add the new formation node
 	if not AddFNode(pos) then
 		return false
+	end
+
+	local unloadSlots = UnloadLineSlots()
+	if unloadSlots and fDists[#fNodes] >= minFormationLength then
+		WG.UnloadSnap.PreviewLine(GetInterpNodes(unloadSlots))
 	end
 
 	-- Have we started drawing a line?
@@ -650,10 +669,15 @@ function widget:MouseRelease(mx, my, mButton)
 			dragDelta = pos[3] - dragDeltaPos[3]
 		end
 		local adjustedMinFormationLength = max(dragDelta, minFormationLength)
+		local unloadSlots = UnloadLineSlots()
 
 		if
 			fDists[#fNodes] < adjustedMinFormationLength
-			or (usingCmd == CMD.UNLOAD_UNIT and fDists[#fNodes] < 64 * (selectedUnitsCount - 1))
+			or (
+				usingCmd == CMD.UNLOAD_UNIT
+				and not unloadSlots
+				and fDists[#fNodes] < 64 * (selectedTransportsCount - 1)
+			)
 		then
 			-- We should check if any units are able to execute it,
 			-- but the order is small enough network-wise that the tiny bug potential isn't worth it.
@@ -683,8 +707,10 @@ function widget:MouseRelease(mx, my, mButton)
 			-- Are any units able to execute it?
 			local mUnits = GetExecutingUnits(usingCmd)
 
-			if #mUnits > 0 then
-				local interpNodes = GetInterpNodes(mUnits)
+			if unloadSlots and not meta and WG.UnloadSnap.GiveLine(GetInterpNodes(unloadSlots), cmdOpts) then
+				spSetActiveCommand(0)
+			elseif #mUnits > 0 then
+				local interpNodes = GetInterpNodes(#mUnits)
 
 				local orders
 				if #mUnits <= maxHungarianUnits then
@@ -805,10 +831,11 @@ local function DrawFormationDotQuads(dotSize, lengthPerUnit)
 end
 
 local function DrawFormationDots(zoomY)
-	local lengthPerUnit = lineLength / (selectedUnitsCount - 1)
+	local unloadSlots = UnloadLineSlots()
+	local lengthPerUnit = lineLength / ((unloadSlots or selectedUnitsCount) - 1)
 	local dotSize = sqrt(zoomY * 0.24)
 	SetColor(usingCmd, 1)
-	if (lengthPerUnit < 64) and (usingCmd == CMD.UNLOAD_UNIT) then
+	if (usingCmd == CMD.UNLOAD_UNIT) and not unloadSlots and (lineLength < 64 * (selectedTransportsCount - 1)) then
 		glColor(1.0, 0.3, 0.0, 1.0)
 	end
 	glDepthTest(false)
@@ -1406,6 +1433,9 @@ function widget:Initialize()
 
 		-- Set command
 		usingCmd = cmdID or CMD_MOVE
+		if usingCmd == CMD_UNLOADUNIT then
+			selectedTransportsCount = #GetExecutingUnits(usingCmd)
+		end
 		usingRMB = true
 		inMinimap = fromMinimap or false
 
@@ -1510,7 +1540,7 @@ function widget:Initialize()
 
 			if
 				fDists[#fNodes] < adjustedMinFormationLength
-				or (usingCmd == CMD.UNLOAD_UNIT and fDists[#fNodes] < 64 * (selectedUnitsCount - 1))
+				or (usingCmd == CMD.UNLOAD_UNIT and fDists[#fNodes] < 64 * (selectedTransportsCount - 1))
 			then
 				-- Single-click style order
 				if usingCmd == CMD_MOVE and #fNodes > 0 then
@@ -1521,7 +1551,7 @@ function widget:Initialize()
 				-- Formation order
 				local mUnits = GetExecutingUnits(usingCmd)
 				if #mUnits > 0 then
-					local interpNodes = GetInterpNodes(mUnits)
+					local interpNodes = GetInterpNodes(#mUnits)
 					local orders
 					if #mUnits <= maxHungarianUnits then
 						orders = GetOrdersHungarian(interpNodes, mUnits, #mUnits, shift and not meta)
@@ -1623,7 +1653,7 @@ function widget:Initialize()
 			if #mUnits == 0 then
 				return nil
 			end
-			local interpNodes = GetInterpNodes(mUnits)
+			local interpNodes = GetInterpNodes(#mUnits)
 			local orders
 			if #mUnits <= maxHungarianUnits then
 				orders = GetOrdersHungarian(interpNodes, mUnits, #mUnits, shifted, false)

@@ -1,5 +1,5 @@
 ---
---- Loadout spawning logic used in :GamePreload() and the SpawnUnits and CreateFeatures actions.
+--- Spawns the mission's units and features.
 ---
 
 local tracking = GG["MissionAPI"].Modules.Tracking
@@ -52,13 +52,17 @@ end
 local function spawnUnit(unit, pos, facing, heading)
 	-- Make unitName available to MetaUnitAdded call-in which gets triggered by Spring.CreateUnit
 	-- A trigger there can spawn units inside this CreateUnit, so the outer values are put back after it
-	local inProgressSpawnName = GG["MissionAPI"].nameOfUnitBeingSpawned
-	local inProgressSpawnIsBeingBuilt = GG["MissionAPI"].spawnedUnitIsBeingBuilt
-	GG["MissionAPI"].nameOfUnitBeingSpawned = unit.unitName
-	GG["MissionAPI"].spawnedUnitIsBeingBuilt = unit.construction
+	local mapi = GG.MissionAPI
+	local inProgressSpawnName = mapi.nameOfUnitBeingSpawned
+	local inProgressSpawnIsBeingBuilt = mapi.spawnedUnitIsBeingBuilt
+	local inProgressSpawnUnitID = mapi.unitIDBeingSpawned
+	mapi.nameOfUnitBeingSpawned = unit.unitName
+	mapi.spawnedUnitIsBeingBuilt = unit.construction
+	mapi.unitIDBeingSpawned = nil
 	local unitID = Spring.CreateUnit(unit.unitDefName, pos.x, pos.y, pos.z, facing, unit.teamName, unit.construction)
-	GG["MissionAPI"].nameOfUnitBeingSpawned = inProgressSpawnName
-	GG["MissionAPI"].spawnedUnitIsBeingBuilt = inProgressSpawnIsBeingBuilt
+	mapi.nameOfUnitBeingSpawned = inProgressSpawnName
+	mapi.spawnedUnitIsBeingBuilt = inProgressSpawnIsBeingBuilt
+	mapi.unitIDBeingSpawned = inProgressSpawnUnitID
 
 	if unitID and heading then
 		-- Keep the slope the unit was created standing on.
@@ -70,49 +74,70 @@ local function spawnUnit(unit, pos, facing, heading)
 		Spring.SetUnitNeutral(unitID, true)
 	end
 
+	if unitID and unit.color and GG.UnitColor then
+		GG.UnitColor.Set(unitID, unit.color)
+	end
+
 	tracking.TrackUnit(unit.unitName, unitID)
 
 	return unitID
 end
 
+--- The grid cell each of an entry's units fills, and the way each faces.
+local function placementOf(unit)
+	local spacing = unit.spacing or 0
+	---@type table
+	local unitDef = UnitDefNames[unit.unitDefName]
+	local xsize = unitDef.xsize * Game.squareSize + spacing
+	local zsize = unitDef.zsize * Game.squareSize + spacing
+
+	-- Buildings keep the nearest of the four facings.
+	local heading, facing = orientationOf(unit)
+	local turnTo = nil
+	if type(unit.orientation) == "table" and not unitDef.isImmobile then
+		turnTo = heading
+	end
+
+	-- adjust for facing of non-square units
+	if BAR.Utilities.IsFacingEW(facing) then
+		xsize, zsize = zsize, xsize
+	end
+
+	local buildFacing = nil
+	if unitDef.isImmobile then
+		-- Round up to whole grid cells so snapping keeps the buildings evenly spaced.
+		xsize = math.ceil(xsize / BUILD_GRID_SIZE) * BUILD_GRID_SIZE
+		zsize = math.ceil(zsize / BUILD_GRID_SIZE) * BUILD_GRID_SIZE
+		buildFacing = BAR.Utilities.FacingToNumber(facing)
+	end
+
+	return {
+		unitDefID = unitDef.id,
+		xsize = xsize,
+		zsize = zsize,
+		facing = facing,
+		turnTo = turnTo,
+		buildFacing = buildFacing,
+	}
+end
+
+local function spawnPlacedUnit(unit, placement, pos)
+	if placement.buildFacing then
+		pos.x, pos.y, pos.z = Spring.Pos2BuildPos(placement.unitDefID, pos.x, pos.y, pos.z, placement.buildFacing)
+	end
+	return spawnUnit(unit, pos, placement.facing, placement.turnTo)
+end
+
 local function spawnUnitLoadout(unitLoadout)
 	local entryUnitIDs = {}
 	for index, unit in ipairs(unitLoadout or {}) do
-		local spacing = unit.spacing or 0
-		---@type table
-		local unitDef = UnitDefNames[unit.unitDefName]
-		local xsize = unitDef.xsize * Game.squareSize + spacing
-		local zsize = unitDef.zsize * Game.squareSize + spacing
-
-		-- Buildings keep the nearest of the four facings.
-		local heading, facing = orientationOf(unit)
-		local turnTo = nil
-		if type(unit.orientation) == "table" and not unitDef.isImmobile then
-			turnTo = heading
-		end
-
-		-- adjust for facing of non-square units
-		if BAR.Utilities.IsFacingEW(facing) then
-			xsize, zsize = zsize, xsize
-		end
-
-		local snapToBuildGrid = unitDef.isImmobile
-		local buildFacing
-		if snapToBuildGrid then
-			-- Round up to whole grid cells so snapping keeps the buildings evenly spaced.
-			xsize = math.ceil(xsize / BUILD_GRID_SIZE) * BUILD_GRID_SIZE
-			zsize = math.ceil(zsize / BUILD_GRID_SIZE) * BUILD_GRID_SIZE
-			buildFacing = BAR.Utilities.FacingToNumber(facing)
-		end
-
+		local placement = placementOf(unit)
 		local center = unit.position
-		local positions = generateGridPositions(center.x, center.y, center.z, unit.quantity or 1, xsize, zsize)
+		local positions =
+			generateGridPositions(center.x, center.y, center.z, unit.quantity or 1, placement.xsize, placement.zsize)
 		local spawnedUnitIDs = {}
 		for _, pos in ipairs(positions) do
-			if snapToBuildGrid then
-				pos.x, pos.y, pos.z = Spring.Pos2BuildPos(unitDef.id, pos.x, pos.y, pos.z, buildFacing)
-			end
-			spawnedUnitIDs[spawnUnit(unit, pos, facing, turnTo)] = true
+			spawnedUnitIDs[spawnPlacedUnit(unit, placement, pos)] = true
 		end
 		entryUnitIDs[index] = spawnedUnitIDs
 	end
@@ -121,6 +146,44 @@ local function spawnUnitLoadout(unitLoadout)
 	for index, unit in ipairs(unitLoadout or {}) do
 		missionOrders.GiveOrders(entryUnitIDs[index], unit.orders)
 	end
+end
+
+--- Spawns units of several unit defs as one grid, with cells that fit the largest of them. Each unit is
+--- placed as an entry's units are.
+---@param unitDefCounts table<string, integer>
+---@return integer[] unitIDs
+local function spawnUnitGroup(unitDefCounts, position, teamID, orientation, unitName)
+	local unitDefNames = table.keys(unitDefCounts)
+	table.sort(unitDefNames)
+
+	local units = {}
+	local placements = {}
+	local quantity, xsize, zsize = 0, 0.0, 0.0
+	for index, unitDefName in ipairs(unitDefNames) do
+		local unit = {
+			unitDefName = unitDefName,
+			position = position,
+			orientation = orientation,
+			teamName = teamID,
+			unitName = unitName,
+		}
+		local placement = placementOf(unit)
+		units[index], placements[index] = unit, placement
+		quantity = quantity + unitDefCounts[unitDefName]
+		xsize = math.max(xsize, placement.xsize)
+		zsize = math.max(zsize, placement.zsize)
+	end
+
+	local positions = generateGridPositions(position.x, position.y, position.z, quantity, xsize, zsize)
+	local unitIDs = {}
+	local positionIndex = 0
+	for index, unit in ipairs(units) do
+		for _ = 1, unitDefCounts[unit.unitDefName] do
+			positionIndex = positionIndex + 1
+			unitIDs[#unitIDs + 1] = spawnPlacedUnit(unit, placements[index], positions[positionIndex])
+		end
+	end
+	return unitIDs
 end
 
 --- Features
@@ -135,7 +198,15 @@ for _, unitDef in pairs(UnitDefs) do
 end
 
 local function spawnFeature(featureDefName, x, y, z, heading, facing, featureName)
+	-- A trigger in FeatureCreated can create features inside this CreateFeature.
+	local mapi = GG.MissionAPI
+	local inProgressSpawnName = mapi.nameOfFeatureBeingSpawned
+	local inProgressSpawnDefID = mapi.defIDOfFeatureBeingSpawned
+	mapi.nameOfFeatureBeingSpawned = featureName
+	mapi.defIDOfFeatureBeingSpawned = FeatureDefNames[featureDefName].id
 	local featureID = Spring.CreateFeature(featureDefName, x, y, z, heading, gaiaTeamID)
+	mapi.nameOfFeatureBeingSpawned = inProgressSpawnName
+	mapi.defIDOfFeatureBeingSpawned = inProgressSpawnDefID
 	local unitDefName = corpseToUnitDefName[featureDefName]
 
 	if featureID and unitDefName then
@@ -155,5 +226,6 @@ end
 
 return {
 	SpawnUnitLoadout = spawnUnitLoadout,
+	SpawnUnitGroup = spawnUnitGroup,
 	SpawnFeatureLoadout = spawnFeatureLoadout,
 }

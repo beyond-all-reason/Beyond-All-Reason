@@ -66,15 +66,45 @@ local metalmapSizeZ = Game.mapSizeZ - 1.5 * metalMapSquareSize
 local metalmapStartX = 1.5 * metalMapSquareSize
 local metalmapStartZ = 1.5 * metalMapSquareSize
 
-local unitXoff = {}
-local unitZoff = {}
+local unitXsize, unitZsize = {}, {}
 for udefID, def in ipairs(UnitDefs) do
-	unitXoff[udefID] = (4 * def.xsize) % 16
-	unitZoff[udefID] = (4 * def.zsize) % 16
+	unitXsize[udefID], unitZsize[udefID] = def.xsize, def.zsize
 end
 
 local metalSpots
 local geoSpots
+-- every spot on the map; metalSpots and geoSpots hold the ones the spot filter lets through
+local allMetalSpots, allGeoSpots
+local spotFilter ---@type (fun(spot: table): boolean)? true leaves the spot out
+
+local function copySpots(spots)
+	if type(spots) ~= "table" then
+		return spots
+	end
+	local copy = {}
+	for i = 1, #spots do
+		copy[i] = spots[i]
+	end
+	return copy
+end
+
+-- in place: everything that cached the list follows
+local function refillSpots(list, all, filter)
+	if type(list) ~= "table" or type(all) ~= "table" then
+		return
+	end
+	local count = 0
+	for i = 1, #all do
+		local spot = all[i]
+		if not (filter and filter(spot)) then
+			count = count + 1
+			list[count] = spot
+		end
+	end
+	for i = #list, count + 1, -1 do
+		list[i] = nil
+	end
+end
 
 ------------------------------------------------------------
 -- Find geothermal spots
@@ -109,6 +139,8 @@ local function GetSpotsGeo()
 				spotCount = spotCount + 1
 				spots[spotCount] = {
 					isGeo = true,
+					ventX = x,
+					ventZ = z,
 					x = GetFootprintPos(x),
 					y = y,
 					z = GetFootprintPos(z),
@@ -155,34 +187,48 @@ local function GetValidStrips(spot)
 	spot.validRight = validRight
 end
 
+local function appendBuildRow(positions, uDefID, facing, testBuild, z, left, right, xoff)
+	local firstX = ceil((left - xoff) / metalMapSquareSize) * metalMapSquareSize + xoff
+	for x = firstX, right, metalMapSquareSize do
+		local y = spGetGroundHeight(x, z)
+		if not testBuild or spTestBuildOrder(uDefID, x, y, z, facing) ~= 0 then
+			positions[#positions + 1] = { x = x, y = y, z = z }
+		end
+	end
+end
+
 local function GetBuildingPositions(spot, uDefID, facing, testBuild)
-	local xoff, zoff
-	if facing == 0 or facing == 2 then
-		xoff = unitXoff[uDefID]
-		zoff = unitZoff[uDefID]
-	else
-		xoff = unitZoff[uDefID]
-		zoff = unitXoff[uDefID]
-	end
-
-	if not spot.validLeft then
-		GetValidStrips(spot)
-	end
-
 	local positions = {}
-	local validLeft = spot.validLeft
-	local validRight = spot.validRight
-	for z, vLeft in pairs(validLeft) do
-		if z % 16 == zoff then
-			for x = metalMapSquareSize * ceil((vLeft + xoff) / metalMapSquareSize) - xoff, metalMapSquareSize * floor((validRight[z] + xoff) / metalMapSquareSize) - xoff, metalMapSquareSize do
-				local y = spGetGroundHeight(x, z)
-				if not (testBuild and spTestBuildOrder(uDefID, x, y, z, facing) == 0) then
-					positions[#positions + 1] = { x = x, y = y, z = z }
-				end
+	local xsize, zsize = unitXsize[uDefID], unitZsize[uDefID]
+	if not xsize or not zsize then
+		return positions
+	end
+	if facing == 1 or facing == 3 then
+		xsize, zsize = zsize, xsize
+	end
+	local halfX, halfZ = xsize * squareSize / 2, zsize * squareSize / 2
+	local xoff, zoff = halfX % metalMapSquareSize, halfZ % metalMapSquareSize
+	if spot.isGeo then
+		-- Recoil requires a vent strictly inside the footprint, half a map square in from each edge.
+		halfX, halfZ = halfX - squareSize / 2, halfZ - squareSize / 2
+		local left = max(buildmapStartX, floor(spot.ventX - halfX) + 1)
+		local right = min(buildmapSizeX, ceil(spot.ventX + halfX) - 1)
+		local top = max(buildmapStartZ, floor(spot.ventZ - halfZ) + 1)
+		local bottom = min(buildmapSizeZ, ceil(spot.ventZ + halfZ) - 1)
+		local firstZ = ceil((top - zoff) / metalMapSquareSize) * metalMapSquareSize + zoff
+		for z = firstZ, bottom, metalMapSquareSize do
+			appendBuildRow(positions, uDefID, facing, testBuild, z, left, right, xoff)
+		end
+	else
+		if not spot.validLeft then
+			GetValidStrips(spot)
+		end
+		for z, left in pairs(spot.validLeft) do
+			if z % metalMapSquareSize == zoff then
+				appendBuildRow(positions, uDefID, facing, testBuild, z, left, spot.validRight[z], xoff)
 			end
 		end
 	end
-
 	return positions
 end
 
@@ -391,9 +437,19 @@ function upget:Initialize()
 	end
 
 	geoSpots = GetSpotsGeo()
+	allMetalSpots, allGeoSpots = copySpots(metalSpots), copySpots(geoSpots)
 	globalScope.resource_spot_finder = {}
 	globalScope.resource_spot_finder.metalSpotsList = metalSpots
 	globalScope.resource_spot_finder.geoSpotsList = geoSpots
+	-- The two lists above are what the interface offers: ApplyFilter(fn) leaves out the spots fn(spot) is
+	-- true for (the shroud hides spots on never seen ground), nil brings all back. These hold every spot.
+	globalScope.resource_spot_finder.allMetalSpots = allMetalSpots
+	globalScope.resource_spot_finder.allGeoSpots = allGeoSpots
+	globalScope.resource_spot_finder.ApplyFilter = function(filter)
+		spotFilter = filter
+		refillSpots(metalSpots, allMetalSpots, filter)
+		refillSpots(geoSpots, allGeoSpots, filter)
+	end
 	globalScope.resource_spot_finder.isMetalMap = isMetalMap
 	globalScope.resource_spot_finder.GetClosestMexSpot = getClosestMex
 	globalScope.resource_spot_finder.GetClosestGeoSpot = getClosestGeo
@@ -410,15 +466,14 @@ function upget:Initialize()
 		end
 		local spots, metalMap = GetSpotsMetal()
 		if type(metalSpots) == "table" and type(spots) == "table" then
-			for i = #metalSpots, 1, -1 do
-				metalSpots[i] = nil
-			end
-			for i = 1, #spots do
-				metalSpots[i] = spots[i]
-			end
+			refillSpots(allMetalSpots, spots)
+			refillSpots(metalSpots, allMetalSpots, spotFilter)
 		else
 			metalSpots = spots
+			allMetalSpots = copySpots(spots)
+			refillSpots(metalSpots, allMetalSpots, spotFilter)
 			globalScope.resource_spot_finder.metalSpotsList = metalSpots
+			globalScope.resource_spot_finder.allMetalSpots = allMetalSpots
 		end
 		isMetalMap = metalMap
 		globalScope.resource_spot_finder.isMetalMap = isMetalMap

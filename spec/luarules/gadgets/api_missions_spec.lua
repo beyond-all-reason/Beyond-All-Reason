@@ -52,9 +52,10 @@ local function loadGadget(options, world)
 			end,
 		},
 		["luarules/mission_api/actions_loader.lua"] = { LoadActionDefinitions = noop, ProcessRawActions = noop },
-		["luarules/mission_api/triggers_loader.lua"] = {
-			LoadTriggerDefinitions = function()
+		["luarules/mission_api/conditions_loader.lua"] = {
+			LoadConditionDefinitions = function()
 				crashes("definitions")
+				return { Types = {} }
 			end,
 			ProcessRawTriggers = noop,
 		},
@@ -66,7 +67,20 @@ local function loadGadget(options, world)
 			ResolveObjectives = noop,
 			ResolveCutscenes = noop,
 		},
-		["luarules/mission_api/variables.lua"] = { ResolveReferences = noop },
+		["luarules/mission_api/variables.lua"] = {
+			ResolveReferences = noop,
+			GetStartingValues = function()
+				return {}
+			end,
+			GetPersistentKeys = function()
+				return {}
+			end,
+		},
+		["luarules/mission_api/batch.lua"] = {
+			Run = function(call)
+				call()
+			end,
+		},
 		["luarules/mission_api/parameter_processing.lua"] = {
 			ProcessValue = noop,
 			ProcessActionParameters = function()
@@ -84,9 +98,11 @@ local function loadGadget(options, world)
 				SpawnFeatureLoadout = noop,
 			}
 		end,
-		["luarules/mission_api/objectives.lua"] = { ActivateStage = noop },
+		["luarules/mission_api/stages.lua"] = { SetInitialStage = noop, ActivateStage = noop, GetCurrentStageID = noop },
 		["luarules/mission_api/orders.lua"] = { UpdateWaits = noop, OnUnitFromFactory = noop },
+		["luarules/mission_api/marching.lua"] = { UpdateSpeeds = noop },
 		["luarules/mission_api/sounds.lua"] = { ProcessSoundQueue = noop },
+		["luarules/mission_api/areas.lua"] = { UpdateReshapes = noop },
 		["luarules/mission_api/area_tracking.lua"] = { UpdateTrackedAreas = noop },
 		["luarules/mission_api/parameter_types.lua"] = { Types = { EffectType = "EffectType" }, Enums = {} },
 		["luarules/mission_api/effects.lua"] = { ClearExpiredEffects = noop },

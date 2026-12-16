@@ -2,38 +2,43 @@
 --- Feature triggers test mission.
 ---
 
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnFeaturesCountdown', 'orderReclaimerReclaimAndResCountdown', 'destroyRocksCountdown' },
+	},
+
 	spawnFeatures = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnFeatures',
 		},
 		actions = { 'createRockToReclaim', 'createRockToDestroy', 'createWreckToResurrect', 'createWreckToAttack', 'spawnReclaimer', 'spawnAttacker', 'orderAttackerDestroyWreck' },
 	},
 
 	orderReclaimerReclaimAndRes = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'orderReclaimerReclaimAndRes',
 		},
 		-- for some reason, CMD.RESURRECT doesn't work in the same frame as its target is spawned
 		actions = { 'orderReclaimerReclaimAndRes' },
 	},
 
 	destroyRocks = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'destroyRocks',
 		},
 		actions = { 'destroyRocks' },
 	},
 
 	rockCreated = {
-		type = triggerTypes.FeatureCreated,
+		type = conditionTypes.FeatureCreated,
 		parameters = {
 			featureDefName = 'rocks30_def_01',
 			area = { x1 = 1600, z1 = 1500, x2 = 2200, z2 = 2100 },
@@ -42,7 +47,7 @@ local triggers = {
 	},
 
 	rockReclaimed = {
-		type = triggerTypes.FeatureReclaimed,
+		type = conditionTypes.FeatureReclaimed,
 		parameters = {
 			featureName = 'theRocks',
 			teamName = 'player',
@@ -51,7 +56,7 @@ local triggers = {
 	},
 
 	rockDestroyed = {
-		type = triggerTypes.FeatureDestroyed,
+		type = conditionTypes.FeatureDestroyed,
 		parameters = {
 			featureName = 'theRocks',
 		},
@@ -59,16 +64,16 @@ local triggers = {
 	},
 
 	unitRessed = {
-		type = triggerTypes.UnitResurrected,
+		type = conditionTypes.UnitResurrected,
 		parameters = {
 			featureName  = 'wreck-to-resurrect',
-			teamName = 'player',
+			includeUnit = { teamName = 'player' },
 		},
 		actions = { 'messageWreckResurrected' },
 	},
 
 	wreckDestroyed = {
-		type = triggerTypes.FeatureDestroyed,
+		type = conditionTypes.FeatureDestroyed,
 		parameters = {
 			featureName = 'wreck-to-destroy',
 		},
@@ -76,7 +81,7 @@ local triggers = {
 	},
 
 	wreckDestroyedInZone = {
-		type = triggerTypes.FeatureDestroyed,
+		type = conditionTypes.FeatureDestroyed,
 		parameters = {
 			featureDefName = 'armllt_dead',
 			area = { x = 2000, z = 2100, radius = 200 },
@@ -86,6 +91,21 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnFeaturesCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnFeatures', seconds = 1, displayed = false },
+	},
+
+	orderReclaimerReclaimAndResCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderReclaimerReclaimAndRes', seconds = 2, displayed = false },
+	},
+
+	destroyRocksCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'destroyRocks', seconds = 5, displayed = false },
+	},
 
 	createRockToReclaim = {
 		type = actionTypes.CreateFeatures,

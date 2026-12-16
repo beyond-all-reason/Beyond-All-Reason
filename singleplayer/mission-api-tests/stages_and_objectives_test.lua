@@ -2,7 +2,7 @@
 --- Stages and objectives test mission.
 ---
 
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local initialStage = 'gate'
@@ -21,25 +21,29 @@ local objectives = {
 	-- Stage gate: quick and slow share a nextStage
 	quick = {
 		textKey = 'gate_quick',
-		trigger = { type = triggerTypes.TimeElapsed, parameters = { seconds = 2 } },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'quick' },
 		nextStage = 'observer',
 		onActivated = 'quickActivated',
 	},
 	slow = {
 		textKey = 'gate_slow',
-		trigger = { type = triggerTypes.TimeElapsed, parameters = { seconds = 5 } },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'slow' },
 		nextStage = 'observer',
 	},
 	bonus = {
 		textKey = 'gate_bonus',
-		trigger = { type = triggerTypes.TimeElapsed, parameters = { seconds = 3 } },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'bonus' },
 	},
 
 	-- Stage observer: route's nextStage is the decoy, but its onCompleted trigger
 	-- changes to failure first, so the gate stands down.
 	route = {
 		textKey = 'observer_route',
-		trigger = { type = triggerTypes.TimeElapsed, parameters = { seconds = 7 } },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'route' },
 		nextStage = 'decoy',
 		onCompleted = 'routeCompleted',
 	},
@@ -60,7 +64,8 @@ local objectives = {
 	},
 	partner = {
 		textKey = 'cancel_partner',
-		trigger = { type = triggerTypes.TimeElapsed, parameters = { seconds = 12 } },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'partner' },
 		nextStage = 'activation',
 	},
 
@@ -74,9 +79,10 @@ local objectives = {
 	-- evaluates only once activated. Its onCompleted trigger moves on.
 	count = {
 		textKey = 'activation_count',
-		amount = 3,
 		hidden = true,
-		trigger = { type = triggerTypes.UnitsOwned, parameters = { unitName = 'probe', teamName = 'player' } },
+		type = conditionTypes.UnitsOwned,
+		parameters = { unitName = 'probe', teamName = 'player' },
+		atLeast = 3,
 		onActivated = 'countActivated',
 		onProgress = 'countProgressed',
 		onCompleted = 'countCompleted',
@@ -91,122 +97,209 @@ local objectives = {
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'quickCountdown',
+			'slowCountdown',
+			'bonusCountdown',
+			'routeCountdown',
+			'partnerCountdown',
+			'failDoomedCountdown',
+			'cancelFlakyCountdown',
+			'completeFlakyCountdown',
+			'probeLingeringCountdown',
+			'spawnFirstProbeCountdown',
+			'probeBeforeActivationCountdown',
+			'activateCountCountdown',
+			'spawnSecondProbeCountdown',
+			'spawnThirdProbeCountdown',
+			'probeAfterEntryCountdown',
+			'completeFutureCountdown',
+		},
+	},
+
 	-- Stage gate.
 	quickActivated = {
-		type = triggerTypes.Event,
+		type = conditionTypes.Event,
 		actions = { 'reportQuickActivated' },
 	},
 
 	-- Stage observer: route completes at 7 s.
 	routeCompleted = {
-		type = triggerTypes.Event,
+		type = conditionTypes.Event,
 		actions = { 'changeToFailure' },
 	},
 
 	-- Stage failure.
 	failDoomed = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'failure' } },
-		parameters = { seconds = 9 },
+		parameters = { countdownID = 'failDoomed' },
 		actions = { 'failDoomed' },
 	},
 	doomedFailed = {
-		type = triggerTypes.Event,
+		type = conditionTypes.Event,
 		actions = { 'reportDoomedFailed' },
 	},
 
 	-- Stage cancel: partner completes at 12 s.
 	cancelFlaky = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'cancel' } },
-		parameters = { seconds = 11 },
+		parameters = { countdownID = 'cancelFlaky' },
 		actions = { 'cancelFlaky' },
 	},
 	flakyCanceled = {
-		type = triggerTypes.Event,
+		type = conditionTypes.Event,
 		actions = { 'reportFlakyCanceled' },
 	},
 	completeFlaky = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'cancel' } },
-		parameters = { seconds = 14 },
+		parameters = { countdownID = 'completeFlaky' },
 		actions = { 'completeFlaky' },
 	},
 
 	-- Stage activation.
 	probeLingering = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'activation' } },
-		parameters = { seconds = 15 },
+		parameters = { countdownID = 'probeLingering' },
 		actions = { 'probeLingering' },
 	},
 	spawnFirstProbe = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'activation' } },
-		parameters = { seconds = 16 },
+		parameters = { countdownID = 'spawnFirstProbe' },
 		actions = { 'spawnOneProbe' },
 	},
 	probeBeforeActivation = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'activation' } },
-		parameters = { seconds = 17 },
+		parameters = { countdownID = 'probeBeforeActivation' },
 		actions = { 'probeCount', 'activateFuture' },
 	},
 	activateCount = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'activation' } },
-		parameters = { seconds = 18 },
+		parameters = { countdownID = 'activateCount' },
 		actions = { 'activateCount', 'showCount' },
 	},
 	countActivated = {
-		type = triggerTypes.Event,
+		type = conditionTypes.Event,
 		actions = { 'reportCountActivated' },
 	},
 	spawnSecondProbe = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'activation' } },
-		parameters = { seconds = 19 },
+		parameters = { countdownID = 'spawnSecondProbe' },
 		actions = { 'spawnOneProbe' },
 	},
 	countProgressed = {
-		type = triggerTypes.Event,
+		type = conditionTypes.Event,
 		actions = { 'reportCountProgressed' },
 	},
 	spawnThirdProbe = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'activation' } },
-		parameters = { seconds = 20 },
+		parameters = { countdownID = 'spawnThirdProbe' },
 		actions = { 'spawnOneProbe' },
 	},
 	countCompleted = {
-		type = triggerTypes.Event,
+		type = conditionTypes.Event,
 		actions = { 'changeToFinal' },
 	},
 	lingeringCanceled = {
-		type = triggerTypes.Event,
+		type = conditionTypes.Event,
 		actions = { 'reportLingeringCanceled' },
 	},
 
 	-- Stage final.
 	probeAfterEntry = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'final' } },
-		parameters = { seconds = 21 },
+		parameters = { countdownID = 'probeAfterEntry' },
 		actions = { 'probeFuture', 'probeLingering' },
 	},
 	completeFuture = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		settings = { stages = { 'final' } },
-		parameters = { seconds = 22 },
+		parameters = { countdownID = 'completeFuture' },
 		actions = { 'completeFuture' },
 	},
 	futureCompleted = {
-		type = triggerTypes.Event,
+		type = conditionTypes.Event,
 		actions = { 'reportComplete', 'victory' },
 	},
 }
 
 local actions = {
+
+	quickCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'quick', seconds = 2, displayed = false },
+	},
+	slowCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'slow', seconds = 5, displayed = false },
+	},
+	bonusCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'bonus', seconds = 3, displayed = false },
+	},
+	routeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'route', seconds = 7, displayed = false },
+	},
+	partnerCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'partner', seconds = 12, displayed = false },
+	},
+	failDoomedCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'failDoomed', seconds = 9, displayed = false },
+	},
+	cancelFlakyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'cancelFlaky', seconds = 11, displayed = false },
+	},
+	completeFlakyCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'completeFlaky', seconds = 14, displayed = false },
+	},
+	probeLingeringCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'probeLingering', seconds = 15, displayed = false },
+	},
+	spawnFirstProbeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnFirstProbe', seconds = 16, displayed = false },
+	},
+	probeBeforeActivationCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'probeBeforeActivation', seconds = 17, displayed = false },
+	},
+	activateCountCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'activateCount', seconds = 18, displayed = false },
+	},
+	spawnSecondProbeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnSecondProbe', seconds = 19, displayed = false },
+	},
+	spawnThirdProbeCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnThirdProbe', seconds = 20, displayed = false },
+	},
+	probeAfterEntryCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'probeAfterEntry', seconds = 21, displayed = false },
+	},
+	completeFutureCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'completeFuture', seconds = 22, displayed = false },
+	},
 
 	changeToFailure = {
 		type = actionTypes.ChangeStage,

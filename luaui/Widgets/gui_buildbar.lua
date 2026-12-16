@@ -28,6 +28,7 @@ local ROTATION = require("luaui/Include/minimap_utils").ROTATION
 
 local vsx, vsy = spGetViewGeometry()
 local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale", 1) or 1)
+local layoutChanged = false -- ViewResize ran: Update lays the bar out again
 
 -- saved values
 local bar_side = 1 --left:0,top:2,right:1,bottom:3
@@ -203,6 +204,8 @@ end
 
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	layoutChanged = true
 
 	bgpadding = WG.FlowUI.elementPadding
 	elementCorner = WG.FlowUI.elementCorner
@@ -787,7 +790,8 @@ function widget:Update(dt)
 	end
 
 	sec = sec + dt
-	local doupdate = false
+	local doupdate = layoutChanged
+	layoutChanged = false
 
 	-- Check if factory list changed (factories created/destroyed)
 	if factoryListChanged then

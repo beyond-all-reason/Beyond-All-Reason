@@ -265,6 +265,7 @@ function doClearUnit()
 		spEcho("All state prefs removed for unit: " .. name)
 	end
 	Spring.PlaySoundFile(clearSound, 0.6, "ui")
+	return true
 end
 
 function widget:CommandNotify(cmdID, cmdParams, cmdOpts)

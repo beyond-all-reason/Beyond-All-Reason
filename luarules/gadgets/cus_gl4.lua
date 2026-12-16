@@ -755,7 +755,11 @@ local function initMaterials()
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
+		-- HEALTH_TEXTURING divides health by build progress as the visible pass does; without it a unit under
+		-- construction would cast a heavily displaced shadow.
 		shadowDefinitions = {
+			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
+			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			itsXmas and "#define XMAS 1" or "",
 		},
 		reflectionDefinitions = {
@@ -782,6 +786,8 @@ local function initMaterials()
 			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
 		shadowDefinitions = {
+			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
+			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			"#define USESKINNING",
 			itsXmas and "#define XMAS 1" or "",
 		},
@@ -2672,6 +2678,25 @@ local function DisableCUSGL4(optName, _, _, playerID)
 	gadget:Shutdown()
 end
 
+-- Tree Wind setting: only trees lose the wind bit, raptors use it for their wobble
+local OPTION_TREEWIND = 2048
+local function SetTreeWind(enabled)
+	for _, binName in ipairs({ "tree", "treepbr" }) do
+		local bin = uniformBins[binName]
+		if HasBit(bin.bitOptions, OPTION_TREEWIND) ~= enabled then
+			bin.bitOptions = bin.bitOptions + (enabled and OPTION_TREEWIND or -OPTION_TREEWIND)
+		end
+	end
+end
+SetTreeWind(Spring.GetConfigInt("TreeWind", 1) == 1)
+
+local function TreeWindCUSGL4(_, line, _, playerID)
+	if playerID ~= Spring.GetLocalPlayerID() then
+		return
+	end
+	SetTreeWind(tonumber(line) ~= 0)
+end
+
 local xmasChecked = false
 function gadget:GameFrame(n)
 	-- unit_xmas sets it while synced gadgets load, so reading it once is enough (SYNCED reads cross Lua states)
@@ -2882,9 +2907,12 @@ local function FreeTextures() -- pre we are using 2200mb
 	end
 end
 
+local RefreshUnit -- defined with UpdateUnit below
+
 function gadget:Initialize()
 	gadgetHandler:AddChatAction("reloadcusgl4", ReloadCUSGL4)
 	gadgetHandler:AddChatAction("disablecusgl4", DisableCUSGL4)
+	gadgetHandler:AddChatAction("treewind", TreeWindCUSGL4)
 	gadgetHandler:AddChatAction("cusgl4updaterate", CUSGL4updaterate)
 	gadgetHandler:AddChatAction("debugcusgl4", DebugCUSGL4)
 	gadgetHandler:AddChatAction("dumpcusgl4", DumpCUSGL4)
@@ -2906,7 +2934,13 @@ function gadget:Initialize()
 	GG.CUSGL4.GetShader = GetShader
 	GG.CUSGL4.GetShaderName = GetShaderName
 	GG.CUSGL4.SetShaderUniforms = SetShaderUniforms
+	GG.CUSGL4.RefreshUnit = RefreshUnit
 	GG.CUSGL4.enabled = true
+
+	-- Features without a team read the last palette slot (2047)
+	if Spring.SetCustomPaletteColor and Engine.maxCustomPaletteID then
+		Spring.SetCustomPaletteColor(Engine.maxCustomPaletteID, 0, 0, 0)
+	end
 end
 
 function gadget:Shutdown()
@@ -2992,6 +3026,15 @@ local function UpdateUnit(unitID, flag)
 	numdestroyedUnits = numdestroyedUnits + 1
 	destroyedUnitIDs[numdestroyedUnits] = unitID
 	destroyedUnitDrawFlags[numdestroyedUnits] = flag
+end
+
+-- Uploads a drawn unit's instance data again, e.g. for a new palette index.
+RefreshUnit = function(unitID)
+	local flag = Spring.GetUnitDrawFlag(unitID)
+	if flag > 0 and flag < 128 then
+		UpdateUnit(unitID, 0)
+		UpdateUnit(unitID, flag)
+	end
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
@@ -3279,6 +3322,10 @@ function gadget:DrawOpaqueUnitsLua(deferredPass, drawReflection, drawRefraction)
 	if not preloadedResources and Spring.GetGameFrame() > 0 then
 		tracy.ZoneBeginN("G:CUS:DrawOpaqueUnitsLua:FallbackPreload")
 		PreloadRemainingResources()
+		-- turn depth test and depth writes back on (the late warm-up left them off),
+		-- so the units drawn next hide their far parts behind their near parts
+		gl.DepthTest(true)
+		gl.DepthMask(true)
 		tracy.ZoneEnd()
 	end
 	tracy.ZoneBeginN("G:CUS:DrawOpaqueUnitsLua:ResolveDrawPass")

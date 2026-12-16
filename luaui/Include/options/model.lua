@@ -1289,19 +1289,13 @@ function model.syncValues(isHeld)
 		if option.widget ~= nil and option.type == "bool" and option.value ~= GetWidgetToggleValue(option.widget) then
 			option.value = GetWidgetToggleValue(option.widget)
 			changes = true
-		elseif option.current then -- (a value its owner changes too: the guide closed by its own button)
-			local value = option.current()
-			if value ~= option.value then
-				option.value = value
-				changes = true
-			end
 		end
 	end
 	local resolution = getOption("resolution")
 	if resolution and resolution.onload then
 		local before = resolution.options[resolution.value]
-		resolution.onload(resolution)
-		changes = changes or resolution.options[resolution.value] ~= before
+		local moved = resolution.onload(resolution) -- true: the window went to another display
+		changes = changes or moved or resolution.options[resolution.value] ~= before
 	end
 	if rereadBound(isHeld) then
 		changes = true
@@ -1325,9 +1319,9 @@ function model.syncValues(isHeld)
 	return changes
 end
 
--- What was put off to the next update: pickingId is the option whose color is still being picked, and
--- whose scheduled apply waits for that.
-function model.runScheduled(pickingId)
+-- What was put off to the next update: heldId is the option still being changed (its slider held, its
+-- color being picked), whose scheduled apply waits for that.
+function model.runScheduled(heldId)
 	-- widgetHandler:EnableWidget/DisableWidget are deferred but are used to change displayed options. This is a solution to update the options list after next frame.
 	if model.scheduleInit then
 		model.scheduleInit = nil
@@ -1335,7 +1329,7 @@ function model.runScheduled(pickingId)
 	end
 
 	local scheduled = model.scheduledApply
-	if scheduled and scheduled[1] <= os.clock() and scheduled[2] ~= pickingId then
+	if scheduled and scheduled[1] <= os.clock() and scheduled[2] ~= heldId then
 		applyOptionValueByID(scheduled[2], nil, true, true)
 		model.scheduledApply = nil
 	end
@@ -1397,6 +1391,7 @@ function model.api()
 	api.getCameraSmoothness = function()
 		return state.cameraTransitionTime
 	end
+	api.masterVolumeMuted = upkeep.masterVolumeMuted
 	api.addOptions = function(newOptions)
 		for _, option in ipairs(newOptions) do
 			option.group = "custom"

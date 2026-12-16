@@ -4,37 +4,57 @@
 --- Locks input from 3 s to 20 s. Only Esc and the menu buttons should work in between.
 ---
 
-local triggerTypes = GG['MissionAPI'].TriggerDefinitions.Types
+local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'introCountdown', 'lockCountdown', 'unlockCountdown' },
+	},
+
 	intro = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'intro',
 		},
 		actions = { 'messageIntro' },
 	},
 
 	lock = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'lock',
 		},
 		actions = { 'lock', 'messageLocked' },
 	},
 
 	unlock = {
-		type = triggerTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'unlock',
 		},
 		actions = { 'unlock', 'messageUnlocked' },
 	},
 }
 
 local actions = {
+
+	introCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'intro', seconds = 1, displayed = false },
+	},
+
+	lockCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'lock', seconds = 3, displayed = false },
+	},
+
+	unlockCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'unlock', seconds = 20, displayed = false },
+	},
 
 	messageIntro = {
 		type = actionTypes.SendMessage,

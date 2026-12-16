@@ -285,8 +285,39 @@ config = {
 	autoMaximizeOnGameStart = false, -- Automatically maximize PIP when the game starts (players only, not spectators)
 	hideAICommands = true, -- Hide command queues from AI players (default: enabled)
 	showSpectatorPings = true, -- Show map pings from spectators on PIPs
+	mapMarker = { -- The map ping marker: corner brackets that burst in, dip, bounce until they settle, turn upright and fade out
+		lifetime = 5.5, -- Seconds a marker lives
+		fadeTime = 1.5, -- Its last seconds, fading out
+		shrinkTime = 1.5, -- Its last seconds, shrinking to endSize
+		replacedFadeTime = 0.4, -- Seconds to fade once the same player marks nearby again
+		-- half sizes in px at 1080p, each on its own
+		startSize = 600, -- Where it bursts in from
+		dipSize = 36, -- Bottom of the dip that follows the burst, where the bounces start (the same as size = no dip, no bounces)
+		size = 64, -- At rest
+		endSize = 52, -- What it shrinks to by the end (the same as size = no shrink)
+		startFit = 0.6, -- When startSize reaches past what the PIP shows: how much of that excess is taken off (0 = none, 1 = starts at its edge)
+		sizeAtMinZoom = 0.45, -- Size multiplier fully zoomed out...
+		sizePerZoom = 0.66, -- ...plus this per unit of zoom
+		thickness = 4, -- Line thickness in px at 1080p
+		backing = 1.3, -- Dark backing around the lines, in px
+		armLength = 0.34, -- Share of a side each bracket arm covers (0.5 closes the square)
+		burstTime = 0.56, -- Seconds from startSize down to size
+		bounceRate = 10, -- Radians per second of the bounces out of the dip (11: out and back in 0.57 s; 0 = no overshoot)
+		bounceSettle = 2.5, -- How fast the bounces die down (1.1: they halve every 0.63 s)
+		bounceLight = 0.66, -- How far the colour goes toward white at the widest of the first bounce (0 = none)
+		turn = 180, -- Degrees it turns in total (a multiple of 90 ends upright)
+		turnSettle = 3, -- How soon the turn comes to rest (higher = sooner)
+		brighten = 1.15, -- Team colour multiplier
+		flashTime = 0.3, -- Seconds it goes from white to the team colour (0 = no flash)
+		coreWidth = 0.5, -- Light stripe along the arms, as a share of the thickness (0 = none)
+		coreLight = 0.6, -- How far that stripe goes from the team colour to white
+		echoes = 15, -- Fainter copies trailing the motion (0 = none; drawn in the shader, so cheap)
+		echoLag = 0.02, -- Seconds each copy trails the one before it
+		echoAlpha = 0.4, -- Opacity of the first copy (the n-th has 1/n of it)
+	},
 	showMapDrawings = Spring.GetConfigInt("PipShowMapDrawings", 1) == 1, -- Show non-spectator map drawing lines on PIPs
 	mapDrawingDuration = math.max(0.1, Spring.GetConfigFloat("PipMapDrawingDuration", 15)), -- Seconds before map drawing lines disappear
+	iconScaleUIShare = 0.25, -- How much of the UI icon scale (UnitIconScaleUI) PIP icons follow: 0.25 = slider 2 gives 1.25x
 	showViewRectangleOnMinimap = false, -- Show the PIP view rectangle on the engine minimap
 	showViewRectangleInWorld = false, -- Show the PIP view rectangle as an outline in the 3D world
 	engineMinimapFallback = true, -- Use engine minimap when fully zoomed out (performance fallback)
@@ -577,6 +608,8 @@ local miscState = {
 	hadSavedConfig = false,
 	savedGameID = nil, -- GameID from saved config for new game detection
 	hasOpenedPIPThisGame = false, -- Whether PIP has been opened/maximized at least once this game
+	cameraPointed = false, -- Whether the camera spot comes from this game (its config, the API, a first open)
+	defTables = nil, -- The per-def tables Initialize filled, for a PIP that starts later
 	pipUnits = {},
 	pipFeatures = {},
 	pipViewAllyTeamID = nil, -- Allyteam whose LOS is represented by the current PIP render
@@ -596,6 +629,7 @@ local miscState = {
 	minimapRestoreAtMinZoom = false, -- Whether the restored minimap camera was at minimum zoom (snap to recalculated min)
 	minimapInitialRotationSyncPending = false, -- One-shot rotation/layout resync after startup or reload
 	minimapMinimized = false, -- Whether the minimap is hidden via MinimapMinimize config (minimap mode only)
+	minimapMinimizeWanted = Spring.GetConfigInt("MinimapMinimize", 0) == 1, -- the config (SettingChanged keeps it)
 	minimapMinimizeAnimating = false, -- Whether a minimap minimize animation is in progress
 	engineMinimapActive = false, -- Whether engine minimap fallback is currently rendering (tracks transitions)
 	-- minimap mode inside another widget's frame (WG.minimap.setExternalFrame): the screen rect it gives
@@ -1817,7 +1851,7 @@ local pipUseGeometryShader = (gl.LuaShader and gl.LuaShader.isGeometryShaderSupp
 local gl4Icons = {
 	INSTANCE_STEP = 12, -- floats per icon instance (3 x vec4)
 	MAX_INSTANCES = 16384, -- pre-allocated capacity (covers 16k units without resize)
-	LAYER_GROUND = 1, -- icontype drawOrder used when an icontype has none (0 structures .. 3 commanders)
+	LAYER_GROUND = 10, -- first mobile icontype drawOrder (lower ones are structures); also the fallback
 	enabled = false, -- Set true after successful init
 	atlas = nil, -- Engine '$icons' texture string
 	atlasUVs = {}, -- [unitDefID] = {u0, v0, u1, v1} (UV rect in atlas, Y-flipped)
@@ -1829,10 +1863,10 @@ local gl4Icons = {
 	uniformLocs = {}, -- Cached uniform locations
 	unitDefCache = {}, -- [unitID] = unitDefID (lazy-populated, cleared on unit death/give)
 	unitTeamCache = {}, -- [unitID] = teamID (lazy-populated, cleared on unit give)
-	unitDefLayer = {}, -- [unitDefID] = icontype drawOrder (0=structure,1=ground,2=air,3=commander) — built once at init
-	maxLayer = 3,
+	unitDefLayer = {}, -- [unitDefID] = icontype drawOrder (see gamedata/icontypes.lua) — built once at init
+	maxLayer = 10, -- highest drawOrder in use, at least LAYER_GROUND
 	instanceData = nil, -- Pre-allocated flat float array (MAX_INSTANCES * INSTANCE_STEP)
-	sortKeys = {}, -- [unitID] = sortKey (layer*1e6 + x+z) for stable position-based draw order
+	sortKeys = {}, -- [unitID] = sortKey (layer*1e5 + z) for stable position-based draw order
 	cachedPosX = {}, -- [unitID] = worldX (cached from sort pass, reused in processUnit)
 	cachedPosZ = {}, -- [unitID] = worldZ (cached from sort pass, reused in processUnit)
 	_buildingBuf = {}, -- Reused buffer: immobile building IDs for current frame
@@ -1898,15 +1932,22 @@ function gl4Icons.QueueUnitpicWarm(defID)
 	end
 end
 
--- Cached MinimapIconScale config read (TTL 1s): several per-render paths need it and
--- Spring.GetConfigFloat is an engine call. Sites that WRITE the config reset the expiry.
-function gl4Icons.GetMinimapIconScale()
+-- Icon scale on top of MinimapIconScale: part of the in-world icon scale (UnitIconScaleUI, the
+-- "Icon scale" setting; config.iconScaleUIShare of its distance from 1). Config reads cached
+-- (TTL 1s): several per-render paths need them and Spring.GetConfigFloat is an engine call.
+-- Lua writes reset the expiry (SettingChanged); the TTL catches console and engine writes.
+function gl4Icons.GetIconScale()
 	local nowClock = os.clock()
-	if nowClock >= (gl4Icons.minimapIconScaleExpiry or 0) then
+	if nowClock >= (gl4Icons.iconScaleExpiry or 0) then
+		gl4Icons.iconScaleUICached = Spring.GetConfigFloat("UnitIconScaleUI", 1)
 		gl4Icons.minimapIconScaleCached = Spring.GetConfigFloat("MinimapIconScale", 3.5)
-		gl4Icons.minimapIconScaleExpiry = nowClock + 1.0
+		gl4Icons.iconScaleExpiry = nowClock + 1.0
 	end
-	return gl4Icons.minimapIconScaleCached
+	return 1 + (gl4Icons.iconScaleUICached - 1) * config.iconScaleUIShare
+end
+
+function gl4Icons.GetIconBaseSize()
+	return gl4Icons.GetIconScale() * gl4Icons.minimapIconScaleCached
 end
 
 function gl4Icons.DeactivateUnitpics()
@@ -2038,6 +2079,102 @@ local gl4Prim = {
 	lineUniformLocs = {},
 }
 
+-- Line segments with a per-instance pixel width (laser beams, missile and plasma trails),
+-- drawn in one call where the immediate-mode lines used to be drawn.
+---@class PipSegmentBatch
+---@field STEP integer floats per instance: x1, z1, x2, z2, r, g, b, a1, a2, width, 0, 0
+---@field MAX integer
+---@field enabled boolean
+---@field data number[]
+---@field count integer
+---@field vbo VBO?
+---@field vao VAO?
+---@field shader integer?
+---@field uniformLocs table<string, integer>?
+gl4Prim.segments = {
+	STEP = 12,
+	MAX = 16384,
+	enabled = false,
+	data = {},
+	count = 0,
+}
+
+-- One explosion instance ring (fields described in gl4Prim.explosions.NewRing)
+---@class PipExplosionRing
+---@field vbo VBO
+---@field vao VAO
+---@field data number[]
+---@field owner table<integer, table>
+---@field expiry table<integer, integer>
+---@field used number
+---@field head number
+---@field tail number
+---@field liveCount number
+---@field dirtyFirst number
+---@field dirtyCount number
+---@field wheel table<integer, number[]> radii of the explosions that expire at frame % WHEEL
+---@field wheelLightning table<integer, integer>
+---@field counts table<number, integer>
+---@field radii number[]
+---@field radiiDirty boolean
+---@field alive number
+---@field lightning number
+---@field lastFrame number?
+---@field losKey integer|false
+---@field stamp integer?
+
+-- Explosions: each one is written once into an instance ring when it happens; the shader
+-- animates every layer from the game frame, so the per-refresh cost does not grow with the
+-- number of explosions. `live` holds game explosions, `hist` the ones replayed while rewinding.
+---@class PipExplosionBatches
+---@field STEP integer floats per instance: 4 x vec4
+---@field CAPACITY integer
+---@field WHEEL integer expiry wheel slots (game frames); explosions live at most 63 frames
+---@field MAIN_FIRST integer mesh vertex ranges, 6 vertices per quad: 6 layered circles,
+---@field MAIN_COUNT integer
+---@field SPARK_FIRST integer 9 lightning sparks,
+---@field SPARK_COUNT integer
+---@field OVERLAY_FIRST integer 2 above-icons glow circles
+---@field OVERLAY_COUNT integer
+---@field enabled boolean
+---@field baseInstance boolean
+---@field shader integer?
+---@field uniformLocs table<string, integer>?
+---@field meshVBO VBO?
+---@field live PipExplosionRing?
+---@field hist PipExplosionRing?
+---@field pendingRing PipExplosionRing? ring to draw in this refresh's GL4FlushEffects
+---@field pendingFrame number
+---@field pendingMinRadius number
+---@field pendingSparks boolean
+---@field histAlive integer
+---@field histOverlay integer
+---@field histLightning integer
+---@field histCounts table<number, integer>
+---@field histRadii number[]
+---@field [string] any
+gl4Prim.explosions = {
+	STEP = 16,
+	CAPACITY = 4096,
+	WHEEL = 128,
+	MAIN_FIRST = 0,
+	MAIN_COUNT = 36,
+	SPARK_FIRST = 36,
+	SPARK_COUNT = 54,
+	OVERLAY_FIRST = 90,
+	OVERLAY_COUNT = 12,
+	enabled = false,
+	baseInstance = false,
+	pendingFrame = 0,
+	pendingMinRadius = 0,
+	pendingSparks = false,
+	histAlive = 0,
+	histOverlay = 0,
+	histLightning = 0,
+	histCounts = {},
+	histRadii = {},
+}
+
 -- One preallocated instance per active builder and one draw call for the layer.
 -- Worker tasks are sampled at sim cadence; UV motion stays smooth between scans.
 gl4Prim.nanoStreams = {
@@ -2137,7 +2274,6 @@ local cache = {
 	radiusSqs = {},
 	featureRadiusSqs = {},
 	projectileSizes = {},
-	explosions = {},
 	laserBeams = {},
 	laserBeamIndices = {},
 	iconShatters = {},
@@ -2948,7 +3084,7 @@ local buttons = {
 	},
 	{
 		texture = "LuaUI/Images/pip/PipHelp.png",
-		tooltipKey = "ui.pip.help",
+		tooltipKey = "ui.pip.controls.title",
 		command = "pip_help",
 		OnPress = function()
 			-- No action: the help button only shows its tooltip on hover
@@ -3018,6 +3154,73 @@ local shaders = {
 		uniformInt = {
 			losTex = 0,
 			radarTex = 1,
+		},
+	},
+	-- Shroud: ground never seen, from Height Fog GL4's fog of war mask (G = ever seen).
+	-- Reads the mask as the world pass does: cells rounded off at a mip, same edge softness.
+	shroud = nil,
+	shroudCode = {
+		vertex = [[
+			#version 150 compatibility
+			out vec2 maskUV;
+			void main() {
+				maskUV = gl_MultiTexCoord0.st;
+				gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+			}
+		]],
+		fragment = [[
+			#version 150 compatibility
+			uniform sampler2D maskTex;
+			uniform sampler2D cloudTex; // the fog texture: B wisps
+			uniform vec4 shroud; // rgb colour, a amount
+			uniform vec4 edge; // x mip the 64 elmo cells are rounded at, y softness, w erosion (0 = plain edge)
+			uniform vec4 cloud; // x uv per elmo, y detail tiling, z turbulence, w stretch along the wind
+			uniform vec4 flow; // xy wind direction, z side drift
+			uniform vec4 drift; // xy elmos drifted, zw map size
+			in vec2 maskUV;
+			// four taps of a coarse mip half a texel apart (fow_bake.frag.glsl)
+			vec2 Rounded(vec2 uv, float lod) {
+				vec2 texel = exp2(lod) / vec2(textureSize(maskTex, 0)) * 0.5;
+				return 0.25 * (textureLod(maskTex, uv + texel * vec2(1.0, 0.4), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(-0.4, 1.0), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(-1.0, -0.4), lod).rg
+					+ textureLod(maskTex, uv + texel * vec2(0.4, -1.0), lod).rg);
+			}
+			// FowTap of height_fog.frag.glsl
+			vec4 CloudTap(vec2 xz, float tiling, float speed, float sideDrift) {
+				vec2 moved = xz - drift.xy * speed;
+				vec2 p = vec2(dot(moved, flow.xy), dot(moved, vec2(-flow.y, flow.x)));
+				p.x /= cloud.w;
+				p.y += flow.z * sideDrift;
+				return texture(cloudTex, p * cloud.x * tiling);
+			}
+			void main() {
+				if (any(lessThan(maskUV, vec2(0.0))) || any(greaterThan(maskUV, vec2(1.0)))) {
+					discard;
+				}
+				vec2 mask = edge.x > 0.0 ? Rounded(maskUV, edge.x) : textureLod(maskTex, maskUV, 0.0).rg;
+				float middle = 0.5;
+				float width = edge.y;
+				if (edge.w > 0.0) {
+					// zoomed in, the fog texture's wisps break the edge up. They move it both ways inside
+					// the rounded edge's own width, so the covered area holds at every zoom
+					// (the world pass pulls its edge back over the wide band instead)
+					vec2 xz = maskUV * drift.zw;
+					vec2 warp = (CloudTap(xz + 311.0, 0.43, 0.35, 0.11).rb - 0.5) * cloud.z;
+					float wisps = mix(CloudTap(xz + warp, 1.0, 1.0, 0.0).b,
+						CloudTap(xz + warp * 0.5 + 517.0, cloud.y, 1.6, 0.07).b, 0.35);
+					middle += (wisps - 0.5) * 0.5 * edge.w;
+					width = mix(width, 0.12, edge.w);
+				}
+				// in sight counts as seen
+				float never = 1.0 - smoothstep(middle - width, middle + width, max(mask.g, mask.r));
+				float amount = never * shroud.a;
+				gl_FragColor = vec4(shroud.rgb * amount, amount); // premultiplied
+			}
+		]],
+		uniformInt = {
+			maskTex = 0,
+			cloudTex = 1,
 		},
 	},
 	-- Decal blit: mixes decal texture towards white (multiply identity) to reduce intensity
@@ -4165,6 +4368,255 @@ gl4Prim.lineShaderCode = {
 	]],
 }
 
+-- Segment shader: one instance per line segment with its own pixel width (beams, trails).
+-- Expanded along the minor axis to the rounded width, like a GL wide line, so it covers the
+-- same pixels.
+gl4Prim.segmentShaderCode = {
+	vertex = [[
+		#version 330
+		layout(location = 0) in vec2 quadPos;
+		layout(location = 1) in vec4 segPos;   // x1, z1, x2, z2 (world)
+		layout(location = 2) in vec4 segColor; // r, g, b, alpha at the first end
+		layout(location = 3) in vec4 segExtra; // alpha at the second end, width (px), 0, 0
+
+		uniform vec2 wtp_scale;
+		uniform vec2 wtp_offset;
+		uniform vec2 ndcScale;
+		uniform vec2 rotSC;
+		uniform vec2 rotCenter;
+
+		out vec4 f_color;
+
+		vec2 toPip(vec2 w) {
+			vec2 p = wtp_offset + w * wtp_scale;
+			vec2 d = p - rotCenter;
+			return rotCenter + vec2(d.x*rotSC.y - d.y*rotSC.x, d.x*rotSC.x + d.y*rotSC.y);
+		}
+
+		void main() {
+			vec2 p1 = toPip(segPos.xy);
+			vec2 p2 = toPip(segPos.zw);
+			vec2 d = p2 - p1;
+			float hw = max(1.0, floor(segExtra.y + 0.5)) * 0.5;
+			vec2 off = abs(d.x) >= abs(d.y) ? vec2(0.0, hw) : vec2(hw, 0.0);
+			float along = quadPos.x * 0.5 + 0.5;
+			vec2 p = mix(p1, p2, along) + off * quadPos.y;
+			gl_Position = vec4(p * ndcScale - 1.0, 0.0, 1.0);
+			f_color = vec4(segColor.rgb, mix(segColor.a, segExtra.x, along));
+		}
+	]],
+	fragment = gl4Prim.lineShaderCode.fragment,
+}
+
+-- Explosion shader: each explosion is uploaded once and animated here from the game frame.
+-- Mesh vertex (corner.xy, kind, index): kind 0 = the layered circles of the normal pass,
+-- 1 = lightning sparks, 2 = the additive above-icons overlay. Unused layers collapse off-screen.
+gl4Prim.explosionShaderCode = {
+	vertex = [[
+		#version 330
+		layout(location = 0) in vec4 meshV;
+		layout(location = 1) in vec4 expA; // x, z, startFrame, lifetime (s)
+		layout(location = 2) in vec4 expB; // radius, effective radius, dim factor, flags
+		layout(location = 3) in vec4 expC; // r, g, b, core r (lightning: spark seed in x)
+		layout(location = 4) in vec4 expD; // core g, core b, overlay g, 0
+
+		uniform vec2 wtp_scale;
+		uniform vec2 wtp_offset;
+		uniform vec2 ndcScale;
+		uniform vec2 rotSC;
+		uniform vec2 rotCenter;
+		uniform vec4 expParams; // frame, min radius, overlay alpha, spark width (px)
+
+		out vec2 f_localCoord;
+		out vec4 f_coreColor;
+		out vec4 f_edgeColor;
+
+		// Old sparks moved v/30 per units-texture refresh, which runs at 60 Hz when zoomed in
+		const float SPARK_TRAVEL = 2.0;
+
+		vec2 toPip(vec2 w) {
+			vec2 p = wtp_offset + w * wtp_scale;
+			vec2 d = p - rotCenter;
+			return rotCenter + vec2(d.x*rotSC.y - d.y*rotSC.x, d.x*rotSC.x + d.y*rotSC.y);
+		}
+
+		uint hashU(uint x) {
+			x = x * 747796405u + 2891336453u;
+			x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+			return (x >> 22u) ^ x;
+		}
+
+		float rand01(uint x) {
+			return float(hashU(x) & 0xFFFFFFu) / 16777216.0;
+		}
+
+		void main() {
+			f_localCoord = vec2(0.0);
+			f_coreColor = vec4(0.0);
+			f_edgeColor = vec4(0.0);
+			gl_Position = vec4(-2.0, -2.0, 0.0, 1.0);
+
+			float lifetime = expA.w;
+			float age = (expParams.x - expA.z) / 30.0;
+			if (age < 0.0 || age > lifetime) return;
+			float ap = age / lifetime;
+			float progress = 0.3 + ap * 0.7;
+			int flags = int(expB.w + 0.5);
+			bool isLightning = (flags & 1) != 0;
+			bool isJuno = (flags & 2) != 0;
+			bool isParalyze = (flags & 4) != 0;
+			bool isBigFlash = (flags & 8) != 0;
+			float radius = expB.x;
+			float effR = expB.y;
+			int ki = int(meshV.z + 0.5);
+			int li = int(meshV.w + 0.5);
+
+			float R;
+			vec4 core;
+			vec4 edge;
+			if (ki == 1) {
+				if (!isLightning || radius < expParams.y) return;
+				uint sbase = uint(expC.x * 1000.0) * 64u;
+				float count = 6.0 + floor(rand01(sbase) * 4.0);
+				float fi = float(li);
+				if (fi >= count) return;
+				uint s = sbase + uint(li) * 4u + 1u;
+				float angle = (fi / count) * 6.2831853 + (rand01(s) - 0.5) * 0.8;
+				float speed = 15.0 + rand01(s + 1u) * 20.0;
+				float pp = age / (0.3 + rand01(s + 2u) * 0.2);
+				if (pp >= 1.0) return;
+				vec2 v = vec2(cos(angle), sin(angle)) * speed;
+				vec2 m = v * age * SPARK_TRAVEL;
+				vec2 dir = v * 0.3;
+				vec2 p1 = toPip(expA.xy + vec2(m.x - dir.x, dir.y - m.y));
+				vec2 p2 = toPip(expA.xy + vec2(m.x + dir.x, -dir.y - m.y));
+				vec2 d = p2 - p1;
+				float hw = max(1.0, floor(expParams.w + 0.5)) * 0.5;
+				vec2 off = abs(d.x) >= abs(d.y) ? vec2(0.0, hw) : vec2(hw, 0.0);
+				vec2 p = mix(p1, p2, meshV.x * 0.5 + 0.5) + off * meshV.y;
+				gl_Position = vec4(p * ndcScale - 1.0, 0.0, 1.0);
+				f_coreColor = vec4(0.9, 0.95, 1.0, (1.0 - pp) * 0.9);
+				f_edgeColor = f_coreColor;
+				return;
+			} else if (ki == 2) {
+				if (isLightning) return;
+				float baseR = effR * (0.27 + progress * 1.8);
+				float oA = (1.0 - ap) * expParams.z;
+				vec3 oc = isJuno ? vec3(0.15, 0.8, 0.25) : (isParalyze ? vec3(0.25, 0.35, 0.9) : vec3(0.95, expD.z, 0.05));
+				if (li == 0) {
+					R = baseR;
+					core = vec4(oc, oA);
+					edge = vec4(oc * vec3(0.55, 0.4, 0.2), oA * 0.5);
+				} else {
+					if (!isBigFlash || ap >= 0.75) return;
+					float ft = ap / 0.75;
+					float inv = 1.0 - ft;
+					float fa = min(1.0, inv * inv * inv * 1.2 + inv * 0.12) * expParams.z * 0.6;
+					R = effR * (1.8 + ft * 1.5);
+					core = vec4(1.0, 1.0, 1.0, fa);
+					edge = vec4(0.95, 0.93, 0.88, fa * 0.2);
+				}
+			} else if (isLightning) {
+				if (radius < expParams.y) return;
+				float baseR = 16.2 * (0.5 + progress * 2.0);
+				float a = (1.0 - progress) * (1.0 - progress);
+				if (li == 0) {
+					R = baseR * 1.8;
+					core = vec4(0.63, 0.665, 0.8, a * 0.5);
+					edge = vec4(0.36, 0.38, 0.5, 0.0);
+				} else if (li == 1) {
+					R = baseR * 0.4;
+					core = vec4(1.0, 1.0, 1.0, a * 0.95);
+					edge = vec4(0.72, 0.76, 1.0, a * 0.5);
+				} else {
+					return;
+				}
+			} else {
+				if (radius < expParams.y) return;
+				vec3 col = expC.rgb;
+				float baseR = effR * (0.27 + progress * 1.8);
+				float a = (1.0 - progress) * expB.z;
+				float coreA = a;
+				float edgeA = a * 0.7;
+				if (radius > 150.0) {
+					coreA = min(1.0, a * 1.2);
+					edgeA = min(1.0, a * 0.95);
+				} else if (radius > 80.0) {
+					coreA = min(1.0, a * 1.1);
+					edgeA = min(1.0, a * 0.85);
+				}
+				if (li == 0) {
+					R = baseR;
+					core = vec4(col, coreA);
+					edge = vec4(col * vec3(0.4, 0.25, 0.15), edgeA * 0.5);
+				} else if (li == 1) {
+					R = baseR * 0.5;
+					core = vec4(expC.a, expD.x, expD.y, min(1.0, coreA * 1.15));
+					edge = vec4(col, coreA * 0.8);
+				} else if (li == 2) {
+					if (ap >= 0.2) return;
+					float ft = ap / 0.2;
+					float fa = (1.0 - ft * ft) * 0.95;
+					R = baseR * (0.8 + ft * 0.9);
+					if (isJuno) {
+						core = vec4(0.7, 1.0, 0.75, fa);
+						edge = vec4(0.4, 0.85, 0.5, fa * 0.4);
+					} else if (isParalyze) {
+						core = vec4(0.85, 0.9, 1.0, fa);
+						edge = vec4(0.65, 0.75, 1.0, fa * 0.4);
+					} else {
+						core = vec4(1.0, 1.0, 1.0, fa);
+						edge = vec4(1.0, 0.95, 0.7, fa * 0.35);
+					}
+				} else if (li == 3) {
+					if (radius <= 150.0 || ap >= 0.5) return;
+					float fa = (1.0 - ap / 0.5) * a * 0.6;
+					R = baseR * 0.85;
+					core = vec4(1.0, 1.0, 1.0, fa);
+					edge = vec4(1.0, 0.95, 0.8, fa * 0.4);
+				} else {
+					if (!isBigFlash || ap >= 0.75) return;
+					float ft = ap / 0.75;
+					if (li == 4) {
+						float inv = 1.0 - ft;
+						float fa = min(1.0, inv * inv * inv * 1.2 + inv * 0.12);
+						R = effR * (1.8 + ft * 1.5);
+						core = vec4(1.0, 1.0, 1.0, fa * 0.85);
+						edge = vec4(1.0, 0.97, 0.92, fa * 0.25);
+					} else {
+						if (ft >= 0.45) return;
+						float cft = ft / 0.45;
+						float cfa = (1.0 - cft * cft) * 0.95;
+						R = effR * (0.4 + cft * 0.6);
+						core = vec4(1.0, 1.0, 1.0, cfa);
+						edge = vec4(1.0, 1.0, 0.97, cfa * 0.5);
+					}
+				}
+			}
+
+			vec2 center = toPip(expA.xy) * ndcScale - 1.0;
+			vec2 halfSizeNDC = vec2(R * abs(wtp_scale.x)) * ndcScale;
+			gl_Position = vec4(center + meshV.xy * halfSizeNDC, 0.0, 1.0);
+			f_localCoord = meshV.xy;
+			f_coreColor = core;
+			f_edgeColor = edge;
+		}
+	]],
+	fragment = [[
+		#version 330
+		in vec2 f_localCoord;
+		in vec4 f_coreColor;
+		in vec4 f_edgeColor;
+		out vec4 fragColor;
+
+		void main() {
+			float dist = length(f_localCoord);
+			if (dist > 1.0) discard;
+			fragColor = mix(f_coreColor, f_edgeColor, smoothstep(0.0, 1.0, dist));
+		}
+	]],
+}
+
 -- Initialize GL4 icon rendering: use engine $icons atlas, create VBO, shader
 -- atlasUVs is keyed by unitDefID for uniform lookup.
 local function InitGL4Icons()
@@ -4811,11 +5263,14 @@ local function InitGL4Primitives()
 		end
 	end
 
+	gl4Prim.InitEffectBatches()
+
 	gl4Prim.enabled = true
 	--Spring.Echo("[PIP] GL4 primitive rendering enabled (circles, quads, lines)")
 end
 
 local function DestroyGL4Primitives()
+	gl4Prim.DestroyEffectBatches()
 	local nano = gl4Prim.nanoStreams
 	if nano.shader then
 		gl.DeleteShader(nano.shader)
@@ -4874,6 +5329,7 @@ local function GL4ResetPrimCounts()
 	gl4Prim.glowLines.count = 0
 	gl4Prim.coreLines.count = 0
 	gl4Prim.normLines.count = 0
+	gl4Prim.segments.count = 0
 end
 
 -- Helper: add a gradient circle (explosion, plasma, etc.)
@@ -4974,6 +5430,30 @@ local function GL4AddNormLine(x1, z1, x2, z2, r, g, b, a, r2, g2, b2, a2)
 	GL4AddLineToCategory(gl4Prim.normLines, x1, z1, x2, z2, r, g, b, a, r2, g2, b2, a2)
 end
 
+-- Helper: add a line segment with its own pixel width (beams, trails); drawn by FlushSegments
+local function GL4AddSegment(x1, z1, x2, z2, r, g, b, a1, a2, width)
+	local s = gl4Prim.segments ---@type PipSegmentBatch
+	local n = s.count
+	if n >= s.MAX then
+		return
+	end
+	local off = n * 12
+	local d = s.data
+	d[off + 1] = x1
+	d[off + 2] = z1
+	d[off + 3] = x2
+	d[off + 4] = z2
+	d[off + 5] = r
+	d[off + 6] = g
+	d[off + 7] = b
+	d[off + 8] = a1
+	d[off + 9] = a2
+	d[off + 10] = width
+	d[off + 11] = 0
+	d[off + 12] = 0
+	s.count = n + 1
+end
+
 -- Set shared uniforms on a shader
 local function GL4SetPrimUniforms(shader, ulocs)
 	gl.UseShader(shader)
@@ -5012,6 +5492,13 @@ local function GL4FlushEffects()
 			c.vao:DrawArrays(GL.TRIANGLE_STRIP, 4, 0, c.count)
 		end
 		gl.UseShader(0)
+	end
+
+	-- Explosions (same place in the order as their circles used to be)
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	local exRing = ex.pendingRing
+	if exRing then
+		ex.Draw(exRing, ex.MAIN_FIRST, ex.MAIN_COUNT, ex.pendingFrame, ex.pendingMinRadius, 0)
 	end
 
 	-- Quads
@@ -5062,25 +5549,14 @@ local function GL4FlushEffects()
 		glFunc.LineWidth(1 * resScale)
 		gl.UseShader(0)
 	end
-end
 
--- Flush only circles with a caller-controlled blend mode (used for explosion overlay)
-local function GL4FlushCirclesOnly()
-	if not gl4Prim.enabled then
-		return
+	-- Lightning sparks (thin lines, drawn last like the line pass they replace)
+	if exRing then
+		if ex.pendingSparks then
+			ex.Draw(exRing, ex.SPARK_FIRST, ex.SPARK_COUNT, ex.pendingFrame, ex.pendingMinRadius, 0)
+		end
+		ex.pendingRing = nil
 	end
-	if gl4Prim.circles.count == 0 then
-		return
-	end
-	local c = gl4Prim.circles
-	c.vbo:Upload(c.data, nil, 0, 1, c.count * gl4Prim.CIRCLE_STEP)
-	GL4SetPrimUniforms(c.shader, c.uniformLocs)
-	if gl4Prim.useGeometryShader then
-		c.vao:DrawArrays(GL.POINTS, c.count)
-	else
-		c.vao:DrawArrays(GL.TRIANGLE_STRIP, 4, 0, c.count)
-	end
-	gl.UseShader(0)
 end
 
 -- Flush only command lines (called at end of DrawCommandQueuesOverlay)
@@ -5103,6 +5579,680 @@ local function GL4FlushCommandLines()
 
 	glFunc.LineWidth(1 * resScale)
 	gl.UseShader(0)
+end
+
+-- Draw the collected segments at the point where the immediate-mode lines used to be drawn,
+-- keeping the blend state the caller has set
+function gl4Prim.FlushSegments()
+	local s = gl4Prim.segments ---@type PipSegmentBatch
+	if s.count == 0 then
+		return
+	end
+	local vbo, vao = s.vbo, s.vao
+	if s.enabled and vbo and vao then
+		vbo:Upload(s.data, nil, 0, 1, s.count * s.STEP)
+		GL4SetPrimUniforms(s.shader, s.uniformLocs)
+		vao:DrawArrays(GL.TRIANGLE_STRIP, 4, 0, s.count)
+		gl.UseShader(0)
+	end
+	s.count = 0
+end
+
+-- Explosions ---------------------------------------------------------------------------------------
+
+-- Write one explosion's 16 floats at data[off + 1 .. off + 16] (everything that does not
+-- change with age; the shader derives the rest). Returns its lifetime in seconds.
+function gl4Prim.explosions.Pack(e, d, off)
+	local radius = e.radius
+	local isLightning = e.isLightning
+	local lifetime = 0.4 + radius / 200
+	if isLightning then
+		lifetime = 0.25
+	elseif radius > 150 then
+		lifetime = math.min(1.5, lifetime * 2) -- nukes linger
+	elseif radius > 80 then
+		lifetime = math.min(1.0, lifetime * 1.5)
+	else
+		lifetime = math.min(0.8, lifetime)
+	end
+	-- big explosions are drawn 25% smaller; unit deaths are 33% larger and last 40% longer
+	local effRadius = radius > 80 and radius * 0.75 or radius
+	if e.isUnitExplosion then
+		lifetime = lifetime * 1.4
+		effRadius = effRadius * 1.33
+	end
+
+	local flags = 0
+	local r, g, b, cr, cg, cb, overlayG
+	local seed = e.randomSeed
+	if isLightning then
+		flags = 1
+		-- colours are fixed in the shader; r carries the spark pattern
+		r, g, b, cr, cg, cb, overlayG = seed, 0, 0, 0, 0, 0, 0.4
+	else
+		-- per-explosion tint variation (computed here: float sin of these large arguments is imprecise)
+		local s1 = math.sin(seed * 12.9898)
+		overlayG = 0.4 + s1 * 0.08
+		if e.isJuno then
+			flags = 2
+			r, g, b = 0.3, 0.75, 0.35
+			cr, cg, cb = 0.6, 1, 0.65
+		elseif e.isParalyze then
+			flags = 4
+			r, g, b = 0.5, 0.6, 0.85
+			cr, cg, cb = 0.8, 0.9, 1
+		else
+			local rVar = s1 * 0.06
+			local gVar = math.sin(seed * 78.233) * 0.08
+			local bVar = math.sin(seed * 43.758) * 0.03
+			if radius > 150 then
+				r, g, b = 0.9 + rVar, 0.55 + gVar, 0.15 + bVar
+				cr, cg, cb = 1, 0.95, 0.7
+			elseif radius > 80 then
+				r, g, b = 0.92 + rVar, 0.5 + gVar, 0.1 + bVar
+				cr, cg, cb = 1, 0.88 + gVar * 0.5, 0.4 + bVar
+			else
+				local sizeRatio = radius / 200
+				r, g, b = 0.92 + rVar, 0.55 - sizeRatio * 0.15 + gVar, 0.05 + bVar
+				cr, cg, cb = 1, 0.92 - sizeRatio * 0.25 + gVar * 0.5, 0.2 + bVar
+			end
+		end
+		if e.isBigFlash then
+			flags = flags + 8
+		end
+	end
+
+	d[off + 1] = e.x
+	d[off + 2] = e.z
+	d[off + 3] = e.startFrame
+	d[off + 4] = lifetime
+	d[off + 5] = radius
+	d[off + 6] = effRadius
+	d[off + 7] = e.dimFactor or 1
+	d[off + 8] = flags
+	d[off + 9] = r
+	d[off + 10] = g
+	d[off + 11] = b
+	d[off + 12] = cr
+	d[off + 13] = cg
+	d[off + 14] = cb
+	d[off + 15] = overlayG
+	d[off + 16] = 0
+	e.gpuLifetime = lifetime
+	return lifetime
+end
+
+---@param vbo VBO
+---@param vao VAO
+---@return PipExplosionRing
+function gl4Prim.explosions.NewRing(vbo, vao)
+	local wheel, wheelLightning = {}, {}
+	for b = 0, gl4Prim.explosions.WHEEL - 1 do
+		wheel[b], wheelLightning[b] = {}, 0
+	end
+	return {
+		vbo = vbo,
+		vao = vao,
+		data = {}, -- CPU copy of the instance data, 16 floats per slot
+		owner = {}, -- hist ring: [slot] = the replayed explosion entry in it
+		expiry = {}, -- live ring: [slot] = first game frame its explosion is gone
+		used = 0, -- slots ever written (the draw range without base instances)
+		head = 0, -- next slot to write
+		tail = 0, -- oldest slot that may still be drawn
+		liveCount = 0, -- slots from tail up to head
+		dirtyFirst = 0,
+		dirtyCount = 0,
+		-- live ring: alive counts per radius for the size cap, expired through a frame wheel
+		wheel = wheel,
+		wheelLightning = wheelLightning,
+		counts = {},
+		radii = {},
+		radiiDirty = false,
+		alive = 0,
+		lightning = 0,
+		lastFrame = nil,
+		losKey = false,
+	}
+end
+
+-- Take the next slot (overwriting the oldest one when the ring is full) and mark it dirty
+---@param ring PipExplosionRing
+---@return number
+function gl4Prim.explosions.TakeSlot(ring)
+	local cap = gl4Prim.explosions.CAPACITY
+	local slot = ring.head
+	ring.head = (slot + 1) % cap
+	if ring.used < cap then
+		ring.used = ring.used + 1
+	end
+	if ring.liveCount == cap then
+		ring.tail = ring.head
+	else
+		ring.liveCount = ring.liveCount + 1
+	end
+	if ring.dirtyCount == 0 then
+		ring.dirtyFirst = slot
+	end
+	ring.dirtyCount = ring.dirtyCount + 1
+	return slot
+end
+
+-- A live explosion (VisibleExplosion): written once, then animated by the shader
+function gl4Prim.explosions.AddLive(e)
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	local ring = ex.live
+	if not ring then
+		return
+	end
+	local slot = ex.TakeSlot(ring)
+	local lifetime = ex.Pack(e, ring.data, slot * ex.STEP)
+	local expireFrame = e.startFrame + math.floor(lifetime * 30) + 1
+	ring.expiry[slot] = expireFrame
+
+	local b = expireFrame % ex.WHEEL
+	local bucket = ring.wheel[b]
+	local radius = e.radius
+	bucket[#bucket + 1] = radius
+	local counts = ring.counts
+	local c = counts[radius]
+	if not c then
+		c = 0
+		ring.radiiDirty = true
+	end
+	counts[radius] = c + 1
+	ring.alive = ring.alive + 1
+	if e.isLightning then
+		ring.lightning = ring.lightning + 1
+		ring.wheelLightning[b] = ring.wheelLightning[b] + 1
+	end
+end
+
+-- Expire live explosions up to `frame`: alive counts and the old end of the draw range
+---@param ring PipExplosionRing
+---@param frame number
+function gl4Prim.explosions.Advance(ring, frame)
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	local last = ring.lastFrame
+	ring.lastFrame = frame
+	if not last or frame <= last then
+		return
+	end
+	local counts, wheel, wheelLightning = ring.counts, ring.wheel, ring.wheelLightning
+	if frame - last >= ex.WHEEL then
+		-- longer than any lifetime: everything logged so far is gone
+		for _, bucket in pairs(wheel) do
+			for i = #bucket, 1, -1 do
+				bucket[i] = nil
+			end
+		end
+		for k in pairs(wheelLightning) do
+			wheelLightning[k] = 0
+		end
+		for r in pairs(counts) do
+			counts[r] = 0
+		end
+		ring.alive, ring.lightning = 0, 0
+	else
+		local wheelSize = ex.WHEEL
+		for f = last + 1, frame do
+			local b = f % wheelSize
+			local bucket = wheel[b]
+			local n = #bucket
+			for i = n, 1, -1 do
+				local r = bucket[i]
+				counts[r] = counts[r] - 1
+				bucket[i] = nil
+			end
+			ring.alive = ring.alive - n
+			ring.lightning = ring.lightning - wheelLightning[b]
+			wheelLightning[b] = 0
+		end
+	end
+	local cap, expiry = ex.CAPACITY, ring.expiry
+	local tail, count = ring.tail, ring.liveCount
+	while count > 0 and expiry[tail] <= frame do
+		tail = (tail + 1) % cap
+		count = count - 1
+	end
+	ring.tail, ring.liveCount = tail, count
+end
+
+-- Hide every explosion in the ring (their data is marked dead, as the fallback draw covers all slots)
+---@param ring PipExplosionRing
+function gl4Prim.explosions.Clear(ring)
+	local step, d = gl4Prim.explosions.STEP, ring.data
+	for slot = 0, ring.used - 1 do
+		d[slot * step + 4] = -1 -- lifetime: never alive
+	end
+	ring.tail, ring.liveCount = ring.head, 0
+	ring.dirtyFirst, ring.dirtyCount = 0, ring.used
+end
+
+-- The LOS view filter is applied when an explosion happens; when it becomes stricter, drop
+-- the ones logged before it
+---@param ring PipExplosionRing
+function gl4Prim.explosions.CheckLosView(ring)
+	local key = state.losViewEnabled and state.losViewAllyTeam or false
+	if key ~= ring.losKey then
+		ring.losKey = key
+		if key then
+			gl4Prim.explosions.Clear(ring)
+		end
+	end
+end
+
+-- Size cap: the radius of the maxCount-th largest alive explosion (0 = draw all)
+---@param counts table<number, integer> alive explosions per radius
+---@param radii number[] the radii in counts, largest first
+---@param alive integer
+---@param maxCount integer
+---@return number
+function gl4Prim.explosions.Threshold(counts, radii, alive, maxCount)
+	if alive <= maxCount then
+		return 0
+	end
+	local acc = 0
+	for i = 1, #radii do
+		local r = radii[i]
+		acc = acc + counts[r]
+		if acc >= maxCount then
+			return r
+		end
+	end
+	return 0
+end
+
+-- Replayed explosions (rewind): each listed entry keeps its slot while it stays listed. An
+-- entry that leaves the list while it could still show (visibility filter) is hidden; a jump
+-- back in time restarts the ring. Also counts the alive entries for the size cap.
+---@param list table[] the replayed explosion entries (miscState.hist.explosions)
+---@param frame number the viewed frame
+function gl4Prim.explosions.SyncHist(list, frame)
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	local ring = ex.hist
+	if not ring then
+		return
+	end
+	local step, cap = ex.STEP, ex.CAPACITY
+	local owner, d = ring.owner, ring.data
+	if not ring.lastFrame or frame < ring.lastFrame then
+		for slot, e in pairs(owner) do
+			e.gpuSlot = nil
+			owner[slot] = nil
+		end
+		ring.used, ring.head, ring.tail, ring.liveCount, ring.dirtyCount = 0, 0, 0, 0, 0
+	end
+	ring.lastFrame = frame
+	local stamp = (ring.stamp or 0) + 1
+	ring.stamp = stamp
+	local counts, radii = ex.histCounts, ex.histRadii
+	for r in pairs(counts) do
+		counts[r] = nil
+	end
+	local nRadii, alive, overlay, lightning = 0, 0, 0, 0
+	for i, e in ipairs(list) do
+		if i > cap then
+			break
+		end
+		local slot = e.gpuSlot
+		if not slot or owner[slot] ~= e then
+			slot = ex.TakeSlot(ring)
+			local previous = owner[slot]
+			if previous then
+				previous.gpuSlot = nil
+			end
+			owner[slot] = e
+			e.gpuSlot = slot
+			ex.Pack(e, d, slot * step)
+		end
+		e.gpuStamp = stamp
+		local age = frame - e.startFrame
+		if age >= 0 and age <= e.gpuLifetime * 30 then
+			alive = alive + 1
+			local r = e.radius
+			local c = counts[r]
+			if not c then
+				c = 0
+				nRadii = nRadii + 1
+				radii[nRadii] = r
+			end
+			counts[r] = c + 1
+			if e.isLightning then
+				lightning = lightning + 1
+			else
+				overlay = overlay + 1
+			end
+		end
+	end
+	for i = nRadii + 1, #radii do
+		radii[i] = nil
+	end
+	if nRadii > 1 then
+		table.sort(radii, sortDescending)
+	end
+	for slot, e in pairs(owner) do
+		if e.gpuStamp ~= stamp then
+			owner[slot] = nil
+			e.gpuSlot = nil
+			if frame - e.startFrame <= e.gpuLifetime * 30 then
+				local off = slot * step
+				d[off + 4] = -1
+				ring.vbo:Upload(d, nil, slot, off + 1, off + step)
+			end
+		end
+	end
+	-- draw range: from the oldest listed slot up to head
+	local head = ring.head
+	local oldest = -1 ---@type number
+	for _, e in ipairs(list) do
+		local slot = e.gpuSlot
+		if slot then
+			local dist = (head - 1 - slot) % cap
+			if dist > oldest then
+				oldest = dist
+			end
+		end
+	end
+	ring.liveCount = oldest + 1
+	ring.tail = (head - ring.liveCount) % cap
+	ex.histAlive, ex.histOverlay, ex.histLightning = alive, overlay, lightning
+end
+
+-- Upload the slots written since the last draw
+---@param ring PipExplosionRing
+function gl4Prim.explosions.Upload(ring)
+	local n = ring.dirtyCount
+	if n == 0 then
+		return
+	end
+	ring.dirtyCount = 0
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	local cap, step, d, vbo = ex.CAPACITY, ex.STEP, ring.data, ring.vbo
+	if n >= ring.used then
+		vbo:Upload(d, nil, 0, 1, ring.used * step)
+		return
+	end
+	local first = ring.dirtyFirst
+	local run = math.min(n, cap - first)
+	vbo:Upload(d, nil, first, first * step + 1, (first + run) * step)
+	if run < n then
+		vbo:Upload(d, nil, 0, 1, (n - run) * step)
+	end
+end
+
+-- Draw one mesh range (main layers, sparks or overlay) for the ring's explosions
+---@param ring PipExplosionRing
+---@param vertFirst integer
+---@param vertCount integer
+---@param frame number
+---@param minRadius number
+---@param overlayAlpha number
+function gl4Prim.explosions.Draw(ring, vertFirst, vertCount, frame, minRadius, overlayAlpha)
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	ex.Upload(ring)
+	local n = ring.liveCount
+	local ulocs = ex.uniformLocs
+	if n == 0 or not ulocs then
+		return
+	end
+	GL4SetPrimUniforms(ex.shader, ulocs)
+	gl.UniformFloat(ulocs.expParams, frame, minRadius, overlayAlpha, render.contentScale or 1)
+	local vao = ring.vao
+	if ex.baseInstance then
+		local tail = ring.tail
+		local run = math.min(n, ex.CAPACITY - tail)
+		vao:DrawArrays(GL.TRIANGLES, vertCount, vertFirst, run, tail)
+		if run < n then
+			vao:DrawArrays(GL.TRIANGLES, vertCount, vertFirst, n - run, 0)
+		end
+	else
+		vao:DrawArrays(GL.TRIANGLES, vertCount, vertFirst, ring.used, 0)
+	end
+	gl.UseShader(0)
+end
+
+-- Per units-texture refresh: expire, pick the ring and size cap for GL4FlushEffects
+---@param histMode any truthy while rewinding
+function gl4Prim.explosions.Prepare(histMode)
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	ex.pendingRing = nil
+	local live, histRing = ex.live, ex.hist
+	if not (ex.enabled and live and histRing) then
+		return
+	end
+	local gameFrame = Spring.GetGameFrame()
+	ex.Advance(live, gameFrame)
+	ex.CheckLosView(live)
+	local maxCount = GetDetailCap(150)
+	local ring, frame = live, gameFrame ---@type PipExplosionRing, number
+	local minRadius, sparks
+	if histMode then
+		local hist = miscState.hist
+		if not hist.ready then
+			return
+		end
+		ring, frame = histRing, hist.viewFrame
+		ex.SyncHist(hist.explosions, frame)
+		minRadius = ex.Threshold(ex.histCounts, ex.histRadii, ex.histAlive, maxCount)
+		sparks = ex.histLightning > 0
+	else
+		if live.radiiDirty then
+			live.radiiDirty = false
+			local radii = live.radii
+			for i = #radii, 1, -1 do
+				radii[i] = nil
+			end
+			for r in pairs(live.counts) do
+				radii[#radii + 1] = r
+			end
+			table.sort(radii, sortDescending)
+		end
+		minRadius = ex.Threshold(live.counts, live.radii, live.alive, maxCount)
+		sparks = live.lightning > 0
+	end
+	if ring.liveCount == 0 then
+		return
+	end
+	ex.pendingRing, ex.pendingFrame, ex.pendingMinRadius, ex.pendingSparks = ring, frame, minRadius, sparks
+end
+
+-- Ring for the above-icons overlay, or nil when it has nothing to draw. The hist ring is synced
+-- by Prepare earlier in the same refresh.
+---@param histMode any truthy while rewinding
+---@return PipExplosionRing?
+function gl4Prim.explosions.OverlayTarget(histMode)
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	local live, histRing = ex.live, ex.hist
+	if not (ex.enabled and live and histRing) then
+		return nil
+	end
+	local ring, frame, count = live, Spring.GetGameFrame(), 0 ---@type PipExplosionRing, number, number
+	if histMode then
+		if not miscState.hist.ready then
+			return nil
+		end
+		ring, frame, count = histRing, miscState.hist.viewFrame, ex.histOverlay
+	else
+		ex.Advance(live, frame)
+		ex.CheckLosView(live)
+		count = live.alive - live.lightning
+	end
+	if count <= 0 or ring.liveCount == 0 then
+		return nil
+	end
+	return ring
+end
+
+-- Additive glow above the icons; `normalBasePass` first draws it with normal blending (the
+-- engine-minimap fallback)
+---@param ring PipExplosionRing from OverlayTarget
+---@param histMode any truthy while rewinding
+---@param alpha number
+---@param normalBasePass boolean?
+function gl4Prim.explosions.DrawOverlay(ring, histMode, alpha, normalBasePass)
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	local frame = histMode and miscState.hist.viewFrame or Spring.GetGameFrame()
+	gl.DepthTest(false)
+	if normalBasePass then
+		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+		ex.Draw(ring, ex.OVERLAY_FIRST, ex.OVERLAY_COUNT, frame, 0, alpha)
+	end
+	gl.Blending(GL.SRC_ALPHA, GL.ONE)
+	ex.Draw(ring, ex.OVERLAY_FIRST, ex.OVERLAY_COUNT, frame, 0, alpha)
+	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+end
+
+-- Explosions alive in the game (for the workload counters)
+function gl4Prim.explosions.AliveCount()
+	local live = gl4Prim.explosions.live ---@type PipExplosionRing?
+	return live and live.alive or 0
+end
+
+-- Create the segment and explosion resources (part of InitGL4Primitives). A failure only
+-- disables that effect.
+function gl4Prim.InitEffectBatches()
+	local quadVBO = gl4Prim.quadVBO
+	if not quadVBO then
+		quadVBO = gl.GetVBO(GL.ARRAY_BUFFER, false)
+		if not quadVBO then
+			return
+		end
+		quadVBO:Define(4, { { id = 0, name = "quadPos", size = 2 } })
+		quadVBO:Upload({ -1, -1, 1, -1, -1, 1, 1, 1 })
+		gl4Prim.quadVBO = quadVBO
+	end
+	local function primUniforms(shader)
+		return {
+			wtp_scale = gl.GetUniformLocation(shader, "wtp_scale"),
+			wtp_offset = gl.GetUniformLocation(shader, "wtp_offset"),
+			ndcScale = gl.GetUniformLocation(shader, "ndcScale"),
+			rotSC = gl.GetUniformLocation(shader, "rotSC"),
+			rotCenter = gl.GetUniformLocation(shader, "rotCenter"),
+		}
+	end
+
+	local seg = gl4Prim.segments ---@type PipSegmentBatch
+	local segShader = gl.CreateShader(gl4Prim.segmentShaderCode)
+	if segShader then
+		local vbo = gl.GetVBO(GL.ARRAY_BUFFER, true)
+		local vao = vbo and gl.GetVAO()
+		if vbo and vao then
+			vbo:Define(seg.MAX, {
+				{ id = 1, name = "segPos", size = 4 },
+				{ id = 2, name = "segColor", size = 4 },
+				{ id = 3, name = "segExtra", size = 4 },
+			})
+			vao:AttachVertexBuffer(quadVBO)
+			vao:AttachInstanceBuffer(vbo)
+			seg.vbo, seg.vao, seg.shader = vbo, vao, segShader
+			seg.uniformLocs = primUniforms(segShader)
+			seg.enabled = true
+		else
+			if vbo then
+				vbo:Delete()
+			end
+			gl.DeleteShader(segShader)
+		end
+	else
+		Spring.Echo("[PIP] GL4 segment shader failed: " .. tostring(gl.GetShaderLog()))
+	end
+
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	local exShader = gl.CreateShader(gl4Prim.explosionShaderCode)
+	if not exShader then
+		Spring.Echo("[PIP] GL4 explosion shader failed: " .. tostring(gl.GetShaderLog()))
+		return
+	end
+	local meshVBO = gl.GetVBO(GL.ARRAY_BUFFER, false)
+	if not meshVBO then
+		gl.DeleteShader(exShader)
+		return
+	end
+	-- 6 main layers, 9 sparks, 2 overlay layers; two triangles per quad
+	local corners = { -1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1 }
+	local mesh = {}
+	for _, part in ipairs({ { 0, 6 }, { 1, 9 }, { 2, 2 } }) do
+		for index = 0, part[2] - 1 do
+			for c = 1, 12, 2 do
+				mesh[#mesh + 1] = corners[c]
+				mesh[#mesh + 1] = corners[c + 1]
+				mesh[#mesh + 1] = part[1]
+				mesh[#mesh + 1] = index
+			end
+		end
+	end
+	meshVBO:Define(#mesh / 4, { { id = 0, name = "meshV", size = 4 } })
+	meshVBO:Upload(mesh)
+	local layout = {
+		{ id = 1, name = "expA", size = 4 },
+		{ id = 2, name = "expB", size = 4 },
+		{ id = 3, name = "expC", size = 4 },
+		{ id = 4, name = "expD", size = 4 },
+	}
+	local rings = {}
+	for i = 1, 2 do
+		local vbo = gl.GetVBO(GL.ARRAY_BUFFER, true)
+		local vao = vbo and gl.GetVAO()
+		if not (vbo and vao) then
+			if vbo then
+				vbo:Delete()
+			end
+			for _, ring in ipairs(rings) do
+				ring.vao:Delete()
+				ring.vbo:Delete()
+			end
+			meshVBO:Delete()
+			gl.DeleteShader(exShader)
+			return
+		end
+		vbo:Define(ex.CAPACITY, layout)
+		vao:AttachVertexBuffer(meshVBO)
+		vao:AttachInstanceBuffer(vbo)
+		rings[i] = ex.NewRing(vbo, vao)
+	end
+	ex.live, ex.hist = rings[1], rings[2]
+	ex.meshVBO, ex.shader = meshVBO, exShader
+	local ulocs = primUniforms(exShader)
+	ulocs.expParams = gl.GetUniformLocation(exShader, "expParams")
+	ex.uniformLocs = ulocs
+	ex.baseInstance = gl.HasExtension and gl.HasExtension("GL_ARB_base_instance") or false
+	ex.enabled = true
+end
+
+function gl4Prim.DestroyEffectBatches()
+	local seg = gl4Prim.segments ---@type PipSegmentBatch
+	if seg.vao then
+		seg.vao:Delete()
+		seg.vao = nil
+	end
+	if seg.vbo then
+		seg.vbo:Delete()
+		seg.vbo = nil
+	end
+	if seg.shader then
+		gl.DeleteShader(seg.shader)
+		seg.shader = nil
+	end
+	seg.enabled, seg.count = false, 0
+
+	local ex = gl4Prim.explosions ---@type PipExplosionBatches
+	for _, key in ipairs({ "live", "hist" }) do
+		local ring = ex[key]
+		if ring then
+			ring.vao:Delete()
+			ring.vbo:Delete()
+			ex[key] = nil
+		end
+	end
+	if ex.meshVBO then
+		ex.meshVBO:Delete()
+		ex.meshVBO = nil
+	end
+	if ex.shader then
+		gl.DeleteShader(ex.shader)
+		ex.shader = nil
+	end
+	ex.enabled, ex.pendingRing = false, nil
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -5445,6 +6595,10 @@ local function StartMaximizeAnimation()
 		t = render.dim.t,
 	}
 
+	if not miscState.cameraPointed and not isMinimapMode then
+		FocusCameraOnOwnUnits()
+		miscState.cameraPointed = true
+	end
 	if interactionState.areTracking then
 		UpdateTracking()
 	end
@@ -6026,21 +7180,6 @@ local function DrawFeature(fID, noTextures)
 	glFunc.PopMatrix()
 end
 
--- Shared state for beam line drawing (avoids per-beam closure allocation)
-local _line = {}
-local function drawLine()
-	glFunc.Vertex(_line.x1, _line.y1, 0)
-	glFunc.Vertex(_line.x2, _line.y2, 0)
-end
-
--- Shared state for per-vertex-colored line drawing (plasma trails)
-local function drawColoredLine()
-	glFunc.Color(_line.r, _line.g, _line.b, _line.a1)
-	glFunc.Vertex(_line.x1, _line.y1, 0)
-	glFunc.Color(_line.r, _line.g, _line.b, _line.a2)
-	glFunc.Vertex(_line.x2, _line.y2, 0)
-end
-
 -- rewind passes recorded velocities instead of engine ones
 local function ProjVelocity(pID, hx, hvx, hvz)
 	if hx then
@@ -6619,56 +7758,58 @@ local function DrawProjectile(pID, pDefID, hx, hy, hz, hvx, hvz, halpha)
 					else
 						trailColorR, trailColorG, trailColorB = 0.22, 0.22, 0.22
 					end
-					local wcx, wcz = cameraState.wcx, cameraState.wcz
 					local positions = trail.positions
 					local head = trail.head
 					local trailNow = pools.projClock or os.clock()
 
-					-- Set line width proportional to missile body size
+					-- Line width proportional to missile body size
 					-- Missile bodies bypass zoomScale (fixed world-unit size), so trails should too
 					-- Gentle zoom factor: thin when zoomed out (matching tiny missile dots),
 					-- slightly wider when zoomed in
 					local resScale = render.contentScale or 1
 					local trailZoom = 0.8 + cameraState.zoom * 2 -- 0.85 at zoom 0.024, 1.0 at 0.1, 1.8 at 0.5
 					local trailWidth = math.max(1.0 * resScale, trail.size * 0.5 * trailZoom * resScale)
-					glFunc.LineWidth(trailWidth)
 
-					-- Batch all trail lines in a single BeginEnd call
-					glFunc.BeginEnd(glConst.LINES, function()
-						for i = 0, trailCount - 2 do
-							-- Ring buffer indexing: head is newest, go backwards
-							local idx1 = head - i
-							if idx1 < 1 then
-								idx1 = idx1 + maxTrailLength
+					for i = 0, trailCount - 2 do
+						-- Ring buffer indexing: head is newest, go backwards
+						local idx1 = head - i
+						if idx1 < 1 then
+							idx1 = idx1 + maxTrailLength
+						end
+						local idx2 = head - i - 1
+						if idx2 < 1 then
+							idx2 = idx2 + maxTrailLength
+						end
+
+						local p1 = positions[idx1]
+						local p2 = positions[idx2]
+						if p1 and p2 then
+							-- Calculate fade based on wall-clock time
+							local fade1 = 1 - (trailNow - p1.time) * invTrailLifetime
+							local fade2 = 1 - (trailNow - p2.time) * invTrailLifetime
+							if fade1 < 0 then
+								fade1 = 0
 							end
-							local idx2 = head - i - 1
-							if idx2 < 1 then
-								idx2 = idx2 + maxTrailLength
+							if fade2 < 0 then
+								fade2 = 0
 							end
 
-							local p1 = positions[idx1]
-							local p2 = positions[idx2]
-							if p1 and p2 then
-								-- Calculate fade based on wall-clock time
-								local fade1 = 1 - (trailNow - p1.time) * invTrailLifetime
-								local fade2 = 1 - (trailNow - p2.time) * invTrailLifetime
-								if fade1 < 0 then
-									fade1 = 0
-								end
-								if fade2 < 0 then
-									fade2 = 0
-								end
-
-								if fade1 > 0 or fade2 > 0 then
-									glFunc.Color(trailColorR, trailColorG, trailColorB, 0.7 * fade1)
-									glFunc.Vertex(p1.x - wcx, wcz - p1.z, 0)
-									glFunc.Color(trailColorR, trailColorG, trailColorB, 0.7 * fade2)
-									glFunc.Vertex(p2.x - wcx, wcz - p2.z, 0)
-								end
+							if fade1 > 0 or fade2 > 0 then
+								GL4AddSegment(
+									p1.x,
+									p1.z,
+									p2.x,
+									p2.z,
+									trailColorR,
+									trailColorG,
+									trailColorB,
+									0.7 * fade1,
+									0.7 * fade2,
+									trailWidth
+								)
 							end
 						end
-					end)
-					glFunc.LineWidth(1 * resScale)
+					end
 				end
 			end
 		end -- showTrail
@@ -6826,7 +7967,6 @@ local function DrawProjectile(pID, pDefID, hx, hy, hz, hvx, hvz, halpha)
 			if trailCount >= 2 then
 				local invLife = 1 / trail.trailLifeFrames
 				local tR, tG, tB = trailColor[1], trailColor[2], trailColor[3]
-				local wcx, wcz = cameraState.wcx, cameraState.wcz
 				local positions = trail.positions
 				local head = trail.head
 				local maxLen = trail.maxLen
@@ -6839,7 +7979,6 @@ local function DrawProjectile(pID, pDefID, hx, hy, hz, hvx, hvz, halpha)
 				end
 				local minSegW = 1.35 * resScale
 				local segDecay = 1.0
-				_line.r, _line.g, _line.b = tR, tG, tB
 
 				for j = 0, trailCount - 2 do
 					local idx1 = head - j
@@ -6866,24 +8005,17 @@ local function DrawProjectile(pID, pDefID, hx, hy, hz, hvx, hvz, halpha)
 							if segWidth < minSegW then
 								segWidth = minSegW
 							end
-							_line.x1 = p1.x - wcx
-							_line.y1 = wcz - p1.z
-							_line.x2 = p2.x - wcx
-							_line.y2 = wcz - p2.z
-							_line.a1 = 0.75 * fade1
-							_line.a2 = 0.75 * fade2
-							glFunc.LineWidth(segWidth)
-							glFunc.BeginEnd(glConst.LINES, drawColoredLine)
+							GL4AddSegment(p1.x, p1.z, p2.x, p2.z, tR, tG, tB, 0.75 * fade1, 0.75 * fade2, segWidth)
 						end
 					end
 					segDecay = segDecay * 0.85
 				end
-				glFunc.LineWidth(1 * resScale)
 			end
 		end
 	else
 		GL4AddQuad(px, pz, width, height, angle, color[1], color[2], color[3], color[4], atlasSprites.shell)
 	end
+	return px, pz
 end
 
 local function DrawLaserBeams()
@@ -6900,7 +8032,6 @@ local function DrawLaserBeams()
 	-- Zoom-dependent beam width: scale down when zoomed out so beams don't dominate the view
 	-- At zoom 0.024 (full map): ~0.55, at zoom 0.1: ~0.85, at zoom 0.3+: ~1.0
 	local zoomScale = mMin(1.0, 0.4 + cameraState.zoom * 4)
-	local wcz_cached = cameraState.wcz -- Cache for loop
 
 	-- Cache world boundaries for culling
 	local worldLeft = render.world.l
@@ -6912,7 +8043,7 @@ local function DrawLaserBeams()
 	local beamLosAlly = state.losViewEnabled and state.losViewAllyTeam or nil
 
 	while i <= n do
-		local beam = cache.laserBeams[i]
+		local beam = cache.laserBeams[i] ---@type table
 		local age = gameTime - beam.startTime
 
 		-- Remove beams older than 0.15 seconds (swap-to-end compaction)
@@ -6929,110 +8060,52 @@ local function DrawLaserBeams()
 		elseif beamLosAlly and not spFunc.IsPosInLos(beam.ox, 0, beam.oz, beamLosAlly) then
 			i = i + 1
 		else
-			-- Check if beam is within visible world bounds
-			local beamMinX, beamMaxX, beamMinZ, beamMaxZ
-			if beam.isLightning then
-				-- For lightning, check all segments
-				beamMinX, beamMaxX = math.huge, -math.huge
-				beamMinZ, beamMaxZ = math.huge, -math.huge
-				for j = 1, #beam.segments do
-					local seg = beam.segments[j]
-					if seg.x < beamMinX then
-						beamMinX = seg.x
-					end
-					if seg.x > beamMaxX then
-						beamMaxX = seg.x
-					end
-					if seg.z < beamMinZ then
-						beamMinZ = seg.z
-					end
-					if seg.z > beamMaxZ then
-						beamMaxZ = seg.z
-					end
-				end
-			else
-				-- For regular beams, check origin and target
-				beamMinX = beam.ox < beam.tx and beam.ox or beam.tx
-				beamMaxX = beam.ox > beam.tx and beam.ox or beam.tx
-				beamMinZ = beam.oz < beam.tz and beam.oz or beam.tz
-				beamMaxZ = beam.oz > beam.tz and beam.oz or beam.tz
-			end
-
 			-- Skip if beam is completely outside visible area
 			-- Check that at least one endpoint (origin OR target) overlaps the visible area
 			-- (with small margin for beam thickness)
+			local ox, oz, tx, tz = beam.ox, beam.oz, beam.tx, beam.tz
 			local beamMargin = 200
 			if
-				beamMaxX < worldLeft - beamMargin
-				or beamMinX > worldRight + beamMargin
-				or beamMaxZ < worldTop - beamMargin
-				or beamMinZ > worldBottom + beamMargin
+				(ox > tx and ox or tx) < worldLeft - beamMargin
+				or (ox < tx and ox or tx) > worldRight + beamMargin
+				or (oz > tz and oz or tz) < worldTop - beamMargin
+				or (oz < tz and oz or tz) > worldBottom + beamMargin
 			then
 				i = i + 1
 			else
-				-- Check if this is a lightning bolt (segmented) or regular laser beam
-				if beam.isLightning then
-					-- Draw lightning bolt with jagged segments
-					local alpha = 1 - (age / 0.15) -- Fade out over lifetime
-					local glowLW = mMax(1, beam.thickness * 4.5 * zoomScale * resScale)
-					local coreLW = mMax(1, beam.thickness * 1.4 * zoomScale * resScale)
-					local coreR = 0.9 + beam.r * 0.1
-					local coreG = 0.9 + beam.g * 0.1
-					local coreB = 0.95 + beam.b * 0.05
+				-- Laser beam as a line with a glow: one batched segment per layer
+				local alpha = 1 - (age / 0.15) -- Fade out over lifetime
+				local thickness = beam.thickness or 2
+				-- Scale thickness: thin beams stay thin, thick beams get moderate presence
+				local scaledThickness = (0.4 + thickness * 0.3) * zoomScale
+				local r, g, b = beam.r, beam.g, beam.b
 
-					for j = 1, #beam.segments - 1 do
-						local seg1 = beam.segments[j]
-						local seg2 = beam.segments[j + 1]
-						local avgBrightness = (seg1.brightness + seg2.brightness) * 0.5
-						_line.x1 = seg1.x - cameraState.wcx
-						_line.y1 = cameraState.wcz - seg1.z
-						_line.x2 = seg2.x - cameraState.wcx
-						_line.y2 = cameraState.wcz - seg2.z
+				-- Glow layer (outer, colored, additive-like via alpha)
+				local glowAlpha = alpha * 0.35
+				local glowWidth = mMax(1, mMin(8 * resScale, scaledThickness * 2.8 * resScale))
+				GL4AddSegment(ox, oz, tx, tz, r, g, b, glowAlpha, glowAlpha, glowWidth)
 
-						glFunc.LineWidth(glowLW)
-						glFunc.Color(beam.r, beam.g, beam.b, alpha * 0.4 * avgBrightness)
-						glFunc.BeginEnd(GL.LINES, drawLine)
-						glFunc.LineWidth(coreLW)
-						glFunc.Color(coreR, coreG, coreB, alpha * 0.98 * avgBrightness)
-						glFunc.BeginEnd(GL.LINES, drawLine)
-					end
-				else
-					-- Draw regular laser beam as a line with glow effect
-					local alpha = 1 - (age / 0.15) -- Fade out over lifetime
-					local thickness = beam.thickness or 2
-					-- Scale thickness: thin beams stay thin, thick beams get moderate presence
-					local scaledThickness = (0.4 + thickness * 0.3) * zoomScale
-
-					-- Transform world coords to PushMatrix local coords
-					_line.x1 = beam.ox - cameraState.wcx
-					_line.y1 = cameraState.wcz - beam.oz
-					_line.x2 = beam.tx - cameraState.wcx
-					_line.y2 = cameraState.wcz - beam.tz
-
-					-- Glow layer (outer, colored, additive-like via alpha)
-					local glowWidth = mMax(1, mMin(8 * resScale, scaledThickness * 2.8 * resScale))
-					glFunc.LineWidth(glowWidth)
-					glFunc.Color(beam.r, beam.g, beam.b, alpha * 0.35)
-					glFunc.BeginEnd(GL.LINES, drawLine)
-
-					-- Core layer (inner, whitened, bright) — use higher proportion for big lasers
-					local whiteness = 0.4 + (thickness / 10) * 0.4
-					local coreR = beam.r * (1 - whiteness) + whiteness
-					local coreG = beam.g * (1 - whiteness) + whiteness
-					local coreB = beam.b * (1 - whiteness) + whiteness
-					local coreWidth = mMax(1, mMin(3 * resScale, scaledThickness * 1.2 * resScale))
-					glFunc.LineWidth(coreWidth)
-					glFunc.Color(coreR, coreG, coreB, alpha * 0.98)
-					glFunc.BeginEnd(GL.LINES, drawLine)
-				end
+				-- Core layer (inner, whitened, bright) — use higher proportion for big lasers
+				local whiteness = 0.4 + (thickness / 10) * 0.4
+				local coreAlpha = alpha * 0.98
+				local coreWidth = mMax(1, mMin(3 * resScale, scaledThickness * 1.2 * resScale))
+				GL4AddSegment(
+					ox,
+					oz,
+					tx,
+					tz,
+					r * (1 - whiteness) + whiteness,
+					g * (1 - whiteness) + whiteness,
+					b * (1 - whiteness) + whiteness,
+					coreAlpha,
+					coreAlpha,
+					coreWidth
+				)
 
 				i = i + 1
 			end
 		end
 	end
-
-	-- Reset line width once at the end
-	glFunc.LineWidth(1 * resScale)
 end
 
 -- Shared state for fragment quad drawing (avoids per-fragment closure allocation)
@@ -7126,7 +8199,7 @@ end
 -- creation and per-frame so shards track the drawn icon size through zoom changes.
 function gl4Icons.GetEffectiveIconRadius()
 	local zoom = cameraState.zoom
-	local baseMult = gl4Icons.GetMinimapIconScale() * (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
+	local baseMult = gl4Icons.GetIconBaseSize() * (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 	local radius = baseMult * math.sqrt(zoom)
 	radius = radius * (1.0 + 0.18 * math.min(math.max((render.vsy - 1080) / (2880 - 1080), 0), 1))
 	if config.iconDensityScaling then
@@ -7446,570 +8519,6 @@ local function DrawSeismicPings()
 	glFunc.Color(1, 1, 1, 1)
 end
 
--- Remove expired explosions from cache.explosions.
--- Extracted from DrawExplosions so it can also run during engine minimap fallback
--- (where DrawExplosions is never called, causing unbounded table growth).
-local function ExpireExplosions()
-	local n = #cache.explosions
-	if n == 0 then
-		return
-	end
-	local currentFrame = Spring.GetGameFrame()
-	local i = 1
-	while i <= n do
-		local explosion = cache.explosions[i]
-		if not explosion or not explosion.x then
-			cache.explosions[i] = cache.explosions[n]
-			cache.explosions[n] = nil
-			n = n - 1
-		else
-			local age = (currentFrame - explosion.startFrame) / 30
-			local lifetime = 0.4 + explosion.radius / 200
-			if explosion.isLightning then
-				lifetime = 0.25
-			elseif explosion.radius > 150 then
-				lifetime = math.min(1.5, lifetime * 2)
-			elseif explosion.radius > 80 then
-				lifetime = math.min(1.0, lifetime * 1.5)
-			else
-				lifetime = math.min(0.8, lifetime)
-			end
-			if explosion.isUnitExplosion then
-				lifetime = lifetime * 1.4
-			end
-			if age > lifetime then
-				cache.explosions[i] = cache.explosions[n]
-				cache.explosions[n] = nil
-				n = n - 1
-			else
-				i = i + 1
-			end
-		end
-	end
-end
-
-local function DrawExplosions()
-	if #cache.explosions == 0 then
-		return
-	end
-
-	local resScale = render.contentScale or 1
-	local i = 1
-	local wcz_cached = cameraState.wcz
-
-	-- When LOS view is active, hide explosions outside the viewed allyteam's LOS
-	local expLosAlly = state.losViewEnabled and state.losViewAllyTeam or nil
-
-	mapInfo.rad2deg = 57.29577951308232 -- Precompute radians to degrees conversion
-
-	-- Cache world boundaries for culling
-	local worldLeft = render.world.l
-	local worldRight = render.world.r
-	local worldTop = render.world.t
-	local worldBottom = render.world.b
-
-	-- When too many explosions, compute minimum radius threshold to keep ~cap
-	local MAX_EXPLOSIONS = GetDetailCap(150)
-	local explosionMinRadius = 0
-	if #cache.explosions > MAX_EXPLOSIONS then
-		-- Collect all radii, sort descending, pick threshold
-		local radii = pools.explosionRadii
-		if not radii then
-			radii = {}
-			pools.explosionRadii = radii
-		end
-		local rCount = 0
-		for j = 1, #cache.explosions do
-			local e = cache.explosions[j]
-			if e and e.x then
-				rCount = rCount + 1
-				radii[rCount] = e.radius
-			end
-		end
-		table.sort(radii, sortDescending)
-		explosionMinRadius = radii[MAX_EXPLOSIONS] or 0
-		for j = rCount + 1, #radii do
-			radii[j] = nil
-		end
-	end
-
-	local currentFrame = miscState.hist.mode and miscState.hist.viewFrame or Spring.GetGameFrame()
-
-	local n = #cache.explosions
-	while i <= n do
-		local explosion = cache.explosions[i]
-		if not explosion or not explosion.x then
-			cache.explosions[i] = cache.explosions[n]
-			cache.explosions[n] = nil
-			n = n - 1
-		else
-			-- Age in seconds derived from game frames (freezes when paused)
-			local age = (currentFrame - explosion.startFrame) / 30
-
-			-- Remove explosions older than 0.8 seconds (longer for large explosions)
-			local lifetime = 0.4 + explosion.radius / 200 -- Base lifetime calculation
-
-			-- Lightning explosions have shorter lifetime
-			if explosion.isLightning then
-				lifetime = 0.25 -- Short, snappy lightning flash
-			-- Nuke explosions linger much longer
-			elseif explosion.radius > 150 then
-				lifetime = math.min(1.5, lifetime * 2) -- Nukes last up to 1.5 seconds
-			elseif explosion.radius > 80 then
-				lifetime = math.min(1.0, lifetime * 1.5) -- Large explosions up to 1 second
-			else
-				lifetime = math.min(0.8, lifetime) -- Normal explosions up to 0.8 seconds
-			end
-
-			-- Unit death explosions last 40% longer
-			if explosion.isUnitExplosion then
-				lifetime = lifetime * 1.4
-			end
-
-			if age > lifetime then
-				cache.explosions[i] = cache.explosions[n]
-				cache.explosions[n] = nil
-				n = n - 1
-			-- Skip small explosions when over budget (but still expire them above)
-			elseif explosionMinRadius > 0 and explosion.radius < explosionMinRadius then
-				i = i + 1
-			-- LOS view filter: skip explosions outside the viewed allyteam's LOS
-			elseif expLosAlly and not spFunc.IsPosInLos(explosion.x, 0, explosion.z, expLosAlly) then
-				i = i + 1
-			else
-				-- Check if explosion is within visible world bounds
-				local explosionRadius = explosion.radius * 2 -- Account for expansion
-				if
-					explosion.x + explosionRadius < worldLeft
-					or explosion.x - explosionRadius > worldRight
-					or explosion.z + explosionRadius < worldTop
-					or explosion.z - explosionRadius > worldBottom
-				then
-					-- Skip invisible explosion
-					i = i + 1
-				else
-					-- Draw explosion as expanding, fading circle
-					local actualProgress = (age / lifetime)
-					local progress = 0.3 + (age / lifetime) * 0.7 -- Start at 33%, end at 100%
-
-					-- Calculate segments based on explosion size and progress
-					-- Smaller early explosions use fewer segments, larger/progressed use more
-					local baseRadius = explosion.radius * (0.3 + progress * 1.7)
-					local segments = math.max(8, math.min(32, math.floor(8 + baseRadius * 0.15)))
-					local angleStep = (2 * math.pi) / segments
-
-					-- Check if this is a lightning explosion
-					if explosion.isLightning then
-						-- Lightning explosion: small white-blue flash with sparks
-						local baseRadius = 16.2 * (0.5 + progress * 2.0) -- 35% larger (12 * 1.35 = 16.2)
-						local alpha = (1 - progress) * (1 - progress) -- Faster fade
-						local r, g, b = 0.9, 0.95, 1
-
-						if gl4Prim.enabled then
-							-- GL4 path: two gradient circles (glow + core)
-							local glowAlpha = alpha * 0.5
-							local glowRadius = baseRadius * 1.8
-							GL4AddCircle(
-								explosion.x,
-								explosion.z,
-								glowRadius,
-								glowAlpha,
-								r * 0.7,
-								g * 0.7,
-								b * 0.8,
-								r * 0.4,
-								g * 0.4,
-								b * 0.5,
-								0,
-								0
-							)
-							local coreAlpha = alpha * 0.95
-							local edgeAlpha = alpha * 0.5
-							local coreRadius = baseRadius * 0.4
-							GL4AddCircle(
-								explosion.x,
-								explosion.z,
-								coreRadius,
-								coreAlpha,
-								1,
-								1,
-								1,
-								r * 0.8,
-								g * 0.8,
-								b,
-								edgeAlpha,
-								0
-							)
-							-- GL4 sparks as norm lines
-							for k = 1, #explosion.particles do
-								local particle = explosion.particles[k]
-								local particleLife = particle.life or particle.lifetime
-								if particle.vx and particle.vz and particleLife and particleLife > 0 then
-									local particleAge = age
-									local particleProgress = particleAge / particleLife
-									if particleProgress < 1 then
-										particle.x = particle.x + particle.vx * (1 / 30)
-										particle.z = particle.z + particle.vz * (1 / 30)
-										local sparkAlpha = (1 - particleProgress) * 0.9
-										local sparkDirX = particle.vx * 0.3
-										local sparkDirZ = particle.vz * 0.3
-										-- Sparks use PIP-local Y coords (= -worldZ), so flip Z for GL4 world coords
-										GL4AddNormLine(
-											explosion.x + particle.x - sparkDirX,
-											explosion.z - particle.z + sparkDirZ,
-											explosion.x + particle.x + sparkDirX,
-											explosion.z - particle.z - sparkDirZ,
-											r,
-											g,
-											b,
-											sparkAlpha
-										)
-									end
-								end
-							end
-						end
-					else
-						-- Normal explosion rendering
-						-- Scale down big explosions by 25% (multiply radius by 0.75)
-						local effectiveRadius = explosion.radius
-						if explosion.radius > 80 then
-							effectiveRadius = explosion.radius * 0.75
-						end
-
-						-- Unit death explosions are 33% larger
-						if explosion.isUnitExplosion then
-							effectiveRadius = effectiveRadius * 1.33
-						end
-
-						-- Fireball radius (20% smaller than before)
-						local baseRadius = effectiveRadius * (0.27 + progress * 1.8)
-						local alpha = (1 - progress) * (explosion.dimFactor or 1) -- Fades out, dimmed for rapid-fire
-
-						-- Color: outer fireball (darker, smoky edge) and inner core (bright, hot)
-						-- Per-explosion random tint variation using stored seed
-						local seed = explosion.randomSeed
-						local rVar = math.sin(seed * 12.9898) * 0.06 -- ±0.06
-						local gVar = math.sin(seed * 78.233) * 0.08 -- ±0.08 (more warmth variety)
-						local bVar = math.sin(seed * 43.758) * 0.03 -- ±0.03
-
-						local r, g, b -- Outer fireball color
-						local cr, cg, cb -- Inner core color (hotter)
-						if explosion.isJuno then
-							r, g, b = 0.3, 0.75, 0.35
-							cr, cg, cb = 0.6, 1, 0.65
-						elseif explosion.isParalyze then
-							r, g, b = 0.5, 0.6, 0.85
-							cr, cg, cb = 0.8, 0.9, 1
-						elseif explosion.radius > 150 then
-							-- Nuke: bright orange-yellow
-							r = 0.9 + rVar
-							g = 0.55 + gVar
-							b = 0.15 + bVar
-							cr, cg, cb = 1, 0.95, 0.7
-						elseif explosion.radius > 80 then
-							-- Large: warm orange (less red than before)
-							r = 0.92 + rVar
-							g = 0.5 + gVar
-							b = 0.1 + bVar
-							cr = 1
-							cg = 0.88 + gVar * 0.5
-							cb = 0.4 + bVar
-						else
-							-- Small-to-medium: orange with gentle red shift (much less than before)
-							local sizeRatio = explosion.radius / 200
-							r = 0.92 + rVar
-							g = 0.55 - sizeRatio * 0.15 + gVar -- Gentle shift (was 0.5 - sizeRatio)
-							b = 0.05 + bVar
-							cr = 1
-							cg = 0.92 - sizeRatio * 0.25 + gVar * 0.5
-							cb = 0.2 + bVar
-						end
-
-						-- Bigger explosions are more opaque
-						local coreAlpha = alpha
-						local edgeAlpha = alpha * 0.7
-						if explosion.radius > 150 then
-							coreAlpha = math.min(1, alpha * 1.2)
-							edgeAlpha = math.min(1, alpha * 0.95)
-						elseif explosion.radius > 80 then
-							coreAlpha = math.min(1, alpha * 1.1)
-							edgeAlpha = math.min(1, alpha * 0.85)
-						end
-
-						if gl4Prim.enabled then
-							-- Layer 1: Outer fireball body (dark edge → mid color)
-							GL4AddCircle(
-								explosion.x,
-								explosion.z,
-								baseRadius,
-								coreAlpha,
-								r,
-								g,
-								b,
-								r * 0.4,
-								g * 0.25,
-								b * 0.15,
-								edgeAlpha * 0.5,
-								0
-							)
-
-							-- Layer 2: Inner hot core (bright center → fireball color)
-							local coreRadius = baseRadius * 0.5
-							local innerAlpha = math.min(1, coreAlpha * 1.15)
-							GL4AddCircle(
-								explosion.x,
-								explosion.z,
-								coreRadius,
-								innerAlpha,
-								cr,
-								cg,
-								cb,
-								r,
-								g,
-								b,
-								coreAlpha * 0.8,
-								0
-							)
-
-							-- Layer 3: Initial flash (fast white-hot burst, first 20% of lifetime)
-							if actualProgress < 0.2 then
-								local flashT = actualProgress / 0.2
-								local flashAlpha = (1 - flashT * flashT) * 0.95 -- Quadratic falloff, brighter peak
-								local flashRadius = baseRadius * (0.8 + flashT * 0.9)
-								if explosion.isJuno then
-									GL4AddCircle(
-										explosion.x,
-										explosion.z,
-										flashRadius,
-										flashAlpha,
-										0.7,
-										1,
-										0.75,
-										0.4,
-										0.85,
-										0.5,
-										flashAlpha * 0.4,
-										0
-									)
-								elseif explosion.isParalyze then
-									GL4AddCircle(
-										explosion.x,
-										explosion.z,
-										flashRadius,
-										flashAlpha,
-										0.85,
-										0.9,
-										1,
-										0.65,
-										0.75,
-										1,
-										flashAlpha * 0.4,
-										0
-									)
-								else
-									GL4AddCircle(
-										explosion.x,
-										explosion.z,
-										flashRadius,
-										flashAlpha,
-										1,
-										1,
-										1,
-										1,
-										0.95,
-										0.7,
-										flashAlpha * 0.35,
-										0
-									)
-								end
-							end
-
-							-- Layer 4: Nuke secondary flash (lingers longer)
-							if explosion.radius > 150 and actualProgress < 0.5 then
-								local flashProgress = actualProgress / 0.5
-								local flashAlpha = (1 - flashProgress) * alpha * 0.6
-								local flashRadius = baseRadius * 0.85
-								GL4AddCircle(
-									explosion.x,
-									explosion.z,
-									flashRadius,
-									flashAlpha,
-									1,
-									1,
-									1,
-									1,
-									0.95,
-									0.8,
-									flashAlpha * 0.4,
-									0
-								)
-							end
-
-							-- Layer 5: Big white flash (nukes, commanders, fusions)
-							-- Fades fast initially (cubic) then lingers slightly (linear tail)
-							-- Flash runs at 1.7x speed so it fades out before the fireball ends
-							if explosion.isBigFlash and actualProgress < 0.75 then
-								local ft = actualProgress / 0.75 -- compress into 75% of explosion lifetime
-								-- Cubic decay + small linear tail for gentle linger
-								local fa = math.min(1, (1 - ft) * (1 - ft) * (1 - ft) * 1.2 + (1 - ft) * 0.12)
-								-- Outer white pulse: starts large, expands slowly
-								local flashR = effectiveRadius * (1.8 + ft * 1.5)
-								GL4AddCircle(
-									explosion.x,
-									explosion.z,
-									flashR,
-									fa * 0.85,
-									1,
-									1,
-									1,
-									1,
-									0.97,
-									0.92,
-									fa * 0.25,
-									0
-								)
-								-- Inner bright core: tight, fades faster
-								if ft < 0.45 then
-									local cft = ft / 0.45
-									local cfa = (1 - cft * cft) * 0.95
-									local coreR = effectiveRadius * (0.4 + cft * 0.6)
-									GL4AddCircle(
-										explosion.x,
-										explosion.z,
-										coreR,
-										cfa,
-										1,
-										1,
-										1,
-										1,
-										1,
-										0.97,
-										cfa * 0.5,
-										0
-									)
-								end
-							end
-						end
-					end
-					i = i + 1
-				end
-			end
-		end -- end of "if not explosion" else block
-	end
-	glFunc.LineWidth(1 * resScale)
-end
-
--- Simplified re-render of active explosions for the above-icons overlay pass.
--- Does NOT remove expired entries (DrawExplosions already handled that this frame).
--- Adds a single soft glow circle per explosion at reduced opacity.
-local function DrawExplosionOverlay()
-	if #cache.explosions == 0 then
-		return
-	end
-	if not gl4Prim.enabled then
-		return
-	end
-
-	local currentFrame = miscState.hist.mode and miscState.hist.viewFrame or Spring.GetGameFrame()
-
-	-- When LOS view is active, hide explosions outside the viewed allyteam's LOS
-	local expLosAlly = state.losViewEnabled and state.losViewAllyTeam or nil
-
-	for i = 1, #cache.explosions do
-		local explosion = cache.explosions[i]
-		if explosion and explosion.x and not explosion.isLightning then
-			-- LOS view filter: skip explosions outside the viewed allyteam's LOS
-			if expLosAlly and not spFunc.IsPosInLos(explosion.x, 0, explosion.z, expLosAlly) then
-				-- skip
-			else
-				local age = (currentFrame - explosion.startFrame) / 30
-
-				-- Replicate lifetime logic from DrawExplosions
-				local lifetime = 0.4 + explosion.radius / 200
-				if explosion.radius > 150 then
-					lifetime = math.min(1.5, lifetime * 2)
-				elseif explosion.radius > 80 then
-					lifetime = math.min(1.0, lifetime * 1.5)
-				else
-					lifetime = math.min(0.8, lifetime)
-				end
-
-				-- Unit death explosions last 40% longer
-				if explosion.isUnitExplosion then
-					lifetime = lifetime * 1.4
-				end
-
-				if age <= lifetime then
-					local progress = 0.3 + (age / lifetime) * 0.7
-					local effectiveRadius = explosion.radius
-					if effectiveRadius > 80 then
-						effectiveRadius = effectiveRadius * 0.75
-					end
-					if explosion.isUnitExplosion then
-						effectiveRadius = effectiveRadius * 1.33
-					end
-					local baseRadius = effectiveRadius * (0.27 + progress * 1.8)
-					local fade = 1 - (age / lifetime)
-
-					-- Saturated colored glow (additive blend adds these to the scene)
-					-- Use low green/blue to avoid washing out to white
-					local overlayAlpha = fade * config.explosionOverlayAlpha
-					local r, g, b
-					if explosion.isJuno then
-						r, g, b = 0.15, 0.8, 0.25 -- Green tint
-					elseif explosion.isParalyze then
-						r, g, b = 0.25, 0.35, 0.9 -- Blue-purple tint
-					else
-						-- Warm orange-red: high R, moderate G, minimal B
-						local seed = explosion.randomSeed
-						local hueShift = math.sin(seed * 12.9898) * 0.08
-						r = 0.95
-						g = 0.4 + hueShift -- 0.32-0.48: orange range
-						b = 0.05 -- Very little blue keeps it saturated
-					end
-					GL4AddCircle(
-						explosion.x,
-						explosion.z,
-						baseRadius,
-						overlayAlpha,
-						r,
-						g,
-						b,
-						r * 0.55,
-						g * 0.4,
-						b * 0.2,
-						overlayAlpha * 0.5,
-						0
-					)
-
-					-- Big flash overlay: white glow above icons for nukes/commanders/fusions
-					-- Flash runs at 1.7x speed matching Layer 5 timing
-					if explosion.isBigFlash and age / lifetime < 0.75 then
-						local ft = (age / lifetime) / 0.75 -- compress into 75% of explosion lifetime
-						local fa = math.min(1, (1 - ft) * (1 - ft) * (1 - ft) * 1.2 + (1 - ft) * 0.12)
-						local flashR = effectiveRadius * (1.8 + ft * 1.5)
-						local flashAlpha = fa * config.explosionOverlayAlpha * 0.6
-						GL4AddCircle(
-							explosion.x,
-							explosion.z,
-							flashR,
-							flashAlpha,
-							1,
-							1,
-							1,
-							0.95,
-							0.93,
-							0.88,
-							flashAlpha * 0.2,
-							0
-						)
-					end
-				end
-			end -- LOS view filter else
-		end
-	end
-end
-
 local function GetUnitAtPoint(wx, wz)
 	-- Calculate click radius based on current zoom
 	-- At high zoom (3D models), use a fixed tight radius; at low zoom, use distMult for easier clicking
@@ -8020,7 +8529,7 @@ local function GetUnitAtPoint(wx, wz)
 	else
 		-- Low zoom: use distMult for easier clicking on small icons
 		local distMult = math.min(math.max(1, 2.2 - (cameraState.zoom * 3.3)), 3)
-		clickRadius = config.iconRadius * cameraState.zoom * distMult * 0.8
+		clickRadius = config.iconRadius * cameraState.zoom * distMult * 0.8 * gl4Icons.GetIconScale()
 	end
 
 	-- Determine which allyTeam's visibility to check
@@ -8509,9 +9018,15 @@ local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius)
 
 	-- For build commands (negative cmdID), don't check for units at the position
 	-- We want to build AT the position, not command any unit that might be there
-	-- Also for PATROL and FIGHT, always target ground position instead of units
+	-- Also for PATROL, FIGHT, and unloads, always target ground position instead of units
 	local id = nil
-	if cmdID > 0 and cmdID ~= CMD.PATROL and cmdID ~= CMD.FIGHT then
+	if
+		cmdID > 0
+		and cmdID ~= CMD.PATROL
+		and cmdID ~= CMD.FIGHT
+		and cmdID ~= CMD.UNLOAD_UNIT
+		and cmdID ~= CMD.UNLOAD_UNITS
+	then
 		id = GetIDAtPoint(wx, wz)
 
 		-- For ATTACK command, only target if it's an enemy unit
@@ -8734,7 +9249,7 @@ local function RegisterMinimapWGAPI()
 			if miscState.baseMinimapIconScale then
 				Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 				Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-				gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+				gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 				miscState.baseMinimapIconScale = nil
 			end
 			Spring.SendCommands("minimap minimize 1")
@@ -8872,6 +9387,60 @@ function DisableAutoCameraModes()
 	end
 end
 
+-- Points a PIP that was not pointed anywhere this game at the player's base: the own structure
+-- nearest the cost-weighted middle of them (any own unit without structures), else the start position.
+function FocusCameraOnOwnUnits()
+	if
+		Spring.GetSpectatingState()
+		or interactionState.areTracking
+		or interactionState.trackingPlayerID
+		or miscState.tvEnabled
+	then
+		return
+	end
+	local units = Spring.GetTeamUnits(Spring.GetLocalTeamID()) or {}
+	local xs, zs, costs, count, structures = {}, {}, {}, 0, false
+	for i = 1, #units do
+		local unitDefID = Spring.GetUnitDefID(units[i])
+		local isStructure = cache.isBuilding[unitDefID] == true
+		if isStructure and not structures then
+			structures, count = true, 0 -- a base: only its structures count from here on
+		end
+		if isStructure == structures then
+			local x, _, z = Spring.GetUnitPosition(units[i])
+			if x then
+				count = count + 1
+				xs[count], zs[count], costs[count] = x, z, math.max(cache.unitCost[unitDefID] or 1, 1)
+			end
+		end
+	end
+
+	local focusX, focusZ = miscState.startX, miscState.startZ
+	if count > 0 then
+		local midX, midZ, total = 0, 0, 0
+		for i = 1, count do
+			midX, midZ, total = midX + xs[i] * costs[i], midZ + zs[i] * costs[i], total + costs[i]
+		end
+		midX, midZ = midX / total, midZ / total
+		local nearest = math.huge
+		for i = 1, count do
+			local distSq = (xs[i] - midX) ^ 2 + (zs[i] - midZ) ^ 2
+			if distSq < nearest then
+				nearest, focusX, focusZ = distSq, xs[i], zs[i]
+			end
+		end
+		miscState.cameraPointed = true
+	elseif not focusX or focusX < 0 then
+		return
+	end
+
+	local pipWidth, pipHeight = GetEffectivePipDimensions()
+	local zoom = cameraState.targetZoom
+	cameraState.wcx = ClampCameraAxis(focusX, pipWidth / zoom, mapInfo.mapSizeX, config.mapEdgeMargin)
+	cameraState.wcz = ClampCameraAxis(focusZ, pipHeight / zoom, mapInfo.mapSizeZ, config.mapEdgeMargin)
+	cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz
+end
+
 function ApplyApiCameraTarget(targetWcx, targetWcz, targetZoom, transitionTime, clearTracking)
 	local hasPos = (type(targetWcx) == "number") or (type(targetWcz) == "number")
 	local hasZoom = (type(targetZoom) == "number")
@@ -8891,6 +9460,7 @@ function ApplyApiCameraTarget(targetWcx, targetWcz, targetZoom, transitionTime, 
 	end
 
 	if hasPos then
+		miscState.cameraPointed = true
 		local desiredWcx = (type(targetWcx) == "number") and targetWcx or cameraState.targetWcx
 		local desiredWcz = (type(targetWcz) == "number") and targetWcz or cameraState.targetWcz
 		local pipWidth, pipHeight = GetEffectivePipDimensions()
@@ -9154,7 +9724,9 @@ function UpdateDebugCameraSequenceApi(now)
 end
 
 function RegisterPipGlobal(name, func)
-	widgetHandler:RegisterGlobal(name, func)
+	-- (handler = true: this is the handler itself, which takes the owner first. Without it the function
+	-- became a key the handler kept, and with it every PIP ever switched off)
+	widgetHandler:RegisterGlobal(widget, name, func)
 	local globals = miscState.registeredPipGlobals
 	globals[#globals + 1] = name
 end
@@ -9175,6 +9747,11 @@ end
 
 function widget:Initialize()
 	RebuildAllUnitsCache()
+
+	-- switched on by hand (not loaded with the interface): open, whatever state it was last left in
+	if not isMinimapMode and not widgetHandler.startingUp then
+		uiState.inMinMode = false
+	end
 
 	-- Avoid lazy texture loads stalling the first button-strip draw on hover, and the first projectile
 	-- draw (the atlas load took ~15 ms).
@@ -9206,8 +9783,34 @@ function widget:Initialize()
 		glFunc.Texture(false)
 	end)
 
-	local iconTypes = require("gamedata/icontypes")
-	for uDefID, uDef in pairs(UnitDefs) do
+	-- The per-def tables are the same in every PIP: one that already runs hands over its own, which
+	-- leaves the def loops below nothing to read.
+	local shared
+	for n = 0, 4 do
+		local sibling = n ~= pipNumber and WG["pip" .. n]
+		shared = sibling and sibling.GetDefTables and sibling.GetDefTables()
+		if shared then
+			break
+		end
+	end
+	if shared then
+		for name, source in pairs(shared.cache) do
+			local target = cache[name]
+			if target then
+				for defID, value in pairs(source) do
+					target[defID] = value
+				end
+			end
+		end
+		for defID, layer in pairs(shared.unitDefLayer) do
+			gl4Icons.unitDefLayer[defID] = layer
+		end
+		gl4Icons.maxLayer = shared.maxLayer
+		cache.maxUnitRadius, cache.maxIconSize = shared.maxUnitRadius, shared.maxIconSize
+	end
+
+	local iconTypes = shared and {} or require("gamedata/icontypes")
+	for uDefID, uDef in pairs(shared and {} or UnitDefs) do
 		cache.xsizes[uDefID] = uDef.xsize * 4
 		cache.zsizes[uDefID] = uDef.zsize * 4
 		cache.radiusSqs[uDefID] = uDef.radius * uDef.radius
@@ -9329,7 +9932,7 @@ function widget:Initialize()
 		end
 	end
 
-	for fDefID, fDef in pairs(FeatureDefs) do
+	for fDefID, fDef in pairs(shared and {} or FeatureDefs) do
 		if fDef.modelname == "" then
 			cache.noModelFeatures[fDefID] = true
 		end
@@ -9379,6 +9982,20 @@ function widget:Initialize()
 	else
 		shaders.losShowRadarLoc = gl.GetUniformLocation(shaders.los, "showRadar")
 	end
+
+	-- only with the fog of war widget around; without it the pass never draws
+	shaders.shroud = gl.CreateShader(shaders.shroudCode)
+	if shaders.shroud then
+		shaders.shroudLoc = gl.GetUniformLocation(shaders.shroud, "shroud")
+		shaders.shroudEdgeLoc = gl.GetUniformLocation(shaders.shroud, "edge")
+		shaders.shroudCloudLoc = gl.GetUniformLocation(shaders.shroud, "cloud")
+		shaders.shroudFlowLoc = gl.GetUniformLocation(shaders.shroud, "flow")
+		shaders.shroudDriftLoc = gl.GetUniformLocation(shaders.shroud, "drift")
+	else
+		Spring.Echo("PIP: Failed to compile shroud shader: " .. (gl.GetShaderLog() or "no log"))
+	end
+
+	shaders.CreateMapMarker()
 
 	-- Initialize decal overlay shaders + GL4 quad VBO
 	if pipUseGeometryShader then
@@ -9499,7 +10116,7 @@ function widget:Initialize()
 	-- Localize weapon data for performance
 	-- Default missile colors fallback (wDefID 0)
 	cache.missileColors[0] = { 0.88, 0.88, 0.84, 0.92, 0.92, 0.88, 0.82, 0.82, 0.78, 1.0, 0.7, 0.3 }
-	for wDefID, wDef in pairs(WeaponDefs) do
+	for wDefID, wDef in pairs(shared and {} or WeaponDefs) do
 		-- Check weapon type
 		if wDef.type == "BeamLaser" then
 			cache.weaponIsLaser[wDefID] = true
@@ -9648,6 +10265,20 @@ function widget:Initialize()
 		end
 	end
 
+	-- every table the def loops filled: nothing else in the cache holds anything this early
+	miscState.defTables = {
+		cache = {},
+		unitDefLayer = gl4Icons.unitDefLayer,
+		maxLayer = gl4Icons.maxLayer,
+		maxUnitRadius = cache.maxUnitRadius,
+		maxIconSize = cache.maxIconSize,
+	}
+	for name, value in pairs(cache) do
+		if type(value) == "table" and next(value) ~= nil then
+			miscState.defTables.cache[name] = value
+		end
+	end
+
 	gameHasStarted = (Spring.GetGameFrame() > 0)
 	miscState.startX, _, miscState.startZ = Spring.GetTeamStartPosition(Spring.GetLocalTeamID())
 
@@ -9749,20 +10380,8 @@ function widget:Initialize()
 			-- Zoom out to cover most of the map
 			cameraState.zoom = 0.1
 			cameraState.targetZoom = 0.1
-		elseif (not cameraState.wcx or not cameraState.wcz) and miscState.startX and miscState.startX >= 0 then
-			-- Only set camera position if not already loaded from config (for players)
-			-- Set zoom to 0.5 for players
-			cameraState.zoom = 0.5
-			cameraState.targetZoom = 0.5
-			-- Apply map margin limits to start position
-			local pipWidth, pipHeight = GetEffectivePipDimensions()
-			local visibleWorldWidth = pipWidth / cameraState.zoom
-			local visibleWorldHeight = pipHeight / cameraState.zoom
-			cameraState.wcx =
-				ClampCameraAxis(miscState.startX, visibleWorldWidth, mapInfo.mapSizeX, config.mapEdgeMargin)
-			cameraState.wcz =
-				ClampCameraAxis(miscState.startZ, visibleWorldHeight, mapInfo.mapSizeZ, config.mapEdgeMargin)
-			cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz -- Initialize targets
+		elseif not miscState.cameraPointed and not isMinimapMode then
+			FocusCameraOnOwnUnits()
 		end
 	end
 
@@ -9787,6 +10406,7 @@ function widget:Initialize()
 		uiState.inMinMode = false
 		-- Honour MinimapMinimize: start hidden if user had the minimap minimized
 		miscState.minimapMinimized = (miscState.oldMinimapMinimized == 1)
+		miscState.minimapMinimizeWanted = miscState.minimapMinimized
 		miscState.minimapInitialRotationSyncPending = true
 		-- Only reset camera if not restored from config (luaui reload)
 		if not miscState.minimapCameraRestored then
@@ -9822,6 +10442,10 @@ function widget:Initialize()
 		pipR2T.frameNeedsUpdate = true
 		pipR2T.contentMaskLastWidth = -1
 		UpdateGuishaderBlur()
+	end
+	-- a look registered for every PIP is this one's from its first frame
+	if WG.pipViewFactory then
+		pipApi.setView(WG.pipViewFactory)
 	end
 	pipApi.IsAbove = function(mx, my)
 		return widget:IsAbove(mx, my)
@@ -9941,6 +10565,9 @@ function widget:Initialize()
 	pipApi.GetGhostBuildings = function()
 		return ghostBuildings
 	end
+	pipApi.GetDefTables = function()
+		return miscState.defTables
+	end
 	pipApi.getDrawCommandFX = function()
 		return config.drawCommandFX
 	end
@@ -10033,9 +10660,52 @@ function widget:Initialize()
 	UpdateGuishaderBlur()
 end
 
+-- the settings the options and other widgets change: every PIP follows its own (pipApi's setters), the
+-- minimap one the minimap's as well
+function widget:SettingChanged(key, value)
+	local pipApi = WG["pip" .. pipNumber]
+	if pipApi then
+		if key == "PipAltKeyRequiredForZoom" then
+			pipApi.setAltKeyRequiredForZoom(value == 1)
+		elseif key == "PipDrawCommandFX" then
+			pipApi.setDrawCommandFX(value == 1)
+		elseif key == "PipDrawNanoStreams" then
+			pipApi.setDrawNanoStreams(value == 1)
+		elseif key == "PipNanoStreamReflectUsage" then
+			pipApi.setNanoStreamReflectUsage(value == 1)
+		elseif key == "PipShowMapDrawings" then
+			pipApi.setShowMapDrawings(value == 1)
+		elseif key == "PipMapDrawingDuration" then
+			pipApi.setMapDrawingDuration(value)
+		end
+	end
+	if key == "MinimapIconScale" or key == "UnitIconScaleUI" then
+		gl4Icons.iconScaleExpiry = 0 -- re-read now instead of within the cache's second
+		pipR2T.contentNeedsUpdate = true
+		pipR2T.unitsNeedsUpdate = true
+	end
+	if not isMinimapMode then
+		return
+	end
+	if key == "MinimapMaxHeight" then
+		local maxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
+		if math.abs(maxHeight - config.minimapModeMaxHeight) > 0.0001 then
+			config.minimapModeMaxHeight = maxHeight
+			widget:ViewResize()
+		end
+	elseif key == "MinimapLeftClickMove" then
+		config.leftButtonPansCamera = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
+	elseif key == "MinimapMinimize" then
+		miscState.minimapMinimizeWanted = Spring.GetConfigInt("MinimapMinimize", 0) == 1
+	end
+end
+
 function widget:ViewResize()
 	font = WG.fonts.getFont(2)
 	ui.font = font
+	-- the commander names: the heavy outline of the Commander Name Tags widget's font
+	miscState.nameFont = WG.fonts.getFont(2, 1, 0.17, 10)
+	render.uiScale = Spring.GetConfigFloat("ui_scale", 1)
 
 	local oldVsx, oldVsy = render.vsx, render.vsy
 	local oldWidgetScale = render.widgetScale
@@ -10457,6 +11127,12 @@ function widget:ViewResize()
 	UpdateGuishaderBlur()
 end
 
+function widget:KeyBindingsChanged()
+	for cacheKey in pairs(keyConfig._pipHotkeyCache) do
+		keyConfig._pipHotkeyCache[cacheKey] = nil
+	end
+end
+
 function widget:PlayerChanged(playerID)
 	-- Update LOS texture when player state changes (e.g., entering/exiting spec mode)
 	pipR2T.losNeedsUpdate = true
@@ -10667,6 +11343,14 @@ function widget:Shutdown()
 			shaders.los = nil
 			shaders.losShowRadarLoc = nil
 		end
+		if shaders.shroud then
+			gl.DeleteShader(shaders.shroud)
+			shaders.shroud = nil
+		end
+		if shaders.mapMarker then
+			gl.DeleteShader(shaders.mapMarker)
+			shaders.mapMarker = nil
+		end
 
 		if shaders.minimapShading then
 			gl.DeleteShader(shaders.minimapShading)
@@ -10739,7 +11423,7 @@ function widget:Shutdown()
 		if miscState.baseMinimapIconScale then
 			Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 			Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-			gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+			gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 			miscState.baseMinimapIconScale = nil
 		end
 		-- Restore original minimize state
@@ -10775,7 +11459,7 @@ function widget:Shutdown()
 	-- Clean up API (must happen AFTER the anotherPipActive check above)
 	local globals = miscState.registeredPipGlobals
 	for i = 1, #globals do
-		widgetHandler:DeregisterGlobal(globals[i])
+		widgetHandler:DeregisterGlobal(widget, globals[i])
 		globals[i] = nil
 	end
 	WG["pip" .. pipNumber] = nil
@@ -10998,6 +11682,8 @@ function widget:SetConfigData(data)
 			cameraState.wcz = data.wcz
 		end
 		cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz -- Initialize targets from config
+		-- a spot saved in another game says nothing about this one: Initialize picks a new one
+		miscState.cameraPointed = isSameGame == true
 
 		-- Validate zoom level (must be between 0 and zoomMax)
 		if data.zoom and isValidNumber(data.zoom, 0, GetEffectiveZoomMax()) then
@@ -12228,7 +12914,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 	-- Simplifies to: unitBaseSize * (mapX*mapZ/40000)^0.25 * sqrt(zoom).
 	-- Independent of PIP pixel dimensions (aspect ratio doesn't affect icon size).
 	local resScale = render.contentScale or 1
-	local unitBaseSize = gl4Icons.GetMinimapIconScale()
+	local unitBaseSize = gl4Icons.GetIconBaseSize()
 	local iconRadiusZoomDistMult = unitBaseSize
 		* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 		* math.sqrt(cameraState.zoom)
@@ -13834,7 +14520,7 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 
 	-- identical sizing to GL4DrawIcons (in pip pixels), converted to elmos at the end
 	local resScale = render.contentScale or 1
-	local unitBaseSize = gl4Icons.GetMinimapIconScale()
+	local unitBaseSize = gl4Icons.GetIconBaseSize()
 	local iconRadiusZoomDistMult = unitBaseSize
 		* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 		* math.sqrt(cameraState.zoom)
@@ -13876,12 +14562,26 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 	local tracking = interactionState.trackingPlayerID ~= nil
 	local highlightSelected = not tracking
 
+	-- the minimap rotation is applied by the surrounding matrix; passing it lets the engine
+	-- turn each icon back so it stays upright (engines before that argument ignore it)
+	local rotation = render.minimapRotation or 0
+
 	-- other perspectives (tracked player / LOS view) are only permitted with a full-read
 	-- handle (fullview spectating); otherwise render our own view
 	if checkAllyTeamID and (isFullview or checkAllyTeamID == myAllyTeam) then
-		gl.DrawMiniMapIcons(worldL, worldT, worldR, worldB, iconSizeElmos, checkAllyTeamID, false, highlightSelected)
+		gl.DrawMiniMapIcons(
+			worldL,
+			worldT,
+			worldR,
+			worldB,
+			iconSizeElmos,
+			checkAllyTeamID,
+			false,
+			highlightSelected,
+			rotation
+		)
 	else
-		gl.DrawMiniMapIcons(worldL, worldT, worldR, worldB, iconSizeElmos, nil, nil, highlightSelected)
+		gl.DrawMiniMapIcons(worldL, worldT, worldR, worldB, iconSizeElmos, nil, nil, highlightSelected, rotation)
 	end
 
 	glFunc.PopMatrix()
@@ -13894,12 +14594,27 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 		if uvs and defaultUV then
 			local unitDefCacheTbl = gl4Icons.unitDefCache
 			local cacheUnitIcon = cache.unitIcon
+			-- like the engine's icons, stay upright on a rotated minimap: undo the surrounding
+			-- rotation and turn the positions instead
+			local rotS, rotC = math.sin(rotation), math.cos(rotation)
+			local cx = render.dim.l + (render.dim.r - render.dim.l) / 2
+			local cy = render.dim.b + (render.dim.t - render.dim.b) / 2
+			if rotation ~= 0 then
+				glFunc.PushMatrix()
+				glFunc.Translate(cx, cy, 0)
+				glFunc.Rotate(-rotation * 180 / math.pi, 0, 0, 1)
+				glFunc.Translate(-cx, -cy, 0)
+			end
 			glFunc.Texture("$icons")
 			glFunc.Color(1, 1, 1, 1)
 			for uID in pairs(trackedSelectedSet) do
 				local ux, _, uz = spFunc.GetUnitBasePosition(uID)
 				if ux and ux >= worldL and ux <= worldR and uz >= worldT and uz <= worldB then
 					local px, py = WorldToPipCoords(ux, uz)
+					if rotation ~= 0 then
+						local dx, dy = px - cx, py - cy
+						px, py = cx + dx * rotC - dy * rotS, cy + dx * rotS + dy * rotC
+					end
 					local uDefID = unitDefCacheTbl[uID] or spFunc.GetUnitDefID(uID)
 					local uv = (uDefID and uvs[uDefID]) or defaultUV
 					local icon = uDefID and cacheUnitIcon[uDefID]
@@ -13908,6 +14623,9 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 				end
 			end
 			glFunc.Texture(false)
+			if rotation ~= 0 then
+				glFunc.PopMatrix()
+			end
 		end
 	end
 
@@ -14604,62 +15322,23 @@ end
 
 -- Effect builders shared by the live callins and playback ----------------------------------------
 
+-- The explosion record handed to the GPU explosion rings (gl4Prim.explosions.Pack); lightning
+-- sparks are generated in the shader from randomSeed
 function miscState.hist.BuildExplosion(px, py, pz, weaponID, radius, isUnitExplosion, isBigFlash, startFrame, rand)
-	local isLightning = weaponID and cache.weaponIsLightning[weaponID]
-	local explosion = {
+	return {
 		x = px,
 		y = py,
 		z = pz,
 		radius = radius,
 		startFrame = startFrame, -- game-frame based: freezes when paused
 		randomSeed = rand() * 1000,
-		rotationSpeed = (rand() - 0.5) * 4,
-		particles = {},
-		isLightning = isLightning,
+		isLightning = weaponID and cache.weaponIsLightning[weaponID],
 		isParalyze = weaponID and cache.weaponIsParalyze[weaponID],
 		isJuno = weaponID and cache.weaponIsJuno[weaponID],
-		isAA = false,
 		isUnitExplosion = isUnitExplosion,
 		isBigFlash = isBigFlash,
 		dimFactor = weaponID and cache.weaponExplosionDim[weaponID] or 1,
 	}
-
-	-- Lightning sparks (skip during engine minimap: only the circle overlay is drawn)
-	if isLightning and not miscState.engineMinimapActive then
-		local sparkCount = 6 + math.floor(rand() * 4)
-		for i = 1, sparkCount do
-			local angle = (i / sparkCount) * 2 * math.pi + (rand() - 0.5) * 0.8
-			local speed = 15 + rand() * 20
-			explosion.particles[i] = {
-				x = 0,
-				z = 0,
-				vx = math.cos(angle) * speed,
-				vz = math.sin(angle) * speed,
-				life = 0.3 + rand() * 0.2,
-				size = 2 + rand() * 2,
-			}
-		end
-	elseif radius > 30 and not miscState.engineMinimapActive then
-		-- Debris for larger explosions; nukes get more, faster and bigger particles
-		local particleCount = math.min(12, math.floor(radius / 10))
-		local speedMultiplier, sizeMultiplier = 1, 1
-		if radius > 150 then
-			particleCount = math.min(24, math.floor(radius / 8))
-			speedMultiplier, sizeMultiplier = 4, 1.5
-		elseif radius > 80 then
-			particleCount = math.min(18, math.floor(radius / 9))
-			speedMultiplier, sizeMultiplier = 2.5, 1.25
-		end
-		for i = 1, particleCount do
-			explosion.particles[i] = {
-				angle = (i / particleCount) * 2 * math.pi + (rand() - 0.5) * 0.5,
-				speed = (20 + rand() * 30) * speedMultiplier,
-				size = (2 + rand() * 3) * 2 * sizeMultiplier,
-				lifetime = speedMultiplier * 1.5,
-			}
-		end
-	end
-	return explosion
 end
 
 function miscState.hist.BuildShatter(unitDefID, unitTeam, ux, uz, unitVelX, unitVelZ, flashIntensity, rand)
@@ -15080,7 +15759,7 @@ function miscState.hist.SyncFrame()
 		outIndex[outId[i]] = i
 	end
 
-	-- explosions live at most ~2.1 s (see ExpireExplosions); deaths shatter for ~1.5 s
+	-- explosions live at most ~2.1 s (see gl4Prim.explosions.Pack); deaths shatter for ~1.5 s
 	-- a hit flashes for 0.4 s of real time whatever the playback speed
 	local flashSpan = math.ceil(store.opts.flashFrames * (hist.speed or 1))
 	-- order lines fade over the live FX duration of real time too (up to 15 s of game time);
@@ -15192,7 +15871,7 @@ function miscState.hist.DrawIcons()
 		return 1
 	end
 	local resScale = render.contentScale or 1
-	local unitBaseSize = gl4Icons.GetMinimapIconScale()
+	local unitBaseSize = gl4Icons.GetIconBaseSize()
 	local iconRadiusZoomDistMult = unitBaseSize
 		* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 		* math.sqrt(cameraState.zoom)
@@ -15310,27 +15989,47 @@ function miscState.hist.DrawIcons()
 			entries = {}
 			gl4Icons.unitpicEntries = entries
 		end
+		-- in drawOrder: count per layer, then write each unit into its layer's slot range
+		local maxLayer = gl4Icons.maxLayer
+		local defaultLayer = gl4Icons.LAYER_GROUND
+		local picNext = hist.picLayerNext or {}
+		hist.picLayerNext = picNext
+		for layer = 0, maxLayer do
+			picNext[layer] = 0
+		end
+		for k = 1, inViewCount do
+			local i = inView[k]
+			if not visMask or visMask[i] > 0 then
+				local layer = layerTbl[outDef[i]] or defaultLayer
+				picNext[layer] = picNext[layer] + 1
+			end
+		end
 		local count = 0
-		for layer = 0, gl4Icons.maxLayer do
-			for k = 1, inViewCount do
-				local i = inView[k]
+		for layer = 0, maxLayer do
+			local layerUnits = picNext[layer]
+			picNext[layer] = count
+			count = count + layerUnits
+		end
+		for k = 1, inViewCount do
+			local i = inView[k]
+			if not visMask or visMask[i] > 0 then
 				local def = outDef[i]
-				if (layerTbl[def] or 1) == layer and (not visMask or visMask[i] > 0) then
-					count = count + 1
-					local up = entries[count]
-					if not up then
-						up = {}
-						entries[count] = up
-					end
-					up[1] = wtp.offsetX + outX[i] * wtp.scaleX
-					up[2] = wtp.offsetZ + outZ[i] * wtp.scaleZ
-					up[3] = def
-					up[4] = outTeam[i]
-					up[5] = selSet ~= nil and selSet[outId[i]] == true
-					up[6] = outBuild[i] or 1
-					up[7] = outId[i]
-					up[8] = (outHealth[i] or 100) / 100
+				local layer = layerTbl[def] or defaultLayer
+				local slot = picNext[layer] + 1
+				picNext[layer] = slot
+				local up = entries[slot]
+				if not up then
+					up = {}
+					entries[slot] = up
 				end
+				up[1] = wtp.offsetX + outX[i] * wtp.scaleX
+				up[2] = wtp.offsetZ + outZ[i] * wtp.scaleZ
+				up[3] = def
+				up[4] = outTeam[i]
+				up[5] = selSet ~= nil and selSet[outId[i]] == true
+				up[6] = outBuild[i] or 1
+				up[7] = outId[i]
+				up[8] = (outHealth[i] or 100) / 100
 			end
 		end
 		if count > 0 then
@@ -15379,9 +16078,10 @@ function miscState.hist.DrawIcons()
 		local instStep = gl4Icons.INSTANCE_STEP
 		local maxInst = gl4Icons.MAX_INSTANCES
 		local F_RADAR, F_GHOST = hist.lib.F_RADAR, hist.lib.F_GHOST
-		-- structures on their own VBO; the mobile VBO holds the other layers in drawOrder, so
+		-- structure layers on their own VBO, the mobile layers on the other, both in drawOrder:
 		-- count per layer first and write each unit straight into its layer's slot range
 		local maxLayer = gl4Icons.maxLayer
+		local groundLayer = gl4Icons.LAYER_GROUND
 		local layerOf = hist.layerOf or {}
 		hist.layerOf = layerOf
 		local layerCount = hist.layerCount or {}
@@ -15396,9 +16096,9 @@ function miscState.hist.DrawIcons()
 			local layer = -1
 			local x, z = outX[i], outZ[i]
 			if vis > 0 and x >= viewL and x <= viewR and z >= viewT and z <= viewB then
-				layer = layerTbl[outDef[i]] or 1
+				layer = layerTbl[outDef[i]] or groundLayer
 				layerCount[layer] = layerCount[layer] + 1
-				if layer == 0 then
+				if layer < groundLayer then
 					local uid = outId[i]
 					bIdSum = bIdSum + uid
 					bPosSum = bPosSum + outX[i] + outZ[i]
@@ -15409,44 +16109,43 @@ function miscState.hist.DrawIcons()
 			end
 			layerOf[i] = layer
 		end
+		local layerNext = hist.layerNext or {}
+		hist.layerNext = layerNext
+		local bTotal = 0
+		for layer = 0, groundLayer - 1 do
+			layerNext[layer] = bTotal
+			bTotal = bTotal + layerCount[layer]
+		end
 		-- flags, health and build progress only change when a tick is applied
 		local bldgSame = bldgKept
 			and not bFlash
 			and not hist.bldgFlash
-			and hist.bldgN == layerCount[0]
+			and hist.bldgN == bTotal
 			and hist.bldgIdSum == bIdSum
 			and hist.bldgPosSum == bPosSum
 			and hist.bldgTick == view.appliedTick
 			and hist.bldgGen == hist.builtGen
 			and hist.bldgAlly == hist.builtAlly
 			and hist.bldgFiltered == (visMask ~= nil)
-		hist.bldgN, hist.bldgIdSum, hist.bldgPosSum, hist.bldgFlash = layerCount[0], bIdSum, bPosSum, bFlash
+		hist.bldgN, hist.bldgIdSum, hist.bldgPosSum, hist.bldgFlash = bTotal, bIdSum, bPosSum, bFlash
 		hist.bldgTick, hist.bldgGen, hist.bldgAlly = view.appliedTick, hist.builtGen, hist.builtAlly
 		hist.bldgFiltered = visMask ~= nil
-		local layerNext = hist.layerNext or {}
-		hist.layerNext = layerNext
 		local base = 0
-		for layer = 1, maxLayer do
+		for layer = groundLayer, maxLayer do
 			layerNext[layer] = base
 			base = base + layerCount[layer]
 		end
-		local bCount = 0
+		local bCount = math.min(bTotal, maxInst)
 		local mCount = math.min(base, maxInst)
 		for i = 1, n do
 			local layer = layerOf[i]
 			local d ---@type table<number, number>?
 			local off = 0
-			if layer == 0 then
-				if not bldgSame and bCount < maxInst then
-					d = bdata
-					off = bCount * instStep
-					bCount = bCount + 1
-				end
-			elseif layer > 0 then
+			if layer >= groundLayer or (layer >= 0 and not bldgSame) then
 				local slot = layerNext[layer]
 				if slot < maxInst then
 					layerNext[layer] = slot + 1
-					d = data
+					d = layer < groundLayer and bdata or data
 					off = slot * instStep
 				end
 			end
@@ -15670,17 +16369,6 @@ function miscState.hist.DrawEffects()
 			end
 		end
 	end
-end
-
-function miscState.hist.DrawExplosionsAt()
-	local hist = miscState.hist
-	if not hist.ready then
-		return
-	end
-	local saved = cache.explosions
-	cache.explosions = hist.explosions
-	DrawExplosions()
-	cache.explosions = saved
 end
 
 -- Exported through WG["pip<n>"] (copied into pipApi at Initialize)
@@ -16408,29 +17096,51 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 				-- When too many projectiles, compute a minimum explosion radius threshold
 				-- so only the ~150 biggest-damage ones are drawn
 				local minRadius = 0
+				local defIDs -- weapon def per projectile, fetched by the radius pass
 				if overloadedProjectiles then
 					skipProjectileTrails = true
 				elseif projectileCount > MAX_PROJECTILES then
-					-- Collect explosion radii for all projectiles
+					-- Count projectiles per explosion radius (few distinct values) and walk the
+					-- radii from the largest down to the MAX_PROJECTILES-th projectile
 					tracy.ZoneBeginN("W:PIP:Projectiles:RadiusBudget")
+					defIDs = pools.projectileDefIDs
+					local counts = pools.projectileRadiusCounts
 					local radii = pools.projectileRadii
-					if not radii then
-						radii = {}
-						pools.projectileRadii = radii
+					if not defIDs then
+						defIDs, counts, radii = {}, {}, {}
+						pools.projectileDefIDs, pools.projectileRadiusCounts, pools.projectileRadii =
+							defIDs, counts, radii
 					end
-					local rCount = 0
-					for i = 1, projectileCount do
-						local pDefID = spFunc.GetProjectileDefID(projectiles[i])
-						local r = pDefID and cache.weaponExplosionRadius[pDefID] or 10
-						rCount = rCount + 1
-						radii[rCount] = r
+					for r in pairs(counts) do
+						counts[r] = nil
 					end
-					-- Sort descending and pick the threshold at MAX_PROJECTILES
-					table.sort(radii, sortDescending)
-					minRadius = radii[MAX_PROJECTILES] or 0
-					-- Clear excess entries
-					for i = rCount + 1, #radii do
+					local nRadii = 0
+					local getDefID = spFunc.GetProjectileDefID
+					local explosionRadius = cache.weaponExplosionRadius
+					for i, pID in ipairs(projectiles) do
+						local pDefID = getDefID(pID)
+						defIDs[i] = pDefID or false
+						local r = pDefID and explosionRadius[pDefID] or 10
+						local c = counts[r]
+						if c then
+							counts[r] = c + 1
+						else
+							counts[r] = 1
+							nRadii = nRadii + 1
+							radii[nRadii] = r
+						end
+					end
+					for i = nRadii + 1, #radii do
 						radii[i] = nil
+					end
+					table.sort(radii, sortDescending)
+					local acc = 0
+					for i = 1, nRadii do
+						acc = acc + counts[radii[i]]
+						if acc >= MAX_PROJECTILES then
+							minRadius = radii[i]
+							break
+						end
 					end
 					tracy.ZoneEnd()
 				end
@@ -16440,8 +17150,13 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 
 				tracy.ZoneBeginN("W:PIP:Projectiles:Loop")
 				for i = 1, projectileCount, projectileStep do
-					local pID = projectiles[i]
-					local pDefID = spFunc.GetProjectileDefID(pID)
+					local pID = projectiles[i] ---@type ProjectileID
+					local pDefID
+					if defIDs then
+						pDefID = defIDs[i] or nil
+					else
+						pDefID = spFunc.GetProjectileDefID(pID)
+					end
 					-- Filter small projectiles when over budget
 					-- Always draw lasers/lightning/blasters (they're visually important beams)
 					local shouldDraw = pDefID ~= nil
@@ -16466,13 +17181,17 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 							shouldDraw = false
 						end
 					end
+					local ppx, ppz
 					if shouldDraw then
-						DrawProjectile(pID, pDefID)
+						ppx, ppz = DrawProjectile(pID, pDefID)
 					end
 					-- Count projectiles with trails inside the actual PIP viewport for EMA
 					if trailThreshold > 0 then
 						if pDefID and (cache.weaponIsMissile[pDefID] or cache.weaponIsPlasma[pDefID]) then
-							local ppx, _, ppz = spFunc.GetProjectilePosition(pID)
+							if not ppx then
+								local x, _, z = spFunc.GetProjectilePosition(pID)
+								ppx, ppz = x, z
+							end
 							if ppx and ppx >= worldL and ppx <= worldR and ppz >= worldT and ppz <= worldB then
 								visibleThisFrame = visibleThisFrame + 1
 							end
@@ -16514,9 +17233,10 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 			end
 			tracy.ZoneEnd()
 
-			-- Draw laser beams
+			-- Draw laser beams, then every batched trail and beam segment
 			tracy.ZoneBeginN("W:PIP:Projectiles:LaserBeams")
 			DrawLaserBeams()
+			gl4Prim.FlushSegments()
 			tracy.ZoneEnd()
 		end
 
@@ -16541,6 +17261,7 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 		gl.Blending(true)
 		gl.DepthTest(false)
 		miscState.hist.DrawEffects()
+		gl4Prim.FlushSegments()
 		gl.DepthTest(true)
 		gl.Blending(false)
 	end
@@ -16549,20 +17270,10 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 	perfTimers.projectiles = perfTimers.projectiles + PERF_SMOOTH * ((t2 - t1) - perfTimers.projectiles)
 	tracy.ZoneEnd()
 
-	-- Draw explosions independently (graduated visibility based on radius)
+	-- Explosions are drawn by the GPU in GL4FlushEffects; here only expiry and the size cap
 	tracy.ZoneBeginN("W:PIP:DrawExplosions")
 	if config.drawExplosions then
-		gl.Blending(true)
-		gl.DepthTest(false)
-		glFunc.Texture(false)
-		if histMode then
-			ExpireExplosions()
-			miscState.hist.DrawExplosionsAt()
-		else
-			DrawExplosions()
-		end
-		gl.DepthTest(true)
-		gl.Blending(false)
+		gl4Prim.explosions.Prepare(histMode)
 	end
 
 	glFunc.PopMatrix()
@@ -16844,7 +17555,7 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 		-- Cap icon size for nametag/health bar positioning to match the capped shader icons
 		local cappedIconRadius = math.min(
 			iconRadiusZoomDistMult,
-			gl4Icons.GetMinimapIconScale()
+			gl4Icons.GetIconBaseSize()
 				* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 				* math.sqrt(0.95)
 				* resScale
@@ -16870,7 +17581,8 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 		local fadeStart = config.comNametagZoomThreshold
 		local nametagAlpha = math.min(1.0, (cameraState.zoom - fadeStart) / 0.04)
 
-		font:Begin()
+		local nameFont = miscState.nameFont or font
+		nameFont:Begin()
 		-- Commander membership (pools.pipCommanders) is refreshed above; the engine
 		-- icon path never fills the GL4 position caches, so positions fall back to
 		-- live queries inside the loop.
@@ -16957,22 +17669,22 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 						if displayName then
 							local nameY = cy + iconHalf + nametagFontSize * 0.35
 							if entry then
-								font:SetTextColor(entry.r, entry.g, entry.b, nametagAlpha)
-								font:SetOutlineColor(entry.oR, entry.oG, entry.oB, nametagAlpha)
+								nameFont:SetTextColor(entry.r, entry.g, entry.b, nametagAlpha)
+								nameFont:SetOutlineColor(entry.oR, entry.oG, entry.oB, nametagAlpha)
 							else
 								-- Fallback color for scav/raptor teams without cache entry
 								local tc = teamColors[tID]
 								local r, g, b = tc and tc[1] or 1, tc and tc[2] or 1, tc and tc[3] or 1
 								local isDark = (r + g * 1.2 + b * 0.4) < 0.65
-								font:SetTextColor(r, g, b, nametagAlpha)
-								font:SetOutlineColor(
+								nameFont:SetTextColor(r, g, b, nametagAlpha)
+								nameFont:SetOutlineColor(
 									isDark and 1 or 0,
 									isDark and 1 or 0,
 									isDark and 1 or 0,
 									nametagAlpha
 								)
 							end
-							font:Print(displayName, cx, nameY, nametagFontSize, "con")
+							nameFont:Print(displayName, cx, nameY, nametagFontSize, "con")
 						end
 						-- Collect health bar data (only when in actual LOS, not radar)
 						if comHealthBars and inLos then
@@ -17002,7 +17714,7 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 				end -- inLos or inRadar
 			end
 		end
-		font:End()
+		nameFont:End()
 
 		-- Draw commander health bars below icons (matches unitpic health bar style)
 		if comHealthCount > 0 then
@@ -17069,28 +17781,10 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 	-- Explosion overlay: re-render explosions on top of icons with additive blend
 	-- This creates a "units engulfed in fire" effect using a single soft glow per explosion
 	-- Skip under high workload to save GPU time
-	local overlayList = histMode and miscState.hist.explosions or cache.explosions
-	if
-		config.explosionOverlay
-		and config.drawExplosions
-		and #overlayList > 0
-		and gl4Prim.enabled
-		and perfTimers.itemCount < 800
-	then
-		GL4ResetPrimCounts()
-		if histMode then
-			local savedExplosions = cache.explosions
-			cache.explosions = overlayList
-			DrawExplosionOverlay()
-			cache.explosions = savedExplosions
-		else
-			DrawExplosionOverlay()
-		end
-		if gl4Prim.circles.count > 0 then
-			gl.Blending(GL.SRC_ALPHA, GL.ONE) -- Additive blend
-			gl.DepthTest(false)
-			GL4FlushCirclesOnly()
-			gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA) -- Restore
+	if config.explosionOverlay and config.drawExplosions and perfTimers.itemCount < 800 then
+		local exRing = gl4Prim.explosions.OverlayTarget(histMode)
+		if exRing then
+			gl4Prim.explosions.DrawOverlay(exRing, histMode, config.explosionOverlayAlpha)
 		end
 	end
 
@@ -17188,7 +17882,9 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 	-- Update total timer and item count
 	local tEnd = os.clock()
 	perfTimers.total = perfTimers.total + PERF_SMOOTH * ((tEnd - t0) - perfTimers.total)
-	perfTimers.itemCount = unitCount + #cache.explosions + (miscState.pipFeatures and #miscState.pipFeatures or 0)
+	perfTimers.itemCount = unitCount
+		+ gl4Prim.explosions.AliveCount()
+		+ (miscState.pipFeatures and #miscState.pipFeatures or 0)
 
 	-- Debug echo every 2 seconds
 	if config.showPipTimers and tEnd - perfTimers.lastEchoTime > 2.0 then
@@ -17642,9 +18338,191 @@ pools.DrawMapLines = function()
 	glFunc.Color(1, 1, 1, 1)
 end
 
--- Helper function to draw map markers with rotating rectangles
+-- The map marker's shader: one quad per marker, with the brackets, their backing, core and echoes worked
+-- out per pixel, so the echo count costs the CPU nothing. config.mapMarker is baked in as constants.
+function shaders.CreateMapMarker()
+	local cfg = config.mapMarker
+	local rest = math.max(1, cfg.size)
+	local start = cfg.startSize / rest
+	local burstTime = math.max(0.01, cfg.burstTime)
+	local dipDepth = math.max(0, 1 - cfg.dipSize / rest)
+	-- the dip goes on down at the speed the burst ends with (0.4638: that curve's slope there)
+	local dipTime = math.max(0.0001, dipDepth / math.max(0.01, 0.4638 * math.abs(start - 1) / burstTime))
+	local shrinkTime = math.max(0.01, cfg.shrinkTime)
+	local echoes = math.max(0, math.min(64, math.floor(cfg.echoes)))
+	local bounceRate = math.max(0, cfg.bounceRate)
+	local bounceSettle = math.max(0.01, cfg.bounceSettle)
+	local constants = {
+		REST_SIZE = rest,
+		END_SIZE = cfg.endSize / rest,
+		BURST_TIME = burstTime,
+		DIP_DEPTH = dipDepth,
+		DIP_TIME = dipTime,
+		BOUNCE_RATE = bounceRate,
+		BOUNCE_SETTLE = bounceSettle,
+		BOUNCE_LIGHT = dipDepth > 0 and math.max(0, cfg.bounceLight) / dipDepth or 0,
+		SHRINK_START = cfg.lifetime - shrinkTime,
+		SHRINK_TIME = shrinkTime,
+		TURN = math.rad(cfg.turn),
+		TURN_SETTLE = cfg.turnSettle,
+		LINE_HALF = cfg.thickness * 0.5,
+		BACKING = cfg.backing,
+		ARM_END = 1 - 2 * cfg.armLength,
+		CORE_WIDTH = cfg.coreWidth,
+		CORE_ON = cfg.coreWidth > 0 and 1 or 0,
+		CORE_LIGHT = cfg.coreLight,
+		ECHO_LAG = cfg.echoLag,
+		ECHO_ALPHA = cfg.echoAlpha,
+	}
+	local defines = { string.format("#define ECHOES %d\n", echoes) }
+	for name, value in pairs(constants) do
+		defines[#defines + 1] = string.format("#define %s (%.6f)\n", name, value)
+	end
+
+	shaders.mapMarker = gl.CreateShader({
+		vertex = [[
+			varying vec4 markerColor;
+			varying vec4 markerData;
+			void main() {
+				markerColor = gl_Color;
+				markerData = gl_MultiTexCoord0;
+				gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+			}
+		]],
+		fragment = table.concat(defines) .. [[
+			uniform vec3 scales; // x: sizes, y: line widths, z: the size it starts at (1 = at rest)
+			varying vec4 markerColor;
+			varying vec4 markerData; // xy: px from the marker's middle, z: age, w: echoes on
+
+			// the bounces out of the dip: in and out past the size at rest, dying down
+			float bounceAt(float age) {
+				float t = max(0.0, age - BURST_TIME - DIP_TIME);
+				return -DIP_DEPTH * exp(-BOUNCE_SETTLE * t) * cos(BOUNCE_RATE * t);
+			}
+
+			// size at an age, relative to the size at rest: burst, dip, bounces, shrink
+			float sizeAt(float age) {
+				if (age < BURST_TIME) {
+					float p = age / BURST_TIME;
+					return 1.0 + (scales.z - 1.0) * exp(-1.4 * p) * (3.0 * cos(0.8411 * p) - 2.0);
+				}
+				if (age < BURST_TIME + DIP_TIME) {
+					return 1.0 - DIP_DEPTH * (age - BURST_TIME) / DIP_TIME;
+				}
+				float u = clamp((age - SHRINK_START) / SHRINK_TIME, 0.0, 1.0);
+				return 1.0 + bounceAt(age) - (1.0 - END_SIZE) * u * u;
+			}
+
+			// the marker as it was at an age: xy = the pixel in its turned frame, folded into one corner,
+			// z = its half size
+			vec3 placed(vec2 p, float age) {
+				float angle = TURN * (1.0 - exp(-TURN_SETTLE * age));
+				float c = cos(angle);
+				float s = sin(angle);
+				return vec3(abs(vec2(c * p.x + s * p.y, c * p.y - s * p.x)), REST_SIZE * scales.x * sizeAt(age));
+			}
+
+			// how much of the pixel the brackets cover, for lines of this half width; tip moves the arms' ends
+			float covered(vec3 at, float width, float tip) {
+				float outer = at.z + width;
+				float inner = max(0.0, at.z - width);
+				float armEnd = min(at.z * ARM_END + tip, inner);
+				float reach = max(at.x, at.y);
+				float dist = max(max(reach - outer, inner - reach), armEnd - min(at.x, at.y));
+				return clamp(0.5 - dist, 0.0, 1.0);
+			}
+
+			void main() {
+				vec2 p = markerData.xy;
+				float age = markerData.z;
+				float lineHalf = LINE_HALF * scales.y;
+				vec3 rgb = vec3(0.0); // premultiplied
+				float alpha = 0.0;
+
+				// fainter copies trail the motion, as the engine's minimap pings do
+				if (markerData.w > 0.5) {
+					for (int k = ECHOES; k >= 1; k--) {
+						float echoAge = age - float(k) * ECHO_LAG;
+						if (echoAge > 0.0) {
+							float echo = covered(placed(p, echoAge), lineHalf, lineHalf) * markerColor.a * ECHO_ALPHA / float(k);
+							rgb = rgb * (1.0 - echo) + markerColor.rgb * echo;
+							alpha = alpha * (1.0 - echo) + echo;
+						}
+					}
+				}
+
+				vec3 at = placed(p, age);
+				float backing = covered(at, lineHalf + BACKING, lineHalf - BACKING) * markerColor.a * 0.5;
+				rgb = rgb * (1.0 - backing);
+				alpha = alpha * (1.0 - backing) + backing;
+
+				// lighter while a bounce takes it past the size at rest
+				vec3 color = mix(markerColor.rgb, vec3(1.0), BOUNCE_LIGHT * max(0.0, bounceAt(age)));
+				float body = covered(at, lineHalf, lineHalf) * markerColor.a;
+				rgb = rgb * (1.0 - body) + color * body;
+				alpha = alpha * (1.0 - body) + body;
+
+				// a light core along the arms: a plain team colour is easily lost on the map
+				float core = covered(at, lineHalf * CORE_WIDTH, lineHalf * (2.0 - CORE_WIDTH)) * markerColor.a * CORE_ON;
+				rgb = rgb * (1.0 - core) + mix(color, vec3(1.0), CORE_LIGHT) * core;
+				alpha = alpha * (1.0 - core) + core;
+
+				gl_FragColor = vec4(rgb / max(alpha, 0.0001), alpha);
+			}
+		]],
+	})
+	if not shaders.mapMarker then
+		Spring.Echo("PIP: Failed to compile map marker shader: " .. (gl.GetShaderLog() or "no log"))
+		return
+	end
+	-- the first bounce's widest, past the size at rest
+	local overshoot = 0
+	if bounceRate > 0 then
+		local phase = math.atan(bounceSettle / bounceRate)
+		overshoot = dipDepth * math.exp(-bounceSettle * (math.pi - phase) / bounceRate) * math.cos(phase)
+	end
+	-- what the quads need of it on the CPU
+	shaders.mapMarkerInfo = {
+		scales = gl.GetUniformLocation(shaders.mapMarker, "scales"),
+		start = start,
+		burstTime = burstTime,
+		echoSpan = echoes * cfg.echoLag,
+		-- past this age the echoes lie under the marker
+		echoesEnd = echoes > 0 and burstTime + dipTime + 4 / bounceSettle + cfg.echoLag or 0,
+		-- the largest size after the burst, relative to the size at rest
+		largest = math.max(1 + overshoot, cfg.endSize / rest),
+	}
+end
+
+-- Helper function to draw map markers: four corner brackets that burst in, turn and settle upright
+-- (config.mapMarker holds their timing, sizes and highlights)
 local function DrawMapMarkers()
-	if #miscState.mapMarkers == 0 then
+	local markers = miscState.mapMarkers
+	local n = #markers
+	if n == 0 then
+		return
+	end
+
+	local cfg = config.mapMarker
+	local currentTime = os.clock()
+
+	-- Remove expired markers
+	local i = 1
+	while i <= n do
+		local marker = markers[i]
+		if
+			currentTime - marker.time > cfg.lifetime
+			or (marker.fadeStart and (currentTime - marker.fadeStart) > cfg.replacedFadeTime)
+		then
+			markers[i] = markers[n]
+			markers[n] = nil
+			n = n - 1
+		else
+			i = i + 1
+		end
+	end
+	local info = shaders.mapMarkerInfo
+	if n == 0 or not shaders.mapMarker or not info then
 		return
 	end
 
@@ -17652,121 +18530,82 @@ local function DrawMapMarkers()
 	local shouldShowLOS, losAllyTeam = ShouldShowLOS()
 	local filterByAllyTeam = shouldShowLOS and losAllyTeam ~= nil
 
-	local currentTime = os.clock()
-	local resScale = render.contentScale or 1
-	local lineSize = math.floor(4 * render.widgetScale * resScale)
-	-- Scale baseSize based on zoom level (more zoomed out = slightly smaller markers)
-	local zoomScale = 0.45 + (cameraState.zoom * 0.66) -- Scale between 0.7 and 1.0
-	local baseSize = 45 * render.widgetScale * zoomScale * resScale
+	local scale = render.widgetScale * (render.contentScale or 1)
+	-- more zoomed out = slightly smaller markers
+	local sizeScale = scale * (cfg.sizeAtMinZoom + cameraState.zoom * cfg.sizePerZoom)
+	local baseSize = cfg.size * sizeScale
+	local pad = cfg.thickness * 0.5 * scale + cfg.backing + 1.5
+	-- Expand bounds check to include margin outside the PIP for edge markers
+	local edgeMargin = (baseSize * 1.25) * render.widgetScale
+	-- zoomed in, the burst would start beyond what the PIP shows and be seen late: most of that excess is taken off
+	local start = info.start
+	local visible = math.min(render.dim.r - render.dim.l, render.dim.t - render.dim.b) * 0.5
+	if start > 1 and baseSize * start > visible then
+		start = math.max(1, (visible + (baseSize * start - visible) * (1 - cfg.startFit)) / baseSize)
+	end
 
-	glFunc.Texture(false)
-
-	-- Remove expired markers and draw active ones
-	local i = 1
-	local n = #miscState.mapMarkers
-	while i <= n do
-		local marker = miscState.mapMarkers[i]
-		local age = currentTime - marker.time
-
-		if age > 4 or (marker.fadeStart and (currentTime - marker.fadeStart) > 0.4) then
-			miscState.mapMarkers[i] = miscState.mapMarkers[n]
-			miscState.mapMarkers[n] = nil
-			n = n - 1
-		else
-			-- Filter markers by allyteam if LOS view is limited
-			local shouldDraw = true
-			if filterByAllyTeam and marker.teamID then
-				local markerAllyTeam = Spring.GetTeamAllyTeamID(marker.teamID)
-				shouldDraw = (markerAllyTeam == losAllyTeam)
-			end
-
-			if shouldDraw then
-				-- Draw marker if it's within the visible area (with margin for edge visibility)
-				local sx, sy = WorldToPipCoords(marker.x, marker.z)
-
-				-- Expand bounds check to include margin outside the PIP for edge markers
-				local edgeMargin = (baseSize * 1.25) * render.widgetScale
-				if
-					sx >= render.dim.l - edgeMargin
-					and sx <= render.dim.r + edgeMargin
-					and sy >= render.dim.b - edgeMargin
-					and sy <= render.dim.t + edgeMargin
-				then
-					-- Calculate rotation based on time (rotate at 180 degrees per second)
-					local rotation = (age * 180) % 360
-
-					-- Size animation: elastic burst → bouncy settle → shrink to zero
-					-- Uses damped oscillation with V-shaped valleys for instant bounce-back
-					local sizeScale
-					if age < 2.8 then
-						-- Damped spring with |cos| waveform: smooth peaks, V-shaped valleys
-						-- Valleys are angular (derivative discontinuity) so marker snaps back immediately
-						local A = 12
-						local decay = 2.5
-						local freq = 1.5
-						local wave = 1.5 * math.abs(math.cos(freq * age)) - 1
-						sizeScale = 1 + A * math.exp(-decay * age) * wave
-						if sizeScale < 0.15 then
-							sizeScale = 0.15
-						end
-					else
-						-- Shrink to zero: 1.0x → 0 over remaining 1.2s
-						local t = (age - 2.8) / 1.2
-						sizeScale = math.max(0, 1.0 * (1 - t * t)) -- quadratic ease-in
-					end
-					local size = baseSize * sizeScale
-
-					-- Fade out: start fading earlier, slightly faster
-					local alpha
-					if marker.fadeStart then
-						local fadeDur = 0.4
-						local fadeAge = currentTime - marker.fadeStart
-						alpha = math.max(0, 1 - fadeAge / fadeDur)
-					else
-						alpha = age < 2.2 and 1 or math.max(0, 1 - (age - 2.2) / 1.8)
-					end
-
-					-- Use team color, white for spectators, or default yellow
-					local r, g, b = 1, 1, 0 -- Default yellow
-					if marker.isSpectator then
-						r, g, b = 1, 1, 1 -- White for spectators
-					elseif marker.teamID then
-						r, g, b = Spring.GetTeamColor(marker.teamID)
-					end
-
-					-- Draw rotating rectangle
-					glFunc.PushMatrix()
-					glFunc.Translate(sx, sy, 0)
-					glFunc.Rotate(rotation, 0, 0, 1)
-
-					-- background
-					glFunc.Color(0, 0, 0, alpha * 0.5)
-					glFunc.LineWidth(lineSize + 2.5)
-					gl.BeginEnd(GL.LINE_LOOP, function()
-						glFunc.Vertex(-size, -size)
-						glFunc.Vertex(size, -size)
-						glFunc.Vertex(size, size)
-						glFunc.Vertex(-size, size)
-					end)
-					-- colored
-					glFunc.Color(r * 1.15, g * 1.15, b * 1.15, alpha)
-					glFunc.LineWidth(lineSize)
-					gl.BeginEnd(GL.LINE_LOOP, function()
-						glFunc.Vertex(-size, -size)
-						glFunc.Vertex(size, -size)
-						glFunc.Vertex(size, size)
-						glFunc.Vertex(-size, size)
-					end)
-
-					glFunc.PopMatrix()
+	local function quads()
+		for j = 1, n do
+			local marker = markers[j]
+			local sx, sy = WorldToPipCoords(marker.x, marker.z)
+			if
+				sx >= render.dim.l - edgeMargin
+				and sx <= render.dim.r + edgeMargin
+				and sy >= render.dim.b - edgeMargin
+				and sy <= render.dim.t + edgeMargin
+				and not (filterByAllyTeam and marker.teamID and Spring.GetTeamAllyTeamID(marker.teamID) ~= losAllyTeam)
+			then
+				local age = currentTime - marker.time
+				local alpha
+				if marker.fadeStart then
+					alpha = math.max(0, 1 - (currentTime - marker.fadeStart) / cfg.replacedFadeTime)
+				else
+					alpha = math.max(0, math.min(1, (cfg.lifetime - age) / cfg.fadeTime))
 				end
-			end -- end if shouldDraw
 
-			i = i + 1
+				-- Use team color, white for spectators, or default yellow
+				local r, g, b = 1, 1, 0 -- Default yellow
+				if marker.isSpectator then
+					r, g, b = 1, 1, 1 -- White for spectators
+				elseif marker.teamID then
+					r, g, b = Spring.GetTeamColor(marker.teamID)
+				end
+				-- brightened, and white for the first moment
+				local bright = cfg.brighten
+				r, g, b = math.min(1, r * bright), math.min(1, g * bright), math.min(1, b * bright)
+				if age < cfg.flashTime then
+					local flash = 1 - age / cfg.flashTime
+					r, g, b = r + (1 - r) * flash, g + (1 - g) * flash, b + (1 - b) * flash
+				end
+
+				-- the quad holds the largest copy drawn: during the burst that is the oldest echo
+				local largest = info.largest
+				local oldest = math.max(0, age - info.echoSpan)
+				if oldest < info.burstTime then
+					local p = oldest / info.burstTime
+					largest = math.max(largest, 1 + (start - 1) * math.exp(-1.4 * p) * (3 * math.cos(0.8411 * p) - 2))
+				end
+				local e = baseSize * largest * 1.4143 + pad -- (turned: its corners reach further)
+				local echoes = age - cfg.echoLag < info.echoesEnd and 1 or 0
+
+				glFunc.Color(r, g, b, alpha)
+				glFunc.TexCoord(-e, -e, age, echoes)
+				glFunc.Vertex(sx - e, sy - e)
+				glFunc.TexCoord(e, -e, age, echoes)
+				glFunc.Vertex(sx + e, sy - e)
+				glFunc.TexCoord(e, e, age, echoes)
+				glFunc.Vertex(sx + e, sy + e)
+				glFunc.TexCoord(-e, e, age, echoes)
+				glFunc.Vertex(sx - e, sy + e)
+			end
 		end
 	end
 
-	glFunc.LineWidth(1.0)
+	glFunc.Texture(false)
+	gl.UseShader(shaders.mapMarker)
+	gl.UniformFloat(info.scales, sizeScale, scale, start)
+	gl.BeginEnd(GL.QUADS, quads)
+	gl.UseShader(0)
 	glFunc.Color(1, 1, 1, 1)
 end
 
@@ -17788,7 +18627,7 @@ function miscState.hist.DrawMapMarks()
 	for i = 1, view.markCount do
 		local m = view.marks[i]
 		local age = (vf - m.frame) / 30
-		if age >= 0 and age <= 4 and (not m.isSpectator or config.showSpectatorPings) then
+		if age >= 0 and age <= config.mapMarker.lifetime and (not m.isSpectator or config.showSpectatorPings) then
 			local e = {
 				x = m.x,
 				z = m.z,
@@ -17929,7 +18768,7 @@ local function DrawBuildCursorWithRotation()
 					local buildIcon = cache.unitIcon[selectedMex]
 					if buildIcon then
 						local resScale = render.contentScale or 1
-						local unitBaseSize = gl4Icons.GetMinimapIconScale()
+						local unitBaseSize = gl4Icons.GetIconBaseSize()
 						local iconRadiusZoomDistMult = unitBaseSize
 							* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
 							* math.sqrt(cameraState.zoom)
@@ -19535,11 +20374,7 @@ local function DrawTrackedPlayerMinimap()
 		cLeft = mmCenterX - cWidth / 2
 		cRight = mmCenterX + cWidth / 2
 		cBottom = mmCenterY - cHeight / 2
-		_frag.uvx1 = 0
-		_frag.uvy1 = 1
-		_frag.uvx2 = 1
-		_frag.uvy2 = 0
-		glFunc.BeginEnd(glConst.QUADS, drawRotatedFragQuad)
+		cTop = mmCenterY + cHeight / 2
 	else
 		cLeft, cRight, cBottom, cTop = mmLeft, mmRight, mmBottom, mmTop
 		cWidth = minimapWidth
@@ -19613,6 +20448,11 @@ local function DrawTrackedPlayerMinimap()
 		gl.BlendEquation(GL.FUNC_ADD)
 		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 	end
+
+	-- Shroud over ground never seen (premultiplied)
+	gl.Blending(GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+	pools.DrawShroud(cLeft, cBottom, cRight, cTop)
+	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
 	-- Draw view rectangle (dynamic, updates every frame)
 	local worldL = math.max(0, math.min(mapInfo.mapSizeX, render.world.l))
@@ -19879,6 +20719,110 @@ pools.ComputeFeatureFade = function()
 		fade = 0
 	end
 	return fade
+end
+
+-- Shroud over ground never seen, between the features and the units of the composite: it hides
+-- ground, water, decals and features; units and radar dots stay on top. Height Fog GL4 owns the
+-- mask (doc/AtmosphereFog.md): our own allyteam only. Asked every frame, two masks swap.
+-- With a rect (the corner minimap): the whole map on it, inside the caller's rotation.
+pools.shroudState = {}
+pools.DrawShroud = function(mapL, mapB, mapR, mapT)
+	local fog = WG.heightfog
+	local mask = fog and shaders.shroud and fog.getFowMask()
+	if not mask then
+		return
+	end
+	-- kept while rewinding: ground never seen now was not seen then either
+	local show, allyTeam = miscState.hist.LosView()
+	if not show or allyTeam ~= Spring.GetLocalAllyTeamID() then
+		return
+	end
+	local look = pools.shroudState
+	local revision = fog.getRevision()
+	if look.revision ~= revision then
+		local params = fog.getParams()
+		look.revision = revision
+		look.amount, look.round, look.soft = params.fowShroud, params.fowRound, params.fowEdge
+		look.r, look.g, look.b = params.fowShroudColor[1], params.fowShroudColor[2], params.fowShroudColor[3]
+		-- wisps: only the weather layer erodes the never seen edge
+		look.erosion = (params.fowLayer and params.fowErodeSeen) and params.fowErosion or 0
+		look.zoomNear = math.log(math.max(params.fowZoomNear, 1))
+		look.zoomFar = math.log(math.max(params.fowZoomFar, params.fowZoomNear + 1))
+		look.texture = params.fowTexture
+		look.tile, look.detail = 1 / params.fowScale, params.fowDetailTiling
+		look.turbulence, look.stretch = params.fowTurbulence, math.max(params.fowStretch, 0.05)
+		local angle = math.rad(params.fowFlowAngle)
+		look.windX, look.windZ = math.cos(angle), math.sin(angle)
+		look.flowSpeed = params.fowFlowSpeed * params.fowMotion
+	end
+	-- scripted fade of the whole fog of war
+	local amount = look.amount * (fog.getFowStrength and fog.getFowStrength() or 1)
+	if amount <= 0 then
+		return
+	end
+	-- the look by zoom, as the world's by camera distance: the distance that shows the ground at this scale
+	local erosion = 0
+	if look.erosion > 0 then
+		local _, vsy = Spring.GetViewGeometry()
+		local zoom = mapL and (mapR - mapL) / mapInfo.mapSizeX or cameraState.zoom
+		local distance = vsy / (0.8284 * zoom) -- 2 tan(fov / 2) at 45 degrees
+		local far = (math.log(distance) - look.zoomNear) / (look.zoomFar - look.zoomNear)
+		far = math.min(math.max(far, 0), 1)
+		erosion = look.erosion * (1 - far * far * (3 - 2 * far))
+	end
+
+	-- a square around the window centre that covers it at any rotation, in map uv
+	local cx = (render.dim.l + render.dim.r) * 0.5
+	local cy = (render.dim.b + render.dim.t) * 0.5
+	local half = 0.5 * math.diag(render.dim.r - render.dim.l, render.dim.t - render.dim.b)
+	local reach = half / cameraState.zoom
+	local rotated = not mapL and render.minimapRotation ~= 0
+	if rotated then
+		glFunc.PushMatrix()
+		glFunc.Translate(cx, cy, 0)
+		glFunc.Rotate(render.minimapRotation * 180 / math.pi, 0, 0, 1)
+		glFunc.Translate(-cx, -cy, 0)
+	end
+	gl.UseShader(shaders.shroud)
+	gl.Uniform(shaders.shroudLoc, look.r, look.g, look.b, amount)
+	gl.Uniform(shaders.shroudEdgeLoc, look.round, look.soft, 0, erosion)
+	if erosion > 0 then
+		local driftX, driftZ = fog.getDrift()
+		gl.Uniform(shaders.shroudCloudLoc, look.tile, look.detail, look.turbulence, look.stretch)
+		gl.Uniform(
+			shaders.shroudFlowLoc,
+			look.windX,
+			look.windZ,
+			(Spring.GetGameFrame() + Spring.GetFrameTimeOffset()) / 30 * look.flowSpeed,
+			0
+		)
+		gl.Uniform(shaders.shroudDriftLoc, driftX, driftZ, mapInfo.mapSizeX, mapInfo.mapSizeZ)
+		glFunc.Texture(1, look.texture)
+	end
+	glFunc.Texture(0, mask)
+	-- world z grows down the screen
+	if mapL then
+		gl.TexRect(mapL, mapB, mapR, mapT, 0, 1, 1, 0)
+	else
+		gl.TexRect(
+			cx - half,
+			cy - half,
+			cx + half,
+			cy + half,
+			(cameraState.wcx - reach) / mapInfo.mapSizeX,
+			(cameraState.wcz + reach) / mapInfo.mapSizeZ,
+			(cameraState.wcx + reach) / mapInfo.mapSizeX,
+			(cameraState.wcz - reach) / mapInfo.mapSizeZ
+		)
+	end
+	glFunc.Texture(0, false)
+	if erosion > 0 then
+		glFunc.Texture(1, false)
+	end
+	gl.UseShader(0)
+	if rotated then
+		glFunc.PopMatrix()
+	end
 end
 
 -- Draw the feature models (two-pass premultiplied trick) into the bound features FBO.
@@ -20886,6 +21830,11 @@ local function HandleHoverAndCursor(mx, my)
 				-- Only check features if zoom level is high enough to render them
 				if cameraState.zoom >= config.zoomFeatures then
 					local fID = GetFeatureAtPoint(wx, wz)
+					-- under a shroud (WG.shroud) a feature on never seen ground is not there to hover
+					local shroud = WG.shroud
+					if fID and shroud and shroud.active and shroud.isFeatureHidden(fID) then
+						fID = nil
+					end
 					if fID then
 						WG.info.setCustomHover("feature", fID)
 						interactionState.lastHoveredFeatureID = fID
@@ -21300,13 +22249,17 @@ function widget:DrawScreen()
 				math.floor(pipHeight)
 			)
 		)
-		-- Apply density-scaled icon size for engine minimap
-		if config.iconDensityScaling and miscState.baseMinimapIconScale then
-			local totalUnits = #miscState.pipUnits
-			local unitFraction = math.min(totalUnits / config.iconDensityMaxUnits, 1.0)
-			local densityScale = 1.0 - (1.0 - config.iconDensityMinScale) * unitFraction
-			local resBoost = 1.0 + 0.18 * math.min(math.max((render.vsy - 1080) / (2880 - 1080), 0), 1)
-			Spring.SendCommands("minimap unitsize " .. (miscState.baseMinimapIconScale * densityScale * resBoost))
+		-- Apply the icon scale (and density scaling) to the engine minimap's icon size
+		if miscState.baseMinimapIconScale then
+			local unitSize = miscState.baseMinimapIconScale * gl4Icons.GetIconScale()
+			if config.iconDensityScaling then
+				local totalUnits = #miscState.pipUnits
+				local unitFraction = math.min(totalUnits / config.iconDensityMaxUnits, 1.0)
+				local densityScale = 1.0 - (1.0 - config.iconDensityMinScale) * unitFraction
+				local resBoost = 1.0 + 0.18 * math.min(math.max((render.vsy - 1080) / (2880 - 1080), 0), 1)
+				unitSize = unitSize * densityScale * resBoost
+			end
+			Spring.SendCommands("minimap unitsize " .. unitSize)
 		end
 		-- Keep minimap unminimized so the engine updates its internal FBO each frame.
 		-- SlaveMiniMap(true) prevents the engine from drawing it visually — we control
@@ -21322,41 +22275,24 @@ function widget:DrawScreen()
 		DrawDecalsOverlay(config.engineMinimapDecalStrength)
 
 		-- Explosion overlay on engine minimap (stronger than normal PIP overlay)
-		ExpireExplosions() -- must run here: DrawExplosions (the normal cleanup path) is skipped
-		if
-			config.engineMinimapExplosionOverlay
-			and config.drawExplosions
-			and #cache.explosions > 0
-			and gl4Prim.enabled
-		then
-			GL4ResetPrimCounts()
-			local savedAlpha = config.explosionOverlayAlpha
-			config.explosionOverlayAlpha = 1.0
-			DrawExplosionOverlay()
-			config.explosionOverlayAlpha = savedAlpha
-			if gl4Prim.circles.count > 0 then
-				-- Set viewport to PIP rect so NDC [-1,1] maps to our area;
-				-- adjust wtp offsets to 0-based coords for the shader
-				gl.Viewport(render.dim.l, render.dim.b, pipWidth, pipHeight)
-				gl.Scissor(render.dim.l, render.dim.b, pipWidth, pipHeight)
-				local savedOffX, savedOffZ = wtp.offsetX, wtp.offsetZ
-				wtp.offsetX = wtp.offsetX - render.dim.l
-				wtp.offsetZ = wtp.offsetZ - render.dim.b
-				-- Pass 1: normal blend for solid colored base (visible against bright backgrounds)
-				gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-				gl.DepthTest(false)
-				GL4FlushCirclesOnly()
-				-- Pass 2: additive glow on top (re-upload same data)
-				local c = gl4Prim.circles
-				c.vbo:Upload(c.data, nil, 0, 1, c.count * gl4Prim.CIRCLE_STEP)
-				gl.Blending(GL.SRC_ALPHA, GL.ONE)
-				GL4FlushCirclesOnly()
-				gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-				-- Restore
-				wtp.offsetX, wtp.offsetZ = savedOffX, savedOffZ
-				gl.Viewport(0, 0, render.vsx, render.vsy)
-				gl.Scissor(false)
-			end
+		local exRing
+		if config.engineMinimapExplosionOverlay and config.drawExplosions then
+			exRing = gl4Prim.explosions.OverlayTarget(false)
+		end
+		if exRing then
+			-- Set viewport to PIP rect so NDC [-1,1] maps to our area;
+			-- adjust wtp offsets to 0-based coords for the shader
+			gl.Viewport(render.dim.l, render.dim.b, pipWidth, pipHeight)
+			gl.Scissor(render.dim.l, render.dim.b, pipWidth, pipHeight)
+			local savedOffX, savedOffZ = wtp.offsetX, wtp.offsetZ
+			wtp.offsetX = wtp.offsetX - render.dim.l
+			wtp.offsetZ = wtp.offsetZ - render.dim.b
+			-- A normal-blend base (visible against bright backgrounds), then the additive glow
+			gl4Prim.explosions.DrawOverlay(exRing, false, 1.0, true)
+			-- Restore
+			wtp.offsetX, wtp.offsetZ = savedOffX, savedOffZ
+			gl.Viewport(0, 0, render.vsx, render.vsy)
+			gl.Scissor(false)
 		end
 		tracy.ZoneEnd()
 	else
@@ -21366,7 +22302,7 @@ function widget:DrawScreen()
 			if miscState.baseMinimapIconScale then
 				Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 				Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-				gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+				gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 				miscState.baseMinimapIconScale = nil
 			end
 			Spring.SendCommands("minimap minimize 1")
@@ -21695,6 +22631,8 @@ function widget:DrawScreen()
 				end
 			end
 
+			pools.DrawShroud()
+
 			-- Blit oversized units texture (expensive layers: units, features, projectiles)
 			-- Uses premultiplied alpha: FBO was rendered with BlendFuncSeparate for correct alpha
 			if pipR2T.unitsTex then
@@ -22012,6 +22950,11 @@ function widget:DrawScreen()
 	-- DrawInMiniMap overlays from other widgets are handled in RenderPipContents() during R2T.
 	-- Widgets can check WG['minimap'].isPipMinimapActive() or WG['minimap'].isDrawingInPip to adapt.
 
+	-- a look with something to draw over all of it (optional)
+	if pipView.EndDraw then
+		pipView.EndDraw()
+	end
+
 	glFunc.Color(1, 1, 1, 1)
 	tracy.ZoneEnd()
 end
@@ -22262,14 +23205,6 @@ function widget:Update(dt)
 			UpdateGuishaderBlur()
 		end
 		cache.guishaderWasActive = guishaderActive
-		-- Poll ConfigFloat for external changes (e.g. from gui_options)
-		if isMinimapMode then
-			local cfgMaxHeight = Spring.GetConfigFloat("MinimapMaxHeight", 0.32)
-			if math.abs(cfgMaxHeight - config.minimapModeMaxHeight) > 0.0001 then
-				config.minimapModeMaxHeight = cfgMaxHeight
-				widget:ViewResize()
-			end
-		end
 		-- Detect team color changes (e.g. anonymous mode toggle, player swaps)
 		local colorsChanged = false
 		for tID, cached in pairs(teamColors) do
@@ -22351,18 +23286,6 @@ function widget:Update(dt)
 			pipR2T.frameNeedsUpdate = true
 			pipR2T.unitsNeedsUpdate = true
 			pipR2T.contentNeedsUpdate = true
-		end
-	end
-
-	-- Periodically re-read the leftClickMove config in case another widget changed it
-	if isMinimapMode then
-		cache.leftClickMoveTimer = (cache.leftClickMoveTimer or 0) + dt
-		if cache.leftClickMoveTimer >= 2.0 then
-			cache.leftClickMoveTimer = 0
-			local cur = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
-			if cur ~= config.leftButtonPansCamera then
-				config.leftButtonPansCamera = cur
-			end
 		end
 	end
 
@@ -22487,10 +23410,10 @@ function widget:Update(dt)
 		miscState.minimapWidgetDisabled = true
 	end
 
-	-- In minimap mode, poll MinimapMinimize to honour the user's minimize setting
+	-- In minimap mode, honour the user's minimize setting (MinimapMinimize)
 	-- Skip while animation is in progress (animation completion handles the state change)
 	if isMinimapMode and not miscState.minimapMinimizeAnimating and not uiState.isAnimating then
-		local wantMinimized = Spring.GetConfigInt("MinimapMinimize", 0) == 1
+		local wantMinimized = miscState.minimapMinimizeWanted
 		if wantMinimized ~= miscState.minimapMinimized then
 			miscState.minimapMinimized = wantMinimized
 			-- Deactivate engine minimap fallback if active (transition code re-fires on next DrawScreen)
@@ -22498,7 +23421,7 @@ function widget:Update(dt)
 				if miscState.baseMinimapIconScale then
 					Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 					Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-					gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+					gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 					miscState.baseMinimapIconScale = nil
 				end
 				miscState.engineMinimapActive = false
@@ -22783,7 +23706,7 @@ function widget:Update(dt)
 						if miscState.baseMinimapIconScale then
 							Spring.SendCommands("minimap unitsize " .. miscState.baseMinimapIconScale)
 							Spring.SetConfigFloat("MinimapIconScale", miscState.baseMinimapIconScale)
-							gl4Icons.minimapIconScaleExpiry = 0 -- invalidate cached read
+							gl4Icons.iconScaleExpiry = 0 -- invalidate cached read
 							miscState.baseMinimapIconScale = nil
 						end
 						Spring.SendCommands("minimap minimize 1")
@@ -24125,7 +25048,7 @@ function widget:VisibleExplosion(px, py, pz, weaponID, ownerID)
 		Spring.GetGameFrame(), -- game-frame based: freezes when paused
 		math.random
 	)
-	table.insert(cache.explosions, explosion)
+	gl4Prim.explosions.AddLive(explosion)
 
 	-- TV mode: explosion event — weight based on radius
 	if miscState.tvEnabled and radius >= 20 then
@@ -24675,6 +25598,7 @@ function widget:MousePress(mx, my, mButton)
 			if mx >= btnL and mx <= btnR and my >= btnB and my <= btnT then
 				-- Clear minimized state and start expand animation
 				Spring.SetConfigInt("MinimapMinimize", 0)
+				miscState.minimapMinimizeWanted = false
 				miscState.minimapMinimized = false
 				-- Re-establish engine minimap slave and reset fallback so transition code re-fires
 				gl.SlaveMiniMap(true)
@@ -24939,6 +25863,7 @@ function widget:MousePress(mx, my, mButton)
 			-- In minimap mode, clicking the minimize button triggers MinimapMinimize (with animation)
 			if isMinimapMode and config.minimapModeShowMinimizeButton and pipView.HitMinimize(mx, my) then
 				Spring.SetConfigInt("MinimapMinimize", 1)
+				miscState.minimapMinimizeWanted = true
 				Spring.SendCommands("minimap minimize 1")
 				-- Animate shrink to the maximize button position (top-left corner)
 				local buttonSize = math.floor(render.usedButtonSize * config.maximizeSizemult)

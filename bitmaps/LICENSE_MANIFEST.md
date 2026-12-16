@@ -4,7 +4,7 @@
 
 This file lists the recorded license, contributor, and source PR for every art asset under `bitmaps/` that has passed through the BAR CLA bot. Assets not yet processed through the CLA flow are not listed here — they fall under the project policy in [legal/POLICY_PROJECT_LICENSE.md](../legal/POLICY_PROJECT_LICENSE.md).
 
-Total assets recorded: **170**
+Total assets recorded: **171**
 
 | File | License | Contributor | PR | Date |
 |---|---|---|---|---|
@@ -43,6 +43,7 @@ Total assets recorded: **170**
 | `gpl/sporetrail_xl.tga` | `GPL-2.0-or-later` | ForbodingAngel | manual-audit | 2026-10-06 |
 | `gpl/treefire.png` | `GPL-2.0-or-later` | Floris | manual-audit | 2026-06-01 |
 | `graphPaper.bmp` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-10-14 |
+| `groundfx/scavbossfirezone.png` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9493 | 2026-12-02 |
 | `loadpictures/armada.jpg` | `LicenseRef-BAR-CLA-1.0` | Rubus | manual-audit | 2026-11-04 |
 | `loadpictures/cortex.jpg` | `LicenseRef-BAR-CLA-1.0` | Rubus | manual-audit | 2026-11-04 |
 | `loadpictures/manual/donations.jpg` | `LicenseRef-BAR-CLA-1.0` | PtaQ | manual-audit | 2026-06-01 |

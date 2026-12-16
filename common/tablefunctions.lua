@@ -361,9 +361,24 @@ end
 if not table.isNilOrEmpty then
 	---Check if the table is empty.
 	---@param tbl table
-	---@return number
+	---@return boolean
 	function table.isNilOrEmpty(tbl)
 		return tbl == nil or table.isEmpty(tbl)
+	end
+end
+
+if not table.isCompactSequence then
+	---Check that all values in the table form a compact sequence, 1..n, without gaps.
+	---@param tbl table
+	function table.isCompactSequence(tbl)
+		local count = 0
+		for _ in pairs(tbl) do
+			count = count + 1
+			if tbl[count] == nil then
+				return false
+			end
+		end
+		return true
 	end
 end
 
