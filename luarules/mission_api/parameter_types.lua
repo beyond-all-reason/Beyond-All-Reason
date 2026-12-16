@@ -24,6 +24,8 @@ local types = {
 	Color = "Color",
 	CameraKeyframes = "CameraKeyframes",
 	CutsceneScript = "CutsceneScript",
+	CutsceneSteps = "CutsceneSteps",
+	ActionIDs = "ActionIDs",
 	UnitFilter = "UnitFilter",
 	UnitFilters = "UnitFilters",
 
@@ -33,6 +35,7 @@ local types = {
 	ObjectiveID = "ObjectiveID",
 	CountdownID = "CountdownID",
 	TriggerID = "TriggerID",
+	ActionID = "ActionID",
 	CutsceneID = "CutsceneID",
 	UnitName = "UnitName",
 	FeatureName = "FeatureName",

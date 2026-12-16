@@ -13,8 +13,19 @@ local videoSkippable = false
 local playingCutsceneIDs = {} ---@type string[] oldest first
 local onCutsceneChanged ---@type fun(cutsceneID: string, started: boolean)?
 
----@type { cutsceneID: string, endFrame: integer, skippable: boolean, lockInput: boolean, hideRadar: boolean, lockBefore: any }?
-local playingScript
+---@class PlayingCutsceneScript
+---@field cutsceneID string
+---@field endFrame integer
+---@field skippable boolean
+---@field lockInput boolean
+---@field hideRadar boolean
+---@field lockBefore any
+---@field steps { frame: integer, actions: string[] }[]
+---@field nextStep integer
+
+local playingScript ---@type PlayingCutsceneScript?
+
+local actionsDispatcher
 
 -- Esc skips what is on screen: a video over a script.
 local function sendCanSkip()
@@ -58,18 +69,55 @@ local function finishScript()
 	end
 end
 
+local function framedSteps(steps, startFrame)
+	local framed = {}
+	for index, step in ipairs(steps or {}) do
+		framed[index] = { frame = startFrame + math.ceil(step.at * Game.gameSpeed), actions = step.actions }
+	end
+	table.sortStable(framed, function(a, b)
+		if a.frame ~= b.frame then
+			return a.frame < b.frame
+		end
+	end)
+	return framed
+end
+
+-- A step that starts another script stops the rest.
+local function runSteps(script, frame)
+	actionsDispatcher = actionsDispatcher or VFS.Include("luarules/mission_api/actions_dispatcher.lua")
+	local steps = script.steps
+	while playingScript == script and script.nextStep <= #steps and steps[script.nextStep].frame <= frame do
+		local step = steps[script.nextStep]
+		script.nextStep = script.nextStep + 1
+		for _, actionID in ipairs(step.actions) do
+			if playingScript ~= script then
+				return
+			end
+			actionsDispatcher.Invoke(actionID)
+		end
+	end
+end
+
+local function hasStepDue(script, frame)
+	local step = script.steps[script.nextStep]
+	return step ~= nil and step.frame <= frame
+end
+
 -- Runs unpaused; a new script ends the one playing.
 local function startScript(cutsceneID, script, skippable)
 	finishScript()
+	local frame = Spring.GetGameFrame()
 	playingScript = {
 		cutsceneID = cutsceneID,
-		endFrame = Spring.GetGameFrame() + math.ceil(script.length * Game.gameSpeed),
+		endFrame = frame + math.ceil(script.length * Game.gameSpeed),
 		skippable = skippable == true,
 		lockInput = script.lockInput ~= false,
 		-- radar dots hide only while input is locked
 		hideRadar = script.lockInput ~= false and script.showRadar ~= true,
 		-- a lock the mission set before the scene stays after it
 		lockBefore = Spring.GetGameRulesParam(INPUT_LOCK_PARAM) or 0,
+		steps = framedSteps(script.steps, frame),
+		nextStep = 1,
 	}
 	if playingScript.lockInput then
 		Spring.SetGameRulesParam(INPUT_LOCK_PARAM, 1)
@@ -78,9 +126,12 @@ local function startScript(cutsceneID, script, skippable)
 		GG.MissionRadar.Hide()
 	end
 	sendCanSkip()
+	local started = playingScript
 	if onCutsceneChanged then
 		onCutsceneChanged(cutsceneID, true)
 	end
+	-- after the starting trigger's actions, and isolated from them
+	GG["MissionAPI"].Modules.Batch.Defer(runSteps, started, frame)
 end
 
 local function startCutscene(cutsceneID, skippable)
@@ -118,7 +169,14 @@ local function skipCutscene()
 end
 
 local function update(frame)
-	if playingScript and frame >= playingScript.endFrame then
+	local script = playingScript
+	if not script then
+		return
+	end
+	if hasStepDue(script, frame) then
+		GG["MissionAPI"].Modules.Batch.Run(runSteps, script, frame)
+	end
+	if playingScript == script and frame >= script.endFrame then
 		finishScript()
 	end
 end

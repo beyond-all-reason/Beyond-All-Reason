@@ -122,6 +122,16 @@ local function validateSettingsFields(parameterValidators, value, settings, obje
 	return results
 end
 
+local function validateRequiredFields(value, required)
+	local results = {}
+	for _, field in ipairs(required) do
+		if value[field] == nil then
+			results[#results + 1] = { message = "Missing required parameter", parameterNameSuffix = "." .. field }
+		end
+	end
+	return results
+end
+
 --------------------------------------------------------------------------------
 -- Value validators: Lua types, strings, numbers and enum sets
 --------------------------------------------------------------------------------
@@ -195,6 +205,9 @@ local function registerValueValidators(parameterValidators, context)
 	parameterValidators[Types.TriggerID] = getLookupValidator(validateString, "triggerID", function(triggerID)
 		return context.Triggers[triggerID]
 	end)
+	parameterValidators[Types.ActionID] = getLookupValidator(validateString, "actionID", function(actionID)
+		return context.Actions[actionID]
+	end)
 
 	parameterValidators[Types.UnitDefName] = getLookupValidator(validateString, "unitDefName", function(unitDefName)
 		return UnitDefNames[unitDefName]
@@ -234,12 +247,36 @@ local function registerValueValidators(parameterValidators, context)
 		end
 
 		local results = validateSettingsFields(parameterValidators, script, cutscenesSchema.ScriptSettings, "script")
-		for _, field in ipairs(cutscenesSchema.ScriptRequired) do
-			if script[field] == nil then
-				results[#results + 1] = { message = "Missing required parameter", parameterNameSuffix = "." .. field }
+		appendResults(results, validateRequiredFields(script, cutscenesSchema.ScriptRequired))
+		if type(script.length) == "number" and type(script.steps) == "table" then
+			for index, step in pairs(script.steps) do
+				if type(step) == "table" and type(step.at) == "number" and step.at > script.length then
+					results[#results + 1] = {
+						message = "Step comes after the script's length, so it never runs",
+						parameterNameSuffix = ".steps[" .. tostring(index) .. "].at",
+						isWarning = true,
+					}
+				end
 			end
 		end
 		return results
+	end
+
+	local function validateStep(step)
+		local luaTypeResult = validateTableType(step)
+		if luaTypeResult then
+			return luaTypeResult
+		end
+
+		local results = validateSettingsFields(parameterValidators, step, cutscenesSchema.StepSettings, "step")
+		return appendResults(results, validateRequiredFields(step, cutscenesSchema.StepRequired))
+	end
+	local validateStepList = getListValidator(validateStep)
+	parameterValidators[Types.CutsceneSteps] = function(steps)
+		if type(steps) == "table" and not isCompactSequence(steps) then
+			return { { message = "Expected a list of steps without gaps" } }
+		end
+		return validateStepList(steps)
 	end
 
 	parameterValidators[Types.TeamName] = getLookupValidator(validateString, "teamName", function(teamName)
@@ -273,6 +310,13 @@ local function registerValueValidators(parameterValidators, context)
 		return validateTriggerIDList(triggerIDs)
 	end
 	parameterValidators[Types.ObjectiveIDs] = getListValidator(parameterValidators[Types.ObjectiveID])
+	local validateActionIDList = getListValidator(parameterValidators[Types.ActionID], "actionIDs table is empty")
+	parameterValidators[Types.ActionIDs] = function(actionIDs)
+		if type(actionIDs) == "table" and not isCompactSequence(actionIDs) then
+			return { { message = "Expected a list of action IDs without gaps" } }
+		end
+		return validateActionIDList(actionIDs)
+	end
 
 	parameterValidators[Types.UnitDefCounts] = function(unitDefCounts)
 		local luaTypeResult = validateTableType(unitDefCounts)
