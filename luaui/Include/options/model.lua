@@ -132,6 +132,9 @@ end
 
 -- the value a slider shows, rounded to its step
 local function sliderValueText(option)
+	if option.formatValue then
+		return option.formatValue(option.value)
+	end
 	if option.steps then
 		local value = NearestValue(option.steps, option.value)
 		return string.format("%." .. decimalsOf(value) .. "f", value)
