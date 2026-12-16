@@ -11,7 +11,7 @@ end
 -- Install before LuaUI copies Spring into the bundled and user widget environments.
 -- Only LuaRules grants access to other teams, including their communications.
 function vision.installWidgetControls(spring)
-	local hasFullAccess = spring.GetSpectatorFullCommunications
+	local hasFullAccess = spring.CanSpectateAllTeams
 	local setView, setSelect, setTeam =
 		spring.SetSpectatorFullView, spring.SetSpectatorFullSelect, spring.SetSpectatorTeam
 	local getPlayer, getTeam = spring.GetPlayerInfo, spring.GetTeamInfo

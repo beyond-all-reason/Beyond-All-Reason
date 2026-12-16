@@ -53,7 +53,8 @@ function gadget:Update()
 end
 
 function gadget:GameOver()
-	if Spring.GetSpectatingState() and not Spring.GetSpectatorFullCommunications() then
+	local spectating, _, _, fullCommunications = Spring.GetSpectatingState()
+	if spectating and not fullCommunications then
 		grantFullAccess()
 	end
 end

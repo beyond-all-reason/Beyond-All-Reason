@@ -83,16 +83,13 @@ describe("spectator vision after elimination", function()
 						return 0
 					end,
 					GetSpectatingState = function()
-						return spec
+						return spec, view, selection, access
 					end,
 					GetConfigInt = function()
 						return personal
 					end,
 					IsGameOver = function()
 						return false
-					end,
-					GetSpectatorFullCommunications = function()
-						return access
 					end,
 					SetSpectatorFullCommunications = function(value)
 						access = value
@@ -125,8 +122,8 @@ describe("spectator vision after elimination", function()
 			GetMyPlayerID = function()
 				return 0
 			end,
-			GetSpectatorFullCommunications = function()
-				return access
+			GetSpectatingState = function()
+				return true, view, selection, access
 			end,
 			SetSpectatorFullCommunications = function(value)
 				access = value
@@ -148,8 +145,20 @@ describe("spectator vision after elimination", function()
 				return true
 			end,
 		}
-		VFS.Include("common/spectatorVision.lua").installWidgetControls(spring)
+		local env = SpecEnv.new({
+			Script = {
+				GetName = function()
+					return "LuaUI"
+				end,
+			},
+		})
+		env.Spring = spring
+		SpecEnv.include(env, "common/springOverrides.lua")
 		assert.is_nil(spring.SetSpectatorFullCommunications)
+		-- A widget replacing the public getter cannot grant itself access.
+		spring.GetSpectatingState = function()
+			return true, true, true, true
+		end
 		assert.is_true(spring.SetSpectatorTeam(1))
 		assert.is_false(spring.SetSpectatorTeam(2))
 		spring.SetSpectatorFullView(true)
