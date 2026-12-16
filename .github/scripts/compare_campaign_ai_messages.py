@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Usage: compare_campaign_ai_messages.py <campaign_ai_msg.lua> <campaign AI script directory>
 
-Fails when the game has a message number that the campaign AI lacks or uses for something else.
+Prints a Markdown list of the game's message numbers that the campaign AI does not share.
 """
 
 import pathlib
@@ -41,21 +41,15 @@ def read_numbers(pattern, text):
 
 
 def compare_numbers(game_tables, ai_enums):
-    problems = []
-    for table, game_numbers in game_tables.items():
-        if not game_numbers or table in TABLES_WITHOUT_ENUM:
-            continue
-        if table not in ENUM_BY_TABLE:
-            problems.append(f"{table}: add this table to ENUM_BY_TABLE in {pathlib.Path(__file__).name}")
-            continue
-        enum = ENUM_BY_TABLE[table]
+    mismatches = []
+    for table, enum in ENUM_BY_TABLE.items():
         ai_names = {number: name for name, number in ai_enums.get(enum, {}).items()}
-        for name, number in game_numbers.items():
+        for name, number in game_tables[table].items():
             if number not in ai_names:
-                problems.append(f"{table}.{name} = {number}: the AI has no {enum} with this number")
+                mismatches.append(f"`{table}.{name}` is {number}. The AI's `{enum}` has no {number}.")
             elif ai_names[number] != name:
-                problems.append(f"{table}.{name} = {number}: the AI uses this number for {enum}::{ai_names[number]}")
-    return problems
+                mismatches.append(f"`{table}.{name}` is {number}. The AI's `{enum}` uses {number} for `{ai_names[number]}`.")
+    return mismatches
 
 
 def main(game_file, ai_script_directory):
@@ -64,16 +58,18 @@ def main(game_file, ai_script_directory):
     for script in sorted(pathlib.Path(ai_script_directory).rglob("*.as")):
         ai_enums.update(read_numbers(SCRIPT_ENUM, script.read_text(encoding="utf-8")))
 
-    missing_tables = ENUM_BY_TABLE.keys() - game_tables.keys()
-    if missing_tables or not ai_enums:
-        sys.exit(f"::error::Could not read tables {sorted(missing_tables)} and {len(ai_enums)} enums")
+    for table in ENUM_BY_TABLE:
+        if table not in game_tables:
+            sys.exit(f"::error::{game_file} has no table named {table}.")
+    for table, game_numbers in game_tables.items():
+        if game_numbers and table not in ENUM_BY_TABLE and table not in TABLES_WITHOUT_ENUM:
+            sys.exit(f"::error::ENUM_BY_TABLE has no entry for {table}.")
+    if not ai_enums:
+        sys.exit(f"::error::{ai_script_directory} has no enums.")
 
-    problems = compare_numbers(game_tables, ai_enums)
-    for problem in problems:
-        print(f"::error title=Campaign AI is out of step::{problem}")
-    print(f"{len(problems)} message numbers do not match")
-    return 1 if problems else 0
+    for mismatch in compare_numbers(game_tables, ai_enums):
+        print(f"- {mismatch}")
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]))
+    main(*sys.argv[1:])

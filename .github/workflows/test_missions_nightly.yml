@@ -95,27 +95,84 @@ jobs:
     name: Compare messages with the released campaign AI
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      versions: ${{ steps.download.outputs.versions }}
+      mismatches: ${{ steps.compare.outputs.mismatches }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Download the released campaign AI
+        id: download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh release list --repo beyond-all-reason/RecoilEngine --json tagName --jq '[.[].tagName | select(startswith("20"))] | max')
           sha=$(gh api "repos/beyond-all-reason/RecoilEngine/contents/AI/Skirmish/CampaignAI?ref=$tag" --jq .sha)
-          echo "Engine $tag contains campaign-ai $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          versions="Engine $tag contains beyond-all-reason/campaign-ai@$sha."
+          echo "$versions" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
           git init --quiet released-campaign-ai
           git -C released-campaign-ai fetch --quiet --depth 1 https://github.com/beyond-all-reason/campaign-ai.git "$sha"
           git -C released-campaign-ai -c advice.detachedHead=false checkout --quiet FETCH_HEAD
 
       - name: Compare the messages
-        run: python3 .github/scripts/compare_campaign_ai_messages.py luarules/Utilities/campaign_ai_msg.lua released-campaign-ai/data/script
+        id: compare
+        run: |
+          mismatches=$(python3 .github/scripts/compare_campaign_ai_messages.py luarules/Utilities/campaign_ai_msg.lua released-campaign-ai/data/script)
+          if [ -n "$mismatches" ]; then
+            echo "$mismatches" | tee -a "$GITHUB_STEP_SUMMARY"
+            { echo 'mismatches<<EOF'; echo "$mismatches"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+  report-campaign-ai-mismatches:
+    needs: released-campaign-ai
+    if: failure() && !github.event.repository.fork && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - name: Report the mismatches
+        if: needs.released-campaign-ai.outputs.mismatches != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The released campaign AI does not match BAR's messages
+          VERSIONS: ${{ needs.released-campaign-ai.outputs.versions }}
+          MISMATCHES: ${{ needs.released-campaign-ai.outputs.mismatches }}
+        run: |
+          body="$VERSIONS
+
+          Its message numbers do not match \`campaign_ai_msg.lua\` at $GITHUB_SHA:
+
+          $MISMATCHES"
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
+
+      - name: Report an unfinished comparison
+        if: needs.released-campaign-ai.outputs.mismatches == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The campaign AI comparison did not finish
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "$RUN_URL"
+          fi
 
   # A separate job, so the token that can write issues never shares a job with the game.
   report-failures:
-    needs: [baselines, missions, released-campaign-ai]
+    needs: [baselines, missions]
     if: failure() && !github.event.repository.fork && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
