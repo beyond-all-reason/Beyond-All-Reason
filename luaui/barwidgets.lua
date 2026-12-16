@@ -4126,6 +4126,7 @@ function widgetHandler:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 end
 
 function widgetHandler:DrawAreaCommandDrag(cmdID, x, y, z, radius, onMiniMap, r, g, b, a)
+	---@cast self { DrawAreaCommandDragList: Widget[] }
 	local list = self.DrawAreaCommandDragList
 	for i = #list, 1, -1 do
 		if list[i]:DrawAreaCommandDrag(cmdID, x, y, z, radius, onMiniMap, r, g, b, a) == true then

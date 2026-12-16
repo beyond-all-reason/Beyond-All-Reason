@@ -185,7 +185,7 @@ function AreaCommandPreview:DrawWorld(cmdID, x, y, z, radius, r, g, b)
 	r, g, b = getAreaColor(cmdID, r, g, b)
 	if self.hasStencil == nil then
 		local _, stencil
-		if gl.GetFixedState and gl.DepthClamp then
+		if type(gl.GetFixedState) == "function" and type(gl.DepthClamp) == "function" then
 			_, stencil = gl.GetFixedState("stencil")
 		end
 		self.hasStencil = stencil ~= nil and stencil.GL_STENCIL_BITS > 0
