@@ -252,6 +252,7 @@ function gadget:GameFrame(frameNumber)
 	GG["MissionAPI"].Modules.Areas.UpdateReshapes(frameNumber)
 	GG["MissionAPI"].Modules.AreaTracking.UpdateTrackedAreas()
 	GG["MissionAPI"].Modules.Orders.UpdateWaits(frameNumber)
+	GG["MissionAPI"].Modules.Cutscenes.Update(frameNumber)
 	if frameNumber % MARCH_UPDATE_FRAMES == 0 then
 		GG["MissionAPI"].Modules.Marching.UpdateSpeeds()
 	end

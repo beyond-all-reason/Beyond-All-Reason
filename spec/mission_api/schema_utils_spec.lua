@@ -113,5 +113,18 @@ describe("mission_api.schema_utils", function()
 			end
 			assert.are.same(expectedFields, schemas.unitFilterFields)
 		end)
+
+		it("includes the fields of a cutscene script, with I18N keys", function()
+			GG["MissionAPI"].ConditionDefinitions = conditionDefinitions
+			GG["MissionAPI"].ActionDefinitions = { Types = {}, Parameters = {} }
+
+			local schemas = schemaUtils.CollateSchemas()
+
+			assert.are.same({
+				type = MissionSpecEnv.include(env, "luarules/mission_api/parameter_types.lua").Types.PositiveQuantity,
+				i18nNameKey = "missionEditor.cutsceneScriptSettings.length.name",
+				i18nDescriptionKey = "missionEditor.cutsceneScriptSettings.length.description",
+			}, schemas.cutsceneScriptSettings.length)
+		end)
 	end)
 end)
