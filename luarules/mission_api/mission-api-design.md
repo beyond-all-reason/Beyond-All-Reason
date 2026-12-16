@@ -21,6 +21,8 @@ The Mission API does not implement responsibilities that belong to other systems
 
 - **Engine.** The engine synchronizes the game between players, records replays, and saves and
   loads games. The Mission API stores its state in synced Lua and game rules params.
+- **Game.** The game code covers most gameplay interactions and simulation events. Expose public
+  interfaces from game code to the Mission API and never the other way around.
 - **Client.** The client writes each game's start script. The script selects the mission and its
   difficulty, names the teams and alliances, and carries the mission's options and campaign
   variables. The client stores campaign progress and reads the campaign variables from the replay

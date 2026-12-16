@@ -239,7 +239,7 @@ return function(model)
 			step = 10,
 			value = 200,
 			description = BAR.I18N("ui.settings.option.doubleclicktime_descr"),
-			configInt = "DoubleClickTime",
+			configFloat = "DoubleClickTime",
 		},
 
 		{

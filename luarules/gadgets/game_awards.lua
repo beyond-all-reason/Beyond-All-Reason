@@ -49,12 +49,12 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local unitNumWeapons = {}
+	local isCombat = {}
 	local unitCombinedCost = {}
 	for unitDefID, unitDef in pairs(UnitDefs) do
-		local weapons = unitDef.weapons
-		if #weapons > 0 then
-			unitNumWeapons[unitDefID] = #weapons
+		local isEconExtractor = isEcon[unitDefID] and unitDef.extractsMetal > 0
+		if #unitDef.weapons > 0 and not isEconExtractor then
+			isCombat[unitDefID] = true
 		end
 		unitCombinedCost[unitDefID] = unitDef.energyCost + (60 * unitDef.metalCost)
 	end
@@ -144,7 +144,7 @@ if gadgetHandler:IsSyncedCode() then
 
 		--keep track of killing
 		teamInfo[attackerTeamID].allDmg = teamInfo[attackerTeamID].allDmg + cost
-		if unitNumWeapons[unitDefID] then
+		if isCombat[unitDefID] then
 			teamInfo[attackerTeamID].fightDmg = teamInfo[attackerTeamID].fightDmg + cost
 		elseif isEcon[unitDefID] then
 			teamInfo[attackerTeamID].ecoDmg = teamInfo[attackerTeamID].ecoDmg + cost

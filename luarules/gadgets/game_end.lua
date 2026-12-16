@@ -19,6 +19,9 @@ end
 	- no longer has any units
 	- has no alive teams
 ]]
+
+local MESSAGE_CHECK_END = "gameEndChanged"
+
 if gadgetHandler:IsSyncedCode() then
 	local sharedDynamicAllianceVictory = Spring.GetModOptions().shareddynamicalliancevictory
 	local fixedallies = Spring.GetModOptions().fixedallies ---@as boolean
@@ -89,7 +92,6 @@ if gadgetHandler:IsSyncedCode() then
 	local killTeamQueue = {}
 	local isFFA = BAR.Utilities.Gametype.IsFFA()
 	local isGamePaused = false
-	local inResignedPlayerCheck = false
 
 	local gameoverFrame
 	local gameoverWinners
@@ -431,6 +433,21 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function checkGameEnd()
+		if gameoverFrame or not isGamePaused then
+			return
+		end
+		local gameFrame = GetGameFrame()
+		teamEvalFrame = {}
+		allyTeamEvalFrame = {}
+		CheckAllPlayers(gameFrame)
+		local winners = getWinners()
+		if winners then
+			declareWinners(winners, gameFrame)
+			GameOver(winners)
+		end
+	end
+
 	function gadget:GameFrame(gf)
 		if gameoverFrame then
 			if not globalLosGranted then
@@ -489,24 +506,6 @@ if gadgetHandler:IsSyncedCode() then
 		CheckAllPlayers(gf)
 	end
 
-	function gadget:PlayerChanged(playerID)
-		-- KillTeam makes its players spectators, which calls back in here.
-		if not isGamePaused or gameoverFrame or inResignedPlayerCheck then
-			return
-		end
-		inResignedPlayerCheck = true
-		local gf = GetGameFrame()
-		teamEvalFrame = {}
-		allyTeamEvalFrame = {}
-		CheckAllPlayers(gf)
-		inResignedPlayerCheck = false
-		local winners = getWinners()
-		if winners then
-			declareWinners(winners, gf)
-			GameOver(winners) -- Make sure games can end while paused.
-		end
-	end
-
 	function gadget:GamePaused(playerID, isPaused)
 		isGamePaused = isPaused
 		if isPaused and gameoverFrame then
@@ -549,6 +548,10 @@ if gadgetHandler:IsSyncedCode() then
 	gadget.UnitTaken = gadget.UnitDestroyed
 
 	function gadget:RecvLuaMsg(msg, playerID)
+		if msg == MESSAGE_CHECK_END then
+			checkGameEnd()
+			return
+		end
 		-- detect when no players are ingame (thus only specs remain) and shutdown the game
 		if GetGameFrame() == 0 and string.byte(msg, 1) == 112 and string.byte(msg, 2) == 99 then -- 'p'=112, 'c'=99
 			local activeTeams = 0
@@ -590,6 +593,13 @@ else -- Unsynced
 	function gadget:GameFrame(gf)
 		if not cheated and gf % 30 == 0 then
 			cheated = IsCheatingEnabled()
+		end
+	end
+
+	function gadget:PlayerChanged(playerID)
+		local paused = select(3, Spring.GetGameSpeed())
+		if paused and playerID == Spring.GetMyPlayerID() then
+			Spring.SendLuaRulesMsg(MESSAGE_CHECK_END)
 		end
 	end
 

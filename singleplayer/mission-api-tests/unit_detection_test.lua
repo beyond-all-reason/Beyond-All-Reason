@@ -32,32 +32,42 @@ local triggers = {
 	----------------------------------------------------------------
 	--- Setup ------------------------------------------------------
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'placeSensorsCountdown',
+			'placeTargetsCountdown',
+			'sendTargetsCountdown',
+			'killDeathTargetCountdown',
+		},
+	},
+
 	placeSensors = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 1 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'placeSensors' },
 		actions = { 'spawnSensors', 'spawnEnergy' },
 	},
 
 	-- Targets start outside every sensor, so each one produces a real unseen -> detected edge.
 	placeTargets = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 3 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'placeTargets' },
 		actions = { 'spawnTargets' },
 	},
 
 	-- Each target drives in and straight back out on one queued pair of moves, so the
 	-- detect and undetect edges come from travel rather than from a second timer.
 	sendTargets = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 6 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'sendTargets' },
 		actions = { 'moveSpy', 'moveRadarTarget', 'moveVisionTarget' },
 	},
 
 	-- Late enough that deathTarget has certainly been detected, early enough that it dies
 	-- while still held on radar rather than after drifting off sensors.
 	killDeathTarget = {
-		type = conditionTypes.TimeElapsed,
-		parameters = { seconds = 25 },
+		type = conditionTypes.CountdownFinished,
+		parameters = { countdownID = 'killDeathTarget' },
 		actions = { 'destroyDeathTarget' },
 	},
 
@@ -384,6 +394,26 @@ local actions = {
 
 	----------------------------------------------------------------
 	--- Setup ------------------------------------------------------
+
+	placeSensorsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'placeSensors', seconds = 1, displayed = false },
+	},
+
+	placeTargetsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'placeTargets', seconds = 3, displayed = false },
+	},
+
+	sendTargetsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'sendTargets', seconds = 6, displayed = false },
+	},
+
+	killDeathTargetCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'killDeathTarget', seconds = 25, displayed = false },
+	},
 
 	spawnSensors = {
 		type = actionTypes.SpawnUnits,

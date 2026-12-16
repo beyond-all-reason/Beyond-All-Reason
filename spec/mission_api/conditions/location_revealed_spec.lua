@@ -9,7 +9,7 @@ local env = MissionSpecEnv.new()
 Builders.MissionApi.new():Install()
 
 local locationRevealed = MissionSpecEnv.include(env, "luarules/mission_api/conditions/location_revealed.lua")
-local onGameFrame = locationRevealed.callins.GameFrame
+local onGameFrame = Builders.ConditionContext.DispatchedCallins(locationRevealed.callins).GameFrame
 
 -- Half a second at the root spec_helper's gameSpeed of 30.
 local CHECK_FRAME = 15

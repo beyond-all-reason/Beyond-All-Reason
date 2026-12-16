@@ -12,72 +12,120 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'setupCountdown', 'disableSolarCountdown', 'disableWindForBotCountdown', 'removeOptionsCountdown',
+			'addOptionsCountdown', 'hideSolarCountdown', 'giveEnemyBotCountdown', 'showSolarCountdown',
+		},
+	},
+
 	setup = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'setup',
 		},
 		actions = { 'spawnBuilders', 'messageIntro' },
 	},
 
 	disableSolar = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'disableSolar',
 		},
 		actions = { 'disableSolar', 'messageDisableSolar' },
 	},
 
 	disableWindForBot = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 10,
+			countdownID = 'disableWindForBot',
 		},
 		actions = { 'enableSolar', 'disableWindForBot', 'messageDisableWindForBot' },
 	},
 
 	removeOptions = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 15,
+			countdownID = 'removeOptions',
 		},
 		actions = { 'enableWindForBot', 'removeMexFromBot', 'removePeeweeFromLab', 'messageRemoveOptions' },
 	},
 
 	addOptions = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 20,
+			countdownID = 'addOptions',
 		},
 		actions = { 'addMexToBot', 'addFavToLab', 'messageAddOptions' },
 	},
 
 	hideSolar = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 25,
+			countdownID = 'hideSolar',
 		},
 		actions = { 'hideSolar', 'messageHideSolar' },
 	},
 
 	giveEnemyBot = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 30,
+			countdownID = 'giveEnemyBot',
 		},
 		actions = { 'giveEnemyBot', 'messageGiveEnemyBot' },
 	},
 
 	showSolar = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 35,
+			countdownID = 'showSolar',
 		},
 		actions = { 'showSolar', 'messageShowSolar' },
 	},
 }
 
 local actions = {
+
+	setupCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'setup', seconds = 1, displayed = false },
+	},
+
+	disableSolarCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'disableSolar', seconds = 5, displayed = false },
+	},
+
+	disableWindForBotCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'disableWindForBot', seconds = 10, displayed = false },
+	},
+
+	removeOptionsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'removeOptions', seconds = 15, displayed = false },
+	},
+
+	addOptionsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'addOptions', seconds = 20, displayed = false },
+	},
+
+	hideSolarCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'hideSolar', seconds = 25, displayed = false },
+	},
+
+	giveEnemyBotCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'giveEnemyBot', seconds = 30, displayed = false },
+	},
+
+	showSolarCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'showSolar', seconds = 35, displayed = false },
+	},
 
 	spawnBuilders = {
 		type = actionTypes.SpawnUnits,

@@ -30,6 +30,7 @@ utilities = {
 	GetRaptorAllyTeamID = team.GetRaptorAllyTeamID,
 	GetTeamRealResources = team.GetTeamRealResources,
 	CanTeamReceiveUnits = team.CanTeamReceiveUnits,
+	IsSkirmishAITeam = team.IsSkirmishAITeam,
 
 	GetHostCommandPlayerID = player.GetHostCommandPlayerID,
 	IsPlayerLagging = player.IsPlayerLagging,
@@ -61,7 +62,7 @@ utilities = {
 	CustomKeyToUsefulTable = tableFunctions.CustomKeyToUsefulTable,
 	SafeLuaTableParser = safeLuaTableParser.SafeLuaTableParser,
 
-	CompassAngleToHeading = facingFunctions.CompassAngleToHeading,
+	AngleToHeading = facingFunctions.AngleToHeading,
 	DirectionToHeading = facingFunctions.DirectionToHeading,
 	FacingToHeading = facingFunctions.FacingToHeading,
 	FacingToNumber = facingFunctions.FacingToNumber,

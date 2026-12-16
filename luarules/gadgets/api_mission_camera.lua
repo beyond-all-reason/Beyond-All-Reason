@@ -15,6 +15,8 @@ if gadgetHandler:IsSyncedCode() then
 	return false
 end
 
+local MESSAGE_CAMERA_ACTION_ENDED = "MissionCameraActionEnded:"
+
 local SYNC_ACTIONS = {
 	"MissionCameraPlay",
 	"MissionCameraFollow",
@@ -30,6 +32,8 @@ function gadget:Initialize()
 		gadgetHandler:AddSyncAction(syncAction, function(_, params)
 			if Script.LuaUI(syncAction) then
 				Script.LuaUI[syncAction](params)
+			elseif params and params.cameraActionID then
+				Spring.SendLuaRulesMsg(MESSAGE_CAMERA_ACTION_ENDED .. params.cameraActionID)
 			end
 			return true
 		end)

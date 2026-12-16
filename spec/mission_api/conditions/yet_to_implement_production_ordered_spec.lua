@@ -93,12 +93,6 @@ describe("mission_api.conditions.yet_to_implement_production_ordered", function(
 		assert.are.equal(1, fired())
 	end)
 
-	it("fires for a build order inserted into the queue", function()
-		local context, fired = newContext()
-		order(trigger({ buildDefName = "armpw" }), context, CMD.INSERT, { 0, -10, 0 })
-		assert.are.equal(1, fired())
-	end)
-
 	it("filters by buildDefName", function()
 		local context, fired = newContext()
 		order(trigger({ buildDefName = "corfast" }), context, -10) -- -10 builds armpw

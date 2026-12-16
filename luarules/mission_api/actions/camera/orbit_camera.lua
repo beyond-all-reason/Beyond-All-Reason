@@ -2,7 +2,9 @@ local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 
 -- Circles a unit (the middle of the group when several share the name) or a position.
 local function orbitCamera(unitName, position, distance, pitch, startYaw, degrees, fov, duration, transitionDuration, easing, ending, restoreSlot, restoreDuration, restoreEasing, releaseDuration, releaseEasing, clock)
+	local cameraActionID = GG['MissionAPI'].Modules.Camera.StartCameraAction()
 	SendToUnsynced('MissionCameraOrbit', {
+		cameraActionID = cameraActionID,
 		target = GG['MissionAPI'].Modules.Camera.BuildTarget(unitName, position),
 		distance = distance,
 		pitch = pitch,

@@ -35,6 +35,7 @@ Create()
 {
 	turn triparent to y-axis <180> now;
 	turn lineflare to x-axis <-90> now;
+	move lineflare to z-axis [940] now; // to the end of the skybeam
 	turn fireline to x-axis <115> now;
 	shotcount = 0;
 	timer = 0;
@@ -152,6 +153,11 @@ FireWeapon1()
 
 Shot1()
 {
+}
+
+BlockShot1(targetID, block, userTarget)
+{
+	block = (get PIECE_Y(lineflare)) - (get GROUND_HEIGHT(get PIECE_XZ(lineflare))) > [150];
 }
 
 AimWeapon1()

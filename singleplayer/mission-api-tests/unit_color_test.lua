@@ -10,16 +10,26 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'swapColorsCountdown' },
+	},
+
 	swapColors = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'swapColors',
 		},
 		actions = { 'paintGrunt', 'clearHero', 'messageSwapped' },
 	},
 }
 
 local actions = {
+
+	swapColorsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'swapColors', seconds = 5, displayed = false },
+	},
 
 	paintGrunt = {
 		type = actionTypes.SetUnitColor,

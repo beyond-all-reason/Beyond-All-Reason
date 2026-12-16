@@ -29,7 +29,7 @@ return {
 				-- Best effort is fine. We aren't going to retry with the projectile's allyTeam, for example.
 				attackerTeam = Spring.GetProjectileTeamID(projectileID)
 			end
-			if not attackerTeam or Spring.AreTeamsAllied(attackerTeam, unitTeam) then
+			if not attackerTeam or Spring.GetTeamAllyTeamID(attackerTeam) == Spring.GetTeamAllyTeamID(unitTeam) then
 				return
 			end
 			local parameters = trigger.parameters

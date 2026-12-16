@@ -6,6 +6,7 @@ local env = SpecEnv.new({
 			return ({ [0] = 0, [1] = 16384, [2] = 32767, [3] = -16384 })[facing]
 		end,
 	},
+	Engine = { FeatureSupport = { headingFromVectorBug = true } },
 })
 local facingFunctions = SpecEnv.include(env, "common/springUtilities/facingFunctions.lua")
 
@@ -25,17 +26,17 @@ describe("common.facingFunctions", function()
 		end)
 	end)
 
-	describe("CompassAngleToHeading", function()
+	describe("AngleToHeading", function()
 		it("turns a compass angle into the engine's heading", function()
-			assert.are.equal(32768, facingFunctions.CompassAngleToHeading(0))
-			assert.are.equal(16384, facingFunctions.CompassAngleToHeading(90))
-			assert.are.equal(0, facingFunctions.CompassAngleToHeading(180))
-			assert.are.equal(-16384, facingFunctions.CompassAngleToHeading(270))
+			assert.are.equal(32767, facingFunctions.AngleToHeading(0))
+			assert.are.equal(16384, facingFunctions.AngleToHeading(90))
+			assert.are.equal(0, facingFunctions.AngleToHeading(180))
+			assert.are.equal(-16384, facingFunctions.AngleToHeading(270))
 		end)
 
 		it("turns a compass angle into radians", function()
-			assert.are.equal(math.pi, facingFunctions.CompassAngleToHeading(0, true))
-			assert.are.equal(math.pi / 2, facingFunctions.CompassAngleToHeading(90, true))
+			assert.are.equal(math.pi, facingFunctions.AngleToHeading(0, true))
+			assert.are.equal(math.pi / 2, facingFunctions.AngleToHeading(90, true))
 		end)
 	end)
 
@@ -46,7 +47,7 @@ describe("common.facingFunctions", function()
 
 		it("faces a point, east and north of the start", function()
 			assert.are.equal(16384, facingFunctions.DirectionToHeading(100, 100, { x = 200, z = 100 }))
-			assert.are.equal(32768, facingFunctions.DirectionToHeading(100, 100, { x = 100, z = 0 }))
+			assert.are.equal(32767, facingFunctions.DirectionToHeading(100, 100, { x = 100, z = 0 }))
 		end)
 
 		it("faces south when the point is the start point", function()

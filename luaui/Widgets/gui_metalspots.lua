@@ -73,6 +73,7 @@ local maxScale = 4 -- ignore spots above this scale (probably metalmap)
 local extractorRadius = Game.extractorRadius * 1.2
 
 local pollFrames = 151 -- every spot is re-checked once per this many frames (enemy extractors fire no callins)
+local shroudGeneration, shroudRevision = 0, 0 -- WG.shroud state last applied
 local pollBatch = 16 -- spots re-checked together: a lone sphere query costs ~3x one inside a batch
 local waterMargin = 32 -- a draw pass is skipped only while every spot is this many elmos on the other side of the water level
 
@@ -307,7 +308,13 @@ local function refreshSpotHeight(spot)
 end
 
 -- Returns whether a visible extractor is on the spot (spot.y is kept current by UnsyncedHeightMapUpdate)
+-- A spot on never seen ground under a shroud (WG.shroud) counts as taken too: it is not shown.
 local function IsSpotOccupied(spot)
+	local shroud = WG.shroud
+	spot.hidden = shroud ~= nil and shroud.active and shroud.isHidden(spot.x, spot.z)
+	if spot.hidden then
+		return true
+	end
 	local units = spGetUnitsInSphere(spot.x, spot.y, spot.z, spot.radius)
 	for j = 1, #units do
 		if extractorDefs[spGetUnitDefID(units[j])] then
@@ -576,7 +583,7 @@ function widget:Initialize()
 		widgetHandler:RemoveWidget()
 		return
 	end
-	if not WG.resource_spot_finder.metalSpotsList then
+	if not WG.resource_spot_finder.allMetalSpots then
 		spEcho("<metalspots> This widget requires the 'Metalspot Finder' widget to run.")
 		widgetHandler:RemoveWidget()
 	end
@@ -609,7 +616,7 @@ function widget:Initialize()
 		return
 	end
 
-	local mSpots = WG.resource_spot_finder.metalSpotsList
+	local mSpots = WG.resource_spot_finder.allMetalSpots
 	if not mSpots then
 		return
 	end
@@ -727,6 +734,21 @@ end
 function widget:GameFrame(gf)
 	if pendingCount > 0 then
 		runPendingChecks(gf)
+	end
+	-- shroud: a new generation can hide spots again, a new revision only shows more
+	local shroud = WG.shroud
+	local generation = shroud and shroud.generation or 0
+	if generation ~= shroudGeneration then
+		shroudGeneration = generation
+		shroudRevision = shroud and shroud.revision or 0
+		checkMetalspots()
+	elseif shroud and shroud.revision ~= shroudRevision then
+		shroudRevision = shroud.revision
+		for i = 1, numSpots do
+			if mySpots[i].hidden then
+				updateSpot(mySpots[i], gf)
+			end
+		end
 	end
 	-- round robin in small batches, so a full pass is spread over pollFrames instead of one burst
 	if numSpots > 0 then

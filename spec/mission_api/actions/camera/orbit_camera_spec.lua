@@ -18,6 +18,9 @@ describe("mission_api.actions.orbit_camera", function()
 		Builders.MissionApi
 			.new()
 			:WithModule("Camera", {
+				StartCameraAction = function()
+					return 1
+				end,
 				BuildTarget = function(unitName, position)
 					return { unitName = unitName, position = position }
 				end,
@@ -77,6 +80,7 @@ describe("mission_api.actions.orbit_camera", function()
 			{
 				"MissionCameraOrbit",
 				{
+					cameraActionID = 1,
 					target = { unitName = "hero" },
 					distance = 400,
 					pitch = 35,
