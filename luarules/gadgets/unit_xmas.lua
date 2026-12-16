@@ -11,7 +11,7 @@ function gadget:GetInfo()
 		author = "Floris",
 		date = "October 2017",
 		license = "GNU GPL, v2 or later",
-		layer = 0,
+		layer = 6, -- after unit_resurrected.lua (layer 5) so previous_xp/state rules params can be copied, and before game_zombies.lua (layer 7)
 		enabled = true,
 	}
 end
@@ -269,7 +269,7 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 	end
 end
 
-function gadget:FeatureCreated(featureID, allyTeam)
+function gadget:FeatureCreated(featureID, allyTeam, sourceID)
 	-- replace comwreck with xmas comwreck
 	if isComWreck[Spring.GetFeatureDefID(featureID)] then
 		local px, py, pz = Spring.GetFeaturePosition(featureID)
@@ -278,12 +278,21 @@ function gadget:FeatureCreated(featureID, allyTeam)
 		local heading = Spring.GetFeatureHeading(featureID)
 		local teamID = Spring.GetFeatureTeam(featureID)
 		local featureResurrect, resurrectFacing = Spring.GetFeatureResurrect(featureID)
+		local rulesParams = Spring.GetFeatureRulesParams(featureID)
 		Spring.DestroyFeature(featureID)
 		local xmasFeatureID = Spring.CreateFeature(xmasComwreckDefID, px, py, pz, heading, teamID)
 		if xmasFeatureID then
 			Spring.SetFeatureRotation(xmasFeatureID, rx, ry, rz)
 			Spring.SetFeatureDirection(xmasFeatureID, dx, dy, dz, rightx, righty, rightz)
-			Spring.SetFeatureResurrect(xmasFeatureID, featureResurrect, resurrectFacing, 0)
+			if featureResurrect and featureResurrect ~= "" then
+				Spring.SetFeatureResurrect(xmasFeatureID, featureResurrect, resurrectFacing, 0)
+			end
+			for paramName, paramValue in pairs(rulesParams) do
+				Spring.SetFeatureRulesParam(xmasFeatureID, paramName, paramValue)
+			end
+			if GG.Zombies and GG.Zombies.RegisterFeature then
+				GG.Zombies.RegisterFeature(xmasFeatureID, sourceID)
+			end
 		end
 	end
 end

@@ -1991,6 +1991,36 @@
 					}
 				}
 			},
+			"SpawnSquad": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"composition": {
+						"name": "",
+						"description": ""
+					},
+					"orientation": {
+						"name": "",
+						"description": ""
+					},
+					"position": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					},
+					"unitName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"SpawnUnits": {
 				"name": "",
 				"description": "",
@@ -2205,6 +2235,20 @@
 			}
 		},
 		"conditions": {
+			"BasePlanFinished": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"basePlanName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"ConstructionCanceled": {
 				"name": "",
 				"description": "",
