@@ -54,6 +54,7 @@ local widgetScale = (vsy / 1080)
 -- shallowest heading level the file uses), and the text is rendered by the shared
 -- markdown include, so bold, lists, code and links look the way they do anywhere else.
 local doc
+local layoutDirty = true
 local versions = {} -- chapter k -> index of the row its heading starts on
 local versionLabels = {} -- chapter k -> the heading text shown in the month column
 
@@ -528,7 +529,7 @@ local function drawPanel()
 	listScroller:draw(barHover)
 end
 
-function widget:ViewResize()
+local function rebuildLayout()
 	vsx, vsy = spGetViewGeometry()
 	widgetScale = (vsy / 1080)
 
@@ -559,6 +560,27 @@ function widget:ViewResize()
 	layoutRows()
 	dropLists()
 	deleteGuishader()
+	layoutDirty = false
+end
+
+-- Defer markdown parsing and row layout until the panel is opened so game load does not pay for it.
+local function ensureReady()
+	if not doc then
+		doc = Markdown.parse(changelogFile)
+		layoutDirty = true
+	end
+	if layoutDirty then
+		rebuildLayout()
+	end
+end
+
+function widget:ViewResize()
+	layoutDirty = true
+	dropLists()
+	deleteGuishader()
+	if show or showOnceMore then
+		ensureReady()
+	end
 end
 
 -- Which of its three looks a bar is in: a list it is baked into has to be baked again when that changes.
@@ -576,6 +598,10 @@ function widget:DrawScreen()
 	if not (show or showOnceMore) then
 		deleteGuishader()
 		return
+	end
+
+	if not doc or layoutDirty then
+		ensureReady()
 	end
 
 	gl.Texture(false) -- some other widget left it on
@@ -760,6 +786,7 @@ function widget:Initialize()
 			show = not show
 		end
 		if show then
+			ensureReady()
 			lastviewedHash = changelogFileHash
 			if changelogFileLength > lastviewedChangelogLength then
 				lastviewedChangelogLength = changelogFileLength
@@ -772,10 +799,6 @@ function widget:Initialize()
 	WG.changelog.haschanges = function()
 		return lastviewedHash ~= changelogFileHash and lastviewedChangelogLength < changelogFileLength
 	end
-
-	doc = Markdown.parse(changelogFile)
-
-	widget:ViewResize()
 end
 
 function widget:Shutdown()
