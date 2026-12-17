@@ -157,6 +157,7 @@
     - 2900m / 9700e / 24000 bt → 2600m / 15000e / 27000bt
 - [Extra Units]
   - New unit: the Mygalomorph. Replaces the Epic Pawn in the Armada Gantry.
+  - Epic units no longer crush big wrecks by walking over them, only the same wrecks as Titan and Juggernaut
   - Forge renamed to Smithy. Metal cost 330 -> 310, health 2000 -> 1500, speed 49.5 -> 62, buildpower 140 -> 120, no EMP resist. Flamethrower range 410 -> 215, area of effect 128 -> 48, DPS 158 -> 153, and made accurate.
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
