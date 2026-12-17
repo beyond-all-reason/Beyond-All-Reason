@@ -865,6 +865,16 @@
 					}
 				}
 			},
+			"FinishSquadGathering": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"squadName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"FollowCamera": {
 				"name": "",
 				"description": "",
