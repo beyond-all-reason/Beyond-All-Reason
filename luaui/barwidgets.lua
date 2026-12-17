@@ -121,10 +121,7 @@ local SANDBOXED_ERROR_USER_WIDGETS = "User widgets cannot control other widgets 
 
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
 if anonymousMode ~= "disabled" then
-	allowuserwidgets = false
-
 	vfsInclude(LUAUI_DIRNAME .. "Include/anonymous_mode.lua", nil, vfsZip)
-
 	if not spGetSpectatingState() then
 		Spring.SendCommands("info 0")
 	end
