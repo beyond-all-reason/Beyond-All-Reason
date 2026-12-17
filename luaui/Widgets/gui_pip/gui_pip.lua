@@ -2292,7 +2292,7 @@ local cache = {
 	canFly = {},
 	isBuilding = {},
 	isPseudoBuilding = {}, -- speed==0 units that aren't isBuilding (nano turrets, transportable turrets)
-	isCritter = {}, -- gaia wildlife units (name starts with "critter")
+	isHidden = {}, -- blank-icon, decoration and critter units: neither icon nor unitpic
 	isCommander = {},
 	isDecoyCommander = {}, -- Commanders with customParams.decoyfor (show 'Decoy' instead of player name)
 	isScavCommander = {}, -- Scavenger commanders (show scav-specific name for decoys)
@@ -9855,8 +9855,14 @@ function widget:Initialize()
 		elseif uDef.speed == 0 and not uDef.canFly then
 			cache.isPseudoBuilding[uDefID] = true
 		end
-		if string.sub(uDef.name, 1, 7) == "critter" then
-			cache.isCritter[uDefID] = true
+		-- not shown on the map, so no unitpic either when zoomed in
+		local icon = cache.unitIcon[uDefID]
+		if
+			(icon and icon.bitmap == "icons/blank.png")
+			or uDef.customParams.decoration
+			or string.sub(uDef.name, 1, 7) == "critter"
+		then
+			cache.isHidden[uDefID] = true
 		end
 		if
 			uDef.customParams
@@ -13009,7 +13015,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 					unitDefCacheTbl[uID] = uDefID
 				end
 			end
-			if uDefID then
+			if uDefID and not cache.isHidden[uDefID] then
 				gl4Icons.QueueUnitpicWarm(uDefID)
 			end
 		end
@@ -13461,7 +13467,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 	local bCount, mCount, smCount = 0, 0, 0
 	local bldgHash = 0
 	local defaultLayer = gl4Icons.LAYER_GROUND
-	local localGaiaTeamID = gaiaTeamID
+	local isHidden = cache.isHidden
 	tracy.ZoneBeginN("W:PIP:Icons:Classify")
 	-- Predict whether building block cache will be valid this frame.
 	-- If valid, we skip writing localCachePosX/Z for buildings (saves ~3600 table writes).
@@ -13535,7 +13541,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 						uTeam = spFunc.GetUnitTeam(uID)
 						unitTeamCacheTbl[uID] = uTeam
 					end
-					if not (uTeam == localGaiaTeamID and cache.isCritter[uDefID]) then
+					if not isHidden[uDefID] then
 						local layer = unitDefLayerTbl[uDefID] or defaultLayer
 						local x, _, z = spFunc.GetUnitBasePosition(uID)
 						local xPos = x or 0
@@ -13567,7 +13573,7 @@ local function GL4DrawIcons(checkAllyTeamID, selectedSet, trackingSet)
 								slowMobileIDs[smCount] = uID
 							end
 						end -- isImmobile
-					end -- not critter
+					end -- not hidden
 				end -- not fastPathHandled
 			end -- not cachedBldgX
 		end -- not crashing
@@ -15958,9 +15964,10 @@ function miscState.hist.DrawIcons()
 	local viewL, viewR = render.world.l - 220, render.world.r + 220
 	local viewT, viewB = render.world.t - 220, render.world.b + 220
 	if aboveUnitpicThreshold then
+		local isHidden = cache.isHidden
 		for i = 1, n do
 			local x, z = outX[i], outZ[i]
-			if x >= viewL and x <= viewR and z >= viewT and z <= viewB then
+			if x >= viewL and x <= viewR and z >= viewT and z <= viewB and not isHidden[outDef[i]] then
 				inViewCount = inViewCount + 1
 				inView[inViewCount] = i
 			end
