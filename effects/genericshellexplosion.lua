@@ -1932,7 +1932,7 @@ local definitions = {
 				pos = [[0, 15, 0]],
 				rotParams = [[-4 r8, -4 r8, -180 r360]],
 				texture = [[barshockwave]],
-				animParams = [[8,6,18 r5]],
+				animParams = [[12,8,18 r5]],
 			},
 		},
 
@@ -2610,7 +2610,7 @@ local definitions = {
 				pos = [[0, 15, 0]],
 				rotParams = [[-4 r8, -4 r8, -180 r360]],
 				texture = [[barshockwave]],
-				animParams = [[8,6,20 r5]],
+				animParams = [[12,8,20 r5]],
 			},
 		},
 		--kickedupwater = {
@@ -4523,7 +4523,7 @@ local definitions = {
 				pos = [[0, 75, 0]],
 				rotParams = [[0, 0, -180 r360]],
 				texture = [[barshockwave]],
-				animParams = [[8,6,40]],
+				animParams = [[12,8,40]],
 			},
 		},
 		--grounddust = {
