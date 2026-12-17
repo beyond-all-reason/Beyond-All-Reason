@@ -3212,6 +3212,34 @@
 				"description": ""
 			}
 		},
+		"cutsceneScriptSettings": {
+			"length": {
+				"name": "",
+				"description": ""
+			},
+			"lockInput": {
+				"name": "",
+				"description": ""
+			},
+			"showRadar": {
+				"name": "",
+				"description": ""
+			},
+			"steps": {
+				"name": "",
+				"description": ""
+			}
+		},
+		"cutsceneStepSettings": {
+			"actions": {
+				"name": "",
+				"description": ""
+			},
+			"at": {
+				"name": "",
+				"description": ""
+			}
+		},
 		"cutsceneSettings": {
 			"script": {
 				"name": "",
@@ -3539,6 +3567,14 @@
 			}
 		},
 		"parameterTypes": {
+			"ActionID": {
+				"name": "",
+				"description": ""
+			},
+			"ActionIDs": {
+				"name": "",
+				"description": ""
+			},
 			"AiState": {
 				"name": "",
 				"description": ""
@@ -3615,7 +3651,11 @@
 				"name": "",
 				"description": ""
 			},
-			"CutsceneScriptID": {
+			"CutsceneScript": {
+				"name": "",
+				"description": ""
+			},
+			"CutsceneSteps": {
 				"name": "",
 				"description": ""
 			},

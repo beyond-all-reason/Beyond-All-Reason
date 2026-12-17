@@ -492,7 +492,7 @@ describe("mission_api.validation.sections", function()
 		it("passes for a video cutscene and a scripted cutscene", function()
 			V.assertValid(validateCutscenes({
 				intro = { videoFile = "videos/intro.mp4" },
-				landing = { script = "landingParty" },
+				landing = { script = { length = 10, showRadar = true } },
 			}))
 		end)
 
@@ -505,16 +505,77 @@ describe("mission_api.validation.sections", function()
 
 		it("reports a cutscene with both a videoFile and a script", function()
 			V.assertMessage(
-				validateCutscenes({ intro = { videoFile = "videos/intro.mp4", script = "landingParty" } }),
+				validateCutscenes({ intro = { videoFile = "videos/intro.mp4", script = { length = 10 } } }),
 				"Cutscene must have either a videoFile or a script, but not both. Cutscene: intro"
 			)
 		end)
 
-		it("reports a script that is not a string", function()
+		it("reports a script that is not a table", function()
 			V.assertMessage(
 				validateCutscenes({ landing = { script = 7 } }),
-				"Unexpected parameter type, expected string, got number. Cutscene: landing, Field: script"
+				"Unexpected parameter type, expected table, got number. Cutscene: landing, Field: script"
 			)
+		end)
+
+		it("reports a script without a length", function()
+			V.assertMessage(
+				validateCutscenes({ landing = { script = { showRadar = true } } }),
+				"Missing required parameter. Cutscene: landing, Field: script.length"
+			)
+		end)
+
+		it("reports a script length that is not positive", function()
+			V.assertMessage(
+				validateCutscenes({ landing = { script = { length = 0 } } }),
+				"PositiveQuantity must be > 0, got 0. Cutscene: landing, Field: script.length"
+			)
+		end)
+
+		it("reports an unknown script field", function()
+			V.assertMessage(
+				validateCutscenes({ landing = { script = { length = 10, pause = true } } }),
+				"Unknown script field 'pause'. Cutscene: landing, Field: script"
+			)
+		end)
+
+		describe("script steps", function()
+			local function validateScript(script)
+				return V.validate(
+					V.mission()
+						:WithTrigger("t", { type = V.conditionTypes.MissionStarted, actions = { "play" } })
+						:WithAction(
+							"play",
+							{ type = V.actionTypes.StartCutscene, parameters = { cutsceneID = "scene" } }
+						)
+						:WithAction("say", { type = V.actionTypes.SendMessage, parameters = { messageKey = "hello" } })
+						:WithCutscene("scene", { script = script })
+				)
+			end
+
+			it("passes steps that run the mission's actions", function()
+				V.assertValid(validateScript({ length = 10, steps = { { at = 2, actions = { "say" } } } }))
+			end)
+
+			it("reports a step naming an action that does not exist", function()
+				V.assertMessage(
+					validateScript({ length = 10, steps = { { at = 2, actions = { "nowhere" } } } }),
+					"Invalid actionID: nowhere. Cutscene: scene, Field: script.steps[1].actions[1]"
+				)
+			end)
+
+			it("reports a step without actions", function()
+				V.assertMessage(
+					validateScript({ length = 10, steps = { { at = 2 } } }),
+					"Missing required parameter. Cutscene: scene, Field: script.steps[1].actions"
+				)
+			end)
+
+			it("warns about a step after the script's length", function()
+				V.assertMessage(
+					validateScript({ length = 10, steps = { { at = 12, actions = { "say" } } } }),
+					"Step comes after the script's length, so it never runs. Cutscene: scene, Field: script.steps[1].at"
+				)
+			end)
 		end)
 
 		it("accepts video file types in any case", function()
