@@ -123,11 +123,7 @@ local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
 if anonymousMode ~= "disabled" then
 	allowuserwidgets = false
 
-	-- disabling individual Spring functions isn't really good enough
-	-- disabling user widget draw access would probably do the job but that wouldn't be easy to do
-	Spring.SetTeamColor = function()
-		return true
-	end
+	vfsInclude(LUAUI_DIRNAME .. "Include/anonymous_mode.lua", nil, vfsZip)
 
 	if not spGetSpectatingState() then
 		Spring.SendCommands("info 0")
