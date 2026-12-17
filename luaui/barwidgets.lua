@@ -5756,6 +5756,7 @@ end
 --------------------------------------------------------------------------------
 
 widgetHandler:ConfigLayoutHandler(true)
+widgetHandler.profiling.setHandler(widgetHandler)
 widgetHandler:Initialize()
 
 return widgetHandler

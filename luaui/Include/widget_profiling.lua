@@ -54,6 +54,7 @@ local retainSortTime = 100
 local subscribers = {}
 local subscriberCount = 0
 local hooked = false
+local widgetHandler
 
 -- [name][callin] = { time since last sample, time since forever, space since last, space }
 local callinStats = {}
@@ -307,6 +308,10 @@ local function retick()
 		end
 	end
 	tick = want or DEFAULT_TICK
+end
+
+function M.setHandler(handler)
+	widgetHandler = handler
 end
 
 -- `owner` is the subscribing widget's name.
