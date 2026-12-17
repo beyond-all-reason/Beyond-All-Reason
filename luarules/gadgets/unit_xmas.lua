@@ -49,6 +49,7 @@ end
 -------------------------------------------------------------------------------
 
 local maxDecorations = 400
+local minUnitHeadroom = 150 -- balls count towards the unit limit: only spawn them while the team keeps this many free slots
 local candycaneAmount = math.ceil((Game.mapSizeX * Game.mapSizeZ) / 1800000)
 local candycaneSnowMapMult = 2.5
 local addGaiaBalls = false -- if false, only own team colored balls are added
@@ -128,6 +129,7 @@ local createdDecorations = {}
 local gaiaTeamID = Spring.GetGaiaTeamID()
 local random = math.random
 local GetGroundHeight = Spring.GetGroundHeight
+local spGetTeamMaxUnits = Spring.GetTeamMaxUnits
 local initiated
 
 require("luarules/configs/map_biomes")
@@ -209,7 +211,8 @@ function gadget:GameFrame(n)
 	end
 
 	-- add destroyed unit decorations
-	if enableUnitDecorations then
+	if enableUnitDecorations and createDecorations[1] then
+		local roomLeft = {} -- per team: free unit slots above minUnitHeadroom, counted down as balls spawn
 		for _, data in ipairs(createDecorations) do
 			local i = 0
 			local uID
@@ -219,12 +222,21 @@ function gadget:GameFrame(n)
 				if addGaiaBalls and random() > 0.5 then
 					teamID = gaiaTeamID
 				end
-				local size = math.clamp(math.floor(hasDecoration[data[5]][4]), 1, #decorationSizes) -- retrieve max size
-				size = math.min(size, (math.ceil((size * 0.35) + (math.random() * (size * 0.65))))) -- pick a size
-				local decorationDefID =
-					decorationSizes[size][math.floor(1 + (math.random() * (#decorationSizes[size] - 0.001)))] -- pick one of 2 variants/textured baubles
-				uID = Spring.CreateUnit(decorationDefID, data[1], data[2], data[3], 0, teamID)
+				local room = roomLeft[teamID]
+				if not room then
+					local maxUnits, teamUnits = spGetTeamMaxUnits(teamID)
+					room = (maxUnits and teamUnits) and (maxUnits - teamUnits - minUnitHeadroom) or 0
+				end
+				uID = nil
+				if room > 0 then
+					local size = math.clamp(math.floor(hasDecoration[data[5]][4]), 1, #decorationSizes) -- retrieve max size
+					size = math.min(size, (math.ceil((size * 0.35) + (math.random() * (size * 0.65))))) -- pick a size
+					local decorationDefID =
+						decorationSizes[size][math.floor(1 + (math.random() * (#decorationSizes[size] - 0.001)))] -- pick one of 2 variants/textured baubles
+					uID = Spring.CreateUnit(decorationDefID, data[1], data[2], data[3], 0, teamID)
+				end
 				if uID ~= nil then
+					room = room - 1
 					decorationCount = decorationCount + 1
 					decorations[uID] = Spring.GetGameFrame()
 						+ hasDecoration[data[5]][3]
@@ -238,6 +250,7 @@ function gadget:GameFrame(n)
 						(random() - 0.5) * (impulseMult / 2)
 					)
 				end
+				roomLeft[teamID] = room
 				i = i + 1
 			end
 		end
