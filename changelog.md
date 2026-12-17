@@ -173,8 +173,6 @@
   - Endless mode spawns one more boss each round.
 - [Fixed] 
   - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
-- [Zombies]
-  - Mobile builders (constructors, resurrection bots, commanders and any other unit with build power) rise in packs a quarter of the normal size, rounded up.
 
 # November
 - [Aircraft] Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
