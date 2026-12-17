@@ -632,8 +632,8 @@ function gadget:AllowUnitBuildStep(builderID, builderTeamID, unitID, unitDefID, 
 	if buildStep < 0 then
 		local health, maxHealth, _, _, buildProgress = Spring.GetUnitHealth(unitID)
 		if health and maxHealth and (health + maxHealth * buildStep) <= 0 then
-			local unitDef = UnitDefs[unitDefID] ---@as table
-			local reclaimMetal = unitDef.metalCost * (buildProgress or 1) * RECLAIM_UNIT_EFFICIENCY
+			local _, metalCost = Spring.GetUnitCosts(unitID) ---@as number, number
+			local reclaimMetal = metalCost * (buildProgress or 1) * RECLAIM_UNIT_EFFICIENCY
 
 			local t = table.ensureTable(teamReclaimIncome, builderTeamID)
 			t.metal = (t.metal or 0) + reclaimMetal

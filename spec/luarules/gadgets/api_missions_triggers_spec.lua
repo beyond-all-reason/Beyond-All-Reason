@@ -10,7 +10,7 @@ local TURRET = 2
 
 local unitDefs = {
 	[OUTPOST] = { id = OUTPOST, name = "outpost", xsize = 2, zsize = 2 },
-	[TURRET] = { id = TURRET, name = "turret" },
+	[TURRET] = { id = TURRET, name = "turret", metalCost = 500 },
 }
 local unitDefNames = { outpost = unitDefs[OUTPOST], turret = unitDefs[TURRET] } ---@type table<string, table>
 -- Unit types that create another unit in their own UnitCreated, as pve_attachments.lua does.
@@ -1072,6 +1072,7 @@ describe("api_missions_triggers reclaim income", function()
 		env.Spring.GetFeatureDefID = function()
 			return 1
 		end
+		env.Game.reclaimUnitEfficiency = 1
 
 		-- The condition files read GG['MissionAPI'].Modules at load time.
 		MissionApiBuilder.new():Install(env)
@@ -1139,5 +1140,19 @@ describe("api_missions_triggers reclaim income", function()
 
 		assert.are.equal(100, income("metal"))
 		assert.are.equal(50, income("energy"))
+	end)
+
+	it("counts the metal cost that a reclaimed unit has, not its def's", function()
+		env.Spring.GetUnitHealth = function()
+			return 10, 100, 0, 0, 0.5
+		end
+		env.Spring.GetUnitCosts = function()
+			return 1, 40, 0
+		end
+
+		triggerGadget:AllowUnitBuildStep(1, TEAM_ID, 50, TURRET, -0.2)
+		triggerGadget:GameFrame(30)
+
+		assert.are.equal(20, income("metal"))
 	end)
 end)
