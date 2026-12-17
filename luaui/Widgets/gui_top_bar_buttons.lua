@@ -304,7 +304,7 @@ local function applyGuishader()
 		return
 	end
 	if wanted then
-		WG.guishader.InsertDlist(dlist.background, "topbar_buttons", nil, widget)
+		WG.guishader.InsertDlist(dlist.background, "topbar_buttons", nil, "Top Bar Buttons")
 	else
 		WG.guishader.RemoveDlist("topbar_buttons")
 	end

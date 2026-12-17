@@ -3389,10 +3389,13 @@ end
 -- or an outright hide that is covering it. A nil widget (e.g. an unowned guishader
 -- region) counts as not allowed, which is the wanted default.
 function widgetHandler:ModalAllows(widget)
-	if widget == nil then
-		return (not modalActive) and not interfaceHidden
+	if not (modalActive or interfaceHidden) then
+		return true
 	end
-	return allowedWidget(widget)
+	if type(widget) == "string" then
+		widget = self:FindWidget(widget)
+	end
+	return widget ~= nil and allowedWidget(widget)
 end
 
 function widgetHandler:SetWindowsHideInterface(enabled)
