@@ -54,6 +54,7 @@ local topic = { -- Message topic
 	SQUAD_PARAMS = 214,
 	SQUAD_PATH_PARAMS = 215,
 	SQUAD_ESCORT = 216,
+	SQUAD_RETREAT = 217,
 
 	-- Region starts at 300
 	BUILD_REGION_ID = 301,
@@ -72,6 +73,7 @@ local signal = { -- Trigger signal
 	BASE_PLAN_FINISHED = 101,
 	SQUAD_FINISHED = 201,
 	SQUAD_DISBANDED = 202,
+	SQUAD_RETREATED = 203,
 	REGION_ENTER = 301,
 	REGION_EXIT = 302,
 }
