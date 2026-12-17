@@ -10,7 +10,7 @@ local TURRET = 2
 
 local unitDefs = {
 	[OUTPOST] = { id = OUTPOST, name = "outpost", xsize = 2, zsize = 2 },
-	[TURRET] = { id = TURRET, name = "turret" },
+	[TURRET] = { id = TURRET, name = "turret", metalCost = 500 },
 }
 local unitDefNames = { outpost = unitDefs[OUTPOST], turret = unitDefs[TURRET] } ---@type table<string, table>
 -- Unit types that create another unit in their own UnitCreated, as pve_attachments.lua does.
@@ -1026,5 +1026,165 @@ describe("api_missions_triggers camera areas", function()
 		assert.is_true(gadget:RecvLuaMsg("MissionCameraArea:2:1", PLAYER_ID))
 		runFrames(30)
 		assert.are.same({}, firedTriggerIDs())
+	end)
+end)
+
+-- The system under test is the gadget's count of reclaim income, read through the ResourceIncome condition.
+-- The doubles are the engine, which asks for a step before it pays, raises FeatureDestroyed after it has, and
+-- ends its income period before GameFramePost, and a gadget that enlarges the step, as Reclaim Fix does.
+describe("api_missions_triggers reclaim income", function()
+	local RESOURCE_INCOME = 15
+	local TEAM_ID, OTHER_TEAM_ID = 0, 1
+	local FEATURE_ID = 40
+	local REQUESTED_STEP = -0.01
+	local missionApi, triggerGadget ---@type table, table
+	local featureResources ---@type table<string, number>
+	local engineIncome ---@type number
+
+	local function readsIncome(teamID, resource, source)
+		return {
+			type = RESOURCE_INCOME,
+			parameters = { teamName = teamID, resource = resource, sources = { [source] = true } },
+			atLeast = math.huge,
+			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+			actions = {},
+			triggered = false,
+			repeatCount = 0,
+			occurrences = 0,
+			metricSatisfied = false,
+		}
+	end
+
+	local function reclaimStep(teamID, metalPaid, energyPaid)
+		assert.is_true(triggerGadget:AllowFeatureBuildStep(1, teamID, FEATURE_ID, 1, REQUESTED_STEP))
+		featureResources.metal = featureResources.metal - metalPaid
+		featureResources.energy = featureResources.energy - energyPaid
+	end
+
+	local function finishIncomePeriod()
+		triggerGadget:GameFramePost(30)
+		triggerGadget:GameFrame(60)
+	end
+
+	local function income(triggerID)
+		return missionApi.Triggers[triggerID].lastValue
+	end
+
+	before_each(function()
+		engineIncome = 0
+		env.Spring.GetTeamResources = function()
+			return 0, 0, 0, engineIncome
+		end
+		env.Spring.GetTeamUnits = function()
+			return {}
+		end
+		featureResources = { metal = 100, energy = 50 }
+		env.Spring.GetFeatureResources = function()
+			return featureResources.metal, 100, featureResources.energy, 50, featureResources.metal / 100, 600
+		end
+		env.Spring.GetFeatureDefID = function()
+			return 1
+		end
+		env.Game.reclaimUnitEfficiency = 1
+
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local resourceIncome = MissionSpecEnv.include(env, "luarules/mission_api/conditions/resource_income.lua")
+		missionApi = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { ResourceIncome = RESOURCE_INCOME },
+				Kinds = { [RESOURCE_INCOME] = "metric" },
+				Callins = { GameFrame = { [RESOURCE_INCOME] = resourceIncome.callins.GameFrame } },
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithTrigger("metal", readsIncome(TEAM_ID, "metal", "reclaim"))
+			:WithTrigger("energy", readsIncome(TEAM_ID, "energy", "reclaim"))
+			:WithTrigger("otherTeamMetal", readsIncome(OTHER_TEAM_ID, "metal", "reclaim"))
+			:WithTrigger("producedMetal", readsIncome(TEAM_ID, "metal", "production"))
+			:WithModule("SeismicContacts", {
+				UpdateInterval = 15,
+				UpdateContacts = function()
+					return 0
+				end,
+			})
+			:WithModule("Countdowns", {
+				Decrement = function()
+					return {}, {}
+				end,
+			})
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
+			:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		triggerGadget = env.gadget
+		triggerGadget:Initialize()
+	end)
+
+	it("counts what the feature paid, not the step that was requested", function()
+		reclaimStep(TEAM_ID, 30, 15)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		finishIncomePeriod()
+
+		assert.are.equal(30, income("metal"))
+		assert.are.equal(15, income("energy"))
+	end)
+
+	it("counts each team's steps on a feature that two teams reclaim in one frame", function()
+		reclaimStep(TEAM_ID, 30, 15)
+		reclaimStep(OTHER_TEAM_ID, 20, 10)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		finishIncomePeriod()
+
+		assert.are.equal(30, income("metal"))
+		assert.are.equal(20, income("otherTeamMetal"))
+	end)
+
+	it("counts the step that finishes a feature", function()
+		reclaimStep(TEAM_ID, 100, 50)
+		triggerGadget:FeatureDestroyed(FEATURE_ID, 0)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		finishIncomePeriod()
+
+		assert.are.equal(100, income("metal"))
+		assert.are.equal(50, income("energy"))
+	end)
+
+	it("counts the metal cost that a reclaimed unit has, not its def's", function()
+		env.Spring.GetUnitHealth = function()
+			return 10, 100, 0, 0, 0.5
+		end
+		env.Spring.GetUnitCosts = function()
+			return 1, 40, 0
+		end
+
+		triggerGadget:AllowUnitBuildStep(1, TEAM_ID, 50, TURRET, -0.2)
+		finishIncomePeriod()
+
+		assert.are.equal(20, income("metal"))
+	end)
+
+	it("keeps production level when the team starts and stops reclaiming", function()
+		engineIncome = 10
+		reclaimStep(TEAM_ID, 30, 15)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		triggerGadget:GameFrame(30)
+		assert.are.equal(10, income("producedMetal"))
+
+		engineIncome = 40
+		triggerGadget:GameFramePost(30)
+		triggerGadget:GameFrame(60)
+		assert.are.equal(10, income("producedMetal"))
+
+		engineIncome = 10
+		triggerGadget:GameFramePost(60)
+		triggerGadget:GameFrame(90)
+		assert.are.equal(10, income("producedMetal"))
 	end)
 end)
