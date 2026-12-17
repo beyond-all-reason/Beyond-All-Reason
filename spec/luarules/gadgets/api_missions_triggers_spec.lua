@@ -1028,3 +1028,116 @@ describe("api_missions_triggers camera areas", function()
 		assert.are.same({}, firedTriggerIDs())
 	end)
 end)
+
+-- The system under test is the gadget's count of reclaim income, read through the ResourceIncome condition.
+-- The doubles are the engine, which asks for a step before it pays and raises FeatureDestroyed after it has,
+-- and a gadget that enlarges the step, as Reclaim Fix does.
+describe("api_missions_triggers reclaim income", function()
+	local RESOURCE_INCOME = 15
+	local TEAM_ID, OTHER_TEAM_ID = 0, 1
+	local FEATURE_ID = 40
+	local REQUESTED_STEP = -0.01
+	local missionApi, triggerGadget ---@type table, table
+	local featureResources ---@type table<string, number>
+
+	local function reclaimsFor(teamID, resource)
+		return {
+			type = RESOURCE_INCOME,
+			parameters = { teamName = teamID, resource = resource, sources = { reclaim = true } },
+			atLeast = math.huge,
+			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+			actions = {},
+			triggered = false,
+			repeatCount = 0,
+			occurrences = 0,
+			metricSatisfied = false,
+		}
+	end
+
+	local function reclaimStep(teamID, metalPaid, energyPaid)
+		assert.is_true(triggerGadget:AllowFeatureBuildStep(1, teamID, FEATURE_ID, 1, REQUESTED_STEP))
+		featureResources.metal = featureResources.metal - metalPaid
+		featureResources.energy = featureResources.energy - energyPaid
+	end
+
+	local function income(triggerID)
+		return missionApi.Triggers[triggerID].lastValue
+	end
+
+	before_each(function()
+		featureResources = { metal = 100, energy = 50 }
+		env.Spring.GetFeatureResources = function()
+			return featureResources.metal, 100, featureResources.energy, 50, featureResources.metal / 100, 600
+		end
+		env.Spring.GetFeatureDefID = function()
+			return 1
+		end
+
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local resourceIncome = MissionSpecEnv.include(env, "luarules/mission_api/conditions/resource_income.lua")
+		missionApi = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { ResourceIncome = RESOURCE_INCOME },
+				Kinds = { [RESOURCE_INCOME] = "metric" },
+				Callins = { GameFrame = { [RESOURCE_INCOME] = resourceIncome.callins.GameFrame } },
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithTrigger("metal", reclaimsFor(TEAM_ID, "metal"))
+			:WithTrigger("energy", reclaimsFor(TEAM_ID, "energy"))
+			:WithTrigger("otherTeamMetal", reclaimsFor(OTHER_TEAM_ID, "metal"))
+			:WithModule("SeismicContacts", {
+				UpdateInterval = 15,
+				UpdateContacts = function()
+					return 0
+				end,
+			})
+			:WithModule("Countdowns", {
+				Decrement = function()
+					return {}, {}
+				end,
+			})
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
+			:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		triggerGadget = env.gadget
+		triggerGadget:Initialize()
+	end)
+
+	it("counts what the feature paid, not the step that was requested", function()
+		reclaimStep(TEAM_ID, 30, 15)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		triggerGadget:GameFrame(30)
+
+		assert.are.equal(30, income("metal"))
+		assert.are.equal(15, income("energy"))
+	end)
+
+	it("counts each team's steps on a feature that two teams reclaim in one frame", function()
+		reclaimStep(TEAM_ID, 30, 15)
+		reclaimStep(OTHER_TEAM_ID, 20, 10)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		triggerGadget:GameFrame(30)
+
+		assert.are.equal(30, income("metal"))
+		assert.are.equal(20, income("otherTeamMetal"))
+	end)
+
+	it("counts the step that finishes a feature", function()
+		reclaimStep(TEAM_ID, 100, 50)
+		triggerGadget:FeatureDestroyed(FEATURE_ID, 0)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		triggerGadget:GameFrame(30)
+
+		assert.are.equal(100, income("metal"))
+		assert.are.equal(50, income("energy"))
+	end)
+end)
