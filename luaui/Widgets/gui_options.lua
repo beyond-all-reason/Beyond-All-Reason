@@ -321,7 +321,7 @@ function view.updateBlur()
 			local w = layout.window
 			RectRound(w[1], w[2], w[3], w[4], elementCorner, 1, 1, 1, 1)
 		end)
-		WG.guishader.InsertDlist(backgroundGuishader, "options", true, widget)
+		WG.guishader.InsertDlist(backgroundGuishader, "options", true, "Options")
 	end
 	if old then
 		glDeleteList(old)
@@ -1882,14 +1882,14 @@ function draw.selectPopup(mx, my)
 			end
 		end)
 		if WG.guishader then
-			WG.guishader.InsertScreenRect(button[1], button[2], button[3], button[4], "options_select", widget)
+			WG.guishader.InsertScreenRect(button[1], button[2], button[3], button[4], "options_select", "Options")
 			WG.guishader.InsertScreenRect(
 				button[1],
 				top - height,
 				button[1] + width,
 				top,
 				"options_select_options",
-				widget
+				"Options"
 			)
 			WG.guishader.insertRenderDlist(selectOptionsList)
 		end
@@ -2078,7 +2078,7 @@ function draw.picker(mx, my)
 			font:End()
 		end)
 		if guishader then
-			guishader.InsertScreenRect(x1, top - h, x1 + w, top, "options_color", widget)
+			guishader.InsertScreenRect(x1, top - h, x1 + w, top, "options_color", "Options")
 			guishader.insertRenderDlist(picker.list)
 		end
 	end

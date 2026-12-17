@@ -365,57 +365,63 @@
   },
   {
     "file": "icons/armmygalomorph.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "icons/inverted/armmygalomorph.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "objects3d/Units/armmygalomorph.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "objects3d/Units/armmygalomorph_dead.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "unitpics/armmygalomorph.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "unitpics/scavengers/armmygalomorph.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "unittextures/decals/armwar_10.5_10.5_aoplane.png",

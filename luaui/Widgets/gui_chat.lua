@@ -1265,7 +1265,7 @@ function state.updateChatInputGuishader(left, bottom, right, top)
 		RectRound(left, bottom, right, top, elementCorner)
 	end)
 	WG.guishader.RemoveDlist("chatinput")
-	WG.guishader.InsertDlist(state.chatInputGuishaderDlist, "chatinput", nil, widget)
+	WG.guishader.InsertDlist(state.chatInputGuishaderDlist, "chatinput", nil, "Chat")
 end
 
 function state.drawEmojiPickerButton(rect, iconSize)
@@ -1324,7 +1324,7 @@ function state.drawEmojiPickerGrid(inputAlpha, inputFontSize)
 	glColor(0, 0, 0, inputAlpha * 1.12)
 	RectRound(pickerLeft, pickerBottom, pickerRight, pickerTop, elementCorner * 0.7, 0, 0, 1, 1)
 	if WG.guishader then
-		WG.guishader.InsertRect(pickerLeft, pickerBottom, pickerRight, pickerTop, "chatinputemojipicker", widget)
+		WG.guishader.InsertRect(pickerLeft, pickerBottom, pickerRight, pickerTop, "chatinputemojipicker", "Chat")
 	end
 	for i = 1, #emojiAutocompleteAliases do
 		local col = (i - 1) % pickerColumns
@@ -2629,7 +2629,7 @@ drawChatInput = function()
 						x2 - elementPadding,
 						yPos,
 						"chatinputautocomplete",
-						widget
+						"Chat"
 					)
 				end
 				local addHeight = floor((inputFontSize * scale) * 1.35) - autocLineHeight
@@ -2682,7 +2682,7 @@ drawChatInput = function()
 					"o"
 				)
 				if WG.guishader then
-					WG.guishader.InsertRect(infoLeft, infoBottom, infoRight, infoTop, "chatinputinfo", widget)
+					WG.guishader.InsertRect(infoLeft, infoBottom, infoRight, infoTop, "chatinputinfo", "Chat")
 				end
 			else
 				if WG.guishader then
@@ -3102,7 +3102,7 @@ function state.setChatBlurArea(left, bottom, right, top)
 				or area[5] ~= guishader
 			)
 		then
-			guishader.InsertRect(left, bottom, right, top, "chat", widget)
+			guishader.InsertRect(left, bottom, right, top, "chat", "Chat")
 			state.chatBlurArea = { left, bottom, right, top, guishader }
 		end
 	elseif area then

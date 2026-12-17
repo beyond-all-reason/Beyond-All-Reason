@@ -6,16 +6,11 @@
 -- both sets of numbers would be wrong. So it lives here, once, behind a count of who wants
 -- it - the first subscriber puts the hooks in and the last one takes them out again.
 --
--- VFS.Include runs the file afresh for each includer, which would hand every widget its own
--- copy of that count. The instance is therefore parked on WG, and every later include of
--- this file gets the one already running.
+-- A user widget could replace these functions, so we guard them against accesses.
+-- Only barwidgets.lua should include this file, as widgetHandler.profiling.
 --
 -- Ported out of dbg_widget_profiler, which measured all of this itself before the widget
 -- selector wanted the same numbers.
-
-if WG.widgetProfiling then
-	return WG.widgetProfiling
-end
 
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
@@ -59,7 +54,6 @@ local retainSortTime = 100
 local subscribers = {}
 local subscriberCount = 0
 local hooked = false
-local hookedHandler
 
 -- [name][callin] = { time since last sample, time since forever, space since last, space }
 local callinStats = {}
@@ -202,8 +196,8 @@ local function hook(w, name)
 	return hookFunc
 end
 
-local function startHook(wh)
-	hookedHandler = wh
+local function startHook()
+	local wh = widgetHandler
 	callInsList = callInsList or buildCallInsList(wh)
 
 	for i = 1, #callInsList do
@@ -256,7 +250,7 @@ local function startHook(wh)
 end
 
 local function stopHook()
-	local wh = hookedHandler
+	local wh = widgetHandler
 	local list = callInsList or buildCallInsList(wh)
 
 	-- Every widget the handler holds, not only the ones still in a callin list: a widget
@@ -315,7 +309,7 @@ local function retick()
 	tick = want or DEFAULT_TICK
 end
 
--- `owner` is the subscribing widget, and the first one's widgetHandler is the one hooked.
+-- `owner` is the subscribing widget's name.
 -- Subscribing twice from the same owner counts once, so a panel can ask on every toggle
 -- without keeping track. `interval` is how often that owner wants the numbers refreshed - a
 -- reader that updates a column a player is glancing at does not need them as often as one
@@ -328,7 +322,7 @@ function M.subscribe(owner, interval)
 	subscriberCount = subscriberCount + 1
 	retick()
 	if subscriberCount == 1 then
-		startHook(owner.widgetHandler)
+		startHook()
 	end
 end
 
@@ -488,7 +482,5 @@ function M.sample()
 
 	return true
 end
-
-WG.widgetProfiling = M
 
 return M
