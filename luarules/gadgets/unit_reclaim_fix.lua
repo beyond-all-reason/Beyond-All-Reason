@@ -24,8 +24,6 @@ local mathMax = math.max
 
 local accumulateFeatureBuildStep = GG.AccumulateFeatureBuildStep
 
-local featureListMaxResource = {}
-local featureListReclaimTime = {}
 local unitListReclaimSpeed = {}
 
 for unitDefID, defs in pairs(UnitDefs) do
@@ -34,30 +32,17 @@ for unitDefID, defs in pairs(UnitDefs) do
 	end
 end
 
-for featureDefID, fdefs in pairs(FeatureDefs) do
-	local maxResource = mathMax(fdefs.metal, fdefs.energy)
-
-	if maxResource > 0 then
-		featureListMaxResource[featureDefID] = maxResource
-		featureListReclaimTime[featureDefID] = fdefs.reclaimTime
-	end
-end
-
-local function getStep(featureDefID, unitDefID)
-	local maxResource = featureListMaxResource[featureDefID]
-	local reclaimTime = featureListReclaimTime[featureDefID]
+local function getStep(reclaimTime, unitDefID)
 	local reclaimSpeed = unitListReclaimSpeed[unitDefID]
-	if maxResource == nil or reclaimTime == nil or reclaimSpeed == nil then
+	if reclaimSpeed == nil then
 		return nil
 	end
 	return ((0.05 * reclaimSpeed + 4.5) / reclaimTime) --there's [reclaimSpeed / reclaimTime] amount of reclaim, added on top of this from engine
 end
 
-local function getStepWithUnitReworks(featureDefID, unitDefID)
-	local maxResource = featureListMaxResource[featureDefID]
-	local reclaimTime = featureListReclaimTime[featureDefID]
+local function getStepWithUnitReworks(reclaimTime, unitDefID)
 	local reclaimSpeed = unitListReclaimSpeed[unitDefID]
-	if maxResource == nil or reclaimTime == nil or reclaimSpeed == nil then
+	if reclaimSpeed == nil then
 		return nil
 	end
 	return ((4.4 - 0.2 * reclaimSpeed) / reclaimTime) --there's [reclaimSpeed / reclaimTime] amount of reclaim, added on top of this from engine
@@ -68,18 +53,20 @@ if Spring.GetModOptions().proposed_unit_reworks == true then
 end
 
 function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, featureDefID, step)
-	if step > 0 or featureListMaxResource[featureDefID] == nil then
+	if step > 0 then
 		return true
 	end
-	local unitDefID = GetUnitDefID(builderID)
+	local _, maxMetal, _, maxEnergy, reclaimLeft, reclaimTime = GetFeatureResources(featureID)
+	if mathMax(maxMetal, maxEnergy) <= 0 or reclaimTime <= 0 then
+		return true
+	end
 
-	local newstep = getStep(featureDefID, unitDefID)
+	local newstep = getStep(reclaimTime, GetUnitDefID(builderID))
 	if newstep == nil then
 		return true
 	end
 
-	local newpercent = select(5, GetFeatureResources(featureID)) - newstep
-	SetFeatureReclaim(featureID, newpercent)
+	SetFeatureReclaim(featureID, reclaimLeft - newstep)
 	accumulateFeatureBuildStep(featureID, -newstep)
 	return true
 end

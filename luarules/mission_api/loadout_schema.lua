@@ -23,6 +23,9 @@ local featureEntryFields = {
 	{ name = "featureDefName", type = Types.FeatureDefName, required = true },
 	{ name = "orientation", type = Types.FacingOrDirection },
 	{ name = "featureName", type = Types.String },
+	{ name = "metal", type = Types.Quantity },
+	{ name = "energy", type = Types.Quantity },
+	{ name = "reclaimTime", type = Types.PositiveQuantity },
 }
 
 return {
