@@ -111,6 +111,7 @@ local function collateSchemas()
 	local loadoutSchema = VFS.Include("luarules/mission_api/loadout_schema.lua")
 	local unitFilterSchema = VFS.Include("luarules/mission_api/unit_filter_schema.lua")
 	local cameraKeyframeSchema = VFS.Include("luarules/mission_api/camera_keyframe_schema.lua")
+	local cutscenesSchema = VFS.Include("luarules/mission_api/cutscenes_schema.lua")
 
 	local schemas = {
 		conditions = collateObjectSchemas(missionAPI.ConditionDefinitions, "conditions"),
@@ -122,6 +123,8 @@ local function collateSchemas()
 		cameraKeyframeSettings = collateSettings(cameraKeyframeSchema.Settings, "cameraKeyframeSettings"),
 		cameraKeyframeExactlyOneOf = table.copy(cameraKeyframeSchema.ExactlyOneOf),
 		cameraKeyframeAtMostOneOf = table.copy(cameraKeyframeSchema.AtMostOneOf),
+		cutsceneScriptSettings = collateSettings(cutscenesSchema.ScriptSettings, "cutsceneScriptSettings"),
+		cutsceneScriptRequired = table.copy(cutscenesSchema.ScriptRequired),
 		parameterTypes = collateNames(parameterTypes.Types, "parameterTypes"),
 		enums = {},
 	}

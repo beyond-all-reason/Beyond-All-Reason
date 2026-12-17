@@ -3212,6 +3212,20 @@
 				"description": ""
 			}
 		},
+		"cutsceneScriptSettings": {
+			"length": {
+				"name": "",
+				"description": ""
+			},
+			"lockInput": {
+				"name": "",
+				"description": ""
+			},
+			"showRadar": {
+				"name": "",
+				"description": ""
+			}
+		},
 		"cutsceneSettings": {
 			"script": {
 				"name": "",
@@ -3615,7 +3629,7 @@
 				"name": "",
 				"description": ""
 			},
-			"CutsceneScriptID": {
+			"CutsceneScript": {
 				"name": "",
 				"description": ""
 			},
