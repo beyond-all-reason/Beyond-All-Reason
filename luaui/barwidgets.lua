@@ -206,9 +206,10 @@ local widgetHandler = {
 	inCommandsChanged = false,
 
 	allowUserWidgets = true,
+	widgetHashes = {}, -- this is a table of widget md5 values to file names, used for user widget hashing
 
 	actionHandler = vfsInclude(LUAUI_DIRNAME .. "actions.lua", nil, vfsZip),
-	widgetHashes = {}, -- this is a table of widget md5 values to file names, used for user widget hashing
+	profiling = vfsInclude(LUAUI_DIRNAME .. "Include/widget_profiling.lua", nil, vfsZip),
 
 	WG = {}, -- shared table for widgets
 	widgetsRevision = 0,

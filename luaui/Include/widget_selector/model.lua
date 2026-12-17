@@ -9,10 +9,6 @@
 --   passes the callins on: syncProfiling, finishClear, contentMoved, holdKeyboard, heldAtFocus, and the saved config.
 local Search = require("luaui/Include/search")
 local text = require("luaui/Include/keybind_text")
--- Wrapping every callin to time it is global and does not nest, so one thing owns it and
--- everything else reads what it measured. Subscribing is what puts the wrappers in, so
--- nothing is paid for until the column is switched on.
-local profiling = require("luaui/Include/widget_profiling")
 
 local mathFloor = math.floor
 local mathMax = math.max
@@ -22,6 +18,8 @@ local spSendCommands = Spring.SendCommands
 local math_isInRect = math.isInRect
 
 local colorDim = "\255\160\160\160"
+
+local windowName = widget:GetInfo().name
 
 local look = {}
 
@@ -65,7 +63,7 @@ local model = {
 	buttons = {},
 	-- names a window keeps off the list besides its own (what it takes the place of)
 	-- Kept off the list. A window cannot list itself when toggling it off would take the list with it.
-	hidden = { [widget:GetInfo().name] = true },
+	hidden = { [windowName] = true },
 }
 
 -- The colour each prefix group is marked with: a small square ahead of its label in the
@@ -1067,15 +1065,15 @@ sortBy.value = {
 	-- on exactly the figure the row shows: on another average of the same widget a row reading 0.4% could stand
 	-- above one reading 2.0%. What keeps it from reshuffling under the cursor is the windows' hold (sortMoves)
 	cpu = function(e)
-		local s = profiling.stats[e.name]
+		local s = widgetHandler.profiling.stats[e.name]
 		return s and s.load
 	end,
 	mem = function(e)
-		local s = profiling.stats[e.name]
+		local s = widgetHandler.profiling.stats[e.name]
 		return s and s.space
 	end,
 	peak = function(e)
-		return profiling.stats[e.name] and model.costPeak(e.name)
+		return widgetHandler.profiling.stats[e.name] and model.costPeak(e.name)
 	end,
 	star = function(e)
 		return fav.names[e.name] and 1 or 0
@@ -1258,6 +1256,7 @@ model.costHistory = { step = 0.5, slots = 60, rings = {}, seen = -1 }
 
 -- The profiler's sample (the panels call this in its place), keeping the history as new numbers land.
 function model.sampleCost()
+	local profiling = widgetHandler.profiling
 	local fresh = profiling.sample()
 	local h = model.costHistory
 	if profiling.gen ~= h.seen then
@@ -1849,9 +1848,9 @@ local function applyProfiling()
 		-- than anyone reads a number, and the figures are smoothed over two seconds anyway, so
 		-- nothing is lost between samples. With the profiler panel up as well its faster rate
 		-- wins and both are satisfied.
-		profiling.subscribe(widget, 0.3)
+		widgetHandler.profiling.subscribe(windowName, 0.3)
 	else
-		profiling.unsubscribe(widget)
+		widgetHandler.profiling.unsubscribe(windowName)
 		-- Nothing left to order by, so an order by cost goes with it rather than staying on
 		-- with a list it can no longer arrange.
 		if model.sortMoves() then
@@ -2463,7 +2462,7 @@ function model.showTooltip(row)
 	-- the errors it was built with.
 	-- With the breakdown showing, the reading changes once per sample rather than never,
 	-- so the sample counter joins what the cache is keyed on.
-	local gen = filters.profiler and profiling.gen or 0
+	local gen = filters.profiler and widgetHandler.profiling.gen or 0
 	if tipCache.same("row", row, row.state, (row.order or 0) + gen * 100000) then
 		WG.tooltip.ShowTooltip("widgetselector", tipCache.text, nil, nil, tipCache.title)
 
@@ -2570,7 +2569,7 @@ function model.showTooltip(row)
 	-- faces, which is what carries it.
 	local note
 	if filters.profiler then
-		local detail = profiling.callins(row.name)
+		local detail = widgetHandler.profiling.callins(row.name)
 		if detail then
 			local list = {}
 			local sumT, sumS = 0, 0
@@ -2706,7 +2705,7 @@ end
 -- Kept up whether or not the panel is open. The column may have been switched on by the config, before there was a
 -- handler far enough along to wrap: anything that leaves the two disagreeing is settled here.
 function model.syncProfiling()
-	if model.filters.profiler ~= profiling.subscribes(widget) then
+	if model.filters.profiler ~= widgetHandler.profiling.subscribes(windowName) then
 		applyProfiling()
 	end
 end
