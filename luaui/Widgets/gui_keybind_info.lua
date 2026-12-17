@@ -142,7 +142,7 @@ function widget:ViewResize()
 
 	keybindEditor.init()
 	-- So guishader drops the popups' blur rects along with this widget.
-	keybindEditor.setOwner(widget)
+	keybindEditor.setOwner("Keybind/Mouse Info")
 	keybindEditor.setDocked(docked ~= false)
 	local pad = mathFloor(8 * widgetScale)
 	-- The inset area the panel lays out in, and after it the window it sits in: a modal
@@ -203,7 +203,7 @@ local function drawPanel()
 			backgroundGuishader = glCreateList(function()
 				RectRound(screenX, screenY - screenHeight, screenX + screenWidth, screenY, elementCorner, 0, 1, 1, 1)
 			end)
-			WG.guishader.InsertDlist(backgroundGuishader, "keybindinfo", nil, widget)
+			WG.guishader.InsertDlist(backgroundGuishader, "keybindinfo", nil, "Keybind/Mouse Info")
 		end
 		showOnceMore = false
 

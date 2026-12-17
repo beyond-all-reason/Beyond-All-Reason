@@ -1162,7 +1162,7 @@ local function drawTooltip(name, x, y)
 			posX + maxWidth + paddingW - bgpadding,
 			posY + paddingH,
 			"tooltip_" .. name,
-			widget
+			"Tooltip"
 		)
 		WG.guishader.InsertScreenRect(
 			posX - paddingW,
@@ -1170,7 +1170,7 @@ local function drawTooltip(name, x, y)
 			posX + maxWidth + paddingW,
 			posY + paddingH - bgpadding,
 			"2tooltip_" .. name,
-			widget
+			"Tooltip"
 		)
 	end
 

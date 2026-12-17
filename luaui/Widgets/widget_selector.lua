@@ -1585,7 +1585,7 @@ local function shadeRect(name, x1, y1, x2, y2)
 	local was = shaded[name]
 	if x1 then
 		if not (was and was[1] == x1 and was[2] == y1 and was[3] == x2 and was[4] == y2) then
-			WG.guishader.InsertScreenRect(x1, y1, x2, y2, "widgetselector_" .. name, widget)
+			WG.guishader.InsertScreenRect(x1, y1, x2, y2, "widgetselector_" .. name, "Widget Selector")
 			shaded[name] = { x1, y1, x2, y2 }
 		end
 	elseif was then
@@ -2186,7 +2186,7 @@ function widget:DrawScreen()
 		backgroundGuishader = glCreateList(function()
 			RectRound(screenX, screenY - screenHeight, screenX + screenWidth, screenY, elementCorner, 1, 1, 1, 1)
 		end)
-		WG.guishader.InsertDlist(backgroundGuishader, "widgetselector", nil, widget)
+		WG.guishader.InsertDlist(backgroundGuishader, "widgetselector", nil, "Widget Selector")
 	end
 	showOnceMore = false
 
