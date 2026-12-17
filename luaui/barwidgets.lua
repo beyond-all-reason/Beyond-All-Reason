@@ -183,7 +183,7 @@ local math = copyTable(math)
 local Spring = copyTable(Spring)
 local Json = copyTable(Json)
 
-local profilingEnv = setmetatable({ widgetHandler = widgetHandler }, { __index = _G })
+local profilingEnv = setmetatable({}, { __index = _G })
 
 local widgetHandler = {
 	widgets = {},
@@ -229,6 +229,8 @@ local widgetHandler = {
 	xViewSizeOld = 1,
 	yViewSizeOld = 1,
 }
+
+profilingEnv.widgetHandler = widgetHandler
 
 -- these call-ins are set to 'nil' if not used
 -- they are setup in UpdateCallIns()
