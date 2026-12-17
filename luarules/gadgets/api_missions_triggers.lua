@@ -413,12 +413,6 @@ function gadget:GameStart()
 end
 
 function gadget:GameFrame(frameNumber)
-	if frameNumber % Game.gameSpeed == 0 then
-		-- Reset reclaim income counters (read by ResourceIncome handlers):
-		teamReclaimIncomeSnapshot = teamReclaimIncome
-		teamReclaimIncome = {}
-	end
-
 	-- Displayed countdowns tick together on whole seconds, non-displayed ones
 	-- relative to their creation frame (see Decrement() in countdowns.lua):
 	local endedCountdownIDs, countdownTicks = countdowns.Decrement(frameNumber)
@@ -444,6 +438,11 @@ function gadget:GameFrame(frameNumber)
 end
 
 function gadget:GameFramePost(frameNumber)
+	if frameNumber % Game.gameSpeed == 0 then
+		teamReclaimIncomeSnapshot = teamReclaimIncome
+		teamReclaimIncome = {}
+	end
+
 	if detectionCount > 0 then
 		detectionLevels.BeginUpdate()
 		dispatchConditionCallin("DetectionUpdate", detections)
