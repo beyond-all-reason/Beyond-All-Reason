@@ -120,8 +120,12 @@ local SANDBOXED_ERROR_UNIT_CONTROL = "User 'unit control' widgets disallowed on 
 local SANDBOXED_ERROR_USER_WIDGETS = "User widgets cannot control other widgets or execute remote code"
 
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
+local anonymizeConsoleLine ---@type function?
+local isIdentifyingCommand ---@type function?
 if anonymousMode ~= "disabled" then
-	vfsInclude(LUAUI_DIRNAME .. "Include/anonymous_mode.lua", nil, vfsZip)
+	local anonymize = vfsInclude(LUAUI_DIRNAME .. "Include/anonymous_mode.lua", nil, vfsZip)
+	anonymizeConsoleLine = anonymize.ConsoleLine
+	isIdentifyingCommand = anonymize.IsIdentifyingCommand
 	if not spGetSpectatingState() then
 		Spring.SendCommands("info 0")
 	end
@@ -658,6 +662,9 @@ local inMultiplayer = not isSinglePlayer()
 local function isHiddenStateCommand(command)
 	if not inMultiplayer or select(2, spGetSpectatingState()) then
 		return false
+	end
+	if isIdentifyingCommand ~= nil and isIdentifyingCommand(command) then
+		return true
 	end
 	command = stringLower(command)
 	return stringFind(command, "%f[%w_]save%f[^%w_]") ~= nil
@@ -3733,6 +3740,9 @@ end
 
 function widgetHandler:AddConsoleLine(msg, priority)
 	tracyZoneBeginN("W:AddConsoleLine")
+	if anonymizeConsoleLine ~= nil then
+		msg = anonymizeConsoleLine(msg)
+	end
 	for _, w in ipairs(self.AddConsoleLineList) do
 		w:AddConsoleLine(msg, priority)
 	end
