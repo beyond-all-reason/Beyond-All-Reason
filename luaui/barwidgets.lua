@@ -183,6 +183,8 @@ local math = copyTable(math)
 local Spring = copyTable(Spring)
 local Json = copyTable(Json)
 
+local profilingEnv = setmetatable({ widgetHandler = widgetHandler }, { __index = _G })
+
 local widgetHandler = {
 	widgets = {},
 
@@ -209,7 +211,7 @@ local widgetHandler = {
 	widgetHashes = {}, -- this is a table of widget md5 values to file names, used for user widget hashing
 
 	actionHandler = vfsInclude(LUAUI_DIRNAME .. "actions.lua", nil, vfsZip),
-	profiling = vfsInclude(LUAUI_DIRNAME .. "Include/widget_profiling.lua", nil, vfsZip),
+	profiling = vfsInclude(LUAUI_DIRNAME .. "Include/widget_profiling.lua", profilingEnv, vfsZip),
 
 	WG = {}, -- shared table for widgets
 	widgetsRevision = 0,
