@@ -7,19 +7,19 @@ end
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetFeaturePosition = Spring.GetFeaturePosition
 
-local UNIT_ID_MAX = Game.maxUnits
 local offsetFeatureID = not Engine.FeatureSupport.noOffsetForFeatureID ---@as boolean
+local featureBaseID = offsetFeatureID and Game.maxUnits or 0
 
 local getFeaturePosition = spGetFeaturePosition
 if offsetFeatureID then
 	getFeaturePosition = function(featureID)
-		return spGetFeaturePosition(featureID - UNIT_ID_MAX)
+		return spGetFeaturePosition(featureID - featureBaseID)
 	end
 end
 
 ---@param objectID integer a unitID, or a featureID with the Game.maxUnits offset when the engine adds one
 local function getObjectPosition(objectID)
-	if objectID <= UNIT_ID_MAX then
+	if objectID <= featureBaseID then
 		return spGetUnitPosition(objectID)
 	end
 	return getFeaturePosition(objectID)
@@ -42,6 +42,7 @@ local function getCentroid(objects, getPosition)
 end
 
 return {
+	FeatureBaseID = featureBaseID,
 	GetObjectPosition = getObjectPosition,
 	GetObjectCentroid = getCentroid,
 }

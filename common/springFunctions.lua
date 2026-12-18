@@ -69,6 +69,7 @@ utilities = {
 	HeadingToFacing = facingFunctions.HeadingToFacing,
 	IsFacingEW = facingFunctions.IsFacingEW,
 
+	FeatureBaseID = objectFunctions and objectFunctions.FeatureBaseID or 0,
 	GetObjectPosition = objectFunctions and objectFunctions.GetObjectPosition,
 	GetObjectCentroid = objectFunctions and objectFunctions.GetObjectCentroid,
 
