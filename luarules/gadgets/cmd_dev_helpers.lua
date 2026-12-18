@@ -459,6 +459,8 @@ if gadgetHandler:IsSyncedCode() then
 
 	local debugcommands = nil
 	function gadget:Initialize()
+		-- widgets check this before sending the volume field
+		Spring.SetGameRulesParam("modbroadcast_volume", 1)
 		if Spring.GetModOptions() and Spring.GetModOptions().debugcommands then
 			local debugString = Spring.GetModOptions().debugcommands
 
@@ -729,9 +731,10 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 		elseif cmd == "modbroadcast" then
-			local colorKey, soundID, text = msg:match("modbroadcast:([^:]*):([^:]*):(.*)$")
-			if colorKey and (soundID and soundID ~= "" or text and text ~= "") then
-				SendToUnsynced("modbroadcast", colorKey, soundID, text)
+			local colorKey, soundID, volumeText, text = msg:match("modbroadcast:([^:]*):([^:]*):([^:]*):(.*)$")
+			if colorKey and (soundID ~= "" or text ~= "") then
+				local volume = (tonumber(volumeText) or 70) / 100
+				SendToUnsynced("modbroadcast", colorKey, soundID, text, volume)
 			end
 		end
 	end
@@ -1242,7 +1245,7 @@ else -- UNSYNCED
 			end
 		end)
 		-- soundID normalized and played directly; text sets draw state for DrawScreen.
-		gadgetHandler:AddSyncAction("modbroadcast", function(_, colorKey, soundID, text)
+		gadgetHandler:AddSyncAction("modbroadcast", function(_, colorKey, soundID, text, vol)
 			if soundID and soundID ~= "" then
 				local p = soundID
 				if p:sub(1, 7) ~= "sounds/" then
@@ -1251,7 +1254,9 @@ else -- UNSYNCED
 				if not p:find("%.[%a%d]+$") then
 					p = p .. ".wav"
 				end
-				Spring.PlaySoundFile(p, 0.7, "ui")
+				-- 0.7 = old fixed volume
+				local volume = math.clamp(tonumber(vol) or 0.7, 0, 1.0)
+				Spring.PlaySoundFile(p, volume, "ui")
 			end
 			if text and text ~= "" then
 				local color = MODBROADCAST_COLORS[colorKey] or MODBROADCAST_COLORS.white
@@ -2239,8 +2244,8 @@ else -- UNSYNCED
 		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modwhisper:" .. target .. ":" .. message)
 	end
 
-	-- /luarules modbroadcast [color] [sound] <message text> - color/sound
-	-- auto-detected from leading words, both optional.
+	-- /luarules modbroadcast [color] [sound] [vol=N] <message text> - color/sound/volume
+	-- auto-detected from leading words, all optional. N is whole hundredths (70 = 0.7).
 	local MODBROADCAST_COLOR_NAMES = { white = true, red = true, yellow = true, green = true, cyan = true }
 	function modbroadcast(_, line, words, playerID)
 		if playerID ~= Spring.GetLocalPlayerID() then
@@ -2250,7 +2255,7 @@ else -- UNSYNCED
 			return
 		end
 		if not words[1] then
-			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] <message text>")
+			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] [vol=N] <message text>")
 			return
 		end
 		local idx = 1
@@ -2264,12 +2269,18 @@ else -- UNSYNCED
 			soundID = words[idx]
 			idx = idx + 1
 		end
+		local volumeText = ""
+		local volumeWord = words[idx] and words[idx]:match("^vol=(%d+)$")
+		if volumeWord then
+			volumeText = volumeWord
+			idx = idx + 1
+		end
 		local text = words[idx] and table.concat(words, " ", idx) or ""
 		if soundID == "" and text == "" then
-			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] <message text>")
+			Spring.Echo("[ModBroadcast] Usage: /luarules modbroadcast [color] [sound] [vol=N] <message text>")
 			return
 		end
-		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modbroadcast:" .. colorKey .. ":" .. soundID .. ":" .. text)
+		Spring.SendLuaRulesMsg(PACKET_HEADER .. ":modbroadcast:" .. colorKey .. ":" .. soundID .. ":" .. volumeText .. ":" .. text)
 	end
 
 	function spawnunitexplosion(_, line, words, playerID)
