@@ -21,26 +21,26 @@ return {
             ...,
         },
         moveRate = { --X angles and speeds for the MoveRate animation; applied to all jet pieces; keyed by moveRate value (0=hover, 1=forward flight, etc)
-            angles = { 
-                [number moveRate1] = number angle1, 
+            angles = {
+                [number moveRate1] = number angle1,
                 [number moveRate1] = number angle2,
-                [number moveRate1]= number angle3, 
+                [number moveRate1]= number angle3,
                 [number moveRate1]= number angle4,
             },
             speeds = {
-                [number moveRate1] = number speed1, 
-                [number moveRate1]=number speed2, 
-                [number moveRate1]=number speed3, 
+                [number moveRate1] = number speed1,
+                [number moveRate1]=number speed2,
+                [number moveRate1]=number speed3,
                 [number moveRate1]=number speed4,
             },
         },
         killed = {
             [1] = {
                 maxSeverity = number severity, -- severity threshold for this tier, will move to the next tier if severity > maxSeverity
-                wreck = number wreckLevel, 
+                wreck = number wreckLevel,
                 pieces = { -- list of pieces to explode and sfx types
-                    [1] = { 
-                        name = string pieceName,  
+                    [1] = {
+                        name = string pieceName,
                         sfx = string sfxType, -- "|"-separated keys of the engine SFX table for Explode, e.g. "NONE|NO_HEATCLOUD" (NONE = no flying piece), "SMOKE|FIRE|EXPLODE|NO_HEATCLOUD", "SHATTER"
                         -- optional: ["useJets"] = bool useJets, if true, the explosion will be emitted from all pieces in the "jets" list instead
                     },
