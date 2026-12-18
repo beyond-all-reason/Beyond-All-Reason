@@ -287,7 +287,7 @@ void main()
 		mapDepth = mapDepth * 2.0 - 1.0;
 	#endif
 	float mapViewDepth = -cameraProj[3][2] / (cameraProj[2][2] + mapDepth);
-	color *= pow(smoothstep(-SOFTEN_DISTANCE, 0.0, viewDepth - mapViewDepth), SOFTEN_EXPONENT);
+	color *= pow(smoothstep(-float(SOFTEN_DISTANCE), 0.0, viewDepth - mapViewDepth), float(SOFTEN_EXPONENT));
 #endif
 
 	if (color.a <= 0.01) {
