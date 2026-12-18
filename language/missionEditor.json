@@ -1521,6 +1521,24 @@
 					}
 				}
 			},
+			"SetMinimumIncome": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"energy": {
+						"name": "",
+						"description": ""
+					},
+					"metal": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"SetSquadEscort": {
 				"name": "",
 				"description": "",
