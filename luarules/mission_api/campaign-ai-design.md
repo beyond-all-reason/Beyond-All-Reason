@@ -30,13 +30,6 @@ responsibilities of other systems.
 - **Mission API.** The Mission API runs the mission's objectives and scenario logic and does not
   send them to the AI.
 
-## Requests and responses
-
-- The AI begins, changes, or ends a behavior on request. It responds only when it begins, ends, or
-  makes meaningful progress on a behavior.
-- The AI ignores a request for something that is already true or to update nonexistent references.
-- Otherwise, if the AI cannot begin or complete a behavior, it responds that the behavior ended.
-
 ## AI states
 
 The author can limit what the AI does in the absence of a request with a list of options:
@@ -76,6 +69,13 @@ Any specific value set by the mission is not overwritten by AI states or other A
 - The AI never infers base information, e.g. from structures or terrain, including for a player.
 - An AI team with no base regions can build anywhere but in an allied team's base regions.
 - The AI can patrol, repair, and resurrect in an ally's base, but it does not reclaim there.
+
+## Requests and responses
+
+- The AI begins, changes, or ends a behavior on request. It responds only when it begins, ends, or
+  makes meaningful progress on a behavior.
+- The AI ignores a request for something that is already true or to update nonexistent references.
+- Otherwise, if the AI cannot begin or complete a behavior, it responds that the behavior ended.
 
 ## Architecture decisions
 
