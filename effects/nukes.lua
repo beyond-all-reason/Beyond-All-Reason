@@ -292,7 +292,7 @@ local definitions = {
 				pos = [[0, 75, 0]],
 				rotParams = [[0, 0, -180 r360]],
 				texture = [[barshockwave]],
-				animParams = [[8,6,120]],
+				animParams = [[12,8,120]],
 			},
 		},
 		airflash_anim = {
