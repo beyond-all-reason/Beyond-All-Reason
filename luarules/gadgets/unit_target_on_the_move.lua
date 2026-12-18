@@ -57,6 +57,8 @@ if gadgetHandler:IsSyncedCode() then
 	local pairsNext = next
 	local type = type
 
+	local isEnqueuedFirst = Game.Commands.IsEnqueuedFirst
+
 	local CMD_ATTACK = CMD.ATTACK
 	local CMD_FIGHT = CMD.FIGHT
 	local CMD_GUARD = CMD.GUARD
@@ -222,7 +224,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function isAlliedUnit(teamID, unitID)
 		local unitTeam = spGetUnitTeam(unitID)
-		return unitTeam and spAreTeamsAllied(teamID, unitTeam)
+		return unitTeam and spAreTeamsAllied(unitTeam, teamID)
 	end
 
 	local function testTargetUnit(unitID, weaponList, target)
@@ -635,7 +637,6 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:Initialize()
-		gadgetHandler:RegisterUnitCommand(CMD_STOP)
 		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGET)
 		gadgetHandler:RegisterCMDID(CMD_UNIT_CANCEL_TARGET)
 		gadgetHandler:RegisterCMDID(CMD_UNIT_SET_TARGET_RECTANGLE)
@@ -644,6 +645,7 @@ if gadgetHandler:IsSyncedCode() then
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET_RECTANGLE)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_CANCEL_TARGET)
+		gadgetHandler:RegisterUnitCommand(CMD_STOP)
 
 		local allUnits = spGetAllUnits()
 		for i = 1, #allUnits do
@@ -828,7 +830,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			elseif nParams == 1 then
 				local target = cmdParams[1]
-				if spValidUnitID(target) and not spAreTeamsAllied(unitTeam, spGetUnitTeam(target)) then
+				if spValidUnitID(target) and not spAreTeamsAllied(spGetUnitTeam(target), unitTeam) then
 					if allowTargetUnit(unitID, weaponList, target) then
 						addTargetList = {
 							{
@@ -887,25 +889,17 @@ if gadgetHandler:IsSyncedCode() then
 		--tracy.ZoneEnd()
 	end
 
-	function gadget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions, cmdTag)
-		if cmdID == CMD_STOP and setTargetData[unitID] then
+	function gadget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions, cmdTag, _, _, _, fromInsert)
+		if
+			cmdID == CMD_STOP
+			and setTargetData[unitID]
+			and (not fromInsert or isEnqueuedFirst(unitID, cmdID, cmdTag, cmdOptions, fromInsert))
+		then
 			removeWithStop(unitID)
 		end
 	end
 
-	function gadget:AllowCommand(
-		unitID,
-		unitDefID,
-		teamID,
-		cmdID,
-		cmdParams,
-		cmdOptions,
-		cmdTag,
-		playerID,
-		fromSynced,
-		fromLua,
-		fromInsert
-	)
+	function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions)
 		-- Accepts: CMD_UNIT_SET_TARGET_NO_GROUND, CMD_UNIT_SET_TARGET, CMD_UNIT_SET_TARGET_RECTANGLE, CMD_UNIT_CANCEL_TARGET.
 		--tracy.ZoneBeginN(string.format("AllowCommand %s %s", tostring(fromSynced), tostring(fromLua)))
 		--tracy.Message(string.format("Allowcommand params %s %s", table.toString(cmdOptions), table.toString(cmdParams)))

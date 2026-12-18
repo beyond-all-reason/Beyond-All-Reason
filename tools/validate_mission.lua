@@ -443,6 +443,12 @@ _G.GG["MissionAPI"].Alliances = setmetatable({}, {
 		return type(name) == "string" and 0 or nil
 	end,
 })
+-- Every alliance counts as having a dummy team, as any alliance name is accepted.
+_G.GG["MissionAPI"].DummyTeams = setmetatable({}, {
+	__index = function()
+		return 0
+	end,
+})
 
 --------------------------------------------------------------------------------
 -- Load the mission

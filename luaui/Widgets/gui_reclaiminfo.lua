@@ -182,10 +182,15 @@ function widget:DrawScreen()
 			local rdx, rdy = (rangestart[1] - rangeend[1]), (rangestart[3] - rangeend[3])
 			local dist = mathSqrt((rdx * rdx) + (rdy * rdy))
 			local features = spGetFeaturesInCylinder(rangestart[1], rangestart[3], dist)
+			-- under a shroud, features on never seen ground are left out
+			local shroud = WG.shroud
+			shroud = shroud and shroud.active and shroud
 			for i = 1, #features do
-				local fm, _, fe = spGetFeatureResources(features[i])
-				metal = metal + fm
-				energy = energy + fe
+				if not (shroud and shroud.isFeatureHidden(features[i])) then
+					local fm, _, fe = spGetFeatureResources(features[i])
+					metal = metal + fm
+					energy = energy + fe
+				end
 			end
 			metal = mathFloor(metal)
 			energy = mathFloor(energy)

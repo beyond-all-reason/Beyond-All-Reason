@@ -2470,7 +2470,7 @@ function widget:DrawScreen()
 				gl.Texture(false)
 			end)
 			-- 'self' rather than 'widget': this function sits at the Lua 5.1 upvalue cap
-			WG.guishader.InsertDlist(uiBgList, "topbar_background", nil, self)
+			WG.guishader.InsertDlist(uiBgList, "topbar_background", nil, "Top Bar")
 		end
 	end
 
@@ -2847,9 +2847,9 @@ function widget:Initialize()
 
 	if
 		WG.resource_spot_finder
-		and WG.resource_spot_finder.metalSpotsList
-		and #WG.resource_spot_finder.metalSpotsList > 0
-		and #WG.resource_spot_finder.metalSpotsList <= 2
+		and WG.resource_spot_finder.allMetalSpots
+		and #WG.resource_spot_finder.allMetalSpots > 0
+		and #WG.resource_spot_finder.allMetalSpots <= 2
 	then -- probably speedmetal kind of map
 		isMetalmap = true
 	end

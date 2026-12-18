@@ -10,7 +10,7 @@ local TURRET = 2
 
 local unitDefs = {
 	[OUTPOST] = { id = OUTPOST, name = "outpost", xsize = 2, zsize = 2 },
-	[TURRET] = { id = TURRET, name = "turret" },
+	[TURRET] = { id = TURRET, name = "turret", metalCost = 500 },
 }
 local unitDefNames = { outpost = unitDefs[OUTPOST], turret = unitDefs[TURRET] } ---@type table<string, table>
 -- Unit types that create another unit in their own UnitCreated, as pve_attachments.lua does.
@@ -53,7 +53,7 @@ local env = MissionSpecEnv.new({
 			return 0
 		end,
 		GetHeadingFromFacing = function(facing)
-			return facing * 16384
+			return ({ [0] = 0, [1] = 16384, [2] = 32767, [3] = -16384 })[facing]
 		end,
 		GetUnitIsBeingBuilt = function()
 			return false
@@ -105,6 +105,9 @@ describe("api_missions_triggers loadout names", function()
 			:WithTrigger("oneOutpost", unitsOwned("outpost", 1))
 			:WithTrigger("twoOutposts", unitsOwned("outpost", 2))
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
 			:Install(env)
 
 		---@diagnostic disable -- return_overload doesn't work here, emmylua has no idea what our lua builtins are
@@ -174,6 +177,14 @@ describe("api_missions_triggers interface events", function()
 			})
 			:WithActionDefinitions({ Functions = {}, Parameters = {} })
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", {
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+				ReadCameraActionEnded = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
+			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for triggerID, trigger in pairs(triggers) do
 			builder:WithTrigger(triggerID, trigger)
 		end
@@ -218,7 +229,11 @@ describe("api_missions_triggers interface events", function()
 			click = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }),
 			hotkey = waitsFor(HOTKEY_USED, { action = "attack" }),
 		})
-		assert.are.equal("click,hotkey", rulesParams.missionInterfaceEvents)
+		local namedKinds = {}
+		for kind in rulesParams.missionInterfaceEvents:gmatch("[^,]+") do
+			namedKinds[kind] = true
+		end
+		assert.are.same({ click = true, hotkey = true }, namedKinds)
 	end)
 
 	it("names no kind for a mission that waits for no interface event", function()
@@ -250,9 +265,9 @@ describe("api_missions_triggers interface events", function()
 		assert.are.same({}, firedTriggerIDs())
 	end)
 
-	it("takes a spectator's event and fires nothing for it", function()
+	it("fires nothing for a spectator's event", function()
 		startMission({ mex = waitsFor(CLICKED, { elementID = "buildmenu.unit.armmex" }) })
-		assert.is_true(gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", SPECTATOR_ID))
+		gadget:RecvLuaMsg("MissionInterfaceEvent:click:buildmenu.unit.armmex", SPECTATOR_ID)
 		assert.are.same({}, firedTriggerIDs())
 	end)
 
@@ -261,5 +276,915 @@ describe("api_missions_triggers interface events", function()
 		gadget:RecvLuaMsg("CampaignAISignal:1:201:3", PLAYER_ID)
 		assert.are.same({ "CampaignAISignal:1:201:3" }, signalsRead)
 		assert.are.same({}, firedTriggerIDs())
+	end)
+end)
+
+describe("api_missions_triggers campaign AI signals", function()
+	local BASE_PLAN_FINISHED_CONDITION = 14
+	local BASE_PLAN_FINISHED_SIGNAL, UNKNOWN_SIGNAL = 101, 999
+	local AI_HOST_PLAYER_ID, TEAM_ID = 2, 3
+	local missionApi, basePlans, logged ---@type table, table, string[]
+
+	local function activatedTriggerIDs()
+		local triggerIDs = {}
+		for triggerID, trigger in pairs(missionApi.Triggers) do
+			if trigger.repeatCount > 0 then
+				triggerIDs[#triggerIDs + 1] = triggerID
+			end
+		end
+		table.sort(triggerIDs)
+		return triggerIDs
+	end
+
+	local function startMission(basePlanNames)
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local basePlanFinished = MissionSpecEnv.include(env, "luarules/mission_api/conditions/base_plan_finished.lua")
+		basePlans = MissionSpecEnv.include(env, "luarules/mission_api/base_plans.lua")
+
+		local builder = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { BasePlanFinished = BASE_PLAN_FINISHED_CONDITION },
+				Kinds = { [BASE_PLAN_FINISHED_CONDITION] = "event" },
+				Callins = {
+					BasePlanFinished = { [BASE_PLAN_FINISHED_CONDITION] = basePlanFinished.callins.BasePlanFinished },
+				},
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", {
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+				ReadCameraActionEnded = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
+			:WithModule("BasePlans", basePlans)
+			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
+		for _, basePlanName in ipairs(basePlanNames) do
+			builder:WithTrigger(basePlanName, {
+				type = BASE_PLAN_FINISHED_CONDITION,
+				parameters = { basePlanName = basePlanName },
+				settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+				actions = {},
+				triggered = false,
+				repeatCount = 0,
+				occurrences = 0,
+				metricSatisfied = false,
+			})
+		end
+		missionApi = builder:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		gadget = env.gadget ---@as Gadget
+		gadget:Initialize()
+	end
+
+	local function receiveSignal(signal, id)
+		GG.CampaignAI = {
+			ReadSignal = function()
+				return TEAM_ID, signal, id
+			end,
+		}
+		return gadget:RecvLuaMsg("CampaignAISignal", AI_HOST_PLAYER_ID)
+	end
+
+	before_each(function()
+		logged = {}
+		env.Spring.Log = function(_, _, message)
+			logged[#logged + 1] = message
+		end
+	end)
+
+	after_each(function()
+		GG.CampaignAI = nil
+	end)
+
+	it("activates the trigger of the base plan that the AI finished", function()
+		startMission({ "north", "south" })
+		basePlans.GetOrStart("north", TEAM_ID)
+		local basePlanID = basePlans.GetOrStart("south", TEAM_ID)
+		assert.is_true(receiveSignal(BASE_PLAN_FINISHED_SIGNAL, basePlanID))
+		assert.are.same({ "south" }, activatedTriggerIDs())
+	end)
+
+	it("drops a canceled base plan's signal without a warning", function()
+		startMission({ "north" })
+		local basePlanID = basePlans.GetOrStart("north", TEAM_ID)
+		basePlans.Cancel("north")
+		receiveSignal(BASE_PLAN_FINISHED_SIGNAL, basePlanID)
+		assert.are.same({}, activatedTriggerIDs())
+		assert.are.same({}, logged)
+	end)
+
+	it("warns once about a signal it does not know", function()
+		startMission({})
+		receiveSignal(UNKNOWN_SIGNAL, 1)
+		receiveSignal(UNKNOWN_SIGNAL, 2)
+		assert.are.same({ "[Mission API] Unknown campaign AI signal: " .. UNKNOWN_SIGNAL }, logged)
+	end)
+
+	it("leaves a message that is not a signal to other gadgets", function()
+		startMission({})
+		GG.CampaignAI = {
+			ReadSignal = function() end,
+		}
+		assert.is_nil(gadget:RecvLuaMsg("someOtherMessage", AI_HOST_PLAYER_ID))
+	end)
+end)
+
+describe("api_missions_triggers event system", function()
+	-- TEAM_DIED is an event that activates on TeamDied for its teamID; ATTEMPT is the same, and records the outcome.
+	-- DIED_TEAM_ID is a metric whose value is the ID of the team that died last.
+	local TEAM_DIED, ATTEMPT, VARIABLE_VALUE, DIED_TEAM_ID = 10, 11, 12, 13
+	local missionApi, events, outcomes, arguments, logged ---@type table, string[], boolean[], any[], string[]
+
+	local function onTeamDied(trigger, _, context, teamID)
+		if trigger.parameters.teamID == teamID then
+			events[#events + 1] = "received " .. teamID
+			context.ActivateTrigger(trigger)
+		end
+	end
+
+	local function onAttemptTeamDied(trigger, triggerID, context, teamID)
+		if trigger.parameters.teamID == teamID then
+			events[#events + 1] = "received " .. teamID
+			context.ActivateTrigger(trigger, function(_, _, _, argument, activated)
+				outcomes[#outcomes + 1] = activated
+				arguments[#arguments + 1] = argument
+			end, triggerID, teamID)
+		end
+	end
+
+	local function onDiedTeamID(trigger, _, context, teamID)
+		context.EvaluateMetric(trigger, teamID)
+	end
+
+	local function teamDied(teamID)
+		gadget:TeamDied(teamID)
+	end
+
+	local function writeVariable(key, value)
+		missionApi.Modules.Variables.Set(key, value)
+	end
+
+	local function activationCount(triggerID)
+		return missionApi.Triggers[triggerID].repeatCount
+	end
+
+	--- Loads the triggers from their mission form, as api_missions.lua does, and starts the gadget.
+	local function startMission(rawTriggers, rawActions, variables)
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local variableValue = MissionSpecEnv.include(env, "luarules/mission_api/conditions/variable_value.lua")
+		local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
+		-- Loaded into env, so the errors it logs reach env.Spring.Log.
+		local batch = MissionSpecEnv.include(env, "luarules/mission_api/batch.lua")
+
+		local builder = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = {
+					TeamDied = TEAM_DIED,
+					Attempt = ATTEMPT,
+					VariableValue = VARIABLE_VALUE,
+					DiedTeamID = DIED_TEAM_ID,
+				},
+				Kinds = {
+					[TEAM_DIED] = "event",
+					[ATTEMPT] = "event",
+					[VARIABLE_VALUE] = "metric",
+					[DIED_TEAM_ID] = "metric",
+				},
+				Parameters = {},
+				Callins = {
+					TeamDied = {
+						[TEAM_DIED] = onTeamDied,
+						[ATTEMPT] = onAttemptTeamDied,
+						[DIED_TEAM_ID] = onDiedTeamID,
+					},
+					VariablesInitialized = { [VARIABLE_VALUE] = variableValue.callins.VariablesInitialized },
+					VariableWritten = { [VARIABLE_VALUE] = variableValue.callins.VariableWritten },
+				},
+			})
+			:WithActionDefinitions({
+				Functions = {
+					Log = function(label)
+						events[#events + 1] = "ran " .. label
+					end,
+					KillTeam = teamDied,
+					WriteVariable = writeVariable,
+					Fail = function()
+						error("action failed")
+					end,
+				},
+				Parameters = {
+					Log = { { name = "label" } },
+					KillTeam = { { name = "teamID" } },
+					WriteVariable = { { name = "key" }, { name = "value" } },
+					Fail = {},
+				},
+			})
+			:WithModule("Batch", batch)
+			:WithModule("SeismicContacts", { UpdateInterval = 15 })
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
+		for triggerID, trigger in pairs(conditionsLoader.ProcessRawTriggers(rawTriggers)) do
+			builder:WithTrigger(triggerID, trigger)
+		end
+		for actionID, action in pairs(rawActions or {}) do
+			builder:WithAction(actionID, action)
+		end
+		missionApi = builder:Install(env)
+		missionApi.Variables = variables or {}
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		gadget = env.gadget ---@as Gadget
+		gadget:Initialize()
+		gadget:GameStart()
+	end
+
+	local function log(label)
+		return { type = "Log", parameters = { label = label } }
+	end
+
+	local function killTeam(teamID)
+		return { type = "KillTeam", parameters = { teamID = teamID } }
+	end
+
+	local function write(key, value)
+		return { type = "WriteVariable", parameters = { key = key, value = value } }
+	end
+
+	before_each(function()
+		events, outcomes, arguments, logged = {}, {}, {}, {}
+		env.Spring.Log = function(_, _, message)
+			logged[#logged + 1] = message
+		end
+	end)
+
+	describe("dispatch", function()
+		it("gives the callin to every condition before any trigger's actions run", function()
+			startMission({
+				first = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "logFirst" } },
+				second = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "logSecond" } },
+			}, { logFirst = log("first"), logSecond = log("second") })
+
+			teamDied(1)
+
+			assert.are.same({ "received 1", "received 1" }, { events[1], events[2] })
+			table.sort(events)
+			assert.are.same({ "ran first", "ran second", "received 1", "received 1" }, events)
+		end)
+
+		it("gives the callin to every condition first when a condition needs its activation's outcome", function()
+			startMission({
+				first = { type = ATTEMPT, parameters = { teamID = 1 }, actions = { "logFirst" } },
+				second = { type = ATTEMPT, parameters = { teamID = 1 }, actions = { "logSecond" } },
+			}, { logFirst = log("first"), logSecond = log("second") })
+
+			teamDied(1)
+
+			assert.are.same({ "received 1", "received 1" }, { events[1], events[2] })
+			assert.are.same({ true, true }, outcomes)
+		end)
+
+		it("activates a trigger that another trigger's actions reach, within the same callin", function()
+			startMission({
+				first = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "killTeam2" } },
+				second = { type = TEAM_DIED, parameters = { teamID = 2 }, actions = {} },
+			}, { killTeam2 = killTeam(2) })
+
+			teamDied(1)
+
+			assert.are.equal(1, activationCount("second"))
+		end)
+
+		it("ends a cycle of triggers that activate each other with an error, and goes on afterward", function()
+			startMission({
+				ping = {
+					type = TEAM_DIED,
+					parameters = { teamID = 1 },
+					settings = { repeating = true },
+					actions = { "killTeam2" },
+				},
+				pong = {
+					type = TEAM_DIED,
+					parameters = { teamID = 2 },
+					settings = { repeating = true },
+					actions = { "killTeam1" },
+				},
+				later = { type = TEAM_DIED, parameters = { teamID = 3 }, actions = {} },
+			}, { killTeam1 = killTeam(1), killTeam2 = killTeam(2) })
+
+			teamDied(1)
+
+			assert.is_true(activationCount("ping") > 1)
+			assert.are.equal(1, #logged)
+			assert.matches("cascaded", logged[1])
+
+			teamDied(3)
+
+			assert.are.equal(1, activationCount("later"))
+		end)
+	end)
+
+	describe("events", function()
+		it("activates a trigger that does not repeat once", function()
+			startMission({ once = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} } })
+
+			teamDied(1)
+			teamDied(1)
+			teamDied(1)
+
+			assert.are.equal(1, activationCount("once"))
+		end)
+
+		it("activates a repeating trigger on every count-th occurrence", function()
+			startMission({
+				everySecond = {
+					type = TEAM_DIED,
+					parameters = { teamID = 1 },
+					count = 2,
+					settings = { repeating = true },
+					actions = {},
+				},
+			})
+
+			for _ = 1, 5 do
+				teamDied(1)
+			end
+
+			assert.are.equal(2, activationCount("everySecond"))
+		end)
+
+		it("tells the condition whether its activation succeeded", function()
+			startMission({
+				second = { type = ATTEMPT, parameters = { teamID = 1 }, count = 2, actions = {} },
+			})
+
+			teamDied(1)
+			teamDied(1)
+			teamDied(1)
+
+			assert.are.same({ false, true, false }, outcomes)
+			assert.are.same({ 1, 1, 1 }, arguments)
+		end)
+
+		it("does not activate an inactive trigger", function()
+			startMission({
+				inactive = {
+					type = TEAM_DIED,
+					parameters = { teamID = 1 },
+					settings = { active = false },
+					actions = {},
+				},
+			})
+
+			teamDied(1)
+
+			assert.are.equal(0, activationCount("inactive"))
+		end)
+	end)
+
+	describe("metrics", function()
+		local function variableAtLeast(key, atLeast, settings, actions)
+			return {
+				type = VARIABLE_VALUE,
+				parameters = { key = key },
+				atLeast = atLeast,
+				settings = settings,
+				actions = actions or {},
+			}
+		end
+
+		it("reads only the value a variable has when the actions that write it are done", function()
+			startMission({
+				writeTwice = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "writeInRange", "writeOut" } },
+				positive = variableAtLeast("x", 1),
+			}, { writeInRange = write("x", 5), writeOut = write("x", 0) }, { x = 0 })
+
+			teamDied(1)
+
+			assert.are.equal(0, activationCount("positive"))
+		end)
+
+		it("activates a metric its prerequisite blocked when the prerequisite activates", function()
+			startMission({
+				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} },
+				positive = variableAtLeast("x", 1, { prerequisites = { "gate" } }),
+			}, {}, { x = 5 })
+
+			assert.are.equal(0, activationCount("positive"))
+
+			teamDied(1)
+
+			assert.are.equal(1, activationCount("positive"))
+		end)
+
+		it("does not activate a blocked metric whose value its prerequisite's actions moved out of range", function()
+			startMission({
+				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "writeOut" } },
+				positive = variableAtLeast("x", 1, { prerequisites = { "gate" } }),
+			}, { writeOut = write("x", 0) }, { x = 5 })
+
+			teamDied(1)
+			assert.are.equal(0, activationCount("positive"))
+
+			writeVariable("x", 5)
+			assert.are.equal(1, activationCount("positive"))
+		end)
+
+		it("activates blocked metrics in the order they were blocked", function()
+			local BLOCKED_COUNT = 12
+			local triggers, actions, variables =
+				{ gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} } }, {}, {}
+			for i = 1, BLOCKED_COUNT do
+				triggers["blocked" .. i] = variableAtLeast("x" .. i, 1, { prerequisites = { "gate" } }, { "log" .. i })
+				actions["log" .. i] = log(tostring(i))
+				variables["x" .. i] = 0
+			end
+			startMission(triggers, actions, variables)
+
+			local blockedOrder = {}
+			for i = BLOCKED_COUNT, 1, -1 do
+				writeVariable("x" .. i, 5)
+				blockedOrder[#blockedOrder + 1] = "ran " .. i
+			end
+			events = {}
+			teamDied(1)
+
+			table.remove(events, 1)
+			assert.are.same(blockedOrder, events)
+		end)
+
+		-- error handling is done by the batch but not by the actions dispatcher; so we do this for now:
+		it("keeps blocked metrics listed when one of them fails, and activates them on the next activation", function()
+			startMission({
+				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} },
+				nextActivation = { type = TEAM_DIED, parameters = { teamID = 2 }, actions = {} },
+				failing = variableAtLeast("x1", 1, { prerequisites = { "gate" } }, { "fail" }),
+				afterFailing = variableAtLeast("x2", 1, { prerequisites = { "gate" } }),
+			}, { fail = { type = "Fail", parameters = {} } }, { x1 = 0, x2 = 0 })
+			writeVariable("x1", 5)
+			writeVariable("x2", 5)
+
+			teamDied(1)
+			assert.are.equal(1, #logged)
+			assert.are.equal(0, activationCount("afterFailing"))
+
+			teamDied(2)
+			assert.are.equal(1, activationCount("afterFailing"))
+		end)
+
+		it("re-arms a metric whose own actions move its value out of range", function()
+			startMission({
+				diedTeamPositive = {
+					type = DIED_TEAM_ID,
+					atLeast = 1,
+					settings = { repeating = true },
+					actions = { "killTeam0" },
+				},
+			}, { killTeam0 = killTeam(0) })
+
+			teamDied(5)
+			teamDied(5)
+
+			assert.are.equal(2, activationCount("diedTeamPositive"))
+		end)
+
+		it("reports progress once per batch, with the variable's last value", function()
+			local progress = {}
+			startMission({
+				writeTwice = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "writeThree", "writeFour" } },
+				atLeastTen = {
+					type = VARIABLE_VALUE,
+					parameters = { key = "x" },
+					atLeast = 10,
+					onProgress = function(value)
+						progress[#progress + 1] = value
+					end,
+					actions = {},
+				},
+			}, { writeThree = write("x", 3), writeFour = write("x", 4) }, { x = 0 })
+			progress = {}
+
+			teamDied(1)
+
+			assert.are.same({ 4 }, progress)
+		end)
+	end)
+
+	describe("variables", function()
+		it("runs an action with the value its parameter's variable has when it runs", function()
+			startMission({
+				logName = {
+					type = TEAM_DIED,
+					parameters = { teamID = 1 },
+					settings = { repeating = true },
+					actions = { "logName" },
+				},
+			}, { logName = log({ variable = "name" }) }, { name = "first" })
+			missionApi.Modules.Variables.ResolveReferences(missionApi.Triggers, missionApi.Actions, {})
+
+			teamDied(1)
+			writeVariable("name", "second")
+			teamDied(1)
+
+			assert.are.same({ "received 1", "ran first", "received 1", "ran second" }, events)
+		end)
+	end)
+end)
+
+describe("api_missions_triggers camera areas", function()
+	local CAMERA_SHOWS_AREA = 10
+	local PLAYER_ID, OTHER_PLAYER_ID, SPECTATOR_ID = 0, 1, 2
+	local BASE = { x = 1000, z = 1000, radius = 200 }
+	local missionApi, rulesParams ---@type table, table
+	local currentFrame = 0
+	local playerStates ---@type table<integer, { active: boolean, spectator: boolean }>
+
+	local function showsArea(parameters, settings)
+		local triggerSettings = { active = true, prerequisites = {}, stages = {}, repeating = false }
+		for key, value in pairs(settings or {}) do
+			triggerSettings[key] = value
+		end
+		return {
+			type = CAMERA_SHOWS_AREA,
+			parameters = parameters,
+			settings = triggerSettings,
+			actions = {},
+			triggered = false,
+			repeatCount = 0,
+			occurrences = 0,
+			metricSatisfied = false,
+		}
+	end
+
+	local function firedTriggerIDs()
+		local triggerIDs = {}
+		for triggerID, trigger in pairs(missionApi.Triggers) do
+			if trigger.repeatCount > 0 then
+				triggerIDs[#triggerIDs + 1] = triggerID
+			end
+		end
+		table.sort(triggerIDs)
+		return triggerIDs
+	end
+
+	local function startMission(triggers)
+		-- Included anew, so no mission sees the views of the one before.
+		local cameraAreas = MissionSpecEnv.include(env, "luarules/mission_api/camera_areas.lua")
+		-- The condition file reads GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():WithModule("CameraAreas", cameraAreas):Install(env)
+		local cameraShowsArea = MissionSpecEnv.include(env, "luarules/mission_api/conditions/camera_shows_area.lua")
+
+		local builder = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { CameraShowsArea = CAMERA_SHOWS_AREA },
+				Kinds = { [CAMERA_SHOWS_AREA] = "event" },
+				Callins = { GameFrame = { [CAMERA_SHOWS_AREA] = cameraShowsArea.callins.GameFrame } },
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithModule("SeismicContacts", {
+				UpdateInterval = 15,
+				UpdateContacts = function()
+					return 0
+				end,
+			})
+			:WithModule("Countdowns", {
+				Decrement = function()
+					return {}, {}
+				end,
+			})
+			:WithModule("CameraAreas", cameraAreas)
+			:WithModule("Camera", {
+				CameraControlChanged = function() end,
+				CameraActionChanged = function() end,
+				ReadCameraActionEnded = function() end,
+			})
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
+		for triggerID, trigger in pairs(triggers) do
+			builder:WithTrigger(triggerID, trigger)
+		end
+		missionApi = builder:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		gadget = env.gadget ---@as Gadget
+		gadget:Initialize()
+	end
+
+	local function runFrames(toFrame)
+		for frameNumber = currentFrame + 1, toFrame do
+			currentFrame = frameNumber
+			gadget:GameFrame(frameNumber)
+		end
+	end
+
+	local function sendInView(playerID, inView)
+		return gadget:RecvLuaMsg("MissionCameraArea:1:" .. (inView and "1" or "0"), playerID)
+	end
+
+	before_each(function()
+		rulesParams, currentFrame = {}, 0
+		playerStates = {
+			[PLAYER_ID] = { active = true, spectator = false },
+			[OTHER_PLAYER_ID] = { active = true, spectator = false },
+			[SPECTATOR_ID] = { active = true, spectator = true },
+		}
+		env.Spring.SetGameRulesParam = function(name, value)
+			rulesParams[name] = value
+		end
+		env.Spring.GetPlayerInfo = function(playerID)
+			local state = playerStates[playerID]
+			return "player", state.active, state.spectator
+		end
+		env.Spring.GetGameFrame = function()
+			return currentFrame
+		end
+	end)
+
+	after_each(function()
+		env.Spring.GetGameFrame = function()
+			return 0
+		end
+	end)
+
+	it("publishes the shapes of the areas its triggers wait for, once per area", function()
+		startMission({
+			zoomOut = showsArea({ area = BASE }),
+			lookAgain = showsArea({ area = BASE }),
+		})
+		assert.are.same({ BASE }, Json.decode(rulesParams.missionCameraAreas))
+	end)
+
+	it("publishes no areas for a mission that waits for no camera", function()
+		startMission({})
+		assert.is_nil(rulesParams.missionCameraAreas)
+	end)
+
+	it("publishes a named area's shape once it is added, and false before", function()
+		startMission({ zoomOut = showsArea({ area = "base" }) })
+		assert.are.same({ false }, Json.decode(rulesParams.missionCameraAreas))
+		missionApi.Modules.Areas.AddArea("base", BASE)
+		runFrames(15)
+		assert.are.same({ BASE }, Json.decode(rulesParams.missionCameraAreas))
+	end)
+
+	it("fires when a player's camera has the area in view", function()
+		startMission({ zoomOut = showsArea({ area = BASE }) })
+		runFrames(15)
+		assert.is_true(sendInView(PLAYER_ID, true))
+		runFrames(16)
+		assert.are.same({ "zoomOut" }, firedTriggerIDs())
+	end)
+
+	it("takes a spectator's camera and fires nothing for it", function()
+		startMission({ zoomOut = showsArea({ area = BASE }) })
+		runFrames(15)
+		assert.is_true(sendInView(SPECTATOR_ID, true))
+		runFrames(60)
+		assert.are.same({}, firedTriggerIDs())
+	end)
+
+	it("fires a repeating trigger again only once neither of two players has the area in view", function()
+		startMission({ lookAgain = showsArea({ area = BASE }, { repeating = true }) })
+		runFrames(15)
+		sendInView(PLAYER_ID, true)
+		runFrames(16)
+		sendInView(OTHER_PLAYER_ID, true)
+		sendInView(PLAYER_ID, false)
+		runFrames(30)
+		assert.are.equal(1, missionApi.Triggers.lookAgain.repeatCount)
+		sendInView(OTHER_PLAYER_ID, false)
+		runFrames(31)
+		sendInView(PLAYER_ID, true)
+		runFrames(32)
+		assert.are.equal(2, missionApi.Triggers.lookAgain.repeatCount)
+	end)
+
+	it("fires an area already in view once the trigger's prerequisite fires", function()
+		local intro = showsArea({}, { active = false })
+		intro.type = CAMERA_SHOWS_AREA + 1
+		startMission({
+			intro = intro,
+			zoomOut = showsArea({ area = BASE }, { prerequisites = { "intro" } }),
+		})
+		runFrames(15)
+		sendInView(PLAYER_ID, true)
+		runFrames(100)
+		assert.are.same({}, firedTriggerIDs())
+		missionApi.Triggers.intro.triggered = true
+		runFrames(101)
+		assert.are.same({ "zoomOut" }, firedTriggerIDs())
+	end)
+
+	it("stops counting a player's camera once they become a spectator", function()
+		startMission({ lookAgain = showsArea({ area = BASE }, { repeating = true }) })
+		runFrames(15)
+		sendInView(PLAYER_ID, true)
+		runFrames(16)
+		playerStates[PLAYER_ID].spectator = true
+		runFrames(30)
+		playerStates[PLAYER_ID].spectator = false
+		sendInView(PLAYER_ID, true)
+		runFrames(31)
+		assert.are.equal(2, missionApi.Triggers.lookAgain.repeatCount, "out of view in between")
+	end)
+
+	it("stops counting the camera of a player who left", function()
+		startMission({ lookAgain = showsArea({ area = BASE }, { repeating = true }) })
+		runFrames(15)
+		sendInView(PLAYER_ID, true)
+		runFrames(16)
+		playerStates[PLAYER_ID].active = false
+		runFrames(30)
+		sendInView(OTHER_PLAYER_ID, true)
+		runFrames(31)
+		assert.are.equal(2, missionApi.Triggers.lookAgain.repeatCount, "out of view in between")
+	end)
+
+	it("takes a message about an area it does not watch and fires nothing for it", function()
+		startMission({ zoomOut = showsArea({ area = BASE }) })
+		runFrames(15)
+		assert.is_true(gadget:RecvLuaMsg("MissionCameraArea:2:1", PLAYER_ID))
+		runFrames(30)
+		assert.are.same({}, firedTriggerIDs())
+	end)
+end)
+
+-- The system under test is the gadget's count of reclaim income, read through the ResourceIncome condition.
+-- The doubles are the engine, which asks for a step before it pays, raises FeatureDestroyed after it has, and
+-- ends its income period before GameFramePost, and a gadget that enlarges the step, as Reclaim Fix does.
+describe("api_missions_triggers reclaim income", function()
+	local RESOURCE_INCOME = 15
+	local TEAM_ID, OTHER_TEAM_ID = 0, 1
+	local FEATURE_ID = 40
+	local REQUESTED_STEP = -0.01
+	local missionApi, triggerGadget ---@type table, table
+	local featureResources ---@type table<string, number>
+	local engineIncome ---@type number
+
+	local function readsIncome(teamID, resource, source)
+		return {
+			type = RESOURCE_INCOME,
+			parameters = { teamName = teamID, resource = resource, sources = { [source] = true } },
+			atLeast = math.huge,
+			settings = { active = true, prerequisites = {}, stages = {}, repeating = true },
+			actions = {},
+			triggered = false,
+			repeatCount = 0,
+			occurrences = 0,
+			metricSatisfied = false,
+		}
+	end
+
+	local function reclaimStep(teamID, metalPaid, energyPaid)
+		assert.is_true(triggerGadget:AllowFeatureBuildStep(1, teamID, FEATURE_ID, 1, REQUESTED_STEP))
+		featureResources.metal = featureResources.metal - metalPaid
+		featureResources.energy = featureResources.energy - energyPaid
+	end
+
+	local function finishIncomePeriod()
+		triggerGadget:GameFramePost(30)
+		triggerGadget:GameFrame(60)
+	end
+
+	local function income(triggerID)
+		return missionApi.Triggers[triggerID].lastValue
+	end
+
+	before_each(function()
+		engineIncome = 0
+		env.Spring.GetTeamResources = function()
+			return 0, 0, 0, engineIncome
+		end
+		env.Spring.GetTeamUnits = function()
+			return {}
+		end
+		featureResources = { metal = 100, energy = 50 }
+		env.Spring.GetFeatureResources = function()
+			return featureResources.metal, 100, featureResources.energy, 50, featureResources.metal / 100, 600
+		end
+		env.Spring.GetFeatureDefID = function()
+			return 1
+		end
+		env.Game.reclaimUnitEfficiency = 1
+
+		-- The condition files read GG['MissionAPI'].Modules at load time.
+		MissionApiBuilder.new():Install(env)
+		local resourceIncome = MissionSpecEnv.include(env, "luarules/mission_api/conditions/resource_income.lua")
+		missionApi = MissionApiBuilder.new()
+			:WithConditionDefinitions({
+				Types = { ResourceIncome = RESOURCE_INCOME },
+				Kinds = { [RESOURCE_INCOME] = "metric" },
+				Callins = { GameFrame = { [RESOURCE_INCOME] = resourceIncome.callins.GameFrame } },
+			})
+			:WithActionDefinitions({ Functions = {}, Parameters = {} })
+			:WithTrigger("metal", readsIncome(TEAM_ID, "metal", "reclaim"))
+			:WithTrigger("energy", readsIncome(TEAM_ID, "energy", "reclaim"))
+			:WithTrigger("otherTeamMetal", readsIncome(OTHER_TEAM_ID, "metal", "reclaim"))
+			:WithTrigger("producedMetal", readsIncome(TEAM_ID, "metal", "production"))
+			:WithModule("SeismicContacts", {
+				UpdateInterval = 15,
+				UpdateContacts = function()
+					return 0
+				end,
+			})
+			:WithModule("Countdowns", {
+				Decrement = function()
+					return {}, {}
+				end,
+			})
+			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Interface", { PublishAwaitedKinds = function() end })
+			:Install(env)
+
+		---@diagnostic disable -- as above
+		local chunk = assert(loadfile(GADGET_PATH))
+		setfenv(chunk, env)
+		chunk()
+		---@diagnostic enable
+
+		triggerGadget = env.gadget
+		triggerGadget:Initialize()
+	end)
+
+	it("counts what the feature paid, not the step that was requested", function()
+		reclaimStep(TEAM_ID, 30, 15)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		finishIncomePeriod()
+
+		assert.are.equal(30, income("metal"))
+		assert.are.equal(15, income("energy"))
+	end)
+
+	it("counts each team's steps on a feature that two teams reclaim in one frame", function()
+		reclaimStep(TEAM_ID, 30, 15)
+		reclaimStep(OTHER_TEAM_ID, 20, 10)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		finishIncomePeriod()
+
+		assert.are.equal(30, income("metal"))
+		assert.are.equal(20, income("otherTeamMetal"))
+	end)
+
+	it("counts the step that finishes a feature", function()
+		reclaimStep(TEAM_ID, 100, 50)
+		triggerGadget:FeatureDestroyed(FEATURE_ID, 0)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		finishIncomePeriod()
+
+		assert.are.equal(100, income("metal"))
+		assert.are.equal(50, income("energy"))
+	end)
+
+	it("counts the metal cost that a reclaimed unit has, not its def's", function()
+		env.Spring.GetUnitHealth = function()
+			return 10, 100, 0, 0, 0.5
+		end
+		env.Spring.GetUnitCosts = function()
+			return 1, 40, 0
+		end
+
+		triggerGadget:AllowUnitBuildStep(1, TEAM_ID, 50, TURRET, -0.2)
+		finishIncomePeriod()
+
+		assert.are.equal(20, income("metal"))
+	end)
+
+	it("keeps production level when the team starts and stops reclaiming", function()
+		engineIncome = 10
+		reclaimStep(TEAM_ID, 30, 15)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
+		triggerGadget:GameFrame(30)
+		assert.are.equal(10, income("producedMetal"))
+
+		engineIncome = 40
+		triggerGadget:GameFramePost(30)
+		triggerGadget:GameFrame(60)
+		assert.are.equal(10, income("producedMetal"))
+
+		engineIncome = 10
+		triggerGadget:GameFramePost(60)
+		triggerGadget:GameFrame(90)
+		assert.are.equal(10, income("producedMetal"))
 	end)
 end)

@@ -37,7 +37,7 @@ local function resolveHotkeyTargetVirtualIndex(optWords)
 	if param ~= nil then
 		return param + 1
 	end
-	local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(selectedUnits[1])
+	local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(OrderMenuFirestate.firestateUnit(selectedUnits))
 	if virtualIndex == nil then
 		return nil
 	end
@@ -195,6 +195,7 @@ local commandTextCache = {}
 local cachedWaitState = nil
 local hasWaitCommand = false
 local cachedFirstUnit = nil ---@type integer? first selected unit, avoids spGetSelectedUnits() table alloc
+local cachedFirestateUnit = nil ---@type integer? the selected unit the fire state is read from
 
 -- Tooltip lines the FlowUI2 order menu shows too (their strings in commands.json): what a launch fires (its own
 -- tooltip), the self-destruct's countdown and EMP blast, what a stockpiled shot costs, cloaking's energy cost.
@@ -659,8 +660,12 @@ local function refreshCommands()
 					-- intentionally empty, no action to take
 				elseif isStateCommand[command.id] then
 					stateCommandsCount = stateCommandsCount + 1
-					if command.id == CMD.FIRE_STATE and cachedFirstUnit and Spring.ValidUnitID(cachedFirstUnit) then
-						local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(cachedFirstUnit)
+					if
+						command.id == CMD.FIRE_STATE
+						and cachedFirestateUnit
+						and Spring.ValidUnitID(cachedFirestateUnit)
+					then
+						local virtualIndex = OrderMenuFirestate.resolveVirtualIndex(cachedFirestateUnit)
 						stateCommandsTemp[stateCommandsCount] = virtualIndex
 								and OrderMenuFirestate.buildCmdDesc(command, virtualIndex)
 							or command
@@ -2100,6 +2105,7 @@ function widget:SelectionChanged(sel)
 
 	-- Cache first selected unit to avoid spGetSelectedUnits() table allocation later
 	cachedFirstUnit = sel[1] or nil
+	cachedFirestateUnit = OrderMenuFirestate.firestateUnit(sel)
 	for action in pairs(tipExtras.lines) do -- (made again for this selection)
 		tipExtras.lines[action] = nil
 	end

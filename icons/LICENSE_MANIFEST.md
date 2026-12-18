@@ -4,7 +4,7 @@
 
 This file lists the recorded license, contributor, and source PR for every art asset under `icons/` that has passed through the BAR CLA bot. Assets not yet processed through the CLA flow are not listed here — they fall under the project policy in [legal/POLICY_PROJECT_LICENSE.md](../legal/POLICY_PROJECT_LICENSE.md).
 
-Total assets recorded: **833**
+Total assets recorded: **837**
 
 | File | License | Contributor | PR | Date |
 |---|---|---|---|---|
@@ -36,6 +36,7 @@ Total assets recorded: **833**
 | `air_sea.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `air_t15_carrier.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | #6423 | 2026-08-31 |
 | `air_t15_impulse.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | #6423 | 2026-08-31 |
+| `air_t15_trans.png` | `LicenseRef-BAR-CLA-1.0` | TheChronographer | #10248 | 2026-12-09 |
 | `air_t1_hover_sea.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `air_t1_hover_sea_cannon.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `air_t1_rez.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | #3872 | 2026-08-31 |
@@ -90,6 +91,7 @@ Total assets recorded: **833**
 | `armmanni_1.55.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `armmar_t3.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `armmlv_1.0.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
+| `armmygalomorph.png` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9392 | 2026-12-16 |
 | `armpwt4.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `armrattet4.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `armraz_1.75.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
@@ -282,6 +284,7 @@ Total assets recorded: **833**
 | `inverted/air_sea.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `inverted/air_t15_carrier.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | #6423 | 2026-08-31 |
 | `inverted/air_t15_impulse.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | #6423 | 2026-08-31 |
+| `inverted/air_t15_trans.png` | `LicenseRef-BAR-CLA-1.0` | TheChronographer | #10248 | 2026-12-09 |
 | `inverted/air_t1_hover_sea.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `inverted/air_t1_hover_sea_cannon.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `inverted/air_t1_rez.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | #3872 | 2026-08-31 |
@@ -334,6 +337,7 @@ Total assets recorded: **833**
 | `inverted/armmanni_1.55.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `inverted/armmar_t3.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `inverted/armmlv_1.0.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
+| `inverted/armmygalomorph.png` | `LicenseRef-BAR-CLA-1.0` | Egzothicki | #9392 | 2026-12-16 |
 | `inverted/armpwt4.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `inverted/armrattet4.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |
 | `inverted/armraz_1.75.png` | `LicenseRef-BAR-CLA-1.0` | icexuick | manual-audit | 2026-05-27 |

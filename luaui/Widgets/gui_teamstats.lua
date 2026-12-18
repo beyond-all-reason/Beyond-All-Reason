@@ -1796,7 +1796,7 @@ function widget:DrawScreen()
 		backgroundGuishader = glCreateList(function()
 			RectRound(screenX, screenY - screenHeight, screenX + screenWidth, screenY, elementCorner, 1, 1, 1, 1)
 		end)
-		WG.guishader.InsertDlist(backgroundGuishader, "teamstats", nil, widget)
+		WG.guishader.InsertDlist(backgroundGuishader, "teamstats", nil, "TeamStats")
 	end
 	showOnceMore = false
 

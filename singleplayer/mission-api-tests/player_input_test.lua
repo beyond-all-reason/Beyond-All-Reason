@@ -27,10 +27,15 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnActorsCountdown' },
+	},
+
 	spawnActors = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnActors',
 		},
 		actions = { 'spawnActors', 'introMessage' },
 	},
@@ -103,6 +108,11 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnActorsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnActors', seconds = 1, displayed = false },
+	},
 
 	spawnActors = {
 		type = actionTypes.SpawnUnits,

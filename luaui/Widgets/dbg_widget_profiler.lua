@@ -46,11 +46,6 @@ local glGetViewSizes = gl.GetViewSizes
 local glRect = gl.Rect
 local glGetTextWidth = gl.GetTextWidth
 
--- The measurement itself, which the widget selector reads too. Wrapping every callin is
--- global and does not nest, so exactly one thing may do it; this widget draws what that
--- one thing measures.
-local profiling = require("luaui/Include/widget_profiling")
-
 local usePrefixedNames = true
 
 local minPerc = 0.005 -- above this value, we fade in how red we mark a widget
@@ -127,9 +122,9 @@ local function widgetprofilertickrateCmd(_, line)
 		token[n] = w
 	end
 	if token[1] then
-		profiling.setTick(token[1])
+		widgetHandler.profiling.setTick(token[1])
 	end
-	spEcho("Setting widget profiler to tick=", profiling.getTick())
+	spEcho("Setting widget profiler to tick=", widgetHandler.profiling.getTick())
 	return true
 end
 
@@ -146,7 +141,7 @@ function widget:Initialize()
 
 	-- Being loaded is this widget's on switch, so this is where the hooks go in. The
 	-- include counts who wants them; the widget selector may already have asked.
-	profiling.subscribe(self)
+	widgetHandler.profiling.subscribe("Widget Profiler")
 end
 
 function widget:Shutdown()
@@ -155,7 +150,7 @@ function widget:Shutdown()
 	elseif widgetHandler.actionHandler and widgetHandler.actionHandler.RemoveAction then
 		widgetHandler.actionHandler:RemoveAction(self, "widgetprofilertickrate", "t")
 	end
-	profiling.unsubscribe(self)
+	widgetHandler.profiling.unsubscribe("Widget Profiler")
 end
 
 -- Click a widget row to drill into its per-callin breakdown; click it again to close.
@@ -172,7 +167,7 @@ function widget:MousePress(mx, my, button)
 				selectedWidget = r[5]
 			end
 			-- Only one breakdown is smoothed at a time, and setting it starts a fresh window.
-			profiling.setDetail(selectedWidget)
+			widgetHandler.profiling.setDetail(selectedWidget)
 			return true
 		end
 	end
@@ -189,7 +184,7 @@ function GetRedColourStrings(v)
 	local tTime = v.tTime
 	local sLoad = v.sLoad
 	local name = v.plainname
-	local u = mathExp(-profiling.deltaTime / 5) --magic colour changing rate
+	local u = mathExp(-widgetHandler.profiling.deltaTime / 5) --magic colour changing rate
 	local oneMinusU = 1 - u
 
 	-- Clamp tTime
@@ -348,7 +343,7 @@ end
 
 -- Drill-down view: every callin of the selected widget, sorted by cpu time
 local function DrawDetailPanel(x, y, fontSize, lineSpace, panelWidth)
-	local avgs = selectedWidget and profiling.callins(selectedWidget)
+	local avgs = selectedWidget and widgetHandler.profiling.callins(selectedWidget)
 	if not avgs then
 		return
 	end
@@ -431,6 +426,7 @@ local function DrawDetailPanel(x, y, fontSize, lineSpace, panelWidth)
 end
 
 function widget:DrawScreen()
+	local profiling = widgetHandler.profiling
 	-- Whatever else is subscribed, the numbers are only recomputed on a tick; this
 	-- answers true on the frames a new set landed, which is when the list is rebuilt.
 	if profiling.sample() then

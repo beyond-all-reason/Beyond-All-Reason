@@ -47506,6 +47506,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "icons/air_t15_trans.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "TheChronographer",
+    "pr": 10248,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "icexuick",
     "date": "2026-05-27T20:11:57Z",
     "file": "icons/air_t1_hover_sea.png",
@@ -47936,6 +47943,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/armmygalomorph.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "icexuick",
@@ -49478,6 +49492,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "icons/inverted/air_t15_trans.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "TheChronographer",
+    "pr": 10248,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "icexuick",
     "date": "2026-05-27T20:11:57Z",
     "file": "icons/inverted/air_t1_hover_sea.png",
@@ -49892,6 +49913,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/inverted/armmygalomorph.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "icexuick",
@@ -61035,6 +61063,14 @@
     "status": "awaiting_license"
   },
   {
+    "file": "music/original/events/raptors/peace/West Basinger - Blight.ogg",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "westbjumpin",
+    "pr": 10330,
+    "date": "2026-12-04",
+    "submitted_by": "Damgam"
+  },
+  {
     "contributor": "West Basinger",
     "date": "2026-08-31T12:02:58Z",
     "file": "music/original/events/raptors/peace/West Basinger - Infestation.ogg",
@@ -61062,13 +61098,16 @@
     "status": "awaiting_license"
   },
   {
-    "contributor": "West Basinger",
-    "date": "2026-08-31T12:02:58Z",
+    "contributor": "westbjumpin",
+    "date": "2026-12-04",
     "file": "music/original/events/raptors/warhigh/West Basinger - Against the Tide.ogg",
-    "license": "",
-    "pr": "6540",
-    "source": "manual-audit",
-    "status": "awaiting_license"
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "pr": 10330,
+    "replaces": {
+      "contributor": "West Basinger",
+      "license": ""
+    },
+    "submitted_by": "Damgam"
   },
   {
     "contributor": "West Basinger",
@@ -61107,13 +61146,16 @@
     "status": "awaiting_license"
   },
   {
-    "contributor": "West Basinger",
-    "date": "2026-08-31T12:02:58Z",
+    "contributor": "westbjumpin",
+    "date": "2026-12-04",
     "file": "music/original/events/raptors/warhigh/West Basinger - Valor in Survival.ogg",
-    "license": "",
-    "pr": "6540",
-    "source": "manual-audit",
-    "status": "awaiting_license"
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "pr": 10330,
+    "replaces": {
+      "contributor": "West Basinger",
+      "license": ""
+    },
+    "submitted_by": "Damgam"
   },
   {
     "file": "music/original/events/raptors/warlow/West Basinger - Alien Scouts.ogg",
@@ -61168,6 +61210,14 @@
     "pr": "7989",
     "date": "2026-11-06",
     "source": "manual-audit"
+  },
+  {
+    "file": "music/original/events/raptors/warlow/West Basinger - Salvage Field.ogg",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "westbjumpin",
+    "pr": 10330,
+    "date": "2026-12-04",
+    "submitted_by": "Damgam"
   },
   {
     "contributor": "Matteo Dell'Acqua",
@@ -64184,6 +64234,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "objects3d/Units/armatlas_tractorbeam.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "PtaQ",
+    "pr": 10031,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "Cremuss",
     "date": "2026-11-07T13:11:19Z",
     "file": "objects3d/Units/armavp.s3o",
@@ -64649,6 +64706,13 @@
     "pr": "manual-audit",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "objects3d/Units/armdfly_tractorbeam.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "PtaQ",
+    "pr": 10031,
+    "date": "2026-12-09"
   },
   {
     "contributor": "Beherith",
@@ -65486,6 +65550,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "objects3d/Units/armhvytrans_tractorbeam.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "PtaQ",
+    "pr": 10031,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "FireStorm",
     "date": "2026-09-01T20:07:06Z",
     "file": "objects3d/Units/armjam.s3o",
@@ -66044,6 +66115,20 @@
     "license": "CC-BY-SA-4.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "objects3d/Units/armmygalomorph.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
+    "file": "objects3d/Units/armmygalomorph_dead.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "Beherith",
@@ -69517,6 +69602,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "objects3d/Units/corhvytrans_tractorbeam.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "PtaQ",
+    "pr": 10031,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-09-01T20:11:59Z",
     "file": "objects3d/Units/corint.s3o",
@@ -70553,6 +70645,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "objects3d/Units/corseah_tractorbeam.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "PtaQ",
+    "pr": 10031,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-06-16T17:38:38Z",
     "file": "objects3d/Units/corseal.s3o",
@@ -71320,6 +71419,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "objects3d/Units/corvalk_tractorbeam.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "PtaQ",
+    "pr": 10031,
+    "date": "2026-12-09"
   },
   {
     "contributor": "Mr Bob",
@@ -72686,6 +72792,13 @@
     "license": "CC-BY-SA-4.0",
     "pr": "3046",
     "source": "manual-audit"
+  },
+  {
+    "file": "objects3d/Units/legatrans_tractorbeam.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "PtaQ",
+    "pr": 10031,
+    "date": "2026-12-09"
   },
   {
     "contributor": "ZephyrSkies",
@@ -74063,6 +74176,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "objects3d/Units/leglts_tractorbeam.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "PtaQ",
+    "pr": 10031,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "ZephyrSkies",
     "date": "2026-11-07T13:11:18Z",
     "file": "objects3d/Units/leglupara.s3o",
@@ -75034,6 +75154,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "objects3d/Units/legstronghold_tractorbeam.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "PtaQ",
+    "pr": 10031,
+    "date": "2026-12-09"
+  },
+  {
     "contributor": "Tharsis",
     "date": "2026-09-01T20:11:59Z",
     "file": "objects3d/Units/legsy.s3o",
@@ -75068,6 +75195,20 @@
     "pr": "4393",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "objects3d/Units/legterminus.s3o",
+    "license": "CC-BY-SA-4.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
+    "file": "objects3d/Units/legterminus_dead.s3o",
+    "license": "CC-BY-SA-4.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
   },
   {
     "contributor": "Mr Bob",
@@ -85053,6 +85194,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "unitpics/armmygalomorph.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
     "contributor": "Beherith",
     "date": "2026-09-01T19:52:22Z",
     "file": "unitpics/armnanotc.dds",
@@ -89774,6 +89922,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/legterminus.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-09-01T19:51:52Z",
     "file": "unitpics/legtide.dds",
@@ -92134,6 +92289,13 @@
     "license": "CC-BY-SA-4.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "unitpics/scavengers/armmygalomorph.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "Beherith",
@@ -96548,6 +96710,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/scavengers/legterminus.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-09-01T19:51:52Z",
     "file": "unitpics/scavengers/legtide.dds",
@@ -99488,6 +99657,13 @@
     "pr": "5030",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "unittextures/decals/legterminus_13.5_12_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
   },
   {
     "file": "unittextures/decals/leguwestore_6_6_aoplane.png",

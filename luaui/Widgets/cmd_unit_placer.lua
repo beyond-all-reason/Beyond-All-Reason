@@ -515,13 +515,13 @@ local function cadenceInterval()
 	return max(0.03, 2.0 / up.cadence)
 end
 
---- A heading (0-65535) as the nearer of the four facings: 0 S, 1 E, 2 N, 3 W.
+--- A heading as the nearer of the four facings: 0 S, 1 E, 2 N, 3 W.
 local function headingToFacing(heading)
-	return floor(((heading + 8192) % 65536) / 16384) % 4
+	return BAR.Utilities.FacingToNumber(BAR.Utilities.HeadingToFacing(heading))
 end
 
 local function degreesToFacing(deg)
-	return headingToFacing(floor((deg or 0) / 360 * 65536) % 65536)
+	return headingToFacing((floor((deg or 0) / 360 * 65536) + 32768) % 65536 - 32768)
 end
 
 local function isStructure(def)
@@ -1092,9 +1092,10 @@ local function expandPlacement(result)
 	-- place (the mission editor's orders, quantity, ...). Carried through untouched; the
 	-- gadget's sink never sends it.
 	local function add(name, x, z, facing, team, extra)
-		local positions = getSymmetricPositions(x, z, facing * 90)
+		-- symmetry turns angles from +x toward +z, which are 90 minus heading degrees
+		local positions = getSymmetricPositions(x, z, 90 - facing * 90)
 		for index, p in ipairs(positions) do
-			local copyFacing = index == 1 and facing or degreesToFacing(p.rot)
+			local copyFacing = index == 1 and facing or degreesToFacing(90 - p.rot)
 			local spot = makeSpot(name, p.x, p.z, copyFacing, team)
 			if spot then
 				spot.extra = extra

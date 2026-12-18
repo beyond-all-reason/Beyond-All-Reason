@@ -1319,6 +1319,16 @@
 					}
 				}
 			},
+			"RetreatSquad": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"squadName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"RotateUnits": {
 				"name": "",
 				"description": "",
@@ -1520,6 +1530,42 @@
 						"description": ""
 					},
 					"unitName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
+			"SetSquadRegatherDelay": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"seconds": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"variance": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
+			"SetSquadGatherPoint": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"gatherRange": {
+						"name": "",
+						"description": ""
+					},
+					"position": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
 						"name": "",
 						"description": ""
 					}
@@ -1945,6 +1991,36 @@
 					}
 				}
 			},
+			"SpawnSquad": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"composition": {
+						"name": "",
+						"description": ""
+					},
+					"orientation": {
+						"name": "",
+						"description": ""
+					},
+					"position": {
+						"name": "",
+						"description": ""
+					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					},
+					"unitName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"SpawnUnits": {
 				"name": "",
 				"description": "",
@@ -2159,6 +2235,20 @@
 			}
 		},
 		"conditions": {
+			"BasePlanFinished": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"basePlanName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"ConstructionCanceled": {
 				"name": "",
 				"description": "",
@@ -2533,6 +2623,20 @@
 					}
 				}
 			},
+			"SquadRetreated": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"StockpileCount": {
 				"name": "",
 				"description": "",
@@ -2574,16 +2678,6 @@
 				"description": "",
 				"parameters": {
 					"teamName": {
-						"name": "",
-						"description": ""
-					}
-				}
-			},
-			"TimeElapsed": {
-				"name": "",
-				"description": "",
-				"parameters": {
-					"seconds": {
 						"name": "",
 						"description": ""
 					}
