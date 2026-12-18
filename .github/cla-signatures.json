@@ -1147,5 +1147,15 @@
     "signed_at": "2026-12-14T07:46:29.538Z",
     "source": "confirm-license-command",
     "remade": true
+  },
+  {
+    "file": "bitmaps/default/BARshockwave1.dds",
+    "status": "intent",
+    "pr": 10506,
+    "github_username": "efrec",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-18T05:27:40.818Z",
+    "source": "confirm-license-command",
+    "derived_from": "bitmaps/default/BARshockwave1.tga"
   }
 ]
