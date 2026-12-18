@@ -360,22 +360,20 @@ local function leaveToEngine(cmdId, options)
 	return cmdId == CMD.ATTACK and options.ctrl and not options.meta
 end
 
--- The engine only reads these, so one table per modifier set is shared by all orders.
-local OPTS_NONE = {}
-local OPTS_SHIFT = { "shift" }
-local OPTS_CTRL = { "ctrl" }
-local OPTS_CTRL_SHIFT = { "ctrl", "shift" }
-
 local function giveOrders(cmdId, selectedUnits, filteredTargets, options, maxCommands)
 	maxCommands = maxCommands or commandLimit
 	local selectedUnitsLen = #selectedUnits
 	local keepCtrl = options.ctrl and commandInheritsCtrl[cmdId]
 
-	-- Every order after the first is queued; the first one only when Shift is held.
-	local queuedOpts = keepCtrl and OPTS_CTRL_SHIFT or OPTS_SHIFT
-	local firstOpts = options.shift and queuedOpts or (keepCtrl and OPTS_CTRL or OPTS_NONE)
-	local insertFront = options.meta and not options.shift
 	local insertedOptions = keepCtrl and CMD.OPT_CTRL or 0
+	if options.internal then
+		insertedOptions = CMD.OPT_INTERNAL
+	end
+
+	-- Every order after the first is queued; the first one only when Shift is held.
+	local queuedOpts = insertedOptions + CMD.OPT_SHIFT
+	local firstOpts = options.shift and queuedOpts or insertedOptions
+	local insertFront = options.meta and not options.shift
 
 	for i, targetId in ipairs(filteredTargets) do
 		if insertFront then
@@ -666,6 +664,7 @@ function widget:CommandNotify(cmdId, params, options)
 		return false
 	end
 
+	options.internal = targetType == FEATURE and (cmdId == CMD.RECLAIM or cmdId == CMD.RESURRECT)
 	currentCommand.handle(cmdId, capableUnits, filteredTargets, options, currentCommand.splitStrategy)
 	return true
 end
