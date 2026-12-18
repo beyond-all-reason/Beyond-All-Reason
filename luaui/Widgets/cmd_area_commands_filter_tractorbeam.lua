@@ -95,10 +95,19 @@ end
 local function distributeTargetsToTransports(transports, targets, shifted)
 	local validTransports = createEmptyValidTransportsTable()
 
-	-- seats each transport already owes: a shift order goes behind its claims and queued loads, a plain one replaces them
+	-- A shift order uses the projected cargo; a plain order replaces the queue.
 	local queuedSizePerTransport = {}
 	for _, transportUnitId in ipairs(transports) do
-		queuedSizePerTransport[transportUnitId] = shifted and TransportAPI.GetPendingSeats(transportUnitId) or 0
+		if shifted then
+			local cargo, seats = TransportAPI.GetExpectedCargo(transportUnitId)
+			if not cargo or not seats then
+				return nil
+			end
+			queuedSizePerTransport[transportUnitId] = seats
+				- (spGetUnitRulesParam(transportUnitId, "transporterUsedSeats") or 0)
+		else
+			queuedSizePerTransport[transportUnitId] = 0
+		end
 	end
 
 	-- 1: exclude already full transports
@@ -253,7 +262,11 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 	for _, transportId in ipairs(transports) do
 		isSelectedTransport[transportId] = true
 		if options.shift then
-			for _, passengerId in ipairs(TransportAPI.GetExpectedCargo(transportId)) do
+			local cargo = TransportAPI.GetExpectedCargo(transportId)
+			if not cargo then
+				return false
+			end
+			for _, passengerId in ipairs(cargo) do
 				queuedLoad[passengerId] = true
 			end
 		end
@@ -269,6 +282,9 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 		end
 	end
 	local passengerAssignments = distributeTargetsToTransports(transports, freeTargets, options.shift)
+	if not passengerAssignments then
+		return false
+	end
 	-- distributeTargetsToTransports already sorted the targets so no sortTargetsByDistance call here
 	for transportId, targetIds in pairs(passengerAssignments) do
 		giveOrders(cmdId, { transportId }, targetIds, options)
@@ -490,7 +506,9 @@ function widget:CommandNotify(cmdId, params, options)
 		return false
 	end
 
-	currentCommand.handle(cmdId, selectedUnits, filteredTargets, options)
+	if currentCommand.handle(cmdId, selectedUnits, filteredTargets, options) == false then
+		return false
+	end
 	return true
 end
 

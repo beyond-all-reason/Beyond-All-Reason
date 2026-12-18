@@ -10,6 +10,7 @@ local spSetUnitPhysicalStateBit = Spring.SetUnitPhysicalStateBit
 local spGetUnitDefID = Spring.GetUnitDefID
 local spAddUnitDamage = Spring.AddUnitDamage
 local spGetUnitHealth = Spring.GetUnitHealth
+local spSetUnitBlocking = Spring.SetUnitBlocking
 
 -- CONSTANTS
 local ALLIED_READ = CargoHandler.ALLIED_READ
@@ -24,6 +25,7 @@ local moveAngles ---@type table<number, number>
 local moveSpeeds ---@type table<number, number>
 local killedTiers = {}
 local active
+local destructionHandled = false
 
 ---------------------------------------------------------------------------
 -- LOCAL HELPERS
@@ -55,11 +57,13 @@ end
 -- function GenericAnimator.Deactivate()      -- Hide thruster smoke/flame pieces and mark unit as inactive
 -- function GenericAnimator.HideThrusters()   -- Hide thruster smoke/flame pieces at startup
 -- function GenericAnimator.MoveRate(...)     -- Tilt jet nozzle pieces by angle keyed to move-rate value
--- function GenericAnimator.Killed(...)       -- Damage/release all cargo, explode pieces by severity tier, return wreck level
+-- function GenericAnimator.TransportDestroyed() -- Restore and damage cargo once, including on carrier reclaim
+-- function GenericAnimator.Killed(...)       -- Explode pieces by severity tier and return wreck level
 -- function GenericAnimator.IdleHover()       -- Continuous thread: bob the hover piece up and down for ambient animation
 
 ---@param setup table  animation config (thrusters, jets, idleHover, moveRate, killed tiers)
 function GenericAnimator.Init(setup)
+	destructionHandled = false
 	thrusterPieces = {}
 	for _, name in ipairs(setup.thrusters or {}) do
 		thrusterPieces[#thrusterPieces + 1] = piece(name)
@@ -124,37 +128,48 @@ function GenericAnimator.MoveRate(val)
 	end
 end
 
----@param severity number  damage severity value from engine
----@return number wreckLevel
-function GenericAnimator.Killed(severity)
+function GenericAnimator.TransportDestroyed()
+	if destructionHandled or not cargo then
+		return
+	end
+	destructionHandled = true
+	TransportAnimator.StopAnimations()
 	for passengerID, passengerData in pairs(cargo.passengers) do
-		spMoveCtrlDisable(passengerID) -- safe to call on attached passengers too
 		if spValidUnitID(passengerID) and not spGetUnitIsDead(passengerID) then
+			spMoveCtrlDisable(passengerID)
 			spSetUnitRulesParam(passengerID, "inLoadAnim", 0, ALLIED_READ)
 			spSetUnitRulesParam(passengerID, "inUnloadAnim", 0, ALLIED_READ)
 			TransportAPI.EnablePassenger(passengerID) -- undo DisablePassenger of a load or unload in progress
 			spSetUnitRadiusAndHeight(passengerID, passengerData.radius, passengerData.height)
+			spSetUnitBlocking(passengerID, true, nil, true, true)
 			spSetUnitPhysicalStateBit(passengerID, 128 + 512) -- PSTATE_BIT_FLYING | PSTATE_BIT_SKIDDING (matches engine ReleasePassengers releaseHeld path)
-		end
+			TransportAPI.ReleaseUnloadFootprint(passengerID)
 
-		local passengerDefID = spGetUnitDefID(passengerID)
-		local isParatrooper = passengerDefID
-			and UnitDefs[passengerDefID]
-			and UnitDefs[passengerDefID].customParams.paratrooper
-		-- paratroopers survive intact; all other units take damage proportional to how far into the
-		-- load/unload animation they were when the transporter died (animProgress == 1 means fully loaded)
-		if not isParatrooper and passengerData.animProgress and passengerData.animProgress > 0 then
-			local health = spGetUnitHealth(passengerID)
-			---@cast health -?
-			spAddUnitDamage(
-				passengerID,
-				health * passengerData.animProgress * CARGO_KILL_DAMAGE_RATIO,
-				0,
-				-1,
-				CARGO_KILL_WEAPON_ID
-			)
+			local passengerDefID = spGetUnitDefID(passengerID)
+			local isParatrooper = passengerDefID
+				and UnitDefs[passengerDefID]
+				and UnitDefs[passengerDefID].customParams.paratrooper
+			if not isParatrooper and passengerData.animProgress and passengerData.animProgress > 0 then
+				local health = spGetUnitHealth(passengerID)
+				---@cast health -?
+				spAddUnitDamage(
+					passengerID,
+					health * passengerData.animProgress * CARGO_KILL_DAMAGE_RATIO,
+					0,
+					-1,
+					CARGO_KILL_WEAPON_ID
+				)
+			end
+		else
+			TransportAPI.ReleaseUnloadFootprint(passengerID)
 		end
 	end
+	CargoHandler.ClearCargoBroadcast(cargo)
+end
+
+---@param severity number  damage severity value from engine
+---@return number wreckLevel
+function GenericAnimator.Killed(severity)
 	-- walk severity tiers from least to most severe; use the first tier whose maxSeverity covers this death
 	for _, tier in ipairs(killedTiers) do
 		if severity <= tier.maxSeverity then
