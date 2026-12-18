@@ -174,6 +174,16 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
+	local function setSquadRoute(squadID, flatPositions, teamID)
+		local message = newMessage():cmdValue(topics.SQUAD_ID, squadID):cmdArray(topics.SQUAD_ROUTE, flatPositions)
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
+	local function setSquadPatrol(squadID, flatPositions, teamID)
+		local message = newMessage():cmdValue(topics.SQUAD_ID, squadID):cmdArray(topics.SQUAD_PATROL, flatPositions)
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
 	local function setSquadGroupRange(squadID, range, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_ID, squadID)
@@ -261,6 +271,8 @@ if gadgetHandler:IsSyncedCode() then
 		SetSquadGatherPoint = setSquadGatherPoint,
 		SetSquadTarget = setSquadTarget,
 		SetSquadEscort = setSquadEscort,
+		SetSquadRoute = setSquadRoute,
+		SetSquadPatrol = setSquadPatrol,
 		SetSquadGroupRange = setSquadGroupRange,
 		SetSquadSameSpeed = setSquadSameSpeed,
 		DefineAiRegion = defineAiRegion,
