@@ -11,7 +11,9 @@ local setSquadRetreatThreshold = actions[1]
 local setSquadGatherPoint = actions[2]
 local setSquadTarget = actions[3]
 local setSquadEscort = actions[4]
-local setSquadRegatherDelay = actions[5]
+local setSquadRoute = actions[5]
+local setSquadPatrol = actions[6]
+local setSquadRegatherDelay = actions[7]
 
 local summarizeSchema = require("mission_api.schema_spec_helper")
 

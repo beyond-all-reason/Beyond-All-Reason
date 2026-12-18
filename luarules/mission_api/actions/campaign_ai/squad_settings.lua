@@ -54,6 +54,38 @@ local function setSquadEscort(squadName, unitName)
 	GG["CampaignAI"].SetSquadEscort(squadID, unitID, teamID)
 end
 
+local function setSquadRoute(squadName, positions)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
+	if not squadID then
+		return
+	end
+
+	local flatPositions = {}
+	for i = 1, #positions do
+		local pos = positions[i]
+		table.insert(flatPositions, pos.x)
+		table.insert(flatPositions, pos.z)
+	end
+
+	GG["CampaignAI"].SetSquadRoute(squadID, flatPositions, teamID)
+end
+
+local function setSquadPatrol(squadName, positions)
+	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
+	if not squadID then
+		return
+	end
+
+	local flatPositions = {}
+	for i = 1, #positions do
+		local pos = positions[i]
+		table.insert(flatPositions, pos.x)
+		table.insert(flatPositions, pos.z)
+	end
+
+	GG["CampaignAI"].SetSquadPatrol(squadID, flatPositions, teamID)
+end
+
 local function setSquadRegatherDelay(squadName, seconds, variance)
 	local squadID, teamID = GG["MissionAPI"].Modules.Squads.Get(squadName)
 	if squadID then
@@ -116,6 +148,22 @@ return {
 			{ name = "unitName", required = true, type = ParameterTypes.UnitName },
 		},
 		actionFunction = setSquadEscort,
+	},
+	{
+		type = "SetSquadRoute",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "positions", required = true, type = ParameterTypes.Positions },
+		},
+		actionFunction = setSquadRoute,
+	},
+	{
+		type = "SetSquadPatrol",
+		parameters = {
+			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
+			{ name = "positions", required = true, type = ParameterTypes.Positions },
+		},
+		actionFunction = setSquadPatrol,
 	},
 	{
 		type = "SetSquadRegatherDelay",
