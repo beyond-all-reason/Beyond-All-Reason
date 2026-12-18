@@ -258,6 +258,11 @@ describe("api_campaign_ai", function()
 			assert.same({ { teamID = TEAM_ID, message = "1|211:5|213:4|214:1=4300,1600" } }, world.sent)
 		end)
 
+		it("finishes a squad's gathering", function()
+			campaignAI.FinishSquad(5, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|206:5" } }, world.sent)
+		end)
+
 		it("cancels a squad", function()
 			campaignAI.CancelSquad(5, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|203:5" } }, world.sent)
