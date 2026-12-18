@@ -18,6 +18,8 @@ end
 --     0    respawn instantly
 --     > 0  custom respawn delay in seconds
 --     this replaces the power-based delay. A heap waits twice this delay.
+--   zombie_spawn_count_multiplier (default 0.25 for mobile builders, 1 for every other unit)
+--     multiplies the rolled pack size, rounded up. A value of 0 or less is ignored.
 --   zombie_wraith_respawn_pool (any value)
 --     adds the unit to the substitute pool. When the pool has any units, revived corpses, wraith
 --     respawns, and units captured by zombies rise as pool units instead of the original unit. Pool units
@@ -147,6 +149,7 @@ local zombieModeSettings = {
 ---@field multipleSpawns boolean?
 
 ---@class ZombieBuilderUnitDef
+---@field isBuilder boolean
 ---@field isFactory boolean
 ---@field canReclaim boolean
 ---@field canResurrect boolean
@@ -238,6 +241,7 @@ local PICK = {
 	HIGHEST = false,
 }
 local COMMANDER_SUBSTITUTION_POWER_MULTIPLIER = 0.5 -- to prevent T3 from being substituted in for commanders that die super early in the game.
+local BUILDER_SPAWN_COUNT_MULTIPLIER = 0.25
 
 local excessPower = 0
 
@@ -541,6 +545,7 @@ do
 			size = unitDef.xsize,
 			isMobile = unitDef.speed > 0,
 			isCommander = customParams.iscommander and true or false,
+			spawnCountMultiplier = builderUnitDef.isBuilder and BUILDER_SPAWN_COUNT_MULTIPLIER or 1,
 			isPoolMember = isPoolMember,
 			forceRespawn = isPoolMember,
 			expiryLifetimeFrames = getExpiryLifetimeFrames(unitDef, rezPower),
@@ -561,6 +566,11 @@ do
 			else
 				unitDefData.customRespawnTime = customRespawnTime
 			end
+		end
+
+		local customSpawnCountMultiplier = tonumber(customParams.zombie_spawn_count_multiplier)
+		if customSpawnCountMultiplier and customSpawnCountMultiplier > 0 then
+			unitDefData.spawnCountMultiplier = customSpawnCountMultiplier
 		end
 
 		local captureOverride = customParams.scav_swap_override_captured
@@ -1133,6 +1143,7 @@ local function spawnZombies(unitDefID, spawnX, spawnY, spawnZ, facing, wasZombie
 	local spawnCount, experience = 1, math.max(inherited, experienceAtThisMinute())
 	if not wasZombie and unitDefData.isMobile then
 		spawnCount, experience = calculateSpawnCount(unitDefID, inherited)
+		spawnCount = math.ceil(spawnCount * unitDefData.spawnCountMultiplier)
 	end
 
 	local spawnUnitDefID, plannedCount, isSubstitute =
