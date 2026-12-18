@@ -55,6 +55,9 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGetTeamResources = Spring.GetTeamResources
 local spGetUnitWeaponTestRange = Spring.GetUnitWeaponTestRange
 local spGetUnitStockpile = Spring.GetUnitStockpile
+local spGetUnitCommandCount = Spring.GetUnitCommandCount
+local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+local spIsGUIHidden = Spring.IsGUIHidden
 local spGetViewGeometry = Spring.GetViewGeometry
 local spIsAboveMiniMap = Spring.IsAboveMiniMap
 local spTraceRayGroundBetweenPositions = Spring.TraceRayGroundBetweenPositions
@@ -140,6 +143,21 @@ local Config = {
 		waveDuration = 0.35,
 		fadeDuration = 0,
 	},
+	-- Persistent rings at the ground positions of queued attack orders and
+	-- user-set ground targets of selected units.
+	Order = {
+		enabled = true,
+		refreshInterval = 0.15, -- seconds between command queue scans
+		readsPerRefresh = 256, -- queue entries read per scan; larger selections take several scans
+		queueDepth = 12, -- commands inspected per unit
+		maxIndicators = 64, -- unique target positions drawn at once
+		maxDetailedIndicators = 6, -- above this count, show the outer footprint of each order
+		minAoe = 8, -- weapons with a smaller AoE get the marker instead of rings
+		markerRadius = 20,
+		markerQueuedAlpha = 0.5,
+		listBuildsPerFrame = 1, -- targets that may sample the terrain for their circles in one frame
+		listRebuildInterval = 0.5, -- seconds between rebuilds of a target on changing terrain
+	},
 }
 
 -- Derived Constants
@@ -184,6 +202,9 @@ local shaderSourceCache = {
 local Cache = {
 	weaponInfos = {}, ---@type table<number, WeaponInfos>
 	manualWeaponInfos = {}, ---@type table<number, WeaponInfos>
+	-- Units that can attack the ground with weapons too precise for a cursor preview
+	markerUnitDefs = {}, ---@type table<number, boolean>
+	markerWeaponInfos = { primary = {} }, ---@type WeaponInfos
 
 	UnitProperties = {
 		cost = {},
@@ -227,6 +248,7 @@ local State = {
 	manualFireUnitID = nil,
 	attackAimUnits = {},
 	manualAimUnits = {},
+	markerAimUnits = {},
 
 	pulsePhase = 0,
 	circleList = 0,
@@ -243,6 +265,20 @@ local State = {
 	aoeTerrainCircleDivs = 48,
 	aoeTerrainIntersectionSteps = 4,
 	aoeTerrainQualityID = 1,
+
+	orderTargets = {}, ---@type OrderTarget[]
+	orderTargetsByClass = {}, ---@type table<integer, table<number, OrderTarget>>
+	orderClasses = {}, ---@type table<string, integer>
+	orderClassCount = 0,
+	orderUnits = {}, ---@type OrderUnit[]
+	orderScanIndex = 1,
+	orderScanCycle = 1,
+	orderCatchUp = false, -- scan every frame until the changed selection had one complete pass
+	orderRefreshSec = 0, ---@type number
+	orderPulsePhase = 0, ---@type number
+	setTargetActiveIndices = {}, ---@type table<integer, integer>
+	-- User-set ground targets per unit, pushed by the set target gadget
+	setTargetPositions = {}, ---@type table<integer, number[][]>
 }
 
 for udid, ud in pairs(UnitDefs) do
@@ -892,13 +928,33 @@ local function CreateAoeTerrainCircleList(x, y, z, radius)
 	end)
 end
 
-local function DrawCircle(x, y, z, radius)
+local function DrawFlatCircle(x, y, z, radius)
+	glPushMatrix()
+	glTranslate(x, y + Config.Render.aoeTerrainOffset, z)
+	glScale(radius, radius, radius)
+	glCallList(State.circleList)
+	glPopMatrix()
+end
+
+---@param owner OrderTarget? keeps the terrain circle in its own lists instead of the shared cache
+local function DrawCircle(x, y, z, radius, owner)
 	if not State.useTerrainAoeFootprint then
-		glPushMatrix()
-		glTranslate(x, y + Config.Render.aoeTerrainOffset, z)
-		glScale(radius, radius, radius)
-		glCallList(State.circleList)
-		glPopMatrix()
+		DrawFlatCircle(x, y, z, radius)
+		return
+	end
+
+	if owner then
+		local list = owner.circleLists[radius]
+		if not list then
+			if not owner.canBuildLists then
+				owner.listsMissing = true
+				DrawFlatCircle(x, y, z, radius)
+				return
+			end
+			list = CreateAoeTerrainCircleList(x, y, z, radius)
+			owner.circleLists[radius] = list
+		end
+		glCallList(list)
 		return
 	end
 
@@ -981,6 +1037,7 @@ local function FindBestWeapon(unitDef)
 	local best = { maxSpread = maxSpread }
 	local bestRange = { range = 0 }
 	local validSecondaryWeapons = {}
+	local canAttackGround = false
 
 	for weaponNum, weapon in ipairs(unitDef.weapons) do
 		if weapon.weaponDef then
@@ -1004,6 +1061,7 @@ local function FindBestWeapon(unitDef)
 						end
 					else
 						-- Primary (highest spread)
+						canAttackGround = true
 						validSecondaryWeapons[weaponNum] = weaponDef
 						local currentSpread = max(
 							weaponDef.damageAreaOfEffect,
@@ -1034,7 +1092,7 @@ local function FindBestWeapon(unitDef)
 		end
 	end
 
-	return best, bestManual, bestRange
+	return best, bestManual, bestRange, canAttackGround
 end
 
 ---@return WeaponInfo
@@ -1159,7 +1217,8 @@ local function SetupUnitDef(unitDefID, unitDef)
 		return
 	end
 
-	local best, bestManual, longestRange = FindBestWeapon(unitDef)
+	local best, bestManual, longestRange, canAttackGround = FindBestWeapon(unitDef)
+	Cache.markerUnitDefs[unitDefID] = canAttackGround and not best.weaponDef or nil
 	if best.weaponDef then
 		local infoPrimary = BuildWeaponInfo(unitDef, best.weaponDef, best.weaponNum)
 		local infoSecondary
@@ -1297,6 +1356,7 @@ local function UpdateSelection()
 	State.unitsToMonitorStockpile = {}
 	State.attackAimUnits = {}
 	State.manualAimUnits = {}
+	State.markerAimUnits = {}
 	ClearStarburstPredictions()
 
 	local sel = spGetSelectedUnitsSorted()
@@ -1313,6 +1373,12 @@ local function UpdateSelection()
 			for i = 1, #unitIDs do
 				State.manualAimUnits[#State.manualAimUnits + 1] =
 					{ unitID = unitIDs[i], weaponInfos = manualWeaponInfos }
+			end
+		end
+		if Cache.markerUnitDefs[unitDefID] then
+			for i = 1, #unitIDs do
+				State.markerAimUnits[#State.markerAimUnits + 1] =
+					{ unitID = unitIDs[i], weaponInfos = Cache.markerWeaponInfos }
 			end
 		end
 		local attackWeaponInfos = Cache.weaponInfos[unitDefID]
@@ -1472,7 +1538,7 @@ local function DrawFilledAoeCircle(tx, ty, tz, aoe, alphaMult, phase, color, sha
 	end
 end
 
-local function DrawAoeDamageRings(tx, ty, tz, aoe, edgeEffectiveness, alphaMult, phase, color)
+local function DrawAoeDamageRings(tx, ty, tz, aoe, edgeEffectiveness, alphaMult, phase, color, circleOwner)
 	local damageLevels = Config.Render.ringDamageLevels
 	local triggerTimes = Cache.Calculated.ringWaveTriggerTimes
 	local minRingRadius = Config.General.minRingRadius
@@ -1485,7 +1551,7 @@ local function DrawAoeDamageRings(tx, ty, tz, aoe, edgeEffectiveness, alphaMult,
 		local alphaFactor =
 			GetAlphaFactorForRing(damageLevel, damageLevel + 0.4, ringIndex, phase, alphaMult, triggerTimes)
 		SetGlColor(alphaFactor, color)
-		DrawCircle(tx, ty, tz, ringRadius)
+		DrawCircle(tx, ty, tz, ringRadius, circleOwner)
 	end
 end
 
@@ -2296,6 +2362,368 @@ local WeaponTypeHandlers = {
 }
 
 --------------------------------------------------------------------------------
+-- ORDER INDICATORS
+--------------------------------------------------------------------------------
+-- The engine draws a ground attack exactly like a unit attack: a line ending in
+-- an icon. These indicators mark the ground position of an attack order with
+-- the footprint of the weapon, so the player can tell a ground attack from a
+-- unit attack and see where the shot will do damage.
+
+---@class OrderTarget
+---@field x number
+---@field y number
+---@field z number
+---@field weaponInfo WeaponInfo
+---@field unitID integer a unit holding the order, the one executing it while active
+---@field active boolean
+---@field seenCycle integer scan cycle that last found an order at this position
+---@field activeCycle integer? scan cycle that last found it as the order being executed
+---@field byPosition table<number, OrderTarget> lookup table this entry is stored in
+---@field positionKey number
+---@field circleLists table<number, integer> terrain circle display lists by radius
+---@field listQualityID integer? terrain quality the circle lists were built with
+---@field listsBuiltTime number
+---@field listsMissing boolean? a circle was drawn flat because its list is not built yet
+---@field canBuildLists boolean? holds the list build slot of the current frame
+---@field terrainChanged boolean?
+
+---@class OrderUnit
+---@field unitID integer
+---@field weaponInfos WeaponInfos
+---@field cmdID integer
+
+local function FreeOrderCircleLists(entry)
+	local circleLists = entry.circleLists
+	for radius, list in pairs(circleLists) do
+		glDeleteList(list)
+		circleLists[radius] = nil
+	end
+end
+
+local function GetOrderTargetHeight(weaponInfo, tx, tz)
+	local ty = spGetGroundHeight(tx, tz)
+	if not weaponInfo.waterWeapon and ty < 0 then
+		return 0
+	end
+	return ty
+end
+
+-- Ground footprint of an order by weapon type, keyed like WeaponTypeHandlers. Other
+-- types show their area of effect; weapons without one always get the marker.
+local OrderFootprints = {
+	sector = "sector",
+	dgun = "marker",
+	noexplode = "marker",
+	juno = "marker",
+}
+
+---Weapons of one class draw identical indicators and share one per position.
+---@return integer class
+local function GetOrderClass(weaponInfo)
+	local class = weaponInfo.orderClass
+	if not class then
+		local footprint = OrderFootprints[weaponInfo.type] or "aoe"
+		local key = "marker"
+		if not weaponInfo.aoe or weaponInfo.aoe < Config.Order.minAoe then
+			footprint = "marker"
+		end
+		if footprint ~= "marker" then
+			local color = weaponInfo.color or Config.Colors.aoe
+			key = footprint
+				.. ":"
+				.. weaponInfo.aoe
+				.. ":"
+				.. weaponInfo.ee
+				.. ":"
+				.. color[1]
+				.. ":"
+				.. color[2]
+				.. ":"
+				.. color[3]
+		end
+		local classes = State.orderClasses
+		class = classes[key]
+		if not class then
+			class = State.orderClassCount + 1
+			State.orderClassCount = class
+			classes[key] = class
+		end
+		weaponInfo.orderFootprint = footprint
+		weaponInfo.orderClass = class
+	end
+	return class
+end
+
+local function GetOrderWeaponInfo(weaponInfos, unitID, tx, tz)
+	local weaponInfo = weaponInfos.primary
+	if weaponInfos.secondary and weaponInfo.range then
+		local ux, uy, uz = spGetUnitPosition(unitID)
+		if ux and distance3d(ux, uy, uz, tx, spGetGroundHeight(tx, tz), tz) > weaponInfo.range then
+			weaponInfo = weaponInfos.secondary
+		end
+	end
+	return weaponInfo
+end
+
+local function AddOrderTarget(weaponInfos, unitID, tx, tz, active)
+	local weaponInfo = GetOrderWeaponInfo(weaponInfos, unitID, tx, tz)
+	local class = GetOrderClass(weaponInfo)
+	local byPosition = State.orderTargetsByClass[class]
+	if not byPosition then
+		byPosition = {}
+		State.orderTargetsByClass[class] = byPosition
+	end
+	local cycle = State.orderScanCycle
+	local positionKey = floor(tx) * 65536 + floor(tz)
+	local entry = byPosition[positionKey]
+	if not entry then
+		local targets = State.orderTargets
+		if #targets >= Config.Order.maxIndicators then
+			return
+		end
+		entry = {
+			x = tx,
+			y = GetOrderTargetHeight(weaponInfo, tx, tz),
+			z = tz,
+			weaponInfo = weaponInfo,
+			unitID = unitID,
+			active = false,
+			seenCycle = cycle,
+			byPosition = byPosition,
+			positionKey = positionKey,
+			circleLists = {},
+			listsBuiltTime = 0,
+		}
+		byPosition[positionKey] = entry
+		targets[#targets + 1] = entry
+	end
+	entry.seenCycle = cycle
+	if active then
+		entry.active = true
+		entry.activeCycle = cycle
+		entry.unitID = unitID
+	end
+end
+
+---@param orderUnit OrderUnit
+---@return integer reads engine and list reads spent on the unit
+local function ScanOrderUnit(orderUnit)
+	local unitID = orderUnit.unitID
+	local weaponInfos = orderUnit.weaponInfos
+	local cmdID = orderUnit.cmdID
+	local queueDepth = Config.Order.queueDepth
+
+	local reads = min(spGetUnitCommandCount(unitID) or 0, queueDepth)
+	for c = 1, reads do
+		local id, _, _, px, _, pz, radius = spGetUnitCurrentCommand(unitID, c)
+		-- Ground clicks may include a fourth parameter with zero radius.
+		if id == cmdID and pz and (not radius or radius == 0) then
+			AddOrderTarget(weaponInfos, unitID, px, pz, c == 1)
+		end
+	end
+
+	-- Set Target on ground is not in the command queue and never uses the manual fire weapon.
+	local setTargets = cmdID == CMD_ATTACK and State.setTargetPositions[unitID]
+	if setTargets then
+		local activeIndex = State.setTargetActiveIndices[unitID]
+		local position = activeIndex and setTargets[activeIndex]
+		if position then
+			-- The active target takes its slot before the indicator limit can exclude it.
+			AddOrderTarget(weaponInfos, unitID, position[1], position[3], true)
+		end
+		local setTargetCount = min(#setTargets, queueDepth)
+		for t = 1, setTargetCount do
+			position = setTargets[t]
+			AddOrderTarget(weaponInfos, unitID, position[1], position[3], t == activeIndex)
+		end
+		reads = reads + setTargetCount
+	end
+	return reads + 1
+end
+
+local function FinishOrderScanCycle()
+	local cycle = State.orderScanCycle
+	local targets = State.orderTargets
+	local kept = 0
+	for i = 1, #targets do
+		local entry = targets[i]
+		targets[i] = nil
+		if entry.seenCycle == cycle then
+			entry.active = entry.activeCycle == cycle
+			kept = kept + 1
+			targets[kept] = entry
+		else
+			entry.byPosition[entry.positionKey] = nil
+			FreeOrderCircleLists(entry)
+		end
+	end
+	State.orderScanCycle = cycle + 1
+	State.orderScanIndex = 1
+	State.orderCatchUp = false
+end
+
+---Scans the orders of as many selected units as the read budget allows and
+---continues with the next unit on the following call. Targets that a complete
+---pass over the selection did not find again are dropped at its end.
+local function ScanOrderTargets()
+	local orderUnits = State.orderUnits
+	local unitCount = #orderUnits
+	local index = State.orderScanIndex
+	local budget = Config.Order.readsPerRefresh
+	while index <= unitCount and budget > 0 do
+		budget = budget - ScanOrderUnit(orderUnits[index])
+		index = index + 1
+	end
+	if index > unitCount then
+		FinishOrderScanCycle()
+	else
+		State.orderScanIndex = index
+	end
+end
+
+local function AppendOrderUnits(orderUnits, aimUnits, cmdID)
+	for i = 1, #aimUnits do
+		local aimUnit = aimUnits[i]
+		orderUnits[#orderUnits + 1] = { unitID = aimUnit.unitID, weaponInfos = aimUnit.weaponInfos, cmdID = cmdID }
+	end
+end
+
+---Restarts the scan for a changed selection. Targets stay until the first
+---complete pass, so orders shared with the previous selection keep their lists.
+local function UpdateOrderUnits()
+	local orderUnits = {}
+	if Config.Order.enabled then
+		AppendOrderUnits(orderUnits, State.attackAimUnits, CMD_ATTACK)
+		AppendOrderUnits(orderUnits, State.manualAimUnits, CMD_MANUALFIRE)
+		AppendOrderUnits(orderUnits, State.markerAimUnits, CMD_ATTACK)
+	end
+	State.orderUnits = orderUnits
+	State.orderScanIndex = 1
+	State.orderScanCycle = State.orderScanCycle + 1
+	State.orderCatchUp = true
+end
+
+---Called by the set target gadget (unit_target_on_the_move) whenever the
+---user-set targets of a unit change; the gadget also clears the entry when
+---the unit is removed.
+---@param unitID integer
+---@param positions number[][]? ground positions as {x, y, z}, nil when there are none
+---@param activeIndex integer? index of the active ground target within positions
+local function UnitSetTargetListChanged(unitID, positions, activeIndex)
+	State.setTargetPositions[unitID] = positions
+	State.setTargetActiveIndices[unitID] = activeIndex
+end
+
+---@param entry OrderTarget
+local function DrawOrderOutline(entry)
+	SetGlColor(Config.Render.outerRingAlpha, entry.weaponInfo.color or Config.Colors.aoe)
+	glLineWidth(screenLineWidthScale)
+	DrawCircle(entry.x, entry.y, entry.z, entry.weaponInfo.aoe, entry)
+end
+
+---@param entry OrderTarget
+local function DrawOrderAoe(entry, distanceFromCamera, showDetails)
+	local weaponInfo = entry.weaponInfo
+	local tx, ty, tz = entry.x, entry.y, entry.z
+	local aoe, edgeEffectiveness = weaponInfo.aoe, weaponInfo.ee
+	local color = weaponInfo.color or Config.Colors.aoe
+	glLineWidth(max(Config.Render.aoeLineWidthMult * aoe / distanceFromCamera, 0.5))
+
+	-- Active targets share the cursor animation; queued targets keep static damage rings.
+	if showDetails and entry.active then
+		if edgeEffectiveness == 1 or weaponInfo.shader then
+			DrawFilledAoeCircle(tx, ty, tz, aoe, 1, State.orderPulsePhase, color, weaponInfo.shader)
+		else
+			DrawAoeDamageRings(tx, ty, tz, aoe, edgeEffectiveness, 1, State.orderPulsePhase, color, entry)
+		end
+	elseif showDetails and edgeEffectiveness < 1 then
+		local minRingRadius = Config.General.minRingRadius
+		for _, damageLevel in ipairs(Config.Render.ringDamageLevels) do
+			local ringRadius = GetRadiusForDamageLevel(aoe, damageLevel, edgeEffectiveness)
+			if ringRadius < minRingRadius then
+				break
+			end
+			SetGlColor(damageLevel, color)
+			DrawCircle(tx, ty, tz, ringRadius, entry)
+		end
+	end
+
+	DrawOrderOutline(entry)
+end
+
+---The sector depends on where the unit fires from, so only the order being
+---executed shows it; queued orders show the area of a single impact.
+---@param entry OrderTarget
+local function DrawOrderSector(entry, distanceFromCamera, showDetails)
+	local ux, uy, uz
+	if showDetails and entry.active then
+		ux, uy, uz = spGetUnitPosition(entry.unitID)
+	end
+	if not ux then
+		DrawOrderOutline(entry)
+		return
+	end
+	local weaponInfo = entry.weaponInfo
+	local aimData = State.aimData
+	aimData.weaponInfo = weaponInfo
+	aimData.unitID = entry.unitID
+	aimData.distanceFromCamera = distanceFromCamera
+	aimData.source.x, aimData.source.y, aimData.source.z = ux, uy, uz
+	aimData.target.x, aimData.target.y, aimData.target.z = entry.x, entry.y, entry.z
+	CopyColor(weaponInfo.color or Config.Colors.aoe, aimData.colors.base)
+	CopyColor(weaponInfo.color or Config.Colors.none, aimData.colors.fill)
+	CopyColor(Config.Colors.scatter, aimData.colors.scatter)
+	DrawSectorScatter(aimData)
+end
+
+---@param entry OrderTarget
+local function DrawOrderMarker(entry)
+	SetGlColor(entry.active and 1 or Config.Order.markerQueuedAlpha, Config.Colors.aoe)
+	glLineWidth(screenLineWidthScale)
+	DrawCircle(entry.x, entry.y, entry.z, Config.Order.markerRadius, entry)
+end
+
+local OrderFootprintHandlers = {
+	aoe = DrawOrderAoe,
+	sector = DrawOrderSector,
+	marker = DrawOrderMarker,
+}
+
+local function DrawOrderTargets()
+	local targets = State.orderTargets
+	local cx, cy, cz = spGetCameraPosition()
+	local showDetails = #targets <= Config.Order.maxDetailedIndicators
+	local useLists = State.useTerrainAoeFootprint
+	local qualityID = State.aoeTerrainQualityID
+	local buildsLeft = Config.Order.listBuildsPerFrame
+	local currentTime = osClock()
+	for i = 1, #targets do
+		local entry = targets[i]
+		-- Terrain sampling is spread over frames: one target per frame builds its lists.
+		entry.canBuildLists = false
+		if useLists and buildsLeft > 0 then
+			local stale = entry.listQualityID ~= qualityID
+				or (entry.terrainChanged and currentTime - entry.listsBuiltTime >= Config.Order.listRebuildInterval)
+			if stale or entry.listsMissing then
+				buildsLeft = buildsLeft - 1
+				if stale then
+					FreeOrderCircleLists(entry)
+					entry.listQualityID = qualityID
+					entry.listsBuiltTime = currentTime
+					entry.terrainChanged = false
+				end
+				entry.listsMissing = false
+				entry.canBuildLists = true
+			end
+		end
+		local distanceFromCamera = max(distance3d(cx, cy, cz, entry.x, entry.y, entry.z), 1)
+		OrderFootprintHandlers[entry.weaponInfo.orderFootprint](entry, distanceFromCamera, showDetails)
+	end
+	glColor(1, 1, 1, 1)
+	glLineWidth(1)
+end
+
+--------------------------------------------------------------------------------
 -- CALLINS
 --------------------------------------------------------------------------------
 function widget:Initialize()
@@ -2307,6 +2735,7 @@ function widget:Initialize()
 	SetupDisplayLists()
 	UpdateScreenScale()
 	UpdateSelection()
+	widgetHandler:RegisterGlobal("UnitSetTargetListChanged", UnitSetTargetListChanged)
 end
 
 function widget:ViewResize()
@@ -2314,6 +2743,10 @@ function widget:ViewResize()
 end
 
 function widget:Shutdown()
+	widgetHandler:DeregisterGlobal("UnitSetTargetListChanged")
+	for _, entry in ipairs(State.orderTargets) do
+		FreeOrderCircleLists(entry)
+	end
 	DeleteDisplayLists()
 	if type(napalmShader) == "table" then
 		napalmShader:Finalize()
@@ -2411,7 +2844,7 @@ local function DrawUnitAoe(
 	end
 end
 
-function widget:DrawWorldPreUnit()
+local function DrawCursorPreview()
 	State.isOverMinimap = false
 	local weaponInfos, aimingUnitID, aimUnits, activeCommand = GetActiveUnitInfo()
 	if not weaponInfos then
@@ -2507,11 +2940,40 @@ function widget:DrawWorldPreUnit()
 	end
 end
 
+function widget:DrawWorldPreUnit()
+	DrawCursorPreview()
+
+	local orderCount = #State.orderTargets
+	if orderCount > 0 and not spIsGUIHidden() then
+		-- Terrain circle lists are cached per quality level, so the order pass
+		-- can pick its own quality without disturbing the cursor preview.
+		SetAoeTerrainQuality(orderCount)
+		DrawOrderTargets()
+	end
+end
+
+function widget:UnsyncedHeightMapUpdate(x1, z1, x2, z2)
+	local targets = State.orderTargets
+	-- heightmap squares to elmos, one square wider for the interpolated ground height
+	x1, z1, x2, z2 = x1 * 8 - 8, z1 * 8 - 8, x2 * 8 + 8, z2 * 8 + 8
+	for i = 1, #targets do
+		local entry = targets[i]
+		local x, z = entry.x, entry.z
+		local aoe = max(entry.weaponInfo.aoe or 0, Config.Order.markerRadius)
+		if x + aoe >= x1 and x - aoe <= x2 and z + aoe >= z1 and z - aoe <= z2 then
+			entry.y = GetOrderTargetHeight(entry.weaponInfo, x, z)
+			entry.terrainChanged = true
+		end
+	end
+end
+
 function widget:SelectionChanged(sel)
 	State.selectionChanged = true
 end
 
 function widget:Update(dt)
+	local orderPhase = State.orderPulsePhase + dt
+	State.orderPulsePhase = orderPhase - floor(orderPhase)
 	local pulsePhase = State.pulsePhase + dt
 	State.pulsePhase = pulsePhase - floor(pulsePhase)
 
@@ -2528,6 +2990,13 @@ function widget:Update(dt)
 		State.selChangedSec = 0
 		State.selectionChanged = nil
 		UpdateSelection()
+		UpdateOrderUnits()
+	end
+
+	State.orderRefreshSec = State.orderRefreshSec + dt
+	if State.orderCatchUp or State.orderRefreshSec >= Config.Order.refreshInterval then
+		State.orderRefreshSec = 0
+		ScanOrderTargets()
 	end
 
 	local weaponInfos, aimingUnitID = GetActiveUnitInfo()
