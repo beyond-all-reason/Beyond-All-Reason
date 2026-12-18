@@ -12,6 +12,7 @@ end
 
 local SYNC_ACTION = "CampaignAI"
 local SYNC_ACTION_SIGNAL = SYNC_ACTION .. "Signal"
+local SYNC_ACTION_BROADCAST = SYNC_ACTION .. "Broadcast"
 local MESSAGE_SIGNAL = SYNC_ACTION_SIGNAL .. ":"
 
 if gadgetHandler:IsSyncedCode() then
@@ -39,6 +40,10 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function setAiState(state, teamID)
 		SendToUnsynced(SYNC_ACTION, teamID, newMessage():cmdValue(topics.SET_AI_STATE, state):toString())
+	end
+
+	local function updateCeasefires()
+		SendToUnsynced(SYNC_ACTION_BROADCAST, newMessage():cmdArray(topics.UPDATE_CEASEFIRES, {}):toString())
 	end
 
 	local function setProductionEnabled(unitIDs, isEnabled, teamID)
@@ -79,6 +84,12 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
+	local function assembleSquad(squadID, unitIDs, teamID)
+		local message =
+			newMessage():cmdValue(topics.SQUAD_REQUEST_ID, squadID):cmdArray(topics.SQUAD_REQUEST_ASSEMBLE, unitIDs)
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
 	local function setSquadTask(squadID, task, x, z, attackRange, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_ID, squadID)
@@ -101,10 +112,21 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, newMessage():cmdValue(topics.SQUAD_DISBAND, squadID):toString())
 	end
 
+	local function retreatSquad(squadID, teamID)
+		SendToUnsynced(SYNC_ACTION, teamID, newMessage():cmdValue(topics.SQUAD_RETREAT, squadID):toString())
+	end
+
 	local function setSquadRegather(squadID, regathers, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_REQUEST_ID, squadID)
 			:cmdDictArray(topics.SQUAD_REQUEST_PARAMS, squadParams.REBUILD, { regathers and 1 or 0 })
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
+	local function setSquadRegatherDelay(squadID, seconds, variance, teamID)
+		local message = newMessage()
+			:cmdValue(topics.SQUAD_REQUEST_ID, squadID)
+			:cmdDictArray(topics.SQUAD_REQUEST_PARAMS, squadParams.REPEAT_DELAY, { seconds, variance })
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
@@ -122,6 +144,24 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
+	local function setSquadGatherPoint(squadID, x, z, gatherRange, isAssembled, teamID)
+		local message = newMessage():cmdValue(topics.SQUAD_REQUEST_ID, squadID)
+
+		if x and z then
+			message:cmdDictArray(topics.SQUAD_REQUEST_PARAMS, squadParams.POSITION, { x, z })
+		end
+
+		if gatherRange then
+			message:cmdDictArray(topics.SQUAD_REQUEST_PARAMS, squadParams.GATHER_RANGE, { gatherRange })
+		end
+
+		if x and z and not isAssembled then
+			message:cmdValue(topics.SQUAD_ID, squadID):cmdDictArray(topics.SQUAD_PARAMS, squadParams.POSITION, { x, z })
+		end
+
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
 	local function setSquadTarget(squadID, unitID, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_ID, squadID)
@@ -131,6 +171,20 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function setSquadEscort(squadID, unitID, teamID)
 		local message = newMessage():cmdValue(topics.SQUAD_ID, squadID):cmdValue(topics.SQUAD_ESCORT, unitID)
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
+	local function setSquadGroupRange(squadID, range, teamID)
+		local message = newMessage()
+			:cmdValue(topics.SQUAD_ID, squadID)
+			:cmdDictArray(topics.SQUAD_PARAMS, squadParams.GROUP_RANGE, { range })
+		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
+	end
+
+	local function setSquadSameSpeed(squadID, isSameSpeed, teamID)
+		local message = newMessage()
+			:cmdValue(topics.SQUAD_ID, squadID)
+			:cmdDictArray(topics.SQUAD_PARAMS, squadParams.SAME_SPEED, { isSameSpeed and 1 or 0 })
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
@@ -190,18 +244,25 @@ if gadgetHandler:IsSyncedCode() then
 		SetUnitsCtrlEnabled = setUnitsCtrlEnabled,
 		SetAiActive = setAiActive,
 		SetAiState = setAiState,
+		UpdateCeasefires = updateCeasefires,
 		SetProductionEnabled = setProductionEnabled,
 		SetMexCap = setMexCap,
 		SetMilitaryQuota = setMilitaryQuota,
 		SetUnitDefRetreat = setUnitDefRetreat,
 		DefineSquad = defineSquad,
+		AssembleSquad = assembleSquad,
 		SetSquadTask = setSquadTask,
 		CancelSquad = cancelSquad,
 		DisbandSquad = disbandSquad,
+		RetreatSquad = retreatSquad,
 		SetSquadRegather = setSquadRegather,
+		SetSquadRegatherDelay = setSquadRegatherDelay,
 		SetSquadRetreat = setSquadRetreat,
+		SetSquadGatherPoint = setSquadGatherPoint,
 		SetSquadTarget = setSquadTarget,
 		SetSquadEscort = setSquadEscort,
+		SetSquadGroupRange = setSquadGroupRange,
+		SetSquadSameSpeed = setSquadSameSpeed,
 		DefineAiRegion = defineAiRegion,
 		ClearAiRegion = clearAiRegion,
 		DefineBuildArea = defineBuildArea,
@@ -257,6 +318,15 @@ else
 		end
 	end
 
+	local function broadcastToAIs(_, message)
+		for _, teamID in ipairs(Spring.GetTeamList()) do
+			local _, _, _, shortName = Spring.GetAIInfo(teamID)
+			if shortName == AI_SHORT_NAME then
+				sendToAI(nil, teamID, message)
+			end
+		end
+	end
+
 	function gadget:GameStart()
 		aisExist = true
 
@@ -279,10 +349,12 @@ else
 		aisExist = Spring.GetGameFrame() > 0
 		gadgetHandler:AddSyncAction(SYNC_ACTION, sendToAI)
 		gadgetHandler:AddSyncAction(SYNC_ACTION_SIGNAL, relaySignal)
+		gadgetHandler:AddSyncAction(SYNC_ACTION_BROADCAST, broadcastToAIs)
 	end
 
 	function gadget:Shutdown()
 		gadgetHandler:RemoveSyncAction(SYNC_ACTION)
 		gadgetHandler:RemoveSyncAction(SYNC_ACTION_SIGNAL)
+		gadgetHandler:RemoveSyncAction(SYNC_ACTION_BROADCAST)
 	end
 end

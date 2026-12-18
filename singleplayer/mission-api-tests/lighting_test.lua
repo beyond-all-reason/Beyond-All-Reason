@@ -11,13 +11,24 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local SKYBOX = 'singleplayer/mission-api-tests/lighting_test_skybox.dds'
 
-local function at(seconds, actions)
+local function at(countdownID, actions)
 	return {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = seconds,
+			countdownID = countdownID,
 		},
 		actions = actions,
+	}
+end
+
+local function countdown(countdownID, seconds)
+	return {
+		type = actionTypes.AddCountdown,
+		parameters = {
+			countdownID = countdownID,
+			seconds = seconds,
+			displayed = false,
+		},
 	}
 end
 
@@ -31,21 +42,42 @@ local function message(text)
 end
 
 local triggers = {
-	spawn = at(1, { 'spawnUnits', 'messageIntro' }),
-	dim = at(3, { 'dimWarm', 'messageDim' }),
-	sun = at(8, { 'lowSunEast', 'messageSun' }),
-	absolute = at(12, { 'blueLight', 'messageAbsolute' }),
-	reset = at(16, { 'resetQuick', 'messageReset' }),
-	evening = at(20, { 'evening', 'messageEvening' }),
-	midnight = at(27, { 'midnight', 'messageMidnight' }),
-	cycle = at(34, { 'dayCycle', 'messageCycle' }),
-	skybox = at(84, { 'skybox', 'messageSkybox' }),
-	skyboxTurned = at(90, { 'skyboxTurned', 'messageSkyboxTurned' }),
-	resetAll = at(95, { 'resetSlow', 'messageResetAll' }),
-	done = at(100, { 'messageDone' }),
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = {
+			'spawnCountdown', 'dimCountdown', 'sunCountdown', 'absoluteCountdown', 'resetCountdown',
+			'eveningCountdown', 'midnightCountdown', 'cycleCountdown', 'skyboxCountdown', 'skyboxTurnedCountdown',
+			'resetAllCountdown', 'doneCountdown',
+		},
+	},
+	spawn = at('spawn', { 'spawnUnits', 'messageIntro' }),
+	dim = at('dim', { 'dimWarm', 'messageDim' }),
+	sun = at('sun', { 'lowSunEast', 'messageSun' }),
+	absolute = at('absolute', { 'blueLight', 'messageAbsolute' }),
+	reset = at('reset', { 'resetQuick', 'messageReset' }),
+	evening = at('evening', { 'evening', 'messageEvening' }),
+	midnight = at('midnight', { 'midnight', 'messageMidnight' }),
+	cycle = at('cycle', { 'dayCycle', 'messageCycle' }),
+	skybox = at('skybox', { 'skybox', 'messageSkybox' }),
+	skyboxTurned = at('skyboxTurned', { 'skyboxTurned', 'messageSkyboxTurned' }),
+	resetAll = at('resetAll', { 'resetSlow', 'messageResetAll' }),
+	done = at('done', { 'messageDone' }),
 }
 
 local actions = {
+	spawnCountdown = countdown('spawn', 1),
+	dimCountdown = countdown('dim', 3),
+	sunCountdown = countdown('sun', 8),
+	absoluteCountdown = countdown('absolute', 12),
+	resetCountdown = countdown('reset', 16),
+	eveningCountdown = countdown('evening', 20),
+	midnightCountdown = countdown('midnight', 27),
+	cycleCountdown = countdown('cycle', 34),
+	skyboxCountdown = countdown('skybox', 84),
+	skyboxTurnedCountdown = countdown('skyboxTurned', 90),
+	resetAllCountdown = countdown('resetAll', 95),
+	doneCountdown = countdown('done', 100),
+
 	spawnUnits = {
 		type = actionTypes.SpawnUnits,
 		parameters = {

@@ -8,13 +8,30 @@ describe("luaui.Widgets.api_player_input_lock", function()
 	local handlerCalls ---@type table<integer, any[]>
 	local activeCommandSets ---@type integer[]
 	local rulesParams ---@type table<string, number>
+	local stored ---@type table<string, string> the config as text, as GetConfigString reads it
+	local commands ---@type string[]
 	local windowOpen = false
 	local gameOver = false
+	local ICON_FADE_COMMAND_KEYS = { iconfadestart = "UnitIconFadeStart", iconfadevanish = "UnitIconFadeVanish" }
 
 	local function loadWidget()
 		local loaded = SpringUnsyncedBuilder.new()
 			:WithSpringFn("GetConfigInt", function(key, default)
 				return config[key] or default
+			end)
+			:WithSpringFn("GetConfigString", function(key, default)
+				return stored[key] or default
+			end)
+			:WithSpringFn("SetConfigString", function(key, value)
+				stored[key] = value
+			end)
+			-- as in the engine, the icon fade commands also write the config
+			:WithSpringFn("SendCommands", function(command)
+				commands[#commands + 1] = command
+				local name, value = command:match("^(%S+) (%S+)$")
+				if ICON_FADE_COMMAND_KEYS[name] then
+					stored[ICON_FADE_COMMAND_KEYS[name]] = value
+				end
 			end)
 			:WithSpringFn("SetConfigInt", function(key, value, overlay)
 				config[key] = value
@@ -54,6 +71,8 @@ describe("luaui.Widgets.api_player_input_lock", function()
 		handlerCalls = {}
 		activeCommandSets = {}
 		rulesParams = {}
+		stored = { UnitIconFadeStart = "3300", UnitIconFadeVanish = "2700" }
+		commands = {}
 		windowOpen = false
 		gameOver = false
 	end)
@@ -163,6 +182,50 @@ describe("luaui.Widgets.api_player_input_lock", function()
 		assert.are.equal(1, config.WindowedEdgeMove)
 		assert.are.same({ "ShowInterface", "playerInputLock" }, handlerCalls[3])
 		assert.are.same({ "UnlockKeyboard", "playerInputLock" }, handlerCalls[4])
+	end)
+
+	it("keeps units as models while locked: far icon fade distances, the stored settings unchanged", function()
+		local loaded = loadWidget()
+
+		setParam(loaded, 1)
+
+		assert.are.same({ "iconfadestart 1000000", "iconfadevanish 1000000" }, commands)
+		assert.are.same({ UnitIconFadeStart = "3300", UnitIconFadeVanish = "2700" }, stored)
+	end)
+
+	it("puts the stored icon fade distances back on unlock, including one changed during the lock", function()
+		local loaded = loadWidget()
+		setParam(loaded, 1)
+		stored.UnitIconFadeStart = "5000" -- the player moved the slider meanwhile
+		commands = {}
+
+		setParam(loaded, 0)
+
+		assert.are.same({ "iconfadestart 5000", "iconfadevanish 2700" }, commands)
+		assert.are.same({ UnitIconFadeStart = "5000", UnitIconFadeVanish = "2700" }, stored)
+	end)
+
+	it("sends no icon commands unless locked, and puts the distances back on shutdown", function()
+		local loaded = loadWidget()
+		loaded.env.widget:Update()
+		loaded.env.widget:Shutdown()
+		assert.are.same({}, commands)
+
+		setParam(loaded, 1)
+		commands = {}
+		loaded.env.widget:Shutdown()
+
+		assert.are.same({ "iconfadestart 3300", "iconfadevanish 2700" }, commands)
+	end)
+
+	it("leaves an icon setting the config does not have alone", function()
+		stored = { UnitIconFadeStart = "3300" }
+		local loaded = loadWidget()
+
+		setParam(loaded, 1)
+
+		assert.are.same({ "iconfadestart 1000000" }, commands)
+		assert.is_nil(stored.UnitIconFadeVanish)
 	end)
 
 	it("saves the settings afresh when locked again after an unlock", function()

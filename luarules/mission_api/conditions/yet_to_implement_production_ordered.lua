@@ -1,8 +1,6 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
-local CMD_INSERT = CMD.INSERT
-
 -- ! Has no engine event. Cannot be determined reliably through lua code. Needs resolving.
 
 -- Production orders are received by a factory and become build orders in a factory queue.
@@ -20,20 +18,14 @@ return {
 		{ name = 'ignoreMissionActions', required = false, type = ParameterTypes.Boolean },
 	},
 	callins = {
-		UnitCommand = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, cmdID, cmdParams)
+		UnitCommand = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, cmdID)
 			if not UnitDefs[unitDefID].isFactory then
 				return
 			end
-			local orderedCommandID
-			if cmdID == CMD_INSERT and cmdParams then
-				orderedCommandID = cmdParams[2]
-			else
-				orderedCommandID = cmdID
-			end
-			if not orderedCommandID or orderedCommandID >= 0 then
+			if cmdID >= 0 then
 				return
 			end
-			local buildDef = UnitDefs[-orderedCommandID]
+			local buildDef = UnitDefs[-cmdID]
 			if not buildDef then
 				return
 			end

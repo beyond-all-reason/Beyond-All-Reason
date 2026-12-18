@@ -759,7 +759,7 @@ end
 
 local function clearGeothermalGrass()
 	if WG.resource_spot_finder then
-		local spots = WG.resource_spot_finder.geoSpotsList
+		local spots = WG.resource_spot_finder.allGeoSpots
 		if spots then
 			for i = 1, #spots do
 				local spot = spots[i]
@@ -777,7 +777,7 @@ end
 -- because not all maps have done this for us
 local function clearMetalspotGrass()
 	if WG.resource_spot_finder then
-		local spots = WG.resource_spot_finder.metalSpotsList
+		local spots = WG.resource_spot_finder.allMetalSpots
 		if spots then
 			local maxValue = 15
 			for i = 1, #spots do

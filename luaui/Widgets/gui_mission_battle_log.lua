@@ -57,7 +57,8 @@ function widget:DrawScreen()
 	for i = first, #battleLog do
 		local message = battleLog[i]
 		local y = textY - (i - first) * fontSize * LINE_HEIGHT
-		font:Print((messageColors[message.messageType] or defaultColor) .. message.message, textX, y, fontSize, "o")
+		local text = message.speaker and (message.speaker .. ": " .. message.message) or message.message
+		font:Print((messageColors[message.messageType] or defaultColor) .. text, textX, y, fontSize, "o")
 	end
 	font:End()
 end

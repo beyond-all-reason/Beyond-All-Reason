@@ -133,6 +133,7 @@ describe("mission_api mission files", function()
 		-- and Gaia's team after them.
 		V.missionAPI().Teams = { player = 0, enemy = 1, gaia = 4, [0] = "player", [1] = "enemy", [4] = "gaia" }
 		V.missionAPI().Alliances = { players = 0, enemies = 1, [0] = "players", [1] = "enemies" }
+		V.missionAPI().DummyTeams = { [0] = 2, [1] = 3 }
 		V.env.Spring.GetTeamInfo = function(teamID)
 			return teamID, 0, false, false
 		end

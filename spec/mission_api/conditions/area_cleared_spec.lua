@@ -27,7 +27,7 @@ local env = MissionSpecEnv.new({
 MissionApiBuilder.new():Install(env)
 
 local areaCleared = MissionSpecEnv.include(env, "luarules/mission_api/conditions/area_cleared.lua")
-local callins = areaCleared.callins
+local callins = ConditionContextBuilder.DispatchedCallins(areaCleared.callins)
 
 describe("mission_api.triggers.area_cleared", function()
 	local area = { x = 0, z = 0, radius = 100 }
@@ -52,19 +52,15 @@ describe("mission_api.triggers.area_cleared", function()
 
 	-- Refuses a trigger that fired and does not repeat, as the gadget's ActivateTrigger does.
 	local function gatedContext()
-		local context = newContext()
-		local fires = 0
-		context.ActivateTrigger = function(t, onTryActivate, triggerID, argument)
-			local activated = not (t.triggered and not t.settings.repeating)
-			if activated then
-				t.triggered = true
-				fires = fires + 1
-			end
-			onTryActivate(t, triggerID, context, argument, activated)
-		end
-		return context, function()
-			return fires
-		end
+		local context = ConditionContextBuilder.new()
+			:WithEnv(env)
+			:WithActivationResult(function(t)
+				local activated = not (t.triggered and not t.settings.repeating)
+				t.triggered = t.triggered or activated
+				return activated
+			end)
+			:Build()
+		return context, context.timesFired
 	end
 
 	local function frame(t, context)
@@ -127,12 +123,14 @@ describe("mission_api.triggers.area_cleared", function()
 
 	it("asks a refused trigger again half a second later", function()
 		local t = teamTrigger()
-		local context = newContext()
 		local asked, accept = 0, false
-		context.ActivateTrigger = function(trigger, onTryActivate, triggerID, argument)
-			asked = asked + 1
-			onTryActivate(trigger, triggerID, context, argument, accept)
-		end
+		local context = ConditionContextBuilder.new()
+			:WithEnv(env)
+			:WithActivationResult(function()
+				asked = asked + 1
+				return accept
+			end)
+			:Build()
 		clearOnce(t, context, 100)
 		frame(t, context)
 		assert.are.equal(1, asked)

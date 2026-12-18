@@ -73,6 +73,9 @@ Much of the advice below is from prior code review and may save you significant 
 - Code that runs every frame or on every callin looks up tables built at load instead of searching
   lists, does table lookups before engine calls, and batches engine calls.
 - A gadget that only missions use removes itself outside a mission.
+- `GG.Sight` (`luarules/gadgets/api_sight.lua`) gives `RevealLocation` its sight as a hidden unit
+  on the alliance's dummy team. `UnitQuery` and `AreaTracking` leave these units out, so code takes
+  its units from them, and passes a callin's `unitDefID` to `IsUnitIncluded`.
 
 ## Synced and unsynced code
 
@@ -83,6 +86,10 @@ Much of the advice below is from prior code review and may save you significant 
   message to the module that it addresses.
 - Interface timers measure real time in seconds, never game frames, because a player reads at the
   same speed at every game speed.
+- The camera is unsynced too. `camera_areas.lua` publishes the shapes of the areas
+  `CameraShowsArea` waits for in the `missionCameraAreas` game rules param; the unsynced
+  `api_mission_camera_areas.lua` sends a Lua rules message when one comes into or goes out of the
+  player's view, and `camera_areas.lua` keeps who has each area in view. Spectators never count.
 
 ## Adding a condition type
 
@@ -146,6 +153,8 @@ return {
 - `objectives_loader` converts each objective's condition into a condition record, so a new
   condition type works in objectives without more code. These records use trigger IDs that start
   with `__`, so a mission's trigger IDs never start with `__`.
+- A condition whose subject can already hold when its trigger opens, as `CameraShowsArea`'s area can
+  be in view, asks `context.IsTriggerValid(trigger)` before it fires.
 
 ## Adding an event
 

@@ -2995,16 +2995,16 @@ return function(model)
 		{
 			id = "label_ui_developer",
 			group = "ui",
-			available = not model.devMode,
+			available = not (model.devMode or model.devUI),
 			name = BAR.I18N("ui.settings.option.label_developer"),
 			category = types.advanced,
 		},
 
 		{
-			id = "devmode",
-			group = "ui",
-			category = types.advanced,
-			available = not model.devMode,
+			-- here for a player to turn it on; with the dev tab shown, at its top (before dev.lua's dev mode)
+			id = "devui",
+			group = (model.devMode or model.devUI) and "dev" or "ui",
+			category = (model.devMode or model.devUI) and types.dev or types.advanced,
 			name = BAR.I18N("ui.settings.option.devmode"),
 			type = "bool",
 			value = model.devUI,

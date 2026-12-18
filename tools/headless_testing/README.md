@@ -48,3 +48,6 @@ Some tests exist in
 Note: these tests are run as part of GitHub Actions on every PR.
 
 Every night at 02:00 UTC they also run once for each holiday event, on a date in `test_integration_holidays.yml`.
+
+Every night at 03:00 UTC, `test_missions_nightly.yml` smoke-tests each mission in `singleplayer/mission-api-tests`.
+It builds the campaign AI itself, and pins and caches the image, and logs against the error baseline on master.

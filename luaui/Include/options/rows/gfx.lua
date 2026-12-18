@@ -374,7 +374,8 @@ return function(model)
 			options = { BAR.I18N("ui.settings.option.select_off"), "x2", "x4", "x8" },
 			restart = true,
 			value = tonumber(Spring.GetConfigInt("MSAALevel", 0) or 0),
-			description = BAR.I18N("ui.settings.option.msaa_descr"),
+			description = BAR.I18N("ui.settings.option.msaa_descr")
+				.. (hardware.gpu.isAMD and ("\n" .. BAR.I18N("ui.settings.option.msaa_amd_warning")) or ""),
 			onload = function(option)
 				local msaa = tonumber(Spring.GetConfigInt("MSAALevel", 0) or 0)
 				if msaa <= 0 then

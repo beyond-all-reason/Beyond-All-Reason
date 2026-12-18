@@ -194,7 +194,9 @@ end
 local isHeadless = (Platform and Platform.isHeadless) or false
 
 if IsSyncedCode() then
-	local devModeEnabled = string.find(string.upper(Game.gameVersion), "$VERSION", 1, true)
+	-- (Dev Mode Toggle's switch, devModeToggle, outlasts a LuaRules reload)
+	local devModeEnabled = Spring.GetGameRulesParam("devModeToggle")
+		or string.find(string.upper(Game.gameVersion), "$VERSION", 1, true)
 	Spring.SetGameRulesParam("isDevMode", devModeEnabled)
 end
 
@@ -2396,10 +2398,27 @@ function gadgetHandler:UnitCommand(
 	fromLua
 )
 	tracyZoneBeginN("G:UnitCommand")
+	local fromInsert
+	if cmdId == CMD_INSERT then
+		fromInsert = cmdOpts
+		cmdTag, cmdId, cmdOpts = unpackInsertParams(cmdParams)
+	end
 	local list = unitCommandLists[cmdId] or unitCommandLists[cmdId < 0 and CMD_BUILD or CMD_ANY]
 	for i = 1, #list do
 		local g = list[i]
-		g:UnitCommand(unitID, unitDefID, unitTeam, cmdId, cmdParams, cmdOpts, cmdTag, playerID, fromSynced, fromLua)
+		g:UnitCommand(
+			unitID,
+			unitDefID,
+			unitTeam,
+			cmdId,
+			cmdParams,
+			cmdOpts,
+			cmdTag,
+			playerID,
+			fromSynced,
+			fromLua,
+			fromInsert
+		)
 	end
 	markIdle(unitID)
 	tracyZoneEnd()

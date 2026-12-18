@@ -560,7 +560,7 @@ local function StartVote(name) -- when called without params its just to refresh
 				RectRound(w[1], w[2], w[3], w[4], elementCorner)
 			end)
 		end
-		WG.guishader.InsertDlist(dlistGuishader, "voteinterface", nil, widget)
+		WG.guishader.InsertDlist(dlistGuishader, "voteinterface", nil, "Vote interface")
 	end
 end
 

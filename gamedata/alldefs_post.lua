@@ -66,6 +66,20 @@ local empReworkUnitTweaks = empRework.UnitTweaks
 local empReworkWeaponTweaks = empRework.WeaponTweaks
 
 local scavWeaponDefPost = require("gamedata/scavengers/weapondef_post").scavWeaponDefPost
+local tractorBeamEnabled = modOptions.beta_tractorbeam == true
+local _tractorbeamDefs = tractorBeamEnabled and VFS.Include("unitbasedefs/tractor_beam_defs.lua") or {}
+local transporterDefs = _tractorbeamDefs.transporters
+local transporterDefaults = _tractorbeamDefs.transporterDefaults
+local labBuildoptions = _tractorbeamDefs.labBuildoptions
+local transporterUnloadSpeed = _tractorbeamDefs.UNLOAD_SPEED or -1
+local knownTransporters = {}
+
+if transporterDefs then
+	-- Set of all transport names managed by transporter_defs (used to scrub factory buildoptions).
+	for k in pairs(transporterDefs) do
+		knownTransporters[k] = true
+	end
+end
 
 --[[ Sanitize to whole frames (plus leeways because float arithmetic is bonkers).
      The engine uses full frames for actual reload times, but forwards the raw
@@ -251,6 +265,51 @@ local function unitDef_Post(name, uDef)
 	end
 
 	----------------------------------------------------------------------------------------------------------
+
+	--- beta tractorbeam mod option
+	if tractorBeamEnabled then
+		-- apply transporter overrides
+		local tentry = transporterDefs[name]
+		if tentry then
+			-- apply shared defaults
+			for k, v in pairs(transporterDefaults) do
+				uDef[k] = v
+			end
+			uDef.objectname = "units/" .. name .. "_tractorbeam.s3o"
+			-- apply per-unit top-level overrides (e.g. script for weaponized transports)
+			for k, v in pairs(tentry) do
+				if k ~= "customparams" then
+					uDef[k] = v
+				end
+			end
+			-- per-unit customparams: a tag the unit already has stays, so tweakunits and tweakdefs win
+			if not uDef.customparams then
+				uDef.customparams = {}
+			end
+			for k, v in pairs(tentry.customparams or {}) do
+				if uDef.customparams[k] == nil then
+					uDef.customparams[k] = v
+				end
+			end
+			if transporterUnloadSpeed >= 0 and uDef.customparams.unloadspeed == nil then
+				uDef.customparams.unloadspeed = transporterUnloadSpeed
+			end
+		end
+		-- apply lab buildoptions: strip known transporters then re-add only the listed ones
+		local labOpts = labBuildoptions[name]
+		if labOpts ~= nil then
+			local filtered = {}
+			for _, unitName in pairs(buildoptions) do
+				if not knownTransporters[unitName] then
+					filtered[#filtered + 1] = unitName
+				end
+			end
+			for _, transportName in ipairs(labOpts) do
+				filtered[#filtered + 1] = transportName
+			end
+			uDef.buildoptions = filtered
+		end
+	end
 
 	if uDef.sounds then
 		if uDef.sounds.ok then
@@ -624,6 +683,12 @@ local function unitDef_Post(name, uDef)
 	end
 	if uDef.idletime == nil then
 		uDef.idletime = 1800
+	end
+
+	-- myGravity for air units is a multiplier of the map/global gravity.
+	-- Base gravity is set in modrules, system.forcedMapGravityStrength = 130
+	if uDef.canfly == true and uDef.mygravity == nil then
+		uDef.mygravity = 0.3
 	end
 
 	--Juno Rework
@@ -1037,26 +1102,6 @@ local function weaponDef_Post(name, wDef)
 
 	if not SaveDefsToCustomParams then
 		-------------- EXPERIMENTAL MODOPTIONS
-
-		-- Standard Gravity
-		local gravityOverwriteExemptions =
-			{ --add the name of the weapons (or just the name of the unit followed by _ ) to this table to exempt from gravity standardization.
-				"cormship_",
-				"armmship_",
-			}
-		if wDef.gravityaffected == "true" and wDef.mygravity == nil then
-			local isExempt = false
-
-			for _, exemption in ipairs(gravityOverwriteExemptions) do
-				if string.find(name, exemption) then
-					isExempt = true
-					break
-				end
-			end
-			if not isExempt then
-				wDef.mygravity = 0.1445
-			end
-		end
 
 		if wDef.weapontype == "BeamLaser" and wDef.impactonly == 1 then
 			wDef.impactonly = nil

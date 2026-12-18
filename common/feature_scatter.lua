@@ -482,7 +482,7 @@ local function generateLocal(params, seed)
 	-- def and heading. Headings are rolled here, not at resolve time, so a
 	-- feature keeps its orientation while the cursor moves.
 	local angleDeg = params.rotation or 0
-	local baseHeading = floor((angleDeg / 360) * 65536) % 65536
+	local baseHeading = floor((angleDeg / 360) * 65536)
 	local spread = floor((params.rotRandom or 100) / 100 * 32768)
 	local tiltMax = params.tiltRandom or 0
 	local numDefs = #defNames
@@ -500,7 +500,7 @@ local function generateLocal(params, seed)
 			dx = wx,
 			dz = wz,
 			defName = defNames[rng:int(1, numDefs)],
-			heading = (baseHeading + rng:int(-spread, spread)) % 65536,
+			heading = (baseHeading + rng:int(-spread, spread) + 32768) % 65536 - 32768,
 			scale = s,
 		}
 		entry.pitch, entry.roll = rollTilt(rng, tiltMax)
@@ -556,7 +556,7 @@ local function resolve(layout, centerX, centerZ, params, extraRotDeg)
 				x = x,
 				y = y,
 				z = z,
-				heading = (entry.heading + headingOffset) % 65536,
+				heading = (entry.heading + headingOffset + 32768) % 65536 - 32768,
 				pitch = entry.pitch or 0,
 				roll = entry.roll or 0,
 				scale = entry.scale,

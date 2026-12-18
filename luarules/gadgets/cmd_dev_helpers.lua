@@ -959,7 +959,7 @@ if gadgetHandler:IsSyncedCode() then
 						local fDefID = FeatureDefNames[UnitDefs[unitDefID].corpse].id
 						local fID = Spring.CreateFeature(fDefID, x, y, z, heading, unitTeam)
 						if fID then
-							Spring.SetFeatureResurrect(fID, unitDefID, heading)
+							Spring.SetFeatureResurrect(fID, unitDefID, BAR.Utilities.HeadingToFacing(heading))
 						end
 					end
 				end

@@ -16,6 +16,8 @@ end
 -- A replaced video still calls onVideoFinished, so count the videos and unpause after the last one ends.
 local playingVideoCount = 0
 local skippablePlayback = false
+local playingCutsceneIDs = {} ---@type string[] oldest first
+local onCutsceneChanged ---@type fun(cutsceneID: string, started: boolean)?
 
 local function setCanSkip(skippable)
 	skippablePlayback = skippable
@@ -23,10 +25,14 @@ local function setCanSkip(skippable)
 end
 
 local function onVideoFinished()
+	local cutsceneID = table.remove(playingCutsceneIDs, 1)
 	playingVideoCount = playingVideoCount - 1
 	if playingVideoCount == 0 then
 		setCanSkip(false)
 		GG.GamePause.Unpause("cutscene")
+	end
+	if onCutsceneChanged then
+		onCutsceneChanged(cutsceneID, false)
 	end
 end
 
@@ -41,9 +47,13 @@ local function startCutscene(cutsceneID, skippable)
 		end
 
 		playingVideoCount = playingVideoCount + 1
+		playingCutsceneIDs[#playingCutsceneIDs + 1] = cutsceneID
 		setCanSkip(skippable == true)
 		GG.GamePause.Pause("cutscene")
 		GG.VideoPlayback.Play(cutscene.videoFile, onVideoFinished, skippable)
+		if onCutsceneChanged then
+			onCutsceneChanged(cutsceneID, true)
+		end
 	else
 		startScriptedControl(cutscene.script)
 	end
@@ -55,7 +65,12 @@ local function skipCutscene()
 	end
 end
 
+local function cutsceneChanged(callback)
+	onCutsceneChanged = callback
+end
+
 return {
 	StartCutscene = startCutscene,
 	SkipCutscene = skipCutscene,
+	CutsceneChanged = cutsceneChanged,
 }

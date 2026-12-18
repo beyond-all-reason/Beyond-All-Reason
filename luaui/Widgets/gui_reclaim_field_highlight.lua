@@ -372,6 +372,12 @@ local batch = {
 	deferDestructions = {}, -- Features destroyed outside view
 	deferCreateCount = 0,
 	deferDestrCount = 0,
+	-- features on never seen ground under a shroud (WG.shroud): kept out until their ground is seen
+	shrouded = {}, ---@type table<integer, integer> featureID -> its shroud block
+	shroudedBlocks = {}, ---@type table<integer, table<integer, true>> block -> featureIDs
+	shroudedCount = 0,
+	shroudGeneration = 0,
+	shroudRevision = 0,
 	deferOutOfView = true, -- Config: defer processing features outside view
 	outOfViewMargin = 350, -- Elmos margin beyond fade distance to still process immediately
 	lastDeferFrame = 0,
@@ -2442,6 +2448,18 @@ local function MarkRegionDirty(x, z, radius)
 	end
 end
 
+-- into the cluster data and the reclaim scan: for a feature at rest
+local function AdmitFeature(featureID, feature)
+	local M_newFeature = {}
+	grid.buildNeighbors(featureID, feature.x, feature.z, M_newFeature)
+	featureNeighborsMatrix[featureID] = M_newFeature
+	knownFeatures[featureID] = feature
+	grid.insert(featureID, feature)
+	knownFeatureIDs[#knownFeatureIDs + 1] = featureID
+	feature.scanIndex = #knownFeatureIDs
+	cachedKnownFeaturesCount = cachedKnownFeaturesCount + 1
+end
+
 local function AddFeature(featureID)
 	local metal, _, energy = spGetFeatureResources(featureID)
 	if (not metal or metal < minFeatureValue) and (not energy or energy < minFeatureValue) then
@@ -2450,6 +2468,12 @@ local function AddFeature(featureID)
 
 	local x, y, z = spGetFeaturePosition(featureID)
 	if not x then
+		return
+	end
+
+	local shroud = WG.shroud
+	if shroud and shroud.active and shroud.isHidden(x, z) then
+		batch.shroudFeature(featureID, shroud.blockAt(x, z))
 		return
 	end
 
@@ -2482,14 +2506,7 @@ local function AddFeature(featureID)
 	end
 
 	-- Assuming the feature's motion is highly likely negligible:
-	local M_newFeature = {}
-	grid.buildNeighbors(featureID, x, z, M_newFeature)
-	featureNeighborsMatrix[featureID] = M_newFeature
-	knownFeatures[featureID] = feature
-	grid.insert(featureID, feature)
-	knownFeatureIDs[#knownFeatureIDs + 1] = featureID
-	feature.scanIndex = #knownFeatureIDs
-	cachedKnownFeaturesCount = cachedKnownFeaturesCount + 1
+	AdmitFeature(featureID, feature)
 end
 
 local function RemoveFeature(featureID)
@@ -3235,6 +3252,88 @@ end
 -- Pre-gamestart we intentionally drain everything at once (during the load /
 -- placement phase, where a one-off spike is invisible) so all metal fields are
 -- discovered immediately, preserving the prior behaviour.
+batch.shroudFeature = function(featureID, block)
+	if batch.shrouded[featureID] then
+		return
+	end
+	batch.shrouded[featureID] = block
+	batch.shroudedCount = batch.shroudedCount + 1
+	local features = batch.shroudedBlocks[block]
+	if not features then
+		features = {}
+		batch.shroudedBlocks[block] = features
+	end
+	features[featureID] = true
+end
+
+batch.unshroudFeature = function(featureID)
+	local block = batch.shrouded[featureID]
+	if not block then
+		return false
+	end
+	batch.shrouded[featureID] = nil
+	batch.shroudedCount = batch.shroudedCount - 1
+	local features = batch.shroudedBlocks[block]
+	features[featureID] = nil
+	if next(features) == nil then
+		batch.shroudedBlocks[block] = nil
+	end
+	return true
+end
+
+-- Shroud changes: a new revision lets features on newly seen ground in, a new generation (shroud switched
+-- on, sight started over) first takes the hidden ones back out.
+batch.applyShroud = function()
+	local shroud = WG.shroud
+	local generation = shroud and shroud.generation or 0
+	local revision = shroud and shroud.revision or 0
+	if generation == batch.shroudGeneration and revision == batch.shroudRevision then
+		return
+	end
+	-- a removal still queued would undo a feature that comes back in now
+	if batch.pendDestrCount > batch.pendDestrHead then
+		return
+	end
+	local active = shroud ~= nil and shroud.active
+	local startOver = generation ~= batch.shroudGeneration
+	if active and startOver then
+		for featureID, feature in pairs(knownFeatures) do
+			if shroud.isHidden(feature.x, feature.z) then
+				batch.pendDestrCount = batch.pendDestrCount + 1
+				batch.pendDestructions[batch.pendDestrCount] = featureID
+				batch.shroudFeature(featureID, shroud.blockAt(feature.x, feature.z))
+			end
+		end
+	end
+	-- back in through the creation queue: only the blocks ground was revealed in, when they are known
+	local blocks = active and not startOver and shroud.revealedBlocks(batch.shroudRevision) or nil
+	batch.shroudGeneration, batch.shroudRevision = generation, revision
+	if batch.shroudedCount == 0 then
+		return
+	end
+	local function readmit(featureID)
+		if not (active and shroud.isFeatureHidden(featureID)) then
+			batch.unshroudFeature(featureID)
+			batch.pendCreateCount = batch.pendCreateCount + 1
+			batch.pendCreations[batch.pendCreateCount] = featureID
+		end
+	end
+	if blocks then
+		for i = 1, #blocks do
+			local features = batch.shroudedBlocks[blocks[i]]
+			if features then
+				for featureID in pairs(features) do
+					readmit(featureID)
+				end
+			end
+		end
+	else
+		for featureID in pairs(batch.shrouded) do
+			readmit(featureID)
+		end
+	end
+end
+
 local function ProcessPendingFeatureChanges()
 	-- Bounded drain per frame in-game; unbounded pre-gamestart (see above).
 	-- Removals can be O(k^2) in dense clusters (reachability re-scan), so their
@@ -3343,18 +3442,17 @@ local function ProcessFlyingFeatures(frame)
 				if vw <= 1e-3 then
 					flyingFeatures[featureID] = nil
 					local x, y, z = spGetFeaturePosition(featureID)
-					if x then -- Validate feature still exists
+					local shroud = WG.shroud
+					if x and shroud and shroud.active and shroud.isHidden(x, z) then
+						-- came down on never seen ground
+						batch.shroudFeature(featureID, shroud.blockAt(x, z))
+					elseif x then -- Validate feature still exists
 						fInfo.x, fInfo.y, fInfo.z = x, y, z
 
 						-- Mark region as dirty for regional reclustering
 						MarkRegionDirty(x, z)
 
-						local M_newFeature = {}
-						grid.buildNeighbors(featureID, x, z, M_newFeature)
-						featureNeighborsMatrix[featureID] = M_newFeature
-						knownFeatures[featureID] = fInfo
-						grid.insert(featureID, fInfo)
-						cachedKnownFeaturesCount = cachedKnownFeaturesCount + 1
+						AdmitFeature(featureID, fInfo)
 						featuresAdded = true
 					else
 						-- Feature was destroyed while flying
@@ -3706,6 +3804,7 @@ local function UpdateReclaimFields()
 		local tDefer0 = debugTiming and osClock() or 0
 		lastProcessedFrame = frame
 		tracy.ZoneBeginN("W:ReclaimField:ProcessFeatureQueues")
+		batch.applyShroud()
 		ProcessDeferredFeatures(frame)
 		ProcessPendingFeatureChanges()
 		tracy.ZoneEnd()
@@ -3929,6 +4028,7 @@ batch.isIdle = function()
 		and batch.pendDestrCount == batch.pendDestrHead
 		and batch.deferCreateCount == 0
 		and batch.deferDestrCount == 0
+		and batch.shroudedCount == 0
 		and not batch.clusterJobActive
 		and #featureClusters == 0
 		and #energyFeatureClusters == 0
@@ -4183,6 +4283,11 @@ function widget:Initialize()
 	batch.pendDestrHead = 0
 	batch.deferCreateCount = 0
 	batch.deferDestrCount = 0
+	batch.shrouded = {}
+	batch.shroudedBlocks = {}
+	batch.shroudedCount = 0
+	batch.shroudGeneration = WG.shroud and WG.shroud.generation or 0
+	batch.shroudRevision = WG.shroud and WG.shroud.revision or 0
 	-- Drop any in-flight time-sliced recluster coroutine from a previous load.
 	batch.clusterJobActive = false
 	batch.clusterJobCo = nil
@@ -4326,6 +4431,9 @@ function widget:FeatureCreated(featureID, allyTeamID)
 end
 
 function widget:FeatureDestroyed(featureID, allyTeamID)
+	if batch.unshroudFeature(featureID) then
+		return
+	end
 	-- Check if feature is near the camera view (use known position if available)
 	local feature = knownFeatures[featureID]
 	-- Pre-gamestart: process all features immediately to discover all metal fields
