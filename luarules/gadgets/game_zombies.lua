@@ -274,6 +274,8 @@ local pendingWraithFeeds = {}
 local pendingWraithSpawns = {}
 local wreckWraithFeeds = {}
 local createdFeaturesByPosition = {}
+-- a wreck hit after the engine's feature update is removed one frame after its heap appears
+local createdFeaturesLastFrameByPosition = {}
 local resurrectableWreckCells = {}
 local wreckCellIndex = {}
 local heapFeatureDefIDs = {}
@@ -1951,7 +1953,8 @@ function gadget:GameFrame(frame)
 		pollWatchedBuilders()
 	end
 	processDueCorpses(frame)
-	if next(createdFeaturesByPosition) then
+	if next(createdFeaturesByPosition) or next(createdFeaturesLastFrameByPosition) then
+		createdFeaturesLastFrameByPosition = createdFeaturesByPosition
 		createdFeaturesByPosition = {}
 	end
 end
@@ -2177,7 +2180,8 @@ local function wasCorpseReclaimedOrResurrected(featureID)
 end
 
 local function findSuccessorFeatureID(featureID, featureX, featureY, featureZ)
-	local bucket = createdFeaturesByPosition[featurePositionKey(featureX, featureY, featureZ)]
+	local positionKey = featurePositionKey(featureX, featureY, featureZ)
+	local bucket = createdFeaturesByPosition[positionKey] or createdFeaturesLastFrameByPosition[positionKey]
 	if not bucket then
 		return
 	end
@@ -2453,6 +2457,7 @@ local function clearWraithState()
 	pendingWraithSpawns = {}
 	wreckWraithFeeds = {}
 	createdFeaturesByPosition = {}
+	createdFeaturesLastFrameByPosition = {}
 end
 
 ---Drops every queued corpse spawn without affecting zombies already raised.
