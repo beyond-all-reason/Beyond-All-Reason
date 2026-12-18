@@ -42,6 +42,9 @@ local TRIVIAL_WALK_TIME = 10 -- If the unit is going somewhere close, don't both
 local PICKUP_TIME_THRESHOLD = 3 -- If the transport is far away from the unit to pick up, don't bother.
 local FACTORY_CLEARANCE_DISTANCE = 50 -- Distance considered "far from factory" for pickup readiness
 
+local TransportUI = VFS.Include("luaui/Include/transport_ui.lua")
+local EMPTY_CARGO = {}
+
 -- =================GLOBAL VARIABLES==============
 local transport_states = {
 	idle = 0,
@@ -165,16 +168,51 @@ local function registerTransport(transportID, factoryID)
 	transportToFactory[transportID] = factoryID
 end
 
+---@param transportID UnitID
+---@return TransportCargoRecord[]|UnitID[]|nil
+local function getCargo(transportID)
+	local api = WG.TransportAPI
+	if api and api.IsTractorTransport(transportID) then
+		return api.GetUnitIsTransporting(transportID)
+	end
+	return Spring.GetUnitIsTransporting(transportID) or EMPTY_CARGO
+end
+
+---@param passenger TransportCargoRecord|UnitID
+---@return UnitID
+---@return integer
+local function cargoPassenger(passenger)
+	if type(passenger) == "table" then
+		return passenger.passengerID, passenger.state
+	end
+	return passenger, 2
+end
+
 local function activateTransportGuard(transportID, factoryID)
+	local cargo = getCargo(transportID)
+	if not cargo then
+		pendingGuardTransports[transportID] = factoryID
+		return
+	end
 	registerTransport(transportID, factoryID)
 
 	-- If carrying a unit, unload it at current position before guarding
-	local carriedUnits = Spring.GetUnitIsTransporting(transportID)
-	if carriedUnits and #carriedUnits > 0 then
+	local passengerID, state
+	for i = 1, #cargo do
+		local cargoID, cargoState = cargoPassenger(cargo[i])
+		if cargoState ~= 3 then
+			passengerID, state = cargoID, cargoState
+			break
+		end
+	end
+	if not passengerID and cargo[1] then
+		passengerID, state = cargoPassenger(cargo[1])
+	end
+	if passengerID then
 		local x, _, z = Spring.GetUnitPosition(transportID)
-		transportState[transportID] = transport_states.picking_up
-		activeTransportToUnit[transportID] = carriedUnits[1]
-		unitToDestination[carriedUnits[1]] = { x, Spring.GetGroundHeight(x, z), z }
+		transportState[transportID] = state == 3 and transport_states.loaded or transport_states.picking_up
+		activeTransportToUnit[transportID] = passengerID
+		unitToDestination[passengerID] = { x, Spring.GetGroundHeight(x, z), z }
 	else
 		transportState[transportID] = transport_states.idle
 	end
@@ -198,8 +236,7 @@ function widget:Initialize()
 		local isGuarding = cmdID == CMD.GUARD
 
 		if isGuarding and isTransport(unitID) and isFactory(targetUnitID) then
-			registerTransport(unitID, targetUnitID)
-			transportState[unitID] = transport_states.idle
+			activateTransportGuard(unitID, targetUnitID)
 		end
 	end
 end
@@ -218,13 +255,22 @@ function widget:SetConfigData(data)
 	end
 end
 
-local function isTransportingUnit(transportID, unitID)
-	local transported = Spring.GetUnitIsTransporting(transportID) or {}
-	for _, id in ipairs(transported) do
-		if unitID == id then
-			return true
+---@param transportID UnitID
+---@param unitID UnitID
+---@return integer? state 0 when absent, nil when the manifest is unavailable
+---@return integer? count
+local function getPassengerState(transportID, unitID)
+	local cargo = getCargo(transportID)
+	if not cargo then
+		return nil
+	end
+	for i = 1, #cargo do
+		local passengerID, state = cargoPassenger(cargo[i])
+		if unitID == passengerID then
+			return state, #cargo
 		end
 	end
+	return 0, #cargo
 end
 
 local function isCommandQueued(unitID, tag)
@@ -237,6 +283,12 @@ local function isCommandQueued(unitID, tag)
 	return false
 end
 
+local function finishFailedPickup(transportID, target)
+	transportState[transportID] = transport_states.unloaded
+	tryDeactivateWait(target)
+	spGiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], CMD.OPT_SHIFT)
+end
+
 local function handleTransport(transportID, target)
 	-- Check if transport has loaded unit
 	if not IsUnitAlive(target) then
@@ -246,19 +298,39 @@ local function handleTransport(transportID, target)
 		Spring.GiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], 0) -- go back to base
 		return
 	else
+		local cargoState, cargoCount = getPassengerState(transportID, target)
+		if cargoState == nil then
+			return
+		end
 		-- Order the built unit to stop if it's out of the factory
 		if transportState[transportID] == transport_states.picking_up then
-			local factoryLocation = { Spring.GetUnitPosition(transportToFactory[transportID]) }
-			local unitLocation = { Spring.GetUnitPosition(target) }
-			local isFarFromFactory = distance(factoryLocation, unitLocation) > FACTORY_CLEARANCE_DISTANCE
-
 			-- Check if we picked up the unit already
-			if isTransportingUnit(transportID, target) then
+			if cargoState == 2 then
 				transportState[transportID] = transport_states.loaded
 				tryDeactivateWait(target)
 				Spring.GiveOrderToUnit(transportID, CMD.UNLOAD_UNIT, unitToDestination[target], CMD.OPT_RIGHT)
 				return
+			elseif cargoState == 1 then
+				return
+			elseif cargoState == 3 then
+				transportState[transportID] = transport_states.loaded
+				return
 			end
+
+			local commandID = spGetUnitCurrentCommand(transportID, 1)
+			local api = WG.TransportAPI
+			if
+				not isLoadCommand[commandID]
+				and (not api or api.GetUnitTransporter(target) ~= transportID)
+				and Spring.GetUnitRulesParam(target, "inLoadAnim") ~= transportID
+			then
+				finishFailedPickup(transportID, target)
+				return
+			end
+
+			local factoryLocation = { Spring.GetUnitPosition(transportToFactory[transportID]) }
+			local unitLocation = { Spring.GetUnitPosition(target) }
+			local isFarFromFactory = distance(factoryLocation, unitLocation) > FACTORY_CLEARANCE_DISTANCE
 
 			if isFarFromFactory then
 				tryActivateWait(target)
@@ -277,8 +349,7 @@ local function handleTransport(transportID, target)
 		-- Check if unit has left transport
 		-- TODO: In order to support transports with capacity > 1, we need to add logic for the
 		-- transport to keep waiting until it sees a unit that it can't pick up.
-		local carriedUnits = Spring.GetUnitIsTransporting(transportID)
-		if carriedUnits == nil or #carriedUnits == 0 and transportState[transportID] == transport_states.loaded then
+		if cargoCount == 0 and transportState[transportID] == transport_states.loaded then
 			transportState[transportID] = transport_states.unloaded
 			Spring.GiveOrderToUnit(transportID, CMD.GUARD, transportToFactory[transportID], CMD.OPT_SHIFT) -- go back to base
 			tryDeactivateWait(target)
@@ -361,11 +432,19 @@ local function canTransport(transportID, unitID)
 
 	-- tractor beam transports go by free seats
 	local TransportAPI = WG.TransportAPI
+	if TransportUI.isPassengerBusy(TransportAPI, unitID) then
+		return false
+	end
 	if TransportAPI and TransportAPI.IsTractorTransport(transportID) then
 		if uDefObj.cantBeTransported then
 			return false
 		end
-		return TransportAPI.CanPassengerFitInTransporter(transportID, unitID, TransportAPI.GetPendingSeats(transportID))
+		local cargo, seats = TransportAPI.GetExpectedCargo(transportID)
+		if not cargo or not seats then
+			return false
+		end
+		local used = Spring.GetUnitRulesParam(transportID, "transporterUsedSeats") or 0
+		return TransportAPI.CanPassengerFitInTransporter(transportID, unitID, seats - used)
 	end
 
 	if uDefObj.xsize > tDefObj.transportSize * Game.footprintScale then
@@ -526,16 +605,21 @@ function widget:UnitCmdDone(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 		or cmdParams[1] ~= target
 		or isCommandQueued(unitID, cmdTag)
 		or not IsUnitAlive(target)
-		or isTransportingUnit(unitID, target)
 	then
+		return
+	end
+	local state = getPassengerState(unitID, target)
+	if state == nil or state > 0 then
+		return
+	end
+	local api = WG.TransportAPI
+	if api and api.GetUnitTransporter(target) == unitID then
 		return
 	end
 	if Spring.GetUnitRulesParam(target, "inLoadAnim") == unitID then
 		return
 	end
-	transportState[unitID] = transport_states.unloaded
-	tryDeactivateWait(target)
-	spGiveOrderToUnit(unitID, CMD.GUARD, transportToFactory[unitID], CMD.OPT_SHIFT)
+	finishFailedPickup(unitID, target)
 end
 
 function widget:CommandNotify(cmdID, cmdParams, cmdOpts)

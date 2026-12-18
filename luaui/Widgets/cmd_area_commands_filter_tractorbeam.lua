@@ -41,7 +41,6 @@ local spGetFeatureDefID = Spring.GetFeatureDefID
 local spGetFeaturesInCylinder = Spring.GetFeaturesInCylinder
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
-local spGetUnitTransporter = Spring.GetUnitTransporter
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetFeaturePosition = Spring.GetFeaturePosition
@@ -95,16 +94,27 @@ end
 local function distributeTargetsToTransports(transports, targets, shifted)
 	local validTransports = createEmptyValidTransportsTable()
 
-	-- seats each transport already owes: a shift order goes behind its claims and queued loads, a plain one replaces them
-	local queuedSizePerTransport = {}
+	-- A shift order uses the projected cargo; a plain order replaces the queue.
+	local queuedSizePerTransport = {} ---@type table<integer, number|false>
 	for _, transportUnitId in ipairs(transports) do
-		queuedSizePerTransport[transportUnitId] = shifted and TransportAPI.GetPendingSeats(transportUnitId) or 0
+		if shifted then
+			local cargo, seats = TransportAPI.GetExpectedCargo(transportUnitId)
+			if not cargo then
+				return nil
+			end
+			queuedSizePerTransport[transportUnitId] = seats
+					and seats - (spGetUnitRulesParam(transportUnitId, "transporterUsedSeats") or 0)
+				or false
+		else
+			queuedSizePerTransport[transportUnitId] = 0
+		end
 	end
 
 	-- 1: exclude already full transports
 	-- 2: sort transports into seat sizes categories
 	for _, transportUnitId in ipairs(transports) do
-		if not TransportAPI.IsTransportFull(transportUnitId, queuedSizePerTransport[transportUnitId]) then
+		local queuedSize = queuedSizePerTransport[transportUnitId]
+		if queuedSize == false or not TransportAPI.IsTransportFull(transportUnitId, queuedSize) then
 			for i = 0, 5 do
 				validTransports[2 ^ i] = validTransports[2 ^ i] or {}
 				local slotSize = 2 ^ i
@@ -136,11 +146,13 @@ local function distributeTargetsToTransports(transports, targets, shifted)
 		local passengerData = passengersData[i]
 		local passengerID = passengerData.id
 		for _, transportID in ipairs(passengerData.matchingTransports) do
-			local queuedSize = queuedSizePerTransport[transportID] or 0
-			if TransportAPI.CanPassengerFitInTransporter(transportID, passengerID, queuedSize) then
+			local queuedSize = queuedSizePerTransport[transportID]
+			if TransportUI.canQueuePassenger(TransportAPI, transportID, passengerID, queuedSize) then
 				passengerAssignments[transportID] = passengerAssignments[transportID] or {}
 				tableInsert(passengerAssignments[transportID], passengerID)
-				queuedSizePerTransport[transportID] = queuedSize + passengerData.size
+				if type(queuedSize) == "number" then
+					queuedSizePerTransport[transportID] = queuedSize + passengerData.size
+				end
 				break
 			end
 		end
@@ -247,13 +259,17 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 	if #transports == 0 then
 		return
 	end
-	-- skip units already aboard, being lifted, claimed, or queued by these transports;
+	-- skip units owned by a carrier, animating, claimed, or queued by these transports;
 	-- a plain order frees the selected transports' own claims
 	local isSelectedTransport, queuedLoad = {}, {}
 	for _, transportId in ipairs(transports) do
 		isSelectedTransport[transportId] = true
 		if options.shift then
-			for _, passengerId in ipairs(TransportAPI.GetExpectedCargo(transportId)) do
+			local cargo = TransportAPI.GetExpectedCargo(transportId)
+			if not cargo then
+				return false
+			end
+			for _, passengerId in ipairs(cargo) do
 				queuedLoad[passengerId] = true
 			end
 		end
@@ -261,14 +277,15 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 	local freeTargets = {}
 	for _, targetId in ipairs(filteredTargets) do
 		local owner = spGetUnitRulesParam(targetId, "transportClaimedBy") or 0
-		local aboard = spGetUnitTransporter(targetId) ~= nil
-		local lifting = (spGetUnitRulesParam(targetId, "inLoadAnim") or 0) > 0
 		local claimedElsewhere = owner ~= 0 and (options.shift or not isSelectedTransport[owner])
-		if not (aboard or lifting or claimedElsewhere or queuedLoad[targetId]) then
+		if not (TransportUI.isPassengerBusy(TransportAPI, targetId) or claimedElsewhere or queuedLoad[targetId]) then
 			freeTargets[#freeTargets + 1] = targetId
 		end
 	end
 	local passengerAssignments = distributeTargetsToTransports(transports, freeTargets, options.shift)
+	if not passengerAssignments then
+		return false
+	end
 	-- distributeTargetsToTransports already sorted the targets so no sortTargetsByDistance call here
 	for transportId, targetIds in pairs(passengerAssignments) do
 		giveOrders(cmdId, { transportId }, targetIds, options)
@@ -490,7 +507,9 @@ function widget:CommandNotify(cmdId, params, options)
 		return false
 	end
 
-	currentCommand.handle(cmdId, selectedUnits, filteredTargets, options)
+	if currentCommand.handle(cmdId, selectedUnits, filteredTargets, options) == false then
+		return false
+	end
 	return true
 end
 
