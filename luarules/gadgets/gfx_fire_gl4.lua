@@ -90,7 +90,7 @@ end
 -- CONFIG
 --------------------------------------------------------------------------------
 local CONFIG = {
-	enabled = true,
+	enabled = true --[[@as boolean]],
 	maxParticles = 6000, -- VBO capacity / hard cap
 
 	-- Fire (ptype 0)
@@ -438,8 +438,7 @@ void main() {
 local fireTexture = "bitmaps/projectiletextures/BARFlame02.tga"
 local smokeTexture = "bitmaps/projectiletextures/smoke-beh-anim.tga"
 
----@type InstanceVBOTable?
-local particleVBO = nil
+local particleVBO = nil ---@as InstanceVBOTable
 local particleShader = nil
 local hasLightBridge = false -- LuaUI point-light bridge present, refreshed each fire frame
 
@@ -461,7 +460,7 @@ local MAX_PARTICLES = CONFIG.maxParticles
 local PARTICLE_STRIDE = 16
 local SPLIT_RUN = 4 -- skipping more live slots than this starts a new upload range
 
-local particleData -- particleVBO.instanceData, PARTICLE_STRIDE floats per slot
+local particleData ---@type number[] particleVBO.instanceData, PARTICLE_STRIDE floats per slot
 local slotDeath = {} -- [slot] = frame the particle is gone
 local deathTally = {} -- [frame] = number of particles gone that frame
 local liveCount = 0

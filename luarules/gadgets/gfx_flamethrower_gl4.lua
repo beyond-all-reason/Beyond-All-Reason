@@ -602,8 +602,7 @@ void main() {
 local fireTexture = "bitmaps/projectiletextures/BARFlame02.tga"
 local smokeTexture = "bitmaps/projectiletextures/smoke-beh-anim.tga"
 
----@type InstanceVBOTable?
-local particleVBO = nil
+local particleVBO = nil ---@as InstanceVBOTable?
 local particleShader = nil
 
 local particleRemoveQueue = {} -- [deathFrame] = { n = count, slot, slot, ... } (1-based ring slots)

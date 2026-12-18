@@ -483,8 +483,7 @@ void main(void)
 -- State
 --------------------------------------------------------------------------------
 
----@type InstanceVBOTable?
-local particleVBO = nil
+local particleVBO = nil ---@as InstanceVBOTable
 local particleShader = nil
 
 -- [deathFrame] = live particles expiring that frame
