@@ -162,6 +162,16 @@
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
   - Dragon's Constitution health 9600 -> 5600, metal cost 1250 -> 1060
   - Obligator missile damage 255 -> 314
+  - Epic Pulsar range 1800 -> 1580, damage 48000 -> 40000, damage to commanders 480 -> 3000, reload 15s -> 12.5s
+  - Epic Arquebus damage 6000 -> 9000, damage to commanders 1000 -> 1400, range 1600 -> 1460, shot charge time 12s -> 10s, build time 300000 -> 240000, health 40000 -> 36000
+  - Epic Goblin health 15800 -> 19600, range 475 -> 525
+  - Epic Tumbleweed speed 20.1 -> 23.6, metal cost 15000 -> 10400, energy cost 150000 -> 169000, health 67000 -> 60000
+  - Epic Recluse rocket damage 500 -> 620, reload 10s -> 8.2s, speed 36 -> 42, health 28000 -> 23500, metal cost 7500 -> 6600, energy cost 75000 -> 81000
+  - Ratte build time 250000 -> 520000, turret turn speed 80 -> 64
+  - Vesuvius metal cost 30000 -> 26000, main cannon area of effect 350 -> 380 with less falloff
+  - Epic Karganeth missile damage 700 -> 670, build time 120000 -> 210000
+  - Deadeye health 2700 -> 1980, much smaller explosion when it dies
+  - Mini Starfall damage to shields 110 -> 30 per shell
 - [Scavengers]
   - New final boss: the Devourer. Its weapons fire in turns.
   - Devour Ability: the boss grows hungry over time, shown as a Boss Hunger bar on the Scavengers panel. When hungry it attempts to consume all that's around it. If it eats enough, it releases a deadly blast.
