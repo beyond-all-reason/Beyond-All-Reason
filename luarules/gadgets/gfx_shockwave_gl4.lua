@@ -5,7 +5,7 @@ function gadget:GetInfo()
 		name = "Shockwave GL4",
 		desc = "Draws the barshockwave ground flash of weapon explosions from a BC7 sheet",
 		author = "efrec",
-		date = "December 2026",
+		date = "2026-12-17",
 		license = "GNU GPL, v2 or later",
 		layer = 0,
 		enabled = true,
@@ -25,7 +25,7 @@ local function loadEffectDefinitions()
 	local system = VFS.Include("gamedata/system.lua")
 	local definitions = {}
 	for _, filename in ipairs(VFS.DirList("effects/", "*.lua", nil, true)) do
-		local environment = setmetatable({}, { __index = system })
+		local environment = setmetatable({}, { __index = system }) ---@as table
 		environment._G = environment
 		local success, effects = pcall(VFS.Include, filename, environment)
 		if success and type(effects) == "table" then
@@ -39,7 +39,7 @@ local function loadEffectDefinitions()
 	return definitions
 end
 
----@return table<string, table[]> shockwaveGroundFlashes CEG name to its shockwave spawners
+---@return table<string, table[]?> shockwaveGroundFlashes CEG name to its shockwave spawners
 local function getShockwaveGroundFlashes(definitions)
 	local shockwaveGroundFlashes = {}
 	for name, definition in pairs(definitions) do
@@ -120,11 +120,14 @@ if gadgetHandler:IsSyncedCode() then
 	end
 else
 	local SHEET_TEXTURE = "bitmaps/default/BARshockwave1.dds"
+	local MAP_DEPTH_TEXTURE = "$map_gbuffer_zvaltex"
+	local INSTANCE_VISIBLE_INDEX = 19
 
 	local math_floor = math.floor
 	local math_max = math.max
 	local math_random = math.random
 	local math_sqrt = math.sqrt
+	local DEGREES_TO_RADIANS = math.pi / 180
 
 	local spGetGameFrame = Spring.GetGameFrame
 	local spGetGroundHeight = Spring.GetGroundHeight
@@ -142,22 +145,19 @@ else
 	local GL_ONE_MINUS_SRC_ALPHA = GL.ONE_MINUS_SRC_ALPHA
 	local GL_SRC_ALPHA = GL.SRC_ALPHA
 
-	local GAME_SPEED = Game.gameSpeed
-	local DEGREES_TO_RADIANS = math.pi / 180
-	local MAP_DEPTH_TEXTURE = "$map_gbuffer_zvaltex"
-	local INSTANCE_VISIBLE_INDEX = 19
-
 	local LuaShader = gl.LuaShader
 	local InstanceVBOTable = gl.InstanceVBOTable
 	local pushElementInstance = InstanceVBOTable.pushElementInstance
 	local popElementInstance = InstanceVBOTable.popElementInstance
 
+	local gameSpeed = Game.gameSpeed
+
 	local shockwavesByWeaponDefID = {}
 	local shockwaveChainsByWeaponDefID = {}
 	local colormapColors = {}
 
-	local shockwaveShader
-	local shockwaveVBO
+	local shockwaveShader ---@type LuaShaderInstance
+	local shockwaveVBO ---@type InstanceVBOTable
 	local isSoftened = false
 	local isVoidGround, isVoidWater = false, false
 	local liveShockwaves = {}
@@ -304,7 +304,7 @@ void main()
 		if type(value) ~= "string" then
 			return nil
 		end
-		local expression = { 0 }
+		local expression = { 0.0 }
 		for token in value:gmatch("%S+") do
 			if token:sub(1, 1) == "r" then
 				local range = tonumber(token:sub(2))
@@ -360,7 +360,7 @@ void main()
 		if colorCount < 2 then
 			return nil, 0
 		end
-		local firstColor = #colormapColors / 4
+		local firstColor = (#colormapColors / 4) ---@as integer
 		for i = 1, colorCount * 4 do
 			colormapColors[#colormapColors + 1] = values[i]
 		end
@@ -463,7 +463,7 @@ void main()
 		local nx = n0x / length0 + n1x / length1
 		local ny = n0y / length0 + n1y / length1
 		local nz = n0z / length0 + n1z / length1
-		local length = math_sqrt(nx * nx + ny * ny + nz * nz)
+		local length = math_sqrt(nx * nx + ny * ny + nz * nz) -- never 0
 		return nx / length, ny / length, nz / length
 	end
 
@@ -495,8 +495,8 @@ void main()
 			normalZ,
 			ttl,
 			evaluateExpression(rotParams[3]) * DEGREES_TO_RADIANS,
-			evaluateExpression(rotParams[1]) * DEGREES_TO_RADIANS / GAME_SPEED,
-			evaluateExpression(rotParams[2]) * DEGREES_TO_RADIANS / (GAME_SPEED * GAME_SPEED),
+			evaluateExpression(rotParams[1]) * DEGREES_TO_RADIANS / gameSpeed,
+			evaluateExpression(rotParams[2]) * DEGREES_TO_RADIANS / (gameSpeed * gameSpeed),
 			size,
 			evaluateExpression(animParams[1]),
 			evaluateExpression(animParams[2]),
@@ -655,7 +655,7 @@ void main()
 
 	function gadget:GameFrame(frame)
 		for i = #delayedExplosions, 1, -1 do
-			local delayedExplosion = delayedExplosions[i]
+			local delayedExplosion = delayedExplosions[i] ---@as table
 			if frame >= delayedExplosion.spawnFrame then
 				spawnExplosionShockwaves(
 					delayedExplosion.shockwaves,
@@ -669,7 +669,7 @@ void main()
 			end
 		end
 		for i = #liveShockwaves, 1, -1 do
-			local liveShockwave = liveShockwaves[i]
+			local liveShockwave = liveShockwaves[i] ---@as table
 			if frame >= liveShockwave.expireFrame then
 				popElementInstance(shockwaveVBO, liveShockwave.instanceID)
 				liveShockwaves[i] = liveShockwaves[#liveShockwaves]
@@ -758,7 +758,7 @@ void main()
 
 	function gadget:Shutdown()
 		gadgetHandler.RemoveSyncAction("shockwave_explosions")
-		if shockwaveVBO then
+		if shockwaveVBO --[[@as any?]] then
 			shockwaveVBO:Delete()
 		end
 	end
