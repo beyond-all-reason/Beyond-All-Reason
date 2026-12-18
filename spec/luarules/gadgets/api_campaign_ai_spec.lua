@@ -259,7 +259,7 @@ describe("api_campaign_ai", function()
 		end)
 
 		it("finishes a squad's gathering", function()
-			campaignAI.FinishSquadGathering(5, TEAM_ID)
+			campaignAI.FinishSquad(5, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|206:5" } }, world.sent)
 		end)
 

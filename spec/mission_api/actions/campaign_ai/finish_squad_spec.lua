@@ -6,13 +6,13 @@ local env = MissionSpecEnv.new()
 -- Action files read GG['MissionAPI'].Modules.ParameterTypes at load time.
 MissionApiBuilder.new():Install()
 
-local actions = MissionSpecEnv.include(env, "luarules/mission_api/actions/campaign_ai/finish_squad_gathering.lua")
+local actions = MissionSpecEnv.include(env, "luarules/mission_api/actions/campaign_ai/finish_squad.lua")
 local action = actions[1]
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
 local TEAM_ID = 3
 
-describe("mission_api.actions.finish_squad_gathering", function()
+describe("mission_api.actions.finish_squad", function()
 	local squads ---@type table
 	local sent ---@type table[]
 
@@ -22,7 +22,7 @@ describe("mission_api.actions.finish_squad_gathering", function()
 
 		sent = {}
 		GG.CampaignAI = {
-			FinishSquadGathering = function(...)
+			FinishSquad = function(...)
 				sent[#sent + 1] = { ... }
 			end,
 		}
@@ -33,7 +33,7 @@ describe("mission_api.actions.finish_squad_gathering", function()
 	end)
 
 	it("declares its type and parameters", function()
-		assert.are.same({ type = "FinishSquadGathering", squadName = "SquadName!" }, summarizeSchema(action))
+		assert.are.same({ type = "FinishSquad", squadName = "SquadName!" }, summarizeSchema(action))
 	end)
 
 	describe("actionFunction", function()

@@ -3,8 +3,8 @@
 ---
 --- Needs the campaign AI on the enemy team: tools/StartScripts/startscript_mission_api_campaign_ai_quicksilver.txt
 --- with missionoptions set to the base64url of
---- {"entryPoint":"singleplayer/mission-api-tests/squad_finish_gathering_test.lua"}:
---- eyJlbnRyeVBvaW50Ijoic2luZ2xlcGxheWVyL21pc3Npb24tYXBpLXRlc3RzL3NxdWFkX2ZpbmlzaF9nYXRoZXJpbmdfdGVzdC5sdWEifQ==
+--- {"entryPoint":"singleplayer/mission-api-tests/finish_squad_test.lua"}:
+--- eyJlbnRyeVBvaW50Ijoic2luZ2xlcGxheWVyL21pc3Npb24tYXBpLXRlc3RzL2ZpbmlzaF9zcXVhZF90ZXN0Lmx1YSJ9
 ---
 --- Expected timeline, watching the enemy team:
 ---   5 s   the enemy bot lab starts on ten grunts for the raiders
@@ -79,7 +79,7 @@ local actions = {
 	},
 
 	finishRaiders = {
-		type = actionTypes.FinishSquadGathering,
+		type = actionTypes.FinishSquad,
 		parameters = {
 			squadName = 'raiders',
 		},
