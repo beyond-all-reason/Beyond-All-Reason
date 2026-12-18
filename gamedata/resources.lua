@@ -16,7 +16,6 @@ local resources = {
 			radarfx2ground = "ui/radarping2.png",
 			scar50glow = "projectiletextures/decal_scar_50_glow.tga",
 			centersplatsh = "default/centersplatsh_white.tga",
-			barshockwave = "default/BARshockwave1.tga",
 		},
 		projectiletextures = {
 			circularthingy = "default/circularthingy.tga",
