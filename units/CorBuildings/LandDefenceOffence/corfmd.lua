@@ -143,7 +143,6 @@ return {
 				customparams = {
 					deploy_time = 1.0,
 					stockpilelimit = 20,
-					terminal_intercept_time = 5.0,
 				},
 				damage = {
 					default = 1500,

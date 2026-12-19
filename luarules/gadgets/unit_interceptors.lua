@@ -16,6 +16,9 @@ if not gadgetHandler:IsSyncedCode() then
 	return false --	no unsynced code
 end
 
+-- To avoid computing coverage range as an envelope, the terminal stage is defined this way.
+local TERMINAL_INTERCEPT_SECONDS = 5.0
+
 -- Localize and pre-compute things
 local math_sqrt = math.sqrt
 local spGetGameFrame = Spring.GetGameFrame
@@ -100,12 +103,9 @@ function gadget:Initialize()
 			if WeaponDef.coverageRange and WeaponDef.coverageRange > 0 then
 				interceptorUnitDefWeapCovSqr[100000 * weaponNum + unitDefID] = WeaponDef.coverageRange
 					* WeaponDef.coverageRange
-				local launchTime = tonumber(WeaponDef.customParams.terminal_intercept_time)
-				if launchTime ~= nil and launchTime > 0 then
-					local deployTime = tonumber(WeaponDef.customParams.deploy_time) or 0
-					local firingTime = (launchTime + deployTime) * Game.gameSpeed
-					interceptorUnitDefWeapFrames[100000 * weaponNum + unitDefID] = firingTime
-				end
+				local deployTime = tonumber(WeaponDef.customParams.deploy_time) or 0
+				local firingTime = (TERMINAL_INTERCEPT_SECONDS + deployTime) * Game.gameSpeed
+				interceptorUnitDefWeapFrames[100000 * weaponNum + unitDefID] = firingTime
 			end
 			if WeaponDef.interceptor > 0 and WeaponDef.coverageRange then
 				gadgetHandler:RegisterWeaponTarget(WeaponDefID)
