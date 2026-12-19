@@ -30,7 +30,7 @@ print(base64.urlsafe_b64encode(zlib.compress(json.dumps({"entryPoint": sys.argv[
 ' "$MISSION") || exit 1
 fi
 
-# The start script's mission is replaced, and the speed and quit frame are added to its modoptions.
+# The start script's mission is replaced, and the speed, quit frame, and test run flag are added to its modoptions.
 awk -v missionOptions="$missionOptions" -v speed="$GAME_SPEED" -v quitFrame="$QUIT_FRAME" '
   tolower($0) ~ /^[ \t]*missionoptions[ \t]*=/ { next }
   tolower($0) ~ /^[ \t]*\[modoptions\]/ { inModoptions = 1 }
@@ -38,6 +38,7 @@ awk -v missionOptions="$missionOptions" -v speed="$GAME_SPEED" -v quitFrame="$QU
   inModoptions && /\{/ {
     if (missionOptions != "") printf "\t\tmissionoptions = %s;\n", missionOptions
     printf "\t\tminspeed = %s;\n\t\tmaxspeed = %s;\n\t\tdebugcommands = %s:quitforce;\n", speed, speed, quitFrame
+    printf "\t\tci_test_run = 1;\n"
     inModoptions = 0
   }
 ' "$START_SCRIPT" > tools/headless_testing/testlog/startscript.txt
