@@ -1392,7 +1392,7 @@ local function DRAWRINGS(primitiveType, linethickness)
 			local iT = attackRangeVAOs[atkRangeClass]
 			stencilMask = 2 ^ (4 * (i - 1) + (j - 1)) -- from 1 to 128
 			drawcounts[stencilMask] = iT.usedElements
-			if iT.usedElements > 0 then --and buttonConfig[allyState][wt] then
+			if iT.usedElements > 0 then
 				if linethickness then
 					glLineWidth(colorConfig[wt][linethickness] * cameraHeightFactor)
 				end
@@ -1600,6 +1600,16 @@ function widget:DrawWorld(inMiniMap)
 		-- Stencil path: the minimap (tiny discs), and the fallback when the coverage mask is unavailable.
 		-- For PIP minimap, use thicker lines since PIP is larger than engine minimap
 		local inPip = inMiniMap and WG.minimap and WG.minimap.isDrawingInPip
+		local isOverview = inMiniMap
+		if inPip and WG.minimap.getNormalizedVisibleArea then
+			local left, right, bottom, top = WG.minimap.getNormalizedVisibleArea()
+			-- PIP reports world Z from bottom (high) to top (low).
+			local edgeTolerance = 0.001
+			isOverview = left <= edgeTolerance
+				and right >= 1 - edgeTolerance
+				and bottom >= 1 - edgeTolerance
+				and top <= edgeTolerance
+		end
 		if inPip then
 			cameraHeightFactor = 2.5 -- PIP is larger, needs thicker lines
 		else
@@ -1656,8 +1666,9 @@ function widget:DrawWorld(inMiniMap)
 			-- All the above are needed :O
 		end
 
-		-- After all the stenciled drawings, we have disabled the stencil test, so we can draw the inner rings
-		if colorConfig.drawInnerRings then
+		-- After all the stenciled drawings, we have disabled the stencil test, so we can draw the inner rings.
+		-- A full-map minimap skips them: each range class then shows only the outline of its union.
+		if colorConfig.drawInnerRings and not isOverview then
 			attackRangeShader:SetUniform("lineAlphaUniform", colorConfig.internalalpha)
 			attackRangeShader:SetUniform("drawMode", 2.0)
 			attackRangeShader:SetUniform("fadeDistOffset", 0)
