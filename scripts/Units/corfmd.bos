@@ -11,6 +11,8 @@ static-var  restore_delay, missiles_stockpiled;
 // Signal definitions
 #define SIGNAL_AIM1 256
 
+#define DEPLOY_FRAMES 30
+#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 Create()
@@ -23,6 +25,7 @@ Create()
 	hide greendtr;
 	hide greendbl;
 	show orangelight;
+	Weapon1DeployFrames = DEPLOY_FRAMES;
 }
 
 #define BASEPIECE base
@@ -31,27 +34,31 @@ Create()
 
 OpenAnim()
 {
-	move dbl to x-axis [-8] speed [8];
-	move dbl to z-axis [-8] speed [8];
-	move dbr to x-axis [8] speed [8];
-	move dbr to z-axis [-8] speed [8];
-	move dtl to x-axis [-8] speed [8];
-	move dtl to z-axis [8] speed [8];
-	move dtr to x-axis [8] speed [8];
-	move dtr to z-axis [8] speed [8];
+	var doorSpeed;
+	doorSpeed = [8] * DEPLOY_FRAMES / Weapon1DeployFrames;
+	move dbl to x-axis [-8] speed doorSpeed;
+	move dbl to z-axis [-8] speed doorSpeed;
+	move dbr to x-axis [8] speed doorSpeed;
+	move dbr to z-axis [-8] speed doorSpeed;
+	move dtl to x-axis [-8] speed doorSpeed;
+	move dtl to z-axis [8] speed doorSpeed;
+	move dtr to x-axis [8] speed doorSpeed;
+	move dtr to z-axis [8] speed doorSpeed;
 	wait-for-move dtr along z-axis;
 }
 
 CloseAnim()
 {
-	move dbl to x-axis [0] speed [8];
-	move dbl to z-axis [0] speed [8];
-	move dbr to x-axis [0] speed [8];
-	move dbr to z-axis [0] speed [8];
-	move dtl to x-axis [0] speed [8];
-	move dtl to z-axis [0] speed [8];
-	move dtr to x-axis [0] speed [8];
-	move dtr to z-axis [0] speed [8];
+	var doorSpeed;
+	doorSpeed = [8] * DEPLOY_FRAMES / Weapon1DeployFrames;
+	move dbl to x-axis [0] speed doorSpeed;
+	move dbl to z-axis [0] speed doorSpeed;
+	move dbr to x-axis [0] speed doorSpeed;
+	move dbr to z-axis [0] speed doorSpeed;
+	move dtl to x-axis [0] speed doorSpeed;
+	move dtl to z-axis [0] speed doorSpeed;
+	move dtr to x-axis [0] speed doorSpeed;
+	move dtr to z-axis [0] speed doorSpeed;
 	wait-for-move dtr along z-axis;
 }
 
