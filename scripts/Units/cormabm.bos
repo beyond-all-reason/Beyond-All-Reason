@@ -4,7 +4,7 @@
 piece  base, dbl, dbr, dtr, dtl, dummy, turret,
 greendbr, greendtr, greendtl, greendbl, orangelight;
 
-static-var  restore_delay, missiles_stockpiled, isOpen;
+static-var  restore_delay, missiles_stockpiled, isOpen, wantOpen;
 
 // Signal definitions
 #define SIGNAL_MOVE 1
@@ -13,44 +13,6 @@ static-var  restore_delay, missiles_stockpiled, isOpen;
 #define DEPLOY_FRAMES 15
 #include "../weapon_deploy_time.h"
 // TODO: move onto shared openclose logic when updating this script
-
-static-var wantOpen, deployFrame, retractFrame, framesUntilDeployed;
-
-UpdateFramesUntilDeployed()
-{
-	if (isOpen)
-	{
-		framesUntilDeployed = 0;
-	}
-	else if (wantOpen)
-	{
-		framesUntilDeployed = deployFrame - (get GAME_FRAME);
-		if (framesUntilDeployed < 0)
-		{
-			framesUntilDeployed = 0;
-		}
-	}
-	else
-	{
-		framesUntilDeployed = deployFrame - retractFrame;
-		if (framesUntilDeployed < 0)
-		{
-			framesUntilDeployed = 0;
-		}
-		framesUntilDeployed = framesUntilDeployed + (get GAME_FRAME) - retractFrame;
-		if (framesUntilDeployed > Weapon1DeployFrames)
-		{
-			framesUntilDeployed = Weapon1DeployFrames;
-		}
-	}
-}
-
-GetFramesUntilDeployedWeapon1(frames)
-{
-	call-script UpdateFramesUntilDeployed();
-	frames = framesUntilDeployed;
-}
-
 
 #define BASEPIECE base
 #define HITSPEED <55.0>
@@ -80,6 +42,7 @@ Create()
 	show orangelight;
 	isOpen = FALSE;
 	Weapon1DeployFrames = DEPLOY_FRAMES;
+	retractFrame = (get GAME_FRAME) - Weapon1DeployFrames;
 }
 
 StartMoving(reversing)
@@ -105,7 +68,7 @@ ExecuteRestoreAfterDelay()
 	set-signal-mask 0;
 	if (wantOpen)
 	{
-		retractFrame = get GAME_FRAME;
+		call-script SetRetractFrame();
 		wantOpen = FALSE;
 	}
 	isOpen = FALSE;
@@ -148,8 +111,7 @@ AimWeapon1(heading, pitch)
 	{
 		if (!wantOpen)
 		{
-			call-script UpdateFramesUntilDeployed();
-			deployFrame = (get GAME_FRAME) + framesUntilDeployed;
+			call-script SetDeployFrame();
 			wantOpen = TRUE;
 		}
 		doorSpeed = [8] * DEPLOY_FRAMES / Weapon1DeployFrames;

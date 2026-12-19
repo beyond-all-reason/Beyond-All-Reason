@@ -12,7 +12,6 @@ static-var  Stunned;
 #define SIGNAL_AIM2 512
 
 #define DEPLOY_FRAMES 17
-#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 
@@ -100,6 +99,7 @@ Create()
 	hide antiflare;
 	hide ground;
 	Weapon1DeployFrames = DEPLOY_FRAMES;
+	retractFrame = (get GAME_FRAME) - Weapon1DeployFrames;
 	start-script InitRockBoat();
 	SLEEP_UNTIL_UNITFINISHED;
 	start-script BoatPhysics();

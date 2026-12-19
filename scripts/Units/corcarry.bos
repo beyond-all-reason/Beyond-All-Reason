@@ -8,7 +8,6 @@ static-var  Stunned;
 
 // Signal definitions are default otherwise:
 #define DEPLOY_FRAMES 21
-#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 #define RB_MASS 40
@@ -57,6 +56,7 @@ Create()
 	hide nano2;
 	landingPadSelector = 0;
 	Weapon1DeployFrames = DEPLOY_FRAMES;
+	retractFrame = (get GAME_FRAME) - Weapon1DeployFrames;
 	start-script InitRockBoat();
 	SLEEP_UNTIL_UNITFINISHED;
 	start-script BoatPhysics();

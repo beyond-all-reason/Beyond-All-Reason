@@ -12,7 +12,6 @@ static-var  restore_delay, missiles_stockpiled;
 #define SIGNAL_AIM1 256
 
 #define DEPLOY_FRAMES 30
-#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 Create()
@@ -26,6 +25,7 @@ Create()
 	hide greendbl;
 	show orangelight;
 	Weapon1DeployFrames = DEPLOY_FRAMES;
+	retractFrame = (get GAME_FRAME) - Weapon1DeployFrames;
 }
 
 #define BASEPIECE base

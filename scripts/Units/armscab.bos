@@ -11,7 +11,6 @@ static-var  isMoving, animSpeed, maxSpeed, animFramesPerKeyframe, missiles_stock
 
 #define DEPLOY_FRAMES 30
 #define FRAMES_TO_REDEPLOY(retractedFrames) (((retractedFrames) * 115 + 89) / 90) // asymmetric: closes at <115>, reopens at <90>.
-#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 Walk() {//Created by https://github.com/Beherith/Skeletor_S3O from C:\Users\ptasz\Documents\GitHub\support\Animation_sources\armscab_anim_walk.blend 
@@ -300,6 +299,7 @@ Create()
 	isOpen = FALSE;
 	animspeed = 4;
 	Weapon1DeployFrames = DEPLOY_FRAMES;
+	retractFrame = (get GAME_FRAME) - Weapon1DeployFrames;
 }
 
 OpenAnim()

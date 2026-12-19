@@ -11,7 +11,6 @@ static-var  Stunned, restore_delay, missiles_stockpiled;
 #define SIGNAL_AIM2 512
 
 #define DEPLOY_FRAMES 60
-#include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 
 
@@ -110,6 +109,7 @@ Create()
 	hide greendbr;
 	show orangelight;
 	Weapon1DeployFrames = DEPLOY_FRAMES;
+	retractFrame = (get GAME_FRAME) - Weapon1DeployFrames;
 
 	start-script InitRockBoat();
 	SLEEP_UNTIL_UNITFINISHED;

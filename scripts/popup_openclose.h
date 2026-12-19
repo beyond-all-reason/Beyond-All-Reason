@@ -13,7 +13,7 @@
 // 4. Popups built in an open pose sets isOpen = TRUE and wantOpen = TRUE in its Create().
 //    One built partly open closes with `start-script CloseBuildPose()`, not `RequestClose()`.
 // 5. isOpen is TRUE only once fully opened. Weapons block shots with `block = !isOpen;` in BlockShot.
-// 6. Interceptors must define DEPLOY_FRAMES and include weapon_deploy_time.h before this header.
+// 6. Interceptors must define DEPLOY_FRAMES before this header, which then includes weapon_deploy_time.h.
 //    Other weapon types can define this value as well to have shared logic for preaim and windup.
 
 #ifndef SIGNAL_OPENCLOSE
@@ -21,8 +21,9 @@
 #endif
 
 static-var isOpen, isInTransition, wantOpen;
+
 #ifdef DEPLOY_FRAMES
-static-var deployFrame, retractFrame, framesUntilDeployed;
+	#include "weapon_deploy_time.h"
 #endif
 
 RequestOpen()
@@ -33,8 +34,7 @@ RequestOpen()
 		return (0);
 	}
 #ifdef DEPLOY_FRAMES
-	call-script UpdateFramesUntilDeployed();
-	deployFrame = (get GAME_FRAME) + framesUntilDeployed;
+	call-script SetDeployFrame();
 #endif
 	wantOpen = TRUE;
 	signal SIGNAL_OPENCLOSE;
@@ -53,7 +53,7 @@ RequestClose()
 		return (0);
 	}
 #ifdef DEPLOY_FRAMES
-	retractFrame = get GAME_FRAME;
+	call-script SetRetractFrame();
 #endif
 	wantOpen = FALSE;
 	isOpen = FALSE;
@@ -74,48 +74,3 @@ CloseBuildPose()
 	wantOpen = TRUE;
 	call-script RequestClose();
 }
-
-#ifdef DEPLOY_FRAMES
-#ifndef FRAMES_TO_REDEPLOY
-	#define FRAMES_TO_REDEPLOY(retractedFrames) (retractedFrames)
-#endif
-
-UpdateFramesUntilDeployed()
-{
-	if (isOpen)
-	{
-		framesUntilDeployed = 0;
-	}
-	else if (wantOpen)
-	{
-		framesUntilDeployed = deployFrame - (get GAME_FRAME);
-		if (framesUntilDeployed < 0)
-		{
-			framesUntilDeployed = 0;
-		}
-	}
-	else if (isInTransition)
-	{
-		framesUntilDeployed = deployFrame - retractFrame;
-		if (framesUntilDeployed < 0)
-		{
-			framesUntilDeployed = 0;
-		}
-		framesUntilDeployed = framesUntilDeployed + FRAMES_TO_REDEPLOY((get GAME_FRAME) - retractFrame);
-		if (framesUntilDeployed > Weapon1DeployFrames)
-		{
-			framesUntilDeployed = Weapon1DeployFrames;
-		}
-	}
-	else
-	{
-		framesUntilDeployed = Weapon1DeployFrames;
-	}
-}
-
-GetFramesUntilDeployedWeapon1(frames)
-{
-	call-script UpdateFramesUntilDeployed();
-	frames = framesUntilDeployed;
-}
-#endif
