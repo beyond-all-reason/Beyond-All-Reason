@@ -50,8 +50,8 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 
 	if cmdID == CMD_ATTACK then
 		-- Ctrl on an area Attack is the engine's "remove matching queued attacks" (SelectAttackNet).
-		-- It adds no orders, so there is nothing to exclude walls from; leave it to the engine.
-		if cmdOpts.ctrl then
+		-- Alt on an area Attack is unit-type filtering (cmd_area_commands_filter) or forced ground area attack.
+		if cmdOpts.ctrl or cmdOpts.alt then
 			return false
 		end
 	end

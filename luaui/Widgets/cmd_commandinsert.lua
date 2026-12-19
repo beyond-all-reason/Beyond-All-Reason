@@ -100,6 +100,8 @@ local function GetCommandPos(id, p1, p2, p3) --- get the command position
 		or id == CMD.GUARD
 		or id == CMD.FIGHT
 		or id == CMD.ATTACK
+		or id == CMD.AREA_ATTACK
+		or id == GameCMD.AREA_ATTACK_GROUND
 	then
 		if p3 ~= nil then
 			return p1, p2, p3
