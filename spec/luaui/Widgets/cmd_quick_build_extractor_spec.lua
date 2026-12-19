@@ -7,6 +7,8 @@ describe("Quick Build right-click", function()
 	local env
 	---@type table[]
 	local orders
+	local queue = {} ---@type number[][]
+	local removed = {} ---@type table[]
 	---@type table<integer, boolean>
 	local cloaked
 	local cursorOverrides = {}
@@ -27,6 +29,7 @@ describe("Quick Build right-click", function()
 	}
 
 	before_each(function()
+		queue, removed = {}, {}
 		quick, cursorOverrides, orders, cloaked = {}, {}, {}, {}
 		x, shift, hoveredDef, occupied = 102, false, 0, false
 		overMinimap, cameraShift = false, 0
@@ -46,6 +49,8 @@ describe("Quick Build right-click", function()
 				[11] = { buildOptions = {}, customParams = { techlevel = "2" } },
 			},
 			widget = quick,
+			Game = { squareSize = 8 },
+			CMD = { REMOVE = 2 },
 			widgetHandler = {
 				ModalAllows = function()
 					return true
@@ -113,6 +118,19 @@ describe("Quick Build right-click", function()
 				},
 			},
 			Spring = {
+				GetConfigInt = function(_, default)
+					return default
+				end,
+				GetUnitCommandCount = function()
+					return #queue
+				end,
+				GetUnitCurrentCommand = function(_, i)
+					return unpack(queue[i])
+				end,
+				GiveOrderToUnit = function(id, cmd, params)
+					assert.equal(2, cmd)
+					removed[#removed + 1] = { id, params[1] }
+				end,
 				GetSelectedUnits = function()
 					return { 11 }
 				end,
@@ -308,6 +326,59 @@ describe("Quick Build right-click", function()
 		assert.same({}, orders)
 		quick:MouseRelease(x, 100, 3)
 		assert.same({ { 7, 170, 100, false } }, orders)
+	end)
+
+	it("cancels only the off-center mex on release after a manual drag", function()
+		shift = true
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(170, 100, 3)
+		assert.same({ { 7, 170, 100, true } }, orders)
+		queue = {
+			{ -7, 0, 41, 400, 0, 100, 0 },
+			{ -7, 0, 42, 170, 0, 100, 0 },
+			{ -7, 0, 43, 700, 0, 100, 0 },
+		}
+		orders, shift = {}, false
+		assert.is_false(quick:MousePress(179, 100, 3))
+		assert.is_true(quick:MousePress(171, 100, 3))
+		assert.same({}, removed)
+		quick:MouseRelease(171, 100, 3)
+		assert.same({ { 11, 42 } }, removed)
+		assert.same({}, orders)
+	end)
+
+	it("only removes a mex on Shift-right-click and leaves a drag available for placement", function()
+		shift = true
+		queue = { { -7, 0, 31, 100, 0, 100, 0 }, { -11, 0, 32, 100, 0, 100, 0 } }
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(170, 100, 3)
+		assert.same({}, removed)
+		assert.same({ { 7, 170, 100, true } }, orders)
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 11, 31 } }, removed)
+		assert.equal(1, #orders)
+	end)
+
+	it("removes the matching tag per builder and leaves other builders alone", function()
+		local constructors = env.WG.resource_spot_builder.GetMexConstructors()
+		constructors[12], constructors[13] = constructors[11], constructors[11]
+		quick:SelectionChanged({ 11, 12, 13 })
+		local tags = {}
+		env.Spring.GetUnitCommandCount = function()
+			return 1
+		end
+		env.Spring.GetUnitCurrentCommand = function(id)
+			return -7, 0, id + 40, id == 12 and 150 or 100, 0, 100, 0
+		end
+		env.Spring.GiveOrderToUnit = function(id, cmd, params)
+			assert.equal(2, cmd)
+			tags[id] = params[1]
+		end
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ [11] = 51, [13] = 53 }, tags)
+		assert.same({}, orders)
 	end)
 
 	it("cancels a drag from empty ground if the spot becomes occupied", function()
