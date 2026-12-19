@@ -10,6 +10,7 @@ static-var  isMoving, animSpeed, maxSpeed, animFramesPerKeyframe, missiles_stock
 #define SIGNAL_MOVE 1
 
 #define DEPLOY_FRAMES 30
+#define FRAMES_TO_REDEPLOY(retractedFrames) (((retractedFrames) * 115 + 89) / 90) // asymmetric: closes at <115>, reopens at <90>.
 #include "../weapon_deploy_time.h"
 #include "../popup_openclose.h"
 

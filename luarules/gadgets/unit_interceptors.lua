@@ -28,17 +28,40 @@ local spGetUnitPosition = Spring.GetUnitPosition
 local spGetFeaturePosition = Spring.GetFeaturePosition
 local spGetProjectilePosition = Spring.GetProjectilePosition
 local spGetProjectileVelocity = Spring.GetProjectileVelocity
+local spGetCOBScriptID = Spring.GetCOBScriptID
+local spCallCOBScript = Spring.CallCOBScript
 
 local unitTargetType = string.byte("u")
 local featureTargetType = string.byte("f")
 local groundTargetType = string.byte("g")
 local projectileTargetType = string.byte("p")
+local terminalInterceptFrames = TERMINAL_INTERCEPT_SECONDS * Game.gameSpeed
 
 local interceptorUnitDefWeapCovSqr = {} ---@type table<number, number?>
-local interceptorUnitDefWeapFrames = {} ---@type table<number, number?>
+local framesUntilDeployedScriptIDs = {} ---@type table<number, integer|false>
 
 local sweepFramesToTarget = {} ---@type table<ProjectileID, number?>
+local sweepFramesToDeploy = {} ---@type table<number, number?>
 local sweepFrame = -1
+
+local function getLaunchFrames(unitID, weaponNum, hash)
+	local scriptID = framesUntilDeployedScriptIDs[hash]
+	if scriptID == nil then
+		scriptID = spGetCOBScriptID(unitID, "GetFramesUntilDeployedWeapon" .. weaponNum) or false
+		framesUntilDeployedScriptIDs[hash] = scriptID
+	end
+	if not scriptID then
+		return terminalInterceptFrames
+	end
+	local unitWeaponHash = 100000 * weaponNum + unitID
+	local framesUntilDeployed = sweepFramesToDeploy[unitWeaponHash]
+	if not framesUntilDeployed then
+		local _
+		_, framesUntilDeployed = spCallCOBScript(unitID, scriptID, 1, 0)
+		sweepFramesToDeploy[unitWeaponHash] = framesUntilDeployed
+	end
+	return terminalInterceptFrames + framesUntilDeployed
+end
 
 function gadget:AllowWeaponInterceptTarget(interceptorUnitID, interceptorWeaponID, targetProjectileID)
 	--interceptorWeaponID is actually weaponNum, e.g.: gadget:AllowWeaponInterceptTarget(24871, 1, 6540)
@@ -46,17 +69,19 @@ function gadget:AllowWeaponInterceptTarget(interceptorUnitID, interceptorWeaponI
 	--local coverageRange = WeaponDefs[UnitDefs[Spring.GetUnitDefID(interceptorUnitID)].weapons[interceptorWeaponID].weaponDef].coverageRange
 	local hash = 100000 * interceptorWeaponID + spGetUnitDefID(interceptorUnitID)
 
-	local launchFrames = interceptorUnitDefWeapFrames[hash]
-	if launchFrames then
-		local frame = spGetGameFrame()
-		if frame ~= sweepFrame then
-			sweepFrame = frame
-			sweepFramesToTarget = {}
-		end
-		local framesToTarget = sweepFramesToTarget[targetProjectileID]
-		if framesToTarget and framesToTarget > launchFrames then
-			return false
-		end
+	local frame = spGetGameFrame()
+	if frame ~= sweepFrame then
+		sweepFrame = frame
+		sweepFramesToTarget = {}
+		sweepFramesToDeploy = {}
+	end
+	local framesToTarget = sweepFramesToTarget[targetProjectileID]
+	if
+		framesToTarget
+		and framesToTarget > terminalInterceptFrames
+		and framesToTarget > getLaunchFrames(interceptorUnitID, interceptorWeaponID, hash)
+	then
+		return false
 	end
 
 	local targetType, targetID = spGetProjectileTarget(targetProjectileID)
@@ -75,16 +100,19 @@ function gadget:AllowWeaponInterceptTarget(interceptorUnitID, interceptorWeaponI
 		targetX, targetZ = targetID[1], targetID[3]
 	end
 	---@cast targetX number
-	---@cast targetY number
+	---@cast targetY number?
 	---@cast targetZ number
 
-	if launchFrames then
-		local projectileX, _, projectileZ = spGetProjectilePosition(targetProjectileID)
+	if not framesToTarget then
+		local projectileX, _, projectileZ = spGetProjectilePosition(targetProjectileID) ---@as number, number, number
 		local _, _, _, speed = spGetProjectileVelocity(targetProjectileID)
 		local dx, dz = projectileX - targetX, projectileZ - targetZ
-		local framesToTarget = math_sqrt(dx * dx + dz * dz) / speed
+		framesToTarget = math_sqrt(dx * dx + dz * dz) / speed
 		sweepFramesToTarget[targetProjectileID] = framesToTarget
-		if framesToTarget > launchFrames then
+		if
+			framesToTarget > terminalInterceptFrames
+			and framesToTarget > getLaunchFrames(interceptorUnitID, interceptorWeaponID, hash)
+		then
 			return false
 		end
 	end
@@ -103,9 +131,6 @@ function gadget:Initialize()
 			if WeaponDef.coverageRange and WeaponDef.coverageRange > 0 then
 				interceptorUnitDefWeapCovSqr[100000 * weaponNum + unitDefID] = WeaponDef.coverageRange
 					* WeaponDef.coverageRange
-				local deployTime = tonumber(WeaponDef.customParams.deploy_time) or 0
-				local firingTime = (TERMINAL_INTERCEPT_SECONDS + deployTime) * Game.gameSpeed
-				interceptorUnitDefWeapFrames[100000 * weaponNum + unitDefID] = firingTime
 			end
 			if WeaponDef.interceptor > 0 and WeaponDef.coverageRange then
 				gadgetHandler:RegisterWeaponTarget(WeaponDefID)

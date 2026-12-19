@@ -12,6 +12,44 @@ static-var  restore_delay, missiles_stockpiled, isOpen;
 
 #define DEPLOY_FRAMES 15
 #include "../weapon_deploy_time.h"
+// TODO: move onto shared openclose logic when updating this script
+
+static-var wantOpen, deployFrame, retractFrame, framesUntilDeployed;
+
+UpdateFramesUntilDeployed()
+{
+	if (isOpen)
+	{
+		framesUntilDeployed = 0;
+	}
+	else if (wantOpen)
+	{
+		framesUntilDeployed = deployFrame - (get GAME_FRAME);
+		if (framesUntilDeployed < 0)
+		{
+			framesUntilDeployed = 0;
+		}
+	}
+	else
+	{
+		framesUntilDeployed = deployFrame - retractFrame;
+		if (framesUntilDeployed < 0)
+		{
+			framesUntilDeployed = 0;
+		}
+		framesUntilDeployed = framesUntilDeployed + (get GAME_FRAME) - retractFrame;
+		if (framesUntilDeployed > Weapon1DeployFrames)
+		{
+			framesUntilDeployed = Weapon1DeployFrames;
+		}
+	}
+}
+
+GetFramesUntilDeployedWeapon1(frames)
+{
+	call-script UpdateFramesUntilDeployed();
+	frames = framesUntilDeployed;
+}
 
 
 #define BASEPIECE base
@@ -65,6 +103,11 @@ ExecuteRestoreAfterDelay()
         return (1);
     }
 	set-signal-mask 0;
+	if (wantOpen)
+	{
+		retractFrame = get GAME_FRAME;
+		wantOpen = FALSE;
+	}
 	isOpen = FALSE;
 	doorSpeed = [8] * DEPLOY_FRAMES / Weapon1DeployFrames;
 	move dbl to x-axis [0] speed doorSpeed;
@@ -103,6 +146,12 @@ AimWeapon1(heading, pitch)
 
 	if( !isOpen )
 	{
+		if (!wantOpen)
+		{
+			call-script UpdateFramesUntilDeployed();
+			deployFrame = (get GAME_FRAME) + framesUntilDeployed;
+			wantOpen = TRUE;
+		}
 		doorSpeed = [8] * DEPLOY_FRAMES / Weapon1DeployFrames;
 		move dbl to x-axis [-4] speed doorSpeed;
 		move dbl to z-axis [-4] speed doorSpeed;
