@@ -41,7 +41,7 @@ local interceptorUnitDefWeapCovSqr = {} ---@type table<number, number?>
 local framesUntilDeployedScriptIDs = {} ---@type table<number, integer|false>
 
 local sweepFramesToTarget = {} ---@type table<ProjectileID, number?>
-local sweepFramesToDeploy = {} ---@type table<number, number?>
+local framesUntilDeployed = {} ---@type table<number, number?>
 local sweepFrame = -1
 
 local function getLaunchFrames(unitID, weaponNum, hash)
@@ -53,12 +53,12 @@ local function getLaunchFrames(unitID, weaponNum, hash)
 	if not scriptID then
 		return terminalInterceptFrames
 	end
-	local unitWeaponHash = 100000 * weaponNum + unitID
-	local framesUntilDeployed = sweepFramesToDeploy[unitWeaponHash]
-	if not framesUntilDeployed then
+	local unitWeaponHash = (100000 * weaponNum + unitID) ---@as integer
+	local deployFrames = framesUntilDeployed[unitWeaponHash]
+	if not deployFrames then
 		local _
-		_, framesUntilDeployed = spCallCOBScript(unitID, scriptID, 1, 0)
-		sweepFramesToDeploy[unitWeaponHash] = framesUntilDeployed
+		_, deployFrames = spCallCOBScript(unitID, scriptID, 1, 0)
+		framesUntilDeployed[unitWeaponHash] = deployFrames
 	end
 	return terminalInterceptFrames + framesUntilDeployed
 end
@@ -73,7 +73,7 @@ function gadget:AllowWeaponInterceptTarget(interceptorUnitID, interceptorWeaponI
 	if frame ~= sweepFrame then
 		sweepFrame = frame
 		sweepFramesToTarget = {}
-		sweepFramesToDeploy = {}
+		framesUntilDeployed = {}
 	end
 	local framesToTarget = sweepFramesToTarget[targetProjectileID]
 	if
