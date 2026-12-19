@@ -60,7 +60,7 @@ local function getLaunchFrames(unitID, weaponNum, hash)
 		_, deployFrames = spCallCOBScript(unitID, scriptID, 1, 0)
 		framesUntilDeployed[unitWeaponHash] = deployFrames
 	end
-	return terminalInterceptFrames + framesUntilDeployed
+	return terminalInterceptFrames + (deployFrames or 0)
 end
 
 function gadget:AllowWeaponInterceptTarget(interceptorUnitID, interceptorWeaponID, targetProjectileID)
