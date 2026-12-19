@@ -577,45 +577,31 @@ local function getBuildingPositions(spot, unitDefID, facing)
 	return positions
 end
 
----Puts together build orders for ghost previews (e.g. mex snap). These orders can be fed directly to
----ApplyPreviewCmds to actually give the orders to units
----@param params table
----@param extractor table
----@param spot table must be a full spot, not just position. isMex or isGeo field required for things to work.
----@param metalMap boolean if this is for a metal map. If so it's used for upgrade visualizing only and takes a different code path.
----@return table? command { buildingId, x, y, z, facing, owner }
+---Returns full-yield build positions for an empty spot, or the fixed position and owner of an upgrade.
+local function getExtractorBuildOptions(spot, extractor, facing)
+	if not extractorCanBeBuiltOnSpot(spot, extractor) then
+		return
+	end
+	local occupied = spotHasExtractor(spot)
+	if occupied then
+		local x, _, z = spGetUnitPosition(occupied)
+		return { { x = x, y = spGetGroundHeight(x, z), z = z } }, spGetUnitTeam(occupied)
+	end
+	return getBuildingPositions(spot, extractor, facing), spGetMyTeamID()
+end
+
+---Returns the build command {unitDefID, x, y, z, facing, owner} nearest the requested coordinates.
+---@return table? command
 local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	if metalMap and not spot then
 		return previewMetalMapExtractorCommand(params, extractor)
 	end
-	local cmdX, _, cmdZ = params[1], params[2], params[3]
-
-	-- Skip mex spots that have queued mexes already
-	if not extractorCanBeBuiltOnSpot(spot, extractor) then
-		return
-	end
-
-	-- Construct the actual mex build orders
 	local facing = spGetBuildFacing() or 1
-	local finalCommand
-
-	local buildingId = -extractor
-	local targetPos, targetOwner
-	local occupiedSpot = spotHasExtractor(spot)
-	if occupiedSpot then
-		local occupiedPos = { spGetUnitPosition(occupiedSpot) }
-		targetPos = { x = occupiedPos[1], y = occupiedPos[2], z = occupiedPos[3] }
-		targetOwner = spGetUnitTeam(occupiedSpot) -- because gadget "Mex Upgrade Reclaimer" will share a t2 mex build upon ally t1 mex
-	else
-		local buildingPositions = getBuildingPositions(spot, -buildingId, facing)
-		targetPos = math.getClosestPosition(cmdX, cmdZ, buildingPositions)
-		targetOwner = spGetMyTeamID()
+	local positions, owner = getExtractorBuildOptions(spot, extractor, facing)
+	local pos = math.getClosestPosition(params[1], params[3], positions)
+	if pos then
+		return { mathAbs(extractor), pos.x, spGetGroundHeight(pos.x, pos.z), pos.z, facing, owner }
 	end
-	if targetPos then
-		local newx, newz = targetPos.x, targetPos.z
-		finalCommand = { mathAbs(buildingId), newx, spGetGroundHeight(newx, newz), newz, facing, targetOwner }
-	end
-	return finalCommand
 end
 
 local function ApplyPreviewCmds(cmds, constructorIds, shift)
@@ -721,6 +707,7 @@ function widget:Initialize()
 		ExtractorCanBeUpgraded = extractorCanBeUpgraded,
 		FindNearestValidSpotForExtractor = findNearestValidSpotForExtractor,
 		PreviewExtractorCommand = PreviewExtractorCommand,
+		GetExtractorBuildOptions = getExtractorBuildOptions,
 		ApplyPreviewCmds = ApplyPreviewCmds,
 		SpotHasExtractor = spotHasExtractor,
 		SpotHasExtractorQueued = spotHasExtractorQueued,
