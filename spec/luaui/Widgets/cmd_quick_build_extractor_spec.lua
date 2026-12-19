@@ -67,9 +67,6 @@ describe("Quick Build right-click", function()
 					GetClosestGeoSpot = function()
 						return geoSpot
 					end,
-					GetMexPlacementRadiusSquared = function()
-						return 100 * 100
-					end,
 				},
 				resource_spot_builder = {
 					GetMexConstructors = function()
@@ -136,6 +133,9 @@ describe("Quick Build right-click", function()
 				end,
 				GetMouseState = function()
 					return x, 100
+				end,
+				Pos2BuildPos = function(_, px, py, pz)
+					return px, py, pz
 				end,
 				TraceScreenRay = function(mx, _, onlyCoords)
 					if hoveredDef ~= 0 and not onlyCoords then
@@ -303,7 +303,7 @@ describe("Quick Build right-click", function()
 	it("moves the placement beyond that distance while the button is held", function()
 		assert.is_true(quick:MousePress(x, 100, 3))
 		x = 170
-		quick:Update(0)
+		quick:MouseMove(x, 100, 68, 0, 3)
 		assert.equal(170, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
 		assert.same({}, orders)
 		quick:MouseRelease(x, 100, 3)
@@ -364,6 +364,39 @@ describe("Quick Build right-click", function()
 			quick:Update(1)
 		end
 		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+	end)
+
+	it("shows the extractor at the cursor only while the preview snaps away from it", function()
+		local shapes = {}
+		env.WG.DrawUnitShapeGL4 = function(_, px, _, _, _, alpha)
+			shapes[#shapes + 1] = { px, alpha }
+			return #shapes
+		end
+		quick:Update(1)
+		assert.same({ { 102, 0.66 } }, shapes)
+
+		env.WG.resource_spot_builder.PreviewExtractorCommand = function(_, mex)
+			return { mex, 100, 0, 100, 0, 1 }
+		end
+		x = 104
+		quick:Update(1)
+		assert.same({ { 102, 0.66 }, { 100, 0.66 }, { 104, 0.4 } }, shapes)
+		local vertices = {}
+		env.GL = { LINE_STRIP = 3 }
+		env.gl = {
+			DepthTest = function() end,
+			LineWidth = function() end,
+			Color = function() end,
+			BeginEnd = function(mode, draw, ...)
+				assert.equal(env.GL.LINE_STRIP, mode)
+				draw(...)
+			end,
+			Vertex = function(...)
+				vertices[#vertices + 1] = { ... }
+			end,
+		}
+		quick:DrawWorld()
+		assert.same({ { 104, 0, 100 }, { 100, 0, 100 } }, vertices)
 	end)
 
 	it("orders a geo on release like a mex", function()
