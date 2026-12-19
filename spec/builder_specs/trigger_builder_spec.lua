@@ -3,8 +3,9 @@ local TriggerBuilder = VFS.Include("spec/builders/trigger_builder.lua")
 describe("TriggerBuilder", function()
 	it("builds the trigger shape the call-in handlers receive", function()
 		local trigger = TriggerBuilder.new():Build()
+		local condition = trigger.condition
 
-		assert.are.same({}, trigger.parameters)
+		assert.are.same({}, condition.parameters)
 		assert.are.same({
 			prerequisites = {},
 			repeating = false,
@@ -14,8 +15,9 @@ describe("TriggerBuilder", function()
 		}, trigger.settings)
 		assert.is_false(trigger.triggered)
 		assert.are.equal(0, trigger.repeatCount)
-		assert.are.equal(0, trigger.occurrences)
-		assert.is_false(trigger.metricSatisfied)
+		assert.are.equal(0, condition.occurrences)
+		assert.is_false(condition.metricSatisfied)
+		assert.are.equal(trigger, condition.trigger)
 	end)
 
 	it("collects parameters and settings", function()
@@ -24,13 +26,13 @@ describe("TriggerBuilder", function()
 
 		local trigger = builder:Build()
 
-		assert.are.same({ unitDefName = "armpw", teamID = 0 }, trigger.parameters)
+		assert.are.same({ unitDefName = "armpw", teamID = 0 }, trigger.condition.parameters)
 		assert.is_true(trigger.settings.repeating)
 		assert.is_true(trigger.settings.coop)
 	end)
 
 	it("ignores a nil parameter table, for specs that build a bare trigger", function()
-		assert.are.same({}, TriggerBuilder.new():WithParameters(nil):Build().parameters)
+		assert.are.same({}, TriggerBuilder.new():WithParameters(nil):BuildCondition().parameters)
 	end)
 
 	it("leaves the raw table as a mission declares it, before the loader fills it in", function()
@@ -46,10 +48,10 @@ describe("TriggerBuilder", function()
 		local first = builder:Build()
 		local second = builder:Build()
 
-		first.parameters.teamID = 9
+		first.condition.parameters.teamID = 9
 		first.settings.stages[1] = "briefing"
 
-		assert.are.equal(0, second.parameters.teamID)
+		assert.are.equal(0, second.condition.parameters.teamID)
 		assert.are.same({}, second.settings.stages)
 	end)
 end)

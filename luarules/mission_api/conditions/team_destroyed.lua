@@ -8,9 +8,9 @@ return {
 		{ name = 'teamName', required = true, type = ParameterTypes.TeamName },
 	},
 	callins = {
-		TeamDied = function(trigger, triggerID, context, teamID)
-			if teamID == trigger.parameters.teamName then
-				context.ActivateTrigger(trigger)
+		TeamDied = function(condition, context, teamID)
+			if teamID == condition.parameters.teamName then
+				context.ActivateTrigger(condition)
 			end
 		end,
 	},

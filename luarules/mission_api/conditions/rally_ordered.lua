@@ -35,25 +35,25 @@ return {
 		{ name = 'ignoreMissionActions', required = false, type = ParameterTypes.Boolean },
 	},
 	callins = {
-		UnitCommand = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, fromInsert)
+		UnitCommand = function(condition, context, unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, fromInsert)
 			if not UnitDefs[unitDefID].isFactory then
 				return
 			end
 			-- TODO: Validation warning on `command` that is unlikely a rally order.
-			if not matchesCommand(trigger.parameters.command, cmdID, fromInsert) then
+			if not matchesCommand(condition.parameters.command, cmdID, fromInsert) then
 				return
 			end
 			if cmdID < 0 or factoryExecutes(unitID, cmdID) then
 				return
 			end
-			if trigger.parameters.ignoreMissionActions ~= false and GG['MissionAPI'].issuingOrders then
+			if condition.parameters.ignoreMissionActions ~= false and GG['MissionAPI'].issuingOrders then
 				return
 			end
 
-			if not context.IsUnitIncluded(unitID, trigger.parameters, unitDefID, unitTeam) then
+			if not context.IsUnitIncluded(unitID, condition.parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

@@ -19,9 +19,9 @@ local RIM_SCALE = 1 / math.cos(math.pi / RIM_POINTS)
 local areas = {} ---@type (string|table)[]
 local views = {} ---@type CameraAreaView[]
 local viewOfArea = {} ---@type table<string|table, CameraAreaView>
-local viewOfTrigger = {} ---@type table<string, CameraAreaView>
--- The time in view each trigger last fired for, as the frame it began.
-local firedFor = {} ---@type table<string, integer>
+local viewOfCondition = {} ---@type table<table, CameraAreaView>
+-- The time in view each condition last fired for, as the frame it began.
+local firedFor = {} ---@type table<table, integer>
 local publishedAreas ---@type string?
 
 ---@param areaIndex integer the area's place in the list
@@ -79,10 +79,10 @@ local function setInView(view, playerID, inView)
 	end
 end
 
----Triggers that wait for the same area share its view.
----@param triggerID string
+---Conditions that wait for the same area share its view.
+---@param condition table
 ---@param area string|table
-local function watch(triggerID, area)
+local function watch(condition, area)
 	local view = viewOfArea[area]
 	if not view then
 		view = { players = {} }
@@ -90,19 +90,19 @@ local function watch(triggerID, area)
 		views[#views + 1] = view
 		viewOfArea[area] = view
 	end
-	viewOfTrigger[triggerID] = view
+	viewOfCondition[condition] = view
 end
 
----@param triggerID string
----@return boolean pending the trigger's area is in view and the trigger has not fired for it yet
-local function isViewPending(triggerID)
-	local since = viewOfTrigger[triggerID].since
-	return since ~= nil and firedFor[triggerID] ~= since
+---@param condition table
+---@return boolean pending the condition's area is in view and the condition has not fired for it yet
+local function isViewPending(condition)
+	local since = viewOfCondition[condition].since
+	return since ~= nil and firedFor[condition] ~= since
 end
 
----@param triggerID string
-local function setViewFired(triggerID)
-	firedFor[triggerID] = viewOfTrigger[triggerID].since
+---@param condition table
+local function setViewFired(condition)
+	firedFor[condition] = viewOfCondition[condition].since
 end
 
 ---Takes a player's camera report; false for a message that is not one.

@@ -10,15 +10,15 @@ return {
 		requiresOneOf = { 'squadName', 'teamName' },
 	},
 	callins = {
-		SquadAssembled = function(trigger, triggerID, context, squadName, teamID)
-			local parameters = trigger.parameters
+		SquadAssembled = function(condition, context, squadName, teamID)
+			local parameters = condition.parameters
 			if parameters.squadName and parameters.squadName ~= squadName then
 				return
 			end
 			if parameters.teamName and parameters.teamName ~= teamID then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

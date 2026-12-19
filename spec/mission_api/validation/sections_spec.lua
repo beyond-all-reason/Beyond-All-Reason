@@ -254,7 +254,7 @@ describe("mission_api.validation.sections", function()
 			)
 		end)
 
-		-- The condition record is registered before the difficulty is known.
+		-- The objective's trigger is built before the difficulty is known.
 		it("reports a difficulty-wrapped condition type", function()
 			local result = validateObjective({
 				textKey = "ok",
