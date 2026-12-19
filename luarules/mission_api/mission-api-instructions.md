@@ -296,6 +296,11 @@ numbers. Review also expects code to choose between `false` and `nil` on purpose
   no-op.
 - Test the sizes at which a shape fails, such as a grid of 2, 3, 5, and 8 units, not only the sizes
   that fit it.
+- A test mission in `singleplayer/mission-api-tests/` that checks a behavior declares a variable
+  `test.<testID>` for each test, starting value `""`, and writes `"pass"` or `"fail: <reason>"` to
+  it. In a game with the `ci_test_run` modoption, `dbg_mission_test_results.lua` writes the results
+  to `testlog/results-<mission>.json`, and the nightly run checks them. A test without a verdict
+  fails, and a Lua error in a batch gives each test without one an error.
 
 ## Pull requests
 

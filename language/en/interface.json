@@ -4637,6 +4637,10 @@
 			"name": "Debug Commands",
 			"desc": "A pipe separated list of commands to execute at [gameframe]:luarules benchmark|100:forcequit..."
 		},
+		"ci_test_run": {
+			"name": "CI Test Run",
+			"desc": "The game is an automated test run, so test code may report its results"
+		},
 		"animationcleanup": {
 			"name": "Animation Cleanup",
 			"desc": "Use animations from the BOSCleanup branch"
