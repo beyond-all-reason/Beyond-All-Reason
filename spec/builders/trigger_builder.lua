@@ -14,12 +14,12 @@ local conditionsLoader = VFS.Include("luarules/mission_api/conditions_loader.lua
 ---@field settings table
 ---@field triggered boolean
 ---@field repeatCount number
+---@field armed boolean
 ---@field conditions ConditionMock[]
 
 ---@class ConditionMock
 ---@field parameters table
 ---@field occurrences number
----@field metricSatisfied boolean
 ---@field trigger TriggerMock
 
 ---@class TriggerBuilder
@@ -83,7 +83,7 @@ end
 ---@param self TriggerBuilder
 ---@return ConditionMock
 function TB:BuildCondition()
-	return self:Build().condition
+	return self:Build().conditions[1]
 end
 
 return TB
