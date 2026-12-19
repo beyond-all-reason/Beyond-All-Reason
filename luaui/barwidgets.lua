@@ -304,6 +304,7 @@ local flexCallIns = {
 	"DrawScreenPost",
 	"DrawInMiniMap",
 	"DrawBuildSquare",
+	"DrawAreaCommandDrag",
 	"DrawOpaqueUnitsLua",
 	"DrawOpaqueFeaturesLua",
 	"DrawAlphaUnitsLua",
@@ -438,6 +439,7 @@ local headlessDisabledCallIns = {
 	DrawScreenPost = true,
 	DrawInMiniMap = true,
 	DrawBuildSquare = true,
+	DrawAreaCommandDrag = true,
 	DrawOpaqueUnitsLua = true,
 	DrawOpaqueFeaturesLua = true,
 	DrawAlphaUnitsLua = true,
@@ -4135,6 +4137,16 @@ function widgetHandler:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 	end
 	tracyZoneEnd()
 	return
+end
+
+function widgetHandler:DrawAreaCommandDrag(cmdID, x, y, z, radius, onMiniMap)
+	local list = self.DrawAreaCommandDragList
+	for i = #list, 1, -1 do
+		if list[i]:DrawAreaCommandDrag(cmdID, x, y, z, radius, onMiniMap) == true then
+			return true
+		end
+	end
+	return false
 end
 
 function widgetHandler:SunChanged()

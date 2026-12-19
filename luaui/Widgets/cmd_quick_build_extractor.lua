@@ -1,4 +1,5 @@
 local widget = widget ---@type Widget
+local areaPreview = require("modules/graphics/area_command_preview").New()
 
 function widget:GetInfo()
 	return {
@@ -43,8 +44,13 @@ local geoBuildings
 local bestGeo
 local bestMex
 
-local unitShape = false
+local unitShape = false ---@type false|number[]
 local activeShape
+-- The extractor at the cursor and the line from it to the preview, as extractor snap shows them.
+local cursorShape
+---@type { x: number, y: number, z: number }
+local cursorPos = { x = 0, y = 0, z = 0 }
+local cursorTarget ---@type table? the preview command the line leads to
 
 ---@type { x: number, y: number, z: number }?
 local selectedSpot
@@ -57,7 +63,18 @@ local showMexUpgradeCursor = false
 
 local metalMap = false
 local buildCmd = {} ---@type table[]
----@type {x: integer, y: integer, extractor: UnitDefID, geo: boolean, spot?: {x: number, y: number, z: number}, upgradeTarget?: UnitID}?
+---@class (private) QuickBuildPress
+---@field x integer
+---@field y integer
+---@field extractor UnitDefID
+---@field geo boolean
+---@field spot? {x: number, y: number, z: number}
+---@field thresholdSquared number
+---@field upgradeTarget? UnitID
+---@field radius? number
+---@field removeTags? table<UnitID, integer>
+
+---@type QuickBuildPress?
 local buildPress
 
 -- Pre-allocated reusable tables to avoid per-update allocations
@@ -137,9 +154,56 @@ local function stopShape(shape)
 	end
 end
 
+local function clearCursorGhost()
+	stopShape(cursorShape)
+	cursorShape = nil
+	cursorTarget = nil
+end
+
+-- Shows the extractor where the cursor points whenever the preview snapped away from it.
+local function updateCursorGhost(cmd)
+	if not WG.DrawUnitShapeGL4 then
+		clearCursorGhost()
+		return
+	end
+	local mx, my = spGetMouseState()
+	local _, pos = spTraceScreenRay(mx, my, true, false, false, true)
+	if not pos or not pos[1] then
+		clearCursorGhost()
+		return
+	end
+	local unitDefID = mathAbs(cmd[1]) ---@as UnitDefID
+	local x, y, z = Spring.Pos2BuildPos(unitDefID, pos[1], pos[2], pos[3], cmd[5])
+	if not x or mathDistance2dSquared(x, z, cmd[2], cmd[4]) < 1 then
+		clearCursorGhost()
+		return
+	end
+	local target = cursorTarget
+	if
+		cursorShape
+		and (
+			cursorPos.x ~= x
+			or cursorPos.y ~= y
+			or cursorPos.z ~= z
+			or not target
+			or target[1] ~= cmd[1]
+			or target[5] ~= cmd[5]
+		)
+	then
+		stopShape(cursorShape)
+		cursorShape = nil
+	end
+	cursorPos.x, cursorPos.y, cursorPos.z = x, y, z
+	cursorTarget = cmd
+	if not cursorShape then
+		cursorShape = WG.DrawUnitShapeGL4(unitDefID, x, y, z, cmd[5] * mathPiHalf, 0.4, cmd[6], 0.15, 0.3)
+	end
+end
+
 local function clearGhostBuild()
 	stopShape(activeShape)
 	activeShape = nil
+	clearCursorGhost()
 	selectedMex = nil
 	selectedGeo = nil
 	showMexUpgradeCursor = false
@@ -165,7 +229,7 @@ local function drawBuildPreview(cmd)
 			end
 		end
 	end
-	reuseUnitShape[1] = mathAbs(cmd[1])
+	reuseUnitShape[1] = mathAbs(cmd[1]) ---@as UnitDefID
 	for i = 2, 6 do
 		reuseUnitShape[i] = cmd[i]
 	end
@@ -278,6 +342,7 @@ local function updatePreview(mx, my)
 		and gz == lastGz
 		and previewAge < PREVIEW_MAX_AGE
 		and not selectionDirty
+		and not showMexUpgradeCursor
 	then
 		return
 	end
@@ -396,9 +461,11 @@ local function updatePreview(mx, my)
 	end
 end
 
+---@param press QuickBuildPress
 ---@param x integer
 ---@param y integer
 local function updatePressDrag(press, x, y)
+	press.radius = nil
 	if Spring.IsAboveMiniMap(x, y) then
 		clearGhostBuild()
 		return
@@ -406,6 +473,24 @@ local function updatePressDrag(press, x, y)
 
 	local spot = press.spot
 	local _, pos = spTraceScreenRay(x, y, true, false, false, true)
+	local areaMex = WG.areamex
+	if
+		spot
+		and not press.geo
+		and pos
+		and areaMex
+		and areaMex.hasOtherBuildableSpot
+		and mathDistance2dSquared(x, y, press.x, press.y) > press.thresholdSquared
+	then
+		local radius = math.sqrt(mathDistance2dSquared(spot.x, spot.z, pos[1], pos[3]))
+		local _, _, _, shift = spGetModKeyState()
+		if areaMex.hasOtherBuildableSpot(spot, radius, press.extractor, shift) then
+			press.radius = radius
+			clearGhostBuild()
+			return
+		end
+	end
+
 	if press.upgradeTarget or not spot or (x == press.x and y == press.y) then
 		lastMx, lastMy = -1, -1
 		local target = updatePreview(press.x, press.y)
@@ -433,19 +518,74 @@ function widget:Update(dt)
 		activeShape = nil
 	end
 	updateTime = updateTime + dt
-	if buildPress then
-		local mx, my = spGetMouseState()
-		updatePressDrag(buildPress, mx, my)
-	elseif updateTime >= 0.05 then
+	if updateTime >= 0.05 then
 		updateTime = 0
 		local mx, my = spGetMouseState()
-		updatePreview(mx, my)
+		if buildPress then
+			updatePressDrag(buildPress, mx, my)
+		else
+			updatePreview(mx, my)
+		end
 	end
 
-	-- Set the cursor every frame to avoid flicker. The hover preview runs on the timer.
-	if showMexUpgradeCursor and buildCmd[1] then
+	-- The extractor at the cursor follows the mouse every frame; the preview itself runs on the timer.
+	if buildCmd[1] then
+		updateCursorGhost(buildCmd[1])
+	end
+
+	-- Set the cursor every frame to avoid flicker. The rest of the work runs on the timer.
+	if buildPress and buildPress.radius then
+		spSetMouseCursor("areamex")
+	elseif showMexUpgradeCursor and buildCmd[1] then
 		spSetMouseCursor("upgmex")
 	end
+end
+
+---@param mex UnitDefID
+local function insideMexFootprint(mex, dx, dz, facing)
+	local def = UnitDefs[mex]
+	if not def then
+		return false
+	end
+	local width, depth = def.xsize, def.zsize
+	if facing % 2 == 1 then
+		width, depth = depth, width
+	end
+	local halfSquare = Game.squareSize * 0.5
+	return mathAbs(dx) < width * halfSquare and mathAbs(dz) < depth * halfSquare
+end
+
+-- A drag can place a mex outside the activation radius. Only the queued footprint should claim that click.
+---@param mx integer
+---@param my integer
+---@return table<UnitID, integer>?
+local function queuedMexAtCursor(mx, my)
+	if not bestMex or metalMap or selectedGeo or hasCloakedBuilder() or select(2, spGetActiveCommand()) then
+		return
+	end
+	local kind, pos = spTraceScreenRay(mx, my)
+	if kind ~= "ground" or not pos or not pos[1] or not pos[3] then
+		return
+	end
+
+	local tags
+	for _, unitID in ipairs(selectedUnits) do
+		if mexConstructors[unitID] then
+			for i = Spring.GetUnitCommandCount(unitID) or 0, 1, -1 do
+				local id, _, tag, x, _, z, facing = Spring.GetUnitCurrentCommand(unitID, i)
+				if id and id < 0 and tag and x and z then
+					local mex = -id
+					---@cast mex UnitDefID
+					if mexBuildings[mex] and insideMexFootprint(mex, pos[1] - x, pos[3] - z, facing or 0) then
+						tags = tags or {}
+						tags[unitID] = tag
+						break
+					end
+				end
+			end
+		end
+	end
+	return tags
 end
 
 ---@param x integer
@@ -459,23 +599,35 @@ function widget:MousePress(x, y, button)
 	-- A click can arrive before the next throttled hover update.
 	lastMx, lastMy = -1, -1
 	local upgradeTarget = updatePreview(x, y)
-	if not buildCmd[1] then
+	local removeTags = queuedMexAtCursor(x, y)
+	if not buildCmd[1] and not removeTags then
 		return false
 	end
 
-	local extractor = selectedMex or selectedGeo
+	local extractor = selectedMex or selectedGeo or (removeTags and bestMex)
 	if extractor then
+		local threshold = Spring.GetConfigInt("MouseDragCircleCommandThreshold", 4)
 		buildPress = {
 			x = x,
 			y = y,
 			spot = selectedSpot,
 			extractor = extractor,
 			geo = selectedGeo ~= nil,
+			thresholdSquared = threshold * threshold,
 			upgradeTarget = upgradeTarget,
+			removeTags = removeTags,
 		}
 		return true
 	end
 	return false
+end
+
+---@param x integer
+---@param y integer
+function widget:MouseMove(x, y, _dx, _dy, button)
+	if buildPress and button == 3 then
+		updatePressDrag(buildPress, x, y)
+	end
 end
 
 ---@param x integer
@@ -494,14 +646,44 @@ function widget:MouseRelease(x, y, button)
 		return false
 	end
 	local _, _, _, shift = spGetModKeyState()
-	if buildCmd[1] then
-		spotBuilder.ApplyPreviewCmds(buildCmd, press.geo and geoConstructors or mexConstructors, shift)
+	if press.spot and press.radius then
+		WG.areamex.buildArea(press.spot.x, press.spot.z, press.radius, press.extractor, shift)
+	elseif press.removeTags and mathDistance2dSquared(x, y, press.x, press.y) <= press.thresholdSquared then
+		for unitID, tag in pairs(press.removeTags) do
+			Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
+		end
+		clearGhostBuild()
+	elseif buildCmd[1] then
+		spotBuilder.ApplyPreviewCmds(buildCmd, press.geo and geoConstructors or mexConstructors, shift, true)
 	end
 	lastMx, lastMy = -1, -1
 	return true
 end
 
+local function makeLine(x1, y1, z1, x2, y2, z2)
+	gl.Vertex(x1, y1, z1)
+	gl.Vertex(x2, y2, z2)
+end
+
+function widget:DrawWorld()
+	if buildPress and buildPress.spot and buildPress.radius then
+		local spot = buildPress.spot
+		areaPreview:DrawWorld(GameCMD.AREA_MEX, spot.x, spot.y, spot.z, buildPress.radius)
+	end
+	local target = cursorTarget
+	if not target then
+		return
+	end
+	gl.DepthTest(false)
+	gl.LineWidth(2)
+	gl.Color(1, 1, 0, 0.45)
+	gl.BeginEnd(GL.LINE_STRIP, makeLine, cursorPos.x, cursorPos.y, cursorPos.z, target[2], target[3], target[4])
+	gl.LineWidth(1.0)
+	gl.DepthTest(true)
+end
+
 function widget:Shutdown()
+	areaPreview:Delete()
 	WG.QuickBuildExtractor = nil
 	clearGhostBuild()
 end
