@@ -208,6 +208,7 @@ local statusCheckTargetPhase = 0
 local orderedPreviewCaches = {}
 local pregameStatuses = {}
 local snapStatuses = {}
+local quickBuildStatuses = {}
 -- Queued build footprints of the selected units, hashed into map buckets so a preview only tests the footprints
 -- near it. Per-unit queues are re-read when their command count changes, a build command arrives, the selection
 -- changes or the periodic full refresh is due. Grouped in one table: the chunk is close to the 200 locals limit.
@@ -1685,6 +1686,12 @@ function widget:DrawBuildSquare(unitDefID, x, z, facing, statuses)
 	if snapX then
 		x, z, statuses = snapX, snapZ, snapCellStatuses
 	end
+	-- Never seen ground under a shroud (WG.shroud): building is refused there, and the squares say only
+	-- that. No statuses reads as blocked throughout; the cells around would show what stands there.
+	local shroud = WG.shroud
+	if shroud and shroud.active and shroud.isHidden(x, z) then
+		statuses, extendedCells = {}, 0
+	end
 	local footprintCellCount = footprint.cellCount
 	local footprintIsValid = true
 	for cellIdx = 1, footprintCellCount do
@@ -2372,10 +2379,33 @@ local function rebuildBatchBuffer()
 	end
 end
 
+-- Quick Build has no active engine build command, so collect its preview explicitly.
+local function collectQuickBuildSquare()
+	local quickBuild = WG.QuickBuildExtractor
+	local cmd = quickBuild and quickBuild.GetPreviewCommand()
+	if not cmd then
+		return
+	end
+	local _, activeCmdID = spGetActiveCommand()
+	if activeCmdID and (activeCmdID < 0 or activeCmdID == CMD.RECLAIM) then
+		return
+	end
+	local unitDefID, x, y, z, facing = cmd[1], cmd[2], cmd[3], cmd[4], cmd[5]
+	local footprint = getFootprintData(unitDefID, facing)
+	local unitDef = UnitDefs[unitDefID]
+	if not footprint or not unitDef then
+		return
+	end
+	local placementValid = spTestBuildOrder(unitDefID, x, y, z, facing) ~= 0
+	fillPredictedStatuses(quickBuildStatuses, unitDef, x, y, z, footprint, placementValid)
+	widget:DrawBuildSquare(unitDefID, x, z, facing, quickBuildStatuses)
+end
+
 function widget:DrawWorldPreUnit()
 	local drawFrame = beginBuildSquareDrawFrame(spGetDrawFrame())
 	collectPregameBuildSquare()
 	collectBlueprintBuildSquares()
+	collectQuickBuildSquare()
 	if collectedPreviewCount == 0 or collectedDrawFrame < drawFrame - 1 or collectedDrawFrame > drawFrame then
 		batchInstanceCount = 0
 		minimapInstanceCount = 0

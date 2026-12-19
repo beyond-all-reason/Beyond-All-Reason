@@ -149,7 +149,7 @@ describe("map transform section rewrites", function()
 		-- (100, 200) on a 4096x2048 map -> (2048 - 200, 100)
 		assert.are.equal(1848, a.x)
 		assert.are.equal(100, a.z)
-		assert.are.equal(49152, a.rot) -- facing south becomes facing west
+		assert.are.equal(-16384, a.rot) -- facing south becomes facing west
 		local b = out.objectlist[2]
 		assert.are.equal(0.1, b.pitch) -- a turn leaves the lean alone
 		assert.are.equal(0.2, b.roll)
@@ -271,7 +271,7 @@ describe("map expansion", function()
 		-- the copy is mirrored across the seam: 2*4096 - 100
 		assert.are.equal(8092, out.objectlist[2].x)
 		assert.are.equal(200, out.objectlist[2].z)
-		assert.are.equal(49152, out.objectlist[2].rot) -- east becomes west
+		assert.are.equal(-16384, out.objectlist[2].rot) -- east becomes west
 	end)
 
 	it("leaves the new half empty when asked, and flattens it to the canvas base", function()

@@ -101,14 +101,41 @@ function M.new(ui)
 		return false
 	end
 
+	-- The info button's tooltip: its controls as a table (what, then the keys). The same table goes out
+	-- for as long as nothing in it changed.
+	local controls = {} ---@type table
+	local function controlsTooltip()
+		local title = BAR.I18N("ui.pip.controls.title")
+		local altZoom, leftClick = config.altKeyRequiredForZoom == true, config.leftButtonPansCamera == true
+		if controls.title ~= title or controls.altZoom ~= altZoom or controls.leftClick ~= leftClick then
+			local rows = {}
+			local function row(action, keys)
+				rows[#rows + 1] = { BAR.I18N("ui.pip.controls." .. action), BAR.I18N("ui.pip.controls.keys." .. keys) }
+			end
+			row("zoom", altZoom and "altScroll" or "scroll")
+			row("moveCamera", "middleClick")
+			if leftClick then
+				row("moveCameraZoomedOut", "leftClick")
+			end
+			row("pan", "middleDrag")
+			local note = BAR.I18N("ui.pip.controls.zoomNote")
+			if leftClick then
+				note = note .. "\n" .. BAR.I18N("ui.pip.controls.leftClickNote")
+			end
+			controls.title, controls.altZoom, controls.leftClick = title, altZoom, leftClick
+			controls.content = { title = title, rows = rows, note = note }
+		end
+		return controls.content
+	end
+
 	---@param btn table
-	---@return string
+	---@return string|table text, or the tooltip's content table
 	function ui.ButtonTooltip(btn)
+		if btn.command == "pip_help" then
+			return controlsTooltip()
+		end
 		local key = ui.IsButtonActive(btn) and btn.tooltipActiveKey or btn.tooltipKey
 		local text = key and BAR.I18N(key) or ""
-		if btn.command == "pip_help" and config.leftButtonPansCamera then
-			text = text .. BAR.I18N("ui.pip.help_leftclick")
-		end
 		local suppressShortcut = isMinimapMode and btn.command == "pip_track"
 		local shortcut = not suppressShortcut and btn.actionName and getActionHotkey(btn.actionName)
 		if shortcut and shortcut ~= "" then
@@ -117,7 +144,7 @@ function M.new(ui)
 		return text
 	end
 
-	---@param text string
+	---@param text string|table text, or the tooltip's content table
 	function ui.ShowTooltip(text)
 		if WG.tooltip then
 			WG.tooltip.ShowTooltip("pip" .. pipNumber, text, nil, nil, nil)
@@ -258,9 +285,9 @@ function M.new(ui)
 			-- Returns: current, storage, pull, income, expense, share
 			local _
 			t.metalCur, t.metalMax, t.metalPull, t.metalIncome, _, t.metalShare =
-				Spring.GetTeamResources(teamID, "metal")
+				BAR.Utilities.GetTeamRealResources(teamID, "metal")
 			t.energyCur, t.energyMax, t.energyPull, t.energyIncome, _, t.energyShare =
-				Spring.GetTeamResources(teamID, "energy")
+				BAR.Utilities.GetTeamRealResources(teamID, "energy")
 			if not (t.metalCur and t.energyCur) then
 				return nil
 			end

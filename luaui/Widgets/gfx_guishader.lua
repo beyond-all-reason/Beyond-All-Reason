@@ -34,7 +34,6 @@ local spIsGUIHidden = Spring.IsGUIHidden
 local spGetConfigFloat = Spring.GetConfigFloat
 
 local uiOpacity = Spring.GetConfigFloat("ui_opacity", 0.7)
-local uiOpacityCheckFrame = 0
 
 -- hardware capability
 local canShader = gl.CreateShader ~= nil
@@ -116,7 +115,7 @@ local guishaderScreenDlists = {}
 local updateStencilTexture = false
 local updateStencilTextureScreen = false
 
--- Which widget registered each region, when it said so (name -> widget). Used only while
+-- Which widget registered each region, when it said so (name -> widget name). Used only while
 -- a modal window hides the interface: a hidden widget's region would otherwise stay on
 -- screen as a blurred patch of map. A region with no owner is treated as hidden then.
 local rectOwners = {}
@@ -648,6 +647,7 @@ end
 
 function widget:ViewResize(_, _)
 	vsx, vsy, vpx, vpy = spGetViewGeometry()
+	uiOpacity = spGetConfigFloat("ui_opacity", 0.7)
 
 	-- Scale blur for high-resolution displays: gentle sqrt-based sample spread
 	-- plus additional blur passes to compound the effect without quality loss
@@ -857,11 +857,6 @@ local function DrawScreen() -- This blurs the UI elements obscured by other UI e
 end
 
 function widget:DrawScreen()
-	uiOpacityCheckFrame = uiOpacityCheckFrame + 1
-	if uiOpacityCheckFrame >= 30 then
-		uiOpacityCheckFrame = 0
-		uiOpacity = spGetConfigFloat("ui_opacity", 0.7)
-	end
 	DrawScreen()
 end
 
@@ -897,9 +892,10 @@ function widget:Initialize()
 
 	WG.guishader = {}
 	-- The trailing `owner` argument of the Insert functions is optional and only matters
-	-- when a modal window hides the interface: pass the registering `widget` and the
-	-- region follows that widget's visibility, otherwise it is dropped while a window is
-	-- open. See the "Modal windows" block in barwidgets.lua.
+	-- when a modal window hides the interface: pass the registering widget's name and the
+	-- region follows its visibility, otherwise it is dropped while a window is open.
+	-- See the "Modal windows" block in barwidgets.lua. Never pass `widget` itself: user
+	-- widgets can replace these functions, and a game widget's table gives full access.
 	WG.guishader.InsertDlist = function(dlist, name, force, owner)
 		if force or guishaderDlists[name] ~= dlist or dlistOwners[name] ~= owner then
 			guishaderDlists[name] = dlist

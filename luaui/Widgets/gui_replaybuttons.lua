@@ -117,13 +117,23 @@ local function draw_buttons(b)
 	font:End()
 end
 
+-- the speed buttons stack up from the play/pause one (the last), each a button high
+local function layoutButtons()
+	for i = 1, #buttons do
+		buttons[i].y = wPos.y + (i <= #speeds and i * bHeight or 0)
+	end
+end
+
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
 	widgetScale = (0.5 + (vsx * vsy / 5700000))
 	sceduleUpdate = true
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 
 	bHeight = buttonHeight * ui_scale
 	bWidth = buttonWidth * ui_scale
+	layoutButtons()
 
 	bgpadding = WG.FlowUI.elementPadding
 	elementCorner = WG.FlowUI.elementCorner
@@ -141,13 +151,11 @@ function widget:Initialize()
 		return
 	end
 
-	local dy = 0
 	for i = 1, #speeds do
-		dy = dy + bHeight
-		add_button(wPos.x, wPos.y + dy, "  " .. speeds[i] .. "x", speeds[i])
+		add_button(wPos.x, wPos.y, "  " .. speeds[i] .. "x", speeds[i])
 	end
-	dy = dy + bHeight
 	add_button(wPos.x, wPos.y, (spGetGameFrame() > 0 and "  ||" or "  skip"), "playpauseskip")
+	layoutButtons()
 end
 
 function widget:Shutdown()

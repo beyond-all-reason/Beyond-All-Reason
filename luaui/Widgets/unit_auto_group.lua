@@ -245,6 +245,7 @@ end
 
 local function loadAutogroupPresetHandler(cmd, optLine, optWords, data, isRepeat, release, actions)
 	loadAutogroupPreset(tonumber(optWords[1]))
+	return true
 end
 
 function widget:Initialize()

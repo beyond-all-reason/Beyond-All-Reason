@@ -84,3 +84,12 @@
 ---Mark: g:UnitIdle, g:UnitCommand, g:UnitTaken, g:UnitDestroyed.
 ---Dispatch: g:GameFramePost.
 ---@field UnitIdlePost? fun(self, unitID: UnitID, idled: boolean)
+---
+---
+---Unsynced only. Runs for what the local player does with the interface, by
+---element: the same events widgets get in widget:InterfaceEvent, a frame later.
+---Kinds and ids: luaui/barwidgets.lua, "Interface events".
+---
+---Mark: LuaUI's widgetHandler:InterfaceEvent.
+---Dispatch: g:Update, which takes them from LuaUI.
+---@field InterfaceEvent? fun(self, kind: string, id: string, detail: any)

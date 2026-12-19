@@ -7,27 +7,32 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnFeaturesCountdown', 'orderReclaimerReclaimAndResCountdown', 'destroyRocksCountdown' },
+	},
+
 	spawnFeatures = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnFeatures',
 		},
 		actions = { 'createRockToReclaim', 'createRockToDestroy', 'createWreckToResurrect', 'createWreckToAttack', 'spawnReclaimer', 'spawnAttacker', 'orderAttackerDestroyWreck' },
 	},
 
 	orderReclaimerReclaimAndRes = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 2,
+			countdownID = 'orderReclaimerReclaimAndRes',
 		},
 		-- for some reason, CMD.RESURRECT doesn't work in the same frame as its target is spawned
 		actions = { 'orderReclaimerReclaimAndRes' },
 	},
 
 	destroyRocks = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 5,
+			countdownID = 'destroyRocks',
 		},
 		actions = { 'destroyRocks' },
 	},
@@ -62,7 +67,7 @@ local triggers = {
 		type = conditionTypes.UnitResurrected,
 		parameters = {
 			featureName  = 'wreck-to-resurrect',
-			teamName = 'player',
+			includeUnit = { teamName = 'player' },
 		},
 		actions = { 'messageWreckResurrected' },
 	},
@@ -86,6 +91,21 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnFeaturesCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnFeatures', seconds = 1, displayed = false },
+	},
+
+	orderReclaimerReclaimAndResCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'orderReclaimerReclaimAndRes', seconds = 2, displayed = false },
+	},
+
+	destroyRocksCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'destroyRocks', seconds = 5, displayed = false },
+	},
 
 	createRockToReclaim = {
 		type = actionTypes.CreateFeatures,

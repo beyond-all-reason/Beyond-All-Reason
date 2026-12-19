@@ -10,22 +10,16 @@ describe("mission_api.battle_log", function()
 	local rulesParams
 	---@type string[]
 	local syncActions
-	---@type string[]
-	local echoes
 
 	before_each(function()
 		GG["MissionAPI"] = { BattleLogRaw = {} }
 		rulesParams = {}
 		syncActions = {}
-		echoes = {}
 		env.Spring.SetGameRulesParam = function(name, value)
 			rulesParams[name] = value
 		end
 		env.SendToUnsynced = function(action)
 			syncActions[#syncActions + 1] = action
-		end
-		env.Spring.Echo = function(message)
-			echoes[#echoes + 1] = message
 		end
 	end)
 
@@ -55,17 +49,32 @@ describe("mission_api.battle_log", function()
 			)
 		end)
 
+		it("publishes an empty speaker key as no speaker", function()
+			battleLog.AddMessage(MessageTypes.Message, "mission.gawain_1", nil, "")
+
+			assert.are.same(
+				{ messageType = MessageTypes.Message, messageKey = "mission.gawain_1" },
+				Json.decode(rulesParams.missionBattleLog_1)
+			)
+		end)
+
+		it("publishes the speaker and the image with their entry", function()
+			local image = "luaui/images/gawain.png"
+			battleLog.AddMessage(MessageTypes.Message, "mission.gawain_1", nil, "mission.speaker_gawain", image)
+
+			assert.are.same({
+				messageType = MessageTypes.Message,
+				messageKey = "mission.gawain_1",
+				speakerKey = "mission.speaker_gawain",
+				image = image,
+			}, Json.decode(rulesParams.missionBattleLog_1))
+		end)
+
 		it("tells unsynced once per message", function()
 			battleLog.AddMessage(MessageTypes.Message, "mission.intro")
 			battleLog.AddMessage(MessageTypes.Objective, "mission.escort")
 
 			assert.are.same({ "MissionBattleLogChanged", "MissionBattleLogChanged" }, syncActions)
-		end)
-
-		it("echoes the message key until a widget displays the log", function()
-			battleLog.AddMessage(MessageTypes.Message, "mission.intro")
-
-			assert.are.same({ "mission.intro" }, echoes)
 		end)
 	end)
 end)

@@ -8,27 +8,32 @@ local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local triggers = {
 
+	startCountdowns = {
+		type = conditionTypes.MissionStarted,
+		actions = { 'spawnSceneCountdown', 'allySelfDestructsCountdown', 'enemyAttacksCountdown' },
+	},
+
 	spawnScene = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 1,
+			countdownID = 'spawnScene',
 		},
 		actions = { 'spawnTarget', 'spawnAlly', 'spawnEnemy' },
 	},
 
 	-- Split off the spawn, since an order does not take on the frame its target unit is spawned.
 	allySelfDestructs = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 3,
+			countdownID = 'allySelfDestructs',
 		},
 		actions = { 'selfDestructAlly' },
 	},
 
 	enemyAttacks = {
-		type = conditionTypes.TimeElapsed,
+		type = conditionTypes.CountdownFinished,
 		parameters = {
-			seconds = 6,
+			countdownID = 'enemyAttacks',
 		},
 		actions = { 'orderEnemyAttack' },
 	},
@@ -37,7 +42,7 @@ local triggers = {
 	targetAttacked = {
 		type = conditionTypes.UnitAttacked,
 		parameters = {
-			unitName = 'target',
+			includeUnit = { unitName = 'target' },
 		},
 		actions = { 'messageTargetAttacked' },
 	},
@@ -45,8 +50,7 @@ local triggers = {
 	tankAttackedRepeatedly = {
 		type = conditionTypes.UnitAttacked,
 		parameters = {
-			unitDefName = 'armstump',
-			teamName = 'player',
+			includeUnit = { unitDefName = 'armstump', teamName = 'player' },
 		},
 		settings = {
 			repeating = true,
@@ -59,8 +63,7 @@ local triggers = {
 	wrongTeamAttacked = {
 		type = conditionTypes.UnitAttacked,
 		parameters = {
-			unitDefName = 'armstump',
-			teamName = 'enemy',
+			includeUnit = { unitDefName = 'armstump', teamName = 'enemy' },
 		},
 		actions = { 'messageWrongTeam' },
 	},
@@ -68,6 +71,21 @@ local triggers = {
 }
 
 local actions = {
+
+	spawnSceneCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'spawnScene', seconds = 1, displayed = false },
+	},
+
+	allySelfDestructsCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'allySelfDestructs', seconds = 3, displayed = false },
+	},
+
+	enemyAttacksCountdown = {
+		type = actionTypes.AddCountdown,
+		parameters = { countdownID = 'enemyAttacks', seconds = 6, displayed = false },
+	},
 
 	spawnTarget = {
 		type = actionTypes.SpawnUnits,

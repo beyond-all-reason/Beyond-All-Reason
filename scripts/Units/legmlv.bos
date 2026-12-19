@@ -4,7 +4,7 @@
 piece  flare1, flare2, base, aimy1, turret, aimx1, sleeve, nanogun, larmor, rarmor, 
 	   susfl, susfr, susbl, susbr, wheelfl, wheelfr, wheelbl, wheelbr;
 
-static-var  notBuilding, currentSpeed, wheelSpeed, moveSpeed, gun;
+static-var  notBuilding, isOpen, currentSpeed, wheelSpeed, moveSpeed, gun;
 
 #define BASEPIECE base
 #define HITSPEED <65.0>
@@ -41,14 +41,20 @@ Create()
 	hide flare2;
 	moveSpeed = get MAX_SPEED;
 	notBuilding = 1;
+	isOpen = 0;
 	gun = 0;
 	call-script TB_Init();
 	SLEEP_UNTIL_UNITFINISHED;
 	start-script WheelControl();
 }
 
-Activate()
+Open()
 {
+	// the open stance and the driving tilt both turn the base, so driving tilt stays off while open
+	isOpen = 1;
+	signal SIGNAL_MOVE;
+	turn base to z-axis <0> speed <40>;
+
 	turn rarmor to z-axis <-30> speed <60>;
 	turn larmor to z-axis <30> speed <60>;
 
@@ -70,7 +76,7 @@ Activate()
 	notBuilding = 0;
 }
 
-Deactivate()
+Close()
 {
 	set INBUILDSTANCE to 0;
 
@@ -98,13 +104,14 @@ Deactivate()
 	move base to y-axis [0] speed [8];
 	turn base to x-axis <0> speed <40>;
 	notBuilding = 1;
+	isOpen = 0;
 }
 
 StartBuilding(heading, pitch)
 {
 	show flare1;
 	show flare2;
-	start-script Activate();
+	start-script Open();
 	while( notBuilding ) sleep 100;
 	signal SIGNAL_BUILD;
 	turn aimy1 to y-axis heading + <180> speed <360.0>;
@@ -120,20 +127,26 @@ StopBuilding()
 	sleep 6000;
 	set-signal-mask 0;
 	signal SIGNAL_BUILD;
-	start-script Deactivate();
+	start-script Close();
 }
 
 StartMoving(reversing)
 {
 	signal SIGNAL_MOVE;
 	set-signal-mask SIGNAL_MOVE;
-	START_TILTBANK;
+	if (!isOpen)
+	{
+		START_TILTBANK;
+	}
 }
 
 StopMoving()
 {
 	signal SIGNAL_MOVE;
-	STOP_TILTBANK;
+	if (!isOpen)
+	{
+		STOP_TILTBANK;
+	}
 }
 
 QueryNanoPiece(pieceIndex)
@@ -144,7 +157,7 @@ QueryNanoPiece(pieceIndex)
 
 AimWeapon1(heading, pitch)
 {
-	start-script Activate();
+	start-script Open();
 	turn aimy1 to y-axis heading + <180> speed <360.0>;
 	wait-for-turn turret around y-axis;
 	set INBUILDSTANCE to 1;

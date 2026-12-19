@@ -5,12 +5,20 @@ local function saveCamera(slot)
 end
 
 local function restoreCamera(slot, duration, easing, clock)
-	SendToUnsynced('MissionCameraRestore', { slot = slot, duration = duration, easing = easing, clock = clock })
+	local cameraActionID = GG['MissionAPI'].Modules.Camera.StartCameraAction()
+	SendToUnsynced('MissionCameraRestore', {
+		cameraActionID = cameraActionID,
+		slot = slot,
+		duration = duration,
+		easing = easing,
+		clock = clock,
+	})
 end
 
 -- Hands the camera back to the player where it is.
 local function stopCamera()
 	SendToUnsynced('MissionCameraStop')
+	GG['MissionAPI'].Modules.Camera.EndCameraControl()
 end
 
 return {

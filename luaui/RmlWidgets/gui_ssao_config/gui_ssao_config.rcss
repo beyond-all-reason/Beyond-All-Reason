@@ -1,0 +1,165 @@
+body {
+	pointer-events: none;
+}
+
+.ssao-root {
+	pointer-events: auto;
+	position: absolute;
+	left: 50vw;
+	top: 8vh;
+	width: 480dp;
+	max-width: 45vw;
+	z-index: 900;
+	font-size: 1.05rem;
+}
+
+.ssao-root .tf-panel-body {
+	max-height: 78vh;
+}
+
+.ssao-handle {
+	cursor: move;
+	flex: 1;
+	padding: 4dp 0 4dp 2dp;
+}
+
+.ssao-reset-btn {
+	flex: 0 0 112dp;
+	height: 28dp;
+}
+
+.ssao-preset {
+	width: 0;
+	min-width: 0;
+}
+
+/* Native select parts cannot receive the normal element palette. */
+.ssao-preset selectvalue,
+.ssao-preset selectbox {
+	background-color: #161620;
+	color: #d8dce4;
+}
+
+.ssao-preset option:hover {
+	background-color: #2b2113;
+	color: #fdc04c;
+}
+
+.ssao-preset selectarrow {
+	border-color: #d8dce4;
+}
+
+.ssao-section-label {
+	font-size: 0.85rem;
+	font-weight: bold;
+	letter-spacing: 0.6dp;
+	color: #9ca3af;
+}
+
+.ssao-help,
+.ssao-footer {
+	font-size: 0.85rem;
+	line-height: 14dp;
+}
+
+.ssao-notice {
+	margin-top: 4dp;
+	font-size: 0.9rem;
+}
+
+.ssao-parameters-frame {
+	padding-left: 4dp;
+	padding-right: 4dp;
+	padding-bottom: 3dp;
+}
+
+.ssao-row {
+	padding: 4dp 5dp 3dp 5dp;
+	margin-bottom: 3dp;
+	border: 1dp #ffffff0a;
+	border-radius: 5dp;
+	background-color: #161620;
+}
+
+.ssao-row:last-child {
+	margin-bottom: 0;
+}
+
+.ssao-row-header {
+	min-height: 18dp;
+}
+
+.ssao-parameter-name {
+	flex: 1;
+	font-size: 1.35rem;
+	font-weight: bold;
+	color: #dce0e8;
+}
+
+.ssao-tooltip {
+	font-size: 1.125rem;
+}
+
+.ssao-reset-btn-small,
+.ssao-step-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 18dp;
+	height: 18dp;
+	flex-shrink: 0;
+	border: 1dp #55556040;
+	border-radius: 4dp;
+	background-color: #32323c;
+	cursor: pointer;
+}
+
+.ssao-reset-btn-small:hover,
+.ssao-step-btn:hover {
+	background-color: #484858;
+	border-color: #8a8aa0bb;
+}
+
+.ssao-control-icon {
+	width: 11dp;
+	height: 11dp;
+}
+
+.ssao-slider-row {
+	min-height: 24dp;
+}
+
+.ssao-slider {
+	flex: 1;
+	width: 0;
+	min-width: 0;
+	height: 24dp;
+}
+
+.ssao-limit {
+	flex: 0 0 auto;
+	font-size: 1.05rem;
+	color: #747b88;
+}
+
+.ssao-value {
+	flex: 0 0 70dp;
+	padding: 1dp 4dp;
+	border: 1dp #40404a60;
+	border-radius: 4dp;
+	background-color: #12121a;
+	font-size: 1.425rem;
+	font-weight: bold;
+	text-align: right;
+}
+
+.ssao-value-text {
+	display: block;
+}
+
+.ssao-feedback {
+	min-height: 18dp;
+	padding: 4dp 6dp;
+	font-size: 0.9rem;
+	text-align: right;
+}

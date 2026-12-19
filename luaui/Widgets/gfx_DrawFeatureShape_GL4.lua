@@ -434,7 +434,7 @@ local function drawFeatureShapeTest(_cmd, _line, args)
 		if featureDefID and x then
 			local pitch, yaw, roll = Spring.GetFeatureRotation(featureID)
 			if not yaw then
-				yaw = (Spring.GetFeatureHeading(featureID) or 0) / 65536 * 2 * math.pi
+				yaw = -(Spring.GetFeatureHeading(featureID) or 0) / 65536 * 2 * math.pi
 				pitch, roll = 0, 0
 			end
 

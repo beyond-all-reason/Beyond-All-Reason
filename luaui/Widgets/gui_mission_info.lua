@@ -332,7 +332,7 @@ function widget:DrawScreen()
 				RectRound(titleRect[1], titleRect[2], titleRect[3], titleRect[4], elementCorner, 1, 1, 0, 0)
 			end)
 			dlistcreated = true
-			WG.guishader.InsertDlist(backgroundGuishader, "missiontext", nil, widget)
+			WG.guishader.InsertDlist(backgroundGuishader, "missiontext", nil, "Mission Info")
 		end
 		showOnceMore = false
 

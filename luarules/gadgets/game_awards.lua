@@ -22,7 +22,7 @@ if gadgetHandler:IsSyncedCode() then
 	local coopInfo = {}
 	local present = {}
 
-	-- economy structures (energy generators, geothermals and converters), derived from def
+	-- economy structures (metal extractors, energy generators, geothermals and converters), derived from def
 	-- properties; storage produces nothing and drops out naturally, lootboxes and scav
 	-- beacons are excluded via their paratrooper tag.
 	-- thresholds mirror the economy classification in snd_notifications.lua: every dedicated
@@ -38,6 +38,7 @@ if gadgetHandler:IsSyncedCode() then
 				and (not ud.energyUpkeep or ud.energyUpkeep < MAX_GENERATOR_ENERGY_UPKEEP)
 			if
 				isGenerator
+				or ud.extractsMetal > 0
 				or ud.windGenerator > 0
 				or ud.tidalGenerator > 0
 				or cp.solar
@@ -48,12 +49,12 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local unitNumWeapons = {}
+	local isCombat = {}
 	local unitCombinedCost = {}
 	for unitDefID, unitDef in pairs(UnitDefs) do
-		local weapons = unitDef.weapons
-		if #weapons > 0 then
-			unitNumWeapons[unitDefID] = #weapons
+		local isEconExtractor = isEcon[unitDefID] and unitDef.extractsMetal > 0
+		if #unitDef.weapons > 0 and not isEconExtractor then
+			isCombat[unitDefID] = true
 		end
 		unitCombinedCost[unitDefID] = unitDef.energyCost + (60 * unitDef.metalCost)
 	end
@@ -143,7 +144,7 @@ if gadgetHandler:IsSyncedCode() then
 
 		--keep track of killing
 		teamInfo[attackerTeamID].allDmg = teamInfo[attackerTeamID].allDmg + cost
-		if unitNumWeapons[unitDefID] then
+		if isCombat[unitDefID] then
 			teamInfo[attackerTeamID].fightDmg = teamInfo[attackerTeamID].fightDmg + cost
 		elseif isEcon[unitDefID] then
 			teamInfo[attackerTeamID].ecoDmg = teamInfo[attackerTeamID].ecoDmg + cost

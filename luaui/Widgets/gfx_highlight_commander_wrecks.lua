@@ -202,9 +202,18 @@ local function removeHighlight(featureID, noUpload)
 	popElementInstance(instanceVBO, featureID, noUpload)
 end
 
+-- on never seen ground under a shroud (WG.shroud): no beam until the ground is seen
+local hiddenWrecks = {} ---@type table<integer, true>
+local shroudGeneration, shroudRevision = 0, 0
+
 local function checkAddHighlight(featureID, noUpload)
 	local resUnitName = SpringGetFeatureResurrect(featureID)
 	if resUnitName ~= nil and shouldHighlight(resUnitName) then
+		local shroud = WG.shroud
+		if shroud and shroud.active and shroud.isFeatureHidden(featureID) then
+			hiddenWrecks[featureID] = true
+			return
+		end
 		addHighlight(featureID, noUpload)
 	end
 end
@@ -221,6 +230,7 @@ local function checkAllFeatures()
 	end
 
 	InstanceVBOTable.clearInstanceTable(instanceVBO)
+	hiddenWrecks = {}
 
 	for _, featureID in ipairs(SpringGetAllFeatures()) do
 		checkAddHighlight(featureID, true)
@@ -247,11 +257,24 @@ function widget:Update(dt)
 	local _, spectatingFullView = SpringGetSpectatingState()
 	local mapDrawMode = SpringGetMapDrawMode()
 
+	local shroud = WG.shroud
+	local generation = shroud and shroud.generation or 0
 	if mapDrawMode ~= prevMapDrawMode then
 		checkAllFeatures()
 	elseif spectatingFullView ~= prevSpectatingFullView then
 		checkAllFeatures()
+	elseif generation ~= shroudGeneration then
+		-- the shroud may hide wrecks again
+		checkAllFeatures()
+	elseif shroud and shroud.revision ~= shroudRevision then
+		for featureID in pairs(hiddenWrecks) do
+			if not shroud.isFeatureHidden(featureID) then
+				hiddenWrecks[featureID] = nil
+				addHighlight(featureID)
+			end
+		end
 	end
+	shroudGeneration, shroudRevision = generation, shroud and shroud.revision or 0
 
 	prevMapDrawMode = mapDrawMode
 	prevSpectatingFullView = spectatingFullView
@@ -262,6 +285,7 @@ function widget:FeatureCreated(featureID, allyTeamID)
 end
 
 function widget:FeatureDestroyed(featureID, allyTeamID)
+	hiddenWrecks[featureID] = nil
 	checkRemoveHighlight(featureID)
 end
 

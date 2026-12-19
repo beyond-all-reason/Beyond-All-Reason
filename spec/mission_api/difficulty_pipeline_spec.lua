@@ -50,7 +50,7 @@ local conditionTypes = conditionDefinitions.Types
 local actionTypes = actionDefinitions.Types
 
 -- Difficulties from luarules/mission_api/difficulties.json.
-local EASY, MEDIUM, HARD = 2, 3, 4
+local EASY, HARD = 2, 4
 
 describe("mission_api difficulty pipeline", function()
 	local logged
@@ -78,7 +78,6 @@ describe("mission_api difficulty pipeline", function()
 			Modules = GG["MissionAPI"].Modules,
 			ActionDefinitions = actionDefinitions,
 			ConditionDefinitions = conditionDefinitions,
-			ManagedObjectives = {},
 			ObjectiveTriggers = {},
 			ObjectiveStages = {},
 		}
@@ -111,43 +110,54 @@ describe("mission_api difficulty pipeline", function()
 		return {
 			InitialStage = "s1",
 			Stages = {
-				s1 = { objectives = { "surviveTimer", "killBots" } },
+				s1 = { objectives = { "surviveTimer", "killBots", "holdBots" } },
 				s2 = { objectives = { "surviveTimer" } },
 			},
 			Objectives = {
 				surviveTimer = {
 					textKey = "survive",
-					amount = { difficulties = { Easy = 2, Hard = 4 } },
-					trigger = {
-						type = conditionTypes.TimeElapsed,
-						parameters = { seconds = { difficulties = { Easy = 90, Hard = 45 } } },
+					type = conditionTypes.TotalUnitsBuilt,
+					parameters = {
+						teamName = "player",
+						unitDefName = { difficulties = { Easy = "armwar", Hard = "armpw" } },
 					},
+					count = { difficulties = { Easy = 2, Hard = 4 } },
 				},
 				killBots = {
 					textKey = "kill",
-					amount = { difficulties = { Easy = 3, Hard = 6 } },
+					type = conditionTypes.TotalUnitsKilled,
+					parameters = { teamName = "player", unitName = "bot" },
+					count = { difficulties = { Easy = 3, Hard = 6 } },
 					nextStage = { difficulties = { Easy = "s1", Hard = "s2" } },
-					trigger = {
-						type = conditionTypes.TotalUnitsKilled,
-						parameters = { teamName = "player", unitName = "bot" },
-					},
+				},
+				holdBots = {
+					textKey = "hold",
+					type = conditionTypes.UnitsOwned,
+					parameters = { teamName = "player", unitName = "bot" },
+					atLeast = { difficulties = { Easy = 1, Hard = 2 } },
 				},
 			},
 			Triggers = {
 				wave = {
-					type = conditionTypes.TimeElapsed,
-					parameters = { seconds = { difficulties = { Easy = 120, Hard = 60 } } },
+					type = conditionTypes.CountdownReached,
+					parameters = {
+						countdownID = "waveTimer",
+						timeRemaining = { difficulties = { Easy = 120, Hard = 60 } },
+					},
 					settings = { difficulties = { "Medium", "Hard" } },
 					actions = { "spawnBots", "announce" },
 				},
 				anyDifficulty = {
-					type = conditionTypes.TimeElapsed,
-					parameters = { seconds = 5 },
+					type = conditionTypes.MissionStarted,
 					settings = { difficulties = {} },
-					actions = { "announce" },
+					actions = { "startWaveTimer", "announce" },
 				},
 			},
 			Actions = {
+				startWaveTimer = {
+					type = actionTypes.AddCountdown,
+					parameters = { countdownID = "waveTimer", seconds = 300 },
+				},
 				spawnBots = {
 					type = actionTypes.SpawnUnits,
 					parameters = {
@@ -192,11 +202,9 @@ describe("mission_api difficulty pipeline", function()
 		assert.are.same({}, logged)
 	end)
 
-	it("resolves trigger parameters and converts the settings gate names to difficulty values", function()
+	it("resolves trigger parameters", function()
 		local missionApi = loadMission(wrappedMission(), HARD)
-		assert.are.equal(60, missionApi.Triggers.wave.parameters.seconds)
-		assert.are.same({ MEDIUM, HARD }, missionApi.Triggers.wave.settings.difficulties)
-		assert.are.same({}, missionApi.Triggers.anyDifficulty.settings.difficulties)
+		assert.are.equal(60, missionApi.Triggers.wave.parameters.timeRemaining)
 	end)
 
 	it("resolves action parameters, including a wrapped loadout", function()
@@ -205,35 +213,30 @@ describe("mission_api difficulty pipeline", function()
 		assert.are.equal(2, #missionApi.Actions.spawnBots.parameters.unitLoadout)
 	end)
 
-	it("resolves objective fields, the synthesized trigger, and managed metadata", function()
+	it("resolves objective fields and copies thresholds onto the condition records", function()
 		local missionApi = loadMission(wrappedMission(), HARD)
 
-		assert.are.equal(4, missionApi.Objectives.surviveTimer.amount)
-		assert.are.equal(6, missionApi.Objectives.killBots.amount)
+		assert.are.equal(4, missionApi.Objectives.surviveTimer.target)
+		assert.are.equal(6, missionApi.Objectives.killBots.target)
 		assert.are.equal("s2", missionApi.Objectives.killBots.nextStage)
+		assert.are.equal(2, missionApi.Objectives.holdBots.target)
 
-		---@type { settings: { repeating: boolean, maxRepeats: number }, parameters: { seconds: number } }
-		local synthesized = missionApi.Triggers.__objective_surviveTimer
-		assert.is_true(synthesized.settings.repeating)
-		assert.are.equal(3, synthesized.settings.maxRepeats)
-		assert.are.equal(45, synthesized.parameters.seconds)
-
-		---@type { amount: number, nextStage: string, parameters: table }
-		local metadata = missionApi.ManagedObjectives[conditionTypes.TotalUnitsKilled][1]
-		assert.are.equal(6, metadata.amount)
-		assert.are.equal("s2", metadata.nextStage)
-		assert.are.equal(missionApi.Objectives.killBots.trigger.parameters, metadata.parameters)
+		---@type { count: number, parameters: { unitDefName: string } }
+		local surviveRecord = missionApi.Triggers.__objective_surviveTimer
+		assert.are.equal(4, surviveRecord.count)
+		assert.are.equal("armpw", surviveRecord.parameters.unitDefName)
+		assert.are.equal(6, missionApi.Triggers.__objective_killBots.count)
+		assert.are.equal(2, missionApi.Triggers.__objective_holdBots.atLeast)
 	end)
 
 	it("resolves the same mission differently on another difficulty", function()
 		local missionApi = loadMission(wrappedMission(), EASY)
-		assert.are.equal(120, missionApi.Triggers.wave.parameters.seconds)
+		assert.is_nil(missionApi.Triggers.wave)
 		assert.are.equal(1, #missionApi.Actions.spawnBots.parameters.unitLoadout)
-		assert.are.equal(2, missionApi.Objectives.surviveTimer.amount)
-		assert.are.equal(1, missionApi.Triggers.__objective_surviveTimer.settings.maxRepeats)
-		---@type { nextStage: string }
-		local metadata = missionApi.ManagedObjectives[conditionTypes.TotalUnitsKilled][1]
-		assert.are.equal("s1", metadata.nextStage)
+		assert.are.equal(2, missionApi.Objectives.surviveTimer.target)
+		assert.are.equal(2, missionApi.Triggers.__objective_surviveTimer.count)
+		assert.are.equal("s1", missionApi.Objectives.killBots.nextStage)
+		assert.are.equal(1, missionApi.Triggers.__objective_holdBots.atLeast)
 	end)
 
 	it("validates and resolves the difficulties_test dev mission cleanly", function()
@@ -242,17 +245,25 @@ describe("mission_api difficulty pipeline", function()
 		local missionApi = loadMission(mission, HARD)
 
 		assert.are.same({}, logged)
-		assert.are.equal(8, missionApi.Triggers.spawnWave.parameters.seconds)
-		assert.are.equal(4, missionApi.Objectives.surviveWaves.amount)
-		assert.are.same({ MEDIUM, HARD }, missionApi.Triggers.hardOnly.settings.difficulties)
+		local spawnWaveSeconds
+		for _, action in pairs(missionApi.Actions) do
+			if action.type == actionTypes.AddCountdown and action.parameters.countdownID == "spawnWave" then
+				spawnWaveSeconds = action.parameters.seconds
+			end
+		end
+		assert.are.equal(8, spawnWaveSeconds)
+		assert.are.equal(4, missionApi.Objectives.surviveWaves.target)
 	end)
 
 	it("aborts on an invalid difficulty value even when the played difficulty is valid", function()
 		local _, result = loadMission({
 			Triggers = {
 				wave = {
-					type = conditionTypes.TimeElapsed,
-					parameters = { seconds = { difficulties = { Easy = 120, Hard = "soon" } } },
+					type = conditionTypes.CountdownReached,
+					parameters = {
+						countdownID = "waveTimer",
+						timeRemaining = { difficulties = { Easy = 120, Hard = "soon" } },
+					},
 					actions = { "announce" },
 				},
 			},

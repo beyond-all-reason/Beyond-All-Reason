@@ -1,0 +1,73 @@
+<rml>
+<head>
+	<link type="text/rcss" href="../terraform_shared/styles.rcss" />
+	<link type="text/rcss" href="../terraform_shared/rml-utility-classes.rcss" />
+	<link type="text/rcss" href="../terraform_shared/palette-standard-global.rcss" />
+	<link type="text/rcss" href="../gui_terraform_brush/gui_terraform_brush.rcss" />
+	<link type="text/rcss" href="gui_ssao_config.rcss" />
+</head>
+<body data-model="ssao_config_model" class="text-light">
+	<div id="ssao-root" class="ssao-root widget-shadow rounded-md bg-darkest p-2-5">
+		<div class="tf-header mb-2">
+			<div class="tf-header-top">
+				<div id="ssao-handle" class="ssao-handle tf-drag-handle tf-title text-outline-darker">
+					<div class="tf-title-gem"></div>
+					<span class="tf-title-main">SSAO</span>
+					<span class="tf-title-accent">CONFIG</span>
+				</div>
+				<div class="tf-header-top-btns">
+					<div class="tf-header-btn tf-quit-btn" data-event-click="onClose()">
+						<img class="tf-header-icon" src="/luaui/images/terraform_brush/close.png" />
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="tf-panel-body">
+			<div data-if="!available" class="ssao-notice tf-notice-banner">SSAO is unavailable. Enable the SSAO widget first. Unsupported GPUs cannot run SSAO.</div>
+			<div data-if="available">
+				<div class="tf-section-frame">
+					<div class="tf-section-title-row"><div class="ssao-section-label">QUALITY PRESET</div></div>
+					<div class="flex flex-row items-center gap-1">
+						<select class="ssao-preset tf-preset-input" data-event-mousedown="onPresetActivate()" data-event-keydown="onPresetActivate()" data-event-blur="onPresetBlur()" data-event-change="onPreset()">
+							<option data-for="preset : presets" data-attr-value="preset.id" data-attrif-selected="preset.selected">{{preset.label}}</option>
+						</select>
+						<div class="tf-action-btn ssao-reset-btn" data-event-click="onReset()"><span class="tf-action-btn-text">Reset tuning</span></div>
+					</div>
+					<div class="ssao-help text-medium mt-1">Changes apply live and are saved. Reset restores defaults plus the selected preset.</div>
+				</div>
+
+				<div class="tf-section-frame ssao-parameters-frame">
+					<div class="tf-section-title-row"><div class="ssao-section-label">SHADER PARAMETERS</div></div>
+					<div class="ssao-rows">
+						<div data-for="row : rows" class="ssao-row">
+							<div class="ssao-row-header flex flex-row items-center gap-1">
+								<div class="ssao-parameter-name">{{row.name}}</div>
+								<div class="ssao-reset-btn-small" title="Reset parameter" data-event-click="onParameterReset(row.name)">
+									<img class="ssao-control-icon" src="/luaui/images/terraform_brush/undo.png" />
+								</div>
+							</div>
+							<div class="ssao-tooltip text-medium">{{row.tooltip}}</div>
+							<div class="ssao-slider-row flex flex-row items-center gap-1">
+								<div class="ssao-limit text-medium">{{row.minimum}}</div>
+								<div class="ssao-step-btn" data-event-click="onParameterStep(row.name, -1)">
+									<img class="ssao-control-icon" src="/luaui/images/terraform_brush/minus.png" />
+								</div>
+								<input type="range" class="ssao-slider tf-slider" data-attr-min="row.min" data-attr-max="row.max" data-attr-step="row.step" data-attr-value="row.sliderValue"
+									data-event-mousedown="onSliderPress(row.name)" data-event-keydown="onSliderKey(row.name)" data-event-blur="onSliderBlur()" data-event-change="onParameter(row.name)" />
+								<div class="ssao-step-btn" data-event-click="onParameterStep(row.name, 1)">
+									<img class="ssao-control-icon" src="/luaui/images/terraform_brush/plus.png" />
+								</div>
+								<div class="ssao-limit text-medium">{{row.maximum}}</div>
+								<div class="ssao-value text-info"><span class="ssao-value-text" data-if="row.name == activeSlider">{{activeValue}}</span><span class="ssao-value-text" data-if="row.name != activeSlider">{{row.formatted}}</span></div>
+							</div>
+						</div>
+					</div>
+				</div>
+				<div class="ssao-feedback text-info">{{editing}}</div>
+			</div>
+			<div data-if="error != ''" class="text-danger mt-1">{{error}}</div>
+			<div class="ssao-footer text-medium mt-1">Close / Escape to hide. /ssaoconfig to reopen.</div>
+		</div>
+	</div>
+</body>
+</rml>

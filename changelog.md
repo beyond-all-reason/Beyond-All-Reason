@@ -1,3 +1,181 @@
+# December
+- [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
+- [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
+- [T2 Artillery (Mauser, Quaker)]
+  - -20% metalcost
+  - -12 speed
+  - +10% health
+  - +5% DPS
+  - 180 → 140 degree firing arc
+  - Edgeeffectiveness 0.65 → 0.15
+  - accurate vs immobile targets
+- [Rattlesnake, Persecutor]
+  - Impulse 0.5 → 1.0 (low traj), 0.5 → 1.5 (high traj)
+  - Edgeeffectiveness 0.4 → 0.15
+- [Agitator, Gauntlet]
+  - 1250m / 12500e / 19300 bt → 1100m / 12000e / 21000 bt cost, 3050 → 3400 health (Armada)
+  - 1300m / 13500e / 17400 bt → 1150m / 13000e / 22000 bt cost, 3250 → 3800 health (Cortex)
+  - Impulse 0.5 → 1.0 (low traj)
+  - Edgeeffectiveness 0.4 → 0.15
+  - 450 → 430 projectile speed in low trajectory
+  - 600 → 430 projectile speed, and removal of custom gravity in high trajectory → lower arc, longer flight time
+- [Cerberus] 0.85 → 0.15 edgeeffectiveness, 192 → 200 AoE, +10% DPS
+- [Vanguard] 0.65 → 0.15 Edgeeffectiveness, 192 → 220 AoE, +3% DPS
+- [Catapult] 0.65 → 0.5 Edgeeffectiveness, 96 → 104 AoE
+- [Banisher] 0.55 → 0.5 Edgeeffectiveness, 128 → 130 AoE
+- [Recluse] 0.65 → 0.5 Edgeeffectiveness, 90 → 100 AoE, -4% DPS
+- [Janus] 0.15 → 0.5 Edgeeffectiveness, 128 → 108 AoE
+- [Wasp] 0.15 → 0.5 Edgeeffectiveness, 128 → 108 AoE
+- [Liche] 0.65 → 0.5 Edgeeffectiveness, 256 → 280 AoE
+- [Karganeth] 0.15 → 0.5 Edgeeffectiveness, 64 → 56 AoE
+- [LPRCs] Impulse 1.1x → 1.5x
+- [Gorgon] Impulse added
+- [Pitbull] Impulse added, damage reduction vs ships removed, targetmoveerror removed
+- [Scorpion] Damage reduction vs ships removed, targetmoveerror removed
+- [Pounder]
+  - -11% damage
+  - +11% impulse modifier → impulse strength is unchanged
+- [Crawling bombs]
+  - -11% speed
+- [Hound] 
+  - 1138 → 900 turnrate
+  - -5% DPS
+  - +5% m/e/bt cost
+- [Gunslinger]
+  - 24 → 36 AoE
+  - +13% DPS
+- [Fatboy] 
+  - 300 → 280 AoE
+  - 100 leadlimit (won't lead when aiming at a moving target, more than that from its current position → less friendly fire)
+- [Jaguar]
+  - 1060 → 1150 health
+- [Bull] 
+  - Predictboost 0 → 0.4 (better accuracy vs moving targets)
+  - 4650 → 5100 health
+  - 950 → 1000 m
+  - 13000 → 14000 e
+  - 23000 → 25000 bt cost
+- [Tremor]
+  - 3000 → 5000 health
+  - 40.5 → 41 speed
+  - higher weaponvelocity / arc, removed custom mygravity → similar flight time (fixes weapon bugging out when firing uphill sometimes)
+- [Tzar] 
+  - 292 → 260 AoE
+  - 100 leadlimit (won't lead when aiming at a moving target, more than that from its current position)
+  - 7800 → 10000 health
+  - 1650 → 2000 m
+  - 28000 → 30000 e
+  - 40000 → 50000 bt cost
+- [Flak Trucks]
+  - 619 → 400 turnrate
+  - -9% DPS
+- [Shiva] 
+    - 48 → 45 speed 
+    - 9400 → 10000 health
+    - 2s → 2.2s reloadtime, 100 leadlimit (cannon)
+    - 800 → 900 range, 750 → 850 damage (missile)
+    - 1700 → 1900 m
+    - 23000 → 28000 e
+    - 40000 → 60000 bt cost
+- [Marauder]
+    - 94.5 → 92 speed
+    - turnrate 1214 → 800
+    - 12 → 36 AoE
+    - Impulse added
+    - Improved accuracy (predictboost 0.3, remove targetmoveerror)
+- [Razorback]
+    - 69 → 66 speed
+    - 13300 → 11000 health
+    - -20% DPS
+    - 3800 → 3000m
+    - 68000 → 60000e
+    - 120000 → 100000bt cost
+- [Juggernaut]
+    - 0.12 → 0.04 acceleration
+    - 437 → 400 turnrate
+    - 112 →100 AoE, 0.65 → 0.9 edgeeffectiveness, 1x →2x impulse (Cannon)
+    - 950 → 1100 missile range
+- [Titan]
+    - 45.6 → 45 speed
+    - 0.12 → 0.04 acceleration
+    - 1214 → 500 turnrate
+    - 860 → 1000 missile range
+    - Able to crush T2 walls
+- [Buccaneer]
+  - 54 -> 58 speed
+- [Paladin]
+  - 60 -> 64 speed
+  - Gets weapon matching with Turtle's gauss cannon:
+  - 16 → 64 AoE
+  - Impulse added
+  - 500 → 480 range
+  - +6% DPS
+  - 550 → 600 weaponvelocity
+- [Missile Ships]
+  - 61.4 → 44 Speed, 3350 → 5000 health (Cortex)
+  - 63   → 46 Speed, 3350 → 4500 health (Armada)
+  - 10000 → 30000 energycost, 24000 → 40000 buildtime
+  - 68 AoE / 0.15 EE → 68 AoE / 0.5 EE (Cortex)
+  - 75 AoE / 0.65 EE → 68 AoE / 0.5 EE (Armada) (Previously Armada ship just had much better AoE, despite the ships having same cost and DPS. There is also no way to see those stats ingame so hard to notice)
+- [Despot]
+  - 53.1 → 42 speed
+  - 950 → 1050 range, -10% DPS (cannon)
+  - 51000 → 75000 buildtime
+- [Dreadnought]
+  - 57.9 → 46 speed
+  - 9800 → 10000 health
+  - 880 → 1000 range, 140 → 120 AoE
+  - 50000 → 70000 buildtime
+- [Black Hydra]
+  - 310 000 → 450 000 buildtime
+  - 190 000 → 250 000 energycost
+  - 49.5 → 41 speed
+  - 0.008 → 0.01 acceleration/deceleration
+- [Epoch]
+  - 310 000 → 430 000 buildtime
+  - 190 000 → 250 000 energycost
+  - 53.8 → 45 speed
+- [Minelayers]
+    - Able to reclaim
+    - 65m → 95m cost, 450 → 600 health (Cortex)
+    - 57m → 90m cost, 335 → 450 health (Armada)
+    - 52m → 85m cost, 210 → 350 health (Legion)
+- [Mines]
+  - Heavy mine 2800e / 700 bt → 2500e / 500 bt
+  - Consistent build grid locations across builders: fixed for T2 engineers and Commando.
+  - Medium mines are selected by default in the Commando's grid combat menu.
+- [T1 vehicle constructors]
+    - -15% health
+- [T2 mexes]
+    - Standardised across factions
+    - 620m / 7700e / 14900bt → 640m / 9000e / 15000bt (Armada)
+    - 640m / 8100e / 14100bt → 640m / 9000e / 15000bt (Cortex / Legion)
+    - 2800 → 2400 health (Armada)
+    - 3900 → 2400 health (Cortex)
+- [T2 shipyards]
+    - Cheaper to match the cost of land T2 factories
+    - 2900m / 9700e / 24000 bt → 2600m / 15000e / 27000bt
+- [Extra Units]
+  - New unit: the Mygalomorph. Replaces the Epic Pawn in the Armada Gantry.
+  - Forge renamed to Smithy. Metal cost 330 -> 310, health 2000 -> 1500, speed 49.5 -> 62, buildpower 140 -> 120, no EMP resist. Flamethrower range 410 -> 215, area of effect 128 -> 48, DPS 158 -> 153, and made accurate.
+  - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
+  - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
+  - Dragon's Constitution health 9600 -> 5600, metal cost 1250 -> 1060
+  - Obligator missile damage 255 -> 314
+- [Scavengers]
+  - New final boss: the Devourer. Its weapons fire in turns.
+  - Devour Ability: the boss grows hungry over time, shown as a Boss Hunger bar on the Scavengers panel. When hungry it attempts to consume all that's around it. If it eats enough, it releases a deadly blast.
+  - Raise Ability: once below 60% health it resurrects wrecks to become its Scavenger servants.
+  - Burnout Ability: it stops, marks three zones on the ground around it, then sets them ablaze with a deadly electric fire from the inside out.
+  - Healback Ability: after losing a lot of health quickly, it restores some of what's lost and shields itself for a few seconds. Damage absorbed by that shield heals it.
+  - Overheats when in battle. When overheated it stops and takes extra damage, then releases a shockwave as it recovers.
+  - It stomps to push back units that crowd it.
+  - The previous final boss is now called Colossus and appears as a miniboss, one alive at most.
+  - Each boss is a single unit and its stats follow the lobby difficulty. Health scales with player count and map size.
+  - Endless mode spawns one more boss each round.
+- [Fixed] 
+  - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
+
 # November
 - [Zombies]
   - Zombies that can cloak will now cloak and uncloak from intermittently.
@@ -30,14 +208,22 @@
   - Support units stay on hold position when their lab is on maneuver or roam: Ballista, Barrage, Belcher, Inferno, Medusa, Salacia, Hippocampus, Lance, Wheelie
   - Commander D-Gun damage to raptor queens 99999 -> 10, scav bosses 1000 -> 10
 - [Fixed]
+  - Aircraft shot while landed use their normal death explosion damage and radius. Aircraft shot in flight use their full crash explosion by default.
+  - Transport load and unload orders are more reliable, and transports keep their command queues intact.
+  - Units clearing a build site move a shorter distance and do better at remaining clear until the build starts.
   - Rejoining a match in progress after having units taken no longer leaves you stuck with a unit limit of zero.
   - Capturing or sharing carriers and drones checks your current unit limit and handles the transfer correctly.
   - Allied AI can be taken in singleplayer again, but not in multiplayer. Work continues with the take command.
+  - Spies stun scavenger anti-nukes for the full 20 seconds, the same as normal anti-nukes.
   - Resigning during a pause would turn players into spectators who could not unpause, and the game would never end.
+  - Split area commands only go to selected units capable of performing them. This already worked with load/unload and now is more general.
   - DGun Stall Assist is much better at clearing Wait commands on constructors and factories after you DGun.
   - Prevented an uncommon crash caused by units being deleted mid-update when a team is wiped out after losing.
   - A bug in the animation compiler caused some calls to start or stop an animation also to begin their reverse animation. For example, stopping a radar dish from spinning also started the spin, and vice versa.
   - Shields block explosions and projectiles by the same rules. Applies mostly to FFA. Non-allied damage is always blocked, even against other non-allies.
+  - Widgets that crash or shutdown no longer claim the mouse, keyboard, game pauses, or hiding/showing the interface.
+  - Scavenger constructors and factories show the normal grid menu layout in games with ruins or zombies, not only against the Scavengers AI.
+  - Zombie wrecks sometimes rose as a whole pack again instead of a single unit, most visibly with commanders.
 
 # October
 - [Lava] will now damage unit wrecks, rocks, and other metal containing features.
@@ -76,9 +262,7 @@
 - [Tiger] 462 -> 410 LoS, DPS -4%, Projectile velocity 410 -> 330
 - [Cortex Gantry] 8400m -> 8000m cost
 - [Vertical launcher weapons]
-  - October 20th: Mobile units reverted to using old flight path behavior with linear descent. Flight speeds changed accordingly. Missile launcher buildings keep the new flight path.
-  - ~~Acceleration and other flight characteristics finetuned, to better fit last month's change. Results in a slightly (~10%) faster time to hit a target at max range.~~
-  - ~~Hotfix: Ambassador, Negotiator, and Boreas were undodgeable. Lowered their projectile speed buff to 30% and retuned them.~~
+  - October 20th: Mobile units reverted to using old flight path behavior with linear descent. Flight speeds changed accordingly. The missiles follow a higher trajectory than pre-patch. Missile launcher buildings keep the new flight path.
   - Edgeeffectiveness (damage falloff rate) set for all non-EMP, non-nuke vertical launch missiles to 0.5, and impulse set to 1.
   - Individual unit changes:
     - Missile Hovercraft: EE 0.15 -> 0.5, Impulse added

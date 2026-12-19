@@ -1,4 +1,5 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
+local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
 local CMD_INSERT = CMD.INSERT
 local CMD_ANY    = CMD.ANY
@@ -22,11 +23,11 @@ local CMD_BUILD  = CMD.BUILD
 
 -- Commands here use the engine commandID, including build orders, which we must convert,
 -- or are matched against one of the Command qualifiers: "AnyCommand" or "AnyUnitDef".
-local function matchesCommand(command, cmdID, cmdParams)
+local function matchesCommand(command, cmdID, fromInsert)
 	return (command == CMD_ANY and cmdID)
 		or (command == CMD_BUILD and cmdID < 0)
 		or (cmdID == command)
-		or (cmdID == CMD_INSERT and cmdParams and matchesCommand(command, cmdParams[2]))
+		or (command == CMD_INSERT and fromInsert ~= nil)
 end
 
 -- A factory runs only its non-queueing commands. Build and rally orders it
@@ -38,13 +39,12 @@ end
 
 return {
 	type = 'UnitOrdered',
+	kind = ConditionKinds.Event,
 	parameters = {
 		{ name = 'command',              required = true,  type = ParameterTypes.Command },
-		{ name = 'unitName',             required = false, type = ParameterTypes.UnitName },
-		{ name = 'unitDefName',          required = false, type = ParameterTypes.UnitDefName },
-		{ name = 'teamName',             required = false, type = ParameterTypes.TeamName },
+		{ name = 'includeUnit',          required = true,  type = ParameterTypes.UnitFilter },
+		{ name = 'excludeUnit',          required = false, type = ParameterTypes.UnitFilters },
 		{ name = 'ignoreMissionActions', required = false, type = ParameterTypes.Boolean },
-		requiresOneOf = { 'unitName', 'unitDefName' },
 	},
 	callins = {
 		-- The trigger wants an incoming order that is likely to be executed by the recipient unit.
@@ -54,14 +54,11 @@ return {
 		--
 		-- Missing normal orders is okay; these are "unlikely to be executed by the recipient unit".
 		-- For orders that go to the factory queue specifically, though, we need a separate trigger.
-		UnitCommand = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, cmdID, cmdParams)
-			if not matchesCommand(trigger.parameters.command, cmdID, cmdParams) then
+		UnitCommand = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, fromInsert)
+			if not matchesCommand(trigger.parameters.command, cmdID, fromInsert) then
 				return
 			end
 			if UnitDefs[unitDefID].isFactory then
-				if cmdID == CMD_INSERT and cmdParams then
-					cmdID = cmdParams[2]
-				end
 				if not factoryLikelyExecutes(unitID, cmdID) then
 					return
 				end
@@ -70,13 +67,7 @@ return {
 				return
 			end
 
-			if trigger.parameters.unitName and not context.DoesUnitHaveName(unitID, trigger.parameters.unitName) then
-				return
-			end
-			if trigger.parameters.unitDefName and trigger.parameters.unitDefName ~= UnitDefs[unitDefID].name then
-				return
-			end
-			if trigger.parameters.teamName and trigger.parameters.teamName ~= unitTeam then
+			if not context.IsUnitIncluded(unitID, trigger.parameters, unitDefID, unitTeam) then
 				return
 			end
 			context.ActivateTrigger(trigger)

@@ -350,8 +350,17 @@ end
 
 ---Builds one distortion instance buffer and attaches its VAO.
 ---@return InstanceVBOTable? instanceTable `nil` when the buffer could not be created.
-local function createDistortionInstanceVBO(vboLayout, vertexVBO, numVertices, indexVBO, VBOname, unitIDattribID)
-	local targetDistortionVBO = InstanceVBOTable.makeInstanceVBOTable(vboLayout, 16, VBOname, unitIDattribID)
+local function createDistortionInstanceVBO(
+	vboLayout,
+	vertexVBO,
+	numVertices,
+	indexVBO,
+	VBOname,
+	unitIDattribID,
+	initialSize
+)
+	local targetDistortionVBO =
+		InstanceVBOTable.makeInstanceVBOTable(vboLayout, initialSize or 16, VBOname, unitIDattribID)
 	if vertexVBO == nil or targetDistortionVBO == nil then
 		goodbye("Failed to make " .. VBOname)
 	end
@@ -446,7 +455,8 @@ local function initGL4()
 
 	local pointVBO, numVerts, pointIndexVBO, numIndices = InstanceVBOTable.makeSphereVBO(8, 4, 1) -- could use an icosahedron (v12/i60/f20) maybe?
 	--spEcho('numVerts', numVerts, numIndices) -- (v45, i144, f45) for a sphere
-	pointDistortionVBO = createDistortionInstanceVBO(vboLayout, pointVBO, nil, pointIndexVBO, "Point Distortion VBO")
+	pointDistortionVBO =
+		createDistortionInstanceVBO(vboLayout, pointVBO, nil, pointIndexVBO, "Point Distortion VBO", nil, 256)
 	unitPointDistortionVBO =
 		createDistortionInstanceVBO(vboLayout, pointVBO, nil, pointIndexVBO, "Unit Point Distortion VBO", 10)
 	projectilePointDistortionVBO =
