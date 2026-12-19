@@ -426,6 +426,8 @@ local fsSrc = [[
 
 uniform sampler2D fireTex;
 uniform sampler2D smokeTex;
+uniform vec4 fireRect;
+uniform vec4 smokeRect;
 
 in DataVS {
 	vec2 texCoords;
@@ -451,7 +453,7 @@ void main(void)
 			(fireCol + texCoords.x) * 0.125,
 			(fireRow + texCoords.y) * (1.0 / 12.0)
 		);
-		texSample = texture(fireTex, atlasUV);
+		texSample = texture(fireTex, fireRect.xy + atlasUV * fireRect.zw);
 
 		vec3 color = particleColor.rgb * texSample.rgb;
 		float coreBright3 = texSample.r * texSample.r * texSample.r;
@@ -466,7 +468,7 @@ void main(void)
 			(animFrame + texCoords.x) * 0.125,
 			(clamp(rowVariant, 0.0, 7.0) + texCoords.y) * 0.125
 		);
-		texSample = texture(smokeTex, atlasUV);
+		texSample = texture(smokeTex, smokeRect.xy + atlasUV * smokeRect.zw);
 
 		vec3 color = particleColor.rgb * texSample.rgb;
 		float a = texSample.a * particleColor.a;
@@ -481,8 +483,7 @@ void main(void)
 -- State
 --------------------------------------------------------------------------------
 
----@type InstanceVBOTable?
-local particleVBO = nil
+local particleVBO = nil ---@as InstanceVBOTable
 local particleShader = nil
 
 -- [deathFrame] = live particles expiring that frame
@@ -867,6 +868,12 @@ local shaderSourceCache = {
 }
 
 local function initGL4()
+	local fireRect, smokeRect
+	local getExplosionsAtlasTexture = require("luarules/gadgets/include/textures").GetExplosionsAtlasTexture
+	fireTexture, fireRect = getExplosionsAtlasTexture(fireTexture)
+	smokeTexture, smokeRect = getExplosionsAtlasTexture(smokeTexture)
+	shaderSourceCache.uniformFloat = { fireRect = fireRect, smokeRect = smokeRect }
+
 	-- load the textures now: the first draw's lazy load stalled that frame (BARFlame02.tga ~70 ms)
 	gl.DeleteList(gl.CreateList(function()
 		glTexture(0, fireTexture)
