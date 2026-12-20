@@ -1265,7 +1265,7 @@ function state.updateChatInputGuishader(left, bottom, right, top)
 		RectRound(left, bottom, right, top, elementCorner)
 	end)
 	WG.guishader.RemoveDlist("chatinput")
-	WG.guishader.InsertDlist(state.chatInputGuishaderDlist, "chatinput", nil, widget)
+	WG.guishader.InsertDlist(state.chatInputGuishaderDlist, "chatinput", nil, "Chat")
 end
 
 function state.drawEmojiPickerButton(rect, iconSize)
@@ -1324,7 +1324,7 @@ function state.drawEmojiPickerGrid(inputAlpha, inputFontSize)
 	glColor(0, 0, 0, inputAlpha * 1.12)
 	RectRound(pickerLeft, pickerBottom, pickerRight, pickerTop, elementCorner * 0.7, 0, 0, 1, 1)
 	if WG.guishader then
-		WG.guishader.InsertRect(pickerLeft, pickerBottom, pickerRight, pickerTop, "chatinputemojipicker", widget)
+		WG.guishader.InsertRect(pickerLeft, pickerBottom, pickerRight, pickerTop, "chatinputemojipicker", "Chat")
 	end
 	for i = 1, #emojiAutocompleteAliases do
 		local col = (i - 1) % pickerColumns
@@ -2142,6 +2142,19 @@ function state.watchServerLink(dt)
 	end
 end
 
+-- The input is open while no one has the keyboard: a window took it meanwhile (the settings' search) and let it go
+-- on closing, so typing would trigger hotkeys. Take it back.
+function state.reclaimText()
+	if widgetHandler.textOwner or not showTextInput then
+		return
+	end
+	widgetHandler.textOwner = widget
+	if not state.mapmarkTriggerDown and not state.mapmarkTextInputPending then
+		Spring.SDLStartTextInput() -- (the window stopped it)
+	end
+	updateTextInputDlist = true
+end
+
 function widget:Update(dt)
 	if gameOver and not Spring.IsReplay() then
 		state.watchServerLink(dt)
@@ -2151,6 +2164,8 @@ function widget:Update(dt)
 	if state.mapDrawActive and not state.isMapDrawKeyPressed() then
 		state.stopMapDraw()
 	end
+
+	state.reclaimText()
 
 	if inputMode == "label" and state.mapmarkTriggerDown then
 		if state.areMapmarkTriggerKeysPressed() == false then
@@ -2629,7 +2644,7 @@ drawChatInput = function()
 						x2 - elementPadding,
 						yPos,
 						"chatinputautocomplete",
-						widget
+						"Chat"
 					)
 				end
 				local addHeight = floor((inputFontSize * scale) * 1.35) - autocLineHeight
@@ -2682,7 +2697,7 @@ drawChatInput = function()
 					"o"
 				)
 				if WG.guishader then
-					WG.guishader.InsertRect(infoLeft, infoBottom, infoRight, infoTop, "chatinputinfo", widget)
+					WG.guishader.InsertRect(infoLeft, infoBottom, infoRight, infoTop, "chatinputinfo", "Chat")
 				end
 			else
 				if WG.guishader then
@@ -3102,7 +3117,7 @@ function state.setChatBlurArea(left, bottom, right, top)
 				or area[5] ~= guishader
 			)
 		then
-			guishader.InsertRect(left, bottom, right, top, "chat", widget)
+			guishader.InsertRect(left, bottom, right, top, "chat", "Chat")
 			state.chatBlurArea = { left, bottom, right, top, guishader }
 		end
 	elseif area then

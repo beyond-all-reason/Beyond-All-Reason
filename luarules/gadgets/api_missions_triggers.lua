@@ -63,7 +63,9 @@ local wasUnderConstruction = {}
 -- Local bookkeeping for various concerns: build, reclaim, detection, transfer.
 local teamReclaimIncome = {}
 local teamReclaimIncomeSnapshot = {}
-local reclaimedFeatures = {}
+local metalBeforeReclaimStep = {} ---@type table<FeatureID, number?>
+local energyBeforeReclaimStep = {} ---@type table<FeatureID, number?>
+local featureReclaimTeam = {}
 local buildPlacements = {}
 local buildFrameOwners = {}
 local constructionStarts = {}
@@ -385,6 +387,22 @@ local function hasConstructionStarted(buildeeID, triggerID)
 	return claims and claims[triggerID]
 end
 
+local function addIncomeFromReclaimStep(featureID)
+	local metalBefore = metalBeforeReclaimStep[featureID]
+	if not metalBefore then
+		return
+	end
+	metalBeforeReclaimStep[featureID] = nil
+
+	local energyBefore = energyBeforeReclaimStep[featureID] ---@as number
+	energyBeforeReclaimStep[featureID] = nil
+
+	local metal, _, energy = Spring.GetFeatureResources(featureID) ---@type number, number, number
+	local t = table.ensureTable(teamReclaimIncome, featureReclaimTeam[featureID])
+	t.metal = (t.metal or 0) + metalBefore - metal
+	t.energy = (t.energy or 0) + energyBefore - energy
+end
+
 ----------------------------------------------------------------
 --- Call-ins:
 ----------------------------------------------------------------
@@ -395,12 +413,6 @@ function gadget:GameStart()
 end
 
 function gadget:GameFrame(frameNumber)
-	if frameNumber % Game.gameSpeed == 0 then
-		-- Reset reclaim income counters (read by ResourceIncome handlers):
-		teamReclaimIncomeSnapshot = teamReclaimIncome
-		teamReclaimIncome = {}
-	end
-
 	-- Displayed countdowns tick together on whole seconds, non-displayed ones
 	-- relative to their creation frame (see Decrement() in countdowns.lua):
 	local endedCountdownIDs, countdownTicks = countdowns.Decrement(frameNumber)
@@ -426,6 +438,11 @@ function gadget:GameFrame(frameNumber)
 end
 
 function gadget:GameFramePost(frameNumber)
+	if frameNumber % Game.gameSpeed == 0 then
+		teamReclaimIncomeSnapshot = teamReclaimIncome
+		teamReclaimIncome = {}
+	end
+
 	if detectionCount > 0 then
 		detectionLevels.BeginUpdate()
 		dispatchConditionCallin("DetectionUpdate", detections)
@@ -614,8 +631,8 @@ function gadget:AllowUnitBuildStep(builderID, builderTeamID, unitID, unitDefID, 
 	if buildStep < 0 then
 		local health, maxHealth, _, _, buildProgress = Spring.GetUnitHealth(unitID)
 		if health and maxHealth and (health + maxHealth * buildStep) <= 0 then
-			local unitDef = UnitDefs[unitDefID] ---@as table
-			local reclaimMetal = unitDef.metalCost * (buildProgress or 1) * RECLAIM_UNIT_EFFICIENCY
+			local _, metalCost = Spring.GetUnitCosts(unitID) ---@as number, number
+			local reclaimMetal = metalCost * (buildProgress or 1) * RECLAIM_UNIT_EFFICIENCY
 
 			local t = table.ensureTable(teamReclaimIncome, builderTeamID)
 			t.metal = (t.metal or 0) + reclaimMetal
@@ -625,17 +642,22 @@ function gadget:AllowUnitBuildStep(builderID, builderTeamID, unitID, unitDefID, 
 end
 
 function gadget:AllowFeatureBuildStep(builderID, builderTeamID, featureID, featureDefID, buildStep)
+	addIncomeFromReclaimStep(featureID)
+
 	-- Negative buildStep means reclaim
 	if buildStep < 0 then
-		local featureDef = FeatureDefs[featureDefID] ---@as table
-		reclaimedFeatures[featureID] = builderTeamID
+		featureReclaimTeam[featureID] = builderTeamID
 
-		-- Accumulate reclaim incomes - buildStep is fraction of feature's total reclaim
-		local t = table.ensureTable(teamReclaimIncome, builderTeamID)
-		t.metal = (t.metal or 0) + math.abs(buildStep) * featureDef.metal
-		t.energy = (t.energy or 0) + math.abs(buildStep) * featureDef.energy
+		-- Reclaim Fix enlarges the step, so the team receives more than buildStep's fraction.
+		local metal, _, energy = Spring.GetFeatureResources(featureID)
+		metalBeforeReclaimStep[featureID] = metal
+		energyBeforeReclaimStep[featureID] = energy
 	end
 	return true
+end
+
+function gadget:FeatureBuildStepPost(featureID)
+	addIncomeFromReclaimStep(featureID)
 end
 
 function gadget:UnitLoaded(unitID, unitDefID, unitTeam, transportID, transportTeam)
@@ -714,9 +736,11 @@ function gadget:FeatureCreated(featureID, allyTeamID)
 end
 
 function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
+	addIncomeFromReclaimStep(featureID)
+
 	local featureDefID = Spring.GetFeatureDefID(featureID)
 	local _, _, _, _, reclaimLeft = Spring.GetFeatureResources(featureID)
-	local reclaimerTeamID = reclaimedFeatures[featureID]
+	local reclaimerTeamID = featureReclaimTeam[featureID]
 
 	-- FeatureReclaimed / FeatureDestroyed handlers self-guard on reclaimerTeamID + reclaimLeft.
 	dispatchConditionCallin(
@@ -728,7 +752,7 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 		reclaimLeft
 	)
 
-	reclaimedFeatures[featureID] = nil
+	featureReclaimTeam[featureID] = nil
 	untrackFeatureID(featureID)
 end
 
@@ -900,6 +924,7 @@ function gadget:Initialize()
 		AllowFeatureBuildStep = hasConditionType[conditionTypes.ResourceIncome]
 			or hasConditionType[conditionTypes.FeatureReclaimed]
 			or hasConditionType[conditionTypes.FeatureDestroyed],
+		FeatureBuildStepPost = hasConditionType[conditionTypes.ResourceIncome],
 		UnitBuildStepPost = hasConditionType[conditionTypes.ConstructionProgress],
 		UnitDamaged = hasConditionType[conditionTypes.UnitAttacked],
 		StockpileChanged = hasConditionType[conditionTypes.StockpileCount]

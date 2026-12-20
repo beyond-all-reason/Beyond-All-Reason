@@ -39,6 +39,11 @@ local function newModel()
 			self.disabled[#self.disabled + 1] = name
 		end,
 		SaveConfigData = function() end,
+		profiling = {
+			stats = {},
+			subscribe = function() end,
+			unsubscribe = function() end,
+		},
 	}
 	local widget = {
 		GetInfo = function()
@@ -48,14 +53,7 @@ local function newModel()
 	}
 	local env = SpecEnv.new({
 		gl = {},
-		WG = {
-			-- (measuring is the profiling include's, and wraps every callin of a real handler)
-			widgetProfiling = {
-				stats = {},
-				subscribe = function() end,
-				unsubscribe = function() end,
-			},
-		},
+		WG = {},
 		widget = widget,
 		widgetHandler = handler,
 		BAR = {

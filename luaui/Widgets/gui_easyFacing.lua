@@ -41,6 +41,9 @@ local ARROW_GAP = 2 -- elmos between the building footprint and the arrow's flat
 local PREUNIT_PASS_ALPHA = 0.8 -- opacity multiplier of the base DrawWorldPreUnit pass
 local OVERLAY_PASS_ENABLED = true -- redraw the arrow in DrawWorld (on top of units) so it stays faintly visible when covered
 local OVERLAY_PASS_ALPHA = 0.3 -- opacity multiplier of the DrawWorld overlay pass
+-- Height above the terrain, same as gui_buildsquare_gl4 so the arrow sits on the footprint's surface
+local HEIGHT_OFFSET = 0.5
+local PREGAME_STARTBOX_HEIGHT_OFFSET = 2.0
 
 --------------------------------------------------------------------------------
 
@@ -58,7 +61,11 @@ local gameStarted, lastTimeUpdate
 
 local isntFactory = {}
 local unitZsize = {}
+local unitFloatOnWater = {}
+local unitUnderwater = {}
 for udefID, def in ipairs(UnitDefs) do
+	unitFloatOnWater[udefID] = def.floatOnWater == true
+	unitUnderwater[udefID] = (def.modCategories and def.modCategories.underwater) == true
 	if def.isFactory == false or #def.buildOptions == 0 then
 		isntFactory[udefID] = true
 	else
@@ -93,6 +100,8 @@ local spGetCmdDescIndex = Spring.GetCmdDescIndex
 local spTestBuildOrder = Spring.TestBuildOrder
 local spGiveOrder = Spring.GiveOrder
 local spGetInvertQueueKey = Spring.GetInvertQueueKey
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetWaterPlaneLevel = Spring.GetWaterPlaneLevel
 
 local CMDTYPE_ICON_BUILDING = CMDTYPE.ICON_BUILDING
 
@@ -102,14 +111,10 @@ local pi = math.pi
 local sqrt = math.sqrt
 
 local glColor = gl.Color
-local glLineWidth = gl.LineWidth
-local glPopMatrix = gl.PopMatrix
-local glPushMatrix = gl.PushMatrix
-local glTranslate = gl.Translate
 local glVertex = gl.Vertex
-local glRotate = gl.Rotate
 local glBeginEnd = gl.BeginEnd
-local glScale = gl.Scale
+local glCallList = gl.CallList
+local glTexture = gl.Texture
 local glUseShader = gl.UseShader
 local glUniform = gl.Uniform
 local GL_TRIANGLES = GL.TRIANGLES
@@ -119,16 +124,41 @@ local GL_QUADS = GL.QUADS
 local ARROW_BASE_HALF = 32
 local ARROW_TIP = 24
 local ARROW_QUAD_PADDING = 6 -- keeps the antialiased edge inside the quad
+-- The quad is a grid so it can follow the terrain: cells of about 5 elmos on the largest labs, finer than the
+-- 8-elmo heightmap.
+local ARROW_GRID_X = 8
+local ARROW_GRID_Z = 16
 
 local arrowShader
 local arrowUniforms = {}
+local arrowGridList
 
+-- Draped on the heightmap like gui_buildsquare_gl4's cells: same sampling, waterline and height offset.
 local arrowVertexShader = [[
 #version 150 compatibility
+uniform sampler2D heightmapTex;
+uniform vec2 mapSize;
+uniform vec4 placement; // base centre x, z; local +x direction in world space, scaled to elmos
+uniform float floatOnWater;
+uniform float waterLevel;
+uniform float heightOffset;
 varying vec2 vLocal;
+
+vec2 heightmapUVatWorldPos(vec2 worldpos) {
+	vec2 inverseMapSize = vec2(1.0) / mapSize;
+	vec2 heightmaptexel = vec2(8.0, 8.0);
+	worldpos += vec2(-8.0, -8.0) * (worldpos * inverseMapSize) + vec2(4.0, 4.0);
+	vec2 uvhm = clamp(worldpos, heightmaptexel, mapSize - heightmaptexel);
+	return uvhm * inverseMapSize;
+}
+
 void main() {
 	vLocal = gl_Vertex.xz;
-	gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+	vec2 forward = placement.zw;
+	vec2 worldXZ = placement.xy + gl_Vertex.x * forward + gl_Vertex.z * vec2(-forward.y, forward.x);
+	float worldY = textureLod(heightmapTex, heightmapUVatWorldPos(worldXZ), 0.0).x;
+	worldY = mix(worldY, max(worldY, waterLevel), floatOnWater) + heightOffset;
+	gl_Position = gl_ModelViewProjectionMatrix * vec4(worldXZ.x, worldY, worldXZ.y, 1.0);
 }
 ]]
 
@@ -214,7 +244,11 @@ local function initArrowShader()
 	arrowShader = gl.CreateShader({
 		vertex = arrowVertexShader,
 		fragment = arrowFragmentShader,
+		uniformInt = {
+			heightmapTex = 0,
+		},
 		uniformFloat = {
+			mapSize = { Game.mapSizeX, Game.mapSizeZ },
 			worldScale = 1.0,
 			cornerRadius = ARROW_CORNER_RADIUS,
 			outlineWidth = ARROW_OUTLINE_WIDTH,
@@ -232,6 +266,29 @@ local function initArrowShader()
 	end
 	arrowUniforms.worldScale = gl.GetUniformLocation(arrowShader, "worldScale")
 	arrowUniforms.alphaMultiplier = gl.GetUniformLocation(arrowShader, "alphaMultiplier")
+	arrowUniforms.placement = gl.GetUniformLocation(arrowShader, "placement")
+	arrowUniforms.floatOnWater = gl.GetUniformLocation(arrowShader, "floatOnWater")
+	arrowUniforms.waterLevel = gl.GetUniformLocation(arrowShader, "waterLevel")
+	arrowUniforms.heightOffset = gl.GetUniformLocation(arrowShader, "heightOffset")
+end
+
+local function drawArrowGrid()
+	local x0, x1 = -ARROW_QUAD_PADDING, ARROW_TIP + ARROW_QUAD_PADDING
+	local z0, z1 = -ARROW_BASE_HALF - ARROW_QUAD_PADDING, ARROW_BASE_HALF + ARROW_QUAD_PADDING
+	local stepX = (x1 - x0) / ARROW_GRID_X
+	local stepZ = (z1 - z0) / ARROW_GRID_Z
+	for i = 0, ARROW_GRID_X - 1 do
+		local xa = x0 + i * stepX
+		local xb = xa + stepX
+		for j = 0, ARROW_GRID_Z - 1 do
+			local za = z0 + j * stepZ
+			local zb = za + stepZ
+			glVertex(xa, 0, za)
+			glVertex(xa, 0, zb)
+			glVertex(xb, 0, zb)
+			glVertex(xb, 0, za)
+		end
+	end
 end
 
 local function deleteArrowShader()
@@ -239,21 +296,10 @@ local function deleteArrowShader()
 		gl.DeleteShader(arrowShader)
 		arrowShader = nil
 	end
-end
-
-local function drawArrowTriangle()
-	glVertex(0, 0, -ARROW_BASE_HALF)
-	glVertex(0, 0, ARROW_BASE_HALF)
-	glVertex(ARROW_TIP, 0, 0)
-end
-
-local function drawArrowQuad()
-	local x0, x1 = -ARROW_QUAD_PADDING, ARROW_TIP + ARROW_QUAD_PADDING
-	local z0, z1 = -ARROW_BASE_HALF - ARROW_QUAD_PADDING, ARROW_BASE_HALF + ARROW_QUAD_PADDING
-	glVertex(x0, 0, z0)
-	glVertex(x0, 0, z1)
-	glVertex(x1, 0, z1)
-	glVertex(x1, 0, z0)
+	if arrowGridList then
+		gl.DeleteList(arrowGridList)
+		arrowGridList = nil
+	end
 end
 
 local function maybeRemoveSelf()
@@ -270,6 +316,18 @@ local function getForceShowUnitDefID()
 	-- show facing arrow as long as any source wants us to show it (logical OR)
 	local reason = next(forceShow, nil)
 	return reason and forceShow[reason] or nil
+end
+
+-- Traces the cursor the way the build preview does, so the arrow lands on the drawn footprint. In game the engine
+-- traces through water to the seabed unless the unit floats; the pregame square uses gui_buildsquare_gl4's trace.
+local function traceBuildPosition(unitDefID, mx, my)
+	local _, coords
+	if spGetGameFrame() > 0 then
+		_, coords = spTraceScreenRay(mx, my, true, true, false, not unitFloatOnWater[unitDefID])
+	else
+		_, coords = spTraceScreenRay(mx, my, true, false, false, unitUnderwater[unitDefID] == true)
+	end
+	return coords
 end
 
 local function getVector2dLen(vector)
@@ -367,12 +425,12 @@ local function placePendingBuild(mx, my)
 		return -- the player switched command in the meantime
 	end
 
-	local _, coords = spTraceScreenRay(mx, my, true, true)
+	local unitDefID = -cmdID
+	local coords = traceBuildPosition(unitDefID, mx, my)
 	if not coords then
 		return
 	end
 
-	local unitDefID = -cmdID
 	local facing = spGetBuildFacing()
 	local bx, by, bz = spPos2BuildPos(unitDefID, coords[1], coords[2], coords[3], facing)
 	if spTestBuildOrder(unitDefID, bx, by, bz, facing) == 0 then
@@ -488,9 +546,16 @@ end
 
 -- Placement computed once per draw frame in DrawWorldPreUnit; the DrawWorld overlay pass reuses it.
 local arrowDrawFrame = -1
-local arrowX, arrowY, arrowZ = 0, 0, 0
-local arrowFacing = 0
+local arrowX, arrowZ = 0, 0 -- centre of the arrow's flat side
+local arrowForwardX, arrowForwardZ = 0, 1 -- unit vector the arrow points along
 local arrowWorldScale = 1
+local arrowFloatOnWater = false
+local arrowWaterLevel = 0
+local arrowHeightOffset = HEIGHT_OFFSET
+
+-- world-space direction of each build facing: 0 south, 1 east, 2 north, 3 west
+local facingForwardX = { [0] = 0, 1, 0, -1 }
+local facingForwardZ = { [0] = 1, 0, -1, 0 }
 
 local function computeArrowPlacement()
 	local forceShowUnitDefID = getForceShowUnitDefID()
@@ -515,55 +580,77 @@ local function computeArrowPlacement()
 		my = mouseYStartDrag
 	end
 
-	local _, coords = spTraceScreenRay(mx, my, true, true)
+	local coords = traceBuildPosition(unitDefID, mx, my)
 	if not coords then
 		return false
 	end
 
 	local facing = spGetBuildFacing()
-	local centerX, centerY, centerZ = spPos2BuildPos(unitDefID, coords[1], coords[2], coords[3], facing)
+	local centerX, _, centerZ = spPos2BuildPos(unitDefID, coords[1], coords[2], coords[3], facing)
+	local forwardX = facingForwardX[facing] or 0
+	local forwardZ = facingForwardZ[facing] or 1
 	local transSpace = unitZsize[unitDefID] * 4 --should be ysize but its not there?!?
 	local transDistance = transSpace + ARROW_GAP -- footprint edge plus a gap so the arrow doesn't touch the building
-	local transX, transZ = 0, 0
-	if facing == 0 then
-		transZ = transDistance
-	elseif facing == 1 then
-		transX = transDistance
-	elseif facing == 2 then
-		transZ = -transDistance
-	elseif facing == 3 then
-		transX = -transDistance
-	end
 
-	arrowX = centerX + transX
-	arrowY = centerY
-	arrowZ = centerZ + transZ
-	arrowFacing = facing
+	arrowX = centerX + forwardX * transDistance
+	arrowZ = centerZ + forwardZ * transDistance
+	arrowForwardX = forwardX
+	arrowForwardZ = forwardZ
 	arrowWorldScale = (transSpace or 70) / 70
+	arrowFloatOnWater = unitFloatOnWater[unitDefID] == true
+	arrowWaterLevel = spGetWaterPlaneLevel and spGetWaterPlaneLevel() or 0
+	if spGetGameFrame() <= 0 and WG.map_startbox ~= nil then
+		arrowHeightOffset = PREGAME_STARTBOX_HEIGHT_OFFSET
+	else
+		arrowHeightOffset = HEIGHT_OFFSET
+	end
 	return true
 end
 
-local function drawOrientation(alphaMultiplier)
-	glLineWidth(1)
-	glColor(0.0, 1.0, 0.0, 0.45 * alphaMultiplier)
+-- Fallback without the shader: the plain triangle, its corners on the terrain.
+local function drawArrowVertex(localX, localZ)
+	local scale = arrowWorldScale
+	local worldX = arrowX + (localX * arrowForwardX - localZ * arrowForwardZ) * scale
+	local worldZ = arrowZ + (localX * arrowForwardZ + localZ * arrowForwardX) * scale
+	local worldY = spGetGroundHeight(worldX, worldZ)
+	if arrowFloatOnWater and worldY < arrowWaterLevel then
+		worldY = arrowWaterLevel
+	end
+	glVertex(worldX, worldY + arrowHeightOffset, worldZ)
+end
 
-	glPushMatrix()
+local function drawArrowTriangle()
+	drawArrowVertex(0, -ARROW_BASE_HALF)
+	drawArrowVertex(0, ARROW_BASE_HALF)
+	drawArrowVertex(ARROW_TIP, 0)
+end
+
+local function drawOrientation(alphaMultiplier)
 	gl.DepthTest(false)
-	glTranslate(arrowX, arrowY, arrowZ)
-	glRotate((3 + arrowFacing) * 90, 0, 1, 0)
-	glScale(arrowWorldScale, 1.0, arrowWorldScale)
-	if arrowShader then
+	if arrowShader and arrowGridList then
+		glTexture(0, "$heightmap")
 		glUseShader(arrowShader)
 		glUniform(arrowUniforms.worldScale, arrowWorldScale)
 		glUniform(arrowUniforms.alphaMultiplier, alphaMultiplier)
-		glBeginEnd(GL_QUADS, drawArrowQuad)
+		glUniform(
+			arrowUniforms.placement,
+			arrowX,
+			arrowZ,
+			arrowForwardX * arrowWorldScale,
+			arrowForwardZ * arrowWorldScale
+		)
+		glUniform(arrowUniforms.floatOnWater, arrowFloatOnWater and 1 or 0)
+		glUniform(arrowUniforms.waterLevel, arrowWaterLevel)
+		glUniform(arrowUniforms.heightOffset, arrowHeightOffset)
+		glCallList(arrowGridList)
 		glUseShader(0)
+		glTexture(0, false)
 	else
+		glColor(0.0, 1.0, 0.0, 0.45 * alphaMultiplier)
 		glBeginEnd(GL_TRIANGLES, drawArrowTriangle)
+		glColor(1.0, 1.0, 1.0, 1.0)
 	end
 	gl.DepthTest(true)
-	glPopMatrix()
-	glColor(1.0, 1.0, 1.0, 1.0)
 end
 
 function widget:GameStart()
@@ -581,6 +668,9 @@ function widget:Initialize()
 	end
 
 	initArrowShader()
+	if arrowShader then
+		arrowGridList = gl.CreateList(glBeginEnd, GL_QUADS, drawArrowGrid)
+	end
 
 	WG.easyfacing = {}
 	WG.easyfacing.setForceShow = function(reason, enabled, unitDefID)

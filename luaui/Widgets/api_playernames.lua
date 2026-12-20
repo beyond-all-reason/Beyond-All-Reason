@@ -324,6 +324,69 @@ local function actualizeHistory()
 	end
 end
 
+-- a player's engine name and account id, nil for the id when the account is not theirs to name: my own, or a late
+-- spectator's, who can have the id of someone else in the game
+local function accountOf(playerID)
+	local name, _, _, _, _, _, _, _, _, _, playerInfo = spGetPlayerInfo(playerID)
+	local accountID = (playerInfo and playerInfo.accountid) and tonumber(playerInfo.accountid)
+	local owner = accountID and validAccounts[accountID]
+	if not accountID or accountID == myAccountID or (owner and owner ~= playerID) then
+		return name, nil
+	end
+	return name, accountID
+end
+
+-- Sets a player's alias, or removes it (nil, empty or their own name). Returns whether it changed: widgets that keep
+-- names need telling then (a PlayerChanged, or a reload)
+local function setAlias(playerID, alias)
+	local name, accountID = accountOf(playerID)
+	if not accountID then
+		return false
+	end
+	alias = alias and alias:gsub("[%c\255]", ""):match("^%s*(.-)%s*$")
+	if alias == "" or alias == name then
+		alias = nil
+	end
+	local entry = history[accountID]
+	local previous = entry and entry.alias
+	if alias == previous then
+		return false
+	end
+	if alias then
+		spEcho(BAR.I18N("ui.playernames.setalias", { name = name, accountID = accountID, alias = alias }))
+		if not entry then
+			entry = { i = 1, d = tonumber(os.date("%y%m%d")), [1] = name }
+			history[accountID] = entry
+		end
+	else
+		spEcho(BAR.I18N("ui.playernames.removealias", { name = name, accountID = accountID, alias = previous }))
+	end
+	entry.alias = alias
+	currentNames[playerID] = alias or name
+	currentAccounts[accountID] = alias or name
+	return true
+end
+
+-- Forgets the other names a player's account had (their alias stays). Returns whether there were any
+local function clearNameHistory(playerID)
+	local name, accountID = accountOf(playerID)
+	local entry = accountID and history[accountID]
+	if not entry then
+		return false
+	end
+	local found = false
+	for k, v in pairs(entry) do
+		if type(k) == "number" then
+			found = found or v ~= name
+			entry[k] = nil
+		end
+	end
+	entry[1] = name
+	currentNames[playerID] = entry.alias or name
+	currentAccounts[accountID] = entry.alias or name
+	return found
+end
+
 local function setaliasCmd(_, _, params)
 	if params[1] then
 		local playerID
@@ -338,33 +401,7 @@ local function setaliasCmd(_, _, params)
 			end
 		end
 		if playerID then
-			local name, _, _, _, _, _, _, _, _, _, playerInfo = spGetPlayerInfo(playerID)
-			local accountID = (playerInfo and playerInfo.accountid) and tonumber(playerInfo.accountid)
-			if accountID and accountID ~= myAccountID then
-				local alias = params[2]
-				if alias then
-					spEcho(BAR.I18N("ui.playernames.setalias", { name = name, accountID = accountID, alias = alias }))
-					-- ensure history entry exists
-					if not history[accountID] then
-						history[accountID] = { i = 1, d = tonumber(os.date("%y%m%d")), [1] = name }
-					end
-					history[accountID].alias = alias
-					currentAccounts[accountID] = alias
-					currentNames[playerID] = alias
-				else
-					-- ensure history entry exists before accessing alias
-					if history[accountID] and history[accountID].alias then
-						spEcho(
-							BAR.I18N(
-								"ui.playernames.removealias",
-								{ name = name, accountID = accountID, alias = history[accountID].alias }
-							)
-						)
-						currentNames[playerID] = name
-						currentAccounts[accountID] = name
-						history[accountID].alias = nil
-					end
-				end
+			if setAlias(playerID, params[2]) then
 				-- reload the whole UI
 				-- TODO: add a small delay to allow the echo to be readable
 				Spring.SendCommands("luaui reload")
@@ -396,6 +433,8 @@ function widget:Initialize()
 	WG.playernames.getAccountHistory = function(accountID, full)
 		return getAccountHistory(accountID, full)
 	end
+	WG.playernames.setAlias = setAlias
+	WG.playernames.clearNameHistory = clearNameHistory
 	WG.playernames.setUseFirstEncounter = function(value)
 		applyFirstEncounteredName = value
 	end

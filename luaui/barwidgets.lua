@@ -183,6 +183,8 @@ local math = copyTable(math)
 local Spring = copyTable(Spring)
 local Json = copyTable(Json)
 
+local profilingEnv = setmetatable({}, { __index = _G })
+
 local widgetHandler = {
 	widgets = {},
 
@@ -206,9 +208,10 @@ local widgetHandler = {
 	inCommandsChanged = false,
 
 	allowUserWidgets = true,
+	widgetHashes = {}, -- this is a table of widget md5 values to file names, used for user widget hashing
 
 	actionHandler = vfsInclude(LUAUI_DIRNAME .. "actions.lua", nil, vfsZip),
-	widgetHashes = {}, -- this is a table of widget md5 values to file names, used for user widget hashing
+	profiling = vfsInclude(LUAUI_DIRNAME .. "Include/widget_profiling.lua", profilingEnv, vfsZip),
 
 	WG = {}, -- shared table for widgets
 	widgetsRevision = 0,
@@ -226,6 +229,8 @@ local widgetHandler = {
 	xViewSizeOld = 1,
 	yViewSizeOld = 1,
 }
+
+profilingEnv.widgetHandler = widgetHandler
 
 -- these call-ins are set to 'nil' if not used
 -- they are setup in UpdateCallIns()
@@ -3389,10 +3394,13 @@ end
 -- or an outright hide that is covering it. A nil widget (e.g. an unowned guishader
 -- region) counts as not allowed, which is the wanted default.
 function widgetHandler:ModalAllows(widget)
-	if widget == nil then
-		return (not modalActive) and not interfaceHidden
+	if not (modalActive or interfaceHidden) then
+		return true
 	end
-	return allowedWidget(widget)
+	if type(widget) == "string" then
+		widget = self:FindWidget(widget)
+	end
+	return widget ~= nil and allowedWidget(widget)
 end
 
 function widgetHandler:SetWindowsHideInterface(enabled)

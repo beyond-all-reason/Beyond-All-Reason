@@ -865,6 +865,16 @@
 					}
 				}
 			},
+			"FinishSquad": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"squadName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"FollowCamera": {
 				"name": "",
 				"description": "",
@@ -1314,6 +1324,16 @@
 						"description": ""
 					},
 					"slot": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
+			"RetreatSquad": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"squadName": {
 						"name": "",
 						"description": ""
 					}
@@ -2603,6 +2623,20 @@
 						"name": "",
 						"description": ""
 					},
+					"squadName": {
+						"name": "",
+						"description": ""
+					},
+					"teamName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
+			"SquadRetreated": {
+				"name": "",
+				"description": "",
+				"parameters": {
 					"squadName": {
 						"name": "",
 						"description": ""

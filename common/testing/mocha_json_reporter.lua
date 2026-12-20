@@ -1,3 +1,5 @@
+local TEST_RESULT = require("common/testing/results").TEST_RESULT
+
 local function formatTimestamp(ts)
 	return os.date("%Y-%m-%dT%H:%M:%S", ts)
 end
@@ -10,6 +12,7 @@ function MochaJSONReporter:new()
 		totalPasses = 0,
 		totalSkipped = 0,
 		totalFailures = 0,
+		totalErrors = 0,
 		startTime = nil,
 		endTime = nil,
 		duration = nil,
@@ -43,21 +46,22 @@ function MochaJSONReporter:extractError(text)
 	return text
 end
 
-function MochaJSONReporter:testResult(label, filePath, success, skipped, duration, errorMessage)
+---@param testResult string a TEST_RESULT from common/testing/results.lua
+function MochaJSONReporter:testResult(label, filePath, testResult, duration, errorMessage)
 	local result = {
 		title = label,
 		fullTitle = label,
 		file = filePath,
 		duration = duration,
 	}
+	local skipped = testResult == TEST_RESULT.SKIP
 	if skipped then
 		self.totalSkipped = self.totalSkipped + 1
 		result.err = {}
-	elseif success then
+	elseif testResult == TEST_RESULT.PASS then
 		self.totalPasses = self.totalPasses + 1
 		result.err = {}
 	else
-		self.totalFailures = self.totalFailures + 1
 		if errorMessage ~= nil then
 			result.err = {
 				message = self:extractError(errorMessage),
@@ -67,6 +71,13 @@ function MochaJSONReporter:testResult(label, filePath, success, skipped, duratio
 			result.err = {
 				message = "<unknown error>",
 			}
+		end
+		-- Mocha has no error result, so the type marks the test that could not reach its verdict.
+		if testResult == TEST_RESULT.ERROR then
+			self.totalErrors = self.totalErrors + 1
+			result.err.type = "error"
+		else
+			self.totalFailures = self.totalFailures + 1
 		end
 	end
 
@@ -86,6 +97,7 @@ function MochaJSONReporter:report(filePath)
 			pending = 0,
 			skipped = self.totalSkipped,
 			failures = self.totalFailures,
+			errors = self.totalErrors,
 			start = formatTimestamp(self.startTime),
 			["end"] = formatTimestamp(self.endTime),
 			duration = self.duration,

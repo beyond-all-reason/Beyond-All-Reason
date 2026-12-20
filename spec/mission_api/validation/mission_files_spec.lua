@@ -116,7 +116,11 @@ local function validateMissionFile(fileName)
 	-- As for a mission started with no options in its startscript.
 	GG["MissionAPI"].Options = {}
 
-	return V.validate(V.env.VFS.Include(missionDirectory .. fileName))
+	local mission = V.env.VFS.Include(missionDirectory .. fileName)
+	-- As api_missions.lua sets them before it validates, with no saved values.
+	V.missionAPI().Variables = V.missionAPI().Modules.Variables
+		.GetStartingValues(mission.Variables, mission.PersistentVariables, {})
+	return V.validate(mission)
 end
 
 describe("mission_api mission files", function()
