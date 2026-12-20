@@ -6,10 +6,14 @@
 --   model.layoutCode(o)            the tweaks' source as code rows for the list's width
 --   model.rebuildRows(searchText)  model.rows (and model.rowsGen bumped) for model.selectedCategory, the search and
 --                                  model.changedOnly
---   model.listUnits(strip)         the units a tweakunits listing names, for the strip of pictures over it
+--   model.listUnits(strip)         the units a tweak listing names, for the strip of pictures over it
 --   model.copyRows(from, to), model.codeRange()   source to the clipboard, and the rows of it listed
+--   model.rehostText()             this game's map and changed settings as lobby commands (!map, !bset)
+--   model.unitCategory(unitDefID)  the category a unit's block is listed under
 --   model.readReclaimable()        the map's wrecks, once the game has loaded them
 --   model.changedCount()           how much of the game is not the way it ships
+-- An info row with a picture names a unit (row.picture, its unitDefID); a block marked derived lists what the game
+-- worked out from its settings rather than a setting, and stays out of what rehostText hands over.
 
 local Search = require("luaui/Include/search")
 -- Tweaks arrive minified, as one enormous line; this lays them out again. Wanted rather
@@ -273,7 +277,8 @@ end
 
 -- What a tweakunits overwrote on this unit: the paths it set, against the values that were
 -- there before. gamedata/unitdefs_post.lua records it while it still can - the before only
--- exists in the defs environment, and only until the tweak is applied.
+-- exists in the defs environment, and only until the tweak is applied. A record is
+-- "path\told\tnew" (a game from before the new value was recorded has "path\told").
 local function overwrittenFor(name)
 	local def = UnitDefNames[name]
 	local recorded = def and def.customParams and def.customParams.tweaked_from
@@ -283,7 +288,7 @@ local function overwrittenFor(name)
 
 	local out = {}
 	for line in string.gmatch(recorded, "[^\n]+") do
-		local path, value = string.match(line, "^([^\t]*)\t(.*)$")
+		local path, value = string.match(line, "^([^\t]*)\t([^\t]*)")
 		-- First wins: the slots were applied in order, so the earliest record for a path is
 		-- the one that predates all of them.
 		if path and out[path] == nil then
@@ -317,6 +322,46 @@ local function changeNote(old, new)
 	return note
 end
 
+-- What a tweakdefs snippet changed comes back as the values unitdefs_post.lua recorded: these stand for a value it
+-- took away (listed as nil) and one that is a table (listed as {}).
+local REMOVED = {}
+local SUBTABLE = {}
+local unescapes = { n = "\n", t = "\t", r = "\r", ['"'] = '"', ["\\"] = "\\" }
+
+-- A recorded value as the Lua value it was written from.
+local function recordedValue(s)
+	if s == "" then
+		return REMOVED
+	elseif s == "{}" then
+		return SUBTABLE
+	elseif s == "true" or s == "false" then
+		return s == "true"
+	end
+	local quoted = string.match(s, '^"(.*)"$')
+	if quoted then
+		return (string.gsub(quoted, "\\(.)", unescapes))
+	end
+	return tonumber(s) or s
+end
+
+-- A table's keys in a fixed order: numbers first and counting up, then names alphabetically.
+local function sortedKeys(t)
+	local keys = {}
+	for k in pairs(t) do
+		keys[#keys + 1] = k
+	end
+	table.sort(keys, function(a, b)
+		local ta, tb = type(a), type(b)
+		if ta ~= tb then
+			return ta < tb
+		elseif ta == "number" or ta == "string" then
+			return a < b
+		end
+		return tostring(a) < tostring(b)
+	end)
+	return keys
+end
+
 -- Flattens a tweakunits def table into one source line per field, in the shape
 -- lua_source.format hands back - parts carrying their own kind - so both kinds of tweak
 -- lay out and colour through the same code. Every field is separated the way Lua needs it:
@@ -326,7 +371,8 @@ local function collectDefLines(t, lines, depth, path, was)
 		lines[#lines + 1] = { depth = depth, parts = { { s = "...", k = "comment" } } }
 		return
 	end
-	for k, v in pairs(t) do
+	for _, k in ipairs(sortedKeys(t)) do
+		local v = t[k]
 		local parts = {}
 		addKeyParts(k, parts)
 		parts[#parts + 1] = { s = " = ", k = "op" }
@@ -336,13 +382,19 @@ local function collectDefLines(t, lines, depth, path, was)
 		if path ~= "" then
 			here = path .. "." .. here
 		end
-		if type(v) == "table" then
+		if type(v) == "table" and v ~= REMOVED and v ~= SUBTABLE then
 			parts[#parts + 1] = { s = "{", k = "punct" }
 			lines[#lines + 1] = { depth = depth, parts = parts }
 			collectDefLines(v, lines, depth + 1, here, was)
 			lines[#lines + 1] = { depth = depth, parts = { { s = "},", k = "punct" } } }
 		else
-			parts[#parts + 1] = { s = luaValue(v), k = valueKind(v) }
+			if v == REMOVED then
+				parts[#parts + 1] = { s = "nil", k = "keyword" }
+			elseif v == SUBTABLE then
+				parts[#parts + 1] = { s = "{}", k = "punct" }
+			else
+				parts[#parts + 1] = { s = luaValue(v), k = valueKind(v) }
+			end
 			parts[#parts + 1] = { s = ",", k = "punct" }
 			-- Said as a comment, so the line still reads as the source it is and still copies
 			-- as source. An empty record means there was nothing there before.
@@ -383,6 +435,136 @@ local function loadDefsTweakFailures()
 end
 
 local defsTweakFailures = loadDefsTweakFailures()
+
+-- A scavenger unit is a copy of its base unit made after the tweaks, records and all: listed beside it, it would only
+-- say the same again (outside a scavengers game it is not even built).
+local function isScavCopy(name)
+	return not scavengersEnabled and string.sub(name, -5) == "_scav"
+end
+
+-- What each tweakdefs snippet changed, by its modoption key: the units it changed, each with its "path\told\tnew"
+-- records, and the units it added. gamedata/unitdefs_post.lua compares every unit before and after a snippet runs and
+-- leaves the differences on the units (customparams tweakdefs_changed, "slot\tpath\told\tnew" per record, and
+-- tweakdefs_added, the slots); a snippet is code, so there is no other way to know.
+local function loadTweakdefsEffects()
+	local effects = {}
+	local function effectOf(slot)
+		local effect = effects[slot]
+		if not effect then
+			effect = { changed = {}, added = {} }
+			effects[slot] = effect
+		end
+		return effect
+	end
+	for id, def in pairs(UnitDefs) do
+		local cp = def.customParams
+		if cp and (cp.tweakdefs_changed or cp.tweakdefs_added) and not isScavCopy(def.name) then
+			local perSlot = {}
+			for line in string.gmatch(cp.tweakdefs_changed or "", "[^\n]+") do
+				local slot, path, old, new = string.match(line, "^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)$")
+				if slot then
+					local records = perSlot[slot]
+					if not records then
+						records = {}
+						perSlot[slot] = records
+						local changed = effectOf(slot).changed
+						changed[#changed + 1] = { id = id, name = def.name, records = records }
+					end
+					records[#records + 1] = { path = path, old = old, new = new }
+				end
+			end
+			for slot in string.gmatch(cp.tweakdefs_added or "", "[^\n]+") do
+				local added = effectOf(slot).added
+				added[#added + 1] = { id = id, name = def.name }
+			end
+		end
+	end
+	local byName = function(a, b)
+		return a.name < b.name
+	end
+	for _, effect in pairs(effects) do
+		table.sort(effect.changed, byName)
+		table.sort(effect.added, byName)
+	end
+	return effects
+end
+
+local tweakdefsEffects = loadTweakdefsEffects()
+
+-- The most units a snippet's effects list: one that touches every unit in the game would otherwise list them all.
+local EFFECT_UNITS = 150
+
+-- What a tweakdefs snippet changed, as source lines in the shape of a tweakunits listing: a block per unit with the
+-- values as they are now, each saying what it was, then the units it added. The values come back from the records, so
+-- what is listed is what the snippet did rather than what it says.
+local function effectLines(effect)
+	local lines = {}
+	local function own(from, id, name)
+		for i = from, #lines do
+			lines[i].ownerUnitDefID = id
+			lines[i].ownerName = name
+		end
+	end
+	local listed = 0
+	for _, unitEffect in ipairs(effect.changed) do
+		if listed >= EFFECT_UNITS then
+			break
+		end
+		listed = listed + 1
+		local tree, was = {}, {}
+		for _, record in ipairs(unitEffect.records) do
+			local keys = {}
+			for key in string.gmatch(record.path, "[^%.]+") do
+				keys[#keys + 1] = tonumber(key) or key
+			end
+			local node = tree
+			for i = 1, #keys - 1 do
+				local nextNode = node[keys[i]]
+				if nextNode == nil then
+					nextNode = {}
+					node[keys[i]] = nextNode
+				end
+				node = (type(nextNode) == "table" and nextNode ~= REMOVED and nextNode ~= SUBTABLE) and nextNode or nil
+				if not node then
+					break
+				end
+			end
+			if node and #keys > 0 then
+				node[keys[#keys]] = recordedValue(record.new)
+				was[record.path] = record.old
+			end
+		end
+		local from = #lines + 1
+		lines[from] = {
+			depth = 0,
+			unitDefID = unitEffect.id,
+			parts = { { s = unitEffect.name, k = "call" }, { s = " = ", k = "op" }, { s = "{", k = "punct" } },
+		}
+		collectDefLines(tree, lines, 1, "", was)
+		lines[#lines + 1] = { depth = 0, parts = { { s = "},", k = "punct" } } }
+		own(from, unitEffect.id, unitEffect.name)
+	end
+	for _, unitAdded in ipairs(effect.added) do
+		if listed >= EFFECT_UNITS then
+			break
+		end
+		listed = listed + 1
+		lines[#lines + 1] = {
+			depth = 0,
+			unitDefID = unitAdded.id,
+			parts = { { s = unitAdded.name, k = "call" }, { s = "  -- " .. L.addedUnit, k = "comment" } },
+		}
+		own(#lines, unitAdded.id, unitAdded.name)
+	end
+	local more = #effect.changed + #effect.added - listed
+	if more > 0 then
+		lines[#lines + 1] = {
+			depth = 0,
+			parts = { { s = "-- " .. BAR.I18N("ui.gameInfo.moreUnits", { count = more }), k = "comment" } },
+		}
+	end
+	return lines
+end
 
 -- Tabs draw as nothing, so tab-indented source would come out flush left. The formatter
 -- decides all the indentation anyway; this only matters for the tabs inside string
@@ -432,7 +614,7 @@ local function decodeTweak(kind, value)
 		-- snippet, so a snippet that fails here is one the game rejected too.
 		local _, compileError = loadstring(decoded, "tweakdefs")
 
-		return formatSource(decoded), compileError
+		return formatSource(decoded), compileError, decoded
 	end
 
 	local ok, decoded = pcall(string.base64Decode, (string.gsub(value, "_", "=")))
@@ -443,8 +625,9 @@ local function decodeTweak(kind, value)
 	local parsed, tweaks = pcall(BAR.Utilities.SafeLuaTableParser, decoded)
 	if parsed and type(tweaks) == "table" then
 		local lines = {}
-		for name, ud in pairs(tweaks) do
-			if UnitDefNames[name] then
+		for _, name in ipairs(sortedKeys(tweaks)) do
+			local ud = tweaks[name]
+			if type(ud) == "table" and UnitDefNames[name] then
 				local from = #lines + 1
 				lines[#lines + 1] = {
 					depth = 0,
@@ -472,7 +655,7 @@ local function decodeTweak(kind, value)
 	-- Not a table after all, so it is treated as a snippet and checked like one.
 	local _, compileError = loadstring(decoded, "tweakunits")
 
-	return formatSource(decoded), compileError or (not parsed and tostring(tweaks) or nil)
+	return formatSource(decoded), compileError or (not parsed and tostring(tweaks) or nil), decoded
 end
 
 ----------------------------------------------------------------
@@ -488,6 +671,66 @@ local function messageParts(str)
 	end
 
 	return parts
+end
+
+-- A Lua error as people read it: "Line 3: ..." for the chunk name in front of it (the game's is the source's first
+-- line, cut short).
+local function readableError(message)
+	local line, rest = string.match(tostring(message), "^%[string .-%]:(%d+):%s*(.*)$")
+	if line then
+		return BAR.I18N("ui.gameInfo.failedAtLine", { line = line, message = rest })
+	end
+	return tostring(message)
+end
+
+-- The lines of a broken tweak's listing (formatted source: each knows the byte its first token starts at) that the game
+-- stopped at, marked (errorLine); answers the first one's index. A snippet that does not compile is placed at the token
+-- the parser gave up at; one that threw while it ran says only its line number, which points somewhere only in source
+-- written in lines of its own (minified source is all line 1).
+local function markFailedLines(source, decoded, message, chunkname)
+	if not (decoded and LuaSource and LuaSource.errorAt) then
+		return nil
+	end
+	local from, to = LuaSource.errorAt(decoded, chunkname), nil
+	if from then
+		to = from
+	else
+		local lineNo = tonumber(string.match(tostring(message), "%]:(%d+):"))
+		if not lineNo or not string.find(decoded, "\n", 1, true) then
+			return nil
+		end
+		local start = 1
+		for _ = 2, lineNo do
+			local nl = string.find(decoded, "\n", start, true)
+			if not nl then
+				return nil
+			end
+			start = nl + 1
+		end
+		from, to = start, (string.find(decoded, "\n", start, true) or (#decoded + 1)) - 1
+	end
+	-- the lines starting in from..to, else the one from lies inside
+	local first, last, before
+	for i, line in ipairs(source) do
+		local at = line.at
+		if at then
+			if at <= from then
+				before = i
+			end
+			if at >= from and at <= to then
+				first, last = first or i, i
+			end
+		end
+	end
+	first, last = first or before, last or before
+	-- a source line the listing spread over many says no more than the message does
+	if not first or last - first > 3 then
+		return nil
+	end
+	for i = first, last do
+		source[i].errorLine = true
+	end
+	return first
 end
 
 -- Lights the column entry a broken tweak sits under, so a failure is visible without
@@ -509,18 +752,28 @@ local function countChanges(block, n)
 	end
 end
 
-local function addBlock(categoryKey, categoryLabel, title)
+-- kind: what the block's rows are - "info" (facts about the game, its map and its teams), "setting" (the lobby's
+-- options and tweaks) or "result" (what the settings did, worked out from them). A category is in the column's
+-- group of its first block's kind: "info", or "settings" for the rest.
+local function addBlock(categoryKey, categoryLabel, title, kind)
 	local block = {
 		category = categoryKey,
 		title = title,
 		titleLower = string.lower(title),
-		header = { type = "header", name = title },
+		kind = kind,
+		header = { type = "header", name = title, kind = kind },
 		entries = {},
 	}
 	blocks[#blocks + 1] = block
 
 	if not categoryIndex[categoryKey] then
-		local category = { key = categoryKey, label = categoryLabel, lower = string.lower(categoryLabel), changes = 0 }
+		local category = {
+			key = categoryKey,
+			label = categoryLabel,
+			lower = string.lower(categoryLabel),
+			changes = 0,
+			group = kind == "info" and "info" or "settings",
+		}
 		categoryIndex[categoryKey] = category
 		categories[#categories + 1] = category
 	end
@@ -552,12 +805,17 @@ local function addOption(block, key, value)
 	end
 
 	local name = getModoptionName(key)
+	-- the value as the lobby has it (a switch is 1 or 0 there), for rehostText; none for an option the game does not
+	-- declare, which a lobby would refuse
+	local lobbyValue = option and (value == true and "1" or value == false and "0" or tostring(value)) or nil
 	value = tostring(value)
 	-- What the option would have been, shown beside what it is. An empty default says
 	-- nothing worth the room.
 	local default = changed and option and option.def ~= nil and tostring(option.def) or nil
 	block.entries[#block.entries + 1] = {
 		type = "option",
+		key = key,
+		lobbyValue = lobbyValue,
 		name = name,
 		value = value,
 		default = default ~= "" and default or nil,
@@ -586,8 +844,75 @@ local function startPosLabel()
 	return BAR.I18N("ui.gameInfo.startPosChoose")
 end
 
--- What the map itself says, as opposed to the options set over it.
+-- How much of the map lies under water, or under lava on a lava map, at the start: a share of a grid of the heights
+-- (the original ones, before anything was built or blasted). Worked out once.
+local coverage
+local function readCoverage()
+	if coverage then
+		return coverage
+	end
+	local height = Spring.GetGroundOrigHeight or Spring.GetGroundHeight
+	local sizeX, sizeZ = Game.mapSizeX, Game.mapSizeZ
+	if not (height and sizeX and sizeZ) then
+		return {}
+	end
+	coverage = {}
+	local lava = BAR.Lava and BAR.Lava.isLavaMap == true
+	local level = lava and tonumber(BAR.Lava.level) or 0
+	local steps, under = 64, 0
+	for i = 0, steps - 1 do
+		local x = (i + 0.5) * sizeX / steps
+		for j = 0, steps - 1 do
+			if height(x, (j + 0.5) * sizeZ / steps) < level then
+				under = under + 1
+			end
+		end
+	end
+	coverage.lava = lava
+	coverage.share = under / (steps * steps)
+	return coverage
+end
+
+local function percent(share)
+	local pct = share * 100
+	-- a sliver still reads as some, never as none
+	if pct > 0 and pct < 1 then
+		return "<1%"
+	end
+	return string.format("%d%%", mathFloor(pct + 0.5))
+end
+
+-- What the map holds: its metal spots (or that it is a metal map), the metal they give together, its geothermal vents,
+-- and how much of it is water or lava. The spots are resource_spot_finder's, which has them once the game has loaded.
+local function addMapFacts(block)
+	local spots = WG and WG.resource_spot_finder
+	if spots then
+		if spots.isMetalMap then
+			addInfo(block, L.metalSpots, L.metalMap)
+		elseif spots.metalSpotsList then
+			local total = 0
+			for _, spot in ipairs(spots.metalSpotsList) do
+				total = total + (spot.worth or 0)
+			end
+			addInfo(block, L.metalSpots, #spots.metalSpotsList)
+			addInfo(block, L.spotMetal, string.format("%.1f", total / 1000))
+		end
+		if spots.geoSpotsList then
+			addInfo(block, L.geoVents, #spots.geoSpotsList)
+		end
+	end
+	local c = readCoverage()
+	if c.share then
+		addInfo(block, c.lava and L.lava or L.water, percent(c.share))
+	end
+end
+
+-- What the map itself says, as opposed to the options set over it. With model.mapPreview set (a window that draws
+-- one), a picture of the map with its start boxes comes first.
 local function buildMapInfo(block)
+	if model.mapPreview then
+		block.entries[1] = { type = "preview", name = Game.mapName, search = string.lower(Game.mapName) }
+	end
 	-- The description can run to a paragraph, so it is the row's tooltip rather than a
 	-- value shortened to nothing beside the name.
 	addInfo(
@@ -608,8 +933,141 @@ local function buildMapInfo(block)
 		Game.windMin == Game.windMax and Game.windMin or (Game.windMin .. "  -  " .. Game.windMax)
 	)
 	addInfo(block, BAR.I18N("ui.gameInfo.waterDamage"), Game.waterDamage)
+	addMapFacts(block)
 	addInfo(block, BAR.I18N("ui.gameInfo.reclaimableMetal"), reclaimableMetal)
 	addInfo(block, BAR.I18N("ui.gameInfo.reclaimableEnergy"), reclaimableEnergy)
+end
+
+-- A team as people know it: its AI's name, or its leader's.
+local function teamName(teamID, isAI, leader)
+	if isAI and Spring.GetAIInfo then
+		local _, name = Spring.GetAIInfo(teamID)
+		if name and name ~= "" then
+			return name
+		end
+	end
+	local luaAI = Spring.GetTeamLuaAI and Spring.GetTeamLuaAI(teamID)
+	if luaAI and luaAI ~= "" then
+		return luaAI
+	end
+	local name = leader and leader >= 0 and Spring.GetPlayerInfo(leader, false)
+	return name or tostring(teamID)
+end
+
+-- How the teams line up ("4 v 4", or a free-for-all), who plays and who watches, the AIs and their versions, and the
+-- teams whose income the lobby multiplied: a multiplier is a setting, the one part of this counted as a change.
+local function buildTeams(block)
+	local gaia = Spring.GetGaiaTeamID()
+	local sizes, allyTeams, ais, incomes = {}, {}, {}, {}
+	for _, teamID in ipairs(Spring.GetTeamList()) do
+		if teamID ~= gaia then
+			local _, leader, _, isAI, _, allyTeam, incomeMultiplier = Spring.GetTeamInfo(teamID, false)
+			if allyTeam then
+				if not sizes[allyTeam] then
+					sizes[allyTeam] = 0
+					allyTeams[#allyTeams + 1] = allyTeam
+				end
+				sizes[allyTeam] = sizes[allyTeam] + 1
+				local luaAI = Spring.GetTeamLuaAI and Spring.GetTeamLuaAI(teamID)
+				local ai = isAI or (luaAI and luaAI ~= "")
+				if ai then
+					ais[#ais + 1] = { teamID = teamID, name = teamName(teamID, isAI, leader), luaAI = luaAI }
+				end
+				if incomeMultiplier and math.abs(incomeMultiplier - 1) > 0.0005 then
+					incomes[#incomes + 1] = { name = teamName(teamID, ai, leader), multiplier = incomeMultiplier }
+				end
+			end
+		end
+	end
+	table.sort(allyTeams)
+
+	local layout
+	local allOne = true
+	local counts = {}
+	for i, allyTeam in ipairs(allyTeams) do
+		counts[i] = tostring(sizes[allyTeam])
+		allOne = allOne and sizes[allyTeam] == 1
+	end
+	if #allyTeams > 2 and allOne then
+		layout = BAR.I18N("ui.gameInfo.freeForAll", { count = #allyTeams })
+	else
+		layout = table.concat(counts, " v ")
+	end
+	if layout ~= "" then
+		addInfo(block, L.layout, layout)
+	end
+
+	local players, spectators = 0, 0
+	for _, playerID in ipairs(Spring.GetPlayerList()) do
+		local _, _, spectator = Spring.GetPlayerInfo(playerID, false)
+		if spectator then
+			spectators = spectators + 1
+		else
+			players = players + 1
+		end
+	end
+	addInfo(block, L.players, players)
+	addInfo(block, L.spectators, spectators)
+
+	for _, ai in ipairs(ais) do
+		local shortName, version
+		if Spring.GetAIInfo then
+			shortName, version = select(4, Spring.GetAIInfo(ai.teamID))
+		end
+		local what = shortName and shortName ~= "" and shortName or ai.luaAI or ""
+		if version and version ~= "" and not string.find(version, "^<") then
+			what = what .. " " .. version
+		end
+		addInfo(block, ai.name, what ~= "" and what or L.ai)
+	end
+
+	for _, income in ipairs(incomes) do
+		local name = BAR.I18N("ui.gameInfo.income", { name = income.name })
+		local value = string.format("%d%%", mathFloor(income.multiplier * 100 + 0.5))
+		block.entries[#block.entries + 1] = {
+			type = "option",
+			name = name,
+			value = value,
+			default = "100%",
+			changed = true,
+			nameLower = string.lower(name),
+			search = string.lower(name .. " " .. value),
+			tooltip = { title = name, text = L.incomeHint },
+		}
+		countChanges(block, 1)
+	end
+end
+
+-- The units the game's settings took out of it (unit restrictions: customparams.modoption_blocked), as rows naming
+-- each with its picture. Worked out from the settings, which are counted already, so these are not.
+local function addDisabledUnits(categoryKey, categoryLabel)
+	local units = {}
+	for id, def in pairs(UnitDefs) do
+		local cp = def.customParams
+		if cp and cp.modoption_blocked and not isScavCopy(def.name) then
+			units[#units + 1] = id
+		end
+	end
+	if #units == 0 then
+		return
+	end
+	local block = addBlock(categoryKey, categoryLabel, L.disabledUnits, "result")
+	block.derived = true
+	for _, id in ipairs(units) do
+		local def = UnitDefs[id]
+		local name = def.translatedHumanName or def.humanName or def.name
+		block.entries[#block.entries + 1] = {
+			type = "info",
+			name = name,
+			value = def.name,
+			picture = id,
+			changed = true,
+			nameLower = string.lower(name),
+			search = string.lower(name .. " " .. def.name),
+			tooltip = { title = name, text = def.translatedTooltip or def.tooltip or "" },
+		}
+	end
+	sortEntries(block)
 end
 
 -- Splits every modoption that is set into the block it belongs to, then hands each block
@@ -624,7 +1082,7 @@ function model.buildContent()
 	-- is placed by hand rather than by a block asking for it.
 	categories[1] = { label = L.all }
 
-	local gameBlock = addBlock("game", L.game, L.game)
+	local gameBlock = addBlock("game", L.game, L.game, "info")
 	addInfo(gameBlock, L.game, Game.gameName)
 	addInfo(gameBlock, BAR.I18N("ui.gameInfo.version"), Game.gameVersion)
 	addInfo(gameBlock, BAR.I18N("ui.gameInfo.mutator"), Game.gameMutator)
@@ -634,9 +1092,12 @@ function model.buildContent()
 		(Game and Game.version) or (Engine and Engine.version) or BAR.I18N("ui.gameInfo.engineVersionError")
 	)
 
-	local mapInfoBlock = addBlock("map", L.map, L.mapInfo)
+	local mapInfoBlock = addBlock("map", L.map, L.map, "info")
 	buildMapInfo(mapInfoBlock)
-	local mapSettingsBlock = addBlock("map", L.map, L.mapSettings)
+	buildTeams(addBlock("teams", L.teams, L.teams, "info"))
+	-- the map's options first among the settings (a category of their own: the map's is facts), dropped below if
+	-- the map has none
+	local mapSettingsBlock = addBlock("mapsettings", L.mapSettings, L.mapSettings, "setting")
 
 	-- The section modoptions.lua titles "Other" is the same bucket as the one leftovers go
 	-- to, so it takes them rather than a second entry of the same name appearing beside it.
@@ -680,6 +1141,15 @@ function model.buildContent()
 	end
 
 	sortEntries(mapSettingsBlock)
+	if #mapSettingsBlock.entries == 0 and blocks[#blocks] == mapSettingsBlock then
+		blocks[#blocks] = nil
+		categories[#categories] = nil
+		categoryIndex.mapsettings = nil
+	end
+
+	-- The units the restrictions took out go under the section those options are declared in.
+	local restrictions = optionDefs.unit_restrictions_noair and optionDefs.unit_restrictions_noair.section
+	local disabledListed = false
 
 	-- Sections in the order modoptions.lua declares them, so the column reads the way the
 	-- lobby's own tabs do rather than in whatever order the values came back in.
@@ -687,22 +1157,29 @@ function model.buildContent()
 		local keys = sectionKeys[section]
 		if keys then
 			local title = getSectionName(section)
-			local block = addBlock(section, title, title)
+			local block = addBlock(section, title, title, "setting")
 			for _, key in ipairs(keys) do
 				addOption(block, key, modoptions[key])
 			end
 			sortEntries(block)
+			if section == restrictions then
+				addDisabledUnits(section, title)
+				disabledListed = true
+			end
 		end
 	end
 
 	-- The bucket for everything unclaimed, before the tweaks: those are a thing apart, and
 	-- they belong at the bottom of the column rather than in the middle of the sections.
 	if #leftovers > 0 then
-		local block = addBlock("other", L.other, L.other)
+		local block = addBlock("other", L.other, L.other, "setting")
 		for _, key in ipairs(leftovers) do
 			addOption(block, key, modoptions[key])
 		end
 		sortEntries(block)
+	end
+	if not disabledListed then
+		addDisabledUnits("other", L.other)
 	end
 
 	-- The order the game applies them in, which gamedata/unitdefs_post.lua sorts for on
@@ -718,31 +1195,51 @@ function model.buildContent()
 	end)
 	for _, tweak in ipairs(tweakSlots) do
 		local label = tweak.kind == "tweakdefs" and L.tweakDefs or L.tweakUnits
-		local block = addBlock(tweak.kind, label, getModoptionName(tweak.key))
+		local block = addBlock(tweak.kind, label, getModoptionName(tweak.key), "setting")
+		block.optionKey, block.optionValue = tweak.key, tweak.value -- (as the lobby has it, for rehostText)
 		-- Kept as source lines rather than turned into rows here: how much of a line fits
 		-- is a question about the column, so layoutCodeBlocks answers it once that exists.
-		local source, failure = decodeTweak(tweak.kind, tweak.value)
+		local source, failure, decoded = decodeTweak(tweak.kind, tweak.value)
 		---@cast source table
 		block.source = source
-		-- A tweakdefs slot counts as the one thing that was changed however long it runs; a
-		-- tweakunits slot counts per unit it names, which is what a reader is counting.
+		-- A slot counts per unit it changed, which is what a reader is counting: the units a
+		-- tweakunits names, the units a tweakdefs turned out to change. A snippet the game
+		-- left no record of counts as the one thing that was changed however long it runs.
 		local units = 0
 		for _, line in ipairs(source) do
 			if line.unitDefID then
 				units = units + 1
 			end
 		end
-		countChanges(block, mathMax(1, units))
 		-- What the game reported when it tried to apply the tweak outranks anything worked
 		-- out from the source here: it is what actually happened rather than what should.
 		failure = defsTweakFailures[tweak.key] or failure
+		local effect = not failure and tweak.kind == "tweakdefs" and tweakdefsEffects[tweak.key]
+		local effectUnits = effect and (#effect.changed + #effect.added) or 0
+		countChanges(block, effectUnits > 0 and 0 or mathMax(1, units))
 		if failure then
 			-- Said at every level the eye lands on: the column entry, the heading, and a
 			-- line of its own carrying what the game actually reported.
 			markCategoryFailed(tweak.kind)
 			block.header.failed = true
 			block.header.name = block.title .. "  -  " .. L.tweakFailed
-			tableInsert(source, 1, { depth = 0, failed = true, parts = messageParts(failure) })
+			local failedLine = markFailedLines(source, decoded, failure, tweak.kind)
+			-- (the message's click shows that line: one further down once the message is in front of it)
+			tableInsert(source, 1, {
+				depth = 0,
+				failed = true,
+				parts = messageParts(readableError(failure)),
+				jumpLine = failedLine and failedLine + 1,
+			})
+		end
+		-- What the snippet did, under what it says: the units it changed, each value with
+		-- what it was, as a tweakunits listing would put them.
+		if effectUnits > 0 then
+			---@cast effect table
+			local effects = addBlock(tweak.kind, label, block.title .. "  -  " .. L.tweakEffects, "result")
+			effects.derived = true
+			effects.source = effectLines(effect)
+			countChanges(effects, effectUnits)
 		end
 	end
 
@@ -843,9 +1340,12 @@ function model.listUnits(s)
 	local n = 0
 	local rows = model.rows
 	local selectedCategory, changedOnly = model.selectedCategory, model.changedOnly
-	-- Its own category, and All while only changes are listed: that view is mostly the tweaks,
-	-- and a unit block is as hard to find in it as it is in the tweakunits one.
-	local listed = selectedCategory == "tweakunits" or (selectedCategory == nil and changedOnly)
+	-- The tweak categories (a tweakdefs one lists the units its snippets changed), and All while
+	-- only changes are listed: that view is mostly the tweaks, and a unit block is as hard to
+	-- find in it as it is in a tweak one.
+	local listed = selectedCategory == "tweakunits"
+		or selectedCategory == "tweakdefs"
+		or (selectedCategory == nil and changedOnly)
 	-- The first row of each unit the list shows, per block and overall. Kept whatever the
 	-- category, since a buildoptions picture jumps to the unit it names through these too.
 	local blockRows, anyRow = {}, {}
@@ -903,6 +1403,61 @@ function model.copyRows(from, to)
 	return true
 end
 
+-- This game's map and settings as lobby commands, one a line: "!map <name>", then "!bset <key> <value>" for every
+-- setting not at its default (a tweak as it arrived), and the custom start boxes. Pasted into a lobby's chat they host
+-- a game with the same settings: Chobby sends each line as a command of its own, a skirmish room applies them itself
+-- (it reads only lowercase "!bset "). Left out: what a lobby sets another way (teams, AIs, income bonuses), what the
+-- game worked out from the settings, and options modoptions.lua does not declare (the autohost would refuse them).
+function model.rehostText()
+	local out = { "!map " .. Game.mapName }
+	local function bset(key, value)
+		if value and value ~= "" and not string.find(value, "[\r\n]") then
+			out[#out + 1] = "!bset " .. key .. " " .. value
+		end
+	end
+	for _, block in ipairs(blocks) do
+		if not block.derived then
+			if block.optionKey then
+				bset(block.optionKey, block.optionValue)
+			else
+				for _, entry in ipairs(block.entries) do
+					if entry.lobbyValue and (entry.changed or entry.key == "mapmetadata_startbox_override") then
+						bset(entry.key, entry.lobbyValue)
+					end
+				end
+			end
+		end
+	end
+	return table.concat(out, "\n")
+end
+
+-- The category a unit is listed under: a tweakunits block that names it first, then any other block of source that
+-- does (what a snippet changed), then a row with its picture (a unit the restrictions took out). nil when none does.
+function model.unitCategory(unitDefID)
+	local source, info
+	for _, block in ipairs(blocks) do
+		if block.source then
+			for _, line in ipairs(block.source) do
+				if line.unitDefID == unitDefID then
+					if block.category == "tweakunits" then
+						return block.category
+					end
+					source = source or block.category
+					break
+				end
+			end
+		elseif not info then
+			for _, entry in ipairs(block.entries) do
+				if entry.picture == unitDefID then
+					info = block.category
+					break
+				end
+			end
+		end
+	end
+	return source or info
+end
+
 -- Every row of source the list is showing, as the first and last; nil when it shows none. In
 -- a tweak category that is the whole snippet, which is what someone reaching for select-all is
 -- after.
@@ -952,6 +1507,15 @@ local function wrapSource(line, budget, out, gutter, block, srcLine, ownerWidth)
 	local plain, painted = indent, indent
 	local empty = true
 	local lastColor
+	-- What the units the line is about are called, so a search for a unit finds its lines by the name players know
+	-- it by, not only by its def name.
+	local names = ""
+	for _, id in ipairs({ line.ownerUnitDefID or false, line.optionUnitDefID or false }) do
+		local def = id and UnitDefs[id]
+		if def then
+			names = names .. " " .. string.lower(def.translatedHumanName or def.humanName or "")
+		end
+	end
 
 	local function emit()
 		out[#out + 1] = {
@@ -959,6 +1523,8 @@ local function wrapSource(line, budget, out, gutter, block, srcLine, ownerWidth)
 			name = painted,
 			plain = plain,
 			failed = line.failed,
+			errorLine = line.errorLine, -- the line the game stopped at
+			jumpLine = line.jumpLine, -- (on the failure's message) its index in the block's source
 			unitDefID = unitDefID,
 			gutter = gutter,
 			-- Whose block this line is inside, and its name ready to put in front of the line
@@ -972,7 +1538,7 @@ local function wrapSource(line, budget, out, gutter, block, srcLine, ownerWidth)
 			-- The slot is only listed at all because it is set, so its lines are part of what
 			-- was adjusted and stay under the changed-only filter.
 			changed = true,
-			search = string.lower(plain),
+			search = string.lower(plain) .. names,
 		}
 		unitDefID = nil
 		plain, painted = cont, cont
@@ -1076,8 +1642,40 @@ function model.loadLabels()
 	L.copyHint = { text = BAR.I18N("ui.gameInfo.copyHint") }
 	L.game = BAR.I18N("ui.gameInfo.game")
 	L.map = BAR.I18N("ui.gameInfo.map")
-	L.mapInfo = BAR.I18N("ui.gameInfo.mapInfo")
 	L.mapSettings = BAR.I18N("ui.gameInfo.mapSettings")
+	L.tweakEffects = BAR.I18N("ui.gameInfo.tweakEffects")
+	L.addedUnit = BAR.I18N("ui.gameInfo.addedUnit")
+	L.disabledUnits = BAR.I18N("ui.gameInfo.disabledUnits")
+	L.teams = BAR.I18N("ui.gameInfo.teams")
+	L.layout = BAR.I18N("ui.gameInfo.layout")
+	L.players = BAR.I18N("ui.gameInfo.players")
+	L.spectators = BAR.I18N("ui.gameInfo.spectators")
+	L.ai = BAR.I18N("ui.gameInfo.ai")
+	L.incomeHint = BAR.I18N("ui.gameInfo.incomeHint")
+	L.metalSpots = BAR.I18N("ui.gameInfo.metalSpots")
+	L.metalMap = BAR.I18N("ui.gameInfo.metalMap")
+	L.spotMetal = BAR.I18N("ui.gameInfo.spotMetal")
+	L.geoVents = BAR.I18N("ui.gameInfo.geoVents")
+	L.water = BAR.I18N("ui.gameInfo.water")
+	L.lava = BAR.I18N("ui.gameInfo.lava")
+	L.copyRehost = BAR.I18N("ui.gameInfo.copyRehost")
+	L.copied = BAR.I18N("ui.gameInfo.copied")
+	L.rehostHint = { title = BAR.I18N("ui.gameInfo.rehostTitle"), text = BAR.I18N("ui.gameInfo.rehostHint") }
+	-- what a block is (its heading's tag) and the column's groups, the same words
+	L.kinds = {
+		info = BAR.I18N("ui.gameInfo.info"),
+		setting = BAR.I18N("ui.gameInfo.lobbySettings"),
+		result = BAR.I18N("ui.gameInfo.result"),
+	}
+	L.groups = { info = L.kinds.info, settings = L.kinds.setting }
+	L.kindHints = {
+		info = { title = L.kinds.info, text = BAR.I18N("ui.gameInfo.infoHint") },
+		setting = { title = L.kinds.setting, text = BAR.I18N("ui.gameInfo.lobbySettingsHint") },
+		result = { title = L.kinds.result, text = BAR.I18N("ui.gameInfo.resultHint") },
+	}
+	L.groupHints = { info = L.kindHints.info, settings = L.kindHints.setting }
+	L.startBoxes = BAR.I18N("ui.gameInfo.startBoxes")
+	L.failedLineHint = { text = BAR.I18N("ui.gameInfo.failedLineHint") }
 	L.tweakDefs = getModoptionName("tweakdefs")
 	L.tweakUnits = getModoptionName("tweakunits")
 end
