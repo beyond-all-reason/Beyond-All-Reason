@@ -96,11 +96,13 @@ end
 local function unignoreAccount(accountID)
 	if type(tonumber(accountID)) == "number" then
 		accountID = tonumber(accountID)
-		if ignoredAccounts[accountID] and validAccounts[accountID] then
+		if ignoredAccounts[accountID] then
 			spEcho(BAR.I18N("ui.ignore.unignored", { name = ignoredAccounts[accountID], accountID = accountID }))
 			ignoredAccountsAndNames[accountID] = nil
 			ignoredAccountsAndNames[ignoredAccounts[accountID]] = nil
-			ignoredAccountsAndNames[validAccounts[accountID]] = nil
+			if validAccounts[accountID] then -- (not known for who joined late)
+				ignoredAccountsAndNames[validAccounts[accountID]] = nil
+			end
 			ignoredAccounts[accountID] = nil
 		end
 	elseif accountID ~= "" then -- if accountID wasn't known and player name was supplied instead
@@ -125,6 +127,27 @@ local function toggleignoreCmd(_, _, params)
 	end
 end
 
+-- Ignores a player of this game, or stops ignoring them: by account, or by name where the account is not known to be
+-- theirs (who joined late)
+local function setIgnored(playerID, ignored)
+	processPlayerlist()
+	local name, _, _, _, _, _, _, _, _, _, playerInfo = Spring.GetPlayerInfo(playerID)
+	if not name or name == "" then
+		return
+	end
+	local accountID = (playerInfo and playerInfo.accountid) and tonumber(playerInfo.accountid) or nil
+	if ignored then
+		ignoreAccount(accountID and validAccounts[accountID] == name and accountID or name)
+		return
+	end
+	if accountID and ignoredAccounts[accountID] then
+		unignoreAccount(accountID)
+	end
+	if ignoredPlayers[name] or ignoredAccountsAndNames[name] then
+		unignoreAccount(name)
+	end
+end
+
 local function isPlayerIgnored(playerID)
 	local name, _, _, _, _, _, _, _, _, _, playerInfo = Spring.GetPlayerInfo(playerID)
 	local accountID = (playerInfo and playerInfo.accountid) and tonumber(playerInfo.accountid) or nil
@@ -146,7 +169,7 @@ function widget:Initialize()
 	end
 	processPlayerlist()
 	WG.ignoredAccounts = ignoredAccountsAndNames
-	WG.ignoreList = { isPlayerIgnored = isPlayerIgnored }
+	WG.ignoreList = { isPlayerIgnored = isPlayerIgnored, setIgnored = setIgnored }
 	widgetHandler:AddAction("toggleignore", toggleignoreCmd, nil, "t")
 end
 
