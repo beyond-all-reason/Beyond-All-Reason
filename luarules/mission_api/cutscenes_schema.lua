@@ -6,7 +6,7 @@ local parameters = {
 }
 
 local scriptSettings = {
-	length = Types.PositiveQuantity, -- seconds until the scene ends
+	duration = Types.PositiveQuantity, -- seconds until the scene ends
 	lockInput = Types.Boolean, -- false: the player keeps control and the radar dots
 	showRadar = Types.Boolean, -- enemy radar dots stay on
 }
@@ -14,5 +14,5 @@ local scriptSettings = {
 return {
 	Settings = parameters,
 	ScriptSettings = scriptSettings,
-	ScriptRequired = { "length" },
+	ScriptRequired = { "duration" },
 }

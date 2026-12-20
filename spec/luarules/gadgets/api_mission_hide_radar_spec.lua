@@ -2,8 +2,7 @@
 
 local GADGET_PATH = "luarules/gadgets/api_mission_hide_radar.lua"
 
-local LOS_IN, LOS_RADAR, LOS_PREV, LOS_CONT = 1, 2, 4, 8
-local BITS = { los = LOS_IN, radar = LOS_RADAR, prevLos = LOS_PREV, contRadar = LOS_CONT }
+local SIGHT_DEF_ID = 99
 
 -- player 2 is a spectator
 local PLAYERS = {
@@ -12,34 +11,13 @@ local PLAYERS = {
 	[2] = { spectator = true, allyTeamID = 1 },
 }
 
-local function hasBit(value, bit)
-	return math.floor(value / bit) % 2 == 1
-end
-
-local function withBits(value, bits)
-	if type(bits) == "number" then
-		return bits
-	end
-	for name, set in pairs(bits) do
-		local bit = BITS[name]
-		if set and not hasBit(value, bit) then
-			value = value + bit
-		elseif not set and hasBit(value, bit) then
-			value = value - bit
-		end
-	end
-	return value
-end
-
--- world.units[unitID] = allyTeamID; world.los[unitID][allyTeamID] = { state, mask }.
+-- world.units[unitID] = allyTeamID; world.sight[unitID][allyTeamID] = true when in sight.
+-- world.icon and world.noMinimap record what the gadget set.
 local function loadGadget(world)
 	local gadget = {}
 	world.callins = {}
-	local function los(unitID, allyTeamID)
-		world.los[unitID] = world.los[unitID] or {}
-		world.los[unitID][allyTeamID] = world.los[unitID][allyTeamID] or { state = 0, mask = 0 }
-		return world.los[unitID][allyTeamID]
-	end
+	world.icon, world.noMinimap, world.sight, world.defs = {}, {}, world.sight or {}, world.defs or {}
+	world.losWrites = 0
 	local env = {
 		gadget = gadget,
 		gadgetHandler = {
@@ -56,7 +34,7 @@ local function loadGadget(world)
 				world.callins[name] = nil
 			end,
 		},
-		GG = {},
+		GG = { Sight = { UnitDefID = SIGHT_DEF_ID } },
 		Spring = {
 			GetGameRulesParam = function(name)
 				return name == "inMission" and world.inMission or nil
@@ -79,20 +57,26 @@ local function loadGadget(world)
 			GetUnitAllyTeam = function(unitID)
 				return world.units[unitID]
 			end,
+			GetUnitDefID = function(unitID)
+				return world.defs[unitID] or 1
+			end,
 			ValidUnitID = function(unitID)
 				return world.units[unitID] ~= nil
 			end,
-			GetUnitLosState = function(unitID, allyTeamID)
-				local entry = los(unitID, allyTeamID)
-				return entry.mask * 16 + entry.state
+			IsUnitInLos = function(unitID, allyTeamID)
+				return world.sight[unitID] ~= nil and world.sight[unitID][allyTeamID] == true
 			end,
-			SetUnitLosState = function(unitID, allyTeamID, bits)
-				local entry = los(unitID, allyTeamID)
-				entry.state = withBits(entry.state, bits)
+			SetUnitIconDraw = function(unitID, draw)
+				world.icon[unitID] = draw
 			end,
-			SetUnitLosMask = function(unitID, allyTeamID, bits)
-				local entry = los(unitID, allyTeamID)
-				entry.mask = withBits(entry.mask, bits)
+			SetUnitNoMinimap = function(unitID, noMinimap)
+				world.noMinimap[unitID] = noMinimap
+			end,
+			SetUnitLosState = function()
+				world.losWrites = world.losWrites + 1
+			end,
+			SetUnitLosMask = function()
+				world.losWrites = world.losWrites + 1
 			end,
 		},
 	}
@@ -100,108 +84,73 @@ local function loadGadget(world)
 	local chunk = assert(loadfile(GADGET_PATH))
 	setfenv(chunk, env)
 	chunk()
-	return gadget, env.GG, los
-end
-
-local ALL_BITS = { LOS_IN, LOS_RADAR, LOS_PREV, LOS_CONT }
-
-local function combine(a, b, keep)
-	local out = 0
-	for _, bit in ipairs(ALL_BITS) do
-		if keep(hasBit(a, bit), hasBit(b, bit)) then
-			out = out + bit
-		end
-	end
-	return out
-end
-
--- CUnit::SetLosStatus: the new bits are added, the callin runs, then the state is ANDed with
--- the new one, so a bit the callin set that the new state lacks is cleared again.
-local function changeSight(gadget, los, unitID, allyTeamID, inSight)
-	local entry = los(unitID, allyTeamID)
-	local new = entry.state
-	for _, bit in ipairs(ALL_BITS) do
-		if not hasBit(entry.mask, bit) and (bit ~= LOS_PREV or inSight) and hasBit(new, bit) ~= inSight then
-			new = new + (inSight and bit or -bit)
-		end
-	end
-	entry.state = combine(entry.state, new, function(a, b)
-		return a or b
-	end)
-	if inSight then
-		gadget:UnitEnteredLos(unitID, 1, allyTeamID)
-	else
-		entry.state = withBits(entry.state, { los = false })
-		gadget:UnitLeftLos(unitID, 1, allyTeamID)
-	end
-	entry.state = combine(entry.state, new, function(a, b)
-		return a and b
-	end)
+	return gadget, env.GG
 end
 
 describe("api_mission_hide_radar", function()
 	local world ---@type table
 	local gadget ---@type table
 	local gg ---@type table
-	local los ---@type fun(unitID: integer, allyTeamID: integer): table
 
 	before_each(function()
-		-- 10 and 11 enemies (alliance 1), 12 the players' own
-		world = { inMission = 1, units = { [10] = 1, [11] = 1, [12] = 0 }, los = {} }
-		gadget, gg, los = loadGadget(world)
+		-- 10 and 11 enemies (alliance 1), 12 the players' own; 11 is in the players' sight
+		world = { inMission = 1, units = { [10] = 1, [11] = 1, [12] = 0 }, sight = { [11] = { [0] = true } } }
+		gadget, gg = loadGadget(world)
 		gadget:Initialize()
-		los(10, 0).state = LOS_RADAR -- a radar dot
-		los(11, 0).state = LOS_IN + LOS_RADAR + LOS_PREV -- in sight
 	end)
 
 	it("removes itself outside a mission", function()
-		world = { units = {}, los = {} }
+		world = { units = {} }
 		local outside, outsideGG = loadGadget(world)
 		outside:Initialize()
 		assert.is_true(world.removed)
 		assert.is_nil(outsideGG.MissionRadar)
 	end)
 
-	it("hides the dot of an enemy out of sight", function()
+	it("hides the icon and minimap dot of an enemy out of sight", function()
 		gg.MissionRadar.Hide()
-		assert.are.same({ state = 0, mask = LOS_RADAR }, los(10, 0))
+		assert.is_false(world.icon[10])
+		assert.is_true(world.noMinimap[10])
 	end)
 
-	it("keeps radar on an enemy in sight", function()
+	it("never touches sight or radar state", function()
 		gg.MissionRadar.Hide()
-		assert.are.same({ state = LOS_IN + LOS_RADAR + LOS_PREV, mask = LOS_RADAR }, los(11, 0))
+		gadget:UnitLeftLos(11, 1, 0)
+		gadget:GameFrame(1)
+		gg.MissionRadar.Show()
+		assert.are.equal(0, world.losWrites)
 	end)
 
-	it("leaves the players' own units and the spectators' alliance alone", function()
+	it("leaves an enemy in sight and the players' own units alone", function()
 		gg.MissionRadar.Hide()
-		assert.is_nil(world.los[12])
-		assert.is_nil(world.los[10][1])
+		assert.is_nil(world.icon[11])
+		assert.is_nil(world.icon[12])
 	end)
 
-	it("keeps another owner's mask bits", function()
-		los(10, 0).mask = LOS_PREV
+	it("does not count the spectators' alliance as players", function()
+		world.units[13] = 0 -- the players' own, unseen by the spectators
+		gg.MissionRadar.Hide()
+		assert.is_nil(world.icon[13])
+	end)
+
+	it("leaves the sight unit's own hiding alone", function()
+		world.units[14], world.defs[14] = 1, SIGHT_DEF_ID
 		gg.MissionRadar.Hide()
 		gg.MissionRadar.Show()
-		assert.are.equal(LOS_PREV, los(10, 0).mask)
+		assert.is_nil(world.icon[14])
 	end)
 
-	it("leaves a radar bit another owner already masks", function()
-		los(11, 0).mask = LOS_RADAR
+	it("draws them again on Show", function()
 		gg.MissionRadar.Hide()
 		gg.MissionRadar.Show()
-		assert.are.same({ state = LOS_IN + LOS_RADAR + LOS_PREV, mask = LOS_RADAR }, los(11, 0))
+		assert.is_true(world.icon[10])
+		assert.is_false(world.noMinimap[10])
 	end)
 
-	it("hands radar back on Show", function()
-		gg.MissionRadar.Hide()
-		gg.MissionRadar.Show()
-		assert.are.equal(0, los(10, 0).mask)
-	end)
-
-	it("hands radar back on game over", function()
+	it("draws them again on game over", function()
 		gg.MissionRadar.Hide()
 		gadget:GameOver()
-		assert.are.equal(0, los(10, 0).mask)
+		assert.is_true(world.icon[10])
 	end)
 
 	it("watches units and sight only while hiding", function()
@@ -212,33 +161,44 @@ describe("api_mission_hide_radar", function()
 		assert.are.same({}, world.callins)
 	end)
 
-	it("gives radar to an enemy that comes into sight, on the next frame", function()
+	it("draws an enemy that comes into sight, on the next frame", function()
 		gg.MissionRadar.Hide()
-		changeSight(gadget, los, 10, 0, true)
+		world.sight[10] = { [0] = true }
+		gadget:UnitEnteredLos(10, 1, 0)
+		assert.is_false(world.icon[10])
 		gadget:GameFrame(1)
-		assert.are.equal(LOS_IN + LOS_RADAR + LOS_PREV + LOS_CONT, los(10, 0).state)
+		assert.is_true(world.icon[10])
 	end)
 
-	it("takes radar from an enemy that leaves sight", function()
+	it("hides an enemy that leaves sight", function()
 		gg.MissionRadar.Hide()
-		changeSight(gadget, los, 11, 0, false)
-		assert.are.equal(LOS_PREV, los(11, 0).state)
+		world.sight[11] = nil
+		gadget:UnitLeftLos(11, 1, 0)
+		gadget:GameFrame(1)
+		assert.is_false(world.icon[11])
 	end)
 
 	it("hides units made while hidden", function()
 		gg.MissionRadar.Hide()
 		world.units[13] = 1
-		los(13, 0).state = LOS_RADAR
 		gadget:UnitCreated(13)
-		assert.are.same({ state = 0, mask = LOS_RADAR }, los(13, 0))
+		gadget:GameFrame(1)
+		assert.is_false(world.icon[13])
 	end)
 
-	it("lets go of a unit given to the players", function()
+	it("draws a unit given to the players", function()
 		gg.MissionRadar.Hide()
 		world.units[10] = 0
-		los(10, 0).state, los(10, 0).mask = LOS_IN + LOS_RADAR, 15
 		gadget:UnitGiven(10)
+		gadget:GameFrame(1)
+		assert.is_true(world.icon[10])
+	end)
+
+	it("forgets a destroyed unit", function()
+		gg.MissionRadar.Hide()
+		gadget:UnitDestroyed(10)
+		world.units[10] = nil
 		gg.MissionRadar.Show()
-		assert.are.equal(15, los(10, 0).mask)
+		assert.is_false(world.icon[10])
 	end)
 end)

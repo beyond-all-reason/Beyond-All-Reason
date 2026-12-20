@@ -3189,7 +3189,7 @@
 			}
 		},
 		"cutsceneScriptSettings": {
-			"length": {
+			"duration": {
 				"name": "",
 				"description": ""
 			},

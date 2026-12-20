@@ -60,9 +60,9 @@ describe("mission_api.cutscenes", function()
 			Cutscenes = {
 				intro = { videoFile = "videos/intro.webm" },
 				outro = { videoFile = "videos/outro.webm" },
-				landing = { script = { length = 2 } },
-				briefing = { script = { length = 2, showRadar = true } },
-				free = { script = { length = 2, lockInput = false } },
+				landing = { script = { duration = 2 } },
+				briefing = { script = { duration = 2, showRadar = true } },
+				free = { script = { duration = 2, lockInput = false } },
 			},
 		}
 	end)
@@ -133,13 +133,13 @@ describe("mission_api.cutscenes", function()
 			assert.are.same({ "playerInputLock 1" }, calls)
 		end)
 
-		it("plays until its length is up", function()
+		it("plays until its duration is up", function()
 			cutscenes.StartCutscene("landing")
 			cutscenes.Update(159)
 			assert.are.same({ "playerInputLock 1", "Hide radar" }, calls)
 		end)
 
-		it("hands input and radar dots back when its length is up", function()
+		it("hands input and radar dots back when its duration is up", function()
 			cutscenes.StartCutscene("landing")
 			cutscenes.Update(160)
 			assert.are.same({ "playerInputLock 1", "Hide radar", "playerInputLock 0", "Show radar" }, calls)

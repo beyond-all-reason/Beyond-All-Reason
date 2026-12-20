@@ -122,9 +122,9 @@ describe("mission_api.schema_utils", function()
 
 			assert.are.same({
 				type = MissionSpecEnv.include(env, "luarules/mission_api/parameter_types.lua").Types.PositiveQuantity,
-				i18nNameKey = "missionEditor.cutsceneScriptSettings.length.name",
-				i18nDescriptionKey = "missionEditor.cutsceneScriptSettings.length.description",
-			}, schemas.cutsceneScriptSettings.length)
+				i18nNameKey = "missionEditor.cutsceneScriptSettings.duration.name",
+				i18nDescriptionKey = "missionEditor.cutsceneScriptSettings.duration.description",
+			}, schemas.cutsceneScriptSettings.duration)
 		end)
 	end)
 end)

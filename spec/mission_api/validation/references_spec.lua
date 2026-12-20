@@ -340,8 +340,8 @@ describe("mission_api.validation.references", function()
 					playIntro = startCutscene("intro"),
 					playOutro = startCutscene({ difficulties = { Easy = "outro", Hard = "intro" } }),
 				})
-				:WithCutscene("intro", { script = { length = 10 } })
-				:WithCutscene("outro", { script = { length = 5 } })))
+				:WithCutscene("intro", { script = { duration = 10 } })
+				:WithCutscene("outro", { script = { duration = 5 } })))
 		end)
 
 		it("reports a cutscene that is not defined", function()
@@ -358,13 +358,13 @@ describe("mission_api.validation.references", function()
 			V.assertMessage(
 				V.validate(startedBy({
 					play = startCutscene({ difficulties = { Easy = "intro", Hard = "ghost" } }),
-				}):WithCutscene("intro", { script = { length = 10 } })),
+				}):WithCutscene("intro", { script = { duration = 10 } })),
 				"Cutscene is referenced, but not defined in Cutscenes. Cutscene: ghost, Referenced in: action play"
 			)
 		end)
 
 		it("warns about a cutscene that nothing starts", function()
-			local result = V.validate(V.mission():WithCutscene("unused", { script = { length = 10 } }))
+			local result = V.validate(V.mission():WithCutscene("unused", { script = { duration = 10 } }))
 
 			assert.are.same({ "Cutscene is defined, but never referenced. Cutscene: unused" }, result.warnings)
 			assert.is_true(result.ok)

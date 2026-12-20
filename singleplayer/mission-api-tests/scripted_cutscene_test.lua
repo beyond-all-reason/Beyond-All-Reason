@@ -10,8 +10,8 @@ local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
 local cutscenes = {
-	scene = { script = { length = 8 } },
-	briefing = { script = { length = 4, showRadar = true } },
+	scene = { script = { duration = 8 } },
+	briefing = { script = { duration = 4, showRadar = true } },
 }
 
 local triggers = {
