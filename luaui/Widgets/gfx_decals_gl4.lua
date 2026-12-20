@@ -2350,15 +2350,6 @@ function widget:SunChanged()
 	--spEcho("widget:SunChanged()",nmp)
 end
 
-function widget:ShutDown()
-	widgetHandler:RemoveAction("decalsgl4stats", "t")
-	widgetHandler:RemoveAction("decalsgl4skipdraw", "t")
-
-	WG.decalsgl4 = nil
-	widgetHandler:DeregisterGlobal("AddDecalGL4")
-	widgetHandler:DeregisterGlobal("RemoveDecalGL4")
-end
-
 function widget:GameOver()
 	gameOver = true
 end
@@ -2479,6 +2470,13 @@ function widget:SetConfigData(data) -- Called on load (and config change), just 
 end
 
 function widget:Shutdown()
+	widgetHandler:RemoveAction("decalsgl4stats", "t")
+	widgetHandler:RemoveAction("decalsgl4skipdraw", "t")
+
+	WG.decalsgl4 = nil
+	widgetHandler:DeregisterGlobal("AddDecalGL4")
+	widgetHandler:DeregisterGlobal("RemoveDecalGL4")
+
 	if type(decalShader) == "table" then
 		decalShader:Finalize()
 		decalShader = nil

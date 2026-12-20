@@ -344,6 +344,13 @@ function widget:GetConfigData() -- save
 		settings.myLastCameraState = myLastCameraState
 		settings.gameID = spGetGameRulesParam("GameID")
 	end
+	if next(lastBroadcasts) then
+		settings.playerCameras = {}
+		for playerID, info in pairs(lastBroadcasts) do
+			settings.playerCameras[playerID] = info[2]
+		end
+		settings.gameID = spGetGameRulesParam("GameID")
+	end
 	return settings
 end
 
@@ -369,5 +376,18 @@ function widget:SetConfigData(data)
 	then
 		lockPlayerID = data.lockPlayerID
 		myLastCameraState = data.myLastCameraState
+	end
+
+	-- a camera is only broadcast when it moves: know where they were after a luaui reload
+	-- (frame 0: the same replay watched again)
+	if
+		data.playerCameras
+		and data.gameID
+		and data.gameID == spGetGameRulesParam("GameID")
+		and Spring.GetGameFrame() > 0
+	then
+		for playerID, cameraState in pairs(data.playerCameras) do
+			lastBroadcasts[playerID] = { totalTime - listTime - 1, cameraState } -- too old for the recent list
+		end
 	end
 end
