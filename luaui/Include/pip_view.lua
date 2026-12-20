@@ -425,8 +425,10 @@ function M.new(ui)
 
 		-- Calculate bar dimensions - compact version at top of PIP
 		local pipWidth = render.dim.r - render.dim.l
-		local padding = math.floor(20 * render.widgetScale) * math.max(1, (render.vsx / 2700))
-		local barHeight = math.floor(math.max(5, 7 * render.widgetScale)) * math.max(1, (render.vsx / 2400))
+		-- the fixed part keeps it relatively larger on small screens
+		local sizeScale = 0.15 + 1.4 * render.widgetScale
+		local padding = math.floor(20 * sizeScale)
+		local barHeight = math.floor(math.max(5, 7 * sizeScale))
 		local totalBarWidth = math.min(math.floor(pipWidth * 0.32), config.minPanelSize * 0.5) -- Each bar is 32% of PIP width
 		local gapBetweenBars = math.floor(totalBarWidth * 0.28)
 
@@ -595,7 +597,7 @@ function M.new(ui)
 			end
 
 			-- Create new display list with current resource text
-			local fontSize = math.floor(math.max(12, 20 * render.widgetScale)) * math.max(1, (render.vsx / 2700))
+			local fontSize = math.floor(math.max(12, math.min(20 * sizeScale, totalBarWidth * 0.23)))
 			local smallFontSize = math.floor(fontSize * 0.8)
 			local textY = barY + (barHeight / 2) + smallFontSize * 0.1
 			local incomeY = barY - smallFontSize * 0.65

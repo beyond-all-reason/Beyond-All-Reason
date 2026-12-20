@@ -135,8 +135,10 @@ config = {
 	zoomSmoothness = 10,
 	centerSmoothness = 15,
 	trackingSmoothness = 8,
-	playerTrackingSmoothness = 4.5,
-	playerTrackingZoomStopThreshold = 0.00005, -- Preserve the ease-out tail at overview-scale zooms
+	playerTrackingSpeed = 4.5, -- Following a player's camera (a move takes about 3 / speed seconds, easing in and out)
+	playerTrackingEdgeKnee = 0.35, -- Start adjusting to a map edge when it is this fraction of the view away
+	playerTrackingEdgeGlide = 0.6, -- Softness of map edges when following or zooming out (above 0.6: slower out than in)
+	mapEdgeGlideTime = 0.6, -- Same for TV mode and the game over zoom-out: edges slow down over this time (seconds)
 	switchSmoothness = 30,
 	zoomMin = 0.04,
 	zoomMax = 2,
@@ -183,8 +185,9 @@ config = {
 	tvHotspotRadius = 800, -- World units: events within this distance merge into one hotspot
 	tvMaxEvents = 200, -- Max tracked events (ring buffer)
 	tvVarietyBonus = 0.3, -- Weight bonus for unvisited areas (0-1)
-	tvPanSpeed = 3.0, -- Camera pan smoothness (higher = faster convergence)
-	tvZoomSpeed = 2.5, -- Camera zoom smoothness
+	tvPanSpeed = 2.5, -- Camera pan speed (a move takes about 3 / speed seconds, easing in and out)
+	tvZoomSpeed = 2.0, -- Camera zoom speed (same scale)
+	tvZoomOutSpeedFactor = 0.2, -- How much slower a zoom-out gets going than a zoom-in
 	tvUnitFinishedCostThreshold = 800, -- Minimum unit cost to trigger a "big unit finished" event
 
 	iconDensityScaling = true, -- Reduce icon sizes when unit count is high (prevents overlap at zoomed-out levels)
@@ -220,6 +223,7 @@ config = {
 	showUnitpics = true, -- Show unitpics instead of icons when zoomed in
 	unitpicZoomThreshold = 0.75, -- Zoom level at which to switch to unitpics (higher = more zoomed in)
 	unitpicTexInset = 0.1, -- Crop a fixed percentage from each unitpic texture edge
+	unitpicSelectedOutline = 0.2, -- Width of the white outline around selected unitpics, as a share of the base icon size (at least 2 px)
 	unitpicMaxUnits = 300, -- Maximum visible units when entering unitpic mode; active unitpics stay until zoomed out
 	unitpicWarmupRange = 0.12, -- Start warming buildpic textures shortly before the unitpic threshold
 	unitpicWarmupPerFrame = 6, -- Hard cap in addition to the time budget below
@@ -244,7 +248,7 @@ config = {
 	trackedPlayerCursorGroundGlow = true, -- Draw tracked cursor as a simple radial ground glow under units
 	showTrackedPlayerAllyTeamCursors = false, -- Also draw ally cursors in the tracked player's allyteam
 	pipMinimapCorner = 3, -- Corner for pip minimap: 1=bottom-left, 2=bottom-right, 3=top-left, 4=top-right
-	minimapHeightPercent = 0.12, -- Minimap height as percent of PIP height (maintains aspect ratio)
+	minimapHeightPercent = 0.13, -- Minimap height as percent of PIP height (maintains aspect ratio)
 	minimapHoverHeightPercent = 0.15, -- Minimap height when hovering over PIP
 
 	-- Performance settings
@@ -263,8 +267,6 @@ config = {
 	pipPerformanceAdjustSpeed = 0.1, -- Exponential smoothing factor (0-1) for the performance rate-limiter. Each frame, contentPerformanceFactor lerps toward its target by this fraction: higher = faster reaction to GPU load spikes, lower = smoother but slower adaptation.
 	pipFrameTimeThreshold = 0.007, -- threshold before starting to lower FPS
 	pipFrameTimeHistorySize = 10, -- Number of frames to average
-
-	CMD_AREA_MEX = GameCMD and GameCMD.AREA_MEX or 10000,
 
 	-- Middle-click teleport settings (click without drag moves world camera to clicked position)
 	middleClickTeleport = true, -- Enable middle-click to teleport world camera
@@ -285,7 +287,7 @@ config = {
 	autoMaximizeOnGameStart = false, -- Automatically maximize PIP when the game starts (players only, not spectators)
 	hideAICommands = true, -- Hide command queues from AI players (default: enabled)
 	showSpectatorPings = true, -- Show map pings from spectators on PIPs
-	mapMarker = { -- The map ping marker: corner brackets that burst in, dip, bounce until they settle, turn upright and fade out
+	mapMarker = { -- The map ping marker: corner brackets that burst in, dip, bounce until they settle, turn upright, then beat until they fade out
 		lifetime = 5.5, -- Seconds a marker lives
 		fadeTime = 1.5, -- Its last seconds, fading out
 		shrinkTime = 1.5, -- Its last seconds, shrinking to endSize
@@ -305,6 +307,11 @@ config = {
 		bounceRate = 10, -- Radians per second of the bounces out of the dip (11: out and back in 0.57 s; 0 = no overshoot)
 		bounceSettle = 2.5, -- How fast the bounces die down (1.1: they halve every 0.63 s)
 		bounceLight = 0.66, -- How far the colour goes toward white at the widest of the first bounce (0 = none)
+		beatTime = 1, -- Seconds per beat once the bounces are over: it swells, lights up and sends out a fading copy (0 = none)
+		beatSwell = 0.05, -- How much it grows at a beat, as a share of its size
+		beatLight = 0.6, -- How far the colour goes toward white at a beat
+		beatReach = 0.5, -- How far the copy runs out, as a share of the size
+		beatAlpha = 0.75, -- Opacity the copy starts with
 		turn = 180, -- Degrees it turns in total (a multiple of 90 ends upright)
 		turnSettle = 3, -- How soon the turn comes to rest (higher = sooner)
 		brighten = 1.15, -- Team colour multiplier
@@ -312,7 +319,7 @@ config = {
 		coreWidth = 0.5, -- Light stripe along the arms, as a share of the thickness (0 = none)
 		coreLight = 0.6, -- How far that stripe goes from the team colour to white
 		echoes = 15, -- Fainter copies trailing the motion (0 = none; drawn in the shader, so cheap)
-		echoLag = 0.02, -- Seconds each copy trails the one before it
+		echoLag = 0.014, -- Seconds each copy trails the one before it
 		echoAlpha = 0.4, -- Opacity of the first copy (the n-th has 1/n of it)
 	},
 	showMapDrawings = Spring.GetConfigInt("PipShowMapDrawings", 1) == 1, -- Show non-spectator map drawing lines on PIPs
@@ -412,6 +419,15 @@ local cameraState = {
 	targetWcz = 1000,
 	mySpecState = Spring.GetSpectatingState(),
 	lastTrackedCameraState = nil,
+	trackedZoom = nil, -- Zoom matching the tracked player's view, before fitting it to the map
+	easeX = {}, -- Easing stages per axis, see EaseCameraTo
+	easeZ = {},
+	easeZoom = {}, -- In log(zoom)
+	easedX = nil, -- View as EaseCameraTo last set it, nil = start from rest
+	easedZ = nil,
+	easedZoom = nil,
+	easeRate = 1, -- Current speed fraction, lowered while braking for a map edge
+	zoomOutSpeed = nil, -- Set while a zoom-out without player tracking eases to its target
 	zoomToCursorActive = false,
 	zoomToCursorWorldX = 0,
 	zoomToCursorWorldZ = 0,
@@ -523,8 +539,11 @@ local pipR2T = {
 	unitsNextUpdateTime = 0, -- Rolling deadline prevents refreshes aliasing onto one render-only frame
 	-- Decal overlay texture state (render-to-texture)
 	decalTex = nil,
-	decalLastCheckFrame = 0, -- last frame we ran the dirty check
-	decalCheckInterval = 150, -- game frames between dirty checks (~5 seconds)
+	decalNextTime = 0, -- os.clock() from which the next redraw may run
+	decalMinInterval = 0.2, -- seconds between redraws while decals keep coming (walking units leave footprints all the time)
+	decalLastFrame = -1000, -- game frame of the last redraw
+	decalFadeInterval = 150, -- game frames between redraws when there is nothing new: the decals fade
+	decalVersion = nil, -- the decals widget's version at the last redraw: goes up with every decal added or removed
 	decalTexScale = 16, -- X:1 ratio of map size to decal texture size
 	-- Grace period: after ViewResize or GL state disruption, force re-render for several
 	-- frames so cached textures aren't stale (engine textures like $minimap may need a
@@ -681,7 +700,6 @@ local miscState = {
 ---@field renderedMode boolean
 ---@field layout table<string, any>
 ---@field explosions table[]
----@field shatters table[]
 ---@field store PipHistoryStore?
 ---@field view PipHistoryView?
 ---@field [string] any
@@ -698,7 +716,6 @@ miscState.hist = {
 	renderedMode = false,
 	layout = {},
 	explosions = {},
-	shatters = {},
 	markList = {},
 	lineList = {},
 	featureEntries = {},
@@ -707,6 +724,179 @@ miscState.hist = {
 
 -- Registered Script.LuaUI globals for this PIP instance (cleaned up on shutdown)
 miscState.registeredPipGlobals = {}
+
+-- Get PIP dimensions for world coordinate calculations, accounting for rotation
+-- When rotated 90°/270°, width and height are swapped for world calculations
+local function GetEffectivePipDimensions()
+	local pipWidth = render.dim.r - render.dim.l
+	local pipHeight = render.dim.t - render.dim.b
+	if render.minimapRotation then
+		local rotDeg = math.abs(render.minimapRotation * 180 / math.pi) % 180
+		if rotDeg > 45 and rotDeg < 135 then
+			return pipHeight, pipWidth -- Swapped
+		end
+	end
+	return pipWidth, pipHeight
+end
+
+-- Clamp a camera position along one axis, centering when view exceeds the map
+-- marginFraction: fraction of visibleSize allowed past map edge (e.g. 0.15)
+local function ClampCameraAxis(pos, visibleSize, mapSize, marginFraction)
+	local margin = visibleSize * marginFraction
+	local minPos = visibleSize / 2 - margin
+	local maxPos = mapSize - (visibleSize / 2 - margin)
+	if minPos >= maxPos then
+		return mapSize / 2
+	end
+	return math.min(math.max(pos, minPos), maxPos)
+end
+
+-- The smaller of two values, rounded off where they are within knee of each other (never above either)
+local function SoftMin(a, b, knee)
+	local overlap = knee - math.abs(a - b)
+	if overlap <= 0 then
+		return math.min(a, b)
+	end
+	return math.min(a, b) - overlap * overlap / (4 * knee)
+end
+
+-- The part of one axis of a view that lies on the map (plus the edge margin): its center and size
+-- Gives way gradually as the view nears an edge, and never reaches further than the view does
+function ClipViewAxis(pos, visibleSize, mapSize, marginFraction)
+	local half = visibleSize / 2
+	pos = math.min(math.max(pos, -0.2 * half), mapSize + 0.2 * half) -- Keep a usable part on the map
+	local low, high = pos - half, pos + half
+
+	-- Map edges plus the margin the clipped size allows
+	local margin = marginFraction / (1 - marginFraction)
+	local minLow = -math.min(high, mapSize) * margin
+	local maxHigh = mapSize + math.min(mapSize - low, mapSize) * margin
+
+	-- No knee without room to move, so a view of the whole map stays whole
+	local knee = math.min(visibleSize * config.playerTrackingEdgeKnee, math.max(mapSize - visibleSize, 0))
+	low = -SoftMin(-low, -minLow, knee)
+	high = SoftMin(high, maxHigh, knee)
+	return (low + high) / 2, high - low
+end
+
+-- Advance one axis toward its goal through three low-pass stages in a row
+-- Speed builds up and fades out gradually, and a goal changing mid-move bends the motion without a jolt
+local function EaseAxis(stages, goal, firstFactor, factor)
+	stages[1] = stages[1] + (goal - stages[1]) * firstFactor
+	stages[2] = stages[2] + (stages[1] - stages[2]) * factor
+	stages[3] = stages[3] + (stages[2] - stages[3]) * factor
+	return stages[3]
+end
+
+-- The fraction of its speed an eased move can keep while the two map edges of one axis come closer
+-- Brakes for the map edge itself, not for the goal: the next goal can be nearer to the edge, which is too late to
+-- start braking then. Distances are in view sizes from the view's center, so 0.5 is the border of the view
+-- moveSpeed: center, in view sizes per second. zoomSpeed: log(zoom) per second
+local function MapEdgeBrake(pos, size, mapSize, moveSpeed, zoomSpeed, glideTime)
+	local rate = 1
+	for side = 1, 2 do
+		local distance = pos / size
+		local closing = -moveSpeed - distance * zoomSpeed
+		if closing > 0 then
+			local room = math.max(distance - 0.5 + config.mapEdgeMargin, 0) + 0.02
+			-- Even braking from far away, rolling out gradually over the last 0.3 view sizes
+			local allowed = 0.3 / glideTime * (math.sqrt(1 + 2 * room / 0.3) - 1)
+			rate = math.min(rate, allowed / closing)
+		end
+		pos, moveSpeed = mapSize - pos, -moveSpeed
+	end
+	return rate
+end
+
+-- Ease the view toward a goal (TV mode, player tracking), returns whether it moved
+-- Speeds: a move takes about 3 / speed seconds. zoomOutFactor: how much slower a zoom-out gets going
+-- byBorder: ease the borders of the view, all at panSpeed. Takes a goal that lies on the map
+function EaseCameraTo(goalX, goalZ, goalZoom, dt, panSpeed, zoomSpeed, zoomOutFactor, byBorder)
+	local glideTime = byBorder and config.playerTrackingEdgeGlide / panSpeed or config.mapEdgeGlideTime
+	local cs = cameraState
+	local easeX, easeZ, easeZoom = cs.easeX, cs.easeZ, cs.easeZoom
+	local oldX, oldZ, oldZoom = cs.wcx, cs.wcz, cs.zoom
+
+	-- Start from rest where the view is now when something else moved it
+	if cs.easedX ~= oldX or cs.easedZ ~= oldZ then
+		for i = 1, 3 do
+			easeX[i], easeZ[i] = oldX, oldZ
+		end
+	end
+	if cs.easedZoom ~= oldZoom then
+		local logZoom = math.log(oldZoom)
+		for i = 1, 3 do
+			easeZoom[i] = logZoom
+		end
+	end
+
+	local pipWidth, pipHeight = GetEffectivePipDimensions()
+	local mapSizeX, mapSizeZ, margin = Game.mapSizeX, Game.mapSizeZ, config.mapEdgeMargin
+	local zoomMin = GetEffectiveZoomMin()
+	goalZoom = math.max(goalZoom, zoomMin)
+
+	-- Aim only where the view can end up, so it eases to a stop at a map edge too
+	if IsAtMinimumZoom(goalZoom) then
+		goalX, goalZ = mapSizeX / 2, mapSizeZ / 2
+	else
+		goalX = ClampCameraAxis(goalX, pipWidth / goalZoom, mapSizeX, margin)
+		goalZ = ClampCameraAxis(goalZ, pipHeight / goalZoom, mapSizeZ, margin)
+	end
+
+	-- 2.1: three stages then arrive in the same time as a single one at the given speed
+	panSpeed, zoomSpeed = panSpeed * 2.1, zoomSpeed * 2.1
+
+	-- Let map edges glide into view, however fast the goal got there. Pan and zoom slow down together, which
+	-- keeps the view on the same path
+	local sizeX, sizeZ = pipWidth / oldZoom, pipHeight / oldZoom
+	local speedX, speedZ = panSpeed * (easeX[2] - easeX[3]) / sizeX, panSpeed * (easeZ[2] - easeZ[3]) / sizeZ
+	local speedZoom = zoomSpeed * (easeZoom[2] - easeZoom[3])
+	if byBorder then
+		speedZoom = zoomSpeed * (1 - math.exp(easeZoom[3] - easeZoom[2]))
+	end
+	local rate = math.min(
+		MapEdgeBrake(oldX, sizeX, mapSizeX, speedX, speedZoom, glideTime),
+		MapEdgeBrake(oldZ, sizeZ, mapSizeZ, speedZ, speedZoom, glideTime)
+	)
+	cs.easeRate = cs.easeRate + (math.max(rate, 0.1) - cs.easeRate) * (1 - math.exp(-dt * 20))
+	dt = dt * cs.easeRate
+
+	local panFactor = 1 - math.exp(-dt * panSpeed)
+	local wcx = EaseAxis(easeX, goalX, panFactor, panFactor)
+	local wcz = EaseAxis(easeZ, goalZ, panFactor, panFactor)
+
+	local zoomFactor = 1 - math.exp(-dt * zoomSpeed)
+	local zoom
+	if byBorder then
+		-- The view's size (1 / zoom) eases along with its center, which takes each border straight to its goal: one
+		-- that is at a map edge stays there, and the rest of the view doesn't wait for it
+		for i = 1, 3 do
+			easeZoom[i] = math.exp(-easeZoom[i])
+		end
+		zoom = 1 / EaseAxis(easeZoom, 1 / goalZoom, zoomFactor, zoomFactor)
+		for i = 1, 3 do
+			easeZoom[i] = -math.log(easeZoom[i])
+		end
+	else
+		-- Zoom eases in log space: linear zoom rushes the start of a zoom-in
+		-- Only the first stage slows down for zooming out, so changing direction stays smooth
+		local goalLogZoom = math.log(goalZoom)
+		local firstZoomFactor = zoomFactor
+		if zoomOutFactor and goalLogZoom < easeZoom[1] then
+			firstZoomFactor = 1 - math.exp(-dt * zoomSpeed * zoomOutFactor)
+		end
+		zoom = math.exp(EaseAxis(easeZoom, goalLogZoom, firstZoomFactor, zoomFactor))
+	end
+	zoom = math.max(zoom, zoomMin)
+
+	-- Never show void outside the map on the way there
+	wcx = ClampCameraAxis(wcx, pipWidth / zoom, mapSizeX, margin)
+	wcz = ClampCameraAxis(wcz, pipHeight / zoom, mapSizeZ, margin)
+
+	cs.wcx, cs.wcz, cs.zoom = wcx, wcz, zoom
+	cs.easedX, cs.easedZ, cs.easedZoom = wcx, wcz, zoom
+	return wcx ~= oldX or wcz ~= oldZ or zoom ~= oldZoom
+end
 
 ----------------------------------------------------------------------------------------------------
 -- TV Mode: Automatic spectator camera that tracks areas of interest
@@ -1519,81 +1709,19 @@ function pipTV.CameraUpdate(dt)
 		end
 	end
 
-	-- Smoothly interpolate camera position and zoom toward director targets
-	-- Uses exponential smoothing (1 - exp(-dt * speed)) which is frame-rate independent
-	-- and produces clean deceleration without stepping artifacts at the tail end
 	if cam.targetX then
-		local dx = cam.targetX - cameraState.targetWcx
-		local dz = cam.targetZ - cameraState.targetWcz
-		local distSq = dx * dx + dz * dz
-		local dZoom = cam.targetZoom - cameraState.targetZoom
-
-		-- Position smoothing (use distSq to avoid sqrt)
-		if distSq < 1 then
-			cameraState.targetWcx = cam.targetX
-			cameraState.targetWcz = cam.targetZ
-		else
-			-- Scale pan speed by distance: nearby targets get a gentler, slower pan
-			-- so short transitions don't look like instant snaps.
-			-- At 2000+ world units: full tvPanSpeed (3.0)
-			-- At 200 world units: ~40% speed — takes ~1s instead of ~0.3s
-			-- sqrt only computed here (not in hot scoring loops)
-			local dist = math.sqrt(distSq)
-			local distScale = math.min(1.0, 0.3 + dist / 3000)
-			local panFactor = 1 - math.exp(-dt * config.tvPanSpeed * distScale)
-			cameraState.targetWcx = cameraState.targetWcx + dx * panFactor
-			cameraState.targetWcz = cameraState.targetWcz + dz * panFactor
-		end
-
-		-- Zoom smoothing (asymmetric: zoom-in is responsive, zoom-out is gentle)
-		-- Prevents the "zoom in far then snap back out" artifact when hotspot weight
-		-- spikes temporarily from an explosion then decays
-		if math.abs(dZoom) < 0.0005 then
-			cameraState.targetZoom = cam.targetZoom
-		else
-			-- dZoom > 0 means zooming in (higher zoom = closer), use normal speed
-			-- dZoom < 0 means zooming out, use 35% speed for a graceful pullback
-			local speed = dZoom > 0 and config.tvZoomSpeed or (config.tvZoomSpeed * 0.35)
-			local zoomFactor = 1 - math.exp(-dt * speed)
-			cameraState.targetZoom = cameraState.targetZoom + dZoom * zoomFactor
-		end
-
-		-- For TV mode, also drive .zoom and .wcx/.wcz directly to bypass the main loop's
-		-- linear lerp (which causes stepping). We are the sole authority on camera position.
-		cameraState.zoom = cameraState.targetZoom
-
-		-- Clamp position to map bounds so we never show void outside the map
-		local pipWidth = render.dim.r - render.dim.l
-		local pipHeight = render.dim.t - render.dim.b
-		if render.minimapRotation then
-			local rotDeg = math.abs(render.minimapRotation * 180 / math.pi) % 180
-			if rotDeg > 45 and rotDeg < 135 then
-				pipWidth, pipHeight = pipHeight, pipWidth
-			end
-		end
-		local visW = pipWidth / cameraState.zoom
-		local visH = pipHeight / cameraState.zoom
-		local marginFrac = config.mapEdgeMargin or 0
-		-- Clamp X axis
-		local marginX = visW * marginFrac
-		local minX = visW / 2 - marginX
-		local maxX = Game.mapSizeX - (visW / 2 - marginX)
-		if minX >= maxX then
-			cameraState.targetWcx = Game.mapSizeX / 2
-		else
-			cameraState.targetWcx = math.min(math.max(cameraState.targetWcx, minX), maxX)
-		end
-		-- Clamp Z axis
-		local marginZ = visH * marginFrac
-		local minZ = visH / 2 - marginZ
-		local maxZ = Game.mapSizeZ - (visH / 2 - marginZ)
-		if minZ >= maxZ then
-			cameraState.targetWcz = Game.mapSizeZ / 2
-		else
-			cameraState.targetWcz = math.min(math.max(cameraState.targetWcz, minZ), maxZ)
-		end
-		cameraState.wcx = cameraState.targetWcx
-		cameraState.wcz = cameraState.targetWcz
+		EaseCameraTo(
+			cam.targetX,
+			cam.targetZ,
+			cam.targetZoom,
+			dt,
+			config.tvPanSpeed,
+			config.tvZoomSpeed,
+			config.tvZoomOutSpeedFactor
+		)
+		-- Keep the targets on the view, so the main loop's smoothing has nothing left to do
+		cameraState.targetWcx, cameraState.targetWcz = cameraState.wcx, cameraState.wcz
+		cameraState.targetZoom = cameraState.zoom
 	end
 
 	-- Publish actual camera position + view radius for cross-PIP coordination
@@ -2276,7 +2404,6 @@ local cache = {
 	projectileSizes = {},
 	laserBeams = {},
 	laserBeamIndices = {},
-	iconShatters = {},
 	seismicPings = {},
 	-- Transport-related properties
 	isTransport = {},
@@ -2305,7 +2432,6 @@ local cache = {
 	isAirAttacker = {}, -- Air units with ground/sea attack weapons (bombers, gunships)
 	isExpensiveEco = {}, -- Non-commander buildings with cost >= 1000 (T2 mexes, fusions, etc.)
 	isBuilder = {}, -- Units capable of an active worker task
-	maxIconShatters = 6,
 	weaponIsLaser = {},
 	weaponIsBlaster = {},
 	weaponIsPlasma = {},
@@ -2356,7 +2482,6 @@ local perfTimers = {
 	explosions = 0,
 	icons = 0,
 	commands = 0,
-	shatters = 0,
 	total = 0,
 	lastEchoTime = 0,
 	itemCount = 0, -- total items rendered this frame (units+projectiles+explosions+decals)
@@ -3021,6 +3146,7 @@ local buttons = {
 				pipTV.camera.savedWcx = cameraState.targetWcx
 				pipTV.camera.savedWcz = cameraState.targetWcz
 				pipTV.camera.savedZoom = cameraState.targetZoom
+				cameraState.easedX, cameraState.easedZoom = nil, nil
 				pipTV.camera.active = true
 				pipTV.director.idle = true
 				pipTV.director.lastOverviewTime = os.clock()
@@ -4899,6 +5025,9 @@ local function DestroyGL4Icons()
 		if geometry[10] then
 			gl.DeleteList(geometry[10])
 		end
+		if geometry[11] then
+			gl.DeleteList(geometry[11])
+		end
 		gl4Icons.unitpicGeometry[uDefID] = nil
 	end
 	if gl4Icons.bldgVao then
@@ -6262,32 +6391,6 @@ end
 
 -- (worldToPipScale/Offset are declared earlier, before GL4 primitive code)
 
--- Get PIP dimensions for world coordinate calculations, accounting for rotation
--- When rotated 90°/270°, width and height are swapped for world calculations
-local function GetEffectivePipDimensions()
-	local pipWidth = render.dim.r - render.dim.l
-	local pipHeight = render.dim.t - render.dim.b
-	if render.minimapRotation then
-		local rotDeg = math.abs(render.minimapRotation * 180 / math.pi) % 180
-		if rotDeg > 45 and rotDeg < 135 then
-			return pipHeight, pipWidth -- Swapped
-		end
-	end
-	return pipWidth, pipHeight
-end
-
--- Clamp a camera position along one axis, centering when view exceeds the map
--- marginFraction: fraction of visibleSize allowed past map edge (e.g. 0.15)
-local function ClampCameraAxis(pos, visibleSize, mapSize, marginFraction)
-	local margin = visibleSize * marginFraction
-	local minPos = visibleSize / 2 - margin
-	local maxPos = mapSize - (visibleSize / 2 - margin)
-	if minPos >= maxPos then
-		return mapSize / 2
-	end
-	return math.min(math.max(pos, minPos), maxPos)
-end
-
 -- Minimum zoom for normal PIP mode: zoom-out stops as soon as the FIRST axis reaches
 -- map size plus the allowed edge margin of void on each side (span*(1-2m) = mapSize).
 -- Computed per axis so no edge can ever show more than mapEdgeMargin of void, even when
@@ -6810,6 +6913,53 @@ local function FindNextBestTeamPlayer(excludePlayerID)
 	return nil
 end
 
+-- Tilt away from straight down and heading of a player's camera, in radians
+function GetCameraTiltAndHeading(state)
+	if state.dy and state.dy < 0 then
+		local tilt = math.atan2(math.sqrt(state.dx * state.dx + state.dz * state.dz), -state.dy)
+		return tilt, math.atan2(state.dx, -state.dz)
+	elseif state.rx and state.rx > math.pi / 2 then
+		return math.pi - state.rx, state.ry or 0
+	end
+	return 0, 0
+end
+
+-- The largest PIP view that fits in what a player's camera shows of the ground: its center and zoom
+-- Follows from the camera's distance, angles and field of view, so it is the same at any screen resolution
+function FitViewToPlayerCamera(state, x, y, z)
+	local tilt, heading = GetCameraTiltAndHeading(state)
+	local forwardX, forwardZ = math.sin(heading), -math.cos(heading)
+
+	local dist = state.dist or state.height
+	if not dist then
+		-- The position is the camera itself instead of the point it looks at
+		local height = y - math.max(Spring.GetGroundHeight(x, z), 0)
+		local ahead = height * math.tan(math.min(tilt, math.rad(70)))
+		x, z = x + forwardX * ahead, z + forwardZ * ahead
+		dist = height / math.cos(math.min(tilt, math.rad(70)))
+	end
+	dist = math.min(math.max(dist, 100), 20000)
+
+	-- The ground between the bottom and the top of the player's screen, as distances ahead of the camera
+	-- The angles are limited: the far distance a flat camera sees is too small on screen to count
+	tilt = math.min(tilt, math.rad(40))
+	local halfFov = math.rad(state.fov or 45) / 2
+	local height = dist * math.cos(tilt)
+	local bottom = height * math.tan(tilt - halfFov)
+	local top = height * math.tan(math.min(tilt + halfFov, math.rad(65)))
+	local middle = (bottom + top) / 2
+	local depth = top - bottom
+	-- The width halfway. The player's aspect ratio is unknown, ours is what their view has when we lock to it
+	local aspect = render.vsx / render.vsy
+	local width = 2 * math.tan(halfFov) * aspect * (middle * math.sin(tilt) + height * math.cos(tilt))
+
+	local shift = middle - height * math.tan(tilt)
+	local pipWidth, pipHeight = GetEffectivePipDimensions()
+	local cosH, sinH = math.abs(forwardZ), math.abs(forwardX)
+	local zoom = math.max((pipWidth * cosH + pipHeight * sinH) / width, (pipWidth * sinH + pipHeight * cosH) / depth)
+	return x + forwardX * shift, z + forwardZ * shift, zoom
+end
+
 local function UpdatePlayerTracking()
 	if not interactionState.trackingPlayerID then
 		return
@@ -6872,118 +7022,34 @@ local function UpdatePlayerTracking()
 				camX, camY, camZ = playerCamState.x, playerCamState.y, playerCamState.z
 			end
 
-			-- Validate camera position - if invalid, skip this update and use last known position
-			if
-				not (camX and camZ and camX > 0 and camZ > 0 and camX < mapInfo.mapSizeX and camZ < mapInfo.mapSizeZ)
-			then
-				-- Invalid camera state, don't update anything this frame
-				return
-			end
-
+			-- A camera at the map border can be rounded onto or past it by the broadcast
 			if camX and camZ then
-				-- For tilted cameras, we need to project the view direction onto the ground
-				-- Get camera direction/rotation if available
-				local rx = playerCamState.rx or 0 -- Camera rotation around X axis (tilt) - in radians
-				local ry = playerCamState.ry or 0 -- Camera rotation around Y axis (heading) - in radians
-				local dist = playerCamState.dist -- Camera distance (may be nil)
-				-- Only fall back to camY when no explicit height; never default to a hardcoded
-				-- value (a small default like 500 produces a spurious zoomed-in zoomValue when
-				-- the player is actually zoomed out).
-				local height = playerCamState.height or camY
+				camX = math.min(math.max(camX, 0), mapInfo.mapSizeX)
+				camZ = math.min(math.max(camZ, 0), mapInfo.mapSizeZ)
 
-				-- Calculate ground point that camera is looking at
-				-- For spring/overhead camera: the px,pz is roughly the point being looked at
-				-- For other cameras, we need to project forward
-				local lookAtX, lookAtZ = camX, camZ
+				local lookAtX, lookAtZ, zoomValue = FitViewToPlayerCamera(playerCamState, camX, camY or 0, camZ)
 
-				-- If camera has distance parameter, it's likely overhead/spring mode
-				-- In that case, px/pz is already the ground point we want
-				-- Apply forward offset for tilted cameras regardless of mode
-				-- Calculate forward offset based on tilt angle
-				-- rx is in radians, typically negative for looking down (e.g., -1.2 rad = ~69 degrees down)
-				local tiltFromVertical = math.abs(rx) -- How much tilted from straight down (0 = straight down, pi/2 = horizontal)
-				local effectiveHeight = dist or height or 500
-				if tiltFromVertical > 0.1 and effectiveHeight > 100 then
-					-- Calculate forward offset: more tilt = more offset
-					-- Use the effective viewing distance (dist or height)
-					-- tan(tilt) gives the ratio of forward distance to height
-					local forwardOffset = math.tan(tiltFromVertical) * effectiveHeight * -0.2
-
-					-- Apply offset in the direction camera is facing (ry = heading/yaw in radians)
-					-- Subtract to shift view toward where camera is actually looking
-					--lookAtX = camX - math.sin(ry) * forwardOffset
-					lookAtZ = camZ - math.cos(ry) * forwardOffset
-				end
-
-				cameraState.targetWcx = lookAtX
-				cameraState.targetWcz = lookAtZ
-
-				-- Adjust zoom based on camera distance/height to approximate the view scale
-				-- Try to use actual camera zoom/distance/height from the player's camera
-				-- The camera state might have: dist, height, or we can use camY
-				local zoomValue = nil
-
-				-- Calculate PIP size relative to main screen for accurate player view representation
-				-- The tracked player's view is their full screen, so we need to adjust zoom
-				-- based on how much smaller/larger the PIP is compared to their likely screen size
-				local pipWidth = render.dim.r - render.dim.l
-				local pipHeight = render.dim.t - render.dim.b
-				local pipDiagonal = math.sqrt(pipWidth * pipWidth + pipHeight * pipHeight)
-				-- Reference: assume tracked player has similar screen size to us
-				local screenDiagonal = math.sqrt(render.vsx * render.vsx + render.vsy * render.vsy)
-				-- Size ratio: if PIP is smaller, we need higher zoom to show same area
-				-- pipSizeRatio < 1 means PIP is smaller than screen
-				local pipSizeRatio = pipDiagonal / screenDiagonal
-
-				-- First priority: use dist if available (spring/ta camera).
-				-- Always prefer dist when present, even when very large (player zoomed way out
-				-- in overview): clamp it instead of falling through to the height branch,
-				-- because `height` for other camera modes means camera-Y-above-terrain (small)
-				-- and would produce a spurious zoomed-IN value mid-transition.
-				if dist and dist > 0 then
-					local clampedDist = math.max(100, math.min(20000, dist))
-					-- Spring camera distance scales inversely with zoom
-					-- Higher constant = more zoomed in result
-					local baseZoom = 2000 / clampedDist
-					-- Adjust zoom based on PIP size: smaller PIP = lower zoom to show same world area
-					-- If PIP is half screen size, zoom should be halved to fit same view in smaller space
-					zoomValue = baseZoom * pipSizeRatio
-					-- Clamp to valid zoom range
-					zoomValue = math.max(GetEffectiveZoomMin(), math.min(GetEffectiveZoomMax(), zoomValue))
-				end
-
-				-- Second priority: use height if dist not available
-				-- Validate height is reasonable (100-15000 range for overview support)
-				if not zoomValue and height and height > 100 and height < 15000 then
-					-- Camera height scales inversely with zoom
-					local baseZoom = 2400 / height
-					-- Adjust zoom based on PIP size
-					zoomValue = baseZoom * pipSizeRatio
-					-- Clamp to valid zoom range instead of discarding
-					zoomValue = math.max(GetEffectiveZoomMin(), math.min(GetEffectiveZoomMax(), zoomValue))
-				end
-
-				-- Apply zoom if we calculated one, but only if change is significant
+				-- Apply the zoom only if the change is significant
 				-- This prevents jitter from small floating-point variations
-				if zoomValue then
-					local zoomChangeThreshold = 0.05 -- Only update if zoom changes by more than 5%
-					local zoomDiff = math.abs(zoomValue - cameraState.targetZoom)
-					if zoomDiff > (cameraState.targetZoom * zoomChangeThreshold) then
-						cameraState.targetZoom = zoomValue
-					end
+				local zoomChangeThreshold = 0.05 -- Only update if zoom changes by more than 5%
+				local zoom = cameraState.trackedZoom or zoomValue
+				if math.abs(zoomValue - zoom) > zoom * zoomChangeThreshold then
+					zoom = zoomValue
 				end
+				zoom = math.min(zoom, GetEffectiveZoomMax())
+				cameraState.trackedZoom = zoom
+
+				-- Show only the part of the player's view that is on the map: zoom in at a map edge instead of
+				-- sliding inward, which would reveal more on the opposite side than the player sees
+				local viewWidth, viewHeight = GetEffectivePipDimensions()
+				local margin = config.mapEdgeMargin
+				local centerX, sizeX = ClipViewAxis(lookAtX, viewWidth / zoom, mapInfo.mapSizeX, margin)
+				local centerZ, sizeZ = ClipViewAxis(lookAtZ, viewHeight / zoom, mapInfo.mapSizeZ, margin)
+				cameraState.targetWcx, cameraState.targetWcz = centerX, centerZ
+				zoom = math.max(viewWidth / sizeX, viewHeight / sizeZ)
+				cameraState.targetZoom = math.max(GetEffectiveZoomMin(), math.min(GetEffectiveZoomMax(), zoom))
 			end
 		end
-
-		-- Apply map edge margin constraints
-		local pipWidth, pipHeight = GetEffectivePipDimensions()
-		local visibleWorldWidth = pipWidth / cameraState.targetZoom
-		local visibleWorldHeight = pipHeight / cameraState.targetZoom
-
-		cameraState.targetWcx =
-			ClampCameraAxis(cameraState.targetWcx, visibleWorldWidth, mapInfo.mapSizeX, config.mapEdgeMargin)
-		cameraState.targetWcz =
-			ClampCameraAxis(cameraState.targetWcz, visibleWorldHeight, mapInfo.mapSizeZ, config.mapEdgeMargin)
 	end
 end
 
@@ -8195,8 +8261,7 @@ end
 -- Effective on-screen icon radius in logical pip pixels, before the per-def icon
 -- size multiplier: mirrors what GL4DrawIcons actually renders (resolution boost,
 -- unit-count density scaling, the shader's zoom-0.95 size cap — or the unitpic
--- size when unitpics are the visible representation). Icon shatters use this at
--- creation and per-frame so shards track the drawn icon size through zoom changes.
+-- size when unitpics are the visible representation).
 function gl4Icons.GetEffectiveIconRadius()
 	local zoom = cameraState.zoom
 	local baseMult = gl4Icons.GetIconBaseSize() * (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
@@ -8224,117 +8289,6 @@ function gl4Icons.GetEffectiveIconRadius()
 		radius = math.min(radius, baseMult * math.sqrt(0.95))
 	end
 	return radius
-end
-
-local function DrawIconShatters()
-	if #cache.iconShatters == 0 then
-		return
-	end
-	if cache.maxIconShatters <= 0 then
-		for i = #cache.iconShatters, 1, -1 do
-			cache.iconShatters[i] = nil
-		end
-		return
-	end
-	if not gl4Prim.enabled then
-		return
-	end
-
-	-- Cache world boundaries for culling
-	local worldLeft = render.world.l
-	local worldRight = render.world.r
-	local worldTop = render.world.t
-	local worldBottom = render.world.b
-
-	-- When LOS view is active, hide shatters whose origin is outside the viewed allyteam's LOS
-	local shatterLosAlly = state.losViewEnabled and state.losViewAllyTeam or nil
-
-	-- Live icon radius: shards rescale with the currently drawn icon size, so zooming
-	-- during a shatter's lifetime can't leave shards frozen at their creation-time size
-	local currentIconRadius = gl4Icons.GetEffectiveIconRadius()
-	local invZoom = 1 / cameraState.zoom
-
-	local n = #cache.iconShatters
-	local i = 1
-	while i <= n do
-		local shatter = cache.iconShatters[i]
-		local age = shatter.startFrame and ((miscState.hist.viewFrame - shatter.startFrame) / 30)
-			or (gameTime - shatter.startTime)
-		local progress = age / shatter.duration
-
-		-- Remove old shatters (swap-to-end compaction)
-		if progress >= 1 then
-			cache.iconShatters[i] = cache.iconShatters[n]
-			cache.iconShatters[n] = nil
-			n = n - 1
-		-- LOS view filter: skip shatters whose origin is outside the viewed allyteam's LOS
-		elseif
-			shatterLosAlly
-			and shatter.originX
-			and not spFunc.IsPosInLos(shatter.originX, 0, shatter.originZ, shatterLosAlly)
-		then
-			i = i + 1
-		elseif
-			shatter.originX
-			and (
-				shatter.originX < worldLeft - 600
-				or shatter.originX > worldRight + 600
-				or shatter.originZ < worldTop - 600
-				or shatter.originZ > worldBottom + 600
-			)
-		then
-			i = i + 1
-		else
-			-- Analytic travel remains strictly increasing throughout the effect.
-			local travelTime = age * (1 - 0.4 * progress)
-			local shardAlpha = progress < 0.65 and 1.0 or (1.0 - progress) / 0.35
-			-- Creation-time pixel space → world units, tracking the live icon radius
-			-- (applies to both shard size and travel so the burst stays icon-relative)
-			local sizeScale = (currentIconRadius / shatter.iconRadius) * invZoom
-			-- Shards shrink as they spread so the burst reads as debris dissipating
-			local shrinkHalf = 0.5 * (1.0 - 0.5 * progress)
-
-			-- Compute per-shatter flash factor: inherited damage flash fading out
-			-- Cubic decay + slight linear tail, so it's bright initially then lingers
-			local flashFactor = 0
-			if shatter.flashIntensity > 0 then
-				local ft = progress -- 0 at birth, 1 at expiry
-				flashFactor = shatter.flashIntensity
-					* math.min(1, (1 - ft) * (1 - ft) * (1 - ft) * 1.3 + (1 - ft) * 0.08)
-			end
-
-			local fragments = shatter.fragments
-			local fragCount = #fragments
-			for j = 1, fragCount do
-				local frag = fragments[j]
-				local fragX = shatter.originX + frag.vx * travelTime * sizeScale
-				local fragZ = shatter.originZ + frag.vz * travelTime * sizeScale
-				local rotation = frag.rot + frag.rotSpeed * age * 60
-
-				-- Convert the pixel size (tracking the live icon radius) to world size. The
-				-- GL4 quad shader converts it back to PIP pixels and batches every shard.
-				local halfSize = frag.size * sizeScale * shrinkHalf
-				local halfWidth, halfHeight
-				if j % 2 == 0 then
-					halfWidth, halfHeight = halfSize * 0.6, halfSize
-				else
-					halfWidth, halfHeight = halfSize, halfSize * 0.6
-				end
-
-				-- Mix team color towards white based on flash factor
-				local fr, fg, fb = shatter.teamR, shatter.teamG, shatter.teamB
-				if flashFactor > 0.01 then
-					fr = fr + (1 - fr) * flashFactor
-					fg = fg + (1 - fg) * flashFactor
-					fb = fb + (1 - fb) * flashFactor
-				end
-
-				GL4AddQuad(fragX, fragZ, halfWidth, halfHeight, rotation, fr, fg, fb, shardAlpha)
-			end
-
-			i = i + 1
-		end -- end of else (progress < 1)
-	end -- end of while loop
 end
 
 -- Draw seismic pings as animated rotating arcs (matching the gadget draw style)
@@ -9018,7 +8972,7 @@ local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius)
 
 	-- For build commands (negative cmdID), don't check for units at the position
 	-- We want to build AT the position, not command any unit that might be there
-	-- Also for PATROL, FIGHT, and unloads, always target ground position instead of units
+	-- Also for PATROL, FIGHT, unloads and area mex, always target ground position instead of units
 	local id = nil
 	if
 		cmdID > 0
@@ -9026,6 +8980,7 @@ local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius)
 		and cmdID ~= CMD.FIGHT
 		and cmdID ~= CMD.UNLOAD_UNIT
 		and cmdID ~= CMD.UNLOAD_UNITS
+		and cmdID ~= GameCMD.AREA_MEX
 	then
 		id = GetIDAtPoint(wx, wz)
 
@@ -9558,7 +9513,7 @@ function TrackPlayerApi(playerID, transitionTime)
 	interactionState.trackingPlayerID = playerID
 	interactionState.areTracking = nil
 	cameraState.zoomToCursorActive = false
-	StartApiTransition(transitionTime)
+	StartApiTransition(transitionTime or 0) -- No time given: ease over at the tracking speed
 
 	pipR2T.frameNeedsUpdate = true
 	pipR2T.contentNeedsUpdate = true
@@ -9667,6 +9622,7 @@ function ZoomOutToFullMapView()
 	cameraState.targetZoom = GetEffectiveZoomMin()
 	cameraState.targetWcx = mapInfo.mapSizeX / 2
 	cameraState.targetWcz = mapInfo.mapSizeZ / 2
+	cameraState.zoomOutSpeed = config.playerTrackingSpeed
 	cameraState.zoomToCursorActive = false
 	pipR2T.frameNeedsUpdate = true
 	pipR2T.contentNeedsUpdate = true
@@ -9810,7 +9766,9 @@ function widget:Initialize()
 	end
 
 	local iconTypes = shared and {} or require("gamedata/icontypes")
+	-- customParams, weapons, visuals and damages are new tables on every read: read each once per def
 	for uDefID, uDef in pairs(shared and {} or UnitDefs) do
+		local customParams, weapons, modCategories = uDef.customParams, uDef.weapons, uDef.modCategories
 		cache.xsizes[uDefID] = uDef.xsize * 4
 		cache.zsizes[uDefID] = uDef.zsize * 4
 		cache.radiusSqs[uDefID] = uDef.radius * uDef.radius
@@ -9859,25 +9817,22 @@ function widget:Initialize()
 		local icon = cache.unitIcon[uDefID]
 		if
 			(icon and icon.bitmap == "icons/blank.png")
-			or uDef.customParams.decoration
+			or customParams.decoration
 			or string.sub(uDef.name, 1, 7) == "critter"
 		then
 			cache.isHidden[uDefID] = true
 		end
 		if
-			uDef.customParams
-			and (
-				uDef.customParams.iscommander
-				or uDef.customParams.isdecoycommander
-				or uDef.customParams.isscavcommander
-				or uDef.customParams.isscavdecoycommander
-			)
+			customParams.iscommander
+			or customParams.isdecoycommander
+			or customParams.isscavcommander
+			or customParams.isscavdecoycommander
 		then
 			cache.isCommander[uDefID] = true
-			if uDef.customParams.decoyfor then
+			if customParams.decoyfor then
 				cache.isDecoyCommander[uDefID] = true
 			end
-			if uDef.customParams.isscavcommander or uDef.customParams.isscavdecoycommander then
+			if customParams.isscavcommander or customParams.isscavdecoycommander then
 				cache.isScavCommander[uDefID] = true
 			end
 		end
@@ -9895,9 +9850,9 @@ function widget:Initialize()
 		-- Cache combat properties
 		local hasGroundAttack = false
 		local isEmpOnlyAttacker = false
-		if uDef.weapons and #uDef.weapons > 0 then
+		if weapons and #weapons > 0 then
 			isEmpOnlyAttacker = true
-			for _, weapon in ipairs(uDef.weapons) do
+			for _, weapon in ipairs(weapons) do
 				local weaponDef = WeaponDefs[weapon.weaponDef]
 				if not (weaponDef and weaponDef.paralyzer) then
 					isEmpOnlyAttacker = false
@@ -9908,12 +9863,12 @@ function widget:Initialize()
 		if isEmpOnlyAttacker then
 			cache.empOnlyAttacker[uDefID] = true
 		end
-		if not (uDef.modCategories and uDef.modCategories.empable) then
+		if not (modCategories and modCategories.empable) then
 			cache.unEmpableUnit[uDefID] = true
 		end
-		if uDef.weapons and #uDef.weapons > 0 then
+		if weapons and #weapons > 0 then
 			-- Check if unit has any non-shield weapons
-			for _, weapon in ipairs(uDef.weapons) do
+			for _, weapon in ipairs(weapons) do
 				local weaponDef = WeaponDefs[weapon.weaponDef]
 				if weaponDef and not weaponDef.isShield then
 					cache.canAttack[uDefID] = true
@@ -9933,7 +9888,7 @@ function widget:Initialize()
 		end
 		-- Expensive eco building: non-commander building with high cost (T2+ mex, fusion, etc.)
 		local unitCost = cache.unitCost[uDefID] or 0
-		if uDef.isBuilding and unitCost >= 1000 and not (uDef.customParams and uDef.customParams.iscommander) then
+		if uDef.isBuilding and unitCost >= 1000 and not customParams.iscommander then
 			cache.isExpensiveEco[uDefID] = true
 		end
 	end
@@ -10123,6 +10078,7 @@ function widget:Initialize()
 	-- Default missile colors fallback (wDefID 0)
 	cache.missileColors[0] = { 0.88, 0.88, 0.84, 0.92, 0.92, 0.88, 0.82, 0.82, 0.78, 1.0, 0.7, 0.3 }
 	for wDefID, wDef in pairs(shared and {} or WeaponDefs) do
+		local visuals, damages = wDef.visuals, wDef.damages
 		-- Check weapon type
 		if wDef.type == "BeamLaser" then
 			cache.weaponIsLaser[wDefID] = true
@@ -10164,26 +10120,26 @@ function widget:Initialize()
 		then
 			cache.weaponHistoryLog[wDefID] = true
 		elseif wType == "BeamLaser" then
-			local thick = (wDef.visuals and wDef.visuals.thickness) or 0
-			local dmg = (wDef.damages and wDef.damages[0]) or 0
+			local thick = (visuals and visuals.thickness) or 0
+			local dmg = (damages and damages[0]) or 0
 			if thick >= 2.5 or dmg >= 150 then
 				cache.weaponHistoryBeam[wDefID] = true
 			end
 		end
 
 		-- Get weapon thickness
-		if wDef.visuals and wDef.visuals.thickness then
-			cache.weaponThickness[wDefID] = math.max(1, math.min(8, wDef.visuals.thickness))
+		if visuals and visuals.thickness then
+			cache.weaponThickness[wDefID] = math.max(1, math.min(8, visuals.thickness))
 		else
 			cache.weaponThickness[wDefID] = math.max(1, math.min(8, (wDef.size or 1) * 0.5))
 		end
 
 		-- Get weapon color
-		if wDef.visuals and wDef.visuals.colorR then
+		if visuals and visuals.colorR then
 			cache.weaponColor[wDefID] = {
-				wDef.visuals.colorR,
-				wDef.visuals.colorG or 0,
-				wDef.visuals.colorB or 0,
+				visuals.colorR,
+				visuals.colorG or 0,
+				visuals.colorB or 0,
 			}
 		elseif wDef.rgbColor then
 			-- Parse rgbColor table {r, g, b}
@@ -10220,7 +10176,7 @@ function widget:Initialize()
 		end
 
 		-- Check if weapon is paralyze damage
-		if wDef.damages and wDef.damages.paralyzeDamageTime and wDef.damages.paralyzeDamageTime > 0 then
+		if damages and damages.paralyzeDamageTime and damages.paralyzeDamageTime > 0 then
 			cache.weaponIsParalyze[wDefID] = true
 		end
 
@@ -11421,8 +11377,8 @@ function widget:Shutdown()
 	-- Clean up the interface's GL objects and blur
 	pipView.Release()
 
-	-- Restore minimap if we were in minimap mode
-	if isMinimapMode then
+	-- Restore the minimap, if Initialize got as far as replacing it: the Minimap widget needs slave mode
+	if isMinimapMode and miscState.oldMinimapGeometry then
 		-- Release the engine minimap from slave mode
 		gl.SlaveMiniMap(false)
 		-- Restore original icon scale if engine fallback was active
@@ -11436,9 +11392,7 @@ function widget:Shutdown()
 		if miscState.oldMinimapMinimized == 0 then
 			Spring.SendCommands("minimap minimize 0")
 		end
-		if miscState.oldMinimapGeometry then
-			Spring.SendCommands("minimap geometry " .. miscState.oldMinimapGeometry)
-		end
+		Spring.SendCommands("minimap geometry " .. miscState.oldMinimapGeometry)
 		-- Restore original MiniMapDrawPings
 		if miscState.oldMinimapDrawPings then
 			Spring.SetConfigInt("MiniMapDrawPings", miscState.oldMinimapDrawPings)
@@ -12720,6 +12674,7 @@ function gl4Icons.DrawUnitpicEntries(unitpicCount, iconRadiusZoomDistMult)
 	local blackBorderPixels = mathFloor(blackBorderSize + 0.5)
 	local teamCornerAdjustment = teamBorderPixels * 0.5858
 	local blackCornerAdjustment = blackBorderPixels * 0.5858
+	local outlinePixels = math.max(2 * resScale, mathFloor(unitpicBaseSize * config.unitpicSelectedOutline + 0.5))
 	local isRotated = render.minimapRotation ~= 0
 	local hoveredID = drawData.hoveredUnitID
 	local cacheUnitPic = cache.unitPic
@@ -12733,9 +12688,9 @@ function gl4Icons.DrawUnitpicEntries(unitpicCount, iconRadiusZoomDistMult)
 	local rebakeBudget = 6
 
 	-- Draw each unitpic (already in correct layer order from 4-pass processing).
-	-- Per-def octagon geometry is baked into small display lists (black border,
-	-- team border, textured pic with its bind); per unit only matrix + colors +
-	-- three CallLists are issued instead of ~35 immediate-mode calls. Lists
+	-- Per-def octagon geometry is baked into small display lists (black border plain and
+	-- with the selected outline, team border, textured pic with its bind); per unit only matrix +
+	-- colors + three CallLists are issued instead of ~35 immediate-mode calls. Lists
 	-- rebuild only when the zoom-derived integer sizes actually change.
 	for j = 1, unitpicCount do
 		local up = unitpicEntries[j]
@@ -12794,6 +12749,32 @@ function gl4Icons.DrawUnitpicEntries(unitpicCount, iconRadiusZoomDistMult)
 					gl.DeleteList(geometry[10])
 					geometry[10] = nil
 				end
+				if geometry[11] then
+					gl.DeleteList(geometry[11])
+				end
+				-- Selected units: a white outline between the team border and a wider black border
+				local outlineCorner = outlinePixels * 0.5858
+				geometry[11] = gl.CreateList(function()
+					glFunc.Texture(false)
+					glFunc.Color(0, 0, 0, 0.9)
+					glFunc.BeginEnd(
+						glConst.TRIANGLE_FAN,
+						drawOctagonVertices,
+						0,
+						0,
+						bdrSize + outlinePixels,
+						crnrCutOuter + outlineCorner
+					)
+					glFunc.Color(1, 1, 1, 1)
+					glFunc.BeginEnd(
+						glConst.TRIANGLE_FAN,
+						drawOctagonVertices,
+						0,
+						0,
+						teamBdrSize + outlinePixels,
+						crnrCutTeam + outlineCorner
+					)
+				end)
 				-- Black border octagon (clears texture state left bound by the previous
 				-- pic's textured list; the constant black color is baked in too)
 				geometry[8] = gl.CreateList(function()
@@ -12850,15 +12831,11 @@ function gl4Icons.DrawUnitpicEntries(unitpicCount, iconRadiusZoomDistMult)
 			glFunc.Scale(picScale, picScale, 1)
 		end
 
-		-- Black border (color baked into the list)
-		gl.CallList(geometry[8])
+		-- Black border, with the white outline when selected (colors baked into the lists)
+		gl.CallList(geometry[isSelected and 11 or 8])
 
 		-- Team color border
-		if isSelected then
-			glFunc.Color(1, 1, 1, 1)
-		else
-			glFunc.Color(teamColorR[uTeam] or 1, teamColorG[uTeam] or 1, teamColorB[uTeam] or 1, 1)
-		end
+		glFunc.Color(teamColorR[uTeam] or 1, teamColorG[uTeam] or 1, teamColorB[uTeam] or 1, 1)
 		gl.CallList(geometry[9])
 
 		-- Unitpic texture
@@ -14591,7 +14568,6 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 	end
 
 	glFunc.PopMatrix()
-	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
 	-- overlay: tracked player's selected units as white icons on top
 	if tracking and trackedSelectedSet then
@@ -14614,7 +14590,7 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 			glFunc.Texture("$icons")
 			glFunc.Color(1, 1, 1, 1)
 			for uID in pairs(trackedSelectedSet) do
-				local ux, _, uz = spFunc.GetUnitBasePosition(uID)
+				local ux, _, uz = Spring.GetUnitViewPosition(uID, true) -- where the engine draws the icon
 				if ux and ux >= worldL and ux <= worldR and uz >= worldT and uz <= worldB then
 					local px, py = WorldToPipCoords(ux, uz)
 					if rotation ~= 0 then
@@ -14634,6 +14610,7 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 			end
 		end
 	end
+	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
 	tracy.ZoneEnd()
 	return iconRadiusZoomDistMult
@@ -14898,8 +14875,9 @@ function miscState.hist.PlayerCameras()
 					list[n] = c
 				end
 				local dist = st.dist
+				local tilt, heading = GetCameraTiltAndHeading(st)
 				c[1], c[2], c[3], c[4], c[5], c[6], c[7] =
-					pid, x, z, dist or st.height or y or 0, st.rx or 0, st.ry or 0, not dist
+					pid, x, z, dist or st.height or y or 0, math.pi - tilt, heading, not dist
 			end
 		end
 	end
@@ -15216,7 +15194,6 @@ function miscState.hist.Init()
 	end
 	hist.outIndex = {}
 	hist.explosionByKey = {}
-	hist.shatterByKey = {}
 end
 
 function miscState.hist.SavePath()
@@ -15344,58 +15321,6 @@ function miscState.hist.BuildExplosion(px, py, pz, weaponID, radius, isUnitExplo
 		isUnitExplosion = isUnitExplosion,
 		isBigFlash = isBigFlash,
 		dimFactor = weaponID and cache.weaponExplosionDim[weaponID] or 1,
-	}
-end
-
-function miscState.hist.BuildShatter(unitDefID, unitTeam, ux, uz, unitVelX, unitVelZ, flashIntensity, rand)
-	local iconData = cache.unitIcon[unitDefID]
-	if not iconData or not iconData.size then
-		return nil
-	end
-	local teamColor = teamColors[unitTeam]
-	if not teamColor then
-		return nil
-	end
-	-- Size of the icon as actually rendered: the raw engine formula overshoots it once
-	-- the shader's zoom cap (or density scaling) kicks in, making shards dwarf the icons.
-	local iconRadius = math.max(gl4Icons.GetEffectiveIconRadius(), 0.001)
-	local iconSize = math.max(6, iconRadius * iconData.size)
-
-	-- Fixed 2x2 grid: the PIP has a hard draw budget, so keep the effect small but visible.
-	local grid = 2
-	local fragSize = ((iconSize * 2) / grid) * 0.85
-	local velModX = (unitVelX or 0) * 10
-	local velModZ = (unitVelZ or 0) * 10
-
-	local fragments = {}
-	local fragmentCount = 0
-	for gx = 0, grid - 1 do
-		for gz = 0, grid - 1 do
-			local offsetX = (gx - (grid - 1) / 2) * fragSize
-			local offsetZ = (gz - (grid - 1) / 2) * fragSize
-			local angle = math.atan2(offsetZ, offsetX) + (rand() - 0.5) * 0.2
-			local speed = iconSize * (1.9 + rand() * 1.1) * (0.4 + rand() * 1.2)
-			fragmentCount = fragmentCount + 1
-			fragments[fragmentCount] = {
-				vx = math.cos(angle) * speed + velModX,
-				vz = math.sin(angle) * speed + velModZ,
-				size = fragSize,
-				rot = (rand() - 0.5) * 20,
-				rotSpeed = (rand() - 0.5) * 1,
-			}
-		end
-	end
-
-	return {
-		fragments = fragments,
-		teamR = teamColor[1],
-		teamG = teamColor[2],
-		teamB = teamColor[3],
-		duration = (0.4 + iconSize / 216) * (0.6 + rand() * 0.8),
-		iconRadius = iconRadius,
-		flashIntensity = flashIntensity or 0,
-		originX = ux,
-		originZ = uz,
 	}
 end
 
@@ -15765,7 +15690,7 @@ function miscState.hist.SyncFrame()
 		outIndex[outId[i]] = i
 	end
 
-	-- explosions live at most ~2.1 s (see gl4Prim.explosions.Pack); deaths shatter for ~1.5 s
+	-- explosions live at most ~2.1 s (see gl4Prim.explosions.Pack)
 	-- a hit flashes for 0.4 s of real time whatever the playback speed
 	local flashSpan = math.ceil(store.opts.flashFrames * (hist.speed or 1))
 	-- order lines fade over the live FX duration of real time too (up to 15 s of game time);
@@ -15816,42 +15741,6 @@ function miscState.hist.SyncFrame()
 	for key in pairs(byKey) do
 		if not keep[key] then
 			byKey[key] = nil
-		end
-	end
-
-	local sByKey = hist.shatterByKey
-	local shatters = hist.shatters
-	for i = #shatters, 1, -1 do
-		shatters[i] = nil
-	end
-	-- the explosion keys are done with: reuse the scratch table for the shatters
-	local sKeep = keep
-	for k in pairs(sKeep) do
-		sKeep[k] = nil
-	end
-	if gl4Prim.enabled and view.outCount < 1000 then
-		for i = 1, view.deathCount do
-			local d = view.deaths[i]
-			local key = d.frame * 65536 + d.unitID
-			local entry = sByKey[key]
-			if filtering and hist.PosVisibility(d.x, d.z) < 2 then
-				entry = false
-			elseif entry == nil then
-				entry = hist.BuildShatter(d.defID, d.team, d.x, d.z, 0, 0, 0, hist.Rand(key)) or false
-				if entry then
-					entry.startFrame = d.frame
-				end
-				sByKey[key] = entry
-			end
-			sKeep[key] = true
-			if entry then
-				shatters[#shatters + 1] = entry
-			end
-		end
-	end
-	for key in pairs(sByKey) do
-		if not sKeep[key] then
-			sByKey[key] = nil
 		end
 	end
 
@@ -16253,20 +16142,13 @@ function miscState.hist.DrawIcons()
 	return iconRadiusZoomDistMult
 end
 
--- Shatters, projectiles and order lines from the log (batched into the GL4 primitive lists)
+-- Projectiles, beams and order lines from the log (batched into the GL4 primitive lists)
 function miscState.hist.DrawEffects()
 	local hist = miscState.hist
 	local view = hist.view
 	if not view or not hist.ready or not gl4Prim.enabled then
 		return
 	end
-	if #hist.shatters > 0 then
-		local saved = cache.iconShatters
-		cache.iconShatters = hist.shatters
-		DrawIconShatters()
-		cache.iconShatters = saved
-	end
-
 	local visMask = hist.visMask
 	local worldL, worldR = render.world.l - 200, render.world.r + 200
 	local worldT, worldB = render.world.t - 200, render.world.b + 200
@@ -17247,13 +17129,6 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 			tracy.ZoneEnd()
 		end
 
-		-- Draw icon shatters
-		if #miscState.pipUnits < 1000 and cache.maxIconShatters > 0 and #cache.iconShatters > 0 then
-			tracy.ZoneBeginN("W:PIP:Projectiles:IconShatters")
-			DrawIconShatters()
-			tracy.ZoneEnd()
-		end
-
 		-- Draw seismic pings (always visible at any zoom level)
 		tracy.ZoneBeginN("W:PIP:Projectiles:SeismicPings")
 		DrawSeismicPings()
@@ -17395,8 +17270,10 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 	if histMode then
 		iconRadiusZoomDistMult = miscState.hist.DrawIcons()
 	elseif engineIconsActive then
-		-- The engine path consumes no selection/tracking sets — skip building them
-		iconRadiusZoomDistMult = gl4Icons.DrawEngineIcons(checkAllyTeamID, fullview, myAllyTeam, selectedSet)
+		-- The engine highlights the local player's selection itself, it only needs a tracked player's
+		local trackedPlayerID = interactionState.trackingPlayerID
+		local trackedSelectedSet = trackedPlayerID and GetTrackedPlayerSelections(trackedPlayerID)
+		iconRadiusZoomDistMult = gl4Icons.DrawEngineIcons(checkAllyTeamID, fullview, myAllyTeam, trackedSelectedSet)
 	else
 		-- Build selection set for GL4 icon rendering (reuse pool table to avoid per-frame allocation)
 		local selectedSet
@@ -18359,6 +18236,11 @@ function shaders.CreateMapMarker()
 	local echoes = math.max(0, math.min(64, math.floor(cfg.echoes)))
 	local bounceRate = math.max(0, cfg.bounceRate)
 	local bounceSettle = math.max(0.01, cfg.bounceSettle)
+	-- the beats start once the bounces are down to 5% of the size
+	local beatStart = burstTime + dipTime + (dipDepth > 0.05 and math.log(dipDepth / 0.05) / bounceSettle or 0)
+	if cfg.beatTime <= 0 then
+		beatStart = math.huge
+	end
 	local constants = {
 		REST_SIZE = rest,
 		END_SIZE = cfg.endSize / rest,
@@ -18368,6 +18250,12 @@ function shaders.CreateMapMarker()
 		BOUNCE_RATE = bounceRate,
 		BOUNCE_SETTLE = bounceSettle,
 		BOUNCE_LIGHT = dipDepth > 0 and math.max(0, cfg.bounceLight) / dipDepth or 0,
+		BEAT_START = math.min(beatStart, 1000000),
+		BEAT_TIME = math.max(0.1, cfg.beatTime),
+		BEAT_SWELL = cfg.beatSwell,
+		BEAT_LIGHT = cfg.beatLight,
+		BEAT_REACH = cfg.beatReach,
+		BEAT_ALPHA = cfg.beatAlpha,
 		SHRINK_START = cfg.lifetime - shrinkTime,
 		SHRINK_TIME = shrinkTime,
 		TURN = math.rad(cfg.turn),
@@ -18407,6 +18295,17 @@ function shaders.CreateMapMarker()
 				return -DIP_DEPTH * exp(-BOUNCE_SETTLE * t) * cos(BOUNCE_RATE * t);
 			}
 
+			// how far into the current beat, 0 to 1 (0 before the first)
+			float beatProgress(float age) {
+				return fract(max(0.0, age - BEAT_START) / BEAT_TIME);
+			}
+
+			// strength of a beat: up in a moment, slower down
+			float beatAt(float age) {
+				float p = beatProgress(age);
+				return min(p / 0.08, 1.0) * exp(-6.0 * max(0.0, p - 0.08));
+			}
+
 			// size at an age, relative to the size at rest: burst, dip, bounces, shrink
 			float sizeAt(float age) {
 				if (age < BURST_TIME) {
@@ -18440,8 +18339,9 @@ function shaders.CreateMapMarker()
 			}
 
 			void main() {
-				vec2 p = markerData.xy;
 				float age = markerData.z;
+				float beat = beatAt(age);
+				vec2 p = markerData.xy / (1.0 + BEAT_SWELL * beat);
 				float lineHalf = LINE_HALF * scales.y;
 				vec3 rgb = vec3(0.0); // premultiplied
 				float alpha = 0.0;
@@ -18459,12 +18359,25 @@ function shaders.CreateMapMarker()
 				}
 
 				vec3 at = placed(p, age);
+
+				// the copy a beat sends out: thins and fades on its way
+				float run = beatProgress(age);
+				if (run > 0.0) {
+					float left = 1.0 - run;
+					float copyHalf = lineHalf * (0.4 + 0.6 * left);
+					vec3 copyAt = vec3(at.xy, at.z * (1.0 + BEAT_REACH * (1.0 - left * left)));
+					float copy = covered(copyAt, copyHalf, copyHalf) * markerColor.a * BEAT_ALPHA * left;
+					rgb = rgb * (1.0 - copy) + mix(markerColor.rgb, vec3(1.0), BEAT_LIGHT * left) * copy;
+					alpha = alpha * (1.0 - copy) + copy;
+				}
+
 				float backing = covered(at, lineHalf + BACKING, lineHalf - BACKING) * markerColor.a * 0.5;
 				rgb = rgb * (1.0 - backing);
 				alpha = alpha * (1.0 - backing) + backing;
 
-				// lighter while a bounce takes it past the size at rest
-				vec3 color = mix(markerColor.rgb, vec3(1.0), BOUNCE_LIGHT * max(0.0, bounceAt(age)));
+				// lighter while a bounce takes it past the size at rest, and at each beat
+				float light = BOUNCE_LIGHT * max(0.0, bounceAt(age)) + BEAT_LIGHT * beat;
+				vec3 color = mix(markerColor.rgb, vec3(1.0), min(light, 1.0));
 				float body = covered(at, lineHalf, lineHalf) * markerColor.a;
 				rgb = rgb * (1.0 - body) + color * body;
 				alpha = alpha * (1.0 - body) + body;
@@ -18498,10 +18411,12 @@ function shaders.CreateMapMarker()
 		echoesEnd = echoes > 0 and burstTime + dipTime + 4 / bounceSettle + cfg.echoLag or 0,
 		-- the largest size after the burst, relative to the size at rest
 		largest = math.max(1 + overshoot, cfg.endSize / rest),
+		beatStart = beatStart,
+		beatLargest = 1.05 * (1 + math.max(0, cfg.beatSwell)) * (1 + math.max(0, cfg.beatReach)),
 	}
 end
 
--- Helper function to draw map markers: four corner brackets that burst in, turn and settle upright
+-- Helper function to draw map markers: four corner brackets that burst in, turn, settle upright and beat
 -- (config.mapMarker holds their timing, sizes and highlights)
 local function DrawMapMarkers()
 	local markers = miscState.mapMarkers
@@ -18586,7 +18501,7 @@ local function DrawMapMarkers()
 				end
 
 				-- the quad holds the largest copy drawn: during the burst that is the oldest echo
-				local largest = info.largest
+				local largest = age > info.beatStart and math.max(info.largest, info.beatLargest) or info.largest
 				local oldest = math.max(0, age - info.echoSpan)
 				if oldest < info.burstTime then
 					local p = oldest / info.burstTime
@@ -18684,8 +18599,96 @@ function miscState.hist.DrawMapMarks()
 	end
 end
 
+-- The area mex being dragged, in the PIP or in the world: its circle, and a mex on each spot that will get one
+-- (not local: the main chunk is near Lua's 200-local limit)
+function DrawAreaMexPreview(mx, my, leftButton, mouseOverPip)
+	local finder, builder = WG.resource_spot_finder, WG.resource_spot_builder
+	if not finder or not builder or finder.isMetalMap or not finder.metalSpotsList then
+		return
+	end
+
+	local startX, startY = interactionState.areaCommandStartX, interactionState.areaCommandStartY
+	local centerX, centerZ, edgeX, edgeZ
+	if interactionState.areAreaDragging then
+		-- Like the order itself: only when let go inside the PIP, and after a drag of more than 5 pixels
+		if not mouseOverPip or math.max(math.abs(mx - startX), math.abs(my - startY)) <= 5 then
+			return
+		end
+		centerX, centerZ = PipToWorldCoords(startX, startY)
+		edgeX, edgeZ = PipToWorldCoords(mx, my)
+	elseif leftButton and not mouseOverPip then
+		startX, startY = Spring.GetMouseStartPosition(1)
+		local _, center = Spring.TraceScreenRay(startX, startY, true)
+		local _, edge = Spring.TraceScreenRay(mx, my, true)
+		if not center or not edge then
+			return
+		end
+		centerX, centerZ, edgeX, edgeZ = center[1], center[3], edge[1], edge[3]
+	else
+		return
+	end
+	local radius = math.sqrt((edgeX - centerX) ^ 2 + (edgeZ - centerZ) ^ 2)
+
+	-- The spots the order picks, see cmd_area_mex.lua
+	frameSel = frameSel or Spring.GetSelectedUnits()
+	local mexBuildings = builder.GetMexBuildings()
+	local mexDefID = builder.GetBestExtractorFromBuilders(frameSel, builder.GetMexConstructors(), mexBuildings)
+	local icon = mexDefID and cache.unitIcon[mexDefID]
+	if not icon then
+		return
+	end
+	local spots = {}
+	for _, spot in ipairs(finder.metalSpotsList) do
+		if (spot.x - centerX) ^ 2 + (spot.z - centerZ) ^ 2 < radius * radius then
+			spots[#spots + 1] = spot
+		end
+	end
+	if WG.skip_allied_upgrade then
+		spots = WG.skip_allied_upgrade.filterOutAlliedSpots(spots, mexBuildings)
+	end
+
+	local pipWidth, pipHeight = render.dim.r - render.dim.l, render.dim.t - render.dim.b
+	local rotation = render.minimapRotation * 180 / math.pi
+	gl.Scissor(render.dim.l, render.dim.b, pipWidth, pipHeight)
+	glFunc.PushMatrix()
+	glFunc.Translate(render.dim.l + pipWidth / 2, render.dim.b + pipHeight / 2, 0)
+	glFunc.Rotate(rotation, 0, 0, 1)
+	glFunc.Translate(-render.dim.l - pipWidth / 2, -render.dim.b - pipHeight / 2, 0)
+
+	glFunc.Color(1, 1, 0, 0.6)
+	glFunc.LineWidth(2)
+	glFunc.BeginEnd(glConst.LINE_LOOP, function()
+		for i = 1, 48 do
+			local angle = i / 48 * 2 * math.pi
+			glFunc.Vertex(WorldToPipCoords(centerX + radius * math.cos(angle), centerZ + radius * math.sin(angle)))
+		end
+	end)
+	glFunc.LineWidth(1)
+
+	local iconSize = gl4Icons.GetEffectiveIconRadius() * icon.size
+	local _, _, _, shift = Spring.GetModKeyState()
+	glFunc.Color(1, 1, 1, 0.7)
+	glFunc.Texture(icon.bitmap)
+	for _, spot in ipairs(spots) do
+		if
+			builder.ExtractorCanBeBuiltOnSpot(spot, mexDefID) and not (shift and builder.SpotHasExtractorQueued(spot))
+		then
+			local x, y = WorldToPipCoords(spot.x, spot.z)
+			glFunc.PushMatrix()
+			glFunc.Translate(x, y, 0)
+			glFunc.Rotate(-rotation, 0, 0, 1)
+			glFunc.TexRect(-iconSize, -iconSize, iconSize, iconSize)
+			glFunc.PopMatrix()
+		end
+	end
+	glFunc.Texture(false)
+	glFunc.Color(1, 1, 1, 1)
+	glFunc.PopMatrix()
+	gl.Scissor(false)
+end
+
 local function DrawBuildCursorWithRotation()
-	local mx, my = spFunc.GetMouseState()
+	local mx, my, leftButton = spFunc.GetMouseState()
 
 	-- Get active command
 	local _, cmdID = Spring.GetActiveCommand()
@@ -18695,6 +18698,12 @@ local function DrawBuildCursorWithRotation()
 
 	-- Determine if mouse is over PIP or outside (cursor in world space)
 	local mouseOverPip = mx >= render.dim.l and mx <= render.dim.r and my >= render.dim.b and my <= render.dim.t
+
+	if cmdID == GameCMD.AREA_MEX then
+		DrawAreaMexPreview(mx, my, leftButton, mouseOverPip)
+		return
+	end
+
 	-- When cursor is outside PIP, trace into world view to find where the player is aiming,
 	-- then show the preview if that world position falls within the PIP's visible area
 	local worldTraceX, worldTraceZ
@@ -18715,102 +18724,6 @@ local function DrawBuildCursorWithRotation()
 		else
 			return -- Trace didn't hit ground
 		end
-	end
-
-	-- Handle Area Mex command preview
-	if cmdID == CMD_AREA_MEX then
-		local wx, wz
-		if mouseOverPip then
-			wx, wz = PipToWorldCoords(mx, my)
-		else
-			wx, wz = worldTraceX, worldTraceZ
-		end
-		local metalSpots = WG.resource_spot_finder and WG.resource_spot_finder.metalSpotsList
-		local metalMap = WG.resource_spot_finder and WG.resource_spot_finder.isMetalMap
-
-		if metalSpots and not metalMap then
-			-- Apply rotation transform
-			if render.minimapRotation ~= 0 then
-				local centerX = render.dim.l + (render.dim.r - render.dim.l) / 2
-				local centerY = render.dim.b + (render.dim.t - render.dim.b) / 2
-				glFunc.PushMatrix()
-				glFunc.Translate(centerX, centerY, 0)
-				glFunc.Rotate(render.minimapRotation * 180 / math.pi, 0, 0, 1)
-				glFunc.Translate(-centerX, -centerY, 0)
-			end
-
-			-- Draw circle showing area
-			local radius = 200
-			local segments = 32
-			glFunc.Color(1, 1, 0, 0.3)
-			glFunc.LineWidth(2)
-			glFunc.BeginEnd(glConst.LINE_LOOP, function()
-				for i = 0, segments do
-					local angle = (i / segments) * 2 * math.pi
-					local x = wx + radius * math.cos(angle)
-					local z = wz + radius * math.sin(angle)
-					local cx, cy = WorldToPipCoords(x, z)
-					glFunc.Vertex(cx, cy)
-				end
-			end)
-			glFunc.LineWidth(1)
-			glFunc.Color(1, 1, 1, 1)
-
-			-- Draw preview icons for all spots in area
-			local mexBuildings = WG.resource_spot_builder and WG.resource_spot_builder.GetMexBuildings()
-			if mexBuildings then
-				if not frameSel then
-					frameSel = Spring.GetSelectedUnits()
-				end
-				local selectedUnits = frameSel
-				local mexConstructors = WG.resource_spot_builder and WG.resource_spot_builder.GetMexConstructors()
-				local selectedMex = WG.resource_spot_builder
-					and WG.resource_spot_builder.GetBestExtractorFromBuilders(
-						selectedUnits,
-						mexConstructors,
-						mexBuildings
-					)
-
-				if selectedMex then
-					local buildIcon = cache.unitIcon[selectedMex]
-					if buildIcon then
-						local resScale = render.contentScale or 1
-						local unitBaseSize = gl4Icons.GetIconBaseSize()
-						local iconRadiusZoomDistMult = unitBaseSize
-							* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
-							* math.sqrt(cameraState.zoom)
-							* resScale
-						local iconSize = iconRadiusZoomDistMult * buildIcon.size * 0.8
-						local mapRotDeg = render.minimapRotation ~= 0 and (-render.minimapRotation * 180 / math.pi) or 0
-
-						for i = 1, #metalSpots do
-							local spot = metalSpots[i]
-							local dist = math.sqrt((spot.x - wx) ^ 2 + (spot.z - wz) ^ 2)
-							if dist < radius then
-								local cx, cy = WorldToPipCoords(spot.x, spot.z)
-								glFunc.Color(1, 1, 1, 0.3)
-								glFunc.Texture(buildIcon.bitmap)
-								if mapRotDeg ~= 0 then
-									glFunc.PushMatrix()
-									glFunc.Translate(cx, cy, 0)
-									glFunc.Rotate(mapRotDeg, 0, 0, 1)
-									glFunc.TexRect(-iconSize, -iconSize, iconSize, iconSize)
-									glFunc.PopMatrix()
-								else
-									glFunc.TexRect(cx - iconSize, cy - iconSize, cx + iconSize, cy + iconSize)
-								end
-							end
-						end
-						glFunc.Texture(false)
-					end
-				end
-			end
-
-			if render.minimapRotation ~= 0 then
-				glFunc.PopMatrix()
-			end
-		end
-		return
 	end
 
 	-- Only handle build commands from here
@@ -21564,14 +21477,20 @@ local function UpdateDecalTexture()
 		return
 	end
 
-	-- Rate-limit: only run every N game frames (~1 sec)
-	local frame = Spring.GetGameFrame()
-	if (frame - pipR2T.decalLastCheckFrame) < pipR2T.decalCheckInterval then
+	local now = os.clock()
+	if now < pipR2T.decalNextTime then
 		return
 	end
-	pipR2T.decalLastCheckFrame = frame
-
 	local decalsAPI = WG.decalsgl4
+	local version = decalsAPI and decalsAPI.GetVersion and decalsAPI.GetVersion()
+	local frame = Spring.GetGameFrame()
+	if version == pipR2T.decalVersion and frame - pipR2T.decalLastFrame < pipR2T.decalFadeInterval then
+		return
+	end
+	pipR2T.decalNextTime = now + pipR2T.decalMinInterval
+	pipR2T.decalLastFrame = frame
+	pipR2T.decalVersion = version
+
 	local vboTables = decalsAPI and decalsAPI.GetVBOData and decalsAPI.GetVBOData()
 	if not vboTables then
 		decalGL4.ReleaseSources()
@@ -22449,27 +22368,8 @@ function widget:DrawScreen()
 			-- sampled when the cheap-layers content re-renders, so refreshing it every
 			-- frame here was wasted work)
 
-			-- Update decal overlay texture (~once per second, game-frame based). If other
-			-- R2T layers are already due, let decals slip one interval to avoid stacked hitches.
-			do
-				local unitsTimerDue = pipUpdateInterval == 0
-					or pipR2T.unitsNextUpdateTime <= 0
-					or currentTime >= pipR2T.unitsNextUpdateTime
-				local contentTimerDue = pipUpdateInterval == 0
-					or pipR2T.contentNextUpdateTime <= 0
-					or currentTime >= pipR2T.contentNextUpdateTime
-				local r2tWorkDue = pipR2T.forceRefreshFrames > 0
-					or pipR2T.unitsNeedsUpdate
-					or pipR2T.contentNeedsUpdate
-					or not pipR2T.unitsTex
-					or not pipR2T.contentTex
-					or unitsTimerDue
-					or contentTimerDue
-				local decalFramesSince = Spring.GetGameFrame() - pipR2T.decalLastCheckFrame
-				if not (r2tWorkDue and decalFramesSince < pipR2T.decalCheckInterval * 2) then
-					UpdateDecalTexture()
-				end
-			end
+			-- Update decal overlay texture (when decals were added or removed, or have faded)
+			UpdateDecalTexture()
 
 			-- Update oversized units texture at throttled rate (expensive layers)
 			local drawStartTime = os.clock()
@@ -23808,7 +23708,10 @@ function widget:Update(dt)
 		elseif pipTV.camera.lastUserInteraction and (os.clock() - pipTV.camera.lastUserInteraction) < 0.6 then
 			-- Resume delay: wait 0.6s after user stops interacting
 		else
-			pipTV.camera.lastUserInteraction = nil
+			if pipTV.camera.lastUserInteraction then
+				pipTV.camera.lastUserInteraction = nil
+				cameraState.easedX, cameraState.easedZoom = nil, nil -- The view stood still, ease in again
+			end
 			pipTV.CameraUpdate(dt)
 			-- NOTE: We intentionally do NOT set pipR2T.contentNeedsUpdate = true here.
 			-- The oversized texture + UV-drift system handles camera movement smoothly,
@@ -23818,11 +23721,16 @@ function widget:Update(dt)
 		end
 	end
 
-	-- Smooth zoom and camera center interpolation
-	local zoomStopThreshold = interactionState.trackingPlayerID and config.playerTrackingZoomStopThreshold or 0.001
-	local zoomNeedsUpdate = math.abs(cameraState.zoom - cameraState.targetZoom) > zoomStopThreshold
-	local centerNeedsUpdate = math.abs(cameraState.wcx - cameraState.targetWcx) > 0.1
-		or math.abs(cameraState.wcz - cameraState.targetWcz) > 0.1
+	-- Keep the targets reachable (the zoom floor can go stale after a PIP resize or rotation change)
+	cameraState.targetZoom = math.max(cameraState.targetZoom, GetEffectiveZoomMin())
+	if IsAtMinimumZoom(cameraState.targetZoom) then
+		cameraState.targetWcx, cameraState.targetWcz = mapInfo.mapSizeX / 2, mapInfo.mapSizeZ / 2
+	end
+
+	-- Smooth zoom and camera center interpolation, until less than about a tenth of a pixel is left
+	local zoomNeedsUpdate = math.abs(cameraState.zoom / cameraState.targetZoom - 1) > 0.0005
+	local centerNeedsUpdate = math.abs(cameraState.wcx - cameraState.targetWcx) * cameraState.zoom > 0.1
+		or math.abs(cameraState.wcz - cameraState.targetWcz) * cameraState.zoom > 0.1
 	local apiTransitionActive = miscState.apiTransitionEndTime and miscState.apiTransitionEndTime > os.clock()
 	if not apiTransitionActive then
 		miscState.apiTransitionEndTime = 0
@@ -23838,6 +23746,30 @@ function widget:Update(dt)
 			-- Zoom-out animation complete
 			miscState.gameOverZoomingOut = false
 		end
+	end
+
+	-- Two kinds of moves take the gentler easing: a tracked player's camera, which arrives in coarse steps a few
+	-- times a second, and zooming out, which brings map edges into view
+	local easeSpeed
+	if miscState.gameOverZoomingOut then
+		easeSpeed = 1.2 -- Slow, dramatic pull-back
+	elseif miscState.isSwitchingViews then
+		cameraState.zoomOutSpeed = nil
+	elseif interactionState.trackingPlayerID then
+		easeSpeed = miscState.apiTransitionCenterSmoothness or config.playerTrackingSpeed
+		cameraState.zoomOutSpeed = nil
+	elseif zoomNeedsUpdate and cameraState.targetZoom > cameraState.zoom then
+		cameraState.zoomOutSpeed = nil
+	elseif zoomNeedsUpdate or centerNeedsUpdate then
+		if zoomNeedsUpdate and not cameraState.zoomOutSpeed then
+			cameraState.zoomOutSpeed = miscState.apiTransitionZoomSmoothness or config.zoomSmoothness
+		end
+		easeSpeed = cameraState.zoomOutSpeed
+	else
+		cameraState.zoomOutSpeed = nil
+	end
+	if easeSpeed then
+		cameraState.zoomToCursorActive = false
 	end
 
 	-- If zoom-to-cursor is active, continuously recalculate target center to keep world position under cursor
@@ -23880,33 +23812,22 @@ function widget:Update(dt)
 		centerNeedsUpdate = true -- Force center update
 	end
 
-	if zoomNeedsUpdate or centerNeedsUpdate then
-		-- Game-over zoom-out uses a much slower smoothness for a dramatic pull-back (~4 seconds)
-		local gameOverSlow = miscState.gameOverZoomingOut and 1.2 or nil
-
+	if easeSpeed then
+		local goalX, goalZ, goalZoom = cameraState.targetWcx, cameraState.targetWcz, cameraState.targetZoom
+		if EaseCameraTo(goalX, goalZ, goalZoom, dt, easeSpeed, easeSpeed, nil, not miscState.gameOverZoomingOut) then
+			RecalculateWorldCoordinates()
+			RecalculateGroundTextureCoordinates()
+		end
+	elseif zoomNeedsUpdate or centerNeedsUpdate then
 		if zoomNeedsUpdate then
-			local zoomSmooth = gameOverSlow
-				or (interactionState.trackingPlayerID and config.playerTrackingSmoothness or config.zoomSmoothness)
-			if not gameOverSlow and apiTransitionActive and miscState.apiTransitionZoomSmoothness then
-				zoomSmooth = miscState.apiTransitionZoomSmoothness
-			end
+			local zoomSmooth = miscState.apiTransitionZoomSmoothness or config.zoomSmoothness
 			cameraState.zoom = cameraState.zoom
 				+ (cameraState.targetZoom - cameraState.zoom) * math.min(dt * zoomSmooth, 1)
 			-- Snap to target when close enough to end asymptotic interpolation.
-			-- Player tracking uses a finer threshold so overview zoom eases to a stop.
-			local zoomSnapThreshold = interactionState.trackingPlayerID and config.playerTrackingZoomStopThreshold
-				or 0.002
-			if math.abs(cameraState.zoom - cameraState.targetZoom) < zoomSnapThreshold then
+			if math.abs(cameraState.zoom / cameraState.targetZoom - 1) < 0.001 then
 				cameraState.zoom = cameraState.targetZoom
 			end
-			-- Enforce zoom floor (can go stale after PIP resize / rotation change)
-			local zoomMin = GetEffectiveZoomMin()
-			if cameraState.zoom < zoomMin then
-				cameraState.zoom = zoomMin
-			end
-			if cameraState.targetZoom < zoomMin then
-				cameraState.targetZoom = zoomMin
-			end
+			cameraState.zoom = math.max(cameraState.zoom, GetEffectiveZoomMin())
 		end
 
 		-- Calculate bounds for CURRENT zoom level
@@ -23985,15 +23906,11 @@ function widget:Update(dt)
 		if centerNeedsUpdate then
 			-- Use different smoothness values depending on context
 			local smoothnessToUse = config.centerSmoothness -- Default for zoom-to-cursor and panning
-			if gameOverSlow then
-				smoothnessToUse = gameOverSlow -- Slow dramatic pan to center during game-over
-			elseif apiTransitionActive and miscState.apiTransitionCenterSmoothness then
+			if apiTransitionActive and miscState.apiTransitionCenterSmoothness then
 				smoothnessToUse = miscState.apiTransitionCenterSmoothness
 			else
 				if miscState.isSwitchingViews then
 					smoothnessToUse = config.switchSmoothness -- Fast transition for view switching
-				elseif interactionState.trackingPlayerID then
-					smoothnessToUse = config.playerTrackingSmoothness -- Slower, smoother tracking for player camera
 				elseif interactionState.areTracking then
 					-- When tracking units and also zooming, use zoom smoothness for the center animation
 					-- so that both animations stay in sync (otherwise panning lags behind zooming near edges)
@@ -24024,7 +23941,7 @@ function widget:Update(dt)
 						cameraState.wcx = currentMinWcx
 					else
 						-- Approaching edge - smoothly transition toward it
-						local edgeSmooth = gameOverSlow or config.zoomSmoothness
+						local edgeSmooth = config.zoomSmoothness
 						local edgeFactor = math.min(dt * edgeSmooth * 0.5, 1)
 						cameraState.wcx = cameraState.wcx + (currentMinWcx - cameraState.wcx) * edgeFactor
 					end
@@ -24033,7 +23950,7 @@ function widget:Update(dt)
 					if atCurrentRightEdge then
 						cameraState.wcx = currentMaxWcx
 					else
-						local edgeSmooth = gameOverSlow or config.zoomSmoothness
+						local edgeSmooth = config.zoomSmoothness
 						local edgeFactor = math.min(dt * edgeSmooth * 0.5, 1)
 						cameraState.wcx = cameraState.wcx + (currentMaxWcx - cameraState.wcx) * edgeFactor
 					end
@@ -24046,7 +23963,7 @@ function widget:Update(dt)
 					if atCurrentTopEdge then
 						cameraState.wcz = currentMinWcz
 					else
-						local edgeSmooth = gameOverSlow or config.zoomSmoothness
+						local edgeSmooth = config.zoomSmoothness
 						local edgeFactor = math.min(dt * edgeSmooth * 0.5, 1)
 						cameraState.wcz = cameraState.wcz + (currentMinWcz - cameraState.wcz) * edgeFactor
 					end
@@ -24055,7 +23972,7 @@ function widget:Update(dt)
 					if atCurrentBottomEdge then
 						cameraState.wcz = currentMaxWcz
 					else
-						local edgeSmooth = gameOverSlow or config.zoomSmoothness
+						local edgeSmooth = config.zoomSmoothness
 						local edgeFactor = math.min(dt * edgeSmooth * 0.5, 1)
 						cameraState.wcz = cameraState.wcz + (currentMaxWcz - cameraState.wcz) * edgeFactor
 					end
@@ -24408,8 +24325,6 @@ function widget:UnitSeismicPing(x, y, z, strength, allyTeam, unitID, unitDefID)
 	end
 end
 
--- Helper function to create icon shatter effect for a unit
--- unitVelX, unitVelZ are optional velocity components to add to fragments
 RebuildAllUnitsCache = function()
 	local allUnits = Spring.GetAllUnits()
 	local cacheList = miscState.allUnitsCache
@@ -24459,78 +24374,10 @@ RemoveUnitFromAllUnitsCache = function(unitID)
 	cacheIndex[unitID] = nil
 end
 
-local function CreateIconShatter(unitID, unitDefID, unitTeam, unitVelX, unitVelZ)
-	if uiState.inMinMode then
-		return
-	end
-	if not gl4Prim.enabled or #miscState.pipUnits >= 1000 then
-		return
-	end
-	-- Performance: limit max simultaneous shatters
-	if #cache.iconShatters >= cache.maxIconShatters then
-		return
-	end
-
-	-- Only shatter if unit has an icon
-	if not cache.unitIcon[unitDefID] then
-		return
-	end
-
-	-- Skip unfinished/under-construction units
-	local _, _, _, _, buildProg = spFunc.GetUnitHealth(unitID)
-	if buildProg and buildProg < 1 then
-		return
-	end
-
-	-- Get unit position
-	local ux, uy, uz = spFunc.GetUnitPosition(unitID)
-	if not ux then
-		return
-	end
-	if
-		ux < render.world.l - 600
-		or ux > render.world.r + 600
-		or uz < render.world.t - 600
-		or uz > render.world.b + 600
-	then
-		return
-	end
-
-	-- LOS view filter: skip shatters for units outside the viewed allyteam's LOS
-	if state.losViewEnabled and state.losViewAllyTeam then
-		if not spFunc.IsPosInLos(ux, 0, uz, state.losViewAllyTeam) then
-			return
-		end
-	end
-
-	-- Capture damage flash intensity at death time (for white flash on fragments)
-	local flashIntensity = 0
-	local flash = damageFlash[unitID]
-	if flash then
-		local flashAge = gameTime - flash.time
-		if flashAge < DAMAGE_FLASH_DURATION then
-			flashIntensity = flash.intensity * (1 - flashAge / DAMAGE_FLASH_DURATION)
-		end
-	end
-
-	local shatter =
-		miscState.hist.BuildShatter(unitDefID, unitTeam, ux, uz, unitVelX, unitVelZ, flashIntensity, math.random)
-	if shatter then
-		shatter.startTime = gameTime
-		table.insert(cache.iconShatters, shatter)
-	end
-end
-
 -- Called by unit_crashing_aircraft gadget when an aircraft starts crashing
 function widget:CrashingAircraft(unitID, unitDefID, teamID)
 	miscState.crashingUnits[unitID] = true
 	selfDUnits[unitID] = nil
-
-	-- Create shatter effect with unit's current velocity (skip when minimized)
-	if not uiState.inMinMode then
-		local vx, vy, vz = Spring.GetUnitVelocity(unitID)
-		CreateIconShatter(unitID, unitDefID, teamID, vx, vz)
-	end
 end
 
 function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
@@ -24564,13 +24411,6 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
 		end
 	end
 
-	-- Create shatter effect for non-crashing units (crashing units already shattered in CrashingAircraft)
-	-- Skip when minimized — nothing is being drawn, shatters would be wasted
-	if not miscState.crashingUnits[unitID] and not uiState.inMinMode then
-		-- Get unit velocity so shatter fragments carry the unit's momentum
-		local vx, vy, vz = Spring.GetUnitVelocity(unitID)
-		CreateIconShatter(unitID, unitDefID, unitTeam, vx, vz)
-	end
 	-- Stamp with the death frame instead of clearing immediately.
 	-- The unit may still appear in GetUnitsInRectangle during the same frame's DrawScreen,
 	-- so we keep it suppressed. The keysort will clear entries older than 1 frame,
@@ -26048,6 +25888,7 @@ function widget:MousePress(mx, my, mButton)
 							or cmdID == CMD.CAPTURE
 							or cmdID == CMD.RESTORE
 							or cmdID == CMD.LOAD_UNITS
+							or cmdID == GameCMD.AREA_MEX
 							or (setTargetCmd and cmdID == setTargetCmd)
 						)
 						if supportsArea then
