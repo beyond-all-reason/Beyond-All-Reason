@@ -63,7 +63,7 @@ local function startScript(cutsceneID, script, skippable)
 	finishScript()
 	playingScript = {
 		cutsceneID = cutsceneID,
-		endFrame = Spring.GetGameFrame() + math.ceil(script.length * Game.gameSpeed),
+		endFrame = Spring.GetGameFrame() + math.ceil(script.duration * Game.gameSpeed),
 		skippable = skippable == true,
 		lockInput = script.lockInput ~= false,
 		-- radar dots hide only while input is locked

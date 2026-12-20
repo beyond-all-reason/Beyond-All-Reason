@@ -16,22 +16,21 @@ if not gadgetHandler:IsSyncedCode() then
 	return
 end
 
--- While hidden, an enemy keeps its radar bit only while in sight.
+-- Drawing only: an enemy out of the players' sight draws no icon and no minimap dot.
+-- Sight and radar state stay as they are.
 
-local spGetUnitLosState = Spring.GetUnitLosState
-local spSetUnitLosState = Spring.SetUnitLosState
-local spSetUnitLosMask = Spring.SetUnitLosMask
+local spIsUnitInLos = Spring.IsUnitInLos
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitDefID = Spring.GetUnitDefID
+local spSetUnitIconDraw = Spring.SetUnitIconDraw
+local spSetUnitNoMinimap = Spring.SetUnitNoMinimap
 
-local RADAR_SET = { radar = true }
-local RADAR_CLEAR = { radar = false }
-local LOS_MASK_DIVISOR = 16 -- raw los status: state bits in the low nibble, mask bits in the high nibble
-local WATCHED_CALLINS = { "GameFrame", "UnitCreated", "UnitGiven", "UnitDestroyed", "UnitEnteredLos", "UnitLeftLos" }
+local WATCHED_CALLINS = { "GameFrame", "UnitCreated", "UnitGiven", "UnitEnteredLos", "UnitLeftLos", "UnitDestroyed" }
 
 local hiding = false
-local watchers = {} ---@type table<integer, true> the alliances that lose radar dots
-local held = {} ---@type table<integer, table<integer, true>> unitID -> alliances whose radar bit this holds
-local entered = {} ---@type table<integer, table<integer, true>> unitID -> alliances it came into sight of
+local watchers = {} ---@type table<integer, true> the players' alliances
+local hidden = {} ---@type table<integer, true> units this has hidden
+local pending = {} ---@type table<integer, true> units to look at next frame
 
 local function setWatching(watch)
 	for _, callinName in ipairs(WATCHED_CALLINS) do
@@ -54,37 +53,36 @@ local function playerAllyTeams()
 	return out
 end
 
-local function follow(unitID, allyTeamID)
-	local raw = spGetUnitLosState(unitID, allyTeamID, true)
-	if not raw then
-		return
-	end
-	local inSight = raw % 2 == 1
-	if (raw % 4 >= 2) ~= inSight then
-		spSetUnitLosState(unitID, allyTeamID, inSight and RADAR_SET or RADAR_CLEAR)
-	end
-end
-
--- A radar bit another owner already masks stays theirs.
-local function hold(unitID, allyTeamID)
-	local raw = spGetUnitLosState(unitID, allyTeamID, true)
-	if not raw or math.floor(raw / LOS_MASK_DIVISOR) % 4 >= 2 then
-		return
-	end
-	spSetUnitLosMask(unitID, allyTeamID, RADAR_SET)
-	held[unitID] = held[unitID] or {}
-	held[unitID][allyTeamID] = true
-	follow(unitID, allyTeamID)
-end
-
-local function holdUnit(unitID)
+local function inSightOfPlayers(unitID)
 	local unitAlly = spGetUnitAllyTeam(unitID)
-	local done = held[unitID]
 	for allyTeamID in pairs(watchers) do
-		if allyTeamID ~= unitAlly and not (done and done[allyTeamID]) then
-			hold(unitID, allyTeamID)
+		if allyTeamID ~= unitAlly and not spIsUnitInLos(unitID, allyTeamID) then
+			return false
 		end
 	end
+	return true
+end
+
+-- The sight unit hides its own icon.
+local function isSightUnit(unitID)
+	return GG.Sight ~= nil and spGetUnitDefID(unitID) == GG.Sight.UnitDefID
+end
+
+local function setHidden(unitID, hide)
+	if hide == (hidden[unitID] == true) then
+		return
+	end
+	spSetUnitIconDraw(unitID, not hide)
+	spSetUnitNoMinimap(unitID, hide)
+	hidden[unitID] = hide or nil
+end
+
+local function refresh(unitID)
+	if not Spring.ValidUnitID(unitID) then
+		hidden[unitID] = nil
+		return
+	end
+	setHidden(unitID, hiding and not isSightUnit(unitID) and not inSightOfPlayers(unitID))
 end
 
 local function hide()
@@ -95,7 +93,7 @@ local function hide()
 	watchers = playerAllyTeams()
 	setWatching(true)
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
-		holdUnit(unitID)
+		refresh(unitID)
 	end
 end
 
@@ -104,14 +102,12 @@ local function show()
 		setWatching(false)
 	end
 	hiding = false
-	for unitID, allies in pairs(held) do
+	for unitID in pairs(hidden) do
 		if Spring.ValidUnitID(unitID) then
-			for allyTeamID in pairs(allies) do
-				spSetUnitLosMask(unitID, allyTeamID, RADAR_CLEAR)
-			end
+			setHidden(unitID, false)
 		end
 	end
-	held, entered = {}, {}
+	hidden, pending = {}, {}
 end
 
 function gadget:Initialize()
@@ -123,46 +119,36 @@ function gadget:Initialize()
 	setWatching(false)
 end
 
--- The engine clears a radar bit set during UnitEnteredLos once the callin returns.
+-- Sight changes settle by the next frame.
 function gadget:GameFrame()
-	if next(entered) == nil then
+	if next(pending) == nil then
 		return
 	end
-	for unitID, allies in pairs(entered) do
-		for allyTeamID in pairs(allies) do
-			if held[unitID] and held[unitID][allyTeamID] then
-				follow(unitID, allyTeamID)
-			end
-		end
+	local units = pending
+	pending = {}
+	for unitID in pairs(units) do
+		refresh(unitID)
 	end
-	entered = {}
 end
 
 function gadget:UnitCreated(unitID)
-	holdUnit(unitID)
+	pending[unitID] = true
 end
 
--- A team change resets the unit's sight state, masks included.
 function gadget:UnitGiven(unitID)
-	held[unitID], entered[unitID] = nil, nil
-	holdUnit(unitID)
+	pending[unitID] = true
 end
 
-function gadget:UnitEnteredLos(unitID, _, allyTeamID)
-	if held[unitID] and held[unitID][allyTeamID] then
-		entered[unitID] = entered[unitID] or {}
-		entered[unitID][allyTeamID] = true
-	end
+function gadget:UnitEnteredLos(unitID)
+	pending[unitID] = true
 end
 
-function gadget:UnitLeftLos(unitID, _, allyTeamID)
-	if held[unitID] and held[unitID][allyTeamID] then
-		follow(unitID, allyTeamID)
-	end
+function gadget:UnitLeftLos(unitID)
+	pending[unitID] = true
 end
 
 function gadget:UnitDestroyed(unitID)
-	held[unitID], entered[unitID] = nil, nil
+	hidden[unitID], pending[unitID] = nil, nil
 end
 
 function gadget:GameOver()

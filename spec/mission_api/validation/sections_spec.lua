@@ -492,7 +492,7 @@ describe("mission_api.validation.sections", function()
 		it("passes for a video cutscene and a scripted cutscene", function()
 			V.assertValid(validateCutscenes({
 				intro = { videoFile = "videos/intro.mp4" },
-				landing = { script = { length = 10, showRadar = true } },
+				landing = { script = { duration = 10, showRadar = true } },
 			}))
 		end)
 
@@ -505,7 +505,7 @@ describe("mission_api.validation.sections", function()
 
 		it("reports a cutscene with both a videoFile and a script", function()
 			V.assertMessage(
-				validateCutscenes({ intro = { videoFile = "videos/intro.mp4", script = { length = 10 } } }),
+				validateCutscenes({ intro = { videoFile = "videos/intro.mp4", script = { duration = 10 } } }),
 				"Cutscene must have either a videoFile or a script, but not both. Cutscene: intro"
 			)
 		end)
@@ -517,23 +517,23 @@ describe("mission_api.validation.sections", function()
 			)
 		end)
 
-		it("reports a script without a length", function()
+		it("reports a script without a duration", function()
 			V.assertMessage(
 				validateCutscenes({ landing = { script = { showRadar = true } } }),
-				"Missing required parameter. Cutscene: landing, Field: script.length"
+				"Missing required parameter. Cutscene: landing, Field: script.duration"
 			)
 		end)
 
-		it("reports a script length that is not positive", function()
+		it("reports a script duration that is not positive", function()
 			V.assertMessage(
-				validateCutscenes({ landing = { script = { length = 0 } } }),
-				"PositiveQuantity must be > 0, got 0. Cutscene: landing, Field: script.length"
+				validateCutscenes({ landing = { script = { duration = 0 } } }),
+				"PositiveQuantity must be > 0, got 0. Cutscene: landing, Field: script.duration"
 			)
 		end)
 
 		it("reports an unknown script field", function()
 			V.assertMessage(
-				validateCutscenes({ landing = { script = { length = 10, steps = {} } } }),
+				validateCutscenes({ landing = { script = { duration = 10, steps = {} } } }),
 				"Unknown script field 'steps'. Cutscene: landing, Field: script"
 			)
 		end)
