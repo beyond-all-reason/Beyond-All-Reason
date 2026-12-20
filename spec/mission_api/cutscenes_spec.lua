@@ -13,6 +13,10 @@ describe("mission_api.cutscenes", function()
 						calls[#calls + 1] = "Run " .. actionID
 						if actionID == "playBriefing" then
 							cutscenes.StartCutscene("briefing")
+						elseif actionID == "playIntro" then
+							cutscenes.StartCutscene("intro", true)
+						elseif actionID == "playOutro" then
+							cutscenes.StartCutscene("outro")
 						end
 					end,
 				},
@@ -34,7 +38,14 @@ describe("mission_api.cutscenes", function()
 			Play = function(videoFile, onFinished, skippable)
 				local replaced = onVideoFinished --[[@as fun()?]]
 				calls[#calls + 1] = "Play " .. videoFile .. (skippable and " skippable" or "")
-				onVideoFinished = onFinished
+				local finished
+				finished = function()
+					if onVideoFinished == finished then
+						onVideoFinished = nil
+					end
+					onFinished()
+				end
+				onVideoFinished = finished
 				if replaced then
 					replaced()
 				end
@@ -79,6 +90,16 @@ describe("mission_api.cutscenes", function()
 						duration = 2,
 						showRadar = true,
 						steps = { { at = 0, actions = { "playBriefing", "after" } } },
+					},
+				},
+				cinema = {
+					script = { duration = 2, showRadar = true, steps = { { at = 0, actions = { "playIntro" } } } },
+				},
+				reel = {
+					script = {
+						duration = 2,
+						showRadar = true,
+						steps = { { at = 0, actions = { "playIntro", "playOutro" } } },
 					},
 				},
 				edge = { script = { duration = 2, showRadar = true, steps = { { at = 2, actions = { "last" } } } } },
@@ -127,13 +148,25 @@ describe("mission_api.cutscenes", function()
 			assert.are.same({ "Pause cutscene", "Play videos/intro.webm", "Unpause cutscene" }, calls)
 		end)
 
-		it("keeps the game paused until a video that replaced another one ends", function()
+		it("plays a video started during another one after it ends", function()
 			cutscenes.StartCutscene("intro")
 			cutscenes.StartCutscene("outro")
-			assert.are.same(
-				{ "Pause cutscene", "Play videos/intro.webm", "Pause cutscene", "Play videos/outro.webm" },
-				calls
-			)
+			assert.are.same({ "Pause cutscene", "Play videos/intro.webm" }, calls)
+
+			---@cast onVideoFinished -?
+			onVideoFinished()
+			assert.are.same({
+				"Pause cutscene",
+				"Play videos/intro.webm",
+				"Unpause cutscene",
+				"Pause cutscene",
+				"Play videos/outro.webm",
+			}, calls)
+		end)
+
+		it("keeps the game paused until a video that replaced another one ends", function()
+			cutscenes.StartCutscene("reel")
+			assert.are.equal("Play videos/outro.webm", calls[#calls])
 
 			---@cast onVideoFinished -?
 			onVideoFinished()
@@ -197,13 +230,77 @@ describe("mission_api.cutscenes", function()
 			assert.are.same({ "playerInputLock 1", "Hide radar" }, calls)
 		end)
 
-		it("finishes the one playing when another starts", function()
+		it("plays one started meanwhile after it ends", function()
 			cutscenes.StartCutscene("landing")
 			cutscenes.StartCutscene("briefing")
+			assert.are.same({ "playerInputLock 1", "Hide radar" }, calls)
+
+			cutscenes.Update(160)
 			assert.are.same(
 				{ "playerInputLock 1", "Hide radar", "playerInputLock 0", "Show radar", "playerInputLock 1" },
 				calls
 			)
+		end)
+
+		it("plays the next one when skipped", function()
+			cutscenes.StartCutscene("landing", true)
+			cutscenes.StartCutscene("briefing")
+			cutscenes.SkipCutscene()
+			assert.are.same(
+				{ "playerInputLock 1", "Hide radar", "playerInputLock 0", "Show radar", "playerInputLock 1" },
+				calls
+			)
+		end)
+
+		it("waits for a video playing, then plays", function()
+			cutscenes.StartCutscene("intro")
+			cutscenes.StartCutscene("landing")
+			assert.are.same({ "Pause cutscene", "Play videos/intro.webm" }, calls)
+
+			---@cast onVideoFinished -?
+			onVideoFinished()
+			assert.are.same({
+				"Pause cutscene",
+				"Play videos/intro.webm",
+				"Unpause cutscene",
+				"playerInputLock 1",
+				"Hide radar",
+			}, calls)
+		end)
+
+		it("lets a video started meanwhile wait for it", function()
+			cutscenes.StartCutscene("landing")
+			cutscenes.StartCutscene("intro")
+			assert.are.same({ "playerInputLock 1", "Hide radar" }, calls)
+
+			cutscenes.Update(160)
+			assert.are.same({
+				"playerInputLock 1",
+				"Hide radar",
+				"playerInputLock 0",
+				"Show radar",
+				"Pause cutscene",
+				"Play videos/intro.webm",
+			}, calls)
+		end)
+
+		it("plays the ones waiting in the order they were started", function()
+			local changes = {}
+			cutscenes.CutsceneChanged(function(cutsceneID, started)
+				changes[#changes + 1] = cutsceneID .. (started and " started" or " ended")
+			end)
+			cutscenes.StartCutscene("landing")
+			cutscenes.StartCutscene("briefing")
+			cutscenes.StartCutscene("free")
+			cutscenes.Update(160)
+			cutscenes.Update(160)
+			assert.are.same({
+				"landing started",
+				"landing ended",
+				"briefing started",
+				"briefing ended",
+				"free started",
+			}, changes)
 		end)
 
 		it("keeps a lock the mission set before it", function()
@@ -218,21 +315,19 @@ describe("mission_api.cutscenes", function()
 			assert.is_true(canSkip)
 		end)
 
-		it("stays skippable after a video over it ends", function()
-			cutscenes.StartCutscene("landing", true)
-			cutscenes.StartCutscene("intro")
+		it("stays skippable after a video its step started ends", function()
+			cutscenes.StartCutscene("cinema", true)
 			---@cast onVideoFinished -?
 			onVideoFinished()
 			assert.is_true(canSkip)
 		end)
 
-		it("skips a video over it first", function()
-			cutscenes.StartCutscene("landing", true)
-			cutscenes.StartCutscene("intro", true)
+		it("skips a video its step started first", function()
+			cutscenes.StartCutscene("cinema", true)
 			cutscenes.SkipCutscene()
 			assert.are.same({
 				"playerInputLock 1",
-				"Hide radar",
+				"Run playIntro",
 				"Pause cutscene",
 				"Play videos/intro.webm skippable",
 				"Stop video",
@@ -269,7 +364,7 @@ describe("mission_api.cutscenes", function()
 			assert.are.same({ "playerInputLock 1", "Run first", "Run second", "playerInputLock 0" }, calls)
 		end)
 
-		it("stops its steps when one starts another script", function()
+		it("hands over at once to a script its own step starts, and stops its steps", function()
 			cutscenes.StartCutscene("handover")
 			assert.are.same(
 				{ "playerInputLock 1", "Run playBriefing", "playerInputLock 0", "playerInputLock 1" },

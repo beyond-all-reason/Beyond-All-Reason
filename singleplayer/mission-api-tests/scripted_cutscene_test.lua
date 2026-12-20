@@ -3,7 +3,8 @@
 ---
 --- A radar station sees three enemy tanks out of sight. At 4 s a skippable 8 s scene locks input
 --- and hides the dots; its steps speak at 0, 3 and 6 s, and Esc ends it early and drops the lines left.
---- At 16 s a 4 s scene with showRadar locks input again, but the dots stay.
+--- At 8 s a 4 s scene with showRadar starts during the first, so it waits and plays from 12 s: input stays
+--- locked, but the dots come back.
 ---
 
 local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
@@ -86,7 +87,7 @@ local actions = {
 
 	briefingCountdown = {
 		type = actionTypes.AddCountdown,
-		parameters = { countdownID = 'briefing', seconds = 16, displayed = false },
+		parameters = { countdownID = 'briefing', seconds = 8, displayed = false },
 	},
 
 	spawn = {
@@ -135,7 +136,7 @@ local actions = {
 
 	messageBriefing = {
 		type = actionTypes.SendMessage,
-		parameters = { messageKey = "Briefing step at 0 s: input is locked, the radar dots stay." },
+		parameters = { messageKey = "Briefing step at 0 s: it waited for the first scene, input is locked, the radar dots show." },
 	},
 
 	messageEnded = {

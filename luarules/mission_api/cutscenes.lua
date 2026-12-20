@@ -1,5 +1,6 @@
 ---
 --- Cutscenes: a game pause while a video plays, or a scripted scene the mission plays out live.
+--- One plays at a time; one started meanwhile waits its turn, unless the playing scene's own step starts it.
 ---
 
 local SYNC_ACTION_SKIPPABLE = "MissionCutsceneSkippable"
@@ -24,6 +25,10 @@ local onCutsceneChanged ---@type fun(cutsceneID: string, started: boolean)?
 ---@field nextStep integer
 
 local playingScript ---@type PlayingCutsceneScript?
+-- The script whose step is running its actions.
+local stepScript ---@type PlayingCutsceneScript?
+local queue = {} ---@type { cutsceneID: string, skippable: boolean? }[] oldest first
+local playNext ---@type fun()
 
 local actionsDispatcher
 
@@ -49,6 +54,7 @@ local function onVideoFinished()
 	if onCutsceneChanged then
 		onCutsceneChanged(cutsceneID, false)
 	end
+	playNext()
 end
 
 local function finishScript()
@@ -93,7 +99,12 @@ local function runSteps(script, frame)
 			if playingScript ~= script then
 				return
 			end
-			actionsDispatcher.Invoke(actionID)
+			stepScript = script
+			local ok, err = pcall(actionsDispatcher.Invoke, actionID)
+			stepScript = nil
+			if not ok then
+				error(err, 0)
+			end
 		end
 	end
 end
@@ -134,7 +145,7 @@ local function startScript(cutsceneID, script, skippable)
 	GG["MissionAPI"].Modules.Batch.Defer(runSteps, started, frame)
 end
 
-local function startCutscene(cutsceneID, skippable)
+local function playCutscene(cutsceneID, skippable)
 	local cutscene = GG["MissionAPI"].Cutscenes[cutsceneID]
 	if cutscene.videoFile ~= nil then
 		if not GG.VideoPlayback then
@@ -158,6 +169,27 @@ local function startCutscene(cutsceneID, skippable)
 	end
 end
 
+local function isPlaying()
+	return playingVideoCount > 0 or playingScript ~= nil
+end
+
+playNext = function()
+	if isPlaying() or #queue == 0 then
+		return
+	end
+	local entry = table.remove(queue, 1)
+	playCutscene(entry.cutsceneID, entry.skippable)
+end
+
+local function startCutscene(cutsceneID, skippable)
+	if stepScript ~= nil and stepScript == playingScript then
+		playCutscene(cutsceneID, skippable)
+	else
+		queue[#queue + 1] = { cutsceneID = cutsceneID, skippable = skippable }
+		playNext()
+	end
+end
+
 local function skipCutscene()
 	if playingVideoCount > 0 then
 		if videoSkippable then
@@ -165,6 +197,7 @@ local function skipCutscene()
 		end
 	elseif playingScript and playingScript.skippable then
 		finishScript()
+		playNext()
 	end
 end
 
@@ -178,6 +211,7 @@ local function update(frame)
 	end
 	if playingScript == script and frame >= script.endFrame then
 		finishScript()
+		playNext()
 	end
 end
 
