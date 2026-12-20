@@ -178,6 +178,7 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.BasePlanFinished[T.BasePlanFinished])
 			assert.is_function(C.SquadAssembled[T.SquadAssembled])
 			assert.is_function(C.SquadDisbanded[T.SquadDisbanded])
+			assert.is_function(C.SquadRetreated[T.SquadRetreated])
 			assert.is_function(C.SquadEnteredRegion[T.SquadEnteredRegion])
 			assert.is_function(C.SquadLeftRegion[T.SquadLeftRegion])
 

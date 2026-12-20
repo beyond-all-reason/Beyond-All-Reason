@@ -28,6 +28,13 @@ local function readSquadDisbanded(teamID, squadID, gathersAgain)
 	end
 end
 
+local function readSquadRetreated(teamID, squadID)
+	local squadName = GG["MissionAPI"].Modules.Squads.GetName(teamID, squadID)
+	if squadName then
+		return "SquadRetreated", squadName, teamID
+	end
+end
+
 local function readRegionCrossed(callinName, teamID, regionID, squadID)
 	local regionName = GG["MissionAPI"].Modules.AiRegions.GetName(teamID, regionID)
 	local squadName = GG["MissionAPI"].Modules.Squads.GetName(teamID, squadID)
@@ -48,6 +55,7 @@ local readersBySignal = {
 	[signals.BASE_PLAN_FINISHED] = readBasePlanFinished,
 	[signals.SQUAD_FINISHED] = readSquadFinished,
 	[signals.SQUAD_DISBANDED] = readSquadDisbanded,
+	[signals.SQUAD_RETREATED] = readSquadRetreated,
 	[signals.REGION_ENTER] = readRegionEntered,
 	[signals.REGION_EXIT] = readRegionExited,
 }

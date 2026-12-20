@@ -51,3 +51,4 @@ Every night at 02:00 UTC they also run once for each holiday event, on a date in
 
 Every night at 03:00 UTC, `test_missions_nightly.yml` smoke-tests each mission in `singleplayer/mission-api-tests`.
 It builds the campaign AI itself, and pins and caches the image, and logs against the error baseline on master.
+`KNOWN_FAILURES` in `run_test_missions.sh` lists missions using unbuilt features and so must fail with no errors.
