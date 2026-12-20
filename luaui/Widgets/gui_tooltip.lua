@@ -48,7 +48,9 @@ A value is text (lines at "\n") or a table of parts, each optional:
   graph = { points = { x, y, ... }, xMax = 9000, yMax = 15, left = "-5:00", right = "0:00" },
                                            a small line chart: x 0 to xMax, y 0 to yMax, what to call its left and right ends;
                                            in the values' colour unless given color = { r, g, b }; yLabel = "15%" in place
-                                           of yMax's number at its top
+                                           of yMax's number at its top; width and height in place of 170 by 42;
+                                           below and above = { r, g, b } fill the chart on either side of the line (a
+                                           whole split in two); level = 50 draws a faint line across at that y
   cost = { metal = 80, energy = 900 },     in the bottom right corner (numbers rounded; a number as a string, "2.04", as it is)
 Tables are compared by value and copied: a new one each call redraws nothing while it is the same.
 
@@ -72,6 +74,8 @@ local ROW_STRIPE = { 1, 1, 1, 0.05 }
 local ROW_LIT = { 1, 1, 1, 0.12 }
 local TAG_PLATE = { 1, 1, 1, 0.08 }
 local GRAPH_GRID = { 1, 1, 1, 0.1 }
+local GRAPH_LEVEL = { 1, 1, 1, 0.3 }
+local GRAPH_SIDE_ALPHA = 0.6
 local GRAPH_LINE = { 244 / 255, 244 / 255, 244 / 255 } -- PART_TEXT, as the rows' values
 local COST_ORDER = { "metal", "energy" }
 local COST_ICONS = { metal = "LuaUI/Images/metal.png", energy = "LuaUI/Images/energy.png" }
@@ -633,13 +637,13 @@ local function measureParts(view, W, H)
 	local graph = view.graph
 	if graph then
 		H = H > 0 and H + gap or H
-		parts.graphTop, parts.graphH = H, math_floor(42 * widgetScale)
+		parts.graphTop, parts.graphH = H, math_floor((graph.height or 42) * widgetScale)
 		parts.axisFs = math_floor(fontSize * 0.8)
 		parts.axisW = math_ceil(font:GetTextWidth(graph.yLabel or tostring(graph.yMax)) * parts.axisFs)
 			+ math_floor(5 * widgetScale)
 		parts.axisH = math_floor(fontSize * 1.15)
 		H = H + parts.graphH + parts.axisH
-		span(H, parts.axisW + math_floor(170 * widgetScale))
+		span(H, parts.axisW + math_floor((graph.width or 170) * widgetScale))
 	end
 	local cost = view.cost
 	if type(cost) == "table" then
@@ -681,6 +685,14 @@ local function chartFillVertices()
 		gl.Vertex(x, chartBottom)
 		gl.Color(chartR, chartG, chartB, 0.28 * (span > 0 and (y - chartBottom) / span or 0))
 		gl.Vertex(x, y)
+	end
+end
+-- One side of the line, to `chartEdge`, in the colour set.
+local chartEdge = 0
+local function chartSideVertices()
+	for i = 1, #chartPoints - 1, 2 do
+		gl.Vertex(chartPoints[i], chartEdge)
+		gl.Vertex(chartPoints[i], chartPoints[i + 1])
 	end
 end
 -- The line as a ribbon of triangles, mitred at each point: wide GL lines leave notches at the joins.
@@ -807,7 +819,20 @@ local function drawParts(parts, addX, addY, maxWidth)
 		local c = g.color or GRAPH_LINE
 		chartR, chartG, chartB = c[1], c[2], c[3]
 		if #chartPoints >= 4 then
-			gl.BeginEnd(GL.TRIANGLE_STRIP, chartFillVertices)
+			if g.below or g.above then
+				for edge, side in pairs({ [bottom] = g.below, [top] = g.above }) do
+					chartEdge = edge
+					gl.Color(side[1], side[2], side[3], GRAPH_SIDE_ALPHA)
+					gl.BeginEnd(GL.TRIANGLE_STRIP, chartSideVertices)
+				end
+			else
+				gl.BeginEnd(GL.TRIANGLE_STRIP, chartFillVertices)
+			end
+			if g.level then
+				local y = math_floor(bottom + mathMax(0, math.min(yMax, g.level)) * sy)
+				gl.Color(GRAPH_LEVEL)
+				gl.Rect(left, y, right, y + 1)
+			end
 			gl.Color(chartR, chartG, chartB, 1)
 			chartWidth = mathMax(1, 1.5 * widgetScale)
 			gl.BeginEnd(GL.TRIANGLE_STRIP, chartLineVertices)
@@ -849,7 +874,7 @@ function widget:Initialize()
 		---name updates it; pass only `name` and `area` to move an existing tooltip.
 		---@param name string Caller-chosen key; pass the same one to `RemoveTooltip`.
 		---@param area ScreenRect
-		---@param value string|number|nil Tooltip body.
+		---@param value string|number|table|nil Tooltip body: text, or a table of parts.
 		---@param delay number? Seconds of hover before it appears. Defaults to the widget's delay.
 		---@param title string|number|nil Tooltip heading.
 		WG.tooltip.AddTooltip = function(name, area, value, delay, title)
