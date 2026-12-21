@@ -2430,6 +2430,8 @@
 				"pip_altkeyzoom_descr": "When enabled, scrolling over the minimap only zooms if ALT or middle mouse button is held. Otherwise scroll passes through to the game camera.",
 				"pip_history": "rewind history",
 				"pip_history_descr": "Record unit positions and events so PIP windows can be rewound with the timeline at their bottom edge",
+				"pip_minimapunits": "units on the corner minimap",
+				"pip_minimapunits_descr": "Show unit icons on the small overview map in a PIP corner, seen while following a player or hovering",
 				"pip_minimap_engine_fallback": "engine fallback",
 				"pip_minimap_engine_fallback_descr": "Use the engine minimap when fully zoomed out for better performance. The PIP takes over when you zoom in.",
 				"pip": "picture-in-picture",

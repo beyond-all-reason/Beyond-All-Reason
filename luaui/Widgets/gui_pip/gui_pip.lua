@@ -246,7 +246,12 @@ config = {
 	pipMinimapCorner = 3, -- Corner for pip minimap: 1=bottom-left, 2=bottom-right, 3=top-left, 4=top-right
 	minimapHeightPercent = 0.13, -- Minimap height as percent of PIP height (maintains aspect ratio)
 	minimapHoverHeightPercent = 0.15, -- Minimap height when hovering over PIP
-	minimapOutsideDarken = 0.22, -- How much darker the pip minimap is outside the area in view (0 = off)
+	minimapOutsideDarken = 0.2, -- How much darker the pip minimap is outside the area in view (0 = off)
+	minimapShowUnits = Spring.GetConfigInt("PipMinimapUnits", 1) == 1, -- Unit icons on the pip minimap, drawn by the engine (setting)
+	minimapUnitIconScale = 0.55, -- Their size, 1 = as the PIP draws icons at that scale
+	minimapUnitsUpdateRate = 15, -- Their redraws per second
+	minimapUnitsHeightPercent = 0.22, -- The pip minimap's height while it shows units
+	minimapUnitsHoverHeightPercent = 0.25, -- Same, hovering over the PIP
 
 	-- Performance settings
 	showPipFps = false,
@@ -2069,6 +2074,7 @@ function gl4Icons.GetIconScale()
 	if nowClock >= (gl4Icons.iconScaleExpiry or 0) then
 		gl4Icons.iconScaleUICached = Spring.GetConfigFloat("UnitIconScaleUI", 1)
 		gl4Icons.minimapIconScaleCached = Spring.GetConfigFloat("MinimapIconScale", 3.5)
+		config.minimapShowUnits = Spring.GetConfigInt("PipMinimapUnits", 1) == 1
 		gl4Icons.iconScaleExpiry = nowClock + 1.0
 	end
 	return 1 + (gl4Icons.iconScaleUICached - 1) * config.iconScaleUIShare
@@ -10665,6 +10671,9 @@ function widget:SettingChanged(key, value)
 		pipR2T.contentNeedsUpdate = true
 		pipR2T.unitsNeedsUpdate = true
 	end
+	if key == "PipMinimapUnits" then
+		config.minimapShowUnits = value == 1
+	end
 	if not isMinimapMode then
 		return
 	end
@@ -11392,6 +11401,10 @@ function widget:Shutdown()
 	if pipR2T.losTex then
 		gl.DeleteTexture(pipR2T.losTex)
 		pipR2T.losTex = nil
+	end
+	if pools.cornerUnitsTex then
+		gl.DeleteTexture(pools.cornerUnitsTex)
+		pools.cornerUnitsTex = nil
 	end
 
 	-- Clean up decal overlay texture
@@ -14568,6 +14581,46 @@ function gl4Icons.DrawUnfinished(radius, viewAllyTeam)
 	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 end
 
+-- Hits flash the icons toward white, as the GL4 path does per instance (the engine draws no flash).
+-- `radius` and `viewAllyTeam` as the icons were drawn with.
+function gl4Icons.DrawDamageFlash(radius, viewAllyTeam)
+	if not next(damageFlash) or not gl4Icons.defaultUV then
+		return
+	end
+	local world = render.world
+	local begun = false
+	for unitID, flash in pairs(damageFlash) do
+		local f = flash.intensity * (1 - (gameTime - flash.time) / DAMAGE_FLASH_DURATION)
+		if f <= 0 then
+			damageFlash[unitID] = nil
+		else
+			local x, _, z = Spring.GetUnitViewPosition(unitID, true)
+			local unitDefID = x and (gl4Icons.unitDefCache[unitID] or spFunc.GetUnitDefID(unitID))
+			if
+				unitDefID
+				and not cache.isHidden[unitDefID]
+				and x >= world.l
+				and x <= world.r
+				and z >= world.t
+				and z <= world.b
+				and (not viewAllyTeam or spFunc.GetUnitLosState(unitID, viewAllyTeam, true) % 2 >= 1)
+			then
+				if not begun then
+					begun = true
+					gl.BlendFuncSeparate(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA, GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+					gl4Icons.BeginShapes(radius)
+				end
+				glFunc.Color(1, 1, 1, f)
+				gl4Icons.DrawShape(x, z, unitDefID, 0)
+			end
+		end
+	end
+	if begun then
+		gl4Icons.EndShapes()
+		glFunc.Color(1, 1, 1, 1)
+	end
+end
+
 -- Engine-side icon rendering (gl.DrawMiniMapIcons, Recoil 2026.08+): one engine call
 -- draws the same icon set as the engine minimap (team colors, radar dots, LOS rules,
 -- ghost dimming, radar wobble, drawOrder sorting) for the current world rect, replacing
@@ -14662,6 +14715,7 @@ function gl4Icons.DrawEngineIcons(checkAllyTeamID, isFullview, myAllyTeam, track
 		end
 		gl4Icons.EndShapes()
 	end
+	gl4Icons.DrawDamageFlash(iconRadiusZoomDistMult, checkAllyTeamID)
 	gl4Icons.DrawUnfinished(iconRadiusZoomDistMult, checkAllyTeamID)
 	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 
@@ -20295,6 +20349,95 @@ end
 -- Helper function to draw a minimap overlay in PIP corner when tracking a player camera
 -- Shows map with LOS overlay and a rectangle indicating the current PIP view
 -- Also shown for players (not just spectators tracking others) and when hovering
+-- Setting PipMinimapUnits: the engine draws every unit icon onto the pip minimap, from the same view as the PIP.
+-- They render into a small texture a few times a second: a whole-map icon pass every frame costs about what the
+-- engine minimap does. `left`, `bottom`, `width`, `height`: the unrotated map inside the rotation matrix.
+pools.cornerUnits = {}
+function pools.DrawCornerUnits(left, bottom, width, height)
+	if not config.minimapShowUnits or not gl4Icons.engineIconsAvailable or not gl.R2tHelper then
+		if pools.cornerUnitsTex then
+			gl.DeleteTexture(pools.cornerUnitsTex)
+			pools.cornerUnitsTex = nil
+		end
+		return
+	end
+	if miscState.hist.mode then
+		return -- live units on a rewound picture
+	end
+	local state = pools.cornerUnits
+	local w, h = math.floor(width + 0.5), math.floor(height + 0.5)
+	if w < 8 or h < 8 then
+		return
+	end
+	if pools.cornerUnitsTex and (state.w ~= w or state.h ~= h) then
+		gl.DeleteTexture(pools.cornerUnitsTex)
+		pools.cornerUnitsTex = nil
+	end
+	if not pools.cornerUnitsTex then
+		pools.cornerUnitsTex = gl.CreateTexture(w, h, {
+			target = GL.TEXTURE_2D,
+			format = GL.RGBA8,
+			fbo = true,
+			min_filter = GL.LINEAR,
+			mag_filter = GL.LINEAR,
+			wrap_s = GL.CLAMP_TO_EDGE,
+			wrap_t = GL.CLAMP_TO_EDGE,
+		})
+		if not pools.cornerUnitsTex then
+			return
+		end
+		state.w, state.h, state.nextTime = w, h, 0
+	end
+
+	-- the perspective the PIP's own engine icons use (DrawEngineIcons)
+	local _, fullview = Spring.GetSpectatingState()
+	local viewAllyTeam = miscState.pipViewAllyTeamID
+	if viewAllyTeam and not fullview and viewAllyTeam ~= Spring.GetLocalAllyTeamID() then
+		viewAllyTeam = nil
+	end
+	local highlight = interactionState.trackingPlayerID == nil
+	local rotation = render.minimapRotation or 0
+	local now = os.clock()
+	if
+		now >= state.nextTime
+		or state.view ~= viewAllyTeam
+		or state.fullview ~= fullview
+		or state.rotation ~= rotation
+		or state.highlight ~= highlight
+	then
+		local _, _, paused = Spring.GetGameSpeed()
+		local interval = 1 / config.minimapUnitsUpdateRate
+		state.nextTime = now + (paused and math.max(interval, config.pausedUpdateInterval) or interval)
+		state.view, state.fullview, state.rotation, state.highlight = viewAllyTeam, fullview, rotation, highlight
+
+		-- sized like the PIP's icons at this scale (pixels grow with the root of the zoom), at least 1.5 px
+		local zoom = w / mapInfo.mapSizeX
+		local resBoost = 1.0 + 0.18 * math.min(math.max((render.vsy - 1080) / (2880 - 1080), 0), 1)
+		local iconSize = gl4Icons.GetIconBaseSize()
+			* (mapInfo.mapSizeX * mapInfo.mapSizeZ / 40000) ^ 0.25
+			* resBoost
+			* config.minimapUnitIconScale
+			/ math.sqrt(zoom)
+		state.iconSize = math.max(iconSize, 1.5 / zoom)
+		gl.R2tHelper.RenderToTexture(pools.cornerUnitsTex, pools.CornerUnitsR2TDraw, true)
+	end
+	gl.R2tHelper.BlendTexRect(pools.cornerUnitsTex, left, bottom, left + width, bottom + height, true)
+end
+
+function pools.CornerUnitsR2TDraw()
+	local state = pools.cornerUnits
+	-- (left, top) of the map to the top left
+	glFunc.Translate(-1, 1, 0)
+	glFunc.Scale(2, -2, 1)
+	gl.BlendFuncSeparate(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA, GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
+	local sizeX, sizeZ = mapInfo.mapSizeX, mapInfo.mapSizeZ
+	if state.view then
+		gl.DrawMiniMapIcons(0, 0, sizeX, sizeZ, state.iconSize, state.view, false, state.highlight, state.rotation)
+	else
+		gl.DrawMiniMapIcons(0, 0, sizeX, sizeZ, state.iconSize, nil, nil, state.highlight, state.rotation)
+	end
+end
+
 local function DrawTrackedPlayerMinimap()
 	-- In minimap mode, don't show the pip-minimap overlay (we ARE the minimap)
 	-- Exception: when tracking a player camera or TV mode, the minimap is zoomed in so we need the overview
@@ -20344,7 +20487,12 @@ local function DrawTrackedPlayerMinimap()
 	local pipWidth = render.dim.r - render.dim.l
 	local pipHeight = render.dim.t - render.dim.b
 	local useEnlargedSize = showForHover or showForTV or showForActivityFocus
-	local heightPercent = useEnlargedSize and config.minimapHoverHeightPercent or config.minimapHeightPercent
+	local heightPercent
+	if config.minimapShowUnits and gl4Icons.engineIconsAvailable then
+		heightPercent = useEnlargedSize and config.minimapUnitsHoverHeightPercent or config.minimapUnitsHeightPercent
+	else
+		heightPercent = useEnlargedSize and config.minimapHoverHeightPercent or config.minimapHeightPercent
+	end
 	local minimapHeight = math.floor(pipHeight * heightPercent)
 
 	-- Check if map is rotated 90°/270° — swap aspect ratio so minimap container matches rotated content
@@ -20587,6 +20735,8 @@ local function DrawTrackedPlayerMinimap()
 	gl.Blending(GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
 	pools.DrawShroud(cLeft, cBottom, cRight, cTop)
 	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+
+	pools.DrawCornerUnits(cLeft, cBottom, cWidth, cHeight)
 
 	-- Draw view rectangle (dynamic, updates every frame)
 	local worldL = math.max(0, math.min(mapInfo.mapSizeX, render.world.l))
