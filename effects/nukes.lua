@@ -1596,7 +1596,7 @@ definitions.newnukehuge.groundflash_anim.properties.size =
 	math.floor(definitions.newnukehuge.groundflash_anim.properties.size * size * 0.8)
 definitions.newnukehuge.groundflash_anim.properties.ttl =
 	math.floor(definitions.newnukehuge.groundflash_anim.properties.ttl * size * 0.7)
-definitions.newnukehuge.groundflash_anim.properties.animParams = [[8,12,170]]
+definitions.newnukehuge.groundflash_anim.properties.animParams = [[12,8,170]]
 definitions.newnukehuge.groundflash_anim.properties.sizegrowth =
 	math.floor(definitions.newnukehuge.groundflash_anim.properties.sizegrowth * size * 0.3)
 definitions.newnukehuge.airflash_anim.properties.size =

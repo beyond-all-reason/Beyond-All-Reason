@@ -2142,6 +2142,19 @@ function state.watchServerLink(dt)
 	end
 end
 
+-- The input is open while no one has the keyboard: a window took it meanwhile (the settings' search) and let it go
+-- on closing, so typing would trigger hotkeys. Take it back.
+function state.reclaimText()
+	if widgetHandler.textOwner or not showTextInput then
+		return
+	end
+	widgetHandler.textOwner = widget
+	if not state.mapmarkTriggerDown and not state.mapmarkTextInputPending then
+		Spring.SDLStartTextInput() -- (the window stopped it)
+	end
+	updateTextInputDlist = true
+end
+
 function widget:Update(dt)
 	if gameOver and not Spring.IsReplay() then
 		state.watchServerLink(dt)
@@ -2151,6 +2164,8 @@ function widget:Update(dt)
 	if state.mapDrawActive and not state.isMapDrawKeyPressed() then
 		state.stopMapDraw()
 	end
+
+	state.reclaimText()
 
 	if inputMode == "label" and state.mapmarkTriggerDown then
 		if state.areMapmarkTriggerKeysPressed() == false then

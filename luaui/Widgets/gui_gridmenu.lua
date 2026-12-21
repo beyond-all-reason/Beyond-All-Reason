@@ -3050,7 +3050,7 @@ local function checkGuishaderBuilders()
 	elseif dlistGuishaderBuilders then
 		prevSelectedBuildersCount = 0
 		WG.guishader.DeleteDlist("buildmenubuilders")
-		WG.guishader.DeleteDlist("buildmenubuildersNext")
+		WG.guishader.DeleteDlist("buildmenubuildersnext")
 		dlistGuishaderBuilders = nil
 		dlistGuishaderBuildersNext = nil
 	end

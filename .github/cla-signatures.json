@@ -506,15 +506,6 @@
     "confirmed_at": "2026-12-10T20:30:03.182Z"
   },
   {
-    "file": "sounds/weapons/aarocket2.wav",
-    "status": "intent",
-    "pr": 10309,
-    "github_username": "LitLuigi73",
-    "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-03T00:07:23.360Z",
-    "source": "confirm-license-command"
-  },
-  {
     "file": "music/original/events/raptors/peace/West Basinger - Blight.ogg",
     "status": "confirmed",
     "pr": 10330,
@@ -1147,5 +1138,15 @@
     "signed_at": "2026-12-14T07:46:29.538Z",
     "source": "confirm-license-command",
     "remade": true
+  },
+  {
+    "file": "bitmaps/default/BARshockwave1.dds",
+    "status": "intent",
+    "pr": 10506,
+    "github_username": "efrec",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-18T05:27:40.818Z",
+    "source": "confirm-license-command",
+    "derived_from": "bitmaps/default/BARshockwave1.tga"
   }
 ]

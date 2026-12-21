@@ -153,6 +153,9 @@ local constants = {
 
 	darkerDecal = 0.8,
 
+	-- below this the first teams' colors tell the two sides apart too poorly (see colorPairScore)
+	allyColorScoreMin = 0.5,
+
 	titleDimensions = {
 		heightToWidthFactor = 1.5,
 	},
@@ -262,12 +265,54 @@ for _, metric in ipairs(metricsAvailable) do
 	settings.metricsEnabled[metric.key] = metric.configLevel == constants.configLevel.basic
 end
 
+---@type table[]
 local allyTeamTable = nil
 
+---@type table<integer, table>
 local playerData = nil
 local teamOrder = nil
 
+---@type table[]
 local teamStats = nil
+
+-- Hovering a metric shows how the two sides' shares of it went over the game. Its samples are the engine's team
+-- statistics or the team stats gadget's (WG.teamStats), fetched only while a metric is hovered. The gadget sorts
+-- units into kinds a little differently than the value metrics here: close enough for a share.
+local historySamplePeriod = 450 -- frames between two samples, the engine's and the gadget's alike
+local historySources = {
+	metalIncome = { "metalIncome", "metalReclaimIncome" },
+	energyConversionMetalIncome = { "incomeConverters" },
+	energyIncome = { "energyIncome", "energyReclaimIncome" },
+	buildPower = { "buildPower" },
+	metalProduced = { "metalProduced", engine = true },
+	energyProduced = { "energyProduced", engine = true },
+	metalExcess = { "metalExcess", engine = true },
+	energyExcess = { "energyExcess", engine = true },
+	armyValue = { "valueArmy", "valueAir", "valueSea" },
+	defenseValue = { "valueDefense", "valueStrategic" },
+	utilityValue = { "valueUtility", "valueFactories", "valueBuilders" },
+	economyValue = { "valueEconomy" },
+	damageDealt = { "damageDealt", engine = true },
+	damageReceived = { "damageReceived", engine = true },
+}
+local historyKeys = { engine = {}, gadget = {} }
+for _, source in pairs(historySources) do
+	for _, key in ipairs(source) do
+		tableInsert(source.engine and historyKeys.engine or historyKeys.gadget, key)
+	end
+end
+---@type table<string, any>
+local history = {
+	hovered = nil, -- index of the metric under the cursor
+	shown = nil, -- the metric whose tooltip was last made, and the frame it was made at
+	shownFrame = 0,
+	stale = false, -- samples arrived since
+	engine = {}, -- [teamID] = { frames = { ... }, [key] = { ... } }
+	gadget = {},
+	period = nil, -- the sample period the gadget was last asked in
+	subscribed = false,
+	awaiting = {}, -- [teamID] = true until the gadget answered for it
+}
 
 local unitCache = {}
 local cachedTotals = {}
@@ -600,6 +645,27 @@ local function makeDarkerColor(color, factor, alpha)
 	return newColor
 end
 
+-- how vivid a color is: 0 for a grey, 1 for a pure hue at full strength
+local function colorChroma(color)
+	return math.max(color[1], color[2], color[3]) - math.min(color[1], color[2], color[3])
+end
+
+-- how well two colors tell two sides apart: both vivid, and of hues well apart
+local function colorPairScore(a, b)
+	local chromaA, chromaB = colorChroma(a), colorChroma(b)
+	if chromaA == 0 or chromaB == 0 then
+		return 0
+	end
+	-- between each color's hue at full strength: red to yellow is 1, as distinct as it needs to be
+	local minA, minB = math.min(a[1], a[2], a[3]), math.min(b[1], b[2], b[3])
+	local distance = 0 ---@type number
+	for i = 1, 3 do
+		local d = (a[i] - minA) / chromaA - (b[i] - minB) / chromaB
+		distance = distance + d * d
+	end
+	return chromaA * chromaB * math.min(math.sqrt(distance), 1)
+end
+
 local function round(num, idp)
 	local mult = 10 ^ (idp or 0)
 	return mathfloor(num * mult + 0.5) / mult
@@ -634,6 +700,40 @@ local function formatResources(amount, short)
 	return addSpaces(round(amount))
 end
 
+local function setAllyTeamColor(allyTeam, color)
+	allyTeam.color = color
+	allyTeam.colorBar = makeDarkerColor(color, constants.darkerBarsFactor)
+	allyTeam.colorLine = makeDarkerColor(color, constants.darkerLinesFactor)
+	allyTeam.colorKnobSide = makeDarkerColor(color, constants.darkerSideKnobsFactor)
+	allyTeam.colorKnobMiddle = makeDarkerColor(color, constants.darkerMiddleKnobFactor)
+end
+
+-- A side is shown in its first team's color. Where those two are washed out or alike, as in games too big for
+-- the fixed palettes, it is the pair of member colors that are the most vivid and apart instead.
+local function pickAllyTeamColors()
+	if #allyTeamTable ~= 2 then
+		return
+	end
+	---@type integer?, integer?
+	local bestA, bestB
+	local bestScore = colorPairScore(allyTeamTable[1].color, allyTeamTable[2].color)
+	if bestScore >= constants.allyColorScoreMin then
+		return
+	end
+	for _, teamA in ipairs(allyTeamTable[1].teams) do
+		for _, teamB in ipairs(allyTeamTable[2].teams) do
+			local score = colorPairScore(playerData[teamA].color, playerData[teamB].color)
+			if score > bestScore then
+				bestScore, bestA, bestB = score, teamA, teamB
+			end
+		end
+	end
+	if bestA and bestB then
+		setAllyTeamColor(allyTeamTable[1], playerData[bestA].color)
+		setAllyTeamColor(allyTeamTable[2], playerData[bestB].color)
+	end
+end
+
 local function buildAllyTeamTable()
 	-- Data structure layout:
 	-- allyTeamTable
@@ -657,13 +757,7 @@ local function buildAllyTeamTable()
 			if teamList and teamList[1] then
 				local colorCaptain = (playerData[teamList[1]] and playerData[teamList[1]].color)
 					or { Spring.GetTeamColor(teamList[1]) }
-				allyTeamTable[allyTeamIndex].color = colorCaptain
-				allyTeamTable[allyTeamIndex].colorBar = makeDarkerColor(colorCaptain, constants.darkerBarsFactor)
-				allyTeamTable[allyTeamIndex].colorLine = makeDarkerColor(colorCaptain, constants.darkerLinesFactor)
-				allyTeamTable[allyTeamIndex].colorKnobSide =
-					makeDarkerColor(colorCaptain, constants.darkerSideKnobsFactor)
-				allyTeamTable[allyTeamIndex].colorKnobMiddle =
-					makeDarkerColor(colorCaptain, constants.darkerMiddleKnobFactor)
+				setAllyTeamColor(allyTeamTable[allyTeamIndex], colorCaptain)
 				allyTeamTable[allyTeamIndex].name = string.format("Team %d", allyID)
 
 				allyTeamTable[allyTeamIndex].teams = {}
@@ -678,6 +772,8 @@ local function buildAllyTeamTable()
 			end
 		end
 	end
+
+	pickAllyTeamColors()
 end
 
 local function getAmountOfAllyTeams()
@@ -711,6 +807,7 @@ local function buildMetricsEnabled()
 			metricEnabled.title = BAR.I18N(i18nTitleKey)
 			local i18nTooltipKey = "ui.spectator_hud." .. metricEnabled.key .. "_tooltip"
 			metricEnabled.tooltip = BAR.I18N(i18nTooltipKey)
+			metricEnabled.tooltipName = string.format("spectator_hud_vsmode_%d", index)
 			index = index + 1
 		end
 	end
@@ -857,16 +954,16 @@ local function updateMetricTextTooltips()
 			local bottom = widgetDimensions.top - metricIndex * metricDimensions.height
 			local top = bottom + metricDimensions.height
 
-			local left = titleDimensions.left
-			local right = titleDimensions.right
+			metric.tooltipArea = { widgetDimensions.left, bottom, widgetDimensions.right, top }
+			WG.tooltip.AddTooltip(metric.tooltipName, metric.tooltipArea, metric.tooltip, nil, metric.title)
+		end
+	end
+end
 
-			WG.tooltip.AddTooltip(
-				string.format("spectator_hud_vsmode_%d", metric.id),
-				{ left, bottom, right, top },
-				metric.tooltip,
-				nil,
-				metric.title
-			)
+local function removeMetricTextTooltips()
+	if WG.tooltip then
+		for _, metric in ipairs(metricsEnabled) do
+			WG.tooltip.RemoveTooltip(metric.tooltipName)
 		end
 	end
 end
@@ -1114,25 +1211,18 @@ local function drawBars()
 	local indexRight = teamOrder and teamOrder[2] or 2
 
 	local mouseX, mouseY = Spring.GetMouseState()
-	local mouseOnBar = false
-	if
-		(mouseX > barDimensions.left)
-		and (mouseX < barDimensions.right)
-		and (mouseY > widgetDimensions.bottom)
-		and (mouseY < widgetDimensions.top)
-	then
-		mouseOnBar = true
-	end
+	local mouseOnHud = (mouseX > widgetDimensions.left) and (mouseX < widgetDimensions.right)
+	local mouseOnBar = (mouseX > barDimensions.left) and (mouseX < barDimensions.right)
 
+	history.hovered = nil
 	for metricIndex, metric in ipairs(metricsEnabled) do
 		local bottom = widgetDimensions.top - metricIndex * metricDimensions.height
 		local top = bottom + metricDimensions.height
 
 		local mouseOver = false
-		if mouseOnBar then
-			if (mouseY > bottom) and (mouseY < top) then
-				mouseOver = true
-			end
+		if mouseOnHud and (mouseY > bottom) and (mouseY < top) then
+			history.hovered = metricIndex
+			mouseOver = mouseOnBar
 		end
 
 		drawMetricBar(
@@ -1146,6 +1236,213 @@ local function drawBars()
 			mouseOver
 		)
 	end
+end
+
+local function stopHistoryRequests()
+	if not history.subscribed then
+		return
+	end
+	history.subscribed = false
+	if next(history.awaiting) then
+		history.awaiting, history.period = {}, nil -- asked again at the next hover
+	end
+	local api = WG.teamStats ---@type table?
+	if api then
+		api.unsubscribe("spectator_hud")
+	end
+end
+
+-- a team's samples of one kind ("engine" or "gadget"): their frames and each key's values
+local function teamHistory(kind, teamID)
+	local held = history[kind][teamID]
+	if not held then
+		held = { frames = {} }
+		for _, key in ipairs(historyKeys[kind]) do
+			held[key] = {}
+		end
+		history[kind][teamID] = held
+	end
+	return held
+end
+
+local function receiveGadgetHistory(teamID, samples)
+	history.awaiting[teamID] = nil
+	local frames, flat, keys = samples and samples.frames, samples and samples.flat, samples and samples.keys
+	if not frames or not flat or not keys then
+		return
+	end
+	local held = teamHistory("gadget", teamID)
+	local base = (samples.from or 1) - 1
+	if base > #held.frames then
+		-- an answer to another widget's request, from past what is held
+		history.awaiting[teamID] = WG.teamStats.requestHistory(teamID, #held.frames + 1) or nil
+		return
+	end
+	local count = #frames
+	for i = 1, count do
+		held.frames[base + i] = frames[i]
+	end
+	for k, key in ipairs(keys) do
+		if held[key] then
+			for i = 1, count do
+				held[key][base + i] = flat[(k - 1) * count + i]
+			end
+		end
+	end
+	history.stale = history.stale or count > 0
+end
+
+local function requestGadgetHistory()
+	local api = WG.teamStats ---@type table?
+	if not api then
+		return
+	end
+	if not history.subscribed then
+		history.subscribed = api.subscribe("spectator_hud", {
+			history = receiveGadgetHistory,
+			reset = function()
+				history.gadget, history.period = {}, nil
+			end,
+		})
+	end
+	for _, allyTeam in ipairs(allyTeamTable) do
+		for _, teamID in ipairs(allyTeam.teams) do
+			local held = teamHistory("gadget", teamID)
+			history.awaiting[teamID] = api.requestHistory(teamID, #held.frames + 1) or nil
+		end
+	end
+end
+
+local function readEngineHistory()
+	for _, allyTeam in ipairs(allyTeamTable) do
+		for _, teamID in ipairs(allyTeam.teams) do
+			local held = teamHistory("engine", teamID)
+			-- the newest entry is the running one
+			local count = Spring.GetTeamStatsHistory(teamID) or 0
+			if count - 1 > #held.frames then
+				for _, entry in ipairs(Spring.GetTeamStatsHistory(teamID, #held.frames + 1, count - 1)) do
+					local n = #held.frames + 1
+					held.frames[n] = entry.frame
+					for _, key in ipairs(historyKeys.engine) do
+						held[key][n] = entry[key]
+					end
+				end
+			end
+		end
+	end
+end
+
+-- a side's total of a metric at each of `frames`; a team has no sample of a frame once it is dead
+local function sumHistory(held, teams, source, frames)
+	local sums = {}
+	for i = 1, #frames do
+		sums[i] = 0
+	end
+	for _, teamID in ipairs(teams) do
+		local samples = held[teamID]
+		local at = 1
+		for i = 1, samples and #frames or 0 do
+			while samples.frames[at] and samples.frames[at] < frames[i] do
+				at = at + 1
+			end
+			if samples.frames[at] == frames[i] then
+				for _, key in ipairs(source) do
+					sums[i] = sums[i] + (samples[key][at] or 0)
+				end
+			end
+		end
+	end
+	return sums
+end
+
+local function sideShare(left, right)
+	return left + right > 0 and 100 * left / (left + right) or 50
+end
+
+-- the left side's share of a metric over the game, as the tooltip's chart
+local function historyGraph(metricIndex, source, frame)
+	local held = source.engine and history.engine or history.gadget
+	local indexLeft = teamOrder and teamOrder[1] or 1
+	local indexRight = teamOrder and teamOrder[2] or 2
+
+	-- every sample's frame: those of the team that has the most
+	local frames = {}
+	for _, samples in pairs(held) do
+		if #samples.frames > #frames then
+			frames = samples.frames
+		end
+	end
+	local sideLeft, sideRight = allyTeamTable[indexLeft], allyTeamTable[indexRight]
+	local left = sumHistory(held, sideLeft.teams, source, frames)
+	local right = sumHistory(held, sideRight.teams, source, frames)
+
+	local points = {}
+	for i = 1, #frames do
+		if frames[i] < frame then
+			points[#points + 1] = frames[i]
+			points[#points + 1] = sideShare(left[i], right[i])
+		end
+	end
+	if #points == 0 then
+		return nil
+	end
+	-- up to where the bar stands now
+	local aggregates = teamStats[metricIndex].aggregates
+	points[#points + 1] = frame
+	points[#points + 1] = sideShare(aggregates[indexLeft], aggregates[indexRight])
+
+	local seconds = mathfloor(frame / Game.gameSpeed)
+	return {
+		points = points,
+		xMax = frame,
+		yMax = 100,
+		yLabel = "100%",
+		left = "0:00",
+		right = string.format("%d:%02d", mathfloor(seconds / 60), seconds % 60),
+		below = sideLeft.color,
+		above = sideRight.color,
+		level = 50,
+		width = 240,
+		height = 64,
+	}
+end
+
+local function updateHistoryTooltip()
+	local metric = metricsEnabled[history.hovered]
+	local source = metric and historySources[metric.key]
+	if not metric or not source or not WG.tooltip then
+		stopHistoryRequests()
+		return
+	end
+
+	local frame = Spring.GetGameFrame()
+	if source.engine then
+		stopHistoryRequests()
+	else
+		local period = mathfloor(frame / historySamplePeriod)
+		if period ~= history.period then
+			history.period = period
+			requestGadgetHistory()
+		elseif not next(history.awaiting) then
+			stopHistoryRequests()
+		end
+	end
+
+	-- made again as samples arrive, and once a second for where the bar stands now
+	if history.shown == metric and not history.stale and frame - history.shownFrame < Game.gameSpeed then
+		return
+	end
+	if source.engine then
+		readEngineHistory()
+	end
+	history.shown, history.shownFrame, history.stale = metric, frame, false
+	WG.tooltip.AddTooltip(
+		metric.tooltipName,
+		metric.tooltipArea,
+		{ text = metric.tooltip, graph = historyGraph(history.hovered, source, frame) },
+		nil,
+		metric.title
+	)
 end
 
 local function drawText()
@@ -1868,6 +2165,9 @@ local function init()
 end
 
 local function deInit()
+	history.hovered, history.shown = nil, nil
+	stopHistoryRequests()
+	removeMetricTextTooltips()
 	deleteUnitDefs()
 	deleteUnitCache()
 	deleteMetricDisplayLists()
@@ -2127,6 +2427,10 @@ local function drawHud()
 	end
 	drawBars()
 	drawText()
+
+	if history.hovered or history.subscribed then
+		updateHistoryTooltip()
+	end
 end
 
 function widget:DrawScreen()
