@@ -2179,9 +2179,7 @@ local function wasCorpseReclaimedOrResurrected(featureID)
 	return resurrectProgress ~= nil and resurrectProgress >= 1
 end
 
-local function findSuccessorFeatureID(featureID, featureX, featureY, featureZ)
-	local positionKey = featurePositionKey(featureX, featureY, featureZ)
-	local bucket = createdFeaturesByPosition[positionKey] or createdFeaturesLastFrameByPosition[positionKey]
+local function findSuccessorInBucket(bucket, featureID, featureX, featureY, featureZ)
 	if not bucket then
 		return
 	end
@@ -2197,6 +2195,17 @@ local function findSuccessorFeatureID(featureID, featureX, featureY, featureZ)
 		end
 	end
 	return successorFeatureID, successorX, successorZ
+end
+
+local function findSuccessorFeatureID(featureID, featureX, featureY, featureZ)
+	local positionKey = featurePositionKey(featureX, featureY, featureZ)
+	local successorFeatureID, successorX, successorZ =
+		findSuccessorInBucket(createdFeaturesByPosition[positionKey], featureID, featureX, featureY, featureZ)
+	if successorFeatureID then
+		return successorFeatureID, successorX, successorZ
+	end
+	local lastFrameBucket = createdFeaturesLastFrameByPosition[positionKey]
+	return findSuccessorInBucket(lastFrameBucket, featureID, featureX, featureY, featureZ)
 end
 
 local function passZombieHistoryToSuccessor(featureID)
