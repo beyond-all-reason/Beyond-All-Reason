@@ -342,6 +342,19 @@ return function(model)
 				end
 			end,
 		},
+		{
+			id = "pip_minimapunits",
+			parent = "minimappip",
+			group = "ui",
+			category = types.advanced,
+			name = BAR.I18N("ui.settings.option.pip_minimapunits"),
+			type = "bool",
+			value = Spring.GetConfigInt("PipMinimapUnits", 1) == 1,
+			description = BAR.I18N("ui.settings.option.pip_minimapunits_descr"),
+			onchange = function(option, value)
+				Spring.SetConfigInt("PipMinimapUnits", value and 1 or 0)
+			end,
+		},
 		-- { id = "minimap_engine_fallback", group = "ui", category = types.advanced, name = widgetOptionColor .. "      " .. Spring.I18N('ui.settings.option.pip_minimap_engine_fallback'), type = "bool", value = false, description = Spring.I18N('ui.settings.option.pip_minimap_engine_fallback_descr'),
 		--   onload = function(option)
 		-- 	  if WG['minimap'] and WG['minimap'].getEngineMinimapFallback then
