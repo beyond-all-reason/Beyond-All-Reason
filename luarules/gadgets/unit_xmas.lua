@@ -37,6 +37,10 @@ end
 
 -------------------------------------------------------------------------------
 if not gadgetHandler:IsSyncedCode() then
+	if not gl.SetUnitBufferUniforms then
+		return false
+	end
+
 	local uniformcache = { 0 }
 	function gadget:UnitCreated(unitID, unitDefID)
 		if decorationUdefIDs[unitDefID] then
