@@ -91,7 +91,7 @@ Not all rulings are true in code. The AI remains largely derived from the existi
 - The AI begins, changes, or ends a behavior on request. It responds only when it begins, ends, or
   makes meaningful progress on a behavior.
 - The AI ignores a request for something that is already true or to update nonexistent references.
-- Otherwise, if the AI cannot begin or complete a behavior, it responds that the behavior ended.
+  Otherwise, if the AI cannot begin or complete a behavior, it responds that the behavior ended.
 
 ### Code safety
 
