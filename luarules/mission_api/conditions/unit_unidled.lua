@@ -16,7 +16,7 @@ return {
 	},
 	callins = {
 		-- Synthetic callin raised once post-frame, per unit whose idle state changed.
-		UnitIdlePost = function(trigger, triggerID, context, unitID, idled)
+		UnitIdlePost = function(condition, context, unitID, idled)
 			if idled ~= ACTIVATION then
 				return
 			end
@@ -26,11 +26,11 @@ return {
 				return
 			end
 
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			if not context.IsUnitIncluded(unitID, parameters, unitDefID) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

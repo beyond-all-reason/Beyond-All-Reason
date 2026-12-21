@@ -25,7 +25,6 @@ describe("mission_api.detection_levels", function()
 	local DetectionLevels
 	---@type table<integer, integer>
 	local losStatusByAllyTeam
-	local triggerID = "detected"
 
 	before_each(function()
 		losStatusByAllyTeam = {}
@@ -145,11 +144,11 @@ describe("mission_api.detection_levels", function()
 
 		---@type table
 		local context
-		local trigger
+		local condition
 
 		before_each(function()
-			-- Fresh per test: the compiled level mask caches onto the trigger it belongs to.
-			trigger = TriggerBuilder.new():Build()
+			-- Fresh per test: the compiled level mask caches onto the condition it belongs to.
+			condition = TriggerBuilder.new():BuildCondition()
 			context = ConditionContextBuilder.new():Build()
 			env.Spring.GetUnitIsDead = function()
 				return false
@@ -161,7 +160,7 @@ describe("mission_api.detection_levels", function()
 
 		local function sweep(handler, ...)
 			DetectionLevels.BeginUpdate()
-			handler(trigger, triggerID, context, ...)
+			handler(condition, context, ...)
 		end
 
 		local function matchesAnything()
@@ -232,14 +231,14 @@ describe("mission_api.detection_levels", function()
 			local onUndetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_UNDETECTED, matchesAnything)
 			losStatusByAllyTeam[0] = INLOS
 			sweep(onUndetected, { [100] = true })
-			DetectionLevels.Clear(triggerID, 100) -- called in UnitDestroyed
+			DetectionLevels.Clear(condition, 100) -- called in UnitDestroyed
 			losStatusByAllyTeam[0] = nil
 			sweep(onUndetected, { [100] = true })
 			assert.are.equal(0, context.timesFired())
 		end)
 	end)
 
-	-- Every trigger of both types runs over the same dirty units, so a sweep resolves each
+	-- Every condition of both types runs over the same dirty units, so a sweep resolves each
 	-- unit's level once and hands the same answer to all of them.
 	describe("the sweep cache", function()
 		local FIRES_ON_DETECTED, FIRES_ON_UNDETECTED = true, false
@@ -269,8 +268,8 @@ describe("mission_api.detection_levels", function()
 			return true
 		end
 
-		local function newTrigger(parameters)
-			return TriggerBuilder.new():WithParameters(parameters):Build()
+		local function newCondition(parameters)
+			return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 		end
 
 		-- The layout is two playing allyTeams, so an unseen unit costs one read of each.
@@ -279,8 +278,8 @@ describe("mission_api.detection_levels", function()
 			local onUndetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_UNDETECTED, matchesAnything)
 
 			DetectionLevels.BeginUpdate()
-			onDetected(newTrigger(), "detected", context, { [100] = true })
-			onUndetected(newTrigger(), "undetected", context, { [100] = true })
+			onDetected(newCondition(), context, { [100] = true })
+			onUndetected(newCondition(), context, { [100] = true })
 
 			assert.are.equal(2, losStateReads)
 		end)
@@ -289,20 +288,20 @@ describe("mission_api.detection_levels", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 
 			DetectionLevels.BeginUpdate()
-			onDetected(newTrigger(), "detected", context, { [100] = true })
+			onDetected(newCondition(), context, { [100] = true })
 			DetectionLevels.BeginUpdate()
-			onDetected(newTrigger(), "detected", context, { [100] = true })
+			onDetected(newCondition(), context, { [100] = true })
 
 			assert.are.equal(4, losStateReads)
 		end)
 
-		-- Resolving per allyTeam, rather than per trigger, is what shares these two.
-		it("shares a named sensorAllianceName with the triggers that name none", function()
+		-- Resolving per allyTeam, rather than per condition, is what shares these two.
+		it("shares a named sensorAllianceName with the conditions that name none", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 
 			DetectionLevels.BeginUpdate()
-			onDetected(newTrigger({ sensorAllianceName = 0 }), "named", context, { [100] = true })
-			onDetected(newTrigger(), "unnamed", context, { [100] = true })
+			onDetected(newCondition({ sensorAllianceName = 0 }), context, { [100] = true })
+			onDetected(newCondition(), context, { [100] = true })
 
 			assert.are.equal(2, losStateReads)
 		end)
@@ -312,7 +311,7 @@ describe("mission_api.detection_levels", function()
 			losStatusByAllyTeam[0] = INLOS
 
 			DetectionLevels.BeginUpdate()
-			onDetected(newTrigger(), "detected", context, { [100] = true })
+			onDetected(newCondition(), context, { [100] = true })
 
 			assert.are.equal(1, losStateReads)
 		end)

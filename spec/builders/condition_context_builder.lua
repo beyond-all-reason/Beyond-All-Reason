@@ -3,21 +3,22 @@
 -- gadget:Initialize() and passes to every condition call-in handler.
 --
 -- Defaults model the ordinary case: names match, the build frame belongs to the
--- asking trigger, the frame is not in a factory, and activation succeeds. A spec
+-- asking condition, the frame is not in a factory, and activation succeeds. A spec
 -- that cares about one of those replaces the function on the built context, which
 -- is also how a test varies an answer part-way through.
 
 ---@class ConditionContextMock
----@field ActivateTrigger fun(trigger: table, onTryActivate: function?, triggerID: string?, argument: any?)
----@field EvaluateMetric fun(trigger: table, value: number)
----@field IsTriggerValid fun(trigger: table): boolean
+---@field ActivateTrigger fun(condition: table, onTryActivate: function?, argument: any?)
+---@field EvaluateMetric fun(condition: table, value: number)
+---@field IsTriggerExhausted fun(condition: table): boolean
+---@field IsTriggerValid fun(condition: table): boolean
 ---@field DoesUnitHaveName fun(unitID: number, name: string): boolean
 ---@field IsUnitIncluded fun(unitID: number, parameters: table, unitDefID: number?, teamID: number?): boolean
 ---@field DoesFeatureHaveName fun(featureID: number, name: string): boolean
 ---@field IsBuildFrameOwner fun(unbuiltID: number, builderName: string?, builderDefName: string?): boolean
 ---@field InFactory fun(buildeeID: number): boolean
----@field ClaimConstructionStart fun(buildeeID: number, triggerID: string)
----@field HasConstructionStarted fun(buildeeID: number, triggerID: string): boolean
+---@field ClaimConstructionStart fun(buildeeID: number, condition: table)
+---@field HasConstructionStarted fun(buildeeID: number, condition: table): boolean
 ---@field WasUnderConstruction table<number, boolean>
 ---@field IsFeatureInArea fun(featureID: number, area: table): boolean
 ---@field ConstructionState table
@@ -71,7 +72,7 @@ end
 
 ---Whether a trigger's activation goes through.
 ---@param self ConditionContextBuilder
----@param value boolean|fun(trigger: table): boolean
+---@param value boolean|fun(condition: table): boolean
 ---@return ConditionContextBuilder
 function TCB:WithActivationResult(value)
 	self.activationResult = value
@@ -96,44 +97,53 @@ function TCB:Build()
 	local activateCalls = {}
 	local evaluateCalls = {}
 	-- A copy of `constructionStarts` and its claim and check functions in api_missions_triggers.lua:
-	-- one claim per buildee and trigger. The gadget keeps them local, so we cannot grab the real ones;
+	-- one claim per buildee and condition. The gadget keeps them local, so we cannot grab the real ones;
 	-- keep both of them in step.
 	local constructionStarts = {}
 
 	local context ---@type ConditionContextMock
 
-	local function activateTrigger(trigger, onTryActivate, triggerID, argument)
-		local activated = getActivationResult(trigger)
+	local function activateTrigger(condition, onTryActivate, argument)
+		local activated = getActivationResult(condition)
 		if activated then
-			activateCalls[#activateCalls + 1] = { trigger = trigger }
+			activateCalls[#activateCalls + 1] = { condition = condition }
 		end
 		if onTryActivate then
-			onTryActivate(trigger, triggerID, context, argument, activated)
+			onTryActivate(condition, context, argument, activated)
 		end
 	end
 
 	context = {
 		-- Activates when the batch ends, as the triggers gadget's ActivateTrigger does.
-		ActivateTrigger = function(trigger, onTryActivate, triggerID, argument)
-			batch.Defer(activateTrigger, trigger, onTryActivate, triggerID, argument)
+		ActivateTrigger = function(condition, onTryActivate, argument)
+			batch.Defer(activateTrigger, condition, onTryActivate, argument)
 		end,
 		-- Metric conditions only report what they sampled; the gadget compares it
-		-- with the trigger's bounds, so the mock records the value and nothing more.
-		EvaluateMetric = function(trigger, value)
-			evaluateCalls[#evaluateCalls + 1] = { trigger = trigger, value = value }
+		-- with the condition's bounds, so the mock records the value and nothing more.
+		EvaluateMetric = function(condition, value)
+			evaluateCalls[#evaluateCalls + 1] = { condition = condition, value = value }
+		end,
+		-- A copy of isTriggerExhausted in api_missions_triggers.lua, which the gadget keeps local; keep both in step.
+		IsTriggerExhausted = function(condition)
+			local trigger = condition.trigger
+			local settings = trigger.settings
+			if not settings.repeating then
+				return trigger.triggered
+			end
+			return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 		end,
 		IsTriggerValid = asFunction(true),
 		DoesUnitHaveName = asFunction(true),
 		DoesFeatureHaveName = asFunction(true),
 		IsBuildFrameOwner = asFunction(true),
 		InFactory = asFunction(instance.inFactory),
-		ClaimConstructionStart = function(buildeeID, triggerID)
+		ClaimConstructionStart = function(buildeeID, condition)
 			constructionStarts[buildeeID] = constructionStarts[buildeeID] or {}
-			constructionStarts[buildeeID][triggerID] = true
+			constructionStarts[buildeeID][condition] = true
 		end,
-		HasConstructionStarted = function(buildeeID, triggerID)
+		HasConstructionStarted = function(buildeeID, condition)
 			local claims = constructionStarts[buildeeID]
-			return claims and claims[triggerID]
+			return claims and claims[condition]
 		end,
 		-- The gadget marks every unit it saw as a nanoframe; an index of nil is a unit
 		-- that was spawned whole, which a spec models by replacing this with {}.

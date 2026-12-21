@@ -11,8 +11,8 @@ return {
 	},
 	callins = {
 		-- Every unit is checked before any activation, since an action may change what the next one matches.
-		UnitsEnteredArea = function(trigger, triggerID, context, unitIDs)
-			local parameters = trigger.parameters
+		UnitsEnteredArea = function(condition, context, unitIDs)
+			local parameters = condition.parameters
 			local matchCount = 0
 			for i = 1, #unitIDs do
 				if context.IsUnitIncluded(unitIDs[i], parameters) then
@@ -21,7 +21,7 @@ return {
 			end
 
 			for _ = 1, matchCount do
-				context.ActivateTrigger(trigger)
+				context.ActivateTrigger(condition)
 			end
 		end,
 	},

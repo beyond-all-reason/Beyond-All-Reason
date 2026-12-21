@@ -18,8 +18,8 @@ local transportUnloaded = MissionSpecEnv.include(env, "luarules/mission_api/cond
 local onUnitUnloaded = transportUnloaded.callins.UnitUnloaded
 
 describe("mission_api.conditions.transport_unloaded", function()
-	local function trigger(parameters)
-		return { parameters = parameters or {}, settings = {} }
+	local function condition(parameters)
+		return { parameters = parameters or {} }
 	end
 
 	local function newContext()
@@ -37,11 +37,9 @@ describe("mission_api.conditions.transport_unloaded", function()
 		end
 	end
 
-	local triggerID = "t"
-
 	-- unitID 100 is the passenger and unitID 50 the transport; the gadget resolves the transport's defID.
-	local function unloaded(trigger, context, transportDefID, transportTeam, unitDefID)
-		onUnitUnloaded(trigger, triggerID, context, 100, unitDefID or 1, 0, 50, transportDefID, transportTeam)
+	local function unloaded(condition, context, transportDefID, transportTeam, unitDefID)
+		onUnitUnloaded(condition, context, 100, unitDefID or 1, 0, 50, transportDefID, transportTeam)
 	end
 
 	it("declares its type and parameters", function()
@@ -60,19 +58,19 @@ describe("mission_api.conditions.transport_unloaded", function()
 
 	it("fires when a transport unloads a unit", function()
 		local context, fired = newContext()
-		unloaded(trigger({ transportDefName = "armatlas", teamName = 0 }), context, 10, 0)
+		unloaded(condition({ transportDefName = "armatlas", teamName = 0 }), context, 10, 0)
 		assert.are.equal(1, fired())
 	end)
 
 	it("filters by transportDefName", function()
 		local context, fired = newContext()
-		unloaded(trigger({ transportDefName = "corvalk" }), context, 10, 0) -- 10 = armatlas
+		unloaded(condition({ transportDefName = "corvalk" }), context, 10, 0) -- 10 = armatlas
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName, which is the transport's team", function()
 		local context, fired = newContext()
-		unloaded(trigger({ transportDefName = "armatlas", teamName = 9 }), context, 10, 0)
+		unloaded(condition({ transportDefName = "armatlas", teamName = 9 }), context, 10, 0)
 		assert.are.equal(0, fired())
 	end)
 
@@ -81,7 +79,7 @@ describe("mission_api.conditions.transport_unloaded", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		unloaded(trigger({ transportName = "dropship" }), context, 10, 0)
+		unloaded(condition({ transportName = "dropship" }), context, 10, 0)
 		assert.are.equal(0, fired())
 	end)
 
@@ -90,28 +88,28 @@ describe("mission_api.conditions.transport_unloaded", function()
 		context.DoesUnitHaveName = function(unitID)
 			return unitID == 50 -- the transport has the name, the passenger does not
 		end
-		unloaded(trigger({ transportName = "dropship", passengerName = "passenger" }), context, 10, 0)
+		unloaded(condition({ transportName = "dropship", passengerName = "passenger" }), context, 10, 0)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by passengerDefName", function()
 		local context, fired = newContext()
-		unloaded(trigger({ transportDefName = "armatlas", passengerDefName = "armck" }), context, 10, 0, 1) -- 1 = armpw
+		unloaded(condition({ transportDefName = "armatlas", passengerDefName = "armck" }), context, 10, 0, 1) -- 1 = armpw
 		assert.are.equal(0, fired())
-		unloaded(trigger({ transportDefName = "armatlas", passengerDefName = "armck" }), context, 10, 0, 2)
+		unloaded(condition({ transportDefName = "armatlas", passengerDefName = "armck" }), context, 10, 0, 2)
 		assert.are.equal(1, fired())
 	end)
 
 	-- Spring.UnitDetach raises UnitUnloaded for undocking drones and detached turrets.
 	it("fires for an unloader that is not a transport when named by definition", function()
 		local context, fired = newContext()
-		unloaded(trigger({ transportDefName = "armdronecarryland" }), context, 20, 0)
+		unloaded(condition({ transportDefName = "armdronecarryland" }), context, 20, 0)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not fire for an unloader that is not a transport when named by unit name alone", function()
 		local context, fired = newContext()
-		unloaded(trigger({ transportName = "carrier" }), context, 20, 0)
+		unloaded(condition({ transportName = "carrier" }), context, 20, 0)
 		assert.are.equal(0, fired())
 	end)
 end)

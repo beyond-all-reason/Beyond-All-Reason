@@ -24,16 +24,16 @@ local function isOccupied(context, parameters, unitIDs)
 	return occupied
 end
 
-local function onTryActivate(trigger, triggerID, context, frameNumber, activated)
-	local occupancy = context.OccupiedAreas[triggerID]
+local function onTryActivate(condition, context, frameNumber, activated)
+	local occupancy = context.OccupiedAreas[condition]
 	if not activated and occupancy and not occupancy.dirty then
 		occupancy.cleared = true
 		occupancy.retryFrame = frameNumber + RETRY_FRAMES
 	end
 end
 
-local function markDirty(trigger, triggerID, context, unitID)
-	local occupancy = context.OccupiedAreas[triggerID]
+local function markDirty(condition, context, unitID)
+	local occupancy = context.OccupiedAreas[condition]
 	if occupancy and occupancy.unitIDs[unitID] then
 		occupancy.dirty = true
 	end
@@ -50,13 +50,13 @@ return {
 		{ name = "excludeUnit", required = false, type = ParameterTypes.UnitFilters },
 	},
 	callins = {
-		GameFrame = function(trigger, triggerID, context, frameNumber)
-			local occupancy = context.OccupiedAreas[triggerID]
+		GameFrame = function(condition, context, frameNumber)
+			local occupancy = context.OccupiedAreas[condition]
 			if not occupancy then
 				return
 			end
 			if occupancy.dirty then
-				local occupied = isOccupied(context, trigger.parameters, occupancy.unitIDs)
+				local occupied = isOccupied(context, condition.parameters, occupancy.unitIDs)
 				occupancy.cleared = occupancy.occupied and not occupied
 				occupancy.occupied = occupied
 				occupancy.dirty = false
@@ -66,21 +66,21 @@ return {
 				return
 			end
 			occupancy.cleared = false
-			context.ActivateTrigger(trigger, onTryActivate, triggerID, frameNumber)
+			context.ActivateTrigger(condition, onTryActivate, frameNumber)
 		end,
-		UnitsEnteredArea = function(trigger, triggerID, context, unitIDs)
-			local occupancy = context.OccupiedAreas[triggerID]
+		UnitsEnteredArea = function(condition, context, unitIDs)
+			local occupancy = context.OccupiedAreas[condition]
 			if not occupancy then
 				occupancy = { unitIDs = {}, dirty = false, occupied = false, cleared = false } ---@type AreaOccupancy
-				context.OccupiedAreas[triggerID] = occupancy
+				context.OccupiedAreas[condition] = occupancy
 			end
 			for _, unitID in ipairs(unitIDs) do
 				occupancy.unitIDs[unitID] = true
 			end
 			occupancy.dirty = true
 		end,
-		UnitsLeftArea = function(trigger, triggerID, context, unitIDs)
-			local occupancy = context.OccupiedAreas[triggerID]
+		UnitsLeftArea = function(condition, context, unitIDs)
+			local occupancy = context.OccupiedAreas[condition]
 			if not occupancy then
 				return
 			end
