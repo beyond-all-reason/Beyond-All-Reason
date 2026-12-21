@@ -174,7 +174,8 @@
   - Each boss is a single unit and its stats follow the lobby difficulty. Health scales with player count and map size.
   - Endless mode spawns one more boss each round.
 - [Fixed] 
-  - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
+  - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds.
+  - AA missiles with retargeting switch to a new target when their target starts crashing.
 
 # November
 - [Zombies]
