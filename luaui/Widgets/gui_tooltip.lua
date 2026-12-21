@@ -1222,18 +1222,13 @@ local function drawTooltip(name, x, y)
 end
 
 function widget:DrawScreen()
-	if WG.topbar and WG.topbar.showingQuit() then
-		return
-	end
-	if WG.unitstats and WG.unitstats.isShowing() then
-		return
-	end
+	local showTooltips = not ((WG.topbar and WG.topbar.showingQuit()) or (WG.unitstats and WG.unitstats.isShowing()))
 	local x, y = spGetMouseState()
 	local now = os.clock()
 
 	-- Hover tooltips belong to elements that a modal window is hiding, so they must not
 	-- pop up over it. Tooltips shown outright (option descriptions and the like) stay.
-	local modalActive = widgetHandler:IsModalActive()
+	local showHoverTooltips = showTooltips and not widgetHandler:IsModalActive()
 
 	if WG.guishader then
 		for name, _ in pairs(cleanupGuishaderAreas) do
@@ -1244,10 +1239,10 @@ function widget:DrawScreen()
 	end
 	for name, tooltip in pairs(tooltips) do
 		if
-			(tooltip.area == nil and not tooltip.disabled)
+			(showTooltips and tooltip.area == nil and not tooltip.disabled)
 			or (
-				tooltip.area
-				and not modalActive
+				showHoverTooltips
+				and tooltip.area
 				and tooltip.area[4] ~= nil
 				and math_isInRect(x, y, tooltip.area[1], tooltip.area[2], tooltip.area[3], tooltip.area[4])
 			)
