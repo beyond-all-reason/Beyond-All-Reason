@@ -469,7 +469,7 @@ end
 ---Gives build order to the units that can make the selected building, all other builders get guard commands to the primary builders
 ---@param units table
 ---@param constructorIds table
----@param buildingId table
+---@param buildingId UnitDefID
 ---@param shift table
 ---@return table main builders, the ones that can make the selected building
 local function sortBuilders(units, constructorIds, buildingId, shift)
@@ -618,16 +618,50 @@ local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	return finalCommand
 end
 
-local function ApplyPreviewCmds(cmds, constructorIds, shift)
+local function insertPreviewCmds(cmds, builders, getInsertionIndex)
+	local first, last = cmds[1], cmds[#cmds]
+	local entry, exit = { first[2], first[3], first[4] }, { last[2], last[3], last[4] }
+	for _, unitID in ipairs(builders) do
+		local index = getInsertionIndex(unitID, entry, exit)
+		for i, cmd in ipairs(cmds) do
+			local cmdID = -cmd[1]
+			if index then
+				spGiveOrderToUnit(
+					unitID,
+					CMD.INSERT,
+					{ index + i - 1, cmdID, CMD.OPT_SHIFT, cmd[2], cmd[3], cmd[4], cmd[5] },
+					{ "alt" }
+				)
+			else
+				spGiveOrderToUnit(unitID, cmdID, { cmd[2], cmd[3], cmd[4], cmd[5] }, { "shift" })
+			end
+		end
+	end
+end
+
+local function ApplyPreviewCmds(cmds, constructorIds, shift, insertInRoute)
 	if not cmds or #cmds <= 0 then
 		return
 	end
 	local units = selectedUnits
-	local buildingId = cmds[1][1] -- assume they are all the same building id
+	local buildingId = cmds[1][1] ---@type UnitDefID All orders have the same building ID.
 	local mainBuilders = sortBuilders(units, constructorIds, buildingId, shift)
 
 	if not mainBuilders or #mainBuilders <= 0 then
 		return
+	end
+
+	local insert = WG.command_insert
+	if shift and insertInRoute and insert then
+		if #cmds == 1 then
+			local cmd = cmds[1]
+			if insert.tryInsertBuild(mainBuilders, -buildingId, { cmd[2], cmd[3], cmd[4], cmd[5] }) then
+				return
+			end
+		elseif insert.isBetweenActive() then
+			insertPreviewCmds(cmds, mainBuilders, insert.getInsertionIndex)
+			return
+		end
 	end
 
 	local _, _, meta, _ = Spring.GetModKeyState()
@@ -665,7 +699,7 @@ local function ApplyPreviewCmds(cmds, constructorIds, shift)
 				fakeShift = true
 			end
 			local opt = fakeShift and { "shift" } or {}
-			Spring.GiveOrderToUnitArray(unitArray, -buildingId, orderParams, opt)
+			Spring.GiveOrderToUnitArray(unitArray, -buildingId --[[@as integer]], orderParams, opt)
 		end
 	end
 end
