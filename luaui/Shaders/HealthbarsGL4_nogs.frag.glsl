@@ -30,6 +30,8 @@ out vec4 fragColor;
 #define BITPERCENTAGE 4u
 #define BITTIMELEFT 8u
 #define BITINTEGERNUMBER 16u
+#define BITFLASHBAR 64u
+#define BITCOLORCORRECT 128u
 #define BITAMMO 256u
 #define MAXAMMO 8.0
 
@@ -117,8 +119,17 @@ void main(void)
         fill = step(index + 0.5, floor(g_value * limit + 0.5)) * (1.0 - min(cut, 1.0));
     }
 
+    // Same layers as the geometry shader: the background, which flashes on stun bars, then the bar color
+    // at 20% over the inner area, darker towards the top, then the fill.
     vec4 background = mix(BGBOTTOMCOLOR, BGTOPCOLOR, g_uv.y / BARHEIGHT);
-    vec4 foreground = vec4(g_color.rgb * mix(BOTTOMDARKENFACTOR, 1.0, innerUV.y), 1.0);
+    if ((g_bartype & BITFLASHBAR) != 0u && mod(timeInfo.x, 10.0) > 4.0) background = min(background + 0.5, 1.0);
+    vec3 color = g_color.rgb;
+    background = over(background, vec4(color * mix(1.0, BOTTOMDARKENFACTOR, innerUV.y), 0.2 * inner));
+    if ((g_bartype & BITCOLORCORRECT) != 0u) {
+        float m = max(color.r, color.g);
+        if (m > 0.0001) color /= m;
+    }
+    vec4 foreground = vec4(color * mix(BOTTOMDARKENFACTOR, 1.0, innerUV.y), 1.0);
     if ((g_bartype & BITUSEOVERLAY) != 0u) {
         foreground = sampleAtlasGlyph(3.0, g_uvoffset / ATLASSTEP, vec2(innerUV.x * 9.0, innerUV.y));
     }
