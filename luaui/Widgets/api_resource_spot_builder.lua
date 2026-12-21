@@ -591,6 +591,10 @@ local function getExtractorBuildOptions(spot, extractor, facing)
 end
 
 ---Returns the build command {unitDefID, x, y, z, facing, owner} nearest the requested coordinates.
+---@param params [number, number, number] requested x, y, z
+---@param extractor UnitDefID
+---@param spot table? full spot with isMex or isGeo, not just a position
+---@param metalMap boolean? on metal maps with no spot, previews upgrades only
 ---@return table? command
 local function PreviewExtractorCommand(params, extractor, spot, metalMap)
 	if metalMap and not spot then
