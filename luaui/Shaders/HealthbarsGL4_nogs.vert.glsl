@@ -67,7 +67,6 @@ out DataVS {
 #define BITGETPROGRESS 32u
 #define BITCOLORCORRECT 128u
 #define BITAMMO 256u
-#define BITSHOWGLYPH 2u
 
 bool vertexClipped(vec4 clipspace, float tolerance) {
   return any(lessThan(clipspace.xyz, -clipspace.www * tolerance)) ||
@@ -120,12 +119,11 @@ void main()
 
     float zoffset = 1.15 * BARHEIGHT * float(bartype_index_ssboloc.y);
 
-    // Keep labels compact even at the maximum bar height.
+    // The geometry shader reserves one icon slot even for health labels.
     bool labels = glyphAlpha >= MINALPHA && skipGlyphsNumbers < 1.5;
-    bool icon = labels && skipGlyphsNumbers < 0.5 && (BARTYPE & BITSHOWGLYPH) != 0u;
+    bool iconSlot = labels && skipGlyphsNumbers < 0.5;
     bool number = labels && (BARTYPE & (BITPERCENTAGE | BITTIMELEFT | BITINTEGERNUMBER)) != 0u;
-    float glyphSize = min(BARHEIGHT, 1.0);
-    float glyphPad = glyphSize * ((icon ? 1.0 : 0.0) + (number ? 2.6 : 0.0));
+    float glyphPad = BARHEIGHT * ((iconSlot ? 1.0 : 0.0) + (number ? 2.6 : 0.0));
     float primitiveX = mix(-BARWIDTH - glyphPad, BARWIDTH, quadPos.x);
     vec3 primitiveCoords = vec3(primitiveX, 0.0, quadPos.y * BARHEIGHT - zoffset) * BARSCALE * height_timers.y;
 
@@ -140,6 +138,6 @@ void main()
     g_color = vec4(fillColor.rgb, barAlpha);
     g_uvoffset = height_timers.w;
     g_glyphAlpha = glyphAlpha;
-    g_bartype = icon ? BARTYPE : (BARTYPE & ~BITSHOWGLYPH);
+    g_bartype = BARTYPE;
     g_limit = height_timers.z;
 }

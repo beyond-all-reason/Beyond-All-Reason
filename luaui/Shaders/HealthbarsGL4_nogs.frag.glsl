@@ -21,6 +21,7 @@ in DataVS {
 };
 
 uniform sampler2D healthbartexture;
+uniform float skipGlyphsNumbers;
 
 out vec4 fragColor;
 
@@ -54,15 +55,17 @@ vec4 over(vec4 under, vec4 top)
 void drawGlyph(inout vec4 color, vec2 pos, float col, float row)
 {
     if (any(lessThan(pos, vec2(0.0))) || any(greaterThanEqual(pos, vec2(1.0)))) return;
-    color = over(color, sampleAtlasGlyph(col, row, pos));
+    // Same atlas inset as HALFPIXEL in HealthbarsGL4.geom.glsl.
+    const float inset = 0.0019765625 / ATLASSTEP;
+    color = over(color, sampleAtlasGlyph(col, row, mix(vec2(inset), vec2(1.0 - inset), pos)));
 }
 
 vec4 drawLabel()
 {
     vec4 color = vec4(0.0);
-    vec2 pos = (g_uv - vec2(0.0, 0.5 * BARHEIGHT)) / min(BARHEIGHT, 1.0) + vec2(1.0, 0.5);
-    if ((g_bartype & BITSHOWGLYPH) != 0u) {
-        drawGlyph(color, pos, 1.0, g_uvoffset / ATLASSTEP);
+    vec2 pos = g_uv / BARHEIGHT + vec2(1.0, 0.0);
+    if (skipGlyphsNumbers < 0.5) {
+        if ((g_bartype & BITSHOWGLYPH) != 0u) drawGlyph(color, pos, 1.0, g_uvoffset / ATLASSTEP);
         pos.x += 1.0;
     }
 
@@ -78,7 +81,7 @@ vec4 drawLabel()
     }
 
     drawGlyph(color, pos, 0.0, float(n % 10));
-    pos.x += 0.7;
+    pos.x += (g_bartype & BITINTEGERNUMBER) != 0u ? 0.6 : 0.7;
     if (n >= 10) drawGlyph(color, pos, 0.0, float((n / 10) % 10));
     pos.x += 0.7;
     if (n >= 100) drawGlyph(color, pos, 0.0, float((n / 100) % 10));
