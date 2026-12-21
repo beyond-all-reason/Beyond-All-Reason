@@ -12,7 +12,9 @@ layout (location = 0) in vec4 height_timers;
 layout (location = 1) in uvec4 bartype_index_ssboloc;
 layout (location = 2) in vec4 mincolor;
 layout (location = 3) in vec4 maxcolor;
-layout (location = 4) in uvec4 instData;
+layout (location = 5) in uvec4 instData;
+
+layout (location = 4) in vec4 factoryAnchor; // xyz origin, w scale (zero for standalone units)
 
 //__ENGINEUNIFORMBUFFERDEFS__
 //__DEFINES__
@@ -116,6 +118,24 @@ void main()
 
 	v_bartype_index_ssboloc = bartype_index_ssboloc;
 	float relativehealth = UNITUNIFORMS.health / UNITUNIFORMS.maxHealth;
+	bool matchesBuild = abs(UNITUNIFORMS.userDefined[0].x - relativehealth) < 0.03;
+	if (factoryAnchor.w > 0.0) {
+		uint factoryRow = bartype_index_ssboloc.y + bartype_index_ssboloc.w;
+		#ifndef DEBUGSHOW
+			if (matchesBuild && bartype_index_ssboloc.y > 0u) factoryRow -= 1u;
+		#endif
+		vec3 anchor = factoryAnchor.xyz + vec3(0.0, HEIGHTOFFSET, 0.0);
+		// Keep the original position if moving to the factory would clip this row.
+		vec4 clip = cameraViewProj * vec4(anchor, 1.0);
+		vec2 size = vec2(cameraProj[0][0], cameraProj[1][1]) * BARSCALE * factoryAnchor.w;
+		clip.y -= size.y * BARROWSTEP * BARHEIGHT * float(factoryRow);
+		vec2 extent = size * vec2(BARWIDTH + 3.6 * BARHEIGHT, BARHEIGHT);
+		if (all(lessThan(abs(clip.xy) + extent, vec2(clip.w)))) {
+			v_centerpos.xyz = anchor;
+			v_sizemodifiers.x = factoryAnchor.w;
+			v_bartype_index_ssboloc.y = factoryRow;
+		}
+	}
 	v_parameters.x = UNITUNIFORMS.health / UNITUNIFORMS.maxHealth;
 	if (UNIFORMLOC < 20u)
 	{
@@ -125,9 +145,8 @@ void main()
 
 	}else{ // this is a health bar, dont draw it if the unit is being built and its health doesn't really differ from the full health
 		// TODO: this is kinda buggy, as buildprogess in the the unit uniforms is somehow lagging behind health.
-		float buildprogress = UNITUNIFORMS.userDefined[0].x; // this is -1.0 for fully built units
 		#ifndef DEBUGSHOW
-			if (abs(buildprogress - relativehealth )< 0.03) v_numvertices = 0u;
+			if (matchesBuild) v_numvertices = 0u;
 		#endif
 	}
 	if (UNIFORMLOC < 4u) v_parameters.x = UNITUNIFORMS.userDefined[0][bartype_index_ssboloc.z ];
