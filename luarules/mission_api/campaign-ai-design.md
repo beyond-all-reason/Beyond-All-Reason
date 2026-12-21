@@ -86,7 +86,7 @@ threat in an area, instead of from the values that the mission gives the AI.
 
 Not all rulings are true in code. The AI remains largely derived from the existing skirmish AIs.
 
-## Requests and responses
+### Requests and responses
 
 - The AI begins, changes, or ends a behavior on request. It responds only when it begins, ends, or
   makes meaningful progress on a behavior.
