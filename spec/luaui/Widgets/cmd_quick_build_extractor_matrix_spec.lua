@@ -110,6 +110,7 @@ describe("Quick Build right-click matrix", function()
 				GetBuildFacing = zero,
 				GetGroundHeight = zero,
 				GetUnitPosition = position,
+				Pos2BuildPos = position,
 				GetMouseState = function()
 					return 100, 100
 				end,
