@@ -90,7 +90,7 @@ end
 -- CONFIG
 --------------------------------------------------------------------------------
 local CONFIG = {
-	enabled = true,
+	enabled = true --[[@as boolean]],
 	maxParticles = 6000, -- VBO capacity / hard cap
 
 	-- Fire (ptype 0)
@@ -373,6 +373,8 @@ local fsSrc = [[
 
 uniform sampler2D fireTex;
 uniform sampler2D smokeTex;
+uniform vec4 fireRect;
+uniform vec4 smokeRect;
 
 in DataVS {
 	vec2 texCoords;
@@ -408,7 +410,7 @@ void main() {
 			(fireCol + texCoords.x) * 0.125,
 			(fireRow + texCoords.y) * (1.0 / 12.0)
 		);
-		vec4 texSample = texture(fireTex, uv);
+		vec4 texSample = texture(fireTex, fireRect.xy + uv * fireRect.zw);
 		color = particleColor.rgb * texSample.rgb;
 		float coreBright = texSample.r * texSample.r;
 		color += coreBright * particleColor.rgb * 0.6;
@@ -419,7 +421,7 @@ void main() {
 			(animFrame + texCoords.x) * 0.125,
 			(clamp(rowVariant, 0.0, 7.0) + texCoords.y) * 0.125
 		);
-		vec4 texSample = texture(smokeTex, uv);
+		vec4 texSample = texture(smokeTex, smokeRect.xy + uv * smokeRect.zw);
 		color = particleColor.rgb * texSample.rgb;
 		a = texSample.a * particleColor.a;
 	}
@@ -459,7 +461,7 @@ local MAX_PARTICLES = CONFIG.maxParticles
 local PARTICLE_STRIDE = 16
 local SPLIT_RUN = 4 -- skipping more live slots than this starts a new upload range
 
-local particleData -- particleVBO.instanceData, PARTICLE_STRIDE floats per slot
+local particleData ---@type number[] particleVBO.instanceData, PARTICLE_STRIDE floats per slot
 local slotDeath = {} -- [slot] = frame the particle is gone
 local deathTally = {} -- [frame] = number of particles gone that frame
 local liveCount = 0
@@ -605,6 +607,11 @@ local function goodbye(reason)
 end
 
 local function initGL4()
+	local fireRect, smokeRect
+	local getExplosionsAtlasTexture = require("luarules/gadgets/include/textures").GetExplosionsAtlasTexture
+	fireTexture, fireRect = getExplosionsAtlasTexture(fireTexture)
+	smokeTexture, smokeRect = getExplosionsAtlasTexture(smokeTexture)
+
 	-- load the textures now: the first draw's lazy load stalled that frame (BARFlame02.tga ~70 ms)
 	gl.DeleteList(gl.CreateList(function()
 		glTexture(0, fireTexture)
@@ -617,7 +624,7 @@ local function initGL4()
 		fsSrc = fsSrc,
 		shaderName = "FireGL4",
 		uniformInt = { fireTex = 0, smokeTex = 1 },
-		uniformFloat = {},
+		uniformFloat = { fireRect = fireRect, smokeRect = smokeRect },
 		shaderConfig = {
 			FIRE_BUOY = CONFIG.fireBuoyancy,
 			SMOKE_BUOY = CONFIG.smokeBuoyancy,
