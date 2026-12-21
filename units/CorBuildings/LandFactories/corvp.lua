@@ -3,7 +3,7 @@ return {
 		buildangle = 2048,
 		builder = true,
 		buildpic = "CORVP.DDS",
-		buildtime = 5650,
+		buildtime = 5500,
 		canmove = true,
 		canReclaim = false,
 		collisionvolumeoffsets = "0 5 0",
