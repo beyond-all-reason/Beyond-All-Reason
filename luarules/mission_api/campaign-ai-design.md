@@ -10,7 +10,7 @@ them out. The AI also evaluates the game and pursues long-term tasks without a r
 
 - Authors control units directly when they need to tell the story through the units' actions.
 - The AI provides spontaneity, resistance, and cohesion to the gameplay experience.
-- Write mission concepts, such as squads and base plans, in AngelScript. Write tasks and the
+- Write mission concepts, such as mission squads and base plans, in AngelScript. Write tasks and the
   evaluation of the game state in C++. Set the values that the AI uses in its decisions, such as the
   importance of each unit type, in the JSON definitions.
 - Same as the mission-api: The AI does not refer to game elements by ID, but by name. The AI
@@ -49,9 +49,10 @@ Any specific value set by the mission is not overwritten by AI states or other A
 
 ### Squads
 
-- A squad is a group of combat units that carries out a requested behavior.
-- Only the mission or an existing squad's recruitment settings add units to a squad. Only finished,
-  mobile combat units join squads.
+- A squad is a group of combat units. A mission squad carries out a requested behavior. The AI
+  places mobile combat units that are not in a mission squad into AI squads.
+- Only the mission or an existing mission squad's recruitment settings add units to a mission
+  squad. Only finished, mobile combat units join squads.
 - The AI does not let a combat unit roam far from its assigned position. The assigned position of a
   unit in a squad is with the squad.
 
@@ -67,12 +68,13 @@ Any specific value set by the mission is not overwritten by AI states or other A
 Inference is a decision that the AI makes from its own evaluation of the game state, such as the
 threat in an area, instead of from the values that the mission gives the AI.
 
-- The AI uses inference to search for targets and to update orders for non-squad units.
-- The AI searches for targets and updates orders for a squad only from the values that the mission
-  gives the squad, such as the squad's position, attack range, and target.
-- The AI uses inference for a squad only when inference is enabled for that squad, and only in
-  limited cases. The AI then uses inference only within the squad's task and never uses inference to
-  choose or change that task.
+- The AI uses inference to search for targets and to update orders for AI squads and non-squad
+  units.
+- The AI searches for targets and updates orders for a mission squad only from the values that the
+  mission gives the squad, such as the squad's position, attack range, and target.
+- The AI uses inference for a mission squad only when inference is enabled for that squad, and only
+  in limited cases. The AI then uses inference only within the squad's task and never uses inference
+  to choose or change that task.
 
 ## Bases
 
