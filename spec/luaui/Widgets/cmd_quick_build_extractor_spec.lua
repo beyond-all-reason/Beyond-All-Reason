@@ -32,8 +32,12 @@ describe("Quick Build right-click", function()
 		overMinimap, cameraShift = false, 0
 		blockedMexes = {}
 		activeCommand, mouseOwner = nil, true
-		local constructors =
-			{ [11] = { building = { -7 } }, [14] = { building = { -7, -8 } }, [15] = { building = { -9 } } }
+		local constructors = {
+			[11] = { building = { -7 } },
+			[14] = { building = { -7, -8 } },
+			[15] = { building = { -9 } },
+			[16] = { building = { -8, -12 } },
+		}
 		local geoConstructors = { [11] = { building = { -11 } } }
 		local function empty() end
 		env = SpecEnv.new({
@@ -44,6 +48,8 @@ describe("Quick Build right-click", function()
 				[9] = { buildOptions = {}, customParams = { techlevel = "2" } },
 				[10] = { buildOptions = {}, customParams = {} },
 				[11] = { buildOptions = {}, customParams = { techlevel = "2" } },
+				[12] = { buildOptions = {}, customParams = {} },
+				[13] = { buildOptions = {}, customParams = { techlevel = "2" } },
 			},
 			widget = quick,
 			widgetHandler = {
@@ -79,14 +85,14 @@ describe("Quick Build right-click", function()
 						return geoConstructors
 					end,
 					GetMexBuildings = function()
-						return { [7] = 1, [8] = 0.25, [9] = 0.75 }
+						return { [7] = 1, [8] = 0.25, [9] = 0.75, [12] = 0.25 }
 					end,
 					GetGeoBuildings = function()
-						return { [10] = 1, [11] = 2 }
+						return { [10] = 300, [11] = 1250, [13] = 750 }
 					end,
-					GetBestExtractorFromBuilders = function(_, builders)
+					GetBestExtractorFromBuilders = function(units, builders)
 						if builders == constructors then
-							return 7
+							return units[1] == 16 and 8 or 7
 						end
 						return 11
 					end,
@@ -222,6 +228,37 @@ describe("Quick Build right-click", function()
 		assert.is_false(quick:MousePress(x, 100, 3))
 		assert.is_false(quick:MouseRelease(x, 100, 3))
 		assert.same({}, orders)
+	end)
+
+	it("leaves a T1 mex alone when the only replacement is an armed mex with the same yield", function()
+		quick:SelectionChanged({ 16 })
+		occupied, hoveredDef = true, 8
+		env.WG.resource_spot_builder.ExtractorCanBeUpgraded = function(_, candidate)
+			return candidate == 12
+		end
+
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.is_false(quick:MousePress(x, 100, 3))
+		assert.is_false(quick:MouseRelease(x, 100, 3))
+		assert.same({}, orders)
+	end)
+
+	it("leaves a T2 geo alone when the replacement only increases energy yield", function()
+		occupied, hoveredDef = true, 13
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.is_false(quick:MousePress(x, 100, 3))
+		assert.is_false(quick:MouseRelease(x, 100, 3))
+		assert.same({}, orders)
+	end)
+
+	it("orders a T1 to T2 geo upgrade on right release", function()
+		occupied, hoveredDef = true, 10
+		assert.is_true(quick:MousePress(x, 100, 3))
+		assert.same({}, orders)
+		assert.is_true(quick:MouseRelease(x, 100, 3))
+		assert.same({ { 11, 90, 100, false } }, orders)
 	end)
 
 	it("upgrades with the first eligible mex that fits the occupied position", function()
