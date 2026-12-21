@@ -159,7 +159,7 @@ describe("api_campaign_ai", function()
 			world.aiShortNames[5] = "CampaignAI"
 			campaignAI.UpdateCeasefires()
 			assert.same({
-				{ { teamID = TEAM_ID, message = "1|7:" }, { teamID = 5, message = "1|7:" } },
+				{ { teamID = TEAM_ID, message = "1|51:" }, { teamID = 5, message = "1|51:" } },
 				{},
 			}, { world.sent, world.logged })
 		end)

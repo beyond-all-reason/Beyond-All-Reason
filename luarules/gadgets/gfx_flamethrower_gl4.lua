@@ -532,6 +532,8 @@ local fsSrc = [[
 
 uniform sampler2D fireTex;
 uniform sampler2D smokeTex;
+uniform vec4 fireRect;
+uniform vec4 smokeRect;
 
 in DataVS {
 	vec2 texCoords;
@@ -571,7 +573,7 @@ void main() {
 			(fireCol + texCoords.x) * 0.125,
 			(fireRow + texCoords.y) * (1.0 / 12.0)
 		);
-		texSample = texture(fireTex, uv);
+		texSample = texture(fireTex, fireRect.xy + uv * fireRect.zw);
 
 		color = particleColor.rgb * texSample.rgb;
 		// Inner glow boost: brighter core
@@ -583,7 +585,7 @@ void main() {
 			(animFrame + texCoords.x) * 0.125,
 			(clamp(rowVariant, 0.0, 7.0) + texCoords.y) * 0.125
 		);
-		texSample = texture(smokeTex, uv);
+		texSample = texture(smokeTex, smokeRect.xy + uv * smokeRect.zw);
 		color = particleColor.rgb * texSample.rgb;
 		a = texSample.a * particleColor.a;
 	}
@@ -823,12 +825,17 @@ local function goodbye(reason)
 end
 
 local function initGL4()
+	local fireRect, smokeRect
+	local getExplosionsAtlasTexture = require("luarules/gadgets/include/textures").GetExplosionsAtlasTexture
+	fireTexture, fireRect = getExplosionsAtlasTexture(fireTexture)
+	smokeTexture, smokeRect = getExplosionsAtlasTexture(smokeTexture)
+
 	local shaderSource = {
 		vsSrc = vsSrc,
 		fsSrc = fsSrc,
 		shaderName = "FlamethrowerGL4",
 		uniformInt = { fireTex = 0, smokeTex = 1 },
-		uniformFloat = {},
+		uniformFloat = { fireRect = fireRect, smokeRect = smokeRect },
 		shaderConfig = {
 			FLAME_BUOY = CONFIG.flameBuoyancy,
 			SMOKE_BUOY = CONFIG.smokeBuoyancy,

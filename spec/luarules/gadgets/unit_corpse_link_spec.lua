@@ -6,6 +6,7 @@ local WRECK_DEF_ID = 10
 local HEAP_DEF_ID = 11
 
 local DYING_COMMANDER = 1
+local OTHER_DYING_COMMANDER = 2
 local ITS_OWN_WRECK = 20
 local ITS_OWN_HEAP = 21
 local OLDER_WRECK = 30
@@ -20,6 +21,7 @@ local function loadGadget(world)
 			end,
 		},
 		Game = { gameSpeed = 30 },
+		UnitDefs = { [COMMANDER_DEF_ID] = { speed = 37.5 } },
 		UnitDefNames = { armcom = { id = COMMANDER_DEF_ID } },
 		FeatureDefs = {
 			[WRECK_DEF_ID] = { customParams = { fromunit = "armcom" } },
@@ -32,6 +34,9 @@ local function loadGadget(world)
 			GetUnitPosition = function(unitID)
 				local unit = world.units[unitID]
 				return unit.x, 0, unit.z
+			end,
+			GetUnitIsDead = function(unitID)
+				return world.units[unitID] and true
 			end,
 			GetFeatureDefID = function(featureID)
 				return world.features[featureID].defID
@@ -87,6 +92,19 @@ describe("unit_corpse_link", function()
 		assert.is_nil(getCorpsePriorUnitID(HEAP_OF_OLDER_WRECK))
 
 		world.features[ITS_OWN_WRECK] = { defID = WRECK_DEF_ID, x = 100, z = 100 }
+
+		assert.equal(DYING_COMMANDER, getCorpsePriorUnitID(ITS_OWN_WRECK))
+	end)
+
+	it("links a wreck to the unit that walked there while dying, not to one that died closer", function()
+		world.units[OTHER_DYING_COMMANDER] = { x = 250, z = 100 }
+		gadget:UnitDestroyed(OTHER_DYING_COMMANDER, COMMANDER_DEF_ID)
+
+		world.units[DYING_COMMANDER].x = 255
+		world.units[OTHER_DYING_COMMANDER].x = 400
+		gadget:GameFrame(1)
+
+		world.features[ITS_OWN_WRECK] = { defID = WRECK_DEF_ID, x = 255, z = 100 }
 
 		assert.equal(DYING_COMMANDER, getCorpsePriorUnitID(ITS_OWN_WRECK))
 	end)
