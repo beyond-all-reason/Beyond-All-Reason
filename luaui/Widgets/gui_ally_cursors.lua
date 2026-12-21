@@ -27,6 +27,8 @@ local rotY = 0
 local dlistAmount = 5 -- number of dlists generated for each player (# available opacity levels)
 
 local packetInterval = 0.12 -- fallback for first packet; runtime interval adapts to observed packet cadence
+local followSpeed = 28 -- how fast a cursor closes in on its last known position (per second)
+local followAhead = 0.25 -- how far a steadily moving cursor runs on before its next packet (1 = all the way)
 local numMousePos = 1 --//num mouse pos in 1 packet
 
 local showSpectatorName = false
@@ -85,6 +87,7 @@ local abs = math.abs
 local floor = math.floor
 local min = math.min
 local max = math.max
+local exp = math.exp
 local diag = math.diag
 local clock = os.clock
 local next = next
@@ -92,8 +95,6 @@ local TIMESTAMP_IDX = (numMousePos + 1) * 2 + 1
 local CLICK_IDX = (numMousePos + 1) * 2 + 2
 local TEAMID_IDX = (numMousePos + 1) * 2 + 3
 local PACKET_INTERVAL_IDX = (numMousePos + 1) * 2 + 4
-local PREV_X_KEY = "prevX"
-local PREV_Z_KEY = "prevZ"
 local INACTIVE_CURSOR_POS = -1
 
 local alliedCursorsPos = {}
@@ -208,15 +209,29 @@ local function MouseCursorEvent(playerID, x1, z1, x2, z2, click)
 			return
 		end
 
-		acp[PREV_X_KEY] = acp[1]
-		acp[PREV_Z_KEY] = acp[2]
+		local interval = acp[PACKET_INTERVAL_IDX]
+		local gap = now - acp[TIMESTAMP_IDX]
+		local stepX, stepZ = x1 - acp[1], z1 - acp[2]
+		local steady = 0 -- how much of this step goes on in the direction of the one before
+		if gap < interval * 2.5 then -- nothing is sent while a mouse rests, such a gap says nothing
+			interval = interval + (max(gap, 0.05) - interval) * 0.2
+			acp[PACKET_INTERVAL_IDX] = interval
+			local lengthSquared = stepX * stepX + stepZ * stepZ
+			if lengthSquared > 0 then
+				steady = min(max((stepX * acp.stepX + stepZ * acp.stepZ) / lengthSquared, 0), 1)
+			end
+		end
+		acp.stepX, acp.stepZ = stepX, stepZ
+		acp.speedX, acp.speedZ = stepX * steady / interval, stepZ * steady / interval
+		if acp.settled then
+			acp.settled = false
+			acp.shownTime = now
+		end
+
 		acp[1] = x1
 		acp[2] = z1
 		acp[3] = x2
 		acp[4] = z2
-		local observedInterval = min(max(now - (acp[TIMESTAMP_IDX] or now), 0.05), 1)
-		local prevInterval = acp[PACKET_INTERVAL_IDX] or observedInterval
-		acp[PACKET_INTERVAL_IDX] = min(max(prevInterval * 0.7 + observedInterval * 0.3, 0.05), 1)
 		acp[TIMESTAMP_IDX] = now
 		acp[CLICK_IDX] = click
 	else
@@ -229,8 +244,9 @@ local function MouseCursorEvent(playerID, x1, z1, x2, z2, click)
 		end
 
 		acp = { x1, z1, x2, z2, x1, z1 }
-		acp[PREV_X_KEY] = x1
-		acp[PREV_Z_KEY] = z1
+		acp.settled = true -- shown at its last known position
+		acp.shownX, acp.shownZ, acp.shownSpeedX, acp.shownSpeedZ = x1, z1, 0, 0
+		acp.stepX, acp.stepZ, acp.speedX, acp.speedZ = 0, 0, 0, 0
 		acp[TIMESTAMP_IDX] = now
 		acp[PACKET_INTERVAL_IDX] = packetInterval
 		acp[CLICK_IDX] = click
@@ -247,6 +263,37 @@ local function MouseCursorEvent(playerID, x1, z1, x2, z2, click)
 		end
 		prev[1] = acp[1]
 		prev[2] = acp[2]
+	end
+end
+
+-- Moves the shown cursor on like a spring without bounce, so it keeps its speed when a packet comes in, early or late
+local function FollowCursor(acp, now)
+	local x, z = acp[1], acp[2]
+	local age, interval = now - acp[TIMESTAMP_IDX], acp[PACKET_INTERVAL_IDX]
+	local goalX, goalZ = x, z
+	if age < interval * 1.25 then
+		local ahead = 1 / followSpeed + min(age, interval) * followAhead
+		goalX, goalZ = x + acp.speedX * ahead, z + acp.speedZ * ahead
+	end
+
+	local dt = now - acp.shownTime
+	local decay = exp(-followSpeed * dt)
+	local offsetX, offsetZ = acp.shownX - goalX, acp.shownZ - goalZ
+	local pullX = acp.shownSpeedX + followSpeed * offsetX
+	local pullZ = acp.shownSpeedZ + followSpeed * offsetZ
+	acp.shownTime = now
+	acp.shownX = goalX + (offsetX + pullX * dt) * decay
+	acp.shownZ = goalZ + (offsetZ + pullZ * dt) * decay
+	acp.shownSpeedX = (acp.shownSpeedX - followSpeed * pullX * dt) * decay
+	acp.shownSpeedZ = (acp.shownSpeedZ - followSpeed * pullZ * dt) * decay
+
+	if
+		age > interval * 1.25
+		and abs(acp.shownX - x) + abs(acp.shownZ - z) < 0.25
+		and abs(acp.shownSpeedX) + abs(acp.shownSpeedZ) < 5
+	then
+		acp.settled = true
+		acp.shownX, acp.shownZ, acp.shownSpeedX, acp.shownSpeedZ = x, z, 0, 0
 	end
 end
 
@@ -602,25 +649,10 @@ function widget:Update(dt)
 				cursors[playerID] = nil
 			end
 		else
-			-- coords in data are guaranteed numeric by MouseCursorEvent's sanitizing
-			local wx, wz = data[1], data[2]
-			local lastUpdatedDiff = now - data[TIMESTAMP_IDX]
-			local interpInterval = data[PACKET_INTERVAL_IDX]
-			if lastUpdatedDiff < interpInterval then
-				local blendWindow = interpInterval
-				if blendWindow < 0.08 then
-					blendWindow = 0.08
-				end
-				local mix = (lastUpdatedDiff + 0.02) / blendWindow
-				if mix > 1 then
-					mix = 1
-				end
-				local mix2 = mix * mix
-				local w0 = 2 * mix2 * mix - 3 * mix2 + 1 -- smoothstep weight; the pair sums to 1
-				local w1 = 1 - w0
-				wx = data[PREV_X_KEY] * w0 + wx * w1
-				wz = data[PREV_Z_KEY] * w0 + wz * w1
+			if not data.settled then
+				FollowCursor(data, now)
 			end
+			local wx, wz = data.shownX, data.shownZ
 
 			if notIdle[playerID] then
 				local opacity = 1

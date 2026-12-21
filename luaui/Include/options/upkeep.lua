@@ -175,7 +175,7 @@ setEngineFont()
 
 local function adjustShadowQuality()
 	local quality = Spring.GetConfigInt("ShadowQuality", 3)
-	local shadowMapSize = 600 + math.min(10240, (vsy + vsx) * 0.37) * (quality * 0.5)
+	local shadowMapSize = math.round((600 + math.min(10240, (vsy + vsx) * 0.37) * (quality * 0.5)) / 128, 0) * 128
 	Spring.SetConfigInt("Shadows", (quality == 0 and 0 or 1))
 	Spring.SetConfigInt("ShadowMapSize", shadowMapSize)
 	Spring.SendCommands("shadows " .. (quality == 0 and 0 or 1) .. " " .. shadowMapSize)
