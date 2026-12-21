@@ -438,7 +438,8 @@ void main() {
 local fireTexture = "bitmaps/projectiletextures/BARFlame02.tga"
 local smokeTexture = "bitmaps/projectiletextures/smoke-beh-anim.tga"
 
-local particleVBO = nil ---@as InstanceVBOTable
+---@type InstanceVBOTable?
+local particleVBO = nil
 local particleShader = nil
 local hasLightBridge = false -- LuaUI point-light bridge present, refreshed each fire frame
 

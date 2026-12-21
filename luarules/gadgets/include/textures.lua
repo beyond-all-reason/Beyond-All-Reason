@@ -7,9 +7,9 @@ local function getExplosionsAtlasTexture(texturePath)
 		return texturePath, { 0, 0, 1, 1 }
 	end
 
-	local atlasName = texturePath:match("([^/]+)%.%w+$"):lower()
-	local pixels = gl.GetEngineAtlasTextures("$explosions")[atlasName]
-	if pixels == nil then
+	local fileName = texturePath:match("([^/]+)%.%w+$")
+	local pixels = fileName and gl.GetEngineAtlasTextures("$explosions")[fileName:lower()]
+	if not pixels then
 		return texturePath, { 0, 0, 1, 1 }
 	end
 
