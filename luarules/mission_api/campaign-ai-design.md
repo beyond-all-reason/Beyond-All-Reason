@@ -62,6 +62,18 @@ Any specific value set by the mission is not overwritten by AI states or other A
 - Factories fulfill recruitment and force generation.
 - Other structures are unclear.
 
+### Inference
+
+Inference is a decision that the AI makes from its own evaluation of the game state, such as the
+threat in an area, instead of from the values that the mission gives the AI.
+
+- The AI uses inference to search for targets and to update orders for non-squad units.
+- The AI searches for targets and updates orders for a squad only from the values that the mission
+  gives the squad, such as the squad's position, attack range, and target.
+- The AI uses inference for a squad only when inference is enabled for that squad, and only in
+  limited cases. The AI then uses inference only within the squad's task and never uses inference to
+  choose or change that task.
+
 ## Bases
 
 - A base is where one team builds structures and defends them. It is composed of regions defined
