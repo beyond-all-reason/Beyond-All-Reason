@@ -42,6 +42,41 @@ describe("mission_api.stages", function()
 		end)
 	end)
 
+	describe("StageChanged", function()
+		local events ---@type string[]
+
+		before_each(function()
+			events = {}
+			GG["MissionAPI"].Modules.Objectives.ActivateObjective = function(objectiveID)
+				events[#events + 1] = "activated " .. objectiveID
+			end
+			stages.StageChanged(function()
+				events[#events + 1] = "changed to " .. stages.GetCurrentStageID()
+			end)
+		end)
+
+		after_each(function()
+			stages.StageChanged(nil)
+		end)
+
+		it("calls back once per change, after the new stage's objectives are activated", function()
+			stages.ChangeStage("second")
+			stages.ChangeStage("third")
+			assert.are.same({ "activated c", "changed to second", "changed to third" }, events)
+		end)
+
+		it("does not call back for an unknown stage", function()
+			stages.ChangeStage("nope")
+			assert.are.same({}, events)
+		end)
+
+		it("does not call back when the initial stage is set and activated", function()
+			stages.SetInitialStage("second")
+			stages.ActivateStage("second")
+			assert.are.same({ "activated c" }, events)
+		end)
+	end)
+
 	describe("SetInitialStage", function()
 		it("sets the current stage without activating its objectives", function()
 			local activated = {}

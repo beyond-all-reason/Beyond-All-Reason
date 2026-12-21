@@ -528,6 +528,18 @@ describe("api_missions_triggers event system", function()
 					end,
 					KillTeam = teamDied,
 					WriteVariable = writeVariable,
+					ChangeStage = function(stageID)
+						missionApi.Modules.Stages.ChangeStage(stageID)
+					end,
+					CompleteObjective = function(objectiveID)
+						missionApi.Modules.Objectives.CompleteObjective(objectiveID)
+					end,
+					FailObjective = function(objectiveID)
+						missionApi.Modules.Objectives.FailObjective(objectiveID)
+					end,
+					UpdateObjective = function(objectiveID)
+						missionApi.Modules.Objectives.UpdateObjective(objectiveID)
+					end,
 					Fail = function()
 						error("action failed")
 					end,
@@ -536,6 +548,10 @@ describe("api_missions_triggers event system", function()
 					Log = { { name = "label" } },
 					KillTeam = { { name = "teamID" } },
 					WriteVariable = { { name = "key" }, { name = "value" } },
+					ChangeStage = { { name = "stageID" } },
+					CompleteObjective = { { name = "objectiveID" } },
+					FailObjective = { { name = "objectiveID" } },
+					UpdateObjective = { { name = "objectiveID" } },
 					Fail = {},
 				},
 			})
@@ -758,33 +774,322 @@ describe("api_missions_triggers event system", function()
 			assert.are.equal(1, activationCount("positive"))
 		end)
 
-		-- NOTE: accepting a pending test because resolving it requires a separate code change; see BAR #10341.
-		pending("activates a metric its stage blocked when a completed objective changes the stage", function()
-			startMission({
-				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "killTeam2" } },
-				positive = variableAtLeast("x", 1, { stages = { "second" } }),
-			}, { killTeam2 = killTeam(2) }, { x = 5 }, function(builder)
-				builder
-					:WithModule("Stages", MissionSpecEnv.include(env, "luarules/mission_api/stages.lua"))
-					:WithModule("Objectives", MissionSpecEnv.include(env, "luarules/mission_api/objectives.lua"))
-					:WithStage("first", { objectives = { "team2Dies" } })
-					:WithStage("second", { objectives = {} })
-					:WithCurrentStage("first")
-					:WithObjective("team2Dies", { active = true, completed = false, nextStage = "second" })
-					:WithObjectiveTrigger("team2Dies", {
-						type = TEAM_DIED,
-						parameters = { teamID = 2 },
-						onActivate = function()
-							missionApi.Modules.Objectives.CompleteObjective("team2Dies")
-						end,
-					})
+		describe("blocked by their stage", function()
+			local changeStage = { type = "ChangeStage", parameters = { stageID = "second" } }
+
+			local function onTeamDeath(teamID, actions, settings)
+				return {
+					type = TEAM_DIED,
+					parameters = { teamID = teamID },
+					settings = settings,
+					actions = actions or {},
+				}
+			end
+
+			local function startStagedMission(mission)
+				local objectives, stages = mission.objectives or {}, mission.stages
+				local triggers = mission.triggers
+				triggers.killsTeam2 = onTeamDeath(1, { "killTeam2" })
+				local actions = mission.actions or {}
+				actions.killTeam2 = killTeam(2)
+
+				startMission(triggers, actions, mission.variables or { x = 5 }, function(builder)
+					local loader = MissionSpecEnv.include(env, "luarules/mission_api/objectives_loader.lua")
+					local objectiveTriggers = {} ---@type table<string, table>
+					loader.ProcessRawObjectives(objectives, objectiveTriggers, {}, stages)
+					for objectiveID, objective in pairs(objectives) do
+						builder:WithObjective(objectiveID, objective)
+						local objectiveTrigger = objectiveTriggers[loader.ObjectiveTriggerPrefix .. objectiveID]
+						if objectiveTrigger then
+							builder:WithObjectiveTrigger(objectiveID, objectiveTrigger)
+						end
+					end
+					for stageID, stage in pairs(stages) do
+						builder:WithStage(stageID, stage)
+					end
+					builder
+						:WithCurrentStage("first")
+						:WithModule("Stages", MissionSpecEnv.include(env, "luarules/mission_api/stages.lua"))
+						:WithModule("Objectives", MissionSpecEnv.include(env, "luarules/mission_api/objectives.lua"))
+				end)
+				missionApi.Modules.Stages.ActivateStage("first")
+			end
+
+			local function startMissionWithStageObjective(triggers, actions, variables)
+				startStagedMission({
+					triggers = triggers,
+					actions = actions,
+					variables = variables,
+					objectives = {
+						team2Dies = { type = TEAM_DIED, parameters = { teamID = 2 }, nextStage = "second" },
+					},
+					stages = { first = { objectives = { "team2Dies" } }, second = { objectives = {} } },
+				})
+			end
+
+			local stageChangesOnTeam2Death = {
+				["a ChangeStage action"] = function()
+					return { triggers = { advance = onTeamDeath(2, { "changeStage" }) } }
+				end,
+				["an objective whose event occurred"] = function()
+					return {
+						objectives = {
+							goal = { type = TEAM_DIED, parameters = { teamID = 2 }, nextStage = "second" },
+						},
+					}
+				end,
+				["an objective whose metric came into range"] = function()
+					return {
+						triggers = { writesY = onTeamDeath(2, { "writeY" }) },
+						objectives = {
+							goal = {
+								type = VARIABLE_VALUE,
+								parameters = { key = "y" },
+								atLeast = 1,
+								nextStage = "second",
+							},
+						},
+					}
+				end,
+				["a CompleteObjective action"] = function()
+					return {
+						triggers = { completes = onTeamDeath(2, { "completeGoal" }) },
+						objectives = { goal = { nextStage = "second" } },
+					}
+				end,
+				["a FailObjective action"] = function()
+					return {
+						triggers = { fails = onTeamDeath(2, { "failGoal" }) },
+						objectives = { goal = { nextStage = "second" } },
+					}
+				end,
+				["an UpdateObjective action that reaches the target"] = function()
+					return {
+						triggers = { updates = onTeamDeath(2, { "updateGoal" }) },
+						objectives = { goal = { count = 1, nextStage = "second" } },
+					}
+				end,
+				["an objective whose onCompleted trigger activates"] = function()
+					return {
+						triggers = { completed = onTeamDeath(99) },
+						objectives = {
+							goal = {
+								type = TEAM_DIED,
+								parameters = { teamID = 2 },
+								onCompleted = "completed",
+								nextStage = "second",
+							},
+						},
+					}
+				end,
+				["the onCompleted trigger's ChangeStage action"] = function()
+					return {
+						triggers = { completed = onTeamDeath(99, { "changeStage" }) },
+						objectives = {
+							goal = { type = TEAM_DIED, parameters = { teamID = 2 }, onCompleted = "completed" },
+						},
+					}
+				end,
+				["the last of two objectives with the same next stage"] = function()
+					return {
+						objectives = {
+							goal = { type = TEAM_DIED, parameters = { teamID = 2 }, nextStage = "second" },
+							otherGoal = { type = TEAM_DIED, parameters = { teamID = 2 }, nextStage = "second" },
+						},
+					}
+				end,
+			}
+
+			local function startStageChange(createMission)
+				local mission = createMission()
+				mission.triggers = mission.triggers or {}
+				mission.triggers.inSecond = variableAtLeast("x", 1, { stages = { "second" } })
+				mission.actions = {
+					changeStage = changeStage,
+					completeGoal = { type = "CompleteObjective", parameters = { objectiveID = "goal" } },
+					failGoal = { type = "FailObjective", parameters = { objectiveID = "goal" } },
+					updateGoal = { type = "UpdateObjective", parameters = { objectiveID = "goal" } },
+					writeY = write("y", 1),
+				}
+				mission.variables = { x = 5, y = 0 }
+				local objectiveIDs = {}
+				for objectiveID in pairs(mission.objectives or {}) do
+					objectiveIDs[#objectiveIDs + 1] = objectiveID
+				end
+				mission.stages = { first = { objectives = objectiveIDs }, second = { objectives = {} } }
+				startStagedMission(mission)
+			end
+
+			for description, createMission in pairs(stageChangesOnTeam2Death) do
+				it("activate when the stage changes by " .. description, function()
+					startStageChange(createMission)
+					assert.are.equal(0, activationCount("inSecond"))
+
+					teamDied(2)
+
+					assert.are.equal("second", missionApi.CurrentStageID)
+					assert.are.equal(1, activationCount("inSecond"))
+					assert.are.same({}, logged)
+				end)
+
+				it("activate when another trigger's actions change the stage by " .. description, function()
+					startStageChange(createMission)
+
+					teamDied(1)
+
+					assert.are.equal("second", missionApi.CurrentStageID)
+					assert.are.equal(1, activationCount("inSecond"))
+					assert.are.same({}, logged)
+				end)
+			end
+
+			it("activate when the stage changes outside a batch", function()
+				startMissionWithStageObjective({ inSecond = variableAtLeast("x", 1, { stages = { "second" } }) })
+
+				missionApi.Modules.Stages.ChangeStage("second")
+
+				assert.are.equal(1, activationCount("inSecond"))
 			end)
 
-			teamDied(1)
+			it("activate when a chain of objectives changes the stage twice in one batch", function()
+				startStagedMission({
+					triggers = {
+						inThird = variableAtLeast("x", 1, { stages = { "third" } }),
+					},
+					objectives = {
+						team2Dies = { type = TEAM_DIED, parameters = { teamID = 2 }, nextStage = "second" },
+						xInRange = {
+							type = VARIABLE_VALUE,
+							parameters = { key = "x" },
+							atLeast = 1,
+							nextStage = "third",
+						},
+					},
+					stages = {
+						first = { objectives = { "team2Dies" } },
+						second = { objectives = { "xInRange" } },
+						third = { objectives = {} },
+					},
+				})
 
-			-- Tripwires, expected to fail, "pending" suppresses:
-			assert.are.equal("second", missionApi.CurrentStageID)
-			assert.are.equal(1, activationCount("positive"))
+				teamDied(1)
+
+				assert.are.equal("third", missionApi.CurrentStageID)
+				assert.are.equal(1, activationCount("__objective_xInRange"))
+				assert.are.equal(1, activationCount("inThird"))
+			end)
+
+			it("activate in the order they were blocked", function()
+				local BLOCKED_COUNT = 12
+				local triggers, actions, variables = {}, {}, {}
+				for i = 1, BLOCKED_COUNT do
+					triggers["blocked" .. i] = variableAtLeast("x" .. i, 1, { stages = { "second" } }, { "log" .. i })
+					actions["log" .. i] = log(tostring(i))
+					variables["x" .. i] = 0
+				end
+				startMissionWithStageObjective(triggers, actions, variables)
+
+				local blockedOrder = {}
+				for i = BLOCKED_COUNT, 1, -1 do
+					writeVariable("x" .. i, 5)
+					blockedOrder[#blockedOrder + 1] = "ran " .. i
+				end
+				events = {}
+				teamDied(1)
+
+				assert.are.same({ "received 1", "received 2" }, { table.remove(events, 1), table.remove(events, 1) })
+				assert.are.same(blockedOrder, events)
+			end)
+
+			it("activate once per change into range when they repeat", function()
+				startMissionWithStageObjective({
+					inSecond = variableAtLeast("x", 1, { stages = { "second" }, repeating = true }),
+				})
+
+				teamDied(1)
+				teamDied(1)
+				assert.are.equal(1, activationCount("inSecond"))
+
+				writeVariable("x", 0)
+				writeVariable("x", 5)
+				assert.are.equal(2, activationCount("inSecond"))
+			end)
+
+			it("do not activate when their value left the range before the stage changed", function()
+				startMissionWithStageObjective({
+					writesX = onTeamDeath(1, { "writeOut" }),
+					inSecond = variableAtLeast("x", 1, { stages = { "second" } }),
+				}, { writeOut = write("x", 0) })
+
+				teamDied(1)
+				assert.are.equal("second", missionApi.CurrentStageID)
+				assert.are.equal(0, activationCount("inSecond"))
+
+				writeVariable("x", 5)
+				assert.are.equal(1, activationCount("inSecond"))
+			end)
+
+			it("do not activate in another stage", function()
+				startMissionWithStageObjective({ inThird = variableAtLeast("x", 1, { stages = { "third" } }) })
+
+				teamDied(1)
+
+				assert.are.equal("second", missionApi.CurrentStageID)
+				assert.are.equal(0, activationCount("inThird"))
+			end)
+
+			it("do not activate when the stage that allows them ends before their prerequisite activates", function()
+				startMissionWithStageObjective({
+					gate = onTeamDeath(3),
+					inFirst = variableAtLeast("x", 1, { stages = { "first" }, prerequisites = { "gate" } }),
+				})
+
+				teamDied(1)
+				teamDied(3)
+
+				assert.are.equal(1, activationCount("gate"))
+				assert.are.equal(0, activationCount("inFirst"))
+			end)
+
+			it("remain blocked by their prerequisite after the stage changes", function()
+				startMissionWithStageObjective({
+					gate = onTeamDeath(3),
+					inSecond = variableAtLeast("x", 1, { stages = { "second" }, prerequisites = { "gate" } }),
+				})
+
+				teamDied(1)
+				assert.are.equal("second", missionApi.CurrentStageID)
+				assert.are.equal(0, activationCount("inSecond"))
+
+				teamDied(3)
+				assert.are.equal(1, activationCount("inSecond"))
+			end)
+
+			it("activate when the stage changes, unlike an event that occurred in an earlier stage", function()
+				local secondStage = { stages = { "second" } }
+				startMissionWithStageObjective({
+					inSecond = variableAtLeast("x", 1, secondStage),
+					event = onTeamDeath(3, {}, secondStage),
+					tallied = {
+						type = TEAM_DIED,
+						parameters = { teamID = 3 },
+						count = 2,
+						settings = secondStage,
+						actions = {},
+					},
+				})
+				teamDied(3)
+
+				teamDied(1)
+				assert.are.equal("second", missionApi.CurrentStageID)
+				assert.are.equal(1, activationCount("inSecond"))
+				assert.are.equal(0, activationCount("event"))
+				assert.are.equal(0, activationCount("tallied"))
+
+				teamDied(3)
+				assert.are.equal(1, activationCount("event"))
+				assert.are.equal(1, activationCount("tallied"))
+			end)
 		end)
 
 		it("activates blocked metrics in the order they were blocked", function()

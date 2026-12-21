@@ -9,6 +9,7 @@
 -- Counts every stage change, so a caller can tell whether something it ran
 -- (an objective's event trigger, say) already moved the mission on.
 local changeCount = 0
+local onStageChanged ---@type fun()
 
 local function getObjectives()
 	return GG["MissionAPI"].Modules.Objectives
@@ -98,6 +99,11 @@ local function changeStage(stageID)
 	changeCount = changeCount + 1
 	exitStage(getCurrentStageID(), carriedOver)
 	activateStage(stageID, carriedOver)
+	onStageChanged()
+end
+
+local function stageChanged(callback)
+	onStageChanged = callback
 end
 
 return {
@@ -107,4 +113,5 @@ return {
 	GetStage = getStage,
 	ActivateStage = activateStage,
 	ChangeStage = changeStage,
+	StageChanged = stageChanged,
 }
