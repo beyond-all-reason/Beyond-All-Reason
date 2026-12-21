@@ -67,7 +67,6 @@ out DataVS {
 #define BITTIMELEFT 8u
 #define BITINTEGERNUMBER 16u
 #define BITGETPROGRESS 32u
-#define BITCOLORCORRECT 128u
 #define BITAMMO 256u
 
 bool vertexClipped(vec4 clipspace, float tolerance) {
@@ -134,13 +133,8 @@ void main()
         }
     }
     float value = stockpile ? fract(rawvalue) : clamp(rawvalue, 0.0, 1.0);
+    // The fragment shader applies the color correction, since the tint layer uses the uncorrected color.
     vec4 fillColor = mix(mincolor, maxcolor, value);
-    if ((BARTYPE & BITCOLORCORRECT) > 0u) {
-        float m = max(fillColor.r, fillColor.g);
-        if (m > 0.0001) {
-            fillColor.rgb = fillColor.rgb / m;
-        }
-    }
 
     float zoffset = BARROWSTEP * BARHEIGHT * float(row);
 
