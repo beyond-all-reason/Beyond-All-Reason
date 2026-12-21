@@ -81,6 +81,22 @@ local function splitBuildings(builderIDs, buildings, cmdOpts)
 	WG.api_build_orders.splitBuildOrders(builders, buildings, cmdOpts or { "shift" })
 end
 
+-- The extractor orders in a preview all share the same unit definition.
+local function trySplitExtractorOrders(builderIDs, buildings)
+	local builders = getBuilderInfos(builderIDs)
+	local capable = 0
+	for _, builder in ipairs(builders) do
+		if WG.api_build_orders.canBuild({ builder }, buildings[1], builder.side, true) then
+			capable = capable + 1
+		end
+	end
+	if capable < 2 then
+		return false
+	end
+	WG.api_build_orders.splitBuildOrders(builders, buildings, { "shift" })
+	return true
+end
+
 function widget:Initialize()
 	gameStarted = Spring.GetGameFrame() > 0
 	isSpec = spGetSpectatingState()
@@ -97,6 +113,7 @@ function widget:Initialize()
 			return activeModifier
 		end,
 		splitBuildings = splitBuildings,
+		trySplitExtractorOrders = trySplitExtractorOrders,
 	}
 end
 
