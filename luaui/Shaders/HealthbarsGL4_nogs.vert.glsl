@@ -42,21 +42,19 @@ layout(std140, binding=1) readonly buffer UniformsBuffer {
 
 #line 10000
 
-uniform float iconDistance;
+uniform float cameraDistanceMultGlyph;
 uniform float cameraDistanceMult;
 uniform float skipGlyphsNumbers;
 
 out DataVS {
-    vec4 g_color;
+    flat vec4 g_color;
     vec2 g_uv;
-    float g_value;
-    float g_rawvalue;
-    float g_uvoffset;
-    float g_useOverlay;
-    float g_showIcon;
-    float g_showText;
-    float g_bartype;
-    float g_limit;
+    flat float g_value;
+    flat float g_rawvalue;
+    flat float g_uvoffset;
+    flat float g_glyphAlpha;
+    flat uint g_bartype;
+    flat float g_limit;
 };
 
 #define UNITUNIFORMS uni[instData.y]
@@ -67,10 +65,8 @@ out DataVS {
 #define BITTIMELEFT 8u
 #define BITINTEGERNUMBER 16u
 #define BITGETPROGRESS 32u
-#define BITFLASHBAR 64u
 #define BITCOLORCORRECT 128u
 #define BITAMMO 256u
-#define BITUSEOVERLAY 1u
 #define BITSHOWGLYPH 2u
 
 bool vertexClipped(vec4 clipspace, float tolerance) {
@@ -80,113 +76,40 @@ bool vertexClipped(vec4 clipspace, float tolerance) {
 
 void main()
 {
+    // All four vertices of a rejected instance collapse outside the clip volume.
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vec4 centerpos = vec4(UNITUNIFORMS.drawPos.xyz, 1.0);
-    centerpos.y += HEIGHTOFFSET;
-    centerpos.y += height_timers.x; // per-instance height offset
+    float distanceToCamera = length(cameraViewInv[3].xyz - centerpos.xyz) * cameraDistanceMult;
+    centerpos.y += HEIGHTOFFSET + height_timers.x;
+    if (vertexClipped(cameraViewProj * centerpos, CLIPTOLERANCE)) return;
 
-    vec4 clipPos = cameraViewProj * centerpos;
-    if (vertexClipped(clipPos, CLIPTOLERANCE)) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-        g_color = vec4(0.0);
-        g_uv = vec2(0.0);
-        g_value = 0.0;
-        g_rawvalue = 0.0;
-        g_uvoffset = 0.0;
-        g_useOverlay = 0.0;
-        g_showIcon = 0.0;
-        g_showText = 0.0;
-        g_bartype = 0.0;
-        return;
+    float barAlpha = 1.0 - clamp((distanceToCamera - BARFADESTART) / float(BARFADEEND - BARFADESTART), 0.0, 1.0);
+    float glyphAlpha = 1.0 - clamp((distanceToCamera * cameraDistanceMultGlyph - BARFADESTART) / float(BARFADEEND - BARFADESTART), 0.0, 1.0);
+    bool ammo = (BARTYPE & BITAMMO) != 0u;
+    bool stockpile = (BARTYPE & BITINTEGERNUMBER) != 0u;
+    if (ammo) barAlpha = glyphAlpha;
+    if (stockpile) glyphAlpha = barAlpha;
+    if (barAlpha < MINALPHA) return;
+
+    float rawvalue = UNITUNIFORMS.health / max(UNITUNIFORMS.maxHealth, 0.001);
+    if (UNIFORMLOC < 16u) {
+        rawvalue = UNITUNIFORMS.userDefined[UNIFORMLOC / 4u][UNIFORMLOC % 4u];
     }
-
-    float cameraDistance = length((cameraViewInv[3]).xyz - centerpos.xyz);
-    float barAlpha = (clamp(cameraDistance * cameraDistanceMult, BARFADESTART, BARFADEEND) - BARFADESTART) / (BARFADEEND - BARFADESTART);
-    barAlpha = 1.0 - clamp(barAlpha, 0.0, 1.0);
-
-    float value = UNITUNIFORMS.health / max(UNITUNIFORMS.maxHealth, 0.001);
-    if (UNIFORMLOC < 20u) {
-        value = UNITUNIFORMS.userDefined[0][UNIFORMLOC];
-    }
-    if ((BARTYPE & BITGETPROGRESS) > 0u) {
-        value = ((timeInfo.x + timeInfo.w) - UNITUNIFORMS.userDefined[0].z) /
-                max(UNITUNIFORMS.userDefined[0].w - UNITUNIFORMS.userDefined[0].z, 0.001);
-    }
-    float rawvalue = value;
-    value = clamp(value, 0.0, 1.0);
-
-    // Keep stockpile bars visible (integer count packed in value).
-    if ((BARTYPE & BITINTEGERNUMBER) > 0u) {
-        value = clamp(fract(value), 0.0, 1.0);
-    }
-
-    if ((BARTYPE & BITTIMELEFT) > 0u) {
-        value = clamp(1.0 - value, 0.0, 1.0);
+    if ((BARTYPE & BITGETPROGRESS) != 0u) {
+        vec2 reload = UNITUNIFORMS.userDefined[0].zw;
+        rawvalue = (timeInfo.x + timeInfo.w - reload.x) / max(reload.y - reload.x, 0.001);
     }
 
     #ifndef DEBUGSHOW
-        // Check for an empty ammunition gauge.
-        if (value < 0.00001 && (BARTYPE & BITAMMO) == 0u) {
-            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-            g_color = vec4(0.0);
-            g_uv = vec2(0.0);
-            g_value = value;
-            g_rawvalue = rawvalue;
-            g_uvoffset = 0.0;
-            g_useOverlay = 0.0;
-            g_showIcon = 0.0;
-            g_showText = 0.0;
-            g_bartype = 0.0;
-            return;
-        }
-
-        // A full ammunition gauge hides like a finished reload bar.
-        if ((BARTYPE & (BITPERCENTAGE | BITAMMO)) > 0u) {
-            if (value > 0.999) {
-                gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-                g_color = vec4(0.0);
-                g_uv = vec2(0.0);
-                g_value = value;
-                g_rawvalue = rawvalue;
-                g_uvoffset = 0.0;
-                g_useOverlay = 0.0;
-                g_showIcon = 0.0;
-                g_showText = 0.0;
-                g_bartype = 0.0;
-                return;
-            }
-        } else {
-            if ((BARTYPE & BITGETPROGRESS) > 0u) {
-                if (value > 0.999) {
-                    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-                    g_color = vec4(0.0);
-                    g_uv = vec2(0.0);
-                    g_value = value;
-                    g_rawvalue = rawvalue;
-                    g_uvoffset = 0.0;
-                    g_useOverlay = 0.0;
-                    g_showIcon = 0.0;
-                    g_showText = 0.0;
-                    g_bartype = 0.0;
-                    return;
-                }
-            }
-        }
+        if (!ammo && rawvalue < 0.00001) return;
+        if ((BARTYPE & (BITPERCENTAGE | BITAMMO | BITGETPROGRESS)) != 0u && rawvalue > 0.999) return;
+        // Only unit health tracks construction. Feature health uses slot 33.
+        float buildProgress = UNITUNIFORMS.userDefined[0].x;
+        if (UNIFORMLOC == 32u && buildProgress > 0.0 && buildProgress < 1.0 &&
+            abs(buildProgress - rawvalue) < 0.03) return;
     #endif
 
-    if (barAlpha < MINALPHA) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-        g_color = vec4(0.0);
-        g_uv = vec2(0.0);
-        g_value = value;
-        g_rawvalue = rawvalue;
-        g_uvoffset = 0.0;
-        g_useOverlay = 0.0;
-        g_showIcon = 0.0;
-        g_showText = 0.0;
-        g_bartype = 0.0;
-        return;
-    }
-
+    float value = stockpile ? fract(rawvalue) : clamp(rawvalue, 0.0, 1.0);
     vec4 fillColor = mix(mincolor, maxcolor, value);
     if ((BARTYPE & BITCOLORCORRECT) > 0u) {
         float m = max(fillColor.r, fillColor.g);
@@ -197,9 +120,12 @@ void main()
 
     float zoffset = 1.15 * BARHEIGHT * float(bartype_index_ssboloc.y);
 
-    // Expand the fallback quad with a left glyph lane (icon + text), matching GS layout better.
-    const float GLYPH_PAD_TILES = 4.5;
-    float glyphPad = BARHEIGHT * GLYPH_PAD_TILES;
+    // Keep labels compact even at the maximum bar height.
+    bool labels = glyphAlpha >= MINALPHA && skipGlyphsNumbers < 1.5;
+    bool icon = labels && skipGlyphsNumbers < 0.5 && (BARTYPE & BITSHOWGLYPH) != 0u;
+    bool number = labels && (BARTYPE & (BITPERCENTAGE | BITTIMELEFT | BITINTEGERNUMBER)) != 0u;
+    float glyphSize = min(BARHEIGHT, 1.0);
+    float glyphPad = glyphSize * ((icon ? 1.0 : 0.0) + (number ? 2.6 : 0.0));
     float primitiveX = mix(-BARWIDTH - glyphPad, BARWIDTH, quadPos.x);
     vec3 primitiveCoords = vec3(primitiveX, 0.0, quadPos.y * BARHEIGHT - zoffset) * BARSCALE * height_timers.y;
 
@@ -208,14 +134,12 @@ void main()
 
     gl_Position = cameraViewProj * worldPos;
 
-    g_uv = quadPos;
+    g_uv = vec2(primitiveX + BARWIDTH, quadPos.y * BARHEIGHT);
     g_value = value;
     g_rawvalue = rawvalue;
     g_color = vec4(fillColor.rgb, barAlpha);
     g_uvoffset = height_timers.w;
-    g_useOverlay = ((BARTYPE & BITUSEOVERLAY) > 0u) ? 1.0 : 0.0;
-    g_showIcon = (((BARTYPE & BITSHOWGLYPH) > 0u) && (skipGlyphsNumbers < 0.5)) ? 1.0 : 0.0;
-    g_showText = (skipGlyphsNumbers < 1.5) ? 1.0 : 0.0;
-    g_bartype = float(BARTYPE);
+    g_glyphAlpha = glyphAlpha;
+    g_bartype = icon ? BARTYPE : (BARTYPE & ~BITSHOWGLYPH);
     g_limit = height_timers.z;
 }
