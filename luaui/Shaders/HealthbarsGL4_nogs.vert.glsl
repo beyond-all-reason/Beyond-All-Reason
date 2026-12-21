@@ -14,7 +14,9 @@ layout (location = 2) in vec4 height_timers;
 layout (location = 3) in uvec4 bartype_index_ssboloc;
 layout (location = 4) in vec4 mincolor;
 layout (location = 5) in vec4 maxcolor;
-layout (location = 6) in uvec4 instData;
+layout (location = 7) in uvec4 instData;
+
+layout (location = 6) in vec4 factoryAnchor; // xyz origin, w scale (zero for standalone units)
 
 //__ENGINEUNIFORMBUFFERDEFS__
 //__DEFINES__
@@ -90,7 +92,11 @@ void main()
     if (stockpile) glyphAlpha = barAlpha;
     if (barAlpha < MINALPHA) return;
 
-    float rawvalue = UNITUNIFORMS.health / max(UNITUNIFORMS.maxHealth, 0.001);
+    float relativeHealth = UNITUNIFORMS.health / max(UNITUNIFORMS.maxHealth, 0.001);
+    float rawvalue = relativeHealth;
+    bool matchesBuild = false;
+    float scale = height_timers.y;
+    uint row = bartype_index_ssboloc.y;
     if (UNIFORMLOC < 16u) {
         rawvalue = UNITUNIFORMS.userDefined[UNIFORMLOC / 4u][UNIFORMLOC % 4u];
     }
@@ -104,10 +110,29 @@ void main()
         if ((BARTYPE & (BITPERCENTAGE | BITAMMO | BITGETPROGRESS)) != 0u && rawvalue > 0.999) return;
         // Only unit health tracks construction. Feature health uses slot 33.
         float buildProgress = UNITUNIFORMS.userDefined[0].x;
-        if (UNIFORMLOC == 32u && buildProgress > 0.0 && buildProgress < 1.0 &&
-            abs(buildProgress - rawvalue) < 0.03) return;
+        if (buildProgress > 0.0 && buildProgress < 1.0 && abs(buildProgress - relativeHealth) < 0.03) {
+            if (UNIFORMLOC == 32u) return;
+            matchesBuild = true;
+        }
     #endif
 
+    if (factoryAnchor.w > 0.0) {
+        uint factoryRow = bartype_index_ssboloc.y + bartype_index_ssboloc.w;
+        #ifndef DEBUGSHOW
+            if (matchesBuild && bartype_index_ssboloc.y > 0u) factoryRow -= 1u;
+        #endif
+        vec3 anchor = factoryAnchor.xyz + vec3(0.0, HEIGHTOFFSET, 0.0);
+        // Keep the original position if moving to the factory would clip this row.
+        vec4 clip = cameraViewProj * vec4(anchor, 1.0);
+        vec2 size = vec2(cameraProj[0][0], cameraProj[1][1]) * BARSCALE * factoryAnchor.w;
+        clip.y -= size.y * BARROWSTEP * BARHEIGHT * float(factoryRow);
+        vec2 extent = size * vec2(BARWIDTH + 3.6 * BARHEIGHT, BARHEIGHT);
+        if (all(lessThan(abs(clip.xy) + extent, vec2(clip.w)))) {
+            centerpos.xyz = anchor;
+            scale = factoryAnchor.w;
+            row = factoryRow;
+        }
+    }
     float value = stockpile ? fract(rawvalue) : clamp(rawvalue, 0.0, 1.0);
     vec4 fillColor = mix(mincolor, maxcolor, value);
     if ((BARTYPE & BITCOLORCORRECT) > 0u) {
@@ -117,7 +142,7 @@ void main()
         }
     }
 
-    float zoffset = 1.15 * BARHEIGHT * float(bartype_index_ssboloc.y);
+    float zoffset = BARROWSTEP * BARHEIGHT * float(row);
 
     // The geometry shader reserves one icon slot even for health labels.
     bool labels = glyphAlpha >= MINALPHA && skipGlyphsNumbers < 1.5;
@@ -125,7 +150,7 @@ void main()
     bool number = labels && (BARTYPE & (BITPERCENTAGE | BITTIMELEFT | BITINTEGERNUMBER)) != 0u;
     float glyphPad = BARHEIGHT * ((iconSlot ? 1.0 : 0.0) + (number ? 2.6 : 0.0));
     float primitiveX = mix(-BARWIDTH - glyphPad, BARWIDTH, quadPos.x);
-    vec3 primitiveCoords = vec3(primitiveX, 0.0, quadPos.y * BARHEIGHT - zoffset) * BARSCALE * height_timers.y;
+    vec3 primitiveCoords = vec3(primitiveX, 0.0, quadPos.y * BARHEIGHT - zoffset) * BARSCALE * scale;
 
     mat3 rotY = mat3(cameraViewInv[0].xyz, cameraViewInv[2].xyz, cameraViewInv[1].xyz);
     vec4 worldPos = vec4(centerpos.xyz + rotY * primitiveCoords, 1.0);
