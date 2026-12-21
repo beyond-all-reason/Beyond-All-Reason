@@ -35,6 +35,7 @@ return {
 		seismicsignature = 2,
 		selfdestructas = "SPYBOMBX",
 		selfdestructcountdown = 0,
+		separationdistance = 6,
 		sightdistance = 550,
 		sonarstealth = true,
 		speed = 62.5,

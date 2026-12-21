@@ -23,6 +23,7 @@ return {
 		script = "Units/ARMPW.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 429,
 		speed = 87,
 		turninplace = true,

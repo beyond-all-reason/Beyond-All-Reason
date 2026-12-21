@@ -32,6 +32,7 @@ return {
 		script = "Units/legmlv.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 450,
 		speed = 69,
 		stealth = true,

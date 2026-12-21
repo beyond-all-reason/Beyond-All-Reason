@@ -24,6 +24,7 @@ return {
 		script = "Units/ARMFLASH.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 9,
 		sightdistance = 350,
 		speed = 101,
 		trackoffset = 5,

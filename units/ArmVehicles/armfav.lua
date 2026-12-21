@@ -26,6 +26,7 @@ return {
 		script = "Units/ARMFAV.cob",
 		seismicsignature = 0,
 		selfdestructas = "tinyExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 635,
 		speed = 168,
 		trackoffset = -2,

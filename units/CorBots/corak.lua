@@ -23,6 +23,7 @@ return {
 		script = "Units/CORAK.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 520,
 		speed = 81,
 		turninplace = true,

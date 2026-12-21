@@ -24,6 +24,7 @@ return {
 		script = "Units/CORGATOR.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 9,
 		sightdistance = 330,
 		speed = 85,
 		trackoffset = 8,

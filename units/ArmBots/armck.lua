@@ -26,6 +26,7 @@ return {
 		script = "Units/ARMCK.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd-builder",
+		separationdistance = 6,
 		sightdistance = 380,
 		speed = 36,
 		terraformspeed = 450,
