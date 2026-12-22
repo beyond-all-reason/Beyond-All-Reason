@@ -120,13 +120,18 @@ end
 ---@field facing FacingInteger
 ---@field x number
 ---@field z number
+---@field grabX number
+---@field grabZ number
 ---@field orders table<UnitID, {tag: integer, options: integer}>
 ---@field spot? table
+---@field cursor? xyz
+---@field cursorShape? integer
 ---@field positions? table[]
 ---@field target? BuildOrderSpec
 ---@field valid? boolean
 ---@field spotValid? boolean
 ---@field queueConflict? boolean
+---@field overlaps? BuildOrderSpec[]
 ---@field shape? integer
 
 ---@type BuildDrag?
@@ -158,23 +163,19 @@ local function StartBuildDrag(build)
 end
 
 ---@param build BuildDrag
-local function ValidResourceSpot(build, x, z)
-	if build.positions and build.spot then
-		local builder = WG.resource_spot_builder
-		if not builder or builder.SpotHasExtractor(build.spot) then
-			return false -- an upgrade must stay on the existing extractor
-		end
-		local pos = math.getClosestPosition(x, z, build.positions)
-		if not pos or pos.x ~= x or pos.z ~= z then
-			return false
-		end
+local function ValidResourceSpot(build)
+	if not build.spot then
+		return true
 	end
-	return true
+	-- An upgrade must stay on the existing extractor.
+	local builder = WG.resource_spot_builder
+	return builder ~= nil and not builder.SpotHasExtractor(build.spot)
 end
 
 ---@param build BuildDrag
 ---@param target BuildOrderSpec
 local function CanReplaceOrders(build, target)
+	build.overlaps = nil
 	for unitID, original in pairs(build.orders) do
 		local found = false
 		for index, cmd in ipairs(spGetUnitCommands(unitID, -1) or {}) do
@@ -184,8 +185,11 @@ local function CanReplaceOrders(build, target)
 			elseif cmd.id < 0 and p and p[1] and p[2] and p[3] then
 				local facing = p[4] or 0
 				---@cast facing FacingInteger
-				if Spring.TestBuildOrderOverlap({ -cmd.id, p[1], p[2], p[3], facing }, target) then
-					return false
+				local queued = { -cmd.id, p[1], p[2], p[3], facing } ---@type BuildOrderSpec
+				if Spring.TestBuildOrderOverlap(queued, target) then
+					queued[2], queued[3], queued[4] = Spring.Pos2BuildPos(-cmd.id, p[1], p[2], p[3], facing)
+					build.overlaps = build.overlaps or {}
+					build.overlaps[#build.overlaps + 1] = queued
 				end
 			end
 		end
@@ -193,11 +197,40 @@ local function CanReplaceOrders(build, target)
 			return false
 		end
 	end
-	return true
+	return build.overlaps == nil
+end
+
+---@param build BuildDrag
+local function DrawBuildShape(build, x, y, z, alpha, handle)
+	local drawShape = WG.DrawUnitShapeGL4 ---@type (fun(...): integer?)?
+	if drawShape then
+		return drawShape(
+			build.defID,
+			x,
+			y,
+			z,
+			build.facing * math.pi / 2,
+			alpha,
+			Spring.GetMyTeamID(),
+			0.15,
+			0.3,
+			handle
+		)
+	end
+end
+
+---@param build BuildDrag
+local function ClearCursorShape(build)
+	if build.cursorShape and WG.StopDrawUnitShapeGL4 then
+		WG.StopDrawUnitShapeGL4(build.cursorShape)
+	end
+	build.cursorShape = nil
+	build.cursor = nil
 end
 
 local function ClearBuildPreview()
 	if buildDrag then
+		ClearCursorShape(buildDrag)
 		if buildDrag.shape and WG.StopDrawUnitShapeGL4 then
 			WG.StopDrawUnitShapeGL4(buildDrag.shape)
 		end
@@ -211,7 +244,7 @@ function widget:Initialize()
 		-- BuildSquare GL4 uses the snapped placement and our tag-aware queue check.
 		GetBuildPreview = function()
 			if buildDrag and buildDrag.target then
-				return buildDrag.target, buildDrag.spotValid, buildDrag.queueConflict
+				return buildDrag.target, buildDrag.spotValid, buildDrag.queueConflict, buildDrag.overlaps
 			end
 		end,
 	}
@@ -230,30 +263,43 @@ local function UpdateBuildDrag(build, mx, my, finalize)
 		ClearBuildPreview()
 		return
 	end
-	local x, y, z = Spring.Pos2BuildPos(build.defID, point[1], point[2], point[3], build.facing)
+	local px, pz = point[1] - build.grabX, point[3] - build.grabZ
+	local x, y, z = Spring.Pos2BuildPos(build.defID, px, point[2], pz, build.facing)
+	-- Update the line even while the preview stays on the same edge tile.
+	if build.positions then
+		local pos = math.getClosestPosition(px, pz, build.positions)
+		if not pos then
+			ClearBuildPreview()
+			return
+		end
+		if pos.x ~= x or pos.z ~= z then
+			if not finalize and x and y and z then
+				local cursor = build.cursor
+				if not cursor or cursor[1] ~= x or cursor[2] ~= y or cursor[3] ~= z then
+					build.cursor = { x, y, z }
+					build.cursorShape = DrawBuildShape(build, x, y, z, 0.4, build.cursorShape)
+				end
+			end
+			x, y, z = Spring.Pos2BuildPos(build.defID, pos.x, point[2], pos.z, build.facing)
+		else
+			ClearCursorShape(build)
+		end
+	end
+	if not x or not y or not z then
+		ClearBuildPreview()
+		return
+	end
 	if not finalize and build.target and build.target[2] == x and build.target[4] == z then
 		return
 	end
 	build.target = { build.defID, x, y, z, build.facing }
-	build.spotValid = ValidResourceSpot(build, x, z)
+	build.spotValid = ValidResourceSpot(build)
 	build.queueConflict = not CanReplaceOrders(build, build.target)
 	build.valid = build.spotValid
 		and not build.queueConflict
 		and Spring.TestBuildOrder(build.defID, x, y, z, build.facing) ~= 0
-	local drawShape = WG.DrawUnitShapeGL4 ---@type (fun(...): integer?)?
-	if not finalize and drawShape then
-		build.shape = drawShape(
-			build.defID,
-			x,
-			y,
-			z,
-			build.facing * math.pi / 2,
-			0.66,
-			Spring.GetMyTeamID(),
-			0.15,
-			0.3,
-			build.shape
-		)
+	if not finalize then
+		build.shape = DrawBuildShape(build, x, y, z, 0.66, build.shape)
 	end
 end
 
@@ -272,17 +318,22 @@ local function MoveBuildOrders(build)
 	end
 end
 
+local function GetBuildHalfExtents(defID, facing)
+	local def = UnitDefs[defID] ---@type table
+	local dx, dz = def.xsize * Game.squareSize / 2, def.zsize * Game.squareSize / 2
+	if facing % 2 == 1 then
+		dx, dz = dz, dx
+	end
+	return dx, dz
+end
+
 ---@param build BuildDrag
 local function DrawBuildTarget(build)
 	local target = build.target
 	if not target then
 		return
 	end
-	local def = UnitDefs[build.defID] ---@type table
-	local dx, dz = def.xsize * Game.squareSize / 2, def.zsize * Game.squareSize / 2
-	if build.facing % 2 == 1 then
-		dx, dz = dz, dx
-	end
+	local dx, dz = GetBuildHalfExtents(build.defID, build.facing)
 	local x, y, z = target[2], target[3] + 2, target[4]
 	if build.valid then
 		glColor(0.3, 1, 0.4, 1)
@@ -298,7 +349,7 @@ local function DrawBuildTarget(build)
 end
 
 local function GetWayPointsNearCursor(wpTbl, mx, my, includeBuilds)
-	local nearest = wayPtSelDistSqr
+	local nearest = math.huge
 	local build ---@type BuildDrag?
 	local selUnitsTbl = spGetSelectedUnits()
 	local numSelWayPts = 0
@@ -307,6 +358,7 @@ local function GetWayPointsNearCursor(wpTbl, mx, my, includeBuilds)
 		return numSelWayPts
 	end
 
+	local point = includeBuilds and GetMouseWorldCoors(mx, my)
 	for i = 1, #selUnitsTbl do
 		local unitID = selUnitsTbl[i]
 		local commands = spGetUnitCommands(unitID, includeBuilds and -1 or 20) or {}
@@ -314,33 +366,27 @@ local function GetWayPointsNearCursor(wpTbl, mx, my, includeBuilds)
 		for cmdNum, curCmd in ipairs(commands) do
 			local params = curCmd.params
 			if
-				includeBuilds
+				point
 				and curCmd.id < 0
 				and curCmd.tag
 				and params
 				and params[1]
-				and params[2]
 				and params[3]
 				and UnitDefs[-curCmd.id]
 			then
 				local x, z = params[1], params[3]
-				local p, q = spWorldToScreenCoords(x, params[2], z)
-				local distance = GetSqDist2D(mx, my, p, q)
-				if distance < nearest then
+				local facing = params[4] or 0
+				---@cast facing FacingInteger
+				local defID = -curCmd.id
+				---@cast defID UnitDefID
+				local dx, dz = GetBuildHalfExtents(defID, facing)
+				local grabX, grabZ = point[1] - x, point[3] - z
+				local distance = grabX * grabX + grabZ * grabZ
+				if math.abs(grabX) <= dx and math.abs(grabZ) <= dz and distance < nearest then
 					nearest = distance
-					local facing = params[4] or 0
-					---@cast facing FacingInteger
-					local defID = -curCmd.id
-					---@cast defID UnitDefID
-					build = { defID = defID, facing = facing, x = x, z = z, orders = {} }
+					build = { defID = defID, facing = facing, x = x, z = z, grabX = grabX, grabZ = grabZ, orders = {} }
 				end
-				if
-					build
-					and build.x == x
-					and build.z == z
-					and build.defID == -curCmd.id
-					and build.facing == (params[4] or 0)
-				then
+				if build and build.x == x and build.z == z and build.defID == defID and build.facing == facing then
 					build.orders[unitID] = { tag = curCmd.tag, options = curCmd.options and curCmd.options.coded or 0 }
 				end
 			elseif cmdNum <= 20 and cmdColorsTbl[curCmd.id] then
@@ -349,9 +395,6 @@ local function GetWayPointsNearCursor(wpTbl, mx, my, includeBuilds)
 				if x and y and z then
 					local p, q = spWorldToScreenCoords(x, y, z)
 					local distance = GetSqDist2D(mx, my, p, q)
-					if distance < nearest then
-						nearest, build = distance, nil
-					end
 					if distance < wayPtSelDistSqr then
 						-- save the tag of the next command
 						local wpLink = (nxtCmd and nxtCmd.tag) or nil
@@ -476,8 +519,7 @@ function widget:MousePress(mx, my, mb)
 	--   1. we have at least one unit selected
 	--   2. we have the shift key pressed
 	--   3. we pressed the LEFT mouse button (otherwise shift-move orders would break)
-	--   4. our mouse cursor is within "grabbing" radius of (at least)
-	--      one waypoint of at least one of the units we have selected
+	--   4. the cursor is inside a queued footprint or near a waypoint
 	local _, actCmdID, _, _ = spGetActiveCommand()
 	if actCmdID and actCmdID < 0 then
 		return false
@@ -544,6 +586,16 @@ function widget:DrawWorld()
 	end
 	glDepthTest(false)
 	local hasBuildSquare = WG["buildsquare-gl4"] ---@type boolean?
+	if buildDrag and buildDrag.cursor and buildDrag.target then
+		local cursor, target = buildDrag.cursor, buildDrag.target
+		gl.LineWidth(2)
+		glColor(1, 1, 0, 0.45)
+		glBeginEnd(GL.LINES, function()
+			glVertex(cursor[1], cursor[2], cursor[3])
+			glVertex(target[2], target[3], target[4])
+		end)
+		gl.LineWidth(1)
+	end
 	if buildDrag and not hasBuildSquare then
 		DrawBuildTarget(buildDrag)
 	end

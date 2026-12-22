@@ -2415,8 +2415,9 @@ end
 local function collectWidgetBuildSquare()
 	local dragger = WG.WaypointDragger ---@type table?
 	local cmd, spotValid, dragConflict
+	local overlaps ---@type BuildOrderSpec[]?
 	if dragger then
-		cmd, spotValid, dragConflict = dragger.GetBuildPreview()
+		cmd, spotValid, dragConflict, overlaps = dragger.GetBuildPreview()
 	end
 	if not cmd then
 		local quickBuild = WG.QuickBuildExtractor
@@ -2447,6 +2448,20 @@ local function collectWidgetBuildSquare()
 		placementValid and spotValid ~= false,
 		spotValid == true and not placementValid
 	)
+	-- TestBuildOrder sees physical obstructions only. The dragger excludes the moving order by tag.
+	if overlaps then
+		for _, order in ipairs(overlaps) do
+			local other = getFootprintData(order[1], order[5])
+			local ox, oz = order[2], order[4]
+			local left = (ox - x) / SQUARE_SIZE + footprint.halfXsize - other.halfXsize
+			local top = (oz - z) / SQUARE_SIZE + footprint.halfZsize - other.halfZsize
+			for row = math.max(0, top), math.min(footprint.zsize, top + other.zsize) - 1 do
+				for col = math.max(0, left), math.min(footprint.xsize, left + other.xsize) - 1 do
+					quickBuildStatuses[row * footprint.xsize + col + 1] = STATUS_BLOCKED
+				end
+			end
+		end
+	end
 	drawBuildSquare(unitDefID, x, z, facing, quickBuildStatuses, dragConflict)
 end
 
