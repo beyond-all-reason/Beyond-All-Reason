@@ -11,7 +11,7 @@
   - Armada air plant 650m → 630m
   - Cortex bot lab 5000bt → 4800bt
   - Cortex veh plant 5650bt → 5500bt
-- [Skater] 80 → 91 dmg, 1.4s → 1.6s reloadtime (DPS unchanged, 1-shots Shuriken)
+- [Skater] 80 → 91 damage, 1.4s → 1.6s reloadtime (DPS unchanged, 1-shots Shuriken)
 - [SAM, Ferret] +50% buildtime
 
 - [T2 Artillery (Mauser, Quaker)]
