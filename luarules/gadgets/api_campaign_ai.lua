@@ -90,6 +90,11 @@ if gadgetHandler:IsSyncedCode() then
 		SendToUnsynced(SYNC_ACTION, teamID, message:toString())
 	end
 
+	local function finishSquad(squadID, teamID)
+		local message = newMessage():cmdValue(topics.SQUAD_REQUEST_FINISH, squadID):toString()
+		SendToUnsynced(SYNC_ACTION, teamID, message)
+	end
+
 	local function setSquadTask(squadID, task, x, z, attackRange, teamID)
 		local message = newMessage()
 			:cmdValue(topics.SQUAD_ID, squadID)
@@ -251,6 +256,7 @@ if gadgetHandler:IsSyncedCode() then
 		SetUnitDefRetreat = setUnitDefRetreat,
 		DefineSquad = defineSquad,
 		AssembleSquad = assembleSquad,
+		FinishSquad = finishSquad,
 		SetSquadTask = setSquadTask,
 		CancelSquad = cancelSquad,
 		DisbandSquad = disbandSquad,

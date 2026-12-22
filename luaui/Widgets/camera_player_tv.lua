@@ -50,6 +50,7 @@ local prevOrderID = 1
 local currentTrackedPlayer
 local playersTS = {}
 local nextTrackingPlayerChange = os.clock() - 200
+local savedTimeLeft -- seconds the tracked player had left before a luaui reload
 
 local tsOrderedPlayers = {}
 
@@ -1136,6 +1137,13 @@ function widget:Initialize()
 		lockPlayerID = nil
 		prevLockPlayerID = nil
 	end
+	-- Lockcamera keeps its player through a luaui reload: stay with them for the time they had left
+	if toggled and savedTimeLeft and WG.lockcamera then
+		currentTrackedPlayer = WG.lockcamera.GetPlayerID()
+		if currentTrackedPlayer then
+			nextTrackingPlayerChange = os.clock() + savedTimeLeft
+		end
+	end
 	-- if humanPlayers == 0 then
 	-- 	widgetHandler:RemoveWidget()
 	-- 	return
@@ -1285,6 +1293,7 @@ end
 function widget:GetConfigData(data)
 	return {
 		toggled = toggled,
+		timeLeft = toggled and nextTrackingPlayerChange - os.clock() or nil,
 		alwaysDisplayName = alwaysDisplayName,
 		playerChangeDelay = playerChangeDelay,
 	}
@@ -1293,6 +1302,7 @@ end
 function widget:SetConfigData(data)
 	if spGetGameFrame() > 0 and data.toggled ~= nil then
 		toggled = data.toggled
+		savedTimeLeft = data.timeLeft
 	end
 	if data.alwaysDisplayName ~= nil then
 		alwaysDisplayName = data.alwaysDisplayName

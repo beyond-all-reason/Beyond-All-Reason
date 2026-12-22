@@ -4,6 +4,7 @@
 # Writes a table of results to the job summary and fails when any mission failed.
 # A mission fails when it does not load, does not end with game over, or when it logs a "new" error line.
 # The error baseline is checked from <baseling log dir>.
+# A mission with test variables also fails when a test fails or errors, or when it writes no test results.
 set -uo pipefail
 
 SHARD=$1
@@ -15,6 +16,9 @@ LOGS=$4
 EXPECTED_LOAD_FAILURES=" singleplayer/mission-api-tests/validation_test.lua "
 # These missions wait for player input that we can't test yet, so they are skipped.
 MISSIONS_NEEDING_A_PLAYER=" singleplayer/mission-api-tests/pause_test.lua "
+# These missions test behavior that is not built yet, so their tests must fail until it is.
+# squad_retaliation_test.lua: BAR-production#1938, a campaign AI squad does not fight back when hit.
+KNOWN_FAILURES=" singleplayer/mission-api-tests/squad_retaliation_test.lua "
 
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 failed=0
@@ -37,6 +41,9 @@ for mission in singleplayer/mission-api-tests/*.lua; do
   log="$LOGS/$name.log"
   startScript=$(bash .github/scripts/test_mission_start_script.sh "$mission")
   baseline="$BASELINES/$(basename "$startScript" .txt).log"
+  # Written by dbg_mission_test_results.lua into the mounted testlog directory.
+  results="tools/headless_testing/testlog/results-$name.json"
+  rm -f "$results"
 
   echo "::group::$name ($startScript)"
   result=passed
@@ -51,10 +58,24 @@ for mission in singleplayer/mission-api-tests/*.lua; do
   elif [ -n "$newErrors" ]; then
     result="$(wc -l <<< "$newErrors") error line(s) the baseline does not log"
     echo "$newErrors"
+  elif grep -qE "['\"]test\.[A-Za-z]" "$mission"; then
+    if [ ! -s "$results" ]; then
+      result="wrote no test results"
+    elif [[ $KNOWN_FAILURES == *" $mission "* ]]; then
+      cp "$results" "$LOGS/"
+      if GITHUB_STEP_SUMMARY=/dev/null bash .github/scripts/check_integration_results.sh "$results" "$name" > /dev/null; then
+        result="its tests pass, so remove it from KNOWN_FAILURES"
+      else
+        result="known failure"
+      fi
+    else
+      cp "$results" "$LOGS/"
+      bash .github/scripts/check_integration_results.sh "$results" "Test mission $name" || result="a test failed or errored"
+    fi
   fi
   echo "::endgroup::"
 
-  if [ "$result" != passed ]; then
+  if [ "$result" != passed ] && [ "$result" != "known failure" ]; then
     failed=1
     echo "::error title=Test mission failed::$name: $result"
   fi

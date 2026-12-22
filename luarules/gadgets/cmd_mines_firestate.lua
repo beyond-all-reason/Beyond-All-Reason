@@ -47,7 +47,7 @@ function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 		-- so we can safely ignore that first command, as the script already expects that firestate starting value
 		local toFireState = cmdParams[1]
 		local scriptEnv = Spring.UnitScript.GetScriptEnv(unitID)
-		if not scriptEnv then
+		if not scriptEnv or type(scriptEnv.FireStateChange) ~= "function" then
 			return
 		end
 		Spring.UnitScript.CallAsUnit(unitID, scriptEnv.FireStateChange, toFireState)

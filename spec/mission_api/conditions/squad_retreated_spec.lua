@@ -12,8 +12,8 @@ local summarizeSchema = require("mission_api.schema_spec_helper")
 local TEAM_ID = 3
 
 describe("mission_api.conditions.squad_retreated", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	it("declares its type and parameters", function()
@@ -27,25 +27,25 @@ describe("mission_api.conditions.squad_retreated", function()
 
 	it("fires when its squad has retreated", function()
 		local context = ConditionContextBuilder.new():Build()
-		onSquadRetreated(trigger({ squadName = "raiders" }), "t", context, "raiders", TEAM_ID)
+		onSquadRetreated(condition({ squadName = "raiders" }), context, "raiders", TEAM_ID)
 		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("ignores the retreats of other squads", function()
 		local context = ConditionContextBuilder.new():Build()
-		onSquadRetreated(trigger({ squadName = "raiders" }), "t", context, "guards", TEAM_ID)
+		onSquadRetreated(condition({ squadName = "raiders" }), context, "guards", TEAM_ID)
 		assert.are.equal(0, context.timesFired())
 	end)
 
 	it("fires for any squad of its team", function()
 		local context = ConditionContextBuilder.new():Build()
-		onSquadRetreated(trigger({ teamName = TEAM_ID }), "t", context, "guards", TEAM_ID)
+		onSquadRetreated(condition({ teamName = TEAM_ID }), context, "guards", TEAM_ID)
 		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("ignores the squads of other teams", function()
 		local context = ConditionContextBuilder.new():Build()
-		onSquadRetreated(trigger({ teamName = TEAM_ID }), "t", context, "guards", TEAM_ID + 1)
+		onSquadRetreated(condition({ teamName = TEAM_ID }), context, "guards", TEAM_ID + 1)
 		assert.are.equal(0, context.timesFired())
 	end)
 end)

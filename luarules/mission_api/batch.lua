@@ -11,9 +11,13 @@ local deferredCalls = {} ---@type table<integer, function>
 local deferredFirstArguments, deferredSecondArguments = {}, {}
 local deferredThirdArguments, deferredFourthArguments = {}, {}
 local deferredSubjects = {}
+local onCallFailed ---@type fun(message: string)?
 
 local function logFailure(message)
 	Spring.Log("batch.lua", LOG.ERROR, "[Mission API] " .. tostring(message))
+	if onCallFailed then
+		onCallFailed(message)
+	end
 end
 
 local function clearDeferredSubjects()
@@ -99,8 +103,14 @@ local function deferNetValue(call, subject)
 	end
 end
 
+---Calls `onFailed(message)` for each call in a batch that raises an error.
+local function reportFailedCalls(onFailed)
+	onCallFailed = onFailed
+end
+
 return {
 	Run = runBatch,
 	Defer = defer,
 	DeferNetValue = deferNetValue,
+	ReportFailedCalls = reportFailedCalls,
 }

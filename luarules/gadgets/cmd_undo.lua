@@ -46,6 +46,7 @@ if gadgetHandler:IsSyncedCode() then
 	local selfdBlastUnits = {}
 	local sceduledRestoreHeightmap = {}
 	local CMD_SELFD = CMD.SELFD
+	local SELFD_DAMAGE = Game.envDamageTypes.SelfD
 	local isEnqueuedFirst = Game.Commands.IsEnqueuedFirst
 	local enemyNearbyCacheFrame = {}
 	local enemyNearbyCacheValue = {}
@@ -114,9 +115,9 @@ if gadgetHandler:IsSyncedCode() then
 				teamSelfdUnits[teamID] = cleanedUnits
 			end
 			local cleanedBlast = {}
-			for unitID, gameframeVal in pairs(selfdBlastUnits) do
-				if gameframeVal > gameFrame - 30 then
-					cleanedBlast[unitID] = gameframeVal
+			for unitID, blast in pairs(selfdBlastUnits) do
+				if blast.gameFrame > gameFrame - 30 then
+					cleanedBlast[unitID] = blast
 				end
 			end
 			selfdBlastUnits = cleanedBlast
@@ -169,7 +170,7 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 
-				local restoreTeamID = params[11] or toTeamID
+				local restoreTeamID = params[11] == teamID and toTeamID or params[11] -- blast victims of other teams go back to their owner
 				local unitID = Spring.CreateUnit(
 					params[2],
 					unitX,
@@ -232,7 +233,12 @@ if gadgetHandler:IsSyncedCode() then
 		local accountID = BAR.Utilities.GetAccountID(playerID)
 		if _G.permissions.undo[accountID] then
 			local params = string.split(msg, ":")
-			restoreUnits(tonumber(params[2]), tonumber(params[3]), tonumber(params[4]), playerID)
+			local teamID, seconds, toTeamID = tonumber(params[2]), tonumber(params[3]), tonumber(params[4])
+			if teamID and seconds and toTeamID then
+				restoreUnits(teamID, seconds, toTeamID, playerID)
+			else
+				Spring.SendMessageToPlayer(playerID, "Usage: /luarules undo #teamid #maxSecondsAgo (#receivingteamid)")
+			end
 			return true
 		end
 	end
@@ -370,6 +376,9 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		return damage, 1
 	end
+	if not enableAlertEchos and not nullifyFriendlySelfdDgunDamage then
+		gadget.UnitPreDamaged = nil
+	end
 
 	-- log selfd units and all the deaths they caused
 	function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDefID, attackerTeamID, weaponDefID)
@@ -385,17 +394,19 @@ if gadgetHandler:IsSyncedCode() then
 				)
 		end
 
-		if (attackerID == nil and selfdCmdUnits[unitID] == true) or attackerWasSelfd then -- attackerID == nil -> selfd/reclaim
+		local diedToSelfd = weaponDefID == SELFD_DAMAGE or selfdCmdUnits[unitID] == true
+		if (attackerID == nil and diedToSelfd) or attackerWasSelfd then -- attackerID == nil -> selfd/reclaim
 			local ux, uy, uz = Spring.GetUnitPosition(unitID)
 			local health, maxHealth = Spring.GetUnitHealth(unitID)
 			local buildFacing = Spring.GetUnitBuildFacing(unitID)
 			local dx, dy, dz, rx, ry, rz = Spring.GetUnitDirection(unitID)
 			local originalTeamID = teamID -- capture before potential overwrite below
 			if attackerID ~= nil then
-				teamID = attackerTeamID or Spring.GetUnitTeam(attackerID) or teamID
+				local blast = selfdBlastUnits[attackerID]
+				teamID = blast and blast.selfdTeamID or attackerTeamID or Spring.GetUnitTeam(attackerID) or teamID
 				health = maxHealth -- health only applicable to actual selfd units
 			end
-			selfdBlastUnits[unitID] = Spring.GetGameFrame()
+			selfdBlastUnits[unitID] = { gameFrame = Spring.GetGameFrame(), selfdTeamID = teamID }
 			if teamSelfdUnits[teamID] == nil then
 				teamSelfdUnits[teamID] = {}
 			end
@@ -479,7 +490,7 @@ else -- UNSYNCED
 	end
 
 	function Undo(cmd, line, words, playerID)
-		if words[1] ~= nil and words[2] ~= nil then
+		if playerID == Spring.GetLocalPlayerID() and words[1] ~= nil and words[2] ~= nil then
 			local targetTeamID = words[1]
 			if words[3] ~= nil then
 				targetTeamID = words[3]

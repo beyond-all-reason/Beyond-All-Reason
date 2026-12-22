@@ -16,6 +16,18 @@ function widget:GetInfo()
 	}
 end
 
+local viewCommands = { [0] = "viewfps", "viewta", "viewspring", "viewrot", "viewfree" } -- by CamMode
+
+local function leaveOverview()
+	Spring.SendCommands("toggleoverview")
+	if Spring.GetCameraState().name == "ov" then
+		-- Overview came from a loaded view, not a toggle: the engine had nothing to return to and pushed
+		-- the overview itself. Pop it and switch to the player's camera.
+		Spring.SendCommands("toggleoverview")
+		Spring.SendCommands(viewCommands[Spring.GetConfigInt("CamMode", 2)] or "viewspring")
+	end
+end
+
 function widget:MouseWheel(up)
 	local alt, ctrl, meta, shift = Spring.GetModKeyState()
 
@@ -32,7 +44,7 @@ function widget:MouseWheel(up)
 
 	if up then
 		if isOverview then
-			Spring.SendCommands({ "toggleoverview" })
+			leaveOverview()
 		end
 
 		return true

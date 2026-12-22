@@ -20,7 +20,6 @@ local topic = { -- Message topic
 	ENABLE_UNITS_CONTROL = 4, -- array of unitIDs
 	DISABLE_UNITS_CONTROL = 5, -- array of unitIDs
 	SET_AI_STATE = 6, -- passive, defensive, aggressive
-	UPDATE_CEASEFIRES = 7, -- no params
 
 	SET_UNITDEF_RETREAT_HP = 11,
 	SET_FACTORY_ACTIVE = 12,
@@ -29,6 +28,9 @@ local topic = { -- Message topic
 	AI_UPDATE_LOOP_PARAMS = 15,
 	AI_CONSTRUCTION_PARAMS = 16, -- construct params
 	AI_MILITARY_PARAMS = 17,
+
+	-- Broadcasts and syncs start at 50
+	UPDATE_CEASEFIRES = 51,
 
 	-- Base starts at 100
 	BASE_REGION_ID = 101,
@@ -47,6 +49,7 @@ local topic = { -- Message topic
 	SQUAD_REQUEST_CANCEL = 203,
 	SQUAD_REQUEST_PARAMS = 204,
 	SQUAD_REQUEST_ASSEMBLE = 205,
+	SQUAD_REQUEST_FINISH = 206,
 	-- Squad starts at 210
 	SQUAD_ID = 211,
 	SQUAD_DISBAND = 212,

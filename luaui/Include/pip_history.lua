@@ -24,7 +24,7 @@ local mathMax = math.max
 local UNIT_STRIDE = 7 -- id, defID, team | flags << 8, x, z, vx + bias, vz + bias: new / keyframe / flag change (a dead record keeps its death age in the vx slot)
 local MOVE_STRIDE = 5 -- id, x, z, vx + bias, vz + bias: a known unit re-logged after drifting
 local EXPL_STRIDE = 4 -- x, z, weaponDefID + flags << 12, age
-local EVENT_STRIDE = 7 -- kind, a, b, c, d, e, age: deaths, orders, beams
+local EVENT_STRIDE = 7 -- kind, a, b, c, d, e, age: orders, beams, map drawings (2 was a death, in older logs)
 local PROJ_STRIDE = 7 -- id, weaponDefID, x, z, vx + bias, vz + bias, age: a shell's launch / course change
 local PEND_STRIDE = 2 -- id, age: the shell is gone
 local HP_STRIDE = 2 -- id, health level 0..hpStates-1 (logged on change only)
@@ -52,7 +52,6 @@ PipHistory.F_GHOST = 8 -- building that left vision: keep drawing it dimmed
 PipHistory.F_BUILDING = 16
 
 PipHistory.EV_EXPLOSION = 1 -- own stream (expl)
-PipHistory.EV_DEATH = 2 -- a = unitID, b = x, c = z, d = defID, e = team
 PipHistory.EV_COMMAND = 3 -- a = unitID, b = kind | queued << 8, c = x, d = z, e = target unitID
 PipHistory.EV_BEAM = 4 -- a = ox, b = oz, c = tx, d = tz, e = weaponDefID
 PipHistory.EV_MARK = 5 -- a = playerID, b = teamID | spectator << 8, c = x, d = z
@@ -70,7 +69,7 @@ PipHistory.CMD_OTHER = 6
 
 local F_RADAR, F_VANISH, F_DEAD, F_GHOST, F_BUILDING =
 	PipHistory.F_RADAR, PipHistory.F_VANISH, PipHistory.F_DEAD, PipHistory.F_GHOST, PipHistory.F_BUILDING
-local EV_DEATH, EV_COMMAND, EV_BEAM = PipHistory.EV_DEATH, PipHistory.EV_COMMAND, PipHistory.EV_BEAM
+local EV_COMMAND, EV_BEAM = PipHistory.EV_COMMAND, PipHistory.EV_BEAM
 local EV_MARK, EV_MAPLINE, EV_ERASE = PipHistory.EV_MARK, PipHistory.EV_MAPLINE, PipHistory.EV_ERASE
 local FEAT_CREATED, FEAT_GONE = PipHistory.FEAT_CREATED, PipHistory.FEAT_GONE
 
@@ -1115,7 +1114,6 @@ function Store:GameFrame(frame)
 			pendingDead[uid] = nil
 			local def = d[4] ~= 0 and d[4] or (tDef[uid] or 0)
 			local team = d[5] ~= 0 and d[5] or (tTeam[uid] or 0)
-			pushEvent(self, EV_DEATH, uid, d[2], d[3], def, team, frame - d[6])
 			if tSeen[uid] then
 				pushUnit(
 					self,
@@ -2298,14 +2296,17 @@ function PipHistory.loadStore(path, opts, gameID, maxFrame)
 	local count = tonumber(countLine)
 	local tickCount = tonumber(tickLine)
 	local segCount = tonumber(segLine)
+	local pos = (f:seek() or 0) + 1
+	f:close()
 	if magic ~= "PIPHIST8" or id ~= tostring(gameID) or not count or not tickCount or not segCount then
-		f:close()
 		return nil
 	end
-	local data = f:read("*a") or ""
-	f:close()
+	-- not f:read("*a"): that allocates about 12 times the file's size
+	local data = VFS.LoadFile(path, VFS.RAW)
+	if not data then
+		return nil
+	end
 	local store = PipHistory.newStore(opts)
-	local pos = 1
 	for _ = 1, segCount do
 		local nl = data:find("\n", pos, true)
 		if not nl then
@@ -2408,8 +2409,6 @@ end
 ---@field outFrame number?
 ---@field explosions table<integer, table>
 ---@field explosionCount integer
----@field deaths table<integer, table>
----@field deathCount integer
 ---@field commands table<integer, table>
 ---@field commandCount integer
 ---@field beams table<integer, table>
@@ -2485,7 +2484,6 @@ function PipHistory.newView(store)
 	self.outBuild = {}
 	self.outFrame = nil
 	self.explosions, self.explosionCount = {}, 0
-	self.deaths, self.deathCount = {}, 0
 	self.commands, self.commandCount = {}, 0
 	self.beams, self.beamCount = {}, 0
 	self.projectiles, self.projectileCount = {}, 0
@@ -2870,17 +2868,17 @@ function View:Materialize(frame)
 	return true
 end
 
--- Events whose frame lies in (frame - window, frame]; fills explosions / deaths / commands / beams.
+-- Events whose frame lies in (frame - window, frame]; fills explosions / commands / beams.
 -- Commands only reach back commandSpan frames when given.
 function View:CollectEvents(frame, window, flashSpan, commandSpan)
 	local store = self.store
 	local ticks = store.ticks
-	self.explosionCount, self.deathCount, self.commandCount, self.beamCount = 0, 0, 0, 0
+	self.explosionCount, self.commandCount, self.beamCount = 0, 0, 0
 	if #ticks == 0 then
 		return
 	end
 	local minFrame = frame - window
-	local explMin = frame - 75 -- explosions and deaths draw for at most ~2.5 s
+	local explMin = frame - 75 -- explosions draw for at most ~2.5 s
 	local markMin = frame - 120
 	local cmdMin = commandSpan and frame - commandSpan or minFrame
 	local flashMin = frame - (flashSpan or store.opts.flashFrames)
@@ -2888,8 +2886,8 @@ function View:CollectEvents(frame, window, flashSpan, commandSpan)
 	if first == 0 then
 		first = 1
 	end
-	local expl, deaths, cmds, beams = self.explosions, self.deaths, self.commands, self.beams
-	local en, dn, cn, bn = 0, 0, 0, 0
+	local expl, cmds, beams = self.explosions, self.commands, self.beams
+	local en, cn, bn = 0, 0, 0
 	local marks, lines, erases = self.marks, self.lines, self.erases
 	local mn, ln, rn = 0, 0, 0
 	local flashes, flashList = self.flashes, self.flashList
@@ -2962,18 +2960,7 @@ function View:CollectEvents(frame, window, flashSpan, commandSpan)
 				local ef = tf - arr[j + 6]
 				if ef > minFrame and ef <= frame then
 					local kind = arr[j]
-					if kind == EV_DEATH then
-						if ef > explMin then
-							dn = dn + 1
-							local d = deaths[dn]
-							if not d then
-								d = {}
-								deaths[dn] = d
-							end
-							d.unitID, d.x, d.z, d.defID, d.team, d.frame =
-								arr[j + 1], arr[j + 2], arr[j + 3], arr[j + 4], arr[j + 5], ef
-						end
-					elseif kind == EV_COMMAND and ef > cmdMin then
+					if kind == EV_COMMAND and ef > cmdMin then
 						cn = cn + 1
 						local c = cmds[cn]
 						if not c then
@@ -3050,7 +3037,7 @@ function View:CollectEvents(frame, window, flashSpan, commandSpan)
 			lines[kept], lines[i] = l, lines[kept]
 		end
 	end
-	self.explosionCount, self.deathCount, self.commandCount, self.beamCount = en, dn, cn, bn
+	self.explosionCount, self.commandCount, self.beamCount = en, cn, bn
 	self.markCount, self.lineCount, self.flashCount = mn, kept, fn
 end
 

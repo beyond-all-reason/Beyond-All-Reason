@@ -559,6 +559,7 @@ local function refreshGivecatAutocompleteFilters()
 	end
 end
 
+---@type table<string, [AllyTeamID, boolean, TeamID, PlayerID, number[]?, boolean, string, integer?]>
 local playernames = {}
 local playersList = Spring.GetPlayerList()
 local chatProcessors = {}
@@ -839,7 +840,11 @@ local function addChatLine(
 
 	local lineColor = ChatEmoji.GetLeadingColorPrefix(wordwrappedText[1])
 	local teamChatAllyTeamID
-	if lineType == LineTypes.Player and channelScope == "TEAM" and playernames[name] then
+	if
+		channelScope == "TEAM"
+		and (lineType == LineTypes.Player or lineType == LineTypes.Mapmark)
+		and playernames[name]
+	then
 		local allyTeamID = playernames[name][1]
 		-- Processors may supply their own color. Only defer the normal team-chat color.
 		if lineColor == teamChatColor(allyTeamID) then
@@ -1606,7 +1611,8 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 			skipThisMessage = shouldHideSpecMessage()
 			textcolor = colorSpecStr
 		else
-			textcolor = playernames[name][1] == myAllyTeamID and colorAllyStr or colorOtherAllyStr
+			channelScope = "TEAM"
+			textcolor = teamChatColor(playernames[name][1])
 		end
 
 		nameText, nameTag, formerTeamSquare = getColoredPlayerName(name, gameFrame, spectator)
@@ -2142,6 +2148,19 @@ function state.watchServerLink(dt)
 	end
 end
 
+-- The input is open while no one has the keyboard: a window took it meanwhile (the settings' search) and let it go
+-- on closing, so typing would trigger hotkeys. Take it back.
+function state.reclaimText()
+	if widgetHandler.textOwner or not showTextInput then
+		return
+	end
+	widgetHandler.textOwner = widget
+	if not state.mapmarkTriggerDown and not state.mapmarkTextInputPending then
+		Spring.SDLStartTextInput() -- (the window stopped it)
+	end
+	updateTextInputDlist = true
+end
+
 function widget:Update(dt)
 	if gameOver and not Spring.IsReplay() then
 		state.watchServerLink(dt)
@@ -2151,6 +2170,8 @@ function widget:Update(dt)
 	if state.mapDrawActive and not state.isMapDrawKeyPressed() then
 		state.stopMapDraw()
 	end
+
+	state.reclaimText()
 
 	if inputMode == "label" and state.mapmarkTriggerDown then
 		if state.areMapmarkTriggerKeysPressed() == false then
