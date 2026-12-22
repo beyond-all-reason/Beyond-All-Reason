@@ -91,7 +91,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function finishSquad(squadID, teamID)
-		local message = newMessage():cmdValue(topics.SQUAD_FINISH, squadID):toString()
+		local message = newMessage():cmdValue(topics.SQUAD_REQUEST_FINISH, squadID):toString()
 		SendToUnsynced(SYNC_ACTION, teamID, message)
 	end
 
