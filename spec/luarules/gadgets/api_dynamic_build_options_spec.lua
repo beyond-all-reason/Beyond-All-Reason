@@ -13,9 +13,9 @@ local CON_BOT = 7
 local BOT_LAB = 9
 
 local UNIT_DEFS = {
-	[SOLAR] = { name = "armsolar", maxThisUnit = 1000 },
-	[WIND] = { name = "armwin", maxThisUnit = 1000 },
-	[PAWN] = { name = "armpw", maxThisUnit = 1000 },
+	[SOLAR] = { name = "armsolar", maxThisUnit = 1000, customParams = {} },
+	[WIND] = { name = "armwin", maxThisUnit = 1000, customParams = {} },
+	[PAWN] = { name = "armpw", maxThisUnit = 1000, customParams = {} },
 	[CON_BOT] = { name = "armck", isBuilder = true, buildOptions = { SOLAR, WIND } },
 	[BOT_LAB] = { name = "armlab", isBuilder = true, isFactory = true, buildOptions = { PAWN } },
 }

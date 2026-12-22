@@ -256,7 +256,7 @@ local function refreshUnitInfo()
 			isGeothermalUnit[unitDefID] = true
 		end
 
-		if unitDef.maxThisUnit == 0 then
+		if unitDef.maxThisUnit == 0 or tonumber(unitDef.customParams.maxthisunit) == 0 then
 			unitRestricted[unitDefID] = true
 		end
 
