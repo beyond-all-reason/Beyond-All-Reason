@@ -1139,6 +1139,11 @@
 			"resourcesTitle": "Resources",
 			"resources": "[%{keyset}] Highlights metal spots in green and geothermal vents in yellow.\n    Occupied metal spots are shown in red."
 		},
+		"replayButtons": {
+			"restartQuestion": "Restart this replay from the beginning?",
+			"restart": "Restart",
+			"cancel": "Cancel"
+		},
 		"pauseScreen": {
 			"paused": "GAME PAUSED"
 		},

@@ -1,10 +1,18 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 describe("Replay buttons", function()
-	local function playback(path, pending)
-		local state = { frame = 90, pending = pending }
+	local function playback(path, pending, frame)
+		local state = { frame = frame or 90, pending = pending }
 		local env = SpecEnv.new({
 			widget = {},
+			widgetHandler = {
+				RegisterModalWindow = function(_, isOpen)
+					state.modal = isOpen
+				end,
+				DeregisterModalWindow = function()
+					state.modal = nil
+				end,
+			},
 			gl = {},
 			GL = {},
 			WG = { FlowUI = { Draw = {} }, fonts = { getFont = function() end } },
@@ -51,22 +59,50 @@ describe("Replay buttons", function()
 		return env.widget, state
 	end
 
-	it("keeps pause and 20x in place and restarts only on left click above them", function()
-		local buttons, state = playback("demos/test.sdfz")
+	it("adds restart below pause only after the pregame skip ends", function()
+		local buttons, state = playback("demos/test.sdfz", nil, 0)
+		assert.is_false(buttons:MousePress(15, 128, 1))
+		buttons:MousePress(15, 160, 1)
+		assert.are.equal("skip 1", state.command)
+		assert.is_false(buttons:MousePress(15, 128, 1))
+		state.frame = 2
+		buttons:GameStart()
 		buttons:MousePress(15, 160, 1)
 		assert.are.equal("pause 1", state.command)
 		buttons:MousePress(15, 490, 1)
 		assert.are.equal("setspeed 20", state.command)
-		buttons:MousePress(15, 525, 3)
-		assert.is_nil(state.script)
-		assert.is_true(buttons:MousePress(15, 525, 1))
-		assert.are.equal("demos/test.sdfz", state.pending)
+		assert.is_false(buttons:MousePress(15, 525, 1))
+		assert.is_true(buttons:MousePress(15, 128, 1))
+		assert.is_true(state.modal())
 	end)
 
-	it("reopens the local demo on stock Recoil", function()
+	it("reopens the local demo only after confirmation", function()
 		local buttons, state = playback("demos/My Replay.sdfz")
-		assert.is_true(buttons:MousePress(15, 525, 1))
+		assert.is_false(buttons:MousePress(15, 128, 3))
+		assert.is_nil(state.modal)
+		assert.is_true(buttons:MousePress(15, 128, 1))
+		assert.is_nil(state.script)
+		assert.is_nil(state.pending)
+		buttons:MousePress(590, 475, 1)
+		assert.is_nil(state.modal)
+		assert.are.equal("demos/My Replay.sdfz", state.pending)
 		assert.are.equal("[GAME]{IsHost=1;MyPlayerName=Local;DemoFile=demos/My Replay.sdfz;}", state.script)
+	end)
+
+	it("dismisses the dialog on Cancel, Escape or an outside click without reloading", function()
+		local buttons, state = playback("demos/test.sdfz")
+		buttons:MousePress(15, 128, 1)
+		buttons:MousePress(410, 475, 1)
+		assert.is_nil(state.modal)
+		buttons:MousePress(15, 128, 1)
+		assert.is_true(buttons:KeyPress(27))
+		assert.is_nil(state.modal)
+		buttons:MousePress(15, 128, 1)
+		buttons:MousePress(15, 160, 1)
+		assert.is_nil(state.modal)
+		assert.is_nil(state.command)
+		assert.is_nil(state.script)
+		assert.is_nil(state.pending)
 	end)
 
 	it("skips the recorded wait only for the restarted demo", function()
@@ -84,7 +120,7 @@ describe("Replay buttons", function()
 	it("leaves the extra area free for remote or invalid paths", function()
 		local invalid = playback("demos/bad;path.sdfz")
 		local remote = playback(nil)
-		assert.is_false(invalid:MousePress(15, 525, 1))
-		assert.is_false(remote:MousePress(15, 525, 1))
+		assert.is_false(invalid:MousePress(15, 128, 1))
+		assert.is_false(remote:MousePress(15, 128, 1))
 	end)
 end)
