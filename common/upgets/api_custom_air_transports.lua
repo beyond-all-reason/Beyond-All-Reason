@@ -586,12 +586,7 @@ function TransportAPI.GetExpectedCargo(transporterID, unloadTrace, cargoTrace)
 		local params = command.params or {}
 		if
 			cargoTrace
-			and (
-				command.id == CMD_UNLOAD_ALL
-				or command.id == CMD.UNLOAD_UNITS
-				or command.id == CMD_UNLOAD_UNIT
-				or command.id == CMD.UNLOAD_UNIT
-			)
+			and (command.id == CMD_UNLOAD_ALL or command.id == CMD.UNLOAD_UNITS or command.id == CMD_UNLOAD_UNIT)
 		then
 			local snapshot = {}
 			for j = 1, #cargo do
