@@ -4,7 +4,7 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "Replay buttons",
-		desc = "click buttons to change replay speed",
+		desc = "Control replay speed, pause and restart playback",
 		author = "knorke",
 		version = "1",
 		date = "June 2013",
@@ -19,6 +19,10 @@ local mathFloor = math.floor
 
 -- Localized Spring API for performance
 local spGetGameFrame = Spring.GetGameFrame
+local getReplayPath = Spring.GetReplayFilePath ---@type (fun(): string?)?
+local restartKey = "BARReplayRestartPath"
+local replayPath ---@type string?
+local skipPregame = false
 local spGetMouseState = Spring.GetMouseState
 local spGetViewGeometry = Spring.GetViewGeometry
 
@@ -66,12 +70,11 @@ local function point_in_rect(x1, y1, x2, y2, px, py)
 	return false
 end
 
-local function clicked_button(b)
-	local mx, my, click = spGetMouseState()
+local function clicked_button(b, mx, my)
 	local mousex = mx / vsx
 	local mousey = my / vsy
 	for i = 1, #b, 1 do
-		if click and point_in_rect(b[i].x, b[i].y, b[i].x + bWidth, b[i].y + bHeight, mousex, mousey) then
+		if point_in_rect(b[i].x, b[i].y, b[i].x + bWidth, b[i].y + bHeight, mousex, mousey) then
 			return b[i].name, i
 		end
 	end
@@ -117,10 +120,10 @@ local function draw_buttons(b)
 	font:End()
 end
 
--- the speed buttons stack up from the play/pause one (the last), each a button high
+-- Stack controls above play/pause, which stays last in the array.
 local function layoutButtons()
 	for i = 1, #buttons do
-		buttons[i].y = wPos.y + (i <= #speeds and i * bHeight or 0)
+		buttons[i].y = wPos.y + (i < #buttons and i * bHeight or 0)
 	end
 end
 
@@ -154,6 +157,17 @@ function widget:Initialize()
 	for i = 1, #speeds do
 		add_button(wPos.x, wPos.y, "  " .. speeds[i] .. "x", speeds[i])
 	end
+	-- The demo reader can close at EOF. Keep the path while it is available.
+	local path = getReplayPath and getReplayPath()
+	if path and path ~= "" and not path:find("[;{}%c]") then
+		replayPath = path
+		local pending = Spring.GetConfigString(restartKey, "")
+		skipPregame = pending == path
+		if pending ~= "" then
+			Spring.SetConfigString(restartKey, "", true)
+		end
+		add_button(wPos.x, wPos.y, " restart", "restart")
+	end
 	add_button(wPos.x, wPos.y, (spGetGameFrame() > 0 and "  ||" or "  skip"), "playpauseskip")
 	layoutButtons()
 end
@@ -181,7 +195,7 @@ function widget:DrawScreen()
 		end
 		buttonsList = gl.CreateList(draw_buttons, buttons)
 
-		local dy = (#speeds + 1) * bHeight
+		local dy = #buttons * bHeight
 		if backgroundGuishader then
 			gl.DeleteList(backgroundGuishader)
 		end
@@ -259,12 +273,20 @@ function widget:DrawScreen()
 end
 
 function widget:MousePress(x, y, button)
-	if not isActive then
-		return
+	if not isActive or button ~= 1 then
+		return false
 	end
 
-	local cb, i = clicked_button(buttons)
-	if cb == "playpauseskip" then
+	local cb, i = clicked_button(buttons, x, y)
+	if cb == "restart" then
+		if spGetGameFrame() > 0 and replayPath then
+			-- The config overlay survives a reload without writing to disk.
+			Spring.SetConfigString(restartKey, replayPath, true)
+			local player = Spring.GetConfigString("name", "UnnamedPlayer"):gsub("[;{}%c]", "_")
+			Spring.Reload("[GAME]{IsHost=1;MyPlayerName=" .. player .. ";DemoFile=" .. replayPath .. ";}")
+		end
+		return true
+	elseif cb == "playpauseskip" then
 		if spGetGameFrame() > 1 then
 			isPaused = not isPaused
 			Spring.SendCommands("pause " .. (isPaused and "1" or "0"))
@@ -280,9 +302,14 @@ function widget:MousePress(x, y, button)
 		sceduleUpdate = true
 		return true
 	end
+	return false
 end
 
 function widget:Update(dt)
+	if skipPregame then
+		skipPregame = false
+		Spring.SendCommands("skip f1")
+	end
 	prevIsActive = isActive
 	isActive = #Spring.GetSelectedUnits() == 0
 end
