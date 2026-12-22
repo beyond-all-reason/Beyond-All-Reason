@@ -17,6 +17,7 @@ widget.GetInfo = function()
 		layer = (99020 - pipNumber),
 		enabled = false,
 		handler = true,
+		component = "pip",
 	}
 end
 

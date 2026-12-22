@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -2,
 		enabled = true,
+		component = "playertv",
 	}
 end
 

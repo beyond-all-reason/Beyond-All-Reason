@@ -10,6 +10,7 @@ function widget:GetInfo()
 		layer = 2, -- after eco stats widget which is on layer 1; see Initialize()
 		handler = true,
 		enabled = false,
+		component = "spectator_hud",
 	}
 end
 

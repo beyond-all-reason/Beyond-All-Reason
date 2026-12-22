@@ -963,6 +963,20 @@
 					}
 				}
 			},
+			"HideUI": {
+				"name": "",
+				"description": ""
+			},
+			"HideUIComponents": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"elementIDs": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"IssueOrders": {
 				"name": "",
 				"description": "",
@@ -1978,6 +1992,20 @@
 				"description": "",
 				"parameters": {
 					"objectiveID": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
+			"ShowUI": {
+				"name": "",
+				"description": ""
+			},
+			"ShowUIComponents": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"elementIDs": {
 						"name": "",
 						"description": ""
 					}

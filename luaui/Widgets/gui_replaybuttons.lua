@@ -11,6 +11,7 @@ function widget:GetInfo()
 		license = "click button magic",
 		layer = 10,
 		enabled = true,
+		component = "replaybuttons",
 	}
 end
 

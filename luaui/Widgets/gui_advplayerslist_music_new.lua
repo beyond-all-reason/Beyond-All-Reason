@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -3,
 		enabled = true,
+		component = "music",
 	}
 end
 

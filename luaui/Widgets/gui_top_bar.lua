@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -95000,
 		enabled = true,
+		component = "topbar",
 		handler = true, --can use widgetHandler:x()
 	}
 end

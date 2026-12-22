@@ -10,6 +10,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -4,
 		enabled = true,
+		component = "playerlist",
 	}
 end
 

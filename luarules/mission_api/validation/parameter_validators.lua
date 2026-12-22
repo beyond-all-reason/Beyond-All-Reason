@@ -239,6 +239,13 @@ local function registerValueValidators(parameterValidators, context)
 		return validateTriggerIDList(triggerIDs)
 	end
 	parameterValidators[Types.ObjectiveIDs] = getListValidator(parameterValidators[Types.ObjectiveID])
+	local validateUIElementList = getListValidator(parameterValidators[Types.String], "UI elements table is empty")
+	parameterValidators[Types.UIElements] = function(elementIDs)
+		if type(elementIDs) == "table" and not isCompactSequence(elementIDs) then
+			return { { message = "Expected a list of UI element IDs without gaps" } }
+		end
+		return validateUIElementList(elementIDs)
+	end
 
 	parameterValidators[Types.UnitDefCounts] = function(unitDefCounts)
 		local luaTypeResult = validateTableType(unitDefCounts)
