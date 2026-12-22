@@ -338,7 +338,7 @@ local barTypeMap = { -- WHERE SHOULD WE STORE THE FUCKING COLORS?
 
 for barname, bt in pairs(barTypeMap) do
 	local cache = {}
-	for i = 1, 20 do
+	for i = 1, 24 do
 		cache[i] = 0
 	end
 
@@ -388,6 +388,7 @@ local unitDefhasShield = {} -- value is shield max power
 local unitDefReactiveArmor = {} -- value is armor health
 local unitDefCanStockpile = {} -- 0/1?
 local unitDefAmmoLimit = {} -- small fast stockpiles are really "ammo"
+local isFactory = {}
 local unitDefHeights = {} -- maps unitDefs to height
 local unitDefHideDamage = {}
 local unitDefPrimaryWeapon = {} -- the index for reloadable weapon on unitdef weapons
@@ -403,7 +404,8 @@ local unitAmmoLimit = {}
 local unitReloadWatch = {}
 
 local featureDefHeights = {} -- maps FeatureDefs to height
-local featureBars = {} -- we need this additional table of {[featureid] = {barhealth, barrez, barreclaim}}
+---@type table<number, number?>
+local featureBars = {}
 
 --local empDecline = 1 / 40 --magic
 local minReloadTime = 4 -- weapons reloading slower than this willget bars
@@ -441,7 +443,7 @@ local additionalheightaboveunit = 24 --16?
 local featureHealthDistMult = 7 -- how many times closer features have to be for their bars to show
 local featureReclaimDistMult = 2 -- how many times closer features have to be for their bars to show
 local featureResurrectDistMult = 1 -- how many times closer features have to be for their bars to show
-local glphydistmult = 3.5 -- how much closer than BARFADEEND the bar has to be to start drawing numbers/icons. Numbers closer to 1 will make the glyphs be drawn earlier, high numbers will only shows glyphs when zoomed in hard.
+local glyphDistMult = 3.5 -- how much closer than BARFADEEND the bar has to be to start drawing numbers/icons. Numbers closer to 1 will make the glyphs be drawn earlier, high numbers will only shows glyphs when zoomed in hard.
 local glyphdistmultfeatures = 1.8 -- how much closer than BARFADEEND the bar has to be to start drawing numbers/icons
 
 local unitDefSizeMultipliers = {} -- table of unitdefID to a size mult (default 1.0) to override sizing of bars per unitdef
@@ -463,7 +465,7 @@ local shaderConfig = { -- these are our shader defines
 	BARSCALE = 4.0,
 	PERCENT_VISIBILITY_MAX = 0.99,
 	TIMER_VISIBILITY_MIN = 0.0,
-	BARSTEP = 10, -- pixels to downshift per new bar
+	BARROWSTEP = 1.15, -- row spacing in bar heights
 	BOTTOMDARKENFACTOR = 0.5,
 	BARFADESTART = 3200,
 	BARFADEEND = 3800,
@@ -546,6 +548,7 @@ for udefID, unitDef in pairs(UnitDefs) do
 			primaryWeapon = i
 		end
 	end
+	isFactory[udefID] = unitDef.isFactory
 	unitDefHeights[udefID] = unitDef.height
 	unitDefSizeMultipliers[udefID] = mathMin(
 		1.45,
@@ -604,18 +607,20 @@ local function initializeInstanceVBOTable(myName, usesFeatures)
 			{ id = 1, name = "type_index_ssboloc", size = 4, type = GL.UNSIGNED_INT },
 			{ id = 2, name = "startcolor", size = 4 },
 			{ id = 3, name = "endcolor", size = 4 },
-			{ id = 4, name = "instData", size = 4, type = GL.UNSIGNED_INT },
+			{ id = 4, name = "factoryAnchor", size = 4 },
+			{ id = 5, name = "instData", size = 4, type = GL.UNSIGNED_INT },
 		}
-		unitIDAttribID = 4
+		unitIDAttribID = 5
 	else
 		layout = {
 			{ id = 2, name = "height_timers", size = 4 },
 			{ id = 3, name = "type_index_ssboloc", size = 4, type = GL.UNSIGNED_INT },
 			{ id = 4, name = "startcolor", size = 4 },
 			{ id = 5, name = "endcolor", size = 4 },
-			{ id = 6, name = "instData", size = 4, type = GL.UNSIGNED_INT },
+			{ id = 6, name = "factoryAnchor", size = 4 },
+			{ id = 7, name = "instData", size = 4, type = GL.UNSIGNED_INT },
 		}
-		unitIDAttribID = 6
+		unitIDAttribID = 7
 	end
 	newVBOTable = InstanceVBOTable.makeInstanceVBOTable(
 		layout,
@@ -692,6 +697,72 @@ end
 
 local deferUploads = false -- set while rebuilding all bars, which are then uploaded in one go
 
+---@type table<number, number?>, table<number, number?>
+local factoryFor, productFor = {}, {}
+
+-- Use the factory's origin and scale for placement only. The product keeps its own SSBO and visibility.
+local function alignProduct(unitID, factoryID)
+	if not healthBarVBO or not unitBars[unitID] or not Spring.ValidUnitID(unitID) then
+		return
+	end
+	local x, y, z, scale, rows = 0.0, 0.0, 0.0, 0.0, 0
+	if factoryID and unitBars[factoryID] then
+		local factoryDefID = spGetUnitDefID(factoryID)
+		local fx, fy, fz = spGetUnitPosition(factoryID)
+		if factoryDefID and fx and fy and fz then
+			scale = ((variableBarSizes and unitDefSizeMultipliers[factoryDefID]) or 1.0) * barScale
+			---@cast scale number
+			x, y, z = fx, fy + unitDefHeights[factoryDefID] + additionalheightaboveunit * scale, fz
+			rows = unitBars[factoryID]
+		end
+	end
+	local data = healthBarVBO.instanceData
+	for i = 1, #unitBarNames do
+		local index = healthBarVBO.instanceIDtoIndex[unitID * 16 + i] --[[@as integer?]]
+		if index then
+			local offset = (index - 1) * healthBarVBO.instanceStep
+			data[offset + 8] = rows
+			data[offset + 17], data[offset + 18], data[offset + 19], data[offset + 20] = x, y, z, scale
+			if not deferUploads then
+				InstanceVBOTable.uploadElementRange(healthBarVBO, index - 1, index)
+			end
+		end
+	end
+end
+
+local function linkFactory(factoryID, unitID)
+	local previous = productFor[factoryID]
+	if previous and previous ~= unitID then
+		factoryFor[previous] = nil
+		alignProduct(previous, nil)
+	end
+	factoryFor[unitID] = factoryID
+	productFor[factoryID] = unitID
+	if not deferUploads then
+		alignProduct(unitID, factoryID)
+	end
+end
+
+local function refreshStack(unitID)
+	if deferUploads then
+		return
+	end
+	if productFor[unitID] then
+		alignProduct(productFor[unitID], unitID)
+	elseif factoryFor[unitID] then
+		alignProduct(unitID, factoryFor[unitID])
+	end
+end
+
+-- During a rebuild either member of a pair may be added first.
+local function uploadUnitBars()
+	for productID, factoryID in pairs(factoryFor) do
+		alignProduct(productID, factoryID)
+	end
+	deferUploads = false
+	InstanceVBOTable.uploadAllElements(healthBarVBO)
+end
+
 local function addBarForUnit(unitID, unitDefID, barname, reason)
 	--Spring.Debug.TraceFullEcho()
 	if debugmode then
@@ -748,15 +819,16 @@ local function addBarForUnit(unitID, unitDefID, barname, reason)
 	healthBarTableCache[3] = unitDefAmmoLimit[unitDefID] or 0
 	healthBarTableCache[6] = unitBars[unitID] - 1 -- bar index (how manyeth per unit)
 
-	return pushElementInstance(
+	local result = pushElementInstance(
 		healthBarVBO, -- push into this Instance VBO Table
 		healthBarTableCache,
 		instanceID, -- this is the key inside the VBO Table, should be unique per unit
 		true, -- update existing element
 		deferUploads, -- noupload, dont use unless you know what you want to batch push/pop
 		unitID
-	) -- last one should be featureID!
-	-- we are returning here, to sign successful adds
+	)
+	refreshStack(unitID)
+	return result
 end
 
 local uniformcache = { 0.0 }
@@ -790,6 +862,7 @@ local function removeBarFromUnit(unitID, barname, reason) -- this will bite me i
 		end
 		unitBars[unitID] = unitBars[unitID] - 1
 		popElementInstance(healthBarVBO, instanceKey)
+		refreshStack(unitID)
 	end
 end
 
@@ -836,6 +909,12 @@ local function addBarsForUnit(unitID, unitDefID, unitTeam, unitAllyTeam, reason)
 	end
 
 	updateReloadBar(unitID, unitDefID, reason)
+	if isFactory[unitDefID] then
+		local productID = Spring.GetUnitIsBuilding(unitID)
+		if productID and Spring.GetUnitIsBeingBuilt(productID) then
+			linkFactory(unitID, productID)
+		end
+	end
 
 	if health ~= nil then
 		if build < 1 then
@@ -885,6 +964,14 @@ local function addBarsForUnit(unitID, unitDefID, unitTeam, unitAllyTeam, reason)
 end
 
 local function removeBarsFromUnit(unitID, reason)
+	local factoryID, productID = factoryFor[unitID], productFor[unitID]
+	if factoryID then
+		productFor[factoryID], factoryFor[unitID] = nil, nil
+	end
+	if productID then
+		productFor[unitID], factoryFor[productID] = nil, nil
+		alignProduct(productID, nil)
+	end
 	if unitBars[unitID] then -- bars can only exist for units addBarForUnit has counted
 		for i = 1, #unitBarNames do
 			removeBarFromUnit(unitID, unitBarNames[i], reason)
@@ -977,6 +1064,7 @@ local function init()
 	unitStockPileWatch = {}
 	unitReloadWatch = {}
 	unitBars = {}
+	factoryFor, productFor = {}, {}
 	deferUploads = true
 	for i, unitID in ipairs(Spring.GetAllUnits()) do -- gets radar blips too!
 		-- probably shouldn't be adding non-visible units
@@ -993,11 +1081,11 @@ local function init()
 			end
 		end
 	end
-	deferUploads = false
-	InstanceVBOTable.uploadAllElements(healthBarVBO)
+	uploadUnitBars()
 end
 
 local function initfeaturebars()
+	featureBars = {}
 	InstanceVBOTable.clearInstanceTable(featureHealthVBO)
 	InstanceVBOTable.clearInstanceTable(featureResurrectVBO)
 	InstanceVBOTable.clearInstanceTable(featureReclaimVBO)
@@ -1105,6 +1193,55 @@ function widget:Initialize()
 		return
 	end
 	WG.healthbars = {}
+	-- Match the point where the shader stops emitting labels, including its alpha cutoff.
+	local labelEnd = shaderConfig.BARFADEEND
+		- shaderConfig.MINALPHA * (shaderConfig.BARFADEEND - shaderConfig.BARFADESTART)
+	WG.healthbars.getLabelDistance = function(featureID)
+		if featureID then
+			local resurrect = featureResurrectVBO and featureResurrectVBO.instanceIDtoIndex[featureID]
+			return labelEnd
+				/ (glyphdistmultfeatures * (resurrect and featureResurrectDistMult or featureReclaimDistMult))
+		end
+		return labelEnd / glyphDistMult
+	end
+	WG.healthbars.getFeatureBarLayout = function(featureID, x, y, z)
+		local count = featureBars[featureID]
+		local height = featureDefHeights[Spring.GetFeatureDefID(featureID)] --[[@as number?]]
+		if count and height then
+			local step = shaderConfig.BARROWSTEP * barHeight * barScale * shaderConfig.BARSCALE
+			return x, y + height + additionalheightaboveunit + shaderConfig.HEIGHTOFFSET, z, (count - 1) * step, step
+		end
+	end
+	WG.healthbars.getBuildBarLayout = function(unitID, x, y, z)
+		if not healthBarVBO then
+			return
+		end
+		local instanceID = unitID * 16 + unitBarIndex.building
+		local index = healthBarVBO.instanceIDtoIndex[instanceID]
+		if not index then
+			return
+		end
+		local data = healthBarVBO.instanceData
+		local offset = (index - 1) * healthBarVBO.instanceStep
+		local height, scale, buildRow = data[offset + 1], data[offset + 2], data[offset + 6]
+		if not height or not scale or not buildRow then
+			return
+		end
+		local row = math.max(buildRow, (unitBars[unitID] or 1) - 1)
+		y = y + height
+		local factoryScale = data[offset + 20]
+		if factoryScale and factoryScale > 0 then
+			---@cast data table<integer, number>
+			x, y, z, scale = data[offset + 17], data[offset + 18], data[offset + 19], factoryScale
+			row = row + data[offset + 8]
+			local hp, maxHP, _, _, progress = spGetUnitHealth(unitID)
+			if hp and maxHP > 0 and math.abs(progress - hp / maxHP) < 0.03 and buildRow > 0 then
+				row = row - 1
+			end
+		end
+		local step = shaderConfig.BARROWSTEP * barHeight * scale * shaderConfig.BARSCALE
+		return x, y + shaderConfig.HEIGHTOFFSET, z, row * step, step
+	end
 	WG.healthbars.getScale = function()
 		return barScale
 	end
@@ -1148,6 +1285,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	WG.healthbars = nil
 	widgetHandler:RemoveAction("debughealthbars", "t")
 	spEcho("Healthbars GL4 unloaded hooks")
 	if type(healthBarShader) == "table" then
@@ -1178,6 +1316,12 @@ function widget:RecvLuaMsg(msg, playerID)
 	end
 end
 
+function widget.UnitCreated(_, unitID, _unitDefID, _unitTeam, builderID)
+	if builderID and isFactory[spGetUnitDefID(builderID)] and Spring.GetUnitIsBeingBuilt(unitID) then
+		linkFactory(builderID, unitID)
+	end
+end
+
 function widget:VisibleUnitAdded(unitID, unitDefID, unitTeam)
 	addBarsForUnit(unitID, unitDefID, unitTeam, nil, "VisibleUnitAdded")
 end
@@ -1192,6 +1336,7 @@ end
 
 function widget:VisibleUnitsChanged(extVisibleUnits, extNumVisibleUnits)
 	unitBars = {}
+	factoryFor, productFor = {}, {}
 	unitShieldWatch = {}
 	unitReactiveArmorWatch = {}
 	unitCaptureWatch = {}
@@ -1207,8 +1352,7 @@ function widget:VisibleUnitsChanged(extVisibleUnits, extNumVisibleUnits)
 	for unitID, unitDefID in pairs(extVisibleUnits) do
 		addBarsForUnit(unitID, unitDefID, nil, nil, "VisibleUnitsChanged")
 	end
-	deferUploads = false
-	InstanceVBOTable.uploadAllElements(healthBarVBO) -- upload them all
+	uploadUnitBars() -- upload them all
 end
 
 function widget:PlayerChanged(playerID)
@@ -1455,7 +1599,7 @@ function widget:DrawScreenEffects()
 		if not debugmode then
 			healthBarShader:SetUniform("cameraDistanceMult", 1.0)
 		end
-		healthBarShader:SetUniform("cameraDistanceMultGlyph", glphydistmult)
+		healthBarShader:SetUniform("cameraDistanceMultGlyph", glyphDistMult)
 		healthBarShader:SetUniform("skipGlyphsNumbers", skipGlyphsNumbers) --0.0 is everything,  1.0 means only numbers, 2.0 means only bars,
 		if healthBarVBO.usedElements > 0 then
 			if useGeometryShader then
