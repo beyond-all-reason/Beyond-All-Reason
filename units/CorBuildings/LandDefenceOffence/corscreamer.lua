@@ -149,6 +149,7 @@ return {
 			[1] = {
 				badtargetcategory = "NOTAIR LIGHTAIRSCOUT",
 				def = "COR_ADVSAM",
+				fastautoretargeting = true,
 				onlytargetcategory = "VTOL",
 			},
 		},
