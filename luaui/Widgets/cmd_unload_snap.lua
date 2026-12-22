@@ -48,7 +48,6 @@ local RECENT_SECONDS = 2 -- an order shows up in the queue only after a round tr
 local ARRIVE_TURN_DIST = 64 -- closer than this the transport arrives without turning to face the pad
 local CROSS_SIZE = 20
 local SHOW_FALLBACK_PADS = true -- a pad for a selection with nothing aboard, claimed or flying in, to show where it could unload
-local PAD_OVERLAP = 0.25 -- share of a pad's width that the pads of passengers set down side by side may overlap
 local STANDING_MARGIN = 4 -- kept off a standing unit's radius
 local SPREAD_PACKING = 1.77 -- spiral points sit about radius * this / sqrt(count) apart
 local GOLDEN_ANGLE = math.pi * (3 - math.sqrt(5))
@@ -288,12 +287,10 @@ local function standingClear(x, y, z, ignore)
 	return true
 end
 
----@param overlap number? share of the width the boxes may overlap
-local function overlaps(x, z, hx, hz, rects, overlap)
-	local keep = 1 - (overlap or 0)
+local function overlaps(x, z, hx, hz, rects)
 	for i = 1, #rects do
 		local rect = rects[i]
-		if mathAbs(x - rect.x) < (hx + rect.hx) * keep and mathAbs(z - rect.z) < (hz + rect.hz) * keep then
+		if mathAbs(x - rect.x) < hx + rect.hx and mathAbs(z - rect.z) < hz + rect.hz then
 			return true
 		end
 	end
@@ -339,13 +336,9 @@ end
 
 ---@param reserved UnloadRect[]
 ---@param ignore table<integer, true>? a named drop: keep off standing units, but for these
----@param keepX number? room to keep clear of the reserved spots, the pad's own size when nil
----@param keepZ number?
----@param overlap number? share of a pad's width it may overlap the reserved ones
 ---@return number? x, number? y, number? z, number budget
-local function findPadSpot(padDefID, cx, cz, reserved, budget, ignore, keepX, keepZ, overlap)
+local function findPadSpot(padDefID, cx, cz, reserved, budget, ignore)
 	local hx, hz = defHalfX[padDefID], defHalfZ[padDefID]
-	keepX, keepZ = keepX or hx, keepZ or hz
 	for i = 1, #searchOffsets do
 		if budget <= 0 then
 			break
@@ -353,7 +346,7 @@ local function findPadSpot(padDefID, cx, cz, reserved, budget, ignore, keepX, ke
 		local wx, wz = cx + searchOffsets[i].dx, cz + searchOffsets[i].dz
 		if wx > hx and wz > hz and wx < mapSizeX - hx and wz < mapSizeZ - hz then
 			local bx, by, bz = spPos2BuildPos(padDefID, wx, spGetGroundHeight(wx, wz), wz)
-			if not overlaps(bx, bz, keepX, keepZ, reserved, overlap) then
+			if not overlaps(bx, bz, hx, hz, reserved) then
 				budget = budget - 1
 				local free = spotFree(padDefID, bx, by, bz, 0)
 				if free and (not ignore or standingClear(bx, by, bz, ignore)) then
@@ -743,10 +736,9 @@ local function addNamedPad(p, transportID, passengerID, x, z, reserved, budget)
 	if not (defID and padDefID) then
 		return budget
 	end
-	local px, py, pz
-	local hx, hz ---@type number?, number? the pad's own footprint is the room a passenger takes
 	local own = ownUnits(transportID)
-	px, py, pz, budget = findPadSpot(padDefID, x, z, reserved, budget, own, hx, hz, 0)
+	local px, py, pz
+	px, py, pz, budget = findPadSpot(padDefID, x, z, reserved, budget, own)
 	if not (px and py and pz) then
 		p.failed[#p.failed + 1] = { unitID = transportID, padDefID = padDefID, passengerID = passengerID, x = x, z = z }
 		return budget
@@ -759,8 +751,6 @@ local function addNamedPad(p, transportID, passengerID, x, z, reserved, budget)
 		y = py,
 		z = pz,
 		passengerID = passengerID,
-		hx = hx,
-		hz = hz,
 		spots = {},
 	}
 	if building then
