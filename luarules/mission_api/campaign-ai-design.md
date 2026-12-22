@@ -41,6 +41,14 @@ The author can limit what the AI does in the absence of a request with a list of
 
 Any specific value set by the mission is not overwritten by AI states or other AI guesswork.
 
+## Bases
+
+- A base is where one team builds structures and defends them. It is composed of regions defined
+  from the mission script with their own rules for building and defending in and around them.
+- The AI never infers base information, e.g. from structures or terrain, including for a player.
+- An AI team with no base regions can build anywhere but in an allied team's base regions.
+- The AI can patrol, repair, and resurrect in an ally's base, but it does not reclaim there.
+
 ## Unit control
 
 - A unit is only ever in exactly one task.
@@ -49,12 +57,10 @@ Any specific value set by the mission is not overwritten by AI states or other A
 
 ### Squads
 
-- A squad is a group of combat units. A mission squad carries out a requested behavior. The AI
-  places mobile combat units that are not in a mission squad into AI squads.
-- Only the mission or an existing mission squad's recruitment settings add units to a mission
-  squad. Only finished, mobile combat units join squads.
-- The AI does not let a combat unit roam far from its assigned position. The assigned position of a
-  unit in a squad is with the squad.
+- A squad is a group of combat units. A mission squad carries out a requested task. The AI assigns
+  mobile combat units that are not in a mission squad to AI squads.
+- The AI does not let a combat unit roam far from its assigned position. The default requested
+  position of a unit in a mission squad is with the squad.
 
 ### Other units
 
@@ -66,21 +72,13 @@ Any specific value set by the mission is not overwritten by AI states or other A
 ### Inference
 
 Inference is a decision that the AI makes from its own evaluation of the game state, such as the
-threat in an area, instead of from the values that the mission gives the AI.
+structures or threats in an area, instead of from the values that the mission gives the AI.
 
 - The AI uses inference-driven searches and updates for AI squads and its non-squad units.
 - The AI uses mission-specific searches and updates for mission squads. Missions can specify the
   squad's goal position, attack range, and target list, for example.
 - The AI uses inference for a mission squad only when inference is enabled for that squad, only in
   limited cases, and only within the squad's task (namely: it cannot infer a change of task).
-
-## Bases
-
-- A base is where one team builds structures and defends them. It is composed of regions defined
-  from the mission script with their own rules for building and defending in and around them.
-- The AI never infers base information, e.g. from structures or terrain, including for a player.
-- An AI team with no base regions can build anywhere but in an allied team's base regions.
-- The AI can patrol, repair, and resurrect in an ally's base, but it does not reclaim there.
 
 ## Architecture decisions
 
