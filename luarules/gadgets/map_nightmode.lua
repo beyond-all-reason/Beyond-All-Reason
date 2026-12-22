@@ -365,6 +365,9 @@ if not gadgetHandler:IsSyncedCode() then
 	local function SetNightMode(cmd, line, words, playerID)
 		-- line is the full line
 		-- words is a table here, of each of the words AFTER /luarules NightMode a b c -> {a,b,c}
+		if playerID ~= Spring.GetLocalPlayerID() then
+			return
+		end
 		Spring.Echo("SetNightMode", cmd, line, words, playerID)
 		if #words <= 1 then
 			Spring.Echo("Resetting Lighting")
@@ -388,10 +391,16 @@ if not gadgetHandler:IsSyncedCode() then
 	end
 
 	local function NightModeToggle(cmd, line, words, playerID)
+		if playerID ~= Spring.GetLocalPlayerID() then
+			return
+		end
 		transitionenabled = not transitionenabled
 	end
 
 	local function PrintSun(cmd, line, words, playerID)
+		if playerID ~= Spring.GetLocalPlayerID() then
+			return
+		end
 		Spring.Echo("Current sun settings are")
 		local sun = GetLightingAndAtmosphere()
 		EchoSun(sun)

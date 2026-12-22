@@ -271,8 +271,10 @@ function gadget:UnitSeismicPing(x, y, z, strength, allyTeam, unitID, unitDefID)
 		pingCount = pingCount + 1
 		pings[pingCount] = ping
 
-		-- Inform LuaUI with full payload; widgets that only use first args stay compatible.
-		Script.LuaUI.UnitSeismicPing(x, y, z, strength, allyTeam, unitID, unitDefID)
+		-- With full view the engine calls LuaUI itself, including the unit's identity.
+		if not fullview then
+			Script.LuaUI.UnitSeismicPing(x, y, z, strength, allyTeam)
+		end
 	end
 end
 
