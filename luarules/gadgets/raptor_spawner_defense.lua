@@ -1041,10 +1041,12 @@ if gadgetHandler:IsSyncedCode() then
 
 			if canSpawnBurrow then
 				foundLocation = true
-				local burrowID =
-					CreateUnit(config.burrowName, spawnPosX, spawnPosY, spawnPosZ, mRandom(0, 3), raptorTeamID)
-				if burrowID then
-					SetupBurrow(burrowID, spawnPosX, spawnPosY, spawnPosZ)
+				if not GG.UnitTypeLimits.IsAtLimit(raptorTeamID, config.burrowDef) then
+					local burrowID =
+						CreateUnit(config.burrowName, spawnPosX, spawnPosY, spawnPosZ, mRandom(0, 3), raptorTeamID)
+					if burrowID then
+						SetupBurrow(burrowID, spawnPosX, spawnPosY, spawnPosZ)
+					end
 				end
 			else
 				timeOfLastSpawn = GetGameSeconds
@@ -1181,6 +1183,10 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function SpawnQueen()
+		if GG.UnitTypeLimits.IsAtLimit(raptorTeamID, UnitDefNames[config.queenName].id) then
+			return nil
+		end
+
 		local bestScore = 0
 		local bestBurrowID
 		local sx, sy, sz
@@ -1649,6 +1655,7 @@ if gadgetHandler:IsSyncedCode() then
 							mRandom()
 								< config.spawnChance * math.min((GetGameSeconds / config.gracePeriodInitial), 1)
 							and (currentCountOfTurretDef <= maxAllowedToSpawn)
+							and not GG.UnitTypeLimits.IsAtLimit(raptorTeamID, UnitDefNames[uName].id)
 						then
 							if i <= numOfTurrets or mRandom() <= numOfTurrets % 1 then
 								local attempts = 0
@@ -2170,7 +2177,8 @@ if gadgetHandler:IsSyncedCode() then
 				spawnQueue[i] = nil
 				return
 			end
-			local unitID = CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
+			local unitID = not GG.UnitTypeLimits.IsAtLimit(defs.team, UnitDefNames[defs.unitName].id)
+				and CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
 
 			if unitID then
 				if (not defs.squadID) or (defs.squadID and defs.squadID == 1) then

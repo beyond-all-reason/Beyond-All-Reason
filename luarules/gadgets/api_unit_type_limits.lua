@@ -124,6 +124,7 @@ if gadgetHandler:IsSyncedCode() then
 				local limit = getLimit(teamID, unitDefID)
 				return limit, limit and getCount(teamID, unitDefID) or nil
 			end,
+			IsAtLimit = atLimit,
 			--- Unit types that share a count and a limit, starting from their lowest limit. Used for unitdef families.
 			CountTogether = countTogether,
 		}
