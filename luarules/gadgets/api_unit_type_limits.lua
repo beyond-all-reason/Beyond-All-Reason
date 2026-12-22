@@ -7,7 +7,7 @@ function gadget:GetInfo()
 		author = "PtaQ",
 		date = "2026",
 		license = "GNU GPL, v2 or later",
-		layer = 1, -- after the Mission API
+		layer = 1, -- after the Build Blocking API
 		enabled = true,
 	}
 end
