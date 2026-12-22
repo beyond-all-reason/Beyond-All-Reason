@@ -122,7 +122,7 @@ end
 ---@return boolean compatible
 ---@return boolean capacityExceeded
 ---@return boolean knownFit
-local function loadEligibility(unitID, owed)
+local function loadEligibility(unitID, seatDeltas)
 	local size = TransportAPI.GetPassengerSize(unitID)
 	local slotKey = "transporterHasSlotOfSize" .. size
 	local compatible, capacityExceeded, knownFit = false, true, false
@@ -130,12 +130,12 @@ local function loadEligibility(unitID, owed)
 		local transportID = transports[i]
 		if spGetUnitRulesParam(transportID, slotKey) == true then
 			compatible = true
-			local amount = owed == EMPTY and 0 or owed[transportID]
+			local seatDelta = seatDeltas == EMPTY and 0 or seatDeltas[transportID]
 			local used = spGetUnitRulesParam(transportID, "transporterUsedSeats")
 			local capacity = spGetUnitRulesParam(transportID, "transporterSeats")
-			if amount == nil or amount == false or type(used) ~= "number" or type(capacity) ~= "number" then
+			if seatDelta == nil or seatDelta == false or type(used) ~= "number" or type(capacity) ~= "number" then
 				capacityExceeded = false
-			elseif used + amount + size <= capacity then
+			elseif used + seatDelta + size <= capacity then
 				capacityExceeded = false
 				knownFit = true
 			end

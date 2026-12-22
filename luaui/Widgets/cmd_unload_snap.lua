@@ -64,7 +64,6 @@ local spGetMyTeamID = Spring.GetMyTeamID
 local spGetTeamUnits = Spring.GetTeamUnits
 local spGetUnitIsTransporting = Spring.GetUnitIsTransporting
 local spGetUnitTransporter = Spring.GetUnitTransporter
-local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitCommands = Spring.GetUnitCommands
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
@@ -640,7 +639,7 @@ local function hasShift(options)
 	return type(options) == "number" and options % 64 >= CMD.OPT_SHIFT
 end
 
----@type fun(transportID: integer, passengers: integer[], padX: number, padZ: number, from: UnloadPad?, exact: boolean?): UnloadSpot[], number
+---@type fun(transportID: integer, passengers: integer[], padX: number, padZ: number, from: UnloadPad?, exact: boolean?, roster: integer[]?): UnloadSpot[], number
 local landingSpots
 
 ---@param extraUnit integer?
