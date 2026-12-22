@@ -73,7 +73,7 @@ local lastAppliedIconScale = nil
 local function checkGuishader(force)
 	dlistGuishader = WG.FlowUI.guishaderCheckDlist(dlistGuishader, "minimap", function()
 		RectRound(backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4], elementCorner)
-	end, force)
+	end, force, "Minimap")
 end
 
 -- Hidden as an interface component (widgetHandler:HideComponents) the engine's minimap would still take
@@ -400,7 +400,7 @@ function widget:DrawScreen()
 		end
 
 		if dlistGuishader and WG.guishader then
-			WG.guishader.InsertDlist(dlistGuishader, "minimap")
+			WG.guishader.InsertDlist(dlistGuishader, "minimap", nil, "Minimap")
 		end
 		if
 			not uiBgTex

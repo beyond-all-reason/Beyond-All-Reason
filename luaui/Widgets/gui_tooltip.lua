@@ -877,7 +877,9 @@ function widget:Initialize()
 		---@param value string|number|table|nil Tooltip body: text, or a table of parts.
 		---@param delay number? Seconds of hover before it appears. Defaults to the widget's delay.
 		---@param title string|number|nil Tooltip heading.
-		WG.tooltip.AddTooltip = function(name, area, value, delay, title)
+		---@param component string? The caller's interface component (its GetInfo component): no
+		---tooltip while that is hidden.
+		WG.tooltip.AddTooltip = function(name, area, value, delay, title, component)
 			if
 				(
 					(value ~= nil or title ~= nil)
@@ -895,6 +897,7 @@ function widget:Initialize()
 				end
 				tooltips[name].area = area
 				tooltips[name].delay = delay
+				tooltips[name].component = component or tooltips[name].component
 				if (value ~= nil or title ~= nil) and changed(tooltips[name], value, title) then
 					setText(name, value, title)
 				end
@@ -1245,6 +1248,7 @@ function widget:DrawScreen()
 				and tooltip.area
 				and tooltip.area[4] ~= nil
 				and math_isInRect(x, y, tooltip.area[1], tooltip.area[2], tooltip.area[3], tooltip.area[4])
+				and not (tooltip.component and widgetHandler:IsComponentHidden(tooltip.component))
 			)
 		then
 			if tooltip.area == nil then

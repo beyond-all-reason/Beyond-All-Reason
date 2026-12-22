@@ -141,7 +141,7 @@ local function updateUI()
 		end)
 
 		if WG.guishader then
-			WG.guishader.InsertDlist(dlistGuishader, "converter_usage")
+			WG.guishader.InsertDlist(dlistGuishader, "converter_usage", nil, "Converter Usage")
 		end
 	end
 
@@ -176,7 +176,7 @@ local function updateUI()
 				.. "\n\255\255\120\050"
 				.. warningTooltipText2
 		end
-		WG.tooltip.AddTooltip("converter_usage", area, tooltipText, nil, tooltipTitle)
+		WG.tooltip.AddTooltip("converter_usage", area, tooltipText, nil, tooltipTitle, "topbar")
 		tooltipDirty = false
 	end
 	displayedWarningLevel = warningLevel

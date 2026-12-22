@@ -1778,7 +1778,7 @@ function widget:DrawScreen()
 	else
 		tracy.ZoneBeginN("W:OrderMenu:DrawScreen:Visible")
 		if displayListGuiShader and WG.guishader then
-			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu")
+			WG.guishader.InsertDlist(displayListGuiShader, "ordermenu", nil, "Order menu")
 		end
 		if doUpdate and displayListOrders then
 			displayListOrders = gl.DeleteList(displayListOrders)

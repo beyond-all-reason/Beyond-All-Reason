@@ -3119,10 +3119,12 @@ end
 --      widgetHandler:HideComponents("tutorial", { "buildmenu", "minimap" })
 --      widgetHandler:HideComponents("tutorial", { "chat" }, true)
 --      widgetHandler:ShowComponents("tutorial")
---  A hidden panel loses the filtered call-ins above; a drag it had going finishes. Its Update, its
---  keybinds and DefaultCommand still run, so outside the filtered call-ins it must not react to the
---  mouse (tooltip, cursor, sound, hover state, orders) nor own the text input while
---  widgetHandler:ModalAllows(widget) is false. A panel that has to keep those call-ins adds
+--  A hidden panel loses the filtered call-ins above and its keybinds do nothing; a drag it had going
+--  still gets its release, to finish or to drop. Its Update and DefaultCommand still run, so outside
+--  the filtered call-ins it must not react to the mouse (tooltip, cursor, sound, hover state, orders)
+--  nor own the text input while widgetHandler:ModalAllows(widget) is false. Its blur and its area
+--  tooltips go with it when it names itself as their owner (WG.guishader.Insert*) and its component
+--  (WG.tooltip.AddTooltip). A panel that has to keep those call-ins and keybinds adds
 --      hidesItself = true,
 --  and asks widgetHandler:IsComponentHidden("chat") itself. Windows and the menu buttons never hide.
 --
@@ -3253,6 +3255,7 @@ local function resolveHiddenComponents(handler)
 		end
 	end
 	componentHide.widgets, componentHide.names, componentHide.filtering = widgets, names, filtering
+	handler.actionHandler.mutedWidgets = filtering and widgets or nil -- their keybinds do nothing meanwhile
 	-- cached visibility elsewhere (the guishader stencil) has to be rebuilt
 	modalRevision = modalRevision + 1
 end

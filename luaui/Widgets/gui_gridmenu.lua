@@ -1704,7 +1704,7 @@ local function checkGuishader(force)
 				RectRound(backgroundRect.x, backgroundRect.y, backgroundRect.xEnd, backgroundRect.yEnd, elementCorner)
 			end)
 			if activeBuilder then
-				WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Grid menu")
 			end
 		end
 	elseif dlistGuishader then
@@ -1979,17 +1979,26 @@ function widget:Update(dt)
 
 	if WG.guishader and prevBuildmenuShows ~= buildmenuShows and dlistGuishader then
 		if buildmenuShows then
-			WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
+			WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Grid menu")
 		else
 			WG.guishader.RemoveDlist("buildmenu")
 		end
+	end
+
+	-- hidden, the hover goes: the info panel and the tooltips read WG.buildmenu.hoverID
+	local allowed = widgetHandler:ModalAllows(widget)
+	if hoveredRect and not allowed then
+		for _, cellRect in pairs(cellRects) do
+			cellRect.opts.clicked = nil
+		end
+		resetHovered()
 	end
 
 	if not buildmenuShows then
 		return
 	end
 
-	if activeBuilder then
+	if activeBuilder and allowed then
 		updateHoverState()
 	end
 
@@ -3036,7 +3045,7 @@ local function checkGuishaderBuilders()
 					elementCorner
 				)
 			end)
-			WG.guishader.InsertDlist(dlistGuishaderBuilders, "buildmenubuilders")
+			WG.guishader.InsertDlist(dlistGuishaderBuilders, "buildmenubuilders", nil, "Grid menu")
 			dlistGuishaderBuildersNext = gl.CreateList(function()
 				RectRound(
 					nextBuilderRect.x,
@@ -3046,7 +3055,7 @@ local function checkGuishaderBuilders()
 					elementCorner * 0.5
 				)
 			end)
-			WG.guishader.InsertDlist(dlistGuishaderBuildersNext, "buildmenubuildersnext")
+			WG.guishader.InsertDlist(dlistGuishaderBuildersNext, "buildmenubuildersnext", nil, "Grid menu")
 		end
 	elseif dlistGuishaderBuilders then
 		prevSelectedBuildersCount = 0
@@ -3076,7 +3085,7 @@ function widget:DrawScreen()
 	else
 		if WG.guishader then
 			if dlistGuishader then
-				WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Grid menu")
 			end
 			checkGuishaderBuilders()
 		end

@@ -444,7 +444,7 @@ local function checkGuishader(force)
 				RectRound(backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4], elementCorner)
 			end)
 			if selectedBuilderCount > 0 then
-				WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Build menu")
 			end
 		end
 	elseif dlistGuishader then
@@ -771,6 +771,11 @@ end
 local sec = 0
 function widget:Update(dt)
 	tracy.ZoneBeginN("W:BuildMenu:Update")
+	-- DrawScreen clears it, but does not run while hidden
+	if WG.buildmenu and WG.buildmenu.hoverID and not widgetHandler:ModalAllows(widget) then
+		WG.buildmenu.hoverID = nil
+	end
+
 	if delayRefresh and spGetGameSeconds() >= delayRefresh then
 		clear()
 		doUpdate = true
@@ -861,7 +866,7 @@ function widget:Update(dt)
 
 	if WG.guishader and prevBuildmenuShows ~= buildmenuShows and dlistGuishader then
 		if buildmenuShows then
-			WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
+			WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Build menu")
 		else
 			WG.guishader.RemoveDlist("buildmenu")
 		end

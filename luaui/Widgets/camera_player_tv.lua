@@ -613,7 +613,7 @@ local function refreshUiDrawing()
 				)
 			end
 		end)
-		WG.guishader.InsertDlist(backgroundGuishader, "playertv", true)
+		WG.guishader.InsertDlist(backgroundGuishader, "playertv", true, "Player-TV")
 		showBackgroundGuishader = true
 	end
 end
@@ -805,7 +805,7 @@ function widget:Update(dt)
 	local mx, my = spGetMouseState()
 	local prevButtonHovered = buttonHovered
 	buttonHovered = nil
-	if math_isInRect(mx, my, left, bottom, right, top) then
+	if widgetHandler:ModalAllows(widget) and math_isInRect(mx, my, left, bottom, right, top) then
 		if
 			showTrackingButtons
 			and not aiTeams[myTeamID]
@@ -871,7 +871,7 @@ local function drawContent()
 			WG.guishader.RemoveDlist("playertv")
 		end
 	elseif backgroundGuishader and not showBackgroundGuishader then
-		WG.guishader.InsertDlist(backgroundGuishader, "playertv", true)
+		WG.guishader.InsertDlist(backgroundGuishader, "playertv", true, "Player-TV")
 		showBackgroundGuishader = true
 	end
 

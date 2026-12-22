@@ -742,6 +742,12 @@ function widget:Update(dt)
 	end
 
 	local mx, my, lb, mb, rb, moffscreen = GetMouseState()
+	if not widgetHandler:ModalAllows(widget) then
+		-- hidden: as if the mouse were elsewhere, which closes the menu and lets go of the info panel
+		mx, my, lb, mb, rb = -math.huge, -math.huge, false, false, false
+		buildoptionsArea = nil
+		pressedFac, pressedBOpt = -2, -2 -- matches no hover, so a release acts on nothing
+	end
 	if (lb or mb or rb) and openedMenu == -1 then
 		return false
 	end
@@ -947,7 +953,7 @@ function widget:Update(dt)
 
 					if dlistGuishader2 then
 						WG.guishader.RemoveDlist("buildbar2")
-						WG.guishader.InsertDlist(dlistGuishader2, "buildbar2")
+						WG.guishader.InsertDlist(dlistGuishader2, "buildbar2", nil, "BuildBar")
 					end
 				else
 					backgroundOptionsRect = nil
@@ -1454,7 +1460,7 @@ function widget:DrawScreen()
 			end
 		else
 			if dlistGuishader then
-				WG.guishader.InsertDlist(dlistGuishader, "buildbar")
+				WG.guishader.InsertDlist(dlistGuishader, "buildbar", nil, "BuildBar")
 			end
 		end
 	end
@@ -1554,7 +1560,7 @@ function widget:DrawScreen()
 			end)
 			if dlistGuishader2 then
 				WG.guishader.RemoveDlist("buildbar2")
-				WG.guishader.InsertDlist(dlistGuishader2, "buildbar2")
+				WG.guishader.InsertDlist(dlistGuishader2, "buildbar2", nil, "BuildBar")
 			end
 			lastGuishaderMenu = openedMenu
 		end

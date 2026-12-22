@@ -121,7 +121,7 @@ local function refreshUiDrawing()
 		guishaderList = glCreateList(function()
 			RectRound(left, bottom, right, top, elementCorner, 1, 0, 0, 1)
 		end)
-		WG.guishader.InsertDlist(guishaderList, "displayinfo", true)
+		WG.guishader.InsertDlist(guishaderList, "displayinfo", true, "AdvPlayersList Game Info")
 	end
 
 	if right - left >= 1 and top - bottom >= 1 then

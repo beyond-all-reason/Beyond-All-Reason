@@ -154,7 +154,7 @@ local function checkGuishader(force)
 				((posY - height > 0 or posX <= 0) and 1 or 0),
 				((posY - height > 0 and posX > 0) and 1 or 0)
 			)
-		end, force)
+		end, force, "Idle Builders")
 	end
 end
 

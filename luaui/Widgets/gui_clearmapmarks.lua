@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -5, -- set to -5 to draw mascotte on top of advplayerlist
 		enabled = true,
+		component = "clearmapmarks",
 	}
 end
 
@@ -65,7 +66,8 @@ local function createList(size)
 			{ xPos - usedImgSize, yPos, xPos, yPos + usedImgSize },
 			BAR.I18N("ui.clearMapmarks.tooltipctrl"),
 			nil,
-			BAR.I18N("ui.clearMapmarks.tooltip")
+			BAR.I18N("ui.clearMapmarks.tooltip"),
+			"clearmapmarks"
 		)
 	end
 end

@@ -65,7 +65,7 @@ local usedHeight = 0
 local uiTexWidth = 1
 local hovered = false
 local numGroups = 0
-local tip = { content = nil, groups = false, auto = false } -- the tooltip, made when first hovered
+local tip = { content = nil, groups = false, auto = false, wasHidden = false } -- the tooltip, made when first hovered
 local selectedUnits = Spring.GetSelectedUnits() or {}
 
 function widget:LanguageChanged()
@@ -202,7 +202,7 @@ local function checkGuishader(force)
 				((posY - height > 0 or posX <= 0) and 1 or 0),
 				((posY - height > 0 and posX > 0) and 1 or 0)
 			)
-		end, force)
+		end, force, "Unit Groups")
 	end
 end
 
@@ -686,6 +686,14 @@ function widget:Update(dt)
 	end
 
 	doUpdate = false
+	local allowed = widgetHandler:ModalAllows(widget)
+	if not allowed then
+		hovered = false
+		tip.wasHidden = true
+	elseif tip.wasHidden then
+		tip.wasHidden = false
+		sec = 1 -- redraw right away: the last drawing may still show the hover
+	end
 	sec = sec + dt
 	sec2 = sec2 + dt
 
@@ -714,7 +722,8 @@ function widget:Update(dt)
 
 	local x, y, b = spGetMouseState()
 	if
-		backgroundRect
+		allowed
+		and backgroundRect
 		and math_isInRect(x, y, backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4])
 	then
 		hovered = true
