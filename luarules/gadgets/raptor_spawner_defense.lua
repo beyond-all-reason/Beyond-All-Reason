@@ -1649,7 +1649,6 @@ if gadgetHandler:IsSyncedCode() then
 							mRandom()
 								< config.spawnChance * math.min((GetGameSeconds / config.gracePeriodInitial), 1)
 							and (currentCountOfTurretDef <= maxAllowedToSpawn)
-							and not GG.UnitTypeLimits.IsAtLimit(raptorTeamID, UnitDefNames[uName].id)
 						then
 							if i <= numOfTurrets or mRandom() <= numOfTurrets % 1 then
 								local attempts = 0
