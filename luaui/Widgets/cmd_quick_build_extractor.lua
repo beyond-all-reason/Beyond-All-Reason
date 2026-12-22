@@ -501,7 +501,11 @@ function widget:Update(dt)
 		buildPress = nil
 		clearGhostBuild()
 	end
-	if not widgetHandler:ModalAllows(widget) or select(2, spGetActiveCommand()) then
+	if
+		not widgetHandler:ModalAllows(widget)
+		or select(2, spGetActiveCommand())
+		or (WG.WaypointDragger and WG.WaypointDragger.GetBuildPreview())
+	then
 		buildPress = nil
 		clearGhostBuild()
 		return
