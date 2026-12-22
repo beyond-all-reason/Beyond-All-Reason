@@ -6,7 +6,7 @@ local GADGET_PATH = "luarules/gadgets/api_unit_type_limits.lua"
 local TOWER, SOLAR, WALL = 50, 51, 52
 
 -- A world of units { id = { team, def, building, dead, x, z, facing } } and the engine calls the gadget reads.
--- opts: frame at load, missionAPI, forcedTeam, maxThisUnit = { [def] = limit } from the unit definitions,
+-- opts: frame at load, forcedTeam, maxThisUnit = { [def] = limit } from the unit definitions,
 -- restrictions = { [def] = limit } from the start script, and published = { [team] = { [def] = reasons } }, the blocks
 -- that build blocking published before a reload.
 local function loadGadget(units, opts)
@@ -100,7 +100,6 @@ local function loadGadget(units, opts)
 			end,
 		},
 	})
-	env.GG.MissionAPI = opts.missionAPI
 	env.GG.IsTransferForced = function(teamID)
 		return teamID == opts.forcedTeam
 	end
@@ -324,15 +323,6 @@ describe("api_unit_type_limits", function()
 		forcedLimits.Set(1, TOWER, 1)
 		assert.is_true(forced:AllowUnitTransfer(5, TOWER, 0, 1, false))
 		assert.is_false(forced:AllowUnitTransfer(1, TOWER, 1, 0, false), "to another team")
-	end)
-
-	it("lets the mission's own TransferUnits through at the limit", function()
-		local missionAPI = { transferringUnits = true }
-		local inMission, missionLimits = loadGadget(units, { missionAPI = missionAPI })
-		missionLimits.Set(1, TOWER, 1)
-		assert.is_true(inMission:AllowUnitTransfer(5, TOWER, 0, 1, false))
-		missionAPI.transferringUnits = nil
-		assert.is_false(inMission:AllowUnitTransfer(5, TOWER, 0, 1, false))
 	end)
 
 	-- The engine runs builders one after another: the first one's unit exists before the second is asked.

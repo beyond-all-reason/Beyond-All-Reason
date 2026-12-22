@@ -179,8 +179,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:AllowUnitTransfer(unitID, unitDefID, oldTeam, newTeam, capture)
-		local byMission = GG.MissionAPI ~= nil and GG.MissionAPI.transferringUnits == true
-		return capture or byMission or GG.IsTransferForced(newTeam) or not atLimit(newTeam, unitDefID)
+		return capture or GG.IsTransferForced(newTeam) or not atLimit(newTeam, unitDefID)
 	end
 
 	function gadget:AllowFeatureBuildStep(builderID, builderTeam, featureID, featureDefID, part)
