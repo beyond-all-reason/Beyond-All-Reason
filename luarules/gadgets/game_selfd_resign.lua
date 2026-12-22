@@ -175,11 +175,13 @@ else -- UNSYNCED
 	local myTeamID = Spring.GetLocalTeamID()
 
 	local function emitSelfdAnalytics(eventType, unitCount, selfdUnitCount, strikes)
+		if Spring.IsReplay() or Spring.GetSpectatingState() then
+			return
+		end
 		if not GG.Analytics then
 			return
 		end
 		local eventData = {
-			time = Spring.GetGameFrame(),
 			unitCount = unitCount,
 			selfdUnitCount = selfdUnitCount,
 		}
