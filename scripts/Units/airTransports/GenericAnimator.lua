@@ -150,11 +150,11 @@ function GenericAnimator.TransportDestroyed()
 				and UnitDefs[passengerDefID]
 				and UnitDefs[passengerDefID].customParams.paratrooper
 			if not isParatrooper and passengerData.animProgress and passengerData.animProgress > 0 then
-				local health = spGetUnitHealth(passengerID)
-				---@cast health -?
+				local _,maxHealth = spGetUnitHealth(passengerID)
+				---@cast maxHealth -?
 				spAddUnitDamage(
 					passengerID,
-					health * passengerData.animProgress * CARGO_KILL_DAMAGE_RATIO,
+					maxHealth * passengerData.animProgress * CARGO_KILL_DAMAGE_RATIO,
 					0,
 					-1,
 					CARGO_KILL_WEAPON_ID
