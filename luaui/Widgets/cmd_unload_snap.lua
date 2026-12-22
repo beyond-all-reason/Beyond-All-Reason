@@ -32,7 +32,6 @@ local UNLOAD_COMMANDS = {
 	[CMD.UNLOAD_UNITS] = true,
 	[CMD.UNLOAD_UNIT] = true,
 }
-local QUEUED_UNLOAD_COMMANDS = UNLOAD_COMMANDS
 -- the engine command that does the same for a transport without a tractor beam
 local ENGINE_UNLOAD = {
 	[CMD_UNLOAD_ALL] = CMD.UNLOAD_UNITS,
@@ -414,7 +413,7 @@ local function collectQueuedPads(transports)
 		for j = 1, #queue do
 			local params = queue[j].params
 			local commandID = queue[j].id
-			if QUEUED_UNLOAD_COMMANDS[commandID] and params and params[1] and params[2] and params[3] then
+			if UNLOAD_COMMANDS[commandID] and params and params[1] and params[2] and params[3] then
 				-- a queued building takes its own footprint, everything else the unload pad
 				local passengerID = (NAMED_UNLOAD_COMMANDS[commandID] and params[4] or nil) --[[@as UnitID?]]
 				local buildingDefID = passengerID and spGetUnitDefID(passengerID)
@@ -604,7 +603,7 @@ landingSpots = function(transportID, passengers, padX, padZ, from, exact)
 	local sinA, cosA = mathSin(arrive), mathCos(arrive)
 	for i = 1, #layout do
 		local passenger = layout[i]
-		local ox, oz = 0, 0
+		local ox, oz = 0, 0 ---@type number, number
 		if not exact then
 			ox, oz = turned(passenger.fwd, passenger.side, sinA, cosA)
 		end
@@ -1095,7 +1094,7 @@ local function dropHere(transportID, passengerID)
 	end
 	-- in front of the transport's other orders, behind the unloads already there: quick clicks go down in order
 	local front = 0
-	while queue[front + 1] and QUEUED_UNLOAD_COMMANDS[queue[front + 1].id] do
+	while queue[front + 1] and UNLOAD_COMMANDS[queue[front + 1].id] do
 		front = front + 1
 	end
 	local append = front > 0

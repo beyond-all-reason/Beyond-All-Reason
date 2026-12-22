@@ -278,8 +278,8 @@ end
 function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY, goalZ, unloadAll)
 	local isAreaUnload = unloadAll
 	if isAreaUnload == nil then
-		local Q = spGetUnitCommands(transporterID, 2)
-		local first, second = Q and Q[1], Q and Q[2]
+		local queue = spGetUnitCommands(transporterID, 2)
+		local first, second = queue and queue[1], queue and queue[2]
 		local noTargetUnit = first and not (first.params and first.params[4])
 		isAreaUnload = first
 			and (
@@ -292,19 +292,19 @@ function TransportAPI.GetUnloadTargets(transporterID, passengerID, goalX, goalY,
 		local units = spGetUnitIsTransporting(transporterID)
 		local writeIndex = 1
 		local passengerIDs = {}
-		local gy = spGetGroundHeight(goalX, goalZ)
-		for idx = 1, #units do
-			local uID = units[idx]
-			if TransportAPI.HasAmphibCargo({ uID }) then
+		local groundHeight = spGetGroundHeight(goalX, goalZ)
+		for index = 1, #units do
+			local targetID = units[index]
+			if TransportAPI.HasAmphibCargo({ targetID }) then
 				-- Amphibious units float at water level (y=0); land units need ground contact.
-				passengerIDs[writeIndex] = uID
+				passengerIDs[writeIndex] = targetID
 				writeIndex = writeIndex + 1
 			else
 				-- land units require valid ground position, exclude from unloadees if this is not the case
-				local uHeight = spGetUnitHeight(uID)
-				---@cast uHeight -?
-				if uHeight + gy > 0 then
-					passengerIDs[writeIndex] = uID
+				local unitHeight = spGetUnitHeight(targetID)
+				---@cast unitHeight -?
+				if unitHeight + groundHeight > 0 then
+					passengerIDs[writeIndex] = targetID
 					writeIndex = writeIndex + 1
 				end
 			end
@@ -361,11 +361,11 @@ end
 ---@return UnitID[]
 local function queuedLoads(transporterID)
 	local list = {}
-	local Q = spGetUnitCommands(transporterID, -1)
-	---@cast Q +?
-	if Q then
-		for i = 1, #Q do
-			local cmd = Q[i]
+	local queue = spGetUnitCommands(transporterID, -1)
+	---@cast queue +?
+	if queue then
+		for i = 1, #queue do
+			local cmd = queue[i]
 			local passengerID = cmd.id == CMD_LOAD_UNIT and cmd.params and cmd.params[1] ---@as UnitID|false
 			if passengerID and spValidUnitID(passengerID) then
 				list[#list + 1] = passengerID

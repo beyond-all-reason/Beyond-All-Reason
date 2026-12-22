@@ -286,7 +286,11 @@ end
 
 -- the command a path is given with: a tractor beam transport takes its own unload command, not the engine's
 local function PathCmd()
-	if usingCmd == CMD_UNLOADUNIT and selectedUnitsCount == 1 and spFindUnitCmdDesc(selectedUnits[1], CMD_UNLOAD_ALL) then
+	if
+		usingCmd == CMD_UNLOADUNIT
+		and selectedUnitsCount == 1
+		and spFindUnitCmdDesc(selectedUnits[1], CMD_UNLOAD_ALL)
+	then
 		return CMD_UNLOAD_ALL
 	end
 	return usingCmd

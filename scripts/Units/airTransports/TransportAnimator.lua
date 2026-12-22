@@ -370,8 +370,8 @@ function TransportAnimator.Load(passengerData, doAnim)
 		spSetUnitBlocking(passengerData.id, nil, nil, false, false) -- should not collide with projectiles or ray segments while attached
 	else
 		passengerData.animProgress = nil
-		local count = CargoHandler.Unregister(passengerData.id, cargo)
-		if count == 0 then
+		local remainingCargoCount = CargoHandler.Unregister(passengerData.id, cargo)
+		if remainingCargoCount == 0 then
 			TransportAnimator.HasCargo(false)
 		end
 	end

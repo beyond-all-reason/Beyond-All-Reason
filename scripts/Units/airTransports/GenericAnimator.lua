@@ -14,7 +14,7 @@ local spSetUnitBlocking = Spring.SetUnitBlocking
 
 -- CONSTANTS
 local ALLIED_READ = CargoHandler.ALLIED_READ
-local CARGO_KILL_DAMAGE_RATIO = 2 -- fraction of current HP dealt to each passenger on transporter death, scaled by animProgress
+local CARGO_KILL_DAMAGE_RATIO = 2 -- fraction of max HP dealt to each passenger on transporter death, scaled by animProgress
 local CARGO_KILL_WEAPON_ID = -6 -- -CSolidObject::DAMAGE_EXTSOURCE_KILLED; skipped by engine (releaseHeld=true), applied manually here
 
 -- VARIABLES
@@ -35,7 +35,7 @@ local destructionHandled = false
 ---@param sfxStr string  pipe-separated SFX key names (e.g. "SHATTER|NO_HEATCLOUD"), see the SFX table in the engine (LuaConstCOB.cpp)
 ---@return number bitmask
 local function resolveSFX(sfxStr)
-	local val = 0
+	local val = 0 ---@type number
 	local seen = {}
 	for key in sfxStr:gmatch("[^|]+") do
 		local flag = SFX[key]
@@ -150,7 +150,7 @@ function GenericAnimator.TransportDestroyed()
 				and UnitDefs[passengerDefID]
 				and UnitDefs[passengerDefID].customParams.paratrooper
 			if not isParatrooper and passengerData.animProgress and passengerData.animProgress > 0 then
-				local _,maxHealth = spGetUnitHealth(passengerID)
+				local _, maxHealth = spGetUnitHealth(passengerID)
 				---@cast maxHealth -?
 				spAddUnitDamage(
 					passengerID,
