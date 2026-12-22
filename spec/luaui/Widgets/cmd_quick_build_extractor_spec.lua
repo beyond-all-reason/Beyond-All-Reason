@@ -183,6 +183,21 @@ describe("Quick Build right-click", function()
 		quick:SelectionChanged({ 11 })
 	end)
 
+	it("hides its hover ghost while a queued building is being dragged", function()
+		quick:Update(1)
+		assert.is_not_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		env.WG.WaypointDragger = {
+			GetBuildPreview = function()
+				return { 7, 100, 0, 100, 0 }
+			end,
+		}
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		env.WG.WaypointDragger = nil
+		quick:Update(1)
+		assert.is_not_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+	end)
+
 	it("uses the animated cursor for a buildable T1 to T2 mex upgrade", function()
 		hoveredDef = 8
 		quick:Update(1)

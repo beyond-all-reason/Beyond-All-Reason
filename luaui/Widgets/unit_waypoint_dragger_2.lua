@@ -3,7 +3,7 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "Waypoint Dragger",
-		desc = "Enables Waypoint Dragging",
+		desc = "Shift-drag waypoints and queued buildings with the left mouse button",
 		author = "Kloot",
 		date = "Aug. 8, 2007 [updated Aug. 14, 2009]",
 		license = "GNU GPL v2",
@@ -73,13 +73,14 @@ local function GetCommandColor(cmdID)
 end
 
 local function GetMouseWorldCoors(mx, my)
-	local cwc
 	if spIsAboveMiniMap(mx, my) then
-		--cwc = Spring.MinimapMouseToWorld(mx, my) -- Spring.MinimapMouseToWorld was removed
-	else
-		_, cwc = spTraceScreenRay(mx, my, true)
+		return
 	end
-	return cwc
+	local _, point = spTraceScreenRay(mx, my, true)
+	if type(point) == "table" then
+		---@cast point xyz
+		return point
+	end
 end
 
 local function GetSqDist2D(x, y, p, q)
@@ -113,7 +114,192 @@ local function GetCommandWorldPosition(cmd)
 	return nil, nil, nil, nil
 end
 
-local function GetWayPointsNearCursor(wpTbl, mx, my)
+-- Keep one blueprint under the cursor, including matching orders on other selected builders.
+---@class (private) BuildDrag
+---@field defID UnitDefID
+---@field facing FacingInteger
+---@field x number
+---@field z number
+---@field orders table<UnitID, {tag: integer, options: integer}>
+---@field spot? table
+---@field positions? table[]
+---@field target? BuildOrderSpec
+---@field valid? boolean
+---@field spotValid? boolean
+---@field queueConflict? boolean
+---@field shape? integer
+
+---@type BuildDrag?
+local buildDrag
+
+---@param build BuildDrag
+local function StartBuildDrag(build)
+	local def = UnitDefs[build.defID] ---@type table
+	local geo = def.needGeo == true
+	if geo or def.extractsMetal > 0 then
+		local finder = WG.resource_spot_finder
+		if not finder or (not geo and finder.isMetalMap) then
+			return false
+		end
+		local closest = geo and finder.GetClosestGeoSpot or finder.GetClosestMexSpot
+		build.spot = closest(build.x, build.z)
+		if not build.spot then
+			return false
+		end
+		-- The spot finder accounts for the complete metal patch or the actual vent footprint.
+		build.positions = finder.GetBuildingPositions(build.spot, build.defID, build.facing, false)
+		local origin = math.getClosestPosition(build.x, build.z, build.positions)
+		if not origin or origin.x ~= build.x or origin.z ~= build.z then
+			return false
+		end
+	end
+	buildDrag = build
+	return true
+end
+
+---@param build BuildDrag
+local function ValidResourceSpot(build, x, z)
+	if build.positions and build.spot then
+		local builder = WG.resource_spot_builder
+		if not builder or builder.SpotHasExtractor(build.spot) then
+			return false -- an upgrade must stay on the existing extractor
+		end
+		local pos = math.getClosestPosition(x, z, build.positions)
+		if not pos or pos.x ~= x or pos.z ~= z then
+			return false
+		end
+	end
+	return true
+end
+
+---@param build BuildDrag
+---@param target BuildOrderSpec
+local function CanReplaceOrders(build, target)
+	for unitID, original in pairs(build.orders) do
+		local found = false
+		for index, cmd in ipairs(spGetUnitCommands(unitID, -1) or {}) do
+			local p = cmd.params
+			if cmd.tag == original.tag then
+				found = cmd.id == -build.defID and (index > 1 or not Spring.GetUnitIsBuilding(unitID))
+			elseif cmd.id < 0 and p and p[1] and p[2] and p[3] then
+				local facing = p[4] or 0
+				---@cast facing FacingInteger
+				if Spring.TestBuildOrderOverlap({ -cmd.id, p[1], p[2], p[3], facing }, target) then
+					return false
+				end
+			end
+		end
+		if not found then
+			return false
+		end
+	end
+	return true
+end
+
+local function ClearBuildPreview()
+	if buildDrag then
+		if buildDrag.shape and WG.StopDrawUnitShapeGL4 then
+			WG.StopDrawUnitShapeGL4(buildDrag.shape)
+		end
+		buildDrag.shape = nil
+		buildDrag.target = nil
+	end
+end
+
+function widget:Initialize()
+	WG.WaypointDragger = {
+		-- BuildSquare GL4 uses the snapped placement and our tag-aware queue check.
+		GetBuildPreview = function()
+			if buildDrag and buildDrag.target then
+				return buildDrag.target, buildDrag.spotValid, buildDrag.queueConflict
+			end
+		end,
+	}
+end
+
+function widget:Shutdown()
+	ClearBuildPreview()
+	buildDrag = nil
+	WG.WaypointDragger = nil
+end
+
+---@param build BuildDrag
+local function UpdateBuildDrag(build, mx, my, finalize)
+	local point = GetMouseWorldCoors(mx, my)
+	if not point then
+		ClearBuildPreview()
+		return
+	end
+	local x, y, z = Spring.Pos2BuildPos(build.defID, point[1], point[2], point[3], build.facing)
+	if not finalize and build.target and build.target[2] == x and build.target[4] == z then
+		return
+	end
+	build.target = { build.defID, x, y, z, build.facing }
+	build.spotValid = ValidResourceSpot(build, x, z)
+	build.queueConflict = not CanReplaceOrders(build, build.target)
+	build.valid = build.spotValid
+		and not build.queueConflict
+		and Spring.TestBuildOrder(build.defID, x, y, z, build.facing) ~= 0
+	local drawShape = WG.DrawUnitShapeGL4 ---@type (fun(...): integer?)?
+	if not finalize and drawShape then
+		build.shape = drawShape(
+			build.defID,
+			x,
+			y,
+			z,
+			build.facing * math.pi / 2,
+			0.66,
+			Spring.GetMyTeamID(),
+			0.15,
+			0.3,
+			build.shape
+		)
+	end
+end
+
+---@param build BuildDrag
+local function MoveBuildOrders(build)
+	local target = build.target
+	if not target or not build.valid or (target[2] == build.x and target[4] == build.z) then
+		return
+	end
+	for unitID, cmd in pairs(build.orders) do
+		-- Insert before the original tag so queue changes during the drag cannot reorder the build.
+		local params = { cmd.tag, -build.defID, cmd.options, target[2], target[3], target[4], build.facing }
+		if spGiveOrderToUnit(unitID, CMD.INSERT, params, 0) then
+			spGiveOrderToUnit(unitID, CMD.REMOVE, { cmd.tag }, 0)
+		end
+	end
+end
+
+---@param build BuildDrag
+local function DrawBuildTarget(build)
+	local target = build.target
+	if not target then
+		return
+	end
+	local def = UnitDefs[build.defID] ---@type table
+	local dx, dz = def.xsize * Game.squareSize / 2, def.zsize * Game.squareSize / 2
+	if build.facing % 2 == 1 then
+		dx, dz = dz, dx
+	end
+	local x, y, z = target[2], target[3] + 2, target[4]
+	if build.valid then
+		glColor(0.3, 1, 0.4, 1)
+	else
+		glColor(1, 0.25, 0.2, 1)
+	end
+	glBeginEnd(GL.LINE_LOOP, function()
+		glVertex(x - dx, y, z - dz)
+		glVertex(x - dx, y, z + dz)
+		glVertex(x + dx, y, z + dz)
+		glVertex(x + dx, y, z - dz)
+	end)
+end
+
+local function GetWayPointsNearCursor(wpTbl, mx, my, includeBuilds)
+	local nearest = wayPtSelDistSqr
+	local build ---@type BuildDrag?
 	local selUnitsTbl = spGetSelectedUnits()
 	local numSelWayPts = 0
 
@@ -123,30 +309,69 @@ local function GetWayPointsNearCursor(wpTbl, mx, my)
 
 	for i = 1, #selUnitsTbl do
 		local unitID = selUnitsTbl[i]
-		local commands = spGetUnitCommands(unitID, 20)
-		if commands then
-			for cmdNum = 1, #commands do
-				local curCmd = commands[cmdNum]
-				if cmdColorsTbl[curCmd.id] then
-					local nxtCmd = commands[cmdNum + 1]
-					local x, y, z, fr = GetCommandWorldPosition(curCmd)
-					if x and y and z then
-						local p, q = spWorldToScreenCoords(x, y, z)
-						if GetSqDist2D(mx, my, p, q) < wayPtSelDistSqr then
-							-- save the tag of the next command
-							local wpLink = (nxtCmd and nxtCmd.tag) or nil
-							local wpData = { x, y, z, fr, wpLink, curCmd, unitID }
-							local wpKey = tostring(unitID) .. "-" .. tostring(curCmd.tag)
+		local commands = spGetUnitCommands(unitID, includeBuilds and -1 or 20) or {}
+		---@cast commands Command[]
+		for cmdNum, curCmd in ipairs(commands) do
+			local params = curCmd.params
+			if
+				includeBuilds
+				and curCmd.id < 0
+				and curCmd.tag
+				and params
+				and params[1]
+				and params[2]
+				and params[3]
+				and UnitDefs[-curCmd.id]
+			then
+				local x, z = params[1], params[3]
+				local p, q = spWorldToScreenCoords(x, params[2], z)
+				local distance = GetSqDist2D(mx, my, p, q)
+				if distance < nearest then
+					nearest = distance
+					local facing = params[4] or 0
+					---@cast facing FacingInteger
+					local defID = -curCmd.id
+					---@cast defID UnitDefID
+					build = { defID = defID, facing = facing, x = x, z = z, orders = {} }
+				end
+				if
+					build
+					and build.x == x
+					and build.z == z
+					and build.defID == -curCmd.id
+					and build.facing == (params[4] or 0)
+				then
+					build.orders[unitID] = { tag = curCmd.tag, options = curCmd.options and curCmd.options.coded or 0 }
+				end
+			elseif cmdNum <= 20 and cmdColorsTbl[curCmd.id] then
+				local nxtCmd = commands[cmdNum + 1]
+				local x, y, z, fr = GetCommandWorldPosition(curCmd)
+				if x and y and z then
+					local p, q = spWorldToScreenCoords(x, y, z)
+					local distance = GetSqDist2D(mx, my, p, q)
+					if distance < nearest then
+						nearest, build = distance, nil
+					end
+					if distance < wayPtSelDistSqr then
+						-- save the tag of the next command
+						local wpLink = (nxtCmd and nxtCmd.tag) or nil
+						local wpData = { x, y, z, fr, wpLink, curCmd, unitID }
+						local wpKey = tostring(unitID) .. "-" .. tostring(curCmd.tag)
 
-							wpTbl[wpKey] = wpData
-							numSelWayPts = numSelWayPts + 1
-						end
+						wpTbl[wpKey] = wpData
+						numSelWayPts = numSelWayPts + 1
 					end
 				end
 			end
 		end
 	end
 
+	if build then
+		for key in pairs(wpTbl) do
+			wpTbl[key] = nil
+		end
+		return StartBuildDrag(build) and 1 or 0
+	end
 	return numSelWayPts
 end
 
@@ -269,7 +494,7 @@ function widget:MousePress(mx, my, mb)
 	if mb ~= 1 then
 		return false
 	end
-	numWayPts = GetWayPointsNearCursor(selWayPtsTbl, mx, my)
+	numWayPts = GetWayPointsNearCursor(selWayPtsTbl, mx, my, true)
 	if numWayPts == 0 then
 		return false
 	end
@@ -277,16 +502,34 @@ function widget:MousePress(mx, my, mb)
 end
 
 function widget:MouseMove(mx, my, mdx, mdy, mb)
+	if buildDrag then
+		UpdateBuildDrag(buildDrag, mx, my, false)
+		return
+	end
 	MoveWayPoints(selWayPtsTbl, mx, my, false)
 	return false
 end
 
 function widget:MouseRelease(mx, my, mb)
+	if buildDrag then
+		local build = buildDrag
+		if mb == 1 and select(4, spGetModKeyState()) and build.target then
+			UpdateBuildDrag(build, mx, my, true)
+			MoveBuildOrders(build)
+		end
+		ClearBuildPreview()
+		buildDrag = nil
+		return false
+	end
 	MoveWayPoints(selWayPtsTbl, mx, my, true)
 	return false
 end
 
 function widget:Update(_)
+	if buildDrag and (not select(4, spGetModKeyState()) or not widgetHandler:IsMouseOwner()) then
+		ClearBuildPreview()
+		buildDrag = nil
+	end
 	-- remove waypoints that units have
 	-- "passed" in some sense since the
 	-- MousePress event was received
@@ -300,6 +543,10 @@ function widget:DrawWorld()
 		return
 	end
 	glDepthTest(false)
+	local hasBuildSquare = WG["buildsquare-gl4"] ---@type boolean?
+	if buildDrag and not hasBuildSquare then
+		DrawBuildTarget(buildDrag)
+	end
 	for _, wpData in pairs(selWayPtsTbl) do
 		local cmd = wpData[6]
 		local nx, ny, nz = wpData[1], wpData[2], wpData[3]
