@@ -5,30 +5,13 @@
   - Fixed: Ground and amphibious cargo can properly be ordered to unload over water.
   - Fixed: Hover units can move again after being dropped on water.
   - Fixed: Load orders wait for ongoing unload animations, and unshifted unload orders correctly replace the existing queue.
-  - Improved: Load and unload previews, area loading, and factory-guarding transports better account for queued pickups and drops.
+  - Improved: Load and unload previews, area loading, and factory-guarding transports better account for queued orders and ongoing beam animations. Unload previews and snapping also account for other queued unloads, even after deselection. Point unloads over deep water prioritize amphibious cargo and plan a shore follow-up for remaining land cargo.
   - Improved: Unload placement no longer reveals hidden obstacles when orders are given. Transports can adjust to blocked landing sites and return to the requested site if it becomes clear.
   - Improved: Amphibious unload commands can be queued/planned when the cargo is still unknown (empty or not yet loaded).
   - Improved: Targeted unit-specific load and unload orders are now exempt from being repeated.
-  - Right-click offers Load for size-compatible cargo even when full; hold Ctrl to force known-overcapacity single-target load orders.
-  - Load previews show seats before and after the hovered passenger, explicit unknown capacity, and clearer fit/full colors.
-  - Queued area loads remain usable when future capacity is uncertain; tentative pickup lines are orange.
-  - Normal Unload orders leave buildings aboard. Use Unload Buildings to place them; press the unload key again to switch between mobile units and buildings. Building placement previews stay near the cursor when multiple transports are selected.
-  - Building placement drops one building per click. Shift-drag draws a line, Ctrl+Shift locks its axis, Alt+Shift fills a box, and Ctrl+Alt+Shift draws a hollow box. Blocked slots are skipped; queued placements use green footprints.
-  - Mixed building cargo is placed one type per click or drag, advancing in unit-type order between gestures. Ordered icons and remaining counts appear beside the cursor.
-  - Unload snapping starts at the engine's nearest suitable site and keeps valid earlier pads when later drops need replanning.
-  - Landing previews use terrain-eligible projected cargo and show what each queued unload will release.
-  - Future cargo previews estimate compatible passenger slots instead of stacking at the transport center, then follow actual slot assignments as loading begins.
-  - Queued unload pads and cargo previews remain visible and reserved after deselecting their transports.
-  - Empty transports only receive unload orders while Ctrl is held, including area and current-position unloads. Pads prioritize known cargo (amber), uncertain cargo (orange), then forced empty transports (red).
-  - Unload commands remain armed when an ignored empty selection or blocked building placement issues no order. Escape, right-click, changing selection, and selecting another command still cancel retries.
-  - Mobile-unit unload pad outlines are inset in screen space to keep neighboring pads distinct; building outlines and landing footprints are unchanged.
-  - Cargo panels show loading, carried, and unloading passengers before faded pickup claims, with animated beam indicators. Passenger clicks stay tied to the displayed icon; claims and passengers already unloading cannot be unloaded again.
-  - Named mobile unloads use square unload pads sized to their largest footprint dimension, with consistent land/amphibious terrain rules. Buildings retain their own footprints. Named drops land at the commanded position without seat offsets or a final silent resnap; whole-cargo unloads keep their existing layout.
-  - Pickup previews, named-unload controls, and factory guards respect logical cargo ownership throughout beam animations. Factory guards wait for loading to finish before delivery and for unloading to finish before returning.
-  - Building unload shapes use the normal per-building build spacing and spacing controls.
-  - Building unload shapes search past blocked positions across the full drawn shape instead of stopping at a cargo-based candidate limit.
-  - Queued unloads with uncertain cargo include buildings; a full unload on land clears projected cargo uncertainty.
-  - Shift unload switches between remaining cargo kinds, then disarms when both are exhausted. Rearming still works while Shift is held, and building placement uses the standard unload cursor.
+  - Improved: Right-click offers Load for compatible units even when transports are full. Previews show available capacity; hold Ctrl to pass through known-overcapacity load orders or include empty transports in unload orders.
+  - Improved: The cargo panel shows claimed passengers alongside carried units, including their loading and unloading states.
+  - New: Buildings and mobile units have separate unload modes. Building placement works like build orders; press the unload key again to cycle modes. If queued cargo is uncertain, an unload may still include buildings.
 
 # December
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
