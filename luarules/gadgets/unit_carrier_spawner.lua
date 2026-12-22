@@ -201,7 +201,6 @@ local STUNNED_HOVER_DESCEND_SPEED = 0.5 -- elmos per frame, maybe: could be a %
 
 -- Notes:
 --todo:
--- add docking time
 -- clean up bomberStage and fighterStage
 -- multiple different drones on one carrier. Partially implemented, but the current implementation is merely a proof of concept. End goal is to have each drone type tied to separate weapons for targeting.
 -- Performance updates
@@ -714,7 +713,6 @@ local function spawnUnit(spawnData)
 			local startingDronesLeft = false
 
 			if stockpilechange > 0 then
-				carrierData.stockpilecount = stockpilecount
 				stockpiledMetal = carrierData.metalperstockpile * stockpilechange --TODO: Make this the actual set stockpile values
 				stockpiledEnergy = carrierData.energyperstockpile * stockpilechange -- TODO: Make this the actual set stockpile values
 			end
@@ -777,15 +775,29 @@ local function spawnUnit(spawnData)
 									spCreateUnit(dronename, spawnData.x, spawnData.y, spawnData.z, 0, spawnData.teamID)
 								stockpiledMetal = stockpiledMetal - metalCost
 								stockpiledEnergy = stockpiledEnergy - energyCost
+								if subUnitID then
+									carrierData.stockpilecount = carrierData.stockpilecount + 1
+								else
+									local teamID = spawnData.teamID
+									spSetUnitStockpile(ownerID, stockpilecount - 1)
+									spGiveOrderToUnit(ownerID, CMD_STOCKPILE, {}, 0)
+									-- AddTeamResource would scale the refund by the team's income multiplier.
+									local metal = spGetTeamResources(teamID, "metal") ---@as number
+									local energy = spGetTeamResources(teamID, "energy") ---@as number
+									Spring.SetTeamResource(teamID, "metal", metal + carrierData.metalperstockpile)
+									Spring.SetTeamResource(teamID, "energy", energy + carrierData.energyperstockpile)
+								end
 							end
 						else
 							local availableMetal = spGetTeamResources(spawnData.teamID, "metal")
 							local availableEnergy = spGetTeamResources(spawnData.teamID, "energy")
 							if availableMetal > metalCost and availableEnergy > energyCost then
-								spUseTeamResource(spawnData.teamID, "metal", metalCost)
-								spUseTeamResource(spawnData.teamID, "energy", energyCost)
 								subUnitID =
 									spCreateUnit(dronename, spawnData.x, spawnData.y, spawnData.z, 0, spawnData.teamID)
+								if subUnitID then
+									spUseTeamResource(spawnData.teamID, "metal", metalCost)
+									spUseTeamResource(spawnData.teamID, "energy", energyCost)
+								end
 							end
 						end
 
@@ -881,8 +893,13 @@ local function spawnUnit(spawnData)
 end
 
 local function attachToNewCarrier(newCarrier, subUnitID, dronetypeIndex)
-	if carrierMetaList[newCarrier] then
-		addDroneToCarrier(newCarrier, carrierMetaList[newCarrier], dronetypeIndex, subUnitID)
+	local newCarrierData = carrierMetaList[newCarrier]
+	if newCarrierData then
+		addDroneToCarrier(newCarrier, newCarrierData, dronetypeIndex, subUnitID)
+		if newCarrierData.usestockpile then
+			-- the evolved unit inherits the stockpile itself
+			newCarrierData.stockpilecount = newCarrierData.stockpilecount + 1
+		end
 	else
 		local oldCarrierID = Spring.GetUnitRulesParam(subUnitID, "carrier_host_unit_id")
 		if oldCarrierID and carrierMetaList[oldCarrierID] then
@@ -1174,6 +1191,7 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 		deathdecayRate = tonumber(spawnDef.deathdecayRate) or tonumber(spawnDef.decayRate) or 0,
 		activeDocking = false, --currently not in use
 		activeRecall = false,
+		dirty = false, -- a command arrived since the last drone update
 		activeSpawning = 1,
 		availableSections = availableSections,
 		carrierDeaththroe = spawnDef.carrierdeaththroe or "death",
@@ -2015,7 +2033,7 @@ function gadget:UnitCommand(
 		end
 	elseif cmdID ~= CMD_MOVE and cmdID ~= CMD_FIRE_STATE and cmdID ~= CMD_STOCKPILE then
 		carrierMetaData.activeRecall = false
-		updateCarrier(unitID, carrierMetaData, spGetGameFrame())
+		carrierMetaData.dirty = true -- the command is not in the queue yet, GameFrame reacts to it
 	end
 	inUnitCommand = false
 end
@@ -2118,6 +2136,10 @@ local function landLoop(unitID, subUnitID, droneMetaData)
 			spSetUnitUseAirLos(subUnitID, carrierMetaData.isAirUnit)
 			droneDocked = true
 			droneMetaData.docked = true
+			local frame = spGetGameFrame()
+			if frame - droneMetaData.lastLiftOff > 1 then -- a drone pulled back right as it launched never flew
+				droneMetaData.lastLanding = frame
+			end
 			droneMetaData.activeDocking = false
 			droneMetaData.bomberStage = 0
 			if carrierMetaData.dockArmor then
@@ -2196,7 +2218,9 @@ local function checkCarrierSpawn(unitID, carrierMetaData, f)
 	if isDoneBuilding then
 		carrierMetaData.wasBuilt = true
 	end
-	if carrierMetaData.startingWithDrones and carrierMetaData.wasBuilt and isDoneBuilding then
+	local hasPaidDrone = carrierMetaData.usestockpile
+		and (spGetUnitStockpile(unitID) or 0) > carrierMetaData.stockpilecount
+	if (carrierMetaData.startingWithDrones or hasPaidDrone) and carrierMetaData.wasBuilt and isDoneBuilding then
 		local spawnData = carrierMetaData.subInitialSpawnData
 		local x, y, z = spGetUnitPosition(unitID)
 		spawnData.x = x
@@ -2229,11 +2253,11 @@ function gadget:GameFrame(f)
 
 	-- Each carrier gets its spawn check and drone update once per CARRIER_UPDATE_PERIOD frames, on
 	-- the frame matching its unitID, so the work is spread over the period instead of all carriers
-	-- (and all their drone orders) landing in the same frame.
+	-- (and all their drone orders) landing in the same frame. A new command makes the drone update due at once.
 	local phase = f % CARRIER_UPDATE_PERIOD
 	local count = 0
-	for unitID in pairsNext, carrierMetaList do
-		if unitID % CARRIER_UPDATE_PERIOD == phase then
+	for unitID, carrierMetaData in pairsNext, carrierMetaList do
+		if carrierMetaData.dirty or unitID % CARRIER_UPDATE_PERIOD == phase then
 			count = count + 1
 			carrierUpdateList[count] = unitID
 		end
@@ -2242,9 +2266,12 @@ function gadget:GameFrame(f)
 		local unitID = carrierUpdateList[i]
 		local carrierMetaData = carrierMetaList[unitID]
 		if carrierMetaData then
-			checkCarrierSpawn(unitID, carrierMetaData, f)
-			carrierMetaData = carrierMetaList[unitID]
+			if unitID % CARRIER_UPDATE_PERIOD == phase then
+				checkCarrierSpawn(unitID, carrierMetaData, f)
+				carrierMetaData = carrierMetaList[unitID]
+			end
 			if carrierMetaData then -- updates can chain-kill carriers
+				carrierMetaData.dirty = false
 				updateCarrier(unitID, carrierMetaData, f)
 			end
 		end

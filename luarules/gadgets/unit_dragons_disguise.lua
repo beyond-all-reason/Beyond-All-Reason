@@ -67,6 +67,13 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	neutralUnits[unitID] = nil
 end
 
+-- the engine clears neutral on every team change
+function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+	if neutralUnits[unitID] ~= nil then
+		gadget:UnitFinished(unitID, unitDefID, newTeam)
+	end
+end
+
 function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 	if armourTurrets[unitDefID] then
 		if GetUnitCOBValue(unitID, 20) == 1 then
