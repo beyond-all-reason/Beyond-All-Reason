@@ -17,7 +17,6 @@ if not TransportAPI then
 end
 
 -- SPRING API LOCALS
-local spMoveCtrlSetGunshipMoveTypeData = Spring.MoveCtrl.SetGunshipMoveTypeData
 local spGetUnitIsTransporting = Spring.GetUnitIsTransporting
 local spValidUnitID = Spring.ValidUnitID
 local spGetUnitIsDead = Spring.GetUnitIsDead

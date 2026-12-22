@@ -68,6 +68,29 @@ TransportAPI.UNLOAD_ALL_INCLUDE_BUILDINGS_PARAM = 7
 -- VARIABLES
 local cachedUnitSizes = {} -- unitDefID -> size, cached for performance
 
+-- HELPER FUNCTIONS
+local function wellFormedUnitID(unitID)
+	return type(unitID) == "number" and unitID >= 0 and unitID < math.huge and unitID == math.floor(unitID)
+end
+
+local function isAmphibiousPassenger(passengerID)
+	local unitDefID = spGetUnitDefID(passengerID)
+	if unitDefID then
+		local def = UnitDefs[unitDefID] ---@type table<string, any>
+		return def.modCategories["canbeuw"] == true or def.modCategories["hover"] == true
+	end
+	return false
+end
+
+-- A negative live setting keeps the transport's own value.
+local function speedSetting(key, own)
+	local value = spGetGameRulesParam("tractorbeam_" .. key)
+	if value and value >= 0 then
+		return value
+	end
+	return own
+end
+
 -- MODULE FUNCTIONS
 -- function TransportAPI.GetUnitIsTransporting(...)       -- Read slot-ordered cargo records from the transporter
 -- function TransportAPI.GetUnitTransporter(...)          -- Read the passenger's transporter
@@ -239,10 +262,6 @@ end
 ---@field passengerID UnitID
 ---@field state integer 1 loading, 2 carried, 3 unloading
 
-local function wellFormedUnitID(unitID)
-	return type(unitID) == "number" and unitID >= 0 and unitID < math.huge and unitID == math.floor(unitID)
-end
-
 ---@param transporterID UnitID
 ---@return TransportCargoRecord[]|nil cargo
 function TransportAPI.GetUnitIsTransporting(transporterID)
@@ -334,12 +353,8 @@ function TransportAPI.HasAmphibCargo(passengers)
 		return false
 	end
 	for _, passengerID in ipairs(passengers) do
-		local udefID = spGetUnitDefID(passengerID)
-		if udefID then
-			local def = UnitDefs[udefID] ---@type table<string, any>
-			if def.modCategories["canbeuw"] == true or def.modCategories["hover"] == true then
-				return true
-			end
+		if isAmphibiousPassenger(passengerID) then
+			return true
 		end
 	end
 	return false
@@ -391,7 +406,7 @@ function TransportAPI.GetUnloadablePassengers(passengers, goalX, goalY, goalZ)
 	for i = 1, #passengers do
 		local passengerID = passengers[i]
 		local height = spGetUnitHeight(passengerID)
-		if height and goalY + height >= 0 and (TransportAPI.HasAmphibCargo({ passengerID }) or height + ground > 0) then
+		if height and goalY + height >= 0 and (isAmphibiousPassenger(passengerID) or height + ground > 0) then
 			result[#result + 1] = passengerID
 		end
 	end
@@ -518,7 +533,7 @@ function TransportAPI.GetExpectedCargo(transporterID, unloadTrace)
 	local cargo, aboard = {}, {}
 	local seats = 0
 	local uncertain = false
-	local function add(passengerID)
+	local function addPassenger(passengerID)
 		if not passengerID or aboard[passengerID] or not spValidUnitID(passengerID) then
 			return
 		end
@@ -535,7 +550,7 @@ function TransportAPI.GetExpectedCargo(transporterID, unloadTrace)
 			seats = seats + size
 		end
 	end
-	local function remove(passengerID)
+	local function removePassenger(passengerID)
 		if aboard[passengerID] then
 			aboard[passengerID] = nil
 			seats = seats - TransportAPI.GetPassengerSize(passengerID)
@@ -564,13 +579,13 @@ function TransportAPI.GetExpectedCargo(transporterID, unloadTrace)
 		local command = queue[i]
 		local params = command.params or {}
 		if command.id == CMD_LOAD_UNIT then
-			add(params[1])
+			addPassenger(params[1])
 		elseif command.id == CMD_AREA_LOAD then
 			if i == 1 then
 				local claimed = TransportAPI.GetClaimedUnits(transporterID)
 				if claimed then
 					for j = 1, #claimed do
-						add(claimed[j])
+						addPassenger(claimed[j])
 					end
 				else
 					uncertain = true
@@ -598,7 +613,7 @@ function TransportAPI.GetExpectedCargo(transporterID, unloadTrace)
 					unloadTrace[i] = dropped
 				end
 				for j = 1, #dropped do
-					remove(dropped[j])
+					removePassenger(dropped[j])
 				end
 				if includeBuildings and #cargo == 0 and spGetGroundHeight(x, z) >= 0 and y >= 0 then
 					uncertain = false
@@ -613,7 +628,7 @@ function TransportAPI.GetExpectedCargo(transporterID, unloadTrace)
 				if unloadTrace then
 					unloadTrace[i] = aboard[passengerID] and { passengerID } or {}
 				end
-				remove(passengerID)
+				removePassenger(passengerID)
 			elseif passengerID and aboard[passengerID] and not height then
 				uncertain = true
 			elseif height and y and unloadTrace then
@@ -675,7 +690,7 @@ function TransportAPI.GetUnloadPadType(transporterID, passengerID, queued, inclu
 		passengers = TransportAPI.GetMobilePassengers(passengers)
 	end
 	-- No eligible cargo: use the amphibious pad for an empty unload preview.
-	local noCargo = not passengers or #passengers == 0
+	local noCargo = #passengers == 0
 	local suffix = (noCargo or TransportAPI.HasAmphibCargo(passengers)) and "_amphib" or ""
 	local name = "unloadsize" .. padSize .. suffix
 	local pad = UnitDefNames[name]
@@ -718,12 +733,12 @@ function TransportAPI.IsTransportFull(transporterID, queuedSize)
 end
 
 ---@param passengerID UnitID
----@param cargo table
 ---@return number weight
-function TransportAPI.GetPassengerWeight(passengerID, cargo)
+function TransportAPI.GetPassengerWeight(passengerID)
 	local weight = TransportAPI.GetPassengerSize(passengerID)
-	local oversized = UnitDefs[spGetUnitDefID(passengerID)].customParams.oversized == "1"
-	local undersized = UnitDefs[spGetUnitDefID(passengerID)].customParams.oversized == "-1"
+	local sizeModifier = UnitDefs[spGetUnitDefID(passengerID)].customParams.oversized
+	local oversized = sizeModifier == "1"
+	local undersized = sizeModifier == "-1"
 	weight = weight * (oversized and 1.5 or undersized and 0.5 or 1)
 	return weight
 end
@@ -759,14 +774,6 @@ function TransportAPI.DisablePassenger(passengerID)
 	end
 end
 
--- live setting from Transport Settings; below 0 keeps the transport's own
-local function speedSetting(key, own)
-	local value = spGetGameRulesParam("tractorbeam_" .. key)
-	if value and value >= 0 then
-		return value
-	end
-	return own
-end
 TransportAPI.LiveSetting = speedSetting
 
 ---@param cargo table

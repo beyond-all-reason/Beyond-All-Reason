@@ -4,7 +4,6 @@ CargoHandler = {}
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
 local spGetUnitPosition = Spring.GetUnitPosition
-local spGetUnitRotation = Spring.GetUnitRotation
 local spGetUnitHeight = Spring.GetUnitHeight
 local spGetUnitRadius = Spring.GetUnitRadius
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
@@ -23,8 +22,38 @@ CargoHandler.CARRIED = 2
 CargoHandler.UNLOADING = 3
 
 -- LOCAL HELPERS
--- local function RequiresMet(...)           -- Returns true if every required slot is currently empty
--- local function PassengerToSlotDistSq(...) -- Returns squared XZ distance from passenger to a slot piece
+local function publishCargoString(transporterID, cargoString)
+	spSetUnitRulesParam(transporterID, "transporterCurrentCargo", cargoString, ALLIED_READ)
+end
+
+local function changeActiveUsedSeats(cargo, change)
+	cargo.activeUsedSeats = cargo.activeUsedSeats + change
+	spSetUnitRulesParam(cargo.transporterID, "transporterUsedSeats", cargo.activeUsedSeats, ALLIED_READ)
+end
+
+---@param slotData table
+---@param slots table
+---@return boolean
+local function requiresMet(slotData, slots)
+	for _, requiredSlotID in ipairs(slotData.requires) do
+		if slots[requiredSlotID] and slots[requiredSlotID].cargo ~= nil then
+			return false
+		end
+	end
+	return true
+end
+
+---@param passengerID UnitID
+---@param slotID integer
+---@return number distanceSq
+local function passengerToSlotDistanceSq(passengerID, slotID)
+	local px, _, pz = spGetUnitPosition(passengerID)
+	local sx, _, sz = spGetUnitPiecePosDir(transporterID, slotID)
+	---@cast px -?
+	---@cast sx -?
+	local dx, dz = px - sx, pz - sz
+	return dx * dx + dz * dz
+end
 
 -- MODULE FUNCTIONS
 -- function CargoHandler.Init(...)                -- Initialize cargo and slot tables from setup config; return the cargo table
@@ -51,7 +80,7 @@ CargoHandler.UNLOADING = 3
 function CargoHandler.Init(setup)
 	-- resolve piece name strings from setup into piece IDs
 	local nameToID = {}
-	local function res(name)
+	local function resolvePiece(name)
 		if not nameToID[name] then
 			nameToID[name] = piece(name)
 		end
@@ -59,29 +88,29 @@ function CargoHandler.Init(setup)
 	end
 
 	for _, slot in ipairs(setup.slots) do
-		res(slot.name)
+		resolvePiece(slot.name)
 	end
 
 	local slots = {}
 	local slotsBySize = {} -- [size] = array of slotIDs
 	local slotIDs = {}
-	for slotNumber, slotCfg in ipairs(setup.slots) do
-		local pid = nameToID[slotCfg.name]
-		slotIDs[slotNumber] = pid
-		local reqs = {}
-		for _, reqName in ipairs(slotCfg.requires) do
-			reqs[#reqs + 1] = nameToID[reqName]
+	for slotNumber, slotConfig in ipairs(setup.slots) do
+		local slotID = nameToID[slotConfig.name]
+		slotIDs[slotNumber] = slotID
+		local requiredSlots = {}
+		for _, requiredName in ipairs(slotConfig.requires) do
+			requiredSlots[#requiredSlots + 1] = nameToID[requiredName]
 		end
-		slots[pid] = {
-			size = slotCfg.size, -- seat cost of a unit that fits this slot (1/4/8/16)
+		slots[slotID] = {
+			size = slotConfig.size, -- seat cost of a unit that fits this slot (1/4/8/16)
 			cargo = nil, -- passengerID currently occupying this slot, nil if empty
-			requires = reqs, -- list of slotIDs that must be empty for this slot to be usable
-			overlapping = slotCfg.overlapping, -- true if this slot physically overlaps a non-overlapping slot of the same size
+			requires = requiredSlots, -- list of slotIDs that must be empty for this slot to be usable
+			overlapping = slotConfig.overlapping, -- true if this slot physically overlaps a non-overlapping slot of the same size
 		}
-		if not slotsBySize[slotCfg.size] then
-			slotsBySize[slotCfg.size] = {}
+		if not slotsBySize[slotConfig.size] then
+			slotsBySize[slotConfig.size] = {}
 		end
-		slotsBySize[slotCfg.size][#slotsBySize[slotCfg.size] + 1] = pid
+		slotsBySize[slotConfig.size][#slotsBySize[slotConfig.size] + 1] = slotID
 	end
 
 	local slotSizes = {}
@@ -92,7 +121,7 @@ function CargoHandler.Init(setup)
 	-- source of truth for all cargo tracking; all load/unload operations read and write this table.
 	-- on save/load the engine is queried for current passengers and this table is rebuilt from scratch (see script.Create),
 	-- but outside of that reload path this is the only authoritative record of what is loaded and where.
-	local uDef = UnitDefs[spGetUnitDefID(transporterID)] ---@type table<string, any>
+	local unitDef = UnitDefs[spGetUnitDefID(transporterID)] ---@type table<string, any>
 	local cargo = {
 		transporterID = transporterID, -- transporter unit ID
 		slots = slots, -- [slotID] = { size, cargo, requires, overlapping } (see above)
@@ -102,18 +131,17 @@ function CargoHandler.Init(setup)
 		count = 0, -- number of units currently loaded
 		transporterUsedSeats = 0, -- seats reserved until the unload animation finishes
 		activeUsedSeats = 0, -- seats occupied by loading and carried passengers
-		transporterSeats = tonumber(uDef.customParams.transporterseats or 0), -- total seat capacity of this transporter
-		transporterMaxSpeed = uDef.speed, -- base max speed of the transporter, used for speed calculations
-		transporterUnloadSpeed = tonumber(uDef.customParams.unloadspeed) or -1, -- speed kept while unloading; below 0: a fifth of its max
-		transporterAccRate = uDef.maxAcc, -- base acceleration of the transporter, used for speed calculations
-		transporterDecRate = uDef.maxDec, -- base deceleration of the transporter, used for speed calculations
-		transporterTurnRate = uDef.turnRate, -- base turn rate of the transporter, used for speed calculations
+		transporterSeats = tonumber(unitDef.customParams.transporterseats or 0), -- total seat capacity of this transporter
+		transporterMaxSpeed = unitDef.speed, -- base max speed of the transporter, used for speed calculations
+		transporterUnloadSpeed = tonumber(unitDef.customParams.unloadspeed) or -1, -- speed kept while unloading; below 0: a fifth of its max
+		transporterAccRate = unitDef.maxAcc, -- base acceleration of the transporter, used for speed calculations
+		transporterTurnRate = unitDef.turnRate, -- base turn rate of the transporter, used for speed calculations
 		loadedCommandersCount = 0, -- number of loaded commanders
 		passengersTotalWeight = 0, -- sum of "weights" of all loaded units, used for speed slowing
-		transporterSpeedModMode = tonumber(uDef.customParams.transporterspeedmodmode or 0), -- 0 none, 1 by seats used, 2 by weight over capacity
-		transporterSpeedModStrength = tonumber(uDef.customParams.transporterspeedmodstrength or 0), -- slowdown multiplier for the mode; 0 disables
-		transporterComSpeedModStrength = tonumber(uDef.customParams.transportercomspeedmodstrength or 0), -- slowdown with a commander aboard, if above the mode's
-		transporterAltitude = tonumber(uDef.wantedHeight or 100), -- wanted height of the transporter, used for move type data and can be modified by passengers
+		transporterSpeedModMode = tonumber(unitDef.customParams.transporterspeedmodmode or 0), -- 0 none, 1 by seats used, 2 by weight over capacity
+		transporterSpeedModStrength = tonumber(unitDef.customParams.transporterspeedmodstrength or 0), -- slowdown multiplier for the mode; 0 disables
+		transporterComSpeedModStrength = tonumber(unitDef.customParams.transportercomspeedmodstrength or 0), -- slowdown with a commander aboard, if above the mode's
+		transporterAltitude = tonumber(unitDef.wantedHeight or 100), -- wanted height of the transporter, used for move type data and can be modified by passengers
 		slotSizes = slotSizes, -- set of slot sizes available, eg { [1]=true, [4]=true }
 		loadingCount = 0, -- number of load animations in progress
 		unloadingCount = 0, -- number of unload animations in progress
@@ -142,10 +170,6 @@ function CargoHandler.Init(setup)
 	return cargo
 end
 
-local function publishCargoString(transporterID, cargoString)
-	spSetUnitRulesParam(transporterID, "transporterCurrentCargo", cargoString, ALLIED_READ)
-end
-
 ---@param cargo table
 function CargoHandler.PublishCargo(cargo)
 	-- Slot numbers follow setup order; each entry is slot:passengerID:state.
@@ -158,11 +182,6 @@ function CargoHandler.PublishCargo(cargo)
 		end
 	end
 	publishCargoString(cargo.transporterID, table.concat(entries, ","))
-end
-
-local function changeActiveUsedSeats(cargo, change)
-	cargo.activeUsedSeats = cargo.activeUsedSeats + change
-	spSetUnitRulesParam(cargo.transporterID, "transporterUsedSeats", cargo.activeUsedSeats, ALLIED_READ)
 end
 
 ---@param passengerData table
@@ -253,30 +272,6 @@ function CargoHandler.EndUnloading(cargo)
 	end
 end
 
----@param slotData table
----@param slots table
----@return boolean
-local function RequiresMet(slotData, slots)
-	for _, reqID in ipairs(slotData.requires) do
-		if slots[reqID] and slots[reqID].cargo ~= nil then
-			return false
-		end
-	end
-	return true
-end
-
----@param passengerID UnitID
----@param slotID integer
----@return number distanceSq
-local function PassengerToSlotDistSq(passengerID, slotID)
-	local px, _, pz = spGetUnitPosition(passengerID)
-	local sx, _, sz = spGetUnitPiecePosDir(transporterID, slotID)
-	---@cast px -?
-	---@cast sx -?
-	local dx, dz = px - sx, pz - sz
-	return dx * dx + dz * dz
-end
-
 ---@param passengerID UnitID
 ---@param cargo table
 ---@param allowReorganize boolean|nil
@@ -289,22 +284,22 @@ function CargoHandler.FindSlot(passengerID, cargo, allowReorganize, fromReorgani
 		return nil
 	end
 
-	local bestSlotID, bestDistSq = nil, math.huge ---@type integer?, number
-	local bestOverlapSlotID, bestOverlapDistSq = nil, math.huge ---@type integer?, number
+	local bestSlotID, bestDistanceSq = nil, math.huge ---@type integer?, number
+	local bestOverlapSlotID, bestOverlapDistanceSq = nil, math.huge ---@type integer?, number
 
 	-- normal calls take the closest slot regardless of overlap; reorganize prefers non-overlapping
 	-- but still tracks the closest overlapping one as a fallback so a unit is never left stranded
 	for _, slotID in ipairs(sizeList) do
 		local slotData = cargo.slots[slotID]
-		if slotData.cargo == nil and RequiresMet(slotData, cargo.slots) then
-			local dSq = PassengerToSlotDistSq(passengerID, slotID)
+		if slotData.cargo == nil and requiresMet(slotData, cargo.slots) then
+			local distanceSq = passengerToSlotDistanceSq(passengerID, slotID)
 			if fromReorganize and slotData.overlapping then
-				if dSq < bestOverlapDistSq then
-					bestOverlapDistSq = dSq
+				if distanceSq < bestOverlapDistanceSq then
+					bestOverlapDistanceSq = distanceSq
 					bestOverlapSlotID = slotID
 				end
-			elseif dSq < bestDistSq then
-				bestDistSq = dSq
+			elseif distanceSq < bestDistanceSq then
+				bestDistanceSq = distanceSq
 				bestSlotID = slotID
 			end
 		end
@@ -341,17 +336,16 @@ function CargoHandler.ReorganizeAndLoad(cargo, newPassengerID)
 	CargoHandler.CanUnload(true)
 
 	-- build the reload list: new unit first within its size tier, then existing cargo
-	local newSize = TransportAPI.GetPassengerSize(newPassengerID)
 	local toLoad = { newPassengerID }
 	for passengerID in pairs(cargo.passengers) do
 		toLoad[#toLoad + 1] = passengerID
 	end
 	-- sort descending by size; within the same size newPassengerID stays first (it was inserted first)
 	table.sort(toLoad, function(a, b)
-		local sa = TransportAPI.GetPassengerSize(a)
-		local sb = TransportAPI.GetPassengerSize(b)
-		if sa ~= sb then
-			return sa > sb
+		local sizeA = TransportAPI.GetPassengerSize(a)
+		local sizeB = TransportAPI.GetPassengerSize(b)
+		if sizeA ~= sizeB then
+			return sizeA > sizeB
 		end
 		-- keep newPassengerID at front of its size group
 		if a == newPassengerID then
@@ -421,8 +415,7 @@ function CargoHandler.Register(passengerID, passengerData, cargo, state)
 	if passengerData.cargoState ~= CargoHandler.UNLOADING then
 		changeActiveUsedSeats(cargo, cargo.slots[passengerData.slotID].size)
 	end
-	cargo.passengersTotalWeight = cargo.passengersTotalWeight
-		+ (TransportAPI.GetPassengerWeight(passengerID, cargo) or 0)
+	cargo.passengersTotalWeight = cargo.passengersTotalWeight + TransportAPI.GetPassengerWeight(passengerID)
 	cargo.loadedCommandersCount = cargo.loadedCommandersCount
 		+ (TransportAPI.IsPassengerCommander(passengerID) and 1 or 0)
 	CargoHandler.SetSpeedDamping(0.2, cargo, false)
@@ -451,7 +444,7 @@ function CargoHandler.Unregister(passengerID, cargo) -- marks the end of unloadi
 	end
 	cargo.count = math.max(0, cargo.count - 1)
 	cargo.passengersTotalWeight =
-		math.max(0, cargo.passengersTotalWeight - (TransportAPI.GetPassengerWeight(passengerID, cargo) or 0))
+		math.max(0, cargo.passengersTotalWeight - TransportAPI.GetPassengerWeight(passengerID))
 	cargo.loadedCommandersCount =
 		math.max(0, cargo.loadedCommandersCount - (TransportAPI.IsPassengerCommander(passengerID) and 1 or 0))
 	local speedMod = TransportAPI.CalculateTransporterSpeed(cargo)

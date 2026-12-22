@@ -83,43 +83,42 @@ end
 ---------------------------------------------------------------------------------------
 
 -- slot size → transport IDs with a slot of that size
-local function createEmptyValidTransportsTable()
-	local tab = {}
+local function createTransportsBySlotSize()
+	local transportsBySize = {}
 	for i = 0, 5 do
-		tab[2 ^ i] = {}
+		transportsBySize[2 ^ i] = {}
 	end
-	return tab
+	return transportsBySize
 end
 
---- @return table<number, number[]> Map of transportId -> array of passengerIds
+---@return table<number, number[]>|nil assignments Map of transport IDs to passenger IDs, or nil when cargo is unavailable
 local function distributeTargetsToTransports(transports, targets, shifted)
-	local validTransports = createEmptyValidTransportsTable()
+	local validTransports = createTransportsBySlotSize()
 
 	-- A shift order uses the projected cargo; a plain order replaces the queue.
 	local queuedSizePerTransport = {}
-	for _, transportUnitId in ipairs(transports) do
+	for _, transportID in ipairs(transports) do
 		if shifted then
-			local cargo, seats = TransportAPI.GetExpectedCargo(transportUnitId)
+			local cargo, seats = TransportAPI.GetExpectedCargo(transportID)
 			if not cargo or not seats then
 				return nil
 			end
-			queuedSizePerTransport[transportUnitId] = seats
-				- (spGetUnitRulesParam(transportUnitId, "transporterUsedSeats") or 0)
+			queuedSizePerTransport[transportID] = seats
+				- (spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0)
 		else
-			queuedSizePerTransport[transportUnitId] = 0
+			queuedSizePerTransport[transportID] = 0
 		end
 	end
 
 	-- 1: exclude already full transports
 	-- 2: sort transports into seat sizes categories
-	for _, transportUnitId in ipairs(transports) do
-		if not TransportAPI.IsTransportFull(transportUnitId, queuedSizePerTransport[transportUnitId]) then
+	for _, transportID in ipairs(transports) do
+		if not TransportAPI.IsTransportFull(transportID, queuedSizePerTransport[transportID]) then
 			for i = 0, 5 do
-				validTransports[2 ^ i] = validTransports[2 ^ i] or {}
 				local slotSize = 2 ^ i
 				local rulesParamString = "transporterHasSlotOfSize" .. slotSize
-				if Spring.GetUnitRulesParam(transportUnitId, rulesParamString) then
-					tableInsert(validTransports[slotSize], transportUnitId)
+				if spGetUnitRulesParam(transportID, rulesParamString) then
+					tableInsert(validTransports[slotSize], transportID)
 				end
 			end
 		end
