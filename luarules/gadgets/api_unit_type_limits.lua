@@ -119,7 +119,7 @@ if gadgetHandler:IsSyncedCode() then
 		GG.UnitTypeLimits = {
 			--- At most `limit` units of `unitDefID` (and any shared IDs) for `teamID`; nil takes the limit away.
 			Set = setLimit,
-			--- The limit and the count of `unitDefID` and (and any shared IDs) for `teamID`; nil without a limit.
+			--- The limit and the count of `unitDefID` (and any shared IDs) for `teamID`; nil without a limit.
 			Get = function(teamID, unitDefID)
 				local limit = getLimit(teamID, unitDefID)
 				return limit, limit and getCount(teamID, unitDefID) or nil
