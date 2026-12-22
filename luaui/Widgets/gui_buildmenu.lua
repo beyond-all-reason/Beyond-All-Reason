@@ -2112,7 +2112,9 @@ function widget:MousePress(x, y, button)
 								if preGamestartPlayer then
 									setPreGamestartDefID(-uDefID)
 								elseif spGetCmdDescIndex(uDefID) then
-									local isRepeatMex = unitMetal_extractor[-uDefID] and unitName[-uDefID] == activeCmd
+									local isRepeatMex = WG.areamex
+										and unitMetal_extractor[-uDefID]
+										and unitName[-uDefID] == activeCmd
 									local cmd = isRepeatMex and "areamex" or spGetCmdDescIndex(uDefID)
 									if isRepeatMex then
 										WG.areamex.setAreaMexType(uDefID)

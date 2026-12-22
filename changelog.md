@@ -1,6 +1,10 @@
 # December
+- [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
+- [Controls] Quick Mex and Geo show a faint extractor at the cursor with a line to the snapped build position.
 - [Controls] Quick Mex: right-click activation radius reduced to 45 elmos or the size of the extractor if one is already built. Hold right-button can move to all possible spots. Now builds any extractor the selected builders can build. A cloaked com no longer decloaks to build quick mex.
+- [Controls] Area Mex chooses build positions along the route to reduce builder travel distance.
+- [Controls] Quick Mex: right-click a queued metal extractor to cancel just that build, even when placed away from the spot center.
 - [T2 Artillery (Mauser, Quaker)]
   - -20% metalcost
   - -12 speed

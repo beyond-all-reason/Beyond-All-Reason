@@ -21,6 +21,7 @@ local historySeconds = 6
 local maxCommands = 700
 local startWarningOffences = 3
 local maxOffences = 6
+local offenceExpirySeconds = 60 -- time without a new offence that removes one
 local isSingleplayer = BAR.Utilities.Gametype.IsSinglePlayer()
 local mathFloor = math.floor
 local mathMax = math.max
@@ -28,6 +29,7 @@ local mathMax = math.max
 local history = {}
 local totalCmdCount = 0
 local totalOffence = 0
+local offenceExpiryTime = 0
 local offenceBuckets = {}
 local currentTime = 0 -- accumulated real time in seconds
 
@@ -57,6 +59,10 @@ function gadget:CommandNotify(cmdID, cmdParams, cmdOpts)
 			if totalCmdCount > maxCommands then
 				offenceBuckets[bucket] = true
 				totalOffence = totalOffence + 1
+				offenceExpiryTime = currentTime + offenceExpirySeconds
+				if totalOffence == 1 then
+					Spring.Echo("\255\255\170\085YOU QUEUED TOO MANY BUILDINGS AT ONCE, SOME OF THEM WERE NOT ADDED!")
+				end
 				if not isSingleplayer then
 					if totalOffence >= maxOffences then
 						--Spring.I18N('ui.cmdlimiter.forceresign')
@@ -83,6 +89,10 @@ end
 
 function gadget:Update(dt)
 	currentTime = currentTime + dt
+	if totalOffence > 0 and currentTime >= offenceExpiryTime then
+		totalOffence = totalOffence - 1
+		offenceExpiryTime = currentTime + offenceExpirySeconds
+	end
 	local cutoffBucket = mathFloor((currentTime - historySeconds) * 30)
 	for bucket, count in pairs(history) do
 		if bucket <= cutoffBucket then

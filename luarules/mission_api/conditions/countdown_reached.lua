@@ -11,14 +11,14 @@ return {
 		{ name = 'timeRemaining', required = true, type = ParameterTypes.PositiveInteger },
 	},
 	callins = {
-		CountdownTick = function(trigger, triggerID, context, countdownID, timeRemaining)
-			if trigger.parameters.countdownID ~= countdownID then
+		CountdownTick = function(condition, context, countdownID, timeRemaining)
+			if condition.parameters.countdownID ~= countdownID then
 				return
 			end
-			if trigger.parameters.timeRemaining ~= timeRemaining then
+			if condition.parameters.timeRemaining ~= timeRemaining then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

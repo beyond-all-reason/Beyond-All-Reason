@@ -379,6 +379,18 @@ local THRUSTER_CONFIGS = {
 THRUSTER_CONFIGS["missiletrailsmall-starburst"] = THRUSTER_CONFIGS.missiletrailsmall
 THRUSTER_CONFIGS["missiletrailmedium-starburst"] = THRUSTER_CONFIGS.missiletrailmedium
 
+-- gamedata/scavengers/weapondef_post.lua appends "-purple" to missile trail tags;
+-- the flame colours match the purple engine colormap in effects/missiletrail.lua
+local purpleConfigs = {}
+for tag, cfg in pairs(THRUSTER_CONFIGS) do
+	local purple = table.copy(cfg)
+	purple.colorR, purple.colorG, purple.colorB = 0.75, 0.4, 1.0
+	purple.colorEndR, purple.colorEndG, purple.colorEndB = 0.4, 0.1, 1.0
+	purple.glowR, purple.glowG, purple.glowB = 0.09, 0.06, 0.125
+	purpleConfigs[tag .. "-purple"] = purple
+end
+table.mergeInPlace(THRUSTER_CONFIGS, purpleConfigs)
+
 -- Build weaponDefID -> config lookup
 local weaponConfigs = {} -- weaponDefID -> thruster config table
 

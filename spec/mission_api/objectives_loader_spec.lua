@@ -3,8 +3,8 @@ local MissionSpecEnv = require("mission_api.spec_helper")
 local env = MissionSpecEnv.new()
 
 MissionSpecEnv.registerModules(env)
-local conditionDefinitions = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
-	.LoadConditionDefinitions()
+local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
+local conditionDefinitions = conditionsLoader.LoadConditionDefinitions()
 GG["MissionAPI"] = nil
 
 local objectivesLoader = MissionSpecEnv.include(env, "luarules/mission_api/objectives_loader.lua")
@@ -45,8 +45,8 @@ describe("mission_api.objectives_loader", function()
 		return result, rawTriggers
 	end
 
-	describe("condition records", function()
-		it("contributes a record per objective and remembers its trigger ID", function()
+	describe("raw triggers", function()
+		it("contributes a raw trigger per objective and remembers its trigger ID", function()
 			local _, rawTriggers = load({
 				alpha = { textKey = "a", type = types.CountdownFinished, parameters = { countdownID = "alpha" } },
 			})
@@ -55,18 +55,18 @@ describe("mission_api.objectives_loader", function()
 			assert.are.equal("__objective_alpha", GG["MissionAPI"].ObjectiveTriggers.alpha)
 		end)
 
-		it("copies the condition and its threshold onto the record", function()
+		it("copies the condition and its threshold onto the raw trigger", function()
 			local _, rawTriggers = load({
 				alpha = { textKey = "a", type = types.UnitKilled, parameters = { teamName = "player" }, count = 3 },
 			})
-			local record = rawTriggers.__objective_alpha
+			local rawTrigger = rawTriggers.__objective_alpha
 
-			assert.are.equal(types.UnitKilled, record.type)
-			assert.are.same({ teamName = "player" }, record.parameters)
-			assert.are.equal(3, record.count)
+			assert.are.equal(types.UnitKilled, rawTrigger.type)
+			assert.are.same({ teamName = "player" }, rawTrigger.parameters)
+			assert.are.equal(3, rawTrigger.count)
 		end)
 
-		it("carries metric bounds onto the record", function()
+		it("carries metric bounds onto the raw trigger", function()
 			local _, rawTriggers = load({
 				alpha = { textKey = "a", type = types.UnitsOwned, parameters = {}, atMost = 0 },
 			})
@@ -92,17 +92,17 @@ describe("mission_api.objectives_loader", function()
 
 		it("completes and reports progress through the objectives module instead of running actions", function()
 			local _, rawTriggers = load({ alpha = { textKey = "a", type = types.MissionStarted } })
-			local record = rawTriggers.__objective_alpha
+			local rawTrigger = rawTriggers.__objective_alpha
 
-			record.onActivate()
-			record.onProgress(2)
+			rawTrigger.onActivate()
+			rawTrigger.onProgress(2)
 
-			assert.is_nil(record.actions)
+			assert.is_nil(rawTrigger.actions)
 			assert.are.same({ "alpha" }, completed)
 			assert.are.same({ { "alpha", 2 } }, reported)
 		end)
 
-		it("restricts the record to the stages its objective appears in", function()
+		it("restricts the raw trigger to the stages its objective appears in", function()
 			local _, rawTriggers = load(
 				{ alpha = { textKey = "a", type = types.MissionStarted } },
 				{ first = { objectives = { "alpha" } }, second = { objectives = { "alpha" } } }
@@ -152,13 +152,14 @@ describe("mission_api.objectives_loader", function()
 	end)
 
 	describe("ApplyThresholds", function()
-		it("copies resolved thresholds onto the record and recomputes the target", function()
+		it("copies resolved thresholds onto the record's condition and recomputes the target", function()
 			local objectives, rawTriggers = load({ alpha = { textKey = "a", type = types.UnitKilled, count = 2 } })
+			local triggers = conditionsLoader.ProcessRawTriggers(rawTriggers)
 			objectives.alpha.count = 5
 
-			objectivesLoader.ApplyThresholds("alpha", objectives.alpha, rawTriggers)
+			objectivesLoader.ApplyThresholds("alpha", objectives.alpha, triggers)
 
-			assert.are.equal(5, rawTriggers.__objective_alpha.count)
+			assert.are.equal(5, triggers.__objective_alpha.condition.count)
 			assert.are.equal(5, objectives.alpha.target)
 		end)
 

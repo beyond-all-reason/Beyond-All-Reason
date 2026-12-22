@@ -20,6 +20,7 @@ local function crash(options)
 	selfD.damageAreaOfEffect, selfD.impulseFactor = 48, 1.2
 	local original = table.copy(selfD)
 	local crashing = {}
+	local crashingAttackerTeam = {}
 	local frame = 100
 	local noop = function() end
 	local env = SpecEnv.new({
@@ -29,7 +30,11 @@ local function crash(options)
 				return true
 			end,
 		},
-		GG = { Crashing = crashing, UnitAttributes = { SetUnitAttribute = noop, SetUnitModifier = noop } },
+		GG = {
+			Crashing = crashing,
+			CrashingAttackerTeam = crashingAttackerTeam,
+			UnitAttributes = { SetUnitAttribute = noop, SetUnitModifier = noop },
+		},
 		SendToUnsynced = noop,
 		Game = { gameSpeed = 30, armorTypes = { "light", "heavy" }, envDamageTypes = { AircraftCrashed = -8 } },
 		UnitDefs = {
@@ -95,15 +100,17 @@ local function crash(options)
 	})
 	SpecEnv.include(env, "luarules/gadgets/unit_crashing_aircraft.lua")
 	if not options.untracked then
-		local damage, impulse = env.gadget:UnitPreDamaged(1, 1, 0, 120, false, 5)
+		local damage, impulse = env.gadget:UnitPreDamaged(1, 1, 0, 120, false, 5, nil, nil, nil, options.attackerTeam)
 		assert.equal(120, damage)
 		assert.equal(1, impulse)
 	end
 	local enteredCrash = crashing[1] ~= nil
+	local creditedTeam = crashingAttackerTeam[1]
 	frame = frame + (options.frames or 0)
 	env.gadget:UnitDestroyed(1, 1, 0, nil, nil, nil, options.reason or -8)
 	assert.is_nil(crashing[1])
-	return selfD, death, original, enteredCrash
+	assert.is_nil(crashingAttackerTeam[1])
+	return selfD, death, original, enteredCrash, creditedTeam
 end
 
 describe("Aircraft crash explosions", function()
@@ -115,6 +122,12 @@ describe("Aircraft crash explosions", function()
 	it("lets the lethal hit kill a drone attached to its own carrier", function()
 		local _, _, _, enteredCrash = crash({ host = 17, transporter = 17, y = 40, reason = 5 })
 		assert.is_false(enteredCrash)
+	end)
+
+	it("remembers the team that shot the aircraft down until it is destroyed", function()
+		assert.equal(3, (select(5, crash({ attackerTeam = 3 }))))
+		assert.is_nil((select(5, crash({}))))
+		assert.is_nil((select(5, crash({ attackerTeam = 3, host = 17, transporter = 17, reason = 5 }))))
 	end)
 
 	it("keeps airborne crash damage after undocking or when carried by another unit", function()

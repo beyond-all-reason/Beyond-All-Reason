@@ -10,9 +10,10 @@ mission contains no mission-specific code.
 
 - Synced code runs the mission. Unsynced code and widgets display the mission to the player, and
   send player input to synced code as synced messages.
-- The runtime does not change authored mission data after it processes the data, with two
-  exceptions: the runtime recomputes a parameter that reads a variable when the variable changes,
-  and actions and objectives enable and disable triggers during play.
+- The runtime does not change authored mission data after it processes the data, with exceptions:
+  (i) the runtime recomputes a parameter that reads a variable when the variable changes,
+  (ii) actions and objectives enable and disable triggers during play, and
+  (iii) presentation details like `hidden` are states rather than recorded facts.
 - The author identifies units and features by name, not by ID.
 
 ## Design exclusions
@@ -39,8 +40,8 @@ The Mission API does not implement responsibilities that belong to other systems
 A trigger activates when its condition becomes true and then runs its actions. Each condition type
 is an event or a metric.
 
-- An event is an occurrence. The trigger counts occurrences even while it cannot activate, and
-  applies the count once the trigger can activate.
+- An event is an occurrence. It can be a simple event (with count=1) or tallied. A trigger counts
+  tallied occurrences even while it cannot activate, and activates if possible once it is enabled.
 - A metric is a quantity that can increase or decrease. The trigger activates when the quantity
   enters the range that the author set.
 
@@ -121,7 +122,7 @@ Conditions and actions receive the value, never the reference.
   references before it processes parameters.
 - When an action writes a variable, the runtime recomputes every value that depends on the
   variable, from the authored value rather than from the previous result. The runtime notifies
-  conditions of a write once per variable per batch.
+  conditions of a write once per variable per batch. FIXME: The notify is per-round in a batch.
 - Conditions read variables, and actions write them. Variables need no other mechanism.
 - Thresholds and objective fields are the exception: they read their variables once, when the
   mission starts.
@@ -139,7 +140,7 @@ A warning means the mission can run but the author probably made a mistake.
 - A mission with an error does not run, and the game ends when it starts. A mission with only
   warnings runs.
 - Validation checks values against the schemas and the game's unit and feature definitions, never
-  against a list written into the Mission API.
+  against a list written into the Mission API. FIXME: Order options, the Gaia team, etc.
 - Validation checks that every name and ID a mission uses is also created somewhere in the mission,
   such as a unit name that an action uses and that a loadout gives.
 - Runtime code does not check again what validation guarantees.

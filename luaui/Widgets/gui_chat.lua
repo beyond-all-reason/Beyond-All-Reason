@@ -559,6 +559,7 @@ local function refreshGivecatAutocompleteFilters()
 	end
 end
 
+---@type table<string, [AllyTeamID, boolean, TeamID, PlayerID, number[]?, boolean, string, integer?]>
 local playernames = {}
 local playersList = Spring.GetPlayerList()
 local chatProcessors = {}
@@ -839,7 +840,11 @@ local function addChatLine(
 
 	local lineColor = ChatEmoji.GetLeadingColorPrefix(wordwrappedText[1])
 	local teamChatAllyTeamID
-	if lineType == LineTypes.Player and channelScope == "TEAM" and playernames[name] then
+	if
+		channelScope == "TEAM"
+		and (lineType == LineTypes.Player or lineType == LineTypes.Mapmark)
+		and playernames[name]
+	then
 		local allyTeamID = playernames[name][1]
 		-- Processors may supply their own color. Only defer the normal team-chat color.
 		if lineColor == teamChatColor(allyTeamID) then
@@ -1606,7 +1611,8 @@ local function processAddConsoleLine(gameFrame, line, orgLineID, reprocessID)
 			skipThisMessage = shouldHideSpecMessage()
 			textcolor = colorSpecStr
 		else
-			textcolor = playernames[name][1] == myAllyTeamID and colorAllyStr or colorOtherAllyStr
+			channelScope = "TEAM"
+			textcolor = teamChatColor(playernames[name][1])
 		end
 
 		nameText, nameTag, formerTeamSquare = getColoredPlayerName(name, gameFrame, spectator)
