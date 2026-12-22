@@ -5,10 +5,9 @@
   - Fixed: Ground and amphibious cargo can properly be ordered to unload over water.
   - Fixed: Hover units can move again after being dropped on water.
   - Fixed: Load orders wait for ongoing unload animations, and unshifted unload orders correctly replace the existing queue.
-  - Improved: Unload previews are more reliable and better reflect planned pickups and drops.
+  - Improved: Load and unload previews, area loading, and factory-guarding transports better account for queued pickups and drops.
   - Improved: Unload placement no longer reveals hidden obstacles when orders are given. Transports can adjust to blocked landing sites and return to the requested site if it becomes clear.
-  - Improved: Amphibious unload commands can be queued/planned when the cargo is still unknown (empty or not yet loaded)
-  - Named mobile unloads use shared square pads sized to the passenger footprint; buildings keep their own placement definitions.
+  - Improved: Amphibious unload commands can be queued/planned when the cargo is still unknown (empty or not yet loaded).
 
 # December
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
