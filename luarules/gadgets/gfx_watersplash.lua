@@ -8,7 +8,7 @@ function gadget:GetInfo()
 		author = "Jools ,Nixtux",
 		date = "April,2012",
 		license = "GNU GPL, v2 or later",
-		layer = 0,
+		layer = -1000, -- Explosion is reverse iterated and stops at the first true, so this one must run last
 		enabled = true,
 	}
 end
@@ -126,14 +126,11 @@ function gadget:Explosion(weaponID, px, py, pz, ownerID)
 			local splashCEG = weaponSplashCEG[weaponID]
 			if splashCEG then
 				Spring.SpawnCEG(splashCEG, px, 0, pz)
+				return true
 			end
-			return true
-		else
-			return false
 		end
-	else
-		return false
 	end
+	return false
 end
 
 function gadget:Initialize()

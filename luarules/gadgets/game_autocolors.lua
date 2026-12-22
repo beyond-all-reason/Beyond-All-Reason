@@ -387,6 +387,14 @@ local teamColors = {
 	},
 }
 
+-- Lehmer LCG; every intermediate stays below 2^24, so it is exact in the engine's float32 numbers
+local function newRandom(state) -- state: 1 to 65536
+	return function()
+		state = (state * 75) % 65537
+		return state / 65537
+	end
+end
+
 -- Per-team random offsets for the gradient color modes. Every client, and the synced copy of this
 -- gadget (which feeds the replay site), has to end up with exactly the same values, so this must not
 -- use math.random: in unsynced Lua that is the engine's unsynced RNG, whose stream is salted with a
@@ -394,12 +402,7 @@ local teamColors = {
 -- Lua math.randomseed would reseed the game's RNG instead. A tiny fixed-seed generator avoids both.
 local teamRandoms = {}
 do
-	local state = 65432 -- arbitrary fixed seed
-	-- Lehmer LCG; every intermediate stays below 2^24, so it is exact in the engine's float32 numbers
-	local function nextRandom()
-		state = (state * 75) % 65537
-		return state / 65537
-	end
+	local nextRandom = newRandom(65432) -- arbitrary fixed seed
 	for i = 1, #teamList do
 		teamRandoms[teamList[i]] = { nextRandom(), nextRandom(), nextRandom() }
 	end
@@ -421,13 +424,13 @@ local iconDevModeColors = {
 local iconDevMode = Spring.GetModOptions().teamcolors_icon_dev_mode
 local iconDevModeColor = iconDevModeColors[iconDevMode]
 
-local function shuffleTable(Table)
+local function shuffleTable(Table, random)
 	local originalTable = {}
 	table.append(originalTable, Table)
 	local shuffledTable = {}
 	if #originalTable > 0 then
 		repeat
-			local r = math.random(#originalTable)
+			local r = random(#originalTable)
 			table.insert(shuffledTable, originalTable[r])
 			table.remove(originalTable, r)
 		until #originalTable == 0
@@ -437,14 +440,25 @@ local function shuffleTable(Table)
 	return shuffledTable
 end
 
-local function shuffleAllColors()
-	ffaColors = shuffleTable(ffaColors)
-	survivalColors = shuffleTable(survivalColors)
+local function shuffleAllColors(random)
+	ffaColors = shuffleTable(ffaColors, random)
+	survivalColors = shuffleTable(survivalColors, random)
 	for i = 1, #teamColors do
 		for j = 1, #teamColors[i] do
-			teamColors[i][j] = shuffleTable(teamColors[i][j])
+			teamColors[i][j] = shuffleTable(teamColors[i][j], random)
 		end
 	end
+end
+
+if anonymousMode == "global" then
+	-- The synced half loads first, so every unsynced half finds the seed; it outlives a LuaRules reload.
+	if gadgetHandler:IsSyncedCode() and not Spring.GetGameRulesParam("autoColorsSeed") then
+		Spring.SetGameRulesParam("autoColorsSeed", math.random(1, 65536))
+	end
+	local nextRandom = newRandom(Spring.GetGameRulesParam("autoColorsSeed"))
+	shuffleAllColors(function(count)
+		return math.floor(nextRandom() * count) + 1
+	end)
 end
 
 local function hex2RGB(hex)
@@ -464,6 +478,7 @@ local trueFfaColors = table.copy(ffaColors) -- run first as if we were specs so 
 local trueSurvivalColors = table.copy(survivalColors) -- run first as if we were specs so when we become specs, we can restore the true intended survival colors
 
 local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
+	local isAllRed = localRun and anonymousMode == "allred" and not Spring.GetSpectatingState()
 	if iconDevModeColor then
 		teamColorsTable[teamID] = {
 			r = hex2RGB(iconDevModeColor)[1],
@@ -472,16 +487,10 @@ local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
 		}
 
 	-- Simple Team Colors
-	elseif
-		localRun
-		and (
-			Spring.GetConfigInt("SimpleTeamColors", 0) == 1
-			or (anonymousMode == "allred" and not Spring.GetSpectatingState())
-		)
-	then
+	elseif localRun and (Spring.GetConfigInt("SimpleTeamColors", 0) == 1 or isAllRed) then
 		local brightnessVariation = 0
 		local maxColorVariation = 0
-		if Spring.GetConfigInt("SimpleTeamColorsUseGradient", 0) == 1 then
+		if Spring.GetConfigInt("SimpleTeamColorsUseGradient", 0) == 1 and not isAllRed then
 			local totalEnemyDimmingCount = 0
 			for allyTeamID, count in pairs(dimmingCount) do
 				if allyTeamID ~= myAllyTeamID then
@@ -493,7 +502,7 @@ local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
 			maxColorVariation = 60
 		end
 		local color = hex2RGB(ffaColors[allyTeamID + 1] or "#333333")
-		if Spring.GetConfigInt("SimpleTeamColorsFactionSpecific", 0) == 1 then
+		if Spring.GetConfigInt("SimpleTeamColorsFactionSpecific", 0) == 1 and not isAllRed then
 			if isAI and string.find(isAI, "Scavenger") then
 				color = hex2RGB(scavPurpColor)
 			elseif isAI and string.find(isAI, "Raptor") then
@@ -721,9 +730,12 @@ else -- UNSYNCED
 	local mySpecState = Spring.GetSpectatingState()
 
 	if anonymousMode == "local" and not mySpecState then
-		shuffleAllColors()
+		shuffleAllColors(math.random)
 	end
-	if (anonymousMode == "local" and not mySpecState) or Spring.GetConfigInt("SimpleTeamColors", 0) == 1 then
+	if
+		((anonymousMode == "local" or anonymousMode == "allred") and not mySpecState)
+		or Spring.GetConfigInt("SimpleTeamColors", 0) == 1
+	then
 		setupAllTeamColors(true)
 	end
 
@@ -735,7 +747,7 @@ else -- UNSYNCED
 	local function discoShuffle(myTeamID)
 		-- store own color and do regular shuffle
 		local myColor = teamColorsTable[myTeamID]
-		shuffleAllColors()
+		shuffleAllColors(math.random)
 		setupAllTeamColors(true)
 
 		-- swap color with any team that might have been assigned own color
