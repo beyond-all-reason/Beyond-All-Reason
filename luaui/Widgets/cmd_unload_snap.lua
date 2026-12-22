@@ -107,11 +107,13 @@ local mapSizeX, mapSizeZ = Game.mapSizeX, Game.mapSizeZ
 local TransportAPI ---@type table
 
 local isImmobile = {} ---@type table<integer, boolean> these land on the build grid, facing a cardinal direction
+local amphibiousPadDefs = {} ---@type table<integer, boolean>
 local defHalfX, defHalfZ = {}, {} ---@type table<integer, number>, table<integer, number>
 local defRadius = {} ---@type table<integer, number>
 local maxRadius = 0 ---@type number
 for unitDefID, ud in pairs(UnitDefs) do
 	isImmobile[unitDefID] = ud.isImmobile == true
+	amphibiousPadDefs[unitDefID] = ud.name ~= nil and string.sub(ud.name, -7) == "_amphib"
 	defRadius[unitDefID] = ud.radius
 	maxRadius = mathMax(maxRadius, ud.radius)
 	defHalfX[unitDefID] = ud.xsize * Game.squareSize * 0.5
@@ -184,6 +186,9 @@ end
 ---@field includeBuildings boolean?
 ---@field hasCargo boolean?
 ---@field uncertain boolean?
+---@field amphibiousPad boolean?
+---@field terrainSplit boolean?
+---@field terrainFollowup boolean?
 ---@field dist number?
 ---@field cargo integer[]?
 ---@field roster integer[]?
@@ -232,6 +237,10 @@ end
 ---@field chosen UnloadEntry[]?
 ---@field signature string?
 ---@field start { x: number, z: number }|false|nil
+---@field startPadDefID integer?
+---@field landStart { x: number, z: number }|false|nil
+---@field landStartPadDefID integer?
+---@field landIndex integer?
 ---@field cursors table<string, integer>
 
 ---@class CargoOffset
@@ -563,9 +572,13 @@ end
 local function findUnloadSpot(transportID, padDefID, x, z, reserved, budget, ignore, keepX, keepZ, p)
 	local sx, sz
 	if p and p.start ~= nil then
-		if p.start then
-			sx, sz = p.start.x, p.start.z
-		elseif p.chosen and p.chosen[1] and p.chosen[1].padDefID ~= padDefID then
+		local start, startPadDefID = p.start, p.startPadDefID
+		if p.landStart ~= nil and not amphibiousPadDefs[padDefID] then
+			start, startPadDefID = p.landStart, p.landStartPadDefID
+		end
+		if start then
+			sx, sz = start.x, start.z
+		elseif startPadDefID and startPadDefID ~= padDefID then
 			sx, sz = snapSearchStart(transportID, padDefID, x, z)
 		end
 	else
@@ -831,6 +844,7 @@ local function unloadCandidates(transports, shift, ctrl)
 end
 
 ---@return UnloadEntry[]?
+---@return boolean?
 local function chooseTransports(cx, cz, shift, ctrl)
 	local transports = selectedTransports()
 	if #transports == 0 then
@@ -839,6 +853,7 @@ local function chooseTransports(cx, cz, shift, ctrl)
 
 	local chosen = {} ---@type UnloadEntry[]
 	local candidates, unavailable = unloadCandidates(transports, shift, ctrl)
+	local land, amphib ---@type UnloadEntry?, UnloadEntry?
 	if #candidates == 0 and unavailable then
 		return nil
 	end
@@ -849,20 +864,60 @@ local function chooseTransports(cx, cz, shift, ctrl)
 		local ux, _, uz = spGetUnitPosition(unitID)
 		if padDefID and ux then
 			local dist = (ux - cx) * (ux - cx) + (uz - cz) * (uz - cz)
-			chosen[#chosen + 1] = {
+			---@type UnloadEntry
+			local entry = {
 				unitID = unitID,
 				hasCargo = candidate.hasCargo,
 				padDefID = padDefID,
+				amphibiousPad = amphibiousPadDefs[padDefID],
 				dist = dist,
 				cargo = candidate.cargo,
 				roster = candidate.roster,
 				includeBuildings = candidate.includeBuildings,
 				uncertain = candidate.uncertain,
 			}
+			chosen[#chosen + 1] = entry
+			if entry.hasCargo and not entry.uncertain then
+				if entry.amphibiousPad then
+					amphib = amphib or entry
+					local landCargo, amphibCargo = {}, {}
+					for j = 1, #candidate.cargo do
+						local passengerID = candidate.cargo[j]
+						local group = TransportAPI.HasAmphibCargo({ passengerID }) and amphibCargo or landCargo
+						group[#group + 1] = passengerID
+					end
+					if #landCargo > 0 and #amphibCargo > 0 then
+						local landPadID = TransportAPI.GetUnloadPadType(unitID, nil, shift, false, landCargo) ---@type integer?
+						if landPadID and spGetGroundHeight(cx, cz) < -UnitDefs[landPadID].maxWaterDepth then
+							entry.terrainSplit = true
+							---@type UnloadEntry
+							local followup = {
+								unitID = unitID,
+								hasCargo = true,
+								padDefID = landPadID,
+								amphibiousPad = false,
+								dist = dist,
+								cargo = landCargo,
+								roster = landCargo,
+								terrainSplit = true,
+								terrainFollowup = true,
+							}
+							chosen[#chosen + 1] = followup
+							land = land or followup
+						end
+					end
+				else
+					land = land or entry
+				end
+			end
 		end
 	end
+	local prioritizeAmphib = land and amphib and spGetGroundHeight(cx, cz) < -UnitDefs[land.padDefID].maxWaterDepth
 	-- Certain cargo takes the nearest spots, then uncertain cargo, then empty transports.
 	table.sort(chosen, function(a, b)
+		if prioritizeAmphib and a.amphibiousPad ~= b.amphibiousPad then
+			return a.amphibiousPad
+		end
 		local rankA, rankB = cargoPriority(a), cargoPriority(b)
 		if rankA ~= rankB then
 			return rankA < rankB
@@ -876,7 +931,7 @@ local function chooseTransports(cx, cz, shift, ctrl)
 		end
 		return a.unitID < b.unitID
 	end)
-	return chosen
+	return chosen, prioritizeAmphib and true or false
 end
 
 -- a forward and sideways offset turned to a heading
@@ -1408,8 +1463,13 @@ end
 
 -- a transport's whole cargo on the free pad nearest x, z
 ---@param p UnloadPlan
-local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, includeBuildings)
-	local cargo, uncertain, roster = cargoOf(transportID, p.shift, false, includeBuildings)
+local function addCargoPad(p, transportID, padDefID, x, z, reserved, budget, includeBuildings, entry, remainingCargo)
+	local cargo, uncertain, roster
+	if entry and entry.terrainSplit then
+		cargo, uncertain, roster = remainingCargo or entry.cargo, entry.uncertain, entry.roster
+	else
+		cargo, uncertain, roster = cargoOf(transportID, p.shift, false, includeBuildings)
+	end
 	if not cargo then
 		return budget
 	end
@@ -1445,13 +1505,40 @@ end
 
 local function snapStart(chosen, x, z)
 	local first = chosen[1]
+	local land, amphib ---@type UnloadEntry?, UnloadEntry?
+	for i = 1, #chosen do
+		local entry = chosen[i]
+		if entry.hasCargo and not entry.uncertain then
+			if entry.amphibiousPad then
+				amphib = amphib or entry
+			else
+				land = land or entry
+			end
+		end
+	end
+	if land and amphib then
+		first = spGetGroundHeight(x, z) < -UnitDefs[land.padDefID].maxWaterDepth and amphib or land
+	end
 	if first then
 		local sx, sz = snapSearchStart(first.unitID, first.padDefID, x, z)
 		if sx and sz then
-			return { x = sx, z = sz }
+			return { x = sx, z = sz }, first.padDefID
 		end
+		return false, first.padDefID
 	end
 	return false
+end
+
+local function landSnapStart(chosen, x, z, prioritizeAmphib)
+	if prioritizeAmphib then
+		for i = 1, #chosen do
+			local entry = chosen[i]
+			if not entry.amphibiousPad then
+				local sx, sz = snapSearchStart(entry.unitID, entry.padDefID, x, z)
+				return sx and sz and { x = sx, z = sz } or false, entry.padDefID, i
+			end
+		end
+	end
 end
 
 local function planSignature(chosen)
@@ -1481,12 +1568,50 @@ local function planSignature(chosen)
 	return table.concat(parts, ";")
 end
 
+local function remainingLandCargo(entry, pads)
+	for i = 1, #pads do
+		local pad = pads[i]
+		if pad.transportID == entry.unitID then
+			local cargo = assert(entry.cargo)
+			local unloaded = TransportAPI.GetUnloadablePassengers(cargo, pad.x, pad.y, pad.z)
+			local unloadedIDs, remaining = {}, {}
+			for j = 1, #unloaded do
+				unloadedIDs[unloaded[j]] = true
+			end
+			for j = 1, #cargo do
+				local passengerID = cargo[j]
+				if not unloadedIDs[passengerID] then
+					remaining[#remaining + 1] = passengerID
+				end
+			end
+			return remaining
+		end
+	end
+end
+
 ---@param p UnloadPlan
 ---@param chosen UnloadEntry[]
 local function fillCargoPads(p, chosen, first, x, z, reserved, budget)
 	for i = first, #chosen do
+		if i == p.landIndex then
+			budget = SEARCH_BUDGET
+		end
 		local entry = chosen[i]
-		budget = addCargoPad(p, entry.unitID, entry.padDefID, x, z, reserved, budget, entry.includeBuildings)
+		local remainingCargo = entry.terrainFollowup and remainingLandCargo(entry, p.pads)
+		if not entry.terrainFollowup or (remainingCargo and #remainingCargo > 0) then
+			budget = addCargoPad(
+				p,
+				entry.unitID,
+				entry.padDefID,
+				x,
+				z,
+				reserved,
+				budget,
+				entry.includeBuildings,
+				entry,
+				remainingCargo
+			)
+		end
 	end
 end
 
@@ -1502,7 +1627,7 @@ local function makePlan(cx, cz, shift, preserveQueue, ctrl)
 		addNamedPad(result, drop[1], drop[2], cx, cz, reserved, SEARCH_BUDGET)
 		return result
 	end
-	local chosen = chooseTransports(cx, cz, shift, ctrl)
+	local chosen, prioritizeAmphib = chooseTransports(cx, cz, shift, ctrl)
 	if not chosen then
 		return nil
 	end
@@ -1513,7 +1638,8 @@ local function makePlan(cx, cz, shift, preserveQueue, ctrl)
 	local reserved = queuedRects(shift, replacing)
 	result.chosen = chosen
 	result.signature = planSignature(chosen)
-	result.start = snapStart(chosen, cx, cz)
+	result.start, result.startPadDefID = snapStart(chosen, cx, cz)
+	result.landStart, result.landStartPadDefID, result.landIndex = landSnapStart(chosen, cx, cz, prioritizeAmphib)
 	fillCargoPads(result, chosen, 1, cx, cz, reserved, SEARCH_BUDGET)
 	return result
 end
@@ -1524,12 +1650,22 @@ local function refreshPlan(old, cx, cz, shift)
 	if not old.chosen or not old.signature then
 		return nil
 	end
-	local chosen = chooseTransports(cx, cz, shift, old.ctrl)
+	local chosen, prioritizeAmphib = chooseTransports(cx, cz, shift, old.ctrl)
 	if not chosen or planSignature(chosen) ~= old.signature then
 		return nil
 	end
-	local start = snapStart(chosen, cx, cz)
-	if not start or not old.start or start.x ~= old.start.x or start.z ~= old.start.z then
+	local start, startPadDefID = snapStart(chosen, cx, cz)
+	local landStart, landStartPadDefID, landIndex = landSnapStart(chosen, cx, cz, prioritizeAmphib)
+	if
+		not start
+		or not old.start
+		or start.x ~= old.start.x
+		or start.z ~= old.start.z
+		or startPadDefID ~= old.startPadDefID
+		or landStartPadDefID ~= old.landStartPadDefID
+		or (landStart and old.landStart and (landStart.x ~= old.landStart.x or landStart.z ~= old.landStart.z))
+		or (not landStart ~= not old.landStart)
+	then
 		return nil
 	end
 	local replacing = {}
@@ -1537,28 +1673,40 @@ local function refreshPlan(old, cx, cz, shift)
 		replacing[chosen[i].unitID] = true
 	end
 	local reserved = queuedRects(shift, replacing)
+	local padIndex = 0
 	for i = 1, #chosen do
-		local pad = old.pads[i]
-		local hx, hz = defHalfX[chosen[i].padDefID], defHalfZ[chosen[i].padDefID]
-		if
-			not pad
-			or pad.transportID ~= chosen[i].unitID
-			or not spotFree(pad.padDefID, pad.x, pad.y, pad.z, 0)
-			or overlaps(pad.x, pad.z, hx, hz, reserved)
-		then
-			local result = newPlan(cx, cz, shift, old.ctrl)
-			result.chosen, result.signature, result.start = chosen, old.signature, start
-			reserved = queuedRects(shift, replacing)
-			for j = 1, i - 1 do
-				result.pads[j] = old.pads[j]
-				reserved[#reserved + 1] = padRect(old.pads[j])
+		local entry = chosen[i]
+		local remainingCargo = entry.terrainFollowup and remainingLandCargo(entry, old.pads)
+		if not entry.terrainFollowup or (remainingCargo and #remainingCargo > 0) then
+			padIndex = padIndex + 1
+			local pad = old.pads[padIndex]
+			local hx, hz = defHalfX[entry.padDefID], defHalfZ[entry.padDefID]
+			if
+				not pad
+				or pad.transportID ~= entry.unitID
+				or pad.padDefID ~= entry.padDefID
+				or not spotFree(pad.padDefID, pad.x, pad.y, pad.z, 0)
+				or overlaps(pad.x, pad.z, hx, hz, reserved)
+			then
+				local result = newPlan(cx, cz, shift, old.ctrl)
+				result.chosen, result.signature, result.start, result.startPadDefID =
+					chosen, old.signature, start, startPadDefID
+				result.landStart, result.landStartPadDefID, result.landIndex = landStart, landStartPadDefID, landIndex
+				reserved = queuedRects(shift, replacing)
+				for j = 1, padIndex - 1 do
+					result.pads[j] = old.pads[j]
+					reserved[#reserved + 1] = padRect(old.pads[j])
+				end
+				fillCargoPads(result, chosen, i, cx, cz, reserved, SEARCH_BUDGET)
+				return result
 			end
-			fillCargoPads(result, chosen, i, cx, cz, reserved, SEARCH_BUDGET)
-			return result
+			local cargo = TransportAPI.GetUnloadablePassengers(remainingCargo or entry.cargo or {}, pad.x, pad.y, pad.z)
+			pad.spots = landingSpots(pad.transportID, cargo, pad.x, pad.z, nil, nil, entry.roster)
+			reserved[#reserved + 1] = padRect(pad)
 		end
-		local cargo = TransportAPI.GetUnloadablePassengers(chosen[i].cargo or {}, pad.x, pad.y, pad.z)
-		pad.spots = landingSpots(pad.transportID, cargo, pad.x, pad.z, nil, nil, chosen[i].roster)
-		reserved[#reserved + 1] = padRect(pad)
+	end
+	if padIndex ~= #old.pads then
+		return nil
 	end
 	old.frame = spGetGameFrame()
 	return old
