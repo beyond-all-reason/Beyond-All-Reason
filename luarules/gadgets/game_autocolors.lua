@@ -770,8 +770,15 @@ else -- UNSYNCED
 		if isDiscoEnabled() then
 			discoShuffle(Spring.GetLocalTeamID())
 		end
+		local changed = false
 		for teamID, color in pairs(teamColorsTable) do
+			local oldR, oldG, oldB = Spring.GetTeamColor(teamID)
 			Spring.SetTeamColor(teamID, color.r / 255, color.g / 255, color.b / 255)
+			local r, g, b = Spring.GetTeamColor(teamID)
+			changed = changed or r ~= oldR or g ~= oldG or b ~= oldB
+		end
+		if changed and Script.LuaUI("TeamColorsChanged") then
+			Script.LuaUI.TeamColorsChanged()
 		end
 	end
 	updateTeamColors()
