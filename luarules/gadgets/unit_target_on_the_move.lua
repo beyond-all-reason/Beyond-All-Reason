@@ -18,21 +18,24 @@ local CMD_UNIT_CANCEL_TARGET = GameCMD.UNIT_CANCEL_TARGET
 local CMD_UNIT_SET_TARGET_RECTANGLE = GameCMD.UNIT_SET_TARGET_RECTANGLE
 
 if gadgetHandler:IsSyncedCode() then
-
 	local deleteMaxDistance = 30
 	local targetListLengthMax = 128
+	local unseenGraceTime = 1.5
 
 	local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
 	local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 	local spSetUnitTarget = Spring.SetUnitTarget
 	local spValidUnitID = Spring.ValidUnitID
 	local spGetUnitDefID = Spring.GetUnitDefID
+	local spGetUnitIsDead = Spring.GetUnitIsDead
+	local crashing = table.ensureTable(GG, "Crashing")
 	local spGetUnitLosState = Spring.GetUnitLosState
 	local spGetUnitTeam = Spring.GetUnitTeam
 	local spAreTeamsAllied = Spring.AreTeamsAllied
 	local spGetUnitsInRectangle = Spring.GetUnitsInRectangle
 	local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 	local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+	local spUnitFinishCommand = Spring.UnitFinishCommand
 	local spGetUnitWeaponTarget = Spring.GetUnitWeaponTarget
 	local spGetUnitWeaponTryTarget = Spring.GetUnitWeaponTryTarget
 	local spGetUnitWeaponTestTarget = Spring.GetUnitWeaponTestTarget
@@ -41,38 +44,51 @@ if gadgetHandler:IsSyncedCode() then
 	local spGetGroundHeight = Spring.GetGroundHeight
 	local spGetAllUnits = Spring.GetAllUnits
 	local spGetPlayerInfo = Spring.GetPlayerInfo
+	local spGetUnitStates = Spring.GetUnitStates
+	local spSetUnitRulesParam = Spring.SetUnitRulesParam
 
 	local tremove = table.remove
 	local ensureTable = table.ensureTable
-
 	local max = math.max
 	local min = math.min
 	local clamp = math.clamp
 	local diag = math.diag
+	local bit_and = math.bit_and
 	local pairsNext = next
 	local type = type
 
-	local CMD_STOP = CMD.STOP
+	local isEnqueuedFirst = Game.Commands.IsEnqueuedFirst
+
 	local CMD_ATTACK = CMD.ATTACK
 	local CMD_FIGHT = CMD.FIGHT
 	local CMD_GUARD = CMD.GUARD
+	local CMD_MANUALFIRE = CMD.MANUALFIRE
+	local CMD_STOP = CMD.STOP
 	local CMD_WAIT = CMD.WAIT
+	local CMD_AREA_ATTACK_GROUND = GameCMD.AREA_ATTACK_GROUND
+	local OPT_INTERNAL = CMD.OPT_INTERNAL
+	local FIRESTATE_RETURNFIRE = CMD.FIRESTATE_RETURNFIRE
 
 	local isAttackCommand = {
-		[CMD_ATTACK]      = true,
-		[CMD.MANUALFIRE]  = true,
+		[CMD_ATTACK] = true,
+		[CMD_MANUALFIRE] = true,
 		[CMD.AREA_ATTACK] = true,
-		[GameCMD.AREA_ATTACK_GROUND] = true,
+		[CMD_AREA_ATTACK_GROUND] = true,
+	}
+
+	local issuesAttack = {
+		[CMD_FIGHT] = true,
+		[CMD.AREA_ATTACK] = true,
+		[CMD_AREA_ATTACK_GROUND] = true,
 	}
 
 	local validUnits = {}
 	local unitWeapons = {}
+	local unitHasWaterWeapon = {} -- places targets on sea floor even if it has other weapons
 	local unitAlwaysSeen = {}
 
 	local WATERWEAPON = 0
 	do
-		local allowNonAttackerUnit = { legpede = true } -- Fastpass for units that don't have an attack command for other reasons.
-
 		local function hasTargeting(weapon, canManualFire)
 			local weaponDef = WeaponDefs[weapon.weaponDef]
 			return weapon.slavedTo == 0
@@ -82,7 +98,8 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		local function canSetTarget(unitDef)
-			if (unitDef.canAttack or allowNonAttackerUnit[unitDef.name]) and unitDef.maxWeaponRange > 0 then
+			-- customparams.allow_set_target: fastpass for units that don't have an attack command for other reasons
+			if (unitDef.canAttack or unitDef.customParams.allow_set_target) and unitDef.maxWeaponRange > 0 then
 				local canManualFire = unitDef.canManualFire
 				for _, weapon in pairs(unitDef.weapons) do
 					if hasTargeting(weapon, canManualFire) then
@@ -110,6 +127,12 @@ if gadgetHandler:IsSyncedCode() then
 				unitWeapons[unitDefID] = table.map(unitDef.weapons, function(weapon, index)
 					return getWeaponType(weapon, unitDef.canManualFire), index
 				end)
+				for index, weaponType in pairs(unitWeapons[unitDefID]) do
+					if weaponType == WATERWEAPON and WeaponDefs[unitDef.weapons[index].weaponDef].canAttackGround then
+						unitHasWaterWeapon[unitDefID] = true
+						break
+					end
+				end
 			end
 			unitAlwaysSeen[unitDefID] = unitDef.isBuilding or unitDef.speed == 0
 		end
@@ -157,17 +180,66 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	-- Units without an active target test their whole list, so each does it once per updateFrames.
+	-- They are spread over that many slots by list length, to test a similar number of targets per frame.
+	local scanSlotCount = math.floor(updateFrames)
+	local scanSlotIndex = 1
+	local scanSlots = {}
+	for index = 1, scanSlotCount do
+		scanSlots[index] = { units = {}, targetCount = 0 }
+	end
+
+	local function addToScan(unitData)
+		local targetCount = #unitData.targets
+		local slot = unitData.scanSlot
+		if slot then
+			slot.targetCount = slot.targetCount - unitData.scanCount + targetCount
+		else
+			slot = scanSlots[1]
+			for index = 2, scanSlotCount do
+				if scanSlots[index].targetCount < slot.targetCount then
+					slot = scanSlots[index]
+				end
+			end
+			local scanIndex = #slot.units + 1
+			slot.units[scanIndex] = unitData
+			slot.targetCount = slot.targetCount + targetCount
+			unitData.scanSlot = slot
+			unitData.scanIndex = scanIndex
+		end
+		unitData.scanCount = targetCount
+	end
+
+	local function removeFromScan(unitData)
+		local slot = unitData.scanSlot
+		if slot then
+			local units = slot.units
+			local lastIndex = #units
+			local lastData = units[lastIndex]
+			units[unitData.scanIndex] = lastData
+			lastData.scanIndex = unitData.scanIndex
+			units[lastIndex] = nil
+			slot.targetCount = slot.targetCount - unitData.scanCount
+			unitData.scanSlot = nil
+		end
+	end
+
+	-- Active targets are often lost for only a moment, so the unit first keeps testing on every pass.
+	local retryPasses = 15
+
+	local unseenGracePasses = math.floor(unseenGraceTime / 0.5)
+
 	--------------------------------------------------------------------------------
 	-- Commands
 
-	local tooltipText = 'Set a priority attack target,\nto be used when within range\n(not removed by move commands)'
+	local tooltipText = "Set a priority attack target,\nto be used when within range\n(not removed by move commands)"
 
 	local unitSetTargetNoGroundCmdDesc = {
 		id = CMD_UNIT_SET_TARGET_NO_GROUND,
 		type = CMDTYPE.ICON_UNIT_OR_AREA,
-		name = 'Set Unit Target',
-		action = 'settargetnoground',
-		cursor = 'settarget',
+		name = "Set Unit Target",
+		action = "settargetnoground",
+		cursor = "settarget",
 		tooltip = tooltipText,
 		hidden = true,
 		queueing = false,
@@ -176,9 +248,9 @@ if gadgetHandler:IsSyncedCode() then
 	local unitSetTargetCircleCmdDesc = {
 		id = CMD_UNIT_SET_TARGET,
 		type = CMDTYPE.ICON_UNIT_OR_AREA,
-		name = 'Set Target', --extra spaces center the 'Set' text
-		action = 'settarget',
-		cursor = 'settarget',
+		name = "Set Target", --extra spaces center the 'Set' text
+		action = "settarget",
+		cursor = "settarget",
 		tooltip = tooltipText,
 		hidden = false,
 		queueing = false,
@@ -187,21 +259,19 @@ if gadgetHandler:IsSyncedCode() then
 	local unitCancelTargetCmdDesc = {
 		id = CMD_UNIT_CANCEL_TARGET,
 		type = CMDTYPE.ICON,
-		name = 'Cancel Target',
-		action = 'canceltarget',
-		tooltip = 'Removes top priority target, if set',
+		name = "Cancel Target",
+		action = "canceltarget",
+		tooltip = "Removes top priority target, if set",
 		hidden = false,
 		queueing = false,
 	}
-
-
 
 	--------------------------------------------------------------------------------
 	-- Target Handling
 
 	local function isAlliedUnit(teamID, unitID)
 		local unitTeam = spGetUnitTeam(unitID)
-		return unitTeam and spAreTeamsAllied(teamID, unitTeam)
+		return unitTeam and spAreTeamsAllied(unitTeam, teamID)
 	end
 
 	local function testTargetUnit(unitID, weaponList, target)
@@ -213,14 +283,18 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function testTargetPos(unitID, weaponList, x, y, z)
+		local yAboveWater = max(y, 0)
 		for weaponNum = 1, #weaponList do
-			if
-				weaponList[weaponNum]
-				and spGetUnitWeaponTestTarget(unitID, weaponNum, x, y, z)
-				and spGetUnitWeaponTestRange(unitID, weaponNum, x, y, z)
-				and spGetUnitWeaponHaveFreeLineOfFire(unitID, weaponNum, nil, nil, nil, x, y, z)
-			then
-				return weaponNum
+			local weaponType = weaponList[weaponNum]
+			if weaponType then
+				local weaponY = weaponType == WATERWEAPON and y or yAboveWater
+				if
+					spGetUnitWeaponTestTarget(unitID, weaponNum, x, weaponY, z)
+					and spGetUnitWeaponTestRange(unitID, weaponNum, x, weaponY, z)
+					and spGetUnitWeaponHaveFreeLineOfFire(unitID, weaponNum, nil, nil, nil, x, weaponY, z)
+				then
+					return weaponNum
+				end
 			end
 		end
 	end
@@ -233,141 +307,304 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local function checkTarget(teamID, target)
-		return type(target) ~= "number" or not isAlliedUnit(teamID, target)
-	end
+	local checkedTargets = {} -- list index => target, or false when it failed checkTarget
 
-	local function inAttackCommand(unitID)
-		local inCommand = spGetUnitCurrentCommand(unitID)
-		if inCommand == CMD_WAIT then
-			inCommand = spGetUnitCurrentCommand(unitID, 2)
-		end
-		return inCommand and isAttackCommand[inCommand]
-	end
-
-	local function inAutoAttack(unitID, unitData)
-		for weaponNum, check in pairs(unitData.weapons) do
-			if check then
-				local _, isUserTarget = spGetUnitWeaponTarget(unitID, weaponNum)
-				if isUserTarget then
-					return false
+	local function findTestedTarget(unitID, weaponList, first, last)
+		for index = first, last do
+			local target = checkedTargets[index]
+			if target then
+				if type(target) == "number" then
+					if testTargetUnit(unitID, weaponList, target) then
+						return index
+					end
+				elseif testTargetPos(unitID, weaponList, target[1], target[2], target[3]) then
+					return index
 				end
+			end
+		end
+	end
+
+	local function isDeadOrCrashing(target)
+		if spGetUnitIsDead(target) ~= false then
+			return true
+		end
+		return crashing[target] ~= nil
+	end
+
+	local function checkTarget(teamID, target)
+		return type(target) ~= "number" or (not isDeadOrCrashing(target) and not isAlliedUnit(teamID, target))
+	end
+
+	local validTargets = {} -- teamID => target => checkTarget result, kept for one frame
+
+	-- checkTarget needs full read access, so it runs ahead of the tests made from the team's view.
+	local function findTarget(unitID, unitData, first, last)
+		local targets, teamID = unitData.targets, unitData.teamID
+		local teamValidTargets = ensureTable(validTargets, teamID)
+		local anyValid = false
+		for index = first, last do
+			local target = targets[index].target
+			local valid = teamValidTargets[target]
+			if valid == nil then
+				valid = checkTarget(teamID, target)
+				teamValidTargets[target] = valid
+			end
+			checkedTargets[index] = valid and target
+			anyValid = anyValid or valid
+		end
+		if anyValid then
+			return CallAsTeam(teamID, findTestedTarget, unitID, unitData.weapons, first, last)
+		end
+	end
+
+	local function inReturnFire(unitID)
+		return spGetUnitStates(unitID, false) == FIRESTATE_RETURNFIRE
+	end
+
+	local function inRetaliationAttack(aggressorID, protectID)
+		local _, isUserTarget, target = spGetUnitWeaponTarget(aggressorID, 1)
+		return not isUserTarget and target == protectID
+	end
+
+	local function hasAutoTarget(cmdOptions)
+		return bit_and(cmdOptions, OPT_INTERNAL) ~= 0
+	end
+
+	local function hasTargetPrecedence(unitID, unitData)
+		local inCommand, options, _, param1, param2 = spGetUnitCurrentCommand(unitID)
+		if inCommand == CMD_WAIT then
+			return false
+		elseif inCommand == nil or isAttackCommand[inCommand] == nil then
+			return true
+		elseif inCommand ~= CMD_ATTACK then
+			return false
+		elseif param1 == nil then
+			return true
+		elseif param2 ~= nil and not hasAutoTarget(options) then
+			return false
+		end
+
+		local nextCommand, nextOptions, _, nextParam1 = spGetUnitCurrentCommand(unitID, 2)
+		if nextCommand then
+			-- Automatic attacks may target ground positions, too.
+			if param2 ~= nil then
+				return not issuesAttack[nextCommand] or hasAutoTarget(nextOptions)
+			end
+			-- ! FIXME: We assume the Attack command originated from within Fight but cannot be sure.
+			if nextCommand == CMD_FIGHT then
+				return true
+			end
+			-- Retaliation behaviors take priority to protect the guardee despite being automatic.
+			if nextCommand == CMD_GUARD and inRetaliationAttack(param1, nextParam1) then
+				return false
+			elseif inReturnFire(unitID) and inRetaliationAttack(param1, unitID) then
+				return false
+			end
+		end
+
+		return hasAutoTarget(options) or not testTarget(unitID, unitData.teamID, unitData.weapons, param1)
+	end
+
+	local function setTargetActive(unitID, unitData, targetIndex)
+		local targetData = unitData.targets[targetIndex]
+		local target = targetData.target
+		unitData.activeTarget = target
+		unitData.currentIndex = targetIndex
+		local targetID
+		if type(target) == "number" then
+			targetID = target
+			spSetUnitTarget(unitID, target, false, targetData.userTarget)
+		else
+			spSetUnitTarget(unitID, target[1], target[2], target[3], false, targetData.userTarget)
+		end
+		if unitData.rulesTargetID ~= targetID then
+			unitData.rulesTargetID = targetID
+			spSetUnitRulesParam(unitID, "unitTargetID", targetID)
+		end
+		if unitData.sentIndex ~= targetIndex then
+			unitData.sentIndex = targetIndex
+			SendToUnsynced("targetIndex", unitID, targetIndex, true)
+		end
+	end
+
+	-- Drop any automatic command that would restore a dropped target to the unit or its weapons.
+	local function dropAutomaticTargets(unitID, activeTarget)
+		local inCommand, options, _, param1, param2 = spGetUnitCurrentCommand(unitID)
+		if inCommand ~= CMD_ATTACK or not hasAutoTarget(options) then
+			return
+		elseif param2 then
+			local nextCommand = spGetUnitCurrentCommand(unitID, 2)
+			if issuesAttack[nextCommand] then
+				return
+			end
+		elseif param1 ~= activeTarget then
+			return
+		end
+		spUnitFinishCommand(unitID)
+	end
+
+	local function restoreCommandTarget(unitID)
+		local inCommand, options, _, param1, param2, param3 = spGetUnitCurrentCommand(unitID)
+		if not inCommand or not isAttackCommand[inCommand] then
+			return false
+		end
+		if inCommand == CMD_ATTACK or inCommand == CMD_MANUALFIRE then
+			local manualFire = inCommand == CMD_MANUALFIRE
+			local userTarget = not hasAutoTarget(options)
+			if param2 then
+				spSetUnitTarget(unitID, param1, param2, param3, manualFire, userTarget)
+			else
+				spSetUnitTarget(unitID, param1, manualFire, userTarget)
 			end
 		end
 		return true
 	end
 
-	-- Target precedence goes before target priority and ideally after target visibility, in range, unblocked, etc.
-	-- Autotargeting "target priority" is then a weighted value, and Set Target priority uses the order of the list.
-	local function hasTargetPrecedence(unitID, unitData)
-		local index = 1
-		local inCommand, _, _, param1, param2 = spGetUnitCurrentCommand(unitID, index)
-		if inCommand == CMD_WAIT then
-			index = index + 1
-			inCommand, _, _, param1, param2 = spGetUnitCurrentCommand(unitID, index)
-		end
-
-		if not inCommand or not isAttackCommand[inCommand] then
-			return true
-		end
-
-		-- Only Attack commands against units are emplaced/internal.
-		if param2 or inCommand ~= CMD_ATTACK then
-			return false
-		end
-
-		local nextCommand, _, _, nextParam1 = spGetUnitCurrentCommand(unitID, index + 1)
-
-		if not nextCommand then
-			return inAutoAttack(unitID, unitData)
-		elseif nextCommand == CMD_FIGHT then
-			-- Set Target does not violate an active Fight command by prioritizing the user's target.
-			-- ! FIXME: We assume the Attack command originated from within Fight but cannot be sure.
-			return true
-		elseif nextCommand == CMD_GUARD then
-			-- Guard and Return Fire have an automatic retaliation behavior that precedes Set Target.
-			-- The user intent is to protect either the guardee unit or the unit itself from damages.
-			if spValidUnitID(param1) then
-				local _, _, target = spGetUnitWeaponTarget(param1, 1)
-				if target ~= nextParam1 then -- flimsy
-					return true
-				end
-			end
-		end
-		return false
-	end
-
-	local function setTargetActive(unitID, unitData, targetIndex)
-		unitData.activeTarget = true
-		unitData.currentIndex = targetIndex
-		local targetData = unitData.targets[targetIndex]
-		local target = targetData.target
-		if type(target) == "number" then
-			spSetUnitTarget(unitID, target, false, targetData.userTarget)
-		else
-			spSetUnitTarget(unitID, target[1], target[2], target[3], false, targetData.userTarget)
-		end
-		SendToUnsynced("targetIndex", unitID, targetIndex, true)
-	end
-
 	local function setTargetPassive(unitID, unitData)
-		unitData.activeTarget = false
+		local activeTarget = unitData.activeTarget
+		if not activeTarget then
+			return
+		end
+		unitData.activeTarget = nil
 		unitData.currentIndex = 1
-		if not inAttackCommand(unitID) then
+		unitData.retriesLeft = retryPasses
+		dropAutomaticTargets(unitID, activeTarget)
+		if not restoreCommandTarget(unitID) then
 			spSetUnitTarget(unitID, nil)
 		end
+		unitData.rulesTargetID = nil
+		unitData.sentIndex = nil
+		spSetUnitRulesParam(unitID, "unitTargetID", nil)
 		SendToUnsynced("targetIndex", unitID, 1, false)
 	end
 
-	local function isUnseenEnemyUnit(targetData, allyTeam)
-		if targetData.alwaysSeen or not spValidUnitID(targetData.target) then
-			return false
+	local TARGET_AVAILABLE = 1
+	local TARGET_UNSEEN = 2
+	local TARGET_GONE = 3
+
+	local function getLosTrackingState(target, allyTeam)
+		local losState = spGetUnitLosState(target, allyTeam, true)
+		if not losState then
+			return TARGET_GONE
 		end
-		local los = spGetUnitLosState(targetData.target, allyTeam, true)
-		return not los or los % 4 == 0
+		if losState % 4 == 0 then
+			-- Neither LOS_INLOS nor LOS_INRADAR is set
+			return TARGET_UNSEEN
+		end
+		return TARGET_AVAILABLE
+	end
+
+	-- Units often share targets, so each result is kept for the rest of the slow update.
+	local goneTargets = {} -- target => boolean
+	local losTrackingStates = {} -- allyTeam => target => state
+
+	local function getTargetTrackingState(target, alwaysSeen, allyTeam)
+		if type(target) ~= "number" then
+			-- Target is a ground attack
+			return TARGET_AVAILABLE
+		end
+		local gone = goneTargets[target]
+		if gone == nil then
+			gone = isDeadOrCrashing(target)
+			goneTargets[target] = gone
+		end
+		if gone then
+			return TARGET_GONE
+		end
+		if alwaysSeen then
+			return TARGET_AVAILABLE
+		end
+		local losStates = ensureTable(losTrackingStates, allyTeam)
+		local state = losStates[target]
+		if not state then
+			state = getLosTrackingState(target, allyTeam)
+			losStates[target] = state
+		end
+		return state
 	end
 
 	--------------------------------------------------------------------------------
 	-- Unit adding/removal
 
-	local function sendTargetsToUnsynced(unitID)
-		--tracy.ZoneBeginN(string.format("sendTargetsToUnsynced %d", unitID))
-		for index, targetData in ipairs(setTargetData[unitID].targets) do
-			if not targetData.sent then
-				targetData.sent = true
-				local target = targetData.target
-				if type(target) == "number" then
-					SendToUnsynced("targetList", unitID, index, targetData.userTarget, target)
-				else
-					SendToUnsynced("targetList", unitID, index, targetData.userTarget, target[1], target[2], target[3])
-				end
-			end
+	-- Sends the list from startIndex on as userTarget, target pairs. Unsynced drops any entries past its end.
+	local function sendTargetsToUnsynced(unitID, unitData, startIndex)
+		local targetList = unitData.targets
+		local entries
+		local count = 0
+		for index = startIndex, #targetList do
+			local targetData = targetList[index]
+			targetData.sent = true
+			entries = entries or {}
+			entries[count + 1] = targetData.userTarget or false
+			entries[count + 2] = targetData.target
+			count = count + 2
 		end
-		--tracy.ZoneEnd()
+		unitData.sentIndex = nil
+		SendToUnsynced("targetList", unitID, startIndex, entries)
+	end
+
+	local function sendNewTargetsToUnsynced(unitID, unitData)
+		local targetList = unitData.targets
+		local startIndex = #targetList + 1
+		while startIndex > 1 and not targetList[startIndex - 1].sent do
+			startIndex = startIndex - 1
+		end
+		sendTargetsToUnsynced(unitID, unitData, startIndex)
+	end
+
+	local function removeUnit(unitID)
+		local unitData = setTargetData[unitID]
+		if not unitData then
+			return
+		end
+		setTargetPassive(unitID, unitData)
+		setTargetData[unitID] = nil
+		activeTargets[unitID] = nil
+		pausedTargets[unitID] = nil
+		removeFromQueue(unitID)
+		removeFromScan(unitData)
+		SendToUnsynced("targetList", unitID, 0) -- clear command gfx
+		spSetUnitRulesParam(unitID, "hasPriorityTarget", nil)
+	end
+
+	local function pauseTargeting(unitID, unitData)
+		setTargetPassive(unitID, unitData)
+		activeTargets[unitID] = nil
+		pausedTargets[unitID] = unitData
+		removeFromQueue(unitID)
+		removeFromScan(unitData)
+	end
+
+	local function unpauseTargeting(unitID, unitData)
+		activeTargets[unitID] = unitData
+		pausedTargets[unitID] = nil
+		addToQueue(unitID)
+		addToScan(unitData)
 	end
 
 	local function addUnitTargets(unitID, unitDefID, targetList, append)
-		--tracy.ZoneBeginN(string.format("addUnitTargets:%s %d %d", unitID, unitDefID))
 		if not spValidUnitID(unitID) then
-			--tracy.ZoneEnd()
 			return
 		end
+
 		local data = setTargetData[unitID]
 		if not data then
 			data = {
+				unitID = unitID,
 				targets = {},
 				currentTargets = {},
 				teamID = spGetUnitTeam(unitID),
 				allyTeam = spGetUnitAllyTeam(unitID),
 				weapons = unitWeapons[unitDefID],
 				currentIndex = 1,
-				activeTarget = false,
+				retriesLeft = 0,
+				rulesTargetID = false, -- unknown, as the rules param outlives a gadget reload
 			}
 		elseif not append then
 			data.targets = {}
 			data.currentTargets = {}
-			SendToUnsynced("targetList", unitID, 0)
 		end
+
 		local teamID = data.teamID
 		local targets, currentTargets = data.targets, data.currentTargets
 		local targetCount = #targets
@@ -388,71 +625,40 @@ if gadgetHandler:IsSyncedCode() then
 				targetData.sent = false
 			end
 		end
+
 		if targetCount == 0 then
-			--tracy.ZoneEnd()
+			if setTargetData[unitID] then
+				removeUnit(unitID)
+			end
 			return
 		end
+
 		setTargetData[unitID] = data
+		spSetUnitRulesParam(unitID, "hasPriorityTarget", 1)
 		activeTargets[unitID] = data
 		pausedTargets[unitID] = nil
 		addToQueue(unitID)
-		sendTargetsToUnsynced(unitID)
-		if not data.activeTarget and testTarget(unitID, data.teamID, data.weapons, targets[1].target) then
-			setTargetActive(unitID, data, 1)
-		end
-		--tracy.ZoneEnd()
-	end
+		addToScan(data)
+		sendNewTargetsToUnsynced(unitID, data)
 
-	local function removeUnit(unitID, keeptrack)
-		if activeTargets[unitID] then
-			activeTargets[unitID] = nil
-			if not inAttackCommand(unitID) then
-				spSetUnitTarget(unitID, nil)
-			end
-		elseif pausedTargets[unitID] then
-			pausedTargets[unitID] = nil
-			SendToUnsynced("targetList", unitID, 0)
-		end
-		removeFromQueue(unitID)
-		if not keeptrack then
-			setTargetData[unitID] = nil
-			SendToUnsynced("targetList", unitID, 0)
+		if not hasTargetPrecedence(unitID, data) then
+			pauseTargeting(unitID, data)
+		elseif not data.activeTarget and testTarget(unitID, data.teamID, data.weapons, targets[1].target) then
+			setTargetActive(unitID, data, 1)
 		end
 	end
 
 	local function refreshSendData(unitID, unitData, minIndex)
-		local targetList = unitData.targets
-		local n = #targetList
-		for i = (minIndex or 1), n do
-			targetList[i].sent = false -- TODO: There are no other unsent values; we could be sending these directly.
-		end
-		sendTargetsToUnsynced(unitID)
-		SendToUnsynced("targetList", unitID, n + 1) -- clear the last element in case the list shrank
-		SendToUnsynced("targetIndex", unitID, unitData.currentIndex, unitData.activeTarget)
-	end
-
-	local function updateTarget(unitID, unitData, index, active)
-		if active == nil then
-			local targetData = unitData.targets[index]
-			if targetData then
-				active = testTarget(unitID, unitData.teamID, unitData.weapons, targetData.target)
-			end
-		end
-		unitData.currentIndex = index
-		unitData.activeTarget = active
+		sendTargetsToUnsynced(unitID, unitData, minIndex or 1)
+		SendToUnsynced("targetIndex", unitID, unitData.currentIndex, unitData.activeTarget ~= nil)
 	end
 
 	local function removeTarget(unitID, unitData, index)
 		local removed = tremove(unitData.targets, index)
 		if removed then
-			if not unitData.targets[1] then
-				removeUnit(unitID)
-				return
-			end
 			unitData.currentTargets[removed.target] = nil
 			if index == unitData.currentIndex then
-				unitData.currentIndex = 1
-				unitData.activeTarget = false
+				setTargetPassive(unitID, unitData)
 			elseif index < unitData.currentIndex then
 				unitData.currentIndex = unitData.currentIndex - 1
 			end
@@ -463,45 +669,87 @@ if gadgetHandler:IsSyncedCode() then
 	local function removeWithStop(unitID)
 		local unitData = setTargetData[unitID]
 		local targetList = unitData.targets
-		local currentTargets = unitData.currentTargets
-		local currentIndex = unitData.currentIndex
-		local minIndex
 		local n = #targetList
-		for i = n, 1, -1 do
-			if not targetList[i].ignoreStop then
-				currentTargets[targetList[i].target] = nil
-				tremove(targetList, i)
-				minIndex = i
-				if i == currentIndex then
-					currentIndex = 0 -- invalid, see below
-				elseif currentIndex > i then
-					currentIndex = currentIndex - 1
-				end
+		-- It is highly likely that we remove the unit:
+		local canRemoveAll = true
+		for i = 1, n do
+			if targetList[i].ignoreStop then
+				canRemoveAll = false
+				break
 			end
 		end
-		if not targetList[1] then
+		if canRemoveAll then
 			removeUnit(unitID)
-		elseif minIndex then
-			if currentIndex ~= unitData.currentIndex then
-				if currentIndex == 0 then
-					currentIndex = 1
-				end
-				updateTarget(unitID, unitData, 1)
-			end
-			refreshSendData(unitID, unitData, minIndex)
+			return
 		end
+		-- Otherwise there really are targets to keep:
+		local currentTargets = unitData.currentTargets
+		local oldIndex = unitData.currentIndex
+		local currentIndex = oldIndex
+		local minIndex
+		local moveToIndex = 0
+		for i = 1, n do
+			if targetList[i].ignoreStop then
+				moveToIndex = moveToIndex + 1
+				if oldIndex == i then
+					currentIndex = moveToIndex
+				end
+				if moveToIndex ~= i then
+					targetList[moveToIndex] = targetList[i]
+				end
+			else
+				currentTargets[targetList[i].target] = nil
+				if not minIndex then
+					minIndex = i
+				end
+				if oldIndex == i then
+					currentIndex = 0 -- invalid, see below
+				end
+			end
+		end
+		if not minIndex then
+			return
+		end
+		for i = moveToIndex + 1, n do
+			targetList[i] = nil
+		end
+		if currentIndex == 0 then
+			setTargetPassive(unitID, unitData)
+		else
+			unitData.currentIndex = currentIndex
+			-- The active target remains the same.
+		end
+		refreshSendData(unitID, unitData, minIndex)
 	end
 
+	---A single entry in a unit's target queue, as tracked on the synced side.
+	---@class UnitTargetEntry
+	---@field target UnitOrPosition
+	---@field alwaysSeen boolean? Target does not need to stay in sensor range to be kept.
+	---@field ignoreStop boolean? Target survives a Stop command.
+	---@field userTarget boolean? Target was set by the player rather than by Lua.
+	---@field unseen integer Number of slow updates an unseen unit remains tracked.
+	---@field sent boolean? Target has already been pushed to the unit's weapons.
+
+	---Returns the unit's currently active target.
+	---@param unitID UnitID
+	---@return UnitOrPosition? target `nil` when untargeted.
 	function GG.GetUnitTarget(unitID)
 		local unitData = activeTargets[unitID]
 		local targetData = unitData and unitData.targets[unitData.currentIndex]
 		return targetData and targetData.target
 	end
 
+	---Returns the unit's whole target queue.
+	---@param unitID UnitID
+	---@return UnitTargetEntry[]? targets `nil` when the unit has no targets.
 	function GG.GetUnitTargetList(unitID)
 		return activeTargets[unitID] and activeTargets[unitID].targets
 	end
 
+	---Returns the position in the target queue that is currently active.
+	---@param unitID UnitID
+	---@return integer? index `nil` when the unit has no targets.
 	function GG.GetUnitTargetIndex(unitID)
 		return activeTargets[unitID] and activeTargets[unitID].currentIndex
 	end
@@ -515,6 +763,7 @@ if gadgetHandler:IsSyncedCode() then
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_SET_TARGET_RECTANGLE)
 		gadgetHandler:RegisterAllowCommand(CMD_UNIT_CANCEL_TARGET)
+		gadgetHandler:RegisterUnitCommand(CMD_STOP)
 
 		local allUnits = spGetAllUnits()
 		for i = 1, #allUnits do
@@ -546,7 +795,6 @@ if gadgetHandler:IsSyncedCode() then
 		removeUnit(unitID)
 	end
 
-
 	--------------------------------------------------------------------------------
 	-- Command Tracking
 
@@ -565,14 +813,14 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function allowTargetPos(unitID, weaponList, xyz)
 		local x, y, z = xyz[1], xyz[2], xyz[3]
+		local yAboveWater = max(y, 0)
 		for weaponNum = 1, #weaponList do
 			local weaponType = weaponList[weaponNum]
 			-- Quirk: Targets are not adjusted engine-side for water level, unlike Attack commands and weapon aiming.
-			if weaponType and spGetUnitWeaponTestTarget(unitID, weaponNum, x, weaponType == WATERWEAPON and y or max(y, 1), z) then
-				-- We may or may not adjust this targetY depending on weapon order, which can tend to seem arbitrary.
-				if weaponType ~= WATERWEAPON then
-					xyz[2] = max(y, 1)
-				end
+			if
+				weaponType
+				and spGetUnitWeaponTestTarget(unitID, weaponNum, x, weaponType == WATERWEAPON and y or yAboveWater, z)
+			then
 				return true
 			end
 		end
@@ -594,7 +842,11 @@ if gadgetHandler:IsSyncedCode() then
 			nParams = 3
 		end
 
-		if cmdID == CMD_UNIT_SET_TARGET_NO_GROUND or cmdID == CMD_UNIT_SET_TARGET or cmdID == CMD_UNIT_SET_TARGET_RECTANGLE then
+		if
+			cmdID == CMD_UNIT_SET_TARGET_NO_GROUND
+			or cmdID == CMD_UNIT_SET_TARGET
+			or cmdID == CMD_UNIT_SET_TARGET_RECTANGLE
+		then
 			local addTargetList
 
 			local weaponList = unitWeapons[unitDefID]
@@ -636,7 +888,14 @@ if gadgetHandler:IsSyncedCode() then
 					local hash = -(cmdParams[1] + cmdParams[2] + cmdParams[3] + cmdParams[4])
 					targets = teamCache[hash]
 					if not targets then
-						targets = CallAsTeam(unitTeam, spGetUnitsInCylinder, cmdParams[1], cmdParams[3], cmdParams[4], ENEMY_UNITS)
+						targets = CallAsTeam(
+							unitTeam,
+							spGetUnitsInCylinder,
+							cmdParams[1],
+							cmdParams[3],
+							cmdParams[4],
+							ENEMY_UNITS
+						)
 						teamCache[hash] = targets
 					end
 				end
@@ -651,6 +910,7 @@ if gadgetHandler:IsSyncedCode() then
 								ignoreStop = ignoreStop,
 								userTarget = userTarget,
 								target = target,
+								unseen = unseenGracePasses,
 								sent = false,
 							}
 						end
@@ -667,29 +927,39 @@ if gadgetHandler:IsSyncedCode() then
 				end
 
 				local target = cmdParams
-				if target[2] > spGetGroundHeight(target[1], target[3]) then
-					target[2] = spGetGroundHeight(target[1], target[3])
+				local elevation = spGetGroundHeight(target[1], target[3])
+				if target[2] > elevation then
+					target[2] = elevation
+				end
+				if not unitHasWaterWeapon[unitDefID] then
+					target[2] = max(target[2], 0)
 				end
 				if allowTargetPos(unitID, weaponList, target) then
-					addTargetList = {{
-						alwaysSeen = true,
-						ignoreStop = ignoreStop,
-						userTarget = userTarget,
-						target = target,
-						sent = false,
-					}}
-				end
-			elseif nParams == 1 then
-				local target = cmdParams[1]
-				if spValidUnitID(target) and not spAreTeamsAllied(unitTeam, spGetUnitTeam(target)) then
-					if allowTargetUnit(unitID, weaponList, target) then
-						addTargetList = {{
-							alwaysSeen = unitAlwaysSeen[spGetUnitDefID(target)],
+					addTargetList = {
+						{
+							alwaysSeen = true,
 							ignoreStop = ignoreStop,
 							userTarget = userTarget,
 							target = target,
+							unseen = unseenGracePasses,
 							sent = false,
-						}}
+						},
+					}
+				end
+			elseif nParams == 1 then
+				local target = cmdParams[1]
+				if spValidUnitID(target) and not spAreTeamsAllied(spGetUnitTeam(target), unitTeam) then
+					if allowTargetUnit(unitID, weaponList, target) then
+						addTargetList = {
+							{
+								alwaysSeen = unitAlwaysSeen[spGetUnitDefID(target)],
+								ignoreStop = ignoreStop,
+								userTarget = userTarget,
+								target = target,
+								unseen = unseenGracePasses,
+								sent = false,
+							},
+						}
 					end
 				end
 			end
@@ -703,7 +973,7 @@ if gadgetHandler:IsSyncedCode() then
 			return true
 		elseif cmdID == CMD_UNIT_CANCEL_TARGET then
 			if not unitData then
-				removeUnit(unitID) -- Force clear drawings in unsynced when synced holds no data.
+				SendToUnsynced("targetList", unitID, 0) -- Force clear drawings in unsynced when synced holds no data.
 			else
 				if nParams == 0 then
 					removeUnit(unitID)
@@ -727,6 +997,9 @@ if gadgetHandler:IsSyncedCode() then
 						end
 					end
 				end
+				if not unitData.targets[1] then
+					removeUnit(unitID)
+				end
 			end
 			--tracy.ZoneEnd()
 			return true
@@ -734,23 +1007,17 @@ if gadgetHandler:IsSyncedCode() then
 		--tracy.ZoneEnd()
 	end
 
-	local function pauseTargetting(unitID)
-		pausedTargets[unitID] = activeTargets[unitID]
-		removeUnit(unitID, true)
-	end
-
-	local function unpauseTargetting(unitID)
-		activeTargets[unitID] = pausedTargets[unitID]
-		pausedTargets[unitID] = nil
-	end
-
-	function gadget:UnitCmdDone(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions, cmdTag)
-		if cmdID == CMD_STOP and setTargetData[unitID] then
+	function gadget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions, cmdTag, _, _, _, fromInsert)
+		if
+			cmdID == CMD_STOP
+			and setTargetData[unitID]
+			and (not fromInsert or isEnqueuedFirst(unitID, cmdID, cmdTag, cmdOptions, fromInsert))
+		then
 			removeWithStop(unitID)
 		end
 	end
 
-	function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions, cmdTag, playerID, fromSynced, fromLua, fromInsert)
+	function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions)
 		-- Accepts: CMD_UNIT_SET_TARGET_NO_GROUND, CMD_UNIT_SET_TARGET, CMD_UNIT_SET_TARGET_RECTANGLE, CMD_UNIT_CANCEL_TARGET.
 		--tracy.ZoneBeginN(string.format("AllowCommand %s %s", tostring(fromSynced), tostring(fromLua)))
 		--tracy.Message(string.format("Allowcommand params %s %s", table.toString(cmdOptions), table.toString(cmdParams)))
@@ -774,22 +1041,29 @@ if gadgetHandler:IsSyncedCode() then
 	-- Target update
 
 	local function processSlowListUpdates()
+		goneTargets, losTrackingStates = {}, {}
 		for unitID, unitData in pairsNext, setTargetData do
 			local targets = unitData.targets
 			for index = #targets, 1, -1 do
-				if isUnseenEnemyUnit(targets[index], unitData.allyTeam) then
+				local targetData = targets[index]
+				local targetState = getTargetTrackingState(targetData.target, targetData.alwaysSeen, unitData.allyTeam)
+				if targetState == TARGET_AVAILABLE then
+					targetData.unseen = unseenGracePasses
+				elseif targetState == TARGET_GONE or targetData.unseen == 0 then
 					removeTarget(unitID, unitData, index)
+				else -- TARGET_UNSEEN
+					targetData.unseen = targetData.unseen - 1
 				end
 			end
 			if not targets[1] then
 				removeUnit(unitID)
 			elseif activeTargets[unitID] then
 				if not hasTargetPrecedence(unitID, unitData) then
-					pauseTargetting(unitID)
+					pauseTargeting(unitID, unitData)
 				end
 			else
 				if hasTargetPrecedence(unitID, unitData) then
-					unpauseTargetting(unitID)
+					unpauseTargeting(unitID, unitData)
 				end
 			end
 		end
@@ -797,37 +1071,40 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function updateTargetList(unitID)
 		local unitData = activeTargets[unitID]
-		local targets, teamID, weapons = unitData.targets, unitData.teamID, unitData.weapons
+		if not unitData then
+			removeFromQueue(unitID)
+			return
+		end
+		local targets, currentTargets = unitData.targets, unitData.currentTargets
 		local targetCount = #targets
+		-- An active target usually remains the first available one, so try no further than that at first.
+		local tryCount = unitData.activeTarget and min(unitData.currentIndex, targetCount) or targetCount
+		local foundIndex = findTarget(unitID, unitData, 1, tryCount)
+		if not foundIndex and tryCount < targetCount then
+			foundIndex = findTarget(unitID, unitData, tryCount + 1, targetCount)
+		end
 		local activeIndex = 0
 		local updateIndex = 0 -- table.remove is slow, as is iterating forward then backward, so we do an erase-remove
-		for index = 1, targetCount do
+		for index = 1, foundIndex or targetCount do
 			local targetData = targets[index]
-			if checkTarget(teamID, targetData.target) then
+			if checkedTargets[index] then
 				updateIndex = updateIndex + 1
-				if testTarget(unitID, teamID, weapons, targetData.target) then
-					if updateIndex ~= index then
-						targets[updateIndex] = targetData
-					end
-					activeIndex = updateIndex
-					updateIndex = index
-					-- if moveToIndex == index then
-					break -- Avoid continuing tests for better performance.
-					-- end
-				end
 				if updateIndex ~= index then
 					targets[updateIndex] = targetData
 				end
 			else
-				SendToUnsynced("targetDrop", unitID, index)
+				currentTargets[targetData.target] = nil
+				SendToUnsynced("targetDrop", unitID, updateIndex + 1)
 			end
+		end
+		if foundIndex then
+			activeIndex = updateIndex
+			updateIndex = foundIndex
 		end
 		if updateIndex == 0 then
 			removeUnit(unitID)
 		elseif activeIndex == 0 then
-			if unitData.activeTarget then
-				setTargetPassive(unitID, unitData)
-			end
+			setTargetPassive(unitID, unitData)
 			if updateIndex + 1 <= targetCount then
 				-- Remove entries only once we are done shifting indices.
 				for index = updateIndex + 1, targetCount do
@@ -864,25 +1141,41 @@ if gadgetHandler:IsSyncedCode() then
 			end
 			local unitID = updateWorkQueue[workQueueIndex]
 			workQueueIndex = workQueueIndex + 1
-			updateTargetList(unitID)
+			local unitData = activeTargets[unitID]
+			if not unitData or unitData.activeTarget then
+				updateTargetList(unitID)
+			elseif unitData.retriesLeft > 0 then
+				unitData.retriesLeft = unitData.retriesLeft - 1
+				updateTargetList(unitID)
+			end
 		end
 	end
 
-	-- Since v103 Attack commands override the unit target on any frame, not just slow updates.
-	-- So we try to override the target again, every single frame, to prevent target jittering.
+	local function processTargetScanSlot()
+		scanSlotIndex = scanSlotIndex % scanSlotCount + 1
+		local units = scanSlots[scanSlotIndex].units
+		for index = #units, 1, -1 do
+			local unitData = units[index]
+			if not unitData.activeTarget and unitData.retriesLeft == 0 then
+				updateTargetList(unitData.unitID)
+			end
+		end
+	end
+
+	-- Weapons re-read the unit target on any frame, and an Attack command will replace it whenever
+	-- the unit is able to fire. So we re-apply the target every frame to prevent target jittering.
+	-- Units that have no active target are only scanned in turns.
 	function gadget:GameFrame(frame)
 		teamQueryCaches = {}
 		if frame % 15 == 0 then
 			processSlowListUpdates()
 		else
+			validTargets = {}
 			processTargetListChunk()
+			processTargetScanSlot()
 		end
 	end
-
-
-else	-- UNSYNCED
-
-
+else -- UNSYNCED
 	-- How many units' target lists are fully drawn before any are skipped.
 	-- We then skip units in small batches/chunks that slowly grow in size.
 	local unitsFullDrawCount = 100 -- So we then skip n+1 and draw n+2 etc.
@@ -909,9 +1202,11 @@ else	-- UNSYNCED
 
 	local spGetUnitPosition = Spring.GetUnitPosition
 	local spValidUnitID = Spring.ValidUnitID
-	local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
-	local spGetMyTeamID = Spring.GetMyTeamID
+	local spGetMyAllyTeamID = Spring.GetLocalAllyTeamID
+	local spGetMyTeamID = Spring.GetLocalTeamID
 	local spIsUnitSelected = Spring.IsUnitSelected
+	local spGetSelectedUnits = Spring.GetSelectedUnits
+	local spGetSelectedUnitsCount = Spring.GetSelectedUnitsCount
 	local spGetSpectatingState = Spring.GetSpectatingState
 	local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 	local spGetUnitTeam = Spring.GetUnitTeam
@@ -933,10 +1228,19 @@ else	-- UNSYNCED
 	local drawAllTargets = {}
 	local drawTarget = {}
 	local targetList = {}
+	local targetListCount = 0 -- units in targetList
 
 	function gadget:Initialize()
-		gadgetHandler:AddChatAction("targetdrawteam", handleTargetDrawEvent, "toggles drawing targets for units, params: teamID doDraw")
-		gadgetHandler:AddChatAction("targetdrawunit", handleUnitTargetDrawEvent, "toggles drawing targets for units, params: unitID")
+		gadgetHandler:AddChatAction(
+			"targetdrawteam",
+			handleTargetDrawEvent,
+			"toggles drawing targets for units, params: teamID doDraw"
+		)
+		gadgetHandler:AddChatAction(
+			"targetdrawunit",
+			handleUnitTargetDrawEvent,
+			"toggles drawing targets for units, params: unitID"
+		)
 		gadgetHandler:AddSyncAction("targetList", handleTargetListEvent)
 		gadgetHandler:AddSyncAction("targetDrop", handleTargetDropEvent)
 		gadgetHandler:AddSyncAction("targetIndex", handleTargetIndexEvent)
@@ -965,10 +1269,21 @@ else	-- UNSYNCED
 		gadgetHandler:RemoveSyncAction("failCommand")
 	end
 
+	---An entry in the unsynced mirror of a unit's target queue, kept for drawing.
+	---@class UnitTargetEntryUnsynced
+	---@field target UnitOrPosition
+	---@field userTarget boolean? Target was set by the player rather than by Lua.
+
+	---Returns the unsynced mirror of the unit's target queue.
+	---@param unitID UnitID
+	---@return table<integer, UnitTargetEntryUnsynced>? targets `nil` when the unit has no known targets.
 	function GG.getUnitTargetList(unitID)
 		return targetList[unitID] and targetList[unitID].targets
 	end
 
+	---Returns the position in the unsynced target queue that is currently active.
+	---@param unitID UnitID
+	---@return integer? index `nil` when the unit has no known targets.
 	function GG.getUnitTargetIndex(unitID)
 		return targetList[unitID] and targetList[unitID].currentIndex
 	end
@@ -976,20 +1291,24 @@ else	-- UNSYNCED
 	function handleFailCommand(_, teamID)
 		if teamID == myTeam and not mySpec then
 			spPlaySoundFile("FailedCommand", 0.75, "ui")
-			spSetActiveCommand('settargetnoground')
+			spSetActiveCommand("settargetnoground")
 		end
 	end
 
 	local function getUnitTargetList(unitID, removeFromIndex)
+		local unitData = targetList[unitID]
 		if removeFromIndex == 0 then
-			targetList[unitID] = nil
+			if unitData then
+				targetList[unitID] = nil
+				targetListCount = targetListCount - 1
+			end
 			return
 		end
-		local unitData = targetList[unitID]
 		if not unitData then
+			targetListCount = targetListCount + 1
 			unitData = {
-				targets      = {},
-				targetIndex  = 1,
+				targets = {},
+				targetIndex = 1,
 				targetActive = false,
 			}
 			targetList[unitID] = unitData
@@ -1007,18 +1326,22 @@ else	-- UNSYNCED
 		return unitData
 	end
 
-	function handleTargetListEvent(_, unitID, index, userTarget, targetA, targetB, targetC)
+	-- Replaces the list from index on with the userTarget, target pairs in entries. Index 0 clears the unit.
+	function handleTargetListEvent(_, unitID, index, entries)
 		--tracy.ZoneBeginN(string.format("handleTargetListEvent %d %d ", unitID, index))
-		local unitData = getUnitTargetList(unitID, not targetA and index)
-		if unitData then
-			unitData.targets[index] = {
-				userTarget = userTarget,
-				target     = (not targetB and targetA) or { targetA, targetB, targetC },
-			}
-			if index == unitData.targetIndex then
-				unitData.targetActive = false
+		if entries then
+			local unitData = getUnitTargetList(unitID)
+			---@cast unitData -?
+			local targets = unitData.targets
+			for i = 1, #entries, 2 do
+				targets[index] = { userTarget = entries[i], target = entries[i + 1] }
+				if index == unitData.targetIndex then
+					unitData.targetActive = false
+				end
+				index = index + 1
 			end
 		end
+		getUnitTargetList(unitID, index)
 		--tracy.ZoneEnd()
 	end
 
@@ -1045,7 +1368,7 @@ else	-- UNSYNCED
 	function handleTargetDrawEvent(_, _, params)
 		local teamID = tonumber(params[1])
 		local doDraw = tonumber(params[2]) ~= 0
-		drawAllTargets[teamID] = doDraw
+		drawAllTargets[teamID] = doDraw or nil
 		return true
 	end
 
@@ -1070,7 +1393,7 @@ else	-- UNSYNCED
 			elseif not isUnitTarget and target then
 				-- 3d coordinate target
 				local x2, y2, z2 = target[1], target[2], target[3]
-				drawUnitTarget(x2+y2+z2, x2, y2, z2)
+				drawUnitTarget(x2 + y2 + z2, x2, y2, z2)
 			end
 		end
 	end
@@ -1109,10 +1432,8 @@ else	-- UNSYNCED
 		repeat
 			weaponNum = weaponNum + 1
 			local _, _, currentTarget = spGetUnitWeaponTarget(unitID, weaponNum)
-			if currentTarget then
-				result = currentTarget[1] == x
-					and currentTarget[2] == y
-					and currentTarget[3] == z
+			if type(currentTarget) == "table" then
+				result = currentTarget[1] == x and currentTarget[2] == y and currentTarget[3] == z
 			else
 				result = nil
 			end
@@ -1174,10 +1495,32 @@ else	-- UNSYNCED
 		glPopAttrib()
 	end
 
+	local function drawUnitTargets(unitID, unitData)
+		glBeginEnd(GL_LINES, drawCurrentTarget, unitID, unitData)
+		glBeginEnd(GL_LINE_STRIP, drawTargetQueue, unitData)
+	end
+
+	local function drawSelectedDecorations()
+		local init = false
+		local selectedUnits = spGetSelectedUnits()
+		for i = 1, #selectedUnits do
+			local unitID = selectedUnits[i]
+			local unitData = targetList[unitID]
+			if unitData and (fullview or spGetUnitAllyTeam(unitID) == myAllyTeam) then
+				if not init then
+					init = initDrawing()
+				end
+				drawUnitTargets(unitID, unitData)
+			end
+		end
+		if init then
+			stopDrawing()
+			unitIconsDrawn = {}
+		end
+	end
+
 	local function shouldDrawDecorations(unitID)
-		return spIsUnitSelected(unitID)
-			or drawTarget[unitID]
-			or drawAllTargets[spGetUnitTeam(unitID)]
+		return spIsUnitSelected(unitID) or drawTarget[unitID] or drawAllTargets[spGetUnitTeam(unitID)]
 	end
 
 	local function drawDecorations()
@@ -1192,8 +1535,7 @@ else	-- UNSYNCED
 							init = initDrawing()
 						end
 
-						glBeginEnd(GL_LINES, drawCurrentTarget, unitID, unitData)
-						glBeginEnd(GL_LINE_STRIP, drawTargetQueue, unitData)
+						drawUnitTargets(unitID, unitData)
 
 						-- Use a gradual backoff to skip drawing commands at high unit counts.
 						skipChunkLeft = skipChunkLeft - 1
@@ -1220,11 +1562,20 @@ else	-- UNSYNCED
 			return
 		end
 
+		local draw = drawDecorations
+		if pairsNext(drawTarget) == nil and pairsNext(drawAllTargets) == nil then
+			local selectedCount = spGetSelectedUnitsCount()
+			if selectedCount == 0 or targetListCount == 0 then
+				return
+			elseif selectedCount <= math_min(unitsFullDrawCount, targetListCount) then
+				draw = drawSelectedDecorations
+			end
+		end
+
 		if fullview then
-			drawDecorations()
+			draw()
 		else
-			CallAsTeam(myTeam, drawDecorations)
+			CallAsTeam(myTeam, draw)
 		end
 	end
-
 end

@@ -1,8 +1,7 @@
 local playerCountScale = 1
-if Spring.Utilities.Gametype.IsRaptors() then
-	playerCountScale = (#Spring.GetTeamList() - 2)/8 -- -2 because scavs and gaia shouldn't count, divided by 8 because we use 8 player games as a baseline
+if BAR.Utilities.Gametype.IsRaptors() then
+	playerCountScale = (#Spring.GetTeamList() - 2) / 8 -- -2 because scavs and gaia shouldn't count, divided by 8 because we use 8 player games as a baseline
 end
-
 
 return {
 	raptor_queen_easy = {
@@ -63,6 +62,7 @@ return {
 		workertime = 0,
 		customparams = {
 			subfolder = "other/raptors",
+			israptor = true,
 			model_author = "KDR_11k, Beherith",
 			normalmaps = "yes",
 			normaltex = "unittextures/chicken_l_normals.png",
@@ -116,7 +116,7 @@ return {
 				weapontimer = 0.2,
 				weaponvelocity = 400,
 				damage = {
-					default = 750*playerCountScale,
+					default = 750 * playerCountScale,
 				},
 			},
 			melee = {
@@ -144,7 +144,7 @@ return {
 				weapontype = "Cannon",
 				weaponvelocity = 2500,
 				damage = {
-					default = 3750*playerCountScale,
+					default = 3750 * playerCountScale,
 				},
 			},
 			yellow_missile = {
@@ -155,11 +155,10 @@ return {
 				craterboost = 0,
 				cratermult = 0,
 				cameraShake = 700,
-				dance = 20,
 				edgeeffectiveness = 0.35,
 				explosiongenerator = "custom:genericshellexplosion-huge-bomb",
 				firestarter = 0,
-				flighttime = 5,
+				flighttime = 10,
 				firesubmersed = true,
 				impulsefactor = 0.4,
 				interceptedbyshieldtype = 4,
@@ -167,35 +166,36 @@ return {
 				model = "SimpleFlareXL.s3o",
 				name = "Deadly Defensive Spores",
 				noselfdamage = true,
-				range = 750,
-				reloadtime = 10,
+				range = 800,
 				smoketrail = true,
 				smokePeriod = 2,
-				smoketime = 45,
-				smokesize = 10.5,
+				smoketime = 30,
+				smokesize = 8,
 				smokecolor = 1.0,
 				soundhit = "spore_explo",
 				soundstart = "spore_xl",
-				soundstartvolume = 9,
-				startvelocity = 1000,
-				texture1 = "orangenovaexplo",
+				startvelocity = 200,
 				texture2 = "sporetrail_xl",
 				tolerance = 60000,
 				tracks = true,
 				trajectoryheight = 2,
-				turnrate = 60000,
+				turnrate = 20000,
 				turret = true,
 				waterweapon = true,
-				weaponacceleration = 40,
+				weaponacceleration = 100,
 				weapontype = "MissileLauncher",
-				weaponvelocity = 2000,
-				wobble = 32000,
+				weaponvelocity = 1000,
+				wobble = 1000,
+				dance = 100,
+				burst = 4,
+				burstrate = 0.01,
+				reloadtime = 5,
 				customparams = {
 					weapons_role = "secondary",
 				},
 				damage = {
 					default = 1,
-					vtol = 1000*playerCountScale,
+					vtol = 1000 * playerCountScale,
 				},
 			},
 		},

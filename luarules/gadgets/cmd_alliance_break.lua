@@ -3,12 +3,12 @@ local gadget = gadget ---@type Gadget
 function gadget:GetInfo()
 	return {
 		name = "Unally on demand",
-		desc = "Removes an alliance when a dynamic ally attemps to backstab",
+		desc = "Removes an alliance when a dynamic ally attempts to backstab",
 		author = "BrainDamage",
 		date = "-",
 		license = "GNU GPL, v2 or later",
 		layer = 0,
-		enabled = true
+		enabled = true,
 	}
 end
 
@@ -17,7 +17,6 @@ if Spring.GetModOptions().fixedallies then
 end
 
 if gadgetHandler:IsSyncedCode() then
-
 	local GetUnitDefID = Spring.GetUnitDefID
 	local AreTeamsAllied = Spring.AreTeamsAllied
 	local GetUnitsInSphere = Spring.GetUnitsInSphere
@@ -25,7 +24,6 @@ if gadgetHandler:IsSyncedCode() then
 	local GetUnitAllyTeam = Spring.GetUnitAllyTeam
 	local GetTeamList = Spring.GetTeamList
 	local GetUnitHealth = Spring.GetUnitHealth
-	local GetUnitsInCylinder = Spring.GetUnitsInCylinder
 	local SetAlly = Spring.SetAlly
 	local ValidUnitID = Spring.ValidUnitID
 	local min = math.min
@@ -63,6 +61,7 @@ if gadgetHandler:IsSyncedCode() then
 		if n % UPDATE_FRAMES ~= 0 then
 			return
 		end
+		local updated = false
 		for _, allyTeamAID in pairs(allyTeamList) do
 			for _, allyTeamBID in pairs(allyTeamList) do
 				if allyTeamAID ~= allyTeamBID then
@@ -76,37 +75,78 @@ if gadgetHandler:IsSyncedCode() then
 							if allianceStatus[teamBID][teamAID] and not BalliedToA then
 								if AalliedToB then
 									-- if we're allied, break our alliance back
-									SetAlly(teamBID, teamAID, false)
+									SetAlly(allyTeamAID, allyTeamBID, false)
 								end
 								SendToUnsynced("AllianceBroken", teamAID, teamBID)
+								updated = true
 							end
 							-- if teamB wasn't allied with teamA, and now it is, inform teamA about the change
 							if not allianceStatus[teamBID][teamAID] and BalliedToA then
 								SendToUnsynced("AllianceMade", teamAID, teamBID)
+								updated = true
 							end
 							allianceStatus[teamAID][teamBID] = AalliedToB
 						end
 					end
 				end
 			end
+			if updated and GG.CampaignAI then
+				GG.CampaignAI.UpdateCeasefires()
+			end
 		end
 	end
 
 	local function checkAndBreakAlliance(attackerTeam, targetTeam, attackerAllyTeam, targetAllyTeam)
-		if AreTeamsAllied(attackerTeam, targetTeam) and targetAllyTeam ~= attackerAllyTeam then
-			SetAlly(attackerTeam, targetTeam, false)
+		if AreTeamsAllied(targetTeam, attackerTeam) and targetAllyTeam ~= attackerAllyTeam then
+			SetAlly(attackerAllyTeam, targetAllyTeam, false)
+			if GG.CampaignAI then
+				GG.CampaignAI.UpdateCeasefires()
+			end
 			SendToUnsynced("Backstab", targetTeam, attackerTeam)
 			return true
 		end
 	end
 
-	function gadget:UnitCommand(unitID, unitDefID, attackerTeam, cmdID, cmdParams, cmdOpts, cmdTag, playerID, fromSynced, fromLua)
+	function gadget:Initialize()
+		gadgetHandler:RegisterUnitCommand(CMD_ATTACK)
+		gadgetHandler:RegisterUnitCommand(CMD_LOOPBACKATTACK)
+		gadgetHandler:RegisterUnitCommand(CMD_MANUALFIRE)
+		gadgetHandler:RegisterUnitCommand(CMD_UNIT_SET_TARGET)
+		gadgetHandler:RegisterUnitCommand(CMD_UNIT_SET_TARGET_RECTANGLE)
+	end
+
+	function gadget:UnitCommand(
+		unitID,
+		unitDefID,
+		attackerTeam,
+		cmdID,
+		cmdParams,
+		cmdOpts,
+		cmdTag,
+		playerID,
+		fromSynced,
+		fromLua
+	)
 		if #cmdParams == 1 and (cmdID == CMD_ATTACK or cmdID == CMD_LOOPBACKATTACK or cmdID == CMD_MANUALFIRE) then
 			local targetID = cmdParams[1]
 			if ValidUnitID(targetID) then
-				checkAndBreakAlliance(attackerTeam, GetUnitTeam(targetID), GetUnitAllyTeam(unitID), GetUnitAllyTeam(targetID))
+				checkAndBreakAlliance(
+					attackerTeam,
+					GetUnitTeam(targetID),
+					GetUnitAllyTeam(unitID),
+					GetUnitAllyTeam(targetID)
+				)
 			end
-		elseif #cmdParams >= 3 and (cmdID == CMD_ATTACK or cmdID == CMD_LOOPBACKATTACK or cmdID == CMD_UNIT_SET_TARGET or cmdID == CMD_UNIT_SET_TARGET_RECTANGLE or cmdID == CMD_MANUALFIRE) then
+		elseif
+			#cmdParams >= 3
+			and (
+				cmdID == CMD_ATTACK
+				or cmdID == CMD_LOOPBACKATTACK
+				or cmdID == CMD_UNIT_SET_TARGET
+				or cmdID == CMD_UNIT_SET_TARGET_RECTANGLE
+				or cmdID == CMD_MANUALFIRE
+			)
+		then
 			local attackAOE = attackAOEs[unitDefID]
 			if not attackAOE then
 				return
@@ -118,7 +158,8 @@ if gadgetHandler:IsSyncedCode() then
 			for i = 1, #units do
 				local targetID = units[i]
 				local targetAllyTeam = GetUnitAllyTeam(targetID)
-				local targetDamage = min(GetUnitHealth(targetID), attackDamages[unitDefID][unitArmorType[GetUnitDefID(targetID)]])
+				local targetDamage =
+					min(GetUnitHealth(targetID), attackDamages[unitDefID][unitArmorType[GetUnitDefID(targetID)]])
 				totalDamageSum = totalDamageSum + targetDamage
 				targetAllyTeamIDs[targetAllyTeam] = (targetAllyTeamIDs[targetAllyTeam] or 0) + targetDamage
 			end
@@ -132,16 +173,8 @@ if gadgetHandler:IsSyncedCode() then
 					break
 				end
 			end
-		elseif #cmdParams == 4 and (cmdID == CMD_ATTACK or cmdID == CMD_LOOPBACKATTACK) then
-			local attackerAllyTeam = GetUnitAllyTeam(unitID)
-			local units = GetUnitsInCylinder(cmdParams[1], cmdParams[3], cmdParams[4])
-			for i = 1, #units do
-				local targetID = units[i]
-				checkAndBreakAlliance(attackerTeam, GetUnitTeam(targetID), attackerAllyTeam, GetUnitAllyTeam(targetID))
-			end
 		end
 	end
-
 else
 	----------------------------------------------------------------
 	-- Unsynced
@@ -158,22 +191,25 @@ else
 	end
 
 	local function allianceMade(_, teamA, teamB)
-		if Script.LuaUI('GadgetMessageProxy') then
-			local message = Script.LuaUI.GadgetMessageProxy('ui.dynamicAlly.create', { player = getTeamLeaderName(teamB) })
+		if Script.LuaUI("GadgetMessageProxy") then
+			local message =
+				Script.LuaUI.GadgetMessageProxy("ui.dynamicAlly.create", { player = getTeamLeaderName(teamB) })
 			SendMessageToTeam(teamA, message)
 		end
 	end
 
 	local function allianceBroken(_, teamA, teamB)
-		if Script.LuaUI('GadgetMessageProxy') then
-			local message = Script.LuaUI.GadgetMessageProxy('ui.dynamicAlly.destroy', { player = getTeamLeaderName(teamB) })
+		if Script.LuaUI("GadgetMessageProxy") then
+			local message =
+				Script.LuaUI.GadgetMessageProxy("ui.dynamicAlly.destroy", { player = getTeamLeaderName(teamB) })
 			SendMessageToTeam(teamA, message)
 		end
 	end
 
 	local function backstab(_, victimTeam, traitorTeam)
-		if Script.LuaUI('GadgetMessageProxy') then
-			local message = Script.LuaUI.GadgetMessageProxy('ui.dynamicAlly.backstab', { player = getTeamLeaderName(traitorTeam) })
+		if Script.LuaUI("GadgetMessageProxy") then
+			local message =
+				Script.LuaUI.GadgetMessageProxy("ui.dynamicAlly.backstab", { player = getTeamLeaderName(traitorTeam) })
 			SendMessageToTeam(victimTeam, message)
 		end
 	end
@@ -183,5 +219,4 @@ else
 		gadgetHandler:AddSyncAction("AllianceBroken", allianceBroken)
 		gadgetHandler:AddSyncAction("Backstab", backstab)
 	end
-
 end

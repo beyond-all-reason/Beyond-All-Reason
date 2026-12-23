@@ -1,26 +1,26 @@
 local gadget = gadget ---@type Gadget
 
 function gadget:GetInfo()
-    return {
-        name      = 'Attached Construction Turret',
-        desc      = 'Attaches a builder to another mobile unit, so builder can repair while moving',
-        author    = 'Itanthias',
-        version   = 'v1.1',
-        date      = 'July 2023',
-        license   = 'GNU GPL, v2 or later',
-        layer     = 12,
-        enabled   = true
-    }
+	return {
+		name = "Attached Construction Turret",
+		desc = "Attaches a builder to another mobile unit, so builder can repair while moving",
+		author = "Itanthias",
+		version = "v1.1",
+		date = "July 2023",
+		license = "GNU GPL, v2 or later",
+		layer = 12,
+		enabled = true,
+	}
 end
 
 if not gadgetHandler:IsSyncedCode() then
-    return false
+	return false
 end
-
 
 local CMD_REPAIR = CMD.REPAIR
 local CMD_RECLAIM = CMD.RECLAIM
 local CMD_STOP = CMD.STOP
+local SpGetFactoryCommands = Spring.GetFactoryCommands
 local SpGetUnitCommands = Spring.GetUnitCommands
 local SpGiveOrderToUnit = Spring.GiveOrderToUnit
 local SpGetUnitPosition = Spring.GetUnitPosition
@@ -43,208 +43,294 @@ local SpGetUnitTransporter = Spring.GetUnitTransporter
 local SpGetHeadingFromVector = Spring.GetHeadingFromVector
 local SpGetUnitHeading = Spring.GetUnitHeading
 local SpCallCOBScript = Spring.CallCOBScript
+local SendToUnsynced = SendToUnsynced
+
+local resolveAttachPiece = require("luarules/gadgets/include/unit_attachments").ResolveAttachPiece
+local SpUnitAttach = Spring.UnitAttach
+
+local maxUnits = Game.maxUnits
+local EMPTY_TABLE = {}
+local orderParams = { 0 }
+
+-- Cache UnitDefs/FeatureDefs fields once to avoid repeated protected-table lookups in GameFrame.
+local unitBuildDistance = {}
+local unitIsFactory = {}
+local unitRepairable = {}
+local unitReclaimable = {}
+local unitDefRadius = {}
+local featureReclaimable = {}
+
+for udid, ud in pairs(UnitDefs) do
+	unitBuildDistance[udid] = ud.buildDistance
+	unitIsFactory[udid] = ud.isFactory
+	unitRepairable[udid] = ud.repairable
+	unitReclaimable[udid] = ud.reclaimable
+end
+
+for fdid, fd in pairs(FeatureDefs) do
+	featureReclaimable[fdid] = fd.reclaimable
+end
 
 --repairs and reclaims start at the edge of the unit radius
 --so we need to increase our search radius by the maximum unit radius
 local max_unit_radius = 0
-function gadget:Initialize()
-
-	local radius = 0
-	for ix, udef in pairs(UnitDefs) do
-		dimensions = SpGetUnitDefDimensions(udef.id)
-		radius = dimensions.radius
-		max_unit_radius = math.max(radius, max_unit_radius)
-	end
-
-end
+local attached_builders = {} ---@type table<integer, integer?>
+local attached_turrets = {} ---@type table<integer, integer?>
+local cobScriptTurrets = {} ---@type table<integer, true?>
 
 local function auto_repair_routine(nanoID, unitDefID, baseUnitID)
 	local transporterID = SpGetUnitTransporter(baseUnitID)
 	if transporterID then
-		Spring.GiveOrderToUnit(nanoID, CMD_STOP, {}, 0)
-	return
-	end
-	-- first, check command the body is performing
-	local commandQueue = SpGetUnitCommands(attached_builders[nanoID], 1)
-	if (commandQueue[1] ~= nil and commandQueue[1]["id"] < 0) then
-        -- build command
-		-- The attached turret must have the same buildlist as the body for this to work correctly
-		--for XX, YY, baseUnitID in pairs(commandQueue[1]["params"]) do
-		--	Spring.Echo(XX, YY)
-		--end
-        SpGiveOrderToUnit(nanoID, commandQueue[1]["id"], commandQueue[1]["params"])
-    end
-    if (commandQueue[1] ~= nil and commandQueue[1]["id"] == CMD_REPAIR) then
-        -- repair command
-		--for XX, YY, baseUnitID in pairs(commandQueue[1]["params"]) do
-		--	Spring.Echo(XX, YY)
-		--end
-		if #commandQueue[1]["params"] ~= 4 then
-			SpGiveOrderToUnit(nanoID, CMD_REPAIR, commandQueue[1]["params"])
-		end
-    end
-	if (commandQueue[1] ~= nil and commandQueue[1]["id"] == CMD_RECLAIM) then
-        -- reclaim command
-		if #commandQueue[1]["params"] ~= 4 then
-			SpGiveOrderToUnit(nanoID, CMD_RECLAIM, commandQueue[1]["params"])
-		end
-    end
-
-	-- next, check to see if current command (including command from chassis) is in range
-	commandQueue = SpGetUnitCommands(nanoID, 1)
-	local ux, uy, uz = SpGetUnitPosition(nanoID)
-	local tx, ty, tz
-	local radius = UnitDefs[unitDefID].buildDistance
-	local distance = radius^2 + 1
-	local object_radius = 0
-	if (commandQueue[1] ~= nil and commandQueue[1]["id"] < 0) then
-        -- out of range build command
-		object_radius = SpGetUnitDefDimensions(-commandQueue[1]["id"]).radius
-		distance = math.sqrt((ux-commandQueue[1]["params"][1])^2 + (uz-commandQueue[1]["params"][3])^2) - object_radius
-    end
-    if (commandQueue[1] ~= nil and commandQueue[1]["id"] == CMD_REPAIR) then
-        -- out of range repair command
-		if (commandQueue[1]["params"][1] >= Game.maxUnits) then
-			tx, ty, tz = SpGetFeaturePosition(commandQueue[1]["params"][1] - Game.maxUnits)
-			object_radius = SpGetFeatureRadius(commandQueue[1]["params"][1] - Game.maxUnits)
-		else
-			tx, ty, tz = SpGetUnitPosition(commandQueue[1]["params"][1])
-			object_radius = SpGetUnitRadius(commandQueue[1]["params"][1])
-		end
-		if tx ~= nil then
-			distance = math.sqrt((ux-tx)^2 + (uz-tz)^2) - object_radius
-		end
-    end
-	if (commandQueue[1] ~= nil and commandQueue[1]["id"] == CMD_RECLAIM) then
-		-- out of range reclaim command
-		if (commandQueue[1]["params"][1] >= Game.maxUnits) then
-			tx, ty, tz = SpGetFeaturePosition(commandQueue[1]["params"][1] - Game.maxUnits)
-			object_radius = SpGetFeatureRadius(commandQueue[1]["params"][1] - Game.maxUnits)
-		else
-			tx, ty, tz = SpGetUnitPosition(commandQueue[1]["params"][1])
-			object_radius = SpGetUnitRadius(commandQueue[1]["params"][1])
-		end
-		if tx ~= nil then
-			distance = math.sqrt((ux-tx)^2 + (uz-tz)^2) - object_radius
-		end
-    end
-	if tx and distance <= radius then
-		--let auto con turret continue its thing
-		--update heading, by calling into unit script
-		heading1 = SpGetHeadingFromVector(ux-tx, uz-tz)
-		heading2 = SpGetUnitHeading(nanoID)
-		SpCallCOBScript(nanoID, 'UpdateHeading', 0, heading1-heading2+32768)
+		SpGiveOrderToUnit(nanoID, CMD_STOP, EMPTY_TABLE, 0)
 		return
 	end
 
-	-- next, check to see if valid repair/reclaim targets in range
-	local near_units = SpGetUnitsInCylinder(ux, uz, radius + max_unit_radius)
-
-	for XX, near_unit in pairs(near_units) do
-		-- check for free repairs
-		local near_defid = SpGetUnitDefID(near_unit)
-		if SpGetUnitAllyTeam(near_unit) == SpGetUnitAllyTeam(nanoID) then
-			if ( (SpGetUnitSeparation(near_unit, nanoID, true) - SpGetUnitRadius(near_unit)) < radius) then
-				local health, maxHealth, paralyzeDamage, captureProgress, buildProgress = SpGetUnitHealth(near_unit)
-				if buildProgress == 1 and health < maxHealth and UnitDefs[near_defid].repairable and near_unit ~= attached_builders[nanoID] then
-					SpGiveOrderToUnit(nanoID, CMD_REPAIR, {near_unit})
-					return
-				end
+	-- first, check command the body is performing
+	local baseDefID = SpGetUnitDefID(baseUnitID)
+	local getQueue = (baseDefID and unitIsFactory[baseDefID]) and SpGetFactoryCommands or SpGetUnitCommands
+	local commandQueue = getQueue(baseUnitID, 1)
+	local baseCmd = commandQueue and commandQueue[1]
+	if baseCmd ~= nil then
+		local cmdID = baseCmd.id
+		if cmdID < 0 then
+			-- build command
+			-- The attached turret must have the same buildlist as the body for this to work correctly
+			SpGiveOrderToUnit(nanoID, cmdID, baseCmd.params)
+		elseif cmdID == CMD_REPAIR then
+			if #baseCmd.params ~= 4 then
+				SpGiveOrderToUnit(nanoID, CMD_REPAIR, baseCmd.params)
+			end
+		elseif cmdID == CMD_RECLAIM then
+			if #baseCmd.params ~= 4 then
+				SpGiveOrderToUnit(nanoID, CMD_RECLAIM, baseCmd.params)
 			end
 		end
 	end
 
-	for XX, near_unit in pairs(near_units) do
-		-- check for enemy to reclaim
-		local near_defid = SpGetUnitDefID(near_unit)
-		if SpGetUnitAllyTeam(near_unit) ~= SpGetUnitAllyTeam(nanoID) then
-			if ( (SpGetUnitSeparation(near_unit, nanoID, true) - SpGetUnitRadius(near_unit)) < radius) then
-				if UnitDefs[near_defid].reclaimable then
-					SpGiveOrderToUnit(nanoID, CMD_RECLAIM, {near_unit})
-					return
+	-- next, check to see if current command (including command from chassis) is in range
+	commandQueue = SpGetUnitCommands(nanoID, 1)
+	local ux, _, uz = SpGetUnitPosition(nanoID)
+	local radius = unitBuildDistance[unitDefID]
+	local currentCmd = commandQueue and commandQueue[1]
+	if currentCmd ~= nil then
+		local cmdID = currentCmd.id
+		local tx, tz
+		local objectRadius = 0
+		if cmdID < 0 then
+			-- out of range build command
+			local buildDefID = -cmdID
+			objectRadius = unitDefRadius[buildDefID] or SpGetUnitDefDimensions(buildDefID).radius
+			tx, tz = currentCmd.params[1], currentCmd.params[3]
+		elseif cmdID == CMD_REPAIR or cmdID == CMD_RECLAIM then
+			-- out of range repair or reclaim command
+			local targetID = currentCmd.params[1]
+			if targetID then
+				if targetID >= maxUnits then
+					local featureID = targetID - maxUnits
+					tx, _, tz = SpGetFeaturePosition(featureID)
+					objectRadius = SpGetFeatureRadius(featureID) or 0
+				else
+					tx, _, tz = SpGetUnitPosition(targetID)
+					objectRadius = SpGetUnitRadius(targetID) or 0
 				end
 			end
 		end
-	end
 
-	local near_features = SpGetFeaturesInCylinder(ux, uz, radius + max_unit_radius)
-	for XX, near_feature in pairs(near_features) do
-		-- check for non resurrectable feature to reclaim
-		local near_defid = SpGetFeatureDefID(near_feature)
-		if ( (SpGetUnitFeatureSeparation(nanoID, near_feature, true) - SpGetFeatureRadius(near_feature)) < radius) then
-			if FeatureDefs[near_defid].reclaimable and SpGetFeatureResurrect(near_feature) == "" then
-				SpGiveOrderToUnit(nanoID, CMD_RECLAIM, {near_feature+Game.maxUnits})
+		if tx ~= nil then
+			local dx = ux - tx
+			local dz = uz - tz
+			local maxDist = radius + objectRadius
+			if dx * dx + dz * dz <= maxDist * maxDist then
+				-- probably don't even need this for COB, but w/e:
+				if cobScriptTurrets[unitDefID] then
+					local heading1 = SpGetHeadingFromVector(dx, dz)
+					local heading2 = SpGetUnitHeading(nanoID)
+					SpCallCOBScript(nanoID, "UpdateHeading", 0, heading1 - heading2 + 32768)
+				end
 				return
 			end
 		end
 	end
 
-	for XX, near_unit in pairs(near_units) do
-		-- check for nanoframe to build
-		if SpGetUnitAllyTeam(near_unit) == SpGetUnitAllyTeam(nanoID) then
-			if ( (SpGetUnitSeparation(near_unit, nanoID, true) - SpGetUnitRadius(near_unit)) < radius) then
-				if SpGetUnitIsBeingBuilt(near_unit) then
-					SpGiveOrderToUnit(nanoID, CMD_REPAIR, {near_unit})
-					return
+	-- Single pass over nearby units preserves priority:
+	-- 1. damaged completed ally, 2. enemy unit, 3. non-resurrectable feature, 4. ally nanoframe.
+	local near_units = SpGetUnitsInCylinder(ux, uz, radius + max_unit_radius)
+	local nanoAllyTeam = SpGetUnitAllyTeam(nanoID)
+	local attachedBase = attached_builders[nanoID]
+	local firstEnemyReclaim = nil
+	local firstNanoframe = nil
+
+	for i = 1, #near_units do
+		local near_unit = near_units[i]
+		if SpGetUnitAllyTeam(near_unit) == nanoAllyTeam then
+			if (SpGetUnitSeparation(near_unit, nanoID, true) - SpGetUnitRadius(near_unit)) < radius then
+				local health, maxHealth, _, _, buildProgress = SpGetUnitHealth(near_unit)
+				if buildProgress == 1 then
+					if
+						health < maxHealth
+						and near_unit ~= attachedBase
+						and unitRepairable[SpGetUnitDefID(near_unit)]
+					then
+						orderParams[1] = near_unit
+						SpGiveOrderToUnit(nanoID, CMD_REPAIR, orderParams)
+						return
+					end
+				elseif buildProgress and not firstNanoframe and SpGetUnitIsBeingBuilt(near_unit) then
+					firstNanoframe = near_unit
 				end
+			end
+		elseif not firstEnemyReclaim then
+			if
+				(SpGetUnitSeparation(near_unit, nanoID, true) - SpGetUnitRadius(near_unit)) < radius
+				and unitReclaimable[SpGetUnitDefID(near_unit)]
+			then
+				firstEnemyReclaim = near_unit
 			end
 		end
 	end
 
-	-- give stop command to attached con turret if nothing to do
-	SpGiveOrderToUnit(nanoID, CMD.STOP)
+	if firstEnemyReclaim then
+		orderParams[1] = firstEnemyReclaim
+		SpGiveOrderToUnit(nanoID, CMD_RECLAIM, orderParams)
+		return
+	end
 
+	local near_features = SpGetFeaturesInCylinder(ux, uz, radius + max_unit_radius)
+	for i = 1, #near_features do
+		local near_feature = near_features[i]
+		-- check for non resurrectable feature to reclaim
+		if (SpGetUnitFeatureSeparation(nanoID, near_feature, true) - SpGetFeatureRadius(near_feature)) < radius then
+			local near_defid = SpGetFeatureDefID(near_feature)
+			if featureReclaimable[near_defid] and SpGetFeatureResurrect(near_feature) == "" then
+				orderParams[1] = near_feature + maxUnits
+				SpGiveOrderToUnit(nanoID, CMD_RECLAIM, orderParams)
+				return
+			end
+		end
+	end
+
+	if firstNanoframe then
+		orderParams[1] = firstNanoframe
+		SpGiveOrderToUnit(nanoID, CMD_REPAIR, orderParams)
+		return
+	end
+
+	-- give stop command to attached con turret if nothing to do
+	SpGiveOrderToUnit(nanoID, CMD_STOP)
 end
 
-attached_builders = {}
-attached_builder_def = {}
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+	local hostID = attached_builders[unitID]
+	if hostID then
+		attached_turrets[hostID] = nil
+	end
 	attached_builders[unitID] = nil
-	attached_builder_def[unitID] = nil
+
+	local nanoID = attached_turrets[unitID]
+	if nanoID then
+		attached_turrets[unitID] = nil
+		attached_builders[nanoID] = nil
+	end
+end
+
+function gadget:AllowUnitTransfer(unitID, unitDefID, oldTeam, newTeam, capture)
+	local nanoID = attached_turrets[unitID]
+	if capture or not nanoID or Spring.GetUnitTeam(nanoID) == newTeam or GG.IsTransferForced(newTeam) then
+		return true
+	end
+	return BAR.Utilities.CanTeamReceiveUnits(newTeam, 2)
+end
+
+function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+	local nanoID = attached_turrets[unitID]
+	-- Best-effort since the engine can refuse transfer:
+	if nanoID and Spring.GetUnitTeam(nanoID) ~= newTeam then
+		Spring.TransferUnit(nanoID, newTeam, Spring.AreTeamsAllied(newTeam, oldTeam))
+	end
+end
+
+-- customparams.attached_con_turret names the turret def to spawn and attach on finish;
+-- customparams.attached_con_turret_noselect additionally hides it from selection/groups
+--
+-- By default, attached units are hidden; they are difficult to select and should not act
+-- like a separate unit, rather as a "paired" set with one real and one virtual unit.
+-- Scav copies inherit the params, but historically never got a turret, so are excluded.
+local attachedTurretDef = {} -- unitDefID -> { con = defname, noSelect = bool }
+local turretDefIDs = {}
+for udid, ud in pairs(UnitDefs) do
+	local con = ud.customParams.attached_con_turret
+	if
+		con
+		and UnitDefNames[con]
+		and not ud.customParams.isscavenger
+		and not ud.customParams.attached_con_turret_mex
+	then
+		attachedTurretDef[udid] = {
+			con = con,
+			select = ud.customParams.attached_con_turret_select and true or false,
+		}
+		local turretDefID = UnitDefNames[con].id
+		turretDefIDs[turretDefID] = true
+		local scriptName = UnitDefs[turretDefID].scriptName
+		if scriptName and string.lower(scriptName):sub(-4) == ".cob" then
+			cobScriptTurrets[turretDefID] = true
+		end
+	end
 end
 
 function gadget:UnitFinished(unitID, unitDefID, unitTeam)
-
-	local unitDef = UnitDefs[unitDefID]
-	-- for now, just corvac gets an attached con turret
-	if unitDef.name == "corvac" then
-		local xx, yy, zz = SpGetUnitPosition(unitID)
-		nanoID = Spring.CreateUnit("corvacct", xx, yy, zz, 0, Spring.GetUnitTeam(unitID) )
-		if not nanoID then
-			-- unit limit hit or invalid spawn surface
-			return
-		end
-		Spring.UnitAttach(unitID, nanoID, 3)
-		-- makes the attached con turret as non-interacting as possible
-		Spring.SetUnitBlocking(nanoID, false, false, false)
-		Spring.SetUnitNoSelect(nanoID, true)
-		attached_builders[nanoID] = unitID
-		attached_builder_def[nanoID] = SpGetUnitDefID(nanoID)
-	end
-	if unitDef.name == "legmohobp" then
-		local xx, yy, zz = SpGetUnitPosition(unitID)
-		nanoID = Spring.CreateUnit("legmohobpct", xx, yy, zz, 0, Spring.GetUnitTeam(unitID) )
-		if not nanoID then
-			-- unit limit hit or invalid spawn surface
-			return
-		end
-		Spring.UnitAttach(unitID, nanoID, 3)
-		-- makes the attached con turret as non-interacting as possible 
-		Spring.SetUnitBlocking(nanoID, false, false, false)
-        Spring.SetUnitNoSelect(nanoID, false)
-		attached_builders[nanoID] = unitID
-		attached_builder_def[nanoID] = SpGetUnitDefID(nanoID)
+	local data = attachedTurretDef[unitDefID]
+	if not data then
+		return
 	end
 
+	local piece = resolveAttachPiece(unitID)
+	if not piece then
+		return
+	end
+
+	local xx, yy, zz = SpGetUnitPosition(unitID)
+	local nanoID = Spring.CreateUnit(data.con, xx, yy, zz, 0, Spring.GetUnitTeam(unitID))
+	if not nanoID then
+		-- unit limit hit or invalid spawn surface
+		return
+	end
+	Spring.UnitAttach(unitID, nanoID, piece, true)
+	-- makes the attached con turret as non-interacting as possible
+	Spring.SetUnitBlocking(nanoID, false, false, false)
+	Spring.SetUnitNoSelect(nanoID, not data.select)
+	if not data.select then
+		SendToUnsynced("setUnitNoGroup", nanoID, true)
+	end
+	attached_builders[nanoID] = unitID
+	attached_turrets[unitID] = nanoID
 end
 
 function gadget:GameFrame(gameFrame)
-
 	if gameFrame % 15 == 0 then
-	    -- go on a slowupdate cycle
-		for nanoID, baseUnitID in pairs(attached_builders) do	
-			auto_repair_routine(nanoID, attached_builder_def[nanoID], baseUnitID)
+		-- go on a slowupdate cycle
+		for nanoID, baseUnitID in pairs(attached_builders) do
+			auto_repair_routine(nanoID, SpGetUnitDefID(nanoID), baseUnitID)
 		end
 	end
+end
 
+function gadget:Initialize()
+	-- For /luarules reload, get max unit dims and reattach+register turrets.
+	for udid in pairs(UnitDefs) do
+		local radius = SpGetUnitDefDimensions(udid).radius
+		unitDefRadius[udid] = radius
+		if radius > max_unit_radius then
+			max_unit_radius = radius
+		end
+	end
+	for _, nanoID in pairs(Spring.GetAllUnits()) do
+		if turretDefIDs[SpGetUnitDefID(nanoID)] then
+			local hostID = SpGetUnitTransporter(nanoID)
+			if hostID and attachedTurretDef[SpGetUnitDefID(hostID)] then
+				attached_builders[nanoID] = hostID
+				attached_turrets[hostID] = nanoID
+			end
+		end
+	end
 end

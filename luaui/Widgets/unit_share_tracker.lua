@@ -10,23 +10,21 @@ function widget:GetInfo()
 		date = "17 August 2009",
 		license = "GNU LGPL, v2.1 or later",
 		layer = 0,
-		enabled = true
+		enabled = true,
 	}
 end
-
 
 -- Localized Spring API for performance
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetViewGeometry = Spring.GetViewGeometry
-local spGetPlayerInfo = Spring.GetPlayerInfo
 local spGetTeamColor = Spring.GetTeamColor
-local spGetMyTeamID = Spring.GetMyTeamID
-local spGetMyPlayerID = Spring.GetMyPlayerID
+local spGetMyTeamID = Spring.GetLocalTeamID
+local spGetMyPlayerID = Spring.GetLocalPlayerID
 local spGetUnitHealth = Spring.GetUnitHealth
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spEcho = Spring.Echo
 local spPlaySoundFile = Spring.PlaySoundFile
-local spI18N = Spring.I18N
+local spI18N = BAR.I18N
 local spWorldToScreenCoords = Spring.WorldToScreenCoords
 
 -- Localized GL functions
@@ -41,10 +39,9 @@ local mathAbs = math.abs
 
 -- Localized Lua functions
 local pairs = pairs
-local next = next
 
-local getCurrentMiniMapRotationOption = VFS.Include("luaui/Include/minimap_utils.lua").getCurrentMiniMapRotationOption
-local ROTATION = VFS.Include("luaui/Include/minimap_utils.lua").ROTATION
+local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
+local ROTATION = require("luaui/Include/minimap_utils").ROTATION
 
 ----------------------------------------------------------------
 -- config
@@ -91,8 +88,9 @@ local GL_FILL = GL.FILL
 
 local vsx, vsy = spGetViewGeometry()
 local mapPoints = {}
-local timeNow, timePart
-local on = false
+local active = false -- Update and the draw callins only run while there are marks
+local timeNow = 0 ---@type number
+local lastExpiry = 0
 local mapX = Game.mapX * 512
 local mapY = Game.mapY * 512
 
@@ -128,22 +126,29 @@ local minimapVertices = {
 	{ v = { 0, 0, 0 } },
 }
 
+-- Off screen labels of one DrawScreen, four entries each: text, x, y, options
+local labels = {}
+
 ----------------------------------------------------------------
 -- local functions
 ----------------------------------------------------------------
 
-local function GetPlayerColor(playerID)
-	local _, _, _, teamID = spGetPlayerInfo(playerID, false)
-	if not teamID then
-		return nil
-	end
-	return spGetTeamColor(teamID)
+local function StartMarks()
+	active = true
+	timeNow = 0
+	blink = false
+	blinkTime = 0
+	widgetHandler:UpdateCallIn("Update")
+	widgetHandler:UpdateCallIn("DrawScreen")
+	widgetHandler:UpdateCallIn("DrawInMiniMap")
 end
 
-local function StartTime()
-	timeNow = 0
-	timePart = 0
-	on = true
+local function StopMarks()
+	active = false
+	mapPoints = {}
+	widgetHandler:RemoveCallIn("Update")
+	widgetHandler:RemoveCallIn("DrawScreen")
+	widgetHandler:RemoveCallIn("DrawInMiniMap")
 end
 
 local function blinkAlpha(minAlpha, maxAlpha)
@@ -158,17 +163,13 @@ end
 ----------------------------------------------------------------
 
 function widget:Initialize()
-	timeNow = false
-	timePart = false
 	myPlayerID = spGetMyPlayerID()
 	widget:ViewResize()
+	StopMarks()
 end
 
 function widget:DrawScreen()
-	if not on or next(mapPoints) == nil then
-		return
-	end
-
+	local labelCount = 0
 	glLineWidth(lineWidth)
 
 	for unitID, defs in pairs(mapPoints) do
@@ -197,7 +198,12 @@ function widget:DrawScreen()
 					v[8].v[1], v[8].v[2] = sx + highlightLineMax, sy
 
 					glPolygonMode(GL_FRONT_AND_BACK, GL_LINE)
-					glRect(sx - defs.highlightSize, sy - defs.highlightSize, sx + defs.highlightSize, sy + defs.highlightSize)
+					glRect(
+						sx - defs.highlightSize,
+						sy - defs.highlightSize,
+						sx + defs.highlightSize,
+						sy + defs.highlightSize
+					)
 					glShape(GL_LINES, v)
 				else
 					--out of screen
@@ -212,8 +218,12 @@ function widget:DrawScreen()
 					end
 					local xDiff = mathAbs(sx - sMidX)
 					local yDiff = mathAbs(sy - sMidY)
-					if xDiff < 0.001 then xDiff = 0.001 end
-					if yDiff < 0.001 then yDiff = 0.001 end
+					if xDiff < 0.001 then
+						xDiff = 0.001
+					end
+					if yDiff < 0.001 then
+						yDiff = 0.001
+					end
 					local xRatio = sMidX / xDiff
 					local yRatio = sMidY / yDiff
 					local edgeDist, textX, textY, textOptions
@@ -255,23 +265,32 @@ function widget:DrawScreen()
 					end
 					glShape(GL_TRIANGLES, v)
 
-					font:Begin()
-					font:SetTextColor(1, 1, 1, alpha)
-					font:Print(defs.unitName, textX, textY, fontSize, textOptions)
-					font:End()
+					labels[labelCount + 1] = defs.unitName
+					labels[labelCount + 2] = textX
+					labels[labelCount + 3] = textY
+					labels[labelCount + 4] = textOptions
+					labelCount = labelCount + 4
 				end
 			end
 		end
 	end
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
+	if labelCount > 0 then
+		font:Begin()
+		font:SetTextColor(1, 1, 1, blinkAlpha(blinkOnEdgeAlphaMin, blinkOnEdgeAlphaMax))
+		for i = 1, labelCount, 4 do
+			font:Print(labels[i], labels[i + 1], labels[i + 2], fontSize, labels[i + 3])
+		end
+		font:End()
+	end
 	glColor(1, 1, 1)
 	glLineWidth(1)
-	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
 end
 
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
 
-	font = WG['fonts'].getFont(1, 1.5)
+	font = WG.fonts.getFont(1, 1.5)
 
 	sMidX = vsx * 0.5
 	sMidY = vsy * 0.5
@@ -287,25 +306,31 @@ function widget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
 	local bought = price ~= nil and price > 0
 
 	if newTeam == spGetMyTeamID() and not selfShare and not captured and not bought then
-		if not timeNow then
-			StartTime()
-		end
 		local x, y, z = spGetUnitPosition(unitID)
 		local r, g, b = spGetTeamColor(oldTeam)
 		if x and r then
-			mapPoints[unitID] = { r = r, g = g, b = b, x = x, y = y, z = z, unitName = spI18N('ui.unitShare.unit', { unit = UnitDefs[unitDefID].translatedHumanName }), time = (timeNow + ttl), highlightSize = UnitDefs[unitDefID].radius * 0.6 }
+			if not active then
+				StartMarks()
+			end
+			lastExpiry = timeNow + ttl
+			mapPoints[unitID] = {
+				r = r,
+				g = g,
+				b = b,
+				x = x,
+				y = y,
+				z = z,
+				unitName = spI18N("ui.unitShare.unit", { unit = UnitDefs[unitDefID].translatedHumanName }),
+				time = lastExpiry,
+				highlightSize = UnitDefs[unitDefID].radius * 0.6,
+			}
 			unitCount = unitCount + 1
 		end
 	end
 end
 
 function widget:Update(dt)
-	if not timeNow then
-		StartTime()
-	else
-		timeNow = timeNow + dt
-		timePart = timePart + dt
-	end
+	timeNow = timeNow + dt
 	if blinkTime > blinkPeriod then
 		blink = not blink
 		blinkTime = 0
@@ -315,18 +340,18 @@ function widget:Update(dt)
 	if unitCount > 0 then
 		msgTimer = msgTimer + dt
 		if msgTimer > 0.1 then
-			spEcho( spI18N('ui.unitShare.received', { count = unitCount }) )
-			spPlaySoundFile("beep4", 1, 'ui')
+			spEcho(spI18N("ui.unitShare.received", { count = unitCount }))
+			spPlaySoundFile("beep4", 1, "ui")
 			unitCount = 0
 			msgTimer = 0
 		end
 	end
+	if unitCount == 0 and timeNow > lastExpiry then
+		StopMarks()
+	end
 end
 
 function widget:DrawInMiniMap(sx, sy)
-	if not on then
-		return
-	end
 	glLineWidth(lineWidth)
 
 	local currRot = getCurrentMiniMapRotationOption()
@@ -372,7 +397,12 @@ function widget:DrawInMiniMap(sx, sy)
 				v[8].v[1], v[8].v[2] = x + minimapHighlightLineMax, y
 
 				glPolygonMode(GL_FRONT_AND_BACK, GL_LINE)
-				glRect(x - minimapHighlightSize, y - minimapHighlightSize, x + minimapHighlightSize, y + minimapHighlightSize)
+				glRect(
+					x - minimapHighlightSize,
+					y - minimapHighlightSize,
+					x + minimapHighlightSize,
+					y + minimapHighlightSize
+				)
 				glShape(GL_LINES, v)
 			end
 		end

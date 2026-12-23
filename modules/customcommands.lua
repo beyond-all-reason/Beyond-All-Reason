@@ -26,9 +26,11 @@ local gameCommands = {
 
 	AREA_MEX = 30100,
 	SELL_UNIT = 30101,
+	SHARE_UNIT = 30102,
 
 	CARRIER_SPAWN_ONOFF = 31200,
 	MORPH = 31210,
+	USER_FIRESTATE = 31300,
 	MANUAL_LAUNCH = 32102,
 	UNIT_SET_TARGET_NO_GROUND = 34922, -- unit_target_on_the_move
 	UNIT_SET_TARGET = 34923,
@@ -39,6 +41,13 @@ local gameCommands = {
 	WANT_CLOAK = 37382,
 	HOUND_WEAPON_TOGGLE = 37383, -- unused
 	SMART_TOGGLE = 37384,
+	WANTED_SPEED = 38825,
+
+	-- tractor beam transports
+	TRANSPORT_AREA_LOAD = 39751,
+	TRANSPORT_LOAD_UNIT = 39752,
+	TRANSPORT_LOAD_WAIT = 39753,
+
 	AREA_ATTACK_GROUND = 39954,
 
 	-- terraform
@@ -49,24 +58,24 @@ local globalCmdDeprecatedShown = false
 
 local importCommandsToObject = function(object)
 	if not globalCmdDeprecatedShown and not object.gadgetHandler then
-		local msg = 'Should not use customcmds.h.lua or importCommandsToObject. Use the CMD table directly, or read modules/customcommands.lua for more information.'
-		Spring.Log('CMD', LOG.DEPRECATED, msg)
+		local msg =
+			"Should not use customcmds.h.lua or importCommandsToObject. Use the CMD table directly, or read modules/customcommands.lua for more information."
+		Spring.Log("CMD", LOG.DEPRECATED, msg)
 		globalCmdDeprecatedShown = true
 	end
 	for code, cmdID in pairs(gameCommands) do
-		if type(code) == 'string' then
-			object['CMD_' .. code] = cmdID
+		if type(code) == "string" then
+			object["CMD_" .. code] = cmdID
 		end
 	end
-
 end
 
 for code, cmdID in pairs(gameCommands) do
 	if CMD[cmdID] then
-		Spring.Log('CMD', LOG.ERROR, 'Duplicate command id: ' .. code .. ' ' .. tostring(cmdID) .. '!')
+		Spring.Log("CMD", LOG.ERROR, "Duplicate command id: " .. code .. " " .. tostring(cmdID) .. "!")
 	end
 	if CMD[code] then
-		Spring.Log('CMD', LOG.ERROR, 'Duplicate command code: ' .. code .. ' ' .. tostring(cmdID) .. '!')
+		Spring.Log("CMD", LOG.ERROR, "Duplicate command code: " .. code .. " " .. tostring(cmdID) .. "!")
 	end
 	gameCommands[cmdID] = code
 end
@@ -79,4 +88,4 @@ return {
 	GameCMD = gameCommands,
 	ImportCommandsToObject = importCommandsToObject,
 	GetCommandCode = getCommandCode,
- }
+}

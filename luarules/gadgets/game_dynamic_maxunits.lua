@@ -1,4 +1,3 @@
-
 if not Spring.TransferTeamMaxUnits then
 	return
 end
@@ -6,19 +5,19 @@ end
 local gadget = gadget ---@type Gadget
 
 function gadget:GetInfo()
-    return {
-        name      = "Dynamic Maxunits",
-        desc      = "redistributes unit limit",
-        author    = "Floris",
-        date      = "May 2024",
-        license   = "GNU GPL, v2 or later",
-        layer     = 0,
-        enabled   = true
-    }
+	return {
+		name = "Dynamic Maxunits",
+		desc = "redistributes unit limit",
+		author = "Floris",
+		date = "May 2024",
+		license = "GNU GPL, v2 or later",
+		layer = 0,
+		enabled = true,
+	}
 end
 
 if not gadgetHandler:IsSyncedCode() then
-    return
+	return
 end
 
 --[[
@@ -46,22 +45,33 @@ end
 	- Any leftover units after fair distribution are redistributed to teams still needing more
 
 	When a Team Dies:
-	- First redistributes maxunits to alive teammates
-	- If no teammates alive, redistributes to all alive enemy teams
-	- Always respects the per-team maxunits limit
-	- Gaia and Scavenger/Raptor teams never receive or donate maxunits on team death
+	- Shares its maxunits evenly among alive teammates, so the allyteam's combined total stays the same
+	- This may put teammates above the per-team maxunits limit
+	- If no teammates alive, redistributes to all alive enemy teams, up to the per-team maxunits limit
+	- Scavenger/Raptor teams never receive maxunits on team death, Gaia only covers what the engine adds or loses
 
-	When a Team Becomes Alive Again (Player Rejoins):
-	- Detects when a previously dead team becomes alive (player reconnects)
-	- Takes back maxunits from alive teammates proportionally
-	- Aims to restore the rejoining team to the standard maxunits limit
-	- Ensures fair distribution within the allyteam
-]]--
+	The engine also acts on a team death, after the TeamDied callin: if the dead team has any maxunits left,
+	it multiplies the maxunits of every alive teammate by N / (N - 1), N being the team count before the death.
+	A team can't transfer maxunits that its units occupy, so a dead team with units always triggers this.
+	TeamDied therefore sets teammates to what the engine scales to the right amount, and leaves the rest on the
+	dead team, which the engine empties. The next GameFrame corrects what is still off, by transfers with Gaia.
+	Game End can kill a team inside another's TeamDied: the engine then scales once for each of them.
+
+	When a Player Rejoins:
+	- A team can lose maxunits when it is taken, without dying
+	- Polls teams with a player who is not AFK, since the engine has no event for a rejoin
+	- Tops them up to an even share of the allyteam's maxunits, by transferring excess from teammates
+	- Keeps retrying, as teammates may have none free
+]]
+--
 
 local maxunits = tonumber(Spring.GetModOptions().maxunits) or 2000
-local engineLimit = 32000
+local engineLimit = Game.maxUnits or 32000
 local gaiaLimit = 500
-if (Spring.GetModOptions().ruins == "enabled" or (Spring.GetModOptions().ruins == "scav_only" and Spring.Utilities.Gametype.IsScavengers())) then
+if
+	Spring.GetModOptions().ruins == "enabled"
+	or (Spring.GetModOptions().ruins == "scav_only" and BAR.Utilities.Gametype.IsScavengers())
+then
 	if Spring.GetModOptions().ruins_density == "normal" then
 		gaiaLimit = 750
 	elseif Spring.GetModOptions().ruins_density == "dense" then
@@ -70,16 +80,29 @@ if (Spring.GetModOptions().ruins == "enabled" or (Spring.GetModOptions().ruins =
 		gaiaLimit = 2000
 	end
 end
-local scavengerRaptorLimit = 3500  -- Minimum maxunits for Scavenger/Raptor teams
-local equalizationFactor = 0.25  -- How much to equalize (0 = no equalization, 1 = full equalization). 0.25 means go 25% of the way toward equal allyteam totals
+local zombieMode = Spring.GetModOptions().zombies
+if zombieMode and zombieMode ~= "disabled" then
+	gaiaLimit = 2000
+end
+local scavengerRaptorLimit = 3500 -- Minimum maxunits for Scavenger/Raptor teams
+local equalizationFactor = 0.25 -- How much to equalize (0 = no equalization, 1 = full equalization). 0.25 means go 25% of the way toward equal allyteam totals
 
+local mathCeil = math.ceil
 local mathFloor = math.floor
 local mathMin = math.min
+local spGetTeamMaxUnits = Spring.GetTeamMaxUnits
+local spGetTeamUnitCount = Spring.GetTeamUnitCount
+local spGetTeamRulesParam = Spring.GetTeamRulesParam
+local spTransferTeamMaxUnits = Spring.TransferTeamMaxUnits
 
 -- Store the calculated target maxunits for each allyteam during initialization
 local allyTeamTargetMaxUnits = {}
-local teamWasDead = {}
-local teamHadActivePlayer = {}
+local dynamicTeamsByAllyTeam = {} ---@type table<AllyTeamID, TeamID[]>
+local aiTeams = {} ---@type table<TeamID, true>
+
+-- Filled when a team dies, emptied in the next GameFrame
+local dyingTeams = {} ---@type table<TeamID, true>
+local settledMaxUnits = {} ---@type table<TeamID, integer> what teammates of a dead team must end up with
 
 -- Check if a team is a Scavenger or Raptor AI team
 local function isScavengerOrRaptor(teamID)
@@ -90,83 +113,61 @@ local function isScavengerOrRaptor(teamID)
 	return false
 end
 
-local function teamHasActivePlayer(teamID)
-	local playerList = Spring.GetPlayerList(teamID, true)
-	for i = 1, #playerList do
-		local playerID = playerList[i]
-		local _, active, spectator, playerTeamID = Spring.GetPlayerInfo(playerID, false)
-		if active and not spectator and playerTeamID == teamID then
-			return true
-		end
-	end
-	return false
+local function isControlledByAi(teamID)
+	local _, _, _, isEngineAi = Spring.GetTeamInfo(teamID, false)
+	local luaAI = Spring.GetTeamLuaAI(teamID)
+	return isEngineAi or (luaAI ~= nil and luaAI ~= "")
 end
 
-local function rebalanceAllyTeamMaxUnits(allyID)
-	local gaiaTeamID = Spring.GetGaiaTeamID()
-	local teams = Spring.GetTeamList(allyID)
-	local aliveTeams = {}
-	local totalPool = 0
+-- Moves teams to the given maxunits, as far as unit counts allow, with poolTeamID taking or giving the difference.
+local function setTeamsMaxUnits(targets, poolTeamID)
+	for teamID, target in pairs(targets) do
+		local current = spGetTeamMaxUnits(teamID)
+		local excess = mathMin(current - target, current - spGetTeamUnitCount(teamID)) ---@as integer
+		if excess > 0 then
+			spTransferTeamMaxUnits(teamID, poolTeamID, excess)
+		end
+	end
+	for teamID, target in pairs(targets) do
+		local available = spGetTeamMaxUnits(poolTeamID) - spGetTeamUnitCount(poolTeamID)
+		local missing = mathMin(target - spGetTeamMaxUnits(teamID), available) ---@as integer
+		if missing > 0 then
+			spTransferTeamMaxUnits(poolTeamID, teamID, missing)
+		end
+	end
+end
 
-	for i = 1, #teams do
-		local currentTeamID = teams[i]
-		if currentTeamID ~= gaiaTeamID and not isScavengerOrRaptor(currentTeamID) then
-			local _, _, isDead = Spring.GetTeamInfo(currentTeamID, false)
-			if not isDead then
-				aliveTeams[#aliveTeams + 1] = currentTeamID
-				totalPool = totalPool + Spring.GetTeamMaxUnits(currentTeamID)
+-- Does not completely rebalance the maxunits between teams in an alliance.
+-- Returns only an ally team's excess maxunits to its human, non-afk teams.
+local function restoreAllyTeamMaxUnits(teams)
+	local teamCount = #teams
+	local totalPool = 0
+	for i = 1, teamCount do
+		totalPool = totalPool + spGetTeamMaxUnits(teams[i])
+	end
+	local share = mathMin(mathFloor(totalPool / teamCount), maxunits)
+
+	for i = 1, teamCount do
+		local teamID = teams[i]
+		local needed = share - spGetTeamMaxUnits(teamID)
+		if needed > 0 and not aiTeams[teamID] and spGetTeamRulesParam(teamID, "numActivePlayers") ~= 0 then
+			for j = 1, teamCount do
+				local donorID = teams[j]
+				local donorAmount = spGetTeamMaxUnits(donorID)
+				local transferAmount = mathMin(needed, donorAmount - share, donorAmount - spGetTeamUnitCount(donorID)) ---@as integer
+				if transferAmount > 0 and spTransferTeamMaxUnits(donorID, teamID, transferAmount) then
+					needed = needed - transferAmount
+				end
 			end
 		end
 	end
-
-	if #aliveTeams <= 1 then
-		return
-	end
-
-	table.sort(aliveTeams)
-
-	local poolTeamID = aliveTeams[1]
-	for i = 2, #aliveTeams do
-		local donorID = aliveTeams[i]
-		local donorAmount = Spring.GetTeamMaxUnits(donorID)
-		if donorAmount > 0 then
-			Spring.TransferTeamMaxUnits(donorID, poolTeamID, donorAmount)
-		end
-	end
-
-	local perTeam = mathFloor(totalPool / #aliveTeams)
-	local remainder = totalPool - (perTeam * #aliveTeams)
-
-	for i = 1, #aliveTeams do
-		local targetID = aliveTeams[i]
-		local grant = perTeam
-		if i <= remainder then
-			grant = grant + 1
-		end
-
-		if targetID ~= poolTeamID and grant > 0 then
-			Spring.TransferTeamMaxUnits(poolTeamID, targetID, grant)
-		end
-	end
 end
 
-function gadget:Initialize()
-	if Spring.GetGameFrame() > 0 then
-		return
-	end
+local function assignMaxUnits()
+	local gaiaTeamID = Spring.GetGaiaTeamID()
 
 	-- Ensure Gaia team always get their maxunits
-	local gaiaTeamID = Spring.GetGaiaTeamID()
 	local gaiaAllyTeamID = select(6, Spring.GetTeamInfo(gaiaTeamID, false))
-
-	local allTeams = Spring.GetTeamList()
-	for i = 1, #allTeams do
-		local teamID = allTeams[i]
-		local _, _, isDead = Spring.GetTeamInfo(teamID, false)
-		teamWasDead[teamID] = isDead
-		teamHadActivePlayer[teamID] = teamHasActivePlayer(teamID)
-	end
-
 	local totalMaxUnits = engineLimit - gaiaLimit
 
 	-- Get all allyteams and their teams (excluding Gaia, including Scavenger/Raptor)
@@ -181,7 +182,6 @@ function gadget:Initialize()
 		if allyID ~= gaiaAllyTeamID then
 			local teams = Spring.GetTeamList(allyID)
 			local aliveTeams = {}
-			local hasScavRaptor = false
 			for _, teamID in ipairs(teams) do
 				if teamID ~= gaiaTeamID then
 					local _, _, isDead = Spring.GetTeamInfo(teamID, false)
@@ -214,7 +214,7 @@ function gadget:Initialize()
 
 	-- Calculate remaining units for regular teams
 	local remainingMaxUnits = totalMaxUnits - scavRaptorAllocation
-	
+
 	-- Cap the remaining pool based on the modoption maxunits limit
 	-- This ensures we don't distribute more than intended per team
 	local cappedRemainingMaxUnits = mathMin(remainingMaxUnits, totalRegularTeams * maxunits)
@@ -244,11 +244,11 @@ function gadget:Initialize()
 
 	-- Set targets for Scav/Raptor teams (fixed allocation)
 	for _, teamID in ipairs(scavengerRaptorTeams) do
-		local currentMaxUnits = Spring.GetTeamMaxUnits(teamID)
+		local currentMaxUnits = spGetTeamMaxUnits(teamID)
 		adjustments[teamID] = {
 			current = currentMaxUnits,
 			target = scavengerRaptorLimit,
-			isScavRaptor = true
+			isScavRaptor = true,
 		}
 	end
 
@@ -261,7 +261,8 @@ function gadget:Initialize()
 			-- Equalized share: equal total per allyteam, divided by team count
 			local equalizedPerTeam = (remainingMaxUnits / numRegularAllyTeams) / allySize
 			-- Blend between proportional and equalized
-			local adjustedShare = mathFloor(proportionalPerTeam + (equalizedPerTeam - proportionalPerTeam) * equalizationFactor)
+			local adjustedShare =
+				mathFloor(proportionalPerTeam + (equalizedPerTeam - proportionalPerTeam) * equalizationFactor)
 			-- Cap at modoption maxunits limit
 			adjustedShare = mathMin(adjustedShare, maxunits)
 
@@ -269,11 +270,11 @@ function gadget:Initialize()
 			allyTeamTargetMaxUnits[allyID] = adjustedShare
 
 			for _, teamID in ipairs(teams) do
-				local currentMaxUnits = Spring.GetTeamMaxUnits(teamID)
+				local currentMaxUnits = spGetTeamMaxUnits(teamID)
 				adjustments[teamID] = {
 					current = currentMaxUnits,
 					target = adjustedShare,
-					isScavRaptor = false
+					isScavRaptor = false,
 				}
 			end
 		end
@@ -292,15 +293,15 @@ function gadget:Initialize()
 	table.sort(sortedTeamIDs)
 
 	-- First collect from Gaia to get the full pool
-	local gaiaInitial = Spring.GetTeamMaxUnits(gaiaTeamID)
+	local gaiaInitial = spGetTeamMaxUnits(gaiaTeamID)
 	local totalAvailable = gaiaInitial
 
 	-- Then collect from all player teams
 	local totalCollected = 0
 	for _, teamID in ipairs(sortedTeamIDs) do
-		local currentMaxUnits = Spring.GetTeamMaxUnits(teamID)
+		local currentMaxUnits = spGetTeamMaxUnits(teamID)
 		if currentMaxUnits > 0 then
-			Spring.TransferTeamMaxUnits(teamID, gaiaTeamID, currentMaxUnits)
+			spTransferTeamMaxUnits(teamID, gaiaTeamID, currentMaxUnits)
 			totalCollected = totalCollected + currentMaxUnits
 		end
 	end
@@ -310,7 +311,7 @@ function gadget:Initialize()
 	for _, teamID in ipairs(sortedTeamIDs) do
 		local adj = adjustments[teamID]
 		if adj.target > 0 then
-			Spring.TransferTeamMaxUnits(gaiaTeamID, teamID, adj.target)
+			spTransferTeamMaxUnits(gaiaTeamID, teamID, adj.target)
 		end
 	end
 
@@ -339,7 +340,7 @@ function gadget:Initialize()
 				if remaining > 0 then
 					local takeAmount = mathMin(perTeam, remaining, Spring.GetTeamMaxUnits(teamID))
 					if takeAmount > 0 then
-						Spring.TransferTeamMaxUnits(teamID, gaiaTeamID, takeAmount)
+						spTransferTeamMaxUnits(teamID, gaiaTeamID, takeAmount)
 						remaining = remaining - takeAmount
 					end
 				end
@@ -353,56 +354,95 @@ function gadget:Initialize()
 					end
 					local currentMax = Spring.GetTeamMaxUnits(teamID)
 					if currentMax > 0 then
-						Spring.TransferTeamMaxUnits(teamID, gaiaTeamID, 1)
+						spTransferTeamMaxUnits(teamID, gaiaTeamID, 1)
 						remaining = remaining - 1
 					end
 				end
 			end
 		end
 	elseif gaiaCurrentMax > gaiaExpected then
-			-- Transfer excess from Gaia fairly to all alive regular (non-scav/raptor) teams
-			local gaiaExcess = gaiaCurrentMax - gaiaExpected
-			local regularTeams = {}
-			for _, teams in pairs(allyTeamTeams) do
-				for _, teamID in ipairs(teams) do
-					if not isScavengerOrRaptor(teamID) then
-						regularTeams[#regularTeams + 1] = teamID
-					end
+		-- Transfer excess from Gaia fairly to all alive regular (non-scav/raptor) teams
+		local gaiaExcess = gaiaCurrentMax - gaiaExpected
+		local regularTeams = {}
+		for _, teams in pairs(allyTeamTeams) do
+			for _, teamID in ipairs(teams) do
+				if not isScavengerOrRaptor(teamID) then
+					regularTeams[#regularTeams + 1] = teamID
 				end
 			end
-			-- Sort to ensure consistent ordering
-			table.sort(regularTeams)
+		end
+		-- Sort to ensure consistent ordering
+		table.sort(regularTeams)
 
-			if #regularTeams > 0 then
-				local perTeam = mathFloor(gaiaExcess / #regularTeams)
-				local remaining = gaiaExcess
+		if #regularTeams > 0 then
+			local perTeam = mathFloor(gaiaExcess / #regularTeams)
+			local remaining = gaiaExcess
 
-				-- Give each team their fair share (respecting maxunits cap)
-				for _, teamID in ipairs(regularTeams) do
-					if remaining > 0 then
-						local currentMaxUnits = Spring.GetTeamMaxUnits(teamID)
-						local transferAmount = mathMin(perTeam, remaining, maxunits - currentMaxUnits)
-						if transferAmount > 0 then
-							Spring.TransferTeamMaxUnits(gaiaTeamID, teamID, transferAmount)
-							remaining = remaining - transferAmount
-						end
-					end
-				end
-
-				-- Distribute any leftover from rounding (respecting maxunits cap)
+			-- Give each team their fair share (respecting maxunits cap)
+			for _, teamID in ipairs(regularTeams) do
 				if remaining > 0 then
-					for _, teamID in ipairs(regularTeams) do
-						if remaining <= 0 then
-							break
-						end
-						local currentMaxUnits = Spring.GetTeamMaxUnits(teamID)
-						if currentMaxUnits < maxunits then
-							Spring.TransferTeamMaxUnits(gaiaTeamID, teamID, 1)
-							remaining = remaining - 1
-						end
+					local currentMaxUnits = Spring.GetTeamMaxUnits(teamID)
+					local transferAmount = mathMin(perTeam, remaining, maxunits - currentMaxUnits)
+					if transferAmount > 0 then
+						spTransferTeamMaxUnits(gaiaTeamID, teamID, transferAmount)
+						remaining = remaining - transferAmount
 					end
 				end
 			end
+
+			-- Distribute any leftover from rounding (respecting maxunits cap)
+			if remaining > 0 then
+				for _, teamID in ipairs(regularTeams) do
+					if remaining <= 0 then
+						break
+					end
+					local currentMaxUnits = Spring.GetTeamMaxUnits(teamID)
+					if currentMaxUnits < maxunits then
+						spTransferTeamMaxUnits(gaiaTeamID, teamID, 1)
+						remaining = remaining - 1
+					end
+				end
+			end
+		end
+	end
+end
+
+function gadget:Initialize()
+	local gaiaTeamID = Spring.GetGaiaTeamID()
+	local teams = Spring.GetTeamList()
+	for i = 1, #teams do
+		local teamID = teams[i]
+		local _, _, isDead, _, _, allyTeamID = Spring.GetTeamInfo(teamID, false)
+		if teamID ~= gaiaTeamID and not isDead and not isScavengerOrRaptor(teamID) then
+			local allyTeams = dynamicTeamsByAllyTeam[allyTeamID] or {}
+			allyTeams[#allyTeams + 1] = teamID
+			dynamicTeamsByAllyTeam[allyTeamID] = allyTeams
+			if isControlledByAi(teamID) then
+				aiTeams[teamID] = true
+			end
+		end
+	end
+
+	if Spring.GetGameFrame() <= 0 then
+		assignMaxUnits()
+	end
+end
+
+function gadget:GameFrame(frame)
+	if next(dyingTeams) then
+		setTeamsMaxUnits(settledMaxUnits, Spring.GetGaiaTeamID())
+		dyingTeams = {}
+		settledMaxUnits = {}
+	end
+
+	if frame % Game.gameSpeed ~= 0 then
+		return
+	end
+
+	for _, teams in pairs(dynamicTeamsByAllyTeam) do
+		if #teams > 1 then
+			restoreAllyTeamMaxUnits(teams)
+		end
 	end
 end
 
@@ -414,81 +454,112 @@ function gadget:TeamDied(teamID)
 		return
 	end
 
-	local redistributionAmount = Spring.GetTeamMaxUnits(teamID)
-
-	-- redistribute to teammates (respecting per-team maxunits limit)
-	local allyID = select(6, Spring.GetTeamInfo(teamID, false))
-	local teams = Spring.GetTeamList(allyID)
-	local aliveTeams = 0
-	for i = 1, #teams do
-		if teams[i] ~= teamID and teams[i] ~= gaiaTeamID and not isScavengerOrRaptor(teams[i]) and not select(3, Spring.GetTeamInfo(teams[i], false)) then	-- not dead, not gaia, not scav/raptor
-			aliveTeams = aliveTeams + 1
+	for _, teams in pairs(dynamicTeamsByAllyTeam) do
+		for i = #teams, 1, -1 do
+			if teams[i] == teamID then
+				table.remove(teams, i)
+			end
 		end
 	end
 
-	if aliveTeams > 0 then
-		for i = 1, #teams do
-			if teams[i] ~= teamID and teams[i] ~= gaiaTeamID and not isScavengerOrRaptor(teams[i]) and not select(3, Spring.GetTeamInfo(teams[i], false)) then	-- not dead, not gaia, not scav/raptor
-				local targetTeamID = teams[i]
-				local currentMaxUnits = Spring.GetTeamMaxUnits(targetTeamID)
-				local portionSize = mathFloor(redistributionAmount / aliveTeams)
+	local redistributionAmount = Spring.GetTeamMaxUnits(teamID)
 
-				-- Respect the per-team maxunits limit
-				local transferAmount = mathMin(portionSize, maxunits - currentMaxUnits)
-				if transferAmount > 0 then
-					Spring.TransferTeamMaxUnits(teamID, targetTeamID, transferAmount)
+	-- redistribute to teammates
+	local allyID = select(6, Spring.GetTeamInfo(teamID, false))
+	local teams = Spring.GetTeamList(allyID)
+	local sharedAmount = settledMaxUnits[teamID] or redistributionAmount
+	dyingTeams[teamID] = true
+	settledMaxUnits[teamID] = nil
+	local engineTeamCount = 1 -- as the engine counts, with teams whose death is still being handled
+	local engineScales = redistributionAmount > 0 and spGetTeamUnitCount(teamID) > 0
+	local scalingDeaths = engineScales and 1 or 0
+	local teammates = {} ---@type TeamID[]
+	local receivers = {} ---@type TeamID[]
+	for i = 1, #teams do
+		local teammateID = teams[i]
+		if teammateID ~= teamID and not select(3, Spring.GetTeamInfo(teammateID, false)) then
+			engineTeamCount = engineTeamCount + 1
+			if dyingTeams[teammateID] then
+				if spGetTeamMaxUnits(teammateID) > 0 then
+					scalingDeaths = scalingDeaths + 1
+				end
+			else
+				settledMaxUnits[teammateID] = settledMaxUnits[teammateID] or spGetTeamMaxUnits(teammateID)
+				teammates[#teammates + 1] = teammateID
+				if not isScavengerOrRaptor(teammateID) then
+					receivers[#receivers + 1] = teammateID
 				end
 			end
+		end
+	end
+
+	local aliveTeams = #receivers
+	if aliveTeams > 0 then
+		local portionSize = mathFloor(sharedAmount / aliveTeams)
+		local remainder = sharedAmount - portionSize * aliveTeams
+		for i = 1, aliveTeams do
+			local portion = i <= remainder and portionSize + 1 or portionSize
+			settledMaxUnits[receivers[i]] = settledMaxUnits[receivers[i]] + portion
+		end
+
+		local targets = {}
+		for i = 1, #teammates do
+			local target = settledMaxUnits[teammates[i]]
+			targets[teammates[i]] = mathCeil(target * (engineTeamCount - scalingDeaths) / engineTeamCount)
+		end
+		setTeamsMaxUnits(targets, teamID)
+
+		if scalingDeaths == 0 then
+			-- these are final: another gadget may still transfer maxunits before the next GameFrame
+			for i = 1, #teammates do
+				if spGetTeamMaxUnits(teammates[i]) == settledMaxUnits[teammates[i]] then
+					settledMaxUnits[teammates[i]] = nil
+				end
+			end
+		end
+
+		-- a rounding leftover would still make the engine scale
+		local leftover = spGetTeamMaxUnits(teamID)
+		if not engineScales and leftover > 0 then
+			spTransferTeamMaxUnits(teamID, gaiaTeamID, leftover)
 		end
 	end
 
 	-- redistribute to enemies if no teammates alive (respecting per-team maxunits limit)
 	if aliveTeams == 0 then
 		teams = Spring.GetTeamList()
-		aliveTeams = 0
 		for i = 1, #teams do
-			if teams[i] ~= teamID and teams[i] ~= gaiaTeamID and not isScavengerOrRaptor(teams[i]) and not select(3, Spring.GetTeamInfo(teams[i], false)) then	-- not dead, not gaia, not scav/raptor
+			if
+				teams[i] ~= teamID
+				and teams[i] ~= gaiaTeamID
+				and not isScavengerOrRaptor(teams[i])
+				and not select(3, Spring.GetTeamInfo(teams[i], false))
+			then -- not dead, not gaia, not scav/raptor
 				aliveTeams = aliveTeams + 1
 			end
 		end
 
 		if aliveTeams > 0 then
 			for i = 1, #teams do
-				if teams[i] ~= teamID and teams[i] ~= gaiaTeamID and not isScavengerOrRaptor(teams[i]) and not select(3, Spring.GetTeamInfo(teams[i], false)) then	-- not dead, not gaia, not scav/raptor
+				if
+					teams[i] ~= teamID
+					and teams[i] ~= gaiaTeamID
+					and not isScavengerOrRaptor(teams[i])
+					and not select(3, Spring.GetTeamInfo(teams[i], false))
+				then -- not dead, not gaia, not scav/raptor
 					local targetTeamID = teams[i]
 					local currentMaxUnits = Spring.GetTeamMaxUnits(targetTeamID)
 					local portionSize = mathFloor(redistributionAmount / aliveTeams)
 
 					-- Respect the per-team maxunits limit
 					local transferAmount = mathMin(portionSize, maxunits - currentMaxUnits)
-					if transferAmount > 0 then
-						Spring.TransferTeamMaxUnits(teamID, targetTeamID, transferAmount)
+					if transferAmount > 0 and spTransferTeamMaxUnits(teamID, targetTeamID, transferAmount) then
+						if settledMaxUnits[targetTeamID] then
+							settledMaxUnits[targetTeamID] = settledMaxUnits[targetTeamID] + transferAmount
+						end
 					end
 				end
 			end
 		end
-	end
-end
-
-function gadget:TeamChanged(teamID)
-	local gaiaTeamID = Spring.GetGaiaTeamID()
-	
-	-- Don't handle Gaia or Scavenger/Raptor teams
-	if teamID == gaiaTeamID or isScavengerOrRaptor(teamID) then
-		return
-	end
-
-	local _, _, isDead = Spring.GetTeamInfo(teamID, false)
-	local hadBeenDead = teamWasDead[teamID]
-	teamWasDead[teamID] = isDead
-
-	local hasActivePlayer = teamHasActivePlayer(teamID)
-	local hadActivePlayer = teamHadActivePlayer[teamID]
-	teamHadActivePlayer[teamID] = hasActivePlayer
-	
-	-- Rebalance when a team becomes alive again OR when an active player rejoins that team.
-	if (hadBeenDead and not isDead) or (hadActivePlayer == false and hasActivePlayer) then
-		local allyID = select(6, Spring.GetTeamInfo(teamID, false))
-		rebalanceAllyTeamMaxUnits(allyID)
 	end
 end

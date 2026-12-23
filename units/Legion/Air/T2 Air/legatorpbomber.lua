@@ -37,8 +37,10 @@ return {
 		wingangle = 0.06222,
 		wingdrag = 0.18,
 		customparams = {
+			istorpedobomber = true,
 			model_author = "ZephyrSkies",
 			normaltex = "unittextures/leg_normal.dds",
+			restrictions_inclusion = "_nosea_",
 			subfolder = "Legion/Air/T2 Air",
 			techlevel = 2,
 			unitgroup = "sub",
@@ -88,9 +90,7 @@ return {
 				range = 400,
 				reloadtime = 7,
 				soundhit = "xplodep2",
-				soundhitvolume = 3.5,
 				soundhitwet = "splsmed",
-				soundhitwetvolume = 14,
 				soundstart = "bombrel",
 				startvelocity = 35,
 				tolerance = 2000,
@@ -103,8 +103,10 @@ return {
 				weapontype = "TorpedoLauncher",
 				weaponvelocity = 200,
 				customparams = {
+					land_damage_mult = 0.2,
 					speceffect = "torpwaterpen",
 					norangering = 1,
+					tracking_turn_radius = 400,
 				},
 				damage = {
 					default = 750,

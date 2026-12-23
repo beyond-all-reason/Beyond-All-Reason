@@ -3,7 +3,7 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "Share Unit Command",
-		desc = "Adds a command which allows you to quickly share unit to other player. Just target the command on any allied unit and you will share to this player",
+		desc = "Draws the target preview for the Share Unit command (see luarules/gadgets/cmd_share_unit.lua). Target the command on any allied unit to share to its owning player.",
 		author = "SuperKitowiec",
 		date = "2024",
 		license = "GNU GPL, v2 or later",
@@ -25,19 +25,25 @@ local secondPart = 0
 local mouseDistance = 1000
 local range = 200
 
+-- queued share orders are marked with the share icon, in the target team's color
+local shareIconTexture = "luaui/images/advplayerslist/share.dds"
+local shareIconSize = 16 -- world units, half width
+local shareIconAlpha = 0.85
+local shareIconHeight = 24 -- above the spot where the unit is shared
+local queueRefreshInterval = 0.1
+local queueRefreshTimer = queueRefreshInterval
+local shareQueues = {} -- unitID -> command queue, for selected units that have a share order queued
+local selectedSet = {} -- unitID -> true
+local trackedUnits = {} -- unitID -> true, selected units that have a share order or were just given one
+
 --------------------------------------------------------------------------------
 --speedups
 --------------------------------------------------------------------------------
 local GetUnitsInCylinder = Spring.GetUnitsInCylinder
-local GetMyTeamID = Spring.GetMyTeamID
+local GetMyTeamID = Spring.GetLocalTeamID
 local GetUnitTeam = Spring.GetUnitTeam
-local GetSelectedUnits = Spring.GetSelectedUnits
 local GetTeamAllyTeamID = Spring.GetTeamAllyTeamID
-local ShareResources = Spring.ShareResources
-local I18N = Spring.I18N
-local GetSpectatingState = Spring.GetSpectatingState
-local WorldToScreenCoords = Spring.WorldToScreenCoords
-local PlaySoundFile = Spring.PlaySoundFile
+local I18N = BAR.I18N
 local GetTeamColor = Spring.GetTeamColor
 local GetActiveCommand = Spring.GetActiveCommand
 local GetCameraPosition = Spring.GetCameraPosition
@@ -46,7 +52,16 @@ local TraceScreenRay = Spring.TraceScreenRay
 local GetPlayerList = Spring.GetPlayerList
 local GetPlayerInfo = Spring.GetPlayerInfo
 local GetGameRulesParam = Spring.GetGameRulesParam
-local GetViewGeometry = Spring.GetViewGeometry
+local GetSelectedUnits = Spring.GetSelectedUnits
+local GetUnitCommands = Spring.GetUnitCommands
+local GetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+local GetUnitPosition = Spring.GetUnitPosition
+local GetFeaturePosition = Spring.GetFeaturePosition
+local ValidUnitID = Spring.ValidUnitID
+local IsGUIHidden = Spring.IsGUIHidden
+local GiveOrderToUnitArray = Spring.GiveOrderToUnitArray
+local PlaySoundFile = Spring.PlaySoundFile
+local maxUnits = Game.maxUnits
 
 local glBeginEnd = gl.BeginEnd
 local glCallList = gl.CallList
@@ -59,6 +74,10 @@ local glPushMatrix = gl.PushMatrix
 local glScale = gl.Scale
 local glTranslate = gl.Translate
 local glVertex = gl.Vertex
+local glDepthTest = gl.DepthTest
+local glBillboard = gl.Billboard
+local glTexture = gl.Texture
+local glTexRect = gl.TexRect
 local GL_LINE_LOOP = GL.LINE_LOOP
 
 local PI = math.pi
@@ -69,8 +88,9 @@ local sqrt = math.sqrt
 local max = math.max
 
 local defaultColor
+local textScale = 1 -- the label's size and distance from the cursor: 1080p's times this
 
-local cmdQuickShareToTargetId = 455624
+local cmdQuickShareToTargetId = GameCMD.SHARE_UNIT
 local myTeamID = GetMyTeamID()
 local myAllyTeamID = GetTeamAllyTeamID(myTeamID)
 
@@ -179,12 +199,12 @@ local function drawAoE(tx, ty, tz, selectedTeam)
 end
 
 local function findPlayerName(teamId)
-	local name = ''
-	if GetGameRulesParam('ainame_' .. teamId) then
-		name = I18N('ui.playersList.aiName', { name = GetGameRulesParam('ainame_' .. teamId) })
+	local name = ""
+	if GetGameRulesParam("ainame_" .. teamId) then
+		name = I18N("ui.playersList.aiName", { name = GetGameRulesParam("ainame_" .. teamId) })
 	else
 		local players = GetPlayerList(teamId)
-		name = (#players > 0) and GetPlayerInfo(players[1], false) or '------'
+		name = (#players > 0) and GetPlayerInfo(players[1], false) or "------"
 
 		for _, pID in ipairs(players) do
 			local pname, active, isspec = GetPlayerInfo(pID, false)
@@ -201,45 +221,45 @@ local function colourNames(teamId)
 	if tonumber(teamId) < 0 then
 		return ""
 	end
-	local nameColourR, nameColourG, nameColourB, nameColourA = Spring.GetTeamColor(teamId)
-	return Spring.Utilities.Color.ToString(nameColourR, nameColourG, nameColourB)
+	local nameColourR, nameColourG, nameColourB, _ = Spring.GetTeamColor(teamId)
+	return BAR.Utilities.Color.ToString(nameColourR, nameColourG, nameColourB)
 end
 
 local function drawName(teamId)
 	local mouseX, mouseY = GetMouseState()
-	local textY = mouseY + 40
+	local textY = mouseY + 40 * textScale
+	local textSize = 20 * textScale
 
 	if teamId then
 		font:Begin()
 		font:SetTextColor(defaultColor)
 		font:SetOutlineColor({ 0, 0, 0, 1 })
-		font:Print(I18N("ui.quickShareToTarget.shareTo", {
-			playerColor = colourNames(teamId),
-			player = findPlayerName(teamId)
-		}), mouseX, textY, 24, "con")
+		font:Print(
+			I18N("ui.quickShareToTarget.shareTo", {
+				playerColor = colourNames(teamId),
+				player = findPlayerName(teamId),
+			}),
+			mouseX,
+			textY,
+			textSize,
+			"con"
+		)
 		font:End()
 	else
 		font:Begin()
 		font:SetTextColor(defaultColor)
 		font:SetOutlineColor({ 0, 0, 0, 1 })
-		font:Print(I18N("ui.quickShareToTarget.noTarget"), mouseX, textY, 24, "con")
+		font:Print(I18N("ui.quickShareToTarget.noTarget"), mouseX, textY, textSize, "con")
 		font:End()
 	end
-
 end
 
 local function isAlly(unitTeamId)
 	return unitTeamId ~= myTeamID and GetTeamAllyTeamID(unitTeamId) == myAllyTeamID
 end
 
-local function findTeamInArea(mx, my)
-	local _, cUnitID = TraceScreenRay(mx, my, true)
-
-	if cUnitID == nil then
-		return nil
-	end
-
-	local foundUnits = GetUnitsInCylinder(cUnitID[1], cUnitID[3], range, -3)
+local function findTeamInArea(x, z)
+	local foundUnits = GetUnitsInCylinder(x, z, range, -3)
 
 	if #foundUnits < 1 then
 		return nil
@@ -274,6 +294,15 @@ local function findTeamInArea(mx, my)
 	return selectedTeam
 end
 
+-- whether the mouse was over the interface last frame: few panels have IsAbove, but over themselves
+-- they set the normal cursor in their DrawScreen (in place of this command's), read after all of them
+local overInterface = false
+
+function widget:DrawScreenPost()
+	local _, cmd = GetActiveCommand()
+	overInterface = cmd == cmdQuickShareToTargetId and Spring.GetMouseCursor() == "cursornormal"
+end
+
 local function getSelectedTeam()
 	local _, cmd, _ = GetActiveCommand()
 
@@ -281,9 +310,15 @@ local function getSelectedTeam()
 		return nil
 	end
 
+	-- over the interface (a player list takes clicks on its players itself): no world target
+	local mx, my = GetMouseState()
+	if overInterface or widgetHandler:IsAbove(mx, my) then
+		return nil
+	end
+
 	local tx, ty, tz, targetUnitID = getMouseTargetPosition()
 
-	if (not tx and not targetUnitID) then
+	if not tx and not targetUnitID then
 		return nil
 	end
 
@@ -294,90 +329,241 @@ local function getSelectedTeam()
 			selectedTeam = targetUnitTeamID
 		end
 	else
-		local mouseX, mouseY = WorldToScreenCoords(tx, ty, tz)
-		selectedTeam = findTeamInArea(mouseX, mouseY)
+		selectedTeam = findTeamInArea(tx, tz)
 	end
 
 	return tx, ty, tz, selectedTeam
 end
 
+function widget:CommandNotify(cmdID, cmdParams, cmdOptions)
+	if cmdID ~= cmdQuickShareToTargetId then
+		return false
+	end
+
+	local targetTeamID
+	if #cmdParams == 1 then
+		targetTeamID = GetUnitTeam(cmdParams[1])
+	elseif #cmdParams == 3 then
+		targetTeamID = tonumber(findTeamInArea(cmdParams[1], cmdParams[3]))
+	end
+
+	if targetTeamID and isAlly(targetTeamID) then
+		GiveOrderToUnitArray(GetSelectedUnits(), cmdQuickShareToTargetId, { targetTeamID }, cmdOptions)
+		PlaySoundFile("beep4", 1, "ui")
+	else
+		PlaySoundFile("FailedCommand", 1, "ui")
+		Spring.Echo(I18N("ui.quickShareToTarget.noTarget"))
+	end
+	return true -- always consume, the raw target params are not a valid order
+end
+
+-- position a command in the queue points at, nil if it has none
+local function getCommandPosition(cmd)
+	local params = cmd.params
+	local paramCount = #params
+	if paramCount >= 3 then
+		return params[1], params[2], params[3]
+	elseif paramCount == 1 then
+		local targetID = params[1]
+		if targetID >= maxUnits then
+			return GetFeaturePosition(floor(targetID - maxUnits))
+		elseif ValidUnitID(targetID) then
+			return GetUnitPosition(targetID)
+		end
+	end
+end
+
+-- for factories this is the queue given to the units they build
+local function hasShareOrder(unitID)
+	local index = 1
+	local cmdID = GetUnitCurrentCommand(unitID, index)
+	while cmdID do
+		if cmdID == cmdQuickShareToTargetId then
+			return true
+		end
+		index = index + 1
+		cmdID = GetUnitCurrentCommand(unitID, index)
+	end
+	return false
+end
+
+local function trackUnit(unitID)
+	if not next(trackedUnits) then
+		widgetHandler:UpdateWidgetCallIn("Update", widget)
+	end
+	trackedUnits[unitID] = true
+	queueRefreshTimer = queueRefreshInterval -- read its queue on the next Update
+end
+
+local function untrackUnit(unitID)
+	trackedUnits[unitID] = nil
+	shareQueues[unitID] = nil
+end
+
+local function refreshShareQueues()
+	for unitID in pairs(trackedUnits) do
+		if hasShareOrder(unitID) then
+			shareQueues[unitID] = GetUnitCommands(unitID, -1)
+		else
+			untrackUnit(unitID)
+		end
+	end
+	if not next(trackedUnits) then
+		widgetHandler:RemoveWidgetCallIn("Update", widget)
+	end
+end
+
+function widget:SelectionChanged(selectedUnits)
+	local previousSet = selectedSet
+	selectedSet = {}
+	for i = 1, #selectedUnits do
+		local unitID = selectedUnits[i]
+		selectedSet[unitID] = true
+		if not previousSet[unitID] and hasShareOrder(unitID) then
+			trackUnit(unitID)
+		end
+	end
+	for unitID in pairs(trackedUnits) do
+		if not selectedSet[unitID] then
+			untrackUnit(unitID)
+		end
+	end
+end
+
+-- called before the order is in the queue
+function widget:UnitCommand(unitID, _, _, cmdID, cmdParams)
+	if
+		selectedSet[unitID]
+		and (cmdID == cmdQuickShareToTargetId or (cmdID == CMD.INSERT and cmdParams[2] == cmdQuickShareToTargetId))
+	then
+		trackUnit(unitID)
+	end
+end
+
+local function drawShareIcon(x, y, z, teamID)
+	local r, g, b = GetTeamColor(teamID)
+	glPushMatrix()
+	glTranslate(x, y + shareIconHeight, z)
+	glBillboard()
+	glColor(r or 1, g or 1, b or 1, shareIconAlpha)
+	glTexture(shareIconTexture)
+	glTexRect(-shareIconSize, -shareIconSize, shareIconSize, shareIconSize)
+	glTexture(false)
+	glPopMatrix()
+end
+
+local function drawShareQueueIcons()
+	glDepthTest(false)
+	for unitID, commands in pairs(shareQueues) do
+		local px, py, pz = GetUnitPosition(unitID)
+		for i = 1, #commands do
+			local cmd = commands[i]
+			if cmd.id == cmdQuickShareToTargetId then
+				local targetTeamID = cmd.params[1]
+				if targetTeamID and px then
+					drawShareIcon(px, py, pz, targetTeamID)
+				end
+			else
+				local x, y, z = getCommandPosition(cmd)
+				if x then
+					px, py, pz = x, y, z
+				end
+			end
+		end
+	end
+	glColor(1, 1, 1, 1)
+	glDepthTest(true)
+end
+
+function widget:Update(dt)
+	queueRefreshTimer = queueRefreshTimer + dt
+	if queueRefreshTimer >= queueRefreshInterval then
+		queueRefreshTimer = 0
+		refreshShareQueues()
+	end
+end
+
 function widget:DrawWorld()
+	if next(shareQueues) and not IsGUIHidden() then
+		drawShareQueueIcons()
+	end
+
 	local targetX, targetY, targetZ, selectedTeam = getSelectedTeam()
 
-	if (not targetX) then
+	if not targetX then
 		return
 	end
 
-	drawAoE(targetX, targetY+10, targetZ, selectedTeam)
+	drawAoE(targetX, targetY + 10, targetZ, selectedTeam)
 end
 
 function widget:DrawScreen()
 	local targetX, _, _, selectedTeam = getSelectedTeam()
 
-	if (not targetX) then
+	if not targetX then
 		return
 	end
 
 	drawName(selectedTeam)
 end
 
-function widget:CommandNotify(cmdID, cmdParams, _)
-	if cmdID == cmdQuickShareToTargetId then
-		local targetTeamID
-		if #cmdParams ~= 1 and #cmdParams ~= 3 then
-			return true
-		elseif #cmdParams == 1 then
-			-- click on unit
-			local targetUnitID = cmdParams[1]
-			targetTeamID = GetUnitTeam(targetUnitID)
-		elseif #cmdParams == 3 then
-			-- click on the ground
-			local mouseX, mouseY = WorldToScreenCoords(cmdParams[1], cmdParams[2], cmdParams[3])
-			targetTeamID = findTeamInArea(mouseX, mouseY)
-		end
-
-		if targetTeamID == nil or targetTeamID == myTeamID or GetTeamAllyTeamID(targetTeamID) ~= myAllyTeamID then
-			-- invalid target, don't do anything
-			return true
-		end
-
-		ShareResources(targetTeamID, "units")
-		PlaySoundFile("beep4", 1, 'ui')
-		return false
-	end
+function widget:ViewResize()
+	local _, vsy = Spring.GetViewGeometry()
+	textScale = (vsy / 1080) * Spring.GetConfigFloat("ui_scale", 1)
+	font = WG.fonts.getFont(2, 1.5)
 end
 
-function widget:CommandsChanged()
-	if GetSpectatingState() then
+local function hasAllies()
+	local gaiaTeamID = Spring.GetGaiaTeamID()
+	for _, teamID in ipairs(Spring.GetTeamList(myAllyTeamID) or {}) do
+		if teamID ~= myTeamID and teamID ~= gaiaTeamID then
+			return true
+		end
+	end
+	return false
+end
+
+-- a player without allies has nobody to share with; Update only runs while a unit is tracked
+local sharingCallIns =
+	{ "SelectionChanged", "UnitCommand", "CommandNotify", "DrawWorld", "DrawScreen", "DrawScreenPost" }
+local sharingEnabled = true
+
+local function updateSharingEnabled()
+	local enabled = Spring.GetSpectatingState() or hasAllies()
+	if enabled == sharingEnabled then
 		return
 	end
-
-	local teams = Spring.GetTeamList(myAllyTeamID)
-	if not teams or #teams <= 1 then
-		return -- no allied teams to share to
+	sharingEnabled = enabled
+	for i = 1, #sharingCallIns do
+		if enabled then
+			widgetHandler:UpdateWidgetCallIn(sharingCallIns[i], widget)
+		else
+			widgetHandler:RemoveWidgetCallIn(sharingCallIns[i], widget)
+		end
 	end
-
-	local selectedUnits = GetSelectedUnits()
-	if #selectedUnits > 0 then
-		local customCommands = widgetHandler.customCommands
-		customCommands[#customCommands + 1] = {
-			id = cmdQuickShareToTargetId,
-			type = CMDTYPE.ICON_UNIT_OR_MAP,
-			name = 'Share Unit To Target',
-			cursor = 'settarget',
-			action = 'quicksharetotarget',
-		}
+	if enabled then
+		widget:SelectionChanged(GetSelectedUnits())
 	end
 end
 
-function widget:ViewResize(vsx, vsy)
-	font = WG['fonts'].getFont(2, 1.5)
+function widget:PlayerChanged()
+	myTeamID = GetMyTeamID()
+	myAllyTeamID = GetTeamAllyTeamID(myTeamID)
+	updateSharingEnabled()
 end
 
 function widget:Initialize()
 	widget:ViewResize()
 	defaultColor = { 0.88, 0.88, 0.88, 1 }
 	setupDisplayLists()
+
+	widgetHandler:RegisterUnitCommand(widget, cmdQuickShareToTargetId)
+	widgetHandler:RegisterUnitCommand(widget, CMD.INSERT)
+	widgetHandler:RemoveWidgetCallIn("Update", widget)
+	updateSharingEnabled()
+	if sharingEnabled then
+		widget:SelectionChanged(GetSelectedUnits())
+	end
 end
 
 function widget:Shutdown()

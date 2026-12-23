@@ -28,10 +28,8 @@ end
 -------------------------------------------------------------------------------
 local spGetCmdDescIndex = Spring.GetCmdDescIndex
 local spGetActiveCommand = Spring.GetActiveCommand
-local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
 local spGetSelectedUnitsSorted = Spring.GetSelectedUnitsSorted
-local spGiveOrderToUnit = Spring.GiveOrderToUnit
 
 local math_floor = math.floor
 local math_ceil = math.ceil
@@ -42,22 +40,19 @@ local GL_SRC_ALPHA = GL.SRC_ALPHA
 local GL_ONE_MINUS_SRC_ALPHA = GL.ONE_MINUS_SRC_ALPHA
 local GL_ONE = GL.ONE
 
-local CMD_OPT_CTRL = CMD.OPT_CTRL
-local CMD_OPT_SHIFT = CMD.OPT_SHIFT
-
 -------------------------------------------------------------------------------
 --- STATIC VALUES
 -------------------------------------------------------------------------------
 
-local BUILDCAT_ECONOMY = Spring.I18N("ui.buildMenu.category_econ")
-local BUILDCAT_COMBAT = Spring.I18N("ui.buildMenu.category_combat")
-local BUILDCAT_UTILITY = Spring.I18N("ui.buildMenu.category_utility")
-local BUILDCAT_PRODUCTION = Spring.I18N("ui.buildMenu.category_production")
+local BUILDCAT_ECONOMY = BAR.I18N("ui.buildMenu.category_econ")
+local BUILDCAT_COMBAT = BAR.I18N("ui.buildMenu.category_combat")
+local BUILDCAT_UTILITY = BAR.I18N("ui.buildMenu.category_utility")
+local BUILDCAT_PRODUCTION = BAR.I18N("ui.buildMenu.category_production")
 local categoryTooltips = {
-	[BUILDCAT_ECONOMY] = Spring.I18N("ui.buildMenu.category_econ_descr"),
-	[BUILDCAT_COMBAT] = Spring.I18N("ui.buildMenu.category_combat_descr"),
-	[BUILDCAT_UTILITY] = Spring.I18N("ui.buildMenu.category_utility_descr"),
-	[BUILDCAT_PRODUCTION] = Spring.I18N("ui.buildMenu.category_production_descr"),
+	[BUILDCAT_ECONOMY] = BAR.I18N("ui.buildMenu.category_econ_descr"),
+	[BUILDCAT_COMBAT] = BAR.I18N("ui.buildMenu.category_combat_descr"),
+	[BUILDCAT_UTILITY] = BAR.I18N("ui.buildMenu.category_utility_descr"),
+	[BUILDCAT_PRODUCTION] = BAR.I18N("ui.buildMenu.category_production_descr"),
 }
 
 local folder = "LuaUI/Images/groupicons/"
@@ -102,18 +97,19 @@ local CONFIG = {
 		BUILDCAT_UTILITY,
 		BUILDCAT_PRODUCTION,
 	},
+	buildCategoryI18N = { "category_econ", "category_combat", "category_utility", "category_production" },
 }
 
 local modKeyMultiplier = {
 	click = {
 		ctrl = 20,
 		shift = 5,
-		right = -1
+		right = -1,
 	},
 	keyPress = {
 		ctrl = -1,
-		shift = 5
-	}
+		shift = 5,
+	},
 }
 
 -------------------------------------------------------------------------------
@@ -153,10 +149,13 @@ local costOverrides = {}
 --- KEYBIND VALUES
 -------------------------------------------------------------------------------
 
-include("keysym.h.lua")
-local unitBlocking = VFS.Include('luaui/Include/unitBlocking.lua')
+local dynamicBuildOptions = require("common/dynamicBuildOptions")
+local KEY = {
+	ESCAPE = Spring.GetKeyCode("esc"),
+	LSHIFT = Spring.GetKeyCode("shift"),
+}
 
-local keyConfig = VFS.Include("luaui/configs/keyboard_layouts.lua")
+local keyConfig = require("luaui/configs/keyboard_layouts")
 local currentLayout = Spring.GetConfigString("KeyboardLayout", "qwerty")
 local categoryKeys = {}
 local keyLayout = {}
@@ -258,6 +257,80 @@ for i = 1, cellCount do
 	cellRects[i] = Rect:new(0, 0, 0, 0)
 end
 local uDefCellIds = {}
+local gridmenuUnitpicWarm = { warmed = {}, queued = {}, queuedSet = {}, count = 0 }
+local gridmenuUnitpicWarmPerFrame = 2
+
+local function clearGridmenuUnitpicWarmQueue()
+	local warm = gridmenuUnitpicWarm
+	for defID in pairs(warm.queuedSet) do
+		warm.queuedSet[defID] = nil
+	end
+	for i = 1, warm.count do
+		warm.queued[i] = nil
+	end
+	warm.count = 0
+end
+
+local function queueGridmenuUnitpicWarm(unitDefID)
+	local warm = gridmenuUnitpicWarm
+	if unitDefID and not warm.warmed[unitDefID] and not warm.queuedSet[unitDefID] then
+		warm.count = warm.count + 1
+		warm.queued[warm.count] = unitDefID
+		warm.queuedSet[unitDefID] = true
+	end
+end
+
+local function queueGridmenuUnitpicWarmFromGrid()
+	clearGridmenuUnitpicWarmQueue()
+	if not gridOpts then
+		return
+	end
+	local offset = (currentPage - 1) * cellCount
+	for i = offset + 1, offset + cellCount do
+		local opt = gridOpts[i]
+		if opt and opt.id then
+			queueGridmenuUnitpicWarm(-opt.id)
+		end
+	end
+end
+
+local function flushGridmenuUnitpicWarmQueue()
+	local warm = gridmenuUnitpicWarm
+	local count = warm.count
+	if count <= 0 then
+		return true
+	end
+
+	tracy.ZoneBeginN("W:GridMenu:UnitpicWarmup")
+	local limit = math_min(count, gridmenuUnitpicWarmPerFrame)
+	for i = 1, limit do
+		local unitDefID = warm.queued[i]
+		if unitDefID then
+			if gl.Texture("#" .. unitDefID) then
+				warm.warmed[unitDefID] = true
+			end
+			warm.queuedSet[unitDefID] = nil
+		end
+	end
+	gl.Texture(false)
+	if limit < count then
+		for i = limit + 1, count do
+			local unitDefID = warm.queued[i]
+			local newIndex = i - limit
+			warm.queued[newIndex] = unitDefID
+			warm.queued[i] = nil
+		end
+		warm.count = count - limit
+	else
+		for i = 1, count do
+			warm.queued[i] = nil
+		end
+		warm.count = 0
+	end
+	tracy.ZoneEnd()
+
+	return warm.count == 0
+end
 
 local catRects = {}
 catRects[BUILDCAT_ECONOMY] = Rect:new(0, 0, 0, 0)
@@ -277,8 +350,8 @@ end
 
 local backgroundRect = Rect:new(0, 0, 0, 0)
 local backRect = Rect:new(0, 0, 0, 0, {
-	name = "Back",
-	keyText = "Shift",
+	name = BAR.I18N("ui.buildMenu.back"),
+	keyText = keyConfig.sanitizeKey("shift", currentLayout),
 })
 local nextPageRect = Rect:new(0, 0, 0, 0)
 local categoriesRect = Rect:new(0, 0, 0, 0)
@@ -291,30 +364,52 @@ local isPregame
 --- Unit prep
 -------------------------------------------------------------------------------
 
-local units = VFS.Include("luaui/configs/unit_buildmenu_config.lua")
-local grid = VFS.Include("luaui/configs/gridmenu_config.lua")
+local grid = require("luaui/configs/gridmenu_config")
+local units = require("luaui/configs/unit_buildmenu_config")
 
-
-local unitBuildOptions = {}
+local defBuildOptions = {} -- unitDefID -> the def's build options, shared by every team
+local unitBuildOptions = {} -- unitDefID -> build options for the local team; the def list until a change copies it
 local unitMetal_extractor = {}
 local unitTranslatedHumanName = {}
 local unitTranslatedTooltip = {}
 local iconTypes = {}
 
-local function refreshUnitDefs()
-	unitBuildOptions = {}
-	unitMetal_extractor = {}
-	unitTranslatedHumanName = {}
-	unitTranslatedTooltip = {}
-	iconTypes = {}
-	local orgIconTypes = VFS.Include("gamedata/icontypes.lua")
+local function patchBuildOption(builderDefID, builtDefID, added)
+	local buildOptions = unitBuildOptions[builderDefID]
+	if not buildOptions then
+		return
+	end
+	if buildOptions == defBuildOptions[builderDefID] then
+		buildOptions = { unpack(buildOptions) }
+		unitBuildOptions[builderDefID] = buildOptions
+	end
+	dynamicBuildOptions.patch(buildOptions, builtDefID, added)
+end
 
-	-- unit names and icons
+-- Resets the builders an earlier team's changes patched, then applies the local team's
+local function refreshBuildOptions()
+	for udid, buildOptions in pairs(defBuildOptions) do
+		unitBuildOptions[udid] = buildOptions
+	end
+	for builderDefID, options in pairs(dynamicBuildOptions.getChanges(Spring.GetLocalTeamID())) do
+		for builtDefID, added in pairs(options) do
+			patchBuildOption(builderDefID, builtDefID, added)
+		end
+	end
+end
+
+local function refreshUnitNames()
 	for udid, ud in pairs(UnitDefs) do
-		unitBuildOptions[udid] = ud.buildOptions
 		unitTranslatedHumanName[udid] = ud.translatedHumanName
 		unitTranslatedTooltip[udid] = ud.translatedTooltip
+	end
+end
 
+-- Once: icontypes.lua includes every unit file, and each UnitDefs buildOptions read builds a new table
+local function loadUnitDefs()
+	local orgIconTypes = require("gamedata/icontypes")
+	for udid, ud in pairs(UnitDefs) do
+		defBuildOptions[udid] = ud.buildOptions
 		if ud.customParams.metal_extractor then
 			unitMetal_extractor[udid] = ud.customParams.metal_extractor
 		end
@@ -322,21 +417,9 @@ local function refreshUnitDefs()
 			iconTypes[ud.name] = orgIconTypes[ud.iconType].bitmap
 		end
 	end
+	refreshUnitNames()
+	refreshBuildOptions()
 end
-
--- starting units
-local startUnits = { UnitDefNames.armcom.id, UnitDefNames.corcom.id }
-if Spring.GetModOptions().experimentallegionfaction then
-	startUnits[#startUnits + 1] = UnitDefNames.legcom.id
-end
-local startBuildOptions = {}
-for _, uDefID in pairs(startUnits) do
-	startBuildOptions[#startBuildOptions + 1] = uDefID
-	for _, buildoptionDefID in pairs(UnitDefs[uDefID].buildOptions) do
-		startBuildOptions[#startBuildOptions + 1] = buildoptionDefID
-	end
-end
-startUnits = nil
 
 -------------------------------------------------------------------------------
 --- STATE MANAGEMENT
@@ -353,7 +436,7 @@ local function resetHovered()
 		rect.opts.hovered = false
 	end
 
-	WG["buildmenu"].hoverID = nil
+	WG.buildmenu.hoverID = nil
 	labBuildModeRect.opts.hovered = false
 	nextBuilderRect.opts.hovered = false
 	backRect.opts.hovered = false
@@ -387,8 +470,8 @@ end
 local function setHoveredRectTooltip(rect, text, title, clicked)
 	setHoveredRect(rect, clicked)
 
-	if WG["tooltip"] then
-		WG["tooltip"].ShowTooltip("buildmenu", text, nil, nil, title)
+	if WG.tooltip then
+		WG.tooltip.ShowTooltip("buildmenu", text, nil, nil, title)
 	end
 end
 
@@ -404,7 +487,7 @@ local function updateHoverState()
 
 		-- builder buttons
 		if nextBuilderRect:contains(x, y) then
-			setHoveredRectTooltip(nextBuilderRect, "\255\240\240\240" .. Spring.I18N("ui.buildMenu.nextBuilder"))
+			setHoveredRectTooltip(nextBuilderRect, "\255\240\240\240" .. BAR.I18N("ui.buildMenu.nextBuilder"))
 
 			return
 		end
@@ -458,7 +541,7 @@ local function updateHoverState()
 			local text
 			local textColor = "\255\215\255\215"
 			if cellRect.opts.disabled then
-				text = Spring.I18N("ui.buildMenu.disabled", {
+				text = BAR.I18N("ui.buildMenu.disabled", {
 					unit = unitTranslatedHumanName[uDefID],
 					textColor = textColor,
 					warnColor = "\255\166\166\166",
@@ -468,11 +551,11 @@ local function updateHoverState()
 			end
 			local tooltip = unitTranslatedTooltip[uDefID]
 			if unitMetal_extractor[uDefID] then
-				tooltip = tooltip .. "\n" .. Spring.I18N("ui.buildMenu.areamex_tooltip")
+				tooltip = tooltip .. "\n" .. BAR.I18N("ui.buildMenu.areamex_tooltip")
 			end
 
 			setHoveredRectTooltip(cellRect, "\255\240\240\240" .. tooltip, text, left or right)
-			WG["buildmenu"].hoverID = uDefID
+			WG.buildmenu.hoverID = uDefID
 
 			return
 		end
@@ -487,7 +570,7 @@ local function updateHoverState()
 					.. catRect.opts.keyText
 					.. "]"
 
-				setHoveredRectTooltip(catRect, text, cat)
+				setHoveredRectTooltip(catRect, text, catRect.opts.name)
 
 				return
 			end
@@ -496,7 +579,7 @@ local function updateHoverState()
 
 	-- build mode button
 	if builderIsFactory and (useLabBuildMode and not labBuildModeActive) and labBuildModeRect:contains(x, y) then
-		setHoveredRectTooltip(labBuildModeRect, "\255\240\240\240" .. Spring.I18N("ui.buildMenu.buildmode_descr"))
+		setHoveredRectTooltip(labBuildModeRect, "\255\240\240\240" .. BAR.I18N("ui.buildMenu.buildmode_descr"))
 
 		return
 	end
@@ -504,7 +587,7 @@ local function updateHoverState()
 	if currentCategory or labBuildModeActive then
 		-- back button
 		if backRect and backRect:contains(x, y) then
-			setHoveredRectTooltip(backRect, "\255\240\240\240" .. Spring.I18N("ui.buildMenu.homePage"))
+			setHoveredRectTooltip(backRect, "\255\240\240\240" .. BAR.I18N("ui.buildMenu.homePage"))
 
 			return
 		end
@@ -512,7 +595,7 @@ local function updateHoverState()
 
 	-- paginator buttons
 	if pages > 1 and nextPageRect and nextPageRect:contains(x, y) then
-		setHoveredRectTooltip(nextPageRect, "\255\240\240\240" .. Spring.I18N("ui.buildMenu.nextPage"))
+		setHoveredRectTooltip(nextPageRect, "\255\240\240\240" .. BAR.I18N("ui.buildMenu.nextPage"))
 
 		return
 	end
@@ -531,8 +614,8 @@ end
 local function cmdOptsToFactoryQueueChange(cmdOpts)
 	local optTable = {}
 	if type(cmdOpts) == "number" then
-		optTable.ctrl = getCodedOptState(cmdOpts, CMD_OPT_CTRL)
-		optTable.shift = getCodedOptState(cmdOpts, CMD_OPT_SHIFT)
+		optTable.ctrl = getCodedOptState(cmdOpts, CMD.OPT_CTRL)
+		optTable.shift = getCodedOptState(cmdOpts, CMD.OPT_SHIFT)
 		optTable.right = getCodedOptState(cmdOpts, CMD.OPT_RIGHT)
 	else
 		optTable = cmdOpts
@@ -611,7 +694,7 @@ local function updateBuildProgress()
 	end
 
 	local unitBuildID = Spring.GetUnitIsBuilding(activeBuilderID)
-	local unitBuildDefID = unitBuildID and spGetUnitDefID(unitBuildID)
+	local unitBuildDefID = unitBuildID and Spring.GetUnitDefID(unitBuildID)
 
 	currentlyBuildingRectID = uDefCellIds[unitBuildDefID]
 
@@ -624,6 +707,53 @@ local function updateBuildProgress()
 	rect.opts.progress = select(2, spGetUnitIsBeingBuilt(unitBuildID))
 
 	redrawProgress = true
+end
+
+-- State and parameters for warning the player when alt-click to add a unit to
+-- the front of the queue will cause a current build to be canceled
+local cancelWarning = {
+	-- Is the build shown by the progress indicator about to be thrown away?
+	---@type boolean
+	active = false,
+	---@type rgba
+	color = { 0.8, 0.05, 0.05, 0.45 },
+}
+
+-- Applies the same conditions as engine FactoryCAI::GiveCommandReal to
+-- determine whether alt-click will cancel the currently building unit
+---@return boolean
+function cancelWarning.isPending()
+	if disableInput or not builderIsFactory or not activeBuilderID or not currentlyBuildingRectID then
+		return false
+	end
+
+	local alt = Spring.GetModKeyState()
+	if not alt then
+		return false
+	end
+
+	-- Re-picking whatever is already in production leaves the buildee untouched
+	local hoveredDefID = WG.buildmenu.hoverID
+	local hoveredCellID = hoveredDefID and uDefCellIds[hoveredDefID]
+	if not hoveredCellID or hoveredCellID == currentlyBuildingRectID then
+		return false
+	end
+
+	if cellRects[hoveredCellID].opts.disabled then
+		return false
+	end
+
+	-- Repeat mode inserts behind the queue front rather than replacing it
+	local _, _, _, repeatOrders = Spring.GetUnitStates(activeBuilderID, false, true)
+	return not repeatOrders
+end
+
+function cancelWarning.update()
+	local pending = cancelWarning.isPending()
+	if pending ~= cancelWarning.active then
+		cancelWarning.active = pending
+		redrawProgress = true
+	end
 end
 
 local function updateSelectedCell()
@@ -685,7 +815,7 @@ local function updateGrid()
 			if uDefID then
 				uDefCellIds[uDefID] = cellRectID
 
-				rect.opts.disabled = units.unitRestricted[uDefID]
+				rect.opts.disabled = units.isRestricted(uDefID, activeBuilder)
 
 				if showHotkeys then
 					local hotkey = string.gsub(string.upper(keyLayout[row][col]), "ANY%+", "")
@@ -714,6 +844,7 @@ local function updateGrid()
 	end
 
 	updateBuildProgress()
+	queueGridmenuUnitpicWarmFromGrid()
 
 	redraw = true
 end
@@ -823,6 +954,29 @@ local function updateCategories(newCategories)
 	end
 end
 
+-- Grows the builder row to the current number of selected builder types
+-- (on the rect: the file is at Lua's limit of 200 locals)
+function buildersRect.growToSelection()
+	if selectedBuildersCount == 0 then
+		return
+	end
+
+	buildersRect.xEnd = builderRects[selectedBuildersCount].xEnd
+
+	local keyText = nextBuilderRect.opts.keyText
+
+	-- PERF: Move to a more static place, we only need to set this when viewresize or reloadbindings
+	local hotkeyWidth = keyText and (font2:GetTextWidth(keyText) * hotkeyFontSize) + (bgpadding * 2) or 0
+
+	nextBuilderRect.x = buildersRect.xEnd + (bgpadding * 3)
+	nextBuilderRect.xEnd = buildersRect.xEnd + (builderButtonSize * 0.45) + hotkeyWidth + (bgpadding * 3)
+
+	-- PERF: Move to a more static place, we only need to set this when viewresize or reloadbindings
+	nextBuilderRect.opts.keyTextHeight = font2:GetTextHeight(keyText)
+
+	redraw = true
+end
+
 local function updateBuilders()
 	local builderTypes = 0
 
@@ -865,21 +1019,7 @@ local function updateBuilders()
 		return
 	end
 
-	-- grow buildersRect according to current number of selected builders
-	buildersRect.xEnd = builderRects[builderTypes].xEnd
-
-	local keyText = nextBuilderRect.opts.keyText
-
-	-- PERF: Move to a more static place, we only need to set this when viewresize or reloadbindings
-	local hotkeyWidth = keyText and (font2:GetTextWidth(keyText) * hotkeyFontSize) + (bgpadding * 2) or 0
-
-	nextBuilderRect.x = buildersRect.xEnd + (bgpadding * 3)
-	nextBuilderRect.xEnd = buildersRect.xEnd + (builderButtonSize * 0.45) + hotkeyWidth + (bgpadding * 3)
-
-	-- PERF: Move to a more static place, we only need to set this when viewresize or reloadbindings
-	nextBuilderRect.opts.keyTextHeight = font2:GetTextHeight(keyText)
-
-	redraw = true
+	buildersRect.growToSelection()
 end
 
 -------------------------------------------------------------------------------
@@ -888,6 +1028,7 @@ end
 
 local function refreshCommands()
 	gridOpts = nil
+	local liveOptions -- build options the active builder unit really has, when known
 
 	if isPregame and startDefID then
 		activeBuilder = startDefID
@@ -908,17 +1049,30 @@ local function refreshCommands()
 	else
 		updateCategories(CONFIG.buildCategories)
 
+		-- the unit's live build options (they can change at runtime); the def copy is for pregame
 		local buildOptions = unitBuildOptions[activeBuilder]
+		local cmdDescs = activeBuilderID and Spring.GetUnitCmdDescs(activeBuilderID)
+		if cmdDescs then
+			buildOptions = {}
+			liveOptions = {}
+			for i = 1, #cmdDescs do
+				local cmdID = cmdDescs[i].id
+				if cmdID < 0 then
+					buildOptions[#buildOptions + 1] = -cmdID
+					liveOptions[-cmdID] = true
+				end
+			end
+		end
 		gridOpts = grid.getSortedGridForBuilder(activeBuilder, buildOptions, currentCategory)
 	end
 
-	-- Filter out hidden units from gridOpts
+	-- Filter out hidden units from gridOpts, and options the unit lacks (the home page layout is static)
 	if gridOpts then
 		local filteredOpts = {}
 		for i, opt in pairs(gridOpts) do
 			if opt and opt.id then
 				local uDefID = -opt.id
-				if not units.unitHidden[uDefID] then
+				if not units.unitHidden[uDefID] and (not liveOptions or liveOptions[uDefID]) then
 					filteredOpts[i] = opt
 				end
 			else
@@ -947,7 +1101,7 @@ local function getActionHotkey(action)
 end
 
 -- Helper function for iterating over the actions with builder and factory tags,
--- with GetActionHotKeys those tags will be missed and the hotkey wont work
+-- with GetActionHotKeys those tags will be missed and the hotkey won't work
 local function getGridKey(action)
 	local key = getActionHotkey(action)
 		or getActionHotkey(action .. " builder")
@@ -989,6 +1143,12 @@ local function reloadBindings()
 	key = getActionHotkey("gridmenu_cycle_builder")
 
 	nextBuilderRect.opts.keyText = keyConfig.sanitizeKey(key, currentLayout) or nil
+
+	-- still empty on the first call, Initialize fills it
+	for c, opts in ipairs(defaultCategoryOpts) do
+		opts.keyText = keyConfig.sanitizeKey(categoryKeys[c], currentLayout)
+		opts.keyTextHeight = font2:GetTextHeight(opts.keyText)
+	end
 end
 
 local function setLabBuildMode(value)
@@ -1012,9 +1172,9 @@ end
 
 local function pickBlueprint(uDefID)
 	local isRepeatMex = unitMetal_extractor[uDefID] and -uDefID == activeCmd
-	local cmd = (WG["areamex"] and isRepeatMex and "areamex") or spGetCmdDescIndex(-uDefID)
-	if isRepeatMex and WG["areamex"] then
-		WG["areamex"].setAreaMexType(-uDefID)
+	local cmd = (WG.areamex and isRepeatMex and "areamex") or spGetCmdDescIndex(-uDefID)
+	if isRepeatMex and WG.areamex then
+		WG.areamex.setAreaMexType(-uDefID)
 	end
 	setActiveCommand(cmd)
 end
@@ -1042,7 +1202,7 @@ local function setCurrentCategory(category)
 			local cellCmdOpt = gridOpts[i]
 			local cellCmd = cellCmdOpt and cellCmdOpt.id
 
-			if cellCmd and not units.unitRestricted[-cellCmd] then
+			if cellCmd and not units.isRestricted(-cellCmd, activeBuilder) then
 				firstCmd = cellCmd
 				break
 			end
@@ -1087,21 +1247,29 @@ local function queueUnit(uDefID, opts, quantity)
 	for unitDefID, unitIds in pairs(sel) do
 		if units.isFactory[unitDefID] then
 			for _, uid in ipairs(unitIds) do
-				for _ = 1,quantity do
-					spGiveOrderToUnit(uid, -uDefID, 0, opts)
+				for _ = 1, quantity do
+					Spring.GiveOrderToUnit(uid, -uDefID, 0, opts)
 				end
 			end
 		end
 	end
 end
 
-local function clearCategory()
+---@param keepOtherCommand boolean? leave a command that was not picked in the grid (attack, reclaim) active
+local function clearCategory(keepOtherCommand)
 	setLabBuildMode(false)
 
 	if isPregame then
 		setPregameBlueprint(nil)
 	else
 		setCurrentCategory(nil)
+
+		if keepOtherCommand then
+			local cmdID = select(2, spGetActiveCommand())
+			if not cmdID or (cmdID >= 0 and cmdID ~= GameCMD.AREA_MEX) then
+				return
+			end
+		end
 		setActiveCommand(0)
 	end
 end
@@ -1137,9 +1305,24 @@ local function multiQueue(uDefID, quantity, cap, opts)
 	if quantity >= cap then
 		multiqueue_quantity = math.floor(quantity / cap)
 		queueUnit(uDefID, opts, multiqueue_quantity)
-		quantity = math.fmod(quantity,cap)
+		quantity = math.fmod(quantity, cap)
 	end
 	return quantity
+end
+
+--- unitDefID currently shown in the grid cell at (row, col), or nil.
+--- Rows and columns are the 3x4 grid the keybinds address, even when docked to the bottom.
+---@param row integer|string 1..3
+---@param col integer|string 1..4
+---@return integer?
+local function getUnitDefIDByRowCol(row, col)
+	row = tonumber(row)
+	col = tonumber(col)
+	if (not row or row < 1 or row > 3) or (not col or col < 1 or col > 4) then
+		return nil
+	end
+	local cell = cellRects[(row - 1) * 4 + col]
+	return cell and cell.opts and cell.opts.uDefID or nil
 end
 
 local function gridmenuKeyHandler(_, _, args, _, isRepeat)
@@ -1150,12 +1333,8 @@ local function gridmenuKeyHandler(_, _, args, _, isRepeat)
 	local row = args and tonumber(args[1])
 	local col = args and tonumber(args[2])
 
-	if (not row or row < 1 or row > 3) or (not col or col < 1 or col > 4) then
-		return
-	end
-
-	local uDefID = cellRects[(row - 1) * 4 + col].opts.uDefID -- cellRects iterate row then column
-	if not uDefID or units.unitRestricted[uDefID] then
+	local uDefID = getUnitDefIDByRowCol(row, col)
+	if not uDefID or units.isRestricted(uDefID, activeBuilder) then
 		return
 	end
 
@@ -1176,7 +1355,7 @@ local function gridmenuKeyHandler(_, _, args, _, isRepeat)
 		end
 
 		if WG.Quotas and WG.Quotas.isOnQuotaMode(activeBuilderID) and not alt then
-			updateQuotaNumber(uDefID,quantity)
+			updateQuotaNumber(uDefID, quantity)
 			return true
 		else
 			if args[3] and args[3] == "builder" then
@@ -1193,11 +1372,11 @@ local function gridmenuKeyHandler(_, _, args, _, isRepeat)
 				Spring.PlaySoundFile(CONFIG.sound_queue_add, 0.75, "ui")
 			end
 			--if quantity is more than 100, more than 20 or more than 5 then use engine logic for better performance (fewer for loops inside queueUnit())
-			quantity = multiQueue(uDefID,quantity,100,{ "ctrl","shift", alt and "alt", removing and "right" })
-			quantity = multiQueue(uDefID,quantity,20,{ "ctrl", alt and "alt", removing and "right" })
-			quantity = multiQueue(uDefID,quantity,5,{ "shift", alt and "alt", removing and "right" })
+			quantity = multiQueue(uDefID, quantity, 100, { "ctrl", "shift", alt and "alt", removing and "right" })
+			quantity = multiQueue(uDefID, quantity, 20, { "ctrl", alt and "alt", removing and "right" })
+			quantity = multiQueue(uDefID, quantity, 5, { "shift", alt and "alt", removing and "right" })
 			--queue the remaining units
-			multiQueue(uDefID,quantity,1,{ alt and "alt", removing and "right" })
+			multiQueue(uDefID, quantity, 1, { alt and "alt", removing and "right" })
 
 			return true
 		end
@@ -1234,6 +1413,7 @@ local function nextPageHandler()
 	currentPage = currentPage == pages and 1 or currentPage + 1
 
 	refreshCommands()
+	return false, true -- (ran; the key stays free for what shares it)
 end
 
 ---Set active builder based on index in selectedBuilders
@@ -1285,16 +1465,15 @@ local function cycleBuilder()
 	setActiveBuilder(index + 1)
 
 	refreshCommands()
+	return false, true -- (ran; the key stays free for what shares it)
 end
 
 function widget:Initialize()
-	refreshUnitDefs()
-
-	local blockedUnitsData = unitBlocking.getBlockedUnitDefs()
-	for unitDefID, reasons in pairs(blockedUnitsData) do
-		units.unitRestricted[unitDefID] = next(reasons) ~= nil
-		units.unitHidden[unitDefID] = reasons["hidden"] ~= nil
-	end
+	widgetHandler:RegisterUnitCommand(widget, CMD.BUILD)
+	widgetHandler:RegisterUnitCommand(widget, CMD.INSERT)
+	widgetHandler:RegisterUnitCommand(widget, GameCMD.STOP_PRODUCTION)
+	loadUnitDefs()
+	units.loadBlocked()
 
 	if widgetHandler:IsWidgetKnown("Build menu") then
 		-- Build menu needs to be disabled right now and before we recreate
@@ -1302,15 +1481,20 @@ function widget:Initialize()
 		widgetHandler:DisableWidgetRaw("Build menu")
 	end
 
-	myTeamID = Spring.GetMyTeamID()
+	myTeamID = Spring.GetLocalTeamID()
 	isSpec = Spring.GetSpectatingState()
 	isPregame = Spring.GetGameFrame() == 0 and not isSpec
 
-	WG["gridmenu"] = {}
-	WG["buildmenu"] = {}
+	-- If mission disables the initial commander spawn, suppress the entire pregame build path (build menu, startDefID binding, buildmenuShows = true, etc.)
+	if isPregame then
+		local missionOptions = require("luaui/Include/mission_options")
+		isPregame = not missionOptions.IsStartUnitSpawnDisabled()
+	end
+
+	WG.gridmenu = {}
+	WG.buildmenu = {}
 
 	doUpdateClock = os.clock()
-
 
 	widgetHandler.actionHandler:AddAction(self, "gridmenu_key", gridmenuKeyHandler, nil, "pR")
 	widgetHandler.actionHandler:AddAction(self, "gridmenu_category", gridmenuCategoryHandler, nil, "p")
@@ -1346,94 +1530,103 @@ function widget:Initialize()
 		widget:SelectionChanged(Spring.GetSelectedUnits())
 	end
 
-	WG["gridmenu"].getAlwaysReturn = function()
+	WG.gridmenu.getActiveBuilder = function()
+		return activeBuilder
+	end
+	WG.gridmenu.getUnitDefIDByRowCol = getUnitDefIDByRowCol
+	WG.gridmenu.changeQueueCount = function(factoryID, unitDefID, change)
+		if builderIsFactory and activeBuilderID == factoryID and type(change) == "number" then
+			updateQueueNr(unitDefID, change)
+		end
+	end
+	WG.gridmenu.getAlwaysReturn = function()
 		return alwaysReturn
 	end
-	WG["gridmenu"].setAlwaysReturn = function(value)
+	WG.gridmenu.setAlwaysReturn = function(value)
 		alwaysReturn = value
 	end
-	WG["gridmenu"].getAutoSelectFirst = function()
+	WG.gridmenu.getAutoSelectFirst = function()
 		return autoSelectFirst
 	end
-	WG["gridmenu"].setAutoSelectFirst = function(value)
+	WG.gridmenu.setAutoSelectFirst = function(value)
 		autoSelectFirst = value
 	end
-	WG["gridmenu"].getUseLabBuildMode = function()
+	WG.gridmenu.getUseLabBuildMode = function()
 		return useLabBuildMode
 	end
-	WG["gridmenu"].setUseLabBuildMode = function(value)
+	WG.gridmenu.setUseLabBuildMode = function(value)
 		useLabBuildMode = value
 		updateGrid()
 	end
-	WG["gridmenu"].setCurrentCategory = function(category)
+	WG.gridmenu.setCurrentCategory = function(category)
 		setCurrentCategory(category)
 	end
-	WG["gridmenu"].clearCategory = function()
+	WG.gridmenu.clearCategory = function()
 		clearCategory()
 	end
 
-	WG["gridmenu"].getCtrlKeyModifier = function()
+	WG.gridmenu.getCtrlKeyModifier = function()
 		return modKeyMultiplier.keyPress.ctrl
 	end
-	WG["gridmenu"].setCtrlKeyModifier = function(value)
+	WG.gridmenu.setCtrlKeyModifier = function(value)
 		modKeyMultiplier.keyPress.ctrl = value
 	end
-	WG["gridmenu"].getShiftKeyModifier = function()
+	WG.gridmenu.getShiftKeyModifier = function()
 		return modKeyMultiplier.keyPress.shift
 	end
-	WG["gridmenu"].setShiftKeyModifier = function(value)
+	WG.gridmenu.setShiftKeyModifier = function(value)
 		modKeyMultiplier.keyPress.shift = value
 	end
 
-	WG["buildmenu"].getGroups = function()
+	WG.buildmenu.getGroups = function()
 		return groups, units.unitGroup
 	end
-	WG["buildmenu"].getOrder = function()
+	WG.buildmenu.getOrder = function()
 		return units.unitOrder
 	end
-	WG["buildmenu"].getShowPrice = function()
+	WG.buildmenu.getShowPrice = function()
 		return showPrice
 	end
-	WG["buildmenu"].setShowPrice = function(value)
+	WG.buildmenu.setShowPrice = function(value)
 		showPrice = value
 		updateGrid()
 	end
-	WG["buildmenu"].getAlwaysShow = function()
+	WG.buildmenu.getAlwaysShow = function()
 		return alwaysShow
 	end
-	WG["buildmenu"].setAlwaysShow = function(value)
+	WG.buildmenu.setAlwaysShow = function(value)
 		alwaysShow = value
 		refreshCommands()
 	end
-	WG["buildmenu"].getShowRadarIcon = function()
+	WG.buildmenu.getShowRadarIcon = function()
 		return showRadarIcon
 	end
-	WG["buildmenu"].setShowRadarIcon = function(value)
+	WG.buildmenu.setShowRadarIcon = function(value)
 		showRadarIcon = value
 		updateGrid()
 	end
-	WG["buildmenu"].getShowGroupIcon = function()
+	WG.buildmenu.getShowGroupIcon = function()
 		return showGroupIcon
 	end
-	WG["buildmenu"].setShowGroupIcon = function(value)
+	WG.buildmenu.setShowGroupIcon = function(value)
 		showGroupIcon = value
 		updateGrid()
 	end
-	WG["buildmenu"].getBottomPosition = function()
+	WG.buildmenu.getBottomPosition = function()
 		return stickToBottom
 	end
-	WG["buildmenu"].setBottomPosition = function(value)
+	WG.buildmenu.setBottomPosition = function(value)
 		stickToBottom = value
 		widget:ViewResize()
 	end
-	WG["buildmenu"].getSize = function()
+	WG.buildmenu.getSize = function()
 		return backgroundRect.y, backgroundRect.yEnd
 	end
-	WG["buildmenu"].reloadBindings = function()
+	WG.buildmenu.reloadBindings = function()
 		reloadBindings()
 		refreshCommands()
 	end
-	WG["buildmenu"].getIsShowing = function()
+	WG.buildmenu.getIsShowing = function()
 		return buildmenuShows
 	end
 	---@class CostLine
@@ -1447,9 +1640,9 @@ function widget:Initialize()
 	---@field bottom CostLine?
 
 	---Override the cost display for a specific unit in the grid menu
-	---@param unitDefID number The unit definition ID to override costs for
+	---@param unitDefID UnitDefID The unit definition ID to override costs for
 	---@param costData CostData Cost override configuration table with optional properties
-	WG["gridmenu"].setCostOverride = function(unitDefID, costData)
+	WG.gridmenu.setCostOverride = function(unitDefID, costData)
 		if unitDefID and costData then
 			costOverrides[unitDefID] = costData
 			redraw = true
@@ -1458,8 +1651,8 @@ function widget:Initialize()
 	end
 
 	---Clear cost overrides for a specific unit or all units
-	---@param unitDefID number? The unit definition ID to clear overrides for. If nil or not provided, clears all cost overrides.
-	WG["gridmenu"].clearCostOverrides = function(unitDefID)
+	---@param unitDefID UnitDefID? The unit definition ID to clear overrides for. If nil or not provided, clears all cost overrides.
+	WG.gridmenu.clearCostOverrides = function(unitDefID)
 		if unitDefID then
 			costOverrides[unitDefID] = nil
 		else
@@ -1474,10 +1667,12 @@ function widget:Initialize()
 	---Highlight a build option to draw the player's attention to it with a pulsing
 	---inner outline and a soft inner glow. Non-destructive: does not affect input or
 	---block hover/selection visuals. Subsequent calls update the existing highlight.
-	---@param unitDefID number The unit definition ID to highlight.
+	---@param unitDefID UnitDefID The unit definition ID to highlight.
 	---@param color number[]? Optional {r,g,b} in 0..1. Defaults to a warm yellow.
 	local function setHighlight(unitDefID, color)
-		if not unitDefID then return end
+		if not unitDefID then
+			return
+		end
 		local items = highlight.items
 		if not items[unitDefID] then
 			highlight.count = highlight.count + 1
@@ -1508,22 +1703,14 @@ function widget:Initialize()
 		return unitDefID ~= nil and highlight.items[unitDefID] ~= nil
 	end
 
-	WG["buildmenu"].setHighlight = setHighlight
-	WG["buildmenu"].removeHighlight = removeHighlight
-	WG["buildmenu"].clearHighlights = clearHighlights
-	WG["buildmenu"].hasHighlight = hasHighlight
-	WG["gridmenu"].setHighlight = setHighlight
-	WG["gridmenu"].removeHighlight = removeHighlight
-	WG["gridmenu"].clearHighlights = clearHighlights
-	WG["gridmenu"].hasHighlight = hasHighlight
-
-	local blockedUnits = {}
-
-	local blockedUnitsData = unitBlocking.getBlockedUnitDefs()
-	for unitDefID, reasons in pairs(blockedUnitsData) do
-		units.unitRestricted[unitDefID] = next(reasons) ~= nil
-		units.unitHidden[unitDefID] = reasons["hidden"] ~= nil
-	end
+	WG.buildmenu.setHighlight = setHighlight
+	WG.buildmenu.removeHighlight = removeHighlight
+	WG.buildmenu.clearHighlights = clearHighlights
+	WG.buildmenu.hasHighlight = hasHighlight
+	WG.gridmenu.setHighlight = setHighlight
+	WG.gridmenu.removeHighlight = removeHighlight
+	WG.gridmenu.clearHighlights = clearHighlights
+	WG.gridmenu.hasHighlight = hasHighlight
 end
 
 -------------------------------------------------------------------------------
@@ -1531,7 +1718,7 @@ end
 -------------------------------------------------------------------------------
 
 local function checkGuishader(force)
-	if WG["guishader"] then
+	if WG.guishader then
 		if force and dlistGuishader then
 			dlistGuishader = gl.DeleteList(dlistGuishader)
 		end
@@ -1539,8 +1726,9 @@ local function checkGuishader(force)
 			dlistGuishader = gl.CreateList(function()
 				RectRound(backgroundRect.x, backgroundRect.y, backgroundRect.xEnd, backgroundRect.yEnd, elementCorner)
 			end)
-			if activeBuilder then
-				WG["guishader"].InsertDlist(dlistGuishader, "buildmenu")
+			if buildmenuShows then
+				-- forced: a new list can get the id of the one deleted above
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", true)
 			end
 		end
 	elseif dlistGuishader then
@@ -1551,6 +1739,7 @@ end
 -- Set up all of the UI positioning
 function widget:ViewResize()
 	vsx, vsy = Spring.GetViewGeometry()
+	ui_opacity, ui_scale = WG.FlowUI.opacity, WG.FlowUI.scale
 
 	local widgetSpaceMargin = WG.FlowUI.elementMargin
 	bgpadding = WG.FlowUI.elementPadding
@@ -1570,7 +1759,7 @@ function widget:ViewResize()
 
 	activeAreaMargin = math_ceil(bgpadding * CONFIG.activeAreaMargin)
 
-	font2 = WG['fonts'].getFont(2)
+	font2 = WG.fonts.getFont(2)
 
 	for i, rectOpts in ipairs(defaultCategoryOpts) do
 		defaultCategoryOpts[i].nameHeight = font2:GetTextHeight(rectOpts.name)
@@ -1579,8 +1768,8 @@ function widget:ViewResize()
 
 	backRect.opts.keyTextHeight = font2:GetTextHeight(backRect.opts.name)
 
-	if WG["minimap"] then
-		minimapHeight = WG["minimap"].getHeight()
+	if WG.minimap then
+		minimapHeight = WG.minimap.getHeight()
 	end
 
 	-- if stick to bottom we know cells are 2 row by 6 column
@@ -1643,8 +1832,8 @@ function widget:ViewResize()
 		local posY = math_floor(posYEnd + ((0.74 * vsx) * width)) / vsy
 		local posX = 0
 
-		if WG["ordermenu"] and not WG["ordermenu"].getBottomPosition() then
-			local _, oposY, _, oheight = WG["ordermenu"].getPosition()
+		if WG.ordermenu and not WG.ordermenu.getBottomPosition() then
+			local _, oposY, _, oheight = WG.ordermenu.getPosition()
 			if posY > oposY then
 				posY = (oposY - oheight - (widgetSpaceMargin / vsy))
 			end
@@ -1714,8 +1903,10 @@ function widget:ViewResize()
 	setupCategoryRects()
 	setupCells()
 	setupBuilderRects()
+	buildersRect.growToSelection()
 
 	checkGuishader(true)
+	prevSelectedBuildersCount = 0 -- the builder row's blur is made again too
 
 	redraw = true
 
@@ -1730,7 +1921,16 @@ end
 
 -- PERF: It seems we get i18n resources inside draw functions, we should do that in state instead
 function widget:LanguageChanged()
-	refreshUnitDefs()
+	backRect.opts.name = BAR.I18N("ui.buildMenu.back")
+	-- only what is shown changes: the BUILDCAT_ strings stay the keys, gridmenu_config holds the same ones
+	for i, cat in ipairs(CONFIG.buildCategories) do
+		local key = "ui.buildMenu." .. CONFIG.buildCategoryI18N[i]
+		local opts = defaultCategoryOpts[i]
+		opts.name = BAR.I18N(key)
+		opts.nameHeight = font2:GetTextHeight(opts.name)
+		categoryTooltips[cat] = BAR.I18N(key .. "_descr")
+	end
+	refreshUnitNames()
 	redraw = true
 end
 
@@ -1769,17 +1969,13 @@ function widget:Update(dt)
 			delayRefresh = nil
 		end
 		checkGuishader()
-		if WG["minimap"] and minimapHeight ~= WG["minimap"].getHeight() then
+		if WG.minimap and minimapHeight ~= WG.minimap.getHeight() then
 			widget:ViewResize()
-
-			if not isPregame then
-				updateBuilders() -- builder rects are defined dynamically
-			end
 		end
 		local prevOrdermenuLeft = ordermenuLeft
 		local prevOrdermenuHeight = ordermenuHeight
-		if WG["ordermenu"] then
-			local oposX, _, owidth, oheight = WG["ordermenu"].getPosition()
+		if WG.ordermenu then
+			local oposX, _, owidth, oheight = WG.ordermenu.getPosition()
 			ordermenuLeft = math_floor((oposX + owidth) * vsx)
 			ordermenuHeight = oheight
 		end
@@ -1792,9 +1988,6 @@ function widget:Update(dt)
 			or ordermenuHeight ~= prevOrdermenuHeight
 		then
 			widget:ViewResize()
-			if not isPregame then
-				updateBuilders() -- builder rects are defined dynamically
-			end
 			prevAdvplayerlistLeft = advplayerlistLeft
 		end
 
@@ -1811,11 +2004,11 @@ function widget:Update(dt)
 		buildmenuShows = true
 	end
 
-	if WG['guishader'] and prevBuildmenuShows ~= buildmenuShows and dlistGuishader then
+	if WG.guishader and prevBuildmenuShows ~= buildmenuShows and dlistGuishader then
 		if buildmenuShows then
-			WG['guishader'].InsertDlist(dlistGuishader, 'buildmenu')
+			WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
 		else
-			WG['guishader'].RemoveDlist('buildmenu')
+			WG.guishader.RemoveDlist("buildmenu")
 		end
 	end
 
@@ -1834,8 +2027,8 @@ function widget:Update(dt)
 		local previousStartDefID = startDefID
 		startDefID = Spring.GetTeamRulesParam(myTeamID, "startUnit")
 
-		-- Don't update unless defid has changed
-		doUpdate = previousStartDefID ~= startDefID
+		-- Don't update unless defid has changed, or something else asked for it
+		doUpdate = doUpdate or previousStartDefID ~= startDefID
 	else
 		activeCmd = select(2, spGetActiveCommand())
 
@@ -1850,6 +2043,8 @@ function widget:Update(dt)
 		doUpdateClock = nil
 		doUpdate = nil
 	end
+
+	cancelWarning.update()
 end
 
 -------------------------------------------------------------------------------
@@ -1927,7 +2122,7 @@ local function drawButton(rect)
 			0,
 			0,
 			0.05
-		) -- this method with a lil zoom prevents faint edges aroudn the image
+		) -- this method with a lil zoom prevents faint edges around the image
 		--	gl.TexRect(px, sy - iconSize, px + iconSize, sy)
 		gl.Texture(false)
 	end
@@ -1970,7 +2165,9 @@ local function drawButton(rect)
 end
 
 local function drawHighlights()
-	if highlight.count == 0 or not next(highlight.items) then return end
+	if highlight.count == 0 or not next(highlight.items) then
+		return
+	end
 	local now = os.clock()
 	for uDefID, hl in pairs(highlight.items) do
 		local cellId = uDefCellIds[uDefID]
@@ -1990,7 +2187,7 @@ local function drawHighlights()
 			local brighten = 0.10 + 0.22 * pulse
 			gl.Blending(GL_SRC_ALPHA, GL_ONE)
 			gl.Color(r * brighten, g * brighten, b * brighten, 1)
-			gl.Texture('#' .. uDefID)
+			gl.Texture("#" .. uDefID)
 			UiUnit(x1, y1, x2, y2, cornerSize, 1, 1, 1, 1, defaultCellZoom)
 			gl.Texture(false)
 
@@ -2006,9 +2203,18 @@ local function drawHighlights()
 			local glowAlpha = 0.10 + 0.20 * pulse
 			local glowWidth = thickness * 3
 			WG.FlowUI.Draw.RectRoundOutline(
-				x1 + thickness, y1 + thickness, x2 - thickness, y2 - thickness,
-				math_max(0, cs - thickness), glowWidth, 1, 1, 1, 1,
-				{ r, g, b, glowAlpha }, { r, g, b, 0 }
+				x1 + thickness,
+				y1 + thickness,
+				x2 - thickness,
+				y2 - thickness,
+				math_max(0, cs - thickness),
+				glowWidth,
+				1,
+				1,
+				1,
+				1,
+				{ r, g, b, glowAlpha },
+				{ r, g, b, 0 }
 			)
 
 			gl.Blending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
@@ -2026,9 +2232,25 @@ local function drawCell(rect)
 	end
 
 	local uid = rect.opts.uDefID
+	local unitTexture = "#" .. uid
+	if not gridmenuUnitpicWarm.warmed[uid] then
+		tracy.ZoneBeginN("W:GridMenu:DrawCell:TextureWarmFallback")
+		if gl.Texture(unitTexture) then
+			gridmenuUnitpicWarm.warmed[uid] = true
+		end
+		gl.Texture(false)
+		tracy.ZoneEnd()
+	end
 	local disabled = rect.opts.disabled
 	local underConstructionDim = backgroundRect.opts.builderUnderConstruction and not rect.opts.hovered and not disabled
 	local queuenr = rect.opts.queuenr
+	if queuenr and WG.Quotas then
+		-- Ignore the count from the quota widget.
+		queuenr = queuenr - WG.Quotas.getQuotaOrderCount(activeBuilderID, uid)
+		if queuenr < 1 then
+			queuenr = nil
+		end
+	end
 	local quotaNumber
 	if WG.Quotas and WG.Quotas.getQuotas()[activeBuilderID] and WG.Quotas.getQuotas()[activeBuilderID][uid] then
 		quotaNumber = WG.Quotas.getQuotas()[activeBuilderID][uid]
@@ -2059,13 +2281,13 @@ local function drawCell(rect)
 	end
 
 	-- unit icon
-	local texprefix = ''
+	local texprefix = ""
 	if disabled then
 		gl.Color(0.4, 0.4, 0.4, 1)
-		texprefix = 't0.3,0.3,0.3'
+		texprefix = "t0.3,0.3,0.3"
 	elseif underConstructionDim then
 		gl.Color(0.77, 0.77, 0.77, 1)
-		texprefix = 't0.63,0.63,0.63'
+		texprefix = "t0.63,0.63,0.63"
 	else
 		gl.Color(1, 1, 1, 1)
 	end
@@ -2086,7 +2308,7 @@ local function drawCell(rect)
 		usedZoom,
 		nil,
 		disabled and 0 or nil,
-		"#" .. uid,
+		unitTexture,
 		groupIcon and (groupIcon and ":l" .. texprefix .. ":" .. groupIcon or nil) or nil,
 		unitGroup and (unitGroup and ":l" .. texprefix .. ":" .. unitGroup or nil) or nil,
 		{ rect.opts.metalCost, rect.opts.energyCost },
@@ -2097,7 +2319,7 @@ local function drawCell(rect)
 	if cellColor then
 		gl.Blending(GL.DST_ALPHA, GL.ONE_MINUS_SRC_COLOR)
 		gl.Color(cellColor[1], cellColor[2], cellColor[3], cellColor[4])
-		gl.Texture("#" .. uid)
+		gl.Texture(unitTexture)
 		UiUnit(
 			rect.x + cellPadding + iconPadding,
 			rect.y + cellPadding + iconPadding,
@@ -2259,7 +2481,7 @@ local function drawCell(rect)
 		local textWidth = font2:GetTextWidth(quotaText) * queueFontSize
 		if textWidth > 0.75 * cellInnerSize then
 			local newFontSize = queueFontSize * 0.75 * cellInnerSize / textWidth
-			textPad = textPad * newFontSize/queueFontSize
+			textPad = textPad * newFontSize / queueFontSize
 			textWidth = font2:GetTextWidth(quotaText) * newFontSize
 			queueFontSize = newFontSize
 		end
@@ -2279,7 +2501,9 @@ local function drawCell(rect)
 		font2:Print(
 			"\255\255\130\190" .. quotaText,
 			rect.x + cellPadding + textPad,
-			rect.y + cellPadding + (math_floor(cellInnerSize * 0.365) - font2:GetTextHeight(quotaNumber)*queueFontSize)/2,
+			rect.y
+				+ cellPadding
+				+ (math_floor(cellInnerSize * 0.365) - font2:GetTextHeight(quotaNumber) * queueFontSize) / 2,
 			queueFontSize,
 			"o"
 		)
@@ -2530,7 +2754,6 @@ local function drawBuilder(rect)
 end
 
 local function drawBuilders()
-
 	-- draw builders
 	for i = 1, selectedBuildersCount do
 		drawBuilder(builderRects[i])
@@ -2561,8 +2784,8 @@ end
 
 local function drawBuildMenu()
 	font2:Begin(true)
-	font2:SetTextColor(1,1,1,1)
-	font2:SetOutlineColor(0,0,0,1)
+	font2:SetTextColor(1, 1, 1, 1)
+	font2:SetOutlineColor(0, 0, 0, 1)
 
 	local drawBackScreen = (currentCategory and not builderIsFactory)
 		or (builderIsFactory and useLabBuildMode and labBuildModeActive)
@@ -2587,7 +2810,8 @@ local function drawBuildMenu()
 
 	-- under-construction warning replaces/precedes other factory controls
 	if builderIsFactory and backgroundRect.opts.builderUnderConstruction then
-		local warningText = "\255\255\200\50" .. Spring.I18N("ui.buildMenu.underConstruction", { default = "Under Construction" })
+		local warningText = "\255\255\200\50"
+			.. BAR.I18N("ui.buildMenu.underConstruction", { default = "Under Construction" })
 		local fontSize = pageFontSize * 1.1
 		local containerHeight = categoriesRect:getHeight()
 		local fontHeight = font2:GetTextHeight(warningText) * fontSize
@@ -2609,15 +2833,33 @@ local function drawBuildProgress(cellRect)
 		return
 	end
 
+	local x1 = cellRect.x + cellPadding + iconPadding
+	local y1 = cellRect.y + cellPadding + iconPadding
+	local x2 = cellRect.xEnd - cellPadding - iconPadding
+	local y2 = cellRect.yEnd - cellPadding - iconPadding
+	local cornerRadius = cellSize * 0.03
+
 	RectRoundProgress(
-		cellRect.x + cellPadding + iconPadding,
-		cellRect.y + cellPadding + iconPadding,
-		cellRect.xEnd - cellPadding - iconPadding,
-		cellRect.yEnd - cellPadding - iconPadding,
-		cellSize * 0.03,
+		x1,
+		y1,
+		x2,
+		y2,
+		cornerRadius,
 		1 - cellRect.opts.progress, -- make the effect wind counter-clockwise
 		{ 0.08, 0.08, 0.08, 0.6 }
 	)
+
+	-- Fill the sector already built, so the red covers exactly the progress an alt-click
+	-- would throw away and grows with it. RectRoundProgress only ever winds one way from
+	-- the top, so mirror it across the cell to land in the gap the shading leaves rather
+	-- than on top of the shading itself.
+	if cancelWarning.active then
+		gl.PushMatrix()
+		gl.Translate(x1 + x2, 0, 0)
+		gl.Scale(-1, 1, 1)
+		RectRoundProgress(x1, y1, x2, y2, cornerRadius, cellRect.opts.progress, cancelWarning.color)
+		gl.PopMatrix()
+	end
 end
 
 -------------------------------------------------------------------------------
@@ -2625,7 +2867,7 @@ end
 -------------------------------------------------------------------------------
 
 function widget:KeyPress(key, modifier, isRepeat)
-	if key == KEYSYMS.ESCAPE then
+	if key == KEY.ESCAPE then
 		if currentCategory then
 			clearCategory()
 			return true
@@ -2638,18 +2880,21 @@ function widget:KeyPress(key, modifier, isRepeat)
 end
 
 function widget:KeyRelease(key)
-	if key ~= KEYSYMS.LSHIFT then
+	if key ~= KEY.LSHIFT then
 		return
 	end
 
-	clearCategory()
+	-- shift is the Back key; pregame also drops the picked blueprint (gui_pregame_build relies on it)
+	if isPregame or currentCategory or labBuildModeActive then
+		clearCategory(true)
+	end
 end
 
 function widget:MousePress(x, y, button)
 	if Spring.IsGUIHidden() then
 		return
 	end
-	if WG["topbar"] and WG["topbar"].showingQuit() then
+	if WG.topbar and WG.topbar.showingQuit() then
 		return
 	end
 
@@ -2720,7 +2965,12 @@ function widget:MousePress(x, y, button)
 					then
 						local alt, ctrl, meta, shift = Spring.GetModKeyState()
 						if button ~= 3 then
-							if builderIsFactory and WG.Quotas and WG.Quotas.isOnQuotaMode(activeBuilderID) and not alt then
+							if
+								builderIsFactory
+								and WG.Quotas
+								and WG.Quotas.isOnQuotaMode(activeBuilderID)
+								and not alt
+							then
 								local amount = 1
 								if ctrl then
 									amount = amount * modKeyMultiplier.click.ctrl
@@ -2741,8 +2991,12 @@ function widget:MousePress(x, y, button)
 						elseif builderIsFactory and spGetCmdDescIndex(-unitDefID) then
 							local function decreaseQuota()
 								local amount = modKeyMultiplier.click.right
-								if ctrl then amount = amount * modKeyMultiplier.click.ctrl end
-								if shift then amount = amount * modKeyMultiplier.click.shift end
+								if ctrl then
+									amount = amount * modKeyMultiplier.click.ctrl
+								end
+								if shift then
+									amount = amount * modKeyMultiplier.click.shift
+								end
 								updateQuotaNumber(unitDefID, amount)
 							end
 
@@ -2752,9 +3006,15 @@ function widget:MousePress(x, y, button)
 							end
 
 							local isQuotaMode = WG.Quotas and WG.Quotas.isOnQuotaMode(activeBuilderID) and not alt
+							-- Ignore the count from the quota widget.
 							local queueCount = tonumber(cellRect.opts.queuenr or 0)
+								- (WG.Quotas and WG.Quotas.getQuotaOrderCount(activeBuilderID, unitDefID) or 0)
 							local quotas = WG.Quotas and WG.Quotas.getQuotas()
-							local currentQuota = (quotas and quotas[activeBuilderID] and quotas[activeBuilderID][unitDefID]) or 0
+							local currentQuota = (
+								quotas
+								and quotas[activeBuilderID]
+								and quotas[activeBuilderID][unitDefID]
+							) or 0
 
 							if isQuotaMode then
 								if currentQuota > 0 then
@@ -2799,29 +3059,30 @@ local function checkGuishaderBuilders()
 			end
 			dlistGuishaderBuilders = gl.CreateList(function()
 				RectRound(
-						buildersRect.x,
-						buildersRect.y,
-						buildersRect.xEnd + (bgpadding * 2),
-						buildersRect.yEnd + bgpadding + (iconMargin * 2),
-						elementCorner
+					buildersRect.x,
+					buildersRect.y,
+					buildersRect.xEnd + (bgpadding * 2),
+					buildersRect.yEnd + bgpadding + (iconMargin * 2),
+					elementCorner
 				)
 			end)
-			WG["guishader"].InsertDlist(dlistGuishaderBuilders, "buildmenubuilders")
+			-- forced: a new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(dlistGuishaderBuilders, "buildmenubuilders", true)
 			dlistGuishaderBuildersNext = gl.CreateList(function()
 				RectRound(
-						nextBuilderRect.x,
-						nextBuilderRect.y,
-						nextBuilderRect.xEnd,
-						nextBuilderRect.yEnd,
-						elementCorner * 0.5
+					nextBuilderRect.x,
+					nextBuilderRect.y,
+					nextBuilderRect.xEnd,
+					nextBuilderRect.yEnd,
+					elementCorner * 0.5
 				)
 			end)
-			WG["guishader"].InsertDlist(dlistGuishaderBuildersNext, "buildmenubuildersnext")
+			WG.guishader.InsertDlist(dlistGuishaderBuildersNext, "buildmenubuildersnext", true)
 		end
 	elseif dlistGuishaderBuilders then
 		prevSelectedBuildersCount = 0
-		WG["guishader"].DeleteDlist("buildmenubuilders")
-		WG["guishader"].DeleteDlist("buildmenubuildersNext")
+		WG.guishader.DeleteDlist("buildmenubuilders")
+		WG.guishader.DeleteDlist("buildmenubuildersnext")
 		dlistGuishaderBuilders = nil
 		dlistGuishaderBuildersNext = nil
 	end
@@ -2834,71 +3095,104 @@ end
 function widget:DrawScreen()
 	gl.Blending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 	if not (activeBuilder or alwaysShow) then
-		if WG["guishader"] and dlistGuishader then
+		if WG.guishader and dlistGuishader then
 			if dlistGuishader then
-				WG["guishader"].RemoveDlist("buildmenu")
+				WG.guishader.RemoveDlist("buildmenu")
 			end
 			if dlistGuishaderBuilders then
-				WG["guishader"].RemoveDlist("buildmenubuilders")
-				WG["guishader"].RemoveDlist("buildmenubuildersnext")
+				WG.guishader.RemoveDlist("buildmenubuilders")
+				WG.guishader.RemoveDlist("buildmenubuildersnext")
 			end
 		end
 	else
-
-		if WG["guishader"] then
+		if WG.guishader then
 			if dlistGuishader then
-				WG["guishader"].InsertDlist(dlistGuishader, "buildmenu")
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
 			end
 			checkGuishaderBuilders()
 		end
 
 		local buildersRectYend = math_ceil((buildersRect.yEnd + bgpadding + (iconMargin * 2)))
 		if redraw then
+			local gridmenuUnitpicsWarmDone = true
+			local warmedGridmenuUnitpicThisFrame = false
+			if gridmenuUnitpicWarm.count > 0 then
+				warmedGridmenuUnitpicThisFrame = true
+				gridmenuUnitpicsWarmDone = flushGridmenuUnitpicWarmQueue()
+			end
 			redraw = nil
 			if not buildmenuBgTex then
-				buildmenuBgTex = gl.CreateTexture(math_floor(backgroundRect.xEnd-backgroundRect.x), math_floor(buildersRectYend-backgroundRect.y), {
-					target = GL.TEXTURE_2D,
-					format = GL.RGBA,
-					fbo = true,
-				})
+				buildmenuBgTex = gl.CreateTexture(
+					math_floor(backgroundRect.xEnd - backgroundRect.x),
+					math_floor(buildersRectYend - backgroundRect.y),
+					{
+						target = GL.TEXTURE_2D,
+						format = GL.RGBA8,
+						fbo = true,
+					}
+				)
 			end
 			if buildmenuBgTex then
-				gl.R2tHelper.RenderToTexture(buildmenuBgTex,
-					function()
-						gl.Translate(-1, -1, 0)
-						gl.Scale(2 / math_floor(backgroundRect.xEnd-backgroundRect.x), 2 / math_floor(buildersRectYend-backgroundRect.y), 0)
-						gl.Translate(-backgroundRect.x, -backgroundRect.y, 0)
-						drawBuildMenuBg()
-					end,
-					true
-				)
+				gl.R2tHelper.RenderToTexture(buildmenuBgTex, function()
+					gl.Translate(-1, -1, 0)
+					gl.Scale(
+						2 / math_floor(backgroundRect.xEnd - backgroundRect.x),
+						2 / math_floor(buildersRectYend - backgroundRect.y),
+						0
+					)
+					gl.Translate(-backgroundRect.x, -backgroundRect.y, 0)
+					drawBuildMenuBg()
+				end, true)
 			end
 			if not buildmenuTex then
-				buildmenuTex = gl.CreateTexture(math_floor(backgroundRect.xEnd-backgroundRect.x)*2, math_floor(buildersRectYend-backgroundRect.y)*2, {	--*(vsy<1400 and 2 or 2)
-					target = GL.TEXTURE_2D,
-					format = GL.RGBA,
-					fbo = true,
-				})
-			end
-			if buildmenuTex then
-				gl.R2tHelper.RenderToTexture(buildmenuTex,
-					function()
-						gl.Translate(-1, -1, 0)
-						gl.Scale(2 / math_floor(backgroundRect.xEnd-backgroundRect.x), 2 / math_floor(buildersRectYend-backgroundRect.y), 0)
-						gl.Translate(-backgroundRect.x, -backgroundRect.y, 0)
-						drawBuildMenu()
-					end,
-					true
+				local ss = WG.FlowUI.supersample or 2
+				buildmenuTex = gl.CreateTexture(
+					math_floor(backgroundRect.xEnd - backgroundRect.x) * ss,
+					math_floor(buildersRectYend - backgroundRect.y) * ss,
+					{
+						target = GL.TEXTURE_2D,
+						format = GL.RGBA8,
+						fbo = true,
+					}
 				)
+			end
+			if buildmenuTex and gridmenuUnitpicsWarmDone and not warmedGridmenuUnitpicThisFrame then
+				gl.R2tHelper.RenderToTexture(buildmenuTex, function()
+					gl.Translate(-1, -1, 0)
+					gl.Scale(
+						2 / math_floor(backgroundRect.xEnd - backgroundRect.x),
+						2 / math_floor(buildersRectYend - backgroundRect.y),
+						0
+					)
+					gl.Translate(-backgroundRect.x, -backgroundRect.y, 0)
+					drawBuildMenu()
+				end, true)
+			end
+			if not gridmenuUnitpicsWarmDone or warmedGridmenuUnitpicThisFrame then
+				redraw = true
 			end
 		end
 		if buildmenuBgTex then
 			-- background element
-			gl.R2tHelper.BlendTexRect(buildmenuBgTex, backgroundRect.x, backgroundRect.y, backgroundRect.xEnd, buildersRectYend, true)
+			gl.R2tHelper.BlendTexRect(
+				buildmenuBgTex,
+				backgroundRect.x,
+				backgroundRect.y,
+				backgroundRect.xEnd,
+				buildersRectYend,
+				true
+			)
 		end
 		if buildmenuTex then
 			-- content
-			gl.R2tHelper.BlendTexRect(buildmenuTex, backgroundRect.x, backgroundRect.y, backgroundRect.xEnd, buildersRectYend, true)
+			gl.R2tHelper.BlendTexRect(
+				buildmenuTex,
+				backgroundRect.x,
+				backgroundRect.y,
+				backgroundRect.xEnd,
+				buildersRectYend,
+				true
+			)
 		end
 
 		-- draw attention highlights (animated, on top of cached content)
@@ -2936,7 +3230,7 @@ function widget:CommandNotify(cmdID, _, cmdOpts)
 end
 
 function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOpts, cmdTag)
-	-- if theres no factory as active builder, cmd is not build return or cmd
+	-- if there's no factory as active builder, cmd is not build return or cmd
 	-- is not to build a unit: nothing to do
 	if cmdID == GameCMD.STOP_PRODUCTION then
 		if WG.Quotas then
@@ -2982,10 +3276,10 @@ function widget:UnitCmdDone(unitID, unitDefID, unitTeam, cmdID, cmdParams, optio
 		return
 	end
 
-	-- If factory is in repeat, queue does not change, except if it is alt-queued
+	-- The queue does not change under repeat because the order is recycled to the back.
 	local factoryRepeat = select(4, Spring.GetUnitStates(unitID, false, true))
-
-	if factoryRepeat and not options.alt then
+	-- Internal orders are the exception; see `CFactoryCAI::DecreaseQueueCount`.
+	if factoryRepeat and not options.internal then
 		return
 	end
 
@@ -2996,6 +3290,7 @@ end
 function widget:SelectionChanged(newSel)
 	local prevActiveBuilderDefID = activeBuilder
 	local prevActiveBuilderID = activeBuilderID
+	local prevPage, prevLabBuildModeActive = currentPage, labBuildModeActive
 
 	activeBuilder = nil
 	activeBuilderID = nil
@@ -3011,7 +3306,7 @@ function widget:SelectionChanged(newSel)
 		if alwaysShow then
 			refreshCommands()
 		else
-			WG["buildmenu"].hoverID = nil
+			WG.buildmenu.hoverID = nil
 		end
 
 		return
@@ -3037,7 +3332,7 @@ function widget:SelectionChanged(newSel)
 		if alwaysShow then
 			refreshCommands()
 		else
-			WG["buildmenu"].hoverID = nil
+			WG.buildmenu.hoverID = nil
 		end
 
 		return
@@ -3057,6 +3352,9 @@ function widget:SelectionChanged(newSel)
 	-- unit has changed (due to having to update queue): refresh everything
 	if activeBuilder ~= prevActiveBuilderDefID or (builderIsFactory and activeBuilderID ~= prevActiveBuilderID) then
 		refreshCommands()
+	else
+		-- the grid still shows them
+		currentPage, labBuildModeActive = prevPage, prevLabBuildModeActive
 	end
 end
 
@@ -3066,7 +3364,20 @@ end
 
 function widget:PlayerChanged()
 	isSpec = Spring.GetSpectatingState()
-	myTeamID = Spring.GetMyTeamID()
+	local previousTeamID = myTeamID
+	myTeamID = Spring.GetLocalTeamID()
+	if myTeamID ~= previousTeamID then
+		-- build options and blocks can differ per team
+		units.loadBlocked()
+		refreshBuildOptions()
+		doUpdate = true
+	end
+	if isPregame and isSpec then
+		-- no commander to place: drop the blueprint and category, then the pregame builder
+		setPregameBlueprint(nil)
+		isPregame = false
+		widget:SelectionChanged(Spring.GetSelectedUnits())
+	end
 end
 
 function widget:GetConfigData()
@@ -3118,11 +3429,20 @@ function widget:SetConfigData(data)
 	end
 end
 
-function widget:UnitBlocked(unitDefID, reasons)
-	units.unitRestricted[unitDefID] = next(reasons) ~= nil
-	units.unitHidden[unitDefID] = reasons["hidden"] ~= nil
+function widget:UnitBlocked(unitDefID, reasons, builderUnitDefID)
+	units.setBlocked(unitDefID, reasons, builderUnitDefID)
 	if not delayRefresh or delayRefresh < Spring.GetGameSeconds() then
 		delayRefresh = Spring.GetGameSeconds() + 0.5 -- delay so multiple sequential UnitBlocked calls are batched in a single update.
+	end
+end
+
+function widget:BuildOptionsChanged(builderUnitDefID, builtUnitDefID, added, teamID)
+	if teamID and teamID ~= myTeamID then
+		return
+	end
+	patchBuildOption(builderUnitDefID, builtUnitDefID, added)
+	if builderUnitDefID == activeBuilder then
+		doUpdate = true
 	end
 end
 
@@ -3135,11 +3455,11 @@ function widget:Shutdown()
 		gl.DeleteTexture(buildmenuTex)
 		buildmenuTex = nil
 	end
-	if WG["guishader"] and dlistGuishader then
-		WG["guishader"].DeleteDlist("buildmenu")
-		WG["guishader"].DeleteDlist("buildmenubuilders")
-		WG["guishader"].DeleteDlist("buildmenubuildersnext")
+	if WG.guishader and dlistGuishader then
+		WG.guishader.DeleteDlist("buildmenu")
+		WG.guishader.DeleteDlist("buildmenubuilders")
+		WG.guishader.DeleteDlist("buildmenubuildersnext")
 		dlistGuishader = nil
 	end
-	WG["buildmenu"] = nil
+	WG.buildmenu = nil
 end

@@ -1,61 +1,52 @@
 function widget:GetInfo()
 	return {
-		name    = "Clean Builder Queue",
-		desc    = "Removes completed buildings from all builders unit queue in case they werent there completing it (unless they have repeat enabled)",
-		author  = "Floris",
-		date    = "May 2025",
+		name = "Clean Builder Queue",
+		desc = "Removes completed buildings from all builders unit queue in case they weren't there completing it (unless they have repeat enabled)",
+		author = "Floris",
+		date = "May 2025",
 		license = "GNU GPL v2",
-		layer   = 0,
+		layer = 0,
 		enabled = true,
 	}
 end
 
-local GetUnitCommands      = Spring.GetUnitCommands
-local GetUnitCommandCount  = Spring.GetUnitCommandCount
-local GetUnitStates        = Spring.GetUnitStates
-local GiveOrderToUnit      = Spring.GiveOrderToUnit
-local GetUnitPosition      = Spring.GetUnitPosition
-local GetUnitDefID         = Spring.GetUnitDefID
-local GetTeamUnits         = Spring.GetTeamUnits
-local GetMyTeamID          = Spring.GetMyTeamID
-local GetSpectatingState   = Spring.GetSpectatingState
-local GetUnitsInCylinder   = Spring.GetUnitsInCylinder
-local select               = select
+local GetUnitCommands = Spring.GetUnitCommands
+local GetUnitCommandCount = Spring.GetUnitCommandCount
+local GetUnitStates = Spring.GetUnitStates
+local GiveOrderToUnit = Spring.GiveOrderToUnit
+local GetUnitPosition = Spring.GetUnitPosition
+local GetUnitDefID = Spring.GetUnitDefID
+local GetTeamUnits = Spring.GetTeamUnits
+local GetMyTeamID = Spring.GetLocalTeamID
+local GetSpectatingState = Spring.GetSpectatingState
+local GetUnitsInCylinder = Spring.GetUnitsInCylinder
+local select = select
 
-local CMD_REMOVE         = CMD.REMOVE
-local CMD_REPEAT         = CMD.REPEAT
+local CMD_REMOVE = CMD.REMOVE
 
-local REMOVE_TOLERANCE   = 5 * 5 -- squared distance
+local REMOVE_TOLERANCE = 5 * 5 -- squared distance
 
-local trackedBuilders    = {}
-local isBuilding         = {}
-local builderDefs        = {}
-local myTeamID           = GetMyTeamID()
+local trackedBuilders = {}
+local isBuilding = {}
+local builderDefs = {}
+local myTeamID = GetMyTeamID()
 
 -- Calculate maximum build distance from all builder units + margin
-local maxBuildDistance   = 0
+local maxBuildDistance = 0
 for udid, ud in pairs(UnitDefs) do
 	if ud.isBuilder and ud.buildDistance then
 		maxBuildDistance = math.max(maxBuildDistance, ud.buildDistance)
 	end
 end
-local SEARCH_RADIUS      = maxBuildDistance + 200  -- Max build distance + safety margin
+local SEARCH_RADIUS = maxBuildDistance + 200 -- Max build distance + safety margin
 
--- Cache repeat status to avoid repeated lookups
-local repeatStatus       = {}
 -- Reusable table for nearby builders to reduce allocations
-local nearbyBuilders     = {}
+local nearbyBuilders = {}
 
 local function IsUnitRepeatOn(unitID)
-	if repeatStatus[unitID] ~= nil then
-		return repeatStatus[unitID]
-	end
 	-- GetUnitStates(id, false, true) returns individual values (no table alloc)
-	-- 4th return value is repeat state (0 = off, 1 = on)
-	local repeatState = select(4, GetUnitStates(unitID, false, true))
-	local isOn = repeatState == 1
-	repeatStatus[unitID] = isOn
-	return isOn
+	-- 4th return value is the repeat state (boolean)
+	return select(4, GetUnitStates(unitID, false, true)) == true
 end
 
 local function coordsMatch(x1, z1, x2, z2, tolerance)
@@ -98,20 +89,11 @@ end
 function widget:UnitCreated(unitID, unitDefID, unitTeam)
 	if unitTeam == myTeamID and builderDefs[unitDefID] then
 		trackedBuilders[unitID] = true
-		repeatStatus[unitID] = nil
 	end
 end
 
 function widget:UnitDestroyed(unitID)
 	trackedBuilders[unitID] = nil
-	repeatStatus[unitID] = nil
-end
-
-function widget:UnitCmdDone(unitID, unitDefID, unitTeam, cmdID)
-	-- Invalidate repeat cache when command changes
-	if trackedBuilders[unitID] and cmdID == CMD_REPEAT then
-		repeatStatus[unitID] = nil
-	end
 end
 
 function widget:UnitFinished(unitID, unitDefID, unitTeam)
@@ -120,11 +102,15 @@ function widget:UnitFinished(unitID, unitDefID, unitTeam)
 	end
 
 	local x, _, z = GetUnitPosition(unitID)
-	if not x then return end
+	if not x then
+		return
+	end
 
 	-- Use spatial query to only check nearby units (team-filtered to reduce table size)
 	local nearbyUnits = GetUnitsInCylinder(x, z, SEARCH_RADIUS, myTeamID)
-	if not nearbyUnits or #nearbyUnits == 0 then return end
+	if not nearbyUnits or #nearbyUnits == 0 then
+		return
+	end
 
 	-- Clear and reuse nearbyBuilders table to reduce allocations
 	local builderCount = 0
@@ -136,7 +122,9 @@ function widget:UnitFinished(unitID, unitDefID, unitTeam)
 		end
 	end
 
-	if builderCount == 0 then return end
+	if builderCount == 0 then
+		return
+	end
 
 	local targetCmdID = -unitDefID
 
@@ -145,14 +133,14 @@ function widget:UnitFinished(unitID, unitDefID, unitTeam)
 	-- For subsequent builders with the same queue, we can either:
 	--   - Skip entirely if no match was found (saves full GetUnitCommands + scan)
 	--   - Fetch only up to the known match index to get the per-unit tag
-	local sharedCmdCount     -- command count of the first-scanned builder
-	local sharedMatchIndex   -- index of the matching command (nil = no match found)
-	local sharedFirstCmdId   -- first command id of the shared queue (for identity check)
+	local sharedCmdCount -- command count of the first-scanned builder
+	local sharedMatchIndex -- index of the matching command (nil = no match found)
+	local sharedFirstCmdId -- first command id of the shared queue (for identity check)
 
 	for i = 1, builderCount do
 		local builderID = nearbyBuilders[i]
 
-		-- Skip if repeat is enabled (cached check)
+		-- Skip if repeat is enabled
 		if not IsUnitRepeatOn(builderID) then
 			local cmdCount = GetUnitCommandCount(builderID)
 			if cmdCount and cmdCount > 0 then
@@ -174,7 +162,10 @@ function widget:UnitFinished(unitID, unitDefID, unitTeam)
 								-- would drop the wrong queued build from this builder.
 								if cmd.id == targetCmdID then
 									local params = cmd.params
-									if params and params[1] and params[3]
+									if
+										params
+										and params[1]
+										and params[3]
 										and coordsMatch(x, z, params[1], params[3], REMOVE_TOLERANCE)
 									then
 										GiveOrderToUnit(builderID, CMD_REMOVE, { cmd.tag }, {})

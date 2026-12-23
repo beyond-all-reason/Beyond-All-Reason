@@ -13,28 +13,26 @@ function gadget:GetInfo()
 	}
 end
 
--- use 'luarules profile' to switch on the profiler
--- future use of 'luarules profile' acts as a toggle to show/hide the on-screen profiling data (without touching the hooks)
--- use 'luarules kill_profiler' to switch off the profiler for *everyone* currently using it (and remove the hooks)
+-- use 'luarules profile' to switch on the profiler: its figures show in LuaUI's window (the widget Gadget Profiler FlowUI2,
+--   switched on for it) when the game has that, else in this gadget's own list; 'luarules profile text' asks for the list
+-- it needs cheats, singleplayer, a replay or the devhelpers permission; a second 'luarules profile' or 'luarules kill_profiler' stops it
+-- both act only for the player who typed them; the synced hooks stay until the last profiling player stops or leaves
 
 -- the DrawScreen call of this profiler has a performance impact, but note that this profiler does not profile its own time/allocation loads
 
--- if switched on during a multi-player game, and included within the game archive, the profiler will (also) have a very small performance impact on *all* players (-> synced callin hooks run in synced code!)
--- nobody will notice, but don't profile if you don't need too
+-- while anyone profiles, the synced hooks cost every client two messages per synced callin
 
 --------------------------------------------------------------------------------
 -- Localizations
 --------------------------------------------------------------------------------
 
 -- Localize frequently used functions
-local tableInsert = table.insert
-local tableRemove = table.remove
 local tableSort = table.sort
 local mathFloor = math.floor
 local mathMax = math.max
 local mathMin = math.min
 local mathExp = math.exp
-local mathRandom = math.random
+local stringByte = string.byte
 local stringChar = string.char
 local stringSub = string.sub
 local stringFind = string.find
@@ -53,17 +51,17 @@ local select = select
 local usePrefixedNames = true
 
 local prefixColor = {
-	gui = '\255\100\222\100',
-	gfx = '\255\222\160\100',
-	game = '\255\166\166\255',
-	cmd = '\255\166\255\255',
-	unit = '\255\255\166\255',
-	map = '\255\255\255\080',
-	dbg = '\255\120\120\120',
+	gui = "\255\100\222\100",
+	gfx = "\255\222\160\100",
+	game = "\255\166\166\255",
+	cmd = "\255\166\255\255",
+	unit = "\255\255\166\255",
+	map = "\255\255\255\080",
+	dbg = "\255\120\120\120",
 }
 local prefixedGnames = {}
-local gadgetNameColors = {}  -- Store RGB values for background tinting
-local function ConstructPrefixedName (ghInfo)
+local gadgetNameColors = {} -- Store RGB values for background tinting
+local function ConstructPrefixedName(ghInfo)
 	local gadgetName = ghInfo.name
 	local baseName = ghInfo.basename
 	local _pos = stringFind(baseName, "_", 1, true)
@@ -73,22 +71,32 @@ local function ConstructPrefixedName (ghInfo)
 		local prefixClr = prefixColor[prefixKey] or "\255\166\166\166"
 		prefix = prefixClr .. prefixKey .. "     "
 	end
+	-- Seeded by the name: math.random would advance the simulation's generator in synced code
+	-- (the products stay under 2^24, exact in the engine's 32-bit float numbers)
+	local seed = 0
+	for i = 1, #gadgetName do
+		seed = (seed * 31 + stringByte(gadgetName, i)) % 53125
+	end
+	local function NameRandom(low, high)
+		seed = (seed * 171 + 11213) % 53125
+		return low + seed % (high - low + 1)
+	end
 	-- Cache random color generation with more contrast
-	local r, g, b = mathRandom(30, 255), mathRandom(30, 255), mathRandom(30, 255)
+	local r, g, b = NameRandom(30, 255), NameRandom(30, 255), NameRandom(30, 255)
 	-- Ensure at least one channel is bright for visibility and prevent too dark colors
 	local maxChannel = mathMax(r, g, b)
 	if maxChannel < 150 then
 		-- If all channels are too dark, make at least one bright
-		local brightChannel = mathRandom(1, 3)
+		local brightChannel = NameRandom(1, 3)
 		if brightChannel == 1 then
-			r = mathRandom(180, 255)
+			r = NameRandom(180, 255)
 		elseif brightChannel == 2 then
-			g = mathRandom(180, 255)
+			g = NameRandom(180, 255)
 		else
-			b = mathRandom(180, 255)
+			b = NameRandom(180, 255)
 		end
 	end
-	gadgetNameColors[gadgetName] = {r / 255, g / 255, b / 255}  -- Store normalized RGB
+	gadgetNameColors[gadgetName] = { r / 255, g / 255, b / 255 } -- Store normalized RGB
 	prefixedGnames[gadgetName] = prefix .. stringChar(255, r, g, b) .. gadgetName .. "   "
 	return prefixedGnames[gadgetName]
 end
@@ -107,7 +115,16 @@ local retainSortTime = 10
 local spGetTimer = Spring.GetTimer
 
 local spDiffTimers = Spring.DiffTimers
-local spGetLuaMemUsage = Spring.GetLuaMemUsage or function() return 0, 0, 0, 0, 0, 0, 0, 0 end
+local spGetLuaMemUsage = Spring.GetLuaMemUsage or function()
+	return 0, 0, 0, 0, 0, 0, 0, 0
+end
+local profilerEchoEnabled = false
+
+local function ProfilerEcho(...)
+	if profilerEchoEnabled then
+		Spring.Echo(...)
+	end
+end
 
 --------------------------------------------------------------------------------
 -- Default Value Helpers
@@ -120,51 +137,24 @@ local function ValueForKey_SetDefaultInOriginalTable(table, key, defaultValue)
 end
 
 --------------------------------------------------------------------------------
--- Array Operations (Used only in StartHook)
---------------------------------------------------------------------------------
-
-local function ArrayInsert(t, gadget)
-	local layer = gadget.ghInfo.layer
-	local index = 1
-	local tLen = #t
-	for i = 1, tLen do
-		local v = t[i]
-		if v == gadget then
-			return -- already in the table
-		end
-		if layer >= v.ghInfo.layer then
-			index = i + 1
-		end
-	end
-	tableInsert(t, index, gadget)
-end
-
-local function ArrayRemove(t, gadget)
-	local tLen = #t
-	for k = 1, tLen do
-		if t[k] == gadget then
-			tableRemove(t, k)
-			return -- Only one instance to remove
-		end
-	end
-end
-
---------------------------------------------------------------------------------
 -- Hooks
 --------------------------------------------------------------------------------
 
 local oldUpdateGadgetCallIn
+local hookedUpdateGadgetCallIn
 
+local hookset = false
 local inHook = false
-local listOfHooks = {}
-setmetatable(listOfHooks, { __mode = 'k' })
+local listOfHooks = {} -- hook function -> the function it wraps
+setmetatable(listOfHooks, { __mode = "kv" })
 
 local function IsHook(func)
-	return listOfHooks[func]
+	return listOfHooks[func] ~= nil
 end
 
 local hookPreRealFunction
 local hookPostRealFunction
+local RecordCall
 
 if gadgetHandler:IsSyncedCode() then
 	hookPreRealFunction = function(gadgetName, callinName)
@@ -176,12 +166,12 @@ if gadgetHandler:IsSyncedCode() then
 else
 	local t, s
 
-	if Spring.GetTimerMicros and  Spring.GetConfigInt("UseHighResTimer", 0) == 1 then
+	if Spring.GetTimerMicros and Spring.GetConfigInt("UseHighResTimer", 0) == 1 then
 		spGetTimer = Spring.GetTimerMicros
 		highres = true
 	end
 	if not highres then
-		Spring.Echo("Profiler not using highres timers", highres, Spring.GetConfigInt("UseHighResTimer", 0))
+		ProfilerEcho("Profiler not using highres timers", highres, Spring.GetConfigInt("UseHighResTimer", 0))
 	end
 
 	hookPreRealFunction = function(gadgetName, callinName)
@@ -190,21 +180,25 @@ else
 	end
 
 	hookPostRealFunction = function(gadgetName, callinName)
-		local dt = spDiffTimers(spGetTimer(), t, nil, highres)
+		RecordCall(callinStats, gadgetName, callinName, t, s)
+	end
+
+	RecordCall = function(allStats, gadgetName, callinName, startTimer, startSpace)
+		local dt = spDiffTimers(spGetTimer(), startTimer, nil, highres)
 
 		local _, _, new_s, _ = spGetLuaMemUsage()
-		local ds = new_s - s
+		local ds = new_s - startSpace
 
-		local gadgetCallinStats = ValueForKey_SetDefaultInOriginalTable(callinStats, gadgetName, {})
-		local stats = ValueForKey_SetDefaultInOriginalTable(gadgetCallinStats, callinName, { 0, 0, 0, 0})
+		local gadgetCallinStats = ValueForKey_SetDefaultInOriginalTable(allStats, gadgetName, {})
+		local stats = ValueForKey_SetDefaultInOriginalTable(gadgetCallinStats, callinName, { 0, 0, 0, 0, 0 })
 
 		stats[1] = stats[1] + dt
 		stats[2] = stats[2] + dt
 		stats[3] = stats[3] + ds
 		stats[4] = stats[4] + ds
+		stats[5] = stats[5] + 1 -- calls this tick
 	end
 end
-
 
 local gname2name = {}
 Hook = function(gadget, callinName)
@@ -215,13 +209,14 @@ Hook = function(gadget, callinName)
 		return realFunc -- don't profile the profilers callins within synced (nothing to profile!)
 	end
 
-	gadget['_old' .. callinName] = realFunc
-
 	local gname = prefixedGnames[gadgetName] or ConstructPrefixedName(gadget.ghInfo)
 	gname2name[gname] = gadgetName
 
+	-- never nested, so inHook set here was left behind by a callin that raised an error
+	local isGameFrame = callinName == "GameFrame"
+
 	local hook_func = function(...)
-		if inHook then
+		if not hookset or (inHook and not isGameFrame) then
 			return realFunc(...)
 		end
 
@@ -237,12 +232,16 @@ Hook = function(gadget, callinName)
 		return r1, r2, r3, r4, r5, r6, r7, r8
 	end
 
-	listOfHooks[hook_func] = true -- !!!note: using functions as keys is unsafe in synced code!!!
+	listOfHooks[hook_func] = realFunc -- !!!note: using functions as keys is unsafe in synced code!!!
 
 	return hook_func
 end
 
-local hookset = false
+-- A synced callin is timed in unsynced, between the two messages its hook sends there: the time read includes what
+-- passing them costs, which makes cheap callins read heavier than they are. Starting sends CALIBRATION_CALLS such
+-- pairs with nothing between them, under this name; the unsynced side takes their average off every synced call.
+local CALIBRATION = "#calibration"
+local CALIBRATION_CALLS = 500
 
 local dummyTable = {} -- Avoid re-creating an empty table that will never be given elements
 
@@ -279,77 +278,71 @@ end
 
 -- Helper for StartHook
 local function AddHook(gadget, callin)
-	gadget[callin] = Hook(gadget, callin)
+	if not IsHook(gadget[callin]) then
+		gadget[callin] = Hook(gadget, callin)
+	end
 end
 
-local function StartHook(optName, line, words, playerID) -- this one is synced?
-
+local function StartHook()
 	if hookset then
-		if not running then
-			KillHook()
-		end
-		return false
+		return
 	end
 
 	hookset = true
-	Spring.Echo("start profiling (" .. (SendToUnsynced ~= nil and "synced" or "unsynced") .. ")")
+	inHook = false
+	ProfilerEcho("start profiling (" .. (SendToUnsynced ~= nil and "synced" or "unsynced") .. ")")
 
 	--// hook all existing callins
 	ForAllGadgetCallins(AddHook)
 
-	Spring.Echo("hooked all callins")
+	ProfilerEcho("hooked all callins")
 
 	--// hook the UpdateCallin function
-	oldUpdateGadgetCallIn = gadgetHandler.UpdateGadgetCallIn
-	gadgetHandler.UpdateGadgetCallIn = function(self, name, g)
-		local listName = name .. 'List'
-		local ciList = self[listName]
-		if ciList then
-			local func = g[name]
-			if type(func) == 'function' then
-				if not IsHook(func) then
-					g[name] = Hook(g, name)
-				end
-				ArrayInsert(ciList, g)
-			else
-				ArrayRemove(ciList, g)
-			end
-			self:UpdateCallIn(name)
-		else
-			print('UpdateGadgetCallIn: bad name: ' .. name)
+	-- (its own local: another profiler can keep this wrapper installed past KillHook, under a later one)
+	local updateGadgetCallIn = gadgetHandler.UpdateGadgetCallIn
+	oldUpdateGadgetCallIn = updateGadgetCallIn
+	hookedUpdateGadgetCallIn = function(self, name, g)
+		if hookset and self[name .. "List"] and type(g[name]) == "function" then
+			AddHook(g, name)
 		end
+		return updateGadgetCallIn(self, name, g)
 	end
+	gadgetHandler.UpdateGadgetCallIn = hookedUpdateGadgetCallIn
 
-	Spring.Echo("hooked UpdateCallin")
-
-	return false -- allow the unsynced chataction to execute too
-end
-
--- Helper for Kill Hook
-local function RemoveHook(gadget, callin)
-	if gadget["_old" .. callin] then
-		gadget[callin] = gadget["_old" .. callin]
-	end
+	ProfilerEcho("hooked UpdateCallin")
 end
 
 function KillHook()
 	if not hookset then
-		return true
+		return
 	end
 
-	Spring.Echo("stop profiling (" .. (SendToUnsynced ~= nil and "synced" or "unsynced") .. ")")
+	ProfilerEcho("stop profiling (" .. (SendToUnsynced ~= nil and "synced" or "unsynced") .. ")")
 
-	ForAllGadgetCallins(RemoveHook)
+	-- every gadget, not only the listed ones: a callin can be toggled off right now
+	local gadgets = gadgetHandler.gadgets
+	for i = 1, #gadgets do
+		local g = gadgets[i]
+		for j = 1, #cachedCallInsList do
+			local callin = cachedCallInsList[j]
+			local realFunc = listOfHooks[g[callin]]
+			if realFunc then
+				g[callin] = realFunc
+			end
+		end
+	end
 
-	Spring.Echo("unhooked all callins")
+	ProfilerEcho("unhooked all callins")
 
 	--// unhook the UpdateCallin function
-	gadgetHandler.UpdateGadgetCallIn = oldUpdateGadgetCallIn
+	if gadgetHandler.UpdateGadgetCallIn == hookedUpdateGadgetCallIn then
+		gadgetHandler.UpdateGadgetCallIn = oldUpdateGadgetCallIn
+	end
 
-	Spring.Echo("unhooked UpdateCallin")
+	ProfilerEcho("unhooked UpdateCallin")
 
 	hookset = false
-	return false -- allow the unsynced chataction to execute too
+	inHook = false
 end
 
 --------------------------------------------------------------------------------
@@ -360,9 +353,87 @@ if gadgetHandler:IsSyncedCode() then
 	-- Synced Setup
 	--------------------------------------------------------------------------------
 
+	local profilingPlayers = {} -- [playerID] = true
+
+	local function isAuthorized(playerID)
+		if Spring.IsCheatingEnabled() then
+			return true
+		end
+		local playername = Spring.GetPlayerInfo(playerID, false)
+		if Game.demoPlayName and not playername then
+			return true -- a replay's viewer: synced code cannot see one
+		end
+		local accountID = BAR.Utilities.GetAccountID(playerID)
+		local devhelpers = _G.permissions.devhelpers -- (singleplayer grants it)
+		return devhelpers and (devhelpers[accountID] or (playername and devhelpers[playername]))
+	end
+
+	local function StopPlayer(playerID)
+		if not profilingPlayers[playerID] then
+			return
+		end
+		profilingPlayers[playerID] = nil
+		SendToUnsynced("prf_profiling", playerID, false)
+		if next(profilingPlayers) == nil then
+			KillHook()
+			gadgetHandler:RemoveGadgetCallIn("GameFrame", gadget)
+		end
+	end
+
+	local function StartPlayer(playerID)
+		if not isAuthorized(playerID) then
+			Spring.SendMessageToPlayer(playerID, "You are not authorized to use the gadget profiler")
+			return
+		end
+		profilingPlayers[playerID] = true
+		SendToUnsynced("prf_profiling", playerID, true)
+		StartHook()
+		gadget.GameFrame = gadget.GameFrame_
+		gadgetHandler:UpdateGadgetCallIn("GameFrame", gadget)
+
+		for _ = 1, CALIBRATION_CALLS do
+			hookPreRealFunction(CALIBRATION, "pass")
+			hookPostRealFunction(CALIBRATION, "pass")
+		end
+	end
+
+	-- synced code gets no PlayerRemoved
+	function gadget:GameFrame_(n)
+		if n % 30 ~= 0 then
+			return
+		end
+		for playerID in pairs(profilingPlayers) do
+			local _, active = Spring.GetPlayerInfo(playerID, false)
+			if active == false then -- (nil for a replay's viewer)
+				StopPlayer(playerID)
+			end
+		end
+	end
+
+	local function Profile(_, _, _, playerID)
+		if profilingPlayers[playerID] then
+			StopPlayer(playerID)
+		else
+			StartPlayer(playerID)
+		end
+		return false -- allow the unsynced chataction to execute too
+	end
+
+	local function KillProfiler(_, _, _, playerID)
+		StopPlayer(playerID)
+		return false
+	end
+
 	function gadget:Initialize()
-		gadgetHandler.actionHandler.AddChatAction(gadget, 'profile', StartHook, " : starts the gadget profiler") -- first hook the synced callins, then synced will come back and tell us to (really) start
-		gadgetHandler.actionHandler.AddChatAction(gadget, 'kill_profiler', KillHook, " : kills the gadget profiler") -- removes the profiler for everyone currently running it
+		gadgetHandler.actionHandler.AddChatAction(gadget, "profile", Profile, " : starts the gadget profiler") -- first hook the synced callins, then the unsynced chataction (really) starts it
+		gadgetHandler.actionHandler.AddChatAction(gadget, "kill_profiler", KillProfiler, " : kills the gadget profiler")
+	end
+
+	function gadget:Shutdown()
+		-- (tells the unsynced half too: 'disablegadget' reaches only this one)
+		for playerID in pairs(profilingPlayers) do
+			StopPlayer(playerID)
+		end
 	end
 else
 	--------------------------------------------------------------------------------
@@ -370,20 +441,71 @@ else
 	--------------------------------------------------------------------------------
 
 	local running = false
+	local profiling = false -- whether synced has this player down as profiling (it decides who may)
 
 	-- Per-callin drill-down state (only populated for the gadget currently drilled into).
 	-- Declared here, above Start/Kill, so every function captures the same upvalues.
-	local selectedGadget = nil    -- plain prefixed gname currently drilled into, or nil
-	local selectedSynced = false  -- which list (unsynced/synced) the selection came from
+	local selectedGadget = nil -- plain prefixed gname currently drilled into, or nil
+	local selectedSynced = false -- which list (unsynced/synced) the selection came from
 	local selectedCallinAvgs = {} -- { [cname] = { tLoad, sLoad } } smoothed, reset on selection
-	local clickableRows = {}      -- reused each frame: { {x1, y1, x2, y2, gname, synced}, ... }
-	local clickableRowCount = 0   -- how many entries of clickableRows are valid this frame
-	local columnReserve = 0       -- width reserved left of column 0 for the detail panel (0 when none)
+	local clickableRows = {} -- reused each frame: { {x1, y1, x2, y2, gname, synced}, ... }
+	local clickableRowCount = 0 -- how many entries of clickableRows are valid this frame
+	local columnReserve = 0 -- width reserved left of column 0 for the detail panel (0 when none)
 	local detailColour = "\255\255\255\255"
 
-	local timersSynced = {}
 	local startTickTimer
-	local memUsageSynced = {}
+
+	-- LuaUI's window (Gadget Profiler FlowUI2), while it listens: each tick's figures go to it in place of being
+	-- drawn here. It asks for its tick and for the gadget whose callins to smooth through config values.
+	-- Starting asks LuaUI for that window when the game has it (its widget switched on), and draws nothing here
+	-- while it comes up: this gadget's own list shows only without it (no FlowUI2, the widget unable to start) or
+	-- when asked for ("/luarules profile text").
+	local UI_STATS = "GadgetProfilerStats"
+	local UI_WIDGET = "Gadget Profiler FlowUI2"
+	local UI_WIDGET_FILE = "luaui/Widgets/dbg_gadget_profiler_flowui2.lua"
+	local UI_WAIT = 1.5 -- seconds given to the window to start listening
+	local uiWaitTimer = nil -- the window was asked for: at this time
+	local ownList = false -- "/luarules profile text"
+	local uiDetail = nil -- the gadget it has open, by its plain name (selectedSynced: which half)
+	local syncedPass = 0 -- seconds passing one synced callin to unsynced costs (see CALIBRATION)
+	local plainNames = {}
+
+	-- whether the figures go to LuaUI's window; nil while it is waited for (nothing drawn)
+	local function ToUI()
+		if ownList then
+			return false
+		elseif Script.LuaUI(UI_STATS) then
+			uiWaitTimer = nil
+			return true
+		elseif uiWaitTimer then
+			if spDiffTimers(spGetTimer(), uiWaitTimer, nil, highres) < UI_WAIT then
+				return nil
+			end
+			uiWaitTimer = nil
+		end
+		return false
+	end
+
+	-- a gadget's name without its prefix, colour codes and padding (a synced one's arrives from synced with them)
+	local function PlainName(gname)
+		local plain = plainNames[gname]
+		if not plain then
+			plain = gname2name[gname] or stringMatch(gname, "\255...([^\255]*)$") or gname
+			plain = stringMatch(plain, "^(.-)%s*$")
+			plainNames[gname] = plain
+		end
+		return plain
+	end
+
+	local function ReadUIDetail()
+		local side, name = stringMatch(Spring.GetConfigString("profiler_gadget_detail", ""), "^([su]):(.+)$")
+		local synced = side == "s"
+		if name ~= uiDetail or (name and synced ~= selectedSynced) then
+			uiDetail, selectedSynced = name, synced
+			selectedGadget = nil
+			selectedCallinAvgs = {} -- start a fresh smoothing window
+		end
+	end
 
 	local function SetDrawCallin(drawCallin)
 		-- when the profiler isn't running, the profiler gadget should have *no* draw callin
@@ -394,38 +516,56 @@ else
 	local function EnableMousePressCallin()
 		-- only claim mouse clicks while the profiler is drawn (for the drill-down)
 		rawset(gadget, "MousePress", gadget.MousePress_)
+		rawset(gadget, "MouseRelease", gadget.MouseRelease_)
 		gadgetHandler:UpdateGadgetCallIn("MousePress", gadget)
+		gadgetHandler:UpdateGadgetCallIn("MouseRelease", gadget)
 	end
 
 	local function DisableMousePressCallin()
 		-- If this gadget currently owns the mouse press sequence, release ownership
 		-- before detaching MousePress so gadgetHandler won't call into stale owner state.
-		if gadgetHandler.mouseOwner == gadget then
+		if gadgetHandler.DisownMouse then
+			gadgetHandler:DisownMouse()
+		elseif gadgetHandler.mouseOwner == gadget then
 			rawset(gadgetHandler, "mouseOwner", nil)
 		end
 		gadgetHandler:RemoveGadgetCallIn("MousePress", gadget)
+		gadgetHandler:RemoveGadgetCallIn("MouseRelease", gadget)
 	end
 
-	local function SyncedCallinStarted(_, gname, cname)
-		hookPreRealFunction(gname, cname)
+	-- (apart from the unsynced hooks' start: unsynced callins run inside synced ones)
+	local syncedTimer, syncedSpace
+
+	local function SyncedCallinStarted()
+		if not profiling then
+			return
+		end
+		syncedTimer = spGetTimer()
+		_, _, syncedSpace, _ = spGetLuaMemUsage()
 	end
 
 	local function SyncedCallinFinished(_, gname, cname)
-		local callinStatsUnsynced = callinStats
-		callinStats = callinStatsSYNCED
-
-		hookPostRealFunction(gname, cname)
-
-		callinStats = callinStatsUnsynced
+		if not profiling then
+			return
+		end
+		RecordCall(callinStatsSYNCED, gname, cname, syncedTimer, syncedSpace)
 	end
 
 	local function Start(optName, line, words, pID, _)
-		if running then
-			Kill(nil, nil, nil, pID, nil)
-		elseif pID == Spring.GetMyPlayerID() then
+		if profiling and not running and pID == Spring.GetLocalPlayerID() then
 			running = true
 
-			tick = (words and words[1] and tonumber(words[1])) or tick
+			-- "/luarules profile [seconds] [text]"
+			ownList = false
+			for _, word in ipairs(words or {}) do
+				tick = tonumber(word) or tick
+				ownList = ownList or word == "text"
+			end
+			uiWaitTimer = nil
+			if not ownList and not Script.LuaUI(UI_STATS) and VFS.FileExists(UI_WIDGET_FILE) then
+				Spring.SendCommands("luaui enablewidget " .. UI_WIDGET)
+				uiWaitTimer = spGetTimer()
+			end
 
 			if highres and true then -- this tests the timers for correctness
 				local starttime = Spring.GetTimer()
@@ -438,13 +578,11 @@ else
 				local endtime = Spring.GetTimer()
 				local endtimeus = Spring.GetTimerMicros()
 
-				Spring.Echo("GetTimer secs", Spring.DiffTimers( endtime,starttime, nil))
-				Spring.Echo("GetTimer msecs", Spring.DiffTimers( endtime, starttime,true))
-				Spring.Echo("GetTimerMicros secs", Spring.DiffTimers( endtimeus,starttimeus, nil, true))
-				Spring.Echo("GetTimerMicros msecs", Spring.DiffTimers( endtimeus, starttimeus,true, true))
+				ProfilerEcho("GetTimer secs", Spring.DiffTimers(endtime, starttime, nil))
+				ProfilerEcho("GetTimer msecs", Spring.DiffTimers(endtime, starttime, true))
+				ProfilerEcho("GetTimerMicros secs", Spring.DiffTimers(endtimeus, starttimeus, nil, true))
+				ProfilerEcho("GetTimerMicros msecs", Spring.DiffTimers(endtimeus, starttimeus, true, true))
 			end
-
-
 
 			StartHook() -- the unsynced one!
 			startTickTimer = spGetTimer()
@@ -452,16 +590,16 @@ else
 			SetDrawCallin(gadget.DrawScreen_)
 			EnableMousePressCallin()
 
-			Spring.Echo("luarules profiler started (player " .. pID .. ")")
+			ProfilerEcho("luarules profiler started (player " .. pID .. ")")
 		end
 	end
 
-	function Kill(_, _, _, pID, _)
+	local function Kill()
 		if running then
 			running = false
 
-			Spring.Echo("Killing...")
-			SetDrawCallin(nil)
+			ProfilerEcho("Killing...")
+			gadgetHandler:RemoveGadgetCallIn("DrawScreen", gadget)
 			DisableMousePressCallin()
 			KillHook()
 
@@ -469,26 +607,39 @@ else
 			selectedCallinAvgs = {}
 
 			startTickTimer = nil
-			timersSynced = {}
-			memUsageSynced = {}
 
-			Spring.Echo("luarules profiler killed (player " .. pID .. ")")
+			if Script.LuaUI(UI_STATS) then
+				Script.LuaUI.GadgetProfilerStats(false) -- stopped
+			end
+
+			ProfilerEcho("luarules profiler killed")
+		end
+	end
+
+	local function ProfilingChanged(_, playerID, nowProfiling)
+		if playerID == Spring.GetLocalPlayerID() then
+			profiling = nowProfiling
+			if not nowProfiling then
+				Kill()
+			end
 		end
 	end
 
 	function gadget:Initialize()
 		gadgetHandler.actionHandler.AddChatAction(gadget, "profile", Start)
-		gadgetHandler.actionHandler.AddChatAction(gadget, "kill_profiler", Kill)
 
+		gadgetHandler.actionHandler.AddSyncAction(gadget, "prf_profiling", ProfilingChanged) -- internal, not meant to be called by user
 		gadgetHandler.actionHandler.AddSyncAction(gadget, "prf_started_from_synced", SyncedCallinStarted) -- internal, not meant to be called by user
 		gadgetHandler.actionHandler.AddSyncAction(gadget, "prf_finished_from_synced", SyncedCallinFinished) -- internal, not meant to be called by user
+	end
+
+	function gadget:Shutdown()
+		Kill()
 	end
 
 	--------------------------------------------------------------------------------
 	-- Data
 	--------------------------------------------------------------------------------
-
-
 
 	local timeLoadAverages = {}
 	local spaceLoadAverages = {}
@@ -510,14 +661,14 @@ else
 		end
 	end
 
-	local totalLoads = {}
 	local allOverTimeSec = 0 -- currently unused
 
 	--------------------------------------------------------------------------------
 	-- Presentation
 	--------------------------------------------------------------------------------
 
-	local avgTLoad = {}
+	local avgTLoads = {}
+	local avgTLoadsSYNCED = {}
 
 	local sortedList = {}
 	local sortedListSYNCED = {}
@@ -566,7 +717,7 @@ else
 
 		-- time
 		local new_r = (tTime - minPerc) / percRange
-		local timeKey = name .. '_time'
+		local timeKey = name .. "_time"
 		redStr[timeKey] = redStr[timeKey] or 0
 		redStr[timeKey] = u * redStr[timeKey] + oneMinusU * new_r
 		local timeRedStrength = redStr[timeKey]
@@ -582,7 +733,7 @@ else
 			new_r = 0
 		end
 
-		local spaceKey = name .. '_space'
+		local spaceKey = name .. "_space"
 		redStr[spaceKey] = redStr[spaceKey] or 0
 		redStr[spaceKey] = u * redStr[spaceKey] + oneMinusU * new_r
 		local spaceColorFactor = 1 - redStr[spaceKey] * colorScaleFactor
@@ -590,8 +741,9 @@ else
 		return timeColourString, spaceColourString
 	end
 
-	local function ProcessCallinStats(stats, timeLoadAvgs, spaceloadAvgs, redStr, deltaTime, isSynced)
-		totalLoads = {}
+	-- `out` (LuaUI's window listening): every gadget's figures appended to its parallel arrays
+	local function ProcessCallinStats(stats, timeLoadAvgs, spaceloadAvgs, redStr, deltaTime, isSynced, out)
+		local avgTLoad = isSynced and avgTLoadsSYNCED or avgTLoads
 		local allOverTime = 0
 		local allOverSpace = 0
 		local n = 1
@@ -600,13 +752,26 @@ else
 
 		-- Only smooth the per-callin breakdown for the gadget being drilled into,
 		-- and only in the list (unsynced/synced) it was selected from.
-		local captureThisList = selectedGadget and (isSynced == selectedSynced)
+		local captureThisList = (selectedGadget or uiDetail) and (isSynced == selectedSynced)
 
 		local averageTime = Spring.GetConfigFloat("profiler_averagetime", 2)
 		local sortByLoad = Spring.GetConfigInt("profiler_sort_by_load", 1) == 1
 
+		-- the synced callins' passing cost, measured when it started; taken off each of their calls below
+		local pass = 0
+		if isSynced then
+			local measured = stats[CALIBRATION] and stats[CALIBRATION].pass
+			if measured then
+				if measured[5] > 0 then
+					syncedPass = measured[1] / measured[5]
+				end
+				stats[CALIBRATION] = nil
+			end
+			pass = syncedPass
+		end
+
 		-- Cache FPS and frame calculation
-		local frames = mathMin(1 / tick, Spring.GetFPS()) * retainSortTime
+		local frames = mathMin(1 / tick, mathMax(1, Spring.GetFPS())) * retainSortTime -- (0 fps: a division by 0)
 		local framesMinusOne = frames - 1
 
 		for gname, callins in pairs(stats) do
@@ -617,10 +782,15 @@ else
 			local cmax_space = 0
 			local cmaxname_space = "-"
 
-			local captureGadget = captureThisList and gname == selectedGadget
+			local captureGadget = captureThisList
+				and (gname == selectedGadget or (uiDetail ~= nil and PlainName(gname) == uiDetail))
 
 			for cname, c in pairs(callins) do
-				local c1, c2, c3, c4 = c[1], c[2], c[3], c[4]
+				local c1, c2, c3, c4, calls = c[1], c[2], c[3], c[4], c[5] or 0
+				c[5] = 0
+				if pass > 0 then
+					c1 = mathMax(0, c1 - calls * pass)
+				end
 				t = t + c1
 				if c2 > cmax_t then
 					cmax_t = c2
@@ -638,12 +808,14 @@ else
 				if captureGadget then
 					local relT = 100 * c1 / deltaTime
 					local relS = c3 / deltaTime
+					local relC = calls / deltaTime -- calls a second
 					local prev = selectedCallinAvgs[cname]
 					if prev then
 						prev[1] = CalcLoad(prev[1], relT, averageTime)
 						prev[2] = CalcLoad(prev[2], relS, averageTime)
+						prev[3] = CalcLoad(prev[3] or relC, relC, averageTime)
 					else
-						selectedCallinAvgs[cname] = { relT, relS }
+						selectedCallinAvgs[cname] = { relT, relS, relC }
 					end
 				end
 			end
@@ -664,9 +836,25 @@ else
 				avgTLoad[gname] = tLoad * 0.7
 			end
 			avgTLoad[gname] = ((avgTLoad[gname] * framesMinusOne) + tLoad) / frames
+			if out then
+				local i = out.n + 1
+				out.n = i
+				out.names[i], out.load[i], out.space[i] = PlainName(gname), tLoad, sLoad
+				out.share[i], out.heavy[i] = tTime, cmaxname_t
+			end
 			local tColourString, sColourString = GetRedColourStrings(tTime, sLoad, gname, redStr, deltaTime)
-			if not sortByLoad or avgTLoad[gname] >= 0.02 or sLoad >= 2 then -- only show heavy ones
-				sorted[n] = { name = gname2name[gname] or gname, plainname = gname, fullname = gname .. ' \255\200\200\200(' .. cmaxname_t .. ',' .. cmaxname_space .. ')', tLoad = tLoad, sLoad = sLoad, tTime = tTime, tColourString = tColourString, sColourString = sColourString, avgTLoad = avgTLoad[gname] }
+			if avgTLoad[gname] >= 0.02 or sLoad >= 2 then -- only show heavy ones
+				sorted[n] = {
+					name = gname2name[gname] or gname,
+					plainname = gname,
+					fullname = gname .. " \255\200\200\200(" .. cmaxname_t .. "," .. cmaxname_space .. ")",
+					tLoad = tLoad,
+					sLoad = sLoad,
+					tTime = tTime,
+					tColourString = tColourString,
+					sColourString = sColourString,
+					avgTLoad = avgTLoad[gname],
+				}
 				n = n + 1
 			end
 			allOverTime = allOverTime + tLoad
@@ -675,7 +863,9 @@ else
 		if sortByLoad then
 			tableSort(sorted, SortFunc)
 		else
-			tableSort(sorted, function(a, b) return a.name < b.name end)
+			tableSort(sorted, function(a, b)
+				return a.name < b.name
+			end)
 		end
 
 		sorted.allOverTime = allOverTime
@@ -756,13 +946,13 @@ else
 
 	-- Helper function to render percentage with dimmed leading zeros
 	local function DrawPercentWithDimmedZeros(colorString, value, x, y, fontSize, decimalPlaces)
-		local formatStr = '%.' .. (decimalPlaces or 3) .. 'f%%'
+		local formatStr = "%." .. (decimalPlaces or 3) .. "f%%"
 		local formatted = stringFormat(formatStr, value)
-		local leadingPart, significantPart = stringMatch(formatted, '^(0%.0*)(.+)$')
+		local leadingPart, significantPart = stringMatch(formatted, "^(0%.0*)(.+)$")
 
 		if leadingPart then
 			-- Has leading zeros - render them dimmed
-			gl.Text(colorString .. '\255\150\150\150' .. leadingPart, x, y, fontSize, "no")
+			gl.Text(colorString .. "\255\150\150\150" .. leadingPart, x, y, fontSize, "no")
 			local leadingWidth = gl.GetTextWidth(leadingPart) * fontSize
 			gl.Text(colorString .. significantPart, x + leadingWidth, y, fontSize, "no")
 		else
@@ -773,23 +963,23 @@ else
 
 	-- Helper function to render memory allocation with dimmed leading zeros and right-alignment
 	local function DrawMemoryWithDimmedZeros(colorString, value, x, y, fontSize, decimalPlaces, suffix)
-		local formatStr = '%.' .. (decimalPlaces or 1) .. 'f'
+		local formatStr = "%." .. (decimalPlaces or 1) .. "f"
 		local formatted = stringFormat(formatStr, value)
 		local fullText = formatted .. suffix
 
 		-- Calculate total width for right alignment with left padding
 		local totalWidth = gl.GetTextWidth(fullText) * fontSize
-		local rightAlignedX = x + (dataColWidth * 0.75) - totalWidth  -- Adjust to 75% to add more spacing
+		local rightAlignedX = x + (dataColWidth * 0.75) - totalWidth -- Adjust to 75% to add more spacing
 
 		-- Check if value is 0.0 (all zeros)
 		if tonumber(formatted) == 0 then
 			-- Render entire "0.0" dimmed and right-aligned
-			gl.Text(colorString .. '\255\150\150\150' .. fullText, rightAlignedX, y, fontSize, "no")
+			gl.Text(colorString .. "\255\150\150\150" .. fullText, rightAlignedX, y, fontSize, "no")
 		else
-			local leadingPart, significantPart = stringMatch(formatted, '^(0%.0*)(.+)$')
+			local leadingPart, significantPart = stringMatch(formatted, "^(0%.0*)(.+)$")
 			if leadingPart then
 				-- Has leading zeros - render them dimmed and right-aligned
-				gl.Text(colorString .. '\255\150\150\150' .. leadingPart, rightAlignedX, y, fontSize, "no")
+				gl.Text(colorString .. "\255\150\150\150" .. leadingPart, rightAlignedX, y, fontSize, "no")
 				local leadingWidth = gl.GetTextWidth(leadingPart) * fontSize
 				gl.Text(colorString .. significantPart .. suffix, rightAlignedX + leadingWidth, y, fontSize, "no")
 			else
@@ -820,7 +1010,7 @@ else
 				gl.Color(gadgetColor[1], gadgetColor[2], gadgetColor[3], 0.25)
 				gl.Rect(x - 5, textY - 3, x + colWidth - 15, textY + fontSize - 3)
 
-				gl.Color(1, 1, 1, 1)  -- Reset color
+				gl.Color(1, 1, 1, 1) -- Reset color
 			end
 		end
 
@@ -837,14 +1027,15 @@ else
 
 	local function NewSection(title)
 		RequireSpace(15)
-		if currentLineIndex ~= 0 then currentLineIndex = currentLineIndex + 3 end
+		if currentLineIndex ~= 0 then
+			currentLineIndex = currentLineIndex + 3
+		end
 		Text(title_colour, title, 2)
 		currentLineIndex = currentLineIndex + 1
 	end
 
 	-- Cache format strings
 	local noDataColor = "\255\200\200\200"
-	local maxnameColor = "\255\200\200\200"
 
 	local function DrawSortedList(list, name, isSynced)
 		NewSection(name)
@@ -873,20 +1064,9 @@ else
 			-- Draw tinted background and colored square for gadget line
 			local gadgetColor = gadgetNameColors[v.name]
 			if not gadgetColor then
-				-- Generate color on-the-fly if not already generated
-				local r, g, b = mathRandom(30, 255), mathRandom(30, 255), mathRandom(30, 255)
-				local maxChannel = mathMax(r, g, b)
-				if maxChannel < 150 then
-					local brightChannel = mathRandom(1, 3)
-					if brightChannel == 1 then
-						r = mathRandom(180, 255)
-					elseif brightChannel == 2 then
-						g = mathRandom(180, 255)
-					else
-						b = mathRandom(180, 255)
-					end
-				end
-				gadgetColor = {r / 255, g / 255, b / 255}
+				-- no unsynced half: take the colour from its coloured name
+				local r, g, b = stringByte(stringMatch(v.plainname, "\255(...)[^\255]*$"), 1, 3)
+				gadgetColor = { r / 255, g / 255, b / 255 }
 				gadgetNameColors[v.name] = gadgetColor
 			end
 
@@ -899,7 +1079,7 @@ else
 				gl.Color(gadgetColor[1], gadgetColor[2], gadgetColor[3], 0.25)
 				gl.Rect(x - 5, textY - 3, x + colWidth - 15, textY + fontSize - 3)
 
-				gl.Color(1, 1, 1, 1)  -- Reset color
+				gl.Color(1, 1, 1, 1) -- Reset color
 			end
 
 			-- Highlight the row that is currently drilled into
@@ -917,13 +1097,14 @@ else
 				r = {}
 				clickableRows[clickableRowCount] = r
 			end
-			r[1], r[2], r[3], r[4], r[5], r[6] = x - 12, textY - 3, x + colWidth - 15, textY + fontSize - 3, v.plainname, isSynced
+			r[1], r[2], r[3], r[4], r[5], r[6] =
+				x - 12, textY - 3, x + colWidth - 15, textY + fontSize - 3, v.plainname, isSynced
 
 			-- Draw percentage with dimmed zeros
 			DrawPercentWithDimmedZeros(tColour, tLoad, x + dataColWidth * 0, textY, fontSize, 3)
 
 			-- Draw memory with dimmed zeros
-			DrawMemoryWithDimmedZeros(sColour, sLoad, x + dataColWidth * 1, textY, fontSize, 1, 'kB/s')
+			DrawMemoryWithDimmedZeros(sColour, sLoad, x + dataColWidth * 1, textY, fontSize, 1, "kB/s")
 
 			-- Draw gadget name
 			Text(tColour, gname, 2)
@@ -933,15 +1114,24 @@ else
 		currentLineIndex = currentLineIndex + 1
 
 		-- Draw totals with dimmed zeros
-		DrawPercentWithDimmedZeros(totals_colour, list.allOverTime,
+		DrawPercentWithDimmedZeros(
+			totals_colour,
+			list.allOverTime,
 			initialX + dataColWidth * 0 - ColumnShift(),
 			initialY - lineSpace * currentLineIndex,
-			fontSize, 3)
+			fontSize,
+			3
+		)
 
-		DrawMemoryWithDimmedZeros(totals_colour, list.allOverSpace,
+		DrawMemoryWithDimmedZeros(
+			totals_colour,
+			list.allOverSpace,
 			initialX + dataColWidth * 1 - ColumnShift(),
 			initialY - lineSpace * currentLineIndex,
-			fontSize, 1, 'kB/s')
+			fontSize,
+			1,
+			"kB/s"
+		)
 
 		Text(totals_colour, "totals (" .. stringLower(name) .. ")", 2)
 	end
@@ -955,7 +1145,7 @@ else
 		-- Hide a callin only when BOTH its cpu and alloc rate are negligible; hidden
 		-- callins still count towards the total so it stays accurate.
 		local minCallinPerc = 0.003 -- % of running time
-		local minCallinKB = 0.1     -- kB/s allocated
+		local minCallinKB = 0.1 -- kB/s allocated
 
 		local list = {}
 		local hidden = 0
@@ -969,7 +1159,9 @@ else
 				hidden = hidden + 1
 			end
 		end
-		tableSort(list, function(a, b) return a.tLoad > b.tLoad end)
+		tableSort(list, function(a, b)
+			return a.tLoad > b.tLoad
+		end)
 
 		local colW = fontSize * 8 -- one column width, wide enough for "9999.9 kB/s"
 		local timeColX = x
@@ -993,7 +1185,8 @@ else
 			return ly
 		end
 
-		local label = (selectedSynced and "\255\200\200\255[synced] " .. detailColour or "") .. (gname2name[selectedGadget] or selectedGadget)
+		local label = (selectedSynced and "\255\200\200\255[synced] " .. detailColour or "")
+			.. (gname2name[selectedGadget] or selectedGadget)
 		gl.Text(title_colour .. "CALLIN BREAKDOWN  " .. detailColour .. label, x, line(1), fontSize, "no")
 
 		local hy = line()
@@ -1005,17 +1198,23 @@ else
 			local v = list[i]
 			local ry = line()
 			DrawPercentWithDimmedZeros(detailColour, v.tLoad, timeColX, ry, fontSize, 3)
-			DrawMemoryWithDimmedZeros(detailColour, v.sLoad, allocsColX, ry, fontSize, 1, 'kB/s')
+			DrawMemoryWithDimmedZeros(detailColour, v.sLoad, allocsColX, ry, fontSize, 1, "kB/s")
 			gl.Text(detailColour .. v.name, callinColX, ry, fontSize, "no")
 		end
 
 		local ty = line()
 		DrawPercentWithDimmedZeros(totals_colour, total_t, timeColX, ty, fontSize, 2)
-		DrawMemoryWithDimmedZeros(totals_colour, total_s, allocsColX, ty, fontSize, 0, 'kB/s')
+		DrawMemoryWithDimmedZeros(totals_colour, total_s, allocsColX, ty, fontSize, 0, "kB/s")
 		gl.Text(totals_colour .. "total", callinColX, ty, fontSize, "no")
 
 		if hidden > 0 then
-			gl.Text(totals_colour .. '\255\140\140\140' .. stringFormat("(%d negligible callins hidden)", hidden), x, line(), fontSize, "no")
+			gl.Text(
+				totals_colour .. "\255\140\140\140" .. stringFormat("(%d negligible callins hidden)", hidden),
+				x,
+				line(),
+				fontSize,
+				"no"
+			)
 		end
 
 		line() -- blank separator before the close hint
@@ -1031,9 +1230,21 @@ else
 			return
 		end
 
+		inHook = false -- (never drawn from inside a hook: left behind by a callin that raised an error)
+
 		if not next(callinStats) and not next(callinStatsSYNCED) then
-			Spring.Echo("no data in profiler!")
+			ProfilerEcho("no data in profiler!")
 			return
+		end
+
+		local toUI = ToUI()
+		if toUI == nil then
+			return
+		elseif toUI then
+			local wanted = Spring.GetConfigFloat("profiler_gadget_tick", 0)
+			if wanted > 0 then
+				tick = wanted
+			end
 		end
 
 		local deltaTime = spDiffTimers(spGetTimer(), startTickTimer, nil, highres)
@@ -1041,10 +1252,63 @@ else
 		if deltaTime >= tick then
 			startTickTimer = spGetTimer()
 
-			sortedList = ProcessCallinStats(callinStats, timeLoadAverages, spaceLoadAverages, redStrength, deltaTime, false)
-			sortedListSYNCED = ProcessCallinStats(callinStatsSYNCED, timeLoadAveragesSYNCED, spaceLoadAveragesSYNCED, redStrengthSYNCED, deltaTime, true)
+			local out
+			if toUI then
+				ReadUIDetail()
+				out = { n = 0, names = {}, load = {}, space = {}, share = {}, heavy = {} }
+			end
+
+			sortedList =
+				ProcessCallinStats(callinStats, timeLoadAverages, spaceLoadAverages, redStrength, deltaTime, false, out)
+			local unsyncedCount = out and out.n
+			sortedListSYNCED = ProcessCallinStats(
+				callinStatsSYNCED,
+				timeLoadAveragesSYNCED,
+				spaceLoadAveragesSYNCED,
+				redStrengthSYNCED,
+				deltaTime,
+				true,
+				out
+			)
 
 			luarulesMemory, _, globalMemory, _, unsyncedMemory, _, syncedMemory, _ = spGetLuaMemUsage()
+
+			if out then
+				-- parallel arrays (cross-state calls copy their arguments; arrays copy cheapest): the unsynced
+				-- gadgets first, then the synced; the open gadget's callins
+				local callins, callinTime, callinSpace, callinCalls = {}, {}, {}, {}
+				if uiDetail then
+					local c = 0
+					for cname, avg in pairs(selectedCallinAvgs) do
+						c = c + 1
+						callins[c], callinTime[c], callinSpace[c], callinCalls[c] = cname, avg[1], avg[2], avg[3] or 0
+					end
+				end
+				Script.LuaUI.GadgetProfilerStats(
+					out.names,
+					unsyncedCount,
+					out.load,
+					out.space,
+					out.share,
+					out.heavy,
+					deltaTime,
+					tick,
+					luarulesMemory,
+					globalMemory,
+					unsyncedMemory,
+					syncedMemory,
+					callins,
+					callinTime,
+					callinSpace,
+					callinCalls,
+					syncedPass
+				)
+			end
+		end
+
+		if toUI then
+			clickableRowCount = 0 -- (nothing drawn here: nothing to click)
+			return
 		end
 
 		currentLineIndex = 0
@@ -1075,15 +1339,19 @@ else
 		local totalTime = (sortedList.allOverTime or 0) + (sortedListSYNCED.allOverTime or 0)
 		local totalSpace = (sortedList.allOverSpace or 0) + (sortedListSYNCED.allOverSpace or 0)
 
-		Line(0, totals_colour,
+		Line(
+			0,
+			totals_colour,
 			nil,
-			stringFormat('%.1f%%', totalTime),
+			stringFormat("%.1f%%", totalTime),
 			"total percentage of running time spent in luarules callins"
 		)
 
-		Line(0, totals_colour,
+		Line(
+			0,
+			totals_colour,
 			nil,
-			stringFormat('%.0f', totalSpace) .. 'kB/s',
+			stringFormat("%.0f", totalSpace) .. "kB/s",
 			"total rate of mem allocation by luarules callins"
 		)
 
@@ -1093,11 +1361,16 @@ else
 		local unsyncedPercent = 100 * unsyncedMemory / globalMemory
 		local syncedPercent = 100 * syncedMemory / globalMemory
 
-		Line(1, title_colour, 'total lua memory usage is ' .. stringFormat('%.0f', globalMemMB) .. 'MB, of which:')
+		Line(1, title_colour, "total lua memory usage is " .. stringFormat("%.0f", globalMemMB) .. "MB, of which:")
 
-		Line(1, totals_colour, nil, stringFormat('%.0f', luarulesPercent) .. '% is from unsynced luarules')
-		Line(0, totals_colour, nil, stringFormat('%.0f', unsyncedPercent) .. '% is from unsynced states (luarules+luagaia+luaui)')
-		Line(0, totals_colour, nil, stringFormat('%.0f', syncedPercent) .. '% is from synced states (luarules+luagaia)')
+		Line(1, totals_colour, nil, stringFormat("%.0f", luarulesPercent) .. "% is from unsynced luarules")
+		Line(
+			0,
+			totals_colour,
+			nil,
+			stringFormat("%.0f", unsyncedPercent) .. "% is from unsynced states (luarules+luagaia+luaui)"
+		)
+		Line(0, totals_colour, nil, stringFormat("%.0f", syncedPercent) .. "% is from synced states (luarules+luagaia)")
 
 		Line(1, title_colour, "All data excludes load from garbage collection & executing GL calls")
 		Line(0, title_colour, "Callins in brackets are heaviest per gadget for (time,allocs)")
@@ -1127,6 +1400,15 @@ else
 				end
 				return true -- consume the click so it doesn't fall through to the map
 			end
+		end
+		return false
+	end
+
+	function gadget:MouseRelease_()
+		if gadgetHandler.DisownMouse then
+			gadgetHandler:DisownMouse()
+		elseif gadgetHandler.mouseOwner == gadget then
+			rawset(gadgetHandler, "mouseOwner", nil)
 		end
 		return false
 	end

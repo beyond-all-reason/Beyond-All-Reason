@@ -2,7 +2,7 @@ return {
 	legrwall = {
 		maxacc = 0,
 		energycost = 6000,
-		metalcost = 1250,
+		metalcost = 1060,
 		buildpic = "legrwall.DDS",
 		buildtime = 12000,
 		canrepeat = false,
@@ -18,7 +18,7 @@ return {
 		hidedamage = true,
 		levelground = false,
 		mass = 10000000000,
-		health = 9600,
+		health = 5600,
 		maxslope = 24,
 		maxwaterdepth = 0,
 		nochasecategory = "MOBILE",
@@ -38,10 +38,11 @@ return {
 			buildinggrounddecalsizey = 5,
 			buildinggrounddecalsizex = 5,
 			buildinggrounddecaldecayspeed = 30,
-			unitgroup = 'weapon',
+			unitgroup = "weapon",
 			decoyfor = "armfort",
 			model_author = "Tharsis",
 			normaltex = "unittextures/leg_normal.dds",
+			reaimtime = 4,
 			removewait = true,
 			subfolder = "CorBuildings/LandDefenceOffence",
 			techlevel = 2,
@@ -82,8 +83,7 @@ return {
 			},
 		},
 		sfxtypes = {
-			explosiongenerators = {
-			},
+			explosiongenerators = {},
 		},
 		sounds = {
 			canceldestruct = "cancel2",
@@ -139,7 +139,6 @@ return {
 				soundhit = "mavgun3",
 				soundhitwet = "splshbig",
 				soundstart = "lancefire",
-				soundstartvolume = 26,
 				thickness = 3,
 				tolerance = 6000,
 				turret = true,

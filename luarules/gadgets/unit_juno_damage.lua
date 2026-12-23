@@ -2,14 +2,14 @@ local gadget = gadget ---@type Gadget
 
 function gadget:GetInfo()
 	return {
-		name = 'Juno Damage',
-		desc = 'Handles Juno damage',
-		author = 'Niobium, Bluestone',
-		version = 'v2.0',
-		date = '05/2013',
-		license = 'GNU GPL, v2 or later',
+		name = "Juno Damage",
+		desc = "Handles Juno damage",
+		author = "Niobium, Bluestone",
+		version = "v2.0",
+		date = "05/2013",
+		license = "GNU GPL, v2 or later",
 		layer = 0,
-		enabled = not Spring.GetModOptions().junorework
+		enabled = not Spring.GetModOptions().junorework,
 	}
 end
 
@@ -17,121 +17,22 @@ end
 -- Synced only
 ----------------------------------------------------------------
 if gadgetHandler:IsSyncedCode() then
-
 	----------------------------------------------------------------
 	-- Config
 	----------------------------------------------------------------
-	local tokillUnitsNames = {
-		['armarad'] = true,
-		['armaser'] = true,
-		['armason'] = true,
-		['armeyes'] = true,
-		['armfrad'] = true,
-		['armjam'] = true,
-		['armjamt'] = true,
-		['armmark'] = true,
-		['armrad'] = true,
-		['armseer'] = true,
-		['armsjam'] = true,
-		['armsonar'] = true,
-		['armveil'] = true,
-		['corarad'] = true,
-		['corason'] = true,
-		['coreter'] = true,
-		['coreyes'] = true,
-		['corfrad'] = true,
-		['corjamt'] = true,
-		['corrad'] = true,
-		['legjam'] = true,
-		['legrad'] = true,
-		['corshroud'] = true,
-		['corsjam'] = true,
-		['corsonar'] = true,
-		['corspec'] = true,
-		['corvoyr'] = true,
-		['corvrad'] = true,
-		['legarad'] = true,
-		['legajam'] = true,
-		['legavrad'] = true,
-		['legavjam'] = true,
-		['legaradk'] = true,
-		['legajamk'] = true,
-		['legfrad'] = true,
-
-		['armmine1'] = true,
-		['armmine2'] = true,
-		['armmine3'] = true,
-		['armfmine3'] = true,
-		['cormine1'] = true,
-		['cormine2'] = true,
-		['cormine3'] = true,
-		['cormine4'] = true,
-		['corfmine3'] = true,
-		['legmine1'] = true,
-		['legmine2'] = true,
-		['legmine3'] = true,
-
-		['corfav'] = true,
-		['armfav'] = true,
-		['armflea'] = true,
-		['legscout'] = true,
-		['raptor_land_swarmer_brood_t2_v1'] = true,
-		['raptor_land_kamikaze_basic_t2_v1'] = true,
-		['raptor_land_kamikaze_emp_t2_v1'] = true,
-		['raptor_land_kamikaze_basic_t4_v1'] = true,
-		['raptor_land_kamikaze_emp_t4_v1'] = true,
-		['scavmist'] = true,
-		['scavmistxl'] = true,
-		['scavmistxxl'] = true,
-	}
-	-- convert unitname -> unitDefID
+	-- customparams.juno_kill (or customparams.mine) marks units destroyed by the juno pulse;
+	-- customparams.juno_deny marks units also destroyed by the lingering denial ring
 	local tokillUnits = {}
-	for name, params in pairs(tokillUnitsNames) do
-		if UnitDefNames[name] then
-			tokillUnits[UnitDefNames[name].id] = params
-		end
-	end
-	tokillUnitsNames = nil
-
-	local todenyUnitsNames = {
-		['corfav'] = true,
-		['armfav'] = true,
-		['armflea'] = true,
-		['legscout'] = true,
-		['raptor_land_swarmer_brood_t2_v1'] = true,
-		['raptor_land_kamikaze_basic_t2_v1'] = true,
-		['raptor_land_kamikaze_emp_t2_v1'] = true,
-		['raptor_land_kamikaze_basic_t4_v1'] = true,
-		['raptor_land_kamikaze_emp_t4_v1'] = true,
-		['scavmist'] = true,
-		['scavmistxl'] = true,
-		['scavmistxxl'] = true,
-	}
-	-- convert unitname -> unitDefID
 	local todenyUnits = {}
-	for name, params in pairs(todenyUnitsNames) do
-		if UnitDefNames[name] then
-			todenyUnits[UnitDefNames[name].id] = params
+	for unitDefID, unitDef in pairs(UnitDefs) do
+		local cp = unitDef.customParams
+		if cp.juno_kill or cp.mine then
+			tokillUnits[unitDefID] = true
+		end
+		if cp.juno_deny then
+			todenyUnits[unitDefID] = true
 		end
 	end
-	todenyUnitsNames = nil
-
-
-	for udid, ud in pairs(UnitDefs) do
-		for id, v in pairs(tokillUnits) do
-			if string.find("_scav", ud.name) and string.sub(UnitDefs[id].name, 1, -5) == ud.name then
-			--if string.find(ud.name, UnitDefs[id].name) then
-				tokillUnits[udid] = v
-			end
-		end
-		for id, v in pairs(todenyUnits) do
-			if string.find("_scav", ud.name) and string.sub(UnitDefs[id].name, 1, -5) == ud.name then
-			--if string.find(ud.name, UnitDefs[id].name) then
-				todenyUnits[udid] = v
-			end
-		end
-	end
-
 
 	--config -- see also in unsynced
 	local radius = 450 --outer radius of area denial ring. This value is used in gui_attack_aoe.lua, make sure to keep them in sync
@@ -150,6 +51,7 @@ if gadgetHandler:IsSyncedCode() then
 	local SpGetUnitPosition = Spring.GetUnitPosition
 	local SpGetGroundHeight = Spring.GetGroundHeight
 	local SpSpawnCEG = Spring.SpawnCEG
+	local SpAddUnitExperience = Spring.AddUnitExperience
 	local Mmin = math.min
 	local Mfloor = math.floor
 	local Msqrt = math.sqrt
@@ -161,7 +63,7 @@ if gadgetHandler:IsSyncedCode() then
 	local DEBUG_JUNO_IMPACT = false
 	local debugImpactX = 1300
 	local debugImpactZ = 2900
-	local debugIntervalFrames = (effectlength + 5) * 30  -- effectlength seconds + 5 idle seconds, at 30fps
+	local debugIntervalFrames = (effectlength + 5) * 30 -- effectlength seconds + 5 idle seconds, at 30fps
 
 	local stormPulseIntervalFrames = 33
 	local stormPulseJitterFrames = 15
@@ -187,12 +89,12 @@ if gadgetHandler:IsSyncedCode() then
 	-- kill appropriate things from initial juno blast --
 
 	local junoWeaponsNames = {
-		["armjuno_juno_pulse"] = true,
-		["legjuno_juno_pulse"] = true,
-		["corjuno_juno_pulse"] = true,
-		["armjuno_scav_juno_pulse"] = true,
-		["legjuno_scav_juno_pulse"] = true,
-		["corjuno_scav_juno_pulse"] = true,
+		armjuno_juno_pulse = true,
+		legjuno_juno_pulse = true,
+		corjuno_juno_pulse = true,
+		armjuno_scav_juno_pulse = true,
+		legjuno_scav_juno_pulse = true,
+		corjuno_scav_juno_pulse = true,
 	}
 	-- convert unitname -> unitDefID
 	local junoWeapons = {}
@@ -203,6 +105,8 @@ if gadgetHandler:IsSyncedCode() then
 	end
 	junoWeaponsNames = nil
 
+	local experienceMod = 0.3
+
 	function gadget:UnitDamaged(uID, uDefID, uTeam, damage, paralyzer, weaponID, projID, aID, aDefID, aTeam)
 		if junoWeapons[weaponID] and tokillUnits[uDefID] then
 			if uID and SpValidUnitID(uID) then
@@ -211,6 +115,12 @@ if gadgetHandler:IsSyncedCode() then
 					SpawnJunoDamageEffects(px, py, pz, aTeam)
 				end
 				if aID and SpValidUnitID(aID) then
+					local health, healthMax = Spring.GetUnitHealth(uID)
+					local attackerPower = UnitDefs[aDefID].power
+					local defenderPower = UnitDefs[uDefID].power
+					local scaledExpMod = 0.1 * experienceMod * (defenderPower / attackerPower)
+					local scaledDamage = math.max(health / healthMax, 0)
+					SpAddUnitExperience(aID, scaledExpMod * scaledDamage)
 					SpDestroyUnit(uID, false, false, aID)
 				else
 					SpDestroyUnit(uID, false, false) -- leavewreck, makeselfdexplosion
@@ -223,27 +133,69 @@ if gadgetHandler:IsSyncedCode() then
 	local centers = {} --table of where juno missiles hit etc
 	local counter = 1 --index each explosion of juno missile with this counter
 
+	local denyUnits = {} -- dying units stay in here, the area query returns those too
+	local denyUnitCount = 0
+	local maxScannedUnits = 15 -- with more of them on the map every zone runs the area query
+	local noUnits = {}
+
+	function gadget:UnitCreated(unitID, unitDefID)
+		local isDenyUnit = todenyUnits[unitDefID]
+		if isDenyUnit ~= denyUnits[unitID] then
+			denyUnits[unitID] = isDenyUnit
+			denyUnitCount = denyUnitCount + (isDenyUnit and 1 or -1)
+		end
+	end
+
+	local function dropFreedDenyUnits()
+		local remaining, count = {}, 0
+		for unitID in pairs(denyUnits) do
+			if SpValidUnitID(unitID) then
+				remaining[unitID] = true
+				count = count + 1
+			end
+		end
+		denyUnits, denyUnitCount = remaining, count
+	end
+
+	local function mayHaveUnitInRing(x, z, q)
+		if denyUnitCount > maxScannedUnits then
+			return true
+		end
+		local outer = q * radius + 1 -- the query decides units on the edge
+		local outerSq = outer * outer
+		local innerSq = (q * (radius - width)) * (q * (radius - width))
+		for unitID in pairs(denyUnits) do
+			local px, _, pz, midX, _, midZ = SpGetUnitPosition(unitID, true)
+			if px then
+				local dx, dz = x - px, z - pz
+				local midDx, midDz = x - midX, z - midZ
+				if dx * dx + dz * dz > innerSq and midDx * midDx + midDz * midDz <= outerSq then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
 	function gadget:Initialize()
-		if WeaponDefNames.armjuno_juno_pulse then
-			Script.SetWatchExplosion(WeaponDefNames.armjuno_juno_pulse.id, true)
+		Spring.SetGameRulesParam("juno_area_denial_radius", radius) -- read by gui_attack_aoe.lua
+		for weaponDefID in pairs(junoWeapons) do
+			gadgetHandler:RegisterExplosion(weaponDefID)
 		end
-		if WeaponDefNames.legjuno_juno_pulse then
-			Script.SetWatchExplosion(WeaponDefNames.legjuno_juno_pulse.id, true)
-		end
-		if WeaponDefNames.corjuno_juno_pulse then
-			Script.SetWatchExplosion(WeaponDefNames.corjuno_juno_pulse.id, true)
+		for _, unitID in ipairs(Spring.GetAllUnits()) do
+			gadget:UnitCreated(unitID, SpGetUnitDefID(unitID))
 		end
 	end
 
 	function gadget:Explosion(weaponID, px, py, pz, ownerID)
-		if junoWeapons[weaponID] then
-			local curtime = SpGetGameSeconds()
-			local ownerTeam = ownerID and SpGetUnitTeam(ownerID)
-			local junoExpl = { x = px, y = py, z = pz, t = curtime, f = SpGetGameFrame(), o = ownerID, ownerTeam = ownerTeam }
-			centers[counter] = junoExpl
-			--SendToUnsynced("AddToCenters", counter, px, py, pz, curtime)
-			counter = counter + 1
-		end
+		dropFreedDenyUnits()
+		local curtime = SpGetGameSeconds()
+		local ownerTeam = ownerID and SpGetUnitTeam(ownerID)
+		local junoExpl =
+			{ x = px, y = py, z = pz, t = curtime, f = SpGetGameFrame(), o = ownerID, ownerTeam = ownerTeam }
+		centers[counter] = junoExpl
+		--SendToUnsynced("AddToCenters", counter, px, py, pz, curtime)
+		counter = counter + 1
 	end
 
 	local lastupdate = -1
@@ -254,7 +206,7 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:GameFrame(frame)
 		--if frame == 10 then
 		--seems that SendToUnsynced has to happen after
-		--SendToUnsynced("RecieveConstants", width, radius, effectlength, fadetime)
+		--SendToUnsynced("ReceiveConstants", width, radius, effectlength, fadetime)
 		--end
 
 		if DEBUG_JUNO_IMPACT and frame % debugIntervalFrames == 0 then
@@ -264,7 +216,16 @@ if gadgetHandler:IsSyncedCode() then
 			local debugExpl = { x = debugImpactX, y = debugY, z = debugImpactZ, t = curtime, f = frame }
 			centers[counter] = debugExpl
 			counter = counter + 1
-			Spring.Echo("[juno_damage DEBUG] spawned juno impact at (" .. debugImpactX .. ", " .. debugY .. ", " .. debugImpactZ .. ") frame=" .. frame)
+			Spring.Echo(
+				"[juno_damage DEBUG] spawned juno impact at ("
+					.. debugImpactX
+					.. ", "
+					.. debugY
+					.. ", "
+					.. debugImpactZ
+					.. ") frame="
+					.. frame
+			)
 		end
 
 		local curtime = SpGetGameSeconds()
@@ -289,19 +250,32 @@ if gadgetHandler:IsSyncedCode() then
 						local lz = expl.z + Msin(angle) * dist
 						local ly = SpGetGroundHeight(lx, lz) + stormHeightOffset
 						local sizeScale = stormSizeMin + hash01(seed + 7.7) * (stormSizeMax - stormSizeMin)
-						local intensityScale = stormIntensityMin + hash01(seed + 11.3) * (stormIntensityMax - stormIntensityMin)
-						GG.SpawnEnvironmentalLightning("junoareastorm", lx, ly, lz, sizeScale, intensityScale, expl.ownerTeam)
+						local intensityScale = stormIntensityMin
+							+ hash01(seed + 11.3) * (stormIntensityMax - stormIntensityMin)
+						GG.SpawnEnvironmentalLightning(
+							"junoareastorm",
+							lx,
+							ly,
+							lz,
+							sizeScale,
+							intensityScale,
+							expl.ownerTeam
+						)
 
 						expl.pulseCount = expl.pulseCount + 1
 						local jitterSeed = (expl.f or frame) * 0.021 + counter * 4.913 + expl.pulseCount * 1.771
 						local signedJitter = (hash01(jitterSeed) * 2 - 1) * stormPulseJitterFrames
 						local nextInterval = Mfloor(stormPulseIntervalFrames + signedJitter)
-						if nextInterval < 8 then nextInterval = 8 end
+						if nextInterval < 8 then
+							nextInterval = 8
+						end
 						expl.nextStormFrame = frame + nextInterval
 					end
 				end
 
-				local unitIDsBig = SpGetUnitsInCylinder(expl.x, expl.z, q * radius)
+				local unitIDsBig = mayHaveUnitInRing(expl.x, expl.z, q)
+						and SpGetUnitsInCylinder(expl.x, expl.z, q * radius)
+					or noUnits
 
 				for i = 1, #unitIDsBig do
 					-- linear and not O(n^2)
@@ -320,10 +294,13 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			else
 				--SendToUnsynced("RemoveFromCenters", counter)
-				table.remove(centers, counter)
+				centers[counter] = nil
 			end
 
-			if expl.t + fadetime >= curtime or expl.t + effectlength - fadetime <= curtime and curtime <= expl.t + effectlength then
+			if
+				expl.t + fadetime >= curtime
+				or expl.t + effectlength - fadetime <= curtime and curtime <= expl.t + effectlength
+			then
 				update = true -- fast update during fade in/out
 			end
 		end
@@ -596,7 +573,6 @@ else
 		end
 
 
-	]]--
-
+	]]
+	--
 end
-

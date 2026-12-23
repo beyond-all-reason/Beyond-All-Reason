@@ -1,8 +1,8 @@
 local smallTeamThreshold = 4
 local initialized = false
-local settings = { }
+local settings = {}
 
-local holidaysList = VFS.Include("common/holidays.lua")
+local holidaysList = require("common/holidays")
 
 local function getSettings()
 	if initialized then
@@ -10,7 +10,8 @@ local function getSettings()
 	end
 
 	local allyTeamCount, playerCount = 0, 0
-	local isSinglePlayer, is1v1, isTeams, isBigTeams, isSmallTeams, isRaptors, isScavengers, isPvE, isCoop, isFFA, isSandbox = false, false, false, false, false, false, false, false, false, false, false
+	local isSinglePlayer, is1v1, isTeams, isBigTeams, isSmallTeams, isRaptors, isScavengers, isPvE, isCoop, isFFA, isSandbox =
+		false, false, false, false, false, false, false, false, false, false, false
 	local scavTeamID, scavAllyTeamID, raptorTeamID, raptorAllyTeamID
 	local isHoliday = {}
 
@@ -28,7 +29,7 @@ local function getSettings()
 			local isAllyTeamValid = true
 
 			for _, teamID in ipairs(teamList) do
-				if select (4, Spring.GetTeamInfo(teamID, false)) then
+				if select(4, Spring.GetTeamInfo(teamID, false)) then
 					allyteamEntirelyHuman = false
 				else
 					local teamPlayers = Spring.GetPlayerList(teamID)
@@ -55,12 +56,12 @@ local function getSettings()
 			end
 
 			if isAllyTeamValid then
-				allyTeamList[#allyTeamList+1] = allyTeamID
-				allyTeamSizes[#allyTeamSizes+1] = #teamList
+				allyTeamList[#allyTeamList + 1] = allyTeamID
+				allyTeamSizes[#allyTeamSizes + 1] = #teamList
 			end
 
 			if allyteamEntirelyHuman then
-				entirelyHumanAllyTeams[#entirelyHumanAllyTeams+1] = allyTeamID
+				entirelyHumanAllyTeams[#entirelyHumanAllyTeams + 1] = allyTeamID
 			end
 		end
 	end
@@ -102,10 +103,16 @@ local function getSettings()
 		for holiday, dates in pairs(holidaysList) do
 			local afterStart = false
 			local beforeEnd = false
-			if (dates.firstDay.month == currentMonth and dates.firstDay.day <= currentDay) or (dates.firstDay.month < currentMonth) then
+			if
+				(dates.firstDay.month == currentMonth and dates.firstDay.day <= currentDay)
+				or (dates.firstDay.month < currentMonth)
+			then
 				afterStart = true
 			end
-			if (dates.lastDay.month == currentMonth and dates.lastDay.day >= currentDay) or (dates.lastDay.month > currentMonth) then
+			if
+				(dates.lastDay.month == currentMonth and dates.lastDay.day >= currentDay)
+				or (dates.lastDay.month > currentMonth)
+			then
 				beforeEnd = true
 			end
 
@@ -144,48 +151,129 @@ local function getSettings()
 	return settings
 end
 
+-- Published by unit_builder_priority: the pull of passive builders that the engine does not see
+-- while they are restricted. Readable by allies and spectators only.
+local HIDDEN_METAL_PULL_PARAM = "hiddenMetalPull"
+local HIDDEN_ENERGY_PULL_PARAM = "hiddenEnergyPull"
+
 return {
+	---Same as Spring.GetTeamResources, but with the pull corrected for the restricted passive builders.
+	---@param teamID TeamID
+	---@param resource "metal"|"energy"
+	---@return number? current
+	---@return number? storage
+	---@return number? pull Engine pull plus the hidden pull of restricted passive builders
+	---@return number? income
+	---@return number? expense
+	---@return number? share
+	---@return number? sent
+	---@return number? received
+	---@return number? excess
+	GetTeamRealResources = function(teamID, resource)
+		local current, storage, pull, income, expense, share, sent, received, excess =
+			Spring.GetTeamResources(teamID, resource)
+		if pull then -- Spring.GetTeamResources can still return nil on enemies when called with CallAsTeam or from unsynced (allied mask); this nil check IS necessary
+			local hiddenParam = string.sub(resource, 1, 1) == "m" and HIDDEN_METAL_PULL_PARAM
+				or HIDDEN_ENERGY_PULL_PARAM
+			pull = pull + (Spring.GetTeamRulesParam(teamID, hiddenParam) or 0) -- supposedly never nil if the returned pull is non-nil (share the same allied mask as Spring.GetTeamResources());
+			-- but gadgets layering *might* still cause this to be called before we had the chance to Initialize() the zero values.
+		end
+		return current, storage, pull, income, expense, share, sent, received, excess
+	end,
 	---Get number of ally teams (humans and AIs, but not Raptors and Scavengers).
-	GetAllyTeamCount = function() return getSettings().allyTeamCount end,
+	GetAllyTeamCount = function()
+		return getSettings().allyTeamCount
+	end,
 	---Get ally team list (humans and AIs, but not Raptors and Scavengers).
 	---@return integer[] allyTeamList table[i] = allyTeamID
-	GetAllyTeamList  = function () return getSettings().allyTeamList end,
+	GetAllyTeamList = function()
+		return getSettings().allyTeamList
+	end,
 	---@return integer? playerCount Get number of players in a game, nil If it's an AI only game.
-	GetPlayerCount   = function () return getSettings().playerCount end,
+	GetPlayerCount = function()
+		return getSettings().playerCount
+	end,
 	Gametype = {
 		---@return boolean
-		IsSinglePlayer = function () return getSettings().isSinglePlayer end,
+		IsSinglePlayer = function()
+			return getSettings().isSinglePlayer
+		end,
 		---@return boolean
-		Is1v1          = function () return getSettings().is1v1          end,
+		Is1v1 = function()
+			return getSettings().is1v1
+		end,
 		---@return boolean
-		IsTeams        = function () return getSettings().isTeams        end,
+		IsTeams = function()
+			return getSettings().isTeams
+		end,
 		---@return boolean
-		IsBigTeams     = function () return getSettings().isBigTeams     end,
+		IsBigTeams = function()
+			return getSettings().isBigTeams
+		end,
 		---@return boolean
-		IsSmallTeams   = function () return getSettings().isSmallTeams   end,
+		IsSmallTeams = function()
+			return getSettings().isSmallTeams
+		end,
 		---@return boolean
-		IsRaptors      = function () return getSettings().isRaptors      end,
+		IsRaptors = function()
+			return getSettings().isRaptors
+		end,
 		---@return boolean
-		IsScavengers   = function () return getSettings().isScavengers   end,
+		IsScavengers = function()
+			return getSettings().isScavengers
+		end,
 		---@return boolean
-		IsPvE          = function () return getSettings().isPvE          end,
+		IsPvE = function()
+			return getSettings().isPvE
+		end,
 		---@return boolean
-		IsCoop         = function () return getSettings().isCoop         end,
+		IsCoop = function()
+			return getSettings().isCoop
+		end,
 		---@return boolean
-		IsFFA          = function () return getSettings().isFFA          end,
+		IsFFA = function()
+			return getSettings().isFFA
+		end,
 		---@return boolean
-		IsSandbox      = function () return getSettings().isSandbox      end,
-		---@return table? isHoliday Currently running holiday events. 
+		IsSandbox = function()
+			return getSettings().isSandbox
+		end,
+		---@return table? isHoliday Currently running holiday events.
 		---See common/holidays.lua for more information.
-		GetCurrentHolidays = function () return getSettings().isHoliday end,
+		GetCurrentHolidays = function()
+			return getSettings().isHoliday
+		end,
 	},
-	---@return integer? scavTeamID Team ID for the scavenger team.
-	GetScavTeamID = function () return getSettings().scavTeamID end,
-	---@return integer? scavAllyTeamID Team ID for the scavenger ally team.
-	GetScavAllyTeamID = function () return getSettings().scavAllyTeamID end,
-	---@return integer? raptorTeamID Team ID for the raptor team.
-	GetRaptorTeamID = function () return getSettings().raptorTeamID end,
-	---@return integer? raptorAllyTeamID Team ID for the raptor ally team.
-	GetRaptorAllyTeamID = function () return getSettings().raptorAllyTeamID end,
-
+	---@return TeamID? scavTeamID
+	GetScavTeamID = function()
+		return getSettings().scavTeamID
+	end,
+	---@return AllyTeamID? scavAllyTeamID
+	GetScavAllyTeamID = function()
+		return getSettings().scavAllyTeamID
+	end,
+	---@return TeamID? raptorTeamID
+	GetRaptorTeamID = function()
+		return getSettings().raptorTeamID
+	end,
+	---@return AllyTeamID? raptorAllyTeamID
+	GetRaptorAllyTeamID = function()
+		return getSettings().raptorAllyTeamID
+	end,
+	---@param teamID TeamID
+	---@param unitCount integer
+	---@return boolean
+	CanTeamReceiveUnits = function(teamID, unitCount)
+		return Spring.IsCheatingEnabled()
+			or (
+				unitCount + Spring.GetTeamUnitCount(teamID) --[[@as integer]]
+				<= Spring.GetTeamMaxUnits(teamID)
+			)
+	end,
+	---@param teamID TeamID
+	---@return boolean
+	IsSkirmishAITeam = function(teamID)
+		local _, _, _, isAiTeam = Spring.GetTeamInfo(teamID, false)
+		return isAiTeam == true
+	end,
 }

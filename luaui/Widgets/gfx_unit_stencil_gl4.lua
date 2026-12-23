@@ -2,38 +2,59 @@ local widget = widget ---@type Widget
 
 function widget:GetInfo()
 	return {
-		name      = "Unit Stencil GL4",
-		desc      = "A fun approach to minimizing the cost of some fun shaders",
-		author    = "Beherith",
-		date      = "2022.03.05",
-		license   = "GNU GPL, v2 or later",
-		layer     = 50,
-		enabled   = true,
-		depends   = {'gl4'},
+		name = "Unit Stencil GL4",
+		desc = "A fun approach to minimizing the cost of some fun shaders",
+		author = "Beherith",
+		date = "2022.03.05",
+		license = "GNU GPL, v2 or later",
+		layer = 50,
+		enabled = true,
+		depends = { "gl4" },
 	}
 end
 
-
 -- Localized Spring API for performance
 local spEcho = Spring.Echo
+local spGetViewGeometry = Spring.GetViewGeometry
+local spGetFeatureDefID = Spring.GetFeatureDefID
+local spValidFeatureID = Spring.ValidFeatureID
 
 -- Key Idea: make a 1/2 or 1/4 sized texture 'stencil buffer' that can be used for units and features.
--- Draw features first at 0.5, then units at 1.0, clear if no draw happened
+-- Draw features first at 0.5, then units at 1.0
 -- Make this shared the same way screencopy texture is shared, via an api
 -- bind and sample this texture if needed for any other method :)
+-- It is drawn at the start of the frame when requested the frame before, so its users get this frame's camera and units.
+-- Nothing is tracked until the first request, nor again after IDLE_STOP_DELAY without any.
 
-local unitStencilVBO = nil
-local featureStencilVBO = nil -- TODO
+local unitStencilVBO ---@type InstanceVBOTable
+local featureStencilVBO ---@type InstanceVBOTable
 local unitStencilShader = nil
 
-local unitFeatureStencilTex = nil
+local unitFeatureStencilTex ---@type string?
 
-local unitDimensionsXYZ = {} -- table of unitDefID to max x,y,z dims
-local featureDimensionsXYZ = {} -- table of unitDefID to max x,y,z dims
+local stencilRequested = false
+local tracking = false -- whether the instance tables follow the units and features
+local lastRequestTime = 0 ---@type number
+local changesThisFrame = 0
+
+local unitInstanceData = {} -- unitDefID to the instance template: model mins, maxs and the instData padding
+local featureInstanceData = {} -- featureDefID to the instance template, false for features without a usable model
 -----------------------------------------------------------------
 -- Configuration Constants
 -----------------------------------------------------------------
 local addRadius = 10
+-- changes per frame uploaded one by one, the rest waits for one full upload before drawing
+local MIN_SINGLE_UPLOADS = 8
+local SINGLE_UPLOAD_SHARE = 0.25 -- or this share of the table, when that is more
+local IDLE_STOP_DELAY = 120 -- seconds; long, as refilling the tables on the next request takes a few ms
+local TRACKING_CALLINS = {
+	"VisibleUnitAdded",
+	"VisibleUnitRemoved",
+	"VisibleUnitsChanged",
+	"FeatureCreated",
+	"FeatureDestroyed",
+	"DrawGenesis",
+}
 -----------------------------------------------------------------
 -- GL4 Backend Stuff
 
@@ -47,7 +68,7 @@ local pushElementInstance = InstanceVBOTable.pushElementInstance
 -- instanced template mesh. Set to false to force-test the fallback.
 local useGeometryShader = LuaShader.isGeometryShaderSupported
 
-local vsSrc =  [[
+local vsSrc = [[
 #version 420
 #extension GL_ARB_uniform_buffer_object : require
 #extension GL_ARB_shader_storage_buffer_object : require
@@ -106,7 +127,7 @@ void main()
     if (isSphereVisibleXY(vec4(uni[instData.y].drawPos.xyz, 1.0), addRadius + unitModelMaxXYZ.x + unitModelMaxXYZ.z)) 
     v_unitModelMaxXYZ.w = 0.0; 
 
-    // this checks the drawFlag of wether the unit is actually being drawn 
+    // this checks the drawFlag of whether the unit is actually being drawn 
     // (this is ==1 when then unit is both visible and drawn as a full model (not icon)) 
     if ((uni[instData.y].composite & 0x00000003u) < 1u ) 
     v_unitModelMaxXYZ.w = 0.0; 
@@ -186,8 +207,7 @@ void main(){
 }
 ]]
 
-local fsSrc =
-[[
+local fsSrc = [[
 #version 150 compatibility
 
 uniform float stencilColor = 1.0; // 1 if we are stenciling
@@ -297,17 +317,19 @@ void main()
 ]]
 
 local function goodbye(reason)
-	spEcho("Unit Stencil GL4 widget exiting with reason: "..reason)
+	spEcho("Unit Stencil GL4 widget exiting with reason: " .. reason)
 end
 local resolution = 4
-local vsx, vsy  
+local vsx, vsy
 function widget:ViewResize()
-    local GL_R8 = 0x8229
-    vsx, vsy = Spring.GetViewGeometry()
-    if unitFeatureStencilTex then gl.DeleteTexture(unitFeatureStencilTex) end
-    unitFeatureStencilTex = gl.CreateTexture(vsx/resolution, vsy/resolution, {
+	local GL_R8 = 0x8229
+	vsx, vsy = spGetViewGeometry()
+	if unitFeatureStencilTex then
+		gl.DeleteTexture(unitFeatureStencilTex)
+	end
+	unitFeatureStencilTex = gl.CreateTexture(vsx / resolution, vsy / resolution, {
 		--format = GL.RGBA8,
-        format = GL_R8,
+		format = GL_R8,
 		fbo = true,
 		min_filter = GL.NEAREST,
 		mag_filter = GL.NEAREST,
@@ -316,13 +338,14 @@ function widget:ViewResize()
 	})
 end
 
-
 -- Builds the static 3-quad (12 vertex) template mesh used by the fallback path
 local function makeStencilTemplate()
 	local templateVBO = gl.GetVBO(GL.ARRAY_BUFFER, false)
-	templateVBO:Define(12, {{id = 0, name = 'vinfo', size = 1}})
+	templateVBO:Define(12, { { id = 0, name = "vinfo", size = 1 } })
 	local vertexData = {}
-	for v = 0, 11 do vertexData[#vertexData + 1] = v end
+	for v = 0, 11 do
+		vertexData[#vertexData + 1] = v
+	end
 	templateVBO:Upload(vertexData)
 
 	local indexData = {}
@@ -347,9 +370,13 @@ local function attachStencilVAO(stencilVBO, templateVBO, indexVBO, indexCount)
 	if useGeometryShader then
 		stencilVBO.VAO = gl.GetVAO()
 		stencilVBO.VAO:AttachVertexBuffer(stencilVBO.instanceVBO)
+		InstanceVBOTable.fillVAOSlots(stencilVBO.VAO)
 	else
 		local realVAO = InstanceVBOTable.makeVAOandAttach(templateVBO, stencilVBO.instanceVBO, indexVBO)
-		stencilVBO.VAO = {
+		-- so the resize can find the template mesh when it rebuilds the VAO
+		stencilVBO.vertexVBO = templateVBO
+		stencilVBO.indexVBO = indexVBO
+		local vaoWrapper = {
 			realVAO = realVAO,
 			indexCount = indexCount,
 			DrawArrays = function(self, _primitiveType, instanceCount)
@@ -361,6 +388,21 @@ local function attachStencilVAO(stencilVBO, templateVBO, indexVBO, indexCount)
 				self.realVAO:Delete()
 			end,
 		}
+		-- the resize will put a plain VAO into this field, keep our wrapper working like DrawPrimitiveAtUnit.lua does
+		setmetatable(stencilVBO, {
+			__index = function(_, key)
+				if key == "VAO" then
+					return vaoWrapper
+				end
+			end,
+			__newindex = function(instanceTable, key, value)
+				if key == "VAO" then
+					vaoWrapper.realVAO = value
+				else
+					rawset(instanceTable, key, value)
+				end
+			end,
+		})
 	end
 end
 
@@ -368,21 +410,17 @@ local function makeStencilVBO(name)
 	-- In the geometry shader path the instance attributes start at location 0; in
 	-- the fallback path location 0 is the template vertex, so they shift up by one.
 	if useGeometryShader then
-		return InstanceVBOTable.makeInstanceVBOTable(
-			{
-				{id = 0, name = 'unitModelMinXYZ', size = 4},
-				{id = 1, name = 'unitModelMaxXYZ', size = 4},
-				{id = 2, name = 'instData', size = 4, type = GL.UNSIGNED_INT},
-			},
-			64, name, 2)
+		return InstanceVBOTable.makeInstanceVBOTable({
+			{ id = 0, name = "unitModelMinXYZ", size = 4 },
+			{ id = 1, name = "unitModelMaxXYZ", size = 4 },
+			{ id = 2, name = "instData", size = 4, type = GL.UNSIGNED_INT },
+		}, 64, name, 2)
 	else
-		return InstanceVBOTable.makeInstanceVBOTable(
-			{
-				{id = 1, name = 'unitModelMinXYZ', size = 4},
-				{id = 2, name = 'unitModelMaxXYZ', size = 4},
-				{id = 3, name = 'instData', size = 4, type = GL.UNSIGNED_INT},
-			},
-			64, name, 3)
+		return InstanceVBOTable.makeInstanceVBOTable({
+			{ id = 1, name = "unitModelMinXYZ", size = 4 },
+			{ id = 2, name = "unitModelMaxXYZ", size = 4 },
+			{ id = 3, name = "instData", size = 4, type = GL.UNSIGNED_INT },
+		}, 64, name, 3)
 	end
 end
 
@@ -392,48 +430,42 @@ local function InitDrawPrimitiveAtUnit(modifiedShaderConf, DPATname)
 	vsSrcNoGS = vsSrcNoGS:gsub("//__ENGINEUNIFORMBUFFERDEFS__", engineUniformBufferDefs)
 	fsSrc = fsSrc:gsub("//__ENGINEUNIFORMBUFFERDEFS__", engineUniformBufferDefs)
 	gsSrc = gsSrc:gsub("//__ENGINEUNIFORMBUFFERDEFS__", engineUniformBufferDefs)
-    local shaderName = DPATname .. "Shader GL4"
+	local shaderName = DPATname .. "Shader GL4"
 
-    local DrawPrimitiveAtUnitShader = LuaShader(
-        {
-            vertex = vsSrc,
-            fragment = fsSrc,
-            geometry = gsSrc,
-            uniformInt = {
-                --DrawPrimitiveAtUnitTexture = 0;
-            },
-            uniformFloat = {
-                addRadius = 1,
-                stencilColor = 1,
-            },
-        },
-        shaderName
-    )
+	local DrawPrimitiveAtUnitShader = LuaShader({
+		vertex = vsSrc,
+		fragment = fsSrc,
+		geometry = gsSrc,
+		uniformInt = {
+			--DrawPrimitiveAtUnitTexture = 0;
+		},
+		uniformFloat = {
+			addRadius = 1,
+			stencilColor = 1,
+		},
+	}, shaderName)
 
-    local shaderCompiled = DrawPrimitiveAtUnitShader:Initialize()
-    useGeometryShader = shaderCompiled
+	local shaderCompiled = DrawPrimitiveAtUnitShader:Initialize()
+	useGeometryShader = shaderCompiled
 
-    if not shaderCompiled then
-        DrawPrimitiveAtUnitShader = LuaShader(
-            {
-                vertex = vsSrcNoGS,
-                fragment = fsSrc,
-                uniformInt = {
-                    --DrawPrimitiveAtUnitTexture = 0;
-                },
-                uniformFloat = {
-                    addRadius = 1,
-                    stencilColor = 1,
-                },
-            },
-            shaderName .. " (NoGS)"
-        )
-        shaderCompiled = DrawPrimitiveAtUnitShader:Initialize()
-        if not shaderCompiled then
-            goodbye("Failed to compile ".. DPATname .." GL4 ")
-            return
-        end
-    end
+	if not shaderCompiled then
+		DrawPrimitiveAtUnitShader = LuaShader({
+			vertex = vsSrcNoGS,
+			fragment = fsSrc,
+			uniformInt = {
+				--DrawPrimitiveAtUnitTexture = 0;
+			},
+			uniformFloat = {
+				addRadius = 1,
+				stencilColor = 1,
+			},
+		}, shaderName .. " (NoGS)")
+		shaderCompiled = DrawPrimitiveAtUnitShader:Initialize()
+		if not shaderCompiled then
+			goodbye("Failed to compile " .. DPATname .. " GL4 ")
+			return
+		end
+	end
 
 	local templateVBO, indexVBO, indexCount
 	if not useGeometryShader then
@@ -443,122 +475,165 @@ local function InitDrawPrimitiveAtUnit(modifiedShaderConf, DPATname)
 	unitStencilVBO = makeStencilVBO(DPATname .. "VBO")
 	attachStencilVAO(unitStencilVBO, templateVBO, indexVBO, indexCount)
 
-    featureStencilVBO = makeStencilVBO("featurestencil VBO")
+	featureStencilVBO = makeStencilVBO("featurestencil VBO")
 	attachStencilVAO(featureStencilVBO, templateVBO, indexVBO, indexCount)
-    featureStencilVBO.featureIDs = true
+	featureStencilVBO.featureIDs = true
+	featureStencilVBO.debugZombies = false -- dead features can be in there, see FlushUploads
 
 	return DrawPrimitiveAtUnitShader
 end
 
-function widget:VisibleUnitAdded(unitID, unitDefID)
-    if unitDimensionsXYZ[unitDefID] == nil then
-        local unitDef = UnitDefs[unitDefID]
-        unitDimensionsXYZ[unitDefID] = {
-            unitDef.model.minx,  math.min(0, unitDef.model.miny), unitDef.model.minz,
-            unitDef.model.maxx,  unitDef.model.maxy, unitDef.model.maxz,
-        }
-        local dimsXYZ  = unitDimensionsXYZ[unitDefID]
-        --spEcho(dimsXYZ[1], dimsXYZ[2], dimsXYZ[3], dimsXYZ[4], dimsXYZ[5], dimsXYZ[6])
-    end
-    local dimsXYZ  = unitDimensionsXYZ[unitDefID]
-	
-	pushElementInstance(
-		unitStencilVBO, -- push into this Instance VBO Table
-		{
-            dimsXYZ[1], dimsXYZ[2], dimsXYZ[3], 0, 
-            dimsXYZ[4], dimsXYZ[5], dimsXYZ[6], 0,
-			0, 0, 0, 0 -- these are just padding zeros, that will get filled in
-		},
-		unitID, -- this is the key inside the VBO TAble,
-		true, -- update existing element
-		nil, -- noupload, dont use unless you know what you are doing
-		unitID -- last one should be UNITID?
-	)
+-- The 12 values of an instance: model mins, maxs, and the instData the engine fills in from the unit/featureID.
+-- pushElementInstance copies them, so one template per def serves every push.
+local function UnitInstanceData(unitDefID)
+	local data = unitInstanceData[unitDefID]
+	if data == nil then
+		local model = UnitDefs[unitDefID].model
+		data = { model.minx, math.min(0, model.miny), model.minz, 0, model.maxx, model.maxy, model.maxz, 0, 0, 0, 0, 0 }
+		unitInstanceData[unitDefID] = data
+	end
+	return data
 end
+
+local function FeatureInstanceData(featureDefID)
+	local data = featureInstanceData[featureDefID]
+	if data == nil then
+		data = false
+		local model = FeatureDefs[featureDefID].model
+		if model and (model.maxx - model.minx) >= 1 then -- goddamned geovents
+			data = { model.minx, model.miny, model.minz, 0, model.maxx, model.maxy, model.maxz, 0, 0, 0, 0, 0 }
+		end
+		featureInstanceData[featureDefID] = data
+	end
+	return data
+end
+
+-- Whether to leave a change to the full upload before drawing: while nothing draws the stencil, or when this
+-- frame has had enough single uploads
+local function DeferUpload(instances)
+	if instances.dirty or not stencilRequested then
+		return true
+	end
+	changesThisFrame = changesThisFrame + 1
+	return changesThisFrame > math.max(MIN_SINGLE_UPLOADS, instances.usedElements * SINGLE_UPLOAD_SHARE)
+end
+
+local function FlushUploads()
+	changesThisFrame = 0
+	if unitStencilVBO.dirty then
+		InstanceVBOTable.uploadAllElements(unitStencilVBO)
+		unitStencilVBO.dirty = false -- an empty table skips the upload, and with it this
+	end
+	if featureStencilVBO.dirty then
+		-- a dead ID errors the whole upload, and players are not told when an enemy's wreck is gone: drop those first
+		local featureIDs = featureStencilVBO.indextoInstanceID
+		for i = featureStencilVBO.usedElements, 1, -1 do
+			local featureID = featureIDs[i]
+			if not spValidFeatureID(featureID) then
+				popElementInstance(featureStencilVBO, featureID, true)
+			end
+		end
+		InstanceVBOTable.uploadAllElements(featureStencilVBO)
+		featureStencilVBO.dirty = false
+	end
+end
+
+-- noUpload batches pushes: the whole table is uploaded once, before it is drawn
+local function AddUnit(unitID, unitDefID, noUpload)
+	pushElementInstance(unitStencilVBO, UnitInstanceData(unitDefID), unitID, true, noUpload, unitID)
+end
+
+local function AddFeature(featureID, noUpload)
+	local featureDefID = spGetFeatureDefID(featureID)
+	local data = featureDefID and FeatureInstanceData(featureDefID)
+	if data then
+		pushElementInstance(featureStencilVBO, data, featureID, true, noUpload, featureID)
+	end
+end
+
+function widget:VisibleUnitAdded(unitID, unitDefID)
+	AddUnit(unitID, unitDefID, DeferUpload(unitStencilVBO))
+end
+
 function widget:VisibleUnitsChanged(extVisibleUnits, extNumVisibleUnits)
 	InstanceVBOTable.clearInstanceTable(unitStencilVBO)
 	for unitID, unitDefID in pairs(extVisibleUnits) do
-		widget:VisibleUnitAdded(unitID, unitDefID)
+		AddUnit(unitID, unitDefID, true)
 	end
 end
 
 function widget:VisibleUnitRemoved(unitID)
 	if unitStencilVBO.instanceIDtoIndex[unitID] then
-		popElementInstance(unitStencilVBO, unitID)
+		popElementInstance(unitStencilVBO, unitID, DeferUpload(unitStencilVBO))
 	end
 end
 
 function widget:FeatureCreated(featureID, allyTeam)
-    local featureDefID = Spring.GetFeatureDefID(featureID)
-    --spEcho(featureDefID, featureID)
-
-    if featureDimensionsXYZ[featureDefID] == nil then
-        local featureDef = FeatureDefs[featureDefID]
-        if featureDef.model then 
-            local dimsXYZ = {
-                featureDef.model.minx,  featureDef.model.miny, featureDef.model.minz,
-                featureDef.model.maxx,  featureDef.model.maxy, featureDef.model.maxz,
-            }
-            if (dimsXYZ[4] - dimsXYZ[1]) < 1 then return end -- goddamned geovents
-            featureDimensionsXYZ[featureDefID] =dimsXYZ
-            --spEcho(dimsXYZ[1], dimsXYZ[2], dimsXYZ[3], dimsXYZ[4], dimsXYZ[5], dimsXYZ[6])
-        else
-            return
-        end
-    end
-    local dimsXYZ  = featureDimensionsXYZ[featureDefID]
-	if dimsXYZ == nil then return end
-	pushElementInstance(
-		featureStencilVBO, -- push into this Instance VBO Table
-		{
-            dimsXYZ[1], dimsXYZ[2], dimsXYZ[3], 0, 
-            dimsXYZ[4], dimsXYZ[5], dimsXYZ[6], 0,
-			0, 0, 0, 0 -- these are just padding zeros, that will get filled in
-		},
-		featureID, -- this is the key inside the VBO TAble,
-		true, -- update existing element
-		nil, -- noupload, dont use unless you know what you are doing
-		featureID -- last one should be UNITID?
-	)
+	AddFeature(featureID, DeferUpload(featureStencilVBO))
 end
 
 function widget:FeatureDestroyed(featureID)
 	if featureStencilVBO.instanceIDtoIndex[featureID] then
-		popElementInstance(featureStencilVBO, featureID)
+		-- the last feature moves into the free slot: a dead one can error in a single upload, FlushUploads drops it
+		local lastFeatureID = featureStencilVBO.indextoInstanceID[featureStencilVBO.usedElements]
+		local noUpload = not spValidFeatureID(lastFeatureID) or DeferUpload(featureStencilVBO)
+		popElementInstance(featureStencilVBO, featureID, noUpload)
+	end
+end
+
+local function StartTracking()
+	tracking = true
+	widget:VisibleUnitsChanged(WG.unittrackerapi and WG.unittrackerapi.visibleUnits or {})
+	InstanceVBOTable.clearInstanceTable(featureStencilVBO)
+	for _, featureID in ipairs(Spring.GetAllFeatures()) do
+		AddFeature(featureID, true)
+	end
+	for _, callin in ipairs(TRACKING_CALLINS) do
+		widgetHandler:UpdateCallIn(callin)
+	end
+end
+
+-- the tables go stale from here, StartTracking refills them
+local function StopTracking()
+	tracking = false
+	for _, callin in ipairs(TRACKING_CALLINS) do
+		widgetHandler:RemoveCallIn(callin)
 	end
 end
 
 local function DrawMe() -- about 0.025 ms
-	if unitStencilVBO.usedElements > 0  or featureStencilVBO.usedElements > 0 then
-        gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0)
+	-- cleared every time, an empty scene must not keep the last stencil
+	gl.Clear(GL.COLOR_BUFFER_BIT, 0, 0, 0, 0)
+	local numFeatures, numUnits = featureStencilVBO.usedElements, unitStencilVBO.usedElements
+	if numFeatures > 0 or numUnits > 0 then
 		gl.Blending(GL.ONE, GL.ZERO)
-        gl.Culling(false)
+		gl.Culling(false)
 		unitStencilShader:Activate()
-		unitStencilShader:SetUniform("addRadius", addRadius)
-        if featureStencilVBO.usedElements > 0 then
-            unitStencilShader:SetUniform("stencilColor", 0.5)
-            featureStencilVBO.VAO:DrawArrays(GL.POINTS, featureStencilVBO.usedElements)
-        end
-        if unitStencilVBO.usedElements > 0 then 
-            unitStencilShader:SetUniform("stencilColor", 1.0)
-	    	unitStencilVBO.VAO:DrawArrays(GL.POINTS, unitStencilVBO.usedElements)
-        end
+		if numFeatures > 0 then
+			unitStencilShader:SetUniform("stencilColor", 0.5)
+			featureStencilVBO.VAO:DrawArrays(GL.POINTS, numFeatures)
+		end
+		if numUnits > 0 then
+			unitStencilShader:SetUniform("stencilColor", 1.0)
+			unitStencilVBO.VAO:DrawArrays(GL.POINTS, numUnits)
+		end
 		unitStencilShader:Deactivate()
 		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 	end
 end
 
-function widget:DrawWorldPreUnit()
-    --DrawMe()
-end
-
-local stencilRequested = false
-
-function widget:DrawWorld()
-    if stencilRequested then 
-        gl.RenderToTexture(unitFeatureStencilTex, DrawMe)
-        stencilRequested = false
-    end
+-- The camera and the unit draw positions are already this frame's here, so the users (SSAO in
+-- DrawWorldPreParticles) sample this frame's stencil; it used to be drawn in DrawWorld, after them.
+-- Not DrawWorldPreUnit: leaving the main framebuffer mid world pass costs ~10 us CPU and ~6 us GPU more.
+function widget:DrawGenesis()
+	if stencilRequested then
+		FlushUploads()
+		gl.RenderToTexture(unitFeatureStencilTex, DrawMe)
+		stencilRequested = false
+		lastRequestTime = os.clock()
+	elseif tracking and os.clock() - lastRequestTime > IDLE_STOP_DELAY then
+		StopTracking()
+	end
 end
 
 -- This shows the debug stencil texture
@@ -569,36 +644,52 @@ function widget:DrawScreen()
     gl.Texture(unitFeatureStencilTex)
 	gl.TexRect(0, 0, vsx/resolution, vsy/resolution, 0, 0, 1, 1)
 end
-]]--
+]]
+--
 
+-- The stencil drawn at the start of the next frame, so call this every frame the texture is used
 local function GetUnitStencilTexture()
-    stencilRequested = true
-    return unitFeatureStencilTex
+	if not tracking and unitStencilShader then
+		StartTracking()
+	end
+	stencilRequested = true
+	return unitFeatureStencilTex
 end
 
 function widget:Initialize()
-	unitStencilShader = InitDrawPrimitiveAtUnit(shaderConfig, "unitStencils")
-    widget:ViewResize()
-
-    WG['unitstencilapi'] = {}
-    WG['unitstencilapi'].GetUnitStencilTexture = GetUnitStencilTexture
-    WG['unitstencilapi'].members = {ok = "yes", vsSrc = vsSrc, gsSrc = gsSrc, fsSrc = fsSrc, unitStencilVBO = unitStencilVBO, featureStencilVBO = featureStencilVBO}
-	widgetHandler:RegisterGlobal('GetUnitStencilTexture', WG['unitstencilapi'].GetUnitStencilTexture)
-
-	if WG['unittrackerapi'] and WG['unittrackerapi'].visibleUnits then
-		local visibleUnits =  WG['unittrackerapi'].visibleUnits
-		for unitID, unitDefID in pairs(visibleUnits) do
-			widget:VisibleUnitAdded(unitID, unitDefID)
-		end
-        for _, featureID in ipairs(Spring.GetAllFeatures()) do
-            widget:FeatureCreated(featureID)
-        end
+	unitStencilShader = InitDrawPrimitiveAtUnit(nil, "unitStencils")
+	if not unitStencilShader then
+		widgetHandler:RemoveWidget()
+		return
 	end
+	unitStencilShader:ActivateWith(function()
+		unitStencilShader:SetUniformFloatAlways("addRadius", addRadius)
+	end)
+	widget:ViewResize()
+
+	WG.unitstencilapi = {}
+	WG.unitstencilapi.GetUnitStencilTexture = GetUnitStencilTexture
+	WG.unitstencilapi.resolution = resolution -- screen pixels per stencil texel
+	WG.unitstencilapi.members = {
+		ok = "yes",
+		vsSrc = vsSrc,
+		gsSrc = gsSrc,
+		fsSrc = fsSrc,
+		unitStencilVBO = unitStencilVBO,
+		featureStencilVBO = featureStencilVBO,
+	}
+	widgetHandler:RegisterGlobal("GetUnitStencilTexture", WG.unitstencilapi.GetUnitStencilTexture)
+
+	StopTracking() -- until the first request
 end
 
 function widget:Shutdown()
 	gl.DeleteTexture(unitFeatureStencilTex)
 	unitFeatureStencilTex = nil
-	WG['unitstencilapi'] = nil
-	widgetHandler:DeregisterGlobal('GetUnitStencilTexture')
+	WG.unitstencilapi = nil
+	widgetHandler:DeregisterGlobal("GetUnitStencilTexture")
+	if type(unitStencilShader) == "table" then
+		unitStencilShader:Finalize()
+		unitStencilShader = nil
+	end
 end

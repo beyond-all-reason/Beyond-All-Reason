@@ -38,7 +38,7 @@ return {
 			buildinggrounddecalsizey = 4,
 			buildinggrounddecalsizex = 4,
 			buildinggrounddecaldecayspeed = 30,
-			unitgroup = 'weapon',
+			unitgroup = "weapon",
 			decoyfor = "armfort",
 			model_author = "Beherith",
 			normaltex = "unittextures/cor_normal.dds",
@@ -82,8 +82,7 @@ return {
 			},
 		},
 		sfxtypes = {
-			explosiongenerators = {
-			},
+			explosiongenerators = {},
 		},
 		sounds = {
 			canceldestruct = "cancel2",
@@ -176,7 +175,7 @@ return {
 				noselfdamage = true,
 				proximitypriority = -1,
 				range = 675, --1/2 of corcat
-				reloadtime = 15,
+				reloadtime = 9,
 				smoketrail = true,
 				smokePeriod = 4,
 				smoketime = 16,
@@ -190,7 +189,7 @@ return {
 				texture1 = "null",
 				texture2 = "smoketrailbar",
 				trajectoryheight = 3,
-				turnrate = 5000,
+				turnrate = 2000,
 				turret = true,
 				weaponacceleration = 100,
 				weapontimer = 6,
@@ -204,7 +203,7 @@ return {
 					exclude_preaim = true,
 					overrange_distance = 777,
 					projectile_destruction_method = "descend",
-				}
+				},
 			},
 		},
 		weapons = {

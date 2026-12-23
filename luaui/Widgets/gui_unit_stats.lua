@@ -1,19 +1,17 @@
-
 local widget = widget ---@type Widget
 
 function widget:GetInfo()
 	return {
-		name      = "Unit Stats",
-		desc      = "Shows detailed unit stats",
-		author    = "Niobium + Doo",
-		date      = "Jan 11, 2009",
-		version   = 1.7,
-		license   = "GNU GPL, v2 or later",
-		layer     = -999990,
-		enabled   = true,
+		name = "Unit Stats",
+		desc = "Shows detailed unit stats",
+		author = "Niobium + Doo",
+		date = "Jan 11, 2009",
+		version = 1.7,
+		license = "GNU GPL, v2 or later",
+		layer = -999990,
+		enabled = true,
 	}
 end
-
 
 -- Localized functions for performance
 local mathFloor = math.floor
@@ -26,17 +24,18 @@ local tableSortStable = table.sortStable
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetSelectedUnitsCount = Spring.GetSelectedUnitsCount
 local spGetSpectatingState = Spring.GetSpectatingState
-local spGetUnitRulesParam = Spring.GetUnitRulesParam
 
 local texts = {}
-local damageStats = (VFS.FileExists("LuaUI/Config/BAR_damageStats.lua")) and VFS.Include("LuaUI/Config/BAR_damageStats.lua")
+local weaponInfo = require("common/weapons")
+local damageStats = (VFS.FileExists("LuaUI/Config/BAR_damageStats.lua"))
+	and VFS.Include("LuaUI/Config/BAR_damageStats.lua", {}, VFS.RAW)
 local gameName = Game.gameName
 
 if damageStats and damageStats[gameName] and damageStats[gameName].team then
 	local rate = 0
-	for k, v in pairs (damageStats[gameName].team) do
+	for k, v in pairs(damageStats[gameName].team) do
 		if k ~= "games" and v.cost and v.killed_cost then
-			local compRate = v.killed_cost/v.cost
+			local compRate = v.killed_cost / v.cost
 			if compRate > rate then
 				highestUnitDef = k
 				rate = compRate
@@ -44,9 +43,9 @@ if damageStats and damageStats[gameName] and damageStats[gameName].team then
 		end
 	end
 	local scndRate = 0
-	for k, v in pairs (damageStats[gameName].team) do
+	for k, v in pairs(damageStats[gameName].team) do
 		if k ~= "games" and v.cost and v.killed_cost then
-			local compRate = v.killed_cost/v.cost
+			local compRate = v.killed_cost / v.cost
 			if compRate > scndRate and k ~= highestUnitDef then
 				scndhighestUnitDef = k
 				scndRate = compRate
@@ -55,9 +54,9 @@ if damageStats and damageStats[gameName] and damageStats[gameName].team then
 	end
 	local thirdRate = 0
 	--local thirdhighestUnitDef
-	for k, v in pairs (damageStats[gameName].team) do
+	for k, v in pairs(damageStats[gameName].team) do
 		if k ~= "games" and v.cost and v.killed_cost then
-			local compRate = v.killed_cost/v.cost
+			local compRate = v.killed_cost / v.cost
 			if compRate > thirdRate and k ~= highestUnitDef and k ~= scndhighestUnitDef then
 				--thirdhighestUnitDef = k
 				thirdRate = compRate
@@ -69,7 +68,6 @@ if damageStats and damageStats[gameName] and damageStats[gameName].team then
 	--spEcho("3rd = "..  thirdhighestUnitDef .. ", ".. thirdRate)
 end
 
-include("keysym.h.lua")
 ----v1.7 by Doo changes
 -- Reverted "Added beamtime to oRld value to properly count dps of BeamLaser weapons" because reload starts at the beginning of the beamtime
 -- Reduced the "minimal" reloadTime to properly calculate dps for low reloadtime weapons
@@ -80,7 +78,7 @@ include("keysym.h.lua")
 
 ----v1.5 by Doo changes
 -- Fixed some issues with the add of BeamTime values
--- Added a 1/30 factor to stockpiling weapons (seems like the lua wDef.stockpileTime is in frames while the weaponDefs uses seconds) Probably the 1/30 value in older versions wasnt a "min reloadtime" but the 1/30 factor for stockpile weapons with a typo
+-- Added a 1/30 factor to stockpiling weapons (seems like the lua wDef.stockpileTime is in frames while the weaponDefs uses seconds) Probably the 1/30 value in older versions wasn't a "min reloadtime" but the 1/30 factor for stockpile weapons with a typo
 
 ----v1.4 by Doo changes
 -- Added beamtime to oRld value to properly count dps of BeamLaser weapons
@@ -114,41 +112,41 @@ local cY
 
 local vsx, vsy = gl.GetViewSizes()
 local widgetScale = 1
-local xOffset = (32 + (fontSize*0.9))*widgetScale
-local yOffset = -((32 - (fontSize*0.9))*widgetScale)
-local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale",1) or 1)
+local xOffset = (32 + (fontSize * 0.9)) * widgetScale
+local yOffset = -((32 - (fontSize * 0.9)) * widgetScale)
+local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale", 1) or 1)
 
 ------------------------------------------------------------------------------------
 -- Speedups
 ------------------------------------------------------------------------------------
 
-local white = '\255\255\255\255'
-local grey = '\255\190\190\190'
-local green = '\255\1\255\1'
-local yellow = '\255\255\255\1'
-local orange = '\255\255\128\1'
-local blue = '\255\128\128\255'
+local white = "\255\255\255\255"
+local grey = "\255\190\190\190"
+local green = "\255\1\255\1"
+local yellow = "\255\255\255\1"
+local orange = "\255\255\128\1"
+local blue = "\255\128\128\255"
 
-local metalColor = '\255\196\196\255' -- Light blue
-local energyColor = '\255\255\255\128' -- Light yellow
-local buildColor = '\255\128\255\128' -- Light green
+local tractorBeams = Spring.GetModOptions().beta_tractorbeam == true
+local transportWords = tractorBeams and VFS.Include("luaui/Include/transport_strings.lua")
+
+local metalColor = "\255\196\196\255" -- Light blue
+local energyColor = "\255\255\255\128" -- Light yellow
+local buildColor = "\255\128\255\128" -- Light green
 
 local simSpeed = Game.gameSpeed
-local simSpeedInv = 1 / simSpeed
 local armorTypes = Game.armorTypes
 
 local max = mathMax
 local floor = mathFloor
-local round = math.round
 local ceil = math.ceil
 local bit_and = math.bit_and
 local format = string.format
-local char = string.char
 
 local glColor = gl.Color
 
-local spGetMyTeamID = Spring.GetMyTeamID
-local spGetTeamResources = Spring.GetTeamResources
+local spGetMyTeamID = Spring.GetLocalTeamID
+local BARGetTeamRealResources = BAR.Utilities.GetTeamRealResources
 local spGetTeamInfo = Spring.GetTeamInfo
 local spGetPlayerInfo = Spring.GetPlayerInfo
 local spGetTeamColor = Spring.GetTeamColor
@@ -162,6 +160,7 @@ local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitExperience = Spring.GetUnitExperience
 local spGetUnitSensorRadius = Spring.GetUnitSensorRadius
 local spGetUnitWeaponState = Spring.GetUnitWeaponState
+local spGetUnitWeaponDamages = Spring.GetUnitWeaponDamages
 
 local uDefs = UnitDefs
 local wDefs = WeaponDefs
@@ -186,27 +185,26 @@ local cachedTitleTextWidth = 0
 local cachedTitleFontSize = 0
 local cachedBuildProg = nil
 local cachedExp = nil
+local cachedTeam = nil
 local lastComputeFrame = -999
 local COMPUTE_INTERVAL = 6
 
 -- Render-to-texture caching
 local panelTex = nil
 local panelTexW, panelTexH = 0, 0
-local panelOffsets = {0, 0, 0, 0} -- left, bottom, right, top offsets from screenX/screenY
+local panelOffsets = { 0, 0, 0, 0 } -- left, bottom, right, top offsets from screenX/screenY
 local PANEL_REF_X, PANEL_REF_Y = 1000, 2000
 local cachedGuishaderX, cachedGuishaderY = nil, nil
 
 local spec = spGetSpectatingState()
 
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
-local anonymousName = '?????'
+local anonymousName = "?????"
 
 local showStats = false
 
 -- TODO: Shield damages are overridden in the shields rework (now in main game)
 local shieldsRework = not Spring.GetModOptions().experimentalshields:find("bounce")
-local veterancyRework = Spring.GetModOptions().veterancy_upgrades
-local reloadTimeState = veterancyRework and "reloadTime" or "reloadTimeXP"
 
 -- TODO: Localize, same as armorTypes
 -- TODO: Compose this list somewhere and reinclude it here
@@ -217,32 +215,46 @@ local targetableTypes = {
 -- Only groups 0 [always active] and 1 [primary weapon set] are aggregated.
 -- Others might be checked for abilities still, e.g. antinuke interceptors.
 local weaponGroupNumbers = table.new(#WeaponDefs, 1) -- defID [0] is hashed
+local isBogusWeapon = table.new(#WeaponDefs, 1)
+local isWeaponBackup = table.new(#WeaponDefs, 1)
 for weaponDefID = 0, #WeaponDefs do
-	weaponGroupNumbers[weaponDefID] = tonumber(WeaponDefs[weaponDefID].customParams.weapons_group or -1) or -1
+	local weaponDef = WeaponDefs[weaponDefID]
+	weaponGroupNumbers[weaponDefID] = tonumber(weaponDef.customParams.weapons_group or -1) or -1
+	isBogusWeapon[weaponDefID] = weaponDef.customParams.bogus == "1"
+	isWeaponBackup[weaponDefID] = weaponDef.customParams.smart_priority == nil
+		and (weaponDef.customParams.smart_backup or weaponDef.customParams.smart_trajectory_checker)
 end
 
 ------------------------------------------------------------------------------------
 -- Functions
 ------------------------------------------------------------------------------------
 
-local function descending(a, b) return a > b end -- table.sort function
+local function descending(a, b)
+	return a > b
+end -- table.sort function
 
 local function DrawText(t1, t2)
 	textBufferCount = textBufferCount + 1
-	textBuffer[textBufferCount] = {t1, t2, bgpadding * 8, cY}
+	textBuffer[textBufferCount] = { t1, t2, bgpadding * 8, cY }
 	cY = cY - fontSize
-	maxWidth = max(maxWidth, (font:GetTextWidth(t1)*fontSize) + (bgpadding*10), (font:GetTextWidth(t2)*fontSize)+(fontSize*6.5) + (bgpadding*10))
+	maxWidth = max(
+		maxWidth,
+		(font:GetTextWidth(t1) * fontSize) + (bgpadding * 10),
+		(font:GetTextWidth(t2) * fontSize) + (fontSize * 6.5) + (bgpadding * 10)
+	)
 end
 
 local function buildTextDlist()
-	if textDlist then gl.DeleteList(textDlist) end
+	if textDlist then
+		gl.DeleteList(textDlist)
+	end
 	textDlist = gl.CreateList(function()
 		font:Begin()
 		font:SetTextColor(1, 1, 1, 1)
 		font:SetOutlineColor(0, 0, 0, 1)
 		for i = 1, textBufferCount do
 			font:Print(textBuffer[i][1], textBuffer[i][3], textBuffer[i][4], fontSize, "o")
-			font:Print(textBuffer[i][2], textBuffer[i][3] + (fontSize*6.5), textBuffer[i][4], fontSize, "o")
+			font:Print(textBuffer[i][2], textBuffer[i][3] + (fontSize * 6.5), textBuffer[i][4], fontSize, "o")
 		end
 		font:End()
 	end)
@@ -273,7 +285,9 @@ local function renderPanelToTexture(uDefID, uID)
 
 	local w = panelRight - panelLeft
 	local h = panelTop - panelBottom
-	if w < 1 or h < 1 then return end
+	if w < 1 or h < 1 then
+		return
+	end
 
 	-- Store offsets from screenX/screenY to panel edges
 	panelOffsets[1] = panelLeft - refX
@@ -289,13 +303,15 @@ local function renderPanelToTexture(uDefID, uID)
 	if not panelTex then
 		panelTex = gl.CreateTexture(w, h, {
 			target = GL.TEXTURE_2D,
-			format = GL.RGBA,
+			format = GL.RGBA8,
 			fbo = true,
 		})
 		panelTexW = w
 		panelTexH = h
 	end
-	if not panelTex then return end
+	if not panelTex then
+		return
+	end
 
 	-- Override FlowUI screen size so UiElement edge detection treats all edges as interior
 	local savedFlowVsx = WG.FlowUI.vsx
@@ -305,27 +321,34 @@ local function renderPanelToTexture(uDefID, uID)
 
 	gl.R2tHelper.RenderInRect(panelTex, panelLeft, panelBottom, panelRight, panelTop, function()
 		-- Title background
-		UiElement(tLeft, tBottom, tRight, tTop, 1,1,1,0, 1,1,0,1, uiOpacity)
+		UiElement(tLeft, tBottom, tRight, tTop, 1, 1, 1, 0, 1, 1, 0, 1, uiOpacity)
 
 		-- Stats background
-		UiElement(sLeft, sBottom, sRight, sTop, 0,1,1,1, 1,1,1,1, uiOpacity)
+		UiElement(sLeft, sBottom, sRight, sTop, 0, 1, 1, 1, 1, 1, 1, 1, uiOpacity)
 
 		-- Icon
 		if uID then
 			local iconPadding = mathMax(1, mathFloor(bgpadding * 0.8))
-			glColor(1,1,1,1)
+			glColor(1, 1, 1, 1)
 			UiUnit(
-				tLeft + bgpadding + iconPadding, tBottom + iconPadding, tLeft + (tTop - tBottom) - iconPadding, tTop - bgpadding - iconPadding,
+				tLeft + bgpadding + iconPadding,
+				tBottom + iconPadding,
+				tLeft + (tTop - tBottom) - iconPadding,
+				tTop - bgpadding - iconPadding,
 				nil,
-				1,1,1,1,
+				1,
+				1,
+				1,
+				1,
 				0.13,
-				nil, nil,
-				'#' .. uDefID
+				nil,
+				nil,
+				"#" .. uDefID
 			)
 		end
 
 		-- Title text
-		glColor(1,1,1,1)
+		glColor(1, 1, 1, 1)
 		font:Begin()
 		font:Print(cachedTitleText, tLeft + ((tTop - tBottom) * 1.3), tBottom + titleFontSize * 0.7, titleFontSize, "o")
 		font:End()
@@ -346,36 +369,45 @@ local function renderPanelToTexture(uDefID, uID)
 end
 
 local function GetTeamColorCode(teamID)
-	if not teamID then return "\255\255\255\255" end
+	if not teamID then
+		return "\255\255\255\255"
+	end
 	local R, G, B = spGetTeamColor(teamID)
-	if not R then return "\255\255\255\255" end
-	return Spring.Utilities.ConvertColor(R, G, B)
+	if not R then
+		return "\255\255\255\255"
+	end
+	return BAR.Utilities.ConvertColor(R, G, B)
 end
 
 local function GetTeamName(teamID)
-	if not teamID then return 'Error:NoTeamID' end
+	if not teamID then
+		return "Error:NoTeamID"
+	end
 
-	local _, teamLeader = spGetTeamInfo(teamID,false)
-	if not teamLeader then return 'Error:NoLeader' end
+	local _, teamLeader = spGetTeamInfo(teamID, false)
+	if not teamLeader then
+		return "Error:NoLeader"
+	end
 
-	local leaderName = spGetPlayerInfo(teamLeader,false)
-	leaderName = ((WG.playernames and WG.playernames.getPlayername) and WG.playernames.getPlayername(teamLeader)) or leaderName
-    if Spring.GetGameRulesParam('ainame_'..teamID) then
-        leaderName = Spring.GetGameRulesParam('ainame_'..teamID)
-    end
+	local leaderName = spGetPlayerInfo(teamLeader, false)
+	leaderName = ((WG.playernames and WG.playernames.getPlayername) and WG.playernames.getPlayername(teamLeader))
+		or leaderName
+	if Spring.GetGameRulesParam("ainame_" .. teamID) then
+		leaderName = Spring.GetGameRulesParam("ainame_" .. teamID)
+	end
 
-	if not spec and anonymousMode ~= 'disabled' then
+	if not spec and anonymousMode ~= "disabled" then
 		return anonymousName
 	end
 
-	return leaderName or 'Error:NoName'
+	return leaderName or "Error:NoName"
 end
 
-local guishaderEnabled = false	-- not a config var
+local guishaderEnabled = false -- not a config var
 function RemoveGuishader()
-	if guishaderEnabled and WG['guishader'] then
-		WG['guishader'].DeleteScreenDlist('unit_stats_title')
-		WG['guishader'].DeleteScreenDlist('unit_stats_data')
+	if guishaderEnabled and WG.guishader then
+		WG.guishader.DeleteScreenDlist("unit_stats_title")
+		WG.guishader.DeleteScreenDlist("unit_stats_data")
 		guishaderEnabled = false
 	end
 	if dlistGuishaderTitle then
@@ -415,16 +447,26 @@ local function disableStats()
 	showStats = false
 end
 
+-- Looked up one by one: a language's own table lacks the strings it has no translation for
+local function refreshTexts()
+	texts = setmetatable({}, {
+		__index = function(self, key)
+			self[key] = BAR.I18N("ui.unitstats." .. key)
+			return self[key]
+		end,
+	})
+end
+
 function widget:Initialize()
-	texts = Spring.I18N('ui.unitstats')
+	refreshTexts()
 
-	widget:ViewResize(vsx,vsy)
+	widget:ViewResize(vsx, vsy)
 
-	WG['unitstats'] = {}
-	WG['unitstats'].showUnit = function(unitID)
+	WG.unitstats = {}
+	WG.unitstats.showUnit = function(unitID)
 		showUnitID = unitID
 	end
-	WG['unitstats'].isShowing = function()
+	WG.unitstats.isShowing = function()
 		return showStats
 	end
 
@@ -435,27 +477,34 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
-	WG['unitstats'] = nil
+	WG.unitstats = nil
 	RemoveGuishader()
 	invalidateContent()
 end
 
 function widget:PlayerChanged()
 	spec = spGetSpectatingState()
+	invalidateContent() -- the title names the owner
+end
+
+function widget:LanguageChanged()
+	refreshTexts()
+	invalidateContent()
 end
 
 function init()
 	vsx, vsy = gl.GetViewSizes()
-	widgetScale = (1+((vsy-850)/900)) * (0.95+(ui_scale-1)/2.5)
+	widgetScale = (1 + ((vsy - 850) / 900)) * (0.95 + (ui_scale - 1) / 2.5)
 	fontSize = customFontSize * widgetScale
 
-	xOffset = (32 + bgpadding)*widgetScale
-	yOffset = -((32 + bgpadding)*widgetScale)
+	xOffset = (32 + bgpadding) * widgetScale
+	yOffset = -((32 + bgpadding) * widgetScale)
 end
 
-function widget:ViewResize(n_vsx,n_vsy)
-	vsx,vsy = Spring.GetViewGeometry()
-	widgetScale = (1+((vsy-850)/1800)) * (0.95+(ui_scale-1)/2.5)
+function widget:ViewResize(n_vsx, n_vsy)
+	vsx, vsy = Spring.GetViewGeometry()
+	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
+	widgetScale = (1 + ((vsy - 850) / 1800)) * (0.95 + (ui_scale - 1) / 2.5)
 
 	bgpadding = WG.FlowUI.elementPadding
 	elementCorner = WG.FlowUI.elementCorner
@@ -464,7 +513,7 @@ function widget:ViewResize(n_vsx,n_vsy)
 	UiElement = WG.FlowUI.Draw.Element
 	UiUnit = WG.FlowUI.Draw.Unit
 
-	font = WG['fonts'].getFont()
+	font = WG.fonts.getFont()
 
 	init()
 	invalidateContent()
@@ -479,14 +528,12 @@ if useSelection then
 	end
 end
 
-
 local function computeContent(uDefID, uID, shiftBool)
 	local shift = shiftBool
 
 	local uDef = uDefs[uDefID]
 	local maxHP = uDef.health
-	local autoHeal = uDef.autoHeal
-	local uTeam = Spring.GetMyTeamID()
+	local uTeam = Spring.GetLocalTeamID()
 	local losRadius = uDef.sightDistance
 	local airLosRadius = uDef.airSightDistance
 	local radarRadius = uDef.radarDistance
@@ -502,33 +549,30 @@ local function computeContent(uDefID, uID, shiftBool)
 	local transportable = not (uDef.cantBeTransported and uDef.cantBeTransported or false)
 	local mass = uDef.mass and uDef.mass or 0
 	local size = uDef.xsize and uDef.xsize / 2 or 0
-	local damageMultiplier = 1.0
 	local isBuilding, buildProg, uExp
 
 	if uID then
 		isBuilding, buildProg = Spring.GetUnitIsBeingBuilt(uID)
-		maxHP = select(2,Spring.GetUnitHealth(uID)) or 0
-		autoHeal = autoHeal + (spGetUnitRulesParam(uID, "veterancy_autoheal") or 0)
+		maxHP = select(2, Spring.GetUnitHealth(uID))
 		uTeam = spGetUnitTeam(uID)
-		losRadius = spGetUnitSensorRadius(uID, 'los') or 0
-		airLosRadius = spGetUnitSensorRadius(uID, 'airLos') or 0
-		radarRadius = spGetUnitSensorRadius(uID, 'radar') or 0
-		sonarRadius = spGetUnitSensorRadius(uID, 'sonar') or 0
-		jammingRadius = spGetUnitSensorRadius(uID, 'radarJammer') or 0
-		sonarJammingRadius = spGetUnitSensorRadius(uID, 'sonarJammer') or 0
-		seismicRadius = spGetUnitSensorRadius(uID, 'seismic') or 0
+		losRadius = spGetUnitSensorRadius(uID, "los") or 0
+		airLosRadius = spGetUnitSensorRadius(uID, "airLos") or 0
+		radarRadius = spGetUnitSensorRadius(uID, "radar") or 0
+		sonarRadius = spGetUnitSensorRadius(uID, "sonar") or 0
+		jammingRadius = spGetUnitSensorRadius(uID, "radarJammer") or 0
+		sonarJammingRadius = spGetUnitSensorRadius(uID, "sonarJammer") or 0
+		seismicRadius = spGetUnitSensorRadius(uID, "seismic") or 0
 		uExp = spGetUnitExperience(uID)
-		armoredMultiple = select(2,Spring.GetUnitArmored(uID))
-		damageMultiplier = spGetUnitRulesParam(uID, "veterancy_damages_multiplier") or damageMultiplier
+		armoredMultiple = select(2, Spring.GetUnitArmored(uID))
 	end
 
 	maxWidth = 0
 
 	cY = 0
 
-	cY = cY - (bgpadding/2)
+	cY = cY - (bgpadding / 2)
 
-	local titleFontSize = fontSize*1.07
+	local titleFontSize = fontSize * 1.07
 	cY = cY - 2 * titleFontSize
 	textBuffer = {}
 	textBufferCount = 0
@@ -537,10 +581,9 @@ local function computeContent(uDefID, uID, shiftBool)
 	-- Units under construction
 	------------------------------------------------------------------------------------
 	if isBuilding then
-
 		local myTeamID = spGetMyTeamID()
-		local mCur, mStor, mPull, mInc, mExp, mShare, mSent, mRec = spGetTeamResources(myTeamID, 'metal')
-		local eCur, eStor, ePull, eInc, eExp, eShare, eSent, eRec = spGetTeamResources(myTeamID, 'energy')
+		local mCur, mStor, mPull, mInc, mExp, mShare, mSent, mRec = BARGetTeamRealResources(myTeamID, "metal")
+		local eCur, eStor, ePull, eInc, eExp, eShare, eSent, eRec = BARGetTeamRealResources(myTeamID, "energy")
 
 		local mTotal = uDef.metalCost
 		local eTotal = uDef.energyCost
@@ -552,21 +595,33 @@ local function computeContent(uDefID, uID, shiftBool)
 		local mEta = mIncome > 0 and (mRem - mCur) / mIncome or 0
 		local eEta = eIncome > 0 and (eRem - eCur) / eIncome or 0
 
-		DrawText(texts.prog..":", format("%d%%", 100 * buildProg))
+		DrawText(texts.prog .. ":", format("%d%%", 100 * buildProg))
 
 		if mEta >= 0 then
-			DrawText(texts.metal..":", format("%d / %d (" .. yellow .. "%d" .. white .. ", %ds)", mTotal * buildProg, mTotal, mRem, mEta))
+			DrawText(
+				texts.metal .. ":",
+				format("%d / %d (" .. yellow .. "%d" .. white .. ", %ds)", mTotal * buildProg, mTotal, mRem, mEta)
+			)
 		else
-			DrawText(texts.metal..":", format("%d / %d (" .. yellow .. "%d" .. white .. ")", mTotal * buildProg, mTotal, mRem))
+			DrawText(
+				texts.metal .. ":",
+				format("%d / %d (" .. yellow .. "%d" .. white .. ")", mTotal * buildProg, mTotal, mRem)
+			)
 		end
 
 		if eEta >= 0 then
-			DrawText(texts.energy..":", format("%d / %d (" .. yellow .. "%d" .. white .. ", %ds)", eTotal * buildProg, eTotal, eRem, eEta))
+			DrawText(
+				texts.energy .. ":",
+				format("%d / %d (" .. yellow .. "%d" .. white .. ", %ds)", eTotal * buildProg, eTotal, eRem, eEta)
+			)
 		else
-			DrawText(texts.energy..":", format("%d / %d (" .. yellow .. "%d" .. white .. ")", eTotal * buildProg, eTotal, eRem))
+			DrawText(
+				texts.energy .. ":",
+				format("%d / %d (" .. yellow .. "%d" .. white .. ")", eTotal * buildProg, eTotal, eRem)
+			)
 		end
 
-			--DrawText("MaxBP:", format(white .. '%d', buildRem * uDef.buildTime / mathMax(mEta, eEta)))
+		--DrawText("MaxBP:", format(white .. '%d', buildRem * uDef.buildTime / mathMax(mEta, eEta)))
 		cY = cY - fontSize
 	end
 
@@ -576,25 +631,46 @@ local function computeContent(uDefID, uID, shiftBool)
 
 	--DrawText('Height:', uDefs[spGetUnitDefID(uID)].height)
 
-	DrawText(texts.cost..":", format(metalColor .. '%d' .. white .. ' / ' ..
-		energyColor .. '%d' .. white .. ' / ' ..
-		buildColor .. '%d', uDef.metalCost, uDef.energyCost, uDef.buildTime)
+	DrawText(
+		texts.cost .. ":",
+		format(
+			metalColor .. "%d" .. white .. " / " .. energyColor .. "%d" .. white .. " / " .. buildColor .. "%d",
+			uDef.metalCost,
+			uDef.energyCost,
+			uDef.buildTime
+		)
 	)
 
 	if not (uDef.isBuilding or uDef.isFactory) then
 		if not uID or not Spring.GetUnitMoveTypeData(uID) then
-			DrawText(texts.move..":", format("%.1f / %.1f / %.0f ("..texts.speedaccelturn..")", uDef.speed, 900 * uDef.maxAcc, simSpeed * uDef.turnRate * (180 / 32767)))
+			DrawText(
+				texts.move .. ":",
+				format(
+					"%.1f / %.1f / %.0f (" .. texts.speedaccelturn .. ")",
+					uDef.speed,
+					900 * uDef.maxAcc,
+					simSpeed * uDef.turnRate * (180 / 32767)
+				)
+			)
 		else
 			local mData = Spring.GetUnitMoveTypeData(uID)
 			local mSpeed = mData.maxSpeed or uDef.speed
 			local mAccel = mData.accRate or uDef.maxAcc
 			local mTurnRate = mData.baseTurnRate or uDef.turnRate
-			DrawText(texts.move..":", format("%.1f / %.1f / %.0f ("..texts.speedaccelturn..")", mSpeed, 900 * mAccel, simSpeed * mTurnRate * (180 / 32767)))
+			DrawText(
+				texts.move .. ":",
+				format(
+					"%.1f / %.1f / %.0f (" .. texts.speedaccelturn .. ")",
+					mSpeed,
+					900 * mAccel,
+					simSpeed * mTurnRate * (180 / 32767)
+				)
+			)
 		end
 	end
 
 	if uDef.buildSpeed > 0 then
-		DrawText(texts.build..':', yellow .. uDef.buildSpeed)
+		DrawText(texts.build .. ":", yellow .. uDef.buildSpeed)
 	end
 
 	cY = cY - fontSize
@@ -603,15 +679,30 @@ local function computeContent(uDefID, uID, shiftBool)
 	-- Sensors and Jamming
 	------------------------------------------------------------------------------------
 
-	DrawText(texts.los..':', losRadius .. (airLosRadius > losRadius and format(' ('..texts.airlos..': %d)', airLosRadius) or ''))
+	DrawText(
+		texts.los .. ":",
+		losRadius .. (airLosRadius > losRadius and format(" (" .. texts.airlos .. ": %d)", airLosRadius) or "")
+	)
 
-	if radarRadius   > 0 then DrawText(texts.radar..':', '\255\77\255\77' .. radarRadius) end
-	if sonarRadius   > 0 then DrawText(texts.sonar..':', '\255\128\128\255' .. sonarRadius) end
-	if jammingRadius > 0 then DrawText(texts.jammer..':'  , '\255\255\77\77' .. jammingRadius) end
-	if sonarJammingRadius > 0 then DrawText(texts.sonarjam..':', '\255\255\77\77' .. sonarJammingRadius) end
-	if seismicRadius > 0 then DrawText(texts.seis..':' , '\255\255\26\255' .. seismicRadius) end
+	if radarRadius > 0 then
+		DrawText(texts.radar .. ":", "\255\77\255\77" .. radarRadius)
+	end
+	if sonarRadius > 0 then
+		DrawText(texts.sonar .. ":", "\255\128\128\255" .. sonarRadius)
+	end
+	if jammingRadius > 0 then
+		DrawText(texts.jammer .. ":", "\255\255\77\77" .. jammingRadius)
+	end
+	if sonarJammingRadius > 0 then
+		DrawText(texts.sonarjam .. ":", "\255\255\77\77" .. sonarJammingRadius)
+	end
+	if seismicRadius > 0 then
+		DrawText(texts.seis .. ":", "\255\255\26\255" .. seismicRadius)
+	end
 
-	if uDef.stealth then DrawText(texts.other1..":", texts.stealth) end
+	if uDef.stealth then
+		DrawText(texts.other1 .. ":", texts.stealth)
+	end
 
 	cY = cY - fontSize
 
@@ -619,59 +710,59 @@ local function computeContent(uDefID, uID, shiftBool)
 	-- Armor
 	------------------------------------------------------------------------------------
 
-	DrawText(texts.armor..":", texts.class .. armorTypes[uDef.armorType or 0] or '???')
+	DrawText(texts.armor .. ":", texts.class .. " " .. (armorTypes[uDef.armorType or 0] or "???"))
 
-	if uExp and uExp ~= 0 then
-		local bonuses = {}
-		if maxHP    ~= 0 then bonuses[#bonuses + 1] = ("+%d%% %s"):format(100 * (maxHP / uDef.health - 1), texts.health  ) end
-		if autoHeal ~= 0 then bonuses[#bonuses + 1] = ("+%d %s"  ):format(       autoHeal - uDef.autoHeal, texts.autoheal) end
-		for b = #bonuses, 1, -1 do
-			if bonuses[b]:match("^[+-]0") then
-				table.remove(bonuses, b)
-			end
-		end
-		if bonuses[1] then
-			DrawText(texts.exp..":", table.concat(bonuses, ", "))
-		end
+	local healthBonus = maxHP and maxHP / uDef.health - 1 or 0
+	if uID and (uExp or healthBonus) > 0 then -- an enemy's experience is unknown, its maximum health is not
+		DrawText(texts.exp .. ":", format("+%d%% " .. texts.health, healthBonus * 100))
 	end
 	if paralyzeMult < 1 then
 		if paralyzeMult == 0 then
-			DrawText(texts.emp..':', blue .. texts.immune)
+			DrawText(texts.emp .. ":", blue .. texts.immune)
 		else
 			local resist = 100 - (paralyzeMult * 100)
-			DrawText(texts.emp..':', blue .. mathFloor(resist) .. "% " .. white .. texts.resist)
+			DrawText(texts.emp .. ":", blue .. mathFloor(resist) .. "% " .. white .. texts.resist)
 		end
 	end
 	if maxHP then
-		DrawText(texts.open..":", format("%s: %d", texts.maxhp, maxHP))
+		DrawText(texts.open .. ":", format("%s: %d", texts.maxhp, maxHP))
 
-		if armoredMultiple and armoredMultiple ~= 1 then
-			local message = format("%s: %d (+%d%%)", texts.maxhp, maxHP / armoredMultiple, 100 * (1 / armoredMultiple - 1))
+		if armoredMultiple and armoredMultiple > 0 and armoredMultiple ~= 1 then -- 0 takes no damage at all
+			local message =
+				format("%s: %d (+%d%%)", texts.maxhp, maxHP / armoredMultiple, 100 * (1 / armoredMultiple - 1))
 			if uDef.customParams.reactive_armor_health then
-				message = message .. (", %d to break, %d%s to restore"):format(
-					uDef.customParams.reactive_armor_health / armoredMultiple,
-					uDef.customParams.reactive_armor_restore,
-					texts.s
-				)
+				message = message
+					.. (", %d to break, %d%s to restore"):format(
+						uDef.customParams.reactive_armor_health / armoredMultiple,
+						uDef.customParams.reactive_armor_restore,
+						texts.s
+					)
 			end
-			DrawText(texts.closed..":", message)
+			DrawText(texts.closed .. ":", message)
 		end
 	end
 
 	cY = cY - fontSize
 
-
 	------------------------------------------------------------------------------------
 	-- Transportable
 	------------------------------------------------------------------------------------
 
-		if transportable and mass > 0 and size > 0 then
-			if mass < 751 and size < 4 then -- 3 is t1 transport max size
-				DrawText(texts.transportable..':', blue .. texts.transportable_light)
-			elseif mass < 100000 and size < 5 then
-				DrawText(texts.transportable..':', yellow .. texts.transportable_heavy)
-			end
+	if tractorBeams and WG.TransportAPI then
+		-- tractor beam transports go by seats, not by mass
+		if transportable then
+			local seats = WG.TransportAPI.GetPassengerSizeForDef(uDefID)
+			local slows = uDef.customParams.iscommander and (", " .. transportWords.slowsTransport) or ""
+			local seatWord = seats == 1 and transportWords.seat or transportWords.seats
+			DrawText(texts.transportable .. ":", blue .. seats .. " " .. seatWord .. slows)
 		end
+	elseif transportable and mass > 0 and size > 0 then
+		if mass < 751 and size < 4 then -- 3 is t1 transport max size
+			DrawText(texts.transportable .. ":", blue .. texts.transportable_light)
+		elseif mass < 100000 and size < 5 then
+			DrawText(texts.transportable .. ":", yellow .. texts.transportable_heavy)
+		end
+	end
 
 	cY = cY - fontSize
 
@@ -679,74 +770,76 @@ local function computeContent(uDefID, uID, shiftBool)
 	-- SPECIAL ABILITIES
 	------------------------------------------------------------------------------------
 	---- Build Related
-	local specabs = ''
-	specabs = specabs..((uDef.canBuild and texts.build..", ") or "")
-	specabs = specabs..((uDef.canAssist and texts.assist..", ") or "")
-	specabs = specabs..((uDef.canRepair and texts.repair..", ") or "")
-	specabs = specabs..((uDef.canReclaim and texts.reclaim..", ") or "")
-	specabs = specabs..((uDef.canResurrect and texts.resurrect..", ") or "")
-	specabs = specabs..((uDef.canCapture and texts.capture..", ") or "")
+	local specabs = ""
+	specabs = specabs .. ((uDef.canBuild and texts.build .. ", ") or "")
+	specabs = specabs .. ((uDef.canAssist and texts.assist .. ", ") or "")
+	specabs = specabs .. ((uDef.canRepair and texts.repair .. ", ") or "")
+	specabs = specabs .. ((uDef.canReclaim and texts.reclaim .. ", ") or "")
+	specabs = specabs .. ((uDef.canResurrect and texts.resurrect .. ", ") or "")
+	specabs = specabs .. ((uDef.canCapture and texts.capture .. ", ") or "")
 	---- Radar/Sonar states
-	specabs = specabs..((uDef.canCloak and texts.cloak..", ") or "")
-	specabs = specabs..((uDef.stealth and texts.stealth..",  ") or "")
+	specabs = specabs .. ((uDef.canCloak and texts.cloak .. ", ") or "")
+	specabs = specabs .. ((uDef.stealth and texts.stealth .. ",  ") or "")
 
 	---- Attack Related
-	specabs = specabs..((uDef.canAttackWater and texts.waterweapon..", ") or "")
-	specabs = specabs..((uDef.canManualFire and texts.manuelfire..", ") or "")
-	specabs = specabs..((uDef.canStockpile and texts.stockpile..", ") or "")
-	specabs = specabs..((uDef.canParalyze  and texts.paralyzer..", ") or "")
-	specabs = specabs..((uDef.canKamikaze  and texts.kamikaze..", ") or "")
-	if (string.len(specabs) > 11) then
-		DrawText(texts.abilities..":", string.sub(specabs, 1, string.len(specabs)-2))
+	specabs = specabs .. ((uDef.canAttackWater and texts.waterweapon .. ", ") or "")
+	specabs = specabs .. ((uDef.canManualFire and texts.manuelfire .. ", ") or "")
+	specabs = specabs .. ((uDef.canStockpile and texts.stockpile .. ", ") or "")
+	specabs = specabs .. ((uDef.canParalyze and texts.paralyzer .. ", ") or "")
+	specabs = specabs .. ((uDef.canKamikaze and texts.kamikaze .. ", ") or "")
+	if string.len(specabs) > 11 then
+		DrawText(texts.abilities .. ":", string.sub(specabs, 1, string.len(specabs) - 2))
 		cY = cY - fontSize
 	end
 
 	------------------------------------------------------------------------------------
 	-- Weapons
 	------------------------------------------------------------------------------------
+	local hasSmartPriority = uDef.customParams.weapons_smart_select ~= nil
+
 	local uWeps = uDef.weapons
 	local wepCounts = {} -- wepCounts[wepDefID] = #
 	local wepsCompact = {} -- uWepsCompact[1..n] = wepDefID
+	local weaponDefToNum = {}
 	for i = 1, #uWeps do
 		local wDefID = uWeps[i].weaponDef
-		if weaponGroupNumbers[wDefID] >= 0 then
+		if isBogusWeapon[wDefID] then
+			-- continue
+		elseif weaponGroupNumbers[wDefID] >= 0 then
 			local wCount = wepCounts[wDefID]
 			if wCount then
 				wepCounts[wDefID] = wCount + 1
 			else
 				wepCounts[wDefID] = 1
 				wepsCompact[#wepsCompact + 1] = wDefID
+				weaponDefToNum[wDefID] = i
 			end
 		end
 	end
-	tableSortStable(wepsCompact, function(a, b) return weaponGroupNumbers[a] < weaponGroupNumbers[b] end)
 
-	local wepNums = {}
+	tableSortStable(wepsCompact, function(a, b)
+		if weaponGroupNumbers[a] ~= weaponGroupNumbers[b] then
+			return weaponGroupNumbers[a] < weaponGroupNumbers[b]
+		end
+		if weaponDefToNum[a] ~= weaponDefToNum[b] then
+			return weaponDefToNum[a] < weaponDefToNum[b]
+		end
+	end)
 
-	local deathWeaponID = WeaponDefNames[uDef.deathExplosion].id
 	local selfDWeaponID = WeaponDefNames[uDef.selfDExplosion].id
-	local deathWeaponIndex
+	local deathWeaponID = WeaponDefNames[uDef.deathExplosion].id
 	local selfDWeaponIndex
+	local deathWeaponIndex
 
 	if shift then
-		wepCounts, wepsCompact = {}, {}
-		deathWeaponIndex = 1
-		wepsCompact[deathWeaponIndex] = deathWeaponID
-		wepNums[deathWeaponIndex] = 0
-		wepCounts[deathWeaponID] = 1
-		selfDWeaponIndex = 2
-		wepsCompact[selfDWeaponIndex] = selfDWeaponID
-		wepNums[selfDWeaponIndex] = 0
+		wepCounts = {}
+		wepsCompact = {}
 		wepCounts[selfDWeaponID] = 1
-	else
-		for i = 1, #wepsCompact do
-			for j = 1, #uWeps do
-				if wepsCompact[i] == uWeps[j].weaponDef then
-					wepNums[i] = j
-					break
-				end
-			end
-		end
+		wepCounts[deathWeaponID] = 1
+		deathWeaponIndex = #wepsCompact + 1
+		wepsCompact[deathWeaponIndex] = deathWeaponID
+		selfDWeaponIndex = #wepsCompact + 1
+		wepsCompact[selfDWeaponIndex] = selfDWeaponID
 	end
 
 	local groupLast = wepsCompact[1] and weaponGroupNumbers[wepsCompact[1]]
@@ -755,150 +848,216 @@ local function computeContent(uDefID, uID, shiftBool)
 	local useExp = true
 	for i = 1, #wepsCompact do
 		local wDefId = wepsCompact[i]
-		local wNum = wepNums[i]
 		local uWep = wDefs[wDefId]
+		local weaponNumber = weaponDefToNum[wDefId] or -1 ---@as integer No weaponNum for detonation weapons.
 
 		-- Handle projectiles that spawn additional projectiles.
 		-- Many properties (might) have nothing to do with the spawned projectile:
-		local burst = uWep.salvoSize * uWep.projectiles
+		-- `reload` is a reported reload while `dpsCycle` is the engine's true time between shots.
+		-- Weapons with a firing time (so, beam weapons) can extend that time beyond their reload.
+		local baseWep = uWep
 		local range = uWep.range
 		local reload = uWep.reload
 		local accuracy = uWep.accuracy
 		local moveError = uWep.targetMoveError
 
-		local damages = uWep.damages
-		local defaultArmorIndex = armorTypes.default
-		local defaultArmorDamage = damages[defaultArmorIndex]
-		local baseArmorIndex = defaultArmorDamage >= damages[armorTypes.vtol] and defaultArmorIndex or armorTypes.vtol
-		local baseArmorDamage = damages[baseArmorIndex]
+		if uID and weaponNumber > 0 then
+			range = spGetUnitWeaponState(uID, weaponNumber, "range") or range
+			reload = spGetUnitWeaponState(uID, weaponNumber, "reloadTimeXP") or reload
+			accuracy = spGetUnitWeaponState(uID, weaponNumber, "accuracy") or accuracy
+			moveError = spGetUnitWeaponState(uID, weaponNumber, "targetMoveError") or moveError
+		end
+		local reloadBonus = reload > 0 and (uWep.reload / reload - 1) or 0
+
+		local burst, dpsCycle = weaponInfo.GetFiringCycle(uWep, reload)
 
 		local custom = uWep.customParams
+		local damages = uWep.damages
 
-		if custom.spark_basedamage then
-			local spDamage = custom.spark_basedamage * custom.spark_forkdamage
-			local spCount = custom.spark_maxunits
-			baseArmorDamage = baseArmorDamage + spDamage * spCount
+		local defaultArmorIndex = armorTypes.default
+		local targetArmorIndex = damages[defaultArmorIndex] >= damages[armorTypes.vtol] and defaultArmorIndex
+			or armorTypes.vtol
 
+		if uWep.type == "BeamLaser" and custom.sweepfire_reloadtime then
+			reload = tonumber(custom.sweepfire_reloadtime)
+		end
+
+		local baseTargetDamage = damages[targetArmorIndex]
+		if custom.spark_forkdamage then
+			-- Sparks are hardcoded to target the default armor type.
+			local spDamage = damages[defaultArmorIndex]
+			local spForkDamage = tonumber(custom.spark_forkdamage) or 0
+			local spCount = tonumber(custom.spark_maxunits) or 0
+			baseTargetDamage = baseTargetDamage + spDamage * spForkDamage * spCount
 		elseif custom.speceffect == "split" then
 			burst = burst * (custom.number or 1)
 			uWep = WeaponDefNames[custom.speceffect_def] or uWep
-			baseArmorDamage = damages[defaultArmorIndex]
-
-		elseif custom.cluster then
-			local munition = uDef.name .. '_' .. custom.cluster_def
+			baseTargetDamage = damages[defaultArmorIndex]
+		elseif custom.cluster_def then
+			local munition = WeaponDefNames[custom.cluster_def]
 			local cmNumber = custom.cluster_number
-			local cmDamage = WeaponDefNames[munition].damages[defaultArmorIndex]
-			baseArmorDamage = baseArmorDamage + cmDamage * cmNumber
+			local cmDamage = munition and munition.damages[defaultArmorIndex] or 0
+			baseTargetDamage = baseTargetDamage + cmDamage * cmNumber
 		end
 
-		if range > 0 and custom.bogus ~= "1" then
-			-- Time to fire might differ from the reload time:
-			local fireTime = max(simSpeedInv, uWep.stockpile and uWep.stockpileTime * simSpeedInv or uWep.reload)
+		local damageFactor = 1.0
+		local damagesKey = weaponNumber > 0 and weaponNumber
+			or (i == deathWeaponIndex and "explode")
+			or (i == selfDWeaponIndex and "selfDestruct")
+		local parentDamage = damages[targetArmorIndex]
+		if uID and damagesKey and parentDamage > 0 then
+			local current = spGetUnitWeaponDamages(uID, damagesKey, targetArmorIndex)
+			damageFactor = current and current / parentDamage or 1.0
+		end
 
-			if uID and useExp and wNum > 0 then
-				if not uWep.stockpile then
-					local reloadTime = spGetUnitWeaponState(uID, wNum, reloadTimeState)
-					reload = max(simSpeedInv, reloadTime or reload)
-					fireTime = reload or reloadTime or fireTime
-				end
-				range = spGetUnitWeaponState(uID, wNum, "range") or range
+		local defaultArmorDamage = damages[defaultArmorIndex] * damageFactor
+		local targetArmorDamage = baseTargetDamage * damageFactor
+
+		if baseWep.range > 0 then
+			local oRld = max(0.00000000001, uWep.stockpile == true and uWep.stockpileTime / 30 or uWep.reload)
+			if uID and useExp and not (uWep.stockpile and uWep.stockpileTime) then
+				oRld = spGetUnitWeaponState(uID, weaponNumber, "reloadTimeXP")
+					or spGetUnitWeaponState(uID, weaponNumber, "reloadTime")
+					or oRld
 			end
-
-			-- We can get non-quantized values from dynamic weapon states.
-			reload = max(1, round(reload * simSpeed)) * simSpeedInv
-			fireTime = max(1, round(fireTime * simSpeed)) * simSpeedInv
 
 			local wpnName = uWep.description
 			local wepCount = wepCounts[wDefId]
 			if i == deathWeaponIndex then
 				wpnName = texts.deathexplosion
-				fireTime = 1
+				oRld = 1
 			elseif i == selfDWeaponIndex then
 				wpnName = texts.selfdestruct
-				fireTime = uDef.selfDestructCountdown
+				oRld = uDef.selfDestructCountdown
 			end
 			if wepCount > 1 then
-				DrawText(texts.weap..":", format(yellow .. "%dx" .. white .. " %s", wepCount, wpnName))
+				DrawText(texts.weap .. ":", format(yellow .. "%dx" .. white .. " %s", wepCount, wpnName))
 			else
-				DrawText(texts.weap..":", wpnName)
+				DrawText(texts.weap .. ":", wpnName)
 			end
 
-			local damageMod = wNum > 0 and not custom.nodamagexpscale and damageMultiplier or 1.0
-
-			if uExp and uExp ~= 0 then
-				local bonuses = {}
-				if accuracy  ~= 0 then bonuses[#bonuses + 1] = ("+%d%% %s"):format(100 * (uWep.accuracy / accuracy         - 1), texts.accuracy) end
-				if moveError ~= 0 then bonuses[#bonuses + 1] = ("+%d%% %s"):format(100 * (uWep.targetMoveError / moveError - 1), texts.aim     ) end
-				if range     ~= 0 then bonuses[#bonuses + 1] = ("+%d%% %s"):format(100 * (range / uWep.range               - 1), texts.range   ) end
-				if damageMod ~= 1 then bonuses[#bonuses + 1] = ("+%d%% %s"):format(100 * (damageMod                        - 1), texts.damages ) end
-				if reload    ~= 0 then bonuses[#bonuses + 1] = ("-%d%% %s"):format(100 * (1             - reload / uWep.reload), texts.reload  ) end
-				for b = #bonuses, 1, -1 do
-					if bonuses[b]:match("^[+-]0") then
-						table.remove(bonuses, b)
-					end
-				end
-				if bonuses[1] then
-					DrawText(texts.exp..":", table.concat(bonuses, ", "))
-				end
+			if uExp and uExp > 0 then
+				local rangeBonus = range / baseWep.range - 1
+				-- how much of the error is gone: experience can take it to zero
+				local accuracyBonus = baseWep.accuracy > 0 and (1 - accuracy / baseWep.accuracy) or 0
+				local moveErrorBonus = baseWep.targetMoveError > 0 and (1 - moveError / baseWep.targetMoveError) or 0
+				DrawText(
+					texts.exp .. ":",
+					format(
+						"+%d%% "
+							.. texts.accuracy
+							.. ", +%d%% "
+							.. texts.aim
+							.. ", +%d%% "
+							.. texts.firerate
+							.. ", +%d%% "
+							.. texts.range,
+						accuracyBonus * 100,
+						moveErrorBonus * 100,
+						reloadBonus * 100,
+						rangeBonus * 100
+					)
+				)
 			end
 
 			local infoText = ""
 			if string.find(uWep.name, "disintegrator") then
-				infoText = format("%.2f", (useExp and reload or uWep.reload)).."s "..texts.reload..", "..format("%d "..texts.range, useExp and range or uWep.range)
+				infoText = format("%.2f", (useExp and reload or uWep.reload))
+					.. "s "
+					.. texts.reload
+					.. ", "
+					.. format("%d " .. texts.range, useExp and range or uWep.range)
 			elseif uWep.interceptor ~= 0 and uWep.coverageRange > 0 then
 				local stockpile, coverage = uWep.stockpileTime / simSpeed, uWep.coverageRange
-				infoText = format("%.2f%s %s (%d%s %s), %d %s", useExp and reload or uWep.reload, texts.s, texts.reload, stockpile, texts.s, texts.stockpile:lower(), coverage, texts.coverage)
+				infoText = format(
+					"%.2f%s %s (%d%s %s), %d %s",
+					useExp and reload or uWep.reload,
+					texts.s,
+					texts.reload,
+					stockpile,
+					texts.s,
+					texts.stockpile:lower(),
+					coverage,
+					texts.coverage
+				)
 			else
 				if wpnName == texts.deathexplosion or wpnName == texts.selfdestruct then
-					infoText = format("%d "..texts.aoe..", %d%% "..texts.edge, uWep.damageAreaOfEffect, 100 * uWep.edgeEffectiveness)
+					infoText = format(
+						"%d " .. texts.aoe .. ", %d%% " .. texts.edge,
+						uWep.damageAreaOfEffect,
+						100 * uWep.edgeEffectiveness
+					)
 				else
-					infoText = format("%.2f", (useExp and reload or uWep.reload))..texts.s.." "..texts.reload..", "..format("%d "..texts.range..", %d "..texts.aoe..", %d%% "..texts.edge, useExp and range or uWep.range, uWep.damageAreaOfEffect, 100 * uWep.edgeEffectiveness)
+					infoText = format("%.2f", (useExp and reload or uWep.reload))
+						.. texts.s
+						.. " "
+						.. texts.reload
+						.. ", "
+						.. format(
+							"%d " .. texts.range .. ", %d " .. texts.aoe .. ", %d%% " .. texts.edge,
+							useExp and range or uWep.range,
+							uWep.damageAreaOfEffect,
+							100 * uWep.edgeEffectiveness
+						)
 				end
 				if damages.paralyzeDamageTime > 0 then
-					infoText = format("%s, %ds "..texts.paralyze, infoText, damages.paralyzeDamageTime)
+					infoText = format("%s, %ds " .. texts.paralyze, infoText, damages.paralyzeDamageTime)
 				end
 				if damages.impulseFactor > 0.123 then
-					infoText = format("%s, %d "..texts.impulse, infoText, damages.impulseFactor*100)
+					infoText = format("%s, %d " .. texts.impulse, infoText, damages.impulseFactor * 100)
 				end
 				if damages.craterBoost > 0 then
-					infoText = format("%s, %d "..texts.crater, infoText, damages.craterBoost*100)
+					infoText = format("%s, %d " .. texts.crater, infoText, damages.craterBoost * 100)
 				end
 			end
-			DrawText(texts.info..":", infoText)
+			DrawText(texts.info .. ":", infoText)
 
 			-- Draw the damage and damage modifiers strings.
 			if string.find(uWep.name, "disintegrator") then
-				DrawText(texts.dmg..": ", texts.infinite)
+				DrawText(texts.dmg .. ": ", texts.infinite)
 			elseif uWep.interceptor ~= 0 then
-				DrawText(texts.dmg..": ", texts.burst.." = "..yellow..format("%d", defaultArmorDamage * burst))
+				DrawText(texts.dmg .. ": ", texts.burst .. " = " .. yellow .. format("%d", defaultArmorDamage * burst))
 				local interceptor = uWep.interceptor
 				local intercepts = {}
 				for mask, targetType in pairs(targetableTypes) do
 					if bit_and(interceptor, mask) ~= 0 then
-						intercepts[#intercepts+1] = targetType
+						intercepts[#intercepts + 1] = targetType
 					end
 				end
-				DrawText(texts.intercepts..":", table.concat(intercepts, "; ")..white..".")
-			elseif baseArmorDamage > 0 then
+				DrawText(texts.intercepts .. ":", table.concat(intercepts, "; ") .. white .. ".")
+			elseif targetArmorDamage > 0 then
 				local damageString = ""
-				local burstDamage = baseArmorDamage * burst
+				local burstDamage = targetArmorDamage * burst
 				if wpnName == texts.deathexplosion or wpnName == texts.selfdestruct then
-					damageString = texts.burst.." = "..(format(yellow .. "%d", burstDamage))..white.."."
+					damageString = texts.burst .. " = " .. (format(yellow .. "%d", burstDamage)) .. white .. "."
 				else
-					local dmg = custom.nodamagexpscale and burstDamage or burstDamage * damageMod
-					local dps = dmg / (useExp and reload or uWep.reload)
+					local dps = burstDamage / dpsCycle
 					if custom.area_onhit_damage and custom.area_onhit_time then
-						local areaDps = custom.area_onhit_damage * dmg
+						local areaDps = custom.area_onhit_damage * burst
 						local duration = custom.area_onhit_time
-						dps = max(dps + areaDps, areaDps * duration / (useExp and reload or uWep.reload))
+						dps = max(dps + areaDps, areaDps * duration / dpsCycle)
 					end
-					totaldps = totaldps + wepCount*dps
-					totalbDamages = totalbDamages + wepCount * dmg
-					damageString = texts.dps.." = "..(format(yellow .. "%d", dps))..white.."; "..texts.burst.." = "..(format(yellow .. "%d", dmg)) .. white .. (wepCount > 1 and (" ("..texts.each..").") or ("."))
+					damageString = texts.dps
+						.. " = "
+						.. (format(yellow .. "%d", dps))
+						.. white
+						.. "; "
+						.. texts.burst
+						.. " = "
+						.. (format(yellow .. "%d", burstDamage))
+						.. white
+						.. (wepCount > 1 and (" (" .. texts.each .. ").") or ".")
+					-- Smart priority weapons should use the same weapon group number. But they should not add up their combined damages/DPS.
+					-- This is lazy for not verifying that the display group numbers are matching; assume the weapon set is set up correctly.
+					if not (hasSmartPriority and isWeaponBackup[wDefId]) then
+						totaldps = totaldps + wepCount * dps
+						totalbDamages = totalbDamages + wepCount * burstDamage
+					end
 				end
-				DrawText(texts.dmg..":", damageString)
+				DrawText(texts.dmg .. ":", damageString)
 
-				local modifiers = { [defaultArmorDamage] = { armorTypes[defaultArmorIndex] } } -- [damage] = { armorClass1, armorClass2, ... }
+				local baseDefaultDamage = damages[defaultArmorIndex]
+				local modifiers = { [baseDefaultDamage] = { armorTypes[defaultArmorIndex] } } -- [damage] = { armorClass1, armorClass2, ... }
 
 				local indestructibleArmorIndex = armorTypes.indestructable
 				local shieldsArmorIndex = shieldsRework and armorTypes.shields -- TODO: shield damage display is bugged since incorporating the shieldsrework
@@ -909,7 +1068,7 @@ local function computeContent(uDefID, uID, shiftBool)
 						local armorDamage = damages[index]
 						if not modifiers[armorDamage] then
 							modifiers[armorDamage] = { armorName }
-						elseif armorDamage ~= defaultArmorDamage then
+						elseif armorDamage ~= baseDefaultDamage then
 							tableInsert(modifiers[armorDamage], armorName)
 						end
 					end
@@ -917,34 +1076,57 @@ local function computeContent(uDefID, uID, shiftBool)
 
 				local sorted = {}
 				for k in pairs(modifiers) do
-					if k ~= defaultArmorDamage then
+					if k ~= baseDefaultDamage then
 						tableInsert(sorted, k)
 					end
 				end
+				tableSort(sorted, descending)
 
-				if sorted[1] then
-					tableSort(sorted, descending)
-					local modifierText = { ("default = %s%d%%"):format(yellow, floor(100 * damages[defaultArmorIndex] / baseArmorDamage)) }
-					for _, armorDamage in ipairs(sorted) do
-						tableInsert(modifierText, ("%s = %s%d%%"):format(table.concat(modifiers[armorDamage], ", "), yellow, floor(100 * armorDamage / baseArmorDamage)))
-					end
-					DrawText(texts.modifiers..":", table.concat(modifierText, white.."; ") .. white .. ".")
+				local modifierText =
+					{ ("default = %s%d%%"):format(yellow, floor(100 * baseDefaultDamage / parentDamage)) }
+				for _, baseArmorDamage in ipairs(sorted) do
+					tableInsert(
+						modifierText,
+						("%s = %s%d%%"):format(
+							table.concat(modifiers[baseArmorDamage], ", "),
+							yellow,
+							floor(100 * baseArmorDamage / parentDamage)
+						)
+					)
 				end
+				DrawText(texts.modifiers .. ":", table.concat(modifierText, white .. "; ") .. white .. ".")
 			end
 
 			if uWep.metalCost > 0 or uWep.energyCost > 0 then
-				DrawText(texts.cost..':', format(metalColor .. '%d' .. white .. ', ' ..
-					energyColor .. '%d' .. white .. ' = ' ..
-					metalColor .. '-%d' .. white .. ', ' ..
-					energyColor .. '-%d' .. white .. ' '..texts.persecond,
-					uWep.metalCost,
-					uWep.energyCost,
-					uWep.metalCost / reload,
-					uWep.energyCost / reload))
+				DrawText(
+					texts.cost .. ":",
+					format(
+						metalColor
+							.. "%d"
+							.. white
+							.. ", "
+							.. energyColor
+							.. "%d"
+							.. white
+							.. " = "
+							.. metalColor
+							.. "-%d"
+							.. white
+							.. ", "
+							.. energyColor
+							.. "-%d"
+							.. white
+							.. " "
+							.. texts.persecond,
+						uWep.metalCost,
+						uWep.energyCost,
+						uWep.metalCost / oRld,
+						uWep.energyCost / oRld
+					)
+				)
 			end
 
 			cY = cY - fontSize
-
 
 			local wDefIdNext = wepsCompact[i + 1]
 			local groupNext = wDefIdNext and weaponGroupNumbers[wDefIdNext] -- nil for death explosions
@@ -952,7 +1134,19 @@ local function computeContent(uDefID, uID, shiftBool)
 			if groupLast ~= groupNext and not (groupLast == 0 and groupNext == 1) then
 				groupLast = groupNext
 				if totaldps > 0 then
-					DrawText(texts.totaldmg..':', texts.dps.." = "..(format(yellow .. "%d", totaldps))..white..'; '..texts.burst.." = "..(format(yellow .. "%d", totalbDamages))..white..".")
+					DrawText(
+						texts.totaldmg .. ":",
+						texts.dps
+							.. " = "
+							.. (format(yellow .. "%d", totaldps))
+							.. white
+							.. "; "
+							.. texts.burst
+							.. " = "
+							.. (format(yellow .. "%d", totalbDamages))
+							.. white
+							.. "."
+					)
 				end
 				totaldps = 0
 				totalbDamages = 0
@@ -967,17 +1161,36 @@ local function computeContent(uDefID, uID, shiftBool)
 	cachedTitleFontSize = fontSize * 1.07
 
 	-- Compute title text
-	local effectivenessRate = ''
-	if damageStats and damageStats[gameName] and damageStats[gameName]["team"] and damageStats[gameName]["team"][uDef.name] and damageStats[gameName]["team"][uDef.name].cost and damageStats[gameName]["team"][uDef.name].killed_cost then
-		effectivenessRate = "   "..damageStats[gameName]["team"][uDef.name].killed_cost / damageStats[gameName]["team"][uDef.name].cost
+	local effectivenessRate = ""
+	if
+		damageStats
+		and damageStats[gameName]
+		and damageStats[gameName].team
+		and damageStats[gameName].team[uDef.name]
+		and damageStats[gameName].team[uDef.name].cost
+		and damageStats[gameName].team[uDef.name].killed_cost
+	then
+		effectivenessRate = "   "
+			.. damageStats[gameName].team[uDef.name].killed_cost / damageStats[gameName].team[uDef.name].cost
 	end
 	cachedTitleText = "\255\190\255\190" .. UnitDefs[uDefID].translatedHumanName
 	if uID then
-		cachedTitleText = cachedTitleText .. "   " ..  grey ..  uDef.name .. "   #" .. uID .. "   ".. GetTeamColorCode(uTeam) .. GetTeamName(uTeam) .. grey .. effectivenessRate
+		cachedTitleText = cachedTitleText
+			.. "   "
+			.. grey
+			.. uDef.name
+			.. "   #"
+			.. uID
+			.. "   "
+			.. GetTeamColorCode(uTeam)
+			.. GetTeamName(uTeam)
+			.. grey
+			.. effectivenessRate
 	end
 	cachedTitleTextWidth = font:GetTextWidth(cachedTitleText) * cachedTitleFontSize
 
 	-- Cache dynamic data for future dirty checks
+	cachedTeam = uTeam
 	if uID then
 		cachedBuildProg = select(2, Spring.GetUnitIsBeingBuilt(uID))
 		cachedExp = spGetUnitExperience(uID)
@@ -996,8 +1209,8 @@ end
 local function drawStats(uDefID, uID)
 	local mx, my = spGetMouseState()
 	local alt, ctrl, meta, shift = spGetModKeyState()
-	if WG['chat'] and WG['chat'].isInputActive then
-		if WG['chat'].isInputActive() then
+	if WG.chat and WG.chat.isInputActive then
+		if WG.chat.isInputActive() then
 			showStats = false
 		end
 	end
@@ -1011,7 +1224,7 @@ local function drawStats(uDefID, uID)
 		local _, bp = Spring.GetUnitIsBeingBuilt(uID)
 		if bp ~= cachedBuildProg then
 			contentDirty = true
-		elseif spGetUnitExperience(uID) ~= cachedExp then
+		elseif spGetUnitExperience(uID) ~= cachedExp or spGetUnitTeam(uID) ~= cachedTeam then
 			contentDirty = true
 		end
 	end
@@ -1024,7 +1237,9 @@ local function drawStats(uDefID, uID)
 		computeContent(uDefID, uID, shiftBool)
 	end
 
-	if not panelTex then return end
+	if not panelTex then
+		return
+	end
 
 	-- === Rendering (every frame) ===
 
@@ -1043,13 +1258,17 @@ local function drawStats(uDefID, uID)
 	end
 
 	-- Blit cached panel texture
-	gl.R2tHelper.BlendTexRect(panelTex,
-		screenX + panelOffsets[1], screenY + panelOffsets[2],
-		screenX + panelOffsets[3], screenY + panelOffsets[4],
-		true)
+	gl.R2tHelper.BlendTexRect(
+		panelTex,
+		screenX + panelOffsets[1],
+		screenY + panelOffsets[2],
+		screenX + panelOffsets[3],
+		screenY + panelOffsets[4],
+		true
+	)
 
 	-- Update guishader only when position changed
-	if WG['guishader'] then
+	if WG.guishader then
 		if cachedGuishaderX ~= screenX or cachedGuishaderY ~= screenY then
 			guishaderEnabled = true
 			cachedGuishaderX = screenX
@@ -1061,33 +1280,37 @@ local function drawStats(uDefID, uID)
 			local tRight = floor(screenX + cachedTitleTextWidth + (titleFontSize * 3.5))
 			local tTop = floor(screenY + (titleFontSize * 1.8) + bgpadding)
 
-			if dlistGuishaderTitle then gl.DeleteList(dlistGuishaderTitle) end
+			if dlistGuishaderTitle then
+				gl.DeleteList(dlistGuishaderTitle)
+			end
 			dlistGuishaderTitle = gl.CreateList(function()
-				RectRound(tLeft, tBottom, tRight, tTop, elementCorner, 1,1,1,0)
+				RectRound(tLeft, tBottom, tRight, tTop, elementCorner, 1, 1, 1, 0)
 			end)
-			WG['guishader'].InsertScreenDlist(dlistGuishaderTitle, 'unit_stats_title')
+			WG.guishader.InsertScreenDlist(dlistGuishaderTitle, "unit_stats_title")
 
 			local sLeft = floor(screenX - bgpadding)
 			local sBottom = ceil(screenY + cachedContentBottom + (fontSize / 3) + (bgpadding * 0.3))
 			local sRight = ceil(screenX + cachedMaxWidth + bgpadding)
 			local sTop = ceil(screenY - bgpadding)
 
-			if dlistGuishaderStats then gl.DeleteList(dlistGuishaderStats) end
+			if dlistGuishaderStats then
+				gl.DeleteList(dlistGuishaderStats)
+			end
 			dlistGuishaderStats = gl.CreateList(function()
-				RectRound(sLeft, sBottom, sRight, sTop, elementCorner, 0,1,1,1)
+				RectRound(sLeft, sBottom, sRight, sTop, elementCorner, 0, 1, 1, 1)
 			end)
-			WG['guishader'].InsertScreenDlist(dlistGuishaderStats, 'unit_stats_data')
+			WG.guishader.InsertScreenDlist(dlistGuishaderStats, "unit_stats_data")
 		end
 	end
 end
 
 function widget:DrawScreen()
-	if WG['topbar'] and WG['topbar'].showingQuit() then
+	if WG.topbar and WG.topbar.showingQuit() then
 		return
 	end
 
-	if WG['chat'] and WG['chat'].isInputActive then
-		if WG['chat'].isInputActive() then
+	if WG.chat and WG.chat.isInputActive then
+		if WG.chat.isInputActive() then
 			showStats = false
 		end
 	end
@@ -1098,7 +1321,7 @@ function widget:DrawScreen()
 	local mx, my = spGetMouseState()
 	local uID
 	local rType, unitID = spTraceScreenRay(mx, my)
-	if rType == 'unit' then
+	if rType == "unit" then
 		uID = unitID
 	end
 	if useSelection then
@@ -1112,10 +1335,13 @@ function widget:DrawScreen()
 	end
 	local useHoverID = false
 	local _, activeID = Spring.GetActiveCommand()
-	if not activeID then activeID = 0 end
-	if not uID and (WG['buildmenu'] and not WG['buildmenu'].hoverID) and not (activeID < 0) then
-		RemoveGuishader() return
-	elseif WG['buildmenu'] and WG['buildmenu'].hoverID and not (activeID < 0) then
+	if not activeID then
+		activeID = 0
+	end
+	if not uID and (WG.buildmenu and not WG.buildmenu.hoverID) and not (activeID < 0) then
+		RemoveGuishader()
+		return
+	elseif WG.buildmenu and WG.buildmenu.hoverID and not (activeID < 0) then
 		uID = nil
 		useHoverID = true
 	elseif activeID < 0 then
@@ -1126,7 +1352,9 @@ function widget:DrawScreen()
 		RemoveGuishader()
 		return
 	end
-	local uDefID = (uID and spGetUnitDefID(uID)) or (useHoverID and WG['buildmenu'] and WG['buildmenu'].hoverID) or (UnitDefs[-activeID] and -activeID)
+	local uDefID = (uID and spGetUnitDefID(uID))
+		or (useHoverID and WG.buildmenu and WG.buildmenu.hoverID)
+		or (UnitDefs[-activeID] and -activeID)
 
 	if not uDefID then
 		RemoveGuishader()

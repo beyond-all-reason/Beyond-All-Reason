@@ -15,16 +15,15 @@ local widget = widget ---@type Widget
 
 function widget:GetInfo()
 	return {
-		name      = "Smart Area Reclaim",
-		desc      = "Area reclaims only metal or energy depending on the center feature",
-		author    = "aegis",
-		date      = "Jun 25, 2010",
-		license   = "Public Domain",
-		layer     = 0,
-		enabled   = true
+		name = "Smart Area Reclaim",
+		desc = "Area reclaims only metal or energy depending on the center feature",
+		author = "aegis",
+		date = "Jun 25, 2010",
+		license = "Public Domain",
+		layer = 0,
+		enabled = true,
 	}
 end
-
 
 -- Localized Spring API for performance
 local spGetGameFrame = Spring.GetGameFrame
@@ -48,7 +47,9 @@ local sort = table.sort
 
 local RECLAIM = CMD.RECLAIM
 local MOVE = CMD.MOVE
+local INSERT = CMD.INSERT
 local OPT_SHIFT = CMD.OPT_SHIFT
+local OPT_ALT = CMD.OPT_ALT
 
 local abs = math.abs
 local sqrt = math.sqrt
@@ -70,95 +71,78 @@ for udefID, def in ipairs(UnitDefs) do
 	end
 end
 
-
 local function maybeRemoveSelf()
-    if Spring.GetSpectatingState() and (spGetGameFrame() > 0 or gameStarted) then
-        widgetHandler:RemoveWidget()
-    end
+	if Spring.GetSpectatingState() and (spGetGameFrame() > 0 or gameStarted) then
+		widgetHandler:RemoveWidget()
+	end
 end
-
 
 function widget:GameStart()
-    gameStarted = true
-    maybeRemoveSelf()
+	gameStarted = true
+	maybeRemoveSelf()
 end
-
 
 function widget:PlayerChanged()
-    maybeRemoveSelf()
+	maybeRemoveSelf()
 end
-
 
 function widget:Initialize()
-    if Spring.IsReplay() or spGetGameFrame() > 0 then
-        maybeRemoveSelf()
-    end
+	if Spring.IsReplay() or spGetGameFrame() > 0 then
+		maybeRemoveSelf()
+	end
 end
 
+-- appends one unit's items to tList, each time the one closest to the previous; empties rList
+local function tsp(rList, tList)
+	local dx, dz = 0, 0
 
-local function tsp(rList, tList, dx, dz)
-	dx = dx or 0
-	dz = dz or 0
-	tList = tList or {}
+	for count = #rList, 1, -1 do
+		local closestDist
+		local closestIndex
 
-	if rList == nil then return end
-
-	local closestDist
-	local closestItem
-	local closestIndex
-
-	for i=1, #rList do
-		local item = rList[i]
-		if item ~= nil and item ~= 0 then
-			local distx, distz = item[1]-dx, item[2]-dz
-			local dist = abs(distx) + abs(distz)
+		for i = 1, count do
+			local item = rList[i]
+			local dist = abs(item[1] - dx) + abs(item[2] - dz)
 			if closestDist == nil or dist < closestDist then
 				closestDist = dist
-				closestItem = item
 				closestIndex = i
 			end
 		end
+
+		local closestItem = rList[closestIndex]
+		dx, dz = closestItem[1], closestItem[2]
+		tList[#tList + 1] = closestItem
+		rList[closestIndex] = rList[count]
+		rList[count] = nil
 	end
-
-	if closestItem == nil then return tList end
-
-	tList[#tList+1] = closestItem
-	rList[closestIndex] = 0
-	return tsp(rList, tList, closestItem[1], closestItem[2])
 end
-
 
 local function stationary(rList)
 	local sList = {}
 	local sKeys = {}
 	local sKeysCount = 0
-	local lastKey, lastItem
-	local lastItemCount = 0
-	for i=1, #rList do
+	for i = 1, #rList do
 		local item = rList[i]
 		local dx, dz = item[1], item[2]
 
 		local theta = atan2(dx, dz)
-		if lastKey ~= theta then
+		local values = sList[theta]
+		if not values then
 			sKeysCount = sKeysCount + 1
 			sKeys[sKeysCount] = theta
-			lastItem = {item}
-			lastItemCount = 1
-			sList[theta] = lastItem
+			sList[theta] = { item }
 		else
-			lastItemCount = lastItemCount + 1
-			lastItem[lastItem] = item
-			sList[theta] = lastItem
+			values[#values + 1] = item
 		end
 	end
 
 	local oList = {}
 	local oListCount = 0
 	sort(sKeys)
-	for i=1, #sKeys do
+	for i = 1, #sKeys do
 		local theta = sKeys[i]
 		local values = sList[theta]
-		for j=1, #values do
+		for j = 1, #values do
 			oListCount = oListCount + 1
 			oList[oListCount] = values[j]
 		end
@@ -166,24 +150,30 @@ local function stationary(rList)
 	return oList
 end
 
-
-local function issue(rList, shift)
+local function issue(rList, shift, meta)
 	local opts = {}
+	local insertPos = {}
 
-	for i=1, #rList do
+	for i = 1, #rList do
 		local item = rList[i]
 		local uid, fid = item[3], item[4]
 
-		local opt = {}
-		if opts[uid] ~= nil or shift then
-			opt = OPT_SHIFT
-		end
+		if meta then
+			-- insert at the front of the queue, keeping the order computed above
+			local pos = insertPos[uid] or 0
+			GiveOrderToUnit(uid, INSERT, { pos, RECLAIM, 0, fid + maxUnits }, OPT_ALT)
+			insertPos[uid] = pos + 1
+		else
+			local opt = {}
+			if opts[uid] ~= nil or shift then
+				opt = OPT_SHIFT
+			end
 
-		GiveOrderToUnit(uid, RECLAIM, {fid+maxUnits}, opt)
-		opts[uid] = 1
+			GiveOrderToUnit(uid, RECLAIM, { fid + maxUnits }, opt)
+			opts[uid] = 1
+		end
 	end
 end
-
 
 -- we use the previous unit loop iterating on cmds to store reclaim orders
 -- and return cmds for its original usage
@@ -194,18 +184,17 @@ local function storeReclaimOrders(uid)
 	local reclaimOrdersCount = 0
 
 	for _, order in pairs(cmds) do
-		if order["id"] == RECLAIM then
+		if order.id == RECLAIM then
 			reclaimOrdersCount = reclaimOrdersCount + 1
-			reclaimOrders[uid][reclaimOrdersCount] = order["params"][1]
+			reclaimOrders[uid][reclaimOrdersCount] = order.params[1]
 		end
 	end
 
 	return cmds
 end
 
-
 local function checkNoDuplicateOrder(uid, fid)
-	local orderParam = fid+maxUnits
+	local orderParam = fid + maxUnits
 
 	for _, reclaimParam in pairs(reclaimOrders[uid] or {}) do
 		if reclaimParam == orderParam then
@@ -216,11 +205,14 @@ local function checkNoDuplicateOrder(uid, fid)
 	return true
 end
 
-
 function widget:CommandNotify(id, params, options)
 	-- early exit if criteria does not match
-	if id ~= RECLAIM then return false end
-	if not params[4] then return false end
+	if id ~= RECLAIM then
+		return false
+	end
+	if not params[4] then
+		return false
+	end
 
 	local x, y, z, r = params[1], params[2], params[3], params[4]
 
@@ -232,45 +224,48 @@ function widget:CommandNotify(id, params, options)
 	local mx, my = WorldToScreenCoords(x, y, z)
 	local type, originFeatureId = TraceScreenRay(mx, my)
 
-	if type ~= "feature" then return false end
+	if type ~= "feature" then
+		return false
+	end
 
 	local commandHeight = Spring.GetGroundHeight(x, z)
 
 	local mobiles, stationaries = {}, {}
-	local mobileb, stationaryb = false, false
 
-	local rUnits = {}
+	local rUnits = {} ---@type table<integer, table>
 	local rUnitsCount = 0
 	local sUnits = GetSelectedUnits()
 
 	-- clear reclaim orders cache
 	reclaimOrders = {}
 
-	for i=1, #sUnits do
+	for i = 1, #sUnits do
 		local uid = sUnits[i]
 		local udid = GetUnitDefID(uid)
 		if unitCanReclaim[udid] then
 			if not unitCanMove[udid] then
 				stationaries[uid] = unitBuildDistance[udid]
-				stationaryb = true
 			else
 				mobiles[uid] = unitBuildDistance[udid]
-				mobileb = true
 			end
 
 			local ux, _, uz = GetUnitPosition(uid)
-			if options.shift then
+			if options.shift or options.meta then
 				local cmds = storeReclaimOrders(uid)
-				for ci=#cmds, 1, -1 do
-					local cmd = cmds[ci]
-					if cmd.id == MOVE then
-						ux, uz = cmd.params[1], cmd.params[3]
-						break
+				-- appended orders start where the queue ends; inserted ones run
+				-- first, so those keep the unit's current position
+				if options.shift and not options.meta then
+					for ci = #cmds, 1, -1 do
+						local cmd = cmds[ci]
+						if cmd.id == MOVE then
+							ux, uz = cmd.params[1], cmd.params[3]
+							break
+						end
 					end
 				end
 			end
 			rUnitsCount = rUnitsCount + 1
-			rUnits[rUnitsCount] = {uid=uid, ux=ux, uz=uz}
+			rUnits[rUnitsCount] = { uid = uid, ux = ux, uz = uz, items = {} }
 		end
 	end
 
@@ -279,10 +274,18 @@ function widget:CommandNotify(id, params, options)
 
 		-- Sort features by above water, below water, metal value, energy value
 		local features = Spring.GetFeaturesInCylinder(x, z, r)
-		for i=1, #features, 1 do
+		-- under a shroud, features on never seen ground are left out
+		local shroud = WG.shroud
+		shroud = shroud and shroud.active and shroud
+		local anyHidden = false
+		for i = 1, #features, 1 do
 			local featureID = features[i]
 			local _, featY, _ = GetFeaturePosition(featureID)
 			local featM, _, featE = GetFeatureResources(featureID)
+			if shroud and shroud.isFeatureHidden(featureID) then
+				featY = 0
+				anyHidden = true
+			end
 			if featY < 0 then
 				if featM > 0 then
 					rmtw[#rmtw + 1] = featureID
@@ -315,47 +318,54 @@ function widget:CommandNotify(id, params, options)
 			filteredFeatures = retw
 		end
 
-		for i=1,#filteredFeatures do
+		-- nothing to pick by type: leave it to the engine's own area reclaim, unless that would
+		-- take features hidden by the shroud
+		if #filteredFeatures == 0 then
+			return anyHidden
+		end
+
+		for i = 1, #filteredFeatures do
 			local fid = filteredFeatures[i]
 			if fid ~= nil then
 				local fx, _, fz = GetFeaturePosition(fid)
-				for ui=1,#rUnits do
+				for ui = 1, #rUnits do
 					local unit = rUnits[ui]
 					local uid, ux, uz = unit.uid, unit.ux, unit.uz
-					local dx, dz = ux-fx, uz-fz
-					local item = {dx, dz, uid, fid}
+					local dx, dz = ux - fx, uz - fz
+					local item = { dx, dz, uid, fid }
 					if mobiles[uid] ~= nil then
-						if not options.shift or checkNoDuplicateOrder(uid, fid) then
+						if not (options.shift or options.meta) or checkNoDuplicateOrder(uid, fid) then
 							mListCount = mListCount + 1
-							mList[mListCount] = item
+							unit.items[#unit.items + 1] = item
 						end
 					elseif stationaries[uid] ~= nil then
-						if sqrt((dx*dx)+(dz*dz)) <= stationaries[uid] and (not options.shift or checkNoDuplicateOrder(uid, fid)) then
+						if
+							sqrt((dx * dx) + (dz * dz)) <= stationaries[uid]
+							and (not (options.shift or options.meta) or checkNoDuplicateOrder(uid, fid))
+						then
 							sListCount = sListCount + 1
 							sList[sListCount] = item
 						end
 					end
 				end
 				if mListCount > maxReclaimOrders then
-					Spring.Log(widget:GetInfo().name, LOG.WARNING, "Command count exceeded, feature selection may be incomplete")
+					Spring.Log(
+						widget:GetInfo().name,
+						LOG.WARNING,
+						"Command count exceeded, feature selection may be incomplete"
+					)
 					break
 				end
 			end
 		end
 
-		local issued = false
-		if mobileb then
-			mList = tsp(mList)
-			issue(mList, options.shift)
-			issued = true
+		for ui = 1, #rUnits do
+			tsp(rUnits[ui].items, mList)
 		end
+		issue(mList, options.shift, options.meta)
+		issue(stationary(sList), options.shift, options.meta)
 
-		if stationaryb then
-			sList = stationary(sList)
-			issue(sList, options.shift)
-			issued = true
-		end
-
-		return issued
+		-- also when nothing was issued: all duplicates or out of a turret's range
+		return true
 	end
 end

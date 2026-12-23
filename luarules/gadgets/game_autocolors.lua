@@ -15,19 +15,20 @@ end
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
 local gaiaTeamID = Spring.GetGaiaTeamID()
 local teamList = Spring.GetTeamList()
-local allyTeamList = Spring.GetAllyTeamList()
-local allyTeamCount = #allyTeamList - 1
-local isSurvival = Spring.Utilities.Gametype.IsPvE()
+local allyTeamList = BAR.Utilities.GetAllyTeamList()
+local allyTeamCount = #allyTeamList
+local isSurvival = BAR.Utilities.Gametype.IsPvE()
 
 local survivalColorNum = 1 -- Starting from color #1
 local survivalColorVariation = 0 -- Current color variation
 local allyTeamNum = 0
 local teamSizes = {}
+local dimmingCount = {}
 
 local myAllyTeamID, myTeamID
 if not gadgetHandler:IsSyncedCode() then
-	myAllyTeamID = Spring.GetMyAllyTeamID()
-	myTeamID = Spring.GetMyTeamID()
+	myAllyTeamID = Spring.GetLocalAllyTeamID()
+	myTeamID = Spring.GetLocalTeamID()
 end
 
 -- Special colors
@@ -71,13 +72,12 @@ local ffaColors = {
 	"#9F0D05", -- 29
 	"#7EB900", -- 30
 }
--- delete excess so a table shuffe wont use the colors added on the bottom
-if #ffaColors > #teamList-1 then
+-- delete excess so a table shuffe won't use the colors added on the bottom
+if #ffaColors > #teamList - 1 then
 	for i = #teamList, #ffaColors do
 		ffaColors[i] = nil
 	end
 end
-
 
 local survivalColors = {
 	"#0B3EF3", -- 1
@@ -379,7 +379,7 @@ local teamColors = {
 			"#0B849B", -- 2
 			"#D8EEFF", -- 3
 		},
-		{ -- Eigth Team (Purple)
+		{ -- Eighth Team (Purple)
 			"#872DFA", -- 1
 			"#6809A1", -- 2
 			"#C4A9FF", -- 3
@@ -387,14 +387,31 @@ local teamColors = {
 	},
 }
 
-local r = math.random(1,100000)
-math.randomseed(1)	-- make sure the next sequence of randoms can be reproduced
-local teamRandoms = {}
-for i = 1, #teamList do
-	teamRandoms[teamList[i]] = { math.random(), math.random(), math.random() }
+-- Lehmer LCG; every intermediate stays below 2^24, so it is exact in the engine's float32 numbers
+local function newRandom(state) -- state: 1 to 65536
+	return function()
+		state = (state * 75) % 65537
+		return state / 65537
+	end
 end
-math.randomseed(r)
 
+-- Per-team random offsets for the gradient color modes. Every client, and the synced copy of this
+-- gadget (which feeds the replay site), has to end up with exactly the same values, so this must not
+-- use math.random: in unsynced Lua that is the engine's unsynced RNG, whose stream is salted with a
+-- memory address (ASLR), so math.randomseed(1) gives a different sequence on every client. In synced
+-- Lua math.randomseed would reseed the game's RNG instead. A tiny fixed-seed generator avoids both.
+local teamRandoms = {}
+do
+	local nextRandom = newRandom(65432) -- arbitrary fixed seed
+	for i = 1, #teamList do
+		teamRandoms[teamList[i]] = { nextRandom(), nextRandom(), nextRandom() }
+	end
+end
+
+-- deterministic stand-in for math.random(-variation, variation), derived from the team's fixed randoms
+local function teamColorVariation(teamID, channel, variation)
+	return math.floor(teamRandoms[teamID][channel] * (variation * 2 + 1)) - variation
+end
 
 local iconDevModeColors = {
 	armblue = armBlueColor,
@@ -407,14 +424,13 @@ local iconDevModeColors = {
 local iconDevMode = Spring.GetModOptions().teamcolors_icon_dev_mode
 local iconDevModeColor = iconDevModeColors[iconDevMode]
 
-
-local function shuffleTable(Table)
+local function shuffleTable(Table, random)
 	local originalTable = {}
 	table.append(originalTable, Table)
 	local shuffledTable = {}
 	if #originalTable > 0 then
 		repeat
-			local r = math.random(#originalTable)
+			local r = random(#originalTable)
 			table.insert(shuffledTable, originalTable[r])
 			table.remove(originalTable, r)
 		until #originalTable == 0
@@ -424,14 +440,25 @@ local function shuffleTable(Table)
 	return shuffledTable
 end
 
-local function shuffleAllColors()
-	ffaColors = shuffleTable(ffaColors)
-	survivalColors = shuffleTable(survivalColors)
+local function shuffleAllColors(random)
+	ffaColors = shuffleTable(ffaColors, random)
+	survivalColors = shuffleTable(survivalColors, random)
 	for i = 1, #teamColors do
 		for j = 1, #teamColors[i] do
-			teamColors[i][j] = shuffleTable(teamColors[i][j])
+			teamColors[i][j] = shuffleTable(teamColors[i][j], random)
 		end
 	end
+end
+
+if anonymousMode == "global" then
+	-- The synced half loads first, so every unsynced half finds the seed; it outlives a LuaRules reload.
+	if gadgetHandler:IsSyncedCode() and not Spring.GetGameRulesParam("autoColorsSeed") then
+		Spring.SetGameRulesParam("autoColorsSeed", math.random(1, 65536))
+	end
+	local nextRandom = newRandom(Spring.GetGameRulesParam("autoColorsSeed"))
+	shuffleAllColors(function(count)
+		return math.floor(nextRandom() * count) + 1
+	end)
 end
 
 local function hex2RGB(hex)
@@ -440,7 +467,7 @@ local function hex2RGB(hex)
 end
 
 -- we don't want to use FFA colors for TeamFFA, because we want each team to have its own color theme
-local useFFAColors = Spring.Utilities.Gametype.IsFFA() and not Spring.Utilities.Gametype.IsTeams()
+local useFFAColors = BAR.Utilities.Gametype.IsFFA() and not BAR.Utilities.Gametype.IsTeams()
 if not useFFAColors and not teamColors[allyTeamCount] and not isSurvival then -- Edge case for TeamFFA with more than supported number of teams
 	useFFAColors = true
 end
@@ -451,6 +478,7 @@ local trueFfaColors = table.copy(ffaColors) -- run first as if we were specs so 
 local trueSurvivalColors = table.copy(survivalColors) -- run first as if we were specs so when we become specs, we can restore the true intended survival colors
 
 local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
+	local isAllRed = localRun and anonymousMode == "allred" and not Spring.GetSpectatingState()
 	if iconDevModeColor then
 		teamColorsTable[teamID] = {
 			r = hex2RGB(iconDevModeColor)[1],
@@ -459,12 +487,10 @@ local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
 		}
 
 	-- Simple Team Colors
-	elseif localRun and
-		(Spring.GetConfigInt("SimpleTeamColors", 0) == 1 or (anonymousMode == "allred" and not mySpecState))
-	then
+	elseif localRun and (Spring.GetConfigInt("SimpleTeamColors", 0) == 1 or isAllRed) then
 		local brightnessVariation = 0
 		local maxColorVariation = 0
-		if Spring.GetConfigInt("SimpleTeamColorsUseGradient", 0) == 1 then
+		if Spring.GetConfigInt("SimpleTeamColorsUseGradient", 0) == 1 and not isAllRed then
 			local totalEnemyDimmingCount = 0
 			for allyTeamID, count in pairs(dimmingCount) do
 				if allyTeamID ~= myAllyTeamID then
@@ -472,19 +498,19 @@ local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
 				end
 			end
 			brightnessVariation = (0.7 - ((1 / #Spring.GetTeamList(allyTeamID)) * dimmingCount[allyTeamID])) * 255
-			brightnessVariation = brightnessVariation * math.min((#Spring.GetTeamList(allyTeamID) * 0.8)-1, 1)	-- dont change brightness too much in tiny teams
+			brightnessVariation = brightnessVariation * math.min((#Spring.GetTeamList(allyTeamID) * 0.8) - 1, 1) -- dont change brightness too much in tiny teams
 			maxColorVariation = 60
 		end
-		local color = hex2RGB(ffaColors[allyTeamID+1] or '#333333')
-		if Spring.GetConfigInt("SimpleTeamColorsFactionSpecific", 0) == 1 then
+		local color = hex2RGB(ffaColors[allyTeamID + 1] or "#333333")
+		if Spring.GetConfigInt("SimpleTeamColorsFactionSpecific", 0) == 1 and not isAllRed then
 			if isAI and string.find(isAI, "Scavenger") then
 				color = hex2RGB(scavPurpColor)
 			elseif isAI and string.find(isAI, "Raptor") then
 				color = hex2RGB(raptorOrangeColor)
 			elseif teamID == gaiaTeamID then
 				color = hex2RGB(gaiaGrayColor)
-			elseif Spring.GetTeamRulesParam(teamID, 'startUnit') and anonymousMode ~= "allred" then
-				local side = string.sub(UnitDefs[Spring.GetTeamRulesParam(teamID, 'startUnit')].name, 1, 3)
+			elseif Spring.GetTeamRulesParam(teamID, "startUnit") and anonymousMode ~= "allred" then
+				local side = string.sub(UnitDefs[Spring.GetTeamRulesParam(teamID, "startUnit")].name, 1, 3)
 				if side == "arm" then
 					color = hex2RGB(armBlueColor)
 				elseif side == "cor" then
@@ -500,21 +526,35 @@ local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
 		elseif teamID == myTeamID then
 			brightnessVariation = 0
 			maxColorVariation = 0
-			color = {Spring.GetConfigInt("SimpleTeamColorsPlayerR", 0), Spring.GetConfigInt("SimpleTeamColorsPlayerG", 77), Spring.GetConfigInt("SimpleTeamColorsPlayerB", 255)}
+			color = {
+				Spring.GetConfigInt("SimpleTeamColorsPlayerR", 0),
+				Spring.GetConfigInt("SimpleTeamColorsPlayerG", 77),
+				Spring.GetConfigInt("SimpleTeamColorsPlayerB", 255),
+			}
 		elseif allyTeamID == myAllyTeamID then
-			color = {Spring.GetConfigInt("SimpleTeamColorsAllyR", 0), Spring.GetConfigInt("SimpleTeamColorsAllyG", 255), Spring.GetConfigInt("SimpleTeamColorsAllyB", 0)}
+			color = {
+				Spring.GetConfigInt("SimpleTeamColorsAllyR", 0),
+				Spring.GetConfigInt("SimpleTeamColorsAllyG", 255),
+				Spring.GetConfigInt("SimpleTeamColorsAllyB", 0),
+			}
 		elseif allyTeamID ~= myAllyTeamID then
-			color = {Spring.GetConfigInt("SimpleTeamColorsEnemyR", 255), Spring.GetConfigInt("SimpleTeamColorsEnemyG", 16), Spring.GetConfigInt("SimpleTeamColorsEnemyB", 5)}
+			color = {
+				Spring.GetConfigInt("SimpleTeamColorsEnemyR", 255),
+				Spring.GetConfigInt("SimpleTeamColorsEnemyG", 16),
+				Spring.GetConfigInt("SimpleTeamColorsEnemyB", 5),
+			}
 		end
-		color[1] = math.min(color[1] + brightnessVariation, 255) + ((teamRandoms[teamID][1] * (maxColorVariation * 2)) - maxColorVariation)
-		color[2] = math.min(color[2] + brightnessVariation, 255) + ((teamRandoms[teamID][2] * (maxColorVariation * 2)) - maxColorVariation)
-		color[3] = math.min(color[3] + brightnessVariation, 255) + ((teamRandoms[teamID][3] * (maxColorVariation * 2)) - maxColorVariation)
+		color[1] = math.min(color[1] + brightnessVariation, 255)
+			+ ((teamRandoms[teamID][1] * (maxColorVariation * 2)) - maxColorVariation)
+		color[2] = math.min(color[2] + brightnessVariation, 255)
+			+ ((teamRandoms[teamID][2] * (maxColorVariation * 2)) - maxColorVariation)
+		color[3] = math.min(color[3] + brightnessVariation, 255)
+			+ ((teamRandoms[teamID][3] * (maxColorVariation * 2)) - maxColorVariation)
 		teamColorsTable[teamID] = {
 			r = color[1],
 			g = color[2],
 			b = color[3],
 		}
-
 	elseif isAI and string.find(isAI, "Scavenger") then
 		teamColorsTable[teamID] = {
 			r = hex2RGB(scavPurpColor)[1],
@@ -533,37 +573,36 @@ local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
 			g = hex2RGB(gaiaGrayColor)[2],
 			b = hex2RGB(gaiaGrayColor)[3],
 		}
-
-	elseif isSurvival and survivalColors[(#Spring.GetTeamList())-2] then
+	elseif isSurvival and survivalColors[(#Spring.GetTeamList()) - 2] then
 		teamColorsTable[teamID] = {
-			r = hex2RGB(survivalColors[survivalColorNum])[1]
-				+ math.random(-survivalColorVariation, survivalColorVariation),
-			g = hex2RGB(survivalColors[survivalColorNum])[2]
-				+ math.random(-survivalColorVariation, survivalColorVariation),
-			b = hex2RGB(survivalColors[survivalColorNum])[3]
-				+ math.random(-survivalColorVariation, survivalColorVariation),
+			r = hex2RGB(survivalColors[survivalColorNum])[1] + teamColorVariation(teamID, 1, survivalColorVariation),
+			g = hex2RGB(survivalColors[survivalColorNum])[2] + teamColorVariation(teamID, 2, survivalColorVariation),
+			b = hex2RGB(survivalColors[survivalColorNum])[3] + teamColorVariation(teamID, 3, survivalColorVariation),
 		}
 		survivalColorNum = survivalColorNum + 1 -- Will start from the next color next time
 
 	-- auto ffa gradient colored for huge player games
-	elseif useFFAColors or
-		(#Spring.GetTeamList(allyTeamCount-1) > 1 and (not teamColors[allyTeamCount] or not teamColors[allyTeamCount][1][#Spring.GetTeamList(allyTeamCount-1)]))
+	elseif
+		useFFAColors
+		or (#Spring.GetTeamList(allyTeamList[#allyTeamList]) > 1 and (not teamColors[allyTeamCount] or not teamColors[allyTeamCount][1][#Spring.GetTeamList(
+			allyTeamList[#allyTeamList]
+		)]))
 		or #Spring.GetTeamList() > 30
-		or (#Spring.GetTeamList(allyTeamCount-1) == 1 and not ffaColors[allyTeamCount])
+		or (#Spring.GetTeamList(allyTeamList[#allyTeamList]) == 1 and not ffaColors[allyTeamCount])
 	then
-		local color = hex2RGB(ffaColors[allyTeamID+1] or '#333333')
-		local maxIterations =  math.floor((#teamList-1) / #ffaColors)
+		local color = hex2RGB(ffaColors[allyTeamID + 1] or "#333333")
+		local maxIterations = math.floor((#teamList - 1) / #ffaColors)
 		local brightnessVariation = (0.6 - ((1 / #Spring.GetTeamList(allyTeamID)) * dimmingCount[allyTeamID])) * 255
-		brightnessVariation = brightnessVariation * math.min((#Spring.GetTeamList(allyTeamID) * 0.7)-1, 1)	-- dont change brightness too much in tiny teams
-		local maxColorVariation = (120 / math.max(1, allyTeamCount-1))
+		brightnessVariation = brightnessVariation * math.min((#Spring.GetTeamList(allyTeamID) * 0.7) - 1, 1) -- dont change brightness too much in tiny teams
+		local maxColorVariation = (120 / math.max(1, allyTeamCount - 1))
 		if #Spring.GetTeamList(allyTeamID) == 1 then
 			brightnessVariation = 0
 			maxColorVariation = 0
 		end
 
 		if maxIterations > 1 then
-			local iteration = 1 + math.floor((allyTeamID+1)/(#ffaColors))
-			local ffaColor = (allyTeamID+1) - (#ffaColors*(iteration-1)) + 1
+			local iteration = 1 + math.floor((allyTeamID + 1) / #ffaColors)
+			local ffaColor = (allyTeamID + 1) - (#ffaColors * (iteration - 1)) + 1
 			if iteration ~= 1 then
 				color = hex2RGB(ffaColors[ffaColor])
 			end
@@ -586,9 +625,33 @@ local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
 			maxColorVariation = 0
 			color = hex2RGB(gaiaGrayColor)
 		end
-		color[1] = math.clamp(math.floor(color[1] + brightnessVariation + ((teamRandoms[teamID][1] * (maxColorVariation * 2)) - maxColorVariation)), 0, 255)
-		color[2] = math.clamp(math.floor(color[2] + brightnessVariation + ((teamRandoms[teamID][2] * (maxColorVariation * 2)) - maxColorVariation)), 0, 255)
-		color[3] = math.clamp(math.floor(color[3] + brightnessVariation + ((teamRandoms[teamID][3] * (maxColorVariation * 2)) - maxColorVariation)), 0, 255)
+		color[1] = math.clamp(
+			math.floor(
+				color[1]
+					+ brightnessVariation
+					+ ((teamRandoms[teamID][1] * (maxColorVariation * 2)) - maxColorVariation)
+			),
+			0,
+			255
+		)
+		color[2] = math.clamp(
+			math.floor(
+				color[2]
+					+ brightnessVariation
+					+ ((teamRandoms[teamID][2] * (maxColorVariation * 2)) - maxColorVariation)
+			),
+			0,
+			255
+		)
+		color[3] = math.clamp(
+			math.floor(
+				color[3]
+					+ brightnessVariation
+					+ ((teamRandoms[teamID][3] * (maxColorVariation * 2)) - maxColorVariation)
+			),
+			0,
+			255
+		)
 		teamColorsTable[teamID] = {
 			r = color[1],
 			g = color[2],
@@ -600,7 +663,8 @@ local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
 			teamSizes[allyTeamID] = { allyTeamNum, 1, 0 } -- Team number, Starting color number, Color variation
 		end
 
-		if teamColors[allyTeamCount] -- If we have the color set for this number of teams
+		if
+			teamColors[allyTeamCount] -- If we have the color set for this number of teams
 			and teamColors[allyTeamCount][teamSizes[allyTeamID][1]]
 		then -- And this team number exists in the color set
 			if not teamColors[allyTeamCount][teamSizes[allyTeamID][1]][teamSizes[allyTeamID][2]] then -- If we have no color for this player anymore
@@ -610,14 +674,13 @@ local function setupTeamColor(teamID, allyTeamID, isAI, localRun)
 			-- Assigning R,G,B values with specified color variations
 			teamColorsTable[teamID] = {
 				r = hex2RGB(teamColors[allyTeamCount][teamSizes[allyTeamID][1]][teamSizes[allyTeamID][2]])[1]
-					+ math.random(-teamSizes[allyTeamID][3], teamSizes[allyTeamID][3]),
+					+ teamColorVariation(teamID, 1, teamSizes[allyTeamID][3]),
 				g = hex2RGB(teamColors[allyTeamCount][teamSizes[allyTeamID][1]][teamSizes[allyTeamID][2]])[2]
-					+ math.random(-teamSizes[allyTeamID][3], teamSizes[allyTeamID][3]),
+					+ teamColorVariation(teamID, 2, teamSizes[allyTeamID][3]),
 				b = hex2RGB(teamColors[allyTeamCount][teamSizes[allyTeamID][1]][teamSizes[allyTeamID][2]])[3]
-					+ math.random(-teamSizes[allyTeamID][3], teamSizes[allyTeamID][3]),
+					+ teamColorVariation(teamID, 3, teamSizes[allyTeamID][3]),
 			}
 			teamSizes[allyTeamID][2] = teamSizes[allyTeamID][2] + 1 -- Will start from the next color next time
-
 		else
 			Spring.Echo("[AUTOCOLORS] Error: Team Colors Table is broken or missing for this allyteam set")
 			teamColorsTable[teamID] = {
@@ -650,9 +713,7 @@ end
 setupAllTeamColors(false)
 trueTeamColorsTable = table.copy(teamColorsTable) -- store the true team colors so we can restore them when we become a spec
 
-
-if gadgetHandler:IsSyncedCode() then	--- NOTE: STUFF DONE IN SYNCED IS FOR REPLAY WEBSITE
-
+if gadgetHandler:IsSyncedCode() then --- NOTE: STUFF DONE IN SYNCED IS FOR REPLAY WEBSITE
 	local AutoColors = {}
 	for i = 1, #teamList do
 		local teamID = teamList[i]
@@ -664,17 +725,17 @@ if gadgetHandler:IsSyncedCode() then	--- NOTE: STUFF DONE IN SYNCED IS FOR REPLA
 		}
 	end
 	Spring.SendLuaRulesMsg("AutoColors" .. Json.encode(AutoColors))
-
-
-else	-- UNSYNCED
-
+else -- UNSYNCED
 	local myPlayerID = Spring.GetLocalPlayerID()
 	local mySpecState = Spring.GetSpectatingState()
 
 	if anonymousMode == "local" and not mySpecState then
-		shuffleAllColors()
+		shuffleAllColors(math.random)
 	end
-	if (anonymousMode == "local" and not mySpecState) or Spring.GetConfigInt("SimpleTeamColors", 0) == 1 then
+	if
+		((anonymousMode == "local" or anonymousMode == "allred") and not mySpecState)
+		or Spring.GetConfigInt("SimpleTeamColors", 0) == 1
+	then
 		setupAllTeamColors(true)
 	end
 
@@ -686,7 +747,7 @@ else	-- UNSYNCED
 	local function discoShuffle(myTeamID)
 		-- store own color and do regular shuffle
 		local myColor = teamColorsTable[myTeamID]
-		shuffleAllColors()
+		shuffleAllColors(math.random)
 		setupAllTeamColors(true)
 
 		-- swap color with any team that might have been assigned own color
@@ -707,10 +768,17 @@ else	-- UNSYNCED
 
 	local function updateTeamColors()
 		if isDiscoEnabled() then
-			discoShuffle(Spring.GetMyTeamID())
+			discoShuffle(Spring.GetLocalTeamID())
 		end
+		local changed = false
 		for teamID, color in pairs(teamColorsTable) do
+			local oldR, oldG, oldB = Spring.GetTeamColor(teamID)
 			Spring.SetTeamColor(teamID, color.r / 255, color.g / 255, color.b / 255)
+			local r, g, b = Spring.GetTeamColor(teamID)
+			changed = changed or r ~= oldR or g ~= oldG or b ~= oldB
+		end
+		if changed and Script.LuaUI("TeamColorsChanged") then
+			Script.LuaUI.TeamColorsChanged()
 		end
 	end
 	updateTeamColors()
@@ -729,7 +797,11 @@ else	-- UNSYNCED
 			updateTeamColors()
 			Spring.SetConfigInt("UpdateTeamColors", 0)
 			Spring.SetConfigInt("SimpleTeamColors_Reset", 0)
-		elseif Spring.GetConfigInt("SimpleTeamColors", 0) == 1 and Spring.GetConfigInt("SimpleTeamColorsFactionSpecific", 0) == 1 and Spring.GetGameFrame() < 300 then
+		elseif
+			Spring.GetConfigInt("SimpleTeamColors", 0) == 1
+			and Spring.GetConfigInt("SimpleTeamColorsFactionSpecific", 0) == 1
+			and Spring.GetGameFrame() < 300
+		then
 			Spring.SetConfigInt("UpdateTeamColors", 1)
 		end
 	end
@@ -738,18 +810,18 @@ else	-- UNSYNCED
 		if playerID ~= myPlayerID then
 			return
 		end
-		myAllyTeamID = Spring.GetMyAllyTeamID()
+		myAllyTeamID = Spring.GetLocalAllyTeamID()
 		local prevMyTeamID = myTeamID
-		myTeamID = Spring.GetMyTeamID()
+		myTeamID = Spring.GetLocalTeamID()
 		if mySpecState and prevMyTeamID ~= myTeamID and Spring.GetConfigInt("SimpleTeamColors", 0) == 1 then
 			Spring.SetConfigInt("UpdateTeamColors", 1)
-  		end
+		end
 		if mySpecState ~= Spring.GetSpectatingState() then
 			mySpecState = Spring.GetSpectatingState()
 			teamColorsTable = table.copy(trueTeamColorsTable)
 			ffaColors = table.copy(trueFfaColors)
 			survivalColors = table.copy(trueSurvivalColors)
-			updateTeamColors()  -- apply true colors directly; avoids setupAllTeamColors(true) re-computing with live game state
+			updateTeamColors() -- apply true colors directly; avoids setupAllTeamColors(true) re-computing with live game state
 		end
 	end
 end

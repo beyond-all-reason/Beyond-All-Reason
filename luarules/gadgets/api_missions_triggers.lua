@@ -14,61 +14,117 @@ if not gadgetHandler:IsSyncedCode() then
 	return false
 end
 
-local actionsDispatcher, trackedUnits
+local table_remove = table.remove
+local table_pack = table.pack
 
-local types, timeTypes, unitTypes, featureTypes, gameTypes
-local triggers, timeTriggers, unitTriggers, featureTriggers, gameTriggers
+local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
+local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
---[[
-local function populateTriggerTypes()
-	timeTypes = {
-		[types.TimeElapsed] = true,
-		[types.ResourceStored] = true,
-		[types.ResourceProduction] = true,
-		[types.UnitEnteredLocation] = true,
-		[types.UnitLeftLocation] = true,
-		[types.UnitDwellLocation] = true,
-	}
+local triggers, conditionTypes, conditionsByType, conditionContext ---@type table<string, table>, table, table, table
 
-	unitTypes = {
-		[types.UnitExists] = true,
-		[types.UnitNotExists] = true,
-		[types.ConstructionStarted] = true,
-		[types.ConstructionFinished] = true,
-		[types.UnitKilled] = true,
-		[types.UnitCaptured] = true,
-		[types.UnitResurrected] = true,
-		[types.UnitSpotted] = true,
-		[types.UnitUnspotted] = true,
-		[types.FeatureNotExists] = true,
-		[types.FeatureReclaimed] = true,
-		[types.FeatureDestroyed] = true,
-		[types.TotalUnitsLost] = true,
-		[types.TotalUnitsBuilt] = true,
-		[types.TotalUnitsKilled] = true,
-		[types.TotalUnitsCaptured] = true,
-		[types.TeamDestroyed] = true,
-		[types.Victory] = true,
-		[types.Defeat] = true,
-end
+local callins ---@type table
+local unitsEnteredAreaHandlers ---@type table<string, function?>
+local unitsLeftAreaHandlers ---@type table<string, function?>
+local needsBuildOwnerMap = false
+local needsBuildStartSet = false
 
-local function populateTriggerLists()
-	for triggerId, trigger in pairs(triggers) do
-		
+local actionsDispatcher
+local batch ---@type table
+local runBatch, deferBatch ---@type function, function
+local statistics ---@type table
+local countdowns
+local camera ---@type table
+local interface ---@type table
+local aiSignals ---@type table
+local cameraAreas ---@type table
+local cameraAreasIntervalFrames ---@type integer
+local detectionLevels
+local seismicContacts ---@type table
+local seismicIntervalFrames ---@type integer
+
+local trackedUnitNames
+local doesUnitHaveName
+local isUnitMatch ---@type function
+local isUnitIncluded ---@type function
+local untrackUnitID
+local doesFeatureHaveName
+local trackFeature ---@type function
+local untrackFeatureID
+
+-- Shared condition state, read by handlers through conditionContext:
+local constructionState = {}
+local stockpileState = {}
+local dwellingUnitsInAreas = {}
+local revealedLocations = {}
+local gatheredUnitsInAreas = {}
+local occupiedAreas = {}
+local wasUnderConstruction = {}
+
+-- Local bookkeeping for various concerns: build, reclaim, detection, transfer.
+local teamReclaimIncome = {}
+local teamReclaimIncomeSnapshot = {}
+local metalBeforeReclaimStep = {} ---@type table<FeatureID, number?>
+local energyBeforeReclaimStep = {} ---@type table<FeatureID, number?>
+local featureReclaimTeam = {}
+local buildPlacements = {}
+local buildFrameOwners = {}
+local constructionStarts = {}
+local detections = {}
+local detectionCount = 0
+local undetectedUnits = {}
+local capturedUnits = {}
+
+local pendingConditions = {}
+local inPendingConditions = {}
+local evaluatePendingConditions
+
+----------------------------------------------------------------
+--- Trigger Functions:
+----------------------------------------------------------------
+
+-- Iterates only the conditions of the given type, using the load-time index so
+-- that per-frame call-ins do not scan every condition in the mission.
+local function processConditionsOfType(conditionType, func)
+	local ofType = conditionsByType[conditionType]
+	if not ofType then
+		return
+	end
+	for i = 1, #ofType do
+		func(ofType[i])
 	end
 end
-]]
 
-local function triggerValid(trigger)
-	if not trigger.settings.active then return false end
+local function isTriggerExhausted(trigger)
+	local settings = trigger.settings
+	if not settings.repeating then
+		return trigger.triggered
+	end
+	return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
+end
 
-	for _, prerequisiteTrigger in pairs(trigger.settings.prerequisites) do
-		if not prerequisiteTrigger.triggered then return false end
+local function isTriggerValid(trigger)
+	local settings = trigger.settings
+
+	if not settings.active then
+		return false
 	end
 
-	if trigger.triggered and not trigger.settings.repeating then return false end
-	if trigger.settings.repeating and trigger.settings.maxRepeats ~= nil and trigger.repeatCount > trigger.settings.maxRepeats then return false end
-	if trigger.settings.difficulties ~= nil and not trigger.settings.difficulties[GG['MissionAPI'].Difficulty] then return false end
+	for _, prerequisiteTriggerID in pairs(settings.prerequisites) do
+		if not triggers[prerequisiteTriggerID].triggered then
+			return false
+		end
+	end
+
+	if
+		next(settings.stages)
+		and not table.contains(settings.stages, GG["MissionAPI"].Modules.Stages.GetCurrentStageID())
+	then
+		return false
+	end
+
+	if isTriggerExhausted(trigger) then
+		return false
+	end
 
 	--[[
 	--TODO: co-op check
@@ -78,55 +134,822 @@ local function triggerValid(trigger)
 	return true
 end
 
-local function activateTrigger(trigger)
-	if not triggerValid(trigger) then
-		return
+local function activateTrigger(condition)
+	-- Event conditions tally occurrences and fire once per `count` of them, so
+	-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
+	-- or 1 for the common "every occurrence" case.
+	-- The tally runs even while the trigger is blocked by its stage or
+	-- prerequisites, so what the player already did still counts once it opens.
+	local trigger = condition.trigger
+	local count = condition.count
+	local isTallied = count and count > 1
+	if isTallied then
+		condition.occurrences = condition.occurrences + 1
+	end
+
+	if not isTriggerValid(trigger) then
+		return false
+	end
+
+	if isTallied then
+		if condition.occurrences < (trigger.repeatCount + 1) * count then
+			if trigger.onProgress then
+				trigger.onProgress(condition.occurrences)
+			end
+			return false
+		end
 	end
 
 	trigger.triggered = true
 	trigger.repeatCount = trigger.repeatCount + 1
 
-	for _, actionId in ipairs(trigger.actions) do
-		actionsDispatcher.Invoke(actionId)
+	-- Objective conditions carry onActivate instead of actions: activation
+	-- completes the objective rather than invoking mission actions.
+	if trigger.onActivate then
+		trigger.onActivate(trigger)
+	else
+		for _, actionID in ipairs(trigger.actions) do
+			actionsDispatcher.Invoke(actionID)
+		end
+	end
+	if pendingConditions[1] ~= nil then
+		batch.DeferNetValue(evaluatePendingConditions, pendingConditions)
+	end
+
+	return true
+end
+
+local function isMetricSatisfied(condition, value)
+	return (condition.atLeast == nil or value >= condition.atLeast)
+		and (condition.atMost == nil or value <= condition.atMost)
+end
+
+-- Metric conditions compare a sampled value against `atLeast`/`atMost`. They are
+-- edge triggered: firing once when the value enters the satisfied range, and
+-- re-arming only once it leaves again, so a condition that stays true does not
+-- fire every sample.
+--
+-- The edge is only consumed once the condition actually fires. A trigger that is
+-- satisfied but currently blocked -- by an unmet prerequisite or the wrong stage --
+-- keeps its edge and fires as soon as it becomes valid. Otherwise
+-- "energy >= 3500 once metal >= 1800" would silently never fire when energy
+-- happened to arrive first.
+local function evaluateMetric(condition, value)
+	condition.lastValue = value
+	local trigger = condition.trigger
+
+	if not isMetricSatisfied(condition, value) then
+		condition.metricSatisfied = false
+		if trigger.onProgress and isTriggerValid(trigger) then
+			trigger.onProgress(value)
+		end
+		return false
+	end
+
+	if condition.metricSatisfied then
+		return false
+	end
+
+	-- Marked first, so that the trigger's actions cannot activate it again.
+	condition.metricSatisfied = true
+	local activated = activateTrigger(condition)
+	if not activated then
+		condition.metricSatisfied = false
+		if not inPendingConditions[condition] then
+			inPendingConditions[condition] = true
+			pendingConditions[#pendingConditions + 1] = condition
+		end
+	end
+	return activated
+end
+
+evaluatePendingConditions = function()
+	for _ = 1, #pendingConditions do
+		local condition = table_remove(pendingConditions, 1)
+		inPendingConditions[condition] = nil
+		evaluateMetric(condition, condition.lastValue)
 	end
 end
 
-function gadget:Initialize()
-	if not GG['MissionAPI'] then
-		gadgetHandler:RemoveGadget()
-		return
-	end
-
-	actionsDispatcher = VFS.Include('luarules/mission_api/actions_dispatcher.lua')
-	types = GG['MissionAPI'].TriggerTypes
-	triggers = GG['MissionAPI'].Triggers
-	trackedUnits = GG['MissionAPI'].TrackedUnits
+local function activateTriggerAndReport(condition, onTryActivate, argument)
+	local activated = activateTrigger(condition)
+	onTryActivate(condition, conditionContext, argument, activated)
 end
 
-function gadget:GameFrame(n)
-	for triggerId, trigger in pairs(triggers) do
-		if trigger.type == types.TimeElapsed then
-			local gameframe = trigger.parameters.gameFrame
-			local interval = trigger.parameters.interval
+---Activates the condition's trigger when the batch ends, and returns nothing.
+---A condition that needs the outcome passes onTryActivate(condition, context, argument, activated).
+local function deferActivation(condition, onTryActivate, argument)
+	if onTryActivate then
+		deferBatch(activateTriggerAndReport, condition, onTryActivate, argument)
+	else
+		deferBatch(activateTrigger, condition)
+	end
+end
 
-			if n == gameframe or (trigger.settings.repeating and n > gameframe and (n - gameframe) % interval == 0) then
-				activateTrigger(trigger)
-			end
+local function evaluateLastValue(condition)
+	evaluateMetric(condition, condition.lastValue)
+end
+
+---Evaluates the metric against its net value when the batch ends.
+local function deferEvaluation(condition, value)
+	local satisfied = isMetricSatisfied(condition, value)
+	if not satisfied and not condition.metricSatisfied then
+		evaluateMetric(condition, value)
+	else
+		condition.lastValue = value
+		if satisfied ~= condition.metricSatisfied then
+			batch.DeferNetValue(evaluateLastValue, condition)
 		end
 	end
 end
 
-function gadget:MetaUnitAdded(unitId, unitDefId, unitTeam)
-	for triggerId, trigger in pairs(triggers) do
-		if trigger.type == types.UnitExists then
-			local unitName = trigger.parameters.unitName
-			local unitDefName = trigger.parameters.unitDefName
+local function deferActivationByTriggerID(triggerID)
+	deferActivation(triggers[triggerID].condition)
+end
 
-			if unitName and unitName == trackedUnits[unitId] then
-				activateTrigger(trigger)
-			elseif unitDefName == unitDefId.name then
-				activateTrigger(trigger)
+local function deferEvaluationByTriggerID(triggerID, value)
+	deferEvaluation(triggers[triggerID].condition, value)
+end
+
+----------------------------------------------------------------
+--- Trigger Call-in Dispatch:
+----------------------------------------------------------------
+
+-- unpack() does not handle optional parameters, as it cannot pass a value as nil
+local function unpackCallinArgs(args, i)
+	i = i or 1
+
+	if i <= args.n then
+		return args[i], unpackCallinArgs(args, i + 1)
+	end
+end
+
+local function dispatchToHandlers(handlersByType, args)
+	for conditionType, handler in pairs(handlersByType) do
+		processConditionsOfType(conditionType, function(condition)
+			handler(condition, conditionContext, unpackCallinArgs(args))
+		end)
+	end
+end
+
+-- Dispatches a logical call-in to every per-condition handler registered for it.
+-- Each handler receives (condition, conditionContext, ...call-in args).
+local function dispatchConditionCallin(callinName, ...)
+	local handlersByType = callins[callinName]
+	if not handlersByType then
+		return
+	end
+	runBatch(dispatchToHandlers, handlersByType, table_pack(...))
+end
+
+-- Location triggers share area tracking's per-frame poll, one per distinct area and team,
+-- and handlers receive only the units that crossed a tracking boundary.
+
+local function onUnitsEnteredArea(unitIDs, condition)
+	local handler = unitsEnteredAreaHandlers[condition.type]
+	if handler then
+		runBatch(handler, condition, conditionContext, unitIDs)
+	end
+end
+
+local function onUnitsLeftArea(unitIDs, condition)
+	local handler = unitsLeftAreaHandlers[condition.type]
+	if handler then
+		runBatch(handler, condition, conditionContext, unitIDs)
+	end
+end
+
+local function dispatchVariableWritten(key)
+	dispatchConditionCallin("VariableWritten", key)
+end
+
+local function onVariableWritten(key)
+	batch.DeferNetValue(dispatchVariableWritten, key)
+end
+
+local function markDetectionDirty(unitID)
+	if not detections[unitID] then
+		detections[unitID] = true
+		detectionCount = detectionCount + 1
+	end
+end
+
+local function onCameraControlChanged(started)
+	dispatchConditionCallin("CameraControlChanged", started)
+end
+
+local function onCameraActionChanged(started)
+	dispatchConditionCallin("CameraActionChanged", started)
+end
+
+local function onCutsceneChanged(cutsceneID, started)
+	dispatchConditionCallin("CutsceneChanged", cutsceneID, started)
+end
+
+local function dispatchAiSignal(callinName, ...)
+	if callinName then
+		dispatchConditionCallin(callinName, ...)
+		return true
+	end
+end
+
+----------------------------------------------------------------
+--- Utility Functions:
+----------------------------------------------------------------
+
+local function isFeatureInArea(featureID, area)
+	-- FIXME: shape tables are replaced, not updated, so have to be re-resolved like this.
+	-- FIXME: pre-resolve them without making the mission save/load harder to do?
+	area = GG["MissionAPI"].Modules.Areas.ResolveArea(area)
+	if area == nil then
+		return false
+	end
+	local featureX, _, featureZ = Spring.GetFeaturePosition(featureID)
+	return math.isPointInArea(featureX, featureZ, area)
+end
+
+-- The owner is the builder that created the frame. Assisting builders never own it.
+local function isBuildFrameOwner(buildeeID, builderName, builderDefName)
+	if not builderName and not builderDefName then
+		return true
+	end
+	local builder = buildFrameOwners[buildeeID] ---@as table?
+	return builder ~= nil and isUnitMatch(builder.id, builderName, builderDefName)
+end
+
+local function inFactory(buildeeID)
+	local builder = buildFrameOwners[buildeeID]
+	return builder and builder.isFactory
+end
+
+-- ConstructionStarted sees a buildee from both UnitCreated and BuildAssisted.
+-- Each condition activates its trigger once per buildee, from the callin whose activation goes through first.
+local function claimConstructionStart(buildeeID, condition)
+	local claims = constructionStarts[buildeeID]
+	if claims then
+		claims[condition] = true
+		return
+	end
+	constructionStarts[buildeeID] = { [condition] = true }
+end
+
+local function hasConstructionStarted(buildeeID, condition)
+	local claims = constructionStarts[buildeeID]
+	return claims and claims[condition]
+end
+
+local function addIncomeFromReclaimStep(featureID)
+	local metalBefore = metalBeforeReclaimStep[featureID]
+	if not metalBefore then
+		return
+	end
+	metalBeforeReclaimStep[featureID] = nil
+
+	local energyBefore = energyBeforeReclaimStep[featureID] ---@as number
+	energyBeforeReclaimStep[featureID] = nil
+
+	local metal, _, energy = Spring.GetFeatureResources(featureID) ---@type number, number, number
+	local t = table.ensureTable(teamReclaimIncome, featureReclaimTeam[featureID])
+	t.metal = (t.metal or 0) + metalBefore - metal
+	t.energy = (t.energy or 0) + energyBefore - energy
+end
+
+----------------------------------------------------------------
+--- Call-ins:
+----------------------------------------------------------------
+
+function gadget:GameStart()
+	dispatchConditionCallin("VariablesInitialized")
+	dispatchConditionCallin("GameStart")
+end
+
+function gadget:GameFrame(frameNumber)
+	-- Displayed countdowns tick together on whole seconds, non-displayed ones
+	-- relative to their creation frame (see Decrement() in countdowns.lua):
+	local endedCountdownIDs, countdownTicks = countdowns.Decrement(frameNumber)
+	for i = 1, #countdownTicks do
+		dispatchConditionCallin("CountdownTick", countdownTicks[i].id, countdownTicks[i].timeRemaining)
+	end
+	for i = 1, #endedCountdownIDs do
+		dispatchConditionCallin("CountdownEnded", endedCountdownIDs[i])
+	end
+
+	dispatchConditionCallin("GameFrame", frameNumber)
+
+	if frameNumber % cameraAreasIntervalFrames == 0 then
+		cameraAreas.Update()
+	end
+
+	if frameNumber % seismicIntervalFrames == 0 then
+		local n = seismicContacts.UpdateContacts(undetectedUnits)
+		for i = 1, n do
+			markDetectionDirty(undetectedUnits[i])
+		end
+	end
+end
+
+function gadget:GameFramePost(frameNumber)
+	if frameNumber % Game.gameSpeed == 0 then
+		teamReclaimIncomeSnapshot = teamReclaimIncome
+		teamReclaimIncome = {}
+	end
+
+	if detectionCount > 0 then
+		detectionLevels.BeginUpdate()
+		dispatchConditionCallin("DetectionUpdate", detections)
+		for unitID in pairs(detections) do
+			detections[unitID] = nil
+		end
+		detectionCount = 0
+	end
+
+	if next(buildPlacements) ~= nil then
+		for builderID, unitDefID in pairs(buildPlacements) do
+			local buildeeID = Spring.GetUnitIsBuilding(builderID)
+			if buildeeID and Spring.GetUnitIsBeingBuilt(buildeeID) and Spring.GetUnitDefID(buildeeID) == unitDefID then
+				dispatchConditionCallin("BuildAssisted", buildeeID, unitDefID, Spring.GetUnitTeam(buildeeID), builderID)
 			end
+		end
+		buildPlacements = {}
+	end
+end
+
+function gadget:TeamDied(teamID)
+	dispatchConditionCallin("TeamDied", teamID)
+end
+
+local function onMetaUnitAdded(unitID, unitDefID, unitTeam)
+	-- Other gadgets may create units within a spawn action. Assign loadout names only to loadout units.
+	local mapi = GG.MissionAPI
+	if mapi.nameOfUnitBeingSpawned and mapi.unitIDBeingSpawned == nil then
+		mapi.unitIDBeingSpawned = unitID
+	end
+
+	dispatchConditionCallin("MetaUnitAdded", unitID, unitDefID, unitTeam)
+
+	local unitDefName = UnitDefs[unitDefID].name
+	local unitNames = table.copy(trackedUnitNames[unitID] or {})
+
+	if mapi.unitIDBeingSpawned == unitID then
+		unitNames[mapi.nameOfUnitBeingSpawned] = true
+	end
+	statistics.Increment(conditionTypes.UnitsOwned, unitTeam, unitDefName, unitNames)
+end
+function gadget:MetaUnitAdded(unitID, unitDefID, unitTeam)
+	runBatch(onMetaUnitAdded, unitID, unitDefID, unitTeam)
+end
+
+local function onMetaUnitRemoved(unitID, unitDefID, unitTeam)
+	dispatchConditionCallin("MetaUnitRemoved", unitID, unitDefID, unitTeam)
+
+	local unitDefName = UnitDefs[unitDefID].name
+	local unitNames = trackedUnitNames[unitID] or {}
+	statistics.Decrement(conditionTypes.UnitsOwned, unitTeam, unitDefName, unitNames)
+
+	-- Don't untrack unit here, as other call-ins run after this one (UnitDestroyed, UnitTaken, ...)
+end
+function gadget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
+	runBatch(onMetaUnitRemoved, unitID, unitDefID, unitTeam)
+end
+
+-- AllowUnitTransfer can tell captured units from shared ones; UnitGiven, UnitTaken cannot.
+function gadget:AllowUnitTransfer(unitID, unitDefID, oldTeam, newTeam, capture)
+	capturedUnits[unitID] = capture or nil
+	return true
+end
+
+local function onUnitTaken(unitID, unitDefID, oldTeam, newTeam)
+	dispatchConditionCallin("UnitTaken", unitID, unitDefID, oldTeam, newTeam, capturedUnits[unitID] == true)
+
+	local unitDefName = UnitDefs[unitDefID].name
+	local unitNames = trackedUnitNames[unitID] or {}
+	statistics.Increment(conditionTypes.TotalUnitsCaptured, newTeam, unitDefName, unitNames)
+end
+function gadget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
+	runBatch(onUnitTaken, unitID, unitDefID, oldTeam, newTeam)
+end
+
+function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+	dispatchConditionCallin("UnitGiven", unitID, unitDefID, newTeam, oldTeam, capturedUnits[unitID] == true)
+	capturedUnits[unitID] = nil
+end
+
+function gadget:AllowUnitCreation(unitDefID, builderID, builderTeam, x, y, z, facing)
+	if x then
+		buildPlacements[builderID] = unitDefID
+	end
+	return true
+end
+
+function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
+	dispatchConditionCallin("UnitCreated", unitID, unitDefID, unitTeam, builderID)
+
+	if builderID then
+		buildPlacements[builderID] = nil
+	end
+
+	local beingBuilt = Spring.GetUnitIsBeingBuilt(unitID)
+	if beingBuilt then
+		if needsBuildStartSet then
+			wasUnderConstruction[unitID] = true
+		end
+		if needsBuildOwnerMap and builderID then
+			local builderDefID = Spring.GetUnitDefID(builderID)
+			buildFrameOwners[unitID] = {
+				id = builderID,
+				defID = builderDefID,
+				isFactory = UnitDefs[builderDefID].isFactory,
+			}
+		end
+	end
+end
+
+function gadget:UnitBuildStepPost(unitID)
+	dispatchConditionCallin("UnitBuildStepPost", unitID)
+end
+
+local function onUnitFinished(unitID, unitDefID, unitTeam)
+	dispatchConditionCallin("UnitFinished", unitID, unitDefID, unitTeam)
+
+	buildFrameOwners[unitID] = nil
+	constructionStarts[unitID] = nil
+	wasUnderConstruction[unitID] = nil
+
+	-- Don't count units spawned by SpawnUnits action, nor starting commanders, initial loadout, wildlife, etc.
+	if not GG["MissionAPI"].spawningUnit and Spring.GetGameFrame() > 0 then
+		local unitDefName = UnitDefs[unitDefID].name
+		statistics.Increment(conditionTypes.TotalUnitsBuilt, unitTeam, unitDefName)
+	end
+end
+function gadget:UnitFinished(unitID, unitDefID, unitTeam)
+	runBatch(onUnitFinished, unitID, unitDefID, unitTeam)
+end
+
+local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+	dispatchConditionCallin(
+		"UnitDestroyed",
+		unitID,
+		unitDefID,
+		unitTeam,
+		attackerID,
+		attackerDefID,
+		attackerTeam,
+		weaponDefID
+	)
+
+	local unitDefName = UnitDefs[unitDefID].name
+	local unitNames = trackedUnitNames[unitID] or {}
+
+	-- The unit's team lost a unit:
+	statistics.Increment(conditionTypes.TotalUnitsLost, unitTeam, unitDefName, unitNames)
+
+	-- The attacker's team kills an enemy unit:
+	if attackerTeam and Spring.GetTeamAllyTeamID(attackerTeam) ~= Spring.GetTeamAllyTeamID(unitTeam) then
+		statistics.Increment(conditionTypes.TotalUnitsKilled, attackerTeam, unitDefName, unitNames)
+	end
+
+	buildFrameOwners[unitID] = nil
+	constructionStarts[unitID] = nil
+	wasUnderConstruction[unitID] = nil
+
+	-- TODO: Will become a general method for informing presentation layer that a unit is gone.
+	GG["MissionAPI"].Modules.UnitMarkers.RemoveUnitMarkers(unitID)
+	untrackUnitID(unitID)
+end
+function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+	runBatch(onUnitDestroyed, unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+end
+
+function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, _, _, _, fromInsert)
+	dispatchConditionCallin(
+		"UnitCommand",
+		unitID,
+		unitDefID,
+		unitTeam,
+		cmdID,
+		cmdParams,
+		cmdOptions,
+		cmdTag,
+		fromInsert
+	)
+end
+
+function gadget:UnitIdlePost(unitID, idled)
+	dispatchConditionCallin("UnitIdlePost", unitID, idled)
+end
+
+function gadget:AllowUnitBuildStep(builderID, builderTeamID, unitID, unitDefID, buildStep)
+	if buildStep < 0 then
+		local health, maxHealth, _, _, buildProgress = Spring.GetUnitHealth(unitID)
+		if health and maxHealth and (health + maxHealth * buildStep) <= 0 then
+			local _, metalCost = Spring.GetUnitCosts(unitID) ---@as number, number
+			local reclaimMetal = metalCost * (buildProgress or 1) * RECLAIM_UNIT_EFFICIENCY
+
+			local t = table.ensureTable(teamReclaimIncome, builderTeamID)
+			t.metal = (t.metal or 0) + reclaimMetal
+		end
+	end
+	return true
+end
+
+function gadget:AllowFeatureBuildStep(builderID, builderTeamID, featureID, featureDefID, buildStep)
+	addIncomeFromReclaimStep(featureID)
+
+	-- Negative buildStep means reclaim
+	if buildStep < 0 then
+		featureReclaimTeam[featureID] = builderTeamID
+
+		-- Reclaim Fix enlarges the step, so the team receives more than buildStep's fraction.
+		local metal, _, energy = Spring.GetFeatureResources(featureID)
+		metalBeforeReclaimStep[featureID] = metal
+		energyBeforeReclaimStep[featureID] = energy
+	end
+	return true
+end
+
+function gadget:FeatureBuildStepPost(featureID)
+	addIncomeFromReclaimStep(featureID)
+end
+
+function gadget:UnitLoaded(unitID, unitDefID, unitTeam, transportID, transportTeam)
+	local transportDefID = Spring.GetUnitDefID(transportID)
+	dispatchConditionCallin("UnitLoaded", unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
+end
+
+function gadget:UnitUnloaded(unitID, unitDefID, unitTeam, transportID, transportTeam)
+	local transportDefID = Spring.GetUnitDefID(transportID)
+	dispatchConditionCallin("UnitUnloaded", unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
+end
+
+function gadget:UnitDamaged(
+	unitID,
+	unitDefID,
+	unitTeam,
+	damage,
+	paralyzer,
+	weaponDefID,
+	projectileID,
+	attackerID,
+	attackerDefID,
+	attackerTeam
+)
+	dispatchConditionCallin(
+		"UnitDamaged",
+		unitID,
+		unitDefID,
+		unitTeam,
+		damage,
+		paralyzer,
+		weaponDefID,
+		projectileID,
+		attackerID,
+		attackerDefID,
+		attackerTeam
+	)
+end
+
+function gadget:StockpileChanged(unitID, unitDefID, unitTeam, weaponNum, oldCount, newCount)
+	dispatchConditionCallin("StockpileChanged", unitID, unitDefID, unitTeam, weaponNum, oldCount, newCount)
+end
+
+function gadget:UnitEnteredLos(unitID, unitTeam, losAllyTeamID, unitDefID)
+	markDetectionDirty(unitID)
+end
+
+function gadget:UnitLeftLos(unitID, unitTeam, losAllyTeamID, unitDefID)
+	markDetectionDirty(unitID)
+end
+
+function gadget:UnitEnteredRadar(unitID, unitTeam, radarAllyTeamID, unitDefID)
+	markDetectionDirty(unitID)
+end
+
+function gadget:UnitLeftRadar(unitID, unitTeam, radarAllyTeamID, unitDefID)
+	markDetectionDirty(unitID)
+end
+
+function gadget:UnitSeismicPing(x, y, z, strength, seismicAllyTeamID, unitID, unitDefID)
+	seismicContacts.RecordPing(seismicAllyTeamID, unitID)
+	markDetectionDirty(unitID)
+end
+
+function gadget:FeatureCreated(featureID, allyTeamID)
+	local featureDefID = Spring.GetFeatureDefID(featureID)
+
+	-- Other gadgets may create features within a spawn action. Assign loadout names only to loadout features.
+	local mapi = GG.MissionAPI
+	if mapi.defIDOfFeatureBeingSpawned == featureDefID then
+		trackFeature(mapi.nameOfFeatureBeingSpawned, featureID)
+		mapi.defIDOfFeatureBeingSpawned = nil
+	end
+
+	dispatchConditionCallin("FeatureCreated", featureID, featureDefID)
+end
+
+function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
+	addIncomeFromReclaimStep(featureID)
+
+	local featureDefID = Spring.GetFeatureDefID(featureID)
+	local _, _, _, _, reclaimLeft = Spring.GetFeatureResources(featureID)
+	local reclaimerTeamID = featureReclaimTeam[featureID]
+
+	-- FeatureReclaimed / FeatureDestroyed handlers self-guard on reclaimerTeamID + reclaimLeft.
+	dispatchConditionCallin(
+		"FeatureDestroyed",
+		featureID,
+		featureDefID,
+		attackerAllyTeamID,
+		reclaimerTeamID,
+		reclaimLeft
+	)
+
+	featureReclaimTeam[featureID] = nil
+	untrackFeatureID(featureID)
+end
+
+function gadget:RecvLuaMsg(message, playerID)
+	local interfaceEventCallin, eventID = interface.ReadEvent(message, playerID)
+	if interfaceEventCallin then
+		dispatchConditionCallin(interfaceEventCallin, eventID, playerID)
+		return true
+	end
+
+	local cameraActionID = camera.ReadCameraActionEnded(message, playerID)
+	if cameraActionID then
+		runBatch(camera.OnCameraActionEnded, cameraActionID)
+		if not camera.IsCameraActionPlaying() then
+			runBatch(camera.EndCameraControl)
+		end
+		return true
+	end
+
+	if cameraAreas.Receive(message, playerID) then
+		return true
+	end
+
+	return dispatchAiSignal(aiSignals.ReadSignal(message, playerID))
+end
+
+function gadget:Initialize()
+	if not Spring.GetGameRulesParam("inMission") then
+		gadgetHandler:RemoveGadget()
+		return
+	end
+
+	conditionTypes = GG["MissionAPI"].ConditionDefinitions.Types
+	triggers = GG["MissionAPI"].Triggers
+	conditionsByType = VFS.Include("luarules/mission_api/conditions_loader.lua").IndexConditionsByType(triggers)
+	trackedUnitNames = GG["MissionAPI"].trackedUnitNames
+	callins = {}
+	for callinName, handlersByType in pairs(GG["MissionAPI"].ConditionDefinitions.Callins) do
+		local handlersWithConditions = {}
+		for conditionType, handler in pairs(handlersByType) do
+			if conditionsByType[conditionType] then
+				handlersWithConditions[conditionType] = handler
+			end
+		end
+		if next(handlersWithConditions) then
+			callins[callinName] = handlersWithConditions
+		end
+	end
+
+	actionsDispatcher = VFS.Include("luarules/mission_api/actions_dispatcher.lua")
+
+	batch = GG["MissionAPI"].Modules.Batch
+	runBatch, deferBatch = batch.Run, batch.Defer
+
+	seismicContacts = GG["MissionAPI"].Modules.SeismicContacts
+	seismicIntervalFrames = seismicContacts.UpdateInterval
+	detectionLevels = GG["MissionAPI"].Modules.DetectionLevels
+	countdowns = GG["MissionAPI"].Modules.Countdowns
+	camera = GG["MissionAPI"].Modules.Camera
+	interface = GG["MissionAPI"].Modules.Interface
+	aiSignals = GG["MissionAPI"].Modules.AiSignals
+	cameraAreas = GG["MissionAPI"].Modules.CameraAreas
+	cameraAreasIntervalFrames = cameraAreas.UpdateIntervalFrames
+
+	statistics = VFS.Include("luarules/mission_api/statistics.lua")
+	statistics.Init({
+		processConditionsOfType = processConditionsOfType,
+		activateTrigger = activateTrigger,
+		evaluateLastValue = evaluateLastValue,
+		conditionKinds = GG["MissionAPI"].ConditionDefinitions.Kinds,
+		batch = batch,
+	})
+	-- TODO: Resolve flat globals vs imports vs the DI pattern (above).
+	GG["MissionAPI"].ActivateTrigger = deferActivationByTriggerID
+	GG["MissionAPI"].EvaluateMetric = deferEvaluationByTriggerID
+
+	local tracking = GG["MissionAPI"].Modules.Tracking
+	doesUnitHaveName = tracking.DoesUnitHaveName
+	untrackUnitID = tracking.UntrackUnitID
+	doesFeatureHaveName = tracking.DoesFeatureHaveName
+	trackFeature = tracking.TrackFeature
+	untrackFeatureID = tracking.UntrackFeatureID
+
+	isUnitMatch = GG["MissionAPI"].Modules.UnitQuery.IsUnitMatch
+	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
+
+	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
+
+	camera.CameraControlChanged(onCameraControlChanged)
+	camera.CameraActionChanged(onCameraActionChanged)
+	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
+	interface.PublishAwaitedKinds(callins)
+
+	conditionContext = {
+		ActivateTrigger = deferActivation,
+		EvaluateMetric = deferEvaluation,
+		IsTriggerExhausted = function(condition)
+			return isTriggerExhausted(condition.trigger)
+		end,
+		IsTriggerValid = function(condition)
+			return isTriggerValid(condition.trigger)
+		end,
+		DoesUnitHaveName = doesUnitHaveName,
+		IsUnitIncluded = isUnitIncluded,
+		DoesFeatureHaveName = doesFeatureHaveName,
+		IsBuildFrameOwner = isBuildFrameOwner,
+		InFactory = inFactory,
+		ClaimConstructionStart = claimConstructionStart,
+		HasConstructionStarted = hasConstructionStarted,
+		WasUnderConstruction = wasUnderConstruction,
+		IsFeatureInArea = isFeatureInArea,
+		ConstructionState = constructionState,
+		StockpileState = stockpileState,
+		DwellingUnitsInAreas = dwellingUnitsInAreas,
+		RevealedLocations = revealedLocations,
+		GatheredUnitsInAreas = gatheredUnitsInAreas,
+		OccupiedAreas = occupiedAreas,
+		GetReclaimIncomeSnapshot = function(teamID)
+			return teamReclaimIncomeSnapshot[teamID]
+		end,
+	}
+
+	unitsEnteredAreaHandlers = callins.UnitsEnteredArea or {}
+	unitsLeftAreaHandlers = callins.UnitsLeftArea or {}
+	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
+	for _, trigger in pairs(triggers) do
+		local condition = trigger.condition
+		if unitsEnteredAreaHandlers[condition.type] or unitsLeftAreaHandlers[condition.type] then
+			local parameters = condition.parameters
+			areaTracking.TrackUnitsInArea(
+				parameters.area,
+				parameters.includeUnit.teamName,
+				condition,
+				onUnitsEnteredArea,
+				onUnitsLeftArea
+			)
+		end
+	end
+
+	processConditionsOfType(conditionTypes.CameraShowsArea, function(condition)
+		cameraAreas.Watch(condition, condition.parameters.area)
+	end)
+	cameraAreas.Update()
+
+	local hasConditionType = {}
+	for _, typeID in pairs(conditionTypes) do
+		hasConditionType[typeID] = false
+	end
+	for _, trigger in pairs(triggers) do
+		local condition = trigger.condition
+		hasConditionType[condition.type] = true
+		local parameters = condition.parameters
+		if
+			parameters ~= nil
+			and (
+				parameters.builderName
+				or parameters.builderDefName
+				or parameters.factoryName
+				or parameters.factoryDefName
+			)
+		then
+			needsBuildOwnerMap = true
+		end
+	end
+
+	needsBuildOwnerMap = needsBuildOwnerMap
+		or hasConditionType[conditionTypes.ConstructionCanceled]
+		or hasConditionType[conditionTypes.ProductionCanceled]
+	needsBuildStartSet = hasConditionType[conditionTypes.ConstructionFinished]
+
+	-- Check support for hot callins. These tend to be heavy in bursts not on average.
+	-- Only remain subscribed to these when the loaded mission actually requires them.
+	for callinName, needed in pairs({
+		AllowUnitCreation = hasConditionType[conditionTypes.ConstructionStarted],
+		AllowUnitBuildStep = hasConditionType[conditionTypes.ResourceIncome] and INCOME_ON_FULL_UNIT_RECLAIM,
+		AllowFeatureBuildStep = hasConditionType[conditionTypes.ResourceIncome]
+			or hasConditionType[conditionTypes.FeatureReclaimed]
+			or hasConditionType[conditionTypes.FeatureDestroyed],
+		FeatureBuildStepPost = hasConditionType[conditionTypes.ResourceIncome],
+		UnitBuildStepPost = hasConditionType[conditionTypes.ConstructionProgress],
+		UnitDamaged = hasConditionType[conditionTypes.UnitAttacked],
+		StockpileChanged = hasConditionType[conditionTypes.StockpileCount]
+			or hasConditionType[conditionTypes.StockpileProgress],
+	}) do
+		if not needed then
+			gadgetHandler:RemoveCallIn(callinName)
 		end
 	end
 end

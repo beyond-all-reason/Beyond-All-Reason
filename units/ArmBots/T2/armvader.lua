@@ -7,7 +7,7 @@ return {
 		collisionvolumeoffsets = "0 2 0",
 		collisionvolumescales = "17 13 17",
 		collisionvolumetype = "box",
-		corpse = "CORPSE",
+		corpse = "DEAD",
 		energycost = 5800,
 		explodeas = "crawl_blastsml",
 		firestate = 0,
@@ -15,8 +15,8 @@ return {
 		footprintz = 2,
 		health = 445,
 		mass = 749,
-		maxacc = 0.1518,
-		maxdec = 0.5589,
+		maxacc = 0.15,
+		maxdec = 0.5,
 		maxslope = 32,
 		maxwaterdepth = 112,
 		metalcost = 65,
@@ -28,7 +28,7 @@ return {
 		selfdestructas = "crawl_blast",
 		selfdestructcountdown = 0,
 		sightdistance = 260,
-		speed = 84,
+		speed = 75,
 		turninplace = true,
 		turninplaceanglelimit = 90,
 		turninplacespeedlimit = 1.848,
@@ -42,7 +42,7 @@ return {
 			unitgroup = "explo",
 		},
 		featuredefs = {
-			corpse = {
+			dead = {
 				blocking = true,
 				category = "corpses",
 				damage = 300,

@@ -1,5 +1,5 @@
 local playerCountScale = 1
-if Spring.Utilities.Gametype.IsScavengers() then
+if BAR.Utilities.Gametype.IsScavengers() then
 	playerCountScale = math.min(1, (#Spring.GetTeamList() - 2) / 8) -- -2 because scavs and gaia shouldn't count, divided by 8 because we use 8 player games as a baseline
 end
 
@@ -7,30 +7,33 @@ local baseValues = { --format: {value, multiplier}
 
 	--health related
 	--autoHeal = { 10 * playerCountScale, 1.15 },
-	health = { math.min(800000 * playerCountScale, 10000000), 1.15 },
+	health = { math.min(240000 * playerCountScale, 3000000), 1.15 },
 
 	--DPS related
 	botCannonProjectiles = { 3 * playerCountScale, 1.15 },
 	disintegratorBurst = { 1, 1.15 }, -- cannot be lower than 1
-	minigunDamage = { 333 * playerCountScale, 1.15 },
-	missileDamage = { 3500 * playerCountScale, 1.15 },
-	shotgunDamage = { 600 * playerCountScale, 1.15 },
-	topTurretsDamage = { 2000 * playerCountScale, 1.15 },
-	torpedoDamage = { 1500 * playerCountScale, 1.15 },
+	minigunDamage = { 232 * playerCountScale, 1.15 },
+	turboMinigunDamage = { 135 * playerCountScale, 1.15 },
+	missileDamage = { 2655 * playerCountScale, 1.15 },
+	missileGroundDamage = { 838 * playerCountScale, 1.15 },
+	turboMissileDamage = { 590 * playerCountScale, 1.15 },
+	shotgunDamage = { 708 * playerCountScale, 1.15 },
+	napalmDamage = { 118 * playerCountScale, 1.15 },
+	topTurretsDamage = { 1180 * playerCountScale, 1.15 },
+	turboTopTurretsDamage = { 850 * playerCountScale, 1.15 },
+	torpedoDamage = { 4425 * playerCountScale, 1.15 },
 
 	shotgunProjectiles = { 20, 1.15 },
 	shotgunSprayAnglePercentageMultiplier = { 100, 1.15 },
 
 	--AI Behaviors
-	turboWeaponOffTime = {100, 1.4}, --{percentage, multiplier} Don't change the percentage. Changing multiplier will influence the difference in turbo weapon activation delay.
-	turboWeaponOnTime = {100, 1.4}, --{percentage, multiplier} Don't change the percentage. Changing multiplier will influence the difference in turbo weapon activation duration.
+	turboWeaponOffTime = { 100, 1.4 }, --{percentage, multiplier} Don't change the percentage. Changing multiplier will influence the difference in turbo weapon activation delay.
+	turboWeaponOnTime = { 100, 1.4 }, --{percentage, multiplier} Don't change the percentage. Changing multiplier will influence the difference in turbo weapon activation duration.
 
 	--non-damage weapon behavior
 	turboShotgunArmBurst = { 2, 1.15 },
 }
 
-local difficultyParams = {}
-local difficultyLevels = { "veryeasy", "easy", "normal", "hard", "veryhard", "epic" }
 local levelMultipliers = { -- this defines the ^power for the multiplier values
 	veryeasy = -2,
 	easy = -1,
@@ -39,18 +42,16 @@ local levelMultipliers = { -- this defines the ^power for the multiplier values
 	veryhard = 2,
 	epic = 3,
 }
+local level = BAR.Utilities.Gametype.IsScavengers() and levelMultipliers[Spring.GetModOptions().scav_difficulty] or 0
 
-for _, level in pairs(difficultyLevels) do
-	difficultyParams[level] = {}
-	for key, pair in pairs(baseValues) do
-		local base, individualMultiplier = pair[1], pair[2]
-		difficultyParams[level][key] = math.floor(base * individualMultiplier ^ (levelMultipliers[level] or 0) + 0.5)
-	end
+local stats = {}
+for key, pair in pairs(baseValues) do
+	local base, individualMultiplier = pair[1], pair[2]
+	stats[key] = math.floor(base * individualMultiplier ^ level + 0.5)
 end
 
-local unitsTable = {}
-for difficulty, stats in pairs(difficultyParams) do
-	unitsTable["scavengerbossv4_" .. difficulty] = {
+local unitsTable = {
+	scavengerbossv4 = {
 		maxacc = 0.01,
 		activatewhenbuilt = true,
 		autoheal = 0,
@@ -60,7 +61,7 @@ for difficulty, stats in pairs(difficultyParams) do
 		power = 16600000,
 		builddistance = 750,
 		builder = true,
-		buildpic = "LEGCOM.DDS",
+		buildpic = "scavengerbossv4.dds",
 		buildtime = stats.health,
 		cancapture = true,
 		canmanualfire = true,
@@ -94,7 +95,7 @@ for difficulty, stats in pairs(difficultyParams) do
 		radardistance = 2000,
 		radaremitheight = 54,
 		reclaimable = false,
-		releaseheld  = true,
+		releaseheld = true,
 		script = "Units/scavboss/scavengerbossv4.cob",
 		seismicsignature = 0,
 		selfdestructas = "commanderexplosion",
@@ -107,14 +108,15 @@ for difficulty, stats in pairs(difficultyParams) do
 		turninplacespeedlimit = 0.825,
 		turnrate = 300,
 		upright = true,
-		workertime = 1500,--400,
+		workertime = 1500, --400,
 		customparams = {
-			unitgroup = 'builder',
+			unitgroup = "builder",
 			model_author = "FireStorm",
 			normaltex = "unittextures/Arm_normal.dds",
 			paralyzemultiplier = 0.025,
+			reaimtime = 4,
 			subfolder = "",
-			i18nfromunit = 'scavengerbossv4',
+			i18nfromunit = "scavengerbossv4",
 			ispvefinalboss = true,
 		},
 		featuredefs = {
@@ -210,16 +212,14 @@ for difficulty, stats in pairs(difficultyParams) do
 				laserflaresize = 30,
 				name = "Rapid-fire close quarters g2g armor-piercing laser",
 				noselfdamage = true,
-				pulsespeed =  q8,
+				pulsespeed = 8,
 				range = 800,
 				reloadtime = 0.40,
 				rgbcolor = "0.7 0.3 1.0",
 				rgbcolor2 = "0.8 0.6 1.0",
 				soundhitdry = "",
 				soundhitwet = "sizzle",
-				soundhitwetvolume = 20,
 				soundstart = "lasfirerc",
-				soundstartvolume = 20,
 				soundtrigger = 1,
 				sprayangle = 500,
 				thickness = 5.5,
@@ -230,7 +230,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				weaponvelocity = 920,
 				damage = {
 					default = stats.minigunDamage,
-					vtol = stats.minigunDamage/2,
+					vtol = stats.minigunDamage / 2,
 				},
 			},
 			torpedo = {
@@ -261,8 +261,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				soundhit = "xplodep2",
 				soundhitwet = "splsmed",
 				soundstart = "torpedo1",
-				soundhitvolume = 3,
-				soundhitwetvolume = 12,
 				startvelocity = 190,
 				tracks = true,
 				trajectoryHeight = 0.60,
@@ -300,7 +298,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				soundhit = "xplomed2xs",
 				soundhitwet = "splsmed",
 				soundstart = "kroggie2xs",
-				sprayangle = (6000*stats.shotgunSprayAnglePercentageMultiplier/100),
+				sprayangle = (6000 * stats.shotgunSprayAnglePercentageMultiplier / 100),
 				tolerance = 6000,
 				turret = true,
 				waterweapon = true,
@@ -309,7 +307,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				weaponvelocity = 900,
 				damage = {
 					default = stats.shotgunDamage,
-					subs = stats.shotgunDamage/4,
+					subs = stats.shotgunDamage / 4,
 				},
 			},
 			shoulderturrets = {
@@ -345,11 +343,11 @@ for difficulty, stats in pairs(difficultyParams) do
 				weaponvelocity = 800,
 				damage = {
 					default = stats.topTurretsDamage,
-					shields = stats.topTurretsDamage/2,
-					subs = stats.topTurretsDamage/4,
+					shields = stats.topTurretsDamage / 2,
+					subs = stats.topTurretsDamage / 4,
 				},
 			},
-            missilelauncher = {
+			missilelauncher = {
 				areaofeffect = 250,
 				avoidfeature = false,
 				burnblow = true,
@@ -396,9 +394,9 @@ for difficulty, stats in pairs(difficultyParams) do
 				weaponvelocity = 1200,
 				wobble = 5000,
 				damage = {
-					default = stats.missileDamage/6,
+					default = stats.missileGroundDamage,
 					vtol = stats.missileDamage,
-					subs = stats.missileDamage/4,
+					subs = stats.missileDamage / 4,
 				},
 			},
 			eaterbeam = {
@@ -443,8 +441,8 @@ for difficulty, stats in pairs(difficultyParams) do
 				weapontype = "BeamLaser",
 				weaponvelocity = 1400,
 				damage = {
-					commanders = 5000,
-					default = 50000,
+					commanders = 1200,
+					default = 8280,
 				},
 			},
 			special_disintegratorxl = {
@@ -540,8 +538,8 @@ for difficulty, stats in pairs(difficultyParams) do
 				weaponvelocity = 1200,
 				wobble = 5000,
 				damage = {
-					default = stats.missileDamage/6,
-					vtol = stats.missileDamage*2,
+					default = stats.missileGroundDamage,
+					vtol = stats.turboMissileDamage,
 				},
 			},
 			turbo_napalm = {
@@ -576,7 +574,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				soundhit = "flamhit1",
 				soundhitwet = "sizzle",
 				soundstart = "cannhvy2",
-				sprayangle = (5000*stats.shotgunSprayAnglePercentageMultiplier/100),
+				sprayangle = (5000 * stats.shotgunSprayAnglePercentageMultiplier / 100),
 				tolerance = 6000,
 				turret = true,
 				weapontype = "Cannon",
@@ -591,8 +589,8 @@ for difficulty, stats in pairs(difficultyParams) do
 					water_splash = 0,
 				},
 				damage = {
-					default = stats.shotgunDamage/3,
-					subs = stats.shotgunDamage/4,
+					default = stats.napalmDamage,
+					subs = stats.napalmDamage * 0.75,
 				},
 			},
 			turbo_machinegun = {
@@ -619,16 +617,14 @@ for difficulty, stats in pairs(difficultyParams) do
 				name = "TURBO Rapid-fire close quarters g2g armor-piercing laser",
 				noselfdamage = true,
 				projectiles = 4,
-				pulsespeed =  q8,
+				pulsespeed = 8,
 				range = 800,
 				reloadtime = 0.40,
 				rgbcolor = "0.7 0.3 1.0",
 				rgbcolor2 = "0.8 0.6 1.0",
 				soundhitdry = "",
 				soundhitwet = "sizzle",
-				soundhitwetvolume = 20,
 				soundstart = "lasfirerc",
-				soundstartvolume = 20,
 				soundtrigger = true,
 				sprayangle = 1000,
 				thickness = 5.5,
@@ -638,9 +634,9 @@ for difficulty, stats in pairs(difficultyParams) do
 				weapontype = "BeamLaser",
 				weaponvelocity = 920,
 				damage = {
-					default = stats.minigunDamage*4,
-					vtol = (stats.minigunDamage*4)/2,
-					subs = stats.minigunDamage,
+					default = stats.turboMinigunDamage,
+					vtol = stats.turboMinigunDamage / 2,
+					subs = stats.turboMinigunDamage / 4,
 				},
 			},
 			turbo_shoulderturrets = {
@@ -675,9 +671,9 @@ for difficulty, stats in pairs(difficultyParams) do
 				weapontype = "Cannon",
 				weaponvelocity = 800,
 				damage = {
-					default = stats.topTurretsDamage,
-					shields = stats.topTurretsDamage/2,
-					subs = stats.topTurretsDamage/4,
+					default = stats.turboTopTurretsDamage,
+					shields = stats.turboTopTurretsDamage / 2,
+					subs = stats.turboTopTurretsDamage / 4,
 				},
 			},
 			special_botcannon = {
@@ -715,7 +711,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				soundhit = "xplonuk1xs",
 				soundhitwet = "splshbig",
 				soundstart = "lrpcshot3",
-				soundstartvolume = 50,
 				turret = true,
 				waterbounce = true,
 				bounceSlip = 0.74,
@@ -780,7 +775,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				reloadtime = 1, --increasing firerate increases the weight by which this sensor affects TURBO and SPECIAL weapon selection
 				rgbcolor = "0.7 0.3 1.0",
 				rgbcolor2 = "0.8 0.6 1.0",
-				size = 0,		--when this is aiming, sensor_ground_near cannot aim.
+				size = 0, --when this is aiming, sensor_ground_near cannot aim.
 				soundhit = "",
 				soundhitwet = "",
 				soundstart = "",
@@ -792,7 +787,7 @@ for difficulty, stats in pairs(difficultyParams) do
 					default = 0,
 				},
 			},
-			sensor_ground_near = { --senses any ground units. If sensor_groundscout is targetting, this is inactive.
+			sensor_ground_near = { --senses any ground units. If sensor_groundscout is targeting, this is inactive.
 				areaofeffect = 4,
 				avoidfeature = false,
 				craterareaofeffect = 0,
@@ -850,7 +845,7 @@ for difficulty, stats in pairs(difficultyParams) do
 					default = 0,
 				},
 			},
-				setting_turbo_delay = { --
+			setting_turbo_delay = { --
 				avoidfeature = false,
 				craterareaofeffect = 0,
 				craterboost = 0,
@@ -862,9 +857,9 @@ for difficulty, stats in pairs(difficultyParams) do
 				impulsefactor = 0.123,
 				name = "TurboWeaponGapDelay",
 				noselfdamage = true,
-				projectiles = math.floor((10/stats.turboWeaponOnTime*100) + 0.5), -- after delay, when 200-300 additional projectiles are fired, the turbo weapon is disabled.
+				projectiles = math.floor((10 / stats.turboWeaponOnTime * 100) + 0.5), -- after delay, when 200-300 additional projectiles are fired, the turbo weapon is disabled.
 				range = 99999,
-				reloadtime = 1/stats.turboWeaponOffTime*100, --when 10+(health%/4) shots are fired, select a turbo weapon and enable it.
+				reloadtime = 1 / stats.turboWeaponOffTime * 100, --when 10+(health%/4) shots are fired, select a turbo weapon and enable it.
 				rgbcolor = "0.7 0.3 1.0",
 				rgbcolor2 = "0.8 0.6 1.0",
 				size = 0,
@@ -902,7 +897,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				def = "shoulderturrets",
 				onlytargetcategory = "NOTSUB",
 			},
-            [5] = {
+			[5] = {
 				badtargetcategory = "SURFACE",
 				def = "missilelauncher",
 				onlytargetcategory = "NOTSUB",
@@ -961,6 +956,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				def = "setting_turbo_delay",
 			},
 		},
-	}
-end
+	},
+}
 return unitsTable

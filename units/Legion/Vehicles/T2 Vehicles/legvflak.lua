@@ -35,7 +35,7 @@ return {
 		turninplace = true,
 		turninplaceanglelimit = 90,
 		turninplacespeedlimit = 1.6335,
-		turnrate = 591.79999,
+		turnrate = 400,
 		customparams = {
 			model_author = "Tharsis",
 			normaltex = "unittextures/leg_normal.dds",
@@ -104,7 +104,7 @@ return {
 			leg_t2_microflak_mobile = {
 				accuracy = 1000,
 				areaofeffect = 35,
-                burst = 3,
+				burst = 3,
 				burstrate = 0.02,
 				avoidfeature = false,
 				burnblow = true,

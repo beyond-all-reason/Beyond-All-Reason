@@ -22,7 +22,19 @@ local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 
 local reissueOrder = Game.Commands.ReissueOrder
 
-function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions, cmdTag, fromSynced, fromLua, fromInsert)
+function gadget:AllowCommand(
+	unitID,
+	unitDefID,
+	teamID,
+	cmdID,
+	cmdParams,
+	cmdOptions,
+	cmdTag,
+	playerID,
+	fromSynced,
+	fromLua,
+	fromInsert
+)
 	-- accepts: CMD.CAPTURE
 	local nParams = #cmdParams
 
@@ -38,6 +50,8 @@ function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpt
 		-- Command is targeting an area.
 		if cmdOptions.ctrl then
 			cmdOptions.ctrl = false
+			-- Inserted orders are reissued with the coded options.
+			cmdOptions.coded = (cmdOptions.coded - CMD.OPT_CTRL) --[[@as integer]]
 			reissueOrder(unitID, cmdID, cmdParams, cmdOptions, cmdTag, fromInsert)
 			return false
 		end

@@ -21,14 +21,15 @@ function widget:GetInfo()
 		date = "Nov 17, 2007",
 		license = "GNU GPL, v2 or later",
 		layer = 0,
-		enabled = true
+		enabled = true,
 	}
 end
-
 
 -- Localized functions for performance
 local mathFloor = math.floor
 local mathSqrt = math.sqrt
+
+local minimapToWorld = require("luaui/Include/minimap_utils").minimapToWorld
 
 -- Localized Spring API for performance
 local spGetUnitDefID = Spring.GetUnitDefID
@@ -41,18 +42,19 @@ local spGetFeatureResources = Spring.GetFeatureResources
 local spGetUnitHealth = Spring.GetUnitHealth
 local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
 local spGetMiniMapGeometry = Spring.GetMiniMapGeometry
-local spGetGroundHeight = Spring.GetGroundHeight
-local spI18N = Spring.I18N
+local spI18N = BAR.I18N
 
-local start = false  --reclaim area cylinder drawing has been started
-local metal = 0  --metal count from features in cylinder
-local energy = 0  --energy count from features in cylinder
+local start = false --reclaim area cylinder drawing has been started
+local metal = 0 --metal count from features in cylinder
+local energy = 0 --energy count from features in cylinder
 local nonground = "" --if reclaim order done with right click on a feature or unit
-local rangestart = {0, 0, 0}  --counting start center
-local rangestartinminimap = false --both start and end need to be equaly checked
-local rangeend = {}  --counting radius end point
-local b1was = false  -- cursor was outside the map?
+---@type table<integer, number>?
+local rangestart = { 0, 0, 0 } --counting start center
+local rangestartinminimap = false --both start and end need to be equally checked
+local rangeend = {} --counting radius end point
+local b1was = false -- cursor was outside the map?
 local vsx, vsy = widgetHandler:GetViewSizes()
+local vpy = 0
 local form = 12 --text format depends on screen size
 local xstart, ystart = 0, 0
 local cmd, xend, yend, x, y, b1, b2
@@ -68,7 +70,7 @@ local cachedEnergy = -1
 local cachedAreaText = ""
 local cachedUnitMetal = -1
 local cachedUnitText = ""
-local lastScanX, lastScanY = -1, -1
+local lastScanX, lastScanZ -- end point of the last scan, in whole elmos
 
 local isReclaimable = {}
 local unitMetalCost = {}
@@ -79,20 +81,19 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	unitMetalCost[unitDefID] = unitDef.metalCost
 end
 
-local mapSizeX = Game.mapSizeX
-local mapSizeZ = Game.mapSizeZ
-
 function widget:Initialize()
 	widget:ViewResize()
 end
 
 function widget:ViewResize()
-	vsx, vsy = Spring.GetViewGeometry()
-	font = WG['fonts'].getFont(1, 1.5)
+	local _
+	vsx, vsy, _, vpy = Spring.GetViewGeometry()
+	font = WG.fonts.getFont(1, 1.5)
 	form = mathFloor(vsx / 87)
 end
 
-local minimapPosx, minimapPosy, minimapSizex, minimapSizey, minimapMinimized, minimapMaximized = 0, 0, 1, 1, false, false
+local minimapPosx, minimapPosy, minimapSizex, minimapSizey, minimapMinimized, minimapMaximized =
+	0, 0, 1, 1, false, false
 local minimapUpdateFrame = 0
 
 local function UpdateMinimapGeometry()
@@ -101,19 +102,8 @@ end
 
 local function InMinimap(mx, my)
 	local rx, ry = (mx - minimapPosx) / minimapSizex, (my - minimapPosy) / minimapSizey
-	return (not (minimapMinimized or minimapMaximized)) and (rx >= 0) and (rx <= 1) and (ry >= 0) and (ry <= 1), rx, ry
+	return (not (minimapMinimized or minimapMaximized)) and (rx >= 0) and (rx <= 1) and (ry >= 0) and (ry <= 1)
 end
-
-local function MinimapToWorld(rx, ry)
-	if rx >= 0 and rx <= 1 and ry >= 0 and ry <= 1 then
-		local mapx, mapz = mapSizeX * rx, mapSizeZ - mapSizeZ * ry
-		local mapy = spGetGroundHeight(mapx, mapz)
-		return { mapx, mapy, mapz }
-	else
-		return { -1, -1, -1 }
-	end
-end
-
 
 function widget:DrawScreen()
 	_, cmd, _ = spGetActiveCommand()
@@ -130,9 +120,10 @@ function widget:DrawScreen()
 
 	if rangestart ~= nil and not b1was and ((cmd == CMD.RECLAIM and b1) or (nonground == "Reclaim" and b2)) then
 		if rangestart[1] == 0 and rangestart[3] == 0 then
-			local inMinimap, rx, ry = InMinimap(x, y)
-			if inMinimap then
-				rangestart = MinimapToWorld(rx, ry)
+			if WG.guiPip and WG.guiPip.IsAbove and WG.guiPip.IsAbove(x, y) then
+				rangestart = nil -- the area is in the PIP, not in the world behind it
+			elseif InMinimap(x, y) then
+				rangestart = { minimapToWorld(x, y, vpy) }
 				xstart, ystart = x, y
 				start = false
 				rangestartinminimap = true
@@ -143,25 +134,29 @@ function widget:DrawScreen()
 				_, rangestart = spTraceScreenRay(x, y, true) --cursor on world pos
 			end
 		end
-	elseif rangestart == nil and b1 then
+	elseif rangestart == nil and (b1 or b2) then
 		b1was = true
 	else
 		b1was = false
-		rangestart = {0, 0, 0}
+		rangestart = { 0, 0, 0 }
 	end
 	--bit more precise showing when mouse is moved by 4 pixels (start)
-	if (b1 and rangestart ~= nil and cmd == CMD.RECLAIM and start == false) or (nonground == "Reclaim" and rangestart ~= nil and start == false and b2) then
+	if
+		(b1 and rangestart ~= nil and cmd == CMD.RECLAIM and start == false)
+		or (nonground == "Reclaim" and rangestart ~= nil and start == false and b2)
+	then
 		xend, yend = x, y
 		if (xend > xstart + 4 or xend < xstart - 4) or (yend > ystart + 4 or yend < ystart - 4) then
 			start = true
 		end
 	end
 	--
-	if (b1 and rangestart ~= nil and cmd == CMD.RECLAIM and start) or (nonground == "Reclaim" and start and b2 and rangestart ~= nil) then
-
-		local inMinimap, rx, ry = InMinimap(x, y)
-		if inMinimap and rangestartinminimap then
-			rangeend = MinimapToWorld(rx, ry)
+	if
+		(b1 and rangestart ~= nil and cmd == CMD.RECLAIM and start)
+		or (nonground == "Reclaim" and start and b2 and rangestart ~= nil)
+	then
+		if rangestartinminimap and InMinimap(x, y) then
+			rangeend = { minimapToWorld(x, y, vpy) }
 		else
 			_, rangeend = spTraceScreenRay(x, y, true)
 		end
@@ -170,18 +165,24 @@ function widget:DrawScreen()
 			return
 		end
 
-		-- Only rescan features when mouse position changes
-		if x ~= lastScanX or y ~= lastScanY then
-			lastScanX, lastScanY = x, y
+		-- Only rescan features when the end point moves, by the mouse or the camera
+		local endX, endZ = mathFloor(rangeend[1] + 0.5), mathFloor(rangeend[3] + 0.5)
+		if endX ~= lastScanX or endZ ~= lastScanZ then
+			lastScanX, lastScanZ = endX, endZ
 			metal = 0
 			energy = 0
 			local rdx, rdy = (rangestart[1] - rangeend[1]), (rangestart[3] - rangeend[3])
 			local dist = mathSqrt((rdx * rdx) + (rdy * rdy))
 			local features = spGetFeaturesInCylinder(rangestart[1], rangestart[3], dist)
+			-- under a shroud, features on never seen ground are left out
+			local shroud = WG.shroud
+			shroud = shroud and shroud.active and shroud
 			for i = 1, #features do
-				local fm, _, fe = spGetFeatureResources(features[i])
-				metal = metal + fm
-				energy = energy + fe
+				if not (shroud and shroud.isFeatureHidden(features[i])) then
+					local fm, _, fe = spGetFeatureResources(features[i])
+					metal = metal + fm
+					energy = energy + fe
+				end
 			end
 			metal = mathFloor(metal)
 			energy = mathFloor(energy)
@@ -193,26 +194,30 @@ function widget:DrawScreen()
 			cachedEnergy = energy
 			metalParams.metal = metal
 			energyParams.energy = energy
-			cachedAreaText = "   " .. spI18N('ui.reclaimInfo.metal', metalParams) .. "\255\255\255\128" .. " " .. spI18N('ui.reclaimInfo.energy', energyParams)
+			cachedAreaText = "   "
+				.. spI18N("ui.reclaimInfo.metal", metalParams)
+				.. "\255\255\255\128"
+				.. " "
+				.. spI18N("ui.reclaimInfo.energy", energyParams)
 		end
 
 		local tx = x
 		local ty = y
-		local textwidth = 12 * font:GetTextWidth(cachedAreaText)
+		local textwidth = form * font:GetTextWidth(cachedAreaText)
 		if textwidth + tx > vsx then
 			tx = tx - textwidth - 10
 		end
-		if 12 + ty > vsy then
+		if form + ty > vsy then
 			ty = ty - form
 		end
 		font:Begin()
-		font:SetOutlineColor(0,0,0, 0.6)
+		font:SetOutlineColor(0, 0, 0, 0.6)
 		font:SetTextColor(1, 1, 1, 1)
-		font:Print(cachedAreaText, tx, ty, form, 'o')
+		font:Print(cachedAreaText, tx, ty, form, "o")
 		font:End()
 	else
 		-- Reset cache when not dragging
-		lastScanX, lastScanY = -1, -1
+		lastScanX, lastScanZ = nil, nil
 		cachedMetal = -1
 		cachedEnergy = -1
 		metal = 0
@@ -220,7 +225,13 @@ function widget:DrawScreen()
 	end
 
 	-- Unit resource info when mouse on one
-	if nonground == "Reclaim" and rangestart ~= nil and (energy == 0 or metal == 0) and b1 == false then
+	if
+		nonground == "Reclaim"
+		and rangestart ~= nil
+		and (energy == 0 or metal == 0)
+		and b1 == false
+		and not (WG.guiPip and WG.guiPip.IsAbove and WG.guiPip.IsAbove(x, y))
+	then
 		local isunit, unitID = spTraceScreenRay(x, y) --if on unit pos!
 		if isunit == "unit" and (spGetUnitHealth(unitID)) then
 			-- Getunithealth just to make sure that it is in los
@@ -233,24 +244,23 @@ function widget:DrawScreen()
 				cachedUnitMetal = metal
 				metalParams.metal = metal
 				local color = isReclaimable[unitDefID] and "\255\255\255\255" or "\255\220\10\10"
-				cachedUnitText = color .. "   " .. spI18N('ui.reclaimInfo.metal', metalParams)
+				cachedUnitText = color .. "   " .. spI18N("ui.reclaimInfo.metal", metalParams)
 			end
 
 			local tx = x
 			local ty = y
-			local textwidth = 12 * font:GetTextWidth(cachedUnitText)
+			local textwidth = form * font:GetTextWidth(cachedUnitText)
 			if textwidth + tx > vsx then
 				tx = tx - textwidth - 10
 			end
-			if 12 + ty > vsy then
+			if form + ty > vsy then
 				ty = ty - form
 			end
 			font:Begin()
-			font:SetOutlineColor(0,0,0, 0.5)
+			font:SetOutlineColor(0, 0, 0, 0.5)
 			font:SetTextColor(1, 1, 1, 1)
-			font:Print(cachedUnitText, tx, ty, form, 'o')
+			font:Print(cachedUnitText, tx, ty, form, "o")
 			font:End()
 		end
 	end
 end
-

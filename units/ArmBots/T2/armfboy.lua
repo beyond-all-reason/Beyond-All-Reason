@@ -12,8 +12,8 @@ return {
 		footprintx = 3,
 		footprintz = 3,
 		health = 7800,
-		maxacc = 0.138,
-		maxdec = 0.43125,
+		maxacc = 0.12,
+		maxdec = 0.4,
 		maxslope = 20,
 		maxwaterdepth = 25,
 		metalcost = 1400,
@@ -33,6 +33,7 @@ return {
 		customparams = {
 			model_author = "Kaiser, PtaQ",
 			normaltex = "unittextures/Arm_normal.dds",
+			reaimtime = 2,
 			subfolder = "ArmBots/T2",
 			techlevel = 2,
 			unitgroup = "weapon",
@@ -95,7 +96,7 @@ return {
 		},
 		weapondefs = {
 			arm_fatboy_notalaser = {
-				areaofeffect = 300,
+				areaofeffect = 280,
 				avoidfeature = false,
 				cegtag = "Heavy-Plasma",
 				craterareaofeffect = 240,
@@ -105,7 +106,8 @@ return {
 				energypershot = 0,
 				explosiongenerator = "custom:genericshellexplosion-large-aoe",
 				gravityaffected = "true",
-				impulsefactor = 0.9,
+				impulsefactor = 1,
+				leadlimit = 100,
 				name = "Heavy AoE g2g plasma cannon",
 				noselfdamage = true,
 				range = 700,

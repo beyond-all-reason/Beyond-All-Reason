@@ -1,4 +1,3 @@
-
 -- When tabbing out of the overview, the camera DOES NOT "zoom-to-cursor"
 -- When scrolling out of the overiew, the camera DOES "zoom-to-cursor"
 
@@ -12,11 +11,11 @@ function widget:GetInfo()
 		date = "May 13, 2023",
 		license = "GNU GPL, v2 or later",
 		layer = 1,
-		enabled = true
+		enabled = true,
 	}
 end
 
-local keyConfig = VFS.Include("luaui/configs/keyboard_layouts.lua")
+local keyConfig = require("luaui/configs/keyboard_layouts")
 local camKeys = {} -- list of buttons that switch to Overview
 local prevCamState
 
@@ -30,6 +29,10 @@ local function storeCamKeys()
 end
 
 function widget:Initialize()
+	storeCamKeys()
+end
+
+function widget:KeyBindingsChanged()
 	storeCamKeys()
 end
 
@@ -48,18 +51,39 @@ local function isOverview()
 	return Spring.GetCameraState().name == "ov"
 end
 
+local viewCommands = { [0] = "viewfps", "viewta", "viewspring", "viewrot", "viewfree" } -- by CamMode
+
+local function leaveOverview()
+	Spring.SendCommands("toggleoverview")
+	if isOverview() then
+		-- Overview came from a loaded view, not a toggle: the engine had nothing to return to and pushed
+		-- the overview itself. Pop it and switch to the player's camera.
+		Spring.SendCommands("toggleoverview")
+		Spring.SendCommands(viewCommands[Spring.GetConfigInt("CamMode", 2)] or "viewspring")
+	end
+end
 
 function widget:MouseWheel(up, value)
-	if isOverview() and up then
-		Spring.SendCommands({ "toggleoverview" })
-		return true;
+	if not isOverview() then
+		return false
+	end
+
+	local zoomIn = up
+	if Spring.GetConfigInt("ScrollWheelSpeed", 1) > 0 then
+		zoomIn = not up
+	end
+	if zoomIn then
+		leaveOverview()
+		return true
 	end
 
 	return false
 end
 
 function widget:KeyPress(key, modifier)
-	if not isCamKey(key) then return end
+	if not isCamKey(key) then
+		return
+	end
 	if isOverview() then
 		if prevCamState ~= nil then
 			Spring.SetCameraState(prevCamState, 1)
@@ -68,4 +92,3 @@ function widget:KeyPress(key, modifier)
 		prevCamState = Spring.GetCameraState()
 	end
 end
-

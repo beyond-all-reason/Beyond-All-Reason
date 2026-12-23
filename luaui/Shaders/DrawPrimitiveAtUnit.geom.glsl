@@ -33,11 +33,15 @@ out DataGS {
 	vec4 g_uv;
 };
 
+#if (USE_SECONDARY_TEXTURE == 1)
+	flat out uint g_atlasIndex;
+#endif
+
 mat3 rotY;
 vec4 centerpos;
 vec4 uvoffsets;
 
-// This function takes in a set of UV coordinates [0,1] and tranforms it to correspond to the correct UV slice of an atlassed texture
+// This function takes in a set of UV coordinates [0,1] and transforms it to correspond to the correct UV slice of an atlassed texture
 vec2 transformUV(float u, float v){// this is needed for atlassing
 	//return vec2(uvoffsets.p * u + uvoffsets.q, uvoffsets.s * v + uvoffsets.t); old
 	float a = uvoffsets.t - uvoffsets.s;
@@ -58,6 +62,9 @@ void offsetVertex4(float x, float y, float z, float u, float v, float addRadiusC
 		gl_Position.z = (gl_Position.z) - ZPULL / (gl_Position.w); // send 16 elmos forward in depth buffer
 	#endif 
 	g_uv.zw = dataIn[0].v_parameters.zw;
+	#if (USE_SECONDARY_TEXTURE == 1)
+		g_atlasIndex = uint(dataIn[0].v_parameters.y);
+	#endif
 	POST_GEOMETRY
 	EmitVertex();
 }

@@ -2,13 +2,13 @@ local gadget = gadget ---@type Gadget
 
 function gadget:GetInfo()
 	return {
-		name    = "Custom weapon behaviours",
-		desc    = "Handler for special weapon behaviours",
-		author  = "Doo",
-		date    = "Sept 19th 2017",
+		name = "Custom weapon behaviours",
+		desc = "Handler for special weapon behaviours",
+		author = "Doo",
+		date = "Sept 19th 2017",
 		license = "GNU GPL, v2 or later",
-		layer   = 0,
-		enabled = true
+		layer = 0,
+		enabled = true,
 	}
 end
 
@@ -26,6 +26,7 @@ local math_cos = math.cos
 local math_sin = math.sin
 local math_pi = math.pi
 local math_tau = math.tau
+local math_diag = math.diag
 local distance3dSquared = math.distance3dSquared
 
 local CallAsTeam = CallAsTeam
@@ -40,6 +41,7 @@ local spGetProjectileTarget = Spring.GetProjectileTarget
 local spGetProjectileTeamID = Spring.GetProjectileTeamID
 local spGetProjectileTimeToLive = Spring.GetProjectileTimeToLive
 local spGetProjectileVelocity = Spring.GetProjectileVelocity
+local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitTeam = Spring.GetUnitTeam
@@ -53,8 +55,8 @@ local spSpawnProjectile = Spring.SpawnProjectile
 
 local gravityPerFrame = -Game.gravity / (Game.gameSpeed * Game.gameSpeed)
 
-local targetedGround = string.byte('g')
-local targetedUnit = string.byte('u')
+local targetedGround = string.byte("g")
+local targetedUnit = string.byte("u")
 
 --------------------------------------------------------------------------------
 -- Initialization --------------------------------------------------------------
@@ -65,9 +67,10 @@ local weaponCustomParamKeys = {} -- [effect] = { [key] = conversion function }
 local weaponDefEffect = {}
 
 local projectiles = {}
-local projectilesData = {}
-
 local gameFrame = 0
+
+-- Spawned projectiles take their damage scaling from the parent weapon:
+local childDefByParent = {} ---@type table<WeaponDefID, WeaponDefID> only the defs that spawn one
 
 --------------------------------------------------------------------------------
 -- Local functions -------------------------------------------------------------
@@ -78,34 +81,30 @@ local function parseCustomParams(weaponDef)
 	local effectName = weaponDef.customParams.speceffect
 
 	if not specialEffectFunction[effectName] then
+		success = false
 		local message = weaponDef.name .. " has bad speceffect: " .. tostring(effectName)
 		Spring.Log(gadget:GetInfo().name, LOG.ERROR, message)
-
-		success = false
 	end
 
 	local effectParams = {}
 
 	if weaponCustomParamKeys[effectName] then
 		for key, conversion in pairs(weaponCustomParamKeys[effectName]) do
-			if weaponDef.customParams[key] then
-				local value = conversion(weaponDef.customParams[key])
-				if value ~= nil then
-					effectParams[key] = value
-				else
-					local message = weaponDef.name .. " has bad customparam: " .. tostring(key)
-					Spring.Log(gadget:GetInfo().name, LOG.ERROR, message)
-
-					success = false
-				end
+			local value = conversion(weaponDef.customParams[key])
+			if value ~= nil then
+				effectParams[key] = value
+			else
+				success = false
+				local message = weaponDef.name .. " has bad customparam: " .. tostring(key)
+				Spring.Log(gadget:GetInfo().name, LOG.ERROR, message)
 			end
 		end
-	end
 
-	-- Modders/tweakdefs are likely to use these values for a while:
-	if weaponDef.customParams.def or weaponDef.customParams.when then
-		local message = weaponDef.name .. " uses old customparams (def/when)"
-		Spring.Log(gadget:GetInfo().name, LOG.DEPRECATED, message)
+		-- Modders/tweakdefs are likely to use these values for a while:
+		if weaponDef.customParams.def or weaponDef.customParams.when then
+			local message = weaponDef.name .. " uses old customparams (def/when)"
+			Spring.Log(gadget:GetInfo().name, LOG.DEPRECATED, message)
+		end
 	end
 
 	if success then
@@ -136,13 +135,14 @@ local function isProjectileInWater(projectileID)
 end
 
 local function equalTargets(target1, target2)
-	return target1 == target2 or (
-		type(target1) == "table" and
-		type(target2) == "table" and
-		target1[1] == target2[1] and
-		target1[2] == target2[2] and
-		target1[3] == target2[3]
-	)
+	return target1 == target2
+		or (
+			type(target1) == "table"
+			and type(target2) == "table"
+			and target1[1] == target2[1]
+			and target1[2] == target2[2]
+			and target1[3] == target2[3]
+		)
 end
 
 local readAs = { read = -1 }
@@ -168,8 +168,8 @@ local function getTargetPositionWithError(projectileID)
 end
 
 ---Translates TargetType integers to the ProjectileTargetType byte-integers needed in SetProjectileTarget.
----@param projectileID integer
----@param target integer|xyz?
+---@param projectileID ProjectileID
+---@param target UnitOrPosition?
 ---@param targetType TargetType
 local function setProjectileTarget(projectileID, target, targetType)
 	if targetType == 1 then
@@ -185,15 +185,15 @@ local getProjectileArgs
 do
 	---@class ProjectileParams
 	local projectileParams = {
-		pos     = { 0, 0, 0 },
-		speed   = { 0, 0, 0 },
+		pos = { 0, 0, 0 },
+		speed = { 0, 0, 0 },
 		gravity = gravityPerFrame,
-		ttl     = 3000,
-		owner   = -1,
-		team    = -1,
+		ttl = 3000,
+		owner = -1,
+		team = -1,
 	}
 
-	---@return integer weaponDefID
+	---@return WeaponDefID weaponDefID
 	---@return ProjectileParams projectileParams
 	---@return number parentSpeed
 	getProjectileArgs = function(params, projectileID)
@@ -208,7 +208,7 @@ do
 		vel[1], vel[2], vel[3], parentSpeed = spGetProjectileVelocity(projectileID)
 
 		projectile.owner = spGetProjectileOwnerID(projectileID) or -1
-		projectile.team  = spGetProjectileTeamID(projectileID) or spGetUnitTeam(projectile.owner) or -1
+		projectile.team = spGetProjectileTeamID(projectileID) or spGetUnitTeam(projectile.owner) or -1
 		projectile.cegTag = params.cegtag
 		projectile.model = params.model
 
@@ -223,7 +223,7 @@ end
 weaponCustomParamKeys.cruise = {
 	cruise_min_height = toPositiveNumber, -- Minimum ground clearance. Checked each frame, but no lookahead.
 	cruise_max_height = toPositiveNumber, -- Maximum ground clearance. Checked each frame, but no lookahead.
-	lockon_dist       = toPositiveNumber, -- Within this radius, disables the auto ground clearance.
+	lockon_dist = toPositiveNumber, -- Within this radius, disables the auto ground clearance.
 }
 
 local useSmoothMeshHeight = 40 -- altitude used to switch between actual and smoothed terrain normals
@@ -236,10 +236,21 @@ end
 local cruiseWaitingDefs = {}
 local cruiseEngagedDefs = {}
 
-local function applyCruiseCorrection(projectileID, elevation, cruiseHeight, positionX, positionY, positionZ, velocityX, velocityY, velocityZ)
+local function applyCruiseCorrection(
+	projectileID,
+	elevation,
+	cruiseHeight,
+	positionX,
+	positionY,
+	positionZ,
+	velocityX,
+	velocityY,
+	velocityZ
+)
 	local responseY = 0
 	if elevation > 0 then
-		local normalX, normalY, normalZ = spGetGroundNormal(positionX, positionZ, cruiseHeight - elevation >= useSmoothMeshHeight)
+		local normalX, normalY, normalZ =
+			spGetGroundNormal(positionX, positionZ, cruiseHeight - elevation >= useSmoothMeshHeight)
 		responseY = velocityY - normalY * (velocityX * normalX + velocityY * normalY + velocityZ * normalZ)
 	end
 	velocityY = velocityY + (responseY - velocityY) * responseRatio
@@ -262,7 +273,17 @@ specialEffectFunction.cruise = function(params, projectileID)
 	elseif elevation > 0 and speed > 0 and spGetProjectileTimeToLive(projectileID) > 0 then
 		local _, normalY = spGetGroundNormal(positionX, positionZ, true)
 		if velocityY / speed <= normalY then
-			applyCruiseCorrection(projectileID, elevation, cruiseHeight, positionX, positionY, positionZ, velocityX, velocityY, velocityZ)
+			applyCruiseCorrection(
+				projectileID,
+				elevation,
+				cruiseHeight,
+				positionX,
+				positionY,
+				positionZ,
+				velocityX,
+				velocityY,
+				velocityZ
+			)
 		end
 	end
 
@@ -276,13 +297,24 @@ local function cruiseWaiting(params, projectileID)
 		local targetX, targetY, targetZ = getTargetPositionWithError(projectileID)
 		local distance = params.lockon_dist
 
-		if not targetX or distance * distance < distance3dSquared(positionX, positionY, positionZ, targetX, targetY, targetZ) then
+		if
+			not targetX
+			or distance * distance < distance3dSquared(positionX, positionY, positionZ, targetX, targetY, targetZ)
+		then
 			local elevation = math_max(spGetGroundHeight(positionX, positionZ), 0)
 			local cruiseHeight = elevation + params.cruise_min_height
 			-- Avoid going below the minimum cruise height while ignoring the maximum cruise height.
 			if positionY < cruiseHeight then
 				projectiles[projectileID] = cruiseEngagedDefs[spGetProjectileDefID(projectileID)]
-				applyCruiseCorrection(projectileID, elevation, cruiseHeight, positionX, positionY, positionZ, spGetProjectileVelocity(projectileID))
+				applyCruiseCorrection(
+					projectileID,
+					elevation,
+					cruiseHeight,
+					positionX,
+					positionY,
+					positionZ,
+					spGetProjectileVelocity(projectileID)
+				)
 			end
 			return false
 		end
@@ -297,13 +329,27 @@ local function cruiseEngaged(params, projectileID)
 		local positionX, positionY, positionZ = spGetProjectilePosition(projectileID)
 		local distance = params.lockon_dist
 
-		if not targetX or distance * distance < distance3dSquared(positionX, positionY, positionZ, targetX, targetY, targetZ) then
+		if
+			not targetX
+			or distance * distance < distance3dSquared(positionX, positionY, positionZ, targetX, targetY, targetZ)
+		then
 			local elevation = math_max(spGetGroundHeight(positionX, positionZ), 0)
-			local cruiseHeight = math_clamp(positionY, elevation + params.cruise_min_height, elevation + params.cruise_max_height)
+			local cruiseHeight =
+				math_clamp(positionY, elevation + params.cruise_min_height, elevation + params.cruise_max_height)
 			local velocityX, velocityY, velocityZ, speed = spGetProjectileVelocity(projectileID)
 			-- Follow the ground when it slopes away, but not over steep drops, e.g. sheer cliffs.
 			if positionY ~= cruiseHeight and (positionY > cruiseHeight or velocityY > speed * -0.25) then
-				applyCruiseCorrection(projectileID, elevation, cruiseHeight, positionX, positionY, positionZ, velocityX, velocityY, velocityZ)
+				applyCruiseCorrection(
+					projectileID,
+					elevation,
+					cruiseHeight,
+					positionX,
+					positionY,
+					positionZ,
+					velocityX,
+					velocityY,
+					velocityZ
+				)
 			end
 			return false
 		end
@@ -313,27 +359,70 @@ end
 
 -- Retarget
 -- Missile guidance behavior that changes the projectile's target when its intended target is destroyed.
--- This could be made much more efficient by creating an explicit death dependence (in another gadget).
--- The retargeting behavior relies on the owner unit's primary weapon, so ends when it is also destroyed.
+-- A missile with a living target is not updated each frame, but waits for that unit's UnitDestroyed.
+-- The retargeting behavior relies on the owner unit's weapon, so it ends when its unit is destroyed.
 
--- Uses no weapon customParams.
+weaponCustomParamKeys.retarget = {
+	-- Specify another weapon (by its full weapondef name) as the targeting weapon.
+	retarget_weapon = function(value)
+		return value and toWeaponDefID(value) or false
+	end,
+}
 
-specialEffectFunction.retarget = function(projectileID)
-	if spGetProjectileTimeToLive(projectileID) > 0 then
-		local targetType, target = spGetProjectileTarget(projectileID)
-
-		if targetType == targetedUnit then
-			if spGetUnitIsDead(target) ~= false then
-				local ownerID = spGetProjectileOwnerID(projectileID)
-				-- Hardcoded to retarget only from the primary weapon and only units or ground
-				local ownerTargetType, fromUser, ownerTarget = spGetUnitWeaponTarget(ownerID, 1)
-				setProjectileTarget(projectileID, ownerTarget, ownerTargetType)
-			end
-			return false
+local retargetWeapons = {}
+local hashBaseDefs = #WeaponDefs + 1
+assert(hashBaseDefs * (#UnitDefs + 1) <= math.int_max)
+for unitDefID, unitDef in pairs(UnitDefs) do
+	local weaponDefToNum = {}
+	for weaponNum, weapon in ipairs(unitDef.weapons) do
+		weaponDefToNum[weapon.weaponDef] = weaponDefToNum[weapon.weaponDef] or weaponNum
+	end
+	for weaponDefID, weaponNum in pairs(weaponDefToNum) do
+		local customParams = WeaponDefs[weaponDefID].customParams
+		if customParams.speceffect == "retarget" then
+			local targetingDef = customParams.retarget_weapon and WeaponDefNames[customParams.retarget_weapon]
+			local retargetNum = targetingDef and weaponDefToNum[targetingDef.id] or weaponNum
+			retargetWeapons[weaponDefID + unitDefID * hashBaseDefs] = retargetNum
 		end
-	else
+	end
+end
+
+local waitingMissiles = {} -- [targetID] = { [projectileID] = effect }
+local waitingTarget = {} -- [projectileID] = targetID
+
+specialEffectFunction.retarget = function(params, projectileID)
+	if spGetProjectileTimeToLive(projectileID) <= 0 then
 		return true
 	end
+
+	local targetType, target = spGetProjectileTarget(projectileID)
+	if targetType ~= targetedUnit then
+		return true -- retarget doesn't allow prefiring at the ground & reaiming onto targets
+	end
+	---@cast target UnitID
+	if spGetUnitIsDead(target) == false then
+		local missiles = waitingMissiles[target]
+		if not missiles then
+			missiles = {}
+			waitingMissiles[target] = missiles
+		end
+		missiles[projectileID] = params
+		waitingTarget[projectileID] = target
+		return true
+	end
+
+	local ownerID = spGetProjectileOwnerID(projectileID)
+	local ownerDefID = ownerID and spGetUnitDefID(ownerID)
+	if not ownerDefID then
+		return true
+	end
+
+	---@diagnostic disable-next-line: need-check-nil -- OK: projectile is alive
+	local weaponNum = retargetWeapons[spGetProjectileDefID(projectileID) + ownerDefID * hashBaseDefs] or 1
+	---@diagnostic disable-next-line: param-type-mismatch -- OK: owner is alive
+	local ownerTargetType, _fromUser, ownerTarget = spGetUnitWeaponTarget(ownerID, weaponNum)
+	setProjectileTarget(projectileID, ownerTarget, ownerTargetType)
+	return false
 end
 
 -- Guidance
@@ -353,8 +442,8 @@ weaponCustomParamKeys.guidance = {
 ---@class GuidanceEffectResult
 ---@field [1] boolean isFiring
 ---@field [2] TargetType guidanceType
----@field [3] boolean isUserTarget, nil when guidanceType is `0`
----@field [4] integer|xyz guidanceTarget, nil when guidanceType is `0`
+---@field [3] boolean? isUserTarget, nil when guidanceType is `0`
+---@field [4] (UnitOrPosition|ProjectileID)? guidanceTarget, nil when guidanceType is `0`
 
 local guidanceResults = {} ---@type table<integer, GuidanceEffectResult|xyz>
 
@@ -421,7 +510,8 @@ local noGuidance = { false, 0, false, -1 }
 
 local function getGuidanceResult(ownerID)
 	local nextSalvo = spGetUnitWeaponState(ownerID, 1, "nextSalvo")
-	local result = nextSalvo and (nextSalvo + 1 >= gameFrame) and { true, spGetUnitWeaponTarget(ownerID, 1) } or noGuidance
+	local result = nextSalvo and (nextSalvo + 1 >= gameFrame) and { true, spGetUnitWeaponTarget(ownerID, 1) }
+		or noGuidance
 	guidanceResults[ownerID] = result
 	return result
 end
@@ -435,7 +525,10 @@ specialEffectFunction.guidance = function(params, projectileID)
 			local result = guidanceResults[ownerID] or getGuidanceResult(ownerID)
 			if result[1] then
 				local guidanceType, guidanceTarget = result[2], result[4]
-				if equalTargets(guidanceTarget, target) or setProjectileTarget(projectileID, guidanceTarget, guidanceType) then
+				if
+					equalTargets(guidanceTarget, target)
+					or setProjectileTarget(projectileID, guidanceTarget, guidanceType)
+				then
 					return false
 				end
 			end
@@ -476,9 +569,9 @@ specialEffectFunction.sector_fire = function(params, projectileID)
 	local transformZ = math_sin(angleSpread)
 
 	local velocityX, velocityY, velocityZ = spGetProjectileVelocity(projectileID)
-	velocityX = (velocityX * transformX - velocityZ * transformZ) * transformXZ
-	velocityZ = (velocityX * transformZ + velocityZ * transformX) * transformXZ
-	spSetProjectileVelocity(projectileID, velocityX, velocityY, velocityZ)
+	local rotatedX = velocityX * transformX - velocityZ * transformZ
+	local rotatedZ = velocityX * transformZ + velocityZ * transformX
+	spSetProjectileVelocity(projectileID, rotatedX * transformXZ, velocityY, rotatedZ * transformXZ)
 
 	return true
 end
@@ -488,11 +581,11 @@ end
 -- Use with a weapon with a high firing arc, or it can cause strange behaviors, e.g. when firing down.
 
 weaponCustomParamKeys.split = {
-	speceffect_def    = toWeaponDefID, -- name of spawned weapondef (weapon type must be non-hitscan)
-	number            = tonumber, -- count of projectiles to spawn
+	speceffect_def = toWeaponDefID, -- name of spawned weapondef (weapon type must be non-hitscan)
+	number = tonumber, -- count of projectiles to spawn
 	splitexplosionceg = tostring, -- name of spawned CEG (use a small puff, there is no damage)
-	cegtag            = tostring, -- as `projectileParams.cegTag`
-	model             = tostring, -- as `projectileParams.model`
+	cegtag = tostring, -- as `projectileParams.cegTag`
+	model = tostring, -- as `projectileParams.model`
 }
 
 local function split(params, projectileID)
@@ -531,9 +624,9 @@ end
 
 weaponCustomParamKeys.cannonwaterpen = {
 	speceffect_def = toWeaponDefID, -- name of spawned weapondef (weapon type must be non-hitscan)
-	waterpenceg    = tostring, -- name of spawned CEG (use a small splash, there is no damage)
-	cegtag         = tostring, -- as `projectileParams.cegTag`
-	model          = tostring, -- as `projectileParams.model`
+	waterpenceg = tostring, -- name of spawned CEG (use a small splash, there is no damage)
+	cegtag = tostring, -- as `projectileParams.cegTag`
+	model = tostring, -- as `projectileParams.model`
 }
 
 local function cannonWaterPen(params, projectileID)
@@ -560,60 +653,57 @@ specialEffectFunction.cannonwaterpen = function(params, projectileID)
 end
 
 -- Water penetration (torpedo)
--- Torpedoes are tracking with very high turn rates which causes problems depending on initial conditions.
--- This eliminates vertical velocity so torpedo bombers work in shallows and sets a lower initial speed.
+-- Torpedoes are usually tracking with either very high or very low turn rates, both of which work out poorly.
+-- This reduces vertical dive speed, with stronger correction allowed for closer targets, emphasizing horizontal motion.
+-- It still has an issue with a projectile with low turn rate dropped vertically above a tiny target underneath.
 
--- Uses no weapon customParams.
+local waterDepthSubs = -20
+local waterDepthDeep = -80
 
-local function torpedoWaterPen(projectileID)
-	local velocityX, velocityY, velocityZ = spGetProjectileVelocity(projectileID)
-	local targetType, targetID = spGetProjectileTarget(projectileID)
+weaponCustomParamKeys.torpwaterpen = {
+	tracking_turn_radius = tonumber, -- turn radius of a tracking projectile, larger gives stronger correction
+}
 
-	-- Underwater projectiles have low visibility. Remaining on surface is preferable.
-	-- Only dive below the water's surface if the target is likely an underwater unit.
-	local diveSpeed = 0
-
-	if targetType == targetedUnit and targetID then
-		local _, unitDepth = spGetUnitPosition(targetID)
-		-- BAR trivia: Ships are at depth = -1, and subs at depth < -10.
-		if unitDepth and unitDepth < -10 then
-			-- Apply brake without halting, otherwise it will overshoot close targets.
-			diveSpeed = velocityY / 6
-			velocityX, velocityZ = velocityX / 1.3, velocityZ / 1.3
-		end
-	end
-
-	spSetProjectileVelocity(projectileID, velocityX, diveSpeed, velocityZ)
-end
-
-specialEffectFunction.torpwaterpen = function(projectileID)
-	if isProjectileInWater(projectileID) then
-		torpedoWaterPen(projectileID)
+local function torpedoWaterPen(params, projectileID)
+	local positionX, positionY, positionZ = spGetProjectilePosition(projectileID)
+	local targetX, targetY, targetZ = getTargetPositionWithError(projectileID)
+	if not (positionX and targetX) then
 		return true
 	end
+
+	local velocityX, velocityY, velocityZ, speed = spGetProjectileVelocity(projectileID)
+	if -velocityY <= speed * 0.1 then
+		spSetProjectileVelocity(projectileID, velocityX, 0, velocityZ)
+		return true
+	end
+
+	-- Allow some non-physical reasoning so we can hit very-close and very-shallow targets.
+	local distance = math_diag(positionX - targetX, positionY - targetY, positionZ - targetZ)
+	local waterDepth = spGetGroundHeight(positionX, positionZ)
+
+	local closeness = math_clamp(1.2 - distance / params.tracking_turn_radius, 0.25, 1.0)
+	local shallowness = math_clamp(1 - waterDepth / waterDepthDeep, 0.75, 1.0) -- keep gameplay on the "surface"
+	local surfaceness = math_clamp(1 - targetY / waterDepthSubs, 0.0, 1.0)
+
+	local shallowTerm = 1.0 - shallowness * surfaceness
+	local distanceTerm = 1.0 - closeness * surfaceness
+	local diveSpeedWanted = -speed * shallowTerm * distanceTerm
+	velocityY = (velocityY + diveSpeedWanted * 2) / 3
+
+	-- Apply terrain avoidance proportionate to the shallowness of the water depth.
+	local normalX, normalY, normalZ = spGetGroundNormal(positionX, positionZ, true)
+	local avoidanceY = velocityY
+		- normalY
+			* (velocityX * (normalX + 0) * 0.5 + velocityY * (normalY + 1) * 0.5 + velocityZ * (normalZ + 0) * 0.5)
+	velocityY = velocityY + (avoidanceY - velocityY) * (shallowness * 0.5 + 0.5)
+
+	spSetProjectileVelocity(projectileID, velocityX, velocityY, velocityZ)
 end
 
--- Water penetration with retargeting (torpedo)
--- This is a WIP solution for massed torpedo gunships to get value out of otherwise-wasted shots.
--- Limited to use by tweakdefs/modders for now and the (unmaintained?) Hornet balance test packs.
-
--- Torpedoes are semi-magical to prevent hitting allied units while skimming the water's surface,
--- so remain active when overkilling targets. This simplifies micro and discourages the knowledge
--- check of perfect torpedo bombing outside AA range since `retarget` needs continued proximity.
-
--- Uses no weapon customParams.
-
-do
-	local retarget = specialEffectFunction.retarget
-	local torpedoWaterPen = specialEffectFunction.torpwaterpen
-
-	specialEffectFunction.torpwaterpenretarget = function(projectileID)
-		if retarget(projectileID) then
-			projectiles[projectileID] = torpedoWaterPen
-			return torpedoWaterPen(projectileID)
-		elseif torpedoWaterPen(projectileID) then
-			projectiles[projectileID] = retarget
-		end
+specialEffectFunction.torpwaterpen = function(params, projectileID)
+	if isProjectileInWater(projectileID) then
+		torpedoWaterPen(params, projectileID)
+		return true
 	end
 end
 
@@ -640,6 +730,9 @@ function gadget:Initialize()
 				if next(effectParams) then
 					-- When configured to a weapon's customParams, call the effect with its `params`:
 					weaponDefEffect[weaponDefID] = setmetatable(effectParams, metatables[effectName])
+					if effectParams.speceffect_def then
+						childDefByParent[weaponDefID] = effectParams.speceffect_def
+					end
 
 					if effectName == "cruise" then
 						cruiseWaitingDefs[weaponDefID] = setmetatable(table.copy(effectParams), cruiseWaitingMetatable)
@@ -653,9 +746,14 @@ function gadget:Initialize()
 		end
 	end
 
+	local setWeaponDefParent = GG.UnitAttributes.SetWeaponDefParent
+	for parentDefID, childDefID in pairs(childDefByParent) do
+		setWeaponDefParent(childDefID, parentDefID)
+	end
+
 	if next(weaponDefEffect) then
 		for weaponDefID in pairs(weaponDefEffect) do
-			Script.SetWatchProjectile(weaponDefID, true)
+			gadgetHandler:RegisterProjectile(weaponDefID)
 		end
 		gameFrame = Spring.GetGameFrame()
 	else
@@ -665,13 +763,28 @@ function gadget:Initialize()
 end
 
 function gadget:ProjectileCreated(projectileID, proOwnerID, weaponDefID)
-	if weaponDefEffect[weaponDefID] then
-		projectiles[projectileID] = weaponDefEffect[weaponDefID]
-	end
+	projectiles[projectileID] = weaponDefEffect[weaponDefID]
 end
 
 function gadget:ProjectileDestroyed(projectileID)
 	projectiles[projectileID] = nil
+
+	local targetID = waitingTarget[projectileID]
+	if targetID then
+		waitingTarget[projectileID] = nil
+		waitingMissiles[targetID][projectileID] = nil
+	end
+end
+
+function gadget:UnitDestroyed(unitID)
+	local missiles = waitingMissiles[unitID]
+	if missiles then
+		waitingMissiles[unitID] = nil
+		for projectileID, effect in pairs(missiles) do
+			waitingTarget[projectileID] = nil
+			projectiles[projectileID] = effect
+		end
+	end
 end
 
 function gadget:GameFrame(frame)

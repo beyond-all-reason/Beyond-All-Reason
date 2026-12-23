@@ -12,7 +12,9 @@ layout (location = 0) in vec4 height_timers;
 layout (location = 1) in uvec4 bartype_index_ssboloc;
 layout (location = 2) in vec4 mincolor;
 layout (location = 3) in vec4 maxcolor;
-layout (location = 4) in uvec4 instData;
+layout (location = 5) in uvec4 instData;
+
+layout (location = 4) in vec4 factoryAnchor; // xyz origin, w scale (zero for standalone units)
 
 //__ENGINEUNIFORMBUFFERDEFS__
 //__DEFINES__
@@ -49,7 +51,6 @@ out DataVS {
 	vec4 v_mincolor;
 	vec4 v_maxcolor;
 	vec4 v_centerpos;
-	vec4 v_uvoffsets;
 	vec4 v_parameters;
 	vec2 v_sizemodifiers;
 	uvec4 v_bartype_index_ssboloc;
@@ -112,11 +113,29 @@ void main()
 	v_centerpos.y += height_timers.x; // Add per-instance height offset
 
 	// This is not needed since the switch to .drawPos
-	//if ((UNITUNIFORMS.composite & 0x00000003u) < 1u ) v_numvertices = 0u; // this checks the drawFlag of wether the unit is actually being drawn (this is ==1 when then unit is both visible and drawn as a full model (not icon))
+	//if ((UNITUNIFORMS.composite & 0x00000003u) < 1u ) v_numvertices = 0u; // this checks the drawFlag of whether the unit is actually being drawn (this is ==1 when then unit is both visible and drawn as a full model (not icon))
 
 
 	v_bartype_index_ssboloc = bartype_index_ssboloc;
 	float relativehealth = UNITUNIFORMS.health / UNITUNIFORMS.maxHealth;
+	bool matchesBuild = abs(UNITUNIFORMS.userDefined[0].x - relativehealth) < 0.03;
+	if (factoryAnchor.w > 0.0) {
+		uint factoryRow = bartype_index_ssboloc.y + bartype_index_ssboloc.w;
+		#ifndef DEBUGSHOW
+			if (matchesBuild && bartype_index_ssboloc.y > 0u) factoryRow -= 1u;
+		#endif
+		vec3 anchor = factoryAnchor.xyz + vec3(0.0, HEIGHTOFFSET, 0.0);
+		// Keep the original position if moving to the factory would clip this row.
+		vec4 clip = cameraViewProj * vec4(anchor, 1.0);
+		vec2 size = vec2(cameraProj[0][0], cameraProj[1][1]) * BARSCALE * factoryAnchor.w;
+		clip.y -= size.y * BARROWSTEP * BARHEIGHT * float(factoryRow);
+		vec2 extent = size * vec2(BARWIDTH + 3.6 * BARHEIGHT, BARHEIGHT);
+		if (all(lessThan(abs(clip.xy) + extent, vec2(clip.w)))) {
+			v_centerpos.xyz = anchor;
+			v_sizemodifiers.x = factoryAnchor.w;
+			v_bartype_index_ssboloc.y = factoryRow;
+		}
+	}
 	v_parameters.x = UNITUNIFORMS.health / UNITUNIFORMS.maxHealth;
 	if (UNIFORMLOC < 20u)
 	{
@@ -124,11 +143,10 @@ void main()
 		//v_parameters.x =  UNITUNIFORMS.userDefined[uint(i / 5u)][uint(mod(i,4u))];
 		v_parameters.x =  UNITUNIFORMS.userDefined[0].y;
 
-	}else{ // this is a health bar, dont draw it if the unit is being built and its health doesnt really differ from the full health
+	}else{ // this is a health bar, dont draw it if the unit is being built and its health doesn't really differ from the full health
 		// TODO: this is kinda buggy, as buildprogess in the the unit uniforms is somehow lagging behind health.
-		float buildprogress = UNITUNIFORMS.userDefined[0].x; // this is -1.0 for fully built units
 		#ifndef DEBUGSHOW
-			if (abs(buildprogress - relativehealth )< 0.03) v_numvertices = 0u;
+			if (matchesBuild) v_numvertices = 0u;
 		#endif
 	}
 	if (UNIFORMLOC < 4u) v_parameters.x = UNITUNIFORMS.userDefined[0][bartype_index_ssboloc.z ];
@@ -138,14 +156,14 @@ void main()
 		//if (abs(v_parameters.x - relativehealth )< 0.02) v_numvertices = 0u;
 	}
 	if (UNIFORMLOC == 1u) v_parameters.x = UNITUNIFORMS.userDefined[0].y; //hmm featureresurrect or timeleft?
-	if (UNIFORMLOC == 2u) v_parameters.x = UNITUNIFORMS.userDefined[0].z; // shield/reloadstart/stockpile / buildtimeleft?
+	if (UNIFORMLOC == 2u) v_parameters.x = UNITUNIFORMS.userDefined[0].z; // shield/stockpile / buildtimeleft?
 	if (UNIFORMLOC == 4u) v_parameters.x = UNITUNIFORMS.userDefined[1].x; //emp damage and paralyze
 	if (UNIFORMLOC == 5u) v_parameters.x = UNITUNIFORMS.userDefined[1].y; //capture
 
 	if ((BARTYPE & BITGETPROGRESS) > 0u) { // reload bar progress is calced from nowtime-shottime / (endtime - shottime)
 		v_parameters.x =
-			((timeInfo.x + timeInfo.w) - UNITUNIFORMS.userDefined[0].z ) /
-			(UNITUNIFORMS.userDefined[0].w - UNITUNIFORMS.userDefined[0].z);
+			((timeInfo.x + timeInfo.w) - UNITUNIFORMS.userDefined[0].y ) /
+			(UNITUNIFORMS.userDefined[0].w - UNITUNIFORMS.userDefined[0].y);
 		v_parameters.x = clamp(v_parameters.x * 1.0, 0.0, 1.0);
 	}
 

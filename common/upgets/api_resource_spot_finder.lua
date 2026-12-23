@@ -15,6 +15,7 @@ function upget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = layer,
 		enabled = true,
+		hidden = true, -- other upgets need this one, so it is not the player's to toggle
 	}
 end
 
@@ -30,11 +31,11 @@ local precision = Game.footprintScale * Game.squareSize -- (footprint 1 = 16 map
 
 -- Some of these maps have more than 2 metal spots, disable mex denier
 local metalMaps = {
-	["Oort_Cloud_V2"] = true,
+	Oort_Cloud_V2 = true,
 	["Asteroid_Mines_V2.1"] = true,
-	["Cloud9_V2"] = true,
-	["Iron_Isle_V1"] = true,
-	["Nine_Metal_Islands_V1"] = true,
+	Cloud9_V2 = true,
+	Iron_Isle_V1 = true,
+	Nine_Metal_Islands_V1 = true,
 	["SpeedMetal BAR V2"] = true,
 }
 local isMetalMap = false
@@ -47,7 +48,7 @@ local floor, ceil = math.floor, math.ceil
 local sqrt = math.sqrt
 local huge = math.huge
 
-local spGetGroundInfo = Spring.GetGroundInfo
+local spGetMetalAmount = Spring.GetMetalAmount
 local spGetGroundHeight = Spring.GetGroundHeight
 local spTestBuildOrder = Spring.TestBuildOrder
 local spSetGameRulesParam = Spring.SetGameRulesParam
@@ -65,21 +66,51 @@ local metalmapSizeZ = Game.mapSizeZ - 1.5 * metalMapSquareSize
 local metalmapStartX = 1.5 * metalMapSquareSize
 local metalmapStartZ = 1.5 * metalMapSquareSize
 
-local unitXoff = {}
-local unitZoff = {}
+local unitXsize, unitZsize = {}, {}
 for udefID, def in ipairs(UnitDefs) do
-	unitXoff[udefID] = (4 * def.xsize) % 16
-	unitZoff[udefID] = (4 * def.zsize) % 16
+	unitXsize[udefID], unitZsize[udefID] = def.xsize, def.zsize
 end
 
 local metalSpots
 local geoSpots
+-- every spot on the map; metalSpots and geoSpots hold the ones the spot filter lets through
+local allMetalSpots, allGeoSpots
+local spotFilter ---@type (fun(spot: table): boolean)? true leaves the spot out
+
+local function copySpots(spots)
+	if type(spots) ~= "table" then
+		return spots
+	end
+	local copy = {}
+	for i = 1, #spots do
+		copy[i] = spots[i]
+	end
+	return copy
+end
+
+-- in place: everything that cached the list follows
+local function refillSpots(list, all, filter)
+	if type(list) ~= "table" or type(all) ~= "table" then
+		return
+	end
+	local count = 0
+	for i = 1, #all do
+		local spot = all[i]
+		if not (filter and filter(spot)) then
+			count = count + 1
+			list[count] = spot
+		end
+	end
+	for i = #list, count + 1, -1 do
+		list[i] = nil
+	end
+end
 
 ------------------------------------------------------------
 -- Find geothermal spots
 ------------------------------------------------------------
 
-local function GetFootprintPos(value) -- not entirely acurate, unsure why
+local function GetFootprintPos(value) -- not entirely accurate, unsure why
 	return (math.round(value / precision) * precision)
 end
 
@@ -95,22 +126,30 @@ local function GetSpotsGeo()
 		end
 	end
 	local spots = {}
+	local seen = {}
 	local features = Spring.GetAllFeatures()
 	local spotCount = 0
 	for i = 1, #features do
 		if geoFeatureDefs[Spring.GetFeatureDefID(features[i])] then
 			local x, y, z = Spring.GetFeaturePosition(features[i])
-			spotCount = spotCount + 1
-			spots[spotCount] = {
-				isGeo = true,
-				x = GetFootprintPos(x),
-				y = y,
-				z = GetFootprintPos(z),
-				minX = GetFootprintPos(x) - (precision / 2),
-				maxX = GetFootprintPos(x) + (precision / 2),
-				minZ = GetFootprintPos(z) - (precision / 2),
-				maxZ = GetFootprintPos(z) + (precision / 2),
-			}
+			-- some maps place each vent twice (SMF and LuaGaia featureplacer, e.g. Delta Siege Dry)
+			local key = GetFootprintPos(x) * 65536 + GetFootprintPos(z)
+			if not seen[key] then
+				seen[key] = true
+				spotCount = spotCount + 1
+				spots[spotCount] = {
+					isGeo = true,
+					ventX = x,
+					ventZ = z,
+					x = GetFootprintPos(x),
+					y = y,
+					z = GetFootprintPos(z),
+					minX = GetFootprintPos(x) - (precision / 2),
+					maxX = GetFootprintPos(x) + (precision / 2),
+					minZ = GetFootprintPos(z) - (precision / 2),
+					maxZ = GetFootprintPos(z) + (precision / 2),
+				}
+			end
 		end
 	end
 	return spots
@@ -148,38 +187,50 @@ local function GetValidStrips(spot)
 	spot.validRight = validRight
 end
 
+local function appendBuildRow(positions, uDefID, facing, testBuild, z, left, right, xoff)
+	local firstX = ceil((left - xoff) / metalMapSquareSize) * metalMapSquareSize + xoff
+	for x = firstX, right, metalMapSquareSize do
+		local y = spGetGroundHeight(x, z)
+		if not testBuild or spTestBuildOrder(uDefID, x, y, z, facing) ~= 0 then
+			positions[#positions + 1] = { x = x, y = y, z = z }
+		end
+	end
+end
 
 local function GetBuildingPositions(spot, uDefID, facing, testBuild)
-	local xoff, zoff
-	if facing == 0 or facing == 2 then
-		xoff = unitXoff[uDefID]
-		zoff = unitZoff[uDefID]
-	else
-		xoff = unitZoff[uDefID]
-		zoff = unitXoff[uDefID]
-	end
-
-	if not spot.validLeft then
-		GetValidStrips(spot)
-	end
-
 	local positions = {}
-	local validLeft = spot.validLeft
-	local validRight = spot.validRight
-	for z, vLeft in pairs(validLeft) do
-		if z % 16 == zoff then
-			for x = metalMapSquareSize * ceil((vLeft + xoff) / metalMapSquareSize) - xoff, metalMapSquareSize * floor((validRight[z] + xoff) / metalMapSquareSize) - xoff, metalMapSquareSize do
-				local y = spGetGroundHeight(x, z)
-				if not (testBuild and spTestBuildOrder(uDefID, x, y, z, facing) == 0) then
-					positions[#positions + 1] = { x = x, y = y, z = z }
-				end
+	local xsize, zsize = unitXsize[uDefID], unitZsize[uDefID]
+	if not xsize or not zsize then
+		return positions
+	end
+	if facing == 1 or facing == 3 then
+		xsize, zsize = zsize, xsize
+	end
+	local halfX, halfZ = xsize * squareSize / 2, zsize * squareSize / 2
+	local xoff, zoff = halfX % metalMapSquareSize, halfZ % metalMapSquareSize
+	if spot.isGeo then
+		-- Recoil requires a vent strictly inside the footprint, half a map square in from each edge.
+		halfX, halfZ = halfX - squareSize / 2, halfZ - squareSize / 2
+		local left = max(buildmapStartX, floor(spot.ventX - halfX) + 1)
+		local right = min(buildmapSizeX, ceil(spot.ventX + halfX) - 1)
+		local top = max(buildmapStartZ, floor(spot.ventZ - halfZ) + 1)
+		local bottom = min(buildmapSizeZ, ceil(spot.ventZ + halfZ) - 1)
+		local firstZ = ceil((top - zoff) / metalMapSquareSize) * metalMapSquareSize + zoff
+		for z = firstZ, bottom, metalMapSquareSize do
+			appendBuildRow(positions, uDefID, facing, testBuild, z, left, right, xoff)
+		end
+	else
+		if not spot.validLeft then
+			GetValidStrips(spot)
+		end
+		for z, left in pairs(spot.validLeft) do
+			if z % metalMapSquareSize == zoff then
+				appendBuildRow(positions, uDefID, facing, testBuild, z, left, spot.validRight[z], xoff)
 			end
 		end
 	end
-
 	return positions
 end
-
 
 local function IsBuildingPositionValid(spot, x, z)
 	-- add an extra mapSquareSize to account for snapping behaviours from api users
@@ -188,7 +239,7 @@ local function IsBuildingPositionValid(spot, x, z)
 		return false
 	end
 
-	local expandedRadiusSqr = expandedRadius*expandedRadius
+	local expandedRadiusSqr = expandedRadius * expandedRadius
 	local sLeft, sRight = spot.left, spot.right
 	for sz = spot.minZ, spot.maxZ, metalMapSquareSize do
 		local dz = sz - z
@@ -301,6 +352,7 @@ local function GetSpotsMetal()
 	end
 
 	-- Strip finding
+	-- The metal map is read by square index; GetGroundInfo would return the same amount among eight other values.
 	workingIdx = huge
 	for mz = metalmapStartX, metalmapSizeZ, metalMapSquareSize do
 		aboveIdx = workingIdx
@@ -308,9 +360,12 @@ local function GetSpotsMetal()
 
 		local stripStart = nil
 		local stripWorth = 0
+		local squareZ = floor(mz / metalMapSquareSize)
+		local squareX = floor(metalmapStartZ / metalMapSquareSize)
 
 		for mx = metalmapStartZ, metalmapSizeX, metalMapSquareSize do
-			local _, _, groundMetal = spGetGroundInfo(mx, mz)
+			local groundMetal = spGetMetalAmount(squareX, squareZ)
+			squareX = squareX + 1
 			if groundMetal > 0 then
 				stripStart = stripStart or mx
 				stripWorth = stripWorth + groundMetal
@@ -362,14 +417,12 @@ local function GetSpotsMetal()
 	return spots, false
 end
 
-
-
 ------------------------------------------------------------
 -- Callins
 ------------------------------------------------------------
 
 function upget:Initialize()
-	if(gadget) then
+	if gadget then
 		-- With armmex.extractsMetal=0.001 and armmoho.extractsMetal=0.004
 		-- base_extraction=0.001 is meant to say that T1 mex is baseline x1, and T2 is baseline x4
 		-- as opposed to T1 being x0.5 and T2 being x2.
@@ -384,16 +437,53 @@ function upget:Initialize()
 	end
 
 	geoSpots = GetSpotsGeo()
-	globalScope["resource_spot_finder"] = {}
-	globalScope["resource_spot_finder"].metalSpotsList = metalSpots
-	globalScope["resource_spot_finder"].geoSpotsList = geoSpots
-	globalScope["resource_spot_finder"].isMetalMap = isMetalMap
-	globalScope["resource_spot_finder"].GetClosestMexSpot = getClosestMex
-	globalScope["resource_spot_finder"].GetClosestGeoSpot = getClosestGeo
-	globalScope["resource_spot_finder"].GetBuildingPositions = GetBuildingPositions
-	globalScope["resource_spot_finder"].IsMexPositionValid = IsBuildingPositionValid
+	allMetalSpots, allGeoSpots = copySpots(metalSpots), copySpots(geoSpots)
+	globalScope.resource_spot_finder = {}
+	globalScope.resource_spot_finder.metalSpotsList = metalSpots
+	globalScope.resource_spot_finder.geoSpotsList = geoSpots
+	-- The two lists above are what the interface offers: ApplyFilter(fn) leaves out the spots fn(spot) is
+	-- true for (the shroud hides spots on never seen ground), nil brings all back. These hold every spot.
+	globalScope.resource_spot_finder.allMetalSpots = allMetalSpots
+	globalScope.resource_spot_finder.allGeoSpots = allGeoSpots
+	globalScope.resource_spot_finder.ApplyFilter = function(filter)
+		spotFilter = filter
+		refillSpots(metalSpots, allMetalSpots, filter)
+		refillSpots(geoSpots, allGeoSpots, filter)
+	end
+	globalScope.resource_spot_finder.isMetalMap = isMetalMap
+	globalScope.resource_spot_finder.GetClosestMexSpot = getClosestMex
+	globalScope.resource_spot_finder.GetClosestGeoSpot = getClosestGeo
+	globalScope.resource_spot_finder.GetBuildingPositions = GetBuildingPositions
+	globalScope.resource_spot_finder.IsMexPositionValid = IsBuildingPositionValid
 
-	if(gadget) then
+	-- The map editor's metal brush changes the metal map mid-game: Refresh rebuilds the metal spots
+	-- from it. The list is refilled IN PLACE, so everything that cached metalSpotsList (the mex
+	-- denier, extractor snapping, area mex) sees the new spots without reloading. Nothing in a
+	-- normal game calls it.
+	globalScope.resource_spot_finder.Refresh = function()
+		if metalMaps[Game.mapName] then
+			return metalSpots
+		end
+		local spots, metalMap = GetSpotsMetal()
+		if type(metalSpots) == "table" and type(spots) == "table" then
+			refillSpots(allMetalSpots, spots)
+			refillSpots(metalSpots, allMetalSpots, spotFilter)
+		else
+			metalSpots = spots
+			allMetalSpots = copySpots(spots)
+			refillSpots(metalSpots, allMetalSpots, spotFilter)
+			globalScope.resource_spot_finder.metalSpotsList = metalSpots
+			globalScope.resource_spot_finder.allMetalSpots = allMetalSpots
+		end
+		isMetalMap = metalMap
+		globalScope.resource_spot_finder.isMetalMap = isMetalMap
+		if gadget then
+			setMexGameRules(metalSpots)
+		end
+		return metalSpots
+	end
+
+	if gadget then
 		setMexGameRules(metalSpots)
 	end
 end
