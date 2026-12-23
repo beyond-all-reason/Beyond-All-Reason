@@ -261,6 +261,7 @@ local callInLists = {
 	"GameFrame",
 	"GameFramePost",
 	"GamePaused",
+	"GameProgress",
 
 	"ViewResize", -- FIXME ?
 

@@ -555,6 +555,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function endRun()
 		active = false
+		gadgetHandler:RemoveCallIn("GameFrame")
 		clearPendingProjectiles()
 
 		local perEntry = {}
@@ -622,6 +623,7 @@ if gadgetHandler:IsSyncedCode() then
 
 		local now = Spring.GetGameFrame()
 		if not nums[6] then
+			gadgetHandler:UpdateCallIn("GameFrame")
 			beginRun(now)
 			return
 		end
@@ -638,6 +640,7 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 		pendingStartFrame = startFrame
+		gadgetHandler:UpdateCallIn("GameFrame")
 		Spring.Echo(string.format("[particlebench] armed on frame %d, starting on frame %d", now, startFrame))
 	end
 
@@ -649,6 +652,7 @@ if gadgetHandler:IsSyncedCode() then
 				string.format("[particlebench] cancelling pending run (was to start on frame %d)", pendingStartFrame)
 			)
 			pendingStartFrame = nil
+			gadgetHandler:RemoveCallIn("GameFrame")
 		else
 			armRun(words)
 		end
@@ -684,6 +688,10 @@ if gadgetHandler:IsSyncedCode() then
 		if n >= runEndFrame then
 			endRun()
 		end
+	end
+
+	function gadget:Initialize()
+		gadgetHandler:RemoveCallIn("GameFrame")
 	end
 
 	function gadget:Shutdown()
@@ -759,6 +767,7 @@ if gadgetHandler:IsSyncedCode() then
 				endRun()
 			elseif pendingStartFrame then
 				pendingStartFrame = nil
+				gadgetHandler:RemoveCallIn("GameFrame")
 				Spring.Echo("[particlebench] cancelled pending run")
 			end
 			return
@@ -808,6 +817,8 @@ else -- UNSYNCED
 
 	local function onBegin(_, preset, totalFrames, startFrame, endFrame, intensity, areaFraction, offsetX, offsetZ, seed)
 		hudActive = true
+		gadgetHandler:UpdateCallIn("Update")
+		gadgetHandler:UpdateCallIn("DrawScreen")
 		runPreset = tostring(preset)
 		runTotalFrames = tonumber(totalFrames) or 0
 		runStartFrame = tonumber(startFrame) or Spring.GetGameFrame()
@@ -860,6 +871,8 @@ else -- UNSYNCED
 
 	local function onEnd(_, cegs, expls, projs, beams, airbursts, missed)
 		hudActive = false
+		gadgetHandler:RemoveCallIn("Update")
+		gadgetHandler:RemoveCallIn("DrawScreen")
 		local n = #samples
 		if n == 0 then
 			Spring.Echo("[particlebench] no frame-time samples collected (run too short?)")
@@ -987,6 +1000,8 @@ else -- UNSYNCED
 		gadgetHandler:AddSyncAction("pbench_begin", onBegin)
 		gadgetHandler:AddSyncAction("pbench_live", onLive)
 		gadgetHandler:AddSyncAction("pbench_end", onEnd)
+		gadgetHandler:RemoveCallIn("Update")
+		gadgetHandler:RemoveCallIn("DrawScreen")
 	end
 
 	function gadget:Shutdown()
