@@ -62,6 +62,7 @@ cargo = nil -- will be initialized in script.Create
 -- function script.Activate()             -- Engine callback: unit entered active state
 -- function script.Deactivate()           -- Engine callback: unit entered inactive state
 -- function script.MoveRate(...)          -- Engine callback: unit move speed changed
+-- function TransportDestroyed()          -- Gadget callback: restore and damage cargo on any carrier destruction
 -- function script.Killed(...)            -- Engine callback: unit killed; return wreck level
 -- function script.AimWeapon(...)         -- Engine callback: rotate aim piece toward heading/pitch; return true to confirm
 -- function script.FireWeapon()           -- Engine callback: fire weapon animation hook
@@ -102,6 +103,7 @@ function script.Create()
 			end
 		end
 	end
+	CargoHandler.PublishCargo(cargo)
 
 	-- start idleHover thread
 	StartThread(GenericAnimator.IdleHover)
@@ -183,6 +185,10 @@ end
 ---@param v number moveRate
 function script.MoveRate(v)
 	GenericAnimator.MoveRate(v)
+end
+
+function TransportDestroyed()
+	GenericAnimator.TransportDestroyed()
 end
 
 ---@param recentDamage number

@@ -1,3 +1,17 @@
+# Pending changes
+- [Tractor Beams Update]
+  - Fixed: Building drops are more reliable: landing sites are reserved to prevent stacking, and nano anti-stacking no longer moves buildings while they’re unloading.
+  - Fixed: Reclaiming a loaded transport now releases and damages its passengers.
+  - Fixed: Ground and amphibious cargo can properly be ordered to unload over water.
+  - Fixed: Hover units can move again after being dropped on water.
+  - Fixed: Load orders wait for ongoing unload animations, and unshifted unload orders correctly replace the existing queue.
+  - Improved: Load and unload previews, area loading, and factory-guarding transports better account for queued orders and ongoing beam animations. Unload previews and snapping also account for other queued unloads, even after deselection. Point unloads over deep water prioritize amphibious cargo and plan a shore follow-up for remaining land cargo.
+  - Improved: Unload placement no longer reveals hidden obstacles when orders are given. Transports can adjust to blocked landing sites and return to the requested site if it becomes clear.
+  - Improved: Amphibious unload commands can be queued/planned when the cargo is still unknown (empty or not yet loaded).
+  - Improved: Right-click offers Load for compatible units even when transports are full. Previews show available capacity; hold Ctrl to pass through known-overcapacity load orders or include empty transports in unload orders.
+  - Improved: The cargo panel shows claimed passengers alongside carried units, including their loading and unloading states.
+  - New: Buildings and mobile units have separate unload modes. Building placement works like build orders; press the unload key again to cycle modes. If queued cargo is uncertain, an unload may still include buildings.
+
 # December
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.

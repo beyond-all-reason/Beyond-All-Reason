@@ -1,6 +1,19 @@
 -- Helpers the tractor beam transport widgets share.
 local TransportUI = {}
 
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+
+---@param api table?
+---@param passengerID integer
+---@return boolean
+function TransportUI.isPassengerBusy(api, passengerID)
+	return spGetUnitTransporter(passengerID) ~= nil
+		or (api ~= nil and api.GetUnitTransporter(passengerID) ~= nil)
+		or (spGetUnitRulesParam(passengerID, "inLoadAnim") or 0) > 0
+		or spGetUnitRulesParam(passengerID, "inUnloadAnim") == 1
+end
+
 -- shift, flipped when the invert queue key option is on
 function TransportUI.shiftHeld()
 	local _, _, _, shift = Spring.GetModKeyState()
@@ -50,6 +63,23 @@ function TransportUI.tractorTransports(api, units)
 		end
 	end
 	return transports
+end
+
+---@param api table WG.TransportAPI
+---@param transportID integer
+---@param passengerID integer
+---@param queuedSize number|false|nil false for uncertain seats, nil for unavailable cargo
+---@return boolean
+function TransportUI.canQueuePassenger(api, transportID, passengerID, queuedSize)
+	if queuedSize == false then
+		local size = api.GetPassengerSize(passengerID)
+		local capacity = Spring.GetUnitRulesParam(transportID, "transporterSeats")
+		return size > 0
+			and type(capacity) == "number"
+			and size <= capacity
+			and Spring.GetUnitRulesParam(transportID, "transporterHasSlotOfSize" .. size) == true
+	end
+	return queuedSize ~= nil and api.CanPassengerFitInTransporter(transportID, passengerID, queuedSize)
 end
 
 -- an X lying on the ground, for GL.LINES

@@ -3,7 +3,7 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "Tractor Beam Load",
-		desc = "Right click loads while a seat is free, and shows which units fit and which transport picks them",
+		desc = "Right click offers loads for compatible cargo; Ctrl overrides known capacity limits",
 		author = "PtaQ",
 		version = "v1.0",
 		date = "November 2026",
@@ -29,9 +29,13 @@ local RING_MARGIN = 8 -- ring just outside the footprint
 local REFRESH_FRAMES = 4
 local MIN_AREA_RADIUS = 40 -- below this a drag is a click
 local LABEL_SIZE = 15
+local MOBILITY_DIST = Game.mapSizeX * Game.mapSizeZ -- the gadget's priority offsets
+local ALLIED_DIST = 2 * MOBILITY_DIST
+local ENEMY_DIST = 2 * ALLIED_DIST
 
 local FITS_COLOR = "\255\220\255\220"
 local FULL_COLOR = "\255\255\140\120"
+local UNCERTAIN_COLOR = "\255\255\180\80"
 
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitDefID = Spring.GetUnitDefID
@@ -40,6 +44,7 @@ local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 local spGetUnitCommands = Spring.GetUnitCommands
 local spGetMouseState = Spring.GetMouseState
+local spTraceScreenRay = Spring.TraceScreenRay
 local spGetMyTeamID = Spring.GetMyTeamID
 
 local TransportAPI ---@type table
@@ -59,16 +64,18 @@ local EMPTY = {}
 ---@field transportID integer
 ---@field passengerID integer
 ---@field claimed boolean? the transport has claimed it, not only queued it
+---@field uncertain boolean?
 
 local transports = {} ---@type integer[] selected tractor beam transports
 local selected = {} ---@type table<number, true> the whole selection
 local onlyTransports = false
-local pending = {} ---@type table<integer, number> seats claimed or queued per transport, refreshed with the preview
+local projectedSeatDeltas = {} ---@type table<integer, number|false> projected seat delta, or false when uncertain
 
-local rings = {} ---@type { x: number, y: number, z: number, radius: number, fits: boolean }[]
+local rings = {} ---@type { x: number, y: number, z: number, radius: number, fits: boolean, uncertain: boolean }[]
 local picks = {} ---@type LoadPick[] predicted for the area being dragged
 local claims = {} ---@type LoadPick[] of the selected transports
-local seatsUsed, seatsTotal = 0, 0 ---@type number, number
+local seatsUsed, seatsTotal = 0, 0 ---@type number?, number
+local seatsHovered ---@type number?
 local areaStart ---@type { [1]: number, [2]: number, [3]: number }? a load drag
 local lastRefresh = -math.huge
 local labelSize = LABEL_SIZE ---@type number
@@ -93,17 +100,48 @@ local function dropDeadTransports()
 	end
 end
 
-local function countPending()
-	local seats = {}
+local function getProjectedSeatDeltas()
+	local seatDeltas = {}
 	for i = 1, #transports do
-		seats[transports[i]] = TransportAPI.GetPendingSeats(transports[i])
+		local transportID = transports[i]
+		local cargo, projectedSeats = TransportAPI.GetExpectedCargo(transportID)
+		if cargo then
+			seatDeltas[transportID] = projectedSeats
+					and projectedSeats - (spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0)
+				or false
+		end
 	end
-	return seats
+	return seatDeltas
 end
 
 -- a plain order replaces the queue, so only a shift order counts what is already pending
-local function owedSeats(shift)
-	return shift and pending or EMPTY
+local function seatDeltasForOrder(shift)
+	return shift and projectedSeatDeltas or EMPTY
+end
+
+---@return boolean compatible
+---@return boolean capacityExceeded
+---@return boolean knownFit
+local function loadEligibility(unitID, seatDeltas)
+	local size = TransportAPI.GetPassengerSize(unitID)
+	local slotKey = "transporterHasSlotOfSize" .. size
+	local compatible, capacityExceeded, knownFit = false, true, false
+	for i = 1, #transports do
+		local transportID = transports[i]
+		if spGetUnitRulesParam(transportID, slotKey) == true then
+			compatible = true
+			local seatDelta = seatDeltas == EMPTY and 0 or seatDeltas[transportID]
+			local used = spGetUnitRulesParam(transportID, "transporterUsedSeats")
+			local capacity = spGetUnitRulesParam(transportID, "transporterSeats")
+			if seatDelta == nil or seatDelta == false or type(used) ~= "number" or type(capacity) ~= "number" then
+				capacityExceeded = false
+			elseif used + seatDelta + size <= capacity then
+				capacityExceeded = false
+				knownFit = true
+			end
+		end
+	end
+	return compatible, compatible and capacityExceeded, knownFit
 end
 
 -- an enemy an area load picks: the gadget's rule for the live enemy loading mode
@@ -121,10 +159,7 @@ local function isLoadable(unitID, unitDefID, withEnemies)
 	if not unitDefID or cantBeTransported[unitDefID] or selected[unitID] then
 		return false
 	end
-	if Spring.GetUnitTransporter(unitID) or Spring.GetUnitIsBeingBuilt(unitID) then
-		return false
-	end
-	if (spGetUnitRulesParam(unitID, "inLoadAnim") or 0) > 0 or spGetUnitRulesParam(unitID, "inUnloadAnim") == 1 then
+	if TransportUI.isPassengerBusy(TransportAPI, unitID) or Spring.GetUnitIsBeingBuilt(unitID) then
 		return false
 	end
 	local teamID = spGetUnitTeam(unitID)
@@ -135,7 +170,7 @@ local function isLoadable(unitID, unitDefID, withEnemies)
 end
 
 -- nearest selected transport with a seat that fits the unit
-local function bestTransportFor(unitID, owed)
+local function bestTransportFor(unitID, seatDeltas)
 	local ux, _, uz = spGetUnitPosition(unitID)
 	if not ux then
 		return nil
@@ -144,7 +179,8 @@ local function bestTransportFor(unitID, owed)
 	for i = 1, #transports do
 		local transportID = transports[i]
 		local tx, _, tz = spGetUnitPosition(transportID)
-		if tx and TransportAPI.CanPassengerFitInTransporter(transportID, unitID, owed[transportID] or 0) then
+		local seatDelta = seatDeltas == EMPTY and 0 or seatDeltas[transportID]
+		if tx and seatDelta and TransportAPI.CanPassengerFitInTransporter(transportID, unitID, seatDelta) then
 			local dist = (tx - ux) * (tx - ux) + (tz - uz) * (tz - uz)
 			if not bestDist or dist < bestDist then
 				best, bestDist = transportID, dist
@@ -156,10 +192,6 @@ end
 
 -- the gadget's area load: each transport claims the closest units it can seat, mobile and own ones first;
 -- transports closer to the area go first (the gadget's order between transports is not fixed)
-local MOBILITY_DIST = Game.mapSizeX * Game.mapSizeZ -- the gadget's priority offsets
-local ALLIED_DIST = 2 * MOBILITY_DIST
-local ENEMY_DIST = 2 * ALLIED_DIST
-
 ---@return LoadPick[]
 local function predictAreaLoad(cx, cz, radius, shift)
 	local candidates = {} ---@type { id: integer, x: number, z: number, size: number, offset: number }[]
@@ -192,18 +224,18 @@ local function predictAreaLoad(cx, cz, radius, shift)
 	table.sort(order, function(a, b)
 		return a.dist < b.dist
 	end)
-	local owedByTransport = owedSeats(shift)
+	local seatDeltas = seatDeltasForOrder(shift)
 	local taken = {}
 	local result = {}
 	for i = 1, #order do
 		local transport = order[i]
-		local owed = owedByTransport[transport.id] or 0
-		while true do
+		local seatDelta = seatDeltas == EMPTY and 0 or seatDeltas[transport.id]
+		while seatDelta ~= nil do
 			local best, bestDist
 			for j = 1, #candidates do
 				local candidate = candidates[j]
 				local fits = not taken[candidate.id]
-					and TransportAPI.CanPassengerFitInTransporter(transport.id, candidate.id, owed)
+					and TransportUI.canQueuePassenger(TransportAPI, transport.id, candidate.id, seatDelta)
 				if fits then
 					local dx, dz = candidate.x - transport.x, candidate.z - transport.z
 					local dist = dx * dx + dz * dz + candidate.offset
@@ -216,8 +248,10 @@ local function predictAreaLoad(cx, cz, radius, shift)
 				break
 			end
 			taken[best.id] = true
-			owed = owed + best.size
-			result[#result + 1] = { transportID = transport.id, passengerID = best.id }
+			if type(seatDelta) == "number" then
+				seatDelta = seatDelta + best.size
+			end
+			result[#result + 1] = { transportID = transport.id, passengerID = best.id, uncertain = seatDelta == false }
 		end
 	end
 	return result
@@ -310,10 +344,10 @@ function widget:Initialize()
 	-- test hooks for the smoke harness
 	WG.TractorLoad = {
 		BestTransportFor = function(unitID)
-			return bestTransportFor(unitID, countPending())
+			return bestTransportFor(unitID, getProjectedSeatDeltas())
 		end,
 		PredictAreaLoad = function(cx, cz, radius)
-			pending = countPending()
+			projectedSeatDeltas = getProjectedSeatDeltas()
 			return predictAreaLoad(cx, cz, radius, true)
 		end,
 		GetClaims = collectClaims,
@@ -335,21 +369,28 @@ function widget:DefaultCommand(targetType, targetID)
 	if not isLoadable(targetID, spGetUnitDefID(targetID)) or spGetUnitTeam(targetID) ~= spGetMyTeamID() then
 		return
 	end
-	if bestTransportFor(targetID, owedSeats(TransportUI.shiftHeld())) then
+	if loadEligibility(targetID, EMPTY) then
 		return CMD_LOAD_UNITS
 	end
 end
 
--- several transports told to load one unit: only the nearest one with a seat for it goes
+-- Ctrl leaves the original selection-wide load order untouched.
 function widget:CommandNotify(cmdID, params, options)
-	if cmdID ~= CMD_LOAD_UNITS or #params ~= 1 or #transports < 2 then
+	if cmdID ~= CMD_LOAD_UNITS or #params ~= 1 or #transports == 0 or options.ctrl then
 		return false
 	end
-	if options.shift and takenBySelection(params[1]) then
+	if #transports > 1 and options.shift and takenBySelection(params[1]) then
 		return true
 	end
-	local transportID = bestTransportFor(params[1], options.shift and countPending() or EMPTY)
-	if not transportID then
+	local seatDeltas = options.shift and getProjectedSeatDeltas() or EMPTY
+	local transportID = bestTransportFor(params[1], seatDeltas)
+	if not transportID and onlyTransports then
+		local _, capacityExceeded = loadEligibility(params[1], seatDeltas)
+		if capacityExceeded then
+			return true
+		end
+	end
+	if #transports < 2 or not transportID then
 		return false
 	end
 	Spring.GiveOrderToUnit(transportID, CMD_LOAD_UNITS, params, options.coded)
@@ -373,17 +414,22 @@ local function clearPreview()
 	end
 end
 
-local function countSeats(owed)
+local function countSeats(seatDeltas)
 	seatsUsed, seatsTotal = 0, 0
 	for i = 1, #transports do
 		local transportID = transports[i]
-		local used = spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0
+		local usedSeats = spGetUnitRulesParam(transportID, "transporterUsedSeats")
 		seatsTotal = seatsTotal + (spGetUnitRulesParam(transportID, "transporterSeats") or 0)
-		seatsUsed = seatsUsed + used + (owed[transportID] or 0)
+		local seatDelta = seatDeltas == EMPTY and 0 or seatDeltas[transportID]
+		if seatDelta == nil or seatDelta == false or type(usedSeats) ~= "number" then
+			seatsUsed = nil
+		elseif seatsUsed then
+			seatsUsed = seatsUsed + usedSeats + seatDelta
+		end
 	end
 end
 
-local function findRings(cx, cz, owed)
+local function findRings(cx, cz, seatDeltas, force)
 	rings = {}
 	local units = spGetUnitsInCylinder(cx, cz, PREVIEW_RADIUS)
 	for i = 1, #units do
@@ -393,14 +439,27 @@ local function findRings(cx, cz, owed)
 			local x, y, z = Spring.GetUnitBasePosition(unitID)
 			if x and y and z then
 				local radius = footprint[unitDefID] + RING_MARGIN
-				rings[#rings + 1] =
-					{ x = x, y = y, z = z, radius = radius, fits = bestTransportFor(unitID, owed) ~= nil }
+				local compatible, capacityExceeded, knownFit = loadEligibility(unitID, seatDeltas)
+				rings[#rings + 1] = {
+					x = x,
+					y = y,
+					z = z,
+					radius = radius,
+					fits = compatible and (not capacityExceeded or force),
+					uncertain = not knownFit,
+				}
 			end
 		end
 	end
 end
 
 function widget:Update()
+	local api = WG.TransportAPI
+	if api and api ~= TransportAPI then
+		TransportAPI = api
+		projectedSeatDeltas, claims, rings, picks = {}, {}, {}, {}
+		refreshSelection()
+	end
 	if #transports == 0 or Spring.GetSpectatingState() then
 		clearPreview()
 		if #claims > 0 then
@@ -410,13 +469,14 @@ function widget:Update()
 	end
 	-- by draw frame: the preview keeps up while paused
 	local frame = Spring.GetDrawFrame()
-	if frame - lastRefresh < REFRESH_FRAMES then
+	local sinceRefresh = frame - lastRefresh
+	if sinceRefresh >= 0 and sinceRefresh < REFRESH_FRAMES then
 		return
 	end
 	lastRefresh = frame
 
 	dropDeadTransports()
-	pending = countPending()
+	projectedSeatDeltas = getProjectedSeatDeltas()
 	claims = TransportUI.settingOn("claimLines") and collectClaims() or EMPTY
 
 	local mx, my, lmb = spGetMouseState()
@@ -429,8 +489,15 @@ function widget:Update()
 	end
 
 	local shift = TransportUI.shiftHeld()
-	local owed = owedSeats(shift)
-	countSeats(owed)
+	local seatDeltas = seatDeltasForOrder(shift)
+	countSeats(seatDeltas)
+
+	seatsHovered = nil
+	local targetType, targetID = spTraceScreenRay(mx, my)
+	if targetType == "unit" and isLoadable(targetID, spGetUnitDefID(targetID), true) then
+		local size = TransportAPI.GetPassengerSize(targetID)
+		seatsHovered = size > 0 and size or nil
+	end
 
 	local cx, _, cz = TransportUI.cursorGround(mx, my)
 	rings = {}
@@ -438,11 +505,11 @@ function widget:Update()
 	if not (cx and cz) then
 		return
 	end
+	local alt, ctrl = Spring.GetModKeyState()
 	if TransportUI.settingOn("rings") then
-		findRings(cx, cz, owed)
+		findRings(cx, cz, seatDeltas, ctrl)
 	end
 	-- with Alt or Ctrl the area filter turns the drag into its own per-unit loads
-	local alt, ctrl = Spring.GetModKeyState()
 	if areaStart and not alt and not ctrl then
 		local radius = math.sqrt((cx - areaStart[1]) ^ 2 + (cz - areaStart[3]) ^ 2)
 		if radius >= MIN_AREA_RADIUS then
@@ -465,6 +532,10 @@ local function pickLines(list, colored)
 		local pick = list[i]
 		if colored then
 			gl.Color(0.6, 0.6, 1, pick.claimed and 0.7 or 0.25)
+		elseif pick.uncertain then
+			gl.Color(1, 0.55, 0.1, 0.6)
+		else
+			gl.Color(0.35, 1, 0.45, 0.6)
 		end
 		unitLine(pick.transportID, pick.passengerID)
 	end
@@ -476,16 +547,19 @@ function widget:DrawWorldPreUnit()
 	end
 	gl.DepthTest(false)
 
-	-- fits: a bold ring; no seat for it: a thin ring and a cross
 	for i = 1, #rings do
 		local ring = rings[i]
 		if ring.fits then
 			gl.LineWidth(2.5)
-			gl.Color(0.35, 1, 0.45, 0.75)
+			if ring.uncertain then
+				gl.Color(1, 0.55, 0.1, 0.75)
+			else
+				gl.Color(0.35, 1, 0.45, 0.75)
+			end
 			gl.DrawGroundCircle(ring.x, ring.y, ring.z, ring.radius, 24)
 		else
-			gl.LineWidth(1)
-			gl.Color(0.75, 0.75, 0.75, 0.45)
+			gl.LineWidth(1.5)
+			gl.Color(1, 0.25, 0.2, 0.7)
 			gl.DrawGroundCircle(ring.x, ring.y, ring.z, ring.radius, 16)
 			gl.BeginEnd(GL.LINES, TransportUI.crossVertices, ring.x, ring.y + 2, ring.z, ring.radius * 0.35)
 		end
@@ -518,9 +592,14 @@ function widget:DrawScreen()
 		return
 	end
 	local mx, my = spGetMouseState()
-	local color = seatsUsed >= seatsTotal and FULL_COLOR or FITS_COLOR
+	local after = seatsUsed and seatsHovered and seatsUsed + seatsHovered
+	local color = not seatsUsed and UNCERTAIN_COLOR
+		or (seatsUsed >= seatsTotal or (after and after > seatsTotal)) and FULL_COLOR
+		or FITS_COLOR
+	local text = not seatsUsed and "???/" .. seatsTotal
+		or seatsUsed .. (after and "->" .. after or "") .. "/" .. seatsTotal
 	font:Begin()
 	font:SetOutlineColor(0, 0, 0, 1)
-	font:Print(color .. seatsUsed .. "/" .. seatsTotal, mx + labelSize * 1.2, my - labelSize * 1.6, labelSize, "o")
+	font:Print(color .. text, mx + labelSize * 1.2, my - labelSize * 1.6, labelSize, "o")
 	font:End()
 end

@@ -1130,6 +1130,9 @@ local killCountCacheTime = 0
 local tractorCargo = {
 	MAX_ROW_SEATS = 6, -- more seats than this go in two rows
 	slotsFor = nil, -- the transport cellRect was last filled for by drawSlots
+	buildSlots = VFS.Include("luaui/Include/transport_info_cargo.lua"),
+	animatedSlots = {},
+	cursorAnimations = {},
 }
 
 local function drawSelectionCell(cellID, uDefID, usedZoom, highlightColor)
@@ -1568,33 +1571,59 @@ function tractorCargo.seats(unitID)
 end
 
 function tractorCargo.hasCargo(unitID)
-	local units = Spring.GetUnitIsTransporting(unitID)
 	local seats, usedSeats = tractorCargo.seats(unitID)
+	local api = WG.TransportAPI
+	if seats and api then
+		local cargo = api.GetUnitIsTransporting(unitID)
+		if cargo then
+			local claims = api.GetClaimedUnits(unitID)
+			return #cargo > 0 or (claims ~= nil and #claims > 0)
+		end
+	end
+	local units = Spring.GetUnitIsTransporting(unitID)
 	return (units and #units > 0) or (seats ~= nil and usedSeats > 0)
 end
 
--- units the beam is lifting into this transport right now (not in its cargo list until they arrive)
-function tractorCargo.incoming(unitID)
-	local list = {}
-	local x, _, z = Spring.GetUnitPosition(unitID)
-	if not x then
-		return list
-	end
-	local loadRadius = Spring.GetGameRulesParam("tractorbeam_loadRadius") or 0
-	local nearby = Spring.GetUnitsInCylinder(x, z, math_max(400, 2 * loadRadius))
-	for i = 1, #nearby do
-		if Spring.GetUnitRulesParam(nearby[i], "inLoadAnim") == unitID then
-			list[#list + 1] = nearby[i]
+function tractorCargo.canUnload(transportID, passengerID)
+	local api = WG.TransportAPI
+	local cargo = api and api.GetUnitIsTransporting(transportID)
+	if cargo then
+		for i = 1, #cargo do
+			if cargo[i].passengerID == passengerID then
+				return cargo[i].state == 1 or cargo[i].state == 2
+			end
 		end
 	end
-	return list
+	return false
 end
 
--- one icon slot per seat, a big unit's extra seats and units flying in faded; false for other transports
-function tractorCargo.drawSlots(unitID, units, area, areaWidth, areaHeight)
+function tractorCargo.changed(unitID)
+	local manifest = spGetUnitRulesParam(unitID, "transporterCurrentCargo")
+	local claims = spGetUnitRulesParam(unitID, "transporterClaimedUnits")
+	local seats, usedSeats = tractorCargo.seats(unitID)
+	if
+		tractorCargo.shownUnitID ~= unitID
+		or tractorCargo.shownManifest ~= manifest
+		or tractorCargo.shownClaims ~= claims
+		or tractorCargo.shownSeats ~= seats
+		or tractorCargo.shownUsedSeats ~= usedSeats
+	then
+		tractorCargo.shownUnitID, tractorCargo.shownManifest, tractorCargo.shownClaims = unitID, manifest, claims
+		tractorCargo.shownSeats, tractorCargo.shownUsedSeats = seats, usedSeats
+		return true
+	end
+	return false
+end
+
+-- one icon slot per seat; false for other transports or unavailable manifests
+function tractorCargo.drawSlots(unitID, area, areaWidth, areaHeight)
 	local seats, usedSeats = tractorCargo.seats(unitID)
 	local api = WG.TransportAPI
 	if not (seats and api) then
+		return false
+	end
+	local cargo = api.GetUnitIsTransporting(unitID)
+	if not cargo then
 		return false
 	end
 	tractorCargo.slotsFor = unitID
@@ -1605,23 +1634,13 @@ function tractorCargo.drawSlots(unitID, units, area, areaWidth, areaHeight)
 	cellPadding = math_floor((cellsize * 0.022) + 0.5)
 	cornerSize = math_max(1, cellPadding * 0.9)
 	cellRect = {}
-
-	local slots = {}
-	local function seat(passengerID, index, faded)
-		for s = 1, math_max(1, api.GetPassengerSize(passengerID)) do
-			if #slots < seats then
-				slots[#slots + 1] = { unitID = passengerID, first = s == 1 and index, faded = faded or s > 1 }
-			end
+	tractorCargo.animatedSlots = {}
+	local slots = tractorCargo.buildSlots(cargo, api.GetClaimedUnits(unitID), seats, function(passengerID)
+		if not spGetUnitDefID(passengerID) then
+			return
 		end
-	end
-	for i = 1, #units do
-		seat(units[i], i)
-	end
-	local incoming = tractorCargo.incoming(unitID)
-	for i = 1, #incoming do
-		seat(incoming[i], nil, true)
-	end
-	local held = math_min(usedSeats, seats) - #slots -- set down but still counted while the beam lets go
+		return api.GetPassengerSize(passengerID)
+	end)
 
 	local function slotRect(k)
 		local row, col = math_ceil(k / cols), (k - 1) % cols + 1
@@ -1633,6 +1652,7 @@ function tractorCargo.drawSlots(unitID, units, area, areaWidth, areaHeight)
 		}
 	end
 
+	local cellIndex = 0
 	for k = 1, seats do
 		local r = slotRect(k)
 		local x1, y1, x2, y2 = r[1] + cellPadding, r[2] + cellPadding, r[3], r[4]
@@ -1644,19 +1664,24 @@ function tractorCargo.drawSlots(unitID, units, area, areaWidth, areaHeight)
 				local icon = iconType and ":l:" .. iconType or nil
 				local cost = { unitDefInfo[uDefID].metalCost, unitDefInfo[uDefID].energyCost }
 				local pad, group = cellPadding * 1.3, groups[unitGroup[uDefID]]
+				glColor(1, 1, 1, 1)
 				UiUnit(x1, y1, x2, y2, pad, 1, 1, 1, 1, 0.1, nil, nil, "#" .. uDefID, icon, group, cost)
-				if slot.faded then
+				if slot.state == 0 or (slot.state == 2 and not slot.first) then
 					RectRound(x1, y1, x2, y2, cornerSize, 1, 1, 1, 1, { 0, 0, 0, 0.6 })
 				end
 			end
 			if slot.first then
 				r.unitID = slot.unitID -- clicks and overlays hit the unit drawn here, not a newer cargo list
-				cellRect[slot.first] = r
+				r.canUnload = slot.state == 1 or slot.state == 2
+				cellIndex = cellIndex + 1
+				cellRect[cellIndex] = r
+			end
+			if slot.state == 1 or slot.state == 3 then
+				r.state = slot.state
+				tractorCargo.animatedSlots[#tractorCargo.animatedSlots + 1] = r
 			end
 		else
-			-- empty seat, or one still held by a unit just set down (brighter edge)
-			local edge = (k - #slots <= held) and 0.3 or 0.12
-			RectRound(x1, y1, x2, y2, cornerSize, 1, 1, 1, 1, { 1, 1, 1, edge })
+			RectRound(x1, y1, x2, y2, cornerSize, 1, 1, 1, 1, { 1, 1, 1, 0.12 })
 			local inset = cellPadding
 			RectRound(x1 + inset, y1 + inset, x2 - inset, y2 - inset, cornerSize, 1, 1, 1, 1, { 0, 0, 0, 0.35 })
 		end
@@ -1669,6 +1694,47 @@ function tractorCargo.drawSlots(unitID, units, area, areaWidth, areaHeight)
 	font2:Print(usedSeats .. "/" .. seats, area[1] + labelSize * 0.6, area[4] - labelSize * 1.15, labelSize, "o")
 	font2:End()
 	return true
+end
+
+function tractorCargo.cursorAnimation(state)
+	local cached = tractorCargo.cursorAnimations[state]
+	if cached ~= nil then
+		return cached
+	end
+	local name = state == 1 and "cursorpickup" or "cursorunload"
+	local path = "anims/icexuick_100/" .. name .. ".txt"
+	local text = VFS.LoadFile(path)
+	local frames, duration = {}, 0
+	if text then
+		for texture, seconds in text:gmatch("frame%s+(%S+)%s+([%d%.]+)") do
+			local frameDuration = tonumber(seconds)
+			if frameDuration and frameDuration > 0 then
+				duration = duration + frameDuration
+				frames[#frames + 1] = { texture = texture, finish = duration }
+			end
+		end
+	end
+	if #frames == 0 then
+		Spring.Echo("Error: unable to load transport cursor animation " .. path)
+		tractorCargo.cursorAnimations[state] = false
+		return false
+	end
+	cached = { frames = frames, duration = duration }
+	tractorCargo.cursorAnimations[state] = cached
+	return cached
+end
+
+function tractorCargo.cursorFrame(state, now)
+	local animation = tractorCargo.cursorAnimation(state)
+	if animation then
+		local time = now % animation.duration
+		for i = 1, #animation.frames do
+			if time < animation.frames[i].finish then
+				return animation.frames[i].texture
+			end
+		end
+	end
+	return false
 end
 
 -- amber on the passenger waiting for the unload command, a health bar on each wounded one
@@ -1692,16 +1758,47 @@ function tractorCargo.drawOverlays()
 			RectRound(x1, y1, x1 + (x2 - x1) * share, y2, 1, 1, 1, 1, 1, fill)
 		end
 	end
+	local animations = tractorCargo.animatedSlots
+	if #animations > 0 then
+		local now = Spring.GetDrawSeconds()
+		local loadingTexture, unloadingTexture
+		for i = 1, #animations do
+			local r = animations[i]
+			local texture
+			if r.state == 1 then
+				if loadingTexture == nil then
+					loadingTexture = tractorCargo.cursorFrame(1, now)
+				end
+				texture = loadingTexture
+			else
+				if unloadingTexture == nil then
+					unloadingTexture = tractorCargo.cursorFrame(3, now)
+				end
+				texture = unloadingTexture
+			end
+			if texture then
+				local half = (r[3] - r[1]) * 0.3
+				local x, y = (r[1] + r[3]) * 0.5, (r[2] + r[4]) * 0.5
+				glColor(1, 1, 1, 1)
+				glTexture(texture)
+				glTexRect(x - half, y - half, x + half, y + half)
+			end
+		end
+		glTexture(false)
+	end
 end
 
 -- what a click on a passenger's slot does
-function tractorCargo.showTooltip(unitID)
+function tractorCargo.showTooltip(unitID, canUnload)
 	local unitDefID = WG.tooltip and spGetUnitDefID(unitID)
 	if not unitDefID then
 		return
 	end
 	tractorCargo.words = tractorCargo.words or VFS.Include("luaui/Include/transport_strings.lua")
-	local text = tooltipTextColor .. tractorCargo.words.slotClick .. "\n" .. tractorCargo.words.slotCtrlClick
+	local text
+	if canUnload ~= false then
+		text = tooltipTextColor .. tractorCargo.words.slotClick .. "\n" .. tractorCargo.words.slotCtrlClick
+	end
 	WG.tooltip.ShowTooltip("info", text, nil, nil, unitDefInfo[unitDefID].translatedHumanName)
 end
 
@@ -2166,7 +2263,7 @@ local function drawUnitInfo()
 		tracy.ZoneBeginN("W:Info:DrawUnitInfo:Transported")
 		local units = Spring.GetUnitIsTransporting(displayUnitID) or {}
 		gridHeight = math_ceil(height * 0.975)
-		if not tractorCargo.drawSlots(displayUnitID, units, customInfoArea, width, height) and #units > 0 then
+		if not tractorCargo.drawSlots(displayUnitID, customInfoArea, width, height) and #units > 0 then
 			local rows = 2
 			local colls = math_ceil(#units / rows)
 			cellsize = math_floor((math_min(width / colls, gridHeight / rows)) + 0.5)
@@ -2834,6 +2931,16 @@ end
 -- makes sure it gets unloaded at a free spot -- NO, we don't need that here, because allowCommand already snaps to valid pos.
 -- so we just give the unload command at current pos anyways
 local mapSizeX, mapSizeZ = Game.mapSizeX, Game.mapSizeZ
+
+-- tractor beam transports take their own unload command; the others the engine's
+local function unloadUnitCmd(transportID)
+	local api = WG.TransportAPI
+	if api and api.IsTractorTransport(transportID) then
+		return GameCMD.TRANSPORT_UNLOAD_UNIT
+	end
+	return CMD.UNLOAD_UNIT
+end
+
 local function unloadTransport(transportID, unitID, x, z, shift, depth)
 	if not depth then
 		depth = 1
@@ -2845,7 +2952,12 @@ local function unloadTransport(transportID, unitID, x, z, shift, depth)
 	local areaUnits = Spring.GetUnitsInSphere(x, y, z, unitSphereRadius)
 	if #areaUnits == 0 then -- unblocked spot!
 		unloadParams[1], unloadParams[2], unloadParams[3], unloadParams[4] = x, y, z, unitID
-		Spring.GiveOrderToUnit(transportID, CMD.UNLOAD_UNIT, unloadParams, shift and shiftTable or emptyTable)
+		Spring.GiveOrderToUnit(
+			transportID,
+			unloadUnitCmd(transportID),
+			unloadParams,
+			shift and shiftTable or emptyTable
+		)
 	else
 		-- unload is blocked by unit at ground just lets find free alternative spot in a radius around it
 		local samples = 8
@@ -2863,7 +2975,7 @@ local function unloadTransport(transportID, unitID, x, z, shift, depth)
 						unloadParams[1], unloadParams[2], unloadParams[3], unloadParams[4] = x, y, z, unitID
 						Spring.GiveOrderToUnit(
 							transportID,
-							CMD.UNLOAD_UNIT,
+							unloadUnitCmd(transportID),
 							unloadParams,
 							shift and shiftTable or emptyTable
 						)
@@ -2931,8 +3043,9 @@ function widget:MouseRelease(x, y, button)
 
 		-- transported unit list
 		if displayMode == "unit" and button == 1 then
-			local units = Spring.GetUnitIsTransporting(displayUnitID)
-			if units and #units > 0 then
+			local units = tractorCargo.slotsFor == displayUnitID and cellRect
+				or Spring.GetUnitIsTransporting(displayUnitID)
+			if units then
 				for cellID, unitID in pairs(units) do
 					if
 						cellRect[cellID]
@@ -2947,6 +3060,12 @@ function widget:MouseRelease(x, y, button)
 					then
 						local alt, ctrl, meta, shift = spGetModKeyState()
 						unitID = cellRect[cellID].unitID or unitID
+						if
+							tractorCargo.slotsFor == displayUnitID
+							and (not cellRect[cellID].canUnload or not tractorCargo.canUnload(displayUnitID, unitID))
+						then
+							return -1
+						end
 						-- tractor beam transports: a click sets the unit down here, ctrl + click picks the spot
 						local snap = WG.UnloadSnap
 						if snap and ctrl and snap.DropUnit(displayUnitID, unitID) then
@@ -2968,7 +3087,7 @@ function widget:MouseRelease(x, y, button)
 								end
 							end
 						end
-						Spring.GiveOrderToUnit(displayUnitID, CMD.UNLOAD_UNIT, { x, y, z, unitID }, { "" })
+						Spring.GiveOrderToUnit(displayUnitID, unloadUnitCmd(displayUnitID), { x, y, z, unitID }, { "" })
 						return -1
 					end
 				end
@@ -3214,8 +3333,9 @@ function widget:DrawScreen()
 
 		-- transport load list
 		if displayMode == "unit" and unitDefInfo[displayUnitDefID].transport and cellRect then
-			local units = Spring.GetUnitIsTransporting(displayUnitID)
-			if #units > 0 then
+			local units = tractorCargo.slotsFor == displayUnitID and cellRect
+				or Spring.GetUnitIsTransporting(displayUnitID)
+			if units then
 				for cellID, unitID in pairs(units) do
 					if
 						cellRect[cellID]
@@ -3230,7 +3350,8 @@ function widget:DrawScreen()
 					then
 						local cellZoom = hoverCellZoom
 						local color = { 1, 1, 1 }
-						if b then
+						local clicked = b and cellRect[cellID].canUnload ~= false
+						if clicked then
 							cellZoom = clickCellZoom
 							color = { 1, 0.85, 0.1 }
 						end
@@ -3238,7 +3359,7 @@ function widget:DrawScreen()
 
 						-- highlight
 						glBlending(GL_SRC_ALPHA, GL_ONE)
-						if b then
+						if clicked then
 							RectRound(
 								cellRect[cellID][1] + cellPadding,
 								cellRect[cellID][2] + cellPadding,
@@ -3283,7 +3404,7 @@ function widget:DrawScreen()
 						glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
 						if tractorCargo.slotsFor == displayUnitID then
-							tractorCargo.showTooltip(cellRect[cellID].unitID)
+							tractorCargo.showTooltip(cellRect[cellID].unitID, cellRect[cellID].canUnload)
 						end
 						break
 					end
@@ -3458,6 +3579,10 @@ function checkChanges()
 			currentTooltip = newTooltip
 			doUpdate = true
 		end
+	end
+
+	if displayMode == "unit" and unitDefInfo[displayUnitDefID].transport and tractorCargo.changed(displayUnitID) then
+		doUpdate = true
 	end
 
 	-- display changed
