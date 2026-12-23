@@ -83,34 +83,42 @@ end
 ---------------------------------------------------------------------------------------
 
 -- slot size → transport IDs with a slot of that size
-local function createEmptyValidTransportsTable()
-	local tab = {}
+local function createTransportsBySlotSize()
+	local transportsBySize = {}
 	for i = 0, 5 do
-		tab[2 ^ i] = {}
+		transportsBySize[2 ^ i] = {}
 	end
-	return tab
+	return transportsBySize
 end
 
---- @return table<number, number[]> Map of transportId -> array of passengerIds
+---@return table<number, number[]>|nil assignments Map of transport IDs to passenger IDs, or nil when cargo is unavailable
 local function distributeTargetsToTransports(transports, targets, shifted)
-	local validTransports = createEmptyValidTransportsTable()
+	local validTransports = createTransportsBySlotSize()
 
-	-- seats each transport already owes: a shift order goes behind its claims and queued loads, a plain one replaces them
+	-- A shift order uses the projected cargo; a plain order replaces the queue.
 	local queuedSizePerTransport = {}
-	for _, transportUnitId in ipairs(transports) do
-		queuedSizePerTransport[transportUnitId] = shifted and TransportAPI.GetPendingSeats(transportUnitId) or 0
+	for _, transportID in ipairs(transports) do
+		if shifted then
+			local cargo, seats = TransportAPI.GetExpectedCargo(transportID)
+			if not cargo or not seats then
+				return nil
+			end
+			queuedSizePerTransport[transportID] = seats
+				- (spGetUnitRulesParam(transportID, "transporterUsedSeats") or 0)
+		else
+			queuedSizePerTransport[transportID] = 0
+		end
 	end
 
 	-- 1: exclude already full transports
 	-- 2: sort transports into seat sizes categories
-	for _, transportUnitId in ipairs(transports) do
-		if not TransportAPI.IsTransportFull(transportUnitId, queuedSizePerTransport[transportUnitId]) then
+	for _, transportID in ipairs(transports) do
+		if not TransportAPI.IsTransportFull(transportID, queuedSizePerTransport[transportID]) then
 			for i = 0, 5 do
-				validTransports[2 ^ i] = validTransports[2 ^ i] or {}
 				local slotSize = 2 ^ i
 				local rulesParamString = "transporterHasSlotOfSize" .. slotSize
-				if Spring.GetUnitRulesParam(transportUnitId, rulesParamString) then
-					tableInsert(validTransports[slotSize], transportUnitId)
+				if spGetUnitRulesParam(transportID, rulesParamString) then
+					tableInsert(validTransports[slotSize], transportID)
 				end
 			end
 		end
@@ -253,7 +261,11 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 	for _, transportId in ipairs(transports) do
 		isSelectedTransport[transportId] = true
 		if options.shift then
-			for _, passengerId in ipairs(TransportAPI.GetExpectedCargo(transportId)) do
+			local cargo = TransportAPI.GetExpectedCargo(transportId)
+			if not cargo then
+				return false
+			end
+			for _, passengerId in ipairs(cargo) do
 				queuedLoad[passengerId] = true
 			end
 		end
@@ -269,6 +281,9 @@ local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
 		end
 	end
 	local passengerAssignments = distributeTargetsToTransports(transports, freeTargets, options.shift)
+	if not passengerAssignments then
+		return false
+	end
 	-- distributeTargetsToTransports already sorted the targets so no sortTargetsByDistance call here
 	for transportId, targetIds in pairs(passengerAssignments) do
 		giveOrders(cmdId, { transportId }, targetIds, options)
@@ -490,7 +505,9 @@ function widget:CommandNotify(cmdId, params, options)
 		return false
 	end
 
-	currentCommand.handle(cmdId, selectedUnits, filteredTargets, options)
+	if currentCommand.handle(cmdId, selectedUnits, filteredTargets, options) == false then
+		return false
+	end
 	return true
 end
 
