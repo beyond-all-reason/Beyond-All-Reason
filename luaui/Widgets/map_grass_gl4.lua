@@ -272,6 +272,9 @@ local patchesPerTileX, patchesPerTileZ = 1, 1 -- patches per tile edge
 local tileOffset = {} -- [tileIdx] = first patch element index in buffer
 local tileCount = {} -- [tileIdx] = patch count in tile
 local tileWidth = {} -- [tileIdx] = patch columns in tile (edge tiles differ)
+local tileLive = {} -- [tileIdx] = patches in tile that hold grass (size > 0)
+local tileFirstLive, tileLastLive = {}, {} -- [tileIdx] = first/last element holding grass, nil until needed
+local liveRangesChanged = false -- the draw ranges of the last tile cull are out of date
 local tileMidHeight = (minHeight + maxHeight) * 0.5 -- sphere-cull center height
 local tileHeightSlack = (maxHeight - minHeight) * 0.5 + 200 -- vertical slack for sphere cull
 local grassVAO = nil
@@ -626,6 +629,65 @@ local function world2grassmap(wx, wz) -- returns the patch element index for a w
 	return tileOffset[tile] + localZ * tileWidth[tile] + localX
 end
 
+-- Every patch size change after buildGrassTiles goes through here, it keeps the per-tile live data right
+local function setPatchSize(elem, size)
+	local sizeIndex = elem * grassInstanceVBOStep + 4
+	local wasLive = grassInstanceData[sizeIndex] > 0
+	local isLive = size > 0
+	grassInstanceData[sizeIndex] = size
+	if wasLive == isLive then
+		return
+	end
+	-- only the last tile row is shorter and only the last tile of a row is narrower
+	local tz = mathFloor(elem / (patchesPerTileZ * gridPatchCols))
+	local rowStart = tz * patchesPerTileZ * gridPatchCols
+	local tileH = mathMin(patchesPerTileZ, gridPatchRows - tz * patchesPerTileZ)
+	local tile = tz * gridCols + mathFloor((elem - rowStart) / (patchesPerTileX * tileH))
+	if isLive then
+		tileLive[tile] = tileLive[tile] + 1
+		tileFirstLive[tile], tileLastLive[tile] = nil, nil
+		liveRangesChanged = true
+		return
+	end
+	tileLive[tile] = tileLive[tile] - 1
+	if tileLive[tile] == 0 then
+		liveRangesChanged = true
+	end
+	if tileFirstLive[tile] == elem then
+		tileFirstLive[tile] = nil
+		liveRangesChanged = true
+	end
+	if tileLastLive[tile] == elem then
+		tileLastLive[tile] = nil
+		liveRangesChanged = true
+	end
+end
+
+-- First and last element holding grass; only valid for tiles with tileLive > 0
+local function getFirstLiveElement(tile)
+	local elem = tileFirstLive[tile]
+	if not elem then
+		elem = tileOffset[tile]
+		while grassInstanceData[elem * 4 + 4] <= 0 do
+			elem = elem + 1
+		end
+		tileFirstLive[tile] = elem
+	end
+	return elem
+end
+
+local function getLastLiveElement(tile)
+	local elem = tileLastLive[tile]
+	if not elem then
+		elem = tileOffset[tile] + tileCount[tile] - 1
+		while grassInstanceData[elem * 4 + 4] <= 0 do
+			elem = elem - 1
+		end
+		tileLastLive[tile] = elem
+	end
+	return elem
+end
+
 local gCT = {} -- Grass Cache Table
 local function updateGrassInstanceVBO(wx, wz, size, sizemod, vboOffset)
 	-- we are assuming that we can do this
@@ -667,7 +729,7 @@ local function updateGrassInstanceVBO(wx, wz, size, sizemod, vboOffset)
 			size = mathMax(grassConfig.grassMinSize, size)
 		end
 	end
-	grassInstanceData[vboOffset + 4] = size
+	setPatchSize(vboOffset / grassInstanceVBOStep, size)
 	--spEcho("updateGrassInstanceVBO:",oldpx, "x", wx, oldpz ,"z", wz, oldsize, "s", size)
 	--size_t LuaVBOImpl::Upload(const sol::stack_table& luaTblData, const sol::optional<int> attribIdxOpt, const sol::optional<int> elemOffsetOpt, const sol::optional<int> luastartInstanceIndexndexOpt, const sol::optional<int> luaFinishIndexOpt)
 	gCT[1], gCT[2], gCT[3], gCT[4] = oldpx, oldry, oldpz, size
@@ -816,6 +878,10 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 end
 
 function widget:GameFrame(gf)
+	if not processChanges then
+		return
+	end
+
 	-- Scanning visible units allocates with unit count; adapt rate by camera height.
 	if unitBendSSBO then
 		local scanInterval = unitScanIntervalGF
@@ -833,10 +899,6 @@ function widget:GameFrame(gf)
 			nextUnitScanGF = gf + scanInterval
 			scanUnitPositions(gf)
 		end
-	end
-
-	if not processChanges then
-		return
 	end
 
 	if not placementMode then
@@ -1038,7 +1100,7 @@ function widget:Update(dt)
 			local vboOffset = elemIdx * grassInstanceVBOStep
 			if progress >= 1.0 then
 				-- Animation complete: set final target size
-				grassInstanceData[vboOffset + 4] = anim.target
+				setPatchSize(elemIdx, anim.target)
 				gCT[1] = grassInstanceData[vboOffset + 1]
 				gCT[2] = grassInstanceData[vboOffset + 2]
 				gCT[3] = grassInstanceData[vboOffset + 3]
@@ -1053,7 +1115,7 @@ function widget:Update(dt)
 				if visualSize < 0 then
 					visualSize = 0
 				end
-				grassInstanceData[vboOffset + 4] = visualSize
+				setPatchSize(elemIdx, visualSize)
 				gCT[1] = grassInstanceData[vboOffset + 1]
 				gCT[2] = grassInstanceData[vboOffset + 2]
 				gCT[3] = grassInstanceData[vboOffset + 3]
@@ -1124,13 +1186,24 @@ local function defineUploadGrassInstanceVBOData()
 	end
 end
 
--- Builds grassInstanceData in tile-major order and fills the tileOffset/tileCount/tileWidth
+-- Changed patches this close together upload as one range, unchanged ones between them included
+local UPLOAD_MERGE_GAP = 64
+
+local function uploadPatchRange(firstElem, lastElem)
+	grassInstanceVBO:Upload(grassInstanceData, 7, firstElem, firstElem * 4 + 1, lastElem * 4 + 4)
+end
+
+-- Builds grassInstanceData in tile-major order and fills the tileOffset/tileCount/tileWidth/tileLive
 -- metadata. sampleFn(gx, gz) returns the patch size for the patch at grid coords (gx, gz).
 local function buildGrassTiles(cols, rows, sampleFn, jitter)
 	grassInstanceData = {}
 	tileOffset = {}
 	tileCount = {}
 	tileWidth = {}
+	tileLive = {}
+	tileFirstLive, tileLastLive = {}, {}
+	spawnAnims = {} -- keyed by elements of the previous grid
+	spawnAnimCount = 0
 	gridPatchCols = cols
 	gridPatchRows = rows
 	patchesPerTileX = mathMax(1, mathFloor(GRID_SIZE / patchResolution))
@@ -1147,6 +1220,7 @@ local function buildGrassTiles(cols, rows, sampleFn, jitter)
 			local tile = tz * gridCols + tx
 			tileOffset[tile] = offset
 			tileWidth[tile] = tileW
+			local live = 0
 			for lz = 0, tileH - 1 do
 				local gz = gz0 + lz
 				local czw = (gz + 0.5) * patchResolution
@@ -1156,11 +1230,16 @@ local function buildGrassTiles(cols, rows, sampleFn, jitter)
 					grassInstanceData[offset * 4 + 1] = cxw + (mathRandom() - 0.5) * patchResolution * jitter
 					grassInstanceData[offset * 4 + 2] = mathRandom() * 6.28
 					grassInstanceData[offset * 4 + 3] = czw + (mathRandom() - 0.5) * patchResolution * jitter
-					grassInstanceData[offset * 4 + 4] = sampleFn(gx, gz)
+					local size = sampleFn(gx, gz)
+					grassInstanceData[offset * 4 + 4] = size
+					if size > 0 then
+						live = live + 1
+					end
 					offset = offset + 1
 				end
 			end
 			tileCount[tile] = offset - tileOffset[tile]
+			tileLive[tile] = live
 		end
 	end
 end
@@ -1288,9 +1367,22 @@ function widget:VisibleExplosion(px, py, pz, weaponID, ownerID)
 	end
 end
 
+-- Callins with nothing to do while the map has no grass. Update stays, setVisualConfig needs it.
+local grassCallins = { "GameFrame", "VisibleExplosion", "DrawWorldPreUnit" }
+
+local function enableProcessChanges()
+	if processChanges then
+		return
+	end
+	processChanges = true
+	for i = 1, #grassCallins do
+		widgetHandler:UpdateCallIn(grassCallins[i])
+	end
+end
+
 local function placegrassCmd(_, _, params)
 	placementMode = not placementMode
-	processChanges = true
+	enableProcessChanges()
 	spEcho("Grass placement mode toggle to:", placementMode)
 end
 
@@ -1431,7 +1523,7 @@ local function loadgrassCmd(_, _, params)
 	LoadGrassTGA(filename)
 	defineUploadGrassInstanceVBOData()
 	MakeAndAttachToVAO()
-	processChanges = true -- grass-less boot leaves this false; see loadGrass API
+	enableProcessChanges() -- grass-less boot leaves it off; see loadGrass API
 	--grassVAO:AttachInstanceBuffer(grassInstanceVBO)
 end
 
@@ -1440,6 +1532,7 @@ local function editgrassCmd(_, _, params)
 	makeGrassInstanceVBO()
 	defineUploadGrassInstanceVBOData()
 	MakeAndAttachToVAO()
+	enableProcessChanges()
 	--grassVAO:AttachInstanceBuffer(grassInstanceVBO)
 end
 
@@ -1454,6 +1547,7 @@ local function cleargrassCmd(_, _, params)
 	grassInstanceVBOSize = #grassInstanceData
 	defineUploadGrassInstanceVBOData()
 	MakeAndAttachToVAO()
+	enableProcessChanges()
 	--grassVAO:AttachInstanceBuffer(grassInstanceVBO)
 	spEcho("Cleared grass")
 end
@@ -1492,27 +1586,43 @@ function widget:Initialize()
 		end
 	end
 	WG.grassgl4.removeGrassBelowHeight = function(height)
-		if #grassInstanceData == 0 then
+		if #grassInstanceData == 0 or not grassInstanceVBO then
 			return nil
 		end
 		if not removedBelowHeight or height > removedBelowHeight then
 			removedBelowHeight = height
 
+			-- In buffer order, so that covered patches upload as a few ranges
 			local patchResolution = grassConfig.patchResolution
-			for gz = 0, gridPatchRows - 1 do
-				for gx = 0, gridPatchCols - 1 do
-					local wx = (gx + 0.5) * patchResolution
-					local wz = (gz + 0.5) * patchResolution
-					if spGetGroundHeight(wx, wz) <= height then
-						local elem = world2grassmap(wx, wz)
-						if elem >= 0 then
-							grassInstanceData[elem * 4 + 4] = 0
+			local rangeFirst, rangeLast
+			for tile = 0, gridCols * gridRows - 1 do
+				if tileLive[tile] > 0 then
+					local tx = tile % gridCols
+					local gx0 = tx * patchesPerTileX
+					local gz0 = (tile - tx) / gridCols * patchesPerTileZ
+					local tileW = tileWidth[tile]
+					for i = 0, tileCount[tile] - 1 do
+						local elem = tileOffset[tile] + i
+						if grassInstanceData[elem * 4 + 4] > 0 then
+							local lx = i % tileW
+							local wx = (gx0 + lx + 0.5) * patchResolution
+							local wz = (gz0 + (i - lx) / tileW + 0.5) * patchResolution
+							if spGetGroundHeight(wx, wz) <= height then
+								setPatchSize(elem, 0)
+								if rangeLast and elem - rangeLast > UPLOAD_MERGE_GAP then
+									uploadPatchRange(rangeFirst, rangeLast)
+									rangeFirst = nil
+								end
+								rangeFirst = rangeFirst or elem
+								rangeLast = elem
+							end
 						end
 					end
 				end
 			end
-			defineUploadGrassInstanceVBOData()
-			MakeAndAttachToVAO()
+			if rangeFirst then
+				uploadPatchRange(rangeFirst, rangeLast)
+			end
 		end
 	end
 	makeGrassPatchVBO(grassConfig.patchSize)
@@ -1598,7 +1708,7 @@ function widget:Initialize()
 				spawnAnims[elemIdx] = nil
 				spawnAnimCount = spawnAnimCount - 1
 			end
-			grassInstanceData[vboOffset + 4] = size
+			setPatchSize(elemIdx, size)
 			gCT[1], gCT[2], gCT[3], gCT[4] = oldpx, oldry, oldpz, size
 			grassInstanceVBO:Upload(gCT, 7, elemIdx)
 		end
@@ -1606,7 +1716,7 @@ function widget:Initialize()
 	WG.grassgl4.enableEditMode = function()
 		if not placementMode then
 			placementMode = true
-			processChanges = true
+			enableProcessChanges()
 			if #grassInstanceData == 0 then
 				makeGrassInstanceVBO()
 			else
@@ -1628,7 +1738,7 @@ function widget:Initialize()
 			-- Flush all pending spawn animations to final values
 			for elemIdx, anim in pairs(spawnAnims) do
 				local vboOffset = elemIdx * grassInstanceVBOStep
-				grassInstanceData[vboOffset + 4] = anim.target
+				setPatchSize(elemIdx, anim.target)
 				gCT[1] = grassInstanceData[vboOffset + 1]
 				gCT[2] = grassInstanceData[vboOffset + 2]
 				gCT[3] = grassInstanceData[vboOffset + 3]
@@ -1696,13 +1806,18 @@ function widget:Initialize()
 		-- false and DrawWorldPreUnit bails on it before looking at the instance
 		-- data — the loaded grass existed but stayed invisible until something
 		-- (the Grass tool button) called enableEditMode.
-		processChanges = true
+		enableProcessChanges()
 	end
 	WG.grassgl4.clearGrass = function()
 		cleargrassCmd(nil, nil, {})
 	end
 
 	processChanges = next(grassInstanceData) ~= nil
+	if not processChanges then
+		for i = 1, #grassCallins do
+			widgetHandler:RemoveCallIn(grassCallins[i])
+		end
+	end
 
 	widgetHandler:AddAction("placegrass", placegrassCmd, nil, "t")
 	widgetHandler:AddAction("savegrass", savegrassCmd, nil, "t")
@@ -1840,8 +1955,9 @@ function widget:DrawWorldPreUnit()
 			grassShader:SetUniformInt("unitBendCount", unitBendCount)
 		end
 
-		-- Draw only the contiguous instance ranges of tiles inside the view frustum.
+		-- Draw only the contiguous instance ranges of tiles inside the view frustum that hold grass.
 		-- Consecutive visible tiles in a row share a contiguous buffer range, so merge them into one call.
+		-- Grassless patches are trimmed only at the ends of a merged range.
 		local tileWorldX = patchesPerTileX * patchResolution
 		local tileWorldZ = patchesPerTileZ * patchResolution
 		local halfX = tileWorldX * 0.5
@@ -1853,6 +1969,7 @@ function widget:DrawWorldPreUnit()
 		local key = cullKey
 		if
 			placementMode
+			or liveRangesChanged
 			or key.tiles ~= tileCount
 			or key.bound ~= fadeBound
 			or key.x ~= cx
@@ -1864,6 +1981,7 @@ function widget:DrawWorldPreUnit()
 			or key.vFov ~= vFov
 			or key.hFov ~= hFov
 		then
+			liveRangesChanged = false
 			key.tiles, key.bound, key.x, key.y, key.z = tileCount, fadeBound, cx, cy, cz
 			key.rx, key.ry, key.rz, key.vFov, key.hFov = rx, ry, rz, vFov, hFov
 			local fadeCullSq = fadeBound * fadeBound
@@ -1887,12 +2005,12 @@ function widget:DrawWorldPreUnit()
 			for tz = tz0, tz1 do
 				local czw = tz * tileWorldZ + halfZ
 				local ddz = czw - cz
-				local runStart, runCount = -1, 0
+				local runFirstTile, runLastTile = -1, -1
 				for tx = tx0, tx1 do
 					local tile = tz * gridCols + tx
-					local count = tileCount[tile]
+					local live = tileLive[tile]
 					local visible = false
-					if count and count > 0 then
+					if live and live > 0 then
 						if placementMode then
 							visible = true
 						else
@@ -1908,21 +2026,17 @@ function widget:DrawWorldPreUnit()
 					end
 					if visible then
 						visibleCount = visibleCount + 1
-						if runStart < 0 then
-							runStart = tileOffset[tile]
-							runCount = count
-						else
-							runCount = runCount + count
+						if runFirstTile < 0 then
+							runFirstTile = tile
 						end
-					elseif runStart >= 0 then
-						runs[numRuns + 1], runs[numRuns + 2] = runStart, runCount
-						numRuns = numRuns + 2
-						runStart, runCount = -1, 0
+						runLastTile = tile
 					end
-				end
-				if runStart >= 0 then
-					runs[numRuns + 1], runs[numRuns + 2] = runStart, runCount
-					numRuns = numRuns + 2
+					if runFirstTile >= 0 and (not visible or tx == tx1) then
+						local runStart = getFirstLiveElement(runFirstTile)
+						runs[numRuns + 1], runs[numRuns + 2] = runStart, getLastLiveElement(runLastTile) - runStart + 1
+						numRuns = numRuns + 2
+						runFirstTile = -1
+					end
 				end
 			end
 			runs.n = numRuns
