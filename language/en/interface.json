@@ -173,6 +173,9 @@
 			"replaySpeedTooltip": "Click or drag to set how fast the replay plays",
 			"skipPregame": "Skip pregame"
 		},
+		"cameraAnchors": {
+			"anchorSet": "Camera anchor set: %{anchor}"
+		},
 		"minimap": {
 			"resizeTitle": "Minimap Size",
 			"resizeTooltip": "Drag to resize the minimap",
