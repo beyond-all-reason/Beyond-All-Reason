@@ -7,6 +7,11 @@ return function(model)
 	local GetWidgetToggleValue = model.GetWidgetToggleValue
 	local squadPreset = model.squadPreset
 	local squadSelectValue = model.squadSelectValue
+	-- Zero disables autosave. The first active interval is two minutes.
+	local autosaveSteps = { 0 }
+	for minutes = 2, 15 do
+		autosaveSteps[#autosaveSteps + 1] = minutes
+	end
 	return {
 		-- GAME
 		{
@@ -51,6 +56,33 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.autoquit_descr"),
 		},
 
+		{
+			id = "autosave",
+			group = "game",
+			category = types.basic,
+			name = BAR.I18N("ui.settings.option.autosave"),
+			description = BAR.I18N("ui.settings.option.autosave_descr"),
+			type = "slider",
+			min = 0,
+			max = 15,
+			steps = autosaveSteps,
+			value = model.NearestValue(autosaveSteps, Spring.GetConfigInt("AutosaveMinutes", 0)),
+			formatValue = function(value)
+				if value == 0 then
+					return BAR.I18N("ui.settings.option.select_off")
+				end
+				return BAR.I18N("ui.settings.option.autosave_minutes", { minutes = value })
+			end,
+			onchange = function(option, value)
+				local interval = model.NearestValue(autosaveSteps, value)
+				option.value = interval
+				Spring.SetConfigInt("AutosaveMinutes", interval)
+				local savegame = WG.savegame ---@type table?
+				if savegame and savegame.setInterval then
+					savegame.setInterval(interval)
+				end
+			end,
+		},
 		{
 			id = "singleplayerpause",
 			group = "game",
