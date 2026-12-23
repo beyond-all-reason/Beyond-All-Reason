@@ -51,7 +51,7 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 			unitDef.buildSpeed > 0
 			and not string.find(unitDef.name, "spy")
 			and not string.find(unitDef.name, "infestor")
-			and (unitDef.canAssist or unitDef.buildOptions[1])
+			and (unitDef.canAssist or unitDef.buildOptions[1] or unitDef.canResurrect)
 			and not unitDef.customParams.isairbase
 		then
 			local xsize, zsize = unitDef.xsize, unitDef.zsize

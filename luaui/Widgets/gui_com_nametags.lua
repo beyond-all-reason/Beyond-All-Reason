@@ -63,7 +63,6 @@ local glDeleteFont = gl.DeleteFont
 
 local hideBelowGameframe = 130 -- delay to give spawn fx some time
 local drawForIcon = true -- note that commander icon still gets drawn on top of the name
-local nameScaling = true
 ---@type boolean
 local useThickLeterring = false -- Sorry, the performance cost of this is quite high :( triples the amount of text drawn
 local heightOffset = 50
@@ -659,6 +658,8 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	-- its setter would measure text with the deleted fonts
+	WG.nametags = nil
 	deleteFonts()
 end
 
@@ -707,24 +708,14 @@ function widget:UnitEnteredLos(unitID, unitTeam)
 	CheckCom(unitID, spGetUnitDefID(unitID), unitTeam)
 end
 
-function toggleNameScaling()
-	nameScaling = not nameScaling
-	return true
-end
-
 function widget:GetConfigData()
 	return {
 		version = 1.1,
-		nameScaling = nameScaling,
 		showPlayerRank = showPlayerRank,
 	}
 end
 
 function widget:SetConfigData(data)
-	widgetHandler:AddAction("comnamescale", toggleNameScaling, nil, "p")
-	if data.nameScaling ~= nil then
-		nameScaling = data.nameScaling
-	end
 	if data.version and data.showPlayerRank ~= nil then
 		showPlayerRank = data.showPlayerRank
 	end

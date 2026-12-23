@@ -94,6 +94,10 @@ local function DrawGroundquad(x, y, z, size)
 end
 
 local function AddCommandSpotter(cmdType, x, y, z, osClock)
+	-- nothing is drawn or expires then
+	if chobbyInterface or spIsGUIHidden() then
+		return
+	end
 	commandCount = commandCount + 1
 	commands[commandCount] = {
 		cmdType = cmdType,
@@ -182,14 +186,14 @@ function widget:DrawWorldPreUnit()
 		local duration = types[cmdValue.cmdType].duration * generalDuration
 		local durationProcess = (osClock - cmdValue.osClock) / duration
 
-		-- remove when duration has passed
+		-- remove when duration has passed, the last one takes its place and is drawn next
 		if osClock - cmdValue.osClock > duration then
 			commands[cmdKey] = commands[commandCount]
 			commands[commandCount] = nil
 			commandCount = commandCount - 1
 
 		-- draw all
-		elseif types[cmdValue.cmdType].baseColor[4] > 0 then
+		else
 			local size = generalSize * types[cmdValue.cmdType].size
 				+ (
 					(generalSize * types[cmdValue.cmdType].endSize - generalSize * types[cmdValue.cmdType].size)
@@ -224,10 +228,10 @@ function widget:DrawWorldPreUnit()
 				glScale(1 / scale, 1 / scale, 1 / scale)
 			end
 			glTranslate(-cmdValue.x, -cmdValue.y, -cmdValue.z)
+			cmdKey = cmdKey + 1
 		end
-
-		cmdKey = cmdKey + 1
 	end
 
 	glPopMatrix()
+	glColor(1, 1, 1, 1)
 end
