@@ -223,6 +223,7 @@ local vsx, vsy = gl.GetViewSizes()
 local minHeight, maxHeight = Spring.GetGroundExtremes()
 local removedBelowHeight
 local lastLavaLevel
+local lavaSweepLevel -- set while a new lava high is being checked against the tiles
 local lavaCheckInterval = 30 -- check every N game frames
 
 local processChanges = false -- auto enabled when map has grass or editmode toggles
@@ -272,8 +273,8 @@ local patchesPerTileX, patchesPerTileZ = 1, 1 -- patches per tile edge
 local tileOffset = {} -- [tileIdx] = first patch element index in buffer
 local tileCount = {} -- [tileIdx] = patch count in tile
 local tileWidth = {} -- [tileIdx] = patch columns in tile (edge tiles differ)
+---@type table<number, integer>
 local tileLive = {} -- [tileIdx] = patches in tile that hold grass (size > 0)
-local tileFirstLive, tileLastLive = {}, {} -- [tileIdx] = first/last element holding grass, nil until needed
 local liveRangesChanged = false -- the draw ranges of the last tile cull are out of date
 local tileMidHeight = (minHeight + maxHeight) * 0.5 -- sphere-cull center height
 local tileHeightSlack = (maxHeight - minHeight) * 0.5 + 200 -- vertical slack for sphere cull
@@ -629,7 +630,7 @@ local function world2grassmap(wx, wz) -- returns the patch element index for a w
 	return tileOffset[tile] + localZ * tileWidth[tile] + localX
 end
 
--- Every patch size change after buildGrassTiles goes through here, it keeps the per-tile live data right
+-- Every patch size change after buildGrassTiles goes through here, it keeps tileLive right
 local function setPatchSize(elem, size)
 	local sizeIndex = elem * grassInstanceVBOStep + 4
 	local wasLive = grassInstanceData[sizeIndex] > 0
@@ -643,49 +644,12 @@ local function setPatchSize(elem, size)
 	local rowStart = tz * patchesPerTileZ * gridPatchCols
 	local tileH = mathMin(patchesPerTileZ, gridPatchRows - tz * patchesPerTileZ)
 	local tile = tz * gridCols + mathFloor((elem - rowStart) / (patchesPerTileX * tileH))
-	if isLive then
-		tileLive[tile] = tileLive[tile] + 1
-		tileFirstLive[tile], tileLastLive[tile] = nil, nil
-		liveRangesChanged = true
-		return
-	end
-	tileLive[tile] = tileLive[tile] - 1
-	if tileLive[tile] == 0 then
+	local oldLive = tileLive[tile]
+	local newLive = oldLive + (isLive and 1 or -1)
+	tileLive[tile] = newLive
+	if oldLive == 0 or newLive == 0 then
 		liveRangesChanged = true
 	end
-	if tileFirstLive[tile] == elem then
-		tileFirstLive[tile] = nil
-		liveRangesChanged = true
-	end
-	if tileLastLive[tile] == elem then
-		tileLastLive[tile] = nil
-		liveRangesChanged = true
-	end
-end
-
--- First and last element holding grass; only valid for tiles with tileLive > 0
-local function getFirstLiveElement(tile)
-	local elem = tileFirstLive[tile]
-	if not elem then
-		elem = tileOffset[tile]
-		while grassInstanceData[elem * 4 + 4] <= 0 do
-			elem = elem + 1
-		end
-		tileFirstLive[tile] = elem
-	end
-	return elem
-end
-
-local function getLastLiveElement(tile)
-	local elem = tileLastLive[tile]
-	if not elem then
-		elem = tileOffset[tile] + tileCount[tile] - 1
-		while grassInstanceData[elem * 4 + 4] <= 0 do
-			elem = elem - 1
-		end
-		tileLastLive[tile] = elem
-	end
-	return elem
 end
 
 local gCT = {} -- Grass Cache Table
@@ -916,15 +880,19 @@ function widget:GameFrame(gf)
 		end
 	end
 
-	-- check lava level and remove grass where lava is higher than ground
-	if gf % lavaCheckInterval == 0 then
+	-- check lava level and remove grass where lava is higher than ground,
+	-- with the tiles spread over the frames until the next check
+	local lavaSlice = gf % lavaCheckInterval
+	if lavaSlice == 0 then
 		local lavaLevel = Spring.GetGameRulesParam("lavaLevel")
+		lavaSweepLevel = nil
 		if lavaLevel and lavaLevel ~= -99999 and (not lastLavaLevel or lavaLevel > lastLavaLevel) then
 			lastLavaLevel = lavaLevel
-			if WG.grassgl4 and WG.grassgl4.removeGrassBelowHeight then
-				WG.grassgl4.removeGrassBelowHeight(lavaLevel)
-			end
+			lavaSweepLevel = lavaLevel
 		end
+	end
+	if lavaSweepLevel and WG.grassgl4 and WG.grassgl4.removeGrassBelowHeight then
+		WG.grassgl4.removeGrassBelowHeight(lavaSweepLevel, lavaSlice, lavaCheckInterval)
 	end
 
 	-- fake the commander spawn explosion
@@ -1193,6 +1161,51 @@ local function uploadPatchRange(firstElem, lastElem)
 	grassInstanceVBO:Upload(grassInstanceData, 7, firstElem, firstElem * 4 + 1, lastElem * 4 + 4)
 end
 
+-- File level, not inside Initialize: Lua allows a function 60 upvalues
+-- With firstTile and tileStep it does only every tileStep-th tile, whatever was removed before
+local function removeGrassBelowHeight(height, firstTile, tileStep)
+	if #grassInstanceData == 0 or not grassInstanceVBO then
+		return nil
+	end
+	if firstTile or not removedBelowHeight or height > removedBelowHeight then
+		if not firstTile then
+			removedBelowHeight = height
+		end
+
+		-- In buffer order, so that covered patches upload as a few ranges
+		local patchResolution = grassConfig.patchResolution
+		local rangeFirst, rangeLast
+		for tile = firstTile or 0, gridCols * gridRows - 1, tileStep or 1 do
+			if tileLive[tile] > 0 then
+				local tx = tile % gridCols
+				local gx0 = tx * patchesPerTileX
+				local gz0 = (tile - tx) / gridCols * patchesPerTileZ
+				local tileW = tileWidth[tile]
+				for i = 0, tileCount[tile] - 1 do
+					local elem = tileOffset[tile] + i
+					if grassInstanceData[elem * 4 + 4] > 0 then
+						local lx = i % tileW
+						local wx = (gx0 + lx + 0.5) * patchResolution
+						local wz = (gz0 + (i - lx) / tileW + 0.5) * patchResolution
+						if spGetGroundHeight(wx, wz) <= height then
+							setPatchSize(elem, 0)
+							if rangeLast and elem - rangeLast > UPLOAD_MERGE_GAP then
+								uploadPatchRange(rangeFirst, rangeLast)
+								rangeFirst = nil
+							end
+							rangeFirst = rangeFirst or elem
+							rangeLast = elem
+						end
+					end
+				end
+			end
+		end
+		if rangeFirst then
+			uploadPatchRange(rangeFirst, rangeLast)
+		end
+	end
+end
+
 -- Builds grassInstanceData in tile-major order and fills the tileOffset/tileCount/tileWidth/tileLive
 -- metadata. sampleFn(gx, gz) returns the patch size for the patch at grid coords (gx, gz).
 local function buildGrassTiles(cols, rows, sampleFn, jitter)
@@ -1201,7 +1214,6 @@ local function buildGrassTiles(cols, rows, sampleFn, jitter)
 	tileCount = {}
 	tileWidth = {}
 	tileLive = {}
-	tileFirstLive, tileLastLive = {}, {}
 	spawnAnims = {} -- keyed by elements of the previous grid
 	spawnAnimCount = 0
 	gridPatchCols = cols
@@ -1585,46 +1597,7 @@ function widget:Initialize()
 			end
 		end
 	end
-	WG.grassgl4.removeGrassBelowHeight = function(height)
-		if #grassInstanceData == 0 or not grassInstanceVBO then
-			return nil
-		end
-		if not removedBelowHeight or height > removedBelowHeight then
-			removedBelowHeight = height
-
-			-- In buffer order, so that covered patches upload as a few ranges
-			local patchResolution = grassConfig.patchResolution
-			local rangeFirst, rangeLast
-			for tile = 0, gridCols * gridRows - 1 do
-				if tileLive[tile] > 0 then
-					local tx = tile % gridCols
-					local gx0 = tx * patchesPerTileX
-					local gz0 = (tile - tx) / gridCols * patchesPerTileZ
-					local tileW = tileWidth[tile]
-					for i = 0, tileCount[tile] - 1 do
-						local elem = tileOffset[tile] + i
-						if grassInstanceData[elem * 4 + 4] > 0 then
-							local lx = i % tileW
-							local wx = (gx0 + lx + 0.5) * patchResolution
-							local wz = (gz0 + (i - lx) / tileW + 0.5) * patchResolution
-							if spGetGroundHeight(wx, wz) <= height then
-								setPatchSize(elem, 0)
-								if rangeLast and elem - rangeLast > UPLOAD_MERGE_GAP then
-									uploadPatchRange(rangeFirst, rangeLast)
-									rangeFirst = nil
-								end
-								rangeFirst = rangeFirst or elem
-								rangeLast = elem
-							end
-						end
-					end
-				end
-			end
-			if rangeFirst then
-				uploadPatchRange(rangeFirst, rangeLast)
-			end
-		end
-	end
+	WG.grassgl4.removeGrassBelowHeight = removeGrassBelowHeight
 	makeGrassPatchVBO(grassConfig.patchSize)
 	makeGrassInstanceVBO()
 	makeShaderVAO()
@@ -1795,11 +1768,11 @@ function widget:Initialize()
 		if not filename or #filename < 2 then
 			filename = Game.mapName .. "_grassDist.tga"
 		end
-		placementMode = true
 		local ok = LoadGrassTGA(filename)
 		if not ok then
 			return
 		end
+		placementMode = true
 		defineUploadGrassInstanceVBOData()
 		MakeAndAttachToVAO()
 		-- On maps that booted without engine grass, processChanges initialized
@@ -1957,7 +1930,6 @@ function widget:DrawWorldPreUnit()
 
 		-- Draw only the contiguous instance ranges of tiles inside the view frustum that hold grass.
 		-- Consecutive visible tiles in a row share a contiguous buffer range, so merge them into one call.
-		-- Grassless patches are trimmed only at the ends of a merged range.
 		local tileWorldX = patchesPerTileX * patchResolution
 		local tileWorldZ = patchesPerTileZ * patchResolution
 		local halfX = tileWorldX * 0.5
@@ -2005,7 +1977,7 @@ function widget:DrawWorldPreUnit()
 			for tz = tz0, tz1 do
 				local czw = tz * tileWorldZ + halfZ
 				local ddz = czw - cz
-				local runFirstTile, runLastTile = -1, -1
+				local runStart, runCount = -1, 0
 				for tx = tx0, tx1 do
 					local tile = tz * gridCols + tx
 					local live = tileLive[tile]
@@ -2026,17 +1998,21 @@ function widget:DrawWorldPreUnit()
 					end
 					if visible then
 						visibleCount = visibleCount + 1
-						if runFirstTile < 0 then
-							runFirstTile = tile
+						if runStart < 0 then
+							runStart = tileOffset[tile]
+							runCount = tileCount[tile]
+						else
+							runCount = runCount + tileCount[tile]
 						end
-						runLastTile = tile
-					end
-					if runFirstTile >= 0 and (not visible or tx == tx1) then
-						local runStart = getFirstLiveElement(runFirstTile)
-						runs[numRuns + 1], runs[numRuns + 2] = runStart, getLastLiveElement(runLastTile) - runStart + 1
+					elseif runStart >= 0 then
+						runs[numRuns + 1], runs[numRuns + 2] = runStart, runCount
 						numRuns = numRuns + 2
-						runFirstTile = -1
+						runStart, runCount = -1, 0
 					end
+				end
+				if runStart >= 0 then
+					runs[numRuns + 1], runs[numRuns + 2] = runStart, runCount
+					numRuns = numRuns + 2
 				end
 			end
 			runs.n = numRuns

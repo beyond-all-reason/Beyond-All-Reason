@@ -352,6 +352,9 @@
 			"victory": "Victory condition",
 			"defeat": "Defeat condition",
 			"summary": "Summary",
+			"missionID": "Mission ID: %{id}",
+			"unknownID": "unknown",
+			"noBriefing": "No additional briefing data found.",
 			"briefing": "Briefing"
 		},
 		"keybinds": {
@@ -1105,6 +1108,10 @@
 			"metalExtraction": "Metal extraction: %{amount}",
 			"extraction": "Metal extraction"
 		},
+		"blastRadius": {
+			"selfDestruct": "SELF-D",
+			"explode": "EXPLODE"
+		},
 		"buildEstimate": {
 			"time": "ETA",
 			"cancelled": "Decaying"
@@ -1457,6 +1464,10 @@
 			"unitAdded": "Added %{unit} to autogroup #%{groupNumber}.",
 			"unitRemoved": "Removed %{unit} from autogroups.",
 			"presetSelected": "Selected autogroup preset #%{presetNum}."
+		},
+		"autoquit": {
+			"countdown": "Automatically exiting in %{delay} seconds. Any mouse or keyboard input postpones it for %{postponedDelay} seconds.",
+			"quitting": "Exiting the game."
 		},
 		"moveAttackNotify": {
 			"underAttack": "%{unit} is being attacked!",
@@ -2126,7 +2137,9 @@
 				"limitoffscreenfps": "Limit FPS when offscreen",
 				"limitoffscreenfps_descr": "Reduces fps when offscreen (by setting vsync to a high number)\n(for borderless window and fullscreen need engine not have focus)\nMakes your PC more responsive/cooler when you do stuff outside the game\nCamera movement will break idle mode",
 				"limitidlefps": "also limit when idle",
-				"limitidlefps_descr": "Reduces fps when idle for a minute (by setting vsync to a high number)\nCamera movement will break idle mode",
+				"limitidlefps_descr": "Reduces fps when idle for a while, 40 seconds by default (by setting vsync to a high number)\nCamera movement will break idle mode",
+				"limitidlefps_delay": "idle delay",
+				"limitidlefps_delay_descr": "How many seconds without any input or camera movement before the fps gets reduced",
 				"msaa": "Anti Aliasing",
 				"msaa_descr": "Enables multisample anti-aliasing. NOTE: Can be expensive!",
 				"msaa_amd_warning": "AMD graphics cards can become unstable or crash with Anti-Aliasing set above x2.",
@@ -2143,6 +2156,8 @@
 				"sepiatone_shadeui": "affect the UI",
 				"cus": "Advanced Model Shading",
 				"cus_descr": "Enables: depth texture, looking damaged, lights that blink, environment lighting, moving tank tracks.",
+				"unitoutlines": "Unit outlines",
+				"unitoutlines_descr": "Draws a dark outline around all units, so they stand out more from dark or busy terrain.\nNeeds advanced model shading. Costs performance, more so with many units on screen.",
 				"darkenmap": "Darken map",
 				"darkenmap_descr": "Darkens the whole map (not the units)",
 				"advmapshading": "Advanced Map Shading",
@@ -2224,6 +2239,8 @@
 				"lighteffects_buildlights_descr": "Adds rotating construction builder lights to units",
 				"distortioneffects": "Distortion effects",
 				"distortioneffects_descr": "Add distortions to all kinds of explosions",
+				"distortioneffects_strength": "strength",
+				"distortioneffects_strength_descr": "Set how strongly heat haze, shockwaves and motion blur distort the view",
 				"dof": "Depth of Field",
 				"dof_descr": "Applies out of focus blur",
 				"dof_autofocus": "autofocus",
@@ -2599,13 +2616,15 @@
 				"metalspots": "Metalspots",
 				"metalspots_descr": "Shows a circle around (unoccupied) metal spots with the amount of metal in it",
 				"metalspots_opacity": "opacity",
+				"metalspots_opacity_descr": "Set how visible the circles around metal spots are",
 				"metalspots_values": "show values",
 				"metalspots_values_descr": "Display metal values (during game)\nPre-gamestart or when in metalmap view (f4) this will always be shown\n\nNote that it's significantly more costly to draw the text values",
 				"metalspots_metalviewonly": "limit to F4 (metalmap) view",
-				"metalspots_metalviewonly_descr": "Limit display to only during pre-gamestart or when in metalmap view (f4)",
+				"metalspots_metalviewonly_descr": "Limit display of metal and geothermal spots to only during pre-gamestart or when in metalmap view (f4)",
 				"geospots": "Geothermals",
 				"geospots_descr": "Shows a circle around (unoccupied) geothermal spots",
 				"geospots_opacity": "opacity",
+				"geospots_opacity_descr": "Set how visible the circles around geothermal spots are",
 				"healthbars": "Health bars",
 				"healthbarsscale": "scale",
 				"healthbarsheight": "thickness",
@@ -2738,7 +2757,7 @@
 				"networksmoothing": "Network smoothing",
 				"networksmoothing_descr": "Adds additional delay to assure smooth gameplay and stability\nDisable for increased responsiveness: if you have a quality network connection",
 				"autoquit": "Auto quit",
-				"autoquit_descr": "Automatically quits after the game ends.\n...unless the mouse has been moved within a few seconds.",
+				"autoquit_descr": "Automatically quits after the game ends.\n...unless there has been mouse or keyboard input within a few seconds.",
 				"quickstartsuggestions": "Auto-generate Quick Start suggestions",
 				"quickstartsuggestions_descr": "Automatically fill the pregame build queue with suggested structures when you choose a start position",
 				"smartselect_includebuildings": "Include structures in area-selection",
@@ -2926,11 +2945,11 @@
 				"squadSelection_mruSize": "Recent-squad cycle size",
 				"squadSelection_mruSize_descr": "How many recent squads the `squad_cycle_recent` action cycles through.",
 				"squadSelection_excludeConstructors": "Exclude constructors & commanders",
-				"squadSelection_excludeConstructors_descr": "When on, basic constructors and commanders are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")\nWarning: changing this rebuilds all squads.",
+				"squadSelection_excludeConstructors_descr": "When on, basic constructors and commanders are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")",
 				"squadSelection_excludeResurrectionUnits": "Exclude resurrection units",
-				"squadSelection_excludeResurrectionUnits_descr": "When on, resurrection units are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")\nWarning: changing this rebuilds all squads.",
+				"squadSelection_excludeResurrectionUnits_descr": "When on, resurrection units are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")",
 				"squadSelection_excludeCombatEngineers": "Exclude combat engineers",
-				"squadSelection_excludeCombatEngineers_descr": "When on, combat engineers are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")\nWarning: changing this rebuilds all squads.",
+				"squadSelection_excludeCombatEngineers_descr": "When on, combat engineers are never tracked as squad units. Independent of your manual exclusion list. (manual exclusion: \"/squad_setting add|remove excludedUnitTypes <unitName>\")",
 				"squadSelection_hullDisplayMode": "Squad hulls",
 				"squadSelection_hullDisplayMode_descr": "Convex hull outlines around squads; 'Manual squads only' excludes the automatic ones.",
 				"squadSelection_hullDisplayMode_opt1": "Off",

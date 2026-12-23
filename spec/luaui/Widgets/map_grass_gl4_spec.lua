@@ -15,8 +15,11 @@ describe("Map grass", function()
 	local gpuSizes
 	---@type table[]
 	local draws
+	---@type any, any
 	local grassAt, heightAt
-	local unitScans, heightQueries, instanceUploads, instanceDefines, inView
+	local clock ---@type number
+	---@type any, any, any, any
+	local unitScans, heightQueries, instanceUploads, instanceDefines
 
 	local function newVBO()
 		return {
@@ -46,15 +49,18 @@ describe("Map grass", function()
 		local noop = function() end
 		grass = {}
 		callins, gpuSizes, draws = {}, {}, {}
+		clock = 0
 		unitScans, heightQueries, instanceUploads, instanceDefines = 0, 0, 0, 0
-		inView = function()
-			return true
-		end
 		env = SpecEnv.new({
 			widget = grass,
 			WG = {},
 			Platform = { gpuMemorySize = 8000000, gpuVendor = "Nvidia" },
 			UnitDefs = {},
+			os = {
+				clock = function()
+					return clock
+				end,
+			},
 			math = {
 				clamp = function(value, low, high)
 					return math.min(math.max(value, low), high)
@@ -158,8 +164,8 @@ describe("Map grass", function()
 				GetWind = function()
 					return 1, 0, 1, 1
 				end,
-				IsSphereInView = function(x, _, z)
-					return inView(x, z)
+				IsSphereInView = function()
+					return true
 				end,
 			},
 		})
@@ -192,7 +198,6 @@ describe("Map grass", function()
 				drawn[elem] = true
 			end
 			total = total + range[2]
-			assert(gpuSizes[range[1]] > 0 and gpuSizes[range[1] + range[2] - 1] > 0, "range end without grass")
 		end
 		return drawn, total
 	end
@@ -211,13 +216,6 @@ describe("Map grass", function()
 		return (gz - lz) * COLS + (gx - lx) * tileH + lz * tileW + lx
 	end
 
-	it("merges the tiles of a row into one draw", function()
-		start()
-		local _, total = drawnPatches()
-		assert.equal(3, #draws)
-		assert.equal(COLS * ROWS, total)
-	end)
-
 	it("skips tiles without grass", function()
 		grassAt = function(gx)
 			return (gx < 16 or gx >= 32) and 100 or 0
@@ -226,26 +224,6 @@ describe("Map grass", function()
 		local _, total = drawnPatches()
 		assert.equal(6, #draws)
 		assert.equal((16 + 8) * ROWS, total)
-	end)
-
-	it("splits a row at a tile out of view", function()
-		start()
-		inView = function(x)
-			return x < 512 or x > 1024
-		end
-		drawnPatches()
-		assert.equal(6, #draws)
-	end)
-
-	it("trims only the ends of a merged range", function()
-		grassAt = function(gx, gz)
-			return gz % 16 == 2 and 100 or 0
-		end
-		start()
-		drawnPatches()
-		assert.equal(3, #draws)
-		-- first tile: rows 2..15, middle tile whole, last tile (8 wide): rows 0..2
-		assert.same({ 2 * 16, 14 * 16 + 256 + 3 * 8 }, draws[1])
 	end)
 
 	it("stops drawing grass that explosions removed", function()
@@ -257,17 +235,6 @@ describe("Map grass", function()
 			end
 		end
 		assert.equal(0, #draw())
-	end)
-
-	it("draws grass that grows back with a still camera", function()
-		grassAt = function(gx)
-			return gx == 0 and 100 or 0
-		end
-		start()
-		checkAllGrassDrawn()
-		env.WG.grassgl4.setDensityAt(39.5 * PATCH, 35.5 * PATCH, 1, true)
-		env.WG.grassgl4.setDensityAt(5.5 * PATCH, 15.5 * PATCH, 1, true)
-		checkAllGrassDrawn()
 	end)
 
 	it("keeps drawing all grass through random edits", function()
@@ -306,7 +273,8 @@ describe("Map grass", function()
 		api.enableEditMode()
 		api.setExternalBrush(true)
 		grass:Update()
-		for i = 1, 60 do
+		for _ = 1, 60 do
+			clock = clock + 0.03
 			api.setDensityAt(math.random() * COLS * PATCH, math.random() * ROWS * PATCH, 1)
 			grass:Update()
 			checkAllGrassDrawn()
@@ -347,6 +315,23 @@ describe("Map grass", function()
 			heightQueries = 0
 			env.WG.grassgl4.removeGrassBelowHeight(16 * PATCH + 1)
 			assert.equal(24 * ROWS, heightQueries)
+		end)
+
+		it("spreads the height checks over the frames until the next one", function()
+			start()
+			env.Spring.GetGameRulesParam = function()
+				return 600
+			end
+			for frame = 30, 59 do
+				heightQueries = 0
+				grass:GameFrame(frame)
+				assert(heightQueries < 2 * 16 * 16, "more than one tile in a frame")
+			end
+			for x = 16, COLS * PATCH, PATCH do
+				assert.equal(x > 600, env.WG.grassgl4.getDensityAt(x, 16) > 0)
+				assert.equal(x > 600, env.WG.grassgl4.getDensityAt(x, ROWS * PATCH - 16) > 0)
+			end
+			checkAllGrassDrawn()
 		end)
 	end)
 

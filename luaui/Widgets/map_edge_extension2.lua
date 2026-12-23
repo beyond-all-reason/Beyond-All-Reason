@@ -39,8 +39,6 @@ local hasBadCulling = false -- AMD+Linux combo: face culling drops half the tris
 
 local spIsAABBInView = Spring.IsAABBInView
 local spGetGroundExtremes = Spring.GetGroundExtremes
-local spGetCameraPosition = Spring.GetCameraPosition
-local spGetCameraDirection = Spring.GetCameraDirection
 local mapSizeX, mapSizeZ = Game.mapSizeX, Game.mapSizeZ
 
 --------------------------------------------------------------------------------
@@ -310,19 +308,19 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local function Distance2(x1, y1, z1, x2, y2, z2)
-	local dx, dy, dz = x1 - x2, y1 - y2, z1 - z2
-	return dx * dx + dy * dy + dz * dz
-end
-
--- presumes normalized vectors
-local function DotProduct(x1, y1, z1, x2, y2, z2)
-	return x1 * x2 + y1 * y2 + z1 * z2
-end
-
 local borderMargin = 40
-local cachedCameraPosDir = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
-local cachedMinY, cachedMaxY
+-- { flipX, flipZ, offsetX, offsetZ, and the area the mirror covers: x1, z1, x2, z2 }
+local mirrors = {
+	{ 1, 1, -1, -1, -mapSizeX, -mapSizeZ, borderMargin, borderMargin }, -- TL
+	{ 1, 0, -1, 0, -mapSizeX, -borderMargin, 0, mapSizeZ }, -- ML
+	{ 1, 1, -1, 1, -mapSizeX, mapSizeZ - borderMargin, borderMargin, mapSizeZ * 2 }, -- BL
+	{ 0, 1, 0, -1, -borderMargin, -mapSizeZ, mapSizeX + borderMargin, borderMargin }, -- TM
+	{ 0, 1, 0, 1, -borderMargin, mapSizeZ - borderMargin, mapSizeX + borderMargin, mapSizeZ * 2 }, -- BM
+	{ 1, 1, 1, -1, mapSizeX - borderMargin, -mapSizeZ, mapSizeX * 2, borderMargin }, -- TR
+	{ 1, 0, 1, 0, mapSizeX - borderMargin, -borderMargin, mapSizeX * 2, mapSizeZ }, -- MR
+	{ 1, 1, 1, 1, mapSizeX - borderMargin, mapSizeZ - borderMargin, mapSizeX * 2, mapSizeZ * 2 }, -- BR
+}
+local visibleMirrors = 0 -- bitmask over mirrors
 
 local function AddMirror(flipX, flipZ, offsetX, offsetZ)
 	local n = #mirrorParams
@@ -340,66 +338,31 @@ local function AddMirror(flipX, flipZ, offsetX, offsetZ)
 end
 
 local function UpdateMirrorParams()
-	local cpX, cpY, cpZ = spGetCameraPosition()
-	local cdX, cdY, cdZ = spGetCameraDirection()
 	local initMinY, initMaxY, currMinY, currMaxY = spGetGroundExtremes()
 	local minY = currMinY or initMinY
 	local maxY = currMaxY or initMaxY
 
-	local checkInView = false
-	if minY ~= cachedMinY or maxY ~= cachedMaxY then
-		checkInView = true
-		cachedMinY = minY
-		cachedMaxY = maxY
+	local visible, bit = 0, 1
+	for i = 1, #mirrors do
+		local m = mirrors[i]
+		if spIsAABBInView(m[5], minY, m[6], m[7], maxY, m[8]) then
+			visible = visible + bit
+		end
+		bit = bit * 2
 	end
-
-	if Distance2(cpX, cpY, cpZ, cachedCameraPosDir[1], cachedCameraPosDir[2], cachedCameraPosDir[3]) > 900 then
-		checkInView = true
-		cachedCameraPosDir[1] = cpX
-		cachedCameraPosDir[2] = cpY
-		cachedCameraPosDir[3] = cpZ
-	end
-
-	if
-		checkInView
-		or DotProduct(cdX, cdY, cdZ, cachedCameraPosDir[4], cachedCameraPosDir[5], cachedCameraPosDir[6]) < 0.95
-	then
-		checkInView = true
-		cachedCameraPosDir[4] = cdX
-		cachedCameraPosDir[5] = cdY
-		cachedCameraPosDir[6] = cdZ
-	end
-
-	if not checkInView then
+	if visible == visibleMirrors then
 		return
 	end
+	visibleMirrors = visible
 
 	mirrorParams = {}
 	hasSideMirrorX, hasSideMirrorZ, hasCornerMirror = false, false, false
-
-	if spIsAABBInView(-mapSizeX, minY, -mapSizeZ, borderMargin, maxY, borderMargin) then
-		AddMirror(1, 1, -1, -1) -- TL
-	end
-	if spIsAABBInView(-mapSizeX, minY, -borderMargin, 0, maxY, mapSizeZ) then
-		AddMirror(1, 0, -1, 0) -- ML
-	end
-	if spIsAABBInView(-mapSizeX, minY, mapSizeZ - borderMargin, borderMargin, maxY, mapSizeZ * 2) then
-		AddMirror(1, 1, -1, 1) -- BL
-	end
-	if spIsAABBInView(-borderMargin, minY, -mapSizeZ, mapSizeX + borderMargin, maxY, borderMargin) then
-		AddMirror(0, 1, 0, -1) -- TM
-	end
-	if spIsAABBInView(-borderMargin, minY, mapSizeZ - borderMargin, mapSizeX + borderMargin, maxY, mapSizeZ * 2) then
-		AddMirror(0, 1, 0, 1) -- BM
-	end
-	if spIsAABBInView(mapSizeX - borderMargin, minY, -mapSizeZ, mapSizeX * 2, maxY, borderMargin) then
-		AddMirror(1, 1, 1, -1) -- TR
-	end
-	if spIsAABBInView(mapSizeX - borderMargin, minY, -borderMargin, mapSizeX * 2, maxY, mapSizeZ) then
-		AddMirror(1, 0, 1, 0) -- MR
-	end
-	if spIsAABBInView(mapSizeX - borderMargin, minY, mapSizeZ - borderMargin, mapSizeX * 2, maxY, mapSizeZ * 2) then
-		AddMirror(1, 1, 1, 1) -- BR
+	for i = 1, #mirrors do
+		if visible % 2 == 1 then
+			local m = mirrors[i]
+			AddMirror(m[1], m[2], m[3], m[4])
+		end
+		visible = math.floor(visible / 2)
 	end
 
 	if #mirrorParams > 0 then

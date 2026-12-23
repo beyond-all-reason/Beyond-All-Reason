@@ -25,13 +25,15 @@ local DEFAULT_OPACITY = 0.5
 local DEFAULT_COLOR = { 0.9, 0.5, 1, DEFAULT_OPACITY }
 
 local highlightUnitNames = {}
-local prevMapDrawMode, prevSpectatingFullView
 
 local SpringGetAllFeatures = Spring.GetAllFeatures
 local SpringGetFeatureResurrect = Spring.GetFeatureResurrect
 local SpringGetFeatureTeam = Spring.GetFeatureTeam
 local SpringGetSpectatingState = Spring.GetSpectatingState
-local SpringGetMapDrawMode = Spring.GetMapDrawMode
+local SpringGetLocalAllyTeamID = Spring.GetLocalAllyTeamID
+
+local _, fullView = SpringGetSpectatingState()
+local myAllyTeamID = SpringGetLocalAllyTeamID()
 
 -- GL4
 
@@ -182,9 +184,11 @@ local function addHighlight(featureID, noUpload)
 		if useTeamColor then
 			local featureTeamID = SpringGetFeatureTeam(featureID)
 
-			if featureTeamID ~= nil then
+			if featureTeamID ~= nil and featureTeamID >= 0 then -- -1: belongs to no allyteam
 				local r, g, b = Spring.GetTeamColor(featureTeamID)
-				color = { r, g, b, DEFAULT_OPACITY }
+				if r then
+					color = { r, g, b, DEFAULT_OPACITY }
+				end
 			end
 		end
 		pushElementInstance(instanceVBO, {
@@ -205,6 +209,9 @@ end
 -- on never seen ground under a shroud (WG.shroud): no beam until the ground is seen
 local hiddenWrecks = {} ---@type table<integer, true>
 local shroudGeneration, shroudRevision = 0, 0
+
+-- missions and scenarios make a wreck resurrectable only after its FeatureCreated: checked in the next Update
+local pendingFeatures = {} ---@type table<integer, true>
 
 local function checkAddHighlight(featureID, noUpload)
 	local resUnitName = SpringGetFeatureResurrect(featureID)
@@ -253,17 +260,24 @@ function widget:DrawWorld()
 	shader:Deactivate()
 end
 
-function widget:Update(dt)
-	local _, spectatingFullView = SpringGetSpectatingState()
-	local mapDrawMode = SpringGetMapDrawMode()
+-- wrecks slide, fall and get pushed by explosions, and there is no callin for it
+local function followMovedWrecks()
+	local instanceData, step = instanceVBO.instanceData, instanceVBO.instanceStep
+	for featureID, index in pairs(instanceVBO.instanceIDtoIndex) do
+		local x, _, z = Spring.GetFeaturePosition(featureID)
+		local offset = (index - 1) * step
+		if x and (instanceData[offset + 1] ~= x or instanceData[offset + 3] ~= z) then
+			addHighlight(featureID)
+		end
+	end
+end
 
+local followTimer = 0 ---@type number
+
+function widget:Update(dt)
 	local shroud = WG.shroud
 	local generation = shroud and shroud.generation or 0
-	if mapDrawMode ~= prevMapDrawMode then
-		checkAllFeatures()
-	elseif spectatingFullView ~= prevSpectatingFullView then
-		checkAllFeatures()
-	elseif generation ~= shroudGeneration then
+	if generation ~= shroudGeneration then
 		-- the shroud may hide wrecks again
 		checkAllFeatures()
 	elseif shroud and shroud.revision ~= shroudRevision then
@@ -276,21 +290,48 @@ function widget:Update(dt)
 	end
 	shroudGeneration, shroudRevision = generation, shroud and shroud.revision or 0
 
-	prevMapDrawMode = mapDrawMode
-	prevSpectatingFullView = spectatingFullView
+	for featureID in pairs(pendingFeatures) do
+		pendingFeatures[featureID] = nil
+		checkAddHighlight(featureID)
+	end
+
+	followTimer = followTimer + dt
+	if followTimer > 0.5 then
+		followTimer = 0
+		followMovedWrecks()
+	end
 end
 
 function widget:FeatureCreated(featureID, allyTeamID)
-	checkAddHighlight(featureID)
+	if (SpringGetFeatureResurrect(featureID) or "") == "" then
+		pendingFeatures[featureID] = true
+	else
+		checkAddHighlight(featureID)
+	end
 end
 
 function widget:FeatureDestroyed(featureID, allyTeamID)
+	pendingFeatures[featureID] = nil
 	hiddenWrecks[featureID] = nil
 	checkRemoveHighlight(featureID)
 end
 
 function widget:PlayerChanged(playerID)
-	checkAllFeatures()
+	if playerID ~= Spring.GetLocalPlayerID() then
+		return
+	end
+	local _, newFullView = SpringGetSpectatingState()
+	local newAllyTeamID = SpringGetLocalAllyTeamID()
+	if newFullView ~= fullView or newAllyTeamID ~= myAllyTeamID then
+		fullView, myAllyTeamID = newFullView, newAllyTeamID
+		checkAllFeatures()
+	end
+end
+
+function widget:TeamColorsChanged()
+	if useTeamColor and instanceVBO and instanceVBO.usedElements > 0 then
+		checkAllFeatures()
+	end
 end
 
 function widget:Initialize()

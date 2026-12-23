@@ -29,7 +29,8 @@ local drawAwards = false
 local centerX, centerY -- coords for center of screen
 local widgetX, widgetY -- coords for top left hand corner of box
 local width = 880
-local height = 520
+local baseHeight = 520 -- without the traitor and cow awards
+local height = baseHeight
 local widgetWidthScaled = mathFloor(width * widgetScale)
 local widgetHeightScaled = mathFloor(height * widgetScale)
 local quitRightX = mathFloor(100 * widgetScale)
@@ -41,12 +42,15 @@ local FirstAward, SecondAward, ThirdAward, FourthAward
 local threshold = 150000
 local CowAward
 local OtherAwards
+local offsetAdd = 100 -- height of an award
 
 local chobbyLoaded = (Spring.GetMenuName and string.find(string.lower(Spring.GetMenuName()), "chobby") ~= nil)
 
 local white = "\255" .. string.char(251) .. string.char(251) .. string.char(251)
 
 local playerListByTeam = {} -- does not contain specs
+---@type table<integer, string[]>
+local savedPlayerListByTeam = {} -- from before a LuaUI reload in this game
 
 local font, font2, titleFont
 
@@ -269,10 +273,18 @@ local function createAward(pic, award, note, noteColour, winnersTable, offset)
 	return thisAward
 end
 
+-- DrawScreen makes them again
+local function deleteLists()
+	Background = gl.DeleteList(Background)
+	FirstAward = gl.DeleteList(FirstAward)
+	SecondAward = gl.DeleteList(SecondAward)
+	ThirdAward = gl.DeleteList(ThirdAward)
+	FourthAward = gl.DeleteList(FourthAward)
+	CowAward = gl.DeleteList(CowAward)
+	OtherAwards = gl.DeleteList(OtherAwards)
+end
+
 local function createBackground()
-	if Background then
-		Background = gl.DeleteList(Background)
-	end
 	if WG.guishader then
 		WG.guishader.InsertRect(widgetX, widgetY, widgetX + widgetWidthScaled, widgetY + widgetHeightScaled, "awards")
 	end
@@ -340,33 +352,16 @@ function widget:ViewResize(viewSizeX, viewSizeY)
 	graphsRightX = mathFloor(250 * widgetScale)
 	closeRightX = mathFloor(30 * widgetScale)
 
-	if drawAwards then
-		createBackground()
-	end
+	deleteLists()
 end
 
-local function ProcessAwards(awards)
-	if not awards then
-		return
-	end
-	WG.awards = awards
+local function createAwards(awards)
 	local traitorWinner = awards.traitor[1]
 	local cowAwardWinner = awards.goldenCow[1].teamID
 	local compoundAwards = {}
 	tableInsert(compoundAwards, awards.eco[1])
 	tableInsert(compoundAwards, awards.damageReceived[1])
 	tableInsert(compoundAwards, awards.sleep[1])
-
-	-- create awards ui
-	local offsetAdd = 100
-	if traitorWinner.score > threshold then
-		height = height + offsetAdd
-	end
-	if cowAwardWinner ~= -1 then
-		height = height + offsetAdd
-	end
-
-	widget:ViewResize(spGetViewGeometry())
 
 	local offset = 120
 	if awards.ecoKill[1].teamID >= 0 then
@@ -397,6 +392,22 @@ local function ProcessAwards(awards)
 		offset = minOffset
 	end
 	OtherAwards = createAward("", 2, "", white, compoundAwards, offset)
+end
+
+local function ProcessAwards(awards)
+	if not awards then
+		return
+	end
+	WG.awards = awards
+
+	height = baseHeight
+	if awards.traitor[1].score > threshold then
+		height = height + offsetAdd
+	end
+	if awards.goldenCow[1].teamID ~= -1 then
+		height = height + offsetAdd
+	end
+	widget:ViewResize(spGetViewGeometry())
 
 	drawAwards = true
 
@@ -405,6 +416,9 @@ local function ProcessAwards(awards)
 end
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
 	if drawAwards then
 		if button ~= 1 then
 			return
@@ -477,6 +491,7 @@ function widget:DrawScreen()
 
 	if not Background then
 		createBackground()
+		createAwards(WG.awards)
 	end
 
 	glCallList(Background)
@@ -573,7 +588,7 @@ function widget:DrawScreen()
 end
 
 function widget:LanguageChanged()
-	ProcessAwards(WG.awards)
+	widget:ViewResize()
 end
 
 function widget:Initialize()
@@ -593,6 +608,14 @@ function widget:Initialize()
 				tableInsert(list, name)
 			end
 		end
+		if not list[1] then
+			-- its players are out: those from before the reload, or else the leader (gone when that one resigned)
+			list = savedPlayerListByTeam[teamID] or list
+			local _, leader, _, isAI = Spring.GetTeamInfo(teamID, false)
+			if not list[1] and not isAI and leader and leader >= 0 then
+				list[1] = Spring.GetPlayerInfo(leader, false)
+			end
+		end
 		playerListByTeam[teamID] = list
 	end
 
@@ -605,10 +628,21 @@ end
 
 function widget:Shutdown()
 	Spring.SendCommands("endgraph 0")
-	if Background then
-		gl.DeleteList(Background)
-	end
+	deleteLists()
 	if WG.guishader then
 		WG.guishader.RemoveRect("awards")
+	end
+end
+
+function widget:GetConfigData()
+	return {
+		gameID = Game.gameID or Spring.GetGameRulesParam("GameID"),
+		playerListByTeam = playerListByTeam,
+	}
+end
+
+function widget:SetConfigData(data)
+	if data.gameID and data.gameID == (Game.gameID or Spring.GetGameRulesParam("GameID")) then
+		savedPlayerListByTeam = data.playerListByTeam or {}
 	end
 end

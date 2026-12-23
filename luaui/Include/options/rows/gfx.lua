@@ -364,6 +364,20 @@ return function(model)
 			description = BAR.I18N("ui.settings.option.limitidlefps_descr"),
 			configInt = "LimitIdleFps",
 		},
+		{
+			id = "limitidlefps_delay",
+			parent = "limitidlefps",
+			group = "gfx",
+			category = types.dev,
+			name = BAR.I18N("ui.settings.option.limitidlefps_delay"),
+			type = "slider",
+			min = 15,
+			max = 300,
+			step = 5,
+			value = 40, -- keep in sync with gfx_limit_idle_fps.lua
+			description = BAR.I18N("ui.settings.option.limitidlefps_delay_descr"),
+			configInt = "LimitIdleFpsDelay",
+		},
 
 		{
 			id = "msaa",
@@ -547,6 +561,22 @@ return function(model)
 					Spring.SendCommands("luarules " .. (value and "reloadcusgl4" or "disablecusgl4"))
 				end
 			end,
+		},
+		{
+			id = "unitoutlines",
+			group = "gfx",
+			category = types.dev,
+			name = BAR.I18N("ui.settings.option.unitoutlines"),
+			type = "bool",
+			value = false,
+			description = BAR.I18N("ui.settings.option.unitoutlines_descr"),
+			widgetConfig = {
+				"Outline Shader GL4",
+				"allUnits",
+				api = "unitOutlines",
+				get = "getAllUnits",
+				set = "setAllUnits",
+			},
 		},
 
 		{
@@ -804,6 +834,25 @@ return function(model)
 			type = "bool",
 			value = GetWidgetToggleValue("Distortion GL4"),
 			description = BAR.I18N("ui.settings.option.distortioneffects_descr"),
+		},
+		{
+			id = "distortioneffects_strength",
+			parent = "distortioneffects",
+			group = "gfx",
+			category = types.dev,
+			name = BAR.I18N("ui.settings.option.distortioneffects_strength"),
+			min = 0.25,
+			max = 1.5,
+			step = 0.05,
+			type = "slider",
+			value = 1,
+			description = BAR.I18N("ui.settings.option.distortioneffects_strength_descr"),
+			widgetConfig = {
+				"Distortion GL4",
+				"intensityMultiplier",
+				api = "distortionsgl4",
+				set = "IntensityMultiplier",
+			},
 		},
 
 		{

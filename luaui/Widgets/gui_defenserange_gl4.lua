@@ -258,6 +258,7 @@ local function initUnitList()
 		armjuno = { weapons = { "ground" } },
 		armtl = { weapons = { "ground" } }, --torp launcher
 		armfhlt = { weapons = { "ground" } }, --floating hlt
+		armgplat = { weapons = { "cannon" } }, --gun platform
 		armnavaldefturret = { weapons = { "ground" } }, --cauterizer
 		armanavaldefturret = { weapons = { "ground" } }, --liquifier
 		armfrt = { weapons = { "air" } }, --floating rocket launcher
@@ -293,6 +294,7 @@ local function initUnitList()
 		corjuno = { weapons = { "ground" } },
 
 		corfhlt = { weapons = { "ground" } }, --floating hlt
+		corgplat = { weapons = { "cannon" } }, --gun platform
 		cornavaldefturret = { weapons = { "ground" } }, --cyclops
 		coranavaldefturret = { weapons = { "ground" } }, --orthrus
 		cortl = { weapons = { "ground" } }, --torp launcher
@@ -360,6 +362,13 @@ local function initUnitList()
 		scavbeacon_t2_scav = { weapons = { "ground" } },
 		scavbeacon_t3_scav = { weapons = { "ground" } },
 		scavbeacon_t4_scav = { weapons = { "ground" } },
+
+		corscavdtl = { weapons = { "ground" } }, --dragon's claw
+		corscavdtf = { weapons = { "ground" } }, --dragon's maw
+		corscavdtm = { weapons = { "ground" } }, --missile wall
+		legdtl = { weapons = { "ground" } }, --dragon's claw
+		legdtf = { weapons = { "ground" } }, --dragon's maw
+		legdtm = { weapons = { "ground" } }, --dragon's tail
 
 		armbotrail = { weapons = { "lrpc" } }, --pawn launcher
 		armlwall = { weapons = { "ground" } }, --armed wall
@@ -571,6 +580,7 @@ local shaderSourceCache = {
 -- channel holds one bit per class (the stencilMask values of colorConfig), with one mask per
 -- ally/enemy group. The stencil path remains as the fallback.
 local RangeCoverageMask = require("luaui/Include/range_coverage_mask_gl4")
+local cursorWorldPos = require("luaui/Include/cursor_world_pos")
 local maskShader = nil
 local maskFBO, maskTex -- the shared targets, fetched each draw
 local maskAcquired = false
@@ -671,9 +681,6 @@ function widget:Initialize()
 					buttonConfig[ae].cannon = value
 				end
 				spEcho(string.format("Defense Range GL4 Setting %s%s to %s", Ae, Wt, value and "on" or "off"))
-				if WG.unittrackerapi and WG.unittrackerapi.visibleUnits then
-					widget:VisibleUnitsChanged(WG.unittrackerapi.visibleUnits, nil)
-				end
 			end
 		end
 	end
@@ -733,43 +740,39 @@ local function UnitDetected(unitID, unitDefID, unitTeam, noUpload)
 	local addedrings = 0
 	for i, weaponType in pairs(unitDefRings[unitDefID].weapons) do
 		local allystring = alliedUnit and "ally" or "enemy"
-		-- We want to continue to maintain ally lists, because these ally lists will be
-		if
-			buttonConfig[allystring][weaponType] or (colorConfig.drawAllyCategoryBuildQueue and (allystring == "ally"))
-		then
-			--local weaponType = unitDefRings[unitDefID]['weapons'][weaponNum]
+		-- Classes that are switched off are kept too: isClassShown decides what gets drawn, and an enemy defense
+		-- that is out of sight by the time its class is switched on could not be found again
 
-			local weaponID = i
-			local ringParams = unitDefRings[unitDefID].rings[i]
-			if ringParams then
-				local _, y, _, mpx, mpy, mpz, _, _, _ = spGetUnitPosition(unitID, true, true)
-				local _, wpy, _, _, _, _ = Spring.GetUnitWeaponVectors(unitID, weaponID)
-				--spEcho("Defranges: unitID", unitID,x,y,z,"weaponID", weaponID, "y", y, "mpy",  mpy,"wpy", wpy)
+		local weaponID = i
+		local ringParams = unitDefRings[unitDefID].rings[i]
+		if ringParams then
+			local _, y, _, mpx, mpy, mpz, _, _, _ = spGetUnitPosition(unitID, true, true)
+			local _, wpy, _, _, _, _ = Spring.GetUnitWeaponVectors(unitID, weaponID)
+			--spEcho("Defranges: unitID", unitID,x,y,z,"weaponID", weaponID, "y", y, "mpy",  mpy,"wpy", wpy)
 
-				-- Now this is a truly terrible hack, we cache each unitDefID's max weapon turret height at position 18 in the table
-				-- so it only goes up with popups
-				local turretHeight = mathMax(ringParams[18] or 0, (wpy or mpy) - y)
-				ringParams[18] = turretHeight
+			-- Now this is a truly terrible hack, we cache each unitDefID's max weapon turret height at position 18 in the table
+			-- so it only goes up with popups
+			local turretHeight = mathMax(ringParams[18] or 0, (wpy or mpy) - y)
+			ringParams[18] = turretHeight
 
-				cacheTable[1] = mpx
-				cacheTable[2] = turretHeight
-				cacheTable[3] = mpz
-				local vaokey = allystring .. weaponType
+			cacheTable[1] = mpx
+			cacheTable[2] = turretHeight
+			cacheTable[3] = mpz
+			local vaokey = allystring .. weaponType
 
-				for j = 1, 13 do
-					cacheTable[j + 3] = ringParams[j]
-				end
-
-				local instanceID = 1000000 * i + unitID
-				pushElementInstance(defenseRangeVAOs[vaokey], cacheTable, instanceID, true, noUpload)
-				addedrings = addedrings + 1
-				if defenses[unitID] == nil then
-					--lazy creation
-					defenses[unitID] =
-						{ posx = mpx, posy = mpy, posz = mpz, vaokeys = {}, allied = alliedUnit, unitDefID = unitDefID }
-				end
-				defenses[unitID].vaokeys[instanceID] = vaokey
+			for j = 1, 13 do
+				cacheTable[j + 3] = ringParams[j]
 			end
+
+			local instanceID = 1000000 * i + unitID
+			pushElementInstance(defenseRangeVAOs[vaokey], cacheTable, instanceID, true, noUpload)
+			addedrings = addedrings + 1
+			if defenses[unitID] == nil then
+				--lazy creation
+				defenses[unitID] =
+					{ posx = mpx, posy = mpy, posz = mpz, vaokeys = {}, allied = alliedUnit, unitDefID = unitDefID }
+			end
+			defenses[unitID].vaokeys[instanceID] = vaokey
 		end
 	end
 	if addedrings == 0 then
@@ -942,6 +945,35 @@ end
 local buildUnitDefID = nil
 local buildDrawOverride = { ground = false, air = false, nuke = false, cannon = false, lrpc = false }
 
+-- The build preview is an ally ring, and shows the ally rings of its class while it lasts
+local function isClassShown(allyState, weaponType)
+	return buttonConfig[allyState][weaponType] or (allyState == "ally" and buildDrawOverride[weaponType])
+end
+
+-- The unitDefID being placed right now, or nil. Before the game starts builds are queued through the pregame build
+-- widget instead of an active command; it keeps its picked unit after the start.
+local function getPlacedUnitDefID()
+	local cmdID = select(2, Spring.GetActiveCommand())
+	if cmdID then
+		return cmdID < 0 and -cmdID or nil
+	end
+	if Spring.GetGameFrame() > 0 then
+		return nil
+	end
+	local pregameBuild = WG["pregame-build"]
+	return pregameBuild and pregameBuild.getPreGameDefID and pregameBuild.getPreGameDefID()
+end
+
+-- Stands in for the turret height of a unit type until one has been seen
+local modelMidHeights = {}
+local function getModelMidHeight(unitDefID)
+	if not modelMidHeights[unitDefID] then
+		local dimensions = Spring.GetUnitDefDimensions(unitDefID)
+		modelMidHeights[unitDefID] = dimensions and dimensions.midy or 0
+	end
+	return modelMidHeights[unitDefID]
+end
+
 function widget:Update(dt)
 	--spec, fullview = spGetSpectatingState()
 	--if spec then
@@ -1016,7 +1048,6 @@ function widget:Update(dt)
 		--spEcho("removestep", removestep , scanned)
 	end
 	-- DRAW THE ATTACK RING FOR THE ACTIVELY BUILDING UNIT
-	local cmdID = select(2, Spring.GetActiveCommand())
 	-- remove from queue every frame cause mouse will probably move anyway
 	-- we kinda also need to remove if the allyenemy state changed
 	if buildUnitDefID ~= nil then
@@ -1034,24 +1065,15 @@ function widget:Update(dt)
 				end
 			end
 		end
-		buildUnitDefID = nil
 	end
 
-	if cmdID ~= nil and (cmdID < 0) then
-		buildUnitDefID = -1 * cmdID
+	buildUnitDefID = getPlacedUnitDefID()
+	if buildUnitDefID then
 		if unitDefRings[buildUnitDefID] then
 			-- only add to ally, independent of buttonconfig (ugh)
-			-- todo, this won't show the respective attack range ring if the button for it is off.
-			-- Ergo we should rather gate addition on buttonConfig in visibleUnitCreated
-			-- instead of during the draw pass
-
-			local mx, my, _, _, _, _ = Spring.GetMouseState()
-			local _, coords = Spring.TraceScreenRay(mx, my, true)
-			--spEcho(cmdID, "Attempting to draw rings at")
-			--spEcho(mx, my, coords[1], coords[2], coords[3])
-
-			if coords and coords[1] and coords[2] and coords[3] then
-				local bpx, bpy, bpz = Spring.Pos2BuildPos(buildUnitDefID, coords[1], coords[2], coords[3])
+			local x, y, z = cursorWorldPos()
+			if x then
+				local bpx, _, bpz = Spring.Pos2BuildPos(buildUnitDefID, x, y, z, Spring.GetBuildFacing())
 				for i, weaponType in pairs(unitDefRings[buildUnitDefID].weapons) do
 					local allystring = "ally"
 					buildDrawOverride[weaponType] = true
@@ -1060,7 +1082,7 @@ function widget:Update(dt)
 						local ringParams = unitDefRings[buildUnitDefID].rings[i]
 						if ringParams then
 							cacheTable[1] = bpx
-							cacheTable[2] = ringParams[18]
+							cacheTable[2] = ringParams[18] or getModelMidHeight(buildUnitDefID)
 							cacheTable[3] = bpz
 							for j = 1, 13 do
 								cacheTable[j + 3] = ringParams[j]
@@ -1118,9 +1140,7 @@ local function DRAWRINGS(primitiveType, linethickness, classes, alpha)
 			local defRangeClass = allyState .. wt
 			local iT = defenseRangeVAOs[defRangeClass]
 
-			-- if we might have queued buildings here, and we already discarded addition of unwanted rings based on buttonConfig in visibleUnitCreated
-
-			if iT.usedElements > 0 and (buttonConfig[allyState][wt] or buildDrawOverride[wt]) then
+			if iT.usedElements > 0 and isClassShown(allyState, wt) then
 				defenseRangeShader:SetUniform("cannonmode", colorConfig[wt].cannonMode and 1 or 0)
 				defenseRangeShader:SetUniform("lineAlphaUniform", colorConfig[wt][alpha])
 				if linethickness then
@@ -1140,7 +1160,7 @@ end
 local function groupHasMergedRings(allyState)
 	for _, wt in ipairs(stenciledrings) do
 		local iT = defenseRangeVAOs[allyState .. wt]
-		if iT.usedElements > 0 and (buttonConfig[allyState][wt] or buildDrawOverride[wt]) then
+		if iT.usedElements > 0 and isClassShown(allyState, wt) then
 			return true
 		end
 	end
@@ -1162,7 +1182,7 @@ local function drawCoverageMask(allyState)
 	maskShader:SetUniform("staticUnits", 1.0)
 	for _, wt in ipairs(stenciledrings) do
 		local iT = defenseRangeVAOs[allyState .. wt]
-		if iT.usedElements > 0 and (buttonConfig[allyState][wt] or buildDrawOverride[wt]) then
+		if iT.usedElements > 0 and isClassShown(allyState, wt) then
 			glClear(GL.DEPTH_BUFFER_BIT, 1.0)
 			maskShader:SetUniform("cannonmode", colorConfig[wt].cannonMode and 1 or 0)
 			maskShader:SetUniform("maskWriteValue", colorConfig[wt].stencilMask / 255)
@@ -1183,7 +1203,7 @@ local function drawOuterRingsMasked(allyState)
 	defenseRangeShader:SetUniform("maskClip", 1.0)
 	for _, wt in ipairs(stenciledrings) do
 		local iT = defenseRangeVAOs[allyState .. wt]
-		if iT.usedElements > 0 and (buttonConfig[allyState][wt] or buildDrawOverride[wt]) then
+		if iT.usedElements > 0 and isClassShown(allyState, wt) then
 			defenseRangeShader:SetUniform("cannonmode", colorConfig[wt].cannonMode and 1 or 0)
 			defenseRangeShader:SetUniform("lineAlphaUniform", colorConfig[wt].externalalpha)
 			defenseRangeShader:SetUniform("maskChannelBit", colorConfig[wt].stencilMask)

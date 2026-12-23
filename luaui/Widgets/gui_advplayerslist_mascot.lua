@@ -18,6 +18,8 @@ local mathPi = math.pi
 local mathRandom = math.random
 local tableInsert = table.insert
 
+local vsx, vsy = Spring.GetViewGeometry()
+
 ---------------------------------------------------------------------------------------------------
 --  Config
 ---------------------------------------------------------------------------------------------------
@@ -587,6 +589,11 @@ function widget:Shutdown()
 			glDeleteList(drawlist[i])
 		end
 	end
+end
+
+function widget:ViewResize()
+	vsx, vsy = Spring.GetViewGeometry()
+	updatePosition()
 end
 
 function widget:PlayerChanged(playerID)

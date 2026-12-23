@@ -92,62 +92,47 @@ function widget:Initialize()
 	end
 end
 
-local function tsp(rList, tList, dx, dz)
-	dx = dx or 0
-	dz = dz or 0
-	tList = tList or {}
+-- appends one unit's items to tList, each time the one closest to the previous; empties rList
+local function tsp(rList, tList)
+	local dx, dz = 0, 0
 
-	if rList == nil then
-		return
-	end
+	for count = #rList, 1, -1 do
+		local closestDist
+		local closestIndex
 
-	local closestDist
-	local closestItem
-	local closestIndex
-
-	for i = 1, #rList do
-		local item = rList[i]
-		if item ~= nil and item ~= 0 then
-			local distx, distz = item[1] - dx, item[2] - dz
-			local dist = abs(distx) + abs(distz)
+		for i = 1, count do
+			local item = rList[i]
+			local dist = abs(item[1] - dx) + abs(item[2] - dz)
 			if closestDist == nil or dist < closestDist then
 				closestDist = dist
-				closestItem = item
 				closestIndex = i
 			end
 		end
-	end
 
-	if closestItem == nil then
-		return tList
+		local closestItem = rList[closestIndex]
+		dx, dz = closestItem[1], closestItem[2]
+		tList[#tList + 1] = closestItem
+		rList[closestIndex] = rList[count]
+		rList[count] = nil
 	end
-
-	tList[#tList + 1] = closestItem
-	rList[closestIndex] = 0
-	return tsp(rList, tList, closestItem[1], closestItem[2])
 end
 
 local function stationary(rList)
 	local sList = {}
 	local sKeys = {}
 	local sKeysCount = 0
-	local lastKey, lastItem
-	local lastItemCount = 0
 	for i = 1, #rList do
 		local item = rList[i]
 		local dx, dz = item[1], item[2]
 
 		local theta = atan2(dx, dz)
-		if lastKey ~= theta then
+		local values = sList[theta]
+		if not values then
 			sKeysCount = sKeysCount + 1
 			sKeys[sKeysCount] = theta
-			lastItem = { item }
-			lastItemCount = 1
-			sList[theta] = lastItem
+			sList[theta] = { item }
 		else
-			lastItemCount = lastItemCount + 1
-			lastItem[lastItem] = item
-			sList[theta] = lastItem
+			values[#values + 1] = item
 		end
 	end
 
@@ -246,9 +231,8 @@ function widget:CommandNotify(id, params, options)
 	local commandHeight = Spring.GetGroundHeight(x, z)
 
 	local mobiles, stationaries = {}, {}
-	local mobileb, stationaryb = false, false
 
-	local rUnits = {}
+	local rUnits = {} ---@type table<integer, table>
 	local rUnitsCount = 0
 	local sUnits = GetSelectedUnits()
 
@@ -261,10 +245,8 @@ function widget:CommandNotify(id, params, options)
 		if unitCanReclaim[udid] then
 			if not unitCanMove[udid] then
 				stationaries[uid] = unitBuildDistance[udid]
-				stationaryb = true
 			else
 				mobiles[uid] = unitBuildDistance[udid]
-				mobileb = true
 			end
 
 			local ux, _, uz = GetUnitPosition(uid)
@@ -283,7 +265,7 @@ function widget:CommandNotify(id, params, options)
 				end
 			end
 			rUnitsCount = rUnitsCount + 1
-			rUnits[rUnitsCount] = { uid = uid, ux = ux, uz = uz }
+			rUnits[rUnitsCount] = { uid = uid, ux = ux, uz = uz, items = {} }
 		end
 	end
 
@@ -295,12 +277,14 @@ function widget:CommandNotify(id, params, options)
 		-- under a shroud, features on never seen ground are left out
 		local shroud = WG.shroud
 		shroud = shroud and shroud.active and shroud
+		local anyHidden = false
 		for i = 1, #features, 1 do
 			local featureID = features[i]
 			local _, featY, _ = GetFeaturePosition(featureID)
 			local featM, _, featE = GetFeatureResources(featureID)
 			if shroud and shroud.isFeatureHidden(featureID) then
 				featY = 0
+				anyHidden = true
 			end
 			if featY < 0 then
 				if featM > 0 then
@@ -334,6 +318,12 @@ function widget:CommandNotify(id, params, options)
 			filteredFeatures = retw
 		end
 
+		-- nothing to pick by type: leave it to the engine's own area reclaim, unless that would
+		-- take features hidden by the shroud
+		if #filteredFeatures == 0 then
+			return anyHidden
+		end
+
 		for i = 1, #filteredFeatures do
 			local fid = filteredFeatures[i]
 			if fid ~= nil then
@@ -346,7 +336,7 @@ function widget:CommandNotify(id, params, options)
 					if mobiles[uid] ~= nil then
 						if not (options.shift or options.meta) or checkNoDuplicateOrder(uid, fid) then
 							mListCount = mListCount + 1
-							mList[mListCount] = item
+							unit.items[#unit.items + 1] = item
 						end
 					elseif stationaries[uid] ~= nil then
 						if
@@ -369,19 +359,13 @@ function widget:CommandNotify(id, params, options)
 			end
 		end
 
-		local issued = false
-		if mobileb then
-			mList = tsp(mList)
-			issue(mList, options.shift, options.meta)
-			issued = true
+		for ui = 1, #rUnits do
+			tsp(rUnits[ui].items, mList)
 		end
+		issue(mList, options.shift, options.meta)
+		issue(stationary(sList), options.shift, options.meta)
 
-		if stationaryb then
-			sList = stationary(sList)
-			issue(sList, options.shift, options.meta)
-			issued = true
-		end
-
-		return issued
+		-- also when nothing was issued: all duplicates or out of a turret's range
+		return true
 	end
 end

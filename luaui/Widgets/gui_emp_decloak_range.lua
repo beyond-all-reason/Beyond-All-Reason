@@ -8,7 +8,7 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "EMP + decloak range",
-		desc = "When spy/gremlin is selected, displays EMP range always and decloak range only while cloaked; main-pass opacity pulses per prop",
+		desc = "Shows the EMP range of selected spies, and the decloak range of selected units while they are cloaked",
 		author = "[teh]decay, updated by ChatGPT + Maxie12",
 		date = "01 August 2026",
 		license = "The BSD License",
@@ -24,13 +24,9 @@ local mathMin = math.min
 local mathSin = math.sin
 local mathPi = math.pi
 
--- Localized Spring API for performance
-local spGetSpectatingState = Spring.GetSpectatingState
-
 --------------------------------------------------------------------------------
 -- OPTIONS
 --------------------------------------------------------------------------------
-local onlyDrawRangeWhenSelected = true
 local fadeOnCameraDistance = true
 local opacityMultiplier = 1.0
 local fadeMultiplier = 1.2 -- lower value: fades out sooner
@@ -54,13 +50,9 @@ local glLineWidth = gl.LineWidth
 local glDepthTest = gl.DepthTest
 local glDrawGroundCircle = gl.DrawGroundCircle
 
-local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
-local spGetTeamList = Spring.GetTeamList
 local spGetCameraPosition = Spring.GetCameraPosition
 local spGetUnitPosition = Spring.GetUnitPosition
 local spIsSphereInView = Spring.IsSphereInView
-local spIsUnitSelected = Spring.IsUnitSelected
-local spValidUnitID = Spring.ValidUnitID
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
 local spGetGameSeconds = Spring.GetGameSeconds
@@ -72,147 +64,59 @@ local spGetGameSeconds = Spring.GetGameSeconds
 --------------------------------------------------------------------------------
 -- GAME STATE
 --------------------------------------------------------------------------------
-local spec, fullview = spGetSpectatingState()
 local chobbyInterface
-local units = {} -- [unitID] = { decloakDist, empRadius }
+local selectedProps = {} -- [unitID] = { decloakDist, empRadius }, only selected units with a range to draw
+local drawing = true -- the DrawWorldPreUnit callin is in use, as it is when the widget loads
 
 --------------------------------------------------------------------------------
--- DETECT SPY / GREMLIN UNITS AND THEIR RADII
+-- DETECT CLOAKABLE UNITS AND SPIES, AND THEIR RADII
 --------------------------------------------------------------------------------
 local lower = string.lower
-local isSpy, isGremlin = {}, {}
+local rangeProps = {} -- [unitDefID] = { decloakDist, empRadius }
 for udid, ud in pairs(UnitDefs) do
 	local name = ud.name:lower()
-	local decloakDist = ud.mincloakdistance or ud.decloakDistance or 0
+	local decloakDist = ud.canCloak and ud.decloakDistance or 0
+	local empRadius = 0
 	if name:find("spy") or name:find("armamex") then
 		-- spy's EMP radius from its self-destruct weapon
-		local wdefName = lower(ud.selfDExplosion)
-		local wdef = WeaponDefNames[wdefName]
+		local wdef = WeaponDefNames[lower(ud.selfDExplosion)]
 		if wdef then
-			isSpy[udid] = { decloakDist, WeaponDefs[wdef.id].damageAreaOfEffect }
-		else
-			isSpy[udid] = { decloakDist, 0 }
+			empRadius = WeaponDefs[wdef.id].damageAreaOfEffect
 		end
 	end
-	if
-		name:find("armgremlin")
-		or name:find("armamb")
-		or name:find("armpb")
-		or name:find("armferret")
-		or name:find("armckfus")
-		or name:find("armsnipe")
-		or name:find("armshockwave")
-		or name:find("eyes")
-		or name:find("mine")
-		or name:find("armcom")
-		or name:find("corcom")
-		or name:find("legcom")
-		or name:find("corsktl")
-	then
-		isGremlin[udid] = decloakDist
+	if decloakDist > 0 or empRadius > 0 then
+		rangeProps[udid] = { decloakDist, empRadius }
 	end
-end
-
--- Build a combined DefID list for GetTeamUnitsByDefs
-local spyGremlinDefIDList = {}
-local spyGremlinDefIDSet = {}
-for udid, _ in pairs(isSpy) do
-	if not spyGremlinDefIDSet[udid] then
-		spyGremlinDefIDList[#spyGremlinDefIDList + 1] = udid
-		spyGremlinDefIDSet[udid] = true
-	end
-end
-for udid, _ in pairs(isGremlin) do
-	if not spyGremlinDefIDSet[udid] then
-		spyGremlinDefIDList[#spyGremlinDefIDList + 1] = udid
-		spyGremlinDefIDSet[udid] = true
-	end
-end
-
-local function addSpy(unitID, unitDefID)
-	local props = isSpy[unitDefID]
-	units[unitID] = { props[1], props[2] }
-end
-
-local function addGremlin(unitID, unitDefID)
-	units[unitID] = { isGremlin[unitDefID], 0 }
 end
 
 --------------------------------------------------------------------------------
--- UNIT TRACKING CALLBACKS
+-- SELECTION TRACKING
 --------------------------------------------------------------------------------
+function widget:SelectionChanged(sel)
+	selectedProps = {}
+	for i = 1, #sel do
+		local unitDefID = spGetUnitDefID(sel[i])
+		selectedProps[sel[i]] = unitDefID and rangeProps[unitDefID]
+	end
+	local hasRanges = next(selectedProps) ~= nil
+	if hasRanges == drawing then
+		return
+	end
+	drawing = hasRanges
+	if drawing then
+		widgetHandler:UpdateCallIn("DrawWorldPreUnit")
+	else
+		widgetHandler:RemoveCallIn("DrawWorldPreUnit")
+	end
+end
+
 function widget:Initialize()
-	units = {}
-	if #spyGremlinDefIDList == 0 then
-		return
-	end
-	for _, teamID in ipairs(spGetTeamList()) do
-		local teamUnits = spGetTeamUnitsByDefs(teamID, spyGremlinDefIDList)
-		if teamUnits then
-			for i = 1, #teamUnits do
-				local unitID = teamUnits[i]
-				local udid = spGetUnitDefID(unitID)
-				if isSpy[udid] then
-					addSpy(unitID, udid)
-				elseif isGremlin[udid] then
-					addGremlin(unitID, udid)
-				end
-			end
-		end
-	end
-end
-
-function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
-	if not spValidUnitID(unitID) then
-		return
-	end
-	if isSpy[unitDefID] then
-		addSpy(unitID, unitDefID)
-	elseif isGremlin[unitDefID] then
-		addGremlin(unitID, unitDefID)
-	end
-end
-
-function widget:UnitFinished(unitID, unitDefID, teamID)
-	if isSpy[unitDefID] then
-		addSpy(unitID, unitDefID)
-	elseif isGremlin[unitDefID] then
-		addGremlin(unitID, unitDefID)
-	end
-end
-
-function widget:UnitDestroyed(unitID)
-	units[unitID] = nil
-end
-
-function widget:UnitEnteredLos(unitID, unitTeam)
-	if not fullview then
-		local udid = spGetUnitDefID(unitID)
-		if isSpy[udid] then
-			addSpy(unitID, udid)
-		elseif isGremlin[udid] then
-			addGremlin(unitID, udid)
-		end
-	end
-end
-
-function widget:UnitLeftLos(unitID)
-	if not fullview then
-		units[unitID] = nil
-	end
+	widget:SelectionChanged(Spring.GetSelectedUnits())
 end
 
 function widget:RecvLuaMsg(msg)
 	if msg:sub(1, 18) == "LobbyOverlayActive" then
 		chobbyInterface = (msg:sub(1, 19) == "LobbyOverlayActive1")
-	end
-end
-
-function widget:PlayerChanged(playerID)
-	local prevTeam, prevFull = Spring.GetLocalTeamID(), fullview
-	spec, fullview = spGetSpectatingState()
-	if fullview ~= prevFull then
-		widget:Initialize()
 	end
 end
 
@@ -232,10 +136,10 @@ function widget:DrawWorldPreUnit()
 	local pulseD = (mathSin(t * pulseSpeedDecloak) + 1) * 0.5
 	local pulseE = (mathSin(t * pulseSpeedEMP) + 1) * 0.5
 
-	for unitID, prop in pairs(units) do
+	for unitID, prop in pairs(selectedProps) do
 		local dx, dy, dz = spGetUnitPosition(unitID)
 		local maxRad = mathMax(prop[1], prop[2])
-		if ((not onlyDrawRangeWhenSelected) or spIsUnitSelected(unitID)) and spIsSphereInView(dx, dy, dz, maxRad) then
+		if dx and spIsSphereInView(dx, dy, dz, maxRad) then
 			local distToCam = ((camX - dx) ^ 2 + (camY - dy) ^ 2 + (camZ - dz) ^ 2) ^ 0.5
 			local alphaScale = fadeOnCameraDistance and mathMin(1, (1100 / distToCam) * fadeMultiplier) or 1
 			if alphaScale > 0.15 then

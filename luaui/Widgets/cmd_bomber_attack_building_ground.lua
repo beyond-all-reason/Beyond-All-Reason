@@ -18,7 +18,7 @@ local CMD_ATTACK = CMD.ATTACK
 local CMD_STOP = CMD.STOP
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetUnitDefID = Spring.GetUnitDefID
-local spGiveOrder = Spring.GiveOrder
+local spGiveOrderToUnitArray = Spring.GiveOrderToUnitArray
 local spGetUnitCommands = Spring.GetUnitCommands
 local spIsPosInLos = Spring.IsPosInLos
 local spValidUnitID = Spring.ValidUnitID
@@ -103,20 +103,35 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOptions)
 	local targetBuildingPosX, targetBuildingPosY, targetBuildingPosZ = Spring.GetUnitPosition(targetBuildingID)
 
 	local units = Spring.GetSelectedUnits()
-	local hasBomber = false
+	local bombers, others = {}, {}
 	for i = 1, #units do
 		local unitID = units[i]
 		if isBomber[spGetUnitDefID(unitID)] then
-			spGiveOrder(cmdID, { targetBuildingPosX, targetBuildingPosY, targetBuildingPosZ }, cmdOptions)
+			bombers[#bombers + 1] = unitID
 			if not monitorTargets[targetBuildingID] then
 				monitorTargets[targetBuildingID] = { targetBuildingPosX, targetBuildingPosY, targetBuildingPosZ, {} }
 			end
 			monitorTargets[targetBuildingID][4][unitID] = true
-			if not hasBomber then
-				widgetHandler:UpdateCallIn("GameFrame")
-			end
-			hasBomber = true
+		else
+			others[#others + 1] = unitID
 		end
 	end
-	return hasBomber
+	if #bombers == 0 then
+		return false
+	end
+	widgetHandler:UpdateCallIn("GameFrame")
+
+	---@type { units: integer[], orders: number[][] }[]
+	local replacements =
+		{ { units = bombers, orders = { { targetBuildingPosX, targetBuildingPosY, targetBuildingPosZ } } } }
+	if #others > 0 then
+		replacements[2] = { units = others, orders = { cmdParams } }
+	end
+	local commandInsert = WG.CommandInsert
+	if not (commandInsert and commandInsert.GiveOrders(cmdID, cmdParams, cmdOptions, replacements)) then
+		for i = 1, #replacements do
+			spGiveOrderToUnitArray(replacements[i].units, cmdID, replacements[i].orders[1], cmdOptions)
+		end
+	end
+	return true
 end

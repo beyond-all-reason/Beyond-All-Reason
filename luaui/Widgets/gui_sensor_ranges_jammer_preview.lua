@@ -147,8 +147,6 @@ local osClock = os.clock
 local spEcho = Spring.Echo
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetActiveCommand = Spring.GetActiveCommand
-local spGetMouseState = Spring.GetMouseState
-local spTraceScreenRay = Spring.TraceScreenRay
 local spWorldToScreenCoords = Spring.WorldToScreenCoords
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGroundHeight = Spring.GetGroundHeight
@@ -179,6 +177,7 @@ local spIsUnitSelected = Spring.IsUnitSelected
 local spPos2BuildPos = Spring.Pos2BuildPos
 local spGetBuildFacing = Spring.GetBuildFacing
 local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
+local cursorWorldPos = require("luaui/Include/cursor_world_pos")
 
 local LuaShader = gl.LuaShader
 local InstanceVBOTable = gl.InstanceVBOTable
@@ -1139,31 +1138,6 @@ local function previewSource()
 	return nil
 end
 
--- World position under the cursor: through a PIP window, the minimap or the world view; nil on the sky or off the map
-local function cursorWorldPos()
-	local mx, my = spGetMouseState()
-	-- Hovering a PIP (or the PIP-minimap: WG.pip_minimap is the same object as WG.pipN)
-	-- maps to the world position under the cursor in that view, not the ground behind it
-	for pipNumber = 0, 4 do
-		local pipApi = WG["pip" .. pipNumber]
-		if pipApi and pipApi.ScreenToWorld then
-			local wx, wz = pipApi.ScreenToWorld(mx, my)
-			if wx and wz then
-				if wx < 0 or wz < 0 or wx > Game.mapSizeX or wz > Game.mapSizeZ then
-					return nil
-				end
-				return wx, spGetGroundHeight(wx, wz), wz
-			end
-		end
-	end
-	-- useMiniMap=true: over the engine minimap, trace through it instead of the world behind it
-	local _, coords = spTraceScreenRay(mx, my, true, true)
-	if not coords or coords[1] < 0 or coords[3] < 0 or coords[1] > Game.mapSizeX or coords[3] > Game.mapSizeZ then
-		return nil
-	end
-	return coords[1], coords[2], coords[3]
-end
-
 -- x, z of the mid position of a building placed at x, z with the given facing (CSolidObject::GetObjectSpacePos,
 -- buildings are upright: frontdir is the facing's direction and rightdir = (-frontdir.z, frontdir.x))
 local function placedMidPos(def, x, z, facing)
@@ -1527,7 +1501,7 @@ function widget:DrawInMiniMap()
 		set = nil
 	end
 	local shown = settings.alwaysShow or set ~= nil
-	local showAllied = minimapAllied and shown
+	local showAllied = minimapAllied and shown and allied.count > 0
 	local showEnemy = minimapEnemy and shown and enemy.count > 0
 	if not (set or showAllied or showEnemy) then
 		return

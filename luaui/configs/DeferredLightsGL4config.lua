@@ -99810,8 +99810,13 @@ local unitEventLights = {}
 for key, subtables in pairs(unitEventLightsNames) do
 	unitEventLights[key] = {}
 	for subKey, lights in pairs(subtables) do
-		if UnitDefNames[subKey] then
-			unitEventLights[key][UnitDefNames[subKey].id] = lights
+		local unitDef = UnitDefNames[subKey] or UnitDefs[subKey] -- an entry can be keyed by unitDefID
+		if unitDef then
+			unitEventLights[key][unitDef.id] = lights
+			local scavDef = UnitDefNames[unitDef.name .. "_scav"]
+			if scavDef then -- events come with the scavenger unit's own unitDefID
+				unitEventLights[key][scavDef.id] = table.copy(lights)
+			end
 		else
 			unitEventLights[key][subKey] = lights --preserve defaults etc
 		end

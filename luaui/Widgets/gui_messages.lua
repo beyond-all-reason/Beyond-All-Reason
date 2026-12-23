@@ -30,6 +30,7 @@ local charSize = 19.5 - (3.5 * ((vsx / vsy) - 1.78))
 local charDelay = 0.022
 local maxLines = 4
 local lineTTL = 15
+local keepLines = 20 -- older lines are dropped
 
 local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale", 1) or 1)
 local widgetScale = (((vsx + vsy) / 2000) * 0.55) * (0.95 + (ui_scale - 1) / 1.5)
@@ -146,8 +147,7 @@ local function addMessage(text)
 				textlen = string.len(line),
 				charstyped = 0, -- num typed chars
 				timepassed = 0, -- time passed during typing chars (used to calc 'num typed chars')
-				displaylist = glCreateList(function() end),
-				charsindisplaylist = 0, -- num chars the displaylist contains
+				charsindisplaylist = 0, -- num chars the displaylist contains (made when the line is drawn)
 				pos = 1,
 			}
 			startTime = startTime + (string.len(line) * charDelay)
@@ -155,6 +155,13 @@ local function addMessage(text)
 
 		if currentTypewriterLine > messageLinesCount then
 			currentTypewriterLine = messageLinesCount
+		end
+
+		-- only lines that are done typing are dropped
+		while #messageLines > keepLines and currentTypewriterLine > 1 do
+			glDeleteList(messageLines[1].displaylist)
+			table.remove(messageLines, 1)
+			currentTypewriterLine = currentTypewriterLine - 1
 		end
 		currentLine = currentTypewriterLine
 	end
@@ -274,10 +281,12 @@ function addmessageCmd(_, line)
 end
 
 function widget:GetConfigData(data)
-	for i, _ in ipairs(messageLines) do
-		messageLines[i].displaylist = nil
+	local savedLines = {}
+	for i, line in ipairs(messageLines) do
+		savedLines[i] = table.copy(line)
+		savedLines[i].displaylist = nil
 	end
-	return { messageLines = messageLines }
+	return { messageLines = savedLines }
 end
 
 function widget:SetConfigData(data)

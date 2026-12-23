@@ -515,6 +515,7 @@ end
 
 function upkeep.initialize(widget)
 	-- blocking a mark in mapDrawCmd doesn't keep it from the other widgets
+	-- (not cleared in shutdown: another options widget can have taken over by then)
 	WG.continuouslyClearMapmarks = continuouslyClean
 
 	-- Restart-with-state restore: if a saved state file exists from a previous
@@ -690,7 +691,6 @@ function upkeep.initialize(widget)
 end
 
 function upkeep.shutdown(widget)
-	WG.continuouslyClearMapmarks = nil
 	resetUserVolume()
 	Spring.SendCommands("grabinput 0")
 

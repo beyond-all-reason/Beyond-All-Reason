@@ -902,6 +902,7 @@ local function reloadBindings()
 	actionHotkeys = require("luaui/Include/action_hotkeys")
 	tapHotkeys = require("luaui/Include/action_tap_hotkeys")
 	tapHotkeyLines = {}
+	hotkeyCache = {}
 end
 
 -- "Tap L quickly: 1x Fire at will, 2x Hold fire, 3x Return fire" for a state set by the number of taps;
@@ -1015,6 +1016,7 @@ function widget:Initialize()
 		if colorize > 1 then
 			colorize = 1
 		end
+		prevCmdCount = -1 -- the commands are the same, their colors are not
 	end
 	WG.ordermenu.getIsShowing = function()
 		return ordermenuShows

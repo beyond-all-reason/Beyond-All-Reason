@@ -65,7 +65,8 @@ if gadgetHandler:IsSyncedCode() then
 			for i = 1, #weapons do
 				local WeaponDefID = weapons[i].weaponDef
 				local WeaponDef = WeaponDefs[WeaponDefID]
-				if WeaponDef.reload and WeaponDef.reload > 0 and WeaponDef.reload >= longestreloadtime then
+				-- the first of equally long reloads, as the healthbars widget picks
+				if WeaponDef.reload and WeaponDef.reload > 0 and WeaponDef.reload > longestreloadtime then
 					longestreloadtime = WeaponDef.reload
 					watchweaponID = WeaponDefID
 					longestreloadindex = i

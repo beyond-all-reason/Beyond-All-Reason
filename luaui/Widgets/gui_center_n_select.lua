@@ -16,8 +16,10 @@ end
 --------------------------------------------------------------------------------
 
 function widget:Initialize()
-	-- map editor sessions start without commanders
-	if tostring(Spring.GetModOptions().editor_sandbox or "") == "1" then
+	-- map editor sessions start without commanders; missions set editor_sandbox too, but do have units to center on
+	local modOptions = Spring.GetModOptions()
+	local isMission = tostring(modOptions.mission_editor_play or "") == "1" or modOptions.missionoptions ~= nil
+	if tostring(modOptions.editor_sandbox or "") == "1" and not isMission then
 		widgetHandler:RemoveWidget()
 	end
 end

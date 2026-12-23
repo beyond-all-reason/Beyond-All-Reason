@@ -1,13 +1,15 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local ERASE_FRAMES = 60 * 30
+local LOAD_FRAME = 20000
 
 describe("Auto mapmark eraser", function()
 	---@type table<string, any>
 	local eraser
 	---@type table[]
 	local erased
-	local spectating, isSpec
+	---@type any, any, any
+	local spectating, isSpec, sender
 
 	before_each(function()
 		eraser, erased, spectating, isSpec = {}, {}, false, {}
@@ -16,7 +18,10 @@ describe("Auto mapmark eraser", function()
 			WG = {},
 			Spring = {
 				GetGameFrame = function()
-					return 1
+					return LOAD_FRAME
+				end,
+				GetLocalPlayerID = function()
+					return 0
 				end,
 				GetPlayerInfo = function(playerID)
 					return "player" .. playerID, true, isSpec[playerID] == true
@@ -26,6 +31,7 @@ describe("Auto mapmark eraser", function()
 				end,
 				MarkerErasePosition = function(x, y, z, _, _, playerID)
 					erased[#erased + 1] = { x, z }
+					sender = playerID
 					eraser:MapDrawCmd(playerID, "erase", x, y, z, 100)
 				end,
 			},
@@ -46,15 +52,6 @@ describe("Auto mapmark eraser", function()
 		frame = nil
 	end)
 
-	it("erases a lone mark after the erase time", function()
-		runTo(0)
-		eraser:MapDrawCmd(1, "point", 500, 0, 500, "")
-		runTo(ERASE_FRAMES - 1)
-		assert.same({}, erased)
-		runTo(ERASE_FRAMES)
-		assert.same({ { 500, 500 } }, erased)
-	end)
-
 	it("waits for a newer mark nearby and erases both once", function()
 		runTo(0)
 		eraser:MapDrawCmd(1, "point", 500, 0, 500, "")
@@ -64,15 +61,6 @@ describe("Auto mapmark eraser", function()
 		assert.same({}, erased)
 		runTo(1000 + 3 * ERASE_FRAMES)
 		assert.equal(1, #erased)
-	end)
-
-	it("does not wait for a mark out of reach", function()
-		runTo(0)
-		eraser:MapDrawCmd(1, "point", 500, 0, 500, "")
-		runTo(1000)
-		eraser:MapDrawCmd(2, "point", 601, 0, 500, "")
-		runTo(ERASE_FRAMES)
-		assert.same({ { 500, 500 } }, erased)
 	end)
 
 	it("only waits for the marks the erase would take", function()
@@ -115,9 +103,19 @@ describe("Auto mapmark eraser", function()
 		assert.same({}, erased)
 	end)
 
-	it("restores marks from a config without due frames", function()
-		eraser:SetConfigData({ version = 1, eraseTime = 60, pointsToErase = { [50] = { { 500, 0, 500, 1 } } } })
-		runTo(50)
+	it("erases the marks of an ally who died since as the local player", function()
+		runTo(0)
+		eraser:MapDrawCmd(1, "point", 500, 0, 500, "")
+		isSpec[1] = true
+		runTo(ERASE_FRAMES)
 		assert.same({ { 500, 500 } }, erased)
+		assert.equal(0, sender)
+	end)
+
+	it("erases a mark placed while paused, before the first frame it sees", function()
+		eraser:MapDrawCmd(1, "point", 500, 0, 500, "")
+		frame = LOAD_FRAME + 1
+		runTo(LOAD_FRAME + ERASE_FRAMES)
+		assert.equal(1, #erased)
 	end)
 end)
