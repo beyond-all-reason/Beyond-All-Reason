@@ -3,8 +3,8 @@
 - [Sumo, Phobos, Karkinos, Phalanx, Quickshot] 2x2 → 3x3 footprint
 - [Grunt] -3% DPS
 - [Rascal] 26m → 27m
-- [Instigator] 820 → 830 health, -5% DPS, 2300 → 2400 buildtime
-- [Pawn / Blitz] 1180 → 900 sprayangle
+- [Instigator] 820 → 840 health, -5% DPS, 2300 → 2400 buildtime
+- [Pawn, Blitz] 1180 → 900 sprayangle
 - [Factories] Armada T1 factory metal costs lowered, to match Cortex costs. Cortex factories with opening animations reduced buildtime
   - Armada bot lab 500m → 470m
   - Armada veh plant 590m → 570m
