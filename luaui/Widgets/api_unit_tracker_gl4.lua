@@ -153,7 +153,7 @@ local function alliedUnitsChanged()
 	if debuglevel >= 2 then
 		BAR.Debug.TraceEcho()
 	end
-	widgetHandler:AlliedUnitsChanged(visibleUnits, numVisibleUnits)
+	widgetHandler:AlliedUnitsChanged(alliedUnits, numAlliedUnits)
 end
 
 local function alliedUnitsAdd(unitID, unitDefID, unitTeam, silent)
@@ -830,9 +830,10 @@ function widget:Initialize()
 end
 
 local iHaveDesynced = false
--- Example console line:
--- [t=00:01:41.862230][f=0011049] Sync error for UnnamedPlayer in frame 11044 (got 5537e3ca, correct is cc130165)
-local syncerrorpattern = "Sync error for ([%w%[%]_]+) in frame (%d+) %(got (%x+), correct is (%x+)%)"
+-- Example console line (the infolog puts [t=...][f=...] before it, AddConsoleLine gets it without):
+-- Sync error for UnnamedPlayer in frame 11044 (got 5537e3ca, correct is cc130165)
+-- Only at the start of the line: further on it is text someone typed in chat
+local syncerrorpattern = "^Sync error for ([%w%[%]_]+) in frame (%d+) %(got (%x+), correct is (%x+)%)"
 
 function widget:AddConsoleLine(lines, priority)
 	if priority and priority == L_DEPRECATED then

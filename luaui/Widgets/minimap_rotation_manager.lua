@@ -10,6 +10,8 @@ function widget:GetInfo()
 	}
 end
 
+local CameraMath = VFS.Include("common/camera_math.lua")
+
 -- Localized functions for performance
 local mathFloor = math.floor
 
@@ -60,10 +62,6 @@ local mode
 local prevSnap
 local trackingLock = false
 local autoFitApplied = false
-local autoFitPending = false
-local autoFitTargetRot = nil
-local autoFitCameraApplied = false
-local lastGameID = nil
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
@@ -162,6 +160,15 @@ local function isValidOption(num)
 	return true
 end
 
+local function getGameID()
+	return Game.gameID or Spring.GetGameRulesParam("GameID")
+end
+
+-- The landscape orientation (90° or 270°) closest to a camera heading
+local function nearestLandscapeRot(roty)
+	return (PI * mathFloor(((roty - HALFPI) / PI) + 0.5) + HALFPI) % TWOPI
+end
+
 local function applyAutoFitRotation()
 	if mode ~= CameraRotationModes.autoLandscape then
 		return
@@ -170,66 +177,47 @@ local function applyAutoFitRotation()
 	local mapSizeZ = Game.mapSizeZ
 	if mapSizeZ > mapSizeX then
 		-- Map is portrait-oriented: rotate 90 degrees so it fills the wider minimap GUI area
-		if not autoFitTargetRot then
-			local camState = Spring.GetCameraState()
-			local ry = (camState and camState.ry) or 0
-			local sunX, _, sunZ = gl.GetSun("pos")
-			-- Compute forward dot sun for both candidate rotations
-			local ryPlus = ry + HALFPI
-			local ryMinus = ry - HALFPI
-			local dotPlus = math.sin(ryPlus) * sunX + math.cos(ryPlus) * sunZ
-			local dotMinus = math.sin(ryMinus) * sunX + math.cos(ryMinus) * sunZ
-			autoFitTargetRot = dotPlus > dotMinus and HALFPI or -HALFPI
-			spEcho(
-				"[MinimapManager] AutoFit: sun=("
-					.. sunX
-					.. ", "
-					.. sunZ
-					.. ") ry="
-					.. ry
-					.. " dotPlus="
-					.. dotPlus
-					.. " dotMinus="
-					.. dotMinus
-					.. " -> "
-					.. (autoFitTargetRot > 0 and "+90" or "-90")
-			)
+		local camState = spGetCameraState()
+		if not camState or camState.name == "ov" then
+			return -- the overview has no heading: Update retries once the player's own camera is back
 		end
 
-		spSetMiniRot(autoFitTargetRot)
+		local rawRy = camState.ry -- nil for the overhead (ta) camera, which cannot turn
+		local cardinalLock = camState.mode == 2 and Spring.GetConfigInt("CamSpringLockCardinalDirections", 1) == 1
+		local heading = rawRy and cardinalLock and CameraMath.GetRotationWithCardinalLock(rawRy) or rawRy or 0
+
+		-- The minimap follows the camera: both use the same angle, 90° or 270°
+		local targetRot = nearestLandscapeRot(heading)
+		local turnCamera = rawRy ~= nil and math.abs(math.clampRadians(heading - targetRot)) > AUTOFIT_HYSTERESIS
+		if turnCamera then
+			-- Look away from the sun for the best front-lighting
+			targetRot = gl.GetSun("pos") > 0 and 3 * HALFPI or HALFPI
+		end
+
+		spSetMiniRot(targetRot)
 
 		-- Verify minimap rotation actually took effect
 		local currentRot = spGetMiniRot()
-		if currentRot and math.abs(currentRot - autoFitTargetRot) < 0.01 then
-			-- Minimap confirmed, now rotate the camera (only after minimap is verified)
-			if not autoFitCameraApplied then
-				local camState = Spring.GetCameraState()
-				if camState then
-					local targetRy = (camState.ry or 0) - autoFitTargetRot
-					camState.ry = targetRy
-					Spring.SetCameraState(camState, 0)
-					-- Verify camera rotation took effect
-					local verifyCam = Spring.GetCameraState()
-					if verifyCam and math.abs((verifyCam.ry or 0) - targetRy) < 0.1 then
-						autoFitCameraApplied = true
-						spEcho("[MinimapManager] AutoFit: camera rotated to ry=" .. targetRy)
-					else
-						spEcho("[MinimapManager] AutoFit: camera rotation not yet applied, retrying...")
-					end
-				end
-			end
-			if autoFitCameraApplied then
-				autoFitApplied = true
-				autoFitPending = false
-			end
-		else
-			autoFitPending = true
+		if not currentRot or math.abs(math.clampRadians(currentRot - targetRot)) > 0.01 then
+			return
 		end
-	else
-		-- Landscape or square map: no initial rotation needed
-		autoFitApplied = true
-		autoFitPending = false
+		prevSnap = targetRot
+
+		-- Minimap confirmed, now rotate the camera (only after minimap is verified)
+		if turnCamera then
+			local targetRy = cardinalLock and CameraMath.RawYawForAzimuth(targetRot) or math.clampRadians(targetRot)
+			camState.ry = targetRy
+			Spring.SetCameraState(camState, 0)
+			-- Verify camera rotation took effect
+			local verifyCam = spGetCameraState()
+			if not verifyCam or math.abs(math.clampRadians((verifyCam.ry or 0) - targetRy)) > 0.1 then
+				return
+			end
+			spEcho("[MinimapManager] AutoFit: camera rotated to ry=" .. targetRy)
+		end
 	end
+	-- (Landscape or square map: no initial rotation needed)
+	autoFitApplied = true
 end
 
 function widget:Initialize()
@@ -245,8 +233,6 @@ function widget:Initialize()
 			elseif mode == CameraRotationModes.autoLandscape then
 				-- Reset autofit state so it re-applies
 				autoFitApplied = false
-				autoFitTargetRot = nil
-				autoFitCameraApplied = false
 				applyAutoFitRotation()
 			else
 				local camState = spGetCameraState()
@@ -290,23 +276,10 @@ function widget:Update()
 		return
 	end
 
-	local currentGameID = Game.gameID or Spring.GetGameRulesParam("GameID")
-	if not currentGameID then
+	if not getGameID() then
 		return
 	end -- game not loaded yet
 
-	if currentGameID ~= lastGameID then
-		-- New game: reset so it recalculates direction
-		lastGameID = currentGameID
-		autoFitTargetRot = nil
-		autoFitCameraApplied = false
-		local camState = spGetCameraState()
-		local camRotY = camState and camState.ry or 0
-		prevSnap = nil
-		widget:CameraRotationChanged(0, camRotY, 0)
-	end
-
-	-- Always try to apply when not yet applied (handles widget reload too)
 	applyAutoFitRotation()
 end
 
@@ -321,7 +294,7 @@ function widget:CameraRotationChanged(_, roty)
 			local newRot
 			local distFromBoundary
 			-- Boundaries at 0° and 180° (midpoints between 90° and 270°)
-			newRot = (PI * mathFloor(((roty - HALFPI) / PI) + 0.5) + HALFPI) % TWOPI
+			newRot = nearestLandscapeRot(roty)
 			-- Distance from nearest boundary (0° or 180°)
 			local rem = roty % PI
 			distFromBoundary = math.min(rem, PI - rem)
@@ -381,7 +354,7 @@ end
 function widget:GetConfigData()
 	return {
 		mode = mode,
-		lastGameID = lastGameID,
+		lastGameID = autoFitApplied and getGameID() or nil, -- the game auto-landscape was applied in (read here: no GameID yet when applied pregame)
 	}
 end
 
@@ -390,6 +363,7 @@ function widget:SetConfigData(data)
 		mode = data.mode
 	end
 	if data.lastGameID ~= nil then
-		lastGameID = data.lastGameID
+		-- luaui reload: the camera was turned already, leave it as the player has it since
+		autoFitApplied = Spring.GetGameFrame() > 0 and data.lastGameID == getGameID()
 	end
 end

@@ -22,7 +22,8 @@ local spGetGameFrame = Spring.GetGameFrame
 local spGetSpectatingState = Spring.GetSpectatingState
 
 local showValue = false
-local metalViewOnly = false
+local metalViewOnly = false -- once the game has started
+local gameStarted = spGetGameFrame() > 0
 
 local circleSpaceUsage = 0.82
 local circleInnerOffset = 0
@@ -124,7 +125,7 @@ local uploadElementRange = InstanceVBOTable.uploadElementRange
 local vsSrc = [[
 #version 420
 #line 10000
-uniform float timer;
+uniform float ringOpacity;
 
 layout (location = 0) in vec4 localpos_dir_angle;
 layout (location = 1) in vec4 worldpos_radius;
@@ -149,6 +150,7 @@ void main()
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}
+	circlealpha *= 2.0 * ringOpacity;
 
 	// rotate for animation:
 	vec3 vertexWorldPos = vec3(localpos_dir_angle.x,0,localpos_dir_angle.y);
@@ -299,6 +301,7 @@ local function initGL4()
 		spotShader = LuaShader({
 			vertex = vsSrc,
 			fragment = fsSrc,
+			uniformFloat = { ringOpacity = opacity },
 		}, "geoSpotShader GL4")
 		if not spotShader:Initialize() then
 			goodbye("Failed to compile spotShader GL4 ")
@@ -512,6 +515,10 @@ function widget:GameFrame(gf)
 	end
 end
 
+function widget:GameStart()
+	gameStarted = true
+end
+
 function widget:DrawWorld()
 	-- Draw after water so underwater spots are not distorted by the water shader.
 	if numFree == 0 and spGetGameFrame() >= fadedFrame then -- every ring has faded out
@@ -523,7 +530,7 @@ function widget:DrawWorld()
 	if spIsGUIHidden() then
 		return
 	end
-	if metalViewOnly and spGetMapDrawMode() ~= "metal" then
+	if metalViewOnly and gameStarted and spGetMapDrawMode() ~= "metal" then
 		return
 	end
 
@@ -532,6 +539,7 @@ function widget:DrawWorld()
 	gl.PolygonOffset(-64, -64)
 
 	spotShader:Activate()
+	spotShader:SetUniformFloat("ringOpacity", opacity)
 	drawInstanceVBO(spotInstanceVBO)
 	spotShader:Deactivate()
 
@@ -542,7 +550,7 @@ end
 function widget:GetConfigData(data)
 	return {
 		showValue = showValue,
-		opacity = opacity,
+		ringOpacity = opacity, -- not "opacity": that was saved while it did nothing
 		metalViewOnly = metalViewOnly,
 	}
 end
@@ -551,8 +559,8 @@ function widget:SetConfigData(data)
 	if data.showValue ~= nil then
 		showValue = data.showValue
 	end
-	if data.opacity ~= nil then
-		opacity = data.opacity
+	if data.ringOpacity ~= nil then
+		opacity = data.ringOpacity
 	end
 	if data.metalViewOnly ~= nil then
 		metalViewOnly = data.metalViewOnly

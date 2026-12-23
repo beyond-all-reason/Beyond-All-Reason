@@ -47,22 +47,14 @@ local cmdColorsTbl = {
 	[CMD.RESTORE] = { 0.0, 1.0, 0.0, 0.55 },
 }
 
-local cmdAreaBlockDragging = {
-	[CMD.RECLAIM] = true,
-	[CMD.REPAIR] = true,
-	[CMD.RESURRECT] = true,
-	[CMD.RESTORE] = true,
-	[CMD.CAPTURE] = true,
-	[CMD.ATTACK] = true,
-	[CMD.AREA_ATTACK] = true,
-	[CMD.LOAD_UNITS] = true,
-	[CMD.UNLOAD_UNITS] = true,
-	[GameCMD.AREA_ATTACK_GROUND] = true,
-}
-
 local wayPtSelDist = 15
 local wayPtSelDistSqr = wayPtSelDist * wayPtSelDist
 local selWayPtsTbl = {}
+
+local dragStartDistSqr = 4 * 4 -- a press that moves less than this is a click
+---@type number, number
+local pressX, pressY = 0, 0
+local dragged = false
 
 local function GetCommandColor(cmdID)
 	if cmdColorsTbl[cmdID] ~= nil then
@@ -520,12 +512,8 @@ function widget:MousePress(mx, my, mb)
 	--   2. we have the shift key pressed
 	--   3. we pressed the LEFT mouse button (otherwise shift-move orders would break)
 	--   4. the cursor is inside a queued footprint or near a waypoint
-	local _, actCmdID, _, _ = spGetActiveCommand()
-	if actCmdID and actCmdID < 0 then
-		return false
-	end
-	-- stop waypoint dragging from hijacking area dragging
-	if actCmdID and cmdAreaBlockDragging[actCmdID] then
+	--   5. no command is active, its click or drag belongs to that command
+	if select(2, spGetActiveCommand()) then
 		return false
 	end
 	local _, _, _, shift = spGetModKeyState()
@@ -540,30 +528,49 @@ function widget:MousePress(mx, my, mb)
 	if numWayPts == 0 then
 		return false
 	end
+	pressX, pressY = mx, my
+	dragged = false
 	return true
 end
 
 function widget:MouseMove(mx, my, mdx, mdy, mb)
+	dragged = dragged or GetSqDist2D(mx, my, pressX, pressY) >= dragStartDistSqr
+	if not dragged then
+		return false
+	end
 	if buildDrag then
 		UpdateBuildDrag(buildDrag, mx, my, false)
-		return
+	else
+		MoveWayPoints(selWayPtsTbl, mx, my, false)
 	end
-	MoveWayPoints(selWayPtsTbl, mx, my, false)
 	return false
 end
 
 function widget:MouseRelease(mx, my, mb)
+	-- the last MouseMove can be missing
+	dragged = dragged or GetSqDist2D(mx, my, pressX, pressY) >= dragStartDistSqr
 	if buildDrag then
 		local build = buildDrag
-		if mb == 1 and select(4, spGetModKeyState()) and build.target then
+		if dragged and mb == 1 and select(4, spGetModKeyState()) then
 			UpdateBuildDrag(build, mx, my, true)
 			MoveBuildOrders(build)
 		end
 		ClearBuildPreview()
 		buildDrag = nil
+	elseif dragged then
+		MoveWayPoints(selWayPtsTbl, mx, my, true)
+	end
+	if dragged then
 		return false
 	end
-	MoveWayPoints(selWayPtsTbl, mx, my, true)
+	for wpKey in pairs(selWayPtsTbl) do
+		selWayPtsTbl[wpKey] = nil
+	end
+	-- we kept this click from the engine, which adds the unit under it to the selection
+	local targetType, unitID = spTraceScreenRay(mx, my, false, true)
+	if targetType == "unit" then
+		Spring.SelectUnitArray({ unitID }, true)
+	end
 	return false
 end
 

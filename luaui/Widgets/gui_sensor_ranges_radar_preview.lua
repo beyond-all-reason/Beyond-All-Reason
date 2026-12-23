@@ -17,6 +17,7 @@ end
 -- RadarPreviewMinimap (0/1, default on): also fill the coverage on the minimap (and the PIP minimap)
 -- RadarPreviewAnimations (0/1, default on): enable/disable animations
 -- RadarPreviewSweep (0/1, default off): draw the rotating sweep (only when animations are on)
+-- RadarPreviewMobile (0/1, default on): also preview the selected radar bot, vehicle or ship where it stands
 -- SensorPreviewCircles (0/1, default on, shared with the jammer preview): end each visible radar's coverage at a
 --   circle at its range instead of the engine's staircase of radar cells (inside, the terrain still shows per cell)
 
@@ -124,8 +125,6 @@ local osClock = os.clock
 local spGetUnitDefID = Spring.GetUnitDefID
 local spEcho = Spring.Echo
 local spGetActiveCommand = Spring.GetActiveCommand
-local spGetMouseState = Spring.GetMouseState
-local spTraceScreenRay = Spring.TraceScreenRay
 local spWorldToScreenCoords = Spring.WorldToScreenCoords
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitViewPosition = Spring.GetUnitViewPosition
@@ -149,6 +148,7 @@ local spPos2BuildPos = Spring.Pos2BuildPos
 local spGetBuildFacing = Spring.GetBuildFacing
 local engineRequiresUpkeep = Game.sensorsRequireUpkeep == true -- sensors.requireUpkeep: unpaid units lose their sensors
 local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
+local cursorWorldPos = require("luaui/Include/cursor_world_pos")
 
 local LuaShader = gl.LuaShader
 local InstanceVBOTable = gl.InstanceVBOTable
@@ -157,19 +157,31 @@ local GL_R32F = 0x822E
 
 -- cmdID (-unitDefID) -> radar parameters for buildable radar structures
 local radarDefs = {}
+-- the same for radar bots, vehicles and ships, previewed only while selected. The ones that carry weapons (antinuke
+-- ships, carriers, flagships) are no dedicated radars; aircraft move too fast for the preview to help.
+local mobilePreviewDefs = {}
 do
 	local referenceRange = (UnitDefNames.armrad and UnitDefNames.armrad.radarDistance) or 2100
 	local minRange = referenceRange * 0.9
+	local minMobileRange = referenceRange * 0.8 -- lets in the Legion radar and jammer ship
 	for unitDefID, unitDef in pairs(UnitDefs) do
-		if unitDef.isBuilding and unitDef.radarDistance and unitDef.radarDistance >= minRange then
-			local dims = Spring.GetUnitDefDimensions(unitDefID)
+		local radarDistance = unitDef.radarDistance or 0
+		local building = unitDef.isBuilding and radarDistance >= minRange
+		local mobile = unitDef.canMove
+			and not (unitDef.isBuilding or unitDef.canFly)
+			and #unitDef.weapons == 0
+			and radarDistance >= minMobileRange
+		if building or mobile then
+			-- loads the model; a mobile radar's drawn unit gives its mid position
+			local dims = building and Spring.GetUnitDefDimensions(unitDefID)
 			-- ILosType::GetRadius: (radarDistance / SQUARE_SIZE) >> radarMipLevel, integer arithmetic
-			local radiusCells = mathFloor(mathFloor(unitDef.radarDistance / SQUARE_SIZE) / 2 ^ RADAR_MIP_LEVEL)
+			local radiusCells = mathFloor(mathFloor(radarDistance / SQUARE_SIZE) / 2 ^ RADAR_MIP_LEVEL)
 			if radiusCells > MAX_RADIUS_CELLS then
 				spEcho("Sensor Ranges Radar Preview: " .. unitDef.name .. " radar radius clamped to " .. MAX_RADIUS_CELLS .. " cells")
 				radiusCells = MAX_RADIUS_CELLS
 			end
-			radarDefs[-unitDefID] = {
+			local defs = building and radarDefs or mobilePreviewDefs
+			defs[-unitDefID] = {
 				range = coverageRange(radiusCells),
 				radiusCells = radiusCells,
 				emitHeight = unitDef.radarEmitHeight or 0,
@@ -226,6 +238,7 @@ local settings = {
 	minimap = true, -- RadarPreviewMinimap
 	animations = true, -- RadarPreviewAnimations: sweep and pulse rings
 	sweep = true, -- RadarPreviewSweep: the rotating sweep (only when animations are on)
+	mobile = true, -- RadarPreviewMobile
 	circles = Spring.GetConfigInt("SensorPreviewCircles", 1) ~= 0, -- SensorPreviewCircles
 }
 local alliedConfigCheckedAt = -mathHuge
@@ -654,6 +667,7 @@ local function readConfig()
 	settings.minimap = Spring.GetConfigInt("RadarPreviewMinimap", 1) ~= 0
 	settings.animations = Spring.GetConfigInt("RadarPreviewAnimations", 1) ~= 0
 	settings.sweep = Spring.GetConfigInt("RadarPreviewSweep", 0) ~= 0
+	settings.mobile = Spring.GetConfigInt("RadarPreviewMobile", 1) ~= 0
 	local circles = Spring.GetConfigInt("SensorPreviewCircles", 1) ~= 0
 	if circles ~= settings.circles then
 		alliedCirclesValid = false
@@ -692,7 +706,7 @@ function widget:SelectionChanged(sel)
 	selectedRadarUnitID = false
 	if #sel == 1 then
 		local unitDefID = spGetUnitDefID(sel[1])
-		if unitDefID and radarDefs[-unitDefID] then
+		if unitDefID and (radarDefs[-unitDefID] or mobilePreviewDefs[-unitDefID]) then
 			selectedRadarUnitID = sel[1]
 		end
 	end
@@ -1083,8 +1097,8 @@ local function updateAlliedUnion(now, cells)
 	end
 end
 
--- The radar being previewed right now (its radarDefs entry and cmdID), or nil. Evaluated live by every draw
--- callin (world and minimap) rather than cached, so nothing can outlive the command / selection it came from.
+-- The radar being previewed right now (its radarDefs or mobilePreviewDefs entry and cmdID), or nil. Evaluated live by
+-- every draw callin (world and minimap) rather than cached, so nothing can outlive the command / selection it came from.
 local function previewedRadarDef()
 	local cmdID
 	if selectedRadarUnitID then
@@ -1114,6 +1128,9 @@ local function previewedRadarDef()
 	end
 
 	local def = radarDefs[cmdID]
+	if not def and selectedRadarUnitID and settings.mobile then
+		def = mobilePreviewDefs[cmdID]
+	end
 	if not def then
 		return nil
 	end
@@ -1182,7 +1199,7 @@ function widget:DrawWorld()
 	if not def then
 		return
 	end
-	local set = sets[def.radiusCells]
+	local set = getSet(def.radiusCells) -- a mobile radar's is created on first use
 	if not set then
 		return
 	end
@@ -1198,32 +1215,10 @@ function widget:DrawWorld()
 		mousepos = { mx or x, y, mz or z }
 		midY = my or (y + def.midY)
 	else
-		local mx, my = spGetMouseState()
-		-- Hovering a PIP (or the PIP-minimap: WG.pip_minimap is the same object as WG.pipN)
-		-- maps to the world position under the cursor in that view, not the ground behind it
-		local wx, wz
-		for pipNumber = 0, 4 do
-			local pipApi = WG["pip" .. pipNumber]
-			if pipApi and pipApi.ScreenToWorld then
-				wx, wz = pipApi.ScreenToWorld(mx, my)
-				if wx and wz then
-					break
-				end
-			end
-		end
-		local px, py, pz
-		if wx and wz then
-			px, py, pz = wx, spGetGroundHeight(wx, wz), wz
-		else
-			-- useMiniMap=true: over the engine minimap, trace through it instead of the world behind it
-			local _, coords = spTraceScreenRay(mx, my, true, true)
-			if coords then
-				px, py, pz = coords[1], coords[2], coords[3]
-			end
-		end
 		-- nothing under the cursor (sky) or a spot outside the map: nothing can be built there, so no preview
 		-- (checked before snapping, as Pos2BuildPos can pull an off-map position back onto the edge)
-		if not px or px < 0 or pz < 0 or px > Game.mapSizeX or pz > Game.mapSizeZ then
+		local px, py, pz = cursorWorldPos()
+		if not px then
 			return
 		end
 		mousepos = { px, py, pz }
@@ -1250,6 +1245,10 @@ function widget:DrawWorld()
 	local radius = def.radiusCells
 	local range = radius * RADAR_CELL
 	local cx, cz = mousepos[1], mousepos[3] -- center of the animations and of the range circle
+	if selectedRadarUnitID and mobilePreviewDefs[cmdID] then -- the drawn unit, as in the allied coverage
+		local x, z = drawnRadarCenter(selectedRadarUnitID, -cmdID)
+		cx, cz = x or cx, z or cz
+	end
 	-- circle mode: a selected radar's circle has its current radius, like its entry in the allied coverage
 	local sensorRadius = selectedRadarUnitID and spGetUnitSensorRadius(selectedRadarUnitID, "radar") or 0
 	local circleRange = def.range

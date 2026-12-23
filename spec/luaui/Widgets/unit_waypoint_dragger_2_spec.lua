@@ -6,6 +6,10 @@ describe("Waypoint Dragger queued construction", function()
 	local sent ---@type table[]
 	local wg ---@type table<string, any>
 	local shift, started, blocked
+	local unitUnderCursor ---@type integer?
+	local minimapUnit ---@type integer?
+	local selected ---@type table[]
+	local activeCommand ---@type integer?
 	local mex, geo = { isMex = true }, { isGeo = true }
 
 	local function build(id, tag, x, facing)
@@ -15,6 +19,7 @@ describe("Waypoint Dragger queued construction", function()
 	before_each(function()
 		widget, sent, queue = {}, {}, { build(1, 42, 128) }
 		shift, started, blocked = true, false, false
+		unitUnderCursor, minimapUnit, selected, activeCommand = nil, nil, {}, nil
 		local env = SpecEnv.new({
 			widget = widget,
 			gl = {},
@@ -48,7 +53,12 @@ describe("Waypoint Dragger queued construction", function()
 				GetModKeyState = function()
 					return false, false, false, shift
 				end,
-				GetActiveCommand = function() end,
+				GetActiveCommand = function()
+					if activeCommand then
+						return 1, activeCommand
+					end
+					return 0
+				end,
 				GetSelectedUnits = function()
 					return { 7 }
 				end,
@@ -67,8 +77,17 @@ describe("Waypoint Dragger queued construction", function()
 				WorldToScreenCoords = function(x, _, z)
 					return x, z
 				end,
-				TraceScreenRay = function(x, z)
+				TraceScreenRay = function(x, z, onlyCoords, useMinimap)
+					if minimapUnit and useMinimap and not onlyCoords then
+						return "unit", minimapUnit
+					end
+					if unitUnderCursor and not onlyCoords then
+						return "unit", unitUnderCursor
+					end
 					return "ground", { x, 5, z }
+				end,
+				SelectUnitArray = function(units, append)
+					selected[#selected + 1] = { units, append }
 				end,
 				Pos2BuildPos = function(_, x, y, z)
 					return math.floor(x / 16 + 0.5) * 16, y, z
@@ -189,7 +208,7 @@ describe("Waypoint Dragger queued construction", function()
 		end
 		queue[2] = build(1, 43, 512)
 		assert.is_true(widget:MousePress(128, 64, 1))
-		widget:MouseMove(130, 64, 0, 0, 1)
+		widget:MouseMove(134, 64, 0, 0, 1)
 		local cmd, _, conflict = wg.WaypointDragger.GetBuildPreview()
 		assert.same({ 1, 128, 5, 64, 1 }, cmd)
 		assert.is_false(conflict)
@@ -278,6 +297,47 @@ describe("Waypoint Dragger queued construction", function()
 		queue[1] = { id = 10, tag = 42, params = { 128, 5, 64 }, options = { coded = 32 } }
 		drag(173)
 		assert.same({ { 7, 1, { 42, 10, 32, 173, 5, 64 } }, { 7, 2, { 42 } } }, sent)
+	end)
+
+	it("takes a press that hardly moves as a click, which adds the unit under it to the selection", function()
+		queue[1] = { id = 10, tag = 42, params = { 128, 5, 64 }, options = { coded = 32 } }
+		drag(130)
+		assert.same({}, sent)
+		assert.same({}, selected)
+		unitUnderCursor = 9
+		drag(130)
+		assert.same({}, sent)
+		assert.same({ { { 9 }, true } }, selected)
+		-- nothing is left of the click: the next drag moves the waypoint
+		drag(173)
+		assert.equal(2, #sent)
+		assert.equal(1, #selected)
+	end)
+
+	it("takes a press on a queued building that hardly moves as a click too", function()
+		queue[1] = build(1, 42, 134) -- a 2 px move would snap to another position
+		unitUnderCursor = 9
+		drag(130)
+		assert.same({}, sent)
+		assert.same({ { { 9 }, true } }, selected)
+	end)
+
+	it("leaves presses near waypoints and queued buildings to the active command", function()
+		queue[2] = { id = 10, tag = 43, params = { 512, 5, 64 }, options = { coded = 32 } }
+		for _, cmdID in ipairs({ 15, 90, -1 }) do
+			activeCommand = cmdID
+			assert.is_false(widget:MousePress(128, 64, 1))
+			assert.is_false(widget:MousePress(512, 64, 1))
+		end
+		activeCommand = nil
+		assert.is_true(widget:MousePress(512, 64, 1))
+	end)
+
+	it("selects the unit on the minimap, not the one hidden behind it", function()
+		unitUnderCursor, minimapUnit = 9, 11
+		queue[1] = { id = 10, tag = 42, params = { 128, 5, 64 }, options = { coded = 32 } }
+		drag(128)
+		assert.same({ { { 11 }, true } }, selected)
 	end)
 
 	it("leaves blocked or conflicting orders untouched", function()

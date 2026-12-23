@@ -443,8 +443,9 @@ local function checkGuishader(force)
 			dlistGuishader = gl.CreateList(function()
 				RectRound(backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4], elementCorner)
 			end)
-			if selectedBuilderCount > 0 then
-				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Build menu")
+			if buildmenuShows then
+				-- forced: a new list can get the id of the one deleted above
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", true, "Build menu")
 			end
 		end
 	elseif dlistGuishader then
@@ -457,9 +458,19 @@ function widget:PlayerChanged(playerID)
 	local previousTeamID = myTeamID
 	myTeamID = spGetMyTeamID()
 	if myTeamID ~= previousTeamID then
-		-- build options can differ per team
+		-- build options and blocks can differ per team
+		units.loadBlocked()
 		refreshBuildOptions()
 		cachedActiveCmdDescs = nil
+		doUpdate = true
+	end
+	if preGamestartPlayer and isSpec then
+		-- no commander to place
+		preGamestartPlayer = false
+		selBuildQueueDefID = nil
+		if WG["pregame-build"] then
+			WG["pregame-build"].setPreGamestartDefID(nil)
+		end
 		doUpdate = true
 	end
 end
@@ -826,7 +837,8 @@ function widget:Update(dt)
 					end
 				end
 
-				if selectedFactoryCount ~= prevSelectedFactoryCount then
+				-- queue counts and quotas belong to the selected factories, another one of the same type has its own
+				if selectedFactoryCount > 0 or prevSelectedFactoryCount > 0 then
 					doUpdate = true
 				end
 
@@ -1603,6 +1615,7 @@ function widget:DrawScreen()
 	if raceConditionUpdateCountdown > 0 then
 		raceConditionUpdateCountdown = raceConditionUpdateCountdown - 1
 		if raceConditionUpdateCountdown == 0 then
+			cachedActiveCmdDescs = nil -- may be from before the order went through
 			doUpdate = true
 		end
 	end
@@ -2430,7 +2443,7 @@ function widget:Initialize()
 	end
 	WG.buildmenu.setMaxPosY = function(value)
 		maxPosY = value
-		clear()
+		widget:ViewResize()
 	end
 	WG.buildmenu.reloadBindings = function()
 		bindBuildUnits(self)

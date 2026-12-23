@@ -356,6 +356,9 @@ function widget:DrawScreen()
 end
 
 function widget:MapDrawCmd(playerID, cmdType, px, py, pz, label)
+	if WG.continuouslyClearMapmarks or (WG.clearmapmarks and WG.clearmapmarks.continuous) then
+		return
+	end
 	local spectator, fullView = GetSpectatingState()
 	local _, _, _, playerTeam = GetPlayerInfo(playerID, false)
 	if

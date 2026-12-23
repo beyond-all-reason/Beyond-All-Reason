@@ -7,7 +7,7 @@ body {
 .ts-panel {
 	position: absolute;
 	left: 12dp;
-	top: 34%;
+	top: 34vh;
 	width: 300dp;
 	background-color: #141414e6;
 	border: 1dp #ffffff22;

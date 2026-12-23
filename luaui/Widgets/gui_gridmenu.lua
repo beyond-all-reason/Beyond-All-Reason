@@ -98,6 +98,7 @@ local CONFIG = {
 		BUILDCAT_UTILITY,
 		BUILDCAT_PRODUCTION,
 	},
+	buildCategoryI18N = { "category_econ", "category_combat", "category_utility", "category_production" },
 }
 
 local modKeyMultiplier = {
@@ -570,7 +571,7 @@ local function updateHoverState()
 					.. catRect.opts.keyText
 					.. "]"
 
-				setHoveredRectTooltip(catRect, text, cat)
+				setHoveredRectTooltip(catRect, text, catRect.opts.name)
 
 				return
 			end
@@ -954,6 +955,29 @@ local function updateCategories(newCategories)
 	end
 end
 
+-- Grows the builder row to the current number of selected builder types
+-- (on the rect: the file is at Lua's limit of 200 locals)
+function buildersRect.growToSelection()
+	if selectedBuildersCount == 0 then
+		return
+	end
+
+	buildersRect.xEnd = builderRects[selectedBuildersCount].xEnd
+
+	local keyText = nextBuilderRect.opts.keyText
+
+	-- PERF: Move to a more static place, we only need to set this when viewresize or reloadbindings
+	local hotkeyWidth = keyText and (font2:GetTextWidth(keyText) * hotkeyFontSize) + (bgpadding * 2) or 0
+
+	nextBuilderRect.x = buildersRect.xEnd + (bgpadding * 3)
+	nextBuilderRect.xEnd = buildersRect.xEnd + (builderButtonSize * 0.45) + hotkeyWidth + (bgpadding * 3)
+
+	-- PERF: Move to a more static place, we only need to set this when viewresize or reloadbindings
+	nextBuilderRect.opts.keyTextHeight = font2:GetTextHeight(keyText)
+
+	redraw = true
+end
+
 local function updateBuilders()
 	local builderTypes = 0
 
@@ -996,21 +1020,7 @@ local function updateBuilders()
 		return
 	end
 
-	-- grow buildersRect according to current number of selected builders
-	buildersRect.xEnd = builderRects[builderTypes].xEnd
-
-	local keyText = nextBuilderRect.opts.keyText
-
-	-- PERF: Move to a more static place, we only need to set this when viewresize or reloadbindings
-	local hotkeyWidth = keyText and (font2:GetTextWidth(keyText) * hotkeyFontSize) + (bgpadding * 2) or 0
-
-	nextBuilderRect.x = buildersRect.xEnd + (bgpadding * 3)
-	nextBuilderRect.xEnd = buildersRect.xEnd + (builderButtonSize * 0.45) + hotkeyWidth + (bgpadding * 3)
-
-	-- PERF: Move to a more static place, we only need to set this when viewresize or reloadbindings
-	nextBuilderRect.opts.keyTextHeight = font2:GetTextHeight(keyText)
-
-	redraw = true
+	buildersRect.growToSelection()
 end
 
 -------------------------------------------------------------------------------
@@ -1134,6 +1144,12 @@ local function reloadBindings()
 	key = getActionHotkey("gridmenu_cycle_builder")
 
 	nextBuilderRect.opts.keyText = keyConfig.sanitizeKey(key, currentLayout) or nil
+
+	-- still empty on the first call, Initialize fills it
+	for c, opts in ipairs(defaultCategoryOpts) do
+		opts.keyText = keyConfig.sanitizeKey(categoryKeys[c], currentLayout)
+		opts.keyTextHeight = font2:GetTextHeight(opts.keyText)
+	end
 end
 
 local function setLabBuildMode(value)
@@ -1240,13 +1256,21 @@ local function queueUnit(uDefID, opts, quantity)
 	end
 end
 
-local function clearCategory()
+---@param keepOtherCommand boolean? leave a command that was not picked in the grid (attack, reclaim) active
+local function clearCategory(keepOtherCommand)
 	setLabBuildMode(false)
 
 	if isPregame then
 		setPregameBlueprint(nil)
 	else
 		setCurrentCategory(nil)
+
+		if keepOtherCommand then
+			local cmdID = select(2, spGetActiveCommand())
+			if not cmdID or (cmdID >= 0 and cmdID ~= GameCMD.AREA_MEX) then
+				return
+			end
+		end
 		setActiveCommand(0)
 	end
 end
@@ -1703,8 +1727,9 @@ local function checkGuishader(force)
 			dlistGuishader = gl.CreateList(function()
 				RectRound(backgroundRect.x, backgroundRect.y, backgroundRect.xEnd, backgroundRect.yEnd, elementCorner)
 			end)
-			if activeBuilder then
-				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Grid menu")
+			if buildmenuShows then
+				-- forced: a new list can get the id of the one deleted above
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", true, "Grid menu")
 			end
 		end
 	elseif dlistGuishader then
@@ -1879,8 +1904,10 @@ function widget:ViewResize()
 	setupCategoryRects()
 	setupCells()
 	setupBuilderRects()
+	buildersRect.growToSelection()
 
 	checkGuishader(true)
+	prevSelectedBuildersCount = 0 -- the builder row's blur is made again too
 
 	redraw = true
 
@@ -1896,6 +1923,14 @@ end
 -- PERF: It seems we get i18n resources inside draw functions, we should do that in state instead
 function widget:LanguageChanged()
 	backRect.opts.name = BAR.I18N("ui.buildMenu.back")
+	-- only what is shown changes: the BUILDCAT_ strings stay the keys, gridmenu_config holds the same ones
+	for i, cat in ipairs(CONFIG.buildCategories) do
+		local key = "ui.buildMenu." .. CONFIG.buildCategoryI18N[i]
+		local opts = defaultCategoryOpts[i]
+		opts.name = BAR.I18N(key)
+		opts.nameHeight = font2:GetTextHeight(opts.name)
+		categoryTooltips[cat] = BAR.I18N(key .. "_descr")
+	end
 	refreshUnitNames()
 	redraw = true
 end
@@ -1937,10 +1972,6 @@ function widget:Update(dt)
 		checkGuishader()
 		if WG.minimap and minimapHeight ~= WG.minimap.getHeight() then
 			widget:ViewResize()
-
-			if not isPregame then
-				updateBuilders() -- builder rects are defined dynamically
-			end
 		end
 		local prevOrdermenuLeft = ordermenuLeft
 		local prevOrdermenuHeight = ordermenuHeight
@@ -1958,9 +1989,6 @@ function widget:Update(dt)
 			or ordermenuHeight ~= prevOrdermenuHeight
 		then
 			widget:ViewResize()
-			if not isPregame then
-				updateBuilders() -- builder rects are defined dynamically
-			end
 			prevAdvplayerlistLeft = advplayerlistLeft
 		end
 
@@ -2009,8 +2037,8 @@ function widget:Update(dt)
 		local previousStartDefID = startDefID
 		startDefID = Spring.GetTeamRulesParam(myTeamID, "startUnit")
 
-		-- Don't update unless defid has changed
-		doUpdate = previousStartDefID ~= startDefID
+		-- Don't update unless defid has changed, or something else asked for it
+		doUpdate = doUpdate or previousStartDefID ~= startDefID
 	else
 		activeCmd = select(2, spGetActiveCommand())
 
@@ -2866,7 +2894,10 @@ function widget:KeyRelease(key)
 		return
 	end
 
-	clearCategory()
+	-- shift is the Back key; pregame also drops the picked blueprint (gui_pregame_build relies on it)
+	if isPregame or currentCategory or labBuildModeActive then
+		clearCategory(true)
+	end
 end
 
 function widget:MousePress(x, y, button)
@@ -3045,7 +3076,8 @@ local function checkGuishaderBuilders()
 					elementCorner
 				)
 			end)
-			WG.guishader.InsertDlist(dlistGuishaderBuilders, "buildmenubuilders", nil, "Grid menu")
+			-- forced: a new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(dlistGuishaderBuilders, "buildmenubuilders", true, "Grid menu")
 			dlistGuishaderBuildersNext = gl.CreateList(function()
 				RectRound(
 					nextBuilderRect.x,
@@ -3055,7 +3087,7 @@ local function checkGuishaderBuilders()
 					elementCorner * 0.5
 				)
 			end)
-			WG.guishader.InsertDlist(dlistGuishaderBuildersNext, "buildmenubuildersnext", nil, "Grid menu")
+			WG.guishader.InsertDlist(dlistGuishaderBuildersNext, "buildmenubuildersnext", true, "Grid menu")
 		end
 	elseif dlistGuishaderBuilders then
 		prevSelectedBuildersCount = 0
@@ -3268,6 +3300,7 @@ end
 function widget:SelectionChanged(newSel)
 	local prevActiveBuilderDefID = activeBuilder
 	local prevActiveBuilderID = activeBuilderID
+	local prevPage, prevLabBuildModeActive = currentPage, labBuildModeActive
 
 	activeBuilder = nil
 	activeBuilderID = nil
@@ -3329,6 +3362,9 @@ function widget:SelectionChanged(newSel)
 	-- unit has changed (due to having to update queue): refresh everything
 	if activeBuilder ~= prevActiveBuilderDefID or (builderIsFactory and activeBuilderID ~= prevActiveBuilderID) then
 		refreshCommands()
+	else
+		-- the grid still shows them
+		currentPage, labBuildModeActive = prevPage, prevLabBuildModeActive
 	end
 end
 
@@ -3341,9 +3377,16 @@ function widget:PlayerChanged()
 	local previousTeamID = myTeamID
 	myTeamID = Spring.GetLocalTeamID()
 	if myTeamID ~= previousTeamID then
-		-- build options can differ per team
+		-- build options and blocks can differ per team
+		units.loadBlocked()
 		refreshBuildOptions()
 		doUpdate = true
+	end
+	if isPregame and isSpec then
+		-- no commander to place: drop the blueprint and category, then the pregame builder
+		setPregameBlueprint(nil)
+		isPregame = false
+		widget:SelectionChanged(Spring.GetSelectedUnits())
 	end
 end
 

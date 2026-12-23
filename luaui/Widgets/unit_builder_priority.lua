@@ -16,7 +16,6 @@ end
 
 -- Localized Spring API for performance
 local spGetMyTeamID = Spring.GetLocalTeamID
-local spEcho = Spring.Echo
 
 local CMD_PRIORITY = GameCMD.PRIORITY
 
@@ -67,17 +66,23 @@ local function toggleUnit(unitID, passive)
 	end
 end
 
-local function classifyUnit(unitID, unitDefID)
+local function classifyUnit(unitID, unitDefID, keepPriority)
 	if unitIsBuilder[unitDefID] and not unitIsCommander[unitDefID] then
+		local passive
 		if unitIsNano[unitDefID] then
 			builderNanos[unitID] = true
-			toggleUnit(unitID, lowpriorityNanos)
+			passive = lowpriorityNanos
 		elseif unitIsLab[unitDefID] then
 			builderLabs[unitID] = true
-			toggleUnit(unitID, lowpriorityLabs)
+			passive = lowpriorityLabs
 		elseif unitIsCons[unitDefID] then
 			builderCons[unitID] = true
-			toggleUnit(unitID, lowpriorityCons)
+			passive = lowpriorityCons
+		else
+			return
+		end
+		if not keepPriority then
+			toggleUnit(unitID, passive)
 		end
 	end
 end
@@ -95,9 +100,7 @@ local function declassifyUnit(unitID, unitDefID)
 end
 
 local function toggleCategory(builderIds, passive)
-	spEcho("[passiveunits] Toggling category")
 	for unitID, _ in pairs(builderIds) do
-		spEcho("[passiveunits] Toggling " .. tostring(unitID) .. " to passive: " .. tostring(passive))
 		toggleUnit(unitID, passive)
 	end
 end
@@ -153,7 +156,8 @@ function widget:Initialize()
 	for i = 1, #myUnits do
 		local unitID = myUnits[i]
 		local unitDefID = spGetUnitDefID(unitID)
-		classifyUnit(unitID, unitDefID)
+		-- the gadget sets this param with every order, so a unit that has it keeps what the player chose
+		classifyUnit(unitID, unitDefID, Spring.GetUnitRulesParam(unitID, "builderPriority") ~= nil)
 	end
 end
 
@@ -176,12 +180,6 @@ end
 function widget:UnitTaken(unitID, unitDefID, unitTeamID, newTeamID)
 	if unitTeamID == myTeamID then
 		declassifyUnit(unitID, unitDefID)
-	end
-end
-
-function widget:UnitFinished(unitID, unitDefID, unitTeamID)
-	if unitTeamID == myTeamID then
-		classifyUnit(unitID, unitDefID)
 	end
 end
 

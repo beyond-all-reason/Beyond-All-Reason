@@ -390,13 +390,13 @@ local function getFacingByMouseDelta(mouseDeltaX, mouseDeltaY)
 	mouseDegree = normalizeDegreeRange(mouseDegree)
 
 	local newFacing = nil
-	if mouseDegree >= 280.0 or mouseDegree < 45.0 then
+	if mouseDegree >= 315.0 or mouseDegree < 45.0 then
 		newFacing = 2
 	elseif mouseDegree >= 45.0 and mouseDegree < 135.0 then
 		newFacing = 1
 	elseif mouseDegree >= 135.0 and mouseDegree < 225.0 then
 		newFacing = 0
-	elseif mouseDegree >= 225.0 and mouseDegree < 280.0 then
+	elseif mouseDegree >= 225.0 and mouseDegree < 315.0 then
 		newFacing = 3
 	else
 		newFacing = 0 -- should not happen

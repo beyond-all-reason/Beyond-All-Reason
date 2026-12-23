@@ -357,7 +357,10 @@ local function stop()
 	gadgetHandler:RemoveGadgetCallIn("DrawGenesis", gadget)
 end
 
-local function command(_, _, words)
+local function command(_, _, words, playerID)
+	if playerID ~= Spring.GetLocalPlayerID() then
+		return
+	end
 	local arg = words and words[1]
 	if arg == "on" then
 		start()

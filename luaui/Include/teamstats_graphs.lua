@@ -2294,9 +2294,10 @@ function M.new(ctx)
 
 	-- How telling a milestone is, 0 to 1: a strike by what it cost that side of the team - the
 	-- square root of its share, so a tenth still counts for something and half is nearly
-	-- everything - a nuke's hit somewhat whatever it killed, the rest by their kind.
+	-- everything - a nuke's hit somewhat whatever it killed, the rest by their kind. Where the
+	-- gadget withholds the share, 4000 metal, a big strike to it, counts as all of it.
 	local function severityOf(m, kind)
-		local share = mathMax(0, m.share or 0)
+		local share = mathMax(0, m.share or (m.value or 0) / 4000)
 		if STRIKES[kind] then
 			return mathMin(1, math.sqrt(share))
 		elseif kind == "nuked" then
@@ -2467,17 +2468,20 @@ function M.new(ctx)
 			local text = whose .. "\n" .. ctx.colors.title .. Graph.frameLabel(m.frame) .. "  " .. label
 			local notes = {}
 			-- What a strike, or a nuke's hit, cost: how many units, what they were worth in
-			-- metal, and what share of the side they were.
-			if m.value and m.share and (STRIKES[kind] or kind == "nuked") then
-				local of = (kind == "raid" and "dealt" or "lost")
-					.. ((m.side == "eco" and "Eco") or (m.side == "mil" and "Mil") or "All")
+			-- metal, and what share of the side they were - withheld for an enemy's.
+			if m.value and (STRIKES[kind] or kind == "nuked") then
+				local of = "dealt"
+				if m.share then
+					of = (kind == "raid" and "dealt" or "lost")
+						.. ((m.side == "eco" and "Eco") or (m.side == "mil" and "Mil") or "All")
+				end
 				local units = m.count == 1 and ctx.i18n("ui.teamStats.mark.unitOne")
 					or m.count and ctx.i18n("ui.teamStats.mark.units", { count = m.count })
 					or ctx.i18n("ui.teamStats.mark.unitsSome")
 				notes[#notes + 1] = ctx.i18n("ui.teamStats.mark." .. of, {
 					units = units,
 					value = valueText(nil, m.value),
-					share = percentFormat(m.share * 100),
+					share = m.share and percentFormat(m.share * 100),
 				})
 			end
 			-- The ones its stretch had no room for.

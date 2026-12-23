@@ -217,6 +217,17 @@ function widget:PlayerChanged()
 end
 
 local commandqueue = {}
+
+-- the GameFrame callin, only registered while givefeatures has commands queued
+local function sendQueuedCommand()
+	if #commandqueue > 0 then
+		Spring.SendCommands({ commandqueue[#commandqueue] })
+		commandqueue[#commandqueue] = nil
+	else
+		widgetHandler:RemoveCallIn("GameFrame")
+	end
+end
+
 function givefeaturesCmd(_, line)
 	spEcho("/luaui givefeatures featurename")
 	local key = (line or ""):match("%S+")
@@ -245,16 +256,11 @@ function givefeaturesCmd(_, line)
 					end
 				end
 			end
+			widget.GameFrame = sendQueuedCommand
+			widgetHandler:UpdateCallIn("GameFrame")
 		end
 	end
 	return true
-end
-
-function widget:GameFrame()
-	if #commandqueue > 0 then
-		Spring.SendCommands({ commandqueue[#commandqueue] })
-		commandqueue[#commandqueue] = nil
-	end
 end
 
 function widget:Shutdown()

@@ -1772,15 +1772,15 @@ local function nameCard(team)
 	-- The milestones, when the gadget has any: the game time, what it was and the unit
 	-- that made it so, a few to a line. The ones that tell the game's story - the economy's
 	-- smaller steps are left to their charts, and strikes that cost less than a quarter of
-	-- what they hit - and one that came again (a commander lost, a nuke) at its first time,
-	-- with how often.
+	-- what they hit (or 1000 metal, where the gadget withholds the share) - and one that came
+	-- again (a commander lost, a nuke) at its first time, with how often.
 	local marks = team.milestones
 	if marks and #marks > 0 then
 		local shown, times = {}, {}
 		for i = 1, #marks do
 			local m = marks[i]
 			local strike = m.key == "ecoStrike" or m.key == "armyLoss" or m.key == "raid"
-			if L.milestone[m.key] and not (strike and (m.share or 0) < 0.25) then
+			if L.milestone[m.key] and not (strike and (m.share or (m.value or 0) / 4000) < 0.25) then
 				if times[m.key] then
 					times[m.key] = times[m.key] + 1
 				else

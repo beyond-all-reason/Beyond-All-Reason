@@ -1041,10 +1041,12 @@ if gadgetHandler:IsSyncedCode() then
 
 			if canSpawnBurrow then
 				foundLocation = true
-				local burrowID =
-					CreateUnit(config.burrowName, spawnPosX, spawnPosY, spawnPosZ, mRandom(0, 3), raptorTeamID)
-				if burrowID then
-					SetupBurrow(burrowID, spawnPosX, spawnPosY, spawnPosZ)
+				if not GG.UnitTypeLimits.IsAtLimit(raptorTeamID, config.burrowDef) then
+					local burrowID =
+						CreateUnit(config.burrowName, spawnPosX, spawnPosY, spawnPosZ, mRandom(0, 3), raptorTeamID)
+					if burrowID then
+						SetupBurrow(burrowID, spawnPosX, spawnPosY, spawnPosZ)
+					end
 				end
 			else
 				timeOfLastSpawn = GetGameSeconds
@@ -1181,6 +1183,10 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function SpawnQueen()
+		if GG.UnitTypeLimits.IsAtLimit(raptorTeamID, UnitDefNames[config.queenName].id) then
+			return nil
+		end
+
 		local bestScore = 0
 		local bestBurrowID
 		local sx, sy, sz
@@ -1644,36 +1650,35 @@ if gadgetHandler:IsSyncedCode() then
 					--Spring.Echo(uName,"MaxExisting",maxExisting,"MaxAllowed",maxAllowedToSpawn)
 					local currentCountOfTurretDef = GetTeamUnitDefCount(raptorTeamID, UnitDefNames[uName].id)
 
-					if currentCountOfTurretDef < UnitDefNames[uName].maxThisUnit then -- cause nutty raptors sets maxThisUnit which results in nil returns from Spring.CreateUnit!
-						for i = 1, math.ceil(numOfTurrets) do
-							if
-								mRandom()
-									< config.spawnChance * math.min((GetGameSeconds / config.gracePeriodInitial), 1)
-								and (currentCountOfTurretDef <= maxAllowedToSpawn)
-							then
-								if i <= numOfTurrets or mRandom() <= numOfTurrets % 1 then
-									local attempts = 0
-									local footprintX = UnitDefNames[uName].xsize -- why the fuck is this footprint *2??????
-									local footprintZ = UnitDefNames[uName].zsize -- why the fuck is this footprint *2??????
-									local footprintAvg = 128
-									if footprintX and footprintZ then
-										footprintAvg = (footprintX + footprintZ) * 4 -- this is about (8 + 8) * 4 == 64 on average
-									end
-									repeat
-										attempts = attempts + 1
-										local turretUnitID, spawnPosX, spawnPosY, spawnPosZ =
-											spawnCreepStructure(uName, footprintAvg + 32) -- call with 96 on average
-										if turretUnitID then
-											currentCountOfTurretDef = currentCountOfTurretDef + 1
-											setRaptorXP(turretUnitID)
-											GiveOrderToUnit(turretUnitID, CMD.PATROL, {
-												spawnPosX + mRandom(-128, 128),
-												spawnPosY,
-												spawnPosZ + mRandom(-128, 128),
-											}, { "meta" })
-										end
-									until turretUnitID or attempts > 10
+					for i = 1, math.ceil(numOfTurrets) do
+						if
+							mRandom()
+								< config.spawnChance * math.min((GetGameSeconds / config.gracePeriodInitial), 1)
+							and (currentCountOfTurretDef <= maxAllowedToSpawn)
+							and not GG.UnitTypeLimits.IsAtLimit(raptorTeamID, UnitDefNames[uName].id)
+						then
+							if i <= numOfTurrets or mRandom() <= numOfTurrets % 1 then
+								local attempts = 0
+								local footprintX = UnitDefNames[uName].xsize -- why the fuck is this footprint *2??????
+								local footprintZ = UnitDefNames[uName].zsize -- why the fuck is this footprint *2??????
+								local footprintAvg = 128
+								if footprintX and footprintZ then
+									footprintAvg = (footprintX + footprintZ) * 4 -- this is about (8 + 8) * 4 == 64 on average
 								end
+								repeat
+									attempts = attempts + 1
+									local turretUnitID, spawnPosX, spawnPosY, spawnPosZ =
+										spawnCreepStructure(uName, footprintAvg + 32) -- call with 96 on average
+									if turretUnitID then
+										currentCountOfTurretDef = currentCountOfTurretDef + 1
+										setRaptorXP(turretUnitID)
+										GiveOrderToUnit(turretUnitID, CMD.PATROL, {
+											spawnPosX + mRandom(-128, 128),
+											spawnPosY,
+											spawnPosZ + mRandom(-128, 128),
+										}, { "meta" })
+									end
+								until turretUnitID or attempts > 10
 							end
 						end
 					end
@@ -2172,7 +2177,8 @@ if gadgetHandler:IsSyncedCode() then
 				spawnQueue[i] = nil
 				return
 			end
-			local unitID = CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
+			local unitID = not GG.UnitTypeLimits.IsAtLimit(defs.team, UnitDefNames[defs.unitName].id)
+				and CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
 
 			if unitID then
 				if (not defs.squadID) or (defs.squadID and defs.squadID == 1) then

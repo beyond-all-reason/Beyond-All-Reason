@@ -2122,11 +2122,19 @@ local function showEcostats()
 end
 
 local function init()
+	-- nothing is drawn then, so nothing may be left to hover either
+	if not widgetEnabled or not haveFullView then
+		return
+	end
+
 	font = WG.fonts.getFont()
 
 	viewScreenWidth, viewScreenHeight = Spring.GetViewGeometry()
 
 	buildMetricsEnabled()
+	if #metricsEnabled == 0 then
+		return
+	end
 
 	if settings.widgetConfig == constants.configLevel.basic then
 		settings.statsUpdateFrequency = 30 -- once a second
@@ -2151,11 +2159,9 @@ local function init()
 	buildPlayerData()
 	buildAllyTeamTable()
 
-	if #metricsEnabled > 0 then
-		createKnobVAO()
-		addSideKnobs()
-		addMiddleKnobs()
-	end
+	createKnobVAO()
+	addSideKnobs()
+	addMiddleKnobs()
 
 	createMetricDisplayLists()
 
@@ -2166,11 +2172,9 @@ local function init()
 
 	createTeamStats()
 
-	if haveFullView then
-		updateStats()
-		moveMiddleKnobs()
-		updateNow = true
-	end
+	updateStats()
+	moveMiddleKnobs()
+	updateNow = true
 end
 
 local function deInit()
@@ -2326,7 +2330,7 @@ function widget:GameFrame(frameNum)
 		end
 	end
 
-	if not haveFullView then
+	if not haveFullView or #metricsEnabled == 0 then
 		return
 	end
 
@@ -2379,6 +2383,10 @@ end
 
 local topbarShowButtons = true
 function widget:Update(dt)
+	if not widgetEnabled then
+		return
+	end
+
 	if WG.topbar and WG.topbar.getShowButtons() ~= topbarShowButtons then
 		topbarShowButtons = WG.topbar.getShowButtons()
 		if haveFullView then
@@ -2400,6 +2408,22 @@ function widget:Update(dt)
 		history.hovered = nil
 		stopHistoryRequests()
 	end
+end
+
+function widget:TeamColorsChanged()
+	if not knobVAO then -- nothing is shown
+		return
+	end
+
+	buildPlayerData()
+	buildAllyTeamTable()
+
+	-- the bars take their colors as they are drawn, the tooltip's chart and the knobs hold theirs
+	history.stale = true
+	knobVAO.instances = 0
+	addSideKnobs()
+	addMiddleKnobs()
+	moveMiddleKnobs()
 end
 
 function widget:FontsChanged()
@@ -2448,7 +2472,7 @@ local function drawHud()
 end
 
 function widget:DrawScreen()
-	if not widgetEnabled or not haveFullView then
+	if not widgetEnabled or not haveFullView or #metricsEnabled == 0 then
 		if WG.guishader and guishaderDlist then
 			WG.guishader.DeleteDlist("spechud")
 			guishaderDlist = nil
@@ -2461,6 +2485,11 @@ function widget:DrawScreen()
 end
 
 function widget:GetConfigData()
+	if not widgetEnabled then
+		-- no WG.spectator_hud in this game: what the options changed is only in the stored config
+		widget:SetConfigData(widgetHandler.configData["Spectator HUD"] or {})
+	end
+
 	local result = {
 		widgetScale = settings.widgetScale,
 		widgetConfig = settings.widgetConfig,
@@ -2488,7 +2517,7 @@ function widget:SetConfigData(data)
 
 	if data.metricsEnabled then
 		for _, metric in pairs(metricKeys) do
-			if data.metricsEnabled[metric] then
+			if data.metricsEnabled[metric] ~= nil then
 				settings.metricsEnabled[metric] = data.metricsEnabled[metric]
 			end
 		end

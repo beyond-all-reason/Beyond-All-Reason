@@ -8,7 +8,6 @@ function widget:GetInfo()
 		date = "2022.02.18",
 		license = "GNU GPL, v2 or later",
 		layer = -828888, -- This means it runs late in the render order
-		handler = true,
 		enabled = true,
 	}
 end

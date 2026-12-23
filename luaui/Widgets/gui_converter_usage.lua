@@ -234,8 +234,6 @@ function widget:DrawScreen()
 	end
 	if dlistCU then
 		glCallList(dlistCU)
-	end
-	if area[1] then
 		local x, y = spGetMouseState()
 		if math.isInRect(x, y, area[1], area[2], area[3], area[4]) then
 			Spring.SetMouseCursor("cursornormal")
@@ -244,7 +242,11 @@ function widget:DrawScreen()
 end
 
 function widget:MousePress(x, y, button)
-	if area[1] then
+	if Spring.IsGUIHidden() then
+		return
+	end
+
+	if dlistCU then
 		local x, y = spGetMouseState()
 		if math.isInRect(x, y, area[1], area[2], area[3], area[4]) then
 			return true

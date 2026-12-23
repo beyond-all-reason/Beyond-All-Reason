@@ -100,8 +100,10 @@ local function unignoreAccount(accountID)
 			spEcho(BAR.I18N("ui.ignore.unignored", { name = ignoredAccounts[accountID], accountID = accountID }))
 			ignoredAccountsAndNames[accountID] = nil
 			ignoredAccountsAndNames[ignoredAccounts[accountID]] = nil
+			ignoredPlayers[ignoredAccounts[accountID]] = nil
 			if validAccounts[accountID] then -- (not known for who joined late)
 				ignoredAccountsAndNames[validAccounts[accountID]] = nil
+				ignoredPlayers[validAccounts[accountID]] = nil
 			end
 			ignoredAccounts[accountID] = nil
 		end
@@ -111,18 +113,6 @@ local function unignoreAccount(accountID)
 			ignoredPlayers[name] = nil
 			ignoredAccountsAndNames[name] = nil
 			spEcho(BAR.I18N("ui.ignore.unignored", { name = name, accountID = BAR.I18N("ui.ignore.unknown") }))
-		end
-	end
-end
-
-local function toggleignoreCmd(_, _, params)
-	for i = 1, #params do
-		if params[i] then
-			if ignoredAccounts[tonumber(params[i])] or ignoredPlayers[params[i]] then
-				unignoreAccount(params[i])
-			else
-				ignoreAccount(params[i])
-			end
 		end
 	end
 end
@@ -156,6 +146,21 @@ local function isPlayerIgnored(playerID)
 	end
 	local displayName = WG.playernames and WG.playernames.getPlayername(playerID)
 	return displayName ~= nil and ignoredAccountsAndNames[displayName] ~= nil
+end
+
+local function toggleignoreCmd(_, _, params)
+	for i = 1, #params do
+		local param = params[i]
+		local playerID = not tonumber(param) and playernames[param]
+		if playerID then
+			-- the player can be ignored by account while a name was given
+			setIgnored(playerID, not isPlayerIgnored(playerID))
+		elseif ignoredAccounts[tonumber(param)] or ignoredPlayers[param] then
+			unignoreAccount(param)
+		else
+			ignoreAccount(param)
+		end
+	end
 end
 
 function widget:Initialize()

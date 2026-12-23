@@ -5269,6 +5269,20 @@ end
 unitDefDistortions = table.merge(unitDefDistortions, scavUnitDefDistortions)
 scavUnitDefDistortions = nil
 
+-- events come with the scavenger unit's own unitDefID
+for eventName, eventDistortions in pairs(unitEventDistortions) do
+	local scavEventDistortions = {}
+	for unitDefID, distortions in pairs(eventDistortions) do
+		local scavUD = type(unitDefID) == "number" and UnitDefNames[UnitDefs[unitDefID].name .. "_scav"]
+		if scavUD and not eventDistortions[scavUD.id] then
+			scavEventDistortions[scavUD.id] = table.copy(distortions)
+		end
+	end
+	for unitDefID, distortions in pairs(scavEventDistortions) do
+		eventDistortions[unitDefID] = distortions
+	end
+end
+
 local featureDefDistortions = {}
 
 local crystalDistortionBase = {

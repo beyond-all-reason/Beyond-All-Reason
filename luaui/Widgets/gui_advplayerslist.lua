@@ -211,7 +211,7 @@ local rankPics = {
 local countryFlagCache = {} -- country code -> texture path or false
 
 local sidePics = {} -- loaded in SetSidePics function
-local originalColourNames = {} -- loaded in SetOriginalColourNames, format is originalColourNames['name'] = colourString
+local originalColourNames = {} -- loaded in SetOriginalColourNames, format is originalColourNames[playerID] = { r, g, b, teamID }
 
 local apiAbsPosition = { 0, 0, 0, 0, 1, 1, false }
 widget._advPlayersListDrawState = { lastDrawGameFrame = curFrame, sawSpareDrawFrame = false }
@@ -286,7 +286,7 @@ local lastSystemData = {}
 local lastGpuMemData = {}
 local lastLuaMemData = {}
 
-local activeDrawPlayers = {} -- set of playerIDs with active point/pencil/eraser timers
+local mapMarks = {} -- playerID -> active point/pencil/eraser timers (apart from player[], whose records get replaced)
 local accountIDLookup = {} -- accountID -> playerID for fast duplicate detection
 
 --------------------------------------------------------------------------------
@@ -626,8 +626,8 @@ m_take = {
 	pic = pics.takePic,
 }
 
-local specsLabelOffset = 0
-local enemyLabelOffset = 0
+local specsLabelOffset -- nil while the label isn't drawn
+local enemyLabelOffset
 
 local hideShareIcons = false
 local numTeamsInAllyTeam = #Spring.GetTeamList(myAllyTeamID)
@@ -843,10 +843,15 @@ end
 
 local function SetOriginalColourNames()
 	-- Saves the original team colours associated to team teamID
-	for playerID, _ in pairs(player) do
-		if player[playerID].name and not player[playerID].spec and playerID < specOffset and player[playerID].team then
-			local r, g, b = colourNames(player[playerID].team, true)
-			originalColourNames[playerID] = { r, g, b }
+	for playerID, p in pairs(player) do
+		local team = p.team
+		if p.spec then
+			-- the team they last played, if any
+			team = originalColourNames[playerID] and originalColourNames[playerID][4]
+		end
+		if p.name and playerID < specOffset and team then
+			local r, g, b = colourNames(team, true)
+			originalColourNames[playerID] = { r, g, b, team }
 		end
 	end
 end
@@ -864,13 +869,22 @@ function widget:PlayerChanged(playerID)
 	myAllyTeamID = Spring.GetLocalAllyTeamID()
 	myTeamID = Spring.GetLocalTeamID()
 	myTeamPlayerID = select(2, Spring.GetTeamInfo(myTeamID))
-	-- UNTESTED: reset original color names for the player, cause they can be wrong depending on the anonymous mode
-	if anonymousMode and playerID == myPlayerID and not mySpecStatus and spGetSpectatingState() then
+	local wasSpec = mySpecStatus
+	mySpecStatus, fullView, _ = spGetSpectatingState()
+	-- the stored colors can be the anonymous one until the local player spectates
+	if playerID == myPlayerID and mySpecStatus and not wasSpec then
 		SetOriginalColourNames()
 	end
-	mySpecStatus, fullView, _ = spGetSpectatingState()
 	if mySpecStatus then
 		hideShareIcons = true
+		isSingle = false
+	end
+	doPlayerUpdate()
+end
+
+function widget:TeamColorsChanged()
+	if gameStarted then
+		SetOriginalColourNames()
 	end
 	doPlayerUpdate()
 end
@@ -1693,14 +1707,14 @@ function SortAllyTeams(vOffset)
 				vOffset = vOffset + 13
 			end
 		end
-		if ownAllyTeamDrawn then
+		if ownAllyTeamDrawn or allyTeamRanking then
 			vOffset = vOffset + labelOffset - 3
 			drawListOffset[#drawListOffset + 1] = vOffset
-			drawList[#drawList + 1] = -3 -- "Enemies" label
+			drawList[#drawList + 1] = -3 -- "Enemies" label, "Leaderboard" with a ranking and the list open
 		end
 
 		-- add the others
-		if enemyListShow or not ownAllyTeamDrawn then
+		if enemyListShow or not (ownAllyTeamDrawn or allyTeamRanking) then
 			local firstenemy = true
 			for _, allyTeamID in ipairs(allyTeamList) do
 				if
@@ -1928,19 +1942,19 @@ function widget:DrawScreen()
 		gl.Translate(scaleDiffX, scaleDiffY, 0)
 		for i, drawObject in ipairs(drawList) do
 			if drawObject >= 0 then
-				local p = player[drawObject]
-				if p.pointTime ~= nil or p.pencilTime ~= nil or p.eraserTime ~= nil then
+				local marks = mapMarks[drawObject]
+				if marks then
 					local posY = widgetPosY + widgetHeight - drawListOffset[i]
-					local isAllyOrSpec = p.allyteam == myAllyTeamID or mySpecStatus
+					local isAllyOrSpec = player[drawObject].allyteam == myAllyTeamID or mySpecStatus
 					if isAllyOrSpec then
-						if p.pointTime ~= nil then
-							DrawPoint(posY, p.pointTime - now)
+						if marks.pointTime ~= nil then
+							DrawPoint(posY, marks.pointTime - now)
 						end
-						if p.pencilTime ~= nil then
-							DrawPencil(posY, p.pencilTime - now)
+						if marks.pencilTime ~= nil then
+							DrawPencil(posY, marks.pencilTime - now)
 						end
-						if p.eraserTime ~= nil then
-							DrawEraser(posY, p.eraserTime - now)
+						if marks.eraserTime ~= nil then
+							DrawEraser(posY, marks.eraserTime - now)
 						end
 					end
 				end
@@ -2244,39 +2258,18 @@ function CheckTime()
 		lastTime = now
 		CheckPlayersChange()
 		blink = not blink
-		for playerID in pairs(activeDrawPlayers) do
-			local p = player[playerID]
-			if p then
-				local stillActive = false
-				if p.pointTime ~= nil then
-					if p.pointTime <= now then
-						p.pointX = nil
-						p.pointY = nil
-						p.pointZ = nil
-						p.pointTime = nil
-					else
-						stillActive = true
-					end
-				end
-				if p.pencilTime ~= nil then
-					if p.pencilTime <= now then
-						p.pencilTime = nil
-					else
-						stillActive = true
-					end
-				end
-				if p.eraserTime ~= nil then
-					if p.eraserTime <= now then
-						p.eraserTime = nil
-					else
-						stillActive = true
-					end
-				end
-				if not stillActive then
-					activeDrawPlayers[playerID] = nil
-				end
-			else
-				activeDrawPlayers[playerID] = nil
+		for playerID, marks in pairs(mapMarks) do
+			if marks.pointTime ~= nil and marks.pointTime <= now then
+				marks.pointTime = nil
+			end
+			if marks.pencilTime ~= nil and marks.pencilTime <= now then
+				marks.pencilTime = nil
+			end
+			if marks.eraserTime ~= nil and marks.eraserTime <= now then
+				marks.eraserTime = nil
+			end
+			if not (marks.pointTime or marks.pencilTime or marks.eraserTime) then
+				mapMarks[playerID] = nil
 			end
 		end
 	end
@@ -2285,6 +2278,8 @@ end
 function drawMainList()
 	local leader
 	leaderboardOffset = nil
+	specsLabelOffset = nil
+	enemyLabelOffset = nil
 	for i, drawObject in ipairs(drawList) do
 		if drawObject == -5 then
 			specsLabelOffset = drawListOffset[i]
@@ -4051,6 +4046,10 @@ end
 ---------------------------------------------------------------------------------------------------
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
+
 	--super ugly code here
 	local t = false -- true if the object is a team leader
 	local clickedPlayer
@@ -4067,8 +4066,12 @@ function widget:MousePress(x, y, button)
 		shareAmount = 0
 
 		-- spectators label onclick
-		posY = widgetPosY + widgetHeight - specsLabelOffset
-		if numberOfSpecs > 0 and IsOnRect(x, y, widgetPosX + 2, posY + 2, widgetPosX + widgetWidth - 2, posY + 20) then
+		posY = widgetPosY + widgetHeight - (specsLabelOffset or 0)
+		if
+			specsLabelOffset
+			and numberOfSpecs > 0
+			and IsOnRect(x, y, widgetPosX + 2, posY + 2, widgetPosX + widgetWidth - 2, posY + 20)
+		then
 			specListShow = not specListShow
 			SortList()
 			SetModulesPositionX() --why?
@@ -4077,9 +4080,11 @@ function widget:MousePress(x, y, button)
 		end
 
 		-- enemies label onclick
-		posY = widgetPosY + widgetHeight - enemyLabelOffset
+		posY = widgetPosY + widgetHeight - (enemyLabelOffset or 0)
 		if
-			numberOfEnemies > 0 and IsOnRect(x, y, widgetPosX + 2, posY + 2, widgetPosX + widgetWidth - 2, posY + 20)
+			enemyLabelOffset
+			and numberOfEnemies > 0
+			and IsOnRect(x, y, widgetPosX + 2, posY + 2, widgetPosX + widgetWidth - 2, posY + 20)
 		then
 			enemyListShow = not enemyListShow
 			enemyListShowUserPref = enemyListShow -- User explicitly toggled, update preference
@@ -4104,7 +4109,8 @@ function widget:MousePress(x, y, button)
 					t = false
 					if m_point.active then
 						if i > -1 and i < specOffset then
-							if clickedPlayer.pointTime ~= nil then
+							local marks = mapMarks[i]
+							if marks and marks.pointTime ~= nil then
 								if
 									IsOnRect(
 										x,
@@ -4116,12 +4122,7 @@ function widget:MousePress(x, y, button)
 									)
 								then
 									--point button
-									Spring.SetCameraTarget(
-										clickedPlayer.pointX,
-										clickedPlayer.pointY,
-										clickedPlayer.pointZ,
-										1
-									)
+									Spring.SetCameraTarget(marks.pointX, marks.pointY, marks.pointZ, 1)
 									return true
 								end
 							end
@@ -4308,15 +4309,11 @@ function widget:MousePress(x, y, button)
 						end
 						--point
 						if m_point.active then
-							if clickedPlayer.pointTime ~= nil then
+							local marks = mapMarks[i]
+							if marks and marks.pointTime ~= nil then
 								if clickedPlayer.allyteam == myAllyTeamID then
 									if IsOnRect(x, y, widgetPosX - 28, posY - 1, widgetPosX - 12, posY + 17) then
-										Spring.SetCameraTarget(
-											clickedPlayer.pointX,
-											clickedPlayer.pointY,
-											clickedPlayer.pointZ,
-											1
-										)
+										Spring.SetCameraTarget(marks.pointX, marks.pointY, marks.pointZ, 1)
 										return true
 									end
 								end
@@ -4848,6 +4845,7 @@ function widget:Update(delta)
 	end
 	--handles takes & related messages
 	local mx, my = spGetMouseState()
+	local guiHidden = Spring.IsGUIHidden()
 	hoverPlayerlist = false
 	local visible = widgetHandler:ModalAllows(widget)
 	if not visible then
@@ -4858,6 +4856,7 @@ function widget:Update(delta)
 	local overTakeIcon = false
 	if
 		visible
+		and not guiHidden
 		and m_take.active
 		and mySpecStatus == false
 		and mx >= widgetPosX - 57 * widgetScale
@@ -4882,6 +4881,7 @@ function widget:Update(delta)
 
 	if
 		visible
+		and not guiHidden
 		and math_isInRect(
 			mx,
 			my,
@@ -5044,18 +5044,20 @@ end
 function widget:MapDrawCmd(playerID, cmdType, px, py, pz)
 	-- get the points drawn (to display point indicator)
 	if m_point.active and not (WG.ignoreList and WG.ignoreList.isPlayerIgnored(playerID)) then
+		local marks = mapMarks[playerID]
+		if not marks then
+			marks = {}
+			mapMarks[playerID] = marks
+		end
 		if cmdType == "point" then
-			player[playerID].pointX = px
-			player[playerID].pointY = py
-			player[playerID].pointZ = pz
-			player[playerID].pointTime = now + pointDuration
-			activeDrawPlayers[playerID] = true
+			marks.pointX = px
+			marks.pointY = py
+			marks.pointZ = pz
+			marks.pointTime = now + pointDuration
 		elseif cmdType == "line" then
-			player[playerID].pencilTime = now + pencilDuration
-			activeDrawPlayers[playerID] = true
+			marks.pencilTime = now + pencilDuration
 		elseif cmdType == "erase" then
-			player[playerID].eraserTime = now + pencilDuration
-			activeDrawPlayers[playerID] = true
+			marks.eraserTime = now + pencilDuration
 		end
 	end
 end
