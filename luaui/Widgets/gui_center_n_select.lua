@@ -15,10 +15,12 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local go = true
-
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
+function widget:Initialize()
+	-- map editor sessions start without commanders
+	if tostring(Spring.GetModOptions().editor_sandbox or "") == "1" then
+		widgetHandler:RemoveWidget()
+	end
+end
 
 function widget:Update()
 	local t = Spring.GetGameSeconds()
@@ -29,13 +31,21 @@ function widget:Update()
 	end
 	if t > 0 then
 		local unitArray = Spring.GetTeamUnits(Spring.GetLocalTeamID())
-		if go and unitArray[1] then
-			local x, y, z = Spring.GetUnitPosition(unitArray[1])
+		if unitArray[1] then
+			-- scenarios can start with other units than the commander, or without one: then only center
+			local commanderID
+			for i = 1, #unitArray do
+				local unitDefID = Spring.GetUnitDefID(unitArray[i])
+				if unitDefID and UnitDefs[unitDefID].customParams.iscommander then
+					commanderID = unitArray[i]
+					break
+				end
+			end
+			local x, y, z = Spring.GetUnitPosition(commanderID or unitArray[1])
 			Spring.SetCameraTarget(x, y, z)
-			Spring.SelectUnitArray({ unitArray[1] })
-			go = false
-		end
-		if not go then
+			if commanderID then
+				Spring.SelectUnitArray({ commanderID })
+			end
 			widgetHandler:RemoveWidget()
 		end
 	end

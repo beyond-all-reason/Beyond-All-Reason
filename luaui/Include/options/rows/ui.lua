@@ -1731,6 +1731,55 @@ return function(model)
 			value = GetWidgetToggleValue("Unit Fire State Icons"),
 			description = BAR.I18N("ui.settings.option.unitfirestateicons_descr"),
 		},
+		{
+			id = "unitfirestateicons_allholdfire",
+			parent = "unitfirestateicons",
+			group = "ui",
+			category = types.advanced,
+			name = BAR.I18N("ui.settings.option.unitfirestateicons_allholdfire"),
+			type = "bool",
+			value = false,
+			description = BAR.I18N("ui.settings.option.unitfirestateicons_allholdfire_descr"),
+			widgetConfig = {
+				"Unit Fire State Icons",
+				"showAllHoldFireIcons",
+				api = "unitfirestate",
+				set = "setShowAllHoldFireIcons",
+			},
+		},
+
+		{
+			id = "unitrepeaticons",
+			group = "ui",
+			category = types.dev,
+			widget = "Unit Repeat Icons",
+			name = BAR.I18N("ui.settings.option.unitrepeaticons"),
+			type = "bool",
+			value = GetWidgetToggleValue("Unit Repeat Icons"),
+			description = BAR.I18N("ui.settings.option.unitrepeaticons_descr"),
+		},
+
+		{
+			id = "unitwaiticons",
+			group = "ui",
+			category = types.dev,
+			widget = "Unit Wait Icons",
+			name = BAR.I18N("ui.settings.option.unitwaiticons"),
+			type = "bool",
+			value = GetWidgetToggleValue("Unit Wait Icons"),
+			description = BAR.I18N("ui.settings.option.unitwaiticons_descr"),
+		},
+
+		{
+			id = "unitgroupnumber",
+			group = "ui",
+			category = types.advanced,
+			widget = "Unit Group Number",
+			name = BAR.I18N("ui.settings.option.unitgroupnumber"),
+			type = "bool",
+			value = GetWidgetToggleValue("Unit Group Number"),
+			description = BAR.I18N("ui.settings.option.unitgroupnumber_descr"),
+		},
 
 		{
 			id = "resurrectionhalos",

@@ -397,9 +397,7 @@ end
 local function applyFireStateOrder(unitID, unitDefID, teamID, userState, userInitiated, wasStagedByApi)
 	if userInitiated then
 		setUserSelectedFirestate(unitID, userState)
-	elseif userSelectedFirestate[unitID] == nil then
-		return
-	elseif not wasStagedByApi then
+	elseif not showAllHoldFireIcons and (userSelectedFirestate[unitID] == nil or not wasStagedByApi) then
 		return
 	end
 	if teamID == gaiaTeamID then

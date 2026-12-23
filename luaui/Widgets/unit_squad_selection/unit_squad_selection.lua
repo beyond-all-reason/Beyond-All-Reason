@@ -359,12 +359,14 @@ end
 local nextSquadTag = 0
 
 ---@param squad Squad Receives .index, .tagSeed and .color.
-local function assignSquadTag(squad)
-	nextSquadTag = nextSquadTag + 1
-	squad.index = nextSquadTag
+---@param index number? The index a restored squad had before; a new one when omitted.
+local function assignSquadTag(squad, index)
+	index = index or nextSquadTag + 1
+	nextSquadTag = math.max(nextSquadTag, index)
+	squad.index = index
 	-- Golden-ratio step spreads consecutive squads ~0.618 of a period apart.
-	squad.tagSeed = nextSquadTag * 0.6180339887
-	squad.color = { indexToColor(nextSquadTag) }
+	squad.tagSeed = index * 0.6180339887
+	squad.color = { indexToColor(index) }
 end
 
 -- Unit classification
@@ -386,8 +388,9 @@ local function getDefid(unitId)
 end
 
 -- Curated constructor + commander list. Every mobile unit is squad-eligible by default; these are excluded when config.excludeConstructors is on. A literal list (rather than a buildOptions heuristic) because BAR has too many faction/tier/edge cases, e.g. combat units that happen to build (Commando, Infestor)
+-- The curated lists cover the _scav variants too, and commanders and decoys of every evolution level are matched by their customParams.
 local CONSTRUCTOR_UNITS =
-	"armcom,corcom,armca,corca,armck,corck,armcs,corcs,armbeaver,cormuskrat,armcv,corcv,armaca,coraca,corch,armch,armack,corack,corcsa,armcsa,armacv,coracv,armacsub,coracsub,legck,legcom,legack,legcv,legotter,legacv,legca,legaca,legnavyconship,leganavyconsub,legch,legspcon"
+	"armcom,corcom,armca,corca,armck,corck,armcs,corcs,armbeaver,cormuskrat,armcv,corcv,armaca,coraca,corch,armch,armack,corack,corcsa,armcsa,armacv,coracv,armacsub,coracsub,legck,legcom,legack,legcv,legotter,legacv,legafcv,legca,legaca,legnavyconship,leganavyconsub,legch,legspcon"
 
 -- Curated resurrection-unit list.
 local RESURRECTION_UNITS = "armrectr,cornecro,legrezbot,legnavyrezsub,armrecl,correcl"
@@ -400,23 +403,30 @@ local COMBAT_ENGINEER_UNITS =
 --
 -- Squad eligibility is "any mobile unit, minus exclusions and OBJECTs"
 local function classifyUnitdefs()
-	local excluded = {}
+	local excludedCurated = {}
 	if config.excludeConstructors then
-		addExcludedNames(excluded, CONSTRUCTOR_UNITS)
+		addExcludedNames(excludedCurated, CONSTRUCTOR_UNITS)
 	end
 	if config.excludeResurrectionUnits then
-		addExcludedNames(excluded, RESURRECTION_UNITS)
+		addExcludedNames(excludedCurated, RESURRECTION_UNITS)
 	end
 	if config.excludeCombatEngineers then
-		addExcludedNames(excluded, COMBAT_ENGINEER_UNITS)
+		addExcludedNames(excludedCurated, COMBAT_ENGINEER_UNITS)
 	end
+	local excludedByPlayer = {}
 	if config.excludedUnitTypes and config.excludedUnitTypes ~= "" then
-		addExcludedNames(excluded, config.excludedUnitTypes)
+		addExcludedNames(excludedByPlayer, config.excludedUnitTypes)
 	end
 
 	for defID, def in pairs(UnitDefs) do
+		local cp = def.customParams
+		local excluded = excludedByPlayer[def.name]
+			or excludedCurated[(def.name:gsub("_scav$", ""))]
+			or (config.excludeConstructors and (cp.iscommander or cp.isscavcommander))
+			or (config.excludeCombatEngineers and (cp.isdecoycommander or cp.isscavdecoycommander))
+
 		-- Squad eligibility, speed is needed because mines canMove for some reason
-		if def.canMove and def.speed and def.speed > 0 and not def.modCategories.object and not excluded[def.name] then
+		if def.canMove and def.speed and def.speed > 0 and not def.modCategories.object and not excluded then
 			isCombat[defID] = true
 		else
 			isCombat[defID] = false
@@ -1904,7 +1914,7 @@ local function applyPreset(name)
 end
 
 -- Forward declaration
----@type fun(): number
+---@type fun(saved: SavedSquad[]?): number
 local rebuildTracking
 
 -------------------------------------------------------------------------------
@@ -2111,8 +2121,51 @@ end
 -- Team color for unselected-squad hulls. Populated in widget:Initialize.
 local teamColor = { 1, 1, 1 } ---@type number[]
 
--- Wipe and rebuild all squad tracking from scratch. Shared by widget:Initialize and the excludedUnitTypes chat commands so a change to the exclusion list takes effect immediately (re-classify + re-route every unit).
-function rebuildTracking()
+---@class SavedSquad What it takes to recreate a squad. Units are saved with their defID, so a unitID that was reused since isn't taken for the old unit.
+---@field index number
+---@field isReserve boolean?
+---@field fromFactory boolean?
+---@field uncatDomain Domain?
+---@field isLocked boolean?
+---@field units table<number, number> unitID -> defID
+---@field factories table<number, number> factoryUnitID -> defID, the factories that build into this squad
+
+local savedSquads = nil ---@type SavedSquad[]? squads of this same game from before a LuaUI reload, restored by Initialize
+
+---@return SavedSquad[]
+local function snapshotSquads()
+	local saved = {}
+	local savedOf = {}
+	for i = 1, #squads do
+		local sq = squads[i]
+		local units = {}
+		for j = 1, #sq do
+			units[sq[j]] = defidOf[sq[j]]
+		end
+		saved[i] = {
+			index = sq.index,
+			isReserve = sq.isReserve,
+			fromFactory = sq.fromFactory,
+			uncatDomain = sq.uncatDomain,
+			isLocked = sq.isLocked,
+			units = units,
+			factories = {},
+		}
+		savedOf[sq] = saved[i]
+	end
+	for factoryId, sq in pairs(factorySquad) do
+		if savedOf[sq] then
+			savedOf[sq].factories[factoryId] = defidOf[factoryId]
+		end
+	end
+	return saved
+end
+
+-- Rebuild all squad tracking: re-classify, put every unit back in the squad it had and route the others. Shared by widget:Initialize and everything that changes the exclusions, so that takes effect immediately.
+---@param saved SavedSquad[]? Squads to restore; the current ones when omitted.
+function rebuildTracking(saved)
+	saved = saved or snapshotSquads()
+
 	squads = {}
 	factorySquad = {}
 	unitSquad = {}
@@ -2130,20 +2183,49 @@ function rebuildTracking()
 	local all = spGetTeamUnits(spGetLocalTeamID())
 	local count = 0
 
+	local owned = {} ---@type table<number, number|false> unitID -> defID
+	for i = 1, #all do
+		owned[all[i]] = getDefid(all[i])
+	end
+	for i = 1, #saved do
+		local entry = saved[i]
+		local sq = {
+			isReserve = entry.isReserve,
+			fromFactory = entry.fromFactory,
+			uncatDomain = entry.uncatDomain,
+			isLocked = entry.isLocked,
+		} ---@type Squad
+		assignSquadTag(sq, entry.index)
+		for factoryId, defId in pairs(entry.factories) do
+			if owned[factoryId] == defId and isFactory[defId] then
+				factorySquad[factoryId] = sq
+			end
+		end
+		for u, defId in pairs(entry.units) do
+			if owned[u] == defId and isCombat[defId] then
+				addToSquad(u, sq)
+				count = count + 1
+			end
+		end
+		if not isPrunable(sq) then
+			squads[#squads + 1] = sq
+		end
+	end
+
 	-- Factories first, so their auto-squads exist before we route anything.
 	for i = 1, #all do
 		local u = all[i]
 		local defId = getDefid(u)
-		if defId and isFactory[defId] then
+		if defId and isFactory[defId] and not factorySquad[u] then
 			createFactorySquad(u)
 		end
 	end
 
-	-- Combat units: we have no builder info here, so everything goes to the uncategorized reserves, clustered by domain and position. Future builds route via UnitCreated.
+	-- Combat units: we have no builder info here, so all that had no squad go to the uncategorized reserves, clustered by domain and position. Future builds route via UnitCreated.
 	for i = 1, #all do
 		local u = all[i]
 		local defId = getDefid(u)
-		if defId and isCombat[defId] then
+		if defId and isCombat[defId] and not unitSquad[u] then
 			addToSquad(u, getUncategorizedReserve(u, defId))
 			count = count + 1
 		end
@@ -2164,7 +2246,8 @@ function widget:Initialize()
 	local tr, tg, tb = spGetTeamColor(spGetLocalTeamID())
 	teamColor[1], teamColor[2], teamColor[3] = tr or 1, tg or 1, tb or 1
 
-	local count = rebuildTracking()
+	local count = rebuildTracking(savedSquads)
+	savedSquads = nil
 
 	widgetHandler:AddAction("squad_create", squadCreate, nil, "pt")
 	widgetHandler:AddAction("squad_select", squadSelect, nil, "pt")
@@ -2297,7 +2380,7 @@ function widget:Initialize()
 		return newSquad and newSquad.index or nil
 	end
 
-	log("Initialized — ", count, " combat units in domain uncategorized reserves")
+	log("Initialized — ", count, " combat units in ", #squads, " squad(s)")
 end
 
 function widget:Update(dt)
@@ -2396,6 +2479,9 @@ function widget:Update(dt)
 		refreshSquadIdleState(sq)
 	end
 
+	-- The passive highlight and the blends are only for visualization companions.
+	local visualized = config.visualizationMode ~= "none" and #squadChangeListeners > 0
+
 	-- Highlight closest-squad, commanded squad, next closest-squad, etc. with throttle.
 	highlightRecomputeAccum = highlightRecomputeAccum + dt
 	if highlightRecomputeAccum >= HIGHLIGHT_RECOMPUTE_INTERVAL then
@@ -2435,7 +2521,10 @@ function widget:Update(dt)
 			else
 				-- Passive closest-squad highlight
 				highlightLatchedSquad = nil
-				local hx, hz = getMouseWorldPos()
+				local hx, hz
+				if visualized then
+					hx, hz = getMouseWorldPos()
+				end
 				if hx then
 					highlightTarget = findClosestSquad(nil, nil, nil, hx, hz, nil, maxDistSq)
 					if highlightTarget then
@@ -2450,6 +2539,14 @@ function widget:Update(dt)
 				end
 			end
 		end
+	end
+
+	if not visualized then
+		-- a lock flash nobody sees shouldn't play later
+		for s in pairs(squadLockFlash) do
+			squadLockFlash[s] = nil
+		end
+		return
 	end
 
 	-- Animate idle + highlight + control blends for all squads.
@@ -2730,16 +2827,35 @@ end
 -- Settings persistence (data/LuaUi/Config/BYAR.lua -> Squad Selection)
 -------------------------------------------------------------------------------
 
+local function getGameID()
+	return Game.gameID or Spring.GetGameRulesParam("GameID")
+end
+
 function widget:SetConfigData(data)
 	for key, value in pairs(data) do
 		if config[key] ~= nil then
 			config[key] = value
 		end
 	end
+
+	local saved = data.savedSquads
+	if saved and saved.gameID == getGameID() then
+		savedSquads = saved.squads
+	end
 end
 
 function widget:GetConfigData()
-	return config
+	local data = {}
+	for key, value in pairs(config) do
+		data[key] = value
+	end
+
+	-- not in config, which companion widgets and the settings use
+	local gameID = getGameID()
+	if gameID and #squads > 0 then
+		data.savedSquads = { gameID = gameID, squads = snapshotSquads() }
+	end
+	return data
 end
 
 function widget:UnitCommand(unitID, unitDefID, unitTeam)
