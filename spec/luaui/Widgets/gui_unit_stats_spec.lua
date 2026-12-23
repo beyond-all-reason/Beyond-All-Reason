@@ -1,8 +1,8 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 describe("Unit Stats", function()
-	---@type any, any, any, any, any, any, any, any, any, any
-	local widget, WG, weaponDefs, weaponState, experience, maxHealth, team, language, frame, printed
+	---@type any, any, any, any, any, any, any, any, any, any, any
+	local widget, WG, weaponDefs, weaponState, experience, maxHealth, armoredMultiple, team, language, frame, printed
 
 	local UNIT = 7
 	local noop = function() end
@@ -38,7 +38,7 @@ describe("Unit Stats", function()
 	before_each(function()
 		widget, printed = {}, {}
 		weaponState = { range = 500, reloadTimeXP = 2, accuracy = 0.1, targetMoveError = 0.2 }
-		experience, maxHealth, team, language, frame = 0, 1000, 1, "en", 100
+		experience, maxHealth, armoredMultiple, team, language, frame = 0, 1000, 1, 1, "en", 100
 
 		local font = setmetatable({
 			GetTextWidth = function(_, text)
@@ -221,7 +221,7 @@ describe("Unit Stats", function()
 					return maxHealth, maxHealth
 				end,
 				GetUnitArmored = function()
-					return false, 1
+					return false, armoredMultiple
 				end,
 				GetGameFrame = function()
 					return frame
@@ -272,6 +272,21 @@ describe("Unit Stats", function()
 		local text = show()
 		assert.truthy(text:find("+10% enhealth", 1, true))
 		assert.is_nil(text:find("enaccuracy", 1, true))
+	end)
+
+	it("shows the armored health, but not of a unit that takes no damage while armored", function()
+		armoredMultiple = 0.25
+		assert.truthy(show():find("enmaxhp: 4000 (+300%)", 1, true))
+
+		armoredMultiple = 0
+		widget:PlayerChanged()
+		local text = show()
+		assert.truthy(text:find("enmaxhp: 1000", 1, true))
+		assert.is_nil(text:find("enclosed", 1, true))
+	end)
+
+	it("keeps the armor class apart from its label", function()
+		assert.truthy(show():find("enclass default", 1, true))
 	end)
 
 	it("follows a change of owner", function()

@@ -176,6 +176,8 @@ local function checkGuishader(force)
 					1
 				)
 			end)
+			-- forced: the new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(dlistGuishader, "buildbar", true)
 		end
 		if not dlistGuishader2 and backgroundOptionsRect then
 			dlistGuishader2 = gl.CreateList(function()
@@ -817,6 +819,7 @@ function widget:Update(dt)
 		factoryListChanged = false
 		doupdate = true
 		updateFactoryTex = true
+		forceGuishader = true -- the bar changes size with the number of factories
 	end
 
 	if doupdate then -- the bar moved: the drawn menu is rebuilt at its new place

@@ -2,12 +2,12 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 describe("Messages", function()
 	---@type any, any, any, any, any
-	local widget, WG, now, lists, liveLists
+	local widget, WG, now, lists, liveLists, baseY
 
 	local noop = function() end
 
 	before_each(function()
-		widget, now, lists, liveLists = {}, 100, 0, {}
+		widget, now, lists, liveLists, baseY = {}, 100, 0, {}, nil
 		WG = {
 			fonts = {
 				getFont = function()
@@ -65,7 +65,11 @@ describe("Messages", function()
 				CallList = function(list)
 					assert.is_true(liveLists[list])
 				end,
-				Translate = noop,
+				Translate = function(x, y)
+					if x > 0 then -- (the lines step up from there with x = 0)
+						baseY = y
+					end
+				end,
 			},
 			Spring = {
 				GetConfigFloat = function()
@@ -114,6 +118,26 @@ describe("Messages", function()
 		local saved = widget:GetConfigData().messageLines
 		assert.are.equal("message 1", saved[1].text)
 		assert.are.equal(30, #saved)
+	end)
+
+	it("moves down when a build menu at the bottom is switched off, and back up with it", function()
+		local buildmenu = {
+			getBottomPosition = function()
+				return true
+			end,
+		}
+		show("hello")
+		local low = baseY
+		WG.buildmenu = buildmenu
+		show("hello")
+		local high = baseY
+		assert.is_true(high > low)
+		WG.buildmenu = nil
+		show("hello")
+		assert.are.equal(low, baseY)
+		WG.buildmenu = buildmenu
+		show("hello")
+		assert.are.equal(high, baseY)
 	end)
 
 	it("saves without touching the lines on screen", function()

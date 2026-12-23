@@ -710,7 +710,7 @@ local function computeContent(uDefID, uID, shiftBool)
 	-- Armor
 	------------------------------------------------------------------------------------
 
-	DrawText(texts.armor .. ":", texts.class .. armorTypes[uDef.armorType or 0] or "???")
+	DrawText(texts.armor .. ":", texts.class .. " " .. (armorTypes[uDef.armorType or 0] or "???"))
 
 	local healthBonus = maxHP and maxHP / uDef.health - 1 or 0
 	if uID and (uExp or healthBonus) > 0 then -- an enemy's experience is unknown, its maximum health is not
@@ -727,7 +727,7 @@ local function computeContent(uDefID, uID, shiftBool)
 	if maxHP then
 		DrawText(texts.open .. ":", format("%s: %d", texts.maxhp, maxHP))
 
-		if armoredMultiple and armoredMultiple ~= 1 then
+		if armoredMultiple and armoredMultiple > 0 and armoredMultiple ~= 1 then -- 0 takes no damage at all
 			local message =
 				format("%s: %d (+%d%%)", texts.maxhp, maxHP / armoredMultiple, 100 * (1 / armoredMultiple - 1))
 			if uDef.customParams.reactive_armor_health then

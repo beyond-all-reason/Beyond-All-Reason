@@ -568,8 +568,12 @@ local function refreshUnitInfo()
 					end
 					unitDefInfo[unitDefID].minemp = emp
 					unitDefInfo[unitDefID].maxemp = emp
-					unitDefInfo[unitDefID].range = weaponDef.range
-					unitDefInfo[unitDefID].reloadTime = weaponDef.reload
+					-- a main weapon that does damage keeps its own range and reload time on display
+					if unitDefInfo[unitDefID].weapons[unitDefInfo[unitDefID].mainWeapon].paralyzer then
+						unitDefInfo[unitDefID].mainWeapon = i
+						unitDefInfo[unitDefID].range = weaponDef.range
+						unitDefInfo[unitDefID].reloadTime = weaponDef.reload
+					end
 				end
 				if weaponDef.type ~= "BeamLaser" and weaponDef.paralyzer ~= true and not unitExempt then
 					local defDmg
@@ -1806,12 +1810,16 @@ local function drawUnitInfo()
 
 	local mindps, maxdps, minemp, maxemp, range, metalExtraction, stockpile, maxRange, exp, metalMake, metalUse, energyMake, energyUse
 	tracy.ZoneBeginN("W:Info:DrawUnitInfo:DescriptionWrap")
-	local text, unitDescriptionLines = font:WrapText(
-		unitDefInfo[displayUnitDefID].description,
-		(contentWidth - iconSize) * (loadedFontSize / fontSize)
-	)
+	local descriptionSize = fontSize * 0.94
+	local descriptionWidth = (contentWidth - iconSize) * (loadedFontSize / fontSize)
+	local text, unitDescriptionLines = font:WrapText(unitDefInfo[displayUnitDefID].description, descriptionWidth)
+	if unitDescriptionLines > 2 then -- a third line would touch the stats below
+		descriptionSize = descriptionSize * 0.85
+		text, unitDescriptionLines = font:WrapText(unitDefInfo[displayUnitDefID].description, descriptionWidth / 0.85)
+	end
 	tracy.ZoneEnd()
 
+	local rankIconLeft
 	if displayUnitID then
 		tracy.ZoneBeginN("W:Info:DrawUnitInfo:RankKills")
 		tracy.ZoneBeginN("W:Info:DrawUnitInfo:RankKills:Rank")
@@ -1823,10 +1831,11 @@ local function drawUnitInfo()
 					local rankIconSize = math_floor((height * vsy * 0.24) + 0.5)
 					local rankIconMarginX = math_floor((height * vsy * 0.015) + 0.5)
 					local rankIconMarginY = math_floor((height * vsy * 0.18) + 0.5)
+					rankIconLeft = backgroundRect[3] - rankIconMarginX - rankIconSize
 					glColor(1, 1, 1, 0.88)
 					glTexture(":l:" .. rankTextures[rank])
 					glTexRect(
-						backgroundRect[3] - rankIconMarginX - rankIconSize,
+						rankIconLeft,
 						backgroundRect[4] - rankIconMarginY - rankIconSize,
 						backgroundRect[3] - rankIconMarginX,
 						backgroundRect[4] - rankIconMarginY
@@ -1898,13 +1907,17 @@ local function drawUnitInfo()
 	local height = (backgroundRect[4] - backgroundRect[2]) * (unitDescriptionLines > 1 and 0.495 or 0.6)
 
 	-- unit tooltip
+	local descriptionX = backgroundRect[3] - width + bgpadding
+	if rankIconLeft then -- made smaller, as wrapping earlier can add a line there is no room for
+		descriptionSize = math_min(descriptionSize, (rankIconLeft - descriptionX) / font:GetTextWidth(text))
+	end
 	font:Begin(true)
 	font:SetOutlineColor(0, 0, 0, 1)
 	font:Print(
 		descriptionColor .. text,
-		backgroundRect[3] - width + bgpadding,
+		descriptionX,
 		backgroundRect[4] - contentPadding - (fontSize * 2.17),
-		fontSize * 0.94,
+		descriptionSize,
 		"o"
 	)
 	font:End()

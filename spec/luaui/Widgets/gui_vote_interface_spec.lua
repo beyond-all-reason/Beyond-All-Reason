@@ -11,7 +11,7 @@ describe("Vote interface", function()
 		end
 	end
 
-	local function load(playerList)
+	local function load(playerList, guishader)
 		widget, players, hidden, commands, buttons, now = {}, playerList, false, {}, 0, 100
 		local font = setmetatable({ GetTextWidth = nilOr(1) }, { __index = nilOr(noop) })
 		local env = SpecEnv.new({
@@ -19,6 +19,7 @@ describe("Vote interface", function()
 			widgetHandler = { RemoveCallIn = noop },
 			LOG = { DEPRECATED = "deprecated" },
 			WG = {
+				guishader = guishader,
 				fonts = { getFont = nilOr(font) },
 				FlowUI = {
 					elementMargin = 4,
@@ -130,6 +131,21 @@ describe("Vote interface", function()
 		callVote("mate")
 		widget:AddConsoleLine('<mate> hi\n> x * Vote for command "stop" passed.')
 		assert.are.equal(2, buttons)
+	end)
+
+	it("forces the blur to redraw only when the window changed, its new list keeps the old id", function()
+		local forced
+		load({ { name = "me", allyTeam = 0 }, { name = "mate", allyTeam = 0 } }, {
+			InsertDlist = function(_, _, force)
+				forced = force
+			end,
+			DeleteDlist = nilOr(true),
+		})
+		callVote("mate")
+		widget:ViewResize()
+		assert.is_false(forced)
+		widget:AddConsoleLine('> [teh]cluster1[00] * Vote for command "set map x" failed.')
+		assert.is_true(forced)
 	end)
 
 	it("ignores clicks while the interface is hidden", function()

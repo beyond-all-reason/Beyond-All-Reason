@@ -553,7 +553,8 @@ local function StartVote(name, isOwner, eligible) -- when called without params 
 	-- background blur: its list made again only when the window moved or changed size
 	if WG.guishader then
 		local b, w = blurArea, windowArea
-		if not dlistGuishader or b[1] ~= w[1] or b[2] ~= w[2] or b[3] ~= w[3] or b[4] ~= w[4] then
+		local changed = not dlistGuishader or b[1] ~= w[1] or b[2] ~= w[2] or b[3] ~= w[3] or b[4] ~= w[4]
+		if changed then
 			if dlistGuishader then
 				gl.DeleteList(dlistGuishader)
 			end
@@ -562,7 +563,8 @@ local function StartVote(name, isOwner, eligible) -- when called without params 
 				RectRound(w[1], w[2], w[3], w[4], elementCorner)
 			end)
 		end
-		WG.guishader.InsertDlist(dlistGuishader, "voteinterface", nil, "Vote interface")
+		-- forced when changed: the new list can get the id of the one deleted above
+		WG.guishader.InsertDlist(dlistGuishader, "voteinterface", changed, "Vote interface")
 	end
 end
 

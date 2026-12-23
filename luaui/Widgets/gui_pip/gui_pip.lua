@@ -607,6 +607,7 @@ local interactionState = {
 	areaCommandStartX = 0,
 	areaCommandStartY = 0,
 	areaDefaultTarget = nil, -- The unit a right click found to load
+	areaCommandIsTemporary = false, -- Load units is only active for a right button drag
 	clickHandledInPanMode = false,
 	isMouseOverPip = false,
 	lastHoverCheckTime = 0,
@@ -9312,8 +9313,22 @@ pools.TargetExists = function(id)
 	return spFunc.ValidUnitID(id)
 end
 
+-- Lets go of a right button drag that loads units, and of the command it made active
+pools.CancelLoadDrag = function()
+	if not interactionState.areaCommandIsTemporary then
+		return
+	end
+	interactionState.areaCommandIsTemporary = false
+	interactionState.areAreaDragging = false
+	local _, cmdID = Spring.GetActiveCommand()
+	if cmdID == CMD.LOAD_UNITS then
+		Spring.SetActiveCommand(0)
+	end
+end
+
 -- Lets go of a right button drag without giving an order
 pools.CancelFormationDrag = function()
+	pools.CancelLoadDrag()
 	if not interactionState.areFormationDragging then
 		return
 	end
@@ -26608,6 +26623,7 @@ function widget:MousePress(mx, my, mButton)
 					interactionState.areaCommandStartX = mx
 					interactionState.areaCommandStartY = my
 					interactionState.areaDefaultTarget = defaultTarget
+					interactionState.areaCommandIsTemporary = true
 					-- Temporarily set LOAD_UNITS as active command for area drag
 					Spring.SetActiveCommand(Spring.GetCmdDescIndex(CMD.LOAD_UNITS))
 					return true
@@ -27478,6 +27494,7 @@ function widget:MouseRelease(mx, my, mButton)
 					IssueCommandAtPoint(cmdID, startWX, startWZ, false, false, nil, targetID)
 				end
 
+				interactionState.areaCommandIsTemporary = false
 				local _, _, _, shift = Spring.GetModKeyState()
 				if not shift then
 					Spring.SetActiveCommand(0)
@@ -27487,6 +27504,7 @@ function widget:MouseRelease(mx, my, mButton)
 			end
 		end
 
+		pools.CancelLoadDrag() -- released outside the PIP
 		interactionState.areAreaDragging = false
 	elseif interactionState.areFormationDragging then
 		-- End formation drag

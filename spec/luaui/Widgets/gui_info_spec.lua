@@ -3,7 +3,11 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 describe("Info panel", function()
 	---@type any, any, any, any, any, any, any, any
 	local widget, WG, printed, hover, features, language, groundReads, selected
-	local unitDefIDs, mouse
+	local unitDefIDs, mouse, unitDefs, weaponDefs
+	---@type any[], any[] the arguments of each font:Print and gl.TexRect
+	local prints, texRects
+	---@type (fun(text: string, width: number): string, integer)?
+	local wrapText
 
 	local noop = function() end
 
@@ -11,16 +15,22 @@ describe("Info panel", function()
 		widget, printed, features, language, groundReads = {}, {}, { [5] = 1 }, "en", 0
 		hover = { "ground", { 100, 0, 100 } }
 		selected, unitDefIDs, mouse = {}, {}, { 1000, 500 }
+		prints, texRects = {}, {}
+		wrapText = nil
 
 		local font = setmetatable({
 			GetTextWidth = function(_, text)
 				return #text
 			end,
-			WrapText = function(_, text)
+			WrapText = function(_, text, width)
+				if wrapText then
+					return wrapText(text, width)
+				end
 				return text, 1
 			end,
-			Print = function(_, text)
+			Print = function(_, text, ...)
 				printed[#printed + 1] = text
+				prints[#prints + 1] = { text, ... }
 			end,
 		}, {
 			__index = function()
@@ -50,7 +60,7 @@ describe("Info panel", function()
 			},
 		}
 
-		local unitDefs = {}
+		unitDefs, weaponDefs = {}, {}
 		for id = 1, 3 do
 			unitDefs[id] = setmetatable({
 				name = "unit" .. id,
@@ -74,7 +84,7 @@ describe("Info panel", function()
 			includes = { ["gamedata/icontypes.lua"] = {} },
 			UnitDefs = unitDefs,
 			UnitDefNames = {},
-			WeaponDefs = {},
+			WeaponDefs = weaponDefs,
 			WeaponDefNames = {},
 			FeatureDefs = { { tooltip = "wreck", translatedDescription = "wreck", reclaimable = true } },
 			Game = { gameSpeed = 30, armorTypes = { [0] = "default", "vtol", default = 0, vtol = 1 } },
@@ -82,6 +92,9 @@ describe("Info panel", function()
 			tracy = { ZoneBeginN = noop, ZoneEnd = noop },
 			gl = setmetatable({
 				CreateList = noop,
+				TexRect = function(...)
+					texRects[#texRects + 1] = { ... }
+				end,
 				CreateTexture = function()
 					return {}
 				end,
@@ -100,9 +113,21 @@ describe("Info panel", function()
 				I18N = function(key)
 					return language .. key
 				end,
-				Utilities = { Color = { ToString = noop } },
+				Utilities = {
+					ConvertColor = function()
+						return ""
+					end,
+					Color = { ToString = noop },
+				},
 			},
 			math = {
+				round = function(value, decimals)
+					local scale = 10 ^ (decimals or 0)
+					return math.floor(value * scale + 0.5) / scale
+				end,
+				clamp = function(value, min, max)
+					return math.max(min, math.min(max, value))
+				end,
 				isInRect = function(x, y, left, bottom, right, top)
 					return x >= left and x <= right and y >= bottom and y <= top
 				end,
@@ -171,6 +196,21 @@ describe("Info panel", function()
 					return unitDefIDs[id]
 				end,
 				GetUnitIsTransporting = noop,
+				GetUnitRulesParam = noop,
+				GetUnitResources = noop,
+				GetUnitTeam = function()
+					return 0
+				end,
+				GetUnitHealth = function()
+					return 100, 100, 0, 0, 1
+				end,
+				GetUnitExperience = function()
+					return 1
+				end,
+				GetUnitWeaponState = function(_, weaponNum, key)
+					local weaponDef = weaponDefs[unitDefs[1].weapons[weaponNum].weaponDef]
+					return key == "reloadTimeXP" and weaponDef.reload * 0.8 or weaponDef.range
+				end,
 				ValidUnitID = function()
 					return true
 				end,
@@ -184,7 +224,7 @@ describe("Info panel", function()
 	end)
 
 	local function draw()
-		printed = {}
+		printed, prints, texRects = {}, {}, {}
 		widget:Update(1)
 		widget:DrawScreen()
 		return table.concat(printed, "\n")
@@ -243,5 +283,108 @@ describe("Info panel", function()
 		assert.same({ 3, 2 }, shownBuildOptions())
 		widget:LanguageChanged()
 		assert.same({ 3, 2 }, shownBuildOptions())
+	end)
+
+	it("shows the reload time and range of the same weapon", function()
+		local function weaponDef(reload, paralyzer, customParams)
+			customParams.weapons_group = "1"
+			return {
+				type = "Cannon",
+				reload = reload,
+				paralyzer = paralyzer,
+				customParams = customParams,
+				range = 300,
+				damages = { [0] = 100 },
+				salvoSize = 1,
+				projectiles = 1,
+				interceptor = 0,
+				energyCost = 0,
+				metalCost = 0,
+				stockpileTime = 300,
+			}
+		end
+		weaponDefs[1] = weaponDef(2, false, {})
+		weaponDefs[2] = weaponDef(8, true, {})
+		weaponDefs[3] = weaponDef(4, true, {})
+		weaponDefs[2].range = 700
+		hover, unitDefIDs = { "unit", 9 }, { [9] = 1 }
+		unitDefs[1].health = 100
+		unitDefs[1].buildOptions = {}
+		unitDefs[1].buildPic = false
+
+		local function reloadInfo(mainWeapon)
+			unitDefs[1].weapons = {
+				{ weaponDef = mainWeapon, onlyTargets = {} },
+				{ weaponDef = 2, onlyTargets = {} },
+			}
+			widget:LanguageChanged()
+			local text = draw()
+			return text:match("nui%.info%.reload%A+(%-%d+%%)"),
+				tonumber(text:match("nui%.info%.reloadtime%A-([%d%.]+)")),
+				tonumber(text:match("nui%.info%.weaponrange%A-([%d%.]+)"))
+		end
+		assert.same({ "-20%", 1.6, 300 }, { reloadInfo(1) }) -- of the weapon that does the damage
+		assert.same({ "-20%", 6.4, 700 }, { reloadInfo(3) }) -- only EMP weapons: of the last one
+	end)
+
+	it("shrinks a description that does not fit on two lines", function()
+		hover, unitDefIDs = { "unit", 9 }, { [9] = 1 }
+		unitDefs[1].health = 100
+		unitDefs[1].buildOptions = {}
+		unitDefs[1].buildPic = false
+		unitDefs[1].translatedTooltip = "description"
+		widget:LanguageChanged()
+
+		local lines, widths
+		wrapText = function(text, width)
+			if text ~= "description" then
+				return text, 1
+			end
+			widths[#widths + 1] = width
+			return text, #widths == 1 and lines or 2
+		end
+		local function descriptionSize(lineCount)
+			lines, widths = lineCount, {}
+			widget:ViewResize()
+			draw()
+			for _, print in ipairs(prints) do
+				if print[1]:find("description", 1, true) then
+					return print[4]
+				end
+			end
+		end
+
+		local size = descriptionSize(2)
+		assert.equal(1, #widths)
+		local smallerSize = descriptionSize(3)
+		assert.is_true(smallerSize < size)
+		assert.near(size / smallerSize, widths[2] / widths[1], 0.001) -- as much wider as the text is smaller
+	end)
+
+	it("keeps the description clear of the rank icon", function()
+		WG.rankicons = {
+			getRankTextures = function()
+				return { "rank" }
+			end,
+			getRank = function()
+				return 1
+			end,
+		}
+		hover, unitDefIDs = { "unit", 9 }, { [9] = 1 }
+		unitDefs[1].health = 100
+		unitDefs[1].buildOptions = {}
+		unitDefs[1].buildPic = false
+		local description = ("x"):rep(100)
+		unitDefs[1].translatedTooltip = description
+		widget:LanguageChanged()
+		draw()
+		local iconLeft = texRects[1][1]
+		local x, size
+		for _, print in ipairs(prints) do
+			if print[1]:find(description, 1, true) then
+				x, size = print[2], print[4]
+			end
+		end
+		assert.is_true(x + #description * size <= iconLeft + 0.01)
 	end)
 end)

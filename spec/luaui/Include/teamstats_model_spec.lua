@@ -59,7 +59,7 @@ local function newModel()
 				return { 0, 1, 2 }
 			end,
 			GetTeamColor = function()
-				return 0.5, 0.5, 0.5
+				return viewer.red or 0.5, 0.5, 0.5
 			end,
 			GetGameRulesParam = function() end,
 			GetLocalTeamID = function()
@@ -387,5 +387,23 @@ describe("teamstats model", function()
 		model.playerChanged()
 		assert.equals(0, model.handover.played)
 		assert.equals(0, model.allies.me.id)
+	end)
+
+	it("renews the teams' colours after game over and leaves their numbers", function()
+		model.gameOver()
+		local team, before = model.allies[2].teams[1], calls.invalidate
+		local stats, nameColor = team.stats, team.nameColor
+		model.renewColors()
+		assert.equals(before, calls.invalidate)
+		assert.is_nil(calls.dropLists)
+
+		viewer.red = 1
+		model.renewColors()
+		assert.same({ 1, 0.5, 0.5, 0.9 }, team.accent)
+		assert.are_not.equal(nameColor, team.nameColor)
+		assert.equals(team, model.allies[2].teams[1])
+		assert.equals(stats, team.stats)
+		assert.equals(before + 1, calls.invalidate)
+		assert.equals(1, calls.dropLists)
 	end)
 end)
