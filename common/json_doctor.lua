@@ -1,5 +1,5 @@
 -- json_doctor.lua ---------------------------------------------------------------
--- Reads and writes a JSON file holding a list of records under one named key.
+-- Reads and writes a JSON file that stores a list of records under one named key.
 --
 -- The list is the part worth having help with. A JSON null decodes to a gap, and
 -- ipairs stops at the first gap, so a list read with ipairs can silently end early
@@ -10,12 +10,12 @@
 -- what to tell anyone about it, belongs to the caller.
 ----------------------------------------------------------------------------------
 
-local UserFile = VFS.Include("common/user_files.lua")
+local UserFile = require("common/user_files")
 if not UserFile then
 	return
 end
 
-local Json = Json or VFS.Include("common/luaUtilities/json.lua")
+local Json = Json or require("common/luaUtilities/json")
 if not Json then
 	return
 end
@@ -41,8 +41,8 @@ local REPAIR_GAP = "gap"
 
 ---Reads the list stored under `listKey`.
 ---
----A `damaged` file holds records we could not read so will refuse to rewrite.
----An `absent` file does not check for backups and allows writing to the path.
+---A `damaged` file has records we could not read, so `Write` refuses to replace it.
+---An `absent` file has no pending or backup copy either, and `Write` may create it.
 ---@param path string
 ---@param listKey string the key the list is stored under
 ---@return JsonDoctorReading
@@ -72,7 +72,7 @@ local function read(path, listKey)
 	local list = decoded[listKey]
 
 	-- A file with no list in it is not damaged, just a file with no entries;
-	-- it could contain other keys, hold other lists, or just be an empty doc.
+	-- it could contain other keys, other lists, or just be an empty doc.
 	if list == nil then
 		list = {}
 	end

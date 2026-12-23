@@ -114,7 +114,7 @@ end
 ---Opens a write that only reaches `path` once it is closed cleanly.
 ---
 ---Stands in for an `io.open` handle where the contents arrive a piece at a time,
----so a large file does not have to be held in memory whole to be written safely.
+---so a large file does not have to be built in memory whole to be written safely.
 ---@param path string
 ---@param options nil|{ backup: boolean } backup = false skips the rotation
 ---@return UserFileWriter? writer `nil` the file could not be opened
@@ -180,36 +180,12 @@ local function write(path, contents, options)
 	return writer:close()
 end
 
----Create a copy of a file beforehand when the engine handles the write.
----
----The engine truncates files it saves or writes into, which we cannot make safe,
----so the best we can do is create a retrievable copy of its contents somewhere.
----@param path string
----@return boolean? created `false` the copy failed; `nil` nothing to copy
-local function temp(path)
-	local file = io.open(path, "r")
-	if not file then
-		return
-	end
-
-	local contents = file:read("*a")
-	file:close()
-
-	if contents and contents ~= "" then
-		return write(path .. SUFFIX_BACKUP, contents, { backup = false })
-	end
-end
-
 return {
 	Read = read,
 	Write = write,
 	Open = open,
-	Temp = temp,
 
 	OK = STATUS_OK,
 	ABSENT = STATUS_ABSENT,
 	DAMAGED = STATUS_DAMAGED,
-
-	PENDING_SUFFIX = SUFFIX_PENDING,
-	BACKUP_SUFFIX = SUFFIX_BACKUP,
 }

@@ -135,7 +135,7 @@ local keyConfig = require("luaui/configs/keyboard_layouts")
 local currentLayout
 local actionHotkeys
 
-local JsonDoctor = VFS.Include("common/json_doctor.lua")
+local JsonDoctor = require("common/json_doctor")
 ---@type JsonDoctorReading|nil
 local fileReading = nil
 

@@ -15,7 +15,7 @@ if table.save then
 	return
 end
 
-local UserFile = VFS.Include("common/user_files.lua")
+local UserFile = require("common/user_files")
 
 if not UserFile then
 	Spring.Log("savetable", LOG.ERROR, "No file access; table.save is unavailable.")

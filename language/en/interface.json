@@ -566,7 +566,7 @@
 			"hotkey_prev": "Previous",
 			"hotkey_delete": "Delete",
 			"hotkey_none": "<none>",
-			"file_damaged": "Could not read %{file}.",
+			"file_damaged": "Could not read %{file}. New blueprints will not be saved.",
 			"save_failed": "Could not save to %{file}.",
 			"entry_kept": "Could not load '%{name}'."
 		},
