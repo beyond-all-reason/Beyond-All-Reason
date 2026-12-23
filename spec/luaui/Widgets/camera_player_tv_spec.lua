@@ -75,7 +75,12 @@ describe("Player-TV", function()
 		}
 		local env = SpecEnv.new({
 			widget = widget,
-			widgetHandler = { RemoveWidget = noop, AddAction = noop, RemoveAction = noop },
+			widgetHandler = {
+				ModalAllows = nilOr(true),
+				RemoveWidget = noop,
+				AddAction = noop,
+				RemoveAction = noop,
+			},
 			WG = WG,
 			BAR = {
 				I18N = function(key)
