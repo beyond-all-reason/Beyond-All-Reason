@@ -57,7 +57,6 @@ end
 
 local showValue = false
 local metalViewOnly = false
-local lavaWaterLevel = nil
 
 local circleSpaceUsage = 0.62
 local circleInnerOffset = 0.28
@@ -764,19 +763,15 @@ function widget:GameFrame(gf)
 	end
 end
 
-local function getWaterLevel()
-	if lavaWaterLevel then
-		return lavaWaterLevel
-	end
-	local level = Spring.GetGameRulesParam("lavaLevel")
-	if level and level ~= -99999 then
-		return level
+local lava = BAR.Lava ---@type Lava
+
+-- Rings below this level are drawn in the late pass, after the water. On lava it is the top of the
+-- tide, so a ring keeps its pass while the tide swings and changes it only as the lava rises or falls.
+local function getRenderPassThreshold()
+	if lava.isLavaMap then
+		return lava.getLevel() + lava.tideAmplitude
 	end
 	return 0
-end
-
-function widget:LavaRenderState(tideLevel)
-	lavaWaterLevel = tideLevel
 end
 
 local function spotsHidden()
@@ -788,11 +783,11 @@ function widget:DrawWorldPreUnit()
 	if spotsHidden() then
 		return
 	end
-	local wl = getWaterLevel()
+	local threshold = getRenderPassThreshold()
 	if spotBoundsDirty then
 		updateSpotBounds()
 	end
-	if spotMaxY < wl - waterMargin then -- every spot is under water
+	if spotMaxY < threshold - waterMargin then -- every spot is under water
 		return
 	end
 
@@ -804,7 +799,7 @@ function widget:DrawWorldPreUnit()
 
 	spotShader:Activate()
 	spotShader:SetUniformFloat("drawPass", 0)
-	spotShader:SetUniformFloat("waterLevel", wl)
+	spotShader:SetUniformFloat("waterLevel", threshold)
 	drawInstanceVBO(spotInstanceVBO)
 	spotShader:Deactivate()
 
@@ -818,11 +813,11 @@ function widget:DrawWorld()
 	if spotsHidden() then
 		return
 	end
-	local wl = getWaterLevel()
+	local threshold = getRenderPassThreshold()
 	if spotBoundsDirty then
 		updateSpotBounds()
 	end
-	if spotMinY >= wl + waterMargin then -- every spot is above water
+	if spotMinY >= threshold + waterMargin then -- every spot is above water
 		return
 	end
 
@@ -835,7 +830,7 @@ function widget:DrawWorld()
 
 	spotShader:Activate()
 	spotShader:SetUniformFloat("drawPass", 1)
-	spotShader:SetUniformFloat("waterLevel", wl)
+	spotShader:SetUniformFloat("waterLevel", threshold)
 	drawInstanceVBO(spotInstanceVBO)
 	spotShader:Deactivate()
 

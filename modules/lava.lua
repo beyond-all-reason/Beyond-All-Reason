@@ -275,8 +275,20 @@ elseif Spring.GetModOptions().map_waterislava and not voidWaterMap then
 	end
 end
 
+--- The level the lava currently rests at. Its surface swings around this by up to tideAmplitude.
+---@return number
+local function getLevel()
+	local current = Spring.GetGameRulesParam("lavaLevel")
+	---@cast current number?
+	if current and current ~= -99999 then
+		return current
+	end
+	return level -- the lava gadget has not published a level yet
+end
+
 return {
 	isLavaMap = isLavaMap,
+	getLevel = getLevel,
 
 	diffuseEmitTex = diffuseEmitTex,
 	normalHeightTex = normalHeightTex,
