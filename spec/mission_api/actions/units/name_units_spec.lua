@@ -21,7 +21,6 @@ GG["MissionAPI"].Modules.Tracking = {
 }
 
 -- Mock Spring unit query functions
-env.UnitDefNames = {}
 env.Spring.GetTeamUnits = function(teamID)
 	return {}
 end
@@ -79,7 +78,6 @@ describe("mission_api.actions.name_units", function()
 
 	before_each(function()
 		clearTracking()
-		env.UnitDefNames = {}
 		env.Spring.GetTeamUnits = function()
 			return {}
 		end
@@ -101,7 +99,7 @@ describe("mission_api.actions.name_units", function()
 			type = "NameUnits",
 			unitName = "UnitName!",
 			teamName = "TeamName",
-			unitDefName = "String",
+			unitDefName = "UnitDefNames",
 			area = "Area",
 			requiresOneOf = { "teamName", "unitDefName", "area" },
 		}, summarizeSchema(action))
@@ -130,37 +128,38 @@ describe("mission_api.actions.name_units", function()
 
 	describe("actionFunction - unitDefName filter", function()
 		it("tracks units matching the unitDefName from all teams when teamID is nil", function()
-			env.UnitDefNames = { mybot = { id = 7 } }
-			env.Spring.GetAllyTeamList = function()
-				return { 0 }
-			end
 			env.Spring.GetTeamList = function()
-				return { 1 }
+				return { 1, 2 }
 			end
-			env.Spring.GetTeamUnitsByDefs = function(teamID, defID)
-				if defID == 7 then
-					return { 50, 51 }
-				end
-				return {}
+			local unitsByTeam = { { 50 }, { 51 } }
+			env.Spring.GetTeamUnitsByDefs = function(teamID, defIDs)
+				assert.are.same({ 7 }, defIDs)
+				return unitsByTeam[teamID]
 			end
-			action.actionFunction("bots", nil, "mybot", nil)
+			action.actionFunction("bots", nil, { [7] = true }, nil)
 			assert.is_true(trackedUnitIDs["bots"][50] == true)
 			assert.is_true(trackedUnitIDs["bots"][51] == true)
 		end)
 
 		it("tracks units by def within a specific team when teamID is also provided", function()
-			env.UnitDefNames = { tank = { id = 3 } }
 			env.Spring.GetTeamUnitsByDefs = function(teamID, defID)
 				return { 100 }
 			end
-			action.actionFunction("tanks", 2, "tank", nil)
+			action.actionFunction("tanks", 2, { [3] = true }, nil)
 			assert.is_true(trackedUnitIDs["tanks"][100] == true)
 		end)
 
-		it("skips tracking when unitDefName is not in UnitDefNames", function()
-			env.UnitDefNames = {}
-			action.actionFunction("ghosts", nil, "unknown", nil)
-			assert.is_nil(trackedUnitIDs["ghosts"])
+		it("tracks the units of every type in the list", function()
+			local unitsByDef = { [3] = { 100, 101 }, [7] = { 50 }, [9] = { 60 } }
+			env.Spring.GetTeamUnitsByDefs = function(_, defIDs)
+				local units = {}
+				for _, defID in ipairs(defIDs) do
+					table.append(units, unitsByDef[defID])
+				end
+				return units
+			end
+			action.actionFunction("mixed", 2, { [3] = true, [7] = true }, nil)
+			assert.are.same({ [50] = true, [100] = true, [101] = true }, trackedUnitIDs["mixed"])
 		end)
 	end)
 
@@ -206,12 +205,11 @@ describe("mission_api.actions.name_units", function()
 		end)
 
 		it("is left unnamed when its unit def is asked for", function()
-			env.UnitDefNames = { vision_grant = { id = env.GG.Sight.UnitDefID } }
-			env.Spring.GetTeamUnitsByDefs = function()
-				return { 99 }
+			env.Spring.GetTeamUnitsByDefs = function(_, defIDs)
+				return #defIDs > 0 and { 99 } or {}
 			end
 
-			action.actionFunction("sights", 7, "vision_grant", nil)
+			action.actionFunction("sights", 7, { [env.GG.Sight.UnitDefID] = true }, nil)
 
 			assert.is_nil(trackedUnitIDs.sights)
 		end)
@@ -229,16 +227,12 @@ describe("mission_api.actions.name_units", function()
 	describe("actionFunction - unitDefName and area together", function()
 		local area = { x1 = 0, z1 = 0, x2 = 10, z2 = 10 }
 
-		before_each(function()
-			env.UnitDefNames = { tank = { id = 3 } }
-		end)
-
 		it("tracks only the units of the type inside the area", function()
 			env.Spring.GetTeamUnitsByDefs = function()
 				return { 100, 101 }
 			end
 			unitsInRectangle = { 101, 200 }
-			action.actionFunction("tanks", 2, "tank", area)
+			action.actionFunction("tanks", 2, { [3] = true }, area)
 			assert.are.same({ [101] = true }, trackedUnitIDs["tanks"])
 		end)
 
@@ -247,13 +241,13 @@ describe("mission_api.actions.name_units", function()
 				return { 100, 101 }
 			end
 			unitsInRectangle = {}
-			action.actionFunction("tanks", 2, "tank", area)
+			action.actionFunction("tanks", 2, { [3] = true }, area)
 			assert.is_nil(trackedUnitIDs["tanks"])
 		end)
 
 		it("tracks nothing when there are no units of the type", function()
 			unitsInRectangle = { 200, 201 }
-			action.actionFunction("tanks", 2, "tank", area)
+			action.actionFunction("tanks", 2, { [3] = true }, area)
 			assert.is_nil(trackedUnitIDs["tanks"])
 		end)
 	end)

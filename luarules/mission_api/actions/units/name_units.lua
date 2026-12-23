@@ -1,8 +1,7 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
-local getMatchingUnits = GG['MissionAPI'].Modules.UnitQuery.GetMatchingUnits
 local getIncludedUnits = GG['MissionAPI'].Modules.UnitQuery.GetIncludedUnits
 
-local function nameUnits(unitName, teamID, unitDefName, area)
+local function nameUnits(unitName, teamID, unitDefIDs, area)
 	if area then
 		area = GG['MissionAPI'].Modules.Areas.ResolveArea(area)
 		if not area then
@@ -11,10 +10,8 @@ local function nameUnits(unitName, teamID, unitDefName, area)
 	end
 
 	local unitsToName
-	if unitDefName then
-		unitsToName = getMatchingUnits(nil, unitDefName, teamID)
-	elseif not area then
-		unitsToName = getIncludedUnits({ includeUnit = { teamName = teamID } })
+	if unitDefIDs or not area then
+		unitsToName = getIncludedUnits({ includeUnit = { teamName = teamID, unitDefName = unitDefIDs } })
 	end
 	if area then
 		local unitsInArea = GG['MissionAPI'].Modules.AreaTracking.GetUnitsInArea(area, teamID)
@@ -33,7 +30,7 @@ return {
 		parameters = {
 			{ name = 'unitName', required = true, type = ParameterTypes.UnitName },
 			{ name = 'teamName', required = false, type = ParameterTypes.TeamName },
-			{ name = 'unitDefName', required = false, type = ParameterTypes.String },
+			{ name = 'unitDefName', required = false, type = ParameterTypes.UnitDefNames },
 			{ name = 'area', required = false, type = ParameterTypes.Area },
 			requiresOneOf = { 'teamName', 'unitDefName', 'area' },
 		},
