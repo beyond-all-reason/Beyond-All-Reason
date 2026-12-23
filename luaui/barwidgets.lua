@@ -5355,10 +5355,10 @@ function widgetHandler:AlliedUnitRemoved(unitID, unitDefID, unitTeam)
 	tracyZoneEnd()
 end
 
-function widgetHandler:AlliedUnitsChanged(visibleUnits, numVisibleUnits)
+function widgetHandler:AlliedUnitsChanged(alliedUnits, numAlliedUnits)
 	tracyZoneBeginN("W:AlliedUnitsChanged")
 	for _, w in ipairs(self.AlliedUnitsChangedList) do
-		w:AlliedUnitsChanged(visibleUnits, numVisibleUnits)
+		w:AlliedUnitsChanged(alliedUnits, numAlliedUnits)
 	end
 	tracyZoneEnd()
 end

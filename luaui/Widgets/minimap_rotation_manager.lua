@@ -62,7 +62,6 @@ local mode
 local prevSnap
 local trackingLock = false
 local autoFitApplied = false
-local lastGameID = nil -- the game auto-landscape last ran in
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
@@ -219,7 +218,6 @@ local function applyAutoFitRotation()
 	end
 	-- (Landscape or square map: no initial rotation needed)
 	autoFitApplied = true
-	lastGameID = getGameID()
 end
 
 function widget:Initialize()
@@ -356,7 +354,7 @@ end
 function widget:GetConfigData()
 	return {
 		mode = mode,
-		lastGameID = lastGameID,
+		lastGameID = autoFitApplied and getGameID() or nil, -- the game auto-landscape was applied in (read here: no GameID yet when applied pregame)
 	}
 end
 
@@ -365,8 +363,7 @@ function widget:SetConfigData(data)
 		mode = data.mode
 	end
 	if data.lastGameID ~= nil then
-		lastGameID = data.lastGameID
 		-- luaui reload: the camera was turned already, leave it as the player has it since
-		autoFitApplied = Spring.GetGameFrame() > 0 and lastGameID == getGameID()
+		autoFitApplied = Spring.GetGameFrame() > 0 and data.lastGameID == getGameID()
 	end
 end

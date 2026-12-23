@@ -1261,6 +1261,12 @@ function widget:Initialize()
 
 	hasStartbox = StartboxLib.HasStartbox(myAllyTeamID)
 
+	-- after a LuaUI reload: the game still holds the player ready and locked
+	if not mySpec then
+		readied = getReadyState(myPlayerID) == 1
+		locked = spGetGameRulesParam("player_" .. myPlayerID .. "_lockState") == 1
+	end
+
 	widget:ViewResize(vsx, vsy)
 	checkStartPointChosen()
 

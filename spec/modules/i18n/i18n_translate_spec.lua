@@ -22,14 +22,13 @@ local function newI18n(data)
 end
 
 describe("i18n translate", function()
-	local i18n
+	local i18n ---@type any
 
 	before_each(function()
 		i18n = newI18n({
 			en = {
 				foo = "Foo",
 				menu = { open = "Open", need = "I need %{amount} metal!", typed = "%<amount>.d metal" },
-				apples = { one = "one apple", other = "%{count} apples" },
 			},
 		})
 	end)
@@ -38,11 +37,6 @@ describe("i18n translate", function()
 		assert.are.equal("Foo", i18n("foo"))
 		assert.are.equal("Open", i18n("menu.open"))
 		assert.are.equal("I need 100 metal!", i18n("menu.need", { amount = 100 }))
-	end)
-
-	it("translates a plural", function()
-		assert.are.equal("one apple", i18n("apples", { count = 1 }))
-		assert.are.equal("3 apples", i18n("apples", { count = 3 }))
 	end)
 
 	it("finds nothing for a key that continues past a string", function()

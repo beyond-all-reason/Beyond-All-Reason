@@ -2408,7 +2408,6 @@ local cache = {
 	minTransportSize = {},
 	cantBeTransported = {},
 	unitMass = {},
-	unitTransportSize = {},
 	-- Movement properties
 	canMove = {},
 	canFly = {},
@@ -4013,7 +4012,8 @@ if (outlinePass > 0.5) {
     alpha = 0.4 + 0.4 * selfDOutlinePulse;
   } else {
     col = vec3(1.0, 1.0, 1.0);
-    alpha = 0.5;
+    alpha = 1.0;
+    flashFactor = 1.0;  // turns the icon's black border white too
   }
 }
 
@@ -4021,7 +4021,7 @@ v_color = vec4(col, alpha);
 v_flash = flashFactor;
 // Expand icon size slightly for outline pass (tracked or selfD units)
 float hasOutline = max(isTracked, isSelfD);
-float sizeExpand = 1.0 + 0.12 * outlinePass * hasOutline;
+float sizeExpand = 1.0 + mix(0.25, 0.12, isSelfD) * outlinePass * hasOutline;
 v_halfSizeNDC = vec2(iconBaseSize * worldPos_size.z * sizeExpand) * ndcScale;
 }
 	]],
@@ -4168,12 +4168,13 @@ void main() {
 			alpha = 0.4 + 0.4 * selfDOutlinePulse;
 		} else {
 			col = vec3(1.0, 1.0, 1.0);
-			alpha = 0.5;
+			alpha = 1.0;
+			flashFactor = 1.0;
 		}
 	}
 
 	float hasOutline = max(isTracked, isSelfD);
-	float sizeExpand = 1.0 + 0.12 * outlinePass * hasOutline;
+	float sizeExpand = 1.0 + mix(0.25, 0.12, isSelfD) * outlinePass * hasOutline;
 	vec2 halfSizeNDC = vec2(iconBaseSize * worldPos_size.z * sizeExpand) * ndcScale;
 
 	gl_Position = vec4(centerNDC + quadPos * halfSizeNDC, 0.0, 1.0);
@@ -8947,7 +8948,7 @@ local function CanTransportLoadUnit(transportDefID, targetDefID)
 
 	-- Check transport size compatibility (using cache)
 	local transportSize = cache.transportSize[transportDefID]
-	local targetTransportSize = cache.unitTransportSize[targetDefID]
+	local targetTransportSize = (cache.xsizes[targetDefID] or 0) / 8 -- its footprint, which the engine compares
 	if transportSize and targetTransportSize then
 		if targetTransportSize > transportSize then
 			return false
@@ -8998,6 +8999,19 @@ pools.SelectionHas = function(selected, defSet)
 	return false
 end
 
+pools.TransportHasRoom = function(unitID, unitDefID)
+	return #(Spring.GetUnitIsTransporting(unitID) or {}) < (cache.transportCapacity[unitDefID] or 0)
+end
+
+pools.SelectedTransportHasRoom = function(transportDefID)
+	for _, unitID in ipairs(Spring.GetSelectedUnitsSorted()[transportDefID] or {}) do
+		if pools.TransportHasRoom(unitID, transportDefID) then
+			return true
+		end
+	end
+	return false
+end
+
 pools.DefaultUnitCommand = function(selected, unitID)
 	local unitDefID = spFunc.GetUnitDefID(unitID)
 	local canReclaim = not cache.unreclaimableUnits[unitDefID] and pools.SelectionHas(selected, cache.canReclaim)
@@ -9037,18 +9051,17 @@ pools.DefaultUnitCommand = function(selected, unitID)
 		return canReclaim and CMD.RECLAIM or CMD.MOVE
 	end
 
-	for selectedDefID in pairs(selected) do
-		if CanTransportLoadUnit(selectedDefID, unitDefID) then
-			return CMD.LOAD_UNITS
+	if not Spring.GetUnitIsBeingBuilt(unitID) then
+		for selectedDefID in pairs(selected) do
+			if CanTransportLoadUnit(selectedDefID, unitDefID) and pools.SelectedTransportHasRoom(selectedDefID) then
+				return CMD.LOAD_UNITS
+			end
 		end
 	end
-	if cache.isTransport[unitDefID] then
-		local carried = Spring.GetUnitIsTransporting(unitID)
-		if #(carried or {}) < (cache.transportCapacity[unitDefID] or 0) then
-			for selectedDefID in pairs(selected) do
-				if CanTransportLoadUnit(unitDefID, selectedDefID) then
-					return CMD.LOAD_ONTO
-				end
+	if cache.isTransport[unitDefID] and pools.TransportHasRoom(unitID, unitDefID) then
+		for selectedDefID in pairs(selected) do
+			if CanTransportLoadUnit(unitDefID, selectedDefID) then
+				return CMD.LOAD_ONTO
 			end
 		end
 	end
@@ -9074,8 +9087,8 @@ pools.DefaultFeatureCommand = function(selected, featureID)
 end
 
 -- What a right click here orders, like the engine's default command in the world, which knows nothing of the PIP.
--- Returns the command (nil when nothing is selected), its target (a unitID, a featureID + Game.maxUnits, or nil
--- for the ground) and what is at the point ("unit", "feature" or nil).
+-- Returns the command (nil when nothing is selected) and its target (a unitID, a featureID + Game.maxUnits, or nil
+-- for the ground).
 -- unitID: the unit at the point when the caller has looked already, false when there is none
 pools.ResolveDefaultCommand = function(wx, wz, unitID)
 	local selected = Spring.GetSelectedUnitsCounts()
@@ -9091,7 +9104,7 @@ pools.ResolveDefaultCommand = function(wx, wz, unitID)
 		kind, id, targetID = "unit", unitID, unitID
 		cmdID = pools.DefaultUnitCommand(selected, unitID)
 	else
-		local featureID = not miscState.hist.mode and GetFeatureAtPoint(wx, wz)
+		local featureID = GetFeatureAtPoint(wx, wz)
 		if featureID then
 			kind, id, targetID = "feature", featureID, featureID + Game.maxUnits
 			cmdID = pools.DefaultFeatureCommand(selected, featureID)
@@ -9104,7 +9117,7 @@ pools.ResolveDefaultCommand = function(wx, wz, unitID)
 	if cmdID ~= CMD.MOVE and not Spring.GetCmdDescIndex(cmdID) then
 		cmdID = CMD.MOVE
 	end
-	return cmdID, cmdID ~= CMD.MOVE and targetID or nil, kind
+	return cmdID, cmdID ~= CMD.MOVE and targetID or nil
 end
 
 -- What a command aims at when it is given at a point; those not listed go to the ground there
@@ -9122,6 +9135,18 @@ pools.commandTargets = {
 	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = "unit",
 	[GameCMD.MANUAL_LAUNCH] = "unit",
 	[GameCMD.SHARE_UNIT] = "unit",
+}
+
+-- The commands of those that cannot be given to a point on the ground
+pools.needsTarget = {
+	[CMD.GUARD] = true,
+	[CMD.REPAIR] = true,
+	[CMD.CAPTURE] = true,
+	[CMD.LOAD_UNITS] = true,
+	[CMD.LOAD_ONTO] = true,
+	[CMD.RECLAIM] = true,
+	[CMD.RESURRECT] = true,
+	[GameCMD.UNIT_SET_TARGET_NO_GROUND] = true,
 }
 
 -- targetID: a unitID or featureID + Game.maxUnits, false for the ground, nil to look for one at the point
@@ -9155,18 +9180,13 @@ local function IssueCommandAtPoint(cmdID, wx, wz, usingRMB, forceQueue, radius, 
 	-- Allied units are no target for these: use the ground instead
 	if
 		id
-		and (cmdID == CMD.ATTACK or cmdID == GameCMD.UNIT_SET_TARGET or cmdID == GameCMD.UNIT_SET_TARGET_NO_GROUND)
+		and (cmdID == CMD.ATTACK or cmdID == CMD.MANUALFIRE or cmdID == GameCMD.UNIT_SET_TARGET or cmdID == GameCMD.UNIT_SET_TARGET_NO_GROUND)
 		and Spring.IsUnitAllied(id)
 	then
 		id = nil
 	end
 
-	-- These need a unit
-	if
-		not id
-		and not isArea
-		and (cmdID == CMD.GUARD or cmdID == CMD.LOAD_ONTO or cmdID == GameCMD.UNIT_SET_TARGET_NO_GROUND)
-	then
+	if not id and not isArea and pools.needsTarget[cmdID] then
 		return
 	end
 
@@ -9914,6 +9934,11 @@ function RegisterPipGlobalApis(pipApi)
 end
 
 function widget:Initialize()
+	if not gl.CreateShader then -- no shader support, so just remove the widget itself, especially for headless
+		widgetHandler:RemoveWidget(self)
+		return
+	end
+
 	-- switched on by hand (not loaded with the interface): open, whatever state it was last left in
 	if not isMinimapMode and not widgetHandler.startingUp then
 		uiState.inMinMode = false
@@ -10024,7 +10049,6 @@ function widget:Initialize()
 			cache.cantBeTransported[uDefID] = true
 		end
 		cache.unitMass[uDefID] = uDef.mass
-		cache.unitTransportSize[uDefID] = uDef.transportSize
 
 		-- Cache movement properties
 		if uDef.canMove then
@@ -10641,21 +10665,18 @@ function widget:Initialize()
 		return widget:IsAbove(mx, my)
 	end
 	-- Shared by the PIPs: whether any of them covers a point (the info panel looks at nothing behind it then)
-	if not WG.guiPip then
-		local instances = {}
-		WG.guiPip = {
-			instances = instances,
+	WG.guiPip = WG.guiPip
+		or {
 			IsAbove = function(mx, my)
-				for _, isAbove in pairs(instances) do
-					if isAbove(mx, my) then
+				for n = 0, 4 do
+					local pip = WG["pip" .. n]
+					if pip and pip.IsAbove and pip.IsAbove(mx, my) then
 						return true
 					end
 				end
 				return false
 			end,
 		}
-	end
-	WG.guiPip.instances[pipNumber] = pipApi.IsAbove
 	pipApi.ForceUpdate = function()
 		pipR2T.contentNeedsUpdate = true
 	end
@@ -11467,10 +11488,8 @@ function widget:Shutdown()
 	if histStore and histStore.feeder == pipNumber then
 		histStore.feeder = nil
 	end
-	-- Check if another PIP instance is still running.
-	-- Deleting GL resources (atlas, shaders, VBOs, display lists) while another PIP instance
-	-- is active can corrupt the engine's internal resource tracking, causing "opaque squares"
-	-- for unit icons in the surviving PIP. Defer GPU resource cleanup if another PIP is alive.
+	-- Another running PIP keeps what they share: the rewind store and WG.guiPip.
+	-- All GL objects are this instance's own ($icons is the engine's).
 	local anotherPipActive = false
 	for n = 0, 4 do
 		if n ~= pipNumber and WG["pip" .. n] then
@@ -11481,64 +11500,56 @@ function widget:Shutdown()
 
 	miscState.hist.Save()
 	if not anotherPipActive then
-		-- Safe to clean up all GPU resources — we're the last PIP instance
 		WG.pipHistoryStore = nil
-		DestroyGL4Icons()
-		DestroyGL4Primitives()
-		DestroyGL4Decals()
+	end
+	DestroyGL4Icons()
+	DestroyGL4Primitives()
+	DestroyGL4Decals()
 
-		gl.DeleteList(drawData.unitOutlineList)
-		gl.DeleteList(drawData.radarDotList)
-		if drawData.buttonTexturePreloadList then
-			gl.DeleteList(drawData.buttonTexturePreloadList)
-		end
-		if shaders.los then
-			gl.DeleteShader(shaders.los)
-			shaders.los = nil
-			shaders.losShowRadarLoc = nil
-		end
-		if shaders.shroud then
-			gl.DeleteShader(shaders.shroud)
-			shaders.shroud = nil
-		end
-		if shaders.mapMarker then
-			gl.DeleteShader(shaders.mapMarker)
-			shaders.mapMarker = nil
-		end
-
-		if shaders.minimapShading then
-			gl.DeleteShader(shaders.minimapShading)
-			shaders.minimapShading = nil
-		end
-
-		if shaders.water then
-			gl.DeleteShader(shaders.water)
-			shaders.water = nil
-			shaders.waterLocs = nil
-		end
-
-		if shaders.decal then
-			gl.DeleteShader(shaders.decal)
-			shaders.decal = nil
-		end
-		if shaders.decalGS then
-			gl.DeleteShader(shaders.decalGS)
-			shaders.decalGS = nil
-		end
-
-		if shaders.decalBlit then
-			gl.DeleteShader(shaders.decalBlit)
-			shaders.decalBlit = nil
-		end
-	else
-		-- Another PIP is still active — only disable GL4 flag (don't delete GPU resources)
-		-- The orphaned resources are only freed when LuaUI reloads or the game ends
-		gl4Icons.enabled = false
-		gl4Prim.enabled = false
-		gl4Prim.nanoStreams.enabled = false
+	gl.DeleteList(drawData.unitOutlineList)
+	gl.DeleteList(drawData.radarDotList)
+	if drawData.buttonTexturePreloadList then
+		gl.DeleteList(drawData.buttonTexturePreloadList)
+	end
+	if shaders.los then
+		gl.DeleteShader(shaders.los)
+		shaders.los = nil
+		shaders.losShowRadarLoc = nil
+	end
+	if shaders.shroud then
+		gl.DeleteShader(shaders.shroud)
+		shaders.shroud = nil
+	end
+	if shaders.mapMarker then
+		gl.DeleteShader(shaders.mapMarker)
+		shaders.mapMarker = nil
 	end
 
-	-- R2T textures are per-instance and safe to always delete
+	if shaders.minimapShading then
+		gl.DeleteShader(shaders.minimapShading)
+		shaders.minimapShading = nil
+	end
+
+	if shaders.water then
+		gl.DeleteShader(shaders.water)
+		shaders.water = nil
+		shaders.waterLocs = nil
+	end
+
+	if shaders.decal then
+		gl.DeleteShader(shaders.decal)
+		shaders.decal = nil
+	end
+	if shaders.decalGS then
+		gl.DeleteShader(shaders.decalGS)
+		shaders.decalGS = nil
+	end
+
+	if shaders.decalBlit then
+		gl.DeleteShader(shaders.decalBlit)
+		shaders.decalBlit = nil
+	end
+
 	if pipR2T.contentTex then
 		gl.DeleteTexture(pipR2T.contentTex)
 		pipR2T.contentTex = nil
@@ -11551,6 +11562,16 @@ function widget:Shutdown()
 		gl.DeleteTexture(pipR2T.featuresTex)
 		pipR2T.featuresTex = nil
 	end
+	if pipR2T.rulerTex then
+		gl.DeleteTexture(pipR2T.rulerTex)
+		pipR2T.rulerTex = nil
+	end
+	for _, dlists in pairs(render.mapRulerMarkDlists) do
+		for _, dlist in pairs(dlists) do
+			gl.DeleteList(dlist)
+		end
+	end
+	render.mapRulerMarkDlists = {}
 
 	-- Clean up content mask dlist
 	if pipR2T.contentMaskDlist then
@@ -11624,11 +11645,8 @@ function widget:Shutdown()
 	end
 	WG["pip" .. pipNumber] = nil
 	pools.ClearInfoHover()
-	if WG.guiPip then
-		WG.guiPip.instances[pipNumber] = nil
-		if not next(WG.guiPip.instances) then
-			WG.guiPip = nil
-		end
+	if not anotherPipActive then
+		WG.guiPip = nil
 	end
 	if isMinimapMode then
 		WG.pip_minimap = nil
@@ -14769,29 +14787,34 @@ function gl4Icons.DrawUnitShape(unitID, viewAllyTeam, onRadar)
 	return true
 end
 
--- Outlines of the tracked and the self-destructing units, as in the GL4 path: larger shapes the icons are then
--- drawn over. `onRadar`: the positions Lua gets for radar contacts are where the engine draws them.
+-- Outlines of the tracked and the self-destructing units: larger shapes the icons are then drawn over.
+-- `onRadar`: the positions Lua gets for radar contacts are where the engine draws them.
 function gl4Icons.DrawStatusOutlines(radius, viewAllyTeam, trackingSet, onRadar)
 	local hasSelfD = next(selfDUnits) ~= nil
 	if not (trackingSet or hasSelfD) or not gl4Icons.defaultUV then
 		return
 	end
-	gl4Icons.BeginShapes(radius * 1.12)
 	if trackingSet then
-		glFunc.Color(1, 1, 1, 0.5)
+		glFunc.Color(1, 1, 1, 1)
+		gl4Icons.BeginShapes(radius * 1.25)
+		-- the icons have a black border, which multiplying with white leaves black: add the white instead
+		gl.TexEnv(GL.TEXTURE_ENV, GL.TEXTURE_ENV_MODE, 0x0104) -- GL_ADD, not in the GL table
 		for unitID in pairs(trackingSet) do
 			if not selfDUnits[unitID] then
 				gl4Icons.DrawUnitShape(unitID, viewAllyTeam, onRadar)
 			end
 		end
+		gl.TexEnv(GL.TEXTURE_ENV, GL.TEXTURE_ENV_MODE, GL.MODULATE)
+		gl4Icons.EndShapes()
 	end
 	if hasSelfD then
 		glFunc.Color(1, 0.3, 0, 0.6 + 0.2 * math.sin(wallClockTime * 18.85))
+		gl4Icons.BeginShapes(radius * 1.12)
 		for unitID in pairs(selfDUnits) do
 			gl4Icons.DrawUnitShape(unitID, viewAllyTeam)
 		end
+		gl4Icons.EndShapes()
 	end
-	gl4Icons.EndShapes()
 	glFunc.Color(1, 1, 1, 1)
 end
 
@@ -24153,6 +24176,7 @@ function widget:Update(dt)
 				-- Commands that can only target enemy units
 				if
 					cmdID == CMD.ATTACK
+					or cmdID == CMD.MANUALFIRE
 					or cmdID == GameCMD.UNIT_SET_TARGET
 					or cmdID == GameCMD.UNIT_SET_TARGET_NO_GROUND
 					or cmdID == CMD.CAPTURE
@@ -25621,8 +25645,15 @@ pools.EraseMapLinesAt = function(x, z, radius)
 end
 
 function widget:MapDrawCmd(playerID, cmdType, mx, my, mz, a, b, c)
-	-- same filter as the map: ignored players' marks are dropped, their erases still apply
-	if cmdType ~= "erase" and WG.ignoreList and WG.ignoreList.isPlayerIgnored(playerID) then
+	-- same filter as the map: hidden marks and those of ignored players are dropped, erases still apply
+	if
+		cmdType ~= "erase"
+		and (
+			WG.continuouslyClearMapmarks
+			or (WG.clearmapmarks and WG.clearmapmarks.continuous)
+			or (WG.ignoreList and WG.ignoreList.isPlayerIgnored(playerID))
+		)
+	then
 		return
 	end
 	miscState.hist.LogMapDraw(playerID, cmdType, mx, mz, a, c)
@@ -26300,7 +26331,7 @@ function widget:MousePress(mx, my, mButton)
 
 		-- Start tracking middle mouse for toggle vs hold-drag
 		if mx >= render.dim.l and mx <= render.dim.r and my >= render.dim.b and my <= render.dim.t then
-			-- Cancel any ongoing build drag when middle mouse is pressed
+			-- Cancel any ongoing order drag when middle mouse is pressed
 			if interactionState.areBuildDragging then
 				interactionState.areBuildDragging = false
 				interactionState.buildDragPositions = {}
@@ -26308,6 +26339,7 @@ function widget:MousePress(mx, my, mButton)
 			if interactionState.areAreaDragging then
 				interactionState.areAreaDragging = false
 			end
+			pools.CancelFormationDrag()
 
 			interactionState.middleMousePressed = true
 			interactionState.middleMouseMoved = false
@@ -27176,6 +27208,7 @@ function widget:MouseRelease(mx, my, mButton)
 		return
 	end
 	if Spring.IsGUIHidden() then
+		pools.CancelFormationDrag()
 		return
 	end
 	if mButton == 1 and miscState.hist.dragging then

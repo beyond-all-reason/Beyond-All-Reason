@@ -1013,6 +1013,9 @@ local function buildTeams(block)
 		local shortName, version
 		if Spring.GetAIInfo then
 			shortName, version = select(4, Spring.GetAIInfo(ai.teamID))
+			-- what the engine answers for an AI another player hosts
+			shortName = shortName ~= "UNKNOWN" and shortName or nil
+			version = version ~= "UNKNOWN" and version or nil
 		end
 		local what = shortName and shortName ~= "" and shortName or ai.luaAI or ""
 		if version and version ~= "" and not string.find(version, "^<") then
@@ -1686,8 +1689,10 @@ local spGetFeatureTeam = Spring.GetFeatureTeam
 local gaiaTeamId = Spring.GetGaiaTeamID()
 
 -- The wrecks and trees the map starts with, for the map's reclaimable totals: read once the
--- game has loaded them, before the content is built again.
+-- game has loaded them, before the content is built again. Read later in a game, it is what
+-- is left of them, as far as the player sees.
 function model.readReclaimable()
+	reclaimableMetal, reclaimableEnergy = 0, 0
 	for _, featureID in ipairs(spGetAllFeatures()) do
 		local metal, _, energy = spGetFeatureResources(featureID)
 		if spGetFeatureTeam(featureID) == gaiaTeamId then

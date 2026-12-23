@@ -24,7 +24,7 @@ local mathFloor = math.floor
 -- Localized Spring API for performance
 local spGetViewGeometry = Spring.GetViewGeometry
 
-local show = true -- gets disabled when it has been loaded before
+local show = Spring.GetGameFrame() == 0 -- not after a reload in a running game, gets disabled when it has been loaded before
 
 local vsx, vsy = spGetViewGeometry()
 
@@ -59,9 +59,20 @@ local maxLines = 20
 
 local showOnceMore = false -- used because of GUI shader delay
 
-local font, font2, loadedFontSize, titleRect, backgroundGuishader, textList, dlistcreated
+local font, font2, loadedFontSize, titleRect, backgroundGuishader, textList
 
 local RectRound, UiElement, UiScroller, elementCorner
+
+local function removeGuishader()
+	if not backgroundGuishader then
+		return
+	end
+	-- the guishader frees a list it knows, one it does not know (it was reloaded) is freed here
+	if not (WG.guishader and WG.guishader.DeleteDlist("text")) then
+		glDeleteList(backgroundGuishader)
+	end
+	backgroundGuishader = nil
+end
 
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
@@ -85,6 +96,7 @@ function widget:ViewResize()
 		gl.DeleteList(textList)
 	end
 	textList = gl.CreateList(DrawWindow)
+	removeGuishader()
 end
 
 function DrawTextarea(x, y, width, height, scrollbar)
@@ -222,16 +234,24 @@ function widget:DrawScreen()
 		glCallList(textList)
 
 		if WG.guishader then
-			if backgroundGuishader ~= nil then
-				glDeleteList(backgroundGuishader)
+			if not backgroundGuishader then
+				backgroundGuishader = glCreateList(function()
+					-- background
+					RectRound(
+						screenX,
+						screenY - screenHeight,
+						screenX + screenWidth,
+						screenY,
+						elementCorner,
+						0,
+						1,
+						1,
+						1
+					)
+					-- title
+					RectRound(titleRect[1], titleRect[2], titleRect[3], titleRect[4], elementCorner, 1, 1, 0, 0)
+				end)
 			end
-			backgroundGuishader = glCreateList(function()
-				-- background
-				RectRound(screenX, screenY - screenHeight, screenX + screenWidth, screenY, elementCorner, 0, 1, 1, 1)
-				-- title
-				RectRound(titleRect[1], titleRect[2], titleRect[3], titleRect[4], elementCorner, 1, 1, 0, 0)
-			end)
-			dlistcreated = true
 			WG.guishader.InsertDlist(backgroundGuishader, "text", nil, "Scavenger Info")
 		end
 		showOnceMore = false
@@ -243,9 +263,8 @@ function widget:DrawScreen()
 		then
 			Spring.SetMouseCursor("cursornormal")
 		end
-	elseif dlistcreated and WG.guishader then
-		WG.guishader.DeleteDlist("text")
-		dlistcreated = nil
+	else
+		removeGuishader()
 	end
 end
 
@@ -351,9 +370,8 @@ function widget:Shutdown()
 		glDeleteList(textList)
 		textList = nil
 	end
-	if WG.guishader then
-		WG.guishader.DeleteDlist("text")
-	end
+	removeGuishader()
+	WG.scavengerinfo = nil
 end
 
 function widget:GetConfigData(data)

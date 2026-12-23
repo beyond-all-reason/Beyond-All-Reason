@@ -47,7 +47,7 @@ local buildModeState = {
 	buildAroundTarget = nil,
 	spacing = 0,
 	modKeys = nil, -- { alt, ctrl, meta, shift } the drag was last computed with
-	releasedDefID = nil, -- unit of a drag whose selection ended by letting go of shift
+	unitDefID = nil, -- unit being dragged, outlives a selection that ended by letting go of shift
 }
 
 local prevShiftState = false
@@ -142,19 +142,15 @@ end
 local function resetPlacement()
 	buildModeState.startPosition = nil
 	buildModeState.buildPositions = {}
-	buildModeState.releasedDefID = nil
 end
 
 local FORCE_SHOW_REASON = "gui_pregame_build"
 local function setPreGamestartDefID(uDefID)
-	if not uDefID and buildModeState.startPosition then
-		local _, _, _, shift = Spring.GetModKeyState()
-		if shift then
-			resetPlacement()
-		else
-			-- The mouse may have been released along with shift: MouseRelease can still commit until the next Update.
-			buildModeState.releasedDefID = selBuildQueueDefID or buildModeState.releasedDefID
-		end
+	if uDefID then
+		buildModeState.unitDefID = uDefID
+	elseif select(4, Spring.GetModKeyState()) then
+		-- without shift the mouse may have been released along with it: MouseRelease can still commit until the next Update
+		resetPlacement()
 	end
 
 	selBuildQueueDefID = uDefID
@@ -910,10 +906,7 @@ function widget:Update(dt)
 	-- MouseRelease normally commits, this covers a release that never reached us.
 	-- Before the deselect below, which would drop the placement.
 	if not leftButton and buildModeState.startPosition then
-		local unitDefID = selBuildQueueDefID or buildModeState.releasedDefID
-		if unitDefID then
-			commitBuildPositions(unitDefID)
-		end
+		commitBuildPositions(buildModeState.unitDefID)
 		resetPlacement()
 	end
 
@@ -947,7 +940,7 @@ function widget:MousePress(mx, my, button)
 	if not preGamestartPlayer then
 		return
 	end
-	local _, _, meta, shift = Spring.GetModKeyState()
+	local alt, ctrl, meta, shift = Spring.GetModKeyState()
 
 	if button == 3 and selBuildQueueDefID then
 		setPreGamestartDefID(nil)
@@ -957,7 +950,6 @@ function widget:MousePress(mx, my, button)
 
 	-- mousebuttons 4 and 5 adjust the spacing, as gui_buildspacing does for the active command
 	if button == 4 or button == 5 then
-		local _, ctrl = Spring.GetModKeyState()
 		if not selBuildQueueDefID or not shift or ctrl or meta then
 			return false
 		end
@@ -981,7 +973,6 @@ function widget:MousePress(mx, my, button)
 		return false
 	end
 
-	local alt, ctrl = Spring.GetModKeyState()
 	if button == 1 and shift and ctrl then
 		local buildAroundTarget = getGhostBuildingUnderCursor(mx, my)
 		if buildAroundTarget then
@@ -1102,8 +1093,6 @@ function widget:MousePress(mx, my, button)
 		local buildData = { selBuildQueueDefID, bx, by, bz, buildFacing }
 		local cx, cy, cz = Spring.GetTeamStartPosition(myTeamID)
 
-		local alt, ctrl = Spring.GetModKeyState()
-
 		local isMex = UnitDefs[selBuildQueueDefID] and UnitDefs[selBuildQueueDefID].extractsMetal > 0
 		if shift and not buildModeState.startPosition and not (isMex and not isMetalMap) then
 			buildModeState.startPosition = { x = bx, y = by, z = bz }
@@ -1111,7 +1100,6 @@ function widget:MousePress(mx, my, button)
 			buildModeState.buildPositions =
 				getBuildPositionsSingle(selBuildQueueDefID, buildFacing, buildModeState.startPosition)
 			buildModeState.modKeys = { alt, ctrl, meta, shift }
-			buildModeState.releasedDefID = nil
 			prevShiftState = true -- no Update may see shift held during a quick click
 			return true
 		end
@@ -1197,8 +1185,8 @@ function widget:MouseRelease(mx, my, button)
 		return
 	end
 
-	local unitDefID = selBuildQueueDefID or buildModeState.releasedDefID
-	if preGamestartPlayer and unitDefID then
+	if preGamestartPlayer then
+		local unitDefID = buildModeState.unitDefID
 		local alt, ctrl, meta, shift = Spring.GetModKeyState()
 		-- with shift already up, the drag ends in the mode it was last shown in
 		if shift then

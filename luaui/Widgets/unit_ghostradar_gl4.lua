@@ -18,16 +18,28 @@ local spGetSpectatingState = Spring.GetSpectatingState
 local shapeOpacity = 0.5
 local addHeight = 8 -- compensate for unit wobbling underground
 
+-- a ghost faces the way its blip moves, measured over some frames; the radar error alone drifts up to half an elmo per frame
+local headingFrames = 10
+local headingMinSpeed = 1 -- elmos per frame
+local headingEase = 0.2
+
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitDirection = Spring.GetUnitDirection
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGameFrame = Spring.GetGameFrame
+local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
+local math_atan2 = math.atan2
+local math_abs = math.abs
+local pi = math.pi
 
 local unitshapes = {}
-local shapePositions = {} -- unitID -> { x, y, z } the shape was last drawn at
+local shapeStates = {} -- unitID -> { x, y, z, heading the shape was last drawn with, x, z, frame its heading is measured from }
 local lastUpdateFrame
-local dots = {}
-local spec, specFullView = spGetSpectatingState()
+local dots = {} -- unitID -> { unitDefID, teamID, on radar, in LOS, heading }
+local _, specFullView = spGetSpectatingState()
+local myAllyTeamID = spGetMyAllyTeamID()
 local gaiaTeamID = Spring.GetGaiaTeamID()
+local shapeApi ---@type function? WG.DrawUnitShapeGL4 of the instance that issued our shape handles
 
 -- the textures DrawUnitShape GL4 has shape buckets for
 ---@type table<string, boolean?>
@@ -45,46 +57,90 @@ for unitDefID, unitDef in ipairs(UnitDefs) do
 	end
 end
 
-local function removeUnitShape(unitID)
-	if unitshapes[unitID] then
-		WG.StopDrawUnitShapeGL4(unitshapes[unitID])
-		unitshapes[unitID] = nil
-		shapePositions[unitID] = nil
+-- a reloaded DrawUnitShape does not know our handles anymore
+local function shapeApiValid()
+	if shapeApi ~= nil and WG.DrawUnitShapeGL4 == shapeApi then
+		return true
 	end
+	if shapeApi ~= nil then
+		shapeApi = nil
+		widgetHandler:RemoveWidget()
+	end
+	return false
 end
 
-local function addUnitShape(unitID, unitDefID, px, py, pz, rotationY, teamID)
-	if unitshapes[unitID] then
-		removeUnitShape(unitID)
-	end
-	unitshapes[unitID] =
-		WG.DrawUnitShapeGL4(unitDefID, px, py + addHeight, pz, rotationY, shapeOpacity, teamID, nil, nil)
-	shapePositions[unitID] = { px, py, pz }
-	return unitshapes[unitID]
-end
+-- Update runs only while there are ghosts, the unit callins unless spectating with fullview
+local unitCallIns =
+	{ "UnitEnteredRadar", "UnitLeftRadar", "UnitEnteredLos", "UnitLeftLos", "UnitCreated", "UnitDestroyed" }
+local unitCallInsOn, updateCallInOn = true, true
 
-function widget:PlayerChanged()
-	spec, specFullView = spGetSpectatingState()
-	if specFullView then
-		for unitID, _ in pairs(unitshapes) do
-			removeUnitShape(unitID)
+local function updateCallIns()
+	local tracking = not specFullView
+	if tracking ~= unitCallInsOn then
+		unitCallInsOn = tracking
+		for _, name in ipairs(unitCallIns) do
+			if tracking then
+				widgetHandler:UpdateCallIn(name)
+			else
+				widgetHandler:RemoveCallIn(name)
+			end
+		end
+	end
+	local hasShapes = next(unitshapes) ~= nil
+	if hasShapes ~= updateCallInOn then
+		updateCallInOn = hasShapes
+		if hasShapes then
+			widgetHandler:UpdateCallIn("Update")
+		else
+			widgetHandler:RemoveCallIn("Update")
 		end
 	end
 end
 
-function widget:UnitEnteredRadar(unitID, unitTeam)
-	if specFullView then
+local function removeUnitShape(unitID)
+	local shape = unitshapes[unitID]
+	if shape then
+		unitshapes[unitID] = nil
+		shapeStates[unitID] = nil
+		if shapeApiValid() then
+			WG.StopDrawUnitShapeGL4(shape)
+		end
+		updateCallIns()
+	end
+end
+
+local function addUnitShape(unitID, dot, px, py, pz)
+	removeUnitShape(unitID)
+	if not shapeApiValid() then
 		return
 	end
+	local heading = dot[5] or 0
+	unitshapes[unitID] = WG.DrawUnitShapeGL4(dot[1], px, py + addHeight, pz, heading, shapeOpacity, dot[2], nil, nil)
+	shapeStates[unitID] = { px, py, pz, heading, px, pz, spGetGameFrame() }
+	updateCallIns()
+end
+
+-- dots were recorded through the previous view's LOS
+function widget:PlayerChanged()
+	local _, newFullView = spGetSpectatingState()
+	local newAllyTeamID = spGetMyAllyTeamID()
+	if newFullView ~= specFullView or newAllyTeamID ~= myAllyTeamID then
+		specFullView, myAllyTeamID = newFullView, newAllyTeamID
+		for unitID, _ in pairs(unitshapes) do
+			removeUnitShape(unitID)
+		end
+		dots = {}
+		updateCallIns()
+	end
+end
+
+function widget:UnitEnteredRadar(unitID, unitTeam)
 	if dots[unitID] then
 		dots[unitID][3] = true -- radar
 	end
 end
 
 function widget:UnitLeftRadar(unitID, unitTeam)
-	if specFullView then
-		return
-	end
 	if dots[unitID] then
 		dots[unitID][3] = false -- radar
 		--if not dots[unitID][4] then -- not in LOS - forget unit type
@@ -95,16 +151,15 @@ function widget:UnitLeftRadar(unitID, unitTeam)
 end
 
 function widget:UnitEnteredLos(unitID, unitTeam)
-	if specFullView then
-		return
-	end
 	local unitDefID = spGetUnitDefID(unitID)
 	if unitDefID and includedUnitDefIDs[unitDefID] and unitTeam ~= gaiaTeamID then -- update unitID info, ID could have been reused already!
+		local dx, _, dz = spGetUnitDirection(unitID) -- not readable anymore when it leaves LOS
 		dots[unitID] = {
-			[1] = spGetUnitDefID(unitID),
+			[1] = unitDefID,
 			[2] = unitTeam,
 			[3] = true, -- radar
 			[4] = true, -- los
+			[5] = dx and math_atan2(dx, dz) or 0, -- heading
 		}
 	else
 		dots[unitID] = nil
@@ -113,17 +168,18 @@ function widget:UnitEnteredLos(unitID, unitTeam)
 end
 
 function widget:UnitLeftLos(unitID, unitTeam)
-	if specFullView then
-		return
-	end
-	if dots[unitID] then
-		dots[unitID][4] = false
-		if not dots[unitID][3] then -- not on radar - forget unit type
+	local dot = dots[unitID]
+	if dot then
+		dot[2] = unitTeam
+		dot[4] = false
+		if not dot[3] then -- not on radar - forget unit type
 			--dots[unitID][1] = nil	-- unitDefID
 			removeUnitShape(unitID)
 		else
 			local x, y, z = spGetUnitPosition(unitID)
-			addUnitShape(unitID, dots[unitID][1], x, y, z, 0, unitTeam)
+			if x then
+				addUnitShape(unitID, dot, x, y, z)
+			end
 		end
 	end
 end
@@ -142,59 +198,75 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
 end
 
 function widget:Initialize()
-	if not WG.DrawUnitShapeGL4 then
-		widgetHandler:RemoveWidget()
-	end
-	for unitID, _ in pairs(dots) do
-		if not dots[unitID][4] and dots[unitID][3] then -- not in los but in radar
-			local x, y, z = spGetUnitPosition(unitID)
-			if x then
-				addUnitShape(unitID, dots[unitID][1], x, y, z, 0, dots[unitID][2])
-			end
-		end
-	end
-end
-
-function widget:Shutdown()
-	if WG.StopDrawUnitShapeGL4 then
-		for unitID, _ in pairs(unitshapes) do
-			removeUnitShape(unitID)
-		end
-	end
-end
-
-function widget:Update(dt)
-	if not WG.DrawUnitShapeGL4 then
+	shapeApi = WG.DrawUnitShapeGL4
+	if shapeApi == nil then
 		widgetHandler:RemoveWidget()
 		return
 	end
-	if spec then
-		_, specFullView, _ = spGetSpectatingState()
+	if specFullView then
+		dots = {}
 	end
-	if not specFullView then
-		-- blip positions only change on sim frames
-		local gameFrame = spGetGameFrame()
-		if gameFrame == lastUpdateFrame then
-			return
-		end
-		lastUpdateFrame = gameFrame
-		for unitID, shape in pairs(unitshapes) do
+	for unitID, dot in pairs(dots) do
+		if not dot[4] and dot[3] then -- not in los but in radar
 			local x, y, z = spGetUnitPosition(unitID)
-			local dot = dots[unitID]
-			if not x or not dot then
-				dots[unitID] = nil
-				removeUnitShape(unitID) -- needs to be done cause we dont know if unit has died
-			else
-				local pos = shapePositions[unitID]
-				if x ~= pos[1] or y ~= pos[2] or z ~= pos[3] then
-					WG.DrawUnitShapeGL4(dot[1], x, y + addHeight, z, 0, shapeOpacity, dot[2], 0, 0, shape)
-					pos[1], pos[2], pos[3] = x, y, z
-				end
+			if x then
+				addUnitShape(unitID, dot, x, y, z)
 			end
 		end
-	else
-		for unitID, _ in pairs(unitshapes) do
-			removeUnitShape(unitID)
+	end
+	updateCallIns()
+end
+
+function widget:Shutdown()
+	if shapeApi ~= nil and WG.DrawUnitShapeGL4 == shapeApi then
+		for _, shape in pairs(unitshapes) do
+			WG.StopDrawUnitShapeGL4(shape)
+		end
+	end
+end
+
+-- the heading to draw this frame, turning towards the direction the blip has been moving in
+local function updateHeading(dot, state, x, z, gameFrame)
+	local frames = gameFrame - state[7]
+	if frames >= headingFrames then
+		local dx, dz = x - state[5], z - state[6]
+		local minDistance = frames * headingMinSpeed
+		if dx * dx + dz * dz > minDistance * minDistance then
+			dot[5] = math_atan2(dx, dz)
+		end
+		state[5], state[6], state[7] = x, z, gameFrame
+	end
+	local target = dot[5] or 0
+	local turn = (target - state[4] + pi) % (2 * pi) - pi
+	if math_abs(turn) < 0.02 then
+		return target
+	end
+	return state[4] + turn * headingEase
+end
+
+function widget:Update(dt)
+	if not shapeApiValid() then
+		return
+	end
+	-- blip positions only change on sim frames
+	local gameFrame = spGetGameFrame()
+	if gameFrame == lastUpdateFrame then
+		return
+	end
+	lastUpdateFrame = gameFrame
+	for unitID, shape in pairs(unitshapes) do
+		local x, y, z = spGetUnitPosition(unitID)
+		local dot = dots[unitID]
+		if not x or not dot then
+			dots[unitID] = nil
+			removeUnitShape(unitID) -- needs to be done cause we dont know if unit has died
+		else
+			local state = shapeStates[unitID]
+			local heading = updateHeading(dot, state, x, z, gameFrame)
+			if x ~= state[1] or y ~= state[2] or z ~= state[3] or heading ~= state[4] then
+				WG.DrawUnitShapeGL4(dot[1], x, y + addHeight, z, heading, shapeOpacity, dot[2], 0, 0, shape)
+				state[1], state[2], state[3], state[4] = x, y, z, heading
+			end
 		end
 	end
 end

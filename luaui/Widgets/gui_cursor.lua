@@ -108,7 +108,6 @@ local immediateCursorNames = {
 	"uimove",
 }
 local deferredCursorNames = {
-	"cursorareaattack",
 	"cursorattack",
 	"cursorbuildbad",
 	"cursorbuildgood",

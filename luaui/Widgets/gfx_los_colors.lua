@@ -69,6 +69,7 @@ end
 
 function widget:Shutdown()
 	spSetLosViewColors(always, LOS, radar, jam, radar2)
+	WG.los = nil
 end
 
 function widget:SetConfigData(data)

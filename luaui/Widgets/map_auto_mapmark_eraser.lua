@@ -20,9 +20,10 @@ local ERASE_RADIUS = 100
 local MAX_POSTPONEMENT = 2
 
 local eraseTime = 60
-local frame = -1
+local frame = Spring.GetGameFrame()
 local pointsToErase = {} -- [frame] = { { x, y, z, playerID, due = frame, spec = placed by a spectator }, ... }
-local cells = {} -- the same points by position, oldest first
+---@type table<number, table?>
+local cells = {} -- the same points by position
 local recentlyErased = {}
 local erasing = false
 
@@ -63,18 +64,15 @@ end
 -- The frame the newest mark that would be erased along at this position is due, if that is still to come
 local function getNewerDueFrame(x, z, spec, currentFrame)
 	local cx, cz = mathFloor(x / ERASE_RADIUS), mathFloor(z / ERASE_RADIUS)
-	local newest
+	local newest ---@type number?
 	for ix = cx - 1, cx + 1 do
 		for iz = cz - 1, cz + 1 do
 			local cell = cells[getCellKey(ix, iz)]
 			if cell then
-				for i = #cell, 1, -1 do
+				for i = 1, #cell do
 					local point = cell[i]
-					if point.due > currentFrame and isTakenBy(point, x, z, spec) then
-						if not newest or point.due > newest then
-							newest = point.due
-						end
-						break
+					if point.due > (newest or currentFrame) and isTakenBy(point, x, z, spec) then
+						newest = point.due
 					end
 				end
 			end
@@ -147,7 +145,11 @@ function widget:GameFrame(f)
 				local x, y, z, playerID = point[1], point[2], point[3], point[4]
 				local spec
 				if not Spring.GetSpectatingState() then -- as a spectator we erase the marks of both
-					spec = isSpectator(playerID)
+					spec = point.spec
+					-- the engine goes by the sender's current side: an ally who died since no longer matches his own marks
+					if isSpectator(playerID) ~= spec then
+						playerID = Spring.GetLocalPlayerID()
+					end
 				end
 				local lastFrame = point.due + MAX_POSTPONEMENT * eraseTime * 30
 				local newerDueFrame = f < lastFrame and getNewerDueFrame(x, z, spec, f)
@@ -188,15 +190,9 @@ function widget:SetConfigData(data)
 		eraseTime = data.eraseTime
 	end
 	if data.pointsToErase ~= nil and Spring.GetGameFrame() > 0 then
-		local frames = {}
-		for f in pairs(data.pointsToErase) do
-			frames[#frames + 1] = f
-		end
-		table.sort(frames)
-
 		pointsToErase, cells = {}, {}
-		for _, f in ipairs(frames) do
-			for _, point in ipairs(data.pointsToErase[f]) do
+		for f, points in pairs(data.pointsToErase) do
+			for _, point in ipairs(points) do
 				if not point.erased then
 					-- older configs only have the position and the player
 					point.due = point.due or f

@@ -56,6 +56,7 @@ end
 ---@field idleColorBlendSeconds number
 ---@field highlightBlendSeconds number
 ---@field debug boolean
+---@field savedSquads table? Not a setting: the squads of this game, written by GetConfigData
 
 ---@type SquadConfig
 local config = {
@@ -79,9 +80,9 @@ local config = {
 	viewselectionDoubleTapMs = 300, -- second rapid same-place non-append squad-select tap (single-step, or multi-step at the last step) calls viewselection on the just-selected squad (0 disables).
 	viewselectionDoubleTapPx = 5, -- max screen-pixel distance between the two taps (0 disables the gesture). Intentionally not using the game's MouseDragFrontCommandThreshold config
 	mruSize = 3, -- how many recent squads squad_cycle_recent cycles through (1v1 players probably want this to be 2)
-	excludeConstructors = true, -- when true, the curated constructor/commander list (CONSTRUCTOR_UNITS) is excluded from squad tracking
+	excludeConstructors = true, -- when true, the curated constructor list (CONSTRUCTOR_UNITS) and all commanders are excluded from squad tracking
 	excludeResurrectionUnits = false, -- when true, the curated resurrection-unit list (RESURRECTION_UNITS) is excluded from squad tracking
-	excludeCombatEngineers = false, -- when true, the curated combat-engineer list (COMBAT_ENGINEER_UNITS) is excluded from squad tracking
+	excludeCombatEngineers = false, -- when true, the curated combat-engineer list (COMBAT_ENGINEER_UNITS) and all decoy commanders are excluded from squad tracking
 	excludedUnitTypes = "", -- comma-separated unit names the player has manually excluded from squad tracking.
 	visualizationMode = "convexHull", -- "convexHull" or "none"
 	-- Shared color group, can be reused by every visualization companion widget.
@@ -387,17 +388,16 @@ local function getDefid(unitId)
 	return v
 end
 
--- Curated constructor + commander list. Every mobile unit is squad-eligible by default; these are excluded when config.excludeConstructors is on. A literal list (rather than a buildOptions heuristic) because BAR has too many faction/tier/edge cases, e.g. combat units that happen to build (Commando, Infestor)
--- The curated lists cover the _scav variants too, and commanders and decoys of every evolution level are matched by their customParams.
+-- Curated constructor list. Every mobile unit is squad-eligible by default; these are excluded when config.excludeConstructors is on. A literal list (rather than a buildOptions heuristic) because BAR has too many faction/tier/edge cases, e.g. combat units that happen to build (Commando, Infestor)
+-- The curated lists cover the _scav variants too; commanders and decoys are matched by customParams (see classifyUnitdefs).
 local CONSTRUCTOR_UNITS =
-	"armcom,corcom,armca,corca,armck,corck,armcs,corcs,armbeaver,cormuskrat,armcv,corcv,armaca,coraca,corch,armch,armack,corack,corcsa,armcsa,armacv,coracv,armacsub,coracsub,legck,legcom,legack,legcv,legotter,legacv,legafcv,legca,legaca,legnavyconship,leganavyconsub,legch,legspcon"
+	"armca,corca,armck,corck,armcs,corcs,armbeaver,cormuskrat,armcv,corcv,armaca,coraca,corch,armch,armack,corack,corcsa,armcsa,armacv,coracv,armacsub,coracsub,legck,legack,legcv,legotter,legacv,legafcv,legca,legaca,legnavyconship,leganavyconsub,legch,legspcon,armassistdrone,corassistdrone,legassistdrone,armassistdrone_land,corassistdrone_land,legassistdrone_land"
 
 -- Curated resurrection-unit list.
 local RESURRECTION_UNITS = "armrectr,cornecro,legrezbot,legnavyrezsub,armrecl,correcl"
 
 -- Curated combat-engineer list.
-local COMBAT_ENGINEER_UNITS =
-	"armfark,legaceb,armconsul,corfast,legdecom,armdecom,cordecom,leganavyengineer,armmls,cormls"
+local COMBAT_ENGINEER_UNITS = "armfark,legaceb,armconsul,corfast,leganavyengineer,armmls,cormls"
 
 -- Pre-compute isCombat for every defID in one pass.
 --
@@ -2500,7 +2500,11 @@ function widget:Update(dt)
 				and not rightClickWouldIssueOrder()
 			then
 				-- Squad-move engaged: RMB commands the closest squad.
-				local hx, hz = getMouseWorldPos()
+				-- Without Shift this is only the preview.
+				local hx, hz
+				if visualized or shift then
+					hx, hz = getMouseWorldPos()
+				end
 				if not (shift and highlightLatchedSquad) then
 					highlightLatchedSquad = hx
 							and findClosestSquad(nil, nil, nil, hx, hz, nil, maxDistSq, rightClickMoveSquadKind())
@@ -2845,17 +2849,9 @@ function widget:SetConfigData(data)
 end
 
 function widget:GetConfigData()
-	local data = {}
-	for key, value in pairs(config) do
-		data[key] = value
-	end
-
-	-- not in config, which companion widgets and the settings use
 	local gameID = getGameID()
-	if gameID and #squads > 0 then
-		data.savedSquads = { gameID = gameID, squads = snapshotSquads() }
-	end
-	return data
+	config.savedSquads = gameID and #squads > 0 and { gameID = gameID, squads = snapshotSquads() } or nil
+	return config -- the live table, not a copy: the options panel reads current values through widgetHandler.configData
 end
 
 function widget:UnitCommand(unitID, unitDefID, unitTeam)

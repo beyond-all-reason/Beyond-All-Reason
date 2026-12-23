@@ -88,7 +88,7 @@ for i = 1, #teamList do
 	end
 end
 
-local font, font2, lockPlayerID, prevLockPlayerID, toggleButton, toggleButton2, toggleButton3, backgroundGuishader, showBackgroundGuishader, scheduledSpecFullView, desiredLosmode
+local font, font2, lockPlayerID, toggleButton, toggleButton2, toggleButton3, backgroundGuishader, showBackgroundGuishader, scheduledSpecFullView, desiredLosmode
 local RectRound, elementCorner, bgpadding
 local guishaderWasActive = false
 
@@ -169,7 +169,6 @@ local function refreshPlayerState()
 		if not showTrackingButtons then
 			toggled = false
 			lockPlayerID = nil
-			prevLockPlayerID = nil
 		end
 		updateDrawing = true
 	end
@@ -215,20 +214,26 @@ local function SelectTrackingPlayer(playerID)
 		end
 	end
 
-	if newTrackedPlayer ~= nil and newTrackedPlayer ~= currentTrackedPlayer then
+	if newTrackedPlayer ~= nil then
 		currentTrackedPlayer = newTrackedPlayer
 
-		if WG.lockcamera ~= nil and WG.lockcamera.SetPlayerID ~= nil then
-			WG.lockcamera.SetPlayerID(currentTrackedPlayer)
+		-- the lock can change outside this widget, and Lockcamera cancels when given the player it already follows
+		if WG.lockcamera and WG.lockcamera.GetPlayerID() ~= newTrackedPlayer then
+			WG.lockcamera.SetPlayerID(newTrackedPlayer)
 		end
 	end
 end
 
-local function createCountdownLists()
-	for i = 1, #drawlistsCountdown do
-		gl.DeleteList(drawlistsCountdown[i])
+-- pairs, not #: these tables have gaps, and the countdown starts at 0
+local function freeLists(lists)
+	for _, list in pairs(lists) do
+		gl.DeleteList(list)
 	end
-	drawlistsCountdown = {}
+	return {}
+end
+
+local function createCountdownLists()
+	drawlistsCountdown = freeLists(drawlistsCountdown)
 	local i = 0
 	local rightPadding = 10 * widgetScale
 	while i < playerChangeDelay do
@@ -265,14 +270,11 @@ local function createCountdownLists()
 end
 
 local function refreshUiDrawing()
-	for i = 1, #drawlist do
-		gl.DeleteList(drawlist[i])
-	end
+	drawlist = freeLists(drawlist)
 
 	local buttonOpacity = 0.66
 	local mult = 1
 
-	drawlist = {}
 	drawlist[1] = gl.CreateList(function()
 		local fontSize = (widgetHeight * widgetScale) * 0.5 * math.clamp(1 + ((1 - (vsy / 1200)) * 0.33), 1, 1.15)
 		local canShowTrackingButtons = showTrackingButtons
@@ -582,10 +584,10 @@ local function refreshUiDrawing()
 			backgroundGuishader = gl.DeleteList(backgroundGuishader)
 		end
 		backgroundGuishader = gl.CreateList(function()
-			if showTrackingButtons and not aiTeams[myTeamID] and isSpec then
+			if showTrackingButtons and not aiTeams[myTeamID] then
 				RectRound(toggleButton[1], toggleButton[2], toggleButton[3], toggleButton[4], elementCorner, 1, 0, 0, 0)
 			end
-			if toggleButton2 then
+			if isSpec and toggleButton2 then
 				RectRound(
 					toggleButton2[1],
 					toggleButton2[2],
@@ -614,6 +616,8 @@ local function refreshUiDrawing()
 		end)
 		WG.guishader.InsertDlist(backgroundGuishader, "playertv", true)
 		showBackgroundGuishader = true
+	else
+		backgroundGuishader = WG.FlowUI.guishaderRemoveDlist(backgroundGuishader, "playertv")
 	end
 end
 
@@ -674,8 +678,11 @@ function widget:PlayerChanged(playerID)
 end
 
 local function switchPlayerCam()
-	nextTrackingPlayerChange = os.clock() + playerChangeDelay
 	local tsOrderedPlayerCount = #tsOrderedPlayers
+	if tsOrderedPlayerCount == 0 then
+		return
+	end
+	nextTrackingPlayerChange = os.clock() + playerChangeDelay
 	local scope = 1 + mathFloor(1 + tsOrderedPlayerCount / 1.33)
 	if tsOrderedPlayerCount <= 2 then
 		scope = 2
@@ -684,6 +691,7 @@ local function switchPlayerCam()
 	elseif tsOrderedPlayerCount <= 10 then
 		scope = 1 + mathFloor(1 + tsOrderedPlayerCount / 1.22)
 	end
+	scope = math.min(scope, tsOrderedPlayerCount)
 	local orderID = mathRandom(1, scope)
 
 	local r = mathRandom()
@@ -692,7 +700,7 @@ local function switchPlayerCam()
 		-- prevent same player POV again
 		orderID = orderID - 1
 		if orderID < 1 then
-			orderID = 2
+			orderID = math.min(2, tsOrderedPlayerCount)
 		end
 	end
 	prevOrderID = orderID
@@ -752,6 +760,13 @@ function widget:Update(dt)
 			updateDrawing = true
 		end
 		guishaderWasActive = guishaderActive
+
+		-- a lock starts and ends in other widgets too (the player list, a broadcast that stops)
+		local lockedPlayerID = WG.lockcamera and WG.lockcamera.GetPlayerID()
+		if lockedPlayerID ~= lockPlayerID then
+			lockPlayerID = lockedPlayerID
+			updateDrawing = true
+		end
 	end
 
 	-- non-spectator early exit: no buttons or tracking logic needed
@@ -909,32 +924,9 @@ local function drawContent()
 		end
 	end
 
-	if toggled and not rejoining then
-		local countDown = mathFloor(nextTrackingPlayerChange - os.clock())
-		if drawlistsCountdown[countDown] ~= nil then
-			gl.PushMatrix()
-			gl.CallList(drawlistsCountdown[countDown])
-			gl.PopMatrix()
-		end
-	end
 	if displayPlayername then
 		if WG.advplayerlist_api and WG.lockcamera then
-			if
-				not lockPlayerID
-				or lockPlayerID ~= WG.lockcamera.GetPlayerID() and nextTrackingPlayerChange - os.clock() < 0
-			then
-				--nextTrackingPlayerChange = os.clock() - 2
-				lockPlayerID = WG.lockcamera.GetPlayerID()
-				if not toggled and prevLockPlayerID ~= lockPlayerID then
-					updateDrawing = true
-					prevLockPlayerID = lockPlayerID
-				end
-			end
 			if myTeamPlayerID and alwaysDisplayName and isSpec then
-				if lockPlayerID then
-					prevLockPlayerID = lockPlayerID
-					lockPlayerID = WG.lockcamera.GetPlayerID()
-				end
 				local name, _, spec, _, _, _, _, _, _ = spGetPlayerInfo(myTeamPlayerID, false)
 				name = (
 					(WG.playernames and WG.playernames.getPlayername) and WG.playernames.getPlayername(myTeamPlayerID)
@@ -1009,6 +1001,14 @@ function widget:DrawScreen()
 
 	if uiTex then
 		gl.R2tHelper.BlendTexRect(uiTex, left - uiTexLeftExtra, bottom, right, top + uiTexTopExtra, true)
+
+		-- outside the texture, which is only drawn again on a change
+		if toggled and not rejoining then
+			local countDown = mathFloor(nextTrackingPlayerChange - os.clock())
+			if drawlistsCountdown[countDown] ~= nil then
+				gl.CallList(drawlistsCountdown[countDown])
+			end
+		end
 	end
 end
 
@@ -1028,7 +1028,6 @@ local function togglePlayerTV(state)
 		end
 		nextTrackingPlayerChange = 0
 		lockPlayerID = nil
-		prevLockPlayerID = nil
 		updateDrawing = true
 	elseif not rejoining then
 		toggled = true
@@ -1048,7 +1047,6 @@ local function togglePlayerCamera()
 	if WG.lockcamera then
 		WG.lockcamera.SetPlayerID(myTeamPlayerID)
 	end
-	prevLockPlayerID = nil
 	lockPlayerID = nil
 	updateDrawing = true
 end
@@ -1135,7 +1133,6 @@ function widget:Initialize()
 	if not showTrackingButtons then
 		toggled = false
 		lockPlayerID = nil
-		prevLockPlayerID = nil
 	end
 	-- Lockcamera keeps its player through a luaui reload: stay with them for the time they had left
 	if toggled and savedTimeLeft and WG.lockcamera then
@@ -1173,6 +1170,7 @@ function widget:Initialize()
 	end
 	WG.playertv.SetAlwaysDisplayName = function(value)
 		alwaysDisplayName = value
+		updateDrawing = true
 	end
 
 	widgetHandler:AddAction("playerview", playerviewCmd, nil, "t")
@@ -1181,12 +1179,14 @@ function widget:Initialize()
 end
 
 function widget:MousePress(mx, my, mb)
+	if Spring.IsGUIHidden() then
+		return
+	end
 	if isSpec or lockPlayerID then
 		-- player tv
 		if
 			showTrackingButtons
 			and not aiTeams[myTeamID]
-			and isSpec
 			and toggleButton ~= nil
 			and math_isInRect(mx, my, toggleButton[1], toggleButton[2], toggleButton[3], toggleButton[4])
 		then
@@ -1233,23 +1233,14 @@ function widget:ViewResize()
 	font = WG.fonts.getFont()
 	font2 = WG.fonts.getFont(2, 2, 0.2, 3)
 
-	for i = 1, #drawlistsCountdown do
-		gl.DeleteList(drawlistsCountdown[i])
-	end
-	for i, v in pairs(drawlistsPlayername) do
-		gl.DeleteList(drawlistsPlayername[i])
-	end
-	drawlistsCountdown = {}
-	drawlistsPlayername = {}
+	drawlistsPlayername = freeLists(drawlistsPlayername)
 	if WG.guishader and backgroundGuishader then
 		if backgroundGuishader then
 			backgroundGuishader = gl.DeleteList(backgroundGuishader)
 		end
 		showBackgroundGuishader = nil
 	end
-	for i = 1, #drawlist do
-		drawlist[i] = gl.DeleteList(drawlist[i])
-	end
+	drawlist = freeLists(drawlist)
 
 	if uiTex then
 		gl.DeleteTexture(uiTex)
@@ -1262,21 +1253,12 @@ function widget:ViewResize()
 end
 
 function widget:Shutdown()
-	for i = 1, #drawlistsCountdown do
-		gl.DeleteList(drawlistsCountdown[i])
-	end
-	for i, v in pairs(drawlistsPlayername) do
-		gl.DeleteList(drawlistsPlayername[i])
-	end
-	drawlistsCountdown = {}
-	drawlistsPlayername = {}
+	drawlistsCountdown = freeLists(drawlistsCountdown)
+	drawlistsPlayername = freeLists(drawlistsPlayername)
 	if WG.guishader then
 		WG.guishader.DeleteDlist("playertv")
 	end
-	for i = 1, #drawlist do
-		gl.DeleteList(drawlist[i])
-	end
-	drawlist = {}
+	drawlist = freeLists(drawlist)
 	if uiTex then
 		gl.DeleteTexture(uiTex)
 		uiTex = nil

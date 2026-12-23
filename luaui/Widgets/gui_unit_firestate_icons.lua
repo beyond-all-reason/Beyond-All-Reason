@@ -234,20 +234,6 @@ local function initGL4()
 	return true
 end
 
-WG.unitfirestate = {}
-WG.unitfirestate.setEnabled = function(value)
-	showFireStateIcons = value
-end
-WG.unitfirestate.setShowAllHoldFireIcons = function(value)
-	showAllHoldFireIcons = (value and true) or false
-	if widget and widget.VisibleUnitsChanged and visibleUnits then
-		widget:VisibleUnitsChanged(visibleUnits, nil)
-	end
-end
-WG.unitfirestate.getShowAllHoldFireIcons = function()
-	return showAllHoldFireIcons
-end
-
 local function iconsEnabled()
 	return showFireStateIcons and (shouldShowToSpectators or not isSpectator)
 end
@@ -422,6 +408,21 @@ function widget:Initialize()
 	end
 	if not initGL4() then
 		return
+	end
+
+	-- not at file level: that also runs for a disabled widget, and the setter needs the VBOs
+	WG.unitfirestate = {}
+	WG.unitfirestate.setEnabled = function(value)
+		showFireStateIcons = value
+	end
+	WG.unitfirestate.setShowAllHoldFireIcons = function(value)
+		showAllHoldFireIcons = (value and true) or false
+		if widget and widget.VisibleUnitsChanged and visibleUnits then
+			widget:VisibleUnitsChanged(visibleUnits, nil)
+		end
+	end
+	WG.unitfirestate.getShowAllHoldFireIcons = function()
+		return showAllHoldFireIcons
 	end
 
 	migrateUserSelectedFirestateStore()

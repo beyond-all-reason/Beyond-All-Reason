@@ -29,6 +29,9 @@ function widget:MapDrawCmd(playerID, cmdType, x, y, z, a, b, c)
 	if WG.ignoreList and WG.ignoreList.isPlayerIgnored(playerID) then
 		return
 	end
+	if WG.continuouslyClearMapmarks or (WG.clearmapmarks and WG.clearmapmarks.continuous) then
+		return
+	end
 	if cmdType == "point" then
 		-- the channel has to follow the last argument in use: after nils the engine does not see it
 		Spring.PlaySoundFile(mapmarkFile, volume * 20, x, y, z, "ui")

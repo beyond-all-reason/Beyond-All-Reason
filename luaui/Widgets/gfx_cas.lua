@@ -319,6 +319,7 @@ end
 
 function widget:Shutdown()
 	widgetHandler:RemoveAction("cas_footprint", "t")
+	WG.cas = nil
 	if casShader then
 		casShader:Finalize()
 	end

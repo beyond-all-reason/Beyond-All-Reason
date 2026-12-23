@@ -741,7 +741,7 @@ function widget:DrawWorldPreUnit()
 						if visible then
 							if hull.padding ~= effPadding or hull.arcRes ~= arcRes then
 								if not worldFilled then
-									collectWorld(squad)
+									hull.nWorld = collectWorld(squad)
 								end
 								buildHull(hull, effPadding, arcRes)
 							end

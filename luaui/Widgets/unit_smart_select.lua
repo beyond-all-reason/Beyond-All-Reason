@@ -486,11 +486,7 @@ function widget:Update(dt)
 			end
 		end
 		mouseSelection = included
-	elseif
-		selectBuildingsWithMobile == false
-		and (mods.any == false and mods.all == false)
-		and not deselect
-	then
+	elseif selectBuildingsWithMobile == false and (mods.any == false and mods.all == false) and not deselect then
 		-- only select mobile units, not buildings
 		local mobiles = false
 		for i = 1, #mouseSelection do

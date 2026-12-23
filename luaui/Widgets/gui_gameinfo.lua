@@ -1432,12 +1432,31 @@ function widget:DrawScreen()
 	end
 end
 
+local function releaseKeyboard()
+	if not fieldHasInput then
+		return
+	end
+	fieldHasInput = false
+	if ownsInput then
+		ownsInput = false
+		widgetHandler:DisownText()
+	end
+	if textInputStarted then
+		textInputStarted = false
+		if Spring.SDLStopTextInput then
+			Spring.SDLStopTextInput()
+		end
+	end
+end
+
 local function closePanel()
 	show = false
 	clearSelection()
 	if searchBox then
 		searchBox:blur()
 	end
+	-- now, not in the next Update: a window opening in this one's place starts its own text input
+	releaseKeyboard()
 	if WG.tooltip then
 		WG.tooltip.RemoveTooltip("gameinfo")
 	end
@@ -1713,18 +1732,8 @@ function widget:Update()
 				Spring.SDLStartTextInput()
 			end
 		end
-	elseif fieldHasInput then
-		fieldHasInput = false
-		if ownsInput then
-			ownsInput = false
-			widgetHandler:DisownText()
-		end
-		if textInputStarted then
-			textInputStarted = false
-			if Spring.SDLStopTextInput then
-				Spring.SDLStopTextInput()
-			end
-		end
+	else
+		releaseKeyboard()
 	end
 end
 
@@ -1751,6 +1760,11 @@ end
 function widget:Initialize()
 	loadLabels()
 	widget:ViewResize()
+	-- GamePreload has already fired (a luaui reload), or never will (a saved game)
+	local doneLoading, loadedFromSave = Spring.GetGameState()
+	if doneLoading or loadedFromSave then
+		model.readReclaimable()
+	end
 	refreshContent()
 
 	widgetHandler:AddAction("customgameinfo", function()
@@ -1790,13 +1804,7 @@ function widget:Shutdown()
 	if searchBox then
 		searchBox:blur()
 	end
-	widgetHandler:DisownText()
-	if ownsInput then
-		ownsInput = false
-		if Spring.SDLStopTextInput then
-			Spring.SDLStopTextInput()
-		end
-	end
+	releaseKeyboard()
 	dropLists()
 	deleteGuishader()
 	if WG.tooltip then

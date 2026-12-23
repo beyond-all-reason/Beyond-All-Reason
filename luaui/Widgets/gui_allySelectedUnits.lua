@@ -628,10 +628,20 @@ function widget:PlayerChanged(playerID)
 	local prevFullview = fullview
 	spec, fullview = spGetSpectatingState()
 	if prevFullview ~= fullview then
-		for unitID, drawn in pairs(selectedUnits) do
-			if fullview then
-				addUnit(unitID)
-			else
+		if fullview then
+			-- units that were out of sight have no entry in selectedUnits
+			for selectorID, units in pairs(playerSelectedUnits) do
+				if not playerIsSpec[selectorID] or selectorID == lockPlayerID then
+					for unitID in pairs(units) do
+						if not selectedUnits[unitID] then
+							showSelectedUnit(unitID)
+						end
+					end
+				end
+			end
+			lockSelectionDirty = true
+		else
+			for unitID in pairs(selectedUnits) do
 				if unitAllyteam[unitID] ~= myAllyTeam then
 					removeUnit(unitID)
 				end
@@ -791,6 +801,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	WG.allyselectedunits = nil
 	if type(selectShader) == "table" then
 		selectShader:Finalize()
 	end
