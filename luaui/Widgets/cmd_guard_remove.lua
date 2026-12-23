@@ -22,6 +22,7 @@ local removableCommand = {
 -- Keep commands when in sequence
 local sequentialCommand = {
 	[CMD.PATROL] = true,
+	[CMD.GUARD] = true,
 }
 
 local math_distsq = math.distance3dSquared
