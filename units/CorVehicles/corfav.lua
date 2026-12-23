@@ -16,7 +16,7 @@ return {
 		leavetracks = false,
 		maxacc = 0.2,
 		maxdec = 0.4,
-		maxslope = 27,
+		maxslope = 26,
 		maxwaterdepth = 12,
 		metalcost = 26,
 		movementclass = "TANK2",
