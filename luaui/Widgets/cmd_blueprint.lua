@@ -1204,8 +1204,8 @@ local function loadBlueprintsFromFile()
 		return
 	end
 
-	for i, item in ipairs(reading.setAside) do
-		notifyEntry("ui.blueprint.entry_kept", { name = "#" .. reading.setAsideIndices[i] })
+	for i, item in ipairs(reading.nonRecords) do
+		notifyEntry("ui.blueprint.entry_kept", { name = "#" .. reading.nonRecordIndices[i] })
 		tableInsert(filteredOutSerializedBlueprints, item)
 	end
 

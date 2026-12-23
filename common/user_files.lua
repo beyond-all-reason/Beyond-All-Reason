@@ -72,10 +72,10 @@ local function read(path, decode)
 	return nil, STATUS_ABSENT
 end
 
----Moves a damaged file to a name that no later write replaces.
+---Renames the file to `<path>.damaged`, or `<path>.damaged.2` and up when that is taken.
 ---@param path string
----@return string? movedPath `nil` the file could not be moved
-local function setAside(path)
+---@return string? damagedPath `nil` the file could not be renamed
+local function renameDamagedFile(path)
 	local target = path .. SUFFIX_DAMAGED
 	local count = 1
 	while VFS.FileExists(target) do
@@ -187,7 +187,7 @@ return {
 	Read = read,
 	Write = write,
 	Open = open,
-	SetAside = setAside,
+	RenameDamagedFile = renameDamagedFile,
 
 	OK = STATUS_OK,
 	ABSENT = STATUS_ABSENT,

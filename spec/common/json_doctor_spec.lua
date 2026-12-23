@@ -89,18 +89,18 @@ describe("reading a list with holes in it", function()
 end)
 
 describe("reading items that are not records", function()
-	it("sets them aside rather than dropping them", function()
+	it("keeps them apart from the entries", function()
 		local reading = given('{"savedThings":[{"n":1},"junk",7]}')
 
 		assert.are.equal(JsonDoctor.OK, reading.status)
 		assert.are.equal(1, #reading.entries)
-		assert.are.same({ "junk", 7 }, reading.setAside)
+		assert.are.same({ "junk", 7 }, reading.nonRecords)
 	end)
 
 	it("says where each of those sat", function()
 		local reading = given('{"savedThings":[{"n":1},"junk",7]}')
 
-		assert.are.same({ 2, 3 }, reading.setAsideIndices)
+		assert.are.same({ 2, 3 }, reading.nonRecordIndices)
 	end)
 end)
 

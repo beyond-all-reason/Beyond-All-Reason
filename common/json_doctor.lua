@@ -21,8 +21,8 @@ local USERFILE_DAMAGED = UserFile.DAMAGED
 ---@field status "ok"|"absent"|"damaged"
 ---@field entries table[] the records, in file order and without gaps
 ---@field entryIndices number[] where each record sat in the file
----@field setAside any[] list items that are not records, kept verbatim
----@field setAsideIndices number[] where each of those sat in the file
+---@field nonRecords any[] list items that are not records, kept verbatim
+---@field nonRecordIndices number[] where each of those sat in the file
 ---@field repairs string[] what had to be put right to read the list
 ---@field document table everything in the file that is not the list
 
@@ -38,8 +38,8 @@ local function read(path, listKey)
 		status = USERFILE_ABSENT,
 		entries = {},
 		entryIndices = {},
-		setAside = {},
-		setAsideIndices = {},
+		nonRecords = {},
+		nonRecordIndices = {},
 		repairs = {},
 		document = {},
 	}
@@ -95,8 +95,8 @@ local function read(path, listKey)
 			reading.entries[#reading.entries + 1] = item
 			reading.entryIndices[#reading.entryIndices + 1] = i
 		else
-			reading.setAside[#reading.setAside + 1] = item
-			reading.setAsideIndices[#reading.setAsideIndices + 1] = i
+			reading.nonRecords[#reading.nonRecords + 1] = item
+			reading.nonRecordIndices[#reading.nonRecordIndices + 1] = i
 		end
 	end
 
@@ -108,7 +108,7 @@ end
 ---Writes the list back into the file the reading came from.
 ---@param path string
 ---@param listKey string
----@param entries any[] everything to write, including items that were set aside
+---@param entries any[] everything to write, including the non-records
 ---@param reading JsonDoctorReading the reading this write follows
 ---@return boolean written
 local function write(path, listKey, entries, reading)

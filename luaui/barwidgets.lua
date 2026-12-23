@@ -514,8 +514,8 @@ end
 function widgetHandler:LoadConfigData()
 	local config, status = UserFile.Read(CONFIG_FILENAME, decodeConfig)
 	if status == UserFile.DAMAGED then
-		local movedPath = UserFile.SetAside(CONFIG_FILENAME)
-		local outcome = movedPath and "it was moved to " .. movedPath or "it could not be moved aside"
+		local damagedPath = UserFile.RenameDamagedFile(CONFIG_FILENAME)
+		local outcome = damagedPath and "it was renamed to " .. damagedPath or "it could not be renamed"
 		spLog("barwidgets.lua", LOG.ERROR, "Could not read " .. CONFIG_FILENAME .. ", and " .. outcome)
 	end
 	if config == nil then

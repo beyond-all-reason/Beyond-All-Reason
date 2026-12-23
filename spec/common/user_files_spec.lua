@@ -139,32 +139,32 @@ describe("reading after an interrupted write", function()
 	end)
 end)
 
-describe("setting a damaged file aside", function()
+describe("renaming a damaged file", function()
 	it("keeps its contents through the writes after it", function()
 		files()[PATH] = "{not json"
 
-		local movedPath = UserFile.SetAside(PATH)
+		local damagedPath = UserFile.RenameDamagedFile(PATH)
 		UserFile.Write(PATH, "first")
 		UserFile.Write(PATH, "second")
 
-		assert.are.equal("{not json", files()[movedPath])
+		assert.are.equal("{not json", files()[damagedPath])
 	end)
 
-	it("does not replace a file set aside before it", function()
+	it("does not replace an earlier damaged file", function()
 		files()[PATH] = "first damage"
-		local firstPath = UserFile.SetAside(PATH)
+		local firstPath = UserFile.RenameDamagedFile(PATH)
 		files()[PATH] = "second damage"
-		local secondPath = UserFile.SetAside(PATH)
+		local secondPath = UserFile.RenameDamagedFile(PATH)
 
 		assert.are.equal("first damage", files()[firstPath])
 		assert.are.equal("second damage", files()[secondPath])
 	end)
 
-	it("returns nil when the file cannot be moved", function()
+	it("returns nil when the file cannot be renamed", function()
 		files()[PATH] = "{not json"
 		sandbox.refuseRename = PATH
 
-		assert.is_nil(UserFile.SetAside(PATH))
+		assert.is_nil(UserFile.RenameDamagedFile(PATH))
 		assert.are.equal("{not json", files()[PATH])
 	end)
 end)
