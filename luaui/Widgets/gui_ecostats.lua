@@ -803,7 +803,8 @@ local function makeTeamCompositionList()
 			guishaderRectsDlists[id] = gl.CreateList(function()
 				RectRound(r1, r2, r3, r4, r5, 1, 0, 0, 1)
 			end)
-			WG.guishader.InsertDlist(guishaderRectsDlists[id], id)
+			-- forced: the new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(guishaderRectsDlists[id], id, true)
 		end
 	end
 end

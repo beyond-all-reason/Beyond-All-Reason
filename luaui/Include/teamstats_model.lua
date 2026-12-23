@@ -1311,6 +1311,27 @@ end
 -- The data
 ----------------------------------------------------------------
 
+-- The colour the viewer sees a team in.
+local function teamColor(teamID)
+	if not isSpec and anonymousMode ~= "disabled" and teamID ~= localTeamID then
+		return anonymousTeamColor[1], anonymousTeamColor[2], anonymousTeamColor[3]
+	end
+	local r, g, b = spGetTeamColor(teamID)
+	return r or 1, g or 1, b or 1
+end
+
+-- The code a name is written in: the team's colour, lifted towards white so a dark team still
+-- reads on the dark panel. And the accent of its bars and lines.
+local function colorsOf(r, g, b, isDead)
+	local nameColor = string.char(
+		255,
+		mathFloor((r * 0.65 + 0.35) * 255),
+		mathFloor((g * 0.65 + 0.35) * 255),
+		mathFloor((b * 0.65 + 0.35) * 255)
+	)
+	return nameColor, { r, g, b, isDead and 0.35 or 0.9 }
+end
+
 -- `live` is what the team stats gadget says about the team right now, when it is running
 -- and the viewer may see the team.
 local function readTeam(teamID, allyID, frame, live)
@@ -1378,13 +1399,7 @@ local function readTeam(teamID, allyID, frame, live)
 	end
 	local gone = not isActive
 
-	local r, g, b
-	if not isSpec and anonymousMode ~= "disabled" and teamID ~= localTeamID then
-		r, g, b = anonymousTeamColor[1], anonymousTeamColor[2], anonymousTeamColor[3]
-	else
-		r, g, b = spGetTeamColor(teamID)
-		r, g, b = r or 1, g or 1, b or 1
-	end
+	local r, g, b = teamColor(teamID)
 
 	-- The label, the name to sort by and the colours only change with the player, their state
 	-- or the colour: made again when one of them did, else kept from the last read.
@@ -1405,16 +1420,8 @@ local function readTeam(teamID, allyID, frame, live)
 			b = b,
 			label = label,
 			sortName = stringLower(name),
-			-- The name in the team's colour, lifted towards white so a dark team still reads
-			-- on the dark panel.
-			nameColor = string.char(
-				255,
-				mathFloor((r * 0.65 + 0.35) * 255),
-				mathFloor((g * 0.65 + 0.35) * 255),
-				mathFloor((b * 0.65 + 0.35) * 255)
-			),
-			accent = { r, g, b, isDead and 0.35 or 0.9 },
 		}
+		id.nameColor, id.accent = colorsOf(r, g, b, isDead)
 		handover.idents[teamID] = id
 	end
 
@@ -1464,7 +1471,11 @@ local function refreshStats()
 			if teamID ~= gaia then
 				local team = readTeam(teamID, allyID, frame, live and live[teamID])
 				if team then
-					read[#read + 1] = teamID .. (team.dead and "d" or "") .. (team.gone and "g" or "") .. team.name
+					read[#read + 1] = teamID
+						.. (team.dead and "d" or "")
+						.. (team.gone and "g" or "")
+						.. team.nameColor
+						.. team.name
 					team.ally = ally
 					ally.teams[#ally.teams + 1] = team
 					if team.isLocal then
@@ -2132,6 +2143,26 @@ local function listen(on)
 	end
 end
 
+-- The colours of the teams as they were read, without their numbers: after game over those stay
+-- as they are, and before it the next read can be a second away.
+function model.renewColors()
+	local changed = false
+	for _, ally in ipairs(model.allies) do
+		for _, team in ipairs(ally.teams) do
+			local r, g, b = teamColor(team.id)
+			local accent = team.accent
+			if accent[1] ~= r or accent[2] ~= g or accent[3] ~= b then
+				team.nameColor, team.accent = colorsOf(r, g, b, team.dead)
+				changed = true
+			end
+		end
+	end
+	if changed then
+		graphs.invalidate()
+		view.dropLists()
+	end
+end
+
 -- The window opened. Listening while open only, so the gadget hands nothing over to a closed panel.
 local function opened()
 	listen(true)
@@ -2142,7 +2173,10 @@ local function opened()
 	graphs.askAgain()
 	if not model.gameover or #model.allies == 0 then
 		refresh()
-	elseif graphs.open or filters.trend then
+		return
+	end
+	model.renewColors()
+	if graphs.open or filters.trend then
 		graphs.refresh()
 	end
 end

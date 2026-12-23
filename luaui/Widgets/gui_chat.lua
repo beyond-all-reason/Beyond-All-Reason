@@ -4811,8 +4811,8 @@ function widget:Initialize()
 		if teamID == gaiaTeamID then
 			teamNames[teamID] = "Gaia"
 		elseif not isAiTeam then
-			local name, _, spec, _ = spGetPlayerInfo(playerID, false)
-			if not spec then
+			local name = spGetPlayerInfo(playerID, false)
+			if name then -- a team whose player resigned has no leader: it keeps its saved name
 				teamNames[teamID] = name
 			end
 		end
@@ -5073,6 +5073,7 @@ function widget:GetConfigData(data)
 		enableShortcutClick = enableShortcutClick,
 		soundErrors = soundErrors,
 		playernames = playernames,
+		teamNames = teamNames,
 		version = 1,
 	}
 end
@@ -5095,6 +5096,13 @@ function widget:SetConfigData(data)
 			prevGameID = data.gameID
 			prevOrgLines = loadedOrgLines
 		end
+	end
+	if
+		data.teamNames
+		and data.gameID
+		and data.gameID == (Game.gameID and Game.gameID or Spring.GetGameRulesParam("GameID"))
+	then
+		teamNames = data.teamNames
 	end
 	if data.inputHistory ~= nil then
 		inputHistory = data.inputHistory

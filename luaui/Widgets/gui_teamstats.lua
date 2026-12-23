@@ -2215,6 +2215,13 @@ function widget:PlayerChanged()
 	model.playerChanged()
 end
 
+-- While it is closed there is nothing to do: opening the panel reads the colours.
+function widget:TeamColorsChanged()
+	if show then
+		model.renewColors()
+	end
+end
+
 function widget:Initialize()
 	-- No config to hand over (a first game, or a reset config): the file still has the player's.
 	if not model.store.loaded() then

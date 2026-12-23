@@ -225,7 +225,13 @@ function widget:DrawScreen()
 	end
 
 	-- Unit resource info when mouse on one
-	if nonground == "Reclaim" and rangestart ~= nil and (energy == 0 or metal == 0) and b1 == false then
+	if
+		nonground == "Reclaim"
+		and rangestart ~= nil
+		and (energy == 0 or metal == 0)
+		and b1 == false
+		and not (WG.guiPip and WG.guiPip.IsAbove and WG.guiPip.IsAbove(x, y))
+	then
 		local isunit, unitID = spTraceScreenRay(x, y) --if on unit pos!
 		if isunit == "unit" and (spGetUnitHealth(unitID)) then
 			-- Getunithealth just to make sure that it is in los

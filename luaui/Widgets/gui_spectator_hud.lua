@@ -2438,7 +2438,8 @@ local function drawHud()
 				gl.CallList(metricDisplayList)
 			end
 		end)
-		WG.guishader.InsertDlist(guishaderDlist, "spechud")
+		-- forced: the new list can get the id of the one deleted above
+		WG.guishader.InsertDlist(guishaderDlist, "spechud", true)
 		displayListsChanged = nil
 	end
 

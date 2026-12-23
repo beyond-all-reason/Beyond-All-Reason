@@ -332,6 +332,39 @@ describe("Chat", function()
 		assert.are.equal(colorOf(0, 1, 0) .. "Ada", lastLine().playerNameText)
 	end)
 
+	it("still announces unit shares of a team whose player resigned after a reload in the same game", function()
+		local gameID = "one"
+		env.Spring.GetGameRulesParam = function(name)
+			return name == "GameID" and gameID or nil
+		end
+		local saved = widget:GetConfigData()
+
+		players[1].spec = true
+		env.Spring.GetTeamInfo = function(teamID)
+			return teamID, teamID == 1 and -1 or teamID, false, false, "", 0
+		end
+		local getPlayerInfo = env.Spring.GetPlayerInfo
+		env.Spring.GetPlayerInfo = function(playerID)
+			if players[playerID] then
+				return getPlayerInfo(playerID)
+			end
+		end
+		local function reloadAndShare()
+			SpecEnv.include(env, "luaui/Widgets/gui_chat.lua")
+			widget:SetConfigData(saved)
+			widget:Initialize()
+			widget:UnitTaken(11, 1, 1, 0)
+			widget:GameFrame(frame + 20)
+		end
+
+		reloadAndShare()
+		assert.are.same({ "Ann shared units to Me: Wind Turbine" }, echoed)
+
+		gameID = "two"
+		reloadAndShare()
+		assert.are.equal(1, #echoed)
+	end)
+
 	it("survives odd and forged lines about players who left", function()
 		local lines = private("state").consoleLines
 		for _, reason in ipairs({ "normal quit", "timeout" }) do
