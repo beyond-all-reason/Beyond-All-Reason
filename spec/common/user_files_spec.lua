@@ -169,6 +169,39 @@ describe("renaming a damaged file", function()
 	end)
 end)
 
+describe("restoring the backup", function()
+	it("puts it back at the path", function()
+		files()[BACKUP] = '{"whole":true}'
+
+		local value, status = UserFile.RestoreBackup(PATH, Sandbox.Json.decode)
+
+		assert.is_true(value.whole)
+		assert.are.equal(UserFile.OK, status)
+		assert.are.equal('{"whole":true}', files()[PATH])
+	end)
+
+	it("does not replace a file at the path", function()
+		files()[PATH] = "{not json"
+		files()[BACKUP] = '{"whole":true}'
+
+		local value = UserFile.RestoreBackup(PATH, Sandbox.Json.decode)
+
+		assert.is_true(value.whole)
+		assert.are.equal("{not json", files()[PATH])
+	end)
+
+	it("leaves a damaged backup where it is", function()
+		files()[BACKUP] = "{not json"
+
+		local value, status = UserFile.RestoreBackup(PATH, Sandbox.Json.decode)
+
+		assert.is_nil(value)
+		assert.are.equal(UserFile.DAMAGED, status)
+		assert.are.equal("{not json", files()[BACKUP])
+		assert.is_nil(files()[PATH])
+	end)
+end)
+
 describe("writing", function()
 	it("puts the contents at the path", function()
 		assert.is_true(UserFile.Write(PATH, "new"))

@@ -517,6 +517,10 @@ function widgetHandler:LoadConfigData()
 		local damagedPath = UserFile.RenameDamagedFile(CONFIG_FILENAME)
 		local outcome = damagedPath and "it was renamed to " .. damagedPath or "it could not be renamed"
 		spLog("barwidgets.lua", LOG.ERROR, "Could not read " .. CONFIG_FILENAME .. ", and " .. outcome)
+		config, status = UserFile.RestoreBackup(CONFIG_FILENAME, decodeConfig)
+		if status == UserFile.OK then
+			spLog("barwidgets.lua", LOG.WARNING, "Loaded the backup of " .. CONFIG_FILENAME)
+		end
 	end
 	if config == nil then
 		return {}

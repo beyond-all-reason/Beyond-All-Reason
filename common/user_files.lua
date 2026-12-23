@@ -86,6 +86,22 @@ local function renameDamagedFile(path)
 	return os.rename(path, target) and target or nil
 end
 
+---Reads the backup and, when no file is at `path`, puts it back there.
+---@param path string
+---@param decode nil|fun(contents: string): any a decoder such as Json.decode
+---@return nil|any value the contents, or whatever the decoder made of them
+---@return "ok"|"absent"|"damaged" status
+local function restoreBackup(path, decode)
+	local backup = path .. SUFFIX_BACKUP
+	local value, status = readFile(backup, decode)
+
+	if status == STATUS_OK and not VFS.FileExists(path) then
+		os.rename(backup, path)
+	end
+
+	return value, status
+end
+
 ---@param path string
 ---@param pending string
 ---@param options nil|{ backup: boolean }
@@ -188,6 +204,7 @@ return {
 	Write = write,
 	Open = open,
 	RenameDamagedFile = renameDamagedFile,
+	RestoreBackup = restoreBackup,
 
 	OK = STATUS_OK,
 	ABSENT = STATUS_ABSENT,
