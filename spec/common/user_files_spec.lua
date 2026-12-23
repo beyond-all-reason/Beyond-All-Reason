@@ -1,7 +1,4 @@
 -- Reading and writing user files in common/user_files.lua.
---
--- Every case here is about what is left on disk when something goes wrong, so
--- the assertions are mostly about the fake directory rather than return values.
 
 local Sandbox = VFS.Include("spec/common/user_file_sandbox.lua")
 

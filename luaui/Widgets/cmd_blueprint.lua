@@ -1151,8 +1151,6 @@ local function buildBlueprint(serializedBlueprint)
 	return blueprint
 end
 
----Prints one line to the console under the section the strings belong to, so the
----prefix is translated with them rather than baked into each one.
 ---@param key string
 ---@param params table|nil
 local function notify(key, params)
@@ -1174,9 +1172,7 @@ end
 ---@param serializedBlueprint SerializedBlueprint
 ---@return Blueprint|nil
 local function deserializeBlueprint(serializedBlueprint, index)
-	-- The file is written by hand as often as by us, so a blueprint can be any
-	-- shape at all. Building one is allowed to fail; the entry is set aside and
-	-- written back untouched, which is the only copy the player has of it.
+	-- Players edit the file by hand, so a blueprint can have any shape.
 	local built, blueprint = pcall(buildBlueprint, serializedBlueprint)
 
 	if not built or not blueprint or not table.any(blueprint.units, function(u)
@@ -1193,8 +1189,6 @@ local function deserializeBlueprint(serializedBlueprint, index)
 	return blueprint
 end
 
----Reads the blueprints file through the doctor and remembers what it found, which
----is what decides whether a save is allowed to write over it.
 local function loadBlueprintsFromFile()
 	blueprints = {}
 	filteredOutSerializedBlueprints = {}

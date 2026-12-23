@@ -1,9 +1,4 @@
--- user_files.lua --------------------------------------------------------------
--- This module adds common directories for copying, backups, and pending writes.
--- It provides a simple methodology for ingesting files containing users' data
--- without producing bad patterns, e.g. writing back out a misread user file.
--- Pending and interrupted write operations leave the existing file as it was.
---------------------------------------------------------------------------------
+-- Reads and writes users' files without losing them to a failed or interrupted write.
 
 if not io or not os then
 	return
@@ -22,9 +17,7 @@ local STATUS_OK = "ok"
 local STATUS_ABSENT = "absent"
 local STATUS_DAMAGED = "damaged"
 
----An interrupted write leaves both of these behind. The pending copy is the
----newer of the two, and is only ever written in full, so it is tried first.
-local RECOVERY_ORDERED = { SUFFIX_PENDING, SUFFIX_BACKUP }
+local RECOVERY_ORDERED = { SUFFIX_PENDING, SUFFIX_BACKUP } -- newest first
 
 ---@param path string
 ---@param decode nil|fun(contents: string): any
@@ -93,23 +86,18 @@ local function setAside(path)
 	return os.rename(path, target) and target or nil
 end
 
----Puts a finished pending file in place of `path`, keeping the old one alongside.
 ---@param path string
 ---@param pending string
 ---@param options nil|{ backup: boolean }
 ---@return boolean written
 local function commit(path, pending, options)
-	-- Existing file-level backups do not survive a new write operation.
 	local backup = path .. SUFFIX_BACKUP
 	os.remove(backup)
 	local hasBackup = os.rename(path, backup) ~= nil
 
-	-- os.rename requires _both_ file paths to be inside the write directory,
-	-- so the rename can be refused even when the write (io.open) was allowed.
+	-- The engine refuses os.rename outside the write directory, but not io.open.
 	if os.rename(pending, path) == nil then
-		-- Nothing reached `path`, so put back what we moved aside and take the
-		-- pending copy with us, leaving the directory as we found it. If that is
-		-- refused too, the pending copy stays so that a read recovers the file.
+		-- If the old file cannot be put back, a read recovers the pending copy.
 		if not hasBackup or os.rename(backup, path) then
 			os.remove(pending)
 		end
@@ -117,7 +105,6 @@ local function commit(path, pending, options)
 		return false
 	end
 
-	-- `backup = false` still copies (see above); we just clean up afterward.
 	if options and options.backup == false then
 		os.remove(backup)
 	end
@@ -131,9 +118,6 @@ end
 ---@field abort fun(self: UserFileWriter) discards it, leaving the file as it was
 
 ---Opens a write that only reaches `path` once it is closed cleanly.
----
----Stands in for an `io.open` handle where the contents arrive a piece at a time,
----so a large file does not have to be built in memory whole to be written safely.
 ---@param path string
 ---@param options nil|{ backup: boolean } backup = false skips the rotation
 ---@return UserFileWriter? writer `nil` the file could not be opened

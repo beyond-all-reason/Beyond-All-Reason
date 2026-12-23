@@ -1,8 +1,4 @@
--- A fake write directory for the file modules, standing in for io, os and VFS.
---
--- The engine's file access is not the host's. io.open only checks that a path is
--- well formed, while os.rename also requires both ends to be inside the write
--- directory, so a write can be allowed where the rename after it is refused.
+-- A fake write directory for the file modules, standing in for io, os, and VFS.
 
 local Json = VFS.Include("common/luaUtilities/json.lua")
 
@@ -27,7 +23,6 @@ local function newSandbox()
 			return nil
 		end
 
-		-- Opening for writing truncates at once, the same as the real thing.
 		sandbox.files[path] = ""
 
 		local handle = {}
@@ -114,7 +109,6 @@ local function newSandbox()
 		return fakeVfs.Include(path .. ".lua")
 	end
 
-	---Loads a module the way the engine would, into this fake directory.
 	---@param path string
 	function sandbox:include(path)
 		return fakeVfs.Include(path)

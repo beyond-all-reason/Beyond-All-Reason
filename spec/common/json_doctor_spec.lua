@@ -1,7 +1,4 @@
 -- Reading and writing a JSON list in common/json_doctor.lua.
---
--- The file is written by hand as often as by us, so most of these are shapes a
--- player can produce with a text editor and a mistake.
 
 local Sandbox = VFS.Include("spec/common/user_file_sandbox.lua")
 

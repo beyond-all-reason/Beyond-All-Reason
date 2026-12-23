@@ -175,9 +175,6 @@ end
 
 ---@return boolean written
 function table.save(t, filename, header)
-	-- SaveTable raises on a recursive table, so a widget storing a cyclic table
-	-- is capable of taking the entire config file down with it for all widgets.
-	-- The writer keeps everything in a pending file until it closes out clean.
 	local writer = UserFile.Open(filename)
 	if not writer then
 		return false
@@ -188,6 +185,7 @@ function table.save(t, filename, header)
 	end
 	writer:write("return ")
 
+	-- SaveTable raises on a recursive table.
 	local saved, err = pcall(SaveTable, t, writer, "")
 
 	for k in pairs(savedTables) do
