@@ -91,6 +91,8 @@ local positionCmds = {
 	[CMD.MANUALFIRE] = true,
 	[CMD.UNLOAD_UNIT] = true,
 	[CMD.UNLOAD_UNITS] = true,
+	[GameCMD.TRANSPORT_UNLOAD_UNIT] = true,
+	[GameCMD.TRANSPORT_UNLOAD_ALL] = true,
 	[CMD.LOAD_UNITS] = true,
 	[CMD.GUARD] = true,
 	[CMD.AREA_ATTACK] = true,
@@ -186,6 +188,7 @@ local CMD_MOVE = CMD.MOVE
 local CMD_ATTACK = CMD.ATTACK
 local CMD_UNLOADUNIT = CMD.UNLOAD_UNIT
 local CMD_UNLOADUNITS = CMD.UNLOAD_UNITS
+local CMD_UNLOAD_ALL = GameCMD.TRANSPORT_UNLOAD_ALL -- the unload button of tractor beam transports
 local CMD_OPT_ALT = CMD.OPT_ALT
 local CMD_OPT_CTRL = CMD.OPT_CTRL
 local CMD_OPT_META = CMD.OPT_META
@@ -265,7 +268,7 @@ end
 
 local function CanUnitExecute(uID, cmdID)
 	if cmdID == CMD_UNLOADUNIT then
-		cmdID = CMD_UNLOADUNITS
+		return spFindUnitCmdDesc(uID, CMD_UNLOAD_ALL) ~= nil or spFindUnitCmdDesc(uID, CMD_UNLOADUNITS) ~= nil
 	end
 	return (spFindUnitCmdDesc(uID, cmdID) ~= nil)
 end
@@ -279,6 +282,18 @@ local function GetExecutingUnits(cmdID)
 		end
 	end
 	return units
+end
+
+-- the command a path is given with: a tractor beam transport takes its own unload command, not the engine's
+local function PathCmd()
+	if
+		usingCmd == CMD_UNLOADUNIT
+		and selectedUnitsCount == 1
+		and spFindUnitCmdDesc(selectedUnits[1], CMD_UNLOAD_ALL)
+	then
+		return CMD_UNLOAD_ALL
+	end
+	return usingCmd
 end
 
 local function AddFNode(pos)
@@ -475,7 +490,7 @@ function widget:MousePress(mx, my, mButton)
 	end
 
 	-- Without this, the unloads issued will use the area of the last area unload
-	if usingCmd == CMD_UNLOADUNITS then
+	if usingCmd == CMD_UNLOADUNITS or usingCmd == CMD_UNLOAD_ALL then
 		usingCmd = CMD_UNLOADUNIT
 	end
 	if usingCmd == CMD_UNLOADUNIT then
@@ -559,7 +574,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 			end
 			local cmdOpts = GetCmdOpts(false, ctrl, meta, rawShift, usingRMB) -- using alt uses springs box formation, so we set it off always
 
-			GiveNotifyingOrder(usingCmd, pos, cmdOpts)
+			GiveNotifyingOrder(PathCmd(), pos, cmdOpts)
 			lastPathPos = pos
 			pathPositions[1] = { pos[1], pos[2], pos[3] }
 
@@ -586,7 +601,7 @@ function widget:MouseMove(mx, my, dx, dy, mButton)
 					local _, ctrl, meta, _ = GetModKeys()
 					local cmdOpts = GetCmdOpts(false, ctrl, meta, true, usingRMB)
 
-					GiveNotifyingOrder(usingCmd, pos, cmdOpts)
+					GiveNotifyingOrder(PathCmd(), pos, cmdOpts)
 					lastPathPos = pos
 					pathPositions[#pathPositions + 1] = { pos[1], pos[2], pos[3] }
 				end
@@ -1433,6 +1448,9 @@ function widget:Initialize()
 
 		-- Set command
 		usingCmd = cmdID or CMD_MOVE
+		if usingCmd == CMD_UNLOADUNITS or usingCmd == CMD_UNLOAD_ALL then
+			usingCmd = CMD_UNLOADUNIT
+		end
 		if usingCmd == CMD_UNLOADUNIT then
 			selectedTransportsCount = #GetExecutingUnits(usingCmd)
 		end
@@ -1493,7 +1511,7 @@ function widget:Initialize()
 							isFirstPathCommand = false
 						end
 						local cmdOpts = GetCmdOpts(alt, ctrl, meta, shift, usingRMB)
-						GiveNotifyingOrder(usingCmd, worldPos, cmdOpts)
+						GiveNotifyingOrder(PathCmd(), worldPos, cmdOpts)
 						lastPathPos = worldPos
 						pathPositions[#pathPositions + 1] = { worldPos[1], worldPos[2], worldPos[3] }
 					end

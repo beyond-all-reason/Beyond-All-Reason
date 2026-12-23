@@ -19,6 +19,7 @@ end
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitBuildFacing = Spring.GetUnitBuildFacing
 local spGetUnitBlocking = Spring.GetUnitBlocking
@@ -121,6 +122,7 @@ local function worstOverlap(unitID, x, z, hx, hz, allyTeam)
 			other ~= unitID
 			and halfX[otherDefID]
 			and (not allyTeam or spGetUnitAllyTeam(other) == allyTeam)
+			and spGetUnitRulesParam(other, "inUnloadAnim") ~= 1
 			and spGetUnitBlocking(other)
 		then
 			local ox, _, oz = spGetUnitPosition(other)
@@ -254,10 +256,13 @@ function gadget:GameFrame()
 	-- iterate backwards so swap-removal never skips an entry
 	for i = hotCount, 1, -1 do
 		local unitID = hot[i]
-		if checkTurret(unitID, turretDefID[unitID]) and pushes[unitID] < MAX_PUSHES then
-			pushes[unitID] = pushes[unitID] + 1
-		else
-			removeHot(unitID)
+		-- Beam animation owns placement until touchdown.
+		if spGetUnitRulesParam(unitID, "inUnloadAnim") ~= 1 then
+			if checkTurret(unitID, turretDefID[unitID]) and pushes[unitID] < MAX_PUSHES then
+				pushes[unitID] = pushes[unitID] + 1
+			else
+				removeHot(unitID)
+			end
 		end
 	end
 	if hotCount == 0 then
