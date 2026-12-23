@@ -161,6 +161,21 @@ do
 	Spring.SetConfigString = announcing(Spring.SetConfigString)
 end
 
+-- Same for a team color a widget sets (widget:TeamColorsChanged).
+local teamColorsDirty = false
+if anonymousMode == "disabled" then
+	local spGetTeamColor = Spring.GetTeamColor
+	local spSetTeamColor = Spring.SetTeamColor
+	Spring.SetTeamColor = function(teamID, ...)
+		local oldR, oldG, oldB = spGetTeamColor(teamID)
+		spSetTeamColor(teamID, ...)
+		local r, g, b = spGetTeamColor(teamID)
+		if r ~= oldR or g ~= oldG or b ~= oldB then
+			teamColorsDirty = true
+		end
+	end
+end
+
 -- One widget at a time can filter what the cursor trace reports (widgetHandler:SetTraceScreenRayFilter): the
 -- shroud turns a feature on never seen ground into a ground hit. Replaced before any widget keeps its own
 -- copy, and only in a game that ships the fog of war widget: every other game keeps the engine's function.
@@ -356,6 +371,7 @@ local callInLists = {
 	"CommandsChanged",
 	"LanguageChanged",
 	"SettingChanged",
+	"TeamColorsChanged",
 	"UnitBlocked",
 	"BuildOptionsChanged",
 	"VisibleUnitAdded",
@@ -3592,6 +3608,15 @@ function widgetHandler:Update()
 		self:FlushSettings()
 	end
 
+	if teamColorsDirty then
+		teamColorsDirty = false
+		tracyZoneBeginN("W:TeamColorsChanged")
+		for _, w in ipairs(self.TeamColorsChangedList) do
+			w:TeamColorsChanged()
+		end
+		tracyZoneEnd()
+	end
+
 	if self.keyBindingsDirty then
 		self.keyBindingsDirty = false
 		tracyZoneBeginN("W:KeyBindingsChanged")
@@ -4912,6 +4937,12 @@ function widgetHandler:FlushSettings()
 	tracyZoneEnd()
 end
 
+-- game_autocolors.lua calls this from its PlayerChanged, which runs before LuaUI's: widgets hear it on the next
+-- Update, once they know the new spectator state.
+function widgetHandler:TeamColorsChanged()
+	teamColorsDirty = true
+end
+
 -- The engine calls this once per bind command; widgets hear it once, on the next Update.
 function widgetHandler:KeyBindingsChanged()
 	self.keyBindingsDirty = true
@@ -5324,10 +5355,10 @@ function widgetHandler:AlliedUnitRemoved(unitID, unitDefID, unitTeam)
 	tracyZoneEnd()
 end
 
-function widgetHandler:AlliedUnitsChanged(visibleUnits, numVisibleUnits)
+function widgetHandler:AlliedUnitsChanged(alliedUnits, numAlliedUnits)
 	tracyZoneBeginN("W:AlliedUnitsChanged")
 	for _, w in ipairs(self.AlliedUnitsChangedList) do
-		w:AlliedUnitsChanged(visibleUnits, numVisibleUnits)
+		w:AlliedUnitsChanged(alliedUnits, numAlliedUnits)
 	end
 	tracyZoneEnd()
 end

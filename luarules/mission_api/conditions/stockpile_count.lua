@@ -10,15 +10,15 @@ return {
 		{ name = 'excludeUnit', required = false, type = ParameterTypes.UnitFilters },
 	},
 	callins = {
-		StockpileChanged = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, weaponNum, oldCount, newCount)
-			local parameters = trigger.parameters
+		StockpileChanged = function(condition, context, unitID, unitDefID, unitTeam, weaponNum, oldCount, newCount)
+			local parameters = condition.parameters
 			if oldCount >= parameters.count or newCount < parameters.count then
 				return
 			end
 			if not context.IsUnitIncluded(unitID, parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

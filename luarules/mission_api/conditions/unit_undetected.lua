@@ -34,8 +34,8 @@ return {
 		-- Artificial callin raised once a frame, for units whose sensor state was touched.
 		DetectionUpdate = DetectionLevels.NewDetectionUpdate(FIRES_ON_UNDETECTED, matchesUnit),
 
-		UnitDestroyed = function(trigger, triggerID, context, unitID)
-			DetectionLevels.Clear(triggerID, unitID)
+		UnitDestroyed = function(condition, context, unitID)
+			DetectionLevels.Clear(condition, unitID)
 		end,
 	},
 }

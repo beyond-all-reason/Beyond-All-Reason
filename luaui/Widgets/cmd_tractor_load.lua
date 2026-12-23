@@ -352,7 +352,11 @@ function widget:CommandNotify(cmdID, params, options)
 	if not transportID then
 		return false
 	end
-	Spring.GiveOrderToUnit(transportID, CMD_LOAD_UNITS, params, options.coded)
+	local commandInsert = WG.CommandInsert
+	local replacements = { { units = { transportID }, orders = { params } } }
+	if not (commandInsert and commandInsert.GiveOrders(cmdID, params, options, replacements)) then
+		Spring.GiveOrderToUnit(transportID, CMD_LOAD_UNITS, params, options.coded)
+	end
 	return true
 end
 

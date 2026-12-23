@@ -45,7 +45,12 @@ local function IssueGroundCommand(cmdID, cmdOptions)
 	local _, pos = Spring.TraceScreenRay(mx, my, true)
 
 	if pos and pos[1] then
-		Spring.GiveOrder(cmdID, { pos[1], pos[2], pos[3] }, cmdOptions or {})
+		local params = { pos[1], pos[2], pos[3] }
+		local commandInsert = WG.CommandInsert
+		local replacements = { { orders = { params } } }
+		if not (commandInsert and commandInsert.GiveOrders(cmdID, params, cmdOptions, replacements)) then
+			Spring.GiveOrder(cmdID, params, cmdOptions)
+		end
 		return true
 	end
 	return false

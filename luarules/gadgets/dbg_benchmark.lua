@@ -223,6 +223,8 @@ if gadgetHandler:IsSyncedCode() then
 	function benchmark(words)
 		benchmarkenabled = not benchmarkenabled
 		if not benchmarkenabled then
+			gadgetHandler:RemoveCallIn("FeatureCreated")
+			gadgetHandler:RemoveCallIn("GameFrame")
 			Spring.Echo(
 				string.format(
 					"Benchmark ended, %d units spawned over %d gameframes, Units/frame = %f",
@@ -235,6 +237,8 @@ if gadgetHandler:IsSyncedCode() then
 			ExecuteRemoveUnitDefName(team2unitDefName)
 			return
 		end
+		gadgetHandler:UpdateCallIn("FeatureCreated")
+		gadgetHandler:UpdateCallIn("GameFrame")
 		benchmarkstartgameframe = Spring.GetGameFrame()
 		benchmarktotalunitsspawned = 0
 		initrandom(7654321)
@@ -363,6 +367,8 @@ if gadgetHandler:IsSyncedCode() then
 
 	function gadget:Initialize()
 		checkStartPlayers()
+		gadgetHandler:RemoveCallIn("FeatureCreated")
+		gadgetHandler:RemoveCallIn("GameFrame")
 	end
 else -- UNSYNCED
 	local vsx, vsy = Spring.GetViewGeometry()
@@ -560,6 +566,20 @@ else -- UNSYNCED
 		end
 	end
 
+	local runCallIns =
+		{ "Update", "GameFrame", "DrawGenesis", "DrawScreen", "DrawScreenPost", "UnitCreated", "UnitDestroyed" }
+
+	local function updateRunCallIns()
+		for _, name in ipairs(runCallIns) do
+			-- a scenario's readout stays on screen after its run
+			if benchmarkactive or (isBenchMark and name == "DrawScreen") then
+				gadgetHandler:UpdateCallIn(name)
+			else
+				gadgetHandler:RemoveCallIn(name)
+			end
+		end
+	end
+
 	function benchmark(_, line, words, playerID, action)
 		if playerID ~= Spring.GetLocalPlayerID() then
 			return
@@ -690,6 +710,7 @@ else -- UNSYNCED
 			lastUpdateTimerUs = Spring.GetTimerMicros()
 		end
 		benchmarkactive = not benchmarkactive
+		updateRunCallIns()
 		local msg = PACKET_HEADER .. ":benchmark"
 		for i = 1, 5 do
 			if words[i] then
@@ -704,6 +725,7 @@ else -- UNSYNCED
 		gadgetHandler:AddChatAction("benchmark", benchmark, "") -- /luarules benchmark unitdefname1 unitdefname2 count
 		-- TODO: remove once chobby is updated to use `/luarules benchmark`.
 		gadgetHandler:AddChatAction("fightertest", benchmark, "")
+		updateRunCallIns()
 	end
 
 	function gadget:Shutdown()

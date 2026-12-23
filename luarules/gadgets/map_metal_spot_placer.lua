@@ -33,11 +33,15 @@ local mapConfig = VFS.FileExists(MAPSIDE_METALMAP) and VFS.Include(MAPSIDE_METAL
 
 -- assigns metal to the defined metal spots when the gadget loads
 function gadget:Initialize()
+	if not mapConfig or Spring.GetGameFrame() ~= 0 then
+		return
+	end
+
 	-- dont add lua metal when map already has metal somewhere on it
 	local hasMetalmap = false
-	for x = 1, MAP_SIZE_X / 4 do
-		for z = 1, MAP_SIZE_Z / 4 do
-			if select(3, Spring.GetGroundInfo(x * 4, z * 4)) > 0 then
+	for x = 0, MAP_SIZE_X_SCALED - 1 do
+		for z = 0, MAP_SIZE_Z_SCALED - 1 do
+			if Spring.GetMetalAmount(x, z) > 0 then
 				hasMetalmap = true
 				break
 			end
@@ -47,7 +51,7 @@ function gadget:Initialize()
 		end
 	end
 
-	if not hasMetalmap and mapConfig and Spring.GetGameFrame() == 0 then
+	if not hasMetalmap then
 		Spring.Log(gadget:GetInfo().name, LOG.INFO, "Loading map-side lua metal spot configuration...")
 		local spots = mapConfig.spots
 		local metalFactor = 0.43 * 9 / 21

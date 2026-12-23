@@ -144,6 +144,10 @@ local function localizedTranslate(key, locale, data)
 	local node = store
 	local path = cachedDotSplit(locale)
 	for i = 1, #path do
+		-- a string would index into the string library
+		if type(node) ~= "table" then
+			return nil
+		end
 		node = node[path[i]]
 		if not node then
 			return nil
@@ -152,6 +156,9 @@ local function localizedTranslate(key, locale, data)
 
 	path = cachedDotSplit(key)
 	for i = 1, #path do
+		if type(node) ~= "table" then
+			return nil
+		end
 		node = node[path[i]]
 		if not node then
 			return nil

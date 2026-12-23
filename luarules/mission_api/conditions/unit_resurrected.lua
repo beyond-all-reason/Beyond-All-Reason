@@ -11,7 +11,7 @@ return {
 		requiresOneOf = { 'featureName', 'includeUnit' },
 	},
 	callins = {
-		UnitCreated = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, builderID)
+		UnitCreated = function(condition, context, unitID, unitDefID, unitTeam, builderID)
 			if not builderID then
 				return
 			end
@@ -24,13 +24,13 @@ return {
 				featureID = featureID - Game.maxUnits
 			end
 
-			if trigger.parameters.featureName and not context.DoesFeatureHaveName(featureID, trigger.parameters.featureName) then
+			if condition.parameters.featureName and not context.DoesFeatureHaveName(featureID, condition.parameters.featureName) then
 				return
 			end
-			if not context.IsUnitIncluded(unitID, trigger.parameters, unitDefID, unitTeam) then
+			if not context.IsUnitIncluded(unitID, condition.parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

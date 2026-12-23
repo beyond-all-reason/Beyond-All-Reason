@@ -1741,8 +1741,8 @@ function widget:DrawScreen()
 	end
 
 	-- The rows the table waited for while the Graphs page was on.
-	if rowMetrics.stale and not graphs.open then
-		rowMetrics.stale = false
+	if model.rowsStale and not graphs.open then
+		model.rowsStale = false
 		model.rebuildRows()
 	end
 	local sig = panelSignature(hx, hy)

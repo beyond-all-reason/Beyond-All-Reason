@@ -275,12 +275,6 @@ local function assignTeamColors()
 	return changed
 end
 
-function widget:PlayerChanged(playerID)
-	updateTeamList()
-	isSpec = spGetSpectatingState()
-	myTeamID = spGetMyTeamID()
-end
-
 local function createCommanderNameList(name, teamID)
 	commanderNameList[teamID] = {}
 	commanderNameList[teamID].name = name
@@ -349,6 +343,18 @@ local function createInfotextList()
 		end
 		font:End()
 	end)
+end
+
+function widget:PlayerChanged(playerID)
+	updateTeamList()
+	isSpec = spGetSpectatingState()
+	myTeamID = spGetMyTeamID()
+
+	local nowHasStartbox = StartboxLib.HasStartbox(Spring.GetLocalAllyTeamID())
+	if nowHasStartbox ~= hasStartbox then
+		hasStartbox = nowHasStartbox
+		createInfotextList()
+	end
 end
 
 local posCache = {}
@@ -1152,6 +1158,7 @@ function widget:Initialize()
 		end
 	end
 
+	hasStartbox = StartboxLib.HasStartbox(myAllyTeamID)
 	createInfotextList()
 
 	InitStartPolygons()
@@ -1171,7 +1178,10 @@ local function removeTeamLists()
 end
 
 local function removeLists()
-	gl.DeleteList(infotextList)
+	if infotextList then
+		gl.DeleteList(infotextList)
+		infotextList = nil
+	end
 	removeTeamLists()
 	invalidateMinimapIcons()
 end
@@ -1281,7 +1291,7 @@ function widget:DrawScreenEffects()
 end
 
 function widget:DrawScreen()
-	if not isSpec then
+	if not isSpec and infotextList then
 		gl.PushMatrix()
 		gl.Translate(vsx / 2, vsy / 6.2, 0)
 		gl.Scale(1 * widgetScale, 1 * widgetScale, 1)
@@ -1348,6 +1358,7 @@ local updateCounter = 0
 local lastKnownPlacements = {}
 local currentPlacements = {}
 local startPointTable = {}
+local lastStartUnits = {}
 function widget:Update(delta)
 	myAllyTeamID = Spring.GetLocalAllyTeamID()
 	gameFrame = spGetGameFrame()
@@ -1381,7 +1392,7 @@ function widget:Update(delta)
 	if sec > 1 then
 		sec = 0
 		if assignTeamColors() then
-			removeLists()
+			removeTeamLists()
 			invalidateMinimapIcons()
 		end
 	end
@@ -1397,6 +1408,13 @@ function widget:Update(delta)
 			local hasResync = false
 			for _, teamID in ipairs(cachedTeamList) do
 				if teamID ~= gaiaTeamID then
+					-- the minimap icons show the start unit
+					local startUnit = spGetTeamRulesParam(teamID, "startUnit")
+					if lastStartUnits[teamID] ~= startUnit then
+						lastStartUnits[teamID] = startUnit
+						invalidateMinimapIcons()
+					end
+
 					local _, _, _, isAI = spGetTeamInfo(teamID, false)
 					if isAI then
 						local startX, _, startZ = spGetTeamStartPosition(teamID)
@@ -1559,14 +1577,27 @@ function widget:Update(delta)
 	end
 end
 
-function widget:RecvLuaMsg(msg)
+-- the same senders game_initial_spawn.lua accepts a position from
+local function canPlaceAI(playerID, teamID)
+	local _, _, playerIsSpec, _, allyTeamID = spGetPlayerInfo(playerID, false)
+	local _, _, _, isAI, _, aiAllyTeamID = spGetTeamInfo(teamID, false)
+	return playerIsSpec == false and isAI and (aiAllyTeamID == allyTeamID or allowEnemyAIPlacement)
+end
+
+local function getSenderName(playerID)
+	return WG.playernames and WG.playernames.getPlayername(playerID) or spGetPlayerInfo(playerID, false)
+end
+
+function widget:RecvLuaMsg(msg, playerID)
 	if string.sub(msg, 1, 16) == "aiPlacementMode:" then
 		local teamID = tonumber(string.sub(msg, 17))
-		if teamID then
+		if teamID and canPlaceAI(playerID, teamID) then
 			aiCurrentlyBeingPlaced = teamID
 		end
 	elseif string.sub(msg, 1, 18) == "aiPlacementCancel:" then
-		aiCurrentlyBeingPlaced = nil
+		if aiCurrentlyBeingPlaced and canPlaceAI(playerID, aiCurrentlyBeingPlaced) then
+			aiCurrentlyBeingPlaced = nil
+		end
 	elseif string.sub(msg, 1, 20) == "aiPlacementComplete:" then
 		local data = string.sub(msg, 21)
 		local teamID, x, z = string.match(data, "(%d+):([%d%.]+):([%d%.]+)")
@@ -1574,18 +1605,21 @@ function widget:RecvLuaMsg(msg)
 			teamID = tonumber(teamID)
 			x = tonumber(x)
 			z = tonumber(z)
+			if not canPlaceAI(playerID, teamID) then
+				return
+			end
 			if x == 0 and z == 0 then
 				aiPlacedPositions[teamID] = nil
 				aiPlacementStatus[teamID] = false
 				invalidatePosCacheEntry(teamID)
-				aiLocationI18NTable.playerName = spGetPlayerInfo(Spring.GetLocalPlayerID(), false)
+				aiLocationI18NTable.playerName = getSenderName(playerID)
 				aiLocationI18NTable.aiName = getAIName(teamID)
 				Spring.SendMessage(BAR.I18N("ui.startbox.aiStartLocationRemoved", aiLocationI18NTable))
 			else
 				aiPlacedPositions[teamID] = { x = x, z = z }
 				aiPlacementStatus[teamID] = true
 				invalidatePosCacheEntry(teamID)
-				aiLocationI18NTable.playerName = spGetPlayerInfo(Spring.GetLocalPlayerID(), false)
+				aiLocationI18NTable.playerName = getSenderName(playerID)
 				aiLocationI18NTable.aiName = getAIName(teamID)
 				Spring.SendMessage(BAR.I18N("ui.startbox.aiStartLocationChanged", aiLocationI18NTable))
 			end
@@ -1597,7 +1631,7 @@ function widget:RecvLuaMsg(msg)
 end
 
 function widget:MousePress(x, y, button)
-	if gameFrame > 0 then
+	if gameFrame > 0 or isSpec then
 		return false
 	end
 
@@ -1684,7 +1718,7 @@ function widget:MousePress(x, y, button)
 	end
 
 	local pregameUnitSelected = WG["pregame-unit-selected"]
-	if not isSpec and not (pregameUnitSelected and pregameUnitSelected > 0) then
+	if not (pregameUnitSelected and pregameUnitSelected > 0) then
 		spRequestStartPosition(worldX, worldY, worldZ, false)
 		return true
 	end

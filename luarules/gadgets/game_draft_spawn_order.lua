@@ -142,18 +142,22 @@ local function sendTeamOrder(teamOrder, allyTeamID_ready, log)
 	Spring.SendLuaUIMsg("DraftOrderPlayersOrder " .. allyTeamID_ready .. " " .. orderIds)
 end
 
-local function calculateVotedPercentage(allyTeamID, votesArray)
+local function isTeamConnected(teamID)
+	return teamPlayerData[teamID] ~= nil and #Spring.GetPlayerList(teamID, true) > 0
+end
+
+local function calculateVotedPercentage(allyTeamID, votesArray, quorum)
 	local totalPlayers = 0
 	local votedPlayers = 0
-	for teamID, _ in pairs(votesArray[allyTeamID]) do
-		if teamPlayerData[teamID] ~= nil then -- because if not connected = can't vote
+	for teamID, voted in pairs(votesArray[allyTeamID]) do
+		if isTeamConnected(teamID) then -- because if not connected = can't vote
 			totalPlayers = totalPlayers + 1
-		end
-		if votesArray[allyTeamID][teamID] then
-			votedPlayers = votedPlayers + 1
+			if voted then
+				votedPlayers = votedPlayers + 1
+			end
 		end
 	end
-	if totalPlayers < VOTE_QUORUM or (totalPlayers == 0) then
+	if totalPlayers < quorum then
 		return 0
 	end -- auto-fail
 	return (votedPlayers / totalPlayers) * 100
@@ -164,11 +168,21 @@ local function SendDraftMessageToPlayer(allyTeamID, target_num)
 	Spring.SendLuaUIMsg("DraftOrderPlayerTurn " .. allyTeamID .. " " .. target_num) -- we send allyTeamID orderIndex
 end
 
+local function advanceTurn(allyTeamID)
+	for teamID, _ in pairs(votedToForceSkipTurn[allyTeamID]) do
+		votedToForceSkipTurn[allyTeamID][teamID] = false -- reset vote
+	end
+	allyTeamSpawnOrderPlaced[allyTeamID] = allyTeamSpawnOrderPlaced[allyTeamID] + 1 -- if it "overflows", that means all teams inside the allyteam can place, which is OK
+	SendDraftMessageToPlayer(allyTeamID, allyTeamSpawnOrderPlaced[allyTeamID])
+end
+
 local function checkVotesAndAdvanceTurn(allyTeamID)
 	if allyTeamSpawnOrderPlaced[allyTeamID] > #allyTeamSpawnOrder[allyTeamID] then
 		return
 	end -- allow skip last one, but no more
-	local votedPercentage = calculateVotedPercentage(allyTeamID, votedToForceSkipTurn)
+	local turnTeamID = allyTeamSpawnOrder[allyTeamID][allyTeamSpawnOrderPlaced[allyTeamID]]
+	local quorum = isTeamConnected(turnTeamID) and VOTE_QUORUM or 1 -- a lone teammate may skip a player who is gone
+	local votedPercentage = calculateVotedPercentage(allyTeamID, votedToForceSkipTurn, quorum)
 	if votedPercentage >= VOTE_YES_PRCTN_REQ then
 		if announceVoteResults then
 			Spring.Echo(
@@ -181,11 +195,7 @@ local function checkVotesAndAdvanceTurn(allyTeamID)
 					.. " have voted to skip current player turn."
 			)
 		end
-		for teamID, _ in pairs(votedToForceSkipTurn[allyTeamID]) do
-			votedToForceSkipTurn[allyTeamID][teamID] = false -- reset vote
-		end -- and advance turn
-		allyTeamSpawnOrderPlaced[allyTeamID] = allyTeamSpawnOrderPlaced[allyTeamID] + 1
-		SendDraftMessageToPlayer(allyTeamID, allyTeamSpawnOrderPlaced[allyTeamID])
+		advanceTurn(allyTeamID)
 	end
 end
 
@@ -362,7 +372,7 @@ local function InitDraftOrderData(allyTeamID_ready)
 end
 
 local function checkVotesAndStartDraft(allyTeamID)
-	local votedPercentage = calculateVotedPercentage(allyTeamID, votedToForceStartDraft)
+	local votedPercentage = calculateVotedPercentage(allyTeamID, votedToForceStartDraft, VOTE_QUORUM)
 	if votedPercentage >= VOTE_YES_PRCTN_REQ then
 		if announceVoteResults then
 			Spring.Echo(
@@ -418,8 +428,7 @@ end
 
 function Draft_PostAllowStartPosition(myTurn, allyTeamID)
 	if myTurn then
-		allyTeamSpawnOrderPlaced[allyTeamID] = allyTeamSpawnOrderPlaced[allyTeamID] + 1
-		SendDraftMessageToPlayer(allyTeamID, allyTeamSpawnOrderPlaced[allyTeamID])
+		advanceTurn(allyTeamID)
 	end
 end
 
@@ -439,16 +448,18 @@ function DraftRecvLuaMsg(msg, playerID, playerIsSpec, playerTeam, allyTeamID)
 				if allyTeamIsInGame[allyTeamID] and playerTeam and allyTeamID then
 					local turnCheck = isTurnToPlace(allyTeamID, playerTeam)
 					if turnCheck == 1 then -- your turn and you skip? sure thing then!
-						allyTeamSpawnOrderPlaced[allyTeamID] = allyTeamSpawnOrderPlaced[allyTeamID] + 1 -- if it "overflows", that means all teams inside the allyteam can place, which is OK
-						SendDraftMessageToPlayer(allyTeamID, allyTeamSpawnOrderPlaced[allyTeamID])
+						advanceTurn(allyTeamID)
 					end
 				end
 			elseif
 				canVoteSkipTurn
-				and msg == "vote_skip_turn"
+				and (msg == "vote_skip_turn" or msg == "pc")
 				and votedToForceSkipTurn[allyTeamID][playerTeam] ~= nil
 			then
-				votedToForceSkipTurn[allyTeamID][playerTeam] = true
+				-- synced Lua gets no callin when a player leaves, so recount on game_end's pregame heartbeat
+				if msg == "vote_skip_turn" then
+					votedToForceSkipTurn[allyTeamID][playerTeam] = true
+				end
 				checkVotesAndAdvanceTurn(allyTeamID)
 			end
 		end

@@ -1094,6 +1094,10 @@ function widget:PlayerChanged()
 	mySpec = spGetSpectatingState()
 end
 
+function widget:TeamColorsChanged()
+	loadTeamColors()
+end
+
 function widget:GetConfigData()
 	return {
 		opacity = opacity,

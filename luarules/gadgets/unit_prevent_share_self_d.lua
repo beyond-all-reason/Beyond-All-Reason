@@ -16,8 +16,10 @@ if not gadgetHandler:IsSyncedCode() then
 	return
 end
 
-local monitorPlayers = {}
+local pollInterval = 15 -- in frames
+local playingTeamID = {} -- [playerID] = teamID, only while connected and not a spectator
 local spGetPlayerInfo = Spring.GetPlayerInfo
+local spGetPlayerList = Spring.GetPlayerList
 
 local function removeSelfDOrders(unitID)
 	-- cancel any current self-D orders
@@ -50,32 +52,23 @@ local function removeTeamSelfDOrders(teamID)
 	end
 end
 
-function gadget:Initialize()
-	local players = Spring.GetPlayerList()
-	for _, playerID in pairs(players) do
-		local _, active, spec, teamID = spGetPlayerInfo(playerID, false)
-		local leaderPlayerID, isDead, isAiTeam = Spring.GetTeamInfo(teamID, false)
-		if isDead == 0 and not isAiTeam then
-			--_, active, spec = spGetPlayerInfo(leaderPlayerID, false)
-			if active and not spec then
-				monitorPlayers[playerID] = true
-			end
-		end
-	end
-end
-
 function gadget:GameFrame(gameFrame)
-	local active, spec, teamID
-	for playerID, prevActive in pairs(monitorPlayers) do
-		_, active, spec, teamID = spGetPlayerInfo(playerID, false)
-		if spec then
-			removeTeamSelfDOrders(teamID)
-			monitorPlayers[playerID] = nil
-		elseif active ~= prevActive then
-			if not active then
-				removeTeamSelfDOrders(teamID)
+	if gameFrame % pollInterval ~= 0 then
+		return
+	end
+	local players = spGetPlayerList()
+	for i = 1, #players do
+		local playerID = players[i]
+		local _, active, spec, teamID = spGetPlayerInfo(playerID, false)
+		if active and not spec then
+			playingTeamID[playerID] = teamID
+		elseif playingTeamID[playerID] then
+			local leftTeamID = playingTeamID[playerID]
+			playingTeamID[playerID] = nil
+			-- lists connected players only, spectators excluded
+			if #spGetPlayerList(leftTeamID, true) == 0 then
+				removeTeamSelfDOrders(leftTeamID)
 			end
-			monitorPlayers[playerID] = active -- dont nil cause player could reconnect
 		end
 	end
 end

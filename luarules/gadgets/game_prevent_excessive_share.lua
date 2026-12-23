@@ -23,11 +23,12 @@ local forcedTeamID ---@type TeamID?
 
 ---@param unitID UnitID
 ---@param teamID TeamID
+---@param given boolean?
 ---@return boolean transferred
-local function forceUnitTransfer(unitID, teamID)
+local function forceUnitTransfer(unitID, teamID, given)
 	local oldTeamID = Spring.GetUnitTeam(unitID) ---@as TeamID
 	forcedTeamID = teamID
-	local transferred = Spring.TransferUnit(unitID, teamID)
+	local transferred = Spring.TransferUnit(unitID, teamID, given ~= false)
 	forcedTeamID = nil
 	if transferred then
 		local overLimit = Spring.GetTeamUnitCount(teamID) --[[@as integer]] - Spring.GetTeamMaxUnits(teamID)

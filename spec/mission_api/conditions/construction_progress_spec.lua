@@ -46,8 +46,8 @@ describe("mission_api.conditions.construction_progress", function()
 		end
 	end)
 
-	local function trigger(parameters, settings)
-		return TriggerBuilder.new():WithParameters(parameters):WithSettings(settings):Build()
+	local function newCondition(parameters, settings)
+		return TriggerBuilder.new():WithParameters(parameters):WithSettings(settings):BuildCondition()
 	end
 
 	local function newContext()
@@ -55,15 +55,13 @@ describe("mission_api.conditions.construction_progress", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
 	-- The part is the frame's net build step for the unit, and defaults to a small gain.
-	local function step(t, context, unitID, part)
-		onUnitBuildStep(t, triggerID, context, unitID, part or 0.1)
+	local function step(condition, context, unitID, part)
+		onUnitBuildStep(condition, context, unitID, part or 0.1)
 	end
 
-	local function removed(t, context, unitID)
-		onMetaUnitRemoved(t, triggerID, context, unitID)
+	local function removed(condition, context, unitID)
+		onMetaUnitRemoved(condition, context, unitID)
 	end
 
 	-- Puts a unit under construction, on team 0, at the given progress.
@@ -101,7 +99,11 @@ describe("mission_api.conditions.construction_progress", function()
 	it("filters by unitDefName", function()
 		local context, fired = newContext()
 		building(100, 0.9, 0, 2)
-		step(trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 }), context, 100)
+		step(
+			newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 }),
+			context,
+			100
+		)
 		assert.are.equal(0, fired())
 	end)
 
@@ -111,70 +113,78 @@ describe("mission_api.conditions.construction_progress", function()
 			return false
 		end
 		building(100, 0.6)
-		step(trigger({ includeUnit = { teamName = 0, unitName = "target" }, progress = 0.5 }), context, 100)
+		step(newCondition({ includeUnit = { teamName = 0, unitName = "target" }, progress = 0.5 }), context, 100)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by teamName", function()
 		local context, fired = newContext()
 		building(100, 0.6, 1)
-		step(trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 }), context, 100)
+		step(
+			newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 }),
+			context,
+			100
+		)
 		assert.are.equal(0, fired())
 	end)
 
 	it("watches every team when teamName is omitted", function()
 		local context, fired = newContext()
 		building(100, 0.6, 1)
-		step(trigger({ progress = 0.5, includeUnit = { unitDefName = { [1] = true } } }), context, 100)
+		step(newCondition({ progress = 0.5, includeUnit = { unitDefName = { [1] = true } } }), context, 100)
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires when a unit under construction reaches the threshold", function()
 		local context, fired = newContext()
 		building(100, 0.6)
-		local t = trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
-		step(t, context, 100)
-		step(t, context, 100)
+		local condition = newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
+		step(condition, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(1, fired())
 	end)
 
 	it("does not fire while a unit is below the threshold", function()
 		local context, fired = newContext()
 		building(100, 0.4)
-		step(trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 }), context, 100)
+		step(
+			newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 }),
+			context,
+			100
+		)
 		assert.are.equal(0, fired())
 	end)
 
 	it("never fires for a unit never seen under construction, as repair steps it", function()
 		local context, fired = newContext()
 		finished(100)
-		local t = trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
-		step(t, context, 100)
-		step(t, context, 100)
+		local condition = newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
+		step(condition, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires at full progress as a tracked unit finishes (progress = 1.0)", function()
 		local context, fired = newContext()
-		local t = trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 1.0 })
+		local condition = newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 1.0 })
 		building(100, 0.9)
-		step(t, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(0, fired())
 		finished(100)
-		step(t, context, 100)
-		step(t, context, 100)
+		step(condition, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(1, fired())
 	end)
 
 	it("counts a unit once, even if it dips below the threshold and recrosses", function()
 		local context, fired = newContext()
-		local t = trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
+		local condition = newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
 		building(100, 0.6)
-		step(t, context, 100)
+		step(condition, context, 100)
 		world[100].buildProgress = 0.3
-		step(t, context, 100)
+		step(condition, context, 100)
 		world[100].buildProgress = 0.6
-		step(t, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(1, fired())
 	end)
 
@@ -183,67 +193,67 @@ describe("mission_api.conditions.construction_progress", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		local t = trigger({ includeUnit = { teamName = 0, unitName = "target" }, progress = 0.5 })
+		local condition = newCondition({ includeUnit = { teamName = 0, unitName = "target" }, progress = 0.5 })
 		building(100, 0.6)
-		step(t, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(0, fired())
 
 		context.DoesUnitHaveName = function()
 			return true
 		end
 		world[100].buildProgress = 0.8
-		step(t, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(0, fired())
 	end)
 
 	it("counts each distinct unit as it crosses the threshold over time", function()
 		local context, fired = newContext()
-		local t = trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
+		local condition = newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
 
 		building(100, 0.6)
-		step(t, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(1, fired())
 
 		building(101, 0.6)
-		step(t, context, 101)
+		step(condition, context, 101)
 		assert.are.equal(2, fired())
 
 		building(102, 0.6)
-		step(t, context, 102)
+		step(condition, context, 102)
 		assert.are.equal(3, fired())
 	end)
 
 	it("fires for each unit that crosses in the same frame", function()
 		local context, fired = newContext()
-		local t = trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
+		local condition = newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
 		building(100, 0.6)
 		building(101, 0.8)
-		step(t, context, 100)
-		step(t, context, 101)
+		step(condition, context, 100)
+		step(condition, context, 101)
 		assert.are.equal(2, fired())
 	end)
 
 	it("ignores a unit that is gone by the end of the frame", function()
 		local context, fired = newContext()
-		local t = trigger({ progress = 0.5, includeUnit = { unitDefName = { [1] = true } } })
+		local condition = newCondition({ progress = 0.5, includeUnit = { unitDefName = { [1] = true } } })
 		building(100, 0.6)
 		world[100] = nil
-		step(t, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(0, fired())
 	end)
 
 	it("forgets a unit when it is removed, so a reused unit ID arms again", function()
 		local context, fired = newContext()
-		local t = trigger({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
+		local condition = newCondition({ includeUnit = { teamName = 0, unitDefName = { [1] = true } }, progress = 0.5 })
 		building(100, 0.6)
-		step(t, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(1, fired())
 
-		removed(t, context, 100)
-		assert.is_nil(context.ConstructionState[triggerID][100])
+		removed(condition, context, 100)
+		assert.is_nil(context.ConstructionState[condition][100])
 
 		building(100, 0.6)
-		step(t, context, 100)
+		step(condition, context, 100)
 		assert.are.equal(2, fired())
 	end)
 end)

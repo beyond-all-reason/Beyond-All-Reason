@@ -7,6 +7,8 @@ describe("Quick Build right-click", function()
 	local env
 	---@type table[]
 	local orders
+	local queue = {} ---@type number[][]
+	local removed = {} ---@type table[]
 	---@type table<integer, boolean>
 	local cloaked
 	local cursorOverrides = {}
@@ -27,13 +29,18 @@ describe("Quick Build right-click", function()
 	}
 
 	before_each(function()
+		queue, removed = {}, {}
 		quick, cursorOverrides, orders, cloaked = {}, {}, {}, {}
 		x, shift, hoveredDef, occupied = 102, false, 0, false
 		overMinimap, cameraShift = false, 0
 		blockedMexes = {}
 		activeCommand, mouseOwner = nil, true
-		local constructors =
-			{ [11] = { building = { -7 } }, [14] = { building = { -7, -8 } }, [15] = { building = { -9 } } }
+		local constructors = {
+			[11] = { building = { -7 } },
+			[14] = { building = { -7, -8 } },
+			[15] = { building = { -9 } },
+			[16] = { building = { -8, -12 } },
+		}
 		local geoConstructors = { [11] = { building = { -11 } } }
 		local function empty() end
 		env = SpecEnv.new({
@@ -44,8 +51,12 @@ describe("Quick Build right-click", function()
 				[9] = { buildOptions = {}, customParams = { techlevel = "2" } },
 				[10] = { buildOptions = {}, customParams = {} },
 				[11] = { buildOptions = {}, customParams = { techlevel = "2" } },
+				[12] = { buildOptions = {}, customParams = {} },
+				[13] = { buildOptions = {}, customParams = { techlevel = "2" } },
 			},
 			widget = quick,
+			Game = { squareSize = 8 },
+			CMD = { REMOVE = 2 },
 			widgetHandler = {
 				ModalAllows = function()
 					return true
@@ -67,9 +78,6 @@ describe("Quick Build right-click", function()
 					GetClosestGeoSpot = function()
 						return geoSpot
 					end,
-					GetMexPlacementRadiusSquared = function()
-						return 100 * 100
-					end,
 				},
 				resource_spot_builder = {
 					GetMexConstructors = function()
@@ -79,14 +87,14 @@ describe("Quick Build right-click", function()
 						return geoConstructors
 					end,
 					GetMexBuildings = function()
-						return { [7] = 1, [8] = 0.25, [9] = 0.75 }
+						return { [7] = 1, [8] = 0.25, [9] = 0.75, [12] = 0.25 }
 					end,
 					GetGeoBuildings = function()
-						return { [10] = 1, [11] = 2 }
+						return { [10] = 300, [11] = 1250, [13] = 750 }
 					end,
-					GetBestExtractorFromBuilders = function(_, builders)
+					GetBestExtractorFromBuilders = function(units, builders)
 						if builders == constructors then
-							return 7
+							return units[1] == 16 and 8 or 7
 						end
 						return 11
 					end,
@@ -113,6 +121,19 @@ describe("Quick Build right-click", function()
 				},
 			},
 			Spring = {
+				GetConfigInt = function(_, default)
+					return default
+				end,
+				GetUnitCommandCount = function()
+					return #queue
+				end,
+				GetUnitCurrentCommand = function(_, i)
+					return unpack(queue[i])
+				end,
+				GiveOrderToUnit = function(id, cmd, params)
+					assert.equal(2, cmd)
+					removed[#removed + 1] = { id, params[1] }
+				end,
 				GetSelectedUnits = function()
 					return { 11 }
 				end,
@@ -137,6 +158,9 @@ describe("Quick Build right-click", function()
 				GetMouseState = function()
 					return x, 100
 				end,
+				Pos2BuildPos = function(_, px, py, pz)
+					return px, py, pz
+				end,
 				TraceScreenRay = function(mx, _, onlyCoords)
 					if hoveredDef ~= 0 and not onlyCoords then
 						return "unit", 12
@@ -157,6 +181,21 @@ describe("Quick Build right-click", function()
 		SpecEnv.include(env, "luaui/Widgets/cmd_quick_build_extractor.lua")
 		quick:Initialize()
 		quick:SelectionChanged({ 11 })
+	end)
+
+	it("hides its hover ghost while a queued building is being dragged", function()
+		quick:Update(1)
+		assert.is_not_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		env.WG.WaypointDragger = {
+			GetBuildPreview = function()
+				return { 7, 100, 0, 100, 0 }
+			end,
+		}
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		env.WG.WaypointDragger = nil
+		quick:Update(1)
+		assert.is_not_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
 	end)
 
 	it("uses the animated cursor for a buildable T1 to T2 mex upgrade", function()
@@ -222,6 +261,37 @@ describe("Quick Build right-click", function()
 		assert.is_false(quick:MousePress(x, 100, 3))
 		assert.is_false(quick:MouseRelease(x, 100, 3))
 		assert.same({}, orders)
+	end)
+
+	it("leaves a T1 mex alone when the only replacement is an armed mex with the same yield", function()
+		quick:SelectionChanged({ 16 })
+		occupied, hoveredDef = true, 8
+		env.WG.resource_spot_builder.ExtractorCanBeUpgraded = function(_, candidate)
+			return candidate == 12
+		end
+
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.is_false(quick:MousePress(x, 100, 3))
+		assert.is_false(quick:MouseRelease(x, 100, 3))
+		assert.same({}, orders)
+	end)
+
+	it("leaves a T2 geo alone when the replacement only increases energy yield", function()
+		occupied, hoveredDef = true, 13
+		quick:Update(1)
+		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+		assert.is_false(quick:MousePress(x, 100, 3))
+		assert.is_false(quick:MouseRelease(x, 100, 3))
+		assert.same({}, orders)
+	end)
+
+	it("orders a T1 to T2 geo upgrade on right release", function()
+		occupied, hoveredDef = true, 10
+		assert.is_true(quick:MousePress(x, 100, 3))
+		assert.same({}, orders)
+		assert.is_true(quick:MouseRelease(x, 100, 3))
+		assert.same({ { 11, 90, 100, false } }, orders)
 	end)
 
 	it("upgrades with the first eligible mex that fits the occupied position", function()
@@ -303,11 +373,64 @@ describe("Quick Build right-click", function()
 	it("moves the placement beyond that distance while the button is held", function()
 		assert.is_true(quick:MousePress(x, 100, 3))
 		x = 170
-		quick:Update(0)
+		quick:MouseMove(x, 100, 68, 0, 3)
 		assert.equal(170, env.WG.QuickBuildExtractor.GetPreviewCommand()[2])
 		assert.same({}, orders)
 		quick:MouseRelease(x, 100, 3)
 		assert.same({ { 7, 170, 100, false } }, orders)
+	end)
+
+	it("cancels only the off-center mex on release after a manual drag", function()
+		shift = true
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(170, 100, 3)
+		assert.same({ { 7, 170, 100, true } }, orders)
+		queue = {
+			{ -7, 0, 41, 400, 0, 100, 0 },
+			{ -7, 0, 42, 170, 0, 100, 0 },
+			{ -7, 0, 43, 700, 0, 100, 0 },
+		}
+		orders, shift = {}, false
+		assert.is_false(quick:MousePress(179, 100, 3))
+		assert.is_true(quick:MousePress(171, 100, 3))
+		assert.same({}, removed)
+		quick:MouseRelease(171, 100, 3)
+		assert.same({ { 11, 42 } }, removed)
+		assert.same({}, orders)
+	end)
+
+	it("only removes a mex on Shift-right-click and leaves a drag available for placement", function()
+		shift = true
+		queue = { { -7, 0, 31, 100, 0, 100, 0 }, { -11, 0, 32, 100, 0, 100, 0 } }
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(170, 100, 3)
+		assert.same({}, removed)
+		assert.same({ { 7, 170, 100, true } }, orders)
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ { 11, 31 } }, removed)
+		assert.equal(1, #orders)
+	end)
+
+	it("removes the matching tag per builder and leaves other builders alone", function()
+		local constructors = env.WG.resource_spot_builder.GetMexConstructors()
+		constructors[12], constructors[13] = constructors[11], constructors[11]
+		quick:SelectionChanged({ 11, 12, 13 })
+		local tags = {}
+		env.Spring.GetUnitCommandCount = function()
+			return 1
+		end
+		env.Spring.GetUnitCurrentCommand = function(id)
+			return -7, 0, id + 40, id == 12 and 150 or 100, 0, 100, 0
+		end
+		env.Spring.GiveOrderToUnit = function(id, cmd, params)
+			assert.equal(2, cmd)
+			tags[id] = params[1]
+		end
+		assert.is_true(quick:MousePress(x, 100, 3))
+		quick:MouseRelease(x, 100, 3)
+		assert.same({ [11] = 51, [13] = 53 }, tags)
+		assert.same({}, orders)
 	end)
 
 	it("cancels a drag from empty ground if the spot becomes occupied", function()
@@ -364,6 +487,39 @@ describe("Quick Build right-click", function()
 			quick:Update(1)
 		end
 		assert.is_nil(env.WG.QuickBuildExtractor.GetPreviewCommand())
+	end)
+
+	it("shows the extractor at the cursor only while the preview snaps away from it", function()
+		local shapes = {}
+		env.WG.DrawUnitShapeGL4 = function(_, px, _, _, _, alpha)
+			shapes[#shapes + 1] = { px, alpha }
+			return #shapes
+		end
+		quick:Update(1)
+		assert.same({ { 102, 0.66 } }, shapes)
+
+		env.WG.resource_spot_builder.PreviewExtractorCommand = function(_, mex)
+			return { mex, 100, 0, 100, 0, 1 }
+		end
+		x = 104
+		quick:Update(1)
+		assert.same({ { 102, 0.66 }, { 100, 0.66 }, { 104, 0.4 } }, shapes)
+		local vertices = {}
+		env.GL = { LINE_STRIP = 3 }
+		env.gl = {
+			DepthTest = function() end,
+			LineWidth = function() end,
+			Color = function() end,
+			BeginEnd = function(mode, draw, ...)
+				assert.equal(env.GL.LINE_STRIP, mode)
+				draw(...)
+			end,
+			Vertex = function(...)
+				vertices[#vertices + 1] = { ... }
+			end,
+		}
+		quick:DrawWorld()
+		assert.same({ { 104, 0, 100 }, { 100, 0, 100 } }, vertices)
 	end)
 
 	it("orders a geo on release like a mex", function()

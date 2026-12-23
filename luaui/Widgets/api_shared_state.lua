@@ -32,11 +32,28 @@ local state = {
 	isSpec = select(1, spGetSpectatingState()),
 	isFullView = select(2, spGetSpectatingState()),
 	isReplay = isReplay,
-	gameFrame = spGetGameFrame(),
 	vsx = 0,
 	vsy = 0,
-	isGUIHidden = false,
 }
+
+-- Fields that need a callin every frame: absent from the state until something reads one, which starts its callin
+local liveFields = {
+	gameFrame = { read = spGetGameFrame, callin = "GameFrame" },
+	isGUIHidden = { read = spIsGUIHidden, callin = "Update" },
+}
+
+setmetatable(state, {
+	__index = function(_, field)
+		local live = liveFields[field]
+		if not live then
+			return nil
+		end
+		local value = live.read()
+		state[field] = value
+		widgetHandler:UpdateWidgetCallIn(live.callin, widget)
+		return value
+	end,
+})
 
 local function refreshPlayerState()
 	state.myTeamID = spGetMyTeamID()
@@ -51,7 +68,9 @@ function widget:Initialize()
 	local vsx, vsy = spGetViewGeometry()
 	state.vsx = vsx
 	state.vsy = vsy
-	state.isGUIHidden = spIsGUIHidden()
+	for _, live in pairs(liveFields) do
+		widgetHandler:RemoveWidgetCallIn(live.callin, widget)
+	end
 	WG.sharedstate = state
 end
 

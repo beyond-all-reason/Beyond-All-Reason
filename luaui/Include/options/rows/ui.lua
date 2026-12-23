@@ -317,75 +317,6 @@ return function(model)
 				Spring.SetConfigInt("PipAltKeyRequiredForZoom", value and 1 or 0)
 			end,
 		},
-
-		{
-			id = "pip_commandfx",
-			parent = "minimappip",
-			group = "ui",
-			category = types.advanced,
-			name = BAR.I18N("ui.settings.option.pip_commandfx"),
-			type = "bool",
-			value = Spring.GetConfigInt("PipDrawCommandFX", 1) == 1,
-			description = BAR.I18N("ui.settings.option.pip_commandfx_descr"),
-			onchange = function(option, value)
-				Spring.SetConfigInt("PipDrawCommandFX", value and 1 or 0)
-			end,
-		},
-		{
-			id = "pip_nanostreams",
-			parent = "minimappip",
-			group = "ui",
-			category = types.dev,
-			name = BAR.I18N("ui.settings.option.pip_nanostreams"),
-			type = "bool",
-			value = Spring.GetConfigInt("PipDrawNanoStreams", 1) == 1,
-			description = BAR.I18N("ui.settings.option.pip_nanostreams_descr"),
-			onchange = function(option, value)
-				Spring.SetConfigInt("PipDrawNanoStreams", value and 1 or 0)
-			end,
-		},
-		{
-			id = "pip_nanostream_usage",
-			parent = "minimappip",
-			group = "ui",
-			category = types.dev,
-			name = BAR.I18N("ui.settings.option.pip_nanostream_usage"),
-			type = "bool",
-			value = Spring.GetConfigInt("PipNanoStreamReflectUsage", 1) == 1,
-			description = BAR.I18N("ui.settings.option.pip_nanostream_usage_descr"),
-			onchange = function(option, value)
-				Spring.SetConfigInt("PipNanoStreamReflectUsage", value and 1 or 0)
-			end,
-		},
-		{
-			id = "pip_mapdrawings",
-			parent = "minimappip",
-			group = "ui",
-			category = types.dev,
-			name = BAR.I18N("ui.settings.option.pip_mapdrawings"),
-			type = "bool",
-			value = Spring.GetConfigInt("PipShowMapDrawings", 1) == 1,
-			description = BAR.I18N("ui.settings.option.pip_mapdrawings_descr"),
-			onchange = function(option, value)
-				Spring.SetConfigInt("PipShowMapDrawings", value and 1 or 0)
-			end,
-		},
-		{
-			id = "pip_mapdrawing_duration",
-			parent = "minimappip",
-			group = "ui",
-			category = types.dev,
-			name = BAR.I18N("ui.settings.option.pip_mapdrawing_duration"),
-			type = "slider",
-			min = 1,
-			max = 60,
-			step = 1,
-			value = Spring.GetConfigFloat("PipMapDrawingDuration", 15),
-			description = BAR.I18N("ui.settings.option.pip_mapdrawing_duration_descr"),
-			onchange = function(option, value)
-				Spring.SetConfigFloat("PipMapDrawingDuration", value)
-			end,
-		},
 		{
 			id = "pip_history",
 			parent = "minimappip",
@@ -409,6 +340,19 @@ return function(model)
 						WG["pip" .. n].setHistoryEnabled(value)
 					end
 				end
+			end,
+		},
+		{
+			id = "pip_minimapunits",
+			parent = "minimappip",
+			group = "ui",
+			category = types.advanced,
+			name = BAR.I18N("ui.settings.option.pip_minimapunits"),
+			type = "bool",
+			value = Spring.GetConfigInt("PipMinimapUnits", 1) == 1,
+			description = BAR.I18N("ui.settings.option.pip_minimapunits_descr"),
+			onchange = function(option, value)
+				Spring.SetConfigInt("PipMinimapUnits", value and 1 or 0)
 			end,
 		},
 		-- { id = "minimap_engine_fallback", group = "ui", category = types.advanced, name = widgetOptionColor .. "      " .. Spring.I18N('ui.settings.option.pip_minimap_engine_fallback'), type = "bool", value = false, description = Spring.I18N('ui.settings.option.pip_minimap_engine_fallback_descr'),
@@ -1503,17 +1447,29 @@ return function(model)
 			prefix = BAR.I18N("ui.settings.option.metalspots"),
 			name = BAR.I18N("ui.settings.option.metalspots_values"),
 			type = "bool",
-			value = (WG.metalspots ~= nil and WG.metalspots.getShowValue()),
+			value = true,
 			description = BAR.I18N("ui.settings.option.metalspots_values_descr"),
-			onload = function(option)
-				loadWidgetData("Metalspots", "metalspots_values", { "showValue" })
-			end,
-			onchange = function(option, value)
-				if WG.metalspots then
-					WG.metalspots.setShowValue(value)
-				end
-				saveOptionValue("Metalspots", "metalspots", "setShowValue", { "showValue" }, option.value)
-			end,
+			widgetConfig = {
+				"Metalspots",
+				"showValuesInGame",
+				api = "metalspots",
+				get = "getShowValue",
+				set = "setShowValue",
+			},
+		},
+		{
+			id = "metalspots_opacity",
+			parent = "metalspots_values",
+			group = "ui",
+			category = types.dev,
+			name = BAR.I18N("ui.settings.option.metalspots_opacity"),
+			type = "slider",
+			min = 0.1,
+			max = 1,
+			step = 0.05,
+			value = 0.5,
+			description = BAR.I18N("ui.settings.option.metalspots_opacity_descr"),
+			widgetConfig = { "Metalspots", "ringOpacity", api = "metalspots", get = "getOpacity", set = "setOpacity" },
 		},
 		{
 			id = "metalspots_metalviewonly",
@@ -1525,6 +1481,21 @@ return function(model)
 			value = false,
 			description = BAR.I18N("ui.settings.option.metalspots_metalviewonly_descr"),
 			widgetConfig = { "Metalspots", "metalViewOnly", api = "metalspots", set = "setMetalViewOnly" },
+			-- the geothermal rings follow this too; onload hands them a choice saved before they did
+			onload = function(option)
+				if option.value then
+					saveOptionValue(
+						"Geothermalspots",
+						"geothermalspots",
+						"setMetalViewOnly",
+						{ "metalViewOnly" },
+						option.value
+					)
+				end
+			end,
+			onchange = function(option, value)
+				saveOptionValue("Geothermalspots", "geothermalspots", "setMetalViewOnly", { "metalViewOnly" }, value)
+			end,
 		},
 
 		{
@@ -1536,6 +1507,26 @@ return function(model)
 			type = "bool",
 			value = GetWidgetToggleValue("Geothermalspots"),
 			description = BAR.I18N("ui.settings.option.geospots_descr"),
+		},
+		{
+			id = "geospots_opacity",
+			group = "ui",
+			category = types.dev,
+			prefix = BAR.I18N("ui.settings.option.geospots"),
+			name = BAR.I18N("ui.settings.option.geospots_opacity"),
+			type = "slider",
+			min = 0.1,
+			max = 1,
+			step = 0.05,
+			value = 0.5,
+			description = BAR.I18N("ui.settings.option.geospots_opacity_descr"),
+			widgetConfig = {
+				"Geothermalspots",
+				"ringOpacity",
+				api = "geothermalspots",
+				get = "getOpacity",
+				set = "setOpacity",
+			},
 		},
 
 		{
@@ -1786,6 +1777,55 @@ return function(model)
 			type = "bool",
 			value = GetWidgetToggleValue("Unit Fire State Icons"),
 			description = BAR.I18N("ui.settings.option.unitfirestateicons_descr"),
+		},
+		{
+			id = "unitfirestateicons_allholdfire",
+			parent = "unitfirestateicons",
+			group = "ui",
+			category = types.advanced,
+			name = BAR.I18N("ui.settings.option.unitfirestateicons_allholdfire"),
+			type = "bool",
+			value = false,
+			description = BAR.I18N("ui.settings.option.unitfirestateicons_allholdfire_descr"),
+			widgetConfig = {
+				"Unit Fire State Icons",
+				"showAllHoldFireIcons",
+				api = "unitfirestate",
+				set = "setShowAllHoldFireIcons",
+			},
+		},
+
+		{
+			id = "unitrepeaticons",
+			group = "ui",
+			category = types.dev,
+			widget = "Unit Repeat Icons",
+			name = BAR.I18N("ui.settings.option.unitrepeaticons"),
+			type = "bool",
+			value = GetWidgetToggleValue("Unit Repeat Icons"),
+			description = BAR.I18N("ui.settings.option.unitrepeaticons_descr"),
+		},
+
+		{
+			id = "unitwaiticons",
+			group = "ui",
+			category = types.dev,
+			widget = "Unit Wait Icons",
+			name = BAR.I18N("ui.settings.option.unitwaiticons"),
+			type = "bool",
+			value = GetWidgetToggleValue("Unit Wait Icons"),
+			description = BAR.I18N("ui.settings.option.unitwaiticons_descr"),
+		},
+
+		{
+			id = "unitgroupnumber",
+			group = "ui",
+			category = types.advanced,
+			widget = "Unit Group Number",
+			name = BAR.I18N("ui.settings.option.unitgroupnumber"),
+			type = "bool",
+			value = GetWidgetToggleValue("Unit Group Number"),
+			description = BAR.I18N("ui.settings.option.unitgroupnumber_descr"),
 		},
 
 		{

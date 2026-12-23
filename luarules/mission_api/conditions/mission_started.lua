@@ -8,8 +8,8 @@ return {
 	kind = ConditionKinds.Event,
 	parameters = {},
 	callins = {
-		GameStart = function(trigger, triggerID, context)
-			context.ActivateTrigger(trigger)
+		GameStart = function(condition, context)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

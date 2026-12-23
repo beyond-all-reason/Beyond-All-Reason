@@ -19,6 +19,8 @@ local spGetGameSeconds = Spring.GetGameSeconds
 local spGetGameFrame = Spring.GetGameFrame
 local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
 local spGetCameraPosition = Spring.GetCameraPosition
+local spGetCameraRotation = Spring.GetCameraRotation
+local spGetCameraVectors = Spring.GetCameraVectors
 local spWorldToScreenCoords = Spring.WorldToScreenCoords
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
@@ -42,13 +44,13 @@ local unitETATable = {}
 local featureETATable = {}
 -- Distance thresholds in world units (elmos). Camera height is roughly the main dial.
 -- At ETA_DIST_FULL the text is fully visible at max font size.
--- Between ETA_DIST_FULL and ETA_DIST_FADE the text fades out linearly.
--- Beyond ETA_DIST_FADE the text is invisible.
+-- The linear fade ends at the label distance or the original cutoff, whichever is farther.
 local ETA_DIST_FULL = 500 -- fully opaque + largest font below this distance
-local ETA_DIST_FADE = 1000 -- completely transparent / hidden beyond this distance
+local ETA_DIST_FADE = 1000.0 -- minimum fade endpoint
 local ETA_FONT_CLOSE = 44 -- font size (px) when closer than ETA_DIST_FULL
 local ETA_FONT_FAR = 11 -- font size (px) when at ETA_DIST_FADE
 local ETA_SCREEN_OFFSET_Y = -35 -- pixels below the projected world position (negative = down on screen)
+local ETA_BAR_GAP = 6 -- pixels between the bottom bar and the text
 local blinkTime = 20
 local minETASecs = 5 -- Don't show ETA if it is less than 5 seconds
 
@@ -148,6 +150,9 @@ end
 local function updateEta(eta, newProgress, gameSeconds, abs)
 	local dp = newProgress - eta.lastProg
 	local dt = gameSeconds - eta.lastTime
+	if dt <= 0 then -- the entry was made in this game frame
+		return
+	end
 	if dt > 2 then
 		eta.firstSet = true
 		eta.rate = nil
@@ -249,6 +254,12 @@ function widget:UnitTaken(unitID, unitDefID, unitTeam, newTeam)
 	unitETATable[unitID] = nil
 end
 
+function widget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+	if fullview or spGetUnitAllyTeam(unitID) == myAllyTeam then
+		unitETATable[unitID] = makeUnitETA(unitID, unitDefID)
+	end
+end
+
 function widget:UnitFinished(unitID, unitDefID, unitTeam)
 	unitETATable[unitID] = nil
 end
@@ -282,65 +293,82 @@ local function drawEtaText(timeLeft, alpha, fontSize)
 	glColor(1, 1, 1, 1)
 end
 
+local rotationX, rotationY, rotationZ, cameraUp
+
+local function etaPosition(getLayout, id, x, y, z, yoffset, fontSize)
+	local sx, sy = spWorldToScreenCoords(x, y + yoffset, z)
+	if not sx or not sy or sx < -200 or sx > vsx + 200 or sy < -50 or sy > vsy + 50 then
+		return
+	end
+	if getLayout then
+		local ax, ay, az, drop, step = getLayout(id, x, y, z)
+		if ax then
+			-- GetCameraVectors allocates eight tables, so cache the billboard axis across frames.
+			local rx, ry, rz = spGetCameraRotation()
+			if not cameraUp or rx ~= rotationX or ry ~= rotationY or rz ~= rotationZ then
+				rotationX, rotationY, rotationZ = rx, ry, rz
+				cameraUp = spGetCameraVectors().up
+			end
+			local bx, by =
+				spWorldToScreenCoords(ax - cameraUp[1] * drop, ay - cameraUp[2] * drop, az - cameraUp[3] * drop)
+			if bx and by and bx > 0 and bx < vsx and by < vsy + fontSize then
+				if by >= fontSize + 2 * ETA_BAR_GAP then
+					return bx, by - fontSize - ETA_BAR_GAP
+				end
+				-- At the lower viewport edge keep the timer above the stack.
+				local _, top =
+					spWorldToScreenCoords(ax + cameraUp[1] * step, ay + cameraUp[2] * step, az + cameraUp[3] * step)
+				if top and top >= 0 and top + ETA_BAR_GAP + fontSize <= vsy then
+					return bx, top + ETA_BAR_GAP
+				end
+			end
+		end
+	end
+	return sx, sy + ETA_SCREEN_OFFSET_Y
+end
+
+local function drawEta(id, eta, x, y, z, cx, cy, cz, fadeDistance, getLayout)
+	local dx, dy, dz = x - cx, y - cy, z - cz
+	local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+	if dist >= fadeDistance then
+		return
+	end
+	local t = math.max(0, (dist - ETA_DIST_FULL) / (fadeDistance - ETA_DIST_FULL))
+	local fontSize = ETA_FONT_CLOSE + t * (ETA_FONT_FAR - ETA_FONT_CLOSE)
+	local sx, sy = etaPosition(getLayout, id, x, y, z, eta.yoffset, fontSize)
+	if sx and sy then
+		glPushMatrix()
+		glTranslate(sx, sy, 0)
+		drawEtaText(eta.timeLeft, 1 - t, fontSize)
+		glPopMatrix()
+	end
+end
+
 function widget:DrawScreenEffects()
 	if Spring.IsGUIHidden() then
 		return
 	end
 
 	local cx, cy, cz = spGetCameraPosition()
-
+	local bars = WG.healthbars
+	local getDistance = bars and bars.getLabelDistance
+	-- Never shorten the original ETA range, even when labels fade sooner.
+	local unitDistance = math.max(ETA_DIST_FADE, getDistance and getDistance() or 0.0)
 	for unitID, eta in pairs(unitETATable) do
 		if eta.display then
-			local ux, uy, uz = spGetUnitViewPosition(unitID)
-			if ux ~= nil then
-				local dx, dy, dz = ux - cx, uy - cy, uz - cz
-				local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
-				if dist < ETA_DIST_FADE then
-					local alpha, fontSize
-					if dist <= ETA_DIST_FULL then
-						alpha = 1.0
-						fontSize = ETA_FONT_CLOSE
-					else
-						local t = (dist - ETA_DIST_FULL) / (ETA_DIST_FADE - ETA_DIST_FULL)
-						alpha = 1.0 - t
-						fontSize = ETA_FONT_CLOSE + t * (ETA_FONT_FAR - ETA_FONT_CLOSE)
-					end
-					local sx, sy = spWorldToScreenCoords(ux, uy + eta.yoffset, uz)
-					if sx and sy and sx > -200 and sx < vsx + 200 and sy > -50 and sy < vsy + 50 then
-						glPushMatrix()
-						glTranslate(sx, sy + ETA_SCREEN_OFFSET_Y, 0)
-						drawEtaText(eta.timeLeft, alpha, fontSize)
-						glPopMatrix()
-					end
-				end
+			local x, y, z = spGetUnitViewPosition(unitID)
+			if x then
+				drawEta(unitID, eta, x, y, z, cx, cy, cz, unitDistance, bars and bars.getBuildBarLayout)
 			end
 		end
 	end
 
 	for featureID, eta in pairs(featureETATable) do
 		if eta.display then
-			local fx, fy, fz = spGetFeaturePosition(featureID)
-			if fx ~= nil then
-				local dx, dy, dz = fx - cx, fy - cy, fz - cz
-				local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
-				if dist < ETA_DIST_FADE then
-					local alpha, fontSize
-					if dist <= ETA_DIST_FULL then
-						alpha = 1.0
-						fontSize = ETA_FONT_CLOSE
-					else
-						local t = (dist - ETA_DIST_FULL) / (ETA_DIST_FADE - ETA_DIST_FULL)
-						alpha = 1.0 - t
-						fontSize = ETA_FONT_CLOSE + t * (ETA_FONT_FAR - ETA_FONT_CLOSE)
-					end
-					local sx, sy = spWorldToScreenCoords(fx, fy + eta.yoffset, fz)
-					if sx and sy and sx > -200 and sx < vsx + 200 and sy > -50 and sy < vsy + 50 then
-						glPushMatrix()
-						glTranslate(sx, sy + ETA_SCREEN_OFFSET_Y, 0)
-						drawEtaText(eta.timeLeft, alpha, fontSize)
-						glPopMatrix()
-					end
-				end
+			local x, y, z = spGetFeaturePosition(featureID)
+			if x then
+				local distance = math.max(ETA_DIST_FADE, getDistance and getDistance(featureID) or 0.0)
+				drawEta(featureID, eta, x, y, z, cx, cy, cz, distance, bars and bars.getFeatureBarLayout)
 			end
 		end
 	end

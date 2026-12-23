@@ -113,7 +113,6 @@ end
 local nextSoundQueued = 0
 local function processNotificationDefs()
 	notification = {}
-	notificationList = {}
 	notificationOrder = {}
 
 	for notifID, notifDef in pairs(notificationTable) do
@@ -187,7 +186,7 @@ local function processNotificationDefs()
 			end
 		end
 
-		notificationList[notifID] = true
+		notificationList[notifID] = notificationList[notifID] ~= false -- (runs again when custom notifications are added)
 		if not notifDef.tutorial then
 			notificationOrder[#notificationOrder + 1] = notifID
 		end
@@ -201,6 +200,7 @@ local unitsOfInterestNames = {
 	legperdition = "UnitDetected/LongRangeNapalmLauncherDetected",
 	armsilo = "UnitDetected/NuclearSiloDetected",
 	corsilo = "UnitDetected/NuclearSiloDetected",
+	legsilo = "UnitDetected/NuclearSiloDetected",
 	corint = "UnitDetected/LrpcDetected",
 	armbrtha = "UnitDetected/LrpcDetected",
 	leglrpc = "UnitDetected/LrpcDetected",
@@ -352,6 +352,7 @@ local unitIsReadyTab = {
 	{ UnitDefNames.legstarfall and UnitDefNames.legstarfall.id, "UnitReady/StarfallIsReady" },
 	{ UnitDefNames.legelrpcmech and UnitDefNames.legelrpcmech.id, "UnitReady/AstraeusIsReady" },
 	{ UnitDefNames.legeheatraymech and UnitDefNames.legeheatraymech.id, "UnitReady/SolinvictusIsReady" },
+	{ UnitDefNames.leganavyflagship and UnitDefNames.leganavyflagship.id, "UnitReady/FlagshipIsReady" },
 	{ UnitDefNames.legfus and UnitDefNames.legfus.id, "UnitReady/FusionIsReady" },
 	{ UnitDefNames.leganavalfusion and UnitDefNames.leganavalfusion.id, "UnitReady/FusionIsReady" },
 	{ UnitDefNames.legafus and UnitDefNames.legafus.id, "UnitReady/AdvancedFusionIsReady" },
@@ -571,10 +572,7 @@ local function gadgetNotificationEvent(msg)
 	end
 end
 
-function widget:Initialize()
-	widget:PlayerChanged()
-
-	WG.notifications = {}
+local function addNotificationAccessors()
 	for sound, params in pairs(notification) do
 		WG.notifications["getNotification" .. sound] = function()
 			return notificationList[sound] or false
@@ -583,6 +581,13 @@ function widget:Initialize()
 			notificationList[sound] = value
 		end
 	end
+end
+
+function widget:Initialize()
+	widget:PlayerChanged()
+
+	WG.notifications = {}
+	addNotificationAccessors()
 	WG.notifications.getNotificationList = function()
 		local soundInfo = {}
 
@@ -674,6 +679,7 @@ function widget:Initialize()
 	WG.notifications.addNotificationDefs = function(tableOfNotifs)
 		notificationTable = table.merge(notificationTable, tableOfNotifs)
 		processNotificationDefs()
+		addNotificationAccessors()
 	end
 
 	WG.notifications.addUnitDetected = function(unitName, notifName)
@@ -681,7 +687,7 @@ function widget:Initialize()
 			unitsOfInterest[UnitDefNames[unitName].id] = notifName
 		end
 		if UnitDefNames[unitName .. "_scav"] then
-			unitsOfInterest[UnitDefNames[unitName].id .. "_scav"] = notifName
+			unitsOfInterest[UnitDefNames[unitName .. "_scav"].id] = notifName
 		end
 	end
 
@@ -869,10 +875,9 @@ function widget:UnitEnteredLos(unitID, unitTeam)
 end
 
 function widget:UnitTaken(unitID, unitDefID, unitTeam, newTeam)
-	if unitTeam == myTeamID then
-		if isCommander[unitDefID] then
-			commanders[unitID] = select(2, spGetUnitHealth(unitID))
-		end
+	if unitTeam == myTeamID then -- unitTeam is the team that loses the unit
+		commanders[unitID] = nil
+		commandersDamages[unitID] = nil
 		local maxUnits, currentUnits = Spring.GetTeamMaxUnits(myTeamID)
 		if currentUnits >= maxUnits then
 			queueNotification("MaxUnitsReached")
@@ -921,7 +926,7 @@ function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer)
 	end
 	if unitTeam == myTeamID then
 		-- notify when commander gets damaged
-		if commanders[unitID] then
+		if commanders[unitID] and not paralyzer then
 			local x, y, z = spGetUnitPosition(unitID)
 			local camX, camY, camZ = Spring.GetCameraPosition()
 			if not spIsUnitInView(unitID) or math.diag(camX - x, camY - y, camZ - z) > 3000 then
@@ -929,7 +934,7 @@ function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer)
 					commandersDamages[unitID] = {}
 				end
 				local gameframe = spGetGameFrame()
-				commandersDamages[unitID][gameframe] = damage -- if widget:UnitDamaged can be called multiple times during 1 gameframe then you need to add those up, i dont know
+				commandersDamages[unitID][gameframe] = (commandersDamages[unitID][gameframe] or 0) + damage -- called once per hit
 
 				-- count total damage of last few secs
 				local totalDamage = 0
@@ -951,6 +956,7 @@ end
 
 function widget:UnitDestroyed(unitID, unitDefID, teamID)
 	taggedUnitsOfInterest[unitID] = nil
+	commanders[unitID] = nil
 	commandersDamages[unitID] = nil
 end
 
@@ -1160,7 +1166,8 @@ end
 function widget:SetConfigData(data)
 	if data.notificationList ~= nil and type(data.notificationList) == "table" then
 		for sound, enabled in pairs(data.notificationList) do
-			if notification[sound] then
+			-- keep the mutes of undefined ones too: custom notifications are added later by other widgets
+			if notification[sound] or enabled == false then
 				notificationList[sound] = enabled
 			end
 		end

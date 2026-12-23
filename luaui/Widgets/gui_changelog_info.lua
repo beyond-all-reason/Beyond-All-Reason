@@ -804,6 +804,7 @@ end
 function widget:Shutdown()
 	dropLists()
 	deleteGuishader()
+	WG.changelog = nil
 end
 
 function widget:LanguageChanged()

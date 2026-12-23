@@ -74,6 +74,7 @@ local expireList = {} -- [index] = frame
 local expireID = {} -- [index] = unitID
 local expireByID = {} -- [unitID] = index
 local expireCount = 0
+local watchingDamage = false -- UnitPreDamaged is subscribed only while units can expire
 
 local spawnList = {} -- [index] = {.spawnDef, .teamID, .x, .y, .z, .ownerID}, subtables reused
 local spawnCount = 0
@@ -285,7 +286,8 @@ function gadget:UnitPreDamaged(
 	attackerTeam
 )
 	-- Catch units that are expirable right before they die, so they don't create wreck on death.
-	if expireByID[unitID] then
+	-- Paralyzer damage only stuns, whatever its amount.
+	if not paralyzer and expireByID[unitID] then
 		-- Cache health call to avoid calling twice
 		local health = spGetUnitHealth(unitID)
 		if health and damage and damage > health then
@@ -305,6 +307,10 @@ function gadget:Initialize()
 	if #wantedList == 0 then
 		gadgetHandler:RemoveCallIn("Explosion")
 	end
+	if not next(shieldCollide) then
+		gadgetHandler:RemoveCallIn("ShieldPreDamaged")
+	end
+	gadgetHandler:RemoveCallIn("UnitPreDamaged")
 end
 
 local function getProjectileTeam(projectileID, ownerID)
@@ -343,6 +349,12 @@ function gadget:Explosion(weaponDefID, x, y, z, ownerID, proID)
 	spawnData.teamID = teamID
 	spawnData.weaponDefID = weaponDefID
 	spawnList[spawnCount] = spawnData
+
+	-- Applied when the running callin ends, so SpawnUnit would be too late to catch damage in its own frame.
+	if spawnDef.expire and not watchingDamage then
+		watchingDamage = true
+		gadgetHandler:UpdateCallIn("UnitPreDamaged")
+	end
 end
 
 function gadget:ShieldPreDamaged(proID, proOwnerID, shieldEmitterWeaponNum, shieldCarrierUnitID, bounceProjectile)
@@ -444,5 +456,10 @@ function gadget:GameFrame(f)
 		else
 			i = i + 1 -- conditional because Destroy replaces current element with last
 		end
+	end
+
+	if watchingDamage and expireCount == 0 and spawnCount == 0 then
+		watchingDamage = false
+		gadgetHandler:RemoveCallIn("UnitPreDamaged")
 	end
 end
