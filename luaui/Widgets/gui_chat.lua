@@ -718,6 +718,8 @@ local function teamChatColor(allyTeamID)
 	return allyTeamID == myAllyTeamID and colorAllyStr or colorOtherAllyStr
 end
 
+local shareMessageParams = { amount = true, amount2 = true, name = true, units = true, energy = true, metal = true }
+
 local function addChatLine(
 	gameFrame,
 	lineType,
@@ -755,40 +757,44 @@ local function addChatLine(
 
 	-- metal/energy given
 	if lineType == LineTypes.Player and ssub(text, 5, 6) == "> " then
-		text = ssub(text, 7)
-		lineType = LineTypes.System
-		-- a share sent to me is a transfer, not chat, so it shows when the sender is muted
-		-- (digits-only amounts: a muted player can't pass text through a fake share)
-		local resource, recipient = string.match(text, "^ui%.playersList%.chat%.give(%a+):amount=%d+:name=([^:]+)$")
-		if not resource then
-			resource, recipient =
-				string.match(text, "^ui%.playersList%.chat%.give(%a+)_taxed:amount=%d+:name=([^:]+):amount2=%d+$")
-		end
-		shareToMe = (resource == "Metal" or resource == "Energy") and recipient == myName
-		if shareToMe then
-			ignore = nil
-		end
-		local params = string.split(text, ":")
-		local t = {}
-		if params[1] then
+		-- game_message.lua relays the key with a colon in front
+		local message = ssub(text, 7):gsub("^:", "")
+		local params = string.split(message, ":")
+		-- any player can type such a line, so only these keys and parameters may reach BAR.I18N
+		if params[1] and params[1]:find("^ui%.playersList%.chat%.[%w_]+$") then
+			text = message
+			lineType = LineTypes.System
+			-- a share sent to me is a transfer, not chat, so it shows when the sender is muted
+			-- (digits-only amounts: a muted player can't pass text through a fake share)
+			local resource, recipient = string.match(text, "^ui%.playersList%.chat%.give(%a+):amount=%d+:name=([^:]+)$")
+			if not resource then
+				resource, recipient =
+					string.match(text, "^ui%.playersList%.chat%.give(%a+)_taxed:amount=%d+:name=([^:]+):amount2=%d+$")
+			end
+			shareToMe = (resource == "Metal" or resource == "Energy") and recipient == myName
+			if shareToMe then
+				ignore = nil
+			end
+			local t = {}
 			for k, v in pairs(params) do
 				if k > 1 then
 					local pair = string.split(v, "=")
-					if pair[2] then
+					if pair[2] and shareMessageParams[pair[1]] then
+						-- BAR.I18N looks for placeholders in the values too
+						local value = pair[2]:gsub("%%", "")
 						if playernames[pair[2]] then
 							t[pair[1]] = getPlayerColorString(pair[2], gameFrame) .. playernames[pair[2]][7] .. msgColor
 						elseif params[1]:lower():find("energy", nil, true) then
-							t[pair[1]] = energyValueColor .. pair[2] .. msgColor
+							t[pair[1]] = energyValueColor .. value .. msgColor
 						elseif params[1]:lower():find("metal", nil, true) then
-							t[pair[1]] = metalValueColor .. pair[2] .. msgColor
+							t[pair[1]] = metalValueColor .. value .. msgColor
 						else
-							t[pair[1]] = pair[2]
+							t[pair[1]] = value
 						end
 					end
 				end
 			end
 			text = BAR.I18N(params[1], t)
-			-- Fix a widget crash that could occur with message "> ."
 			if type(text) ~= "string" then
 				text = text_orig
 			end
@@ -810,8 +816,8 @@ local function addChatLine(
 					.. msgColor
 					.. ssub(text, pos + len)
 			end
+			text = msgColor .. text
 		end
-		text = msgColor .. text
 	end
 
 	local channelTag, channelTagWidth
