@@ -458,7 +458,7 @@ if gadgetHandler:IsSyncedCode() then
 	-- Spawn Dynamics
 	--
 
-	local positionCheckLibrary = require("luarules/Utilities/damgam_lib/position_checks")
+	local positionCheckLibrary = require("luarules/gadgets/include/position_checks")
 	local ScavStartboxXMin, ScavStartboxZMin, ScavStartboxXMax, ScavStartboxZMax =
 		EnemyLib.GetAdjustedStartBox(scavAllyTeamID, config.burrowSize * 1.5)
 

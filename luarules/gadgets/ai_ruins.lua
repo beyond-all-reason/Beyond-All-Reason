@@ -54,7 +54,7 @@ end
 math_random = math.random -- not a local cause the includes below use it
 
 local blueprintController = require("luarules/gadgets/ruins/Blueprints/BYAR/blueprint_controller")
-local positionCheckLibrary = require("luarules/Utilities/damgam_lib/position_checks")
+local positionCheckLibrary = require("luarules/gadgets/include/position_checks")
 local scavConfig = require("luarules/configs/scav_spawn_defs")
 
 -- spawnAmountBudget scales ruin amounts with map area.

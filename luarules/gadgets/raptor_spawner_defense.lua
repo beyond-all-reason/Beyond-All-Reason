@@ -470,7 +470,7 @@ if gadgetHandler:IsSyncedCode() then
 	-- Spawn Dynamics
 	--
 
-	local positionCheckLibrary = require("luarules/Utilities/damgam_lib/position_checks")
+	local positionCheckLibrary = require("luarules/gadgets/include/position_checks")
 	local RaptorStartboxXMin, RaptorStartboxZMin, RaptorStartboxXMax, RaptorStartboxZMax =
 		EnemyLib.GetAdjustedStartBox(raptorAllyTeamID, config.burrowSize * 1.5 * spawnAreaMultiplier)
 
