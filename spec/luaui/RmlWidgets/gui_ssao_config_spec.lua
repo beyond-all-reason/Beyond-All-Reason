@@ -276,7 +276,7 @@ describe("SSAO configurator", function()
 			types = {},
 			state = { defaultMapFog = {} },
 			upkeep = {},
-			hardware = {},
+			hardware = { gpu = { isAMD = false } },
 			GetWidgetToggleValue = function()
 				return false
 			end,

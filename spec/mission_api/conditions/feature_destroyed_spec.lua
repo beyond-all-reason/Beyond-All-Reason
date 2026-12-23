@@ -19,8 +19,8 @@ local featureDestroyed = MissionSpecEnv.include(env, "luarules/mission_api/condi
 local onFeatureDestroyed = featureDestroyed.callins.FeatureDestroyed
 
 describe("mission_api.conditions.feature_destroyed", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -28,10 +28,8 @@ describe("mission_api.conditions.feature_destroyed", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
-	local function destroyed(t, context, featureDefID, attackerAllyTeamID, reclaimerTeamID, reclaimLeft)
-		onFeatureDestroyed(t, triggerID, context, 100, featureDefID, attackerAllyTeamID, reclaimerTeamID, reclaimLeft)
+	local function destroyed(condition, context, featureDefID, attackerAllyTeamID, reclaimerTeamID, reclaimLeft)
+		onFeatureDestroyed(condition, context, 100, featureDefID, attackerAllyTeamID, reclaimerTeamID, reclaimLeft)
 	end
 
 	it("declares its type and parameters", function()
@@ -52,7 +50,7 @@ describe("mission_api.conditions.feature_destroyed", function()
 
 	it("does not fire when the feature was fully reclaimed", function()
 		local context, fired = newContext()
-		destroyed(trigger({ featureDefName = "treetype1" }), context, 1, nil, 2, 0)
+		destroyed(newCondition({ featureDefName = "treetype1" }), context, 1, nil, 2, 0)
 		assert.are.equal(0, fired())
 	end)
 
@@ -61,19 +59,19 @@ describe("mission_api.conditions.feature_destroyed", function()
 		context.DoesFeatureHaveName = function()
 			return false
 		end
-		destroyed(trigger({ featureName = "landmark" }), context, 1, 0, nil, nil)
+		destroyed(newCondition({ featureName = "landmark" }), context, 1, 0, nil, nil)
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by featureDefName", function()
 		local context, fired = newContext()
-		destroyed(trigger({ featureDefName = "rock1" }), context, 1, 0, nil, nil) -- featureDefID 1 = treetype1
+		destroyed(newCondition({ featureDefName = "rock1" }), context, 1, 0, nil, nil) -- featureDefID 1 = treetype1
 		assert.are.equal(0, fired())
 	end)
 
 	it("filters by allianceName", function()
 		local context, fired = newContext()
-		destroyed(trigger({ featureDefName = "treetype1", allianceName = 1 }), context, 1, 0, nil, nil)
+		destroyed(newCondition({ featureDefName = "treetype1", allianceName = 1 }), context, 1, 0, nil, nil)
 		assert.are.equal(0, fired())
 	end)
 
@@ -82,19 +80,19 @@ describe("mission_api.conditions.feature_destroyed", function()
 		context.IsFeatureInArea = function()
 			return false
 		end
-		destroyed(trigger({ area = { x = 0, z = 0, radius = 10 } }), context, 1, 0, nil, nil)
+		destroyed(newCondition({ area = { x = 0, z = 0, radius = 10 } }), context, 1, 0, nil, nil)
 		assert.are.equal(0, fired())
 	end)
 
 	it("fires when destroyed outright (no reclaimer)", function()
 		local context, fired = newContext()
-		destroyed(trigger({ featureDefName = "treetype1" }), context, 1, 0, nil, nil)
+		destroyed(newCondition({ featureDefName = "treetype1" }), context, 1, 0, nil, nil)
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires when partially reclaimed and then destroyed by other means", function()
 		local context, fired = newContext()
-		destroyed(trigger({ featureDefName = "treetype1" }), context, 1, 0, 2, 5)
+		destroyed(newCondition({ featureDefName = "treetype1" }), context, 1, 0, 2, 5)
 		assert.are.equal(1, fired())
 	end)
 end)

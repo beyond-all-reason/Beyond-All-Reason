@@ -509,7 +509,7 @@ void main() {
 
 	// Animation atlas frame selection
 	if (type < 1.5) {
-		// fire atlas (16 cols x 6 rows)
+		// fire atlas (8 cols x 12 rows; 6 variants of 16 frames spanning 2 rows each)
 		animFrame = floor(t * 15.0 + 0.5);
 		rowVariant = floor(seed * 6.0);
 	} else {
@@ -532,6 +532,8 @@ local fsSrc = [[
 
 uniform sampler2D fireTex;
 uniform sampler2D smokeTex;
+uniform vec4 fireRect;
+uniform vec4 smokeRect;
 
 in DataVS {
 	vec2 texCoords;
@@ -563,12 +565,15 @@ void main() {
 		color = hot;
 		a = shape * particleColor.a;
 	} else if (ptype < 1.5) {
-		// fire / drip
+		// fire / drip (8 cols x 12 rows; each 16-frame variant spans 2 consecutive rows)
+		float fireFrame = clamp(floor(animFrame + 0.5), 0.0, 15.0);
+		float fireCol = mod(fireFrame, 8.0);
+		float fireRow = clamp(floor(rowVariant + 0.5), 0.0, 5.0) * 2.0 + floor(fireFrame * 0.125);
 		vec2 uv = vec2(
-			(animFrame + texCoords.x) * 0.0625,
-			(clamp(rowVariant, 0.0, 5.0) + texCoords.y) * 0.16667
+			(fireCol + texCoords.x) * 0.125,
+			(fireRow + texCoords.y) * (1.0 / 12.0)
 		);
-		texSample = texture(fireTex, uv);
+		texSample = texture(fireTex, fireRect.xy + uv * fireRect.zw);
 
 		color = particleColor.rgb * texSample.rgb;
 		// Inner glow boost: brighter core
@@ -580,7 +585,7 @@ void main() {
 			(animFrame + texCoords.x) * 0.125,
 			(clamp(rowVariant, 0.0, 7.0) + texCoords.y) * 0.125
 		);
-		texSample = texture(smokeTex, uv);
+		texSample = texture(smokeTex, smokeRect.xy + uv * smokeRect.zw);
 		color = particleColor.rgb * texSample.rgb;
 		a = texSample.a * particleColor.a;
 	}
@@ -706,6 +711,7 @@ local function acquireInfo()
 end
 
 local cachedGameFrame = 0
+local cachedSimFrame = 0 -- frame the projectile positions belong to; cachedGameFrame can lag one behind it
 local cachedCamX, cachedCamY, cachedCamZ = 0, 0, 0
 local windX, windZ = 0, 0
 local cachedAllyTeamID = -1
@@ -820,12 +826,17 @@ local function goodbye(reason)
 end
 
 local function initGL4()
+	local fireRect, smokeRect
+	local getExplosionsAtlasTexture = require("luarules/gadgets/include/textures").GetExplosionsAtlasTexture
+	fireTexture, fireRect = getExplosionsAtlasTexture(fireTexture)
+	smokeTexture, smokeRect = getExplosionsAtlasTexture(smokeTexture)
+
 	local shaderSource = {
 		vsSrc = vsSrc,
 		fsSrc = fsSrc,
 		shaderName = "FlamethrowerGL4",
 		uniformInt = { fireTex = 0, smokeTex = 1 },
-		uniformFloat = {},
+		uniformFloat = { fireRect = fireRect, smokeRect = smokeRect },
 		shaderConfig = {
 			FLAME_BUOY = CONFIG.flameBuoyancy,
 			SMOKE_BUOY = CONFIG.smokeBuoyancy,
@@ -1423,12 +1434,13 @@ local function emitStream(proID, info, gameFrame, throttleMult)
 	end
 
 	-- Velocity from the previous visit's position (flame projectiles fly
-	-- straight at constant speed); the engine query only on the first visit.
+	-- straight at constant speed); the engine query only on the first visit and
+	-- when no sim frame ran since the previous one.
 	-- Needed before the LOS gate, which samples downrange along the direction.
 	local vx, vy, vz
 	local lf = info.lf
-	if lf and lf < gameFrame then
-		local inv = 1 / (gameFrame - lf)
+	if lf and lf < cachedSimFrame then
+		local inv = 1 / (cachedSimFrame - lf)
 		vx, vy, vz = (px - info.lx) * inv, (py - info.ly) * inv, (pz - info.lz) * inv
 		if vx * vx + vy * vy + vz * vz > info.cfg.maxSpeedSq then
 			vx = nil -- the position jumped (recycled proID): the engine knows the real velocity
@@ -1440,7 +1452,7 @@ local function emitStream(proID, info, gameFrame, throttleMult)
 		vy = vy or 0
 		vz = vz or 0
 	end
-	info.lx, info.ly, info.lz, info.lf = px, py, pz, gameFrame
+	info.lx, info.ly, info.lz, info.lf = px, py, pz, cachedSimFrame
 	local speed = mathSqrt(vx * vx + vy * vy + vz * vz)
 	local invSpeed = speed > 0.001 and (1 / speed) or 0
 	local dirX, dirY, dirZ = vx * invSpeed, vy * invSpeed, vz * invSpeed
@@ -1888,6 +1900,7 @@ local function updateProjectiles(gameFrame, throttleMult, iterFrac)
 		return
 	end
 
+	cachedSimFrame = Spring.GetGameFrame()
 	trackGen = trackGen + 1
 	local gen = trackGen
 

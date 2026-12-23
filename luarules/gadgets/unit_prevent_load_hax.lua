@@ -6,12 +6,12 @@ local gadget = gadget ---@type Gadget
 function gadget:GetInfo()
 	return {
 		name = "Prevent Load Hax",
-		desc = "Prevent Load Hax",
+		desc = "Makes transports back off before loading another team's unit within 80 elmos or an area they are already in, and refuses removed or inserted orders while a single-unit load is queued",
 		author = "TheFatController",
 		date = "Jul 20, 2009",
 		license = "GNU GPL, v2 or later",
 		layer = 0,
-		enabled = true,
+		enabled = false,
 	}
 end
 
@@ -43,9 +43,24 @@ local giveInsertOrderToUnit = Game.Commands.GiveInsertOrderToUnit
 
 local watchList = {}
 
+local isTransport = {}
+for unitDefID, unitDef in pairs(UnitDefs) do
+	if unitDef.isTransport then
+		isTransport[unitDefID] = true
+	end
+end
+
+local isStateCommand = {}
+for commandName in pairs(VFS.Include("common/stateCommands.lua")) do
+	local commandID = CMD[commandName] or GameCMD[commandName]
+	if commandID then
+		isStateCommand[commandID] = true
+	end
+end
+
 function gadget:Initialize()
-	gadgetHandler:RegisterAllowCommand(CMD_REMOVE)
-	gadgetHandler:RegisterAllowCommand(CMD_LOAD_UNITS)
+	-- inserted orders arrive under the ID of the order they insert
+	gadgetHandler:RegisterAllowCommand(CMD.ANY)
 end
 
 local function getInsertIndex(unitID, cmdTag, fromInsert)
@@ -124,7 +139,7 @@ function gadget:AllowCommand(
 	fromLua,
 	fromInsert
 )
-	if fromSynced then
+	if fromLua or not isTransport[unitDefID] or isStateCommand[cmdID] then
 		return true
 	end
 	if fromInsert then

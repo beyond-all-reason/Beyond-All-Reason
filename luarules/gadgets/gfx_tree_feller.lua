@@ -328,6 +328,23 @@ if gadgetHandler:IsSyncedCode() then
 		return fixedCount
 	end
 
+	-- Map-placed tree features are treated as STATIC geometry by the GL4
+	-- renderer: their draw matrix is baked once and never refreshed, so
+	-- the per-frame Spring.SetFeatureDirection spin that topples the trunk
+	-- stays invisible. Replace the original with a freshly Lua-created
+	-- feature, which renders dynamically and visibly falls. (This is the
+	-- same reason the crush path in FeaturePreDamaged must recreate.)
+	local function replaceStaticTree(featureID, featureDefID, fx, fy, fz)
+		local dx, dy, dz, rx, ry, rz = GetFeatureDirection(featureID)
+		-- a destroyed feature is still found until the frame ends: without energy no spawn blast fells it again
+		spSetFeatureResources(featureID, 0, 0, nil, nil, 0, 0)
+		DestroyFeature(featureID)
+		featureID = CreateFeature(featureDefID, fx, fy, fz)
+		SetFeatureDirection(featureID, dx, dy, dz, rx, ry, rz)
+		SetFeatureBlocking(featureID, false, false, false, false, false, false, false)
+		return featureID
+	end
+
 	---Fells every tree within 125 elmos of a position, as used by the commander spawn blast.
 	---@param spawnx number
 	---@param spawny number
@@ -341,8 +358,8 @@ if gadgetHandler:IsSyncedCode() then
 
 			local fx, fy, fz = GetFeaturePosition(tree)
 			local dx, dy, dz = GetFeatureDirection(tree)
-			-- Only topple vegetation defs; crystals/rocks/wrecks near a spawn stay put.
-			if isTreeDef[featureDefID] and fx ~= nil then
+			-- Only topple vegetation; crystals/rocks/wrecks near a spawn stay put.
+			if fx ~= nil and not treesdying[tree] and IsLikelyTreeFeature(tree, featureDefID) then
 				local dissapearSpeed = 1.7
 				local size = "medium"
 				if treeScaleY[featureDefID] then
@@ -356,9 +373,13 @@ if gadgetHandler:IsSyncedCode() then
 					dissapearSpeed = 0.15 + Spring.GetFeatureHeight(tree) / math_random(3700, 4700)
 				end
 
-				local destroyFrame = GetGameFrame() + falltime + 150 + (dissapearSpeed * 4000)
+				local destroyFrame = math_min(
+					GetGameFrame() + falltime + 150 + (dissapearSpeed * 4000),
+					GetGameFrame() + maxLifetimeFrames
+				)
 
 				local dmg = treeMass[featureDefID] * 2
+				tree = replaceStaticTree(tree, featureDefID, fx, fy, fz)
 				spSetFeatureResources(tree, 0, 0)
 				Spring.SetFeatureNoSelect(tree, true)
 				Spring.PlaySoundFile("treefall", 2, fx, fy, fz, "sfx")
@@ -392,10 +413,11 @@ if gadgetHandler:IsSyncedCode() then
 	local lavaCheckInterval = 30
 
 	local function checkLavaTreesDestroy()
-		local lavaLevel = Spring.GetGameRulesParam("lavaLevel")
-		if not lavaLevel or lavaLevel <= -99999 then
+		if not BAR.Lava.isLavaMap then
 			return
 		end
+		-- the lavaLevel rules param stays at -99999 until map_lava's first GameFrame
+		local lavaLevel = BAR.Lava.level
 		local allFeatures = Spring.GetAllFeatures()
 		for i = 1, #allFeatures do
 			local featureID = allFeatures[i]
@@ -467,8 +489,6 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:Initialize()
-		-- At game start, just remove trees already submerged by lava (no fire animation)
-		checkLavaTreesDestroy()
 		NormalizeZeroHealthTrees()
 		if TREEFELLER_DEBUG then
 			dbg("startup normalization completed")
@@ -476,6 +496,8 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:GameStart()
+		-- not in Initialize: LuaGaia loads after LuaRules, so trees placed by map gadgets do not exist there yet
+		checkLavaTreesDestroy()
 		local fixedCount = NormalizeZeroHealthTrees()
 		postStartNormalized = true
 	end
@@ -579,16 +601,7 @@ if gadgetHandler:IsSyncedCode() then
 						--Echo('tree created... ',featureID)
 					else
 						Damage = 0 -- so it doesn't take multiple frames for tree to get killed.
-						-- Map-placed tree features are treated as STATIC geometry by the GL4
-						-- renderer: their draw matrix is baked once and never refreshed, so
-						-- the per-frame Spring.SetFeatureDirection spin that topples the trunk
-						-- stays invisible. Replace the original with a freshly Lua-created
-						-- feature, which renders dynamically and visibly falls. (This is the
-						-- same reason the crush path above must recreate.)
-						DestroyFeature(featureID)
-						featureID = CreateFeature(featureDefID, fx, fy, fz)
-						SetFeatureDirection(featureID, dx, dy, dz, rx, ry, rz)
-						SetFeatureBlocking(featureID, false, false, false, false, false, false, false)
+						featureID = replaceStaticTree(featureID, featureDefID, fx, fy, fz)
 					end
 					-- TREE CAUGHT FIRE FROM OTHER TREE
 					if treeWeapons[weaponDefID] then
@@ -679,15 +692,23 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		-- Periodically check for lava rise and ignite newly submerged trees
-		if gf % lavaCheckInterval == 0 then
+		-- (not in frame 0: trees destroyed in GameStart still exist until it ends)
+		if gf > 0 and gf % lavaCheckInterval == 0 then
 			checkLavaTreesFire(gf)
 		end
 
 		local removeFeatures
 		local removeCount = 0
 		for featureID, featureinfo in pairs(treesdying) do
-			local fx, fy, fz = GetFeaturePosition(featureID)
-			if not fx then
+			local isResting = featureinfo.sinkStartFrame and gf < featureinfo.sinkStartFrame and not featureinfo.fire
+			local fx, fy, fz
+			if isResting then
+				-- terrain changes stand the tree back upright, see the re-apply below
+				SetFeatureDirection(featureID, featureinfo.falldirx, 6.1, featureinfo.falldirz)
+			else
+				fx, fy, fz = GetFeaturePosition(featureID)
+			end
+			if not fx and not isResting then
 				if featureinfo.fireSent then
 					spSendToUnsynced("treefire_stop", featureID)
 					featureinfo.fireSent = false
@@ -698,7 +719,7 @@ if gadgetHandler:IsSyncedCode() then
 				removeCount = removeCount + 1
 				removeFeatures[removeCount] = featureID
 				DestroyFeature(featureID)
-			else
+			elseif fx then
 				-- Resolve a SINGLE, stable fall direction once and cache it. Recomputing
 				-- this every frame (and having separate fallbacks in the fire-send vs the
 				-- trunk tilt) is what let the trunk and the line of fire point different
@@ -789,7 +810,7 @@ if gadgetHandler:IsSyncedCode() then
 				-- and are unaffected. alwaysUpdateMat (set by the fire gadget) refreshes
 				-- the shader's per-feature uniform each frame. Health is kept >0 and
 				-- checkDestruction is false so this never destroys the feature itself.
-				if featureinfo.fire then
+				if featureinfo.fire and not featureinfo.charred then
 					if not featureinfo.maxhealth then
 						local _, mh = GetFeatureHealth(featureID)
 						featureinfo.maxhealth = (mh and mh > 0) and mh or 1
@@ -801,6 +822,7 @@ if gadgetHandler:IsSyncedCode() then
 						charT = 1
 					end
 					SetFeatureHealth(featureID, featureinfo.maxhealth * (1 - 0.97 * charT), false)
+					featureinfo.charred = charT == 1
 				end
 				local fireFrequency = 5
 				if featureinfo.fire then
@@ -872,6 +894,7 @@ if gadgetHandler:IsSyncedCode() then
 						local fadeFrame = fallenFrame + fireFadeFrames
 						local extinguishFrame = fallenFrame + fireExtinguishFrames
 						local sinkStartFrame = fallenFrame + fireSinkStartFrames
+						featureinfo.sinkStartFrame = sinkStartFrame
 
 						if featureinfo.fire and not featureinfo.fadeSent and gf >= fadeFrame then
 							spSendToUnsynced("treefire_fade", featureID)

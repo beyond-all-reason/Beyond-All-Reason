@@ -29,6 +29,10 @@ end
 -- gadget does things with start points and start boxes
 Spring.SetLogSectionFilterLevel(gadget:GetInfo().name, LOG.INFO)
 
+local StartboxLib = require("luarules/gadgets/include/startbox_utilities")
+
+local SPAWN_CHOOSE_IN_GAME = 2
+
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
@@ -196,13 +200,40 @@ local function shuffleStartBoxes(allyTeamList)
 	)
 end
 
+-- Publishes who plays in whose box; startbox_utilities applies it, synced and unsynced.
+local function shufflePolygonStartBoxes(allyTeamList)
+	-- the params outlive a LuaRules reload, and LuaUI has already drawn the boxes by then
+	if Spring.GetGameRulesParam(StartboxLib.SHUFFLED_BOX_PARAM .. allyTeamList[1]) then
+		return
+	end
+
+	local shuffled = table.copy(allyTeamList)
+	table.shuffle(shuffled)
+
+	for i, allyTeamID in ipairs(allyTeamList) do
+		Spring.SetGameRulesParam(StartboxLib.SHUFFLED_BOX_PARAM .. allyTeamID, shuffled[i])
+	end
+
+	Spring.Log(
+		gadget:GetInfo().name,
+		LOG.INFO,
+		"shuffled polygon start boxes for ally teams (humans and AIs, but not Raptors and Scavengers)"
+	)
+end
+
 function gadget:Initialize()
 	-- list of ally teams (humans and AIs, but not Raptors and Scavengers)
 	local allyTeamList = BAR.Utilities.GetAllyTeamList()
 
 	setFFAStartPoints(allyTeamList)
+
 	if Spring.GetModOptions().teamffa_start_boxes_shuffle then
-		shuffleStartBoxes(allyTeamList)
+		local _, _, isPolygonConfig = StartboxLib.GetConfig()
+		if not isPolygonConfig then
+			shuffleStartBoxes(allyTeamList)
+		elseif Game.startPosType == SPAWN_CHOOSE_IN_GAME then
+			shufflePolygonStartBoxes(allyTeamList)
+		end
 	end
 
 	-- our job here is done :)

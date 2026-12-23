@@ -122,6 +122,44 @@ local function getDimensions(scale)
 	return dimensions, largest
 end
 
+local function isSelectionHeightUnscaled(volumeType)
+	local kind = volumeType:sub(1, 1)
+	return kind == "b" or (kind == "c" and volumeType:sub(-1) == "y")
+end
+
+local function matchSelectionVolumeHeight(ud)
+	local collisionType = string.lower(ud.collisionvolumetype or "sphere")
+	local selectionType = string.lower(ud.selectionvolumetype or collisionType)
+	if not isSelectionHeightUnscaled(selectionType) then
+		return
+	end
+
+	local col, colMax = getDimensions(ud.collisionvolumescales)
+	local sel, selMax = getDimensions(ud.selectionvolumescales)
+	-- Recoil uses a model-based volume when all three scales are at most 1.
+	if not col or not sel or colMax <= 1 or selMax <= 1 then
+		return
+	end
+
+	---@type number
+	local height = math.max(1, col[2] or 0)
+	local kind, axis = collisionType:sub(1, 1), collisionType:sub(-1)
+	if kind == "c" and axis ~= "y" then
+		-- A horizontal cylinder's two cross-section axes share the larger scale.
+		height = math.max(height, col[axis == "x" and 3 or 1] or 0)
+	elseif kind == "e" then
+		-- Recoil clamps ellipsoid axes to 2% of the largest axis.
+		height = math.max(height, colMax * 0.02)
+	elseif kind ~= "b" and kind ~= "c" then
+		height = colMax
+	end
+
+	local x, z = sel[1] or 1, sel[3] or 1
+	if height ~= math.max(1, sel[2] or 0) and math.max(x, height, z) > 1 then
+		ud.selectionvolumescales = x .. " " .. height .. " " .. z
+	end
+end
+
 local function enlargeSelectionVolumes()
 	local VISUALIZE_SELECTION_VOLUME = false
 	local CYL_SCALE = 1.1
@@ -187,6 +225,10 @@ local function enlargeSelectionVolumes()
 						.. math.ceil(y * scale)
 						.. " "
 						.. math.ceil(z * scale)
+					local speed = tonumber(ud.speed) or math.abs(tonumber(ud.maxvelocity) or 0)
+					if not ud.canfly and speed <= 0 and not ud.customparams.selectionscalemult then
+						matchSelectionVolumeHeight(ud)
+					end
 				end
 			end
 		else
@@ -256,9 +298,28 @@ local function publishTweakFailures()
 	end
 end
 
--- What a tweakunits overwrote, so the game info panel can say what a value used to be
--- rather than only what it is now. This is the one case where the before is knowable
--- cheaply: the tweak is a table, so the paths it sets are the paths to read first.
+-- A value as the tweak records write it: as Lua would (a string in quotes), empty for nothing and "{}" for a table,
+-- with no tab or line break inside, since those separate the records.
+local function recordValue(v)
+	if v == nil then
+		return ""
+	elseif type(v) == "table" then
+		return "{}"
+	elseif type(v) == "string" then
+		local s = string.gsub(v, "\\", "\\\\")
+		s = string.gsub(s, '"', '\\"')
+		s = string.gsub(s, "\t", "\\t")
+		s = string.gsub(s, "\r", "\\r")
+		s = string.gsub(s, "\n", "\\n")
+		return '"' .. s .. '"'
+	end
+	return tostring(v)
+end
+
+-- What a tweakunits overwrote, so the game info panel and the unit stats can say what a
+-- value used to be rather than only what it is now. This is the one case where the before
+-- is knowable cheaply: the tweak is a table, so the paths it sets are the paths to read first.
+-- One "path\told\tnew" record per value set.
 --
 -- It rides on the unit's own customparams because that is where per-unit data belongs and
 -- because the defs are the only thing this environment can hand to LuaUI at all.
@@ -271,7 +332,84 @@ local function recordOverwritten(unitDef, tweak, path, out)
 			recordOverwritten(type(current) == "table" and current or nil, value, here, out)
 		elseif type(current) ~= "table" then
 			-- Empty means there was nothing there before, which the panel reads as new.
-			out[#out + 1] = here .. "\t" .. (current == nil and "" or tostring(current))
+			out[#out + 1] = here .. "\t" .. recordValue(current) .. "\t" .. recordValue(value)
+		end
+	end
+end
+
+-- What a tweakdefs snippet changed. A snippet is code, so the only way to know is to compare
+-- every unit with a copy from before it ran - paid for only in a game that sets one.
+local function copyUnitDefs()
+	local copies = {}
+	for name, unitDef in pairs(UnitDefs) do
+		if type(unitDef) == "table" then
+			copies[name] = table.copy(unitDef)
+		end
+	end
+	return copies
+end
+
+local function joinPath(path, key)
+	key = string.lower(tostring(key))
+	return path == "" and key or (path .. "." .. key)
+end
+
+-- The values that differ between a unit's copy from before a snippet and the unit after it,
+-- as "path\told\tnew" records (keys lowercased, as the defs have them). A sub-table that came
+-- is recorded as its values, one that went as "{}". (A path is only made where something
+-- differs: most of a unit does not.)
+local function recordChanged(before, after, path, out, depth)
+	if depth > 8 then
+		return
+	end
+	for key, old in pairs(before) do
+		local new = after[key]
+		if old ~= new then
+			if type(old) == "table" and type(new) == "table" then
+				recordChanged(old, new, joinPath(path, key), out, depth + 1)
+			else
+				out[#out + 1] = joinPath(path, key) .. "\t" .. recordValue(old) .. "\t" .. recordValue(new)
+			end
+		end
+	end
+	for key, new in pairs(after) do
+		if before[key] == nil then
+			local lower = string.lower(tostring(key))
+			local here = joinPath(path, key)
+			-- A snippet writing metalCost sets what normalizing later puts in metalcost.
+			local old = lower ~= key and before[lower] or nil
+			if type(new) == "table" then
+				recordChanged(type(old) == "table" and old or {}, new, here, out, depth + 1)
+			elseif old ~= new then
+				out[#out + 1] = here .. "\t" .. recordValue(old) .. "\t" .. recordValue(new)
+			end
+		end
+	end
+end
+
+-- Leaves what a snippet changed on the units it changed, appended per slot: tweakdefs_changed
+-- holds "slot\tpath\told\tnew" records, tweakdefs_added the slots that added the unit.
+local function recordTweakdefs(slot, before)
+	for name, unitDef in pairs(UnitDefs) do
+		if type(unitDef) == "table" then
+			local was = before[name]
+			local changed = {}
+			if was then
+				recordChanged(was, unitDef, "", changed, 1)
+			end
+			if not was or #changed > 0 then
+				unitDef.customparams = unitDef.customparams or {}
+				local cp = unitDef.customparams
+				if not was then
+					cp.tweakdefs_added = (cp.tweakdefs_added and cp.tweakdefs_added .. "\n" or "") .. slot
+				else
+					for i = 1, #changed do
+						changed[i] = slot .. "\t" .. changed[i]
+					end
+					cp.tweakdefs_changed = (cp.tweakdefs_changed and cp.tweakdefs_changed .. "\n" or "")
+						.. table.concat(changed, "\n")
+				end
+			end
 		end
 	end
 end
@@ -323,9 +461,11 @@ local function preProcessTweakOptions()
 					Spring.Echo("Loading " .. name .. " modoption")
 					Spring.Echo(postsFuncStr)
 					if postfunc then
+						local before = copyUnitDefs()
 						local success, result = pcall(postfunc)
 						if success then
 							shouldNormalizeUnitDefs = true -- tweakdefs can add or denormalize units
+							recordTweakdefs(name, before)
 						else
 							Spring.Echo("Error executing tweakdef", name, postsFuncStr, "Error :" .. result)
 							recordTweakFailure(name, result)
@@ -398,6 +538,14 @@ local function exportYardmaps()
 	end
 end
 
+local function processDeprecatedProperties()
+	for _, unitDef in pairs(UnitDefs) do
+		unitDef.customparams.maxthisunit = unitDef.maxthisunit or unitDef.unitrestricted
+		unitDef.maxthisunit = nil
+		unitDef.unitrestricted = nil
+	end
+end
+
 --------------------------------------------------------------
 -- UnitDef processing
 --------------------------------------------------------------
@@ -416,4 +564,5 @@ postProcessAllUnitDefs()
 postProcessRegularUnitDefs()
 postProcessScavengerUnitDefs()
 exportYardmaps()
+processDeprecatedProperties()
 publishTweakFailures()

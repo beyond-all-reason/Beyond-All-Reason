@@ -5,7 +5,6 @@ return {
 		buildpic = "CORVP.DDS",
 		buildtime = 5500,
 		canmove = true,
-		canReclaim = false,
 		collisionvolumeoffsets = "0 5 0",
 		collisionvolumescales = "96 40 96",
 		collisionvolumetype = "Box",

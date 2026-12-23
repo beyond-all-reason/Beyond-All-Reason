@@ -62,6 +62,7 @@ local function loadMission()
 	modules.Tracking = {}
 	modules.Camera = camera
 	modules.Cutscenes = { CutsceneChanged = function() end }
+	modules.CameraAreas = MissionSpecEnv.include(env, "luarules/mission_api/camera_areas.lua")
 
 	local conditionsLoader = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
 	local definitions = conditionsLoader.LoadConditionDefinitions()
@@ -91,7 +92,7 @@ end
 ---Runs a step as the action of a trigger, which is the batch every mission action runs in.
 local function runMissionAction(step)
 	actions.mission = step
-	GG["MissionAPI"].ActivateTrigger(GG["MissionAPI"].Triggers.mission)
+	GG["MissionAPI"].ActivateTrigger("mission")
 end
 
 ---@return integer cameraActionID

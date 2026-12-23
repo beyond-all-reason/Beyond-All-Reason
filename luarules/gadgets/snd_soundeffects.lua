@@ -33,8 +33,14 @@ local AllyUnitFinishedSoundDelayFrames = 1
 local AllyUnitCreatedSoundDelayFrames = 1
 
 -- InitValues
-local PreviouslySelectedUnits = {}
-local ActiveStateTrackingUnitList = {}
+local prevSelectedSet = {}
+local prevSelectedCount = 0
+local ActiveStateCheckInterval = 8 -- frames between two on/off checks of the same unit
+local ActiveStateTrackingUnitList = {} -- [unitID % interval][unitID] = 1 (off) or 2 (on)
+for i = 0, ActiveStateCheckInterval - 1 do
+	ActiveStateTrackingUnitList[i] = {}
+end
+local orderedOnOffUnits = {} -- units given an on/off order since the last frame
 local selectionChanged = false
 
 local SelectSoundDelayLastFrame = 0
@@ -77,8 +83,8 @@ local spGetUnitPosition = Spring.GetUnitPosition
 local spIsUnitInView = Spring.IsUnitInView
 local spIsUnitInLos = Spring.IsUnitInLos
 local spGetSelectedUnits = Spring.GetSelectedUnits
+local spGetSelectedUnitsCount = Spring.GetSelectedUnitsCount
 local spGetMouseState = Spring.GetMouseState
-local spGetGameFrame = Spring.GetGameFrame
 local spPlaySoundFile = Spring.PlaySoundFile
 
 local math_random = math.random
@@ -130,6 +136,7 @@ function gadget:Initialize()
 			Script.LuaUI.SetTargetLineSound(teamID, playerID, unitID, cmdID)
 		end
 	end)
+	gadgetHandler:RegisterUnitCommand(CMD.ONOFF)
 end
 
 function gadget:Shutdown()
@@ -156,95 +163,107 @@ function gadget:Update()
 	end
 end
 
+local function clearPrevSelectedSet()
+	for unitID in pairs(prevSelectedSet) do
+		prevSelectedSet[unitID] = nil
+	end
+	prevSelectedCount = 0
+end
+
+local function setPrevSelectedSet(selectedUnits, count)
+	for unitID in pairs(prevSelectedSet) do
+		prevSelectedSet[unitID] = nil
+	end
+
+	for i = 1, count do
+		prevSelectedSet[selectedUnits[i]] = true
+	end
+
+	prevSelectedCount = count
+end
+
+local function playActiveStateSound(trackedUnits, unitID, previousActiveState)
+	local currentlyActive = spGetUnitIsActive(unitID) and 2 or 1
+	if previousActiveState == currentlyActive then
+		return
+	end
+	trackedUnits[unitID] = currentlyActive
+	local soundDefs = GUIUnitSoundEffects[units[unitID]]
+	local sound = currentlyActive == 1 and soundDefs.BaseSoundDeactivate or soundDefs.BaseSoundActivate
+	if sound then
+		local posx, posy, posz = spGetUnitPosition(unitID)
+		if myTeamID == unitsTeam[unitID] then
+			spPlaySoundFile(pickSound(sound), 1, posx, posy, posz, "sfx")
+		elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
+			spPlaySoundFile(pickSound(sound), 0.5, posx, posy, posz, "sfx")
+		end
+	end
+end
+
+function gadget:UnitCommand(unitID)
+	if enabled then
+		orderedOnOffUnits[unitID] = true
+	end
+end
+
 function gadget:GameFrame(n)
 	if not enabled then
 		return
 	end
 
-	CurrentGameFrame = spGetGameFrame()
+	CurrentGameFrame = n
+
 	if not selectionChanged then
-		selectionChanged = false
-		local selectedUnits = spGetSelectedUnits()
-		local selectedUnitsCount = #selectedUnits
+		local selectedUnitsCount = spGetSelectedUnitsCount()
 		if selectedUnitsCount == 0 then
-			selectionChanged = false
-			PreviouslySelectedUnits = nil
-		elseif selectedUnitsCount > 0 then
-			table.sort(selectedUnits)
-			if not PreviouslySelectedUnits then
+			if prevSelectedCount > 0 then
+				clearPrevSelectedSet()
+			end
+		else
+			local selectedUnits = spGetSelectedUnits()
+			selectedUnitsCount = #selectedUnits
+			if selectedUnitsCount ~= prevSelectedCount then
 				selectionChanged = true
-				PreviouslySelectedUnits = selectedUnits
+				setPrevSelectedSet(selectedUnits, selectedUnitsCount)
 			else
 				for i = 1, selectedUnitsCount do
-					if not PreviouslySelectedUnits[i] then
+					if not prevSelectedSet[selectedUnits[i]] then
 						selectionChanged = true
-						PreviouslySelectedUnits = selectedUnits
-					elseif
-						selectedUnits[i] ~= PreviouslySelectedUnits[i] or #selectedUnits ~= #PreviouslySelectedUnits
-					then
-						selectionChanged = true
-						PreviouslySelectedUnits = selectedUnits
+						setPrevSelectedSet(selectedUnits, selectedUnitsCount)
 						break
-					else
-						selectionChanged = false
-						PreviouslySelectedUnits = selectedUnits
 					end
 				end
 			end
 		end
-	elseif selectionChanged then
+	else
 		local _, _, LMBPress, _, _, offscreen = spGetMouseState()
 		if not LMBPress and not offscreen then
 			selectionChanged = false
-			local units = spGetSelectedUnits()
-			table.sort(units)
-			PreviouslySelectedUnits = units
-			local unitcount = #units
+			local selectedUnits = spGetSelectedUnits()
+			local unitcount = #selectedUnits
+			setPrevSelectedSet(selectedUnits, unitcount)
 			if unitcount > 1 then
-				local unitID = units[math_random(1, unitcount)]
+				local unitID = selectedUnits[math_random(1, unitcount)]
 				PlaySelectSound(unitID)
 			elseif unitcount == 1 then
-				local unitID = units[1]
+				local unitID = selectedUnits[1]
 				PlaySelectSound(unitID)
 			end
 		end
 	end
 
-	for unitID, previousActiveState in pairs(ActiveStateTrackingUnitList) do
-		local unitDefID = units[unitID]
-
-		local currentlyActive = spGetUnitIsActive(unitID) and 2 or 1
-
-		if previousActiveState ~= currentlyActive then
-			local posx, posy, posz = spGetUnitPosition(unitID)
-			if currentlyActive == 1 then
-				ActiveStateTrackingUnitList[unitID] = 1
-				if myTeamID == unitsTeam[unitID] then
-					if GUIUnitSoundEffects[unitDefID].BaseSoundDeactivate then
-						local sound = GUIUnitSoundEffects[unitDefID].BaseSoundDeactivate
-						spPlaySoundFile(pickSound(sound), 1, posx, posy, posz, "sfx")
-					end
-				elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
-					if GUIUnitSoundEffects[unitDefID].BaseSoundDeactivate then
-						local sound = GUIUnitSoundEffects[unitDefID].BaseSoundDeactivate
-						spPlaySoundFile(pickSound(sound), 0.5, posx, posy, posz, "sfx")
-					end
-				end
-			elseif currentlyActive == 2 then
-				ActiveStateTrackingUnitList[unitID] = 2
-				if myTeamID == unitsTeam[unitID] then
-					if GUIUnitSoundEffects[unitDefID].BaseSoundActivate then
-						local sound = GUIUnitSoundEffects[unitDefID].BaseSoundActivate
-						spPlaySoundFile(pickSound(sound), 1, posx, posy, posz, "sfx")
-					end
-				elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
-					if GUIUnitSoundEffects[unitDefID].BaseSoundActivate then
-						local sound = GUIUnitSoundEffects[unitDefID].BaseSoundActivate
-						spPlaySoundFile(pickSound(sound), 0.5, posx, posy, posz, "sfx")
-					end
-				end
-			end
+	-- An ordered switch is heard on the next frame; the staggered check below finds the other ones.
+	for unitID in pairs(orderedOnOffUnits) do
+		orderedOnOffUnits[unitID] = nil
+		local trackedUnits = ActiveStateTrackingUnitList[unitID % ActiveStateCheckInterval]
+		if trackedUnits[unitID] then
+			playActiveStateSound(trackedUnits, unitID, trackedUnits[unitID])
 		end
+	end
+
+	local trackedUnits = ActiveStateTrackingUnitList[n % ActiveStateCheckInterval]
+	for unitID, previousActiveState in pairs(trackedUnits) do
+		playActiveStateSound(trackedUnits, unitID, previousActiveState)
 	end
 end
 
@@ -356,7 +375,8 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 				end
 			end
 			if GUIUnitSoundEffects[unitDefID].BaseSoundActivate then
-				ActiveStateTrackingUnitList[unitID] = 1
+				ActiveStateTrackingUnitList[unitID % ActiveStateCheckInterval][unitID] = 1
+				orderedOnOffUnits[unitID] = true -- units that switch on when built
 			end
 		end
 	end
@@ -366,7 +386,5 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	units[unitID] = nil
 	unitsTeam[unitID] = nil
 	unitsAllyTeam[unitID] = nil
-	if ActiveStateTrackingUnitList[unitID] then
-		ActiveStateTrackingUnitList[unitID] = nil
-	end
+	ActiveStateTrackingUnitList[unitID % ActiveStateCheckInterval][unitID] = nil
 end

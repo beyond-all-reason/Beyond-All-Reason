@@ -75,84 +75,93 @@
   },
   {
     "file": "objects3d/Units/armatlas_tractorbeam.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10031,
     "github_username": "PtaQQ",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-15T19:44:56.253Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T23:14:41.656Z"
   },
   {
     "file": "objects3d/Units/armdfly_tractorbeam.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10031,
     "github_username": "PtaQQ",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-15T19:44:56.253Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T23:14:41.656Z"
   },
   {
     "file": "objects3d/Units/armhvytrans_tractorbeam.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10031,
     "github_username": "PtaQQ",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-15T19:44:56.253Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T23:14:41.656Z"
   },
   {
     "file": "objects3d/Units/corhvytrans_tractorbeam.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10031,
     "github_username": "PtaQQ",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-15T19:44:56.253Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T23:14:41.656Z"
   },
   {
     "file": "objects3d/Units/corseah_tractorbeam.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10031,
     "github_username": "PtaQQ",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-15T19:44:56.253Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T23:14:41.656Z"
   },
   {
     "file": "objects3d/Units/corvalk_tractorbeam.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10031,
     "github_username": "PtaQQ",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-15T19:44:56.253Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T23:14:41.656Z"
   },
   {
     "file": "objects3d/Units/legatrans_tractorbeam.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10031,
     "github_username": "PtaQQ",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-15T19:44:56.253Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T23:14:41.656Z"
   },
   {
     "file": "objects3d/Units/leglts_tractorbeam.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10031,
     "github_username": "PtaQQ",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-15T19:44:56.253Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T23:14:41.656Z"
   },
   {
     "file": "objects3d/Units/legstronghold_tractorbeam.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10031,
     "github_username": "PtaQQ",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-15T19:44:56.253Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T23:14:41.656Z"
   },
   {
     "file": "bitmaps/groundfx/scavbossfirezone.png",
@@ -356,57 +365,63 @@
   },
   {
     "file": "icons/armmygalomorph.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "icons/inverted/armmygalomorph.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "objects3d/Units/armmygalomorph.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "objects3d/Units/armmygalomorph_dead.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "unitpics/armmygalomorph.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "unitpics/scavengers/armmygalomorph.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 9392,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-25T19:28:47.686Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-16T19:01:36.237Z"
   },
   {
     "file": "unittextures/decals/armwar_10.5_10.5_aoplane.png",
@@ -422,75 +437,73 @@
   },
   {
     "file": "icons/air_t15_trans.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10248,
     "github_username": "TheChronographer",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-27T03:23:30.152Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T10:49:58.989Z"
   },
   {
     "file": "icons/inverted/air_t15_trans.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10248,
     "github_username": "TheChronographer",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-11-27T03:23:30.152Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-09T10:49:58.989Z"
   },
   {
     "file": "objects3d/Units/legterminus.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "CC-BY-SA-4.0",
     "signed_at": "2026-12-03T14:15:32.821Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-10T20:30:03.182Z"
   },
   {
     "file": "objects3d/Units/legterminus_dead.s3o",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "CC-BY-SA-4.0",
     "signed_at": "2026-12-03T14:15:32.821Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-10T20:30:03.182Z"
   },
   {
     "file": "unitpics/legterminus.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-12-03T14:15:32.821Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-10T20:30:03.182Z"
   },
   {
     "file": "unitpics/scavengers/legterminus.dds",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-12-03T14:15:32.821Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-10T20:30:03.182Z"
   },
   {
     "file": "unittextures/decals/legterminus_13.5_12_aoplane.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10310,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-12-03T14:15:32.821Z",
-    "source": "confirm-license-command"
-  },
-  {
-    "file": "sounds/weapons/aarocket2.wav",
-    "status": "intent",
-    "pr": 10309,
-    "github_username": "LitLuigi73",
-    "license": "LicenseRef-BAR-CLA-1.0",
-    "signed_at": "2026-12-03T00:07:23.360Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-10T20:30:03.182Z"
   },
   {
     "file": "music/original/events/raptors/peace/West Basinger - Blight.ogg",
@@ -1115,5 +1128,25 @@
     "signed_at": "2026-12-04T17:27:59.878Z",
     "source": "confirm-license-command",
     "derived_from": "unitpics/legnavaldefturret.dds"
+  },
+  {
+    "file": "unitpics/corhltfus.dds",
+    "status": "intent",
+    "pr": 10472,
+    "github_username": "LitLuigi73",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-14T07:46:29.538Z",
+    "source": "confirm-license-command",
+    "remade": true
+  },
+  {
+    "file": "bitmaps/default/BARshockwave1.dds",
+    "status": "intent",
+    "pr": 10506,
+    "github_username": "efrec",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-18T05:27:40.818Z",
+    "source": "confirm-license-command",
+    "derived_from": "bitmaps/default/BARshockwave1.tga"
   }
 ]

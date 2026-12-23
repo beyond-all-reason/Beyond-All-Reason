@@ -5,6 +5,7 @@
 --   DrawMapMask(stripH)  the map's shape, runs inside gl.CreateList
 --   DrawTrackingBorder()  DrawControls(mx, my, lmb)  DrawTimeline(lay, mx, my)  over the map
 --   DrawTrackedName()  DrawTrackedResources()
+--   EndDraw()  optional: after everything the window drew this frame
 --   DrawMinimized(mx, my)  instead of all of those while minimized
 --   UpdateBlur()  RemoveBlur()
 --   HitResize(mx, my)  HitMinimize(mx, my)  ButtonIndexAt(mx, my)  what the mouse is on (over the map)
@@ -345,7 +346,7 @@ function M.new(ui)
 			else
 				glFunc.Color(config.panelBorderColorLight)
 			end
-			glFunc.Texture(visibleButtons[i].texture)
+			glFunc.Texture(ui.ButtonTexture(visibleButtons[i]))
 			glFunc.TexRect(bx, 0, bx + usedButtonSizeLocal, usedButtonSizeLocal)
 			bx = bx + usedButtonSizeLocal
 		end
@@ -424,8 +425,10 @@ function M.new(ui)
 
 		-- Calculate bar dimensions - compact version at top of PIP
 		local pipWidth = render.dim.r - render.dim.l
-		local padding = math.floor(20 * render.widgetScale) * math.max(1, (render.vsx / 2700))
-		local barHeight = math.floor(math.max(5, 7 * render.widgetScale)) * math.max(1, (render.vsx / 2400))
+		-- the fixed part keeps it relatively larger on small screens
+		local sizeScale = 0.15 + 1.4 * render.widgetScale
+		local padding = math.floor(20 * sizeScale)
+		local barHeight = math.floor(math.max(5, 7 * sizeScale))
 		local totalBarWidth = math.min(math.floor(pipWidth * 0.32), config.minPanelSize * 0.5) -- Each bar is 32% of PIP width
 		local gapBetweenBars = math.floor(totalBarWidth * 0.28)
 
@@ -493,7 +496,7 @@ function M.new(ui)
 		local sliderY = barY + barHeight / 2
 
 		-- Energy conversion slider (yellow, on energy bar only)
-		if mmLevel and mmLevel < 0.745 and mmLevel > 0.755 then
+		if mmLevel and (mmLevel < 0.745 or mmLevel > 0.755) then -- default mmLevel = 0.75
 			local convX = energyBarLeft + (totalBarWidth * mmLevel)
 			glFunc.Color(0.94, 0.94, 0.66, 1)
 			-- Draw slider knob as a circle
@@ -549,7 +552,7 @@ function M.new(ui)
 			end
 
 			-- Energy share slider
-			if energyShare and energyShare < 0.94 or energyShare > 0.96 then -- default energyShare = 0.949999
+			if energyShare and (energyShare < 0.94 or energyShare > 0.96) then -- default energyShare = 0.949999
 				local shareX = energyBarLeft + (totalBarWidth * energyShare)
 				glFunc.Color(0.9, 0.2, 0.2, 0.9)
 				local steps = 10
@@ -594,7 +597,7 @@ function M.new(ui)
 			end
 
 			-- Create new display list with current resource text
-			local fontSize = math.floor(math.max(12, 20 * render.widgetScale)) * math.max(1, (render.vsx / 2700))
+			local fontSize = math.floor(math.max(12, math.min(20 * sizeScale, totalBarWidth * 0.23)))
 			local smallFontSize = math.floor(fontSize * 0.8)
 			local textY = barY + (barHeight / 2) + smallFontSize * 0.1
 			local incomeY = barY - smallFontSize * 0.65
@@ -901,7 +904,7 @@ function M.new(ui)
 					else
 						glFunc.Color(config.panelBorderColorLight)
 					end
-					glFunc.Texture(visibleButtons[i].texture)
+					glFunc.Texture(ui.ButtonTexture(visibleButtons[i]))
 					glFunc.TexRect(bx, render.dim.b, bx + render.usedButtonSize, render.dim.b + render.usedButtonSize)
 					bx = bx + render.usedButtonSize
 				end
@@ -940,7 +943,7 @@ function M.new(ui)
 					else
 						glFunc.Color(1, 1, 1, 1)
 					end
-					glFunc.Texture(visibleButtons[i].texture)
+					glFunc.Texture(ui.ButtonTexture(visibleButtons[i]))
 					glFunc.TexRect(bx, render.dim.b, bx + render.usedButtonSize, render.dim.b + render.usedButtonSize)
 					-- Draw hover highlight on top for better visibility
 					glFunc.Color(1, 1, 1, 0.2)

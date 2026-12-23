@@ -14,6 +14,11 @@ function M.new(ui)
 
 	ui.selCount = 0 -- selected units, set once a frame
 
+	-- the floating window the minimap's button switches on and off, nil when it isn't there
+	local function floatingWindow()
+		return widgetHandler.knownWidgets and widgetHandler.knownWidgets["Picture-in-Picture"]
+	end
+
 	local function buttonShown(btn, spec, fullview, showPlayerTrack)
 		local command = btn.command
 		if isMinimapMode then
@@ -36,9 +41,13 @@ function M.new(ui)
 				and not miscState.tvEnabled
 				and not (config.activityFocusHideForSpectators and cameraState.mySpecState)
 		elseif command == "pip_tv" then
-			return not config.tvModeSpectatorsOnly or cameraState.mySpecState
+			return (config.tvModeButton or miscState.tvEnabled)
+				and (not config.tvModeSpectatorsOnly or cameraState.mySpecState)
 		elseif command == "pip_history" then
 			return config.historyEnabled and miscState.hist.store
+		elseif command == "pip_toggle" then
+			-- a frame around the minimap can have its own
+			return floatingWindow() ~= nil and not miscState.externalFrame.active
 		end
 		return true
 	end
@@ -97,18 +106,54 @@ function M.new(ui)
 			return miscState.tvEnabled and true or false
 		elseif command == "pip_history" then
 			return miscState.hist.shown and true or false
+		elseif command == "pip_toggle" then
+			local window = floatingWindow()
+			return window ~= nil and window.active == true
 		end
 		return false
 	end
 
 	---@param btn table
 	---@return string
+	function ui.ButtonTexture(btn)
+		return btn.activeTexture and ui.IsButtonActive(btn) and btn.activeTexture or btn.texture
+	end
+
+	-- The info button's tooltip: its controls as a table (what, then the keys). The same table goes out
+	-- for as long as nothing in it changed.
+	local controls = {} ---@type table
+	local function controlsTooltip()
+		local title = BAR.I18N("ui.pip.controls.title")
+		local altZoom, leftClick = config.altKeyRequiredForZoom == true, config.leftButtonPansCamera == true
+		if controls.title ~= title or controls.altZoom ~= altZoom or controls.leftClick ~= leftClick then
+			local rows = {}
+			local function row(action, keys)
+				rows[#rows + 1] = { BAR.I18N("ui.pip.controls." .. action), BAR.I18N("ui.pip.controls.keys." .. keys) }
+			end
+			row("zoom", altZoom and "altScroll" or "scroll")
+			row("moveCamera", "middleClick")
+			if leftClick then
+				row("moveCameraZoomedOut", "leftClick")
+			end
+			row("pan", "middleDrag")
+			local note = BAR.I18N("ui.pip.controls.zoomNote")
+			if leftClick then
+				note = note .. "\n" .. BAR.I18N("ui.pip.controls.leftClickNote")
+			end
+			controls.title, controls.altZoom, controls.leftClick = title, altZoom, leftClick
+			controls.content = { title = title, rows = rows, note = note }
+		end
+		return controls.content
+	end
+
+	---@param btn table
+	---@return string|table text, or the tooltip's content table
 	function ui.ButtonTooltip(btn)
+		if btn.command == "pip_help" then
+			return controlsTooltip()
+		end
 		local key = ui.IsButtonActive(btn) and btn.tooltipActiveKey or btn.tooltipKey
 		local text = key and BAR.I18N(key) or ""
-		if btn.command == "pip_help" and config.leftButtonPansCamera then
-			text = text .. BAR.I18N("ui.pip.help_leftclick")
-		end
 		local suppressShortcut = isMinimapMode and btn.command == "pip_track"
 		local shortcut = not suppressShortcut and btn.actionName and getActionHotkey(btn.actionName)
 		if shortcut and shortcut ~= "" then
@@ -117,7 +162,7 @@ function M.new(ui)
 		return text
 	end
 
-	---@param text string
+	---@param text string|table text, or the tooltip's content table
 	function ui.ShowTooltip(text)
 		if WG.tooltip then
 			WG.tooltip.ShowTooltip("pip" .. pipNumber, text, nil, nil, nil)
@@ -133,7 +178,7 @@ function M.new(ui)
 			local entry = list[n] or {}
 			list[n] = entry
 			entry.command, entry.texture, entry.active, entry.tooltip =
-				btn.command, btn.texture, ui.IsButtonActive(btn), ui.ButtonTooltip(btn)
+				btn.command, ui.ButtonTexture(btn), ui.IsButtonActive(btn), ui.ButtonTooltip(btn)
 		end
 		for i = n + 1, #list do
 			list[i] = nil
@@ -211,11 +256,25 @@ function M.new(ui)
 		return h
 	end
 
-	-- the name above the map while the mouse is over a window tracking a player
+	local namedPlayerID ---@type integer?
+	local nameUntil = 0
+
+	-- the name takes the place of the resources: on hover, and for a while when another player gets tracked
+	---@return boolean
+	local function trackedNameShown()
+		local playerID = interactionState.trackingPlayerID
+		if playerID ~= namedPlayerID then
+			namedPlayerID = playerID
+			nameUntil = os.clock() + config.trackedNameDuration
+		end
+		return playerID ~= nil and (interactionState.isMouseOverPip or os.clock() < nameUntil)
+	end
+
+	-- the name above the map of a window tracking a player
 	---@return string? name
 	---@return number? teamID
 	function ui.TrackedPlayerName()
-		if not (interactionState.trackingPlayerID and interactionState.isMouseOverPip) then
+		if not trackedNameShown() then
 			return nil
 		end
 		local playerName, _, _, teamID = spFunc.GetPlayerInfo(interactionState.trackingPlayerID, false)
@@ -231,10 +290,10 @@ function M.new(ui)
 
 	local trackedResources = {}
 
-	-- the tracked player's resources while the mouse is off the window (a reused table), nil when nothing to show
+	-- the tracked player's resources while the name is not shown (a reused table), nil when nothing to show
 	---@return table?
 	function ui.TrackedResources()
-		if not interactionState.trackingPlayerID or interactionState.isMouseOverPip then
+		if not interactionState.trackingPlayerID or trackedNameShown() then
 			return nil
 		end
 		local _, _, _, teamID = spFunc.GetPlayerInfo(interactionState.trackingPlayerID, false)
@@ -267,9 +326,6 @@ function M.new(ui)
 
 			-- Get energy conversion level (mmLevel)
 			t.mmLevel = Spring.GetTeamRulesParam(teamID, "mmLevel")
-			if t.mmLevel == nil then
-				t.mmLevel = 1
-			end
 		end
 
 		-- Check if player has teammates (for share slider)

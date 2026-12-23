@@ -289,11 +289,10 @@ end
 -- consistent across the few frames it remains on screen. Tracked by proID;
 -- ghost rendering continues for BOLT_LIFE_FRAMES after the projectile is gone.
 --------------------------------------------------------------------------------
-local tracked = {} -- proID -> { cfg, px,py,pz, ex,ey,ez, seed, firstSeen, lastSeenFrame, ownerAllyTeam }
--- Recs seen within the last BOLT_LIFE_FRAMES frames, the only ghost candidates
+local tracked = {} -- proID -> { proID, cfg, px,py,pz, ex,ey,ez, seed, firstSeen, lastSeenFrame, ownerAllyTeam }
+-- The same recs as a list, all seen within the last BOLT_LIFE_FRAMES frames
 local recent = {}
 local nRecent = 0
-local removeList = {}
 
 -- Object pools: lightning bolts are short-lived (a few sim frames each), so the
 -- per-bolt tracked record and its branch geometry array would otherwise be
@@ -335,7 +334,7 @@ local lastBuildFrame = -1 -- last sim frame for which the VBO was rebuilt
 local lastDrawSimFrame = -1
 local sawSpareDrawFrame = false
 local pendingBuildFrame = nil
-local pendingCleanupFrame = nil
+local needsScan = true -- a gadget loaded while paused gets no GameFramePost
 
 -- Paused-state camera tracking: while paused, only rebuild when camera moves
 -- (bolt state is frozen, so unchanged camera == unchanged output).
@@ -1221,13 +1220,14 @@ local function emitBolt(beamData, offset, beamCount, cfg, t, lifeFrac)
 	return offset, beamCount
 end
 
-local function getOrTrack(proID, cfg, px, py, pz, ex, ey, ez, frame, ownerAllyTeam)
+local function trackBolt(proID, cfg, px, py, pz, ex, ey, ez, frame, ownerAllyTeam)
 	local rec = tracked[proID]
 	if not rec then
 		if recPoolN > 0 then
 			rec = recPool[recPoolN]
 			recPool[recPoolN] = nil
 			recPoolN = recPoolN - 1
+			rec.proID = proID
 			rec.cfg = cfg
 			rec.px, rec.py, rec.pz = px, py, pz
 			rec.ex, rec.ey, rec.ez = ex, ey, ez
@@ -1238,6 +1238,7 @@ local function getOrTrack(proID, cfg, px, py, pz, ex, ey, ez, frame, ownerAllyTe
 			-- rec.branches already nil (cleared on release)
 		else
 			rec = {
+				proID = proID,
 				cfg = cfg,
 				px = px,
 				py = py,
@@ -1252,6 +1253,8 @@ local function getOrTrack(proID, cfg, px, py, pz, ex, ey, ez, frame, ownerAllyTe
 			}
 		end
 		tracked[proID] = rec
+		nRecent = nRecent + 1
+		recent[nRecent] = rec
 	else
 		rec.px, rec.py, rec.pz = px, py, pz
 		rec.ex, rec.ey, rec.ez = ex, ey, ez
@@ -1267,17 +1270,85 @@ local function getOrTrack(proID, cfg, px, py, pz, ex, ey, ez, frame, ownerAllyTe
 			end
 		end
 	end
-	if not rec.inRecent then
-		rec.inRecent = true
-		nRecent = nRecent + 1
-		recent[nRecent] = rec
-	end
-	return rec
 end
 
-local function updateBolts()
-	-- No idle skip: lightning projectiles live a single sim frame, so any frame
-	-- without a scan loses the bolts fired in it.
+-- Lightning projectiles live a single sim frame, so any frame without a scan loses the
+-- bolts fired in it. The view and LOS culling is left to the build: the camera can still
+-- move before the bolts are drawn.
+local function scanBolts()
+	local frame = spGetGameFrame()
+
+	-- At age BOLT_LIFE_FRAMES the tail has fully faded, so the rec drops out.
+	local kept = 0
+	for i = 1, nRecent do
+		local rec = recent[i]
+		if frame - rec.lastSeenFrame < BOLT_LIFE_FRAMES then
+			kept = kept + 1
+			recent[kept] = rec
+		else
+			tracked[rec.proID] = nil
+			releaseRec(rec)
+		end
+	end
+	for i = kept + 1, nRecent do
+		recent[i] = nil
+	end
+	nRecent = kept
+
+	-- Prefer the shared dispatcher: it caches the map-wide weapon scan once
+	-- per tick (shared with beam laser) and pre-filters by weaponDefID so we
+	-- skip flamethrower/etc. projectiles for free.
+	local projectiles, matchDefIDs, nProjectiles
+	local PS = GG.ProjectileScan
+	local dispatcherFiltered = (PS ~= nil and dispatchHandle ~= nil)
+	if dispatcherFiltered then
+		projectiles, matchDefIDs, nProjectiles = PS.GetMatchesWithDefIDs(dispatchHandle)
+	else
+		projectiles = spGetProjectilesInRectangle(0, 0, mapSizeX, mapSizeZ, false, true)
+		nProjectiles = projectiles and #projectiles or 0
+	end
+
+	local needLos = not cachedSpecFullView
+
+	for i = 1, nProjectiles do
+		local proID = projectiles[i]
+		local wDefID, cfg
+		if dispatcherFiltered then
+			wDefID = matchDefIDs[i]
+			cfg = weaponConfigs[wDefID]
+		else
+			wDefID = spGetProjectileDefID(proID)
+			cfg = wDefID and weaponConfigs[wDefID]
+		end
+		if cfg then
+			local px, py, pz = spGetProjectilePosition(proID)
+			if px then
+				local vx, vy, vz = spGetProjectileVelocity(proID)
+				if vx then
+					-- Cached owner ally team on rec (owner/team don't change for a projectile).
+					-- Avoids 3 engine calls per bolt per frame after the first sighting.
+					-- Stays nil for the ownerless chain/spark bolts (spawned by
+					-- unit_lightning_splash_dmg with owner=-1).
+					local rec = tracked[proID]
+					local proAlly
+					if rec then
+						proAlly = rec.ownerAllyTeam
+					elseif needLos then
+						local ownerID = spGetProjectileOwnerID(proID) or -1
+						if ownerID >= 0 then
+							local proTeam = spGetProjectileTeamID(proID)
+							proAlly = proTeam and spGetTeamAllyTeamID(proTeam)
+						end
+					end
+					trackBolt(proID, cfg, px, py, pz, px + vx, py + vy, pz + vz, frame, proAlly)
+				end
+			end
+		end
+	end
+end
+
+-- One instance per arm of every recent bolt that is in view and in LOS.
+local function buildBolts()
 	local _, _, isPaused = spGetGameSpeed()
 	local usePausedCache = isPaused and lastUpdateWasPaused
 	lastUpdateWasPaused = isPaused
@@ -1315,148 +1386,54 @@ local function updateBolts()
 
 	local frame = spGetGameFrame()
 
-	-- Scan map-wide for projectiles ONCE (at sim rate via DrawWorld gate).
-	-- Prefer the shared dispatcher: it caches the map-wide weapon scan once
-	-- per tick (shared with beam laser) and pre-filters by weaponDefID so we
-	-- skip flamethrower/etc. projectiles for free.
-	local projectiles, matchDefIDs, nProjectiles
-	local PS = GG.ProjectileScan
-	local dispatcherFiltered = (PS ~= nil and dispatchHandle ~= nil)
-	if dispatcherFiltered then
-		projectiles, matchDefIDs, nProjectiles = PS.GetMatchesWithDefIDs(dispatchHandle)
-	else
-		projectiles = spGetProjectilesInRectangle(0, 0, mapSizeX, mapSizeZ, false, true)
-		nProjectiles = projectiles and #projectiles or 0
-	end
-
 	local beamData = boltVBO.instanceData
 	local beamCount = 0
 	local offset = 0
 	local myAlly = cachedAllyTeamID
 	local needLos = not cachedSpecFullView
 
-	-- Iterate the rectangle scan result directly (no intermediate table).
-	-- For each projectile: filter on weaponConfigs, then per-bolt LOS + AABB.
-	for i = 1, nProjectiles do
-		local proID = projectiles[i]
-		local wDefID, cfg
-		if dispatcherFiltered then
-			wDefID = matchDefIDs[i]
-			cfg = weaponConfigs[wDefID]
-		else
-			wDefID = spGetProjectileDefID(proID)
-			cfg = wDefID and weaponConfigs[wDefID]
-		end
-		if cfg then
-			local px, py, pz = spGetProjectilePosition(proID)
-			if px then
-				local vx, vy, vz = spGetProjectileVelocity(proID)
-				if vx then
-					local ex, ey, ez = px + vx, py + vy, pz + vz
-
-					-- Cached owner ally team on rec (owner/team don't change for a projectile).
-					-- Avoids 3 engine calls per bolt per frame after the first sighting.
-					local rec = tracked[proID]
-					local proAlly
-					if rec then
-						proAlly = rec.ownerAllyTeam
-					elseif needLos then
-						local ownerID = spGetProjectileOwnerID(proID) or -1
-						if ownerID >= 0 then
-							local proTeam = spGetProjectileTeamID(proID)
-							proAlly = proTeam and spGetTeamAllyTeamID(proTeam)
-						end
-					end
-
-					-- LOS check:
-					--   * Owned bolts: visible if friendly OR either endpoint is in LOS.
-					--   * Ownerless chain/spark bolts (spawned by unit_lightning_splash_dmg with owner=-1):
-					--     visible only if either endpoint is in the local player's LOS.
-					local visible = true
-					if needLos then
-						if proAlly then
-							if proAlly ~= myAlly then
-								visible = spLosCheck(px, 0, pz, myAlly) or spLosCheck(ex, 0, ez, myAlly)
-							end
-						else
-							visible = spLosCheck(px, 0, pz, myAlly) or spLosCheck(ex, 0, ez, myAlly)
-						end
-					end
-
-					if visible then
-						-- AABB cull (padded for glow + jitter + impact spark)
-						local pad = cfg.aabbPad
-						if
-							spIsAABBInView(
-								mathMin(px, ex) - pad,
-								mathMin(py, ey) - pad,
-								mathMin(pz, ez) - pad,
-								mathMax(px, ex) + pad,
-								mathMax(py, ey) + pad,
-								mathMax(pz, ez) + pad
-							)
-						then
-							rec = getOrTrack(proID, cfg, px, py, pz, ex, ey, ez, frame, proAlly)
-
-							-- Live bolts always render at the fade-in / sustain end of life
-							local lifeFrac = FADE_IN_END * 0.5
-							-- Capacity check before emit (cheaper than checking inside emit)
-							if beamCount + cfg.armCount > boltVBO.maxElements then
-								resizeBoltVBO(beamCount + cfg.armCount + 64)
-								beamData = boltVBO.instanceData
-							end
-							offset, beamCount = emitBolt(beamData, offset, beamCount, cfg, rec, lifeFrac)
-						end
-					end
-				end
-			end
-		end
-	end
-
-	-- Ghost bolts: projectile is gone but we keep rendering the fade-out tail.
-	-- At age BOLT_LIFE_FRAMES the tail has fully faded, so the rec drops out.
-	local kept = 0
 	for i = 1, nRecent do
 		local rec = recent[i]
-		local age = frame - rec.lastSeenFrame
-		if age < BOLT_LIFE_FRAMES then
-			kept = kept + 1
-			recent[kept] = rec
-			if age >= 1 then
-				local cfg = rec.cfg
-				local pad = cfg.aabbPad
-				local visible = true
-				if needLos and rec.ownerAllyTeam and rec.ownerAllyTeam ~= myAlly then
-					visible = spLosCheck(rec.px, 0, rec.pz, myAlly) or spLosCheck(rec.ex, 0, rec.ez, myAlly)
-				end
-				if
-					visible
-					and spIsAABBInView(
-						mathMin(rec.px, rec.ex) - pad,
-						mathMin(rec.py, rec.ey) - pad,
-						mathMin(rec.pz, rec.ez) - pad,
-						mathMax(rec.px, rec.ex) + pad,
-						mathMax(rec.py, rec.ey) + pad,
-						mathMax(rec.pz, rec.ez) + pad
-					)
-				then
-					-- lifeFrac sweeps from sustain through FADE_OUT_START to 1.0 across BOLT_LIFE_FRAMES
-					local lifeFrac = FADE_OUT_START + (age / BOLT_LIFE_FRAMES) * (1.0 - FADE_OUT_START)
-					if beamCount + cfg.armCount > boltVBO.maxElements then
-						resizeBoltVBO(beamCount + cfg.armCount + 32)
-						beamData = boltVBO.instanceData
-					end
-					offset, beamCount = emitBolt(beamData, offset, beamCount, cfg, rec, lifeFrac)
-				end
+		local cfg = rec.cfg
+		local px, py, pz = rec.px, rec.py, rec.pz
+		local ex, ey, ez = rec.ex, rec.ey, rec.ez
+		-- AABB cull (padded for glow + jitter + impact spark), then LOS: a bolt is visible
+		-- if friendly OR either endpoint is in LOS. Ownerless bolts have no ally team.
+		local pad = cfg.aabbPad
+		if
+			spIsAABBInView(
+				mathMin(px, ex) - pad,
+				mathMin(py, ey) - pad,
+				mathMin(pz, ez) - pad,
+				mathMax(px, ex) + pad,
+				mathMax(py, ey) + pad,
+				mathMax(pz, ez) + pad
+			)
+			and (
+				not needLos
+				or rec.ownerAllyTeam == myAlly
+				or spLosCheck(px, 0, pz, myAlly)
+				or spLosCheck(ex, 0, ez, myAlly)
+			)
+		then
+			local age = frame - rec.lastSeenFrame
+			local lifeFrac
+			if age < 1 then
+				-- Live bolts always render at the fade-in / sustain end of life
+				lifeFrac = FADE_IN_END * 0.5
+			else
+				-- Ghost bolts: projectile is gone but we keep rendering the fade-out tail.
+				-- lifeFrac sweeps from sustain through FADE_OUT_START to 1.0 across BOLT_LIFE_FRAMES
+				lifeFrac = FADE_OUT_START + (age / BOLT_LIFE_FRAMES) * (1.0 - FADE_OUT_START)
 			end
-		else
-			rec.inRecent = false
+			-- Capacity check before emit (cheaper than checking inside emit)
+			if beamCount + cfg.armCount > boltVBO.maxElements then
+				resizeBoltVBO(beamCount + cfg.armCount + 64)
+				beamData = boltVBO.instanceData
+			end
+			offset, beamCount = emitBolt(beamData, offset, beamCount, cfg, rec, lifeFrac)
 		end
 	end
-	for i = kept + 1, nRecent do
-		recent[i] = nil
-	end
-	nRecent = kept
 
 	boltVBO.usedElements = beamCount
 	if beamCount > 0 then
@@ -1506,25 +1483,13 @@ end
 --------------------------------------------------------------------------------
 -- Callins
 --------------------------------------------------------------------------------
-local cleanupFrame = 0
 
-local function cleanupTrackedBolts(n)
-	local removeCount = 0
-	for proID, rec in pairs(tracked) do
-		if n - (rec.lastSeenFrame or 0) > BOLT_LIFE_FRAMES + 2 then
-			removeCount = removeCount + 1
-			removeList[removeCount] = proID
-		end
-	end
-	for i = 1, removeCount do
-		local proID = removeList[i]
-		local rec = tracked[proID]
-		tracked[proID] = nil
-		removeList[i] = nil
-		if rec then
-			releaseRec(rec)
-		end
-	end
+local function updateLosView()
+	local _, specFullView = spGetSpectatingState()
+	cachedSpecFullView = specFullView
+	cachedAllyTeamID = specFullView and -1 or spGetMyAllyTeamID()
+	-- a paused game rebuilds only when the camera moved, let the next draw rebuild anyway
+	lastUpdateWasPaused = false
 end
 
 function gadget:Initialize()
@@ -1542,42 +1507,37 @@ function gadget:Initialize()
 		end
 		dispatchHandle = PS.Subscribe("lightning_cannon", defIDSet, PS.SCAN_MAP_WEAPONS)
 	end
+	-- PlayerChanged does not fire at game start
+	updateLosView()
 end
 
 function gadget:Shutdown()
 	cleanupGL4()
 end
 
-function gadget:GameFrame(n)
-	-- Periodic cleanup of stale tracked bolts (ghosts whose fade-out has finished)
-	if n > cleanupFrame then
-		cleanupFrame = n + 30
-		pendingCleanupFrame = n
-	end
+function gadget:GameFramePost()
+	needsScan = false
+	scanBolts()
 end
 
 function gadget:PlayerChanged(playerID)
-	local _, specFullView = spGetSpectatingState()
-	cachedSpecFullView = specFullView
-	cachedAllyTeamID = specFullView and -1 or spGetMyAllyTeamID()
+	updateLosView()
 end
 
 function gadget:DrawWorld()
+	if needsScan then
+		needsScan = false
+		scanBolts()
+	end
+
 	local simFrame = spGetGameFrame()
 	local sameSimAsLastDraw = (simFrame == lastDrawSimFrame)
 	lastDrawSimFrame = simFrame
 
-	if pendingCleanupFrame then
-		if sameSimAsLastDraw or simFrame > pendingCleanupFrame then
-			cleanupTrackedBolts(pendingCleanupFrame)
-			pendingCleanupFrame = nil
-		end
-	end
-
 	-- Bolt visuals (flicker, segment hash) tick at 30 Hz via floor(timeInfo.z * 30.0),
-	-- which is the engine sim rate. Queue the projectile scan + VBO rebuild onto a
-	-- render-only frame when one exists, so it avoids the same rendered frame as
-	-- the sim step. If no spare drawframe exists, fall back to rebuilding here.
+	-- which is the engine sim rate. Queue the VBO rebuild onto a render-only frame
+	-- when one exists, so it avoids the same rendered frame as the sim step. If no
+	-- spare drawframe exists, fall back to rebuilding here.
 	--
 	-- Exception: while paused, simFrame is frozen but the camera can still move.
 	-- The bolt set in the VBO was filtered by spIsAABBInView at the time of the
@@ -1587,7 +1547,7 @@ function gadget:DrawWorld()
 	if isPaused then
 		pendingBuildFrame = nil
 		lastBuildFrame = simFrame
-		updateBolts()
+		buildBolts()
 	else
 		local buildNow = false
 		if pendingBuildFrame then
@@ -1601,14 +1561,14 @@ function gadget:DrawWorld()
 			if buildNow then
 				pendingBuildFrame = nil
 				lastBuildFrame = simFrame
-				updateBolts()
+				buildBolts()
 			end
 		elseif simFrame ~= lastBuildFrame then
 			if sawSpareDrawFrame then
 				pendingBuildFrame = simFrame
 			else
 				lastBuildFrame = simFrame
-				updateBolts()
+				buildBolts()
 			end
 		end
 	end

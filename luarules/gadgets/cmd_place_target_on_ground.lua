@@ -35,8 +35,17 @@ local spEditUnitCmdDesc = Spring.EditUnitCmdDesc
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spGetTeamAllyTeamID = Spring.GetTeamAllyTeamID
+local spGetPlayerList = Spring.GetPlayerList
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitLeavesGhost = Spring.GetUnitLeavesGhost
+local CallAsTeam = CallAsTeam
+local clamp = math.clamp
+local bit_and = math.bit_and
 local mapx = Game.mapSizeX
 local mapz = Game.mapSizeZ
+
+local LOS_PREVLOS = 4 -- raw los state bit: has been in los before
 
 local CMD_ATTACK = CMD.ATTACK
 local CMD_UNIT_SET_TARGET = GameCMD.UNIT_SET_TARGET
@@ -103,7 +112,37 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 	end
 end
 
-function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, synced)
+-- The target position as the team knows it, or nil. Synced Lua and teams without players read the true position.
+local function getKnownPosition(targetID, teamID, fromLua)
+	if fromLua or not spGetPlayerList(teamID)[1] then
+		return spGetUnitPosition(targetID)
+	end
+
+	local x, y, z = CallAsTeam(teamID, spGetUnitPosition, targetID)
+	if x then
+		-- Radar error can move the position off the map, where the engine refuses attack orders.
+		return clamp(x, 0, mapx - 1), y, clamp(z, 0, mapz - 1)
+	end
+
+	-- Same condition as the engine uses to show a building's ghost.
+	local allyTeamID = spGetTeamAllyTeamID(teamID)
+	if spGetUnitLeavesGhost(targetID) and bit_and(spGetUnitLosState(targetID, allyTeamID, true), LOS_PREVLOS) ~= 0 then
+		return spGetUnitPosition(targetID)
+	end
+end
+
+function gadget:AllowCommand(
+	unitID,
+	unitDefID,
+	unitTeam,
+	cmdID,
+	cmdParams,
+	cmdOptions,
+	cmdTag,
+	playerID,
+	fromSynced,
+	fromLua
+)
 	-- Final fallback if an attack or set-target command with a untiID parameter is otherwise given unexpectedly
 	-- usually from user side DefaultCommand widget function
 	if place_target_on_ground[unitDefID] then
@@ -114,15 +153,15 @@ function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdO
 				return false
 			end
 		elseif #cmdParams == 1 then -- give an attack command at the ground, and deny the initial attack unit command
-			local basePointX, basePointY, basePointZ = spGetUnitPosition(cmdParams[1])
+			local basePointX, basePointY, basePointZ = getKnownPosition(cmdParams[1], unitTeam, fromLua)
 			if basePointX and basePointZ then
 				local yGround = spGetGroundHeight(basePointX, basePointZ)
 				if hasVoid and (yGround < 0) then
 					return false
 				end
 				spGiveOrderToUnit(unitID, cmdID, { basePointX, yGround, basePointZ }, cmdOptions)
-				return false
 			end
+			return false
 		end
 	end
 	return true

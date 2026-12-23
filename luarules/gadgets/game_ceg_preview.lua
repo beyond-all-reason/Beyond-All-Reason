@@ -58,10 +58,6 @@ if gadgetHandler:IsSyncedCode() then
 	--------------------------------------------------------------------------------
 	local spSpawnCEG = Spring.SpawnCEG
 
-	-- TTL / Airburst (dummy-unit projectile) tracking
-	local pendingShots = {}
-	local liveProjectiles = {}
-	local spDeleteProjectile = Spring.DeleteProjectile or Spring.DestroyProjectile
 	local spGetGroundHeight = Spring.GetGroundHeight
 	local spEcho = Spring.Echo
 
@@ -130,15 +126,6 @@ if gadgetHandler:IsSyncedCode() then
 			return true
 		end
 		return false
-	end
-
-	-- Resolve dummy weaponDefID (dummy unit fires the projectile)
-	local dummyWeaponDefID
-	do
-		local ud = UnitDefNames and UnitDefNames.ceg_test_projectile_unit
-		if ud and ud.weapons and ud.weapons[1] then
-			dummyWeaponDefID = ud.weapons[1].weaponDef
-		end
 	end
 
 	--------------------------------------------------------------------------------
@@ -361,6 +348,7 @@ if gadgetHandler:IsSyncedCode() then
 			endF = spGetGameFrame() + (ttlFrames or MAX_TRAIL_FRAMES),
 			airburst = airburst,
 		}
+		gadgetHandler:UpdateCallIn("GameFrame")
 	end
 
 	function gadget:GameFrame(f)
@@ -409,22 +397,9 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 		end
-		-- TTL / Airburst enforcement for engine projectiles spawned by dummy unit
-		for proID, data in pairs(liveProjectiles) do
-			if f >= data.expireFrame then
-				if data.airburst and data.impactCEGs and Spring.GetProjectilePosition then
-					local x, y, z = Spring.GetProjectilePosition(proID)
-					if x then
-						for i = 1, #data.impactCEGs do
-							spSpawnCEG(data.impactCEGs[i], x, y, z, 0, 1, 0)
-						end
-					end
-				end
-				if spDeleteProjectile then
-					spDeleteProjectile(proID)
-				end
-				liveProjectiles[proID] = nil
-			end
+
+		if not next(cleanupQueue) and not next(trails) then
+			gadgetHandler:RemoveCallIn("GameFrame")
 		end
 	end
 
@@ -435,6 +410,10 @@ if gadgetHandler:IsSyncedCode() then
 	--------------------------------------------------------------------------------
 
 	function gadget:RecvLuaMsg(msg, playerID)
+		-- Every message of this gadget starts with "ceg"
+		if msg:sub(1, 3) ~= "ceg" then
+			return
+		end
 		if not isAuthorized(playerID) then
 			return
 		end
@@ -596,23 +575,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:Initialize()
-		if not dummyWeaponDefID then
-			gadgetHandler:RemoveCallIn("ProjectileCreated")
-			return
-		end
-		gadgetHandler:RegisterProjectile(dummyWeaponDefID)
-	end
-
-	function gadget:ProjectileCreated(proID, proOwnerID, weaponDefID)
-		local shot = table.remove(pendingShots, 1)
-		if not shot then
-			return
-		end
-		liveProjectiles[proID] = {
-			expireFrame = Spring.GetGameFrame() + (shot.ttlFrames or MAX_TRAIL_FRAMES),
-			airburst = shot.airburst,
-			impactCEGs = shot.impactCEGs,
-		}
+		gadgetHandler:RemoveCallIn("GameFrame")
 	end
 
 --------------------------------------------------------------------------------

@@ -14,12 +14,12 @@ return {
 		{ name = 'transportDefName', required = false, type = ParameterTypes.UnitDefName },
 	},
 	callins = {
-		UnitUnloaded = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, transportID, transportDefID)
+		UnitUnloaded = function(condition, context, unitID, unitDefID, unitTeam, transportID, transportDefID)
 			if not UnitDefs[transportDefID].isTransport then
 				return
 			end
 
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			if not context.IsUnitIncluded(unitID, parameters, unitDefID, unitTeam) then
 				return
 			end
@@ -29,7 +29,7 @@ return {
 			if parameters.transportDefName and parameters.transportDefName ~= UnitDefs[transportDefID].name then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

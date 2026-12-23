@@ -372,7 +372,9 @@ local function initUnitList()
 
 		cordoomt3 = { weapons = { "ground" } },
 		corhllllt = { weapons = { "ground" } },
+		corhltfus = { weapons = { "ground" } },
 		corminibuzz = { weapons = { "ground" } },
+		corobligator = { weapons = { "ground", "ground" } },
 	}
 	-- convert unitname -> unitDefID
 	unitDefRings = {}

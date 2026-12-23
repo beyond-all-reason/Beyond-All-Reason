@@ -261,6 +261,7 @@ local callInLists = {
 	"GameFrame",
 	"GameFramePost",
 	"GamePaused",
+	"GameProgress",
 
 	"ViewResize", -- FIXME ?
 
@@ -2398,10 +2399,27 @@ function gadgetHandler:UnitCommand(
 	fromLua
 )
 	tracyZoneBeginN("G:UnitCommand")
+	local fromInsert
+	if cmdId == CMD_INSERT then
+		fromInsert = cmdOpts
+		cmdTag, cmdId, cmdOpts = unpackInsertParams(cmdParams)
+	end
 	local list = unitCommandLists[cmdId] or unitCommandLists[cmdId < 0 and CMD_BUILD or CMD_ANY]
 	for i = 1, #list do
 		local g = list[i]
-		g:UnitCommand(unitID, unitDefID, unitTeam, cmdId, cmdParams, cmdOpts, cmdTag, playerID, fromSynced, fromLua)
+		g:UnitCommand(
+			unitID,
+			unitDefID,
+			unitTeam,
+			cmdId,
+			cmdParams,
+			cmdOpts,
+			cmdTag,
+			playerID,
+			fromSynced,
+			fromLua,
+			fromInsert
+		)
 	end
 	markIdle(unitID)
 	tracyZoneEnd()

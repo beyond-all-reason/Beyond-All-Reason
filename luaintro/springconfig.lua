@@ -25,7 +25,7 @@ Spring.SetConfigFloat("unitSunMult", 1.0)
 Spring.SetConfigFloat("unitExposureMult", 1.0)
 Spring.SetConfigFloat("modelGamma", 1.0)
 
--- BAR requires higher textureatlas size for particles than the default of 2048x2048
+-- 8192: BARshockwave1.tga is 6144 wide; at 4096 the projectile atlas needs 3 pages, using more VRAM
 local maxTextureAtlasSize = 8192
 Spring.SetConfigInt("MaxTextureAtlasSizeX", maxTextureAtlasSize)
 Spring.SetConfigInt("MaxTextureAtlasSizeY", maxTextureAtlasSize)

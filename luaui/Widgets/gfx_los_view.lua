@@ -18,6 +18,8 @@ local spGetSpectatingState = Spring.GetSpectatingState
 
 local myPlayerID = Spring.GetLocalPlayerID()
 local lastMapDrawMode = Spring.GetMapDrawMode()
+local hasShutDown = false
+local isSpectating = spGetSpectatingState()
 
 local function TurnOnLOS()
 	if Spring.GetMapDrawMode() ~= "los" then
@@ -32,6 +34,8 @@ local function TurnOffLOS()
 end
 
 function widget:Initialize()
+	myPlayerID = Spring.GetLocalPlayerID()
+	isSpectating = spGetSpectatingState()
 	if spGetGameFrame() > 0 and lastMapDrawMode == "los" then
 		TurnOnLOS()
 	else
@@ -44,7 +48,8 @@ function widget:GameFrame(frame) -- somehow widget:GameStart() didn't work
 	if frame == 1 and not gamestarted then
 		gamestarted = true
 		myPlayerID = Spring.GetLocalPlayerID()
-		if spGetSpectatingState() then
+		isSpectating = spGetSpectatingState()
+		if isSpectating then
 			TurnOffLOS()
 		else
 			TurnOnLOS()
@@ -54,22 +59,31 @@ end
 
 function widget:Shutdown()
 	lastMapDrawMode = Spring.GetMapDrawMode()
+	hasShutDown = true
 	TurnOffLOS()
 end
 
 function widget:PlayerChanged(playerID)
-	if spGetGameFrame() > 0 then
-		if playerID == myPlayerID then
-			if spGetSpectatingState() then
-				TurnOffLOS()
-			else
-				TurnOnLOS()
+	if playerID == myPlayerID then
+		local nowSpectating = spGetSpectatingState()
+		if nowSpectating ~= isSpectating then
+			isSpectating = nowSpectating
+			if spGetGameFrame() > 0 then
+				if isSpectating then
+					TurnOffLOS()
+				else
+					TurnOnLOS()
+				end
 			end
 		end
 	end
 end
 
 function widget:GetConfigData() --save config
+	-- saved before Shutdown, and sometimes again after it has turned the LOS view off
+	if not hasShutDown then
+		lastMapDrawMode = Spring.GetMapDrawMode()
+	end
 	return { lastMapDrawMode = lastMapDrawMode }
 end
 
