@@ -63,6 +63,11 @@ local function read(path, decode)
 		return readFile(path, decode)
 	end
 
+	-- Without a pending copy no write was interrupted: the user deleted the file.
+	if not VFS.FileExists(path .. SUFFIX_PENDING) then
+		return nil, STATUS_ABSENT
+	end
+
 	for _, suffix in ipairs(RECOVERY_ORDERED) do
 		local value, status = readFile(path .. suffix, decode)
 		if status == STATUS_OK then
@@ -88,12 +93,11 @@ local function commit(path, pending, options)
 	-- so the rename can be refused even when the write (io.open) was allowed.
 	if os.rename(pending, path) == nil then
 		-- Nothing reached `path`, so put back what we moved aside and take the
-		-- pending copy with us, leaving the directory as we found it.
-		if hasBackup then
-			os.rename(backup, path)
+		-- pending copy with us, leaving the directory as we found it. If that is
+		-- refused too, the pending copy stays so that a read recovers the file.
+		if not hasBackup or os.rename(backup, path) then
+			os.remove(pending)
 		end
-
-		os.remove(pending)
 
 		return false
 	end

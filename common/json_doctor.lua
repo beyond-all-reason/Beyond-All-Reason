@@ -42,7 +42,7 @@ local REPAIR_GAP = "gap"
 ---Reads the list stored under `listKey`.
 ---
 ---A `damaged` file has records we could not read, so `Write` refuses to replace it.
----An `absent` file has no pending or backup copy either, and `Write` may create it.
+---An `absent` file has nothing to recover either, and `Write` may create it.
 ---@param path string
 ---@param listKey string the key the list is stored under
 ---@return JsonDoctorReading

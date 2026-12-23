@@ -14,6 +14,7 @@ local function newSandbox()
 
 		refuseOpen = nil, -- path io.open will not open
 		refuseRename = nil, -- path os.rename will not touch, at either end
+		refuseRenameTo = nil, -- path os.rename will not write, though it can move it away
 		failWrite = nil, -- path whose writes fail once opened
 		failClose = nil, -- path whose close fails
 		unreadable = nil, -- path VFS lists but cannot load
@@ -63,7 +64,7 @@ local function newSandbox()
 	end
 
 	function fakeOs.rename(from, to)
-		if sandbox.refuseRename == from or sandbox.refuseRename == to then
+		if sandbox.refuseRename == from or sandbox.refuseRename == to or sandbox.refuseRenameTo == to then
 			return nil
 		end
 

@@ -103,12 +103,13 @@ describe("reading after an interrupted write", function()
 		assert.are.equal(UserFile.OK, status)
 	end)
 
-	it("recovers from the backup alone", function()
+	it("does not bring back a file the user deleted", function()
 		files()[BACKUP] = "old"
 
-		local value = UserFile.Read(PATH)
+		local value, status = UserFile.Read(PATH)
 
-		assert.are.equal("old", value)
+		assert.is_nil(value)
+		assert.are.equal(UserFile.ABSENT, status)
 	end)
 
 	it("leaves the recovered copies where they are", function()
@@ -217,6 +218,15 @@ describe("writing that fails", function()
 		assert.are.equal("old", files()[PATH])
 		assert.is_nil(files()[PENDING])
 		assert.is_nil(files()[BACKUP])
+	end)
+
+	it("stays recoverable when the old file cannot be put back", function()
+		files()[PATH] = "old"
+		sandbox.refuseRenameTo = PATH
+
+		assert.is_false(UserFile.Write(PATH, "new"))
+		assert.are.equal("new", UserFile.Read(PATH))
+		assert.are.equal("old", files()[BACKUP])
 	end)
 
 	it("leaves nothing behind when a first write is refused", function()
