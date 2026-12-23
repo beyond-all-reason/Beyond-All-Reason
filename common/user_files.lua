@@ -16,6 +16,7 @@ end
 
 local SUFFIX_PENDING = ".pending"
 local SUFFIX_BACKUP = ".backup"
+local SUFFIX_DAMAGED = ".damaged"
 
 local STATUS_OK = "ok"
 local STATUS_ABSENT = "absent"
@@ -76,6 +77,20 @@ local function read(path, decode)
 	end
 
 	return nil, STATUS_ABSENT
+end
+
+---Moves a damaged file to a name that no later write replaces.
+---@param path string
+---@return string? movedPath `nil` the file could not be moved
+local function setAside(path)
+	local target = path .. SUFFIX_DAMAGED
+	local count = 1
+	while VFS.FileExists(target) do
+		count = count + 1
+		target = path .. SUFFIX_DAMAGED .. "." .. count
+	end
+
+	return os.rename(path, target) and target or nil
 end
 
 ---Puts a finished pending file in place of `path`, keeping the old one alongside.
@@ -188,6 +203,7 @@ return {
 	Read = read,
 	Write = write,
 	Open = open,
+	SetAside = setAside,
 
 	OK = STATUS_OK,
 	ABSENT = STATUS_ABSENT,
