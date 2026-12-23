@@ -5,6 +5,8 @@ local SimpleFactoriesCount = {}
 local SimpleFactories = {}
 local SimpleT1Mexes = {}
 local SimpleFactoryDelay = {}
+local isDefenderAI = {}
+local isConstructorAI = {}
 local teams = Spring.GetTeamList()
 for i = 1, #teams do
 	local teamID = teams[i]
@@ -26,6 +28,8 @@ for i = 1, #teams do
 		SimpleFactories[teamID] = {}
 		SimpleT1Mexes[teamID] = 0
 		SimpleFactoryDelay[teamID] = 0
+		isDefenderAI[teamID] = string.sub(luaAI, 1, 16) == "SimpleDefenderAI"
+		isConstructorAI[teamID] = string.sub(luaAI, 1, 19) == "SimpleConstructorAI"
 	end
 end
 teams = nil
@@ -44,7 +48,17 @@ function gadget:GetInfo()
 	}
 end
 
---Spring.Echo("tracy", tracy)
+if not enabled then
+	return
+end
+
+-- Each team's turn lasts this many frames, in which every one of its units is visited once.
+local SLOT_FRAMES = 15
+
+-- A builder looks for a building position in circles that grow by a ring width, a few rings per visit.
+local SEARCH_RINGS = 20
+local SEARCH_RING_WIDTH = 300
+local SEARCH_RINGS_PER_VISIT = 5
 
 local wind = Game.windMax
 local mapsizeX = Game.mapSizeX
@@ -57,16 +71,27 @@ local CMD_REPAIR = CMD.REPAIR
 local CMD_FIGHT = CMD.FIGHT
 local CMD_FIRE_STATE = CMD.FIRE_STATE
 local CMD_MOVE_STATE = CMD.MOVE_STATE
-local string_sub = string.sub
+local CMD_MANUALFIRE = CMD.MANUALFIRE
+local CMD_ATTACK = CMD.ATTACK
+local CMD_DGUN = CMD.DGUN
+local CMD_WANT_CLOAK = GameCMD.WANT_CLOAK
+local OPT_SHIFT = CMD.OPT_SHIFT
+local OPT_SHIFT_ALT_CTRL = CMD.OPT_SHIFT + CMD.OPT_ALT + CMD.OPT_CTRL
 local math_ceil = math.ceil
 local math_sqrt = math.sqrt
 local math_huge = math.huge
 local mapdiagonal = math_ceil(math_sqrt(mapsizeX * mapsizeX + mapsizeZ * mapsizeZ))
+local mapcenterX = mapsizeX / 2
+local mapcenterZ = mapsizeZ / 2
 
 local MakeHashedPosTable = require("luarules/gadgets/include/hashpostable")
 local HashPosTable = MakeHashedPosTable()
 
 local positionCheckLibrary = require("luarules/gadgets/include/position_checks")
+local unitRestrictions = require("common/configs/unit_restrictions_config")
+
+local workQueue = require("luarules/gadgets/include/work_queue")
+local newSweep, sweep = workQueue.newSweep, workQueue.sweep
 
 -- manually appoint units to avoid making
 -- (note that transports, stockpilers and objects/walls are auto skipped)
@@ -76,6 +101,7 @@ if Game.gameShortName == "BYAR" then
 		-- some depth charge launchers
 		"armdl",
 		"cordl",
+		"legctl",
 	}
 end
 
@@ -103,20 +129,22 @@ end
 -- SimpleCommanderDefs.RandomChoice(SimpleCommanderDefs)
 
 local SimpleManualFireDefs = {}
-local SimpleCommanderDefs = { RandomChoice = RandomChoice }
-local SimpleFactoriesDefs = { RandomChoice = RandomChoice }
-local SimpleConstructorDefs = { RandomChoice = RandomChoice }
-local SimpleExtractorDefs = { RandomChoice = RandomChoice }
+local SimpleCommanderDefs = { RandomChoice = RandomChoice } ---@type table
+local SimpleFactoriesDefs = { RandomChoice = RandomChoice } ---@type table
+local SimpleConstructorDefs = { RandomChoice = RandomChoice } ---@type table
+local SimpleExtractorDefs = { RandomChoice = RandomChoice } ---@type table
 local SimpleGeneratorDefs = { RandomChoice = RandomChoice }
 local SimpleConverterDefs = { RandomChoice = RandomChoice }
 local SimpleTurretDefs = { RandomChoice = RandomChoice }
 local SimpleUndefinedBuildingDefs = { RandomChoice = RandomChoice }
 local SimpleUndefinedUnitDefs = { RandomChoice = RandomChoice }
 
-local BuildOptions = {} -- {unitDefHasBuildOptions = {1= buildOpt0, RandomChoice = RandomChoice}}
+local BuildOptions = {} ---@type table<integer, table?> {unitDefHasBuildOptions = {1= buildOpt0, RandomChoice = RandomChoice}}
 
 local isBuilding = {}
 local isCommander = {}
+local actingDefs = {} -- defs that get orders; the other units are skipped
+local isWaterMap = unitRestrictions.shouldShowWaterUnits()
 for unitDefID, unitDef in pairs(UnitDefs) do
 	if unitDef.isBuilding then
 		isBuilding[unitDefID] = { unitDef.xsize, unitDef.zsize }
@@ -143,6 +171,11 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	end
 	-- objects/walls
 	if unitDef.modCategories.object or unitDef.customParams.objectify then
+		skip = true
+	end
+
+	-- never placeable: geothermals (buildings only go next to own ones, not on vents) and water buildings on a dry map
+	if unitDef.needGeo or (not isWaterMap and unitDef.isImmobile and unitRestrictions.isWaterUnit[unitDefID]) then
 		skip = true
 	end
 
@@ -212,6 +245,16 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 			end
 		end
 	end
+
+	if
+		SimpleManualFireDefs[unitDefID]
+		or SimpleCommanderDefs[unitDefID]
+		or SimpleFactoriesDefs[unitDefID]
+		or SimpleConstructorDefs[unitDefID]
+		or SimpleUndefinedUnitDefs[unitDefID]
+	then
+		actingDefs[unitDefID] = true
+	end
 end
 
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
@@ -225,6 +268,7 @@ local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitCommandCount = Spring.GetUnitCommandCount
 local spGetUnitHealth = Spring.GetUnitHealth
+local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetTeamResources = Spring.GetTeamResources
 local spTestBuildOrder = Spring.TestBuildOrder
@@ -232,10 +276,45 @@ local spGetFullBuildQueue = Spring.GetFullBuildQueue
 local spGetTeamUnits = Spring.GetTeamUnits
 local spGetAllUnits = Spring.GetAllUnits
 local spSetTeamResource = Spring.SetTeamResource
-local spGetTeamInfo = Spring.GetTeamInfo
-local spGetTeamLuaAI = Spring.GetTeamLuaAI
-local spDgunCommand = CMD.DGUN
 local spGetUnitStockpile = Spring.GetUnitStockpile
+
+-- The team whose slot it is and its units at the start of the slot, some of which may be gone by now.
+local slotTeamID ---@type integer
+local slotUnits = {} ---@type table<integer, integer>
+local slotSweep = newSweep("SimpleAI", SLOT_FRAMES)
+local slotAllUnits ---@type table<integer, integer>? every unit on the map, fetched when the slot first needs it
+local slotAttacksFar = false
+
+local searchRing = {} -- builderID -> ring to continue at after a failed search
+
+local orderParams = { 0, 0, 0, 0 }
+local function GiveOrderAt(unitID, cmdID, x, y, z, param4, options)
+	orderParams[1], orderParams[2], orderParams[3], orderParams[4] = x, y, z, param4
+	spGiveOrderToUnit(unitID, cmdID, orderParams, options)
+end
+
+local function MoveToOwnBuilding(unitID, tries, options)
+	for _ = 1, tries do
+		local targetUnit = slotUnits[random(1, #slotUnits)]
+		local targetDefID = spGetUnitDefID(targetUnit)
+		if targetDefID and isBuilding[targetDefID] and spGetUnitTeam(targetUnit) == slotTeamID then
+			local x, y, z = spGetUnitPosition(targetUnit)
+			GiveOrderAt(unitID, CMD_MOVE, x + random(-100, 100), y, z + random(-100, 100), nil, options)
+			return true
+		end
+	end
+	return false
+end
+
+local function FightTowards(unitID, targetUnit)
+	local x, y, z = spGetUnitPosition(targetUnit)
+	GiveOrderAt(unitID, CMD_FIGHT, x + random(-100, 100), y, z + random(-100, 100), nil, OPT_SHIFT_ALT_CTRL)
+end
+
+local function GetHealthPercentage(unitID)
+	local health, maxHealth = spGetUnitHealth(unitID)
+	return health / maxHealth * 100
+end
 
 local function SimpleGetClosestMexSpot(x, z)
 	--tracy.ZoneBeginN("SimpleAI:SimpleGetClosestMexSpot")
@@ -287,268 +366,322 @@ local function SimpleGetClosestMexSpot(x, z)
 	return bestSpot
 end
 
+-- Places the building next to one of the team's own, looking in growing circles around the builder.
+-- Returns true when the order was given.
 local function SimpleBuildOrder(cUnitID, building)
 	--tracy.ZoneBeginN("SimpleAI:SimpleBuildOrder")
-	--Spring.Echo( UnitDefs[spGetUnitDefID(cUnitID)].name, " ordered to build", UnitDefs[building].name)
-	local searchRange = 0
-	local numtests = 0
 	local cunitposx, _, cunitposz = spGetUnitPosition(cUnitID)
-	if not cunitposx then
-		return
-	end
+	local firstRing = searchRing[cUnitID] or 1
+	local lastRing = min(firstRing + SEARCH_RINGS_PER_VISIT - 1, SEARCH_RINGS)
+	searchRing[cUnitID] = nil
 
-	local team = spGetUnitTeam(cUnitID)
-	--Spring.Echo("SBO", cUnitID,"Start")
-	for b2 = 1, 20 do
-		searchRange = searchRange + 300 -- WARNING, THIS EVENTUALLY ENDS UP BEING A 6000 RADIUS CIRCLE!
-		local units = spGetUnitsInCylinder(cunitposx, cunitposz, searchRange)
-		if units and #units > 1 then
-			local gaveOrder = false
-			local numUnits = #units
-			local maxTests = min(numUnits, 5 + b2 * 2)
-			for k = 1, maxTests do
-				numtests = numtests + 1
+	for ring = firstRing, lastRing do
+		local units = spGetUnitsInCylinder(cunitposx, cunitposz, ring * SEARCH_RING_WIDTH)
+		local numUnits = #units
+		if numUnits > 1 then
+			for _ = 1, min(numUnits, 5 + ring * 2) do
 				local buildnear = units[random(1, numUnits)]
 				local refDefID = spGetUnitDefID(buildnear)
 				local refEntry = refDefID and (isBuilding[refDefID] or isCommander[refDefID])
-				if refEntry and spGetUnitTeam(buildnear) == team then
+				if refEntry and spGetUnitTeam(buildnear) == slotTeamID then
 					local refx, _, refz = spGetUnitPosition(buildnear)
-					if refx then
-						local reffootx = refEntry[1] * 8
-						local reffootz = refEntry[2] * 8
-						local spacing = random(64, 128)
-						local testspacing = spacing * 0.75
-						local buildingDefID = building
-						local r = random(0, 3)
-						local rx = 0
-						local rz = 0
-						if r == 0 then
-							rz = reffootz + spacing
-						elseif r == 1 then
-							rx = reffootx + spacing
-						elseif r == 2 then
-							rz = -reffootz - spacing
-						else
-							rx = -reffootx - spacing
-						end
+					local reffootx = refEntry[1] * 8
+					local reffootz = refEntry[2] * 8
+					local spacing = random(64, 128)
+					local testspacing = spacing * 0.75
+					local r = random(0, 3)
+					local rx = 0
+					local rz = 0
+					if r == 0 then
+						rz = reffootz + spacing
+					elseif r == 1 then
+						rx = reffootx + spacing
+					elseif r == 2 then
+						rz = -reffootz - spacing
+					else
+						rx = -reffootx - spacing
+					end
 
-						local bposx = refx + rx
-						local bposz = refz + rz
-						local bposy = spGetGroundHeight(bposx, bposz)
-						if bposy then
-							local testpos = spTestBuildOrder(buildingDefID, bposx, bposy, bposz, r)
-							if testpos == 2 then
-								local nearbyunits = spGetUnitsInRectangle(
-									bposx - testspacing,
-									bposz - testspacing,
-									bposx + testspacing,
-									bposz + testspacing
-								)
-								if nearbyunits and #nearbyunits == 0 then
-									spGiveOrderToUnit(cUnitID, -buildingDefID, { bposx, bposy, bposz, r }, { "shift" })
-									gaveOrder = true
-									break
-								end
-							end
+					local bposx = refx + rx
+					local bposz = refz + rz
+					local bposy = spGetGroundHeight(bposx, bposz)
+					if spTestBuildOrder(building, bposx, bposy, bposz, r) == 2 then
+						local nearbyunits = spGetUnitsInRectangle(
+							bposx - testspacing,
+							bposz - testspacing,
+							bposx + testspacing,
+							bposz + testspacing
+						)
+						if #nearbyunits == 0 then
+							GiveOrderAt(cUnitID, -building, bposx, bposy, bposz, r, OPT_SHIFT)
+							--tracy.ZoneEnd()
+							return true
 						end
 					end
 				end
 			end
-			if gaveOrder then
-				break
-			end
 		end
 	end
+
+	if lastRing < SEARCH_RINGS then
+		searchRing[cUnitID] = lastRing + 1
+	end
 	--tracy.ZoneEnd()
-	--Spring.Echo("SBO",cUnitID, numtests, searchRange/300)
+	return false
 end
 
-local function SimpleConstructionProjectSelection(unitID, unitDefID, unitTeam, units, type)
+local function SimpleConstructionProjectSelection(unitID, unitDefID, unitTeam, type)
 	--tracy.ZoneBeginN("SimpleAI:SimpleConstructionProjectSelection")
 	local success = false
 
 	local mcurrent, mstorage, _, _, _ = spGetTeamResources(unitTeam, "metal")
 	local ecurrent, estorage, _, _, _ = spGetTeamResources(unitTeam, "energy")
 	local unitposx, _, unitposz = spGetUnitPosition(unitID)
+	local mexspotpos = SimpleGetClosestMexSpot(unitposx, unitposz)
 
 	local buildOptions = BuildOptions[unitDefID]
-	-- Builders
+	local searched = false -- one build position search per visit
 	for b1 = 1, 10 do
-		if type == "Builder" or type == "Commander" then
-			--Spring.Echo("unitCommands for",b1, UnitDefs[ unitDefID].name, b1)
-			SimpleFactoryDelay[unitTeam] = SimpleFactoryDelay[unitTeam] - 1
-			local r = random(0, 20)
-			local mexspotpos = SimpleGetClosestMexSpot(unitposx, unitposz)
-			if (mexspotpos and SimpleT1Mexes[unitTeam] < 3) and type == "Commander" then
-				local project = SimpleExtractorDefs:RandomChoice()
-				if buildOptions and buildOptions[project] then
-					spGiveOrderToUnit(unitID, -project, { mexspotpos.x, mexspotpos.y, mexspotpos.z, 0 }, { "shift" })
-					--Spring.Echo("Success! Project Type: Extractor.")
-					success = true
-				end
-			elseif ecurrent < estorage * 0.75 or r == 0 then
-				local project = SimpleGeneratorDefs:RandomChoice()
-				if buildOptions and buildOptions[project] then
-					SimpleBuildOrder(unitID, project)
-					--Spring.Echo("Success! Project Type: Generator.")
-					success = true
-				end
-			elseif mcurrent < mstorage * 0.30 or r == 1 then
-				if (not mexspotpos) and (ecurrent > estorage * 0.85 or r == 1) then
-					local project = SimpleConverterDefs:RandomChoice()
-					if buildOptions and buildOptions[project] then
-						SimpleBuildOrder(unitID, project)
-						--Spring.Echo("Success! Project Type: Converter.")
-						success = true
-					end
-				elseif mexspotpos and type ~= "Commander" then
-					local project = SimpleExtractorDefs:RandomChoice()
-					local xoffsets = { 0, 100, -100 }
-					local zoffsets = { 0, 100, -100 }
-					if buildOptions and buildOptions[project] then
-						spGiveOrderToUnit(
-							unitID,
-							-project,
-							{ mexspotpos.x, mexspotpos.y, mexspotpos.z, 0 },
-							{ "shift" }
-						)
-						for _, xoffset in ipairs(xoffsets) do
-							for _, zoffset in ipairs(zoffsets) do
-								if xoffset ~= 0 and zoffset ~= 0 then
-									local projectturret = SimpleTurretDefs:RandomChoice()
-									if buildOptions[projectturret] then
-										spGiveOrderToUnit(unitID, -projectturret, {
-											mexspotpos.x + xoffset,
-											mexspotpos.y,
-											mexspotpos.z + zoffset,
-											random(0, 3),
-										}, { "shift" })
-									end
-								end
-							end
-						end
-					end
-				end
-			elseif r == 2 or r == 3 or r == 4 or r == 5 then
-				local project = SimpleTurretDefs:RandomChoice()
-				if buildOptions and buildOptions[project] then
-					SimpleBuildOrder(unitID, project)
-					--Spring.Echo("Success! Project Type: Turret.")
-					success = true
-				end
-			elseif
-				SimpleFactoriesCount[unitTeam] < 1
-				or ((mcurrent > mstorage * 0.75 and ecurrent > estorage * 0.75) and SimpleFactoryDelay[unitTeam] <= 0)
-			then
-				local project = SimpleFactoriesDefs:RandomChoice()
-				if buildOptions and buildOptions[project] and not SimpleFactories[unitTeam][project] then
-					SimpleBuildOrder(unitID, project)
-					SimpleFactoryDelay[unitTeam] = 30
-					--Spring.Echo("Success! Project Type: Factory.")
-					success = true
-				end
-			elseif r == 11 then
-				for t = 1, 10 do
-					local targetUnit = units[random(1, #units)]
-					if targetUnit then
-						local targetDefID = spGetUnitDefID(targetUnit)
-						if targetDefID and isBuilding[targetDefID] then
-							local tUnitX, tUnitY, tUnitZ = spGetUnitPosition(targetUnit)
-							if tUnitX then
-								spGiveOrderToUnit(
-									unitID,
-									CMD_MOVE,
-									{ tUnitX + random(-100, 100), tUnitY, tUnitZ + random(-100, 100) },
-									{ "shift", "alt", "ctrl" }
-								)
-								success = true
-								break
-							end
-						end
-					end
-				end
-			elseif r == 12 and type ~= "Commander" then
-				local mapcenterX = mapsizeX / 2
-				local mapcenterZ = mapsizeZ / 2
-				local mapcenterY = spGetGroundHeight(mapcenterX, mapcenterZ)
-				if mapcenterY then
-					spGiveOrderToUnit(
-						unitID,
-						CMD_RECLAIM,
-						{ mapcenterX + random(-100, 100), mapcenterY, mapcenterZ + random(-100, 100), mapdiagonal },
-						0
-					)
-					success = true
-				end
-			elseif r == 13 and type ~= "Commander" then
-				local mapcenterX = mapsizeX / 2
-				local mapcenterZ = mapsizeZ / 2
-				local mapcenterY = spGetGroundHeight(mapcenterX, mapcenterZ)
-				if mapcenterY then
-					spGiveOrderToUnit(
-						unitID,
-						CMD_REPAIR,
-						{ mapcenterX + random(-100, 100), mapcenterY, mapcenterZ + random(-100, 100), mapdiagonal },
-						0
-					)
-					success = true
-				end
-			else
-				local r2 = random(0, 1)
-				if r2 == 0 then
-					local project = SimpleUndefinedBuildingDefs:RandomChoice()
-					if buildOptions and buildOptions[project] then
-						SimpleBuildOrder(unitID, project)
-						--Spring.Echo("Success! Project Type: Other.")
-						success = true
-					end
-				else
-					local project = SimpleTurretDefs:RandomChoice()
-					if buildOptions and buildOptions[project] then
-						SimpleBuildOrder(unitID, project)
-						--Spring.Echo("Success! Project Type: Turret.")
-						success = true
-					end
-				end
-			end
-		elseif type == "Factory" then
-			if #spGetFullBuildQueue(unitID) < 5 then
-				local r = random(0, 5)
-				local luaAI = spGetTeamLuaAI(unitTeam)
-				if
-					r == 0
-					or mcurrent > mstorage * 0.9
-					or (luaAI and string_sub(luaAI, 1, 19) == "SimpleConstructorAI")
-				then
-					local project = SimpleConstructorDefs:RandomChoice()
-					if buildOptions and buildOptions[project] then
-						local x, y, z = spGetUnitPosition(unitID)
-						if x then
-							spGiveOrderToUnit(unitID, -project, { x, y, z, 0 }, 0)
-							--Spring.Echo("Success! Project Type: Constructor.")
-							success = true
-						end
-					end
-				else
-					local project = SimpleUndefinedUnitDefs:RandomChoice()
-					if buildOptions and buildOptions[project] then
-						local x, y, z = spGetUnitPosition(unitID)
-						if x then
-							spGiveOrderToUnit(unitID, -project, { x, y, z, 0 }, 0)
-							--Spring.Echo("Success! Project Type: Unit.")
-							success = true
-						end
-					end
-				end
-			else
+		local placement -- project to place next to an own building
+		SimpleFactoryDelay[unitTeam] = SimpleFactoryDelay[unitTeam] - 1
+		local r = random(0, 20)
+		if (mexspotpos and SimpleT1Mexes[unitTeam] < 3) and type == "Commander" then
+			local project = SimpleExtractorDefs:RandomChoice()
+			if buildOptions and buildOptions[project] then
+				GiveOrderAt(unitID, -project, mexspotpos.x, mexspotpos.y, mexspotpos.z, 0, OPT_SHIFT)
 				success = true
 			end
+		elseif ecurrent < estorage * 0.75 or r == 0 then
+			local project = SimpleGeneratorDefs:RandomChoice()
+			if buildOptions and buildOptions[project] then
+				placement = project
+			end
+		elseif mcurrent < mstorage * 0.30 or r == 1 then
+			if (not mexspotpos) and (ecurrent > estorage * 0.85 or r == 1) then
+				local project = SimpleConverterDefs:RandomChoice()
+				if buildOptions and buildOptions[project] then
+					placement = project
+				end
+			elseif mexspotpos and type ~= "Commander" then
+				local project = SimpleExtractorDefs:RandomChoice()
+				if buildOptions and buildOptions[project] then
+					GiveOrderAt(unitID, -project, mexspotpos.x, mexspotpos.y, mexspotpos.z, 0, OPT_SHIFT)
+					success = true
+					for xoffset = 100, -100, -200 do
+						for zoffset = 100, -100, -200 do
+							local projectturret = SimpleTurretDefs:RandomChoice()
+							if buildOptions[projectturret] then
+								GiveOrderAt(
+									unitID,
+									-projectturret,
+									mexspotpos.x + xoffset,
+									mexspotpos.y,
+									mexspotpos.z + zoffset,
+									random(0, 3),
+									OPT_SHIFT
+								)
+							end
+						end
+					end
+				end
+			end
+		elseif r == 2 or r == 3 or r == 4 or r == 5 then
+			local project = SimpleTurretDefs:RandomChoice()
+			if buildOptions and buildOptions[project] then
+				placement = project
+			end
+		elseif
+			SimpleFactoriesCount[unitTeam] < 1
+			or ((mcurrent > mstorage * 0.75 and ecurrent > estorage * 0.75) and SimpleFactoryDelay[unitTeam] <= 0)
+		then
+			local project = SimpleFactoriesDefs:RandomChoice()
+			if buildOptions and buildOptions[project] and (SimpleFactories[unitTeam][project] or 0) < 1 then
+				placement = project
+			end
+		elseif r == 11 then
+			success = MoveToOwnBuilding(unitID, 10, OPT_SHIFT_ALT_CTRL)
+		elseif (r == 12 or r == 13) and type ~= "Commander" then
+			GiveOrderAt(
+				unitID,
+				r == 12 and CMD_RECLAIM or CMD_REPAIR,
+				mapcenterX + random(-100, 100),
+				spGetGroundHeight(mapcenterX, mapcenterZ),
+				mapcenterZ + random(-100, 100),
+				mapdiagonal,
+				0
+			)
+			success = true
+		else
+			local r2 = random(0, 1)
+			local project = (r2 == 0 and SimpleUndefinedBuildingDefs or SimpleTurretDefs):RandomChoice()
+			if buildOptions and buildOptions[project] then
+				placement = project
+			end
 		end
-		if success == true then
+		if placement and not searched then
+			searched = true
+			success = SimpleBuildOrder(unitID, placement)
+			if success and SimpleFactoriesDefs[placement] then
+				SimpleFactoryDelay[unitTeam] = 30
+			end
+		end
+		if success then
 			break
 		end
 	end --tracy.ZoneEnd()
-	return success
+end
+
+local function SimpleFactoryProjectSelection(unitID, unitDefID, unitTeam)
+	if #spGetFullBuildQueue(unitID) >= 5 then
+		return
+	end
+	local mcurrent, mstorage = spGetTeamResources(unitTeam, "metal")
+	local buildOptions = BuildOptions[unitDefID]
+	for _ = 1, 10 do
+		local r = random(0, 5)
+		local wantsConstructor = r == 0 or mcurrent > mstorage * 0.9 or isConstructorAI[unitTeam]
+		local project = (wantsConstructor and SimpleConstructorDefs or SimpleUndefinedUnitDefs):RandomChoice()
+		if buildOptions[project] then
+			local x, y, z = spGetUnitPosition(unitID)
+			GiveOrderAt(unitID, -project, x, y, z, 0, 0)
+			return
+		end
+	end
+end
+
+local function FireManualWeapon(unitID, manualFire)
+	local range, reload, canManualFire, stockpiles = manualFire[1], manualFire[2], manualFire[3], manualFire[4]
+	if stockpiles and spGetUnitStockpile(unitID) <= 0 then
+		return
+	end
+	if random(0, math_ceil(reload / (SimpleAITeamIDsCount * 2))) ~= 0 then
+		return
+	end
+	local nearestEnemy = spGetUnitNearestEnemy(unitID, range, true, true, false)
+	if nearestEnemy then
+		local enemyX, _, enemyZ = spGetUnitPosition(nearestEnemy)
+		local cmdID = canManualFire and CMD_MANUALFIRE or CMD_ATTACK
+		GiveOrderAt(unitID, cmdID, enemyX, spGetGroundHeight(enemyX, enemyZ), enemyZ, 0)
+	end
+end
+
+local function DefendCommander(unitID, unitTeam)
+	local ecurrent, estorage = spGetTeamResources(unitTeam, "energy")
+	local nearestEnemyCloak = spGetUnitNearestEnemy(unitID, 2000, false)
+	spGiveOrderToUnit(unitID, CMD_WANT_CLOAK, nearestEnemyCloak and ecurrent > 1000 and 1 or 0, 0)
+
+	local nearestEnemy = spGetUnitNearestEnemy(unitID, 250, true)
+	if not nearestEnemy then
+		return
+	end
+	if GetHealthPercentage(unitID) <= 30 then
+		MoveToOwnBuilding(unitID, 10, 0)
+		return
+	end
+
+	if ecurrent < estorage * 0.9 then
+		spSetTeamResource(unitTeam, "e", estorage * 0.9)
+	end
+	spGiveOrderToUnit(unitID, CMD_DGUN, nearestEnemy, 0)
+	local x, y, z = spGetUnitPosition(unitID)
+	local nearestEnemies = spGetUnitsInCylinder(x, z, 300)
+	local nearestEnemyTeam = spGetUnitTeam(nearestEnemy)
+	for i = 1, #nearestEnemies do
+		local enemy = nearestEnemies[i]
+		if enemy ~= nearestEnemy and spGetUnitTeam(enemy) == nearestEnemyTeam then
+			spGiveOrderToUnit(unitID, CMD_DGUN, enemy, OPT_SHIFT)
+		end
+	end
+	GiveOrderAt(unitID, CMD_MOVE, x, y, z, nil, OPT_SHIFT)
+end
+
+local function DefendConstructor(unitID)
+	local nearestEnemy = spGetUnitNearestEnemy(unitID, 500, true)
+	if nearestEnemy then
+		if GetHealthPercentage(unitID) > 90 then
+			spGiveOrderToUnit(unitID, CMD_RECLAIM, nearestEnemy, 0)
+		else
+			MoveToOwnBuilding(unitID, 100, 0)
+		end
+	end
+end
+
+local function SendArmyUnit(unitID, unitTeam)
+	if isDefenderAI[unitTeam] then
+		slotAllUnits = slotAllUnits or spGetAllUnits()
+		local allyTeamID = spGetUnitAllyTeam(unitID)
+		for _ = 1, 10 do
+			local targetUnit = slotAllUnits[random(1, #slotAllUnits)]
+			if spGetUnitAllyTeam(targetUnit) == allyTeamID then
+				FightTowards(unitID, targetUnit)
+				return
+			end
+		end
+	else
+		local targetUnit = spGetUnitNearestEnemy(unitID, 2000, false)
+			or (slotAttacksFar and spGetUnitNearestEnemy(unitID, 999999, false))
+		if targetUnit then
+			FightTowards(unitID, targetUnit)
+		end
+	end
+end
+
+local function VisitUnit(unitID)
+	local unitDefID = spGetUnitDefID(unitID)
+	if not (unitDefID and actingDefs[unitDefID]) or spGetUnitTeam(unitID) ~= slotTeamID then
+		return
+	end
+	local isIdle = spGetUnitCommandCount(unitID) == 0
+
+	if SimpleManualFireDefs[unitDefID] then
+		FireManualWeapon(unitID, SimpleManualFireDefs[unitDefID])
+	end
+
+	if SimpleCommanderDefs[unitDefID] then
+		DefendCommander(unitID, slotTeamID)
+		if isIdle then
+			SimpleConstructionProjectSelection(unitID, unitDefID, slotTeamID, "Commander")
+		end
+	elseif SimpleConstructorDefs[unitDefID] then
+		DefendConstructor(unitID)
+		if isIdle then
+			SimpleConstructionProjectSelection(unitID, unitDefID, slotTeamID, "Builder")
+		end
+	elseif isIdle and SimpleFactoriesDefs[unitDefID] then
+		SimpleFactoryProjectSelection(unitID, unitDefID, slotTeamID)
+	elseif isIdle and SimpleUndefinedUnitDefs[unitDefID] then
+		SendArmyUnit(unitID, slotTeamID)
+	end
+end
+
+local function StartSlot(n)
+	local teamID = SimpleAITeamIDs[(n / SLOT_FRAMES) % SimpleAITeamIDsCount + 1]
+	local mcurrent, mstorage = spGetTeamResources(teamID, "metal")
+	local ecurrent, estorage = spGetTeamResources(teamID, "energy")
+
+	-- resource boost (teamID is always in SimpleAITeamIDs)
+	if mcurrent < mstorage * 0.20 then
+		spSetTeamResource(teamID, "m", mstorage * 0.25)
+	end
+	if ecurrent < estorage * 0.20 then
+		spSetTeamResource(teamID, "e", estorage * 0.25)
+	end
+
+	slotTeamID = teamID
+	slotUnits = spGetTeamUnits(teamID)
+	slotSweep = newSweep("SimpleAI", SLOT_FRAMES)
+	slotAllUnits = nil
+	slotAttacksFar = n % 3600 <= SLOT_FRAMES * SimpleAITeamIDsCount
+end
+
+-- Builders stop at one factory per type, commanders at three extractors.
+local function CountUnit(unitDefID, teamID, change)
+	if SimpleFactoriesDefs[unitDefID] then
+		SimpleFactoriesCount[teamID] = SimpleFactoriesCount[teamID] + change
+		SimpleFactories[teamID][unitDefID] = (SimpleFactories[teamID][unitDefID] or 0) + change
+	elseif SimpleExtractorDefs[unitDefID] then
+		SimpleT1Mexes[teamID] = SimpleT1Mexes[teamID] + change
+	end
 end
 
 function gadget:GameOver()
@@ -556,317 +689,49 @@ function gadget:GameOver()
 end
 
 if gadgetHandler:IsSyncedCode() then
-	function gadget:GameFrame(n)
-		if n % 15 == 0 then
-			local allunits -- will lazy load later if needed
-			for i = 1, SimpleAITeamIDsCount do
-				if n % (15 * SimpleAITeamIDsCount) == 15 * (i - 1) then
-					--tracy.ZoneBeginN("SimpleAI:GameFrame")
-					local teamID = SimpleAITeamIDs[i]
-					local _, _, _, _, _, allyTeamID = spGetTeamInfo(teamID)
-					local mcurrent, mstorage = spGetTeamResources(teamID, "metal")
-					local ecurrent, estorage = spGetTeamResources(teamID, "energy")
-
-					-- resource boost (teamID is always in SimpleAITeamIDs)
-					if mcurrent < mstorage * 0.20 then
-						spSetTeamResource(teamID, "m", mstorage * 0.25)
-					end
-					if ecurrent < estorage * 0.20 then
-						spSetTeamResource(teamID, "e", estorage * 0.25)
-					end
-
-					local luaAI = spGetTeamLuaAI(teamID)
-					local units = spGetTeamUnits(teamID)
-					if units then
-						for k = 1, #units do
-							local unitID = units[k]
-							if unitID then
-								local unitDefID = spGetUnitDefID(unitID)
-								if unitDefID then
-									local unitTeam = teamID
-									local unitHealth, unitMaxHealth = spGetUnitHealth(unitID)
-									local unitCommandCount = spGetUnitCommandCount(unitID)
-									local unitposx, unitposy, unitposz = spGetUnitPosition(unitID)
-
-									if unitposx then
-										--Spring.Echo(UnitDefs[unitDefID].name, "has commands:",unitCommandCount, SimpleConstructorDefs[unitDefID] , SimpleCommanderDefs[unitDefID], SimpleFactoriesDefs[unitDefID] ,SimpleUndefinedUnitDefs[unitDefID] )
-										-- Manual Fire Units
-										if SimpleManualFireDefs[unitDefID] then
-											if
-												not SimpleManualFireDefs[unitDefID][4]
-												or SimpleManualFireDefs[unitDefID][4]
-													and Spring.GetUnitStockpile(unitID) > 0
-											then
-												if
-													math.random(
-														0,
-														math.ceil(
-															SimpleManualFireDefs[unitDefID][2]
-																/ (SimpleAITeamIDsCount * 2)
-														)
-													) == 0
-												then
-													local nearestEnemy = spGetUnitNearestEnemy(
-														unitID,
-														SimpleManualFireDefs[unitDefID][1],
-														true,
-														true,
-														false
-													)
-													if nearestEnemy then
-														local enemyX, enemyY, enemyZ = spGetUnitPosition(nearestEnemy)
-														if enemyX then
-															if SimpleManualFireDefs[unitDefID][3] then -- Use Manual Fire Command
-																spGiveOrderToUnit(unitID, CMD.MANUALFIRE, {
-																	enemyX,
-																	spGetGroundHeight(enemyX, enemyZ),
-																	enemyZ,
-																	0,
-																})
-															else -- Use Attack Command
-																spGiveOrderToUnit(unitID, CMD.ATTACK, {
-																	enemyX,
-																	spGetGroundHeight(enemyX, enemyZ),
-																	enemyZ,
-																	0,
-																})
-															end
-														end
-													end
-												end
-											end
-										end
-
-										-- Commanders
-										if SimpleCommanderDefs[unitDefID] then
-											local nearestEnemyCloak = spGetUnitNearestEnemy(unitID, 2000, false)
-											if nearestEnemyCloak and ecurrent > 1000 then
-												spGiveOrderToUnit(unitID, 37382, { 1 }, 0)
-											else
-												spGiveOrderToUnit(unitID, 37382, { 0 }, 0)
-											end
-
-											local nearestEnemy = spGetUnitNearestEnemy(unitID, 250, true)
-											local unitHealthPercentage = unitHealth
-													and unitMaxHealth
-													and (unitHealth / unitMaxHealth) * 100
-												or 0
-
-											if nearestEnemy and unitHealthPercentage > 30 then
-												if ecurrent < estorage * 0.9 then
-													spSetTeamResource(teamID, "e", estorage * 0.9)
-												end
-												spGiveOrderToUnit(unitID, spDgunCommand, { nearestEnemy }, 0)
-												local nearestEnemies = spGetUnitsInCylinder(unitposx, unitposz, 300)
-												if nearestEnemies then
-													local nearestEnemyTeam = spGetUnitTeam(nearestEnemy)
-													for x = 1, #nearestEnemies do
-														local enemy = nearestEnemies[x]
-														if
-															spGetUnitTeam(enemy) == nearestEnemyTeam
-															and enemy ~= nearestEnemy
-														then
-															spGiveOrderToUnit(
-																unitID,
-																spDgunCommand,
-																{ enemy },
-																{ "shift" }
-															)
-														end
-													end
-												end
-												spGiveOrderToUnit(
-													unitID,
-													CMD_MOVE,
-													{ unitposx, unitposy, unitposz },
-													{ "shift" }
-												)
-											elseif nearestEnemy then
-												for x = 1, 10 do
-													local targetUnit = units[random(1, #units)]
-													if targetUnit then
-														local targetDefID = spGetUnitDefID(targetUnit)
-														if targetDefID and isBuilding[targetDefID] then
-															local tUnitX, tUnitY, tUnitZ = spGetUnitPosition(targetUnit)
-															if tUnitX then
-																spGiveOrderToUnit(unitID, CMD_MOVE, {
-																	tUnitX + random(-100, 100),
-																	tUnitY,
-																	tUnitZ + random(-100, 100),
-																}, 0)
-																break
-															end
-														end
-													end
-												end
-											end
-										end
-
-										-- Constructors
-										if SimpleConstructorDefs[unitDefID] then
-											local unitHealthPercentage = unitHealth
-													and unitMaxHealth
-													and (unitHealth / unitMaxHealth) * 100
-												or 0
-											local nearestEnemy = spGetUnitNearestEnemy(unitID, 500, true)
-											if nearestEnemy and unitHealthPercentage > 90 then
-												spGiveOrderToUnit(unitID, CMD_RECLAIM, { nearestEnemy }, 0)
-											elseif nearestEnemy then
-												for x = 1, 100 do
-													local targetUnit = units[random(1, #units)]
-													if targetUnit then
-														local targetDefID = spGetUnitDefID(targetUnit)
-														if targetDefID and isBuilding[targetDefID] then
-															local tUnitX, tUnitY, tUnitZ = spGetUnitPosition(targetUnit)
-															if tUnitX then
-																spGiveOrderToUnit(unitID, CMD_MOVE, {
-																	tUnitX + random(-100, 100),
-																	tUnitY,
-																	tUnitZ + random(-100, 100),
-																}, 0)
-																break
-															end
-														end
-													end
-												end
-											end
-										end
-
-										if unitCommandCount == 0 then
-											if SimpleConstructorDefs[unitDefID] then
-												SimpleConstructionProjectSelection(
-													unitID,
-													unitDefID,
-													unitTeam,
-													units,
-													"Builder"
-												)
-											end
-
-											if SimpleCommanderDefs[unitDefID] then
-												SimpleConstructionProjectSelection(
-													unitID,
-													unitDefID,
-													unitTeam,
-													units,
-													"Commander"
-												)
-											end
-
-											if SimpleFactoriesDefs[unitDefID] then
-												SimpleConstructionProjectSelection(
-													unitID,
-													unitDefID,
-													unitTeam,
-													units,
-													"Factory"
-												)
-											end
-
-											-- army
-											if SimpleUndefinedUnitDefs[unitDefID] then
-												if luaAI and string_sub(luaAI, 1, 16) == "SimpleDefenderAI" then
-													allunits = allunits or spGetAllUnits()
-													if allunits then
-														for t = 1, 10 do
-															local targetUnit = allunits[random(1, #allunits)]
-															if
-																targetUnit
-																and spGetUnitAllyTeam(targetUnit) == allyTeamID
-															then
-																local tUnitX, tUnitY, tUnitZ =
-																	spGetUnitPosition(targetUnit)
-																if tUnitX then
-																	spGiveOrderToUnit(unitID, CMD_FIGHT, {
-																		tUnitX + random(-100, 100),
-																		tUnitY,
-																		tUnitZ + random(-100, 100),
-																	}, { "shift", "alt", "ctrl" })
-																	break
-																end
-															end
-														end
-													end
-												else
-													local targetUnitNear = spGetUnitNearestEnemy(unitID, 2000, false)
-													if targetUnitNear then
-														local tUnitX, tUnitY, tUnitZ = spGetUnitPosition(targetUnitNear)
-														if tUnitX then
-															spGiveOrderToUnit(unitID, CMD_FIGHT, {
-																tUnitX + random(-100, 100),
-																tUnitY,
-																tUnitZ + random(-100, 100),
-															}, { "shift", "alt", "ctrl" })
-														end
-													elseif n % 3600 <= 15 * SimpleAITeamIDsCount then
-														local targetUnit = spGetUnitNearestEnemy(unitID, 999999, false)
-														if targetUnit then
-															local tUnitX, tUnitY, tUnitZ = spGetUnitPosition(targetUnit)
-															if tUnitX then
-																spGiveOrderToUnit(unitID, CMD_FIGHT, {
-																	tUnitX + random(-100, 100),
-																	tUnitY,
-																	tUnitZ + random(-100, 100),
-																}, { "shift", "alt", "ctrl" })
-															end
-														end
-													end
-												end
-											end
-										end
-									end
-								end
-							end
-						end
-					end
-
-					--tracy.ZoneEnd()
+	function gadget:Initialize()
+		for i = 1, SimpleAITeamIDsCount do
+			local teamID = SimpleAITeamIDs[i]
+			local units = spGetTeamUnits(teamID)
+			for k = 1, #units do
+				if not spGetUnitIsDead(units[k]) then
+					CountUnit(spGetUnitDefID(units[k]), teamID, 1)
 				end
 			end
 		end
+	end
+
+	function gadget:GameFrame(n)
+		if n % SLOT_FRAMES == 0 then
+			StartSlot(n)
+		end
+		sweep(slotSweep, slotUnits, VisitUnit)
 	end
 
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
-		for i = 1, SimpleAITeamIDsCount do
-			if SimpleAITeamIDs[i] == unitTeam then
-				spGiveOrderToUnit(unitID, CMD_FIRE_STATE, { 2 }, 0)
-				spGiveOrderToUnit(unitID, CMD_MOVE_STATE, { 2 }, 0)
-
-				if SimpleFactoriesDefs[unitDefID] then
-					SimpleFactoriesCount[unitTeam] = SimpleFactoriesCount[unitTeam] + 1
-					SimpleFactories[unitTeam][unitDefID] = true
-					break
-				end
-				if SimpleExtractorDefs[unitDefID] then
-					SimpleT1Mexes[unitTeam] = SimpleT1Mexes[unitTeam] + 1
-					break
-				end
-			end
-		end
-	end
-
-	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-		for i = 1, SimpleAITeamIDsCount do
-			if SimpleAITeamIDs[i] == unitTeam then
-				if SimpleFactoriesDefs[unitDefID] then
-					SimpleFactoriesCount[unitTeam] = SimpleFactoriesCount[unitTeam] - 1
-					SimpleFactories[unitTeam][unitDefID] = nil
-					break
-				end
-				if SimpleExtractorDefs[unitDefID] then
-					SimpleT1Mexes[unitTeam] = SimpleT1Mexes[unitTeam] - 1
-					break
-				end
-			end
+		if SimpleFactories[unitTeam] then
+			spGiveOrderToUnit(unitID, CMD_FIRE_STATE, 2, 0)
+			spGiveOrderToUnit(unitID, CMD_MOVE_STATE, 2, 0)
 		end
 	end
 
 	function gadget:UnitFinished(unitID, unitDefID, unitTeam)
-		for i = 1, SimpleAITeamIDsCount do
-			if SimpleAITeamIDs[i] == unitTeam then
-				spGiveOrderToUnit(unitID, CMD_FIRE_STATE, { 2 }, 0)
-				spGiveOrderToUnit(unitID, CMD_MOVE_STATE, { 2 }, 0)
-			end
+		if SimpleFactories[unitTeam] then
+			spGiveOrderToUnit(unitID, CMD_FIRE_STATE, 2, 0)
+			spGiveOrderToUnit(unitID, CMD_MOVE_STATE, 2, 0)
+		end
+	end
+
+	function gadget:MetaUnitAdded(unitID, unitDefID, unitTeam)
+		if SimpleFactories[unitTeam] then
+			CountUnit(unitDefID, unitTeam, 1)
+		end
+	end
+
+	function gadget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
+		if SimpleFactories[unitTeam] then
+			CountUnit(unitDefID, unitTeam, -1)
+			searchRing[unitID] = nil
 		end
 	end
 end

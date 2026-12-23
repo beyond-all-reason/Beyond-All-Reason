@@ -47,26 +47,30 @@ local positionCheckLibrary = require("luarules/gadgets/include/position_checks")
 
 local spawnFrame = Game.spawnWarpInFrame + Game.gameSpeed * 2 -- add time to deconflict initial build orders
 
-function SpawnAssistTurret(unitID, unitDefID, unitTeam)
-	local posx, posy, posz = Spring.GetUnitPosition(unitID)
-	local spawnpadunit = spawnpads[unitDefID]
-	local spawnpadID
-	for k = 1, 10000 do
-		posx = math.ceil((posx + math.random(-k - 64, k + 64)) / 16) * 16
-		posz = math.ceil((posz + math.random(-k - 64, k + 64)) / 16) * 16
-		posy = Spring.GetGroundHeight(posx, posz)
-		local canSpawnTurret = positionCheckLibrary.FlatAreaCheck(posx, posy, posz, 96)
-		if canSpawnTurret then
-			canSpawnTurret = positionCheckLibrary.OccupancyCheck(posx, posy, posz, 96)
-		end
-		if canSpawnTurret then
-			canSpawnTurret = positionCheckLibrary.ResourceCheck(posx, posz, 96)
-		end
-		if canSpawnTurret then
-			spawnpadID = Spring.CreateUnit(spawnpadunit, posx, posy, posz, 0, unitTeam)
-			break
-		end
-	end
+local triesPerFrame = 500
+local maxTries = 10000
+local clearRadius = 96
+
+local commandersList = {} -- one position search per commander, in creation order
+local commanderX, _, commanderZ -- of the commander that is searching this frame
+
+local function pickPosition(try)
+	local range = 64 + try
+	local x = math.ceil((commanderX + math.random(-range, range)) / 16) * 16
+	local z = math.ceil((commanderZ + math.random(-range, range)) / 16) * 16
+	return x, z
+end
+
+local function isGoodPosition(x, y, z)
+	return positionCheckLibrary.MapEdgeCheck(x, y, z, clearRadius)
+		and positionCheckLibrary.FlatAreaCheck(x, y, z, clearRadius)
+		and positionCheckLibrary.OccupancyCheck(x, y, z, clearRadius)
+		and positionCheckLibrary.ResourceCheck(x, z, clearRadius)
+end
+
+local function spawnAssistTurret(unitID, x, y, z)
+	local spawnpadunit = spawnpads[Spring.GetUnitDefID(unitID)]
+	local spawnpadID = Spring.CreateUnit(spawnpadunit, x, y, z, 0, Spring.GetUnitTeam(unitID))
 	if spawnpadID then
 		GG.ScavengersSpawnEffectUnitID(spawnpadID)
 		Spring.GiveOrderToUnit(spawnpadID, CMD.GUARD, unitID, {})
@@ -75,25 +79,45 @@ function SpawnAssistTurret(unitID, unitDefID, unitTeam)
 	end
 end
 
-local commandersList = {}
 function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 	if spawnpads[unitDefID] and not builderID then
-		commandersList[unitID] = true
+		commandersList[#commandersList + 1] =
+			{ unitID = unitID, tries = 0, maxTries = maxTries, pick = pickPosition, isGood = isGoodPosition }
 	end
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-	if commandersList[unitID] then
-		commandersList[unitID] = nil
+	if not spawnpads[unitDefID] then
+		return
+	end
+	for i = 1, #commandersList do
+		if commandersList[i].unitID == unitID then
+			table.remove(commandersList, i)
+			return
+		end
 	end
 end
 
 function gadget:GameFrame(n)
+	if n < spawnFrame then
+		return
+	end
 	if n == spawnFrame then
-		for comID, _ in pairs(commandersList) do
-			local comDefID = Spring.GetUnitDefID(comID)
-			local comTeam = Spring.GetUnitTeam(comID)
-			SpawnAssistTurret(comID, comDefID, comTeam)
-		end
+		gadgetHandler:RemoveCallIn("UnitCreated") -- commanders that arrive later get no pad
+	end
+
+	local search = commandersList[1]
+	if not search then
+		gadgetHandler:RemoveGadget()
+		return
+	end
+
+	commanderX, _, commanderZ = Spring.GetUnitPosition(search.unitID)
+	local x, y, z = positionCheckLibrary.continueSearch(search, triesPerFrame)
+	if x or search.tries >= maxTries then
+		table.remove(commandersList, 1)
+	end
+	if x then
+		spawnAssistTurret(search.unitID, x, y, z)
 	end
 end

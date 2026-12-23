@@ -51,6 +51,25 @@ if gadgetHandler:IsSyncedCode() then
 	local toCheckUnitIDs = {}
 	local nToCheckUnitIDs = 0
 
+	local unitPower = {}
+	local evolutionDefs = {} -- [unitDefID] = customParams with the numbers converted, copied for each unit
+	for unitDefID, unitDef in pairs(UnitDefs) do
+		unitPower[unitDefID] = unitDef.power
+		local udcp = unitDef.customParams
+		if udcp.evolution_target then
+			evolutionDefs[unitDefID] = table.merge(udcp, {
+				combatradius = tonumber(udcp.combatradius),
+				evolution_announcement_size = tonumber(udcp.evolution_announcement_size),
+				evolution_health_threshold = tonumber(udcp.evolution_health_threshold),
+				evolution_power_enemy_multiplier = tonumber(udcp.evolution_power_enemy_multiplier),
+				evolution_power_multiplier = tonumber(udcp.evolution_power_multiplier),
+				evolution_power_threshold = tonumber(udcp.evolution_power_threshold),
+				evolution_xp_threshold = tonumber(udcp.evolution_xp_threshold),
+				evolution_timer = tonumber(udcp.evolution_timer),
+			})
+		end
+	end
+
 	local function countEvolutionFamiliesTogether()
 		local evolutionLinks = {}
 		local participatingDefs = {}
@@ -358,31 +377,15 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam)
-		local udcp = UnitDefs[unitDefID].customParams
-		if udcp.evolution_target then
-			evolutionMetaList[unitID] = table.merge(udcp, {
-				combatradius = tonumber(udcp.combatradius),
-				evolution_announcement_size = tonumber(udcp.evolution_announcement_size),
-				evolution_health_threshold = tonumber(udcp.evolution_health_threshold),
-				evolution_power_enemy_multiplier = tonumber(udcp.evolution_power_enemy_multiplier),
-				evolution_power_multiplier = tonumber(udcp.evolution_power_multiplier),
-				evolution_power_threshold = tonumber(udcp.evolution_power_threshold),
-				evolution_xp_threshold = tonumber(udcp.evolution_xp_threshold),
-				evolution_timer = tonumber(udcp.evolution_timer),
-				timeCreated = spGetGameSeconds(),
-			})
+		local evolutionDef = evolutionDefs[unitDefID]
+		if evolutionDef then
+			evolutionMetaList[unitID] = table.merge(evolutionDef, { timeCreated = spGetGameSeconds() })
 		end
 	end
 
 	function gadget:UnitFinished(unitID, unitDefID, unitTeam)
-		if UnitDefs[unitDefID].power then
-			if unitTeam < neutralTeamNumber then
-				if teamPowerList[unitTeam] then
-					teamPowerList[unitTeam] = teamPowerList[unitTeam] + UnitDefs[unitDefID].power
-				else
-					teamPowerList[unitTeam] = UnitDefs[unitDefID].power
-				end
-			end
+		if unitTeam < neutralTeamNumber then
+			teamPowerList[unitTeam] = (teamPowerList[unitTeam] or 0) + unitPower[unitDefID]
 		end
 	end
 
@@ -392,15 +395,15 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if unitTeam < neutralTeamNumber then
-			if UnitDefs[unitDefID].power then
+			if unitPower[unitDefID] then
 				if teamPowerList[unitTeam] then
-					if teamPowerList[unitTeam] <= UnitDefs[unitDefID].power then
+					if teamPowerList[unitTeam] <= unitPower[unitDefID] then
 						teamPowerList[unitTeam] = nil
 					else
-						teamPowerList[unitTeam] = teamPowerList[unitTeam] - UnitDefs[unitDefID].power
+						teamPowerList[unitTeam] = teamPowerList[unitTeam] - unitPower[unitDefID]
 					end
 				else
-					teamPowerList[unitTeam] = UnitDefs[unitDefID].power
+					teamPowerList[unitTeam] = unitPower[unitDefID]
 				end
 			end
 		end

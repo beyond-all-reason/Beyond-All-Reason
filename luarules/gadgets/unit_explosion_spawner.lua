@@ -104,9 +104,19 @@ for weaponDefID = 0, #WeaponDefs do
 end
 
 local droneUnitNames = {}
-for _, unitDef in pairs(UnitDefs) do
+local unitSpawnWeapons = {} -- [unitDefID] = weaponDefIDs that spawn units, one entry per weapon slot
+for unitDefID, unitDef in pairs(UnitDefs) do
 	if unitDef.customParams.drone then
 		droneUnitNames[unitDef.name] = true
+	end
+	local weapons = unitDef.weapons
+	for i = 1, #weapons do
+		local weaponDefID = weapons[i].weaponDef
+		if spawnDefs[weaponDefID] then
+			local spawnWeapons = unitSpawnWeapons[unitDefID] or {}
+			spawnWeapons[#spawnWeapons + 1] = weaponDefID
+			unitSpawnWeapons[unitDefID] = spawnWeapons
+		end
 	end
 end
 
@@ -377,33 +387,22 @@ function gadget:ShieldPreDamaged(proID, proOwnerID, shieldEmitterWeaponNum, shie
 end
 
 function gadget:UnitCreated(unitID, unitDefID, unitTeam)
-	local unitDef = UnitDefs[unitDefID]
-	local weaponList = unitDef.weapons
-	local weaponCount = #weaponList
-
-	for i = 1, weaponCount do
-		local weapon = weaponList[i]
-		local weaponDefID = weapon.weaponDef
-		if weaponDefID and spawnDefs[weaponDefID] then
-			local spawnDef = spawnDefs[weaponDefID]
-			if not spawnNames[unitID] then
-				spawnNames[unitID] = {
-					weapon = {},
-				}
-			end
-			if spawnNames[unitID] then
-				-- Use pre-split unitNames from spawnDef instead of splitting on every unit creation
-				spawnNames[unitID].weapon[weaponDefID] = {
-					names = spawnDef.unitNames,
-					unitSequence = 1,
-				}
-				if spawnDef.mode == "random_locked" then
-					spawnNames[unitID].weapon[weaponDefID].unitSequence =
-						random(#spawnNames[unitID].weapon[weaponDefID].names)
-				end
-			end
-		end
+	local spawnWeapons = unitSpawnWeapons[unitDefID]
+	if not spawnWeapons then
+		return
 	end
+
+	local weapon = {}
+	for i = 1, #spawnWeapons do
+		local weaponDefID = spawnWeapons[i]
+		local spawnDef = spawnDefs[weaponDefID]
+		local names = spawnDef.unitNames
+		weapon[weaponDefID] = {
+			names = names,
+			unitSequence = spawnDef.mode == "random_locked" and random(#names) or 1,
+		}
+	end
+	spawnNames[unitID] = { weapon = weapon }
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)

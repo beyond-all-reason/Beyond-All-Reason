@@ -113,6 +113,11 @@ local seaMexesList = {
 	"coruwmme",
 	"coruwmme",
 	"coruwmme",
+	"legmex",
+	"leganavalmex",
+	"leganavalmex",
+	"leganavalmex",
+	"leganavalmex",
 }
 
 local landGeosList = {
@@ -142,13 +147,15 @@ local seaGeosList = {
 	"armuwageo",
 	"coruwgeo",
 	"coruwageo",
+	"leguwgeo",
+	"leganavaladvgeo",
 }
 
 local landDefences = {}
 local seaDefences = {}
 for i = 1, #scavConfig.unprocessedScavTurrets do
 	if i ~= 7 then -- we don't want the endgame stuff in these ruins
-		for unitName, defs in pairs(scavConfig.unprocessedScavTurrets[i]) do
+		for unitName, defs in pairsByKeys(scavConfig.unprocessedScavTurrets[i]) do
 			if string.sub(unitName, -5, -1) == "_scav" and UnitDefNames[string.sub(unitName, 1, -6)] then
 				unitName = string.sub(unitName, 1, -6)
 			end -- convert scav unit into non-scav
@@ -268,30 +275,31 @@ local function findGeoSpots()
 	return spots
 end
 
-function getNearestBlocker(x, z)
-	local lowestDist = math.huge
-	local metalSpots = GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList or nil
-	if metalSpots then
-		for i = 1, #metalSpots do
-			local spot = metalSpots[i]
-			if spot then
-				local dx, dz = x - spot.x, z - spot.z
-				local dist = dx * dx + dz * dz
-				if dist < lowestDist then
-					lowestDist = dist
-				end
-			end
+---@type { x: number, z: number }[]
+local metalSpots = {}
+
+local function isNearSpot(spots, x, z, distance)
+	local distanceSquared = distance * distance
+	for i = 1, #spots do
+		if math.distance2dSquared(spots[i].x, spots[i].z, x, z) < distanceSquared then
+			return true
 		end
 	end
-	for _, spot in ipairs(geoSpots) do
-		local dx, dz = x - spot.x, z - spot.z
-		local dist = dx * dx + dz * dz
-		if dist < lowestDist then
-			lowestDist = dist
-		end
+	return false
+end
+
+-- spotDistance: how far metal and geo spots must be, nil for a ruin that stands on one
+local function canPlace(x, y, z, radius, spotDistance)
+	local isBuildable = y > lavaLevel
+		and positionCheckLibrary.MapEdgeCheck(x, y, z, radius)
+		and positionCheckLibrary.FlatAreaCheck(x, y, z, radius)
+		and positionCheckLibrary.SurfaceCheck(x, y, z, radius, y <= 0)
+		and positionCheckLibrary.OccupancyCheck(x, y, z, radius)
+	-- last, because it scans every spot of the map
+	if isBuildable and spotDistance then
+		return not (isNearSpot(metalSpots, x, z, spotDistance) or isNearSpot(geoSpots, x, z, spotDistance))
 	end
-	--Spring.Echo(lowestDist, math.sqrt(lowestDist))
-	return math.sqrt(lowestDist)
+	return isBuildable
 end
 
 -- CreateUnit does not snap; Pos2BuildPos uses even vs odd grid from footprint parity.
@@ -376,10 +384,10 @@ local function spawnRuin(ruin, posx, posy, posz, blueprintTierLevel)
 end
 
 local SpawnedMexes = {}
-local function SpawnMexes(mexSpots)
-	for i = 1, #mexSpots do
+local function SpawnMexes()
+	for i = 1, #metalSpots do
 		if math_random() <= ruinMexGeoChance then
-			local spot = mexSpots[i]
+			local spot = metalSpots[i]
 			local posx = math.ceil(spot.x / 16) * 16
 			local posz = math.ceil(spot.z / 16) * 16
 			local posy = Spring.GetGroundHeight(posx, posz)
@@ -390,31 +398,7 @@ local function SpawnMexes(mexSpots)
 				mexesList = seaMexesList
 			end
 
-			local radius = 32
-			local canBuildHere = posy > lavaLevel
-				and positionCheckLibrary.VisibilityCheckEnemy(
-				posx,
-				posy,
-				posz,
-				radius,
-				GaiaAllyTeamID,
-				true,
-				true,
-				true
-			) and positionCheckLibrary.MapEdgeCheck(posx, posy, posz, radius) and positionCheckLibrary.OccupancyCheck(
-				posx,
-				posy,
-				posz,
-				radius
-			) and positionCheckLibrary.FlatAreaCheck(posx, posy, posz, radius)
-
-			if posy > 0 then
-				canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx, posy, posz, radius)
-			elseif posy <= 0 then
-				canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx, posy, posz, radius, true)
-			end
-
-			if canBuildHere then
+			if canPlace(posx, posy, posz, 32) then
 				local mex = mexesList[math.random(1, #mexesList)]
 				local facing = math.random(0, 3)
 				local unit = createSnappedUnit(UnitDefNames[mex].id, posx, posy, posz, facing, GaiaTeamID)
@@ -448,31 +432,7 @@ local function SpawnGeos()
 			local facing = math.random(0, 3)
 			posx, posy, posz = Spring.Pos2BuildPos(defID, posx, posy, posz, facing)
 
-			local radius = 32
-			local canBuildHere = posy > lavaLevel
-				and positionCheckLibrary.VisibilityCheckEnemy(
-				posx,
-				posy,
-				posz,
-				radius,
-				GaiaAllyTeamID,
-				true,
-				true,
-				true
-			) and positionCheckLibrary.MapEdgeCheck(posx, posy, posz, radius) and positionCheckLibrary.OccupancyCheck(
-				posx,
-				posy,
-				posz,
-				radius
-			) and positionCheckLibrary.FlatAreaCheck(posx, posy, posz, radius)
-
-			if posy > 0 then
-				canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx, posy, posz, radius)
-			elseif posy <= 0 then
-				canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx, posy, posz, radius, true)
-			end
-
-			if canBuildHere then
+			if canPlace(posx, posy, posz, 32) then
 				local unit = createSnappedUnit(defID, posx, posy, posz, facing, GaiaTeamID)
 				if unit then
 					Spring.SetUnitNeutral(unit, true)
@@ -486,11 +446,10 @@ local function SpawnGeos()
 end
 
 local function SpawnMexGeoRandomStructures()
-	local mexSpots = GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList or nil
-	if mexSpots and #mexSpots > 5 then
-		for i = 1, #mexSpots do
+	if #metalSpots > 5 then
+		for i = 1, #metalSpots do
 			if SpawnedMexes[i] then
-				local spot = mexSpots[i]
+				local spot = metalSpots[i]
 				for j = 1, SpawnedMexes[i] do
 					local posx2 = math.ceil((spot.x + math.random(-512, 512)) / 16) * 16
 					local posz2 = math.ceil((spot.z + math.random(-512, 512)) / 16) * 16
@@ -502,36 +461,7 @@ local function SpawnMexGeoRandomStructures()
 						defencesList = seaDefences
 					end
 
-					local radius = 128
-					local canBuildHere = posy2 > lavaLevel
-						and positionCheckLibrary.VisibilityCheckEnemy(
-						posx2,
-						posy2,
-						posz2,
-						radius,
-						GaiaAllyTeamID,
-						true,
-						true,
-						true
-					) and positionCheckLibrary.MapEdgeCheck(posx2, posy2, posz2, radius) and positionCheckLibrary.OccupancyCheck(
-						posx2,
-						posy2,
-						posz2,
-						radius
-					) and positionCheckLibrary.FlatAreaCheck(posx2, posy2, posz2, radius)
-
-					if posy2 > 0 then
-						canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx2, posy2, posz2, radius)
-					elseif posy2 <= 0 then
-						canBuildHere = canBuildHere
-							and positionCheckLibrary.SurfaceCheck(posx2, posy2, posz2, radius, true)
-					end
-
-					if canBuildHere and getNearestBlocker(posx2, posz2) < radius then
-						canBuildHere = false
-					end
-
-					if canBuildHere then
+					if canPlace(posx2, posy2, posz2, 128, 128) then
 						local defence = defencesList[math.random(1, #defencesList)]
 						local facing = math.random(0, 3)
 						local unit =
@@ -561,36 +491,7 @@ local function SpawnMexGeoRandomStructures()
 						defencesList = seaDefences
 					end
 
-					local radius = 128
-					local canBuildHere = posy2 > lavaLevel
-						and positionCheckLibrary.VisibilityCheckEnemy(
-						posx2,
-						posy2,
-						posz2,
-						radius,
-						GaiaAllyTeamID,
-						true,
-						true,
-						true
-					) and positionCheckLibrary.MapEdgeCheck(posx2, posy2, posz2, radius) and positionCheckLibrary.OccupancyCheck(
-						posx2,
-						posy2,
-						posz2,
-						radius
-					) and positionCheckLibrary.FlatAreaCheck(posx2, posy2, posz2, radius)
-
-					if posy2 > 0 then
-						canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx2, posy2, posz2, radius)
-					elseif posy2 <= 0 then
-						canBuildHere = canBuildHere
-							and positionCheckLibrary.SurfaceCheck(posx2, posy2, posz2, radius, true)
-					end
-
-					if canBuildHere and getNearestBlocker(posx2, posz2) < radius then
-						canBuildHere = false
-					end
-
-					if canBuildHere then
+					if canPlace(posx2, posy2, posz2, 128, 128) then
 						local defence = defencesList[math.random(1, #defencesList)]
 						local facing = math.random(0, 3)
 						local unit =
@@ -620,35 +521,7 @@ local function SpawnRandomStructures()
 				defencesList = seaDefences
 			end
 
-			local radius = 128
-			local canBuildHere = posy > lavaLevel
-				and positionCheckLibrary.VisibilityCheckEnemy(
-				posx,
-				posy,
-				posz,
-				radius,
-				GaiaAllyTeamID,
-				true,
-				true,
-				true
-			) and positionCheckLibrary.MapEdgeCheck(posx, posy, posz, radius) and positionCheckLibrary.OccupancyCheck(
-				posx,
-				posy,
-				posz,
-				radius
-			) and positionCheckLibrary.FlatAreaCheck(posx, posy, posz, radius)
-
-			if posy > 0 then
-				canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx, posy, posz, radius)
-			elseif posy <= 0 then
-				canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx, posy, posz, radius, true)
-			end
-
-			if canBuildHere and getNearestBlocker(posx, posz) < radius then
-				canBuildHere = false
-			end
-
-			if canBuildHere then
+			if canPlace(posx, posy, posz, 128, 128) then
 				local defence = defencesList[math.random(1, #defencesList)]
 				local facing = math.random(0, 3)
 				local unit = createSnappedUnit(UnitDefNames[defence].id, posx, posy, posz, facing, GaiaTeamID)
@@ -664,77 +537,33 @@ local function SpawnRandomStructures()
 end
 
 local function SpawnBlueprintRuin()
-	local landRuin, seaRuin, posx, posy, posz, seaRuinChance, radius, canBuildHere, r, blueprintTierLevel
 	for i = 1, 100 do
-		local ruin
-		posx = math.random(0, Game.mapSizeX)
-		posz = math.random(0, Game.mapSizeZ)
-		posy = Spring.GetGroundHeight(posx, posz)
-		seaRuinChance = math.random(1, 2)
-
-		r = math.random(0, 100) -- replace 100 with 200 when we get civilians
-		blueprintTierLevel = 0
-		-- if r > 100 and Spring.GetModOptions().ruins_civilian_disable == false then
-		-- 	landRuin = blueprintController.Ruin.GetRandomLandBlueprint()
-		-- 	seaRuin = blueprintController.Ruin.GetRandomSeaBlueprint()
-		-- 	blueprintTierLevel = -1
-		if r > 98 and Spring.GetModOptions().ruins_only_t1 == false then -- elseif
-			landRuin = blueprintController.GetRandomLandBlueprint(4)
-			seaRuin = blueprintController.GetRandomSeaBlueprint(4)
-			blueprintTierLevel = 4
-		elseif r > 95 and Spring.GetModOptions().ruins_only_t1 == false then
-			landRuin = blueprintController.GetRandomLandBlueprint(3)
-			seaRuin = blueprintController.GetRandomSeaBlueprint(3)
-			blueprintTierLevel = 3
-		elseif r > 85 and Spring.GetModOptions().ruins_only_t1 == false then
-			landRuin = blueprintController.GetRandomLandBlueprint(2)
-			seaRuin = blueprintController.GetRandomSeaBlueprint(2)
-			blueprintTierLevel = 2
-		elseif r > 65 then
-			landRuin = blueprintController.GetRandomLandBlueprint(1)
-			seaRuin = blueprintController.GetRandomSeaBlueprint(1)
-			blueprintTierLevel = 1
-		else
-			landRuin = blueprintController.GetRandomLandBlueprint(0)
-			seaRuin = blueprintController.GetRandomSeaBlueprint(0)
-			blueprintTierLevel = 0
+		local posx = math.random(0, Game.mapSizeX)
+		local posz = math.random(0, Game.mapSizeZ)
+		local posy = Spring.GetGroundHeight(posx, posz)
+		if posy <= lavaLevel then
+			break -- no retry, or all ruins would crowd onto the dry part of the map
 		end
+		local isSea = posy <= 0
 
-		if posy > 0 then
-			ruin = landRuin
-		elseif posy <= 0 and seaRuinChance == 1 then
-			ruin = seaRuin
-		end
-
-		if ruin ~= nil then -- Nil check because Lua does not have a "continue" statement
-			radius = ruin.radius
-			canBuildHere = positionCheckLibrary.VisibilityCheckEnemy(
-				posx,
-				posy,
-				posz,
-				radius,
-				GaiaAllyTeamID,
-				true,
-				true,
-				true
-			) and positionCheckLibrary.MapEdgeCheck(posx, posy, posz, radius) and positionCheckLibrary.OccupancyCheck(
-				posx,
-				posy,
-				posz,
-				radius
-			) and positionCheckLibrary.FlatAreaCheck(posx, posy, posz, radius)
-
-			if posy > 0 then
-				canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx, posy, posz, radius)
-			elseif posy <= 0 then
-				canBuildHere = canBuildHere and positionCheckLibrary.SurfaceCheck(posx, posy, posz, radius, true)
+		if not isSea or math.random(1, 2) == 1 then -- sea ruins are half as likely
+			local r = math.random(0, 100) -- replace 100 with 200 when we get civilians
+			local blueprintTierLevel = 0
+			-- if r > 100 and Spring.GetModOptions().ruins_civilian_disable == false then
+			-- 	blueprintTierLevel = -1
+			if r > 98 and Spring.GetModOptions().ruins_only_t1 == false then -- elseif
+				blueprintTierLevel = 4
+			elseif r > 95 and Spring.GetModOptions().ruins_only_t1 == false then
+				blueprintTierLevel = 3
+			elseif r > 85 and Spring.GetModOptions().ruins_only_t1 == false then
+				blueprintTierLevel = 2
+			elseif r > 65 then
+				blueprintTierLevel = 1
 			end
 
-			if canBuildHere and getNearestBlocker(posx, posz) < radius * 0.5 then
-				canBuildHere = false
-			end
-
-			if canBuildHere then
+			local ruin = isSea and blueprintController.GetRandomSeaBlueprint(blueprintTierLevel)
+				or blueprintController.GetRandomLandBlueprint(blueprintTierLevel)
+			if canPlace(posx, posy, posz, ruin.radius, ruin.radius * 0.5) then
 				spawnRuin(ruin, posx, posy, posz, blueprintTierLevel)
 				break
 			end
@@ -749,6 +578,7 @@ function gadget:GamePreload()
 
 	-- spawn order affects placement success rates near resource spots
 	geoSpots = findGeoSpots()
+	metalSpots = GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList or {}
 	if #geoSpots >= 1 then
 		SpawnGeos()
 	end
@@ -758,9 +588,8 @@ function gadget:GamePreload()
 		SpawnBlueprintRuin()
 	end
 
-	local mexSpots = GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList or nil
-	if mexSpots and #mexSpots > 5 then
-		SpawnMexes(mexSpots)
+	if #metalSpots > 5 then
+		SpawnMexes()
 	end
 
 	for _ = 1, blueprintTicksTotal - firstHalfTicks do

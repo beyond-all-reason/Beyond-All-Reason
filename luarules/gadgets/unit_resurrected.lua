@@ -31,12 +31,14 @@ local spGetFeatureRulesParam = Spring.GetFeatureRulesParam
 local spSetFeatureRulesParam = Spring.SetFeatureRulesParam
 
 local shouldWaitForHealing = {}
+local leavesCorpse = {}
 local toBeUnWaited = {}
 local prevHealth = {}
 local priorStates = {} -- unitID = { timeout, firestate, movestate, xp }
 
 for unitDefID, unitDef in pairs(UnitDefs) do
 	shouldWaitForHealing[unitDefID] = (not unitDef.isBuilding) and not unitDef.isBuilder
+	leavesCorpse[unitDefID] = unitDef.corpse ~= ""
 end
 
 local function RestoreStateMechanics(unitID, featureID)
@@ -89,6 +91,10 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
+	if not leavesCorpse[unitDefID] then
+		return
+	end
+
 	local states = Spring.GetUnitStates(unitID)
 	priorStates[unitID] = {
 		timeout = Spring.GetGameFrame() + TIMEOUT_FRAMES,

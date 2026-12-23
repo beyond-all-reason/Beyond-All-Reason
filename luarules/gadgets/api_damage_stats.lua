@@ -16,6 +16,11 @@ if gadgetHandler:IsSyncedCode() then
 	return
 end
 
+-- Only the "team" stats are ever shown, and raptor games never record any.
+if BAR.Utilities.Gametype.IsRaptors() then
+	return false
+end
+
 local unitMetalCost = {}
 local unitEnergyCost = {}
 for unitDefID, defs in pairs(UnitDefs) do
@@ -36,26 +41,15 @@ function gadget:Initialize()
 
 	local nHumanTeams = 0
 	local nAITeams = 0
-	local nRaptorTeams = 0
 	for _, teamID in pairs(tList) do
-		local luaAI = Spring.GetTeamLuaAI(teamID) or ""
-		local aiRaptor = (luaAI:find("Raptor") ~= nil)
 		local aiTeam = select(4, Spring.GetTeamInfo(teamID, false))
 		local gaiaTeam = (teamID == Spring.GetGaiaTeamID())
-		if aiRaptor then
-			nRaptorTeams = nRaptorTeams + 1
-		end
 		if aiTeam then
 			nAITeams = nAITeams + 1
 		end
-		if not aiTeam and not aiRaptor and not gaiaTeam then
+		if not aiTeam and not gaiaTeam then
 			nHumanTeams = nHumanTeams + 1
 		end
-	end
-
-	if nRaptorTeams >= 1 then
-		gameType = "raptor defence"
-		return
 	end
 
 	if nHumanTeams <= 1 then
