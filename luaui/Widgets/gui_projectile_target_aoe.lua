@@ -29,7 +29,7 @@ local rad = math.rad
 
 local osClock = os.clock
 
-local spGetProjectilesInRectangle = Spring.GetProjectilesInRectangle
+local spGetAllProjectiles = Spring.GetAllProjectiles
 local spGetProjectileDefID = Spring.GetProjectileDefID
 local spGetProjectileTarget = Spring.GetProjectileTarget
 local spGetProjectilePosition = Spring.GetProjectilePosition
@@ -42,6 +42,7 @@ local spTraceRayGroundBetweenPositions = Spring.TraceRayGroundBetweenPositions
 local spGetMyAllyTeamID = Spring.GetLocalAllyTeamID
 local spGetProjectileTeamID = Spring.GetProjectileTeamID
 local spGetTeamInfo = Spring.GetTeamInfo
+local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitVelocity = Spring.GetUnitVelocity
 local spGetUnitExperience = Spring.GetUnitExperience
@@ -147,6 +148,10 @@ local trackedNukeCount = 0 -- Number of tracked nuke projectiles (avoids iterati
 local fadingImpacts = {} -- Recently impacted targets that should fade out
 local fadingImpactCount = 0 -- Number of active fading impacts
 local starburstWeapons = {} -- Cache of starburst weapon info
+local launcherDefs = {} -- [unitDefID] = true when it carries such a weapon, "allied" when teammates see its impacts too
+local launchers = {} -- [unitID] = true for launchers whose missiles we would track
+local launcherCount = 0 -- Without launchers a player's projectile scan is skipped
+local isScanPending = true -- One more scan is due: a lost launcher may have fired since the last one
 local circleList = nil -- Display list for circle
 local targetMarkerList = nil -- Display list for target marker
 local targetMarkerTickInnerRadius = 0
@@ -168,11 +173,13 @@ local function BuildWeaponCache()
 			if aoe >= Config.minAoeThreshold then
 				local isNuke = wd.customParams.nuclear ~= nil
 				local isParalyzer = wd.paralyzer or false
+				local isJuno = wd.name:lower():find("juno") ~= nil
 				starburstWeapons[wdid] = {
 					aoe = aoe,
 					isNuke = isNuke,
 					isParalyzer = isParalyzer,
-					isJuno = wd.name:lower():find("juno") ~= nil,
+					isJuno = isJuno,
+					isShownToAllies = isNuke or isParalyzer or isJuno,
 					name = wd.name,
 					range = wd.range,
 					projectileSpeed = wd.projectilespeed or 1,
@@ -190,6 +197,15 @@ local function BuildWeaponCache()
 					starburstWeapons[wdid].initialTimeToLive =
 						floor(min(3000, uptimeFrames + wd.range / starburstWeapons[wdid].projectileSpeed + 100))
 				end
+			end
+		end
+	end
+
+	for unitDefID, unitDef in pairs(UnitDefs) do
+		for _, weapon in ipairs(unitDef.weapons) do
+			local weaponInfo = starburstWeapons[weapon.weaponDef]
+			if weaponInfo then
+				launcherDefs[unitDefID] = weaponInfo.isShownToAllies and "allied" or launcherDefs[unitDefID] or true
 			end
 		end
 	end
@@ -233,11 +249,13 @@ local function DeleteDisplayLists()
 end
 
 --------------------------------------------------------------------------------
--- Pre-computed blade geometry (avoids per-frame trig)
+-- Trefoil blade geometry, read when the nuke display lists are built
 --------------------------------------------------------------------------------
 local BLADE_SEGMENTS = 16
 local BLADE_SEGMENTS_MINI = 8
+---@type table<integer, table<integer, table<integer, number>>>
 local bladeGeometry = {} -- [blade][segment] = {cos, sin} for world
+---@type table<integer, table<integer, table<integer, number>>>
 local bladeGeometryMini = {} -- [blade][segment] = {cos, sin} for minimap
 
 local function PrecomputeBladeGeometry()
@@ -289,84 +307,101 @@ local function DrawCircle(x, y, z, radius)
 end
 
 --------------------------------------------------------------------------------
--- Batched nuke drawing (world) — single closure, manual Y-axis rotation
--- Eliminates per-nuke closure allocation, matrix stack ops, and draw calls
+-- World nukes: static unit-radius trefoil bands, animated through their color
 --------------------------------------------------------------------------------
-local nukeBatch = {}
-local nukeBatchSize = 0
+local visibleNukes = {}
+local nukeBands = {} -- [layer count] = array of { list, wave phase offset, inner-to-outer brightness }
 
-local function drawAllNukeGeometry()
-	local innerR = 0.18
-	local outerR = 0.85
-	local nukeSubLayerMin = Config.nukeSubLayerMin
-	local nukeSubLayerMax = Config.nukeSubLayerMax
-	local nukeSubLayerAoeDivisor = Config.nukeSubLayerAoeDivisor
-	local nukeSubLayerGap = Config.nukeSubLayerGap
-	local nukeWaveCount = Config.nukeWaveCount
-	local nukeGradientStrength = Config.nukeGradientStrength
+local function DrawTrefoilBand(rI, rO)
+	for blade = 0, 2 do
+		local bg = bladeGeometry[blade]
+		for i = 0, BLADE_SEGMENTS - 1 do
+			local c0, s0 = bg[i][1], bg[i][2]
+			local c1, s1 = bg[i + 1][1], bg[i + 1][2]
+			glVertex(rI * c0, 0, rI * s0)
+			glVertex(rO * c0, 0, rO * s0)
+			glVertex(rI * c1, 0, rI * s1)
 
-	for n = 1, nukeBatchSize do
-		local nd = nukeBatch[n]
-		local tx, ty, tz = nd.tx, nd.ty, nd.tz
-		local radius = nd.radius
-		local cosR, sinR = nd.cosR, nd.sinR
-		local cr, cg, cb, ca = nd.cr, nd.cg, nd.cb, nd.ca
-		local baseOpacity = nd.baseOpacity
-		local waveBase = nd.waveBase
-		local aoe = nd.aoe
-
-		local numLayers = max(nukeSubLayerMin, math.min(nukeSubLayerMax, floor(aoe / nukeSubLayerAoeDivisor)))
-		if nukeBatchSize > 4 then
-			numLayers = max(nukeSubLayerMin, floor(numLayers * 4 / nukeBatchSize))
-		end
-
-		local useGeo = (nukeBatchSize > 8) and bladeGeometryMini or bladeGeometry
-		local useSegs = (nukeBatchSize > 8) and BLADE_SEGMENTS_MINI or BLADE_SEGMENTS
-
-		local layerThickness = (outerR - innerR) / numLayers
-		local gap = layerThickness * nukeSubLayerGap
-		local invNumLayers = 1 / max(1, numLayers - 1)
-
-		for layer = 1, numLayers do
-			local layerInner = innerR + (layer - 1) * layerThickness + gap * 0.5
-			local layerOuter = innerR + layer * layerThickness - gap * 0.5
-
-			local normalizedPos = (layer - 1) * invNumLayers
-			local wavePhase = (waveBase + normalizedPos * nukeWaveCount) * tau
-			local waveBrightness = 0.25 + 0.75 * max(0, sin(wavePhase))
-			local gradientMul = 1 - nukeGradientStrength * (1 - normalizedPos)
-			local layerAlpha = ca * baseOpacity * waveBrightness * gradientMul
-
-			if layerAlpha > 0.005 then -- skip invisible layers
-				glColor(cr, cg, cb, layerAlpha)
-				local rI = radius * layerInner
-				local rO = radius * layerOuter
-
-				for blade = 0, 2 do
-					local bg = useGeo[blade]
-					for i = 0, useSegs - 1 do
-						local v0 = bg[i]
-						local v1 = bg[i + 1]
-						local c0, s0 = v0[1], v0[2]
-						local c1, s1 = v1[1], v1[2]
-						-- Manual Y-axis rotation (eliminates glPushMatrix/glRotate/glPopMatrix per nuke)
-						local rc0 = c0 * cosR + s0 * sinR
-						local rs0 = -c0 * sinR + s0 * cosR
-						local rc1 = c1 * cosR + s1 * sinR
-						local rs1 = -c1 * sinR + s1 * cosR
-
-						glVertex(tx + rI * rc0, ty, tz + rI * rs0)
-						glVertex(tx + rO * rc0, ty, tz + rO * rs0)
-						glVertex(tx + rI * rc1, ty, tz + rI * rs1)
-
-						glVertex(tx + rI * rc1, ty, tz + rI * rs1)
-						glVertex(tx + rO * rc0, ty, tz + rO * rs0)
-						glVertex(tx + rO * rc1, ty, tz + rO * rs1)
-					end
-				end
-			end
+			glVertex(rI * c1, 0, rI * s1)
+			glVertex(rO * c0, 0, rO * s0)
+			glVertex(rO * c1, 0, rO * s1)
 		end
 	end
+end
+
+local function GetNukeBands(aoe)
+	local numLayers =
+		max(Config.nukeSubLayerMin, min(Config.nukeSubLayerMax, floor(aoe / Config.nukeSubLayerAoeDivisor)))
+	local bands = nukeBands[numLayers]
+	if bands then
+		return bands
+	end
+
+	bands = {}
+	nukeBands[numLayers] = bands
+	local innerR, outerR = 0.18, 0.85
+	local layerThickness = (outerR - innerR) / numLayers
+	local gap = layerThickness * Config.nukeSubLayerGap
+	for layer = 1, numLayers do
+		local rI = innerR + (layer - 1) * layerThickness + gap * 0.5
+		local rO = innerR + layer * layerThickness - gap * 0.5
+		local normalizedPos = (layer - 1) / max(1, numLayers - 1)
+		bands[layer] = {
+			glCreateList(glBeginEnd, GL_TRIANGLES, DrawTrefoilBand, rI, rO),
+			normalizedPos * Config.nukeWaveCount,
+			1 - Config.nukeGradientStrength * (1 - normalizedPos),
+		}
+	end
+	return bands
+end
+
+local function DeleteNukeLists()
+	for _, bands in pairs(nukeBands) do
+		for layer = 1, #bands do
+			glDeleteList(bands[layer][1])
+		end
+	end
+	nukeBands = {}
+end
+
+local function DrawNukeTrefoil(data, currentTime)
+	local aoe = data.weaponInfo.aoe
+	local elapsed = currentTime - data.startTime
+	local progress = elapsed / max(data.initialFlightTime, 0.1)
+	if progress > 1 then
+		progress = 1
+	elseif progress < 0 then
+		progress = 0
+	end
+
+	local blinkPhase = 0
+	if Config.blinkSpeed > 0 then
+		local blinkFreq = Config.blinkSpeed * (1 + progress * 2)
+		blinkPhase = sin(currentTime * blinkFreq * tau)
+	end
+
+	local avgSpeed = Config.rotationSpeedMax - (Config.rotationSpeedMax - Config.rotationSpeedMin) * progress * 0.5
+	local color = data.isAlly and Config.nukeAllyColor or Config.nukeEnemyColor
+	local cr, cg, cb = color[1], color[2], color[3]
+	local alpha = color[4] * Config.nukeBaseOpacity * (0.7 + 0.2 * progress + 0.1 * blinkPhase)
+	local waveBase = currentTime * Config.nukeWaveSpeed
+	local radius = aoe * 0.75 * (0.6 + 0.08 * sin(currentTime * tau * 0.4))
+	local bands = GetNukeBands(aoe)
+
+	glPushMatrix()
+	glTranslate(data.targetX, data.targetY + 3, data.targetZ)
+	glRotate((elapsed * avgSpeed) % 360, 0, 1, 0)
+	glScale(radius, 1, radius)
+	for layer = 1, #bands do
+		local band = bands[layer]
+		local waveBrightness = 0.25 + 0.75 * max(0, sin((waveBase + band[2]) * tau))
+		local layerAlpha = alpha * waveBrightness * band[3]
+		if layerAlpha > 0.005 then -- skip invisible layers
+			glColor(cr, cg, cb, layerAlpha)
+			glCallList(band[1])
+		end
+	end
+	glPopMatrix()
 end
 
 --------------------------------------------------------------------------------
@@ -737,7 +772,7 @@ local function UpdateTrackedProjectiles()
 	currentGeneration = currentGeneration + 1
 	local gen = currentGeneration
 	local currentTime = osClock()
-	local allProjectiles = spGetProjectilesInRectangle(0, 0, mapSizeX, mapSizeZ)
+	local allProjectiles = spGetAllProjectiles(false, true)
 	local newCount = 0
 	local newNukeCount = 0
 
@@ -759,7 +794,11 @@ local function UpdateTrackedProjectiles()
 			local existingData = trackedProjectiles[proID]
 
 			if existingData then
-				if isSpectator or existingData.isOwnTeam then
+				if
+					isSpectator
+					or existingData.isOwnTeam
+					or (existingData.isAlly and existingData.weaponInfo.isShownToAllies)
+				then
 					existingData.generation = gen
 					newCount = newCount + 1
 					if existingData.weaponInfo.isNuke then
@@ -845,7 +884,7 @@ local function UpdateTrackedProjectiles()
 				local _, _, _, _, _, allyTeamID = spGetTeamInfo(teamID)
 				local isAlly = (allyTeamID == myAllyTeamID)
 
-				if isSpectator or isOwnTeam then
+				if isSpectator or isOwnTeam or (isAlly and weaponInfo.isShownToAllies) then
 					local tx, ty, tz, projectToGround, targetVelocityX, targetVelocityY, targetVelocityZ, isUnitTarget =
 						GetProjectileTargetPos(proID)
 					local px, py, pz = spGetProjectilePosition(proID)
@@ -928,6 +967,8 @@ local function UpdateTrackedProjectiles()
 							startTime = currentTime,
 							initialDistance = distance,
 							initialFlightTime = estimatedFlightTime,
+							teamID = teamID,
+							allyTeamID = allyTeamID,
 							isOwnTeam = isOwnTeam,
 							isAlly = isAlly,
 							speed = speed,
@@ -960,7 +1001,7 @@ end
 --------------------------------------------------------------------------------
 -- Drawing
 --------------------------------------------------------------------------------
--- Draws non-nuke starburst indicators (nukes are batched separately in DrawWorld)
+-- Draws non-nuke starburst indicators (nukes are drawn by DrawNukeTrefoil)
 local function DrawImpactIndicator(data, currentTime, camX, camY, camZ)
 	local tx, ty, tz = data.targetX, data.targetY, data.targetZ -- targetY already ground-adjusted
 	local weaponInfo = data.weaponInfo
@@ -1131,11 +1172,58 @@ end
 --------------------------------------------------------------------------------
 -- Widget callins
 --------------------------------------------------------------------------------
+local function AddLauncher(unitID, unitDefID, teamID)
+	local launcherType = launcherDefs[unitDefID]
+	if not launcherType or launchers[unitID] then
+		return
+	end
+	if teamID == myTeamID or (launcherType == "allied" and spGetUnitAllyTeam(unitID) == myAllyTeamID) then
+		launchers[unitID] = true
+		launcherCount = launcherCount + 1
+	end
+end
+
+local function RemoveLauncher(unitID)
+	if launchers[unitID] then
+		launchers[unitID] = nil
+		launcherCount = launcherCount - 1
+		isScanPending = true
+	end
+end
+
+local function FindLaunchers()
+	launchers = {}
+	launcherCount = 0
+	isScanPending = true
+	local units = Spring.GetAllUnits()
+	for i = 1, #units do
+		local unitID = units[i]
+		AddLauncher(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+	end
+end
+
+function widget:UnitCreated(unitID, unitDefID, unitTeam)
+	AddLauncher(unitID, unitDefID, unitTeam)
+end
+
+function widget:UnitGiven(unitID, unitDefID, newTeam)
+	AddLauncher(unitID, unitDefID, newTeam)
+end
+
+function widget:UnitTaken(unitID)
+	RemoveLauncher(unitID)
+end
+
+function widget:UnitDestroyed(unitID)
+	RemoveLauncher(unitID)
+end
+
 function widget:Initialize()
 	myAllyTeamID = spGetMyAllyTeamID()
 	myTeamID = spGetMyTeamID()
 	isSpectator = spGetSpectatingState()
 	BuildWeaponCache()
+	FindLaunchers()
 	CreateDisplayLists()
 	PrecomputeBladeGeometry()
 	CreateMinimapNukeLists()
@@ -1144,6 +1232,7 @@ end
 
 function widget:Shutdown()
 	DeleteDisplayLists()
+	DeleteNukeLists()
 	DeleteMinimapNukeLists()
 end
 
@@ -1152,10 +1241,23 @@ function widget:ViewResize()
 end
 
 function widget:PlayerChanged(playerID)
-	myAllyTeamID = spGetMyAllyTeamID()
-	myTeamID = spGetMyTeamID()
-	isSpectator = spGetSpectatingState()
-	-- Clear tracked projectiles when player state changes
+	local allyTeamID, teamID, isSpec = spGetMyAllyTeamID(), spGetMyTeamID(), spGetSpectatingState()
+	if allyTeamID == myAllyTeamID and teamID == myTeamID and isSpec == isSpectator then
+		return
+	end
+	local wasSpectator = isSpectator
+	myAllyTeamID, myTeamID, isSpectator = allyTeamID, teamID, isSpec
+
+	-- A spectator tracks every team's missiles, so switching the viewed team keeps them
+	if isSpectator and wasSpectator then
+		for _, data in pairs(trackedProjectiles) do
+			data.isOwnTeam = data.teamID == myTeamID
+			data.isAlly = data.allyTeamID == myAllyTeamID
+		end
+		return
+	end
+
+	FindLaunchers()
 	trackedProjectiles = {}
 	trackedCount = 0
 	trackedNukeCount = 0
@@ -1168,7 +1270,11 @@ function widget:Update(dt)
 	updateAccum = updateAccum + dt
 	if updateAccum >= Config.updateInterval then
 		updateAccum = 0
-		UpdateTrackedProjectiles()
+		-- Missiles outlive their launcher, so keep scanning while any are tracked
+		if isSpectator or launcherCount > 0 or trackedCount > 0 or isScanPending then
+			isScanPending = false
+			UpdateTrackedProjectiles()
+		end
 	end
 end
 
@@ -1182,52 +1288,15 @@ function widget:DrawWorld()
 
 	local currentTime = osClock()
 	local camX, camY, camZ = spGetCameraPosition()
-	nukeBatchSize = 0
+	local visibleNukeCount = 0
 
 	for _, data in pairs(trackedProjectiles) do
 		local aoe = data.weaponInfo.aoe
 		if spIsSphereInView(data.targetX, data.targetY, data.targetZ, aoe) then
 			if data.weaponInfo.isNuke then
-				-- Collect nuke into batch for single-draw-call rendering
-				local elapsed = currentTime - data.startTime
-				local progress = elapsed / max(data.initialFlightTime, 0.1)
-				if progress > 1 then
-					progress = 1
-				elseif progress < 0 then
-					progress = 0
-				end
-
-				local blinkPhase = 0
-				if Config.blinkSpeed > 0 then
-					local blinkFreq = Config.blinkSpeed * (1 + progress * 2)
-					blinkPhase = sin(currentTime * blinkFreq * tau)
-				end
-
-				local avgSpeed = Config.rotationSpeedMax
-					- (Config.rotationSpeedMax - Config.rotationSpeedMin) * progress * 0.5
-				local rotRad = ((elapsed * avgSpeed) % 360) * pi / 180
-
-				local color = data.isAlly and Config.nukeAllyColor or Config.nukeEnemyColor
-
-				nukeBatchSize = nukeBatchSize + 1
-				local nd = nukeBatch[nukeBatchSize]
-				if not nd then
-					nd = {}
-					nukeBatch[nukeBatchSize] = nd
-				end
-				nd.tx = data.targetX
-				nd.ty = data.targetY + 3
-				nd.tz = data.targetZ
-				nd.radius = aoe * 0.75 * (0.6 + 0.08 * sin(currentTime * tau * 0.4))
-				nd.cosR = cos(rotRad)
-				nd.sinR = sin(rotRad)
-				nd.cr = color[1]
-				nd.cg = color[2]
-				nd.cb = color[3]
-				nd.ca = color[4]
-				nd.baseOpacity = Config.nukeBaseOpacity * (0.7 + 0.2 * progress + 0.1 * blinkPhase)
-				nd.waveBase = currentTime * Config.nukeWaveSpeed
-				nd.aoe = aoe
+				-- Drawn after the other indicators, so on top of them
+				visibleNukeCount = visibleNukeCount + 1
+				visibleNukes[visibleNukeCount] = data
 			else
 				DrawImpactIndicator(data, currentTime, camX, camY, camZ)
 			end
@@ -1259,9 +1328,9 @@ function widget:DrawWorld()
 		fadingImpactCount = writeIndex - 1
 	end
 
-	-- Batch draw all visible nukes in ONE draw call (no per-nuke closure/matrix ops)
-	if nukeBatchSize > 0 then
-		glBeginEnd(GL_TRIANGLES, drawAllNukeGeometry)
+	for i = 1, visibleNukeCount do
+		DrawNukeTrefoil(visibleNukes[i], currentTime)
+		visibleNukes[i] = nil
 	end
 
 	glDepthTest(true)

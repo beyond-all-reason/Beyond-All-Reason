@@ -1280,6 +1280,7 @@ if gadgetHandler:IsSyncedCode() then
 						math.random() <= config.spawnChance
 						and data.minAnger < math.max(1, techAnger)
 						and data.maxAnger > math.max(1, techAnger)
+						and not GG.UnitTypeLimits.IsAtLimit(scavTeamID, UnitDefNames[name].id)
 					then
 						local burrowID = CreateUnit(name, spawnPosX, spawnPosY, spawnPosZ, mRandom(0, 3), scavTeamID)
 						if burrowID then
@@ -1441,6 +1442,10 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function SpawnBoss()
+		if GG.UnitTypeLimits.IsAtLimit(scavTeamID, UnitDefNames[config.bossName].id) then
+			return nil
+		end
+
 		local bestScore = 0
 		local bestBurrowID
 		local sx, sy, sz
@@ -2073,6 +2078,7 @@ if gadgetHandler:IsSyncedCode() then
 						mRandom() < config.spawnChance * math.min((GetGameSeconds / config.gracePeriodInitial), 1)
 						and UnitDefNames[uName]
 						and (Spring.GetTeamUnitDefCount(scavTeamID, UnitDefNames[uName].id) <= maxAllowedToSpawn)
+						and not GG.UnitTypeLimits.IsAtLimit(scavTeamID, UnitDefNames[uName].id)
 					then
 						if i <= numOfTurrets or math.random() <= numOfTurrets % 1 then
 							local attempts = 0
@@ -2591,7 +2597,8 @@ if gadgetHandler:IsSyncedCode() then
 					spawnQueue[i] = nil
 					return
 				end
-				unitID = CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
+				unitID = not GG.UnitTypeLimits.IsAtLimit(defs.team, UnitDefNames[defs.unitName].id)
+					and CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
 			else
 				--Spring.Echo("Error: Cannot spawn unit " .. defs.unitName .. ", invalid name.")
 				spawnQueue[i] = nil

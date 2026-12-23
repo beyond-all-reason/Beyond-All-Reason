@@ -193,6 +193,8 @@ if gadgetHandler:IsSyncedCode() then
 		local now = Spring.GetGameFrame()
 
 		if not words[7] then
+			gadgetHandler:UpdateCallIn("GameFrame")
+			gadgetHandler:UpdateCallIn("FeatureCreated")
 			beginRun(now)
 			return
 		end
@@ -211,6 +213,8 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		pendingStartFrame = startFrame
+		gadgetHandler:UpdateCallIn("GameFrame")
+		gadgetHandler:UpdateCallIn("FeatureCreated")
 		Spring.Echo(string.format("[synctest] armed on frame %d, starting on frame %d", now, startFrame))
 	end
 
@@ -247,6 +251,8 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function endRun()
 		active = false
+		gadgetHandler:RemoveCallIn("GameFrame")
+		gadgetHandler:RemoveCallIn("FeatureCreated")
 		Spring.Echo(
 			string.format(
 				"[synctest] ending on frame %d after %d frames",
@@ -266,6 +272,8 @@ if gadgetHandler:IsSyncedCode() then
 				string.format("[synctest] cancelling pending run (was to start on frame %d)", pendingStartFrame)
 			)
 			pendingStartFrame = nil
+			gadgetHandler:RemoveCallIn("GameFrame")
+			gadgetHandler:RemoveCallIn("FeatureCreated")
 		else
 			armRun(words)
 		end
@@ -510,6 +518,8 @@ if gadgetHandler:IsSyncedCode() then
 
 	function gadget:Initialize()
 		recordStartPlayers()
+		gadgetHandler:RemoveCallIn("GameFrame")
+		gadgetHandler:RemoveCallIn("FeatureCreated")
 	end
 
 	function gadget:GameStart()
@@ -613,6 +623,8 @@ else -- UNSYNCED
 		checksumBuffer = {}
 		synchashFirstFrame, synchashLastFrame = nil, nil
 		hudActive = true
+		gadgetHandler:UpdateCallIn("GameFrame")
+		gadgetHandler:UpdateCallIn("DrawScreen")
 		wroteSynchash = false
 		endRequested = false
 		hudTotalFrames = tonumber(totalFrames) or 0
@@ -695,6 +707,8 @@ else -- UNSYNCED
 			writeSynchash()
 			hudActive = false
 			endRequested = false
+			gadgetHandler:RemoveCallIn("GameFrame")
+			gadgetHandler:RemoveCallIn("DrawScreen")
 		end
 	end
 
@@ -729,6 +743,8 @@ else -- UNSYNCED
 		gadgetHandler:AddChatAction("synctest", synctest, "")
 		gadgetHandler:AddSyncAction("synctest_synchash_begin", onSynchashBegin)
 		gadgetHandler:AddSyncAction("synctest_synchash_end", onSynchashEnd)
+		gadgetHandler:RemoveCallIn("GameFrame")
+		gadgetHandler:RemoveCallIn("DrawScreen")
 	end
 
 	function gadget:Shutdown()

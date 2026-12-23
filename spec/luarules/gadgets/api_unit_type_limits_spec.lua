@@ -5,11 +5,22 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 local GADGET_PATH = "luarules/gadgets/api_unit_type_limits.lua"
 local TOWER, SOLAR, WALL = 50, 51, 52
 
--- A world of units { id = { team, def, building, x, z, facing } } and the engine calls the gadget reads.
--- opts: outsideMission, frame at load, missionAPI, published = { [team] = { [def] = reasons } } build blocking holds.
+-- A world of units { id = { team, def, building, dead, x, z, facing } } and the engine calls the gadget reads.
+-- opts: frame at load, forcedTeam, maxThisUnit = { [def] = limit } from the unit definitions,
+-- restrictions = { [def] = limit } from the start script, and published = { [team] = { [def] = reasons } }, the blocks
+-- that build blocking published before a reload.
 local function loadGadget(units, opts)
 	opts = opts or {}
-	local blocked, destroyed, removed, lifted = {}, {}, false, {}
+	local maxThisUnit, restrictions = opts.maxThisUnit or {}, opts.restrictions or {}
+	local function unitDef(unitDefID, xsize, zsize)
+		return {
+			xsize = xsize,
+			zsize = zsize,
+			maxThisUnit = restrictions[unitDefID] or 32000,
+			customParams = { maxthisunit = maxThisUnit[unitDefID] and tostring(maxThisUnit[unitDefID]) },
+		}
+	end
+	local blocked, destroyed, lifted = {}, {}, {}
 	local env = SpecEnv.new({
 		includes = {
 			["common/unitBlocking.lua"] = {
@@ -28,26 +39,24 @@ local function loadGadget(units, opts)
 			IsSyncedCode = function()
 				return true
 			end,
-			RemoveGadget = function()
-				removed = true
-			end,
 		},
 		UnitDefs = {
-			[TOWER] = { xsize = 2, zsize = 2 },
-			[SOLAR] = { xsize = 4, zsize = 4 },
-			[WALL] = { xsize = 2, zsize = 6 },
+			[TOWER] = unitDef(TOWER, 2, 2),
+			[SOLAR] = unitDef(SOLAR, 4, 4),
+			[WALL] = unitDef(WALL, 2, 6),
 		},
 		UnitDefNames = { armllt = { id = TOWER } },
+		Game = { maxUnits = 32000 },
 		Spring = {
-			GetTeamUnitDefCount = function(teamID, unitDefID)
-				local n = 0
-				for _, unit in pairs(units) do
-					n = n + ((unit.team == teamID and unit.def == unitDefID) and 1 or 0)
+			GetAllUnits = function()
+				local ids = {}
+				for id in pairs(units) do
+					ids[#ids + 1] = id
 				end
-				return n
+				return ids
 			end,
-			GetGameRulesParam = function(name)
-				return name == "inMission" and not opts.outsideMission or nil
+			GetUnitIsDead = function(id)
+				return units[id].dead == true
 			end,
 			GetGameFrame = function()
 				return opts.frame or 0
@@ -91,7 +100,9 @@ local function loadGadget(units, opts)
 			end,
 		},
 	})
-	env.GG.MissionAPI = opts.missionAPI
+	env.GG.IsTransferForced = function(teamID)
+		return teamID == opts.forcedTeam
+	end
 	env.GG.BuildBlocking = {
 		AddBlockedUnit = function(unitDefID, teamID, reason)
 			blocked[teamID .. ":" .. unitDefID .. ":" .. reason] = (
@@ -105,7 +116,7 @@ local function loadGadget(units, opts)
 	}
 	SpecEnv.include(env, GADGET_PATH)
 	env.gadget:Initialize()
-	return env.gadget, env.GG.UnitTypeLimits, blocked, destroyed, removed, lifted
+	return env.gadget, env.GG.UnitTypeLimits, blocked, destroyed, lifted
 end
 
 describe("api_unit_type_limits", function()
@@ -120,20 +131,99 @@ describe("api_unit_type_limits", function()
 		gadget, limits, blocked, destroyed = loadGadget(units)
 	end)
 
-	it("removes itself outside a mission", function()
-		local _, outside, _, _, removed = loadGadget(units, { outsideMission = true })
-		assert.is_true(removed)
-		assert.is_nil(outside)
+	it("starts every team at maxThisUnit, and a type without one unlimited", function()
+		local limited, startLimits, startBlocked = loadGadget(units, { maxThisUnit = { [TOWER] = 1, [SOLAR] = 0 } })
+		assert.are.same({ 1, 1 }, { startLimits.Get(1, TOWER) })
+		assert.are.same({ 1, 0 }, { startLimits.Get(0, TOWER) })
+		assert.is_nil(startLimits.Get(1, WALL))
+		assert.are.same(
+			{ ["1:50:max_this_unit"] = 1, ["0:51:max_this_unit"] = 1, ["1:51:max_this_unit"] = 1 },
+			startBlocked
+		)
+		assert.is_false(limited:AllowUnitCreation(TOWER, 9, 1, 100, 0, 100))
 	end)
 
-	it("counts from the engine when a limit is set, and notifies once at the limit while it keeps blocking", function()
+	it("starts at a start script's restriction when that is lower", function()
+		local _, startLimits = loadGadget(
+			units,
+			{ maxThisUnit = { [TOWER] = 5, [SOLAR] = 2 }, restrictions = { [TOWER] = 3, [SOLAR] = 4 } }
+		)
+		assert.are.equal(3, (startLimits.Get(1, TOWER)))
+		assert.are.equal(2, (startLimits.Get(1, SOLAR)))
+	end)
+
+	it("reports no limit for one that the game's unit cap keeps out of reach", function()
+		local _, startLimits = loadGadget(units, { maxThisUnit = { [TOWER] = 99999 } })
+		assert.is_nil(startLimits.Get(1, TOWER))
+		startLimits.Set(1, TOWER, 32000)
+		assert.is_nil(startLimits.Get(1, TOWER))
+	end)
+
+	it("raises, lowers, and removes a limit that started at maxThisUnit", function()
+		local _, startLimits, startBlocked = loadGadget(units, { maxThisUnit = { [TOWER] = 1 } })
+		startLimits.Set(1, TOWER, 3)
+		assert.is_nil(startBlocked["1:50:max_this_unit"])
+		startLimits.Set(1, TOWER, 0)
+		assert.are.equal(1, startBlocked["1:50:max_this_unit"])
+		startLimits.Set(1, TOWER, nil)
+		assert.is_nil(startBlocked["1:50:max_this_unit"])
+	end)
+
+	it("limits types counted together to the lowest limit among them", function()
+		units[2] = { team = 1, def = SOLAR }
+		local sharing, sharedLimits, sharedBlocked = loadGadget(units, { maxThisUnit = { [TOWER] = 5, [SOLAR] = 2 } })
+		sharedLimits.CountTogether({ TOWER, SOLAR })
+		assert.are.same({ 2, 2 }, { sharedLimits.Get(1, TOWER) })
+		assert.are.same({ 2, 2 }, { sharedLimits.Get(1, SOLAR) })
+		assert.are.same({ ["1:50:max_this_unit"] = 1, ["1:51:max_this_unit"] = 1 }, sharedBlocked)
+		assert.is_false(sharing:AllowUnitCreation(TOWER, 9, 1, 100, 0, 100))
+		sharing:UnitDestroyed(2, SOLAR, 1)
+		assert.are.same({}, sharedBlocked)
+	end)
+
+	it("limits all types counted together when a mission limits one of them", function()
+		limits.CountTogether({ TOWER, SOLAR })
+		limits.Set(1, SOLAR, 1)
+		assert.are.same({ 1, 1 }, { limits.Get(1, TOWER) })
+		assert.is_false(gadget:AllowUnitCreation(TOWER, 9, 1, 100, 0, 100))
+		assert.is_true(gadget:AllowUnitCreation(WALL, 9, 1, 100, 0, 100))
+	end)
+
+	it("keeps the count when a unit at the limit evolves into a type counted with it", function()
+		limits.CountTogether({ TOWER, SOLAR })
+		limits.Set(1, TOWER, 1)
+		units[2] = { team = 1, def = SOLAR }
+		gadget:UnitCreated(2, SOLAR, 1)
+		gadget:UnitDestroyed(1, TOWER, 1)
+		gadget:GameFrame()
+		assert.are.same({ 1, 1 }, { limits.Get(1, SOLAR) })
+		assert.are.same({}, destroyed)
+	end)
+
+	it("counts a unit once when a trigger limits its type while handling its creation", function()
+		units[2] = { team = 1, def = SOLAR, building = true }
+		limits.Set(1, SOLAR, 1)
+		gadget:UnitCreated(2, SOLAR, 1, 9)
+		assert.are.same({ 1, 1 }, { limits.Get(1, SOLAR) })
+		gadget:GameFrame()
+		assert.are.same({}, destroyed)
+	end)
+
+	it("doesn't count a unit whose death animation is playing at a reload", function()
+		units[2] = { team = 1, def = TOWER, dead = true }
+		local _, reloadedLimits = loadGadget(units, { frame = 300 })
+		reloadedLimits.Set(1, TOWER, 2)
+		assert.are.same({ 2, 1 }, { reloadedLimits.Get(1, TOWER) })
+	end)
+
+	it("counts the units there are when a limit is set, and notifies once while it keeps blocking", function()
 		limits.Set(1, TOWER, 2)
-		assert.is_nil(blocked["1:50:mission_limit"])
+		assert.is_nil(blocked["1:50:max_this_unit"])
 		units[2] = { team = 1, def = TOWER }
 		gadget:UnitCreated(2, TOWER, 1)
-		assert.are.equal(1, blocked["1:50:mission_limit"])
+		assert.are.equal(1, blocked["1:50:max_this_unit"])
 		gadget:UnitGiven(9, SOLAR, 1, 0)
-		assert.are.equal(1, blocked["1:50:mission_limit"], "notified once, not on every unit event")
+		assert.are.equal(1, blocked["1:50:max_this_unit"], "notified once, not on every unit event")
 		assert.is_false(gadget:AllowUnitCreation(TOWER, 9, 1, 100, 0, 100), "still blocked")
 	end)
 
@@ -143,7 +233,7 @@ describe("api_unit_type_limits", function()
 		assert.is_true(gadget:AllowUnitCreation(SOLAR, 9, 1, 100, 0, 100))
 		assert.is_true(gadget:AllowUnitCreation(TOWER, 9, 0, 100, 0, 100), "another team has no limit")
 		gadget:UnitDestroyed(1, TOWER, 1)
-		assert.is_nil(blocked["1:50:mission_limit"])
+		assert.is_nil(blocked["1:50:max_this_unit"])
 		assert.is_true(gadget:AllowUnitCreation(TOWER, 9, 1, 100, 0, 100))
 	end)
 
@@ -166,6 +256,7 @@ describe("api_unit_type_limits", function()
 
 	it("sizes the overlap from the blueprint's facing and the frame's own", function()
 		units[2] = { team = 1, def = WALL, building = true, x = 300, z = 300, facing = 1 }
+		gadget:UnitCreated(2, WALL, 1, 9)
 		limits.Set(1, WALL, 1)
 		assert.is_true(gadget:AllowUnitCreation(WALL, 9, 1, 330, 0, 300, 0), "32 wide along x between them")
 		assert.is_false(gadget:AllowUnitCreation(WALL, 9, 1, 334, 0, 300, 0))
@@ -190,31 +281,31 @@ describe("api_unit_type_limits", function()
 	end)
 
 	it("lifts nothing at a fresh start", function()
-		local published = { [1] = { [TOWER] = { mission_limit = true } } }
-		local fresh, _, _, _, _, lifted = loadGadget(units, { published = published })
+		local published = { [1] = { [TOWER] = { max_this_unit = true } } }
+		local fresh, _, _, _, lifted = loadGadget(units, { published = published })
 		fresh:GameFrame()
 		assert.are.same({}, lifted)
 	end)
 
-	it("lifts only the mission_limit blocks a reload left without a limit", function()
+	it("lifts only the max_this_unit blocks a reload left without a limit", function()
 		local published = {
 			[0] = { [SOLAR] = { terrain_water = true } },
-			[1] = { [TOWER] = { mission_limit = true }, [SOLAR] = { mission_limit = true } },
+			[1] = { [TOWER] = { max_this_unit = true }, [SOLAR] = { max_this_unit = true } },
 		}
-		local reloaded, reloadedLimits, _, _, _, lifted = loadGadget(units, { frame = 300, published = published })
+		local reloaded, reloadedLimits, _, _, lifted = loadGadget(units, { frame = 300, published = published })
 		reloadedLimits.Set(1, TOWER, 1)
 		reloaded:GameFrame()
-		assert.are.same({ "1:51:mission_limit" }, lifted)
+		assert.are.same({ "1:51:max_this_unit" }, lifted)
 		reloaded:GameFrame()
-		assert.are.same({ "1:51:mission_limit" }, lifted, "once")
+		assert.are.same({ "1:51:max_this_unit" }, lifted, "once")
 	end)
 
 	it("follows a unit given to another team", function()
 		limits.Set(0, TOWER, 1)
 		limits.Set(1, TOWER, 5)
-		assert.is_nil(blocked["0:50:mission_limit"])
+		assert.is_nil(blocked["0:50:max_this_unit"])
 		gadget:UnitGiven(1, TOWER, 0, 1)
-		assert.are.equal(1, blocked["0:50:mission_limit"])
+		assert.are.equal(1, blocked["0:50:max_this_unit"])
 	end)
 
 	it("refuses a unit shared to a team at its limit and lets a captured one through", function()
@@ -226,13 +317,12 @@ describe("api_unit_type_limits", function()
 		assert.is_true(gadget:AllowUnitTransfer(5, TOWER, 0, 1, false), "below the limit")
 	end)
 
-	it("lets the mission's own TransferUnits through at the limit", function()
-		local missionAPI = { transferringUnits = true }
-		local inMission, missionLimits = loadGadget(units, { missionAPI = missionAPI })
-		missionLimits.Set(1, TOWER, 1)
-		assert.is_true(inMission:AllowUnitTransfer(5, TOWER, 0, 1, false))
-		missionAPI.transferringUnits = nil
-		assert.is_false(inMission:AllowUnitTransfer(5, TOWER, 0, 1, false))
+	it("lets a forced transfer through at the limit", function()
+		local forced, forcedLimits = loadGadget(units, { forcedTeam = 1 })
+		forcedLimits.Set(0, TOWER, 0)
+		forcedLimits.Set(1, TOWER, 1)
+		assert.is_true(forced:AllowUnitTransfer(5, TOWER, 0, 1, false))
+		assert.is_false(forced:AllowUnitTransfer(1, TOWER, 1, 0, false), "to another team")
 	end)
 
 	-- The engine runs builders one after another: the first one's unit exists before the second is asked.
@@ -259,9 +349,9 @@ describe("api_unit_type_limits", function()
 
 	it("takes the limit away with nil", function()
 		limits.Set(1, TOWER, 1)
-		assert.are.equal(1, blocked["1:50:mission_limit"])
+		assert.are.equal(1, blocked["1:50:max_this_unit"])
 		limits.Set(1, TOWER, nil)
-		assert.is_nil(blocked["1:50:mission_limit"])
+		assert.is_nil(blocked["1:50:max_this_unit"])
 		assert.is_true(gadget:AllowUnitCreation(TOWER, 9, 1, 100, 0, 100))
 	end)
 end)

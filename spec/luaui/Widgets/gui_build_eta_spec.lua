@@ -126,4 +126,98 @@ describe("Build ETA placement", function()
 		assert.are.equal(previousSize, size)
 		assert.near(465, baseline, 0.001)
 	end)
+
+	it("keeps the ETA of a unit that is transferred while under construction", function()
+		local printed, unitAllyTeam = 0, 0
+		local seconds, progress, text = 1, 0.5, ""
+		local function noop() end
+		local font = {
+			Begin = noop,
+			End = noop,
+			Print = function(_, etaText)
+				printed = printed + 1
+				text = etaText
+			end,
+		}
+		local env = SpecEnv.new({
+			widget = {},
+			UnitDefs = { [1] = { height = 20 } },
+			FeatureDefs = {},
+			BAR = {
+				I18N = function(key)
+					return key
+				end,
+			},
+			WG = {
+				fonts = {
+					getFont = function()
+						return font
+					end,
+				},
+			},
+			Spring = {
+				GetGameSeconds = function()
+					return seconds
+				end,
+				GetGameFrame = function()
+					return seconds * 30
+				end,
+				GetSpectatingState = function()
+					return false, false
+				end,
+				GetLocalAllyTeamID = function()
+					return 0
+				end,
+				GetViewGeometry = function()
+					return 1920, 1080
+				end,
+				GetAllUnits = function()
+					return {}
+				end,
+				GetUnitAllyTeam = function()
+					return unitAllyTeam
+				end,
+				GetUnitIsBeingBuilt = function()
+					return true, progress
+				end,
+				GetUnitViewPosition = function()
+					return 100, 0, 100
+				end,
+				IsGUIHidden = function()
+					return false
+				end,
+				GetCameraPosition = function()
+					return 100, 300, 100
+				end,
+				WorldToScreenCoords = function()
+					return 500, 500
+				end,
+			},
+			gl = { Color = noop, PushMatrix = noop, PopMatrix = noop, Translate = noop },
+		})
+		SpecEnv.include(env, "luaui/Widgets/gui_build_eta.lua")
+		env.widget:Initialize()
+
+		local function transfer(newAllyTeam)
+			printed = 0
+			env.widget:UnitTaken(12, 1, 0, 1)
+			unitAllyTeam = newAllyTeam
+			env.widget:UnitGiven(12, 1, 1, 0)
+			env.widget:DrawScreenEffects()
+			return printed
+		end
+		assert.are.equal(1, transfer(0))
+		assert.are.equal(0, transfer(1)) -- captured by an enemy
+
+		-- the first update comes in the game second of the transfer, then the unit is reclaimed
+		seconds = 2
+		transfer(0)
+		env.widget:Update()
+		for _ = 1, 2 do
+			seconds, progress = seconds + 1, progress - 0.125
+			env.widget:Update()
+		end
+		env.widget:DrawScreenEffects()
+		assert.is_truthy(text:find("00:02", 1, true))
+	end)
 end)

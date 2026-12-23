@@ -154,6 +154,24 @@ local function buildTextLines(data)
 	return lines
 end
 
+local function updateTextLines()
+	if scenarioData then
+		textLines = buildTextLines(scenarioData)
+	else
+		-- Fallback: show what we can from the scenarioid alone
+		local id = getScenarioid() or BAR.I18N("ui.missioninfo.unknownID")
+		textLines = {
+			{ kind = "title", text = BAR.I18N("ui.missioninfo.title") },
+			{ kind = "body", text = "" },
+			{ kind = "body", text = BAR.I18N("ui.missioninfo.missionID", { id = id }) },
+			{ kind = "body", text = "" },
+			{ kind = "body", text = BAR.I18N("ui.missioninfo.noBriefing") },
+		}
+	end
+
+	totalTextLines = #textLines
+end
+
 -- ─── View resize / layout ────────────────────────────────────────────────────
 
 function widget:ViewResize()
@@ -420,23 +438,8 @@ end
 -- ─── Lifecycle ───────────────────────────────────────────────────────────────
 
 function widget:Initialize()
-	local scenarioid = getScenarioid()
-	scenarioData = findScenarioData(scenarioid)
-
-	if scenarioData then
-		textLines = buildTextLines(scenarioData)
-	else
-		-- Fallback: show what we can from the scenarioid alone
-		textLines = {
-			{ kind = "title", text = BAR.I18N("ui.missioninfo.title") },
-			{ kind = "body", text = "" },
-			{ kind = "body", text = "Mission ID: " .. (scenarioid or "unknown") },
-			{ kind = "body", text = "" },
-			{ kind = "body", text = "No additional briefing data found." },
-		}
-	end
-
-	totalTextLines = #textLines
+	scenarioData = findScenarioData(getScenarioid())
+	updateTextLines()
 
 	-- lets the handler hide the rest of the interface while the panel is open.
 	-- Reads `show` alone: justClosedFromPress is a one-frame lie told to the top bar.
@@ -485,5 +488,6 @@ function widget:Shutdown()
 end
 
 function widget:LanguageChanged()
+	updateTextLines()
 	widget:ViewResize()
 end

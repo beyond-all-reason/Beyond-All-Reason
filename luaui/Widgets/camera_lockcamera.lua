@@ -35,6 +35,7 @@ local desiredLosmode
 local myLastCameraState
 ---@type integer?
 local lockPlayerID
+local reapplyTrackedCamera = false
 ---@type integer?
 local scheduledSpecFullView
 ---@type integer?
@@ -205,6 +206,15 @@ function widget:CameraBroadcastEvent(playerID, cameraState)
 end
 
 function widget:Update(dt)
+	if reapplyTrackedCamera then
+		-- after a luaui reload Camera Remember has just put the viewer's own camera back
+		reapplyTrackedCamera = false
+		local info = lastBroadcasts[lockPlayerID]
+		if info then
+			spSetCameraState(info[2], 0)
+		end
+	end
+
 	sec = sec + dt
 	if sec > 1 then
 		sec = 0
@@ -316,6 +326,10 @@ function widget:Initialize()
 		local info = lastBroadcasts[playerID]
 		return info and info[2]
 	end
+	-- the viewer's own camera while the view is another player's, else nil
+	WG.lockcamera.GetOwnCameraState = function()
+		return lockPlayerID and lastBroadcasts[lockPlayerID] and myLastCameraState or nil
+	end
 	WG.lockcamera.recentBroadcasters = recentBroadcasters
 
 	UpdateRecentBroadcasters()
@@ -389,5 +403,6 @@ function widget:SetConfigData(data)
 		for playerID, cameraState in pairs(data.playerCameras) do
 			lastBroadcasts[playerID] = { totalTime - listTime - 1, cameraState } -- too old for the recent list
 		end
+		reapplyTrackedCamera = lockPlayerID ~= nil
 	end
 end

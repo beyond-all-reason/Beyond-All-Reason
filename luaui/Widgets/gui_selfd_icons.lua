@@ -63,6 +63,9 @@ local spGetCameraDirection = Spring.GetCameraDirection
 local spIsGUIHidden = Spring.IsGUIHidden
 local spGetUnitTransporter = Spring.GetUnitTransporter
 
+-- older engines count the self-destruct time in half seconds
+local selfDUnitsPerSecond = Engine.FeatureSupport.selfDTimeInSeconds and 1 or 2
+
 local myPlayerID = spGetMyPlayerID()
 local spec, fullView = spGetSpectatingState()
 
@@ -226,7 +229,8 @@ function widget:DrawWorld()
 			local transporterID = spGetUnitTransporter(unitID)
 			if transporterID == nil or not isTransportDef[spGetUnitDefID(transporterID)] then
 				unitScale = unitConf[unitDefID]
-				countdown = math.ceil(selfDTime / 2)
+				-- the margin keeps float rounding from showing 6 for the first frame of a 5 second countdown
+				countdown = math.ceil(selfDTime / selfDUnitsPerSecond - 0.01)
 				if not drawLists[countdown] then
 					drawLists[countdown] = gl.CreateList(DrawIcon, countdown)
 				end

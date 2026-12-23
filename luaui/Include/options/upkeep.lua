@@ -406,6 +406,7 @@ end
 function upkeep.settingChanged(key)
 	if key == "ContinuouslyClearMapmarks" then
 		continuouslyClean = Spring.GetConfigInt("ContinuouslyClearMapmarks", 0) == 1
+		WG.continuouslyClearMapmarks = continuouslyClean
 	elseif key == "muteOffscreen" then
 		cachedMuteOffscreen = Spring.GetConfigInt("muteOffscreen", 0) == 1
 	end
@@ -513,6 +514,10 @@ local function grapherCmd(_, _, params)
 end
 
 function upkeep.initialize(widget)
+	-- blocking a mark in mapDrawCmd doesn't keep it from the other widgets
+	-- (not cleared in shutdown: another options widget can have taken over by then)
+	WG.continuouslyClearMapmarks = continuouslyClean
+
 	-- Restart-with-state restore: if a saved state file exists from a previous
 	-- restart-with-state trigger, read it now (io is available in LuaUI) and
 	-- schedule it to be forwarded to the gadget on the first game frame.

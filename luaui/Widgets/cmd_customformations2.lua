@@ -163,7 +163,7 @@ local spGetModKeyState = Spring.GetModKeyState
 local spGetInvertQueueKey = Spring.GetInvertQueueKey
 local spIsAboveMiniMap = Spring.IsAboveMiniMap
 local spGiveOrder = Spring.GiveOrder
-local spGetUnitCommands = Spring.GetUnitCommands
+local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetFeaturePosition = Spring.GetFeaturePosition
@@ -216,37 +216,32 @@ local function GetModKeys()
 end
 
 local function GetUnitFinalPosition(uID)
-	local ux, uy, uz = spGetUnitPosition(uID)
-	local cmds = spGetUnitCommands(uID, 5000)
+	local index = -1 -- the last command
+	local cmdID, _, _, p1, p2, p3 = spGetUnitCurrentCommand(uID, index)
 
-	if cmds then
-		for i = #cmds, 1, -1 do
-			local cmd = cmds[i]
-			if (cmd.id < 0) or positionCmds[cmd.id] then
-				local params = cmd.params
-				if #params >= 3 then
-					return params[1], params[2], params[3]
+	while cmdID do
+		if (cmdID < 0) or positionCmds[cmdID] then
+			if p3 then
+				return p1, p2, p3
+			elseif p1 and not p2 then
+				local px, py, pz
+
+				if p1 >= maxUnits then
+					px, py, pz = spGetFeaturePosition(p1 - maxUnits)
 				else
-					if #params == 1 then
-						local pID = params[1]
-						local px, py, pz
+					px, py, pz = spGetUnitPosition(p1)
+				end
 
-						if pID >= maxUnits then
-							px, py, pz = spGetFeaturePosition(pID - maxUnits)
-						else
-							px, py, pz = spGetUnitPosition(pID)
-						end
-
-						if px then
-							return px, py, pz
-						end
-					end
+				if px then
+					return px, py, pz
 				end
 			end
 		end
+		index = index - 1
+		cmdID, _, _, p1, p2, p3 = spGetUnitCurrentCommand(uID, index)
 	end
 
-	return ux, uy, uz
+	return spGetUnitPosition(uID)
 end
 
 local function SetColor(cmdID, alpha)
@@ -438,6 +433,11 @@ function widget:MousePress(mx, my, mButton)
 		return false
 	end --all formation commands are done using right click & drag
 
+	-- A cancelled drag never gets to clear these on release
+	draggingPath = false
+	overriddenCmd = nil
+	overriddenTarget = nil
+
 	-- Get command that would've been issued
 	local _, activeCmdID = spGetActiveCommand()
 	if activeCmdID then
@@ -465,9 +465,6 @@ function widget:MousePress(mx, my, mButton)
 
 			usingCmd = overrideCmdID
 		else
-			overriddenCmd = nil
-			overriddenTarget = nil
-
 			usingCmd = defaultCmdID
 		end
 

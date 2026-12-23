@@ -118,6 +118,18 @@ local Config = {
 	Render = {
 		scatterLineWidthMult = 1024,
 		aoeLineWidthMult = 64,
+		-- Sideways distance from the body centre to the D-gun barrel, by model: the evolved, decoy and scavenger
+		-- commanders share these
+		dgunSideOffsets = {
+			armcom = -10,
+			armcomhilvl = -11,
+			corcom = 14,
+			corcomhilvl = 14,
+			legcom = 14,
+			legevocom1 = 15,
+			legevocom2 = 15,
+			legevocom3 = 16,
+		},
 		aoeDiskBandCount = 12,
 		circleDivs = 96,
 		aoeTerrainOffset = 1,
@@ -232,8 +244,14 @@ local State = {
 	circleList = 0,
 	unitDiskList = 0,
 	nuclearTrefoilList = 0,
+	bandLists = {}, -- [inner radius fraction] = lists of the pulse bands between it and radius 1
 
 	aimData = defaultAimData,
+	-- Selected units aiming at one spot share the AoE around it, which is drawn once per weaponInfo and frame
+	sharedAoe = {
+		drawn = {}, -- [weaponInfo] = true
+		scatterFade = {}, -- [weaponInfo] = weakest fade among its units, so the AoE stays while any of them is accurate
+	},
 	isOverMinimap = false,
 	starburstPredictions = {},
 	aoeTerrainCircleLists = {},
@@ -386,15 +404,6 @@ local function GetMouseTargetPosition(weaponType, aimingUnitID)
 	end
 
 	return nil
-end
-
-local function GetMouseDistance()
-	local cx, cy, cz = spGetCameraPosition()
-	local tx, ty, tz = GetMouseTargetPosition()
-	if not tx then
-		return nil
-	end
-	return distance3d(cx, cy, cz, tx, ty, tz)
 end
 
 --------------------------------------------------------------------------------
@@ -1062,7 +1071,8 @@ local function BuildWeaponInfo(unitDef, weaponDef, weaponNum)
 	if weaponType == "DGun" then
 		info.type = "dgun"
 		info.range = weaponDef.range
-		info.unitname = unitDef.name
+		local modelName = (unitDef.modelname or ""):lower():match("([^/]+)%.s3o$")
+		info.sideOffset = modelName and Config.Render.dgunSideOffsets[modelName] or 0
 		info.requiredEnergy = weaponDef.energyCost
 	elseif weaponDef.customParams.speceffect == "sector_fire" then
 		info.type = "sector"
@@ -1235,6 +1245,12 @@ local function DeleteDisplayLists()
 	glDeleteList(State.circleList)
 	glDeleteList(State.unitDiskList)
 	glDeleteList(State.nuclearTrefoilList)
+	for _, lists in pairs(State.bandLists) do
+		for i = 1, #lists do
+			glDeleteList(lists[i])
+		end
+	end
+	State.bandLists = {}
 	for _, prediction in pairs(State.starburstPredictions) do
 		local trajectoryList = prediction.trajectoryList
 		if trajectoryList and trajectoryList ~= 0 then
@@ -1285,6 +1301,15 @@ local function ClearStarburstPredictions()
 	ClearAoeTerrainCircleLists()
 end
 
+-- Bombs and starburst missiles can land somewhere else for each unit; other weapons share one AoE per unit type
+local function CountAoeTargets(weaponInfos, unitCount)
+	local primary, secondary = weaponInfos.primary, weaponInfos.secondary
+	local isPerUnit = primary.isStarburst
+		or primary.type == "dropped"
+		or (secondary and (secondary.isStarburst or secondary.type == "dropped"))
+	return isPerUnit and unitCount or 1
+end
+
 local function UpdateSelection()
 	local maxCost = 0
 	local maxCostManual = 0
@@ -1295,8 +1320,8 @@ local function UpdateSelection()
 	State.hasSelection = false
 	State.isMonitoringStockpile = false
 	State.unitsToMonitorStockpile = {}
-	State.attackAimUnits = {}
-	State.manualAimUnits = {}
+	State.attackAimUnits = { aoeTargetCount = 0 }
+	State.manualAimUnits = { aoeTargetCount = 0 }
 	ClearStarburstPredictions()
 
 	local sel = spGetSelectedUnitsSorted()
@@ -1310,6 +1335,8 @@ local function UpdateSelection()
 				State.manualFireUnitID = GetBestUnitID(unitIDs, manualWeaponInfos.primary, true)
 				State.hasSelection = true
 			end
+			State.manualAimUnits.aoeTargetCount = State.manualAimUnits.aoeTargetCount
+				+ CountAoeTargets(manualWeaponInfos, #unitIDs)
 			for i = 1, #unitIDs do
 				State.manualAimUnits[#State.manualAimUnits + 1] =
 					{ unitID = unitIDs[i], weaponInfos = manualWeaponInfos }
@@ -1323,6 +1350,8 @@ local function UpdateSelection()
 				State.attackUnitID = GetBestUnitID(unitIDs, attackWeaponInfos.primary)
 				State.hasSelection = true
 			end
+			State.attackAimUnits.aoeTargetCount = State.attackAimUnits.aoeTargetCount
+				+ CountAoeTargets(attackWeaponInfos, #unitIDs)
 			for i = 1, #unitIDs do
 				State.attackAimUnits[#State.attackAimUnits + 1] =
 					{ unitID = unitIDs[i], weaponInfos = attackWeaponInfos }
@@ -1438,29 +1467,42 @@ local function DrawAoeShaderFill(shader, tx, ty, tz, color, aoe)
 	glColor(1, 1, 1, 1)
 end
 
-local function DrawAoePulseFill(tx, ty, tz, color, alphaMult, aoe, phase)
-	local bandCount = Config.Render.aoeDiskBandCount
+local function DrawUnitBand(innerRing, outerRing)
+	local circles = Cache.Calculated.unitCircles
+	for i = 0, Config.Render.circleDivs do
+		local unitCircle = circles[i]
+		glVertex(unitCircle[1] * outerRing, 0, unitCircle[2] * outerRing)
+		glVertex(unitCircle[1] * innerRing, 0, unitCircle[2] * innerRing)
+	end
+end
+
+local function GetBandLists(innerFraction)
+	local lists = State.bandLists[innerFraction]
+	if not lists then
+		lists = {}
+		local bandCount = Config.Render.aoeDiskBandCount
+		local bandWidth = (1 - innerFraction) / bandCount
+		for idx = 1, bandCount do
+			local innerRing = innerFraction + bandWidth * (idx - 1)
+			lists[idx] = glCreateList(glBeginEnd, GL_TRIANGLE_STRIP, DrawUnitBand, innerRing, innerRing + bandWidth)
+		end
+		State.bandLists[innerFraction] = lists
+	end
+	return lists
+end
+
+local function DrawPulseBands(tx, ty, tz, color, alphaMult, radius, innerFraction, phase, blinkEachRing)
 	local triggerTimes = Cache.Calculated.diskWaveTriggerTimes
 	local maxAlpha = Config.Render.maxFilledCircleAlpha
 	local minAlpha = Config.Render.minFilledCircleAlpha
-	local divs = Config.Render.circleDivs
-	local circles = Cache.Calculated.unitCircles
+	local lists = GetBandLists(innerFraction)
 	glPushMatrix()
 	glTranslate(tx, ty, tz)
-	glBeginEnd(GL_TRIANGLE_STRIP, function()
-		for idx = 1, bandCount do
-			local innerRing = aoe * (idx - 1) / bandCount
-			local outerRing = aoe * idx / bandCount
-			local alphaFactor = GetAlphaFactorForRing(minAlpha, maxAlpha, idx, phase, alphaMult, triggerTimes)
-
-			SetGlColor(alphaFactor, color)
-			for i = 0, divs do
-				local unitCircle = circles[i]
-				glVertex(unitCircle[1] * outerRing, 0, unitCircle[2] * outerRing)
-				glVertex(unitCircle[1] * innerRing, 0, unitCircle[2] * innerRing)
-			end
-		end
-	end)
+	glScale(radius, 1, radius)
+	for idx = 1, #lists do
+		SetGlColor(GetAlphaFactorForRing(minAlpha, maxAlpha, idx, phase, alphaMult, triggerTimes, blinkEachRing), color)
+		glCallList(lists[idx])
+	end
 	glPopMatrix()
 end
 
@@ -1468,7 +1510,7 @@ local function DrawFilledAoeCircle(tx, ty, tz, aoe, alphaMult, phase, color, sha
 	if shader then
 		DrawAoeShaderFill(shader, tx, ty, tz, color, aoe, phase)
 	else
-		DrawAoePulseFill(tx, ty, tz, color, alphaMult or 1, aoe, phase)
+		DrawPulseBands(tx, ty, tz, color, alphaMult or 1, aoe, 0, phase)
 	end
 end
 
@@ -1524,42 +1566,16 @@ local function DrawJunoArea(data)
 	local phase = State.pulsePhase - floor(State.pulsePhase)
 	local color = data.colors.base
 
-	local bandCount = Config.Render.aoeDiskBandCount
-	local triggerTimes = Cache.Calculated.diskWaveTriggerTimes
-	local maxAlpha = Config.Render.maxFilledCircleAlpha
-	local minAlpha = Config.Render.minFilledCircleAlpha
-	local circles = Cache.Calculated.unitCircles
-	local divs = Config.Render.circleDivs
-
 	local areaDenialRadius = Spring.GetGameRulesParam("juno_area_denial_radius") or 450 -- published by unit_juno_damage.lua
-	local impactRingWidth = aoe - areaDenialRadius
 
 	glPushMatrix()
 	glTranslate(tx, ty, tz)
 	glScale(areaDenialRadius, 1, areaDenialRadius)
-	SetGlColor(maxAlpha, color)
+	SetGlColor(Config.Render.maxFilledCircleAlpha, color)
 	glCallList(State.unitDiskList)
 	glPopMatrix()
 
-	glPushMatrix()
-	glTranslate(tx, ty, tz)
-	glBeginEnd(GL_TRIANGLE_STRIP, function()
-		for idx = 1, bandCount do
-			local innerRing = areaDenialRadius + (impactRingWidth * (idx - 1) / bandCount)
-			local outerRing = areaDenialRadius + (impactRingWidth * idx / bandCount)
-
-			local alphaFactor = GetAlphaFactorForRing(minAlpha, maxAlpha, idx, phase, 1, triggerTimes, true)
-
-			SetGlColor(alphaFactor, color)
-			for i = 0, divs do
-				local unitCircle = circles[i]
-				local uc1, uc2 = unitCircle[1], unitCircle[2]
-				glVertex(uc1 * outerRing, 0, uc2 * outerRing)
-				glVertex(uc1 * innerRing, 0, uc2 * innerRing)
-			end
-		end
-	end)
-	glPopMatrix()
+	DrawPulseBands(tx, ty, tz, color, 1, aoe, areaDenialRadius / aoe, phase, true)
 
 	SetGlColor(Config.Render.outerRingAlpha, color)
 	glLineWidth(screenLineWidthScale)
@@ -1694,23 +1710,13 @@ end
 local function DrawDGun(data)
 	local ux, uy, uz = data.source.x, data.source.y, data.source.z
 	local tx, tz = data.target.x, data.target.z
-	local unitName = data.weaponInfo.unitname
 	local range = data.weaponInfo.range
+	local sideOffset = data.weaponInfo.sideOffset
 	local divs = Config.Render.circleDivs
 
 	local angle = atan2(ux - tx, uz - tz) + (pi / 2.1)
-	local dx, dz, offset_x, offset_z = ux, uz, 0, 0
-	if unitName == "armcom" then
-		offset_x = (sin(angle) * 10)
-		offset_z = (cos(angle) * 10)
-		dx = ux - offset_x
-		dz = uz - offset_z
-	elseif unitName == "corcom" or unitName == "legcom" then
-		offset_x = (sin(angle) * 14)
-		offset_z = (cos(angle) * 14)
-		dx = ux + offset_x
-		dz = uz + offset_z
-	end
+	local dx = ux + sin(angle) * sideOffset
+	local dz = uz + cos(angle) * sideOffset
 	glDepthTest(false)
 	DrawNoExplode(data, { x = dx, y = uy, z = dz })
 	glDepthTest(true)
@@ -2295,6 +2301,20 @@ local WeaponTypeHandlers = {
 	nuke = DrawNuke,
 }
 
+-- Drawn from the aiming unit, so never shared between units; all other types draw the same AoE for the same target
+local UnitBoundTypes = {
+	sector = true,
+	noexplode = true,
+	dropped = true,
+	dgun = true,
+}
+
+-- Weapons whose AoE fades out as their scatter grows: these draw the scatter and return that fade
+local FadingScatterHandlers = {
+	ballistic = DrawBallisticScatter,
+	wobble = DrawWobbleScatter,
+}
+
 --------------------------------------------------------------------------------
 -- CALLINS
 --------------------------------------------------------------------------------
@@ -2321,6 +2341,66 @@ function widget:Shutdown()
 	end
 end
 
+local function SetAimColors(aimData, weaponInfo)
+	local baseColor = weaponInfo.color or Config.Colors.aoe
+	local baseFillColor = weaponInfo.color or Config.Colors.none
+	local noStockpileColor = Config.Colors.noStockpile
+	local scatterColor = Config.Colors.scatter
+	if weaponInfo.hasStockpile then
+		local alpha = 1 - StockpileStatus.progressBarAlpha
+		LerpColor(noStockpileColor, baseColor, alpha, aimData.colors.base)
+		LerpColor(noStockpileColor, scatterColor, alpha, aimData.colors.scatter)
+		LerpColor(noStockpileColor, baseFillColor, alpha, aimData.colors.fill)
+	else
+		CopyColor(baseColor, aimData.colors.base)
+		CopyColor(baseFillColor, aimData.colors.fill)
+		CopyColor(scatterColor, aimData.colors.scatter)
+	end
+end
+
+local function DrawIndicator(aimData, sharedAoe, isAtCursor)
+	local weaponInfo = aimData.weaponInfo
+	local weaponType = weaponInfo.type
+	local handleWeaponType = WeaponTypeHandlers[weaponType] or DrawAoe
+	if not sharedAoe or not isAtCursor or UnitBoundTypes[weaponType] then
+		handleWeaponType(aimData)
+		return
+	end
+
+	local handleScatter = FadingScatterHandlers[weaponType]
+	if handleScatter then
+		sharedAoe.scatterFade[weaponInfo] = min(sharedAoe.scatterFade[weaponInfo] or 1, handleScatter(aimData))
+	elseif not sharedAoe.drawn[weaponInfo] then
+		sharedAoe.drawn[weaponInfo] = true
+		handleWeaponType(aimData)
+	elseif weaponType == "direct" then
+		DrawDirectScatter(aimData)
+	end
+end
+
+-- The AoE of ballistic and wobble weapons, once the scatter fade of all their units is known
+local function DrawSharedFadingAoe(sharedAoe, tx, ty, tz, distanceFromCamera)
+	local aimData = State.aimData
+	aimData.distanceFromCamera = distanceFromCamera
+	for weaponInfo, scatterFade in pairs(sharedAoe.scatterFade) do
+		aimData.weaponInfo = weaponInfo
+		aimData.target.x, aimData.target.z = tx, tz
+		aimData.target.y = weaponInfo.waterWeapon and ty or max(ty, 0)
+		SetAimColors(aimData, weaponInfo)
+		FadeColorInPlace(aimData.colors.base, 1 - scatterFade)
+		DrawAoe(aimData)
+	end
+end
+
+local function ClearSharedAoe(sharedAoe)
+	for weaponInfo in pairs(sharedAoe.drawn) do
+		sharedAoe.drawn[weaponInfo] = nil
+	end
+	for weaponInfo in pairs(sharedAoe.scatterFade) do
+		sharedAoe.scatterFade[weaponInfo] = nil
+	end
+end
+
 local function DrawUnitAoe(
 	weaponInfos,
 	aimingUnitID,
@@ -2331,7 +2411,8 @@ local function DrawUnitAoe(
 	targetVelocityY,
 	targetVelocityZ,
 	distanceFromCamera,
-	drawStockpile
+	drawStockpile,
+	sharedAoe
 )
 	local ux, uy, uz = spGetUnitPosition(aimingUnitID)
 	if not ux then
@@ -2359,6 +2440,7 @@ local function DrawUnitAoe(
 	if not weaponInfo.waterWeapon and ty < 0 then
 		ty = 0
 	end
+	local cursorX, cursorZ = tx, tz
 	if weaponInfo.isStarburst then
 		tx, ty, tz = GetCachedStarburstTarget(
 			weaponInfo,
@@ -2373,21 +2455,7 @@ local function DrawUnitAoe(
 		tx, ty, tz = ProjectImpactToSurface(tx, ty, tz, weaponInfo.waterWeapon)
 	end
 	aimData.target.x, aimData.target.y, aimData.target.z = tx, ty, tz
-
-	local baseColor = weaponInfo.color or Config.Colors.aoe
-	local baseFillColor = weaponInfo.color or Config.Colors.none
-	local noStockpileColor = Config.Colors.noStockpile
-	local scatterColor = Config.Colors.scatter
-	if weaponInfo.hasStockpile then
-		local alpha = 1 - StockpileStatus.progressBarAlpha
-		LerpColor(noStockpileColor, baseColor, alpha, aimData.colors.base)
-		LerpColor(noStockpileColor, scatterColor, alpha, aimData.colors.scatter)
-		LerpColor(noStockpileColor, baseFillColor, alpha, aimData.colors.fill)
-	else
-		CopyColor(baseColor, aimData.colors.base)
-		CopyColor(baseFillColor, aimData.colors.fill)
-		CopyColor(scatterColor, aimData.colors.scatter)
-	end
+	SetAimColors(aimData, weaponInfo)
 
 	local prediction = State.starburstPredictions[aimingUnitID]
 	local trajectoryList = prediction and prediction.trajectoryList
@@ -2399,15 +2467,14 @@ local function DrawUnitAoe(
 		glLineWidth(1)
 	end
 
-	local handleWeaponType = WeaponTypeHandlers[weaponInfo.type] or DrawAoe
-	handleWeaponType(aimData)
+	DrawIndicator(aimData, sharedAoe, abs(tx - cursorX) < 1 and abs(tz - cursorZ) < 1)
 
 	if drawStockpile and weaponInfo.hasStockpile then
 		local numStockpiled, _, buildPercent = spGetUnitStockpile(aimingUnitID)
 		if numStockpiled > 0 then
 			buildPercent = 1
 		end
-		DrawStockpileProgress(aimData, buildPercent, baseColor, noStockpileColor)
+		DrawStockpileProgress(aimData, buildPercent, weaponInfo.color or Config.Colors.aoe, Config.Colors.noStockpile)
 	end
 end
 
@@ -2416,6 +2483,12 @@ function widget:DrawWorldPreUnit()
 	local weaponInfos, aimingUnitID, aimUnits, activeCommand = GetActiveUnitInfo()
 	if not weaponInfos then
 		ResetPulseAnimation()
+		return
+	end
+
+	local mx, my = spGetMouseState()
+	if spIsAboveMiniMap(mx, my) then
+		State.isOverMinimap = true
 		return
 	end
 
@@ -2437,13 +2510,8 @@ function widget:DrawWorldPreUnit()
 		end
 	end
 
-	local mx, my = spGetMouseState()
-	if spIsAboveMiniMap(mx, my) then
-		State.isOverMinimap = true
-		return
-	end
-
-	local distanceFromCamera = GetMouseDistance() or 1000
+	local cx, cy, cz = spGetCameraPosition()
+	local distanceFromCamera = distance3d(cx, cy, cz, tx, ty, tz)
 	local targetCount = 1
 	if Config.General.drawAoeForAllSelectedUnits then
 		if formationTargets then
@@ -2454,12 +2522,14 @@ function widget:DrawWorldPreUnit()
 				end
 			end
 		else
-			targetCount = #aimUnits
+			targetCount = aimUnits.aoeTargetCount
 		end
 	end
 	SetAoeTerrainQuality(targetCount)
 
 	if Config.General.drawAoeForAllSelectedUnits then
+		local sharedAoe = State.sharedAoe
+		ClearSharedAoe(sharedAoe)
 		for i = 1, #aimUnits do
 			local aimUnit = aimUnits[i]
 			local target = formationTargets and formationTargets[aimUnit.unitID]
@@ -2487,10 +2557,12 @@ function widget:DrawWorldPreUnit()
 					targetVelocityY,
 					targetVelocityZ,
 					distanceFromCamera,
-					aimUnit.unitID == aimingUnitID
+					aimUnit.unitID == aimingUnitID,
+					sharedAoe
 				)
 			end
 		end
+		DrawSharedFadingAoe(sharedAoe, tx, ty, tz, distanceFromCamera)
 	else
 		DrawUnitAoe(
 			weaponInfos,

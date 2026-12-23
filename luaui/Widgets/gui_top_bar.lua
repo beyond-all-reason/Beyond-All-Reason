@@ -251,6 +251,7 @@ local timers = {
 	guishaderCheckUpdateRate = 0.5,
 	nextSmoothUpdate = 0,
 	nextForcedBarsUpdate = 0,
+	conversionValueExpires = 0, ---@type number
 }
 
 local blinkDirection = true
@@ -593,6 +594,26 @@ local function showingQuitscreen()
 	return WG.topbar ~= nil and WG.topbar.showingQuit ~= nil and WG.topbar.showingQuit() ~= nil
 end
 
+-- Also cleans up the banner dlist and lastWarning so the next overflow
+-- always recreates the banner in sync with showingWarning being set.
+-- Without this, the old banner dlist persists, drawResBars shows it
+-- immediately when overflow restarts while showingWarning stays false
+-- for another 1.1s, leaving storage text visible under the banner.
+local function clearOverflowWarning(res)
+	if dlist.resbar[res][7] then
+		glDeleteList(dlist.resbar[res][7])
+	end
+	dlist.resbar[res][7] = nil
+	cache.lastWarning[res] = nil
+	if showingWarning[res] then
+		showingWarning[res] = false
+		updateRes[res][3] = true
+	end
+	cache.warningCleared[res] = false
+
+	showOverflowTooltip[res] = nil
+end
+
 local function updateResbarText(res, force)
 	if not showResourceBars then
 		return
@@ -839,24 +860,11 @@ local function updateResbarText(res, force)
 				end
 			end
 		else
-			-- Always clean up the banner dlist and lastWarning so the next overflow
-			-- always recreates the banner in sync with showingWarning being set.
-			-- Without this, the old banner dlist persists, drawResBars shows it
-			-- immediately when overflow restarts while showingWarning stays false
-			-- for another 1.1s, leaving storage text visible under the banner.
-			if dlist.resbar[res][7] then
-				glDeleteList(dlist.resbar[res][7])
-			end
-			dlist.resbar[res][7] = nil
-			cache.lastWarning[res] = nil
-			if showingWarning[res] then
-				showingWarning[res] = false
-				updateRes[res][3] = true
-			end
-			cache.warningCleared[res] = false
-
-			showOverflowTooltip[res] = nil
+			clearOverflowWarning(res)
 		end
+	elseif showOverflowTooltip[res] then
+		-- became a spectator while it was showing
+		clearOverflowWarning(res)
 	end
 end
 
@@ -1191,14 +1199,15 @@ local function updateResbar(res)
 			)
 		end
 
+		-- recorded without a share slider too, or Update sees a change every time
+		if res == "energy" then
+			energyOverflowLevel = r[res][6]
+		else
+			metalOverflowLevel = r[res][6]
+		end
+
 		-- Share slider
 		if not isSingle then
-			if res == "energy" then
-				energyOverflowLevel = r[res][6]
-			else
-				metalOverflowLevel = r[res][6]
-			end
-
 			local value = r[res][6]
 
 			if draggingShareIndicator and draggingShareIndicatorValue[res] then
@@ -1774,6 +1783,25 @@ local function removeButtonFallbacks()
 	end
 end
 
+-- While playing: a dragged conversion level stands until the game reports it (or doesn't in time),
+-- after that the slider follows the team's own level.
+local function followConversionLevel()
+	if draggingConversionIndicator then
+		return
+	end
+	local level = sp.GetTeamRulesParam(myTeamID, "mmLevel")
+	if draggingConversionIndicatorValue then
+		local reported = level and math.abs(level * 100 - draggingConversionIndicatorValue) < 0.5
+		if not reported and now < timers.conversionValueExpires then
+			return
+		end
+		draggingConversionIndicatorValue = nil
+	elseif level == mmLevel then
+		return
+	end
+	updateResbar("energy")
+end
+
 function widget:Update(dt)
 	now = osClock()
 
@@ -1792,6 +1820,7 @@ function widget:Update(dt)
 		if spec and newMyTeamID ~= prevMyTeamID then
 			-- check if the team that we are spectating changed
 			myTeamID = newMyTeamID
+			draggingConversionIndicatorValue = nil
 			checkSelfStatus()
 			init()
 		end
@@ -1854,6 +1883,7 @@ function widget:Update(dt)
 				resbarHover = nil
 				updateResbar("metal")
 			end
+			followConversionLevel()
 		elseif spec then
 			local prevMyTeamID = myTeamID
 			local newMyTeamID = sp.GetMyTeamID()
@@ -2616,6 +2646,7 @@ local function adjustSliders(x, y)
 		end
 		Spring.SendLuaRulesMsg(stringFormat(string.char(137) .. "%i", convValue))
 		draggingConversionIndicatorValue = convValue
+		timers.conversionValueExpires = now + 3
 		updateResbar("energy")
 	end
 end
@@ -2626,7 +2657,7 @@ end
 
 function widget:MousePress(x, y, button)
 	if button == 1 then
-		if not spec then
+		if not spec and showResourceBars then
 			if not isSingle then
 				if
 					mathIsInRect(
@@ -2700,11 +2731,13 @@ function widget:PlayerChanged()
 	spec = sp.GetSpectatingState()
 	checkSelfStatus()
 	numTeamsInAllyTeam = #Spring.GetTeamList(myAllyTeamID)
+	isSingle = not spec and numTeamsInAllyTeam == 1
 	if displayComCounter then
 		countComs(true)
 	end
 	if spec then
 		resbarHover = nil
+		draggingConversionIndicatorValue = nil
 		if prevMyTeamID ~= myTeamID then
 			r = {
 				metal = { sp.GetTeamRealResources(myTeamID, "metal") },
@@ -2716,6 +2749,10 @@ function widget:PlayerChanged()
 
 	if not prevSpec and prevSpec ~= spec then
 		init()
+	elseif spec then
+		-- the sliders are the watched team's (GameFrame may have seen the switch to spectator first)
+		updateResbar("metal")
+		updateResbar("energy")
 	end
 end
 
@@ -2744,6 +2781,21 @@ end
 function widget:LanguageChanged()
 	refreshWindTidalTextCache()
 	widget:ViewResize()
+end
+
+local function removeResbarTooltips()
+	if not WG.tooltip then
+		return
+	end
+	for _, res in ipairs(resourceNames) do
+		WG.tooltip.RemoveTooltip(res .. "_share_slider")
+		WG.tooltip.RemoveTooltip(res .. "_share_slider2")
+		WG.tooltip.RemoveTooltip(res .. "_metalmaker_slider")
+		WG.tooltip.RemoveTooltip(res .. "_pull")
+		WG.tooltip.RemoveTooltip(res .. "_income")
+		WG.tooltip.RemoveTooltip(res .. "_storage")
+		WG.tooltip.RemoveTooltip(res .. "_current")
+	end
 end
 
 function widget:Initialize()
@@ -2791,6 +2843,7 @@ function widget:Initialize()
 
 	WG.topbar.updateTopBarEnergy = function(value)
 		draggingConversionIndicatorValue = value
+		timers.conversionValueExpires = now + 3
 		updateResbar("energy")
 	end
 
@@ -2813,6 +2866,7 @@ function widget:Initialize()
 			resbarHover = nil
 			draggingShareIndicator = nil
 			draggingConversionIndicator = nil
+			removeResbarTooltips()
 		end
 	end
 
@@ -2845,13 +2899,11 @@ function widget:Initialize()
 		widget:GameStart()
 	end
 
-	if
-		WG.resource_spot_finder
-		and WG.resource_spot_finder.allMetalSpots
-		and #WG.resource_spot_finder.allMetalSpots > 0
-		and #WG.resource_spot_finder.allMetalSpots <= 2
-	then -- probably speedmetal kind of map
-		isMetalmap = true
+	local finder = WG.resource_spot_finder
+	if finder then
+		local spots = finder.allMetalSpots -- false on a metal map
+		-- one or two spots: probably speedmetal kind of map
+		isMetalmap = finder.isMetalMap or (spots and #spots > 0 and #spots <= 2) or false
 	end
 end
 
@@ -2906,22 +2958,9 @@ function widget:Shutdown()
 	if WG.tooltip then
 		WG.tooltip.RemoveTooltip("coms")
 		WG.tooltip.RemoveTooltip("wind")
-		local res = "energy"
-		WG.tooltip.RemoveTooltip(res .. "_share_slider")
-		WG.tooltip.RemoveTooltip(res .. "_share_slider2")
-		WG.tooltip.RemoveTooltip(res .. "_metalmaker_slider")
-		WG.tooltip.RemoveTooltip(res .. "_pull")
-		WG.tooltip.RemoveTooltip(res .. "_income")
-		WG.tooltip.RemoveTooltip(res .. "_storage")
-		WG.tooltip.RemoveTooltip(res .. "_current")
-		res = "metal"
-		WG.tooltip.RemoveTooltip(res .. "_share_slider")
-		WG.tooltip.RemoveTooltip(res .. "_share_slider2")
-		WG.tooltip.RemoveTooltip(res .. "_pull")
-		WG.tooltip.RemoveTooltip(res .. "_income")
-		WG.tooltip.RemoveTooltip(res .. "_storage")
-		WG.tooltip.RemoveTooltip(res .. "_current")
+		WG.tooltip.RemoveTooltip("tidal")
 	end
+	removeResbarTooltips()
 
 	removeButtonFallbacks()
 	if WG.topbar then

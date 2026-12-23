@@ -538,6 +538,14 @@ local function exportYardmaps()
 	end
 end
 
+local function processDeprecatedProperties()
+	for _, unitDef in pairs(UnitDefs) do
+		unitDef.customparams.maxthisunit = unitDef.maxthisunit or unitDef.unitrestricted
+		unitDef.maxthisunit = nil
+		unitDef.unitrestricted = nil
+	end
+end
+
 --------------------------------------------------------------
 -- UnitDef processing
 --------------------------------------------------------------
@@ -556,4 +564,5 @@ postProcessAllUnitDefs()
 postProcessRegularUnitDefs()
 postProcessScavengerUnitDefs()
 exportYardmaps()
+processDeprecatedProperties()
 publishTweakFailures()

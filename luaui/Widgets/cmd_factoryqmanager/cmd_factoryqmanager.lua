@@ -27,7 +27,6 @@ local spGetGameFrame = Spring.GetGameFrame
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetSelectedUnitsSorted = Spring.GetSelectedUnitsSorted
-local lastGameSeconds = Spring.GetGameSeconds()
 local CMD_REPEAT = CMD.REPEAT
 local CMD_INSERT = CMD.INSERT
 local CMD_REMOVE = CMD.REMOVE
@@ -85,12 +84,14 @@ local LOADED_TEXT = BAR.I18N("ui.factoryqmanager.loaded")
 --INTERNAL USE
 --------------------------------------------------------------------------------
 
+---@type number
+local totalTime = 0 -- real time, so the panel also works while the game is paused
 local alpha = 0.0
 local modifiedSaved = nil
 local modifiedGroup = nil
 local modifiedGroupTime = nil
 local defaultScreenResY = 960 --dont change it, its just to keep the same absolute size i had while developing
-local savedQueues = {}
+local savedQueues = {} ---@type table<any, any>
 local drawX = nil
 local facRepeatIdx = "facq_repeat"
 local facQuotaIdx = "facq_quotaMode"
@@ -294,6 +295,9 @@ function widget:MousePress(x, y, button)
 	end
 
 	local selUnit, unitDef = getSingleFactory()
+	if selUnit == nil or not renderPresets then
+		return false
+	end
 
 	if button == 1 then
 		--LMB
@@ -421,7 +425,7 @@ function saveQueue(unitId, unitDef, groupNo)
 	end
 
 	modifiedGroup = groupNo
-	modifiedGroupTime = Spring.GetGameSeconds()
+	modifiedGroupTime = totalTime
 	modifiedSaved = true
 
 	--force box coords table refresh
@@ -429,36 +433,45 @@ function saveQueue(unitId, unitDef, groupNo)
 	lastBoxY = nil
 end
 
+-- Whether any unit of a preset exists in this game
+local function isPresetUsable(queue)
+	for i = 1, #queue do
+		if nameToOrder(queue[i].name) then
+			return true
+		end
+	end
+	return WG.Quotas ~= nil and queue[facQuota] ~= nil and next(quotaByID(queue[facQuota])) ~= nil
+end
+
 function loadQueue(unitId, unitDef, groupNo)
-	if savedQueues[curModId][unitDef.name] == nil then
+	if savedQueues[curModId] == nil or savedQueues[curModId][unitDef.name] == nil then
 		--there are no queues for this factory type
 		return
 	end
 
 	local queue = savedQueues[curModId][unitDef.name][groupNo]
-	if queue ~= nil then
+	if queue ~= nil and isPresetUsable(queue) then
 		modifiedGroup = groupNo
-		modifiedGroupTime = Spring.GetGameSeconds()
+		modifiedGroupTime = totalTime
 		modifiedSaved = false
 		ClearFactoryQueues()
 
 		if #queue > 0 then
 			local insertPos = 0
 			for i = 1, #queue do
-				local opts = 0
 				local cmd = queue[i]
-				cmd.id = nameToOrder(cmd.name)
-				if cmd.id and cmd.options.alt then
+				local cmdID = nameToOrder(cmd.name)
+				if cmdID and cmd.options.alt then
 					insertPos = insertPos + 1
-					opts = CMD_OPT_ALT + CMD_OPT_INTERNAL
+					local opts = CMD_OPT_ALT + CMD_OPT_INTERNAL
 					spGiveOrderToUnit(
 						unitId,
 						CMD_INSERT,
-						{ insertPos - 1, cmd.id, opts, unpack(cmd.params) },
+						{ insertPos - 1, cmdID, opts, unpack(cmd.params) },
 						CMD_OPT_ALT + CMD_OPT_CTRL
 					)
-				else
-					spGiveOrderToUnit(unitId, cmd.id, cmd.params, opts)
+				elseif cmdID then
+					spGiveOrderToUnit(unitId, cmdID, cmd.params, 0)
 				end
 			end
 		end
@@ -662,7 +675,7 @@ function DrawBoxGroup(x, y, yOffset, unitDef, selUnit, alpha, groupNo, queue)
 	local quota = quotaByID(queue[facQuota]) -- already in a sorted table
 	--end
 	--Draw "loaded" border
-	if modifiedGroup == groupNo and modifiedGroupTime > Spring.GetGameSeconds() - loadedBorderDisplayTime then
+	if modifiedGroup == groupNo and modifiedGroupTime > totalTime - loadedBorderDisplayTime then
 		if modifiedSaved == true then
 			gl.Color(1, 0, 0, mathMin(alpha, 1.0))
 		else
@@ -844,7 +857,7 @@ function DrawBoxGroup(x, y, yOffset, unitDef, selUnit, alpha, groupNo, queue)
 	end
 
 	--draw "loaded" text
-	if modifiedGroup == groupNo and modifiedGroupTime > Spring.GetGameSeconds() - loadedBorderDisplayTime then
+	if modifiedGroup == groupNo and modifiedGroupTime > totalTime - loadedBorderDisplayTime then
 		local lText = LOADED_TEXT
 		if modifiedSaved == true then
 			lText = SAVED_TEXT
@@ -862,9 +875,17 @@ function DrawBoxGroup(x, y, yOffset, unitDef, selUnit, alpha, groupNo, queue)
 	gl.Color(1, 1, 1, 1)
 end
 
+local function clearBoxCoords()
+	boxCoords = {}
+	--force box coords table refresh
+	lastBoxX = nil
+	lastBoxY = nil
+end
+
 function DrawBoxes()
 	local selUnit, unitDef = getSingleFactory()
 	if selUnit == nil and unitDef == nil then
+		clearBoxCoords()
 		return
 	end
 
@@ -886,6 +907,7 @@ function DrawBoxes()
 	DrawBoxTitle(x, y, alpha, unitDef, selUnit)
 
 	if savedQueues[curModId] == nil or savedQueues[curModId][unitDef.name] == nil then
+		clearBoxCoords()
 		return
 	end
 
@@ -940,9 +962,8 @@ function widget:Initialize()
 	widgetHandler:AddAction("factory_preset_toggle", factoryPresetToggle, nil, "pr")
 end
 
-function widget:Update()
-	local now = Spring.GetGameSeconds()
-	local timediff = now - lastGameSeconds
+function widget:Update(dt)
+	totalTime = totalTime + dt
 
 	-- reset the show/arm state whenever a single factory is no longer selected
 	if (renderPresets or loadEnabled) and getSingleFactory() == nil then
@@ -953,28 +974,22 @@ function widget:Update()
 	if renderPresets then
 		-- meta (space)
 		if alpha < 1.0 then
-			alpha = alpha + timediff / drawFadeTime
+			alpha = alpha + dt / drawFadeTime
 			alpha = mathMin(1.0, alpha)
 		end
-		--drawLastKeyTime = now
 	else
 		if alpha > 0.0 then
-			alpha = alpha - timediff / drawFadeTime
+			alpha = alpha - dt / drawFadeTime
 			alpha = mathMax(0.0, alpha)
 		end
 	end
-
-	lastGameSeconds = now
 end
 
 function widget:DrawScreen()
 	if alpha > 0.0 then
 		DrawBoxes()
 	else
-		boxCoords = {}
-		--force box coords table refresh
-		lastBoxX = nil
-		lastBoxY = nil
+		clearBoxCoords()
 	end
 end
 
