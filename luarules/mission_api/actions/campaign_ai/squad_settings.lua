@@ -54,36 +54,27 @@ local function setSquadEscort(squadName, unitName)
 	GG["CampaignAI"].SetSquadEscort(squadID, unitID, teamID)
 end
 
+local function getFlatPositions(positions)
+	local flatPositions = {}
+	for _, position in ipairs(positions) do
+		table.insert(flatPositions, position.x)
+		table.insert(flatPositions, position.z)
+	end
+	return flatPositions
+end
+
 local function setSquadRoute(squadName, positions)
 	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
-	if not squadID then
-		return
+	if squadID then
+		GG["CampaignAI"].SetSquadRoute(squadID, getFlatPositions(positions), teamID)
 	end
-
-	local flatPositions = {}
-	for i = 1, #positions do
-		local pos = positions[i]
-		table.insert(flatPositions, pos.x)
-		table.insert(flatPositions, pos.z)
-	end
-
-	GG["CampaignAI"].SetSquadRoute(squadID, flatPositions, teamID)
 end
 
 local function setSquadPatrol(squadName, positions)
 	local squadID, teamID = GG["MissionAPI"].Modules.Squads.GetAssembled(squadName)
-	if not squadID then
-		return
+	if squadID then
+		GG["CampaignAI"].SetSquadPatrol(squadID, getFlatPositions(positions), teamID)
 	end
-
-	local flatPositions = {}
-	for i = 1, #positions do
-		local pos = positions[i]
-		table.insert(flatPositions, pos.x)
-		table.insert(flatPositions, pos.z)
-	end
-
-	GG["CampaignAI"].SetSquadPatrol(squadID, flatPositions, teamID)
 end
 
 local function setSquadRegatherDelay(squadName, seconds, variance)
