@@ -165,6 +165,24 @@ local function ValidResourceSpot(build)
 	return builder ~= nil and not builder.SpotHasExtractor(build.spot)
 end
 
+local function GetBuildHalfExtents(defID, facing)
+	local width, depth = getFootprintSize(UnitDefs[defID], facing)
+	return width / 2, depth / 2
+end
+
+---@param queued BuildOrderSpec
+---@param target BuildOrderSpec
+local function OverlapsTarget(queued, target)
+	local facing = queued[5]
+	---@cast facing FacingInteger
+	local x, _, z = Spring.Pos2BuildPos(queued[1], queued[2], queued[3], queued[4], facing)
+	local qx, qz = GetBuildHalfExtents(queued[1], facing)
+	local tx, tz = GetBuildHalfExtents(target[1], target[5])
+	return math.abs(x - target[2]) < qx + tx and math.abs(z - target[4]) < qz + tz
+end
+
+local testOverlap = Spring.TestBuildOrderOverlap or OverlapsTarget
+
 ---@param build BuildDrag
 ---@param target BuildOrderSpec
 local function CanReplaceOrders(build, target)
@@ -179,7 +197,7 @@ local function CanReplaceOrders(build, target)
 				local facing = p[4] or 0
 				---@cast facing FacingInteger
 				local queued = { -cmd.id, p[1], p[2], p[3], facing } ---@type BuildOrderSpec
-				if Spring.TestBuildOrderOverlap(queued, target) then
+				if testOverlap(queued, target) then
 					queued[2], queued[3], queued[4] = Spring.Pos2BuildPos(-cmd.id, p[1], p[2], p[3], facing)
 					build.overlaps = build.overlaps or {}
 					build.overlaps[#build.overlaps + 1] = queued
@@ -309,11 +327,6 @@ local function MoveBuildOrders(build)
 			spGiveOrderToUnit(unitID, CMD.REMOVE, { cmd.tag }, 0)
 		end
 	end
-end
-
-local function GetBuildHalfExtents(defID, facing)
-	local width, depth = getFootprintSize(UnitDefs[defID], facing)
-	return width / 2, depth / 2
 end
 
 ---@param build BuildDrag

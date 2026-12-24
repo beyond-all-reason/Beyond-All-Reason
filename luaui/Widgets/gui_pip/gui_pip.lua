@@ -131,7 +131,7 @@ config = {
 	playerTrackingEdgeKnee = 0.35, -- Start adjusting to a map edge when it is this fraction of the view away
 	playerTrackingEdgeGlide = 0.6, -- Softness of map edges when following or zooming out (above 0.6: slower out than in)
 	mapEdgeGlideTime = 0.6, -- Same for TV mode: edges slow down over this time (seconds)
-	minimizeOnGameOver = true, -- Minimize when the game ends (not the minimap, nor while rewinding)
+	minimizeOnGameOver = true, -- Minimize when the game is decided (not the minimap, nor while rewinding)
 	gameOverZoomSpeed = 3, -- Zooming out to the whole map when the game ends (takes about 3 / speed seconds)
 	switchSmoothness = 30,
 	zoomMin = 0.04,
@@ -246,10 +246,10 @@ config = {
 	pipMinimapCorner = 3, -- Corner for pip minimap: 1=bottom-left, 2=bottom-right, 3=top-left, 4=top-right
 	minimapHeightPercent = 0.13, -- Minimap height as percent of PIP height (maintains aspect ratio)
 	minimapHoverHeightPercent = 0.15, -- Minimap height when hovering over PIP
-	minimapOutsideDarken = 0.2, -- How much darker the pip minimap is outside the area in view (0 = off)
+	minimapOutsideDarken = 0.12, -- How much darker the pip minimap is outside the area in view (0 = off)
 	minimapShowUnits = Spring.GetConfigInt("PipMinimapUnits", 1) == 1, -- Unit icons on the pip minimap, drawn by the engine (setting)
 	minimapUnitIconScale = 0.55, -- Their size, 1 = as the PIP draws icons at that scale
-	minimapUnitsUpdateRate = 15, -- Their redraws per second
+	minimapUnitsUpdateRate = 8, -- Their redraws per second
 	minimapUnitsHeightPercent = 0.22, -- The pip minimap's height while it shows units
 	minimapUnitsHoverHeightPercent = 0.25, -- Same, hovering over the PIP
 
@@ -670,6 +670,7 @@ local miscState = {
 	crashingUnits = {}, -- Units that are crashing (no icon should be drawn)
 	gameOverZoomingOut = false, -- True while GameOver zoom-out animation is in progress
 	minimizePending = false, -- Minimize as soon as no mouse button is down
+	gameEndMinimized = false, -- Has been minimized for the end of the game: opened again, it stays open
 	isGameOver = false, -- True after GameOver callin fires (disables takeable blink etc.)
 	-- Activity focus: briefly pan camera to map markers then restore
 	activityFocusEnabled = false, -- Toggle state for the button (default off)
@@ -10017,8 +10018,6 @@ function widget:Initialize()
 		cache.xsizes[uDefID] = uDef.xsize * 4
 		cache.zsizes[uDefID] = uDef.zsize * 4
 		cache.radiusSqs[uDefID] = uDef.radius * uDef.radius
-		-- global maxima bound the spatial pre-filter radius in GetUnitAtPoint
-		cache.maxUnitRadius = math.max(cache.maxUnitRadius or 0, uDef.radius or 0)
 		if uDef.isFactory then
 			cache.isFactory[uDefID] = true
 		end
@@ -10073,9 +10072,13 @@ function widget:Initialize()
 		if
 			(icon and icon.bitmap == "icons/blank.png")
 			or customParams.decoration
+			or customParams.not_drawn
 			or string.sub(uDef.name, 1, 7) == "critter"
 		then
 			cache.isHidden[uDefID] = true
+		else
+			-- bounds the search in GetUnitAtPoint (an invisible helper unit's empty model has a radius of 17,000)
+			cache.maxUnitRadius = math.max(cache.maxUnitRadius or 0, uDef.radius or 0)
 		end
 		if
 			customParams.iscommander
@@ -11443,6 +11446,49 @@ function widget:SelectedUnitsBatchUpdate(playerID, addUnits, addCount, remUnits,
 	trackedPlayerSelectionSeeded[playerID] = true
 end
 
+-- The minimap shows the whole map too, so a separate window only takes up space once the game is decided
+function miscState.MinimizeForGameEnd()
+	if not config.minimizeOnGameOver or isMinimapMode or miscState.gameEndMinimized then
+		return
+	end
+	if uiState.inMinMode then
+		miscState.gameEndMinimized = true
+	else
+		miscState.minimizePending = true
+	end
+end
+
+-- The last opponents are gone: their units blow up for a while before GameOver comes
+function widget:TeamDied(teamID)
+	local modOptions = Spring.GetModOptions()
+	if modOptions.deathmode == "neverend" or tostring(modOptions.editor_sandbox or "") == "1" then
+		return
+	end
+	local diedAllyTeam = Spring.GetTeamAllyTeamID(teamID)
+	local gaiaAllyTeam = Spring.GetTeamAllyTeamID(Spring.GetGaiaTeamID())
+	if diedAllyTeam == gaiaAllyTeam then
+		return
+	end
+	local alive = 0
+	for _, allyTeamID in ipairs(Spring.GetAllyTeamList()) do
+		if allyTeamID ~= gaiaAllyTeam then
+			for _, otherID in ipairs(Spring.GetTeamList(allyTeamID)) do
+				-- the engine marks teamID dead only after this callin
+				if otherID ~= teamID and not select(3, Spring.GetTeamInfo(otherID, false)) then
+					if allyTeamID == diedAllyTeam then
+						return
+					end
+					alive = alive + 1
+					break
+				end
+			end
+		end
+	end
+	if alive <= 1 then
+		miscState.MinimizeForGameEnd()
+	end
+end
+
 function widget:GameOver()
 	-- Disable LOS view on game over (spectators get full view, LOS filtering is no longer useful)
 	if state.losViewEnabled then
@@ -11474,8 +11520,7 @@ function widget:GameOver()
 	miscState.gameOverZoomingOut = true
 	miscState.isGameOver = true
 
-	-- The minimap shows the whole map too, so a separate window only takes up space now
-	miscState.minimizePending = config.minimizeOnGameOver and not isMinimapMode and not uiState.inMinMode
+	miscState.MinimizeForGameEnd()
 
 	-- Clear takeable teams cache so icons stop blinking (no one can take units after game over)
 	miscState.cachedTakeableTeams = {}
@@ -20813,7 +20858,8 @@ local function DrawTrackedPlayerMinimap()
 	-- Calculate minimap dimensions - use hover size if hovering or TV/activity active, otherwise normal size
 	local pipWidth = render.dim.r - render.dim.l
 	local pipHeight = render.dim.t - render.dim.b
-	local useEnlargedSize = showForHover or showForTV or showForActivityFocus
+	-- (following a player's camera it can't be clicked, so hovering doesn't enlarge it)
+	local useEnlargedSize = (showForHover and not showForTracking) or showForTV or showForActivityFocus
 	local heightPercent
 	if config.minimapShowUnits and gl4Icons.engineIconsAvailable then
 		heightPercent = useEnlargedSize and config.minimapUnitsHoverHeightPercent or config.minimapUnitsHeightPercent
@@ -24163,8 +24209,12 @@ function widget:Update(dt)
 		interactionState.lastHoverCheckY = my
 
 		local _, cmdID = Spring.GetActiveCommand()
-		local wx, wz = PipToWorldCoords(mx, my)
-		local unitID = GetUnitAtPoint(wx, wz)
+		-- With no command to give, no unit is highlighted
+		local wx, wz, unitID
+		if cmdID or spFunc.GetSelectedUnitsCount() > 0 then
+			wx, wz = PipToWorldCoords(mx, my)
+			unitID = GetUnitAtPoint(wx, wz)
+		end
 
 		-- Only highlight units when there's an active command that can target units
 		if cmdID and cmdID > 0 then -- Positive cmdID means it's a command (not a build command)
@@ -24301,8 +24351,9 @@ function widget:Update(dt)
 		and not (leftButton or rightButton or middleButton) -- let a drag finish first
 	then
 		miscState.minimizePending = false
-		if not miscState.hist.mode then
+		if not miscState.hist.mode and not uiState.inMinMode then
 			interactionState.arePanning, interactionState.panToggleMode = false, false
+			miscState.gameEndMinimized = true
 			StartMinimizeAnimation()
 		end
 	end

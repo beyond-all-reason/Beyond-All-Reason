@@ -20,6 +20,7 @@ describe("dbg_test_runner", function()
 	local function newRunnerEnv(isDevMode)
 		widget, actions, files, frame, logged, heightCalls, answers = {}, {}, {}, 1, {}, {}, true
 		local widgets = { Prepared = { active = false }, Running = { active = true } }
+		local dumpedFunctions = {}
 
 		env = SpecEnv.new({
 			widget = widget,
@@ -29,7 +30,19 @@ describe("dbg_test_runner", function()
 			newfenv = function()
 				return {}
 			end,
+			-- Needed as a standin for bytecode, which engine lua will load only in dev mode.
+			-- Tests may pass locally if using offline/detached engine lua or non-engine lua.
+			string = {
+				dump = function(fn)
+					dumpedFunctions[#dumpedFunctions + 1] = fn
+					return "dumped function " .. #dumpedFunctions
+				end,
+			},
 			loadstring = function(text, name)
+				local dumpedFunction = dumpedFunctions[tonumber(text:match("^dumped function (%d+)$") or 0)]
+				if dumpedFunction then
+					return setfenv(dumpedFunction, env)
+				end
 				local chunk, err = loadstring(text, name)
 				return chunk and setfenv(chunk, env), err
 			end,
