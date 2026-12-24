@@ -70,7 +70,7 @@ local function applyThresholds(objectiveID, objective, triggers)
 	if not trigger then
 		return
 	end
-	local condition = trigger.condition
+	local condition = trigger.conditions[1]
 	for _, field in ipairs(THRESHOLD_FIELDS) do
 		condition[field] = objective[field]
 	end
