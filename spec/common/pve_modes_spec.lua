@@ -129,9 +129,6 @@ describe("common.pve_modes", function()
 
 			it("names the events the spawner sends", function()
 				assert.is_true(contains(gadget, 'SendToUnsynced("' .. mode.event .. '"'))
-				if contains(gadget, "AddChatAction(") then -- a spawner without a toggle always sends its events
-					assert.is_true(contains(gadget, 'AddChatAction("' .. mode.eventToggle .. '"'))
-				end
 				local sent = {}
 				for eventType in gadget:gmatch("%s" .. source.sendEvent .. '%("(%w+)"') do
 					sent[eventType] = true

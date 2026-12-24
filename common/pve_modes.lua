@@ -10,7 +10,6 @@
 ---@field config string settings file, a path for require
 ---@field modeFile string what only this mode does, a path for require
 ---@field event string SendToUnsynced message and LuaUI callin
----@field eventToggle string LuaRules chat action that turns the callin on and off
 ---@field eventTypes table<string, string> neutral name -> `type` of the event
 ---@field rulesParams table<string, string> neutral name -> game rules param
 ---@field rulesParamTypes table<string, "boolean"|"string"> neutral name -> type of the param, for those that are no number
@@ -31,7 +30,6 @@ return {
 		config = "luarules/configs/raptor_spawn_defs",
 		modeFile = "luarules/pve/modes/raptors",
 		event = "RaptorEvent",
-		eventToggle = "HasRaptorEvent",
 		eventTypes = {
 			firstWave = "firstWave",
 			wave = "wave",
@@ -115,7 +113,6 @@ return {
 		config = "luarules/configs/scav_spawn_defs",
 		modeFile = "luarules/pve/modes/scavengers",
 		event = "ScavEvent",
-		eventToggle = "HasScavEvent",
 		eventTypes = {
 			firstWave = "firstWave",
 			wave = "wave",

@@ -400,7 +400,7 @@ local LandUnitsList = {
 			--Cortex
 			corshiva_scav = 4,
 			corkarg_scav = 4,
-			corthermite = 4,
+			corthermite_scav = 4,
 			corsok_scav = 2,
 			--Legion
 			legpede_scav = 1,
@@ -518,7 +518,6 @@ local LandUnitsList = {
 			--Armada
 
 			--Cortex
-			CorPrince_scav = 2,
 			--Legion
 			legsrailt4_scav = 2,
 		},
@@ -734,7 +733,7 @@ local SeaUnitsList = {
 			corroy_scav = 2,
 			corsnap_scav = 4,
 			--Legion
-			legnavyfrigate = 3,
+			legnavyfrigate_scav = 3,
 			legner_scav = 4,
 			legnavydestro_scav = 2,
 		},
@@ -762,7 +761,7 @@ local SeaUnitsList = {
 			--Cortex
 			corprince_scav = 2,
 			--Legion
-			leganavyartyship = 2,
+			leganavyartyship_scav = 2,
 		},
 		[7] = {
 			--Armada
@@ -772,7 +771,7 @@ local SeaUnitsList = {
 			coresuppt3_scav = 2,
 			corblackhy_scav = 3,
 			--Legion
-			leganavyflagship = 2,
+			leganavyflagship_scav = 2,
 		},
 	},
 	Support = {
@@ -804,7 +803,6 @@ local SeaUnitsList = {
 			--Legion
 			legah_scav = 2,
 			legmh_scav = 2,
-			leganavysub_scav = 2,
 		},
 		[4] = {
 			--Armada
@@ -838,7 +836,7 @@ local SeaUnitsList = {
 		[6] = {
 			--Armada
 			armexcalibur_scav = 1,
-			armseadeagon_scav = 1,
+			armseadragon_scav = 1,
 
 			--Cortex
 			coronager_scav = 1,
@@ -956,6 +954,10 @@ local SeaUnitsList = {
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
+if Spring.GetModOptions().unit_restrictions_nolrpc then
+	LandUnitsList.Assault[7].legelrpcmech_scav = nil
+end
+
 if not Spring.GetModOptions().unit_restrictions_noair then
 	local t1landairconstructors = {
 		armca_scav = 2,
@@ -973,23 +975,23 @@ if not Spring.GetModOptions().unit_restrictions_noair then
 		corcsa_scav = 2,
 	}
 
-	table.append(LandUnitsList.Healer[2], table.copy(t1landairconstructors))
-	table.append(SeaUnitsList.Healer[2], table.copy(t1landairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[2], t1landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[2], t1landairconstructors)
 
-	table.append(LandUnitsList.Healer[3], table.copy(t1landairconstructors))
-	table.append(SeaUnitsList.Healer[3], table.copy(t1landairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[3], t1landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[3], t1landairconstructors)
 
-	table.append(LandUnitsList.Healer[4], table.copy(t2landairconstructors))
-	table.append(SeaUnitsList.Healer[4], table.copy(t2seaairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[4], t2landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[4], t2seaairconstructors)
 
-	table.append(LandUnitsList.Healer[5], table.copy(t2landairconstructors))
-	table.append(SeaUnitsList.Healer[5], table.copy(t2seaairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[5], t2landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[5], t2seaairconstructors)
 
-	table.append(LandUnitsList.Healer[6], table.copy(t2landairconstructors))
-	table.append(SeaUnitsList.Healer[6], table.copy(t2seaairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[6], t2landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[6], t2seaairconstructors)
 
-	table.append(LandUnitsList.Healer[7], table.copy(t2landairconstructors))
-	table.append(SeaUnitsList.Healer[7], table.copy(t2seaairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[7], t2landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[7], t2seaairconstructors)
 end
 
 local AirUnitsList = {
@@ -1112,7 +1114,7 @@ local AirUnitsList = {
 			corcut_scav = 2,
 			cortitan_scav = 2,
 
-			legatorpbomber = 2,
+			legatorpbomber_scav = 2,
 		},
 		[5] = {
 			armsfig_scav = 2,
@@ -1128,7 +1130,7 @@ local AirUnitsList = {
 			corcut_scav = 2,
 			cortitan_scav = 2,
 
-			legatorpbomber = 2,
+			legatorpbomber_scav = 2,
 		},
 		[6] = {
 			armsfig_scav = 2,
@@ -1144,7 +1146,7 @@ local AirUnitsList = {
 			corcut_scav = 2,
 			cortitan_scav = 2,
 
-			legatorpbomber = 2,
+			legatorpbomber_scav = 2,
 		},
 		[7] = {
 			--Armada
@@ -1166,7 +1168,7 @@ local AirUnitsList = {
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
--- types: normal, antiair, nuke, lrpc
+-- types: normal, antiair, nuke, tacnuke, lrpc
 -- surfaces: land, sea, mixed
 -- don't put the same turret twice in here, ever.
 -- If you use fractions in spawnerPerWave, it becomes a percentage chance to spawn one.
@@ -1272,11 +1274,11 @@ local Turrets = {
 		corfdoom_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
 		coratl_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
 		corenaa_scav = { type = "antiair", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
-		corason_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 0.4 },
+		corason_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 1 },
 		armkraken_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
 		armfflak_scav = { type = "antiair", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
 		armatl_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
-		armason_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 0.4 },
+		armason_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 1 },
 		--T2 Radar/jam
 		corarad_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
 		corshroud_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
@@ -1353,9 +1355,9 @@ local Turrets = {
 		armamd_scav = { type = "nuke", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
 		corfmd_scav = { type = "nuke", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
 		--Tactical Weapons
-		cortron_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
-		armemp_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
-		legperdition_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
+		cortron_scav = { type = "tacnuke", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
+		armemp_scav = { type = "tacnuke", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
+		legperdition_scav = { type = "tacnuke", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
 		--T2 AA
 		armmercury_scav = { type = "antiair", surface = "land", spawnedPerWave = 1, maxExisting = 2 },
 		corscreamer_scav = { type = "antiair", surface = "land", spawnedPerWave = 1, maxExisting = 2 },
@@ -1370,7 +1372,7 @@ local Turrets = {
 		armminivulc_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 3 },
 		corobligator_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 3 },
 		legministarfall_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 3 },
-		armbotrail_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 1 },
+		armbotrail_scav = { type = "lrpc", surface = "land", spawnedPerWave = 0.1, maxExisting = 1 },
 		--Eco
 		armafus_scav = { type = "normal", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
 		corafus_scav = { type = "normal", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
@@ -1415,6 +1417,7 @@ for tier, _ in pairs(Turrets) do
 			not scavTurrets[turret]
 			and not (Spring.GetModOptions().unit_restrictions_noair and turretInfo.type == "antiair")
 			and not (Spring.GetModOptions().unit_restrictions_nonukes and turretInfo.type == "nuke")
+			and not (Spring.GetModOptions().unit_restrictions_notacnukes and turretInfo.type == "tacnuke")
 			and not (Spring.GetModOptions().unit_restrictions_nolrpc and turretInfo.type == "lrpc")
 		then
 			scavTurrets[turret] = {
@@ -1756,13 +1759,13 @@ scavBehaviours = {
 		[UnitDefNames.squadarmsptkt4_scav.id] = { distance = 500, chance = 0.1 },
 		[UnitDefNames.squadcorkarganetht4_scav.id] = { distance = 500, chance = 0.1 },
 
-		[UnitDefNames.scavengerbossv5.id] = {
+		[UnitDefNames.scavengerbossv5_scav.id] = {
 			distance = 750,
 			chance = 0.001,
 			teleport = true,
 			teleportcooldown = 70 - difficulty * 10,
 		},
-		[UnitDefNames.scavengerbossv4.id] = {
+		[UnitDefNames.scavengerbossv4_scav.id] = {
 			distance = 750,
 			chance = 0.001,
 			teleport = true,
@@ -2534,7 +2537,7 @@ addNewSquad({
 	minAnger = tierConfiguration[3].minAnger,
 	units = {
 		{ count = 20, unit = "armsfig_scav" },
-		{ count = 20, unit = "corsfix_scav" },
+		{ count = 20, unit = "corsfig_scav" },
 	},
 }) --T2 Fighters
 addNewSquad({
@@ -2651,7 +2654,7 @@ addNewSquad({
 	maxAnger = 1000,
 	units = {
 		{ count = 20, unit = "armsfig_scav" },
-		{ count = 20, unit = "corsfix_scav" },
+		{ count = 20, unit = "corsfig_scav" },
 	},
 }) --T2 Fighters
 
@@ -2780,7 +2783,7 @@ addNewSquad({
 	minAnger = tierConfiguration[6].minAnger,
 	units = {
 		{ count = 40, unit = "armsfig_scav" },
-		{ count = 40, unit = "corsfix_scav" },
+		{ count = 40, unit = "corsfig_scav" },
 	},
 }) --T2 Fighters
 addNewSquad({
@@ -2851,7 +2854,7 @@ addNewSquad({
 	minAnger = tierConfiguration[7].minAnger,
 	units = {
 		{ count = 80, unit = "armsfig_scav" },
-		{ count = 80, unit = "corsfix_scav" },
+		{ count = 80, unit = "corsfig_scav" },
 	},
 }) --T2 Fighters
 addNewSquad({
@@ -3117,10 +3120,12 @@ local highValueTargetsNames = { -- Priority targets for Scav. Must be immobile t
 	armfus = true,
 	armckfus = true,
 	corfus = true,
+	legfus = true,
 	armuwfus = true,
 	coruwfus = true,
 	armageo = true,
 	corageo = true,
+	legageo = true,
 	armafus = true,
 	corafus = true,
 	legafus = true,
@@ -3139,12 +3144,15 @@ local highValueTargetsNames = { -- Priority targets for Scav. Must be immobile t
 	-- T2 Metal Extractors
 	cormoho = true,
 	armmoho = true,
+	legmoho = true,
 	-- Nukes
 	corsilo = true,
 	armsilo = true,
+	legsilo = true,
 	-- Antinukes
 	armamd = true,
 	corfmd = true,
+	legabm = true,
 }
 -- convert unitname -> unitDefID
 local highValueTargets = {}

@@ -112,6 +112,16 @@ local function assertIsUnit(name)
 	assert.is_table(ALL_UNITS.byName[name], "no unit named " .. tostring(name))
 end
 
+local function forEachSquadUnit(config, visit)
+	for pool, squads in pairs(config.squadSpawnOptionsTable) do
+		for key, squad in pairs(squads) do
+			for _, entry in ipairs(squad.units or { { unit = key } }) do -- commanders are keyed by name
+				visit(entry.unit, pool)
+			end
+		end
+	end
+end
+
 for _, mode in ipairs({ "raptor", "scav" }) do
 	local expected = MODES[mode]
 	local function load(modOptions)
@@ -155,6 +165,22 @@ for _, mode in ipairs({ "raptor", "scav" }) do
 					unit_restrictions_nolrpc = bits >= 4,
 				})
 			end
+		end)
+
+		it("have no unknown unit name in any list", function()
+			-- a name from the lists by tier is only looked up, and left out when there is no such unit
+			local unknown = {}
+			local units = PveSpawner.withUnits(ALL_UNITS, {})
+			setmetatable(units.byName, {
+				__index = function(_, name)
+					unknown[name] = true
+				end,
+			})
+			local config = PveSpawner.loadConfig(mode, units)
+			forEachSquadUnit(config, function(name)
+				unknown[name] = not ALL_UNITS.byName[name] or nil
+			end)
+			assert.are.same({}, sortedKeys(unknown))
 		end)
 
 		it("follow the start placement and the time and count multipliers", function()
@@ -306,6 +332,58 @@ describe("scav spawn defs", function()
 		assert.is_not_nil(next(config.unprocessedScavTurrets[1]))
 	end)
 
+	it("spawn and command only the scavenger version of a unit", function()
+		local config = load()
+		local others = {}
+		local function check(def, where)
+			if def and not def.customParams.isscavenger then
+				others[def.name .. " in " .. where] = true
+			end
+		end
+		forEachSquadUnit(config, function(name, pool)
+			check(ALL_UNITS.byName[name], pool)
+		end)
+		for name in pairs(config.scavTurrets) do
+			check(ALL_UNITS.byName[name], "turrets")
+		end
+		for name in pairs(config.burrowUnitsList) do
+			check(ALL_UNITS.byName[name], "beacons")
+		end
+		for kind, rows in pairs(config.scavBehaviours) do
+			for defID in pairs(rows) do
+				check(ALL_UNITS.byID[defID], kind)
+			end
+		end
+		assert.are.same({}, sortedKeys(others))
+	end)
+
+	it("let every boss run away", function()
+		local config = load()
+		for _, row in ipairs(config.difficultyParameters) do
+			assert.is_table(config.scavBehaviours.COWARD[ALL_UNITS.byName[row.bossName].id], row.bossName)
+		end
+	end)
+
+	it("have flying constructors among the healers, unless aircraft are restricted", function()
+		local function healersOf(config)
+			local healers = { healerLand = {}, healerSea = {} }
+			forEachSquadUnit(config, function(name, pool)
+				local found = healers[pool]
+				if found and ALL_UNITS.byName[name].canFly then
+					assert.is_true(config.scavBehaviours.HEALER[ALL_UNITS.byName[name].id])
+					found[name] = true
+				end
+			end)
+			return { land = sortedKeys(healers.healerLand), sea = sortedKeys(healers.healerSea) }
+		end
+		local t1 = { "armca_scav", "armfify_scav", "corca_scav", "legca_scav" }
+		assert.are.same({
+			land = { "armaca_scav", t1[1], t1[2], "coraca_scav", t1[3], "legaca_scav", t1[4] },
+			sea = { t1[1], "armcsa_scav", t1[2], t1[3], "corcsa_scav", t1[4] },
+		}, healersOf(load()))
+		assert.are.same({ land = {}, sea = {} }, healersOf(load({ unit_restrictions_noair = true })))
+	end)
+
 	it("list the beacons by unit name with their anger range", function()
 		local beacons = load().burrowUnitsList
 		assert.is_not_nil(next(beacons))
@@ -323,6 +401,56 @@ describe("scav spawn defs", function()
 		end
 	end)
 
+	it("value the buildings of all three factions", function()
+		local targets = load().highValueTargets
+		for _, building in ipairs({ "fus", "ageo", "afus", "moho", "silo", { "amd", "fmd", "abm" } }) do
+			for i, faction in ipairs({ "arm", "cor", "leg" }) do
+				local name = faction .. (building[i] or building)
+				assert.is_true(targets[ALL_UNITS.byName[name].id], name)
+			end
+		end
+	end)
+
+	it("limit turrets to whole numbers", function()
+		for name, turret in pairs(load().scavTurrets) do
+			assert.equal(math.floor(turret.maxExisting), turret.maxExisting, name)
+		end
+	end)
+
+	it("spawn nothing that a restriction takes from the players", function()
+		for option, expected in pairs({
+			notacnukes = { "armemp_scav", "cortron_scav", "legperdition_scav" },
+			nolrpc = {
+				"armbotrail_scav",
+				"armbrtha_scav",
+				"armvulc_scav",
+				"corbuzz_scav",
+				"corint_scav",
+				"legelrpcmech_scav",
+				"leglrpc_scav",
+				"legstarfall_scav",
+			},
+		}) do
+			local function restricted(config)
+				local found = {}
+				local function check(name)
+					local def = ALL_UNITS.byName[name]
+					local options = def and def.customParams.restrictions_inclusion or ""
+					if options:find("_" .. option .. "_", 1, true) then
+						found[name] = true
+					end
+				end
+				forEachSquadUnit(config, check)
+				for name in pairs(config.scavTurrets) do
+					check(name)
+				end
+				return sortedKeys(found)
+			end
+			assert.are.same(expected, restricted(load()))
+			assert.are.same({}, restricted(load({ ["unit_restrictions_" .. option] = true })))
+		end
+	end)
+
 	it("give every turret a surface, and leave out the types of a restriction", function()
 		local surfaces = { land = true, sea = true, mixed = true }
 		local config = load()
@@ -334,7 +462,8 @@ describe("scav spawn defs", function()
 				types[turret.type][name] = true
 			end
 		end
-		for option, turretType in pairs({ noair = "antiair", nonukes = "nuke", nolrpc = "lrpc" }) do
+		local removed = { noair = "antiair", nonukes = "nuke", notacnukes = "tacnuke", nolrpc = "lrpc" }
+		for option, turretType in pairs(removed) do
 			local turrets = load({ ["unit_restrictions_" .. option] = true }).scavTurrets
 			for name in pairs(config.scavTurrets) do
 				assert.equal(not types[turretType][name], turrets[name] ~= nil, name)

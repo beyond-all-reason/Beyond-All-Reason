@@ -30,6 +30,7 @@ else
 end
 
 local pveTeamID = BAR.Utilities.GetScavTeamID() or BAR.Utilities.GetRaptorTeamID()
+local gaiaTeamID = Spring.GetGaiaTeamID() -- ruins, critters, zombies
 local GetGameSeconds = Spring.GetGameSeconds
 local GetAllUnits = Spring.GetAllUnits
 local GetUnitDefID = Spring.GetUnitDefID
@@ -86,7 +87,7 @@ local function UpdateTrackedUnit(unitID, unitDefID, unitTeam)
 	end
 
 	aliveNukeLaunchers[unitID] = nil
-	if unitTeam ~= pveTeamID then
+	if unitTeam ~= pveTeamID and unitTeam ~= gaiaTeamID then
 		AddTargetUnit(unitID)
 	else
 		RemoveTargetUnit(unitID)

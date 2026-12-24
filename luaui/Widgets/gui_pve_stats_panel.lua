@@ -54,7 +54,6 @@ local panels = {
 		marginX = 15,
 		marginY = 25,
 		burrowRow = 6,
-		bossesCountAsBurrows = true, -- in the count the spawner publishes
 		resistanceRow = 12,
 		difficultyX = 15,
 		difficultyY = 15,
@@ -170,7 +169,6 @@ local currentlyResistantToList = {} -- unitDefIDs, in the order they were announ
 
 local guiPanel --// a displayList
 local updatePanel
-local eventsRequested = false
 
 local modOptions = Spring.GetModOptions()
 local difficultyOption = modOptions[mode.modOptions.difficulty]
@@ -323,12 +321,8 @@ end
 
 -- nil while the number of burrows is not known
 local function getBurrowCount()
-	if panel.bossesCountAsBurrows then
-		-- the last death of a won game no longer updates the count
-		local won = gameInfo.bossesKilled >= nBosses
-		if won or spGetGameRulesParam(params.bossFightStarted) == 1 then
-			return nil
-		end
+	if gameInfo.bossesKilled >= nBosses then
+		return nil -- the spawner no longer counts once the game is won
 	end
 	return spGetGameRulesParam(params.burrowCount)
 end
@@ -527,10 +521,6 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
-	if eventsRequested then
-		Spring.SendCommands({ "luarules " .. mode.eventToggle .. " 0" })
-	end
-
 	if guiPanel then
 		gl.DeleteList(guiPanel)
 		guiPanel = nil
@@ -541,10 +531,6 @@ function widget:Shutdown()
 end
 
 function widget:GameFrame(n)
-	if not eventsRequested and n > 1 then
-		Spring.SendCommands({ "luarules " .. mode.eventToggle .. " 1" })
-		eventsRequested = true
-	end
 	if n % 30 < 1 then
 		UpdateRules()
 		if not enabled and n > 1 then

@@ -279,7 +279,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		aliveLootboxTier[unitID] = nil
 	end
 
-	if isScavBeacon[unitDefID] then
+	if lootboxSpawnEnabled and isScavBeacon[unitDefID] then
 		if math.random() <= 0.33 then
 			local posx, posy, posz = spGetUnitPosition(unitID)
 			SpawnLootbox(posx, posy, posz)

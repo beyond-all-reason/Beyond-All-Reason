@@ -3757,8 +3757,6 @@
 			"waterlevel": "[value] Adjust map water level offset",
 			"lavalevel": "Progress to the next lava tide (no args) or set a specific lava level: [level] ([speed] [dwellTime])",
 			"battleroyaledebug": "Reset battle royale radius to half start radius (debug)",
-			"HasRaptorEvent": "[0/1] Disable (0) or enable (1) LuaUI raptor event notifications",
-			"HasScavEvent": "[0/1] Disable (0) or enable (1) LuaUI scavenger event notifications",
 			"buildicon": "[unitDefName|all] (profile) (animFrames) Generate build icon(s) (needs /cheat)",
 			"buildicons": "Alias of buildicon: [unitDefName|all] (profile) (animFrames) (needs /cheat)",
 			"targetdrawteam": "[teamID] [0/1] Toggle target-line drawing for all units of a team",

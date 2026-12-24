@@ -75,10 +75,114 @@ local ROW_HEIGHT = 19
 
 local realDefs = PveSpawner.realDefs()
 
+local FONTS_PATH = "LuaUI/Widgets/fonts.lua"
+local FONTS_SOURCE = [[
+function widget:GetInfo()
+	return { name = "Fonts", layer = -1000, enabled = true }
+end
+local function noop() end
+local font = setmetatable({
+	Print = function(_, text)
+		WG.printed[#WG.printed + 1] = text:sub(5)
+	end,
+}, { __index = function() return noop end })
+WG.printed = {}
+WG.fonts = { getFont = function() return font end }
+]]
+
+-- The real widget handler with the panel and a font API as its only widgets, given the globals of a widget.
+local function loadHandler(globals)
+	local handlerPath = "luaui/barwidgets.lua"
+	local noop = function() end
+	local zero = function()
+		return 0
+	end
+	-- the handler copies Spring with pairs, so every function it names has to be a real field
+	local spring = {}
+	for name in VFS.LoadFile(handlerPath):gmatch("Spring%.(%a+)") do
+		spring[name] = noop
+	end
+	spring.GetConfigInt = function(_, default)
+		return default
+	end
+	spring.GetConfigString = spring.GetConfigInt
+	spring.GetGameFrame, spring.GetLastUpdateSeconds, spring.DiffTimers = zero, zero, zero
+	for name, value in pairs(globals.Spring) do
+		spring[name] = value
+	end
+
+	local env = SpecEnv.new({
+		LUAUI_DIRNAME = "LuaUI/",
+		BAR = globals.BAR,
+		Game = { gameShortName = "BYAR", CustomCommands = {} },
+		ConfigLayoutHandler = noop,
+		GL = {},
+		gl = globals.gl,
+		Platform = {
+			check = function()
+				return true
+			end,
+		},
+		Script = {
+			GetCallInList = function()
+				return {}
+			end,
+			UpdateCallIn = noop,
+		},
+		Spring = spring,
+		VFS = {
+			DirList = function(folder)
+				return folder == "LuaUI/Widgets/" and { FONTS_PATH, PANEL_PATH } or {}
+			end,
+			LoadFile = function(path)
+				return path == FONTS_PATH and FONTS_SOURCE or VFS.LoadFile(path)
+			end,
+			SubDirs = function()
+				return {}
+			end,
+		},
+		io = { open = noop },
+		tracy = { ZoneBeginN = noop, ZoneEnd = noop },
+	})
+	env.table.save = noop
+	SpecEnv.include(env, "luaui/utils.lua")
+	return SpecEnv.include(env, handlerPath), env
+end
+
+-- What SendToUnsynced of the real spawner calls, with the globals of LuaUI behind Script.LuaUI.
+local function loadRelay(panel, luaUI)
+	local env = PveSpawner.newGame(panel.spawner, realDefs, panel.spawnerOptions).env
+	local relays = {}
+	env.gadget, env.gl = {}, {}
+	env.gadgetHandler = {
+		IsSyncedCode = function()
+			return false
+		end,
+		AddSyncAction = function(_, name, relay)
+			relays[name] = relay
+		end,
+	}
+	env.Script = {
+		LuaUI = setmetatable({}, {
+			__call = function(_, name)
+				return type(rawget(luaUI, name)) == "function"
+			end,
+			__index = function(_, name)
+				return rawget(luaUI, name)
+			end,
+		}),
+	}
+	SpecEnv.include(env, "luarules/gadgets/" .. panel.spawner .. "_spawner_defense.lua")
+	env.gadget:Initialize()
+	return function(name, ...)
+		relays[name](name, ...)
+	end
+end
+
 for _, panel in ipairs(PANELS) do
 	describe(PANEL_PATH .. " " .. panel.mode.name, function()
 		---@type any, any, any, any, any, any, any
-		local viewX, viewY, panelX, panelY, printed, unitDefs, now, params, seconds, commands, hordes
+		local viewX, viewY, panelX, panelY, printed, unitDefs, now, params, seconds, hordes
 		---@type any, any
 		local shapes, texture
 
@@ -199,9 +303,6 @@ for _, panel in ipairs(PANELS) do
 					DiffTimers = function(a, b)
 						return a - b
 					end,
-					SendCommands = function(sent)
-						commands[#commands + 1] = sent[1]
-					end,
 				},
 			})
 			return widget, SpecEnv.include(env, PANEL_PATH)
@@ -267,7 +368,7 @@ for _, panel in ipairs(PANELS) do
 
 		before_each(function()
 			viewX, viewY, printed, now = 3840, 2160, {}, 0
-			seconds, commands, hordes = 1000, {}, { panel.mode.name == "raptors", panel.mode.name == "scavengers" }
+			seconds, hordes = 1000, { panel.mode.name == "raptors", panel.mode.name == "scavengers" }
 			shapes, texture = {}, nil
 			unitDefs = { [7] = { translatedHumanName = "Tank" }, [9] = { translatedHumanName = "Spider" } }
 			params = {
@@ -305,11 +406,76 @@ for _, panel in ipairs(PANELS) do
 			assert.is_false(result)
 		end)
 
-		it("turns the events of the spawner on and off", function()
-			local widget = load()
-			widget:Shutdown()
-			local toggle = "luarules " .. panel.mode.eventToggle
-			assert.are.same({ toggle .. " 1", toggle .. " 0" }, commands)
+		it("hears the spawner through the widget handler from its load until it is removed", function()
+			local commands = {}
+			local handler, luaUI = loadHandler({
+				BAR = {
+					I18N = translation,
+					Utilities = {
+						GetAccountID = noop,
+						Gametype = {
+							IsSinglePlayer = noop,
+							IsRaptors = function()
+								return hordes[1]
+							end,
+							IsScavengers = function()
+								return hordes[2]
+							end,
+						},
+					},
+				},
+				gl = setmetatable({
+					CreateList = function(draw)
+						draw()
+						return 1
+					end,
+				}, {
+					__index = function()
+						return noop
+					end,
+				}),
+				Spring = {
+					GetViewGeometry = function()
+						return viewX, viewY, 0, 0
+					end,
+					GetModOptions = function()
+						return setmetatable({ teamcolors_anonymous_mode = "disabled" }, { __index = panel.modOptions })
+					end,
+					GetGameRulesParam = function(name)
+						return params[name]
+					end,
+					GetGameSeconds = function()
+						return seconds
+					end,
+					GetTimer = function()
+						return now
+					end,
+					SendCommands = function(sent)
+						if sent[1]:find("^luarules") then
+							commands[#commands + 1] = sent[1]
+						end
+					end,
+				},
+			})
+			local widget = assert(handler:FindWidget(panel.name))
+			local relay = loadRelay(panel, luaUI)
+
+			relay(panel.mode.event, events.firstWave)
+			widget:GameFrame(30)
+			widget:DrawScreen()
+			assert.is_truthy(table.concat(handler.WG.printed, "|"):find("firstWave1|.*firstWave2$"))
+
+			local heard = 0
+			widget[panel.mode.event] = function()
+				heard = heard + 1
+			end
+			relay(panel.mode.event, events.firstWave)
+			assert.are.equal(1, heard)
+			handler:RemoveWidget(widget)
+			handler:PerformReorders()
+			relay(panel.mode.event, events.firstWave)
+			assert.are.equal(1, heard)
+			assert.are.same({}, commands)
 		end)
 
 		it("draws the picture and the difficulty of the mode in their places", function()
@@ -534,7 +700,7 @@ for _, panel in ipairs(PANELS) do
 					if count then
 						assert.are.equal(standing, tonumber(count), "at frame " .. game.frame)
 						shown = shown + 1
-					elseif standing > 0 and params[names.bossFightStarted] == 0 then
+					elseif standing > 0 then
 						hidden = hidden + 1
 					end
 				end
@@ -552,12 +718,18 @@ for _, panel in ipairs(PANELS) do
 				end
 				assert.are.equal(1, params[names.bossFightStarted])
 				assert.is_true(shown > 0)
-				assert.are.equal(0, hidden)
 				shown = 0
 				play(1800)
-				assert.are.equal(panel.mode.name == "raptors", shown > 0) -- the scavengers count their bosses too
+				assert.are.equal(60, shown)
+				for _, unitID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM)) do
+					if panel.burrowUnits[game.units[unitID].def.name] then
+						game:destroyUnit(unitID, game.commanderID)
+						break
+					end
+				end
+				check()
+				assert.are.equal(61, shown)
 
-				shown = 0
 				local killed = 0
 				for unitID, unit in pairs(game.units) do
 					if
@@ -572,12 +744,14 @@ for _, panel in ipairs(PANELS) do
 				end
 				assert.are.equal(3, killed)
 				assert.are.equal(0, params[names.bossFightStarted])
+				assert.are.equal(63, shown)
+				assert.are.equal(0, hidden)
 				if endless then
 					play(300)
-					assert.is_true(shown > 0)
-				elseif panel.mode.name == "scavengers" then
+					assert.are.equal(73, shown)
+				else -- the spawner no longer counts
 					check()
-					assert.are.equal(0, shown)
+					assert.are.equal(63, shown)
 				end
 			end
 		end)

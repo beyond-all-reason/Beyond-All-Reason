@@ -97,8 +97,8 @@ describe("pve_supply_drops", function()
 		nameMatches = 0
 	end
 
-	it("drops a lootbox where a beacon of any tier dies, whatever the lootbox option", function()
-		for _, lootboxes in ipairs({ "scav_only", "disabled" }) do
+	it("drops a lootbox where a beacon of any tier dies", function()
+		for _, lootboxes in ipairs({ "enabled", "scav_only" }) do
 			load(lootboxes)
 			roll = 0.33
 			for unitDefID = 1, 2 do
@@ -112,6 +112,16 @@ describe("pve_supply_drops", function()
 			end
 			assert.equal(2, defoliated)
 		end
+	end)
+
+	it("drops nothing where a beacon dies with lootboxes disabled", function()
+		load("disabled")
+		for unitDefID = 1, 2 do
+			gadget:UnitDestroyed(10, unitDefID, SCAV_TEAM)
+		end
+
+		assert.same({}, created)
+		assert.equal(0, defoliated)
 	end)
 
 	it("drops nothing on a high roll", function()

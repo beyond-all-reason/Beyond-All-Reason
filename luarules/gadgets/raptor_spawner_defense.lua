@@ -307,48 +307,54 @@ if gadgetHandler:IsSyncedCode() then
 		return { x = x, y = y, z = z }
 	end
 
+	local function getRandomTarget(units)
+		local target = units:GetRandom()
+		if ValidUnitID(target) and not GetUnitIsDead(target) and not GetUnitNeutral(target) then
+			-- Spring.Echo("Targeting eco: found " .. UnitDefs[Spring.GetUnitDefID(target)].name);
+			return target
+		end
+	end
+
 	function getRandomEnemyPos()
 		-- Pre-opt: 224 us, sigma 105 us!
 		-- Post-opt: 3 us, sigma 1us
 		tracy.ZoneBeginN("Raptors:getRandomEnemyPos")
-		local pos = {}
 		local pickedTarget = nil
 
-		local ecoTierMaxProbability = 1
-
+		local totalWeight = 0
 		for weight, units in pairs(squadTargetsByEcoWeight) do
-			ecoTierMaxProbability = ecoTierMaxProbability + weight * units.count
+			totalWeight = totalWeight + weight * units.count
 		end
-
-		local random = mRandom(1, ecoTierMaxProbability)
-		ecoTierMaxProbability = 1
 
 		-- 10 tries to find a valid target
 		for try = 1, 10 do
+			local random = mRandom() * totalWeight
 			for weight, units in pairs(squadTargetsByEcoWeight) do
-				if units.count then
-					ecoTierMaxProbability = ecoTierMaxProbability + weight * units.count
-
-					if random <= ecoTierMaxProbability then
-						local target = units:GetRandom()
-						if ValidUnitID(target) and not GetUnitIsDead(target) and not GetUnitNeutral(target) then
-							-- Spring.Echo("Targeting eco: " .. random .. " found " .. UnitDefs[Spring.GetUnitDefID(target)].name);
-
-							local x, y, z = GetUnitPosition(target)
-							pos = { x = x + mRandom(-32, 32), y = y, z = z + mRandom(-32, 32) }
-							pickedTarget = target
-							break
-						end
-					end
+				random = random - weight * units.count
+				if random < 0 then
+					pickedTarget = getRandomTarget(units)
+					break
 				end
 			end
-
-			if pos.x then
+			if pickedTarget then
 				break
 			end
 		end
 
-		if not pos.x then
+		if not pickedTarget then -- most of the weight is neutral, such as ruins: take any valid target
+			for _, units in pairs(squadTargetsByEcoWeight) do
+				pickedTarget = getRandomTarget(units)
+				if pickedTarget then
+					break
+				end
+			end
+		end
+
+		local pos
+		if pickedTarget then
+			local x, y, z = GetUnitPosition(pickedTarget)
+			pos = { x = x + mRandom(-32, 32), y = y, z = z + mRandom(-32, 32) }
+		else
 			pos = getRandomMapPos()
 		end
 		tracy.ZoneEnd()
@@ -369,19 +375,23 @@ if gadgetHandler:IsSyncedCode() then
 	-- Difficulty
 	--
 	config.gracePeriodInitial = config.gracePeriod + 0
-	local maxBurrows = (
-		(config.maxBurrows * (1 - config.raptorPerPlayerMultiplier))
-		+ (config.maxBurrows * config.raptorPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
-	) * config.raptorSpawnMultiplier
 	local queenTime = (config.queenTime + config.gracePeriod)
-	local maxWaveSize = (
-		(config.maxRaptors * (1 - config.raptorPerPlayerMultiplier))
-		+ (config.maxRaptors * config.raptorPerPlayerMultiplier) * humanTeamCount
-	) * config.raptorSpawnMultiplier
-	local minWaveSize = (
-		(config.minRaptors * (1 - config.raptorPerPlayerMultiplier))
-		+ (config.minRaptors * config.raptorPerPlayerMultiplier) * humanTeamCount
-	) * config.raptorSpawnMultiplier
+	local maxBurrows, maxWaveSize, minWaveSize
+	local function updatePlayerScaling()
+		maxBurrows = (
+			(config.maxBurrows * (1 - config.raptorPerPlayerMultiplier))
+			+ (config.maxBurrows * config.raptorPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
+		) * config.raptorSpawnMultiplier
+		maxWaveSize = (
+			(config.maxRaptors * (1 - config.raptorPerPlayerMultiplier))
+			+ (config.maxRaptors * config.raptorPerPlayerMultiplier) * humanTeamCount
+		) * config.raptorSpawnMultiplier
+		minWaveSize = (
+			(config.minRaptors * (1 - config.raptorPerPlayerMultiplier))
+			+ (config.minRaptors * config.raptorPerPlayerMultiplier) * humanTeamCount
+		) * config.raptorSpawnMultiplier
+	end
+	updatePlayerScaling()
 	local currentMaxWaveSize = minWaveSize
 	local endlessLoopCounter = 1
 	local pastFirstQueen = false
@@ -438,18 +448,7 @@ if gadgetHandler:IsSyncedCode() then
 		}
 
 		queenTime = (config.queenTime + config.gracePeriod)
-		maxBurrows = (
-			(config.maxBurrows * (1 - config.raptorPerPlayerMultiplier))
-			+ (config.maxBurrows * config.raptorPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
-		) * config.raptorSpawnMultiplier
-		maxWaveSize = (
-			(config.maxRaptors * (1 - config.raptorPerPlayerMultiplier))
-			+ (config.maxRaptors * config.raptorPerPlayerMultiplier) * humanTeamCount
-		) * config.raptorSpawnMultiplier
-		minWaveSize = (
-			(config.minRaptors * (1 - config.raptorPerPlayerMultiplier))
-			+ (config.minRaptors * config.raptorPerPlayerMultiplier) * humanTeamCount
-		) * config.raptorSpawnMultiplier
+		updatePlayerScaling()
 		config.raptorSpawnRate = nextDifficulty.raptorSpawnRate
 		currentMaxWaveSize = minWaveSize
 		SetGameRulesParam("RaptorQueenAngerGain_Base", 100 / config.queenTime)
@@ -483,6 +482,13 @@ if gadgetHandler:IsSyncedCode() then
 	local positionCheckLibrary = require("luarules/gadgets/include/position_checks")
 	local RaptorStartboxXMin, RaptorStartboxZMin, RaptorStartboxXMax, RaptorStartboxZMax =
 		EnemyLib.GetAdjustedStartBox(raptorAllyTeamID, config.burrowSize * 1.5 * spawnAreaMultiplier)
+
+	local function isInRaptorLos(x, y, z, spread)
+		if modOptions.disable_fogofwar then
+			return true -- without fog of war VisibilityCheck looks for units there, not at the LoS
+		end
+		return not positionCheckLibrary.VisibilityCheck(x, y, z, spread, raptorAllyTeamID, true, false, false) -- true when not seen
+	end
 
 	--[[
 
@@ -559,7 +565,7 @@ if gadgetHandler:IsSyncedCode() then
 			)
 		elseif role == "aircraft" or role == "kamikaze" then
 			local pos = getRandomEnemyPos()
-			GiveOrderToUnit(unitID, CMD.FIGHT, { pos.x, pos.y, pos.z }, {})
+			GiveOrderToUnit(unitID, role == "kamikaze" and CMD.MOVE or CMD.FIGHT, { pos.x, pos.y, pos.z }, {})
 		end
 	end
 
@@ -722,7 +728,7 @@ if gadgetHandler:IsSyncedCode() then
 	function manageAllSquads() -- Looks for a target for squads that found none, and orders one squad that got a new one
 		local gaveOrders = false
 		for i = 1, #squadsTable do
-			if mRandom(1, 100) == 1 and unitTargetPool[i] == nil then
+			if unitTargetPool[i] == nil and mRandom(1, 100) == 1 then
 				refreshSquad(i)
 			end
 			if not gaveOrders and squadsTable[i].squadNeedsRefresh and #squadsTable[i].squadUnits > 0 then
@@ -857,21 +863,23 @@ if gadgetHandler:IsSyncedCode() then
 			local canSpawnBurrow = false
 			local spread = config.burrowSize * 1.5
 			local spawnPosX, spawnPosY, spawnPosZ
+			-- During the grace period hives spread as much as they can.
+			local avoidScum = config.burrowSpawnType == "avoid" or GetGameSeconds < config.gracePeriodInitial * 0.9
 
-			if config.useScum then -- Attempt #1, find position in creep/scum (skipped if creep is disabled or alwaysbox is enabled)
+			if config.useScum and not avoidScum and config.burrowSpawnType ~= "alwaysbox" then -- Attempt #1, find position in creep/scum
 				if spread < MAPSIZEX - spread and spread < MAPSIZEZ - spread then
 					for _ = 1, 100 do
 						spawnPosX = mRandom(spread, MAPSIZEX - spread)
 						spawnPosZ = mRandom(spread, MAPSIZEZ - spread)
 						spawnPosY = GetGroundHeight(spawnPosX, spawnPosZ)
-						canSpawnBurrow =
-							positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
+						canSpawnBurrow = GG.IsPosInRaptorScum(spawnPosX, spawnPosY, spawnPosZ) -- cheapest, rejects the most
+						if canSpawnBurrow then
+							canSpawnBurrow =
+								positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
+						end
 						if canSpawnBurrow then
 							canSpawnBurrow =
 								positionCheckLibrary.OccupancyCheck(spawnPosX, spawnPosY, spawnPosZ, spread)
-						end
-						if canSpawnBurrow then
-							canSpawnBurrow = GG.IsPosInRaptorScum(spawnPosX, spawnPosY, spawnPosZ)
 						end
 						if canSpawnBurrow then
 							break
@@ -887,7 +895,7 @@ if gadgetHandler:IsSyncedCode() then
 					0.5 * math.min(RaptorStartboxXMax - RaptorStartboxXMin, RaptorStartboxZMax - RaptorStartboxZMin)
 				)
 				for _ = 1, 100 do
-					spawnPosX, spawnPosZ = StartboxLib.GetRandomPos(raptorAllyTeamID, spreadStartBox, 1)
+					spawnPosX, spawnPosZ = StartboxLib.GetRandomPos(raptorAllyTeamID, spreadStartBox)
 					if not spawnPosX then
 						break
 					end
@@ -929,8 +937,11 @@ if gadgetHandler:IsSyncedCode() then
 					spawnPosX = mRandom(spawnMinX, spawnMaxX)
 					spawnPosZ = mRandom(spawnMinZ, spawnMaxZ)
 					spawnPosY = GetGroundHeight(spawnPosX, spawnPosZ)
-					canSpawnBurrow =
-						positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
+					canSpawnBurrow = isInRaptorLos(spawnPosX, spawnPosY, spawnPosZ, spread)
+					if canSpawnBurrow then
+						canSpawnBurrow =
+							positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
+					end
 					if canSpawnBurrow then
 						canSpawnBurrow = positionCheckLibrary.OccupancyCheck(spawnPosX, spawnPosY, spawnPosZ, spread)
 					end
@@ -945,20 +956,6 @@ if gadgetHandler:IsSyncedCode() then
 							true,
 							true
 						)
-					end
-					if canSpawnBurrow then
-						canSpawnBurrow = not (
-							positionCheckLibrary.VisibilityCheck(
-								spawnPosX,
-								spawnPosY,
-								spawnPosZ,
-								spread,
-								raptorAllyTeamID,
-								true,
-								false,
-								false
-							)
-						) -- we need to reverse result of this, because we want this to be true when pos is in LoS of Raptor team, and the visibility check does the opposite.
 					end
 					if canSpawnBurrow then
 						break
@@ -1051,10 +1048,7 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 			end
-			if
-				(canSpawnBurrow and GetGameSeconds < config.gracePeriodInitial * 0.9)
-				or (canSpawnBurrow and config.burrowSpawnType == "avoid")
-			then -- Don't spawn new burrows in existing creep during grace period - Force them to spread as much as they can..... AT LEAST THAT'S HOW IT'S SUPPOSED TO WORK, lol.
+			if canSpawnBurrow and avoidScum then
 				canSpawnBurrow = not GG.IsPosInRaptorScum(spawnPosX, spawnPosY, spawnPosZ)
 			end
 
@@ -1082,7 +1076,7 @@ if gadgetHandler:IsSyncedCode() then
 		aliveBossesMaxHealth = 0
 		for bossID, status in pairs(bosses.statuses) do
 			if status.isDead then
-				totalMaxHealth = totalMaxHealth + status.maxHealth
+				totalMaxHealth = totalMaxHealth + (status.maxHealth or 0)
 			else
 				local health, maxHealth = GetUnitHealth(bossID)
 				if health then
@@ -1239,7 +1233,7 @@ if gadgetHandler:IsSyncedCode() then
 		local tries = 0
 		local canSpawnQueen = false
 		repeat
-			x, z = StartboxLib.GetRandomPos(raptorAllyTeamID, 0, 1)
+			x, z = StartboxLib.GetRandomPos(raptorAllyTeamID, 0)
 			if not x then
 				break
 			end
@@ -1287,7 +1281,7 @@ if gadgetHandler:IsSyncedCode() then
 			return CreateUnit(config.queenName, x, y, z, mRandom(0, 3), raptorTeamID)
 		else
 			for i = 1, 100 do
-				x, z = StartboxLib.GetRandomPos(raptorAllyTeamID, 0, 1)
+				x, z = StartboxLib.GetRandomPos(raptorAllyTeamID, 0)
 				if not x then
 					break
 				end
@@ -1595,18 +1589,7 @@ if gadgetHandler:IsSyncedCode() then
 					)
 				end
 				if canSpawnStructure then
-					canSpawnStructure = not (
-						positionCheckLibrary.VisibilityCheck(
-							spawnPosX,
-							spawnPosY,
-							spawnPosZ,
-							spread,
-							raptorAllyTeamID,
-							true,
-							false,
-							false
-						)
-					) -- we need to reverse result of this, because we want this to be true when pos is in LoS of Raptor team, and the visibility check does the opposite.
+					canSpawnStructure = isInRaptorLos(spawnPosX, spawnPosY, spawnPosZ, spread)
 				end
 				if canSpawnStructure then
 					break
@@ -1695,7 +1678,7 @@ if gadgetHandler:IsSyncedCode() then
 									if turretUnitID then
 										currentCountOfTurretDef = currentCountOfTurretDef + 1
 										setRaptorXP(turretUnitID)
-										if isStaticBuilder[UnitDefNames[uName].id] then -- none is without tweakdefs
+										if isStaticBuilder[UnitDefNames[uName].id] then -- only with tweakdefs, our own turrets cannot build
 											GiveOrderToUnit(turretUnitID, CMD.PATROL, {
 												spawnPosX + mRandom(-128, 128),
 												spawnPosY,
@@ -2223,7 +2206,7 @@ if gadgetHandler:IsSyncedCode() then
 				local unitID = not GG.UnitTypeLimits.IsAtLimit(defs.team, UnitDefNames[defs.unitName].id)
 					and CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
 
-				if unitID then
+				if unitID and not GetUnitIsDead(unitID) then -- another gadget can destroy it on creation
 					if defs.burrow and not squadCreationQueue.burrow then
 						squadCreationQueue.burrow = defs.burrow
 					end
@@ -2285,8 +2268,10 @@ if gadgetHandler:IsSyncedCode() then
 				queenSquad.role = "raid"
 				queenSquad.units = { queenID }
 				createSquad(queenSquad)
-				finishSquad() -- the rest of it is not spawned
-				clearSpawnQueue()
+				if nSpawnedQueens == 1 then -- the next ones must not remove her escort
+					finishSquad() -- the half made one, its other units are dropped with the queue
+					clearSpawnQueue()
+				end
 				raptorEvent("queen") -- notify unsynced about queen spawn
 				local _, queenMaxHP = GetUnitHealth(queenID)
 				SetUnitHealth(queenID, math.max(queenMaxHP * (techAnger * 0.01), queenMaxHP * 0.2))
@@ -2533,8 +2518,11 @@ if gadgetHandler:IsSyncedCode() then
 					config.burrowSpawnType = "initialbox_post"
 				end
 				gadget:TrySpawnBurrow(t)
-				raptorEvent("burrowSpawn")
-				SetGameRulesParam("raptor_hiveCount", SetCount(burrows))
+				local newBurrowCount = SetCount(burrows)
+				if newBurrowCount > burrowCount then
+					raptorEvent("burrowSpawn")
+				end
+				SetGameRulesParam("raptor_hiveCount", newBurrowCount)
 			elseif config.burrowSpawnRate < t - timeOfLastSpawn and burrowCount >= maxBurrows then
 				timeOfLastSpawn = t
 			end
@@ -2604,7 +2592,7 @@ if gadgetHandler:IsSyncedCode() then
 					end
 					local squadID = unitSquadTable[unitID]
 					local squad = squadsTable[squadID]
-					if squad and squad.squadRegrouping then -- all of it: to where it is now, or to its target if together
+					if squad and squad.squadRegrouping then -- order the whole squad: to its middle while scattered, else to its target
 						squad.squadNeedsRefresh = true
 						squadCommanderGiveOrders(squadID, squad.target.x, squad.target.y, squad.target.z)
 					elseif squad then
@@ -2622,6 +2610,21 @@ if gadgetHandler:IsSyncedCode() then
 		manageAllSquads()
 	end
 
+	local function leaveSquad(unitID)
+		if unitSquadTable[unitID] then
+			table.removeFirst(squadsTable[unitSquadTable[unitID]].squadUnits, unitID)
+			unitSquadTable[unitID] = nil
+		elseif #squadCreationQueue.units > 0 then
+			table.removeFirst(squadCreationQueue.units, unitID)
+		end
+	end
+
+	function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+		if oldTeam == raptorTeamID then -- its new owner commands it
+			leaveSquad(unitID)
+		end
+	end
+
 	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 		if unitTeam == raptorTeamID then
 			if config.useEggs then
@@ -2635,17 +2638,7 @@ if gadgetHandler:IsSyncedCode() then
 			end
 		end
 
-		if unitSquadTable[unitID] then
-			for index, id in ipairs(squadsTable[unitSquadTable[unitID]].squadUnits) do
-				if id == unitID then
-					table.remove(squadsTable[unitSquadTable[unitID]].squadUnits, index)
-					break
-				end
-			end
-			unitSquadTable[unitID] = nil
-		elseif #squadCreationQueue.units > 0 then
-			table.removeFirst(squadCreationQueue.units, unitID)
-		end
+		leaveSquad(unitID)
 
 		if unitTeam == raptorTeamID then -- squadBurrow is always one of our own units
 			for index, _ in ipairs(squadsTable) do
@@ -2758,6 +2751,7 @@ if gadgetHandler:IsSyncedCode() then
 		if humanTeams[teamID] then
 			humanTeams[teamID] = nil
 			humanTeamCount = humanTeamCount - 1
+			updatePlayerScaling()
 		end
 		--computerTeams[teamID] = nil
 	end

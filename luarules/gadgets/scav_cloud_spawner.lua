@@ -33,7 +33,8 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 		[UnitDefNames.scavmistxl_scav.id] = true,
 		[UnitDefNames.scavmistxxl_scav.id] = true,
 	}
-	-- [unit name] = its scavenger version, created at once. Units with an override are left to the swap of the scav spawner.
+	-- [unit name] = what a revived wreck becomes. Without an entry it becomes the unit itself, which the scav spawner
+	-- may then replace (getSwap there knows the overrides).
 	local revivedAs = {}
 	for _, def in pairs(UnitDefs) do
 		if not def.customParams.scav_swap_override_created and UnitDefNames[def.name .. "_scav"] then

@@ -470,7 +470,7 @@ local function engineFunctions(game, luaAI, modOptions)
 end
 
 ---The spawner gadget loaded in a new game: one player team with a commander against the PvE team.
----Nothing has run yet except the load, GameStart and the creation of the commander.
+---Nothing has run yet except the load, Initialize, GameStart and the creation of the commander.
 ---@param mode "raptor"|"scav"
 ---@param defs PveSpawnerDefs
 ---@param modOptions table|nil  over the defaults of modoptions.lua
@@ -558,6 +558,7 @@ function PveSpawner.newGame(mode, defs, modOptions, engine)
 	game.env = env
 	SpecEnv.include(env, MODES[mode].gadget)
 	game.gadget = env.gadget
+	game:callin("Initialize")
 	game.commanderID = game:createUnit("armcom", (PLAYER_BOX[1] + PLAYER_BOX[3]) / 2, MAP_SIZE / 2, PLAYER_TEAM)
 	game:callin("GameStart")
 	return game
