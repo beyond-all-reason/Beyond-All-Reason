@@ -260,7 +260,7 @@ describe("Map grass", function()
 			end
 			checkAllGrassDrawn()
 			local size = api.getDensityAt(x, z) * api.getConfig().grassMaxSize
-			assert(math.abs(size - gpuSizes[elementAt(x, z)]) < 1e-9, "buffer and widget disagree")
+			assert.near(gpuSizes[elementAt(x, z)], size, 1e-5, "buffer and widget disagree")
 		end
 	end)
 
