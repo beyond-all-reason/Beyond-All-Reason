@@ -202,7 +202,7 @@ if Engine.FeatureSupport.nanoParticlesGL4 then
 	end
 end
 
-local maxParticlesCeiling = 300000
+local maxParticlesCeiling = 600000 -- NB: An absurdly high value
 if
 	Spring.GetConfigInt("MaxParticles", 30000) > maxParticlesCeiling
 	or Spring.GetConfigInt("MaxNanoParticles", 0) > maxParticlesCeiling
