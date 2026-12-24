@@ -31,7 +31,7 @@ local function seededRandom(seed)
 end
 
 ---@param world table  height(x, z), random, and optionally mapSize, lavaLevel, metalSpots (false on a metal map),
----geoSpots, blockers, turrets (names), blueprintRadius (no blueprint fits without it), onlyT1, noFogOfWar
+---geoSpots, blockers, turrets (names), blueprintRadius (no blueprint fits without it), blueprintOffsets, onlyT1, noFogOfWar
 ---@return table[] created
 ---@return table picked  the blueprint surfaces and tiers asked for
 local function spawnRuins(world)
@@ -58,8 +58,11 @@ local function spawnRuins(world)
 		return function(tier)
 			picked.surfaces[surface] = true
 			picked.tiers[tier] = true
-			local building = { unitDefID = unitDefNames[OUTPOST].id, xOffset = 0, zOffset = 0, direction = 0 }
-			return { radius = world.blueprintRadius or mapSize, buildings = { building } }
+			local buildings = {}
+			for i, zOffset in ipairs(world.blueprintOffsets or { 0 }) do
+				buildings[i] = { unitDefID = unitDefNames[OUTPOST].id, xOffset = 0, zOffset = zOffset, direction = 0 }
+			end
+			return { radius = world.blueprintRadius or mapSize, buildings = buildings }
 		end
 	end
 
@@ -203,9 +206,9 @@ describe("ai_ruins", function()
 		end)
 	end)
 
-	it("gives up a blueprint ruin that lands in lava instead of moving it to dry land", function()
-		-- the four ruins of this map get the x positions 128, 384, 640 and 896; only the first is low ground
-		local function outposts(lavaLevel)
+	it("builds only the dry buildings of a blueprint ruin centred in lava, and does not move it", function()
+		-- the four ruins of this map get the x positions 128, 384, 640 and 896; only x below 256 is low ground
+		local function outpostPositions(lavaLevel)
 			local mapPositions = 0
 			local function random(low, high)
 				if low == 0 and high == MAP_SIZE then
@@ -218,10 +221,17 @@ describe("ai_ruins", function()
 				return x < 256 and 50 or 150
 			end
 			local world = { height = height, random = random, blueprintRadius = 32, lavaLevel = lavaLevel }
-			return countNamed(spawnRuins(world), OUTPOST)
+			world.blueprintOffsets = { 0, -128 } -- the midpoint rotation puts the second building at x + 128
+			local positions = {}
+			for _, unit in ipairs((spawnRuins(world))) do
+				if unit.name == OUTPOST then
+					positions[#positions + 1] = unit.x
+				end
+			end
+			return positions
 		end
-		assert.equal(4, outposts(nil))
-		assert.equal(3, outposts(100))
+		assert.are.same({ 128, 256, 384, 512, 640, 768, 896, 1024 }, outpostPositions(nil))
+		assert.are.same({ 256, 384, 512, 640, 768, 896, 1024 }, outpostPositions(100))
 	end)
 
 	it("spawns defences on a metal map", function()
@@ -297,6 +307,20 @@ describe("ai_ruins", function()
 					end
 				end
 				assert.is_true(onSpot > 0 and countNamed(created, TURRET) > 0)
+			end
+		end)
+
+		it("builds nothing in lava", function()
+			for seed = 1, 4 do
+				local world = resourceMap(seed)
+				world.lavaLevel = 20
+				local created = spawnRuins(world)
+				for _, unit in ipairs(created) do
+					assert.is_true(hills(unit.x, unit.z) > world.lavaLevel, unit.name)
+				end
+				for _, name in ipairs({ TURRET, OUTPOST, "geo" }) do
+					assert.is_true(countNamed(created, name) > 0, name)
+				end
 			end
 		end)
 

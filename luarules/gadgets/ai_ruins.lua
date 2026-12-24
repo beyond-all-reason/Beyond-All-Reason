@@ -289,9 +289,8 @@ local function isNearSpot(spots, x, z, distance)
 end
 
 -- spotDistance: how far metal and geo spots must be, nil for a ruin that stands on one
-local function canPlace(x, y, z, radius, spotDistance)
-	local isBuildable = y > lavaLevel
-		and positionCheckLibrary.MapEdgeCheck(x, y, z, radius)
+local function isClearArea(x, y, z, radius, spotDistance)
+	local isBuildable = positionCheckLibrary.MapEdgeCheck(x, y, z, radius)
 		and positionCheckLibrary.FlatAreaCheck(x, y, z, radius)
 		and positionCheckLibrary.SurfaceCheck(x, y, z, radius, y <= 0)
 		and positionCheckLibrary.OccupancyCheck(x, y, z, radius)
@@ -300,6 +299,10 @@ local function canPlace(x, y, z, radius, spotDistance)
 		return not (isNearSpot(metalSpots, x, z, spotDistance) or isNearSpot(geoSpots, x, z, spotDistance))
 	end
 	return isBuildable
+end
+
+local function canPlace(x, y, z, radius, spotDistance)
+	return y > lavaLevel and isClearArea(x, y, z, radius, spotDistance)
 end
 
 -- CreateUnit does not snap; Pos2BuildPos uses even vs odd grid from footprint parity.
@@ -541,9 +544,6 @@ local function SpawnBlueprintRuin()
 		local posx = math.random(0, Game.mapSizeX)
 		local posz = math.random(0, Game.mapSizeZ)
 		local posy = Spring.GetGroundHeight(posx, posz)
-		if posy <= lavaLevel then
-			break -- no retry, or all ruins would crowd onto the dry part of the map
-		end
 		local isSea = posy <= 0
 
 		if not isSea or math.random(1, 2) == 1 then -- sea ruins are half as likely
@@ -563,7 +563,8 @@ local function SpawnBlueprintRuin()
 
 			local ruin = isSea and blueprintController.GetRandomSeaBlueprint(blueprintTierLevel)
 				or blueprintController.GetRandomLandBlueprint(blueprintTierLevel)
-			if canPlace(posx, posy, posz, ruin.radius, ruin.radius * 0.5) then
+			-- no lava test here: spawnRuin leaves out the buildings in lava, and moving the ruin would crowd the dry land
+			if isClearArea(posx, posy, posz, ruin.radius, ruin.radius * 0.5) then
 				spawnRuin(ruin, posx, posy, posz, blueprintTierLevel)
 				break
 			end
