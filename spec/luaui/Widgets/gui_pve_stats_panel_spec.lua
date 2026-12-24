@@ -73,6 +73,11 @@ local PANELS = {
 
 local ROW_HEIGHT = 19
 
+-- em per character, above what the fonts of the game need for any of the texts
+local CHARACTER_WIDTH = 0.55
+-- the widest message: a unit on the list of what the boss resists
+local WIDEST_NAME = "Advanced Underwater Geothermal Powerplant"
+
 local realDefs = PveSpawner.realDefs()
 
 local FONTS_PATH = "LuaUI/Widgets/fonts.lua"
@@ -84,6 +89,9 @@ local function noop() end
 local font = setmetatable({
 	Print = function(_, text)
 		WG.printed[#WG.printed + 1] = text:sub(5)
+	end,
+	GetTextWidth = function(_, text)
+		return #text / 2
 	end,
 }, { __index = function() return noop end })
 WG.printed = {}
@@ -184,7 +192,7 @@ for _, panel in ipairs(PANELS) do
 		---@type any, any, any, any, any, any, any
 		local viewX, viewY, panelX, panelY, printed, unitDefs, now, params, seconds, hordes
 		---@type any, any
-		local shapes, texture
+		local shapes, texture, scale
 
 		local names, events = panel.mode.rulesParams, panel.mode.eventTypes
 		local noop = function() end
@@ -206,9 +214,19 @@ for _, panel in ipairs(PANELS) do
 				SetOutlineColor = function(_, color)
 					outline = color
 				end,
-				Print = function(_, text, x, y)
-					printed[#printed + 1] =
-						{ text = text:sub(5), color = text:sub(1, 4), x = x, y = y, outline = outline }
+				GetTextWidth = function(_, text)
+					return #text:gsub("\255...", "") * CHARACTER_WIDTH
+				end,
+				Print = function(_, text, x, y, size, options)
+					printed[#printed + 1] = {
+						text = text:sub(5),
+						color = text:sub(1, 4),
+						x = x,
+						y = y,
+						size = size,
+						isMessage = options == "co",
+						outline = outline,
+					}
 				end,
 			}, {
 				__index = function()
@@ -273,6 +291,9 @@ for _, panel in ipairs(PANELS) do
 					end,
 					Translate = function(x, y)
 						panelX, panelY = x, y
+					end,
+					Scale = function(x)
+						scale = x
 					end,
 					Texture = function(path)
 						texture = path or nil
@@ -364,6 +385,11 @@ for _, panel in ipairs(PANELS) do
 				texts[i] = print.text
 			end
 			return table.concat(texts, "|")
+		end
+
+		local function assertOnScreen()
+			assert.is_true(panelX >= 0 and panelY >= 0)
+			assert.is_true(panelX + 300 * scale <= viewX and panelY + 210 * scale <= viewY)
 		end
 
 		before_each(function()
@@ -599,6 +625,11 @@ for _, panel in ipairs(PANELS) do
 				assert.are.same({}, shapes)
 				rowsAfter(widget, { bossAnger = 100, bossHunger = -1, bossMeal = -1 })
 				assert.are.same({}, shapes)
+
+				resize(widget, 640, 420) -- the blast mark stays a pixel wide
+				rowsAfter(widget, { bossHunger = 100, bossMeal = 25 })
+				local left, right = shapes[4]:match("^plain (%S+) %S+ (%S+)")
+				assert.are.near(1, (right - left) * scale, 0.05)
 			end)
 
 			it("keeps the hunger below the killed bosses, by the number the spawner publishes", function()
@@ -809,10 +840,13 @@ for _, panel in ipairs(PANELS) do
 			assert.is_true(panelX >= 0 and panelY >= 0)
 		end)
 
-		it("loads in a view smaller than the panel", function()
+		it("loads in a tiny view and in one smaller than the panel", function()
 			viewX, viewY = 8, 8 -- what a headless engine reports
 			load()
-			assert.are.same({ 0, 0 }, { panelX, panelY })
+			assertOnScreen()
+			viewY = 1080
+			load()
+			assert.are.same({ 0, 780 }, { panelX, panelY })
 		end)
 
 		it("restores the dragged position and saves none while never dragged", function()
@@ -822,6 +856,133 @@ for _, panel in ipairs(PANELS) do
 			local x, y = panelX, panelY
 			load(widget:GetConfigData())
 			assert.are.same({ x, y }, { panelX, panelY })
+		end)
+
+		-- Moves the panel to the middle of the view, by its picture.
+		local function center(widget)
+			drag(
+				widget,
+				math.floor((viewX - 300 * scale) / 2 - panelX + 0.5),
+				math.floor((viewY - 210 * scale) / 2 - panelY + 0.5)
+			)
+		end
+
+		-- The rows of the widest message at every tenth of a second of their way down.
+		local function messageRows(widget)
+			now = now + 100
+			widget:DrawScreen() -- the previous toast has left the screen
+			local unitDefID = 1000 + now -- each is announced once
+			unitDefs[unitDefID] = { translatedHumanName = WIDEST_NAME }
+			widget[panel.mode.event](widget, { type = events.bossResistance, number = unitDefID })
+			widget:DrawScreen() -- the toast starts at the next one
+			local start, result = now, {}
+			for tenth = 0, 99 do
+				now = start + tenth / 10
+				printed = {}
+				widget:DrawScreen()
+				for _, print in ipairs(printed) do
+					if print.isMessage then
+						print.width = #print.text * CHARACTER_WIDTH * print.size
+						result[#result + 1] = print
+					end
+				end
+			end
+			assert.are.equal(200, #result)
+			return result
+		end
+
+		local function overlapping(messages)
+			local count = 0
+			for _, row in ipairs(messages) do
+				local isBeside = row.x + row.width / 2 <= panelX or row.x - row.width / 2 >= panelX + 300 * scale
+				local isAboveOrBelow = row.y - 0.3 * row.size >= panelY + 210 * scale or row.y + row.size <= panelY
+				if not isBeside and not isAboveOrBelow then
+					count = count + 1
+				end
+			end
+			return count
+		end
+
+		it("keeps its size and place in a view at least 1080 high", function()
+			for _, view in ipairs({
+				{ 1920, 1080, 0.95736, 1600, 780 },
+				{ 2560, 1440, 1.11864, 2239, 1140 },
+			}) do
+				viewX, viewY = view[1], view[2]
+				local widget = load()
+				assert.are.near(view[3], scale, 1e-6)
+				assert.are.same({ view[4], view[5] }, { panelX, panelY })
+				for _, row in ipairs(messageRows(widget)) do
+					assert.are.equal(viewX / 2, row.x)
+					assert.are.near(36 * view[3], row.size, 1e-4)
+				end
+			end
+		end)
+
+		it("takes the same part of a lower view as of one 1080 high", function()
+			for _, view in ipairs({ { 960, 540 }, { 640, 420 }, { 1366, 768 } }) do
+				local ratio = view[2] / 1080
+				viewX, viewY = view[1] / ratio, 1080
+				local message = messageRows(load())[1]
+				local fullScale, fullX, fullY = scale, panelX, panelY
+				viewX, viewY = view[1], view[2]
+				local small = messageRows(load())[1]
+				assert.are.near(fullScale * ratio, scale, 1e-6)
+				assert.are.near(message.size * ratio, small.size, 1e-4)
+				assert.are.near(fullX * ratio, panelX, 1)
+				assert.are.near(fullY * ratio, panelY, 1)
+				assertOnScreen()
+			end
+		end)
+
+		it("stays on the screen, in the same place, where the view shrinks", function()
+			for _, place in ipairs({ { 0, 0 }, { -900, -400 }, { -9000, -9000 } }) do
+				viewX, viewY = 1920, 1080
+				local widget = load()
+				drag(widget, place[1], place[2])
+				local x, y = panelX, panelY
+				viewX, viewY = 960, 540
+				load(widget:GetConfigData())
+				assert.are.near(x / 2, panelX, 1)
+				assert.are.near(y / 2, panelY, 1)
+				assertOnScreen()
+				viewX, viewY = 640, 420
+				load(widget:GetConfigData())
+				assertOnScreen()
+				-- the frame can be taken where it is drawn
+				local restored = load(widget:GetConfigData())
+				assert.is_true(restored:MousePress(panelX + 300 * scale - 1, panelY + 210 * scale - 1, 1))
+				restored:MouseRelease(0, 0, 1)
+				assert.is_falsy(restored:MousePress(panelX + 300 * scale + 1, panelY + 1, 1))
+			end
+		end)
+
+		it("shows its messages beside the panel, in the middle where they can be", function()
+			for _, view in ipairs({ { 640, 420 }, { 960, 540 }, { 1280, 1024 }, { 1920, 1080 } }) do
+				viewX, viewY = view[1], view[2]
+				local widget = load()
+				local messages = messageRows(widget)
+				assert.are.equal(0, overlapping(messages))
+				if viewX > 1.4 * viewY then
+					assert.are.equal(viewX / 2, messages[1].x)
+				end
+
+				center(widget)
+				for _, dx in ipairs({ 0, -20, 40 }) do
+					drag(widget, dx, 0)
+					messages = messageRows(widget)
+					assert.are.equal(0, overlapping(messages))
+					for _, row in ipairs(messages) do
+						assert.are.equal(messages[1].x, row.x) -- straight down
+						assert.is_true(row.x - row.width / 2 >= 0 and row.x + row.width / 2 <= viewX)
+						assert.is_true(row.size <= 36 * scale + 1e-4 and row.size > 18 * scale)
+					end
+				end
+				drag(widget, -9000, 0)
+				if viewX > 1.4 * viewY then
+					assert.are.equal(viewX / 2, messageRows(widget)[1].x)
+				end
+			end
 		end)
 
 		it("lists what the boss resists below the panel until the next round", function()

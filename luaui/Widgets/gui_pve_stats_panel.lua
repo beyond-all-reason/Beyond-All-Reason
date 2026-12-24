@@ -133,8 +133,9 @@ local hungerBar = panel.hungerBar
 
 local customScale = 1
 local widgetScale = customScale
+local heightScale = 1 -- below 1 in a view less than 1080 high
 local font, font2, huntingFont
-local messageArgs, marqueeMessage
+local messageArgs, marqueeMessage, marqueeWidth
 local refreshMarqueeMessage = false
 local showMarqueeMessage = false
 
@@ -155,6 +156,7 @@ local panelMarginX = panel.marginX
 local panelMarginY = panel.marginY
 local panelSpacingY = 5
 local waveSpacingY = 7
+local marqueeGap = 10 -- between the messages and a panel they have to pass
 local moving
 local capture
 local waveSpeed = 0.1
@@ -200,7 +202,7 @@ local function placePanel()
 	if cornerX then
 		updatePos(viewSizeX + cornerX * widgetScale, viewSizeY + cornerY * widgetScale)
 	else
-		updatePos(viewSizeX - 320, viewSizeY - 300)
+		updatePos(viewSizeX - 320 * heightScale, viewSizeY - 300 * heightScale)
 	end
 end
 
@@ -233,9 +235,10 @@ local function drawHungerBar(hunger, meal, row)
 	gl.TexRect(left + 1, bottom + 1, fillRight, top - 1, 0, 0, hungerBar.patternTiles * fill, strip)
 	if feeding then
 		local mark = left + 1 + width * hungerBar.blastMark
+		local markSize = mathMax(1, 0.5 / widgetScale) -- narrower than a pixel it would not show
 		gl.Texture(false)
 		gl.Color(1, 1, 1, 1)
-		gl.Rect(mark - 1, bottom, mark + 1, top)
+		gl.Rect(mark - markSize, bottom, mark + markSize, top)
 	else
 		gl.Texture(hungerBar.skull)
 		gl.Color(1, 1, 1, 1)
@@ -404,9 +407,33 @@ local function getMarqueeMessage(eventArgs)
 		end
 	end
 
+	marqueeWidth = 0
+	for _, message in ipairs(messages) do
+		marqueeWidth = mathMax(marqueeWidth, font2:GetTextWidth(message) * waveFontSize)
+	end
+
 	refreshMarqueeMessage = false
 
 	return messages
+end
+
+-- The center and the scale of the message rows. They move down the whole screen, so they pass
+-- a panel that stands in their way on the side with the most room, smaller when that is too narrow.
+local function getMarqueePlace()
+	local center, halfWidth = viewSizeX / 2, marqueeWidth * widgetScale / 2
+	local x2 = x1 + w * widgetScale
+	if center + halfWidth <= x1 or center - halfWidth >= x2 then
+		return center, widgetScale
+	end
+	local gap = marqueeGap * widgetScale
+	local roomLeft, roomRight = x1 - 2 * gap, viewSizeX - x2 - 2 * gap
+	local room = mathMax(roomLeft, roomRight)
+	if room <= 0 then
+		return center, widgetScale
+	end
+	local shrink = mathMin(1, room / (2 * halfWidth))
+	halfWidth = halfWidth * shrink
+	return roomLeft >= roomRight and x1 - gap - halfWidth or x2 + gap + halfWidth, widgetScale * shrink
 end
 
 local function startMarquee(eventArgs)
@@ -451,15 +478,10 @@ local function Draw()
 				marqueeMessage = getMarqueeMessage(messageArgs)
 			end
 
+			local waveX, waveScale = getMarqueePlace()
 			font2:Begin()
 			for i, message in ipairs(marqueeMessage) do
-				font2:Print(
-					message,
-					viewSizeX / 2,
-					waveY - (WaveRow(i) * widgetScale),
-					waveFontSize * widgetScale,
-					"co"
-				)
+				font2:Print(message, waveX, waveY - (WaveRow(i) * waveScale), waveFontSize * waveScale, "co")
 			end
 			font2:End()
 		else
@@ -577,7 +599,10 @@ function widget:ViewResize()
 		huntingFont = WG.fonts.getFont(nil, 1, hungerBar.huntingOutlineSize, hungerBar.huntingOutlineStrength)
 	end
 
-	widgetScale = (0.75 + (viewSizeX * viewSizeY / 10000000)) * customScale
+	-- below a height of 1080: the scale of a view that high with the same shape, reduced by the height
+	heightScale = mathMin(1, viewSizeY / 1080)
+	local viewArea = viewSizeX * viewSizeY / (heightScale * heightScale)
+	widgetScale = (0.75 + (viewArea / 10000000)) * customScale * heightScale
 	placePanel()
 end
 
