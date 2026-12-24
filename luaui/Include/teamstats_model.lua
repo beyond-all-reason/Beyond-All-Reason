@@ -11,6 +11,7 @@
 --   revealEntry(i)     the i-th entry was picked: to be scrolled to
 --   teamsRead()        the teams were read: who is there decides some of its layout
 --   registerGlobal(name, fn), deregisterGlobal(name)   its widget's, for the gadget's receiver without the API widget
+--   ownText(), disownText()   its widget's hold on typed text: whether it got it, whether it had it
 -- and `model.colors` may be changed for its own look. It calls model.loadLabels() before its first layout,
 -- makes the Graphs page and the tables with model.pageContext/model.tablesContext and hands them to
 -- model.attach, and passes its callins on (model.gameFrame, model.gameOver, ...).
@@ -2483,6 +2484,16 @@ function model.attach(page, tablesOf)
 	graphs, tables = page, tablesOf
 end
 
+-- The keys down when a name began to be typed: their release is still the keybinds', or what the press
+-- started stays on.
+local heldAtNaming = {}
+
+function model.releaseGoesThrough(key)
+	local held = heldAtNaming[key] == true
+	heldAtNaming[key] = nil
+	return held
+end
+
 -- What the Graphs page reads of the model, added to what it takes from the window: its look, metrics
 -- and colours, its draw calls and text queue, and the table's lines (trendRows).
 function model.pageContext(own)
@@ -2505,11 +2516,21 @@ function model.pageContext(own)
 	own.selectGroup = function(key)
 		selectEntry(key, true)
 	end
-	-- Typed text reaches a widget only while SDL is asked for it.
+	-- Typed text reaches a widget only while SDL is asked for it, and only the text's owner gets a key
+	-- before the keybinds do. False while another widget holds it.
 	own.textInput = function(on)
-		if on and Spring.SDLStartTextInput then
-			Spring.SDLStartTextInput()
-		elseif not on and Spring.SDLStopTextInput then
+		if on then
+			if not view.ownText() then
+				return false
+			end
+			heldAtNaming = Spring.GetPressedKeys and Spring.GetPressedKeys() or {}
+			if Spring.SDLStartTextInput then
+				Spring.SDLStartTextInput()
+			end
+			return true
+		end
+		-- Lost to another widget meanwhile, the typing is that one's to stop.
+		if view.disownText() and Spring.SDLStopTextInput then
 			Spring.SDLStopTextInput()
 		end
 	end

@@ -1955,6 +1955,14 @@ function widget:KeyPress(key)
 	return false
 end
 
+-- The keybinds run on a release too: while a name is typed only a key held since before is theirs.
+function widget:KeyRelease(key)
+	if show and graphs.naming then
+		return not model.releaseGoesThrough(key)
+	end
+	return false
+end
+
 -- Swallowed across the whole panel, not just the table: a wheel that gets through zooms
 -- the camera behind it.
 function widget:MouseWheel(up, _value)
@@ -2277,6 +2285,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	graphs.stopNaming(true)
 	dropLists()
 	deleteGuishader()
 	graphs.destroy()
@@ -2317,6 +2326,12 @@ view.registerGlobal = function(name, fn)
 end
 view.deregisterGlobal = function(name)
 	return widgetHandler:DeregisterGlobal(name)
+end
+view.ownText = function()
+	return widgetHandler:OwnText()
+end
+view.disownText = function()
+	return widgetHandler:DisownText()
 end
 -- Whether the viewer has a team of their own is only known once the teams are read,
 -- which is after the first layout: the comparison switch lights up when it is. Only a

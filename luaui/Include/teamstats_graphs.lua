@@ -4348,18 +4348,19 @@ function M.new(ctx)
 	-- Naming a category: a field over its sidebar entry, the name so far picked so typing
 	-- replaces it. Enter keeps what was typed, Escape the name it had.
 	-- A category of the player's own by its key, or anything else the panel names in its sidebar
-	-- - a table - given its name as it stands and what to do with the new one.
+	-- - a table - given its name as it stands and what to do with the new one. Not while another
+	-- widget holds the typing.
 	function page.startNaming(key, label, commit)
+		page.stopNaming(true)
 		local category = not label and page.custom.byKey(key)
 		label = label or (category and category.label)
-		if not label then
+		if not label or not ctx.textInput(true) then
 			return
 		end
 		local box = Editbox.new({ text = label, maxChars = 32, outline = ctx.look.outline })
 		box:focus()
 		box.selAnchor = 0
 		page.naming = { key = key, box = box, was = label, commit = commit }
-		ctx.textInput(true)
 		page.gen = page.gen + 1
 	end
 

@@ -71,7 +71,7 @@ local function newModel()
 	model.onContentChanged = function() end
 	model.loadLabels()
 	model.refreshContent()
-	return model, handler
+	return model, handler, env
 end
 
 local function rowNames(model)
@@ -368,6 +368,46 @@ describe("widget selector model", function()
 		})
 		assert.equals(1, #model.sets)
 		assert.same({ a = true }, model.sets[1].widgets)
+	end)
+
+	it("breaks a widget's cost down in the row's tooltip without padding the figures", function()
+		local model, handler, env = newModel()
+		local shown
+		env.WG.tooltip = {
+			getFontsize = function()
+				return 14
+			end,
+			ShowTooltip = function(_, content)
+				shown = content
+			end,
+		}
+		model.font = {
+			size = 14,
+			WrapText = function(_, text)
+				return text
+			end,
+			GetTextWidth = function(_, text)
+				return #text
+			end,
+		}
+		model.filters.profiler = true
+		handler.profiling.callins = function()
+			return { Update = { 0.25, 12.5 }, DrawScreen = { 1.5, 3 }, Idle = { 0.001, 0 } }
+		end
+		for _, row in ipairs(model.rows) do
+			if row.name == "Top Thing" then
+				model.showTooltip(row)
+			end
+		end
+
+		local lines = {}
+		for line in shown.note:gsub("\255...", ""):gmatch("[^\n]+") do
+			lines[#lines + 1] = line
+		end
+		assert.equals("1.50% 3.0kB/s DrawScreen", lines[2])
+		assert.equals("0.25% 12.5kB/s Update", lines[3])
+		assert.is_truthy(lines[4]:find("^1%.75%% 15%.5kB/s "))
+		assert.is_nil(lines[5])
 	end)
 
 	it("writes what a widget saved as a listing that loads back the same", function()
