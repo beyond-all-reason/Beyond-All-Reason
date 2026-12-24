@@ -137,6 +137,7 @@ return {
 				weapontype = "MissileLauncher",
 				weaponvelocity = 1850,
 				customparams = {
+					speceffect = "retarget",
 					stockpilelimit = 5,
 				},
 				damage = {
@@ -148,6 +149,7 @@ return {
 			[1] = {
 				badtargetcategory = "NOTAIR LIGHTAIRSCOUT",
 				def = "COR_ADVSAM",
+				fastautoretargeting = true,
 				onlytargetcategory = "VTOL",
 			},
 		},
