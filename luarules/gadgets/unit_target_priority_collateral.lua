@@ -22,7 +22,7 @@ end
 local PRIORITY_ANTI_COLLATERAL = 6.5
 
 ---Discourage targeting spam mixed with allied units using high-area weapons more strongly.
-local PRIORITY_ANTICOLLAT_SPAM = PRIORITY_ANTI_COLLATERAL * 3.0
+local PRIORITY_ANTI_COLLATERAL_SPAM = PRIORITY_ANTI_COLLATERAL * 3.0
 
 ---The purpose of this gadget is to avoid friendly-fire but not quite to select clean hits.
 ---I used a weak modifier (close to 1.0) to avoid over-targeting and easy baiting, instead.
@@ -33,7 +33,6 @@ local friendPowerRatio = 1.15
 
 local spamPowerMax = 50.0
 local spamRatioMin = 0.2
-local allowBadSpamTarget = false ---@type boolean
 
 local unknownRadius = 20.0
 local unknownSpeed = 54
@@ -92,7 +91,7 @@ end
 unitDefRadiusAverage = unitDefRadiusAverage / #UnitDefs
 
 for unitDefID, unitDef in ipairs(UnitDefs) do
-	unitDefRadius[unitDefID] = math.max(unitDef.radius - unitDefRadiusAverage * 0.5, 0)
+	unitDefRadius[unitDefID] = math.max(unitDef.radius - unitDefRadiusAverage * 0.5, 0) -- The average term is in the search radii.
 end
 
 local unitTeam = {} ---@type integer[]
@@ -103,9 +102,7 @@ local unitIsSpam = {}
 local readAs = { read = -1 }
 
 local function ignoreWeaponDef(weaponDef)
-	return weaponDef.customParams.bogus == "1"
-		or weaponDef.manualFire
-		or getDamagePerBurst(weaponDef, weaponDef.damages[0]) <= 50
+	return weaponDef.customParams.bogus == "1" or weaponDef.manualFire
 end
 
 local function getWeaponTargetingParent(weapons, weaponNum)
@@ -174,7 +171,8 @@ local function getExplosionRadiusEffective(groups, weaponNum, weaponDef)
 		local projectiles = weaponDef.projectiles * weaponDef.salvoSize
 
 		if weaponDef.customParams.speceffect == "sector_fire" then
-			local sectorScatter = weaponDef.range * (tonumber(weaponDef.customParams.spread_angle or 0) or 0) * 0.5
+			local sectorAngle = math.rad(tonumber(weaponDef.customParams.spread_angle) or 0.0)
+			local sectorScatter = weaponDef.range * sectorAngle * 0.5
 			scatter = math.max(scatter, sectorScatter)
 		end
 
@@ -191,11 +189,10 @@ local function getExplosionRadiusEffective(groups, weaponNum, weaponDef)
 		local damageMin, damageMax = getDamagePerBurst(weaponDef, weaponDef.damages[0])
 		local aoe = weaponDef.damageAreaOfEffect
 
-		-- expMod = (expRadius + 0.001f - expDist) / (expRadius + 0.001f - expDist * expEdgeEffect)
-		-- dist@mod (approx) = expRadius * (1 - expMod) / (1 - expEdgeEffect * expMod)
-		local effectAtEdge = weaponDef.edgeEffectiveness
-		if effectAtEdge < effectTarget then
-			aoe = aoe * (1 - effectTarget) / (1 - effectAtEdge * effectTarget)
+		-- Solve for remaining damage% equal to effectTarget after explosion falloff in `DoExplosionDamage`:
+		local effectScale = weaponDef.edgeEffectiveness
+		if effectScale < effectTarget then
+			aoe = aoe * (1 - effectTarget) / (1 - effectScale * effectTarget)
 		end
 
 		local miss = (1 - weaponDef.predictBoost) * unknownSpeed
@@ -219,7 +216,7 @@ local function getExplosionRadiusEffective(groups, weaponNum, weaponDef)
 			end
 		elseif weaponDef.customParams.spark_range then
 			radius = math.max(radius, (tonumber(weaponDef.customParams.spark_range) or 0.0), 0.0)
-			damage = damage * (1 + (tonumber(weaponDef.customParams.spark_forkdamage or 0.0) or 0.0))
+			damage = damage * (1 + (tonumber(weaponDef.customParams.spark_forkdamage) or 0.0))
 		elseif weaponDef.customParams.area_onhit_range then
 			radius = radius + math.max((tonumber(weaponDef.customParams.area_onhit_range) or 0.0) - aoe, 0.0)
 			damage = damage + (tonumber(weaponDef.customParams.area_onhit_damage) or 0.0) * projectiles
@@ -285,7 +282,7 @@ local function getUnitCollateral(unitID, allyTeam, radius, targetID)
 
 	for _, foundID in next, units do
 		if foundID == unitID then
-			--
+			-- continue
 		elseif unitAllyTeam[foundID] == allyTeam then
 			friendPower = friendPower + (unitPower[foundID] or 0.0)
 		else
@@ -302,9 +299,6 @@ end
 ---@return number? priority
 function gadget:AllowWeaponTarget(unitID, targetID, weaponNum, weaponDefID, priority)
 	if not priority then
-		if allowBadSpamTarget then
-			return true
-		end
 		-- When priority is nil, the value is useless, but we still try to block attacks
 		-- against spam units that would cause considerable collateral damage to allies.
 		priority = 0.0
@@ -321,7 +315,7 @@ function gadget:AllowWeaponTarget(unitID, targetID, weaponNum, weaponDefID, prio
 	-- Avoid collaterals of a similar scale to our own explosion radius.
 	local avoidRadius = cache[targetID] or cacheLast[targetID] ---@as number?
 	if avoidRadius and avoidRadius == math_clamp(avoidRadius, searchRadius * 0.5, searchRadius + 10) then
-		return allowBadSpamTarget or not unitIsSpam[targetID], priority * PRIORITY_ANTI_COLLATERAL
+		return not unitIsSpam[targetID], priority * PRIORITY_ANTI_COLLATERAL
 	end
 
 	-- Prefer targets that are clean hits or bombarded by larger weapons.
@@ -342,10 +336,10 @@ function gadget:AllowWeaponTarget(unitID, targetID, weaponNum, weaponDefID, prio
 			cache[targetID] = searchRadius
 		end
 		if enemyPower <= spamPowerMax then
-			allowed = allowBadSpamTarget
-			priority = priority * PRIORITY_ANTICOLLAT_SPAM
+			allowed = false
+			priority = priority * PRIORITY_ANTI_COLLATERAL_SPAM
 		elseif enemyPower / friendPower <= spamRatioMin then
-			priority = priority * PRIORITY_ANTICOLLAT_SPAM
+			priority = priority * PRIORITY_ANTI_COLLATERAL_SPAM
 		else
 			priority = priority * PRIORITY_ANTI_COLLATERAL
 		end
