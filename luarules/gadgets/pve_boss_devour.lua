@@ -89,6 +89,7 @@ local function AddBoss(unitID)
 	if not next(bosses) then
 		WatchEconomy(unitID)
 		Spring.SetGameRulesParam("scavBossOverheats", 1)
+		gadgetHandler:UpdateCallIn("AllowCommand")
 	end
 	bosses[unitID] = true
 end
@@ -109,7 +110,12 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-	bosses[unitID] = nil
+	if bosses[unitID] then
+		bosses[unitID] = nil
+		if not next(bosses) then
+			gadgetHandler:RemoveCallIn("AllowCommand")
+		end
+	end
 	local cost = economy.standing[unitID]
 	if cost then
 		economy.standing[unitID] = nil
@@ -169,6 +175,9 @@ function gadget:Initialize()
 	GG.ScavBossShield = SetShield
 	GG.ScavBossMapSizeShare = mapSizeShare
 	gadgetHandler:RegisterAllowCommand(CMD.ANY)
+	if not next(bosses) then
+		gadgetHandler:RemoveCallIn("AllowCommand")
+	end
 end
 
 function gadget:Shutdown()

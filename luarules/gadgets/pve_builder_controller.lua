@@ -26,15 +26,26 @@ else
 end
 
 local scavengerAITeamID = BAR.Utilities.GetScavTeamID()
+if not scavengerAITeamID then
+	return false
+end
 
 local builderDefs = {}
 for unitDefID, data in pairs(UnitDefs) do
 	if data.buildOptions and #data.buildOptions > 0 and not data.customParams.nopvebuilder then
+		local turretOptions, factoryOptions = {}, {}
+		for _, buildOptionID in pairs(data.buildOptions) do
+			local buildOptionDef = UnitDefs[buildOptionID]
+			if buildOptionDef.isFactory then
+				factoryOptions[#factoryOptions + 1] = buildOptionID
+			elseif not buildOptionDef.canAssist then
+				turretOptions[#turretOptions + 1] = buildOptionID
+			end
+		end
 		builderDefs[unitDefID] = {
 			range = data.builddistance or 256,
-			buildOptions = data.buildOptions,
-			unitDefID = unitDefID,
-			unitDefName = data.name,
+			turretOptions = turretOptions,
+			factoryOptions = factoryOptions,
 			isFactory = data.isFactory,
 		}
 	end
@@ -42,24 +53,51 @@ end
 
 local aliveBuilders = {}
 
-function gadget:UnitCreated(unitID, unitDefID, unitTeam)
-	--if builderDefs[unitDefID] and (unitTeam == scavengerAITeamID or unitTeam == raptorsAITeamID) then
-	if builderDefs[unitDefID] and (unitTeam == scavengerAITeamID) then
+local function trackUnit(unitID, unitDefID, unitTeam)
+	if unitTeam == scavengerAITeamID and builderDefs[unitDefID] then
 		aliveBuilders[unitID] = builderDefs[unitDefID]
+	elseif aliveBuilders[unitID] then
+		aliveBuilders[unitID] = nil
 	end
 end
 
-function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
-	if builderDefs[unitDefID] and newTeam == scavengerAITeamID then
-		aliveBuilders[unitID] = builderDefs[unitDefID]
-	else
-		aliveBuilders[unitID] = nil
+function gadget:Initialize()
+	local allUnits = Spring.GetAllUnits()
+	for i = 1, #allUnits do
+		local unitID = allUnits[i]
+		trackUnit(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
 	end
+end
+
+function gadget:UnitCreated(unitID, unitDefID, unitTeam)
+	trackUnit(unitID, unitDefID, unitTeam)
+end
+
+function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+	trackUnit(unitID, unitDefID, newTeam)
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 	if aliveBuilders[unitID] then
 		aliveBuilders[unitID] = nil
+	end
+end
+
+local rolledFactories = {}
+
+-- Every turret is a candidate, every factory only on a roll of 1 in 20.
+local function pickBuildOption(data)
+	local turretOptions, factoryOptions = data.turretOptions, data.factoryOptions
+	local turretCount, rolledCount = #turretOptions, 0
+	for i = 1, #factoryOptions do
+		if math.random(1, 20) == 1 then
+			rolledCount = rolledCount + 1
+			rolledFactories[rolledCount] = factoryOptions[i]
+		end
+	end
+	if turretCount + rolledCount > 1 then
+		local pick = math.random(1, turretCount + rolledCount)
+		return turretOptions[pick] or rolledFactories[pick - turretCount]
 	end
 end
 
@@ -69,38 +107,19 @@ function gadget:GameFrame(frame)
 		if frame % 30 == 9 then
 			for unitID, data in pairs(aliveBuilders) do
 				if
-					(Spring.GetUnitNearestEnemy(unitID, data.range * 5, true) and math.random(0, 15) == 0)
-					or data.isFactory
+					data.isFactory
+					or (math.random(0, 15) == 0 and Spring.GetUnitNearestEnemy(unitID, data.range * 5, true))
 				then
-					--Spring.Echo(data.unitDefName, "NearestEnemyInRange")
-					local unitCommands = not data.isFactory and Spring.GetUnitCommands(unitID, 1) or {}
+					local unitCommands = not data.isFactory and Spring.GetUnitCommands(unitID, 1)
 					if
 						(data.isFactory and #Spring.GetFullBuildQueue(unitID) < 5)
 						or (
-							not data.isFactory
-							and (
-								not unitCommands[1]
-								or (unitCommands[1] and unitCommands[1].id > 0 and unitCommands[1].id ~= CMD.REPAIR)
-							)
+							unitCommands
+							and (not unitCommands[1] or (unitCommands[1].id > 0 and unitCommands[1].id ~= CMD.REPAIR))
 						)
 					then
-						--Spring.Echo(data.unitDefName, "Isn't building anything")
-						local turretOptions = {}
-						for buildOptionIndex, buildOptionID in pairs(data.buildOptions) do
-							--Spring.Echo("buildOptionID", buildOptionID, UnitDefs[buildOptionID].name)
-							if
-								buildOptionID
-								and (
-									((not UnitDefs[buildOptionID].canAssist) and not UnitDefs[buildOptionID].isFactory)
-									or (math.random(1, 20) == 1 and UnitDefs[buildOptionID].isFactory)
-								)
-							then
-								turretOptions[#turretOptions + 1] = buildOptionID
-								--Spring.Echo(data.unitDefName, UnitDefs[buildOptionID].name, "Is a turret")
-							end
-						end
-						if #turretOptions > 1 then
-							local turret = turretOptions[math.random(1, #turretOptions)]
+						local turret = pickBuildOption(data)
+						if turret then
 							local x, y, z = Spring.GetUnitPosition(unitID)
 							Spring.GiveOrderToUnit(unitID, -turret, {
 								x + math.random(-data.range, data.range),

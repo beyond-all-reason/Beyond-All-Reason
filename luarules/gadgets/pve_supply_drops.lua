@@ -37,11 +37,15 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 local isLootbox = {}
+local isScavBeacon = {}
 local lootboxTierByName = {} -- Map lootbox name to tier for fast lookup
 local unitDefNameCache = {} -- Cache unit names by unitDefID
 for unitDefID, unitDef in pairs(UnitDefs) do
 	local name = unitDef.name
 	unitDefNameCache[unitDefID] = name
+	if string.find(name, "scavbeacon", nil, true) then
+		isScavBeacon[unitDefID] = true
+	end
 	if string.find(name, "lootbox", nil, true) then
 		isLootbox[unitDefID] = true
 		-- Determine tier from name
@@ -275,8 +279,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		aliveLootboxTier[unitID] = nil
 	end
 
-	local unitName = unitDefNameCache[unitDefID]
-	if unitName and string.find(unitName, "scavbeacon", nil, true) then
+	if isScavBeacon[unitDefID] then
 		if math.random() <= 0.33 then
 			local posx, posy, posz = spGetUnitPosition(unitID)
 			SpawnLootbox(posx, posy, posz)

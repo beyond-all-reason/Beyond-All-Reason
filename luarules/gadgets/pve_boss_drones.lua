@@ -516,126 +516,138 @@ local unitList = {}
 for name, params in pairs(unitListNames) do
 	if UnitDefNames[name] then
 		unitList[UnitDefNames[name].id] = params
+		for i = 1, #params do
+			local droneDef = UnitDefNames[params[i].name]
+			params[i].canFly = droneDef and droneDef.canFly
+		end
 	end
 end
 unitListNames = nil
 
-local aliveCarriers = {}
+if not next(unitList) then
+	return false -- no raptor units in this game
+end
+
+local FRAMES_PER_VISIT = 30
+local TEAM_UNITS_RESERVED = 100 -- unit slots the drones leave free for the spawner
+
+local carriersByFrame = {} -- [unitID % FRAMES_PER_VISIT][unitID] = rows
+for i = 0, FRAMES_PER_VISIT - 1 do
+	carriersByFrame[i] = {}
+end
+local visitedCarriers = {}
 local aliveDrones = {}
+
 function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 	if unitList[unitDefID] and (unitTeam == pveTeamID) then
-		aliveCarriers[unitID] = {}
+		local rows = {}
 		for i = 1, #unitList[unitDefID] do
-			aliveCarriers[unitID][i] = {
+			rows[i] = {
+				params = unitList[unitDefID][i],
 				aliveDrones = 0,
+				pending = 0, -- drones of the current batch still to create
 				lastSpawned = Spring.GetGameSeconds(),
 			}
 		end
+		carriersByFrame[unitID % FRAMES_PER_VISIT][unitID] = rows
+	end
+end
+
+function gadget:Initialize()
+	for _, unitID in ipairs(Spring.GetAllUnits()) do
+		gadget:UnitCreated(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
 	end
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-	if aliveCarriers[unitID] then
-		aliveCarriers[unitID] = nil
-		for droneID, stats in pairs(aliveDrones) do
-			if stats.owner == unitID then
-				aliveDrones[droneID].owner = nil
-				aliveDrones[droneID].ownerDefID = nil
+	local carriers = carriersByFrame[unitID % FRAMES_PER_VISIT]
+	if carriers[unitID] then
+		carriers[unitID] = nil
+		for _, drone in pairs(aliveDrones) do
+			if drone.owner == unitID then
+				drone.owner = nil
 			end
 		end
 	end
-	if aliveDrones[unitID] then
-		if aliveCarriers[aliveDrones[unitID].owner] then
-			aliveCarriers[aliveDrones[unitID].owner][aliveDrones[unitID].index].aliveDrones = aliveCarriers[aliveDrones[unitID].owner][aliveDrones[unitID].index].aliveDrones
-				- 1
+	local drone = aliveDrones[unitID]
+	if drone then
+		if drone.owner then
+			local row = drone.row
+			row.aliveDrones = row.aliveDrones - 1
+			if row.aliveDrones <= row.params.maxAllowed - row.params.spawnedPerWave then
+				row.pending = 0 -- a late rest would hold up the next full batch
+			end
 		end
 		aliveDrones[unitID] = nil
 	end
 end
 
-function gadget:GameFrame(frame)
-	if frame % 30 == 13 then
-		-- Spawned drones can be carriers themselves (queen and brood chains).
-		-- UnitCreated adds those to aliveCarriers, so we iterate over a copy.
-		local carrierIDs = {}
-		local carrierCount = 0
-		for unitID in pairs(aliveCarriers) do
-			carrierCount = carrierCount + 1
-			carrierIDs[carrierCount] = unitID
+local function canSpawnAt(params, x, y, z)
+	if params.type == "air" then
+		return params.canFly
+	end
+	if not positionCheckLibrary.FlatAreaCheck(x, y, z, 64, 30, true) then
+		return false
+	end
+	return params.type == "ground"
+		or (params.type == "land" and Spring.GetGroundHeight(x, z) > 0)
+		or (params.type == "sea" and Spring.GetGroundHeight(x, z) <= 0)
+end
+
+-- What finds no spot or no free unit slot stays pending for the next visit.
+local function spawnPendingDrones(unitID, row)
+	local params = row.params
+	local spawnRadius = params.spawnRadius
+	local teamID = Spring.GetUnitTeam(unitID)
+	local maxUnits = Spring.GetTeamMaxUnits(teamID) - TEAM_UNITS_RESERVED
+	local x, y, z = Spring.GetUnitPosition(unitID)
+	for _ = 1, row.pending do
+		if Spring.GetTeamUnitCount(teamID) >= maxUnits then
+			return
 		end
-		for i = 1, carrierCount do
-			local unitID = carrierIDs[i]
-			local unitDroneStats = aliveCarriers[unitID]
-			if unitDroneStats then
-				local unitDefID = Spring.GetUnitDefID(unitID)
-				for index, stats in pairs(unitDroneStats) do
-					if
-						stats.aliveDrones
-							<= (unitList[unitDefID][index].maxAllowed - unitList[unitDefID][index].spawnedPerWave)
-						and Spring.GetGameSeconds() >= stats.lastSpawned + unitList[unitDefID][index].spawnTimer
-					then
-						for _ = 1, unitList[unitDefID][index].spawnedPerWave do
-							local x, y, z = Spring.GetUnitPosition(unitID)
-							local spawnx = x
-								+ math.random(
-									-unitList[unitDefID][index].spawnRadius,
-									unitList[unitDefID][index].spawnRadius
-								)
-							local spawny = y
-							local spawnz = z
-								+ math.random(
-									-unitList[unitDefID][index].spawnRadius,
-									unitList[unitDefID][index].spawnRadius
-								)
-							if
-								(
-									unitList[unitDefID][index].type == "air"
-									and UnitDefNames[unitList[unitDefID][index].name].canFly
-								)
-								or (unitList[unitDefID][index].type == "ground" and positionCheckLibrary.FlatAreaCheck(
-									spawnx,
-									spawny,
-									spawnz,
-									64,
-									30,
-									true
-								))
-								or (unitList[unitDefID][index].type == "land" and positionCheckLibrary.FlatAreaCheck(
-									spawnx,
-									spawny,
-									spawnz,
-									64,
-									30,
-									true
-								) and Spring.GetGroundHeight(spawnx, spawnz) > 0)
-								or (
-									unitList[unitDefID][index].type == "sea"
-									and positionCheckLibrary.FlatAreaCheck(spawnx, spawny, spawnz, 64, 30, true)
-									and Spring.GetGroundHeight(spawnx, spawnz) <= 0
-								)
-							then
-								local droneID = Spring.CreateUnit(
-									unitList[unitDefID][index].name,
-									spawnx,
-									spawny,
-									spawnz,
-									math.random(0, 3),
-									Spring.GetUnitTeam(unitID)
-								)
-								if droneID then
-									aliveDrones[droneID] = {
-										owner = unitID,
-										ownerDefID = unitDefID,
-										index = index,
-										fightRadius = unitList[unitDefID][index].fightRadius,
-									}
-									aliveCarriers[unitID][index].aliveDrones = aliveCarriers[unitID][index].aliveDrones + 1
-									aliveCarriers[unitID][index].lastSpawned = Spring.GetGameSeconds()
-									Spring.GiveOrderToUnit(droneID, 37382, { 1 }, 0)
-								end
-							end
-						end
-					end
+		local spawnx = x + math.random(-spawnRadius, spawnRadius)
+		local spawnz = z + math.random(-spawnRadius, spawnRadius)
+		if canSpawnAt(params, spawnx, y, spawnz) then
+			local droneID = Spring.CreateUnit(params.name, spawnx, y, spawnz, math.random(0, 3), teamID)
+			if droneID then
+				aliveDrones[droneID] = {
+					owner = unitID,
+					row = row,
+					fightRadius = params.fightRadius,
+				}
+				row.aliveDrones = row.aliveDrones + 1
+				row.pending = row.pending - 1
+				row.lastSpawned = Spring.GetGameSeconds()
+				Spring.GiveOrderToUnit(droneID, 37382, { 1 }, 0)
+			end
+		end
+	end
+end
+
+function gadget:GameFrame(frame)
+	local carriers = carriersByFrame[frame % FRAMES_PER_VISIT]
+	-- Spawned drones can be carriers themselves (queen and brood chains).
+	-- UnitCreated adds those to carriers, so we iterate over a copy.
+	local carrierCount = 0
+	for unitID in pairs(carriers) do
+		carrierCount = carrierCount + 1
+		visitedCarriers[carrierCount] = unitID
+	end
+	for i = 1, carrierCount do
+		local unitID = visitedCarriers[i]
+		local rows = carriers[unitID]
+		if rows then
+			for index = 1, #rows do
+				local row = rows[index]
+				local params = row.params
+				if
+					row.aliveDrones <= params.maxAllowed - params.spawnedPerWave
+					and Spring.GetGameSeconds() >= row.lastSpawned + params.spawnTimer
+				then
+					row.pending = params.spawnedPerWave
+				end
+				if row.pending > 0 then
+					spawnPendingDrones(unitID, row)
 				end
 			end
 		end

@@ -101,6 +101,35 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	end
 end
 
+local MAX_UNLOAD_ORDERS = 4 -- the ones after the first only matter when it finds no free spot
+
+local function getRandomGroundPos()
+	local x = math.random(0, Game.mapSizeX)
+	local z = math.random(0, Game.mapSizeZ)
+	return x, math.max(0, Spring.GetGroundHeight(x, z)), z
+end
+
+local function giveUnloadOrders(transportID)
+	local unloadOrders = 0
+	for _ = 1, 100 do
+		local x, y, z = getRandomGroundPos()
+		if GG.IsPosInRaptorScum(x, y, z) then
+			Spring.GiveOrderToUnit(transportID, CMD.UNLOAD_UNITS, { x, y, z, 1024 }, { "shift" })
+			unloadOrders = unloadOrders + 1
+			if unloadOrders == MAX_UNLOAD_ORDERS then
+				break
+			end
+		end
+	end
+	local x, y, z = getRandomGroundPos()
+	Spring.GiveOrderToUnit(
+		transportID,
+		CMD.MOVE,
+		{ x + math.random(-256, 256), y, z + math.random(-256, 256) },
+		{ "shift" }
+	)
+end
+
 function gadget:GameFrame(frame)
 	if
 		frame % 30 == 12
@@ -152,27 +181,7 @@ function gadget:GameFrame(frame)
 															{ targetLootboxID },
 															{ "shift" }
 														)
-														for i = 1, 100 do
-															local randomX = math.random(0, Game.mapSizeX)
-															local randomZ = math.random(0, Game.mapSizeZ)
-															local randomY =
-																math.max(0, Spring.GetGroundHeight(randomX, randomZ))
-															if GG.IsPosInRaptorScum(randomX, randomY, randomZ) then
-																Spring.GiveOrderToUnit(
-																	transportID,
-																	CMD.UNLOAD_UNITS,
-																	{ randomX, randomY, randomZ, 1024 },
-																	{ "shift" }
-																)
-															end
-															if i == 100 then
-																Spring.GiveOrderToUnit(transportID, CMD.MOVE, {
-																	randomX + math.random(-256, 256),
-																	randomY,
-																	randomZ + math.random(-256, 256),
-																}, { "shift" })
-															end
-														end
+														giveUnloadOrders(transportID)
 													end
 												end
 											end
