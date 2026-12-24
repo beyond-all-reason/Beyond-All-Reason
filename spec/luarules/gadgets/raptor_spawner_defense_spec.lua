@@ -1,7 +1,11 @@
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
+local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+
+local GADGET_PATH = "luarules/gadgets/raptor_spawner_defense.lua"
 
 local UNITS = PveSpawner.realDefs()
 local HIVE = "raptor_hive"
+local QUEEN = "raptor_queen_epic"
 -- the shortest grace period and queen time a host can set; the grace period of this difficulty is four minutes
 local OPTIONS = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 }
 local GRACE_END = 24 * 30
@@ -92,12 +96,24 @@ describe("raptor spawner", function()
 		assert.equal(#hives - 1, game.rulesParams.raptor_hiveCount)
 	end)
 
-	it("loses the game when its queen is killed", function()
-		local params = game.rulesParams
-		while params.BossFightStarted == 0 and game.frame < BOSS_LIMIT do
+	local function newGame(options, engine)
+		for key, value in pairs(OPTIONS) do
+			options[key] = value
+		end
+		game = PveSpawner.newGame("raptor", UNITS, options, engine)
+	end
+
+	local function runToQueen()
+		while game.rulesParams.BossFightStarted == 0 and game.frame < BOSS_LIMIT do
 			game:runTo(game.frame + 30)
 		end
-		assert.equal(1, params.BossFightStarted)
+		assert.equal(1, game.rulesParams.BossFightStarted)
+		return game:unitsOf(PveSpawner.PVE_TEAM, UNITS.byName[QUEEN].id)[1]
+	end
+
+	it("loses the game when its queen is killed", function()
+		local params = game.rulesParams
+		runToQueen()
 		assert.is_true(params.raptorQueenHealth > 0)
 		assert.is_nil(game.deadTeams[PveSpawner.PVE_TEAM])
 
@@ -105,12 +121,213 @@ describe("raptor spawner", function()
 			game:destroyUnit(unitID, game.commanderID)
 		end
 		assert.equal(0, params.BossFightStarted)
+		assert.equal(1, params.raptorQueensKilled)
 		assert.is_true(game.deadTeams[PveSpawner.PVE_TEAM])
 		game:runTo(game.frame + 30)
 	end)
 
+	it("starts again without killed queens in an endless game", function()
+		newGame({ raptor_endless = true })
+		local params = game.rulesParams
+		game:destroyUnit(runToQueen(), game.commanderID)
+		assert.equal(0, params.BossFightStarted)
+		assert.equal(0, params.raptorQueenHealth)
+		assert.equal(0, params.raptorQueensKilled)
+		assert.is_nil(game.deadTeams[PveSpawner.PVE_TEAM])
+	end)
+
+	it("sends another queen when one is destroyed on her creation", function()
+		local unitCreated, stillborn = game.gadget.UnitCreated, nil
+		game.gadget.UnitCreated = function(self, unitID, unitDefID, unitTeam)
+			unitCreated(self, unitID, unitDefID, unitTeam)
+			if unitDefID == UNITS.byName[QUEEN].id and not stillborn then
+				stillborn = unitID
+				game:destroyUnit(unitID)
+			end
+		end
+		local queenID = runToQueen()
+		assert.is_number(stillborn)
+		assert.not_equal(stillborn, queenID)
+		assert.is_nil(game.units[queenID].isDead)
+		game:runTo(game.frame + 300)
+		game:destroyUnit(queenID, game.commanderID)
+		assert.is_true(game.deadTeams[PveSpawner.PVE_TEAM])
+	end)
+
+	it("goes on when the engine knows no health for a queen", function()
+		local unknownID, getUnitHealth
+		newGame({}, {
+			GetUnitHealth = function(unitID)
+				if tonumber(unitID) ~= unknownID then
+					return getUnitHealth(unitID)
+				end
+			end,
+		})
+		getUnitHealth = function(unitID)
+			local unit = game.units[tonumber(unitID)]
+			return unit.health, unit.def.health
+		end
+		unknownID = runToQueen()
+		game:runTo(game.frame + 30)
+		assert.equal(0, game.rulesParams.raptorQueenHealth)
+		unknownID = nil
+		game:runTo(game.frame + 30)
+		assert.is_true(game.rulesParams.raptorQueenHealth > 0)
+	end)
+
+	it("puts a queen without a hive into its start box, even where players see her", function()
+		newGame({}, {
+			IsPosInLos = function()
+				return true
+			end,
+		})
+		game:runTo(1)
+		assert.equal(0, #game:unitsOf(PveSpawner.PVE_TEAM))
+		local minX, minZ, maxX, maxZ = unpack(PveSpawner.PVE_BOX)
+		for _ = 1, 20 do
+			local queenID = game.env.SpawnQueen()
+			local queen = game.created[queenID]
+			assert.is_true(queen.x >= minX and queen.x <= maxX and queen.z >= minZ and queen.z <= maxZ)
+			game:destroyUnit(queenID)
+			game:runTo(game.frame + 2)
+		end
+	end)
+
+	it("hides its hives from the players after a reload too, on a map without start boxes", function()
+		newGame({}, {
+			GetAllyTeamStartBox = function()
+				return 0, 0, 4096, 4096
+			end,
+			IsPosInLos = function()
+				return true
+			end,
+		})
+		game:runTo(300)
+		assert.equal(0, #game:unitsOf(PveSpawner.PVE_TEAM))
+
+		game.env.noRaptorStartbox = nil -- what the old Lua state knew is gone
+		SpecEnv.include(game.env, GADGET_PATH)
+		game:callin("Initialize")
+		game:runTo(600)
+		assert.equal(0, #game:unitsOf(PveSpawner.PVE_TEAM))
+	end)
+
+	it("removes the other AIs of its ally team, with or without units", function()
+		local OTHER_AI = 3
+		for units = 0, 2 do
+			newGame({}, {
+				GetTeamList = function(allyTeamID)
+					if allyTeamID == PveSpawner.PVE_TEAM then
+						return { PveSpawner.PVE_TEAM, OTHER_AI }
+					end
+					return allyTeamID and { allyTeamID } or { PveSpawner.PLAYER_TEAM, PveSpawner.PVE_TEAM, 2, OTHER_AI }
+				end,
+				GetTeamLuaAI = function(teamID)
+					return (teamID == PveSpawner.PVE_TEAM or teamID == OTHER_AI) and "RaptorsAI" or nil
+				end,
+			})
+			for i = 1, units do
+				game:createUnit("armpw", 3000 + i * 64, 3000, OTHER_AI)
+			end
+			game:runTo(3)
+			assert.is_true(game.deadTeams[OTHER_AI])
+			assert.is_nil(game.deadTeams[PveSpawner.PVE_TEAM])
+			assert.equal(0, #game:unitsOf(OTHER_AI))
+		end
+	end)
+
+	describe("events", function()
+		local widgetListens, relay, received
+
+		before_each(function()
+			widgetListens, received = true, {}
+			local env = game.env
+			env.gadget = {}
+			env.gl = {}
+			env.gadgetHandler = { -- without AddChatAction: there is no command to turn the events on
+				IsSyncedCode = function()
+					return false
+				end,
+				AddSyncAction = function(_, name, action)
+					assert.equal("RaptorEvent", name)
+					relay = action
+				end,
+			}
+			env.Script = {
+				LuaUI = setmetatable({}, {
+					__call = function(_, name)
+						return name == "RaptorEvent" and widgetListens
+					end,
+					__index = function(_, name)
+						assert(name == "RaptorEvent" and widgetListens, "no widget has this callin")
+						return function(event)
+							received[#received + 1] = event
+						end
+					end,
+				}),
+			}
+			SpecEnv.include(env, GADGET_PATH)
+			env.gadget:Initialize()
+		end)
+
+		it("reach the widgets that listen for them", function()
+			relay("RaptorEvent", "wave", 12)
+			relay("RaptorEvent", "firstWave")
+			relay("RaptorEvent", "queenResistance", 34, 2)
+			assert.same({
+				{ type = "wave", number = 12 },
+				{ type = "firstWave" },
+				{ type = "queenResistance", number = 34, tech = 2 },
+			}, received)
+		end)
+
+		it("are not sent when no widget listens", function()
+			widgetListens = false
+			relay("RaptorEvent", "wave", 12)
+			assert.same({}, received)
+		end)
+	end)
+
+	describe("squad targets", function()
+		local first, second, target, refreshed
+
+		before_each(function()
+			game = PveSpawner.newGame("raptor", UNITS, { raptor_difficulty = "epic" }) -- four minutes without waves
+			game:runTo(1)
+			game.env.getRandomEnemyPos = function()
+				return { x = 600, y = 100, z = 600 }, target
+			end
+			local function newSquad()
+				local unitID = game:createUnit("raptor_land_swarmer_basic_t2_v1", 3000, 3000, PveSpawner.PVE_TEAM)
+				return game.env.createSquad({ units = { unitID }, role = "raid", needsrefresh = true })
+			end
+			target = nil
+			first = newSquad()
+			target = game:createUnit("armfus", 600, 600, PveSpawner.PLAYER_TEAM)
+			second = newSquad()
+			refreshed = {}
+			local refreshSquad = game.env.refreshSquad
+			game.env.refreshSquad = function(squadID)
+				refreshed[#refreshed + 1] = squadID
+				refreshSquad(squadID)
+			end
+		end)
+
+		it("are replaced when they die, also behind a squad without a target", function()
+			assert.is_true(first < second)
+			game:destroyUnit(target)
+			assert.same({ second }, refreshed)
+		end)
+
+		it("are looked for again by squads that found none", function()
+			game:runTo(game.frame + 3000) -- one chance in 100 per frame
+			assert.same({ first }, refreshed)
+		end)
+	end)
+
 	describe("spawns and orders", function()
 		local SWARMER = "raptor_land_swarmer_basic_t2_v1"
+		local HEALER = "raptor_land_swarmer_heal_t2_v1"
 		local hiveID, squads
 
 		-- Everything the hives send, in the order of its creation.
@@ -135,7 +352,13 @@ describe("raptor spawner", function()
 			squads = {}
 			local createSquad = game.env.createSquad
 			game.env.createSquad = function(squad)
-				squads[#squads + 1] = { frame = game.frame, units = { unpack(squad.units) } }
+				squads[#squads + 1] = {
+					frame = game.frame,
+					units = { unpack(squad.units) },
+					role = squad.role,
+					life = squad.life,
+					burrow = squad.burrow,
+				}
 				return createSquad(squad)
 			end
 			repeat
@@ -143,6 +366,19 @@ describe("raptor spawner", function()
 				hiveID = game:unitsOf(PveSpawner.PVE_TEAM)[1]
 			until hiveID
 			game:runTo(game.frame + 10)
+		end
+
+		-- A game in which every wave has far more than 400 units, as each hive sends at least a squad.
+		local function startWithManyHives()
+			start({ raptor_difficulty = "epic" }, {
+				GetTeamUnitCount = function() -- no unit cap
+					return 0
+				end,
+			})
+			game.env.SpawnMinions = function() end
+			for _ = 1, 400 do
+				game.env.SetupBurrow(game:createUnit(HIVE, 3000, 3000, PveSpawner.PVE_TEAM), 3000, 100, 3000)
+			end
 		end
 
 		before_each(function()
@@ -154,9 +390,67 @@ describe("raptor spawner", function()
 			game:runTo(game.frame + 60)
 			local units = spawned()
 			assert.equal(count, #units)
-			for i = 3, #units do
-				assert.is_true(units[i].frame > units[i - 2].frame)
+			for i = 2, #units do
+				assert.equal(units[i - 1].frame + i % 2, units[i].frame)
 			end
+		end)
+
+		it("creates a wave of more than 400 units in 200 frames", function()
+			startWithManyHives()
+			for _ = 1, 10 do
+				local before = #spawned()
+				local count = game.env.Wave()
+				assert.is_true(count > 400)
+				game:runTo(game.frame + 200)
+				assert.equal(before + count, #spawned())
+			end
+		end)
+
+		it("keeps squads apart when it creates many units per frame, and slows down again after the wave", function()
+			startWithManyHives()
+			local env = game.env
+			env.Wave()
+			local counts, first = {}, #squads
+			for i, name in ipairs({ HEALER, SWARMER, HEALER, SWARMER }) do
+				counts[i] = env.SpawnRandomOffWaveSquad(hiveID, name, 3)
+			end
+			game:runTo(game.frame + 250)
+			assert.is_true(#squads > first + 4)
+			local units = spawned()
+			assert.equal(units[1].frame, units[3].frame)
+			for i, count in ipairs(counts) do
+				local squad = squads[#squads - 4 + i]
+				assert.equal(count, #squad.units)
+				assert.equal(i % 2 == 1 and "healer" or false, squad.role)
+				assert.equal(i % 2 == 1 and 100 or 10, squad.life)
+			end
+
+			local before = #units
+			env.SpawnRandomOffWaveSquad(hiveID, SWARMER, 30)
+			game:runTo(game.frame + 1)
+			assert.equal(before + 2, #spawned())
+		end)
+
+		it("spawns nothing while its team has too many units", function()
+			local units, turretWaves = 1600, 0
+			start({ raptor_difficulty = "epic" }, {
+				GetTeamUnitCount = function()
+					return units
+				end,
+			})
+			game.env.spawnCreepStructuresWave = function()
+				turretWaves = turretWaves + 1
+			end
+			local count = game.env.SpawnRandomOffWaveSquad(hiveID, SWARMER, 10)
+			for _ = 1, 20 do -- a hive that dies asks for turrets with a chance of 0.6 or more
+				game:destroyUnit(game:createUnit(HIVE, 2000, 2000, PveSpawner.PVE_TEAM))
+			end
+			game:runTo(game.frame + 1200)
+			assert.equal(0, #spawned())
+			assert.equal(0, turretWaves)
+			units = 1599
+			game:runTo(game.frame + 10)
+			assert.equal(count, #spawned())
 		end)
 
 		it("makes one squad of what was queued together", function()
@@ -189,6 +483,60 @@ describe("raptor spawner", function()
 			end
 		end)
 
+		it("leaves a unit that was given away and died before its squad was complete out of it", function()
+			local count = game.env.SpawnRandomOffWaveSquad(hiveID, SWARMER, 30)
+			runToFirstSpawn()
+			local given = spawned()[1].id
+			game:transferUnit(given, 2)
+			game:destroyUnit(given)
+			game:runTo(game.frame + 60)
+			assert.equal(count - 1, #squads[1].units)
+		end)
+
+		it("starts a squad with the default settings when the one before it died while it was created", function()
+			local env = game.env
+			local otherHiveID = game:createUnit(HIVE, 3000, 3000, PveSpawner.PVE_TEAM)
+			env.SetupBurrow(otherHiveID, 3000, 100, 3000)
+			env.SpawnRandomOffWaveSquad(hiveID, HEALER, 30)
+			local count = env.SpawnRandomOffWaveSquad(otherHiveID, SWARMER, 10)
+			runToFirstSpawn()
+			for _, unit in ipairs(spawned()) do
+				assert.equal(HEALER, game.created[unit.id].name)
+				game:destroyUnit(unit.id)
+			end
+			game:destroyUnit(hiveID)
+			game:runTo(game.frame + 30)
+			assert.equal(1, #squads)
+			assert.equal(count, #squads[1].units)
+			assert.is_false(squads[1].role)
+			assert.equal(10, squads[1].life)
+			assert.equal(otherHiveID, squads[1].burrow)
+		end)
+
+		it("drops the rest of a squad when the queen comes", function()
+			start(OPTIONS)
+			game:runTo(GRACE_END - 10)
+			local hives = game:unitsOf(PveSpawner.PVE_TEAM, UNITS.byName[HIVE].id)
+			for i = 2, #hives do
+				game:destroyUnit(hives[i]) -- she comes after the grace period when only one hive is left
+			end
+			game:runTo(GRACE_END + 6)
+			squads = {}
+			local count = game.env.SpawnRandomOffWaveSquad(hives[1], HEALER, 60) -- waves send healers too, but later
+			assert.is_true(count > 22)
+			game:runTo(GRACE_END + 60)
+			assert.equal(1, game.rulesParams.BossFightStarted)
+			local healers = {}
+			for unitID, unit in ipairs(game.created) do
+				if unit.name == HEALER then
+					healers[#healers + 1] = unitID
+				end
+			end
+			assert.equal(20, #healers) -- ten frames
+			assert.same(healers, squads[2].units) -- after the squad of the queen
+			assert.equal("healer", squads[2].role)
+		end)
+
 		it("does not spawn what a dead hive had queued", function()
 			game.env.SpawnRandomOffWaveSquad(hiveID, SWARMER, 30)
 			runToFirstSpawn()
@@ -199,30 +547,179 @@ describe("raptor spawner", function()
 			assert.equal(before, #squads[1].units)
 		end)
 
-		it("orders a squad in the frame it is complete", function()
-			local count = game.env.SpawnRandomOffWaveSquad(hiveID, SWARMER, 30)
-			game:runTo(game.frame + 60)
-			local ordered = {}
+		it("orders a squad in the frame it is complete, also when many are", function()
+			startWithManyHives()
+			game.env.Wave()
+			game:runTo(game.frame + 200)
+			local firstOrder = {}
 			for _, order in ipairs(game.orders) do
-				if order.frame == squads[1].frame then
-					ordered[order.unitID] = true
-				end
+				firstOrder[order.unitID] = firstOrder[order.unitID] or order.frame
 			end
-			assert.equal(count, #squads[1].units)
-			for _, unitID in ipairs(squads[1].units) do
-				assert.is_true(ordered[unitID])
+			assert.is_true(#squads > 200)
+			for _, squad in ipairs(squads) do
+				for _, unitID in ipairs(squad.units) do
+					assert.is_true(firstOrder[unitID] <= squad.frame) -- an idle unit can get one before
+				end
 			end
 		end)
 
-		it("gives an idle unit an order and leaves its squad alone", function()
-			game.env.SpawnRandomOffWaveSquad(hiveID, SWARMER, 30)
-			game:runTo(game.frame + 60)
-			local idle = squads[1].units[2]
-			game.units[idle].commands = 0
+		it("orders idle units without a squad, one in four every seventh frame", function()
+			local IDLE_UNITS = 1000
+			local first = #game.created + 1
+			for _ = 1, IDLE_UNITS do
+				game:createUnit(SWARMER, 3000, 3000, PveSpawner.PVE_TEAM)
+			end
+			game.env.SpawnMinions = function() end
 			local before = #game.orders
-			game:runTo(game.frame + 600)
-			assert.equal(before + 1, #game.orders)
-			assert.equal(idle, game.orders[#game.orders].unitID)
+			game:runTo(game.frame + 35)
+			local ordered = #game.orders - before
+			assert.near(IDLE_UNITS * (1 - 0.75 ^ 5), ordered, 55) -- 763; one in ten would be 410
+			for i = before + 1, #game.orders do
+				assert.is_true(game.orders[i].unitID >= first)
+				assert.equal(game.env.CMD.FIGHT, game.orders[i].cmdID)
+			end
+		end)
+
+		it("orders an idle queen as soon as idle units are looked for", function()
+			newGame({})
+			local queenID = runToQueen()
+			for _ = 1, 10 do
+				game.units[queenID].commands = 0
+				game:runTo(game.frame + 7)
+				assert.equal(1, game.units[queenID].commands)
+			end
+		end)
+
+		describe("of a squad", function()
+			local TARGET = { x = 3500, y = 100, z = 3500 }
+
+			local function newSquad(life)
+				local units = {}
+				for i = 1, 4 do
+					units[i] = game:createUnit(SWARMER, 1000, 1000, PveSpawner.PVE_TEAM)
+				end
+				return units,
+					game.env.createSquad({
+						units = units,
+						role = "assault",
+						life = life or 100,
+						regroupenabled = true,
+						regrouping = false,
+						needsregroup = false,
+						needsrefresh = true,
+					})
+			end
+
+			-- Expects that each of the units got its last order since the given one, to a place near x, z.
+			local function assertOrdered(units, since, cmdID, x, z)
+				local last = {}
+				for i = since + 1, #game.orders do
+					last[game.orders[i].unitID] = game.orders[i]
+				end
+				for _, unitID in ipairs(units) do
+					local order = assert(last[unitID], "no order")
+					assert.equal(cmdID, order.cmdID)
+					assert.near(x, order.params[1], 256)
+					assert.near(z, order.params[3], 256)
+				end
+			end
+
+			before_each(function()
+				game.env.getRandomEnemyPos = function()
+					return TARGET, game.commanderID -- without a target unit it would look for another one
+				end
+			end)
+
+			it("send an idle unit on in the way of its squad, and only that unit", function()
+				local units = newSquad() -- an assault squad fights its way, others would only move
+				game:runTo(game.frame + 1)
+				local since = #game.orders
+				game.units[units[2]].commands = 0
+				game:runTo(game.frame + 600)
+				assertOrdered({ units[2] }, since, game.env.CMD.FIGHT, TARGET.x, TARGET.z)
+				assert.equal(since + 1, #game.orders)
+			end)
+
+			it("call it together when it is scattered, and send it on once it is not", function()
+				local CMD = game.env.CMD
+				local units = newSquad()
+				local since = #game.orders
+				game:runTo(game.frame + 1)
+				assertOrdered(units, since, CMD.FIGHT, TARGET.x, TARGET.z)
+
+				since = #game.orders
+				game.units[units[1]].x = 3000
+				game:runTo(game.frame + 3)
+				assertOrdered(units, since, CMD.MOVE, 1500, 1000)
+				assert.equal(since + 4, #game.orders)
+
+				since = #game.orders
+				game.units[units[1]].x = 1200
+				game:runTo(game.frame + 3)
+				assertOrdered(units, since, CMD.FIGHT, TARGET.x, TARGET.z)
+				assert.equal(since + 4, #game.orders)
+			end)
+
+			it("send it on when it may not regroup any more", function()
+				local units, squadID = newSquad(3)
+				game.units[units[1]].x = 3000
+				game:runTo(game.frame + 3)
+				local since = #game.orders
+				game.env.squadManagerKillerLoop()
+				game:runTo(game.frame + 3)
+				assertOrdered(units, since, game.env.CMD.FIGHT, TARGET.x, TARGET.z)
+				assert.is_number(squadID)
+			end)
+
+			it("follow it when a unit is idle at the old meeting point, without waiting for its turn", function()
+				local CMD = game.env.CMD
+				local SQUADS = 100 -- each has its turn every 300 frames
+				local units, squadID = newSquad()
+				for _ = 2, SQUADS do
+					newSquad()
+				end
+				game.units[units[1]].x = 3000
+				local function runToTurn()
+					repeat
+						game:runTo(game.frame + 1)
+					until (game.frame + 1) % (SQUADS * 3) == squadID * 3 % (SQUADS * 3)
+				end
+				game:runTo(game.frame + SQUADS)
+				runToTurn()
+
+				local since = #game.orders
+				game.units[units[1]].x = 3800
+				for i = 1, 3 do
+					game.units[units[i]].commands = 0
+				end
+				game:runTo(game.frame + 250)
+				assertOrdered(units, since, CMD.MOVE, 1700, 1000)
+
+				runToTurn()
+				since = #game.orders
+				game.units[units[1]].x = 1000
+				for i = 1, 3 do
+					game.units[units[i]].commands = 0
+				end
+				game:runTo(game.frame + 250)
+				assertOrdered(units, since, CMD.FIGHT, TARGET.x, TARGET.z)
+			end)
+
+			it("go to one squad per frame after new targets", function()
+				local env = game.env
+				local units = { (newSquad()), (newSquad()), (newSquad()) }
+				game:runTo(game.frame + 10)
+				for squadID = 1, 3 do
+					env.refreshSquad(squadID)
+				end
+				local before = #game.orders
+				for i = 1, 3 do
+					local since = #game.orders
+					game:runTo(game.frame + 1)
+					assertOrdered(units[i], since, env.CMD.FIGHT, TARGET.x, TARGET.z)
+					assert.equal(before + i * 4, #game.orders)
+				end
+			end)
 		end)
 
 		it("gives no orders to units that died in the last frame", function()
@@ -249,38 +746,39 @@ describe("raptor spawner", function()
 			assert.equal(before + #squads[1].units, #game.orders)
 		end)
 
-		it("gives buildings no orders, only one to a new hive that can repair", function()
-			local ordersOf = {}
-			for _, order in ipairs(game.orders) do
-				ordersOf[order.unitID] = (ordersOf[order.unitID] or 0) + 1
-			end
-			for _, unitID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM)) do
-				assert.equal(1, ordersOf[unitID])
-			end
-
+		it("gives buildings no orders, only one to a new turret that can repair", function()
+			local BUILDER = "raptor_turret_basic_t2_v1" -- as tweakdefs can make it
+			local custom = PveSpawner.withUnits(UNITS, { [BUILDER] = { builder = true, workertime = 100 } })
+			game = PveSpawner.newGame("raptor", custom, { raptor_difficulty = "epic" })
+			game:runTo(3000)
+			assert.is_true(#game:unitsOf(PveSpawner.PVE_TEAM) > 1) -- hives, which do not come in scum yet
 			game.env.GG.IsPosInRaptorScum = function()
 				return true
 			end
-			local turrets = {}
-			while #turrets == 0 and game.frame < 6000 do -- 6000 is still in the grace period
+			local builders, others = {}, {}
+			while (#builders == 0 or #others < 3) and game.frame < 6000 do -- 6000 is still in the grace period
 				game:runTo(game.frame + 30)
 				game.env.spawnCreepStructuresWave()
-				turrets = {}
+				builders, others = {}, {}
 				for _, unitID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM)) do
-					game.units[unitID].commands = 0
-					if game.created[unitID].name ~= HIVE then
-						turrets[#turrets + 1] = unitID
-					end
+					local units = game.created[unitID].name == BUILDER and builders or others
+					units[#units + 1] = unitID
 				end
 			end
-			assert.is_true(#turrets > 0)
-			game:runTo(game.frame + 600)
-			ordersOf = {}
+			assert.is_true(#builders > 0 and #others >= 3)
+			for _, unitID in ipairs(others) do
+				game.units[unitID].commands = 0
+			end
+			game:runTo(game.frame + 300)
+			local ordersOf = {}
 			for _, order in ipairs(game.orders) do
 				ordersOf[order.unitID] = (ordersOf[order.unitID] or 0) + 1
+				assert.equal(game.env.CMD.PATROL, order.cmdID)
 			end
-			assert.equal(1, ordersOf[hiveID])
-			for _, unitID in ipairs(turrets) do
+			for _, unitID in ipairs(builders) do
+				assert.equal(1, ordersOf[unitID])
+			end
+			for _, unitID in ipairs(others) do
 				assert.is_nil(ordersOf[unitID])
 			end
 		end)
@@ -372,6 +870,46 @@ describe("raptor spawner", function()
 			assert.equal(5, calls) -- the height of each of the five positions
 		end)
 
+		it("puts turrets only on flat ground without other units", function()
+			local flat, occupied = true, false
+			game = PveSpawner.newGame("raptor", UNITS, OPTIONS, {
+				GetGroundHeight = function(x)
+					return flat and 100 or x
+				end,
+				GetUnitsInRectangle = function()
+					return occupied and { 1 } or {}
+				end,
+			})
+			game:runTo(100)
+			game.env.GG.IsPosInRaptorScum = function()
+				return true
+			end
+			local function place()
+				return game.env.spawnCreepStructure("raptor_turret_basic_t2_v1", 96)
+			end
+			assert.is_number(place())
+			flat = false
+			assert.is_nil(place())
+			flat, occupied = true, true
+			assert.is_nil(place())
+		end)
+
+		it("runs a turret wave at a fixed interval", function()
+			local interval = math.ceil(PveSpawner.loadConfig("raptor", UNITS, OPTIONS).turretSpawnRate) * 30
+			local waves, expected = {}, {}
+			game.env.spawnCreepStructuresWave = function()
+				waves[#waves + 1] = game.frame
+			end
+			game:runTo(interval * 4)
+			for frame = interval, interval * 4, interval do
+				if frame > 900 then
+					expected[#expected + 1] = frame
+				end
+			end
+			assert.is_true(#expected > 1)
+			assert.same(expected, waves)
+		end)
+
 		it("tries to place one hive per second while there is none", function()
 			local tries = {}
 			game.env.SpawnBurrow = function()
@@ -394,6 +932,8 @@ describe("raptor spawner", function()
 	describe("damage", function()
 		local OTHER_TEAM = 2
 		local BERSERK = "raptor_land_swarmer_brood_t2_v1" -- charges with a chance of 1
+		local SKIRMISH = "raptor_land_swarmer_emp_t2_v1" -- retreats with a chance of 1
+		local SPECTRE = "raptor_land_swarmer_spectre_t3_v1"
 
 		local function preDamaged(unitID, damage, attackerID)
 			local unit, attacker = game.units[unitID], game.units[attackerID]
@@ -427,17 +967,6 @@ describe("raptor spawner", function()
 			)
 		end
 
-		local function runToQueen()
-			while game.rulesParams.BossFightStarted == 0 and game.frame < BOSS_LIMIT do
-				game:runTo(game.frame + 30)
-			end
-			for _, unitID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM)) do
-				if game.created[unitID].name == "raptor_queen_epic" then
-					return unitID
-				end
-			end
-		end
-
 		it("ignores fights between other teams", function()
 			game:runTo(100)
 			local victim = game:createUnit("armpw", 500, 500, PveSpawner.PLAYER_TEAM)
@@ -450,17 +979,77 @@ describe("raptor spawner", function()
 			assert.is_nil(game.env.UnitLifetimeResetTimeout[victim])
 		end)
 
-		it("still lets the raptor of another team charge", function()
-			game = PveSpawner.newGame("raptor", UNITS, OPTIONS, {
+		it("lets only its own raptors charge or retreat after a hit", function()
+			newGame({}, {
 				GetUnitSeparation = function()
 					return 100
 				end,
 			})
 			game:runTo(100)
-			local victim = game:createUnit("armpw", 500, 500, PveSpawner.PLAYER_TEAM)
-			local attacker = game:createUnit(BERSERK, 600, 500, OTHER_TEAM)
-			damaged(victim, attacker)
-			assert.equal(attacker, game.orders[#game.orders].unitID)
+			for _, name in ipairs({ BERSERK, SKIRMISH }) do
+				for _, team in ipairs({ OTHER_TEAM, PveSpawner.PVE_TEAM }) do
+					local victim = game:createUnit("armpw", 500, 500, PveSpawner.PLAYER_TEAM)
+					local attacker = game:createUnit(name, 600, 500, team)
+					local before = #game.orders
+					damaged(victim, attacker)
+					local ordered = game.orders[before + 1]
+					assert.equal(team == PveSpawner.PVE_TEAM and attacker or nil, ordered and ordered.unitID)
+				end
+			end
+		end)
+
+		it("lets a retreating raptor teleport only to where no unit stands", function()
+			local occupied, teleports = false, 0
+			newGame({}, {
+				GetUnitsInRectangle = function()
+					return occupied and { 1 } or {}
+				end,
+				GetUnitSeparation = function()
+					return 1e5 -- too far to charge
+				end,
+				SetUnitPosition = function()
+					teleports = teleports + 1
+				end,
+			})
+			game:runTo(100)
+			for i = 1, 2 do
+				occupied = i == 2
+				local attacker = game:createUnit(SPECTRE, 2100, 2000, PveSpawner.PVE_TEAM)
+				local before = #game.orders
+				for _ = 1, 1000 do -- it retreats with a chance of 0.25; a victim has one reaction per two seconds
+					damaged(game:createUnit("armpw", 2000, 2000, PveSpawner.PLAYER_TEAM), attacker)
+					if #game.orders > before then
+						break
+					end
+				end
+				local CMD = game.env.CMD
+				assert.equal(occupied and CMD.MOVE or CMD.STOP, game.orders[before + 1].cmdID)
+				assert.equal(1, teleports)
+			end
+		end)
+
+		it("staggers a queen faster with units that have a multiplier", function()
+			game = PveSpawner.newGame(
+				"raptor",
+				PveSpawner.withUnits(UNITS, {
+					hitter = {},
+					staggerer = { customparams = { bossStaggerMultiplier = 3 } },
+				}),
+				OPTIONS
+			)
+			local queenID = runToQueen()
+			game:runTo(game.frame + 60) -- her health is known
+			local params = game.rulesParams
+			local damage = PveSpawner.loadConfig("raptor", UNITS, OPTIONS).queenStagger.health * 0.1
+			local lost = {}
+			for i, name in ipairs({ "hitter", "staggerer" }) do
+				local before = params.raptorQueenStaggerPercentage
+				preDamaged(queenID, damage, game:createUnit(name, 500, 500, PveSpawner.PLAYER_TEAM))
+				game:runTo(game.frame + 30)
+				lost[i] = before - params.raptorQueenStaggerPercentage
+			end
+			assert.is_true(lost[1] >= 5)
+			assert.near(lost[1] * 3, lost[2], 2) -- whole percents
 		end)
 
 		it("still weakens the damage of and to a queen that was given away", function()
@@ -476,28 +1065,29 @@ describe("raptor spawner", function()
 		end)
 
 		it("shares the lightning of a stagger among the queens", function()
-			local QUEENS = 40
-			local options = { raptor_queen_count = QUEENS }
-			for key, value in pairs(OPTIONS) do
-				options[key] = value
+			local cases = {
+				{ queens = 1, burst = 50, perSecond = 10 },
+				{ queens = 40, burst = 7, perSecond = 7 },
+			}
+			for _, case in ipairs(cases) do
+				newGame({ raptor_queen_count = case.queens }, {
+					AddUnitDamage = function() end,
+				})
+				local queenID = runToQueen()
+				game:runTo(game.frame + case.queens * 30 + 30)
+				local bolts = 0
+				game.env.GG.SpawnEnvironmentalLightning = function()
+					bolts = bolts + 1
+				end
+				for _ = 1, 200 do
+					preDamaged(queenID, 1e6, game.commanderID)
+				end
+				game:runTo(game.frame + 30)
+				assert.is_true(game.rulesParams.raptorQueenStaggerActive)
+				assert.equal(case.queens * (case.burst + case.perSecond), bolts) -- both in the first second
+				game:runTo(game.frame + 30)
+				assert.equal(case.queens * (case.burst + case.perSecond * 2), bolts)
 			end
-			game = PveSpawner.newGame("raptor", UNITS, options, {
-				AddUnitDamage = function() end,
-			})
-			local queenID = runToQueen()
-			game:runTo(game.frame + QUEENS * 30 + 30)
-			local bolts = 0
-			game.env.GG.SpawnEnvironmentalLightning = function()
-				bolts = bolts + 1
-			end
-			for _ = 1, 200 do
-				preDamaged(queenID, 1e6, game.commanderID)
-			end
-			game:runTo(game.frame + 30)
-			assert.is_true(game.rulesParams.raptorQueenStaggerActive)
-			assert.equal(QUEENS * 7 * 2, bolts) -- the burst and the first second
-			game:runTo(game.frame + 30)
-			assert.equal(QUEENS * 7 * 3, bolts)
 		end)
 	end)
 end)

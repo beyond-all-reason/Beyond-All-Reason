@@ -103,8 +103,8 @@ end
 local function engineDef(id, name, raw)
 	local speed = raw.speed or 0
 	local canFly = raw.canfly == true
-	local isBuilding = not raw.movementclass and not canFly and speed <= 0 and (raw.yardmap or "") ~= ""
 	local isImmobile = not canFly and speed <= 0 -- the engine ignores the movement class of a unit without speed
+	local isBuilding = isImmobile and (raw.yardmap or "") ~= ""
 	local isBuilder = raw.builder == true and (raw.workertime or 0) > 0
 	local modCategories = {}
 	for category in (raw.category or ""):lower():gmatch("%S+") do
@@ -227,7 +227,7 @@ end
 ---@field rulesParams table<string, any>
 ---@field created table<integer, { frame: integer, name: string, team: integer, x: number, z: number, facing: integer }>
 ---@field events { frame: integer, [integer]: any }[]  the arguments of SendToUnsynced
----@field orders { frame: integer, unitID: integer, cmdID: integer }[]  without orders that only set a state
+---@field orders { frame: integer, unitID: integer, cmdID: integer, params: number[] }[]  without orders that only set a state
 local SpawnerGame = {}
 SpawnerGame.__index = SpawnerGame
 
@@ -399,7 +399,7 @@ local function engineFunctions(game, luaAI, modOptions)
 				unit.commands = unit.commands + 1
 			end
 			if cmdID ~= CMD.FIRE_STATE and cmdID < 1000 then
-				game.orders[#game.orders + 1] = { frame = game.frame, unitID = unitID, cmdID = cmdID }
+				game.orders[#game.orders + 1] = { frame = game.frame, unitID = unitID, cmdID = cmdID, params = params }
 			end
 		end,
 		ValidUnitID = function(unitID)
@@ -516,7 +516,7 @@ function PveSpawner.newGame(mode, defs, modOptions, engine)
 			RESURRECT = 125,
 			CAPTURE = 130,
 		},
-		Game = { mapSizeX = MAP_SIZE, mapSizeZ = MAP_SIZE, maxUnits = 2000, waterDamage = 0 },
+		Game = { mapSizeX = MAP_SIZE, mapSizeZ = MAP_SIZE, maxUnits = 2000, waterDamage = 0, gameSpeed = 30 },
 		BAR = {
 			Utilities = {
 				Gametype = {

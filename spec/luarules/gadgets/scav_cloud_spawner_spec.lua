@@ -2,6 +2,17 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local GADGET_PATH = "luarules/gadgets/scav_cloud_spawner.lua"
 local WRECK_HEIGHT = 7 -- tells the wrecks from the random positions the gadget also tests
+local UNIT_NAMES = {
+	"scavmist_scav",
+	"scavmistxl_scav",
+	"scavmistxxl_scav",
+	"armpw",
+	"armpw_scav",
+	"legmohocon",
+	"legmohocon_scav",
+	"corak",
+}
+local OVERRIDES = { legmohocon = "null" }
 
 local function noop() end
 
@@ -12,13 +23,27 @@ local function always(value)
 end
 
 local function loadGadget()
-	local world =
-		{ frame = 0, resurrected = 0, visits = {}, visited = 0, looked = 0, unitsCreated = {}, featuresDestroyed = {} }
+	local world = {
+		frame = 0,
+		wreckOf = "armpw",
+		resurrected = 0,
+		visits = {},
+		visited = 0,
+		looked = 0,
+		unitsCreated = {},
+		featuresDestroyed = {},
+	}
+	local unitDefs, unitDefNames = {}, {}
+	for id, name in ipairs(UNIT_NAMES) do
+		unitDefs[id] = { id = id, name = name, customParams = { scav_swap_override_created = OVERRIDES[name] } }
+		unitDefNames[name] = unitDefs[id]
+	end
 	local env = SpecEnv.new({
 		gadget = {},
 		gadgetHandler = { IsSyncedCode = always(true) },
 		BAR = { Utilities = { Gametype = { IsScavengers = always(true) }, GetScavTeamID = always(1) } },
-		UnitDefNames = { scavmist_scav = { id = 1 }, scavmistxl_scav = { id = 2 }, scavmistxxl_scav = { id = 3 } },
+		UnitDefs = unitDefs,
+		UnitDefNames = unitDefNames,
 		Game = { mapSizeX = 1024, mapSizeZ = 1024 },
 		SendToUnsynced = noop,
 		GG = {
@@ -41,13 +66,15 @@ local function loadGadget()
 			GetFeaturePosition = function(featureID)
 				return featureID, WRECK_HEIGHT, 0
 			end,
-			GetFeatureResurrect = always("armpw"),
+			GetFeatureResurrect = function()
+				return world.wreckOf, 2
+			end,
 			SetFeatureResurrect = noop,
 			GetFeatureHealth = function()
 				return 100, 100, world.resurrected
 			end,
-			CreateUnit = function(name)
-				table.insert(world.unitsCreated, name)
+			CreateUnit = function(name, x, _, _, facing, team)
+				table.insert(world.unitsCreated, { name, x, facing, team })
 			end,
 			DestroyFeature = function(featureID)
 				table.insert(world.featuresDestroyed, featureID)
@@ -99,14 +126,25 @@ describe("scavenger cloud", function()
 		assert.equal(1, #world.visits[61])
 	end)
 
-	it("turns a wreck into a scavenger unit once it is resurrected", function()
+	it("turns a resurrected wreck into the scavenger version of its unit, once", function()
 		local world, gadget = loadGadget()
 		gadget:FeatureCreated(5, 0)
 		world.runFrames(30)
 		assert.same({}, world.unitsCreated)
 		world.resurrected = 1
 		world.runFrames(60)
-		assert.same({ "armpw" }, world.unitsCreated)
+		assert.same({ { "armpw_scav", 5, 2, 1 } }, world.unitsCreated)
 		assert.same({ 5 }, world.featuresDestroyed)
+	end)
+
+	it("creates the unit itself when it has no scavenger version or its own swap rule", function()
+		for _, name in ipairs({ "corak", "legmohocon", "armpw_scav" }) do
+			local world, gadget = loadGadget()
+			world.wreckOf = name
+			gadget:FeatureCreated(5, 0)
+			world.resurrected = 1
+			world.runFrames(60)
+			assert.same({ { name, 5, 2, 1 } }, world.unitsCreated)
+		end
 	end)
 end)

@@ -156,8 +156,9 @@ if gadgetHandler:IsSyncedCode() then
 	local spawnAreaMultiplier = 2
 	local gameOver = nil
 	local humanTeams = {}
+	local maxSpawnDelay = 200 -- frames; more than 400 waiting units go faster than 2 per frame
 	local function newSpawnQueue()
-		return WorkQueue.newQueue("scavSpawnQueue", 2, 600) -- 2 units per frame, all of them within 600 frames
+		return WorkQueue.newQueue("scavSpawnQueue", 2, maxSpawnDelay)
 	end
 	local spawnQueue = newSpawnQueue()
 	local deathQueue = {}
@@ -217,17 +218,13 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		return UnitDefNames[def.name .. "_scav"] and def.name .. "_scav"
 	end
-	local isStatic = {} -- defs that cannot follow orders to move or fight
+	local isStatic = {} -- defs that cannot follow orders to move or fight; a factory passes them on to what it builds
 	local captureProgressBase = {} -- per-def part of the capture speed formula (see the capture pass in GameFrame)
 	for udefID, def in ipairs(UnitDefs) do
-		if def.customParams.bossStaggerMultiplier then
-			UnitDefStaggerMultiplier[udefID] = tonumber(def.customParams.bossStaggerMultiplier)
-		else
-			UnitDefStaggerMultiplier[udefID] = 1
-		end
+		UnitDefStaggerMultiplier[udefID] = tonumber(def.customParams.bossstaggermultiplier) or 1
 		swapWhenCreated[udefID] = getSwap(def, def.customParams.scav_swap_override_created)
 		swapWhenCaptured[udefID] = getSwap(def, def.customParams.scav_swap_override_captured)
-		isStatic[udefID] = not def.canMove or def.speed == 0
+		isStatic[udefID] = (not def.canMove or def.speed == 0) and not def.isFactory
 		captureProgressBase[udefID] = 0.016667 * (3 / math.ceil(math.sqrt(math.sqrt(def.health))))
 	end
 
@@ -295,8 +292,8 @@ if gadgetHandler:IsSyncedCode() then
 				local units = GetTeamUnits(scavAllies[i])
 				for u = 1, #units do
 					DestroyUnit(units[u], false, true)
-					Spring.KillTeam(scavAllies[i])
 				end
+				Spring.KillTeam(scavAllies[i])
 			end
 		end
 	end
@@ -394,6 +391,7 @@ if gadgetHandler:IsSyncedCode() then
 		nKilledBosses = 0
 		nTotalBosses = nTotalBosses + 1
 		SetGameRulesParam("scavBossesTotal", nTotalBosses)
+		SetGameRulesParam("scavBossesKilled", nKilledBosses)
 		bossResistance = {}
 		aliveBossesMaxHealth = 0
 		bosses.resistances = bossResistance
@@ -1569,10 +1567,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 				y = GetGroundHeight(x, z)
 
-				canSpawnBoss = positionCheckLibrary.StartboxCheck(x, y, z, scavAllyTeamID)
-				if canSpawnBoss then
-					canSpawnBoss = positionCheckLibrary.FlatAreaCheck(x, y, z, 128, 30, true)
-				end
+				canSpawnBoss = positionCheckLibrary.FlatAreaCheck(x, y, z, 128, 30, true)
 				if canSpawnBoss then
 					canSpawnBoss = positionCheckLibrary.MapEdgeCheck(x, y, z, 128)
 				end
@@ -1983,8 +1978,8 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		-- The next wave waits until all units are created, so take at most a third of the time until it is due.
-		spawnQueue.maxDelay =
-			math.clamp(math.floor(config.scavSpawnRate * waveParameters.waveTimeMultiplier * 10), 1, 600)
+		local framesToNextWave = config.scavSpawnRate * waveParameters.waveTimeMultiplier * Game.gameSpeed
+		spawnQueue.maxDelay = math.clamp(math.floor(framesToNextWave / 3), 1, maxSpawnDelay)
 
 		return cCount
 	end
@@ -2278,6 +2273,7 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 
+				local staggerMult = UnitDefStaggerMultiplier[attackerDefID]
 				attackerDefID = tostring(attackerDefID)
 				local resistMult = config.bossResistanceMult
 				if not bossResistance[attackerDefID] then
@@ -2296,21 +2292,12 @@ if gadgetHandler:IsSyncedCode() then
 					damage = damage - (damage * resistPercent)
 				end
 
-				if UnitDefStaggerMultiplier[attackerDefID] then
-					bossStagger.CurrentHealth = bossStagger.CurrentHealth
-						- (
-							(
-								math.max(damage * 0.25, math.min((damage * (1 - resistPercent) * 2), damage))
-								/ math.sqrt(nTotalBosses)
-							) * UnitDefStaggerMultiplier[attackerDefID]
-						)
-				else
-					bossStagger.CurrentHealth = bossStagger.CurrentHealth
-						- (
-							math.max(damage * 0.25, math.min((damage * (1 - resistPercent) * 2), damage))
-							/ math.sqrt(nTotalBosses)
-						)
-				end
+				bossStagger.CurrentHealth = bossStagger.CurrentHealth
+					- (
+						math.max(damage * 0.25, math.min((damage * (1 - resistPercent) * 2), damage))
+						/ math.sqrt(nTotalBosses)
+						* staggerMult
+					)
 
 				if bossStagger.currentlyStaggered then
 					damage = damage - (damage * resistPercent * 0.5)
@@ -2565,6 +2552,12 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	function gadget:Initialize()
+		if GetGameFrame > 0 then -- reloaded during the game, so there is no GameStart
+			gadget:SetInitialSpawnBox()
+		end
+	end
+
 	function gadget:GameStart()
 		gadget:SetInitialSpawnBox()
 	end
@@ -2611,7 +2604,6 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	-- Returns false when no unit of the squad is left.
 	local function finishSquad()
 		local units = squadCreationQueue.units
 		for i = #units, 1, -1 do
@@ -2620,15 +2612,17 @@ if gadgetHandler:IsSyncedCode() then
 			end
 		end
 		if #units > 0 then
-			createSquad(squadCreationQueue)
+			local squadID = createSquad(squadCreationQueue)
+			local target = squadsTable[squadID].target
+			squadCommanderGiveOrders(squadID, target.x, target.y, target.z)
 		end
 		squadCreationQueue = table.copy(squadCreationQueueDefaults)
-		return #units > 0
 	end
 
-	-- Returns how much of spawnQueue.perFrame it used.
 	local function spawnQueuedScav(defs)
-		local squadDone = defs.squadID == 1 and finishSquad()
+		if defs.squadID == 1 then
+			finishSquad()
+		end
 		if GetUnitIsDead(defs.burrow) ~= false or not UnitDefNames[defs.unitName] then
 			return 0
 		end
@@ -2672,7 +2666,6 @@ if gadgetHandler:IsSyncedCode() then
 
 			setScavXP(unitID)
 		end
-		return squadDone and spawnQueue.perFrame or 1
 	end
 
 	function SpawnScavs()
@@ -3113,7 +3106,7 @@ if gadgetHandler:IsSyncedCode() then
 			squadPotentialTarget:Remove(unitID)
 			squadPotentialHighValueTarget:Remove(unitID)
 			capturableUnits[unitID % 4][unitID] = nil
-			for squad in ipairs(unitTargetPool) do
+			for squad = 1, #squadsTable do -- squads without a target are holes
 				if unitTargetPool[squad] == unitID then
 					refreshSquad(squad)
 				end
@@ -3181,7 +3174,7 @@ if gadgetHandler:IsSyncedCode() then
 		squadPotentialTarget:Remove(unitID)
 		squadPotentialHighValueTarget:Remove(unitID)
 		capturableUnits[unitID % 4][unitID] = nil
-		for squad in ipairs(unitTargetPool) do
+		for squad = 1, #squadsTable do -- squads without a target are holes
 			if unitTargetPool[squad] == unitID then
 				refreshSquad(squad)
 			end
@@ -3309,14 +3302,8 @@ if gadgetHandler:IsSyncedCode() then
 	-- 	end
 	-- end
 else -- UNSYNCED
-	local hasScavEvent = false
-
-	function HasScavEvent(ce)
-		hasScavEvent = (ce ~= "0")
-	end
-
 	function WrapToLuaUI(_, type, num, tech)
-		if hasScavEvent then
+		if Script.LuaUI("ScavEvent") then
 			local scavEventArgs = {}
 			if type ~= nil then
 				scavEventArgs.type = type
@@ -3333,10 +3320,5 @@ else -- UNSYNCED
 
 	function gadget:Initialize()
 		gadgetHandler:AddSyncAction("ScavEvent", WrapToLuaUI)
-		gadgetHandler:AddChatAction("HasScavEvent", HasScavEvent, "toggles hasScavEvent setting")
-	end
-
-	function gadget:Shutdown()
-		gadgetHandler:RemoveChatAction("HasScavEvent")
 	end
 end

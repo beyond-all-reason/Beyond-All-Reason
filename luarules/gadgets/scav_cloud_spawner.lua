@@ -33,6 +33,13 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 		[UnitDefNames.scavmistxl_scav.id] = true,
 		[UnitDefNames.scavmistxxl_scav.id] = true,
 	}
+	-- [unit name] = its scavenger version, created at once. Units with an override are left to the swap of the scav spawner.
+	local revivedAs = {}
+	for _, def in pairs(UnitDefs) do
+		if not def.customParams.scav_swap_override_created and UnitDefNames[def.name .. "_scav"] then
+			revivedAs[def.name] = def.name .. "_scav"
+		end
+	end
 
 	require("common/wav")
 	local cooldown = 0 -- 1 minute cooldown at the start
@@ -165,7 +172,8 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 						)
 					end
 					if data.lastResurrectionCheck >= 1 then
-						spCreateUnit(data.resurrectable, posx, posy, posz, data.facing, scavTeamID)
+						local unitName = revivedAs[data.resurrectable] or data.resurrectable
+						spCreateUnit(unitName, posx, posy, posz, data.facing, scavTeamID)
 						spDestroyFeature(featureID)
 					end
 					data.lastResurrectionCheck = select(3, spGetFeatureHealth(featureID))

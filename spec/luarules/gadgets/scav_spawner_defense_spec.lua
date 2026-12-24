@@ -1,4 +1,7 @@
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
+local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+
+local GADGET_PATH = "luarules/gadgets/scav_spawner_defense.lua"
 
 local UNITS = PveSpawner.realDefs()
 -- the shortest grace period and boss time a host can set; the grace period of this difficulty is two minutes
@@ -86,12 +89,16 @@ describe("scavenger spawner", function()
 		assert.equal(#beacons - 1, game.rulesParams.scav_hiveCount)
 	end)
 
-	it("loses the game when its boss is killed", function()
-		local params = game.rulesParams
-		while params.BossFightStarted == 0 and game.frame < BOSS_LIMIT do
+	local function runToBoss()
+		while game.rulesParams.BossFightStarted == 0 and game.frame < BOSS_LIMIT do
 			game:runTo(game.frame + 30)
 		end
-		assert.equal(1, params.BossFightStarted)
+		assert.equal(1, game.rulesParams.BossFightStarted)
+	end
+
+	it("loses the game when its boss is killed", function()
+		local params = game.rulesParams
+		runToBoss()
 		assert.is_true(params.scavBossHealth > 0)
 		assert.is_nil(game.deadTeams[PveSpawner.PVE_TEAM])
 
@@ -100,7 +107,172 @@ describe("scavenger spawner", function()
 		end
 		assert.equal(0, params.BossFightStarted)
 		assert.is_true(game.deadTeams[PveSpawner.PVE_TEAM])
+		assert.equal(1, params.scavBossesKilled)
 		game:runTo(game.frame + 30)
+	end)
+
+	it("starts again without killed bosses in an endless game", function()
+		game = PveSpawner.newGame("scav", UNITS, {
+			scav_difficulty = "epic",
+			scav_graceperiodmult = 0.1,
+			scav_bosstimemult = 0.1,
+			scav_endless = true,
+		})
+		local params = game.rulesParams
+		runToBoss()
+		local boss = next(Json.decode(params.pveBossInfo).statuses)
+		game:destroyUnit(tonumber(boss), game.commanderID)
+		assert.equal(0, params.BossFightStarted)
+		assert.equal(0, params.scavBossHealth)
+		assert.equal(2, params.scavBossesTotal)
+		assert.equal(0, params.scavBossesKilled)
+		assert.is_nil(game.deadTeams[PveSpawner.PVE_TEAM])
+	end)
+
+	it("puts a boss without a beacon into its start box, even where players see it", function()
+		game = PveSpawner.newGame("scav", UNITS, OPTIONS, {
+			IsPosInLos = function()
+				return true
+			end,
+		})
+		game:runTo(1)
+		assert.equal(0, #game:unitsOf(PveSpawner.PVE_TEAM))
+		local boss = game.created[game.env.SpawnBoss()]
+		local xMin, zMin, xMax, zMax = unpack(PveSpawner.PVE_BOX)
+		assert.is_true(boss.x >= xMin and boss.x <= xMax and boss.z >= zMin and boss.z <= zMax)
+	end)
+
+	it("goes on after the gadget is reloaded during the game", function()
+		game:runTo(GRACE_END + 300)
+		SpecEnv.include(game.env, GADGET_PATH)
+		game:callin("Initialize")
+		for _, unitID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM)) do
+			game:destroyUnit(unitID, game.commanderID)
+		end
+		local before = #game.created
+		game:runTo(game.frame + 600) -- spawnChance can leave several tries without a beacon
+		assert.is_true(#game.created > before)
+		assert.is_true(isBeacon(game.created[before + 1]))
+	end)
+
+	it("removes the other AIs of its ally team, with or without units", function()
+		for units = 0, 2 do
+			local OTHER_AI = 3
+			game = PveSpawner.newGame("scav", UNITS, OPTIONS, {
+				GetTeamList = function(allyTeamID)
+					if allyTeamID == PveSpawner.PVE_TEAM then
+						return { PveSpawner.PVE_TEAM, OTHER_AI }
+					end
+					return allyTeamID and { allyTeamID } or { PveSpawner.PLAYER_TEAM, PveSpawner.PVE_TEAM, OTHER_AI, 2 }
+				end,
+				GetTeamLuaAI = function(teamID)
+					return (teamID == PveSpawner.PVE_TEAM or teamID == OTHER_AI) and "ScavengersAI" or nil
+				end,
+			})
+			for i = 1, units do
+				game:createUnit("armpw", 3000 + i * 64, 3000, OTHER_AI)
+			end
+			game:runTo(3)
+			assert.is_true(game.deadTeams[OTHER_AI])
+			assert.is_nil(game.deadTeams[PveSpawner.PVE_TEAM])
+			assert.equal(0, #game:unitsOf(OTHER_AI))
+		end
+	end)
+
+	describe("events", function()
+		local widgetListens, chatActions, relay, received
+
+		before_each(function()
+			widgetListens, chatActions, received = true, 0, {}
+			local env = game.env
+			env.gadget = {}
+			env.gadgetHandler = {
+				IsSyncedCode = function()
+					return false
+				end,
+				AddSyncAction = function(_, name, action)
+					assert.equal("ScavEvent", name)
+					relay = action
+				end,
+				AddChatAction = function()
+					chatActions = chatActions + 1
+				end,
+			}
+			env.Script = {
+				LuaUI = setmetatable({}, {
+					__call = function(_, name)
+						return name == "ScavEvent" and widgetListens
+					end,
+					__index = function(_, name)
+						assert(name == "ScavEvent" and widgetListens, "no widget has this callin")
+						return function(event)
+							received[#received + 1] = event
+						end
+					end,
+				}),
+			}
+			SpecEnv.include(env, GADGET_PATH)
+			env.gadget:Initialize()
+		end)
+
+		it("reach the widgets that listen for them, without asking for it", function()
+			relay("ScavEvent", "wave", 12)
+			relay("ScavEvent", "firstWave")
+			relay("ScavEvent", "bossResistance", 34, 2)
+			assert.same({
+				{ type = "wave", number = 12 },
+				{ type = "firstWave" },
+				{ type = "bossResistance", number = 34, tech = 2 },
+			}, received)
+			assert.equal(0, chatActions)
+		end)
+
+		it("are not sent when no widget listens", function()
+			widgetListens = false
+			relay("ScavEvent", "wave", 12)
+			assert.same({}, received)
+		end)
+	end)
+
+	describe("squad targets", function()
+		local first, second, target, refreshed
+
+		before_each(function()
+			game = PveSpawner.newGame("scav", UNITS, { scav_difficulty = "epic" }) -- two minutes without waves
+			game:runTo(1) -- removes what the team started with; there is no unit to target
+			target = nil
+			game.env.getRandomEnemyPos = function()
+				return { x = 600, y = 100, z = 600 }, target
+			end
+			first, second = nil, nil
+			for i = 1, 2 do
+				local unitID = game:createUnit("armpw_scav", 3000, 3000 + i * 100, PveSpawner.PVE_TEAM)
+				first, second = second, game.env.createSquad({ units = { unitID }, role = "raid", needsrefresh = true })
+				target = game:createUnit("armfus", 600, 600, PveSpawner.PLAYER_TEAM)
+			end
+			game.env.refreshSquad(second) -- the first squad stays without a target
+			refreshed = {}
+			local refreshSquad = game.env.refreshSquad
+			game.env.refreshSquad = function(squadID)
+				refreshed[#refreshed + 1] = squadID
+				refreshSquad(squadID)
+			end
+		end)
+
+		it("are replaced when they die, also behind a squad without a target", function()
+			game:destroyUnit(target)
+			assert.same({ second }, refreshed)
+		end)
+
+		it("are replaced when they are captured, also behind a squad without a target", function()
+			game:transferUnit(target, PveSpawner.PVE_TEAM)
+			assert.same({ second }, refreshed)
+		end)
+
+		it("are looked for again by squads that found none", function()
+			game:runTo(game.frame + 3000) -- one chance in 100 per frame
+			assert.same({ first }, refreshed)
+		end)
 	end)
 
 	describe("orders", function()
@@ -156,10 +328,36 @@ describe("scavenger spawner", function()
 			assert.equal(#squad, #game.orders)
 		end)
 
-		it("are not given to units that cannot move", function()
-			local static = { [game:createUnit("corllt_scav", 3000, 3400, PveSpawner.PVE_TEAM)] = true }
-			static[game:createUnit("armlab_scav", 3200, 3400, PveSpawner.PVE_TEAM)] = true
+		it("send the idle unit of a scattered squad to the middle of the squad", function()
+			for i, unitID in ipairs(squad) do
+				game.units[unitID].x = 1500 + i * 400
+			end
+			game.env.createSquad({ units = squad, role = "raid", regroupenabled = true, needsrefresh = true })
+			runUntilOrdered(squad)
+			clearOrders({ squad[2] })
+			runUntilOrdered(squad)
+			assert.is_true(#game.orders > 0)
+			for _, order in ipairs(game.orders) do
+				assert.equal(squad[2], order.unitID)
+				assert.near(2700, order.params[1], 256)
+				assert.near(3000, order.params[3], 256)
+			end
+		end)
+
+		it("are not given to units that cannot move, except the rally point of a factory, once", function()
+			local rallies = 0
+			local lab = game:createUnit("armlab_scav", 3200, 3400, PveSpawner.PVE_TEAM)
+			local static = {}
+			for i, name in ipairs({ "corllt_scav", "leghive_scav" }) do -- the second one has canMove, but no speed
+				static[game:createUnit(name, 2900 + i * 100, 3400, PveSpawner.PVE_TEAM)] = true
+			end
 			game:runTo(2000)
+			for _, order in ipairs(game.orders) do
+				if order.unitID == lab and order.cmdID == game.env.CMD.MOVE then
+					rallies = rallies + 1
+				end
+			end
+			assert.equal(1, rallies)
 			for unitID, unit in ipairs(game.created) do
 				static[unitID] = static[unitID] or isBeacon(unit) or nil
 			end
@@ -168,7 +366,7 @@ describe("scavenger spawner", function()
 			end
 		end)
 
-		it("are given once to new factories, and not to new turrets", function()
+		it("give each new factory one rally point, and nothing to new turrets", function()
 			game = PveSpawner.newGame("scav", UNITS, OPTIONS)
 			while game.rulesParams.scavTechAnger < 25 and game.frame < BOSS_LIMIT do -- factories come with anger
 				game:runTo(game.frame + 30)
@@ -181,14 +379,18 @@ describe("scavenger spawner", function()
 			for _ = 1, 100 do
 				game.env.spawnCreepStructuresWave()
 			end
-			local factories = 0
-			for _, order in ipairs(game.orders) do
-				local def = game.units[order.unitID].def
-				assert.is_true(def.isFactory, def.name)
-				factories = factories + 1
+			local expected, ordered = {}, {}
+			for unitID = before + 1, #game.created do
+				if game.units[unitID].def.isFactory then
+					expected[#expected + 1] = { unitID, game.env.CMD.FIGHT }
+				end
 			end
-			assert.is_true(factories > 0)
-			assert.is_true(#game.created - before > factories)
+			for i, order in ipairs(game.orders) do
+				ordered[i] = { order.unitID, order.cmdID }
+			end
+			assert.is_true(#expected > 0)
+			assert.is_true(#game.created - before > #expected)
+			assert.same(expected, ordered)
 		end)
 	end)
 
@@ -224,6 +426,71 @@ describe("scavenger spawner", function()
 			end
 		end)
 
+		it("gives a burrow on a shoreline waves of the surface at its centre", function()
+			local config = PveSpawner.loadConfig("scav", UNITS, OPTIONS)
+			local isCommander = {}
+			for _, group in ipairs({ "commanders", "decoyCommanders" }) do
+				for name in pairs(config.squadSpawnOptionsTable[group]) do
+					isCommander[name] = true
+				end
+			end
+			for surface, x in pairs({ Sea = 2990, Land = 3010 }) do
+				local allowed = {}
+				for name, pool in pairs(config.squadSpawnOptionsTable) do
+					for _, squad in ipairs(name:find(surface .. "$") and pool or {}) do
+						for _, entry in ipairs(squad.units) do
+							allowed[entry.unit] = true
+						end
+					end
+				end
+				game = PveSpawner.newGame("scav", UNITS, OPTIONS, {
+					GetGroundHeight = function(posX)
+						return posX < 3000 and -50 or 100
+					end,
+				})
+				game.env.SpawnMinions = function() end
+				game.env.SpawnBurrow = function() -- the only beacon is the one on the shoreline
+					if #game:unitsOf(PveSpawner.PVE_TEAM) == 0 then
+						local beacon = game:createUnit("scavbeacon_t1_scav", x, 2000, PveSpawner.PVE_TEAM)
+						game.env.SetupBurrow(beacon, x, 100, 2000)
+						return true
+					end
+				end
+				game:runTo(GRACE_END + 600)
+				local units = 0
+				for unitID = 2, #game.created do
+					local name = game.created[unitID].name
+					if not isBeacon(game.created[unitID]) and not isCommander[name] then
+						assert.is_true(allowed[name], surface .. " " .. name)
+						units = units + 1
+					end
+				end
+				assert.is_true(units > 0)
+			end
+		end)
+
+		it("puts a turret on its own surface only", function()
+			game = PveSpawner.newGame("scav", UNITS, OPTIONS, {
+				GetGroundHeight = function(x)
+					return x < 2000 and -50 or 100
+				end,
+			})
+			game.env.GG.IsPosInRaptorScum = function()
+				return 1
+			end
+			local turrets = { land = { "corllt_scav", 0 }, sea = { "armtl_scav", 0 } }
+			for surface, turret in pairs(turrets) do
+				for _ = 1, 30 do
+					local unitID = game.env.spawnCreepStructure(turret[1], { surfaceType = surface }, 128)
+					if unitID then
+						assert.equal(surface, game.created[unitID].x < 2000 and "sea" or "land")
+						turret[2] = turret[2] + 1
+					end
+				end
+				assert.is_true(turret[2] > 0)
+			end
+		end)
+
 		it("looks for units around a new turret only where there is scum", function()
 			local queries = 0
 			game = PveSpawner.newGame("scav", UNITS, OPTIONS, {
@@ -252,6 +519,21 @@ describe("scavenger spawner", function()
 			assert.equal(0, waves)
 			game:runTo(game.frame + 2)
 			assert.equal(1, waves)
+		end)
+
+		it("adds a beacon while there are too few, then one per spawn interval", function()
+			local searches = {}
+			game.env.SpawnBurrow = function()
+				searches[#searches + 1] = game.frame
+				local x = 2100 + #searches * 100
+				game.env.SetupBurrow(game:createUnit("scavbeacon_t1_scav", x, 2000, PveSpawner.PVE_TEAM), x, 100, 2000)
+				return true
+			end
+			game:runTo(GRACE_END)
+			assert.equal(4, #searches)
+			game:runTo(GRACE_END + 95 * 30) -- burrowSpawnRate of this difficulty is 90 seconds
+			assert.equal(5, #searches)
+			assert.is_true(searches[5] - searches[4] > 90 * 30)
 		end)
 
 		it("looks for a place for a beacon at most once per second", function()
@@ -337,9 +619,22 @@ describe("scavenger spawner", function()
 			assert.equal(50, info.playerDamages[tostring(PveSpawner.PLAYER_TEAM)])
 		end)
 
-		it("share a limited number of lightning bolts when they are staggered", function()
+		it("do not stop the spawner when one is gone without having died", function()
+			startWithBosses(UNITS, 2)
+			local statuses = Json.decode(game.rulesParams.pveBossInfo).statuses
+			local gone, left = next(statuses), nil
+			left = next(statuses, gone)
+			game.units[tonumber(gone)] = nil
+			game:runTo(game.frame + 60)
+			statuses = Json.decode(game.rulesParams.pveBossInfo).statuses
+			assert.is_true(statuses[gone].isDead)
+			assert.is_nil(statuses[left].isDead)
+			assert.is_true(game.rulesParams.scavBossHealth > 0)
+		end)
+
+		local function withStaggeringBoss(added)
 			local bossName = PveSpawner.loadConfig("scav", UNITS, OPTIONS).bossName
-			local units = PveSpawner.withUnits(UNITS, {})
+			local units = PveSpawner.withUnits(UNITS, added)
 			local boss = units.byName[bossName]
 			local params = {}
 			for key, value in pairs(boss.customParams) do
@@ -347,7 +642,30 @@ describe("scavenger spawner", function()
 			end
 			units.byName[bossName] = setmetatable({ customParams = params }, { __index = boss })
 			units.byID[boss.id] = units.byName[bossName]
+			return units, boss
+		end
 
+		it("are staggered faster by units with a multiplier", function()
+			local units = withStaggeringBoss({
+				hitter = { health = 100, customparams = { techlevel = 1 } },
+				staggerer = { health = 100, customparams = { techlevel = 1, bossStaggerMultiplier = 3 } },
+			})
+			local damage = PveSpawner.loadConfig("scav", UNITS, OPTIONS).bossStagger.health * 0.1
+			local lost = {}
+			for _, name in ipairs({ "hitter", "staggerer" }) do
+				startWithBosses(units, 1)
+				local before = game.rulesParams.scavBossStaggerPercentage
+				local bossID = tonumber((next(Json.decode(game.rulesParams.pveBossInfo).statuses)))
+				hit(bossID, game:createUnit(name, 600, 600, PveSpawner.PLAYER_TEAM), damage)
+				game:runTo(game.frame + 30)
+				lost[name] = before - game.rulesParams.scavBossStaggerPercentage
+			end
+			assert.is_true(lost.hitter > 5)
+			assert.near(lost.hitter * 3, lost.staggerer, 3) -- whole percents
+		end)
+
+		it("share a limited number of lightning bolts when they are staggered", function()
+			local units, boss = withStaggeringBoss({})
 			startWithBosses(units, 20)
 			local bosses = game:unitsOf(PveSpawner.PVE_TEAM, boss.id)
 			assert.equal(20, #bosses)
@@ -452,18 +770,137 @@ describe("scavenger spawner", function()
 			assert.equal("armpw_scav", replacements[1].name)
 		end)
 
-		it("are replaced a few per frame", function()
-			for i = 1, 30 do
-				game:createUnit("armpw", 2500 + i * 32, 3000, SCAVS)
+		it("follow one override when they are created and another when they are captured", function()
+			local units = PveSpawner.withUnits(UNITS, {
+				mex = {
+					health = 100,
+					customparams = {
+						techlevel = 1,
+						scav_swap_override_created = "delete",
+						scav_swap_override_captured = "armmex_scav",
+					},
+				},
+			})
+			game = PveSpawner.newGame("scav", units, OPTIONS)
+			game:runTo(1)
+			game:createUnit("mex", 3000, 3000, SCAVS)
+			local captured = game:createUnit("mex", 3200, 3200, PLAYER)
+			game:transferUnit(captured, SCAVS)
+			local before = #game.created
+			game:runTo(game.frame + 2)
+			local replacements = createdSince(before)
+			assert.equal(1, #replacements)
+			assert.same({ "armmex_scav", 3200 }, { replacements[1].name, replacements[1].x })
+		end)
+
+		it("are replaced a few per frame, but within 27 frames", function()
+			for _, case in ipairs({
+				{ units = 30, perFrame = 3, frames = 10 },
+				{ units = 120, perFrame = 5, frames = 27 },
+			}) do
+				for i = 1, case.units do
+					game:createUnit("armpw", 200 + i * 32, 3000, SCAVS)
+				end
+				local before, start = #game.created, game.frame
+				game:runTo(start + 30)
+				local perFrame = {}
+				for _, unit in ipairs(createdSince(before)) do
+					perFrame[unit.frame] = (perFrame[unit.frame] or 0) + 1
+					assert.is_true(perFrame[unit.frame] <= case.perFrame)
+					assert.is_true(unit.frame - start <= case.frames)
+				end
+				assert.equal(case.units, #createdSince(before))
 			end
+		end)
+
+		it("are left as they are once the game is over, and queued units are not created", function()
+			local unitID = game:createUnit("armpw", 3000, 3000, SCAVS)
+			local beacon = game:createUnit("scavbeacon_t1_scav", 3000, 3400, SCAVS)
+			game.env.SpawnRandomOffWaveSquad(beacon, "armpw_scav", 5)
+			game:callin("GameOver")
 			local before = #game.created
 			game:runTo(game.frame + 30)
-			local perFrame = {}
-			for _, unit in ipairs(createdSince(before)) do
-				perFrame[unit.frame] = (perFrame[unit.frame] or 0) + 1
-				assert.is_true(perFrame[unit.frame] <= 3)
+			assert.equal(before, #game.created)
+			assert.is_nil(game.units[unitID].isDead)
+		end)
+
+		local function isCapturable(unitID)
+			local found = false
+			for remainder = 0, 3 do
+				if game.env.capturableUnits[remainder][unitID] then
+					assert.equal(unitID % 4, remainder)
+					found = true
+				end
 			end
-			assert.equal(30, #createdSince(before))
+			return found
+		end
+
+		it("can be captured while they live and belong to others", function()
+			for i = 1, 4 do
+				game:callin("UnitCreated", 5000 + i, UNITS.byName.armsolar.id, PLAYER) -- not finished yet
+				assert.is_true(isCapturable(5000 + i))
+				game:callin("UnitDestroyed", 5000 + i, UNITS.byName.armsolar.id, PLAYER)
+
+				local unitID = game:createUnit("armpw_scav", 3000, 3000, PLAYER)
+				assert.is_true(isCapturable(unitID))
+				game:transferUnit(unitID, SCAVS)
+				assert.is_false(isCapturable(unitID))
+				game:transferUnit(unitID, PLAYER)
+				assert.is_true(isCapturable(unitID))
+				game:destroyUnit(unitID)
+				assert.is_false(isCapturable(unitID))
+			end
+			assert.is_false(isCapturable(game:createUnit("armpw_scav", 3000, 3000, SCAVS)))
+		end)
+
+		it("are given to the scavengers at the end of the capture, and replaced", function()
+			for _, refused in ipairs({ false, true }) do
+				local level = 0.9
+				local steps = {}
+				local engine = {
+					GetUnitHealth = function(unitID)
+						local unit = game.units[tonumber(unitID)]
+						if unit then
+							return unit.health, unit.def.health, 0, unit.def.name == "armsolar" and level or 0, 1
+						end
+					end,
+					SetUnitHealth = function(unitID, health)
+						if type(health) == "table" and health.capture and game.units[unitID].def.name == "armsolar" then
+							steps[#steps + 1] = health.capture - level
+							level = health.capture
+						end
+					end,
+				}
+				if refused then
+					engine.TransferUnit = function() end
+				end
+				game = PveSpawner.newGame("scav", UNITS, OPTIONS, engine)
+				game.env.GG.IsPosInRaptorScum = function()
+					return 1
+				end
+				game:runTo(1)
+				local unitID = game:createUnit("armsolar", 600, 600, PLAYER)
+				local health = game.units[unitID].def.health
+				-- the speed at the lowest anger, see captureProgressBase
+				local step = math.min(0.05, 0.016667 * (3 / math.ceil(math.sqrt(math.sqrt(health)))) * 0.1)
+				game:runTo(1 + 28)
+				assert.equal(1, #steps)
+				assert.near(step, steps[1], 1e-5)
+
+				level = 0.9899
+				local before = #game.created
+				game:runTo(game.frame + 28 + 27)
+				local replacements = createdSince(before)
+				if refused then
+					assert.same({}, replacements)
+					assert.equal(PLAYER, game.units[unitID].team)
+					assert.is_true(isCapturable(unitID))
+				else
+					assert.equal(1, #replacements)
+					assert.same({ "armsolar_scav", SCAVS }, { replacements[1].name, replacements[1].team })
+					assert.is_nil(game.units[unitID])
+				end
+			end
 		end)
 
 		it("get closer to capture once in 28 frames while in scum", function()
@@ -497,7 +934,7 @@ describe("scavenger spawner", function()
 	end)
 
 	describe("spawn queue", function()
-		local beacon, before, squads
+		local beacon, before, squads, settings
 
 		before_each(function()
 			game:runTo(GRACE_END)
@@ -505,9 +942,16 @@ describe("scavenger spawner", function()
 			before = #game.created
 
 			squads = {}
+			settings = {}
 			local createSquad = game.env.createSquad
 			game.env.createSquad = function(squad)
 				squads[#squads + 1] = { unpack(squad.units) }
+				settings[#settings + 1] = {
+					role = squad.role,
+					life = squad.life,
+					regroupenabled = squad.regroupenabled,
+					burrow = squad.burrow,
+				}
 				return createSquad(squad)
 			end
 			game.env.SpawnRandomOffWaveSquad(beacon, "armpw_scav", 20)
@@ -543,6 +987,31 @@ describe("scavenger spawner", function()
 			assert.same({ created("armpw_scav"), created("armrock_scav") }, squads)
 		end)
 
+		it("gives a squad its orders in the frame of its last unit", function()
+			game:runTo(GRACE_END + 60)
+			local firstOrder = {}
+			for _, order in ipairs(game.orders) do
+				firstOrder[order.unitID] = firstOrder[order.unitID] or order.frame
+			end
+			for _, squad in ipairs(squads) do
+				local complete = game.created[squad[#squad]].frame
+				for _, unitID in ipairs(squad) do
+					assert.is_true(firstOrder[unitID] <= complete + 1) -- the next squad shows that it is complete
+				end
+			end
+		end)
+
+		it("starts every squad with the default settings", function()
+			local other = game:createUnit("scavbeacon_t1_scav", 3000, 3000, PveSpawner.PVE_TEAM)
+			game.env.SpawnRandomOffWaveSquad(other, "armrectr_scav", 1)
+			game.env.SpawnRandomOffWaveSquad(beacon, "armpw_scav", 1)
+			game.env.SpawnRandomOffWaveSquad(other, "armpw_scav", 1) -- of the last squad regrouping is random
+			game:runTo(GRACE_END + 60)
+			assert.equal(5, #settings)
+			assert.same({ role = "healer", life = 20, regroupenabled = false, burrow = other }, settings[3])
+			assert.same({ role = false, life = 10, regroupenabled = true, burrow = beacon }, settings[4])
+		end)
+
 		it("keeps the units of a half created squad when another squad is made", function()
 			assert.is_number(runUntilCreated("armrock_scav"))
 			game.env.createSquad({ units = {}, role = "raid" })
@@ -559,6 +1028,26 @@ describe("scavenger spawner", function()
 			assert.same(living, squads[#squads])
 		end)
 
+		it("leaves units that died in the frame their squad was whole out of it", function()
+			local first = runUntilCreated("armrock_scav")
+			game:destroyUnit(first) -- a valid unit ID until the next frame is over
+			for _ = 1, 20 do
+				game.env.SpawnScavs()
+			end
+			local living = created("armrock_scav")
+			table.remove(living, 1)
+			assert.same(living, squads[#squads])
+		end)
+
+		it("leaves units that were given away before their squad was whole out of it", function()
+			local first = runUntilCreated("armrock_scav")
+			game:transferUnit(first, PveSpawner.PLAYER_TEAM)
+			game:runTo(GRACE_END + 60)
+			local others = created("armrock_scav")
+			table.remove(others, 1)
+			assert.same(others, squads[#squads])
+		end)
+
 		it("drops the units of a beacon that died", function()
 			runUntilCreated("armpw_scav")
 			game:destroyUnit(beacon)
@@ -566,6 +1055,119 @@ describe("scavenger spawner", function()
 			game:runTo(GRACE_END + 60)
 			assert.equal(count, #created("armpw_scav"))
 			assert.equal(0, #created("armrock_scav"))
+		end)
+
+		it("is emptied by the first boss", function()
+			game.env.SpawnRandomOffWaveSquad(beacon, "corllt_scav", 5) -- in no squad
+			game.env.updateSpawnBoss()
+			assert.equal(1, game.rulesParams.BossFightStarted)
+			game:runTo(GRACE_END + 60)
+			assert.is_true(#game.created > before + 1)
+			assert.same({}, created("corllt_scav"))
+		end)
+
+		it("creates nothing after the last boss died", function()
+			game.env.updateSpawnBoss()
+			assert.equal(1, game.rulesParams.BossFightStarted)
+			game.env.SpawnRandomOffWaveSquad(beacon, "armpw_scav", 20)
+			local bossName = PveSpawner.loadConfig("scav", UNITS, OPTIONS).bossName
+			game:destroyUnit(game:unitsOf(PveSpawner.PVE_TEAM, UNITS.byName[bossName].id)[1], game.commanderID)
+			assert.equal(0, game.rulesParams.BossFightStarted)
+			local count = #game.created
+			game:runTo(GRACE_END + 60)
+			assert.equal(count, #game.created)
+		end)
+
+		it("takes more units per frame when more than 400 wait", function()
+			game:runTo(GRACE_END + 60)
+			local count, start = #game.created, game.frame
+			game.env.SpawnRandomOffWaveSquad(beacon, "armpw_scav", 1200)
+			game:runTo(start + 200)
+			local perFrame = {}
+			for unitID = count + 1, #game.created do
+				local unit = game.created[unitID]
+				if unit.name == "armpw_scav" then
+					perFrame[unit.frame] = (perFrame[unit.frame] or 0) + 1
+					assert.is_true(perFrame[unit.frame] <= 6)
+				end
+			end
+			local units = #created("armpw_scav")
+			assert.is_true(units > 200 * 2)
+			game:runTo(start + 230)
+			assert.equal(units, #created("armpw_scav"))
+		end)
+	end)
+
+	describe("waves", function()
+		local full
+
+		local function startWithBeacons(count, options)
+			for name, value in pairs(OPTIONS) do
+				options[name] = value
+			end
+			full = false
+			game = PveSpawner.newGame("scav", UNITS, options, {
+				GetTeamUnitCount = function()
+					return full and 1600 or 0 -- 80% of Game.maxUnits
+				end,
+			})
+			game:runTo(GRACE_END) -- the first wave comes five seconds later
+			for i = 1, count do
+				local beacon = game:createUnit("scavbeacon_t1_scav", 2100 + i * 16, 3000, PveSpawner.PVE_TEAM)
+				game.env.SetupBurrow(beacon, 2100 + i * 16, 100, 3000)
+			end
+		end
+
+		-- Returns the units, frames and most units per frame of one wave.
+		local function runWave(frames)
+			local before, start = #game.created, game.frame
+			local size = game.env.Wave()
+			game:runTo(start + frames)
+			local units, last, most, perFrame = 0, start, 0, {}
+			for unitID = before + 1, #game.created do
+				local unit = game.created[unitID]
+				if not isBeacon(unit) then
+					units, last = units + 1, unit.frame
+					perFrame[last] = (perFrame[last] or 0) + 1
+					most = math.max(most, perFrame[last])
+				end
+			end
+			assert.equal(size, units)
+			return units, last - start, most
+		end
+
+		it("create two units per frame", function()
+			startWithBeacons(100, {})
+			local units, _, most = runWave(149)
+			assert.is_true(units > 40)
+			assert.equal(2, most)
+		end)
+
+		it("are created in a third of the time until the next one", function()
+			startWithBeacons(100, { scav_spawntimemult = 5 }) -- 24 seconds, a tenth of that before anger rises
+			local units, frames = runWave(149)
+			assert.is_true(units > 24 * 2)
+			assert.is_true(frames <= 24)
+		end)
+
+		it("wait at the unit cap, and for the units of the wave before", function()
+			startWithBeacons(0, {})
+			local waves = 0
+			local wave = game.env.Wave
+			game.env.Wave = function()
+				waves = waves + 1
+				return wave()
+			end
+			full = true
+			game.env.SpawnRandomOffWaveSquad(game:unitsOf(PveSpawner.PVE_TEAM)[1], "armpw_scav", 20)
+			local before = #game.created
+			game:runTo(GRACE_END + 900)
+			assert.equal(before, #game.created)
+			assert.equal(0, waves)
+			full = false
+			game:runTo(game.frame + 60)
+			assert.is_true(#game.created > before)
+			assert.is_true(waves > 0)
 		end)
 	end)
 end)

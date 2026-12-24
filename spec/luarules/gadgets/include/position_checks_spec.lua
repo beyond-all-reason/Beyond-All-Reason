@@ -2,15 +2,8 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local LIBRARY_PATH = "luarules/gadgets/include/position_checks.lua"
 local MAP_SIZE = 4096
-local PLAYERS, ENEMIES, BOXLESS, GAIA_ALLY = 0, 1, 2, 3
+local PLAYERS, ENEMIES, GAIA_ALLY = 0, 1, 2
 local GAIA_TEAM = 9
-
-local BOXES = {
-	[PLAYERS] = { 0, 0, 1000, 1000 },
-	[ENEMIES] = { 3000, 3000, 4096, 4096 },
-	[BOXLESS] = { 0, 0, MAP_SIZE, MAP_SIZE },
-	[GAIA_ALLY] = { 0, 0, MAP_SIZE, MAP_SIZE },
-}
 
 local world ---@type table
 local library ---@type table
@@ -25,16 +18,7 @@ local function loadLibrary()
 	end
 
 	local env = SpecEnv.new({
-		BAR = {
-			Utilities = {
-				Gametype = {
-					IsFFA = function()
-						return world.ffa
-					end,
-				},
-			},
-		},
-		GG = { resource_spot_finder = world.spots, IsInsideStartbox = world.isInsideStartbox },
+		GG = { resource_spot_finder = world.spots },
 		Game = { mapSizeX = MAP_SIZE, mapSizeZ = MAP_SIZE, waterDamage = world.waterDamage },
 		Spring = {
 			GetModOptions = function()
@@ -47,10 +31,7 @@ local function loadLibrary()
 				return GAIA_TEAM, 0, false, false, "", GAIA_ALLY
 			end,
 			GetAllyTeamList = function()
-				return { PLAYERS, ENEMIES, BOXLESS, GAIA_ALLY }
-			end,
-			GetAllyTeamStartBox = function(allyTeamID)
-				return unpack(world.boxes[allyTeamID])
+				return { PLAYERS, ENEMIES, GAIA_ALLY }
 			end,
 			GetGroundHeight = function(x, z)
 				world.heightReads = world.heightReads + 1
@@ -93,7 +74,6 @@ local RING = { { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }, { 1, 0 }, { 0, 1 }, {
 describe("position_checks", function()
 	before_each(function()
 		world = {
-			boxes = BOXES,
 			height = function()
 				return 50
 			end,
@@ -259,39 +239,6 @@ describe("position_checks", function()
 			assert.is_false(library.VisibilityCheckEnemy(2000, 50, 2000, 100, PLAYERS, true, true, true))
 			assert.is_false(library.VisibilityCheck(2000, 50, 2000, 100, PLAYERS, true, true, true))
 			assert.equal(0, world.sensorReads)
-		end)
-	end)
-
-	describe("StartboxCheck", function()
-		it("tells whether a position is in the box, everywhere being in for a team without one", function()
-			assert.is_true(library.StartboxCheck(1000, 50, 1000, PLAYERS))
-			assert.is_false(library.StartboxCheck(1001, 50, 1000, PLAYERS))
-			assert.is_true(library.StartboxCheck(4000, 50, 4000, BOXLESS))
-			assert.is_true(library.StartboxCheck(4000, 50, 4000, GAIA_ALLY))
-			assert.is_false(library.StartboxCheck(1000, 50, 1000, PLAYERS, true))
-			assert.is_true(library.StartboxCheck(1001, 50, 1000, PLAYERS, true))
-		end)
-
-		it("follows the polygon where there is one", function()
-			world.isInsideStartbox = function(x, z, allyTeamID)
-				if allyTeamID == PLAYERS then
-					return x > 2000
-				end
-			end
-			loadLibrary()
-			assert.is_true(library.StartboxCheck(2001, 50, 0, PLAYERS))
-			assert.is_false(library.StartboxCheck(500, 50, 500, PLAYERS))
-			assert.is_true(library.StartboxCheck(3500, 50, 3500, ENEMIES))
-		end)
-
-		it("reads the boxes on first use in FFA, after they were shuffled", function()
-			world.ffa = true
-			loadLibrary()
-			world.boxes = { [0] = BOXES[ENEMIES], BOXES[PLAYERS], BOXES[BOXLESS], BOXES[GAIA_ALLY] }
-			assert.is_true(library.StartboxCheck(3500, 50, 3500, PLAYERS))
-			assert.is_false(library.StartboxCheck(500, 50, 500, PLAYERS))
-			world.boxes = BOXES
-			assert.is_true(library.StartboxCheck(3500, 50, 3500, PLAYERS))
 		end)
 	end)
 

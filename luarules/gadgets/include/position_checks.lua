@@ -27,34 +27,7 @@ local GaiaAllyTeamID = select(6, Spring.GetTeamInfo(GaiaTeamID))
 local mapSizeX = Game.mapSizeX
 local mapSizeZ = Game.mapSizeZ
 
--- Team Startboxes
-local AllyTeamStartboxes = {}
 local allyTeams = Spring.GetAllyTeamList()
-local startPositionsInitialized = false
-
-local function initializeStartPositionTable()
-	startPositionsInitialized = true
-	for _, testAllyTeamID in ipairs(allyTeams) do
-		local allyTeamHasStartbox = true
-		local xMin, zMin, xMax, zMax = Spring.GetAllyTeamStartBox(testAllyTeamID)
-		if xMin == 0 and zMin == 0 and xMax == mapSizeX and zMax == mapSizeZ then
-			allyTeamHasStartbox = false
-		end
-		AllyTeamStartboxes[testAllyTeamID + 1] =
-			{ -- Lua Tables start at 1, AllyTeamID's start at 0, so we have to add 1 every time
-				allyTeamHasStartbox = allyTeamHasStartbox,
-				xMin = xMin,
-				zMin = zMin,
-				xMax = xMax,
-				zMax = zMax,
-			}
-	end
-end
-
--- game_ffa_start_setup can shuffle startboxes after this code runs
-if not BAR.Utilities.Gametype.IsFFA() then
-	initializeStartPositionTable()
-end
 
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ------- Position Check functions --------------------------------------------------------------------------------------------------------------------------------------------
@@ -197,44 +170,6 @@ local function VisibilityCheckEnemy(posx, posy, posz, posradius, allyTeamID, che
 	return true
 end
 
-local function StartboxCheck(posx, posy, posz, allyTeamID, returnTrueWhenNoStartbox) -- Return True when position is within startbox.
-	if not startPositionsInitialized then
-		initializeStartPositionTable()
-	end
-	if not returnTrueWhenNoStartbox then
-		returnTrueWhenNoStartbox = false
-	end
-
-	if allyTeamID == GaiaAllyTeamID then
-		return not returnTrueWhenNoStartbox
-	end
-
-	-- try polygon-aware check first (available when explicit polygon config is loaded)
-	if GG.IsInsideStartbox then
-		local polygonResult = GG.IsInsideStartbox(posx, posz, allyTeamID)
-		if polygonResult ~= nil then
-			if polygonResult then
-				return not returnTrueWhenNoStartbox
-			else
-				return returnTrueWhenNoStartbox
-			end
-		end
-	end
-
-	-- fall back to engine AABB
-	local startbox = AllyTeamStartboxes[allyTeamID + 1]
-
-	if startbox.allyTeamHasStartbox == false then
-		return not returnTrueWhenNoStartbox
-	end
-
-	if posx >= startbox.xMin and posz >= startbox.zMin and posx <= startbox.xMax and posz <= startbox.zMax then -- Lua Tables start at 1, AllyTeamID's start at 0, so we have to add 1 every time
-		return not returnTrueWhenNoStartbox
-	else
-		return returnTrueWhenNoStartbox
-	end
-end
-
 local function MapEdgeCheck(posx, posy, posz, posradius) -- if true then position is far enough from map border
 	posradius = posradius or 1000
 	return posx - posradius > 0 and posz - posradius > 0 and posx + posradius < mapSizeX and posz + posradius < mapSizeZ
@@ -314,7 +249,6 @@ return {
 	OccupancyCheck = OccupancyCheck,
 	VisibilityCheck = VisibilityCheck,
 	VisibilityCheckEnemy = VisibilityCheckEnemy,
-	StartboxCheck = StartboxCheck,
 	MapEdgeCheck = MapEdgeCheck,
 	SurfaceCheck = SurfaceCheck,
 	LandOrSeaCheck = LandOrSeaCheck,

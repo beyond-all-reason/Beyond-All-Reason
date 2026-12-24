@@ -164,6 +164,7 @@ if gadgetHandler:IsSyncedCode() then
 	local spawnQueue = {}
 	local spawnQueueIndex = 1 -- the entry to spawn next, the ones before it are done
 	local minSpawnsPerFrame = 2
+	local maxSpawnDelay = 200 -- frames for a whole wave; one of more than 400 units goes faster than 2 per frame
 	local waveSpawnsPerFrame = minSpawnsPerFrame
 	local turretWaveRequested = false
 	local deathQueue = {}
@@ -221,11 +222,7 @@ if gadgetHandler:IsSyncedCode() then
 		if def.fireState ~= config.defaultRaptorFirestate then
 			needsFirestateOrder[udefID] = true
 		end
-		if def.customParams.bossStaggerMultiplier then
-			UnitDefStaggerMultiplier[udefID] = tonumber(def.customParams.bossStaggerMultiplier)
-		else
-			UnitDefStaggerMultiplier[udefID] = 1
-		end
+		UnitDefStaggerMultiplier[udefID] = tonumber(def.customParams.bossstaggermultiplier) -- the engine lowercases the keys
 	end
 
 	--------------------------------------------------------------------------------
@@ -272,8 +269,8 @@ if gadgetHandler:IsSyncedCode() then
 				local units = GetTeamUnits(raptorAllies[i])
 				for u = 1, #units do
 					DestroyUnit(units[u], false, true)
-					KillTeam(raptorAllies[i])
 				end
+				KillTeam(raptorAllies[i])
 			end
 		end
 	end
@@ -404,6 +401,7 @@ if gadgetHandler:IsSyncedCode() then
 		bosses.statuses = {}
 		SetGameRulesParam("raptorQueenAnger", math.floor(queenAnger))
 		SetGameRulesParam("raptorTechAnger", math.floor(techAnger))
+		SetGameRulesParam("raptorQueensKilled", nKilledQueens)
 		local nextDifficulty
 		difficultyCounter = difficultyCounter + 1
 		endlessLoopCounter = endlessLoopCounter + 1
@@ -612,7 +610,6 @@ if gadgetHandler:IsSyncedCode() then
 						targetx = xaverage
 						targetz = zaverage
 						targety = GetGroundHeight(targetx, targetz)
-						squadsTable[squadID].regroupPos = { x = targetx, y = targety, z = targetz }
 						role = "raid"
 						squadsTable[squadID].squadNeedsRegroup = true
 					else
@@ -722,7 +719,7 @@ if gadgetHandler:IsSyncedCode() then
 		-- Spring.Echo("----------------------------------------------------------------------------------------------------------------------------")
 	end
 
-	function manageAllSquads() -- Get new target for all squads that need it
+	function manageAllSquads() -- Looks for a target for squads that found none, and orders one squad that got a new one
 		local gaveOrders = false
 		for i = 1, #squadsTable do
 			if mRandom(1, 100) == 1 and unitTargetPool[i] == nil then
@@ -731,7 +728,7 @@ if gadgetHandler:IsSyncedCode() then
 			if not gaveOrders and squadsTable[i].squadNeedsRefresh and #squadsTable[i].squadUnits > 0 then
 				local target = squadsTable[i].target
 				squadCommanderGiveOrders(i, target.x, target.y, target.z)
-				gaveOrders = true -- one squad per frame
+				gaveOrders = true
 			end
 		end
 	end
@@ -850,10 +847,6 @@ if gadgetHandler:IsSyncedCode() then
 	function SetupBurrow(unitID, x, y, z)
 		burrows[unitID] = 0
 		SetUnitBlocking(unitID, false, false)
-		if isStaticBuilder[config.burrowDef] then -- keeps the order for good, to repair and reclaim in its range
-			local pos = getRandomEnemyPos()
-			GiveOrderToUnit(unitID, CMD.FIGHT, { pos.x, pos.y, pos.z }, {})
-		end
 		setRaptorXP(unitID)
 	end
 
@@ -1092,11 +1085,13 @@ if gadgetHandler:IsSyncedCode() then
 				totalMaxHealth = totalMaxHealth + status.maxHealth
 			else
 				local health, maxHealth = GetUnitHealth(bossID)
-				table.mergeInPlace(status, { health = health, maxHealth = maxHealth })
+				if health then
+					table.mergeInPlace(status, { health = health, maxHealth = maxHealth })
 
-				totalHealth = totalHealth + health
-				aliveBossesMaxHealth = aliveBossesMaxHealth + maxHealth
-				totalMaxHealth = totalMaxHealth + maxHealth
+					totalHealth = totalHealth + health
+					aliveBossesMaxHealth = aliveBossesMaxHealth + maxHealth
+					totalMaxHealth = totalMaxHealth + maxHealth
+				end
 			end
 		end
 
@@ -1298,10 +1293,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 				y = GetGroundHeight(x, z)
 
-				canSpawnQueen = positionCheckLibrary.StartboxCheck(x, y, z, raptorAllyTeamID)
-				if canSpawnQueen then
-					canSpawnQueen = positionCheckLibrary.FlatAreaCheck(x, y, z, 128, 30, true)
-				end
+				canSpawnQueen = positionCheckLibrary.FlatAreaCheck(x, y, z, 128, 30, true)
 				if canSpawnQueen then
 					canSpawnQueen = positionCheckLibrary.MapEdgeCheck(x, y, z, 128)
 				end
@@ -1539,9 +1531,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		waveParameters.firstWavesBoost = math.max(1, waveParameters.firstWavesBoost - 1)
 
-		-- done in a third of the time to the next wave, which needs an empty spawnQueue
-		local spawnFrames = config.raptorSpawnRate * waveParameters.waveTimeMultiplier * 30 / 3
-		waveSpawnsPerFrame = math.max(minSpawnsPerFrame, math.ceil(cCount / spawnFrames))
+		-- the next wave needs an empty spawnQueue, so this one takes at most a third of the time until then
+		local framesToNextWave = config.raptorSpawnRate * waveParameters.waveTimeMultiplier * 30
+		waveSpawnsPerFrame =
+			math.max(minSpawnsPerFrame, math.ceil(cCount / math.min(framesToNextWave / 3, maxSpawnDelay)))
 
 		return cCount
 	end
@@ -1559,7 +1552,7 @@ if gadgetHandler:IsSyncedCode() then
 					spawnPosX = mRandom(spread, MAPSIZEX - spread)
 					spawnPosZ = mRandom(spread, MAPSIZEZ - spread)
 					spawnPosY = GetGroundHeight(spawnPosX, spawnPosZ)
-					canSpawnStructure = GG.IsPosInRaptorScum(spawnPosX, spawnPosY, spawnPosZ) -- first, as the cheapest and the one that rejects the most
+					canSpawnStructure = GG.IsPosInRaptorScum(spawnPosX, spawnPosY, spawnPosZ) -- cheapest, rejects the most
 					scumCheck = scumCheck + 1
 					if canSpawnStructure then
 						canSpawnStructure =
@@ -1567,7 +1560,7 @@ if gadgetHandler:IsSyncedCode() then
 						flatCheck = flatCheck + 1
 					end
 					if canSpawnStructure then
-						canSpawnStructure = positionCheckLibrary.OccupancyCheck(spawnPosX, spawnPosY, spawnPosZ, spread) -- spread about 96 is suspicious, Probably this fails the most ofte
+						canSpawnStructure = positionCheckLibrary.OccupancyCheck(spawnPosX, spawnPosY, spawnPosZ, spread) -- spread about 96 is suspicious
 						occupancyCheck = occupancyCheck + 1
 					end
 					if canSpawnStructure then
@@ -1702,7 +1695,7 @@ if gadgetHandler:IsSyncedCode() then
 									if turretUnitID then
 										currentCountOfTurretDef = currentCountOfTurretDef + 1
 										setRaptorXP(turretUnitID)
-										if isStaticBuilder[UnitDefNames[uName].id] then
+										if isStaticBuilder[UnitDefNames[uName].id] then -- none is without tweakdefs
 											GiveOrderToUnit(turretUnitID, CMD.PATROL, {
 												spawnPosX + mRandom(-128, 128),
 												spawnPosY,
@@ -1876,6 +1869,7 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 
+				local staggerMultiplier = UnitDefStaggerMultiplier[attackerDefID] or 1
 				attackerDefID = tostring(attackerDefID)
 				local resistMult = config.queenResistanceMult
 				if not queenResistance[attackerDefID] then
@@ -1892,18 +1886,10 @@ if gadgetHandler:IsSyncedCode() then
 						qr.notify = 1
 					end
 				end
-				if UnitDefStaggerMultiplier[attackerDefID] then
-					queenStagger.CurrentHealth = queenStagger.CurrentHealth
-						- (
-							math.max(
-								damage * 0.25,
-								(math.min((damage * (1 - resistPercent) * 2), damage)) / nTotalQueens
-							) * UnitDefStaggerMultiplier[attackerDefID]
-						)
-				else
-					queenStagger.CurrentHealth = queenStagger.CurrentHealth
-						- (math.max(damage * 0.25, math.min((damage * (1 - resistPercent) * 2), damage)) / nTotalQueens)
-				end
+				queenStagger.CurrentHealth = queenStagger.CurrentHealth
+					- math.max(damage * 0.25, math.min(damage * (1 - resistPercent) * 2, damage))
+						/ nTotalQueens
+						* staggerMultiplier
 
 				if queenStagger.currentlyStaggered then
 					damage = damage - (damage * resistPercent * 0.5)
@@ -1969,13 +1955,7 @@ if gadgetHandler:IsSyncedCode() then
 		attackerDefID,
 		attackerTeam
 	)
-		if
-			unitTeam ~= raptorTeamID
-			and attackerTeam ~= raptorTeamID
-			and not queenIDs[unitID]
-			and not config.raptorBehaviours.SKIRMISH[attackerDefID] -- these two also act for other teams' raptors
-			and not config.raptorBehaviours.BERSERK[attackerDefID]
-		then
+		if unitTeam ~= raptorTeamID and attackerTeam ~= raptorTeamID and not queenIDs[unitID] then
 			return
 		end
 
@@ -1986,9 +1966,9 @@ if gadgetHandler:IsSyncedCode() then
 			if
 				config.raptorBehaviours.SKIRMISH[attackerDefID]
 				and (unitTeam ~= raptorTeamID)
+				and (attackerTeam == raptorTeamID)
 				and attackerID
 				and (mRandom() < config.raptorBehaviours.SKIRMISH[attackerDefID].chance)
-				and unitTeam ~= attackerTeam
 			then
 				UnitReactionsTimeout[unitID] = GetGameSeconds
 				local ux, uy, uz = GetUnitPosition(unitID)
@@ -2006,6 +1986,7 @@ if gadgetHandler:IsSyncedCode() then
 						and (unitTeleportCooldown[attackerID] or 1) < GetGameFrame
 						and positionCheckLibrary.FlatAreaCheck(x - dx, y, z - dz, 64, 30, false)
 						and positionCheckLibrary.MapEdgeCheck(x - dx, y, z - dz, 64)
+						and positionCheckLibrary.OccupancyCheck(x - dx, y, z - dz, 64)
 					then
 						GG.ScavengersSpawnEffectUnitDefID(attackerDefID, x, y, z)
 						SetUnitPosition(attackerID, x - dx, z - dz)
@@ -2092,9 +2073,9 @@ if gadgetHandler:IsSyncedCode() then
 			elseif
 				config.raptorBehaviours.BERSERK[attackerDefID]
 				and (unitTeam ~= raptorTeamID)
+				and (attackerTeam == raptorTeamID)
 				and attackerID
 				and (mRandom() < config.raptorBehaviours.BERSERK[attackerDefID].chance)
-				and unitTeam ~= attackerTeam
 			then
 				UnitReactionsTimeout[unitID] = GetGameSeconds
 				local ax, ay, az = GetUnitPosition(unitID)
@@ -2160,6 +2141,12 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	function gadget:Initialize()
+		if GetGameFrame > 0 then -- a reload, no GameStart follows
+			gadget:SetInitialSpawnBox()
+		end
+	end
+
 	function gadget:GameStart()
 		gadget:SetInitialSpawnBox()
 	end
@@ -2213,35 +2200,21 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function finishSquad()
-		if mRandom(1, 5) == 1 then
-			squadCreationQueue.regroupenabled = false
+		if #squadCreationQueue.units > 0 then
+			if mRandom(1, 5) == 1 then
+				squadCreationQueue.regroupenabled = false
+			end
+			local squadID = createSquad(squadCreationQueue)
+			local target = squadsTable[squadID].target
+			squadCommanderGiveOrders(squadID, target.x, target.y, target.z)
 		end
-		local squadID = createSquad(squadCreationQueue)
 		squadCreationQueue = table.copy(squadCreationQueueDefaults)
-		local target = squadsTable[squadID].target
-		squadCommanderGiveOrders(squadID, target.x, target.y, target.z)
 	end
 
 	local function SpawnRaptors()
-		local spawnsPerFrame = math.max(waveSpawnsPerFrame, math.ceil((#spawnQueue - spawnQueueIndex + 1) / 600))
 		local spawns = 0
-		while true do
+		while spawns < waveSpawnsPerFrame and spawnQueue[spawnQueueIndex] do
 			local defs = spawnQueue[spawnQueueIndex]
-			if #squadCreationQueue.units > 0 and (not defs or defs.squadID == 1) then
-				finishSquad()
-				if spawnsPerFrame == minSpawnsPerFrame and defs then
-					return
-				end
-			end
-			if not defs then
-				if spawnQueueIndex > 1 then
-					clearSpawnQueue()
-				end
-				return
-			end
-			if spawns >= spawnsPerFrame then
-				return
-			end
 			spawnQueueIndex = spawnQueueIndex + 1
 
 			local x, y, z = getRaptorSpawnLoc(defs.burrow, config.raptorBehaviours.PROBE_UNIT)
@@ -2287,6 +2260,14 @@ if gadgetHandler:IsSyncedCode() then
 					setRaptorXP(unitID)
 				end
 			end
+
+			local nextDefs = spawnQueue[spawnQueueIndex]
+			if not nextDefs or nextDefs.squadID == 1 then
+				finishSquad()
+			end
+		end
+		if spawnQueueIndex > 1 and not spawnQueue[spawnQueueIndex] then
+			clearSpawnQueue()
 		end
 	end
 
@@ -2294,7 +2275,7 @@ if gadgetHandler:IsSyncedCode() then
 		if nSpawnedQueens < nTotalQueens and not gameOver then
 			-- spawn queen if not exists
 			local queenID = SpawnQueen()
-			if queenID then
+			if queenID and not GetUnitIsDead(queenID) then -- another gadget can destroy her on creation
 				nSpawnedQueens = nSpawnedQueens + 1
 				queenIDs[queenID] = true
 				bosses.statuses[tostring(queenID)] = {}
@@ -2304,6 +2285,7 @@ if gadgetHandler:IsSyncedCode() then
 				queenSquad.role = "raid"
 				queenSquad.units = { queenID }
 				createSquad(queenSquad)
+				finishSquad() -- the rest of it is not spawned
 				clearSpawnQueue()
 				raptorEvent("queen") -- notify unsynced about queen spawn
 				local _, queenMaxHP = GetUnitHealth(queenID)
@@ -2612,7 +2594,7 @@ if gadgetHandler:IsSyncedCode() then
 					GiveOrderToUnit(unitID, CMD.STOP, 0, 0)
 				end
 				if
-					(math.random(1, 5) == 1 or queenIDs[unitID])
+					(math.random(1, 4) == 1 or queenIDs[unitID])
 					and not isStatic[defID or GetUnitDefID(unitID)]
 					and GetUnitCommandCount(unitID) == 0
 					and not GetUnitIsDead(unitID)
@@ -2620,10 +2602,13 @@ if gadgetHandler:IsSyncedCode() then
 					if unitCowardCooldown[unitID] then
 						unitCowardCooldown[unitID] = nil
 					end
-					local squad = squadsTable[unitSquadTable[unitID]]
-					if squad then
-						local pos = squad.squadRegrouping and squad.regroupPos or squad.target
-						giveSquadOrder(unitID, squad.squadRegrouping and "raid" or squad.squadRole, pos.x, pos.y, pos.z)
+					local squadID = unitSquadTable[unitID]
+					local squad = squadsTable[squadID]
+					if squad and squad.squadRegrouping then -- all of it: to where it is now, or to its target if together
+						squad.squadNeedsRefresh = true
+						squadCommanderGiveOrders(squadID, squad.target.x, squad.target.y, squad.target.z)
+					elseif squad then
+						giveSquadOrder(unitID, squad.squadRole, squad.target.x, squad.target.y, squad.target.z)
 					else
 						local pos = getRandomEnemyPos()
 						GiveOrderToUnit(unitID, CMD.FIGHT, { pos.x, pos.y, pos.z }, {})
@@ -2658,7 +2643,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 			unitSquadTable[unitID] = nil
-		elseif unitTeam == raptorTeamID then
+		elseif #squadCreationQueue.units > 0 then
 			table.removeFirst(squadCreationQueue.units, unitID)
 		end
 
@@ -2674,7 +2659,7 @@ if gadgetHandler:IsSyncedCode() then
 			unitList:Remove(unitID)
 		end
 
-		for squad in ipairs(unitTargetPool) do
+		for squad = 1, #squadsTable do -- not ipairs(unitTargetPool): a squad without a target unit is a hole in it
 			if unitTargetPool[squad] == unitID then
 				refreshSquad(squad)
 			end
@@ -2745,7 +2730,7 @@ if gadgetHandler:IsSyncedCode() then
 
 			for i = spawnQueueIndex, #spawnQueue do
 				if spawnQueue[i].burrow == unitID then
-					spawnQueue[i].burrow = nil -- not spawned
+					spawnQueue[i].burrow = nil -- getRaptorSpawnLoc finds no position without it, so the entry is skipped
 				end
 			end
 
@@ -2815,15 +2800,10 @@ if gadgetHandler:IsSyncedCode() then
 	-- 	end
 	-- end
 else -- UNSYNCED
-	local hasRaptorEvent = false
 	local mRandom = math.random
 
-	local function HasRaptorEvent(ce)
-		hasRaptorEvent = (ce ~= "0")
-	end
-
 	local function WrapToLuaUI(_, type, num, tech)
-		if hasRaptorEvent then
+		if Script.LuaUI("RaptorEvent") then
 			local raptorEventArgs = {}
 			if type ~= nil then
 				raptorEventArgs.type = type
@@ -2840,11 +2820,6 @@ else -- UNSYNCED
 
 	function gadget:Initialize()
 		gadgetHandler:AddSyncAction("RaptorEvent", WrapToLuaUI)
-		gadgetHandler:AddChatAction("HasRaptorEvent", HasRaptorEvent, "toggles hasRaptorEvent setting")
-	end
-
-	function gadget:Shutdown()
-		gadgetHandler:RemoveChatAction("HasRaptorEvent")
 	end
 
 	local nocolorshift = { 0, 0, 0 }
