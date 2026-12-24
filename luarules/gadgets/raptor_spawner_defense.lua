@@ -100,6 +100,8 @@ if gadgetHandler:IsSyncedCode() then
 	local pairs = pairs
 	local modOptions = Spring.GetModOptions()
 	local WorkQueue = require("luarules/gadgets/include/work_queue")
+	local PveConfig = require("luarules/pve/config")
+	local PveFormulas = require("luarules/pve/formulas")
 
 	local MAPSIZEX = Game.mapSizeX
 	local MAPSIZEZ = Game.mapSizeZ
@@ -153,7 +155,7 @@ if gadgetHandler:IsSyncedCode() then
 			cooldown = mRandom(20, 75),
 		},
 	}
-	local squadSpawnOptions = config.squadSpawnOptionsTable
+	local squadPools = PveConfig.buildSquadPools(config.squadSpawnOptionsTable)
 	--local miniBossCooldown = 0
 	local firstSpawn = true
 	local fullySpawned = false
@@ -286,8 +288,6 @@ if gadgetHandler:IsSyncedCode() then
 	-- Utility
 
 	local SetListUtilities = require("common/SetList")
-	local PveConfig = require("luarules/pve/config")
-	local PveFormulas = require("luarules/pve/formulas")
 
 	function SetToList(set)
 		local list = {}
@@ -468,7 +468,7 @@ if gadgetHandler:IsSyncedCode() then
 	SetGameRulesParam("raptorDifficulty", config.difficulty)
 	SetGameRulesParam("RaptorQueenAngerGain_Base", 100 / config.queenTime)
 	SetGameRulesParam("RaptorQueenAngerGain_Aggression", 0)
-	SetGameRulesParam("RaptorQueenAngerGain_Eco", 0)
+	SetGameRulesParam("RaptorQueenAngerGain_Eco", 0) -- the interface adds it to the others
 
 	local function raptorEvent(type, num, tech)
 		SendToUnsynced("RaptorEvent", type, num, tech)
@@ -525,11 +525,6 @@ if gadgetHandler:IsSyncedCode() then
 				-- Spring.Echo("Life is 0, time to do some killing")
 				if #squadsTable[i].squadUnits > 0 and burrowCount > 2 then
 					squadsTable[i].squadExpired = true
-					if squadsTable[i].squadBurrow and nSpawnedQueens == 0 then
-						if GetUnitIsDead(squadsTable[i].squadBurrow) == false then
-							squadsTable[i].squadBurrow = nil
-						end
-					end
 					-- Spring.Echo("There are some units to kill, so let's kill them")
 					for _, unitID in ipairs(squadsTable[i].squadUnits) do
 						WorkQueue.push(deathQueue, { unitID = unitID, squad = squadsTable[i] })
@@ -710,7 +705,6 @@ if gadgetHandler:IsSyncedCode() then
 				squadRegrouping = newSquad.regrouping,
 				squadNeedsRegroup = newSquad.needsregroup,
 				squadNeedsRefresh = newSquad.needsrefresh,
-				squadBurrow = newSquad.burrow,
 			}
 
 			-- Spring.Echo("Created Raptor Squad, containing " .. #squadsTable[squadID].squadUnits .. " units!")
@@ -788,81 +782,48 @@ if gadgetHandler:IsSyncedCode() then
 		return x, y, z
 	end
 
-	function SpawnRandomOffWaveSquad(burrowID, raptorType, count)
-		if gameOver then
-			return
-		end
+	-- One of each type always comes, the others with the odds of spawnChance. Returns how many do.
+	local function queueSquad(burrowID, squad)
 		local squadCounter = 0
-		if raptorType then
-			if not count then
-				count = 1
-			end
-			if UnitDefNames[raptorType] then
-				for j = 1, count, 1 do
-					if mRandom() <= config.spawnChance or j == 1 then
-						squadCounter = squadCounter + 1
-						table.insert(
-							spawnQueue,
-							{ burrow = burrowID, unitName = raptorType, team = raptorTeamID, squadID = squadCounter }
-						)
-					end
-				end
-			elseif not UnitDefNames[raptorType] then
-				Spring.Echo("[ERROR] Invalid Raptor Unit Name", raptorType)
-			else
-				Spring.Echo("[ERROR] Invalid Raptor Squad", raptorType)
-			end
-		else
-			squadCounter = 0
-			local squad
-			local specialRandom = mRandom(1, 100)
-			for _ = 1, 1000 do
-				if specialRandom <= waveParameters.waveSpecialPercentage then
-					local potentialSquad = squadSpawnOptions.special[mRandom(1, #squadSpawnOptions.special)]
-					if
-						(potentialSquad.minAnger <= techAnger and potentialSquad.maxAnger >= techAnger)
-						or (
-							specialRandom <= 1
-							and math.max(10, potentialSquad.minAnger - 30) <= techAnger
-							and math.max(40, potentialSquad.maxAnger - 30) >= techAnger
-						)
-					then -- Super Squad
-						squad = potentialSquad
-						break
-					end
-				else
-					local potentialSquad = squadSpawnOptions.basic[mRandom(1, #squadSpawnOptions.basic)]
-					if potentialSquad.minAnger <= techAnger and potentialSquad.maxAnger >= techAnger then
-						squad = potentialSquad
-						break
-					end
-				end
-			end
-			if squad then
-				for _, squadTable in pairs(squad.units) do
-					local unitNumber = squadTable.count
-					local raptorName = squadTable.unit
-					if UnitDefNames[raptorName] and unitNumber and unitNumber > 0 then
-						for j = 1, unitNumber, 1 do
-							if mRandom() <= config.spawnChance or j == 1 then
-								squadCounter = squadCounter + 1
-								table.insert(spawnQueue, {
-									burrow = burrowID,
-									unitName = raptorName,
-									team = raptorTeamID,
-									squadID = squadCounter,
-								})
-							end
-						end
-					elseif not UnitDefNames[raptorName] then
-						Spring.Echo("[ERROR] Invalid Raptor Unit Name", raptorName)
-					else
-						Spring.Echo("[ERROR] Invalid Raptor Squad", raptorName)
-					end
+		for _, entry in ipairs(squad.units) do
+			for j = 1, entry.count do
+				if mRandom() <= config.spawnChance or j == 1 then
+					squadCounter = squadCounter + 1
+					spawnQueue[#spawnQueue + 1] =
+						{ burrow = burrowID, unitName = entry.unit, team = raptorTeamID, squadID = squadCounter }
 				end
 			end
 		end
 		return squadCounter
+	end
+
+	local function pickRaptorSquad(isAir)
+		local specialRandom = mRandom(1, 100)
+		local isSpecial = specialRandom <= waveParameters.waveSpecialPercentage
+		local isSuperSquad = isSpecial and specialRandom <= 1
+		return PveConfig.pickSquad(
+			squadPools,
+			isSpecial and "special" or "basic",
+			isAir,
+			nil, -- raptor squads are for land and sea
+			techAnger,
+			isSuperSquad
+		)
+	end
+
+	function SpawnRandomOffWaveSquad(burrowID, raptorType, count)
+		if gameOver then
+			return
+		end
+		local squad
+		if not raptorType then
+			squad = pickRaptorSquad(false)
+		elseif UnitDefNames[raptorType] then
+			squad = { units = { { unit = raptorType, count = count or 1 } } }
+		else
+			Spring.Echo("[ERROR] Invalid Raptor Unit Name", raptorType)
+		end
+		return squad and queueSquad(burrowID, squad) or 0
 	end
 
 	function SetupBurrow(unitID, x, y, z)
@@ -1331,122 +1292,21 @@ if gadgetHandler:IsSyncedCode() then
 
 		local cCount = 0
 		local loopCounter = 0
-		local squadCounter = 0
 
 		repeat
 			loopCounter = loopCounter + 1
 			for burrowID in pairs(burrows) do
 				if mRandom() <= config.spawnChance then
-					squadCounter = 0
 					local airRandom = mRandom(1, 100)
-					local specialRandom = mRandom(1, 100)
-					local squad
-					if techAnger > config.airStartAnger and airRandom <= waveParameters.waveAirPercentage then
-						for _ = 1, 1000 do
-							if specialRandom <= waveParameters.waveSpecialPercentage then
-								local potentialSquad =
-									squadSpawnOptions.specialAir[mRandom(1, #squadSpawnOptions.specialAir)]
-								if
-									(potentialSquad.minAnger <= techAnger and potentialSquad.maxAnger >= techAnger)
-									or (
-										specialRandom <= 1
-										and math.max(10, potentialSquad.minAnger - 30) <= techAnger
-										and math.max(40, potentialSquad.maxAnger - 30) >= techAnger
-									)
-								then -- Super Squad
-									squad = potentialSquad
-									break
-								end
-							else
-								local potentialSquad =
-									squadSpawnOptions.basicAir[mRandom(1, #squadSpawnOptions.basicAir)]
-								if potentialSquad.minAnger <= techAnger and potentialSquad.maxAnger >= techAnger then
-									squad = potentialSquad
-									break
-								end
-							end
-						end
-					else
-						for _ = 1, 1000 do
-							if specialRandom <= waveParameters.waveSpecialPercentage then
-								local potentialSquad = squadSpawnOptions.special[mRandom(1, #squadSpawnOptions.special)]
-								if
-									(potentialSquad.minAnger <= techAnger and potentialSquad.maxAnger >= techAnger)
-									or (
-										specialRandom <= 1
-										and math.max(10, potentialSquad.minAnger - 30) <= techAnger
-										and math.max(40, potentialSquad.maxAnger - 30) >= techAnger
-									)
-								then -- Super Squad
-									squad = potentialSquad
-									break
-								end
-							else
-								local potentialSquad = squadSpawnOptions.basic[mRandom(1, #squadSpawnOptions.basic)]
-								if potentialSquad.minAnger <= techAnger and potentialSquad.maxAnger >= techAnger then
-									squad = potentialSquad
-									break
-								end
-							end
-						end
-					end
+					local isAir = techAnger > config.airStartAnger and airRandom <= waveParameters.waveAirPercentage
+					local squad = pickRaptorSquad(isAir)
 					if squad then
-						for _, squadTable in pairs(squad.units) do
-							local unitNumber = squadTable.count
-							local raptorName = squadTable.unit
-							if UnitDefNames[raptorName] and unitNumber and unitNumber > 0 then
-								for j = 1, unitNumber, 1 do
-									if mRandom() <= config.spawnChance or j == 1 then
-										squadCounter = squadCounter + 1
-										table.insert(spawnQueue, {
-											burrow = burrowID,
-											unitName = raptorName,
-											team = raptorTeamID,
-											squadID = squadCounter,
-										})
-										cCount = cCount + 1
-									end
-								end
-							elseif not UnitDefNames[raptorName] then
-								Spring.Echo("[ERROR] Invalid Raptor Unit Name", raptorName)
-							else
-								Spring.Echo("[ERROR] Invalid Raptor Squad", raptorName)
-							end
-						end
+						cCount = cCount + queueSquad(burrowID, squad)
 					end
 					if loopCounter <= 1 then -- every burrow: waveRules.healerChance is 1
-						squad = nil
-						squadCounter = 0
-						for _ = 1, 1000 do
-							local potentialSquad = squadSpawnOptions.healer[mRandom(1, #squadSpawnOptions.healer)]
-							if potentialSquad.minAnger <= techAnger and potentialSquad.maxAnger >= techAnger then -- Super Squad
-								squad = potentialSquad
-								break
-							end
-						end
-						if squad then
-							for _, squadTable in pairs(squad.units) do
-								local unitNumber = squadTable.count
-								local raptorName = squadTable.unit
-								if UnitDefNames[raptorName] and unitNumber and unitNumber > 0 then
-									for j = 1, unitNumber, 1 do
-										if mRandom() <= config.spawnChance or j == 1 then
-											squadCounter = squadCounter + 1
-											table.insert(spawnQueue, {
-												burrow = burrowID,
-												unitName = raptorName,
-												team = raptorTeamID,
-												squadID = squadCounter,
-											})
-											cCount = cCount + 1
-										end
-									end
-								elseif not UnitDefNames[raptorName] then
-									Spring.Echo("[ERROR] Invalid Raptor Unit Name", raptorName)
-								else
-									Spring.Echo("[ERROR] Invalid Raptor Squad", raptorName)
-								end
-							end
+						local healers = PveConfig.pickSquad(squadPools, "healer", false, nil, techAnger, false)
+						if healers then
+							cCount = cCount + queueSquad(burrowID, healers)
 						end
 					end
 				end
@@ -2098,9 +1958,6 @@ if gadgetHandler:IsSyncedCode() then
 					and CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
 
 				if unitID and not GetUnitIsDead(unitID) then -- another gadget can destroy it on creation
-					if defs.burrow and not squadCreationQueue.burrow then
-						squadCreationQueue.burrow = defs.burrow
-					end
 					squadCreationQueue.units[#squadCreationQueue.units + 1] = unitID
 					if config.raptorBehaviours.HEALER[UnitDefNames[defs.unitName].id] then
 						squadCreationQueue.role = "healer"
@@ -2333,7 +2190,6 @@ if gadgetHandler:IsSyncedCode() then
 			local aggressionGain = PveFormulas.aggressionGain(playerAggression, config.queenTime)
 			queenAngerAggressionLevel = queenAngerAggressionLevel + aggressionGain
 			SetGameRulesParam("RaptorQueenAngerGain_Aggression", aggressionGain)
-			SetGameRulesParam("RaptorQueenAngerGain_Eco", 0) -- the interface adds it to the others
 		end
 		SetGameRulesParam("raptorQueenAnger", math.floor(queenAnger))
 		SetGameRulesParam("raptorTechAnger", math.floor(techAnger))
@@ -2522,14 +2378,6 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		leaveSquad(unitID)
-
-		if unitTeam == raptorTeamID then -- squadBurrow is always one of our own units
-			for index, _ in ipairs(squadsTable) do
-				if squadsTable[index].squadBurrow == unitID then
-					squadsTable[index].squadBurrow = nil
-				end
-			end
-		end
 
 		for _, unitList in pairs(squadTargetsByEcoWeight) do
 			unitList:Remove(unitID)

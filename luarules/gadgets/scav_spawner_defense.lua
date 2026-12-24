@@ -141,6 +141,7 @@ if gadgetHandler:IsSyncedCode() then
 		},
 	}
 	local squadSpawnOptions = config.squadSpawnOptionsTable
+	local squadPools = PveConfig.buildSquadPools(squadSpawnOptions)
 	local commanderOptionCount = 0
 	for _ in pairs(squadSpawnOptions.commanders) do
 		commanderOptionCount = commanderOptionCount + 1
@@ -459,7 +460,7 @@ if gadgetHandler:IsSyncedCode() then
 	SetGameRulesParam("scavDifficulty", config.difficulty)
 	SetGameRulesParam("ScavBossAngerGain_Base", 100 / config.bossTime)
 	SetGameRulesParam("ScavBossAngerGain_Aggression", 0)
-	SetGameRulesParam("ScavBossAngerGain_Eco", 0)
+	SetGameRulesParam("ScavBossAngerGain_Eco", 0) -- the interface adds it to the others
 
 	function scavEvent(type, num, tech)
 		SendToUnsynced("ScavEvent", type, num, tech)
@@ -833,14 +834,48 @@ if gadgetHandler:IsSyncedCode() then
 		return nearestBurrow, nearestDistance
 	end
 
-	-- The squads for a burrow are for land or sea only, so one on a shoreline or in deadly water goes by its own height.
-	function getBurrowSurface(burrowID)
-		local x, y, z = GetUnitPosition(burrowID)
-		local surface = positionCheckLibrary.LandOrSeaCheck(x, y, z, config.burrowSize)
-		if surface ~= "land" and surface ~= "sea" then
-			surface = GetGroundHeight(x, z) > 0 and "land" or "sea"
+	local function getBurrowSurface(burrowID)
+		local x, _, z = GetUnitPosition(burrowID)
+		return GetGroundHeight(x, z) > 0 and "land" or "sea"
+	end
+
+	-- Returns the size of the squad, which is `squadSize` before. The unit that makes it 1 starts a new squad.
+	local function queueUnits(burrowID, unitName, count, squadSize)
+		for i = 1, count do
+			if mRandom() <= config.spawnChance or i == 1 then
+				squadSize = squadSize + 1
+				WorkQueue.push(
+					spawnQueue,
+					{ burrow = burrowID, unitName = unitName, team = scavTeamID, squadID = squadSize }
+				)
+			end
 		end
-		return surface
+		return squadSize
+	end
+
+	-- Returns the number of units.
+	local function queueSquad(burrowID, squad)
+		local squadSize = 0
+		for _, entry in ipairs(squad.units) do
+			squadSize = queueUnits(burrowID, entry.unit, entry.count, squadSize)
+		end
+		return squadSize
+	end
+
+	local function queueRandomSquad(burrowID, surface)
+		local airRandom = mRandom(1, 100)
+		local specialRandom = mRandom(1, 100)
+		local anger = waveParameters.waveTechAnger
+		local kind = specialRandom <= waveParameters.waveSpecialPercentage and "special" or "basic"
+		local isAir = anger > config.airStartAnger and airRandom <= waveParameters.waveAirPercentage
+		local allowEarly = specialRandom <= 1 -- one squad in 100 can be a super squad
+		local squad = PveConfig.pickSquad(squadPools, kind, isAir, surface, anger, allowEarly)
+		return squad and queueSquad(burrowID, squad) or 0
+	end
+
+	local function queueHealers(burrowID, surface)
+		local squad = PveConfig.pickSquad(squadPools, "healer", false, surface, waveParameters.waveTechAnger)
+		return squad and queueSquad(burrowID, squad) or 0
 	end
 
 	function SpawnRandomOffWaveSquad(burrowID, scavType, count)
@@ -857,181 +892,15 @@ if gadgetHandler:IsSyncedCode() then
 				count = 1
 			end
 			if UnitDefNames[scavType] then
-				for j = 1, count, 1 do
-					if mRandom() <= config.spawnChance or j == 1 then
-						squadCounter = squadCounter + 1
-						WorkQueue.push(
-							spawnQueue,
-							{ burrow = burrowID, unitName = scavType, team = scavTeamID, squadID = squadCounter }
-						)
-					end
-				end
-			elseif not UnitDefNames[scavType] then
-				Spring.Echo("[ERROR] Invalid Scav Unit Name", scavType)
+				squadCounter = queueUnits(burrowID, scavType, count, 0)
 			else
-				Spring.Echo("[ERROR] Invalid Scav Squad", scavType)
+				Spring.Echo("[ERROR] Invalid Scav Unit Name", scavType)
 			end
 		else
-			squadCounter = 0
-			local squad
-			local airRandom = mRandom(1, 100)
-			local specialRandom = mRandom(1, 100)
 			local surface = getBurrowSurface(burrowID)
-
-			if
-				waveParameters.waveTechAnger > config.airStartAnger
-				and airRandom <= waveParameters.waveAirPercentage
-			then
-				for _ = 1, 1000 do
-					local potentialSquad
-					if specialRandom <= waveParameters.waveSpecialPercentage then
-						if surface == "land" then
-							potentialSquad =
-								squadSpawnOptions.specialAirLand[mRandom(1, #squadSpawnOptions.specialAirLand)]
-						elseif surface == "sea" then
-							potentialSquad =
-								squadSpawnOptions.specialAirSea[mRandom(1, #squadSpawnOptions.specialAirSea)]
-						end
-					else
-						if surface == "land" then
-							potentialSquad = squadSpawnOptions.basicAirLand[mRandom(1, #squadSpawnOptions.basicAirLand)]
-						elseif surface == "sea" then
-							potentialSquad = squadSpawnOptions.basicAirSea[mRandom(1, #squadSpawnOptions.basicAirSea)]
-						end
-					end
-					if potentialSquad then
-						if
-							(
-								potentialSquad.minAnger <= waveParameters.waveTechAnger
-								and potentialSquad.maxAnger >= waveParameters.waveTechAnger
-							)
-							or (
-								specialRandom <= 1
-								and math.max(10, potentialSquad.minAnger - 30) <= waveParameters.waveTechAnger
-								and math.max(40, potentialSquad.maxAnger - 30) >= waveParameters.waveTechAnger
-							)
-						then -- Super Squad
-							squad = potentialSquad
-							break
-						end
-					end
-				end
-			else
-				for _ = 1, 1000 do
-					local potentialSquad
-					if specialRandom <= waveParameters.waveSpecialPercentage then
-						if surface == "land" then
-							potentialSquad = squadSpawnOptions.specialLand[mRandom(1, #squadSpawnOptions.specialLand)]
-						elseif surface == "sea" then
-							potentialSquad = squadSpawnOptions.specialSea[mRandom(1, #squadSpawnOptions.specialSea)]
-						end
-						if potentialSquad then
-							if
-								(
-									potentialSquad.minAnger <= waveParameters.waveTechAnger
-									and potentialSquad.maxAnger >= waveParameters.waveTechAnger
-								)
-								or (
-									specialRandom <= 1
-									and math.max(10, potentialSquad.minAnger - 30) <= waveParameters.waveTechAnger
-									and math.max(40, potentialSquad.maxAnger - 30) >= waveParameters.waveTechAnger
-								)
-							then -- Super Squad
-								squad = potentialSquad
-								break
-							end
-						end
-					else
-						if surface == "land" then
-							potentialSquad = squadSpawnOptions.basicLand[mRandom(1, #squadSpawnOptions.basicLand)]
-						elseif surface == "sea" then
-							potentialSquad = squadSpawnOptions.basicSea[mRandom(1, #squadSpawnOptions.basicSea)]
-						end
-						if potentialSquad then
-							if
-								(
-									potentialSquad.minAnger <= waveParameters.waveTechAnger
-									and potentialSquad.maxAnger >= waveParameters.waveTechAnger
-								)
-								or (
-									specialRandom <= 1
-									and math.max(10, potentialSquad.minAnger - 30) <= waveParameters.waveTechAnger
-									and math.max(40, potentialSquad.maxAnger - 30) >= waveParameters.waveTechAnger
-								)
-							then -- Super Squad
-								squad = potentialSquad
-								break
-							end
-						end
-					end
-				end
-			end
-			if squad then
-				for _, squadTable in pairs(squad.units) do
-					local unitNumber = squadTable.count
-					local scavName = squadTable.unit
-					if UnitDefNames[scavName] and unitNumber and unitNumber > 0 then
-						for j = 1, unitNumber, 1 do
-							if mRandom() <= config.spawnChance or j == 1 then
-								squadCounter = squadCounter + 1
-								WorkQueue.push(spawnQueue, {
-									burrow = burrowID,
-									unitName = scavName,
-									team = scavTeamID,
-									squadID = squadCounter,
-								})
-							end
-						end
-					elseif not UnitDefNames[scavName] then
-						Spring.Echo("[ERROR] Invalid Scav Unit Name", scavName)
-					else
-						Spring.Echo("[ERROR] Invalid Scav Squad", scavName)
-					end
-				end
-			end
+			squadCounter = queueRandomSquad(burrowID, surface)
 			if mRandom() <= config.spawnChance then
-				squad = nil
-				squadCounter = 0
-				for _ = 1, 1000 do
-					local potentialSquad
-					if surface == "land" then
-						potentialSquad = squadSpawnOptions.healerLand[mRandom(1, #squadSpawnOptions.healerLand)]
-					elseif surface == "sea" then
-						potentialSquad = squadSpawnOptions.healerSea[mRandom(1, #squadSpawnOptions.healerSea)]
-					end
-					if potentialSquad then
-						if
-							potentialSquad.minAnger <= waveParameters.waveTechAnger
-							and potentialSquad.maxAnger >= waveParameters.waveTechAnger
-						then -- Super Squad
-							squad = potentialSquad
-							break
-						end
-					end
-				end
-				if squad then
-					for _, squadTable in pairs(squad.units) do
-						local unitNumber = squadTable.count
-						local scavName = squadTable.unit
-						if UnitDefNames[scavName] and unitNumber and unitNumber > 0 then
-							for j = 1, unitNumber, 1 do
-								if mRandom() <= config.spawnChance or j == 1 then
-									squadCounter = squadCounter + 1
-									WorkQueue.push(spawnQueue, {
-										burrow = burrowID,
-										unitName = scavName,
-										team = scavTeamID,
-										squadID = squadCounter,
-									})
-								end
-							end
-						elseif not UnitDefNames[scavName] then
-							Spring.Echo("[ERROR] Invalid Scav Unit Name", scavName)
-						else
-							Spring.Echo("[ERROR] Invalid Scav Squad", scavName)
-						end
-					end
-				end
+				squadCounter = queueHealers(burrowID, surface)
 			end
 			if mRandom() <= 0.5 then
 				for name, data in pairs(squadSpawnOptions.commanders) do
@@ -1647,7 +1516,6 @@ if gadgetHandler:IsSyncedCode() then
 
 		local cCount = 0
 		local loopCounter = 0
-		local squadCounter = 0
 
 		waveParameters.waveTechAnger = math.min(999, techAnger * dynamicDifficultyClamped)
 		waveParameters.waveSizeMultiplier = waveParameters.waveSizeMultiplier * dynamicDifficultyClamped
@@ -1657,179 +1525,14 @@ if gadgetHandler:IsSyncedCode() then
 			loopCounter = loopCounter + 1
 			for burrowID in pairs(burrows) do
 				if mRandom() <= config.spawnChance then
-					squadCounter = 0
-					local airRandom = mRandom(1, 100)
-					local specialRandom = mRandom(1, 100)
-					local squad
 					local surface = burrowSurfaces[burrowID]
 					if not surface then
 						surface = getBurrowSurface(burrowID)
 						burrowSurfaces[burrowID] = surface
 					end
-					if
-						waveParameters.waveTechAnger > config.airStartAnger
-						and airRandom <= waveParameters.waveAirPercentage
-					then
-						for _ = 1, 1000 do
-							local potentialSquad
-							if specialRandom <= waveParameters.waveSpecialPercentage then
-								if surface == "land" then
-									potentialSquad =
-										squadSpawnOptions.specialAirLand[mRandom(1, #squadSpawnOptions.specialAirLand)]
-								elseif surface == "sea" then
-									potentialSquad =
-										squadSpawnOptions.specialAirSea[mRandom(1, #squadSpawnOptions.specialAirSea)]
-								end
-							else
-								if surface == "land" then
-									potentialSquad =
-										squadSpawnOptions.basicAirLand[mRandom(1, #squadSpawnOptions.basicAirLand)]
-								elseif surface == "sea" then
-									potentialSquad =
-										squadSpawnOptions.basicAirSea[mRandom(1, #squadSpawnOptions.basicAirSea)]
-								end
-							end
-							if potentialSquad then
-								if
-									(
-										potentialSquad.minAnger <= waveParameters.waveTechAnger
-										and potentialSquad.maxAnger >= waveParameters.waveTechAnger
-									)
-									or (
-										specialRandom <= 1
-										and math.max(10, potentialSquad.minAnger - 30) <= waveParameters.waveTechAnger
-										and math.max(40, potentialSquad.maxAnger - 30)
-											>= waveParameters.waveTechAnger
-									)
-								then -- Super Squad
-									squad = potentialSquad
-									break
-								end
-							end
-						end
-					else
-						for _ = 1, 1000 do
-							local potentialSquad
-							if specialRandom <= waveParameters.waveSpecialPercentage then
-								if surface == "land" then
-									potentialSquad =
-										squadSpawnOptions.specialLand[mRandom(1, #squadSpawnOptions.specialLand)]
-								elseif surface == "sea" then
-									potentialSquad =
-										squadSpawnOptions.specialSea[mRandom(1, #squadSpawnOptions.specialSea)]
-								end
-								if potentialSquad then
-									if
-										(
-											potentialSquad.minAnger <= waveParameters.waveTechAnger
-											and potentialSquad.maxAnger >= waveParameters.waveTechAnger
-										)
-										or (
-											specialRandom <= 1
-											and math.max(10, potentialSquad.minAnger - 30) <= waveParameters.waveTechAnger
-											and math.max(40, potentialSquad.maxAnger - 30)
-												>= waveParameters.waveTechAnger
-										)
-									then -- Super Squad
-										squad = potentialSquad
-										break
-									end
-								end
-							else
-								if surface == "land" then
-									potentialSquad =
-										squadSpawnOptions.basicLand[mRandom(1, #squadSpawnOptions.basicLand)]
-								elseif surface == "sea" then
-									potentialSquad = squadSpawnOptions.basicSea[mRandom(1, #squadSpawnOptions.basicSea)]
-								end
-								if potentialSquad then
-									if
-										(
-											potentialSquad.minAnger <= waveParameters.waveTechAnger
-											and potentialSquad.maxAnger >= waveParameters.waveTechAnger
-										)
-										or (
-											specialRandom <= 1
-											and math.max(10, potentialSquad.minAnger - 30) <= waveParameters.waveTechAnger
-											and math.max(40, potentialSquad.maxAnger - 30)
-												>= waveParameters.waveTechAnger
-										)
-									then -- Super Squad
-										squad = potentialSquad
-										break
-									end
-								end
-							end
-						end
-					end
-					if squad then
-						for _, squadTable in pairs(squad.units) do
-							local unitNumber = squadTable.count
-							local scavName = squadTable.unit
-							if UnitDefNames[scavName] and unitNumber and unitNumber > 0 then
-								for j = 1, unitNumber, 1 do
-									if mRandom() <= config.spawnChance or j == 1 then
-										squadCounter = squadCounter + 1
-										WorkQueue.push(spawnQueue, {
-											burrow = burrowID,
-											unitName = scavName,
-											team = scavTeamID,
-											squadID = squadCounter,
-										})
-										cCount = cCount + 1
-									end
-								end
-							elseif not UnitDefNames[scavName] then
-								Spring.Echo("[ERROR] Invalid Scav Unit Name", scavName)
-							else
-								Spring.Echo("[ERROR] Invalid Scav Squad", scavName)
-							end
-						end
-					end
+					cCount = cCount + queueRandomSquad(burrowID, surface)
 					if mRandom() <= config.spawnChance and loopCounter == 1 then
-						squad = nil
-						squadCounter = 0
-						for _ = 1, 1000 do
-							local potentialSquad
-							if surface == "land" then
-								potentialSquad = squadSpawnOptions.healerLand[mRandom(1, #squadSpawnOptions.healerLand)]
-							elseif surface == "sea" then
-								potentialSquad = squadSpawnOptions.healerSea[mRandom(1, #squadSpawnOptions.healerSea)]
-							end
-							if potentialSquad then
-								if
-									potentialSquad.minAnger <= waveParameters.waveTechAnger
-									and potentialSquad.maxAnger >= waveParameters.waveTechAnger
-								then -- Super Squad
-									squad = potentialSquad
-									break
-								end
-							end
-						end
-						if squad then
-							for _, squadTable in pairs(squad.units) do
-								local unitNumber = squadTable.count
-								local scavName = squadTable.unit
-								if UnitDefNames[scavName] and unitNumber and unitNumber > 0 then
-									for j = 1, unitNumber, 1 do
-										if mRandom() <= config.spawnChance or j == 1 then
-											squadCounter = squadCounter + 1
-											WorkQueue.push(spawnQueue, {
-												burrow = burrowID,
-												unitName = scavName,
-												team = scavTeamID,
-												squadID = squadCounter,
-											})
-											cCount = cCount + 1
-										end
-									end
-								elseif not UnitDefNames[scavName] then
-									Spring.Echo("[ERROR] Invalid Scav Unit Name", scavName)
-								else
-									Spring.Echo("[ERROR] Invalid Scav Squad", scavName)
-								end
-							end
-						end
+						cCount = cCount + queueHealers(burrowID, surface)
 					end
 					if mRandom() <= 0.5 then
 						for name, data in pairs(squadSpawnOptions.commanders) do
@@ -2696,7 +2399,6 @@ if gadgetHandler:IsSyncedCode() then
 			local aggressionGain = PveFormulas.aggressionGain(playerAggression, config.bossTime)
 			bossAngerAggressionLevel = bossAngerAggressionLevel + aggressionGain
 			SetGameRulesParam("ScavBossAngerGain_Aggression", aggressionGain)
-			SetGameRulesParam("ScavBossAngerGain_Eco", 0) -- the interface adds it to the others
 		end
 		SetGameRulesParam("scavBossAnger", math.floor(bossAnger))
 		SetGameRulesParam("scavTechAnger", math.floor(techAnger))

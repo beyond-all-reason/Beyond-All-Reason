@@ -198,15 +198,6 @@ local tierConfiguration = { -- Double maxSquadSize for special squads
 }
 
 --local teamAngerEasementFB = 16
---teamAngerEasementFB = math.floor(teamAngerEasementFB / humanTeamCount)
-
--- if humanTeamCount == 1 then
--- 	teamAngerEasementFB = teamAngerEasementFB + 10
--- end
-
--- if humanTeamCount % 2 == 1 then
--- 	teamAngerEasementFB = teamAngerEasementFB + 6
--- end
 
 --local fBusterConfig = { --configures the anger levels certain tiers of frontbusters appear
 --	[1] = {minAnger = 1,  maxAnger = 20+teamAngerEasementFB},

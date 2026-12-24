@@ -1,6 +1,6 @@
 -- config.lua ------------------------------------------------------------------
 -- What the horde modes read out of their spawn_defs file. No state of its own:
--- the functions write the waveParameters they are given.
+-- it is in the waveParameters and squad pools the functions are given.
 
 local mathFloor = math.floor
 local mathMax = math.max
@@ -115,7 +115,140 @@ local function chooseWaveType(waveParameters, config, anger, techAnger)
 	end
 end
 
+---@class PveSquadUnits
+---@field unit string
+---@field count number
+
+---@class PveSquad
+---@field units PveSquadUnits[]
+---@field weight integer
+---@field minAnger number inclusive
+---@field maxAnger number inclusive
+
+---@class PveSquadCandidates the squads of a pool that can come at one anger, kept because a whole wave has the same
+---@field anger number|nil
+---@field count integer squads beyond it are left over from another anger
+---@field totalWeight integer
+---@field [integer] PveSquad
+
+---@class PveSquadPool
+---@field regular PveSquadCandidates
+---@field early PveSquadCandidates with the super squads
+---@field [integer] PveSquad
+
+-- keyed by unit name and picked by the gadget itself
+local COMMANDER_POOLS = { commanders = true, decoyCommanders = true }
+
+local SURFACE_SUFFIX = { land = "Land", sea = "Sea" }
+
+---@param units PveSquadUnits[]
+---@param reported table<string, boolean>
+---@return PveSquadUnits[] units the same table when every entry is valid
+local function withoutInvalidUnits(units, reported)
+	local valid = {}
+	for _, entry in ipairs(units) do
+		local problem
+		if not UnitDefNames[entry.unit] then
+			problem = "[ERROR] Invalid Squad Unit Name"
+		elseif not entry.count or entry.count <= 0 then
+			problem = "[ERROR] Invalid Squad Unit Count"
+		end
+		if not problem then
+			valid[#valid + 1] = entry
+		elseif not reported[entry.unit] then
+			reported[entry.unit] = true
+			Spring.Echo(problem, entry.unit)
+		end
+	end
+	return #valid == #units and units or valid
+end
+
+---The squads pickSquad picks from, without the units this game does not have.
+---@param squadSpawnOptionsTable table<string, table> not changed; has a squad as many times as its weight
+---@return table<string, PveSquadPool> pools
+local function buildSquadPools(squadSpawnOptionsTable)
+	local pools = {}
+	local reported = {}
+	for name, options in pairs(squadSpawnOptionsTable) do
+		if not COMMANDER_POOLS[name] then
+			local pool = {
+				regular = { count = 0, totalWeight = 0 },
+				early = { count = 0, totalWeight = 0 },
+			}
+			local squadOf = {} -- by units table, which the copies of a squad share
+			for _, option in ipairs(options) do
+				local squad = squadOf[option.units]
+				if squad and squad.minAnger == option.minAnger and squad.maxAnger == option.maxAnger then
+					squad.weight = squad.weight + 1
+				else
+					squad = {
+						units = withoutInvalidUnits(option.units, reported),
+						weight = 1,
+						minAnger = option.minAnger,
+						maxAnger = option.maxAnger,
+					}
+					squadOf[option.units] = squad
+					if #squad.units > 0 then
+						pool[#pool + 1] = squad
+					end
+				end
+			end
+			pools[name] = pool
+		end
+	end
+	return pools
+end
+
+---@param squad PveSquad
+---@param anger number
+---@param allowEarly boolean|nil
+---@return boolean|nil
+local function canSpawnAt(squad, anger, allowEarly)
+	return (squad.minAnger <= anger and squad.maxAnger >= anger)
+		or (allowEarly and mathMax(10, squad.minAnger - 30) <= anger and mathMax(40, squad.maxAnger - 30) >= anger)
+end
+
+---Picks a squad by weight, with one random call.
+---@param pools table<string, PveSquadPool>
+---@param kind "basic"|"special"|"healer"
+---@param isAir boolean|nil
+---@param surface "land"|"sea"|nil of the burrow; no matter for pools that are for both
+---@param anger number
+---@param allowEarly boolean|nil also super squads, which come up to 30 anger before their time
+---@return PveSquad|nil squad nil when none can come at this anger
+local function pickSquad(pools, kind, isAir, surface, anger, allowEarly)
+	local air = isAir and "Air" or ""
+	local pool = surface and pools[kind .. air .. SURFACE_SUFFIX[surface]] or pools[kind .. air]
+
+	local candidates = allowEarly and pool.early or pool.regular
+	if candidates.anger ~= anger then
+		local count, totalWeight = 0, 0
+		for _, squad in ipairs(pool) do
+			if canSpawnAt(squad, anger, allowEarly) then
+				count = count + 1
+				candidates[count] = squad
+				totalWeight = totalWeight + squad.weight
+			end
+		end
+		candidates.anger, candidates.count, candidates.totalWeight = anger, count, totalWeight
+	end
+	if candidates.count == 0 then
+		return nil
+	end
+
+	local ticket = mathRandom(1, candidates.totalWeight)
+	for i = 1, candidates.count do
+		local squad = candidates[i]
+		ticket = ticket - squad.weight
+		if ticket <= 0 then
+			return squad
+		end
+	end
+end
+
 return {
 	coolDownWaveTypes = coolDownWaveTypes,
 	chooseWaveType = chooseWaveType,
+	buildSquadPools = buildSquadPools,
+	pickSquad = pickSquad,
 }

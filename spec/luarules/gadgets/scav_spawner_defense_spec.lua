@@ -113,14 +113,16 @@ describe("scavenger spawner", function()
 		game:runTo(game.frame + 30)
 	end)
 
-	-- Loads the gadget again, with a config that `adjust` changes first.
-	local function loadWith(adjust)
+	-- Loads the gadget again, with a config that `adjust` changes first, and formulas that `watch` can wrap.
+	local function loadWith(adjust, watch)
 		local env = game.env
 		local include = env.VFS.Include
 		env.VFS.Include = function(path, ...)
 			local result = include(path, ...)
 			if path == "luarules/configs/scav_spawn_defs.lua" then
 				adjust(result)
+			elseif watch and path == "luarules/pve/formulas.lua" then
+				watch(result)
 			end
 			return result
 		end
@@ -904,8 +906,8 @@ describe("scavenger spawner", function()
 		local config, hasScum, start, before
 
 		-- Every wave adds `size` turrets of one kind, until more than `maxExisting` stand.
-		local function startWithWaves(size, maxExisting, units)
-			game = PveSpawner.newGame("scav", units or UNITS, OPTIONS)
+		local function startWithWaves(size, maxExisting, units, engine)
+			game = PveSpawner.newGame("scav", units or UNITS, OPTIONS, engine)
 			local env = game.env
 			loadWith(function(loaded)
 				config = loaded
@@ -1022,6 +1024,59 @@ describe("scavenger spawner", function()
 			game:destroyUnit(game:createUnit("scavbeacon_t1_scav", 3000, 3000, PveSpawner.PVE_TEAM))
 			game:runTo(950)
 			assert.equal(6, (placed()))
+		end)
+
+		it("keep the unit type limit, also when it is reached after the wave", function()
+			startWithWaves(10, 1000)
+			local atLimit = true
+			game.env.GG.UnitTypeLimits.IsAtLimit = function(team, unitDefID)
+				return atLimit and team == PveSpawner.PVE_TEAM and unitDefID == UNITS.byName[TURRET].id
+			end
+			game.env.spawnCreepStructuresWave()
+			atLimit = false
+			game:runTo(start + 20)
+			assert.equal(0, (placed()))
+
+			game.env.spawnCreepStructuresWave()
+			game:runTo(start + 24)
+			atLimit = true
+			game:runTo(start + 60)
+			assert.equal(4, (placed()))
+		end)
+
+		it("keep a distance to other units that depends on the size of the turret", function()
+			for footprint, distance in pairs({ [2] = 80, [8] = 224 }) do -- 32 and half the mean of width and depth
+				local turret = {
+					health = 100,
+					footprintx = footprint,
+					footprintz = 2 * footprint,
+					customparams = { isscavenger = true },
+				}
+				local widths = {}
+				startWithWaves(3, 1000, PveSpawner.withUnits(UNITS, { [TURRET] = turret }), {
+					GetUnitsInRectangle = function(xMin, _, xMax)
+						widths[#widths + 1] = xMax - xMin
+						return {}
+					end,
+				})
+				widths = {}
+				game.env.spawnCreepStructuresWave()
+				game:runTo(start + 60)
+				assert.equal(3, (placed()))
+				assert.same({ distance * 2, distance * 2, distance * 2 }, widths)
+			end
+		end)
+
+		it("try 55 places for each turret", function()
+			startWithWaves(3, 1000)
+			local tries = 0
+			game.env.GG.IsPosInRaptorScum = function()
+				tries = tries + 1
+			end
+			game.env.spawnCreepStructuresWave()
+			game:runTo(start + 60)
+			assert.equal(0, (placed()))
+			assert.equal(3 * 55, tries)
 		end)
 
 		it("look for a place when it is the turn of a turret, and drop those without one", function()
@@ -1961,11 +2016,180 @@ describe("scavenger spawner", function()
 		end)
 	end)
 
+	describe("the squads for a beacon", function()
+		local ISLAND = 3000 -- dry ground only for 16 elmos around it
+		local config, percents, beacon, wave, units
+
+		before_each(function()
+			game = PveSpawner.newGame("scav", UNITS, OPTIONS, {
+				GetGroundHeight = function(x)
+					return math.abs(x - ISLAND) < 16 and 100 or -50
+				end,
+			})
+			local env = game.env
+			local random = env.math.random
+			env.math.random = function(...)
+				if not percents then
+					return random(...)
+				end
+				local low, high = ...
+				return low == 1 and high == 100 and table.remove(percents, 1) or low or 0
+			end
+			percents = nil
+
+			-- Each pool has a unit of its own, after a super squad with another one.
+			local names, taken = {}, 0
+			for _, def in ipairs(UNITS.byID) do
+				if def.name:find("_scav$") and def.canMove and def.speed > 0 and not def.canFly then
+					names[#names + 1] = def.name
+				end
+			end
+			units = {}
+			loadWith(function(loaded)
+				config = loaded
+				config.bossTime = 10 -- anger 100 after 220 seconds
+				config.spawnChance = 1
+				config.minScavs, config.maxScavs = 1, 1
+				config.waveTypes = {}
+				config.waveRules = {
+					baseCooldown = 0,
+					defaultWave = {
+						waveSpecialPercentage = 50,
+						waveAirPercentage = 50,
+						waveSizeMultiplier = 1,
+						waveTimeMultiplier = 1,
+					},
+				}
+				for name in pairs(config.squadSpawnOptionsTable) do
+					if name:find("ommanders$") then
+						config.squadSpawnOptionsTable[name] = {}
+					else
+						local regular, early = names[taken + 1], names[taken + 2]
+						taken = taken + 2
+						units[name], units["early " .. name] = regular, early
+						config.squadSpawnOptionsTable[name] = {
+							{ units = { { unit = early, count = 1 } }, minAnger = 110, maxAnger = 1000 },
+							{ units = { { unit = regular, count = 1 } }, minAnger = 0, maxAnger = 1000 },
+						}
+					end
+				end
+			end)
+			assert.equal(20, taken)
+			wave = env.Wave
+			env.Wave = function() end
+			env.SpawnBoss = function() end
+			env.SpawnBurrow = function() end
+			env.SpawnMinions = function() end
+			while game.rulesParams.scavTechAnger < 100 do
+				game:runTo(game.frame + 30)
+			end
+			beacon = game:createUnit("scavbeacon_t1_scav", ISLAND, 3000, PveSpawner.PVE_TEAM)
+			env.SetupBurrow(beacon, ISLAND, 100, 3000)
+		end)
+
+		-- Both of a wave and outside of one, with these rolls for air and for special squads.
+		local function assertSquad(expected, x, air, special)
+			local surface = x == ISLAND and "Land" or "Sea"
+			game.units[beacon].x = x
+			for _, send in ipairs({ wave, game.env.SpawnRandomOffWaveSquad }) do
+				local before = #game.created
+				percents = { air, special }
+				send(beacon)
+				assert.equal(0, #percents)
+				percents = nil
+				game:runTo(game.frame + 5)
+				local created = {}
+				for unitID = before + 1, #game.created do
+					created[#created + 1] = game.created[unitID].name
+				end
+				assert.same({ units[expected .. surface], units["healer" .. surface] }, created)
+			end
+		end
+
+		it("are for the ground its middle is on now, and for air and special squads by chance", function()
+			for _, x in ipairs({ ISLAND, 1000, ISLAND }) do
+				assertSquad("basicAir", x, 50, 51)
+				assertSquad("specialAir", x, 50, 50)
+				assertSquad("basic", x, 51, 51)
+				assertSquad("special", x, 51, 50)
+			end
+		end)
+
+		it("are super squads once in 100 times, but not their healers", function()
+			assertSquad("early specialAir", ISLAND, 50, 1)
+			assertSquad("early special", 1000, 51, 1)
+			assertSquad("special", 1000, 51, 2)
+			config.waveRules.defaultWave.waveSpecialPercentage = 0
+			assertSquad("early basicAir", 1000, 50, 1)
+			assertSquad("early basic", ISLAND, 51, 1)
+			assertSquad("basic", ISLAND, 51, 2)
+		end)
+
+		it("are not aircraft before the anger for them", function()
+			config.airStartAnger = 90 -- against 100, less what the balance of power takes away
+			assertSquad("basic", ISLAND, 1, 51)
+			config.airStartAnger = 80
+			assertSquad("basicAir", ISLAND, 1, 51)
+		end)
+
+		it("are one squad each, also when they have several kinds of units", function()
+			table.insert(config.squadSpawnOptionsTable.basicLand[2].units, { unit = "armpw_scav", count = 2 })
+			local sizes = {}
+			local createSquad = game.env.createSquad
+			game.env.createSquad = function(squad)
+				sizes[#sizes + 1] = #squad.units
+				return createSquad(squad)
+			end
+			percents = { 51, 51 }
+			wave()
+			percents = nil
+			game:runTo(game.frame + 10)
+			assert.same({ 3, 1 }, sizes) -- the second one are the healers
+		end)
+
+		it("have the first unit of each kind for sure, and the others by spawnChance", function()
+			config.spawnChance = 0
+			assert.equal(1, game.env.SpawnRandomOffWaveSquad(beacon, "armpw_scav", 20))
+			config.spawnChance = 0.25
+			assert.near(500, game.env.SpawnRandomOffWaveSquad(beacon, "armpw_scav", 2000), 100)
+		end)
+
+		it("have healers once per wave", function()
+			config.waveRules.defaultWave.waveSizeMultiplier = 20
+			local before = #game.created
+			local size = wave()
+			assert.is_true(size > 10)
+			game:runTo(game.frame + 60)
+			local healers = 0
+			for unitID = before + 1, #game.created do
+				healers = healers + (game.created[unitID].name == units.healerLand and 1 or 0)
+			end
+			assert.equal(1, healers)
+		end)
+	end)
+
 	describe("player teams that are lost", function()
 		local TURRET = "corllt_scav"
-		local OTHER_AI = 19
+		local OTHER_TEAM = 19
+		local MAX_BEACONS = 10
+		local config, waveSizes, beacons
 
-		-- 17 player teams; `share` replaces the settings for lost teams
+		local function load(adjust)
+			waveSizes, beacons = {}, {}
+			loadWith(function(loaded)
+				config = loaded
+				config.maxBurrows = MAX_BEACONS
+				adjust(config)
+			end, function(formulas)
+				local waveSize = formulas.waveSize
+				formulas.waveSize = function(least, most, ...)
+					waveSizes = { least = least, most = most }
+					return waveSize(least, most, ...)
+				end
+			end)
+		end
+
+		-- 17 player teams; `share` replaces the settings for lost teams. Returns a function that loads it again.
 		local function start(share, adjust)
 			local teams = { PveSpawner.PLAYER_TEAM, PveSpawner.PVE_TEAM, 2 }
 			for teamID = 3, 18 do
@@ -1976,14 +2200,16 @@ describe("scavenger spawner", function()
 					return allyTeamID and { allyTeamID } or teams
 				end,
 			})
-			local function change(config)
-				config.teamDeathScaling = share or config.teamDeathScaling
-				if adjust then
-					adjust(config)
-				end
+			local function reload()
+				load(function()
+					config.teamDeathScaling = share or config.teamDeathScaling
+					if adjust then
+						adjust(config)
+					end
+				end)
 			end
-			loadWith(change)
-			return change
+			reload()
+			return reload
 		end
 
 		local function loseAllButOne()
@@ -1992,42 +2218,43 @@ describe("scavenger spawner", function()
 			end
 		end
 
-		local function upvaluesOf(func)
-			local values = {}
-			for i = 1, math.huge do
-				local name, value = debug.getupvalue(func, i)
-				if not name then
-					return values
-				end
-				values[name] = value
+		-- Adds a beacon per second for as long as the spawner asks for more. No waves and bosses come from then on.
+		local function countBeacons()
+			local env = game.env
+			env.Wave = function() end
+			env.SpawnBoss = function() end
+			env.SpawnBurrow = function()
+				-- not a unit called a beacon, whose death would add turrets
+				local beacon = game:createUnit("armllt_scav", 3000, #beacons * 100, PveSpawner.PVE_TEAM)
+				env.SetupBurrow(beacon, 3000, 100, #beacons * 100)
+				beacons[#beacons + 1] = beacon
+				return true
 			end
+			config.burrowSpawnRate = 0
+			for _, beacon in ipairs(beacons) do
+				game:destroyUnit(beacon)
+			end
+			beacons = {}
+			local count
+			repeat
+				count = #beacons
+				game:runTo(game.frame + 60)
+			until #beacons == count
+			return count
 		end
 
-		local function waveLimits()
-			local values = upvaluesOf(upvaluesOf(game.env.updateDifficultyForSurvival).updatePlayerScaling)
-			return { most = values.maxWaveSize, least = values.minWaveSize, beacons = values.maxBurrows }
-		end
-
-		-- What the difficulty of these games asks for against this many player teams.
-		local function limitsAgainst(teamCount)
-			local config = PveSpawner.loadConfig("scav", UNITS, OPTIONS)
-			local perTeam = config.scavPerPlayerMultiplier
-			return {
-				most = config.maxScavs * (1 - perTeam + perTeam * teamCount),
-				least = config.minScavs * (1 - perTeam + perTeam * teamCount),
-				beacons = config.maxBurrows * (1 - perTeam + perTeam * math.min(teamCount, 8)),
-			}
-		end
-
+		-- The waves and beacons that the difficulty of these games asks for against this many player teams.
 		local function assertLimitsAgainst(teamCount)
-			local limits = waveLimits()
-			for name, expected in pairs(limitsAgainst(teamCount)) do
-				assert.near(expected, limits[name], expected * 1e-5, name)
-			end
+			local expected = PveSpawner.loadConfig("scav", UNITS, OPTIONS)
+			local perTeam = expected.scavPerPlayerMultiplier
+			assert.equal(math.ceil(MAX_BEACONS * (1 - perTeam + perTeam * math.min(teamCount, 8))), countBeacons())
+			local factor = 1 - perTeam + perTeam * teamCount
+			assert.near(expected.maxScavs * factor, waveSizes.most, expected.maxScavs * factor * 1e-5)
+			assert.near(expected.minScavs * factor, waveSizes.least, expected.minScavs * factor * 1e-5)
 		end
 
 		-- 8 turrets of a kind may stand against one player team, 22 against eight or more.
-		local function limitTurrets(config)
+		local function limitTurrets()
 			config.spawnChance = 1
 			config.turretSpawnRate = 1e6
 			config.scavPerPlayerMultiplier = 0.25
@@ -2067,44 +2294,80 @@ describe("scavenger spawner", function()
 			assert.equal(9, countTurrets())
 		end)
 
-		it("lower the number of commanders, unless the config says otherwise", function()
-			local function commandersAfterLoss(share)
-				start(share, function(config)
-					config.bossTime = 10 -- anger 100 after 220 seconds
-					config.spawnChance = 1
-					config.minScavs, config.maxScavs = 1, 1
-					for _, squads in pairs(config.squadSpawnOptionsTable) do
-						for _, squad in ipairs(squads) do
-							squad.units = { { unit = "armpw_scav", count = 1 } }
-						end
-					end
-					config.squadSpawnOptionsTable.commanders = {
-						armcom_scav = { minAnger = 0, maxAnger = 1000, maxAlive = 1000 },
-					}
-				end)
-				game.env.SpawnBoss = function() end
-				game.env.squadManagerKillerLoop = function() end
-				local wave = game.env.Wave
-				game.env.Wave = function() end
-				loseAllButOne()
-				while game.rulesParams.scavTechAnger < 100 do
-					game:runTo(game.frame + 30)
-				end
-				for _ = 1, 60 do -- a wave has one commander at most
-					wave()
-					game:runTo(game.frame + 60) -- until all of it is created
-				end
-				return game.env.CommandersPopulation, game.rulesParams.scavTechAnger * 0.01
-			end
-			local count, anger = commandersAfterLoss({ waves = 1, limits = 0 })
-			assert.near(17 * anger, count, 1)
-			count, anger = commandersAfterLoss()
-			assert.near(anger, count, 1)
+		it("lower the number of turrets per wave", function()
+			start(nil, function()
+				limitTurrets()
+				config.scavTurrets[TURRET].spawnedPerWave = 4
+				config.scavTurrets[TURRET].maxExisting = 1000
+			end)
+			assert.equal(11, countTurrets())
+			loseAllButOne()
+			assert.equal(4, countTurrets())
 		end)
+
+		-- Outside of waves they come until there are half as many.
+		for _, case in ipairs({
+			{ kind = "commanders", unit = "armcom_scav", population = "CommandersPopulation", perTeam = 1 },
+			{ kind = "decoyCommanders", unit = "armdecom_scav", population = "DecoyCommandersPopulation", perTeam = 1 },
+			{ kind = "commanders", unit = "armcom_scav", population = "CommandersPopulation", perTeam = 0.5 },
+			{
+				kind = "decoyCommanders",
+				unit = "armdecom_scav",
+				population = "DecoyCommandersPopulation",
+				perTeam = 0.5,
+			},
+		}) do
+			local isWave = case.perTeam == 1
+			local name = case.kind .. (isWave and " in waves" or " outside of waves")
+			it("lower the number of " .. name .. ", unless the config says otherwise", function()
+				local function commandersAfterLoss(share)
+					start(share, function()
+						config.bossTime = 10 -- anger 100 after 220 seconds
+						config.spawnChance = 1
+						config.minScavs, config.maxScavs = 1, 1
+						for _, squads in pairs(config.squadSpawnOptionsTable) do
+							for _, squad in ipairs(squads) do
+								squad.units = { { unit = "armpw_scav", count = 1 } }
+							end
+						end
+						config.squadSpawnOptionsTable.commanders = {}
+						config.squadSpawnOptionsTable.decoyCommanders = {}
+						config.squadSpawnOptionsTable[case.kind] = {
+							[case.unit] = { minAnger = 0, maxAnger = 1000, maxAlive = 1000 },
+						}
+					end)
+					game.env.SpawnBoss = function() end
+					game.env.squadManagerKillerLoop = function() end
+					local wave = game.env.Wave
+					game.env.Wave = function() end
+					loseAllButOne()
+					while game.rulesParams.scavTechAnger < 100 do
+						game:runTo(game.frame + 30)
+					end
+					local beacon = game:createUnit("scavbeacon_t1_scav", 3000, 3400, PveSpawner.PVE_TEAM)
+					for _ = 1, 60 do
+						if isWave then
+							wave()
+						else
+							config.spawnChance = -1
+							wave() -- without units, but after it each commander can come again
+							config.spawnChance = 1
+							game.env.SpawnRandomOffWaveSquad(beacon)
+						end
+						game:runTo(game.frame + 60) -- until all of it is created
+					end
+					return game.env[case.population], game.rulesParams.scavTechAnger * 0.01
+				end
+				local count, anger = commandersAfterLoss({ waves = 1, limits = 0 })
+				assert.near(17 * case.perTeam * anger, count, 1)
+				count, anger = commandersAfterLoss()
+				assert.near(case.perTeam * anger, count, 1)
+			end)
+		end
 
 		it("lower the number of beacons at the end of the grace period, unless the config says otherwise", function()
 			local function beaconsAtEnd(share, othersDie)
-				start(share, function(config)
+				start(share, function()
 					config.gracePeriod = 60
 					config.burrowSpawnRate = 1e6
 				end)
@@ -2141,7 +2404,7 @@ describe("scavenger spawner", function()
 		it("change the size of real waves only when the config says so, early in the game and late", function()
 			for _, share in ipairs({ 0, 1 }) do
 				for _, anger in ipairs({ 0, 100 }) do
-					start({ waves = share, limits = 1 }, function(config)
+					start({ waves = share, limits = 1 }, function()
 						config.bossTime = 10 -- anger 100 after 220 seconds
 					end)
 					game.env.SpawnBoss = function() end -- so that the anger goes on
@@ -2165,38 +2428,39 @@ describe("scavenger spawner", function()
 
 		it("count the same after the gadget is reloaded", function()
 			for share, teamCount in pairs({ [0] = 17, [1] = 1 }) do
-				local change = start({ waves = share, limits = 1 }, limitTurrets)
+				local reload = start({ waves = share, limits = 1 }, limitTurrets)
 				loseAllButOne()
 				assertLimitsAgainst(teamCount)
 				assert.equal(9, countTurrets())
-				loadWith(change)
+				reload()
 				assertLimitsAgainst(teamCount)
 				assert.equal(9, countTurrets())
 			end
 		end)
 
-		it("do not include another PvE AI, alive or dead", function()
-			for _, allyTeamID in ipairs({ PveSpawner.PVE_TEAM, OTHER_AI }) do
-				for _, luaAI in ipairs({ "ScavengersAI", "RaptorsAI" }) do
+		it("do not include other PvE AIs, and no team at all that is allied with the scavengers", function()
+			for _, luaAI in ipairs({ "ScavengersAI", "RaptorsAI", "SimpleAI", false }) do
+				for _, allyTeamID in ipairs({ PveSpawner.PVE_TEAM, OTHER_TEAM }) do
 					game = PveSpawner.newGame("scav", UNITS, OPTIONS, {
 						GetTeamList = function(ofAllyTeam)
 							return ofAllyTeam and { ofAllyTeam }
-								or { PveSpawner.PLAYER_TEAM, PveSpawner.PVE_TEAM, 2, OTHER_AI }
+								or { PveSpawner.PLAYER_TEAM, PveSpawner.PVE_TEAM, 2, OTHER_TEAM }
 						end,
 						GetTeamAllyTeamID = function(teamID)
-							return teamID == OTHER_AI and allyTeamID or teamID
+							return teamID == OTHER_TEAM and allyTeamID or teamID
 						end,
 						GetTeamLuaAI = function(teamID)
 							return teamID == PveSpawner.PVE_TEAM and "ScavengersAI"
-								or teamID == OTHER_AI and luaAI
+								or teamID == OTHER_TEAM and luaAI
 								or nil
 						end,
 					})
-					loadWith(function(config)
+					load(function()
 						config.teamDeathScaling = { waves = 1, limits = 1 }
 					end)
-					assertLimitsAgainst(1)
-					game.env.Spring.KillTeam(OTHER_AI)
+					local isPlayer = allyTeamID == OTHER_TEAM and (luaAI == "SimpleAI" or not luaAI)
+					assertLimitsAgainst(isPlayer and 2 or 1)
+					game.env.Spring.KillTeam(OTHER_TEAM)
 					assertLimitsAgainst(1)
 				end
 			end

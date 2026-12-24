@@ -110,6 +110,30 @@ describe("raptor spawner", function()
 		game:callin("Initialize")
 	end
 
+	-- For this reload and the ones after it.
+	local function reloadWithConfig(adjust)
+		local include = game.env.VFS.Include
+		game.env.VFS.Include = function(path, ...)
+			local result = include(path, ...)
+			if path == "luarules/configs/raptor_spawn_defs.lua" then
+				adjust(result)
+			end
+			return result
+		end
+		reload()
+	end
+
+	local function upvaluesOf(func)
+		local values = {}
+		for i = 1, math.huge do
+			local name, value = debug.getupvalue(func, i)
+			if not name then
+				return values
+			end
+			values[name] = value
+		end
+	end
+
 	local function runToQueen()
 		while game.rulesParams.BossFightStarted == 0 and game.frame < BOSS_LIMIT do
 			game:runTo(game.frame + 30)
@@ -294,35 +318,18 @@ describe("raptor spawner", function()
 						or { PveSpawner.PLAYER_TEAM, PveSpawner.PVE_TEAM, GAIA_TEAM, unpack(OTHER_PLAYERS) }
 				end,
 			})
-			local include = game.env.VFS.Include
-			game.env.VFS.Include = function(path, ...)
-				local result = include(path, ...)
-				if path == "luarules/configs/raptor_spawn_defs.lua" then
-					result.teamDeathScaling = scaling or result.teamDeathScaling
-					if adjust then
-						adjust(result)
-					end
+			reloadWithConfig(function(config)
+				config.teamDeathScaling = scaling or config.teamDeathScaling
+				if adjust then
+					adjust(config)
 				end
-				return result
-			end
-			reload()
+			end)
 			game:callin("GameStart")
 		end
 
 		local function otherPlayersDie()
 			for _, teamID in ipairs(OTHER_PLAYERS) do
 				game.env.Spring.KillTeam(teamID)
-			end
-		end
-
-		local function upvaluesOf(func)
-			local values = {}
-			for i = 1, math.huge do
-				local name, value = debug.getupvalue(func, i)
-				if not name then
-					return values
-				end
-				values[name] = value
 			end
 		end
 
@@ -386,6 +393,14 @@ describe("raptor spawner", function()
 			assertTurretWave(8, 4)
 		end)
 
+		it("lower the number of turrets by the share in the config", function()
+			start({}, { waves = 0, limits = 0.5 }, setTurrets)
+			assertTurretWave(22, 11)
+			otherPlayersDie()
+			assertWavesAgainst(9)
+			assertTurretWave(16, 8) -- as with five teams
+		end)
+
 		it("lower the number of hives that stand at the end of the grace period", function()
 			local function hivesAtEnd(scaling, othersDie)
 				start({}, scaling, function(config)
@@ -406,6 +421,7 @@ describe("raptor spawner", function()
 			end
 			assert.equal(16, hivesAtEnd(nil, false))
 			assert.equal(4, hivesAtEnd(nil, true))
+			assert.equal(10, hivesAtEnd({ waves = 0, limits = 0.5 }, true))
 			assert.equal(16, hivesAtEnd({ waves = 1, limits = 0 }, true))
 		end)
 
@@ -610,6 +626,71 @@ describe("raptor spawner", function()
 		end
 	end)
 
+	it("kills every team of its ally team when the last queen dies, each once", function()
+		local ALLY, DEAD_ALLY = 3, 4 -- players
+		local killed = {}
+		newGame({}, {
+			GetTeamList = function(allyTeamID)
+				if allyTeamID == PveSpawner.PVE_TEAM then
+					return { PveSpawner.PVE_TEAM, ALLY, DEAD_ALLY }
+				end
+				return allyTeamID and { allyTeamID }
+					or { PveSpawner.PLAYER_TEAM, PveSpawner.PVE_TEAM, GAIA_TEAM, ALLY, DEAD_ALLY }
+			end,
+			GetTeamInfo = function(teamID)
+				local allyTeamID = (teamID == ALLY or teamID == DEAD_ALLY) and PveSpawner.PVE_TEAM or teamID
+				local isDead = teamID == DEAD_ALLY or game.deadTeams[teamID] == true
+				return teamID, 0, isDead, teamID == PveSpawner.PVE_TEAM, "", allyTeamID, 1
+			end,
+			KillTeam = function(teamID)
+				killed[#killed + 1] = teamID
+				game.deadTeams[teamID] = true
+			end,
+		})
+		local queenID = runToQueen()
+		assert.same({}, killed)
+		game:destroyUnit(queenID, game.commanderID)
+		table.sort(killed)
+		assert.same({ PveSpawner.PVE_TEAM, ALLY }, killed)
+	end)
+
+	it("gets angrier and more experienced with each hive the players destroy, not with other ones it loses", function()
+		newGame({})
+		game:runTo(1)
+		local config = upvaluesOf(game.env.setRaptorXP).config
+		local maxXP = config.maxXP
+		local function newHives()
+			local hives = {}
+			for i = 1, 20 do
+				hives[i] = game:createUnit(HIVE, 3000, 3000, PveSpawner.PVE_TEAM)
+				game.env.SetupBurrow(hives[i], 3000, 100, 3000)
+			end
+			return hives
+		end
+
+		local ownUnitID = game:createUnit("raptor_land_swarmer_basic_t2_v1", 3000, 3000, PveSpawner.PVE_TEAM)
+		for i, unitID in ipairs(newHives()) do
+			if i <= 10 then
+				game:transferUnit(unitID, PveSpawner.PLAYER_TEAM)
+				game:destroyUnit(unitID, game.commanderID)
+			else
+				game:destroyUnit(unitID, i <= 15 and ownUnitID or nil)
+			end
+		end
+		game:runTo(16) -- the aggression is updated once per second
+		assert.equal(0, game.rulesParams.raptorPlayerAggressionLevel)
+		assert.equal(maxXP, config.maxXP)
+
+		for _, unitID in ipairs(newHives()) do
+			game:destroyUnit(unitID, game.commanderID)
+		end
+		game:runTo(46)
+		local aggression = 20 * config.angerBonus / config.raptorSpawnMultiplier
+		assert.is_true(aggression > 0)
+		assert.equal(math.floor(aggression * 0.995), game.rulesParams.raptorPlayerAggressionLevel)
+		assert.near(maxXP * 1.01 ^ 20, config.maxXP, maxXP * 1e-5)
+	end)
+
 	describe("events", function()
 		local widgetListens, relay, received
 
@@ -770,6 +851,23 @@ describe("raptor spawner", function()
 			assert.equal(3, living())
 			endWave()
 			assert.equal(0, living())
+		end)
+
+		it("blow themselves up and leave no metal to their team", function()
+			local destroyed = {}
+			game = PveSpawner.newGame("raptor", UNITS, { raptor_difficulty = "epic" }, {
+				DestroyUnit = function(unitID, selfDestruct, reclaimed)
+					destroyed[unitID] = { selfDestruct = selfDestruct, reclaimed = reclaimed }
+					game:destroyUnit(unitID)
+				end,
+			})
+			game:runTo(1)
+			addHives(3)
+			addSquad(3, 1)
+			endWave()
+			for _, unitID in ipairs(squad) do
+				assert.same({ selfDestruct = true, reclaimed = false }, destroyed[unitID])
+			end
 		end)
 
 		it("die late when there were too few hives at that time", function()
@@ -937,7 +1035,6 @@ describe("raptor spawner", function()
 					role = squad.role,
 					life = squad.life,
 					regroups = squad.regroupenabled,
-					burrow = squad.burrow,
 				}
 				return createSquad(squad)
 			end
@@ -1143,7 +1240,6 @@ describe("raptor spawner", function()
 			assert.equal(count, #squads[1].units)
 			assert.is_false(squads[1].role)
 			assert.equal(10, squads[1].life)
-			assert.equal(otherHiveID, squads[1].burrow)
 		end)
 
 		it("drops the rest of a squad when the queen comes", function()
@@ -1572,6 +1668,207 @@ describe("raptor spawner", function()
 				end
 				assert.is_true(created >= waves[i][3])
 			end
+		end)
+	end)
+
+	describe("wave squads", function()
+		local BASIC, BASIC_AIR = "raptor_land_swarmer_basic_t1_v1", "raptor_air_fighter_basic_t2_v1"
+		local SPECIAL, SPECIAL_AIR = "raptor_allterrain_arty_basic_t2_v1", "raptor_air_bomber_basic_t2_v1"
+		local HEALER = "raptor_land_swarmer_heal_t2_v1"
+		local hiveID
+
+		local function squadOf(unitName, minAnger, maxAnger)
+			local units = { { unit = unitName, count = 1 } }
+			return { { minAnger = minAnger or 0, maxAnger = maxAnger or 1000, weight = 1, units = units } }
+		end
+
+		-- One hive, nothing random but the picks, one kind of unit in each pool.
+		local function start(adjust)
+			game = PveSpawner.newGame("raptor", UNITS, { raptor_difficulty = "epic" })
+			reloadWithConfig(function(config)
+				config.spawnChance = 1
+				config.minRaptors, config.maxRaptors = 0, 0
+				config.waveTypes = {}
+				config.squadSpawnOptionsTable = {
+					basic = squadOf(BASIC),
+					basicAir = squadOf(BASIC_AIR),
+					special = squadOf(SPECIAL),
+					specialAir = squadOf(SPECIAL_AIR),
+					healer = squadOf(HEALER),
+				}
+				if adjust then
+					adjust(config)
+				end
+			end)
+			game:callin("GameStart")
+			game:runTo(1)
+			hiveID = game:createUnit(HIVE, 3000, 3000, PveSpawner.PVE_TEAM)
+			game.env.SetupBurrow(hiveID, 3000, 100, 3000)
+		end
+
+		local function setTechAnger(anger)
+			for i = 1, math.huge do
+				local name = assert(debug.getupvalue(game.env.Wave, i))
+				if name == "techAnger" then
+					debug.setupvalue(game.env.Wave, i, anger)
+					return
+				end
+			end
+		end
+
+		-- The names and number of all units that wait for their creation, which are then forgotten.
+		local function takeQueue()
+			local counts = {}
+			local queue = upvaluesOf(game.gadget.GameFrame).spawnQueue
+			for i, entry in ipairs(queue) do
+				assert.equal(hiveID, entry.burrow)
+				assert.equal(PveSpawner.PVE_TEAM, entry.team)
+				counts[entry.unitName] = (counts[entry.unitName] or 0) + 1
+				queue[i] = nil
+			end
+			return counts
+		end
+
+		local function setPercentages(special, air)
+			upvaluesOf(game.env.Wave).config.waveRules.defaultWave = {
+				waveSpecialPercentage = special,
+				waveAirPercentage = air,
+				waveSizeMultiplier = 1,
+				waveTimeMultiplier = 1,
+			}
+		end
+
+		it("are of the kind the wave asks for, with healers", function()
+			start()
+			setTechAnger(50)
+			for _, case in ipairs({
+				{ special = 0, air = 0, unit = BASIC },
+				{ special = 0, air = 100, unit = BASIC_AIR },
+				{ special = 100, air = 0, unit = SPECIAL },
+				{ special = 100, air = 100, unit = SPECIAL_AIR },
+			}) do
+				setPercentages(case.special, case.air)
+				assert.equal(2, game.env.Wave())
+				assert.same({ [case.unit] = 1, [HEALER] = 1 }, takeQueue())
+				-- the ones beside the waves are never aircraft, and bring no healers
+				assert.equal(1, game.env.SpawnRandomOffWaveSquad(hiveID))
+				assert.same({ [case.special == 100 and SPECIAL or BASIC] = 1 }, takeQueue())
+			end
+		end)
+
+		it("have the shares the wave asks for", function()
+			start(function(config)
+				config.minRaptors, config.maxRaptors = 1e6, 1e6
+				config.raptorSpawnMultiplier = 50 -- a wave stops at 200 passes for each
+			end)
+			setTechAnger(50)
+			setPercentages(30, 20)
+			assert.equal(10001, game.env.Wave())
+			local counts = takeQueue()
+			assert.equal(1, counts[HEALER]) -- only on the first pass
+			assert.near(5600, counts[BASIC], 250) -- five sigma
+			assert.near(1400, counts[BASIC_AIR], 175)
+			assert.near(2400, counts[SPECIAL], 215)
+			assert.near(600, counts[SPECIAL_AIR], 120)
+		end)
+
+		it("are never aircraft before those may come", function()
+			start(function(config)
+				config.airStartAnger = 50
+			end)
+			setPercentages(0, 100)
+			setTechAnger(50)
+			game.env.Wave()
+			assert.same({ [BASIC] = 1, [HEALER] = 1 }, takeQueue())
+			setTechAnger(50.1)
+			game.env.Wave()
+			assert.same({ [BASIC_AIR] = 1, [HEALER] = 1 }, takeQueue())
+		end)
+
+		it("come up to 30 anger early in one of 100 special squads, and never when basic or healers", function()
+			start(function(config)
+				for _, pool in pairs(config.squadSpawnOptionsTable) do
+					pool[1].minAnger = 45
+				end
+				config.minRaptors, config.maxRaptors = 1e6, 1e6
+				config.raptorSpawnMultiplier = 20 -- 4000 passes
+			end)
+			local function assertSquads(anger, special, expected, tolerance)
+				setTechAnger(anger)
+				for _, air in ipairs({ 0, 100 }) do
+					setPercentages(special, air)
+					assert.near(expected, game.env.Wave(), tolerance)
+				end
+				local count = 0
+				for _ = 1, 4000 do
+					count = count + game.env.SpawnRandomOffWaveSquad(hiveID)
+				end
+				assert.near(expected, count, tolerance)
+			end
+			assertSquads(15, 100, 40, 32) -- five sigma
+			assertSquads(15, 0, 0, 0)
+			assertSquads(14.9, 100, 0, 0)
+		end)
+
+		it("are given up at once when none can come at this anger", function()
+			start(function(config)
+				for _, pool in pairs(config.squadSpawnOptionsTable) do
+					pool[1].minAnger = 900
+				end
+			end)
+			local rolls = 0
+			local random = game.env.math.random
+			game.env.math.random = function(...)
+				rolls = rolls + 1
+				return random(...)
+			end
+			reload()
+			game.env.SetupBurrow(hiveID, 3000, 100, 3000)
+			rolls = 0
+			assert.equal(0, game.env.SpawnRandomOffWaveSquad(hiveID))
+			assert.equal(1, rolls) -- special or not
+		end)
+
+		it("have one unit of each type at least, and the others with the odds of the spawn chance", function()
+			local function meanCounts(spawnChance)
+				start(function(config)
+					config.spawnChance = spawnChance
+					config.squadSpawnOptionsTable.basic[1].units =
+						{ { unit = BASIC, count = 11 }, { unit = HEALER, count = 101 } }
+				end)
+				setPercentages(0, 0)
+				game.env.Wave()
+				takeQueue()
+				local total = 0
+				for _ = 1, 100 do
+					total = total + game.env.SpawnRandomOffWaveSquad(hiveID)
+				end
+				local counts = takeQueue()
+				assert.equal(total, counts[BASIC] + counts[HEALER])
+				return counts[BASIC] / 100, counts[HEALER] / 100
+			end
+			local few, many = meanCounts(0)
+			assert.same({ 1, 1 }, { few, many })
+			few, many = meanCounts(1)
+			assert.same({ 11, 101 }, { few, many })
+			few, many = meanCounts(0.3)
+			assert.near(4, few, 0.75) -- five sigma
+			assert.near(31, many, 2.3)
+		end)
+
+		it("can be called by the name of a unit, which the game must have", function()
+			local echoed = {}
+			start()
+			game.env.Spring.Echo = function(...)
+				echoed[#echoed + 1] = table.concat({ ... }, " ")
+			end
+			assert.equal(4, game.env.SpawnRandomOffWaveSquad(hiveID, SPECIAL_AIR, 4))
+			assert.equal(1, game.env.SpawnRandomOffWaveSquad(hiveID, BASIC))
+			assert.same({ [SPECIAL_AIR] = 4, [BASIC] = 1 }, takeQueue())
+			assert.same({}, echoed)
+			assert.equal(0, game.env.SpawnRandomOffWaveSquad(hiveID, "raptor_of_another_game", 4))
+			assert.same({}, takeQueue())
+			assert.same({ "[ERROR] Invalid Raptor Unit Name raptor_of_another_game" }, echoed)
 		end)
 	end)
 

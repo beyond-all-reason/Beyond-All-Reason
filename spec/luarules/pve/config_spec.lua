@@ -223,8 +223,12 @@ local function written(waveParameters)
 	return table.concat(fields, " ")
 end
 
-local function loadPveConfig(random)
-	local env = SpecEnv.new({ math = { random = random } })
+local function loadPveConfig(random, echo)
+	local env = SpecEnv.new({
+		math = { random = random },
+		UnitDefNames = ALL_UNITS.byName,
+		Spring = { Echo = echo },
+	})
 	return SpecEnv.include(env, "luarules/pve/config.lua")
 end
 
@@ -329,5 +333,292 @@ describe("wave types of any config", function()
 		assert.are.same({ { 7, 23 }, { 3, 11 } }, ranges)
 		assert.near(2.3, waveParameters.waveSizeMultiplier, 1e-6)
 		assert.near(1.1, waveParameters.waveTimeMultiplier, 1e-6)
+	end)
+end)
+
+describe("squad pools", function()
+	-- what the gadgets ask for: each kind, and whether it exists as aircraft
+	local REQUESTS = {
+		{ kind = "basic", isAir = false },
+		{ kind = "basic", isAir = true },
+		{ kind = "special", isAir = false },
+		{ kind = "special", isAir = true },
+		{ kind = "healer", isAir = false },
+	}
+	local SURFACES = { "land", "sea" }
+
+	-- The condition both gadgets had on a random row of the config, specialRandom <= 1 as allowEarly.
+	local function couldSpawn(potentialSquad, techAnger, allowEarly)
+		return (potentialSquad.minAnger <= techAnger and potentialSquad.maxAnger >= techAnger)
+			or (
+				allowEarly
+				and math.max(10, potentialSquad.minAnger - 30) <= techAnger
+				and math.max(40, potentialSquad.maxAnger - 30) >= techAnger
+			)
+	end
+
+	local function poolName(mode, request, surface)
+		local name = request.kind .. (request.isAir and "Air" or "")
+		if mode == "scav" then
+			name = name .. (surface == "land" and "Land" or "Sea")
+		end
+		return name
+	end
+
+	---How many of the possible rolls give each squad, by its units table, and how many rolls there are.
+	local function newOdds(PveConfig, dice)
+		return function(pools, kind, isAir, surface, anger, allowEarly)
+			local odds = {}
+			dice.ticket, dice.sides, dice.calls = 1, 0, 0
+			local squad = PveConfig.pickSquad(pools, kind, isAir, surface, anger, allowEarly)
+			local sides = dice.sides
+			assert(dice.calls == (squad and 1 or 0), "a pick is one random call")
+			for ticket = 1, sides do
+				dice.ticket = ticket
+				squad = PveConfig.pickSquad(pools, kind, isAir, surface, anger, allowEarly)
+				odds[squad.units] = (odds[squad.units] or 0) + 1
+			end
+			return odds, sides
+		end
+	end
+
+	local function newTicketDice()
+		local dice = { ticket = 1, sides = 0, calls = 0 }
+		function dice.random(low, high)
+			assert(low == 1 and high >= 1, "a roll among nothing")
+			dice.sides = high
+			dice.calls = dice.calls + 1
+			return dice.ticket
+		end
+		return dice
+	end
+
+	-- every squad with its units and anger, in an order of its own
+	local function squadList(options)
+		local list = {}
+		for name, squads in pairs(options) do
+			for _, squad in ipairs(squads) do
+				local units = {}
+				for _, entry in ipairs(squad.units) do
+					units[#units + 1] = entry.count .. " " .. entry.unit
+				end
+				list[#list + 1] = ("%s %g %g %s"):format(
+					name,
+					squad.minAnger,
+					squad.maxAnger,
+					table.concat(units, ", ")
+				)
+			end
+		end
+		table.sort(list)
+		return table.concat(list, "\n")
+	end
+
+	-- every whole anger in a mixed order, then some between, then the ends the others do not reach
+	local ANGERS = {}
+	for i = 0, 999 do
+		ANGERS[#ANGERS + 1] = (i * 617) % 1000
+	end
+	for i = 0, 99 do
+		ANGERS[#ANGERS + 1] = i * 1.37 + 0.01
+	end
+	ANGERS[#ANGERS + 1] = 999.99
+	ANGERS[#ANGERS + 1] = 1000
+
+	for _, mode in ipairs({ "raptor", "scav" }) do
+		local function forEachConfig(visit)
+			for _, difficulty in ipairs(PveSpawner.choices(mode .. "_difficulty")) do
+				visit({ [mode .. "_difficulty"] = difficulty })
+			end
+			visit({ unit_restrictions_noair = true })
+		end
+
+		it("give every " .. mode .. " squad the odds it has in the config, at every anger", function()
+			local dice = newTicketDice()
+			local PveConfig = loadPveConfig(dice.random, function(...)
+				error(table.concat({ ... }, " ")) -- no squad of the real configs has an invalid unit
+			end)
+			local oddsOf = newOdds(PveConfig, dice)
+			local checked = {}
+			forEachConfig(function(modOptions)
+				local options = PveSpawner.loadConfig(mode, ALL_UNITS, modOptions).squadSpawnOptionsTable
+				local list = squadList(options)
+				local pools = PveConfig.buildSquadPools(options)
+				assert.equal(list, squadList(options))
+
+				local reached = {}
+				for _, request in ipairs(REQUESTS) do
+					for _, surface in ipairs(SURFACES) do
+						local name = poolName(mode, request, surface)
+						local rows = options[name]
+						reached[name] = true
+						local key = surface .. squadList({ [name] = rows })
+						local angers = checked[key] and {} or ANGERS -- difficulties share most pools
+						checked[key] = true
+						local possible = 0
+						for _, anger in ipairs(angers) do
+							for _, allowEarly in ipairs({ false, true }) do -- both at one anger, as in a wave
+								local expected, total = {}, 0
+								for _, row in ipairs(rows) do
+									if couldSpawn(row, anger, allowEarly) then
+										expected[row.units] = (expected[row.units] or 0) + 1
+										total = total + 1
+									end
+								end
+								local odds, sides =
+									oddsOf(pools, request.kind, request.isAir, surface, anger, allowEarly)
+								local where = ("%s, anger %s, early %s"):format(name, anger, tostring(allowEarly))
+								assert(sides == total, where)
+								for units, weight in pairs(expected) do
+									assert(odds[units] == weight, where)
+								end
+								for units in pairs(odds) do
+									assert(expected[units], where)
+								end
+								possible = possible + math.min(total, 1)
+							end
+						end
+						assert.is_true(possible > 1.8 * #angers or #angers == 0, name)
+					end
+				end
+				for name in pairs(options) do -- all of them are picked from, but for the commanders
+					assert.equal(reached[name] or false, pools[name] ~= nil, name)
+					assert.is_true(reached[name] or name == "commanders" or name == "decoyCommanders", name)
+				end
+			end)
+		end)
+
+		it("give the " .. mode .. " gadget no aircraft when they are restricted", function()
+			local dice = newTicketDice()
+			local PveConfig = loadPveConfig(dice.random)
+			local oddsOf = newOdds(PveConfig, dice)
+			local function countAircraft(modOptions)
+				local config = PveSpawner.loadConfig(mode, ALL_UNITS, modOptions)
+				local pools = PveConfig.buildSquadPools(config.squadSpawnOptionsTable)
+				local aircraft, squads = 0, 0
+				for _, request in ipairs(REQUESTS) do
+					for _, surface in ipairs(SURFACES) do
+						for anger = 0, 999, 3 do
+							if not request.isAir or anger > config.airStartAnger then -- the gadgets' condition
+								for units in pairs(oddsOf(pools, request.kind, request.isAir, surface, anger, true)) do
+									squads = squads + 1
+									for _, entry in ipairs(units) do
+										if ALL_UNITS.byName[entry.unit].canFly then
+											aircraft = aircraft + 1
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+				assert.is_true(squads > 0)
+				return aircraft
+			end
+			assert.is_true(countAircraft({}) > 0)
+			assert.equal(0, countAircraft({ unit_restrictions_noair = true }))
+		end)
+	end
+
+	it("are picked from as often as the weights say", function()
+		local dice = newDice(4711)
+		local PveConfig = loadPveConfig(dice.random)
+		for _, case in ipairs({ { "raptor", "special", 60 }, { "scav", "basic", 30 } }) do
+			local mode, kind, anger = unpack(case)
+			local options = PveSpawner.loadConfig(mode, ALL_UNITS).squadSpawnOptionsTable
+			local expected, total = {}, 0
+			for _, row in ipairs(options[poolName(mode, { kind = kind }, "land")]) do
+				if couldSpawn(row, anger, false) then
+					expected[row.units] = (expected[row.units] or 0) + 1
+					total = total + 1
+				end
+			end
+			local pools = PveConfig.buildSquadPools(options)
+			local DRAWS = 20000
+			local picked = {}
+			for _ = 1, DRAWS do
+				local units = PveConfig.pickSquad(pools, kind, false, "land", anger, false).units
+				picked[units] = (picked[units] or 0) + 1
+			end
+			for units, weight in pairs(expected) do
+				local share = weight / total
+				local deviation = math.sqrt(DRAWS * share * (1 - share))
+				assert.near(DRAWS * share, picked[units] or 0, 5 * deviation, units[1].unit)
+			end
+		end
+	end)
+
+	it("give nothing, without a roll, when no squad can come", function()
+		local PveConfig = loadPveConfig(function()
+			error("rolled")
+		end)
+		local pools = PveConfig.buildSquadPools({
+			basic = { { units = { { count = 1, unit = "armpw" } }, minAnger = 100, maxAnger = 200 } },
+			healer = {},
+		})
+		assert.is_nil(PveConfig.pickSquad(pools, "basic", false, nil, 50, true))
+		assert.is_nil(PveConfig.pickSquad(pools, "basic", false, nil, 99, false))
+		assert.is_nil(PveConfig.pickSquad(pools, "basic", false, nil, 201, true))
+		assert.is_nil(PveConfig.pickSquad(pools, "healer", false, nil, 50, true))
+	end)
+
+	it("leave out units the game does not have, and report each once", function()
+		local echoed = {}
+		local dice = newTicketDice()
+		local PveConfig = loadPveConfig(dice.random, function(...)
+			echoed[#echoed + 1] = table.concat({ ... }, " ")
+		end)
+		local gone = { { count = 2, unit = "no_such_unit" } }
+		local mixed = { { count = 2, unit = "no_such_unit" }, { count = 3, unit = "armpw" }, { unit = "armck" } }
+		local whole = { { count = 4, unit = "armpw" } }
+		local options = {
+			basic = {
+				{ units = gone, minAnger = 0, maxAnger = 100, weight = 2 },
+				{ units = gone, minAnger = 0, maxAnger = 100, weight = 2 },
+				{ units = mixed, minAnger = 0, maxAnger = 100, weight = 2 },
+				{ units = mixed, minAnger = 0, maxAnger = 100, weight = 2 },
+				{ units = whole, minAnger = 0, maxAnger = 100, weight = 1 },
+				{ units = whole, minAnger = 50, maxAnger = 150, weight = 1 },
+			},
+			commanders = { no_such_commander = { minAnger = 0, maxAnger = 100, maxAlive = 1 } },
+		}
+		local before = table.copy(options)
+		local pools = PveConfig.buildSquadPools(options)
+		assert.are.same(before, options)
+		assert.are.same({
+			"[ERROR] Invalid Squad Unit Name no_such_unit",
+			"[ERROR] Invalid Squad Unit Count armck",
+		}, echoed)
+		assert.is_nil(pools.commanders)
+		assert.are.same({
+			{ units = { { count = 3, unit = "armpw" } }, minAnger = 0, maxAnger = 100, weight = 2 },
+			{ units = whole, minAnger = 0, maxAnger = 100, weight = 1 },
+			{ units = whole, minAnger = 50, maxAnger = 150, weight = 1 }, -- the same units at another anger
+		}, { unpack(pools.basic) })
+	end)
+
+	it("are picked from without allocating", function()
+		local PveConfig = loadPveConfig(function()
+			return 1
+		end)
+		for mode, surface in pairs({ raptor = false, scav = "sea" }) do
+			local pools = PveConfig.buildSquadPools(PveSpawner.loadConfig(mode, ALL_UNITS).squadSpawnOptionsTable)
+			local function pickAtEveryAnger()
+				for anger = 0, 999 do
+					for _, request in ipairs(REQUESTS) do
+						PveConfig.pickSquad(pools, request.kind, request.isAir, surface or nil, anger, anger % 2 == 0)
+						PveConfig.pickSquad(pools, request.kind, request.isAir, surface or nil, anger, anger % 2 == 1)
+					end
+				end
+			end
+			pickAtEveryAnger()
+			collectgarbage("collect")
+			collectgarbage("stop")
+			local before = collectgarbage("count")
+			pickAtEveryAnger()
+			local after = collectgarbage("count")
+			collectgarbage("restart")
+			assert.near(before, after, 1, mode) -- in KB, for 10000 picks
+		end
 	end)
 end)
