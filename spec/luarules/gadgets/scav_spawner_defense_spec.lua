@@ -809,6 +809,37 @@ describe("scavenger spawner", function()
 			end
 		end)
 
+		it("gives up the search for a turret's place when the first free one is on the wrong surface", function()
+			local SHORE = 1024 -- a quarter of the map is water
+			game = PveSpawner.newGame("scav", UNITS, OPTIONS, {
+				GetGroundHeight = function(x)
+					return x < SHORE and -50 or 100
+				end,
+				GetUnitsInRectangle = function()
+					return {}
+				end,
+			})
+			local free, isWater
+			game.env.GG.IsPosInRaptorScum = function(x)
+				if math.abs(x - SHORE) > 128 then -- not flat enough otherwise
+					free, isWater = free + 1, x < SHORE
+					return 1
+				end
+			end
+			for name, turret in pairs({ corllt_scav = { "land", 0.75 }, armtl_scav = { "sea", 0.25 } }) do
+				local surface, share = unpack(turret)
+				local count, searches = 0, 400
+				for _ = 1, searches do
+					free = 0
+					local unitID = game.env.spawnCreepStructure(name, { surfaceType = surface }, 128)
+					assert.is_true(free <= 1)
+					assert.equal(free == 1 and isWater == (surface == "sea"), unitID ~= nil)
+					count = count + (unitID and 1 or 0)
+				end
+				assert.near(share, count / searches, 0.1, surface)
+			end
+		end)
+
 		it("looks for units around a new turret only where there is scum", function()
 			local queries, positions = 0, 0
 			game = PveSpawner.newGame("scav", UNITS, OPTIONS, {
@@ -830,20 +861,6 @@ describe("scavenger spawner", function()
 			end
 			assert.is_true(positions > 0)
 			assert.equal(0, queries)
-		end)
-
-		it("runs the turret wave of dead beacons once, in the next frame", function()
-			game:runTo(GRACE_END)
-			local waves = 0
-			game.env.spawnCreepStructuresWave = function()
-				waves = waves + 1
-			end
-			for i = 1, 30 do
-				game:destroyUnit(game:createUnit("scavbeacon_t1_scav", 3000, i * 100, PveSpawner.PVE_TEAM))
-			end
-			assert.equal(0, waves)
-			game:runTo(game.frame + 2)
-			assert.equal(1, waves)
 		end)
 
 		it("adds a beacon while there are too few, then one per spawn interval", function()
@@ -988,6 +1005,25 @@ describe("scavenger spawner", function()
 			assert.same({ 20, 1, 20 }, { placed() })
 		end)
 
+		it("come for every beacon that dies, one after the other from the next frame on", function()
+			startWithWaves(10, 1000)
+			for i = 1, 3 do
+				game:destroyUnit(game:createUnit("scavbeacon_t1_scav", 3000, i * 100, PveSpawner.PVE_TEAM))
+			end
+			assert.equal(0, (placed()))
+			game:runTo(start + 60)
+			assert.same({ 30, 1, 30 }, { placed() })
+		end)
+
+		it("come for a beacon that dies when another one is due, too", function()
+			startWithWaves(3, 1000)
+			config.turretSpawnRate = 1
+			game:runTo(929)
+			game:destroyUnit(game:createUnit("scavbeacon_t1_scav", 3000, 3000, PveSpawner.PVE_TEAM))
+			game:runTo(950)
+			assert.equal(6, (placed()))
+		end)
+
 		it("look for a place when it is the turn of a turret, and drop those without one", function()
 			startWithWaves(10, 1000)
 			game.env.spawnCreepStructuresWave()
@@ -999,13 +1035,13 @@ describe("scavenger spawner", function()
 			assert.same({ 6, 1, 10 }, { placed() })
 		end)
 
-		it("end when the first boss comes", function()
+		it("go on when the first boss comes", function()
 			startWithWaves(10, 1000)
 			game.env.spawnCreepStructuresWave()
 			game:runTo(start + 4)
 			game.env.updateSpawnBoss()
 			game:runTo(start + 60)
-			assert.equal(4, (placed()))
+			assert.same({ 10, 1, 10 }, { placed() })
 		end)
 
 		it("create nothing after the last boss died", function()

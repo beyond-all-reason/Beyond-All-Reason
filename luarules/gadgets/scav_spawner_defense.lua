@@ -152,7 +152,7 @@ if gadgetHandler:IsSyncedCode() then
 	local firstSpawn = true
 	local fullySpawned = false
 	local spawnRetries = 0
-	local turretWaveRequested = false
+	local turretWavesRequested = 0
 	local spawnRetryTimeDiv = 20
 	local spawnAreaMultiplier = 2
 	local gameOver = nil
@@ -162,10 +162,7 @@ if gadgetHandler:IsSyncedCode() then
 		return WorkQueue.newQueue("scavSpawnQueue", 2, maxSpawnDelay)
 	end
 	local spawnQueue = newSpawnQueue()
-	local function newTurretQueue()
-		return WorkQueue.newQueue("scavTurretQueue", 1, 60)
-	end
-	local turretQueue = newTurretQueue() -- structures of turret waves that have no place yet
+	local turretQueue = WorkQueue.newQueue("scavTurretQueue", 1, 60) -- structures of a turret wave that have no place yet
 	local deathQueue = WorkQueue.newQueue("scavDeathQueue", 3, 300) -- units of squads whose life is over
 	local bossResistance = {}
 	local bossStagger = {
@@ -2017,8 +2014,7 @@ if gadgetHandler:IsSyncedCode() then
 					spawnPosX = mRandom(spread, MAPSIZEX - spread)
 					spawnPosZ = mRandom(spread, MAPSIZEZ - spread)
 					spawnPosY = Spring.GetGroundHeight(spawnPosX, spawnPosZ)
-					canSpawnStructure = isOnSurface(unitSettings.surfaceType, spawnPosY)
-						and GG.IsPosInRaptorScum(spawnPosX, spawnPosY, spawnPosZ)
+					canSpawnStructure = GG.IsPosInRaptorScum(spawnPosX, spawnPosY, spawnPosZ)
 					if canSpawnStructure then
 						canSpawnStructure =
 							positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
@@ -2048,8 +2044,8 @@ if gadgetHandler:IsSyncedCode() then
 				spawnPosX = mRandom(lsx1 + spread, lsx2 - spread)
 				spawnPosZ = mRandom(lsz1 + spread, lsz2 - spread)
 				spawnPosY = Spring.GetGroundHeight(spawnPosX, spawnPosZ)
-				canSpawnStructure = isOnSurface(unitSettings.surfaceType, spawnPosY)
-					and positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
+				canSpawnStructure =
+					positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
 				if canSpawnStructure then
 					canSpawnStructure = positionCheckLibrary.OccupancyCheck(spawnPosX, spawnPosY, spawnPosZ, spread)
 				end
@@ -2084,7 +2080,8 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 		end
-		if canSpawnStructure then
+		-- The surface is not part of the search, where it would give more sea turrets.
+		if canSpawnStructure and isOnSurface(unitSettings.surfaceType, spawnPosY) then
 			local structureUnitID =
 				Spring.CreateUnit(unitDefName, spawnPosX, spawnPosY, spawnPosZ, mRandom(0, 3), scavTeamID)
 			if structureUnitID then
@@ -2132,6 +2129,10 @@ if gadgetHandler:IsSyncedCode() then
 
 	-- Not all in the frame of their wave: the engine levels the ground under each, which takes over a millisecond.
 	function placeTurrets()
+		if turretWavesRequested > 0 and turretQueue.pending == 0 then
+			turretWavesRequested = turretWavesRequested - 1
+			spawnCreepStructuresWave()
+		end
 		WorkQueue.drain(turretQueue, placeTurret)
 	end
 
@@ -2724,7 +2725,6 @@ if gadgetHandler:IsSyncedCode() then
 				createSquad(bossSquad)
 				if nSpawnedBosses == 1 then -- the escort of the first boss waits in it when the next ones come
 					spawnQueue = newSpawnQueue()
-					turretQueue = newTurretQueue()
 				end
 				scavEvent("boss") -- notify unsynced about boss spawn
 				local _, bossMaxHP = GetUnitHealth(bossID)
@@ -2905,12 +2905,8 @@ if gadgetHandler:IsSyncedCode() then
 
 			updateScavSpawnBox()
 		end
-		if
-			turretWaveRequested
-			or (n % ((math.ceil(config.turretSpawnRate)) * 30) == 0 and n > 900 and scavTeamUnitCount < scavUnitCap)
-		then
-			turretWaveRequested = false
-			spawnCreepStructuresWave()
+		if n % ((math.ceil(config.turretSpawnRate)) * 30) == 0 and n > 900 and scavTeamUnitCount < scavUnitCap then
+			turretWavesRequested = turretWavesRequested + 1
 		end
 		placeTurrets()
 		local squadID = ((n % (#squadsTable * 3)) + 1) / 3 --*3 and /3 for lowering the rate of commands
@@ -3158,7 +3154,7 @@ if gadgetHandler:IsSyncedCode() then
 		if unitTeam == scavTeamID then
 			if string.find(UnitDefs[unitDefID].name, "scavbeacon") then
 				if mRandom() <= config.spawnChance then
-					turretWaveRequested = true
+					turretWavesRequested = turretWavesRequested + 1
 				end
 			end
 			if UnitDefs[unitDefID].customParams.isscavenger then
