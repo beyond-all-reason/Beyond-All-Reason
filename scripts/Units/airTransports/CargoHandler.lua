@@ -309,7 +309,7 @@ function CargoHandler.ReorganizeAndLoad(cargo, newPassengerID)
 	end
 	for passengerID, passengerData in pairs(passengerSnapshot) do
 		local tx, ty, tz = spGetUnitPosition(cargo.transporterID)
-		TransportAnimator.Unload(passengerData, tx, ty, tz, false)
+		StartThread(TransportAnimator.Unload, passengerData, tx, ty, tz, false)
 	end
 
 	-- greedy closest non-overlapping slot, slots are marked taken as each unit is assigned
