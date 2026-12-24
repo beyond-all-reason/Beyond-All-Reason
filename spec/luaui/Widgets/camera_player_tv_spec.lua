@@ -86,7 +86,14 @@ describe("Player-TV", function()
 				I18N = function(key)
 					return key
 				end,
-				Utilities = { Color = { ColorIsDark = nilOr(false) } },
+				Utilities = {
+					Color = {
+						ColorIsDark = nilOr(false),
+						GetAnonymousTeamColor = function()
+							return 1, 0, 0
+						end,
+					},
+				},
 			},
 			GL = {},
 			os = {

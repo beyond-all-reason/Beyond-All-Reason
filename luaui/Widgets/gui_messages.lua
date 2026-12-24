@@ -63,6 +63,8 @@ function widget:ViewResize()
 
 	if WG.buildmenu then
 		buildmenuBottomPosition = WG.buildmenu.getBottomPosition()
+	else
+		buildmenuBottomPosition = false
 	end
 
 	posY = 0.16
@@ -187,12 +189,13 @@ function widget:Update(dt)
 	uiSec = uiSec + dt
 	if uiSec > 0.5 then
 		uiSec = 0
+		local prevbuildmenuBottomPos = buildmenuBottomPos
+		buildmenuBottomPos = false -- (also when the build menu is switched off)
 		if WG.buildmenu and WG.buildmenu.getBottomPosition then
-			local prevbuildmenuBottomPos = buildmenuBottomPos
 			buildmenuBottomPos = WG.buildmenu.getBottomPosition()
-			if buildmenuBottomPos ~= prevbuildmenuBottomPos then
-				widget:ViewResize()
-			end
+		end
+		if buildmenuBottomPos ~= prevbuildmenuBottomPos then
+			widget:ViewResize()
 		end
 	end
 

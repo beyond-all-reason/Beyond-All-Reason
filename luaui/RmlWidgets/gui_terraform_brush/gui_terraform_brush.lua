@@ -390,6 +390,7 @@ widgetState = { -- forward-declared above playSound so mute check works
 	-- not language/en/interface.json: the translation files are hand-written and
 	-- this editor is not translated.
 	text = require("luaui/RmlWidgets/gui_terraform_brush/tf_strings").text,
+	loadTable = VFS.Include("common/map_export.lua").loadTable,
 	rmlContext = nil,
 	document = nil,
 	---@type table?
@@ -650,12 +651,8 @@ function loadUiPrefs()
 	if not raw or raw == "" then
 		return
 	end
-	local chunk = loadstring(raw, nil, {})
-	if not chunk then
-		return
-	end
-	local ok, data = pcall(chunk)
-	if not ok or type(data) ~= "table" then
+	local data = widgetState.loadTable(raw)
+	if not data then
 		return
 	end
 	if type(data.disableTips) == "boolean" then
@@ -2061,9 +2058,7 @@ function _imgOv.active()
 	local IO = WG.TerraformImageOverlay
 	return (IO and IO.isEnabled()) or false
 end
-function _imgOv.esc(s)
-	return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
-end
+_imgOv.esc = string.escapeXml
 -- Rebuild the file rows in the window (same row markup as the feature-map list).
 function _imgOv.rebuildList(rescan)
 	local doc = widgetState.document
@@ -2278,21 +2273,7 @@ local NEWMAP_COLOR = { 110, 130, 90 } -- base diffuse colour, muted grass
 -- pack lives outside the game archive, in Terraform Brush/textures/dnts/ in the
 -- write dir (users drop the downloadable pack there); loaded via VFS.RAW.
 local DNTS_DIR = "Terraform Brush/textures/dnts/"
-local dntsSets = {}
-do
-	local chunk = VFS.LoadFile(DNTS_DIR .. "dnts_sets.lua", VFS.RAW)
-	if chunk then
-		-- Strip a leading UTF-8 BOM (dnts_sets.lua ships with one): Lua 5.1's lexer does
-		-- not skip it, and the catalog would silently load empty.
-		chunk = chunk:gsub("^\239\187\191", "")
-		local ok, list = pcall(function()
-			return loadstring(chunk, nil, {})()
-		end)
-		if ok and type(list) == "table" then
-			dntsSets = list
-		end
-	end
-end
+local dntsSets = widgetState.loadTable(VFS.LoadFile(DNTS_DIR .. "dnts_sets.lua", VFS.RAW)) or {}
 
 -- Resolve the currently-selected splat set (1-based, wraps), or nil if none loaded.
 local function _nmCurrentSplatSet()
@@ -2395,16 +2376,9 @@ end
 -- wizard offers them and applies the pick after the reload via applyEnvConfig.
 widgetState.newMapEnvPresets = {}
 do
-	local raw = VFS.LoadFile("luaui/RmlWidgets/gui_terraform_brush/env_presets.lua")
-	if type(raw) == "string" and raw ~= "" then
-		raw = raw:gsub("^\239\187\191", "") -- strip UTF-8 BOM (stock Lua 5.1 lexer chokes on it)
-		local fn = loadstring(raw, nil, {})
-		if fn then
-			local okr, t = pcall(fn)
-			if okr and type(t) == "table" and #t > 0 then
-				widgetState.newMapEnvPresets = t
-			end
-		end
+	local t = widgetState.loadTable(VFS.LoadFile("luaui/RmlWidgets/gui_terraform_brush/env_presets.lua"))
+	if t and #t > 0 then
+		widgetState.newMapEnvPresets = t
 	end
 end
 -- Environment a fresh map starts with: 0 = Default, 1..N = a harvested mood.
@@ -2738,8 +2712,7 @@ widgetState.listEnvPresets = function()
 	return out
 end
 
--- Resolve an entry's config table. Files load on demand, BOM-stripped (Lua 5.1's
--- loadstring chokes on a UTF-8 BOM).
+-- Resolve an entry's config table. Files load on demand.
 widgetState.loadEnvPresetData = function(entry)
 	if entry.data then
 		return entry.data
@@ -2748,14 +2721,9 @@ widgetState.loadEnvPresetData = function(entry)
 	if not raw or raw == "" then
 		return nil, "could not read " .. tostring(entry.path)
 	end
-	raw = raw:gsub("^\239\187\191", "")
-	local chunk = loadstring(raw, nil, {})
-	if not chunk then
-		return nil, "parse failed for " .. tostring(entry.path)
-	end
-	local ok, d = pcall(chunk)
-	if not ok or type(d) ~= "table" then
-		return nil, "invalid data in " .. tostring(entry.path)
+	local d, err = widgetState.loadTable(raw, "@" .. entry.path)
+	if not d then
+		return nil, "invalid data in " .. entry.path .. ": " .. tostring(err)
 	end
 	return d
 end
@@ -3672,9 +3640,7 @@ end
 -- Both dialogs draw the same rows in the same three columns, sort through one
 -- comparator and share the header carets, so the two lists read as one browser.
 
-widgetState.rmlEsc = function(s)
-	return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
-end
+widgetState.rmlEsc = string.escapeXml
 
 -- The two floating project dialogs, and the model flag that says each is up.
 widgetState.projectDialogWindows = {
@@ -8558,7 +8524,7 @@ local initialModel = {
 					local item = doc:CreateElement("div")
 					item:SetClass("tf-hm-row", true)
 					item.inner_rml = '<div class="tf-hm-row-line"><div class="tf-hm-mapname">'
-						.. (fname:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+						.. string.escapeXml(fname)
 						.. "</div></div>"
 					item:AddEventListener("click", function(ev)
 						playSound("apply")
@@ -9064,7 +9030,7 @@ local initialModel = {
 					local item = doc:CreateElement("div")
 					item:SetClass("tf-hm-row", true)
 					item.inner_rml = '<div class="tf-hm-row-line"><div class="tf-hm-mapname">'
-						.. (fname:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+						.. string.escapeXml(fname)
 						.. "</div></div>"
 					item:AddEventListener("click", function(ev)
 						playSound("apply")
@@ -10422,9 +10388,7 @@ local initialModel = {
 			end
 			listEl.inner_rml = ""
 			local dm = widgetState.dmHandle
-			local function esc(s)
-				return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
-			end
+			local esc = string.escapeXml
 			if not (WG.MapProject and WG.MapProject.listDetailed) then
 				-- rml-dom-escape: existing imperative tree; Recoil cannot bind struct iterator children.
 				listEl.inner_rml = '<div class="tf-hm-empty text-medium">'
@@ -12854,14 +12818,9 @@ local initialModel = {
 			Spring.Echo("[Environ] ERROR: Could not read " .. newest)
 			return
 		end
-		local chunk = loadstring(raw, nil, {})
-		if not chunk then
-			Spring.Echo("[Environ] ERROR: Parse failed for " .. newest)
-			return
-		end
-		local ok, d = pcall(chunk)
-		if not ok or type(d) ~= "table" then
-			Spring.Echo("[Environ] ERROR: Invalid data in " .. newest)
+		local d, err = widgetState.loadTable(raw, "@" .. newest)
+		if not d then
+			Spring.Echo("[Environ] ERROR: Invalid data in " .. newest .. ": " .. tostring(err))
 			return
 		end
 		widgetState.applyEnvConfig(d)
@@ -17958,9 +17917,7 @@ local function attachEventListeners()
 
 			-- Build the whole list as one string and assign it via inner_rml: incremental
 			-- AppendChild breaks when a rebuild fires twice per click (deferred DOM commits).
-			local function esc(s)
-				return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
-			end
+			local esc = string.escapeXml
 			local parts = {}
 			local headerLabel = count > 0 and ("Saved heightmaps  (" .. count .. ")") or "Saved heightmaps"
 			parts[#parts + 1] = string.format(
@@ -18424,7 +18381,7 @@ local function attachEventListeners()
 				topRow:SetClass("tf-preset-row-top", true)
 				local nameEl = doc:CreateElement("div")
 				nameEl:SetClass("tf-preset-name", true)
-				nameEl.inner_rml = entry.name:gsub("&", "&amp;"):gsub("<", "&lt;")
+				nameEl.inner_rml = string.escapeXml(entry.name)
 				topRow:AppendChild(nameEl)
 				if entry.kind == "user" and entry.path then
 					local delEl = doc:CreateElement("div")
@@ -18946,10 +18903,8 @@ function widget:Initialize()
 			os.remove("Terraform Brush/pending_newmap_env.lua")
 			if _isGeneratedBlankMap() then
 				if raw and raw ~= "" then
-					local ok, t = pcall(function()
-						return loadstring(raw, nil, {})()
-					end)
-					if ok and type(t) == "table" and t.preset then
+					local t = widgetState.loadTable(raw)
+					if t and t.preset then
 						for _, p in ipairs(widgetState.newMapEnvPresets) do
 							if p.name == t.preset then
 								widgetState._pendingEnvApply = p

@@ -102,7 +102,7 @@ Look here before writing a helper, a UI element, or a renderer.
 
 - `common/tablefunctions.lua`, `stringFunctions.lua`, and `numberfunctions.lua` extend `table`, `string`, and `math`
   in every Lua environment: `table.contains`, `table.ensureTable`, `table.removeFirst`, `string.split`,
-  `math.distance`, and more.
+  `math.distance2d`, and more.
 - `BAR` holds the game's own modules: `BAR.Utilities`, `BAR.I18N`, `BAR.Lava`, `BAR.Debug`. Older code and examples
   put these on `Spring` (`Spring.I18N`, `Spring.Utilities`); those names no longer exist.
 - `require("path/to/file")`, without `.lua`, is `VFS.Include` in a form EmmyLua can type; prefer it in new code. Assign

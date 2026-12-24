@@ -25,6 +25,7 @@ local spWorldToScreenCoords = Spring.WorldToScreenCoords
 local spTraceScreenRay = Spring.TraceScreenRay
 
 local floor = math.floor
+local getFootprintSize = BAR.Utilities.GetFootprintSize
 
 local glVertex = gl.Vertex
 local glBeginEnd = gl.BeginEnd
@@ -311,12 +312,8 @@ local function MoveBuildOrders(build)
 end
 
 local function GetBuildHalfExtents(defID, facing)
-	local def = UnitDefs[defID] ---@type table
-	local dx, dz = def.xsize * Game.squareSize / 2, def.zsize * Game.squareSize / 2
-	if facing % 2 == 1 then
-		dx, dz = dz, dx
-	end
-	return dx, dz
+	local width, depth = getFootprintSize(UnitDefs[defID], facing)
+	return width / 2, depth / 2
 end
 
 ---@param build BuildDrag

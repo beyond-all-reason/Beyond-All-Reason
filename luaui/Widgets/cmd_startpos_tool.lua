@@ -1284,23 +1284,7 @@ local function findNearestBoxVertex(wx, wz)
 end
 
 -- Crossing-number point-in-polygon test on the XZ plane, for any box kind's vertex list.
----@return boolean
-local function pointInPolygon(wx, wz, verts)
-	local n = verts and #verts or 0
-	if n < 3 then
-		return false
-	end
-	local inside = false
-	local j = n
-	for i = 1, n do
-		local vi, vj = verts[i], verts[j]
-		if ((vi.z > wz) ~= (vj.z > wz)) and (wx < (vj.x - vi.x) * (wz - vi.z) / ((vj.z - vi.z) + 1e-9) + vi.x) then
-			inside = not inside
-		end
-		j = i
-	end
-	return inside
-end
+local pointInPolygon = require("common/lib_polygon").PointInPolygonXZ
 
 -- Topmost box containing (wx, wz), for body drag. Reverse order: the newest box draws on top.
 local function findBoxContaining(wx, wz)

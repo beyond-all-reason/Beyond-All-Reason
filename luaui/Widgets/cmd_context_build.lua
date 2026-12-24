@@ -1,11 +1,7 @@
-local voidWater = false
+local voidWater = BAR.Lava.isVoidWater
 local waterLevel = Spring.GetModOptions().map_waterlevel
 local waterIsLava = BAR.Lava.isLavaMap
 local minHeight, _, _, _ = Spring.GetGroundExtremes()
-local success, mapinfo = pcall(VFS.Include, "mapinfo.lua") -- load mapinfo.lua confs
-if success and mapinfo then
-	voidWater = mapinfo.voidwater
-end
 
 local widget = widget ---@type Widget
 

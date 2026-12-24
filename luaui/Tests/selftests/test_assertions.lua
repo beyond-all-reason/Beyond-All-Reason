@@ -147,6 +147,13 @@ local function testAssertThrowsMessage()
 		error('[string "LuaUI/Widgets/tests/selftests/test_assertions.lua"]:17: error2')
 	end, '[string "LuaUI/Widgets/tests/selftests/test_assertions.lua"]:17: error2')
 
+	-- test an error that is not a string
+	assertThrowsMessage(function()
+		assertThrowsMessage(function()
+			error({})
+		end, "error")
+	end, "assertThrowsMessage: error was not a string")
+
 	-- test other methods setting the error message
 	assertThrowsMessage(function()
 		assert(false, "error")

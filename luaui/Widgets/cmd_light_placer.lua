@@ -426,13 +426,19 @@ end
 ----------------------------------------------------------------
 local function generateScatterPositions(cx, cz, radius, count, shape, rotDeg, distribution)
 	local positions = {}
+	-- laid out unturned, then each offset turns with the brush; a circle's layout stays put
+	local turn = shape == "square" and rotDeg or 0
+	local function add(dx, dz)
+		dx, dz = BrushShapes.rotate(dx, dz, turn)
+		positions[#positions + 1] = { cx + dx, cz + dz }
+	end
 	if distribution == "random" then
 		local attempts = 0
 		while #positions < count and attempts < count * 10 do
 			local dx = (math.random() * 2 - 1) * radius
 			local dz = (math.random() * 2 - 1) * radius
-			if isInsideShape(dx, dz, radius, shape, rotDeg) then
-				positions[#positions + 1] = { cx + dx, cz + dz }
+			if isInsideShape(dx, dz, radius, shape, 0) then
+				add(dx, dz)
 			end
 			attempts = attempts + 1
 		end
@@ -444,8 +450,8 @@ local function generateScatterPositions(cx, cz, radius, count, shape, rotDeg, di
 		while gz <= halfR and placed < count do
 			local gx = -halfR
 			while gx <= halfR and placed < count do
-				if isInsideShape(gx, gz, radius, shape, rotDeg) then
-					positions[#positions + 1] = { cx + gx, cz + gz }
+				if isInsideShape(gx, gz, radius, shape, 0) then
+					add(gx, gz)
 					placed = placed + 1
 				end
 				gx = gx + spacing
@@ -458,12 +464,12 @@ local function generateScatterPositions(cx, cz, radius, count, shape, rotDeg, di
 		for _ = 1, clusterCount do
 			local cdx = (math.random() * 2 - 1) * radius * 0.6
 			local cdz = (math.random() * 2 - 1) * radius * 0.6
-			if isInsideShape(cdx, cdz, radius, shape, rotDeg) then
+			if isInsideShape(cdx, cdz, radius, shape, 0) then
 				for _ = 1, perCluster do
 					local ox = cdx + (math.random() * 2 - 1) * radius * 0.25
 					local oz = cdz + (math.random() * 2 - 1) * radius * 0.25
-					if isInsideShape(ox, oz, radius, shape, rotDeg) then
-						positions[#positions + 1] = { cx + ox, cz + oz }
+					if isInsideShape(ox, oz, radius, shape, 0) then
+						add(ox, oz)
 					end
 				end
 			end
@@ -1670,10 +1676,7 @@ function widget:Initialize()
 		getPlacedLights = function()
 			local out = {}
 			for _, rec in pairs(placedLights) do
-				local copy = {}
-				for k, v in pairs(rec) do
-					copy[k] = v
-				end
+				local copy = table.shallowCopy(rec)
 				copy.pos = { rec.pos[1], rec.pos[2], rec.pos[3] }
 				copy.color = { rec.color[1], rec.color[2], rec.color[3] }
 				out[#out + 1] = copy

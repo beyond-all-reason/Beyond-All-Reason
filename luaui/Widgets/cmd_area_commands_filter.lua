@@ -334,7 +334,7 @@ local function sortTargetsByDistance(selectedUnits, filteredTargets, closestFirs
 		local positionA, positionB
 
 		-- Have to convert back to featureId
-		if targetIdA > Game.maxUnits then
+		if targetIdA >= Game.maxUnits then
 			positionA = toPositionTable(spGetFeaturePosition(targetIdA - Game.maxUnits))
 			positionB = toPositionTable(spGetFeaturePosition(targetIdB - Game.maxUnits))
 		else
@@ -437,13 +437,9 @@ end
 ---@field splitStrategy function? Pins the split strategy instead of choosing it by selection size.
 
 local function commandConfig(targetTypes, targetAllegiance, capableDefs, handler, splitStrategy)
-	local allowedTargetTypes = {}
-	for _, targetType in ipairs(targetTypes) do
-		allowedTargetTypes[targetType] = true
-	end
 	local config = {} --- @type CommandConfig
 	config.handle = handler or defaultHandler
-	config.allowedTargetTypes = allowedTargetTypes
+	config.allowedTargetTypes = table.toSet(targetTypes)
 	config.targetAllegiance = targetAllegiance
 	config.capableDefs = capableDefs
 	config.splitStrategy = splitStrategy

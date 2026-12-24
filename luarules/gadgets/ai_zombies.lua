@@ -1356,15 +1356,7 @@ local function hasGameEndExplosionStarted() -- last living ally means the end-ga
 		for teamIndex = 1, #teamList do
 			local teamID = teamList[teamIndex]
 			if teamID ~= gaiaTeamID then
-				local teamLuaAI = spring.GetTeamLuaAI(teamID)
-				if
-					not (
-						teamLuaAI
-						and (
-							string.find(teamLuaAI, "Scavengers", 1, true) or string.find(teamLuaAI, "Raptors", 1, true)
-						)
-					)
-				then
+				if not BAR.Utilities.IsPvETeam(teamID) then
 					local _, _, isDead = spring.GetTeamInfo(teamID, false)
 					if not isDead then
 						allyTeamIsAlive = true

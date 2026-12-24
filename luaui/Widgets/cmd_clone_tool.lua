@@ -14,6 +14,7 @@ end
 -- Spring API aliases
 -- ---------------------------------------------------------------------------
 local spGetGroundHeight = Spring.GetGroundHeight
+local vertexHeight = VFS.Include("common/vertex_height.lua")(spGetGroundHeight)
 local spGetMetalAmount = Spring.GetMetalAmount
 local spGetMetalMapSize = Spring.GetMetalMapSize
 local spGetModKeyState = Spring.GetModKeyState
@@ -432,7 +433,7 @@ local function doCopy()
 				local wz = box.z1 + r * stepZ
 				wx = min(wx, mapSizeX)
 				wz = min(wz, mapSizeZ)
-				local h = spGetGroundHeight(wx, wz)
+				local h = vertexHeight(wx, wz)
 				if h < minH then
 					minH = h
 				end
@@ -824,13 +825,13 @@ local function applyPaste(targetX, targetZ)
 					h = h00 * (1 - fc) * (1 - fr) + h10 * fc * (1 - fr) + h01 * (1 - fc) * fr + h11 * fc * fr
 					h = h + pasteHeightOffset
 					if blend == "raise" then
-						h = max(h, spGetGroundHeight(wx, wz))
+						h = max(h, vertexHeight(wx, wz))
 					elseif blend == "lower" then
-						h = min(h, spGetGroundHeight(wx, wz))
+						h = min(h, vertexHeight(wx, wz))
 					end
 				else
 					-- Outside source: keep current ground height
-					h = spGetGroundHeight(wx, wz)
+					h = vertexHeight(wx, wz)
 				end
 
 				idx = idx + 1
@@ -1143,10 +1144,7 @@ local function applyPaste(targetX, targetZ)
 			local wx, wz =
 				transformPoint(l.lx, l.lz, buf.sizeX, buf.sizeZ, rotRad, pasteMirrorX, pasteMirrorZ, targetX, targetZ)
 			wx, wz = clampToMap(wx, wz)
-			local def = {}
-			for k, v in pairs(l.def) do
-				def[k] = v
-			end
+			local def = table.shallowCopy(l.def)
 			def.yaw = pasteYaw(l.def.yaw)
 			local y = buf.terrain and (l.groundY + pasteHeightOffset + (l.def.elevation or 0)) or nil
 			if keepAt(l.lx, l.lz, wx, wz) then
@@ -1176,10 +1174,7 @@ local function applyPaste(targetX, targetZ)
 				az = -az
 			end
 			local c, sn = cos(rotRad), sin(rotRad)
-			local entry = {}
-			for k, v in pairs(s) do
-				entry[k] = v
-			end
+			local entry = table.shallowCopy(s)
 			entry.x, entry.z = wx, wz
 			entry.angleDeg = math.deg(math.atan2(ax * sn + az * c, ax * c - az * sn))
 			if keepAt(s.lx, s.lz, wx, wz) then

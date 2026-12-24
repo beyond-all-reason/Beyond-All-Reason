@@ -710,7 +710,7 @@ local function computeContent(uDefID, uID, shiftBool)
 	-- Armor
 	------------------------------------------------------------------------------------
 
-	DrawText(texts.armor .. ":", texts.class .. armorTypes[uDef.armorType or 0] or "???")
+	DrawText(texts.armor .. ":", texts.class .. " " .. (armorTypes[uDef.armorType or 0] or "???"))
 
 	local healthBonus = maxHP and maxHP / uDef.health - 1 or 0
 	if uID and (uExp or healthBonus) > 0 then -- an enemy's experience is unknown, its maximum health is not
@@ -727,7 +727,7 @@ local function computeContent(uDefID, uID, shiftBool)
 	if maxHP then
 		DrawText(texts.open .. ":", format("%s: %d", texts.maxhp, maxHP))
 
-		if armoredMultiple and armoredMultiple ~= 1 then
+		if armoredMultiple and armoredMultiple > 0 and armoredMultiple ~= 1 then -- 0 takes no damage at all
 			local message =
 				format("%s: %d (+%d%%)", texts.maxhp, maxHP / armoredMultiple, 100 * (1 / armoredMultiple - 1))
 			if uDef.customParams.reactive_armor_health then
@@ -853,7 +853,7 @@ local function computeContent(uDefID, uID, shiftBool)
 
 		-- Handle projectiles that spawn additional projectiles.
 		-- Many properties (might) have nothing to do with the spawned projectile:
-		-- `reload` is a reported reload while `dpsCycle` is the engine's true time between shots.
+		-- `reload` is a reported reload while `dpsCycle` is the sustained time between shots, stockpiling included.
 		-- Weapons with a firing time (so, beam weapons) can extend that time beyond their reload.
 		local baseWep = uWep
 		local range = uWep.range

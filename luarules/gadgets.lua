@@ -198,6 +198,11 @@ if IsSyncedCode() then
 	local devModeEnabled = Spring.GetGameRulesParam("devModeToggle")
 		or string.find(string.upper(Game.gameVersion), "$VERSION", 1, true)
 	Spring.SetGameRulesParam("isDevMode", devModeEnabled)
+
+	-- (LuaUI reads it after a reload, when resigned players have left their teams)
+	if not Spring.GetGameRulesParam("startPlayerCount") then
+		Spring.SetGameRulesParam("startPlayerCount", BAR.Utilities.GetPlayerCount())
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -957,15 +962,6 @@ local function ArrayInsert(t, f, g)
 	end
 end
 
-local function ArrayRemove(t, g)
-	for k, v in ipairs(t) do
-		if v == g then
-			table.remove(t, k)
-			-- break
-		end
-	end
-end
-
 --------------------------------------------------------------------------------
 --- Safe reordering
 
@@ -1095,11 +1091,11 @@ function gadgetHandler:RemoveGadgetRaw(gadget)
 		gadget:Shutdown()
 	end
 
-	ArrayRemove(self.gadgets, gadget)
+	table.removeFirst(self.gadgets, gadget)
 	self:RemoveGadgetGlobals(gadget)
 	actionHandler.RemoveGadgetActions(gadget)
 	for _, listname in ipairs(callInLists) do
-		ArrayRemove(self[listname .. "List"], gadget)
+		table.removeFirst(self[listname .. "List"], gadget)
 	end
 
 	for id, g in pairs(self.CMDIDs) do
@@ -1167,7 +1163,7 @@ function gadgetHandler:UpdateGadgetCallInRaw(name, g)
 		if type(func) == "function" then
 			ArrayInsert(ciList, func, g)
 		else
-			ArrayRemove(ciList, g)
+			table.removeFirst(ciList, g)
 		end
 		self:UpdateCallIn(name)
 	else
@@ -1179,7 +1175,7 @@ function gadgetHandler:RemoveGadgetCallInRaw(name, g)
 	local listName = name .. "List"
 	local ciList = self[listName]
 	if ciList then
-		ArrayRemove(ciList, g)
+		table.removeFirst(ciList, g)
 		self:UpdateCallIn(name)
 	else
 		Spring.Log(LOG_SECTION, LOG.ERROR, "RemoveGadgetCallIn: bad name: " .. name)
@@ -1253,15 +1249,6 @@ end
 
 --------------------------------------------------------------------------------
 
-local function FindGadgetIndex(t, w)
-	for k, v in ipairs(t) do
-		if v == w then
-			return k
-		end
-	end
-	return nil
-end
-
 local function FindLowestIndex(t, i, layer)
 	for x = (i - 1), 1, -1 do
 		if t[x].ghInfo.layer < layer then
@@ -1279,7 +1266,7 @@ function gadgetHandler:RaiseGadgetRaw(gadget)
 		if f == nil then
 			return
 		end
-		local i = FindGadgetIndex(t, w)
+		local i = table.getKeyOf(t, w)
 		if i == nil then
 			return
 		end
@@ -1313,7 +1300,7 @@ function gadgetHandler:LowerGadgetRaw(gadget)
 		if f == nil then
 			return
 		end
-		local i = FindGadgetIndex(t, w)
+		local i = table.getKeyOf(t, w)
 		if i == nil then
 			return
 		end

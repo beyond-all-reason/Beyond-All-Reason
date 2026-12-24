@@ -5,7 +5,7 @@ local quickStartConfig = {
 			budget = 800,
 			range = 435,
 			baseGenerationRange = 435,
-			traversabilityGridRange = 480, --must match the value in gui_quick_start.lua. It has to be slightly larger than the instant build range to account for traversability_grid snapping at TRAVERSABILITY_GRID_RESOLUTION intervals
+			traversabilityGridRange = 480, --has to be slightly larger than the instant build range to account for traversability_grid snapping at TRAVERSABILITY_GRID_RESOLUTION intervals
 		},
 		normal = {
 			budget = 1200,
@@ -17,7 +17,7 @@ local quickStartConfig = {
 			budget = 2400,
 			range = 600,
 			baseGenerationRange = 500,
-			traversabilityGridRange = 544,
+			traversabilityGridRange = 645,
 		},
 	},
 	commanderNonLabOptions = {

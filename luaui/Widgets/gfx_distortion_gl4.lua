@@ -1761,8 +1761,6 @@ function widget:Initialize()
 		return
 	end
 
-	local success, mapinfo = pcall(VFS.Include, "mapinfo.lua") -- load mapinfo.lua confs
-
 	if WG.unittrackerapi and WG.unittrackerapi.visibleUnits then
 		widget:VisibleUnitsChanged(WG.unittrackerapi.visibleUnits, nil)
 	end

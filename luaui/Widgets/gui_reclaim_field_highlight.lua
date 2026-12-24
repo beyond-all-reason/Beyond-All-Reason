@@ -2775,23 +2775,7 @@ local function FindNonOverlappingPosition(baseX, baseZ, fontSize)
 end
 
 FormatResourceText = function(value)
-	local v = value or 0
-	if string.formatSI then
-		local ok, txt = pcall(string.formatSI, v, 0)
-		if ok and txt then
-			return txt
-		end
-		ok, txt = pcall(string.formatSI, v)
-		if ok and txt then
-			return txt
-		end
-	end
-	if v >= 1000000 then
-		return string.format("%.1fM", v / 1000000)
-	elseif v >= 1000 then
-		return string.format("%.1fK", v / 1000)
-	end
-	return string.format("%d", floor(v + 0.5))
+	return string.formatSI(value or 0)
 end
 
 local function EnsureClusterTextAnchors()

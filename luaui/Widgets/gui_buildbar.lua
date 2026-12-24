@@ -26,6 +26,7 @@ local spGetSpectatingState = Spring.GetSpectatingState
 
 local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
 local ROTATION = require("luaui/Include/minimap_utils").ROTATION
+local dynamicBuildOptions = require("common/dynamicBuildOptions")
 
 local vsx, vsy = spGetViewGeometry()
 local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale", 1) or 1)
@@ -134,11 +135,7 @@ local glTexRect = gl.TexRect
 local RectRound, RectRoundProgress, UiElement, UiUnit, elementCorner
 
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
-local anonymousTeamColor = {
-	Spring.GetConfigInt("anonymousColorR", 255) / 255,
-	Spring.GetConfigInt("anonymousColorG", 0) / 255,
-	Spring.GetConfigInt("anonymousColorB", 0) / 255,
-}
+local anonymousTeamColor = { BAR.Utilities.Color.GetAnonymousTeamColor() }
 
 -------------------------------------------------------------------------------
 -- SOUNDS
@@ -177,6 +174,8 @@ local function checkGuishader(force)
 					1
 				)
 			end)
+			-- forced: the new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(dlistGuishader, "buildbar", true, "BuildBar")
 		end
 		if not dlistGuishader2 and backgroundOptionsRect then
 			dlistGuishader2 = gl.CreateList(function()
@@ -349,6 +348,39 @@ end
 -- UNIT INITIALIZATION FUNCTIONS
 -------------------------------------------------------------------------------
 
+-- order buildoptions
+local function orderBuildOptions(uDefID)
+	if not next(unitOrder) then
+		return
+	end
+	local temp = {}
+	for i, udid in pairs(unitBuildOptions[uDefID]) do
+		temp[udid] = i
+	end
+	local newBuildOptions = {}
+	local newBuildOptionsCount = 0
+	for k, orderUDefID in pairs(unitOrder) do
+		if temp[orderUDefID] then
+			newBuildOptionsCount = newBuildOptionsCount + 1
+			newBuildOptions[newBuildOptionsCount] = orderUDefID
+		end
+	end
+	unitBuildOptions[uDefID] = newBuildOptions
+end
+
+-- The defs' build options with the changes made at runtime for myTeamID
+local function refreshBuildOptions()
+	local changes = dynamicBuildOptions.getChanges(myTeamID)
+	for uDefID in pairs(unitBuildOptions) do
+		local buildOptions = UnitDefs[uDefID].buildOptions
+		for builtDefID, added in pairs(changes[uDefID] or {}) do
+			dynamicBuildOptions.patch(buildOptions, builtDefID, added)
+		end
+		unitBuildOptions[uDefID] = buildOptions
+		orderBuildOptions(uDefID)
+	end
+end
+
 -- The factory indices shifted: Update looks for the hovered icon again
 local function resetHover()
 	hoveredFac = -1
@@ -420,6 +452,16 @@ function widget:UnitTaken(unitID, unitDefID, unitTeam, newTeam)
 	widget:UnitDestroyed(unitID, unitDefID, unitTeam)
 end
 
+function widget:BuildOptionsChanged(builderUnitDefID, builtUnitDefID, added, teamID)
+	local buildOptions = unitBuildOptions[builderUnitDefID]
+	if not buildOptions or (teamID and teamID ~= myTeamID) then
+		return
+	end
+	dynamicBuildOptions.patch(buildOptions, builtUnitDefID, added)
+	orderBuildOptions(builderUnitDefID)
+	updateFactoryList()
+end
+
 function widget:PlayerChanged()
 	if spGetSpectatingState() then
 		widgetHandler:RemoveWidget()
@@ -437,23 +479,6 @@ function widget:Initialize()
 		end
 		if WG.buildmenu.getOrder then
 			unitOrder = WG.buildmenu.getOrder()
-
-			-- order buildoptions
-			for uDefID, def in pairs(unitBuildOptions) do
-				local temp = {}
-				for i, udid in pairs(def) do
-					temp[udid] = i
-				end
-				local newBuildOptions = {}
-				local newBuildOptionsCount = 0
-				for k, orderUDefID in pairs(unitOrder) do
-					if temp[orderUDefID] then
-						newBuildOptionsCount = newBuildOptionsCount + 1
-						newBuildOptions[newBuildOptionsCount] = orderUDefID
-					end
-				end
-				unitBuildOptions[uDefID] = newBuildOptions
-			end
 		end
 	end
 
@@ -467,6 +492,7 @@ function widget:Initialize()
 
 	myTeamID = spGetMyTeamID()
 
+	refreshBuildOptions()
 	updateFactoryList()
 
 	if spGetGameFrame() > 0 and spGetSpectatingState() then
@@ -753,6 +779,7 @@ function widget:Update(dt)
 	end
 	if myTeamID ~= spGetMyTeamID() then
 		myTeamID = spGetMyTeamID()
+		refreshBuildOptions()
 		updateFactoryList()
 	end
 	if WG.topbar and WG.topbar.showingQuit() then
@@ -761,7 +788,8 @@ function widget:Update(dt)
 	end
 
 	local mx, my, lb, mb, rb, moffscreen = GetMouseState()
-	if not widgetHandler:ModalAllows(widget) then
+	-- 'self' rather than 'widget': this function sits at the Lua 5.1 upvalue cap
+	if not widgetHandler:ModalAllows(self) then
 		-- hidden: as if the mouse were elsewhere, which closes the menu and lets go of the info panel
 		mx, my, lb, mb, rb = -math.huge, -math.huge, false, false, false
 		buildoptionsArea = nil
@@ -824,6 +852,7 @@ function widget:Update(dt)
 		factoryListChanged = false
 		doupdate = true
 		updateFactoryTex = true
+		forceGuishader = true -- the bar changes size with the number of factories
 	end
 
 	if doupdate then -- the bar moved: the drawn menu is rebuilt at its new place
@@ -1257,11 +1286,8 @@ local function renderBuildOptions(mx, my, lb, mb, rb, moffscreen)
 			local facInfo = facs[openedMenu + 1]
 			if facInfo then
 				local buildQueue = getBuildQueue(facInfo.unitID)
-				-- Deep copy the build queue
-				lastBuildQueue[facInfo.unitID] = {}
-				for unitDefID, count in pairs(buildQueue) do
-					lastBuildQueue[facInfo.unitID][unitDefID] = count
-				end
+				-- Copy the build queue
+				lastBuildQueue[facInfo.unitID] = table.shallowCopy(buildQueue)
 
 				-- Save what unit is being built
 				local unitBuildID = GetUnitIsBuilding(facInfo.unitID)

@@ -171,10 +171,6 @@ local task = { -- Task types
 	SCOUT = 2,
 	RAID = 3,
 	ATTACK = 4,
-	BOMBER = 5,
-	ARTILLERY = 6,
-	ANTI_AIR = 7,
-	SUPPORT = 8,
 }
 
 local pathing = { -- Pathing params

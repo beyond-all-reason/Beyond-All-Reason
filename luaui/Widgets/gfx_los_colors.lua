@@ -31,9 +31,7 @@ local losColors = {
 local always, LOS, radar, jam, radar2
 local spSetLosViewColors = Spring.SetLosViewColors
 
-local function lerp(a, b, t)
-	return a + (b - a) * t
-end
+local lerp = math.mix
 
 local function applyOpacity(colors)
 	local newColors = table.copy(colors)
