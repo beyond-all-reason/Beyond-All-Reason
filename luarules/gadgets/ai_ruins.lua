@@ -300,7 +300,12 @@ local function createSnappedUnit(defID, x, y, z, facing, teamID)
 		return nil
 	end
 	x, y, z = Spring.Pos2BuildPos(defID, x, y, z, facing)
-	return Spring.CreateUnit(defID, x, y, z, facing, teamID)
+	local unitID = Spring.CreateUnit(defID, x, y, z, facing, teamID)
+	if unitID and UnitDefs[defID].canStockpile then
+		-- takes 100 off the queue the stockpile gadget filled at creation
+		Spring.GiveOrderToUnit(unitID, CMD.STOCKPILE, {}, { "ctrl", "shift", "right" })
+	end
+	return unitID
 end
 
 local function spawnRuin(ruin, posx, posy, posz, blueprintTierLevel)
