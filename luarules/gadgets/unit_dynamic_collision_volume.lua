@@ -96,8 +96,12 @@ local function setNamedPieceVolumes(unitID, pieceMap)
 	end
 end
 
-local function setAimOffsets(unitID, unitHeight, offsets)
-	spSetUnitMidAndAimPos(unitID, 0, unitHeight / 2, 0, offsets[1], offsets[2], offsets[3], true)
+local function setAimOffsets(unitID, unitHeight, offsets, midOffsets)
+	local midX, midY, midZ = 0, unitHeight / 2, 0
+	if midOffsets then
+		midX, midY, midZ = midOffsets[1], midOffsets[2], midOffsets[3]
+	end
+	spSetUnitMidAndAimPos(unitID, midX, midY, midZ, offsets[1], offsets[2], offsets[3], true)
 end
 
 local setConfigVolume = {
@@ -187,7 +191,10 @@ function gadget:GameFrame(frame)
 					setUnitVolume(unitID, colvol.bounding)
 				end
 				if colvol.offsets then
-					setAimOffsets(unitID, unitHeight, colvol.offsets)
+					setAimOffsets(unitID, unitHeight, colvol.offsets, colvol.midOffsets)
+				end
+				if colvol.radius then
+					spSetUnitRadiusAndHeight(unitID, colvol.radius, colvol.height)
 				end
 			else
 				popupUnits[unitID] = nil
