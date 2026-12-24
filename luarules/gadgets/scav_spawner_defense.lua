@@ -73,6 +73,7 @@ if gadgetHandler:IsSyncedCode() then
 	local pairs = pairs
 	local modOptions = Spring.GetModOptions()
 	local SetListUtilities = require("common/SetList")
+	local WorkQueue = require("luarules/gadgets/include/work_queue")
 
 	local MAPSIZEX = Game.mapSizeX
 	local MAPSIZEZ = Game.mapSizeZ
@@ -150,11 +151,15 @@ if gadgetHandler:IsSyncedCode() then
 	local firstSpawn = true
 	local fullySpawned = false
 	local spawnRetries = 0
+	local turretWaveRequested = false
 	local spawnRetryTimeDiv = 20
 	local spawnAreaMultiplier = 2
 	local gameOver = nil
 	local humanTeams = {}
-	local spawnQueue = {}
+	local function newSpawnQueue()
+		return WorkQueue.newQueue("scavSpawnQueue", 2, 600) -- 2 units per frame, all of them within 600 frames
+	end
+	local spawnQueue = newSpawnQueue()
 	local deathQueue = {}
 	local bossResistance = {}
 	local bossStagger = {
@@ -178,8 +183,9 @@ if gadgetHandler:IsSyncedCode() then
 	local unitTargetPool = {}
 	local unitCowardCooldown = {}
 	local unitTeleportCooldown = {}
-	capturableUnits = {}
+	capturableUnits = { [0] = {}, {}, {}, {} } -- by unitID % 4, one table per capture pass
 	local capturableScratch = {} -- reused snapshot buffer for the capture pass
+	local swapQueue = WorkQueue.newQueue("scavSwapQueue", 3, 27) -- units to replace with their _scav version
 	local squadCreationQueue = {
 		units = {},
 		role = false,
@@ -200,6 +206,18 @@ if gadgetHandler:IsSyncedCode() then
 	}
 
 	UnitDefStaggerMultiplier = {}
+	-- [unitDefID] = name of the unit it is replaced with, or false to only remove it; without an entry it stays
+	local swapWhenCreated = {}
+	local swapWhenCaptured = {}
+	local function getSwap(def, override)
+		if def.customParams.isscavenger or override == "null" then
+			return nil
+		elseif override then
+			return UnitDefNames[override] and override or false
+		end
+		return UnitDefNames[def.name .. "_scav"] and def.name .. "_scav"
+	end
+	local isStatic = {} -- defs that cannot follow orders to move or fight
 	local captureProgressBase = {} -- per-def part of the capture speed formula (see the capture pass in GameFrame)
 	for udefID, def in ipairs(UnitDefs) do
 		if def.customParams.bossStaggerMultiplier then
@@ -207,6 +225,9 @@ if gadgetHandler:IsSyncedCode() then
 		else
 			UnitDefStaggerMultiplier[udefID] = 1
 		end
+		swapWhenCreated[udefID] = getSwap(def, def.customParams.scav_swap_override_created)
+		swapWhenCaptured[udefID] = getSwap(def, def.customParams.scav_swap_override_captured)
+		isStatic[udefID] = not def.canMove or def.speed == 0
 		captureProgressBase[udefID] = 0.016667 * (3 / math.ceil(math.sqrt(math.sqrt(def.health))))
 	end
 
@@ -520,8 +541,96 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	function squadUnitGiveOrders(unitID, role, targetx, targety, targetz)
+		if unitCowardCooldown[unitID] then
+			return
+		end
+		local defID = GetUnitDefID(unitID)
+		if config.scavBehaviours.ALWAYSMOVE[defID] then
+			local pos = getRandomEnemyPos()
+			GiveOrderToUnit(
+				unitID,
+				CMD.MOVE,
+				{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256) },
+				{ "shift" }
+			)
+		elseif config.scavBehaviours.ALWAYSFIGHT[defID] then
+			local pos = getRandomEnemyPos()
+			GiveOrderToUnit(
+				unitID,
+				CMD.FIGHT,
+				{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256) },
+				{ "shift" }
+			)
+		elseif role == "assault" or role == "artillery" then
+			GiveOrderToUnit(
+				unitID,
+				CMD.FIGHT,
+				{ targetx + mRandom(-256, 256), targety, targetz + mRandom(-256, 256) },
+				{}
+			)
+		elseif role == "raid" then
+			GiveOrderToUnit(
+				unitID,
+				CMD.MOVE,
+				{ targetx + mRandom(-256, 256), targety, targetz + mRandom(-256, 256) },
+				{}
+			)
+		elseif role == "aircraft" then
+			local pos = getRandomEnemyPos()
+			GiveOrderToUnit(unitID, CMD.FIGHT, { pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256) }, {})
+		elseif role == "kamikaze" then
+			GiveOrderToUnit(
+				unitID,
+				CMD.MOVE,
+				{ targetx + mRandom(-256, 256), targety, targetz + mRandom(-256, 256) },
+				{}
+			)
+		elseif role == "healer" then
+			local pos = getRandomEnemyPos()
+			GiveOrderToUnit(unitID, CMD.STOP, {}, {})
+			if math.random() < 0.75 then
+				GiveOrderToUnit(
+					unitID,
+					CMD.RESURRECT,
+					{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256), 20000 },
+					{ "shift" }
+				)
+			end
+			if math.random() < 0.75 then
+				GiveOrderToUnit(
+					unitID,
+					CMD.CAPTURE,
+					{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256), 20000 },
+					{ "shift" }
+				)
+			end
+			if math.random() < 0.75 then
+				GiveOrderToUnit(
+					unitID,
+					CMD.REPAIR,
+					{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256), 20000 },
+					{ "shift" }
+				)
+			end
+			GiveOrderToUnit(
+				unitID,
+				CMD.RESURRECT,
+				{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256), 20000 },
+				{ "shift" }
+			)
+			GiveOrderToUnit(
+				unitID,
+				CMD.FIGHT,
+				{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256) },
+				{ "shift" }
+			)
+		end
+	end
+
 	--or Spring.GetGameSeconds() <= config.gracePeriod
-	function squadCommanderGiveOrders(squadID, targetx, targety, targetz)
+	-- Orders the whole squad when its target or regrouping changed, otherwise only idleUnitID.
+	function squadCommanderGiveOrders(squadID, targetx, targety, targetz, idleUnitID)
 		local units = squadsTable[squadID].squadUnits
 		local role = squadsTable[squadID].squadRole
 		if #units > 0 and squadsTable[squadID].target and squadsTable[squadID].target.x then
@@ -583,94 +692,7 @@ if gadgetHandler:IsSyncedCode() then
 			then
 				for i, unitID in pairs(units) do
 					if ValidUnitID(unitID) and not GetUnitIsDead(unitID) and not GetUnitNeutral(unitID) then
-						-- Spring.Echo("GiveOrderToUnit #" .. i)
-						if not unitCowardCooldown[unitID] then
-							if config.scavBehaviours.ALWAYSMOVE[Spring.GetUnitDefID(unitID)] then
-								local pos = getRandomEnemyPos()
-								Spring.GiveOrderToUnit(
-									unitID,
-									CMD.MOVE,
-									{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256) },
-									{ "shift" }
-								)
-							elseif config.scavBehaviours.ALWAYSFIGHT[Spring.GetUnitDefID(unitID)] then
-								local pos = getRandomEnemyPos()
-								Spring.GiveOrderToUnit(
-									unitID,
-									CMD.FIGHT,
-									{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256) },
-									{ "shift" }
-								)
-							elseif role == "assault" or role == "artillery" then
-								Spring.GiveOrderToUnit(
-									unitID,
-									CMD.FIGHT,
-									{ targetx + mRandom(-256, 256), targety, targetz + mRandom(-256, 256) },
-									{}
-								)
-							elseif role == "raid" then
-								Spring.GiveOrderToUnit(
-									unitID,
-									CMD.MOVE,
-									{ targetx + mRandom(-256, 256), targety, targetz + mRandom(-256, 256) },
-									{}
-								)
-							elseif role == "aircraft" then
-								local pos = getRandomEnemyPos()
-								Spring.GiveOrderToUnit(
-									unitID,
-									CMD.FIGHT,
-									{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256) },
-									{}
-								)
-							elseif role == "kamikaze" then
-								Spring.GiveOrderToUnit(
-									unitID,
-									CMD.MOVE,
-									{ targetx + mRandom(-256, 256), targety, targetz + mRandom(-256, 256) },
-									{}
-								)
-							elseif role == "healer" then
-								local pos = getRandomEnemyPos()
-								Spring.GiveOrderToUnit(unitID, CMD.STOP, {}, {})
-								if math.random() < 0.75 then
-									Spring.GiveOrderToUnit(
-										unitID,
-										CMD.RESURRECT,
-										{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256), 20000 },
-										{ "shift" }
-									)
-								end
-								if math.random() < 0.75 then
-									Spring.GiveOrderToUnit(
-										unitID,
-										CMD.CAPTURE,
-										{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256), 20000 },
-										{ "shift" }
-									)
-								end
-								if math.random() < 0.75 then
-									Spring.GiveOrderToUnit(
-										unitID,
-										CMD.REPAIR,
-										{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256), 20000 },
-										{ "shift" }
-									)
-								end
-								Spring.GiveOrderToUnit(
-									unitID,
-									CMD.RESURRECT,
-									{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256), 20000 },
-									{ "shift" }
-								)
-								Spring.GiveOrderToUnit(
-									unitID,
-									CMD.FIGHT,
-									{ pos.x + mRandom(-256, 256), pos.y, pos.z + mRandom(-256, 256) },
-									{ "shift" }
-								)
-							end
-						end
+						squadUnitGiveOrders(unitID, role, targetx, targety, targetz)
 					end
 				end
 				squadsTable[squadID].squadNeedsRefresh = false
@@ -679,6 +701,8 @@ if gadgetHandler:IsSyncedCode() then
 				elseif squadsTable[squadID].squadNeedsRegroup == false then
 					squadsTable[squadID].squadRegrouping = false
 				end
+			elseif idleUnitID then
+				squadUnitGiveOrders(idleUnitID, role, targetx, targety, targetz)
 			end
 		end
 	end
@@ -749,7 +773,6 @@ if gadgetHandler:IsSyncedCode() then
 		else
 			-- Spring.Echo("Failed to create new squad, something went wrong")
 		end
-		squadCreationQueue = table.copy(squadCreationQueueDefaults)
 		return squadID
 		-- Spring.Echo("----------------------------------------------------------------------------------------------------------------------------")
 	end
@@ -809,6 +832,16 @@ if gadgetHandler:IsSyncedCode() then
 		return nearestBurrow, nearestDistance
 	end
 
+	-- The squads for a burrow are for land or sea only, so one on a shoreline or in deadly water goes by its own height.
+	function getBurrowSurface(burrowID)
+		local x, y, z = GetUnitPosition(burrowID)
+		local surface = positionCheckLibrary.LandOrSeaCheck(x, y, z, config.burrowSize)
+		if surface ~= "land" and surface ~= "sea" then
+			surface = GetGroundHeight(x, z) > 0 and "land" or "sea"
+		end
+		return surface
+	end
+
 	function SpawnRandomOffWaveSquad(burrowID, scavType, count)
 		if gameOver then
 			return
@@ -826,7 +859,7 @@ if gadgetHandler:IsSyncedCode() then
 				for j = 1, count, 1 do
 					if mRandom() <= config.spawnChance or j == 1 then
 						squadCounter = squadCounter + 1
-						table.insert(
+						WorkQueue.push(
 							spawnQueue,
 							{ burrow = burrowID, unitName = scavType, team = scavTeamID, squadID = squadCounter }
 						)
@@ -842,8 +875,7 @@ if gadgetHandler:IsSyncedCode() then
 			local squad
 			local airRandom = mRandom(1, 100)
 			local specialRandom = mRandom(1, 100)
-			local burrowX, burrowY, burrowZ = Spring.GetUnitPosition(burrowID)
-			local surface = positionCheckLibrary.LandOrSeaCheck(burrowX, burrowY, burrowZ, config.burrowSize)
+			local surface = getBurrowSurface(burrowID)
 
 			if
 				waveParameters.waveTechAnger > config.airStartAnger
@@ -941,7 +973,7 @@ if gadgetHandler:IsSyncedCode() then
 						for j = 1, unitNumber, 1 do
 							if mRandom() <= config.spawnChance or j == 1 then
 								squadCounter = squadCounter + 1
-								table.insert(spawnQueue, {
+								WorkQueue.push(spawnQueue, {
 									burrow = burrowID,
 									unitName = scavName,
 									team = scavTeamID,
@@ -984,7 +1016,7 @@ if gadgetHandler:IsSyncedCode() then
 							for j = 1, unitNumber, 1 do
 								if mRandom() <= config.spawnChance or j == 1 then
 									squadCounter = squadCounter + 1
-									table.insert(spawnQueue, {
+									WorkQueue.push(spawnQueue, {
 										burrow = burrowID,
 										unitName = scavName,
 										team = scavTeamID,
@@ -1014,7 +1046,10 @@ if gadgetHandler:IsSyncedCode() then
 					then
 						waveParameters.commanders.waveCommanders[name] = true
 						waveParameters.commanders.waveCommanderCount = waveParameters.commanders.waveCommanderCount + 1
-						table.insert(spawnQueue, { burrow = burrowID, unitName = name, team = scavTeamID, squadID = 1 })
+						WorkQueue.push(
+							spawnQueue,
+							{ burrow = burrowID, unitName = name, team = scavTeamID, squadID = 1 }
+						)
 						break
 					end
 				end
@@ -1033,7 +1068,10 @@ if gadgetHandler:IsSyncedCode() then
 						waveParameters.commanders.waveDecoyCommanders[name] = true
 						waveParameters.commanders.waveDecoyCommanderCount = waveParameters.commanders.waveDecoyCommanderCount
 							+ 1
-						table.insert(spawnQueue, { burrow = burrowID, unitName = name, team = scavTeamID, squadID = 1 })
+						WorkQueue.push(
+							spawnQueue,
+							{ burrow = burrowID, unitName = name, team = scavTeamID, squadID = 1 }
+						)
 						break
 					end
 				end
@@ -1336,6 +1374,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if next(bossIDs) ~= nil and not bossOwnsStagger then
+			local boltsPerBoss = math.ceil(256 / SetCount(bossIDs)) -- shared, so that many bosses do not flood the clients
 			if bossStagger.currentlyStaggered == false then
 				if bossStagger.CurrentHealth > 0 then
 					SetGameRulesParam(
@@ -1352,7 +1391,7 @@ if gadgetHandler:IsSyncedCode() then
 						local ux, uy, uz = Spring.GetUnitPosition(bossID)
 						Spring.AddUnitDamage(bossID, 0, 1600000)
 						Spring.SetUnitHealth(bossID, { paralyze = 16000000 })
-						for j = 1, 50 do
+						for j = 1, math.min(50, boltsPerBoss) do
 							if GG.SpawnEnvironmentalLightning then
 								GG.SpawnEnvironmentalLightning(
 									"scavradiation",
@@ -1391,7 +1430,7 @@ if gadgetHandler:IsSyncedCode() then
 						local ux, uy, uz = Spring.GetUnitPosition(bossID)
 						Spring.AddUnitDamage(bossID, 0, 1600000)
 						Spring.SetUnitHealth(bossID, { paralyze = 16000000 })
-						for j = 1, 10 do
+						for j = 1, math.min(10, boltsPerBoss) do
 							if GG.SpawnEnvironmentalLightning then
 								GG.SpawnEnvironmentalLightning(
 									"scavradiation",
@@ -1690,7 +1729,7 @@ if gadgetHandler:IsSyncedCode() then
 		waveParameters.waveTechAnger = math.min(999, techAnger * dynamicDifficultyClamped)
 		waveParameters.waveSizeMultiplier = waveParameters.waveSizeMultiplier * dynamicDifficultyClamped
 
-		local burrowSurfaces = {} -- LandOrSeaCheck per burrow, cached for the duration of this wave
+		local burrowSurfaces = {} -- getBurrowSurface per burrow, cached for the duration of this wave
 		repeat
 			loopCounter = loopCounter + 1
 			for burrowID in pairs(burrows) do
@@ -1701,8 +1740,7 @@ if gadgetHandler:IsSyncedCode() then
 					local squad
 					local surface = burrowSurfaces[burrowID]
 					if not surface then
-						local burrowX, burrowY, burrowZ = Spring.GetUnitPosition(burrowID)
-						surface = positionCheckLibrary.LandOrSeaCheck(burrowX, burrowY, burrowZ, config.burrowSize)
+						surface = getBurrowSurface(burrowID)
 						burrowSurfaces[burrowID] = surface
 					end
 					if
@@ -1809,7 +1847,7 @@ if gadgetHandler:IsSyncedCode() then
 								for j = 1, unitNumber, 1 do
 									if mRandom() <= config.spawnChance or j == 1 then
 										squadCounter = squadCounter + 1
-										table.insert(spawnQueue, {
+										WorkQueue.push(spawnQueue, {
 											burrow = burrowID,
 											unitName = scavName,
 											team = scavTeamID,
@@ -1853,7 +1891,7 @@ if gadgetHandler:IsSyncedCode() then
 									for j = 1, unitNumber, 1 do
 										if mRandom() <= config.spawnChance or j == 1 then
 											squadCounter = squadCounter + 1
-											table.insert(spawnQueue, {
+											WorkQueue.push(spawnQueue, {
 												burrow = burrowID,
 												unitName = scavName,
 												team = scavTeamID,
@@ -1885,7 +1923,7 @@ if gadgetHandler:IsSyncedCode() then
 								waveParameters.commanders.waveCommanders[name] = true
 								waveParameters.commanders.waveCommanderCount = waveParameters.commanders.waveCommanderCount
 									+ 1
-								table.insert(
+								WorkQueue.push(
 									spawnQueue,
 									{ burrow = burrowID, unitName = name, team = scavTeamID, squadID = 1 }
 								)
@@ -1909,7 +1947,7 @@ if gadgetHandler:IsSyncedCode() then
 								waveParameters.commanders.waveDecoyCommanders[name] = true
 								waveParameters.commanders.waveDecoyCommanderCount = waveParameters.commanders.waveDecoyCommanderCount
 									+ 1
-								table.insert(
+								WorkQueue.push(
 									spawnQueue,
 									{ burrow = burrowID, unitName = name, team = scavTeamID, squadID = 1 }
 								)
@@ -1926,7 +1964,7 @@ if gadgetHandler:IsSyncedCode() then
 					--				for i = 1, math.ceil(squad.squadSize*config.spawnChance*((humanTeamCount*config.scavPerPlayerMultiplier)+(1-config.scavPerPlayerMultiplier))) do
 					--					waveParameters.frontbusters.units[squad.name] = true
 					--					waveParameters.frontbusters.unitCount = waveParameters.frontbusters.unitCount + 1
-					--					table.insert(spawnQueue, { burrow = burrowID, unitName = squad.name, team = scavTeamID, squadID = 1, alwaysVisible = true })
+					--					WorkQueue.push(spawnQueue, { burrow = burrowID, unitName = squad.name, team = scavTeamID, squadID = 1, alwaysVisible = true })
 					--					cCount = cCount + 1
 					--				end
 					--				waveParameters.frontbusters.cooldown = math.random(3,5)
@@ -1944,7 +1982,15 @@ if gadgetHandler:IsSyncedCode() then
 			scavEvent("wave", cCount)
 		end
 
+		-- The next wave waits until all units are created, so take at most a third of the time until it is due.
+		spawnQueue.maxDelay =
+			math.clamp(math.floor(config.scavSpawnRate * waveParameters.waveTimeMultiplier * 10), 1, 600)
+
 		return cCount
+	end
+
+	local function isOnSurface(surfaceType, y)
+		return not (surfaceType == "land" and y <= 0 or surfaceType == "sea" and y > 0)
 	end
 
 	function spawnCreepStructure(unitDefName, unitSettings, spread)
@@ -1958,13 +2004,14 @@ if gadgetHandler:IsSyncedCode() then
 					spawnPosX = mRandom(spread, MAPSIZEX - spread)
 					spawnPosZ = mRandom(spread, MAPSIZEZ - spread)
 					spawnPosY = Spring.GetGroundHeight(spawnPosX, spawnPosZ)
-					canSpawnStructure =
-						positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
+					canSpawnStructure = isOnSurface(unitSettings.surfaceType, spawnPosY)
+						and GG.IsPosInRaptorScum(spawnPosX, spawnPosY, spawnPosZ)
 					if canSpawnStructure then
-						canSpawnStructure = positionCheckLibrary.OccupancyCheck(spawnPosX, spawnPosY, spawnPosZ, spread)
+						canSpawnStructure =
+							positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
 					end
 					if canSpawnStructure then
-						canSpawnStructure = GG.IsPosInRaptorScum(spawnPosX, spawnPosY, spawnPosZ)
+						canSpawnStructure = positionCheckLibrary.OccupancyCheck(spawnPosX, spawnPosY, spawnPosZ, spread)
 					end
 					if canSpawnStructure then
 						canSpawnStructure = positionCheckLibrary.VisibilityCheckEnemy(
@@ -1988,8 +2035,8 @@ if gadgetHandler:IsSyncedCode() then
 				spawnPosX = mRandom(lsx1 + spread, lsx2 - spread)
 				spawnPosZ = mRandom(lsz1 + spread, lsz2 - spread)
 				spawnPosY = Spring.GetGroundHeight(spawnPosX, spawnPosZ)
-				canSpawnStructure =
-					positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
+				canSpawnStructure = isOnSurface(unitSettings.surfaceType, spawnPosY)
+					and positionCheckLibrary.FlatAreaCheck(spawnPosX, spawnPosY, spawnPosZ, spread, 30, true)
 				if canSpawnStructure then
 					canSpawnStructure = positionCheckLibrary.OccupancyCheck(spawnPosX, spawnPosY, spawnPosZ, spread)
 				end
@@ -2024,13 +2071,6 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 		end
-		if
-			(unitSettings.surfaceType == "land" and spawnPosY <= 0)
-			or (unitSettings.surfaceType == "sea" and spawnPosY > 0)
-		then
-			canSpawnStructure = false
-		end
-
 		if canSpawnStructure then
 			local structureUnitID =
 				Spring.CreateUnit(unitDefName, spawnPosX, spawnPosY, spawnPosZ, mRandom(0, 3), scavTeamID)
@@ -2051,8 +2091,7 @@ if gadgetHandler:IsSyncedCode() then
 				and uSettings.maxBossAnger >= waveParameters.waveTechAnger
 			then
 				local numOfTurrets = (uSettings.spawnedPerWave * (1 - config.scavPerPlayerMultiplier))
-					+ (uSettings.spawnedPerWave * config.scavPerPlayerMultiplier)
-						* (math.min(humanTeamCount, 8))
+					+ (uSettings.spawnedPerWave * config.scavPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
 				local maxExisting = (uSettings.maxExisting * (1 - config.scavPerPlayerMultiplier))
 					+ (uSettings.maxExisting * config.scavPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
 				local maxAllowedToSpawn
@@ -2100,7 +2139,7 @@ if gadgetHandler:IsSyncedCode() then
 											spawnPosY,
 											spawnPosZ + mRandom(-256, 256),
 										}, { "meta" })
-									else
+									elseif UnitDefNames[uName].isBuilder then
 										Spring.GiveOrderToUnit(turretUnitID, CMD.PATROL, {
 											spawnPosX + mRandom(-128, 128),
 											spawnPosY,
@@ -2124,48 +2163,39 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	-- Not done at once: gadgets behind this one would see UnitDestroyed before UnitCreated.
+	function requestSwap(unitID, swapName)
+		if swapName ~= nil then
+			WorkQueue.push(swapQueue, { unitID = unitID, name = swapName })
+		end
+	end
+
+	local function swapUnit(swap)
+		local unitID = swap.unitID
+		if GetUnitIsDead(unitID) ~= false or Spring.GetUnitTeam(unitID) ~= scavTeamID then
+			return 0
+		end
+		local x, y, z = GetUnitPosition(unitID)
+		local facing = GetUnitBuildFacing(unitID) or 0
+		DestroyUnit(unitID, true, true)
+		if swap.name then
+			CreateUnit(swap.name, x, y, z, facing, scavTeamID)
+		end
+	end
+
+	function swapUnits()
+		WorkQueue.drain(swapQueue, swapUnit)
+	end
+
 	--------------------------------------------------------------------------------
 	-- Call-ins
 	--------------------------------------------------------------------------------
-	local createUnitQueue = {}
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 		if unitTeam == scavTeamID then
 			local _, maxH = Spring.GetUnitHealth(unitID)
 			Spring.SetUnitHealth(unitID, maxH)
-			local x, y, z = Spring.GetUnitPosition(unitID)
 			if not UnitDefs[unitDefID].customParams.isscavenger then
-				--Spring.Echo(UnitDefs[unitDefID].name, "unit created swap", UnitDefs[unitDefID].customParams.scav_swap_override_created)
-				if not UnitDefs[unitDefID].customParams.scav_swap_override_created then
-					if
-						UnitDefs[unitDefID]
-						and UnitDefs[unitDefID].name
-						and UnitDefNames[UnitDefs[unitDefID].name .. "_scav"]
-					then
-						createUnitQueue[#createUnitQueue + 1] = {
-							UnitDefs[unitDefID].name .. "_scav",
-							x,
-							y,
-							z,
-							Spring.GetUnitBuildFacing(unitID) or 0,
-							scavTeamID,
-						}
-						DestroyUnit(unitID, true, true)
-					end
-				elseif UnitDefs[unitDefID].customParams.scav_swap_override_created == "delete" then
-					Spring.DestroyUnit(unitID, true, true)
-				elseif UnitDefs[unitDefID].customParams.scav_swap_override_created ~= "null" then
-					if UnitDefNames[UnitDefs[unitDefID].customParams.scav_swap_override_created] then
-						createUnitQueue[#createUnitQueue + 1] = {
-							UnitDefs[unitDefID].customParams.scav_swap_override_created,
-							x,
-							y,
-							z,
-							Spring.GetUnitBuildFacing(unitID) or 0,
-							scavTeamID,
-						}
-					end
-					DestroyUnit(unitID, true, true)
-				end
+				requestSwap(unitID, swapWhenCreated[unitDefID])
 				return
 			else
 				Spring.GiveOrderToUnit(unitID, CMD.FIRE_STATE, { config.defaultScavFirestate }, 0)
@@ -2185,7 +2215,7 @@ if gadgetHandler:IsSyncedCode() then
 			end
 		end
 
-		capturableUnits[unitID] = true
+		capturableUnits[unitID % 4][unitID] = true
 		squadPotentialTarget:Remove(unitID)
 		squadPotentialHighValueTarget:Remove(unitID)
 		if not UnitDefs[unitDefID].canMove then
@@ -2212,6 +2242,15 @@ if gadgetHandler:IsSyncedCode() then
 		attackerDefID,
 		attackerTeam
 	)
+		if
+			unitTeam ~= scavTeamID
+			and attackerTeam ~= scavTeamID
+			and not bossIDs[unitID]
+			and not bossIDs[attackerID]
+		then
+			return damage, 1
+		end
+
 		if attackerTeam == scavTeamID then
 			damage = damage * config.damageMod
 		end
@@ -2338,6 +2377,10 @@ if gadgetHandler:IsSyncedCode() then
 		attackerDefID,
 		attackerTeam
 	)
+		if unitTeam ~= scavTeamID and attackerTeam ~= scavTeamID and not bossIDs[unitID] then
+			return
+		end
+
 		if not UnitReactionsTimeout[unitID] then
 			UnitReactionsTimeout[unitID] = 0
 		end
@@ -2568,87 +2611,78 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	-- Returns false when no unit of the squad is left.
+	local function finishSquad()
+		local units = squadCreationQueue.units
+		for i = #units, 1, -1 do
+			if GetUnitIsDead(units[i]) ~= false or Spring.GetUnitTeam(units[i]) ~= scavTeamID then
+				table.remove(units, i)
+			end
+		end
+		if #units > 0 then
+			createSquad(squadCreationQueue)
+		end
+		squadCreationQueue = table.copy(squadCreationQueueDefaults)
+		return #units > 0
+	end
+
+	-- Returns how much of spawnQueue.perFrame it used.
+	local function spawnQueuedScav(defs)
+		local squadDone = defs.squadID == 1 and finishSquad()
+		if GetUnitIsDead(defs.burrow) ~= false or not UnitDefNames[defs.unitName] then
+			return 0
+		end
+
+		local x, y, z = getScavSpawnLoc(defs.burrow, UnitDefNames[defs.unitName].id)
+		local unitID = not GG.UnitTypeLimits.IsAtLimit(defs.team, UnitDefNames[defs.unitName].id)
+			and CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
+		if unitID then
+			if defs.burrow and not squadCreationQueue.burrow then
+				squadCreationQueue.burrow = defs.burrow
+			end
+			squadCreationQueue.units[#squadCreationQueue.units + 1] = unitID
+			if config.scavBehaviours.HEALER[UnitDefNames[defs.unitName].id] then
+				squadCreationQueue.role = "healer"
+				squadCreationQueue.regroupenabled = false
+				if squadCreationQueue.life < math.ceil(20 * modOptions.scav_spawntimemult) then
+					squadCreationQueue.life = math.ceil(20 * modOptions.scav_spawntimemult)
+				end
+			end
+			if config.scavBehaviours.ARTILLERY[UnitDefNames[defs.unitName].id] then
+				squadCreationQueue.role = "artillery"
+				squadCreationQueue.regroupenabled = false
+			end
+			if config.scavBehaviours.KAMIKAZE[UnitDefNames[defs.unitName].id] then
+				squadCreationQueue.role = "kamikaze"
+				squadCreationQueue.regroupenabled = false
+				if squadCreationQueue.life < math.ceil(100 * modOptions.scav_spawntimemult) then
+					squadCreationQueue.life = math.ceil(100 * modOptions.scav_spawntimemult)
+				end
+			end
+			if UnitDefNames[defs.unitName].canFly then
+				squadCreationQueue.role = "aircraft"
+				squadCreationQueue.regroupenabled = false
+				if squadCreationQueue.life < math.ceil(100 * modOptions.scav_spawntimemult) then
+					squadCreationQueue.life = math.ceil(100 * modOptions.scav_spawntimemult)
+				end
+			end
+			if defs.alwaysVisible then
+				Spring.SetUnitAlwaysVisible(unitID, true)
+			end
+
+			setScavXP(unitID)
+		end
+		return squadDone and spawnQueue.perFrame or 1
+	end
+
 	function SpawnScavs()
-		local squadDone = false
-		repeat
-			local i, defs = next(spawnQueue)
-			if not i or not defs then
-				if #squadCreationQueue.units > 0 then
-					if mRandom(1, 5) == 1 then
-						squadCreationQueue.regroupenabled = false
-					end
-					local squadID = createSquad(squadCreationQueue)
-					squadDone = true
-					squadCreationQueue.units = {}
-					refreshSquad(squadID)
-					-- Spring.Echo("[RAPTOR] Number of active Squads: ".. #squadsTable)
-					-- Spring.Echo("[RAPTOR] Wave spawn complete.")
-					-- Spring.Echo(" ")
-				end
-				return
+		WorkQueue.drain(spawnQueue, spawnQueuedScav)
+		if spawnQueue.pending == 0 and #squadCreationQueue.units > 0 then
+			if mRandom(1, 5) == 1 then
+				squadCreationQueue.regroupenabled = false
 			end
-
-			local unitID
-
-			local x, y, z
-			if UnitDefNames[defs.unitName] then
-				x, y, z = getScavSpawnLoc(defs.burrow, UnitDefNames[defs.unitName].id)
-				if not x or not y or not z then
-					spawnQueue[i] = nil
-					return
-				end
-				unitID = not GG.UnitTypeLimits.IsAtLimit(defs.team, UnitDefNames[defs.unitName].id)
-					and CreateUnit(defs.unitName, x, y, z, mRandom(0, 3), defs.team)
-			else
-				--Spring.Echo("Error: Cannot spawn unit " .. defs.unitName .. ", invalid name.")
-				spawnQueue[i] = nil
-				return
-			end
-
-			if unitID then
-				if (not defs.squadID) or (defs.squadID and defs.squadID == 1) then
-					if #squadCreationQueue.units > 0 then
-						createSquad(squadCreationQueue)
-						squadDone = true
-					end
-				end
-				if defs.burrow and not squadCreationQueue.burrow then
-					squadCreationQueue.burrow = defs.burrow
-				end
-				squadCreationQueue.units[#squadCreationQueue.units + 1] = unitID
-				if config.scavBehaviours.HEALER[UnitDefNames[defs.unitName].id] then
-					squadCreationQueue.role = "healer"
-					squadCreationQueue.regroupenabled = false
-					if squadCreationQueue.life < math.ceil(20 * modOptions.scav_spawntimemult) then
-						squadCreationQueue.life = math.ceil(20 * modOptions.scav_spawntimemult)
-					end
-				end
-				if config.scavBehaviours.ARTILLERY[UnitDefNames[defs.unitName].id] then
-					squadCreationQueue.role = "artillery"
-					squadCreationQueue.regroupenabled = false
-				end
-				if config.scavBehaviours.KAMIKAZE[UnitDefNames[defs.unitName].id] then
-					squadCreationQueue.role = "kamikaze"
-					squadCreationQueue.regroupenabled = false
-					if squadCreationQueue.life < math.ceil(100 * modOptions.scav_spawntimemult) then
-						squadCreationQueue.life = math.ceil(100 * modOptions.scav_spawntimemult)
-					end
-				end
-				if UnitDefNames[defs.unitName].canFly then
-					squadCreationQueue.role = "aircraft"
-					squadCreationQueue.regroupenabled = false
-					if squadCreationQueue.life < math.ceil(100 * modOptions.scav_spawntimemult) then
-						squadCreationQueue.life = math.ceil(100 * modOptions.scav_spawntimemult)
-					end
-				end
-				if defs.alwaysVisible then
-					Spring.SetUnitAlwaysVisible(unitID, true)
-				end
-
-				setScavXP(unitID)
-			end
-			spawnQueue[i] = nil
-		until squadDone == true
+			finishSquad()
+		end
 	end
 
 	function updateSpawnBoss()
@@ -2665,7 +2699,7 @@ if gadgetHandler:IsSyncedCode() then
 				bossSquad.role = "raid"
 				bossSquad.units = { bossID }
 				createSquad(bossSquad)
-				spawnQueue = {}
+				spawnQueue = newSpawnQueue()
 				scavEvent("boss") -- notify unsynced about boss spawn
 				local _, bossMaxHP = GetUnitHealth(bossID)
 				Spring.SetUnitHealth(bossID, math.max(bossMaxHP * (techAnger * 0.01), bossMaxHP * 0.2))
@@ -2734,20 +2768,6 @@ if gadgetHandler:IsSyncedCode() then
 		GetGameSeconds = n / 30
 		GetGameFrame = n
 
-		if #createUnitQueue > 0 then
-			for i = 1, #createUnitQueue do
-				CreateUnit(
-					createUnitQueue[i][1],
-					createUnitQueue[i][2],
-					createUnitQueue[i][3],
-					createUnitQueue[i][4],
-					createUnitQueue[i][5],
-					createUnitQueue[i][6]
-				)
-			end
-			createUnitQueue = {}
-		end
-
 		if announcedFirstWave == false and GetGameSeconds > config.gracePeriodInitial then
 			scavEvent("firstWave")
 			announcedFirstWave = true
@@ -2765,8 +2785,10 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 
+		swapUnits()
+
 		local scavTeamUnitCount = GetTeamUnitCount(scavTeamID) or 0
-		if scavTeamUnitCount < scavUnitCap and n % 5 == 4 then
+		if scavTeamUnitCount < scavUnitCap then
 			SpawnScavs()
 		end
 
@@ -2805,8 +2827,7 @@ if gadgetHandler:IsSyncedCode() then
 
 			if t < config.gracePeriodInitial then
 				bossAnger = 0
-				minBurrows =
-					math.ceil(math.max(4, 2 * (math.min(humanTeamCount, 8))) * (t / config.gracePeriodInitial))
+				minBurrows = math.ceil(math.max(4, 2 * (math.min(humanTeamCount, 8))) * (t / config.gracePeriodInitial))
 			else
 				if nSpawnedBosses == 0 then
 					bossAnger = math.max(
@@ -2841,16 +2862,9 @@ if gadgetHandler:IsSyncedCode() then
 			end
 			updateBossLife()
 
-			if burrowCount < minBurrows then
-				gadget:TrySpawnBurrow(t)
-			end
-
 			if
-				(
-					t > config.burrowSpawnRate
-					and burrowCount < minBurrows
-					and (t > timeOfLastSpawn + 10 or burrowCount == 0)
-				) or (config.burrowSpawnRate < t - timeOfLastSpawn and burrowCount < maxBurrows)
+				burrowCount < minBurrows
+				or (config.burrowSpawnRate < t - timeOfLastSpawn and burrowCount < maxBurrows)
 			then
 				if (config.burrowSpawnType == "initialbox") and (t > config.gracePeriodInitial) then
 					config.burrowSpawnType = "initialbox_post"
@@ -2865,7 +2879,7 @@ if gadgetHandler:IsSyncedCode() then
 			if t > config.gracePeriodInitial + 5 then
 				if
 					burrowCount > 0
-					and next(spawnQueue) == nil
+					and spawnQueue.pending == 0
 					and ((config.scavSpawnRate * waveParameters.waveTimeMultiplier) < (t - timeOfLastWave))
 				then
 					Wave()
@@ -2875,7 +2889,11 @@ if gadgetHandler:IsSyncedCode() then
 
 			updateScavSpawnBox()
 		end
-		if n % ((math.ceil(config.turretSpawnRate)) * 30) == 0 and n > 900 and scavTeamUnitCount < scavUnitCap then
+		if
+			turretWaveRequested
+			or (n % ((math.ceil(config.turretSpawnRate)) * 30) == 0 and n > 900 and scavTeamUnitCount < scavUnitCap)
+		then
+			turretWaveRequested = false
 			spawnCreepStructuresWave()
 		end
 		local squadID = ((n % (#squadsTable * 3)) + 1) / 3 --*3 and /3 for lowering the rate of commands
@@ -2909,7 +2927,11 @@ if gadgetHandler:IsSyncedCode() then
 					unitCowardCooldown[unitID] = nil
 					GiveOrderToUnit(unitID, CMD.STOP, 0, 0)
 				end
-				if (math.random(1, 10) == 1 or bossIDs[unitID]) and GetUnitCommandCount(unitID) == 0 then
+				if
+					(math.random(1, 10) == 1 or bossIDs[unitID])
+					and not isStatic[GetUnitDefID(unitID)]
+					and GetUnitCommandCount(unitID) == 0
+				then
 					if unitCowardCooldown[unitID] then
 						unitCowardCooldown[unitID] = nil
 					end
@@ -2918,8 +2940,7 @@ if gadgetHandler:IsSyncedCode() then
 						local targetx, targety, targetz =
 							squadsTable[squadID].target.x, squadsTable[squadID].target.y, squadsTable[squadID].target.z
 						if targetx then
-							squadsTable[squadID].squadNeedsRefresh = true
-							squadCommanderGiveOrders(squadID, targetx, targety, targetz)
+							squadCommanderGiveOrders(squadID, targetx, targety, targetz, unitID)
 						else
 							refreshSquad(squadID)
 						end
@@ -3009,19 +3030,18 @@ if gadgetHandler:IsSyncedCode() then
 
 			-- Removing and inserting a key to a table in next/pairs corrupts the iterator.
 			-- Snapshot the quarter handled this pass (into a reused buffer) and loop only those.
+			local candidates = capturableUnits[captureRuns]
 			local capturableIDs = capturableScratch
 			local capturableCount = 0
-			for unitID in pairs(capturableUnits) do
-				if unitID % 4 == captureRuns then
-					capturableCount = capturableCount + 1
-					capturableIDs[capturableCount] = unitID
-				end
+			for unitID in pairs(candidates) do
+				capturableCount = capturableCount + 1
+				capturableIDs[capturableCount] = unitID
 			end
 			local techAngerCaptureMult = math.max(0.1, (techAnger / 100))
 			local IsPosInRaptorScum = GG.IsPosInRaptorScum
 			for i = 1, capturableCount do
 				local unitID = capturableIDs[i]
-				if capturableUnits[unitID] then
+				if candidates[unitID] then
 					-- only units standing in scum can be captured, so check that before pulling health/def/team
 					local ux, uy, uz = GetUnitPosition(unitID)
 					local health, maxHealth, _, captureLevel
@@ -3043,7 +3063,6 @@ if gadgetHandler:IsSyncedCode() then
 								else
 									SpawnCEG("scavradiation-lightning", ux, uy + 100, uz, 0, 0, 0)
 								end
-								-- UnitGiven may destroy and replace this unit with a _scav variant
 								TransferUnit(unitID, scavTeamID, false)
 								if ValidUnitID(unitID) then
 									SetUnitHealth(unitID, { capture = 0.95 })
@@ -3080,7 +3099,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 				unitSquadTable[unitID] = nil
 			end
-			capturableUnits[unitID] = true
+			capturableUnits[unitID % 4][unitID] = true
 			unitCowardCooldown[unitID] = nil
 			if newTeam ~= gaiaTeamID and not UnitDefs[unitDefID].canMove then
 				squadPotentialTarget:Add(unitID)
@@ -3093,47 +3112,15 @@ if gadgetHandler:IsSyncedCode() then
 		if newTeam == scavTeamID then
 			squadPotentialTarget:Remove(unitID)
 			squadPotentialHighValueTarget:Remove(unitID)
-			capturableUnits[unitID] = nil
+			capturableUnits[unitID % 4][unitID] = nil
 			for squad in ipairs(unitTargetPool) do
 				if unitTargetPool[squad] == unitID then
 					refreshSquad(squad)
 				end
 			end
 
-			local x, y, z = GetUnitPosition(unitID)
 			if not UnitDefs[unitDefID].customParams.isscavenger then
-				--Spring.Echo(UnitDefs[unitDefID].name, "unit captured swap", UnitDefs[unitDefID].customParams.scav_swap_override_captured)
-				if not UnitDefs[unitDefID].customParams.scav_swap_override_captured then
-					if
-						UnitDefs[unitDefID]
-						and UnitDefs[unitDefID].name
-						and UnitDefNames[UnitDefs[unitDefID].name .. "_scav"]
-					then
-						createUnitQueue[#createUnitQueue + 1] = {
-							UnitDefs[unitDefID].name .. "_scav",
-							x,
-							y,
-							z,
-							GetUnitBuildFacing(unitID) or 0,
-							scavTeamID,
-						}
-						DestroyUnit(unitID, true, true)
-					end
-				elseif UnitDefs[unitDefID].customParams.scav_swap_override_captured == "delete" then
-					DestroyUnit(unitID, true, true)
-				elseif UnitDefs[unitDefID].customParams.scav_swap_override_captured ~= "null" then
-					if UnitDefNames[UnitDefs[unitDefID].customParams.scav_swap_override_captured] then
-						createUnitQueue[#createUnitQueue + 1] = {
-							UnitDefs[unitDefID].customParams.scav_swap_override_captured,
-							x,
-							y,
-							z,
-							GetUnitBuildFacing(unitID) or 0,
-							scavTeamID,
-						}
-					end
-					DestroyUnit(unitID, true, true)
-				end
+				requestSwap(unitID, swapWhenCaptured[unitDefID])
 				return
 			else
 				GiveOrderToUnit(unitID, CMD.FIRE_STATE, { config.defaultScavFirestate }, 0)
@@ -3158,7 +3145,7 @@ if gadgetHandler:IsSyncedCode() then
 		if unitTeam == scavTeamID then
 			if string.find(UnitDefs[unitDefID].name, "scavbeacon") then
 				if mRandom() <= config.spawnChance then
-					spawnCreepStructuresWave()
+					turretWaveRequested = true
 				end
 			end
 			if UnitDefs[unitDefID].customParams.isscavenger then
@@ -3193,7 +3180,7 @@ if gadgetHandler:IsSyncedCode() then
 
 		squadPotentialTarget:Remove(unitID)
 		squadPotentialHighValueTarget:Remove(unitID)
-		capturableUnits[unitID] = nil
+		capturableUnits[unitID % 4][unitID] = nil
 		for squad in ipairs(unitTargetPool) do
 			if unitTargetPool[squad] == unitID then
 				refreshSquad(squad)
@@ -3224,7 +3211,7 @@ if gadgetHandler:IsSyncedCode() then
 					Spring.SetGameRulesParam("scavBossAnger", 0)
 					Spring.SetGameRulesParam("scavBossHealth", 0)
 					Spring.SetGameRulesParam("scavTechAnger", 0)
-					spawnQueue = {}
+					spawnQueue = newSpawnQueue()
 
 					if not killedScavsAllyTeam then
 						killedScavsAllyTeam = true
@@ -3265,12 +3252,6 @@ if gadgetHandler:IsSyncedCode() then
 				config.maxXP = config.maxXP * 1.01
 			end
 
-			for i, defs in pairs(spawnQueue) do
-				if defs.burrow == unitID then
-					spawnQueue[i] = nil
-				end
-			end
-
 			SetGameRulesParam("scav_hiveCount", SetCount(burrows))
 			-- elseif unitTeam == scavTeamID and UnitDefs[unitDefID].isBuilding and (attackerID and Spring.GetUnitTeam(attackerID) ~= scavTeamID) then
 			-- 	playerAggression = playerAggression + ((config.angerBonus/config.scavSpawnMultiplier)*0.01)
@@ -3293,7 +3274,7 @@ if gadgetHandler:IsSyncedCode() then
 			HumanTechLevel = math.max(HumanTechLevel, unitTech)
 		end
 		if unitTeam ~= scavTeamID then
-			capturableUnits[unitID] = true
+			capturableUnits[unitID % 4][unitID] = true
 		end
 	end
 

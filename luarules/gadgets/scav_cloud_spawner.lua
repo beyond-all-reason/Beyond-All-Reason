@@ -24,7 +24,10 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 	local cloudMult = math.ceil((math.ceil(((mapx + mapz) * 0.5) / 512) ^ 2) / 18)
 	local maxMists = (#teams - 2) * (cloudMult * 0.25)
 	local aliveMists = {}
-	local aliveWrecks = {}
+	local aliveWrecks = {} -- [featureID % 30][featureID], one table per frame of a second
+	for remainder = 0, 29 do
+		aliveWrecks[remainder] = {}
+	end
 	local mistDefIDs = {
 		[UnitDefNames.scavmist_scav.id] = true,
 		[UnitDefNames.scavmistxl_scav.id] = true,
@@ -137,47 +140,45 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 			end
 		end
 
-		for featureID, data in pairs(aliveWrecks) do
-			if featureID % 30 == frame % 30 then
-				--Spring.Echo("featureID", featureID, frame)
-				local posx, posy, posz = spGetFeaturePosition(featureID)
-				if GG.IsPosInRaptorScum(posx, posy, posz) then
-					--Spring.Echo("isInScum", GG.IsPosInRaptorScum(posx, posy, posz))
-					aliveWrecks[featureID].resurrectable = spGetFeatureResurrect(featureID)
-					if data.resurrectable and data.resurrectable ~= "" then
-						--Spring.Echo("resurrectable", data.resurrectable)
-						if data.lastResurrectionCheck == select(3, spGetFeatureHealth(featureID)) then
-							local random = mRandom()
-							spSetFeatureResurrect(
-								featureID,
-								data.resurrectable,
-								data.facing,
-								data.lastResurrectionCheck + (0.05 * random * data.age)
-							)
-							GG.ScavengersSpawnEffectFeatureID(featureID)
-							--Spring.Echo("resurrecting", data.lastResurrectionCheck)
-							SendToUnsynced(
-								"featureReclaimFrame",
-								featureID,
-								data.lastResurrectionCheck + (0.05 * random * data.age)
-							)
-						end
-						if aliveWrecks[featureID].lastResurrectionCheck >= 1 then
-							spCreateUnit(data.resurrectable, posx, posy, posz, data.facing, scavTeamID)
-							spDestroyFeature(featureID)
-						end
-						aliveWrecks[featureID].lastResurrectionCheck = select(3, spGetFeatureHealth(featureID))
-						aliveWrecks[featureID].age = aliveWrecks[featureID].age + 0.0083
-					else
-						local featureHealth, featureMaxHealth = spGetFeatureHealth(featureID)
-						if featureHealth and featureMaxHealth then
-							spSpawnCEG("scaspawn-trail", posx, posy, posz, 0, 0, 0)
-							local random = mRandom()
-							local updatedHealth = featureHealth - (featureMaxHealth * 0.05 * random)
-							spSetFeatureHealth(featureID, updatedHealth, true)
-							SendToUnsynced("featureReclaimFrame", featureID, updatedHealth)
-							--Spring.Echo("killing", featureHealth)
-						end
+		for featureID, data in pairs(aliveWrecks[frame % 30]) do
+			--Spring.Echo("featureID", featureID, frame)
+			local posx, posy, posz = spGetFeaturePosition(featureID)
+			if GG.IsPosInRaptorScum(posx, posy, posz) then
+				--Spring.Echo("isInScum", GG.IsPosInRaptorScum(posx, posy, posz))
+				data.resurrectable = spGetFeatureResurrect(featureID)
+				if data.resurrectable and data.resurrectable ~= "" then
+					--Spring.Echo("resurrectable", data.resurrectable)
+					if data.lastResurrectionCheck == select(3, spGetFeatureHealth(featureID)) then
+						local random = mRandom()
+						spSetFeatureResurrect(
+							featureID,
+							data.resurrectable,
+							data.facing,
+							data.lastResurrectionCheck + (0.05 * random * data.age)
+						)
+						GG.ScavengersSpawnEffectFeatureID(featureID)
+						--Spring.Echo("resurrecting", data.lastResurrectionCheck)
+						SendToUnsynced(
+							"featureReclaimFrame",
+							featureID,
+							data.lastResurrectionCheck + (0.05 * random * data.age)
+						)
+					end
+					if data.lastResurrectionCheck >= 1 then
+						spCreateUnit(data.resurrectable, posx, posy, posz, data.facing, scavTeamID)
+						spDestroyFeature(featureID)
+					end
+					data.lastResurrectionCheck = select(3, spGetFeatureHealth(featureID))
+					data.age = data.age + 0.0083
+				else
+					local featureHealth, featureMaxHealth = spGetFeatureHealth(featureID)
+					if featureHealth and featureMaxHealth then
+						spSpawnCEG("scaspawn-trail", posx, posy, posz, 0, 0, 0)
+						local random = mRandom()
+						local updatedHealth = featureHealth - (featureMaxHealth * 0.05 * random)
+						spSetFeatureHealth(featureID, updatedHealth, true)
+						SendToUnsynced("featureReclaimFrame", featureID, updatedHealth)
+						--Spring.Echo("killing", featureHealth)
 					end
 				end
 			end
@@ -214,11 +215,12 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 
 	function gadget:FeatureCreated(featureID, featureAllyTeamID)
 		local resurrectable, facing = spGetFeatureResurrect(featureID)
-		aliveWrecks[featureID] = { age = 0, resurrectable = resurrectable, facing = facing, lastResurrectionCheck = 0 }
+		aliveWrecks[featureID % 30][featureID] =
+			{ age = 0, resurrectable = resurrectable, facing = facing, lastResurrectionCheck = 0 }
 	end
 
 	function gadget:FeatureDestroyed(featureID, featureAllyTeamID)
-		aliveWrecks[featureID] = nil
+		aliveWrecks[featureID % 30][featureID] = nil
 	end
 else -- Unsynced
 end

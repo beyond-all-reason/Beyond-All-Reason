@@ -104,6 +104,7 @@ local function engineDef(id, name, raw)
 	local speed = raw.speed or 0
 	local canFly = raw.canfly == true
 	local isBuilding = not raw.movementclass and not canFly and speed <= 0 and (raw.yardmap or "") ~= ""
+	local isImmobile = not canFly and speed <= 0 -- the engine ignores the movement class of a unit without speed
 	local isBuilder = raw.builder == true and (raw.workertime or 0) > 0
 	local modCategories = {}
 	for category in (raw.category or ""):lower():gmatch("%S+") do
@@ -121,9 +122,14 @@ local function engineDef(id, name, raw)
 		extractsMetal = raw.extractsmetal or 0,
 		xsize = (raw.footprintx or 1) * 2,
 		zsize = (raw.footprintz or 1) * 2,
+		speed = speed,
 		canMove = raw.canmove == true,
 		canFly = canFly,
 		canCloak = raw.cancloak == true,
+		isBuilder = isBuilder,
+		isImmobile = isImmobile,
+		isStaticBuilder = isImmobile and isBuilder,
+		fireState = math.min(raw.firestate or (raw.noautofire and 2 or -1), 3),
 		isBuilding = isBuilding,
 		isFactory = isBuilding and isBuilder,
 		modCategories = modCategories,
@@ -219,8 +225,9 @@ end
 ---@field deadTeams table<number, boolean>
 ---@field commanderID integer  the commander of the player
 ---@field rulesParams table<string, any>
----@field created table<integer, { frame: integer, name: string, team: integer, x: number, z: number }>
+---@field created table<integer, { frame: integer, name: string, team: integer, x: number, z: number, facing: integer }>
 ---@field events { frame: integer, [integer]: any }[]  the arguments of SendToUnsynced
+---@field orders { frame: integer, unitID: integer, cmdID: integer }[]  without orders that only set a state
 local SpawnerGame = {}
 SpawnerGame.__index = SpawnerGame
 
@@ -230,17 +237,27 @@ function SpawnerGame:callin(name, ...)
 	end
 end
 
-function SpawnerGame:createUnit(defNameOrID, x, z, team)
+function SpawnerGame:createUnit(defNameOrID, x, z, team, facing)
 	local def = self.defs.byName[defNameOrID] or self.defs.byID[defNameOrID]
 	assert(def, "bad unitDef name: " .. tostring(defNameOrID))
 	local unitID = #self.created + 1
-	self.units[unitID] = { def = def, team = team, x = x, z = z, health = def.health, commands = 0 }
-	self.created[unitID] = { frame = self.frame, name = def.name, team = team, x = x, z = z }
+	self.units[unitID] =
+		{ def = def, team = team, x = x, z = z, health = def.health, commands = 0, facing = facing or 0 }
+	self.created[unitID] = { frame = self.frame, name = def.name, team = team, x = x, z = z, facing = facing or 0 }
 	self:callin("UnitCreated", unitID, def.id, team)
 	if not self.units[unitID].isDead then
 		self:callin("UnitFinished", unitID, def.id, team)
 	end
 	return unitID
+end
+
+function SpawnerGame:transferUnit(unitID, newTeam)
+	local unit = self.units[unitID]
+	if unit and not unit.isDead then
+		local oldTeam = unit.team
+		unit.team = newTeam
+		self:callin("UnitGiven", unitID, unit.def.id, newTeam, oldTeam)
+	end
 end
 
 -- As in the engine, a dead unit stays valid, positioned and listed until after the GameFrame of the next frame.
@@ -359,9 +376,12 @@ local function engineFunctions(game, luaAI, modOptions)
 			return found
 		end,
 
-		CreateUnit = function(defNameOrID, x, y, z, _, team)
+		CreateUnit = function(defNameOrID, x, y, z, facing, team)
 			assertCoordinates(x, y, z)
-			return game:createUnit(defNameOrID, x, z, team)
+			return game:createUnit(defNameOrID, x, z, team, facing)
+		end,
+		TransferUnit = function(unitID, newTeam)
+			game:transferUnit(unitID, newTeam)
 		end,
 		DestroyUnit = function(unitID, _, _, attackerID)
 			game:destroyUnit(unitID, attackerID)
@@ -377,6 +397,9 @@ local function engineFunctions(game, luaAI, modOptions)
 				unit.commands = 0
 			elseif cmdID ~= CMD.FIRE_STATE and cmdID < 1000 then -- the rest are states
 				unit.commands = unit.commands + 1
+			end
+			if cmdID ~= CMD.FIRE_STATE and cmdID < 1000 then
+				game.orders[#game.orders + 1] = { frame = game.frame, unitID = unitID, cmdID = cmdID }
 			end
 		end,
 		ValidUnitID = function(unitID)
@@ -398,6 +421,10 @@ local function engineFunctions(game, luaAI, modOptions)
 		GetUnitDefID = function(unitID)
 			local unit = unitAt(unitID)
 			return unit and unit.def.id
+		end,
+		GetUnitBuildFacing = function(unitID)
+			local unit = unitAt(unitID)
+			return unit and unit.facing
 		end,
 		GetUnitTeam = function(unitID)
 			local unit = unitAt(unitID)
@@ -458,6 +485,7 @@ function PveSpawner.newGame(mode, defs, modOptions, engine)
 		deadTeams = {},
 		created = {},
 		events = {},
+		orders = {},
 		rulesParams = {},
 	}, SpawnerGame)
 
@@ -511,6 +539,7 @@ function PveSpawner.newGame(mode, defs, modOptions, engine)
 			ComSpawnDefoliate = noop,
 			addUnitToCaptureDecay = noop,
 		},
+		tracy = { ZoneBeginN = noop, ZoneEnd = noop },
 		SendToUnsynced = function(...)
 			game.events[#game.events + 1] = { frame = game.frame, ... }
 		end,
