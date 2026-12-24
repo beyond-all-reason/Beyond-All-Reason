@@ -949,6 +949,11 @@ if Spring.GetModOptions().unit_restrictions_nolrpc then
 	LandUnitsList.Assault[7].legelrpcmech_scav = nil
 end
 
+if Spring.GetModOptions().unit_restrictions_nonukes then
+	SeaUnitsList.Support[6].armseadragon_scav = nil
+	SeaUnitsList.Support[6].cordesolator_scav = nil
+end
+
 if not Spring.GetModOptions().unit_restrictions_noair then
 	local t1landairconstructors = {
 		armca_scav = 2,
@@ -3061,6 +3066,12 @@ local spawnSquareIncrement = 2 -- square size increase for each unit spawned
 local burrowSize = 144
 local bossFightWaveSizeScale = 100 -- Percentage
 local defaultScavFirestate = 3 -- 0 - Hold Fire | 1 - Return Fire | 2 - Fire at Will | 3 - Fire at everything
+-- How much of a dead player team is taken out of the team count:
+-- 0 = it still counts in full (the others pick up the slack), 1 = it no longer counts
+local teamDeathScaling = {
+	waves = 0, -- wave size, minimum and maximum units, burrow limit
+	limits = 1, -- turret limits, commander counts, minimum burrows during grace
+}
 
 local ecoBuildingsPenalty =
 	{ -- Additional boss hatch per second from eco buildup (for 60 minutes boss time. scales to boss time)
@@ -3182,6 +3193,7 @@ local config =
 		highValueTargets = highValueTargets,
 		bossFightWaveSizeScale = bossFightWaveSizeScale,
 		defaultScavFirestate = defaultScavFirestate,
+		teamDeathScaling = teamDeathScaling,
 		tierConfiguration = tierConfiguration,
 		economyScale = economyScale,
 	}

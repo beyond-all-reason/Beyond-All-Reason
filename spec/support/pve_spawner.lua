@@ -551,6 +551,8 @@ function PveSpawner.newGame(mode, defs, modOptions, engine)
 		end,
 	})
 
+	env.BAR.Utilities.IsPvETeam = SpecEnv.include(env, "common/springUtilities/teamFunctions.lua").IsPvETeam
+
 	game.env = env
 	SpecEnv.include(env, MODES[mode].gadget)
 	game.gadget = env.gadget

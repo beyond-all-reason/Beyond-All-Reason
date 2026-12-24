@@ -3189,6 +3189,12 @@ local spawnSquareIncrement = 2 -- square size increase for each unit spawned
 local burrowSize = 144
 local bossFightWaveSizeScale = 10 -- Percentage
 local defaultRaptorFirestate = 3 -- 0 - Hold Fire | 1 - Return Fire | 2 - Fire at Will | 3 - Fire at everything
+-- How much of a dead player team is taken out of the team count:
+-- 0 = it still counts in full (the others pick up the slack), 1 = it no longer counts
+local teamDeathScaling = {
+	waves = 0, -- wave size, minimum and maximum units, burrow limit
+	limits = 1, -- turret limits, minimum burrows during grace
+}
 
 local ecoBuildingsPenalty =
 	{ -- Additional queen hatch per second from eco buildup (for 60 minutes queen time. scales to queen time)
@@ -3257,6 +3263,7 @@ local config =
 		ecoBuildingsPenalty = ecoBuildingsPenalty,
 		bossFightWaveSizeScale = bossFightWaveSizeScale,
 		defaultRaptorFirestate = defaultRaptorFirestate,
+		teamDeathScaling = teamDeathScaling,
 		economyScale = economyScale,
 	}
 

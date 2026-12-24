@@ -148,6 +148,10 @@ for _, mode in ipairs({ "raptor", "scav" }) do
 			end
 		end)
 
+		it("take dead player teams out of the limits only", function()
+			assert.same({ waves = 0, limits = 1 }, load().teamDeathScaling)
+		end)
+
 		it("load on every combination of the restrictions they read", function()
 			for bits = 0, 7 do
 				load({
@@ -440,6 +444,41 @@ describe("scav spawn defs", function()
 			end
 			assert.is_not_nil(next(restricted(load())))
 			assert.are.same({}, restricted(load({ ["unit_restrictions_" .. option] = true })))
+		end
+	end)
+
+	it("spawn no nuclear submarines when nukes are restricted", function()
+		local function submarinesIn(config)
+			local pools, counts = {}, {}
+			forEachSquadUnit(config, function(name, pool)
+				if name == "armseadragon_scav" or name == "cordesolator_scav" then
+					pools[name .. " in " .. pool] = true
+				end
+			end)
+			for name in pairs(config.scavTurrets) do
+				assert.is_true(name ~= "armseadragon_scav" and name ~= "cordesolator_scav")
+			end
+			for pool, squads in pairs(config.squadSpawnOptionsTable) do
+				counts[pool] = 0
+				for _, squad in ipairs(squads) do
+					assert.is_true(#squad.units > 0, pool)
+					counts[pool] = counts[pool] + 1
+				end
+			end
+			return table.sortedKeys(pools), counts
+		end
+		local pools, all = submarinesIn(load())
+		assert.are.same({
+			"armseadragon_scav in basicSea",
+			"armseadragon_scav in specialSea",
+			"cordesolator_scav in basicSea",
+			"cordesolator_scav in specialSea",
+		}, pools)
+		local restricted
+		pools, restricted = submarinesIn(load({ unit_restrictions_nonukes = true }))
+		assert.are.same({}, pools)
+		for pool, count in pairs(all) do
+			assert.equal(pool == "basicSea" or pool == "specialSea", restricted[pool] < count, pool)
 		end
 	end)
 

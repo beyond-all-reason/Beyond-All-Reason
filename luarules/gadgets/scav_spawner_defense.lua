@@ -254,23 +254,26 @@ if gadgetHandler:IsSyncedCode() then
 	-- Teams
 	--------------------------------------------------------------------------------
 
-	local teams = GetTeamList()
-	for _, teamID in ipairs(teams) do
-		if teamID ~= scavTeamID and not select(3, Spring.GetTeamInfo(teamID, false)) then -- some are dead after a reload
-			humanTeams[teamID] = true
-		end
-	end
-
 	local gaiaTeamID = GetGaiaTeamID()
 	if not scavTeamID then
 		scavTeamID = gaiaTeamID
 		scavAllyTeamID = select(6, Spring.GetTeamInfo(scavTeamID))
 	end
 
-	humanTeams[gaiaTeamID] = nil
-	local humanTeamCount = 0
-	for _ in pairs(humanTeams) do
-		humanTeamCount = humanTeamCount + 1
+	local startTeamCount, deadTeamCount = 0, 0 -- player teams
+	for _, teamID in ipairs(GetTeamList()) do
+		if
+			teamID ~= gaiaTeamID
+			and Spring.GetTeamAllyTeamID(teamID) ~= scavAllyTeamID -- PutScavAlliesInScavTeam removes these teams
+			and not BAR.Utilities.IsPvETeam(teamID)
+		then
+			startTeamCount = startTeamCount + 1
+			if select(3, Spring.GetTeamInfo(teamID, false)) then -- died before a reload
+				deadTeamCount = deadTeamCount + 1
+			else
+				humanTeams[teamID] = true
+			end
+		end
 	end
 
 	function PutScavAlliesInScavTeam(n)
@@ -367,19 +370,22 @@ if gadgetHandler:IsSyncedCode() then
 	-- Difficulty
 	--
 	config.gracePeriodInitial = config.gracePeriod + 0
+	local waveTeamCount, limitTeamCount -- the player teams, dead ones only as far as config.teamDeathScaling says
 	local maxBurrows, maxWaveSize, minWaveSize
 	local function updatePlayerScaling()
+		waveTeamCount = startTeamCount - config.teamDeathScaling.waves * deadTeamCount
+		limitTeamCount = startTeamCount - config.teamDeathScaling.limits * deadTeamCount
 		maxBurrows = (
 			(config.maxBurrows * (1 - config.scavPerPlayerMultiplier))
-			+ (config.maxBurrows * config.scavPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
+			+ (config.maxBurrows * config.scavPerPlayerMultiplier) * (math.min(waveTeamCount, 8))
 		) * config.scavSpawnMultiplier
 		maxWaveSize = (
 			(config.maxScavs * (1 - config.scavPerPlayerMultiplier))
-			+ (config.maxScavs * config.scavPerPlayerMultiplier) * humanTeamCount
+			+ (config.maxScavs * config.scavPerPlayerMultiplier) * waveTeamCount
 		) * config.scavSpawnMultiplier
 		minWaveSize = (
 			(config.minScavs * (1 - config.scavPerPlayerMultiplier))
-			+ (config.minScavs * config.scavPerPlayerMultiplier) * humanTeamCount
+			+ (config.minScavs * config.scavPerPlayerMultiplier) * waveTeamCount
 		) * config.scavSpawnMultiplier
 	end
 	updatePlayerScaling()
@@ -1047,7 +1053,7 @@ if gadgetHandler:IsSyncedCode() then
 						and data.maxAnger >= waveParameters.waveTechAnger
 						and Spring.GetTeamUnitDefCount(scavTeamID, UnitDefNames[name].id) < data.maxAlive
 						and CommandersPopulation + waveParameters.commanders.waveCommanderCount
-							< humanTeamCount * 0.5 * (techAnger * 0.01)
+							< limitTeamCount * 0.5 * (techAnger * 0.01)
 					then
 						waveParameters.commanders.waveCommanders[name] = true
 						waveParameters.commanders.waveCommanderCount = waveParameters.commanders.waveCommanderCount + 1
@@ -1068,7 +1074,7 @@ if gadgetHandler:IsSyncedCode() then
 						and data.maxAnger >= waveParameters.waveTechAnger
 						and Spring.GetTeamUnitDefCount(scavTeamID, UnitDefNames[name].id) < data.maxAlive
 						and DecoyCommandersPopulation + waveParameters.commanders.waveDecoyCommanderCount
-							< humanTeamCount * 0.5 * (techAnger * 0.01)
+							< limitTeamCount * 0.5 * (techAnger * 0.01)
 					then
 						waveParameters.commanders.waveDecoyCommanders[name] = true
 						waveParameters.commanders.waveDecoyCommanderCount = waveParameters.commanders.waveDecoyCommanderCount
@@ -1925,7 +1931,7 @@ if gadgetHandler:IsSyncedCode() then
 								and data.maxAnger >= waveParameters.waveTechAnger
 								and Spring.GetTeamUnitDefCount(scavTeamID, UnitDefNames[name].id) < data.maxAlive
 								and CommandersPopulation + waveParameters.commanders.waveCommanderCount
-									< humanTeamCount * (techAnger * 0.01)
+									< limitTeamCount * (techAnger * 0.01)
 							then
 								waveParameters.commanders.waveCommanders[name] = true
 								waveParameters.commanders.waveCommanderCount = waveParameters.commanders.waveCommanderCount
@@ -1949,7 +1955,7 @@ if gadgetHandler:IsSyncedCode() then
 								and Spring.GetTeamUnitDefCount(scavTeamID, UnitDefNames[name].id) < data.maxAlive
 								and DecoyCommandersPopulation
 										+ waveParameters.commanders.waveDecoyCommanderCount
-									< humanTeamCount * (techAnger * 0.01)
+									< limitTeamCount * (techAnger * 0.01)
 							then
 								waveParameters.commanders.waveDecoyCommanders[name] = true
 								waveParameters.commanders.waveDecoyCommanderCount = waveParameters.commanders.waveDecoyCommanderCount
@@ -1968,7 +1974,7 @@ if gadgetHandler:IsSyncedCode() then
 					--		local squad = squadSpawnOptions.frontbusters[math.random(1, #squadSpawnOptions.frontbusters)]
 					--		if squad and squad.surface and ((surface == "land" and squad.surface ~= "sea") or (surface == "sea" and squad.surface ~= "land")) then
 					--			if mRandom() <= config.spawnChance and (not waveParameters.frontbusters.units[squad.name]) and squad.minAnger <= waveParameters.waveTechAnger and squad.maxAnger >= waveParameters.waveTechAnger and Spring.GetTeamUnitDefCount(scavTeamID, UnitDefNames[squad.name].id) < squad.maxAlive and waveParameters.frontbusters.unitCount == 0 then
-					--				for i = 1, math.ceil(squad.squadSize*config.spawnChance*((humanTeamCount*config.scavPerPlayerMultiplier)+(1-config.scavPerPlayerMultiplier))) do
+					--				for i = 1, math.ceil(squad.squadSize*config.spawnChance*((waveTeamCount*config.scavPerPlayerMultiplier)+(1-config.scavPerPlayerMultiplier))) do
 					--					waveParameters.frontbusters.units[squad.name] = true
 					--					waveParameters.frontbusters.unitCount = waveParameters.frontbusters.unitCount + 1
 					--					WorkQueue.push(spawnQueue, { burrow = burrowID, unitName = squad.name, team = scavTeamID, squadID = 1, alwaysVisible = true })
@@ -2139,9 +2145,9 @@ if gadgetHandler:IsSyncedCode() then
 				and uSettings.maxBossAnger >= waveParameters.waveTechAnger
 			then
 				local numOfTurrets = (uSettings.spawnedPerWave * (1 - config.scavPerPlayerMultiplier))
-					+ (uSettings.spawnedPerWave * config.scavPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
+					+ (uSettings.spawnedPerWave * config.scavPerPlayerMultiplier) * (math.min(limitTeamCount, 8))
 				local maxExisting = (uSettings.maxExisting * (1 - config.scavPerPlayerMultiplier))
-					+ (uSettings.maxExisting * config.scavPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
+					+ (uSettings.maxExisting * config.scavPerPlayerMultiplier) * (math.min(limitTeamCount, 8))
 				local maxAllowedToSpawn
 				if waveParameters.waveTechAnger <= 100 then -- i don't know how this works but it does. scales maximum amount of turrets allowed to spawn with techAnger.
 					maxAllowedToSpawn = math.ceil(
@@ -2842,7 +2848,7 @@ if gadgetHandler:IsSyncedCode() then
 
 			if t < config.gracePeriodInitial then
 				bossAnger = 0
-				minBurrows = math.ceil(math.max(4, 2 * (math.min(humanTeamCount, 8))) * (t / config.gracePeriodInitial))
+				minBurrows = math.ceil(math.max(4, 2 * (math.min(limitTeamCount, 8))) * (t / config.gracePeriodInitial))
 			else
 				if nSpawnedBosses == 0 then
 					bossAnger = math.ceil(
@@ -3283,7 +3289,7 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:TeamDied(teamID)
 		if humanTeams[teamID] then
 			humanTeams[teamID] = nil
-			humanTeamCount = humanTeamCount - 1
+			deadTeamCount = deadTeamCount + 1
 			updatePlayerScaling()
 		end
 		--computerTeams[teamID] = nil

@@ -281,70 +281,242 @@ describe("raptor spawner", function()
 		end)
 	end)
 
-	describe("when players are gone", function()
+	describe("player teams that die", function()
 		local OTHER_PLAYERS = { 3, 4, 5, 6, 7, 8, 9, 10 }
+		local LIMITED_TURRET, RARE_TURRET = "raptor_turret_basic_t2_v1", "raptor_turret_acid_t2_v1"
 
-		local function start(options)
+		-- nine player teams; `scaling` replaces the one of the config, `adjust` may change more of it
+		local function start(options, scaling, adjust)
 			options.raptor_difficulty = "epic"
-			options.raptor_spawncountmult = 5 -- else a wave is little more than one squad of each hive
 			game = PveSpawner.newGame("raptor", UNITS, options, {
 				GetTeamList = function(allyTeamID)
 					return allyTeamID and { allyTeamID }
 						or { PveSpawner.PLAYER_TEAM, PveSpawner.PVE_TEAM, GAIA_TEAM, unpack(OTHER_PLAYERS) }
 				end,
 			})
+			local include = game.env.VFS.Include
+			game.env.VFS.Include = function(path, ...)
+				local result = include(path, ...)
+				if path == "luarules/configs/raptor_spawn_defs.lua" then
+					result.teamDeathScaling = scaling or result.teamDeathScaling
+					if adjust then
+						adjust(result)
+					end
+				end
+				return result
+			end
+			reload()
+			game:callin("GameStart")
 		end
 
 		local function otherPlayersDie()
 			for _, teamID in ipairs(OTHER_PLAYERS) do
-				game.deadTeams[teamID] = true
-				game.gadget:TeamDied(teamID)
+				game.env.Spring.KillTeam(teamID)
 			end
 		end
 
-		local function meanWave()
-			game:runTo(game.frame + 60) -- the size is set once per second, from the anger of the second before
-			local sum = 0
-			for _ = 1, 100 do
-				sum = sum + game.env.Wave()
+		local function upvaluesOf(func)
+			local values = {}
+			for i = 1, math.huge do
+				local name, value = debug.getupvalue(func, i)
+				if not name then
+					return values
+				end
+				values[name] = value
 			end
-			return sum / 100
 		end
 
-		it("sends smaller waves, also after a reload", function()
-			start({ raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 })
-			game:runTo(GRACE_END + 100)
-			local before = meanWave()
-			otherPlayersDie()
-			assert.is_true(meanWave() < before * 0.6) -- a third, plus what the last squads are over it
-			reload()
-			for _, unitID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM, UNITS.byName[HIVE].id)) do
-				game.env.SetupBurrow(unitID)
+		-- That the size of the waves and the number of hives are those the difficulty asks for against so many teams.
+		local function assertWavesAgainst(teamCount, spawnMultiplier)
+			local config = PveSpawner.loadConfig("raptor", UNITS, { raptor_difficulty = "epic" })
+			local perTeam = config.raptorPerPlayerMultiplier
+			local actual = upvaluesOf(upvaluesOf(game.env.updateDifficultyForSurvival).updatePlayerScaling)
+			for name, expected in pairs({
+				maxWaveSize = config.maxRaptors * (1 - perTeam + perTeam * teamCount),
+				minWaveSize = config.minRaptors * (1 - perTeam + perTeam * teamCount),
+				maxBurrows = config.maxBurrows * (1 - perTeam + perTeam * math.min(teamCount, 8)),
+			}) do
+				expected = expected * (spawnMultiplier or 1)
+				assert.near(expected, actual[name], expected * 1e-5, name)
 			end
-			assert.is_true(meanWave() < before * 0.6)
+		end
+
+		-- At anger 0 half of the limit may stand: 8 turrets with one player team, 22 with eight or more.
+		-- The rare one is far from its limit: 4 per wave with one player team, 11 with eight or more.
+		local function setTurrets(config)
+			config.spawnChance = 2 -- it grows during the grace period, this is over 100% from its middle on
+			config.turretSpawnRate = 1e9
+			config.raptorPerPlayerMultiplier = 0.25
+			config.raptorTurrets = {
+				[LIMITED_TURRET] = {
+					minQueenAnger = -100,
+					maxQueenAnger = 1000,
+					spawnedPerWave = 100,
+					maxExisting = 16,
+				},
+				[RARE_TURRET] = { minQueenAnger = -100, maxQueenAnger = 1000, spawnedPerWave = 4, maxExisting = 1000 },
+			}
+		end
+
+		local function turretsOf(name)
+			return game:unitsOf(PveSpawner.PVE_TEAM, UNITS.byName[name].id)
+		end
+
+		local function assertTurretWave(limited, rare)
+			for _, name in ipairs({ LIMITED_TURRET, RARE_TURRET }) do
+				for _, unitID in ipairs(turretsOf(name)) do
+					game:destroyUnit(unitID)
+				end
+			end
+			game.env.GG.IsPosInRaptorScum = function()
+				return true
+			end
+			game:runTo(math.max(game.frame, 180 * 30) + 10) -- in the grace period of 240 seconds
+			game.env.spawnCreepStructuresWave()
+			assert.equal(limited + 1, #turretsOf(LIMITED_TURRET)) -- it stops above the limit
+			assert.equal(rare, #turretsOf(RARE_TURRET))
+		end
+
+		it("leave the waves and the hive limit as they were, but lower the number of turrets", function()
+			start({}, nil, setTurrets)
+			assertWavesAgainst(9)
+			assertTurretWave(22, 11)
+			otherPlayersDie()
+			assertWavesAgainst(9)
+			assertTurretWave(8, 4)
 		end)
 
-		it("sends smaller waves late in the game too", function()
-			start({ raptor_graceperiodmult = 0.1 })
-			game:runTo(GRACE_END)
-			game.frame = 25 * 60 * 30 -- the queen comes five minutes later
-			local before = meanWave()
-			assert.is_true(game.rulesParams.raptorTechAnger > 75) -- most of the size is what the anger adds
-			assert.equal(0, game.rulesParams.BossFightStarted)
-			otherPlayersDie()
-			assert.is_true(meanWave() < before * 0.6)
+		it("lower the number of hives that stand at the end of the grace period", function()
+			local function hivesAtEnd(scaling, othersDie)
+				start({}, scaling, function(config)
+					config.gracePeriod = 60
+					config.burrowSpawnRate = 1e9
+				end)
+				local hives = 0
+				game.env.SpawnBurrow = function()
+					hives = hives + 1
+					game.env.SetupBurrow(1e6 + hives, 3000, 100, 3000)
+					return true
+				end
+				if othersDie then
+					otherPlayersDie()
+				end
+				game:runTo(60 * 30 - 1)
+				return hives
+			end
+			assert.equal(16, hivesAtEnd(nil, false))
+			assert.equal(4, hivesAtEnd(nil, true))
+			assert.equal(16, hivesAtEnd({ waves = 1, limits = 0 }, true))
 		end)
 
-		it("places no hives above the lower limit", function()
-			start({})
-			game:runTo(1)
-			local tries = hiveTries(5500) -- nine players allow 13750, one 5000
-			game:runTo(100 * 30) -- a hive every 90 seconds
-			assert.is_true(tries.count > 0)
-			otherPlayersDie()
-			tries.count = 0
-			game:runTo(200 * 30) -- still in the grace period
-			assert.equal(0, tries.count)
+		it("shrink the waves by the share in the config, also in the next round of an endless game", function()
+			for share, teamCount in pairs({ [0] = 9, [0.5] = 5, [0.75] = 3, [1] = 1 }) do
+				start({}, { waves = share, limits = 1 })
+				assertWavesAgainst(9)
+				otherPlayersDie()
+				assertWavesAgainst(teamCount)
+				game.gadget:TeamDied(OTHER_PLAYERS[1]) -- counted once
+				assertWavesAgainst(teamCount)
+				game.env.updateDifficultyForSurvival()
+				assertWavesAgainst(teamCount, 2)
+			end
+		end)
+
+		it("change the size of real waves only when the config says so, early in the game and late", function()
+			local function meanWave()
+				game:runTo(game.frame + 60) -- the size is set once per second, from the anger of the second before
+				local sum = 0
+				for _ = 1, 100 do
+					sum = sum + game.env.Wave()
+				end
+				return sum / 100
+			end
+			for _, share in ipairs({ 0, 1 }) do
+				-- the late one is five minutes before the queen, when most of the size is what the anger adds
+				for _, lateFrame in ipairs({ 0, 25 * 60 * 30 }) do
+					start({
+						raptor_graceperiodmult = 0.1,
+						raptor_spawncountmult = 5, -- else a wave is little more than one squad of each hive
+					}, { waves = share, limits = 1 })
+					game:runTo(GRACE_END + 100)
+					game.frame = math.max(game.frame, lateFrame)
+					local before = meanWave()
+					assert.equal(lateFrame > 0, game.rulesParams.raptorTechAnger > 75)
+					assert.equal(0, game.rulesParams.BossFightStarted)
+					otherPlayersDie()
+					local ratio = meanWave() / before
+					if share == 1 then
+						assert.is_true(ratio < 0.6, ratio) -- a third, plus what the last squads are over it
+					else
+						assert.near(1, ratio, 0.2)
+					end
+				end
+			end
+		end)
+
+		it("lower the number of hives that may stand only when the config says so", function()
+			for _, share in ipairs({ 0, 1 }) do
+				start({ raptor_spawncountmult = 5 }, { waves = share, limits = 1 })
+				game:runTo(1)
+				local tries = hiveTries(5500) -- nine players allow 13750, one 5000
+				game:runTo(100 * 30) -- a hive every 90 seconds
+				assert.is_true(tries.count > 0)
+				otherPlayersDie()
+				tries.count = 0
+				game:runTo(200 * 30) -- still in the grace period
+				assert.equal(share == 0, tries.count > 0)
+			end
+		end)
+
+		it("count the same after a reload", function()
+			for share, teamCount in pairs({ [0] = 9, [1] = 1 }) do
+				start({}, { waves = share, limits = 1 }, setTurrets)
+				otherPlayersDie()
+				assertWavesAgainst(teamCount)
+				assertTurretWave(8, 4)
+				reload()
+				assertWavesAgainst(teamCount)
+				assertTurretWave(8, 4)
+			end
+		end)
+
+		it("do not include another PvE AI or a team of the raptors' ally team, alive or dead", function()
+			local OTHER_TEAM = 3
+			for _, other in ipairs({
+				{ luaAI = "RaptorsAI", allyTeamID = PveSpawner.PVE_TEAM },
+				{ luaAI = "RaptorsAI", allyTeamID = OTHER_TEAM },
+				{ luaAI = "ScavengersAI", allyTeamID = OTHER_TEAM },
+				{ luaAI = "SimpleAI", allyTeamID = PveSpawner.PVE_TEAM },
+			}) do
+				local isDead = false
+				newGame({}, {
+					GetTeamList = function(allyTeamID)
+						return allyTeamID and { allyTeamID }
+							or { PveSpawner.PLAYER_TEAM, PveSpawner.PVE_TEAM, GAIA_TEAM, OTHER_TEAM }
+					end,
+					GetTeamLuaAI = function(teamID)
+						return teamID == PveSpawner.PVE_TEAM and "RaptorsAI"
+							or teamID == OTHER_TEAM and other.luaAI
+							or nil
+					end,
+					GetTeamInfo = function(teamID)
+						local allyTeamID = teamID == OTHER_TEAM and other.allyTeamID or teamID
+						return teamID,
+							0,
+							teamID == OTHER_TEAM and isDead,
+							teamID == PveSpawner.PVE_TEAM,
+							"",
+							allyTeamID,
+							1
+					end,
+				})
+				assertWavesAgainst(1)
+				game.gadget:TeamDied(OTHER_TEAM)
+				isDead = true
+				assertWavesAgainst(1)
+				reload()
+				assertWavesAgainst(1)
+			end
 		end)
 	end)
 
@@ -548,6 +720,132 @@ describe("raptor spawner", function()
 			end
 			assert.equal(30000, rolls) -- one of the two squads has a target
 			assert.near(300, #refreshed, 90)
+		end)
+	end)
+
+	describe("squads at the end of their life", function()
+		local SWARMER = "raptor_land_swarmer_basic_t2_v1"
+		local squad
+
+		local function addHives(count)
+			for i = 1, count do
+				local hiveID = game:createUnit(HIVE, 2100 + i * 300, 3400, PveSpawner.PVE_TEAM)
+				game.env.SetupBurrow(hiveID, 2100 + i * 300, 100, 3400)
+			end
+		end
+
+		local function addSquad(size, life)
+			local units = {}
+			for i = 1, size do
+				units[i] = game:createUnit(SWARMER, 2100 + i * 32, 3000, PveSpawner.PVE_TEAM)
+				squad[#squad + 1] = units[i]
+			end
+			game.env.createSquad({ units = units, role = "raid", life = life, needsrefresh = true })
+		end
+
+		local function living()
+			local count = 0
+			for _, unitID in ipairs(squad) do
+				count = count + (game.units[unitID] and not game.units[unitID].isDead and 1 or 0)
+			end
+			return count
+		end
+
+		-- Those whose life is over die in the next frames.
+		local function endWave()
+			game.env.squadManagerKillerLoop()
+			game:runTo(game.frame + 1)
+		end
+
+		before_each(function()
+			game = PveSpawner.newGame("raptor", UNITS, { raptor_difficulty = "epic" }) -- four minutes without waves
+			game:runTo(1) -- removes what the team started with
+			squad = {}
+		end)
+
+		it("die when their number of waves is over", function()
+			addHives(3)
+			addSquad(3, 2)
+			endWave()
+			assert.equal(3, living())
+			endWave()
+			assert.equal(0, living())
+		end)
+
+		it("die late when there were too few hives at that time", function()
+			addHives(2)
+			addSquad(3, 2)
+			for _ = 1, 4 do
+				endWave()
+			end
+			assert.equal(3, living())
+			addHives(1)
+			endWave()
+			assert.equal(0, living())
+		end)
+
+		it("die also when most hives are gone before their turn", function()
+			addHives(3)
+			addSquad(30, 1)
+			endWave()
+			assert.equal(27, living())
+			for _, hiveID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM, UNITS.byName[HIVE].id)) do
+				game:destroyUnit(hiveID)
+			end
+			game:runTo(game.frame + 9)
+			assert.equal(0, living())
+		end)
+
+		it("die a few units per frame, but within 300 frames", function()
+			addHives(3)
+			for _, case in ipairs({
+				{ squads = 8, perFrame = 3, frames = 107 },
+				{ squads = 30, perFrame = 4, frames = 300 },
+			}) do
+				squad = {}
+				for _ = 1, case.squads do
+					addSquad(40, 1)
+				end
+				for _ = 1, 4 do -- the waves that come before all are dead change nothing
+					game.env.squadManagerKillerLoop()
+				end
+				local left = living()
+				assert.equal(case.squads * 40, left)
+				for _ = 1, case.frames do
+					game:runTo(game.frame + 1)
+					local now = living()
+					assert.is_true(left - now <= case.perFrame)
+					left = now
+				end
+				assert.equal(0, left)
+			end
+		end)
+
+		it("take only their own members with them", function()
+			addHives(3)
+			addSquad(9, 1)
+			game.env.squadManagerKillerLoop()
+			game:transferUnit(squad[7], PveSpawner.PLAYER_TEAM)
+			game:destroyUnit(squad[8])
+			local reused = game:createUnit(SWARMER, 3000, 3000, PveSpawner.PVE_TEAM)
+			game.units[squad[8]] = game.units[reused] -- the engine gives the ID of a dead unit to a new one
+			game.units[reused] = nil
+			game.dead = {}
+			game.env.createSquad({ units = { squad[8] }, role = "raid", life = 10, needsrefresh = true })
+			game:runTo(game.frame + 10)
+			assert.equal(2, living())
+			assert.is_nil(game.units[squad[7]].isDead)
+			assert.is_nil(game.units[squad[8]].isDead)
+		end)
+
+		it("stay when the game ends before their turn", function()
+			addHives(3)
+			addSquad(30, 1)
+			endWave()
+			assert.equal(27, living())
+			game:callin("GameOver")
+			game:runTo(game.frame + 60)
+			assert.equal(27, living())
 		end)
 	end)
 

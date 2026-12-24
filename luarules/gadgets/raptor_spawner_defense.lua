@@ -99,6 +99,7 @@ if gadgetHandler:IsSyncedCode() then
 	local ipairs = ipairs
 	local pairs = pairs
 	local modOptions = Spring.GetModOptions()
+	local WorkQueue = require("luarules/gadgets/include/work_queue")
 
 	local MAPSIZEX = Game.mapSizeX
 	local MAPSIZEZ = Game.mapSizeZ
@@ -168,7 +169,7 @@ if gadgetHandler:IsSyncedCode() then
 	local maxSpawnDelay = 200 -- frames for a whole wave; one of more than 400 units goes faster than 2 per frame
 	local waveSpawnsPerFrame = minSpawnsPerFrame
 	local turretWaveRequested = false
-	local deathQueue = {}
+	local deathQueue = WorkQueue.newQueue("raptorDeathQueue", 3, 300) -- units of squads whose life is over
 	local queenResistance = {}
 	local queenStagger = {
 		Health = config.queenStagger.health,
@@ -231,19 +232,23 @@ if gadgetHandler:IsSyncedCode() then
 	-- Teams
 	--------------------------------------------------------------------------------
 
-	local teams = GetTeamList()
-	for _, teamID in ipairs(teams) do
-		if teamID ~= raptorTeamID and not select(3, GetTeamInfo(teamID, false)) then -- dead ones are listed after a reload
-			humanTeams[teamID] = true
-		end
-	end
-
 	local gaiaTeamID = GetGaiaTeamID()
-
-	humanTeams[gaiaTeamID] = nil
-	local humanTeamCount = 0
-	for _ in pairs(humanTeams) do
-		humanTeamCount = humanTeamCount + 1
+	local humanTeamCount = 0 -- at game start
+	local deadHumanTeamCount = 0
+	for _, teamID in ipairs(GetTeamList()) do
+		local _, _, isDead, _, _, allyTeamID = GetTeamInfo(teamID, false)
+		if
+			teamID ~= gaiaTeamID
+			and allyTeamID ~= raptorAllyTeamID -- PutRaptorAlliesInRaptorTeam removes the other teams of it
+			and not BAR.Utilities.IsPvETeam(teamID)
+		then
+			humanTeamCount = humanTeamCount + 1
+			if isDead then -- before a reload
+				deadHumanTeamCount = deadHumanTeamCount + 1
+			else
+				humanTeams[teamID] = true
+			end
+		end
 	end
 
 	local function PutRaptorAlliesInRaptorTeam(n)
@@ -377,18 +382,21 @@ if gadgetHandler:IsSyncedCode() then
 	config.gracePeriodInitial = config.gracePeriod + 0
 	local queenTime = (config.queenTime + config.gracePeriod)
 	local maxBurrows, maxWaveSize, minWaveSize
+	local limitTeamCount -- for turret limits and the minimum burrows during grace
 	local function updatePlayerScaling()
+		local waveTeamCount = humanTeamCount - config.teamDeathScaling.waves * deadHumanTeamCount
+		limitTeamCount = humanTeamCount - config.teamDeathScaling.limits * deadHumanTeamCount
 		maxBurrows = (
 			(config.maxBurrows * (1 - config.raptorPerPlayerMultiplier))
-			+ (config.maxBurrows * config.raptorPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
+			+ (config.maxBurrows * config.raptorPerPlayerMultiplier) * (math.min(waveTeamCount, 8))
 		) * config.raptorSpawnMultiplier
 		maxWaveSize = (
 			(config.maxRaptors * (1 - config.raptorPerPlayerMultiplier))
-			+ (config.maxRaptors * config.raptorPerPlayerMultiplier) * humanTeamCount
+			+ (config.maxRaptors * config.raptorPerPlayerMultiplier) * waveTeamCount
 		) * config.raptorSpawnMultiplier
 		minWaveSize = (
 			(config.minRaptors * (1 - config.raptorPerPlayerMultiplier))
-			+ (config.minRaptors * config.raptorPerPlayerMultiplier) * humanTeamCount
+			+ (config.minRaptors * config.raptorPerPlayerMultiplier) * waveTeamCount
 		) * config.raptorSpawnMultiplier
 	end
 	updatePlayerScaling()
@@ -519,34 +527,35 @@ if gadgetHandler:IsSyncedCode() then
 			end
 			-- Spring.Echo("SquadLifeReport - SquadID: #".. i .. ", LifetimeRemaining: ".. squadsTable[i].squadLife)
 
-			if squadsTable[i].squadLife <= 0 then
+			-- below 0 when there were too few burrows at the end of its life
+			if squadsTable[i].squadLife <= 0 and not squadsTable[i].squadExpired then
 				-- Spring.Echo("Life is 0, time to do some killing")
 				if #squadsTable[i].squadUnits > 0 and burrowCount > 2 then
+					squadsTable[i].squadExpired = true
 					if squadsTable[i].squadBurrow and nSpawnedQueens == 0 then
 						if GetUnitIsDead(squadsTable[i].squadBurrow) == false then
 							squadsTable[i].squadBurrow = nil
 						end
 					end
 					-- Spring.Echo("There are some units to kill, so let's kill them")
-					-- Spring.Echo("----------------------------------------------------------------------------------------------------------------------------")
-					local destroyQueue = {}
-					for j, unitID in pairs(squadsTable[i].squadUnits) do
-						if unitID then
-							destroyQueue[#destroyQueue + 1] = unitID
-							-- Spring.Echo("Killing old unit. ID: ".. unitID .. ", Name:" .. UnitDefs[Spring.GetUnitDefID(unitID)].name)
-						end
+					for _, unitID in ipairs(squadsTable[i].squadUnits) do
+						WorkQueue.push(deathQueue, { unitID = unitID, squad = squadsTable[i] })
 					end
-					for j = 1, #destroyQueue do
-						-- Spring.Echo("Destroying Unit. ID: ".. unitID .. ", Name:" .. UnitDefs[Spring.GetUnitDefID(unitID)].name)
-						if GetUnitTeam(destroyQueue[j]) == raptorTeamID then
-							DestroyUnit(destroyQueue[j], true, false)
-						end
-					end
-					destroyQueue = nil
-					-- Spring.Echo("----------------------------------------------------------------------------------------------------------------------------")
 				end
 			end
 		end
+	end
+
+	local function killExpiredUnit(expired)
+		local squadID = unitSquadTable[expired.unitID]
+		if not squadID or squadsTable[squadID] ~= expired.squad then
+			return 0 -- dead or given away since then; another unit can have its ID
+		end
+		DestroyUnit(expired.unitID, true, false)
+	end
+
+	function killExpiredUnits()
+		WorkQueue.drain(deathQueue, killExpiredUnit)
 	end
 
 	local function giveSquadOrder(unitID, role, targetx, targety, targetz)
@@ -1646,9 +1655,9 @@ if gadgetHandler:IsSyncedCode() then
 				if uSettings.minQueenAnger <= techAnger and uSettings.maxQueenAnger >= techAnger then
 					local numOfTurrets = (uSettings.spawnedPerWave * (1 - config.raptorPerPlayerMultiplier))
 						+ (uSettings.spawnedPerWave * config.raptorPerPlayerMultiplier)
-							* (math.min(humanTeamCount, 8))
+							* (math.min(limitTeamCount, 8))
 					local maxExisting = (uSettings.maxExisting * (1 - config.raptorPerPlayerMultiplier))
-						+ (uSettings.maxExisting * config.raptorPerPlayerMultiplier) * (math.min(humanTeamCount, 8))
+						+ (uSettings.maxExisting * config.raptorPerPlayerMultiplier) * (math.min(limitTeamCount, 8))
 					local maxAllowedToSpawn
 					if techAnger <= 100 then -- i don't know how this works but it does. scales maximum amount of turrets allowed to spawn with techAnger.
 						maxAllowedToSpawn = math.ceil(
@@ -2441,17 +2450,13 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 
+		killExpiredUnits()
+
 		local raptorTeamUnitCount = GetTeamUnitCount(raptorTeamID) or 0
 		if raptorTeamUnitCount < raptorUnitCap then
 			tracy.ZoneBeginN("Raptors:SpawnRaptors")
 			SpawnRaptors()
 			tracy.ZoneEnd()
-		end
-
-		for unitID, defs in pairs(deathQueue) do
-			if ValidUnitID(unitID) and not GetUnitIsDead(unitID) then
-				DestroyUnit(unitID, defs.selfd or false, defs.reclaimed or false)
-			end
 		end
 
 		if n % 30 == 16 then
@@ -2483,7 +2488,7 @@ if gadgetHandler:IsSyncedCode() then
 
 			if t < config.gracePeriod then
 				queenAnger = 0
-				minBurrows = math.ceil(math.max(4, 2 * (math.min(humanTeamCount, 8))) * (t / config.gracePeriodInitial))
+				minBurrows = math.ceil(math.max(4, 2 * (math.min(limitTeamCount, 8))) * (t / config.gracePeriodInitial))
 			else
 				if nSpawnedQueens == 0 then
 					queenAnger = math.clamp(
@@ -2753,7 +2758,7 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:TeamDied(teamID)
 		if humanTeams[teamID] then
 			humanTeams[teamID] = nil
-			humanTeamCount = humanTeamCount - 1
+			deadHumanTeamCount = deadHumanTeamCount + 1
 			updatePlayerScaling()
 		end
 		--computerTeams[teamID] = nil
