@@ -215,6 +215,20 @@ if Engine.FeatureSupport.nanoParticlesGL4 then
 	end
 end
 
+local maxParticlesCeiling = 300000
+if
+	Spring.GetConfigInt("MaxParticles", 30000) > maxParticlesCeiling
+	or Spring.GetConfigInt("MaxNanoParticles", 0) > maxParticlesCeiling
+then
+	if Engine.FeatureSupport.nanoParticlesGL4 then
+		Spring.SetConfigInt("MaxParticles", 45000)
+		Spring.SetConfigInt("MaxNanoParticles", 27000)
+	else
+		Spring.SetConfigInt("MaxParticles", 30000)
+		Spring.SetConfigInt("MaxNanoParticles", 0)
+	end
+end
+
 -- The interface reads ui_scale: the player's ui_scale_user (the options slider, 1 by default)
 -- times ui_scale_base, which only this file sets, to tune the overall interface size.
 local uiScaleBase = 0.95
