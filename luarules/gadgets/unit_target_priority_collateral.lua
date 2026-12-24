@@ -181,8 +181,8 @@ local function getExplosionRadiusEffective(groups, weaponNum, weaponDef)
 			or not WeaponDefNames[weaponDef.customParams.speceffect_def]
 		if not isBaseWeapon then
 			if WeaponDefNames[weaponDef.customParams.speceffect_def] then
+				scatter = scatter + weaponDef.range * 0.5 * (100 / 440)
 				weaponDef = WeaponDefNames[weaponDef.customParams.speceffect_def]
-				scatter = scatter + 32 -- there is no good formula
 			end
 		end
 
