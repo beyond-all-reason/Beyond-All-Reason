@@ -43,8 +43,10 @@ function gadget:GameID(gameID)
 	end
 	-- Turn this abomination string into an actual number
 	FakeRandomSeed = tonumber(FakeRandomSeed)
-	-- Use this number as math.random seed
-	math.randomseed(FakeRandomSeed)
+	-- A loaded save has a new gameID; preserve its restored synced RNG state.
+	if Spring.GetGameFrame() <= 0 then
+		math.randomseed(FakeRandomSeed)
+	end
 end
 
 ---@type table<integer,string[]>
