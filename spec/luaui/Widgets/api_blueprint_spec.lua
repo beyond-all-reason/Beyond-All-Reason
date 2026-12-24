@@ -1,4 +1,5 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local buildFunctions = VFS.Include("common/springUtilities/buildFunctions.lua")
 
 local SQUARE_SIZE = 8
 local TARGET_ID = 5
@@ -33,6 +34,7 @@ describe("Blueprint API", function()
 					IsDevMode = function()
 						return false
 					end,
+					GetFootprintSize = buildFunctions.GetFootprintSize,
 				},
 			},
 			Game = { squareSize = SQUARE_SIZE, footprintScale = 2 },

@@ -2238,14 +2238,6 @@ local DIAG_ENABLED = false
 local DIAG_INTERVAL = 300 -- 30s at 30Hz
 local SAFETY_INTERVAL = 1800 -- 60s at 30Hz
 
-local function countTable(t)
-	local n = 0
-	for _ in pairs(t) do
-		n = n + 1
-	end
-	return n
-end
-
 local function dumpDiagnostics(n)
 	local queueKeys, queueTotal = 0, 0
 	for _, q in pairs(particleRemoveQueue) do
@@ -2260,8 +2252,8 @@ local function dumpDiagnostics(n)
 			particleVBO.usedElements,
 			ring.capacity,
 			ring.drops,
-			countTable(tracked),
-			countTable(ignored),
+			table.count(tracked),
+			table.count(ignored),
 			queueKeys,
 			queueTotal,
 			fpsUpdateInterval

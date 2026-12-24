@@ -207,6 +207,10 @@ function widget:DrawScreen()
 				0
 			)
 		end)
+		if WG.guishader then
+			-- forced: the new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(backgroundGuishader, "replaybuttons", true)
+		end
 	end
 
 	if WG.guishader and isActive and prevIsActive ~= isActive then

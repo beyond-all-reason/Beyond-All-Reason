@@ -28,7 +28,8 @@ if modOptions.mapeditor or not modOptions.map_atmosphere or not VFS.FileExists(F
 	return false
 end
 
-local isInside = require("common/brush_shapes").isInside
+local BrushShapes = require("common/brush_shapes")
+local isInside = BrushShapes.isInside
 local SpawnCEG, GetGroundHeight = Spring.SpawnCEG, Spring.GetGroundHeight
 local floor, max, min, random = math.floor, math.max, math.min, math.random
 local FPS = Game.gameSpeed
@@ -64,11 +65,12 @@ end
 local function burst(e, n)
 	local radius, lengthScale = tonumber(e.radius) or 100, tonumber(e.lengthScale) or 1
 	local shape, angle = e.shape or "circle", tonumber(e.angleDeg) or 0
-	local extent, altitude = max(radius, radius * lengthScale), floor(tonumber(e.altitude) or 0)
+	local extentX, extentZ = BrushShapes.extent(radius, angle, lengthScale)
+	local altitude = floor(tonumber(e.altitude) or 0)
 	for i = 1, n do
 		local x, z = e.x, e.z
 		for _ = 1, 100 do
-			local rx, rz = e.x + (random() * 2 - 1) * extent, e.z + (random() * 2 - 1) * extent
+			local rx, rz = e.x + (random() * 2 - 1) * extentX, e.z + (random() * 2 - 1) * extentZ
 			if isInside(rx - e.x, rz - e.z, radius, shape, angle, lengthScale) then
 				x, z = rx, rz
 				break

@@ -16,16 +16,7 @@ function gadget:GetInfo()
 	}
 end
 
-local success, mapinfo = pcall(VFS.Include, "mapinfo.lua") -- load mapinfo.lua confs
-if not success or mapinfo == nil then
-	Spring.Echo("Map VoidWater failed to load the mapinfo.lua")
-	return
-end
-
-if mapinfo.voidwater then
---Spring.Echo("Map has voidwater")
-else
-	--Spring.Echo("Map does not have voidwater")
+if not BAR.Lava.isVoidWater then
 	return
 end
 

@@ -2500,7 +2500,8 @@ function widget:DrawScreen()
 				gl.Texture(false)
 			end)
 			-- 'self' rather than 'widget': this function sits at the Lua 5.1 upvalue cap
-			WG.guishader.InsertDlist(uiBgList, "topbar_background", nil, "Top Bar")
+			-- forced: the new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(uiBgList, "topbar_background", true, "Top Bar")
 		end
 	end
 
@@ -2816,12 +2817,9 @@ function widget:Initialize()
 	end
 
 	for _, teamID in ipairs(myAllyTeamList) do
-		if select(4, Spring.GetTeamInfo(teamID, false)) then -- is AI?
-			local luaAI = Spring.GetTeamLuaAI(teamID)
-			if luaAI and luaAI ~= "" and (string.find(luaAI, "Scavengers") or string.find(luaAI, "Raptors")) then
-				supressOverflowNotifs = true
-				break
-			end
+		if BAR.Utilities.IsPvETeam(teamID) then
+			supressOverflowNotifs = true
+			break
 		end
 	end
 

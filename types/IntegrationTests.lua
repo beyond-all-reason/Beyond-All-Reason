@@ -55,16 +55,15 @@ function Test.waitUntilCallinArgs(name, expectedArgs, timeout, count, depth) end
 --- Forwards to the real method unless overridden via `mock`.
 ---@param target table
 ---@param methodName string
----@param impl? function optional replacement implementation
----@return { calls: any[], remove: fun() } spyControl
-function Test.spy(target, methodName, impl) end
+---@return { original: function, calls: any[], remove: fun() } spyControl
+function Test.spy(target, methodName) end
 
 --- Wraps a method with a fake implementation. Original is restored by
 --- `.remove()` or automatically on test teardown.
 ---@param target table
 ---@param methodName string
 ---@param impl? function
----@return { calls: any[], remove: fun() } mockControl
+---@return { original: function, calls: any[], remove: fun() } mockControl
 function Test.mock(target, methodName, impl) end
 
 --- Destroy every unit and feature on the map. Used in setup/cleanup to
@@ -100,7 +99,8 @@ function Test.restoreWidgets() end
 
 --- Flatten the map's heightmap to a fixed level. Used by tests that need
 --- reproducible unit positioning regardless of map terrain.
-function Test.levelHeightMap() end
+---@param level? number height to flatten to, 10 by default
+function Test.levelHeightMap(level) end
 
 --- Restore the heightmap saved by a prior `levelHeightMap`.
 function Test.restoreHeightMap() end
@@ -156,5 +156,13 @@ function assertEqual(actual, expected, errorMsg) end
 ---@param ... any
 ---@return table
 function pack(...) end
+
+--- Like `pcall`, but `fn` may yield, so it can call `SyncedRun` and the
+--- `Test` waits. Only the first return value of `fn` is passed on.
+---@param fn function
+---@param ... any
+---@return boolean isOk
+---@return any resultOrError
+function yieldable_pcall(fn, ...) end
 
 return Test

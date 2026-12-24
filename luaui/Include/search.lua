@@ -24,6 +24,7 @@ local stringByte = string.byte
 local stringFind = string.find
 local stringLower = string.lower
 local stringGsub = string.gsub
+local stringStripColorCodes = string.stripColorCodes
 local mathMax = math.max
 local mathMin = math.min
 
@@ -67,9 +68,7 @@ function M.normalize(text)
 	if not text or text == "" then
 		return ""
 	end
-	-- \255 takes three bytes of colour after it; \008 is the reset.
-	text = stringGsub(text, "\255...", "")
-	text = stringGsub(text, "\008", "")
+	text = stringStripColorCodes(text)
 	text = stringGsub(text, "%s%s+", " ")
 
 	return stringLower(text:match("^%s*(.-)%s*$") or text)

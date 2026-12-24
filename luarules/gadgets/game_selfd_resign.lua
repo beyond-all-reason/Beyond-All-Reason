@@ -140,8 +140,7 @@ if gadgetHandler:IsSyncedCode() then
 						if skippedUnitCount > skipResignAmount then
 							break
 						elseif selfdUnitCount >= triggerResignAmount then
-							local LuaAI = Spring.GetTeamLuaAI(teamID)
-							if not LuaAI or not (string.find(LuaAI, "Scavengers") or string.find(LuaAI, "Raptors")) then
+							if not BAR.Utilities.IsPvETeam(teamID) then
 								handleMassSelfD(teamID, unitCount, selfdUnitCount)
 							end
 							break

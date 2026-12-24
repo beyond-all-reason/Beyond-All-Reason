@@ -3,11 +3,12 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 describe("ReclaimInfo area total", function()
 	---@type any, any, any, any, any, any, any, any
 	local widget, WG, mouse, cursor, printed, scans, rotation, cameraX
+	local hoveredUnit
 
 	-- engine minimap: 100x100 pixels at the screen's corner, map 1000x1000
 	before_each(function()
 		widget, printed, scans, rotation, cameraX = {}, nil, {}, 0, 0
-		mouse, cursor = { 0, 0, false, false, false }, ""
+		mouse, cursor, hoveredUnit = { 0, 0, false, false, false }, "", nil
 		local font = {
 			Begin = function() end,
 			End = function() end,
@@ -42,8 +43,20 @@ describe("ReclaimInfo area total", function()
 			GetGroundHeight = function()
 				return 0
 			end,
-			TraceScreenRay = function(x, y)
+			TraceScreenRay = function(x, y, onlyCoords)
+				if hoveredUnit and not onlyCoords then
+					return "unit", hoveredUnit
+				end
 				return "ground", { x + cameraX, 0, y }
+			end,
+			GetUnitHealth = function()
+				return 100
+			end,
+			GetUnitDefID = function()
+				return 1
+			end,
+			GetUnitIsBeingBuilt = function()
+				return false, 1
 			end,
 			GetFeaturesInCylinder = function(x, z, radius)
 				scans[#scans + 1] = { x = x, z = z, radius = radius }
@@ -71,7 +84,7 @@ describe("ReclaimInfo area total", function()
 					return key
 				end,
 			},
-			UnitDefs = {},
+			UnitDefs = { { metalCost = 50, reclaimable = true } },
 			WG = WG,
 		})
 		SpecEnv.include(env, "luaui/Widgets/gui_reclaiminfo.lua")
@@ -133,6 +146,22 @@ describe("ReclaimInfo area total", function()
 			widget:DrawScreen()
 		end
 		assert.equal(0, #scans)
+	end)
+
+	it("shows the metal of the unit under the cursor, but not of one behind a PIP", function()
+		WG.guiPip = {
+			IsAbove = function(x)
+				return x < 550
+			end,
+		}
+		cursor, hoveredUnit = "Reclaim", 7
+		mouse = { 500, 500, false, false, false }
+		widget:DrawScreen()
+		assert.is_nil(printed)
+
+		mouse = { 600, 500, false, false, false }
+		widget:DrawScreen()
+		assert.equal(600, printed.x)
 	end)
 
 	it("keeps the text on the screen at the size it is printed", function()

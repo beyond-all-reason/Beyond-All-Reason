@@ -1004,7 +1004,7 @@ function view.activateSelected()
 		applyOptionValue(option, not option.value)
 		view.sound(option.value and "toggleOnClick" or "toggleOffClick", 0.75)
 	elseif option.type == "select" then
-		openSelect, selectClickAllowHide = option, nil
+		openSelect, selectClickAllowHide = option, true -- (no mouse release of its own to let pass)
 		view.selectKey = tonumber(option.value) or 1
 		selectScrollOffset = math.max(0, view.selectKey - 8)
 		view.sound("selectUnfoldClick", 0.6)

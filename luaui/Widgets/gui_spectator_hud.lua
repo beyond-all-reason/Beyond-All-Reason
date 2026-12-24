@@ -666,38 +666,23 @@ local function colorPairScore(a, b)
 	return chromaA * chromaB * math.min(math.sqrt(distance), 1)
 end
 
-local function round(num, idp)
-	local mult = 10 ^ (idp or 0)
-	return mathfloor(num * mult + 0.5) / mult
-end
-
-local function formatResources(amount, short)
+local function formatResources(amount)
 	local thousand = 1000
 	local tenThousand = 10 * thousand
 	local million = thousand * thousand
 	local tenMillion = 10 * million
 
-	if short then
-		if amount >= tenMillion then
-			return string.format("%dM", amount / million)
-		elseif amount >= million then
-			return string.format("%.1fM", amount / million)
-		elseif amount >= tenThousand then
-			return string.format("%dk", amount / thousand)
-		elseif amount >= thousand then
-			return string.format("%.1fk", amount / thousand)
-		else
-			return string.format("%d", amount)
-		end
+	if amount >= tenMillion then
+		return string.format("%dM", amount / million)
+	elseif amount >= million then
+		return string.format("%.1fM", amount / million)
+	elseif amount >= tenThousand then
+		return string.format("%dk", amount / thousand)
+	elseif amount >= thousand then
+		return string.format("%.1fk", amount / thousand)
+	else
+		return string.format("%d", amount)
 	end
-
-	local function addSpaces(number)
-		if number >= 1000 then
-			return string.format("%s %03d", addSpaces(mathfloor(number / 1000)), number % 1000)
-		end
-		return number
-	end
-	return addSpaces(round(amount))
 end
 
 local function setAllyTeamColor(allyTeam, color)
@@ -1080,7 +1065,7 @@ local function getOneStat(statKey, teamID)
 		result = mathfloor(damageDealt * 100 / damageReceived)
 	end
 
-	return round(result)
+	return math.round(result)
 end
 
 local function createTeamStats()
@@ -1539,8 +1524,8 @@ local function updateStatsTexture()
 			relativeLeadString = string.format("%d%%", relativeLead)
 		end
 
-		local textLeft = formatResources(valueLeft, true)
-		local textRight = formatResources(valueRight, true)
+		local textLeft = formatResources(valueLeft)
+		local textRight = formatResources(valueRight)
 		knobTexts[metricIndex] = {
 			textLeft = textLeft,
 			fontSizeLeft = fitFontSize(textLeft, knobDimensions.fontSize, knobTextAreaWidth),
@@ -2438,7 +2423,8 @@ local function drawHud()
 				gl.CallList(metricDisplayList)
 			end
 		end)
-		WG.guishader.InsertDlist(guishaderDlist, "spechud")
+		-- forced: the new list can get the id of the one deleted above
+		WG.guishader.InsertDlist(guishaderDlist, "spechud", true)
 		displayListsChanged = nil
 	end
 

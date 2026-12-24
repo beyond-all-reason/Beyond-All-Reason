@@ -258,11 +258,6 @@ else
 		return a * (1 - mix) + b * mix
 	end
 
-	local function round(num, idp)
-		local mult = 10 ^ (idp or 0)
-		return math.floor(num * mult + 0.5) / mult
-	end
-
 	--------------------------------------------------------------------------------
 	--------------------------------------------------------------------------------
 
@@ -906,7 +901,7 @@ else
 			width, height = width + border * scaleY * 2, height + border * scaleY * 2
 		end
 
-		left, bottom, width, height = round(left), round(bottom), round(width), round(height)
+		left, bottom, width, height = math.round(left), math.round(bottom), math.round(width), math.round(height)
 
 		return left, bottom, width, height
 	end
@@ -998,7 +993,7 @@ else
 		local ac = autoConfigs[udid]
 		local uc = unitConfigs[udid]
 		ac.attempt = (ac.attempt or (1 / 0.99)) * 0.99
-		return CheckBoundings(udid, top, left, bottom, right, ac.scale, round(uc.border * (iconX + iconY) * 0.5))
+		return CheckBoundings(udid, top, left, bottom, right, ac.scale, math.round(uc.border * (iconX + iconY) * 0.5))
 	end
 
 	--------------------------------------------------------------------------------

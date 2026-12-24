@@ -74,6 +74,7 @@ describe("Chat", function()
 					ShowDevUI = nilOr(false),
 					Gametype = { IsSinglePlayer = nilOr(false) },
 					Color = {
+						GetAnonymousTeamColor = nilOr(1),
 						ToString = colorOf,
 						ColorIsDark = function(r, g, b)
 							return r + g + b < 0.5
@@ -228,6 +229,25 @@ describe("Chat", function()
 		end)
 	end)
 
+	it("strips the color codes players write, without eating their text", function()
+		local function shown(text)
+			widget:AddConsoleLine("<Ann> " .. text)
+			return lastLine().text
+		end
+		for text, stripped in pairs({
+			["\17abcred"] = "red",
+			["\18abcdefghred"] = "red",
+			["\254\1\2\3\255\4\5\6\7hello world"] = "hello world",
+			["\2551234"] = "4",
+			["\1abcred"] = "red",
+			["a\8b"] = "ab",
+			["aÿbþc"] = "abc",
+			["\195\8\191abcred"] = "abcred",
+		}) do
+			assert.are.equal(shown(stripped), shown(text))
+		end
+	end)
+
 	it("recolors the names on existing and new lines when the team colors change", function()
 		widget:AddConsoleLine("<Ann> hello")
 		local line = lastLine()
@@ -330,6 +350,39 @@ describe("Chat", function()
 		assert.are.same({ "Ada shared units to Me: Wind Turbine" }, echoed)
 		widget:AddConsoleLine(echoed[1])
 		assert.are.equal(colorOf(0, 1, 0) .. "Ada", lastLine().playerNameText)
+	end)
+
+	it("still announces unit shares of a team whose player resigned after a reload in the same game", function()
+		local gameID = "one"
+		env.Spring.GetGameRulesParam = function(name)
+			return name == "GameID" and gameID or nil
+		end
+		local saved = widget:GetConfigData()
+
+		players[1].spec = true
+		env.Spring.GetTeamInfo = function(teamID)
+			return teamID, teamID == 1 and -1 or teamID, false, false, "", 0
+		end
+		local getPlayerInfo = env.Spring.GetPlayerInfo
+		env.Spring.GetPlayerInfo = function(playerID)
+			if players[playerID] then
+				return getPlayerInfo(playerID)
+			end
+		end
+		local function reloadAndShare()
+			SpecEnv.include(env, "luaui/Widgets/gui_chat.lua")
+			widget:SetConfigData(saved)
+			widget:Initialize()
+			widget:UnitTaken(11, 1, 1, 0)
+			widget:GameFrame(frame + 20)
+		end
+
+		reloadAndShare()
+		assert.are.same({ "Ann shared units to Me: Wind Turbine" }, echoed)
+
+		gameID = "two"
+		reloadAndShare()
+		assert.are.equal(1, #echoed)
 	end)
 
 	it("survives odd and forged lines about players who left", function()

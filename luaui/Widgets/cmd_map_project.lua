@@ -340,13 +340,8 @@ local function readRecent()
 	end
 	local raw = f:read("*a")
 	f:close()
-	raw = raw:gsub("^\239\187\191", "")
-	local chunk = loadstring(raw, nil, {})
-	if not chunk then
-		return {}
-	end
-	local ok, data = pcall(chunk)
-	if not ok or type(data) ~= "table" then
+	local data = MapExport.loadTable(raw)
+	if not data then
 		return {}
 	end
 	local out = {}
@@ -383,20 +378,7 @@ local function readLuaFile(path)
 	end
 	local raw = f:read("*a")
 	f:close()
-	-- A text editor may save the file with a UTF-8 byte order mark, which Lua cannot parse.
-	raw = raw:gsub("^\239\187\191", "")
-	local chunk, err = loadstring(raw, nil, {})
-	if not chunk then
-		return nil, "parse error: " .. tostring(err)
-	end
-	local ok, data = pcall(chunk)
-	if not ok then
-		return nil, "run error: " .. tostring(data)
-	end
-	if type(data) ~= "table" then
-		return nil, "not a table"
-	end
-	return data
+	return MapExport.loadTable(raw, "@" .. path)
 end
 
 -- Read a previously saved manifest (created timestamp + canonical height range
@@ -954,10 +936,7 @@ local function stepDiffuse()
 	end
 	-- The loader globs diffuse/, so remove anything this save did not write. The
 	-- VFS listing reliably covers files from earlier sessions, not this one.
-	local writtenSet = {}
-	for _, f in ipairs(res.squares) do
-		writtenSet[f] = true
-	end
+	local writtenSet = table.toSet(res.squares)
 	for _, key in ipairs(res.channels) do
 		writtenSet["channel_" .. key .. ".png"] = true
 	end
@@ -3018,8 +2997,8 @@ local function writePointer(t)
 	return writeFile(POINTER_PATH, content) ~= nil
 end
 
--- Counts clients rather than team-attached players: a map editor session runs with no teams
--- at all, so its lone spectator counts as zero. api_permissions gates the same way.
+-- The count leaves out spectators, so a map editor session, which runs with no teams, counts
+-- as zero. api_permissions gates the same way.
 local function isLocalSession()
 	local count = BAR.Utilities and BAR.Utilities.GetPlayerCount and BAR.Utilities.GetPlayerCount()
 
@@ -3036,12 +3015,8 @@ local function readPointer()
 	if not raw or raw == "" then
 		return nil
 	end
-	local chunk = loadstring(raw, nil, {})
-	if not chunk then
-		return nil
-	end
-	local ok, t = pcall(chunk)
-	if ok and type(t) == "table" and type(t.path) == "string" then
+	local t = MapExport.loadTable(raw)
+	if t and type(t.path) == "string" then
 		return t
 	end
 	return nil

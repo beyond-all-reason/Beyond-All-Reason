@@ -703,14 +703,8 @@ local function shouldApplyAt(wx, wz, patchRes, grassApi, config)
 	return true
 end
 
--- Half-extents of the brush footprint as turned: the (radius, radius * length) box rotated by
--- brushRotation, so a turned square or polygon is painted out to its corners. Exactly
--- (radius, radius * length) at rotation 0.
 local function brushExtent()
-	local rad = brushRotation * math.pi / 180
-	local c, s = math.abs(math.cos(rad)), math.abs(math.sin(rad))
-	local rz = brushRadius * brushLengthScale
-	return brushRadius * c + rz * s, brushRadius * s + rz * c
+	return BrushShapes.extent(brushRadius, brushRotation, brushLengthScale)
 end
 
 local function applyPaintBrush(worldX, worldZ, direction)

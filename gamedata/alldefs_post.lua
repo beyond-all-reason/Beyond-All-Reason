@@ -430,15 +430,6 @@ local function unitDef_Post(name, uDef)
 		end
 	end
 
-	if modOptions.legionsimplifiedmexes then
-		local legiont15mex = {
-			legmext15 = true,
-		}
-		if legiont15mex[basename] then
-			uDef.customparams.modoption_blocked = true
-		end
-	end
-
 	if modOptions.unit_restrictions_noconverters then
 		if customparams.energyconv_capacity and customparams.energyconv_efficiency then
 			customparams.modoption_blocked = true
