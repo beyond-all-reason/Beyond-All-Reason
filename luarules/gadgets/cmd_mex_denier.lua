@@ -35,7 +35,7 @@ for uDefID, uDef in pairs(UnitDefs) do
 	end
 end
 
-local metalSpotsList = {}
+local spotFinder ---@type table
 local buildersBySpot = {}
 local newMexes = {}
 local blockedRez = {}
@@ -43,12 +43,11 @@ local blockedRez = {}
 function gadget:Initialize()
 	gadgetHandler:RegisterAllowCommand(CMD.BUILD)
 	gadgetHandler:RegisterAllowCommand(CMD.RESURRECT)
-	local isMetalMap = GG.resource_spot_finder.isMetalMap
-	if isMetalMap then
+	spotFinder = GG.resource_spot_finder
+	if spotFinder.isMetalMap then
 		Spring.Log(gadget:GetInfo().name, LOG.INFO, "Metal map detected, removing self")
 		gadgetHandler:RemoveGadget(self)
 	end
-	metalSpotsList = GG.resource_spot_finder.metalSpotsList
 end
 
 local function mexExists(spot, allyTeamID, cmdX, cmdZ)
@@ -77,7 +76,7 @@ local function occupiedMexWreck(featureID, allyTeamID)
 		return false
 	end
 	local x, _, z = Spring.GetFeaturePosition(featureID)
-	local spot = x and z and math.getClosestPosition(x, z, metalSpotsList)
+	local spot = x and z and math.getClosestPosition(x, z, spotFinder.metalSpotsList)
 	return spot and mexExists(spot, allyTeamID)
 end
 
@@ -90,11 +89,14 @@ function gadget:AllowCommand(unitID, _, unitTeam, cmdID, cmdParams)
 	if not mexTier[-cmdID] then
 		return true
 	end
+	if spotFinder.isMetalMap then
+		return true
+	end
 
 	local bx, bz = cmdParams[1], cmdParams[3]
 
 	-- We find the closest metal spot to the assigned command position
-	local closestSpot = math.getClosestPosition(bx, bz, metalSpotsList)
+	local closestSpot = math.getClosestPosition(bx, bz, spotFinder.metalSpotsList)
 
 	-- We check if current order is to build mex in closest spot
 	if not (closestSpot and GG.resource_spot_finder.IsMexPositionValid(closestSpot, bx, bz)) then
@@ -116,8 +118,11 @@ function gadget:AllowUnitCreation(unitDefID, _, teamID, x, _, z)
 	if not mexTier[unitDefID] then
 		return true, true
 	end
+	if spotFinder.isMetalMap then
+		return true, true
+	end
 
-	local closestSpot = math.getClosestPosition(x, z, metalSpotsList)
+	local closestSpot = math.getClosestPosition(x, z, spotFinder.metalSpotsList)
 	if not closestSpot then
 		return false, true
 	end
@@ -145,7 +150,7 @@ local function redirectOrders(builderID, spot, unitDefID, unfinished, x, y, z)
 				and bz
 				and (x ~= bx or z ~= bz)
 				and math.distance2dSquared(bx, bz, spot.x, spot.z) <= gExtractorRadius * gExtractorRadius
-				and math.getClosestPosition(bx, bz, metalSpotsList) == spot
+				and math.getClosestPosition(bx, bz, spotFinder.metalSpotsList) == spot
 			then
 				-- GetUnitCurrentCommand returns a tag and options for every valid command.
 				---@cast tag integer
@@ -163,7 +168,7 @@ local function redirectBuilders(unitID, unitDefID)
 	if not (x and y and z) then
 		return
 	end
-	local spot = math.getClosestPosition(x, z, metalSpotsList)
+	local spot = math.getClosestPosition(x, z, spotFinder.metalSpotsList)
 	local builders = buildersBySpot[spot]
 	if not builders then
 		return

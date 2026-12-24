@@ -179,18 +179,16 @@ end
 
 local function shuffleStartBoxes(allyTeamList)
 	local startBoxes = {}
-	for _, allyTeamID in pairs(allyTeamList) do
+	for i, allyTeamID in ipairs(allyTeamList) do
 		local xmin, zmin, xmax, zmax = Spring.GetAllyTeamStartBox(allyTeamID)
-		startBoxes[allyTeamID] = { xmin, zmin, xmax, zmax }
+		startBoxes[i] = { xmin, zmin, xmax, zmax }
 	end
 
-	table.shuffle(startBoxes, 0)
+	table.shuffle(startBoxes)
 
-	for _, allyTeamID in pairs(allyTeamList) do
-		if startBoxes[allyTeamID] then
-			local xmin, zmin, xmax, zmax = unpack(startBoxes[allyTeamID])
-			Spring.SetAllyTeamStartBox(allyTeamID, xmin, zmin, xmax, zmax)
-		end
+	for i, allyTeamID in ipairs(allyTeamList) do
+		local xmin, zmin, xmax, zmax = unpack(startBoxes[i])
+		Spring.SetAllyTeamStartBox(allyTeamID, xmin, zmin, xmax, zmax)
 	end
 
 	Spring.Log(

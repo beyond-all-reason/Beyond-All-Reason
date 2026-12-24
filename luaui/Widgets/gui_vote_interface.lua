@@ -847,7 +847,7 @@ function widget:AddConsoleLine(lines, priority)
 end
 
 function widget:MousePress(x, y, button)
-	if Spring.IsGUIHidden() then
+	if Spring.IsGUIHidden() or (WG.topbar and WG.topbar.showingQuit()) then
 		return false
 	end
 	if voteDlist and eligibleToVote and not voteEndText and button == 1 then

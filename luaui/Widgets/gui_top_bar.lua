@@ -2817,12 +2817,9 @@ function widget:Initialize()
 	end
 
 	for _, teamID in ipairs(myAllyTeamList) do
-		if select(4, Spring.GetTeamInfo(teamID, false)) then -- is AI?
-			local luaAI = Spring.GetTeamLuaAI(teamID)
-			if luaAI and luaAI ~= "" and (string.find(luaAI, "Scavengers") or string.find(luaAI, "Raptors")) then
-				supressOverflowNotifs = true
-				break
-			end
+		if BAR.Utilities.IsPvETeam(teamID) then
+			supressOverflowNotifs = true
+			break
 		end
 	end
 

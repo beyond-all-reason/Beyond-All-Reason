@@ -2600,8 +2600,7 @@ do
 		local _, _, _, isAI = Spring.GetTeamInfo(teamID, false)
 		if isAI then
 			aiTeams[teamID] = true
-			local luaAI = Spring.GetTeamLuaAI(teamID) or ""
-			if string.find(luaAI, "Scavenger") or string.find(luaAI, "Raptor") then
+			if BAR.Utilities.IsPvETeam(teamID) then
 				scavRaptorTeams[teamID] = true
 			end
 		end
@@ -2742,11 +2741,7 @@ local spFunc = {
 -- Map/game constants
 local mapInfo
 do
-	local success, mapinfo = pcall(VFS.Include, "mapinfo.lua")
-	local voidWater = false
-	if success and mapinfo then
-		voidWater = mapinfo.voidwater
-	end
+	local voidWater = BAR.Lava.isVoidWater
 	mapInfo = {
 		rad2deg = 180 / math.pi,
 		atan2 = math.atan2,
@@ -3004,11 +2999,7 @@ local buttons = {
 					pools.trackingMerge = {}
 				else
 					-- Create a copy of selectedUnits to avoid reference issues
-					local trackingUnits = {}
-					for i = 1, #selectedUnits do
-						trackingUnits[i] = selectedUnits[i]
-					end
-					interactionState.areTracking = trackingUnits
+					interactionState.areTracking = table.shallowCopy(selectedUnits)
 				end
 				-- Disable zoom-to-cursor when tracking is enabled
 				cameraState.zoomToCursorActive = false
@@ -11342,10 +11333,7 @@ function widget:PlayerChanged(playerID)
 	miscState.mapLinesDirty = true
 
 	-- Prune tracked-player selection cache for players that no longer exist.
-	local activePlayers = {}
-	for _, pID in ipairs(Spring.GetPlayerList()) do
-		activePlayers[pID] = true
-	end
+	local activePlayers = table.toSet(Spring.GetPlayerList())
 	for pID in pairs(trackedPlayerSelections) do
 		if not activePlayers[pID] then
 			trackedPlayerSelections[pID] = nil
@@ -17836,8 +17824,8 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 					if name then
 						local tc = teamColors[tID]
 						local r, g, b = tc and tc[1] or 1, tc and tc[2] or 1, tc and tc[3] or 1
-						-- Match the nametags widget's ColorIsDark formula for outline color
-						local isDark = (r + g * 1.2 + b * 0.4) < 0.65
+						-- Same outline rule as the nametags widget
+						local isDark = BAR.Utilities.Color.ColorIsDark(r, g, b)
 						local oR, oG, oB = 0, 0, 0
 						if isDark then
 							oR, oG, oB = 1, 1, 1
@@ -17996,7 +17984,7 @@ local function DrawUnitsAndFeatures(cachedSelectedUnits)
 								-- Fallback color for scav/raptor teams without cache entry
 								local tc = teamColors[tID]
 								local r, g, b = tc and tc[1] or 1, tc and tc[2] or 1, tc and tc[3] or 1
-								local isDark = (r + g * 1.2 + b * 0.4) < 0.65
+								local isDark = BAR.Utilities.Color.ColorIsDark(r, g, b)
 								nameFont:SetTextColor(r, g, b, nametagAlpha)
 								nameFont:SetOutlineColor(
 									isDark and 1 or 0,

@@ -56,9 +56,6 @@ local function FindFirstEmptySaveSlot()
 end
 
 local function SaveGame(filename, description, requireOverwrite)
-	if WG.Analytics and WG.Analytics.SendRepeatEvent then
-		WG.Analytics.SendRepeatEvent("game_start:savegame", filename)
-	end
 	local success, err = pcall(function()
 		Spring.CreateDir(SAVE_DIR)
 		filename = (filename and trim(filename)) or ("save" .. string.format("%03d", FindFirstEmptySaveSlot()))

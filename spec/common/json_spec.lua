@@ -1,9 +1,10 @@
--- Escape handling in common/luaUtilities/json.lua.
+-- common/luaUtilities/json.lua: escape handling, values and structure, malformed input.
 --
 -- Strings are unescaped by handing the literal to loadstring, so any escape Lua 5.1
 -- rejects used to fail the whole decode rather than the one string. Long strings below
 -- keep backslashes literal, so the JSON really does carry escapes.
 
+local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 local Json = require("common/luaUtilities/json")
 
 local function value(text)
@@ -161,5 +162,136 @@ describe("json string escapes", function()
 			-- unknown escape as the bare character decodes happily but corrupts the string.
 			assert.are.equal(true, decoded.cmd.set.AutoAddBuiltUnitsToFactoryGroup:find("factory's", 1, true) ~= nil)
 		end)
+	end)
+end)
+
+describe("json numbers", function()
+	it("decodes integers, negatives, decimals and exponents", function()
+		assert.are.same({ 12, -1, 0.5, 1e5, 1e-3 }, Json.decode("[12,-1,0.5,1e5,1E-3]"))
+	end)
+
+	it("decodes an exponent with a plus sign", function()
+		assert.are.equal(100000, Json.decode("[1e+5]")[1])
+		assert.are.equal(1e10, Json.decode("[1.0e+10]")[1])
+		assert.are.equal(1e-9, Json.decode("[1.0e-09]")[1])
+		assert.are.equal(1e15, Json.decode(Json.encode({ a = 1e15 })).a)
+	end)
+
+	it("rejects a plus sign in front of a number", function()
+		assert.has_error(function()
+			Json.decode("[+5]")
+		end)
+	end)
+
+	it("reports a number it cannot read", function()
+		for _, text in ipairs({ '{"a":1-2}', '{"a":1.2.3}', "[-]", "[1e]", "[1+2]" }) do
+			local ok, err = pcall(Json.decode, text)
+
+			assert.is_false(ok, text)
+			assert.is_truthy(err:find("Invalid number at Line 1", 1, true), err)
+		end
+	end)
+
+	it("reports the line of a bad number that ends its line", function()
+		local ok, err = pcall(Json.decode, '{\n"a": 1-2\n}')
+
+		assert.is_false(ok)
+		assert.is_truthy(err:find("Invalid number at Line 2", 1, true), err)
+	end)
+
+	it("encodes inf and nan as null", function()
+		for _, number in ipairs({ math.huge, -math.huge, 0 / 0 }) do
+			local encoded = Json.encode({ a = number })
+
+			assert.are.equal('{"a":null}', encoded)
+			assert.is_nil(Json.decode(encoded).a)
+		end
+	end)
+
+	it("encodes finite numbers and booleans as they print", function()
+		assert.are.equal("[1,2.5]", Json.encode({ 1, 2.5 }))
+		assert.are.equal("[true,false]", Json.encode({ true, false }))
+	end)
+end)
+
+describe("json structure", function()
+	it("encodes an empty table as an array", function()
+		assert.are.equal("[]", Json.encode({}))
+	end)
+
+	it("fills holes in an array with null", function()
+		assert.are.equal("[null,null,1]", Json.encode({ [3] = 1 }))
+	end)
+
+	it("encodes a table with a 0 key as an object", function()
+		assert.are.same({ ["0"] = "a", ["1"] = "b" }, Json.decode(Json.encode({ [0] = "a", [1] = "b" })))
+	end)
+
+	it("decodes null to nil", function()
+		local object = Json.decode('{"a":null,"b":1}')
+		assert.is_nil(object.a)
+		assert.are.equal(1, object.b)
+
+		local array = Json.decode("[1,null,3]")
+		assert.is_nil(array[2])
+		assert.are.equal(3, array[3])
+	end)
+
+	it("decodes booleans", function()
+		assert.are.same({ a = true, b = false }, Json.decode('{"a":true,"b":false}'))
+	end)
+
+	it("skips comments", function()
+		assert.are.same({ a = { 1, 2 } }, Json.decode('{/* one */"a":/* two */[1,/* three */2]}'))
+	end)
+
+	it("round trips nested tables", function()
+		local nested = { list = { 1, { 2, 3 }, { x = "y" } }, child = { flag = true, deep = { name = "z" } } }
+
+		assert.are.same(nested, Json.decode(Json.encode(nested)))
+	end)
+
+	it("ignores text after the value", function()
+		assert.are.same({ a = 1 }, Json.decode('{"a":1} garbage'))
+	end)
+
+	it("skips a leading byte order mark only", function()
+		assert.are.equal(1, value('\239\187\191{"a":1}'))
+		assert.are.equal(1, Json.decode("\239\187\191[1]")[1])
+		assert.are.equal("x\239\187\191", value('{"a":"x\239\187\191"}'))
+	end)
+end)
+
+describe("json malformed input", function()
+	it("raises", function()
+		for _, text in ipairs({ "", "{", "word" }) do
+			assert.has_error(function()
+				Json.decode(text)
+			end)
+		end
+	end)
+
+	it("closes the tracy zone and keeps the message", function()
+		local opened, closed = 0, 0
+		local env = SpecEnv.new({
+			tracy = {
+				ZoneBeginN = function()
+					opened = opened + 1
+				end,
+				ZoneEnd = function()
+					closed = closed + 1
+				end,
+			},
+		})
+		local tracedJson = SpecEnv.include(env, "common/luaUtilities/json.lua")
+
+		assert.are.same({ 1 }, tracedJson.decode("[1]"))
+		local _, plainError = pcall(Json.decode, "[x]")
+		local ok, tracedError = pcall(tracedJson.decode, "[x]")
+
+		assert.is_false(ok)
+		assert.are.equal(plainError, tracedError)
+		assert.are.equal(2, opened)
+		assert.are.equal(2, closed)
 	end)
 end)

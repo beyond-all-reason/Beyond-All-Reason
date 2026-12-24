@@ -222,15 +222,6 @@ if gadgetHandler:IsSyncedCode() then
 	local function DegToRad(d)
 		return d * pi / 180
 	end
-	local function Clamp(v, lo, hi)
-		if v < lo then
-			return lo
-		end
-		if v > hi then
-			return hi
-		end
-		return v
-	end
 
 	local function FireCEGTestProjectile(
 		ceg,
@@ -268,9 +259,9 @@ if gadgetHandler:IsSyncedCode() then
 			end
 		end
 
-		yawDeg = Clamp(tonumber(yawDeg) or 0, -180, 180)
-		pitchDeg = Clamp(tonumber(pitchDeg) or 0, -89, 89)
-		speed = Clamp(tonumber(speed) or 0, 0, 5000)
+		yawDeg = math.clamp(tonumber(yawDeg) or 0, -180, 180)
+		pitchDeg = math.clamp(tonumber(pitchDeg) or 0, -89, 89)
+		speed = math.clamp(tonumber(speed) or 0, 0, 5000)
 		gravity = tonumber(gravity) or DEFAULT_GRAVITY
 
 		local baseY = (spGetGroundHeight(x, z) or 0) + SPAWN_LIFT

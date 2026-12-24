@@ -16,15 +16,6 @@ local filename = "unitlist.csv"
 local iconTypes = require("gamedata/icontypes")
 local weaponInfo = require("common/weapons")
 
-local function round(num, numDecimalPlaces)
-	local mult = 10 ^ (numDecimalPlaces or 0)
-	if num >= 0 then
-		return math.floor(num * mult + 0.5) / mult
-	else
-		return math.ceil(num * mult - 0.5) / mult
-	end
-end
-
 local weaponShowGroups = { [0] = true, [1] = true }
 
 local function buildTree(conDefID, tree)
@@ -219,23 +210,23 @@ function widget:Initialize()
 
 				local jammerRange = ""
 				if unitDef.radarDistanceJam > 0 then
-					jammerRange = round(unitDef.radarDistanceJam, 0)
+					jammerRange = math.round(unitDef.radarDistanceJam)
 				end
 				local radarRange = ""
 				if unitDef.radarDistance > 0 then
-					radarRange = round(unitDef.radarDistance, 0)
+					radarRange = math.round(unitDef.radarDistance)
 				end
 				local sonarRange = ""
 				if unitDef.sonarDistance > 0 then
-					sonarRange = round(unitDef.sonarDistance, 0)
+					sonarRange = math.round(unitDef.sonarDistance)
 				end
 				local sightRange = ""
 				if unitDef.sightDistance > 0 then
-					sightRange = round(unitDef.sightDistance, 0)
+					sightRange = math.round(unitDef.sightDistance)
 				end
 				local airsightRange = ""
 				if unitDef.airSightDistance > 0 then
-					airsightRange = round(unitDef.airSightDistance, 0)
+					airsightRange = math.round(unitDef.airSightDistance)
 				end
 
 				local dps = 0
@@ -306,20 +297,20 @@ function widget:Initialize()
 				end
 
 				if dps > 0 then
-					dps = round(dps, 0)
+					dps = math.round(dps)
 				else
 					dps = 0
 				end
 
 				if weaponRange ~= "" then
-					weaponRange = round(weaponRange, 0)
+					weaponRange = math.round(weaponRange)
 				else
 					weaponRange = 0
 				end
 
 				local metalMake = ""
 				if unitDef.metalMake > 0 then
-					metalMake = round(unitDef.metalMake, 0)
+					metalMake = math.round(unitDef.metalMake)
 				end
 				if unitDef.metalMake < 10 then
 					metalMake = tostring(unitDef.metalMake):sub(1, 3)
@@ -329,7 +320,7 @@ function widget:Initialize()
 				end
 				local energyMake = ""
 				if unitDef.energyMake > 0 then
-					energyMake = round(unitDef.energyMake, 0)
+					energyMake = math.round(unitDef.energyMake)
 				end
 				if unitDef.energyMake < 10 then
 					energyMake = tostring(unitDef.energyMake):sub(1, 3)
@@ -368,7 +359,7 @@ function widget:Initialize()
 							""
 						) or "")
 						.. columnSeparator
-						.. round(unitDef.height, 0)
+						.. math.round(unitDef.height)
 						.. columnSeparator
 						.. unitDef.metalCost
 						.. columnSeparator
@@ -382,7 +373,7 @@ function widget:Initialize()
 						.. columnSeparator
 						.. unitDef.buildSpeed
 						.. columnSeparator
-						.. round(unitDef.speed, 0)
+						.. math.round(unitDef.speed)
 						.. columnSeparator
 						.. unitDef.health
 						.. columnSeparator

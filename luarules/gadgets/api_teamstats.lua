@@ -512,11 +512,7 @@ local KILLED_BY_LUA = Game.envDamageTypes and Game.envDamageTypes.KilledByLua
 -- (map_voidground). Both are losses to the map, as deep water is.
 local WATER_DAMAGE = Game.envDamageTypes and Game.envDamageTypes.Water
 local LAVA_MAP = BAR ~= nil and BAR.Lava ~= nil and BAR.Lava.isLavaMap == true
-local VOID_MAP
-do
-	local ok, mapinfo = pcall(VFS.Include, "mapinfo.lua")
-	VOID_MAP = ok and type(mapinfo) == "table" and mapinfo.voidwater == true
-end
+local VOID_MAP = BAR ~= nil and BAR.Lava ~= nil and BAR.Lava.isVoidWater == true
 
 ----------------------------------------------------------------
 -- Unit defs

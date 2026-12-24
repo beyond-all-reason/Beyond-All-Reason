@@ -57,16 +57,6 @@ else
 		end
 	end
 
-	local function lines(str)
-		local t = {}
-		local function helper(line)
-			table.insert(t, line)
-			return ""
-		end
-		helper((str:gsub("(.-)\r?\n", helper)))
-		return t
-	end
-
 	function gadget:Shutdown()
 		gadgetHandler:RemoveSyncAction("systemBroadcast")
 	end
@@ -148,7 +138,7 @@ else
 				infolog = infolog:sub(1, startupEnd) .. "\n" .. displayMode
 			end
 
-			local fileLines = lines(infolog)
+			local fileLines = string.lines(infolog)
 			for i, line in ipairs(fileLines) do
 				-- Spring v104
 				if s_gpu ~= nil and string.match(line, "current=%{[0-9]*x[0-9]*") then

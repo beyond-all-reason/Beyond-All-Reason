@@ -257,11 +257,7 @@ local emojiAutocompleteAliases = ChatEmoji.GetAutocompleteAliases()
 state.emojiButtonTexture = ChatEmoji.GetImagePath("slight_smile")
 
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
-local anonymousTeamColor = {
-	Spring.GetConfigInt("anonymousColorR", 255) / 255,
-	Spring.GetConfigInt("anonymousColorG", 0) / 255,
-	Spring.GetConfigInt("anonymousColorB", 0) / 255,
-}
+local anonymousTeamColor = { BAR.Utilities.Color.GetAnonymousTeamColor() }
 
 -- Keep only essential locals for GL/Spring/strings (heavily used in loops)
 local glPopMatrix, glPushMatrix, glDeleteList, glCreateList, glCallList, glTranslate, glColor =
@@ -306,22 +302,14 @@ end
 -- Filter color codes and control characters from player input to prevent injection
 -- Based on engine TextWrap.h constants
 local function stripColorCodes(text)
-	local result = text
-	-- Remove color codes and control characters according to Spring's TextWrap.h:
-	-- ColorCodeIndicator (0xFF / \255) - followed by 3 bytes RGB
-	result = result:gsub("\255...", "")
-	result = result:gsub("\255", "") -- ÿ
-	result = result:gsub("ÿ", "") -- ÿ
-	-- ColorCodeIndicatorEx (0xFE / \254) - followed by 8 bytes RGBA + outline RGBA
-	result = result:gsub("\254........", "")
-	result = result:gsub("\254", "") -- þ
-	result = result:gsub("þ", "") -- þ
-	-- ColorResetIndicator (0x08 / \008) - reset to default color
-	result = result:gsub("\008", "")
+	local result = string.stripColorCodes(text)
 	-- SetColorIndicator (0x01 / \001) - followed by 3 bytes RGB (legacy)
 	result = result:gsub("\001...", "")
 	-- Also strip any remaining standalone control characters that might affect rendering
 	result = result:gsub("\001", "") -- SOH
+	-- Last, as stripping can join two bytes into one of these letters: older engines read them as color codes
+	result = result:gsub("ÿ", "")
+	result = result:gsub("þ", "")
 	return result
 end
 
@@ -395,12 +383,7 @@ local function removeAutocompleteCommand(source, cmd)
 		return
 	end
 	autocompleteCommandRefs[displayCmd] = nil
-	for i = 1, #autocompleteCommands do
-		if autocompleteCommands[i] == displayCmd then
-			table.remove(autocompleteCommands, i)
-			break
-		end
-	end
+	table.removeFirst(autocompleteCommands, displayCmd)
 end
 
 local function clearAutocompleteSource(source)

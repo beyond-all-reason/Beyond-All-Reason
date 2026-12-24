@@ -43,20 +43,12 @@ local function isWindDisabled()
 end
 
 local function shouldShowWaterUnits()
-	local voidWater = false
-	local success, mapinfo = pcall(VFS.Include, "mapinfo.lua")
-	if success and mapinfo then
-		voidWater = mapinfo.voidwater
-	end
-
 	local lava = BAR.Lava
-	local isLava = lava and lava.isLavaMap
-
-	if voidWater or isLava then
+	if lava and (lava.isVoidWater or lava.isLavaMap) then
 		return false
 	end
 
-	local debugCommands = Spring.GetModOption("debugcommands")
+	local debugCommands = Spring.GetModOptions().debugcommands
 
 	-- terraform, done too late to read w/ get ground, and too hectic to even try and guess
 	if debugCommands and debugCommands:len() > 1 then
@@ -72,9 +64,11 @@ local function shouldShowWaterUnits()
 
 	local _, _, mapMinWater, _ = Spring.GetGroundExtremes()
 
-	-- water level shifted, done too late by another gadget for this file to read w/ get ground
-	local moddedWaterLevel = Spring.GetModOption("map_waterlevel") or 0
-	mapMinWater = mapMinWater - moddedWaterLevel
+	-- at frame 0 map_waterlevel.lua shifts the water level, too late for this file to read w/ get ground
+	if Spring.GetGameFrame() == 0 then
+		local moddedWaterLevel = Spring.GetModOptions().map_waterlevel or 0
+		mapMinWater = mapMinWater - moddedWaterLevel
+	end
 
 	return mapMinWater <= -11 -- units.minWaterUnitDepth
 end

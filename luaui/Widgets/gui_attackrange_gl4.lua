@@ -187,9 +187,6 @@ local weaponTypeMap = { "ground", "nano", "AA", "cannon", "lrpc" }
 
 local unitDefRings = {} --each entry should be a unitdefIDkey to a table:
 
-local vtoldamagetag = Game.armorTypes.vtol
-local defaultdamagetag = Game.armorTypes.default
-
 -- globals
 local minimapUtils = require("luaui/Include/minimap_utils")
 local getCurrentMiniMapRotationOption = minimapUtils.getCurrentMiniMapRotationOption
@@ -294,17 +291,9 @@ local function initializeUnitDefRing(unitDefID)
 		-- ))
 
 		local range = weaponDef.range
-		local dps = 0
 		local weaponType = unitDefRings[unitDefID].weapons[weaponNum]
 
 		if weaponType ~= nil and weaponType > 0 then
-			local damage = 0
-			if weaponType == 3 then --AA
-				damage = weaponDef.damages[vtoldamagetag]
-			else
-				damage = weaponDef.damages[defaultdamagetag]
-			end
-			dps = damage * (weaponDef.salvoSize or 1) / (weaponDef.reload or 1)
 			-- local color = colorConfig[weaponTypeMap[weaponType]].color
 			-- local fadeparams = colorConfig[weaponTypeMap[weaponType]].fadeparams
 

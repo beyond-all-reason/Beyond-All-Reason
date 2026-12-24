@@ -166,7 +166,9 @@ local function loadGadget(world)
 			GetTeamInfo = function(teamID)
 				return teamID, 0, false, true, "", teamID
 			end,
-			GetModOption = function() end,
+			GetModOptions = function()
+				return {}
+			end,
 			GetGroundExtremes = function()
 				return world.minHeight, 100, world.minHeight, 100
 			end,

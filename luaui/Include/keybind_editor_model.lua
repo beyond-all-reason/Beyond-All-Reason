@@ -579,6 +579,17 @@ function model.scanToKey(scan)
 	return key
 end
 
+-- Every key read before is read again, so scanKeys always holds what shippedPairs was built with.
+function model.rereadScanKeys()
+	local before = model.scanKeys
+	model.scanKeys = {}
+	for scan, key in pairs(before) do
+		if model.scanToKey(scan) ~= key then
+			model.shippedPairs = nil
+		end
+	end
+end
+
 -- Flagged when the game ships the two on one key - by design, so no clash of the player
 -- making. Hidden actions are left out: sharing a key with a listed one is how the catalog says
 -- they belong together.
@@ -1319,8 +1330,8 @@ end
 -- A preset with no known origin has nothing to have changed from, so the column entry comes
 -- and goes with it.
 function model.refreshBase()
-	-- Which pairs of actions the game itself puts on one key, in any shipped preset. Built
-	-- once, the shipped presets not changing.
+	-- Which pairs of actions the game itself puts on one key, in any shipped preset. Kept until
+	-- rereadScanKeys finds another OS layout, the shipped presets not changing.
 	if not model.shippedPairs then
 		local shipped = {}
 		for _, b in ipairs(profiles.builtins) do
@@ -2996,7 +3007,7 @@ function model.refresh()
 	model.ensureControls()
 	-- The hotkeys widget writes the profile store from a copy of its own.
 	profiles.invalidate()
-	model.scanKeys, model.shippedPairs = {}, nil
+	model.rereadScanKeys()
 	seedWorkingFromEngine()
 	model.resolvedCatalog = nil
 	-- Ahead of the picker, which labels its "new profile" entry from L.

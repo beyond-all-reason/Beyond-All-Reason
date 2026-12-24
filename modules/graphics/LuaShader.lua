@@ -780,16 +780,6 @@ end
 
 LuaShader.CheckShaderUpdates = CheckShaderUpdates
 
-local function lines(str)
-	local t = {}
-	local function helper(line)
-		table.insert(t, line)
-		return ""
-	end
-	helper((str:gsub("(.-)\r?\n", helper)))
-	return t
-end
-
 function LuaShader:CreateLineTable()
 	--[[
 	-- self.shaderParams ==
@@ -823,7 +813,7 @@ function LuaShader:CreateLineTable()
 		if self.shaderParams[shadertype] ~= nil then
 			local shaderLines = (self.shaderParams.definitions or "") .. self.shaderParams[shadertype]
 			local currentlinecount = 0
-			for i, line in ipairs(lines(shaderLines)) do
+			for i, line in ipairs(string.lines(shaderLines)) do
 				numtoline[currentlinecount] = string.format("%s:%i %s", shadertype, currentlinecount, line)
 				--Spring.Echo(currentlinecount, numtoline[currentlinecount] )
 				if line:find("#line ", nil, true) then
@@ -845,7 +835,7 @@ local function translateLines(alllines, errorcode)
 		return "The shader compilation error code was very short. This likely means a Linker error, check the [in] [out] blocks linking VS/GS/FS shaders to each other to make sure the structs match"
 	end
 	local result = ""
-	for _, line in pairs(lines(errorcode)) do
+	for _, line in pairs(string.lines(errorcode)) do
 		local pstart = line:find("(", nil, true)
 		local pend = line:find(")", nil, true)
 		local found = false
