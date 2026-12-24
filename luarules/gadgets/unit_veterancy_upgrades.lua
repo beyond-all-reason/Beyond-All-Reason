@@ -416,6 +416,8 @@ veterancyDefinitions.reload_then_damages = {
 		local unitDamageScale = getScaleFactor(unitDef, "damage", unitReloadScale)
 		if unitReloadScale <= 0 and unitDamageScale <= 0 then
 			return false
+		elseif unitReloadScale <= 0 then
+			return veterancyDefinitions.damages:add(unitDef, upgrades)
 		end
 
 		---@class VeterancyReloadDamagesUpgrade : VeterancyUpgrade
