@@ -202,6 +202,7 @@ describe("pve_nuke_controller", function()
 
 	it("keeps launching after a reload and stops when the launcher is captured or dies", function()
 		addUnit(1, TANK_DEF_ID, PLAYER_TEAM, 3000)
+		addUnit(2, TANK_DEF_ID, ENEMY_PLAYER_TEAM, 7000)
 		addUnit(101, TURRET_DEF_ID, PVE_TEAM, 800)
 		load("raptors")
 		run(FIRST_COOLDOWN + CELL_LOCK + 1)
@@ -213,6 +214,22 @@ describe("pve_nuke_controller", function()
 		orders = {}
 		run(3000)
 		assert.same({}, orders)
+	end)
+
+	it("never targets a unit that died, wherever it was in the list", function()
+		for unitID = 1, 4 do
+			addUnit(unitID, TANK_DEF_ID, PLAYER_TEAM, unitID * 2000)
+		end
+		load("raptors")
+		gadget:UnitDestroyed(2, TANK_DEF_ID, PLAYER_TEAM)
+		run(3000)
+		assert.same({ [2000] = true, [6000] = true, [8000] = true }, targetedPositions())
+
+		-- the last unit of the list took the place of the first dead one
+		gadget:UnitDestroyed(4, TANK_DEF_ID, PLAYER_TEAM)
+		orders = {}
+		run(6000)
+		assert.same({ [2000] = true, [6000] = true }, targetedPositions())
 	end)
 
 	it("launches again after three quarters of the reload time, with or without Gaia units around", function()

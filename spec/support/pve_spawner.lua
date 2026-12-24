@@ -3,6 +3,7 @@
 
 local RealUnitDefs = VFS.Include("spec/support/real_unit_defs.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local buildFunctions = VFS.Include("common/springUtilities/buildFunctions.lua")
 
 local MAP_SIZE = 4096
 local PLAYER_TEAM, PVE_TEAM, GAIA_TEAM = 0, 1, 2 -- each is alone in the ally team of the same number
@@ -145,14 +146,8 @@ end
 ---@param raw table<string, table>  defs as gamedata returns them
 ---@return PveSpawnerDefs
 function PveSpawner.defs(raw)
-	local names = {}
-	for name in pairs(raw) do
-		names[#names + 1] = name
-	end
-	table.sort(names)
-
 	local defs = { byID = {}, byName = {} }
-	for id, name in ipairs(names) do
+	for id, name in ipairs(table.sortedKeys(raw)) do
 		local def = engineDef(id, name, raw[name])
 		defs.byID[id] = def
 		defs.byName[name] = def
@@ -528,6 +523,7 @@ function PveSpawner.newGame(mode, defs, modOptions, engine)
 				GetRaptorAllyTeamID = always(PVE_TEAM),
 				GetScavTeamID = always(PVE_TEAM),
 				GetScavAllyTeamID = always(PVE_TEAM),
+				GetFootprintSize = buildFunctions.GetFootprintSize,
 			},
 		},
 		GG = {

@@ -90,6 +90,7 @@ if gadgetHandler:IsSyncedCode() then
 	local GetFeatureHealth = Spring.GetFeatureHealth
 	local GetFeatureDefID = Spring.GetFeatureDefID
 	local SpawnCEG = Spring.SpawnCEG
+	local GetFootprintSize = BAR.Utilities.GetFootprintSize
 
 	local mRandom = math.random
 	local math = math
@@ -187,6 +188,7 @@ if gadgetHandler:IsSyncedCode() then
 	local unitSquadTable = {}
 	local squadTargetsByEcoWeight = {}
 	local unitTargetPool = {}
+	local squadsToManage = false -- whether a squad may have no target unit, or a target it was not ordered to yet
 	local unitCowardCooldown = {}
 	local unitTeleportCooldown = {}
 	local squadCreationQueue = {
@@ -231,8 +233,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local teams = GetTeamList()
 	for _, teamID in ipairs(teams) do
-		local teamLuaAI = GetTeamLuaAI(teamID)
-		if teamID ~= raptorTeamID then
+		if teamID ~= raptorTeamID and not select(3, GetTeamInfo(teamID, false)) then -- dead ones are listed after a reload
 			humanTeams[teamID] = true
 		end
 	end
@@ -310,7 +311,6 @@ if gadgetHandler:IsSyncedCode() then
 	local function getRandomTarget(units)
 		local target = units:GetRandom()
 		if ValidUnitID(target) and not GetUnitIsDead(target) and not GetUnitNeutral(target) then
-			-- Spring.Echo("Targeting eco: found " .. UnitDefs[Spring.GetUnitDefID(target)].name);
 			return target
 		end
 	end
@@ -487,7 +487,8 @@ if gadgetHandler:IsSyncedCode() then
 		if modOptions.disable_fogofwar then
 			return true -- without fog of war VisibilityCheck looks for units there, not at the LoS
 		end
-		return not positionCheckLibrary.VisibilityCheck(x, y, z, spread, raptorAllyTeamID, true, false, false) -- true when not seen
+		-- VisibilityCheck is true when the position is not seen
+		return not positionCheckLibrary.VisibilityCheck(x, y, z, spread, raptorAllyTeamID, true, false, false)
 	end
 
 	--[[
@@ -655,6 +656,7 @@ if gadgetHandler:IsSyncedCode() then
 		local pos, pickedTarget = getRandomEnemyPos()
 		--Spring.Echo(pos.x, pos.y, pos.z, pickedTarget)
 		unitTargetPool[squadID] = pickedTarget
+		squadsToManage = true
 		squadsTable[squadID].target = pos
 		-- Spring.MarkerAddPoint (squadsTable[squadID].target.x, squadsTable[squadID].target.y, squadsTable[squadID].target.z, "Squad #" .. squadID .. " target")
 		local targetx, targety, targetz =
@@ -726,15 +728,26 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function manageAllSquads() -- Looks for a target for squads that found none, and orders one squad that got a new one
+		if not squadsToManage then
+			return
+		end
+		squadsToManage = false
 		local gaveOrders = false
 		for i = 1, #squadsTable do
-			if unitTargetPool[i] == nil and mRandom(1, 100) == 1 then
-				refreshSquad(i)
+			if unitTargetPool[i] == nil then
+				squadsToManage = true
+				if mRandom(1, 100) == 1 then
+					refreshSquad(i)
+				end
 			end
-			if not gaveOrders and squadsTable[i].squadNeedsRefresh and #squadsTable[i].squadUnits > 0 then
-				local target = squadsTable[i].target
-				squadCommanderGiveOrders(i, target.x, target.y, target.z)
-				gaveOrders = true
+			if squadsTable[i].squadNeedsRefresh and #squadsTable[i].squadUnits > 0 then
+				if gaveOrders then
+					squadsToManage = true
+				else
+					local target = squadsTable[i].target
+					squadCommanderGiveOrders(i, target.x, target.y, target.z)
+					gaveOrders = true
+				end
 			end
 		end
 	end
@@ -863,7 +876,7 @@ if gadgetHandler:IsSyncedCode() then
 			local canSpawnBurrow = false
 			local spread = config.burrowSize * 1.5
 			local spawnPosX, spawnPosY, spawnPosZ
-			-- During the grace period hives spread as much as they can.
+			-- No hives on scum during the grace period, so that they spread out, and never with "avoid" (avoid players).
 			local avoidScum = config.burrowSpawnType == "avoid" or GetGameSeconds < config.gracePeriodInitial * 0.9
 
 			if config.useScum and not avoidScum and config.burrowSpawnType ~= "alwaysbox" then -- Attempt #1, find position in creep/scum
@@ -1057,7 +1070,7 @@ if gadgetHandler:IsSyncedCode() then
 				if not GG.UnitTypeLimits.IsAtLimit(raptorTeamID, config.burrowDef) then
 					local burrowID =
 						CreateUnit(config.burrowName, spawnPosX, spawnPosY, spawnPosZ, mRandom(0, 3), raptorTeamID)
-					if burrowID then
+					if burrowID and not GetUnitIsDead(burrowID) then -- another gadget can destroy it on creation
 						SetupBurrow(burrowID, spawnPosX, spawnPosY, spawnPosZ)
 					end
 				end
@@ -1665,12 +1678,8 @@ if gadgetHandler:IsSyncedCode() then
 						then
 							if i <= numOfTurrets or mRandom() <= numOfTurrets % 1 then
 								local attempts = 0
-								local footprintX = UnitDefNames[uName].xsize -- why the fuck is this footprint *2??????
-								local footprintZ = UnitDefNames[uName].zsize -- why the fuck is this footprint *2??????
-								local footprintAvg = 128
-								if footprintX and footprintZ then
-									footprintAvg = (footprintX + footprintZ) * 4 -- this is about (8 + 8) * 4 == 64 on average
-								end
+								local width, depth = GetFootprintSize(UnitDefNames[uName])
+								local footprintAvg = (width + depth) / 2 -- about 64
 								repeat
 									attempts = attempts + 1
 									local turretUnitID, spawnPosX, spawnPosY, spawnPosZ =
@@ -2619,9 +2628,22 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function forgetBurrow(unitID)
+		burrows[unitID] = nil
+		for i = spawnQueueIndex, #spawnQueue do
+			if spawnQueue[i].burrow == unitID then
+				spawnQueue[i].burrow = nil -- getRaptorSpawnLoc finds no position without it, so the entry is skipped
+			end
+		end
+		SetGameRulesParam("raptor_hiveCount", SetCount(burrows))
+	end
+
 	function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
 		if oldTeam == raptorTeamID then -- its new owner commands it
 			leaveSquad(unitID)
+			if burrows[unitID] then
+				forgetBurrow(unitID)
+			end
 		end
 	end
 
@@ -2689,21 +2711,10 @@ if gadgetHandler:IsSyncedCode() then
 						-- kill raptor team
 						KillTeam(raptorTeamID)
 
-						-- check if scavengers are in the same allyteam and alive
-						local scavengersFoundAlive = false
-						for _, teamID in ipairs(GetTeamList(raptorAllyTeamID)) do
-							local luaAI = GetTeamLuaAI(teamID)
-							if luaAI and luaAI:find("Scavengers") and not select(3, GetTeamInfo(teamID, false)) then
-								scavengersFoundAlive = true
-							end
-						end
-
 						-- kill whole allyteam
-						if not scavengersFoundAlive then
-							for _, teamID in ipairs(GetTeamList(raptorAllyTeamID)) do
-								if not select(3, GetTeamInfo(teamID, false)) then
-									KillTeam(teamID)
-								end
+						for _, teamID in ipairs(GetTeamList(raptorAllyTeamID)) do
+							if not select(3, GetTeamInfo(teamID, false)) then
+								KillTeam(teamID)
 							end
 						end
 					end
@@ -2715,19 +2726,11 @@ if gadgetHandler:IsSyncedCode() then
 			local kills = GetGameRulesParam(config.burrowName .. "Kills") or 0
 			SetGameRulesParam(config.burrowName .. "Kills", kills + 1)
 
-			burrows[unitID] = nil
 			if attackerID and GetUnitTeam(attackerID) ~= raptorTeamID then
 				playerAggression = playerAggression + (config.angerBonus / config.raptorSpawnMultiplier)
 				config.maxXP = config.maxXP * 1.01
 			end
-
-			for i = spawnQueueIndex, #spawnQueue do
-				if spawnQueue[i].burrow == unitID then
-					spawnQueue[i].burrow = nil -- getRaptorSpawnLoc finds no position without it, so the entry is skipped
-				end
-			end
-
-			SetGameRulesParam("raptor_hiveCount", SetCount(burrows))
+			forgetBurrow(unitID)
 		elseif
 			unitTeam == raptorTeamID
 			and UnitDefs[unitDefID].isBuilding

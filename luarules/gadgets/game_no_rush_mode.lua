@@ -57,16 +57,10 @@ local CommandsToCatchFeature = { -- CMDTYPES: ICON_UNIT_FEATURE_OR_AREA
 	[CMD.RESURRECT] = true,
 }
 
-local LuaAIsToExclude = {
-	ScavengersAI = true,
-	RaptorsAI = true,
-}
-
 local TeamIDsToExclude = {} -- dynamically filled below
 
 for _, teamID in ipairs(Spring.GetTeamList()) do
-	local teamLuaAI = Spring.GetTeamLuaAI(teamID)
-	if teamLuaAI and LuaAIsToExclude[teamLuaAI] then
+	if BAR.Utilities.IsPvETeam(teamID) then
 		TeamIDsToExclude[teamID] = true
 	end
 end

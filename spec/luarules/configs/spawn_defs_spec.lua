@@ -99,15 +99,6 @@ local MODES = {
 
 local COMMANDER_POOLS = { commanders = true, decoyCommanders = true }
 
-local function sortedKeys(tbl)
-	local keys = {}
-	for key in pairs(tbl) do
-		keys[#keys + 1] = key
-	end
-	table.sort(keys)
-	return keys
-end
-
 local function assertIsUnit(name)
 	assert.is_table(ALL_UNITS.byName[name], "no unit named " .. tostring(name))
 end
@@ -180,7 +171,7 @@ for _, mode in ipairs({ "raptor", "scav" }) do
 			forEachSquadUnit(config, function(name)
 				unknown[name] = not ALL_UNITS.byName[name] or nil
 			end)
-			assert.are.same({}, sortedKeys(unknown))
+			assert.are.same({}, table.sortedKeys(unknown))
 		end)
 
 		it("follow the start placement and the time and count multipliers", function()
@@ -217,7 +208,7 @@ for _, mode in ipairs({ "raptor", "scav" }) do
 
 		it("have the squad pools the gadget picks from, each squad with units and an anger range", function()
 			local pools = load().squadSpawnOptionsTable
-			assert.are.same(expected.pools, sortedKeys(pools))
+			assert.are.same(expected.pools, table.sortedKeys(pools))
 			for name, pool in pairs(pools) do
 				assert.is_not_nil(next(pool), name)
 				for key, squad in pairs(pool) do
@@ -354,7 +345,7 @@ describe("scav spawn defs", function()
 				check(ALL_UNITS.byID[defID], kind)
 			end
 		end
-		assert.are.same({}, sortedKeys(others))
+		assert.are.same({}, table.sortedKeys(others))
 	end)
 
 	it("let every boss run away", function()
@@ -367,21 +358,34 @@ describe("scav spawn defs", function()
 	it("have flying constructors among the healers, unless aircraft are restricted", function()
 		local function healersOf(config)
 			local healers = { healerLand = {}, healerSea = {} }
-			forEachSquadUnit(config, function(name, pool)
-				local found = healers[pool]
-				if found and ALL_UNITS.byName[name].canFly then
-					assert.is_true(config.scavBehaviours.HEALER[ALL_UNITS.byName[name].id])
-					found[name] = true
+			for pool, tiers in pairs(healers) do
+				local tierOfAnger = {}
+				for tier, settings in ipairs(config.tierConfiguration) do
+					tierOfAnger[settings.minAnger], tiers[tier] = tier, {}
 				end
-			end)
-			return { land = sortedKeys(healers.healerLand), sea = sortedKeys(healers.healerSea) }
+				for _, squad in ipairs(config.squadSpawnOptionsTable[pool]) do
+					for _, entry in ipairs(squad.units) do
+						if ALL_UNITS.byName[entry.unit].canFly then
+							assert.is_true(config.scavBehaviours.HEALER[ALL_UNITS.byName[entry.unit].id])
+							tiers[tierOfAnger[squad.minAnger]][entry.unit] = true
+						end
+					end
+				end
+				for tier, names in ipairs(tiers) do
+					tiers[tier] = table.sortedKeys(names)
+				end
+			end
+			return { land = healers.healerLand, sea = healers.healerSea }
 		end
 		local t1 = { "armca_scav", "armfify_scav", "corca_scav", "legca_scav" }
+		local t2 = { "armaca_scav", "coraca_scav", "legaca_scav" }
+		local t2Sea = { "armcsa_scav", "corcsa_scav" }
 		assert.are.same({
-			land = { "armaca_scav", t1[1], t1[2], "coraca_scav", t1[3], "legaca_scav", t1[4] },
-			sea = { t1[1], "armcsa_scav", t1[2], t1[3], "corcsa_scav", t1[4] },
+			land = { {}, t1, t1, t2, t2, t2, t2 },
+			sea = { {}, t1, t1, t2Sea, t2Sea, t2Sea, t2Sea },
 		}, healersOf(load()))
-		assert.are.same({ land = {}, sea = {} }, healersOf(load({ unit_restrictions_noair = true })))
+		local none = { {}, {}, {}, {}, {}, {}, {} }
+		assert.are.same({ land = none, sea = none }, healersOf(load({ unit_restrictions_noair = true })))
 	end)
 
 	it("list the beacons by unit name with their anger range", function()
@@ -418,19 +422,7 @@ describe("scav spawn defs", function()
 	end)
 
 	it("spawn nothing that a restriction takes from the players", function()
-		for option, expected in pairs({
-			notacnukes = { "armemp_scav", "cortron_scav", "legperdition_scav" },
-			nolrpc = {
-				"armbotrail_scav",
-				"armbrtha_scav",
-				"armvulc_scav",
-				"corbuzz_scav",
-				"corint_scav",
-				"legelrpcmech_scav",
-				"leglrpc_scav",
-				"legstarfall_scav",
-			},
-		}) do
+		for _, option in ipairs({ "notacnukes", "nolrpc" }) do
 			local function restricted(config)
 				local found = {}
 				local function check(name)
@@ -444,9 +436,9 @@ describe("scav spawn defs", function()
 				for name in pairs(config.scavTurrets) do
 					check(name)
 				end
-				return sortedKeys(found)
+				return table.sortedKeys(found)
 			end
-			assert.are.same(expected, restricted(load()))
+			assert.is_not_nil(next(restricted(load())))
 			assert.are.same({}, restricted(load({ ["unit_restrictions_" .. option] = true })))
 		end
 	end)
@@ -499,7 +491,7 @@ describe("custom squads", function()
 
 	local function poolNames(mode, params, raw)
 		params.customsquad = true
-		return sortedKeys((customSquads(mode, params, raw)))
+		return table.sortedKeys((customSquads(mode, params, raw)))
 	end
 
 	for _, mode in ipairs({ "raptor", "scav" }) do

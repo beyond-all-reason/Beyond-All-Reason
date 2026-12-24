@@ -64,6 +64,7 @@ if gadgetHandler:IsSyncedCode() then
 	local SetUnitHealth = Spring.SetUnitHealth
 	local TransferUnit = Spring.TransferUnit
 	local GetUnitBuildFacing = Spring.GetUnitBuildFacing
+	local GetFootprintSize = BAR.Utilities.GetFootprintSize
 
 	local mRandom = math.random
 	local math = math
@@ -161,7 +162,11 @@ if gadgetHandler:IsSyncedCode() then
 		return WorkQueue.newQueue("scavSpawnQueue", 2, maxSpawnDelay)
 	end
 	local spawnQueue = newSpawnQueue()
-	local deathQueue = {}
+	local function newTurretQueue()
+		return WorkQueue.newQueue("scavTurretQueue", 1, 60)
+	end
+	local turretQueue = newTurretQueue() -- structures of turret waves that have no place yet
+	local deathQueue = WorkQueue.newQueue("scavDeathQueue", 3, 300) -- units of squads whose life is over
 	local bossResistance = {}
 	local bossStagger = {
 		Health = config.bossStagger.health,
@@ -251,7 +256,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local teams = GetTeamList()
 	for _, teamID in ipairs(teams) do
-		if teamID ~= scavTeamID then
+		if teamID ~= scavTeamID and not select(3, Spring.GetTeamInfo(teamID, false)) then -- some are dead after a reload
 			humanTeams[teamID] = true
 		end
 	end
@@ -502,34 +507,35 @@ if gadgetHandler:IsSyncedCode() then
 			end
 			-- Spring.Echo("SquadLifeReport - SquadID: #".. i .. ", LifetimeRemaining: ".. squadsTable[i].squadLife)
 
-			if squadsTable[i].squadLife <= 0 then -- not only 0: with too few burrows a squad outlives it
+			-- below 0 when there were too few burrows at the end of its life
+			if squadsTable[i].squadLife <= 0 and not squadsTable[i].squadExpired then
 				-- Spring.Echo("Life is 0, time to do some killing")
 				if #squadsTable[i].squadUnits > 0 and burrowCount > 2 then
+					squadsTable[i].squadExpired = true
 					if squadsTable[i].squadBurrow and nSpawnedBosses == 0 then
 						if Spring.GetUnitIsDead(squadsTable[i].squadBurrow) == false then
 							squadsTable[i].squadBurrow = nil
 						end
 					end
 					-- Spring.Echo("There are some units to kill, so let's kill them")
-					-- Spring.Echo("----------------------------------------------------------------------------------------------------------------------------")
-					local destroyQueue = {}
-					for j, unitID in pairs(squadsTable[i].squadUnits) do
-						if unitID then
-							destroyQueue[#destroyQueue + 1] = unitID
-							-- Spring.Echo("Killing old unit. ID: ".. unitID .. ", Name:" .. UnitDefs[Spring.GetUnitDefID(unitID)].name)
-						end
+					for _, unitID in ipairs(squadsTable[i].squadUnits) do
+						WorkQueue.push(deathQueue, { unitID = unitID, squad = squadsTable[i] })
 					end
-					for j = 1, #destroyQueue do
-						-- Spring.Echo("Destroying Unit. ID: ".. unitID .. ", Name:" .. UnitDefs[Spring.GetUnitDefID(unitID)].name)
-						if Spring.GetUnitTeam(destroyQueue[j]) == scavTeamID then
-							DestroyUnit(destroyQueue[j], true, false)
-						end
-					end
-					destroyQueue = nil
-					-- Spring.Echo("----------------------------------------------------------------------------------------------------------------------------")
 				end
 			end
 		end
+	end
+
+	local function killExpiredUnit(expired)
+		local squadID = unitSquadTable[expired.unitID]
+		if not squadID or squadsTable[squadID] ~= expired.squad then
+			return 0 -- dead or given away since then; another unit can have its ID
+		end
+		DestroyUnit(expired.unitID, true, false)
+	end
+
+	function killExpiredUnits()
+		WorkQueue.drain(deathQueue, killExpiredUnit)
 	end
 
 	function squadUnitGiveOrders(unitID, role, targetx, targety, targetz)
@@ -1079,7 +1085,7 @@ if gadgetHandler:IsSyncedCode() then
 		return squadCounter
 	end
 
-	function publishBurrowCount()
+	local function publishBurrowCount()
 		SetGameRulesParam("scav_hiveCount", SetCount(burrows) - SetCount(bossIDs)) -- a living boss is in burrows too
 	end
 
@@ -2082,6 +2088,47 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function canAddTurret(unitDefName, maxAllowedToSpawn)
+		local unitDefID = UnitDefNames[unitDefName].id
+		return Spring.GetTeamUnitDefCount(scavTeamID, unitDefID) <= maxAllowedToSpawn
+			and not GG.UnitTypeLimits.IsAtLimit(scavTeamID, unitDefID)
+	end
+
+	local function placeTurret(turret)
+		local uName = turret.unitName
+		if not canAddTurret(uName, turret.maxAllowedToSpawn) then -- those placed since the wave count too
+			return 0
+		end
+		local width, depth = GetFootprintSize(UnitDefNames[uName])
+		local attempts = 0
+		repeat
+			attempts = attempts + 1
+			local turretUnitID, spawnPosX, spawnPosY, spawnPosZ =
+				spawnCreepStructure(uName, turret.settings, (width + depth) / 2 + 32)
+			if turretUnitID then
+				setScavXP(turretUnitID)
+				if UnitDefNames[uName].isFactory then
+					Spring.GiveOrderToUnit(turretUnitID, CMD.FIGHT, {
+						spawnPosX + mRandom(-256, 256),
+						spawnPosY,
+						spawnPosZ + mRandom(-256, 256),
+					}, { "meta" })
+				elseif UnitDefNames[uName].isBuilder then -- only with tweakdefs, our own turrets cannot build
+					Spring.GiveOrderToUnit(turretUnitID, CMD.PATROL, {
+						spawnPosX + mRandom(-128, 128),
+						spawnPosY,
+						spawnPosZ + mRandom(-128, 128),
+					}, { "meta" })
+				end
+			end
+		until turretUnitID or attempts > 10
+	end
+
+	-- Not all in the frame of their wave: the engine levels the ground under each, which takes over a millisecond.
+	function placeTurrets()
+		WorkQueue.drain(turretQueue, placeTurret)
+	end
+
 	function spawnCreepStructuresWave()
 		for uName, uSettings in pairs(config.scavTurrets) do
 			if not uSettings.maxBossAnger then
@@ -2117,32 +2164,13 @@ if gadgetHandler:IsSyncedCode() then
 					if
 						mRandom() < config.spawnChance * math.min((GetGameSeconds / config.gracePeriodInitial), 1)
 						and UnitDefNames[uName]
-						and (Spring.GetTeamUnitDefCount(scavTeamID, UnitDefNames[uName].id) <= maxAllowedToSpawn)
-						and not GG.UnitTypeLimits.IsAtLimit(scavTeamID, UnitDefNames[uName].id)
+						and canAddTurret(uName, maxAllowedToSpawn)
 					then
 						if i <= numOfTurrets or math.random() <= numOfTurrets % 1 then
-							local attempts = 0
-							local footprintX = UnitDefNames[uName].xsize -- why the fuck is this footprint *2??????
-							local footprintZ = UnitDefNames[uName].zsize -- why the fuck is this footprint *2??????
-							local footprintAvg = 128
-							if footprintX and footprintZ then
-								footprintAvg = (footprintX + footprintZ) * 4
-							end
-							repeat
-								attempts = attempts + 1
-								local turretUnitID, spawnPosX, spawnPosY, spawnPosZ =
-									spawnCreepStructure(uName, uSettings, footprintAvg + 32)
-								if turretUnitID then
-									setScavXP(turretUnitID)
-									if UnitDefNames[uName].isFactory then
-										Spring.GiveOrderToUnit(turretUnitID, CMD.FIGHT, {
-											spawnPosX + mRandom(-256, 256),
-											spawnPosY,
-											spawnPosZ + mRandom(-256, 256),
-										}, { "meta" })
-									end
-								end
-							until turretUnitID or attempts > 10
+							WorkQueue.push(
+								turretQueue,
+								{ unitName = uName, settings = uSettings, maxAllowedToSpawn = maxAllowedToSpawn }
+							)
 						end
 					end
 				end
@@ -2346,6 +2374,12 @@ if gadgetHandler:IsSyncedCode() then
 		return damage, 1
 	end
 
+	-- A jump away from its meal costs the boss most of its hunger, and it gets no other order while it eats.
+	local function isEating(unitID)
+		return Spring.GetUnitRulesParam(unitID, "scavboss_eating") == 1
+			or (Spring.GetUnitRulesParam(unitID, "scavboss_feed_state") or 0) > 0
+	end
+
 	UnitReactionsTimeout = {}
 	UnitLifetimeResetTimeout = {}
 	function gadget:UnitDamaged(
@@ -2414,7 +2448,7 @@ if gadgetHandler:IsSyncedCode() then
 			then
 				UnitReactionsTimeout[unitID] = GetGameSeconds
 				local curH, maxH = GetUnitHealth(unitID)
-				if curH and maxH and curH < (maxH * 0.8) then
+				if curH and maxH and curH < (maxH * 0.8) and not isEating(unitID) then
 					local ax, ay, az = GetUnitPosition(attackerID)
 					local x, y, z = GetUnitPosition(unitID)
 					if x and ax then
@@ -2642,15 +2676,9 @@ if gadgetHandler:IsSyncedCode() then
 				squadCreationQueue.role = "artillery"
 				squadCreationQueue.regroupenabled = false
 			end
-			if UnitDefNames[defs.unitName].canFly then
-				squadCreationQueue.role = "aircraft"
-				squadCreationQueue.regroupenabled = false
-				if squadCreationQueue.life < math.ceil(100 * modOptions.scav_spawntimemult) then
-					squadCreationQueue.life = math.ceil(100 * modOptions.scav_spawntimemult)
-				end
-			end
-			if config.scavBehaviours.KAMIKAZE[UnitDefNames[defs.unitName].id] then -- flying ones too
-				squadCreationQueue.role = "kamikaze"
+			local isKamikaze = config.scavBehaviours.KAMIKAZE[UnitDefNames[defs.unitName].id]
+			if isKamikaze or UnitDefNames[defs.unitName].canFly then
+				squadCreationQueue.role = isKamikaze and "kamikaze" or "aircraft"
 				squadCreationQueue.regroupenabled = false
 				if squadCreationQueue.life < math.ceil(100 * modOptions.scav_spawntimemult) then
 					squadCreationQueue.life = math.ceil(100 * modOptions.scav_spawntimemult)
@@ -2690,6 +2718,7 @@ if gadgetHandler:IsSyncedCode() then
 				createSquad(bossSquad)
 				if nSpawnedBosses == 1 then -- the escort of the first boss waits in it when the next ones come
 					spawnQueue = newSpawnQueue()
+					turretQueue = newTurretQueue()
 				end
 				scavEvent("boss") -- notify unsynced about boss spawn
 				local _, bossMaxHP = GetUnitHealth(bossID)
@@ -2777,16 +2806,11 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		swapUnits()
+		killExpiredUnits()
 
 		local scavTeamUnitCount = GetTeamUnitCount(scavTeamID) or 0
 		if scavTeamUnitCount < scavUnitCap then
 			SpawnScavs()
-		end
-
-		for unitID, defs in pairs(deathQueue) do
-			if ValidUnitID(unitID) and not GetUnitIsDead(unitID) then
-				DestroyUnit(unitID, defs.selfd or false, defs.reclaimed or false)
-			end
 		end
 
 		if n % 30 == 16 then
@@ -2882,6 +2906,7 @@ if gadgetHandler:IsSyncedCode() then
 			turretWaveRequested = false
 			spawnCreepStructuresWave()
 		end
+		placeTurrets()
 		local squadID = ((n % (#squadsTable * 3)) + 1) / 3 --*3 and /3 for lowering the rate of commands
 		if squadID and squadsTable[squadID] and squadsTable[squadID].squadRegroupEnabled then
 			local targetx, targety, targetz =

@@ -17,7 +17,6 @@ local UNDECLARED = {
 	battle_royale_shrinktime = true,
 	battle_royale_starttime = true,
 	-- PvE spawners
-	playableraptors = true,
 	pve_rework = true,
 	raptor_swarmmode = true,
 	scav_swarmmode = true,

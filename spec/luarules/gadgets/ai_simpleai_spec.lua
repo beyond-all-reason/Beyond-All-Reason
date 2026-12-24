@@ -446,6 +446,29 @@ describe("SimpleAI builders", function()
 		assert.are.equal(0, #buildOrders(world, TORPEDO_LAUNCHER))
 	end)
 
+	it("never pick a unit on the list of bad units", function()
+		local names = { "armdl", "cordl", "legctl", "armtl" }
+		local world = newWorld({ unitDefs = table.shallowCopy(UNIT_DEFS) })
+		local buildOptions = {}
+		for i, name in ipairs(names) do
+			buildOptions[i] = 20 + i
+			world.unitDefs[20 + i] = buildingDef(name, { weapons = { { weaponDef = 1 } } })
+		end
+		world.unitDefs[CONSTRUCTOR] = unitDef("con", { canMove = true, isBuilder = true, buildOptions = buildOptions })
+		addUnit(world, 1, CONSTRUCTOR, 0)
+		addUnit(world, 2, SOLAR, 0)
+		local gadget = loadGadget(world)
+		for turn = 1, 200 do
+			runTurn(gadget, turn)
+		end
+
+		local ordered = {}
+		for i, name in ipairs(names) do
+			ordered[name] = #buildOrders(world, buildOptions[i]) > 0
+		end
+		assert.are.same({ armdl = false, cordl = false, legctl = false, armtl = true }, ordered)
+	end)
+
 	it("pick water buildings on a map with water", function()
 		local world = newWorld({ energy = 0.1, minHeight = -100 })
 		addUnit(world, 1, CONSTRUCTOR, 0)

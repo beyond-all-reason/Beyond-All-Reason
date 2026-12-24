@@ -120,15 +120,7 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	end
 end
 
-local scavengerAITeamID = 999
-local teams = Spring.GetTeamList()
-for i = 1, #teams do
-	local luaAI = Spring.GetTeamLuaAI(teams[i])
-	if luaAI and luaAI ~= "" and string.sub(luaAI, 1, 12) == "ScavengersAI" then
-		scavengerAITeamID = i - 1
-		break
-	end
-end
+local scavengerAITeamID = BAR.Utilities.GetScavTeamID()
 
 function gadget:Explosion_GetWantedWeaponDef()
 	return wantedList

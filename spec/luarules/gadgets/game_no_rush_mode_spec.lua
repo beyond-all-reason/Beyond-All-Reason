@@ -181,6 +181,7 @@ local function startGame(options)
 				end,
 			},
 		})
+		env.BAR.Utilities.IsPvETeam = SpecEnv.include(env, "common/springUtilities/teamFunctions.lua").IsPvETeam
 		SpecEnv.include(env, path)
 
 		return env.gadget
@@ -281,11 +282,21 @@ describe("game_no_rush_mode", function()
 			assert.is_false(game.isProtected(0, WEST_X))
 		end)
 
-		it("leaves raptor and scavenger commands alone", function()
-			local game = startGame({ boxes = { WEST, EAST }, luaAIs = { [1] = "ScavengersAI" } })
+		it("leaves raptor and scavenger commands alone, and those of no other Lua AI", function()
+			local unrestricted = {}
+			for _, luaAI in ipairs(VFS.Include("luaai.lua")) do
+				local game = startGame({ boxes = { WEST, EAST }, luaAIs = { [1] = luaAI.name } })
+				unrestricted[luaAI.name] = game.allowsMove(1, WEST_X)
+				assert.is_false(game.allowsMove(0, EAST_X))
+			end
 
-			assert.is_true(game.allowsMove(1, WEST_X))
-			assert.is_false(game.allowsMove(0, EAST_X))
+			assert.are.same({
+				SimpleAI = false,
+				SimpleDefenderAI = false,
+				SimpleConstructorAI = false,
+				ScavengersAI = true,
+				RaptorsAI = true,
+			}, unrestricted)
 		end)
 	end)
 

@@ -97,12 +97,12 @@ local newSweep, sweep = workQueue.newSweep, workQueue.sweep
 -- (note that transports, stockpilers and objects/walls are auto skipped)
 local BadUnitsList = {}
 if Game.gameShortName == "BYAR" then
-	BadUnitsList = {
+	BadUnitsList = table.toSet({
 		-- some depth charge launchers
 		"armdl",
 		"cordl",
 		"legctl",
-	}
+	})
 end
 
 local function RandomChoice(self)
@@ -153,13 +153,7 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 		isCommander[unitDefID] = { unitDef.xsize, unitDef.zsize }
 	end
 
-	local skip = false
-	for a = 1, #BadUnitsList do
-		if BadUnitsList[a] == unitDef.name then
-			skip = true
-			break
-		end
-	end
+	local skip = BadUnitsList[unitDef.name] or false
 
 	-- minelayers
 	if unitDef.customParams.minesweeper then
