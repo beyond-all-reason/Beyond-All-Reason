@@ -180,6 +180,7 @@
 - [Fixed] 
   - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
   - Zombie wrecks could still rise as a whole pack instead of a single unit, mostly when a weapon reduced the wreck to a heap or when several zombies of one type died close together.
+  - Advanced Construction Turret hitboxes match their models. They reached above the Armada and Legion ones and left the top of the Cortex one uncovered.
 
 # November
 - [Zombies]
