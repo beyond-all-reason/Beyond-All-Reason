@@ -8,7 +8,7 @@ function gadget:GetInfo()
 		date = "",
 		license = "WTFPL",
 		layer = 0,
-		enabled = true,
+		enabled = not Spring.GetModOptions().veterancy_upgrades,
 	}
 end
 
@@ -21,7 +21,7 @@ local setUnitWeaponModifier -- see api_unit_attributes
 local rangeXPScaleByDef = {} ---@type table<UnitDefID, number?>
 
 for unitDefID, unitDef in pairs(UnitDefs) do
-	rangeXPScaleByDef[unitDefID] = tonumber(unitDef.customParams.rangexpscale)
+	rangeXPScaleByDef[unitDefID] = tonumber(unitDef.customParams.veterancy_range)
 end
 
 function gadget:Initialize()

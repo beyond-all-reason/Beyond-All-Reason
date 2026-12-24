@@ -121,6 +121,7 @@ local spGetUnitHealth = Spring.GetUnitHealth
 local spGetUnitResources = Spring.GetUnitResources
 local spGetUnitExperience = Spring.GetUnitExperience
 local spGetUnitWeaponState = Spring.GetUnitWeaponState
+local spGetUnitWeaponDamages = Spring.GetUnitWeaponDamages
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spColorString = BAR.Utilities.Color.ToString
 
@@ -609,6 +610,12 @@ local function refreshUnitInfo()
 		end
 		if unitDefInfo[unitDefID].mainWeapon == 0 then
 			unitDefInfo[unitDefID].mainWeapon = 1 -- All the unit's weapons were fakes.
+		end
+		if unitDefInfo[unitDefID].mainWeapon then
+			local damages = WeaponDefs[weapons[unitDefInfo[unitDefID].mainWeapon].weaponDef].damages
+			local armorType = damages[0] > 0 and 0 or armorIndex.vtol
+			unitDefInfo[unitDefID].mainWeaponArmorType = armorType
+			unitDefInfo[unitDefID].mainWeaponDamage = damages[armorType]
 		end
 
 		if
@@ -2332,6 +2339,7 @@ local function drawUnitInfo()
 
 		if unitDefInfo[displayUnitDefID].weapons then
 			local reloadTimeSpeedup = 1.0
+			local damageFactor = 1.0
 			local currentReloadTime = unitDefInfo[displayUnitDefID].reloadTime
 			if exp and exp > 0.009 then
 				addTextInfo(BAR.I18N("ui.info.xp"), round(exp, 2))
@@ -2350,29 +2358,44 @@ local function drawUnitInfo()
 						end
 					end
 				end
+				local mainWeaponDamage = unitDefInfo[displayUnitDefID].mainWeaponDamage
+				local currentDamage = mainWeaponDamage > 0
+					and spGetUnitWeaponDamages(
+						displayUnitID,
+						unitDefInfo[displayUnitDefID].mainWeapon,
+						unitDefInfo[displayUnitDefID].mainWeaponArmorType
+					)
+				if currentDamage then
+					damageFactor = currentDamage / mainWeaponDamage
+					local damageBonusPercentage = tonumber(round((damageFactor - 1) * 100, 0))
+					if damageBonusPercentage > 0 then
+						addTextInfo(BAR.I18N("ui.info.damages"), "+" .. damageBonusPercentage .. "%")
+					end
+				end
 			end
+			local dpsMultiplier = damageFactor / reloadTimeSpeedup
 
 			-- basic dps display
 			if mindps and mindps > 0 and mindps == maxdps then
-				local dps = round(mindps / reloadTimeSpeedup, 0)
+				local dps = round(mindps * dpsMultiplier, 0)
 				addTextInfo(BAR.I18N("ui.info.dps"), dps)
 
 			-- dps range
 			elseif mindps ~= maxdps then
-				local min = round(mindps / reloadTimeSpeedup, 0)
-				local max = round(maxdps / reloadTimeSpeedup, 0)
+				local min = round(mindps * dpsMultiplier, 0)
+				local max = round(maxdps * dpsMultiplier, 0)
 				addTextInfo("DPS", min .. "-" .. max)
 			end
 
 			-- emp dps display
 			if minemp and minemp > 0 and minemp == maxemp then
-				local emp = round(minemp / reloadTimeSpeedup, 0)
+				local emp = round(minemp * dpsMultiplier, 0)
 				addTextInfo("DPS(EMP)", emp)
 
 			-- more emp dps
 			elseif minemp ~= maxemp then
-				local min = round(minemp / reloadTimeSpeedup, 0)
-				local max = round(maxemp / reloadTimeSpeedup, 0)
+				local min = round(minemp * dpsMultiplier, 0)
+				local max = round(maxemp * dpsMultiplier, 0)
 				addTextInfo("DPS(EMP)", min .. "-" .. max)
 			end
 

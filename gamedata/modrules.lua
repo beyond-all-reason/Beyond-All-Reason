@@ -21,7 +21,7 @@ XPValues = {
 }
 
 if Spring.GetModOptions().veterancy_upgrades then
-	XPValues.powerScale  = 0
+	XPValues.powerScale = 0
 	XPValues.healthScale = 0
 	XPValues.reloadScale = 0
 end

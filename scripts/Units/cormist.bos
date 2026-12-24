@@ -39,6 +39,14 @@ Create()
 SetMaxReloadTime(reloadMS)
 {
 	reload_time_max = reloadMS;
+	if (!reload_time_1)
+	{
+		reload_time_1 = reloadMS;
+	}
+	if (!reload_time_2)
+	{
+		reload_time_2 = reloadMS;
+	}
 }
 
 SetReloadTime1(reloadMS)
@@ -67,19 +75,12 @@ ScriptReload(weapon)
 	fired = 0;
 }
 
-ResetAiming(weapon)
+ResetAiming()
 {
 	signal SIGNAL_IDLE;
 	set-signal-mask SIGNAL_IDLE;
 	aiming = 1;
-		if (weapon == 1)
-	{
-		sleep reload_time_1 / 3;
-	}
-	else if (weapon == 2)
-	{
-		sleep reload_time_2 / 3;
-	}
+	sleep reload_time_1 / 3;
 	aiming = 0;
 }
 
@@ -147,7 +148,7 @@ AimWeapon1(heading, pitch)
 
 FireWeapon1()
 {
-	start-script ScriptReload();
+	start-script ScriptReload(1);
 	emit-sfx 1024 + 0 from exhaust;
 	gun_1 = !gun_1;
 }
@@ -185,8 +186,12 @@ AimWeapon2(heading, pitch)
 
 FireWeapon2()
 {
-	start-script ScriptReload();
+	start-script ScriptReload(2);
 	emit-sfx 1024 + 0 from exhaust;
+}
+
+EndBurst2()
+{
 	gun_1 = !gun_1;
 }
 

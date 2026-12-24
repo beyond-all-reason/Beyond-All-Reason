@@ -6,21 +6,21 @@ end
 
 function gadget:GetInfo()
 	return {
-		name    = "Unit Veterancy Upgrades",
-		desc    = "Applies unit and weapon bonuses as units gain XP",
-		author  = "efrec",
+		name = "Unit Veterancy Upgrades",
+		desc = "Applies unit and weapon bonuses as units gain XP",
+		author = "efrec",
 		version = "1.0",
-		date    = "2026-03",
+		date = "2026-03",
 		license = "GNU GPL, v2 or later",
-		layer   = 1000, -- delay until after damaging effects resolve to xp gain
+		layer = 0,
 		enabled = Spring.GetModOptions().veterancy_upgrades,
 	}
 end
 
 -- Unit experience rework
--- 
+--
 -- The engine's base XP system produces granular bonuses when units deal damage to enemies.
--- 
+--
 -- The "veterancies" system instead uses fixed ranks with fixed upgrades at rank increase.
 -- Different unit types (to be determined) will have different default ranks and upgrades.
 -- Custom ranks and upgrades will be configurable via unitdefs so also supports tweakdefs.
@@ -49,6 +49,8 @@ local defaultVeterancyUpgrades = {
 	"reload",
 }
 
+local ATTRIBUTE_SOURCE = "veterancy"
+
 local math_floor = math.floor
 local math_round = math.round
 local math_max = math.max
@@ -57,66 +59,22 @@ local math_min = math.min
 local spGetUnitExperience = Spring.GetUnitExperience
 local spGetUnitHealth = Spring.GetUnitHealth
 local spGetUnitIsDead = Spring.GetUnitIsDead
-local spGetUnitWeaponDamages = Spring.GetUnitWeaponDamages
-local spGetUnitWeaponState = Spring.GetUnitWeaponState
 
 local spSetUnitHealth = Spring.SetUnitHealth
-local spSetUnitMaxHealth = Spring.SetUnitMaxHealth
-local spSetUnitMaxRange = Spring.SetUnitMaxRange
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
-local spSetUnitWeaponDamages = Spring.SetUnitWeaponDamages
-local spSetUnitWeaponState = Spring.SetUnitWeaponState
+
+local setUnitModifier ---@type function see api_unit_attributes
+local setUnitWeaponModifier ---@type function
 
 local gameSpeed = Game.gameSpeed
 local gameSpeedInverse = 1 / gameSpeed
 
-local armorTypeMin = 0
-local armorTypeMax = #Game.armorTypes
-
 local autoHealInterval = math_round(Game.gameSpeed * 0.5) -- match engine interval
 local autoHealFraction = autoHealInterval / Game.gameSpeed
 
-local powerScale = Spring.GetModOptions().veterancy_power_scale
 local healthScale = Spring.GetModOptions().veterancy_health_scale
 local reloadScale = Spring.GetModOptions().veterancy_reload_scale
 local damageScale = Spring.GetModOptions().veterancy_damage_scale
-
--- Unit scripts ----------------------------------------------------------------
-
-local spGetCOBScriptID = Spring.GetCOBScriptID
-local spCallCOBScript = Spring.CallCOBScript
-local spGetScriptEnv = Spring.UnitScript.GetScriptEnv
-local spCallLuaScript = Spring.UnitScript.CallAsUnit
-
-local function callUnitScript(unitID, luaEnv, methodName, ...)
-	if luaEnv then
-		if luaEnv[methodName] then
-			spCallLuaScript(unitID, luaEnv[methodName], ...)
-		end
-	elseif spGetCOBScriptID(unitID, methodName) then
-		spCallCOBScript(unitID, methodName, 0, ...)
-	end
-end
-
-local mtAppendKeyToName = {
-	__index = function(self, key)
-		local result = self.name .. tostring(key)
-		self[key] = result
-		return result
-	end
-}
-
--- Cache strings rather than creating garbage in a hot loop.
--- Matters enough only for the current, continuous XP gains. -- TODO: retire this
-local cache = setmetatable({}, {
-	__index = function(self, key)
-		local tbl = table.new(6, 1)
-		tbl.name = key
-		self[key] = tbl
-		setmetatable(tbl, mtAppendKeyToName)
-		return tbl
-	end
-})
 
 -- Unit statistics -------------------------------------------------------------
 
@@ -126,67 +84,23 @@ local function toFrameTime(seconds)
 	return math_max(math_round(seconds * gameSpeed), 1) * gameSpeedInverse
 end
 
-local function getBurstStats(weaponDef)
-	local stats = {}
-	if weaponDef.type == "BeamLaser" and not weaponDef.beamburst then
-		stats.salvoSize = 1
-		stats.salvoDelay = weaponDef.beamtime
-		stats.salvoTime = weaponDef.beamtime
-	else
-		stats.salvoSize = weaponDef.salvoSize
-		stats.salvoDelay = weaponDef.salvoDelay
-		stats.salvoTime = stats.salvoSize * stats.salvoDelay
-	end
-	stats.salvoDelay = toFrameTime(stats.salvoDelay)
-	stats.salvoTime = toFrameTime(stats.salvoTime)
-	return stats
-end
-
-local damagesTemp = table.new(armorTypeMax + 1, 0)
-
-local function getDamages(weaponDef)
-	local damages = table.new(armorTypeMax + 1, 0)
-	local armorTarget = armorTypeMin
-	local armorDamage = weaponDef.damages[armorTypeMin]
-	for i = armorTypeMin, armorTypeMax do
-		damages[i] = weaponDef.damages[i]
-		if damages[i] > armorDamage then
-			armorTarget, armorDamage = i, damages[i]
-		end
-	end
-	damages[armorTypeMax + 1] = armorTarget
-	if armorDamage > 0 then
-		return damages
-	end
-end
-
-local function scaleDamages(unitID, weaponNum, damages, damageMult)
-	-- Avoid updates that do not change damage to the primary armor target:
-	local armorTarget = damages[armorTypeMax + 1]
-	local armorDamage = spGetUnitWeaponDamages(unitID, weaponNum, armorTarget)
-	if armorDamage == math_round(damages[armorTarget] * damageMult) then
-		return
-	end
-
-	-- Avoid nArmorTypes engine calls that repeat parsing of simple inputs:
-	local d = damagesTemp
-	for i = armorTypeMin, armorTypeMax do
-		d[i] = math_round(damages[i] * damageMult)
-	end
-	spSetUnitWeaponDamages(unitID, weaponNum, d)
-	spSetUnitRulesParam(unitID, cache["veterancy_damages_multiplier"][weaponNum], damageMult)
-end
-
+---@return VeterancyReloadStats
 local function getReloadStats(weaponDef)
-	local weaponUpgrade = { reloadTime = weaponDef.reload }
-	local stats = getBurstStats(weaponDef)
+	---@class VeterancyReloadStats
+	---@field reloadTime number
+	---@field salvoSize integer?
+	---@field salvoDelay number?
+	---@field salvoTime number?
+	local stats = { reloadTime = weaponDef.reload }
 	-- BeamLaser weapons cannot scale in burst duration; not really, anyway.
 	-- They have an internal `salvoDamageMult` so would need damage scaling.
-	if stats and stats.salvoSize > 1 and stats.salvoTime > gameSpeedInverse then
-		weaponUpgrade.salvoSize = stats.salvoSize
-		weaponUpgrade.salvoTime = stats.salvoTime
+	local isContinuousBeam = weaponDef.type == "BeamLaser" and not weaponDef.beamburst
+	if weaponDef.salvoSize > 1 and not isContinuousBeam then
+		stats.salvoSize = weaponDef.salvoSize
+		stats.salvoDelay = math_max(math_floor(weaponDef.salvoDelay * gameSpeed), 1) * gameSpeedInverse
+		stats.salvoTime = stats.salvoSize * stats.salvoDelay
 	end
-	return weaponUpgrade
+	return stats
 end
 
 -- Weapon stat collectors
@@ -196,99 +110,69 @@ local function ignoreWeapon(weaponDef, key)
 end
 
 local function collectReload(weaponDef)
-	return not ignoreWeapon(weaponDef, "reload") and weaponDef.reload
-end
-
-local function collectScriptedReload(weaponDef)
-	return not ignoreWeapon(weaponDef, "scripted_reload") and weaponDef.reload
+	return not ignoreWeapon(weaponDef, "reload")
 end
 
 local function collectAccWeight(weaponDef)
 	-- FIXME: We cannot modify: predictSpeedMod, leadLimit, targetMoveError, movingAccuracy, wobble.
-	return not ignoreWeapon(weaponDef, "acc_weight") and {
-		accuracy   = weaponDef.accuracy,
-		sprayAngle = weaponDef.sprayAngle,
-	}
+	return not ignoreWeapon(weaponDef, "acc_weight")
 end
 
 local function collectDamages(weaponDef)
-	return not ignoreWeapon(weaponDef, "damages")
-		and weaponDef.customParams.bogus ~= "1"
-		and getDamages(weaponDef)
+	return not ignoreWeapon(weaponDef, "damages") and weaponDef.customParams.bogus ~= "1"
 end
 
-local function collectRange(weaponDef, upgrade)
-	if not ignoreWeapon(weaponDef, "range") then
-		upgrade.customRangeMax = math_max(weaponDef.range, upgrade.customRangeMax)
-		return weaponDef.range
-	else
-		return false
-	end
+local function collectRange(weaponDef)
+	return not ignoreWeapon(weaponDef, "range")
 end
 
 local function collectReloadBurst(weaponDef)
-	return not ignoreWeapon(weaponDef, "reload")
-		and not ignoreWeapon(weaponDef, "burst")
-		and getReloadStats(weaponDef)
+	return not ignoreWeapon(weaponDef, "reload") and not ignoreWeapon(weaponDef, "burst") and getReloadStats(weaponDef)
 end
 
 local function collectReloadDamages(weaponDef)
 	return not ignoreWeapon(weaponDef, "reload")
 		and not ignoreWeapon(weaponDef, "damages")
-		and table.merge(getReloadStats(weaponDef), getDamages(weaponDef))
+		and getReloadStats(weaponDef)
 end
 
 -- Unit veterancies ------------------------------------------------------------
 
 ---@class VeterancyDefinition
 ---@field add fun(self:VeterancyDefinition, unitDef:table, upgrades:VeterancyUpgrade[]):boolean
----@field create? fun(self:VeterancyUpgrade, unitID:integer) Called at unit creation.
 ---@field effect fun(self:VeterancyUpgrade, unitID:integer, experience:number) Applied on experience gain.
 
 ---@class VeterancyUpgrade
 ---@field effect fun(self:VeterancyUpgrade, unitID:integer, experience:number) Applied on experience gain.
 ---@field factor number The scaling factor for the upgrade against unit XP.
----@field weapons? (table|number|false)[] Weapons data passed to veterancy effects that upgrade weapons.
+---@field weapons? (VeterancyReloadStats|boolean)[] By weapon number, `false` for weapons that are not upgraded.
 
 local veterancyDefinitions = {} ---@type table<string, VeterancyDefinition>
 
-local unitVeterancyUpgrades = table.new(#UnitDefs, 0) ---@type (VeterancyUpgrade|false)[]
-local onUnitCreated = {}
+local unitVeterancyUpgrades = table.new(#UnitDefs, 0) ---@type (VeterancyUpgrade[]|false)[]
 
-local queuedExperienceGains = {}
 local unitAutoHeal = {}
 
 ---@return VeterancyUpgrade[]|false
 local function addVeterancyUpgrades(unitDef, veterancyList)
 	local upgrades = {}
-	local onCreate = {}
 	for _, name in ipairs(veterancyList) do
 		if veterancyDefinitions[name] then
-			local upgrade = veterancyDefinitions[name]
-			local result = upgrade:add(unitDef, upgrades)
-			if result and upgrade.create then
-				onCreate[#onCreate + 1] = upgrade.create
-			end
+			veterancyDefinitions[name]:add(unitDef, upgrades)
 		end
 	end
-	if next(upgrades) then
-		if onCreate[1] then
-			onUnitCreated[unitDef.id] = onCreate
-		end
-		return upgrades
-	else
-		return false
-	end
+	return upgrades[1] and upgrades or false
 end
 
+---@return boolean hasWeapon
 local function collectWeaponUpgrades(unitDef, upgradeList, upgrade, collect)
 	local hasWeapon = false
 	local weapons = table.ensureTable(upgrade, "weapons")
 
 	for index, weapon in ipairs(unitDef.weapons) do
-		local value = collect(WeaponDefs[weapon.weaponDef], upgrade)
+		local value = collect(WeaponDefs[weapon.weaponDef])
 		weapons[index] = value or false
-		hasWeapon = (hasWeapon or value) and true
+		hasWeapon = hasWeapon or weapons[index] ~= false
 	end
 
 	if hasWeapon then
@@ -301,6 +185,14 @@ end
 local function getScaleFactor(unitDef, key, default)
 	default = default or 0
 	return tonumber(unitDef.customParams[customParamPrefix .. key] or default) or default
+end
+
+local function scaleWeapons(unitID, weapons, attribute, multiplier)
+	for weaponNum = 1, #weapons do
+		if weapons[weaponNum] then
+			setUnitWeaponModifier(unitID, weaponNum, attribute, multiplier, ATTRIBUTE_SOURCE)
+		end
+	end
 end
 
 local function applyVeterancyUpgrades(unitID, experience, upgrades)
@@ -316,7 +208,9 @@ end
 
 -- FIXME: We cannot script unit power, and power determines many unit behaviors.
 veterancyDefinitions.power = {
-	add = function(self, unitDef, upgrades) return false end,
+	add = function(self, unitDef, upgrades)
+		return false
+	end,
 	effect = function(self, unitID, experience) end,
 }
 
@@ -331,7 +225,6 @@ veterancyDefinitions.health = {
 		local upgrade = {
 			effect = self.effect,
 			factor = scaleFactor,
-			health = unitDef.health,
 		}
 
 		upgrades[#upgrades + 1] = upgrade
@@ -339,14 +232,7 @@ veterancyDefinitions.health = {
 	end,
 
 	effect = function(self, unitID, experience)
-		local healthMaxXP = math_floor((1 + experience * self.factor) * self.health)
-		local health, healthMax = spGetUnitHealth(unitID)
-		if healthMaxXP == math_floor(healthMax) then
-			return
-		end
-
-		spSetUnitMaxHealth(unitID, healthMaxXP)
-		spSetUnitHealth(unitID, health * healthMaxXP / healthMax)
+		setUnitModifier(unitID, "maxHealth", 1 + experience * self.factor, ATTRIBUTE_SOURCE)
 	end,
 }
 
@@ -359,68 +245,15 @@ veterancyDefinitions.reload = {
 		end
 
 		local upgrade = {
-			effect  = self.effect,
-			factor  = scaleFactor,
+			effect = self.effect,
+			factor = scaleFactor,
 		}
 
 		return collectWeaponUpgrades(unitDef, upgrades, upgrade, collectReload)
 	end,
 
 	effect = function(self, unitID, experience)
-		local unitLuaEnv = spGetScriptEnv(unitID)
-		local reloadDiv = 1 + experience * self.factor
-		for weaponNum = 1, #self.weapons do
-			if self.weapons[weaponNum] then
-				-- This method combines reloadTime with reloadSpeed as an aggregate stat:
-				local reloadTime = toFrameTime(self.weapons[weaponNum] / reloadDiv)
-				spSetUnitWeaponState(unitID, weaponNum, "reloadTime", reloadTime)
-				callUnitScript(unitID, unitLuaEnv, cache["SetReloadTime"][weaponNum], reloadTime * 1000)
-			end
-		end
-		-- Assumes it is safe not to include a call to "SetMaxReloadTime". See scripted_reload.
-		-- TODO: Unit scripts need a review first but should make ^that call for animation reasons.
-	end,
-}
-
--- Units with "scripted" reload times need to be scaled via this method,
--- under the assumption that the unit otherwise gains no reload bonuses;
--- e.g. it might be odd but is not unreasonable to use this with reload.
-veterancyDefinitions.scripted_reload = {
-	add = function(self, unitDef, upgrades)
-		-- Shares its scaling customparam with `reload`:
-		local scaleFactor = getScaleFactor(unitDef, "scripted_reload", reloadScale)
-		if scaleFactor <= 0 then
-			return false
-		end
-
-		local upgrade = {
-			effect  = self.effect,
-			factor  = scaleFactor,
-		}
-
-		return collectWeaponUpgrades(unitDef, upgrades, upgrade, collectScriptedReload)
-	end,
-
-	effect = function(self, unitID, experience)
-		local unitLuaEnv = spGetScriptEnv(unitID)
-		local reloadMax = 0
-		local reloadDiv = 1 + experience * self.factor
-
-		for weaponNum = 1, #self.weapons do
-			if self.weapons[weaponNum] then
-				-- This method combines reloadTime with reloadSpeed as an aggregate stat:
-				local reloadTime = toFrameTime(self.weapons[weaponNum] / reloadDiv)
-				spSetUnitWeaponState(unitID, weaponNum, "reloadTime", reloadTime)
-				callUnitScript(unitID, unitLuaEnv, cache["SetReloadTime"][weaponNum], reloadTime * 1000)
-				reloadMax = math_max(reloadMax, gameSpeedInverse, reloadTime)
-			else
-				-- The weapon has a non-scripted reload time, so we fetch its live value:
-				reloadMax = math_max(reloadMax, gameSpeedInverse, spGetUnitWeaponState(unitID, weaponNum, "reloadTimeXP"))
-			end
-		end
-
-		-- The unit might have a scripted reload time solely to know this value:
-		callUnitScript(unitID, unitLuaEnv, "SetMaxReloadTime", reloadMax * 1000)
+		scaleWeapons(unitID, self.weapons, "reloadTime", 1 / (1 + experience * self.factor))
 	end,
 }
 
@@ -443,13 +276,9 @@ veterancyDefinitions.acc_weight = {
 	end,
 
 	effect = function(self, unitID, experience)
-		local accuracyWeightDiv = 1 + experience * self.factor
-		for weaponNum = 1, #self.weapons do
-			if self.weapons[weaponNum] then
-				spSetUnitWeaponState(unitID, weaponNum, "accuracy", self.weapons[weaponNum].accuracy / accuracyWeightDiv)
-				spSetUnitWeaponState(unitID, weaponNum, "sprayAngle", self.weapons[weaponNum].sprayAngle / accuracyWeightDiv)
-			end
-		end
+		local errorMult = 1 / (1 + experience * self.factor)
+		scaleWeapons(unitID, self.weapons, "accuracy", errorMult)
+		scaleWeapons(unitID, self.weapons, "sprayAngle", errorMult)
 	end,
 }
 
@@ -479,7 +308,6 @@ veterancyDefinitions.autoheal = {
 	end,
 }
 
--- TODO: We do not scale weapon-less weapondefs' damages, e.g. missile ship clusters, impact clusters.
 -- TODO: We can scale damages without increased impulse by reducing the impulse factor proprtionately.
 -- TODO: Other effects scale with damage, too, like cratering strength. Some do not, like firestarter.
 veterancyDefinitions.damages = {
@@ -499,12 +327,7 @@ veterancyDefinitions.damages = {
 	end,
 
 	effect = function(self, unitID, experience)
-		local damageMult = 1 + experience * self.factor
-		for weaponNum = 1, #self.weapons do
-			if self.weapons[weaponNum] then
-				scaleDamages(unitID, weaponNum, self.weapons[weaponNum], damageMult)
-			end
-		end
+		scaleWeapons(unitID, self.weapons, "damage", 1 + experience * self.factor)
 	end,
 }
 
@@ -520,39 +343,14 @@ veterancyDefinitions.range = {
 		local upgrade = {
 			effect = self.effect,
 			factor = scaleFactor,
-			customRangeMax = 0,
 		}
 
-		local hasUpgrades = collectWeaponUpgrades(unitDef, upgrades, upgrade, collectRange)
-
-		if hasUpgrades then
-			-- Units have an engagement range with a bad property name ("maxrange").
-			-- We may or may not be scaling that engagement range with weapon range:
-			local customMaxRange = tonumber(unitDef.customParams.maxrange or 0) or 0
-			if customMaxRange ~= 0 and customMaxRange < upgrade.customMaxRange then
-				upgrade.customMaxRange = false
-			elseif unitDef.customParams.nomaxrangexpscale then
-				upgrade.customMaxRange = false
-			end
-			return true
-		else
-			return false
-		end
+		return collectWeaponUpgrades(unitDef, upgrades, upgrade, collectRange)
 	end,
 
 	effect = function(self, unitID, experience)
 		local experienceCurved = (3 * experience) / (2 * experience + 1) -- limExperience = (3 * xp) / (3 * xp + 1).
-		local rangeMult = (1 + experienceCurved * self.factor)
-
-		if self.customRangeMax then
-			spSetUnitMaxRange(unitID, math_floor(self.customRangeMax * rangeMult))
-		end
-
-		for weaponNum = 1, #self.weapons do
-			if self.weapons[weaponNum] then
-				spSetUnitWeaponState(unitID, weaponNum, "range", math_floor(self.weapons[weaponNum] * rangeMult))
-			end
-		end
+		scaleWeapons(unitID, self.weapons, "maxWeaponRange", 1 + experienceCurved * self.factor)
 	end,
 }
 
@@ -575,31 +373,34 @@ veterancyDefinitions.reload_then_burst = {
 	end,
 
 	effect = function(self, unitID, experience)
-		local unitLuaEnv = spGetScriptEnv(unitID)
 		local reloadDiv = 1 + experience * self.factor
 		for weaponNum = 1, #self.weapons do
-			if self.weapons[weaponNum] then
-				local reloadTime = self.weapons[weaponNum].reloadTime
-				local salvoDuration = self.weapons[weaponNum].salvoTime
+			local stats = self.weapons[weaponNum] --[[@as VeterancyReloadStats|false]]
+			if stats then
+				local reloadTime = stats.reloadTime
+				local salvoDuration = stats.salvoTime
 				local reloadWanted = toFrameTime(reloadTime / reloadDiv)
 
-				if salvoDuration and reloadWanted < salvoDuration then
-					local salvoSize = self.weapons[weaponNum].salvoSize
-					local salvoDelay
-					if reloadTime <= salvoDuration then
-						-- When reload and burst are the same, each scales with full unit XP.
-						salvoDelay = toFrameTime(reloadWanted / salvoSize)
-					else
-						-- Else, the burst and the reload-below-burst split the full unit XP.
-						local difference = (salvoDuration - reloadWanted) * 0.5
-						reloadWanted = toFrameTime(reloadWanted - difference)
-						salvoDelay = toFrameTime((salvoDuration - difference) / salvoSize)
+				if salvoDuration then
+					local salvoSize = stats.salvoSize --[[@as integer]]
+					local salvoDelay = stats.salvoDelay --[[@as number]]
+					local salvoDelayWanted = salvoDelay
+					if reloadWanted < salvoDuration then
+						if reloadTime <= salvoDuration then
+							-- When reload and burst are the same, each scales with full unit XP.
+							salvoDelayWanted = toFrameTime(reloadWanted / salvoSize)
+						else
+							-- Else, the burst and the reload-below-burst split the full unit XP.
+							local difference = (salvoDuration - reloadWanted) * 0.5
+							reloadWanted = toFrameTime(reloadWanted - difference)
+							salvoDelayWanted = toFrameTime((salvoDuration - difference) / salvoSize)
+						end
 					end
-					spSetUnitWeaponState(unitID, weaponNum, "burstRate", salvoDelay)
+					local burstMult = salvoDelayWanted / salvoDelay
+					setUnitWeaponModifier(unitID, weaponNum, "burstRate", burstMult, ATTRIBUTE_SOURCE)
 				end
 
-				spSetUnitWeaponState(unitID, weaponNum, "reloadTime", reloadWanted)
-				callUnitScript(unitID, unitLuaEnv, cache["SetReloadTime"][weaponNum], reloadWanted * 1000)
+				setUnitWeaponModifier(unitID, weaponNum, "reloadTime", reloadWanted / reloadTime, ATTRIBUTE_SOURCE)
 			end
 		end
 	end,
@@ -617,6 +418,7 @@ veterancyDefinitions.reload_then_damages = {
 			return false
 		end
 
+		---@class VeterancyReloadDamagesUpgrade : VeterancyUpgrade
 		local upgrade = {
 			effect = self.effect,
 			reloadFactor = unitReloadScale,
@@ -626,17 +428,18 @@ veterancyDefinitions.reload_then_damages = {
 		return collectWeaponUpgrades(unitDef, upgrades, upgrade, collectReloadDamages)
 	end,
 
+	---@param self VeterancyReloadDamagesUpgrade
 	effect = function(self, unitID, experience)
-		local unitLuaEnv = spGetScriptEnv(unitID)
 		local reloadDiv = 1 + experience * self.reloadFactor
 		local damageMult = 1 + experience * self.damageFactor
 		for weaponNum = 1, #self.weapons do
-			if self.weapons[weaponNum] then
-				local reloadTime = self.weapons[weaponNum].reloadTime
-				local salvoTime = self.weapons[weaponNum].salvoTime
+			local stats = self.weapons[weaponNum] --[[@as VeterancyReloadStats|false]]
+			if stats then
+				local reloadTime = stats.reloadTime
+				local salvoTime = stats.salvoTime
 
 				local reloadWanted = toFrameTime(reloadTime / reloadDiv)
-				local weaponDamageMult = 1
+				local weaponDamageMult = 1.0
 
 				if salvoTime then
 					if reloadTime > salvoTime then
@@ -652,12 +455,8 @@ veterancyDefinitions.reload_then_damages = {
 					end
 				end
 
-				spSetUnitWeaponState(unitID, weaponNum, "reloadTime", reloadWanted)
-				callUnitScript(unitID, unitLuaEnv, cache["SetReloadTime"][weaponNum], reloadWanted * 1000)
-
-				if weaponDamageMult > 1 then
-					scaleDamages(unitID, weaponNum, self.weapons[weaponNum], weaponDamageMult)
-				end
+				setUnitWeaponModifier(unitID, weaponNum, "reloadTime", reloadWanted / reloadTime, ATTRIBUTE_SOURCE)
+				setUnitWeaponModifier(unitID, weaponNum, "damage", weaponDamageMult, ATTRIBUTE_SOURCE)
 			end
 		end
 	end,
@@ -665,29 +464,14 @@ veterancyDefinitions.reload_then_damages = {
 
 -- Engine callins --------------------------------------------------------------
 
-function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
-	local onCreated = onUnitCreated[unitDefID]
-	if onCreated then
-		for _, unitCreated in ipairs(onCreated) do
-			unitCreated(unitID)
-		end
-	end
-end
-
 function gadget:UnitExperience(unitID, unitDefID, unitTeam, experience, oldExperience)
-	if unitVeterancyUpgrades[unitDefID] then
-		queuedExperienceGains[unitID] = unitDefID
+	local upgrades = unitVeterancyUpgrades[unitDefID]
+	if upgrades and spGetUnitIsDead(unitID) == false then
+		applyVeterancyUpgrades(unitID, experience, upgrades)
 	end
 end
 
 function gadget:GameFramePost(frame)
-	for unitID, unitDefID in pairs(queuedExperienceGains) do
-		if spGetUnitIsDead(unitID) == false then
-			applyVeterancyUpgrades(unitID, spGetUnitExperience(unitID), unitVeterancyUpgrades[unitDefID])
-		end
-		queuedExperienceGains[unitID] = nil
-	end
-
 	if frame % autoHealInterval == 0 then
 		for unitID, autoHeal in pairs(unitAutoHeal) do
 			if spGetUnitIsDead(unitID) == false then
@@ -708,7 +492,12 @@ function gadget:Initialize()
 	-- TODO: Move this into the game setup? Or something? Why in a gadget?
 	Spring.SetExperienceGrade(0.01)
 
-	local customKeyMap = table.map(veterancyDefinitions, function(_, key) return key, customParamPrefix .. key end)
+	setUnitModifier = GG.UnitAttributes.SetUnitModifier
+	setUnitWeaponModifier = GG.UnitAttributes.SetUnitWeaponModifier
+
+	local customKeyMap = table.map(veterancyDefinitions, function(_, key)
+		return key, customParamPrefix .. key
+	end)
 	for unitDefID, unitDef in ipairs(UnitDefs) do
 		local veterancyList = {}
 		local customParams = unitDef.customParams
@@ -723,16 +512,19 @@ function gadget:Initialize()
 		unitVeterancyUpgrades[unitDefID] = addVeterancyUpgrades(unitDef, veterancyList)
 	end
 
-	if not table.any(unitVeterancyUpgrades, function(v) return v end) then
+	if not table.any(unitVeterancyUpgrades, function(v)
+		return v ~= false
+	end) then
 		gadgetHandler:RemoveGadget()
 		return
 	end
 
 	for _, unitID in pairs(Spring.GetAllUnits()) do
-		local unitDefID = Spring.GetUnitDefID(unitID)
-		gadget:UnitCreated(unitID, unitDefID)
-		if spGetUnitIsDead(unitID) == false and spGetUnitExperience(unitID) > 0 and unitVeterancyUpgrades[unitDefID] then
-			applyVeterancyUpgrades(unitID, spGetUnitExperience(unitID), unitVeterancyUpgrades[unitDefID])
+		local unitDefID = Spring.GetUnitDefID(unitID) --[[@as UnitDefID]]
+		local upgrades = unitVeterancyUpgrades[unitDefID]
+		local experience = spGetUnitExperience(unitID)
+		if upgrades and experience > 0 and spGetUnitIsDead(unitID) == false then
+			applyVeterancyUpgrades(unitID, experience, upgrades)
 		end
 	end
 end
