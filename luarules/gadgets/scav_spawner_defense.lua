@@ -75,6 +75,8 @@ if gadgetHandler:IsSyncedCode() then
 	local modOptions = Spring.GetModOptions()
 	local SetListUtilities = require("common/SetList")
 	local WorkQueue = require("luarules/gadgets/include/work_queue")
+	local PveConfig = require("luarules/pve/config")
+	local PveFormulas = require("luarules/pve/formulas")
 
 	local MAPSIZEX = Game.mapSizeX
 	local MAPSIZEZ = Game.mapSizeZ
@@ -96,7 +98,6 @@ if gadgetHandler:IsSyncedCode() then
 	local aliveBossesMaxHealth = 0
 	local playerAggression = 0
 	local playerAggressionLevel = 0
-	local playerAggressionEcoValue = 0
 	local bossAngerAggressionLevel = 0
 	local difficultyCounter = config.difficulty
 	local waveParameters = {
@@ -372,18 +373,10 @@ if gadgetHandler:IsSyncedCode() then
 	local function updatePlayerScaling()
 		waveTeamCount = startTeamCount - config.teamDeathScaling.waves * deadTeamCount
 		limitTeamCount = startTeamCount - config.teamDeathScaling.limits * deadTeamCount
-		maxBurrows = (
-			(config.maxBurrows * (1 - config.scavPerPlayerMultiplier))
-			+ (config.maxBurrows * config.scavPerPlayerMultiplier) * (math.min(waveTeamCount, 8))
-		) * config.scavSpawnMultiplier
-		maxWaveSize = (
-			(config.maxScavs * (1 - config.scavPerPlayerMultiplier))
-			+ (config.maxScavs * config.scavPerPlayerMultiplier) * waveTeamCount
-		) * config.scavSpawnMultiplier
-		minWaveSize = (
-			(config.minScavs * (1 - config.scavPerPlayerMultiplier))
-			+ (config.minScavs * config.scavPerPlayerMultiplier) * waveTeamCount
-		) * config.scavSpawnMultiplier
+		local share, multiplier = config.scavPerPlayerMultiplier, config.scavSpawnMultiplier
+		maxBurrows = PveFormulas.scaleByPlayers(config.maxBurrows, share, math.min(waveTeamCount, 8)) * multiplier
+		maxWaveSize = PveFormulas.scaleByPlayers(config.maxScavs, share, waveTeamCount) * multiplier
+		minWaveSize = PveFormulas.scaleByPlayers(config.minScavs, share, waveTeamCount) * multiplier
 	end
 	updatePlayerScaling()
 	local bossTime = (config.bossTime + config.gracePeriod)
@@ -1633,25 +1626,12 @@ if gadgetHandler:IsSyncedCode() then
 			"Scavengers dynamicDifficultyClamped:  " .. tostring(dynamicDifficultyClamped)
 		)
 
-		waveParameters.baseCooldown = waveParameters.baseCooldown - 1
-		waveParameters.airWave.cooldown = waveParameters.airWave.cooldown - 1
-		waveParameters.basicWave.cooldown = waveParameters.basicWave.cooldown - 1
-		waveParameters.specialWave.cooldown = waveParameters.specialWave.cooldown - 1
-		waveParameters.smallWave.cooldown = waveParameters.smallWave.cooldown - 1
-		waveParameters.largerWave.cooldown = waveParameters.largerWave.cooldown - 1
-		waveParameters.hugeWave.cooldown = waveParameters.hugeWave.cooldown - 1
-		waveParameters.epicWave.cooldown = waveParameters.epicWave.cooldown - 1
+		PveConfig.coolDownWaveTypes(waveParameters, config.waveTypes)
 		--waveParameters.frontbusters.cooldown = waveParameters.frontbusters.cooldown - 1
 
 		if not couldDetermineDifficulty then
 			return -- scavs were reported to have zero peak power, most likely
 		end
-
-		waveParameters.waveSpecialPercentage = mRandom(5, 50)
-		waveParameters.waveAirPercentage = mRandom(10, 25)
-
-		waveParameters.waveSizeMultiplier = 1
-		waveParameters.waveTimeMultiplier = 1
 
 		--waveParameters.frontbusters.units = {}
 		--waveParameters.frontbusters.unitCount = 0
@@ -1662,75 +1642,8 @@ if gadgetHandler:IsSyncedCode() then
 		waveParameters.commanders.waveDecoyCommanders = {}
 		waveParameters.commanders.waveDecoyCommanderCount = 0
 
-		if waveParameters.baseCooldown <= 0 or math.max(1, techAnger) < config.tierConfiguration[2].minAnger then
-			-- special waves
-			if math.max(1, techAnger) < config.tierConfiguration[2].minAnger then
-				waveParameters.waveSizeMultiplier =
-					math.min(waveParameters.waveSizeMultiplier, math.max(1, techAnger) * 0.1)
-				waveParameters.waveTimeMultiplier =
-					math.min(waveParameters.waveTimeMultiplier, math.max(1, techAnger) * 0.1)
-
-				waveParameters.waveAirPercentage = 20
-				waveParameters.waveSpecialPercentage = 0
-			elseif
-				waveParameters.waveTechAnger > config.airStartAnger
-				and waveParameters.airWave.cooldown <= 0
-				and mRandom() <= config.spawnChance
-			then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.airWave.cooldown = mRandom(0, 10)
-
-				waveParameters.waveSpecialPercentage = 0
-				waveParameters.waveAirPercentage = 50
-				waveParameters.waveSizeMultiplier = 2
-				waveParameters.waveTimeMultiplier = 0.5
-			elseif waveParameters.specialWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.specialWave.cooldown = mRandom(0, 10)
-
-				waveParameters.waveSpecialPercentage = 50
-				waveParameters.waveAirPercentage = 0
-			elseif waveParameters.basicWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.basicWave.cooldown = mRandom(0, 10)
-
-				waveParameters.waveSpecialPercentage = 0
-				waveParameters.waveAirPercentage = 0
-			elseif waveParameters.smallWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.smallWave.cooldown = mRandom(0, 10)
-
-				waveParameters.waveSizeMultiplier = 0.5
-				waveParameters.waveTimeMultiplier = 0.5
-			elseif waveParameters.largerWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.largerWave.cooldown = mRandom(0, 25)
-
-				waveParameters.waveSizeMultiplier = 1.5
-				waveParameters.waveTimeMultiplier = 1.25
-
-				waveParameters.waveAirPercentage = mRandom(5, 20)
-				waveParameters.waveSpecialPercentage = mRandom(5, 40)
-			elseif waveParameters.hugeWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.hugeWave.cooldown = mRandom(0, 50)
-
-				waveParameters.waveSizeMultiplier = 3
-				waveParameters.waveTimeMultiplier = 1.5
-
-				waveParameters.waveAirPercentage = mRandom(5, 15)
-				waveParameters.waveSpecialPercentage = mRandom(5, 25)
-			elseif waveParameters.epicWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.epicWave.cooldown = mRandom(0, 100)
-
-				waveParameters.waveSizeMultiplier = 5
-				waveParameters.waveTimeMultiplier = 2.5
-
-				waveParameters.waveAirPercentage = mRandom(5, 10)
-				waveParameters.waveSpecialPercentage = mRandom(5, 10)
-			end
-		end
+		-- waveTechAnger still has the value of the last wave here
+		PveConfig.chooseWaveType(waveParameters, config, waveParameters.waveTechAnger, techAnger)
 
 		local cCount = 0
 		local loopCounter = 0
@@ -2145,27 +2058,15 @@ if gadgetHandler:IsSyncedCode() then
 				uSettings.minBossAnger <= waveParameters.waveTechAnger
 				and uSettings.maxBossAnger >= waveParameters.waveTechAnger
 			then
-				local numOfTurrets = (uSettings.spawnedPerWave * (1 - config.scavPerPlayerMultiplier))
-					+ (uSettings.spawnedPerWave * config.scavPerPlayerMultiplier) * (math.min(limitTeamCount, 8))
-				local maxExisting = (uSettings.maxExisting * (1 - config.scavPerPlayerMultiplier))
-					+ (uSettings.maxExisting * config.scavPerPlayerMultiplier) * (math.min(limitTeamCount, 8))
-				local maxAllowedToSpawn
-				if waveParameters.waveTechAnger <= 100 then -- i don't know how this works but it does. scales maximum amount of turrets allowed to spawn with techAnger.
-					maxAllowedToSpawn = math.ceil(
-						maxExisting
-							* (
-								(waveParameters.waveTechAnger - uSettings.minBossAnger)
-								/ (
-									math.min(
-										100 - uSettings.minBossAnger,
-										uSettings.maxBossAnger - uSettings.minBossAnger
-									)
-								)
-							)
-					)
-				else
-					maxAllowedToSpawn = math.ceil(maxExisting * (waveParameters.waveTechAnger * 0.01))
-				end
+				local share, teams = config.scavPerPlayerMultiplier, math.min(limitTeamCount, 8)
+				local numOfTurrets = PveFormulas.scaleByPlayers(uSettings.spawnedPerWave, share, teams)
+				local maxExisting = PveFormulas.scaleByPlayers(uSettings.maxExisting, share, teams)
+				local maxAllowedToSpawn = PveFormulas.allowedTurrets(
+					maxExisting,
+					uSettings.minBossAnger,
+					uSettings.maxBossAnger,
+					waveParameters.waveTechAnger
+				)
 				--Spring.Echo(uName,"MaxExisting",maxExisting,"MaxAllowed",maxAllowedToSpawn)
 				for i = 1, math.ceil(numOfTurrets) do
 					if
@@ -2254,10 +2155,6 @@ if gadgetHandler:IsSyncedCode() then
 				squadPotentialHighValueTarget:Add(unitID)
 			end
 		end
-		if config.ecoBuildingsPenalty[unitDefID] then
-			playerAggressionEcoValue = playerAggressionEcoValue
-				+ (config.ecoBuildingsPenalty[unitDefID] / (config.bossTime / 3600)) -- scale to 60minutes = 3600seconds boss time
-		end
 	end
 
 	function gadget:UnitPreDamaged(
@@ -2296,16 +2193,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 
 				if ScavBossHealthPercentage then
-					if ScavBossHealthPercentage > 50 then
-						damage = damage * 2
-					elseif ScavBossHealthPercentage > 25 then
-					elseif ScavBossHealthPercentage > 10 then
-						damage = damage * 0.75
-					elseif ScavBossHealthPercentage > 5 then
-						damage = damage * 0.5
-					elseif ScavBossHealthPercentage <= 5 then
-						damage = damage * 0.25
-					end
+					damage = damage * PveFormulas.damageToBossMult(ScavBossHealthPercentage)
 				end
 
 				local staggerMult = UnitDefStaggerMultiplier[attackerDefID]
@@ -2313,12 +2201,12 @@ if gadgetHandler:IsSyncedCode() then
 				local resistMult = config.bossResistanceMult
 				if not bossResistance[attackerDefID] then
 					bossResistance[attackerDefID] = {
-						damage = damage * 5 * resistMult,
+						damage = PveFormulas.resistanceGain(damage, resistMult),
 						notify = 0,
 					}
 				end
 				local br = bossResistance[attackerDefID]
-				local resistPercent = math.min(br.damage / aliveBossesMaxHealth, 0.95)
+				local resistPercent = PveFormulas.resistancePercent(br.damage, aliveBossesMaxHealth)
 				if resistPercent > 0.5 then
 					if br.notify == 0 then
 						scavEvent("bossResistance", tonumber(attackerDefID))
@@ -2326,12 +2214,11 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 
-				local staggerDamage = math.max(damage * 0.25, math.min(damage * (1 - resistPercent) * 2, damage))
 				bossStagger.CurrentHealth = bossStagger.CurrentHealth
-					- staggerDamage * staggerMult / math.sqrt(nTotalBosses)
+					- PveFormulas.staggerLossByRoot(damage, resistPercent, staggerMult, nTotalBosses)
 
+				damage = PveFormulas.resistedDamage(damage, resistPercent, bossStagger.currentlyStaggered)
 				if bossStagger.currentlyStaggered then
-					damage = damage - (damage * resistPercent * 0.5)
 					bossStagger.CurrentTimer = bossStagger.CurrentTimer - (damage * 0.0001)
 					local ux, uy, uz = Spring.GetUnitPosition(unitID)
 					if GG.SpawnEnvironmentalLightning then
@@ -2352,11 +2239,9 @@ if gadgetHandler:IsSyncedCode() then
 							0
 						)
 					end
-				else
-					damage = damage - (damage * resistPercent)
 				end
 
-				br.damage = br.damage + (damage * 5 * resistMult)
+				br.damage = br.damage + PveFormulas.resistanceGain(damage, resistMult)
 				br.percent = resistPercent
 			else
 				damage = 1
@@ -2366,16 +2251,7 @@ if gadgetHandler:IsSyncedCode() then
 
 		if attackerID and bossIDs[attackerID] then -- Boss Resistance
 			if ScavBossHealthPercentage then
-				if ScavBossHealthPercentage > 50 then
-					damage = damage * 0.25
-				elseif ScavBossHealthPercentage > 25 then
-					damage = damage * 0.5
-				elseif ScavBossHealthPercentage > 10 then
-					damage = damage * 0.75
-				elseif ScavBossHealthPercentage > 5 then
-				elseif ScavBossHealthPercentage <= 5 then
-					damage = damage * 2
-				end
+				damage = damage * PveFormulas.damageByBossMult(ScavBossHealthPercentage)
 			end
 		end
 		return damage, 1
@@ -2789,6 +2665,43 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	-- Once a second: aggression, tech and boss anger, and the wave size and number of burrows that go by them.
+	local function updateAnger()
+		t = GetGameSeconds
+		playerAggression = playerAggression * 0.995
+		playerAggressionLevel = math.floor(playerAggression)
+		SetGameRulesParam("scavPlayerAggressionLevel", playerAggressionLevel)
+		-- with the tech anger of the last second
+		local bossFightScale = nSpawnedBosses > 0 and config.bossFightWaveSizeScale or nil
+		currentMaxWaveSize = PveFormulas.waveSize(minWaveSize, maxWaveSize, techAnger, bossFightScale)
+		local techStart =
+			PveFormulas.techAngerStart(config.gracePeriodInitial, modOptions.scav_graceperiodmult, pastFirstBoss)
+		techAnger = PveFormulas.techAnger(t, techStart, bossTime / modOptions.scav_bosstimemult, config.economyScale)
+
+		if t < config.gracePeriodInitial then
+			bossAnger = 0
+			minBurrows = math.ceil(math.max(4, 2 * (math.min(limitTeamCount, 8))) * (t / config.gracePeriodInitial))
+		else
+			if nSpawnedBosses == 0 then
+				bossAnger = PveFormulas.bossAnger(t, config.gracePeriod, bossTime, bossAngerAggressionLevel, true)
+				minBurrows = 1
+			else
+				bossAnger = 100
+				if modOptions.scav_endless then
+					minBurrows = 4
+				else
+					minBurrows = 1
+				end
+			end
+			local aggressionGain = PveFormulas.aggressionGain(playerAggression, config.bossTime)
+			bossAngerAggressionLevel = bossAngerAggressionLevel + aggressionGain
+			SetGameRulesParam("ScavBossAngerGain_Aggression", aggressionGain)
+			SetGameRulesParam("ScavBossAngerGain_Eco", 0) -- the interface adds it to the others
+		end
+		SetGameRulesParam("scavBossAnger", math.floor(bossAnger))
+		SetGameRulesParam("scavTechAnger", math.floor(techAnger))
+	end
+
 	local announcedFirstWave = false
 	function gadget:GameFrame(n)
 		GetGameSeconds = n / 30
@@ -2820,59 +2733,9 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if n % 30 == 16 then
-			t = GetGameSeconds
+			updateAnger()
+
 			local burrowCount = SetCount(burrows)
-			playerAggression = playerAggression * 0.995
-			playerAggressionLevel = math.floor(playerAggression)
-			SetGameRulesParam("scavPlayerAggressionLevel", playerAggressionLevel)
-			if nSpawnedBosses == 0 then
-				currentMaxWaveSize = (minWaveSize + math.ceil((techAnger * 0.01) * (maxWaveSize - minWaveSize)))
-			else
-				currentMaxWaveSize = math.ceil(
-					(minWaveSize + math.ceil((techAnger * 0.01) * (maxWaveSize - minWaveSize)))
-						* (config.bossFightWaveSizeScale * 0.01)
-				)
-			end
-			if pastFirstBoss or modOptions.scav_graceperiodmult <= 1 then
-				techAnger = (t - config.gracePeriodInitial)
-					/ ((bossTime / modOptions.scav_bosstimemult) - config.gracePeriodInitial)
-					* 100
-			else
-				techAnger = (t - (config.gracePeriodInitial / modOptions.scav_graceperiodmult))
-					/ ((bossTime / modOptions.scav_bosstimemult) - (config.gracePeriodInitial / modOptions.scav_graceperiodmult))
-					* 100
-			end
-			--techAnger = (t - config.gracePeriodInitial) / ((bossTime/(modOptions.scav_bosstimemult)) - config.gracePeriodInitial) * 100
-			techAnger = math.ceil(techAnger * ((config.economyScale * 0.5) + 0.5))
-			techAnger = math.clamp(techAnger, 0, 999)
-
-			if t < config.gracePeriodInitial then
-				bossAnger = 0
-				minBurrows = math.ceil(math.max(4, 2 * (math.min(limitTeamCount, 8))) * (t / config.gracePeriodInitial))
-			else
-				if nSpawnedBosses == 0 then
-					bossAnger = math.ceil(
-						(t - config.gracePeriod) / (bossTime - config.gracePeriod) * 100 + bossAngerAggressionLevel
-					)
-					bossAnger = math.clamp(bossAnger, 0, 100)
-					minBurrows = 1
-				else
-					bossAnger = 100
-					if modOptions.scav_endless then
-						minBurrows = 4
-					else
-						minBurrows = 1
-					end
-				end
-				bossAngerAggressionLevel = bossAngerAggressionLevel
-					+ ((playerAggression * 0.01) / (config.bossTime / 3600))
-					+ playerAggressionEcoValue
-				SetGameRulesParam("ScavBossAngerGain_Aggression", (playerAggression * 0.01) / (config.bossTime / 3600))
-				SetGameRulesParam("ScavBossAngerGain_Eco", playerAggressionEcoValue)
-			end
-			SetGameRulesParam("scavBossAnger", math.floor(bossAnger))
-			SetGameRulesParam("scavTechAnger", math.floor(techAnger))
-
 			if bossAnger >= 100 or (burrowCount <= 1 and t > config.gracePeriod + 60) then
 				-- check if the boss should be alive
 				updateSpawnBoss()
@@ -3266,10 +3129,6 @@ if gadgetHandler:IsSyncedCode() then
 		unitCowardCooldown[unitID] = nil
 		UnitReactionsTimeout[unitID] = nil
 		UnitLifetimeResetTimeout[unitID] = nil
-		if unitTeam ~= scavTeamID and config.ecoBuildingsPenalty[unitDefID] then
-			playerAggressionEcoValue = playerAggressionEcoValue
-				- (config.ecoBuildingsPenalty[unitDefID] / (config.bossTime / 3600)) -- scale to 60minutes = 3600seconds boss time
-		end
 	end
 
 	function gadget:UnitFinished(unitID, unitDefID, unitTeam)

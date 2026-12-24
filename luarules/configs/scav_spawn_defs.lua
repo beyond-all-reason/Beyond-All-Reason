@@ -3073,46 +3073,78 @@ local teamDeathScaling = {
 	limits = 1, -- turret limits, commander counts, minimum burrows during grace
 }
 
-local ecoBuildingsPenalty =
-	{ -- Additional boss hatch per second from eco buildup (for 60 minutes boss time. scales to boss time)
-		--[[
-	-- T1 Energy
-	[UnitDefNames["armsolar"].id] 	= 0.0000001,
-	[UnitDefNames["corsolar"].id] 	= 0.0000001,
-	[UnitDefNames["armwin"].id] 	= 0.0000001,
-	[UnitDefNames["corwin"].id] 	= 0.0000001,
-	[UnitDefNames["armtide"].id] 	= 0.0000001,
-	[UnitDefNames["cortide"].id] 	= 0.0000001,
-	[UnitDefNames["armadvsol"].id] 	= 0.000005,
-	[UnitDefNames["coradvsol"].id] 	= 0.000005,
+-- The first type in this order that is off cooldown and passes spawnChance is the wave. What a type leaves out
+-- stays as in defaultWave. { low, high } is rolled for each wave, multipliers in tenths.
+local waveTypes = {
+	{
+		name = "airWave",
+		minAnger = airStartAnger, -- exclusive
+		cooldown = { 0, 10 }, -- waves until this type can come again
+		waveSpecialPercentage = 0,
+		waveAirPercentage = 50,
+		waveSizeMultiplier = 2,
+		waveTimeMultiplier = 0.5,
+	},
+	{
+		name = "specialWave",
+		cooldown = { 0, 10 },
+		waveSpecialPercentage = 50,
+		waveAirPercentage = 0,
+	},
+	{
+		name = "basicWave",
+		cooldown = { 0, 10 },
+		waveSpecialPercentage = 0,
+		waveAirPercentage = 0,
+	},
+	{
+		name = "smallWave",
+		cooldown = { 0, 10 },
+		waveSizeMultiplier = 0.5,
+		waveTimeMultiplier = 0.5,
+	},
+	{
+		name = "largerWave",
+		cooldown = { 0, 25 },
+		waveSpecialPercentage = { 5, 40 },
+		waveAirPercentage = { 5, 20 },
+		waveSizeMultiplier = 1.5,
+		waveTimeMultiplier = 1.25,
+	},
+	{
+		name = "hugeWave",
+		cooldown = { 0, 50 },
+		waveSpecialPercentage = { 5, 25 },
+		waveAirPercentage = { 5, 15 },
+		waveSizeMultiplier = 3,
+		waveTimeMultiplier = 1.5,
+	},
+	{
+		name = "epicWave",
+		cooldown = { 0, 100 },
+		waveSpecialPercentage = { 5, 10 },
+		waveAirPercentage = { 5, 10 },
+		waveSizeMultiplier = 5,
+		waveTimeMultiplier = 2.5,
+	},
+}
 
-	-- T2 Energy
-	[UnitDefNames["armwint2"].id] 	= 0.000075,
-	[UnitDefNames["corwint2"].id] 	= 0.000075,
-	[UnitDefNames["armfus"].id] 	= 0.000125,
-	[UnitDefNames["armckfus"].id] 	= 0.000125,
-	[UnitDefNames["corfus"].id] 	= 0.000125,
-	[UnitDefNames["armuwfus"].id] 	= 0.000125,
-	[UnitDefNames["coruwfus"].id] 	= 0.000125,
-	[UnitDefNames["armageo"].id] 	= 0.000125,
-	[UnitDefNames["corageo"].id] 	= 0.000125,
-	[UnitDefNames["armafus"].id] 	= 0.0005,
-	[UnitDefNames["corafus"].id] 	= 0.0005,
-
-	-- T1 Metal Makers
-	[UnitDefNames["armmakr"].id] 	= 0.00005,
-	[UnitDefNames["cormakr"].id] 	= 0.00005,
-	[UnitDefNames["armfmkr"].id] 	= 0.00005,
-	[UnitDefNames["corfmkr"].id] 	= 0.00005,
-
-	-- T2 Metal Makers
-	[UnitDefNames["armmmkr"].id] 	= 0.0005,
-	[UnitDefNames["cormmkr"].id] 	= 0.0005,
-	[UnitDefNames["armuwmmm"].id] 	= 0.0005,
-	[UnitDefNames["coruwmmm"].id] 	= 0.0005,
-	]]
-		--
-	}
+local waveRules = {
+	baseCooldown = { 0, 2 }, -- waves until any type can come again
+	-- no healerChance: healers come with config.spawnChance, which rises when an endless game goes on
+	defaultWave = {
+		waveSpecialPercentage = { 5, 50 },
+		waveAirPercentage = { 10, 25 },
+		waveSizeMultiplier = 1,
+		waveTimeMultiplier = 1,
+	},
+	earlyWave = { -- instead of any wave type while tech anger is below belowAnger
+		belowAnger = tierConfiguration[2].minAnger,
+		multiplierPerAnger = 0.1, -- caps the size and time multipliers
+		waveSpecialPercentage = 0,
+		waveAirPercentage = 20,
+	},
+}
 
 local highValueTargetsNames = { -- Priority targets for Scav. Must be immobile to prevent issues.
 	-- T2 Energy
@@ -3189,7 +3221,8 @@ local config =
 		burrowSize = burrowSize,
 		squadSpawnOptionsTable = squadSpawnOptionsTable,
 		airStartAnger = airStartAnger,
-		ecoBuildingsPenalty = ecoBuildingsPenalty,
+		waveTypes = waveTypes,
+		waveRules = waveRules,
 		highValueTargets = highValueTargets,
 		bossFightWaveSizeScale = bossFightWaveSizeScale,
 		defaultScavFirestate = defaultScavFirestate,

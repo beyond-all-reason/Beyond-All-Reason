@@ -121,7 +121,6 @@ if gadgetHandler:IsSyncedCode() then
 	local aliveBossesMaxHealth = 0
 	local playerAggression = 0
 	local playerAggressionLevel = 0
-	local playerAggressionEcoValue = 0
 	local queenAngerAggressionLevel = 0
 	local difficultyCounter = config.difficulty
 	local waveParameters = {
@@ -287,6 +286,8 @@ if gadgetHandler:IsSyncedCode() then
 	-- Utility
 
 	local SetListUtilities = require("common/SetList")
+	local PveConfig = require("luarules/pve/config")
+	local PveFormulas = require("luarules/pve/formulas")
 
 	function SetToList(set)
 		local list = {}
@@ -386,18 +387,10 @@ if gadgetHandler:IsSyncedCode() then
 	local function updatePlayerScaling()
 		local waveTeamCount = humanTeamCount - config.teamDeathScaling.waves * deadHumanTeamCount
 		limitTeamCount = humanTeamCount - config.teamDeathScaling.limits * deadHumanTeamCount
-		maxBurrows = (
-			(config.maxBurrows * (1 - config.raptorPerPlayerMultiplier))
-			+ (config.maxBurrows * config.raptorPerPlayerMultiplier) * (math.min(waveTeamCount, 8))
-		) * config.raptorSpawnMultiplier
-		maxWaveSize = (
-			(config.maxRaptors * (1 - config.raptorPerPlayerMultiplier))
-			+ (config.maxRaptors * config.raptorPerPlayerMultiplier) * waveTeamCount
-		) * config.raptorSpawnMultiplier
-		minWaveSize = (
-			(config.minRaptors * (1 - config.raptorPerPlayerMultiplier))
-			+ (config.minRaptors * config.raptorPerPlayerMultiplier) * waveTeamCount
-		) * config.raptorSpawnMultiplier
+		local share, multiplier = config.raptorPerPlayerMultiplier, config.raptorSpawnMultiplier
+		maxBurrows = PveFormulas.scaleByPlayers(config.maxBurrows, share, math.min(waveTeamCount, 8)) * multiplier
+		maxWaveSize = PveFormulas.scaleByPlayers(config.maxRaptors, share, waveTeamCount) * multiplier
+		minWaveSize = PveFormulas.scaleByPlayers(config.minRaptors, share, waveTeamCount) * multiplier
 	end
 	updatePlayerScaling()
 	local currentMaxWaveSize = minWaveSize
@@ -1331,88 +1324,8 @@ if gadgetHandler:IsSyncedCode() then
 
 		squadManagerKillerLoop()
 		waveParameters.waveCounter = waveParameters.waveCounter + 1
-		waveParameters.baseCooldown = waveParameters.baseCooldown - 1
-		waveParameters.airWave.cooldown = waveParameters.airWave.cooldown - 1
-		waveParameters.basicWave.cooldown = waveParameters.basicWave.cooldown - 1
-		waveParameters.specialWave.cooldown = waveParameters.specialWave.cooldown - 1
-		waveParameters.smallWave.cooldown = waveParameters.smallWave.cooldown - 1
-		waveParameters.largerWave.cooldown = waveParameters.largerWave.cooldown - 1
-		waveParameters.hugeWave.cooldown = waveParameters.hugeWave.cooldown - 1
-		waveParameters.epicWave.cooldown = waveParameters.epicWave.cooldown - 1
-
-		waveParameters.waveSpecialPercentage = mRandom(5, 25)
-		waveParameters.waveAirPercentage = mRandom(5, 33)
-
-		waveParameters.waveSizeMultiplier = mRandom(5, 20) * 0.1
-		waveParameters.waveTimeMultiplier = mRandom(5, 20) * 0.1
-
-		if waveParameters.baseCooldown <= 0 then
-			-- special waves
-			if
-				techAnger > config.airStartAnger
-				and waveParameters.airWave.cooldown <= 0
-				and mRandom() <= config.spawnChance
-			then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.airWave.cooldown = mRandom(0, 10)
-
-				waveParameters.waveSpecialPercentage = mRandom(5, 25)
-				waveParameters.waveAirPercentage = 75
-				waveParameters.waveSizeMultiplier = 2
-				waveParameters.waveTimeMultiplier = 2
-			elseif waveParameters.specialWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.specialWave.cooldown = mRandom(0, 10)
-
-				waveParameters.waveSpecialPercentage = 50
-				waveParameters.waveAirPercentage = mRandom(5, 33)
-
-				waveParameters.waveSizeMultiplier = 2
-				waveParameters.waveTimeMultiplier = 2
-			elseif waveParameters.basicWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.basicWave.cooldown = mRandom(0, 10)
-
-				waveParameters.waveSpecialPercentage = 0
-				waveParameters.waveAirPercentage = 0
-
-				waveParameters.waveSizeMultiplier = 2
-				waveParameters.waveTimeMultiplier = 2
-			elseif waveParameters.smallWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.smallWave.cooldown = mRandom(0, 10)
-
-				waveParameters.waveSizeMultiplier = 0.5
-				waveParameters.waveTimeMultiplier = 0.5
-			elseif waveParameters.largerWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.largerWave.cooldown = mRandom(0, 25)
-
-				waveParameters.waveSizeMultiplier = 1.5
-				waveParameters.waveTimeMultiplier = 1.5
-
-				waveParameters.waveAirPercentage = mRandom(5, 20)
-				waveParameters.waveSpecialPercentage = mRandom(5, 20)
-			elseif waveParameters.hugeWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.hugeWave.cooldown = mRandom(0, 50)
-
-				waveParameters.waveSizeMultiplier = 3
-				waveParameters.waveTimeMultiplier = 2
-
-				waveParameters.waveAirPercentage = mRandom(5, 15)
-				waveParameters.waveSpecialPercentage = mRandom(5, 15)
-			elseif waveParameters.epicWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-				waveParameters.baseCooldown = mRandom(0, 2)
-				waveParameters.epicWave.cooldown = mRandom(0, 100)
-
-				waveParameters.waveSizeMultiplier = 5
-				waveParameters.waveTimeMultiplier = 2.5
-
-				waveParameters.waveAirPercentage = mRandom(5, 10)
-				waveParameters.waveSpecialPercentage = mRandom(5, 10)
-			end
-		end
+		PveConfig.coolDownWaveTypes(waveParameters, config.waveTypes)
+		PveConfig.chooseWaveType(waveParameters, config, techAnger, techAnger)
 
 		waveParameters.waveSizeMultiplier = waveParameters.waveSizeMultiplier * waveParameters.firstWavesBoost
 
@@ -1501,7 +1414,7 @@ if gadgetHandler:IsSyncedCode() then
 							end
 						end
 					end
-					if loopCounter <= 1 then
+					if loopCounter <= 1 then -- every burrow: waveRules.healerChance is 1
 						squad = nil
 						squadCounter = 0
 						for _ = 1, 1000 do
@@ -1653,28 +1566,15 @@ if gadgetHandler:IsSyncedCode() then
 					uSettings.maxQueenAnger = uSettings.minQueenAnger + 100
 				end
 				if uSettings.minQueenAnger <= techAnger and uSettings.maxQueenAnger >= techAnger then
-					local numOfTurrets = (uSettings.spawnedPerWave * (1 - config.raptorPerPlayerMultiplier))
-						+ (uSettings.spawnedPerWave * config.raptorPerPlayerMultiplier)
-							* (math.min(limitTeamCount, 8))
-					local maxExisting = (uSettings.maxExisting * (1 - config.raptorPerPlayerMultiplier))
-						+ (uSettings.maxExisting * config.raptorPerPlayerMultiplier) * (math.min(limitTeamCount, 8))
-					local maxAllowedToSpawn
-					if techAnger <= 100 then -- i don't know how this works but it does. scales maximum amount of turrets allowed to spawn with techAnger.
-						maxAllowedToSpawn = math.ceil(
-							maxExisting
-								* (
-									(techAnger - uSettings.minQueenAnger)
-									/ (
-										math.min(
-											100 - uSettings.minQueenAnger,
-											uSettings.maxQueenAnger - uSettings.minQueenAnger
-										)
-									)
-								)
-						)
-					else
-						maxAllowedToSpawn = math.ceil(maxExisting * (techAnger * 0.01))
-					end
+					local share, teams = config.raptorPerPlayerMultiplier, math.min(limitTeamCount, 8)
+					local numOfTurrets = PveFormulas.scaleByPlayers(uSettings.spawnedPerWave, share, teams)
+					local maxExisting = PveFormulas.scaleByPlayers(uSettings.maxExisting, share, teams)
+					local maxAllowedToSpawn = PveFormulas.allowedTurrets(
+						maxExisting,
+						uSettings.minQueenAnger,
+						uSettings.maxQueenAnger,
+						techAnger
+					)
 					--Spring.Echo(uName,"MaxExisting",maxExisting,"MaxAllowed",maxAllowedToSpawn)
 					local currentCountOfTurretDef = GetTeamUnitDefCount(raptorTeamID, UnitDefNames[uName].id)
 
@@ -1809,11 +1709,6 @@ if gadgetHandler:IsSyncedCode() then
 
 			squadTargetsByEcoWeight[ecoValue]:Add(unitID)
 		end
-
-		if config.ecoBuildingsPenalty[unitDefID] then
-			playerAggressionEcoValue = playerAggressionEcoValue
-				+ (config.ecoBuildingsPenalty[unitDefID] / (config.queenTime / 3600)) -- scale to 60minutes = 3600seconds queen time
-		end
 	end
 
 	function gadget:UnitPreDamaged(
@@ -1858,16 +1753,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 
 				if RaptorQueenHealthPercentage then
-					if RaptorQueenHealthPercentage > 50 then
-						damage = damage * 2
-					elseif RaptorQueenHealthPercentage > 25 then
-					elseif RaptorQueenHealthPercentage > 10 then
-						damage = damage * 0.75
-					elseif RaptorQueenHealthPercentage > 5 then
-						damage = damage * 0.5
-					elseif RaptorQueenHealthPercentage <= 5 then
-						damage = damage * 0.25
-					end
+					damage = damage * PveFormulas.damageToBossMult(RaptorQueenHealthPercentage)
 				end
 
 				local staggerMultiplier = UnitDefStaggerMultiplier[attackerDefID] or 1
@@ -1875,12 +1761,12 @@ if gadgetHandler:IsSyncedCode() then
 				local resistMult = config.queenResistanceMult
 				if not queenResistance[attackerDefID] then
 					queenResistance[attackerDefID] = {
-						damage = damage * 5 * resistMult,
+						damage = PveFormulas.resistanceGain(damage, resistMult),
 						notify = 0,
 					}
 				end
 				local qr = queenResistance[attackerDefID]
-				local resistPercent = math.min(qr.damage / aliveBossesMaxHealth, 0.95)
+				local resistPercent = PveFormulas.resistancePercent(qr.damage, aliveBossesMaxHealth)
 				if resistPercent > 0.5 then
 					if qr.notify == 0 then
 						raptorEvent("queenResistance", tonumber(attackerDefID))
@@ -1888,12 +1774,10 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 				queenStagger.CurrentHealth = queenStagger.CurrentHealth
-					- math.max(damage * 0.25, math.min(damage * (1 - resistPercent) * 2, damage))
-						/ nTotalQueens
-						* staggerMultiplier
+					- PveFormulas.staggerLossByCount(damage, resistPercent, staggerMultiplier, nTotalQueens)
 
+				damage = PveFormulas.resistedDamage(damage, resistPercent, queenStagger.currentlyStaggered)
 				if queenStagger.currentlyStaggered then
-					damage = damage - (damage * resistPercent * 0.5)
 					queenStagger.CurrentTimer = queenStagger.CurrentTimer - (damage * 0.0001)
 					local ux, uy, uz = Spring.GetUnitPosition(unitID)
 					if GG.SpawnEnvironmentalLightning then
@@ -1914,11 +1798,9 @@ if gadgetHandler:IsSyncedCode() then
 							0
 						)
 					end
-				else
-					damage = damage - (damage * resistPercent)
 				end
 
-				qr.damage = qr.damage + (damage * 5 * resistMult)
+				qr.damage = qr.damage + PveFormulas.resistanceGain(damage, resistMult)
 				qr.percent = resistPercent
 			else
 				damage = 1
@@ -1927,16 +1809,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		if attackerID and queenIDs[attackerID] then -- Boss Resistance
 			if RaptorQueenHealthPercentage then
-				if RaptorQueenHealthPercentage > 50 then
-					damage = damage * 0.25
-				elseif RaptorQueenHealthPercentage > 25 then
-					damage = damage * 0.5
-				elseif RaptorQueenHealthPercentage > 10 then
-					damage = damage * 0.75
-				elseif RaptorQueenHealthPercentage > 5 then
-				elseif RaptorQueenHealthPercentage <= 5 then
-					damage = damage * 2
-				end
+				damage = damage * PveFormulas.damageByBossMult(RaptorQueenHealthPercentage)
 			end
 		end
 		return damage, 1
@@ -2428,6 +2301,44 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	-- Once a second: aggression, tech and queen anger, and the wave size and number of burrows that go by them.
+	local function updateAnger()
+		t = GetGameSeconds
+		playerAggression = playerAggression * 0.995
+		playerAggressionLevel = math.floor(playerAggression)
+		SetGameRulesParam("raptorPlayerAggressionLevel", playerAggressionLevel)
+		-- with the tech anger of the last second
+		local bossFightScale = nSpawnedQueens > 0 and config.bossFightWaveSizeScale or nil
+		currentMaxWaveSize = PveFormulas.waveSize(minWaveSize, maxWaveSize, techAnger, bossFightScale)
+		local techStart =
+			PveFormulas.techAngerStart(config.gracePeriodInitial, modOptions.raptor_graceperiodmult, pastFirstQueen)
+		techAnger =
+			PveFormulas.techAnger(t, techStart, queenTime / modOptions.raptor_queentimemult, config.economyScale)
+
+		if t < config.gracePeriod then
+			queenAnger = 0
+			minBurrows = math.ceil(math.max(4, 2 * (math.min(limitTeamCount, 8))) * (t / config.gracePeriodInitial))
+		else
+			if nSpawnedQueens == 0 then
+				queenAnger = PveFormulas.bossAnger(t, config.gracePeriod, queenTime, queenAngerAggressionLevel, false)
+				minBurrows = 1
+			else
+				queenAnger = 100
+				if modOptions.raptor_endless then
+					minBurrows = 4
+				else
+					minBurrows = 1
+				end
+			end
+			local aggressionGain = PveFormulas.aggressionGain(playerAggression, config.queenTime)
+			queenAngerAggressionLevel = queenAngerAggressionLevel + aggressionGain
+			SetGameRulesParam("RaptorQueenAngerGain_Aggression", aggressionGain)
+			SetGameRulesParam("RaptorQueenAngerGain_Eco", 0) -- the interface adds it to the others
+		end
+		SetGameRulesParam("raptorQueenAnger", math.floor(queenAnger))
+		SetGameRulesParam("raptorTechAnger", math.floor(techAnger))
+	end
+
 	local announcedFirstWave = false
 	function gadget:GameFrame(n)
 		GetGameSeconds = n / 30
@@ -2460,64 +2371,9 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if n % 30 == 16 then
-			t = GetGameSeconds
+			updateAnger()
+
 			local burrowCount = SetCount(burrows)
-			playerAggression = playerAggression * 0.995
-			playerAggressionLevel = math.floor(playerAggression)
-			SetGameRulesParam("raptorPlayerAggressionLevel", playerAggressionLevel)
-			if nSpawnedQueens == 0 then
-				currentMaxWaveSize = (minWaveSize + math.ceil((techAnger * 0.01) * (maxWaveSize - minWaveSize)))
-			else
-				currentMaxWaveSize = math.ceil(
-					(minWaveSize + math.ceil((techAnger * 0.01) * (maxWaveSize - minWaveSize)))
-						* (config.bossFightWaveSizeScale * 0.01)
-				)
-			end
-			if pastFirstQueen or modOptions.raptor_graceperiodmult <= 1 then
-				techAnger = (t - config.gracePeriodInitial)
-					/ ((queenTime / modOptions.raptor_queentimemult) - config.gracePeriodInitial)
-					* 100
-			else
-				techAnger = (t - (config.gracePeriodInitial / modOptions.raptor_graceperiodmult))
-					/ ((queenTime / modOptions.raptor_queentimemult) - (config.gracePeriodInitial / modOptions.raptor_graceperiodmult))
-					* 100
-			end
-
-			techAnger = math.ceil(techAnger * ((config.economyScale * 0.5) + 0.5))
-			techAnger = math.clamp(techAnger, 0, 999)
-
-			if t < config.gracePeriod then
-				queenAnger = 0
-				minBurrows = math.ceil(math.max(4, 2 * (math.min(limitTeamCount, 8))) * (t / config.gracePeriodInitial))
-			else
-				if nSpawnedQueens == 0 then
-					queenAnger = math.clamp(
-						math.ceil((t - config.gracePeriod) / (queenTime - config.gracePeriod) * 100)
-							+ queenAngerAggressionLevel,
-						0,
-						100
-					)
-					minBurrows = 1
-				else
-					queenAnger = 100
-					if modOptions.raptor_endless then
-						minBurrows = 4
-					else
-						minBurrows = 1
-					end
-				end
-				queenAngerAggressionLevel = queenAngerAggressionLevel
-					+ ((playerAggression * 0.01) / (config.queenTime / 3600))
-					+ playerAggressionEcoValue
-				SetGameRulesParam(
-					"RaptorQueenAngerGain_Aggression",
-					(playerAggression * 0.01) / (config.queenTime / 3600)
-				)
-				SetGameRulesParam("RaptorQueenAngerGain_Eco", playerAggressionEcoValue)
-			end
-			SetGameRulesParam("raptorQueenAnger", math.floor(queenAnger))
-			SetGameRulesParam("raptorTechAnger", math.floor(techAnger))
-
 			if queenAnger >= 100 or (burrowCount <= 1 and t > config.gracePeriod) then
 				-- check if the queen should be alive
 				updateSpawnQueen()
@@ -2749,10 +2605,6 @@ if gadgetHandler:IsSyncedCode() then
 		unitCowardCooldown[unitID] = nil
 		UnitReactionsTimeout[unitID] = nil
 		UnitLifetimeResetTimeout[unitID] = nil
-		if unitTeam ~= raptorTeamID and config.ecoBuildingsPenalty[unitDefID] then
-			playerAggressionEcoValue = playerAggressionEcoValue
-				- (config.ecoBuildingsPenalty[unitDefID] / (config.queenTime / 3600)) -- scale to 60minutes = 3600seconds queen time
-		end
 	end
 
 	function gadget:TeamDied(teamID)
