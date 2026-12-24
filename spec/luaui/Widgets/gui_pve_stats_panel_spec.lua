@@ -1,62 +1,145 @@
+local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+
+local PANEL_PATH = "luaui/Widgets/gui_pve_stats_panel.lua"
+local MODES = VFS.Include("common/pve_modes.lua")
 
 local PANELS = {
 	{
-		path = "luaui/Widgets/gui_raptorStatsPanel.lua",
-		isRaptors = true,
-		event = "RaptorEvent",
-		resistance = "queenResistance",
-		difficulty = "raptorDifficulty",
+		mode = MODES[1],
+		name = "Raptor Stats Panel",
 		modOptions = { raptor_difficulty = "easy", raptor_queen_count = 1 },
+		left = 30,
+		-- what the panel shows, by row
+		text = {
+			gracePeriod = "ui.raptors.gracePeriod",
+			anger = "ui.raptors.queenAngerWithTech",
+			eta = "ui.raptors.queenETA",
+			base = "ui.raptors.queenAngerBase",
+			aggression = "ui.raptors.queenAngerAggression",
+			health = "ui.raptors.queenHealth",
+			stagger = "ui.raptors.queenStaggerPercentage",
+			staggered = "ui.raptors.queenStaggerActive",
+			killed = "ui.raptors.queensKilled",
+			burrows = "ui.raptors.burrowCount",
+			endless = "ui.raptors.mode mode=ui.raptors.difficulty.easy (ui.raptors.difficulty.endless)",
+		},
+		burrowRow = 5,
+		texture = ":n:LuaUI/Images/raptorpanel.tga",
+		modeLine = { 80, 40 },
+		resistanceRow = 11,
+		resistances = { list = "ui.raptors.queenResistantToList", toast = "ui.raptors.resistanceUnits" },
+		spawner = "raptor",
+		spawnerOptions = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 },
+		burrowUnits = { raptor_hive = true },
+		footer = { "6 ui.raptors.raptorKillCount count=0", "ui.raptors.mode mode=ui.raptors.difficulty.easy" },
+		top = 170, -- y of the first row
 	},
 	{
-		path = "luaui/Widgets/gui_scavStatsPanel.lua",
-		isRaptors = false,
-		event = "ScavEvent",
-		resistance = "bossResistance",
-		difficulty = "scavDifficulty",
+		mode = MODES[2],
+		name = "Scav Stats Panel",
 		modOptions = { scav_difficulty = "easy", scav_boss_count = 1 },
+		left = 15,
+		text = {
+			gracePeriod = "ui.scavs.gracePeriod",
+			anger = "ui.scavs.bossAngerWithTech",
+			eta = "ui.scavs.bossETA",
+			base = "ui.scavs.bossAngerBase",
+			aggression = "ui.scavs.bossAngerAggression",
+			health = "ui.scavs.bossHealth",
+			stagger = "ui.scavs.bossStaggerPercentage",
+			staggered = "ui.scavs.bossStaggerActive",
+			killed = "ui.scavs.bossesKilled",
+			burrows = "ui.scavs.burrowCount",
+			endless = "ui.scavs.mode mode=ui.scavs.difficulty.easy (ui.scavs.difficulty.endless)",
+		},
+		burrowRow = 6,
+		texture = ":n:LuaUI/Images/scavpanel.png",
+		modeLine = { 15, 15 },
+		resistanceRow = 12,
+		resistances = { list = "ui.scavs.bossResistantToList", toast = "ui.scavs.resistanceUnits" },
+		spawner = "scav",
+		spawnerOptions = { scav_difficulty = "epic", scav_graceperiodmult = 0.1, scav_bosstimemult = 0.1 },
+		burrowUnits = {
+			scavbeacon_t1_scav = true,
+			scavbeacon_t2_scav = true,
+			scavbeacon_t3_scav = true,
+			scavbeacon_t4_scav = true,
+		},
+		footer = { "ui.scavs.mode mode=ui.scavs.difficulty.easy" },
+		top = 185,
 	},
 }
 
-for _, panel in ipairs(PANELS) do
-	describe(panel.path, function()
-		---@type any, any, any, any, any, any, any
-		local viewX, viewY, panelX, panelY, printed, unitDefs, now
+local ROW_HEIGHT = 19
 
+local realDefs = PveSpawner.realDefs()
+
+for _, panel in ipairs(PANELS) do
+	describe(PANEL_PATH .. " " .. panel.mode.name, function()
+		---@type any, any, any, any, any, any, any
+		local viewX, viewY, panelX, panelY, printed, unitDefs, now, params, seconds, commands, hordes
+		---@type any, any
+		local shapes, texture
+
+		local names, events = panel.mode.rulesParams, panel.mode.eventTypes
 		local noop = function() end
 
-		local function load(config)
-			local widget = {}
-			local font = setmetatable({
-				Print = function(_, text)
-					printed[#printed + 1] = text
+		-- "key a=1 b=2": the translation key with its values
+		local function translation(key, values)
+			local parts = {}
+			for name, value in pairs(values or {}) do
+				parts[#parts + 1] = name .. "=" .. tostring(value)
+			end
+			table.sort(parts)
+			table.insert(parts, 1, key)
+			return table.concat(parts, " ")
+		end
+
+		local function newFont()
+			local outline
+			return setmetatable({
+				SetOutlineColor = function(_, color)
+					outline = color
+				end,
+				Print = function(_, text, x, y)
+					printed[#printed + 1] =
+						{ text = text:sub(5), color = text:sub(1, 4), x = x, y = y, outline = outline }
 				end,
 			}, {
 				__index = function()
 					return noop
 				end,
 			})
+		end
+
+		-- "texture left bottom right top", to a tenth of a pixel
+		local function recordShape(...)
+			local parts = { texture or "plain" }
+			for i = 1, 4 do
+				parts[i + 1] = string.format("%g", math.floor(select(i, ...) * 10 + 0.5) / 10)
+			end
+			shapes[#shapes + 1] = table.concat(parts, " ")
+		end
+
+		local function newWidget(modOptions)
+			local widget = {}
 			local env = SpecEnv.new({
 				widget = widget,
 				WG = {
 					fonts = {
-						getFont = function()
-							return font
-						end,
+						getFont = newFont,
 					},
 				},
 				BAR = {
-					I18N = function(key)
-						return key
-					end,
+					I18N = translation,
 					Utilities = {
 						Gametype = {
 							IsRaptors = function()
-								return panel.isRaptors
+								return hordes[1]
 							end,
 							IsScavengers = function()
-								return not panel.isRaptors
+								return hordes[2]
 							end,
 						},
 					},
@@ -67,14 +150,15 @@ for _, panel in ipairs(PANELS) do
 						assert(low <= high, "lower bound is greater than upper bound") -- as the engine does
 						return math.min(math.max(value, low), high)
 					end,
-					round = function(value)
-						return value
+					round = function(value, decimals)
+						local scale = 10 ^ decimals
+						return math.floor(value * scale + 0.5) / scale
 					end,
 				},
-				string = { formatTime = tostring },
-				require = function()
-					return {}
-				end,
+				includes = {
+					["luarules/configs/raptor_spawn_defs.lua"] = error,
+					["luarules/configs/scav_spawn_defs.lua"] = error,
+				},
 				gl = setmetatable({
 					CreateList = function(draw)
 						draw()
@@ -86,6 +170,11 @@ for _, panel in ipairs(PANELS) do
 					Translate = function(x, y)
 						panelX, panelY = x, y
 					end,
+					Texture = function(path)
+						texture = path or nil
+					end,
+					Rect = recordShape,
+					TexRect = recordShape,
 				}, {
 					__index = function()
 						return noop
@@ -96,13 +185,13 @@ for _, panel in ipairs(PANELS) do
 						return viewX, viewY
 					end,
 					GetModOptions = function()
-						return panel.modOptions
+						return modOptions or panel.modOptions
 					end,
 					GetGameRulesParam = function(name)
-						return name == panel.difficulty and 1 or 100
+						return params[name]
 					end,
 					GetGameSeconds = function()
-						return 1000
+						return seconds
 					end,
 					GetTimer = function()
 						return now
@@ -110,10 +199,16 @@ for _, panel in ipairs(PANELS) do
 					DiffTimers = function(a, b)
 						return a - b
 					end,
-					SendCommands = noop,
+					SendCommands = function(sent)
+						commands[#commands + 1] = sent[1]
+					end,
 				},
 			})
-			SpecEnv.include(env, panel.path)
+			return widget, SpecEnv.include(env, PANEL_PATH)
+		end
+
+		local function load(config, modOptions)
+			local widget = newWidget(modOptions)
 			if config then
 				widget:SetConfigData(config)
 			end
@@ -136,9 +231,385 @@ for _, panel in ipairs(PANELS) do
 			widget:DrawScreen()
 		end
 
+		-- "<row> <text>" of what the panel shows a second after these params, by row
+		local function rowsAfter(widget, changes)
+			for neutral, value in pairs(changes or {}) do
+				params[names[neutral]] = value
+			end
+			printed, shapes = {}, {}
+			widget:GameFrame(60)
+			widget:DrawScreen()
+			local rows = {}
+			for i, print in ipairs(printed) do
+				local row = (panel.top - print.y) / ROW_HEIGHT + 1
+				local isRow = row % 1 == 0 and print.x >= panel.left and print.x <= panel.left + 20
+				rows[i] = (isRow and row .. " " or "") .. print.text
+			end
+			return rows
+		end
+
+		-- the rows of the panel, with the ones every state ends with
+		local function rows(...)
+			local expected = { ... }
+			for _, row in ipairs(panel.footer) do
+				expected[#expected + 1] = row
+			end
+			return expected
+		end
+
+		local function allText()
+			local texts = {}
+			for i, print in ipairs(printed) do
+				texts[i] = print.text
+			end
+			return table.concat(texts, "|")
+		end
+
 		before_each(function()
 			viewX, viewY, printed, now = 3840, 2160, {}, 0
-			unitDefs = { [7] = { translatedHumanName = "Tank" } }
+			seconds, commands, hordes = 1000, {}, { panel.mode.name == "raptors", panel.mode.name == "scavengers" }
+			shapes, texture = {}, nil
+			unitDefs = { [7] = { translatedHumanName = "Tank" }, [9] = { translatedHumanName = "Spider" } }
+			params = {
+				[names.difficulty] = 1,
+				[names.gracePeriod] = 100,
+				[names.bossAnger] = 100,
+				[names.techAnger] = 100,
+				[names.bossHealth] = 100,
+				[names.bossStaggerActive] = false,
+				[names.bossStaggerPercentage] = 100,
+				[names.bossAngerGainBase] = 0.0625,
+				[names.bossAngerGainAggression] = 0.03125,
+				[names.bossAngerGainEco] = 0,
+			}
+		end)
+
+		it("keeps the name its settings are saved under", function()
+			assert.are.equal(panel.name, newWidget():GetInfo().name)
+		end)
+
+		it("loads for one horde, once its spawner has published", function()
+			local _, result = newWidget()
+			assert.is_nil(result)
+			local one = hordes
+			for _, other in ipairs({ { false, false }, { true, true } }) do
+				hordes = other
+				local widget
+				widget, result = newWidget()
+				assert.is_false(result)
+				assert.is_nil(widget.GetInfo)
+			end
+			hordes = one
+			params[names.difficulty] = nil
+			_, result = newWidget()
+			assert.is_false(result)
+		end)
+
+		it("turns the events of the spawner on and off", function()
+			local widget = load()
+			widget:Shutdown()
+			local toggle = "luarules " .. panel.mode.eventToggle
+			assert.are.same({ toggle .. " 1", toggle .. " 0" }, commands)
+		end)
+
+		it("draws the picture and the difficulty of the mode in their places", function()
+			local widget = load()
+			assert.are.same({ panel.texture .. " 0 0 300 210" }, shapes)
+			rowsAfter(widget)
+			local modeLine = printed[#printed]
+			assert.are.equal(panel.footer[#panel.footer], modeLine.text)
+			assert.are.same(panel.modeLine, { modeLine.x, modeLine.y })
+		end)
+
+		it("shows the grace period", function()
+			seconds = 40
+			assert.are.same(
+				rows("1 " .. panel.text.gracePeriod .. " time=1:00"),
+				rowsAfter(load(), { bossAnger = 0, techAnger = 0 })
+			)
+		end)
+
+		it("shows what the boss anger is made of, and its arrival from half an hour before", function()
+			local text = panel.text
+			local base, aggression = "3 " .. text.base .. " value=0.063", "4 " .. text.aggression .. " value=0.031"
+			local widget = load()
+			params[names.bossAnger], params[names.techAnger] = 0, 0
+			params[names.bossAngerGainBase], params[names.bossAngerGainAggression] = 0.055, 0 -- 30:18 to go
+			assert.are.same(
+				rows(
+					"3 " .. text.base .. " value=0.055",
+					"4 " .. text.aggression .. " value=0",
+					"1 " .. text.anger .. " anger=0 techAnger=0"
+				),
+				rowsAfter(widget)
+			)
+			params[names.bossAngerGainBase] = 0.056
+			assert.are.equal("2 " .. text.eta .. " count=1 time=29:45", rowsAfter(widget)[4])
+
+			params[names.bossAngerGainBase], params[names.bossAngerGainAggression] = 0.0625, 0.03125
+			params[names.bossAngerGainEco] = 0.056 -- in the time, on no row
+			local arriving = rows(
+				base,
+				aggression,
+				"1 " .. text.anger .. " anger=53 techAnger=40",
+				"2 " .. text.eta .. " count=1 time=5:13"
+			)
+			assert.are.same(arriving, rowsAfter(widget, { bossAnger = 53, techAnger = 40 }))
+			assert.are.equal(panel.left + 5, printed[1].x)
+			-- once shown it stays, also when the anger falls again
+			params[names.bossAngerGainBase], params[names.bossAngerGainAggression] = 0.02, 0
+			params[names.bossAngerGainEco] = 0
+			local later = rowsAfter(widget, { bossAnger = 0 })
+			assert.are.equal("2 " .. text.eta .. " count=1 time=1:23:20", later[4])
+		end)
+
+		it("shows the boss fight", function()
+			local text = panel.text
+			local widget = load()
+			assert.are.same(
+				rows("1 " .. text.health .. " count=1 health=80", "2 " .. text.stagger .. " count=1 value=25"),
+				rowsAfter(widget, { bossHealth = 80, bossStaggerPercentage = 75 })
+			)
+			assert.are.same(
+				rows(
+					"1 " .. text.health .. " count=1 health=80",
+					"2 " .. text.staggered .. " count=1",
+					"3 " .. text.stagger .. " count=1 value=90"
+				),
+				rowsAfter(widget, { bossStaggerActive = true, bossStaggerPercentage = 10 })
+			)
+			assert.are_not.equal(printed[1].color, printed[2].color)
+			assert.are.equal(printed[2].color, printed[3].color)
+		end)
+
+		if names.bossHunger then
+			it("shows the heat, the heal shield and the hunger of the Devourer", function()
+				local widget = load()
+				local health = "1 ui.scavs.bossHealth count=1 health=100"
+				local overheat = "ui.scavs.bossOverheatPercentage count=1 value=0"
+				params[names.bossOverheats] = 1
+				assert.are.same(
+					rows(health, "2 " .. overheat, "3 ui.scavs.bossHunger"),
+					rowsAfter(widget, { bossHunger = 99, bossMeal = -1, bossHealShield = 0 })
+				)
+				assert.are.same(
+					rows(health, "2 ui.scavs.bossOverheatActive count=1", "3 " .. overheat, "4 ui.scavs.bossHunting"),
+					rowsAfter(widget, { bossHunger = 100, bossStaggerActive = true })
+				)
+				assert.are.same({ 0.25, 0.05, 0.4, 1 }, printed[4].outline)
+				assert.are.same(
+					rows(health, "2 ui.scavs.bossHealShield count=1", "4 ui.scavs.bossFeeding"),
+					rowsAfter(widget, { bossMeal = 0, bossHealShield = 1 })
+				)
+				assert.are.same(
+					rows(health, "2 " .. overheat),
+					rowsAfter(widget, {
+						bossHunger = -1,
+						bossStaggerActive = false,
+						bossHealShield = 0,
+					})
+				)
+			end)
+
+			it("draws the hunger of the Devourer as a bar, and its meal with the blast mark", function()
+				local widget = load()
+				rowsAfter(widget, { bossHunger = 50, bossMeal = -1 })
+				assert.are.same({
+					"plain 135 145 255 159",
+					"plain 136 146 195 158",
+					"LuaUI/Images/scav-tileable_v002_small.tga 136 146 195 158",
+					"icons/skull.png 137 145 151 159",
+				}, shapes)
+				rowsAfter(widget, { bossHunger = 100, bossMeal = 25 })
+				assert.are.same({
+					"plain 135 145 255 159",
+					"plain 136 146 165.5 158",
+					"LuaUI/Images/rapt-tileable_v002_small.tga 136 146 165.5 158",
+					"plain 170.4 145 172.4 159",
+				}, shapes)
+				rowsAfter(widget, { bossStaggerActive = true }) -- a row lower
+				assert.are.equal("plain 135 126 255 140", shapes[1])
+				rowsAfter(widget, { bossAnger = 99 })
+				assert.are.same({}, shapes)
+				rowsAfter(widget, { bossAnger = 100, bossHunger = -1, bossMeal = -1 })
+				assert.are.same({}, shapes)
+			end)
+
+			it("keeps the hunger below the killed bosses, by the number the spawner publishes", function()
+				local widget = load() -- the mod option says one
+				assert.are.same(
+					rows(
+						"1 ui.scavs.bossHealth count=5 health=100",
+						"2 ui.scavs.bossStaggerPercentage count=5 value=0",
+						"4 ui.scavs.bossesKilled nKilled=2 nTotal=5",
+						"5 ui.scavs.bossHunger"
+					),
+					rowsAfter(widget, { bossesTotal = 5, bossesKilled = 2, bossHunger = 50, bossMeal = -1 })
+				)
+				assert.are.equal("plain 135 107 255 121", shapes[1])
+			end)
+		end
+
+		it("shows the boss without a stagger until it has spawned", function()
+			params[names.bossStaggerActive], params[names.bossStaggerPercentage] = nil, nil
+			assert.are.same(
+				rows("1 " .. panel.text.health .. " count=1 health=0"),
+				rowsAfter(load(), { bossHealth = 0 })
+			)
+		end)
+
+		it("counts several bosses, and starts over when the last one is dead", function()
+			local options = {
+				[panel.mode.modOptions.difficulty] = "easy",
+				[panel.mode.modOptions.bossCount] = 3,
+				[panel.mode.modOptions.endless] = true,
+			}
+			local text = panel.text
+			local widget = load(nil, options)
+			local expected = rows(
+				"1 " .. text.health .. " count=3 health=66",
+				"2 " .. text.stagger .. " count=3 value=0",
+				"4 " .. text.killed .. " nKilled=1 nTotal=3"
+			)
+			expected[#expected] = text.endless
+			assert.are.same(expected, rowsAfter(widget, { bossHealth = 66, bossesKilled = 1 }))
+
+			local again = rowsAfter(widget, { bossHealth = 0, bossesKilled = 3, bossAnger = 0, techAnger = 0 })
+			assert.are.equal("1 " .. text.anger .. " anger=0 techAnger=0", again[3])
+		end)
+
+		it("shows the burrows once there have been any", function()
+			local widget = load()
+			assert.is_nil(table.concat(rowsAfter(widget), "|"):find("burrow", 1, true))
+			params[names.bossAnger] = 50
+			local row = panel.burrowRow .. " " .. panel.text.burrows .. " count="
+			assert.is_truthy(table.concat(rowsAfter(widget, { burrowCount = 4 }), "|"):find(row .. "4", 1, true))
+			assert.is_truthy(table.concat(rowsAfter(widget, { burrowCount = 0 }), "|"):find(row .. "0", 1, true))
+			-- on a row of its own in every phase
+			for _, state in ipairs({
+				{ bossAnger = 0 },
+				{ bossAnger = 100, bossStaggerActive = true },
+				{ bossHunger = 50, bossMeal = -1 },
+			}) do
+				local taken = {}
+				for name in pairs(state) do
+					if not names[name] then
+						state[name] = nil
+					end
+				end
+				for _, line in ipairs(rowsAfter(widget, state)) do
+					local number = line:match("^(%d+) ")
+					if number then
+						assert.is_nil(taken[number], line)
+						taken[number] = true
+					end
+				end
+			end
+		end)
+
+		it("never shows a number of burrows other than the ones that stand", function()
+			-- the real spawner, from the start until the last of three bosses is dead
+			for _, endless in ipairs({ false, true }) do
+				local options = { [panel.mode.modOptions.bossCount] = 3, [panel.mode.modOptions.endless] = endless }
+				for name, value in pairs(panel.spawnerOptions) do
+					options[name] = value
+				end
+				local game = PveSpawner.newGame(panel.spawner, realDefs, options)
+				params = game.rulesParams
+				game:runTo(0)
+				local widget = load(nil, options)
+
+				local shown, hidden = 0, 0
+				local function check()
+					seconds = game.frame / 30
+					local standing = 0
+					for _, unitID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM)) do
+						local unit = game.units[unitID]
+						if panel.burrowUnits[unit.def.name] and not unit.isDead then
+							standing = standing + 1
+						end
+					end
+					local text = "|" .. table.concat(rowsAfter(widget), "|")
+					local count = text:match("|" .. panel.burrowRow .. " " .. panel.text.burrows .. " count=(%d+)")
+					if count then
+						assert.are.equal(standing, tonumber(count), "at frame " .. game.frame)
+						shown = shown + 1
+					elseif standing > 0 and params[names.bossFightStarted] == 0 then
+						hidden = hidden + 1
+					end
+				end
+				local function play(frames)
+					local last = game.frame + frames
+					while game.frame < last do
+						game:runTo(math.min(game.frame + 30, last))
+						check()
+					end
+				end
+
+				local limit = 10 * 60 * 30
+				while params[names.bossFightStarted] == 0 and game.frame < limit do
+					play(30)
+				end
+				assert.are.equal(1, params[names.bossFightStarted])
+				assert.is_true(shown > 0)
+				assert.are.equal(0, hidden)
+				shown = 0
+				play(1800)
+				assert.are.equal(panel.mode.name == "raptors", shown > 0) -- the scavengers count their bosses too
+
+				shown = 0
+				local killed = 0
+				for unitID, unit in pairs(game.units) do
+					if
+						unit.team == PveSpawner.PVE_TEAM and params[names.bossInfo]:find('"' .. unitID .. '"', 1, true)
+					then
+						game:destroyUnit(unitID, game.commanderID)
+						killed = killed + 1
+						if killed < 3 then
+							check()
+						end
+					end
+				end
+				assert.are.equal(3, killed)
+				assert.are.equal(0, params[names.bossFightStarted])
+				if endless then
+					play(300)
+					assert.is_true(shown > 0)
+				elseif panel.mode.name == "scavengers" then
+					check()
+					assert.are.equal(0, shown)
+				end
+			end
+		end)
+
+		it("announces the first wave, each wave and the boss", function()
+			local widget = load()
+			local function announce(eventType, number)
+				printed = {}
+				widget[panel.mode.event](widget, { type = eventType, number = number })
+				widget:DrawScreen()
+				return allText()
+			end
+			assert.is_truthy(announce(events.firstWave):find("firstWave1|.*firstWave2$"))
+			assert.is_nil(announce(events.wave, 12):find("wave1", 1, true)) -- not in a boss fight
+			rowsAfter(widget, { bossAnger = 99 })
+			assert.is_truthy(announce(events.wave, 12):find("wave1 waveNumber=1|.*wave2 unitCount=12$"))
+			assert.is_truthy(announce(events.wave, 13):find("wave1 waveNumber=2|.*wave2 unitCount=13$"))
+			assert.is_nil(announce(events.burrowSpawn):find("firstWave", 1, true))
+
+			now = 11
+			assert.is_truthy(announce(events.boss):find("IsAngry1 count=1|.*IsAngry2$"))
+			now = 23 -- the toast has left the screen
+			widget:DrawScreen()
+			assert.is_truthy(announce(events.boss):find("IsAngry1", 1, true))
+			now = 32.9 -- a boss within ten seconds of the last toast does not get one of its own
+			announce(events.boss)
+			now = 33.1
+			printed = {}
+			widget:DrawScreen()
+			assert.are.equal("", allText())
+			now = 33.5
+			assert.is_truthy(announce(events.boss):find("IsAngry1", 1, true))
 		end)
 
 		it("stays where it was dragged through repeated layout refreshes", function()
@@ -179,18 +650,57 @@ for _, panel in ipairs(PANELS) do
 			assert.are.same({ x, y }, { panelX, panelY })
 		end)
 
+		it("lists what the boss resists below the panel until the next round", function()
+			local text, row = panel.text, panel.resistanceRow
+			local widget = load()
+			local function resists(unitDefID)
+				widget[panel.mode.event](widget, { type = events.bossResistance, number = unitDefID })
+			end
+			local health = "1 " .. text.health .. " count=1 health=100"
+			local stagger = "2 " .. text.stagger .. " count=1 value=0"
+			local listed = rows(
+				health,
+				stagger,
+				row .. " " .. panel.resistances.list .. " count=1",
+				(row + 1) .. " Tank",
+				(row + 2) .. " Spider"
+			)
+
+			resists(7)
+			resists(7)
+			resists(9)
+			widget:DrawScreen()
+			printed = {}
+			widget:DrawScreen()
+			assert.are.equal(panel.resistances.toast .. " count=1|Tank|Spider", allText())
+			now = 11
+			widget:DrawScreen() -- the toast has left the screen
+			assert.are.same(listed, rowsAfter(widget))
+			resists(7)
+			assert.are.same(listed, rowsAfter(widget))
+			assert.are.same(listed, rowsAfter(widget))
+
+			rowsAfter(widget, { bossAnger = 0 })
+			assert.are.same(rows(health, stagger), rowsAfter(widget, { bossAnger = 100 }))
+			resists(7)
+			widget:DrawScreen()
+			now = 22
+			widget:DrawScreen()
+			assert.are.equal((row + 1) .. " Tank", rowsAfter(widget)[4])
+		end)
+
 		it("rebuilds a resistance toast in the new language", function()
 			local widget = load()
-			widget[panel.event](widget, { type = panel.resistance, number = 7 })
+			widget[panel.mode.event](widget, { type = events.bossResistance, number = 7 })
 			widget:DrawScreen()
 			widget:DrawScreen()
-			assert.is_truthy(table.concat(printed, "|"):find("Tank", 1, true))
+			assert.is_truthy(allText():find("Tank", 1, true))
 
 			unitDefs[7].translatedHumanName = "Panzer"
 			printed = {}
 			widget:LanguageChanged()
 			widget:DrawScreen()
-			local text = table.concat(printed, "|")
+			local text = allText()
 			assert.is_nil(text:find("Tank", 1, true))
 			-- in the panel's list and in the toast
 			assert.are.equal(2, select(2, text:gsub("Panzer", "")))

@@ -1233,8 +1233,6 @@
 		"raptors": {
 			"firstWave1": "The Raptors have arrived!",
 			"firstWave2": "Get ready to defend yourself!",
-			"airWave1": "Flying Raptors, incoming!",
-			"airWave2": "%{unitCount} Raptors!",
 			"queenIsAngry1": {
 				"one": "The Queen is here!",
 				"other": "The Queens are here!"
@@ -1250,11 +1248,9 @@
 			"raptorCount": "Raptors: %{count}",
 			"raptorKillCount": "Raptors Killed: %{count}",
 			"raptorPlayerAgression": "Player Aggression Level: %{count}",
-			"queenAngerWithGain": "Queen Hatch: %{anger}%% (+%{gain}%%/s)",
 			"queenAngerWithTech": "Queen Hatch: %{anger}%% (Evolution: %{techAnger}%%)",
 			"queenAngerBase": "Base: +%{value}%%/s",
 			"queenAngerAggression": "Player Aggression: +%{value}%%/s",
-			"queenAngerEco": "Economy: +%{value}%%/s",
 			"queenETA": {
 				"one": "Queen arrives in: %{time}.",
 				"other": "%{count} queens arrive in: %{time}"
@@ -1312,11 +1308,9 @@
 			"scavCount": "Scavs: %{count}",
 			"scavKillCount": "Scavs Killed: %{count}",
 			"scavPlayerAgression": "Player Aggression Level: %{count}",
-			"bossAngerWithGain": "Boss Anger: %{anger}%% (+%{gain}%%/s)",
 			"bossAngerWithTech": "Boss Anger: %{anger}%% (Tech: %{techAnger}%%)",
 			"bossAngerBase": "Base: +%{value}%%/s",
 			"bossAngerAggression": "Player Aggression: +%{value}%%/s",
-			"bossAngerEco": "Economy: +%{value}%%/s",
 			"bossETA": {
 				"one": "Boss arrives in: %{time}.",
 				"other": "%{count} bosses arrive in: %{time}"

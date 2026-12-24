@@ -1,13 +1,114 @@
-if not (BAR.Utilities.Gametype.IsRaptors() and not BAR.Utilities.Gametype.IsScavengers()) then
+local mode ---@type PveMode
+for _, candidate in ipairs(require("common/pve_modes")) do
+	if BAR.Utilities.Gametype[candidate.gametype]() then
+		if mode then
+			return false -- the spawners do not run with raptors and scavengers in one game
+		end
+		mode = candidate
+	end
+end
+if not mode or not Spring.GetGameRulesParam(mode.rulesParams.difficulty) then
 	return false
 end
+
+local panels = {
+	raptors = {
+		-- the player's saved position and on/off state are kept under the name
+		name = "Raptor Stats Panel",
+		desc = "Shows statistics and progress when fighting vs Raptors",
+		texture = ":n:LuaUI/Images/raptorpanel.tga",
+		marginX = 30,
+		marginY = 40,
+		burrowRow = 5,
+		resistanceRow = 11, -- and down, below the panel
+		difficultyX = 80,
+		difficultyY = 40,
+		difficulties = "ui.raptors.difficulty.",
+		text = {
+			angerWithTech = "ui.raptors.queenAngerWithTech",
+			angerBase = "ui.raptors.queenAngerBase",
+			angerAggression = "ui.raptors.queenAngerAggression",
+			bossETA = "ui.raptors.queenETA",
+			bossHealth = "ui.raptors.queenHealth",
+			bossesKilled = "ui.raptors.queensKilled",
+			staggerActive = "ui.raptors.queenStaggerActive",
+			staggerPercentage = "ui.raptors.queenStaggerPercentage",
+			resistantToList = "ui.raptors.queenResistantToList",
+			resistanceUnits = "ui.raptors.resistanceUnits",
+			gracePeriod = "ui.raptors.gracePeriod",
+			burrowCount = "ui.raptors.burrowCount",
+			killCount = "ui.raptors.raptorKillCount",
+			mode = "ui.raptors.mode",
+			firstWave1 = "ui.raptors.firstWave1",
+			firstWave2 = "ui.raptors.firstWave2",
+			bossIsAngry1 = "ui.raptors.queenIsAngry1",
+			bossIsAngry2 = "ui.raptors.queenIsAngry2",
+			wave1 = "ui.raptors.wave1",
+			wave2 = "ui.raptors.wave2",
+		},
+	},
+	scavengers = {
+		name = "Scav Stats Panel",
+		desc = "Shows statistics and progress when fighting vs Scavs",
+		texture = ":n:LuaUI/Images/scavpanel.png",
+		marginX = 15,
+		marginY = 25,
+		burrowRow = 6,
+		bossesCountAsBurrows = true, -- in the count the spawner publishes
+		resistanceRow = 12,
+		difficultyX = 15,
+		difficultyY = 15,
+		difficulties = "ui.scavs.difficulty.",
+		text = {
+			angerWithTech = "ui.scavs.bossAngerWithTech",
+			angerBase = "ui.scavs.bossAngerBase",
+			angerAggression = "ui.scavs.bossAngerAggression",
+			bossETA = "ui.scavs.bossETA",
+			bossHealth = "ui.scavs.bossHealth",
+			bossesKilled = "ui.scavs.bossesKilled",
+			staggerActive = "ui.scavs.bossStaggerActive",
+			staggerPercentage = "ui.scavs.bossStaggerPercentage",
+			overheatActive = "ui.scavs.bossOverheatActive",
+			overheatPercentage = "ui.scavs.bossOverheatPercentage",
+			healShield = "ui.scavs.bossHealShield",
+			hunger = "ui.scavs.bossHunger",
+			hunting = "ui.scavs.bossHunting",
+			feeding = "ui.scavs.bossFeeding",
+			resistantToList = "ui.scavs.bossResistantToList",
+			resistanceUnits = "ui.scavs.resistanceUnits",
+			gracePeriod = "ui.scavs.gracePeriod",
+			burrowCount = "ui.scavs.burrowCount",
+			mode = "ui.scavs.mode",
+			firstWave1 = "ui.scavs.firstWave1",
+			firstWave2 = "ui.scavs.firstWave2",
+			bossIsAngry1 = "ui.scavs.bossIsAngry1",
+			bossIsAngry2 = "ui.scavs.bossIsAngry2",
+			wave1 = "ui.scavs.wave1",
+			wave2 = "ui.scavs.wave2",
+		},
+		hungerBar = {
+			skull = "icons/skull.png",
+			hungerPattern = "LuaUI/Images/scav-tileable_v002_small.tga",
+			feedPattern = "LuaUI/Images/rapt-tileable_v002_small.tga",
+			hungerColor = { 0.45, 0.15, 0.75, 0.9 },
+			feedColor = { 1, 0.5, 0.1, 0.9 },
+			patternColor = { 1, 1, 1, 0.55 },
+			huntingOutline = { 0.25, 0.05, 0.4, 1 },
+			patternTiles = 2,
+			huntingOutlineSize = 0.5,
+			huntingOutlineStrength = 3,
+			blastMark = 0.3,
+		},
+	},
+}
+local panel = panels[mode.name]
 
 local widget = widget ---@type Widget
 
 function widget:GetInfo()
 	return {
-		name = "Raptor Stats Panel",
-		desc = "Shows statistics and progress when fighting vs Raptors",
+		name = panel.name,
+		desc = panel.desc,
 		author = "quantum",
 		date = "May 04, 2008",
 		license = "GNU GPL, v2 or later",
@@ -24,33 +125,26 @@ local mathMin = math.min
 
 -- Localized Spring API for performance
 local spGetViewGeometry = Spring.GetViewGeometry
+local spGetGameRulesParam = Spring.GetGameRulesParam
 
-local config = require("luarules/configs/raptor_spawn_defs")
+local params = mode.rulesParams
+local eventTypes = mode.eventTypes
+local text = panel.text
+local hungerBar = panel.hungerBar
 
 local customScale = 1
 local widgetScale = customScale
-local font, font2
+local font, font2, huntingFont
 local messageArgs, marqueeMessage
 local refreshMarqueeMessage = false
 local showMarqueeMessage = false
 
-if not BAR.Utilities.Gametype.IsRaptors() then
-	return false
-end
-
-if not Spring.GetGameRulesParam("raptorDifficulty") then
-	return false
-end
-
 local GetGameSeconds = Spring.GetGameSeconds
 
 local displayList
-local panelTexture = ":n:LuaUI/Images/raptorpanel.tga"
 
 local panelFontSize = 14
 local waveFontSize = 36
-
-local vsx, vsy = spGetViewGeometry()
 
 local viewSizeX, viewSizeY = 0, 0
 local w = 300
@@ -58,95 +152,44 @@ local h = 210
 local x1 = 0
 local y1 = 0
 local cornerX, cornerY -- dragged position: offset from the top right corner at scale 1, nil while never dragged
-local panelMarginX = 30
-local panelMarginY = 40
+local panelMarginX = panel.marginX
+local panelMarginY = panel.marginY
 local panelSpacingY = 5
 local waveSpacingY = 7
 local moving
 local capture
-local gameInfo
 local waveSpeed = 0.1
 local waveCount = 0
 local waveTime
 local bossToastTimer = Spring.GetTimer()
+local bossETARevealed = false
 local enabled
-local gotScore
-local scoreCount = 0
 local resistancesTable = {}
 local currentlyResistantTo = {}
 local currentlyResistantToList = {} -- unitDefIDs, in the order they were announced
 
 local guiPanel --// a displayList
 local updatePanel
-local hasRaptorEvent = false
+local eventsRequested = false
 
-local difficultyOption = Spring.GetModOptions().raptor_difficulty
-local nBosses = Spring.GetModOptions().raptor_queen_count
+local modOptions = Spring.GetModOptions()
+local difficultyOption = modOptions[mode.modOptions.difficulty]
+local endlessOption = modOptions[mode.modOptions.endless]
+local nBosses = modOptions[mode.modOptions.bossCount]
 
-local rules = {
-	"raptorQueenTime",
-	"raptorQueenAnger",
-	"raptorQueensKilled",
-	"raptorQueenStaggerActive",
-	"raptorQueenStaggerPercentage",
-	"raptorTechAnger",
-	"raptorGracePeriod",
-	"raptorQueenHealth",
-	"lagging",
-	"raptorDifficulty",
-	"raptorCount",
-	"raptoraCount",
-	"raptorsCount",
-	"raptorfCount",
-	"raptorrCount",
-	"raptorwCount",
-	"raptorcCount",
-	"raptorpCount",
-	"raptorhCount",
-	"raptor_turretCount",
-	"raptor_dodoCount",
-	"raptor_hiveCount",
-	"raptorKills",
-	"raptoraKills",
-	"raptorsKills",
-	"raptorfKills",
-	"raptorrKills",
-	"raptorwKills",
-	"raptorcKills",
-	"raptorpKills",
-	"raptorhKills",
-	"raptor_turretKills",
-	"raptor_dodoKills",
-	"raptor_hiveKills",
+local gameInfo -- rules params by neutral name, read once a second, 0 while unset
+local gameInfoNames = {
+	"bossAnger",
+	"bossesKilled",
+	"bossesTotal",
+	"techAnger",
+	"gracePeriod",
+	"bossHealth",
+	"unitKills",
 }
 
 local textColor = "\255\255\255\255"
-
-local raptorTypes = {
-	"raptor",
-	"raptora",
-	"raptorh",
-	"raptors",
-	"raptorw",
-	"raptor_dodo",
-	"raptorp",
-	"raptorf",
-	"raptorc",
-	"raptorr",
-	"raptor_turret",
-}
-
-local function getRaptorCounts(type)
-	local total = 0
-	local subtotal
-
-	for _, raptorType in ipairs(raptorTypes) do
-		subtotal = gameInfo[raptorType .. type]
-		total = total + subtotal
-	end
-
-	return total
-end
+local alertColor = "\255\255\255\0"
 
 local function updatePos(x, y)
 	-- not math.clamp: it raises an error when a tiny view (headless) makes the upper bound negative
@@ -171,181 +214,175 @@ local function WaveRow(n)
 	return n * (waveFontSize + waveSpacingY)
 end
 
+local function printRow(row, message, indent, color)
+	font:Print((color or textColor) .. message, panelMarginX + (indent or 0), PanelRow(row), panelFontSize, "")
+end
+
+local function drawHungerBar(hunger, meal, row)
+	local left, right, bottom = w * 0.45, w - panelMarginX * 3, PanelRow(row) - 2
+	local top, width = bottom + panelFontSize, right - left - 2
+	local feeding = meal >= 0
+	local fill = (feeding and meal or hunger) / 100
+	local fillRight = left + 1 + width * fill
+	gl.Texture(false)
+	gl.Color(0, 0, 0, 0.6)
+	gl.Rect(left, bottom, right, top)
+	gl.Color(feeding and hungerBar.feedColor or hungerBar.hungerColor)
+	gl.Rect(left + 1, bottom + 1, fillRight, top - 1)
+	gl.Texture(feeding and hungerBar.feedPattern or hungerBar.hungerPattern)
+	gl.Color(hungerBar.patternColor)
+	local strip = hungerBar.patternTiles * (panelFontSize - 2) / width
+	gl.TexRect(left + 1, bottom + 1, fillRight, top - 1, 0, 0, hungerBar.patternTiles * fill, strip)
+	if feeding then
+		local mark = left + 1 + width * hungerBar.blastMark
+		gl.Texture(false)
+		gl.Color(1, 1, 1, 1)
+		gl.Rect(mark - 1, bottom, mark + 1, top)
+	else
+		gl.Texture(hungerBar.skull)
+		gl.Color(1, 1, 1, 1)
+		gl.TexRect(left + 2, bottom, left + 2 + panelFontSize, top)
+	end
+	gl.Texture(false)
+	gl.Color(1, 1, 1, 1)
+end
+
+local function printHunger(hunger, meal, row)
+	if meal < 0 and hunger >= 100 then
+		huntingFont:SetOutlineColor(hungerBar.huntingOutline)
+		huntingFont:Print(textColor .. BAR.I18N(text.hunting), panelMarginX, PanelRow(row), panelFontSize, "o")
+	else
+		printRow(row, BAR.I18N(meal >= 0 and text.feeding or text.hunger))
+	end
+end
+
+local function printBossProgress()
+	local gain = 0
+	if spGetGameRulesParam(params.bossAngerGainBase) then
+		local base = math.round(spGetGameRulesParam(params.bossAngerGainBase), 3)
+		local aggression = math.round(spGetGameRulesParam(params.bossAngerGainAggression), 3)
+		printRow(3, BAR.I18N(text.angerBase, { value = base }), 5)
+		printRow(4, BAR.I18N(text.angerAggression, { value = aggression }), 5)
+		gain = base + aggression + math.round(spGetGameRulesParam(params.bossAngerGainEco), 3)
+	end
+	printRow(
+		1,
+		BAR.I18N(text.angerWithTech, { anger = mathFloor(0.5 + gameInfo.bossAnger), techAnger = gameInfo.techAnger })
+	)
+
+	local totalSeconds = (100 - gameInfo.bossAnger) / gain
+	if totalSeconds < 1800 or bossETARevealed then
+		bossETARevealed = true
+		printRow(2, BAR.I18N(text.bossETA, { count = nBosses, time = string.formatTime(totalSeconds) }), 5)
+	end
+	if #currentlyResistantToList > 0 then
+		currentlyResistantToList = {}
+		currentlyResistantTo = {}
+	end
+end
+
+local function printStagger()
+	local percentage = spGetGameRulesParam(params.bossStaggerPercentage)
+	if not percentage then
+		return -- the boss is due but found no place to spawn yet
+	end
+	local activeText, percentageText = text.staggerActive, text.staggerPercentage
+	if params.bossOverheats and spGetGameRulesParam(params.bossOverheats) == 1 then
+		activeText, percentageText = text.overheatActive, text.overheatPercentage
+	end
+	percentageText = BAR.I18N(percentageText, { count = nBosses, value = 100 - percentage })
+	if spGetGameRulesParam(params.bossStaggerActive) == false then
+		printRow(2, percentageText)
+	else
+		printRow(2, BAR.I18N(activeText, { count = nBosses }), 0, alertColor)
+		printRow(3, percentageText, 0, alertColor)
+	end
+end
+
+local function printBossFight()
+	printRow(1, BAR.I18N(text.bossHealth, { count = nBosses, health = gameInfo.bossHealth }))
+	if params.bossHealShield and spGetGameRulesParam(params.bossHealShield) == 1 then
+		printRow(2, BAR.I18N(text.healShield, { count = nBosses }), 0, alertColor)
+	else
+		printStagger()
+	end
+	if nBosses > 1 then
+		printRow(4, BAR.I18N(text.bossesKilled, { nKilled = gameInfo.bossesKilled, nTotal = nBosses }))
+	end
+end
+
+local function printResistances()
+	if #currentlyResistantToList == 0 then
+		return
+	end
+	printRow(panel.resistanceRow, BAR.I18N(text.resistantToList, { count = nBosses }))
+	for i, unitDefID in ipairs(currentlyResistantToList) do
+		printRow(panel.resistanceRow + i, UnitDefs[unitDefID].translatedHumanName, 20)
+	end
+end
+
+-- nil while the number of burrows is not known
+local function getBurrowCount()
+	if panel.bossesCountAsBurrows then
+		-- the last death of a won game no longer updates the count
+		local won = gameInfo.bossesKilled >= nBosses
+		if won or spGetGameRulesParam(params.bossFightStarted) == 1 then
+			return nil
+		end
+	end
+	return spGetGameRulesParam(params.burrowCount)
+end
+
 local function CreatePanelDisplayList()
 	gl.PushMatrix()
 	gl.Translate(x1, y1, 0)
 	gl.Scale(widgetScale, widgetScale, 1)
 	gl.CallList(displayList)
+
+	local hunger, meal, hungerRow = -1, -1, nil
+	if hungerBar and gameInfo.bossAnger >= 100 then
+		hunger = spGetGameRulesParam(params.bossHunger) or -1
+		meal = spGetGameRulesParam(params.bossMeal) or -1
+		hungerRow = nBosses > 1 and 5 or spGetGameRulesParam(params.bossStaggerActive) == false and 3 or 4
+		if hunger >= 0 then
+			drawHungerBar(hunger, meal, hungerRow)
+		end
+	end
+
 	font:Begin()
 	font:SetTextColor(1, 1, 1, 1)
 	font:SetOutlineColor(0, 0, 0, 1)
 	local currentTime = GetGameSeconds()
-	if currentTime > gameInfo.raptorGracePeriod then
-		if gameInfo.raptorQueenAnger < 100 then
-			local gain = 0
-			if Spring.GetGameRulesParam("RaptorQueenAngerGain_Base") then
-				font:Print(
-					textColor
-						.. BAR.I18N(
-							"ui.raptors.queenAngerBase",
-							{ value = math.round(Spring.GetGameRulesParam("RaptorQueenAngerGain_Base"), 3) }
-						),
-					panelMarginX + 5,
-					PanelRow(3),
-					panelFontSize,
-					""
-				)
-				font:Print(
-					textColor
-						.. BAR.I18N(
-							"ui.raptors.queenAngerAggression",
-							{ value = math.round(Spring.GetGameRulesParam("RaptorQueenAngerGain_Aggression"), 3) }
-						),
-					panelMarginX + 5,
-					PanelRow(4),
-					panelFontSize,
-					""
-				)
-				--font:Print(textColor .. Spring.I18N('ui.raptors.queenAngerEco', { value = math.round(Spring.GetGameRulesParam("RaptorQueenAngerGain_Eco"), 3) }), panelMarginX+5, PanelRow(5), panelFontSize, "")
-				gain = math.round(Spring.GetGameRulesParam("RaptorQueenAngerGain_Base"), 3)
-					+ math.round(Spring.GetGameRulesParam("RaptorQueenAngerGain_Aggression"), 3)
-					+ math.round(Spring.GetGameRulesParam("RaptorQueenAngerGain_Eco"), 3)
-			end
-			--font:Print(textColor .. Spring.I18N('ui.raptors.queenAngerWithGain', { anger = gameInfo.raptorQueenAnger, gain = math.round(gain, 3) }), panelMarginX, PanelRow(1), panelFontSize, "")
-			font:Print(
-				textColor
-					.. BAR.I18N(
-						"ui.raptors.queenAngerWithTech",
-						{ anger = mathFloor(0.5 + gameInfo.raptorQueenAnger), techAnger = gameInfo.raptorTechAnger }
-					),
-				panelMarginX,
-				PanelRow(1),
-				panelFontSize,
-				""
-			)
-
-			local totalSeconds = (100 - gameInfo.raptorQueenAnger) / gain
-			time = string.formatTime(totalSeconds)
-			if totalSeconds < 1800 or revealedQueenEta then
-				if not revealedQueenEta then
-					revealedQueenEta = true
-				end
-				font:Print(
-					textColor .. BAR.I18N("ui.raptors.queenETA", { count = nBosses, time = time }),
-					panelMarginX + 5,
-					PanelRow(2),
-					panelFontSize,
-					""
-				)
-			end
-			if #currentlyResistantToList > 0 then
-				currentlyResistantToList = {}
-				currentlyResistantTo = {}
-			end
-		else
-			font:Print(
-				textColor
-					.. BAR.I18N("ui.raptors.queenHealth", { count = nBosses, health = gameInfo.raptorQueenHealth }),
-				panelMarginX,
-				PanelRow(1),
-				panelFontSize,
-				""
-			)
-			if Spring.GetGameRulesParam("raptorQueenStaggerActive") == false then
-				font:Print(
-					textColor
-						.. BAR.I18N(
-							"ui.raptors.queenStaggerPercentage",
-							{ count = nBosses, value = 100 - Spring.GetGameRulesParam("raptorQueenStaggerPercentage") }
-						),
-					panelMarginX,
-					PanelRow(2),
-					panelFontSize,
-					""
-				)
-			else
-				font:Print(
-					"\255\255\255\0" .. BAR.I18N("ui.raptors.queenStaggerActive", { count = nBosses }),
-					panelMarginX,
-					PanelRow(2),
-					panelFontSize,
-					""
-				)
-				font:Print(
-					"\255\255\255\0"
-						.. BAR.I18N(
-							"ui.raptors.queenStaggerPercentage",
-							{ count = nBosses, value = 100 - Spring.GetGameRulesParam("raptorQueenStaggerPercentage") }
-						),
-					panelMarginX,
-					PanelRow(3),
-					panelFontSize,
-					""
-				)
-			end
-
-			if nBosses > 1 then
-				font:Print(
-					textColor
-						.. BAR.I18N(
-							"ui.raptors.queensKilled",
-							{ nKilled = gameInfo.raptorQueensKilled, nTotal = nBosses }
-						),
-					panelMarginX,
-					PanelRow(4),
-					panelFontSize,
-					""
-				)
-			end
-			for i = 1, #currentlyResistantToList do
-				if i == 1 then
-					font:Print(
-						textColor .. BAR.I18N("ui.raptors.queenResistantToList", { count = nBosses }),
-						panelMarginX,
-						PanelRow(11),
-						panelFontSize,
-						""
-					)
-				end
-				font:Print(
-					textColor .. UnitDefs[currentlyResistantToList[i]].translatedHumanName,
-					panelMarginX + 20,
-					PanelRow(11 + i),
-					panelFontSize,
-					""
-				)
-			end
-		end
+	if currentTime <= gameInfo.gracePeriod then
+		local secondsLeft = mathCeil(((currentTime - gameInfo.gracePeriod) * -1) - 0.5)
+		printRow(1, BAR.I18N(text.gracePeriod, { time = string.formatTime(secondsLeft) }))
+	elseif gameInfo.bossAnger < 100 then
+		printBossProgress()
 	else
-		font:Print(
-			textColor
-				.. BAR.I18N(
-					"ui.raptors.gracePeriod",
-					{ time = string.formatTime(mathCeil(((currentTime - gameInfo.raptorGracePeriod) * -1) - 0.5)) }
-				),
-			panelMarginX,
-			PanelRow(1),
-			panelFontSize,
-			""
-		)
+		printBossFight()
+		if hunger >= 0 then
+			printHunger(hunger, meal, hungerRow)
+		end
+		printResistances()
 	end
 
-	font:Print(
-		textColor .. BAR.I18N("ui.raptors.raptorKillCount", { count = gameInfo.raptorKills }),
-		panelMarginX,
-		PanelRow(6),
-		panelFontSize,
-		""
-	)
-	local endless = ""
-	if Spring.GetModOptions().raptor_endless then
-		endless = " (" .. BAR.I18N("ui.raptors.difficulty.endless") .. ")"
+	local burrowCount = getBurrowCount()
+	if burrowCount then
+		printRow(panel.burrowRow, BAR.I18N(text.burrowCount, { count = burrowCount }))
 	end
-	local difficultyCaption = BAR.I18N("ui.raptors.difficulty." .. difficultyOption)
+	if text.killCount then
+		printRow(6, BAR.I18N(text.killCount, { count = gameInfo.unitKills }))
+	end
+
+	local endless = ""
+	if endlessOption then
+		endless = " (" .. BAR.I18N(panel.difficulties .. "endless") .. ")"
+	end
+	local difficultyCaption = BAR.I18N(panel.difficulties .. difficultyOption)
 	font:Print(
-		textColor .. BAR.I18N("ui.raptors.mode", { mode = difficultyCaption }) .. endless,
-		80,
-		h - 170,
+		textColor .. BAR.I18N(text.mode, { mode = difficultyCaption }) .. endless,
+		panel.difficultyX,
+		panel.difficultyY,
 		panelFontSize,
 		""
 	)
@@ -355,24 +392,20 @@ local function CreatePanelDisplayList()
 	gl.PopMatrix()
 end
 
-local function getMarqueeMessage(raptorEventArgs)
+local function getMarqueeMessage(eventArgs)
 	local messages = {}
-	if raptorEventArgs.type == "firstWave" then
-		messages[1] = textColor .. BAR.I18N("ui.raptors.firstWave1")
-		messages[2] = textColor .. BAR.I18N("ui.raptors.firstWave2")
-	elseif raptorEventArgs.type == "queen" then
-		messages[1] = textColor .. BAR.I18N("ui.raptors.queenIsAngry1", { count = nBosses })
-		messages[2] = textColor .. BAR.I18N("ui.raptors.queenIsAngry2")
-	elseif raptorEventArgs.type == "airWave" then
-		messages[1] = textColor .. BAR.I18N("ui.raptors.wave1", { waveNumber = raptorEventArgs.waveCount })
-		messages[2] = textColor .. BAR.I18N("ui.raptors.airWave1")
-		messages[3] = textColor .. BAR.I18N("ui.raptors.airWave2", { unitCount = raptorEventArgs.number })
-	elseif raptorEventArgs.type == "wave" then
-		messages[1] = textColor .. BAR.I18N("ui.raptors.wave1", { waveNumber = raptorEventArgs.waveCount })
-		messages[2] = textColor .. BAR.I18N("ui.raptors.wave2", { unitCount = raptorEventArgs.number })
-	elseif raptorEventArgs.type == "queenResistance" then
-		messages[1] = textColor .. BAR.I18N("ui.raptors.resistanceUnits", { count = nBosses })
-		for i, unitDefID in ipairs(raptorEventArgs.unitDefIDs) do
+	if eventArgs.type == eventTypes.firstWave then
+		messages[1] = textColor .. BAR.I18N(text.firstWave1)
+		messages[2] = textColor .. BAR.I18N(text.firstWave2)
+	elseif eventArgs.type == eventTypes.boss then
+		messages[1] = textColor .. BAR.I18N(text.bossIsAngry1, { count = nBosses })
+		messages[2] = textColor .. BAR.I18N(text.bossIsAngry2)
+	elseif eventArgs.type == eventTypes.wave then
+		messages[1] = textColor .. BAR.I18N(text.wave1, { waveNumber = eventArgs.waveCount })
+		messages[2] = textColor .. BAR.I18N(text.wave2, { unitCount = eventArgs.number })
+	elseif eventArgs.type == eventTypes.bossResistance then
+		messages[1] = textColor .. BAR.I18N(text.resistanceUnits, { count = nBosses })
+		for i, unitDefID in ipairs(eventArgs.unitDefIDs) do
 			messages[i + 1] = textColor .. UnitDefs[unitDefID].translatedHumanName
 		end
 	end
@@ -382,14 +415,18 @@ local function getMarqueeMessage(raptorEventArgs)
 	return messages
 end
 
+local function startMarquee(eventArgs)
+	showMarqueeMessage = true
+	refreshMarqueeMessage = true
+	messageArgs = eventArgs
+	waveTime = Spring.GetTimer()
+end
+
 local function showResistances()
 	for _, unitDefID in ipairs(resistancesTable) do
 		currentlyResistantToList[#currentlyResistantToList + 1] = unitDefID
 	end
-	showMarqueeMessage = true
-	refreshMarqueeMessage = true
-	messageArgs = { type = "queenResistance", unitDefIDs = resistancesTable }
-	waveTime = Spring.GetTimer()
+	startMarquee({ type = eventTypes.bossResistance, unitDefIDs = resistancesTable })
 	resistancesTable = {}
 end
 
@@ -434,7 +471,6 @@ local function Draw()
 		else
 			showMarqueeMessage = false
 			messageArgs = nil
-			waveY = viewSizeY
 		end
 	elseif #resistancesTable > 0 then
 		showResistances()
@@ -442,53 +478,38 @@ local function Draw()
 end
 
 local function UpdateRules()
-	if not gameInfo then
-		gameInfo = {}
+	gameInfo = gameInfo or {}
+	for _, name in ipairs(gameInfoNames) do
+		local param = params[name]
+		gameInfo[name] = param and spGetGameRulesParam(param) or 0
 	end
-
-	for _, rule in ipairs(rules) do
-		gameInfo[rule] = Spring.GetGameRulesParam(rule) or 0
+	if gameInfo.bossesTotal > 0 then
+		nBosses = gameInfo.bossesTotal
 	end
-	gameInfo.raptorCounts = getRaptorCounts("Count")
-	gameInfo.raptorKills = getRaptorCounts("Kills")
 
 	updatePanel = true
 end
 
-local function RaptorEvent(raptorEventArgs)
-	if
-		raptorEventArgs.type == "firstWave"
-		or (raptorEventArgs.type == "queen" and Spring.DiffTimers(Spring.GetTimer(), bossToastTimer) > 10)
-	then
-		showMarqueeMessage = true
-		refreshMarqueeMessage = true
-		messageArgs = raptorEventArgs
-		waveTime = Spring.GetTimer()
-		if raptorEventArgs.type == "queen" then
+widget[mode.event] = function(_, eventArgs)
+	local eventType = eventArgs.type
+	if eventType == eventTypes.firstWave then
+		startMarquee(eventArgs)
+	elseif eventType == eventTypes.boss then
+		-- one toast for bosses that arrive together
+		if Spring.DiffTimers(Spring.GetTimer(), bossToastTimer) > 10 then
+			startMarquee(eventArgs)
 			bossToastTimer = Spring.GetTimer()
 		end
-	end
-
-	if raptorEventArgs.type == "queenResistance" then
-		if raptorEventArgs.number then
-			if not currentlyResistantTo[raptorEventArgs.number] then
-				table.insert(resistancesTable, raptorEventArgs.number)
-				currentlyResistantTo[raptorEventArgs.number] = true
-			end
+	elseif eventType == eventTypes.bossResistance then
+		local unitDefID = eventArgs.number
+		if unitDefID and not currentlyResistantTo[unitDefID] then
+			resistancesTable[#resistancesTable + 1] = unitDefID
+			currentlyResistantTo[unitDefID] = true
 		end
-	end
-
-	if
-		(raptorEventArgs.type == "wave" or raptorEventArgs.type == "airWave")
-		and config.useWaveMsg
-		and gameInfo.raptorQueenAnger <= 99
-	then
+	elseif eventType == eventTypes.wave and gameInfo.bossAnger <= 99 then
 		waveCount = waveCount + 1
-		raptorEventArgs.waveCount = waveCount
-		showMarqueeMessage = true
-		refreshMarqueeMessage = true
-		messageArgs = raptorEventArgs
-		waveTime = Spring.GetTimer()
+		eventArgs.waveCount = waveCount
+		startMarquee(eventArgs)
 	end
 end
 
@@ -498,20 +519,16 @@ function widget:Initialize()
 	displayList = gl.CreateList(function()
 		gl.Blending(true)
 		gl.Color(1, 1, 1, 1)
-		gl.Texture(panelTexture)
+		gl.Texture(panel.texture)
 		gl.TexRect(0, 0, w, h)
 	end)
 
 	UpdateRules()
 end
 
-function widget:RaptorEvent(raptorEventArgs)
-	RaptorEvent(raptorEventArgs)
-end
-
 function widget:Shutdown()
-	if hasRaptorEvent then
-		Spring.SendCommands({ "luarules HasRaptorEvent 0" })
+	if eventsRequested then
+		Spring.SendCommands({ "luarules " .. mode.eventToggle .. " 0" })
 	end
 
 	if guiPanel then
@@ -520,29 +537,18 @@ function widget:Shutdown()
 	end
 
 	gl.DeleteList(displayList)
-	gl.DeleteTexture(panelTexture)
+	gl.DeleteTexture(panel.texture)
 end
 
 function widget:GameFrame(n)
-	if not hasRaptorEvent and n > 1 then
-		Spring.SendCommands({ "luarules HasRaptorEvent 1" })
-		hasRaptorEvent = true
+	if not eventsRequested and n > 1 then
+		Spring.SendCommands({ "luarules " .. mode.eventToggle .. " 1" })
+		eventsRequested = true
 	end
 	if n % 30 < 1 then
 		UpdateRules()
 		if not enabled and n > 1 then
 			enabled = true
-		end
-	end
-	if gotScore then
-		local sDif = gotScore - scoreCount
-		if sDif > 0 then
-			scoreCount = scoreCount + mathCeil(sDif / 7.654321)
-			if scoreCount > gotScore then
-				scoreCount = gotScore
-			else
-				updatePanel = true
-			end
 		end
 	end
 end
@@ -577,12 +583,14 @@ function widget:MouseRelease(x, y, button)
 end
 
 function widget:ViewResize()
-	vsx, vsy = spGetViewGeometry()
+	viewSizeX, viewSizeY = spGetViewGeometry()
 
 	font = WG.fonts.getFont()
 	font2 = WG.fonts.getFont(2)
+	if hungerBar then
+		huntingFont = WG.fonts.getFont(nil, 1, hungerBar.huntingOutlineSize, hungerBar.huntingOutlineStrength)
+	end
 
-	viewSizeX, viewSizeY = vsx, vsy
 	widgetScale = (0.75 + (viewSizeX * viewSizeY / 10000000)) * customScale
 	placePanel()
 end
