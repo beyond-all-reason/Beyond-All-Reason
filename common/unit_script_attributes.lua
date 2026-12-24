@@ -80,8 +80,8 @@ local weaponAttributeDefinitions = {
 		process = function(self, def)
 			return {
 				customAcceleration(def, self.params[1]) or 0,
-				customAngle(def, self.params[2] or self.params[4]),
-				customAngle(def, self.params[3] or self.params[4]),
+				customAngle(def, self.params[2]) or customAngle(def, self.params[4]) or 0,
+				customAngle(def, self.params[3]) or customAngle(def, self.params[4]) or 0,
 			}
 		end,
 	},

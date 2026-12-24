@@ -77,6 +77,10 @@ local function getSettings()
 		isSmallTeams = isSmallTeams and teamSize <= smallTeamThreshold
 	end
 
+	if Script.GetName and Script.GetName() == "LuaUI" then
+		local startPlayerCount = Spring.GetGameRulesParam("startPlayerCount") ---@as integer?
+		playerCount = math.max(playerCount, startPlayerCount or 0) ---@as integer
+	end
 	isSinglePlayer = playerCount == 1
 	isSmallTeams = isTeams and isSmallTeams
 	isBigTeams = isTeams and not isSmallTeams
@@ -189,7 +193,7 @@ return {
 	GetAllyTeamList = function()
 		return getSettings().allyTeamList
 	end,
-	---@return integer? playerCount Get number of players in a game, nil If it's an AI only game.
+	---@return integer playerCount Players on teams, without spectators; 0 in an AI-only game. LuaUI still counts those who resigned.
 	GetPlayerCount = function()
 		return getSettings().playerCount
 	end,
@@ -275,5 +279,11 @@ return {
 	IsSkirmishAITeam = function(teamID)
 		local _, _, _, isAiTeam = Spring.GetTeamInfo(teamID, false)
 		return isAiTeam == true
+	end,
+	---@param teamID TeamID
+	---@return boolean isPvE the Raptors or the Scavengers AI runs this team
+	IsPvETeam = function(teamID)
+		local luaAI = Spring.GetTeamLuaAI(teamID) or ""
+		return luaAI:find("Raptors") ~= nil or luaAI:find("Scavengers") ~= nil
 	end,
 }

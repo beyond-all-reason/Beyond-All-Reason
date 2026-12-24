@@ -72,7 +72,6 @@ local TRAVERSABILITY_GRID_RESOLUTION = quickStart.TRAVERSABILITY_GRID_RESOLUTION
 local GRID_CHECK_RESOLUTION_MULTIPLIER = quickStart.GRID_CHECK_RESOLUTION_MULTIPLIER
 local SAFETY_COUNT = quickStart.SAFETY_COUNT
 local UNOCCUPIED = quickStart.UNOCCUPIED
-local SQUARE_SIZE = 8
 
 local overlapLines = require("common/overlap_lines")
 local traversabilityGrid = require("common/traversability_grid")
@@ -382,7 +381,7 @@ local function updateTraversabilityGrid()
 
 		local neighbors = {}
 		for otherTeamID, pos in pairs(externalSpawnPositions) do
-			if otherTeamID ~= myTeamID and pos.x and pos.z then
+			if otherTeamID ~= myTeamID and pos.x and pos.z and Spring.AreTeamsAllied(myTeamID, otherTeamID) then
 				table.insert(neighbors, { x = pos.x, z = pos.z })
 			end
 		end
@@ -425,11 +424,7 @@ local function getBuildingDimensions(unitDefID, facing)
 		return 0, 0
 	end
 
-	if facing % 2 == 1 then
-		return SQUARE_SIZE * unitDef.zsize, SQUARE_SIZE * unitDef.xsize
-	end
-
-	return SQUARE_SIZE * unitDef.xsize, SQUARE_SIZE * unitDef.zsize
+	return BAR.Utilities.GetFootprintSize(unitDef, facing)
 end
 
 local function doBuildingsClash(firstBuildData, secondBuildData)

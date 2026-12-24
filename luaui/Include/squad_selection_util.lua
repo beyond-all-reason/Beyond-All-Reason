@@ -42,31 +42,7 @@ local GOLDEN_HUE_STEP = 0.381966
 local SQUAD_SAT = 0.75
 local SQUAD_VAL = 0.7
 
----@param h number hue 0..1
----@param s number saturation 0..1
----@param v number value 0..1
----@return number r, number g, number b
-local function hsvToRgb(h, s, v)
-	local i = math.floor(h * 6)
-	local f = h * 6 - i
-	local p = v * (1 - s)
-	local q = v * (1 - f * s)
-	local t = v * (1 - (1 - f) * s)
-	i = i % 6
-	if i == 0 then
-		return v, t, p
-	elseif i == 1 then
-		return q, v, p
-	elseif i == 2 then
-		return p, v, t
-	elseif i == 3 then
-		return p, q, v
-	elseif i == 4 then
-		return t, p, v
-	else
-		return v, p, q
-	end
-end
+local hsvToRgb = BAR.Utilities.Color.HsvToRgb
 
 -- Deterministic per-squad color: golden-ratio hue step spreads consecutive
 -- indices ~0.618 of the hue circle apart.

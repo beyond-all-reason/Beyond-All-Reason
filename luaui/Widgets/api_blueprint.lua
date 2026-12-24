@@ -31,6 +31,7 @@ local mathSin = math.sin
 local mathCos = math.cos
 local mathPi = math.pi
 local tableInsert = table.insert
+local getFootprintSize = BAR.Utilities.GetFootprintSize
 
 -- types
 -- =====
@@ -279,12 +280,7 @@ local function getBuildingDimensions(unitDefID, facing)
 	if not unitDefID then
 		return 0, 0
 	end
-	local unitDef = UnitDefs[unitDefID]
-	if facing % 2 == 1 then
-		return SQUARE_SIZE * unitDef.zsize, SQUARE_SIZE * unitDef.xsize
-	else
-		return SQUARE_SIZE * unitDef.xsize, SQUARE_SIZE * unitDef.zsize
-	end
+	return getFootprintSize(UnitDefs[unitDefID], facing)
 end
 
 local function getUnitsBounds(units)

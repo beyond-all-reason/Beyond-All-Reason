@@ -212,20 +212,17 @@ local function loadKeybindsFromDisk()
 	if VFS.FileExists(KEYBINDS_FILE, VFS.RAW) then
 		local raw = VFS.LoadFile(KEYBINDS_FILE, VFS.RAW)
 		if raw then
-			local fn, _err = loadstring(raw, nil, {})
-			if fn then
-				local ok, data = pcall(fn)
-				if ok and type(data) == "table" then
-					for action, entry in pairs(data) do
-						if activeKeybinds[action] and type(entry) == "table" and entry.key then
-							activeKeybinds[action].key = tonumber(entry.key) or activeKeybinds[action].key
-							activeKeybinds[action].label = tostring(entry.label or activeKeybinds[action].label)
-							if entry.key2 ~= nil then
-								activeKeybinds[action].key2 = tonumber(entry.key2) or activeKeybinds[action].key2
-							end
-							if entry.label2 ~= nil then
-								activeKeybinds[action].label2 = tostring(entry.label2)
-							end
+			local data = VFS.Include("common/map_export.lua").loadTable(raw)
+			if data then
+				for action, entry in pairs(data) do
+					if activeKeybinds[action] and type(entry) == "table" and entry.key then
+						activeKeybinds[action].key = tonumber(entry.key) or activeKeybinds[action].key
+						activeKeybinds[action].label = tostring(entry.label or activeKeybinds[action].label)
+						if entry.key2 ~= nil then
+							activeKeybinds[action].key2 = tonumber(entry.key2) or activeKeybinds[action].key2
+						end
+						if entry.label2 ~= nil then
+							activeKeybinds[action].label2 = tostring(entry.label2)
 						end
 					end
 				end
@@ -2557,13 +2554,8 @@ extraState._newmapConsumeRecipe = function()
 		wf:write("")
 		wf:close()
 	end
-	local ok, recipe = pcall(function()
-		return loadstring(raw, nil, {})()
-	end)
-	if ok and type(recipe) == "table" then
-		return recipe
-	end
-	return nil
+	local recipe = VFS.Include("common/map_export.lua").loadTable(raw)
+	return recipe
 end
 
 -- DNTS fallback for blank maps: if the engine ignores the blank_map_splat*

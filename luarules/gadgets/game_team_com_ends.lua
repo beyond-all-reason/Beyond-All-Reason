@@ -22,7 +22,6 @@ local spGetTeamInfo = Spring.GetTeamInfo
 local spGetTeamList = Spring.GetTeamList
 local spKillTeam = Spring.KillTeam
 local spGetUnitPosition = Spring.GetUnitPosition
-local spGetTeamLuaAI = Spring.GetTeamLuaAI
 local spGetAllyTeamList = Spring.GetAllyTeamList
 local spGetAllUnits = Spring.GetAllUnits
 local spGetUnitDefID = Spring.GetUnitDefID
@@ -36,8 +35,7 @@ local ignoredTeams = {
 local teamCount = 0
 local teamList = spGetTeamList()
 for i = 1, #teamList do
-	local luaAI = spGetTeamLuaAI(teamList[i])
-	if luaAI and (luaAI:find("Raptors") or luaAI:find("Scavengers")) then
+	if BAR.Utilities.IsPvETeam(teamList[i]) then
 		ignoredTeams[teamList[i]] = true
 
 		-- ignore all other teams in this allyteam as well

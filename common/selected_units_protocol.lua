@@ -368,16 +368,4 @@ function Protocol.Decode(msg, teamID, getTeamUnits, getTeamUnitsByDefs)
 	return buildExpandedSet(baseUnits, includeUnits, excludeUnits)
 end
 
-function Protocol.IsValidSpectatorMessage(msg, maxUnits)
-	local opcode = strByte(msg, 1)
-	if opcode == Protocol.OP_CLEAR then
-		return #msg == 1
-	end
-	if opcode ~= Protocol.OP_SET_EXPLICIT then
-		return false
-	end
-	local count = unpackU16(msg, 2)
-	return count ~= nil and count <= maxUnits and #msg == 3 + count * 2
-end
-
 return Protocol

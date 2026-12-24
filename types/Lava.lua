@@ -2,6 +2,7 @@
 
 ---@class Lava
 ---@field isLavaMap boolean
+---@field isVoidWater boolean
 ---@field diffuseEmitTex string
 ---@field normalHeightTex string
 ---@field level number
@@ -18,8 +19,8 @@
 ---@field coastWidth number
 ---@field coastColor string
 ---@field coastLightBoost number
----@field lavaParallaxDepth number?
----@field lavaParallaxOffset number?
+---@field parallaxDepth number
+---@field parallaxOffset number
 ---@field fogColor string
 ---@field fogFactor number
 ---@field fogHeight number
@@ -33,6 +34,3 @@
 ---@field effectBurst string|false
 ---@field effectBurstSounds table[]
 ---@field ambientSounds table[]|false
-
----@type Lava
-Lava = {}

@@ -50,13 +50,7 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	end
 end
 
-local isStateCommand = {}
-for commandName in pairs(VFS.Include("common/stateCommands.lua")) do
-	local commandID = CMD[commandName] or GameCMD[commandName]
-	if commandID then
-		isStateCommand[commandID] = true
-	end
-end
+local isStateCommand = require("common/stateCommandIDs")
 
 function gadget:Initialize()
 	-- inserted orders arrive under the ID of the order they insert

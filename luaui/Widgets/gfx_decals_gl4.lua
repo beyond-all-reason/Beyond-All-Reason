@@ -840,13 +840,7 @@ local buildingExplosionPositionVariation = {
 	--mediumBuildingExplosionGenericSelfd = 1, --coradvsol
 }
 
-local isWaterVoid = false
-do
-	local success, mapinfo = pcall(VFS.Include, "mapinfo.lua")
-	if success and mapinfo then
-		isWaterVoid = mapinfo.voidwater
-	end
-end
+local isWaterVoid = BAR.Lava.isVoidWater
 
 local globalDamageMult = Spring.GetModOptions().multiplier_weapondamage or 1
 local damageCoefficient = (1 / globalDamageMult + 0.25 * globalDamageMult - 0.25) -- for sane values with high modifiers

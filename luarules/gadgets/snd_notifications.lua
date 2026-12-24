@@ -218,13 +218,8 @@ else
 	local myAllyTeamList = Spring.GetTeamList(myAllyTeamID)
 	for _, teamID in ipairs(myAllyTeamList) do
 		numTeams = numTeams + 1
-		if select(4, Spring.GetTeamInfo(teamID, false)) then -- is AI?
-			local luaAI = Spring.GetTeamLuaAI(teamID)
-			if luaAI and luaAI ~= "" then
-				if string.find(luaAI, "Scavengers") or string.find(luaAI, "Raptors") then
-					playingAsHorde = true
-				end
-			end
+		if BAR.Utilities.IsPvETeam(teamID) then
+			playingAsHorde = true
 		end
 	end
 

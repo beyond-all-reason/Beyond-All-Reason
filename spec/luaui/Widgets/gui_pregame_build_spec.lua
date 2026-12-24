@@ -1,6 +1,7 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local buildFunctions = VFS.Include("common/springUtilities/buildFunctions.lua")
 
-local SOLAR, MEX, COMMANDER = 1, 2, 3
+local SOLAR, MEX, COMMANDER, LONG = 1, 2, 3, 4
 local TICK = 1 / 20
 
 describe("Pregame Queue", function()
@@ -10,13 +11,13 @@ describe("Pregame Queue", function()
 	local WG
 	---@type table<string, function>
 	local actions
-	local mouseX, mouseZ, leftButton, alt, ctrl, meta, shift
+	local mouseX, mouseZ, leftButton, alt, ctrl, meta, shift, facing
 	local disowned, tested, shapes
 
 	before_each(function()
 		queue, actions = {}, {}
 		mouseX, mouseZ, leftButton = 800, 800, false
-		alt, ctrl, meta, shift = false, false, false, false
+		alt, ctrl, meta, shift, facing = false, false, false, false, 0
 		disowned, tested, shapes = 0, 0, {}
 		WG = {
 			DrawUnitShapeGL4 = function(unitDefID, x, _, z)
@@ -44,11 +45,14 @@ describe("Pregame Queue", function()
 			return { xsize = size, zsize = size, extractsMetal = extractsMetal, modCategories = {}, buildOptions = {} }
 		end
 		local unitDefs = { [SOLAR] = unitDef(4, 0), [MEX] = unitDef(4, 0.001), [COMMANDER] = unitDef(4, 0) }
-		unitDefs[COMMANDER].buildOptions = { SOLAR, MEX }
+		unitDefs[COMMANDER].buildOptions = { SOLAR, MEX, LONG }
+		unitDefs[LONG] = unitDef(4, 0)
+		unitDefs[LONG].zsize = 6
 
 		local env = SpecEnv.new({
 			widget = queue,
 			WG = WG,
+			BAR = { Utilities = buildFunctions },
 			UnitDefs = unitDefs,
 			Game = { spawnWarpInFrame = 90, extractorRadius = 80 },
 			GL = {},
@@ -106,7 +110,7 @@ describe("Pregame Queue", function()
 					return 0
 				end,
 				GetBuildFacing = function()
-					return 0
+					return facing
 				end,
 				TestBuildOrder = function()
 					tested = tested + 1
@@ -162,6 +166,15 @@ describe("Pregame Queue", function()
 		release(896, 800)
 		queue:Update(TICK)
 		assert.equal(4, #queued())
+	end)
+
+	it("spaces a dragged line by the rotated footprint", function()
+		facing = 1
+		select(LONG)
+		shift = true
+		press(800, 800)
+		release(896, 800) -- 32 by 48, turned to 48 wide
+		assert.equal(3, #queued())
 	end)
 
 	it("queues when shift goes up right before the button and the grid menu deselects", function()

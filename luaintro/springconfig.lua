@@ -123,10 +123,9 @@ end
 Spring.SetConfigInt("UnitIconFadeVanish", Spring.GetConfigInt("UnitIconFadeStart", 3000))
 
 -- change some default value(s), upp the version and set what needs to be set
+local savedVersion = Spring.GetConfigInt("version", 0)
 local version = 3
-if Spring.GetConfigInt("version", 0) < version then
-	Spring.SetConfigInt("version", version)
-
+if savedVersion < version then
 	-- set icon settings
 	Spring.SetConfigInt("UnitIconsAsUI", 1)
 	Spring.SetConfigFloat("UnitIconScaleUI", 1.15)
@@ -150,25 +149,19 @@ if Spring.GetConfigInt("version", 0) < version then
 	Spring.SetConfigInt("EdgeMoveDynamic", 1)
 end
 version = 5
-if Spring.GetConfigInt("version", 0) < version then
-	Spring.SetConfigInt("version", version)
-
+if savedVersion < version then
 	Spring.SetConfigInt("CamSpringMinZoomDistance", 300)
 	Spring.SetConfigInt("OverheadMinZoomDistance", 300)
 end
 version = 8
-if Spring.GetConfigInt("version", 0) < version then
-	Spring.SetConfigInt("version", version)
-
+if savedVersion < version then
 	local voiceset = Spring.GetConfigString("voiceset", "")
 	if voiceset == "en/allison" then
 		Spring.SetConfigString("voiceset", "en/cephis")
 	end
 end
 version = 9
-if Spring.GetConfigInt("version", 0) < version then
-	Spring.SetConfigInt("version", version)
-
+if savedVersion < version then
 	if Spring.GetConfigInt("NanoParticleLights", 1) == 0 then
 		Spring.SetConfigInt("NanoParticlesUpdateLuaUI", 0)
 	else
@@ -184,9 +177,7 @@ end
 -- Not bumped on older engines, so the switch still happens once they update.
 if Engine.FeatureSupport.smoothCameraHeightTracking then
 	version = 10
-	if Spring.GetConfigInt("version", 0) < version then
-		Spring.SetConfigInt("version", version)
-
+	if savedVersion < version then
 		-- Spring camera defaults to smooth; terrain (1) is the engine default, any other mode was chosen.
 		if Spring.GetConfigInt("CamSpringTrackMapHeightMode", 1) == 1 then
 			Spring.SetConfigInt("CamSpringTrackMapHeightMode", 2)
@@ -197,19 +188,31 @@ end
 -- The same engines draw CEG and nano particles far cheaper: both budgets go up by half, once.
 if Engine.FeatureSupport.nanoParticlesGL4 then
 	version = 11
-	if Spring.GetConfigInt("version", 0) < version then
-		Spring.SetConfigInt("version", version)
-
+	if savedVersion < version then
 		Spring.SetConfigInt("MaxParticles", math.floor(Spring.GetConfigInt("MaxParticles", 30000) * 1.5))
 		Spring.SetConfigInt("MaxNanoParticles", Spring.GetConfigInt("MaxParticles", 30000) * 0.6)
 	end
+
+	version = 12
+	if savedVersion < version then
+		-- Music defaulted to the engine's 100, halve it!
+		if Spring.GetConfigInt("snd_volmusic", 100) >= 99 then
+			Spring.SetConfigInt("snd_volmusic", 50)
+		end
+	end
 end
 
-if Spring.GetConfigInt("version", 0) < version then
-	version = 12
-	-- Music defaulted to the engine's 100, halve it!
-	if Spring.GetConfigInt("snd_volmusic", 100) >= 99 then
-		Spring.SetConfigInt("snd_volmusic", 50)
+local maxParticlesCeiling = 1e6 -- NB: An absurdly high value
+if
+	Spring.GetConfigInt("MaxParticles", 30000) > maxParticlesCeiling
+	or Spring.GetConfigInt("MaxNanoParticles", 0) > maxParticlesCeiling
+then
+	if Engine.FeatureSupport.nanoParticlesGL4 then
+		Spring.SetConfigInt("MaxParticles", 45000)
+		Spring.SetConfigInt("MaxNanoParticles", 27000)
+	else
+		Spring.SetConfigInt("MaxParticles", 30000)
+		Spring.SetConfigInt("MaxNanoParticles", 0)
 	end
 end
 
@@ -241,8 +244,9 @@ if oldMinCamHeight ~= -1 then
 	Spring.SetConfigInt("OverheadMinZoomDistance", oldMinCamHeight)
 end
 
--- in case we forget to save it once again
-Spring.SetConfigInt("version", version)
+if savedVersion < version then
+	Spring.SetConfigInt("version", version)
+end
 
 -- VSyncGame is the mode (1 on, -1 adaptive, 0 off)
 Spring.SetConfigInt("VSync", Spring.GetConfigInt("VSyncGame", -1) * Spring.GetConfigInt("VSyncFraction", 1))

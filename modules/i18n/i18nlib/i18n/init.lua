@@ -70,23 +70,24 @@ local function assertFunctionOrNil(functionName, paramName, value)
 	error(msg:format(functionName, paramName, tostring(value), type(value)))
 end
 
-local function defaultPluralizeFunction(count)
-	return plural.get(variants.root(i18n.getLocale()), count)
+local function defaultPluralizeFunction(count, tableLocale)
+	return plural.get(variants.root(tableLocale), count)
 end
 
-local function pluralize(t, data)
+-- tableLocale is the locale t was found in: a fallback's table has the forms of its own language
+local function pluralize(t, data, tableLocale)
 	assertPresentOrPlural("interpolatePluralTable", "t", t)
 	data = data or {}
 	local count = data.count or 1
-	local plural_form = pluralizeFunction(count)
-	return t[plural_form]
+	local plural_form = pluralizeFunction(count, tableLocale)
+	return t[plural_form] or t.other
 end
 
-local function treatNode(node, data)
+local function treatNode(node, data, nodeLocale)
 	if type(node) == "string" then
 		return interpolate(node, data)
 	elseif isPluralTable(node) then
-		return interpolate(pluralize(node, data), data)
+		return interpolate(pluralize(node, data, nodeLocale), data)
 	end
 	return node
 end
@@ -165,7 +166,7 @@ local function localizedTranslate(key, locale, data)
 		end
 	end
 
-	return treatNode(node, data)
+	return treatNode(node, data, locale)
 end
 
 -- public interface

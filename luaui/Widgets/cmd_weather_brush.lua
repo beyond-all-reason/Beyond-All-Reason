@@ -610,13 +610,11 @@ local function isInsideShape(px, pz, cx, cz, radius, shape, angleDeg, lengthScal
 end
 
 local function getRandomPositionInShape(cx, cz, radius, shape, angleDeg, lengthScale)
-	lengthScale = lengthScale or 1.0
-	local radiusZ = radius * lengthScale
-	local extentMax = max(radius, radiusZ)
+	local extentX, extentZ = BrushShapes.extent(radius, angleDeg, lengthScale)
 	-- Simple rejection sampling
 	for _ = 1, 100 do
-		local rx = cx + (random() * 2 - 1) * extentMax
-		local rz = cz + (random() * 2 - 1) * extentMax
+		local rx = cx + (random() * 2 - 1) * extentX
+		local rz = cz + (random() * 2 - 1) * extentZ
 		if isInsideShape(rx, rz, cx, cz, radius, shape, angleDeg, lengthScale) then
 			return rx, rz
 		end
@@ -1048,12 +1046,8 @@ end
 local function getPersistentSpawners()
 	local out = {}
 	for _, s in pairs(wb.persistentSpawners) do
-		local cegs = {}
-		for i = 1, #s.cegs do
-			cegs[i] = s.cegs[i]
-		end
 		out[#out + 1] = {
-			cegs = cegs,
+			cegs = table.shallowCopy(s.cegs),
 			x = s.x,
 			z = s.z,
 			radius = s.radius,

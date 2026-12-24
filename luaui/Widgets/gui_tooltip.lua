@@ -57,6 +57,8 @@ Tables are compared by value and copied: a new one each call redraws nothing whi
 ]]
 --
 
+local weaponInfo = require("common/weapons")
+
 local cfg = {
 	-- the build menus' unit tooltips (their hovered unit, WG.buildmenu.hoverID) as a unit's content table: tech level,
 	-- health/DPS/speed and ability tags, cost
@@ -202,17 +204,6 @@ local function sameValue(a, b)
 	return true
 end
 
-local function copyValue(v)
-	if type(v) ~= "table" then
-		return v
-	end
-	local c = {}
-	for k, x in pairs(v) do
-		c[k] = copyValue(x)
-	end
-	return c
-end
-
 local function hasContent(t)
 	return t.value ~= nil or t.title ~= nil or t.content ~= nil
 end
@@ -229,7 +220,7 @@ end
 local function setText(name, value, title)
 	local t = tooltips[name]
 	if type(value) == "table" then
-		t.content, t.value, t.titleArg = copyValue(value), nil, textOf(title)
+		t.content, t.value, t.titleArg = table.copy(value), nil, textOf(title)
 		t.title = textOf(title) or textOf(value.title)
 	else
 		t.content, t.value, t.titleArg = nil, textOf(value), nil
@@ -361,7 +352,6 @@ end
 
 ---@return number
 local function unitDps(ud)
-	local weaponInfo = require("common/weapons")
 	local armorDefault = Game.armorTypes and Game.armorTypes.default or 0
 	local armorVtol = Game.armorTypes and Game.armorTypes.vtol
 	local dps = 0.0
@@ -1092,7 +1082,7 @@ local function drawTooltip(name, x, y)
 		if tooltips[name].content then
 			text = textOf(tooltips[name].content.text)
 		elseif tooltips[name].unitDefID and text then
-			text = string.gsub(text, "\255...", "") -- the build menus colour it
+			text = string.stripColorCodes(text) -- the build menus colour it
 		end
 		if text and text ~= "" then
 			-- get text dimensions

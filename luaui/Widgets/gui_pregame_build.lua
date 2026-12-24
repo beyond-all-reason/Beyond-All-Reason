@@ -32,6 +32,7 @@ local spGetGroundHeight = Spring.GetGroundHeight
 local spEcho = Spring.Echo
 
 local spTestBuildOrder = Spring.TestBuildOrder
+local getFootprintSize = BAR.Utilities.GetFootprintSize
 
 local spawnWarpInFrame = Game.spawnWarpInFrame
 
@@ -187,11 +188,7 @@ local function GetUnitCanCompleteQueue(unitID)
 	end
 
 	-- What can this unit build ?
-	local buildableUnits = {}
-	local unitBuildOptions = UnitDefs[unitDefID].buildOptions
-	for i = 1, #unitBuildOptions do
-		buildableUnits[unitBuildOptions[i]] = true
-	end
+	local buildableUnits = table.toSet(UnitDefs[unitDefID].buildOptions)
 
 	-- Can it build everything that was queued ?
 	for i = 1, #buildQueue do
@@ -373,12 +370,7 @@ local function GetBuildingDimensions(unitDefID, facing)
 		return 0, 0
 	end
 
-	local FACING_WEST_OR_EAST = 1
-	if facing % 2 == FACING_WEST_OR_EAST then
-		return SQUARE_SIZE * buildingDef.zsize, SQUARE_SIZE * buildingDef.xsize
-	else
-		return SQUARE_SIZE * buildingDef.xsize, SQUARE_SIZE * buildingDef.zsize
-	end
+	return getFootprintSize(buildingDef, facing)
 end
 
 local function snapPosition(unitDefID, pos, facing)

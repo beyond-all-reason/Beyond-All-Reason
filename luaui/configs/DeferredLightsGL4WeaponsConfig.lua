@@ -529,20 +529,6 @@ end
 
 local lightClasses = {}
 
-local function deepcopy(orig)
-	local orig_type = type(orig)
-	local copy
-	if orig_type == "table" then
-		copy = {}
-		for orig_key, orig_value in next, orig, nil do
-			copy[deepcopy(orig_key)] = deepcopy(orig_value)
-		end
-		--setmetatable(copy, deepcopy(getmetatable(orig)))
-	else -- number, string, boolean, etc
-		copy = orig
-	end
-	return copy
-end
 local usedclasses = 0
 local function GetLightClass(baseClassname, colorkey, sizekey, additionaloverrides)
 	local lightClassKey = baseClassname .. (colorkey or "") .. (sizekey or "")
@@ -555,7 +541,7 @@ local function GetLightClass(baseClassname, colorkey, sizekey, additionaloverrid
 	if lightClasses[lightClassKey] then
 		return lightClasses[lightClassKey]
 	else
-		lightClasses[lightClassKey] = deepcopy(BaseClasses[baseClassname])
+		lightClasses[lightClassKey] = table.copy(BaseClasses[baseClassname])
 		lightClasses[lightClassKey].lightClassName = lightClassKey
 		usedclasses = usedclasses + 1
 		local lightConfig = lightClasses[lightClassKey].lightConfig
@@ -2547,7 +2533,7 @@ function applyScavVariants(name, params)
 	local pos = name:find("_", 1, true)
 	local scavName = string.sub(name, 1, pos - 1) .. "_scav" .. string.sub(name, pos)
 	if WeaponDefNames[scavName] then
-		local paramsScav = deepcopy(params)
+		local paramsScav = table.copy(params)
 		paramsScav.lightConfig.r, paramsScav.lightConfig.g, paramsScav.lightConfig.b = 0.3, 0.1, 0.7
 		paramsScav.lightConfig.color2r, paramsScav.lightConfig.color2g, paramsScav.lightConfig.color2b = 0.3, 0.1, 0.7
 		return scavName, paramsScav

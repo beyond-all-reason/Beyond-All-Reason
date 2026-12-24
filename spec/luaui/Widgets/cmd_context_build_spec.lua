@@ -18,11 +18,10 @@ describe("Context Build", function()
 		local env = SpecEnv.new({
 			widget = widget,
 			widgetHandler = { RemoveWidget = function() end },
-			BAR = { Lava = { isLavaMap = false } },
+			BAR = { Lava = { isLavaMap = false, isVoidWater = false } },
 			UnitDefs = unitDefs,
 			UnitDefNames = unitDefNames,
 			WG = {},
-			includes = { ["mapinfo.lua"] = {} },
 			Spring = {
 				Echo = function(message)
 					echoes[#echoes + 1] = message

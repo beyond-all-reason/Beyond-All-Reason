@@ -373,17 +373,6 @@ local function dbgt(t, name)
 	return res
 end
 
-local function counttable(t)
-	local count = 0
-	if type(t) ~= type({}) then
-		return 0
-	end
-	for k, v in pairs(t) do
-		count = count + 1
-	end
-	return count
-end
-
 local function validateInstanceVBOTable(iT, calledfrom)
 	-- check that instanceIDtoIndex and indextoInstanceID are valid and contiguous:
 	for i = 1, iT.usedElements do
@@ -426,9 +415,9 @@ local function validateInstanceVBOTable(iT, calledfrom)
 			end
 		end
 	end
-	local indextoInstanceIDsize = counttable(iT.indextoInstanceID)
-	local instanceIDtoIndexsize = counttable(iT.instanceIDtoIndex)
-	local indextoUnitID = counttable(iT.indextoUnitID)
+	local indextoInstanceIDsize = table.count(iT.indextoInstanceID)
+	local instanceIDtoIndexsize = table.count(iT.instanceIDtoIndex)
+	local indextoUnitID = iT.indextoUnitID and table.count(iT.indextoUnitID) or 0
 	if (indextoInstanceIDsize ~= instanceIDtoIndexsize) or (instanceIDtoIndexsize ~= indextoUnitID) then
 		Spring.Echo(
 			"Table size mismatch during validation of",
@@ -832,7 +821,7 @@ local function popElementInstance(iT, instanceID, noUpload)
 				end
 			else
 				if iT.debugZombies then
-					--Spring.Echo("Warning: Tried to pop back an invalid" .. ((iT.featureIDs and "featureID") or "unitID"), popunitID, "from", iT.myName, "while removing instance", instanceID, counttable(iT.instanceIDtoIndex), counttable(iT.indextoInstanceID), counttable(iT.indextoUnitID))
+					--Spring.Echo("Warning: Tried to pop back an invalid" .. ((iT.featureIDs and "featureID") or "unitID"), popunitID, "from", iT.myName, "while removing instance", instanceID, table.count(iT.instanceIDtoIndex), table.count(iT.indextoInstanceID), table.count(iT.indextoUnitID))
 					--Spring.Debug.TraceFullEcho()
 					local gf = Spring.GetGameFrame()
 					if iT.lastpopgameframe == nil or iT.lastpopgameframe ~= gf then -- New gameframe

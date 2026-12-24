@@ -65,6 +65,11 @@ describe("Spectator HUD", function()
 			UnitDefs = {},
 			Game = { gameSpeed = 30 },
 			GL = {},
+			math = {
+				round = function(value)
+					return math.floor(value + 0.5)
+				end,
+			},
 			table = {
 				copy = function(t)
 					local copy = {}

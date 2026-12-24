@@ -96,10 +96,7 @@ local config = {
 }
 
 -- Snapshot of the defaults defined above, used by `squad_setting reload`.
-local configDefaults = {}
-for k, v in pairs(config) do
-	configDefaults[k] = v
-end
+local configDefaults = table.shallowCopy(config)
 
 ---------------------------------------------------------------------------------
 -- Playstyle presets
@@ -315,10 +312,7 @@ local function refreshSquadIdleState(sq)
 end
 
 local function sweepIdleState()
-	local present = {}
-	for i = 1, #squads do
-		present[squads[i]] = true
-	end
+	local present = table.toSet(squads)
 	for sq, _ in pairs(squadIdleState) do
 		if not present[sq] then
 			squadIdleState[sq] = nil
@@ -541,12 +535,7 @@ local function pushToMru(sq)
 	if sq.isLocked then
 		return
 	end
-	for i = 1, #mru do
-		if mru[i] == sq then
-			table.remove(mru, i)
-			break
-		end
-	end
+	table.removeFirst(mru, sq)
 	table.insert(mru, 1, sq)
 	while #mru > config.mruSize do
 		mru[#mru] = nil
@@ -554,10 +543,7 @@ local function pushToMru(sq)
 end
 
 local function sweepMru()
-	local present = {}
-	for _, sq in ipairs(squads) do
-		present[sq] = true
-	end
+	local present = table.toSet(squads)
 	for i = #mru, 1, -1 do
 		if not present[mru[i]] then
 			table.remove(mru, i)
@@ -761,10 +747,7 @@ local function assignFactorySquad()
 	end
 
 	-- Detect the "already exactly one squad" case.
-	local selectionSet = {}
-	for i = 1, #factories do
-		selectionSet[factories[i]] = true
-	end
+	local selectionSet = table.toSet(factories)
 	if not factories[1] then
 		return
 	end
@@ -830,10 +813,7 @@ local function createSquadFromSelection(unitThatMustBeInSelection)
 	-- Manual selections that happen to include a reserve don't trigger merges.
 	local targetReserve = lastSquadSelect and lastSquadSelect.squad
 	if not existing and targetReserve and targetReserve.isReserve and config.mergeIntoReserves then
-		local selectedSet = {}
-		for i = 1, #selected do
-			selectedSet[selected[i]] = true
-		end
+		local selectedSet = table.toSet(selected)
 		if squadFullySelected(targetReserve, selectedSet) then
 			local sq = targetReserve
 			local moved = 0
@@ -1749,10 +1729,7 @@ local function squadFlip()
 		return true
 	end
 
-	local selectedSet = {}
-	for i = 1, #selected do
-		selectedSet[selected[i]] = true
-	end
+	local selectedSet = table.toSet(selected)
 
 	local result = {}
 	for sq in pairs(selectedBySquad) do
@@ -1804,11 +1781,7 @@ local function setSquadLocked(sq, locked)
 	sq.isLocked = locked or nil
 	squadLockFlash[sq] = 1
 	if locked then
-		for i = #mru, 1, -1 do
-			if mru[i] == sq then
-				table.remove(mru, i)
-			end
-		end
+		table.removeFirst(mru, sq)
 		if highlightLatchedSquad == sq then
 			highlightLatchedSquad = nil
 		end
@@ -2735,11 +2708,7 @@ function widget:MousePress(x, y, button)
 				if sq and not meta then
 					local selUnits = spGetSelectedUnits()
 					if #selUnits == #sq then
-						local selSet = {}
-						for i = 1, #selUnits do
-							selSet[selUnits[i]] = true
-						end
-						pickedIsSelection = squadFullySelected(sq, selSet)
+						pickedIsSelection = squadFullySelected(sq, table.toSet(selUnits))
 					end
 				end
 				if sq and not pickedIsSelection then

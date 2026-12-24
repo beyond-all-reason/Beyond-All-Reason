@@ -34,7 +34,13 @@ local originalShieldDamages = table.new(#WeaponDefs, 1) -- [0] goes into hash pa
 local scriptedShieldEntries = {} ---@type [table, function][]
 
 local function registerScriptedShieldEntry(projectileTbl, callback)
-	local index = table.getKeyOf(scriptedShieldEntries, projectileTbl)
+	local index
+	for i = 1, #scriptedShieldEntries do
+		if scriptedShieldEntries[i][1] == projectileTbl then
+			index = i
+			break
+		end
+	end
 	if index then
 		if callback then
 			scriptedShieldEntries[index][2] = callback

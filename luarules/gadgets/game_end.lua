@@ -40,8 +40,7 @@ if gadgetHandler:IsSyncedCode() then
 	local allyteamList = Spring.GetAllyTeamList()
 	local teamList = Spring.GetTeamList()
 	for i = 1, #teamList do
-		local luaAI = Spring.GetTeamLuaAI(teamList[i])
-		if luaAI and (luaAI:find("Raptors") or luaAI:find("Scavengers")) then
+		if BAR.Utilities.IsPvETeam(teamList[i]) then
 			ignoredTeams[teamList[i]] = true
 
 			-- ignore all other teams in this allyteam as well

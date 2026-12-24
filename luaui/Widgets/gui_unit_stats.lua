@@ -859,7 +859,7 @@ local function computeContent(uDefID, uID, shiftBool)
 
 		-- Handle projectiles that spawn additional projectiles.
 		-- Many properties (might) have nothing to do with the spawned projectile:
-		-- `reload` is a reported reload while `dpsCycle` is the engine's true time between shots.
+		-- `reload` is a reported reload while `dpsCycle` is the sustained time between shots, stockpiling included.
 		-- Weapons with a firing time (so, beam weapons) can extend that time beyond their reload.
 		local baseWep = uWep
 		local range = uWep.range

@@ -41,10 +41,7 @@ end
 ---@param range number
 ---@return table[] lines
 function OverlapLines.getOverlapLines(originX, originZ, neighbors, range)
-	local lines = {
-		originX = originX,
-		originZ = originZ,
-	}
+	local lines = {}
 	local lineCount = 0
 	for i = 1, #neighbors do
 		local neighbor = neighbors[i]
@@ -84,13 +81,6 @@ end
 function OverlapLines.isPointPastLines(pointX, pointZ, originX, originZ, lines)
 	if not lines or #lines == 0 then
 		return false
-	end
-
-	if lines.originX and lines.originZ then
-		local TOLERANCE = 0.1
-		if math.abs(originX - lines.originX) > TOLERANCE or math.abs(originZ - lines.originZ) > TOLERANCE then
-			-- Origin mismatch detected but no warning needed
-		end
 	end
 
 	for i = 1, #lines do

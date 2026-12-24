@@ -1,8 +1,8 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 describe("Vote interface", function()
-	---@type any, any, any, any, any, any
-	local widget, players, hidden, commands, buttons, now
+	---@type any, any, any, any, any, any, any
+	local widget, players, hidden, quitShowing, commands, buttons, now
 
 	local noop = function() end
 	local function nilOr(value)
@@ -12,7 +12,7 @@ describe("Vote interface", function()
 	end
 
 	local function load(playerList, guishader)
-		widget, players, hidden, commands, buttons, now = {}, playerList, false, {}, 0, 100
+		widget, players, hidden, quitShowing, commands, buttons, now = {}, playerList, false, false, {}, 0, 100
 		local font = setmetatable({ GetTextWidth = nilOr(1) }, { __index = nilOr(noop) })
 		local env = SpecEnv.new({
 			widget = widget,
@@ -21,6 +21,12 @@ describe("Vote interface", function()
 			WG = {
 				guishader = guishader,
 				fonts = { getFont = nilOr(font) },
+				topbar = {
+					GetPosition = nilOr({ 0, 1040, 1920, 1080 }),
+					showingQuit = function()
+						return quitShowing
+					end,
+				},
 				FlowUI = {
 					elementMargin = 4,
 					elementPadding = 4,
@@ -161,5 +167,25 @@ describe("Vote interface", function()
 			end
 		end
 		assert.is_true(pressed)
+	end)
+
+	it("ignores clicks while the quit or save dialog shows", function()
+		load({ { name = "me", allyTeam = 0 }, { name = "mate", allyTeam = 0 } })
+		callVote("mate")
+		local function anyPressTaken()
+			for x = 0, 1920, 20 do
+				for y = 900, 1080, 10 do
+					if widget:MousePress(x, y, 1) then
+						return true
+					end
+				end
+			end
+			return false
+		end
+		quitShowing = true
+		assert.is_false(anyPressTaken())
+		assert.are.same({}, commands)
+		quitShowing = false
+		assert.is_true(anyPressTaken())
 	end)
 end)

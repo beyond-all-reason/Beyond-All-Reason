@@ -262,15 +262,11 @@ function widget:DrawWorld()
 	glDepthTest(true)
 end
 
-local ignoreQueueCmds = {
-	[CMD.INSERT] = true,
-	[CMD.REMOVE] = true,
-	[CMD.WAIT] = true,
-	[CMD.FIRE_STATE] = true,
-	[CMD.MOVE_STATE] = true,
-	[CMD.REPEAT] = true,
-	[CMD.ONOFF] = true,
-}
+local ignoreQueueCmds = require("common/stateCommandIDs")
+ignoreQueueCmds[CMD.INSERT] = true
+ignoreQueueCmds[CMD.REMOVE] = true
+ignoreQueueCmds[CMD.WAIT] = true
+ignoreQueueCmds[CMD.STOCKPILE] = true
 
 function widget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpts, cmdTag, playerID, fromSynced, fromLua)
 	if cmdID ~= CMD_SELFD then
