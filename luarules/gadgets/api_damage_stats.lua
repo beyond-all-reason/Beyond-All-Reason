@@ -16,8 +16,8 @@ if gadgetHandler:IsSyncedCode() then
 	return
 end
 
--- Only the "team" stats are ever shown, and raptor games never record any.
-if BAR.Utilities.Gametype.IsRaptors() then
+-- Only the "team" stats are ever shown, and kills on PvE hordes would distort them.
+if BAR.Utilities.Gametype.IsPvE() then
 	return false
 end
 
