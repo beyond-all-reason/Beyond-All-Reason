@@ -5,6 +5,9 @@ local env = SpecEnv.new({
 		GetHeadingFromFacing = function(facing)
 			return ({ [0] = 0, [1] = 16384, [2] = 32767, [3] = -16384 })[facing]
 		end,
+		GetFacingFromHeading = function(heading)
+			return ({ [0] = 0, [16384] = 1, [32767] = 2, [-16384] = 3 })[heading]
+		end,
 	},
 	Engine = { FeatureSupport = { headingFromVectorBug = true } },
 })
@@ -24,6 +27,21 @@ describe("common.facingFunctions", function()
 		it("faces south when no facing is given", function()
 			assert.are.equal(0, facingFunctions.FacingToNumber(nil))
 		end)
+	end)
+
+	it("turns a facing into the engine's heading and back", function()
+		assert.are.equal(-16384, facingFunctions.FacingToHeading("west"))
+		assert.are.equal(16384, facingFunctions.FacingToHeading(1))
+		assert.are.equal(0, facingFunctions.FacingToHeading(nil))
+		assert.are.equal("w", facingFunctions.HeadingToFacing(-16384))
+		assert.are.equal("n", facingFunctions.HeadingToFacing(32767))
+	end)
+
+	it("tells east and west from north and south", function()
+		assert.is_true(facingFunctions.IsFacingEW("east"))
+		assert.is_true(facingFunctions.IsFacingEW(3))
+		assert.is_false(facingFunctions.IsFacingEW("n"))
+		assert.is_false(facingFunctions.IsFacingEW(nil))
 	end)
 
 	describe("AngleToHeading", function()
@@ -52,6 +70,20 @@ describe("common.facingFunctions", function()
 
 		it("faces south when the point is the start point", function()
 			assert.are.equal(0, facingFunctions.DirectionToHeading(100, 100, { x = 100, z = 100 }))
+		end)
+
+		it("asks the engine when its heading from a vector is right", function()
+			local fixedEnv = SpecEnv.new({
+				Spring = {
+					GetHeadingFromVector = function(dx, dz)
+						return dx * 1000 + dz
+					end,
+				},
+				Engine = { FeatureSupport = { headingFromVectorBug = false } },
+			})
+			local fixedFacingFunctions = SpecEnv.include(fixedEnv, "common/springUtilities/facingFunctions.lua")
+
+			assert.are.equal(3040, fixedFacingFunctions.DirectionToHeading(100, 100, { x = 103, z = 140 }))
 		end)
 	end)
 end)

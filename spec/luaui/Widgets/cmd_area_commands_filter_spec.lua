@@ -269,6 +269,24 @@ describe("Area Command Filter drag origin", function()
 		end)
 	end
 
+	it("sorts wrecks by distance when feature 0 is among them", function()
+		env.Spring.GetFeaturesInCylinder = function()
+			return { 202, 0, 201 }
+		end
+		env.Spring.GetUnitPosition = function(id)
+			if id < 32000 then
+				return id, 0, 0
+			end
+		end
+		local chunk = assert(loadfile(widgetPath))
+		setfenv(chunk, env)
+		chunk()
+		widget:Initialize()
+		traceType, traceID = "feature", 201
+		assert.is_true(notify(nil, nil, 90))
+		assert.same({ 32000, 32201, 32202 }, orders)
+	end)
+
 	it("traces the drag's start through the minimap", function()
 		local throughMinimap
 		env.Spring.TraceScreenRay = function(_, _, onlyCoords, useMinimap)

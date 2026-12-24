@@ -94,14 +94,6 @@ local cmdQuickShareToTargetId = GameCMD.SHARE_UNIT
 local myTeamID = GetMyTeamID()
 local myAllyTeamID = GetTeamAllyTeamID(myTeamID)
 
-local function tablelength(T)
-	local count = 0
-	for _ in pairs(T) do
-		count = count + 1
-	end
-	return count
-end
-
 local function getSecondPart(offset)
 	local result = secondPart + (offset or 0)
 	return result - floor(result)
@@ -279,7 +271,7 @@ local function findTeamInArea(x, z)
 		end
 	end
 
-	if tablelength(unitTeamCounters) < 1 then
+	if table.isEmpty(unitTeamCounters) then
 		return nil
 	end
 

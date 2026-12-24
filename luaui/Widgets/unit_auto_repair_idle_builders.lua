@@ -250,13 +250,7 @@ local function removeTarget(unitID)
 end
 
 local function hasActiveReclaimers(targetID)
-	for _, tid in pairs(activeReclaimers) do
-		if tid == targetID then
-			return true
-		end
-	end
-
-	return false
+	return table.contains(activeReclaimers, targetID)
 end
 
 local function onReclaimerStopped(reclaimerID)

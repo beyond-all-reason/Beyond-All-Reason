@@ -18,18 +18,8 @@ local gameID
 local usingIntelPotato = false
 local infolog = VFS.LoadFile("infolog.txt")
 if infolog then
-	local function lines(str)
-		local t = {}
-		local function helper(line)
-			table.insert(t, line)
-			return ""
-		end
-		helper((str:gsub("(.-)\r?\n", helper)))
-		return t
-	end
-
 	-- store changelog into array
-	local fileLines = lines(infolog)
+	local fileLines = string.lines(infolog)
 	for i, line in ipairs(fileLines) do
 		if string.sub(line, 1, 3) == "[F=" then
 			break
@@ -218,16 +208,6 @@ local ivsx, ivsy = vsx, vsy
 local wsx, wsy, _, _ = Spring.GetWindowGeometry()
 local ssx, ssy, _, _ = Spring.GetScreenGeometry()
 if wsx > ssx or wsy > ssy then
-end
-
-function lines(str)
-	local t = {}
-	local function helper(line)
-		t[#t + 1] = line
-		return ""
-	end
-	helper((str:gsub("(.-)\r?\n", helper)))
-	return t
 end
 
 local defaultFont = "Poppins-Regular.otf"
@@ -502,7 +482,7 @@ function addon.DrawLoadScreen()
 	local tipTextSize = height * 0.7
 	local tipTextLineHeight = tipTextSize * 1.17
 	local wrappedTipText, _ = font2:WrapText(randomTip, vsx * 1.35)
-	local tipLines = lines(wrappedTipText)
+	local tipLines = string.lines(wrappedTipText)
 	local tipPosYtop = posY
 		+ (height / vsy)
 		+ (borderSize / vsy)

@@ -4,6 +4,7 @@ local claimRadius = 250 * 2.3 -- the radius about your own startpoint which the 
 local claimRadius2 = 250 * 1.5 -- as above, but for continuous metal dist instead of spots
 local claimHeight = 300 -- the height difference relative your own startpoint in which, within the claimRadius, the startpoint guesser regards you as claiming mexes (coms can build up a cliff ~200 high but not much more).
 local walkRadius = 250 * 3 -- the radius outside of the startbox that we regard as being able to walk to a mex on
+local spawnSpacing = 350 -- tooCloseToSpawn in game_initial_spawn
 
 local mathAbs = math.abs
 local mathAtan = math.atan
@@ -144,6 +145,42 @@ function IsSteep(x, z)
 	end
 end
 
+local function IsTaken(x, z, startPointTable)
+	for _, startpoint in pairs(startPointTable) do
+		local dx, dz = x - startpoint[1], z - startpoint[2]
+		if dx * dx + dz * dz <= spawnSpacing * spawnSpacing then
+			return true
+		end
+	end
+
+	return false
+end
+
+local spreadDirections = { { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 } }
+
+-- Returns the point itself when it is free or no free one was found.
+local function SpreadFromTaken(allyID, x, z, xmin, zmin, xmax, zmax, startPointTable)
+	if not IsTaken(x, z, startPointTable) then
+		return x, z
+	end
+
+	for radius = 400, mathMax(xmax - xmin, zmax - zmin), 400 do
+		for i = 1, #spreadDirections do
+			local sx = x + spreadDirections[i][1] * radius
+			local sz = z + spreadDirections[i][2] * radius
+			if
+				IsInStartbox(allyID, sx, sz, xmin, zmin, xmax, zmax)
+				and not IsSteep(sx, sz)
+				and not IsTaken(sx, sz, startPointTable)
+			then
+				return sx, sz
+			end
+		end
+	end
+
+	return x, z
+end
+
 function GuessOne(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 	-- guess based on metal spots within startbox --
 
@@ -206,7 +243,12 @@ function GuessOne(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 			if not IsSteep(nx, nz) and dist < bestDist then
 				bx = nx
 				bz = nz
+				bestDist = dist
 			end
+		end
+
+		if bx >= 0 then
+			bx, bz = SpreadFromTaken(allyID, bx, bz, xmin, zmin, xmax, zmax, startPointTable)
 		end
 
 		return bx, bz
@@ -288,9 +330,9 @@ function GuessOne(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 	end
 
 	-- if it wasn't possible to find a nearest free spot
-	if nx == nil or nx == bx or nz == nil or nz == bz then
+	if nx == nil or (nx == bx and nz == bz) then
 		nx = bx + 1
-		nz = bx + 1
+		nz = bz + 1
 	end
 
 	-- move slightly towards nearest from best
@@ -301,8 +343,8 @@ function GuessOne(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 	local x = bx + disp * dispx
 	local z = bz + disp * dispz
 
-	-- if the terrain nearby was too steep, just start on the mex (-> assume mex is passable)
-	if IsSteep(x, z) then
+	-- if the terrain nearby was too steep or outside the box, just start on the mex (-> assume mex is passable)
+	if IsSteep(x, z) or not IsInStartbox(allyID, x, z, xmin, zmin, xmax, zmax) then
 		x = bx
 		z = bz
 	end
@@ -396,15 +438,21 @@ function GuessTwo(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 		end
 	end
 
-	-- find which point within the startbox that has the most metal
-	local best
-	local bestM = 0
+	-- find which point within the startbox that has the most metal, a steep one only if no other has any
+	local best, bestSteep
+	local bestM, bestSteepM = 0, 0
 	for id, p in ipairs(points) do
 		if bestM < p.m then
-			best = id
-			bestM = p.m
+			if not IsSteep(p.x * 16, p.z * 16) then
+				best = id
+				bestM = p.m
+			elseif bestSteepM < p.m then
+				bestSteep = id
+				bestSteepM = p.m
+			end
 		end
 	end
+	best = best or bestSteep
 
 	-- return best
 	if best then
@@ -436,6 +484,7 @@ function GuessStartSpot(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 
 	-- GIVE UP, fuuuuuuuuuuuuu --
 	x, z = MiddleOfStartbox(allyID, xmin, zmin, xmax, zmax)
+	x, z = SpreadFromTaken(allyID, x, z, xmin, zmin, xmax, zmax, startPointTable)
 	startPointTable[teamID] = { x, z }
 	return x, z
 end

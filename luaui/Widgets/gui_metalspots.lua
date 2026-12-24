@@ -51,7 +51,7 @@ local spGetSpectatingState = Spring.GetSpectatingState
 -- move font init into initialize instead of load
 -- untie from os.clock that's stupid too
 
-if Spring.GetModOptions().unit_restrictions_noextractorDefs then
+if Spring.GetModOptions().unit_restrictions_noextractors then
 	return
 end
 

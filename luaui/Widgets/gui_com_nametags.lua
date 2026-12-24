@@ -196,11 +196,6 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local function round(num, idp)
-	local mult = 10 ^ (idp or 0)
-	return mathFloor(num * mult + 0.5) / mult
-end
-
 local function colorByte(value)
 	if value <= 0 then
 		return 0
@@ -282,7 +277,7 @@ local function GetTeamNameInfo(team)
 			if customtable and customtable.skill then
 				local skill = customtable.skill
 				skill = skill and tonumber(skill:match("-?%d+%.?%d*")) or 0
-				skill = round(skill, 0)
+				skill = math.round(skill)
 
 				if customtable.skilluncertainty and tonumber(customtable.skilluncertainty) > 6.65 then
 					skill = "??"

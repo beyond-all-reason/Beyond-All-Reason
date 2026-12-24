@@ -20,7 +20,7 @@ local function loadTGA(fileName) -- returns texture | nil, error on failure
 	local texture = {}
 	local header = string.sub(file, 1, 18)
 
-	if header == nil then
+	if #header < 18 then
 		return nil, "Error loading header data."
 	end
 
@@ -35,7 +35,8 @@ local function loadTGA(fileName) -- returns texture | nil, error on failure
 		return nil, "Unsupported tga type. Only 8/24/32 bits uncompressed images are supported."
 	end
 
-	local data = string.sub(file, 19, texture.width * texture.height * texture.channels + 18)
+	local dataStart = 19 + header:byte(1) -- the image ID field, if any, follows the header
+	local data = string.sub(file, dataStart, dataStart - 1 + texture.width * texture.height * texture.channels)
 	if string.len(data) ~= texture.width * texture.height * texture.channels then --WHY +1?????
 		Spring.Echo("Failed to load", fileName, string.len(data), texture.width, texture.height, texture.channels)
 		return nil, "Error loading file, size mismatch"

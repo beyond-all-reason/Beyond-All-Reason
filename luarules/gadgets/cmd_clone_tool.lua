@@ -62,7 +62,7 @@ local CLONE_TEND_HEADER = "$clone_tend$"
 local HEIGHTMAP_BATCH_SIZE = 999999
 
 local spSetHeightMap = Spring.SetHeightMap
-local spGetGroundHeight = Spring.GetGroundHeight
+local vertexHeight = VFS.Include("common/vertex_height.lua")(Spring.GetGroundHeight)
 local spSetHeightMapFunc = Spring.SetHeightMapFunc
 local spLevelHeightMap = Spring.LevelHeightMap
 local spSetMetalAmount = Spring.SetMetalAmount
@@ -141,7 +141,7 @@ local function captureCurrentHeights(flatData, vertexCount)
 		local x, z = flatData[base + 1], flatData[base + 2]
 		snapshot[base + 1] = x
 		snapshot[base + 2] = z
-		snapshot[base + 3] = spGetGroundHeight(x, z)
+		snapshot[base + 3] = vertexHeight(x, z)
 	end
 	snapshot.vertexCount = vertexCount
 	return snapshot
@@ -298,7 +298,7 @@ local function handleTerrainBegin(payload)
 			local base = vc * 3
 			snapshot[base + 1] = wx
 			snapshot[base + 2] = wz
-			snapshot[base + 3] = spGetGroundHeight(wx, wz)
+			snapshot[base + 3] = vertexHeight(wx, wz)
 			vc = vc + 1
 		end
 	end

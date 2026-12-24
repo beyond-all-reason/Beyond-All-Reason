@@ -73,6 +73,9 @@ describe("Top Bar", function()
 					GetTeamRealResources = function(_, res)
 						return res == "metal" and state.metal or 500, 1000, 5, 5, 5, 0.9, 0, 0
 					end,
+					IsPvETeam = function()
+						return false
+					end,
 				},
 			},
 			UnitDefs = {},
