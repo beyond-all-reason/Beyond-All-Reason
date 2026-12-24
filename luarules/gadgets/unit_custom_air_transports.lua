@@ -674,31 +674,6 @@ local function ReadUnloadAllParams(cmdParams)
 	return x, y, z, cmdParams[4] or x, cmdParams[5] or y, cmdParams[6] or z, includeBuildings ~= 0
 end
 
--- the engine asks about a queued unload only every half second, and a coroutine ends when the front command is no
--- longer of its kind: the next unload of the other kind is started from here, so it does not wait for the engine
----@param transporterID UnitID
-local function tryNextUnload(transporterID)
-	local queue = spGetUnitCommands(transporterID, 1)
-	local command = queue and queue[1]
-	if command and (command.id == CMD_UNLOAD_UNIT or command.id == CMD_UNLOAD_ALL) then
-		local params = command.params
-		local options = command.options
-		local tag = command.tag
-		---@cast params -?
-		---@cast options -?
-		---@cast tag -?
-		gadget:CommandFallback(
-			transporterID,
-			spGetUnitDefID(transporterID) --[[@as UnitDefID]],
-			spGetUnitTeam(transporterID) --[[@as TeamID]],
-			command.id,
-			params,
-			options,
-			tag
-		)
-	end
-end
-
 -- CORE LOGIC FUNCTIONS
 
 -- a retired coroutine is skipped from now on and leaves its list at the next compaction
@@ -1937,15 +1912,12 @@ local function UnloadUnitFallback(transporterID, transporterDefID, transporterTe
 					coroutine.yield()
 					if spGetUnitCurrentCommand(transporterID) ~= CMD_UNLOAD_UNIT then
 						RemoveTransporterCoroutine(transporterID)
-						tryNextUnload(transporterID)
 						break
 					end
 					ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, transporterTeamID)
 				end
 			end)
 			StartCoroutine(transporterID, "unload_unit", co)
-		else
-			tryNextUnload(transporterID) -- the first pass finished the run: an unload of the other kind may follow
 		end
 	end
 	return true, false
@@ -1968,15 +1940,12 @@ local function UnloadAllFallback(transporterID, transporterDefID, transporterTea
 					coroutine.yield()
 					if spGetUnitCurrentCommand(transporterID) ~= CMD_UNLOAD_ALL then
 						RemoveTransporterCoroutine(transporterID)
-						tryNextUnload(transporterID)
 						break
 					end
 					StepUnloadAll(transporterID, transporterDefID, transporterTeamID)
 				end
 			end)
 			StartCoroutine(transporterID, "unload_all", co)
-		else
-			tryNextUnload(transporterID) -- the first pass finished the run: an unload of the other kind may follow
 		end
 	end
 	return true, false
