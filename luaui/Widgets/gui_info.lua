@@ -29,7 +29,9 @@ local activeCmdID
 local emptyInfo = false
 local showEngineTooltip = false -- straight up display old engine delivered text
 
+local dynamicBuildOptions = require("common/dynamicBuildOptions")
 local iconTypes = require("gamedata/icontypes")
+local unitBlocking = require("common/unitBlocking")
 local weaponInfo = require("common/weapons")
 
 local vsx, vsy = Spring.GetViewGeometry()
@@ -168,8 +170,7 @@ end
 
 local unitDefInfo = {}
 local unitRestricted = {}
-local isWaterUnit = {}
-local isGeothermalUnit = {}
+local blockedUnits, builderBlockedUnits = {}, {} -- the local team's build blocks, also per builder UnitDefID
 
 -- Cache frequently used translated strings
 local cachedTranslations = {}
@@ -234,26 +235,6 @@ local function refreshUnitInfo()
 
 		if unitDef.iconType and iconTypes[unitDef.iconType] and iconTypes[unitDef.iconType].bitmap then
 			unitDefInfo[unitDefID].icontype = iconTypes[unitDef.iconType].bitmap
-		end
-
-		if
-			unitDef.name == "armdl"
-			or unitDef.name == "cordl"
-			or unitDef.name == "legctl"
-			or unitDef.name == "armlance"
-			or unitDef.name == "cortitan"
-			or unitDef.name == "legatorpbomber"
-			or (unitDef.minWaterDepth > 0 or unitDef.modCategories.ship)
-		then
-			if
-				not (unitDef.modCategories.hover or (unitDef.modCategories.mobile and unitDef.modCategories.canbeuw))
-			then
-				isWaterUnit[unitDefID] = true
-			end
-		end
-
-		if unitDef.needGeo then
-			isGeothermalUnit[unitDefID] = true
 		end
 
 		if unitDef.maxThisUnit == 0 or tonumber(unitDef.customParams.maxthisunit) == 0 then
@@ -374,10 +355,9 @@ local function refreshUnitInfo()
 		end
 
 		local function calculateWeaponDPS(def, damage)
-			local reloadDPS = damage * (def.salvoSize * def.projectiles) / def.reload
-			local stockpileDPS = damage
-				* (def.salvoSize * def.projectiles)
-				/ (def.stockpile and def.stockpileTime / 30 or def.reload)
+			local shots, _, _, period = weaponInfo.GetFiringCycle(def, def.reload)
+			local reloadDPS = damage * shots / period
+			local stockpileDPS = damage * shots / (def.stockpile and def.stockpileTime / 30 or period)
 			return math_min(reloadDPS, stockpileDPS), math_max(reloadDPS, stockpileDPS)
 		end
 
@@ -386,17 +366,17 @@ local function refreshUnitInfo()
 			local cmNumber = def.customParams.cluster_number
 			local cmDamage = munition and munition.damages[0] or 0
 
-			local mainDps = (def.salvoSize * def.projectiles) / def.reload * damage
-			local cmunDps = (def.salvoSize * def.projectiles) / def.reload * (cmNumber * cmDamage)
+			local shots, _, _, period = weaponInfo.GetFiringCycle(def, def.reload)
+			local mainDps = shots / period * damage
+			local cmunDps = shots / period * (cmNumber * cmDamage)
 			return mainDps, mainDps + cmunDps
 		end
 
 		local function calculateAreaDPS(def, damage)
-			local burst = def.salvoSize * def.projectiles
-			local impactDps = damage * burst / def.reload
+			local shots, _, _, period = weaponInfo.GetFiringCycle(def, def.reload)
+			local impactDps = damage * shots / period
 			local areaDps = def.customParams.area_onhit_damage -- by definition
-			local damageMax =
-				math_max(impactDps + areaDps, areaDps * burst * def.customParams.area_onhit_time / def.reload)
+			local damageMax = math_max(impactDps + areaDps, areaDps * shots * def.customParams.area_onhit_time / period)
 			return impactDps, damageMax
 		end
 
@@ -562,7 +542,8 @@ local function refreshUnitInfo()
 					end
 				elseif weaponDef.paralyzer == true and unitDef.name ~= "armthor" then -- exclude thor emp missile
 					local defDmg = weaponDef.damages[0] --Damage to default armor category
-					local emp = math_floor(defDmg * weaponDef.salvoSize / weaponDef.reload)
+					local shots, _, _, period = weaponInfo.GetFiringCycle(weaponDef, weaponDef.reload)
+					local emp = math_floor(defDmg * shots / period)
 					if not unitExempt then
 						setEnergyAndMetalCosts(weaponDef)
 					end
@@ -668,9 +649,32 @@ end
 local groups, unitGroup = {}, {} -- retrieves from buildmenu in initialize
 local unitOrder = {} -- retrieves from buildmenu in initialize
 
+local patchedBuilders = {} -- the builders a runtime change was applied to
+
+local function patchBuildOption(builderDefID, builtDefID, added)
+	local buildOptions = unitDefInfo[builderDefID].buildOptions
+	if buildOptions then
+		dynamicBuildOptions.patch(buildOptions, builtDefID, added)
+		patchedBuilders[builderDefID] = true
+	end
+end
+
+-- the local team's runtime changes
+local function patchBuildOptions()
+	for builderDefID, options in pairs(dynamicBuildOptions.getChanges(myTeamID)) do
+		for builtDefID, added in pairs(options) do
+			patchBuildOption(builderDefID, builtDefID, added)
+		end
+	end
+end
+
 -- order buildoptions like the buildmenu
-local function sortBuildOptions()
-	for uDefID, def in pairs(unitDefInfo) do
+local function sortBuildOptions(builders)
+	if not next(unitOrder) then
+		return
+	end
+	for uDefID in pairs(builders) do
+		local def = unitDefInfo[uDefID]
 		if def.buildOptions then
 			local temp = {}
 			for i, udid in pairs(def.buildOptions) do
@@ -772,46 +776,15 @@ local function flushSelectionUnitpicWarmQueue()
 	return warm.count == 0
 end
 
-local unitDisabled = {}
-local minWaterUnitDepth = -11
-local showWaterUnits = false
-local _, _, mapMinWater, _ = Spring.GetGroundExtremes()
-if mapMinWater <= minWaterUnitDepth then
-	showWaterUnits = true
-end
--- make them a disabled unit (instead of removing it entirely)
-if not showWaterUnits then
-	for unitDefID, _ in pairs(isWaterUnit) do
-		unitDisabled[unitDefID] = true
-	end
+local function loadBlocked()
+	blockedUnits = unitBlocking.getBlockedUnitDefs(myTeamID)
+	builderBlockedUnits = unitBlocking.getBuilderBlockedUnitDefs(myTeamID)
 end
 
-local showGeothermalUnits = false
-local function checkGeothermalFeatures()
-	showGeothermalUnits = false
-	local geoThermalFeatures = {}
-	for defID, def in pairs(FeatureDefs) do
-		if def.geoThermal then
-			geoThermalFeatures[defID] = true
-		end
-	end
-	local features = Spring.GetAllFeatures()
-	for i = 1, #features do
-		if geoThermalFeatures[Spring.GetFeatureDefID(features[i])] then
-			showGeothermalUnits = true
-			break
-		end
-	end
-	-- make them a disabled unit (instead of removing it entirely)
-	for unitDefID, _ in pairs(isGeothermalUnit) do
-		if not showGeothermalUnits then
-			unitDisabled[unitDefID] = true
-		else
-			if not isWaterUnit[unitDefID] or showWaterUnits then
-				unitDisabled[unitDefID] = nil
-			end
-		end
-	end
+-- whether the shown builder can't build it
+local function isBlocked(unitDefID)
+	local builderBlocked = builderBlockedUnits[displayUnitDefID]
+	return unitRestricted[unitDefID] or blockedUnits[unitDefID] or (builderBlocked and builderBlocked[unitDefID])
 end
 
 local function checkGuishader(force)
@@ -823,8 +796,33 @@ local function checkGuishader(force)
 end
 
 function widget:PlayerChanged(playerID)
+	local previousTeamID = myTeamID
 	myTeamID = Spring.GetLocalTeamID()
 	mySpec = Spring.GetSpectatingState()
+	if myTeamID ~= previousTeamID then
+		loadBlocked()
+		for uDefID in pairs(patchedBuilders) do
+			unitDefInfo[uDefID].buildOptions = UnitDefs[uDefID].buildOptions
+		end
+		patchBuildOptions()
+		sortBuildOptions(patchedBuilders)
+		doUpdate = true
+	end
+end
+
+function widget:UnitBlocked(unitDefID, reasons, builderUnitDefID)
+	local blocked = builderUnitDefID and table.ensureTable(builderBlockedUnits, builderUnitDefID) or blockedUnits
+	blocked[unitDefID] = next(reasons) and reasons or nil
+	doUpdate = true
+end
+
+function widget:BuildOptionsChanged(builderUnitDefID, builtUnitDefID, added, teamID)
+	if teamID and teamID ~= myTeamID then
+		return
+	end
+	patchBuildOption(builderUnitDefID, builtUnitDefID, added)
+	sortBuildOptions({ [builderUnitDefID] = true })
+	doUpdate = true
 end
 
 function widget:ViewResize()
@@ -894,11 +892,7 @@ end
 
 function widget:GameFrame()
 	isPregame = false
-	if checkGeothermalFeatures then
-		checkGeothermalFeatures()
-		checkGeothermalFeatures = nil
-		widgetHandler:RemoveCallIn("GameFrame")
-	end
+	widgetHandler:RemoveCallIn("GameFrame")
 end
 
 function widget:Initialize()
@@ -909,9 +903,7 @@ function widget:Initialize()
 	refreshUnitInfo()
 	tracy.ZoneEnd()
 
-	tracy.ZoneBeginN("W:Info:Initialize:CheckGeothermal")
-	checkGeothermalFeatures()
-	tracy.ZoneEnd()
+	loadBlocked()
 
 	widget:ViewResize()
 
@@ -973,9 +965,10 @@ function widget:Initialize()
 		end
 		if WG.buildmenu.getOrder then
 			unitOrder = WG.buildmenu.getOrder()
-			sortBuildOptions()
 		end
 	end
+	patchBuildOptions()
+	sortBuildOptions(unitDefInfo)
 
 	Spring.SetDrawSelectionInfo(false) -- disables springs default display of selected units count
 	Spring.SendCommands("tooltip 0")
@@ -1047,18 +1040,6 @@ function widget:Update(dt)
 			rankTextures = WG.rankicons.getRankTextures()
 		end
 
-		local _, _, mapMinWater, _ = Spring.GetGroundExtremes()
-		if mapMinWater <= minWaterUnitDepth then
-			if not showWaterUnits then
-				showWaterUnits = true
-
-				for unitDefID, _ in pairs(isWaterUnit) do
-					if not isGeothermalUnit[unitDefID] or showGeothermalUnits then -- make sure geothermal units keep being disabled if that should be the case
-						unitDisabled[unitDefID] = nil
-					end
-				end
-			end
-		end
 		tracy.ZoneEnd()
 	end
 
@@ -1774,17 +1755,11 @@ local function drawUnitInfo()
 		tracy.ZoneEnd()
 		tracy.ZoneBeginN("W:Info:DrawUnitInfo:BuildText")
 		-- price
-		local function AddSpaces(price)
-			if price >= 1000 then
-				return string.format("%s %03d", AddSpaces(math_floor(price / 1000)), price % 1000)
-			end
-			return price
-		end
 		local halfSize = iconSize * 0.5
 		local padding = (halfSize + halfSize) * 0.045
 		local size = (halfSize + halfSize) * 0.195
-		local metalPriceText = "\255\245\245\245" .. AddSpaces(unitDefInfo[displayUnitDefID].metalCost)
-		local energyPriceText = "\n\255\255\255\000" .. AddSpaces(unitDefInfo[displayUnitDefID].energyCost)
+		local metalPriceText = "\255\245\245\245" .. string.formatThousands(unitDefInfo[displayUnitDefID].metalCost)
+		local energyPriceText = "\n\255\255\255\000" .. string.formatThousands(unitDefInfo[displayUnitDefID].energyCost)
 		local energyPriceTextHeight = font2:GetTextHeight(energyPriceText) * size
 
 		font2:Begin(true)
@@ -2150,7 +2125,7 @@ local function drawUnitInfo()
 						math_floor(customInfoArea[3] - cellPadding - ((coll - 1) * cellsize)),
 						math_floor(customInfoArea[2] + cellPadding + (row * cellsize)),
 					}
-					local disabled = (unitRestricted[uDefID] or unitDisabled[uDefID])
+					local disabled = isBlocked(uDefID)
 					if disabled then
 						glColor(0.4, 0.4, 0.4, 1)
 					else
@@ -3562,9 +3537,8 @@ end
 function widget:LanguageChanged()
 	cachedTranslations = {}
 	refreshUnitInfo()
-	if next(unitOrder) then
-		sortBuildOptions()
-	end
+	patchBuildOptions()
+	sortBuildOptions(unitDefInfo)
 	widget:ViewResize()
 end
 

@@ -74,6 +74,7 @@ describe("Chat", function()
 					ShowDevUI = nilOr(false),
 					Gametype = { IsSinglePlayer = nilOr(false) },
 					Color = {
+						GetAnonymousTeamColor = nilOr(1),
 						ToString = colorOf,
 						ColorIsDark = function(r, g, b)
 							return r + g + b < 0.5
@@ -226,6 +227,25 @@ describe("Chat", function()
 			assert.are.equal(CYRILLIC:rep(61) .. " Anni", private("inputText"))
 			assert.are.equal(66, env.inputTextPosition)
 		end)
+	end)
+
+	it("strips the color codes players write, without eating their text", function()
+		local function shown(text)
+			widget:AddConsoleLine("<Ann> " .. text)
+			return lastLine().text
+		end
+		for text, stripped in pairs({
+			["\17abcred"] = "red",
+			["\18abcdefghred"] = "red",
+			["\254\1\2\3\255\4\5\6\7hello world"] = "hello world",
+			["\2551234"] = "4",
+			["\1abcred"] = "red",
+			["a\8b"] = "ab",
+			["aÿbþc"] = "abc",
+			["\195\8\191abcred"] = "abcred",
+		}) do
+			assert.are.equal(shown(stripped), shown(text))
+		end
 	end)
 
 	it("recolors the names on existing and new lines when the team colors change", function()

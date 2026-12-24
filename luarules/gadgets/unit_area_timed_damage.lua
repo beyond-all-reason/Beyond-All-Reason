@@ -103,13 +103,7 @@ local gameSpeed = Game.gameSpeed
 
 local waterPlaneLevel = spGetWaterPlaneLevel()
 local lavaWater = BAR.Lava.isLavaMap
-local voidWater = false
-
-local success, mapinfo = pcall(VFS.Include, "mapinfo.lua")
-if success and mapinfo and mapinfo.voidwater then
-	lavaWater = false
-	voidWater = true
-end
+local voidWater = BAR.Lava.isVoidWater
 
 local updateWaterPlane ---@type function? # lava maps only; the engine's water plane does not move
 

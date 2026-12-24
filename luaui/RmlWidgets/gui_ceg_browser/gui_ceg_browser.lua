@@ -482,15 +482,8 @@ local function BuildInfoLines(name)
 		return true
 	end
 
-	local function sortedKeys(t)
-		local ks = {}
-		for k in pairs(t) do
-			ks[#ks + 1] = k
-		end
-		table.sort(ks, function(a, b)
-			return tostring(a) < tostring(b)
-		end)
-		return ks
+	local function compareAsText(a, b)
+		return tostring(a) < tostring(b)
 	end
 
 	local function dump(t, indent, depth)
@@ -498,7 +491,7 @@ local function BuildInfoLines(name)
 			addLine(indent .. "...")
 			return
 		end
-		for _, k in ipairs(sortedKeys(t)) do
+		for _, k in ipairs(table.sortedKeys(t, compareAsText)) do
 			local v = t[k]
 			if type(v) == "table" then
 				addLine(indent .. tostring(k) .. ": {")

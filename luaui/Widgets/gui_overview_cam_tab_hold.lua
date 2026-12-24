@@ -32,13 +32,7 @@ end
 
 -- works only with single key binds
 local function isCamKey(keyNum)
-	local pressedSymbol = Spring.GetKeySymbol(keyNum):upper()
-	for _, symbol in pairs(camKeys) do
-		if pressedSymbol == symbol then
-			return true
-		end
-	end
-	return false
+	return table.contains(camKeys, Spring.GetKeySymbol(keyNum):upper())
 end
 
 function widget:Initialize()

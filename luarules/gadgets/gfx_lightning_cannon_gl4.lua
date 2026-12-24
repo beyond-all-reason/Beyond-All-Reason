@@ -166,9 +166,7 @@ end
 --------------------------------------------------------------------------------
 local weaponConfigs = {}
 
-local function clamp(v, lo, hi)
-	return v < lo and lo or (v > hi and hi or v)
-end
+local clamp = math.clamp
 
 local function buildWeaponConfig(weaponID, weaponDef)
 	if weaponDef.type ~= "LightningCannon" then

@@ -15,7 +15,7 @@ end
 local spGetGameFrame = Spring.GetGameFrame
 
 if not BAR.Utilities.IsDevMode() or not BAR.Utilities.Gametype.IsSinglePlayer() then
-	return
+	return false
 end
 
 local Assertions = require("common/testing/assertions")
@@ -574,9 +574,10 @@ local function startTests(patterns)
 end
 
 local function finishTest(result)
-	for _, control in ipairs(spyControls) do
-		control.remove()
+	for i = #spyControls, 1, -1 do
+		spyControls[i].remove()
 	end
+	resetSpyCtrls()
 
 	result.index = result.index or testRunState.filesIndex
 	result.label = result.label or activeTestState.label
@@ -585,6 +586,9 @@ local function finishTest(result)
 		result.frames = spGetGameFrame() - activeTestState.startFrame
 	end
 	result.milliseconds = getTestTime()
+	if result.error ~= nil and type(result.error) ~= "string" then
+		result.error = table.toString(result.error)
+	end
 
 	log(LOG.NOTICE, TestResults.formatTestResult(result, config.noColorOutput))
 
@@ -914,6 +918,9 @@ local function runTestInternal()
 		end
 
 		if skipResult then
+			if testRunState.filesIndex == #testRunState.files then
+				TestExtraUtils.endTests()
+			end
 			return TestResults.TEST_RESULT.SKIP
 		end
 	end
@@ -955,7 +962,7 @@ local function runTestInternal()
 		cleanupOk = true
 	end
 
-	if #initialWidgetActive > 0 then
+	if next(initialWidgetActive) then
 		log(LOG.DEBUG, "[runTestInternal.restoreWidgets]")
 		local restoreOk, restoreResult = pcall(Test.restoreWidgets)
 		if not restoreOk then
@@ -1119,6 +1126,7 @@ local function handleReturn()
 		if spGetGameFrame() >= returnState.timeoutExpireFrame then
 			-- resume took too long, result is error
 			log(LOG.DEBUG, "[handleReturn] timeout -> error")
+			resetReturnState()
 			return {
 				status = "error",
 				error = "waiting for synced return timed out",
@@ -1133,23 +1141,22 @@ local function handleReturn()
 		}
 	end
 
-	local tempReturnValue = returnState.pendingValueOrError
-	returnState.pendingValueOrError = nil
+	local success, returnValueOrError = returnState.success, returnState.pendingValueOrError
+	resetReturnState()
 
-	if returnState.success then
+	if success then
 		-- we're ok to resume
 		log(LOG.DEBUG, "[handleReturn] success -> continue")
-		resetReturnState()
 		return {
 			status = "continue",
-			returnValue = tempReturnValue,
+			returnValue = returnValueOrError,
 		}
 	else
 		-- remote function errored
 		log(LOG.DEBUG, "[handleReturn] remote error -> error")
 		return {
 			status = "error",
-			error = tempReturnValue,
+			error = returnValueOrError,
 		}
 	end
 end

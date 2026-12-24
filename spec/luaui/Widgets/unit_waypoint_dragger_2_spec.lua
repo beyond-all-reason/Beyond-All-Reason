@@ -22,6 +22,7 @@ describe("Waypoint Dragger queued construction", function()
 		unitUnderCursor, minimapUnit, selected, activeCommand = nil, nil, {}, nil
 		local env = SpecEnv.new({
 			widget = widget,
+			BAR = { Utilities = VFS.Include("common/springUtilities/buildFunctions.lua") },
 			gl = {},
 			CMD = {
 				INSERT = 1,

@@ -99853,19 +99853,6 @@ if not (Spring.GetConfigInt("buildlights", 1) == 1) then
 	end
 end
 
--- deep copy helper
-local function deepcopy(orig)
-	local orig_type = type(orig)
-	if orig_type ~= "table" then
-		return orig
-	end
-	local copy = {}
-	for k, v in pairs(orig) do
-		copy[k] = deepcopy(v)
-	end
-	return copy
-end
-
 -- add scavenger equivalents with adjusted head/search-light colors
 local scavUnitDefLights = {}
 for unitDefID, lights in pairs(unitDefLights) do
@@ -99874,7 +99861,7 @@ for unitDefID, lights in pairs(unitDefLights) do
 	if scavUD then
 		local newLights = {}
 		for lightName, lightDef in pairs(lights) do
-			local ld = deepcopy(lightDef)
+			local ld = table.copy(lightDef)
 			-- only tweak headlight or searchlight variants
 			local lname = lightName:lower()
 			if lname:find("headlight") or lname:find("searchlight") then

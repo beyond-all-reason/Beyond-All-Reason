@@ -17,12 +17,11 @@ profile names unique across the shipped set, no action both hidden and listed, a
 action command written in lower case.
 
 They are separate because a catalog entry is per action while a binding is per action *and*
-profile. The four shipped profiles share only 207 of the 381 actions they bind between them,
-so there is no single default keyset to hang off a catalog row - merging the two would mean
-every row carrying a keyset-per-profile map, which is this file re-expressed inside the
-catalog. The sets differ both ways as well: 41 bound actions have no catalog entry - 25 of
-those are listed as hidden on purpose, the other 16 surface under "Other" - and 8 catalog
-entries are bound in no profile. Adding a bindable
+profile. The shipped profiles differ too much to share one default keyset, so merging the two
+would mean every row carrying a keyset-per-profile map, which is this file re-expressed inside
+the catalog. The sets differ both ways as well: some bound actions have no catalog entry (those
+listed as hidden on purpose, any other surfaces under "Other"), and some catalog entries are
+bound in no profile. Adding a bindable
 action usually means touching both - the catalog for where it appears, a profile for what
 it is bound to out of the box.
 
