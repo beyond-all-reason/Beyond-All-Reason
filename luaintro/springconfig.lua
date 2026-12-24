@@ -203,13 +203,15 @@ if Engine.FeatureSupport.nanoParticlesGL4 then
 		Spring.SetConfigInt("MaxParticles", math.floor(Spring.GetConfigInt("MaxParticles", 30000) * 1.5))
 		Spring.SetConfigInt("MaxNanoParticles", Spring.GetConfigInt("MaxParticles", 30000) * 0.6)
 	end
-end
 
-if Spring.GetConfigInt("version", 0) < version then
 	version = 12
-	-- Music defaulted to the engine's 100, halve it!
-	if Spring.GetConfigInt("snd_volmusic", 100) >= 99 then
-		Spring.SetConfigInt("snd_volmusic", 50)
+	if Spring.GetConfigInt("version", 0) < version then
+		Spring.SetConfigInt("version", version)
+
+		-- Music defaulted to the engine's 100, halve it!
+		if Spring.GetConfigInt("snd_volmusic", 100) >= 99 then
+			Spring.SetConfigInt("snd_volmusic", 50)
+		end
 	end
 end
 
