@@ -19,10 +19,12 @@ local panels = {
 		texture = ":n:LuaUI/Images/raptorpanel.tga",
 		marginX = 30,
 		marginY = 40,
+		right = 271, -- inner edge of the frame
 		burrowRow = 5,
 		resistanceRow = 11, -- and down, below the panel
 		difficultyX = 80,
 		difficultyY = 40,
+		difficultyRight = 271,
 		difficulties = "ui.raptors.difficulty.",
 		text = {
 			angerWithTech = "ui.raptors.queenAngerWithTech",
@@ -53,10 +55,12 @@ local panels = {
 		texture = ":n:LuaUI/Images/scavpanel.png",
 		marginX = 15,
 		marginY = 25,
+		right = 275,
 		burrowRow = 6,
 		resistanceRow = 12,
 		difficultyX = 15,
 		difficultyY = 15,
+		difficultyRight = 258, -- the frame is narrower beside the emblem
 		difficulties = "ui.scavs.difficulty.",
 		text = {
 			angerWithTech = "ui.scavs.bossAngerWithTech",
@@ -214,8 +218,14 @@ local function WaveRow(n)
 	return n * (waveFontSize + waveSpacingY)
 end
 
+-- Smaller where the message would run over the right edge of the frame.
+local function printFitted(rowFont, message, x, y, right, options)
+	local size = mathMin(panelFontSize, (right - x) / rowFont:GetTextWidth(message))
+	rowFont:Print(message, x, y, size, options)
+end
+
 local function printRow(row, message, indent, color)
-	font:Print((color or textColor) .. message, panelMarginX + (indent or 0), PanelRow(row), panelFontSize, "")
+	printFitted(font, (color or textColor) .. message, panelMarginX + (indent or 0), PanelRow(row), panel.right, "")
 end
 
 local function drawHungerBar(hunger, meal, row)
@@ -251,7 +261,7 @@ end
 local function printHunger(hunger, meal, row)
 	if meal < 0 and hunger >= 100 then
 		huntingFont:SetOutlineColor(hungerBar.huntingOutline)
-		huntingFont:Print(textColor .. BAR.I18N(text.hunting), panelMarginX, PanelRow(row), panelFontSize, "o")
+		printFitted(huntingFont, textColor .. BAR.I18N(text.hunting), panelMarginX, PanelRow(row), panel.right, "o")
 	else
 		printRow(row, BAR.I18N(meal >= 0 and text.feeding or text.hunger))
 	end
@@ -376,11 +386,12 @@ local function CreatePanelDisplayList()
 		endless = " (" .. BAR.I18N(panel.difficulties .. "endless") .. ")"
 	end
 	local difficultyCaption = BAR.I18N(panel.difficulties .. difficultyOption)
-	font:Print(
+	printFitted(
+		font,
 		textColor .. BAR.I18N(text.mode, { mode = difficultyCaption }) .. endless,
 		panel.difficultyX,
 		panel.difficultyY,
-		panelFontSize,
+		panel.difficultyRight,
 		""
 	)
 	font:End()

@@ -105,6 +105,10 @@ describe("pve_builder_controller", function()
 				GetUnitDefID = function(unitID)
 					return units[unitID].defID
 				end,
+				-- as the engine: a unit in its death animation is listed and valid, it only reports dead
+				GetUnitIsDead = function(unitID)
+					return units[unitID] and units[unitID].isDead or false
+				end,
 				GetUnitTeam = function(unitID)
 					return units[unitID].team
 				end,
@@ -122,6 +126,9 @@ describe("pve_builder_controller", function()
 					return { units[unitID].command }
 				end,
 				GetFullBuildQueue = function(unitID)
+					if not units[unitID] then
+						return
+					end
 					local queue = {}
 					for i = 1, units[unitID].queued or 0 do
 						queue[i] = { [TANK] = 1 }
@@ -392,5 +399,16 @@ describe("pve_builder_controller", function()
 		for _, order in ipairs(orders) do
 			assert.equal(FACTORY, order.unitID)
 		end
+	end)
+
+	it("ignores a builder that is dying at a reload", function()
+		units[FACTORY] = { defID = FACTORY_DEF_ID, team = SCAV_TEAM, isDead = true }
+
+		gadget:Initialize()
+		visits(5)
+		units[FACTORY] = nil -- the animation has ended
+		visits(5)
+
+		assert.equal(0, #orders)
 	end)
 end)

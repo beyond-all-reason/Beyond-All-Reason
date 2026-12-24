@@ -127,6 +127,18 @@ describe("game_team_com_ends", function()
 			assert.is_nil(world.killed[3])
 		end)
 
+		it("destroys an ally team without a commander in every mode that ends teams by commanders", function()
+			for _, deathmode in ipairs({ "com", "own_com", "dominion", "builders" }) do
+				local world = load({
+					units = { [0] = { COMMANDER }, { TANK }, { COMMANDER } },
+					modOptions = { deathmode = deathmode },
+				})
+
+				assert.is_false(world.removed, deathmode)
+				assert.are.same({ 1 }, world.killed, deathmode)
+			end
+		end)
+
 		it("destroys nobody when it removes itself", function()
 			for _, modOptions in ipairs({
 				{ deathmode = "killall" },

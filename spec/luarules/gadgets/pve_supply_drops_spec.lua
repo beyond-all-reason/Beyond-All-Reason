@@ -18,10 +18,11 @@ local unitDefs = {
 describe("pve_supply_drops", function()
 	local gadget, created, roll, nameMatches, defoliated
 	local captures ---@type table<integer, integer> lootbox -> capture difficulty
+	local shown ---@type table<integer, string> lootbox -> what it was set to when it was created
 
 	---@param units table<integer, integer>? unitID -> unitDefID, on the map before the gadget loads
 	local function load(lootboxes, noScavengers, units)
-		created, roll, nameMatches, defoliated, captures = {}, 0.1, 0, 0, {}
+		created, roll, nameMatches, defoliated, captures, shown = {}, 0.1, 0, 0, {}, {}
 		units = units or {}
 		local env = SpecEnv.new({
 			gadget = {},
@@ -116,8 +117,12 @@ describe("pve_supply_drops", function()
 					created[#created + 1] = { name = name, x = x, y = y, z = z, teamID = teamID }
 					return 100 + #created
 				end,
-				SetUnitNeutral = function() end,
-				SetUnitAlwaysVisible = function() end,
+				SetUnitNeutral = function(unitID, neutral)
+					shown[unitID] = (shown[unitID] or "") .. (neutral and "neutral " or "")
+				end,
+				SetUnitAlwaysVisible = function(unitID, visible)
+					shown[unitID] = (shown[unitID] or "") .. (visible and "visible " or "")
+				end,
 				SpawnCEG = function() end,
 				PlaySoundFile = function() end,
 			},
@@ -194,6 +199,91 @@ describe("pve_supply_drops", function()
 		gadget:GameFrame(30)
 
 		assert.same({ [20] = 2, [22] = 8, [23] = 16 }, captures)
+	end)
+
+	-- What a dying beacon drops.
+	local function nextDrop()
+		created = {}
+		gadget:UnitDestroyed(10, 1, SCAV_TEAM)
+		return created[1].name
+	end
+
+	it("captures a new lootbox by its tier until it is gone", function()
+		load("disabled")
+		for unitID, unitDefID in pairs({ [20] = 4, [21] = 6, [22] = 7, [23] = 8, [24] = 3 }) do
+			gadget:UnitCreated(unitID, unitDefID, SCAV_TEAM)
+		end
+		gadget:GameFrame(30)
+		assert.same({ [20] = 2, [21] = 4, [22] = 8, [23] = 16 }, captures)
+		assert.same({
+			[20] = "neutral visible ",
+			[21] = "neutral visible ",
+			[22] = "neutral visible ",
+			[23] = "neutral visible ",
+		}, shown)
+
+		captures = {}
+		gadget:UnitDestroyed(21, 6, SCAV_TEAM)
+		gadget:GameFrame(60)
+		assert.same({ [20] = 2, [22] = 8, [23] = 16 }, captures)
+	end)
+
+	it("drops a lootbox a tier above the ones that stand", function()
+		-- one box of a tier among three teams: a chance of 0.4 / 3 for the next tier
+		for unitDefID, drop in pairs({
+			[4] = "lootboxsilver_scav",
+			[6] = "lootboxgold_scav",
+			[7] = "lootboxplatinum_scav",
+			[8] = "lootboxbronze_scav",
+		}) do
+			load("scav_only")
+			assert.equal("lootboxbronze_scav", nextDrop())
+			gadget:UnitCreated(20, unitDefID, SCAV_TEAM)
+			assert.equal(drop, nextDrop())
+			roll = 0.14
+			assert.equal("lootboxbronze_scav", nextDrop())
+			roll = 0.1
+			gadget:UnitDestroyed(20, unitDefID, SCAV_TEAM)
+			assert.equal("lootboxbronze_scav", nextDrop())
+
+			load("scav_only", false, { [20] = unitDefID }) -- and after a reload
+			assert.equal(drop, nextDrop())
+		end
+	end)
+
+	it("raises the chance of gold and platinum with each silver and gold lootbox", function()
+		for unitDefID, drop in pairs({ [6] = "lootboxgold_scav", [7] = "lootboxplatinum_scav" }) do
+			load("scav_only")
+			for count = 1, 2 do
+				gadget:UnitCreated(20 + count, unitDefID, SCAV_TEAM)
+				roll = count * 0.4 / 3 - 0.01
+				assert.equal(drop, nextDrop())
+				roll = count * 0.4 / 3 + 0.01
+				assert.equal("lootboxbronze_scav", nextDrop())
+			end
+		end
+	end)
+
+	it("counts a new lootbox against the next drop", function()
+		local function framesToDrop(from)
+			local frame = from
+			while #created == 0 and frame < from + 3000 do
+				frame = frame + 30
+				gadget:GameFrame(frame)
+			end
+			return frame - from
+		end
+
+		load("scav_only")
+		local empty = framesToDrop(0)
+		assert.is_true(empty > 150 and empty < 3000)
+
+		load("scav_only")
+		for frame = 30, 150, 30 do
+			gadget:GameFrame(frame)
+		end
+		gadget:UnitCreated(20, 4, SCAV_TEAM)
+		assert.is_true(framesToDrop(150) >= empty)
 	end)
 
 	it("counts the lootboxes that stand when it is reloaded for the next tier", function()

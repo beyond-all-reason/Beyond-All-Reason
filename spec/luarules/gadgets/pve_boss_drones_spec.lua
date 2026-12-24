@@ -143,6 +143,10 @@ describe("pve_boss_drones", function()
 				GetUnitDefID = function(unitID)
 					return units[unitID] and units[unitID].defID
 				end,
+				-- as the engine: a unit in its death animation is listed and valid, it only reports dead
+				GetUnitIsDead = function(unitID)
+					return units[unitID] and units[unitID].isDead or false
+				end,
 				GetUnitTeam = function(unitID)
 					return units[unitID] and units[unitID].teamID
 				end,
@@ -156,6 +160,7 @@ describe("pve_boss_drones", function()
 					return unitCount[teamID] or 0
 				end,
 				GetTeamMaxUnits = function(teamID)
+					assert(teamID, "[GetTeamMaxUnits] invalid teamID")
 					return maxUnits, unitCount[teamID] or 0
 				end,
 				-- no return value at the unit limit
@@ -393,6 +398,21 @@ describe("pve_boss_drones", function()
 
 		assert.equal(HEALER_ROWS, #created)
 		assert.equal(PVE_TEAM, created[1].teamID)
+	end)
+
+	it("ignores a carrier that is dying when it loads", function()
+		-- the first is gone before its drones are due, the second after
+		local first = addUnit("raptor_matriarch_healer", PVE_TEAM, 4000, 4000)
+		local second = addUnit("raptor_matriarch_healer", PVE_TEAM, 5000, 4000)
+		units[first].isDead, units[second].isDead = true, true
+		gadget:Initialize()
+		runTo(5 * GAME_SPEED)
+		units[first] = nil
+		runTo(12 * GAME_SPEED)
+		units[second] = nil
+		runTo(30 * GAME_SPEED)
+
+		assert.equal(0, #created)
 	end)
 
 	it("does not load without raptor units", function()

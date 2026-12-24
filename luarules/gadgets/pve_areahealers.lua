@@ -87,7 +87,10 @@ function gadget:Initialize()
 	local allUnits = Spring.GetAllUnits()
 	for i = 1, #allUnits do
 		local unitID = allUnits[i]
-		trackUnit(unitID, spGetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+		-- a unit in its death animation is still listed but already had its UnitDestroyed
+		if not Spring.GetUnitIsDead(unitID) then
+			trackUnit(unitID, spGetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+		end
 	end
 end
 

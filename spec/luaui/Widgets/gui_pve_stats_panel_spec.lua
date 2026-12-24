@@ -27,6 +27,19 @@ local PANELS = {
 		burrowRow = 5,
 		texture = ":n:LuaUI/Images/raptorpanel.tga",
 		modeLine = { 80, 40 },
+		rightEdge = 271, -- of the inner frame
+		modeRightEdge = 271,
+		-- by translation key, what does not fit at the normal size
+		wideText = {
+			["ui.raptors.queenAngerWithTech"] = "Queen Hatch: 100% (Evolution: 100%)",
+			["ui.raptors.queenETA"] = "L'œuf de la Reine éclora dans : 29:59",
+			["ui.raptors.mode"] = "Modo: Supervivencia (Infinito)",
+		},
+		shortText = {
+			["ui.raptors.queenAngerBase"] = "Base: +0.063%/s",
+			["ui.raptors.burrowCount"] = "Burrows: 4",
+			["ui.raptors.queenHealth"] = "Queen Health: 100%",
+		},
 		resistanceRow = 11,
 		resistances = { list = "ui.raptors.queenResistantToList", toast = "ui.raptors.resistanceUnits" },
 		spawner = "raptor",
@@ -56,6 +69,18 @@ local PANELS = {
 		burrowRow = 6,
 		texture = ":n:LuaUI/Images/scavpanel.png",
 		modeLine = { 15, 15 },
+		rightEdge = 275,
+		modeRightEdge = 258, -- the emblem stands beside this row
+		wideText = {
+			["ui.scavs.bossETA"] = "Le Boss prendra les choses en main dans : 29:59",
+			["ui.scavs.mode"] = "Mode: a difficulty with a long name (Endless)",
+			["ui.scavs.bossHunting"] = "The Boss is hunting for its next meal",
+		},
+		shortText = {
+			["ui.scavs.bossAngerWithTech"] = "Boss Anger: 100% (Tech: 100%)",
+			["ui.scavs.burrowCount"] = "Burrows: 4",
+			["ui.scavs.bossHealth"] = "Boss Health: 100%",
+		},
 		resistanceRow = 12,
 		resistances = { list = "ui.scavs.bossResistantToList", toast = "ui.scavs.resistanceUnits" },
 		spawner = "scav",
@@ -193,12 +218,16 @@ for _, panel in ipairs(PANELS) do
 		local viewX, viewY, panelX, panelY, printed, unitDefs, now, params, seconds, hordes
 		---@type any, any
 		local shapes, texture, scale
+		local texts ---@type table<string, string> by translation key, in place of the key
 
 		local names, events = panel.mode.rulesParams, panel.mode.eventTypes
 		local noop = function() end
 
 		-- "key a=1 b=2": the translation key with its values
 		local function translation(key, values)
+			if texts[key] then
+				return texts[key]
+			end
 			local parts = {}
 			for name, value in pairs(values or {}) do
 				parts[#parts + 1] = name .. "=" .. tostring(value)
@@ -395,7 +424,7 @@ for _, panel in ipairs(PANELS) do
 		before_each(function()
 			viewX, viewY, printed, now = 3840, 2160, {}, 0
 			seconds, hordes = 1000, { panel.mode.name == "raptors", panel.mode.name == "scavengers" }
-			shapes, texture = {}, nil
+			shapes, texture, texts = {}, nil, {}
 			unitDefs = { [7] = { translatedHumanName = "Tank" }, [9] = { translatedHumanName = "Spider" } }
 			params = {
 				[names.difficulty] = 1,
@@ -511,6 +540,47 @@ for _, panel in ipairs(PANELS) do
 			local modeLine = printed[#printed]
 			assert.are.equal(panel.footer[#panel.footer], modeLine.text)
 			assert.are.same(panel.modeLine, { modeLine.x, modeLine.y })
+		end)
+
+		it("draws only the rows wider than the frame smaller, up to its edge", function()
+			local expectedSmaller, expectedNormal = {}, {}
+			for key, text in pairs(panel.wideText) do
+				texts[key], expectedSmaller[text] = text, true
+			end
+			for key, text in pairs(panel.shortText) do
+				texts[key], expectedNormal[text] = text, true
+			end
+
+			for _, view in ipairs({ { 1920, 1080 }, { 640, 420 } }) do
+				viewX, viewY = view[1], view[2]
+				local widget = load()
+				local smaller, normal = {}, {}
+				for _, state in ipairs({
+					{ bossAnger = 99.6, burrowCount = 4 },
+					{ bossAnger = 100, bossHunger = 100, bossMeal = -1, bossStaggerPercentage = 0 },
+				}) do
+					for neutral in pairs(state) do
+						state[neutral] = names[neutral] and state[neutral] or nil
+					end
+					rowsAfter(widget, state)
+					for _, row in ipairs(printed) do
+						local edge = row.y == panel.modeLine[2] and panel.modeRightEdge or panel.rightEdge
+						local rowEnd = row.x + #row.text * CHARACTER_WIDTH * row.size
+						if expectedSmaller[row.text] then
+							assert.is_true(row.size < 14)
+							assert.are.near(edge, rowEnd, 0.001, row.text)
+							smaller[row.text] = true
+						elseif expectedNormal[row.text] then
+							assert.are.equal(14, row.size, row.text)
+							normal[row.text] = true
+						else
+							assert.is_true(row.size <= 14 and rowEnd <= edge + 0.001, row.text)
+						end
+					end
+				end
+				assert.are.same(expectedSmaller, smaller)
+				assert.are.same(expectedNormal, normal)
+			end
 		end)
 
 		it("shows the grace period", function()

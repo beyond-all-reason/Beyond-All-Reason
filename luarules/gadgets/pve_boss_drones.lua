@@ -555,7 +555,10 @@ end
 
 function gadget:Initialize()
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
-		gadget:UnitCreated(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+		-- a unit in its death animation is still listed but already had its UnitDestroyed
+		if not Spring.GetUnitIsDead(unitID) then
+			gadget:UnitCreated(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+		end
 	end
 end
 

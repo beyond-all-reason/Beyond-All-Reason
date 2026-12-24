@@ -101,11 +101,17 @@ describe("pve_areahealers", function()
 				GetUnitDefID = function(unitID)
 					return units[unitID].defID
 				end,
+				-- as the engine: a unit in its death animation is listed and valid, it only reports dead
+				GetUnitIsDead = function(unitID)
+					return units[unitID] and units[unitID].isDead or false
+				end,
 				GetUnitTeam = function(unitID)
 					return units[unitID].team
 				end,
 				GetUnitPosition = function(unitID)
-					return units[unitID].x, 0, 0
+					if units[unitID] then
+						return units[unitID].x, 0, 0
+					end
 				end,
 				GetUnitsInSphere = function(x, _, _, radius, teamID)
 					local unitIDs = {}
@@ -270,6 +276,18 @@ describe("pve_areahealers", function()
 			runSeconds(2)
 
 			assert.equal(2, effects)
+		end)
+
+		it("ignores a healer that is dying at a reload", function()
+			addUnit(HEALER, { defID = HEALER_DEF_ID, x = 0, health = 1000, isDead = true })
+			addUnit(PATIENT, { defID = RAPTOR_DEF_ID, x = 0, health = 100 })
+
+			gadget:Initialize()
+			runSeconds(1)
+			units[HEALER] = nil -- the animation has ended
+			runSeconds(1)
+
+			assert.equal(0, effects)
 		end)
 	end)
 
