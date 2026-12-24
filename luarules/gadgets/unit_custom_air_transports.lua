@@ -56,6 +56,7 @@ local spUnitFinishCommand = Spring.UnitFinishCommand
 local spValidUnitID = Spring.ValidUnitID
 local spGetUnitCommands = Spring.GetUnitCommands
 local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+local spGetUnitStates = Spring.GetUnitStates
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
@@ -151,6 +152,8 @@ local coroutineKinds = {
 local coroutineOrder = { "unload_unit", "unload_all", "area", "successive" }
 ---@type table<UnitID, TransporterCoroutine>
 local transporterCoroutines = {} -- transporterID → its coroutine, at most one
+---@type table<UnitID, integer>
+local repeatRestoreTag = {}
 ---@type table<UnitID, table<UnitID, number>>
 local consecutiveFramesOverEnemyPassenger = {} -- transporterID → { passengerID → number frames }; populated for modes 3-5
 
@@ -397,15 +400,19 @@ local function ApplyUnloadChange(unitID, tag, x, y, z)
 	return false
 end
 
--- the front command is finished, any other taken out of the queue
 ---@param transporterID UnitID
 ---@param tag integer
-local function FinishUnloadCommand(transporterID, tag)
+local function RemoveCommand(transporterID, tag)
 	local _, _, currentTag = spGetUnitCurrentCommand(transporterID)
 	if currentTag == tag then
-		spUnitFinishCommand(transporterID)
-	else
-		spGiveOrderToUnit(transporterID, CMD.REMOVE, tag)
+		local states = spGetUnitStates(transporterID)
+		if states and states["repeat"] then
+			repeatRestoreTag[transporterID] = tag
+		end
+	end
+	spGiveOrderToUnit(transporterID, CMD.REMOVE, tag)
+	if repeatRestoreTag[transporterID] == tag then
+		repeatRestoreTag[transporterID] = nil
 	end
 end
 
@@ -1384,16 +1391,12 @@ local function ExecuteSuccessiveLoadUnits(transporterID, transporterDefID, trans
 	for passengerID in pairs(idsToRemove) do
 		releasePassenger(passengerID, transporterAllyTeam)
 		-- a load command is only done once no unload animation is running either (canLoad is back up)
-		if (queue[2] and queue[2].id ~= CMD_LOAD_UNIT) or not queue[2] then
-			if canLoad then
-				spUnitFinishCommand(transporterID)
-			end
-		elseif canLoad then
+		if canLoad then
 			for i = 1, #queue do
 				local queued = queue[i]
 				---@cast queued.params -?
 				if queued.id == CMD_LOAD_UNIT and queued.params[1] == passengerID then
-					spGiveOrderToUnit(transporterID, CMD.REMOVE, queued.tag)
+					RemoveCommand(transporterID, queued.tag)
 					break
 				end
 			end
@@ -1510,7 +1513,7 @@ local function searchUnloadBatch(transporterID, canUnload, unloadRadius)
 		local x, y, z, passengerID, facing, originalX, originalY, originalZ = ReadUnloadUnitParams(cmd.params)
 		local aboard = x ~= nil and spGetUnitTransporter(passengerID --[[@as UnitID]]) == transporterID
 		if not x then
-			FinishUnloadCommand(transporterID, tag)
+			RemoveCommand(transporterID, tag)
 		elseif aboard or not canUnload then -- not aboard while still loading: it may yet be
 			---@cast y -?
 			---@cast z -?
@@ -1533,7 +1536,7 @@ local function searchUnloadBatch(transporterID, canUnload, unloadRadius)
 				buildingDefID = buildingUnloadDefID(passengerID),
 			}
 		else
-			FinishUnloadCommand(transporterID, tag)
+			RemoveCommand(transporterID, tag)
 		end
 	end
 	if #drops == 0 then
@@ -1623,7 +1626,7 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 			local padType = drop.padType or drop.buildingDefID or GetUnloadPadType(transporterID, drop.passengerID)
 			drop.padType = padType
 			if not padType then
-				FinishUnloadCommand(transporterID, drop.tag)
+				RemoveCommand(transporterID, drop.tag)
 				return
 			end
 			if (ready or atCheckFrame) and (drop.x ~= drop.originalX or drop.z ~= drop.originalZ) then
@@ -1683,12 +1686,12 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 			dropX, dropY, dropZ = drop.x, drop.y, drop.z
 		end
 		if not dropX then
-			FinishUnloadCommand(transporterID, drop.tag)
+			RemoveCommand(transporterID, drop.tag)
 			failed = true
 		elseif
 			isUnderwater(drop.passengerID, dropY --[[@as number]])
 		then
-			FinishUnloadCommand(transporterID, drop.tag)
+			RemoveCommand(transporterID, drop.tag)
 			failed = true
 		else
 			drop.dropX, drop.dropY, drop.dropZ = dropX, dropY, dropZ
@@ -1729,7 +1732,7 @@ local function ExecuteSuccessiveUnloadUnits(transporterID, transporterDefID, tra
 				)
 			end
 		end
-		FinishUnloadCommand(transporterID, drop.tag)
+		RemoveCommand(transporterID, drop.tag)
 	end
 	unloadStates[transporterID] = nil -- the batch is gone from the queue: the next frame searches again
 end
@@ -1859,7 +1862,8 @@ end
 
 -- One coroutine per transporter and kind of unload, kept while the front command stays of that kind. Unload-unit
 -- ones are successive: they follow the whole run of such commands at the front. The Execute functions finish the
--- commands themselves; the fallback always answers "handled, keep". A new coroutine is only started after a first
+-- commands themselves (named orders are removed, area orders finished); the fallback always answers "handled, keep".
+-- A new coroutine is only started after a first
 -- pass of the Execute function, so a command that can be done at once never starts one.
 
 -- the unload-all command at the front, run through its Execute function
@@ -1895,12 +1899,12 @@ local function StepUnloadAll(transporterID, transporterDefID, transporterTeamID)
 	end
 end
 
-local function UnloadUnitFallback(transporterID, transporterDefID, transporterTeamID, cmdParams)
+local function UnloadUnitFallback(transporterID, transporterDefID, transporterTeamID, cmdParams, cmdTag)
 	if replacingUnload[transporterID] then
 		return true, false
 	end
 	if not customTransportUnload[transporterDefID] or not ReadUnloadUnitParams(cmdParams) then
-		spUnitFinishCommand(transporterID)
+		RemoveCommand(transporterID, cmdTag)
 		return true, false
 	end
 	if not transporterCoroutines[transporterID] or transporterCoroutines[transporterID].type ~= "unload_unit" then
@@ -2205,6 +2209,11 @@ function gadget:UnitCommand(
 end
 
 function gadget:UnitCmdDone(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag)
+	if repeatRestoreTag[unitID] == cmdTag then
+		repeatRestoreTag[unitID] = nil
+		-- Restore repeat before the next SlowUpdate: https://github.com/beyond-all-reason/RecoilEngine/issues/3932
+		spGiveOrderToUnit(unitID, CMD.REPEAT, 1)
+	end
 	if transporterClaims[unitID] ~= nil then
 		local cmds = spGetUnitCommands(unitID, 1)
 		if not (cmds[1] and (cmds[1].id == CMD_AREA_LOAD or cmds[1].id == CMD.LOAD_UNITS)) then
@@ -2263,7 +2272,7 @@ function gadget:CommandFallback(
 	cmdTag
 )
 	if cmdID == CMD_UNLOAD_UNIT then
-		return UnloadUnitFallback(transporterID, transporterDefID, transporterTeamID, cmdParams)
+		return UnloadUnitFallback(transporterID, transporterDefID, transporterTeamID, cmdParams, cmdTag)
 	elseif cmdID == CMD_UNLOAD_ALL then
 		return UnloadAllFallback(transporterID, transporterDefID, transporterTeamID, cmdParams)
 	elseif cmdID == CMD_LOAD_UNIT then
