@@ -1111,6 +1111,29 @@ describe("pve waves of scavengers", function()
 		assert.is_nil(pve.spawnQueue[1])
 	end)
 
+	it("take the anger of their time after their type, and what is between them keeps it", function()
+		newGame(function(config)
+			config.spawnChance = 1
+			config.waveTypes = {
+				{ name = "late", minAnger = 50, firstCooldown = 0, cooldown = 0, waveSizeMultiplier = 3 },
+			}
+		end)
+		pve.burrows[beacons.land] = true
+		pve.mode.difficultyScale = function()
+			return 0.9
+		end
+		pve.techAnger = 60
+		for _, size in ipairs({ 1, 3 }) do
+			pve.waveParameters.baseCooldown = 0
+			pve.Wave()
+			assert.near(size * 0.9, pve.waveParameters.waveSizeMultiplier, 1e-6)
+			assert.equal(54, pve.waveParameters.waveTechAnger)
+			takeSquads()
+		end
+		pve.techAnger = 90
+		assert.equal(54, pve.waveParameters.waveTechAnger)
+	end)
+
 	it("are small and come fast at the start of the game, one tenth more for each point of tech anger", function()
 		newGame()
 		pve.burrows[beacons.land] = true

@@ -27,6 +27,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field target "squad"|"random" of the squad, or a new random one for each order
 ---@field life integer waves
 ---@field regroup number|nil share of its squads that gather when they got scattered, 0 to 1; none when nil
+---@field finishesOrders boolean|nil a new target of the squad waits until one of its units is idle
 
 ---@class PveTurret a row of turrets
 ---@field minAnger number inclusive
@@ -142,6 +143,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field squadRegroupEnabled boolean
 ---@field squadRegrouping boolean its units go to their average position
 ---@field isFilling boolean|nil
+---@field hasNewTarget boolean|nil its units have no orders for it yet, see finishesOrders
 ---@field target { x: number, y: number, z: number } a new table for each new target
 ---@field orderRole string what orderUnit gives, "raid" while the squad regroups
 ---@field goalX number
@@ -189,7 +191,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field refuseTransfers boolean|nil no unit may be given to the PvE team
 ---@field queues WorkQueue[]|nil its own queues, for /luarules pve queues
 ---@field GameFrame fun(frame: integer)|nil first thing in every frame, also after gameOver
----@field difficultyScale (fun(): number|nil)|nil what tech anger is multiplied by for waves and turrets, and the size of a wave; called each second and by each wave; nil skips the wave and leaves waveTechAnger as it is
+---@field difficultyScale (fun(): number|nil)|nil what tech anger is multiplied by for waves and turrets, and the size of a wave; called by each wave, and each second without waveRules.keepsWaveAnger; nil skips the wave and leaves waveTechAnger as it is
 ---@field onUnitJoined (fun(unitID: UnitID, unitDefID: UnitDefID, wasCaptured: boolean): boolean|nil)|nil the first thing done with every unit that is created for the PvE team, or that comes from another team (wasCaptured, also of Gaia or by a gift). It must not destroy, create or transfer here, only queue that. true when the unit is about to be replaced: it gets no state orders and is not in mobileUnits
 ---@field forgetUnit fun(unitID: UnitID)|nil by pve.forgetUnit: a unit of any team died, or left the PvE team; another unit can get its ID
 ---@field isBusy (fun(unitID: UnitID): boolean|nil)|nil by onUnitDamaged for a COWARD that would retreat: true when it must stay where it is
@@ -252,7 +254,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field turretWaveRequested boolean
 ---@field searches PvePositionSearch[] the first one is being done
 --- Waves (waves.lua)
----@field waveParameters { waveTechAnger: number, [string]: any } filled at load; anger.lua writes waveTechAnger
+---@field waveParameters { waveTechAnger: number, [string]: any } filled at load; waves.lua or anger.lua writes waveTechAnger, see waveRules.keepsWaveAnger
 ---@field timeOfLastWave number second; also set by burrows.lua for the first burrow, and by boss.lua
 ---@field spawnQueue PveSpawnEntry[] from spawnQueueIndex on
 ---@field spawnQueueIndex integer
@@ -316,6 +318,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field onTeamDied fun(teamID: TeamID) callin: team counts, and with them maxBurrows, minWaveSize and maxWaveSize
 ---@field updateDifficultyForSurvival fun() by onBossDestroyed in an endless game: angers and aggression to 0 with their params, then the next row of difficultyParameters or a harder last one, copied into the config key by key, and all that follows from it
 ---@field onPveUnitDestroyed fun(unitID: UnitID, unitDefID: UnitDefID, attackerID: UnitID|nil) UnitDestroyed callin, while it is still in burrows: params unitKills, burrowKills, aggression, maxXP
+---@field onBurrowKilled fun(attackerID: UnitID|nil) by onPveUnitDestroyed, for a boss that is a burrow after onBossDestroyed: aggression, maxXP
 ---
 --- burrows.lua. Param burrowCount, event burrowSpawn
 ---@field SetInitialSpawnBox fun() GameStart, or Initialize after a reload

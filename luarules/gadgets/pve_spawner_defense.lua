@@ -194,18 +194,22 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
+		local isBurrow = burrows[unitID] ~= nil
 		if unitTeam == pveTeamID then
 			if mode.onUnitDestroyed and not pve.gameOver then
 				mode.onUnitDestroyed(unitID, unitDefID)
 			end
 			pve.onPveUnitDestroyed(unitID, unitDefID, attackerID)
-			if burrows[unitID] and not bossIDs[unitID] then
+			if isBurrow and not bossIDs[unitID] then
 				pve.onBurrowDestroyed()
 			end
 		end
 		pve.forgetUnit(unitID)
 		if bossIDs[unitID] then -- also one that was given away
 			pve.onBossDestroyed(unitID)
+			if isBurrow then
+				pve.onBurrowKilled(attackerID) -- after it: the last boss of a round makes the next round angrier
+			end
 		end
 	end
 

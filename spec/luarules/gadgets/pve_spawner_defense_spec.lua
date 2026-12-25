@@ -225,7 +225,9 @@ describe("pve spawner gadget", function()
 					runToBoss()
 					assert.equal(1, game.rulesParams.BossFightStarted)
 					local seen = eventsOf(firstEvent)
-					assert.is_true(seen[events.boss] and seen.wave and seen.burrowSpawn, "round " .. round)
+					-- a later round can be over before one of the burrows it starts with is gone
+					local hasBurrows = seen.burrowSpawn or round > 1 and table.count(pve.burrows) > bossCount
+					assert.is_true(seen[events.boss] and seen.wave and hasBurrows, "round " .. round)
 					assert.equal(bossCount, table.count(pve.bossIDs))
 					for _, bossID in ipairs(table.sortedKeys(pve.bossIDs)) do
 						assert.equal(round, pve.endlessLoopCounter)
@@ -233,6 +235,10 @@ describe("pve spawner gadget", function()
 						game:destroyUnit(bossID, game.commanderID)
 					end
 					assert.is_false(pve.gameOver)
+					-- a boss that is a burrow angers them as one, the last one for the next round
+					local config = pve.config
+					local anger = config.bossRules.isBurrow and config.angerBonus / config.spawnMultiplier or 0
+					assert.near(anger, pve.playerAggression, 1e-6)
 					assert.is_nil(next(pve.bossIDs))
 					assert.equal(round + 1, pve.endlessLoopCounter)
 					assert.equal(bossCount + pve.config.bossRules.extraPerLoop, pve.nTotalBosses)

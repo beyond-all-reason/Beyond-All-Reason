@@ -536,6 +536,22 @@ describe("pve anger of scavengers", function()
 		assert.is_nil(params.scav_hiveKills) -- the interface has no such number of scavengers
 	end)
 
+	it("leaves the anger of the waves to them, unless the config says otherwise", function()
+		for _, keepsWaveAnger in ipairs({ true, false }) do
+			newGame(nil, function(config)
+				assert.is_true(config.waveRules.keepsWaveAnger)
+				config.waveRules.keepsWaveAnger = keepsWaveAnger
+			end)
+			pve.mode.difficultyScale = function()
+				return 0.5
+			end
+			pve.waveParameters.waveTechAnger = 7
+			jumpToSecond(game, 1200)
+			assert.is_true(pve.techAnger > 20)
+			assert.equal(keepsWaveAnger and 7 or pve.techAnger * 0.5, pve.waveParameters.waveTechAnger)
+		end
+	end)
+
 	-- To be removed together with luarules/gadgets/scav_spawner_defense.lua.
 	describe("compared with the gadget they had before", function()
 		local old ---@type PveSpawnerGame

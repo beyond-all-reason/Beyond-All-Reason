@@ -191,6 +191,9 @@ return function(pve)
 			return 0
 		end
 		PveConfig.chooseWaveType(waveParameters, config, waveParameters.waveTechAnger, pve.techAnger)
+		if config.waveRules.keepsWaveAnger then
+			waveParameters.waveTechAnger = mathMin(999, pve.techAnger * difficultyScale)
+		end
 		waveParameters.waveSizeMultiplier = waveParameters.waveSizeMultiplier
 			* waveParameters.firstWavesBoost
 			* difficultyScale

@@ -73,9 +73,12 @@ once per wave, and how many live at a time goes by the player teams, tech anger 
 **Add a wave type.** A row in `waveTypes`. The order counts: the first type that is off cooldown and passes a roll
 against `spawnChance` is the wave. Test it with `/luarules pve wave <name>`.
 
-**Add a squad role.** A row in `squadRoles` with `name`, `order`, `target` and `life`; `units` and `regroup` are optional.
+**Add a squad role.** A row in `squadRoles` with `name`, `order`, `target` and `life`; `units`, `regroup` and
+`finishesOrders` are optional.
 A unit that several rows name has the role of the last one. `regroup` is the share of its squads, 0 to 1, that gather when
-they got scattered. `order` is `MOVE`, `FIGHT` or `HEAL`; for another one add a function to `squadOrders` in `squads.lua`.
+they got scattered. With `finishesOrders`, a new target of the squad waits until one of its units is idle, so that
+healers finish their work. `order` is `MOVE`, `FIGHT` or `HEAL`; for another one add a function to `squadOrders` in
+`squads.lua`.
 Units that no row names roll their role with `squadRoleOdds`, or with `loneRoleOdds` when they have no squad.
 
 ```lua

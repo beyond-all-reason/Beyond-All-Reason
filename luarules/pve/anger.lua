@@ -150,12 +150,14 @@ return function(pve)
 			PveFormulas.techAngerStart(config.gracePeriodInitial, options.gracePeriodMult, pve.pastFirstBoss)
 		pve.techAnger =
 			PveFormulas.techAnger(seconds, techStart, pve.bossSecond / options.bossTimeMult, config.economyScale)
-		local scale = 1 ---@type number?
-		if mode.difficultyScale then
-			scale = mode.difficultyScale()
-		end
-		if scale then
-			waveParameters.waveTechAnger = mathMin(999, pve.techAnger * scale)
+		if not config.waveRules.keepsWaveAnger then
+			local scale = 1 ---@type number?
+			if mode.difficultyScale then
+				scale = mode.difficultyScale()
+			end
+			if scale then
+				waveParameters.waveTechAnger = mathMin(999, pve.techAnger * scale)
+			end
 		end
 
 		if seconds < config.gracePeriod then
@@ -193,23 +195,25 @@ return function(pve)
 		end
 	end
 
+	function pve.onBurrowKilled(attackerID)
+		if not pve.gameOver and attackerID and GetUnitTeam(attackerID) ~= pveTeamID then
+			pve.playerAggression = pve.playerAggression + config.angerBonus / config.spawnMultiplier
+			config.maxXP = config.maxXP * XP_PER_BURROW_KILL
+		end
+	end
+
 	function pve.onPveUnitDestroyed(unitID, unitDefID, attackerID)
 		countKill("unitKills")
 		if pve.gameOver then
 			return
 		end
-		local isBurrow = burrows[unitID] ~= nil
-		if isBurrow then
+		if burrows[unitID] then
 			countKill("burrowKills")
-		end
-		if not attackerID or GetUnitTeam(attackerID) == pveTeamID then
-			return
-		end
-		local aggression = config.angerBonus / config.spawnMultiplier
-		if isBurrow then
-			pve.playerAggression = pve.playerAggression + aggression
-			config.maxXP = config.maxXP * XP_PER_BURROW_KILL
-		elseif isBuilding[unitDefID] then
+			if not pve.bossIDs[unitID] then
+				pve.onBurrowKilled(attackerID)
+			end
+		elseif isBuilding[unitDefID] and attackerID and GetUnitTeam(attackerID) ~= pveTeamID then
+			local aggression = config.angerBonus / config.spawnMultiplier
 			pve.playerAggression = pve.playerAggression + (aggression * config.buildingAngerShare)
 		end
 	end

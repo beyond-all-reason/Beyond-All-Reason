@@ -41,6 +41,7 @@ local mathRandom = math.random
 ---@field earlyWave PveEarlyWave|nil
 ---@field offWave { air: boolean|nil, healers: boolean|nil }|nil what a squad between the waves can also be or bring
 ---@field earlyBasicSquads boolean|nil a super squad can also be a basic one; for waves.lua
+---@field keepsWaveAnger boolean|nil between the waves, waveTechAnger keeps the value of the last wave; for anger.lua and waves.lua
 
 ---@param range PveRange
 ---@return number
@@ -98,8 +99,13 @@ local WAVE_SETTINGS = {
 local WAVE_TYPE_REQUIRED = { name = isString, firstCooldown = isWholeRange, cooldown = isWholeRange }
 local WAVE_TYPE_OPTIONAL = table.merge({ minAnger = isNumber }, WAVE_SETTINGS)
 local WAVE_RULES_REQUIRED = { baseCooldown = isWholeRange, defaultWave = isTable }
-local WAVE_RULES_OPTIONAL =
-	{ healerChance = isNumber, earlyWave = isTable, offWave = isTable, earlyBasicSquads = isBoolean }
+local WAVE_RULES_OPTIONAL = {
+	healerChance = isNumber,
+	earlyWave = isTable,
+	offWave = isTable,
+	earlyBasicSquads = isBoolean,
+	keepsWaveAnger = isBoolean,
+}
 local EARLY_WAVE_REQUIRED = {
 	belowAnger = isNumber,
 	multiplierPerAnger = isNumber,

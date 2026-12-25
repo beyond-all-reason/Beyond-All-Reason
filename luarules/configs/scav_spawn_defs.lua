@@ -3201,14 +3201,18 @@ local waveRules = {
 	},
 	offWave = { air = true, healers = true }, -- squads between the waves can be aircraft, and healers can come with them
 	earlyBasicSquads = true, -- one squad in 100 can be a super squad, also when it is a basic one
+	-- true: turrets and squads between the waves go by the tech anger of the last wave, false: by that of now
+	keepsWaveAnger = true,
 }
 
--- What a squad does. A unit named by several rows has the role of the last one. Only units and regroup can be left out.
+-- What a squad does. A unit named by several rows has the role of the last one. units, regroup and finishesOrders can be
+-- left out.
 -- order: MOVE runs past enemies, FIGHT stops for them, HEAL resurrects, captures and repairs before it fights
 -- (squadOrders in luarules/pve/squads.lua).
 -- target: "squad" goes where its squad goes, "random" to another place with every order.
 -- life: waves until the squad is removed, longer when it is fighting then.
 -- regroup: this share of the squads gathers whenever they got scattered.
+-- finishesOrders: with a new target, the squad goes on with its orders until one of its units is idle.
 local spawnTimeMult = Spring.GetModOptions().scav_spawntimemult
 local squadRoles = {
 	{ name = "raid", order = "MOVE", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = 1 },
@@ -3219,14 +3223,23 @@ local squadRoles = {
 		order = "FIGHT",
 		target = "squad",
 		life = math.ceil(10 * spawnTimeMult),
+		finishesOrders = true,
 	},
-	{ name = "aircraft", units = "canFly", order = "FIGHT", target = "random", life = math.ceil(100 * spawnTimeMult) },
+	{
+		name = "aircraft",
+		units = "canFly",
+		order = "FIGHT",
+		target = "random",
+		life = math.ceil(100 * spawnTimeMult),
+		finishesOrders = true,
+	},
 	{
 		name = "kamikaze",
 		units = scavBehaviours.KAMIKAZE,
 		order = "MOVE",
 		target = "squad",
 		life = math.ceil(100 * spawnTimeMult),
+		finishesOrders = true,
 	},
 	{ -- after the aircraft, so that flying constructors heal
 		name = "healer",
@@ -3234,6 +3247,7 @@ local squadRoles = {
 		order = "HEAL",
 		target = "random",
 		life = math.ceil(20 * spawnTimeMult),
+		finishesOrders = true,
 	},
 	{
 		name = "roamer",

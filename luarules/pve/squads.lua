@@ -47,7 +47,7 @@ return function(pve)
 	--------------------------------------------------------------------------------
 
 	-- By the `order` of a role. Each returns how many orders it gave.
-	---@type table<string, fun(unitID: UnitID, x: number, y: number, z: number): integer>
+	---@type table<string, fun(unitID: UnitID, x: number, y: number, z: number, hasSquad: boolean): integer>
 	local squadOrders = {
 		MOVE = function(unitID, x, y, z)
 			pve.giveOrder(unitID, CMD_MOVE, x, y, z)
@@ -57,9 +57,9 @@ return function(pve)
 			pve.giveOrder(unitID, CMD_FIGHT, x, y, z)
 			return 1
 		end,
-		-- Some of the jobs on the whole map, then everything that can be resurrected, then a fight.
-		-- The engine leaves out what the unit cannot do.
-		HEAL = function(unitID, x, y, z)
+		-- Some of the jobs on the whole map, then everything that can be resurrected, then a fight, or for half of the
+		-- units without a squad a move. The engine leaves out what the unit cannot do.
+		HEAL = function(unitID, x, y, z, hasSquad)
 			local orders = 3
 			pve.giveOrder(unitID, CMD_STOP)
 			for i = 1, #HEAL_JOBS do
@@ -69,7 +69,8 @@ return function(pve)
 				end
 			end
 			pve.giveOrder(unitID, CMD_RESURRECT, x, y, z, HEAL_RADIUS, SHIFT)
-			pve.giveOrder(unitID, CMD_FIGHT, x, y, z, nil, SHIFT)
+			local lastOrder = (hasSquad or mRandom() < 0.5) and CMD_FIGHT or CMD_MOVE
+			pve.giveOrder(unitID, lastOrder, x, y, z, nil, SHIFT)
 			return orders
 		end,
 	}
@@ -188,7 +189,11 @@ return function(pve)
 		unitTargetPool[squadID] = pickedTarget
 		local squad = squadsTable[squadID] --[[@as PveSquadRow]]
 		squad.target = { x = x, y = y, z = z }
-		pve.squadCommanderGiveOrders(squadID, x, y, z)
+		if squad.goalX and roleByName[squad.squadRole].finishesOrders then
+			squad.hasNewTarget = true
+		else
+			pve.squadCommanderGiveOrders(squadID, x, y, z)
+		end
 	end
 
 	function pve.refreshSquadsTargeting(unitID)
@@ -229,6 +234,7 @@ return function(pve)
 	-- To the target, or to its own middle while the squad is scattered
 	function pve.squadCommanderGiveOrders(squadID, targetx, targety, targetz)
 		local squad = squadsTable[squadID] --[[@as PveSquadRow]]
+		squad.hasNewTarget = nil
 		local middleX, middleZ = getMiddleIfScattered(squad)
 		if middleX then
 			squad.squadRegrouping = true
@@ -345,7 +351,7 @@ return function(pve)
 		if spread > 0 then
 			x, z = x + mRandom(-spread, spread), z + mRandom(-spread, spread)
 		end
-		return squadOrders[role.order](unitID, x, y, z)
+		return squadOrders[role.order](unitID, x, y, z, squad ~= nil)
 	end
 
 	local function checkIdleUnit(unitID)
@@ -366,7 +372,8 @@ return function(pve)
 
 		local squadID = unitSquadTable[unitID]
 		local squad = squadsTable[squadID]
-		if squad and squad.squadRegrouping then -- the whole squad: to its new middle, or on to its target
+		if squad and (squad.squadRegrouping or squad.hasNewTarget) then
+			-- the whole squad: to its new middle, or on to its target
 			pve.squadCommanderGiveOrders(squadID, squad.target.x, squad.target.y, squad.target.z)
 		else
 			pve.queueOrder(unitID)

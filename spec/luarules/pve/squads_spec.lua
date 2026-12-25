@@ -892,9 +892,10 @@ describe("pve squads", function()
 				armblade_scav = { FIGHT },
 				armvadert4_scav = { MOVE },
 				cormandot4_scav = { MOVE },
-				armaca_scav = { STOP, FIGHT },
-				corcom_scav = { STOP, FIGHT },
+				armaca_scav = { STOP, "either" },
+				corcom_scav = { STOP, "either" },
 			}
+			local healerEnds = { [MOVE] = 0, [FIGHT] = 0 }
 			for name in pairs(EXPECTED) do
 				createUnits(20, name)
 			end
@@ -909,9 +910,14 @@ describe("pve squads", function()
 			assert.equal(20 * table.count(EXPECTED), table.count(first))
 			for unitID, cmdID in pairs(first) do
 				local name = game.units[unitID].def.name
-				local expected = EXPECTED[name]
-				assert.same({ expected[1], expected[#expected] }, { cmdID, last[unitID] }, name)
+				local expected, lastID = EXPECTED[name], last[unitID]
+				if expected[2] then
+					healerEnds[lastID] = healerEnds[lastID] + 1
+					lastID = "either"
+				end
+				assert.same({ expected[1], expected[#expected] }, { cmdID, lastID }, name)
 			end
+			assert.is_true(healerEnds[MOVE] >= 5 and healerEnds[FIGHT] >= 5)
 		end)
 
 		it("have a new target when theirs is captured", function()
@@ -923,6 +929,38 @@ describe("pve squads", function()
 				assert.are_not.equal(target, pve.unitTargetPool[squadID])
 				assert.equal(PLAYER_TEAM, game.units[pve.unitTargetPool[squadID]].team)
 				assert.same(unitIDs, orderedUnits(ordersOf(1)))
+			end
+		end)
+
+		it("finish their orders before they go for a new target, when their role says so", function()
+			local FINISHING = { artillery = true, aircraft = true, kamikaze = true, healer = true }
+			for _, role in ipairs(pve.config.squadRoles) do
+				local squadID, unitIDs = createSquad(5, role.name, "armrectr_scav")
+				ordersOf(1)
+				local target = pve.unitTargetPool[squadID]
+				game:destroyUnit(target)
+				game:createUnit("armsolar", 2000, 200, PLAYER_TEAM)
+				if FINISHING[role.name] then
+					assert.same({}, ordersOf(130), role.name)
+					finishOrders({ unitIDs[3] })
+				end
+				local ordered = {}
+				for _, order in ipairs(ordersOf(FINISHING[role.name] and 61 or 1)) do
+					ordered[order.unitID] = true
+				end
+				assert.same(unitIDs, table.sortedKeys(ordered), role.name)
+				-- the next idle one has no reason to disturb the others
+				if FINISHING[role.name] then
+					finishOrders({ unitIDs[2] })
+					ordered = {}
+					for _, order in ipairs(ordersOf(61)) do
+						ordered[order.unitID] = true
+					end
+					assert.same({ unitIDs[2] }, table.sortedKeys(ordered), role.name)
+				end
+				for _, unitID in ipairs(unitIDs) do
+					game:destroyUnit(unitID)
+				end
 			end
 		end)
 

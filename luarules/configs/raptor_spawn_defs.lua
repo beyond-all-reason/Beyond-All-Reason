@@ -3330,13 +3330,17 @@ local waveRules = {
 		waveSizeMultiplier = { 0.5, 2 },
 		waveTimeMultiplier = { 0.5, 2 },
 	},
+	-- true: turrets and squads between the waves go by the tech anger of the last wave, false: by that of now
+	keepsWaveAnger = false,
 }
 
--- What a squad does. A unit named by several rows has the role of the last one. Only units and regroup can be left out.
+-- What a squad does. A unit named by several rows has the role of the last one. units, regroup and finishesOrders can be
+-- left out.
 -- order: MOVE runs past enemies, FIGHT stops for them (squadOrders in luarules/pve/squads.lua).
 -- target: "squad" goes where its squad goes, "random" to another place with every order.
 -- life: waves until the squad is removed, longer when it is fighting then.
 -- regroup: this share of the squads gathers whenever they got scattered.
+-- finishesOrders: with a new target, the squad goes on with its orders until one of its units is idle.
 local spawnTimeMult = Spring.GetModOptions().raptor_spawntimemult
 local squadRoles = {
 	{ name = "raid", order = "MOVE", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = 0.8 },
