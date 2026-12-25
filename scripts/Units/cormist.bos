@@ -10,6 +10,7 @@ static-var  gun_1, reload_time_max, reload_time_1, reload_time_2, fired, aiming;
 #define SIGNAL_AIM1 256
 #define SIGNAL_AIM2 512
 
+#define REAIM_TIME 500 // the engine reaim time
 
 #define BASEPIECE base
 #define HITSPEED <75.0>
@@ -66,11 +67,11 @@ ScriptReload(weapon)
 	fired = 1;
 	if (weapon == 1)
 	{
-		sleep reload_time_1;
+		sleep reload_time_1 - REAIM_TIME;
 	}
 	else if (weapon == 2)
 	{
-		sleep reload_time_2;
+		sleep reload_time_2 - REAIM_TIME;
 	}
 	fired = 0;
 }
@@ -80,7 +81,7 @@ ResetAiming()
 	signal SIGNAL_IDLE;
 	set-signal-mask SIGNAL_IDLE;
 	aiming = 1;
-	sleep reload_time_1 / 3;
+	sleep REAIM_TIME;
 	aiming = 0;
 }
 
