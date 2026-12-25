@@ -272,7 +272,7 @@ local function deferEvaluationByTriggerID(triggerID, value)
 end
 
 ----------------------------------------------------------------
---- Trigger Call-in Dispatch:
+--- Callin Dispatch:
 ----------------------------------------------------------------
 
 -- unpack() does not handle optional parameters, as it cannot pass a value as nil
@@ -292,9 +292,9 @@ local function dispatchToHandlers(handlersByType, args)
 	end
 end
 
--- Dispatches a logical call-in to every per-condition handler registered for it.
--- Each handler receives (condition, conditionContext, ...call-in args).
-local function dispatchConditionCallin(callinName, ...)
+-- Dispatches a callin to the handler of every condition that listens for it.
+-- Each handler receives (condition, conditionContext, ...callin args).
+local function dispatchCallin(callinName, ...)
 	local handlersByType = callins[callinName]
 	if not handlersByType then
 		return
@@ -320,7 +320,7 @@ local function onUnitsLeftArea(unitIDs, condition)
 end
 
 local function dispatchVariableWritten(key)
-	dispatchConditionCallin("VariableWritten", key)
+	dispatchCallin("VariableWritten", key)
 end
 
 local function onVariableWritten(key)
@@ -335,20 +335,20 @@ local function markDetectionDirty(unitID)
 end
 
 local function onCameraControlChanged(started)
-	dispatchConditionCallin("CameraControlChanged", started)
+	dispatchCallin("CameraControlChanged", started)
 end
 
 local function onCameraActionChanged(started)
-	dispatchConditionCallin("CameraActionChanged", started)
+	dispatchCallin("CameraActionChanged", started)
 end
 
 local function onCutsceneChanged(cutsceneID, started)
-	dispatchConditionCallin("CutsceneChanged", cutsceneID, started)
+	dispatchCallin("CutsceneChanged", cutsceneID, started)
 end
 
 local function dispatchAiSignal(callinName, ...)
 	if callinName then
-		dispatchConditionCallin(callinName, ...)
+		dispatchCallin(callinName, ...)
 		return true
 	end
 end
@@ -419,8 +419,8 @@ end
 ----------------------------------------------------------------
 
 function gadget:GameStart()
-	dispatchConditionCallin("VariablesInitialized")
-	dispatchConditionCallin("GameStart")
+	dispatchCallin("VariablesInitialized")
+	dispatchCallin("GameStart")
 end
 
 function gadget:GameFrame(frameNumber)
@@ -428,13 +428,13 @@ function gadget:GameFrame(frameNumber)
 	-- relative to their creation frame (see Decrement() in countdowns.lua):
 	local endedCountdownIDs, countdownTicks = countdowns.Decrement(frameNumber)
 	for i = 1, #countdownTicks do
-		dispatchConditionCallin("CountdownTick", countdownTicks[i].id, countdownTicks[i].timeRemaining)
+		dispatchCallin("CountdownTick", countdownTicks[i].id, countdownTicks[i].timeRemaining)
 	end
 	for i = 1, #endedCountdownIDs do
-		dispatchConditionCallin("CountdownEnded", endedCountdownIDs[i])
+		dispatchCallin("CountdownEnded", endedCountdownIDs[i])
 	end
 
-	dispatchConditionCallin("GameFrame", frameNumber)
+	dispatchCallin("GameFrame", frameNumber)
 
 	if frameNumber % cameraAreasIntervalFrames == 0 then
 		cameraAreas.Update()
@@ -456,7 +456,7 @@ function gadget:GameFramePost(frameNumber)
 
 	if detectionCount > 0 then
 		detectionLevels.BeginUpdate()
-		dispatchConditionCallin("DetectionUpdate", detections)
+		dispatchCallin("DetectionUpdate", detections)
 		for unitID in pairs(detections) do
 			detections[unitID] = nil
 		end
@@ -467,7 +467,7 @@ function gadget:GameFramePost(frameNumber)
 		for builderID, unitDefID in pairs(buildPlacements) do
 			local buildeeID = Spring.GetUnitIsBuilding(builderID)
 			if buildeeID and Spring.GetUnitIsBeingBuilt(buildeeID) and Spring.GetUnitDefID(buildeeID) == unitDefID then
-				dispatchConditionCallin("BuildAssisted", buildeeID, unitDefID, Spring.GetUnitTeam(buildeeID), builderID)
+				dispatchCallin("BuildAssisted", buildeeID, unitDefID, Spring.GetUnitTeam(buildeeID), builderID)
 			end
 		end
 		buildPlacements = {}
@@ -475,7 +475,7 @@ function gadget:GameFramePost(frameNumber)
 end
 
 function gadget:TeamDied(teamID)
-	dispatchConditionCallin("TeamDied", teamID)
+	dispatchCallin("TeamDied", teamID)
 end
 
 local function onMetaUnitAdded(unitID, unitDefID, unitTeam)
@@ -485,7 +485,7 @@ local function onMetaUnitAdded(unitID, unitDefID, unitTeam)
 		mapi.unitIDBeingSpawned = unitID
 	end
 
-	dispatchConditionCallin("MetaUnitAdded", unitID, unitDefID, unitTeam)
+	dispatchCallin("MetaUnitAdded", unitID, unitDefID, unitTeam)
 
 	local unitDefName = UnitDefs[unitDefID].name
 	local unitNames = table.copy(trackedUnitNames[unitID] or {})
@@ -500,7 +500,7 @@ function gadget:MetaUnitAdded(unitID, unitDefID, unitTeam)
 end
 
 local function onMetaUnitRemoved(unitID, unitDefID, unitTeam)
-	dispatchConditionCallin("MetaUnitRemoved", unitID, unitDefID, unitTeam)
+	dispatchCallin("MetaUnitRemoved", unitID, unitDefID, unitTeam)
 
 	local unitDefName = UnitDefs[unitDefID].name
 	local unitNames = trackedUnitNames[unitID] or {}
@@ -519,7 +519,7 @@ function gadget:AllowUnitTransfer(unitID, unitDefID, oldTeam, newTeam, capture)
 end
 
 local function onUnitTaken(unitID, unitDefID, oldTeam, newTeam)
-	dispatchConditionCallin("UnitTaken", unitID, unitDefID, oldTeam, newTeam, capturedUnits[unitID] == true)
+	dispatchCallin("UnitTaken", unitID, unitDefID, oldTeam, newTeam, capturedUnits[unitID] == true)
 
 	local unitDefName = UnitDefs[unitDefID].name
 	local unitNames = trackedUnitNames[unitID] or {}
@@ -530,7 +530,7 @@ function gadget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
 end
 
 function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
-	dispatchConditionCallin("UnitGiven", unitID, unitDefID, newTeam, oldTeam, capturedUnits[unitID] == true)
+	dispatchCallin("UnitGiven", unitID, unitDefID, newTeam, oldTeam, capturedUnits[unitID] == true)
 	capturedUnits[unitID] = nil
 end
 
@@ -542,7 +542,7 @@ function gadget:AllowUnitCreation(unitDefID, builderID, builderTeam, x, y, z, fa
 end
 
 function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
-	dispatchConditionCallin("UnitCreated", unitID, unitDefID, unitTeam, builderID)
+	dispatchCallin("UnitCreated", unitID, unitDefID, unitTeam, builderID)
 
 	if builderID then
 		buildPlacements[builderID] = nil
@@ -565,11 +565,11 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
 end
 
 function gadget:UnitBuildStepPost(unitID)
-	dispatchConditionCallin("UnitBuildStepPost", unitID)
+	dispatchCallin("UnitBuildStepPost", unitID)
 end
 
 local function onUnitFinished(unitID, unitDefID, unitTeam)
-	dispatchConditionCallin("UnitFinished", unitID, unitDefID, unitTeam)
+	dispatchCallin("UnitFinished", unitID, unitDefID, unitTeam)
 
 	buildFrameOwners[unitID] = nil
 	constructionStarts[unitID] = nil
@@ -586,16 +586,7 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 end
 
 local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-	dispatchConditionCallin(
-		"UnitDestroyed",
-		unitID,
-		unitDefID,
-		unitTeam,
-		attackerID,
-		attackerDefID,
-		attackerTeam,
-		weaponDefID
-	)
+	dispatchCallin("UnitDestroyed", unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
 
 	local unitDefName = UnitDefs[unitDefID].name
 	local unitNames = trackedUnitNames[unitID] or {}
@@ -621,21 +612,11 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 end
 
 function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, _, _, _, fromInsert)
-	dispatchConditionCallin(
-		"UnitCommand",
-		unitID,
-		unitDefID,
-		unitTeam,
-		cmdID,
-		cmdParams,
-		cmdOptions,
-		cmdTag,
-		fromInsert
-	)
+	dispatchCallin("UnitCommand", unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, fromInsert)
 end
 
 function gadget:UnitIdlePost(unitID, idled)
-	dispatchConditionCallin("UnitIdlePost", unitID, idled)
+	dispatchCallin("UnitIdlePost", unitID, idled)
 end
 
 function gadget:AllowUnitBuildStep(builderID, builderTeamID, unitID, unitDefID, buildStep)
@@ -673,12 +654,12 @@ end
 
 function gadget:UnitLoaded(unitID, unitDefID, unitTeam, transportID, transportTeam)
 	local transportDefID = Spring.GetUnitDefID(transportID)
-	dispatchConditionCallin("UnitLoaded", unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
+	dispatchCallin("UnitLoaded", unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
 end
 
 function gadget:UnitUnloaded(unitID, unitDefID, unitTeam, transportID, transportTeam)
 	local transportDefID = Spring.GetUnitDefID(transportID)
-	dispatchConditionCallin("UnitUnloaded", unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
+	dispatchCallin("UnitUnloaded", unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
 end
 
 function gadget:UnitDamaged(
@@ -693,7 +674,7 @@ function gadget:UnitDamaged(
 	attackerDefID,
 	attackerTeam
 )
-	dispatchConditionCallin(
+	dispatchCallin(
 		"UnitDamaged",
 		unitID,
 		unitDefID,
@@ -709,7 +690,7 @@ function gadget:UnitDamaged(
 end
 
 function gadget:StockpileChanged(unitID, unitDefID, unitTeam, weaponNum, oldCount, newCount)
-	dispatchConditionCallin("StockpileChanged", unitID, unitDefID, unitTeam, weaponNum, oldCount, newCount)
+	dispatchCallin("StockpileChanged", unitID, unitDefID, unitTeam, weaponNum, oldCount, newCount)
 end
 
 function gadget:UnitEnteredLos(unitID, unitTeam, losAllyTeamID, unitDefID)
@@ -743,7 +724,7 @@ function gadget:FeatureCreated(featureID, allyTeamID)
 		mapi.defIDOfFeatureBeingSpawned = nil
 	end
 
-	dispatchConditionCallin("FeatureCreated", featureID, featureDefID)
+	dispatchCallin("FeatureCreated", featureID, featureDefID)
 end
 
 function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
@@ -754,14 +735,7 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 	local reclaimerTeamID = featureReclaimTeam[featureID]
 
 	-- FeatureReclaimed / FeatureDestroyed handlers self-guard on reclaimerTeamID + reclaimLeft.
-	dispatchConditionCallin(
-		"FeatureDestroyed",
-		featureID,
-		featureDefID,
-		attackerAllyTeamID,
-		reclaimerTeamID,
-		reclaimLeft
-	)
+	dispatchCallin("FeatureDestroyed", featureID, featureDefID, attackerAllyTeamID, reclaimerTeamID, reclaimLeft)
 
 	featureReclaimTeam[featureID] = nil
 	untrackFeatureID(featureID)
@@ -770,7 +744,7 @@ end
 function gadget:RecvLuaMsg(message, playerID)
 	local interfaceEventCallin, eventID = interface.ReadEvent(message, playerID)
 	if interfaceEventCallin then
-		dispatchConditionCallin(interfaceEventCallin, eventID, playerID)
+		dispatchCallin(interfaceEventCallin, eventID, playerID)
 		return true
 	end
 

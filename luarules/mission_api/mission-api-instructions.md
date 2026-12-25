@@ -63,7 +63,7 @@ Much of the advice below is from prior code review and may save you significant 
   the table directly.
 - A module leaves its state consistent after every call. A caller never has to finish an operation
   that it started.
-- Only a module or the core mission api drivers dispatch callins.
+- Modules raise callins, and only `api_missions_triggers.lua` dispatches them.
 - Code looks up a gadget's `GG` table when it calls the gadget, not when the file loads, because
   specs load every file without those gadgets.
 - `GG['MissionAPIActionHelper']` (`api_missions_action_helpers.lua`) runs behavior that continues
@@ -126,12 +126,14 @@ return {
 - Every condition type sets `kind` to `ConditionKinds.Event` or `ConditionKinds.Metric`. An event
   condition's handler calls `context.ActivateTrigger`, and a metric condition's handler calls
   `context.EvaluateMetric` with the current value.
+- A callin is what the engine, a gadget, or a Mission API module raises, such as `UnitDestroyed`. To
+  dispatch a callin is to give it to the handler of every condition that listens for it.
 - A handler listens to callins that `api_missions_triggers.lua` already dispatches. A new callin
-  needs a gadget callin and a `dispatchConditionCallin` line in that file. The gadget removes some
+  needs a gadget callin and a `dispatchCallin` line in that file. The gadget removes some
   expensive callins unless a loaded condition type needs them. When a new condition type handles
   one of those callins, add the type to the matching check in the gadget's
   `Initialize()`.
-- The dispatcher calls a handler for every condition of its type, without filtering. The handler
+- Dispatch runs a handler for every condition of its type, without filtering. The handler
   tests the callin against its parameters. An omitted filter matches every unit, so a condition
   with only optional filters declares `requiresOneOf`.
 - A condition about a unit takes `includeUnit` and `excludeUnit` and tests both with
@@ -159,7 +161,7 @@ return {
 
 ## Adding an event
 
-An event is a callin that the Mission API raises itself, such as a squad assembling or a player
+The Mission API raises some events itself, as callins, such as a squad assembling or a player
 clicking an interface element.
 
 - Raise an event for a change that the mission does not cause: a player's input, a campaign AI
