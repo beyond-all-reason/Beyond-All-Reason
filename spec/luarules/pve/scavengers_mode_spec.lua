@@ -10,6 +10,14 @@ local NEARLY_CAPTURED = 0.9895 -- the next look captures it
 local UNITS = PveSpawner.withUnits(PveSupport.defs(), {
 	kept = { customparams = { scav_swap_override_created = "null" } },
 	kept_scav = { customparams = { isscavenger = true } },
+	-- as the _scav version of a unit that has them
+	overridden_scav = {
+		customparams = {
+			isscavenger = true,
+			scav_swap_override_created = "delete",
+			scav_swap_override_captured = "armpw_scav",
+		},
+	},
 	removed = { customparams = { scav_swap_override_created = "delete" } },
 	other = { customparams = { scav_swap_override_created = "armpw_scav" } },
 	unknown = { customparams = { scav_swap_override_created = "no_such_unit" } },
@@ -498,6 +506,7 @@ describe("pve scavenger mode", function()
 		it("are found again after a reload", function()
 			local unitID = game:createUnit("armpw", 3000, 3000, SCAVS)
 			local kept = game:createUnit("kept", 3100, 3000, SCAVS)
+			local scavenger = game:createUnit("overridden_scav", 3200, 3000, SCAVS)
 			local target = game:createUnit("armsolar", 600, 600, PLAYER)
 			game:reload()
 			local created = #game.created
@@ -507,6 +516,7 @@ describe("pve scavenger mode", function()
 			assert.equal("armpw_scav", new[1].name)
 			assert.is_true(isGone(unitID))
 			assert.is_nil(game.units[kept].isDead)
+			assert.is_nil(game.units[scavenger].isDead)
 			assert.is_true(game.units[target].capture > 0)
 		end)
 	end)

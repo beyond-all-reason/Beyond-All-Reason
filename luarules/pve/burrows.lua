@@ -239,7 +239,6 @@ return function(pve)
 	local timeOfLastSpawn = -999999 ---@type number second
 	local isSpawningBurrow = false -- its place is still searched for
 	local firstSpawn = true
-	local waitsForFirstWave = pve.gameSeconds <= config.gracePeriodInitial -- else the gadget was reloaded
 	local fullySpawned = false -- once two burrows stood at the same time
 	local spawnRetries = 0
 
@@ -279,11 +278,8 @@ return function(pve)
 			end
 		end
 
-		if firstSpawn and foundLocation then
+		if foundLocation then
 			firstSpawn = false
-			if waitsForFirstWave then
-				pve.timeOfLastWave = config.gracePeriodInitial + 10 - config.spawnRate
-			end
 		end
 	end
 

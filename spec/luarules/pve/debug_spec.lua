@@ -157,7 +157,7 @@ describe("pve debug commands", function()
 		pve.waveParameters.waveTimeMultiplier = 0.5
 		game:runTo(300)
 		assertPrints("the next wave comes in 140 s at the earliest", "status")
-		pve.timeOfLastWave = 100 + 10 - 300 -- as the first burrow sets it
+		pve.timeOfLastWave = 100 + 10 - 300 -- as it is until the first wave
 		assertPrints("the next wave comes in 95 s at the earliest", "status")
 		run("skip 3")
 		assertPrints("the next wave comes in 0 s at the earliest", "status")

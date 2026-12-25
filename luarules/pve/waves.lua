@@ -31,8 +31,13 @@ return function(pve)
 	local spawnBudget = pve.budgets.spawns
 	local probeUnit = config.behaviours.PROBE_UNIT
 
+	local firstWaveSecond = config.gracePeriodInitial + 10
+	pve.timeOfLastWave = firstWaveSecond - config.spawnRate
+	-- 0 at the start of a game. A reload forgets how many waves there were, so this is estimated.
+	local wavesBefore = mathMax(0, mathCeil((pve.gameSeconds - firstWaveSecond) / config.spawnRate))
+
 	local waveParameters = pve.waveParameters
-	waveParameters.firstWavesBoost = pve.options.firstWavesBoost or 1
+	waveParameters.firstWavesBoost = mathMax(1, (pve.options.firstWavesBoost or 1) - wavesBefore)
 	waveParameters.baseCooldown = 5
 	waveParameters.waveSizeMultiplier = 1
 	waveParameters.waveTimeMultiplier = 1

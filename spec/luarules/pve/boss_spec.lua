@@ -1,5 +1,6 @@
 local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
+local PveFormulas = VFS.Include("luarules/pve/formulas.lua")
 
 local PLAYER_TEAM, PVE_TEAM, GAIA_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM, PveSupport.GAIA_TEAM
 local UNITS = PveSpawner.withUnits(PveSupport.defs(), {
@@ -497,6 +498,10 @@ describe("pve boss", function()
 				for i, hit in ipairs(row[1]) do
 					local damage = pve.resistDamage(bossID, hit[2], 5, idOf(hit[1]))
 					assert.near(hit[3], damage, 1e-2, second .. "." .. i)
+					local percent = pve.bosses.resistances[tostring(idOf(hit[1]))].percent -- for the interface
+					local resisted = pve.bossStagger.currentlyStaggered and percent / 2 or percent
+					local unresisted = hit[2] * PveFormulas.damageToBossMult(pve.bossHealthPercentage)
+					assert.near(damage, unresisted * (1 - resisted), 1e-2, second .. "." .. i)
 					game.units[bossID].health = game.units[bossID].health - damage
 				end
 				pve.updateBossHealth()

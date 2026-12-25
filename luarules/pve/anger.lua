@@ -137,6 +137,13 @@ return function(pve)
 	-- Anger
 	--------------------------------------------------------------------------------
 
+	local function updateTechAnger()
+		local techStart =
+			PveFormulas.techAngerStart(config.gracePeriodInitial, options.gracePeriodMult, pve.pastFirstBoss)
+		local bossSecond = pve.bossSecond / options.bossTimeMult
+		pve.techAnger = PveFormulas.techAnger(pve.gameSeconds, techStart, bossSecond, config.economyScale)
+	end
+
 	function pve.updateAnger()
 		local seconds = pve.gameSeconds
 		pve.playerAggression = pve.playerAggression * AGGRESSION_DECAY
@@ -146,10 +153,7 @@ return function(pve)
 		local bossFightScale = pve.nSpawnedBosses > 0 and config.bossFightWaveSizeScale or nil
 		pve.currentMaxWaveSize = PveFormulas.waveSize(pve.minWaveSize, pve.maxWaveSize, pve.techAnger, bossFightScale)
 
-		local techStart =
-			PveFormulas.techAngerStart(config.gracePeriodInitial, options.gracePeriodMult, pve.pastFirstBoss)
-		pve.techAnger =
-			PveFormulas.techAnger(seconds, techStart, pve.bossSecond / options.bossTimeMult, config.economyScale)
+		updateTechAnger()
 		if not config.waveRules.keepsWaveAnger then
 			local scale = 1 ---@type number?
 			if mode.difficultyScale then
@@ -221,9 +225,10 @@ return function(pve)
 	--------------------------------------------------------------------------------
 
 	applyDifficulty()
+	updateTechAnger() -- not 0 after a reload, and the size of the next wave goes by it
 	pve.setRulesParam("bossTime", pve.bossSecond)
 	pve.setRulesParam("bossAnger", 0)
-	pve.setRulesParam("techAnger", 0)
+	pve.setRulesParam("techAnger", pve.techAnger)
 	pve.setRulesParam("gracePeriod", config.gracePeriod)
 	pve.setRulesParam("difficulty", config.difficulty)
 	pve.setRulesParam("bossAngerGainAggression", 0)

@@ -845,40 +845,6 @@ describe("pve burrows", function()
 			end
 		end)
 
-		it("brings the first wave ten seconds after the grace period", function()
-			standInSearch(false)
-			game:runTo(60)
-			assert.equal(0, pve.timeOfLastWave)
-			assert.equal(0, game.rulesParams.raptor_hiveCount)
-			pve.timeOfLastWave = 77 -- as when a boss came before it
-			standInSearch(true)
-			game:runTo(120)
-			assert.equal(GRACE + 10 - pve.config.spawnRate, pve.timeOfLastWave)
-
-			pve.timeOfLastWave = 0
-			pve.minBurrows = 2
-			game:runTo(180)
-			assert.equal(2, #hives())
-			assert.equal(0, pve.timeOfLastWave)
-		end)
-
-		it("does not wait for the first wave again after a reload", function()
-			standInSearch(true)
-			local function timeAfterReload()
-				game:runTo(game.frame + 60)
-				game:reload()
-				pve = game.pve
-				pve.maxBurrows, pve.minBurrows = 5, table.count(pve.burrows) + 1
-				pve.timeOfLastWave = 77
-				game:runTo(game.frame + 60)
-				assert.equal(pve.minBurrows, table.count(pve.burrows))
-				return pve.timeOfLastWave
-			end
-			assert.equal(GRACE + 10 - pve.config.spawnRate, timeAfterReload()) -- there was no wave yet
-			goToSecond(GRACE + 10)
-			assert.equal(77, timeAfterReload())
-		end)
-
 		it("widens the start box after the first try, then the more often the less grace period is left", function()
 			local widened = {}
 			pve.SetInitialSpawnBox = function()

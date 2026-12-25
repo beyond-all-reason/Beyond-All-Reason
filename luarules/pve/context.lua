@@ -255,7 +255,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field searches PvePositionSearch[] the first one is being done
 --- Waves (waves.lua)
 ---@field waveParameters { waveTechAnger: number, [string]: any } filled at load; waves.lua or anger.lua writes waveTechAnger, see waveRules.keepsWaveAnger
----@field timeOfLastWave number second; also set by burrows.lua for the first burrow, and by boss.lua
+---@field timeOfLastWave number second; at load an interval before the time of the first wave; also set by boss.lua
 ---@field spawnQueue PveSpawnEntry[] from spawnQueueIndex on
 ---@field spawnQueueIndex integer
 ---@field spawnPending integer units in spawnQueue

@@ -504,12 +504,12 @@ describe("pve waves", function()
 			return frames
 		end
 
-		it("start after the grace period", function()
+		it("start ten seconds after the grace period", function()
 			start()
 			game:runTo(60 * 30)
 			assert.same({ GRACE_END * 30 + 1 }, (eventFrames(game, "firstWave")))
 			-- a second that is not over 10 yet does not count
-			assert.same(framesOfSeconds(29, 40, 51), waves)
+			assert.same(framesOfSeconds(34, 45, 56), waves)
 			assert.same(waves, lifeLosses)
 			assert.same(waves, (eventFrames(game, "wave")))
 			assert.equal(waves[3], pve.timeOfLastWave * 30)
@@ -521,13 +521,13 @@ describe("pve waves", function()
 			game:runTo(35 * 30)
 			game:destroyUnit(hiveID)
 			game:runTo(65 * 30)
-			assert.same(framesOfSeconds(29), waves)
+			assert.same(framesOfSeconds(34), waves)
 			assert.same(waves, lifeLosses)
 
 			hiveID = addHive(game)
 			pve.burrows[hiveID] = true
 			game:runTo(80 * 30)
-			assert.same(framesOfSeconds(29, 65, 76), waves)
+			assert.same(framesOfSeconds(34, 65, 76), waves)
 			assert.same(waves, lifeLosses)
 		end)
 
@@ -536,8 +536,8 @@ describe("pve waves", function()
 			game:runTo(35 * 30)
 			assert.equal(2400, pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 2400)) -- 1200 frames
 			game:runTo(80 * 30)
-			assert.same(framesOfSeconds(29, 75), waves)
-			assert.same(framesOfSeconds(29, 40, 51, 62, 73), lifeLosses)
+			assert.same(framesOfSeconds(34, 75), waves)
+			assert.same(framesOfSeconds(34, 45, 56, 67), lifeLosses)
 		end)
 
 		it("wait for room under the unit cap without a message, while the squads get older", function()
@@ -549,7 +549,7 @@ describe("pve waves", function()
 			game:runTo(60 * 30)
 			assert.same({}, waves)
 			assert.same({}, (eventFrames(game, "wave")))
-			assert.same(framesOfSeconds(29, 40, 51), lifeLosses)
+			assert.same(framesOfSeconds(34, 45, 56), lifeLosses)
 
 			game.maxUnits = 200 + 1 + 5
 			game:runTo(63 * 30)
@@ -564,7 +564,7 @@ describe("pve waves", function()
 			start()
 			pve.config.waveRules.defaultWave.waveTimeMultiplier = 1.5
 			game:runTo(70 * 30)
-			assert.same(framesOfSeconds(29, 45, 61), waves)
+			assert.same(framesOfSeconds(34, 50, 66), waves)
 		end)
 
 		it("come only when the mode knows how strong they should be", function()
@@ -989,6 +989,94 @@ describe("pve waves", function()
 			end
 		end)
 	end)
+end)
+
+describe("pve waves after a reload", function()
+	local game ---@type PveGame
+	local pve ---@type PveContext
+	local waves ---@type { frame: integer, size: number, boost: number }[]
+
+	local function recordWaves()
+		pve = game.pve
+		local Wave = pve.Wave
+		pve.Wave = function()
+			local boost = pve.waveParameters.firstWavesBoost
+			waves[#waves + 1] = { frame = game.frame, size = pve.currentMaxWaveSize, boost = boost }
+			return Wave()
+		end
+	end
+
+	-- A game with one burrow, which goes on at the frame. Its anger is of that time, reloaded or not.
+	local function startAt(frame, modeName, burrowName, options, isReloaded)
+		game = PveSupport.newGame(modeName, { files = { "waves", "anger", "modes/" .. modeName }, options = options })
+		game:runTo(1)
+		pve, waves = game.pve, {}
+		pve.burrows[game:createUnit(burrowName, 3000, 3000, PVE_TEAM)] = true
+		game.frame = frame
+		pve.frame, pve.gameSeconds = frame, frame / 30
+		if isReloaded then
+			game:reload()
+		else
+			pve.updateAnger()
+		end
+		recordWaves()
+	end
+
+	for _, case in ipairs({
+		{
+			mode = "raptors",
+			burrow = HIVE,
+			options = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_firstwavesboost = 3 },
+			boosts = { 3, 2, 1, 1 },
+		},
+		{
+			mode = "scavengers",
+			burrow = "scavbeacon_t1_scav",
+			options = { scav_difficulty = "epic", scav_graceperiodmult = 0.1 },
+			boosts = { 1, 1, 1, 1 },
+		},
+	}) do
+		local function start(second, isReloaded)
+			startAt(second * 30, case.mode, case.burrow, case.options, isReloaded)
+		end
+
+		it("have the time and the size of the first one, " .. case.mode, function()
+			start(1, false)
+			local grace = pve.config.gracePeriodInitial
+			game:runTo((grace + 12) * 30)
+			local first = waves[1]
+			assert.near(grace + 10.5, first.frame / 30, 0.5)
+			for _, second in ipairs({ 1, grace / 2, grace + 1, grace + 9 }) do
+				start(second, true)
+				game:runTo((grace + 12) * 30)
+				assert.same({ first }, waves, second)
+			end
+		end)
+
+		it("have the size of their time in mid game, " .. case.mode, function()
+			start(1, false)
+			local second = math.floor(pve.bossSecond / 2)
+			start(second, false)
+			game:runTo(second * 30 + 30)
+			local expected = waves[1]
+			assert.is_true(expected.size > pve.minWaveSize)
+
+			start(second, true)
+			game:runTo(second * 30 + 30)
+			assert.equal(1, #waves) -- at once, for the time of the last one is lost
+			assert.equal(expected.size, waves[1].size)
+			assert.equal(1, waves[1].boost)
+		end)
+
+		it("have the boost that is left after the waves there can have been, " .. case.mode, function()
+			start(1, false)
+			local first, interval = pve.config.gracePeriodInitial + 10, pve.config.spawnRate
+			for i, boost in ipairs(case.boosts) do
+				start(first + (i - 1.5) * interval, true)
+				assert.equal(boost, pve.waveParameters.firstWavesBoost)
+			end
+		end)
+	end
 end)
 
 describe("pve waves of scavengers", function()

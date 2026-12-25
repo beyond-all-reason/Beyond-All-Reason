@@ -201,4 +201,5 @@ Every client sends these commands. With more than one client in the game they ru
 clients skips 20 minutes.
 
 `skip` moves only what goes by the time of the mode. A reload of the gadgets loses the skipped time, the queues, the
-squads, the aggression and the round of an endless game.
+squads, the aggression, the round of an endless game, and when the last wave was: after the first wave, the next one
+comes at once.
