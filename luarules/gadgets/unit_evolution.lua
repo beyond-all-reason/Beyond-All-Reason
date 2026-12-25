@@ -525,8 +525,8 @@ if gadgetHandler:IsSyncedCode() then
 		local currentTime = spGetGameSeconds()
 
 		-- very hard to crash below 600 and very hard to not crash above 4000
-		-- 200 and 15 output values adjusted to do as much as possible while minimizing the freeze time for respective input
-		local clampedBatchSize = unitsToBatchSizeInterpolation(getTotalUnitCount(), 600, 4000, 200, 15)
+		-- 200 and 100 output values adjusted to do as much as possible while minimizing the freeze time for respective input
+		local clampedBatchSize = unitsToBatchSizeInterpolation(getTotalUnitCount(), 600, 4000, 200, 100)
 
 		for _, power in pairs(teamPowerList) do
 			highestTeamPower = math.max(power, highestTeamPower)
