@@ -99,6 +99,13 @@ local weaponAttributeDefinitions = {
 			return { customAngle(def, self.params) or 0, customAngle(def, self.params) or 0 }
 		end,
 	},
+	{
+		method = "SetDeployTimeWeapon",
+		params = "deploy_time",
+		process = function(self, def)
+			return customTime(def, self.params)
+		end,
+	},
 }
 
 -- Gathering -------------------------------------------------------------------

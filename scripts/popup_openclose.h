@@ -11,14 +11,20 @@
 //    Either can be killed partway by the other script which moves and turns in reverse.
 // 3. `start-script RequestOpen()` and `RequestClose()` from aiming, restore, and stun code.
 // 4. Popups built in an open pose sets isOpen = TRUE and wantOpen = TRUE in its Create().
-//    One built partly open closes with `start-script CloseBuildPost()`, not `RequestClose()`.
-// 5. isOpen is TRUE only once fully opened. Weapons block shots with `return (!isOpen)`.
+//    One built partly open closes with `start-script CloseBuildPose()`, not `RequestClose()`.
+// 5. isOpen is TRUE only once fully opened. Weapons block shots with `block = !isOpen;` in BlockShot.
+// 6. Interceptors must define DEPLOY_FRAMES before this header, which then includes weapon_deploy_time.h.
+//    Other weapon types can define this value as well to have shared logic for preaim and windup.
 
 #ifndef SIGNAL_OPENCLOSE
 	#define SIGNAL_OPENCLOSE 131072 // Check your free bits.
 #endif
 
 static-var isOpen, isInTransition, wantOpen;
+
+#ifdef DEPLOY_FRAMES
+	#include "weapon_deploy_time.h"
+#endif
 
 RequestOpen()
 {
@@ -27,6 +33,9 @@ RequestOpen()
 	{
 		return (0);
 	}
+#ifdef DEPLOY_FRAMES
+	call-script SetDeployFrame();
+#endif
 	wantOpen = TRUE;
 	signal SIGNAL_OPENCLOSE;
 	set-signal-mask SIGNAL_OPENCLOSE;
@@ -43,6 +52,9 @@ RequestClose()
 	{
 		return (0);
 	}
+#ifdef DEPLOY_FRAMES
+	call-script SetRetractFrame();
+#endif
 	wantOpen = FALSE;
 	isOpen = FALSE;
 	signal SIGNAL_OPENCLOSE;
