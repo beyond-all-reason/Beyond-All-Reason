@@ -500,7 +500,7 @@ function MB:Build(installed)
 		Stages = stages,
 		Objectives = objectives,
 		ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua"),
-		Batch = VFS.Include("luarules/mission_api/batch.lua"),
+		Scheduler = VFS.Include("luarules/mission_api/scheduler.lua"),
 		Variables = VFS.Include("luarules/mission_api/variables.lua"),
 	}
 
@@ -544,9 +544,9 @@ function MB:Build(installed)
 		ActionDefinitions = self.actionDefinitions,
 		ConditionDefinitions = self.conditionDefinitions,
 		Modules = modules,
-		-- Activates when the batch ends, as the triggers gadget's ActivateTrigger does.
+		-- Activates in the first round, as the triggers gadget's ActivateTrigger does.
 		ActivateTrigger = function(triggerID)
-			GG["MissionAPI"].Modules.Batch.Defer(function()
+			GG["MissionAPI"].Modules.Scheduler.Defer(function()
 				activateTriggerCalls[#activateTriggerCalls + 1] =
 					{ triggerID = triggerID, stageID = GG["MissionAPI"].CurrentStageID }
 			end)

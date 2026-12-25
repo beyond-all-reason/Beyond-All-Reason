@@ -152,7 +152,7 @@ end
 local function runExitRoutes(objective, eventTriggerID)
 	local changesBefore = getStages().GetChangeCount()
 	activateEventTrigger(eventTriggerID)
-	GG["MissionAPI"].Modules.Batch.Defer(tryAdvanceStageUnchanged, objective, changesBefore)
+	GG["MissionAPI"].Modules.Scheduler.Defer(tryAdvanceStageUnchanged, objective, changesBefore)
 end
 
 local function failObjective(objectiveID)

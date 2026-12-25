@@ -1,6 +1,6 @@
 ---
 --- Covers the trigger gadget's metric evaluation and event counting.
---- `evaluateLastValue` and `activateTrigger` are file locals, handed out through
+--- `deferEvaluation` and `deferActivation` are file locals, handed out through
 --- the dependency table the gadget injects into the statistics module. Stubbing
 --- that module out captures the real functions and lets them be called directly.
 ---
@@ -16,13 +16,8 @@ local STATISTICS_PATH = "luarules/mission_api/statistics.lua"
 
 local conditionsLoader = VFS.Include("luarules/mission_api/conditions_loader.lua")
 
-local evaluateLastValue, activateTrigger
+local deferEvaluation, deferActivation
 local increments = {}
-
-local function evaluateMetric(condition, value)
-	condition.lastValue = value
-	evaluateLastValue(condition)
-end
 
 local function installMissionApi(currentStageID)
 	GG["MissionAPI"] = {
@@ -41,7 +36,7 @@ local function installMissionApi(currentStageID)
 			UnitQuery = { DoesUnitMatch = function() end },
 			AreaTracking = { TrackUnitsInArea = function() end },
 			DetectionLevels = {},
-			Batch = VFS.Include("luarules/mission_api/batch.lua"),
+			Scheduler = VFS.Include("luarules/mission_api/scheduler.lua"),
 			Variables = { VariableWritten = function() end },
 			CameraAreas = { UpdateIntervalFrames = 15, Watch = function() end, Update = function() end },
 			Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end },
@@ -84,13 +79,13 @@ local function loadGadget()
 			UpdateCallIn = function() end,
 		},
 		includes = {
-			-- The real dispatcher needs loaded action definitions, and no action fires here.
-			["luarules/mission_api/actions_dispatcher.lua"] = { Invoke = function() end },
+			-- The real action invoker needs loaded action definitions, and no action fires here.
+			["luarules/mission_api/action_invoker.lua"] = { Invoke = function() end },
 			-- Hand back a statistics stub whose Init keeps the injected functions.
 			[STATISTICS_PATH] = {
 				Init = function(dependencies)
-					evaluateLastValue = dependencies.evaluateLastValue
-					activateTrigger = dependencies.activateTrigger
+					deferEvaluation = dependencies.deferEvaluation
+					deferActivation = dependencies.deferActivation
 				end,
 				Increment = function(conditionType, teamID)
 					increments[#increments + 1] = { conditionType, teamID }
@@ -133,20 +128,20 @@ describe("mission_api trigger gadget metric evaluation", function()
 		loadGadget()
 	end)
 
-	it("exposes evaluateLastValue through the statistics injection", function()
-		assert.is_function(evaluateLastValue)
+	it("exposes deferEvaluation through the statistics injection", function()
+		assert.is_function(deferEvaluation)
 	end)
 
 	it("reports progress for a metric in the current stage", function()
 		local reported = {}
-		evaluateMetric(metricCondition({ "secondStage" }, reported), 4)
+		deferEvaluation(metricCondition({ "secondStage" }, reported), 4)
 
 		assert.are.same({ 4 }, reported)
 	end)
 
 	it("reports progress for a metric with no stage restriction", function()
 		local reported = {}
-		evaluateMetric(metricCondition({}, reported), 7)
+		deferEvaluation(metricCondition({}, reported), 7)
 
 		assert.are.same({ 7 }, reported)
 	end)
@@ -155,7 +150,7 @@ describe("mission_api trigger gadget metric evaluation", function()
 	-- progress from the first frame, before the player can act on it.
 	it("stays quiet for a metric belonging to another stage", function()
 		local reported = {}
-		evaluateMetric(metricCondition({ "thirdStage" }, reported), 4)
+		deferEvaluation(metricCondition({ "thirdStage" }, reported), 4)
 
 		assert.are.same({}, reported)
 	end)
@@ -165,7 +160,7 @@ describe("mission_api trigger gadget metric evaluation", function()
 		local condition = metricCondition({ "thirdStage" }, reported)
 
 		-- 0 satisfies `atMost = 0`, so only the stage keeps the edge unconsumed.
-		evaluateMetric(condition, 0)
+		deferEvaluation(condition, 0)
 
 		assert.are.equal(0, condition.lastValue)
 		assert.is_false(condition.metricSatisfied)
@@ -198,9 +193,9 @@ describe("mission_api trigger gadget event counting", function()
 		local reported, fired = {}, {}
 		local condition = eventCondition({ "secondStage" }, 3, reported, fired)
 
-		activateTrigger(condition)
-		activateTrigger(condition)
-		activateTrigger(condition)
+		deferActivation(condition)
+		deferActivation(condition)
+		deferActivation(condition)
 
 		assert.are.same({ 1, 2 }, reported)
 		assert.are.equal(1, #fired)
@@ -210,9 +205,9 @@ describe("mission_api trigger gadget event counting", function()
 		local reported, fired = {}, {}
 		local condition = eventCondition({ "thirdStage" }, 3, reported, fired)
 
-		activateTrigger(condition)
-		activateTrigger(condition)
-		activateTrigger(condition)
+		deferActivation(condition)
+		deferActivation(condition)
+		deferActivation(condition)
 
 		assert.are.equal(3, condition.occurrences)
 		assert.are.same({}, reported)
@@ -225,23 +220,23 @@ describe("mission_api trigger gadget event counting", function()
 		local reported, fired = {}, {}
 		local condition = eventCondition({ "thirdStage" }, 3, reported, fired)
 
-		activateTrigger(condition)
-		activateTrigger(condition)
-		activateTrigger(condition)
+		deferActivation(condition)
+		deferActivation(condition)
+		deferActivation(condition)
 		GG["MissionAPI"].CurrentStageID = "thirdStage"
-		activateTrigger(condition)
+		deferActivation(condition)
 
 		assert.are.equal(1, #fired)
 	end)
 end)
 
-describe("mission_api trigger gadget metric samples within one batch", function()
-	local batch ---@type table
+describe("mission_api trigger gadget metric samples within one callin", function()
+	local scheduler ---@type table
 
 	before_each(function()
 		installMissionApi(nil)
 		loadGadget()
-		batch = GG["MissionAPI"].Modules.Batch
+		scheduler = GG["MissionAPI"].Modules.Scheduler
 	end)
 
 	--- A repeating metric trigger that has activated once and whose value is still in range.
@@ -260,10 +255,10 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 		return condition
 	end
 
-	it("does not fire again for a value that leaves its range and comes back before the batch ends", function()
+	it("does not fire again for a value that leaves its range and comes back before the callin ends", function()
 		local condition = satisfiedRepeatingCondition()
 
-		batch.Run(function()
+		scheduler.HandleEvent(function()
 			GG["MissionAPI"].EvaluateMetric("t", 3)
 			GG["MissionAPI"].EvaluateMetric("t", 7)
 		end)
@@ -271,29 +266,29 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 		assert.are.equal(1, condition.trigger.repeatCount)
 	end)
 
-	it("fires on each batch's net value, for every sequence of samples", function()
+	it("fires on each callin's net value, for every sequence of samples", function()
 		local IN_RANGE, OUT_OF_RANGE = 7, 3
-		local MAX_SAMPLES_PER_BATCH, MAX_BATCHES = 4, 3
+		local MAX_SAMPLES_PER_CALLIN, MAX_CALLINS = 4, 3
 
-		-- Every sequence of in- and out-of-range samples, one to MAX_SAMPLES_PER_BATCH long.
-		local batchSamples = {}
-		local function addBatchSamples(samples)
+		-- Every sequence of in- and out-of-range samples, one to MAX_SAMPLES_PER_CALLIN long.
+		local callinSamples = {}
+		local function addCallinSamples(samples)
 			if #samples > 0 then
-				batchSamples[#batchSamples + 1] = samples
+				callinSamples[#callinSamples + 1] = samples
 			end
-			if #samples < MAX_SAMPLES_PER_BATCH then
+			if #samples < MAX_SAMPLES_PER_CALLIN then
 				for _, value in ipairs({ IN_RANGE, OUT_OF_RANGE }) do
 					local longer = { unpack(samples) }
 					longer[#longer + 1] = value
-					addBatchSamples(longer)
+					addCallinSamples(longer)
 				end
 			end
 		end
-		addBatchSamples({})
+		addCallinSamples({})
 
 		local failures = {}
 
-		local function runCase(batches, startsSatisfied, repeating)
+		local function runCase(callins, startsSatisfied, repeating)
 			local condition = loadCondition("t", {
 				type = "UnitsOwned",
 				parameters = {},
@@ -309,8 +304,8 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 
 			-- The specification: fire when the net value enters the range, re-arm when it leaves.
 			local netValueInRange, expectedRepeatCount = startsSatisfied, trigger.repeatCount
-			for batchIndex, samples in ipairs(batches) do
-				batch.Run(function()
+			for callinIndex, samples in ipairs(callins) do
+				scheduler.HandleEvent(function()
 					for _, value in ipairs(samples) do
 						GG["MissionAPI"].EvaluateMetric("t", value)
 					end
@@ -324,11 +319,11 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 
 				if trigger.repeatCount ~= expectedRepeatCount then
 					local described = {}
-					for i = 1, batchIndex do
-						described[i] = "{" .. table.concat(batches[i], ",") .. "}"
+					for i = 1, callinIndex do
+						described[i] = "{" .. table.concat(callins[i], ",") .. "}"
 					end
 					failures[#failures + 1] = string.format(
-						"start %s, %s, batches %s: activated %d times, expected %d",
+						"start %s, %s, callins %s: activated %d times, expected %d",
 						startsSatisfied and "satisfied" or "unsatisfied",
 						repeating and "repeating" or "once",
 						table.concat(described, " "),
@@ -340,25 +335,25 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 			end
 
 			-- Leaves the condition out of range, so the gadget's pending conditions drop it when they are next evaluated.
-			batch.Run(GG["MissionAPI"].EvaluateMetric, "t", OUT_OF_RANGE)
+			scheduler.HandleEvent(GG["MissionAPI"].EvaluateMetric, "t", OUT_OF_RANGE)
 		end
 
-		local function runBatches(batches, startsSatisfied, repeating)
-			if #batches > 0 then
-				runCase(batches, startsSatisfied, repeating)
+		local function runCallins(callins, startsSatisfied, repeating)
+			if #callins > 0 then
+				runCase(callins, startsSatisfied, repeating)
 			end
-			if #batches < MAX_BATCHES then
-				for _, samples in ipairs(batchSamples) do
-					local longer = { unpack(batches) }
+			if #callins < MAX_CALLINS then
+				for _, samples in ipairs(callinSamples) do
+					local longer = { unpack(callins) }
 					longer[#longer + 1] = samples
-					runBatches(longer, startsSatisfied, repeating)
+					runCallins(longer, startsSatisfied, repeating)
 				end
 			end
 		end
 
 		for _, startsSatisfied in ipairs({ true, false }) do
 			for _, repeating in ipairs({ true, false }) do
-				runBatches({}, startsSatisfied, repeating)
+				runCallins({}, startsSatisfied, repeating)
 			end
 		end
 
