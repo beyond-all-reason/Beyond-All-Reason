@@ -35,10 +35,10 @@ end
 --
 -- Custom veterancy upgrades:
 -- - autoheal
--- - damages
+-- - damage
 -- - range
 -- - reload_then_burst
--- - reload_then_damages
+-- - reload_then_damage
 
 -- customparams[prefix .. name] = number|"default", where "default" refers to some XP scale.
 local customParamPrefix = "veterancy_" -- e.g. `veterancy_health = "default"`
@@ -119,7 +119,7 @@ local function collectAccWeight(weaponDef)
 end
 
 local function collectDamages(weaponDef)
-	return not ignoreWeapon(weaponDef, "damages") and weaponDef.customParams.bogus ~= "1"
+	return not ignoreWeapon(weaponDef, "damage") and weaponDef.customParams.bogus ~= "1"
 end
 
 local function collectRange(weaponDef)
@@ -131,9 +131,7 @@ local function collectReloadBurst(weaponDef)
 end
 
 local function collectReloadDamages(weaponDef)
-	return not ignoreWeapon(weaponDef, "reload")
-		and not ignoreWeapon(weaponDef, "damages")
-		and getReloadStats(weaponDef)
+	return not ignoreWeapon(weaponDef, "reload") and not ignoreWeapon(weaponDef, "damage") and getReloadStats(weaponDef)
 end
 
 -- Unit veterancies ------------------------------------------------------------
@@ -310,7 +308,7 @@ veterancyDefinitions.autoheal = {
 
 -- TODO: We can scale damages without increased impulse by reducing the impulse factor proprtionately.
 -- TODO: Other effects scale with damage, too, like cratering strength. Some do not, like firestarter.
-veterancyDefinitions.damages = {
+veterancyDefinitions.damage = {
 	add = function(self, unitDef, upgrades)
 		-- Dynamic damages per-weapon are scaled at the unit-level for consistency.
 		local scaleFactor = getScaleFactor(unitDef, "damage", damageScale)
@@ -409,7 +407,7 @@ veterancyDefinitions.reload_then_burst = {
 -- When a weapon's reload time equals its burst duration, faster reloads provide no benefit.
 -- This XP upgrade continues to scale the weapon's DPS output by directly increasing damage.
 -- NOTE: Preferable to reload_then_burst usually but we have no scaling damage vfx just yet.
-veterancyDefinitions.reload_then_damages = {
+veterancyDefinitions.reload_then_damage = {
 	add = function(self, unitDef, upgrades)
 		-- Shares its scaling customparams with `reload`/`damage`, but does not check `damageScale`:
 		local unitReloadScale = getScaleFactor(unitDef, "reload", reloadScale)
@@ -419,7 +417,7 @@ veterancyDefinitions.reload_then_damages = {
 		elseif unitDamageScale <= 0 then
 			return veterancyDefinitions.reload:add(unitDef, upgrades)
 		elseif unitReloadScale <= 0 then
-			return veterancyDefinitions.damages:add(unitDef, upgrades)
+			return veterancyDefinitions.damage:add(unitDef, upgrades)
 		end
 
 		---@class VeterancyReloadDamagesUpgrade : VeterancyUpgrade
