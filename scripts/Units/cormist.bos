@@ -64,14 +64,13 @@ ScriptReload(weapon)
 {
 	signal SIGNAL_SHOOT1;
 	set-signal-mask SIGNAL_SHOOT1;
-	fired = 1;
 	if (weapon == 1)
 	{
-		sleep reload_time_1 - REAIM_TIME;
+		sleep reload_time_1;
 	}
 	else if (weapon == 2)
 	{
-		sleep reload_time_2 - REAIM_TIME;
+		sleep reload_time_2;
 	}
 	fired = 0;
 }
@@ -140,15 +139,17 @@ AimWeapon1(heading, pitch)
 	wait-for-turn turret around y-axis;
 	wait-for-turn gun around x-axis;
 	start-script RestoreAfterDelay();
-	if(fired == 1)
-	{
-		return (0);
-	}
 	return (1);
+}
+
+BlockShot1(targetID, block, userTarget)
+{
+	block = (fired == 2);
 }
 
 FireWeapon1()
 {
+	fired = 1;
 	start-script ScriptReload(1);
 	emit-sfx 1024 + 0 from exhaust;
 	gun_1 = !gun_1;
@@ -178,15 +179,17 @@ AimWeapon2(heading, pitch)
 	wait-for-turn gun around x-axis;
 	start-script RestoreAfterDelay();
 	sleep 33;
-	if(fired == 1)
-	{
-		return (0);
-	}
 	return (1);
+}
+
+BlockShot2(targetID, block, userTarget)
+{
+	block = (fired == 1);
 }
 
 FireWeapon2()
 {
+	fired = 2;
 	start-script ScriptReload(2);
 	emit-sfx 1024 + 0 from exhaust;
 }
