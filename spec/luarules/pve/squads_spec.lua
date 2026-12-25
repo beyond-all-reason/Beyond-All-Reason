@@ -596,6 +596,25 @@ describe("pve squads", function()
 			assertAround(3600, 3600, 256 + 32, orders[1])
 		end)
 
+		it("are replaced behind a squad that has none", function()
+			game:destroyUnit(game.commanderID)
+			createSquad(3, "raid")
+			local solar = game:createUnit("armsolar", 600, 600, PLAYER_TEAM)
+			local _, unitIDs = createSquad(5, "raid")
+			pve.squadSweep.framesLeft, pve.squadSweep.position = 1000, 0 -- it would find one for the first squad
+			ordersOf(1)
+			assert.same({ [2] = solar }, pve.unitTargetPool)
+
+			local mex = game:createUnit("armmex", 3600, 3600, PLAYER_TEAM)
+			game:destroyUnit(solar)
+			assert.same({ [2] = mex }, pve.unitTargetPool)
+			local orders = ordersOf(1)
+			assert.same(unitIDs, orderedUnits(orders))
+			for _, order in ipairs(orders) do
+				assertAround(3600, 3600, 256 + 32, order)
+			end
+		end)
+
 		it("are looked for by squads that found none", function()
 			game:destroyUnit(game.commanderID)
 			createSquad(2, "raid")
@@ -644,6 +663,37 @@ describe("pve squads", function()
 			assert.same({}, squadRow(1).squadUnits)
 			assert.is_nil(game.units[unitIDs[1]])
 			assert.equal(1, #squadRow(filling).squadUnits)
+		end)
+
+		it("ends for a few units per frame, but for all within 300 frames", function()
+			local function living()
+				local count = 0
+				for _, squad in ipairs(pve.squadsTable) do
+					count = count + #squad.squadUnits
+				end
+				return count
+			end
+			for _, case in ipairs({
+				{ squads = 8, perFrame = 3, frames = 107 },
+				{ squads = 30, perFrame = 4, frames = 300 },
+			}) do
+				for _ = 1, case.squads do
+					createSquad(40, "raid")
+				end
+				for i = 1, case.squads do
+					squadRow(i).squadLife = 1
+				end
+				pve.squadManagerKillerLoop()
+				local left = living()
+				assert.equal(case.squads * 40, left)
+				for _ = 1, case.frames do
+					game:runTo(game.frame + 1)
+					local now = living()
+					assert.is_true(left - now <= case.perFrame)
+					left = now
+				end
+				assert.equal(0, left)
+			end
 		end)
 
 		it("does not end with two burrows", function()

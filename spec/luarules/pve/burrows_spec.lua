@@ -223,6 +223,50 @@ describe("pve burrows", function()
 			end
 		end)
 
+		it("looks at the ground and for units last, after the scum and the sight of the PvE team", function()
+			local heights, searches = 0, 0
+			newGame({
+				engine = {
+					GetGroundHeight = function()
+						heights = heights + 1
+						return 100
+					end,
+					GetUnitsInRectangle = function()
+						searches = searches + 1
+						return {}
+					end,
+				},
+			})
+			setScum(always(false))
+			heights, searches = 0, 0
+			local result = startSearch({
+				steps = { { area = "scum", tries = 50 }, { area = "spawnbox", tries = 50, ownLos = true } },
+			})
+			finishSearches()
+			assert.is_true(result.failed)
+			assert.equal(100, heights) -- one for each place
+			assert.equal(0, searches)
+		end)
+
+		it("takes only flat ground without units on the scum", function()
+			newGame({
+				engine = {
+					GetGroundHeight = function(x)
+						return x < 2000 and x or 100
+					end,
+					GetUnitsInRectangle = function(_, _, _, maxZ)
+						return maxZ > 2000 and { 1 } or {}
+					end,
+				},
+			})
+			setScum(always(true))
+			for _ = 1, 20 do
+				local result = startSearch({ steps = { { area = "scum", tries = 200 } } })
+				finishSearches()
+				assertIn(result, 2000 - 100, 0, MAP_SIZE, 2000 - 100)
+			end
+		end)
+
 		it("has a spawn box of at least 512 elmos after the grace period", function()
 			newGame({
 				options = { raptor_raptorstart = "initialbox" },
@@ -616,6 +660,17 @@ describe("pve burrows", function()
 			assert.same({ { burrowID, hive.x, 100, hive.z } }, spawned)
 			assert.same({ { frame = 2, "RaptorEvent", "burrowSpawn" } }, game.events)
 			assert.equal(1, game.rulesParams.raptor_hiveCount)
+		end)
+
+		it("are not announced when there is no place for them", function()
+			newGame({ engine = { GetUnitsInRectangle = always({ 1 }) } })
+			for _ = 1, 3 do
+				pve.SpawnBurrow()
+				finishSearches()
+			end
+			assert.equal(0, #hives())
+			assert.same({}, game.events)
+			assert.equal(0, game.rulesParams.raptor_hiveCount)
 		end)
 
 		it("may take the last unit slots", function()
@@ -1074,28 +1129,34 @@ describe("pve burrows", function()
 		end)
 	end)
 
-	-- The old spawner is the reference: as many hives and turrets over a game in which the players kill some.
 	describe("whole game", function()
 		local MINUTES = 8
-		local SEEDS = 6
-		---@type table<string, table<string, any>>
-		local CASES = {
-			initialbox = {},
-			alwaysbox = { raptor_raptorstart = "alwaysbox" },
-			avoid = { raptor_raptorstart = "avoid" },
+		-- How many stand in a game in which the players kill a hive each minute: the sum of what is there after each minute,
+		-- the mean of 100 games. With avoid it differs more from game to game: 43 +- 6.5 hives, the others 86 +- 2.4
+		local EXPECTED = {
+			initialbox = { hives = 86, turrets = 34, games = 6 },
+			alwaysbox = { hives = 86, turrets = 34, games = 6 },
+			avoid = { hives = 43, turrets = 34, games = 24 },
 		}
-
-		-- what the scum gadget would answer when every hive and turret has 700 elmos of it
-		local function scumOf(aGame)
-			return function(x, _, z)
-				for _, unitID in ipairs(aGame:unitsOf(PVE_TEAM)) do
-					local unit = aGame.units[unitID]
-					if (unit.x - x) ^ 2 + (unit.z - z) ^ 2 < 490000 then
-						return 1
-					end
-				end
-			end
-		end
+		-- so that the balance can change without this spec
+		local SETTINGS = {
+			gracePeriod = 120,
+			queenTime = 1800,
+			spawnChance = 0.6,
+			burrowSpawnRate = 20,
+			turretSpawnRate = 5,
+			maxBurrows = 1000,
+			raptorPerPlayerMultiplier = 0.25,
+		}
+		local TURRETS = {
+			[TURRET] = { minQueenAnger = 0, spawnedPerWave = 0.5, maxExisting = 20, maxQueenAnger = 1000 },
+			raptor_turret_acid_t2_v1 = {
+				minQueenAnger = 5,
+				spawnedPerWave = 0.25,
+				maxExisting = 10,
+				maxQueenAnger = 1000,
+			},
+		}
 
 		-- the players see their third of the map, raptors see everything
 		local ENGINE = {
@@ -1104,65 +1165,55 @@ describe("pve burrows", function()
 			end,
 		}
 
-		---@return integer[] hives each minute
-		---@return integer[] turrets each minute
-		local function play(aGame)
-			aGame.env.GG.IsPosInRaptorScum = scumOf(aGame)
-			local hiveCounts, turretCounts = {}, {}
-			for minute = 1, MINUTES do
-				aGame:runTo(minute * 1800)
-				local hiveIDs = aGame:unitsOf(PVE_TEAM, UNITS.byName[HIVE].id)
-				hiveCounts[minute] = #hiveIDs
-				turretCounts[minute] = #aGame:unitsOf(PVE_TEAM) - #hiveIDs
-				if minute > 3 and #hiveIDs > 2 then
-					aGame:destroyUnit(hiveIDs[math.random(#hiveIDs)], aGame.commanderID)
-				end
-			end
-			return hiveCounts, turretCounts
-		end
-
-		local function playOld(options)
-			local old = PveSpawner.newGame("raptor", UNITS, options, ENGINE)
-			old.env.Wave = always(0)
-			old.env.SpawnQueen = always(nil)
-			return play(old)
-		end
-
-		local function playNew(options)
-			local new = PveSupport.newGame("raptors", { files = { "burrows" }, options = options, engine = ENGINE })
-			local context, config = new.pve, new.pve.config
-			context.maxBurrows = config.maxBurrows
-			context.turretInterval = math.ceil(config.turretSpawnRate) * 30
-			context.updateAnger = function() -- for one team
-				local grace, seconds = config.gracePeriodInitial, context.gameSeconds
-				local anger = (seconds - grace) / config.bossTime * 100 * (config.economyScale * 0.5 + 0.5)
-				context.techAnger = math.max(0, math.ceil(anger))
-				context.waveParameters.waveTechAnger = context.techAnger
-				context.minBurrows = seconds < grace and math.ceil(4 * seconds / grace) or 1
-			end
-			return play(new)
-		end
-
-		for name, options in pairs(CASES) do
-			it("has the hives and turrets of the old spawner with " .. name, function()
-				options.raptor_difficulty = "epic"
-				options.raptor_graceperiodmult = 0.5
-				options.raptor_spawntimemult = 4 -- more to compare in a shorter game
-				local hiveSums = { old = 0, new = 0 }
-				local turretSums = { old = 0, new = 0 }
-				for seed = 1, SEEDS do
-					for version, playVersion in pairs({ old = playOld, new = playNew }) do
-						math.randomseed(seed)
-						local hiveCounts, turretCounts = playVersion(options)
-						for minute = 1, MINUTES do
-							hiveSums[version] = hiveSums[version] + hiveCounts[minute]
-							turretSums[version] = turretSums[version] + turretCounts[minute]
-						end
+		---@return integer hives
+		---@return integer turrets
+		local function play(spawnType)
+			game = PveSupport.newGame("raptors", {
+				files = { "anger", "burrows" },
+				options = {
+					raptor_difficulty = "epic",
+					raptor_graceperiodmult = 0.5,
+					raptor_raptorstart = spawnType,
+				},
+				engine = ENGINE,
+				config = function(config)
+					table.mergeInPlace(config, SETTINGS)
+					table.mergeInPlace(config.difficultyParameters[config.difficulty], SETTINGS)
+					config.raptorTurrets = TURRETS
+				end,
+			})
+			-- what the scum gadget would answer when every hive and turret has 700 elmos of it
+			setScum(function(x, _, z)
+				for _, unitID in ipairs(game:unitsOf(PVE_TEAM)) do
+					local unit = game.units[unitID]
+					if (unit.x - x) ^ 2 + (unit.z - z) ^ 2 < 490000 then
+						return 1
 					end
 				end
-				assert.is_true(hiveSums.old > 0 and turretSums.old > 0)
-				assert.near(1, hiveSums.new / hiveSums.old, 0.08)
-				assert.near(1, turretSums.new / turretSums.old, 0.12)
+			end)
+			local hiveSum, turretSum = 0, 0
+			for minute = 1, MINUTES do
+				game:runTo(minute * 1800)
+				local hiveIDs = game:unitsOf(PVE_TEAM, UNITS.byName[HIVE].id)
+				hiveSum = hiveSum + #hiveIDs
+				turretSum = turretSum + #game:unitsOf(PVE_TEAM) - #hiveIDs
+				if minute > 3 and #hiveIDs > 2 then
+					game:destroyUnit(hiveIDs[math.random(#hiveIDs)], game.commanderID)
+				end
+			end
+			return hiveSum, turretSum
+		end
+
+		for spawnType, expected in pairs(EXPECTED) do
+			it("has so many hives and turrets with " .. spawnType, function()
+				local hiveSum, turretSum = 0, 0
+				for seed = 1, expected.games do
+					math.randomseed(seed)
+					local hiveCount, turretCount = play(spawnType)
+					hiveSum, turretSum = hiveSum + hiveCount, turretSum + turretCount
+				end
+				assert.near(expected.hives, hiveSum / expected.games, expected.hives * 0.1)
+				assert.near(expected.turrets, turretSum / expected.games, expected.turrets * 0.1)
 			end)
 		end
 	end)

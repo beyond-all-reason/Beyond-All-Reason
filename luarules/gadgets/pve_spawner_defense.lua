@@ -1,4 +1,5 @@
-if Spring.GetModOptions().pve_rework ~= "1" then -- a key for start scripts, until every mode has moved here
+-- a key for start scripts, for the modes that have not moved here for good
+if not BAR.Utilities.Gametype.IsRaptors() and Spring.GetModOptions().pve_rework ~= "1" then
 	return false
 end
 

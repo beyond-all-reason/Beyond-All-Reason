@@ -128,6 +128,7 @@ end
 ---@class PveGameSetup
 ---@field files string[]|nil files of luarules/pve to load besides units, such as "squads" or "modes/raptors"; all when nil. The functions of the others do nothing
 ---@field options table<string, any>|nil mod options over their defaults
+---@field devKey boolean|nil the start script has pve_rework = 1
 ---@field engine table<string, function>|nil Spring functions over the stubs, there before the gadget loads
 ---@field config fun(config: table)|nil changes the settings before they are used, with the names of the spawn_defs file
 ---@field defs PveSpawnerDefs|nil
@@ -142,32 +143,23 @@ end
 ---@field load fun(self: PveGame): any what the gadget file returns
 ---@field reload fun(self: PveGame) as /luarules reload
 
----A new game with the dev key on, and nothing loaded yet but the world.
+---A new game with a commander for the player, and no gadget yet.
 ---@param modeName "raptors"|"scavengers"
 ---@param setup PveGameSetup|nil
 ---@return PveGame
 function PveSupport.newWorld(modeName, setup)
 	setup = setup or {}
-	local options = PveSpawner.modOptions(setup.options)
-	local engine = {
-		GetModOptions = function()
-			return setmetatable({}, {
-				__index = function(_, key)
-					if key == "pve_rework" then
-						return "1"
-					end
-					return options[key]
-				end,
-			})
-		end,
-	}
-	for name, replacement in pairs(setup.engine or {}) do
-		engine[name] = replacement
+	local engine = table.copy(setup.engine or {})
+	if setup.devKey then
+		local options = setmetatable({ pve_rework = "1" }, { __index = PveSpawner.modOptions(setup.options) })
+		engine.GetModOptions = function()
+			return options
+		end
 	end
 
-	-- the old spawner does not load with the dev key, so nothing has happened in this game yet
-	local game = PveSpawner.newGame(WORLD_MODES[modeName], setup.defs or PveSupport.defs(), setup.options, engine)
+	local game = PveSpawner.newWorld(WORLD_MODES[modeName], setup.defs or PveSupport.defs(), setup.options, engine)
 	---@cast game PveGame
+	game:addCommander()
 	game.maxUnits = 3500
 
 	local env = game.env

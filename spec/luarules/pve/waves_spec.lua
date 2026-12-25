@@ -1,5 +1,4 @@
 local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
-local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 
 local PLAYER_TEAM, PVE_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM
 local UNITS = PveSupport.defs()
@@ -13,28 +12,6 @@ local GRACE_END = 24 -- seconds
 
 local function idOf(name)
 	return UNITS.byName[name].id
-end
-
----@return table<string, any>
-local function upvaluesOf(func)
-	local values = {}
-	for i = 1, math.huge do
-		local name, value = debug.getupvalue(func, i)
-		if not name then
-			return values
-		end
-		values[name] = value
-	end
-end
-
-local function setUpvalue(func, wanted, value)
-	for i = 1, math.huge do
-		local name = assert(debug.getupvalue(func, i), wanted)
-		if name == wanted then
-			debug.setupvalue(func, i, value)
-			return
-		end
-	end
 end
 
 describe("pve waves", function()
@@ -582,6 +559,13 @@ describe("pve waves", function()
 			assert.equal(5, #spawned())
 		end)
 
+		it("come later the larger the time multiplier of the last one is", function()
+			start()
+			pve.config.waveRules.defaultWave.waveTimeMultiplier = 1.5
+			game:runTo(70 * 30)
+			assert.same(framesOfSeconds(29, 45, 61), waves)
+		end)
+
 		it("come only when the mode knows how strong they should be", function()
 			start(function(config)
 				config.minRaptors, config.maxRaptors = 1000, 1000
@@ -754,6 +738,21 @@ describe("pve waves", function()
 			end
 		end)
 
+		it("have the shares the wave asks for", function()
+			newSimpleGame(function(config)
+				config.raptorSpawnMultiplier = 50 -- a wave stops at 200 passes for each
+			end)
+			setPercentages(30, 20)
+			pve.currentMaxWaveSize = 1e6
+			assert.equal(10001, pve.Wave())
+			local counts = countUnits(takeQueue())
+			assert.equal(1, counts[HEALER]) -- only on the first pass
+			assert.near(5600, counts[SWARMER], 250) -- five sigma
+			assert.near(1400, counts[FLYER], 175)
+			assert.near(2400, counts[ARTILLERY], 215)
+			assert.near(600, counts[FLYING_ARTILLERY], 120)
+		end)
+
 		it("have one unit of each type at least, and the others with the odds of the spawn chance", function()
 			newSimpleGame()
 			local units = { { unit = SWARMER, count = 11 }, { unit = HEALER, count = 101 } }
@@ -791,8 +790,7 @@ describe("pve waves", function()
 	end)
 
 	describe("minions", function()
-		it("are called at the rate of the old spawner, whatever the number of callers", function()
-			-- it looked every 7 frames, with one chance in 33 for all units of a type together
+		it("are called at the same rate for each type, whatever the number of callers", function()
 			for _, spawnChance in ipairs({ 0.6, 0.2 }) do
 				newGame({
 					config = function(config)
@@ -817,7 +815,7 @@ describe("pve waves", function()
 				for _ = 1, seconds do
 					pve.SpawnMinions()
 				end
-				local expected = seconds * 30 / 7 / 33 * spawnChance
+				local expected = seconds * 0.13 * spawnChance
 				for name in pairs(callers) do
 					assert.near(expected, calls[name], 5 * math.sqrt(expected), name)
 				end
@@ -987,146 +985,6 @@ describe("pve waves", function()
 				for _, name in ipairs(names) do
 					assert.is_nil(counts[name])
 				end
-			end
-		end)
-	end)
-
-	-- luarules/gadgets/raptor_spawner_defense.lua in the same world. Goes with that file.
-	describe("compared with the old spawner", function()
-		local old ---@type PveSpawnerGame
-
-		local function oldUnits()
-			local units = {}
-			local queue = upvaluesOf(upvaluesOf(old.env.SpawnRandomOffWaveSquad).queueSquad).spawnQueue
-			for i, entry in ipairs(queue) do
-				if entry.squadID == 1 then
-					units[#units + 1] = {}
-				end
-				table.insert(units[#units], entry.unitName)
-				queue[i] = nil
-			end
-			return units
-		end
-
-		it("are the same squads with the same random numbers", function()
-			local options = { raptor_difficulty = "epic", raptor_firstwavesboost = 4 }
-			newGame({ options = options })
-			old = PveSpawner.newGame("raptor", UNITS, options)
-			old:runTo(1)
-			old.env.SetupBurrow(addHive(old), 3000, 100, 3000)
-			for i = 1, 6 do
-				pve.burrows[addHive(game, 2000 + i * 100)] = true
-				old.env.SetupBurrow(addHive(old, 2000 + i * 100), 2000 + i * 100, 100, 3000)
-			end
-			local oldParameters = upvaluesOf(old.env.Wave).waveParameters
-			for name, value in pairs(oldParameters) do
-				pve.waveParameters[name] = type(value) == "table" and table.copy(value) or value
-			end
-
-			local sizes, types = 0, {}
-			for wave = 1, 160 do
-				local anger, size = wave, 5 + wave * 0.7
-				setUpvalue(old.env.Wave, "techAnger", anger)
-				setUpvalue(old.env.Wave, "currentMaxWaveSize", size)
-				pve.techAnger, pve.waveParameters.waveTechAnger, pve.currentMaxWaveSize = anger, anger, size
-
-				math.randomseed(wave)
-				local oldSize = old.env.Wave()
-				local oldRandom = math.random()
-				math.randomseed(wave)
-				assert.equal(oldSize, pve.Wave())
-				assert.equal(oldRandom, math.random())
-				assert.equal(upvaluesOf(old.env.Wave).waveSpawnsPerFrame, pve.waveSpawnsPerFrame)
-				assert.same(oldUnits(), takeQueue())
-				sizes = sizes + oldSize
-				types[oldParameters.waveSizeMultiplier] = true
-				for name, value in pairs(oldParameters) do
-					if name ~= "waveCounter" then
-						assert.same(value, pve.waveParameters[name], name)
-					end
-				end
-
-				math.randomseed(wave)
-				oldSize = old.env.SpawnRandomOffWaveSquad(hiveID)
-				math.randomseed(wave)
-				assert.equal(oldSize, pve.SpawnRandomOffWaveSquad(hiveID))
-				assert.same(oldUnits(), takeQueue())
-			end
-			assert.is_true(sizes > 5000)
-			assert.is_true(table.count(types) > 10)
-		end)
-
-		it("come at the same time and in the same number over a game", function()
-			local options = {
-				raptor_difficulty = "epic",
-				raptor_graceperiodmult = 0.1,
-				raptor_spawntimemult = 5, -- a wave every 6 seconds
-			}
-			local LAST_FRAME = (GRACE_END + 402) * 30 - 1
-			local waveSettings = {
-				waveSpecialPercentage = 20,
-				waveAirPercentage = 30,
-				waveSizeMultiplier = 1.5,
-				waveTimeMultiplier = 1.3,
-			}
-			local function noUnitCap()
-				return 0
-			end
-
-			old = PveSpawner.newGame("raptor", UNITS, options, { GetTeamUnitCount = noUnitCap })
-			old.env.squadCommanderGiveOrders = function() end
-			local oldConfig = upvaluesOf(old.env.Wave).config
-			oldConfig.waveTypes, oldConfig.waveRules.defaultWave = {}, waveSettings
-			local seconds = {} ---@type table<integer, { techAnger: number, currentMaxWaveSize: number, burrowCount: integer }> what anger.lua and burrows.lua have to know
-			while old.frame < LAST_FRAME do
-				old:runTo(old.frame + 30)
-				local values = upvaluesOf(old.env.Wave)
-				seconds[#seconds + 1] = {
-					techAnger = values.techAnger,
-					currentMaxWaveSize = values.currentMaxWaveSize,
-					burrowCount = table.count(values.burrows),
-				}
-			end
-
-			newGame({ options = options, engine = { GetTeamUnitCount = noUnitCap } })
-			pve.burrows[hiveID] = nil
-			pve.timeOfLastWave = pve.config.gracePeriodInitial + 10 - pve.config.spawnRate -- set with the first burrow
-			pve.config.waveTypes, pve.config.waveRules.defaultWave = {}, waveSettings
-			pve.updateAnger = function()
-				local second = seconds[math.floor(game.frame / 30) + 1]
-				pve.techAnger, pve.currentMaxWaveSize = second.techAnger, second.currentMaxWaveSize
-				pve.waveParameters.waveTechAnger = second.techAnger
-				while table.count(pve.burrows) < second.burrowCount do
-					pve.burrows[addHive(game)] = 0
-				end
-			end
-			game:runTo(LAST_FRAME)
-
-			local function summary(world)
-				local waveFrames, sizes = eventFrames(world, "wave")
-				local size, counts = 0, { flyer = 0, healer = 0, other = 0 }
-				for _, waveSize in ipairs(sizes) do
-					size = size + waveSize
-				end
-				local units = spawned(world)
-				for _, unit in ipairs(units) do
-					local kind = UNITS.byName[unit.name].canFly and "flyer"
-						or unit.name:find("heal") and "healer"
-						or "other"
-					counts[kind] = counts[kind] + 1
-				end
-				for kind, count in pairs(counts) do
-					counts[kind] = count / #units
-				end
-				return waveFrames, size / #sizes, counts
-			end
-			local oldFrames, oldSize, oldShares = summary(old)
-			local newFrames, newSize, newShares = summary(game)
-			assert.is_true(#newFrames > 40)
-			assert.same(oldFrames, newFrames)
-			assert.near(oldSize, newSize, oldSize * 0.1)
-			for kind, share in pairs(oldShares) do
-				assert.near(share, newShares[kind], 0.05, kind)
 			end
 		end)
 	end)

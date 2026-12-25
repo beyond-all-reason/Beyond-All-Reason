@@ -1,4 +1,5 @@
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
+local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local PANEL_PATH = "luaui/Widgets/gui_pve_stats_panel.lua"
@@ -42,7 +43,10 @@ local PANELS = {
 		},
 		resistanceRow = 11,
 		resistances = { list = "ui.raptors.queenResistantToList", toast = "ui.raptors.resistanceUnits" },
-		spawner = "raptor",
+		spawner = PveSupport.GADGET,
+		newGame = function(options)
+			return PveSupport.newGame("raptors", { options = options })
+		end,
 		spawnerOptions = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 },
 		burrowUnits = { raptor_hive = true },
 		footer = { "6 ui.raptors.raptorKillCount count=0", "ui.raptors.mode mode=ui.raptors.difficulty.easy" },
@@ -83,7 +87,10 @@ local PANELS = {
 		},
 		resistanceRow = 12,
 		resistances = { list = "ui.scavs.bossResistantToList", toast = "ui.scavs.resistanceUnits" },
-		spawner = "scav",
+		spawner = "luarules/gadgets/scav_spawner_defense.lua",
+		newGame = function(options)
+			return PveSpawner.newGame("scav", PveSupport.defs(), options)
+		end,
 		spawnerOptions = { scav_difficulty = "epic", scav_graceperiodmult = 0.1, scav_bosstimemult = 0.1 },
 		burrowUnits = {
 			scavbeacon_t1_scav = true,
@@ -102,8 +109,6 @@ local ROW_HEIGHT = 19
 local CHARACTER_WIDTH = 0.55
 -- the widest message: a unit on the list of what the boss resists
 local WIDEST_NAME = "Advanced Underwater Geothermal Powerplant"
-
-local realDefs = PveSpawner.realDefs()
 
 local FONTS_PATH = "LuaUI/Widgets/fonts.lua"
 local FONTS_SOURCE = [[
@@ -184,7 +189,7 @@ end
 
 -- What SendToUnsynced of the real spawner calls, with the globals of LuaUI behind Script.LuaUI.
 local function loadRelay(panel, luaUI)
-	local env = PveSpawner.newGame(panel.spawner, realDefs, panel.spawnerOptions).env
+	local env = panel.newGame(panel.spawnerOptions).env
 	local relays = {}
 	env.gadget, env.gl = {}, {}
 	env.gadgetHandler = {
@@ -205,7 +210,7 @@ local function loadRelay(panel, luaUI)
 			end,
 		}),
 	}
-	SpecEnv.include(env, "luarules/gadgets/" .. panel.spawner .. "_spawner_defense.lua")
+	SpecEnv.include(env, panel.spawner)
 	env.gadget:Initialize()
 	return function(name, ...)
 		relays[name](name, ...)
@@ -787,7 +792,7 @@ for _, panel in ipairs(PANELS) do
 				for name, value in pairs(panel.spawnerOptions) do
 					options[name] = value
 				end
-				local game = PveSpawner.newGame(panel.spawner, realDefs, options)
+				local game = panel.newGame(options)
 				params = game.rulesParams
 				game:runTo(0)
 				local widget = load(nil, options)

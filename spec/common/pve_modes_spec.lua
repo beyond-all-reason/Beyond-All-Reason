@@ -1,6 +1,9 @@
 -- common/pve_modes.lua only names things that live elsewhere: every name is looked up where it comes from
 
+local lfs = require("lfs")
+
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
+local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local DEVOUR = "luarules/gadgets/pve_boss_devour.lua"
@@ -8,14 +11,9 @@ local MODES = {
 	raptors = {
 		spawner = "raptor",
 		word = "Raptor",
-		gadget = "luarules/gadgets/raptor_spawner_defense.lua",
-		sendEvent = "raptorEvent",
 		options = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 },
 		-- settings only this mode has
 		ownSettings = {
-			"burrowDef",
-			"burrowName",
-			"miniBosses",
 			"raptorEggs",
 			"useEggs",
 			-- read by luarules/pve, which the scavengers do not use yet
@@ -33,10 +31,10 @@ local MODES = {
 	scavengers = {
 		spawner = "scav",
 		word = "Scav",
-		gadget = "luarules/gadgets/scav_spawner_defense.lua",
+		gadget = "luarules/gadgets/scav_spawner_defense.lua", -- of its own, not the shared one
 		sendEvent = "scavEvent",
 		options = { scav_difficulty = "epic", scav_graceperiodmult = 0.1, scav_bosstimemult = 0.1 },
-		ownSettings = { "highValueTargets", "tierConfiguration", "unprocessedScavTurrets" },
+		ownSettings = { "highValueTargets", "swarmMode", "tierConfiguration", "unprocessedScavTurrets", "useScum" },
 	},
 }
 
@@ -81,7 +79,7 @@ describe("common.pve_modes", function()
 	for _, mode in ipairs(modes) do
 		describe(mode.name, function()
 			local source = MODES[mode.name]
-			local gadget = read(source.gadget)
+			local gadget = source.gadget and read(source.gadget)
 
 			it("names functions of BAR.Utilities", function()
 				local utilities = read("common/springUtilities/teamFunctions.lua")
@@ -144,10 +142,19 @@ describe("common.pve_modes", function()
 			end)
 
 			it("names the events the spawner sends", function()
-				assert.is_true(contains(gadget, 'SendToUnsynced("' .. mode.event .. '"'))
 				local sent = {}
-				for eventType in gadget:gmatch("%s" .. source.sendEvent .. '%("(%w+)"') do
-					sent[eventType] = true
+				if gadget then
+					assert.is_true(contains(gadget, 'SendToUnsynced("' .. mode.event .. '"'))
+					for eventType in gadget:gmatch("%s" .. source.sendEvent .. '%("(%w+)"') do
+						sent[eventType] = true
+					end
+				else
+					for file in lfs.dir("luarules/pve") do
+						local code = file:find("%.lua$") and read("luarules/pve/" .. file) or ""
+						for name in code:gmatch('pve%.sendEvent%("(%w+)"') do
+							sent[mode.eventTypes[name] or name] = true
+						end
+					end
 				end
 				local named = {}
 				for _, eventType in pairs(mode.eventTypes) do
@@ -157,7 +164,8 @@ describe("common.pve_modes", function()
 			end)
 
 			it("names the rules params the spawner publishes, with their types", function()
-				local game = PveSpawner.newGame(source.spawner, unitDefs, source.options)
+				local game = gadget and PveSpawner.newGame(source.spawner, unitDefs, source.options)
+					or PveSupport.newGame(mode.name, { defs = unitDefs, options = source.options })
 				local params, seen = game.rulesParams, {}
 				local function look()
 					for name, value in pairs(params) do

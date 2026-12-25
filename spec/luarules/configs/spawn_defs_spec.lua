@@ -48,7 +48,6 @@ local MODES = {
 			"difficulties",
 			"raptorEggs",
 			"useEggs",
-			"useScum",
 		},
 	},
 	scav = {
@@ -301,7 +300,9 @@ describe("raptor spawn defs", function()
 
 	it("name only units that exist", function()
 		local config = load()
-		assert.equal(ALL_UNITS.byName[config.burrowName].id, config.burrowDef)
+		for name in pairs(config.burrowUnitsList) do
+			assertIsUnit(name)
+		end
 		assert.equal(ALL_UNITS.byName.raptor_land_swarmer_basic_t4_v1.id, config.raptorBehaviours.PROBE_UNIT)
 		for _, pool in pairs(config.squadSpawnOptionsTable) do
 			for _, squad in ipairs(pool) do
@@ -310,7 +311,8 @@ describe("raptor spawn defs", function()
 				end
 			end
 		end
-		for _, name in ipairs(config.miniBosses) do
+		assert.is_true(#config.bossRules.escorts > 0)
+		for _, name in ipairs(config.bossRules.escorts) do
 			assertIsUnit(name)
 		end
 		for spawner, minions in pairs(config.raptorMinions) do

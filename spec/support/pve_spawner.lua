@@ -1,4 +1,5 @@
--- Loads the raptor and scavenger spawner configs and gadgets with the real unit defs and mod options.
+-- Loads the raptor and scavenger spawner configs, and the spawner gadget of the scavengers, with the real unit defs and
+-- mod options. For the shared spawner see spec/luarules/pve/support.lua.
 -- The gadgets run in a small flat world: no combat, no movement, no sight, no scum.
 
 local RealUnitDefs = VFS.Include("spec/support/real_unit_defs.lua")
@@ -14,7 +15,6 @@ local MODES = {
 	raptor = {
 		luaAI = "RaptorsAI",
 		config = "luarules/configs/raptor_spawn_defs.lua",
-		gadget = "luarules/gadgets/raptor_spawner_defense.lua",
 	},
 	scav = {
 		luaAI = "ScavengersAI",
@@ -464,15 +464,19 @@ local function engineFunctions(game, luaAI, modOptions)
 	}
 end
 
----The spawner gadget loaded in a new game: one player team with a commander against the PvE team.
----Nothing has run yet except the load, Initialize, GameStart and the creation of the commander.
+function SpawnerGame:addCommander()
+	self.commanderID = self:createUnit("armcom", (PLAYER_BOX[1] + PLAYER_BOX[3]) / 2, MAP_SIZE / 2, PLAYER_TEAM)
+end
+
+---A new game of one player team against the PvE team, without units and without a gadget.
 ---@param mode "raptor"|"scav"
 ---@param defs PveSpawnerDefs
 ---@param modOptions table|nil  over the defaults of modoptions.lua
----@param engine table<string, function>|nil  Spring functions over the stubs, there before the gadget loads
+---@param engine table<string, function>|nil  Spring functions over the stubs, there before a gadget loads
 ---@return PveSpawnerGame
-function PveSpawner.newGame(mode, defs, modOptions, engine)
+function PveSpawner.newWorld(mode, defs, modOptions, engine)
 	local game = setmetatable({
+		gadget = {},
 		frame = -1,
 		defs = defs,
 		units = {},
@@ -554,10 +558,22 @@ function PveSpawner.newGame(mode, defs, modOptions, engine)
 	env.BAR.Utilities.IsPvETeam = SpecEnv.include(env, "common/springUtilities/teamFunctions.lua").IsPvETeam
 
 	game.env = env
-	SpecEnv.include(env, MODES[mode].gadget)
-	game.gadget = env.gadget
+	return game
+end
+
+---A new game with the spawner gadget of the mode loaded, and a commander for the player.
+---Nothing has run yet except the load, Initialize, GameStart and the creation of the commander.
+---@param mode "scav"
+---@param defs PveSpawnerDefs
+---@param modOptions table|nil
+---@param engine table<string, function>|nil
+---@return PveSpawnerGame
+function PveSpawner.newGame(mode, defs, modOptions, engine)
+	local game = PveSpawner.newWorld(mode, defs, modOptions, engine)
+	SpecEnv.include(game.env, MODES[mode].gadget)
+	game.gadget = game.env.gadget
 	game:callin("Initialize")
-	game.commanderID = game:createUnit("armcom", (PLAYER_BOX[1] + PLAYER_BOX[3]) / 2, MAP_SIZE / 2, PLAYER_TEAM)
+	game:addCommander()
 	game:callin("GameStart")
 	return game
 end

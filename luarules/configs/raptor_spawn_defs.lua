@@ -19,8 +19,6 @@ local economyScale = 1
 
 economyScale = math.min(5, (economyScale * 0.33) + 0.67)
 
-local burrowName = "raptor_hive"
-
 local raptorTurrets = {}
 
 -- If you use fractions in spawnerPerWave, it becomes a percentage chance to spawn one.
@@ -3182,7 +3180,6 @@ end
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 -- Settings -- Adjust these
 local useEggs = true -- Drop eggs (requires egg features from Beyond All Reason)
-local useScum = true -- only raptor_spawner_defense.lua reads it: turrets on scum; pve_spawner_defense.lua goes by placement
 local useWaveMsg = true -- Show dropdown message whenever new wave is spawning
 local spawnSquare = 90 -- size of the raptor spawn square centered on the burrow
 local spawnSquareIncrement = 2 -- square size increase for each unit spawned
@@ -3396,19 +3393,14 @@ end
 local config =
 	{ -- Don't touch this! ---------------------------------------------------------------------------------------------------------------------------------------------
 		useEggs = useEggs,
-		useScum = useScum,
 		difficulty = difficulty,
 		difficulties = difficulties,
 		raptorEggs = table.copy(raptorEggs),
-		burrowName = burrowName, -- burrow unit name
-		burrowDef = UnitDefNames[burrowName] and UnitDefNames[burrowName].id,
 		raptorSpawnMultiplier = Spring.GetModOptions().raptor_spawncountmult,
 		burrowSpawnType = Spring.GetModOptions().raptor_raptorstart,
-		swarmMode = Spring.GetModOptions().raptor_swarmmode,
 		spawnSquare = spawnSquare,
 		spawnSquareIncrement = spawnSquareIncrement,
 		raptorTurrets = table.copy(raptorTurrets),
-		miniBosses = miniBosses,
 		raptorMinions = raptorMinions,
 		raptorBehaviours = raptorBehaviours,
 		difficultyParameters = optionValues,

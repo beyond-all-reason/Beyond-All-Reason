@@ -1,43 +1,62 @@
 local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local base64 = require("common/luaUtilities/base64")
 
 local PLAYER_TEAM, PVE_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM
 local UNITS = PveSupport.defs()
 local RAPTOR = "raptor_land_swarmer_basic_t2_v1"
 local HIVE = "raptor_hive"
+local QUEEN = "raptor_queen_epic"
 
 describe("pve spawner gadget", function()
 	describe("runs", function()
-		it("only with the dev key", function()
-			local game = PveSpawner.newGame("raptor", UNITS)
-			assert.is_function(game.gadget.GameFrame) -- the old spawner
-			local before = game.rulesParams.raptorQueenTime
-			game.env.gadget = {}
-			assert.is_false(SpecEnv.include(game.env, PveSupport.GADGET))
-			assert.same({}, game.env.gadget)
-			assert.equal(before, game.rulesParams.raptorQueenTime)
-		end)
+		local SCAV_SPAWNER = "luarules/gadgets/scav_spawner_defense.lua"
 
-		it("instead of the old spawner in a raptor game", function()
+		it("raptor games", function()
 			local game = PveSupport.newWorld("raptors")
-			assert.is_nil(game.gadget.GameFrame)
-			assert.is_nil(next(game.rulesParams))
 			assert.is_not_false(game:load())
 			assert.is_function(game.gadget.GameFrame)
 			assert.equal("PvE Spawner Defense", game.gadget:GetInfo().name)
 			assert.equal(PVE_TEAM, game.pve.pveTeamID)
 		end)
 
-		it("not in a scavenger game, which keeps its own spawner", function()
-			local game = PveSupport.newWorld("scavengers")
-			assert.is_function(game.gadget.GameFrame)
-			assert.is_false(game:load())
-		end)
-
-		it("not in a game without a PvE mode", function()
-			local game = PveSupport.newWorld("raptors", { gametypes = { IsRaptors = false } })
-			assert.is_false(game:load())
+		it("as the only spawner; scavengers have their own, two modes at once or no mode have none", function()
+			local CASES = {
+				{ raptors = true, scavengers = false, spawner = PveSupport.GADGET },
+				{ raptors = false, scavengers = true, spawner = SCAV_SPAWNER },
+				{ raptors = true, scavengers = true },
+				{ raptors = false, scavengers = false },
+			}
+			for _, case in ipairs(CASES) do
+				for _, devKey in ipairs({ false, true }) do
+					for _, isSynced in ipairs({ true, false }) do
+						local env = PveSupport.newWorld(case.scavengers and "scavengers" or "raptors", {
+							devKey = devKey,
+							gametypes = { IsRaptors = case.raptors, IsScavengers = case.scavengers },
+						}).env
+						env.gl = {}
+						env.gadgetHandler.IsSyncedCode = function()
+							return isSynced
+						end
+						local running = {}
+						for _, path in ipairs({ PveSupport.GADGET, SCAV_SPAWNER }) do
+							env.gadget = {}
+							if SpecEnv.include(env, path) ~= false then
+								running[#running + 1] = path
+								assert.is_function(env.gadget[isSynced and "GameFrame" or "Initialize"])
+							end
+						end
+						local where = ("raptors %s, scavengers %s, key %s, synced %s"):format(
+							tostring(case.raptors),
+							tostring(case.scavengers),
+							tostring(devKey),
+							tostring(isSynced)
+						)
+						assert.same({ case.spawner }, running, where)
+					end
+				end
+			end
 		end)
 
 		it("not in a game with two modes, and says so", function()
@@ -50,7 +69,6 @@ describe("pve spawner gadget", function()
 					end,
 				},
 			})
-			logged = {}
 			assert.is_false(game:load())
 			assert.same({ { "PvE Spawner Defense", game.env.LOG.WARNING } }, logged)
 		end)
@@ -244,6 +262,55 @@ describe("pve spawner gadget", function()
 			assert.equal(2, pve.endlessLoopCounter)
 			assert.equal(0, game.rulesParams.BossFightStarted)
 			game:runTo(game.frame + 60)
+		end)
+
+		it("does not count a hive or a boss that dies on its creation", function()
+			start()
+			local unitCreated, stillborn = game.gadget.UnitCreated, {}
+			game.gadget.UnitCreated = function(self, unitID, unitDefID, unitTeam)
+				unitCreated(self, unitID, unitDefID, unitTeam)
+				local name = UNITS.byID[unitDefID].name
+				if (name == HIVE or name == QUEEN) and not stillborn[name] then
+					stillborn[name] = true
+					game:destroyUnit(unitID)
+				end
+			end
+			game:runTo(600)
+			assert.is_true(stillborn[HIVE])
+			local hiveCount = #game:unitsOf(PVE_TEAM, UNITS.byName[HIVE].id)
+			assert.is_true(hiveCount > 0)
+			assert.equal(hiveCount, game.rulesParams.raptor_hiveCount)
+			local bossID = runToBoss()
+			assert.is_true(stillborn[QUEEN])
+			assert.equal(1, pve.nSpawnedBosses)
+			game:destroyUnit(bossID, game.commanderID)
+			assert.equal(1, game.rulesParams.raptorQueensKilled)
+			assert.is_true(game.deadTeams[PVE_TEAM])
+		end)
+
+		it("puts a boss without a burrow into the start box, a polygon here, and out of sight when it can", function()
+			local boxes = '{"startboxes":[{"poly":[{"x":0,"y":0},{"x":80,"y":200}]},'
+				.. '{"poly":[{"x":100,"y":0},{"x":200,"y":0},{"x":100,"y":200}]}]}'
+			for _, case in ipairs({ { seenTo = 1500, minZ = 1500 }, { seenTo = 4096, minZ = 0 } }) do
+				start({ raptor_graceperiodmult = 1, mapmetadata_startbox_override = base64.Encode(boxes) }, {
+					IsPosInLos = function(_, _, z, allyTeamID)
+						return allyTeamID == PLAYER_TEAM and z < case.seenTo
+					end,
+				})
+				pve.updateBurrows = function() end
+				pve.nTotalBosses = 20
+				game:runTo(1)
+				for _ = 1, 20 do
+					pve.SpawnBoss()
+					game:runTo(game.frame + 20)
+				end
+				local bossIDs = game:unitsOf(PVE_TEAM, UNITS.byName[QUEEN].id)
+				assert.equal(20, #bossIDs)
+				for _, bossID in ipairs(bossIDs) do
+					local place = game.created[bossID]
+					assert.is_true(place.x >= 2048 and place.x <= 4096 - place.z / 2 and place.z >= case.minZ)
+				end
+			end
 		end)
 
 		it("reads the start box, also after a reload", function()

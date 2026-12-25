@@ -455,8 +455,8 @@ describe("pve boss", function()
 
 	describe("resistance and stagger", function()
 		local H, S = "hitter", "staggerer"
-		-- What raptor_spawner_defense.lua made of these hits, second by second: the unit, the damage and what was left of
-		-- it, then the percentage and the state of the stagger and the health of all queens
+		-- A fight, second by second: the hits with the unit, the damage and what is left of it, then the percentage and
+		-- the state of the stagger and the health of all queens
 		local HISTORIES = {
 			{
 				{ { { H, 100, 180 }, { H, 100, 162 }, { S, 50, 95 } }, 30, false, 96 },
