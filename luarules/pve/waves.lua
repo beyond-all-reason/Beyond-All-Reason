@@ -168,14 +168,14 @@ return function(pve)
 	function pve.tryWave()
 		local t = pve.gameSeconds
 		local waveInterval = config.spawnRate * waveParameters.waveTimeMultiplier
-		if t <= config.gracePeriodInitial + 5 or waveInterval >= t - pve.timeOfLastWave then
+		if t <= config.gracePeriodInitial + 5 or waveInterval >= t - pve.timeOfLastWave or not next(burrows) then
 			return
 		end
 		if waveInterval < t - timeOfLastLifeLoss then -- once per interval, however long the wave has to wait
 			timeOfLastLifeLoss = t
 			pve.squadManagerKillerLoop()
 		end
-		if next(burrows) and pve.spawnPending == 0 then
+		if pve.spawnPending == 0 then
 			pve.Wave()
 			pve.timeOfLastWave = t
 		end
@@ -314,6 +314,9 @@ return function(pve)
 		local unitDefID = entry.units[entry.next]
 		entry.next = entry.next + 1
 		pve.spawnPending = pve.spawnPending - 1
+		if not pve.hasFreeSlot(unitDefID) then -- before the costly search for a place
+			return
+		end
 
 		local x, y, z = pve.getBurrowSpawnLoc(entry.burrow, probeUnit or unitDefID)
 		---@cast y number
@@ -345,7 +348,7 @@ return function(pve)
 		local spawns = 0 -- also the ones that a limit refuses
 		while spawns < pve.waveSpawnsPerFrame and spawnQueue[pve.spawnQueueIndex] and not pve.gameOver do
 			local entry = spawnQueue[pve.spawnQueueIndex]
-			if pve.isPveUnit(entry.burrow) then
+			if pve.isPveUnit(entry.burrow) or pve.bossIDs[entry.burrow] then -- a boss also when it was given away
 				spawnNextUnit(entry)
 				spawns = spawns + 1
 			else -- the rest of the squad does not come

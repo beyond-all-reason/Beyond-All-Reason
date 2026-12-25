@@ -45,7 +45,7 @@ return function(pve)
 	local needsFirestateOrder = {}
 	local canCloak = {}
 	for unitDefID, def in ipairs(UnitDefs) do
-		isStatic[unitDefID] = def.isImmobile or def.speed == 0 or nil
+		isStatic[unitDefID] = def.isImmobile or nil
 		needsFirestateOrder[unitDefID] = def.fireState ~= config.defaultFirestate or nil
 		canCloak[unitDefID] = def.canCloak or nil
 	end
@@ -89,13 +89,17 @@ return function(pve)
 	local unitCap = 0
 	local unitCapFrame = -1000
 
-	function pve.createUnit(unitDefID, x, y, z, facing, mayUseReserve)
+	function pve.hasFreeSlot(unitDefID, mayUseReserve)
 		if pve.frame >= unitCapFrame + 30 then
 			unitCapFrame = pve.frame
 			unitCap = GetTeamMaxUnits(pveTeamID)
 		end
 		local limit = mayUseReserve and unitCap or unitCap - reservedUnits
-		if GetTeamUnitCount(pveTeamID) >= limit or GG.UnitTypeLimits.IsAtLimit(pveTeamID, unitDefID) then
+		return GetTeamUnitCount(pveTeamID) < limit and not GG.UnitTypeLimits.IsAtLimit(pveTeamID, unitDefID)
+	end
+
+	function pve.createUnit(unitDefID, x, y, z, facing, mayUseReserve)
+		if not pve.hasFreeSlot(unitDefID, mayUseReserve) then
 			return nil
 		end
 		local unitID = CreateUnit(unitDefID, x, y, z, facing or mRandom(0, 3), pveTeamID)
@@ -314,7 +318,7 @@ return function(pve)
 						mobileUnits:Add(unitID)
 					end
 					if isBurrowDef[unitDefID] then
-						pve.burrows[unitID] = 0
+						pve.burrows[unitID] = true
 					end
 					if isBossDef[unitDefID] then
 						pve.bossIDs[unitID] = true

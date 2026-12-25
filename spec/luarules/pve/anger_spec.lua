@@ -80,7 +80,7 @@ describe("pve anger", function()
 	local function kill(name, attackerID)
 		local unitID = game:createUnit(name, 3000, 3000, PVE_TEAM)
 		if name == HIVE then
-			pve.burrows[unitID] = 0
+			pve.burrows[unitID] = true
 		end
 		game:destroyUnit(unitID, attackerID)
 		pve.burrows[unitID] = nil

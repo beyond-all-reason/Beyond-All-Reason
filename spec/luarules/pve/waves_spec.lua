@@ -88,7 +88,7 @@ describe("pve waves", function()
 		addStandIns()
 		game:runTo(1) -- the start units are gone
 		hiveID = addHive(game)
-		pve.burrows[hiveID] = 0
+		pve.burrows[hiveID] = true
 	end
 
 	local function squadOf(unitName, count)
@@ -350,7 +350,7 @@ describe("pve waves", function()
 				count = pve.SpawnRandomOffWaveSquad(hiveID, HEALER, 60)
 				assert.is_true(count > 10)
 				otherHiveID = addHive(game, 2500, 2500)
-				pve.burrows[otherHiveID] = 0
+				pve.burrows[otherHiveID] = true
 				assert.equal(1, pve.SpawnRandomOffWaveSquad(otherHiveID, SWARMER, 1))
 				game:runTo(game.frame + 3)
 				assert.equal(6, #squads[1].units)
@@ -426,6 +426,29 @@ describe("pve waves", function()
 			assert.equal(1, #squads) -- nothing of the second was created
 			assert.equal(0, pve.spawnPending)
 			assert.is_nil(next(pve.spawnQueue))
+		end)
+
+		it("get no search for a place when the unit cap or their type limit refuses them", function()
+			local searches = 0
+			local getBurrowSpawnLoc = pve.getBurrowSpawnLoc
+			pve.getBurrowSpawnLoc = function(...)
+				searches = searches + 1
+				return getBurrowSpawnLoc(...)
+			end
+			game.maxUnits = 200 + 1 + 5
+			pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 60)
+			game:runTo(game.frame + 60)
+			assert.equal(5, #spawned())
+			assert.equal(5, searches)
+
+			game.maxUnits = 100000
+			game.env.GG.UnitTypeLimits.IsAtLimit = function()
+				return true
+			end
+			pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 60)
+			game:runTo(game.frame + 60)
+			assert.equal(0, pve.spawnPending)
+			assert.equal(5, searches)
 		end)
 
 		it("are dropped one by one at their type limit", function()
@@ -515,21 +538,28 @@ describe("pve waves", function()
 			assert.equal(3, #squads)
 		end)
 
-		it("wait for a burrow and for the last units, while the squads get older", function()
+		it("wait for a burrow, and the squads do not get older", function()
 			start()
 			game:runTo(35 * 30)
-			assert.same(framesOfSeconds(29), waves)
 			game:destroyUnit(hiveID)
 			game:runTo(65 * 30)
 			assert.same(framesOfSeconds(29), waves)
-			assert.same(framesOfSeconds(29, 40, 51, 62), lifeLosses)
+			assert.same(waves, lifeLosses)
 
 			hiveID = addHive(game)
-			pve.burrows[hiveID] = 0
-			assert.equal(200, pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 200)) -- 100 frames
+			pve.burrows[hiveID] = true
 			game:runTo(80 * 30)
-			assert.same(framesOfSeconds(29, 68, 79), waves)
-			assert.same(framesOfSeconds(29, 40, 51, 62, 79), lifeLosses)
+			assert.same(framesOfSeconds(29, 65, 76), waves)
+			assert.same(waves, lifeLosses)
+		end)
+
+		it("wait for the last units, while the squads get older", function()
+			start()
+			game:runTo(35 * 30)
+			assert.equal(2400, pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 2400)) -- 1200 frames
+			game:runTo(80 * 30)
+			assert.same(framesOfSeconds(29, 75), waves)
+			assert.same(framesOfSeconds(29, 40, 51, 62, 73), lifeLosses)
 		end)
 
 		it("come only when the mode knows how strong they should be", function()
@@ -792,6 +822,25 @@ describe("pve waves", function()
 			assert.is_nil(pve.spawnQueue[1])
 		end)
 
+		it("still come out of a boss that was given away, but of no other caller", function()
+			newSimpleGame()
+			local bossID = game:createUnit(QUEEN, 1000, 1000, PVE_TEAM)
+			local matriarchID = game:createUnit(MATRIARCH, 1000, 1000, PVE_TEAM)
+			pve.bossIDs[bossID] = true
+			local before = #spawned()
+			game:transferUnit(bossID, PLAYER_TEAM)
+			game:transferUnit(matriarchID, PLAYER_TEAM)
+			pve.queueMinions(matriarchID, idOf(MATRIARCH))
+			game:runTo(game.frame + 5)
+			assert.equal(before, #spawned())
+
+			pve.queueMinions(bossID, idOf(QUEEN))
+			game:runTo(game.frame + 5)
+			local units = spawned() ---@type { id: integer }[]
+			assert.equal(before + 4, #units)
+			assert.is_true(math.abs(game.created[units[#units].id].x - 1000) < 500)
+		end)
+
 		it("come out of the caller each second in a game", function()
 			newSimpleGame()
 			pve.burrows[hiveID] = nil
@@ -946,7 +995,7 @@ describe("pve waves", function()
 			old:runTo(1)
 			old.env.SetupBurrow(addHive(old), 3000, 100, 3000)
 			for i = 1, 6 do
-				pve.burrows[addHive(game, 2000 + i * 100)] = 0
+				pve.burrows[addHive(game, 2000 + i * 100)] = true
 				old.env.SetupBurrow(addHive(old, 2000 + i * 100), 2000 + i * 100, 100, 3000)
 			end
 			local oldParameters = upvaluesOf(old.env.Wave).waveParameters

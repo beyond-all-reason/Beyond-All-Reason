@@ -115,7 +115,7 @@ return function(pve)
 		measureBosses()
 		pve.timeOfLastWave = pve.gameSeconds
 		if rules.isBurrow then
-			burrows[bossID] = 0
+			burrows[bossID] = true
 			SetUnitBlocking(bossID, false, false)
 		end
 		if isFirst then

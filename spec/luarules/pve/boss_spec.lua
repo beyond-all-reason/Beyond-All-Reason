@@ -77,7 +77,7 @@ describe("pve boss", function()
 	-- Through createBoss, with a hive at the place
 	local function spawnBoss()
 		local hiveID = game:createUnit(HIVE, 3000, 3000, PVE_TEAM)
-		pve.burrows[hiveID] = 0
+		pve.burrows[hiveID] = true
 		pve.SpawnBoss()
 		pve.burrows[hiveID] = nil
 		return #game.created
@@ -111,7 +111,7 @@ describe("pve boss", function()
 			pve.bossAnger = anger
 			atSecond(second)
 			for i = 1, 5 do
-				pve.burrows[1000 + i] = i <= burrowCount and 0 or nil
+				pve.burrows[1000 + i] = i <= burrowCount or nil
 			end
 			pve.updateSpawnBoss()
 			return spawned == 1
@@ -147,14 +147,14 @@ describe("pve boss", function()
 			return createUnit(...)
 		end
 		for i = 1, 3 do
-			pve.burrows[game:createUnit(HIVE, 1000 * i, 500, PVE_TEAM)] = 0
+			pve.burrows[game:createUnit(HIVE, 1000 * i, 500, PVE_TEAM)] = true
 		end
 		for _ = 1, 60 do
 			pve.SpawnBoss()
 			local boss = game.created[#game.created]
 			assert.equal("test_boss", boss.name)
 			places[boss.x] = (places[boss.x] or 0) + 1
-			assert.equal(0, pve.burrows[#game.created])
+			assert.is_true(pve.burrows[#game.created])
 		end
 		assert.equal(60, reserve)
 		assert.is_true(places[1000] > 5 and places[2000] > 5 and places[3000] > 5)
@@ -203,7 +203,7 @@ describe("pve boss", function()
 		local hives = {}
 		for i = 1, 3 do
 			hives[i] = game:createUnit(HIVE, 1000 * i, 500, PVE_TEAM)
-			pve.burrows[hives[i]] = 0
+			pve.burrows[hives[i]] = true
 		end
 		pve.SpawnBoss()
 		assert.same({ "createSquad", "clearSpawnQueue", "SpawnRandomOffWaveSquad" }, { unpack(calls, 1, 3) })
@@ -242,7 +242,7 @@ describe("pve boss", function()
 	it("comes again a second later when there was no slot for it, one per second until all are there", function()
 		pve.nTotalBosses = 2
 		pve.bossAnger = 100
-		pve.burrows[game:createUnit(HIVE, 3000, 3000, PVE_TEAM)] = 0
+		pve.burrows[game:createUnit(HIVE, 3000, 3000, PVE_TEAM)] = true
 		game.maxUnits = 0
 		game:runTo(60)
 		assert.equal(0, pve.nSpawnedBosses)
@@ -318,6 +318,22 @@ describe("pve boss", function()
 			pve.updateSpawnBoss()
 		end
 		assert.equal(0, #calls.queueMinions)
+	end)
+
+	it("still calls minions after it was given away", function()
+		local kept, given = spawnBoss(), spawnBoss()
+		game:transferUnit(given, PLAYER_TEAM)
+		pve.bossAnger = 100
+		for _ = 1, 3000 do
+			pve.updateSpawnBoss()
+		end
+		local calledBy = { [kept] = 0, [given] = 0 }
+		for _, call in ipairs(calls.queueMinions) do
+			calledBy[call[1]] = calledBy[call[1]] + 1
+			assert.equal(idOf("test_boss"), call[2])
+		end
+		assert.near(200, calledBy[kept] / 6, 60)
+		assert.near(200, calledBy[given] / 6, 60)
 	end)
 
 	it("is ordered when it is idle, unless it was given away", function()
@@ -755,6 +771,24 @@ describe("pve boss", function()
 			assert.is_nil(next(game.deadTeams))
 			assert.equal(0, #calls.updateDifficultyForSurvival)
 		end)
+	end)
+
+	-- The other specs here use rules of their own
+	it("has these rules for raptors", function()
+		local rules = PveSpawner.loadConfig("raptor", UNITS).bossRules
+		local escorts = rules.escorts
+		rules.escorts = nil
+		assert.same({
+			isBurrow = false, -- no squads come from a queen, and she does not count as a hive
+			staggerDivisor = "count", -- with three queens a hit staggers a third as much
+			extraPerLoop = 0, -- an endless game keeps its number of queens
+			earlySpawnDelay = 0, -- with one hive or none left a queen comes as soon as the grace period is over
+			minionBursts = 2, -- times queenSpawnMult
+		}, rules)
+		assert.is_true(#escorts > 0) -- the first queen brings some
+		for _, name in ipairs(escorts) do
+			assert.is_table(UNITS.byName[name], name)
+		end
 	end)
 
 	it("never comes in a mode that has none", function()

@@ -168,7 +168,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field positionTests integer
 ---@field idleUnitsPeriod integer
 ---@field squadsPeriod integer
----@field reservedUnits integer free unit slots that only bosses, burrows and replacements may take
+---@field reservedUnits integer free unit slots that createUnit keeps for bosses, burrows and replacements; the drones of pve_boss_drones.lua can take all but 100 of them
 
 ---@class PveModeFunctions what only one mode does; every field may be missing
 ---@field refuseTransfers boolean|nil no unit may be given to the PvE team
@@ -231,7 +231,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field currentMaxWaveSize number
 ---@field turretInterval integer frames
 --- Burrows (burrows.lua)
----@field burrows table<UnitID, integer?>
+---@field burrows table<UnitID, true?>
 ---@field turretWaveRequested boolean
 ---@field searches PvePositionSearch[] the first one is being done
 --- Waves (waves.lua)
@@ -263,6 +263,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---
 --- units.lua
 ---@field giveOrder fun(unitID: UnitID, cmdID: integer, x: number|nil, y: number|nil, z: number|nil, radius: number|nil, options: table|integer|nil): boolean the only caller of GiveOrderToUnit; keeps x and z on the map; without z, x is the value of a state; without x, no params
+---@field hasFreeSlot fun(unitDefID: UnitDefID, mayUseReserve: boolean|nil): boolean whether createUnit has room for one: unit cap and type limit
 ---@field createUnit fun(unitDefID: UnitDefID, x: number, y: number, z: number, facing: integer|nil, mayUseReserve: boolean|nil): UnitID|nil the only caller of CreateUnit; nil at the type limit, at the unit cap, or when it died on creation; random facing when nil
 ---@field killUnit fun(unitID: UnitID, selfDestruct: boolean, reclaimed: boolean): boolean the only caller of DestroyUnit; false when it is dead already
 ---@field killQueued fun(unitID: UnitID): integer|nil visit of deathQueue, called by GameFrame: self-destructs a member of an expired squad
@@ -287,7 +288,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field updateIdleUnits fun() GameFrame, idle sweep over mobileUnits: ends coward cooldowns, queues idle units
 ---@field queueOrder fun(unitID: UnitID) into orderQueue unless it is there; also boss.lua for an idle boss
 ---@field orderUnit fun(unitID: UnitID): integer visit of orderQueue, called by GameFrame: the order of its squad or, alone, of its role; returns the orders given
----@field squadManagerKillerLoop fun() by tryWave for each wave that is due, composed or not: squad life, expired squads into deathQueue
+---@field squadManagerKillerLoop fun() by tryWave for each wave that is due, composed or not, while a burrow stands: squad life, expired squads into deathQueue
 ---@field onUnitFought fun(unitID: UnitID, attackerID: UnitID|nil) UnitDamaged callin: a squad near its end lives on
 ---
 --- anger.lua. At load it sets what follows from the difficulty, and the params difficulty, gracePeriod, bossTime, bossAnger, techAnger, bossAngerGainBase, bossAngerGainAggression, bossAngerGainEco and bossFightStarted
@@ -309,7 +310,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---
 --- waves.lua. Events firstWave and wave
 ---@field announceFirstWave fun() GameFrame
----@field tryWave fun() GameFrame, each second: Wave when it is time and spawnQueue is empty
+---@field tryWave fun() GameFrame, each second: Wave when it is time, a burrow stands and spawnQueue is empty
 ---@field Wave fun(): integer composes a wave; returns its units, 0 when mode.difficultyScale() is nil
 ---@field SpawnMinions fun() GameFrame, each second: the units with minions call some
 ---@field queueMinions fun(unitID: UnitID, unitDefID: UnitDefID) four of a random minion of this unit; by SpawnMinions and boss.lua

@@ -398,6 +398,25 @@ describe("pve squads", function()
 			assert.same({ AIRCRAFT .. " " .. FIGHT, KAMIKAZE .. " " .. MOVE, RAPTOR .. " " .. FIGHT }, found)
 		end)
 
+		it("is ordered within a period after a reload, whatever it was before", function()
+			local _, unitIDs = createSquad(250, "raid")
+			for role, name in pairs({ healer = HEALER, kamikaze = KAMIKAZE, aircraft = AIRCRAFT, artillery = ARTILLERY }) do
+				table.append(unitIDs, (select(2, createSquad(5, role, name))))
+			end
+			table.append(unitIDs, createUnits(5)) -- without a squad
+			pve.unitCowardCooldown[unitIDs[1]] = 900
+			game.env.GG.PvE.HoldUnit(unitIDs[2]) -- its gadget forgets it in a reload too
+			pve.squadCommanderGiveOrders(1, 1000, 0, 1000) -- lost with the queue
+			local busy = table.remove(unitIDs)
+			finishOrders(unitIDs)
+			game.units[busy].commands = 1
+
+			game:reload()
+			pve = game.pve
+			table.sort(unitIDs)
+			assert.same(unitIDs, orderedUnits(ordersOf(60)))
+		end)
+
 		it("ends its retreat when it is there or after the cooldown", function()
 			local _, unitIDs = createSquad(3, "raid")
 			ordersOf(1)
@@ -545,7 +564,7 @@ describe("pve squads", function()
 
 	describe("life", function()
 		before_each(function()
-			pve.burrows[1001], pve.burrows[1002], pve.burrows[1003] = 0, 0, 0
+			pve.burrows[1001], pve.burrows[1002], pve.burrows[1003] = true, true, true
 		end)
 
 		it("ends after its waves", function()
@@ -575,7 +594,7 @@ describe("pve squads", function()
 			pve.squadManagerKillerLoop()
 			pve.squadManagerKillerLoop()
 			assert.equal(0, pve.deathQueue.pending)
-			pve.burrows[1003] = 0
+			pve.burrows[1003] = true
 			pve.squadManagerKillerLoop()
 			assert.equal(2, pve.deathQueue.pending)
 		end)

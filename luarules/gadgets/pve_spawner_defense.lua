@@ -43,7 +43,7 @@ if gadgetHandler:IsSyncedCode() then
 		positionTests = 24,
 		idleUnitsPeriod = 60,
 		squadsPeriod = 150,
-		reservedUnits = 200, -- unit slots that only bosses, burrows and replacements may take
+		reservedUnits = 200, -- unit slots for bosses, burrows and replacements; pve_boss_drones.lua leaves 100 of them free
 	}
 
 	local drain = require("luarules/gadgets/include/work_queue").drain

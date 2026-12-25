@@ -72,13 +72,14 @@ return function(pve)
 			Spring.GetTeamUnitCount(pve.pveTeamID),
 			(Spring.GetTeamMaxUnits(pve.pveTeamID))
 		)
+		local waveInterval = config.spawnRate * (pve.waveParameters.waveTimeMultiplier or 1)
+		local nextWave = math.max(config.gracePeriodInitial + 5, pve.timeOfLastWave + waveInterval) -- as in tryWave
 		say(
-			"wave size %d (%d to %d), the last wave was %d s ago, the next comes after %d s",
+			"wave size %d (%d to %d), the next wave comes in %d s at the earliest",
 			pve.currentMaxWaveSize,
 			pve.minWaveSize,
 			pve.maxWaveSize,
-			pve.gameSeconds - pve.timeOfLastWave,
-			config.spawnRate * (pve.waveParameters.waveTimeMultiplier or 1)
+			math.max(0, math.ceil(nextWave - pve.gameSeconds))
 		)
 		say(
 			"bosses: %d of %d spawned, %d killed, health %d%%%s",

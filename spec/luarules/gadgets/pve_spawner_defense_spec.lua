@@ -164,7 +164,8 @@ describe("pve spawner gadget", function()
 					assert.equal(0, game.rulesParams[name], name)
 				end
 				assert.is_true(pve.bossSecond > game.frame / 30 and pve.bossSecond ~= bossTime)
-				assert.near(1 + 0.25 * round, pve.config.healthMod / pve.config.difficultyParameters[6].healthMod, 0.3)
+				local epicHealthMod = pve.config.difficultyParameters[6].healthMod -- the last difficulty
+				assert.near(epicHealthMod + 0.25 * round, pve.config.healthMod, 0.0001)
 			end
 		end)
 
@@ -449,7 +450,7 @@ describe("pve spawner gadget", function()
 
 		it("is told to every part, and forgotten before the last boss ends the game", function()
 			local hive = game:createUnit(HIVE, 2000, 2000, PVE_TEAM)
-			pve.burrows[hive], pve.bossIDs[hive] = 0, true
+			pve.burrows[hive], pve.bossIDs[hive] = true, true
 			game:destroyUnit(hive, game.commanderID)
 			assert.same({
 				{ "mode", hive, true },
@@ -544,6 +545,8 @@ describe("pve spawner gadget", function()
 		assert.is_true(game.pve.mode.refuseTransfers)
 		assert.is_false(game.gadget:AllowUnitTransfer(1, 1, PLAYER_TEAM, PVE_TEAM))
 		assert.is_true(game.gadget:AllowUnitTransfer(1, 1, PVE_TEAM, PLAYER_TEAM))
+		game:transferUnit(game.commanderID, PVE_TEAM)
+		assert.equal(PLAYER_TEAM, game.units[game.commanderID].team)
 		assert.is_nil(PveSupport.newGame("raptors", { files = {} }).gadget.AllowUnitTransfer)
 	end)
 

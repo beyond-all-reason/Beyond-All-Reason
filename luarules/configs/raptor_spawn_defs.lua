@@ -3207,7 +3207,8 @@ local burrowUnitsList = {
 -- Where hives are placed, by the mod option raptor_raptorstart, and turrets.
 -- The steps are done in order, each with that many random places, until one is flat, without units and as the step asks.
 -- area: "scum" and "spawnbox" can be anywhere on them, "startbox" is the start box that the host gave the raptors.
--- "spawnbox" is the whole map for "avoid", else the start box; "initialbox" lets it grow with tech anger after the grace period.
+-- "spawnbox" is that box too, and "initialbox" lets it grow with tech anger after the grace period. It is the whole map when the
+-- host chose "avoid", but not when "avoid" is used because the players do not choose their places in game.
 -- hideFrom: sensors of the players that must not see the place. ownLos: raptors must see it.
 -- Hives never come on scum during most of the grace period, nor with "avoid".
 local anySensor = { "los", "air", "radar" }

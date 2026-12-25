@@ -132,6 +132,7 @@ end
 ---@field config fun(config: table)|nil changes the settings before they are used, with the names of the spawn_defs file
 ---@field defs PveSpawnerDefs|nil
 ---@field gametypes table<string, boolean>|nil over the ones of the mode, such as { IsScavengers = true }
+---@field startPosType integer|nil Game.startPosType, 2 when nil. With another one the start boxes are as in the start script while the gadget loads, and the whole map from Initialize on: game_startbox_config.lua widens them
 
 ---@class PveGame : PveSpawnerGame
 ---@field pve PveContext
@@ -220,6 +221,31 @@ function PveSupport.newWorld(modeName, setup)
 		or function(teamID)
 			return game.maxUnits, #game:unitsOf(teamID)
 		end
+	local transferUnit = game.transferUnit
+	function game:transferUnit(unitID, newTeam) -- the engine asks the gadget first
+		local unit = self.units[unitID]
+		if unit and not unit.isDead and self.gadget.AllowUnitTransfer then
+			if not self.gadget:AllowUnitTransfer(unitID, unit.def.id, unit.team, newTeam, false) then
+				return
+			end
+		end
+		transferUnit(self, unitID, newTeam)
+	end
+	env.Game.startPosType = setup.startPosType or 2
+	if env.Game.startPosType ~= 2 then
+		local getStartBox, callin = springFunctions.GetAllyTeamStartBox, game.callin
+		local isWidened = false
+		springFunctions.GetAllyTeamStartBox = function(allyTeamID)
+			if isWidened then
+				return 0, 0, env.Game.mapSizeX, env.Game.mapSizeZ
+			end
+			return getStartBox(allyTeamID)
+		end
+		function game:callin(name, ...)
+			isWidened = isWidened or name == "Initialize"
+			callin(self, name, ...)
+		end
+	end
 	springFunctions.GetAllUnits = function()
 		local unitIDs = {}
 		for unitID = 1, #game.created do

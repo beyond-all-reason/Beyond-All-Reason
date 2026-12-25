@@ -337,7 +337,7 @@ describe("pve units", function()
 		assertForgotten()
 
 		local hive = game:createUnit(HIVE, 2000, 2000, PVE_TEAM)
-		pve.burrows[hive], pve.bossIDs[hive] = 0, true
+		pve.burrows[hive], pve.bossIDs[hive] = true, true
 		fill(hive)
 		game:transferUnit(hive, PLAYER_TEAM)
 		assertForgotten()
@@ -409,7 +409,7 @@ describe("pve units", function()
 		game:reload()
 		pve = game.pve
 		assert.same({ raptor, queen }, pve.mobileUnits.list)
-		assert.same({ [hive] = 0 }, pve.burrows)
+		assert.same({ [hive] = true }, pve.burrows)
 		assert.same({ [queen] = true }, pve.bossIDs)
 		assert.same({ [tostring(queen)] = {} }, pve.bosses.statuses)
 		assert.equal(3, pve.nSpawnedBosses)

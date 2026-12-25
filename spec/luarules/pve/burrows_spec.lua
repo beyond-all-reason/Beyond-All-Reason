@@ -10,6 +10,10 @@ local UNITS = PveSupport.defs()
 local HIVE = "raptor_hive"
 local TURRET = "raptor_turret_basic_t2_v1"
 local GRACE = 24 -- seconds, with these options
+local POLYGON_BOXES = base64.Encode(
+	'{"startboxes":[{"poly":[{"x":0,"y":0},{"x":80,"y":200}]},'
+		.. '{"poly":[{"x":100,"y":0},{"x":200,"y":0},{"x":100,"y":200}]}]}'
+)
 local OPTIONS = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 }
 
 local function always(value)
@@ -98,6 +102,13 @@ describe("pve burrows", function()
 	local function assertIn(place, minX, minZ, maxX, maxZ)
 		assert.is_true(place.x >= minX and place.x <= maxX, "x " .. place.x)
 		assert.is_true(place.z >= minZ and place.z <= maxZ, "z " .. place.z)
+	end
+
+	local function assertInPolygon(places)
+		assert.equal(30, #places)
+		for _, place in ipairs(places) do
+			assert.is_true(place.x >= 2048 and place.x <= 4096 - place.z / 2)
+		end
 	end
 
 	describe("position search", function()
@@ -423,14 +434,8 @@ describe("pve burrows", function()
 		end)
 
 		it("stay in a polygon start box", function()
-			local boxes = '{"startboxes":[{"poly":[{"x":0,"y":0},{"x":80,"y":200}]},'
-				.. '{"poly":[{"x":100,"y":0},{"x":200,"y":0},{"x":100,"y":200}]}]}'
-			newGame({ options = { mapmetadata_startbox_override = base64.Encode(boxes) } })
-			local places = placeHives(30)
-			assert.equal(30, #places)
-			for _, place in ipairs(places) do
-				assert.is_true(place.x >= 2048 and place.x <= 4096 - place.z / 2)
-			end
+			newGame({ options = { mapmetadata_startbox_override = POLYGON_BOXES } })
+			assertInPolygon(placeHives(30))
 		end)
 
 		describe("with avoid", function()
@@ -509,6 +514,79 @@ describe("pve burrows", function()
 			end
 		end)
 
+		describe("when players do not choose their places in game", function()
+			local function newFixedGame(box, options)
+				newGame({
+					startPosType = 0, -- so the box counts only while the files load
+					options = options,
+					engine = {
+						GetAllyTeamStartBox = function()
+							return unpack(box)
+						end,
+						IsPosInRadar = function(x, _, _, allyTeamID)
+							return allyTeamID == PLAYER_TEAM and x < 1500
+						end,
+					},
+				})
+			end
+
+			it("avoid them inside the box of the start script, also after the grace period", function()
+				newFixedGame({ 1000, 2000, 2400, 3400 })
+				assert.equal("avoid", pve.config.burrowSpawnType)
+				for _, second in ipairs({ 1, GRACE + 10 }) do
+					goToSecond(second)
+					pve.techAnger = 50
+					pve.updateSpawnBox()
+					local places = placeHives(30)
+					assert.equal(30, #places)
+					for _, place in ipairs(places) do
+						assertIn(place, 1500, 2216, 2400 - 216, 3400 - 216)
+					end
+				end
+			end)
+
+			it("come into a small box too", function()
+				newFixedGame({ 2000, 2000, 2200, 3000 }) -- counts as 432 wide
+				local places = placeHives(10)
+				assert.equal(10, #places)
+				for _, place in ipairs(places) do
+					assertIn(place, 2100, 2216, 2100, 3000 - 216)
+				end
+			end)
+
+			it("avoid them on the whole map with avoid, without a box, and after a reload", function()
+				local function assertAnywhere()
+					assert.equal("avoid", pve.config.burrowSpawnType)
+					local places = placeHives(60)
+					assert.equal(60, #places)
+					local lowX, highX, lowZ, highZ = MAP_SIZE, 0, MAP_SIZE, 0
+					for _, place in ipairs(places) do
+						lowX, highX = math.min(lowX, place.x), math.max(highX, place.x)
+						lowZ, highZ = math.min(lowZ, place.z), math.max(highZ, place.z)
+					end
+					assert.is_true(lowX >= 1500 and lowX < 2000 and highX > 3400)
+					assert.is_true(lowZ < 1000 and highZ > 3000)
+				end
+				newFixedGame({ 1000, 2000, 2400, 3400 }, { raptor_raptorstart = "avoid" })
+				assertAnywhere()
+				newFixedGame({ 0, 0, MAP_SIZE, MAP_SIZE })
+				assertAnywhere()
+
+				newFixedGame({ 1000, 2000, 2400, 3400 })
+				game:reload()
+				pve = game.pve
+				updateBurrows = pve.updateBurrows
+				pve.updateBurrows = function() end
+				assertAnywhere()
+			end)
+
+			it("stay in a polygon start box", function()
+				newFixedGame(PveSupport.PVE_BOX, { mapmetadata_startbox_override = POLYGON_BOXES })
+				assert.equal("initialbox", pve.config.burrowSpawnType)
+				assertInPolygon(placeHives(30))
+			end)
+		end)
+
 		it("stand without blocking, and are announced and counted", function()
 			local blocking = {}
 			newGame({
@@ -563,7 +641,7 @@ describe("pve burrows", function()
 			pve.spawnQueueIndex = 2
 
 			game:transferUnit(given, PLAYER_TEAM)
-			assert.same({ [killed] = 0 }, pve.burrows)
+			assert.same({ [killed] = true }, pve.burrows)
 			assert.equal(1, game.rulesParams.raptor_hiveCount)
 			assert.is_false(pve.turretWaveRequested)
 			assert.same({ { burrow = killed }, {}, { burrow = killed } }, pve.spawnQueue)
@@ -573,6 +651,21 @@ describe("pve burrows", function()
 			assert.equal(0, game.rulesParams.raptor_hiveCount)
 			assert.is_true(pve.turretWaveRequested)
 			assert.same({ { burrow = killed }, {}, {} }, pve.spawnQueue)
+		end)
+
+		it("stay in the count that the interface shows when they die after the end of the game", function()
+			newGame()
+			for _ = 1, 2 do
+				pve.SpawnBurrow()
+				finishSearches()
+			end
+			local first, second = unpack(game:unitsOf(PVE_TEAM))
+			game:destroyUnit(first, game.commanderID)
+			assert.equal(1, game.rulesParams.raptor_hiveCount)
+			game:callin("GameOver")
+			game:destroyUnit(second)
+			assert.equal(1, game.rulesParams.raptor_hiveCount)
+			assert.same({}, pve.burrows)
 		end)
 
 		it("ask for turrets as often as spawnChance says", function()
@@ -609,7 +702,7 @@ describe("pve burrows", function()
 					if unitID then
 						local name = game.created[unitID].name
 						counts[name] = (counts[name] or 0) + 1
-						assert.equal(0, pve.burrows[unitID])
+						assert.is_true(pve.burrows[unitID])
 						game:destroyUnit(unitID)
 						game:runTo(game.frame + 1)
 					end

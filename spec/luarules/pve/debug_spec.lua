@@ -88,7 +88,7 @@ describe("pve debug commands", function()
 				assert.is_not.equal("", run(line), line)
 				assert.same({}, echoed, line) -- "wave" is refused, there is no burrow
 			end
-			pve.burrows[1] = 0
+			pve.burrows[1] = true
 			for _, line in ipairs({ "skip 1", "wave", "boss", "burrow" }) do
 				run(line)
 				assert.equal(1, #echoed, line)
@@ -117,7 +117,7 @@ describe("pve debug commands", function()
 					error("called")
 				end
 			end
-			pve.burrows[1] = 0
+			pve.burrows[1] = true
 			pve.gameOver = 5
 			for _, line in ipairs({ "wave", "skip 1", "boss", "burrow" }) do
 				assert.equal("[pve] the game is over", run(line), line)
@@ -129,7 +129,7 @@ describe("pve debug commands", function()
 
 	it("status: prints the state", function()
 		pve.techAnger, pve.bossAnger, pve.playerAggression = 42, 17, 3.25
-		pve.burrows[5], pve.burrows[6] = 0, 0
+		pve.burrows[5], pve.burrows[6] = true, true
 		pve.nSpawnedBosses, pve.bossHealthPercentage, pve.bossStagger.currentlyStaggered = 1, 73, true
 		game:createUnit(RAPTOR, 2000, 2000, PVE_TEAM)
 		assertPrints("tech anger 42", "status")
@@ -138,6 +138,20 @@ describe("pve debug commands", function()
 		assertPrints("burrows 2 (", "status")
 		assertPrints("units 1 of 3500", "status")
 		assertPrints("1 of 1 spawned, 0 killed, health 73%, staggered", "status")
+	end)
+
+	it("status: prints when the next wave can come", function()
+		local config = pve.config
+		config.gracePeriodInitial, config.spawnRate = 100, 300
+		pve.waveParameters.waveTimeMultiplier = 0.5
+		game:runTo(300)
+		assertPrints("the next wave comes in 140 s at the earliest", "status")
+		pve.timeOfLastWave = 100 + 10 - 300 -- as the first burrow sets it
+		assertPrints("the next wave comes in 95 s at the earliest", "status")
+		run("skip 3")
+		assertPrints("the next wave comes in 0 s at the earliest", "status")
+		pve.timeOfLastWave = 180
+		assertPrints("the next wave comes in 140 s at the earliest", "status")
 	end)
 
 	it("queues: prints what waits and how much is done per frame", function()
@@ -262,7 +276,7 @@ describe("pve debug commands", function()
 			chosen = {}
 			pve.waveParameters.baseCooldown = 0
 			PveConfig.startWaveTypes(pve.waveParameters, pve.config)
-			pve.burrows[1] = 0
+			pve.burrows[1] = true
 			pve.Wave = function() -- as far as the wave type goes
 				PveConfig.coolDownWaveTypes(pve.waveParameters, pve.config.waveTypes)
 				PveConfig.chooseWaveType(pve.waveParameters, pve.config, 50, 50)

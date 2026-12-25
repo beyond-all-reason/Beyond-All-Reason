@@ -106,7 +106,8 @@ Units without a weight are never a target. Another way to choose is a change of 
 4. `modes/<mode>.lua`, for what no other mode does. It fills `pve.mode` with functions of `PveModeFunctions` in
    `context.lua`, each optional.
 
-The other files name no mode. A difference between modes that is a number or a list belongs into the spawn_defs files.
+The other files never ask which mode runs. A difference between modes that is a number or a list belongs into the
+spawn_defs files.
 
 Settings
 --------
@@ -169,14 +170,14 @@ the console and the infolog of the one who asks. Only when a command changes the
 
 | Command | What it does |
 | --- | --- |
-| `/luarules pve status` | time, anger, teams, burrows, waves, bosses |
+| `/luarules pve status` | time, anger, difficulty, teams, burrows, units, waves, bosses |
 | `/luarules pve queues` | what waits in each queue, and how much of it is done per frame |
 | `/luarules pve squad <squadID>` | role, life, units, target and order of a squad |
 | `/luarules pve squad unit <unitID>` | the same for the squad of a unit |
-| `/luarules pve preview <anger> [difficulty]` | the wave size, and the squads that can come with their odds |
+| `/luarules pve preview <anger> [difficulty]` | the wave size, and the squads of this anger with their odds (one squad in 100 can come up to 30 anger early) |
 | `/luarules pve wave [type]` | sends a wave; it needs a burrow, and the last wave has to be complete |
 | `/luarules pve skip <minutes>` | moves the time of the mode forward |
-| `/luarules pve boss` | spawns the next boss |
+| `/luarules pve boss` | spawns the next boss; the others that are planned follow, about one per second |
 | `/luarules pve burrow` | places a burrow |
 
 A start script can run them with its mod option `debugcommands`, one command per game frame:
@@ -188,5 +189,5 @@ debugcommands = 1:cheat|300:luarules pve skip 10|400:luarules pve wave airWave;
 Every client sends these commands. With more than one client in the game they run once for each: `skip 10` with two
 clients skips 20 minutes.
 
-`skip` moves only what goes by the time of the mode. A reload of the gadgets loses the skipped time, the queues and the
-squads.
+`skip` moves only what goes by the time of the mode. A reload of the gadgets loses the skipped time, the queues, the
+squads, the aggression and the round of an endless game.

@@ -10,8 +10,6 @@ return function(pve)
 	local GetTeamUnitDefCount = Spring.GetTeamUnitDefCount
 	local SetUnitBlocking = Spring.SetUnitBlocking
 	local GetFootprintSize = BAR.Utilities.GetFootprintSize
-	-- never nil here: HasStartbox is asked first
-	local GetStartBox = StartboxLib.GetBounds --[[@as fun(allyTeamID: AllyTeamID): number, number, number, number]]
 
 	local mRandom = math.random
 	local mathCeil = math.ceil
@@ -53,10 +51,26 @@ return function(pve)
 		return mathMax(sideMin - added, 0), mathMin(sideMax + added, mapSize)
 	end
 
+	local function readStartBox()
+		local minX, minZ, maxX, maxZ = StartboxLib.GetBounds(pveAllyTeamID)
+		if not (minX and minZ and maxX and maxZ) then
+			return
+		end
+		realStartBoxSize = mathMin(maxX - minX, maxZ - minZ)
+		local minSize = config.burrowSize * 1.5 * spawnAreaMultiplier
+		startBox.minX, startBox.maxX = adjustSide(minX, maxX, MAPSIZEX, minSize)
+		startBox.minZ, startBox.maxZ = adjustSide(minZ, maxZ, MAPSIZEZ, minSize)
+	end
+
+	-- While the files load the box is still the one of the start script. game_startbox_config.lua makes it the whole map
+	-- unless players choose their places in game: burrows then avoid the players, but stay inside the box read here.
+	readStartBox()
+
 	function pve.SetInitialSpawnBox()
 		if config.burrowSpawnType == "avoid" then
-			return -- the whole map
+			return
 		end
+		table.mergeInPlace(spawnBox, startBox)
 		if not StartboxLib.HasStartbox(pveAllyTeamID) then
 			config.burrowSpawnType = "avoid"
 			Spring.Log(
@@ -64,14 +78,7 @@ return function(pve)
 				LOG.INFO,
 				"No start box for the PvE team, burrow placement set to 'Avoid Players'"
 			)
-			return
 		end
-		local minX, minZ, maxX, maxZ = GetStartBox(pveAllyTeamID)
-		realStartBoxSize = mathMin(maxX - minX, maxZ - minZ)
-		local minSize = config.burrowSize * 1.5 * spawnAreaMultiplier
-		startBox.minX, startBox.maxX = adjustSide(minX, maxX, MAPSIZEX, minSize)
-		startBox.minZ, startBox.maxZ = adjustSide(minZ, maxZ, MAPSIZEZ, minSize)
-		table.mergeInPlace(spawnBox, startBox)
 	end
 
 	local function growSide(sideMin, sideMax, mapSize)
@@ -221,7 +228,7 @@ return function(pve)
 	local spawnRetries = 0
 
 	local function SetupBurrow(unitID)
-		burrows[unitID] = 0
+		burrows[unitID] = true
 		SetUnitBlocking(unitID, false, false)
 		pve.setPveXP(unitID)
 	end
@@ -238,6 +245,7 @@ return function(pve)
 				fullySpawned = true
 			elseif spawnRetries >= maxSpawnRetries or firstSpawn then
 				spawnAreaMultiplier = spawnAreaMultiplier + 1
+				readStartBox()
 				pve.SetInitialSpawnBox()
 				spawnRetries = 0
 			else
@@ -309,7 +317,9 @@ return function(pve)
 
 	function pve.forgetBurrow(unitID)
 		burrows[unitID] = nil
-		pve.setRulesParam("burrowCount", table.count(burrows))
+		if not pve.gameOver then -- the interface goes on showing how many there were
+			pve.setRulesParam("burrowCount", table.count(burrows))
+		end
 		local spawnQueue = pve.spawnQueue
 		for i = pve.spawnQueueIndex, #spawnQueue do
 			if spawnQueue[i].burrow == unitID then
