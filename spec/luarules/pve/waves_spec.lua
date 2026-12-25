@@ -1,3 +1,4 @@
+local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
 
 local PLAYER_TEAM, PVE_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM
@@ -985,6 +986,370 @@ describe("pve waves", function()
 				for _, name in ipairs(names) do
 					assert.is_nil(counts[name])
 				end
+			end
+		end)
+	end)
+end)
+
+describe("pve waves of scavengers", function()
+	local SHORE = 3000 -- land is left of it
+	local POOL_KINDS = { "basic", "special", "healer" }
+	local game ---@type PveGame
+	local pve ---@type PveContext
+	local beacons ---@type table<string, integer> by surface
+
+	local function newGame(adjust)
+		game = PveSupport.newGame("scavengers", {
+			files = { "waves" },
+			options = { scav_difficulty = "epic", scav_graceperiodmult = 0.1 },
+			seaFrom = SHORE,
+			config = adjust,
+		})
+		pve = game.pve
+		game:runTo(1)
+		beacons = {
+			land = game:createUnit("scavbeacon_t1_scav", SHORE - 10, 2000, PVE_TEAM),
+			sea = game:createUnit("scavbeacon_t1_scav", SHORE + 10, 2000, PVE_TEAM),
+		}
+	end
+
+	local function setAnger(techAnger, difficultyScale)
+		pve.techAnger = techAnger
+		pve.waveParameters.waveTechAnger = math.min(999, techAnger * difficultyScale)
+		pve.mode.difficultyScale = function()
+			return difficultyScale
+		end
+	end
+
+	local function isCommander(name)
+		local options = pve.config.squadSpawnOptionsTable
+		return options.commanders[name] ~= nil or options.decoyCommanders[name] ~= nil
+	end
+
+	-- The units that wait for their creation, squad by squad.
+	local function takeSquads()
+		local taken = {}
+		for i = pve.spawnQueueIndex, #pve.spawnQueue do
+			local entry = pve.spawnQueue[i]
+			local names = {}
+			for j, unitDefID in ipairs(entry.units) do
+				names[j] = UNITS.byID[unitDefID].name
+			end
+			taken[#taken + 1] = { burrow = entry.burrow, names = names }
+		end
+		pve.clearSpawnQueue()
+		return taken
+	end
+
+	it("are announced with the names the interface knows", function()
+		newGame()
+		pve.burrows[beacons.land] = true
+		game:runTo(125 * 30) -- the first interval of 120 seconds is over
+		local events = {}
+		for _, event in ipairs(game.events) do
+			events[#events + 1] = { event[1], event[2] }
+		end
+		assert.same({ "ScavEvent", "firstWave" }, events[1])
+		assert.same({ "ScavEvent", "wave" }, events[2])
+	end)
+
+	it("are of the land or the sea that a burrow or a boss stands on", function()
+		newGame()
+		local bossID = game:createUnit("scavengerbossv5_scav", SHORE + 1, 2000, PVE_TEAM)
+		local surfaceOf = { [beacons.land] = "Land", [beacons.sea] = "Sea", [bossID] = "Sea" }
+		local allowed = { Land = {}, Sea = {} }
+		for surface, names in pairs(allowed) do
+			for _, kind in ipairs(POOL_KINDS) do
+				for _, pool in ipairs({ kind .. surface, kind .. "Air" .. surface }) do
+					for _, squad in ipairs(pve.config.squadSpawnOptionsTable[pool] or {}) do
+						for _, entry in ipairs(squad.units) do
+							names[entry.unit] = true
+						end
+					end
+				end
+			end
+		end
+		local seen = {}
+		for burrowID in pairs(surfaceOf) do
+			pve.burrows[burrowID] = true
+		end
+		for _, techAnger in ipairs({ 1, 30, 60, 100 }) do
+			setAnger(techAnger, 1)
+			pve.currentMaxWaveSize = 200
+			pve.Wave()
+			for burrowID in pairs(surfaceOf) do
+				pve.SpawnRandomOffWaveSquad(burrowID)
+			end
+			for _, squad in ipairs(takeSquads()) do
+				local surface = surfaceOf[squad.burrow]
+				for _, name in ipairs(squad.names) do
+					assert.is_true(allowed[surface][name] or isCommander(name), surface .. " " .. name)
+				end
+				seen[squad.burrow] = true
+			end
+		end
+		assert.equal(3, table.count(seen))
+	end)
+
+	it("have the size and the anger that the mode allows, and none while it does not know them", function()
+		newGame(function(config)
+			config.spawnChance = 1
+			config.waveTypes = {}
+		end)
+		pve.burrows[beacons.land] = true
+		pve.currentMaxWaveSize = 1000
+		for _, scale in ipairs({ 0.85, 1.05 }) do
+			setAnger(60, scale)
+			assert.is_true(pve.Wave() > 1000 * scale)
+			assert.near(scale, pve.waveParameters.waveSizeMultiplier, 1e-6)
+			takeSquads()
+		end
+		pve.mode.difficultyScale = function() end
+		local cooldown = pve.waveParameters.baseCooldown
+		assert.equal(0, pve.Wave())
+		assert.equal(cooldown - 1, pve.waveParameters.baseCooldown)
+		assert.is_nil(pve.spawnQueue[1])
+	end)
+
+	it("are small and come fast at the start of the game, one tenth more for each point of tech anger", function()
+		newGame()
+		pve.burrows[beacons.land] = true
+		for techAnger, multiplier in pairs({ [0] = 0.1, [1] = 0.1, [4] = 0.4 }) do
+			setAnger(techAnger, 0.85)
+			pve.waveParameters.baseCooldown = 0
+			pve.Wave()
+			assert.near(multiplier * 0.85, pve.waveParameters.waveSizeMultiplier, 1e-6)
+			assert.near(multiplier, pve.waveParameters.waveTimeMultiplier, 1e-6)
+			assert.equal(0, pve.waveParameters.waveSpecialPercentage)
+			assert.equal(20, pve.waveParameters.waveAirPercentage)
+		end
+	end)
+
+	it("can be aircraft and bring healers between the waves too", function()
+		newGame(function(config)
+			config.spawnChance = 1
+		end)
+		setAnger(60, 1)
+		pve.waveParameters.waveAirPercentage = 100
+		local healerOfDef = pve.config.behaviours.HEALER
+		for _ = 1, 20 do
+			pve.SpawnRandomOffWaveSquad(beacons.land)
+			local squads = takeSquads()
+			assert.is_true(UNITS.byName[squads[1].names[1]].canFly)
+			assert.is_truthy(healerOfDef[idOf(squads[2].names[1])], squads[2].names[1])
+		end
+	end)
+
+	it("can also be basic squads that come before their anger, one in 100", function()
+		newGame(function(config)
+			local function squadOf(unit, minAnger)
+				return { minAnger = minAnger, maxAnger = 1000, weight = 1, units = { { unit = unit, count = 1 } } }
+			end
+			config.squadSpawnOptionsTable = { basicLand = { squadOf("armpw_scav", 60) }, healerLand = {} }
+		end)
+		setAnger(50, 1)
+		pve.waveParameters.waveSpecialPercentage = 0
+		pve.waveParameters.waveAirPercentage = 0
+		local count = 0
+		for _ = 1, 8000 do
+			count = count + pve.SpawnRandomOffWaveSquad(beacons.land)
+		end
+		assert.near(80, count, 45) -- five sigma
+	end)
+
+	it("have commanders of their anger, one of each kind and as many as the player teams allow", function()
+		newGame()
+		pve.burrows[beacons.land], pve.burrows[beacons.sea] = true, true
+		pve.currentMaxWaveSize = 1000
+		local options = pve.config.squadSpawnOptionsTable
+		local function countCommanders()
+			local counts = { commanders = 0, decoyCommanders = 0 }
+			local seen = {}
+			for _, squad in ipairs(takeSquads()) do
+				local name = squad.names[1]
+				for list in pairs(counts) do
+					local option = options[list][name]
+					if option then
+						assert.equal(1, #squad.names)
+						assert.is_nil(seen[name], name)
+						assert.is_true(option.minAnger <= 45 and option.maxAnger >= 45, name)
+						seen[name] = true
+						counts[list] = counts[list] + 1
+					end
+				end
+			end
+			return counts
+		end
+
+		setAnger(50, 0.9)
+		pve.limitTeamCount = 4 -- at half of the tech anger this is two of each list, and one besides the waves
+		local most = { commanders = 0, decoyCommanders = 0 }
+		for _ = 1, 100 do
+			pve.Wave()
+			for list, count in pairs(countCommanders()) do
+				most[list] = math.max(most[list], count)
+			end
+		end
+		assert.same({ commanders = 2, decoyCommanders = 2 }, most)
+
+		game:createUnit("armdecom_scav", 3000, 3000, PVE_TEAM)
+		game:createUnit("legdecom_scav", 3000, 3000, PVE_TEAM)
+		most = { commanders = 0, decoyCommanders = 0 }
+		for _ = 1, 100 do
+			pve.Wave()
+			for list, count in pairs(countCommanders()) do
+				most[list] = math.max(most[list], count)
+			end
+		end
+		assert.same({ commanders = 2, decoyCommanders = 0 }, most)
+	end)
+
+	-- To be removed together with luarules/gadgets/scav_spawner_defense.lua.
+	describe("compared with the gadget they had before", function()
+		local HEALERS -- by name
+		local old ---@type PveSpawnerGame
+		local oldBeacons ---@type table<string, integer>
+
+		-- Reads a local of the old gadget through one of its functions, or sets it.
+		local function oldLocal(fn, wanted, value)
+			for i = 1, math.huge do
+				local name, current = debug.getupvalue(fn, i)
+				if assert(name, wanted) == wanted then
+					if value ~= nil then
+						debug.setupvalue(fn, i, value)
+					end
+					return current
+				end
+			end
+		end
+
+		before_each(function()
+			newGame()
+			old = PveSpawner.newGame("scav", UNITS, { scav_difficulty = "epic" }, {
+				GetGroundHeight = function(x)
+					return x >= SHORE and -50 or 100
+				end,
+			})
+			oldBeacons = {}
+			for surface, x in pairs({ land = SHORE - 10, sea = SHORE + 10 }) do
+				oldBeacons[surface] = old:createUnit("scavbeacon_t1_scav", x, 2000, PVE_TEAM)
+				old.env.SetupBurrow(oldBeacons[surface], x, 100, 2000)
+			end
+			HEALERS = {}
+			for unitDefID in pairs(pve.config.behaviours.HEALER) do
+				HEALERS[UNITS.byID[unitDefID].name] = true
+			end
+		end)
+
+		after_each(function()
+			math.randomseed(os.time())
+		end)
+
+		local function takeOldSquads()
+			local queue = oldLocal(old.env.SpawnScavs, "spawnQueue")
+			local taken = {}
+			for i = queue.first, queue.first + queue.pending - 1 do
+				local item = queue.items[i]
+				if item.squadID == 1 then
+					taken[#taken + 1] = { burrow = item.burrow, names = {} }
+				end
+				table.insert(taken[#taken].names, item.unitName)
+			end
+			queue.items, queue.first, queue.pending = {}, 1, 0
+			return taken
+		end
+
+		-- The commanders come last, and their lists have no order in the old gadget.
+		local function withoutCommanders(squads)
+			local lines = {}
+			for _, squad in ipairs(squads) do
+				if not isCommander(squad.names[1]) then
+					lines[#lines + 1] = table.concat(squad.names, " ")
+				end
+			end
+			return lines
+		end
+
+		it("are the same squads between the waves for the same random numbers", function()
+			local oldParameters = oldLocal(old.env.Wave, "waveParameters")
+			local count = 0
+			for _, techAnger in ipairs({ 1, 12, 25, 45, 70, 95, 200 }) do
+				setAnger(techAnger, 1)
+				oldParameters.waveTechAnger = techAnger
+				for _, percentages in ipairs({ { 0, 0 }, { 33, 20 }, { 50, 50 } }) do
+					for _, parameters in ipairs({ oldParameters, pve.waveParameters }) do
+						parameters.waveSpecialPercentage, parameters.waveAirPercentage = unpack(percentages)
+					end
+					for surface, beaconID in pairs(beacons) do
+						for seed = 1, 60 do
+							math.randomseed(seed + 1000 * techAnger)
+							old.env.SpawnRandomOffWaveSquad(oldBeacons[surface])
+							math.randomseed(seed + 1000 * techAnger)
+							pve.SpawnRandomOffWaveSquad(beaconID)
+							local expected = withoutCommanders(takeOldSquads())
+							assert.same(expected, withoutCommanders(takeSquads()), surface .. techAnger)
+							count = count + #expected
+						end
+					end
+				end
+			end
+			assert.is_true(count > 2500)
+		end)
+
+		it("are waves of the same size with the same shares, and with as many commanders", function()
+			local WAVES = 200
+			local lists = pve.config.squadSpawnOptionsTable
+
+			-- mean and variance of the mean for each count
+			local function statistics(sendWave)
+				local sums, squares = {}, {}
+				for _ = 1, WAVES do
+					local squads = sendWave()
+					local counts = { units = 0, squads = #squads, flying = 0, healers = 0, commanders = 0, decoys = 0 }
+					for _, squad in ipairs(squads) do
+						for _, name in ipairs(squad.names) do
+							counts.units = counts.units + 1
+							counts.flying = counts.flying + (UNITS.byName[name].canFly and 1 or 0)
+							counts.healers = counts.healers + (HEALERS[name] and 1 or 0)
+							counts.commanders = counts.commanders + (lists.commanders[name] and 1 or 0)
+							counts.decoys = counts.decoys + (lists.decoyCommanders[name] and 1 or 0)
+						end
+					end
+					for what, value in pairs(counts) do
+						sums[what] = (sums[what] or 0) + value
+						squares[what] = (squares[what] or 0) + value * value
+					end
+				end
+				local means, variances = {}, {}
+				for what, sum in pairs(sums) do
+					means[what] = sum / WAVES
+					variances[what] = (squares[what] / WAVES - means[what] ^ 2) / WAVES
+				end
+				return means, variances
+			end
+
+			local wave = old.env.Wave
+			pve.burrows[beacons.land], pve.burrows[beacons.sea] = true, true
+			pve.limitTeamCount, pve.currentMaxWaveSize = 6, 100
+			oldLocal(wave, "limitTeamCount", 6)
+			oldLocal(wave, "currentMaxWaveSize", 100)
+			for _, techAnger in ipairs({ 3, 30, 90 }) do
+				setAnger(techAnger, 0.85) -- what the old gadget finds with the power of the teams in this world
+				oldLocal(wave, "techAnger", techAnger)
+				local expected, expectedVariance = statistics(function()
+					wave()
+					return takeOldSquads()
+				end)
+				local means, variance = statistics(function()
+					pve.Wave()
+					return takeSquads()
+				end)
+				for what, mean in pairs(expected) do
+					local tolerance = 5 * math.sqrt(expectedVariance[what] + variance[what]) + 1e-3
+					assert.near(mean, means[what], tolerance, what .. " at " .. techAnger)
+				end
+				assert.is_true(means.units > 5)
+				assert.is_true(means.commanders > 0.2)
 			end
 		end)
 	end)

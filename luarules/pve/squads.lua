@@ -15,6 +15,7 @@ return function(pve)
 	local GetUnitPosition = Spring.GetUnitPosition
 	local CMD_FIGHT = CMD.FIGHT
 	local CMD_MOVE = CMD.MOVE
+	local CMD_RESURRECT = CMD.RESURRECT
 	local CMD_STOP = CMD.STOP
 
 	local ipairs = ipairs
@@ -28,6 +29,10 @@ return function(pve)
 	local MIN_REGROUP_LIFE = 3 -- waves; a squad that has less left goes for its target, together or not
 	local FOUGHT_LIFE = 10 -- waves for a squad that fights near its end
 	local FOUGHT_TIMEOUT = 60 -- seconds
+	local HEAL_JOBS = { CMD_RESURRECT, CMD.CAPTURE, CMD.REPAIR } -- in this order
+	local HEAL_CHANCE = 0.75 -- of each job
+	local HEAL_RADIUS = 20000 -- elmos
+	local SHIFT = { "shift" }
 
 	local config = pve.config
 	local isStatic, heldUnits = pve.isStatic, pve.heldUnits
@@ -52,6 +57,21 @@ return function(pve)
 			pve.giveOrder(unitID, CMD_FIGHT, x, y, z)
 			return 1
 		end,
+		-- Some of the jobs on the whole map, then everything that can be resurrected, then a fight.
+		-- The engine leaves out what the unit cannot do.
+		HEAL = function(unitID, x, y, z)
+			local orders = 3
+			pve.giveOrder(unitID, CMD_STOP)
+			for i = 1, #HEAL_JOBS do
+				if mRandom() < HEAL_CHANCE then
+					pve.giveOrder(unitID, HEAL_JOBS[i], x, y, z, HEAL_RADIUS, SHIFT)
+					orders = orders + 1
+				end
+			end
+			pve.giveOrder(unitID, CMD_RESURRECT, x, y, z, HEAL_RADIUS, SHIFT)
+			pve.giveOrder(unitID, CMD_FIGHT, x, y, z, nil, SHIFT)
+			return orders
+		end,
 	}
 
 	local roleByName, roleOfDef = config.roleByName, config.roleOfDef
@@ -60,6 +80,7 @@ return function(pve)
 		local wrongField = not squadOrders[role.order] and "order"
 			or role.target ~= "squad" and role.target ~= "random" and "target"
 			or type(role.life) ~= "number" and "life"
+			or role.regroup ~= nil and type(role.regroup) ~= "number" and "regroup"
 		if wrongField then
 			local value = tostring(role[wrongField])
 			error(("spawn_defs: the squad role %s has a wrong %s: %s"):format(role.name, wrongField, value))
@@ -121,7 +142,7 @@ return function(pve)
 			squadUnits = newSquad.units,
 			squadRole = roleName,
 			squadLife = newSquad.life or role.life,
-			squadRegroupEnabled = role.regroup == true and mRandom(1, 5) > 1,
+			squadRegroupEnabled = role.regroup ~= nil and mRandom() >= 1 - role.regroup,
 			squadRegrouping = false,
 			isFilling = newSquad.isFilling,
 		} --[[@as PveSquadRow]] -- refreshSquad fills in the rest
@@ -314,13 +335,15 @@ return function(pve)
 			role = roleOfDef[unitDefID] or roleByName[rollRole(loneRoleOdds)]
 		end
 
-		local x, y, z
+		local x, y, z, spread
 		if squad and role.target == "squad" then
-			x = squad.goalX + mRandom(-GOAL_SPREAD, GOAL_SPREAD)
-			y = squad.goalY
-			z = squad.goalZ + mRandom(-GOAL_SPREAD, GOAL_SPREAD)
+			x, y, z, spread = squad.goalX, squad.goalY, squad.goalZ, GOAL_SPREAD
 		else
 			x, y, z = pve.getRandomEnemyPos()
+			spread = config.randomTargetSpread
+		end
+		if spread > 0 then
+			x, z = x + mRandom(-spread, spread), z + mRandom(-spread, spread)
 		end
 		return squadOrders[role.order](unitID, x, y, z)
 	end

@@ -3194,6 +3194,7 @@ local teamDeathScaling = {
 }
 -- A hive that players destroy raises the aggression by angerBonus of the difficulty, any other building by this part of it
 local buildingAngerShare = 0.1
+local roundsAggression = false -- queen anger is rounded up: true with what aggression added to it, false before that is added
 
 -- The units that spawn squads. The first one that tech anger allows and that passes its roll is placed.
 -- chance: spawnChance of the difficulty when left out. minAnger and maxAnger are exclusive.
@@ -3204,10 +3205,10 @@ local burrowUnitsList = {
 -- Where hives are placed, by the mod option raptor_raptorstart, and turrets.
 -- The steps are done in order, each with that many random places, until one is flat, without units and as the step asks.
 -- area: "scum" and "spawnbox" can be anywhere on them, "startbox" is the start box that the host gave the raptors.
--- "spawnbox" is that box too, and "initialbox" lets it grow with tech anger after the grace period. It is the whole map when the
--- host chose "avoid", but not when "avoid" is used because the players do not choose their places in game.
--- hideFrom: sensors of the players that must not see the place. ownLos: raptors must see it.
--- Hives never come on scum during most of the grace period, nor with "avoid".
+-- "spawnbox" is that box too, larger as burrowRules says. It is the whole map when the host chose "avoid", but not when
+-- "avoid" is used because the players do not choose their places in game.
+-- hideFrom: sensors of the players that must not see the place.
+-- ownLos: true when the raptors must see the place, false when they must not.
 local anySensor = { "los", "air", "radar" }
 local placement = {
 	initialbox = {
@@ -3229,6 +3230,13 @@ local placement = {
 	},
 }
 placement.initialbox_post = placement.initialbox -- what "initialbox" turns into after the grace period
+
+local burrowRules = {
+	-- By raptor_raptorstart: the spawnbox grows with tech anger, as if that was so many points higher. Without a number it does not.
+	spawnBoxLead = { initialbox_post = 0 },
+	neverOnScum = { avoid = true }, -- by raptor_raptorstart: true keeps hives off the scum all game, else they do so for most of the grace period
+	avoidsShores = false, -- true: a place that is partly land and partly sea, or in deadly water, is not taken
+}
 
 local bossRules = {
 	isBurrow = false, -- true: squads come from a queen as from a hive, and she counts as one
@@ -3327,11 +3335,12 @@ local waveRules = {
 -- What a squad does. A unit named by several rows has the role of the last one. Only units and regroup can be left out.
 -- order: MOVE runs past enemies, FIGHT stops for them (squadOrders in luarules/pve/squads.lua).
 -- target: "squad" goes where its squad goes, "random" to another place with every order.
--- life: waves until the squad is removed, longer when it is fighting then. regroup: it gathers when it got scattered.
+-- life: waves until the squad is removed, longer when it is fighting then.
+-- regroup: this share of the squads gathers whenever they got scattered.
 local spawnTimeMult = Spring.GetModOptions().raptor_spawntimemult
 local squadRoles = {
-	{ name = "raid", order = "MOVE", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = true },
-	{ name = "assault", order = "FIGHT", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = true },
+	{ name = "raid", order = "MOVE", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = 0.8 },
+	{ name = "assault", order = "FIGHT", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = 0.8 },
 	{
 		name = "healer",
 		units = raptorBehaviours.HEALER,
@@ -3357,6 +3366,7 @@ local squadRoles = {
 }
 local squadRoleOdds = { raid = 60, assault = 40 } -- squads of units that no row names
 local loneRoleOdds = { assault = 100 } -- the same for units without a squad
+local randomTargetSpread = 0 -- a unit with a random target goes to a place this near to it, along x and z
 
 -- Squads go for buildings and commanders, never for walls: the more a unit adds to the economy, the more often.
 local targetWeights = {}
@@ -3413,13 +3423,16 @@ local config =
 		squadRoles = squadRoles,
 		squadRoleOdds = squadRoleOdds,
 		loneRoleOdds = loneRoleOdds,
+		randomTargetSpread = randomTargetSpread,
 		targetWeights = targetWeights,
 		bossFightWaveSizeScale = bossFightWaveSizeScale,
 		defaultRaptorFirestate = defaultRaptorFirestate,
 		teamDeathScaling = teamDeathScaling,
 		buildingAngerShare = buildingAngerShare,
+		roundsAggression = roundsAggression,
 		burrowUnitsList = burrowUnitsList,
 		placement = placement,
+		burrowRules = burrowRules,
 		bossRules = bossRules,
 		friendlyFire = friendlyFire,
 		berserkSpread = berserkSpread,

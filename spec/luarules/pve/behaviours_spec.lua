@@ -21,18 +21,19 @@ describe("pve behaviours", function()
 	local testedHeights, testedAreas ---@type table<integer, number[]>, table<integer, number[]>
 
 	---@param files string[]|nil besides behaviours
-	local function newGame(behaviours, config, files)
+	---@param modeName "raptors"|"scavengers"|nil scavengers have their own behaviours, and no modifiers
+	local function newGame(behaviours, config, files, modeName)
 		isOccupied, unitHeight, groundHeight, teleports, effects = false, 100, 100, {}, {}
 		testedHeights, testedAreas = {}, {}
-		game = PveSupport.newGame("raptors", {
+		game = PveSupport.newGame(modeName or "raptors", {
 			files = { "behaviours", unpack(files or {}) },
-			config = function(settings)
+			config = modeName ~= "scavengers" and function(settings)
 				settings.damageMod, settings.healthMod = 3, 4
 				settings.raptorBehaviours = behaviours or { ALLOWFRIENDLYFIRE = { [idOf(SPIKER)] = true } }
 				for name, value in pairs(config or {}) do
 					settings[name] = value
 				end
-			end,
+			end or nil,
 			engine = {
 				GetUnitSeparation = function(unitID, otherID)
 					local unit, other = game.units[unitID], game.units[otherID]
@@ -429,6 +430,81 @@ describe("pve behaviours", function()
 					assert.equal(STOP, damaged(foe, raptor).cmdID, groundHeight)
 				end
 			end)
+		end)
+	end)
+
+	describe("of scavengers", function()
+		local foe ---@type integer
+
+		before_each(function()
+			newGame(nil, nil, nil, "scavengers")
+			foe = game:createUnit("armpw", 1700, 2000, PLAYER_TEAM)
+		end)
+
+		-- Until it reacts, but not for ever: it does with one hit in `odds`
+		local function hitOften(unitID, attackerID, odds)
+			for _ = 1, odds * 20 do
+				local order = damaged(unitID, attackerID)
+				if order then
+					return order
+				end
+			end
+		end
+
+		it("damage each other too", function()
+			local first = game:createUnit("armpw_scav", 2000, 2000, PVE_TEAM)
+			local second = game:createUnit("armpw_scav", 2000, 2000, PVE_TEAM)
+			assert.equal(100 * pve.config.damageMod / pve.config.healthMod, (preDamaged(first, 100, second)))
+		end)
+
+		it("bosses jump away once they are hurt, but not from their meal", function()
+			local boss = game:createUnit("scavengerbossv5_scav", 2000, 2000, PVE_TEAM)
+			pve.bossIDs[boss] = true
+			game.units[boss].health = game.units[boss].def.health * 0.5
+			local isEating = true
+			pve.mode.isBusy = function(unitID)
+				assert.equal(boss, unitID)
+				return isEating
+			end
+			assert.is_nil(hitOften(boss, foe, 1000))
+			assert.equal(100, pve.unitReactionsTimeout[boss]) -- it had its try
+			assert.is_nil(pve.unitCowardCooldown[boss])
+
+			isEating, pve.gameSeconds = false, 103
+			assert.equal(STOP, hitOften(boss, foe, 1000).cmdID)
+			assert.equal(1, #teleports)
+			local unitID, x, z = unpack(teleports[1])
+			assert.equal(boss, unitID)
+			assert.is_true(x >= 2000 + 750 * 0.75 - 1 and x <= 2000 + 750 * 1.25 + 1)
+			assert.near(2000, z, 1)
+			-- 70 seconds, 10 less for each step of the difficulty
+			local seconds = 70 - pve.config.difficulty * 10
+			assert.equal(3000 + seconds * 30, pve.unitTeleportCooldown[boss])
+		end)
+
+		it("decoy commanders keep a distance of 1000 elmos, and jump once a minute", function()
+			local decoy = game:createUnit("armdecom_scav", 2000, 2000, PVE_TEAM)
+			assert.equal(MOVE, damaged(foe, decoy).cmdID) -- one that it hits
+			pve.gameSeconds, game.units[decoy].health = 103, 1
+			assert.equal(STOP, damaged(decoy, foe).cmdID)
+			assert.is_true(teleports[1][2] >= 2749 and teleports[1][2] <= 3251)
+			assert.equal(3000 + 60 * 30, pve.unitTeleportCooldown[decoy])
+			pve.gameSeconds = 106
+			assert.equal(MOVE, damaged(decoy, foe).cmdID)
+		end)
+
+		it("commanders charge from up to 5000 elmos, to a place up to 256 beside the enemy", function()
+			local commander = game:createUnit("corcomlvl5_scav", 3700, 2000, PVE_TEAM)
+			local farthest = 0
+			for i = 1, 60 do
+				pve.gameSeconds = 100 + i * 3
+				local order = hitOften(commander, foe, 100)
+				assert.equal(MOVE, order.cmdID)
+				farthest = math.max(farthest, math.abs(order.params[1] - 1700), math.abs(order.params[3] - 2000))
+			end
+			assert.is_true(farthest > 200 and farthest <= 256)
+			game.units[foe].x, pve.gameSeconds = 3700 - 5000, 1000
+			assert.is_nil(hitOften(commander, foe, 100))
 		end)
 	end)
 end)

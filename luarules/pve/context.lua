@@ -26,13 +26,14 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field order string key in squadOrders (squads.lua)
 ---@field target "squad"|"random" of the squad, or a new random one for each order
 ---@field life integer waves
----@field regroup boolean|nil
+---@field regroup number|nil share of its squads that gather when they got scattered, 0 to 1; none when nil
 
 ---@class PveTurret a row of turrets
 ---@field minAnger number inclusive
 ---@field maxAnger number inclusive
 ---@field spawnedPerWave number a fraction is a chance
 ---@field maxExisting number
+---@field surfaceType "land"|"sea"|"mixed"|nil the only ground it is placed on, any when nil or "mixed"
 
 ---@class PveBurrowUnit a row of burrowUnitsList
 ---@field minAnger number exclusive
@@ -43,14 +44,19 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field area "scum"|"startbox"|"spawnbox"
 ---@field tries integer
 ---@field hideFrom ("los"|"air"|"radar")[]|nil player sensors that must not see the place
----@field ownLos boolean|nil the PvE team must see the place
+---@field ownLos boolean|nil whether the PvE team must see the place (true) or must not (false)
 ---@field flatRadius number|nil elmos; the spread of the search when nil, like the next two
 ---@field freeRadius number|nil without units
 ---@field hideRadius number|nil
 ---@field edgeRadius number|nil distance to the map edge, not tested when nil
 
+---@class PveBurrowRules
+---@field spawnBoxLead table<string, number> by burrowSpawnType: tech anger that is added for the growth of the spawnbox; it does not grow when nil
+---@field neverOnScum table<string, boolean> by burrowSpawnType: burrows keep off the scum all game, not only for most of the grace period
+---@field avoidsShores boolean no burrow on a place that is partly land and partly sea, or in deadly water
+
 ---@class PveBossRules
----@field isBurrow boolean|nil squads come from it, and it counts as a burrow
+---@field isBurrow boolean|nil squads come from it, and it is in burrows; the burrowCount param leaves it out
 ---@field staggerDivisor "count"|"root" what the number of bosses divides stagger damage by
 ---@field extraPerLoop integer more bosses each time an endless game starts over
 ---@field earlySpawnDelay number seconds after the grace period until a boss comes for lack of burrows
@@ -104,12 +110,19 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field roleByName table<string, PveSquadRole> made by load() of config.lua, like the next one
 ---@field roleOfDef table<UnitDefID, PveSquadRole>
 ---@field targetWeights table<UnitDefID, number> units without one are never a target
+---@field highValueTargets table<UnitDefID, any>|nil picked before targetWeights with the chance of the next two; for units that have a weight too
+---@field highValueChance number|nil for each one that stands, 0 to 1
+---@field highValueChanceMax number|nil of all together
+---@field randomTargetSpread integer elmos around the place that a unit with a random target gets, along x and z
 ---@field placement table<string, PvePlacementStep[]> by burrowSpawnType, and `turret`
 ---@field burrowUnitsList table<string, PveBurrowUnit>
----@field bossRules PveBossRules
+---@field burrowOrder string[]|nil all names of burrowUnitsList in the order they are rolled, sorted by name when nil
+---@field burrowRules PveBurrowRules
+---@field bossRules PveBossRules a mode without a bossName needs none
 ---@field friendlyFire boolean units of the PvE team can hurt each other; behaviours.ALLOWFRIENDLYFIRE when not
 ---@field berserkSpread integer elmos around the place a BERSERK unit goes to
 ---@field buildingAngerShare number of the aggression for a burrow, for any other building of the PvE team
+---@field roundsAggression boolean boss anger is rounded up with what aggression added to it, not before that
 
 --------------------------------------------------------------------------------
 -- State
@@ -146,6 +159,8 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field steps PvePlacementStep[] done in order until one finds a place
 ---@field spread number elmos
 ---@field avoidScum boolean|nil a place on scum is not taken, and the search ends without one
+---@field avoidShore boolean|nil the same for a place that is "mixed" or "death" for LandOrSeaCheck within config.burrowSize
+---@field surface "land"|"sea"|"mixed"|nil a good place on the other surface ends only its step, the next one goes on
 ---@field place fun(x: number, y: number, z: number)
 ---@field fail fun()|nil no step found a place
 
@@ -173,11 +188,13 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@class PveModeFunctions what only one mode does; every field may be missing
 ---@field refuseTransfers boolean|nil no unit may be given to the PvE team
 ---@field queues WorkQueue[]|nil its own queues, for /luarules pve queues
----@field GameFrame fun(frame: integer)|nil also after gameOver
----@field difficultyScale (fun(): number|nil)|nil what tech anger is multiplied by for waves and turrets; nil skips the wave
----@field onUnitJoined (fun(unitID: UnitID, unitDefID: UnitDefID, wasCaptured: boolean): boolean|nil)|nil true when the unit is about to be replaced
+---@field GameFrame fun(frame: integer)|nil first thing in every frame, also after gameOver
+---@field difficultyScale (fun(): number|nil)|nil what tech anger is multiplied by for waves and turrets, and the size of a wave; called each second and by each wave; nil skips the wave and leaves waveTechAnger as it is
+---@field onUnitJoined (fun(unitID: UnitID, unitDefID: UnitDefID, wasCaptured: boolean): boolean|nil)|nil the first thing done with every unit that is created for the PvE team, or that comes from another team (wasCaptured, also of Gaia or by a gift). It must not destroy, create or transfer here, only queue that. true when the unit is about to be replaced: it gets no state orders and is not in mobileUnits
+---@field forgetUnit fun(unitID: UnitID)|nil by pve.forgetUnit: a unit of any team died, or left the PvE team; another unit can get its ID
+---@field isBusy (fun(unitID: UnitID): boolean|nil)|nil by onUnitDamaged for a COWARD that would retreat: true when it must stay where it is
 ---@field onUnitDestroyed fun(unitID: UnitID, unitDefID: UnitDefID)|nil a unit of the PvE team, not after gameOver
----@field onBurrowSpawned fun(burrowID: UnitID, x: number, y: number, z: number)|nil
+---@field onBurrowSpawned fun(burrowID: UnitID, x: number, y: number, z: number)|nil not for a boss that is a burrow
 ---@field onFeatureCreated fun(featureID: FeatureID, allyTeamID: AllyTeamID)|nil
 ---@field onFeatureDestroyed fun(featureID: FeatureID, allyTeamID: AllyTeamID)|nil
 ---@field rebuild fun()|nil after a reload
@@ -201,7 +218,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 --- Units (units.lua)
 ---@field mobileUnits SetList units of the PvE team for the idle sweep, without held ones
 ---@field heldUnits table<UnitID, true?> commanded by another gadget
----@field captureCandidates SetList|false made by a mode that captures, kept by units.lua: every unit of the others
+---@field captureCandidates SetList|false a mode that captures puts an empty NewSetList() here while it loads, units.lua keeps it: every unit that is not on the PvE team, those of Gaia too
 --- Squads (squads.lua)
 ---@field squadsTable PveSquadRow[] by squadID, without holes
 ---@field unitSquadTable table<UnitID, integer>
@@ -231,7 +248,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field currentMaxWaveSize number
 ---@field turretInterval integer frames
 --- Burrows (burrows.lua)
----@field burrows table<UnitID, true?>
+---@field burrows table<UnitID, true?> with the living bosses when bossRules.isBurrow
 ---@field turretWaveRequested boolean
 ---@field searches PvePositionSearch[] the first one is being done
 --- Waves (waves.lua)
@@ -267,18 +284,20 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field hasFreeSlot fun(unitDefID: UnitDefID, mayUseReserve: boolean|nil): boolean whether createUnit has room for one: unit cap and type limit
 ---@field createUnit fun(unitDefID: UnitDefID, x: number, y: number, z: number, facing: integer|nil, mayUseReserve: boolean|nil): UnitID|nil the only caller of CreateUnit; nil at the type limit, at the unit cap, or when it died on creation; random facing when nil
 ---@field killUnit fun(unitID: UnitID, selfDestruct: boolean, reclaimed: boolean): boolean the only caller of DestroyUnit; false when it is dead already
+---@field takeUnit fun(unitID: UnitID): boolean the only caller of TransferUnit, for a mode that captures: the unit is on the PvE team when it returns true. It has had its mode.onUnitJoined by then. false when it is dead, or the PvE team is at its unit cap
+---@field replaceUnit fun(unitID: UnitID, unitDefID: UnitDefID|nil): UnitID|nil for a mode, not in a callin: destroys a PvE unit and creates another at its place with its facing, or none when unitDefID is nil. The unit stays while the PvE team is at its unit cap, and is removed without another one at a type limit
 ---@field killQueued fun(unitID: UnitID): integer|nil visit of deathQueue, called by GameFrame: self-destructs a member of an expired squad
 ---@field isPveUnit fun(unitID: UnitID|nil): boolean alive and on the PvE team
 ---@field setPveXP fun(unitID: UnitID) random experience by boss anger; for wave units, turrets and burrows, called by who creates them
----@field getRandomEnemyPos fun(): number, number, number, UnitID|nil x, y, z near a player unit and the unit, picked by targetWeights; else a random place
+---@field getRandomEnemyPos fun(): number, number, number, UnitID|nil x, y, z near a player unit and the unit, picked by highValueTargets and targetWeights; else a random place
 ---@field holdUnit fun(unitID: UnitID) GG.PvE.HoldUnit: no squad and no idle orders until it dies; it still reacts to hits
 ---@field onUnitCreated fun(unitID: UnitID, unitDefID: UnitDefID, teamID: TeamID) callin: PvE unit -> mode.onUnitJoined, state orders, mobileUnits; player unit -> target
 ---@field onUnitGiven fun(unitID: UnitID, unitDefID: UnitDefID, newTeam: TeamID, oldTeam: TeamID) callin: forgetUnit when it leaves the PvE team, then as onUnitCreated
----@field forgetUnit fun(unitID: UnitID) of any team, by the UnitDestroyed callin and onUnitGiven: clears every table above but bossIDs; calls leaveSquad, forgetBurrow, refreshSquadsTargeting
----@field rebuild fun() Initialize after a reload: units, targets, burrows, bosses from GetAllUnits
+---@field forgetUnit fun(unitID: UnitID) of any team, by the UnitDestroyed callin and onUnitGiven: clears every table above but bossIDs; calls leaveSquad, forgetBurrow, mode.forgetUnit, refreshSquadsTargeting
+---@field rebuild fun() Initialize after a reload: units, targets, captureCandidates, burrows, bosses from GetAllUnits; not onUnitJoined, for which there is mode.rebuild
 ---
 --- squads.lua
----@field createSquad fun(newSquad: PveNewSquad): integer squadID; with a target; by SpawnFromQueue and boss.lua; one squad in five never regroups
+---@field createSquad fun(newSquad: PveNewSquad): integer squadID; with a target; by SpawnFromQueue and boss.lua; rolls `regroup` of its role
 ---@field addToSquad fun(squadID: integer, unitID: UnitID) by SpawnFromQueue: joins and is queued for the squad's order
 ---@field finishSquad fun(squadID: integer) by waves.lua when an entry is done or ends early
 ---@field leaveSquad fun(unitID: UnitID) by forgetUnit and holdUnit
@@ -303,7 +322,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field updateSpawnBox fun() GameFrame, each second
 ---@field updateBurrows fun() GameFrame, each second: SpawnBurrow when it is time for one
 ---@field SpawnBurrow fun() starts the search for a place; the burrow stands some frames later
----@field onBurrowDestroyed fun() UnitDestroyed callin, not when given away: can request a turret wave
+---@field onBurrowDestroyed fun() UnitDestroyed callin, not when given away and not for a boss: can request a turret wave
 ---@field forgetBurrow fun(unitID: UnitID) by forgetUnit, for units in burrows
 ---@field spawnCreepStructuresWave fun() GameFrame, when requested or every turretInterval: a search for each turret; clears turretWaveRequested
 ---@field startSearch fun(search: PvePositionSearch) also by boss.lua

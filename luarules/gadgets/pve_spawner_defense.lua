@@ -1,10 +1,9 @@
--- a key for start scripts, for the modes that have not moved here for good
+-- Scavengers run here only with this key in the start script, else in scav_spawner_defense.lua
 if not BAR.Utilities.Gametype.IsRaptors() and Spring.GetModOptions().pve_rework ~= "1" then
 	return false
 end
 
 local GADGET_NAME = "PvE Spawner Defense"
-local MOVED_MODES = { raptors = true } -- the others still have their own gadget
 
 local modeRow ---@type PveMode?
 for _, row in ipairs(require("common/pve_modes")) do
@@ -16,7 +15,7 @@ for _, row in ipairs(require("common/pve_modes")) do
 		modeRow = row
 	end
 end
-if not modeRow or not MOVED_MODES[modeRow.name] then
+if not modeRow then
 	return false
 end
 
@@ -200,7 +199,7 @@ if gadgetHandler:IsSyncedCode() then
 				mode.onUnitDestroyed(unitID, unitDefID)
 			end
 			pve.onPveUnitDestroyed(unitID, unitDefID, attackerID)
-			if burrows[unitID] then
+			if burrows[unitID] and not bossIDs[unitID] then
 				pve.onBurrowDestroyed()
 			end
 		end

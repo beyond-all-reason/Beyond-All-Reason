@@ -5,6 +5,10 @@
 --   game.pve.Wave = function() return 0 end -- a stand-in for a file that is left out
 --   game:runTo(100)
 --
+-- A game of "scavengers" has the key pve_rework = 1. Its world also has what they need: scum (game.isScum), land and sea
+-- (seaFrom in the setup), capture progress (units[unitID].capture), team power (game.power), and game.effects, where
+-- the calls of the GG functions that they use are recorded.
+--
 -- `pve` accepts only the names that luarules/pve/context.lua declares, for reading and for writing. So does
 -- `pve.mode`, and `pve.config` rejects the names that common/pve_modes.lua replaces.
 
@@ -128,10 +132,11 @@ end
 ---@class PveGameSetup
 ---@field files string[]|nil files of luarules/pve to load besides units, such as "squads" or "modes/raptors"; all when nil. The functions of the others do nothing
 ---@field options table<string, any>|nil mod options over their defaults
----@field devKey boolean|nil the start script has pve_rework = 1
+---@field devKey boolean|nil the start script has pve_rework = 1; true for scavengers when nil
 ---@field engine table<string, function>|nil Spring functions over the stubs, there before the gadget loads
 ---@field config fun(config: table)|nil changes the settings before they are used, with the names of the spawn_defs file
 ---@field defs PveSpawnerDefs|nil
+---@field seaFrom number|nil the map is sea from this x on, 50 deep; all is land 100 high when nil
 ---@field gametypes table<string, boolean>|nil over the ones of the mode, such as { IsScavengers = true }
 ---@field startPosType integer|nil Game.startPosType, 2 when nil. With another one the start boxes are as in the start script while the gadget loads, and the whole map from Initialize on: game_startbox_config.lua widens them
 
@@ -140,8 +145,37 @@ end
 ---@field maxUnits integer unit cap of every team
 ---@field chatActions table<string, function> what the gadget has registered for /luarules
 ---@field kills table<UnitID, { selfDestruct: boolean, reclaimed: boolean }> by DestroyUnit
+---@field isScum fun(x: number, y: number, z: number): boolean what GG.IsPosInRaptorScum answers, false everywhere until a spec replaces it
+---@field typeLimits table<UnitDefID, integer> for GG.UnitTypeLimits.IsAtLimit
+---@field power { pve: number, players: number } peak power of the PvE team and total of the players, 1000 each
+---@field effects { frame: integer, [integer]: any }[] scavengers only: name and arguments of the calls of GG.X in EFFECTS, and of SpawnCEG and PlaySoundFile
 ---@field load fun(self: PveGame): any what the gadget file returns
 ---@field reload fun(self: PveGame) as /luarules reload
+
+-- functions of GG, all called for how things look but the last two
+local EFFECTS = {
+	"ScavengersSpawnEffectUnitID",
+	"ScavengersSpawnEffectUnitDefID",
+	"SpawnEnvironmentalLightning",
+	"ComSpawnDefoliate",
+	"SetWantedCloaked",
+	"addUnitToCaptureDecay",
+}
+
+local function recordEffects(game, engine)
+	game.effects = {}
+	local function record(name)
+		return function(...)
+			game.effects[#game.effects + 1] = { frame = game.frame, name, ... }
+		end
+	end
+	for _, name in ipairs(EFFECTS) do
+		game.env.GG[name] = record(name)
+	end
+	for _, name in ipairs({ "SpawnCEG", "PlaySoundFile" }) do
+		game.env.Spring[name] = rawget(engine, name) or record(name)
+	end
+end
 
 ---A new game with a commander for the player, and no gadget yet.
 ---@param modeName "raptors"|"scavengers"
@@ -150,7 +184,11 @@ end
 function PveSupport.newWorld(modeName, setup)
 	setup = setup or {}
 	local engine = table.copy(setup.engine or {})
-	if setup.devKey then
+	local devKey = setup.devKey
+	if devKey == nil then
+		devKey = modeName == "scavengers"
+	end
+	if devKey then
 		local options = setmetatable({ pve_rework = "1" }, { __index = PveSpawner.modOptions(setup.options) })
 		engine.GetModOptions = function()
 			return options
@@ -213,6 +251,61 @@ function PveSupport.newWorld(modeName, setup)
 		or function(teamID)
 			return game.maxUnits, #game:unitsOf(teamID)
 		end
+	springFunctions.GetUnitRulesParam = rawget(engine, "GetUnitRulesParam")
+		or function(unitID, name)
+			return (game.units[unitID].rulesParams or {})[name]
+		end
+	springFunctions.GetGroundHeight = rawget(engine, "GetGroundHeight")
+		or function(x)
+			return setup.seaFrom and x >= setup.seaFrom and -50 or 100
+		end
+	springFunctions.GetUnitPosition = rawget(engine, "GetUnitPosition")
+		or function(unitID)
+			local unit = game.units[tonumber(unitID)]
+			if unit then
+				return unit.x, setup.seaFrom and springFunctions.GetGroundHeight(unit.x, unit.z) or 100, unit.z
+			end
+		end
+	springFunctions.GetUnitHealth = rawget(engine, "GetUnitHealth")
+		or function(unitID) -- a number as text will do
+			local unit = game.units[tonumber(unitID)]
+			if unit then
+				return unit.health, unit.def.health, 0, unit.capture or 0, 1
+			end
+		end
+	local setUnitHealth = springFunctions.SetUnitHealth
+	springFunctions.SetUnitHealth = function(unitID, health)
+		local unit = game.units[tonumber(unitID)]
+		if unit and type(health) == "table" and health.capture then
+			unit.capture = health.capture
+		end
+		setUnitHealth(unitID, health)
+	end
+
+	local GG = env.GG
+	game.isScum = function()
+		return false
+	end
+	GG.IsPosInRaptorScum = function(x, y, z)
+		assert(x and y and z, "IsPosInRaptorScum needs a position")
+		return game.isScum(x, y, z)
+	end
+	game.typeLimits = {}
+	GG.UnitTypeLimits.IsAtLimit = function(teamID, unitDefID)
+		local limit = game.typeLimits[unitDefID]
+		return limit ~= nil and #game:unitsOf(teamID, unitDefID) >= limit
+	end
+	game.power = { pve = 1000, players = 1000 }
+	GG.PowerLib.TeamPeakPower = function(teamID)
+		return teamID == PveSpawner.PVE_TEAM and game.power.pve or game.power.players
+	end
+	GG.PowerLib.TotalPlayerTeamsPower = function()
+		return game.power.players
+	end
+	if modeName == "scavengers" then
+		recordEffects(game, engine)
+	end
+
 	local transferUnit = game.transferUnit
 	function game:transferUnit(unitID, newTeam) -- the engine asks the gadget first
 		local unit = self.units[unitID]

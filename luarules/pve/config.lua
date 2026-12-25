@@ -40,6 +40,7 @@ local mathRandom = math.random
 ---@field defaultWave PveDefaultWave
 ---@field earlyWave PveEarlyWave|nil
 ---@field offWave { air: boolean|nil, healers: boolean|nil }|nil what a squad between the waves can also be or bring
+---@field earlyBasicSquads boolean|nil a super squad can also be a basic one; for waves.lua
 
 ---@param range PveRange
 ---@return number
@@ -97,7 +98,8 @@ local WAVE_SETTINGS = {
 local WAVE_TYPE_REQUIRED = { name = isString, firstCooldown = isWholeRange, cooldown = isWholeRange }
 local WAVE_TYPE_OPTIONAL = table.merge({ minAnger = isNumber }, WAVE_SETTINGS)
 local WAVE_RULES_REQUIRED = { baseCooldown = isWholeRange, defaultWave = isTable }
-local WAVE_RULES_OPTIONAL = { healerChance = isNumber, earlyWave = isTable, offWave = isTable }
+local WAVE_RULES_OPTIONAL =
+	{ healerChance = isNumber, earlyWave = isTable, offWave = isTable, earlyBasicSquads = isBoolean }
 local EARLY_WAVE_REQUIRED = {
 	belowAnger = isNumber,
 	multiplierPerAnger = isNumber,
@@ -105,6 +107,79 @@ local EARLY_WAVE_REQUIRED = {
 	waveAirPercentage = isNumber,
 }
 local OFF_WAVE_OPTIONAL = { air = isBoolean, healers = isBoolean }
+
+-- What load() needs of a spawn_defs file, by the neutral names. squads.lua looks into the squad roles.
+local SECTIONS = {
+	difficulties = isTable,
+	difficultyParameters = isTable,
+	teamDeathScaling = isTable,
+	squadSpawnOptionsTable = isTable,
+	behaviours = isTable,
+	minions = isTable,
+	turrets = isTable,
+	waveTypes = isTable,
+	waveRules = isTable,
+	squadRoles = isTable,
+	squadRoleOdds = isTable,
+	loneRoleOdds = isTable,
+	randomTargetSpread = isNumber,
+	targetWeights = isTable,
+	placement = isTable,
+	burrowUnitsList = isTable,
+	burrowRules = isTable,
+	friendlyFire = isBoolean,
+	roundsAggression = isBoolean,
+	berserkSpread = isNumber,
+	buildingAngerShare = isNumber,
+	economyScale = isNumber,
+	difficulty = isNumber,
+	defaultFirestate = isNumber,
+	airStartAnger = isNumber,
+	bossFightWaveSizeScale = isNumber,
+	spawnMultiplier = isNumber,
+	spawnSquare = isNumber,
+	spawnSquareIncrement = isNumber,
+	burrowSize = isNumber,
+	burrowSpawnType = isString,
+}
+local HIGH_VALUE_SECTIONS = { highValueTargets = isTable, highValueChance = isNumber, highValueChanceMax = isNumber }
+local BOSS_RULES_REQUIRED = {
+	staggerDivisor = function(value)
+		return value == "count" or value == "root"
+	end,
+	extraPerLoop = isNumber,
+	earlySpawnDelay = isNumber,
+	minionBursts = isNumber,
+}
+local BOSS_RULES_OPTIONAL = { isBurrow = isBoolean, escorts = isTable }
+local BURROW_RULES_REQUIRED = { spawnBoxLead = isTable, neverOnScum = isTable, avoidsShores = isBoolean }
+local BURROW_UNIT_REQUIRED = { minAnger = isNumber, maxAnger = isNumber }
+local BURROW_UNIT_OPTIONAL = { chance = isNumber }
+local AREAS = { scum = true, startbox = true, spawnbox = true }
+local SENSORS = { los = true, air = true, radar = true }
+local STEP_REQUIRED = {
+	area = function(value)
+		return AREAS[value] == true
+	end,
+	tries = isNumber,
+}
+local STEP_OPTIONAL = {
+	hideFrom = function(value)
+		for _, sensor in ipairs(value) do
+			if not SENSORS[sensor] then
+				return false
+			end
+		end
+		return #value > 0
+	end,
+	ownLos = isBoolean,
+	flatRadius = isNumber,
+	freeRadius = isNumber,
+	hideRadius = isNumber,
+	edgeRadius = isNumber,
+}
+-- placement needs steps for turrets, and for each start placement: the mod option can ask for the first three
+local PLACEMENTS = { "initialbox", "alwaysbox", "avoid", "initialbox_post", "turret" }
 
 ---@param where string for the error
 ---@param row table
@@ -376,12 +451,59 @@ local function buildRoles(squadRoles)
 	return roleByName, roleOfDef
 end
 
+---Stops the load with the reason when a setting is missing or wrong, not in the middle of a game.
+---@param config PveConfig
+local function checkSections(config)
+	local function checkSection(name, isValid)
+		local value = config[name]
+		if not isValid(value) then
+			error(("spawn_defs: the setting %s is %s"):format(name, value == nil and "missing" or "wrong"))
+		end
+	end
+	for name, isValid in pairs(SECTIONS) do
+		checkSection(name, isValid)
+	end
+	if config.highValueTargets then
+		for name, isValid in pairs(HIGH_VALUE_SECTIONS) do
+			checkSection(name, isValid)
+		end
+	end
+	if config.bossName then
+		checkSection("bossRules", isTable)
+		checkFields("bossRules", config.bossRules, BOSS_RULES_REQUIRED, BOSS_RULES_OPTIONAL)
+	end
+	checkFields("burrowRules", config.burrowRules, BURROW_RULES_REQUIRED, {})
+	for name, row in pairs(config.burrowUnitsList) do
+		if not UnitDefNames[name] then
+			error(("spawn_defs: burrowUnitsList has an unknown unit %s"):format(name))
+		end
+		checkFields(name, row, BURROW_UNIT_REQUIRED, BURROW_UNIT_OPTIONAL)
+	end
+	if config.burrowOrder then
+		local order = table.copy(config.burrowOrder)
+		table.sort(order)
+		if table.concat(order, " ") ~= table.concat(table.sortedKeys(config.burrowUnitsList), " ") then
+			error("spawn_defs: burrowOrder does not have the same units as burrowUnitsList")
+		end
+	end
+	for _, name in ipairs(PLACEMENTS) do
+		local steps = config.placement[name]
+		if not steps or #steps == 0 then
+			error(("spawn_defs: placement has no steps for %s"):format(name))
+		end
+		for i, step in ipairs(steps) do
+			checkFields(("step %d of the placement %s"):format(i, name), step, STEP_REQUIRED, STEP_OPTIONAL)
+		end
+	end
+end
+
 ---The settings of a mode, with neutral names in the config, its difficulty rows and its turret rows.
 ---@param modeRow PveMode
 ---@return PveConfig
 local function loadConfig(modeRow)
 	local config = require(modeRow.config)
 	useNeutralNames(config, modeRow.configNames)
+	checkSections(config)
 	for _, row in pairs(config.difficultyParameters) do
 		useNeutralNames(row, modeRow.configNames)
 	end
@@ -391,9 +513,7 @@ local function loadConfig(modeRow)
 	end
 	config.gracePeriodInitial = config.gracePeriod
 	config.squadPools = buildSquadPools(config.squadSpawnOptionsTable)
-	if config.squadRoles then
-		config.roleByName, config.roleOfDef = buildRoles(config.squadRoles)
-	end
+	config.roleByName, config.roleOfDef = buildRoles(config.squadRoles)
 	return config
 end
 

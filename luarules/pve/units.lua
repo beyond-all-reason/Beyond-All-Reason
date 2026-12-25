@@ -21,12 +21,15 @@ return function(pve)
 	local GiveOrderToUnit = Spring.GiveOrderToUnit
 	local CreateUnit = Spring.CreateUnit
 	local DestroyUnit = Spring.DestroyUnit
+	local TransferUnit = Spring.TransferUnit
+	local GetUnitBuildFacing = Spring.GetUnitBuildFacing
 	local SetUnitExperience = Spring.SetUnitExperience
 
 	local mRandom = math.random
 	local mathCeil = math.ceil
 	local mathClamp = math.clamp
 	local mathMax = math.max
+	local mathMin = math.min
 
 	local MAP_MARGIN = 16 -- the engine drops orders to places off the map, and still returns true
 	local MAX_X = Game.mapSizeX - MAP_MARGIN ---@type integer
@@ -121,6 +124,27 @@ return function(pve)
 		return true
 	end
 
+	function pve.takeUnit(unitID)
+		if GetUnitIsDead(unitID) ~= false or pve.getFreeSlots(true) == 0 then
+			return false
+		end
+		TransferUnit(unitID, pveTeamID, false)
+		return pve.isPveUnit(unitID)
+	end
+
+	function pve.replaceUnit(unitID, unitDefID)
+		if not pve.isPveUnit(unitID) or (unitDefID and pve.getFreeSlots(true) == 0) then
+			return nil
+		end
+		local x, y, z = GetUnitPosition(unitID)
+		---@cast x number
+		---@cast y number
+		---@cast z number
+		local facing = GetUnitBuildFacing(unitID)
+		pve.killUnit(unitID, true, true)
+		return unitDefID and pve.createUnit(unitDefID, x, y, z, facing, true)
+	end
+
 	function pve.killQueued(unitID)
 		local squad = pve.squadsTable[pve.unitSquadTable[unitID]]
 		if not squad or not squad.squadExpired then
@@ -164,11 +188,17 @@ return function(pve)
 		end)
 	end
 
+	local isHighValue = config.highValueTargets or {}
+	local highValueTargets = SetListUtilities.NewSetList() --[[@as SetList]] -- those of them that stand
+
 	local function addTarget(unitID, unitDefID)
 		local list = targetListOfDef[unitDefID]
 		if list then
 			list.units:Add(unitID)
 			targetListOfUnit[unitID] = list
+			if isHighValue[unitDefID] then
+				highValueTargets:Add(unitID)
+			end
 		end
 	end
 
@@ -176,6 +206,7 @@ return function(pve)
 		local list = targetListOfUnit[unitID]
 		if list then
 			list.units:Remove(unitID)
+			highValueTargets:Remove(unitID)
 			targetListOfUnit[unitID] = nil
 			pve.refreshSquadsTargeting(unitID)
 		end
@@ -196,6 +227,13 @@ return function(pve)
 		end
 		if totalWeight == 0 then
 			return nil
+		end
+		if highValueTargets.count > 0 then
+			local chance = mathMin(config.highValueChanceMax, highValueTargets.count * config.highValueChance)
+			local target = mRandom() <= chance and getRandomTarget(highValueTargets)
+			if target then
+				return target
+			end
 		end
 		for _ = 1, 10 do
 			local random = mRandom() * totalWeight
@@ -261,6 +299,9 @@ return function(pve)
 	end
 
 	function pve.onUnitCreated(unitID, unitDefID, teamID)
+		if GetUnitIsDead(unitID) ~= false then
+			return -- another gadget destroyed it on creation, and its UnitDestroyed came first
+		end
 		if teamID == pveTeamID then
 			joinPveTeam(unitID, unitDefID, false)
 		else
@@ -301,6 +342,9 @@ return function(pve)
 		if pve.captureCandidates then
 			pve.captureCandidates:Remove(unitID)
 		end
+		if mode.forgetUnit then
+			mode.forgetUnit(unitID)
+		end
 		removeTarget(unitID)
 	end
 
@@ -329,6 +373,9 @@ return function(pve)
 						pve.bossIDs[unitID] = true
 						pve.bosses.statuses[tostring(unitID)] = {}
 						pve.nSpawnedBosses = pve.nSpawnedBosses + 1
+						if config.bossRules.isBurrow then
+							pve.burrows[unitID] = true
+						end
 					end
 				end
 			end

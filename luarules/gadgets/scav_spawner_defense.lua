@@ -12,7 +12,11 @@ function gadget:GetInfo()
 	}
 end
 
-if BAR.Utilities.Gametype.IsScavengers() and not BAR.Utilities.Gametype.IsRaptors() then
+if
+	BAR.Utilities.Gametype.IsScavengers()
+	and not BAR.Utilities.Gametype.IsRaptors()
+	and Spring.GetModOptions().pve_rework ~= "1"
+then
 	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Scav Defense Spawner Activated!")
 else
 	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Scav Defense Spawner Deactivated!")

@@ -19,10 +19,12 @@ describe("pve squads", function()
 	local pve ---@type PveContext
 	local MOVE, FIGHT, STOP
 
-	local function newGame(setup)
+	---@param setup PveGameSetup|nil
+	---@param modeName "raptors"|"scavengers"|nil
+	local function newGame(setup, modeName)
 		setup = setup or {}
 		setup.files = { "squads" }
-		game = PveSupport.newGame("raptors", setup)
+		game = PveSupport.newGame(modeName or "raptors", setup)
 		pve = game.pve
 		MOVE, FIGHT, STOP = game.env.CMD.MOVE, game.env.CMD.FIGHT, game.env.CMD.STOP
 		game:runTo(1) -- the start units are gone
@@ -50,7 +52,7 @@ describe("pve squads", function()
 	local function createSquad(count, role, name)
 		local unitIDs = createUnits(count, name)
 		local squadID = pve.createSquad({ units = { unpack(unitIDs) }, role = role })
-		squadRow(squadID).squadRegroupEnabled = pve.config.roleByName[role].regroup == true -- not one in five
+		squadRow(squadID).squadRegroupEnabled = pve.config.roleByName[role].regroup ~= nil -- not only four in five
 		return squadID, unitIDs
 	end
 
@@ -194,6 +196,9 @@ describe("pve squads", function()
 				end,
 				["assault has a wrong life: nil"] = function(config)
 					config.squadRoles[2].life = nil
+				end,
+				["raid has a wrong regroup: true"] = function(config)
+					config.squadRoles[1].regroup = true
 				end,
 				["unknown role raider"] = function(config)
 					config.squadRoleOdds.raider = 5
@@ -734,6 +739,208 @@ describe("pve squads", function()
 			game:runTo(3000 + 61 * 30)
 			pve.onUnitFought(first[1], game.commanderID)
 			assert.same({ 10, -3 }, lives())
+		end)
+	end)
+
+	describe("of scavengers", function()
+		local RESURRECT, CAPTURE, REPAIR, STOP
+		local CORNERS = { { 200, 200 }, { 3900, 200 }, { 200, 3900 }, { 3900, 3900 } }
+		local given ---@type table[] arguments of pve.giveOrder
+
+		local function newScavGame(setup)
+			newGame(setup, "scavengers")
+			local CMD = game.env.CMD
+			RESURRECT, CAPTURE, REPAIR, STOP = CMD.RESURRECT, CMD.CAPTURE, CMD.REPAIR, CMD.STOP
+			game:destroyUnit(game.commanderID)
+			for _, corner in ipairs(CORNERS) do
+				game:createUnit("armsolar", corner[1], corner[2], PLAYER_TEAM)
+			end
+			given = {}
+			local giveOrder = pve.giveOrder
+			pve.giveOrder = function(...)
+				given[#given + 1] = { ... }
+				return giveOrder(...)
+			end
+		end
+
+		before_each(function()
+			newScavGame()
+		end)
+
+		it("have the roles that units had before", function()
+			local ROLES = {
+				armpw_scav = "none",
+				armbanth_scav = "none",
+				scavengerbossv5_scav = "none",
+				armaak_scav = "artillery", -- also a skirmisher and a coward
+				squadarmpwt4_scav = "artillery",
+				armblade_scav = "aircraft",
+				armvadert4_scav = "kamikaze",
+				scavmist_scav = "kamikaze",
+				armrectr_scav = "healer",
+				corcom_scav = "healer",
+				legdecomlvl10_scav = "healer",
+				armaca_scav = "healer", -- flies, and was an aircraft
+				cormandot4_scav = "roamer",
+			}
+			local found = {}
+			for name in pairs(ROLES) do
+				local role = pve.config.roleOfDef[idOf(name)]
+				found[name] = role and role.name or "none"
+			end
+			assert.same(ROLES, found)
+		end)
+
+		it("have the lives that squads had before, and gather every time", function()
+			for _, case in ipairs({ { 1, 10, 100, 20 }, { 1.25, 13, 125, 25 } }) do
+				newScavGame({ options = { scav_spawntimemult = case[1] } })
+				local _, short, long, healer = unpack(case)
+				local lives = { raid = short, assault = short, artillery = short, roamer = short }
+				lives.kamikaze, lives.aircraft, lives.healer = long, long, healer
+				local found = {}
+				for _, role in ipairs(pve.config.squadRoles) do
+					local canRegroup = role.name == "raid" or role.name == "assault"
+					for _ = 1, 50 do
+						local squad = squadRow(pve.createSquad({ units = {}, role = role.name }))
+						found[role.name] = squad.squadLife
+						assert.equal(canRegroup, squad.squadRegroupEnabled)
+					end
+				end
+				assert.same(lives, found)
+			end
+		end)
+
+		it("go up to 256 elmos beside the target of their squad, or of a random one", function()
+			local ORDERS = {
+				raid = { MOVE, 1 },
+				assault = { FIGHT, 1 },
+				artillery = { FIGHT, 1 },
+				kamikaze = { MOVE, 1 },
+				aircraft = { FIGHT, 4 },
+				roamer = { MOVE, 4 },
+			}
+			for role, expected in pairs(ORDERS) do
+				local _, unitIDs = createSquad(60, role, "armpw_scav")
+				local corners, isSpread = {}, false
+				for _, order in ipairs(ordersOf(1)) do
+					assert.equal(expected[1], order.cmdID)
+					local x, z = order.params[1], order.params[3]
+					local cornerX, cornerZ = x < 2048 and 200 or 3900, z < 2048 and 200 or 3900
+					assertAround(cornerX, cornerZ, 256 + 32, order)
+					isSpread = isSpread or math.abs(x - cornerX) > 64
+					corners[cornerX .. " " .. cornerZ] = true
+				end
+				assert.equal(expected[2], table.count(corners), role)
+				assert.is_true(isSpread, role)
+				for _, unitID in ipairs(unitIDs) do
+					game:destroyUnit(unitID)
+				end
+			end
+		end)
+
+		it("heal: some of three jobs, all wrecks, and then a fight", function()
+			local _, unitIDs = createSquad(400, "healer", "armrectr_scav")
+			pve.orderQueue.perFrame = 10000
+			given = {} -- without the state orders
+			ordersOf(1)
+
+			local byUnit = {}
+			for _, order in ipairs(given) do
+				byUnit[order[1]] = byUnit[order[1]] or {}
+				table.insert(byUnit[order[1]], order)
+			end
+			local jobs = { [RESURRECT] = 0, [CAPTURE] = 0, [REPAIR] = 0 }
+			local ranks = { [RESURRECT] = 1, [CAPTURE] = 2, [REPAIR] = 3 }
+			for _, unitID in ipairs(unitIDs) do
+				local orders = byUnit[unitID]
+				assert.same({ unitID, STOP }, orders[1])
+				for i = 2, #orders do
+					local _, cmdID, x, y, z, radius, options = unpack(orders[i], 1, 7)
+					assert.is_true(x ~= nil and y ~= nil and z ~= nil)
+					assert.equal(i < #orders and 20000 or nil, radius)
+					assert.same({ "shift" }, options)
+					if i < #orders - 1 then
+						jobs[cmdID] = jobs[cmdID] + 1
+						local lastRank = i > 2 and ranks[orders[i - 1][2]] or 0
+						assert.is_true(ranks[cmdID] > lastRank)
+					end
+				end
+				assert.equal(RESURRECT, orders[#orders - 1][2])
+				assert.equal(FIGHT, orders[#orders][2])
+			end
+			for _, count in pairs(jobs) do
+				assert.near(300, count, 50)
+			end
+		end)
+
+		it("heal at the cost of all their orders", function()
+			createSquad(200, "healer", "armrectr_scav")
+			local frames = 0
+			while pve.orderQueue.pending > 0 do
+				given = {}
+				ordersOf(1)
+				assert.is_true(#given < 100 + 6)
+				frames = frames + 1
+			end
+			assert.is_true(frames >= 10 and frames <= 12) -- 5.25 orders for each
+		end)
+
+		it("are not needed for the order of a role", function()
+			local EXPECTED = {
+				armpw_scav = { MOVE },
+				armaak_scav = { FIGHT },
+				armblade_scav = { FIGHT },
+				armvadert4_scav = { MOVE },
+				cormandot4_scav = { MOVE },
+				armaca_scav = { STOP, FIGHT },
+				corcom_scav = { STOP, FIGHT },
+			}
+			for name in pairs(EXPECTED) do
+				createUnits(20, name)
+			end
+			ordersOf(120)
+			local first, last = {}, {}
+			for _, order in ipairs(given) do
+				if order[2] ~= game.env.CMD.FIRE_STATE and order[2] < 1000 then
+					first[order[1]] = first[order[1]] or order[2]
+					last[order[1]] = order[2]
+				end
+			end
+			assert.equal(20 * table.count(EXPECTED), table.count(first))
+			for unitID, cmdID in pairs(first) do
+				local name = game.units[unitID].def.name
+				local expected = EXPECTED[name]
+				assert.same({ expected[1], expected[#expected] }, { cmdID, last[unitID] }, name)
+			end
+		end)
+
+		it("have a new target when theirs is captured", function()
+			local squadID, unitIDs = createSquad(5, "raid", "armpw_scav")
+			ordersOf(1)
+			for _ = 1, #CORNERS - 1 do
+				local target = pve.unitTargetPool[squadID]
+				game:transferUnit(target, PVE_TEAM)
+				assert.are_not.equal(target, pve.unitTargetPool[squadID])
+				assert.equal(PLAYER_TEAM, game.units[pve.unitTargetPool[squadID]].team)
+				assert.same(unitIDs, orderedUnits(ordersOf(1)))
+			end
+		end)
+
+		it("go for every building but walls, all with the same odds", function()
+			local weights, highValueTargets = pve.config.targetWeights, pve.config.highValueTargets
+			for name, weight in pairs({ armsolar = 1, armfus = 1, armllt = 1, armmine1 = 1 }) do
+				assert.equal(weight, weights[idOf(name)], name)
+			end
+			-- factories have canMove, and were no targets before
+			for _, name in ipairs({ "armdrag", "corfort", "armpw", "armcom", "armca", "armlab" }) do
+				assert.is_nil(weights[idOf(name)], name)
+			end
+			assert.is_not_nil(highValueTargets[idOf("armfus")])
+			for unitDefID in pairs(highValueTargets) do
+				assert.equal(1, weights[unitDefID], UNITS.byID[unitDefID].name)
+			end
+			assert.equal(0.15, pve.config.highValueChance)
+			assert.equal(0.75, pve.config.highValueChanceMax)
 		end)
 	end)
 end)

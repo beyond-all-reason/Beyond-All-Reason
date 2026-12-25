@@ -78,7 +78,7 @@ return function(pve)
 		local specialRandom = mRandom(1, 100)
 		local isAir = anger > config.airStartAnger and airRandom <= waveParameters.waveAirPercentage
 		local isSpecial = specialRandom <= waveParameters.waveSpecialPercentage
-		local isSuperSquad = isSpecial and specialRandom <= 1
+		local isSuperSquad = specialRandom <= 1 and (isSpecial or config.waveRules.earlyBasicSquads)
 		local kind = isSpecial and "special" or "basic"
 		local squad = PveConfig.pickSquad(config.squadPools, kind, isAir, surface, anger, isSuperSquad)
 		return squad and pve.queueSquad(burrowID, squad) or 0
@@ -135,11 +135,11 @@ return function(pve)
 		for _, name in ipairs(list.names) do
 			local options = list.options[name]
 			if
-				mRandom() <= config.spawnChance
-				and mRandom(1, #list.names) == 1
-				and not list.sent[name]
+				not list.sent[name]
 				and options.minAnger <= anger
 				and options.maxAnger >= anger
+				and mRandom() <= config.spawnChance
+				and mRandom(1, #list.names) == 1
 				and GetTeamUnitDefCount(pveTeamID, UnitDefNames[name].id) < options.maxAlive
 			then
 				list.sent[name] = true

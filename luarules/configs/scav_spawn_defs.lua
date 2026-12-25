@@ -213,12 +213,16 @@ local tierConfiguration = { -- Double maxSquadSize for special squads
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
 
+-- The units that send squads. minAnger and maxAnger are exclusive.
 local BurrowUnitsList = {
 	scavbeacon_t1_scav = { minAnger = tierConfiguration[1].minAnger, maxAnger = tierConfiguration[2].maxAnger },
 	scavbeacon_t2_scav = { minAnger = tierConfiguration[2].minAnger, maxAnger = tierConfiguration[3].maxAnger },
 	scavbeacon_t3_scav = { minAnger = tierConfiguration[3].minAnger, maxAnger = tierConfiguration[5].maxAnger },
 	scavbeacon_t4_scav = { minAnger = tierConfiguration[4].minAnger, maxAnger = tierConfiguration[7].maxAnger },
 }
+-- All of them: the first one that tech anger allows and that passes a roll against spawnChance of the difficulty is
+-- placed, so a later one comes less often.
+local burrowOrder = { "scavbeacon_t3_scav", "scavbeacon_t1_scav", "scavbeacon_t4_scav", "scavbeacon_t2_scav" }
 
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
@@ -3063,6 +3067,55 @@ local teamDeathScaling = {
 	waves = 0, -- wave size, minimum and maximum units, burrow limit
 	limits = 1, -- turret limits, commander counts, minimum burrows during grace
 }
+-- A beacon that players destroy raises the aggression by angerBonus of the difficulty, any other building by this part of it
+local buildingAngerShare = 0
+local roundsAggression = true -- boss anger is rounded up: true with what aggression added to it, false before that is added
+
+-- Where beacons are placed, by the mod option scav_scavstart, and turrets.
+-- The steps are done in order, each with that many random places, until one is flat, without units and as the step asks.
+-- area: "scum" and "spawnbox" can be anywhere on them, "startbox" is the start box that the host gave the scavengers.
+-- "spawnbox" is that box too, larger as burrowRules says. It is the whole map when the host chose "avoid", but not when
+-- "avoid" is used because the players do not choose their places in game.
+-- hideFrom: sensors of the players that must not see the place.
+-- ownLos: true when the scavengers must see the place, false when they must not, so that beacons spread out.
+local anySensor = { "los", "air", "radar" }
+local placement = {
+	initialbox = {
+		{ area = "spawnbox", tries = 1000, hideFrom = anySensor, ownLos = false },
+		{ area = "startbox", tries = 100 },
+	},
+	avoid = {
+		{ area = "spawnbox", tries = 100, hideFrom = anySensor },
+		{ area = "spawnbox", tries = 100, hideFrom = { "los", "air" } },
+		{ area = "spawnbox", tries = 100, hideFrom = { "los" } },
+	},
+	turret = {},
+}
+placement.alwaysbox = placement.initialbox
+placement.initialbox_post = placement.initialbox -- what "initialbox" turns into after the grace period
+-- A step ends with the first good place. When it is land for a turret of the sea, or the other way round, the next step
+-- tries again. Fewer steps with more tries would give more turrets of the surface that the scum has little of.
+for i = 1, 11 do
+	placement.turret[i] = { area = "scum", tries = 5, hideFrom = anySensor }
+end
+
+local burrowRules = {
+	-- By scav_scavstart: the spawnbox grows with tech anger, as if that was so many points higher. Without a number it does not.
+	spawnBoxLead = { initialbox = 15, initialbox_post = 15 },
+	neverOnScum = {}, -- by scav_scavstart: true keeps beacons off the scum all game, else they do so for most of the grace period
+	avoidsShores = true, -- true: a place that is partly land and partly sea, or in deadly water, is not taken
+}
+
+local bossRules = {
+	isBurrow = true, -- true: squads come from a boss as from a beacon, and it counts as one
+	staggerDivisor = "root", -- the damage that staggers is divided by the square "root" of the number of bosses, or by their "count"
+	extraPerLoop = 1, -- more bosses each time an endless game starts over
+	earlySpawnDelay = 60, -- seconds after the grace period, from then on a boss also comes when one beacon or none is left
+	minionBursts = 0, -- how many times it calls minions at once, multiplied by bossSpawnMult of the difficulty
+}
+
+local friendlyFire = true -- true: all scavengers can hurt each other, false: only those in ALLOWFRIENDLYFIRE hurt others
+local berserkSpread = 256 -- a BERSERK scavenger goes to a place this near to its enemy, along x and z
 
 -- The first type from the top that is off cooldown and passes a roll against spawnChance of the difficulty is the wave:
 -- the order matters, a lower row comes less often. When none passes, or a row leaves a field out, defaultWave counts.
@@ -3146,7 +3199,64 @@ local waveRules = {
 		waveSpecialPercentage = 0,
 		waveAirPercentage = 20,
 	},
+	offWave = { air = true, healers = true }, -- squads between the waves can be aircraft, and healers can come with them
+	earlyBasicSquads = true, -- one squad in 100 can be a super squad, also when it is a basic one
 }
+
+-- What a squad does. A unit named by several rows has the role of the last one. Only units and regroup can be left out.
+-- order: MOVE runs past enemies, FIGHT stops for them, HEAL resurrects, captures and repairs before it fights
+-- (squadOrders in luarules/pve/squads.lua).
+-- target: "squad" goes where its squad goes, "random" to another place with every order.
+-- life: waves until the squad is removed, longer when it is fighting then.
+-- regroup: this share of the squads gathers whenever they got scattered.
+local spawnTimeMult = Spring.GetModOptions().scav_spawntimemult
+local squadRoles = {
+	{ name = "raid", order = "MOVE", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = 1 },
+	{ name = "assault", order = "FIGHT", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = 1 },
+	{
+		name = "artillery",
+		units = scavBehaviours.ARTILLERY,
+		order = "FIGHT",
+		target = "squad",
+		life = math.ceil(10 * spawnTimeMult),
+	},
+	{ name = "aircraft", units = "canFly", order = "FIGHT", target = "random", life = math.ceil(100 * spawnTimeMult) },
+	{
+		name = "kamikaze",
+		units = scavBehaviours.KAMIKAZE,
+		order = "MOVE",
+		target = "squad",
+		life = math.ceil(100 * spawnTimeMult),
+	},
+	{ -- after the aircraft, so that flying constructors heal
+		name = "healer",
+		units = scavBehaviours.HEALER,
+		order = "HEAL",
+		target = "random",
+		life = math.ceil(20 * spawnTimeMult),
+	},
+	{
+		name = "roamer",
+		units = scavBehaviours.ALWAYSMOVE,
+		order = "MOVE",
+		target = "random",
+		life = math.ceil(10 * spawnTimeMult),
+	},
+}
+local squadRoleOdds = { raid = 60, assault = 40 } -- squads of units that no row names
+local loneRoleOdds = { raid = 100 } -- the same for units without a squad
+local randomTargetSpread = 256 -- a unit with a random target goes to a place this near to it, along x and z
+
+-- Squads go for buildings, all with the same odds, never for walls.
+local targetWeights = {}
+for unitDefID, unitDef in ipairs(UnitDefs) do
+	if not unitDef.canMove and not unitDef.modCategories.object and not unitDef.customParams.objectify then
+		targetWeights[unitDefID] = 1
+	end
+end
+-- But one of highValueTargets is picked with this chance for each of them that stands, up to the maximum.
+local highValueChance = 0.15
+local highValueChanceMax = 0.75
 
 local highValueTargetsNames = { -- Priority targets for Scav. Must be immobile to prevent issues.
 	-- T2 Energy
@@ -3209,6 +3319,7 @@ local config =
 		difficulty = difficulty,
 		difficulties = difficulties,
 		burrowUnitsList = BurrowUnitsList, -- burrow unit name
+		burrowOrder = burrowOrder,
 		scavSpawnMultiplier = Spring.GetModOptions().scav_spawncountmult,
 		burrowSpawnType = Spring.GetModOptions().scav_scavstart,
 		swarmMode = Spring.GetModOptions().scav_swarmmode,
@@ -3225,10 +3336,24 @@ local config =
 		airStartAnger = airStartAnger,
 		waveTypes = waveTypes,
 		waveRules = waveRules,
+		squadRoles = squadRoles,
+		squadRoleOdds = squadRoleOdds,
+		loneRoleOdds = loneRoleOdds,
+		randomTargetSpread = randomTargetSpread,
+		targetWeights = targetWeights,
 		highValueTargets = highValueTargets,
+		highValueChance = highValueChance,
+		highValueChanceMax = highValueChanceMax,
 		bossFightWaveSizeScale = bossFightWaveSizeScale,
 		defaultScavFirestate = defaultScavFirestate,
 		teamDeathScaling = teamDeathScaling,
+		buildingAngerShare = buildingAngerShare,
+		roundsAggression = roundsAggression,
+		placement = placement,
+		burrowRules = burrowRules,
+		bossRules = bossRules,
+		friendlyFire = friendlyFire,
+		berserkSpread = berserkSpread,
 		tierConfiguration = tierConfiguration,
 		economyScale = economyScale,
 	}

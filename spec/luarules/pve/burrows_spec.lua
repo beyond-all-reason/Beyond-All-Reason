@@ -15,6 +15,7 @@ local POLYGON_BOXES = base64.Encode(
 		.. '{"poly":[{"x":100,"y":0},{"x":200,"y":0},{"x":100,"y":200}]}]}'
 )
 local OPTIONS = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 }
+local SCAV_OPTIONS = { scav_difficulty = "epic", scav_graceperiodmult = 0.1, scav_bosstimemult = 0.1 }
 
 local function always(value)
 	return function()
@@ -30,11 +31,13 @@ describe("pve burrows", function()
 
 	---Only units.lua and burrows.lua, past the first frame, which removes every unit of the PvE team.
 	---Hives come only when a spec asks for them, until pve.updateBurrows = updateBurrows.
-	local function newGame(setup)
+	---@param setup PveGameSetup|nil
+	---@param modeName "raptors"|"scavengers"|nil raptors when nil
+	local function newGame(setup, modeName)
 		setup = setup or {}
 		setup.files = { "burrows" }
-		setup.options = table.merge(OPTIONS, setup.options or {})
-		game = PveSupport.newGame("raptors", setup)
+		setup.options = table.merge(modeName == "scavengers" and SCAV_OPTIONS or OPTIONS, setup.options or {})
+		game = PveSupport.newGame(modeName or "raptors", setup)
 		pve = game.pve
 		pve.limitTeamCount = 1 -- as anger.lua counts it
 		updateBurrows = pve.updateBurrows
@@ -83,15 +86,17 @@ describe("pve burrows", function()
 		until not pve.searches[1]
 	end
 
-	---The places of this many hives that are tried one after another, each without the ones before.
+	---The places of this many burrows that are tried one after another, each without the ones before.
 	local function placeHives(tries)
 		local places = {}
 		pve.minBurrows = 1000
 		for _ = 1, tries do
 			updateBurrows()
 			finishSearches()
-			for _, unitID in ipairs(game:unitsOf(PVE_TEAM, UNITS.byName[HIVE].id)) do
-				places[#places + 1] = game.created[unitID]
+			for _, unitID in ipairs(game:unitsOf(PVE_TEAM)) do
+				if pve.burrows[unitID] then
+					places[#places + 1] = game.created[unitID]
+				end
 				game:destroyUnit(unitID)
 			end
 			game:runTo(game.frame + 2)
@@ -1102,7 +1107,7 @@ describe("pve burrows", function()
 
 		it("gives only builders an order", function()
 			local defs = PveSpawner.withUnits(UNITS, {
-				tweaked_nest = { builder = true, workertime = 100, yardmap = "oo", footprintx = 4, footprintz = 4 },
+				tweaked_nest = { builder = true, workertime = 100, footprintx = 4, footprintz = 4 }, -- a factory has a yardmap too
 			})
 			newGame({
 				defs = defs,
@@ -1126,6 +1131,328 @@ describe("pve burrows", function()
 			assert.equal("tweaked_nest", nest.name)
 			assert.equal(game.env.CMD.PATROL, order.cmdID)
 			assert.is_true(math.abs(order.params[1] - nest.x) <= 128 and math.abs(order.params[3] - nest.z) <= 128)
+		end)
+	end)
+
+	describe("of the scavengers", function()
+		local LOW, HIGH = 216, MAP_SIZE - 216 -- places keep off the edge of a box by the spread
+		local GRACE_END = 12
+		local PLAYERS_SEE = 1500 -- players' radar covers the map up to this x
+
+		local ownSight ---@type fun(x: number, z: number): boolean
+
+		-- Beacons stand already, or each failed search would widen the start box, and every type passes its roll
+		local function newScavGame(options, setup)
+			ownSight = always(false)
+			setup = setup or {}
+			setup.options = options
+			setup.engine = table.merge({
+				IsPosInLos = function(x, _, z, allyTeamID)
+					return allyTeamID == PVE_TEAM and ownSight(x, z)
+				end,
+				IsPosInRadar = function(x, _, _, allyTeamID)
+					return allyTeamID == PLAYER_TEAM and x < PLAYERS_SEE
+				end,
+			}, setup.engine or {})
+			newGame(setup, "scavengers")
+			pve.config.spawnChance = 1
+			pve.burrows[1000001], pve.burrows[1000002] = true, true
+		end
+
+		-- The places of the beacons, with the smallest and largest x and z of them
+		local function placeBeacons(tries)
+			local places = placeHives(tries)
+			local range = { minX = MAP_SIZE, maxX = 0, minZ = MAP_SIZE, maxZ = 0 }
+			for _, place in ipairs(places) do
+				assert.is_truthy(place.name:find("^scavbeacon_"))
+				range.minX, range.maxX = math.min(range.minX, place.x), math.max(range.maxX, place.x)
+				range.minZ, range.maxZ = math.min(range.minZ, place.z), math.max(range.maxZ, place.z)
+			end
+			return places, range
+		end
+
+		describe("beacons", function()
+			it("come where nobody sees them, into a box that is larger than the start box from the start", function()
+				newScavGame({ scav_scavstart = "initialbox" })
+				ownSight = function(x)
+					return x > 3000
+				end
+				pve.updateSpawnBox()
+				local places, range = placeBeacons(150)
+				assert.equal(150, #places)
+				local growth = 0.15 * MAP_SIZE
+				assert.is_true(range.minX >= PLAYERS_SEE + LOW and range.minX < MIN_X - 100) -- the corners of the place too
+				assert.is_true(range.maxX <= 3000 - LOW and range.maxX > 2650)
+				assert.is_true(range.minZ < MIN_Z + 100 and range.maxZ > MAX_Z)
+
+				goToSecond(GRACE_END + 10)
+				pve.techAnger = 20
+				placeBeacons(1)
+				assert.equal("initialbox_post", pve.config.burrowSpawnType)
+				newScavGame({ scav_scavstart = "initialbox" }, {
+					engine = { IsPosInRadar = always(false) },
+				})
+				pve.techAnger = 20
+				for _, spawnType in ipairs({ "initialbox", "initialbox_post" }) do
+					pve.config.burrowSpawnType = spawnType
+					pve.updateSpawnBox()
+					_, range = placeBeacons(150)
+					local left = MIN_X - growth - 0.2 * MAP_SIZE + LOW -- a point for each of tech anger
+					assert.is_true(range.minX >= left - 1 and range.minX < left + 120, spawnType .. range.minX)
+				end
+			end)
+
+			it("come into the start box when all of the other is seen, also where players see it", function()
+				for _, second in ipairs({ 1, GRACE_END + 10 }) do
+					newScavGame({ scav_scavstart = "initialbox" }, {
+						engine = { IsPosInRadar = always(true) },
+					})
+					ownSight = always(true)
+					goToSecond(second)
+					pve.techAnger = 50
+					pve.updateSpawnBox()
+					local places = placeBeacons(20)
+					assert.equal(20, #places)
+					for _, place in ipairs(places) do
+						assertIn(place, MIN_X + LOW, MIN_Z + LOW, MAX_X - LOW, MAX_Z - LOW)
+					end
+				end
+			end)
+
+			it("stay in the start box with alwaysbox", function()
+				newScavGame({ scav_scavstart = "alwaysbox" })
+				goToSecond(GRACE_END + 10)
+				pve.techAnger = 50
+				pve.updateSpawnBox()
+				ownSight = function(x)
+					return x < 2700
+				end
+				local places = placeBeacons(50)
+				assert.equal(50, #places)
+				for _, place in ipairs(places) do
+					assertIn(place, 2700 + LOW, MIN_Z + LOW, MAX_X - LOW, MAX_Z - LOW)
+				end
+			end)
+
+			it("stay in a polygon start box when they are seen everywhere", function()
+				newScavGame({ scav_scavstart = "initialbox", mapmetadata_startbox_override = POLYGON_BOXES })
+				ownSight = always(true)
+				assertInPolygon(placeBeacons(30))
+			end)
+
+			it(
+				"come anywhere with avoid, also where scavengers see, but give up radar cover, then air cover",
+				function()
+					local function isInAirSight(x)
+						return x < 1300
+					end
+					for _, case in ipairs({
+						{ hiddenFrom = PLAYERS_SEE },
+						{ hiddenFrom = 1300, radar = always(true), air = isInAirSight },
+						{ hiddenFrom = 1000, radar = always(true), air = always(true) },
+					}) do
+						newScavGame({ scav_scavstart = "avoid" }, {
+							engine = {
+								IsPosInRadar = case.radar,
+								IsPosInAirLos = function(x, _, _, allyTeamID)
+									return allyTeamID == PLAYER_TEAM and case.air ~= nil and case.air(x)
+								end,
+								IsPosInLos = function(x, _, _, allyTeamID)
+									return allyTeamID == PVE_TEAM or x < 1000
+								end,
+							},
+						})
+						local places, range = placeBeacons(100)
+						assert.equal(100, #places)
+						assert.is_true(range.minX >= case.hiddenFrom + LOW and range.minX < case.hiddenFrom + 500)
+						assert.is_true(range.maxX > 3500)
+					end
+				end
+			)
+
+			it("need room to the units of all teams without fog of war", function()
+				for _, spawnType in ipairs({ "initialbox", "avoid" }) do
+					newScavGame({ scav_scavstart = spawnType, disable_fogofwar = true }, {
+						engine = {
+							GetUnitsInRectangle = function(_, _, maxX)
+								return maxX > 3000 and { 1 } or {}
+							end,
+						},
+					})
+					ownSight = always(true)
+					pve.updateSpawnBox()
+					local places, range = placeBeacons(60)
+					assert.equal(60, #places)
+					assert.is_true(range.maxX <= 3000 - 4 * LOW and range.maxX > 2000)
+				end
+			end)
+
+			it("keep off scum during nine tenths of the grace period, with avoid too", function()
+				for _, spawnType in ipairs({ "initialbox", "alwaysbox", "avoid" }) do
+					newScavGame({ scav_scavstart = spawnType })
+					setScum(always(true))
+					goToSecond(GRACE_END * 0.9 - 1)
+					assert.equal(0, #placeHives(2))
+					goToSecond(GRACE_END * 0.9 + 0.5)
+					assert.equal(2, #placeHives(2))
+				end
+			end)
+
+			it("do not come to a shore, or a place that is partly in deadly water", function()
+				local SHORE = 3000
+				newScavGame({ scav_scavstart = "alwaysbox" }, { seaFrom = SHORE })
+				local places = placeBeacons(100)
+				assert.is_true(#places > 50)
+				local onLand, atSea = 0, 0
+				for _, place in ipairs(places) do
+					onLand = onLand + (place.x < SHORE - 144 and 1 or 0)
+					atSea = atSea + (place.x > SHORE + 144 and 1 or 0)
+				end
+				assert.is_true(onLand > 0 and atSea > 0)
+				assert.equal(#places, onLand + atSea)
+
+				-- flat enough, but the lower part is under the lava. A place there ends the search.
+				newScavGame({ scav_scavstart = "alwaysbox" }, {
+					engine = {
+						GetGroundHeight = function(x)
+							return x < SHORE and 100 or 90
+						end,
+					},
+				})
+				game.rulesParams.lavaLevel = 95
+				places = placeBeacons(300)
+				local width = SHORE - MIN_X - LOW -- of the places with their middle above it
+				assert.near(300 * (width - 144) / width, #places, 40)
+				for _, place in ipairs(places) do
+					assert.is_true(place.x <= SHORE - 144)
+				end
+			end)
+
+			it("are the first type of burrowOrder that anger allows and that passes its roll", function()
+				newScavGame({})
+				local order, rows = pve.config.burrowOrder, pve.config.burrowUnitsList
+				local sorted = table.copy(order)
+				table.sort(sorted)
+				assert.same(table.sortedKeys(rows), sorted)
+
+				local TRIES = 400
+				pve.config.spawnChance = 0.5
+				-- what the scavenger gadget gave before the modes shared one
+				for anger, shares in pairs({
+					[0] = { t1 = 0.5 },
+					[10] = { t1 = 0.5, t2 = 0.25 },
+					[20] = { t3 = 0.5, t1 = 0.25, t2 = 0.125 },
+					[50] = { t3 = 0.5, t1 = 0.25, t4 = 0.125, t2 = 0.0625 },
+					[80] = { t3 = 0.5, t4 = 0.25, t2 = 0.125 },
+					[200] = { t3 = 0.5, t4 = 0.25 },
+					[500] = { t4 = 0.5 },
+				}) do
+					pve.techAnger = anger
+					local counts = { t1 = 0, t2 = 0, t3 = 0, t4 = 0 }
+					for _, place in ipairs(placeBeacons(TRIES)) do
+						local kind = place.name:match("t%d")
+						counts[kind] = counts[kind] + 1
+					end
+					for kind, count in pairs(counts) do
+						assert.near((shares[kind] or 0) * TRIES, count, shares[kind] and 45 or 0, anger .. kind)
+					end
+				end
+			end)
+
+			it("are counted without the bosses, which are burrows too", function()
+				newScavGame({})
+				pve.burrows[1000001], pve.burrows[1000002] = nil, nil
+				local bossID = game:createUnit("scavengerbossv5_scav", 3000, 3000, PVE_TEAM)
+				pve.burrows[bossID], pve.bossIDs[bossID] = true, true
+				pve.SpawnBurrow()
+				finishSearches()
+				assert.equal(1, game.rulesParams.scav_hiveCount)
+				pve.SpawnBurrow()
+				finishSearches()
+				assert.equal(2, game.rulesParams.scav_hiveCount)
+				pve.forgetBurrow(bossID) -- before it leaves bossIDs
+				assert.equal(2, game.rulesParams.scav_hiveCount)
+			end)
+		end)
+
+		describe("turrets", function()
+			local LAND, SEA, ANY = "corllt_scav", "armtl_scav", "armrad_scav"
+			local shore ---@type number
+
+			local function newTurretGame(setup, turrets)
+				setup = setup or {}
+				setup.config = function(config)
+					config.scavTurrets = {}
+					for name, surface in pairs(turrets) do
+						config.scavTurrets[name] = {
+							minBossAnger = 0,
+							maxBossAnger = 1000,
+							spawnedPerWave = 1,
+							maxExisting = 1000,
+							surfaceType = surface,
+						}
+					end
+				end
+				newScavGame({}, setup)
+				setScum(always(true))
+				goToSecond(GRACE_END + 10)
+				pve.config.spawnChance = 1.1 -- every roll passes
+				pve.waveParameters.waveTechAnger = 100
+			end
+
+			-- How many of each kind stand on land and in the sea after so many waves, each without the ones before
+			local function placeWaves(waves)
+				local counts = {}
+				for _ = 1, waves do
+					pve.spawnCreepStructuresWave()
+					finishSearches()
+					for _, unitID in ipairs(game:unitsOf(PVE_TEAM)) do
+						local unit = game.created[unitID]
+						local kind = unit.name .. (unit.x >= shore and " at sea" or " on land")
+						counts[kind] = (counts[kind] or 0) + 1
+						game:destroyUnit(unitID)
+					end
+					game:runTo(game.frame + 1)
+				end
+				return counts
+			end
+
+			it("stand on their own surface, as often as the first free places of 11 tries of five are on it", function()
+				local WAVES = 400
+				local spread = 80 -- a place this near to the shore is not flat, one this near to the map edge is not tried
+				local width = MAP_SIZE - 2 * spread
+				for _, seaShare in ipairs({ 0.1, 0.4 }) do
+					shore = MAP_SIZE - spread - seaShare * width
+					newTurretGame({
+						seaFrom = shore,
+						engine = { GetUnitsInRectangle = always({}), IsPosInRadar = always(false) },
+					}, { [LAND] = "land", [SEA] = "sea", [ANY] = "mixed" })
+					local counts = placeWaves(WAVES)
+					local sea = (seaShare * width - spread) / (width - 2 * spread)
+					assert.is_nil(counts[LAND .. " at sea"])
+					assert.is_nil(counts[SEA .. " on land"])
+					assert.near(WAVES * (1 - sea ^ 11), counts[LAND .. " on land"], 5)
+					assert.near(WAVES * (1 - (1 - sea) ^ 11), counts[SEA .. " at sea"], 45)
+					assert.near(WAVES * sea, counts[ANY .. " at sea"], 40)
+					assert.equal(WAVES, counts[ANY .. " at sea"] + counts[ANY .. " on land"])
+				end
+			end)
+
+			it("that are factories get one order, for what they build", function()
+				local LAB = "armlab_scav"
+				newTurretGame(nil, { [LAB] = "land", [LAND] = "land" })
+				game.orders = {}
+				pve.spawnCreepStructuresWave()
+				finishSearches()
+				game:runTo(game.frame + 200)
+				assert.equal(2, #game:unitsOf(PVE_TEAM))
+				assert.equal(1, #game.orders)
+				local order = game.orders[1] --[[@as { unitID: integer, cmdID: integer, params: table<integer, number> }]]
+				local lab = game.created[order.unitID]
+				assert.equal(LAB, lab.name)
+				assert.equal(game.env.CMD.FIGHT, order.cmdID)
+				assert.is_true(math.abs(order.params[1] - lab.x) <= 256 and math.abs(order.params[3] - lab.z) <= 256)
+			end)
 		end)
 	end)
 

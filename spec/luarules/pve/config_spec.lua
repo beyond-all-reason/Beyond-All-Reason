@@ -1,5 +1,6 @@
--- luarules/pve/config.lua: wave types with small configs, squad pools with the real spawn_defs files
+-- luarules/pve/config.lua: wave types with small configs, squad pools and the checks with the real spawn_defs files
 
+local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
@@ -241,7 +242,11 @@ describe("wave types", function()
 		assertRejected("offWave has a wrong air", function(_, rules)
 			rules.offWave = { air = 5, healers = true }
 		end)
+		assertRejected("waveRules has a wrong earlyBasicSquads", function(_, rules)
+			rules.earlyBasicSquads = 1
+		end)
 		config.waveRules.offWave = { air = true, healers = false }
+		config.waveRules.earlyBasicSquads = true
 		start(5, 7)
 	end)
 end)
@@ -557,5 +562,132 @@ describe("squad pools", function()
 			collectgarbage("restart")
 			assert.near(before, after, 1, mode) -- in KB, for 10000 picks
 		end
+	end)
+end)
+
+describe("settings of a mode", function()
+	local function load(modeName, change)
+		return PveSupport.newGame(modeName, { files = {}, config = change }).pve.config
+	end
+
+	it("load for both modes, on every difficulty", function()
+		for modeName, prefix in pairs({ raptors = "raptor", scavengers = "scav" }) do
+			for _, difficulty in ipairs(PveSpawner.choices(prefix .. "_difficulty")) do
+				local options = { [prefix .. "_difficulty"] = difficulty }
+				local config = PveSupport.newGame(modeName, { files = {}, options = options }).pve.config
+				assert.equal(difficulty, table.getKeyOf(config.difficulties, config.difficulty))
+			end
+		end
+	end)
+
+	it("of scavengers have their neutral names, and pools by surface", function()
+		local raw = PveSpawner.loadConfig("scav", ALL_UNITS)
+		local config = load("scavengers")
+		assert.equal(raw.scavSpawnRate, config.spawnRate)
+		assert.equal(raw.maxScavs, config.maxUnits)
+		assert.equal(raw.scavPerPlayerMultiplier, config.difficultyParameters[config.difficulty].perPlayerMultiplier)
+		local turret = config.turrets.armllt_scav
+		assert.same({ 0, 1000, "land" }, { turret.minAnger, turret.maxAnger, turret.surfaceType })
+		assert.are.same({
+			"basicAirLand",
+			"basicAirSea",
+			"basicLand",
+			"basicSea",
+			"healerLand",
+			"healerSea",
+			"specialAirLand",
+			"specialAirSea",
+			"specialLand",
+			"specialSea",
+		}, table.sortedKeys(config.squadPools))
+		assert.is_table(config.unprocessedScavTurrets) -- for ai_ruins.lua, with its old names
+	end)
+
+	it("of scavengers give the units the roles that their own spawner gives them", function()
+		local spawnTimeMult = 2
+		local config = PveSupport.newGame(
+			"scavengers",
+			{ files = {}, options = { scav_spawntimemult = spawnTimeMult } }
+		).pve.config
+		local ROLES = {
+			squadarmpwt4_scav = { "artillery", 10, "squad" },
+			armvadert4_scav = { "kamikaze", 100, "squad" },
+			armfig_scav = { "aircraft", 100, "random" },
+			armrectr_scav = { "healer", 20, "random" },
+			armca_scav = { "healer", 20, "random" }, -- flies
+			armcom_scav = { "healer", 20, "random" },
+			cormandot4_scav = { "roamer", 10, "random" },
+		}
+		for name, expected in pairs(ROLES) do
+			local role = config.roleOfDef[ALL_UNITS.byName[name].id]
+			assert.same(
+				{ expected[1], expected[2] * spawnTimeMult, expected[3] },
+				{ role.name, role.life, role.target },
+				name
+			)
+			assert.is_nil(role.regroup)
+		end
+		assert.is_nil(config.roleOfDef[ALL_UNITS.byName.armpw_scav.id])
+		assert.equal(20, config.roleByName.raid.life)
+	end)
+
+	it("stop the load with the reason when one is missing or wrong", function()
+		local function assertRejected(message, change)
+			for _, modeName in ipairs({ "raptors", "scavengers" }) do
+				local ok, err = pcall(load, modeName, change)
+				assert.is_false(ok, message)
+				assert.is_truthy(err:find(message, 1, true), err)
+			end
+		end
+		for _, name in ipairs({ "squadRoles", "placement", "burrowRules", "bossRules", "targetWeights", "friendlyFire" }) do
+			assertRejected("the setting " .. name .. " is missing", function(config)
+				config[name] = nil
+			end)
+		end
+		assertRejected("the setting berserkSpread is wrong", function(config)
+			config.berserkSpread = "far"
+		end)
+		assertRejected("the setting highValueChance is missing", function(config)
+			config.highValueTargets, config.highValueChance, config.highValueChanceMax = {}, nil, 1
+		end)
+		assertRejected("bossRules has a wrong staggerDivisor", function(config)
+			config.bossRules.staggerDivisor = "roots"
+		end)
+		assertRejected("bossRules has no earlySpawnDelay", function(config)
+			config.bossRules.earlySpawnDelay = nil
+		end)
+		assertRejected("burrowRules has an unknown field avoidShores", function(config)
+			config.burrowRules.avoidShores = true
+		end)
+		assertRejected("burrowUnitsList has an unknown unit hive", function(config)
+			config.burrowUnitsList.hive = { minAnger = 0, maxAnger = 5 }
+		end)
+		assertRejected("armpw has no maxAnger", function(config)
+			config.burrowUnitsList.armpw = { minAnger = 0 }
+		end)
+		assertRejected("the setting randomTargetSpread is missing", function(config)
+			config.randomTargetSpread = nil
+		end)
+		assertRejected("burrowOrder does not have the same units as burrowUnitsList", function(config)
+			config.burrowOrder = { "scavbeacon_t1_scav", "raptor_hive", "armpw" }
+		end)
+		assertRejected("placement has no steps for avoid", function(config)
+			config.placement.avoid = {}
+		end)
+		assertRejected("step 2 of the placement avoid has a wrong area", function(config)
+			config.placement.avoid[2].area = "box"
+		end)
+		assertRejected("step 1 of the placement avoid has a wrong hideFrom", function(config)
+			config.placement.avoid[1].hideFrom = { "los", "sonar" }
+		end)
+		assertRejected("step 1 of the placement turret has an unknown field try", function(config)
+			config.placement.turret[1].try = 5
+		end)
+	end)
+
+	it("need no rules for a boss without a boss", function()
+		load("raptors", function(config)
+			config.queenName, config.bossRules = nil, nil
+		end)
 	end)
 end)

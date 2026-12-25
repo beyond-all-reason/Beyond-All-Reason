@@ -12,10 +12,10 @@ describe("pve debug commands", function()
 	local callerID ---@type PlayerID
 	local isCheating, isSpectator ---@type boolean, boolean
 
-	local function newGame()
+	local function newGame(modeName, files)
 		lines, echoed, isCheating, isSpectator = {}, {}, true, false
-		game = PveSupport.newGame("raptors", {
-			files = { "debug" },
+		game = PveSupport.newGame(modeName or "raptors", {
+			files = files or { "debug" },
 			engine = {
 				Echo = function(line)
 					lines[#lines + 1] = line
@@ -268,6 +268,18 @@ describe("pve debug commands", function()
 			assertPrints("spawn chance 0.25", "preview 50")
 		end)
 
+		it("prints the pools, the early wave and the commanders of scavengers", function()
+			newGame("scavengers")
+			assertPrints("early wave: times 0.3 at most", "preview 3")
+			assertPrints("commanders: 3 of them, armcom_scav corcom_scav legcom_scav", "preview 3")
+			assertPrints("decoyCommanders: 3 of them, armdecom_scav cordecom_scav legdecom_scav", "preview 3")
+			assertPrints("basicAirSea: ", "preview 3")
+			assert.is_nil(run("preview 3"):find("smallWave", 1, true))
+			local later = run("preview 50")
+			assert.is_nil(later:find("early wave", 1, true))
+			assert.is_truthy(later:find("specialWave: times 1", 1, true))
+		end)
+
 		it("changes nothing", function()
 			local before = table.copy(pve.config.squadPools)
 			math.randomseed(5)
@@ -320,6 +332,19 @@ describe("pve debug commands", function()
 			assert.equal(0, pve.waveParameters.baseCooldown)
 		end)
 
+		it("takes what a type leaves out from the default wave", function()
+			local rules = pve.config.waveRules
+			rules.defaultWave.waveSizeMultiplier = 1.25
+			for _, waveType in ipairs(pve.config.waveTypes) do
+				if waveType.name == "specialWave" then
+					waveType.waveSizeMultiplier = nil
+				end
+			end
+			run("wave specialWave")
+			assert.equal(50, chosen[1].waveSpecialPercentage)
+			assert.equal(1.25, chosen[1].waveSizeMultiplier)
+		end)
+
 		it("refuses an unknown type, a second one at once, and one without burrows", function()
 			assertPrints("no wave type foo", "wave foo")
 			pve.spawnPending = 4
@@ -356,5 +381,29 @@ describe("pve debug commands", function()
 		pve.nSpawnedBosses = 1
 		assertPrints("all 1 bosses", "boss")
 		assert.equal(2, #calls)
+	end)
+
+	it("work in a whole game of scavengers", function()
+		newGame(
+			"scavengers",
+			{ "squads", "anger", "burrows", "waves", "boss", "behaviours", "modes/scavengers", "debug" }
+		)
+		assertPrints("tech anger", "status")
+		assertPrints("pveSwapQueue: 0 waiting, up to 3 per frame", "queues")
+		assertPrints("burrow requested", "burrow")
+		game:runTo(60)
+		local beacons = pve.burrows
+		assert.equal(1, table.count(beacons))
+		assertPrints("boss requested", "boss")
+		local bossID = assert(next(pve.bossIDs))
+		assert.is_true(beacons[bossID])
+		assertPrints("second", "skip 10")
+		game:runTo(90)
+		assertPrints("a wave of", "wave airWave")
+		assert.equal(50, pve.waveParameters.waveAirPercentage)
+		assert.is_true(pve.spawnPending > 0)
+		game:runTo(92)
+		assertPrints("squad 1:", "squad 1")
+		assertPrints("bosses: 1 of 1 spawned", "status")
 	end)
 end)

@@ -4,9 +4,8 @@ Horde modes
 A horde mode is a PvE team that sends waves of units from burrows at the players, until the bosses are dead. The files
 here do that for every such mode. What a mode sends, how much of it and where is in its `spawn_defs` file.
 
-Raptors run here. Scavengers still have a gadget of their own, `luarules/gadgets/scav_spawner_defense.lua`. A mode runs
-here when its name is in `MOVED_MODES` of the gadget, and every mode but raptors only when the start script has the mod
-option `pve_rework = 1`.
+Raptors run here. Scavengers run here when the start script has the mod option `pve_rework = 1`, else in a gadget of their
+own, `luarules/gadgets/scav_spawner_defense.lua`. Both read the same settings file.
 
 Files
 -----
@@ -26,7 +25,8 @@ Files
 | `waves.lua` | waves, squads between them, minions, `spawnQueue` |
 | `boss.lua` | bosses: spawn, health, resistance, stagger, the end of the game |
 | `behaviours.lua` | damage, and what a unit does after a hit |
-| `modes/<mode>.lua` | what only one mode does |
+| `modes/raptors.lua` | what only raptors do: eggs |
+| `modes/scavengers.lua` | what only scavengers do: they capture what stands in their scum, replace units that join them by the `_scav` version, and scale waves by their power next to that of the players |
 | `debug.lua` | dev commands |
 
 Each file from `units.lua` to `debug.lua` returns `function(pve)`, which adds its functions to `pve`. They load in the
@@ -36,8 +36,8 @@ From a wave to an order
 -----------------------
 
 1. `tryWave` finds each second whether it is time, and calls `Wave`.
-2. `Wave` chooses a wave type, then picks squads for the burrows until the wave is large enough. `queueSquad` puts each
-   one into `spawnQueue`.
+2. `Wave` chooses a wave type, then picks squads for the burrows until the wave is large enough: from the pools for land
+   or sea when the mode has them, by the ground under the burrow. `queueSquad` puts each one into `spawnQueue`.
 3. `SpawnFromQueue` creates a few units per frame. The first one of a squad makes it with `createSquad`.
 4. `createSquad` gives the squad a role and calls `refreshSquad`, which picks a target.
 5. `squadCommanderGiveOrders` stores the place to go to in the squad, and queues its units for an order.
@@ -67,13 +67,16 @@ addNewSquad({
 
 One unit of each type always comes, the others with the odds of `spawnChance` of the difficulty.
 
+Scavengers have pools for land and sea, and `commanders` and `decoyCommanders` beside them: each of those comes at most
+once per wave, and how many live at a time goes by the player teams, tech anger and its `maxAlive`.
+
 **Add a wave type.** A row in `waveTypes`. The order counts: the first type that is off cooldown and passes a roll
 against `spawnChance` is the wave. Test it with `/luarules pve wave <name>`.
 
 **Add a squad role.** A row in `squadRoles` with `name`, `order`, `target` and `life`; `units` and `regroup` are optional.
-A unit that several rows name has the role of the last one. For another `order` than the ones there, add a function to
-`squadOrders` in `squads.lua`. Units that no row names roll their role with `squadRoleOdds`, or with `loneRoleOdds` when
-they have no squad.
+A unit that several rows name has the role of the last one. `regroup` is the share of its squads, 0 to 1, that gather when
+they got scattered. `order` is `MOVE`, `FIGHT` or `HEAL`; for another one add a function to `squadOrders` in `squads.lua`.
+Units that no row names roll their role with `squadRoleOdds`, or with `loneRoleOdds` when they have no squad.
 
 ```lua
 {
@@ -88,11 +91,12 @@ they have no squad.
 **Change how a unit reacts to hits.** `SKIRMISH`, `COWARD` and `BERSERK` in the behaviours table. For another kind of
 reaction add a table there, and in `behaviours.lua` a function like `retreat` that `onUnitDamaged` calls.
 
-**Add a turret.** A row in the turrets table. Raptor turrets spread scum only with a row in the table of sources in
-`luarules/gadgets/gfx_raptor_scum_gl4.lua`.
+**Add a turret.** A row in the turrets table; `surfaceType` keeps it on `land` or `sea`. Raptor turrets
+spread scum only with a row in the table of sources in `luarules/gadgets/gfx_raptor_scum_gl4.lua`.
 
 **Change who gets attacked.** `targetWeights`, by unitDefID: the higher the weight, the more squads go for such units.
-Units without a weight are never a target. Another way to choose is a change of `getRandomEnemyPos` in `units.lua`.
+Units without a weight are never a target. `highValueTargets` are picked before them, with `highValueChance` for each one
+that stands. Another way to choose is a change of `getRandomEnemyPos` in `units.lua`.
 
 **Tune the budgets.** `budgets` at the top of the gadget; the ones for eggs are in `modes/raptors.lua`. Watch
 `/luarules pve queues`, and the Tracy zones named after the queues.
@@ -121,17 +125,20 @@ Most of these are in the block "Settings -- Adjust these" of the spawn_defs file
 | `optionValues` | a row for each difficulty; its values replace settings of the same name |
 | `waveTypes`, `waveRules` | the kinds of waves with their cooldowns, and what a wave is without one |
 | `squadRoles`, `squadRoleOdds`, `loneRoleOdds` | what squads and single units do |
-| `targetWeights` | who gets attacked |
-| `burrowUnitsList` | the units that spawn squads, by tech anger |
+| `targetWeights`, `highValueTargets`, `highValueChance`, `highValueChanceMax` | who gets attacked |
+| `randomTargetSpread` | how near a unit with a random target goes to it |
+| `burrowUnitsList`, `burrowOrder` | the units that spawn squads, by tech anger, and the order in which they are rolled |
+| `burrowRules` | how the spawn box grows, and which ground burrows avoid |
 | `placement` | where burrows and turrets are searched for, step by step; for a boss without a burrow: `placement` in `boss.lua` |
 | `bossRules` | how many bosses come, when, and with whom |
 | `teamDeathScaling` | how much of a dead player team still counts |
 | `buildingAngerShare` | aggression for a destroyed building, as a part of that for a burrow |
+| `roundsAggression` | whether boss anger is rounded with or without the part that comes from aggression |
 | `friendlyFire`, `berserkSpread` | fighting |
 | `useEggs`, `raptorEggs` | raptors only: eggs and their colors |
 
-An unknown or missing field in `waveTypes` or `waveRules`, or a wrong `order`, `target` or `life` of a role, stops the
-gadget while it loads, with the reason in the infolog.
+A missing section, an unknown or missing field in most of them, or a wrong `order`, `target`, `life` or `regroup` of a role
+stops the gadget while it loads, with the reason in the infolog.
 
 Custom squads
 -------------

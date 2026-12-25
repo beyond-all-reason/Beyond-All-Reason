@@ -484,31 +484,73 @@ describe("pve boss", function()
 			},
 		}
 
-		for bossCount, history in ipairs(HISTORIES) do
-			it("goes by what hit the bosses before, with " .. bossCount, function()
-				pve.nTotalBosses = bossCount
-				local bossID
-				for _ = 1, bossCount do
-					bossID = spawnBoss()
-					game.units[bossID].health = 10000
+		local function assertHistory(bossCount, history)
+			pve.nTotalBosses = bossCount
+			local bossID
+			for _ = 1, bossCount do
+				bossID = spawnBoss()
+				game.units[bossID].health = 10000
+			end
+			pve.updateBossHealth()
+			local params = game.rulesParams
+			for second, row in ipairs(history) do
+				for i, hit in ipairs(row[1]) do
+					local damage = pve.resistDamage(bossID, hit[2], 5, idOf(hit[1]))
+					assert.near(hit[3], damage, 1e-2, second .. "." .. i)
+					game.units[bossID].health = game.units[bossID].health - damage
 				end
 				pve.updateBossHealth()
-				local params = game.rulesParams
-				for second, row in ipairs(history) do
-					for i, hit in ipairs(row[1]) do
-						local damage = pve.resistDamage(bossID, hit[2], 5, idOf(hit[1]))
-						assert.near(hit[3], damage, 1e-2, second .. "." .. i)
-						game.units[bossID].health = game.units[bossID].health - damage
-					end
-					pve.updateBossHealth()
-					assert.equal(row[2], params.raptorQueenStaggerPercentage, second)
-					assert.equal(row[3], params.raptorQueenStaggerActive, second)
-					assert.equal(row[4], params.raptorQueenHealth, second)
-				end
+				assert.equal(row[2], params.raptorQueenStaggerPercentage, second)
+				assert.equal(row[3], params.raptorQueenStaggerActive, second)
+				assert.equal(row[4], params.raptorQueenHealth, second)
+			end
+		end
+
+		for bossCount, history in ipairs(HISTORIES) do
+			it("goes by what hit the bosses before, with " .. bossCount, function()
+				assertHistory(bossCount, history)
 				local told = eventsOf("queenResistance") -- once per unit type
 				assert.equal(idOf(S), told[1])
 				assert.equal(bossCount == 1 and idOf(H) or nil, told[2])
 				assert.is_nil(told[3])
+			end)
+		end
+
+		-- What the scavenger gadget gave for these hits before the modes shared one, by the number of bosses
+		local ROOT_HISTORIES = {
+			[2] = {
+				{ { { H, 100, 190 }, { H, 100, 180.5 }, { S, 50, 97.5 } }, 51, false, 98 },
+				{ { { H, 100, 171.475 }, { S, 60, 114.075 } }, 11, false, 96 },
+				{ { { S, 60, 110.65275 }, { H, 150, 244.35188 } }, 17, true, 94 },
+				{ { { H, 100, 175.34183 }, { S, 2500, 4736.1077 } }, 42, true, 70 },
+				{ {}, 59, true, 70 },
+				{ { { S, 100, 105 }, { H, 100, 170.95828 } }, 76, true, 69 },
+				{ { { H, 3000, 5000.5298 } }, 100, false, 44 },
+				{ {}, 100, false, 44 },
+				{ { { S, 500, 25 } }, 76, false, 43 },
+				{ { { H, 100, 5 } }, 75, false, 43 },
+			},
+			[3] = {
+				{ { { H, 100, 193.33333 }, { H, 100, 186.88889 }, { S, 50, 98.333333 } }, 60, false, 98 },
+				{ { { H, 100, 180.65926 }, { S, 60, 116.03333 } }, 28, false, 97 },
+				{ { { S, 60, 113.71267 }, { H, 150, 261.95593 } }, 17, true, 96 },
+				{ { { H, 100, 182.95271 }, { S, 2500, 4821.6336 } }, 42, true, 79 },
+				{ {}, 59, true, 79 },
+				{ { { S, 100, 112.50478 }, { H, 100, 179.9035 } }, 76, true, 79 },
+				{ { { H, 3000, 5307.1532 } }, 100, false, 61 },
+				{ {}, 100, false, 61 },
+				{ { { S, 500, 106.29705 } }, 61, false, 60 },
+				{ { { H, 100, 10 } }, 59, false, 60 },
+			},
+		}
+		for bossCount, history in pairs(ROOT_HISTORIES) do
+			it("divides by the root of the number of bosses when the rules say so, with " .. bossCount, function()
+				newGame({
+					config = function(config)
+						config.bossRules.staggerDivisor = "root"
+					end,
+				})
+				assertHistory(bossCount, history)
 			end)
 		end
 
@@ -789,6 +831,130 @@ describe("pve boss", function()
 		for _, name in ipairs(escorts) do
 			assert.is_table(UNITS.byName[name], name)
 		end
+	end)
+
+	describe("of the scavengers", function()
+		local BOSS, BEACON = "scavengerbossv5_scav", "scavbeacon_t1_scav"
+
+		local function newScavGame(setup)
+			setup.options = table.merge({ scav_difficulty = "epic", scav_graceperiodmult = 0.1 }, setup.options or {})
+			game = PveSupport.newGame("scavengers", setup)
+			pve = game.pve
+			game:runTo(1)
+		end
+
+		local function addBeacon(x)
+			local beaconID = game:createUnit(BEACON, x, 3000, PVE_TEAM)
+			pve.burrows[beaconID] = true
+			return beaconID
+		end
+
+		it("has these rules", function()
+			assert.same({
+				isBurrow = true, -- squads come from it as from a beacon
+				staggerDivisor = "root", -- with four bosses a hit staggers half as much
+				extraPerLoop = 1, -- each round of an endless game has one more
+				earlySpawnDelay = 60, -- seconds after the grace period, with one beacon or none left
+				minionBursts = 0, -- it has no minions
+			}, PveSpawner.loadConfig("scav", UNITS).bossRules)
+		end)
+
+		it("comes at a beacon, sends squads like one, but is not counted as one", function()
+			newScavGame({ files = { "burrows", "waves", "boss" }, options = { scav_boss_count = 2 } })
+			local squads = {} ---@type table<UnitID, integer>
+			pve.queueSquad = function(burrowID)
+				squads[burrowID] = (squads[burrowID] or 0) + 1
+				return 1
+			end
+			local first, second = addBeacon(3000), addBeacon(3300)
+			pve.techAnger, pve.waveParameters.waveTechAnger = 50, 50
+			pve.currentMaxWaveSize = 60
+			pve.setRulesParam("burrowCount", 2)
+
+			pve.SpawnBoss()
+			local bossID = #game.created
+			assert.equal(BOSS, game.created[bossID].name)
+			assert.same({ [first] = true, [second] = true, [bossID] = true }, pve.burrows)
+			local escorted = { [first] = true, [second] = true, [bossID] = true }
+			for burrowID in pairs(squads) do
+				assert.is_true(escorted[burrowID])
+				escorted[burrowID] = nil
+			end
+			assert.is_nil(next(escorted)) -- each one, the boss too
+
+			squads = {}
+			for _ = 1, 5 do
+				pve.Wave()
+			end
+			assert.is_true(squads[bossID] > 5)
+
+			game:destroyUnit(first)
+			assert.equal(1, game.rulesParams.scav_hiveCount)
+			pve.updateDifficultyForSurvival = function() end
+			pve.SpawnBoss() -- the next one, not at the first
+			game:destroyUnit(bossID)
+			assert.equal(1, game.rulesParams.scav_hiveCount)
+			assert.is_nil(pve.burrows[bossID])
+			assert.is_true(pve.burrows[second])
+			assert.is_false(pve.gameOver)
+		end)
+
+		it("has a part of the health it was given when it was created, and leaves its stagger params alone", function()
+			local MAP_HEALTH_SCALE = 3 -- as pve_boss_devour.lua does on a large map
+			newScavGame({
+				files = { "boss" },
+				engine = {
+					CreateUnit = function(unitDefID, x, _, z, facing, teamID)
+						local unitID = game:createUnit(unitDefID, x, z, teamID, facing)
+						local unit = game.units[unitID]
+						local health = unit.def.health * MAP_HEALTH_SCALE
+						unit.def, unit.health = setmetatable({ health = health }, { __index = unit.def }), health
+						return unitID
+					end,
+					AddUnitDamage = function()
+						error("paralyzed")
+					end,
+				},
+			})
+			addBeacon(3000)
+			pve.techAnger = 40
+			pve.SpawnBoss()
+			local bossID = #game.created
+			local health = UNITS.byName[BOSS].health * MAP_HEALTH_SCALE
+			assert.near(health * 0.4, game.units[bossID].health, health * 1e-5)
+			assert.equal(health, pve.aliveBossesMaxHealth)
+
+			game.rulesParams.scavBossStaggerPercentage, game.rulesParams.scavBossStaggerActive = 73, true
+			pve.bossStagger.Health, pve.bossStagger.CurrentHealth = 1000, -1
+			pve.updateBossHealth()
+			assert.equal(73, game.rulesParams.scavBossStaggerPercentage)
+			assert.is_true(game.rulesParams.scavBossStaggerActive)
+			assert.equal(40, game.rulesParams.scavBossHealth)
+		end)
+
+		it("comes without anger a minute after the grace period, when one beacon or none is left", function()
+			for beacons = 0, 1 do
+				newScavGame({ files = { "boss" } })
+				local grace = pve.config.gracePeriod
+				for i = 1, beacons do
+					addBeacon(2500 + i * 300)
+				end
+				local spawned = 0
+				pve.SpawnBoss = function()
+					spawned = spawned + 1
+				end
+				atSecond(grace + 60)
+				pve.updateSpawnBoss()
+				assert.equal(0, spawned)
+				atSecond(grace + 61)
+				pve.updateSpawnBoss()
+				assert.equal(1, spawned)
+				addBeacon(3500)
+				addBeacon(3800)
+				pve.updateSpawnBoss()
+				assert.equal(1, spawned)
+			end
+		end)
 	end)
 
 	it("never comes in a mode that has none", function()

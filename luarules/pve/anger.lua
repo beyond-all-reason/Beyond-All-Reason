@@ -165,7 +165,10 @@ return function(pve)
 		else
 			if pve.nSpawnedBosses == 0 then
 				local angerByTime = PveFormulas.bossAngerByTime(seconds, config.gracePeriod, pve.bossSecond)
-				pve.bossAnger = mathClamp(mathCeil(angerByTime) + pve.bossAngerAggressionLevel, 0, 100)
+				local angerByAggression = pve.bossAngerAggressionLevel
+				local bossAnger = config.roundsAggression and mathCeil(angerByTime + angerByAggression)
+					or mathCeil(angerByTime) + angerByAggression
+				pve.bossAnger = mathClamp(bossAnger, 0, 100)
 				pve.minBurrows = 1
 			else
 				pve.bossAnger = 100

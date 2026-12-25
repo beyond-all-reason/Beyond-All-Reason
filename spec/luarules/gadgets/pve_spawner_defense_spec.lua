@@ -21,43 +21,46 @@ describe("pve spawner gadget", function()
 			assert.equal(PVE_TEAM, game.pve.pveTeamID)
 		end)
 
-		it("as the only spawner; scavengers have their own, two modes at once or no mode have none", function()
-			local CASES = {
-				{ raptors = true, scavengers = false, spawner = PveSupport.GADGET },
-				{ raptors = false, scavengers = true, spawner = SCAV_SPAWNER },
-				{ raptors = true, scavengers = true },
-				{ raptors = false, scavengers = false },
-			}
-			for _, case in ipairs(CASES) do
-				for _, devKey in ipairs({ false, true }) do
-					for _, isSynced in ipairs({ true, false }) do
-						local env = PveSupport.newWorld(case.scavengers and "scavengers" or "raptors", {
-							devKey = devKey,
-							gametypes = { IsRaptors = case.raptors, IsScavengers = case.scavengers },
-						}).env
-						env.gl = {}
-						env.gadgetHandler.IsSyncedCode = function()
-							return isSynced
-						end
-						local running = {}
-						for _, path in ipairs({ PveSupport.GADGET, SCAV_SPAWNER }) do
-							env.gadget = {}
-							if SpecEnv.include(env, path) ~= false then
-								running[#running + 1] = path
-								assert.is_function(env.gadget[isSynced and "GameFrame" or "Initialize"])
+		it(
+			"as the only spawner; scavengers without the key have their own, two modes at once or no mode have none",
+			function()
+				local CASES = {
+					{ raptors = true, scavengers = false, spawner = PveSupport.GADGET, withKey = PveSupport.GADGET },
+					{ raptors = false, scavengers = true, spawner = SCAV_SPAWNER, withKey = PveSupport.GADGET },
+					{ raptors = true, scavengers = true },
+					{ raptors = false, scavengers = false },
+				}
+				for _, case in ipairs(CASES) do
+					for _, devKey in ipairs({ false, true }) do
+						for _, isSynced in ipairs({ true, false }) do
+							local env = PveSupport.newWorld(case.scavengers and "scavengers" or "raptors", {
+								devKey = devKey,
+								gametypes = { IsRaptors = case.raptors, IsScavengers = case.scavengers },
+							}).env
+							env.gl = {}
+							env.gadgetHandler.IsSyncedCode = function()
+								return isSynced
 							end
+							local running = {}
+							for _, path in ipairs({ PveSupport.GADGET, SCAV_SPAWNER }) do
+								env.gadget = {}
+								if SpecEnv.include(env, path) ~= false then
+									running[#running + 1] = path
+									assert.is_function(env.gadget[isSynced and "GameFrame" or "Initialize"])
+								end
+							end
+							local where = ("raptors %s, scavengers %s, key %s, synced %s"):format(
+								tostring(case.raptors),
+								tostring(case.scavengers),
+								tostring(devKey),
+								tostring(isSynced)
+							)
+							assert.same({ devKey and case.withKey or case.spawner }, running, where)
 						end
-						local where = ("raptors %s, scavengers %s, key %s, synced %s"):format(
-							tostring(case.raptors),
-							tostring(case.scavengers),
-							tostring(devKey),
-							tostring(isSynced)
-						)
-						assert.same({ case.spawner }, running, where)
 					end
 				end
 			end
-		end)
+		)
 
 		it("not in a game with two modes, and says so", function()
 			local logged = {}
@@ -88,7 +91,7 @@ describe("pve spawner gadget", function()
 
 	it("orders, creates and destroys units in units.lua alone", function()
 		local ENGINE_CALLS = { "GiveOrder%w*", "CreateUnit", "DestroyUnit", "TransferUnit" }
-		local files = { PveSupport.GADGET, "luarules/pve/modes/raptors.lua" }
+		local files = { PveSupport.GADGET, "luarules/pve/modes/raptors.lua", "luarules/pve/modes/scavengers.lua" }
 		for _, file in ipairs({ "units", "squads", "anger", "burrows", "waves", "boss", "behaviours", "debug" }) do
 			files[#files + 1] = "luarules/pve/" .. file .. ".lua"
 		end
@@ -104,25 +107,74 @@ describe("pve spawner gadget", function()
 	end)
 
 	it("publishes the rules params of the interface before the first frame", function()
-		local options = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 }
-		local game = PveSupport.newWorld("raptors", { options = options })
-		game:load()
-		local params = game.rulesParams
-		local expected = {
-			raptorQueenTime = 4 * 6 + 30 * 6,
-			raptorGracePeriod = 4 * 6,
-			raptorDifficulty = 6,
-			RaptorQueenAngerGain_Base = 100 / (30 * 6),
-			raptorQueenAnger = 0,
-			raptorTechAnger = 0,
-			RaptorQueenAngerGain_Aggression = 0,
-			RaptorQueenAngerGain_Eco = 0,
-			BossFightStarted = 0,
-		}
-		for name, value in pairs(expected) do
-			assert.is_number(params[name], name)
-			assert.near(value, params[name], 0.001, name)
+		local function assertPublished(modeName, options, expected)
+			local game = PveSupport.newWorld(modeName, { options = options })
+			game:load()
+			local count = 0
+			for name, value in pairs(expected) do
+				count = count + 1
+				assert.is_number(game.rulesParams[name], name)
+				assert.near(value, game.rulesParams[name], 0.001, name)
+			end
+			assert.equal(count, table.count(game.rulesParams))
 		end
+		assertPublished(
+			"raptors",
+			{ raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 },
+			{
+				raptorQueenTime = 4 * 6 + 30 * 6,
+				raptorGracePeriod = 4 * 6,
+				raptorDifficulty = 6,
+				RaptorQueenAngerGain_Base = 100 / (30 * 6),
+				raptorQueenAnger = 0,
+				raptorTechAnger = 0,
+				RaptorQueenAngerGain_Aggression = 0,
+				RaptorQueenAngerGain_Eco = 0,
+				BossFightStarted = 0,
+			}
+		)
+		assertPublished( -- 180 s and 55 minutes in its settings
+			"scavengers",
+			{ scav_difficulty = "normal", scav_graceperiodmult = 0.1, scav_bosstimemult = 0.1 },
+			{
+				scavBossTime = 18 + 55 * 6,
+				scavGracePeriod = 18,
+				scavDifficulty = 3,
+				ScavBossAngerGain_Base = 100 / (55 * 6),
+				scavBossAnger = 0,
+				scavTechAnger = 0,
+				ScavBossAngerGain_Aggression = 0,
+				ScavBossAngerGain_Eco = 0,
+				BossFightStarted = 0,
+			}
+		)
+	end)
+
+	it("runs a scavenger game to its boss and its end", function()
+		local game = PveSupport.newGame("scavengers", {
+			options = { scav_difficulty = "epic", scav_graceperiodmult = 0.1, scav_bosstimemult = 0.1 },
+		})
+		local pve = game.pve
+		for i = 1, 6 do
+			game:createUnit("armsolar", 300 * i, 900, PLAYER_TEAM)
+		end
+		while not next(pve.bossIDs) and game.frame < 12000 do
+			game:runTo(game.frame + 30)
+		end
+		local bossID = assert(next(pve.bossIDs), "no boss came")
+		assert.equal("scavengerbossv5_scav", game.units[bossID].def.name)
+		assert.is_true(pve.burrows[bossID])
+		local seen = {}
+		for _, event in ipairs(game.events) do
+			if event[1] == "ScavEvent" then
+				seen[event[2]] = true
+			end
+		end
+		assert.is_true(seen.burrowSpawn and seen.firstWave and seen.wave and seen.boss)
+		game:runTo(game.frame + 60)
+		game:destroyUnit(bossID, game.commanderID)
+		assert.is_true(game.deadTeams[PVE_TEAM])
+		assert.is_nil(game.deadTeams[PLAYER_TEAM])
 	end)
 
 	describe("whole game", function()
@@ -131,14 +183,17 @@ describe("pve spawner gadget", function()
 			raptor_graceperiodmult = 0.1,
 			raptor_queentimemult = 0.1,
 			raptor_firstwavesboost = 1,
+			scav_difficulty = "epic",
+			scav_graceperiodmult = 0.1,
+			scav_bosstimemult = 0.1,
 		}
 		local game ---@type PveGame
 		local pve ---@type PveContext
 
-		local function start(changes, engine)
+		local function start(changes, engine, modeName)
 			local options = table.copy(OPTIONS)
 			table.mergeInPlace(options, changes or {})
-			game = PveSupport.newGame("raptors", { options = options, engine = engine })
+			game = PveSupport.newGame(modeName or "raptors", { options = options, engine = engine })
 			pve = game.pve
 			for i = 1, 6 do
 				game:createUnit("armsolar", 300 * i, 900, PLAYER_TEAM)
@@ -147,7 +202,7 @@ describe("pve spawner gadget", function()
 
 		local function runToBoss()
 			local limit = game.frame + 12000
-			while pve.nSpawnedBosses == 0 and game.frame < limit do
+			while pve.nSpawnedBosses < pve.nTotalBosses and game.frame < limit do
 				game:runTo(game.frame + 30)
 			end
 			return assert(next(pve.bossIDs), "no boss came")
@@ -161,31 +216,35 @@ describe("pve spawner gadget", function()
 			return seen
 		end
 
-		it("sends waves, a boss, and starts over three times, each time with the next settings", function()
-			start({ raptor_endless = true })
-			for round = 1, 3 do
-				local firstEvent, bossTime = #game.events + 1, pve.bossSecond
-				local bossID = runToBoss()
-				assert.equal(1, game.rulesParams.BossFightStarted)
-				local seen = eventsOf(firstEvent)
-				assert.is_true(seen.queen and seen.wave and seen.burrowSpawn, "round " .. round)
-				game:destroyUnit(bossID, game.commanderID)
-				assert.is_false(pve.gameOver)
-				assert.is_nil(next(pve.bossIDs))
-				assert.equal(round + 1, pve.endlessLoopCounter)
-				for _, name in ipairs({
-					"BossFightStarted",
-					"raptorQueensKilled",
-					"raptorQueenAnger",
-					"raptorTechAnger",
-				}) do
-					assert.equal(0, game.rulesParams[name], name)
+		for _, modeName in ipairs({ "raptors", "scavengers" }) do
+			it("of " .. modeName .. " has waves, bosses, and starts over three times with the next settings", function()
+				start({ raptor_endless = true, scav_endless = true }, nil, modeName)
+				local params, events = pve.names.rulesParams, pve.names.eventTypes
+				for round = 1, 3 do
+					local firstEvent, bossTime, bossCount = #game.events + 1, pve.bossSecond, pve.nTotalBosses
+					runToBoss()
+					assert.equal(1, game.rulesParams.BossFightStarted)
+					local seen = eventsOf(firstEvent)
+					assert.is_true(seen[events.boss] and seen.wave and seen.burrowSpawn, "round " .. round)
+					assert.equal(bossCount, table.count(pve.bossIDs))
+					for _, bossID in ipairs(table.sortedKeys(pve.bossIDs)) do
+						assert.equal(round, pve.endlessLoopCounter)
+						assert.equal(pve.config.bossRules.isBurrow, pve.burrows[bossID] or false)
+						game:destroyUnit(bossID, game.commanderID)
+					end
+					assert.is_false(pve.gameOver)
+					assert.is_nil(next(pve.bossIDs))
+					assert.equal(round + 1, pve.endlessLoopCounter)
+					assert.equal(bossCount + pve.config.bossRules.extraPerLoop, pve.nTotalBosses)
+					for _, name in ipairs({ "bossFightStarted", "bossesKilled", "bossAnger", "techAnger" }) do
+						assert.equal(0, game.rulesParams[params[name]], name)
+					end
+					assert.is_true(pve.bossSecond > game.frame / 30 and pve.bossSecond ~= bossTime)
+					local epicHealthMod = pve.config.difficultyParameters[6].healthMod -- the last difficulty
+					assert.near(epicHealthMod + 0.25 * round, pve.config.healthMod, 0.0001)
 				end
-				assert.is_true(pve.bossSecond > game.frame / 30 and pve.bossSecond ~= bossTime)
-				local epicHealthMod = pve.config.difficultyParameters[6].healthMod -- the last difficulty
-				assert.near(epicHealthMod + 0.25 * round, pve.config.healthMod, 0.0001)
-			end
-		end)
+			end)
+		end
 
 		it("ends with the last boss: teams die once, and nothing is spawned afterwards but its egg", function()
 			local eggs = {}
@@ -209,42 +268,46 @@ describe("pve spawner gadget", function()
 			assert.is_truthy(eggs[#eggs]:find("raptor_egg_l_", 1, true))
 		end)
 
-		it("goes on after a reload with what stands on the map", function()
-			start({ raptor_endless = true })
-			local bossID = runToBoss()
-			local solar = game:createUnit("armsolar", 700, 1200, PLAYER_TEAM)
-			local burrows, mobileUnits = table.copy(pve.burrows), table.toSet(pve.mobileUnits.list)
-			assert.is_true(next(burrows) ~= nil and next(mobileUnits) ~= nil)
-			game:reload()
-			pve = game.pve
-			assert.same(burrows, pve.burrows)
-			assert.same(mobileUnits, table.toSet(pve.mobileUnits.list))
-			assert.same({ [bossID] = true }, pve.bossIDs)
-			assert.equal(1, pve.nSpawnedBosses)
-			assert.equal(1, pve.limitTeamCount)
-			local targets = {}
-			for _ = 1, 200 do
-				targets[select(4, pve.getRandomEnemyPos())] = true
-			end
-			assert.is_true(targets[solar])
-
-			for unitID in pairs(mobileUnits) do
-				game.units[unitID].commands = 0
-			end
-			local created = #game.created
-			game:runTo(game.frame + 1800)
-			assert.is_true(#game.created > created) -- waves go on
-			assert.equal(1, pve.nSpawnedBosses)
-			local alive = 0
-			for unitID in pairs(mobileUnits) do
-				local unit = game.units[unitID]
-				if unit then
-					alive = alive + 1
-					assert.is_true(unit.commands > 0, unit.def.name) -- they get orders again
+		for _, modeName in ipairs({ "raptors", "scavengers" }) do
+			it("of " .. modeName .. " goes on after a reload with what stands on the map", function()
+				start({ raptor_endless = true, scav_endless = true }, nil, modeName)
+				local bossID = runToBoss()
+				local solar = game:createUnit("armsolar", 700, 1200, PLAYER_TEAM)
+				local candidates = pve.captureCandidates and table.toSet(pve.captureCandidates.list)
+				local burrows, mobileUnits = table.copy(pve.burrows), table.toSet(pve.mobileUnits.list)
+				assert.is_true(next(burrows) ~= nil and next(mobileUnits) ~= nil)
+				game:reload()
+				pve = game.pve
+				assert.same(burrows, pve.burrows)
+				assert.same(candidates, pve.captureCandidates and table.toSet(pve.captureCandidates.list))
+				assert.same(mobileUnits, table.toSet(pve.mobileUnits.list))
+				assert.same({ [bossID] = true }, pve.bossIDs)
+				assert.equal(1, pve.nSpawnedBosses)
+				assert.equal(1, pve.limitTeamCount)
+				local targets = {}
+				for _ = 1, 200 do
+					targets[select(4, pve.getRandomEnemyPos())] = true
 				end
-			end
-			assert.is_true(alive > 10)
-		end)
+				assert.is_true(targets[solar])
+
+				for unitID in pairs(mobileUnits) do
+					game.units[unitID].commands = 0
+				end
+				local created = #game.created
+				game:runTo(game.frame + 1800)
+				assert.is_true(#game.created > created) -- waves go on
+				assert.equal(1, pve.nSpawnedBosses)
+				local alive = 0
+				for unitID in pairs(mobileUnits) do
+					local unit = game.units[unitID]
+					if unit then
+						alive = alive + 1
+						assert.is_true(unit.commands > 0, unit.def.name) -- they get orders again
+					end
+				end
+				assert.is_true(alive > 10)
+			end)
+		end
 
 		it("needs the death of every boss that it finds after a reload", function()
 			start({ raptor_endless = true })
@@ -331,9 +394,14 @@ describe("pve spawner gadget", function()
 		end)
 
 		it("follows the player teams that die as far as the settings say", function()
-			for _, scaling in ipairs({ { waves = 0, limits = 1 }, { waves = 1, limits = 1 } }) do
+			local CASES = {
+				{ mode = "raptors", waves = 0, limits = 1 },
+				{ mode = "raptors", waves = 1, limits = 1 },
+				{ mode = "scavengers", waves = 0, limits = 1 },
+			}
+			for _, scaling in ipairs(CASES) do
 				local TEAMS = { 0, 1, 2, 3, 4 } -- 1 is the PvE team, 2 is Gaia
-				game = PveSupport.newGame("raptors", {
+				game = PveSupport.newGame(scaling.mode, {
 					options = OPTIONS,
 					config = function(config)
 						config.teamDeathScaling = scaling
@@ -517,15 +585,22 @@ describe("pve spawner gadget", function()
 
 		it("is told to every part, and forgotten before the last boss ends the game", function()
 			local hive = game:createUnit(HIVE, 2000, 2000, PVE_TEAM)
-			pve.burrows[hive], pve.bossIDs[hive] = true, true
+			pve.burrows[hive] = true
 			game:destroyUnit(hive, game.commanderID)
+			local queen = game:createUnit(QUEEN, 2000, 2000, PVE_TEAM)
+			pve.burrows[queen], pve.bossIDs[queen] = true, true -- as in a mode whose boss is a burrow
+			game:destroyUnit(queen, game.commanderID)
 			assert.same({
 				{ "mode", hive, true },
 				{ "onPveUnitDestroyed", hive, true },
 				{ "onBurrowDestroyed" },
 				{ "leaveSquad", hive, true },
 				{ "forgetBurrow", hive, true },
-				{ "onBossDestroyed", hive, false },
+				{ "mode", queen, true },
+				{ "onPveUnitDestroyed", queen, true },
+				{ "leaveSquad", queen, true },
+				{ "forgetBurrow", queen, true },
+				{ "onBossDestroyed", queen, false },
 			}, calls)
 		end)
 
@@ -665,59 +740,61 @@ describe("pve spawner gadget", function()
 		assert.is_nil(game.units[game.commanderID].isDead)
 	end)
 
-	describe("events", function()
-		local gadget ---@type table
-		local relay ---@type function
-		local received, widgetListens, removed
+	for modeName, event in pairs({ raptors = "RaptorEvent", scavengers = "ScavEvent" }) do
+		describe("events of " .. modeName, function()
+			local gadget ---@type table
+			local relay ---@type function
+			local received, widgetListens, removed
 
-		before_each(function()
-			local game = PveSupport.newWorld("raptors")
-			local env = game.env
-			received, widgetListens = {}, true
-			env.gl = {}
-			env.gadgetHandler = {
-				IsSyncedCode = function()
-					return false
-				end,
-				AddSyncAction = function(_, name, action)
-					assert.equal("RaptorEvent", name)
-					relay = action
-				end,
-				RemoveSyncAction = function(_, name)
-					removed = name
-				end,
-			}
-			env.Script = {
-				LuaUI = setmetatable({}, {
-					__call = function(_, name)
-						return name == "RaptorEvent" and widgetListens
+			before_each(function()
+				local game = PveSupport.newWorld(modeName)
+				local env = game.env
+				received, widgetListens = {}, true
+				env.gl = {}
+				env.gadgetHandler = {
+					IsSyncedCode = function()
+						return false
 					end,
-					__index = function(_, name)
-						assert(name == "RaptorEvent" and widgetListens, "no widget has this callin")
-						return function(event)
-							received[#received + 1] = event
-						end
+					AddSyncAction = function(_, name, action)
+						assert.equal(event, name)
+						relay = action
 					end,
-				}),
-			}
-			assert.is_not_false(game:load())
-			gadget = game.gadget
-			gadget:Initialize()
-		end)
+					RemoveSyncAction = function(_, name)
+						removed = name
+					end,
+				}
+				env.Script = {
+					LuaUI = setmetatable({}, {
+						__call = function(_, name)
+							return name == event and widgetListens
+						end,
+						__index = function(_, name)
+							assert(name == event and widgetListens, "no widget has this callin")
+							return function(payload)
+								received[#received + 1] = payload
+							end
+						end,
+					}),
+				}
+				assert.is_not_false(game:load())
+				gadget = game.gadget
+				gadget:Initialize()
+			end)
 
-		it("reach the widgets that listen for them", function()
-			relay("RaptorEvent", "wave", 12)
-			relay("RaptorEvent", "queenResistance", 34, 2)
-			widgetListens = false
-			relay("RaptorEvent", "firstWave")
-			assert.same({
-				{ type = "wave", number = 12 },
-				{ type = "queenResistance", number = 34, tech = 2 },
-			}, received)
-			gadget:Shutdown()
-			assert.equal("RaptorEvent", removed)
+			it("reach the widgets that listen for them", function()
+				relay(event, "wave", 12)
+				relay(event, "bossResistance", 34, 2)
+				widgetListens = false
+				relay(event, "firstWave")
+				assert.same({
+					{ type = "wave", number = 12 },
+					{ type = "bossResistance", number = 34, tech = 2 },
+				}, received)
+				gadget:Shutdown()
+				assert.equal(event, removed)
+			end)
 		end)
-	end)
+	end
 
 	it("gives raptors a hue of their own, and no other units", function()
 		local game = PveSupport.newWorld("raptors")

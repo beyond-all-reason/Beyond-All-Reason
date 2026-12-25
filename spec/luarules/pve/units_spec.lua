@@ -1,4 +1,5 @@
 local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
+local SetListUtilities = require("common/SetList")
 
 local PLAYER_TEAM, PVE_TEAM, GAIA_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM, PveSupport.GAIA_TEAM
 local UNITS = PveSupport.defs()
@@ -15,10 +16,10 @@ describe("pve units", function()
 	local game ---@type PveGame
 	local pve ---@type PveContext
 
-	local function newGame(setup)
+	local function newGame(setup, modeName)
 		setup = setup or {}
 		setup.files = {}
-		game = PveSupport.newGame("raptors", setup)
+		game = PveSupport.newGame(modeName or "raptors", setup)
 		pve = game.pve
 	end
 
@@ -196,6 +197,110 @@ describe("pve units", function()
 		assert.is_nil(game.units[other].isDead)
 	end)
 
+	describe("captures", function()
+		it("take a unit once, by capture and not as a gift, while there is a slot for it", function()
+			local transfers = {}
+			newGame({
+				engine = {
+					TransferUnit = function(unitID, newTeam, given)
+						transfers[#transfers + 1] = { unitID, newTeam, given }
+						game:transferUnit(unitID, newTeam)
+					end,
+				},
+			}, "scavengers")
+			game:runTo(1) -- the start units are gone
+			local first = game:createUnit("armpw", 2000, 2000, PLAYER_TEAM)
+			local second = game:createUnit("armpw", 2000, 2000, GAIA_TEAM)
+			local dead = game:createUnit("armpw", 2000, 2000, PLAYER_TEAM)
+			game:destroyUnit(dead)
+			assert.is_true(pve.takeUnit(first))
+			assert.same({ { first, PVE_TEAM, false } }, transfers)
+			assert.is_false(pve.takeUnit(dead))
+			game.maxUnits = 1
+			game:runTo(31)
+			assert.is_false(pve.takeUnit(second))
+			assert.equal(1, #transfers)
+		end)
+
+		it("say when the unit was refused, or died with the change of its team", function()
+			local tank = game:createUnit("armpw", 2000, 2000, PLAYER_TEAM)
+			game.gadget.AllowUnitTransfer = function()
+				return false
+			end
+			assert.is_false(pve.takeUnit(tank))
+			game.gadget.AllowUnitTransfer = nil
+			local unitGiven = game.gadget.UnitGiven
+			game.gadget.UnitGiven = function(self, unitID, ...)
+				unitGiven(self, unitID, ...)
+				game:destroyUnit(unitID)
+			end
+			assert.is_false(pve.takeUnit(tank))
+		end)
+	end)
+
+	describe("replacements", function()
+		it("stand where the old unit stood", function()
+			local old = game:createUnit("armpw", 1234, 2345, PVE_TEAM, 3)
+			local new = pve.replaceUnit(old, idOf(RAPTOR)) --[[@as UnitID]]
+			assert.is_true(game.units[old].isDead)
+			assert.same({ selfDestruct = true, reclaimed = true }, game.kills[old])
+			local created = game.created[new]
+			assert.same({ RAPTOR, PVE_TEAM, 1234, 2345, 3 }, {
+				created.name,
+				created.team,
+				created.x,
+				created.z,
+				created.facing,
+			})
+			assert.same({ new }, pve.mobileUnits.list)
+		end)
+
+		it("can be nothing at all", function()
+			local old = game:createUnit("armpw", 2000, 2000, PVE_TEAM)
+			local created = #game.created
+			assert.is_nil(pve.replaceUnit(old))
+			assert.is_true(game.units[old].isDead)
+			assert.equal(created, #game.created)
+		end)
+
+		it("come only for a living unit of the team, and not without a free slot", function()
+			local old = game:createUnit("armpw", 2000, 2000, PVE_TEAM)
+			local tank = game:createUnit("armpw", 2000, 2000, PLAYER_TEAM)
+			game.maxUnits = 1
+			assert.is_nil(pve.replaceUnit(old, idOf(RAPTOR)))
+			assert.is_nil(game.units[old].isDead)
+			game.maxUnits = 1000
+			game:runTo(30) -- the cap is read again
+			assert.is_nil(pve.replaceUnit(tank, idOf(RAPTOR)))
+			assert.is_nil(game.units[tank].isDead)
+			game:destroyUnit(old)
+			assert.is_nil(pve.replaceUnit(old, idOf(RAPTOR)))
+		end)
+
+		it("remove a unit that nothing can replace, for the type limit", function()
+			local old = game:createUnit("armpw", 2000, 2000, PVE_TEAM)
+			game.typeLimits[idOf(RAPTOR)] = 0
+			assert.is_nil(pve.replaceUnit(old, idOf(RAPTOR)))
+			assert.is_true(game.units[old].isDead)
+		end)
+	end)
+
+	it("leave out one that another gadget destroyed on its creation", function()
+		local created = game.gadget.UnitCreated
+		game.gadget.UnitCreated = function(self, unitID, ...)
+			game:destroyUnit(unitID)
+			created(self, unitID, ...)
+		end
+		pve.captureCandidates = SetListUtilities.NewSetList()
+		local solar = game:createUnit("armsolar", 600, 600, PLAYER_TEAM)
+		game:createUnit("armpw", 2000, 2000, PVE_TEAM)
+		assert.same({}, pve.captureCandidates.list)
+		assert.same({}, pve.mobileUnits.list)
+		for _ = 1, 50 do
+			assert.is_not.equal(solar, (select(4, pve.getRandomEnemyPos())))
+		end
+	end)
+
 	it("knows which units are its own", function()
 		local unitID = game:createUnit(RAPTOR, 2000, 2000, PVE_TEAM)
 		assert.is_true(pve.isPveUnit(unitID))
@@ -278,6 +383,44 @@ describe("pve units", function()
 			assert.near(mexWeight / (mexWeight + fusionWeight), (picked[mex] or 0) / 3000, 0.02)
 			assert.equal(3000, picked[mex] + picked[fusionID])
 		end)
+
+		it(
+			"are buildings of any kind for scavengers, one of high value the more often the more of them stand",
+			function()
+				newGame({}, "scavengers")
+				game:createUnit("armdrag", 800, 600, PLAYER_TEAM)
+				game:createUnit("armfus", 900, 600, GAIA_TEAM)
+				for i = 1, 9 do
+					game:createUnit("armsolar", 300 * i, 600, PLAYER_TEAM)
+				end
+				assert.is_nil(shareOfTargets()[game.commanderID])
+				local fusions, shares = {}, { 0.15 + 0.85 * 0.1, 0.3 + 0.7 * 2 / 11 }
+				for i = 1, 2 do
+					fusions[i] = game:createUnit("armfus", 300 * i, 1600, PLAYER_TEAM)
+					local picked, count = shareOfTargets(3000), 0
+					for _, unitID in ipairs(fusions) do
+						count = count + (picked[unitID] or 0)
+					end
+					assert.near(shares[i], count / 3000, 0.04)
+				end
+				for i = 3, 10 do
+					fusions[i] = game:createUnit("armfus", 300 * i, 1600, PLAYER_TEAM)
+				end
+				local picked, count = shareOfTargets(3000), 0
+				for _, unitID in ipairs(fusions) do
+					count = count + (picked[unitID] or 0)
+				end
+				assert.near(0.75 + 0.25 * 10 / 19, count / 3000, 0.04)
+
+				for _, unitID in ipairs(fusions) do
+					game:destroyUnit(unitID)
+				end
+				picked = shareOfTargets()
+				for _, unitID in ipairs(fusions) do
+					assert.is_nil(picked[unitID])
+				end
+			end
+		)
 
 		it("are found when nearly everything is neutral", function()
 			local neutral = {}
@@ -391,6 +534,19 @@ describe("pve units", function()
 		assert.same({ tank }, pve.mobileUnits.list)
 	end)
 
+	it("tells the mode about every unit that it forgets", function()
+		local forgotten = {}
+		pve.mode.forgetUnit = function(unitID)
+			forgotten[#forgotten + 1] = unitID
+		end
+		local first = game:createUnit(RAPTOR, 2000, 2000, PVE_TEAM)
+		local second = game:createUnit(RAPTOR, 2000, 2000, PVE_TEAM)
+		game:destroyUnit(first)
+		game:transferUnit(second, PLAYER_TEAM)
+		game:destroyUnit(game.commanderID)
+		assert.same({ first, second, game.commanderID }, forgotten)
+	end)
+
 	it("keeps the list of a mode that captures", function()
 		pve.captureCandidates = VFS.Include("common/SetList.lua").NewSetList()
 		local tank = game:createUnit("armpw", 2000, 2000, PLAYER_TEAM)
@@ -432,5 +588,16 @@ describe("pve units", function()
 			local _, _, _, target = pve.getRandomEnemyPos()
 			assert.equal(solar, target)
 		end
+	end)
+
+	it("counts a boss that is a burrow as one after a reload", function()
+		newGame({}, "scavengers")
+		game:runTo(100)
+		local beacon = game:createUnit("scavbeacon_t2_scav", 2000, 2000, PVE_TEAM)
+		local boss = game:createUnit("scavengerbossv5_scav", 2000, 2000, PVE_TEAM)
+		game:createUnit("scavengerbossv4_scav", 2000, 2000, PVE_TEAM) -- comes as a commander
+		game:reload()
+		assert.same({ [beacon] = true, [boss] = true }, game.pve.burrows)
+		assert.same({ [boss] = true }, game.pve.bossIDs)
 	end)
 end)

@@ -37,6 +37,7 @@ return function(pve)
 	local DEFAULT_CHARGE_DISTANCE = 10000
 
 	local config, behaviours = pve.config, pve.config.behaviours
+	local mode = pve.mode
 	local pveTeamID = pve.pveTeamID
 	local bossIDs, isStatic = pve.bossIDs, pve.isStatic
 	local unitReactionsTimeout = pve.unitReactionsTimeout
@@ -153,7 +154,8 @@ return function(pve)
 			if coward and mRandom() < coward.chance then
 				unitReactionsTimeout[unitID] = seconds
 				local health, maxHealth = GetUnitHealth(unitID)
-				if health and health < maxHealth * COWARD_HEALTH then
+				local isHurt = health and health < maxHealth * COWARD_HEALTH
+				if isHurt and not (mode.isBusy and mode.isBusy(unitID)) then
 					retreat(unitID, unitDefID, coward, attackerID)
 				end
 			elseif berserk and mRandom() < berserk.chance then

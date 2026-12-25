@@ -13,28 +13,24 @@ local MODES = {
 		word = "Raptor",
 		options = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 },
 		-- settings only this mode has
-		ownSettings = {
-			"raptorEggs",
-			"useEggs",
-			-- read by luarules/pve, which the scavengers do not use yet
-			"berserkSpread",
-			"bossRules",
-			"buildingAngerShare",
-			"friendlyFire",
-			"loneRoleOdds",
-			"placement",
-			"squadRoleOdds",
-			"squadRoles",
-			"targetWeights",
-		},
+		ownSettings = { "raptorEggs", "useEggs" },
 	},
 	scavengers = {
 		spawner = "scav",
 		word = "Scav",
-		gadget = "luarules/gadgets/scav_spawner_defense.lua", -- of its own, not the shared one
+		gadget = "luarules/gadgets/scav_spawner_defense.lua", -- of its own, besides the shared one
 		sendEvent = "scavEvent",
 		options = { scav_difficulty = "epic", scav_graceperiodmult = 0.1, scav_bosstimemult = 0.1 },
-		ownSettings = { "highValueTargets", "swarmMode", "tierConfiguration", "unprocessedScavTurrets", "useScum" },
+		ownSettings = {
+			"burrowOrder",
+			"highValueChance",
+			"highValueChanceMax",
+			"highValueTargets",
+			"swarmMode",
+			"tierConfiguration",
+			"unprocessedScavTurrets",
+			"useScum",
+		},
 	},
 }
 
@@ -142,62 +138,66 @@ describe("common.pve_modes", function()
 			end)
 
 			it("names the events the spawner sends", function()
-				local sent = {}
-				if gadget then
-					assert.is_true(contains(gadget, 'SendToUnsynced("' .. mode.event .. '"'))
-					for eventType in gadget:gmatch("%s" .. source.sendEvent .. '%("(%w+)"') do
-						sent[eventType] = true
-					end
-				else
-					for file in lfs.dir("luarules/pve") do
-						local code = file:find("%.lua$") and read("luarules/pve/" .. file) or ""
-						for name in code:gmatch('pve%.sendEvent%("(%w+)"') do
-							sent[mode.eventTypes[name] or name] = true
-						end
+				local sent, named = {}, {}
+				for file in lfs.dir("luarules/pve") do
+					local code = file:find("%.lua$") and read("luarules/pve/" .. file) or ""
+					for name in code:gmatch('pve%.sendEvent%("(%w+)"') do
+						sent[mode.eventTypes[name] or name] = true
 					end
 				end
-				local named = {}
 				for _, eventType in pairs(mode.eventTypes) do
 					named[eventType] = true
 				end
 				assert.are.same(sent, named)
+				if gadget then
+					assert.is_true(contains(gadget, 'SendToUnsynced("' .. mode.event .. '"'))
+					local sentByGadget = {}
+					for eventType in gadget:gmatch("%s" .. source.sendEvent .. '%("(%w+)"') do
+						sentByGadget[eventType] = true
+					end
+					assert.are.same(sentByGadget, named)
+				end
 			end)
 
-			it("names the rules params the spawner publishes, with their types", function()
-				local game = gadget and PveSpawner.newGame(source.spawner, unitDefs, source.options)
-					or PveSupport.newGame(mode.name, { defs = unitDefs, options = source.options })
-				local params, seen = game.rulesParams, {}
-				local function look()
-					for name, value in pairs(params) do
-						seen[name] = type(value)
+			for _, spawner in ipairs({ "shared spawner", gadget and "spawner of its own" }) do
+				it("names the rules params that the " .. spawner .. " publishes, with their types", function()
+					local game = spawner == "shared spawner"
+							and PveSupport.newGame(mode.name, { defs = unitDefs, options = source.options })
+						or PveSpawner.newGame(source.spawner, unitDefs, source.options)
+					local params, seen = game.rulesParams, {}
+					local function look()
+						for name, value in pairs(params) do
+							seen[name] = type(value)
+						end
 					end
-				end
-				local limit = 10 * 60 * 30
-				while params.BossFightStarted == 0 and game.frame < limit do
-					game:runTo(game.frame + 30)
-				end
-				game:runTo(game.frame + 60)
-				look()
-				for _, unitID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM)) do -- burrows and the boss as well
-					game:destroyUnit(unitID, game.commanderID)
-				end
-				look()
+					local limit = 10 * 60 * 30
+					while params.BossFightStarted == 0 and game.frame < limit do
+						game:runTo(game.frame + 30)
+					end
+					game:runTo(game.frame + 60)
+					look()
+					for _, unitID in ipairs(game:unitsOf(PveSpawner.PVE_TEAM)) do -- burrows and the boss as well
+						game:destroyUnit(unitID, game.commanderID)
+					end
+					look()
 
-				local named = {}
-				for neutral, name in pairs(mode.rulesParams) do
-					named[name] = mode.rulesParamTypes[neutral] or "number"
-				end
-				if mode.name == "scavengers" then -- set by its boss as the fight goes on, of any type
-					for name in read(DEVOUR):gmatch('SetGameRulesParam%("([%w_]+)"') do
-						seen[name] = seen[name] or named[name] or "not named"
+					local named = {}
+					for neutral, name in pairs(mode.rulesParams) do
+						named[name] = mode.rulesParamTypes[neutral] or "number"
 					end
-				end
-				if mode.rulesParams.bossesTotal then
-					seen[mode.rulesParams.bossesTotal] = "number" -- set from the second endless round on
-					assert.is_true(contains(gadget, '"' .. mode.rulesParams.bossesTotal .. '"'))
-				end
-				assert.are.same(seen, named)
-			end)
+					if mode.name == "scavengers" then -- set by its boss as the fight goes on, of any type
+						for name in read(DEVOUR):gmatch('SetGameRulesParam%("([%w_]+)"') do
+							seen[name] = seen[name] or named[name] or "not named"
+						end
+					end
+					if mode.rulesParams.bossesTotal then
+						seen[mode.rulesParams.bossesTotal] = "number" -- set from the second endless round on
+						assert.is_true(contains(gadget, '"' .. mode.rulesParams.bossesTotal .. '"'))
+						assert.is_true(contains(read("luarules/pve/boss.lua"), 'setRulesParam("bossesTotal"'))
+					end
+					assert.are.same(seen, named)
+				end)
+			end
 
 			it("maps every setting that is named after the mode", function()
 				local own = {}

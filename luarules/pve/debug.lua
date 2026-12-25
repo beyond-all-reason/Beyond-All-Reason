@@ -167,6 +167,19 @@ return function(pve)
 		end
 	end
 
+	local function previewCommanders(name, anger)
+		local options = config.squadSpawnOptionsTable[name]
+		if options then
+			local names = {}
+			for _, unitName in ipairs(table.sortedKeys(options)) do
+				if options[unitName].minAnger <= anger and options[unitName].maxAnger >= anger then
+					names[#names + 1] = unitName
+				end
+			end
+			say("%s: %d of them, %s", name, #names, table.concat(names, " "))
+		end
+	end
+
 	local function preview(words)
 		local anger = tonumber(words[2])
 		local row = config ---@type table<string, any>
@@ -185,8 +198,13 @@ return function(pve)
 		local default = config.waveRules.defaultWave
 		say("tech anger %g, %g player teams, spawn chance %g", anger, teams, row.spawnChance)
 		say("a wave has %d units, times %s", size, rangeText(default.waveSizeMultiplier))
+		local earlyWave = config.waveRules.earlyWave
+		local isEarly = earlyWave and math.max(1, anger) < earlyWave.belowAnger -- as in chooseWaveType
+		if isEarly then
+			say("  early wave: times %g at most", math.max(1, anger) * earlyWave.multiplierPerAnger)
+		end
 		for _, waveType in ipairs(config.waveTypes) do
-			if not waveType.minAnger or anger > waveType.minAnger then
+			if not isEarly and (not waveType.minAnger or anger > waveType.minAnger) then
 				say(
 					"  %s: times %s",
 					waveType.name,
@@ -196,6 +214,9 @@ return function(pve)
 		end
 		for _, name in ipairs(table.sortedKeys(config.squadPools)) do
 			previewPool(name, anger, row.spawnChance)
+		end
+		for _, name in ipairs({ "commanders", "decoyCommanders" }) do
+			previewCommanders(name, anger)
 		end
 	end
 
@@ -224,7 +245,7 @@ return function(pve)
 				return
 			end
 			-- For this one wave the type is the default, and no other type can come.
-			config.waveRules = table.merge(rules, { defaultWave = waveType })
+			config.waveRules = table.merge(rules, { defaultWave = table.merge(rules.defaultWave, waveType) })
 			config.waveRules.earlyWave = nil
 			waveParameters.baseCooldown = 2
 		end

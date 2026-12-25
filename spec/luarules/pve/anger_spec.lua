@@ -1,3 +1,4 @@
+local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
 
 local PLAYER_TEAM, PVE_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM
@@ -452,5 +453,214 @@ describe("pve anger", function()
 		jumpToSecond(20000)
 		assert.equal(991, params.raptorTechAnger)
 		assert.equal(999, pve.waveParameters.waveTechAnger)
+	end)
+end)
+
+describe("pve anger of scavengers", function()
+	local BEACON = "scavbeacon_t1_scav"
+	local game ---@type PveGame
+	local pve ---@type PveContext
+	local params ---@type table<string, any>
+
+	local function newGame(options, adjust, engine)
+		game = PveSupport.newGame("scavengers", {
+			files = { "anger" },
+			options = options,
+			config = adjust,
+			engine = engine,
+		})
+		pve, params = game.pve, game.rulesParams
+		game:runTo(1)
+	end
+
+	-- as in the other games above
+	local function jumpToSecond(world, second)
+		world.frame = second * 30 + 15
+		world:runTo(world.frame + 1)
+	end
+
+	local function kill(name, attackerID)
+		local unitID = game:createUnit(name, 3000, 3000, PVE_TEAM)
+		if name == BEACON then
+			pve.burrows[unitID] = true
+		end
+		game:destroyUnit(unitID, attackerID)
+		pve.burrows[unitID] = nil
+	end
+
+	it("publishes the nine rules params that the interface knows while it loads, all numbers", function()
+		local world = PveSupport.newWorld("scavengers", { files = { "anger" } })
+		world:load()
+		local types = {}
+		for name, value in pairs(world.rulesParams) do
+			types[name] = type(value)
+		end
+		assert.same({
+			scavBossTime = "number",
+			scavBossAnger = "number",
+			scavTechAnger = "number",
+			scavGracePeriod = "number",
+			scavDifficulty = "number",
+			ScavBossAngerGain_Base = "number",
+			ScavBossAngerGain_Aggression = "number",
+			ScavBossAngerGain_Eco = "number",
+			BossFightStarted = "number",
+		}, types)
+	end)
+
+	it("rounds boss anger with what aggression added to it, and never goes above 100", function()
+		newGame(nil, function(config)
+			config.gracePeriod, config.bossTime = 100, 1000
+		end)
+		jumpToSecond(game, 305) -- 20.55 by time
+		assert.equal(21, params.scavBossAnger)
+		pve.bossAngerAggressionLevel = 2.6
+		jumpToSecond(game, 305)
+		assert.equal(24, pve.bossAnger)
+		pve.bossAngerAggressionLevel = 200
+		jumpToSecond(game, 306)
+		assert.equal(100, pve.bossAnger)
+	end)
+
+	it("rises with beacons that players destroy, and with no other building", function()
+		newGame(nil, function(config)
+			config.angerBonus = 5
+		end)
+		kill("armllt_scav", game.commanderID)
+		kill("armpw_scav", game.commanderID)
+		kill(BEACON)
+		assert.equal(0, pve.playerAggression)
+		kill(BEACON, game.commanderID)
+		assert.equal(5, pve.playerAggression)
+		assert.equal(4, params.scavKills)
+		assert.is_nil(params.scav_hiveKills) -- the interface has no such number of scavengers
+	end)
+
+	-- To be removed together with luarules/gadgets/scav_spawner_defense.lua.
+	describe("compared with the gadget they had before", function()
+		local old ---@type PveSpawnerGame
+
+		-- Reads a local of the old gadget through one of its functions, or sets it.
+		local function oldLocal(fn, wanted, value)
+			for i = 1, math.huge do
+				local name, current = debug.getupvalue(fn, i)
+				if assert(name, wanted) == wanted then
+					if value ~= nil then
+						debug.setupvalue(fn, i, value)
+					end
+					return current
+				end
+			end
+		end
+
+		local function assertSame(where)
+			for _, name in ipairs({
+				"scavBossTime",
+				"scavBossAnger",
+				"scavTechAnger",
+				"scavGracePeriod",
+				"scavPlayerAggressionLevel",
+				"ScavBossAngerGain_Base",
+				"ScavBossAngerGain_Aggression",
+				"ScavBossAngerGain_Eco",
+				"scavKills",
+			}) do
+				assert.equal(old.rulesParams[name], params[name], where .. name)
+			end
+			local gameFrame, wave, nextRound = old.gadget.GameFrame, old.env.Wave, old.env.updateDifficultyForSurvival
+			assert.equal(oldLocal(gameFrame, "minBurrows"), pve.minBurrows, where .. "minBurrows")
+			assert.equal(oldLocal(gameFrame, "maxBurrows"), pve.maxBurrows, where .. "maxBurrows")
+			assert.equal(oldLocal(wave, "currentMaxWaveSize"), pve.currentMaxWaveSize, where .. "currentMaxWaveSize")
+			assert.equal(oldLocal(wave, "limitTeamCount"), pve.limitTeamCount, where .. "limitTeamCount")
+			assert.equal(oldLocal(nextRound, "minWaveSize"), pve.minWaveSize, where .. "minWaveSize")
+			assert.equal(oldLocal(nextRound, "bossTime"), pve.bossSecond, where .. "bossSecond")
+		end
+
+		-- every number of the settings: the difficulty and what the game changed
+		local function assertSameConfig(where)
+			local count = 0
+			for name, value in pairs(oldLocal(old.env.Wave, "config")) do
+				if type(value) == "number" then
+					local neutralName = pve.names.configNames[name] or name
+					assert.equal(value, pve.config[neutralName], where .. neutralName)
+					count = count + 1
+				end
+			end
+			assert.is_true(count > 20)
+			assert.same(oldLocal(old.env.updateDifficultyForSurvival, "bossStagger"), pve.bossStagger)
+		end
+
+		local function killBeacon(isByPlayer)
+			kill(BEACON, isByPlayer and game.commanderID or nil)
+			local unitID = old:createUnit(BEACON, 3000, 3000, PVE_TEAM)
+			old.env.SetupBurrow(unitID, 3000, 100, 3000)
+			old:destroyUnit(unitID, isByPlayer and old.commanderID or nil)
+		end
+
+		local function startBoth(options)
+			local engine = {
+				GetTeamList = function(allyTeamID)
+					return allyTeamID and { allyTeamID }
+						or { PLAYER_TEAM, PVE_TEAM, PveSupport.GAIA_TEAM, OTHER_PLAYERS[1], OTHER_PLAYERS[2] }
+				end,
+			}
+			newGame(options, nil, engine)
+			old = PveSpawner.newGame("scav", PveSupport.defs(), options, engine)
+			old.env.SpawnBurrow = function() end
+			old.env.SpawnBoss = function() end
+			old:runTo(1)
+		end
+
+		for name, multipliers in pairs({
+			["a short game"] = { grace = 0.2, boss = 0.1, count = 1 },
+			["a game with a long grace period"] = { grace = 2, boss = 0.3, count = 3 },
+		}) do
+			it("is the same each second of " .. name .. ", through four more rounds", function()
+				startBoth({
+					scav_difficulty = "hard", -- two more difficulties, then harder rounds of the last one
+					scav_endless = true,
+					scav_graceperiodmult = multipliers.grace,
+					scav_bosstimemult = multipliers.boss,
+					scav_spawncountmult = multipliers.count,
+				})
+				assertSame("at load: ")
+				assertSameConfig("at load: ")
+
+				local rounds, second, bossUntil = 0, 0, nil
+				local highestAggression = 0
+				while rounds < 4 do
+					second = second + 1
+					assert.is_true(second < 20000)
+					if second % 41 == 0 or second % 97 < 3 then
+						killBeacon(second % 5 > 0)
+					end
+					if second == 300 then
+						game.env.Spring.KillTeam(OTHER_PLAYERS[1])
+						old.env.Spring.KillTeam(OTHER_PLAYERS[1])
+					end
+					jumpToSecond(game, second)
+					jumpToSecond(old, second)
+					assertSame(("round %d second %d: "):format(rounds, second))
+					highestAggression = math.max(highestAggression, params.scavPlayerAggressionLevel)
+
+					if not bossUntil and pve.bossAnger >= 100 then
+						bossUntil = second + 60
+						pve.nSpawnedBosses = 1
+						oldLocal(old.env.updateSpawnBoss, "nSpawnedBosses", 1)
+					elseif bossUntil == second then
+						bossUntil = nil
+						rounds = rounds + 1
+						pve.nSpawnedBosses = 0
+						pve.updateDifficultyForSurvival()
+						old.env.updateDifficultyForSurvival()
+						assertSame(("start of round %d: "):format(rounds))
+						assertSameConfig(("start of round %d: "):format(rounds))
+					end
+				end
+				assert.equal(6, pve.difficultyCounter)
+				assert.equal(5, pve.endlessLoopCounter)
+				assert.is_true(highestAggression > 0)
+			end)
+		end
 	end)
 end)

@@ -24,12 +24,13 @@ return function(pve)
 	local SPAWN_RETRY_TIME = 20 -- seconds of the grace period left for each failed try before the start box is widened
 	local NO_SCUM_SHARE = 0.9 -- of the grace period, in which burrows keep off the scum so that they spread out
 	local MAX_TEAMS_FOR_TURRETS = 8
-	local BUILDER_ORDER_OPTIONS = { "meta" }
+	local META = { "meta" }
 
 	local config = pve.config
 	local mode = pve.mode
 	local pveTeamID, pveAllyTeamID = pve.pveTeamID, pve.pveAllyTeamID
-	local burrows, searches = pve.burrows, pve.searches
+	local rules = config.burrowRules
+	local burrows, bossIDs, searches = pve.burrows, pve.bossIDs, pve.searches
 	local positionTests = pve.budgets.positionTests
 	local noFogOfWar = Spring.GetModOptions().disable_fogofwar
 
@@ -81,8 +82,8 @@ return function(pve)
 		end
 	end
 
-	local function growSide(sideMin, sideMax, mapSize)
-		local growth = mapSize * SPAWN_BOX_GROWTH * pve.techAnger
+	local function growSide(sideMin, sideMax, mapSize, anger)
+		local growth = mapSize * SPAWN_BOX_GROWTH * anger
 		sideMin, sideMax = mathMax(sideMin - growth, 0), mathMin(sideMax + growth, mapSize)
 		if sideMax - sideMin < MIN_SPAWN_BOX then
 			sideMin = mathMax(0, mathFloor((sideMin + sideMax) / 2) - MIN_SPAWN_BOX / 2)
@@ -92,9 +93,11 @@ return function(pve)
 	end
 
 	function pve.updateSpawnBox()
-		if config.burrowSpawnType == "initialbox_post" then
-			spawnBox.minX, spawnBox.maxX = growSide(startBox.minX, startBox.maxX, MAPSIZEX)
-			spawnBox.minZ, spawnBox.maxZ = growSide(startBox.minZ, startBox.maxZ, MAPSIZEZ)
+		local lead = rules.spawnBoxLead[config.burrowSpawnType]
+		if lead then
+			local anger = pve.techAnger + lead
+			spawnBox.minX, spawnBox.maxX = growSide(startBox.minX, startBox.maxX, MAPSIZEX, anger)
+			spawnBox.minZ, spawnBox.maxZ = growSide(startBox.minZ, startBox.maxZ, MAPSIZEZ, anger)
 		end
 	end
 
@@ -117,14 +120,14 @@ return function(pve)
 		return mRandom(minX, maxX), mRandom(minZ, maxZ)
 	end
 
-	local function isInPveLos(x, y, z)
-		return noFogOfWar -- VisibilityCheck looks for units then
-			or not PositionChecks.VisibilityCheck(x, y, z, spread, pveAllyTeamID, true, false, false)
+	local function isOwnLosRight(x, y, z)
+		return noFogOfWar -- VisibilityCheck looks for units then, as it does for hideFrom
+			or PositionChecks.VisibilityCheck(x, y, z, spread, pveAllyTeamID, true, false, false) ~= step.ownLos
 	end
 
 	local function isGoodPosition(x, y, z) -- the cheap tests that reject the most first
 		return (step.area ~= "scum" or GG.IsPosInRaptorScum(x, y, z))
-			and (not step.ownLos or isInPveLos(x, y, z))
+			and (step.ownLos == nil or isOwnLosRight(x, y, z))
 			and (not step.edgeRadius or PositionChecks.MapEdgeCheck(x, y, z, step.edgeRadius))
 			and PositionChecks.FlatAreaCheck(x, y, z, step.flatRadius or spread, HEIGHT_TOLERANCE, true)
 			and PositionChecks.OccupancyCheck(x, y, z, step.freeRadius or spread)
@@ -176,10 +179,23 @@ return function(pve)
 		end
 	end
 
+	local function isOnSurface(surface, y)
+		return not (surface == "land" and y <= 0 or surface == "sea" and y > 0)
+	end
+
+	local function isAtShore(x, y, z)
+		local surface = PositionChecks.LandOrSeaCheck(x, y, z, config.burrowSize)
+		return surface == "mixed" or surface == "death"
+	end
+
 	local function finishSearch(x, y, z)
 		local finished = table.remove(searches, 1)
 		search = nil
-		if x and not (finished.avoidScum and GG.IsPosInRaptorScum(x, y, z)) then
+		if
+			x
+			and not (finished.avoidShore and isAtShore(x, y, z))
+			and not (finished.avoidScum and GG.IsPosInRaptorScum(x, y, z))
+		then
 			finished.place(x, y, z)
 		elseif finished.fail then
 			finished.fail()
@@ -201,10 +217,10 @@ return function(pve)
 			local triesBefore = tries.tries
 			local x, y, z = PositionChecks.continueSearch(tries, testsLeft)
 			testsLeft = testsLeft - (tries.tries - triesBefore)
-			if x then
+			if x and isOnSurface(current.surface, y) then
 				finishSearch(x, y, z)
 				return -- one placement per frame
-			elseif tries.tries >= tries.maxTries then
+			elseif x or tries.tries >= tries.maxTries then -- a place on the wrong surface ends its step too
 				if current.steps[stepIndex + 1] then
 					startStep(current, stepIndex + 1)
 				else
@@ -218,7 +234,7 @@ return function(pve)
 	-- Burrows
 	--------------------------------------------------------------------------------
 
-	local burrowNames = table.sortedKeys(config.burrowUnitsList)
+	local burrowNames = config.burrowOrder or table.sortedKeys(config.burrowUnitsList)
 
 	local timeOfLastSpawn = -999999 ---@type number second
 	local isSpawningBurrow = false -- its place is still searched for
@@ -233,13 +249,23 @@ return function(pve)
 		pve.setPveXP(unitID)
 	end
 
+	local function publishBurrowCount()
+		local count = 0
+		for burrowID in pairs(burrows) do
+			if not bossIDs[burrowID] then
+				count = count + 1
+			end
+		end
+		pve.setRulesParam("burrowCount", count)
+	end
+
 	-- Until two burrows stand at the same time, searches widen a start box that can be too small for them.
 	local function onBurrowSearched(foundLocation)
 		isSpawningBurrow = false
-		local burrowCount = table.count(burrows)
-		pve.setRulesParam("burrowCount", burrowCount)
+		publishBurrowCount()
 
 		if not fullySpawned then
+			local burrowCount = table.count(burrows)
 			local maxSpawnRetries = mathFloor((config.gracePeriodInitial - pve.gameSeconds) / SPAWN_RETRY_TIME)
 			if burrowCount > 1 then
 				fullySpawned = true
@@ -285,8 +311,9 @@ return function(pve)
 		pve.startSearch({
 			steps = config.placement[config.burrowSpawnType],
 			spread = config.burrowSize * 1.5,
-			avoidScum = config.burrowSpawnType == "avoid"
+			avoidScum = rules.neverOnScum[config.burrowSpawnType]
 				or pve.gameSeconds < config.gracePeriodInitial * NO_SCUM_SHARE,
+			avoidShore = rules.avoidsShores,
 			place = placeBurrow,
 			fail = onBurrowSearched,
 		})
@@ -318,7 +345,7 @@ return function(pve)
 	function pve.forgetBurrow(unitID)
 		burrows[unitID] = nil
 		if not pve.gameOver then -- the interface goes on showing how many there were
-			pve.setRulesParam("burrowCount", table.count(burrows))
+			publishBurrowCount()
 		end
 		local spawnQueue = pve.spawnQueue
 		for i = pve.spawnQueueIndex, #spawnQueue do
@@ -341,6 +368,7 @@ return function(pve)
 				settings = config.turrets[name],
 				unitDefID = def.id,
 				spread = (width + depth) / 2 + 32, -- about 96
+				isFactory = def.isFactory,
 				isBuilder = def.isStaticBuilder,
 			}
 		end
@@ -352,9 +380,12 @@ return function(pve)
 		if unitID then
 			SetUnitBlocking(unitID, false, false)
 			pve.setPveXP(unitID)
-			if turretType.isBuilder then -- only with tweakdefs, our own turrets cannot build
+			if turretType.isFactory then -- for what it builds
+				local goalX, goalZ = x + mRandom(-256, 256), z + mRandom(-256, 256)
+				pve.giveOrder(unitID, CMD.FIGHT, goalX, y, goalZ, nil, META)
+			elseif turretType.isBuilder then -- only with tweakdefs, our own turrets cannot build
 				local goalX, goalZ = x + mRandom(-128, 128), z + mRandom(-128, 128)
-				pve.giveOrder(unitID, CMD.PATROL, goalX, y, goalZ, nil, BUILDER_ORDER_OPTIONS)
+				pve.giveOrder(unitID, CMD.PATROL, goalX, y, goalZ, nil, META)
 			end
 		end
 	end
@@ -396,6 +427,7 @@ return function(pve)
 						pve.startSearch({
 							steps = config.placement.turret,
 							spread = turretType.spread,
+							surface = settings.surfaceType,
 							place = place,
 							fail = fail,
 						})
