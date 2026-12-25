@@ -873,6 +873,34 @@ describe("pve squads", function()
 			end
 		end)
 
+		it("heal without orders that the engine takes back, at the edges of the map too", function()
+			local SAME_PLACE = 17 -- elmos: COMMAND_CANCEL_DIST of CommandAI.cpp
+			for _, corner in ipairs({ { 16, 16 }, { MAP_SIZE - 16, 16 }, { 16, MAP_SIZE - 16 } }) do
+				game:createUnit("armsolar", corner[1], corner[2], PLAYER_TEAM)
+			end
+			createSquad(400, "healer", "armrectr_scav")
+			pve.orderQueue.perFrame = 10000
+			local queues, resurrects = {}, 0
+			for _, order in ipairs(ordersOf(1)) do
+				if order.cmdID == STOP then
+					queues[order.unitID] = {}
+				end
+				local queue = queues[order.unitID]
+				for _, queued in ipairs(queue or {}) do
+					if queued.cmdID == order.cmdID then
+						local dx = queued.params[1] - order.params[1]
+						local dz = queued.params[3] - order.params[3]
+						assert.is_true(math.sqrt(dx * dx + dz * dz) >= SAME_PLACE)
+					end
+				end
+				if queue then
+					queue[#queue + 1] = order
+					resurrects = resurrects + (order.cmdID == RESURRECT and 1 or 0)
+				end
+			end
+			assert.near(700, resurrects, 50)
+		end)
+
 		it("heal at the cost of all their orders", function()
 			createSquad(200, "healer", "armrectr_scav")
 			local frames = 0

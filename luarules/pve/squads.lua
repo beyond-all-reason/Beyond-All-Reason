@@ -32,6 +32,8 @@ return function(pve)
 	local HEAL_JOBS = { CMD_RESURRECT, CMD.CAPTURE, CMD.REPAIR } -- in this order
 	local HEAL_CHANCE = 0.75 -- of each job
 	local HEAL_RADIUS = 20000 -- elmos
+	local HEAL_AGAIN_OFFSET = 512 -- elmos, enough to stay apart where giveOrder moves both places onto the map
+	local MAP_MIDDLE_X = Game.mapSizeX * 0.5
 	local SHIFT = { "shift" }
 
 	local config = pve.config
@@ -68,7 +70,9 @@ return function(pve)
 					orders = orders + 1
 				end
 			end
-			pve.giveOrder(unitID, CMD_RESURRECT, x, y, z, HEAL_RADIUS, SHIFT)
+			-- Not at the same place: the engine then takes the first one back and drops this one too.
+			local againX = x + (x < MAP_MIDDLE_X and HEAL_AGAIN_OFFSET or -HEAL_AGAIN_OFFSET)
+			pve.giveOrder(unitID, CMD_RESURRECT, againX, y, z, HEAL_RADIUS, SHIFT)
 			local lastOrder = (hasSquad or mRandom() < 0.5) and CMD_FIGHT or CMD_MOVE
 			pve.giveOrder(unitID, lastOrder, x, y, z, nil, SHIFT)
 			return orders
