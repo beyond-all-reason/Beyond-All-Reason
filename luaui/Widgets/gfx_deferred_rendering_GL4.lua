@@ -1823,6 +1823,7 @@ function widget:Shutdown()
 	widgetHandler:DeregisterGlobal("AddLight")
 	widgetHandler:DeregisterGlobal("RemoveLight")
 	widgetHandler:DeregisterGlobal("GetLightVBO")
+	widgetHandler:DeregisterGlobal("TreeFelled")
 
 	widgetHandler:DeregisterGlobal("EnvLightningPointLight")
 	widgetHandler:DeregisterGlobal("EnvNanoBallisticLightSpawn")
@@ -2036,13 +2037,21 @@ function widget:FeatureCreated(featureID, noUpload)
 	-- TODO: Allow team-colored feature lights by getting teamcolor and putting it into lightCacheTable
 	local featureDefID = spGetFeatureDefID(featureID)
 	if featureDefLights[featureDefID] then
+		-- a felled tree has its energy taken away; one felled from now on is reported through TreeFelled
+		local _, _, energy, maxEnergy = Spring.GetFeatureResources(featureID)
+		local isFelledTree = energy == 0 and maxEnergy > 0
 		for lightname, lightTable in pairs(featureDefLights[featureDefID]) do
 			if not lightTable.initComplete then
 				InitializeLight(lightTable)
 			end
 			local lightParamTable = lightTable.lightParamTable
 			local px, py, pz = spGetFeaturePosition(featureID)
-			if px and featureID % (lightTable.fraction or 1) == 0 and not (noUpload and lightParamTable[18] > 0) then
+			if
+				px
+				and featureID % (lightTable.fraction or 1) == 0
+				and not (noUpload and lightParamTable[18] > 0)
+				and not (isFelledTree and lightTable.standingTreeOnly)
+			then
 				for i = 1, lightParamTableSize do
 					lightCacheTable[i] = lightParamTable[i]
 				end
@@ -2069,9 +2078,25 @@ function widget:FeatureDestroyed(featureID, noUpload)
 	local featureDefID = spGetFeatureDefID(featureID)
 	if featureDefLights[featureDefID] then
 		for lightname, lightTable in pairs(featureDefLights[featureDefID]) do
-			if featureID % (lightTable.fraction or 1) == 0 then
-				RemoveLight(lightTable.lightType, tostring(featureID) .. lightname, nil, noUpload)
+			local instanceID = tostring(featureID) .. lightname
+			-- a felled tree has lost its lights already
+			if lightVBOMap[lightTable.lightType].instanceIDtoIndex[instanceID] then
+				RemoveLight(lightTable.lightType, instanceID, nil, noUpload)
 			end
+		end
+	end
+end
+
+-- called by the tree feller gadget when a tree starts to fall or burn
+local function TreeFelled(featureID)
+	local lights = featureDefLights[spGetFeatureDefID(featureID)]
+	if not lights then
+		return
+	end
+	for lightname, lightTable in pairs(lights) do
+		local instanceID = tostring(featureID) .. lightname
+		if lightTable.standingTreeOnly and lightVBOMap[lightTable.lightType].instanceIDtoIndex[instanceID] then
+			RemoveLight(lightTable.lightType, instanceID)
 		end
 	end
 end
@@ -2778,6 +2803,7 @@ function widget:Initialize()
 	widgetHandler:RegisterGlobal("AddLight", WG.lightsgl4.AddLight)
 	widgetHandler:RegisterGlobal("RemoveLight", WG.lightsgl4.RemoveLight)
 	widgetHandler:RegisterGlobal("GetLightVBO", WG.lightsgl4.GetLightVBO)
+	widgetHandler:RegisterGlobal("TreeFelled", TreeFelled)
 
 	-- Gadget bridge: gfx_environmental_lightning_gl4 (a gadget, no WG access) flashes
 	-- a short-lived point light at each lightning burst origin via Script.LuaUI.

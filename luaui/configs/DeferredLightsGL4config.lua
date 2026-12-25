@@ -100025,6 +100025,7 @@ if day <= 25 then
 end
 local xmaslightbase = {
 	fraction = fraction,
+	standingTreeOnly = true, -- goes out when the tree is felled or burns
 	lightType = "point",
 	lightConfig = {
 		posx = 0,
