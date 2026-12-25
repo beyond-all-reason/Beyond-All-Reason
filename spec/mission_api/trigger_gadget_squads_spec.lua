@@ -262,7 +262,7 @@ local function startGame(triggersFirst)
 	end
 end
 
----Runs a step as the action of a trigger, which is the batch every mission action runs in.
+---Runs a step as the action of a trigger, so it runs in a round as every mission action does.
 local function runMissionAction(step)
 	actions.mission = step
 	GG["MissionAPI"].ActivateTrigger("mission")

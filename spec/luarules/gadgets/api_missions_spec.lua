@@ -76,9 +76,9 @@ local function loadGadget(options, world)
 				return {}
 			end,
 		},
-		["luarules/mission_api/batch.lua"] = {
-			Run = function(call)
-				call()
+		["luarules/mission_api/scheduler.lua"] = {
+			HandleEvent = function(func)
+				func()
 			end,
 		},
 		["luarules/mission_api/parameter_processing.lua"] = {

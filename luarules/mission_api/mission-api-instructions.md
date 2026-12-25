@@ -62,8 +62,8 @@ Much of the advice below is from prior code review and may save you significant 
   `Modules`. Code reads and writes shared state through the module that maintains it, never through
   the table directly.
 - A module leaves its state consistent after every call. A caller never has to finish an operation
-  that it started, such as ending a batch.
-- Only a module or the core mission api drivers dispatch callins and run batches.
+  that it started.
+- Only a module or the core mission api drivers dispatch callins.
 - Code looks up a gadget's `GG` table when it calls the gadget, not when the file loads, because
   specs load every file without those gadgets.
 - `GG['MissionAPIActionHelper']` (`api_missions_action_helpers.lua`) runs behavior that continues
@@ -139,7 +139,7 @@ return {
   that unit separate parameters, such as `transportDefName`. FIXME
 - A condition does not run actions, and reads only its parameters and thresholds, never
   `condition.trigger`. `context.ActivateTrigger` requests an activation, and the triggers gadget
-  decides at the end of the batch whether the trigger's settings and `count` allow it. A condition
+  tests in the next round whether the trigger's settings and `count` allow it. A condition
   that needs the outcome passes an `onTryActivate` callback, which receives whether the activation
   succeeded, and records an activation only when the activation succeeded. A condition that stops
   work once its trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
@@ -301,7 +301,7 @@ numbers. Review also expects code to choose between `false` and `nil` on purpose
   `test.<testID>` for each test, starting value `""`, and writes `"pass"` or `"fail: <reason>"` to
   it. In a game with the `ci_test_run` modoption, `dbg_mission_test_results.lua` writes the results
   to `testlog/results-<mission>.json`, and the nightly run checks them. A test without a verdict
-  fails, and a Lua error in a batch gives each test without one an error.
+  fails, and a Lua error in a callin or an action gives each test without one an error.
 
 ## Pull requests
 

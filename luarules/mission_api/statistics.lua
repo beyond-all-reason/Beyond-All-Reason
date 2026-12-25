@@ -18,14 +18,14 @@ local ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua")
 
 local statisticsConditionCounts = {}
 local processConditionsOfType, activateTrigger, evaluateLastValue, conditionKinds
-local batch ---@type table
+local scheduler ---@type table
 
 local function init(dependencies)
 	processConditionsOfType = dependencies.processConditionsOfType
 	activateTrigger = dependencies.activateTrigger
 	evaluateLastValue = dependencies.evaluateLastValue
 	conditionKinds = dependencies.conditionKinds
-	batch = dependencies.batch
+	scheduler = dependencies.scheduler
 end
 
 local function updateUnitStatistics(conditionType, teamID, unitDefName, unitNames, direction)
@@ -50,9 +50,9 @@ local function updateUnitStatistics(conditionType, teamID, unitDefName, unitName
 
 		if isMetric then
 			condition.lastValue = count
-			batch.DeferNetValue(evaluateLastValue, condition)
+			scheduler.DeferOncePerRound(evaluateLastValue, condition)
 		elseif direction > 0 then
-			batch.Defer(activateTrigger, condition)
+			scheduler.Defer(activateTrigger, condition)
 		end
 	end)
 end

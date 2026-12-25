@@ -29,8 +29,8 @@ local needsBuildOwnerMap = false
 local needsBuildStartSet = false
 
 local actionsDispatcher
-local batch ---@type table
-local runBatch, deferBatch ---@type function, function
+local scheduler ---@type table
+local handleEvent, deferCall ---@type function, function
 local statistics ---@type table
 local countdowns
 local camera ---@type table
@@ -173,7 +173,7 @@ local function activateTrigger(condition)
 		end
 	end
 	if pendingConditions[1] ~= nil then
-		batch.DeferNetValue(evaluatePendingConditions, pendingConditions)
+		scheduler.DeferOncePerRound(evaluatePendingConditions, pendingConditions)
 	end
 
 	return true
@@ -236,13 +236,13 @@ local function activateTriggerAndReport(condition, onTryActivate, argument)
 	onTryActivate(condition, conditionContext, argument, activated)
 end
 
----Activates the condition's trigger when the batch ends, and returns nothing.
+---Activates the condition's trigger in the next round, and returns nothing.
 ---A condition that needs the outcome passes onTryActivate(condition, context, argument, activated).
 local function deferActivation(condition, onTryActivate, argument)
 	if onTryActivate then
-		deferBatch(activateTriggerAndReport, condition, onTryActivate, argument)
+		deferCall(activateTriggerAndReport, condition, onTryActivate, argument)
 	else
-		deferBatch(activateTrigger, condition)
+		deferCall(activateTrigger, condition)
 	end
 end
 
@@ -250,7 +250,7 @@ local function evaluateLastValue(condition)
 	evaluateMetric(condition, condition.lastValue)
 end
 
----Evaluates the metric against its net value when the batch ends.
+---Compares the metric's net value with its range in the next round.
 local function deferEvaluation(condition, value)
 	local satisfied = isMetricSatisfied(condition, value)
 	if not satisfied and not condition.metricSatisfied then
@@ -258,7 +258,7 @@ local function deferEvaluation(condition, value)
 	else
 		condition.lastValue = value
 		if satisfied ~= condition.metricSatisfied then
-			batch.DeferNetValue(evaluateLastValue, condition)
+			scheduler.DeferOncePerRound(evaluateLastValue, condition)
 		end
 	end
 end
@@ -299,7 +299,7 @@ local function dispatchConditionCallin(callinName, ...)
 	if not handlersByType then
 		return
 	end
-	runBatch(dispatchToHandlers, handlersByType, table_pack(...))
+	handleEvent(dispatchToHandlers, handlersByType, table_pack(...))
 end
 
 -- Location triggers share area tracking's per-frame poll, one per distinct area and team,
@@ -308,14 +308,14 @@ end
 local function onUnitsEnteredArea(unitIDs, condition)
 	local handler = unitsEnteredAreaHandlers[condition.type]
 	if handler then
-		runBatch(handler, condition, conditionContext, unitIDs)
+		handleEvent(handler, condition, conditionContext, unitIDs)
 	end
 end
 
 local function onUnitsLeftArea(unitIDs, condition)
 	local handler = unitsLeftAreaHandlers[condition.type]
 	if handler then
-		runBatch(handler, condition, conditionContext, unitIDs)
+		handleEvent(handler, condition, conditionContext, unitIDs)
 	end
 end
 
@@ -324,7 +324,7 @@ local function dispatchVariableWritten(key)
 end
 
 local function onVariableWritten(key)
-	batch.DeferNetValue(dispatchVariableWritten, key)
+	scheduler.DeferOncePerRound(dispatchVariableWritten, key)
 end
 
 local function markDetectionDirty(unitID)
@@ -496,7 +496,7 @@ local function onMetaUnitAdded(unitID, unitDefID, unitTeam)
 	statistics.Increment(conditionTypes.UnitsOwned, unitTeam, unitDefName, unitNames)
 end
 function gadget:MetaUnitAdded(unitID, unitDefID, unitTeam)
-	runBatch(onMetaUnitAdded, unitID, unitDefID, unitTeam)
+	handleEvent(onMetaUnitAdded, unitID, unitDefID, unitTeam)
 end
 
 local function onMetaUnitRemoved(unitID, unitDefID, unitTeam)
@@ -509,7 +509,7 @@ local function onMetaUnitRemoved(unitID, unitDefID, unitTeam)
 	-- Don't untrack unit here, as other call-ins run after this one (UnitDestroyed, UnitTaken, ...)
 end
 function gadget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
-	runBatch(onMetaUnitRemoved, unitID, unitDefID, unitTeam)
+	handleEvent(onMetaUnitRemoved, unitID, unitDefID, unitTeam)
 end
 
 -- AllowUnitTransfer can tell captured units from shared ones; UnitGiven, UnitTaken cannot.
@@ -526,7 +526,7 @@ local function onUnitTaken(unitID, unitDefID, oldTeam, newTeam)
 	statistics.Increment(conditionTypes.TotalUnitsCaptured, newTeam, unitDefName, unitNames)
 end
 function gadget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
-	runBatch(onUnitTaken, unitID, unitDefID, oldTeam, newTeam)
+	handleEvent(onUnitTaken, unitID, unitDefID, oldTeam, newTeam)
 end
 
 function gadget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
@@ -582,7 +582,7 @@ local function onUnitFinished(unitID, unitDefID, unitTeam)
 	end
 end
 function gadget:UnitFinished(unitID, unitDefID, unitTeam)
-	runBatch(onUnitFinished, unitID, unitDefID, unitTeam)
+	handleEvent(onUnitFinished, unitID, unitDefID, unitTeam)
 end
 
 local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
@@ -617,7 +617,7 @@ local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attacker
 	untrackUnitID(unitID)
 end
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-	runBatch(onUnitDestroyed, unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+	handleEvent(onUnitDestroyed, unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
 end
 
 function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, _, _, _, fromInsert)
@@ -776,9 +776,9 @@ function gadget:RecvLuaMsg(message, playerID)
 
 	local cameraActionID = camera.ReadCameraActionEnded(message, playerID)
 	if cameraActionID then
-		runBatch(camera.OnCameraActionEnded, cameraActionID)
+		handleEvent(camera.OnCameraActionEnded, cameraActionID)
 		if not camera.IsCameraActionPlaying() then
-			runBatch(camera.EndCameraControl)
+			handleEvent(camera.EndCameraControl)
 		end
 		return true
 	end
@@ -815,8 +815,8 @@ function gadget:Initialize()
 
 	actionsDispatcher = VFS.Include("luarules/mission_api/actions_dispatcher.lua")
 
-	batch = GG["MissionAPI"].Modules.Batch
-	runBatch, deferBatch = batch.Run, batch.Defer
+	scheduler = GG["MissionAPI"].Modules.Scheduler
+	handleEvent, deferCall = scheduler.HandleEvent, scheduler.Defer
 
 	seismicContacts = GG["MissionAPI"].Modules.SeismicContacts
 	seismicIntervalFrames = seismicContacts.UpdateInterval
@@ -834,7 +834,7 @@ function gadget:Initialize()
 		activateTrigger = activateTrigger,
 		evaluateLastValue = evaluateLastValue,
 		conditionKinds = GG["MissionAPI"].ConditionDefinitions.Kinds,
-		batch = batch,
+		scheduler = scheduler,
 	})
 	-- TODO: Resolve flat globals vs imports vs the DI pattern (above).
 	GG["MissionAPI"].ActivateTrigger = deferActivationByTriggerID

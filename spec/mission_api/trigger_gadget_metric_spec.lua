@@ -41,7 +41,7 @@ local function installMissionApi(currentStageID)
 			UnitQuery = { DoesUnitMatch = function() end },
 			AreaTracking = { TrackUnitsInArea = function() end },
 			DetectionLevels = {},
-			Batch = VFS.Include("luarules/mission_api/batch.lua"),
+			Scheduler = VFS.Include("luarules/mission_api/scheduler.lua"),
 			Variables = { VariableWritten = function() end },
 			CameraAreas = { UpdateIntervalFrames = 15, Watch = function() end, Update = function() end },
 			Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end },
@@ -235,13 +235,13 @@ describe("mission_api trigger gadget event counting", function()
 	end)
 end)
 
-describe("mission_api trigger gadget metric samples within one batch", function()
-	local batch ---@type table
+describe("mission_api trigger gadget metric samples within one callin", function()
+	local scheduler ---@type table
 
 	before_each(function()
 		installMissionApi(nil)
 		loadGadget()
-		batch = GG["MissionAPI"].Modules.Batch
+		scheduler = GG["MissionAPI"].Modules.Scheduler
 	end)
 
 	--- A repeating metric trigger that has activated once and whose value is still in range.
@@ -260,10 +260,10 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 		return condition
 	end
 
-	it("does not fire again for a value that leaves its range and comes back before the batch ends", function()
+	it("does not fire again for a value that leaves its range and comes back before the callin ends", function()
 		local condition = satisfiedRepeatingCondition()
 
-		batch.Run(function()
+		scheduler.HandleEvent(function()
 			GG["MissionAPI"].EvaluateMetric("t", 3)
 			GG["MissionAPI"].EvaluateMetric("t", 7)
 		end)
@@ -271,29 +271,29 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 		assert.are.equal(1, condition.trigger.repeatCount)
 	end)
 
-	it("fires on each batch's net value, for every sequence of samples", function()
+	it("fires on each callin's net value, for every sequence of samples", function()
 		local IN_RANGE, OUT_OF_RANGE = 7, 3
-		local MAX_SAMPLES_PER_BATCH, MAX_BATCHES = 4, 3
+		local MAX_SAMPLES_PER_CALLIN, MAX_CALLINS = 4, 3
 
-		-- Every sequence of in- and out-of-range samples, one to MAX_SAMPLES_PER_BATCH long.
-		local batchSamples = {}
-		local function addBatchSamples(samples)
+		-- Every sequence of in- and out-of-range samples, one to MAX_SAMPLES_PER_CALLIN long.
+		local callinSamples = {}
+		local function addCallinSamples(samples)
 			if #samples > 0 then
-				batchSamples[#batchSamples + 1] = samples
+				callinSamples[#callinSamples + 1] = samples
 			end
-			if #samples < MAX_SAMPLES_PER_BATCH then
+			if #samples < MAX_SAMPLES_PER_CALLIN then
 				for _, value in ipairs({ IN_RANGE, OUT_OF_RANGE }) do
 					local longer = { unpack(samples) }
 					longer[#longer + 1] = value
-					addBatchSamples(longer)
+					addCallinSamples(longer)
 				end
 			end
 		end
-		addBatchSamples({})
+		addCallinSamples({})
 
 		local failures = {}
 
-		local function runCase(batches, startsSatisfied, repeating)
+		local function runCase(callins, startsSatisfied, repeating)
 			local condition = loadCondition("t", {
 				type = "UnitsOwned",
 				parameters = {},
@@ -309,8 +309,8 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 
 			-- The specification: fire when the net value enters the range, re-arm when it leaves.
 			local netValueInRange, expectedRepeatCount = startsSatisfied, trigger.repeatCount
-			for batchIndex, samples in ipairs(batches) do
-				batch.Run(function()
+			for callinIndex, samples in ipairs(callins) do
+				scheduler.HandleEvent(function()
 					for _, value in ipairs(samples) do
 						GG["MissionAPI"].EvaluateMetric("t", value)
 					end
@@ -324,11 +324,11 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 
 				if trigger.repeatCount ~= expectedRepeatCount then
 					local described = {}
-					for i = 1, batchIndex do
-						described[i] = "{" .. table.concat(batches[i], ",") .. "}"
+					for i = 1, callinIndex do
+						described[i] = "{" .. table.concat(callins[i], ",") .. "}"
 					end
 					failures[#failures + 1] = string.format(
-						"start %s, %s, batches %s: activated %d times, expected %d",
+						"start %s, %s, callins %s: activated %d times, expected %d",
 						startsSatisfied and "satisfied" or "unsatisfied",
 						repeating and "repeating" or "once",
 						table.concat(described, " "),
@@ -340,25 +340,25 @@ describe("mission_api trigger gadget metric samples within one batch", function(
 			end
 
 			-- Leaves the condition out of range, so the gadget's pending conditions drop it when they are next evaluated.
-			batch.Run(GG["MissionAPI"].EvaluateMetric, "t", OUT_OF_RANGE)
+			scheduler.HandleEvent(GG["MissionAPI"].EvaluateMetric, "t", OUT_OF_RANGE)
 		end
 
-		local function runBatches(batches, startsSatisfied, repeating)
-			if #batches > 0 then
-				runCase(batches, startsSatisfied, repeating)
+		local function runCallins(callins, startsSatisfied, repeating)
+			if #callins > 0 then
+				runCase(callins, startsSatisfied, repeating)
 			end
-			if #batches < MAX_BATCHES then
-				for _, samples in ipairs(batchSamples) do
-					local longer = { unpack(batches) }
+			if #callins < MAX_CALLINS then
+				for _, samples in ipairs(callinSamples) do
+					local longer = { unpack(callins) }
 					longer[#longer + 1] = samples
-					runBatches(longer, startsSatisfied, repeating)
+					runCallins(longer, startsSatisfied, repeating)
 				end
 			end
 		end
 
 		for _, startsSatisfied in ipairs({ true, false }) do
 			for _, repeating in ipairs({ true, false }) do
-				runBatches({}, startsSatisfied, repeating)
+				runCallins({}, startsSatisfied, repeating)
 			end
 		end
 

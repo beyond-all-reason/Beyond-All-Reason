@@ -15,7 +15,7 @@ describe("mission_api.statistics", function()
 	local activated -- conditions passed to activateTrigger, in order
 	---@type table[]
 	local measured -- ordered list of { condition, value } handed to EvaluateMetric
-	local batch ---@type table
+	local scheduler ---@type table
 
 	-- Fakes injected in place of the gadget's trigger core:
 	local function processConditionsOfType(conditionType, func)
@@ -44,13 +44,13 @@ describe("mission_api.statistics", function()
 		activated = {}
 		measured = {}
 		GG["MissionAPI"] = {}
-		batch = VFS.Include("luarules/mission_api/batch.lua")
+		scheduler = VFS.Include("luarules/mission_api/scheduler.lua")
 		statistics.Init({
 			processConditionsOfType = processConditionsOfType,
 			activateTrigger = activateTrigger,
 			evaluateLastValue = evaluateLastValue,
 			conditionKinds = conditionKinds,
-			batch = batch,
+			scheduler = scheduler,
 		})
 	end)
 
@@ -82,11 +82,11 @@ describe("mission_api.statistics", function()
 			assert.are.equal(0, #measured)
 		end)
 
-		it("activates once the batch's callin is done; never during the callin", function()
+		it("activates once the callin is done; never during the callin", function()
 			conditions.eventDeferred = makeCondition(EVENT_TYPE, { teamName = 0 })
 
 			local activatedDuringCallin
-			batch.Run(function()
+			scheduler.HandleEvent(function()
 				statistics.Increment(EVENT_TYPE, 0, "armwar", {})
 				activatedDuringCallin = #activated
 			end)
@@ -129,10 +129,10 @@ describe("mission_api.statistics", function()
 			assert.are.equal(0, #activated)
 		end)
 
-		it("reports a batch's changes once, with the net value; never an intermediate result", function()
+		it("reports an event's changes once, with the net value; never an intermediate result", function()
 			conditions.metricNetValue = makeCondition(METRIC_TYPE, { teamName = 0 })
 
-			batch.Run(function()
+			scheduler.HandleEvent(function()
 				statistics.Increment(METRIC_TYPE, 0, "armwar", {})
 				statistics.Increment(METRIC_TYPE, 0, "armwar", {})
 			end)

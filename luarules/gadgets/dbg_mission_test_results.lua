@@ -57,7 +57,7 @@ if gadgetHandler:IsSyncedCode() then
 			gadgetHandler:RemoveGadget()
 			return
 		end
-		GG["MissionAPI"].Modules.Batch.ReportFailedCalls(onCallFailed)
+		GG["MissionAPI"].Modules.Scheduler.ReportFailedCalls(onCallFailed)
 	end
 else
 	local MochaJSONReporter = require("common/testing/mocha_json_reporter")

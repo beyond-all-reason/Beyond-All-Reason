@@ -1,7 +1,7 @@
 ---
 --- Covers the camera control and camera action events as a mission sees them.
 ---
---- The camera module, batch module, conditions, and trigger gadget are the real files.
+--- The camera module, scheduler, conditions, and trigger gadget are the real files.
 --- Each test plays one mission pattern and asserts the order its triggers activate in.
 ---
 
@@ -89,7 +89,7 @@ local function loadMission()
 	gadget:Initialize()
 end
 
----Runs a step as the action of a trigger, which is the batch every mission action runs in.
+---Runs a step as the action of a trigger, so it runs in a round as every mission action does.
 local function runMissionAction(step)
 	actions.mission = step
 	GG["MissionAPI"].ActivateTrigger("mission")

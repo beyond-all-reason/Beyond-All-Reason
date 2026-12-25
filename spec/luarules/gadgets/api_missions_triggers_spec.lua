@@ -494,7 +494,7 @@ describe("api_missions_triggers event system", function()
 		MissionApiBuilder.new():Install(env)
 		local variableValue = MissionSpecEnv.include(env, "luarules/mission_api/conditions/variable_value.lua")
 		-- Loaded into env, so the errors it logs reach env.Spring.Log.
-		local batch = MissionSpecEnv.include(env, "luarules/mission_api/batch.lua")
+		local scheduler = MissionSpecEnv.include(env, "luarules/mission_api/scheduler.lua")
 
 		local builder = MissionApiBuilder.new()
 			:WithConditionDefinitions({
@@ -539,7 +539,7 @@ describe("api_missions_triggers event system", function()
 					Fail = {},
 				},
 			})
-			:WithModule("Batch", batch)
+			:WithModule("Scheduler", scheduler)
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
@@ -845,7 +845,7 @@ describe("api_missions_triggers event system", function()
 			assert.are.equal(2, activationCount("diedTeamPositive"))
 		end)
 
-		it("reports progress once per batch, with the variable's last value", function()
+		it("reports progress once per round, with the variable's last value", function()
 			local progress = {}
 			startMission({
 				writeTwice = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "writeThree", "writeFour" } },
