@@ -1,4 +1,3 @@
-local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
 
 local PLAYER_TEAM, PVE_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM
@@ -1251,12 +1250,16 @@ describe("pve waves of scavengers", function()
 		end
 	end)
 
-	it("can also be basic squads that come before their anger, one in 100", function()
+	it("can also be basic squads that come before their anger, one in 100, but healers never do", function()
 		newGame(function(config)
 			local function squadOf(unit, minAnger)
 				return { minAnger = minAnger, maxAnger = 1000, weight = 1, units = { { unit = unit, count = 1 } } }
 			end
-			config.squadSpawnOptionsTable = { basicLand = { squadOf("armpw_scav", 60) }, healerLand = {} }
+			config.spawnChance = 1
+			config.squadSpawnOptionsTable = {
+				basicLand = { squadOf("armpw_scav", 60) },
+				healerLand = { squadOf("armrectr_scav", 60) },
+			}
 		end)
 		setAnger(50, 1)
 		pve.waveParameters.waveSpecialPercentage = 0
@@ -1266,6 +1269,9 @@ describe("pve waves of scavengers", function()
 			count = count + pve.SpawnRandomOffWaveSquad(beacons.land)
 		end
 		assert.near(80, count, 45) -- five sigma
+		for _, squad in ipairs(takeSquads()) do
+			assert.same({ "armpw_scav" }, squad.names)
+		end
 	end)
 
 	it("have commanders of their anger, one of each kind and as many as the player teams allow", function()
@@ -1315,153 +1321,94 @@ describe("pve waves of scavengers", function()
 		assert.same({ commanders = 2, decoyCommanders = 0 }, most)
 	end)
 
-	-- To be removed together with luarules/gadgets/scav_spawner_defense.lua.
-	describe("compared with the gadget they had before", function()
-		local HEALERS -- by name
-		local old ---@type PveSpawnerGame
-		local oldBeacons ---@type table<string, integer>
-
-		-- Reads a local of the old gadget through one of its functions, or sets it.
-		local function oldLocal(fn, wanted, value)
-			for i = 1, math.huge do
-				local name, current = debug.getupvalue(fn, i)
-				if assert(name, wanted) == wanted then
-					if value ~= nil then
-						debug.setupvalue(fn, i, value)
+	it("have this size, these shares and so many commanders", function()
+		local WAVES = 400
+		local NAMES = {
+			basic = "armpw_scav",
+			special = "armfboy_scav",
+			basicAir = "armfig_scav",
+			specialAir = "armblade_scav",
+			healer = "armrectr_scav",
+		}
+		-- By tech anger: the mean number in a wave and its standard deviation, of 6000 waves
+		local EXPECTED = {
+			[5] = { -- an early wave
+				all = { 44.9, 1.8 },
+				basic = { 34.3, 5.2 },
+				basicAir = { 8.65, 4.9 },
+				healer = { 1, 1.35 },
+				decoys = { 0.97, 0.17 },
+			},
+			[30] = {
+				all = { 87.7, 1.7 },
+				basic = { 51.8, 7.8 },
+				special = { 14.9, 5.5 },
+				basicAir = { 13, 6 },
+				specialAir = { 3.7, 2.9 },
+				healer = { 1, 1.35 },
+				commanders = { 1.98, 0.14 },
+				decoys = { 1.96, 0.19 },
+			},
+			[90] = { -- too late for decoys
+				all = { 87.7, 1.7 },
+				basic = { 51.8, 7.8 },
+				special = { 14.9, 5.5 },
+				basicAir = { 13, 6 },
+				specialAir = { 3.7, 2.9 },
+				healer = { 1, 1.35 },
+				commanders = { 2.76, 0.47 },
+			},
+		}
+		newGame(function(config)
+			config.spawnChance = 0.5
+			config.waveTypes = {}
+			config.airStartAnger = 0
+			config.waveRules.defaultWave = {
+				waveSpecialPercentage = 30,
+				waveAirPercentage = 20,
+				waveSizeMultiplier = 1,
+				waveTimeMultiplier = 1,
+			}
+			config.waveRules.earlyWave.belowAnger = 10
+			local pools = { commanders = {}, decoyCommanders = {} }
+			for kind, name in pairs(NAMES) do
+				local count = kind:find("basic") and 5 or 3
+				local squad = { minAnger = 0, maxAnger = 1000, weight = 1, units = { { unit = name, count = count } } }
+				pools[kind .. "Land"], pools[kind .. "Sea"] = { squad }, { squad }
+			end
+			for _, name in ipairs({ "armcom_scav", "corcom_scav", "legcom_scav" }) do
+				pools.commanders[name] = { minAnger = 20, maxAnger = 1000, maxAlive = 2 }
+			end
+			for _, name in ipairs({ "armdecom_scav", "cordecom_scav" }) do
+				pools.decoyCommanders[name] = { minAnger = 0, maxAnger = 60, maxAlive = 2 }
+			end
+			config.squadSpawnOptionsTable = pools
+		end)
+		pve.burrows[beacons.land], pve.burrows[beacons.sea] = true, true
+		pve.limitTeamCount, pve.currentMaxWaveSize = 6, 100
+		local kindOf = table.invert(NAMES)
+		for techAnger, expected in pairs(EXPECTED) do
+			setAnger(techAnger, 0.85)
+			for _ = 1, 20 do -- the first wave types wait
+				pve.Wave()
+				takeSquads()
+			end
+			local counts = { all = 0 }
+			for _ = 1, WAVES do
+				pve.Wave()
+				for _, squad in ipairs(takeSquads()) do
+					for _, name in ipairs(squad.names) do
+						local kind = kindOf[name] or name:find("decom") and "decoys" or "commanders"
+						counts[kind] = (counts[kind] or 0) + 1
+						counts.all = counts.all + 1
 					end
-					return current
 				end
+			end
+			assert.same(table.sortedKeys(expected), table.sortedKeys(counts))
+			for kind, count in pairs(counts) do
+				local mean, deviation = unpack(expected[kind])
+				assert.near(mean, count / WAVES, 5.5 * deviation / math.sqrt(WAVES), kind .. " at " .. techAnger)
 			end
 		end
-
-		before_each(function()
-			newGame()
-			old = PveSpawner.newGame("scav", UNITS, { scav_difficulty = "epic" }, {
-				GetGroundHeight = function(x)
-					return x >= SHORE and -50 or 100
-				end,
-			})
-			oldBeacons = {}
-			for surface, x in pairs({ land = SHORE - 10, sea = SHORE + 10 }) do
-				oldBeacons[surface] = old:createUnit("scavbeacon_t1_scav", x, 2000, PVE_TEAM)
-				old.env.SetupBurrow(oldBeacons[surface], x, 100, 2000)
-			end
-			HEALERS = {}
-			for unitDefID in pairs(pve.config.behaviours.HEALER) do
-				HEALERS[UNITS.byID[unitDefID].name] = true
-			end
-		end)
-
-		after_each(function()
-			math.randomseed(os.time())
-		end)
-
-		local function takeOldSquads()
-			local queue = oldLocal(old.env.SpawnScavs, "spawnQueue")
-			local taken = {}
-			for i = queue.first, queue.first + queue.pending - 1 do
-				local item = queue.items[i]
-				if item.squadID == 1 then
-					taken[#taken + 1] = { burrow = item.burrow, names = {} }
-				end
-				table.insert(taken[#taken].names, item.unitName)
-			end
-			queue.items, queue.first, queue.pending = {}, 1, 0
-			return taken
-		end
-
-		-- The commanders come last, and their lists have no order in the old gadget.
-		local function withoutCommanders(squads)
-			local lines = {}
-			for _, squad in ipairs(squads) do
-				if not isCommander(squad.names[1]) then
-					lines[#lines + 1] = table.concat(squad.names, " ")
-				end
-			end
-			return lines
-		end
-
-		it("are the same squads between the waves for the same random numbers", function()
-			local oldParameters = oldLocal(old.env.Wave, "waveParameters")
-			local count = 0
-			for _, techAnger in ipairs({ 1, 12, 25, 45, 70, 95, 200 }) do
-				setAnger(techAnger, 1)
-				oldParameters.waveTechAnger = techAnger
-				for _, percentages in ipairs({ { 0, 0 }, { 33, 20 }, { 50, 50 } }) do
-					for _, parameters in ipairs({ oldParameters, pve.waveParameters }) do
-						parameters.waveSpecialPercentage, parameters.waveAirPercentage = unpack(percentages)
-					end
-					for surface, beaconID in pairs(beacons) do
-						for seed = 1, 60 do
-							math.randomseed(seed + 1000 * techAnger)
-							old.env.SpawnRandomOffWaveSquad(oldBeacons[surface])
-							math.randomseed(seed + 1000 * techAnger)
-							pve.SpawnRandomOffWaveSquad(beaconID)
-							local expected = withoutCommanders(takeOldSquads())
-							assert.same(expected, withoutCommanders(takeSquads()), surface .. techAnger)
-							count = count + #expected
-						end
-					end
-				end
-			end
-			assert.is_true(count > 2500)
-		end)
-
-		it("are waves of the same size with the same shares, and with as many commanders", function()
-			local WAVES = 200
-			local lists = pve.config.squadSpawnOptionsTable
-
-			-- mean and variance of the mean for each count
-			local function statistics(sendWave)
-				local sums, squares = {}, {}
-				for _ = 1, WAVES do
-					local squads = sendWave()
-					local counts = { units = 0, squads = #squads, flying = 0, healers = 0, commanders = 0, decoys = 0 }
-					for _, squad in ipairs(squads) do
-						for _, name in ipairs(squad.names) do
-							counts.units = counts.units + 1
-							counts.flying = counts.flying + (UNITS.byName[name].canFly and 1 or 0)
-							counts.healers = counts.healers + (HEALERS[name] and 1 or 0)
-							counts.commanders = counts.commanders + (lists.commanders[name] and 1 or 0)
-							counts.decoys = counts.decoys + (lists.decoyCommanders[name] and 1 or 0)
-						end
-					end
-					for what, value in pairs(counts) do
-						sums[what] = (sums[what] or 0) + value
-						squares[what] = (squares[what] or 0) + value * value
-					end
-				end
-				local means, variances = {}, {}
-				for what, sum in pairs(sums) do
-					means[what] = sum / WAVES
-					variances[what] = (squares[what] / WAVES - means[what] ^ 2) / WAVES
-				end
-				return means, variances
-			end
-
-			local wave = old.env.Wave
-			pve.burrows[beacons.land], pve.burrows[beacons.sea] = true, true
-			pve.limitTeamCount, pve.currentMaxWaveSize = 6, 100
-			oldLocal(wave, "limitTeamCount", 6)
-			oldLocal(wave, "currentMaxWaveSize", 100)
-			for _, techAnger in ipairs({ 3, 30, 90 }) do
-				setAnger(techAnger, 0.85) -- what the old gadget finds with the power of the teams in this world
-				oldLocal(wave, "techAnger", techAnger)
-				local expected, expectedVariance = statistics(function()
-					wave()
-					return takeOldSquads()
-				end)
-				local means, variance = statistics(function()
-					pve.Wave()
-					return takeSquads()
-				end)
-				for what, mean in pairs(expected) do
-					local tolerance = 5 * math.sqrt(expectedVariance[what] + variance[what]) + 1e-3
-					assert.near(mean, means[what], tolerance, what .. " at " .. techAnger)
-				end
-				assert.is_true(means.units > 5)
-				assert.is_true(means.commanders > 0.2)
-			end
-		end)
 	end)
 end)

@@ -633,7 +633,7 @@ local function spawnPendingDrones(unitID, row)
 				Spring.GiveOrderToUnit(droneID, 37382, { 1 }, 0)
 				if GG.PvE then
 					GG.PvE.HoldUnit(droneID)
-					orderPatrol(droneID, unitID, params.fightRadius, 0) -- the old spawners order it themselves
+					orderPatrol(droneID, unitID, params.fightRadius, 0) -- the spawner gives none to a held unit
 				end
 			end
 		end

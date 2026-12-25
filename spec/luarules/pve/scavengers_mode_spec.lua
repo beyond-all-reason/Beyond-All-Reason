@@ -93,8 +93,8 @@ describe("pve scavenger mode", function()
 	end)
 
 	describe("capture", function()
-		-- What the gadget before this one did: progress for each of the first sweeps, and the sweep that captured the
-		-- unit (nil: none of the first 60). It is a twentieth at most.
+		-- Progress for each of the first sweeps, and the sweep that captures the unit (nil: none of the first 60). It is
+		-- a twentieth at most.
 		for _, case in ipairs({
 			{ anger = 0, unit = "armsolar", health = 1, step = 0.00100002 },
 			{ anger = 5, unit = "armsolar", health = 1, step = 0.00100002 },

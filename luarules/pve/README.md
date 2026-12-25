@@ -4,8 +4,7 @@ Horde modes
 A horde mode is a PvE team that sends waves of units from burrows at the players, until the bosses are dead. The files
 here do that for every such mode. What a mode sends, how much of it and where is in its `spawn_defs` file.
 
-Raptors run here. Scavengers run here when the start script has the mod option `pve_rework = 1`, else in a gadget of their
-own, `luarules/gadgets/scav_spawner_defense.lua`. Both read the same settings file.
+The modes are raptors and scavengers. A game with the AIs of both has no spawner, and a warning in the infolog says so.
 
 Files
 -----

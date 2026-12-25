@@ -94,7 +94,7 @@ local MODES = {
 		behaviourFlags = { "HEALER", "ARTILLERY", "KAMIKAZE", "ALWAYSMOVE", "ALWAYSFIGHT", "ALLOWFRIENDLYFIRE" },
 		turrets = "scavTurrets",
 		turretAnger = { "minBossAnger", "maxBossAnger" },
-		settings = { "bossFightWaveSizeScale", "defaultScavFirestate", "difficulties", "useScum" },
+		settings = { "bossFightWaveSizeScale", "defaultScavFirestate", "difficulties" },
 	},
 }
 

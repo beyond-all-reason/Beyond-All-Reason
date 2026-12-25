@@ -5,9 +5,9 @@
 --   game.pve.Wave = function() return 0 end -- a stand-in for a file that is left out
 --   game:runTo(100)
 --
--- A game of "scavengers" has the key pve_rework = 1. Its world also has what they need: scum (game.isScum), land and sea
--- (seaFrom in the setup), capture progress (units[unitID].capture), team power (game.power), and game.effects, where
--- the calls of the GG functions that they use are recorded.
+-- The world also has what scavengers need: scum (game.isScum), land and sea (seaFrom in the setup), capture progress
+-- (units[unitID].capture), team power (game.power), and game.effects, where the calls of the GG functions that they use
+-- are recorded.
 --
 -- `pve` accepts only the names that luarules/pve/context.lua declares, for reading and for writing. So does
 -- `pve.mode`, and `pve.config` rejects the names that common/pve_modes.lua replaces.
@@ -132,7 +132,6 @@ end
 ---@class PveGameSetup
 ---@field files string[]|nil files of luarules/pve to load besides units, such as "squads" or "modes/raptors"; all when nil. The functions of the others do nothing
 ---@field options table<string, any>|nil mod options over their defaults
----@field devKey boolean|nil the start script has pve_rework = 1; true for scavengers when nil
 ---@field engine table<string, function>|nil Spring functions over the stubs, there before the gadget loads
 ---@field config fun(config: table)|nil changes the settings before they are used, with the names of the spawn_defs file
 ---@field defs PveSpawnerDefs|nil
@@ -184,17 +183,6 @@ end
 function PveSupport.newWorld(modeName, setup)
 	setup = setup or {}
 	local engine = table.copy(setup.engine or {})
-	local devKey = setup.devKey
-	if devKey == nil then
-		devKey = modeName == "scavengers"
-	end
-	if devKey then
-		local options = setmetatable({ pve_rework = "1" }, { __index = PveSpawner.modOptions(setup.options) })
-		engine.GetModOptions = function()
-			return options
-		end
-	end
-
 	local game = PveSpawner.newWorld(WORLD_MODES[modeName], setup.defs or PveSupport.defs(), setup.options, engine)
 	---@cast game PveGame
 	game:addCommander()

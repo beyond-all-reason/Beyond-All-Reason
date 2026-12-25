@@ -206,7 +206,10 @@ describe("pve boss", function()
 			hives[i] = game:createUnit(HIVE, 1000 * i, 500, PVE_TEAM)
 			pve.burrows[hives[i]] = true
 		end
+		local turretSearch = { steps = {}, spread = 0, place = error }
+		pve.searches[1] = turretSearch
 		pve.SpawnBoss()
+		assert.equal(turretSearch, pve.searches[1]) -- turrets still come
 		assert.same({ "createSquad", "clearSpawnQueue", "SpawnRandomOffWaveSquad" }, { unpack(calls, 1, 3) })
 		local byHive = {}
 		for _, call in ipairs(calls.SpawnRandomOffWaveSquad) do
@@ -521,7 +524,7 @@ describe("pve boss", function()
 			end)
 		end
 
-		-- What the scavenger gadget gave for these hits before the modes shared one, by the number of bosses
+		-- By the number of bosses. Their root divides the loss of stagger health, which HISTORIES divides by the number
 		local ROOT_HISTORIES = {
 			[2] = {
 				{ { { H, 100, 190 }, { H, 100, 180.5 }, { S, 50, 97.5 } }, 51, false, 98 },

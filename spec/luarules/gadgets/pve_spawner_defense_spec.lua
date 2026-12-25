@@ -1,3 +1,5 @@
+local lfs = require("lfs")
+
 local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
@@ -11,56 +13,68 @@ local QUEEN = "raptor_queen_epic"
 
 describe("pve spawner gadget", function()
 	describe("runs", function()
-		local SCAV_SPAWNER = "luarules/gadgets/scav_spawner_defense.lua"
-
-		it("raptor games", function()
-			local game = PveSupport.newWorld("raptors")
-			assert.is_not_false(game:load())
-			assert.is_function(game.gadget.GameFrame)
-			assert.equal("PvE Spawner Defense", game.gadget:GetInfo().name)
-			assert.equal(PVE_TEAM, game.pve.pveTeamID)
+		it("raptor and scavenger games", function()
+			for _, modeName in ipairs({ "raptors", "scavengers" }) do
+				local game = PveSupport.newWorld(modeName)
+				assert.is_not_false(game:load())
+				assert.is_function(game.gadget.GameFrame)
+				assert.equal("PvE Spawner Defense", game.gadget:GetInfo().name)
+				assert.equal(PVE_TEAM, game.pve.pveTeamID)
+				assert.equal(modeName, game.pve.names.name)
+			end
 		end)
 
-		it(
-			"as the only spawner; scavengers without the key have their own, two modes at once or no mode have none",
-			function()
-				local CASES = {
-					{ raptors = true, scavengers = false, spawner = PveSupport.GADGET, withKey = PveSupport.GADGET },
-					{ raptors = false, scavengers = true, spawner = SCAV_SPAWNER, withKey = PveSupport.GADGET },
-					{ raptors = true, scavengers = true },
-					{ raptors = false, scavengers = false },
-				}
-				for _, case in ipairs(CASES) do
-					for _, devKey in ipairs({ false, true }) do
-						for _, isSynced in ipairs({ true, false }) do
-							local env = PveSupport.newWorld(case.scavengers and "scavengers" or "raptors", {
-								devKey = devKey,
-								gametypes = { IsRaptors = case.raptors, IsScavengers = case.scavengers },
-							}).env
-							env.gl = {}
-							env.gadgetHandler.IsSyncedCode = function()
-								return isSynced
-							end
-							local running = {}
-							for _, path in ipairs({ PveSupport.GADGET, SCAV_SPAWNER }) do
-								env.gadget = {}
-								if SpecEnv.include(env, path) ~= false then
-									running[#running + 1] = path
-									assert.is_function(env.gadget[isSynced and "GameFrame" or "Initialize"])
-								end
-							end
-							local where = ("raptors %s, scavengers %s, key %s, synced %s"):format(
-								tostring(case.raptors),
-								tostring(case.scavengers),
-								tostring(devKey),
-								tostring(isSynced)
-							)
-							assert.same({ devKey and case.withKey or case.spawner }, running, where)
+		it("as the only spawner, and not with two modes at once or with none", function()
+			local spawners = {}
+			for name in lfs.dir("luarules/gadgets") do
+				if name:find("spawner_defense") then
+					spawners[#spawners + 1] = "luarules/gadgets/" .. name
+				end
+			end
+			for _, case in ipairs({
+				{ raptors = true, scavengers = false, spawner = PveSupport.GADGET },
+				{ raptors = false, scavengers = true, spawner = PveSupport.GADGET },
+				{ raptors = true, scavengers = true },
+				{ raptors = false, scavengers = false },
+			}) do
+				-- pve_rework chose the spawner once, a start script can still have it
+				for _, oldKey in ipairs({ false, "0", "1" }) do
+					for _, isSynced in ipairs({ true, false }) do
+						local options = setmetatable(
+							{ pve_rework = oldKey or nil },
+							{ __index = PveSpawner.modOptions() }
+						)
+						local env = PveSupport.newWorld(case.scavengers and "scavengers" or "raptors", {
+							gametypes = { IsRaptors = case.raptors, IsScavengers = case.scavengers },
+							engine = {
+								GetModOptions = function()
+									return options
+								end,
+							},
+						}).env
+						env.gl = {}
+						env.gadgetHandler.IsSyncedCode = function()
+							return isSynced
 						end
+						local running = {}
+						for _, path in ipairs(spawners) do
+							env.gadget = {}
+							if SpecEnv.include(env, path) ~= false then
+								running[#running + 1] = path
+								assert.is_function(env.gadget[isSynced and "GameFrame" or "Initialize"])
+							end
+						end
+						local where = ("raptors %s, scavengers %s, key %s, synced %s"):format(
+							tostring(case.raptors),
+							tostring(case.scavengers),
+							tostring(oldKey),
+							tostring(isSynced)
+						)
+						assert.same({ case.spawner }, running, where)
 					end
 				end
 			end
-		)
+		end)
 
 		it("not in a game with two modes, and says so", function()
 			local logged = {}
@@ -242,6 +256,9 @@ describe("pve spawner gadget", function()
 					assert.is_nil(next(pve.bossIDs))
 					assert.equal(round + 1, pve.endlessLoopCounter)
 					assert.equal(bossCount + pve.config.bossRules.extraPerLoop, pve.nTotalBosses)
+					if params.bossesTotal then
+						assert.equal(pve.nTotalBosses, game.rulesParams[params.bossesTotal])
+					end
 					for _, name in ipairs({ "bossFightStarted", "bossesKilled", "bossAnger", "techAnger" }) do
 						assert.equal(0, game.rulesParams[params[name]], name)
 					end

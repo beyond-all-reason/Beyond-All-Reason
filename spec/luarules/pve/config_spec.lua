@@ -603,7 +603,7 @@ describe("settings of a mode", function()
 		assert.is_table(config.unprocessedScavTurrets) -- for ai_ruins.lua, with its old names
 	end)
 
-	it("of scavengers give the units the roles that their own spawner gives them", function()
+	it("of scavengers give the units their roles", function()
 		local spawnTimeMult = 2
 		local config = PveSupport.newGame(
 			"scavengers",

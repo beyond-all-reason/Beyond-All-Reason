@@ -767,7 +767,7 @@ describe("pve squads", function()
 			newScavGame()
 		end)
 
-		it("have the roles that units had before", function()
+		it("have a role by their unit, the last one that names it", function()
 			local ROLES = {
 				armpw_scav = "none",
 				armbanth_scav = "none",
@@ -791,7 +791,7 @@ describe("pve squads", function()
 			assert.same(ROLES, found)
 		end)
 
-		it("have the lives that squads had before, and gather every time", function()
+		it("live as long as their role says, and gather every time", function()
 			for _, case in ipairs({ { 1, 10, 100, 20 }, { 1.25, 13, 125, 25 } }) do
 				newScavGame({ options = { scav_spawntimemult = case[1] } })
 				local _, short, long, healer = unpack(case)

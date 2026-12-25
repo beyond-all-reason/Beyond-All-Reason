@@ -43,10 +43,6 @@ local PANELS = {
 		},
 		resistanceRow = 11,
 		resistances = { list = "ui.raptors.queenResistantToList", toast = "ui.raptors.resistanceUnits" },
-		spawner = PveSupport.GADGET,
-		newGame = function(options)
-			return PveSupport.newGame("raptors", { options = options })
-		end,
 		spawnerOptions = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 },
 		burrowUnits = { raptor_hive = true },
 		footer = { "6 ui.raptors.raptorKillCount count=0", "ui.raptors.mode mode=ui.raptors.difficulty.easy" },
@@ -87,10 +83,6 @@ local PANELS = {
 		},
 		resistanceRow = 12,
 		resistances = { list = "ui.scavs.bossResistantToList", toast = "ui.scavs.resistanceUnits" },
-		spawner = "luarules/gadgets/scav_spawner_defense.lua",
-		newGame = function(options)
-			return PveSpawner.newGame("scav", PveSupport.defs(), options)
-		end,
 		spawnerOptions = { scav_difficulty = "epic", scav_graceperiodmult = 0.1, scav_bosstimemult = 0.1 },
 		burrowUnits = {
 			scavbeacon_t1_scav = true,
@@ -189,7 +181,7 @@ end
 
 -- What SendToUnsynced of the real spawner calls, with the globals of LuaUI behind Script.LuaUI.
 local function loadRelay(panel, luaUI)
-	local env = panel.newGame(panel.spawnerOptions).env
+	local env = PveSupport.newGame(panel.mode.name, { options = panel.spawnerOptions }).env
 	local relays = {}
 	env.gadget, env.gl = {}, {}
 	env.gadgetHandler = {
@@ -210,7 +202,7 @@ local function loadRelay(panel, luaUI)
 			end,
 		}),
 	}
-	SpecEnv.include(env, panel.spawner)
+	SpecEnv.include(env, PveSupport.GADGET)
 	env.gadget:Initialize()
 	return function(name, ...)
 		relays[name](name, ...)
@@ -792,7 +784,7 @@ for _, panel in ipairs(PANELS) do
 				for name, value in pairs(panel.spawnerOptions) do
 					options[name] = value
 				end
-				local game = panel.newGame(options)
+				local game = PveSupport.newGame(panel.mode.name, { options = options })
 				params = game.rulesParams
 				game:runTo(0)
 				local widget = load(nil, options)

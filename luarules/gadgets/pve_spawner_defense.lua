@@ -1,8 +1,3 @@
--- Scavengers run here only with this key in the start script, else in scav_spawner_defense.lua
-if not BAR.Utilities.Gametype.IsRaptors() and Spring.GetModOptions().pve_rework ~= "1" then
-	return false
-end
-
 local GADGET_NAME = "PvE Spawner Defense"
 
 local modeRow ---@type PveMode?

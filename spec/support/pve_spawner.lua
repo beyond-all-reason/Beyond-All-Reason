@@ -1,6 +1,5 @@
--- Loads the raptor and scavenger spawner configs, and the spawner gadget of the scavengers, with the real unit defs and
--- mod options. For the shared spawner see spec/luarules/pve/support.lua.
--- The gadgets run in a small flat world: no combat, no movement, no sight, no scum.
+-- Loads the raptor and scavenger spawn_defs with the real unit defs and mod options, and makes a small flat world for
+-- their games: no combat, no movement, no sight, no scum. spec/luarules/pve/support.lua loads the spawner into it.
 
 local RealUnitDefs = VFS.Include("spec/support/real_unit_defs.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
@@ -19,7 +18,6 @@ local MODES = {
 	scav = {
 		luaAI = "ScavengersAI",
 		config = "luarules/configs/scav_spawn_defs.lua",
-		gadget = "luarules/gadgets/scav_spawner_defense.lua",
 	},
 }
 
@@ -558,23 +556,6 @@ function PveSpawner.newWorld(mode, defs, modOptions, engine)
 	env.BAR.Utilities.IsPvETeam = SpecEnv.include(env, "common/springUtilities/teamFunctions.lua").IsPvETeam
 
 	game.env = env
-	return game
-end
-
----A new game with the spawner gadget of the mode loaded, and a commander for the player.
----Nothing has run yet except the load, Initialize, GameStart and the creation of the commander.
----@param mode "scav"
----@param defs PveSpawnerDefs
----@param modOptions table|nil
----@param engine table<string, function>|nil
----@return PveSpawnerGame
-function PveSpawner.newGame(mode, defs, modOptions, engine)
-	local game = PveSpawner.newWorld(mode, defs, modOptions, engine)
-	SpecEnv.include(game.env, MODES[mode].gadget)
-	game.gadget = game.env.gadget
-	game:callin("Initialize")
-	game:addCommander()
-	game:callin("GameStart")
 	return game
 end
 

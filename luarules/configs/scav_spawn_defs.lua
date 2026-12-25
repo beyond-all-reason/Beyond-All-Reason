@@ -3054,7 +3054,6 @@ local airStartAnger = 0 -- needed for air waves to work correctly.
 if Spring.GetModOptions().unit_restrictions_noair then -- Disable air waves when No Air restriction is enabled
 	airStartAnger = 10000
 end
-local useScum = true -- Use scum as space where turrets can spawn (requires scum gadget from Beyond All Reason)
 local useWaveMsg = true -- Show dropdown message whenever new wave is spawning
 local spawnSquare = 90 -- size of the scav spawn square centered on the burrow
 local spawnSquareIncrement = 2 -- square size increase for each unit spawned
@@ -3329,14 +3328,12 @@ highValueTargetsNames = nil
 
 local config =
 	{ -- Don't touch this! ---------------------------------------------------------------------------------------------------------------------------------------------
-		useScum = useScum,
 		difficulty = difficulty,
 		difficulties = difficulties,
 		burrowUnitsList = BurrowUnitsList, -- burrow unit name
 		burrowOrder = burrowOrder,
 		scavSpawnMultiplier = Spring.GetModOptions().scav_spawncountmult,
 		burrowSpawnType = Spring.GetModOptions().scav_scavstart,
-		swarmMode = Spring.GetModOptions().scav_swarmmode,
 		spawnSquare = spawnSquare,
 		spawnSquareIncrement = spawnSquareIncrement,
 		scavTurrets = table.copy(scavTurrets),

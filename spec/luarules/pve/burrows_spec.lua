@@ -1303,7 +1303,7 @@ describe("pve burrows", function()
 
 				local TRIES = 400
 				pve.config.spawnChance = 0.5
-				-- what the scavenger gadget gave before the modes shared one
+				-- by tech anger: half of the tries for the first type that can come, half of the rest for the next one
 				for anger, shares in pairs({
 					[0] = { t1 = 0.5 },
 					[10] = { t1 = 0.5, t2 = 0.25 },
@@ -1401,6 +1401,46 @@ describe("pve burrows", function()
 					assert.near(WAVES * (1 - (1 - sea) ^ 11), counts[SEA .. " at sea"], 45)
 					assert.near(WAVES * sea, counts[ANY .. " at sea"], 40)
 					assert.equal(WAVES, counts[ANY .. " at sea"] + counts[ANY .. " on land"])
+				end
+			end)
+
+			it("get 55 tries to find scum", function()
+				newTurretGame(nil, { [LAND] = "land" })
+				local tries = 0
+				setScum(function()
+					tries = tries + 1
+					return false
+				end)
+				pve.spawnCreepStructuresWave()
+				finishSearches()
+				assert.equal(55, tries)
+				assert.equal(0, #game:unitsOf(PVE_TEAM))
+			end)
+
+			it("keep a distance to other units that goes by the mean of their width and depth", function()
+				for footprint, distance in pairs({ [2] = 80, [8] = 224 }) do -- 32 more than half of the mean
+					local def = {
+						health = 100,
+						footprintx = footprint,
+						footprintz = 2 * footprint,
+						customparams = { isscavenger = true },
+					}
+					local widths = {}
+					newTurretGame({
+						defs = PveSpawner.withUnits(UNITS, { [LAND] = def }),
+						engine = {
+							IsPosInRadar = always(false), -- the first place is good
+							GetUnitsInRectangle = function(xMin, _, xMax)
+								widths[#widths + 1] = xMax - xMin
+								return {}
+							end,
+						},
+					}, { [LAND] = "land" })
+					widths = {}
+					pve.spawnCreepStructuresWave()
+					finishSearches()
+					assert.equal(1, #game:unitsOf(PVE_TEAM))
+					assert.same({ 2 * distance }, widths)
 				end
 			end)
 
