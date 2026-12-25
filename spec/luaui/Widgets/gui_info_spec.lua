@@ -208,6 +208,7 @@ describe("Info panel", function()
 				end,
 				GetUnitIsTransporting = noop,
 				GetUnitRulesParam = noop,
+				GetUnitWeaponDamages = noop,
 				GetUnitResources = noop,
 				GetUnitTeam = function()
 					return 0

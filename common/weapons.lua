@@ -38,6 +38,14 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Module functions -------------------------------------------------------------------------------
 
+---The shortest time from one burst to the next, at any reload time.
+---@param weaponDef WeaponDef
+---@return number seconds
+local function getBurstTime(weaponDef)
+	local _, _, cycleFrames = getBurstFrames(weaponDef)
+	return cycleFrames / gameSpeed
+end
+
 ---@param weaponDef WeaponDef
 ---@param reload number?
 ---@return number shots
@@ -80,6 +88,7 @@ local function getDamagePerBurst(weaponDef, damage)
 end
 
 return {
+	GetBurstTime = getBurstTime,
 	GetFiringCycle = getFiringCycle,
 	GetDamagePerSecond = getDamagePerSecond,
 	GetDamagePerBurst = getDamagePerBurst,

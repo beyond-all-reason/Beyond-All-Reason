@@ -1762,6 +1762,7 @@
 			"transportable": "Transport",
 			"transportable_light": "light",
 			"transportable_heavy": "heavy",
+			"autoheal": "autoheal",
 			"weap": "Weap",
 			"accuracy": "accuracy",
 			"aim": "aim",
@@ -1777,6 +1778,7 @@
 			"crater": "crater",
 			"info": "Info",
 			"dmg": "Dmg",
+			"damages": "damage",
 			"infinite": "infinite",
 			"infiniteShort": "INF",
 			"burst": "Burst",
@@ -1945,6 +1947,7 @@
 			"xp": "XP",
 			"maxhealth": "max health",
 			"reload": "reload",
+			"damages": "damage",
 			"dps": "DPS",
 			"weaponrange": "range",
 			"coverrange": "cover range",
@@ -4632,6 +4635,26 @@
 		"factory_costs": {
 			"name": "Factory Costs Test Patch",
 			"desc": "Cheaper and more efficient factories, more expensive nanos, and slower to build higher-tech units. Experimental, not expected to be balanced by itself - a test to try how the game plays if each player is more able to afford their own T2 factory, while making assisting them less efficient."
+		},
+		"veterancy_upgrades": {
+			"name": "Unit Veterancy",
+			"desc": "Whether veterancy (game-side) or experience (engine-side) unit bonuses are used."
+		},
+		"veterancy_power_scale": {
+			"name": "Veterancy: XP to Power",
+			"desc": "Ineffective. We cannot script the in-engine unit power stat."
+		},
+		"veterancy_health_scale": {
+			"name": "Veterancy: XP to Health",
+			"desc": "Ignored in the modrules (value gets zeroed) and used instead for game-side scaling."
+		},
+		"veterancy_reload_scale": {
+			"name": "Veterancy: XP to Reload",
+			"desc": "Ignored in the modrules (value gets zeroed) and used instead for game-side scaling."
+		},
+		"veterancy_damage_scale": {
+			"name": "Veterancy: XP to Damage",
+			"desc": "Game-side scaling for unit veterancies that grant +damage%."
 		},
 		"modes": {
 			"name": "GameModes",
