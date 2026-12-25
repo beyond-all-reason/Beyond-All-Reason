@@ -9,6 +9,17 @@ local saveDefToCustomParams = savedefs.SaveDefToCustomParams
 -- handle unitdefs and the weapons they contain
 for name, explosionDef in pairs(ExplosionDefs) do
 	-- explosionDef_Post(name, explosionDef)
+	for spawnerName, spawner in pairs(explosionDef) do
+		-- Remove effects that gadgets draw instead.
+		if
+			type(spawner) == "table"
+			and spawner.class == "CSimpleGroundFlash"
+			and type(spawner.properties) == "table"
+			and spawner.properties.texture == "barshockwave"
+		then
+			explosionDef[spawnerName] = nil
+		end
+	end
 	if SaveDefsToCustomParams then
 		saveDefToCustomParams("ExplosionDefs", name, explosionDef)
 	end

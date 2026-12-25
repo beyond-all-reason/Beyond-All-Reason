@@ -1475,6 +1475,9 @@ local function weaponDef_Post(name, wDef)
 			end
 		end
 	end
+
+	-- Save def values the engine does not expose to Lua in customparams.
+	wDef.customparams.explosion_generator = wDef.explosiongenerator
 end
 
 -- process effects
