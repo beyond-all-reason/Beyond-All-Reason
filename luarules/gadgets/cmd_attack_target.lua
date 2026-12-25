@@ -18,13 +18,9 @@ local IN_WATER, UNDER_WATER = 2, 4
 local INTERVAL, LOST_CHECKS = 15, 4
 local bitAnd = math.bit_and
 local getCommand = Spring.GetUnitCurrentCommand
-local testTarget = Spring.GetUnitWeaponTestTarget
-local getState = Spring.GetUnitPhysicalState
----@class (private) AttackWeapons
----@field count integer
----@field subMissile boolean?
-
-local attackers = {} ---@type table<UnitDefID, AttackWeapons>
+local targetableCargo = require("common/configs/transportability").targetableTransportedUnits
+local defCategories, unitCategories = {}, {}
+local attackers = {} ---@type table<UnitDefID, table>
 local buckets, mobile = {}, {}
 local scanFrames = 0
 local activeTag, misses = {}, {}
@@ -33,51 +29,78 @@ for i = 0, INTERVAL - 1 do
 	buckets[i], mobile[i] = {}, {}
 end
 
-for id, def in pairs(UnitDefs) do
-	local count = #def.weapons
-	if count > 0 and not def.canKamikaze and not def.isFactory then
-		local info = { count = count } ---@type AttackWeapons
-		attackers[id] = info
-		for i = 1, count do
-			local weapon = WeaponDefs[def.weapons[i].weaponDef]
-			info.subMissile = info.subMissile or (weapon and weapon.subMissile)
+local function addWeapon(targets, slot, canManualFire)
+	local weapon = WeaponDefs[slot.weaponDef]
+	if not weapon or weapon.name == "noweapon" or weapon.isShield or weapon.interceptor ~= 0 then
+		return
+	end
+	if canManualFire and weapon.manualFire then
+		return
+	end
+
+	for category in pairs(slot.onlyTargets) do
+		targets.surface[category] = true
+		if weapon.type ~= "TorpedoLauncher" or weapon.subMissile then
+			targets.dry[category] = true
+		end
+		if weapon.waterWeapon and weapon.type ~= "AircraftBomb" then
+			targets.submerged[category] = true
 		end
 	end
 end
 
-local function invalidTarget(unitID, targetID, info)
-	for i = 1, info.count do
-		if testTarget(unitID, i, targetID) then
-			return false
+for id, def in pairs(UnitDefs) do
+	defCategories[id] = def.springCategories
+	if #def.weapons > 0 and not def.canKamikaze and not def.isFactory then
+		local targets = { dry = {}, surface = {}, submerged = {} }
+		for _, slot in ipairs(def.weapons) do
+			addWeapon(targets, slot, def.canManualFire)
 		end
+		attackers[id] = targets
 	end
-	local los = Spring.GetUnitLosState(targetID, Spring.GetUnitAllyTeam(unitID), true)
-	if not los or los % 2 == 0 then
+end
+
+local function canTarget(targetID, targets, targetCategories)
+	if not targetableCargo and Spring.GetUnitTransporter(targetID) then
 		return false
 	end
-	if Spring.GetUnitTransporter(targetID) then
-		return true
+	local state = Spring.GetUnitPhysicalState(targetID)
+	local allowed = targets.dry
+	if bitAnd(state, UNDER_WATER) ~= 0 then
+		allowed = targets.submerged
+	elseif bitAnd(state, IN_WATER) ~= 0 then
+		allowed = targets.surface
 	end
-	-- A submerged attacker may need to surface before it can fire.
-	return not info.subMissile
-		and not (
-			bitAnd(getState(unitID), UNDER_WATER) ~= 0
-			and bitAnd(getState(targetID), IN_WATER + UNDER_WATER) == IN_WATER
-		)
+	for category in pairs(allowed) do
+		if targetCategories[category] then
+			return true
+		end
+	end
+	return false
+end
+
+local function invalidTarget(unitID, targetID, targets)
+	local targetCategories = unitCategories[targetID]
+	if not targetCategories or canTarget(targetID, targets, targetCategories) then
+		return false
+	end
+	local los = Spring.GetUnitLosState(targetID, Spring.GetUnitAllyTeam(unitID), true)
+	return los and los % 2 == 1
 end
 
 local function watch(unitID, unitDefID)
 	buckets[unitID % INTERVAL][unitID] = attackers[unitDefID]
 end
 
-local function registerMobile(unitID, unitDefID)
+local function registerUnit(unitID, unitDefID)
+	unitCategories[unitID] = defCategories[unitDefID]
 	if UnitDefs[unitDefID].canMove then
 		mobile[unitID % INTERVAL][unitID] = attackers[unitDefID]
 	end
 end
 
 function gadget:UnitCreated(unitID, unitDefID)
-	registerMobile(unitID, unitDefID)
+	registerUnit(unitID, unitDefID)
 end
 
 function gadget:Initialize()
@@ -86,7 +109,7 @@ function gadget:Initialize()
 	gadgetHandler:RegisterUnitCommand(CMD.WAIT)
 	for _, id in ipairs(Spring.GetAllUnits()) do
 		local defID = Spring.GetUnitDefID(id)
-		registerMobile(id, defID)
+		registerUnit(id, defID)
 		watch(id, defID)
 	end
 end
@@ -120,6 +143,7 @@ gadget.UnitEnteredUnderwater = scanMobile
 gadget.UnitLeftUnderwater = scanMobile
 
 function gadget:UnitDestroyed(unitID)
+	unitCategories[unitID] = nil
 	buckets[unitID % INTERVAL][unitID] = nil
 	mobile[unitID % INTERVAL][unitID] = nil
 	activeTag[unitID], misses[unitID] = nil, nil
