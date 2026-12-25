@@ -122,7 +122,7 @@ Conditions and actions receive the value, never the reference.
   references before it processes parameters.
 - When an action writes a variable, the runtime recomputes every value that depends on the
   variable, from the authored value rather than from the previous result. The runtime notifies
-  conditions of a write once per variable per batch. FIXME: The notify is per-round in a batch.
+  conditions of every write, and evaluates each condition on a variable once per round.
 - Conditions read variables, and actions write them. Variables need no other mechanism.
 - Thresholds and objective fields are the exception: they read their variables once, when the
   mission starts.

@@ -323,12 +323,8 @@ local function trackUnitsInAreas()
 	end
 end
 
-local function dispatchVariableWritten(key)
-	dispatchCallin("VariableWritten", key)
-end
-
 local function onVariableWritten(key)
-	scheduler.DeferOncePerRound(dispatchVariableWritten, key)
+	dispatchCallin("VariableWritten", key)
 end
 
 local function markDetectionDirty(unitID)
