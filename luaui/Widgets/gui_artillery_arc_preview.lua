@@ -3,7 +3,7 @@ local widget = widget ---@type Widget
 function widget:GetInfo()
 	return {
 		name = "Artillery Arc Preview",
-		desc = "Show dotted shell trajectories while aiming or firing at an assigned target.",
+		desc = "Dotted shell trajectories for units that can fire both low and high (optionally all artillery).",
 		author = "OpenAI + Claude",
 		license = "GNU GPL, v2 or later",
 		layer = 0,
@@ -11,15 +11,20 @@ function widget:GetInfo()
 	}
 end
 
--- Configurable parts (sizes in pixels, scaled up on views taller than 1440)
+-- Configurable parts
+local SHOW_ARTILLERY = true -- also show arcs for artillery that fires only low or only high
+local MIN_ARTILLERY_RANGE = 3000 -- elmos
+local MIN_ARTILLERY_FLIGHT = 1.5 -- seconds at full range, flak, gauss and sniper shots are faster
+
+-- Sizes in pixels, scaled up on views taller than 1440
 local DOT_SPACING = 7 -- closest spacing, dots are at most twice this apart
 local DOT_RADIUS = 1.35
 local RING_RADIUS = 4.5
 local RING_WIDTH = 1.2
-local EDGE_WIDTH = 0.8 -- dark edge that keeps the dots visible on snow and sand
+local EDGE_WIDTH = 0.5 -- dark edge that keeps the dots visible on snow and sand
 local EDGE_ALPHA = 0.55
-local COLOR_CLEAR = "vec4(1.0, 1.0, 0.92, 0.9)"
-local COLOR_BLOCKED = "vec4(1.0, 0.25, 0.2, 0.95)"
+local COLOR_CLEAR = "vec4(1.0, 0.33, 0.25, 0.95)"
+local COLOR_BLOCKED = "vec4(1.0, 0.72, 0.1, 0.95)"
 local COLOR_OUT_OF_RANGE = "vec4(0.72, 0.72, 0.72, 0.8)"
 
 local MAX_POLLS = 8 -- arcs checked per update, larger selections take turns
@@ -28,6 +33,7 @@ local MAX_DOTS = 4096 -- per arc
 local BASE_STEP = 2 -- elmos between the finest dots
 local REFRESH_FRAMES = 8 -- unchanged arcs still pick up new obstacles, terrain and states
 local POSE_FRAMES = 15 -- between measurements of a turret's barrel
+local PAUSED_UPDATES = 15 -- between checks while the game frame stands still
 local ISSUED_FRAMES = 30 -- how long an order may take to reach the unit
 local OBJECT_CLEARANCE = 300 -- elmos above ground where shells can no longer hit units or features
 local MAX_SEGMENTS = 160
@@ -97,7 +103,7 @@ local arcShader
 local arcVBO
 local arcVAO
 
-local selected = {} -- unitIDs with a cannon
+local selected = {} -- unitIDs that show arcs
 local arcs = {} -- unitID -> arc state, shown when arc.shown
 local cannons = {} -- unitDefID -> usable cannons, or false
 local issued = {} -- unitID -> order given by the player that the unit may not have yet
@@ -119,15 +125,23 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	isBuildingDef[unitDefID] = unitDef.isBuilding or unitDef.isFactory
 end
 
-local function newCannon(index, weaponDef)
+local function newCannon(index, weaponDef, mount, static)
 	local objects
 	if not weaponDef.noFeatureCollide then
 		objects = "both"
 	elseif not (weaponDef.noFriendlyCollide and weaponDef.noEnemyCollide) then
 		objects = "unit"
 	end
+	-- mobile units turn towards targets outside the weapon's firing angle
+	local turnsBody = not static and mount.maxAngleDif > -0.999
+	local mainX, mainZ = mount.mainDirX, mount.mainDirZ
+	if mathAbs(mainX) + mathAbs(mainZ) < 0.01 then
+		mainX, mainZ = 0, 1
+	end
 	return {
 		index = index,
+		turnsBody = turnsBody,
+		mainAngle = mathAtan2(-mainX, mainZ),
 		range = weaponDef.range,
 		speed = weaponDef.projectilespeed, -- elmos per frame
 		gravity = weaponDef.myGravity ~= 0 and mathAbs(weaponDef.myGravity) or MAP_GRAVITY,
@@ -150,6 +164,18 @@ local function newCannon(index, weaponDef)
 	}
 end
 
+-- Whether a weapon lobs shells over a long distance.
+local function isArtillery(cannon)
+	if cannon.range < MIN_ARTILLERY_RANGE then
+		return false
+	end
+	local angle = 0.5 * math.asin(mathMin(1, cannon.gravity * cannon.range / cannon.speed ^ 2))
+	if cannon.trajectory == 1 then
+		angle = 0.5 * math.pi - angle
+	end
+	return cannon.range / (cannon.speed * math.cos(angle)) >= MIN_ARTILLERY_FLIGHT * Game.gameSpeed
+end
+
 local function getCannons(unitDefID)
 	if not unitDefID then
 		return
@@ -167,8 +193,9 @@ local function getCannons(unitDefID)
 			local params = weaponDef.customParams
 			if params.smart_trajectory_checker then
 				checker = index
-			elseif not params.bogus then
-				local cannon = newCannon(index, weaponDef)
+			elseif not (params.bogus or params.carried_unit or params.speceffect == "sector_fire") then
+				-- left out: the dummy weapon of drone carriers, and shells that get spread over a sector
+				local cannon = newCannon(index, weaponDef, mount, unitDef.isImmobile)
 				if params.smart_priority then
 					low = cannon
 				elseif params.smart_backup then
@@ -180,7 +207,11 @@ local function getCannons(unitDefID)
 			end
 		end
 	end
-	if primary then
+	-- units that can fire both low and high have a weapon for each, or the engine's trajectory button
+	local canSwitch = (low and high) or (primary and primary.trajectory == 2 and unitDef.highTrajectoryType == 2)
+	local isCommander = unitDef.customParams.iscommander or unitDef.customParams.isdecoycommander
+	local showArtillery = SHOW_ARTILLERY and primary and not isCommander and isArtillery(primary)
+	if canSwitch or showArtillery then
 		entry = { low = low or primary, high = high, checker = checker, static = unitDef.isImmobile }
 	end
 	cannons[unitDefID] = entry
@@ -369,6 +400,42 @@ local function findImpact(unitID, cannon, x, y, z, velX, velY, velZ, gravity, ti
 	return time, targetID ~= nil
 end
 
+-- Whether a position is in range, for mobile units after turning towards it.
+local function inRange(unitID, cannon, x, y, z)
+	if cannon.turnsBody then
+		local unitX, _, unitZ = spGetUnitPosition(unitID)
+		local dirX, _, dirZ = Spring.GetUnitDirection(unitID)
+		if not unitX or not dirX then
+			return false
+		end
+		local distance = mathSqrt((x - unitX) ^ 2 + (z - unitZ) ^ 2)
+		local angle = mathAtan2(dirX, dirZ) + cannon.mainAngle
+		x, z = unitX + distance * math.sin(angle), unitZ + distance * math.cos(angle)
+	end
+	return spGetUnitWeaponTestRange(unitID, cannon.index, x, y, z)
+end
+
+-- The furthest point towards a position that the weapon can reach, nil when there is none.
+local function rangeLimit(unitID, cannon, startX, startZ, x, z)
+	local limitX, limitY, limitZ
+	local near, far = 0, 1
+	for _ = 1, 14 do
+		local part = 0.5 * (near + far)
+		local testX, testZ = startX + (x - startX) * part, startZ + (z - startZ) * part
+		local testY = spGetGroundHeight(testX, testZ)
+		if not cannon.inWater then
+			testY = mathMax(testY, 0)
+		end
+		if inRange(unitID, cannon, testX, testY, testZ) then
+			near = part
+			limitX, limitY, limitZ = testX, testY, testZ
+		else
+			far = part
+		end
+	end
+	return limitX, limitY, limitZ
+end
+
 -- Fills shot with the trajectory of a weapon at a target. Returns false when there is none.
 local function solve(shot, unitID, cannon, static, high, targetX, targetY, targetZ, targetID)
 	local index = cannon.index
@@ -393,6 +460,21 @@ local function solve(shot, unitID, cannon, static, high, targetX, targetY, targe
 
 	local aimX, aimY, aimZ =
 		aimPoint(unitID, cannon, speed, startX, startY, startZ, targetX, targetY, targetZ, targetID)
+	local reachable
+	if targetID and not cannon.turnsBody then
+		reachable = spGetUnitWeaponTestRange(unitID, index, targetID)
+	else
+		reachable = inRange(unitID, cannon, aimX, aimY, aimZ)
+	end
+	if not reachable then
+		aimX, aimY, aimZ = rangeLimit(unitID, cannon, startX, startZ, aimX, aimZ)
+		if not aimX then
+			return false
+		end
+		targetID = nil
+	elseif targetID then
+		reachable = Spring.GetUnitWeaponTestTarget(unitID, index, targetID)
+	end
 	local dx, dz = aimX - startX, aimZ - startZ
 	local flat = mathSqrt(dx * dx + dz * dz)
 	if flat < 1 then
@@ -440,13 +522,6 @@ local function solve(shot, unitID, cannon, static, high, targetX, targetY, targe
 		refused = spGetUnitWeaponHaveFreeLineOfFire(unitID, index, startX, startY, startZ, aimX, aimY, aimZ) == false
 	end
 	blocked = blocked or refused
-	local reachable
-	if targetID then
-		reachable = spGetUnitWeaponTestRange(unitID, index, targetID)
-			and Spring.GetUnitWeaponTestTarget(unitID, index, targetID)
-	else
-		reachable = spGetUnitWeaponTestRange(unitID, index, aimX, aimY, aimZ)
-	end
 
 	shot.blocked = blocked
 	shot.fires = reachable and not refused
@@ -592,6 +667,13 @@ local function unitTarget(unitID)
 	return x, y, z, unitID
 end
 
+local function orderTarget(order)
+	if order.c then
+		return order.a, order.b, order.c
+	end
+	return unitTarget(order.a)
+end
+
 local function weaponTarget(unitID, cannon)
 	local kind, isUserTarget, target = spGetUnitWeaponTarget(unitID, cannon.index)
 	if not isUserTarget then
@@ -606,6 +688,17 @@ end
 
 local function assignedTarget(unitID, entry, frame)
 	local hasSetTarget = spGetUnitRulesParam(unitID, "hasPriorityTarget") == 1
+
+	-- a new order goes first, until it arrives the unit still has its previous target
+	local order = issued[unitID]
+	if order and frame - order.frame > ISSUED_FRAMES and (order.command == CMD_ATTACK or not hasSetTarget) then
+		order = nil
+		issued[unitID] = nil
+	end
+	if order and frame - order.frame <= ISSUED_FRAMES then
+		return orderTarget(order)
+	end
+
 	local x, y, z, targetID
 	if hasSetTarget then
 		x, y, z, targetID = unitTarget(spGetUnitRulesParam(unitID, "unitTargetID"))
@@ -627,16 +720,9 @@ local function assignedTarget(unitID, entry, frame)
 		end
 		return unitTarget(a)
 	end
-
-	local order = issued[unitID]
+	-- a set target outside the range is not in the weapons
 	if order then
-		if frame - order.frame <= ISSUED_FRAMES or (order.command ~= CMD_ATTACK and hasSetTarget) then
-			if order.c then
-				return order.a, order.b, order.c
-			end
-			return unitTarget(order.a)
-		end
-		issued[unitID] = nil
+		return orderTarget(order)
 	end
 end
 
@@ -653,10 +739,12 @@ end
 
 local function pollUnit(unitID, frame, aiming, x, y, z, targetID)
 	local arc = arcs[unitID]
-	-- an assigned target only moves with the simulation
-	if not aiming and arc.frame == frame and not arc.aiming then
+	-- an assigned target only moves with the simulation, while paused only new orders change it
+	if not aiming and arc.frame == frame and not arc.aiming and arc.skipped < PAUSED_UPDATES then
+		arc.skipped = arc.skipped + 1
 		return
 	end
+	arc.skipped = 0
 	arc.frame = frame
 	arc.aiming = aiming
 
@@ -710,7 +798,7 @@ local function pollUnit(unitID, frame, aiming, x, y, z, targetID)
 			arc[i] = shot[i]
 		end
 		copyVelocity(arc, 8, not entry.static and unitID)
-		copyVelocity(arc, 12, targetID)
+		copyVelocity(arc, 12, shot[12] ~= STATE_OUT_OF_RANGE and targetID)
 	end
 	arcsChanged = true
 end
@@ -742,7 +830,7 @@ local function refreshSelection(selection)
 	end
 end
 
--- only registered while a cannon is selected
+-- only registered while such a unit is selected
 function widget:Update()
 	local count = #selected
 	local frame = spGetGameFrame()
@@ -765,15 +853,22 @@ function widget:SelectionChanged(selection)
 end
 
 function widget:CommandNotify(command, params, options)
-	if command == CMD_STOP or command == CMD_CANCEL_TARGET then
-		for i = 1, #selected do
-			issued[selected[i]] = nil
+	local order
+	if isTargetCommand[command] and (#params == 1 or #params == 3) then
+		order = { command = command, a = params[1], b = params[2], c = params[3], frame = spGetGameFrame() }
+	end
+	if options.shift then
+		return false
+	end
+	local clearsTarget = command == CMD_STOP or command == CMD_CANCEL_TARGET
+	for i = 1, #selected do
+		local unitID = selected[i]
+		local previous = issued[unitID]
+		-- other orders replace an attack, but not a set target
+		if clearsTarget or isTargetCommand[command] or (previous and previous.command == CMD_ATTACK) then
+			issued[unitID] = order
 		end
-	elseif isTargetCommand[command] and not options.shift and (#params == 1 or #params == 3) then
-		local order = { command = command, a = params[1], b = params[2], c = params[3], frame = spGetGameFrame() }
-		for i = 1, #selected do
-			issued[selected[i]] = order
-		end
+		arcs[unitID].frame = nil -- also show orders given while paused
 	end
 	return false
 end
@@ -793,7 +888,7 @@ function widget:TextCommand(command)
 	end
 	Spring.Echo(
 		string.format(
-			"Artillery Arc Preview: %d cannon unit(s) selected (%s), drawing %d arc(s).",
+			"Artillery Arc Preview: %d unit(s) selected (%s), drawing %d arc(s).",
 			#selected,
 			table.concat(details, ", "),
 			shownArcs
@@ -1030,7 +1125,7 @@ local function getDotStep(viewHeight, pixelScale)
 	return step
 end
 
--- only registered while a cannon is selected
+-- only registered while such a unit is selected
 function widget:DrawScreenEffects(viewWidth, viewHeight)
 	if arcsChanged then
 		uploadArcs()
