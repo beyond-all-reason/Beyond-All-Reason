@@ -50,6 +50,7 @@ if gadgetHandler:IsSyncedCode() then
 	local lastCheckIndex = 1
 	local toCheckUnitIDs = {}
 	local nToCheckUnitIDs = 0
+	local unitCommandLists = {} -- command queues read this frame, shared by all evolutions in it
 
 	local function countEvolutionFamiliesTogether()
 		local evolutionLinks = {}
@@ -149,7 +150,8 @@ if gadgetHandler:IsSyncedCode() then
 				Spring.SetUnitTarget(unitID, newUnit)
 			end
 
-			local cmds = Spring.GetUnitCommands(unitID, -1)
+			local cmds = unitCommandLists[unitID] or Spring.GetUnitCommands(unitID, -1)
+			unitCommandLists[unitID] = cmds
 			for j = 1, #cmds do
 				local cmd = cmds[j]
 				local params = cmd.params
@@ -305,6 +307,7 @@ if gadgetHandler:IsSyncedCode() then
 		-- spGiveOrderToUnit(newUnitID, CMD.ONOFF,  1,                       		 {})
 
 		reAssignAssists(newUnitID, unitID)
+		unitCommandLists[newUnitID] = nil -- the new unit gets its orders below
 
 		if commandQueue[1] then
 			local teamID = Spring.GetUnitTeam(unitID)
@@ -513,6 +516,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:GameFrame(f)
+		unitCommandLists = {}
 		if f % GAME_SPEED ~= 0 or fillToCheckUnitIDs() then
 			return
 		end
@@ -521,8 +525,8 @@ if gadgetHandler:IsSyncedCode() then
 		local currentTime = spGetGameSeconds()
 
 		-- very hard to crash below 600 and very hard to not crash above 4000
-		-- 200 and 15 output values adjusted to do as much as possible while minimizing the freeze time for respective input
-		local clampedBatchSize = unitsToBatchSizeInterpolation(getTotalUnitCount(), 600, 4000, 200, 15)
+		-- 200 and 100 output values adjusted to do as much as possible while minimizing the freeze time for respective input
+		local clampedBatchSize = unitsToBatchSizeInterpolation(getTotalUnitCount(), 600, 4000, 200, 100)
 
 		for _, power in pairs(teamPowerList) do
 			highestTeamPower = math.max(power, highestTeamPower)
