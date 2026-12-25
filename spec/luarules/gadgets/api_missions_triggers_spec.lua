@@ -810,7 +810,7 @@ describe("api_missions_triggers event system", function()
 			assert.are.same(blockedOrder, events)
 		end)
 
-		-- error handling is done by the batch but not by the actions dispatcher; so we do this for now:
+		-- error handling is done by the scheduler but not by the action invoker; so we do this for now:
 		it("keeps blocked metrics listed when one of them fails, and activates them on the next activation", function()
 			startMission({
 				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} },

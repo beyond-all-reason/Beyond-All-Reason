@@ -56,7 +56,7 @@ describe("mission_api.actions.set_map_lighting", function()
 	end)
 
 	describe("actionFunction", function()
-		-- The dispatcher passes the parameters in schema order.
+		-- The action invoker passes the parameters in schema order.
 		local function callWith(parameters)
 			local values = {}
 			for i, parameter in ipairs(action.parameters) do

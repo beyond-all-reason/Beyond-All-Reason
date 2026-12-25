@@ -39,7 +39,7 @@ local function loadMission()
 			UpdateCallIn = function() end,
 		},
 		includes = {
-			["luarules/mission_api/actions_dispatcher.lua"] = {
+			["luarules/mission_api/action_invoker.lua"] = {
 				Invoke = function(actionID)
 					actions[actionID]()
 				end,

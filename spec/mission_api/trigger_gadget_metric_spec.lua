@@ -84,8 +84,8 @@ local function loadGadget()
 			UpdateCallIn = function() end,
 		},
 		includes = {
-			-- The real dispatcher needs loaded action definitions, and no action fires here.
-			["luarules/mission_api/actions_dispatcher.lua"] = { Invoke = function() end },
+			-- The real action invoker needs loaded action definitions, and no action fires here.
+			["luarules/mission_api/action_invoker.lua"] = { Invoke = function() end },
 			-- Hand back a statistics stub whose Init keeps the injected functions.
 			[STATISTICS_PATH] = {
 				Init = function(dependencies)

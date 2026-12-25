@@ -200,7 +200,7 @@ return {
 ```
 
 - Add a parameter to an existing action before you add a new action.
-- The dispatcher passes parameters to `actionFunction` in schema order, including trailing optional
+- The action invoker passes parameters to `actionFunction` in schema order, including trailing optional
   parameters. The schema order is the function's signature, so reordering, inserting, or renaming a
   parameter breaks the function and every mission that uses it.
 - An action receives processed values, such as a team ID for a `TeamName` parameter. Name the
@@ -281,8 +281,8 @@ numbers. Review also expects code to choose between `false` and `nil` on purpose
   and do not put mission terms in the general builders.
 - `require("mission_api.schema_spec_helper")` flattens a definition to
   `{ type = ..., param = "Type!" }`, so one `assert.are.same` covers the whole schema. A condition
-  or action spec asserts its schema this way, which catches a reorder that breaks the positional
-  dispatch. FIXME: schema and other helpers that compare by name cannot catch reordered params.
+  or action spec asserts its schema this way, which catches a reorder of the positional
+  parameters. FIXME: schema and other helpers that compare by name cannot catch reordered params.
 - Test `actionFunction` and `callins.<Name>` directly with a hand-built `trigger` table and a
   `context` stub (`spec/builders/condition_context_builder.lua`). Never start the gadgets. FIXME
 - `conditions_loader_spec.lua` asserts each callin that a condition type listens to. FIXME

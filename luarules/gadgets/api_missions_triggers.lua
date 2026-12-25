@@ -3,7 +3,7 @@ local gadget = gadget ---@type Gadget
 function gadget:GetInfo()
 	return {
 		name = "Mission API triggers",
-		desc = "Monitor and activate triggers, and dispatch actions",
+		desc = "Monitor and activate triggers, and invoke actions",
 		date = "2023.03.16",
 		layer = 1, -- MUST be loaded after api_missions
 		enabled = true,
@@ -28,7 +28,7 @@ local unitsLeftAreaHandlers ---@type table<string, function?>
 local needsBuildOwnerMap = false
 local needsBuildStartSet = false
 
-local actionsDispatcher
+local actionInvoker
 local scheduler ---@type table
 local handleEvent, deferCall ---@type function, function
 local statistics ---@type table
@@ -169,7 +169,7 @@ local function activateTrigger(condition)
 		trigger.onActivate(trigger)
 	else
 		for _, actionID in ipairs(trigger.actions) do
-			actionsDispatcher.Invoke(actionID)
+			actionInvoker.Invoke(actionID)
 		end
 	end
 	if pendingConditions[1] ~= nil then
@@ -813,7 +813,7 @@ function gadget:Initialize()
 		end
 	end
 
-	actionsDispatcher = VFS.Include("luarules/mission_api/actions_dispatcher.lua")
+	actionInvoker = VFS.Include("luarules/mission_api/action_invoker.lua")
 
 	scheduler = GG["MissionAPI"].Modules.Scheduler
 	handleEvent, deferCall = scheduler.HandleEvent, scheduler.Defer
