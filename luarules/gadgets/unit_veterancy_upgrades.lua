@@ -76,6 +76,8 @@ local healthScale = Spring.GetModOptions().veterancy_health_scale
 local reloadScale = Spring.GetModOptions().veterancy_reload_scale
 local damageScale = Spring.GetModOptions().veterancy_damage_scale
 
+local weaponInfo = require("common/weapons")
+
 -- Unit statistics -------------------------------------------------------------
 
 -- The engine will cast to int, which truncates. We prefer rounding, on net, and
@@ -90,15 +92,14 @@ local function getReloadStats(weaponDef)
 	---@field reloadTime number
 	---@field salvoSize integer?
 	---@field salvoDelay number?
-	---@field salvoTime number?
-	local stats = { reloadTime = weaponDef.reload }
+	---@field salvoTime number
+	local stats = { reloadTime = weaponDef.reload, salvoTime = weaponInfo.GetBurstTime(weaponDef) }
 	-- BeamLaser weapons cannot scale in burst duration; not really, anyway.
 	-- They have an internal `salvoDamageMult` so would need damage scaling.
 	local isContinuousBeam = weaponDef.type == "BeamLaser" and not weaponDef.beamburst
 	if weaponDef.salvoSize > 1 and not isContinuousBeam then
 		stats.salvoSize = weaponDef.salvoSize
 		stats.salvoDelay = math_max(math_floor(weaponDef.salvoDelay * gameSpeed), 1) * gameSpeedInverse
-		stats.salvoTime = stats.salvoSize * stats.salvoDelay
 	end
 	return stats
 end
@@ -379,7 +380,7 @@ veterancyDefinitions.reload_then_burst = {
 				local salvoDuration = stats.salvoTime
 				local reloadWanted = toFrameTime(reloadTime / reloadDiv)
 
-				if salvoDuration then
+				if stats.salvoSize then
 					local salvoSize = stats.salvoSize --[[@as integer]]
 					local salvoDelay = stats.salvoDelay --[[@as number]]
 					local salvoDelayWanted = salvoDelay
@@ -443,18 +444,14 @@ veterancyDefinitions.reload_then_damage = {
 				local reloadWanted = toFrameTime(reloadTime / reloadDiv)
 				local weaponDamageMult = 1.0
 
-				if salvoTime then
-					if reloadTime > salvoTime then
-						if reloadWanted < salvoTime then
-							reloadWanted = salvoTime
-							-- Get the remaining XP after the reload time and burst time are equal:
-							local weaponReloadXP = (reloadTime / salvoTime - 1) / self.reloadFactor
-							local weaponDamageXP = (experience - weaponReloadXP)
-							weaponDamageMult = 1 + weaponDamageXP * self.damageFactor
-						end
-					else
-						weaponDamageMult = damageMult
-					end
+				if reloadTime <= salvoTime then
+					weaponDamageMult = damageMult
+				elseif reloadWanted < salvoTime then
+					reloadWanted = salvoTime
+					-- Get the remaining XP after the reload time and burst time are equal:
+					local weaponReloadXP = (reloadTime / salvoTime - 1) / self.reloadFactor
+					local weaponDamageXP = (experience - weaponReloadXP)
+					weaponDamageMult = 1 + weaponDamageXP * self.damageFactor
 				end
 
 				setUnitWeaponModifier(unitID, weaponNum, "reloadTime", reloadWanted / reloadTime, ATTRIBUTE_SOURCE)
