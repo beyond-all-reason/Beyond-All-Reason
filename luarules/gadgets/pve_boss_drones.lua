@@ -597,6 +597,15 @@ local function canSpawnAt(params, x, y, z)
 		or (params.type == "sea" and Spring.GetGroundHeight(x, z) <= 0)
 end
 
+local function orderPatrol(droneID, ownerID, fightRadius, options)
+	local x, y, z = Spring.GetUnitPosition(ownerID)
+	Spring.GiveOrderToUnit(droneID, CMD.PATROL, {
+		x + math.random(-fightRadius, fightRadius),
+		y,
+		z + math.random(-fightRadius, fightRadius),
+	}, options)
+end
+
 -- What finds no spot or no free unit slot stays pending for the next visit.
 local function spawnPendingDrones(unitID, row)
 	local params = row.params
@@ -624,6 +633,7 @@ local function spawnPendingDrones(unitID, row)
 				Spring.GiveOrderToUnit(droneID, 37382, { 1 }, 0)
 				if GG.PvE then
 					GG.PvE.HoldUnit(droneID)
+					orderPatrol(droneID, unitID, params.fightRadius, 0) -- the old spawners order it themselves
 				end
 			end
 		end
@@ -662,19 +672,10 @@ function gadget:GameFrame(frame)
 	if frame % 30 == 14 then
 		for droneID, stats in pairs(aliveDrones) do
 			if stats.owner then
-				local x, y, z = Spring.GetUnitPosition(stats.owner)
 				if math.random(0, 4) == 0 then
-					Spring.GiveOrderToUnit(droneID, CMD.PATROL, {
-						x + math.random(-stats.fightRadius, stats.fightRadius),
-						y,
-						z + math.random(-stats.fightRadius, stats.fightRadius),
-					}, { "shift" })
+					orderPatrol(droneID, stats.owner, stats.fightRadius, { "shift" })
 				elseif math.random(0, 6) == 0 then
-					Spring.GiveOrderToUnit(droneID, CMD.PATROL, {
-						x + math.random(-stats.fightRadius, stats.fightRadius),
-						y,
-						z + math.random(-stats.fightRadius, stats.fightRadius),
-					}, {})
+					orderPatrol(droneID, stats.owner, stats.fightRadius, {})
 				end
 			else
 				if math.random(0, 10) == 0 then

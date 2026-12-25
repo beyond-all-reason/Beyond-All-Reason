@@ -26,6 +26,7 @@ return function(pve)
 	local mRandom = math.random
 	local mathCeil = math.ceil
 	local mathClamp = math.clamp
+	local mathMax = math.max
 
 	local MAP_MARGIN = 16 -- the engine drops orders to places off the map, and still returns true
 	local MAX_X = Game.mapSizeX - MAP_MARGIN ---@type integer
@@ -89,13 +90,17 @@ return function(pve)
 	local unitCap = 0
 	local unitCapFrame = -1000
 
-	function pve.hasFreeSlot(unitDefID, mayUseReserve)
+	function pve.getFreeSlots(mayUseReserve)
 		if pve.frame >= unitCapFrame + 30 then
 			unitCapFrame = pve.frame
 			unitCap = GetTeamMaxUnits(pveTeamID)
 		end
 		local limit = mayUseReserve and unitCap or unitCap - reservedUnits
-		return GetTeamUnitCount(pveTeamID) < limit and not GG.UnitTypeLimits.IsAtLimit(pveTeamID, unitDefID)
+		return mathMax(0, limit - GetTeamUnitCount(pveTeamID))
+	end
+
+	function pve.hasFreeSlot(unitDefID, mayUseReserve)
+		return pve.getFreeSlots(mayUseReserve) > 0 and not GG.UnitTypeLimits.IsAtLimit(pveTeamID, unitDefID)
 	end
 
 	function pve.createUnit(unitDefID, x, y, z, facing, mayUseReserve)

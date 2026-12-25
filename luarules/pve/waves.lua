@@ -175,7 +175,7 @@ return function(pve)
 			timeOfLastLifeLoss = t
 			pve.squadManagerKillerLoop()
 		end
-		if pve.spawnPending == 0 then
+		if pve.spawnPending == 0 and pve.getFreeSlots() > 0 then
 			pve.Wave()
 			pve.timeOfLastWave = t
 		end
@@ -216,7 +216,7 @@ return function(pve)
 			or loopCounter >= 200 * config.spawnMultiplier
 
 		if config.useWaveMsg then
-			pve.sendEvent("wave", cCount)
+			pve.sendEvent("wave", mathMin(cCount, pve.getFreeSlots()))
 		end
 
 		-- the next wave needs an empty spawnQueue, so this one takes at most a third of the time until then

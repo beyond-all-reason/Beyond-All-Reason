@@ -17,14 +17,14 @@ end
 describe("pve squads", function()
 	local game ---@type PveGame
 	local pve ---@type PveContext
-	local MOVE, FIGHT
+	local MOVE, FIGHT, STOP
 
 	local function newGame(setup)
 		setup = setup or {}
 		setup.files = { "squads" }
 		game = PveSupport.newGame("raptors", setup)
 		pve = game.pve
-		MOVE, FIGHT = game.env.CMD.MOVE, game.env.CMD.FIGHT
+		MOVE, FIGHT, STOP = game.env.CMD.MOVE, game.env.CMD.FIGHT, game.env.CMD.STOP
 		game:runTo(1) -- the start units are gone
 	end
 
@@ -73,6 +73,19 @@ describe("pve squads", function()
 	local function finishOrders(unitIDs)
 		for _, unitID in ipairs(unitIDs) do
 			game.units[unitID].commands = 0
+		end
+	end
+
+	-- What the engine does in the call that gives a STOP: these units have an enemy in range and attack it.
+	local function attackAfterStop(unitIDs)
+		local hasEnemy = table.toSet(unitIDs)
+		local giveOrder = pve.giveOrder
+		pve.giveOrder = function(unitID, cmdID, ...)
+			local result = giveOrder(unitID, cmdID, ...)
+			if cmdID == STOP and hasEnemy[unitID] then
+				game.units[unitID].commands = 1
+			end
+			return result
 		end
 	end
 
@@ -426,8 +439,34 @@ describe("pve squads", function()
 			assert.same({ unitIDs[1] }, orderedUnits(ordersOf(60)))
 			assert.same({ [unitIDs[2]] = 900, [unitIDs[3]] = cooldown[unitIDs[3]] }, cooldown)
 			assert.is_number(cooldown[unitIDs[3]])
-			assert.same({ unitIDs[3] }, orderedUnits(ordersOf(120)))
+			local orders = ordersOf(120)
+			assert.same({ unitIDs[3], unitIDs[3] }, orderedUnits(orders))
+			assert.same({ STOP, MOVE }, { orders[1].cmdID, orders[2].cmdID })
+			assert.equal(orders[1].frame, orders[2].frame)
 			assert.same({ [unitIDs[2]] = 900 }, cooldown)
+		end)
+
+		it("goes on fighting when the cooldown ends next to an enemy", function()
+			local _, unitIDs = createSquad(2, "raid")
+			table.append(unitIDs, createUnits(1)) -- without a squad
+			ordersOf(60)
+			attackAfterStop(unitIDs)
+			for _, unitID in ipairs(unitIDs) do
+				pve.unitCowardCooldown[unitID] = game.frame + 10
+			end
+			local orders = ordersOf(200)
+			assert.same(unitIDs, orderedUnits(orders)) -- one order each
+			for _, order in ipairs(orders) do
+				assert.equal(STOP, order.cmdID)
+			end
+			assert.same({}, pve.unitCowardCooldown)
+
+			finishOrders(unitIDs) -- the enemy is dead
+			orders = ordersOf(120)
+			assert.same(unitIDs, orderedUnits(orders))
+			for _, order in ipairs(orders) do
+				assert.is_true(order.cmdID == MOVE or order.cmdID == FIGHT)
+			end
 		end)
 	end)
 
@@ -510,6 +549,26 @@ describe("pve squads", function()
 			finishOrders({ unitIDs[2], unitIDs[3] })
 			pve.squadSweep.framesLeft, pve.squadSweep.position = 1000, 0 -- only the idle units matter here
 			assert.same(unitIDs, orderedUnits(ordersOf(60)))
+			assert.equal(1750, squadRow(1).goalX)
+		end)
+
+		it("goes on to the new middle when a cooldown ends, unless the unit fights on", function()
+			local _, unitIDs = createSquad(4, "raid")
+			moveTo(unitIDs[1], 600, 2000)
+			pve.refreshSquad(1)
+			ordersOf(1)
+			moveTo(unitIDs[1], 1000, 2000)
+			attackAfterStop({ unitIDs[2] })
+			pve.squadSweep.framesLeft, pve.squadSweep.position = 1000, 0 -- only the idle units matter here
+
+			pve.unitCowardCooldown[unitIDs[2]] = game.frame
+			assert.same({ unitIDs[2] }, orderedUnits(ordersOf(60)))
+			assert.equal(1650, squadRow(1).goalX)
+
+			pve.unitCowardCooldown[unitIDs[3]] = game.frame
+			local orders = ordersOf(60)
+			assert.equal(STOP, table.remove(orders, 1).cmdID)
+			assert.same(unitIDs, orderedUnits(orders))
 			assert.equal(1750, squadRow(1).goalX)
 		end)
 	end)

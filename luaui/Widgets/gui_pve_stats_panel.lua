@@ -272,8 +272,9 @@ local function printBossProgress()
 	if spGetGameRulesParam(params.bossAngerGainBase) then
 		local base = math.round(spGetGameRulesParam(params.bossAngerGainBase), 3)
 		local aggression = math.round(spGetGameRulesParam(params.bossAngerGainAggression), 3)
-		printRow(3, BAR.I18N(text.angerBase, { value = base }), 5)
-		printRow(4, BAR.I18N(text.angerAggression, { value = aggression }), 5)
+		-- %g: the rounded number is a 32-bit float, 1.111 would be printed as 1.11100006
+		printRow(3, BAR.I18N(text.angerBase, { value = ("%g"):format(base) }), 5)
+		printRow(4, BAR.I18N(text.angerAggression, { value = ("%g"):format(aggression) }), 5)
 		gain = base + aggression + math.round(spGetGameRulesParam(params.bossAngerGainEco), 3)
 	end
 	printRow(

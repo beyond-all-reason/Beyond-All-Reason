@@ -303,7 +303,9 @@ for _, panel in ipairs(PANELS) do
 					end,
 					round = function(value, decimals)
 						local scale = 10 ^ decimals
-						return math.floor(value * scale + 0.5) / scale
+						-- the engine rounds to a 32-bit float
+						local mantissa, exponent = math.frexp(math.floor(value * scale + 0.5) / scale)
+						return math.ldexp(math.floor(mantissa * 2 ^ 24 + 0.5), exponent - 24)
 					end,
 				},
 				includes = {
@@ -605,7 +607,11 @@ for _, panel in ipairs(PANELS) do
 				),
 				rowsAfter(widget)
 			)
-			params[names.bossAngerGainBase] = 0.056
+			params[names.bossAngerGainBase], params[names.bossAngerGainAggression] = 1.111, 0.0333
+			local gains = rowsAfter(widget)
+			assert.are.equal("3 " .. text.base .. " value=1.111", gains[1])
+			assert.are.equal("4 " .. text.aggression .. " value=0.033", gains[2])
+			params[names.bossAngerGainBase], params[names.bossAngerGainAggression] = 0.056, 0
 			assert.are.equal("2 " .. text.eta .. " count=1 time=29:45", rowsAfter(widget)[4])
 
 			params[names.bossAngerGainBase], params[names.bossAngerGainAggression] = 0.0625, 0.03125

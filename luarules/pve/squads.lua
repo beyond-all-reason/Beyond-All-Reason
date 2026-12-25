@@ -15,6 +15,7 @@ return function(pve)
 	local GetUnitPosition = Spring.GetUnitPosition
 	local CMD_FIGHT = CMD.FIGHT
 	local CMD_MOVE = CMD.MOVE
+	local CMD_STOP = CMD.STOP
 
 	local ipairs = ipairs
 	local mRandom = math.random
@@ -328,16 +329,21 @@ return function(pve)
 		if orderPending[unitID] then
 			return
 		end
-		local cooldown = unitCowardCooldown[unitID]
-		local isIdle = GetUnitCommandCount(unitID) == 0
-		if not isIdle and not (cooldown and pve.frame > cooldown) then
-			return
+		if GetUnitCommandCount(unitID) > 0 then
+			local cooldown = unitCowardCooldown[unitID]
+			if not cooldown or pve.frame <= cooldown then
+				return
+			end
+			pve.giveOrder(unitID, CMD_STOP) -- the engine then lets it attack what is in range
 		end
 		unitCowardCooldown[unitID] = nil
+		if GetUnitCommandCount(unitID) > 0 then
+			return
+		end
 
 		local squadID = unitSquadTable[unitID]
 		local squad = squadsTable[squadID]
-		if isIdle and squad and squad.squadRegrouping then -- the whole squad: to its new middle, or on to its target
+		if squad and squad.squadRegrouping then -- the whole squad: to its new middle, or on to its target
 			pve.squadCommanderGiveOrders(squadID, squad.target.x, squad.target.y, squad.target.z)
 		else
 			pve.queueOrder(unitID)

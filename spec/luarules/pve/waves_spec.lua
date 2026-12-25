@@ -562,6 +562,26 @@ describe("pve waves", function()
 			assert.same(framesOfSeconds(29, 40, 51, 62, 73), lifeLosses)
 		end)
 
+		it("wait for room under the unit cap without a message, while the squads get older", function()
+			start(function(config)
+				config.minRaptors, config.maxRaptors = 20, 20
+			end)
+			game.maxUnits = 200 + 1 -- the reserve and the hive
+			pve.currentMaxWaveSize = 20
+			game:runTo(60 * 30)
+			assert.same({}, waves)
+			assert.same({}, (eventFrames(game, "wave")))
+			assert.same(framesOfSeconds(29, 40, 51), lifeLosses)
+
+			game.maxUnits = 200 + 1 + 5
+			game:runTo(63 * 30)
+			assert.equal(1, #waves)
+			local frames, sizes = eventFrames(game, "wave")
+			assert.same(waves, frames)
+			assert.same({ 5 }, sizes) -- the others do not come
+			assert.equal(5, #spawned())
+		end)
+
 		it("come only when the mode knows how strong they should be", function()
 			start(function(config)
 				config.minRaptors, config.maxRaptors = 1000, 1000

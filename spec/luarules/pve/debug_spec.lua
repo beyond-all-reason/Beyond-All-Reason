@@ -131,6 +131,7 @@ describe("pve debug commands", function()
 		pve.techAnger, pve.bossAnger, pve.playerAggression = 42, 17, 3.25
 		pve.burrows[5], pve.burrows[6] = true, true
 		pve.nSpawnedBosses, pve.bossHealthPercentage, pve.bossStagger.currentlyStaggered = 1, 73, true
+		pve.bossIDs[7] = true
 		game:createUnit(RAPTOR, 2000, 2000, PVE_TEAM)
 		assertPrints("tech anger 42", "status")
 		assertPrints("boss anger 17, aggression 3.", "status")
@@ -138,6 +139,16 @@ describe("pve debug commands", function()
 		assertPrints("burrows 2 (", "status")
 		assertPrints("units 1 of 3500", "status")
 		assertPrints("1 of 1 spawned, 0 killed, health 73%, staggered", "status")
+	end)
+
+	it("status: prints no boss health without a living boss", function()
+		run("status")
+		assert.equal("[pve] bosses: 0 of 1 spawned, 0 killed", lines[#lines])
+		-- the end of the game, the last measured health stays
+		pve.nSpawnedBosses, pve.nKilledBosses, pve.bossHealthPercentage, pve.gameOver = 1, 1, 11, 5
+		pve.bossStagger.currentlyStaggered = true
+		run("status")
+		assert.equal("[pve] bosses: 1 of 1 spawned, 1 killed", lines[#lines])
 	end)
 
 	it("status: prints when the next wave can come", function()

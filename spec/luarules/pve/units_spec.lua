@@ -109,6 +109,17 @@ describe("pve units", function()
 			assert.is_nil(pve.createUnit(idOf(HIVE), 2000, 2000, 2000, nil, true))
 		end)
 
+		it("knows how many units have room", function()
+			game:runTo(1) -- the start units are gone
+			game.maxUnits = 203
+			assert.equal(3, pve.getFreeSlots())
+			assert.equal(203, pve.getFreeSlots(true))
+			for _ = 1, 5 do
+				game:createUnit(RAPTOR, 2000, 2000, PVE_TEAM)
+			end
+			assert.equal(0, pve.getFreeSlots())
+		end)
+
 		it("respects the type limits", function()
 			game.env.GG.UnitTypeLimits.IsAtLimit = function(teamID, unitDefID)
 				return teamID == PVE_TEAM and unitDefID == idOf(TURRET)

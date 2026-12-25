@@ -81,14 +81,12 @@ return function(pve)
 			pve.maxWaveSize,
 			math.max(0, math.ceil(nextWave - pve.gameSeconds))
 		)
-		say(
-			"bosses: %d of %d spawned, %d killed, health %d%%%s",
-			pve.nSpawnedBosses,
-			pve.nTotalBosses,
-			pve.nKilledBosses,
-			pve.bossHealthPercentage,
-			pve.bossStagger.currentlyStaggered and ", staggered" or ""
-		)
+		local bossState = ""
+		if next(pve.bossIDs) then
+			local staggered = pve.bossStagger.currentlyStaggered and ", staggered" or ""
+			bossState = (", health %d%%%s"):format(pve.bossHealthPercentage, staggered)
+		end
+		say("bosses: %d of %d spawned, %d killed%s", pve.nSpawnedBosses, pve.nTotalBosses, pve.nKilledBosses, bossState)
 	end
 
 	local function queues()

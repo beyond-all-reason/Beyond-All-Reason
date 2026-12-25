@@ -7,6 +7,7 @@ local PLAYER_TEAM = 0
 local MAX_UNITS = 2000
 local GAME_SPEED = 30
 local CLOAK_ORDER = 37382
+local PATROL = 15
 
 local HEALER_DRONES = 10 -- maxAllowed of the four rows of a healer matriarch: 4 + 3 + 2 + 1
 local HEALER_ROWS = 4
@@ -29,7 +30,7 @@ local defNames = {
 }
 
 describe("pve_boss_drones", function()
-	local gadget, units, unitCount, lastUnitID, frame, created, orders, slopeFrom, defIDs, maxUnits
+	local gadget, GG, units, unitCount, lastUnitID, frame, created, orders, slopeFrom, defIDs, maxUnits
 
 	local function addUnit(name, teamID, x, z)
 		lastUnitID = lastUnitID + 1
@@ -109,7 +110,7 @@ describe("pve_boss_drones", function()
 					end,
 				},
 			},
-			CMD = { PATROL = 15 },
+			CMD = { PATROL = PATROL },
 			Game = { mapSizeX = 8192, mapSizeZ = 8192, waterDamage = 0 },
 			UnitDefNames = unitDefNames,
 			Spring = {
@@ -181,7 +182,7 @@ describe("pve_boss_drones", function()
 				end,
 			},
 		})
-		gadget = env.gadget
+		gadget, GG = env.gadget, env.GG
 		return SpecEnv.include(env, GADGET_PATH)
 	end
 
@@ -385,8 +386,43 @@ describe("pve_boss_drones", function()
 			end
 		end
 		assert.equal(HEALER_DRONES, counts[CLOAK_ORDER])
-		assert.is_true(counts[15] > 0)
+		assert.is_true(counts[PATROL] > 0)
 		assert.is_true(farthest > HEALER_FIGHT_RADIUS / 2 and farthest <= HEALER_FIGHT_RADIUS)
+	end)
+
+	it("gives a new drone its first patrol at once when the spawner leaves the drones to it", function()
+		local held = {}
+		GG.PvE = {
+			HoldUnit = function(unitID)
+				held[#held + 1] = unitID
+			end,
+		}
+		createUnit("raptor_matriarch_healer", PVE_TEAM, 4000, 4000)
+		while #created == 0 do
+			runTo(frame + 1)
+		end
+
+		assert.equal(HEALER_ROWS, #created)
+		assert.equal(2 * HEALER_ROWS, #orders)
+		for i, drone in ipairs(created) do
+			local cloak, patrol = orders[2 * i - 1], orders[2 * i]
+			assert.equal(drone.unitID, held[i])
+			assert.same({ drone.unitID, CLOAK_ORDER }, { cloak.unitID, cloak.cmdID })
+			assert.same({ drone.unitID, PATROL }, { patrol.unitID, patrol.cmdID })
+			assert.is_true(math.abs(patrol.params[1] - 4000) <= HEALER_FIGHT_RADIUS)
+			assert.is_true(math.abs(patrol.params[3] - 4000) <= HEALER_FIGHT_RADIUS)
+		end
+	end)
+
+	it("leaves the first order of a drone to a spawner that commands every unit", function()
+		createUnit("raptor_matriarch_healer", PVE_TEAM, 4000, 4000)
+		while #created == 0 do
+			runTo(frame + 1)
+		end
+		for _, order in ipairs(orders) do
+			assert.equal(CLOAK_ORDER, order.cmdID)
+		end
+		assert.equal(HEALER_ROWS, #orders)
 	end)
 
 	it("finds the carriers that are alive when it loads", function()
