@@ -37,10 +37,40 @@ return function(pve)
 	end
 
 	--------------------------------------------------------------------------------
+	-- Player teams
+	--------------------------------------------------------------------------------
+
+	local playerTeams = {} -- living ones
+	local startTeamCount, deadTeamCount = 0, 0
+
+	local function updateTeamCounts()
+		pve.waveTeamCount = startTeamCount - config.teamDeathScaling.waves * deadTeamCount
+		pve.limitTeamCount = startTeamCount - config.teamDeathScaling.limits * deadTeamCount
+	end
+
+	for _, teamID in ipairs(Spring.GetTeamList() or {}) do
+		local _, _, isDead, _, _, allyTeamID = Spring.GetTeamInfo(teamID, false)
+		---@cast isDead +boolean
+		if
+			teamID ~= Spring.GetGaiaTeamID()
+			and allyTeamID ~= pve.pveAllyTeamID -- putAlliesInPveTeam removes the other teams of it
+			and not BAR.Utilities.IsPvETeam(teamID)
+		then
+			startTeamCount = startTeamCount + 1
+			if isDead then -- before a reload
+				deadTeamCount = deadTeamCount + 1
+			else
+				playerTeams[teamID] = true
+			end
+		end
+	end
+	updateTeamCounts()
+
+	--------------------------------------------------------------------------------
 	-- Difficulty
 	--------------------------------------------------------------------------------
 
-	function pve.updatePlayerScaling()
+	local function updatePlayerScaling()
 		local share, multiplier, teams = config.perPlayerMultiplier, config.spawnMultiplier, pve.waveTeamCount
 		local burrowTeams = mathMin(teams, MAX_TEAMS_FOR_BURROWS)
 		pve.maxBurrows = PveFormulas.scaleByPlayers(config.maxBurrows, share, burrowTeams) * multiplier
@@ -48,15 +78,24 @@ return function(pve)
 		pve.minWaveSize = PveFormulas.scaleByPlayers(config.minUnits, share, teams) * multiplier
 	end
 
-	function pve.applyDifficulty(row)
+	function pve.onTeamDied(teamID)
+		if playerTeams[teamID] then
+			playerTeams[teamID] = nil
+			deadTeamCount = deadTeamCount + 1
+			updateTeamCounts()
+			updatePlayerScaling()
+		end
+	end
+
+	local function applyDifficulty(row) -- without a row at load
 		if row then
 			for key, value in pairs(row) do
 				config[key] = value
 			end
 		end
-		pve.bossTime = config.bossTime + config.gracePeriod
+		pve.bossSecond = config.bossTime + config.gracePeriod
 		pve.turretInterval = mathCeil(config.turretSpawnRate) * 30
-		pve.updatePlayerScaling()
+		updatePlayerScaling()
 		pve.currentMaxWaveSize = pve.minWaveSize
 
 		bossStagger.Health = config.bossStagger.health
@@ -79,7 +118,7 @@ return function(pve)
 		pve.setRulesParam("techAnger", 0)
 
 		pve.endlessLoopCounter = pve.endlessLoopCounter + 1
-		local nextRow = config.difficultyParameters[pve.difficultyCounter + 1]
+		local nextRow = config.difficultyParameters[pve.difficultyCounter + 1] ---@type table?
 		if nextRow then
 			pve.difficultyCounter = pve.difficultyCounter + 1
 		end
@@ -91,7 +130,7 @@ return function(pve)
 		end
 		row.bossTime = mathCeil(row.bossTime / (pve.endlessLoopCounter / 2))
 		row.gracePeriod = pve.gameSeconds - 1
-		pve.applyDifficulty(row)
+		applyDifficulty(row)
 	end
 
 	--------------------------------------------------------------------------------
@@ -110,7 +149,7 @@ return function(pve)
 		local techStart =
 			PveFormulas.techAngerStart(config.gracePeriodInitial, options.gracePeriodMult, pve.pastFirstBoss)
 		pve.techAnger =
-			PveFormulas.techAnger(seconds, techStart, pve.bossTime / options.bossTimeMult, config.economyScale)
+			PveFormulas.techAnger(seconds, techStart, pve.bossSecond / options.bossTimeMult, config.economyScale)
 		local scale = 1 ---@type number?
 		if mode.difficultyScale then
 			scale = mode.difficultyScale()
@@ -125,7 +164,7 @@ return function(pve)
 			pve.minBurrows = mathCeil(burrowsAtItsEnd * (seconds / config.gracePeriodInitial))
 		else
 			if pve.nSpawnedBosses == 0 then
-				local angerByTime = PveFormulas.bossAngerByTime(seconds, config.gracePeriod, pve.bossTime)
+				local angerByTime = PveFormulas.bossAngerByTime(seconds, config.gracePeriod, pve.bossSecond)
 				pve.bossAnger = mathClamp(mathCeil(angerByTime) + pve.bossAngerAggressionLevel, 0, 100)
 				pve.minBurrows = 1
 			else
@@ -145,7 +184,7 @@ return function(pve)
 	--------------------------------------------------------------------------------
 
 	local function countKill(name)
-		local param = pve.names.rulesParams[name]
+		local param = pve.names.rulesParams[name] ---@type string?
 		if param then
 			pve.setRulesParam(name, (GetGameRulesParam(param) or 0) + 1)
 		end
@@ -174,8 +213,8 @@ return function(pve)
 
 	--------------------------------------------------------------------------------
 
-	pve.applyDifficulty()
-	pve.setRulesParam("bossTime", pve.bossTime)
+	applyDifficulty()
+	pve.setRulesParam("bossTime", pve.bossSecond)
 	pve.setRulesParam("bossAnger", 0)
 	pve.setRulesParam("techAnger", 0)
 	pve.setRulesParam("gracePeriod", config.gracePeriod)

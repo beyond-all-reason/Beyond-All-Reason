@@ -1,5 +1,5 @@
 -- debug.lua -------------------------------------------------------------------
--- The dev commands /luarules pve <command>, for cheats or the devhelpers permission. Their output is in the infolog.
+-- The dev commands /luarules pve <command>, for cheats or the devhelpers permission.
 -- A start script can run them: debugcommands = 1:cheat|300:luarules pve skip 10|400:luarules pve wave airWave
 
 local PveFormulas = require("luarules/pve/formulas")
@@ -12,7 +12,14 @@ return function(pve)
 	local config = pve.config
 	local squadsTable = pve.squadsTable
 
+	local callerID ---@type PlayerID
+
+	-- to the caller alone: it would tell the players of a live game what comes next
 	local function say(text, ...)
+		Spring.SendMessageToPlayer(callerID, "[pve] " .. text:format(...))
+	end
+
+	local function sayToAll(text, ...)
 		Spring.Echo("[pve] " .. text:format(...))
 	end
 
@@ -40,7 +47,7 @@ return function(pve)
 			pve.gameSeconds,
 			pve.timeOffset,
 			config.gracePeriod,
-			pve.bossTime,
+			pve.bossSecond,
 			pve.gameOver and ", GAME OVER" or ""
 		)
 		say(
@@ -84,7 +91,7 @@ return function(pve)
 	end
 
 	local function queues()
-		for _, queue in ipairs({ pve.orderQueue, pve.deathQueue }) do
+		for _, queue in ipairs({ pve.orderQueue, pve.deathQueue, unpack(pve.mode.queues or {}) }) do
 			local rate = math.max(queue.perFrame, queue.minItems)
 			say("%s: %d waiting, up to %d per frame", queue.name, queue.pending, rate)
 		end
@@ -96,11 +103,12 @@ return function(pve)
 	end
 
 	local function squad(words)
-		local squadID = tonumber(words[2])
+		local squadID = tonumber(words[2]) --[[@as integer?]]
 		if words[2] == "unit" then
-			squadID = pve.unitSquadTable[tonumber(words[3])]
+			local unitID = tonumber(words[3]) --[[@as integer]]
+			squadID = pve.unitSquadTable[unitID]
 		end
-		local row = squadsTable[squadID]
+		local row = squadID and squadsTable[squadID]
 		if not row then
 			say("no such squad, there are %d", #squadsTable)
 			return
@@ -150,7 +158,7 @@ return function(pve)
 		end
 		say("%s: %d squads", name, #squads)
 		for _, option in ipairs(squads) do
-			local units, average = {}, 0
+			local units, average = {}, 0 ---@type string[], number
 			for i, entry in ipairs(option.units) do
 				units[i] = entry.count .. " " .. entry.unit
 				average = average + 1 + (entry.count - 1) * spawnChance -- one always comes, see queueSquad
@@ -162,7 +170,7 @@ return function(pve)
 
 	local function preview(words)
 		local anger = tonumber(words[2])
-		local row = config ---@type table
+		local row = config ---@type table<string, any>
 		if words[3] then
 			row = config.difficultyParameters[config.difficulties[words[3]] or tonumber(words[3])]
 		end
@@ -227,7 +235,7 @@ return function(pve)
 			waveParameters.baseCooldown = baseCooldown
 		end
 		pve.timeOfLastWave = pve.gameSeconds
-		say("a wave of %d units", count or 0)
+		sayToAll("a wave of %d units", count or 0)
 	end
 
 	local function skip(words)
@@ -238,7 +246,7 @@ return function(pve)
 		end
 		pve.timeOffset = pve.timeOffset + minutes * 60
 		pve.gameSeconds = pve.gameSeconds + minutes * 60
-		say("it is second %d now", pve.gameSeconds)
+		sayToAll("it is second %d now", pve.gameSeconds)
 	end
 
 	local function boss()
@@ -247,12 +255,12 @@ return function(pve)
 			return
 		end
 		pve.SpawnBoss()
-		say("boss requested")
+		sayToAll("boss requested")
 	end
 
 	local function burrow()
 		pve.SpawnBurrow()
-		say("burrow requested, it comes when a place is found")
+		sayToAll("burrow requested, it comes when a place is found")
 	end
 
 	--------------------------------------------------------------------------------
@@ -270,9 +278,10 @@ return function(pve)
 	local changesGame = { wave = true, skip = true, boss = true, burrow = true }
 
 	function pve.debugCommand(_, _, words, playerID)
+		callerID = playerID
 		local command = words[1]
 		if not isAuthorized(playerID) then
-			Spring.SendMessageToPlayer(playerID, "[pve] needs /cheat or the devhelpers permission")
+			say("needs /cheat or the devhelpers permission")
 		elseif not commands[command] then
 			say(USAGE)
 		elseif pve.gameOver and changesGame[command] then

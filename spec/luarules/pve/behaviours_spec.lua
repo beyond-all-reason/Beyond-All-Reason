@@ -14,14 +14,18 @@ describe("pve behaviours", function()
 	local game ---@type PveGame
 	local pve ---@type PveContext
 	local MOVE, STOP
-	local isOccupied, isFlat ---@type boolean, boolean
-	local teleports ---@type table[]
-	local effects ---@type integer[] unit defs
+	local isOccupied ---@type boolean
+	local unitHeight, groundHeight ---@type number, number
+	local teleports ---@type table<integer, table>
+	local effects ---@type table<integer, table>
+	local testedHeights, testedAreas ---@type table<integer, number[]>, table<integer, number[]>
 
-	local function newGame(behaviours, config)
-		isOccupied, isFlat, teleports, effects = false, true, {}, {}
+	---@param files string[]|nil besides behaviours
+	local function newGame(behaviours, config, files)
+		isOccupied, unitHeight, groundHeight, teleports, effects = false, 100, 100, {}, {}
+		testedHeights, testedAreas = {}, {}
 		game = PveSupport.newGame("raptors", {
-			files = { "behaviours" },
+			files = { "behaviours", unpack(files or {}) },
 			config = function(settings)
 				settings.damageMod, settings.healthMod = 3, 4
 				settings.raptorBehaviours = behaviours or { ALLOWFRIENDLYFIRE = { [idOf(SPIKER)] = true } }
@@ -34,19 +38,27 @@ describe("pve behaviours", function()
 					local unit, other = game.units[unitID], game.units[otherID]
 					return other and math.sqrt((unit.x - other.x) ^ 2 + (unit.z - other.z) ^ 2)
 				end,
-				GetUnitsInRectangle = function()
+				GetUnitPosition = function(unitID)
+					local unit = game.units[unitID]
+					if unit then
+						return unit.x, unitHeight, unit.z
+					end
+				end,
+				GetUnitsInRectangle = function(...)
+					testedAreas[#testedAreas + 1] = { ... }
 					return isOccupied and { 1 } or {}
 				end,
-				GetGroundHeight = function(x)
-					return isFlat and 100 or x
+				GetGroundHeight = function(x, z)
+					testedHeights[#testedHeights + 1] = { x, z }
+					return groundHeight
 				end,
 				SetUnitPosition = function(unitID, x, z)
 					teleports[#teleports + 1] = { unitID, x, z }
 				end,
 			},
 		})
-		game.env.GG.ScavengersSpawnEffectUnitDefID = function(unitDefID)
-			effects[#effects + 1] = unitDefID
+		game.env.GG.ScavengersSpawnEffectUnitDefID = function(...)
+			effects[#effects + 1] = { ... }
 		end
 		pve = game.pve
 		MOVE, STOP = game.env.CMD.MOVE, game.env.CMD.STOP
@@ -75,6 +87,7 @@ describe("pve behaviours", function()
 	end
 
 	-- Returns the order it caused, if any.
+	---@return any order nil without one
 	local function damaged(unitID, attackerID)
 		local unit, attacker = game.units[unitID], game.units[attackerID]
 		local before = #game.orders
@@ -135,34 +148,59 @@ describe("pve behaviours", function()
 			pve.bossHealthPercentage = 80
 			assert.equal(25, (preDamaged(game.commanderID, 100, boss)))
 		end)
+
+		it("of a boss goes by its health from the first hit after a reload", function()
+			newGame(nil, nil, { "anger", "boss" })
+			local boss = game:createUnit("raptor_queen_epic", 2000, 2000, PVE_TEAM)
+			game.units[boss].health = game.units[boss].def.health * 0.4
+			game:reload()
+			pve = game.pve
+			assert.equal(game.units[boss].def.health, pve.aliveBossesMaxHealth) -- resistance goes by it
+			assert.equal(40, pve.bossHealthPercentage)
+			assert.equal(150, (preDamaged(game.commanderID, 100, boss)))
+		end)
 	end)
 
 	describe("reaction", function()
 		local raptor, foe ---@type integer, integer
 		local reaction ---@type table
 
-		-- Of a raptor at 2000, 2000 and a player unit west of it
+		local FOE_X, FOE_Z = 2000 - 180, 2000 - 240
+
+		-- Of a raptor at 2000, 2000 and a player unit 300 elmos from it
 		local function newPair(kind, row)
 			reaction = row
 			newGame({ [kind] = { [idOf(RAPTOR)] = row } })
 			raptor = game:createUnit(RAPTOR, 2000, 2000, PVE_TEAM)
-			foe = game:createUnit("armpw", 1700, 2000, PLAYER_TEAM)
+			foe = game:createUnit("armpw", FOE_X, FOE_Z, PLAYER_TEAM)
 			game.orders = {}
+			testedHeights, testedAreas = {}, {}
 		end
 
+		---@return number distance
+		local function assertAway(x, z)
+			local distance = math.sqrt((x - 2000) ^ 2 + (z - 2000) ^ 2)
+			assert.is_true(distance >= 299.99 and distance <= 500.01)
+			assert.near(2000 + distance * 0.6, x, 0.01)
+			assert.near(2000 + distance * 0.8, z, 0.01)
+			return distance
+		end
+
+		local function assertAtFoe(x, z)
+			assert.is_true(math.abs(x - FOE_X) <= 128 and math.abs(z - FOE_Z) <= 128)
+		end
+
+		---@return number distance
 		local function assertRetreat(order)
 			assert.equal(raptor, order.unitID)
 			assert.equal(MOVE, order.cmdID)
-			local distance = order.params[1] - 2000 -- straight away from the player unit
-			assert.is_true(distance >= 300 and distance <= 500)
-			assert.near(2000, order.params[3], 0.01)
+			return assertAway(order.params[1], order.params[3])
 		end
 
 		local function assertCharge(order)
 			assert.equal(raptor, order.unitID)
 			assert.equal(MOVE, order.cmdID)
-			assert.is_true(math.abs(order.params[1] - 1700) <= 128)
-			assert.is_true(math.abs(order.params[3] - 2000) <= 128)
+			assertAtFoe(order.params[1], order.params[3])
 		end
 
 		it("SKIRMISH: retreats from what it has hit, not from what hit it", function()
@@ -171,6 +209,17 @@ describe("pve behaviours", function()
 			assertRetreat(damaged(foe, raptor))
 			assert.equal(3000 + 900, pve.unitCowardCooldown[raptor])
 			assert.is_nil(pve.unitCowardCooldown[foe])
+		end)
+
+		it("SKIRMISH: retreats by a quarter more or less than its distance", function()
+			newPair("SKIRMISH", { distance = 400, chance = 1 })
+			local min, max = math.huge, 0
+			for i = 1, 400 do
+				pve.gameSeconds = 100 + i * 3
+				local distance = assertRetreat(damaged(foe, raptor))
+				min, max = math.min(min, distance), math.max(max, distance)
+			end
+			assert.is_true(min < 310 and max > 490)
 		end)
 
 		it("COWARD: retreats from what hit it once it is hurt", function()
@@ -198,6 +247,14 @@ describe("pve behaviours", function()
 			assertCharge(damaged(raptor, foe))
 		end)
 
+		it("BERSERK: goes up to 10000 elmos when the row has no distance", function()
+			newPair("BERSERK", { chance = 1 })
+			game.units[raptor].x, game.units[raptor].z = FOE_X, FOE_Z + 9999
+			assertCharge(damaged(raptor, foe))
+			game.units[raptor].z = FOE_Z + 10000
+			assert.is_nil(damaged(foe, raptor))
+		end)
+
 		it("BERSERK: goes to any place around the enemy that the spread allows", function()
 			newPair("BERSERK", { chance = 1 })
 			pve.config.berserkSpread = 256
@@ -207,8 +264,8 @@ describe("pve behaviours", function()
 				local x = damaged(raptor, foe).params[1]
 				minX, maxX = math.min(minX, x), math.max(maxX, x)
 			end
-			assert.is_true(minX >= 1444 and minX < 1500)
-			assert.is_true(maxX <= 1956 and maxX > 1900)
+			assert.is_true(minX >= FOE_X - 256 and minX < FOE_X - 200)
+			assert.is_true(maxX <= FOE_X + 256 and maxX > FOE_X + 200)
 		end)
 
 		it("comes once in two seconds for each unit that is hit", function()
@@ -268,11 +325,19 @@ describe("pve behaviours", function()
 			end
 		end)
 
-		it("does not come from held units and from buildings", function()
-			newPair("BERSERK", { chance = 1 })
-			pve.heldUnits[raptor] = true
-			assert.is_nil(damaged(raptor, foe))
-			assert.is_nil(damaged(foe, raptor))
+		it("comes from held units too", function()
+			for _, kind in ipairs({ "SKIRMISH", "COWARD", "BERSERK" }) do
+				newPair(kind, { distance = 400, chance = 1 })
+				game.units[raptor].health = 1
+				game.env.GG.PvE.HoldUnit(raptor)
+				assert.is_true(pve.heldUnits[raptor])
+				assert.equal(kind ~= "SKIRMISH", damaged(raptor, foe) ~= nil, kind)
+				pve.gameSeconds = 103
+				assert.equal(kind ~= "COWARD", damaged(foe, raptor) ~= nil, kind)
+			end
+		end)
+
+		it("does not come from buildings", function()
 			newGame({ BERSERK = { [idOf(TURRET)] = { chance = 1 } } })
 			local turret = game:createUnit(TURRET, 2000, 2000, PVE_TEAM)
 			foe = game:createUnit("armpw", 1700, 2000, PLAYER_TEAM)
@@ -293,40 +358,76 @@ describe("pve behaviours", function()
 		end)
 
 		describe("with a teleport", function()
+			local FLAT_RADIUS = { SKIRMISH = 64, COWARD = 64, BERSERK = 128 }
+
+			local function newJumper(kind)
+				newPair(kind, { distance = 400, chance = 1, teleport = true, teleportcooldown = 2 })
+				game.units[raptor].health = 1
+			end
+
 			it("jumps when there is room, and then walks until it can again", function()
-				for _, kind in ipairs({ "SKIRMISH", "BERSERK" }) do
-					newPair(kind, { distance = 400, chance = 1, teleport = true, teleportcooldown = 2 })
-					local order = damaged(foe, raptor)
+				for kind, flatRadius in pairs(FLAT_RADIUS) do
+					newJumper(kind)
+					local function react()
+						if kind == "COWARD" then
+							return damaged(raptor, foe)
+						end
+						return damaged(foe, raptor)
+					end
+
+					local order = react()
 					assert.equal(STOP, order.cmdID)
 					assert.equal(raptor, order.unitID)
 					assert.equal(1, #teleports)
-					assert.equal(raptor, teleports[1][1])
-					assert.is_true(math.abs(teleports[1][2] - (kind == "SKIRMISH" and 2400 or 1700)) <= 128)
-					assert.near(2000, teleports[1][3], 128)
-					assert.same({ idOf(RAPTOR), idOf(RAPTOR) }, effects)
+					local unitID, x, z = unpack(teleports[1])
+					assert.equal(raptor, unitID)
+					if kind == "BERSERK" then
+						assertAtFoe(x, z)
+					else
+						assertAway(x, z)
+					end
+					assert.same({ { idOf(RAPTOR), 2000, 100, 2000 }, { idOf(RAPTOR), x, 100, z } }, effects)
 					assert.equal(3060, pve.unitTeleportCooldown[raptor])
 					assert.equal(3900, pve.unitCowardCooldown[raptor])
 
+					assert.equal(8, #testedHeights)
+					for _, place in ipairs(testedHeights) do
+						local distance = math.max(math.abs(place[1] - x), math.abs(place[2] - z))
+						assert.near(flatRadius, distance, 0.01, kind)
+					end
+					assert.equal(1, #testedAreas)
+					for i, edge in ipairs({ x - 64, z - 64, x + 64, z + 64 }) do
+						assert.near(edge, testedAreas[1][i], 0.01, kind)
+					end
+
 					pve.frame, pve.gameSeconds = 3060, 103
-					assert.equal(MOVE, damaged(foe, raptor).cmdID)
+					assert.equal(MOVE, react().cmdID)
 					pve.frame, pve.gameSeconds = 3061, 106
-					assert.equal(STOP, damaged(foe, raptor).cmdID)
+					assert.equal(STOP, react().cmdID)
 					assert.equal(2, #teleports)
 				end
 			end)
 
 			it("walks when units stand there, or the ground is not flat, or the map ends", function()
-				newPair("SKIRMISH", { distance = 400, chance = 1, teleport = true, teleportcooldown = 2 })
+				newJumper("SKIRMISH")
 				isOccupied = true
 				assertRetreat(damaged(foe, raptor))
-				isOccupied, isFlat, pve.gameSeconds = false, false, 103
+				isOccupied, groundHeight, pve.gameSeconds = false, 131, 103
 				assertRetreat(damaged(foe, raptor))
-				isFlat, pve.gameSeconds = true, 106
+				groundHeight, pve.gameSeconds = 100, 106
 				game.units[raptor].x, game.units[foe].x = 4000, 3700
 				local order = damaged(foe, raptor)
 				assert.equal(MOVE, order.cmdID)
 				assert.equal(4080, order.params[1])
 				assert.equal(0, #teleports)
+			end)
+
+			it("jumps where the ground is up to 30 elmos higher or lower, and at any depth in water", function()
+				for _, heights in ipairs({ { 100, 130 }, { 100, 70 }, { -10, -500 } }) do
+					newJumper("SKIRMISH")
+					unitHeight, groundHeight = heights[1], heights[2]
+					assert.equal(STOP, damaged(foe, raptor).cmdID, groundHeight)
+				end
 			end)
 		end)
 	end)

@@ -5,11 +5,14 @@
 local PveFormulas = require("luarules/pve/formulas")
 local positionCheckLibrary = require("luarules/gadgets/include/position_checks")
 
----@class PveReaction a row of behaviours.SKIRMISH, COWARD or BERSERK
+---@class PveReaction a row of behaviours.BERSERK
 ---@field chance number of each hit, 0 to 1
----@field distance number|nil elmos: how far it retreats, or from how far it charges
+---@field distance number|nil elmos: from how far it charges
 ---@field teleport boolean|nil
 ---@field teleportcooldown number|nil seconds
+
+---@class PveRetreat : PveReaction a row of behaviours.SKIRMISH or COWARD
+---@field distance number elmos: how far it retreats
 
 ---@param pve PveContext
 return function(pve)
@@ -35,13 +38,16 @@ return function(pve)
 
 	local config, behaviours = pve.config, pve.config.behaviours
 	local pveTeamID = pve.pveTeamID
-	local bossIDs, isStatic, heldUnits = pve.bossIDs, pve.isStatic, pve.heldUnits
+	local bossIDs, isStatic = pve.bossIDs, pve.isStatic
 	local unitReactionsTimeout = pve.unitReactionsTimeout
 	local unitTeleportCooldown = pve.unitTeleportCooldown
 	local unitCowardCooldown = pve.unitCowardCooldown
 
+	---@type table<UnitDefID, PveRetreat?>
 	local SKIRMISH = behaviours.SKIRMISH or {} -- retreats from a unit it has hit
+	---@type table<UnitDefID, PveRetreat?>
 	local COWARD = behaviours.COWARD or {} -- retreats from a unit that has hit it
+	---@type table<UnitDefID, PveReaction?>
 	local BERSERK = behaviours.BERSERK or {} -- goes to either of them
 	local ALLOWFRIENDLYFIRE = behaviours.ALLOWFRIENDLYFIRE or {}
 
@@ -93,7 +99,7 @@ return function(pve)
 		unitCowardCooldown[unitID] = pve.frame + KEEPS_ORDER
 	end
 
-	---@param reaction PveReaction
+	---@param reaction PveRetreat
 	local function retreat(unitID, unitDefID, reaction, enemyID)
 		local x, y, z = GetUnitPosition(unitID)
 		local enemyX, _, enemyZ = GetUnitPosition(enemyID)
@@ -140,7 +146,7 @@ return function(pve)
 		end
 
 		if unitTeam == pveTeamID then
-			if isStatic[unitDefID] or heldUnits[unitID] then
+			if isStatic[unitDefID] then
 				return
 			end
 			local coward, berserk = COWARD[unitDefID], BERSERK[unitDefID]
@@ -155,7 +161,8 @@ return function(pve)
 				charge(unitID, unitDefID, berserk, attackerID)
 			end
 		elseif attackerTeam == pveTeamID then
-			if isStatic[attackerDefID] or heldUnits[attackerID] then
+			---@cast attackerDefID UnitDefID
+			if isStatic[attackerDefID] then
 				return
 			end
 			local skirmish, berserk = SKIRMISH[attackerDefID], BERSERK[attackerDefID]

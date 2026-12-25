@@ -60,7 +60,7 @@ if gadgetHandler:IsSyncedCode() then
 	--------------------------------------------------------------------------------
 
 	function pve.setRulesParam(name, value)
-		local param = modeRow.rulesParams[name]
+		local param = modeRow.rulesParams[name] ---@type string?
 		if param then
 			Spring.SetGameRulesParam(param, value)
 		end
@@ -151,6 +151,9 @@ if gadgetHandler:IsSyncedCode() then
 			putAlliesInPveTeam()
 			removeStartUnits()
 		end
+		if mode.GameFrame then
+			mode.GameFrame(n)
+		end
 		if pve.gameOver then
 			return
 		end
@@ -172,9 +175,6 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		pve.manageAllSquads()
 		pve.updateIdleUnits()
-		if mode.GameFrame then
-			mode.GameFrame(n)
-		end
 		tracy.ZoneBeginN("pvePositions")
 		pve.searchPositions()
 		tracy.ZoneEnd()
@@ -200,7 +200,7 @@ if gadgetHandler:IsSyncedCode() then
 			end
 			pve.onPveUnitDestroyed(unitID, unitDefID, attackerID)
 			if burrows[unitID] then
-				pve.onBurrowDestroyed(unitID)
+				pve.onBurrowDestroyed()
 			end
 		end
 		pve.forgetUnit(unitID)

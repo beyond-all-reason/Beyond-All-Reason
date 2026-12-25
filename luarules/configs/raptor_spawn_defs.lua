@@ -3182,7 +3182,7 @@ end
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 -- Settings -- Adjust these
 local useEggs = true -- Drop eggs (requires egg features from Beyond All Reason)
-local useScum = true -- Use scum as space where turrets can spawn (requires scum gadget from Beyond All Reason)
+local useScum = true -- only raptor_spawner_defense.lua reads it: turrets on scum; pve_spawner_defense.lua goes by placement
 local useWaveMsg = true -- Show dropdown message whenever new wave is spawning
 local spawnSquare = 90 -- size of the raptor spawn square centered on the burrow
 local spawnSquareIncrement = 2 -- square size increase for each unit spawned
@@ -3326,7 +3326,7 @@ local waveRules = {
 	},
 }
 
--- What a squad does. A unit named by several rows has the role of the last one.
+-- What a squad does. A unit named by several rows has the role of the last one. Only units and regroup can be left out.
 -- order: MOVE runs past enemies, FIGHT stops for them (squadOrders in luarules/pve/squads.lua).
 -- target: "squad" goes where its squad goes, "random" to another place with every order.
 -- life: waves until the squad is removed, longer when it is fighting then. regroup: it gathers when it got scattered.

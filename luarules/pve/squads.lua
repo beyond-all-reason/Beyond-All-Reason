@@ -56,8 +56,12 @@ return function(pve)
 	local roleByName, roleOfDef = config.roleByName, config.roleOfDef
 
 	for _, role in ipairs(config.squadRoles) do
-		if not squadOrders[role.order] then
-			error(("spawn_defs: the squad role %s has an unknown order %s"):format(role.name, tostring(role.order)))
+		local wrongField = not squadOrders[role.order] and "order"
+			or role.target ~= "squad" and role.target ~= "random" and "target"
+			or type(role.life) ~= "number" and "life"
+		if wrongField then
+			local value = tostring(role[wrongField])
+			error(("spawn_defs: the squad role %s has a wrong %s: %s"):format(role.name, wrongField, value))
 		end
 	end
 	if not roleByName[REGROUP_ROLE] then
@@ -80,6 +84,7 @@ return function(pve)
 	local squadRoleOdds = sortedOdds(config.squadRoleOdds)
 	local loneRoleOdds = sortedOdds(config.loneRoleOdds)
 
+	---@return string
 	local function rollRole(rows)
 		local totalWeight = 0
 		for i = 1, #rows do
@@ -118,7 +123,7 @@ return function(pve)
 			squadRegroupEnabled = role.regroup == true and mRandom(1, 5) > 1,
 			squadRegrouping = false,
 			isFilling = newSquad.isFilling,
-		}
+		} --[[@as PveSquadRow]] -- refreshSquad fills in the rest
 		for _, unitID in ipairs(newSquad.units) do
 			unitSquadTable[unitID] = squadID
 		end
@@ -127,7 +132,8 @@ return function(pve)
 	end
 
 	function pve.addToSquad(squadID, unitID)
-		local units = squadsTable[squadID].squadUnits
+		local squad = squadsTable[squadID] --[[@as PveSquadRow]]
+		local units = squad.squadUnits
 		units[#units + 1] = unitID
 		unitSquadTable[unitID] = squadID
 		pve.queueOrder(unitID)
@@ -140,15 +146,17 @@ return function(pve)
 	end
 
 	function pve.finishSquad(squadID)
-		squadsTable[squadID].isFilling = nil
+		local squad = squadsTable[squadID] --[[@as PveSquadRow]]
+		squad.isFilling = nil
 		forgetTargetIfUnused(squadID)
 	end
 
 	function pve.leaveSquad(unitID)
-		local squadID = unitSquadTable[unitID]
+		local squadID = unitSquadTable[unitID] ---@type integer?
 		if squadID then
 			unitSquadTable[unitID] = nil
-			table.removeFirst(squadsTable[squadID].squadUnits, unitID)
+			local squad = squadsTable[squadID] --[[@as PveSquadRow]]
+			table.removeFirst(squad.squadUnits, unitID)
 			forgetTargetIfUnused(squadID)
 		end
 	end
@@ -156,7 +164,8 @@ return function(pve)
 	function pve.refreshSquad(squadID) -- Get new target for a squad
 		local x, y, z, pickedTarget = pve.getRandomEnemyPos()
 		unitTargetPool[squadID] = pickedTarget
-		squadsTable[squadID].target = { x = x, y = y, z = z }
+		local squad = squadsTable[squadID] --[[@as PveSquadRow]]
+		squad.target = { x = x, y = y, z = z }
 		pve.squadCommanderGiveOrders(squadID, x, y, z)
 	end
 
@@ -179,6 +188,8 @@ return function(pve)
 		local zmin, zmax, zsum = math.huge, -math.huge, 0 ---@type number, number, number
 		for i = 1, count do
 			local x, _, z = GetUnitPosition(units[i])
+			---@cast x number
+			---@cast z number
 			xmin, xmax, xsum = mathMin(xmin, x), mathMax(xmax, x), xsum + x
 			zmin, zmax, zsum = mathMin(zmin, z), mathMax(zmax, z), zsum + z
 		end

@@ -4,6 +4,10 @@
 
 local SetListUtilities = require("common/SetList")
 
+---@class PveTargetList units of the players with the same weight in targetWeights
+---@field weight number
+---@field units SetList
+
 ---@param pve PveContext
 return function(pve)
 	local GetUnitIsDead = Spring.GetUnitIsDead
@@ -24,14 +28,14 @@ return function(pve)
 	local mathClamp = math.clamp
 
 	local MAP_MARGIN = 16 -- the engine drops orders to places off the map, and still returns true
-	local MAX_X = Game.mapSizeX - MAP_MARGIN
-	local MAX_Z = Game.mapSizeZ - MAP_MARGIN
+	local MAX_X = Game.mapSizeX - MAP_MARGIN ---@type integer
+	local MAX_Z = Game.mapSizeZ - MAP_MARGIN ---@type integer
 
 	local config = pve.config
 	local mode = pve.mode
-	local pveTeamID, gaiaTeamID = pve.pveTeamID, pve.gaiaTeamID
+	local pveTeamID, gaiaTeamID = pve.pveTeamID, Spring.GetGaiaTeamID()
 	local reservedUnits = pve.budgets.reservedUnits
-	local isStatic, isBurrowDef, isBossDef = pve.isStatic, pve.isBurrowDef, pve.isBossDef
+	local isStatic, isBossDef = pve.isStatic, pve.isBossDef
 	local mobileUnits, heldUnits = pve.mobileUnits, pve.heldUnits
 
 	--------------------------------------------------------------------------------
@@ -46,50 +50,14 @@ return function(pve)
 		canCloak[unitDefID] = def.canCloak or nil
 	end
 
+	local isBurrowDef = {}
 	for name in pairs(config.burrowUnitsList) do
 		isBurrowDef[UnitDefNames[name].id] = true
 	end
 	for _, row in pairs(config.difficultyParameters) do
-		local bossDef = row.bossName and UnitDefNames[row.bossName]
+		local bossDef = row.bossName and UnitDefNames[row.bossName] ---@type UnitDef?
 		if bossDef then
 			isBossDef[bossDef.id] = true
-		end
-	end
-
-	--------------------------------------------------------------------------------
-	-- Player teams
-	--------------------------------------------------------------------------------
-
-	local playerTeams = {} -- living ones
-
-	local function updateTeamCounts()
-		pve.waveTeamCount = pve.startTeamCount - config.teamDeathScaling.waves * pve.deadTeamCount
-		pve.limitTeamCount = pve.startTeamCount - config.teamDeathScaling.limits * pve.deadTeamCount
-	end
-
-	for _, teamID in ipairs(Spring.GetTeamList() or {}) do
-		local _, _, isDead, _, _, allyTeamID = Spring.GetTeamInfo(teamID, false)
-		if
-			teamID ~= gaiaTeamID
-			and allyTeamID ~= pve.pveAllyTeamID -- putAlliesInPveTeam removes the other teams of it
-			and not BAR.Utilities.IsPvETeam(teamID)
-		then
-			pve.startTeamCount = pve.startTeamCount + 1
-			if isDead then -- before a reload
-				pve.deadTeamCount = pve.deadTeamCount + 1
-			else
-				playerTeams[teamID] = true
-			end
-		end
-	end
-	updateTeamCounts()
-
-	function pve.onTeamDied(teamID)
-		if playerTeams[teamID] then
-			playerTeams[teamID] = nil
-			pve.deadTeamCount = pve.deadTeamCount + 1
-			updateTeamCounts()
-			pve.updatePlayerScaling()
 		end
 	end
 
@@ -105,7 +73,7 @@ return function(pve)
 
 	function pve.giveOrder(unitID, cmdID, x, y, z, radius, options)
 		local params = noParams
-		if z then
+		if x and z then
 			params = radius and areaParams or positionParams
 			params[1] = mathClamp(x, MAP_MARGIN, MAX_X)
 			params[2] = y
@@ -164,16 +132,19 @@ return function(pve)
 	-- Targets
 	--------------------------------------------------------------------------------
 
-	local targetLists = {} ---@type { weight: number, units: SetList }[] by rising weight
-	local targetListOfDef = {}
-	local targetListOfUnit = {}
+	local targetLists = {} ---@type PveTargetList[] by rising weight
+	local targetListOfDef = {} ---@type table<UnitDefID, PveTargetList?>
+	local targetListOfUnit = {} ---@type table<UnitID, PveTargetList?>
 	do
-		local listOfWeight = {}
+		local listOfWeight = {} ---@type table<number, PveTargetList?>
 		for _, unitDefID in ipairs(table.sortedKeys(config.targetWeights)) do
 			local weight = config.targetWeights[unitDefID]
 			local list = listOfWeight[weight]
 			if not list then
-				list = { weight = weight, units = SetListUtilities.NewSetList() }
+				list = {
+					weight = weight,
+					units = SetListUtilities.NewSetList() --[[@as SetList]],
+				}
 				listOfWeight[weight] = list
 				targetLists[#targetLists + 1] = list
 			end
@@ -209,7 +180,7 @@ return function(pve)
 	end
 
 	local function pickTarget()
-		local totalWeight = 0
+		local totalWeight = 0 ---@type number
 		for i = 1, #targetLists do
 			local list = targetLists[i]
 			totalWeight = totalWeight + list.weight * list.units.count
@@ -239,19 +210,17 @@ return function(pve)
 		end
 	end
 
-	function pve.getRandomMapPos()
-		local x = mRandom(MAP_MARGIN, MAX_X)
-		local z = mRandom(MAP_MARGIN, MAX_Z)
-		return x, GetGroundHeight(x, z), z
-	end
-
 	function pve.getRandomEnemyPos()
 		local target = pickTarget()
 		if target then
 			local x, y, z = GetUnitPosition(target)
+			---@cast x number
+			---@cast z number
 			return x + mRandom(-32, 32), y, z + mRandom(-32, 32), target
 		end
-		return pve.getRandomMapPos()
+		local x = mRandom(MAP_MARGIN, MAX_X)
+		local z = mRandom(MAP_MARGIN, MAX_Z)
+		return x, GetGroundHeight(x, z), z
 	end
 
 	--------------------------------------------------------------------------------
@@ -356,9 +325,12 @@ return function(pve)
 			end
 		end
 		if next(pve.bossIDs) then
-			pve.nKilledBosses = Spring.GetGameRulesParam(pve.names.rulesParams.bossesKilled) or 0
+			pve.nKilledBosses = Spring.GetGameRulesParam(pve.names.rulesParams.bossesKilled) --[[@as integer?]] or 0
 			pve.nSpawnedBosses = pve.nSpawnedBosses + pve.nKilledBosses
+			pve.nTotalBosses = math.max(pve.nTotalBosses, pve.nSpawnedBosses)
+			pve.setRulesParam("bossesTotal", pve.nTotalBosses)
 			pve.setRulesParam("bossFightStarted", 1)
+			pve.updateBossHealth() -- before the first hit
 		end
 		pve.noBossBefore = pve.gameSeconds + 60
 	end

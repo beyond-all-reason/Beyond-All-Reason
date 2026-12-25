@@ -22,7 +22,7 @@ describe("pve burrows", function()
 	local game ---@type PveGame
 	local pve ---@type PveContext
 
-	local updateBurrows
+	local updateBurrows ---@type fun()
 
 	---Only units.lua and burrows.lua, past the first frame, which removes every unit of the PvE team.
 	---Hives come only when a spec asks for them, until pve.updateBurrows = updateBurrows.
@@ -32,6 +32,7 @@ describe("pve burrows", function()
 		setup.options = table.merge(OPTIONS, setup.options or {})
 		game = PveSupport.newGame("raptors", setup)
 		pve = game.pve
+		pve.limitTeamCount = 1 -- as anger.lua counts it
 		updateBurrows = pve.updateBurrows
 		pve.updateBurrows = function() end
 		game:runTo(1)
@@ -62,7 +63,7 @@ describe("pve burrows", function()
 	end
 
 	local function hives()
-		local found = {}
+		local found = {} ---@type table<integer, { x: number, z: number, name: string }>
 		for i, unitID in ipairs(game:unitsOf(PVE_TEAM, UNITS.byName[HIVE].id)) do
 			found[i] = game.created[unitID]
 		end
@@ -81,8 +82,9 @@ describe("pve burrows", function()
 	---The places of this many hives that are tried one after another, each without the ones before.
 	local function placeHives(tries)
 		local places = {}
+		pve.minBurrows = 1000
 		for _ = 1, tries do
-			pve.TrySpawnBurrow()
+			updateBurrows()
 			finishSearches()
 			for _, unitID in ipairs(game:unitsOf(PVE_TEAM, UNITS.byName[HIVE].id)) do
 				places[#places + 1] = game.created[unitID]
@@ -181,7 +183,8 @@ describe("pve burrows", function()
 		end)
 
 		it("uses the distances of the step", function()
-			local occupancy, heightsAt
+			local occupancy ---@type number
+			local heightsAt ---@type table<integer, number>
 			newGame({
 				engine = {
 					GetUnitsInRectangle = function(minX, _, maxX)
@@ -236,6 +239,31 @@ describe("pve burrows", function()
 		end)
 	end)
 
+	it("has a spawn box that grows by a hundredth of the map to each side per point of tech anger", function()
+		newGame({
+			engine = {
+				GetAllyTeamStartBox = function()
+					return 2000, 1500, 2600, 2100
+				end,
+			},
+		})
+		pve.config.burrowSpawnType = "initialbox_post"
+		pve.techAnger = 10
+		pve.updateSpawnBox()
+		local lowX, highX, lowZ, highZ = MAP_SIZE, 0, MAP_SIZE, 0
+		for _ = 1, 400 do
+			local result = startSearch({ steps = { { area = "spawnbox", tries = 1 } } })
+			finishSearches()
+			lowX, highX = math.min(lowX, result.x), math.max(highX, result.x)
+			lowZ, highZ = math.min(lowZ, result.z), math.max(highZ, result.z)
+		end
+		local growth = 0.1 * MAP_SIZE - 100 -- places keep off its edge by the spread
+		assert.is_true(lowX >= 2000 - growth - 1 and lowX < 2000 - growth + 50, "low x " .. lowX)
+		assert.is_true(highX <= 2600 + growth + 1 and highX > 2600 + growth - 50, "high x " .. highX)
+		assert.is_true(lowZ >= 1500 - growth - 1 and lowZ < 1500 - growth + 50, "low z " .. lowZ)
+		assert.is_true(highZ <= 2100 + growth + 1 and highZ > 2100 + growth - 50, "high z " .. highZ)
+	end)
+
 	describe("hives", function()
 		it("come into the start box during the grace period, not on scum", function()
 			newGame()
@@ -252,6 +280,15 @@ describe("pve burrows", function()
 			for _, place in ipairs(offScum) do
 				assert.is_true(place.x >= 3000)
 			end
+		end)
+
+		it("keep off scum until nine tenths of the grace period", function()
+			newGame()
+			setScum(always(true))
+			goToSecond(GRACE * 0.9 - 0.6)
+			assert.equal(0, #placeHives(2))
+			goToSecond(GRACE * 0.9 + 0.4)
+			assert.equal(2, #placeHives(2))
 		end)
 
 		it("come on scum all over the map after it", function()
@@ -357,6 +394,34 @@ describe("pve burrows", function()
 			end)
 		end)
 
+		it("come into a start box of any width", function()
+			local function placeIn(minX, minZ, maxX, maxZ)
+				newGame({
+					engine = {
+						GetAllyTeamStartBox = function()
+							return minX, minZ, maxX, maxZ
+						end,
+					},
+				})
+				local lowX, highX = MAP_SIZE, 0
+				local places = placeHives(20)
+				assert.equal(20, #places, maxX - minX)
+				for _, place in ipairs(places) do
+					assertIn(place, minX, minZ, maxX, maxZ)
+					lowX, highX = math.min(lowX, place.x), math.max(highX, place.x)
+				end
+				return lowX, highX
+			end
+
+			local lowX, highX = placeIn(2000, 1000, 2200, 3000)
+			assert.is_true(lowX >= 2050 and highX <= 2150 and highX - lowX > 30) -- not all on one line
+			placeIn(0, 0, 200, 200)
+			lowX, highX = placeIn(2000, 1000, 2432, 3000)
+			assert.same({ 2216, 2216 }, { lowX, highX })
+			lowX, highX = placeIn(2000, 1000, 4000, 3000)
+			assert.is_true(lowX >= 2216 and highX <= 3784 and highX - lowX > 500)
+		end)
+
 		it("stay in a polygon start box", function()
 			local boxes = '{"startboxes":[{"poly":[{"x":0,"y":0},{"x":80,"y":200}]},'
 				.. '{"poly":[{"x":100,"y":0},{"x":200,"y":0},{"x":100,"y":200}]}]}'
@@ -369,7 +434,7 @@ describe("pve burrows", function()
 		end)
 
 		describe("with avoid", function()
-			local sees -- sensor name -> what players see with it
+			local sees ---@type table<string, fun(x: number): boolean> sensor name -> what players see with it
 
 			before_each(function()
 				sees = { los = always(false), air = always(false), radar = always(false) }
@@ -461,7 +526,7 @@ describe("pve burrows", function()
 			pve.mode.onBurrowSpawned = function(...)
 				spawned[#spawned + 1] = { ... }
 			end
-			pve.TrySpawnBurrow()
+			pve.SpawnBurrow()
 			assert.is_nil(next(pve.burrows))
 			game:runTo(2)
 
@@ -486,14 +551,15 @@ describe("pve burrows", function()
 		it("are forgotten without a turret wave when they are given away", function()
 			newGame()
 			pve.config.spawnChance = 1
-			pve.TrySpawnBurrow()
+			pve.SpawnBurrow()
 			finishSearches()
-			pve.TrySpawnBurrow()
+			pve.SpawnBurrow()
 			finishSearches()
 			local given, killed = unpack(game:unitsOf(PVE_TEAM))
-			pve.spawnQueue[1] = { burrow = killed } -- done already
-			pve.spawnQueue[2] = { burrow = given }
-			pve.spawnQueue[3] = { burrow = killed }
+			local spawnQueue = pve.spawnQueue --[[@as { burrow: UnitID|nil }[] ]] -- the rest does not matter here
+			spawnQueue[1] = { burrow = killed } -- done already
+			spawnQueue[2] = { burrow = given }
+			spawnQueue[3] = { burrow = killed }
 			pve.spawnQueueIndex = 2
 
 			game:transferUnit(given, PLAYER_TEAM)
@@ -515,7 +581,7 @@ describe("pve burrows", function()
 			local requests = 0
 			for _ = 1, 2000 do
 				pve.turretWaveRequested = false
-				pve.onBurrowDestroyed(1)
+				pve.onBurrowDestroyed()
 				requests = requests + (pve.turretWaveRequested and 1 or 0)
 			end
 			assert.near(600, requests, 100)
@@ -594,6 +660,7 @@ describe("pve burrows", function()
 
 		it("rises to the limit with one each burrowSpawnRate", function()
 			standInSearch(true)
+			pve.config.spawnChance = 0 -- no turret searches after the death
 			pve.config.burrowSpawnRate = 9.5
 			pve.minBurrows = 0
 			game:runTo(55 * 30)
@@ -630,6 +697,7 @@ describe("pve burrows", function()
 			game:runTo(60)
 			assert.equal(0, pve.timeOfLastWave)
 			assert.equal(0, game.rulesParams.raptor_hiveCount)
+			pve.timeOfLastWave = 77 -- as when a boss came before it
 			standInSearch(true)
 			game:runTo(120)
 			assert.equal(GRACE + 10 - pve.config.spawnRate, pve.timeOfLastWave)
@@ -643,14 +711,19 @@ describe("pve burrows", function()
 
 		it("does not wait for the first wave again after a reload", function()
 			standInSearch(true)
-			game:runTo(60)
-			game:reload()
-			pve = game.pve
-			pve.maxBurrows, pve.minBurrows = 5, 2
-			pve.timeOfLastWave = 77
-			game:runTo(120)
-			assert.equal(2, table.count(pve.burrows))
-			assert.equal(77, pve.timeOfLastWave)
+			local function timeAfterReload()
+				game:runTo(game.frame + 60)
+				game:reload()
+				pve = game.pve
+				pve.maxBurrows, pve.minBurrows = 5, table.count(pve.burrows) + 1
+				pve.timeOfLastWave = 77
+				game:runTo(game.frame + 60)
+				assert.equal(pve.minBurrows, table.count(pve.burrows))
+				return pve.timeOfLastWave
+			end
+			assert.equal(GRACE + 10 - pve.config.spawnRate, timeAfterReload()) -- there was no wave yet
+			goToSecond(GRACE + 10)
+			assert.equal(77, timeAfterReload())
 		end)
 
 		it("widens the start box after the first try, then the more often the less grace period is left", function()
@@ -707,34 +780,70 @@ describe("pve burrows", function()
 	end)
 
 	describe("turret wave", function()
-		local ONLY_TURRET = {
-			config = function(config)
-				config.raptorTurrets = {
-					[TURRET] = { minQueenAnger = 10, spawnedPerWave = 6, maxExisting = 20, maxQueenAnger = 1000 },
-				}
-			end,
-		}
-
 		local function turrets()
 			return game:unitsOf(PVE_TEAM, UNITS.byName[TURRET].id)
 		end
 
-		before_each(function()
-			newGame(table.copy(ONLY_TURRET))
+		local function newTurretGame(engine)
+			newGame({
+				config = function(config)
+					config.raptorTurrets = {
+						[TURRET] = { minQueenAnger = 10, spawnedPerWave = 6, maxExisting = 20, maxQueenAnger = 1000 },
+					}
+				end,
+				engine = engine,
+			})
 			setScum(always(true))
 			goToSecond(GRACE + 10)
 			pve.config.spawnChance = 1.1 -- every roll passes
 			pve.waveParameters.waveTechAnger = 100
+		end
+
+		before_each(function()
+			newTurretGame()
 		end)
 
 		it("creates one turret per frame, all in the end", function()
 			pve.spawnCreepStructuresWave()
+			local def = UNITS.byName[TURRET]
+			assert.equal((def.xsize + def.zsize) * 8 / 2 + 32, pve.searches[1].spread)
 			for i = 1, 6 do
 				assert.equal(i - 1, #turrets())
 				game:runTo(game.frame + 1)
 			end
 			game:runTo(game.frame + 60)
 			assert.equal(6, #turrets())
+		end)
+
+		it("gives each turret experience, and lets units walk through it", function()
+			local blocking, xp = {}, {}
+			newTurretGame({
+				SetUnitBlocking = function(unitID, ...)
+					blocking[unitID] = { ... }
+				end,
+			})
+			pve.setPveXP = function(unitID)
+				xp[unitID] = true
+			end
+			pve.spawnCreepStructuresWave()
+			finishSearches()
+			local expectedBlocking, expectedXP = {}, {}
+			for _, unitID in ipairs(turrets()) do
+				expectedBlocking[unitID], expectedXP[unitID] = { false, false }, true
+			end
+			assert.equal(6, #turrets())
+			assert.same(expectedBlocking, blocking)
+			assert.same(expectedXP, xp)
+		end)
+
+		it("leaves the last unit slots to hives", function()
+			game.maxUnits = pve.budgets.reservedUnits
+			pve.spawnCreepStructuresWave()
+			finishSearches()
+			assert.equal(0, #turrets())
+			pve.SpawnBurrow()
+			finishSearches()
+			assert.equal(1, #hives())
 		end)
 
 		it("comes when a hive asked for it and every turretInterval", function()
@@ -864,7 +973,7 @@ describe("pve burrows", function()
 			finishSearches()
 			assert.equal(2, #game:unitsOf(PVE_TEAM))
 			assert.equal(1, #game.orders)
-			local order = game.orders[1]
+			local order = game.orders[1] --[[@as { unitID: integer, cmdID: integer, params: table<integer, number> }]]
 			local nest = game.created[order.unitID]
 			assert.equal("tweaked_nest", nest.name)
 			assert.equal(game.env.CMD.PATROL, order.cmdID)
@@ -876,6 +985,7 @@ describe("pve burrows", function()
 	describe("whole game", function()
 		local MINUTES = 8
 		local SEEDS = 6
+		---@type table<string, table<string, any>>
 		local CASES = {
 			initialbox = {},
 			alwaysbox = { raptor_raptorstart = "alwaysbox" },

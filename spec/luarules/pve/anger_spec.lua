@@ -125,7 +125,7 @@ describe("pve anger", function()
 		}) do
 			assert.equal(0, params[name], name)
 		end
-		assert.equal(2200, pve.bossTime)
+		assert.equal(2200, pve.bossSecond)
 		assert.equal(20 * 30, pve.turretInterval) -- 19.5 seconds, rounded up
 		assert.equal(200, pve.maxBurrows) -- all of these twice, for the spawn multiplier
 		assert.equal(80, pve.maxWaveSize)
@@ -189,6 +189,17 @@ describe("pve anger", function()
 		end
 	end)
 
+	it("asks for more burrows in a boss fight only when the game is endless", function()
+		for isEndless, minBurrows in pairs({ [false] = 1, [true] = 4 }) do
+			newGame({ options = { raptor_endless = isEndless } })
+			jumpToSecond(300)
+			assert.equal(1, pve.minBurrows)
+			pve.nSpawnedBosses = 1
+			jumpToSecond(301)
+			assert.equal(minBurrows, pve.minBurrows)
+		end
+	end)
+
 	describe("in an endless game", function()
 		it("takes the next difficulty while there is one, with the time to the boss of the round", function()
 			newGame({ options = { raptor_difficulty = SECOND_LAST } })
@@ -204,7 +215,7 @@ describe("pve anger", function()
 			assert.is_true(pve.pastFirstBoss)
 			assert.equal(2000, config.bossTime) -- the third round has a third less
 			assertNear(600 + 16 / 30 - 1, config.gracePeriod)
-			assertNear(2000 + 600 + 16 / 30 - 1, pve.bossTime)
+			assertNear(2000 + 600 + 16 / 30 - 1, pve.bossSecond)
 			assert.equal(300, config.gracePeriodInitial)
 			assertNear(0.05, params.RaptorQueenAngerGain_Base)
 			for name, value in pairs({
@@ -256,7 +267,7 @@ describe("pve anger", function()
 				assert.equal(round + 1, pve.endlessLoopCounter, where)
 				assert.equal(row[1], config.bossTime, where)
 				assertNear(now + 16 / 30 - 1, config.gracePeriod, where)
-				assertNear(row[1] + config.gracePeriod, pve.bossTime, where)
+				assertNear(row[1] + config.gracePeriod, pve.bossSecond, where)
 				assertNear(row[2], params.RaptorQueenAngerGain_Base, where)
 				assert.equal(row[3], config.damageMod, where)
 				assert.equal(row[4], config.healthMod, where)
@@ -272,6 +283,56 @@ describe("pve anger", function()
 			assert.same(rows, config.difficultyParameters)
 			assert.equal(2200, params.raptorQueenTime) -- of the first round
 			assert.equal(200, params.raptorGracePeriod)
+		end)
+	end)
+
+	describe("player teams", function()
+		-- 0 and 4 are players, 1 the PvE team, 5 an ally of it, 3 another PvE AI, 2 Gaia
+		local function manyTeams(deadTeams)
+			return {
+				GetTeamList = function(allyTeamID)
+					return allyTeamID and { allyTeamID } or { 0, 1, 2, 3, 4, 5 }
+				end,
+				GetTeamInfo = function(teamID)
+					local isAI = teamID == 1 or teamID == 3
+					return teamID, 0, deadTeams[teamID] == true, isAI, "", teamID == 5 and 1 or teamID, 1
+				end,
+				GetTeamLuaAI = function(teamID)
+					return teamID == 1 and "RaptorsAI" or teamID == 3 and "ScavengersAI" or nil
+				end,
+			}
+		end
+		local deadTeams ---@type table<number, boolean>
+
+		before_each(function()
+			deadTeams = {}
+			newGame({ engine = manyTeams(deadTeams) })
+		end)
+
+		local function counts()
+			return { pve.waveTeamCount, pve.limitTeamCount }
+		end
+
+		it("are those that are neither Gaia nor PvE", function()
+			assert.same({ 2, 2 }, counts())
+		end)
+
+		it("count after their death as far as the config says", function()
+			for _, teamID in ipairs({ 3, 5, 2, 4, 4 }) do
+				game:callin("TeamDied", teamID)
+			end
+			assert.same({ 2, 1 }, counts())
+			pve.config.teamDeathScaling.waves, pve.config.teamDeathScaling.limits = 0.5, 0
+			game:callin("TeamDied", 0)
+			assert.same({ 1, 2 }, counts())
+		end)
+
+		it("count the same after a reload", function()
+			deadTeams[4], deadTeams[3] = true, true
+			game:runTo(10)
+			game:reload()
+			pve = game.pve
+			assert.same({ 2, 1 }, counts())
 		end)
 	end)
 

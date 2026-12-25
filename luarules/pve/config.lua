@@ -16,6 +16,12 @@ local mathRandom = math.random
 ---@field waveSizeMultiplier PveRange|nil rolled in tenths
 ---@field waveTimeMultiplier PveRange|nil rolled in tenths
 
+---@class PveDefaultWave : PveWaveSettings
+---@field waveSpecialPercentage PveRange
+---@field waveAirPercentage PveRange
+---@field waveSizeMultiplier PveRange
+---@field waveTimeMultiplier PveRange
+
 ---@class PveWaveType : PveWaveSettings
 ---@field name string its key in waveParameters
 ---@field firstCooldown PveRange waves until this type can come for the first time
@@ -31,7 +37,7 @@ local mathRandom = math.random
 ---@class PveWaveRules
 ---@field baseCooldown PveRange waves until any wave type can come again
 ---@field healerChance number|nil of each burrow that sends squads to add healers, once per wave; config.spawnChance when nil
----@field defaultWave PveWaveSettings
+---@field defaultWave PveDefaultWave
 ---@field earlyWave PveEarlyWave|nil
 ---@field offWave { air: boolean|nil, healers: boolean|nil }|nil what a squad between the waves can also be or bring
 
@@ -59,6 +65,10 @@ end
 
 local function isString(value)
 	return type(value) == "string"
+end
+
+local function isBoolean(value)
+	return type(value) == "boolean"
 end
 
 local function isTable(value)
@@ -94,6 +104,7 @@ local EARLY_WAVE_REQUIRED = {
 	waveSpecialPercentage = isNumber,
 	waveAirPercentage = isNumber,
 }
+local OFF_WAVE_OPTIONAL = { air = isBoolean, healers = isBoolean }
 
 ---@param where string for the error
 ---@param row table
@@ -124,6 +135,9 @@ local function startWaveTypes(waveParameters, config)
 	checkFields("defaultWave", rules.defaultWave, WAVE_SETTINGS, {})
 	if rules.earlyWave then
 		checkFields("earlyWave", rules.earlyWave, EARLY_WAVE_REQUIRED, {})
+	end
+	if rules.offWave then
+		checkFields("offWave", rules.offWave, {}, OFF_WAVE_OPTIONAL)
 	end
 	for i, waveType in ipairs(config.waveTypes) do
 		local name = tostring(waveType.name or "wave type " .. i)

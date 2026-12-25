@@ -20,7 +20,7 @@ Files
 | `formulas.lua` | maths that depends on its arguments alone |
 | `units.lua` | unit lists, targets, and the only calls that order, create and destroy units |
 | `squads.lua` | roles, targets and orders of squads, idle units, the life of a squad |
-| `anger.lua` | tech anger, boss anger, aggression, difficulty |
+| `anger.lua` | tech anger, boss anger, aggression, difficulty, how many player teams count |
 | `burrows.lua` | what is placed on the map: burrows and turrets |
 | `waves.lua` | waves, squads between them, minions, `spawnQueue` |
 | `boss.lua` | bosses: spawn, health, resistance, stagger, the end of the game |
@@ -69,9 +69,20 @@ One unit of each type always comes, the others with the odds of `spawnChance` of
 **Add a wave type.** A row in `waveTypes`. The order counts: the first type that is off cooldown and passes a roll
 against `spawnChance` is the wave. Test it with `/luarules pve wave <name>`.
 
-**Add a squad role.** A row in `squadRoles`. A unit that several rows name has the role of the last one. With an `order`
-other than the ones there, add a function to `squadOrders` in `squads.lua`. Units that no row names roll their role with
-`squadRoleOdds`, or with `loneRoleOdds` when they have no squad.
+**Add a squad role.** A row in `squadRoles` with `name`, `order`, `target` and `life`; `units` and `regroup` are optional.
+A unit that several rows name has the role of the last one. For another `order` than the ones there, add a function to
+`squadOrders` in `squads.lua`. Units that no row names roll their role with `squadRoleOdds`, or with `loneRoleOdds` when
+they have no squad.
+
+```lua
+{
+	name = "raider",
+	units = { [UnitDefNames.raptor_land_assault_basic_t2_v1.id] = true },
+	order = "MOVE",
+	target = "squad",
+	life = math.ceil(20 * spawnTimeMult), -- waves
+},
+```
 
 **Change how a unit reacts to hits.** `SKIRMISH`, `COWARD` and `BERSERK` in the behaviours table. For another kind of
 reaction add a table there, and in `behaviours.lua` a function like `retreat` that `onUnitDamaged` calls.
@@ -110,15 +121,15 @@ Most of these are in the block "Settings -- Adjust these" of the spawn_defs file
 | `squadRoles`, `squadRoleOdds`, `loneRoleOdds` | what squads and single units do |
 | `targetWeights` | who gets attacked |
 | `burrowUnitsList` | the units that spawn squads, by tech anger |
-| `placement` | where burrows and turrets are searched for, step by step |
+| `placement` | where burrows and turrets are searched for, step by step; for a boss without a burrow: `placement` in `boss.lua` |
 | `bossRules` | how many bosses come, when, and with whom |
 | `teamDeathScaling` | how much of a dead player team still counts |
 | `buildingAngerShare` | aggression for a destroyed building, as a part of that for a burrow |
 | `friendlyFire`, `berserkSpread` | fighting |
 | `useEggs`, `raptorEggs` | raptors only: eggs and their colors |
 
-An unknown or missing field in `waveTypes` or `waveRules`, or an unknown order of a role, stops the gadget while it loads,
-with the reason in the infolog.
+An unknown or missing field in `waveTypes` or `waveRules`, or a wrong `order`, `target` or `life` of a role, stops the
+gadget while it loads, with the reason in the infolog.
 
 Custom squads
 -------------
@@ -154,7 +165,7 @@ Dev commands
 ------------
 
 They need `/cheat`. A spectator who did not play can also use them with the `devhelpers` permission. The answers are in
-the console and the infolog.
+the console and the infolog of the one who asks. Only when a command changes the game, everyone reads it.
 
 | Command | What it does |
 | --- | --- |
@@ -173,6 +184,9 @@ A start script can run them with its mod option `debugcommands`, one command per
 ```
 debugcommands = 1:cheat|300:luarules pve skip 10|400:luarules pve wave airWave;
 ```
+
+Every client sends these commands. With more than one client in the game they run once for each: `skip 10` with two
+clients skips 20 minutes.
 
 `skip` moves only what goes by the time of the mode. A reload of the gadgets loses the skipped time, the queues and the
 squads.

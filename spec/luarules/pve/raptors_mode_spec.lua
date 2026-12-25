@@ -7,6 +7,7 @@ local EGG_HEALTH = 2000
 local UNITS = PveSpawner.withUnits(PveSupport.defs(), {
 	small_beast = { speed = 50, canmove = true, metalcost = 1499.5 },
 	medium_beast = { speed = 50, canmove = true, metalcost = 1501 },
+	largest_medium_beast = { speed = 50, canmove = true, metalcost = 7500 },
 	large_beast = { speed = 50, canmove = true, metalcost = 7501 },
 })
 
@@ -26,8 +27,9 @@ local COLORS = table.toSet({
 describe("pve raptor mode", function()
 	local game ---@type PveGame
 	local features ---@type table<integer, table> living ones
-	local featureCount
+	local featureCount ---@type integer
 	local decays ---@type integer[] featureIDs in the order they lost health
+	local refusesFeatures ---@type boolean
 
 	local function addFeature(name, allyTeamID)
 		featureCount = featureCount + 1
@@ -43,11 +45,20 @@ describe("pve raptor mode", function()
 	end
 
 	local engine = {
-		CreateFeature = function(name, x, y, z, _, teamID)
+		CreateFeature = function(name, x, y, z, heading, teamID)
+			if refusesFeatures then
+				return nil
+			end
 			local featureID = addFeature(name, teamID)
 			local egg = features[featureID]
-			egg.x, egg.y, egg.z = x, y, z
+			egg.x, egg.y, egg.z, egg.heading = x, y, z, heading
 			return featureID
+		end,
+		SetFeatureMoveCtrl = function(featureID, isEnabled, ...)
+			features[featureID].moveCtrl = { isEnabled, ... }
+		end,
+		SetFeatureVelocity = function(featureID, ...)
+			features[featureID].velocity = { ... }
 		end,
 		SetFeatureResources = function(featureID, ...)
 			features[featureID].resources = { ... }
@@ -74,7 +85,7 @@ describe("pve raptor mode", function()
 	}
 
 	local function newGame(config)
-		features, featureCount, decays = {}, 0, {}
+		features, featureCount, decays, refusesFeatures = {}, 0, {}, false
 		game = PveSupport.newGame(
 			"raptors",
 			{ files = { "modes/raptors" }, defs = UNITS, engine = engine, config = config }
@@ -118,6 +129,7 @@ describe("pve raptor mode", function()
 			local expected = {
 				small_beast = { size = "s", chance = 0.33, metal = 1500 },
 				medium_beast = { size = "m", chance = 0.66, metal = 991 },
+				largest_medium_beast = { size = "m", chance = 0.66, metal = 4950 },
 				large_beast = { size = "l", chance = 1, metal = 2476 },
 			}
 			for name, egg in pairs(expected) do
@@ -139,6 +151,36 @@ describe("pve raptor mode", function()
 			local egg = features[1]
 			assert.same({ 1000, 120, 2000 }, { egg.x, egg.y, egg.z })
 			assert.equal(PVE_TEAM, egg.allyTeamID)
+		end)
+
+		it("are thrown up, each in its own direction", function()
+			kill("large_beast", 500)
+			game:runTo(200)
+			assert.equal(500, featureCount)
+			local values = { {}, {}, {}, {} } ---@type table<integer, any>
+			for _, egg in ipairs(features) do
+				assert.same({ false, 1, 1, 1, 1, 1, 1, 1, 1, 1 }, egg.moveCtrl)
+				for i, value in ipairs({ egg.heading, unpack(egg.velocity) }) do
+					table.insert(values[i], value)
+				end
+			end
+			for i, range in ipairs({ { -32768, 32767 }, { -0.3, 0.3 }, { 1.5, 3.5 }, { -0.3, 0.3 } }) do
+				local tolerance = (range[2] - range[1]) * 0.05
+				table.sort(values[i])
+				local lowest, highest = values[i][1], values[i][500]
+				assert.is_true(lowest > range[1] - 0.001 and lowest < range[1] + tolerance, i)
+				assert.is_true(highest < range[2] + 0.001 and highest > range[2] - tolerance, i)
+			end
+		end)
+
+		it("do without the ones that the engine refuses", function()
+			refusesFeatures = true
+			kill("large_beast", 4)
+			game:runTo(game.frame + 1)
+			refusesFeatures = false
+			kill("large_beast")
+			game:runTo(game.frame + 1)
+			assert.equal(1, featureCount)
 		end)
 
 		it("have the color of the settings, else a random one", function()
@@ -190,14 +232,22 @@ describe("pve raptor mode", function()
 			assert.equal(0, featureCount)
 		end)
 
-		it("are not dropped after the end of the game, waiting ones neither", function()
+		it("are not dropped after the end of the game, but what died before it still leaves one", function()
 			kill("large_beast", 10)
 			game:runTo(game.frame + 1)
 			assert.equal(4, featureCount)
 			game:callin("GameOver")
 			kill("large_beast", 10)
-			game:runTo(100)
-			assert.equal(4, featureCount)
+			game:runTo(300)
+			assert.equal(10, featureCount)
+			assert.same({}, decays)
+		end)
+
+		it("are on the list of queues of the dev command", function()
+			kill("large_beast", 10)
+			local queues = game.pve.mode.queues --[[@as table]]
+			assert.equal(1, #queues)
+			assert.equal(10, queues[1].pending)
 		end)
 
 		it("can be turned off in the settings", function()

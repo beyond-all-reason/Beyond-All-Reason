@@ -10,6 +10,8 @@ return function(pve)
 	local GetTeamUnitDefCount = Spring.GetTeamUnitDefCount
 	local SetUnitBlocking = Spring.SetUnitBlocking
 	local GetFootprintSize = BAR.Utilities.GetFootprintSize
+	-- never nil here: HasStartbox is asked first
+	local GetStartBox = StartboxLib.GetBounds --[[@as fun(allyTeamID: AllyTeamID): number, number, number, number]]
 
 	local mRandom = math.random
 	local mathCeil = math.ceil
@@ -17,7 +19,7 @@ return function(pve)
 	local mathMax = math.max
 	local mathMin = math.min
 
-	local MAPSIZEX, MAPSIZEZ = Game.mapSizeX, Game.mapSizeZ
+	local MAPSIZEX, MAPSIZEZ = Game.mapSizeX, Game.mapSizeZ ---@type integer, integer
 	local HEIGHT_TOLERANCE = 30 -- elmos around a burrow or turret
 	local SPAWN_BOX_GROWTH = 0.01 -- of the map, to each side, for each point of tech anger
 	local MIN_SPAWN_BOX = 512 -- elmos, after the grace period
@@ -38,6 +40,7 @@ return function(pve)
 	--------------------------------------------------------------------------------
 
 	local startBox = { minX = 0, minZ = 0, maxX = MAPSIZEX, maxZ = MAPSIZEZ } -- around a polygon, and widened when small
+	local realStartBoxSize = math.huge ---@type number the shorter side, not widened
 	local spawnBox = table.copy(startBox)
 	local spawnAreaMultiplier = 2 -- the start box counts as at least this many burrows wide
 
@@ -63,7 +66,8 @@ return function(pve)
 			)
 			return
 		end
-		local minX, minZ, maxX, maxZ = StartboxLib.GetBounds(pveAllyTeamID)
+		local minX, minZ, maxX, maxZ = GetStartBox(pveAllyTeamID)
+		realStartBoxSize = mathMin(maxX - minX, maxZ - minZ)
 		local minSize = config.burrowSize * 1.5 * spawnAreaMultiplier
 		startBox.minX, startBox.maxX = adjustSide(minX, maxX, MAPSIZEX, minSize)
 		startBox.minZ, startBox.maxZ = adjustSide(minZ, maxZ, MAPSIZEZ, minSize)
@@ -91,16 +95,17 @@ return function(pve)
 	-- Position searches: one after another, each step by step until a place is found
 	--------------------------------------------------------------------------------
 
-	local search ---@type PvePositionSearch?
+	local search ---@type PvePositionSearch? the first one of searches, once it has started
 	local step ---@type PvePlacementStep
 	local stepIndex = 0
 	local spread = 0 ---@type number
+	local inset = 0 ---@type number from the edge of the start box
 	local minX, maxX, minZ, maxZ = 0, 0, 0, 0 ---@type number, number, number, number
 	local hideFromLos, hideFromAir, hideFromRadar = false, false, false
 
 	local function pickPosition()
 		if step.area == "startbox" then
-			return StartboxLib.GetRandomPos(pveAllyTeamID, spread)
+			return StartboxLib.GetRandomPos(pveAllyTeamID, inset)
 		end
 		return mRandom(minX, maxX), mRandom(minZ, maxZ)
 	end
@@ -133,14 +138,17 @@ return function(pve)
 
 	local tries = { tries = 0, maxTries = 0, pick = pickPosition, isGood = isGoodPosition } -- of the step
 
-	local function startStep(index)
+	---@param current PvePositionSearch
+	local function startStep(current, index)
 		stepIndex = index
-		step = search.steps[index]
-		spread = search.spread
+		step = current.steps[index] --[[@as PvePlacementStep]]
+		spread = current.spread
 		tries.tries, tries.maxTries = 0, step.tries
 		if step.area == "startbox" then
 			local size = mathMin(startBox.maxX - startBox.minX, startBox.maxZ - startBox.minZ)
 			spread = mathMin(spread, size * 0.5)
+			-- places are taken from the real box: one too narrow for the inset keeps half of its width for them
+			inset = realStartBoxSize < spread * 2 and realStartBoxSize * 0.25 or spread
 		elseif step.area == "spawnbox" then
 			local x1, x2 = spawnBox.minX + spread, spawnBox.maxX - spread
 			local z1, z2 = spawnBox.minZ + spread, spawnBox.maxZ - spread
@@ -149,7 +157,7 @@ return function(pve)
 		else
 			minX, maxX = spread, MAPSIZEX - spread
 			minZ, maxZ = spread, MAPSIZEZ - spread
-			if search.avoidScum or minX >= maxX or minZ >= maxZ then
+			if current.avoidScum or minX >= maxX or minZ >= maxZ then
 				tries.maxTries = 0
 			end
 		end
@@ -178,9 +186,10 @@ return function(pve)
 	function pve.searchPositions()
 		local testsLeft = positionTests
 		while testsLeft > 0 and searches[1] do
-			if search ~= searches[1] then
-				search = searches[1]
-				startStep(1)
+			local current = searches[1] --[[@as PvePositionSearch]]
+			if search ~= current then
+				search = current
+				startStep(current, 1)
 			end
 			local triesBefore = tries.tries
 			local x, y, z = PositionChecks.continueSearch(tries, testsLeft)
@@ -189,8 +198,8 @@ return function(pve)
 				finishSearch(x, y, z)
 				return -- one placement per frame
 			elseif tries.tries >= tries.maxTries then
-				if search.steps[stepIndex + 1] then
-					startStep(stepIndex + 1)
+				if current.steps[stepIndex + 1] then
+					startStep(current, stepIndex + 1)
 				else
 					finishSearch()
 				end
@@ -204,13 +213,14 @@ return function(pve)
 
 	local burrowNames = table.sortedKeys(config.burrowUnitsList)
 
-	local timeOfLastSpawn = -999999
+	local timeOfLastSpawn = -999999 ---@type number second
 	local isSpawningBurrow = false -- its place is still searched for
 	local firstSpawn = true
+	local waitsForFirstWave = pve.gameSeconds <= config.gracePeriodInitial -- else the gadget was reloaded
 	local fullySpawned = false -- once two burrows stood at the same time
 	local spawnRetries = 0
 
-	function pve.SetupBurrow(unitID)
+	local function SetupBurrow(unitID)
 		burrows[unitID] = 0
 		SetUnitBlocking(unitID, false, false)
 		pve.setPveXP(unitID)
@@ -237,7 +247,7 @@ return function(pve)
 
 		if firstSpawn and foundLocation then
 			firstSpawn = false
-			if pve.timeOfLastWave == 0 then -- else the gadget was reloaded
+			if waitsForFirstWave then
 				pve.timeOfLastWave = config.gracePeriodInitial + 10 - config.spawnRate
 			end
 		end
@@ -250,7 +260,7 @@ return function(pve)
 			if row.minAnger < anger and row.maxAnger > anger and mRandom() <= (row.chance or config.spawnChance) then
 				local burrowID = pve.createUnit(UnitDefNames[name].id, x, y, z, nil, true)
 				if burrowID then
-					pve.SetupBurrow(burrowID)
+					SetupBurrow(burrowID)
 					pve.sendEvent("burrowSpawn")
 					if mode.onBurrowSpawned then
 						mode.onBurrowSpawned(burrowID, x, y, z)
@@ -274,14 +284,6 @@ return function(pve)
 		})
 	end
 
-	function pve.TrySpawnBurrow()
-		if config.burrowSpawnType == "initialbox" and pve.gameSeconds > config.gracePeriodInitial then
-			config.burrowSpawnType = "initialbox_post"
-		end
-		pve.SpawnBurrow()
-		timeOfLastSpawn = pve.gameSeconds
-	end
-
 	function pve.updateBurrows()
 		if isSpawningBurrow then
 			return
@@ -289,7 +291,11 @@ return function(pve)
 		local burrowCount = table.count(burrows)
 		local isTimeForOne = config.burrowSpawnRate < pve.gameSeconds - timeOfLastSpawn
 		if burrowCount < pve.minBurrows or (isTimeForOne and burrowCount < pve.maxBurrows) then
-			pve.TrySpawnBurrow()
+			if config.burrowSpawnType == "initialbox" and pve.gameSeconds > config.gracePeriodInitial then
+				config.burrowSpawnType = "initialbox_post"
+			end
+			pve.SpawnBurrow()
+			timeOfLastSpawn = pve.gameSeconds
 		elseif isTimeForOne then
 			timeOfLastSpawn = pve.gameSeconds
 		end
@@ -318,7 +324,7 @@ return function(pve)
 
 	local turretTypes = {}
 	for _, name in ipairs(table.sortedKeys(config.turrets)) do
-		local def = UnitDefNames[name]
+		local def = UnitDefNames[name] ---@type table?
 		if def then
 			local width, depth = GetFootprintSize(def)
 			turretTypes[#turretTypes + 1] = {

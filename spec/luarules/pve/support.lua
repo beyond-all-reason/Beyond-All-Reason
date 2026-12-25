@@ -136,6 +136,8 @@ end
 ---@class PveGame : PveSpawnerGame
 ---@field pve PveContext
 ---@field maxUnits integer unit cap of every team
+---@field chatActions table<string, function> what the gadget has registered for /luarules
+---@field kills table<UnitID, { selfDestruct: boolean, reclaimed: boolean }> by DestroyUnit
 ---@field load fun(self: PveGame): any what the gadget file returns
 ---@field reload fun(self: PveGame) as /luarules reload
 
@@ -175,10 +177,21 @@ function PveSupport.newWorld(modeName, setup)
 	end
 
 	env.GameCMD = VFS.Include("modules/customcommands.lua").GameCMD
-	env.gadgetHandler.AddChatAction = function() end
-	env.gadgetHandler.RemoveChatAction = function() end
+	game.chatActions = {}
+	env.gadgetHandler.AddChatAction = function(_, name, action)
+		game.chatActions[name] = action
+	end
+	env.gadgetHandler.RemoveChatAction = function(_, name)
+		game.chatActions[name] = nil
+	end
 
 	local springFunctions = env.Spring
+	game.kills = {}
+	local destroyUnit = springFunctions.DestroyUnit
+	springFunctions.DestroyUnit = function(unitID, selfDestruct, reclaimed, attackerID)
+		game.kills[unitID] = { selfDestruct = selfDestruct, reclaimed = reclaimed }
+		destroyUnit(unitID, selfDestruct, reclaimed, attackerID)
+	end
 	local giveOrder = springFunctions.GiveOrderToUnit
 	springFunctions.GiveOrderToUnit = function(unitID, cmdID, params, cmdOptions)
 		-- the gadget uses its tables of params again, the world keeps them

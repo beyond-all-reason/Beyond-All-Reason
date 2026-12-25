@@ -15,6 +15,7 @@ local function idOf(name)
 	return UNITS.byName[name].id
 end
 
+---@return table<string, any>
 local function upvaluesOf(func)
 	local values = {}
 	for i = 1, math.huge do
@@ -40,7 +41,7 @@ describe("pve waves", function()
 	local game ---@type PveGame
 	local pve ---@type PveContext
 	local hiveID ---@type integer
-	local squads ---@type { units: integer[], role: string|nil, frame: integer, finished: integer|nil }[]
+	local squads ---@type table<integer, { units: integer[], role: string|nil, frame: integer, finished: integer|nil }>
 	local lifeLosses ---@type integer[] frames
 
 	local function addHive(world, x, z)
@@ -126,7 +127,8 @@ describe("pve waves", function()
 		}
 	end
 
-	-- The squads that wait for their creation as lists of unit names, which are then forgotten.
+	---The squads that wait for their creation as lists of unit names, which are then forgotten.
+	---@return table<integer, string[]>
 	local function takeQueue()
 		local taken = {}
 		for i = pve.spawnQueueIndex, #pve.spawnQueue do
@@ -304,6 +306,23 @@ describe("pve waves", function()
 			assert.is_nil(pve.getBurrowSpawnLoc(99999, idOf(SWARMER)))
 		end)
 
+		it("stand where the probe unit of the mode has room, whatever they are", function()
+			local probes = {}
+			newGame({
+				engine = {
+					TestBuildOrder = function(unitDefID)
+						probes[unitDefID] = true
+						return 2
+					end,
+				},
+			})
+			pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 1)
+			game:runTo(game.frame + 1)
+			assert.equal(1, #spawned())
+			assert.same({ [pve.config.behaviours.PROBE_UNIT] = true }, probes)
+			assert.are_not.equal(idOf(SWARMER), pve.config.behaviours.PROBE_UNIT)
+		end)
+
 		it("take the last of 31 places when none is good", function()
 			local tests = 0
 			newGame({
@@ -423,6 +442,18 @@ describe("pve waves", function()
 			assert.equal(0, pve.spawnPending)
 		end)
 
+		it("leave the queue at the same rate when their type limit refuses them", function()
+			game.env.GG.UnitTypeLimits.IsAtLimit = function()
+				return true
+			end
+			local count = pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 30)
+			for frame = 1, 3 do
+				game:runTo(game.frame + 1)
+				assert.equal(count - 2 * frame, pve.spawnPending)
+			end
+			assert.equal(0, #squads)
+		end)
+
 		it("stop when the game is over, also in the middle of a frame", function()
 			pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 60)
 			local addToSquad = pve.addToSquad
@@ -521,6 +552,16 @@ describe("pve waves", function()
 			assert.equal(101, pve.Wave())
 		end)
 
+		it("end after 200 passes over the burrows, times the spawn multiplier", function()
+			for multiplier, passes in pairs({ [1] = 200, [2] = 400 }) do
+				start(function(config)
+					config.raptorSpawnMultiplier = multiplier
+				end)
+				pve.currentMaxWaveSize = 1e6
+				assert.equal(passes, pve.Wave()) -- one unit from the hive each time
+			end
+		end)
+
 		it("are larger at the start with the boost of the mod option", function()
 			newSimpleGame()
 			assert.equal(1, pve.waveParameters.firstWavesBoost)
@@ -560,6 +601,45 @@ describe("pve waves", function()
 				assert.equal(1, pve.SpawnRandomOffWaveSquad(hiveID))
 				assert.same({ { case.special == 100 and ARTILLERY or SWARMER } }, takeQueue())
 			end
+		end)
+
+		it("are for the land or the sea their burrow is on", function()
+			local groundHeight
+			newSimpleGame(function(config)
+				local pools = config.squadSpawnOptionsTable
+				pools.basicLand, pools.basicSea = squadOf(ARTILLERY), squadOf(FLYER)
+			end, {
+				GetGroundHeight = function()
+					return groundHeight
+				end,
+			})
+			setPercentages(0, 0)
+			for height, unit in pairs({ [1] = ARTILLERY, [0] = FLYER, [-50] = FLYER }) do
+				groundHeight = height
+				pve.Wave()
+				assert.same({ { unit }, { HEALER } }, takeQueue())
+				pve.SpawnRandomOffWaveSquad(hiveID)
+				assert.same({ { unit } }, takeQueue())
+			end
+		end)
+
+		it("come before their anger only as special ones, and then rarely", function()
+			newSimpleGame(function(config)
+				local pools = config.squadSpawnOptionsTable
+				local early =
+					{ minAnger = 60, maxAnger = 1000, weight = 1, units = { { unit = MATRIARCH, count = 1 } } }
+				table.insert(pools.basic, early)
+				table.insert(pools.special, early)
+			end)
+			local function countEarly(special)
+				pve.waveParameters.waveSpecialPercentage = special
+				for _ = 1, 8000 do
+					pve.SpawnRandomOffWaveSquad(hiveID)
+				end
+				return countUnits(takeQueue())[MATRIARCH] or 0
+			end
+			assert.equal(0, countEarly(0))
+			assert.near(40, countEarly(100), 35) -- both can come in one of 100 squads
 		end)
 
 		it("between the waves can also be aircraft or bring healers when the config says so", function()
@@ -718,7 +798,7 @@ describe("pve waves", function()
 			game:createUnit(MATRIARCH, 1000, 1000, PVE_TEAM)
 			local before = #spawned()
 			game:runTo(200 * 30)
-			local units = spawned()
+			local units = spawned() ---@type { id: integer }[]
 			assert.is_true(#units > before)
 			for i = before + 1, #units do
 				local unit = game.created[units[i].id]
@@ -928,7 +1008,7 @@ describe("pve waves", function()
 			old.env.squadCommanderGiveOrders = function() end
 			local oldConfig = upvaluesOf(old.env.Wave).config
 			oldConfig.waveTypes, oldConfig.waveRules.defaultWave = {}, waveSettings
-			local seconds = {} -- what anger.lua and burrows.lua have to know
+			local seconds = {} ---@type table<integer, { techAnger: number, currentMaxWaveSize: number, burrowCount: integer }> what anger.lua and burrows.lua have to know
 			while old.frame < LAST_FRAME do
 				old:runTo(old.frame + 30)
 				local values = upvaluesOf(old.env.Wave)

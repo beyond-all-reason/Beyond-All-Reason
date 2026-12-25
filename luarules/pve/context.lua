@@ -60,7 +60,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@class PveConfig private to the gadget: it may be written
 ---@field difficulty integer
 ---@field difficulties table<string, integer>
----@field difficultyParameters table<integer, table> rows with the fields up to teamDeathScaling; never written
+---@field difficultyParameters table<integer, table> rows with the settings of one difficulty, from gracePeriod to healthMod; never written
 ---@field gracePeriod number seconds; the game second an endless game started over
 ---@field gracePeriodInitial number seconds, does not change
 ---@field bossTime number seconds from the end of the grace period to the boss
@@ -85,9 +85,8 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field economyScale number
 ---@field burrowSpawnType string "initialbox", "initialbox_post", "alwaysbox" or "avoid"
 ---@field burrowSize number
----@field spawnSquare number
----@field spawnSquareIncrement number
----@field useScum boolean
+---@field spawnSquare integer elmos around a burrow, for its units
+---@field spawnSquareIncrement integer elmos more for each try
 ---@field useWaveMsg boolean
 ---@field defaultFirestate integer
 ---@field airStartAnger number
@@ -109,7 +108,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field burrowUnitsList table<string, PveBurrowUnit>
 ---@field bossRules PveBossRules
 ---@field friendlyFire boolean units of the PvE team can hurt each other; behaviours.ALLOWFRIENDLYFIRE when not
----@field berserkSpread number elmos around the place a BERSERK unit goes to
+---@field berserkSpread integer elmos around the place a BERSERK unit goes to
 ---@field buildingAngerShare number of the aggression for a burrow, for any other building of the PvE team
 
 --------------------------------------------------------------------------------
@@ -173,7 +172,8 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 
 ---@class PveModeFunctions what only one mode does; every field may be missing
 ---@field refuseTransfers boolean|nil no unit may be given to the PvE team
----@field GameFrame fun(frame: integer)|nil
+---@field queues WorkQueue[]|nil its own queues, for /luarules pve queues
+---@field GameFrame fun(frame: integer)|nil also after gameOver
 ---@field difficultyScale (fun(): number|nil)|nil what tech anger is multiplied by for waves and turrets; nil skips the wave
 ---@field onUnitJoined (fun(unitID: UnitID, unitDefID: UnitDefID, wasCaptured: boolean): boolean|nil)|nil true when the unit is about to be replaced
 ---@field onUnitDestroyed fun(unitID: UnitID, unitDefID: UnitDefID)|nil a unit of the PvE team, not after gameOver
@@ -189,41 +189,36 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field options table<string, any> the mod options of the mode by their neutral name
 ---@field budgets PveBudgets
 ---@field mode PveModeFunctions filled by the mode file
----@field gaiaTeamID TeamID
 ---@field pveTeamID TeamID
 ---@field pveAllyTeamID AllyTeamID
----@field isStatic table<UnitDefID, boolean> units that never get an order to move
----@field isBurrowDef table<UnitDefID, boolean>
----@field isBossDef table<UnitDefID, boolean>
+---@field isStatic table<UnitDefID, boolean?> units that never get an order to move
+---@field isBossDef table<UnitDefID, boolean?>
 --- Time (pve_spawner_defense.lua)
 ---@field frame integer
 ---@field gameSeconds number with timeOffset
 ---@field timeOffset number seconds that debug.lua skipped
----@field gameOver integer|false the frame it ended; from then on nothing is done
---- Teams (units.lua)
----@field startTeamCount integer player teams at the start of the game
----@field deadTeamCount integer
----@field waveTeamCount number player teams for wave size and the burrow limit, see config.teamDeathScaling
----@field limitTeamCount number player teams for turret limits and the minimum of burrows
+---@field gameOver integer|false the frame it ended; from then on only mode.GameFrame runs
 --- Units (units.lua)
 ---@field mobileUnits SetList units of the PvE team for the idle sweep, without held ones
----@field heldUnits table<UnitID, true> commanded by another gadget
+---@field heldUnits table<UnitID, true?> commanded by another gadget
 ---@field captureCandidates SetList|false made by a mode that captures, kept by units.lua: every unit of the others
 --- Squads (squads.lua)
 ---@field squadsTable PveSquadRow[] by squadID, without holes
 ---@field unitSquadTable table<UnitID, integer>
----@field unitTargetPool table<integer, UnitID> squadID -> its target, nil while it goes to a random place
----@field unitCowardCooldown table<UnitID, integer> frame until which a unit keeps the order of behaviours.lua
----@field unitLifetimeResetTimeout table<UnitID, number> second of the last fight that counted for the squad life
----@field orderPending table<UnitID, true> units in orderQueue
+---@field unitTargetPool table<integer, UnitID?> squadID -> its target, nil while it goes to a random place
+---@field unitCowardCooldown table<UnitID, integer?> frame until which a unit keeps the order of behaviours.lua
+---@field unitLifetimeResetTimeout table<UnitID, number?> second of the last fight that counted for the squad life
+---@field orderPending table<UnitID, true?> units in orderQueue
 ---@field orderQueue WorkQueue of unitID
 ---@field deathQueue WorkQueue of unitID, units of expired squads
 ---@field idleSweep WorkSweep
 ---@field squadSweep WorkSweep
 --- Difficulty (anger.lua)
+---@field waveTeamCount number player teams for wave size and the burrow limit, see config.teamDeathScaling
+---@field limitTeamCount number player teams for turret limits and the minimum of burrows
 ---@field techAnger number 0 to 999
 ---@field bossAnger number 0 to 100
----@field bossTime number the game second at which bossAnger is 100 without aggression
+---@field bossSecond number the game second at which bossAnger is 100 without aggression
 ---@field playerAggression number
 ---@field bossAngerAggressionLevel number
 ---@field difficultyCounter integer the row of difficultyParameters
@@ -236,7 +231,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field currentMaxWaveSize number
 ---@field turretInterval integer frames
 --- Burrows (burrows.lua)
----@field burrows table<UnitID, integer>
+---@field burrows table<UnitID, integer?>
 ---@field turretWaveRequested boolean
 ---@field searches PvePositionSearch[] the first one is being done
 --- Waves (waves.lua)
@@ -247,9 +242,9 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field spawnPending integer units in spawnQueue
 ---@field waveSpawnsPerFrame integer
 --- Bosses (boss.lua)
----@field bossIDs table<UnitID, true> living ones, also when given away
+---@field bossIDs table<UnitID, true?> living ones, also when given away
 ---@field bosses PveBosses
----@field bossStagger PveBossStagger filled by applyDifficulty of anger.lua
+---@field bossStagger PveBossStagger filled by anger.lua with each difficulty
 ---@field bossHealthPercentage number of all bosses together, 0 without one
 ---@field aliveBossesMaxHealth number
 ---@field nSpawnedBosses integer
@@ -257,8 +252,8 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field nTotalBosses integer
 ---@field noBossBefore number second; after a reload no boss comes early for lack of burrows
 --- Behaviours (behaviours.lua)
----@field unitTeleportCooldown table<UnitID, integer> frame
----@field unitReactionsTimeout table<UnitID, number> second of the last reaction, player units too
+---@field unitTeleportCooldown table<UnitID, integer?> frame
+---@field unitReactionsTimeout table<UnitID, number?> second of the last reaction, player units too
 ---
 --- FUNCTIONS, by the file that adds them, in the order the files load
 ---
@@ -274,12 +269,10 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field isPveUnit fun(unitID: UnitID|nil): boolean alive and on the PvE team
 ---@field setPveXP fun(unitID: UnitID) random experience by boss anger; for wave units, turrets and burrows, called by who creates them
 ---@field getRandomEnemyPos fun(): number, number, number, UnitID|nil x, y, z near a player unit and the unit, picked by targetWeights; else a random place
----@field getRandomMapPos fun(): number, number, number
----@field holdUnit fun(unitID: UnitID) GG.PvE.HoldUnit: no orders from here until it dies
+---@field holdUnit fun(unitID: UnitID) GG.PvE.HoldUnit: no squad and no idle orders until it dies; it still reacts to hits
 ---@field onUnitCreated fun(unitID: UnitID, unitDefID: UnitDefID, teamID: TeamID) callin: PvE unit -> mode.onUnitJoined, state orders, mobileUnits; player unit -> target
 ---@field onUnitGiven fun(unitID: UnitID, unitDefID: UnitDefID, newTeam: TeamID, oldTeam: TeamID) callin: forgetUnit when it leaves the PvE team, then as onUnitCreated
 ---@field forgetUnit fun(unitID: UnitID) of any team, by the UnitDestroyed callin and onUnitGiven: clears every table above but bossIDs; calls leaveSquad, forgetBurrow, refreshSquadsTargeting
----@field onTeamDied fun(teamID: TeamID) callin: team counts, then updatePlayerScaling
 ---@field rebuild fun() Initialize after a reload: units, targets, burrows, bosses from GetAllUnits
 ---
 --- squads.lua
@@ -297,21 +290,18 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field squadManagerKillerLoop fun() by tryWave for each wave that is due, composed or not: squad life, expired squads into deathQueue
 ---@field onUnitFought fun(unitID: UnitID, attackerID: UnitID|nil) UnitDamaged callin: a squad near its end lives on
 ---
---- anger.lua. At load it sets the params difficulty, gracePeriod, bossTime, bossAnger, techAnger, bossAngerGainBase, bossAngerGainAggression, bossAngerGainEco and bossFightStarted
+--- anger.lua. At load it sets what follows from the difficulty, and the params difficulty, gracePeriod, bossTime, bossAnger, techAnger, bossAngerGainBase, bossAngerGainAggression, bossAngerGainEco and bossFightStarted
 ---@field updateAnger fun() GameFrame, each second: aggression, angers, minBurrows, currentMaxWaveSize, waveTechAnger; params playerAggressionLevel, bossAnger, techAnger, bossAngerGainAggression
----@field applyDifficulty fun(row: table|nil) copies a difficulty row into the config, key by key, then sets what follows from the config: bossTime, turretInterval, updatePlayerScaling, currentMaxWaveSize, bossStagger, param bossAngerGainBase; without a row at load
----@field updatePlayerScaling fun() by applyDifficulty and onTeamDied: maxBurrows, minWaveSize, maxWaveSize
----@field updateDifficultyForSurvival fun() by onBossDestroyed in an endless game: angers and aggression to 0 with their params, the next row or a harder last one
+---@field onTeamDied fun(teamID: TeamID) callin: team counts, and with them maxBurrows, minWaveSize and maxWaveSize
+---@field updateDifficultyForSurvival fun() by onBossDestroyed in an endless game: angers and aggression to 0 with their params, then the next row of difficultyParameters or a harder last one, copied into the config key by key, and all that follows from it
 ---@field onPveUnitDestroyed fun(unitID: UnitID, unitDefID: UnitDefID, attackerID: UnitID|nil) UnitDestroyed callin, while it is still in burrows: params unitKills, burrowKills, aggression, maxXP
 ---
 --- burrows.lua. Param burrowCount, event burrowSpawn
 ---@field SetInitialSpawnBox fun() GameStart, or Initialize after a reload
 ---@field updateSpawnBox fun() GameFrame, each second
----@field updateBurrows fun() GameFrame, each second: TrySpawnBurrow when it is time for one
----@field TrySpawnBurrow fun()
+---@field updateBurrows fun() GameFrame, each second: SpawnBurrow when it is time for one
 ---@field SpawnBurrow fun() starts the search for a place; the burrow stands some frames later
----@field SetupBurrow fun(unitID: UnitID) puts it into burrows
----@field onBurrowDestroyed fun(unitID: UnitID) UnitDestroyed callin, not when given away: can request a turret wave
+---@field onBurrowDestroyed fun() UnitDestroyed callin, not when given away: can request a turret wave
 ---@field forgetBurrow fun(unitID: UnitID) by forgetUnit, for units in burrows
 ---@field spawnCreepStructuresWave fun() GameFrame, when requested or every turretInterval: a search for each turret; clears turretWaveRequested
 ---@field startSearch fun(search: PvePositionSearch) also by boss.lua
@@ -332,7 +322,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 --- boss.lua. Params bossHealth, bossesKilled, bossesTotal, bossStaggerActive, bossStaggerPercentage, bossInfo, bossFightStarted; events boss and bossResistance
 ---@field updateSpawnBoss fun() GameFrame, each second: the next boss when it is time, else minions of the living ones
 ---@field SpawnBoss fun() at a burrow, else a search
----@field updateBossHealth fun() GameFrame, each second: health, stagger, params; queues an idle boss
+---@field updateBossHealth fun() GameFrame, each second, and rebuild: health, stagger, params; queues an idle boss
 ---@field resistDamage fun(unitID: UnitID, damage: number, weaponDefID: integer|nil, attackerDefID: UnitDefID|nil): number by modifyDamage for a boss that is hit
 ---@field onBossDamaged fun(unitID: UnitID, damage: number, attackerTeam: TeamID|nil) UnitDamaged callin
 ---@field onBossDestroyed fun(unitID: UnitID) UnitDestroyed callin, after forgetUnit: params bossesKilled, bossHealth, bossAnger, techAnger, bossFightStarted; the next round of an endless game, or gameOver and KillTeam
@@ -342,7 +332,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field onUnitDamaged fun(unitID: UnitID, unitDefID: UnitDefID, unitTeam: TeamID, attackerID: UnitID|nil, attackerDefID: UnitDefID|nil, attackerTeam: TeamID|nil) UnitDamaged callin: SKIRMISH, COWARD, BERSERK, ordered at once
 ---
 --- debug.lua
----@field debugCommand fun(cmd: string, line: string, words: string[], playerID: PlayerID) chat action `pve` of the gadget
+---@field debugCommand fun(cmd: string, line: string, words: string[], playerID: PlayerID): boolean chat action `pve` of the gadget
 
 --------------------------------------------------------------------------------
 
@@ -369,22 +359,15 @@ return function(modeRow, config, budgets)
 		options = options,
 		budgets = budgets,
 		mode = {},
-		gaiaTeamID = Spring.GetGaiaTeamID(),
 		pveTeamID = BAR.Utilities[modeRow.teamID](),
 		pveAllyTeamID = BAR.Utilities[modeRow.allyTeamID](),
 		isStatic = {},
-		isBurrowDef = {},
 		isBossDef = {},
 
 		frame = frame,
 		gameSeconds = frame / 30,
 		timeOffset = 0,
 		gameOver = false,
-
-		startTeamCount = 0,
-		deadTeamCount = 0,
-		waveTeamCount = 0,
-		limitTeamCount = 0,
 
 		mobileUnits = SetListUtilities.NewSetList(),
 		heldUnits = {},
@@ -401,9 +384,11 @@ return function(modeRow, config, budgets)
 		idleSweep = WorkQueue.newSweep("pveIdleSweep", budgets.idleUnitsPeriod),
 		squadSweep = WorkQueue.newSweep("pveSquadSweep", budgets.squadsPeriod),
 
+		waveTeamCount = 0,
+		limitTeamCount = 0,
 		techAnger = 0,
 		bossAnger = 0,
-		bossTime = 0,
+		bossSecond = 0,
 		playerAggression = 0,
 		bossAngerAggressionLevel = 0,
 		difficultyCounter = config.difficulty,

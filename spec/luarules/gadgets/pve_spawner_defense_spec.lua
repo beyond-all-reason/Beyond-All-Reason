@@ -117,10 +117,10 @@ describe("pve spawner gadget", function()
 		local game ---@type PveGame
 		local pve ---@type PveContext
 
-		local function start(changes)
+		local function start(changes, engine)
 			local options = table.copy(OPTIONS)
 			table.mergeInPlace(options, changes or {})
-			game = PveSupport.newGame("raptors", { options = options })
+			game = PveSupport.newGame("raptors", { options = options, engine = engine })
 			pve = game.pve
 			for i = 1, 6 do
 				game:createUnit("armsolar", 300 * i, 900, PLAYER_TEAM)
@@ -146,7 +146,7 @@ describe("pve spawner gadget", function()
 		it("sends waves, a boss, and starts over three times, each time with the next settings", function()
 			start({ raptor_endless = true })
 			for round = 1, 3 do
-				local firstEvent, bossTime = #game.events + 1, pve.bossTime
+				local firstEvent, bossTime = #game.events + 1, pve.bossSecond
 				local bossID = runToBoss()
 				assert.equal(1, game.rulesParams.BossFightStarted)
 				local seen = eventsOf(firstEvent)
@@ -163,14 +163,21 @@ describe("pve spawner gadget", function()
 				}) do
 					assert.equal(0, game.rulesParams[name], name)
 				end
-				assert.is_true(pve.bossTime > game.frame / 30 and pve.bossTime ~= bossTime)
+				assert.is_true(pve.bossSecond > game.frame / 30 and pve.bossSecond ~= bossTime)
 				assert.near(1 + 0.25 * round, pve.config.healthMod / pve.config.difficultyParameters[6].healthMod, 0.3)
 			end
 		end)
 
-		it("ends with the last boss: teams die once, and nothing is spawned afterwards", function()
-			start()
+		it("ends with the last boss: teams die once, and nothing is spawned afterwards but its egg", function()
+			local eggs = {}
+			start(nil, {
+				CreateFeature = function(name)
+					eggs[#eggs + 1] = name
+				end,
+			})
 			local bossID = runToBoss()
+			game:runTo(game.frame + 60) -- no other egg waits
+			local eggsBefore = #eggs
 			game:destroyUnit(bossID, game.commanderID)
 			assert.is_number(pve.gameOver)
 			assert.is_true(game.deadTeams[PVE_TEAM])
@@ -179,6 +186,8 @@ describe("pve spawner gadget", function()
 			game:runTo(game.frame + 600)
 			assert.equal(created, #game.created)
 			assert.equal(orders, #game.orders)
+			assert.equal(eggsBefore + 1, #eggs)
+			assert.is_truthy(eggs[#eggs]:find("raptor_egg_l_", 1, true))
 		end)
 
 		it("goes on after a reload with what stands on the map", function()
@@ -193,20 +202,47 @@ describe("pve spawner gadget", function()
 			assert.same(mobileUnits, table.toSet(pve.mobileUnits.list))
 			assert.same({ [bossID] = true }, pve.bossIDs)
 			assert.equal(1, pve.nSpawnedBosses)
-			assert.equal(1, pve.startTeamCount)
+			assert.equal(1, pve.limitTeamCount)
 			local targets = {}
 			for _ = 1, 200 do
 				targets[select(4, pve.getRandomEnemyPos())] = true
 			end
 			assert.is_true(targets[solar])
 
+			for unitID in pairs(mobileUnits) do
+				game.units[unitID].commands = 0
+			end
 			local created = #game.created
 			game:runTo(game.frame + 1800)
 			assert.is_true(#game.created > created) -- waves go on
 			assert.equal(1, pve.nSpawnedBosses)
+			local alive = 0
 			for unitID in pairs(mobileUnits) do
-				assert.is_true(game.units[unitID] == nil or game.units[unitID].commands > 0) -- they have orders again
+				local unit = game.units[unitID]
+				if unit then
+					alive = alive + 1
+					assert.is_true(unit.commands > 0, unit.def.name) -- they get orders again
+				end
 			end
+			assert.is_true(alive > 10)
+		end)
+
+		it("needs the death of every boss that it finds after a reload", function()
+			start({ raptor_endless = true })
+			local first = runToBoss()
+			local second = game:createUnit("raptor_queen_epic", 3000, 3000, PVE_TEAM) -- with cheats
+			game:reload()
+			pve = game.pve
+			assert.same({ [first] = true, [second] = true }, pve.bossIDs)
+			game:runTo(game.frame + 60)
+			game:destroyUnit(first, game.commanderID)
+			assert.equal(1, pve.endlessLoopCounter)
+			assert.equal(1, game.rulesParams.BossFightStarted)
+			game:runTo(game.frame + 60)
+			game:destroyUnit(second, game.commanderID)
+			assert.equal(2, pve.endlessLoopCounter)
+			assert.equal(0, game.rulesParams.BossFightStarted)
+			game:runTo(game.frame + 60)
 		end)
 
 		it("reads the start box, also after a reload", function()
@@ -328,9 +364,8 @@ describe("pve spawner gadget", function()
 			"updateSpawnBox",
 			"SpawnMinions",
 		}
-		local BEFORE = { "announceFirstWave" }
-		local AFTER =
-			{ "manageAllSquads", "updateIdleUnits", "mode", "searchPositions", "killQueued", "SpawnFromQueue" }
+		local BEFORE = { "mode", "announceFirstWave" }
+		local AFTER = { "manageAllSquads", "updateIdleUnits", "searchPositions", "killQueued", "SpawnFromQueue" }
 		for _, names in ipairs({ EACH_SECOND, BEFORE, AFTER, { "spawnCreepStructuresWave", "orderUnit" } }) do
 			for _, name in ipairs(names) do
 				local function record()
@@ -373,7 +408,7 @@ describe("pve spawner gadget", function()
 
 		game:callin("GameOver")
 		assert.equal(1350, pve.gameOver)
-		assert.same({}, framesCalls(1366))
+		assert.same({ "mode" }, framesCalls(1366))
 	end)
 
 	it("counts the game time on from what was skipped", function()
@@ -400,8 +435,11 @@ describe("pve spawner gadget", function()
 				end
 			end
 			pve.mode.onUnitDestroyed = record("mode")
-			for _, name in ipairs({ "onPveUnitDestroyed", "onBurrowDestroyed", "leaveSquad", "onBossDestroyed" }) do
+			for _, name in ipairs({ "onPveUnitDestroyed", "leaveSquad", "onBossDestroyed" }) do
 				pve[name] = record(name)
+			end
+			pve.onBurrowDestroyed = function()
+				calls[#calls + 1] = { "onBurrowDestroyed" }
 			end
 			pve.forgetBurrow = function(unitID)
 				calls[#calls + 1] = { "forgetBurrow", unitID, true }
@@ -416,7 +454,7 @@ describe("pve spawner gadget", function()
 			assert.same({
 				{ "mode", hive, true },
 				{ "onPveUnitDestroyed", hive, true },
-				{ "onBurrowDestroyed", hive, true },
+				{ "onBurrowDestroyed" },
 				{ "leaveSquad", hive, true },
 				{ "forgetBurrow", hive, true },
 				{ "onBossDestroyed", hive, false },
@@ -445,6 +483,54 @@ describe("pve spawner gadget", function()
 		end)
 	end)
 
+	it("tells its parts about hits that concern the PvE team, and about every hit on a boss", function()
+		local game = PveSupport.newGame("raptors", { files = {} })
+		local pve, calls = game.pve, {}
+		for _, name in ipairs({ "onUnitDamaged", "onUnitFought", "onBossDamaged" }) do
+			pve[name] = function(...)
+				calls[#calls + 1] = { name, ... }
+			end
+		end
+		local raptor = game:createUnit(RAPTOR, 2000, 2000, PVE_TEAM)
+		local queen = game:createUnit("raptor_queen_epic", 2000, 2000, PVE_TEAM)
+		local tank = game:createUnit("armpw", 2000, 2000, PLAYER_TEAM)
+		pve.bossIDs[queen] = true
+		local function hit(unitID, attackerID)
+			calls = {}
+			local unit, attacker = game.units[unitID], game.units[attackerID]
+			game:callin(
+				"UnitDamaged",
+				unitID,
+				unit.def.id,
+				unit.team,
+				50,
+				false,
+				3,
+				-1,
+				attackerID,
+				attacker.def.id,
+				attacker.team
+			)
+			return calls
+		end
+		local function reactions(unitID, attackerID)
+			local unit, attacker = game.units[unitID], game.units[attackerID]
+			return { "onUnitDamaged", unitID, unit.def.id, unit.team, attackerID, attacker.def.id, attacker.team }, {
+				"onUnitFought",
+				unitID,
+				attackerID,
+			}
+		end
+
+		assert.same({ reactions(raptor, tank) }, hit(raptor, tank))
+		assert.same({ reactions(tank, raptor) }, hit(tank, raptor))
+		assert.same({}, hit(tank, game.commanderID))
+		local reaction, fight = reactions(queen, tank)
+		assert.same({ reaction, fight, { "onBossDamaged", queen, 50, PLAYER_TEAM } }, hit(queen, tank))
+		game:transferUnit(queen, PLAYER_TEAM)
+		assert.same({ { "onBossDamaged", queen, 50, PLAYER_TEAM } }, hit(queen, tank))
+	end)
+
 	it("lets a mode define only the functions that context.lua declares", function()
 		local mode = PveSupport.newGame("raptors").pve.mode -- an unknown one in its file stops the load
 		assert.is_function(mode.onUnitDestroyed)
@@ -462,17 +548,20 @@ describe("pve spawner gadget", function()
 	end)
 
 	it("removes its start units and the other teams of its ally team at the start", function()
-		local OTHER_AI, killed, assigned = 7, {}, {}
+		local OTHER_AI, LUA_AI, killed, assigned = 7, 9, {}, {}
 		local game = PveSupport.newGame("raptors", {
 			files = {},
 			engine = {
 				GetTeamList = function(allyTeamID)
-					return allyTeamID == PVE_TEAM and { PVE_TEAM, OTHER_AI, 8 }
+					return allyTeamID == PVE_TEAM and { PVE_TEAM, OTHER_AI, 8, LUA_AI }
 						or allyTeamID and { allyTeamID }
 						or { 0, 1, 2 }
 				end,
 				GetTeamInfo = function(teamID)
 					return teamID, 0, false, teamID == PVE_TEAM or teamID == OTHER_AI, "", teamID > 2 and 1 or teamID, 1
+				end,
+				GetTeamLuaAI = function(teamID)
+					return teamID == PVE_TEAM and "RaptorsAI" or teamID == LUA_AI and "SimpleAI" or nil
 				end,
 				GetPlayerList = function()
 					return { 0, 1, 2 }
@@ -492,15 +581,16 @@ describe("pve spawner gadget", function()
 			},
 		})
 		local units = {}
-		for i, teamID in ipairs({ PVE_TEAM, OTHER_AI, 8 }) do
+		for i, teamID in ipairs({ PVE_TEAM, OTHER_AI, 8, LUA_AI }) do
 			units[i] = game:createUnit("armcom", 3000, 1000 * i, teamID)
 		end
 		game:runTo(1)
 		assert.same({ [1] = PVE_TEAM }, assigned)
 		table.sort(killed)
-		assert.same({ OTHER_AI, 8 }, killed)
+		assert.same({ OTHER_AI, 8, LUA_AI }, killed)
 		for _, unitID in ipairs(units) do
 			assert.is_true(game.units[unitID].isDead)
+			assert.same({ selfDestruct = false, reclaimed = true }, game.kills[unitID]) -- without an explosion
 		end
 		assert.is_nil(game.units[game.commanderID].isDead)
 	end)

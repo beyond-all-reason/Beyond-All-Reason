@@ -53,6 +53,7 @@ return function(pve)
 	for unitDefID, def in ipairs(UnitDefs) do
 		staggerMultiplier[unitDefID] = tonumber(def.customParams.bossstaggermultiplier) -- the engine lowercases the keys
 	end
+	local lastBoltFrame = {} ---@type table<UnitID, integer?> when a hit on a staggered boss showed one
 	local ownsStagger = {} -- its unit script does it, and another gadget writes the params
 	for unitDefID in pairs(pve.isBossDef) do
 		ownsStagger[unitDefID] = UnitDefs[unitDefID].customParams.ownstagger ~= nil
@@ -65,7 +66,7 @@ return function(pve)
 			if status.isDead then
 				totalMaxHealth = totalMaxHealth + (status.maxHealth or 0)
 			else
-				local health, maxHealth = GetUnitHealth(bossID)
+				local health, maxHealth = GetUnitHealth(bossID --[[@as UnitID]]) -- a number as text will do
 				if health then
 					isInfoChanged = isInfoChanged or status.health ~= health or status.maxHealth ~= maxHealth
 					status.health, status.maxHealth = health, maxHealth
@@ -120,30 +121,26 @@ return function(pve)
 		if isFirst then
 			spawnEscort()
 		end
+		pve.setRulesParam("bossHealth", pve.bossHealthPercentage) -- the interface shows it from now on
 		pve.setRulesParam("bossFightStarted", 1)
 		SetUnitAlwaysVisible(bossID, true)
 	end
 
 	-- Where a boss comes when there is no burrow: unseen, or not on radar at least, or just where it has room
+	local function hiddenFrom(...)
+		return {
+			area = "startbox",
+			tries = 90,
+			hideFrom = { ... },
+			flatRadius = 128,
+			hideRadius = config.burrowSize,
+			freeRadius = config.burrowSize * 0.25,
+			edgeRadius = 256,
+		}
+	end
 	local placement = {
-		{
-			area = "startbox",
-			tries = 90,
-			hideFrom = { "los", "air", "radar" },
-			flatRadius = 128,
-			hideRadius = config.burrowSize,
-			freeRadius = config.burrowSize * 0.25,
-			edgeRadius = 256,
-		},
-		{
-			area = "startbox",
-			tries = 90,
-			hideFrom = { "los", "air" },
-			flatRadius = 128,
-			hideRadius = config.burrowSize,
-			freeRadius = config.burrowSize * 0.25,
-			edgeRadius = 256,
-		},
+		hiddenFrom("los", "air", "radar"),
+		hiddenFrom("los", "air"),
 		{ area = "startbox", tries = 100, flatRadius = 128, freeRadius = 128, edgeRadius = 128 },
 	}
 	local isSearching = false
@@ -152,7 +149,7 @@ return function(pve)
 		if isSearching then
 			return
 		end
-		local bestScore, bestBurrowID = 0, nil
+		local bestScore, bestBurrowID = 0, nil ---@type integer, UnitID?
 		for burrowID in pairs(burrows) do
 			if not bossIDs[burrowID] then
 				local score = mRandom(1, 1000)
@@ -186,7 +183,7 @@ return function(pve)
 		end
 		for bossID in pairs(bossIDs) do
 			if mRandom() < config.spawnChance / MINION_CHANCE_DIVISOR then
-				local unitDefID = GetUnitDefID(bossID)
+				local unitDefID = GetUnitDefID(bossID) --[[@as UnitDefID]]
 				for _ = 1, rules.minionBursts * config.bossSpawnMult do
 					pve.queueMinions(bossID, unitDefID)
 				end
@@ -218,6 +215,7 @@ return function(pve)
 
 	local function strikeLightning(unitID, bolts, spread)
 		local x, y, z = GetUnitPosition(unitID)
+		---@cast x number
 		for _ = 1, bolts do
 			local boltX, boltZ = x + mRandom(-spread, spread), z + mRandom(-spread, spread)
 			if GG.SpawnEnvironmentalLightning then
@@ -301,9 +299,6 @@ return function(pve)
 		if weaponDefID == -1 and damage > 1 then
 			damage = 1
 		end
-		if pve.aliveBossesMaxHealth == 0 then -- found after a reload, less than a second ago
-			measureBosses()
-		end
 		damage = damage * PveFormulas.damageToBossMult(pve.bossHealthPercentage)
 
 		-- What hit one of the bosses before does less to all of them
@@ -331,7 +326,10 @@ return function(pve)
 		damage = PveFormulas.resistedDamage(damage, resistPercent, bossStagger.currentlyStaggered)
 		if bossStagger.currentlyStaggered then
 			bossStagger.CurrentTimer = bossStagger.CurrentTimer - (damage * STAGGER_TIME_PER_DAMAGE)
-			strikeLightning(unitID, 1, 500)
+			if lastBoltFrame[unitID] ~= pve.frame then -- hundreds of hits can come in one frame
+				lastBoltFrame[unitID] = pve.frame
+				strikeLightning(unitID, 1, 500)
+			end
 		end
 
 		resistance.damage = resistance.damage + PveFormulas.resistanceGain(damage, config.bossResistanceMult)
@@ -382,6 +380,7 @@ return function(pve)
 
 	function pve.onBossDestroyed(unitID)
 		bossIDs[unitID] = nil
+		lastBoltFrame[unitID] = nil
 		local status = statuses[tostring(unitID)]
 		status.isDead, status.health = true, 0
 		isInfoChanged = true

@@ -18,8 +18,7 @@ return function(pve)
 	local mathMax = math.max
 	local mathMin = math.min
 
-	local MAPSIZEX = Game.mapSizeX
-	local MAPSIZEZ = Game.mapSizeZ
+	local MAPSIZEX, MAPSIZEZ = Game.mapSizeX, Game.mapSizeZ ---@type integer, integer
 	local MAX_TRIES = 30 -- for a place next to a burrow
 	local MINION_CHANCE = 0.13 -- per second for each type of unit that has minions, multiplied by spawnChance
 	local MINION_COUNT = 4
@@ -67,9 +66,12 @@ return function(pve)
 
 	local function getBurrowSurface(burrowID)
 		local x, _, z = GetUnitPosition(burrowID)
+		---@cast x number
+		---@cast z number
 		return GetGroundHeight(x, z) > 0 and "land" or "sea"
 	end
 
+	---@return integer units
 	local function queueRandomSquad(burrowID, surface, canBeAir)
 		local anger = waveParameters.waveTechAnger
 		local airRandom = canBeAir and mRandom(1, 100) or 101
@@ -82,6 +84,7 @@ return function(pve)
 		return squad and pve.queueSquad(burrowID, squad) or 0
 	end
 
+	---@return integer units
 	local function queueHealers(burrowID, surface)
 		local healerChance = config.waveRules.healerChance or config.spawnChance
 		if healerChance < 1 and mRandom() > healerChance then
@@ -99,7 +102,8 @@ return function(pve)
 	local function newCommanderList(options)
 		local names = {}
 		for _, name in ipairs(table.sortedKeys(options or {})) do
-			if UnitDefNames[name] then
+			local def = UnitDefNames[name] ---@type UnitDef?
+			if def then
 				names[#names + 1] = name
 			end
 		end
@@ -117,6 +121,7 @@ return function(pve)
 		end
 	end
 
+	---@return integer units
 	local function queueCommander(burrowID, share)
 		if not hasCommanders then
 			return 0
@@ -158,7 +163,7 @@ return function(pve)
 		end
 	end
 
-	local timeOfLastLifeLoss = 0
+	local timeOfLastLifeLoss = 0 ---@type number second
 
 	function pve.tryWave()
 		local t = pve.gameSeconds
@@ -181,9 +186,9 @@ return function(pve)
 		local difficultyScale = 1 ---@type number?
 		if mode.difficultyScale then
 			difficultyScale = mode.difficultyScale()
-			if not difficultyScale then
-				return 0
-			end
+		end
+		if not difficultyScale then
+			return 0
 		end
 		PveConfig.chooseWaveType(waveParameters, config, waveParameters.waveTechAnger, pve.techAnger)
 		waveParameters.waveSizeMultiplier = waveParameters.waveSizeMultiplier
@@ -244,10 +249,11 @@ return function(pve)
 		return squadCounter + queueCommander(burrowID, 0.5)
 	end
 
-	local minionsOfDef = {}
+	local minionsOfDef = {} ---@type table<UnitDefID, string[]?>
 	for name, minions in pairs(config.minions) do
-		if UnitDefNames[name] then
-			minionsOfDef[UnitDefNames[name].id] = minions
+		local def = UnitDefNames[name] ---@type UnitDef?
+		if def then
+			minionsOfDef[def.id] = minions
 		end
 	end
 	local minionCallers = table.sortedKeys(minionsOfDef) -- unitDefIDs
@@ -264,8 +270,8 @@ return function(pve)
 			local unitDefID = minionCallers[i]
 			if GetTeamUnitDefCount(pveTeamID, unitDefID) > 0 and mRandom() < MINION_CHANCE * config.spawnChance then
 				local callers = GetTeamUnitsByDefs(pveTeamID, unitDefID)
-				if callers[1] then
-					pve.queueMinions(callers[mRandom(1, #callers)], unitDefID)
+				if callers and callers[1] then
+					pve.queueMinions(callers[mRandom(1, #callers)] --[[@as UnitID]], unitDefID)
 				end
 			end
 		end
@@ -310,6 +316,8 @@ return function(pve)
 		pve.spawnPending = pve.spawnPending - 1
 
 		local x, y, z = pve.getBurrowSpawnLoc(entry.burrow, probeUnit or unitDefID)
+		---@cast y number
+		---@cast z number
 		local unitID = x and pve.createUnit(unitDefID, x, y, z)
 		if unitID then
 			if not entry.squadID then

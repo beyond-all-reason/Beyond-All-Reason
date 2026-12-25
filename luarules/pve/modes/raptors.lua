@@ -49,6 +49,7 @@ return function(pve)
 	local eggQueue = WorkQueue.newQueue("pveEggQueue", EGGS_PER_FRAME, MAX_EGG_DELAY)
 	local eggSweep = WorkQueue.newSweep("pveEggSweep", DECAY_PERIOD)
 	local aliveEggs = SetListUtilities.NewSetList()
+	mode.queues = { eggQueue }
 
 	local eggOfDef = {} ---@type table<UnitDefID, RaptorEgg>
 	for unitDefID, def in ipairs(UnitDefs) do
@@ -93,23 +94,27 @@ return function(pve)
 
 	local function decayRandomEgg(eggID)
 		if mRandom(1, 2) == 1 then
-			SetFeatureHealth(eggID, GetFeatureHealth(eggID) - DECAY_DAMAGE, true)
+			local health = GetFeatureHealth(eggID) --[[@as number]]
+			SetFeatureHealth(eggID, health - DECAY_DAMAGE, true)
 		end
 	end
 
 	function mode.GameFrame()
-		WorkQueue.drain(eggQueue, spawnRandomEgg)
-		WorkQueue.sweep(eggSweep, aliveEggs.list, decayRandomEgg)
+		WorkQueue.drain(eggQueue, spawnRandomEgg) -- also after the end, for the last queen and who died with her
+		if not pve.gameOver then
+			WorkQueue.sweep(eggSweep, aliveEggs.list, decayRandomEgg)
+		end
 	end
 
-	function mode.onFeatureCreated(featureID, allyTeamID)
+	local function onFeatureCreated(featureID, allyTeamID)
 		if allyTeamID == pveAllyTeamID then
-			local featureDef = FeatureDefs[GetFeatureDefID(featureID)]
+			local featureDef = FeatureDefs[GetFeatureDefID(featureID)] --[[@as { name: string }]]
 			if featureDef.name:find("raptor_egg", 1, true) then
 				aliveEggs:Add(featureID)
 			end
 		end
 	end
+	mode.onFeatureCreated = onFeatureCreated
 
 	function mode.onFeatureDestroyed(featureID)
 		aliveEggs:Remove(featureID)
@@ -117,7 +122,7 @@ return function(pve)
 
 	function mode.rebuild()
 		for _, featureID in ipairs(Spring.GetAllFeatures()) do
-			mode.onFeatureCreated(featureID, Spring.GetFeatureAllyTeam(featureID))
+			onFeatureCreated(featureID, Spring.GetFeatureAllyTeam(featureID))
 		end
 	end
 end

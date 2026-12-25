@@ -67,7 +67,7 @@ describe("pve boss", function()
 				table.insert(calls[name], { ... })
 			end
 		end
-		local stagger = pve.bossStagger -- as applyDifficulty fills it
+		local stagger = pve.bossStagger -- as anger.lua fills it
 		stagger.Health, stagger.CurrentHealth = 1000, 999
 		stagger.Time, stagger.CurrentTimer = 6, 7
 		stagger.currentlyStaggered = false
@@ -186,6 +186,7 @@ describe("pve boss", function()
 		assert.equal(10000, pve.aliveBossesMaxHealth)
 		assert.equal(500, pve.timeOfLastWave)
 		assert.equal(1, game.rulesParams.BossFightStarted)
+		assert.equal(60, game.rulesParams.raptorQueenHealth) -- not a second later
 		assert.same({ true }, eventsOf("queen"))
 		assert.same({ [bossID] = true }, visible)
 		assert.same({ [bossID] = 0 }, experience)
@@ -262,15 +263,22 @@ describe("pve boss", function()
 		pve.SpawnBoss()
 		assert.equal(1, #calls.startSearch)
 		local search = calls.startSearch[1][1]
-		local tries, hidden = {}, {}
-		for i, step in ipairs(search.steps) do
-			assert.equal("startbox", step.area)
-			tries[i] = step.tries
-			hidden[i] = step.hideFrom and table.concat(step.hideFrom, " ") or ""
+		local function hiddenFrom(...)
+			return {
+				area = "startbox",
+				tries = 90,
+				hideFrom = { ... },
+				hideRadius = burrowSize,
+				flatRadius = 128,
+				freeRadius = burrowSize / 4,
+				edgeRadius = 256,
+			}
 		end
-		assert.same({ 90, 90, 100 }, tries)
-		assert.same({ "los air radar", "los air", "" }, hidden)
-		assert.equal(burrowSize, search.steps[1].hideRadius)
+		assert.same({
+			hiddenFrom("los", "air", "radar"),
+			hiddenFrom("los", "air"),
+			{ area = "startbox", tries = 100, flatRadius = 128, freeRadius = 128, edgeRadius = 128 },
+		}, search.steps)
 		assert.equal(0, search.spread) -- the box is not made smaller for a boss
 
 		search.fail()
@@ -417,13 +425,6 @@ describe("pve boss", function()
 				end)
 			)
 		end)
-
-		it("is known to the first hit after a reload", function()
-			local bossID = spawnBoss()
-			game.units[bossID].health = 3000
-			pve.aliveBossesMaxHealth, pve.bossHealthPercentage = 0, 0
-			assert.near(100 * (1 - 0.05), pve.resistDamage(bossID, 100, 5, idOf("hitter")), 1e-3)
-		end)
 	end)
 
 	it("remembers how much damage each player team did", function()
@@ -547,9 +548,13 @@ describe("pve boss", function()
 				{ bosses = 1, burst = 50, perSecond = 10 },
 				{ bosses = 40, burst = 7, perSecond = 7 },
 			}) do
-				local paralyzed = {}
+				local paralyzed, damaged = {}, {}
 				newGame({
 					engine = {
+						AddUnitDamage = function(unitID, damage, paralyzeTime)
+							assert.equal(0, damage)
+							damaged[unitID] = (damaged[unitID] or 0) + paralyzeTime
+						end,
 						SetUnitHealth = function(unitID, health)
 							if type(health) == "table" then
 								paralyzed[unitID] = health.paralyze
@@ -577,14 +582,45 @@ describe("pve boss", function()
 				pve.updateBossHealth()
 				assert.equal(0, bolts)
 				assert.is_true(isEach(0))
+				assert.same({}, damaged)
 
 				pve.bossStagger.CurrentHealth = 0
 				pve.updateBossHealth()
 				assert.is_true(isEach(16000000))
+				for bossID in pairs(pve.bossIDs) do
+					assert.equal(2 * 1600000, damaged[bossID]) -- the burst and the first second
+				end
 				assert.equal(case.bosses * (case.burst + case.perSecond), bolts) -- both in the first second
 				pve.updateBossHealth()
 				assert.equal(case.bosses * (case.burst + case.perSecond * 2), bolts)
 			end
+		end)
+
+		it("shows one bolt per frame for the hits on a boss while it is staggered", function()
+			local bolts = 0
+			game.env.GG.SpawnEnvironmentalLightning = function()
+				bolts = bolts + 1
+			end
+			pve.nTotalBosses = 2
+			local first, second = spawnBoss(), spawnBoss()
+			local function hit(bossID)
+				for _ = 1, 100 do
+					pve.resistDamage(bossID, 1, 5, idOf(H))
+				end
+			end
+			hit(first)
+			assert.equal(0, bolts)
+			pve.bossStagger.currentlyStaggered = true
+			hit(first)
+			assert.equal(1, bolts)
+			hit(second)
+			assert.equal(2, bolts)
+			hit(first)
+			assert.equal(2, bolts)
+			pve.frame = pve.frame + 1
+			hit(first)
+			assert.equal(3, bolts)
+			assert.near(300 * 2 * 0.95 * 0.0001, 7 - pve.bossStagger.CurrentTimer, 0.05) -- each hit shortens it
 		end)
 
 		it("are left to a boss that staggers itself", function()

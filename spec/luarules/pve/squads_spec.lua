@@ -38,7 +38,7 @@ describe("pve squads", function()
 	end
 
 	local function createUnits(count, name, x, z)
-		local unitIDs = {} ---@type UnitID[]
+		local unitIDs = {} ---@type table<integer, UnitID>
 		for i = 1, count do
 			unitIDs[i] = game:createUnit(name or RAPTOR, x or 2000, z or 2000, PVE_TEAM)
 		end
@@ -46,7 +46,7 @@ describe("pve squads", function()
 	end
 
 	---@return integer squadID
-	---@return integer[] unitIDs
+	---@return table<integer, UnitID> unitIDs
 	local function createSquad(count, role, name)
 		local unitIDs = createUnits(count, name)
 		local squadID = pve.createSquad({ units = { unpack(unitIDs) }, role = role })
@@ -132,6 +132,19 @@ describe("pve squads", function()
 			end
 		end)
 
+		it("send the units of a squad up to 256 elmos beside its goal", function()
+			local squadID = createSquad(400, "raid")
+			pve.squadCommanderGiveOrders(squadID, 2000, 100, 2000)
+			local xs, zs = {}, {}
+			for i, order in ipairs(ordersOf(4)) do
+				assertAround(2000, 2000, 256, order)
+				xs[i], zs[i] = order.params[1], order.params[3]
+			end
+			assert.equal(400, #xs)
+			assert.is_true(math.min(unpack(xs)) < 1760 and math.max(unpack(xs)) > 2240)
+			assert.is_true(math.min(unpack(zs)) < 1760 and math.max(unpack(zs)) > 2240)
+		end)
+
 		it("send the units of a squad with random targets to different ones", function()
 			for i = 1, 20 do
 				game:createUnit("armsolar", 200 * i, 3900, PLAYER_TEAM)
@@ -156,25 +169,32 @@ describe("pve squads", function()
 		end)
 
 		it("must be right when the game loads", function()
-			local function load(change)
-				newGame({ config = change })
-			end
-			assert.has_error(function()
-				load(function(config)
+			local mistakes = {
+				["raid has a wrong order: FLY"] = function(config)
 					config.squadRoles[1].order = "FLY"
-				end)
-			end)
-			assert.has_error(function()
-				load(function(config)
+				end,
+				["raid has a wrong target: sqaud"] = function(config)
+					config.squadRoles[1].target = "sqaud"
+				end,
+				["assault has a wrong target: nil"] = function(config)
+					config.squadRoles[2].target = nil
+				end,
+				["assault has a wrong life: nil"] = function(config)
+					config.squadRoles[2].life = nil
+				end,
+				["unknown role raider"] = function(config)
 					config.squadRoleOdds.raider = 5
-				end)
-			end)
-			assert.has_error(function()
-				load(function(config)
+				end,
+				["squadRoles has no raid"] = function(config)
 					table.remove(config.squadRoles, 1)
 					config.squadRoleOdds.raid = nil
-				end)
-			end)
+				end,
+			}
+			for expected, change in pairs(mistakes) do
+				local isLoaded, message = pcall(newGame, { config = change })
+				assert.is_false(isLoaded, expected)
+				assert.matches(expected, message, 1, true)
+			end
 		end)
 	end)
 
@@ -184,8 +204,11 @@ describe("pve squads", function()
 				local squad = squadRow(pve.createSquad({ units = createUnits(1), role = role, life = life }))
 				return { squad.squadRole, squad.squadLife, squad.squadRegrouping }
 			end
-			assert.same({ "raid", 10, false }, newSquad("raid"))
-			assert.same({ "healer", 100, false }, newSquad("healer"))
+			local lives = { raid = 10, assault = 10, healer = 100, artillery = 100, kamikaze = 100, aircraft = 100 }
+			assert.equal(table.count(lives), #pve.config.squadRoles)
+			for role, life in pairs(lives) do
+				assert.same({ role, life, false }, newSquad(role))
+			end
 			assert.same({ "raid", 999999, false }, newSquad("raid", 999999))
 
 			local regrouping = 0

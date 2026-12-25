@@ -19,7 +19,7 @@ end
 ---The game second at which tech anger leaves 0. A longer grace period does not hold it back.
 ---@param gracePeriod number seconds, with gracePeriodMult in it
 ---@param gracePeriodMult number the mod option
----@param pastFirstBoss boolean in an endless game
+---@param pastFirstBoss boolean only of an endless game
 ---@return number
 local function techAngerStart(gracePeriod, gracePeriodMult, pastFirstBoss)
 	if pastFirstBoss or gracePeriodMult <= 1 then

@@ -7,17 +7,19 @@ local HIVE = "raptor_hive"
 describe("pve debug commands", function()
 	local game ---@type PveGame
 	local pve ---@type PveContext
-	local lines ---@type string[]
-	local isCheating, isSpectator, messages
+	local lines ---@type string[] what the caller reads
+	local echoed ---@type string[] what everyone reads
+	local callerID ---@type PlayerID
+	local isCheating, isSpectator ---@type boolean, boolean
 
-	local function newGame(options)
-		lines, messages, isCheating, isSpectator = {}, {}, true, false
+	local function newGame()
+		lines, echoed, isCheating, isSpectator = {}, {}, true, false
 		game = PveSupport.newGame("raptors", {
 			files = { "debug" },
-			options = options,
 			engine = {
 				Echo = function(line)
 					lines[#lines + 1] = line
+					echoed[#echoed + 1] = line
 				end,
 				IsCheatingEnabled = function()
 					return isCheating
@@ -26,7 +28,8 @@ describe("pve debug commands", function()
 					return "tester", true, isSpectator, 0, 0
 				end,
 				SendMessageToPlayer = function(playerID, message)
-					messages[#messages + 1] = { playerID, message }
+					assert.equal(callerID, playerID)
+					lines[#lines + 1] = message
 				end,
 			},
 		})
@@ -34,14 +37,19 @@ describe("pve debug commands", function()
 			return playerID + 1000
 		end
 		pve = game.pve
+		pve.waveTeamCount, pve.limitTeamCount = 1, 1 -- as anger.lua counts them
 		game:runTo(1) -- the start units are gone
 	end
 
-	-- as the action handler of the gadgets calls it; returns what was printed
+	-- as the action handler of the gadgets calls it; returns what the caller reads
 	local function run(line, playerID)
-		lines = {}
-		assert.is_true(pve.debugCommand("pve", line, string.split(line), playerID or 3))
+		lines, echoed, callerID = {}, {}, playerID or 3
+		assert.is_true(game.chatActions.pve("pve", line, string.split(line), callerID))
 		return table.concat(lines, "\n")
+	end
+
+	local function assertRefused(line, playerID)
+		assert.equal("[pve] needs /cheat or the devhelpers permission", run(line, playerID))
 	end
 
 	local function assertPrints(expected, line)
@@ -55,41 +63,41 @@ describe("pve debug commands", function()
 
 	describe("run", function()
 		it("only with cheats, or for a spectator who has the permission and did not play", function()
-			assert.is_not.equal("", run("status"))
+			assertPrints("boss anger", "status")
 			isCheating = false
-			assert.equal("", run("status"))
-			assert.equal(3, messages[1][1])
+			assertRefused("status")
 
 			isSpectator = true
-			assert.equal("", run("status"))
+			assertRefused("status")
 			game.env.permissions = { devhelpers = { [1003] = true, tester = false } }
-			assert.is_not.equal("", run("status"))
-			assert.equal("", run("status", 4))
+			assertPrints("boss anger", "status")
+			assertRefused("status", 4)
 			game.env.permissions.devhelpers = { tester = true }
-			assert.is_not.equal("", run("status"))
+			assertPrints("boss anger", "status")
 
 			game.rulesParams.IsPlayerAccount1003 = true
-			assert.equal("", run("status"))
+			assertRefused("status")
 			game.rulesParams.IsPlayerAccount1003 = nil
 			isSpectator = false
-			assert.equal("", run("skip 5"))
+			assertRefused("skip 5")
 			assert.equal(0, pve.timeOffset)
 		end)
 
-		it("and answer", function()
-			for _, line in ipairs({
-				"status",
-				"queues",
-				"squad 1",
-				"squad unit 1",
-				"preview 50",
-				"skip 1",
-				"wave",
-				"boss",
-				"burrow",
-			}) do
+		it("and answer the caller alone, unless they change the game", function()
+			for _, line in ipairs({ "", "status", "queues", "squad 1", "squad unit 1", "preview 50", "skip", "wave" }) do
 				assert.is_not.equal("", run(line), line)
+				assert.same({}, echoed, line) -- "wave" is refused, there is no burrow
 			end
+			pve.burrows[1] = 0
+			for _, line in ipairs({ "skip 1", "wave", "boss", "burrow" }) do
+				run(line)
+				assert.equal(1, #echoed, line)
+			end
+		end)
+
+		it("until the gadget is removed", function()
+			game:callin("Shutdown")
+			assert.is_nil(game.chatActions.pve)
 		end)
 
 		it("or print the usage", function()
@@ -104,11 +112,17 @@ describe("pve debug commands", function()
 		end)
 
 		it("not after the game, when they would change it", function()
-			pve.SpawnBurrow = function()
-				error("called")
+			for _, name in ipairs({ "Wave", "SpawnBoss", "SpawnBurrow" }) do
+				pve[name] = function()
+					error("called")
+				end
 			end
+			pve.burrows[1] = 0
 			pve.gameOver = 5
-			assertPrints("over", "burrow")
+			for _, line in ipairs({ "wave", "skip 1", "boss", "burrow" }) do
+				assert.equal("[pve] the game is over", run(line), line)
+			end
+			assert.equal(0, pve.timeOffset)
 			assertPrints("GAME OVER", "status")
 		end)
 	end)
@@ -127,15 +141,21 @@ describe("pve debug commands", function()
 	end)
 
 	it("queues: prints what waits and how much is done per frame", function()
-		local push = VFS.Include("luarules/gadgets/include/work_queue.lua").push
+		local WorkQueue = VFS.Include("luarules/gadgets/include/work_queue.lua")
+		local push = WorkQueue.push
+		assert.is_nil(run("queues"):find("ofTheMode", 1, true))
+		pve.mode.queues = { WorkQueue.newQueue("ofTheMode", 2, 10) }
+		push(pve.mode.queues[1], 1)
+		assertPrints("ofTheMode: 1 waiting, up to 2 per frame", "queues")
 		for i = 1, 7 do
 			push(pve.orderQueue, i)
 			push(pve.deathQueue, i)
 		end
 		pve.deathQueue.minItems = 5
-		pve.spawnQueue[1], pve.spawnQueue[2], pve.spawnQueue[3] = {}, {}, {}
+		local entry = {} --[[@as PveSpawnEntry]]
+		pve.spawnQueue[1], pve.spawnQueue[2], pve.spawnQueue[3] = entry, entry, entry
 		pve.spawnQueueIndex, pve.spawnPending, pve.waveSpawnsPerFrame = 2, 31, 6
-		pve.searches[1] = {}
+		pve.searches[1] = {} --[[@as PvePositionSearch]]
 		assertPrints("pveOrderQueue: 7 waiting, up to 100 per frame", "queues")
 		assertPrints("pveDeathQueue: 7 waiting, up to 5 per frame", "queues")
 		assertPrints("31 units in 2 squads, 6 per frame", "queues")
@@ -143,7 +163,7 @@ describe("pve debug commands", function()
 	end)
 
 	it("squad: prints the squad by its number or by a unit", function()
-		local units = {}
+		local units = {} ---@type table<integer, UnitID>
 		for i = 1, 3 do
 			units[i] = game:createUnit(i == 3 and HIVE or RAPTOR, 2000, 2000, PVE_TEAM)
 			pve.unitSquadTable[units[i]] = 1
@@ -235,7 +255,7 @@ describe("pve debug commands", function()
 	end)
 
 	describe("wave", function()
-		local chosen
+		local chosen ---@type table<integer, table<string, any>>
 
 		before_each(function()
 			local PveConfig = VFS.Include("luarules/pve/config.lua")

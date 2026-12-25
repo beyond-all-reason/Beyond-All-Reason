@@ -15,7 +15,8 @@ local function loadPveConfig(random, echo)
 end
 
 describe("wave types", function()
-	local waveParameters, config, rolls, results
+	local waveParameters, config ---@type table<string, any>, table<string, any>
+	local rolls, results ---@type string[], number[]
 	local PveConfig = loadPveConfig(function(low, high)
 		rolls[#rolls + 1] = low and low .. " to " .. high or "chance"
 		return assert(table.remove(results, 1), "a roll too many")
@@ -234,6 +235,14 @@ describe("wave types", function()
 		assertRejected("earlyWave has no belowAnger", function(_, rules)
 			rules.earlyWave = { multiplierPerAnger = 1, waveSpecialPercentage = 0, waveAirPercentage = 0 }
 		end)
+		assertRejected("offWave has an unknown field healer", function(_, rules)
+			rules.offWave = { air = true, healer = true }
+		end)
+		assertRejected("offWave has a wrong air", function(_, rules)
+			rules.offWave = { air = 5, healers = true }
+		end)
+		config.waveRules.offWave = { air = true, healers = false }
+		start(5, 7)
 	end)
 end)
 
