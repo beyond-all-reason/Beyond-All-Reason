@@ -1,8 +1,8 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
-local function evaluate(trigger, context)
-	context.EvaluateMetric(trigger, GG['MissionAPI'].Variables[trigger.parameters.key])
+local function evaluate(condition, context)
+	context.EvaluateMetric(condition, GG['MissionAPI'].Variables[condition.parameters.key])
 end
 
 return {
@@ -12,12 +12,12 @@ return {
 		{ name = 'key', required = true, type = ParameterTypes.VariableKey },
 	},
 	callins = {
-		VariablesInitialized = function(trigger, triggerID, context)
-			evaluate(trigger, context)
+		VariablesInitialized = function(condition, context)
+			evaluate(condition, context)
 		end,
-		VariableWritten = function(trigger, triggerID, context, key)
-			if trigger.parameters.key == key then
-				evaluate(trigger, context)
+		VariableWritten = function(condition, context, key)
+			if condition.parameters.key == key then
+				evaluate(condition, context)
 			end
 		end,
 	},

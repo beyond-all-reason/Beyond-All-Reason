@@ -23,10 +23,6 @@ function widget:GetInfo()
 	}
 end
 
-if Spring.GetModOptions and Spring.GetModOptions().beta_tractorbeam == true then
-	return false
-end
-
 -- Localized functions for performance
 local tableInsert = table.insert
 local tableSort = table.sort
@@ -323,6 +319,11 @@ local function distributeTargetsToTransports(transports, targets)
 	return passengerAssignments
 end
 
+-- Tractor beam transports seat, claim and queue their passengers their own way.
+if Spring.GetModOptions and Spring.GetModOptions().beta_tractorbeam then
+	distributeTargetsToTransports = VFS.Include("luaui/Include/tractor_load_split.lua")
+end
+
 ---------------------------------------------------------------------------------------
 --- End of transport logic
 ---------------------------------------------------------------------------------------
@@ -333,7 +334,7 @@ local function sortTargetsByDistance(selectedUnits, filteredTargets, closestFirs
 		local positionA, positionB
 
 		-- Have to convert back to featureId
-		if targetIdA > Game.maxUnits then
+		if targetIdA >= Game.maxUnits then
 			positionA = toPositionTable(spGetFeaturePosition(targetIdA - Game.maxUnits))
 			positionB = toPositionTable(spGetFeaturePosition(targetIdB - Game.maxUnits))
 		else
@@ -421,7 +422,7 @@ end
 
 --- Each transport picks one target. Every selected unit is a transport by this point.
 local function loadUnitsHandler(cmdId, selectedUnits, filteredTargets, options)
-	local passengerAssignments = distributeTargetsToTransports(selectedUnits, filteredTargets)
+	local passengerAssignments = distributeTargetsToTransports(selectedUnits, filteredTargets, options.shift)
 	-- distributeTargetsToTransports already sorted the targets so no sortTargetsByDistance call here
 	for transportId, targetIds in pairs(passengerAssignments) do
 		giveOrders(cmdId, { transportId }, targetIds, options)
@@ -436,13 +437,9 @@ end
 ---@field splitStrategy function? Pins the split strategy instead of choosing it by selection size.
 
 local function commandConfig(targetTypes, targetAllegiance, capableDefs, handler, splitStrategy)
-	local allowedTargetTypes = {}
-	for _, targetType in ipairs(targetTypes) do
-		allowedTargetTypes[targetType] = true
-	end
 	local config = {} --- @type CommandConfig
 	config.handle = handler or defaultHandler
-	config.allowedTargetTypes = allowedTargetTypes
+	config.allowedTargetTypes = table.toSet(targetTypes)
 	config.targetAllegiance = targetAllegiance
 	config.capableDefs = capableDefs
 	config.splitStrategy = splitStrategy
@@ -586,6 +583,62 @@ end
 -- from the ground-space area center can pick a different object for aircraft.
 local areaStart
 
+local MINIMAP_FEATURE_PIXELS = 8 -- how far from the cursor a feature is found on the minimap
+local WORLD_SEARCH_RADIUS = 60 -- how far from an area's center its target is found outside the view
+
+local function findNearest(x, z, objectIDs, getPosition, isHidden)
+	local nearestID, nearestDistSq
+	for _, objectID in ipairs(objectIDs) do
+		local objectX, _, objectZ = getPosition(objectID)
+		if objectX and not (isHidden and isHidden(objectID)) then
+			local dx, dz = objectX - x, objectZ - z
+			local distSq = dx * dx + dz * dz
+			if not nearestDistSq or distSq < nearestDistSq then
+				nearestID, nearestDistSq = objectID, distSq
+			end
+		end
+	end
+	return nearestID, nearestDistSq
+end
+
+local function findNearestFeature(x, z, radius)
+	local shroud = WG.shroud
+	local isHidden = shroud and shroud.active and shroud.isFeatureHidden
+	return findNearest(x, z, spGetFeaturesInCylinder(x, z, radius), spGetFeaturePosition, isHidden)
+end
+
+-- An area drawn in a PIP can be outside the view, where no screen ray reaches its center.
+local function findTargetInWorld(x, z, command)
+	local unitID, unitDistSq, featureID, featureDistSq
+	if command.allowedTargetTypes[UNIT] then
+		local units = spGetUnitsInCylinder(x, z, WORLD_SEARCH_RADIUS, command.targetAllegiance)
+		unitID, unitDistSq = findNearest(x, z, units, spGetUnitPosition)
+	end
+	if command.allowedTargetTypes[FEATURE] then
+		featureID, featureDistSq = findNearestFeature(x, z, WORLD_SEARCH_RADIUS)
+	end
+	if featureID and not (unitID and unitDistSq <= featureDistSq) then
+		return FEATURE, featureID
+	elseif unitID then
+		return UNIT, unitID
+	end
+end
+
+-- A trace through the minimap returns a unit or the ground, never a feature.
+local function traceMinimapFeature(x, y)
+	local _, position = spTraceScreenRay(x, y, true, true)
+	local _, _, sizeX, sizeY = Spring.GetMiniMapGeometry()
+	if not (position and sizeX and sizeX > 0 and sizeY > 0) then
+		return
+	end
+	local elmosPerPixel = mathMax(Game.mapSizeX, Game.mapSizeZ) / mathMax(sizeX, sizeY)
+	local radius = MINIMAP_FEATURE_PIXELS * elmosPerPixel
+	local nearestID = findNearestFeature(position[1], position[3], radius)
+	if nearestID then
+		return FEATURE, nearestID
+	end
+end
+
 function widget:MousePress(x, y, button)
 	areaStart = nil
 	if button ~= 1 and button ~= 3 then
@@ -593,8 +646,21 @@ function widget:MousePress(x, y, button)
 	end
 	local _, commandID = Spring.GetActiveCommand()
 	local command = allowedCommands[commandID]
-	if command and command.allowedTargetTypes[UNIT] then
-		local targetType, targetID = spTraceScreenRay(x, y)
+	if not command then
+		return false
+	end
+	local allowedTargetTypes = command.allowedTargetTypes
+	if allowedTargetTypes[UNIT] then
+		-- through the minimap when the cursor is over it
+		local targetType, targetID = spTraceScreenRay(x, y, false, true)
+		areaStart = { commandID = commandID, button = button, targetType = targetType, targetID = targetID }
+	end
+	if
+		allowedTargetTypes[FEATURE]
+		and not (areaStart and areaStart.targetType == UNIT)
+		and Spring.IsAboveMiniMap(x, y)
+	then
+		local targetType, targetID = traceMinimapFeature(x, y)
 		areaStart = { commandID = commandID, button = button, targetType = targetType, targetID = targetID }
 	end
 	return false
@@ -640,9 +706,11 @@ function widget:CommandNotify(cmdId, params, options)
 	local targetType, targetId
 	if start and start.commandID == cmdId and start.button == (options.right and 3 or 1) then
 		targetType, targetId = start.targetType, start.targetID
-	else
+	elseif Spring.IsSphereInView(cmdX, cmdY, cmdZ) then
 		local mouseX, mouseY = spWorldToScreenCoords(cmdX, cmdY, cmdZ)
 		targetType, targetId = spTraceScreenRay(mouseX, mouseY)
+	else
+		targetType, targetId = findTargetInWorld(cmdX, cmdZ, currentCommand)
 	end
 
 	if not currentCommand.allowedTargetTypes[targetType] then

@@ -7,7 +7,14 @@ local env = MissionSpecEnv.new()
 MissionApiBuilder.new():Install()
 
 local actions = MissionSpecEnv.include(env, "luarules/mission_api/actions/campaign_ai/squad_settings.lua")
-local setSquadRetreatThreshold, setSquadTarget, setSquadEscort = actions[1], actions[2], actions[3]
+local setSquadRetreatThreshold = actions[1]
+local setSquadGatherPoint = actions[2]
+local setSquadTarget = actions[3]
+local setSquadEscort = actions[4]
+local setSquadRoute = actions[5]
+local setSquadPatrol = actions[6]
+local setSquadRegatherDelay = actions[7]
+
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
 local TEAM_ID = 3
@@ -51,11 +58,23 @@ describe("mission_api.actions.squad_settings", function()
 			SetSquadRetreat = function(...)
 				sent[#sent + 1] = { "retreat", ... }
 			end,
+			SetSquadGatherPoint = function(...)
+				sent[#sent + 1] = { "gather point", ... }
+			end,
 			SetSquadTarget = function(...)
 				sent[#sent + 1] = { "target", ... }
 			end,
 			SetSquadEscort = function(...)
 				sent[#sent + 1] = { "escort", ... }
+			end,
+			SetSquadRoute = function(...)
+				sent[#sent + 1] = { "route", ... }
+			end,
+			SetSquadPatrol = function(...)
+				sent[#sent + 1] = { "patrol", ... }
+			end,
+			SetSquadRegatherDelay = function(...)
+				sent[#sent + 1] = { "regather delay", ... }
 			end,
 		}
 	end)
@@ -92,6 +111,47 @@ describe("mission_api.actions.squad_settings", function()
 
 		it("sends nothing for a squad that is not live", function()
 			setSquadRetreatThreshold.actionFunction("raiders", 0.3)
+			assert.are.same({}, sent)
+		end)
+	end)
+
+	describe("SetSquadGatherPoint", function()
+		it("declares its type and parameters", function()
+			assert.are.same({
+				type = "SetSquadGatherPoint",
+				squadName = "SquadName!",
+				position = "Position",
+				gatherRange = "Quantity",
+				requiresOneOf = { "position", "gatherRange" },
+			}, summarizeSchema(setSquadGatherPoint))
+		end)
+
+		it("moves where a squad that is still gathering gathers", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadGatherPoint.actionFunction("raiders", { x = 4300, z = 1600 }, 600)
+			assert.are.same({ { "gather point", squadID, 4300, 1600, 600, false, TEAM_ID } }, sent)
+		end)
+
+		it("tells the AI when the squad has its units", function()
+			local squadID = assembledSquad("raiders")
+			setSquadGatherPoint.actionFunction("raiders", { x = 4300, z = 1600 }, 600)
+			assert.are.same({ { "gather point", squadID, 4300, 1600, 600, true, TEAM_ID } }, sent)
+		end)
+
+		it("keeps the gather range when only a position is given", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadGatherPoint.actionFunction("raiders", { x = 4300, z = 1600 })
+			assert.are.same({ { "gather point", squadID, 4300, 1600, nil, false, TEAM_ID } }, sent)
+		end)
+
+		it("keeps the position when only a gather range is given", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadGatherPoint.actionFunction("raiders", nil, 600)
+			assert.are.same({ { "gather point", squadID, nil, nil, 600, false, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing for a squad that is not live", function()
+			setSquadGatherPoint.actionFunction("raiders", { x = 4300, z = 1600 }, 600)
 			assert.are.same({}, sent)
 		end)
 	end)
@@ -164,6 +224,82 @@ describe("mission_api.actions.squad_settings", function()
 		it("sends nothing for a name no unit has", function()
 			assembledSquad("raiders")
 			setSquadEscort.actionFunction("raiders", "ghost")
+			assert.are.same({}, sent)
+		end)
+	end)
+
+	describe("SetSquadRoute", function()
+		it("declares its type and parameters", function()
+			assert.are.same(
+				{ type = "SetSquadRoute", squadName = "SquadName!", positions = "Positions!" },
+				summarizeSchema(setSquadRoute)
+			)
+		end)
+
+		it("sends an assembled squad the x and z of each position in order", function()
+			local squadID = assembledSquad("raiders")
+			setSquadRoute.actionFunction("raiders", { { x = 4300, z = 1600 }, { x = 4500, y = 90, z = 1800 } })
+			assert.are.same({ { "route", squadID, { 4300, 1600, 4500, 1800 }, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing to a squad that is still gathering", function()
+			squads.Define("raiders", TEAM_ID)
+			setSquadRoute.actionFunction("raiders", { { x = 4300, z = 1600 }, { x = 4500, z = 1800 } })
+			assert.are.same({}, sent)
+		end)
+	end)
+
+	describe("SetSquadPatrol", function()
+		it("declares its type and parameters", function()
+			assert.are.same(
+				{ type = "SetSquadPatrol", squadName = "SquadName!", positions = "Positions!" },
+				summarizeSchema(setSquadPatrol)
+			)
+		end)
+
+		it("sends an assembled squad the x and z of each position in order", function()
+			local squadID = assembledSquad("raiders")
+			setSquadPatrol.actionFunction("raiders", { { x = 4300, z = 1600 }, { x = 4500, y = 90, z = 1800 } })
+			assert.are.same({ { "patrol", squadID, { 4300, 1600, 4500, 1800 }, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing to a squad that is still gathering", function()
+			squads.Define("raiders", TEAM_ID)
+			setSquadPatrol.actionFunction("raiders", { { x = 4300, z = 1600 }, { x = 4500, z = 1800 } })
+			assert.are.same({}, sent)
+		end)
+	end)
+
+	describe("SetSquadRegatherDelay", function()
+		it("declares its type and parameters", function()
+			assert.are.same({
+				type = "SetSquadRegatherDelay",
+				squadName = "SquadName!",
+				seconds = "Quantity!",
+				variance = "Quantity",
+			}, summarizeSchema(setSquadRegatherDelay))
+		end)
+
+		it("sets the delay and its variance of a squad that is still gathering", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadRegatherDelay.actionFunction("raiders", 20, 5)
+			assert.are.same({ { "regather delay", squadID, 20, 5, TEAM_ID } }, sent)
+		end)
+
+		it("sets the delay of an assembled squad", function()
+			local squadID = assembledSquad("raiders")
+			setSquadRegatherDelay.actionFunction("raiders", 20, 5)
+			assert.are.same({ { "regather delay", squadID, 20, 5, TEAM_ID } }, sent)
+		end)
+
+		it("waits exactly the delay when no variance is given", function()
+			local squadID = squads.Define("raiders", TEAM_ID)
+			setSquadRegatherDelay.actionFunction("raiders", 20)
+			assert.are.same({ { "regather delay", squadID, 20, 0, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing for a squad that is not live", function()
+			setSquadRegatherDelay.actionFunction("raiders", 20, 5)
 			assert.are.same({}, sent)
 		end)
 	end)

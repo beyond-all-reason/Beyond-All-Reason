@@ -4,6 +4,7 @@ local claimRadius = 250 * 2.3 -- the radius about your own startpoint which the 
 local claimRadius2 = 250 * 1.5 -- as above, but for continuous metal dist instead of spots
 local claimHeight = 300 -- the height difference relative your own startpoint in which, within the claimRadius, the startpoint guesser regards you as claiming mexes (coms can build up a cliff ~200 high but not much more).
 local walkRadius = 250 * 3 -- the radius outside of the startbox that we regard as being able to walk to a mex on
+local spawnSpacing = 350 -- tooCloseToSpawn in game_initial_spawn
 
 local mathAbs = math.abs
 local mathAtan = math.atan
@@ -11,8 +12,10 @@ local mathAcos = math.acos
 local mathSqrt = math.sqrt
 local mathFloor = math.floor
 local mathMax = math.max
+local mathMin = math.min
 local mathClamp = math.clamp
 local spGetGroundHeight = Spring.GetGroundHeight
+local spGetMetalAmount = Spring.GetMetalAmount
 
 local PolygonLib = require("common/lib_polygon")
 local StartboxLib = require("luarules/gadgets/include/startbox_utilities")
@@ -142,6 +145,42 @@ function IsSteep(x, z)
 	end
 end
 
+local function IsTaken(x, z, startPointTable)
+	for _, startpoint in pairs(startPointTable) do
+		local dx, dz = x - startpoint[1], z - startpoint[2]
+		if dx * dx + dz * dz <= spawnSpacing * spawnSpacing then
+			return true
+		end
+	end
+
+	return false
+end
+
+local spreadDirections = { { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 } }
+
+-- Returns the point itself when it is free or no free one was found.
+local function SpreadFromTaken(allyID, x, z, xmin, zmin, xmax, zmax, startPointTable)
+	if not IsTaken(x, z, startPointTable) then
+		return x, z
+	end
+
+	for radius = 400, mathMax(xmax - xmin, zmax - zmin), 400 do
+		for i = 1, #spreadDirections do
+			local sx = x + spreadDirections[i][1] * radius
+			local sz = z + spreadDirections[i][2] * radius
+			if
+				IsInStartbox(allyID, sx, sz, xmin, zmin, xmax, zmax)
+				and not IsSteep(sx, sz)
+				and not IsTaken(sx, sz, startPointTable)
+			then
+				return sx, sz
+			end
+		end
+	end
+
+	return x, z
+end
+
 function GuessOne(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 	-- guess based on metal spots within startbox --
 
@@ -204,7 +243,12 @@ function GuessOne(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 			if not IsSteep(nx, nz) and dist < bestDist then
 				bx = nx
 				bz = nz
+				bestDist = dist
 			end
+		end
+
+		if bx >= 0 then
+			bx, bz = SpreadFromTaken(allyID, bx, bz, xmin, zmin, xmax, zmax, startPointTable)
 		end
 
 		return bx, bz
@@ -286,9 +330,9 @@ function GuessOne(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 	end
 
 	-- if it wasn't possible to find a nearest free spot
-	if nx == nil or nx == bx or nz == nil or nz == bz then
+	if nx == nil or (nx == bx and nz == bz) then
 		nx = bx + 1
-		nz = bx + 1
+		nz = bz + 1
 	end
 
 	-- move slightly towards nearest from best
@@ -299,8 +343,8 @@ function GuessOne(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 	local x = bx + disp * dispx
 	local z = bz + disp * dispz
 
-	-- if the terrain nearby was too steep, just start on the mex (-> assume mex is passable)
-	if IsSteep(x, z) then
+	-- if the terrain nearby was too steep or outside the box, just start on the mex (-> assume mex is passable)
+	if IsSteep(x, z) or not IsInStartbox(allyID, x, z, xmin, zmin, xmax, zmax) then
 		x = bx
 		z = bz
 	end
@@ -308,7 +352,7 @@ function GuessOne(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 	return x, z
 end
 
-function GuessTwo(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable) --TODO: make this more efficient, atm it akes 1-2 sec to run
+function GuessTwo(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 	-- search over metal map and find a point with a reasonable amount of non-claimed metal near to it
 	local mmapx, mmapz = Spring.GetMetalMapSize() -- metal map cords * 16 = world coords
 	local xres = mathMax(1, mathFloor(mmapx / 16))
@@ -316,14 +360,16 @@ function GuessTwo(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable) --TOD
 
 	local points = {} --possible startpoints point[id] = {x,z,metal}, grid over metalmap of sidelength res
 	local pointCount = 0
+	local minX, maxX, minZ, maxZ = mmapx, 0, mmapz, 0
 	local x = xres
 	local z = zres
 	while true do --i hate lua
-		local y = spGetGroundHeight(x * 16, z * 16)
 		local isWithinStartBox = IsInStartbox(allyID, 16 * x, 16 * z, xmin, zmin, xmax, zmax)
 		if isWithinStartBox then
 			pointCount = pointCount + 1
-			points[pointCount] = { x = x, y = y, z = z, m = 0 }
+			points[pointCount] = { x = x, y = spGetGroundHeight(x * 16, z * 16), z = z, m = 0 }
+			minX, maxX = mathMin(minX, x), mathMax(maxX, x)
+			minZ, maxZ = mathMin(minZ, z), mathMax(maxZ, z)
 		end
 		x = x + xres
 		if x > mmapx then
@@ -339,51 +385,74 @@ function GuessTwo(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable) --TOD
 	local xres2 = mathMax(1, mathFloor(xres / 4))
 	local zres2 = mathMax(1, mathFloor(zres / 4))
 	local claimRadius2Sq = claimRadius2 * claimRadius2
-	local claimRadius2Div16Sq = (claimRadius2 / 16) * (claimRadius2 / 16)
-	for x = 1, mmapx, xres2 do
-		for z = 1, mmapz, zres2 do
-			-- is this metal already claimed?
-			local isFree = true
-			for _, startpoint in pairs(startPointTable) do -- we avoid enemy startpoints too, to prevent unnecessary explosions and to deal with the case of having no startboxes
-				local sx, sz = startpoint[1], startpoint[2]
-				local sy = spGetGroundHeight(sx, sz)
-				local y = spGetGroundHeight(x * 16, z * 16)
-				local isWithinClaimRadius = (
-					(sx - x * 16) * (sx - x * 16) + (sz - z * 16) * (sz - z * 16) <= claimRadius2Sq
-				)
-				local isWithinClaimHeight = (mathAbs(sy - y) <= claimHeight)
-				if isWithinClaimRadius and isWithinClaimHeight then
-					isFree = false
-					break
-				end
-			end
+	local claimRadius2Div16 = claimRadius2 / 16
+	local claimRadius2Div16Sq = claimRadius2Div16 * claimRadius2Div16
 
-			-- if it is, add this metal into points
-			local m = Spring.GetMetalAmount(x, z)
-			if isFree and m > 0.1 then
+	local startPointHeights = {}
+	for id, startpoint in pairs(startPointTable) do
+		startPointHeights[id] = spGetGroundHeight(startpoint[1], startpoint[2])
+	end
+
+	local function firstSample(pos, step) -- last sample at or before the reach of pos
+		return 1 + mathMax(0, mathFloor((pos - claimRadius2Div16 - 1) / step)) * step
+	end
+
+	local freeSquares = {} -- by x, only where a point can reach them
+	for x = firstSample(minX, xres2), mathMin(mmapx, maxX + claimRadius2Div16), xres2 do
+		local column = {}
+		freeSquares[x] = column
+		for z = firstSample(minZ, zres2), mathMin(mmapz, maxZ + claimRadius2Div16), zres2 do
+			local m = spGetMetalAmount(x, z)
+			if m > 0.1 then
+				-- is this metal already claimed?
+				local isFree = true
 				local y = spGetGroundHeight(x * 16, z * 16)
-				for _, p in ipairs(points) do
-					if
-						m
-						and (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) <= claimRadius2Div16Sq
-						and mathAbs(p.y - y) <= claimHeight
-					then
-						p.m = p.m + m
+				for id, startpoint in pairs(startPointTable) do -- we avoid enemy startpoints too, to prevent unnecessary explosions and to deal with the case of having no startboxes
+					local sx, sz = startpoint[1], startpoint[2]
+					local isWithinClaimRadius = (
+						(sx - x * 16) * (sx - x * 16) + (sz - z * 16) * (sz - z * 16) <= claimRadius2Sq
+					)
+					local isWithinClaimHeight = (mathAbs(startPointHeights[id] - y) <= claimHeight)
+					if isWithinClaimRadius and isWithinClaimHeight then
+						isFree = false
+						break
 					end
 				end
+				if isFree then
+					column[#column + 1] = { z = z, y = y, m = m }
+				end
 			end
 		end
 	end
 
-	-- find which point within the startbox that has the most metal
-	local best
-	local bestM = 0
-	for id, p in ipairs(points) do
-		if bestM < p.m then
-			best = id
-			bestM = p.m
+	for _, p in ipairs(points) do
+		for x = firstSample(p.x, xres2), mathMin(mmapx, p.x + claimRadius2Div16), xres2 do
+			for _, square in ipairs(freeSquares[x]) do
+				if
+					(p.x - x) * (p.x - x) + (p.z - square.z) * (p.z - square.z) <= claimRadius2Div16Sq
+					and mathAbs(p.y - square.y) <= claimHeight
+				then
+					p.m = p.m + square.m
+				end
+			end
 		end
 	end
+
+	-- find which point within the startbox that has the most metal, a steep one only if no other has any
+	local best, bestSteep
+	local bestM, bestSteepM = 0, 0
+	for id, p in ipairs(points) do
+		if bestM < p.m then
+			if not IsSteep(p.x * 16, p.z * 16) then
+				best = id
+				bestM = p.m
+			elseif bestSteepM < p.m then
+				bestSteep = id
+				bestSteepM = p.m
+			end
+		end
+	end
+	best = best or bestSteep
 
 	-- return best
 	if best then
@@ -415,6 +484,7 @@ function GuessStartSpot(teamID, allyID, xmin, zmin, xmax, zmax, startPointTable)
 
 	-- GIVE UP, fuuuuuuuuuuuuu --
 	x, z = MiddleOfStartbox(allyID, xmin, zmin, xmax, zmax)
+	x, z = SpreadFromTaken(allyID, x, z, xmin, zmin, xmax, zmax, startPointTable)
 	startPointTable[teamID] = { x, z }
 	return x, z
 end

@@ -254,7 +254,7 @@ describe("mission_api.validation.sections", function()
 			)
 		end)
 
-		-- The condition record is registered before the difficulty is known.
+		-- The objective's trigger is built before the difficulty is known.
 		it("reports a difficulty-wrapped condition type", function()
 			local result = validateObjective({
 				textKey = "ok",
@@ -629,6 +629,52 @@ describe("mission_api.validation.sections", function()
 					},
 				})),
 				"ChangeTeam cannot move players to or from Gaia's team. Action: defect, Parameter: newTeamName"
+			)
+		end)
+	end)
+
+	describe("ceasefire actions", function()
+		before_each(function()
+			V.missionAPI().Alliances = { players = 0, [0] = "players", raptors = 1, [1] = "raptors" }
+		end)
+
+		it("passes two different alliances", function()
+			V.assertNoMessageContaining(
+				V.validate(V.mission():WithAction("truce", {
+					type = V.actionTypes.StartCeasefire,
+					parameters = { allianceName = "players", otherAllianceName = "raptors" },
+				})),
+				"both sides of the ceasefire"
+			)
+		end)
+
+		it("rejects the same alliance on both sides", function()
+			local result = V.validate(V.mission()
+				:WithAction("truce", {
+					type = V.actionTypes.StartCeasefire,
+					parameters = { allianceName = "raptors", otherAllianceName = "raptors" },
+				})
+				:WithAction("betrayal", {
+					type = V.actionTypes.EndCeasefire,
+					parameters = { allianceName = "players", otherAllianceName = "players", mutual = false },
+				}))
+
+			assert.are.same({
+				"Alliance 'players' is on both sides of the ceasefire. Action: betrayal, Parameter: otherAllianceName",
+				"Alliance 'raptors' is on both sides of the ceasefire. Action: truce, Parameter: otherAllianceName",
+			}, result.errors)
+		end)
+
+		it("rejects an alliance that can be on both sides at some difficulty", function()
+			V.assertMessage(
+				V.validate(V.mission():WithAction("truce", {
+					type = V.actionTypes.StartCeasefire,
+					parameters = {
+						allianceName = "players",
+						otherAllianceName = { difficulties = { Easy = "raptors", Hard = "players" } },
+					},
+				})),
+				"Alliance 'players' is on both sides of the ceasefire. Action: truce, Parameter: otherAllianceName"
 			)
 		end)
 	end)

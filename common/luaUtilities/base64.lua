@@ -75,7 +75,7 @@ local function warnUnexpectedCharacters(data)
 	end
 
 	Spring.Log("base64", LOG.WARNING, string.format(
-		"Decoding input with %d unexpected character(s) (%s); they are dropped, so the result is truncated.",
+		"Decoding input with %d unexpected character(s) (%s); the result will be incomplete or decoding will fail.",
 		#characters,
 		table.concat(characters, ", ")
 	))
@@ -94,6 +94,9 @@ local function base64Decode(data)
 	for dpos = 0, dataLen - 1, 4 do
 		local c1, c2, c3, c4 = strbyte(data, dpos + 1, dpos + 4)
 		c1, c2, c3, c4 = base64values[c1], base64values[c2], base64values[c3], base64values[c4]
+		if not c1 or not c2 or (c4 and not c3) then
+			error("invalid base64 input", 0)
+		end
 		local byte1 = c1 * 4 + floor(c2 / 16)
 		resultCount = resultCount + 1
 		if c4 ~= nil then

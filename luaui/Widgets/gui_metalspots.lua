@@ -51,17 +51,18 @@ local spGetSpectatingState = Spring.GetSpectatingState
 -- move font init into initialize instead of load
 -- untie from os.clock that's stupid too
 
-if Spring.GetModOptions().unit_restrictions_noextractorDefs then
+if Spring.GetModOptions().unit_restrictions_noextractors then
 	return
 end
 
-local showValue = false
-local metalViewOnly = false
+local showValue = true -- during the game; before it, and in the metal view, the values always show
+local metalViewOnly = false -- once the game has started
+local gameStarted = spGetGameFrame() > 0
 local lavaWaterLevel = nil
 
 local circleSpaceUsage = 0.62
 local circleInnerOffset = 0.28
-local opacity = 0.5
+local opacity = 0.5 -- of the rings
 
 local innersize = 1.8 -- outersize-innersize = circle width
 local outersize = 1.98 -- outersize-innersize = circle width
@@ -155,7 +156,7 @@ local shaderSourceCache = {
 		textAtlas = 1,
 	},
 	uniformFloat = {
-		visibilitycontrols = { 0, 0, 0, 0 },
+		visibilitycontrols = { 1, 1, 0, 0 },
 		drawPass = 0,
 		waterLevel = 0,
 	},
@@ -779,8 +780,18 @@ function widget:LavaRenderState(tideLevel)
 	lavaWaterLevel = tideLevel
 end
 
+function widget:GameStart()
+	gameStarted = true
+end
+
 local function spotsHidden()
-	return chobbyInterface or (metalViewOnly and spGetMapDrawMode() ~= "metal") or spIsGUIHidden()
+	return chobbyInterface or (metalViewOnly and gameStarted and spGetMapDrawMode() ~= "metal") or spIsGUIHidden()
+end
+
+-- needs the shader active
+local function setVisibilityControls()
+	local valuesShown = showValue or not gameStarted or spGetMapDrawMode() == "metal"
+	spotShader:SetUniformFloat("visibilitycontrols", valuesShown and 1 or 0, opacity * 2, 0, 0)
 end
 
 -- Draw above-water metalspots before units (old method, no ghost occlusion)
@@ -805,6 +816,7 @@ function widget:DrawWorldPreUnit()
 	spotShader:Activate()
 	spotShader:SetUniformFloat("drawPass", 0)
 	spotShader:SetUniformFloat("waterLevel", wl)
+	setVisibilityControls()
 	drawInstanceVBO(spotInstanceVBO)
 	spotShader:Deactivate()
 
@@ -836,6 +848,7 @@ function widget:DrawWorld()
 	spotShader:Activate()
 	spotShader:SetUniformFloat("drawPass", 1)
 	spotShader:SetUniformFloat("waterLevel", wl)
+	setVisibilityControls()
 	drawInstanceVBO(spotInstanceVBO)
 	spotShader:Deactivate()
 
@@ -846,20 +859,21 @@ function widget:DrawWorld()
 	gl.Texture(1, false)
 end
 
+-- showValue and opacity had other keys while they did nothing: what was saved under those is ignored
 function widget:GetConfigData(data)
 	return {
-		showValue = showValue,
-		opacity = opacity,
+		showValuesInGame = showValue,
+		ringOpacity = opacity,
 		metalViewOnly = metalViewOnly,
 	}
 end
 
 function widget:SetConfigData(data)
-	if data.showValue ~= nil then
-		showValue = data.showValue
+	if data.showValuesInGame ~= nil then
+		showValue = data.showValuesInGame
 	end
-	if data.opacity ~= nil then
-		opacity = data.opacity
+	if data.ringOpacity ~= nil then
+		opacity = data.ringOpacity
 	end
 	if data.metalViewOnly ~= nil then
 		metalViewOnly = data.metalViewOnly

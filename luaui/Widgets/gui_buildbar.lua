@@ -25,6 +25,7 @@ local spGetSpectatingState = Spring.GetSpectatingState
 
 local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
 local ROTATION = require("luaui/Include/minimap_utils").ROTATION
+local dynamicBuildOptions = require("common/dynamicBuildOptions")
 
 local vsx, vsy = spGetViewGeometry()
 local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale", 1) or 1)
@@ -133,11 +134,7 @@ local glTexRect = gl.TexRect
 local RectRound, RectRoundProgress, UiElement, UiUnit, elementCorner
 
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
-local anonymousTeamColor = {
-	Spring.GetConfigInt("anonymousColorR", 255) / 255,
-	Spring.GetConfigInt("anonymousColorG", 0) / 255,
-	Spring.GetConfigInt("anonymousColorB", 0) / 255,
-}
+local anonymousTeamColor = { BAR.Utilities.Color.GetAnonymousTeamColor() }
 
 -------------------------------------------------------------------------------
 -- SOUNDS
@@ -176,6 +173,8 @@ local function checkGuishader(force)
 					1
 				)
 			end)
+			-- forced: the new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(dlistGuishader, "buildbar", true)
 		end
 		if not dlistGuishader2 and backgroundOptionsRect then
 			dlistGuishader2 = gl.CreateList(function()
@@ -308,12 +307,13 @@ local function setupDimensions(count)
 end
 
 local function setupSubDimensions()
-	if openedMenu < 0 then
+	local fac = facs[openedMenu + 1]
+	if not fac then
 		boptRect = { -1, -1, -1, -1 }
 		return
 	end
 
-	local buildListn = #facs[openedMenu + 1].buildList
+	local buildListn = #fac.buildList
 	if bar_horizontal then
 		--please note the factorylist is horizontal not the buildlist!!!
 
@@ -347,9 +347,50 @@ end
 -- UNIT INITIALIZATION FUNCTIONS
 -------------------------------------------------------------------------------
 
+-- order buildoptions
+local function orderBuildOptions(uDefID)
+	if not next(unitOrder) then
+		return
+	end
+	local temp = {}
+	for i, udid in pairs(unitBuildOptions[uDefID]) do
+		temp[udid] = i
+	end
+	local newBuildOptions = {}
+	local newBuildOptionsCount = 0
+	for k, orderUDefID in pairs(unitOrder) do
+		if temp[orderUDefID] then
+			newBuildOptionsCount = newBuildOptionsCount + 1
+			newBuildOptions[newBuildOptionsCount] = orderUDefID
+		end
+	end
+	unitBuildOptions[uDefID] = newBuildOptions
+end
+
+-- The defs' build options with the changes made at runtime for myTeamID
+local function refreshBuildOptions()
+	local changes = dynamicBuildOptions.getChanges(myTeamID)
+	for uDefID in pairs(unitBuildOptions) do
+		local buildOptions = UnitDefs[uDefID].buildOptions
+		for builtDefID, added in pairs(changes[uDefID] or {}) do
+			dynamicBuildOptions.patch(buildOptions, builtDefID, added)
+		end
+		unitBuildOptions[uDefID] = buildOptions
+		orderBuildOptions(uDefID)
+	end
+end
+
+-- The factory indices shifted: Update looks for the hovered icon again
+local function resetHover()
+	hoveredFac = -1
+	hoveredBOpt = -1
+end
+
 local function updateFactoryList()
 	facs = {}
 	local count = 0
+	openedMenu = -1
+	resetHover()
 
 	local teamUnits = Spring.GetTeamUnits(myTeamID)
 	for num = 1, #teamUnits do
@@ -390,9 +431,13 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	if unitBuildOptions[unitDefID] then
 		for i, facInfo in ipairs(facs) do
 			if unitID == facInfo.unitID then
-				if openedMenu + 1 == i and openedMenu > #facs - 2 then
+				-- openedMenu counts from 0, i from 1
+				if i == openedMenu + 1 then
+					openedMenu = -1
+				elseif i <= openedMenu then
 					openedMenu = openedMenu - 1
 				end
+				resetHover()
 				table.remove(facs, i)
 				unfinished_facs[unitID] = nil
 				factoryListChanged = true
@@ -404,6 +449,16 @@ end
 
 function widget:UnitTaken(unitID, unitDefID, unitTeam, newTeam)
 	widget:UnitDestroyed(unitID, unitDefID, unitTeam)
+end
+
+function widget:BuildOptionsChanged(builderUnitDefID, builtUnitDefID, added, teamID)
+	local buildOptions = unitBuildOptions[builderUnitDefID]
+	if not buildOptions or (teamID and teamID ~= myTeamID) then
+		return
+	end
+	dynamicBuildOptions.patch(buildOptions, builtUnitDefID, added)
+	orderBuildOptions(builderUnitDefID)
+	updateFactoryList()
 end
 
 function widget:PlayerChanged()
@@ -423,23 +478,6 @@ function widget:Initialize()
 		end
 		if WG.buildmenu.getOrder then
 			unitOrder = WG.buildmenu.getOrder()
-
-			-- order buildoptions
-			for uDefID, def in pairs(unitBuildOptions) do
-				local temp = {}
-				for i, udid in pairs(def) do
-					temp[udid] = i
-				end
-				local newBuildOptions = {}
-				local newBuildOptionsCount = 0
-				for k, orderUDefID in pairs(unitOrder) do
-					if temp[orderUDefID] then
-						newBuildOptionsCount = newBuildOptionsCount + 1
-						newBuildOptions[newBuildOptionsCount] = orderUDefID
-					end
-				end
-				unitBuildOptions[uDefID] = newBuildOptions
-			end
 		end
 	end
 
@@ -453,6 +491,7 @@ function widget:Initialize()
 
 	myTeamID = spGetMyTeamID()
 
+	refreshBuildOptions()
 	updateFactoryList()
 
 	if spGetGameFrame() > 0 and spGetSpectatingState() then
@@ -726,13 +765,20 @@ local function mouseOverSubIcon(x, y)
 	return -1
 end
 
+local function isOverRepeatIcon(x, y, fac)
+	local _, top, right = getFacIconRect(fac)
+	return isInRect(x, y, { right - repIcoSize, top, right, top - repIcoSize })
+end
+
 local sec = 0
+local lastHoveredRepeat = false
 function widget:Update(dt)
 	if spGetGameFrame() > 0 and spGetSpectatingState() then
 		widgetHandler:RemoveWidget()
 	end
 	if myTeamID ~= spGetMyTeamID() then
 		myTeamID = spGetMyTeamID()
+		refreshBuildOptions()
 		updateFactoryList()
 	end
 	if WG.topbar and WG.topbar.showingQuit() then
@@ -798,6 +844,12 @@ function widget:Update(dt)
 		factoryListChanged = false
 		doupdate = true
 		updateFactoryTex = true
+		forceGuishader = true -- the bar changes size with the number of factories
+	end
+
+	if doupdate then -- the bar moved: the drawn menu is rebuilt at its new place
+		lastBuildOptionsMenu = -2 -- not -1, that is the closed menu
+		lastGuishaderMenu = -1
 	end
 
 	-- Check if hover state changed
@@ -811,13 +863,24 @@ function widget:Update(dt)
 		end
 	end
 
-	-- Only check for building unit changes less frequently to save performance
+	local hoveredRepeat = hoveredFac >= 0 and not moffscreen and isOverRepeatIcon(mx, my, hoveredFac)
+	if hoveredRepeat ~= lastHoveredRepeat then
+		lastHoveredRepeat = hoveredRepeat
+		doupdate = true
+		updateFactoryTex = true
+	end
+
+	-- Only check for building unit and repeat changes less frequently to save performance
 	if sec > 0.5 then
 		sec = 0
 
-		-- Check if any factory changed what it's building
+		-- Check if any factory changed what it's building or its repeat state
 		local buildingChanged = false
 		for i, facInfo in ipairs(facs) do
+			if facInfo.isRepeat ~= (select(4, GetUnitStates(facInfo.unitID, false, true)) or false) then
+				buildingChanged = true
+			end
+
 			local unitBuildID = GetUnitIsBuilding(facInfo.unitID)
 			local currentBuildDefID = nil
 			if unitBuildID then
@@ -866,6 +929,10 @@ function widget:Update(dt)
 		-- If no factories, just clear and return
 		if #facs == 0 then
 			factoriesArea = nil
+			backgroundOptionsRect = nil
+			if WG.guishader then
+				WG.guishader.RemoveDlist("buildbar2")
+			end
 			return
 		end
 
@@ -898,15 +965,11 @@ function widget:Update(dt)
 				end
 			end
 			-- repeat mode?
-			if select(4, GetUnitStates(facInfo.unitID, false, true)) then
-				options["repeat"] = true
-			else
-				options["repeat"] = false
-			end
+			facInfo.isRepeat = select(4, GetUnitStates(facInfo.unitID, false, true)) or false
+			options["repeat"] = facInfo.isRepeat
 			-- hover or pressed?
 			if not moffscreen and i == hoveredFac + 1 then
-				options.hovered_repeat =
-					isInRect(mx, my, { fac_rec[3] - repIcoSize, fac_rec[2], fac_rec[3], fac_rec[2] - repIcoSize })
+				options.hovered_repeat = hoveredRepeat
 				options.pressed = (lb or mb or rb) or options.hovered_repeat
 				options.hovered = true
 			end
@@ -948,7 +1011,7 @@ function widget:Update(dt)
 						WG.guishader.RemoveDlist("buildbar2")
 						WG.guishader.InsertDlist(dlistGuishader2, "buildbar2")
 					end
-				else
+				elseif openedMenu < 0 then
 					backgroundOptionsRect = nil
 					WG.guishader.RemoveDlist("buildbar2")
 				end
@@ -1215,11 +1278,8 @@ local function renderBuildOptions(mx, my, lb, mb, rb, moffscreen)
 			local facInfo = facs[openedMenu + 1]
 			if facInfo then
 				local buildQueue = getBuildQueue(facInfo.unitID)
-				-- Deep copy the build queue
-				lastBuildQueue[facInfo.unitID] = {}
-				for unitDefID, count in pairs(buildQueue) do
-					lastBuildQueue[facInfo.unitID][unitDefID] = count
-				end
+				-- Copy the build queue
+				lastBuildQueue[facInfo.unitID] = table.shallowCopy(buildQueue)
 
 				-- Save what unit is being built
 				local unitBuildID = GetUnitIsBuilding(facInfo.unitID)
@@ -1579,7 +1639,8 @@ function widget:DrawWorld()
 end
 
 function widget:DrawInMiniMap(sx, sy)
-	if openedMenu > -1 then
+	local fac = facs[openedMenu + 1]
+	if fac then
 		gl.PushMatrix()
 		local pt = math.min(sx, sy)
 
@@ -1609,7 +1670,7 @@ function widget:DrawInMiniMap(sx, sy)
 			r, g, b = Spring.GetTeamColor(myTeamID)
 		end
 		local alpha = 0.5 + mathAbs((Spring.GetGameSeconds() % 0.25) * 4 - 0.5)
-		local x, _, z = Spring.GetUnitBasePosition(facs[openedMenu + 1].unitID)
+		local x, _, z = Spring.GetUnitBasePosition(fac.unitID)
 
 		if x ~= nil then
 			gl.PointSize(pt * 0.066)
@@ -1636,10 +1697,7 @@ local function menuHandler(x, y, button)
 	local factoryUnitID = facs[pressedFac + 1].unitID
 
 	if button == 1 then
-		local icoRect = {}
-		_, icoRect[2], icoRect[3], _ = getFacIconRect(pressedFac)
-		icoRect[1], icoRect[4] = icoRect[3] - repIcoSize, icoRect[2] - repIcoSize
-		if isInRect(x, y, icoRect) then
+		if isOverRepeatIcon(x, y, pressedFac) then
 			--repeat icon clicked
 			local onoff = { 1 }
 			if select(4, GetUnitStates(factoryUnitID, false, true)) then

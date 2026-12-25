@@ -17,22 +17,25 @@ end
 local spEcho = Spring.Echo
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetFeatureDefID = Spring.GetFeatureDefID
+local spValidFeatureID = Spring.ValidFeatureID
 
 -- Key Idea: make a 1/2 or 1/4 sized texture 'stencil buffer' that can be used for units and features.
 -- Draw features first at 0.5, then units at 1.0
 -- Make this shared the same way screencopy texture is shared, via an api
 -- bind and sample this texture if needed for any other method :)
 -- It is drawn at the start of the frame when requested the frame before, so its users get this frame's camera and units.
+-- Nothing is tracked until the first request, nor again after IDLE_STOP_DELAY without any.
 
----@type InstanceVBOTable?
-local unitStencilVBO = nil
----@type InstanceVBOTable?
-local featureStencilVBO = nil -- TODO
+local unitStencilVBO ---@type InstanceVBOTable
+local featureStencilVBO ---@type InstanceVBOTable
 local unitStencilShader = nil
 
 local unitFeatureStencilTex ---@type string?
 
 local stencilRequested = false
+local tracking = false -- whether the instance tables follow the units and features
+local lastRequestTime = 0 ---@type number
+local changesThisFrame = 0
 
 local unitInstanceData = {} -- unitDefID to the instance template: model mins, maxs and the instData padding
 local featureInstanceData = {} -- featureDefID to the instance template, false for features without a usable model
@@ -40,6 +43,18 @@ local featureInstanceData = {} -- featureDefID to the instance template, false f
 -- Configuration Constants
 -----------------------------------------------------------------
 local addRadius = 10
+-- changes per frame uploaded one by one, the rest waits for one full upload before drawing
+local MIN_SINGLE_UPLOADS = 8
+local SINGLE_UPLOAD_SHARE = 0.25 -- or this share of the table, when that is more
+local IDLE_STOP_DELAY = 120 -- seconds; long, as refilling the tables on the next request takes a few ms
+local TRACKING_CALLINS = {
+	"VisibleUnitAdded",
+	"VisibleUnitRemoved",
+	"VisibleUnitsChanged",
+	"FeatureCreated",
+	"FeatureDestroyed",
+	"DrawGenesis",
+}
 -----------------------------------------------------------------
 -- GL4 Backend Stuff
 
@@ -463,6 +478,7 @@ local function InitDrawPrimitiveAtUnit(modifiedShaderConf, DPATname)
 	featureStencilVBO = makeStencilVBO("featurestencil VBO")
 	attachStencilVAO(featureStencilVBO, templateVBO, indexVBO, indexCount)
 	featureStencilVBO.featureIDs = true
+	featureStencilVBO.debugZombies = false -- dead features can be in there, see FlushUploads
 
 	return DrawPrimitiveAtUnitShader
 end
@@ -492,7 +508,37 @@ local function FeatureInstanceData(featureDefID)
 	return data
 end
 
--- noUpload batches pushes: the caller uploads the whole table once afterwards
+-- Whether to leave a change to the full upload before drawing: while nothing draws the stencil, or when this
+-- frame has had enough single uploads
+local function DeferUpload(instances)
+	if instances.dirty or not stencilRequested then
+		return true
+	end
+	changesThisFrame = changesThisFrame + 1
+	return changesThisFrame > math.max(MIN_SINGLE_UPLOADS, instances.usedElements * SINGLE_UPLOAD_SHARE)
+end
+
+local function FlushUploads()
+	changesThisFrame = 0
+	if unitStencilVBO.dirty then
+		InstanceVBOTable.uploadAllElements(unitStencilVBO)
+		unitStencilVBO.dirty = false -- an empty table skips the upload, and with it this
+	end
+	if featureStencilVBO.dirty then
+		-- a dead ID errors the whole upload, and players are not told when an enemy's wreck is gone: drop those first
+		local featureIDs = featureStencilVBO.indextoInstanceID
+		for i = featureStencilVBO.usedElements, 1, -1 do
+			local featureID = featureIDs[i]
+			if not spValidFeatureID(featureID) then
+				popElementInstance(featureStencilVBO, featureID, true)
+			end
+		end
+		InstanceVBOTable.uploadAllElements(featureStencilVBO)
+		featureStencilVBO.dirty = false
+	end
+end
+
+-- noUpload batches pushes: the whole table is uploaded once, before it is drawn
 local function AddUnit(unitID, unitDefID, noUpload)
 	pushElementInstance(unitStencilVBO, UnitInstanceData(unitDefID), unitID, true, noUpload, unitID)
 end
@@ -506,7 +552,7 @@ local function AddFeature(featureID, noUpload)
 end
 
 function widget:VisibleUnitAdded(unitID, unitDefID)
-	AddUnit(unitID, unitDefID)
+	AddUnit(unitID, unitDefID, DeferUpload(unitStencilVBO))
 end
 
 function widget:VisibleUnitsChanged(extVisibleUnits, extNumVisibleUnits)
@@ -514,22 +560,44 @@ function widget:VisibleUnitsChanged(extVisibleUnits, extNumVisibleUnits)
 	for unitID, unitDefID in pairs(extVisibleUnits) do
 		AddUnit(unitID, unitDefID, true)
 	end
-	InstanceVBOTable.uploadAllElements(unitStencilVBO)
 end
 
 function widget:VisibleUnitRemoved(unitID)
 	if unitStencilVBO.instanceIDtoIndex[unitID] then
-		popElementInstance(unitStencilVBO, unitID)
+		popElementInstance(unitStencilVBO, unitID, DeferUpload(unitStencilVBO))
 	end
 end
 
 function widget:FeatureCreated(featureID, allyTeam)
-	AddFeature(featureID)
+	AddFeature(featureID, DeferUpload(featureStencilVBO))
 end
 
 function widget:FeatureDestroyed(featureID)
 	if featureStencilVBO.instanceIDtoIndex[featureID] then
-		popElementInstance(featureStencilVBO, featureID)
+		-- the last feature moves into the free slot: a dead one can error in a single upload, FlushUploads drops it
+		local lastFeatureID = featureStencilVBO.indextoInstanceID[featureStencilVBO.usedElements]
+		local noUpload = not spValidFeatureID(lastFeatureID) or DeferUpload(featureStencilVBO)
+		popElementInstance(featureStencilVBO, featureID, noUpload)
+	end
+end
+
+local function StartTracking()
+	tracking = true
+	widget:VisibleUnitsChanged(WG.unittrackerapi and WG.unittrackerapi.visibleUnits or {})
+	InstanceVBOTable.clearInstanceTable(featureStencilVBO)
+	for _, featureID in ipairs(Spring.GetAllFeatures()) do
+		AddFeature(featureID, true)
+	end
+	for _, callin in ipairs(TRACKING_CALLINS) do
+		widgetHandler:UpdateCallIn(callin)
+	end
+end
+
+-- the tables go stale from here, StartTracking refills them
+local function StopTracking()
+	tracking = false
+	for _, callin in ipairs(TRACKING_CALLINS) do
+		widgetHandler:RemoveCallIn(callin)
 	end
 end
 
@@ -559,8 +627,12 @@ end
 -- Not DrawWorldPreUnit: leaving the main framebuffer mid world pass costs ~10 us CPU and ~6 us GPU more.
 function widget:DrawGenesis()
 	if stencilRequested then
+		FlushUploads()
 		gl.RenderToTexture(unitFeatureStencilTex, DrawMe)
 		stencilRequested = false
+		lastRequestTime = os.clock()
+	elseif tracking and os.clock() - lastRequestTime > IDLE_STOP_DELAY then
+		StopTracking()
 	end
 end
 
@@ -577,6 +649,9 @@ end
 
 -- The stencil drawn at the start of the next frame, so call this every frame the texture is used
 local function GetUnitStencilTexture()
+	if not tracking and unitStencilShader then
+		StartTracking()
+	end
 	stencilRequested = true
 	return unitFeatureStencilTex
 end
@@ -605,16 +680,7 @@ function widget:Initialize()
 	}
 	widgetHandler:RegisterGlobal("GetUnitStencilTexture", WG.unitstencilapi.GetUnitStencilTexture)
 
-	if WG.unittrackerapi and WG.unittrackerapi.visibleUnits then
-		for unitID, unitDefID in pairs(WG.unittrackerapi.visibleUnits) do
-			AddUnit(unitID, unitDefID, true)
-		end
-		InstanceVBOTable.uploadAllElements(unitStencilVBO)
-	end
-	for _, featureID in ipairs(Spring.GetAllFeatures()) do
-		AddFeature(featureID, true)
-	end
-	InstanceVBOTable.uploadAllElements(featureStencilVBO)
+	StopTracking() -- until the first request
 end
 
 function widget:Shutdown()

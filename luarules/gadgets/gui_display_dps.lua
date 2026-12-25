@@ -81,7 +81,7 @@ local math_random = math.random
 local math_max = math.max
 local math_min = math.min
 local damageSortFunc = function(m1, m2)
-	return m1.damage < m2.damage
+	return m1.damage > m2.damage
 end
 
 local GL_GREATER = GL.GREATER
@@ -163,7 +163,7 @@ local function getTextSize(damage, paralyze)
 end
 
 local function displayDamage(unitID, unitDefID, damage, paralyze)
-	damageTable[1] = {
+	damageTable[#damageTable + 1] = {
 		unitID = unitID,
 		damage = math_ceil(damage - 0.5),
 		height = unitHeight(unitDefID),
@@ -181,11 +181,14 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	if not enabled then
 		return
 	end
-	if unitDamageDmg[unitID] then
+	-- only DrawWorld expires death numbers: add none while it is not drawing (hidden interface, minimized window)
+	local drawing = GetGameSeconds() - lastTime < 2
+	-- the sum is 0 when everything so far has already been displayed
+	if drawing and (unitDamageDmg[unitID] or 0) >= 1 then
 		local ux, uy, uz = GetUnitViewPosition(unitID)
 		if ux ~= nil then
 			local damage = math_ceil(unitDamageDmg[unitID] - 0.5)
-			deadList[1] = {
+			deadList[#deadList + 1] = {
 				x = ux,
 				y = uy + unitHeight(unitDefID),
 				z = uz,
@@ -202,12 +205,13 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	unitDamageTime[unitID] = nil
 	unitParalyzeDmg[unitID] = nil
 	unitParalyzeTime[unitID] = nil
-	for i, v in pairs(damageTable) do
+	for i = #damageTable, 1, -1 do
+		local v = damageTable[i]
 		if v.unitID == unitID then
-			if not v.paralyze then
+			if drawing and not v.paralyze then
 				local ux, uy, uz = GetUnitViewPosition(unitID)
 				if ux ~= nil then
-					deadList[1] = {
+					deadList[#deadList + 1] = {
 						x = ux + v.offset,
 						y = uy + v.height + v.heightOffset,
 						z = uz,
@@ -220,7 +224,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 					}
 				end
 			end
-			damageTable[i] = nil
+			table.remove(damageTable, i)
 		end
 	end
 end
@@ -258,20 +262,15 @@ function gadget:UnitDamaged(
 		return
 	end
 
-	if paralyzer and unitParalyzeDmg[unitID] then
-		unitParalyzeDmg[unitID] = unitParalyzeDmg[unitID] + damage
-		return
-	elseif unitDamageDmg[unitID] then
-		unitDamageDmg[unitID] = unitDamageDmg[unitID] + damage
-		return
-	end
-
+	local dmgTable, timeTable = unitDamageDmg, unitDamageTime
 	if paralyzer then
-		unitParalyzeDmg[unitID] = damage
-		unitParalyzeTime[unitID] = lastTime + 0.1
+		dmgTable, timeTable = unitParalyzeDmg, unitParalyzeTime
+	end
+	if dmgTable[unitID] then
+		dmgTable[unitID] = dmgTable[unitID] + damage
 	else
-		unitDamageDmg[unitID] = damage
-		unitDamageTime[unitID] = lastTime + 0.1
+		dmgTable[unitID] = damage
+		timeTable[unitID] = lastTime + 0.1
 	end
 end
 
@@ -306,7 +305,7 @@ local function drawDeathDPS(damage, ux, uy, uz, textSize, red, alpha)
 				font:SetTextColor(1, 0.5, 0.5)
 				font:Print(damage, 0, 0, textSize, "cnO")
 				font:End()
-			end) -- rare error on this line: "table index is NaN"
+			end)
 		end
 		glCallList(drawTextListsDeath[damage])
 	else
@@ -369,34 +368,40 @@ function gadget:RecvLuaMsg(msg, playerID)
 	chobbyInterface = (msg:sub(1, 19) == "LobbyOverlayActive1")
 end
 
-function checkEnabled()
+local toggledCallins = { "UnitDamaged", "UnitTaken", "UnitDestroyed", "UnitFinished", "DrawWorld" }
+
+local function updateCallIns()
+	for i = 1, #toggledCallins do
+		if enabled then
+			gadgetHandler:UpdateCallIn(toggledCallins[i])
+		else
+			gadgetHandler:RemoveCallIn(toggledCallins[i])
+		end
+	end
+end
+
+function gadget:Initialize()
+	updateCallIns()
+end
+
+local function checkEnabled()
 	local prevEnabled = enabled
 	enabled = (tonumber(Spring.GetConfigInt("DisplayDPS", 0) or 0) == 1)
 	if prevEnabled ~= enabled then
 		damageTable = {}
-		unitParalyze = {}
-		unitDamage = {}
+		unitParalyzeDmg = {}
+		unitParalyzeTime = {}
+		unitDamageDmg = {}
+		unitDamageTime = {}
 		deadList = {}
 		lastTime = 0
 		changed = false
 		heightList = {}
-		drawTextLists = {}
-		drawTextListsDeath = {}
-		drawTextListsEmp = {}
+		gadget:Shutdown()
 		if enabled then
-			if not fontLoaded then
-				loadResizedFont()
-			end
-			gadgetHandler:UpdateCallIn("UnitDamaged")
-			gadgetHandler:UpdateCallIn("UnitTaken")
-			gadgetHandler:UpdateCallIn("UnitDestroyed")
-			gadgetHandler:UpdateCallIn("UnitFinished")
-		else
-			gadgetHandler:RemoveCallIn("UnitDamaged")
-			gadgetHandler:RemoveCallIn("UnitTaken")
-			gadgetHandler:RemoveCallIn("UnitDestroyed")
-			gadgetHandler:RemoveCallIn("UnitFinished")
+			loadResizedFont()
 		end
+		updateCallIns()
 	end
 end
 
@@ -446,9 +451,10 @@ function gadget:DrawWorld()
 	glBlending(GL_SRC_ALPHA, GL_ONE)
 	gl.Texture(1, "LuaUI/images/gradient_alpha_2.png")
 
-	for i, damage in pairs(damageTable) do
+	for i = #damageTable, 1, -1 do
+		local damage = damageTable[i]
 		if damage.lifeSpan <= 0 then
-			damageTable[i] = nil
+			table.remove(damageTable, i)
 		else
 			if fullview or CallAsTeam(myTeamID, IsUnitInView, damage.unitID) then
 				glDrawFuncAtUnit(
@@ -476,10 +482,11 @@ function gadget:DrawWorld()
 			end
 		end
 	end
-	for i, death in pairs(deadList) do
+	for i = #deadList, 1, -1 do
+		local death = deadList[i]
 		if death.lifeSpan <= 0 then
-			deadList[i] = nil
-		elseif type(death.damage) == "number" then -- checking this cause someone got an error that this was being NaN ...UPDATE: STILL ERRORS REGARDLESS
+			table.remove(deadList, i)
+		else
 			drawDeathDPS(death.damage, death.x, death.y, death.z, death.textSize, death.red, death.lifeSpan)
 			if not paused then
 				death.y = (death.y + death.riseTime)
@@ -505,6 +512,9 @@ function gadget:Shutdown()
 	for k, _ in pairs(drawTextListsEmp) do
 		gl.DeleteList(drawTextListsEmp[k])
 	end
+	drawTextLists = {}
+	drawTextListsDeath = {}
+	drawTextListsEmp = {}
 	if fontLoaded then
 		gl.DeleteFont(font)
 		fontLoaded = false

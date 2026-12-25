@@ -136,6 +136,23 @@ describe("mission_api.batch", function()
 			assert.matches("deferred call failed", logged[1])
 		end)
 
+		it("reports each failed call to the function given to ReportFailedCalls", function()
+			local reported = {}
+			batch.ReportFailedCalls(function(message)
+				reported[#reported + 1] = message
+			end)
+			batch.Run(function()
+				batch.Defer(function()
+					error("deferred call failed")
+				end)
+				error("call failed")
+			end)
+
+			assert.are.equal(2, #reported)
+			assert.matches("call failed", reported[1])
+			assert.matches("deferred call failed", reported[2])
+		end)
+
 		it("ends a cascade that never stops deferring, with an error, and runs the next batch normally", function()
 			local cascadeCount = 0
 			local function deferAgain()

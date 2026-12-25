@@ -47945,6 +47945,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "icons/armmygalomorph.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
     "contributor": "icexuick",
     "date": "2026-05-27T20:09:56Z",
     "file": "icons/armpwt4.png",
@@ -49906,6 +49913,13 @@
     "license": "LicenseRef-BAR-CLA-1.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "icons/inverted/armmygalomorph.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "icexuick",
@@ -66103,6 +66117,20 @@
     "source": "manual-audit"
   },
   {
+    "file": "objects3d/Units/armmygalomorph.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
+    "file": "objects3d/Units/armmygalomorph_dead.s3o",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
     "contributor": "Beherith",
     "date": "2026-09-01T20:04:18Z",
     "file": "objects3d/Units/armnanot2.s3o",
@@ -75167,6 +75195,20 @@
     "pr": "4393",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "objects3d/Units/legterminus.s3o",
+    "license": "CC-BY-SA-4.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
+    "file": "objects3d/Units/legterminus_dead.s3o",
+    "license": "CC-BY-SA-4.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
   },
   {
     "contributor": "Mr Bob",
@@ -85152,6 +85194,13 @@
     "source": "manual-audit"
   },
   {
+    "file": "unitpics/armmygalomorph.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
+  },
+  {
     "contributor": "Beherith",
     "date": "2026-09-01T19:52:22Z",
     "file": "unitpics/armnanotc.dds",
@@ -89873,6 +89922,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/legterminus.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-09-01T19:51:52Z",
     "file": "unitpics/legtide.dds",
@@ -92233,6 +92289,13 @@
     "license": "CC-BY-SA-4.0",
     "pr": "manual-audit",
     "source": "manual-audit"
+  },
+  {
+    "file": "unitpics/scavengers/armmygalomorph.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 9392,
+    "date": "2026-12-16"
   },
   {
     "contributor": "Beherith",
@@ -96647,6 +96710,13 @@
     "status": "awaiting_license"
   },
   {
+    "file": "unitpics/scavengers/legterminus.dds",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
+  },
+  {
     "contributor": "Mr Bob",
     "date": "2026-09-01T19:51:52Z",
     "file": "unitpics/scavengers/legtide.dds",
@@ -99587,6 +99657,13 @@
     "pr": "5030",
     "source": "manual-audit",
     "status": "awaiting_license"
+  },
+  {
+    "file": "unittextures/decals/legterminus_13.5_12_aoplane.png",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "contributor": "Egzothicki",
+    "pr": 10310,
+    "date": "2026-12-10"
   },
   {
     "file": "unittextures/decals/leguwestore_6_6_aoplane.png",

@@ -15,7 +15,6 @@ function widget:GetInfo()
 end
 
 -- Localized functions for performance
-local mathAbs = math.abs
 local mathMax = math.max
 local mathMin = math.min
 local tableInsert = table.insert
@@ -139,9 +138,6 @@ local actionHotkeys
 ---maximum number of units in a saved blueprint
 local BLUEPRINT_UNIT_LIMIT = 100
 
----maximum total number of orders in a given blueprint placement command
-local BLUEPRINT_ORDER_LIMIT = 400
-
 local CMD_BLUEPRINT_PLACE = GameCMD.BLUEPRINT_PLACE
 local CMD_BLUEPRINT_CREATE = GameCMD.BLUEPRINT_CREATE
 
@@ -168,6 +164,11 @@ local blueprints = {}
 
 ---@type SerializedBlueprint[]
 local filteredOutSerializedBlueprints = {}
+
+-- false until the saved blueprints were read, so a file that could not be read is not overwritten
+local loadedBlueprints = false
+
+local saveBlueprintsToFile ---@type fun()
 
 local selectedBlueprintIndex = nil
 
@@ -326,6 +327,27 @@ local function determineBuildModeArgs(mode, startPosition, endPosition, targetID
 	end
 end
 
+local function getTargetID(blueprint, x, y)
+	local targetType, targetID = SpringTraceScreenRay(x, y, false, true, false, not blueprint.floatOnWater)
+	return targetType == "unit" and targetID or nil
+end
+
+local function calculateBuildPositions(blueprint, mode, endPosition, targetID)
+	return WG.api_blueprint.calculateBuildPositions(
+		blueprint,
+		mode,
+		unpack(determineBuildModeArgs(mode, state.startPosition, endPosition, targetID, blueprint.spacing))
+	)
+end
+
+-- for an order that comes before Update has set state.buildPositions
+local function calculateBuildPositionsAtMouse(blueprint)
+	local x, y = SpringGetMouseState()
+	local targetID = getTargetID(blueprint, x, y)
+	local mode = determineBuildMode(pack(SpringGetModKeyState()), targetID)
+	return calculateBuildPositions(blueprint, mode, getMouseWorldPosition(blueprint, x, y), targetID)
+end
+
 local function postProcessBlueprint(bp)
 	-- precompute some useful information
 	bp.dimensions = pack(WG.api_blueprint.getBlueprintDimensions(bp))
@@ -407,6 +429,8 @@ local function createBlueprint(unitIDs, ordered)
 	if #blueprints == 1 then
 		setSelectedBlueprintIndex(1)
 	end
+
+	saveBlueprintsToFile()
 end
 
 local function deleteBlueprint(index)
@@ -430,6 +454,8 @@ local function deleteBlueprint(index)
 		-- keep the same blueprint selected
 		setSelectedBlueprintIndex(selectedBlueprintIndex - 1)
 	end
+
+	saveBlueprintsToFile()
 end
 
 local function setBlueprintFacing(facing)
@@ -604,8 +630,7 @@ function widget:Update(dt)
 	end
 
 	local targetIDChanged = false
-	local targetType, targetID = SpringTraceScreenRay(x, y, false, true, false, not blueprint.floatOnWater)
-	targetID = targetType == "unit" and targetID or nil
+	local targetID = getTargetID(blueprint, x, y)
 	if targetID ~= state.targetID then
 		targetIDChanged = true
 		state.targetID = targetID
@@ -638,19 +663,7 @@ function widget:Update(dt)
 	end
 
 	if endPositionChanged or modeChanged or targetIDChanged or blueprintChanged then
-		state.buildPositions = WG.api_blueprint.calculateBuildPositions(
-			blueprint,
-			state.mode,
-			unpack(
-				determineBuildModeArgs(
-					state.mode,
-					state.startPosition,
-					state.endPosition,
-					state.targetID,
-					blueprint.spacing
-				)
-			)
-		)
+		state.buildPositions = calculateBuildPositions(blueprint, state.mode, state.endPosition, state.targetID)
 		WG.api_blueprint.setBlueprintPositions(state.buildPositions)
 	end
 end
@@ -1062,21 +1075,6 @@ function widget:MouseWheel(up, value)
 	return true
 end
 
-local function createBuildingComparator(sortSpec)
-	return function(a, b)
-		a = pack(Spring.Pos2BuildPos(a.unitDefID, a.position[1], a.position[2], a.position[3], a.facing))
-		b = pack(Spring.Pos2BuildPos(b.unitDefID, b.position[1], b.position[2], b.position[3], b.facing))
-		for _, index in ipairs(sortSpec) do
-			local ascending = index > 0
-			index = mathAbs(index)
-			if a[index] ~= b[index] then
-				return (a[index] < b[index]) == ascending
-			end
-		end
-		return false
-	end
-end
-
 function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 	if cmdID == CMD_BLUEPRINT_CREATE then
 		return handleBlueprintCreateAction()
@@ -1092,65 +1090,6 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 			return blueprintCommandableUnitDefs[spGetUnitDefID(unitID)]
 		end)
 
-		local buildPositionsLimit = BLUEPRINT_ORDER_LIMIT / (#selectedBlueprint.units * #builders)
-
-		local buildings = {}
-
-		-- cache for each rotation of the blueprint, filled as needed
-		local blueprintRotations = {}
-
-		-- set up sorting for buildings within a blueprint
-		local buildingComparator
-		if #state.buildPositions > 1 and state.startPosition and state.endPosition then
-			-- sort in the direction the blueprint was placed
-			local delta = subtractPoints(state.endPosition, state.startPosition)
-			local xSort = delta[1] >= 0 and 1 or -1
-			local zSort = delta[3] >= 0 and 3 or -3
-			if mathAbs(delta[1]) > mathAbs(delta[3]) then
-				buildingComparator = createBuildingComparator({ xSort, zSort })
-			else
-				buildingComparator = createBuildingComparator({ zSort, xSort })
-			end
-		else
-			-- sort by (z ascending, x ascending)
-			buildingComparator = createBuildingComparator({ 3, 1 })
-		end
-
-		-- combine the units from all blueprints into a single list
-		for i, pos in ipairs(state.buildPositions) do
-			if i > buildPositionsLimit then
-				FeedbackForUser(string.format("[Blueprint] limiting orders to no more than %d", BLUEPRINT_ORDER_LIMIT))
-				break
-			end
-			local facing = pos[4] or 0
-			if not blueprintRotations[facing] then
-				blueprintRotations[facing] =
-					WG.api_blueprint.rotateBlueprint(selectedBlueprint, selectedBlueprint.facing + facing)
-				if not selectedBlueprint.ordered then
-					tableSort(blueprintRotations[facing].units, buildingComparator)
-				end
-			end
-			local blueprint = blueprintRotations[facing]
-			table.append(
-				buildings,
-				table.map(blueprint.units, function(bpu)
-					local x = pos[1] + bpu.position[1]
-					local z = pos[3] + bpu.position[3]
-					local y = Spring.GetGroundHeight(x, z)
-
-					local sx, sy, sz = Spring.Pos2BuildPos(bpu.unitDefID, x, y, z, bpu.facing)
-
-					return {
-						blueprintUnitID = bpu.blueprintUnitID,
-						unitDefID = bpu.unitDefID,
-						position = { sx, sy, sz },
-						facing = bpu.facing,
-					},
-						nil
-				end)
-			)
-		end
-
 		if #builders == 0 then
 			Spring.PlaySoundFile("FailedCommand", 1.0, "ui")
 			return false
@@ -1159,7 +1098,8 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 		local activeModifier = WG.build_split and WG.build_split.isActive()
 		local isBuildSplit = cmdOpts.shift and activeModifier
 
-		WG.api_blueprint.placeBlueprint(selectedBlueprint, state.buildPositions, builders, isBuildSplit, cmdOpts)
+		local buildPositions = state.buildPositions or calculateBuildPositionsAtMouse(selectedBlueprint)
+		WG.api_blueprint.placeBlueprint(selectedBlueprint, buildPositions, builders, isBuildSplit, cmdOpts)
 
 		if not cmdOpts.shift then
 			setBlueprintPlacementActive(false)
@@ -1222,20 +1162,31 @@ local function deserializeBlueprint(serializedBlueprint, index)
 	return blueprint
 end
 
+---@return boolean loaded false when there is a file that could not be read
 local function loadBlueprintsFromFile()
 	local content = VFS.LoadFile(BLUEPRINT_FILE_PATH)
 
 	if not content then
+		if VFS.FileExists(BLUEPRINT_FILE_PATH) then
+			FeedbackForUser("Failed to read blueprints file, new blueprints will not be saved: " .. BLUEPRINT_FILE_PATH)
+			return false
+		end
 		FeedbackForUser("Failed to read blueprints file: " .. BLUEPRINT_FILE_PATH)
-		return
+		return true
 	end
 
-	local decoded = Json.decode(content)
+	if not content:find("%S") then
+		return true -- an empty file has no blueprints to lose
+	end
+
+	local success, decoded = pcall(Json.decode, content)
 	---@cast decoded table?
 
-	if decoded == nil then
-		FeedbackForUser("Failed to decode blueprints file JSON: " .. BLUEPRINT_FILE_PATH)
-		return
+	if not success or type(decoded) ~= "table" then
+		FeedbackForUser(
+			"Failed to decode blueprints file JSON, new blueprints will not be saved: " .. BLUEPRINT_FILE_PATH
+		)
+		return false
 	end
 
 	if type(decoded.savedBlueprints) ~= "table" then
@@ -1258,13 +1209,12 @@ local function loadBlueprintsFromFile()
 	elseif not selectedBlueprintIndex or selectedBlueprintIndex > #blueprints then
 		setSelectedBlueprintIndex(1)
 	end
+
+	return true
 end
 
-local function saveBlueprintsToFile()
-	local file = io.open(BLUEPRINT_FILE_PATH, "w")
-
-	if not file then
-		FeedbackForUser("Failed to open blueprints file for writing: " .. BLUEPRINT_FILE_PATH)
+function saveBlueprintsToFile()
+	if not loadedBlueprints then
 		return
 	end
 
@@ -1286,12 +1236,18 @@ local function saveBlueprintsToFile()
 		return
 	end
 
+	-- opening it empties the file, so only once there is something to write
+	local file = io.open(BLUEPRINT_FILE_PATH, "w")
+
+	if not file then
+		FeedbackForUser("Failed to open blueprints file for writing: " .. BLUEPRINT_FILE_PATH)
+		return
+	end
+
 	file:write(encoded)
 
 	file:close()
 end
-
-local loadedBlueprints = false
 
 function widget:Initialize()
 	if not WG.api_blueprint then
@@ -1335,13 +1291,13 @@ function widget:Initialize()
 				return false
 			end
 			blueprints[index].name = name:match("^%s*(.-)%s*$")
+			saveBlueprintsToFile()
 			return true
 		end,
 	}
 	WG.cmd_blueprint.nextBlueprintUnitID = nextBlueprintUnitID
 
-	loadBlueprintsFromFile()
-	loadedBlueprints = true
+	loadedBlueprints = loadBlueprintsFromFile()
 
 	widgetHandler.actionHandler:AddAction(self, "blueprint_create", handleBlueprintCreateAction, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "blueprint_next", handleBlueprintNextAction, nil, "p")
@@ -1365,9 +1321,7 @@ function widget:Shutdown()
 
 	updateBuildingGridState(false)
 
-	if loadedBlueprints then
-		saveBlueprintsToFile()
-	end
+	saveBlueprintsToFile()
 
 	widgetHandler.actionHandler:RemoveAction(self, "blueprint_create", "p")
 	widgetHandler.actionHandler:RemoveAction(self, "blueprint_next", "p")

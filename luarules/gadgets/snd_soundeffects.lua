@@ -35,7 +35,12 @@ local AllyUnitCreatedSoundDelayFrames = 1
 -- InitValues
 local prevSelectedSet = {}
 local prevSelectedCount = 0
-local ActiveStateTrackingUnitList = {}
+local ActiveStateCheckInterval = 8 -- frames between two on/off checks of the same unit
+local ActiveStateTrackingUnitList = {} -- [unitID % interval][unitID] = 1 (off) or 2 (on)
+for i = 0, ActiveStateCheckInterval - 1 do
+	ActiveStateTrackingUnitList[i] = {}
+end
+local orderedOnOffUnits = {} -- units given an on/off order since the last frame
 local selectionChanged = false
 
 local SelectSoundDelayLastFrame = 0
@@ -131,6 +136,7 @@ function gadget:Initialize()
 			Script.LuaUI.SetTargetLineSound(teamID, playerID, unitID, cmdID)
 		end
 	end)
+	gadgetHandler:RegisterUnitCommand(CMD.ONOFF)
 end
 
 function gadget:Shutdown()
@@ -174,6 +180,30 @@ local function setPrevSelectedSet(selectedUnits, count)
 	end
 
 	prevSelectedCount = count
+end
+
+local function playActiveStateSound(trackedUnits, unitID, previousActiveState)
+	local currentlyActive = spGetUnitIsActive(unitID) and 2 or 1
+	if previousActiveState == currentlyActive then
+		return
+	end
+	trackedUnits[unitID] = currentlyActive
+	local soundDefs = GUIUnitSoundEffects[units[unitID]]
+	local sound = currentlyActive == 1 and soundDefs.BaseSoundDeactivate or soundDefs.BaseSoundActivate
+	if sound then
+		local posx, posy, posz = spGetUnitPosition(unitID)
+		if myTeamID == unitsTeam[unitID] then
+			spPlaySoundFile(pickSound(sound), 1, posx, posy, posz, "sfx")
+		elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
+			spPlaySoundFile(pickSound(sound), 0.5, posx, posy, posz, "sfx")
+		end
+	end
+end
+
+function gadget:UnitCommand(unitID)
+	if enabled then
+		orderedOnOffUnits[unitID] = true
+	end
 end
 
 function gadget:GameFrame(n)
@@ -222,36 +252,18 @@ function gadget:GameFrame(n)
 		end
 	end
 
-	for unitID, previousActiveState in pairs(ActiveStateTrackingUnitList) do
-		local unitDefID = units[unitID]
-
-		local currentlyActive = spGetUnitIsActive(unitID) and 2 or 1
-
-		if previousActiveState ~= currentlyActive then
-			local posx, posy, posz = spGetUnitPosition(unitID)
-			local soundDefs = GUIUnitSoundEffects[unitDefID]
-			if currentlyActive == 1 then
-				ActiveStateTrackingUnitList[unitID] = 1
-				local sound = soundDefs.BaseSoundDeactivate
-				if sound then
-					if myTeamID == unitsTeam[unitID] then
-						spPlaySoundFile(pickSound(sound), 1, posx, posy, posz, "sfx")
-					elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
-						spPlaySoundFile(pickSound(sound), 0.5, posx, posy, posz, "sfx")
-					end
-				end
-			elseif currentlyActive == 2 then
-				ActiveStateTrackingUnitList[unitID] = 2
-				local sound = soundDefs.BaseSoundActivate
-				if sound then
-					if myTeamID == unitsTeam[unitID] then
-						spPlaySoundFile(pickSound(sound), 1, posx, posy, posz, "sfx")
-					elseif spIsUnitInView(unitID) and (spIsUnitInLos(unitID, myAllyTeamID) or fullview) then
-						spPlaySoundFile(pickSound(sound), 0.5, posx, posy, posz, "sfx")
-					end
-				end
-			end
+	-- An ordered switch is heard on the next frame; the staggered check below finds the other ones.
+	for unitID in pairs(orderedOnOffUnits) do
+		orderedOnOffUnits[unitID] = nil
+		local trackedUnits = ActiveStateTrackingUnitList[unitID % ActiveStateCheckInterval]
+		if trackedUnits[unitID] then
+			playActiveStateSound(trackedUnits, unitID, trackedUnits[unitID])
 		end
+	end
+
+	local trackedUnits = ActiveStateTrackingUnitList[n % ActiveStateCheckInterval]
+	for unitID, previousActiveState in pairs(trackedUnits) do
+		playActiveStateSound(trackedUnits, unitID, previousActiveState)
 	end
 end
 
@@ -363,7 +375,8 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 				end
 			end
 			if GUIUnitSoundEffects[unitDefID].BaseSoundActivate then
-				ActiveStateTrackingUnitList[unitID] = 1
+				ActiveStateTrackingUnitList[unitID % ActiveStateCheckInterval][unitID] = 1
+				orderedOnOffUnits[unitID] = true -- units that switch on when built
 			end
 		end
 	end
@@ -373,7 +386,5 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	units[unitID] = nil
 	unitsTeam[unitID] = nil
 	unitsAllyTeam[unitID] = nil
-	if ActiveStateTrackingUnitList[unitID] then
-		ActiveStateTrackingUnitList[unitID] = nil
-	end
+	ActiveStateTrackingUnitList[unitID % ActiveStateCheckInterval][unitID] = nil
 end

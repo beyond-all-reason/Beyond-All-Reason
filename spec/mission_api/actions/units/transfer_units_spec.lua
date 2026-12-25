@@ -30,6 +30,13 @@ describe("mission_api.actions.transfer_units", function()
 		env.Spring.GetTeamAllyTeamID = function(teamID)
 			return 1
 		end -- different ally team by default
+		GG["ForceUnitTransfer"] = function(...)
+			return env.Spring.TransferUnit(...)
+		end
+	end)
+
+	after_each(function()
+		GG["ForceUnitTransfer"] = nil
 	end)
 
 	it("declares its type and parameters", function()
@@ -47,10 +54,15 @@ describe("mission_api.actions.transfer_units", function()
 			assert.are.equal(0, #env.Spring.calls.transferUnit)
 		end)
 
-		it("calls Spring.TransferUnit for each tracked unit", function()
+		it("forces the transfer of each tracked unit", function()
 			seedUnits("bots", 10, 11)
+			local forcedUnitIDs = {}
+			GG["ForceUnitTransfer"] = function(unitID)
+				forcedUnitIDs[#forcedUnitIDs + 1] = unitID
+			end
 			action.actionFunction("bots", 2)
-			assert.are.equal(2, #env.Spring.calls.transferUnit)
+			table.sort(forcedUnitIDs)
+			assert.are.same({ 10, 11 }, forcedUnitIDs)
 		end)
 
 		it("passes given=true when the unit is already on the same ally team", function()

@@ -45,6 +45,7 @@ local spEcho = Spring.Echo
 local spGetMyAllyTeamID = Spring.GetLocalAllyTeamID
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitLosState = Spring.GetUnitLosState
 local spIsPosInAirLos = Spring.IsPosInAirLos
 local spIsSphereInView = Spring.IsSphereInView
 local spGetWind = Spring.GetWind
@@ -90,7 +91,7 @@ end
 -- CONFIG
 --------------------------------------------------------------------------------
 local CONFIG = {
-	enabled = true,
+	enabled = true --[[@as boolean]],
 	maxParticles = 6000, -- VBO capacity / hard cap
 
 	-- Fire (ptype 0)
@@ -350,7 +351,7 @@ void main() {
 
 	// Animation atlas frame selection
 	if (type < 0.5) {
-		// fire atlas (16 cols x 6 rows)
+		// fire atlas (8 cols x 12 rows; 6 variants of 16 frames spanning 2 rows each)
 		animFrame = floor(t * 15.0 + 0.5);
 		rowVariant = floor(seed * 6.0);
 	} else {
@@ -373,6 +374,8 @@ local fsSrc = [[
 
 uniform sampler2D fireTex;
 uniform sampler2D smokeTex;
+uniform vec4 fireRect;
+uniform vec4 smokeRect;
 
 in DataVS {
 	vec2 texCoords;
@@ -400,12 +403,15 @@ void main() {
 		color = mix(particleColor.rgb, vec3(1.0, 0.95, 0.7), core * 0.5);
 		a = shape * particleColor.a;
 	} else if (ptype < 0.5) {
-		// fire
+		// fire (8 cols x 12 rows; each 16-frame variant spans 2 consecutive rows)
+		float fireFrame = clamp(floor(animFrame + 0.5), 0.0, 15.0);
+		float fireCol = mod(fireFrame, 8.0);
+		float fireRow = clamp(floor(rowVariant + 0.5), 0.0, 5.0) * 2.0 + floor(fireFrame * 0.125);
 		vec2 uv = vec2(
-			(animFrame + texCoords.x) * 0.0625,
-			(clamp(rowVariant, 0.0, 5.0) + texCoords.y) * 0.16667
+			(fireCol + texCoords.x) * 0.125,
+			(fireRow + texCoords.y) * (1.0 / 12.0)
 		);
-		vec4 texSample = texture(fireTex, uv);
+		vec4 texSample = texture(fireTex, fireRect.xy + uv * fireRect.zw);
 		color = particleColor.rgb * texSample.rgb;
 		float coreBright = texSample.r * texSample.r;
 		color += coreBright * particleColor.rgb * 0.6;
@@ -416,7 +422,7 @@ void main() {
 			(animFrame + texCoords.x) * 0.125,
 			(clamp(rowVariant, 0.0, 7.0) + texCoords.y) * 0.125
 		);
-		vec4 texSample = texture(smokeTex, uv);
+		vec4 texSample = texture(smokeTex, smokeRect.xy + uv * smokeRect.zw);
 		color = particleColor.rgb * texSample.rgb;
 		a = texSample.a * particleColor.a;
 	}
@@ -456,7 +462,7 @@ local MAX_PARTICLES = CONFIG.maxParticles
 local PARTICLE_STRIDE = 16
 local SPLIT_RUN = 4 -- skipping more live slots than this starts a new upload range
 
-local particleData -- particleVBO.instanceData, PARTICLE_STRIDE floats per slot
+local particleData ---@type number[] particleVBO.instanceData, PARTICLE_STRIDE floats per slot
 local slotDeath = {} -- [slot] = frame the particle is gone
 local deathTally = {} -- [frame] = number of particles gone that frame
 local liveCount = 0
@@ -602,6 +608,11 @@ local function goodbye(reason)
 end
 
 local function initGL4()
+	local fireRect, smokeRect
+	local getExplosionsAtlasTexture = require("luarules/gadgets/include/textures").GetExplosionsAtlasTexture
+	fireTexture, fireRect = getExplosionsAtlasTexture(fireTexture)
+	smokeTexture, smokeRect = getExplosionsAtlasTexture(smokeTexture)
+
 	-- load the textures now: the first draw's lazy load stalled that frame (BARFlame02.tga ~70 ms)
 	gl.DeleteList(gl.CreateList(function()
 		glTexture(0, fireTexture)
@@ -614,7 +625,7 @@ local function initGL4()
 		fsSrc = fsSrc,
 		shaderName = "FireGL4",
 		uniformInt = { fireTex = 0, smokeTex = 1 },
-		uniformFloat = {},
+		uniformFloat = { fireRect = fireRect, smokeRect = smokeRect },
 		shaderConfig = {
 			FIRE_BUOY = CONFIG.fireBuoyancy,
 			SMOKE_BUOY = CONFIG.smokeBuoyancy,
@@ -1421,6 +1432,21 @@ local function removeEmitterAt(i)
 	emitterCount = emitterCount - 1
 end
 
+-- losPassed is decided once, at the unit's death: the dead unit may have been the
+-- only one providing LOS there.
+local function canShowEmitter(e)
+	if cachedFullView then
+		return true
+	end
+	if e.losPassed ~= nil then
+		return e.losPassed
+	end
+	if e.unitID then
+		return (spGetUnitLosState(e.unitID, cachedAllyTeamID, true) or 0) % 2 == 1 -- lowest bit = in LOS
+	end
+	return spIsPosInAirLos(e.x, e.y, e.z, cachedAllyTeamID)
+end
+
 local function updateEmitters(n)
 	for i = emitterCount, 1, -1 do
 		local e = emitters[i]
@@ -1448,7 +1474,7 @@ local function updateEmitters(n)
 
 		if n > e.fireEnd and n > e.smokeEnd and n > e.emberEnd then
 			removeEmitterAt(i)
-		elseif spIsSphereInView(e.x, e.y, e.z, e.radius + CULL_PAD) then
+		elseif spIsSphereInView(e.x, e.y, e.z, e.radius + CULL_PAD) and canShowEmitter(e) then
 			emitFromEmitter(e, n)
 		end
 	end
@@ -1728,6 +1754,7 @@ local function spawnWreckageFire(x, y, z, scale, opts)
 	return addEmitter({
 		unitID = nil,
 		mappedUnit = nil,
+		losPassed = true,
 		x = x,
 		y = y,
 		z = z,
@@ -1980,7 +2007,6 @@ local function updatePendingWreckFire(n)
 			bridge.smokeEnd = n + tail + 40
 			-- Nil unitID so updateEmitters stops refreshing fireEnd and overriding the fade window.
 			bridge.unitID = nil
-			bridge.mappedUnit = nil
 			bridge.keepAfterUnitGone = nil
 		end
 
@@ -2009,7 +2035,6 @@ local function updatePendingWreckFire(n)
 			-- Clear unitID so updateEmitters stops trying to follow a gone unit.
 			if bridge then
 				bridge.unitID = nil
-				bridge.mappedUnit = nil
 				bridge.keepAfterUnitGone = nil
 			end
 			pendingWreckFire[unitID] = nil
@@ -2019,7 +2044,6 @@ local function updatePendingWreckFire(n)
 			if bridge and not bridge.fadeStart then
 				local tail = p.fadeTail or CONFIG.wreckFireFadeTail
 				bridge.unitID = nil
-				bridge.mappedUnit = nil
 				bridge.keepAfterUnitGone = nil
 				bridge.fadeStart = n
 				bridge.fadeEnd = n + tail
@@ -2192,12 +2216,15 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	local _, _, _, _, buildProgress = Spring.GetUnitHealth(unitID)
 	local isUnfinished = buildProgress and buildProgress < 1.0
 	local e = unitFireEmitter[unitID]
+	if e then
+		unitFireEmitter[unitID] = nil
+		e.mappedUnit = nil
+		e.losPassed = canShowEmitter(e)
+	end
 	if isReclaimed or isUnfinished then
 		pendingWreckFire[unitID] = nil
 		if e then
 			e.unitID = nil
-			unitFireEmitter[unitID] = nil
-			e.mappedUnit = nil
 			e.fireEnd = mathMin(e.fireEnd, cachedGameFrame)
 			e.emberEnd = mathMin(e.emberEnd, cachedGameFrame)
 		end
@@ -2213,8 +2240,6 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 				pendingWreckFire[unitID] = nil
 				if e then
 					e.unitID = nil
-					unitFireEmitter[unitID] = nil
-					e.mappedUnit = nil
 					e.fireEnd = mathMin(e.fireEnd, cachedGameFrame)
 					e.emberEnd = mathMin(e.emberEnd, cachedGameFrame)
 				end
@@ -2283,6 +2308,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 
 			local deathDuration = CONFIG.wreckBridgeFrames
 			local function applyWreckFadeParams(em)
+				em.losPassed = true
 				em.fireAlphaMult = 0.55
 				em.emberAlphaMult = 0.45
 				em.fireMinSizeMult = 0.03
@@ -2323,17 +2349,13 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 					smokeDuration = deathDuration + CONFIG.unitSmokeExtra,
 				})
 				if e then
-					e.mappedUnit = unitID
 					e.keepAfterUnitGone = true
 					applyWreckFadeParams(e)
-					unitFireEmitter[unitID] = e
 					pendingWreckFire[unitID].bridgeEmitter = e
 				end
 			end
 		elseif e then
 			e.unitID = nil
-			unitFireEmitter[unitID] = nil
-			e.mappedUnit = nil
 			e.fireEnd = mathMin(e.fireEnd, cachedGameFrame)
 			e.emberEnd = mathMin(e.emberEnd, cachedGameFrame)
 		end
@@ -2341,8 +2363,6 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		pendingWreckFire[unitID] = nil
 		if e then
 			e.unitID = nil
-			unitFireEmitter[unitID] = nil
-			e.mappedUnit = nil
 			e.fireEnd = mathMin(e.fireEnd, cachedGameFrame)
 			e.emberEnd = mathMin(e.emberEnd, cachedGameFrame)
 		end

@@ -21,12 +21,6 @@ local function clamp01(v)
 	return v
 end
 
---- Sample a Catmull-Rom curve segment between p1 and p2 (with neighbours p0, p3),
---- blended toward the linear interpolation by `tension` in [0, 1].
---- tension == 0 returns the exact linear interpolation between p1 and p2.
---- tension == 1 returns the full uniform Catmull-Rom sample.
---- Anchor points lie on the curve regardless of tension because at t=0 and t=1
---- both linear and Catmull-Rom outputs coincide with p1 and p2.
 local function knotDelta(ax, az, bx, bz)
 	local dx, dz = bx - ax, bz - az
 	return (dx * dx + dz * dz) ^ 0.25 -- |delta|^0.5  (alpha = 0.5, centripetal)
@@ -37,6 +31,12 @@ local function bgLerp(tt, ax, az, bx, bz, ta, tb)
 	return w * ax + (1 - w) * bx, w * az + (1 - w) * bz
 end
 
+--- Sample a Catmull-Rom curve segment between p1 and p2 (with neighbours p0, p3),
+--- blended toward the linear interpolation by `tension` in [0, 1].
+--- tension == 0 returns the exact linear interpolation between p1 and p2.
+--- tension == 1 returns the full centripetal Catmull-Rom sample.
+--- Anchor points lie on the curve regardless of tension because at t=0 and t=1
+--- both linear and Catmull-Rom outputs coincide with p1 and p2.
 local function sampleSegment(p0, p1, p2, p3, t, tension)
 	local lx = p1[1] + (p2[1] - p1[1]) * t
 	local lz = p1[2] + (p2[2] - p1[2]) * t

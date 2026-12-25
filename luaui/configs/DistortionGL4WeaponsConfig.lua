@@ -1723,20 +1723,6 @@ end
 
 local distortionClasses = {}
 
-local function deepcopy(orig)
-	local orig_type = type(orig)
-	local copy
-	if orig_type == "table" then
-		copy = {}
-		for orig_key, orig_value in next, orig, nil do
-			copy[deepcopy(orig_key)] = deepcopy(orig_value)
-		end
-		--setmetatable(copy, deepcopy(getmetatable(orig)))
-	else -- number, string, boolean, etc
-		copy = orig
-	end
-	return copy
-end
 local usedclasses = 0
 local function GetDistortionClass(baseClassname, sizekey, additionaloverrides)
 	local distortionClassKey = baseClassname .. (sizekey or "")
@@ -1752,7 +1738,7 @@ local function GetDistortionClass(baseClassname, sizekey, additionaloverrides)
 		if not BaseClasses[baseClassname] then
 			error("BaseClasses[" .. tostring(baseClassname) .. "] is nil!")
 		end
-		distortionClasses[distortionClassKey] = deepcopy(BaseClasses[baseClassname])
+		distortionClasses[distortionClassKey] = table.copy(BaseClasses[baseClassname])
 		distortionClasses[distortionClassKey].distortionClassName = distortionClassKey
 		usedclasses = usedclasses + 1
 		local distortionConfig = distortionClasses[distortionClassKey].distortionConfig or {}
@@ -3170,7 +3156,7 @@ function applyScavVariants(name, params)
 		scavName = name .. "_scav"
 	end
 	if WeaponDefNames[scavName] then
-		local paramsScav = deepcopy(params)
+		local paramsScav = table.copy(params)
 		--paramsScav.distortionConfig.color2r, paramsScav.distortionConfig.color2g, paramsScav.distortionConfig.color2b = 0.3, 0.1, 0.7
 		return scavName, paramsScav
 	end

@@ -2144,6 +2144,15 @@ local options = {
 	},
 	-- NOTE: update language/en/interface.json when you change name or desc
 	{
+		key = "ci_test_run",
+		name = "CI Test Run",
+		desc = "The game is an automated test run, so test code may report its results",
+		section = "dev",
+		type = "bool",
+		def = false,
+	},
+	-- NOTE: update language/en/interface.json when you change name or desc
+	{
 		key = "animationcleanup",
 		name = "Animation Cleanup",
 		desc = "Use animations from the BOSCleanup branch", -- example: debugcommands=150:cheat 1|200:luarules benchmark|600:quitforce;

@@ -29,6 +29,10 @@ end
 -- gadget does things with start points and start boxes
 Spring.SetLogSectionFilterLevel(gadget:GetInfo().name, LOG.INFO)
 
+local StartboxLib = require("luarules/gadgets/include/startbox_utilities")
+
+local SPAWN_CHOOSE_IN_GAME = 2
+
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
@@ -175,18 +179,16 @@ end
 
 local function shuffleStartBoxes(allyTeamList)
 	local startBoxes = {}
-	for _, allyTeamID in pairs(allyTeamList) do
+	for i, allyTeamID in ipairs(allyTeamList) do
 		local xmin, zmin, xmax, zmax = Spring.GetAllyTeamStartBox(allyTeamID)
-		startBoxes[allyTeamID] = { xmin, zmin, xmax, zmax }
+		startBoxes[i] = { xmin, zmin, xmax, zmax }
 	end
 
-	table.shuffle(startBoxes, 0)
+	table.shuffle(startBoxes)
 
-	for _, allyTeamID in pairs(allyTeamList) do
-		if startBoxes[allyTeamID] then
-			local xmin, zmin, xmax, zmax = unpack(startBoxes[allyTeamID])
-			Spring.SetAllyTeamStartBox(allyTeamID, xmin, zmin, xmax, zmax)
-		end
+	for i, allyTeamID in ipairs(allyTeamList) do
+		local xmin, zmin, xmax, zmax = unpack(startBoxes[i])
+		Spring.SetAllyTeamStartBox(allyTeamID, xmin, zmin, xmax, zmax)
 	end
 
 	Spring.Log(
@@ -196,13 +198,40 @@ local function shuffleStartBoxes(allyTeamList)
 	)
 end
 
+-- Publishes who plays in whose box; startbox_utilities applies it, synced and unsynced.
+local function shufflePolygonStartBoxes(allyTeamList)
+	-- the params outlive a LuaRules reload, and LuaUI has already drawn the boxes by then
+	if Spring.GetGameRulesParam(StartboxLib.SHUFFLED_BOX_PARAM .. allyTeamList[1]) then
+		return
+	end
+
+	local shuffled = table.copy(allyTeamList)
+	table.shuffle(shuffled)
+
+	for i, allyTeamID in ipairs(allyTeamList) do
+		Spring.SetGameRulesParam(StartboxLib.SHUFFLED_BOX_PARAM .. allyTeamID, shuffled[i])
+	end
+
+	Spring.Log(
+		gadget:GetInfo().name,
+		LOG.INFO,
+		"shuffled polygon start boxes for ally teams (humans and AIs, but not Raptors and Scavengers)"
+	)
+end
+
 function gadget:Initialize()
 	-- list of ally teams (humans and AIs, but not Raptors and Scavengers)
 	local allyTeamList = BAR.Utilities.GetAllyTeamList()
 
 	setFFAStartPoints(allyTeamList)
+
 	if Spring.GetModOptions().teamffa_start_boxes_shuffle then
-		shuffleStartBoxes(allyTeamList)
+		local _, _, isPolygonConfig = StartboxLib.GetConfig()
+		if not isPolygonConfig then
+			shuffleStartBoxes(allyTeamList)
+		elseif Game.startPosType == SPAWN_CHOOSE_IN_GAME then
+			shufflePolygonStartBoxes(allyTeamList)
+		end
 	end
 
 	-- our job here is done :)

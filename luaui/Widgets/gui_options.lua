@@ -321,7 +321,7 @@ function view.updateBlur()
 			local w = layout.window
 			RectRound(w[1], w[2], w[3], w[4], elementCorner, 1, 1, 1, 1)
 		end)
-		WG.guishader.InsertDlist(backgroundGuishader, "options", true, widget)
+		WG.guishader.InsertDlist(backgroundGuishader, "options", true, "Options")
 	end
 	if old then
 		glDeleteList(old)
@@ -1004,7 +1004,7 @@ function view.activateSelected()
 		applyOptionValue(option, not option.value)
 		view.sound(option.value and "toggleOnClick" or "toggleOffClick", 0.75)
 	elseif option.type == "select" then
-		openSelect = option
+		openSelect, selectClickAllowHide = option, true -- (no mouse release of its own to let pass)
 		view.selectKey = tonumber(option.value) or 1
 		selectScrollOffset = math.max(0, view.selectKey - 8)
 		view.sound("selectUnfoldClick", 0.6)
@@ -1882,14 +1882,14 @@ function draw.selectPopup(mx, my)
 			end
 		end)
 		if WG.guishader then
-			WG.guishader.InsertScreenRect(button[1], button[2], button[3], button[4], "options_select", widget)
+			WG.guishader.InsertScreenRect(button[1], button[2], button[3], button[4], "options_select", "Options")
 			WG.guishader.InsertScreenRect(
 				button[1],
 				top - height,
 				button[1] + width,
 				top,
 				"options_select_options",
-				widget
+				"Options"
 			)
 			WG.guishader.insertRenderDlist(selectOptionsList)
 		end
@@ -2078,7 +2078,7 @@ function draw.picker(mx, my)
 			font:End()
 		end)
 		if guishader then
-			guishader.InsertScreenRect(x1, top - h, x1 + w, top, "options_color", widget)
+			guishader.InsertScreenRect(x1, top - h, x1 + w, top, "options_color", "Options")
 			guishader.insertRenderDlist(picker.list)
 		end
 	end
@@ -2482,7 +2482,7 @@ local function pressOnRows(mx, my)
 			if playSounds then
 				Spring.PlaySoundFile(sounds.selectUnfoldClick, 0.6, "ui")
 			end
-			openSelect = option
+			openSelect, selectClickAllowHide = option, nil -- (a list closed by a key leaves the flag set)
 			selectScrollOffset = 0
 			view.selectKey = false
 			return
@@ -2564,7 +2564,9 @@ function mouseEvent(mx, my, button, release)
 
 	-- A press on a top bar button is the top bar's to handle: it closes the open windows
 	-- and opens the one that was clicked. Closing (and consuming) here would swallow it.
-	if WG.topbar and WG.topbar.buttonAt and WG.topbar.buttonAt(mx, my) then
+	-- The release of something held in the window is still this one's, wherever it ends up.
+	local held = draggingSlider or view.pickerHeld or view.pressedInside or listScroller:isDragging()
+	if not (release and held) and WG.topbar and WG.topbar.buttonAt and WG.topbar.buttonAt(mx, my) then
 		return false
 	end
 

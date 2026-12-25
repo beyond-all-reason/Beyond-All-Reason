@@ -20,6 +20,9 @@ local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local positionCheckLibrary = require("luarules/Utilities/damgam_lib/position_checks")
 local norushtimer = Spring.GetModOptions().norushtimer * 60 * Game.gameSpeed -- modoption is in minutes
 local confinedToBase = not Spring.GetModOptions().norushmiddlefree
+local SPAWN_CHOOSE_IN_GAME = 2
+-- Assigned FFA start positions do not follow the startboxes, so the boxes must not restrict anyone there.
+local ignoreStartboxes = BAR.Utilities.Gametype.IsFFA() and Game.startPosType ~= SPAWN_CHOOSE_IN_GAME
 local teamToAllyTeamTable = {}
 
 local CommandsToCatchMap =
@@ -67,6 +70,9 @@ local LuaAIsToExclude = {
 local TeamIDsToExclude = {} -- dynamically filled below
 
 local function RushStartboxCheck(posx, posy, posz, allyTeamID)
+	if ignoreStartboxes then
+		return true
+	end
 	if confinedToBase then
 		return positionCheckLibrary.StartboxCheck(posx, posy, posz, allyTeamID)
 	end
@@ -197,7 +203,7 @@ if gadgetHandler:IsSyncedCode() then
 			teamToAllyTeamTable[unitTeam] = unitAllyTeam
 		end
 
-		if positionCheckLibrary.StartboxCheck(posx, posy, posz, unitAllyTeam) then
+		if ignoreStartboxes or positionCheckLibrary.StartboxCheck(posx, posy, posz, unitAllyTeam) then
 			return 0, 0
 		end
 	end

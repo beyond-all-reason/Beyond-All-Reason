@@ -59,4 +59,14 @@ describe("vertex_height", function()
 			end
 		end
 	end)
+
+	it("leaves the map as it was when every vertex is written back in order", function()
+		for iz = 0, MZ do
+			for ix = 0, MX do
+				local before = grid[iz][ix]
+				grid[iz][ix] = vertexHeight(ix * SQ, iz * SQ)
+				assert.near(before, grid[iz][ix], 1e-3)
+			end
+		end
+	end)
 end)

@@ -296,7 +296,7 @@ end
 
 -- CreateUnit does not snap; Pos2BuildPos uses even vs odd grid from footprint parity.
 local function createSnappedUnit(defID, x, y, z, facing, teamID)
-	if UnitDefs[defID].customParams.modoption_blocked then
+	if UnitDefs[defID].customParams.modoption_blocked or GG.UnitTypeLimits.IsAtLimit(teamID, defID) then
 		return nil
 	end
 	x, y, z = Spring.Pos2BuildPos(defID, x, y, z, facing)

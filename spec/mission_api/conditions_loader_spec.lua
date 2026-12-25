@@ -174,9 +174,11 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.CountdownTick[T.CountdownReached])
 			assert.is_nil(C.GameFrame[T.CountdownFinished])
 
-			-- Campaign AI signals drive the squad triggers:
+			-- Campaign AI triggers:
+			assert.is_function(C.BasePlanFinished[T.BasePlanFinished])
 			assert.is_function(C.SquadAssembled[T.SquadAssembled])
 			assert.is_function(C.SquadDisbanded[T.SquadDisbanded])
+			assert.is_function(C.SquadRetreated[T.SquadRetreated])
 			assert.is_function(C.SquadEnteredRegion[T.SquadEnteredRegion])
 			assert.is_function(C.SquadLeftRegion[T.SquadLeftRegion])
 
@@ -325,8 +327,16 @@ describe("mission_api.conditions_loader", function()
 			local triggers = conditionsLoader.ProcessRawTriggers(raw)
 
 			assert.are_not.equal(raw.t, triggers.t) -- top-level copy
-			assert.are_not.equal(raw.t.parameters, triggers.t.parameters) -- nested deep copy
-			assert.are.same({ quantity = 1 }, triggers.t.parameters) -- but equal by value
+			assert.are_not.equal(raw.t.parameters, triggers.t.condition.parameters) -- nested deep copy
+			assert.are.same({ quantity = 1 }, triggers.t.condition.parameters) -- but equal by value
+		end)
+
+		it("leaves the raw trigger tables as the mission declares them", function()
+			local raw = { t = { type = "Alpha" } }
+
+			conditionsLoader.ProcessRawTriggers(raw)
+
+			assert.are.same({ t = { type = "Alpha" } }, raw)
 		end)
 
 		it("preserves an explicit active = false", function()

@@ -13,11 +13,11 @@ local CMD_BUILD  = CMD.BUILD
 -- For orders to produce units, see ProductionOrdered.
 -- For state commands the factory consumes, see UnitOrdered.
 
-local function matchesCommand(command, cmdID, cmdParams)
+local function matchesCommand(command, cmdID, fromInsert)
 	return (command == CMD_ANY and cmdID)
 		or (command == CMD_BUILD and cmdID < 0)
 		or (cmdID == command)
-		or (cmdID == CMD_INSERT and cmdParams and matchesCommand(command, cmdParams[2]))
+		or (command == CMD_INSERT and fromInsert ~= nil)
 end
 
 local function factoryExecutes(unitID, cmdID)
@@ -35,33 +35,25 @@ return {
 		{ name = 'ignoreMissionActions', required = false, type = ParameterTypes.Boolean },
 	},
 	callins = {
-		UnitCommand = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, cmdID, cmdParams)
+		UnitCommand = function(condition, context, unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, fromInsert)
 			if not UnitDefs[unitDefID].isFactory then
 				return
 			end
 			-- TODO: Validation warning on `command` that is unlikely a rally order.
-			if not matchesCommand(trigger.parameters.command, cmdID, cmdParams) then
+			if not matchesCommand(condition.parameters.command, cmdID, fromInsert) then
 				return
 			end
-			-- If we're doing this anyway, fold it into matchesCommand?
-			-- I guess the mission script could watch for a CMD_INSERT?
-			local orderedCommandID
-			if cmdID == CMD_INSERT and cmdParams then
-				orderedCommandID = cmdParams[2]
-			else
-				orderedCommandID = cmdID
-			end
-			if not orderedCommandID or orderedCommandID < 0 or factoryExecutes(unitID, orderedCommandID) then
+			if cmdID < 0 or factoryExecutes(unitID, cmdID) then
 				return
 			end
-			if trigger.parameters.ignoreMissionActions ~= false and GG['MissionAPI'].issuingOrders then
+			if condition.parameters.ignoreMissionActions ~= false and GG['MissionAPI'].issuingOrders then
 				return
 			end
 
-			if not context.IsUnitIncluded(unitID, trigger.parameters, unitDefID, unitTeam) then
+			if not context.IsUnitIncluded(unitID, condition.parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

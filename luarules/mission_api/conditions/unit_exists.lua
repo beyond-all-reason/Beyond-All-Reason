@@ -9,11 +9,11 @@ return {
 		{ name = 'excludeUnit', required = false, type = ParameterTypes.UnitFilters },
 	},
 	callins = {
-		MetaUnitAdded = function(trigger, triggerID, context, unitID, unitDefID, unitTeam)
-			if not context.IsUnitIncluded(unitID, trigger.parameters, unitDefID, unitTeam) then
+		MetaUnitAdded = function(condition, context, unitID, unitDefID, unitTeam)
+			if not context.IsUnitIncluded(unitID, condition.parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

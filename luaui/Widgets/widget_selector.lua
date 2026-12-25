@@ -41,10 +41,6 @@ local ROW_KEYS = {
 local text = require("luaui/Include/keybind_text")
 -- What the widgets are, how they are listed and what each control says. This file is the window on it.
 local model = VFS.Include("luaui/Include/widget_selector/model.lua")
--- Wrapping every callin to time it is global and does not nest, so one thing owns it and
--- everything else reads what it measured. Subscribing is what puts the wrappers in, so
--- nothing is paid for until the column is switched on.
-local profiling = require("luaui/Include/widget_profiling")
 
 -- Localized functions for performance
 local mathFloor = math.floor
@@ -1141,7 +1137,7 @@ local function drawCostColumns()
 		if top - metrics.rowHeight < listBottom then
 			break
 		end
-		local stat = profiling.stats[row.name]
+		local stat = widgetHandler.profiling.stats[row.name]
 		if stat then
 			local ty = mathFloor(top - metrics.rowHeight * 0.5)
 			-- Each figure is coloured by itself, not by some other average of the same widget:
@@ -1585,7 +1581,7 @@ local function shadeRect(name, x1, y1, x2, y2)
 	local was = shaded[name]
 	if x1 then
 		if not (was and was[1] == x1 and was[2] == y1 and was[3] == x2 and was[4] == y2) then
-			WG.guishader.InsertScreenRect(x1, y1, x2, y2, "widgetselector_" .. name, widget)
+			WG.guishader.InsertScreenRect(x1, y1, x2, y2, "widgetselector_" .. name, "Widget Selector")
 			shaded[name] = { x1, y1, x2, y2 }
 		end
 	elseif was then
@@ -1922,6 +1918,8 @@ local function closePanel()
 	if searchBox then
 		searchBox:blur()
 	end
+	-- now, not in the next Update: a window opening in this one's place starts its own text input
+	model.holdKeyboard(false)
 	if WG.tooltip then
 		WG.tooltip.RemoveTooltip("widgetselector")
 	end
@@ -2027,7 +2025,7 @@ function widget:Shutdown()
 	dropLists()
 	-- Or every widget in the game keeps a wrapper round every callin for the rest of the
 	-- session, measuring into a table nobody is left to read.
-	profiling.unsubscribe(widget)
+	widgetHandler.profiling.unsubscribe("Widget Selector")
 	if WG.tooltip then
 		WG.tooltip.RemoveTooltip("widgetselector")
 	end
@@ -2068,7 +2066,7 @@ function widget:Update()
 	-- widget at a time, and nothing reads more than one at once.
 	if filters.profiler then
 		local over = show and hover.row > 0 and model.rows[scroll + hover.row]
-		profiling.setDetail(over and over.name or nil)
+		widgetHandler.profiling.setDetail(over and over.name or nil)
 	end
 
 	if filters.profiler and model.sampleCost() and filters.byLoad and show then
@@ -2186,7 +2184,7 @@ function widget:DrawScreen()
 		backgroundGuishader = glCreateList(function()
 			RectRound(screenX, screenY - screenHeight, screenX + screenWidth, screenY, elementCorner, 1, 1, 1, 1)
 		end)
-		WG.guishader.InsertDlist(backgroundGuishader, "widgetselector", nil, widget)
+		WG.guishader.InsertDlist(backgroundGuishader, "widgetselector", nil, "Widget Selector")
 	end
 	showOnceMore = false
 

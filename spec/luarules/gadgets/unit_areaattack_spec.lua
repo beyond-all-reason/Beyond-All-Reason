@@ -9,10 +9,13 @@ local CMD_OPT_INTERNAL = 8
 local CMD_AREA_ATTACK_GROUND = 39999
 local WEAPON_DEF_ID = 5
 local UNIT_DEF_ID = 1
+local STATIC_DEF_ID = 2
 local UNIT_ID = 7
+local RANGE = 1000
 
-local function loadGadget(commands, weaponState)
+local function loadGadget(commands, weaponState, unitX, springOverrides)
 	local orders = {}
+	local moveGoals = {}
 	local finishedUnits = {}
 	local currentFrame = 1
 	local commandLookups = 0
@@ -39,8 +42,13 @@ local function loadGadget(commands, weaponState)
 				weapons = { { weaponDef = WEAPON_DEF_ID } },
 				customParams = { canareaattack = true },
 			},
+			[STATIC_DEF_ID] = {
+				weapons = { { weaponDef = WEAPON_DEF_ID } },
+				customParams = { canareaattack = true },
+				isImmobile = true,
+			},
 		},
-		WeaponDefs = { [WEAPON_DEF_ID] = { range = 1000 } },
+		WeaponDefs = { [WEAPON_DEF_ID] = { range = RANGE } },
 		math = setmetatable({
 			bit_and = function(a, b)
 				return a % (b * 2) >= b and b or 0
@@ -65,7 +73,16 @@ local function loadGadget(commands, weaponState)
 				return weaponState[stateName]
 			end,
 			GetUnitPosition = function()
-				return 0, 0, 0
+				return unitX or 0, 0, 0
+			end,
+			GetGroundHeight = function()
+				return 0
+			end,
+			GetUnitWeaponTestRange = function(_, _, x, _, z)
+				return math.sqrt((x - (unitX or 0)) ^ 2 + z * z) <= RANGE + 0.01
+			end,
+			GetUnitWeaponHaveFreeLineOfFire = function()
+				return true
 			end,
 			GiveOrderToUnit = function(...)
 				orders[#orders + 1] = { ... }
@@ -74,10 +91,15 @@ local function loadGadget(commands, weaponState)
 				finishedUnits[#finishedUnits + 1] = unitID
 			end,
 			InsertUnitCmdDesc = function() end,
-			SetUnitMoveGoal = function() end,
+			SetUnitMoveGoal = function(...)
+				moveGoals[#moveGoals + 1] = { ... }
+			end,
 		},
 	}
 	setmetatable(env, { __index = _G })
+	for name, stub in pairs(springOverrides or {}) do
+		env.Spring[name] = stub
+	end
 
 	local chunk = assert(loadfile(GADGET_PATH))
 	setfenv(chunk, env)
@@ -91,7 +113,8 @@ local function loadGadget(commands, weaponState)
 		end,
 		function()
 			return commandLookups
-		end
+		end,
+		moveGoals
 end
 
 local function generatedAreaCommands()
@@ -229,6 +252,184 @@ describe("unit_areaattack", function()
 		assert.equals(CMD_INSERT, orders[1][2])
 		assert.equals(CMD_OPT_INTERNAL, orders[1][3][3])
 	end)
+
+	-- The weapon range is 1000.
+	for _, case in ipairs({
+		{ radius = 1000, unitX = 0 },
+		{ radius = 1000, unitX = 900 },
+		{ radius = 1500, unitX = 0 },
+		{ radius = 1500, unitX = 400 },
+		{ radius = 1500, unitX = 1500 },
+	}) do
+		it("attacks reachable points of a radius " .. case.radius .. " area from " .. case.unitX, function()
+			local gadget, orders, _, _, _, moveGoals = loadGadget({}, {}, case.unitX)
+
+			for _ = 1, 100 do
+				gadget:CommandFallback(UNIT_ID, UNIT_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, case.radius }, {})
+				gadget:GameFrame(1)
+			end
+
+			assert.equals(100, #orders)
+			assert.equals(0, #moveGoals)
+			for _, order in ipairs(orders) do
+				local x, z = order[3][4], order[3][6]
+				assert.is_true(math.sqrt(x * x + z * z) <= case.radius + 0.01)
+				assert.is_true(math.sqrt((x - case.unitX) ^ 2 + z * z) <= 1000.01)
+			end
+		end)
+	end
+
+	it("moves to the edge of an area wider than its range", function()
+		local gadget, orders, _, _, _, moveGoals = loadGadget({}, {}, 1501)
+
+		gadget:CommandFallback(UNIT_ID, UNIT_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, 1500 }, {})
+		gadget:GameFrame(1)
+
+		assert.equals(0, #orders)
+		assert.same({ { UNIT_ID, 0, 0, 0, 1500 } }, moveGoals)
+	end)
+
+	it("moves until an area narrower than its range is fully covered", function()
+		local gadget, orders, _, _, _, moveGoals = loadGadget({}, {}, 701)
+
+		gadget:CommandFallback(UNIT_ID, UNIT_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, 300 }, {})
+		gadget:GameFrame(1)
+
+		assert.equals(0, #orders)
+		assert.same({ { UNIT_ID, 0, 0, 0, 700 } }, moveGoals)
+	end)
+
+	for _, case in ipairs({
+		{ radius = 300, unitX = 0 },
+		{ radius = 300, unitX = 900 },
+		{ radius = 500, unitX = 1450 },
+		{ radius = 3000, unitX = 0 },
+		{ radius = 3000, unitX = 3900 },
+	}) do
+		it("static gun at " .. case.unitX .. " shells the part in range, radius " .. case.radius, function()
+			local gadget, orders, _, _, _, moveGoals = loadGadget({}, {}, case.unitX)
+
+			for _ = 1, 100 do
+				gadget:CommandFallback(UNIT_ID, STATIC_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, case.radius }, {})
+				gadget:GameFrame(1)
+			end
+
+			assert.equals(100, #orders)
+			assert.equals(0, #moveGoals)
+			for _, order in ipairs(orders) do
+				local x, z = order[3][4], order[3][6]
+				assert.is_true(math.sqrt(x * x + z * z) <= case.radius + 0.01)
+				assert.is_true(math.sqrt((x - case.unitX) ^ 2 + z * z) <= RANGE + 0.01)
+			end
+		end)
+	end
+
+	it("gives a static gun no order for an area out of range", function()
+		local gadget, orders, _, _, _, moveGoals = loadGadget({}, {}, 1501)
+
+		gadget:CommandFallback(UNIT_ID, STATIC_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, 500 }, {})
+		gadget:GameFrame(1)
+
+		assert.equals(0, #orders)
+		assert.equals(0, #moveGoals)
+	end)
+
+	it("gives a static gun no order for points the weapon cannot reach", function()
+		local gadget, orders = loadGadget({}, {}, 0, {
+			GetUnitWeaponTestRange = function()
+				return false
+			end,
+		})
+
+		gadget:CommandFallback(UNIT_ID, STATIC_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, 300 }, {})
+		gadget:GameFrame(1)
+
+		assert.equals(0, #orders)
+	end)
+
+	it("lets the weapon decide for a static gun that reaches past its nominal range", function()
+		local gadget, orders = loadGadget({}, {}, 1501, {
+			GetUnitWeaponTestRange = function()
+				return true
+			end,
+		})
+
+		gadget:CommandFallback(UNIT_ID, STATIC_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, 500 }, {})
+		gadget:GameFrame(1)
+
+		assert.equals(1, #orders)
+	end)
+
+	it("aims a static gun at the water surface over sea", function()
+		local gadget, orders = loadGadget({}, {}, 900, {
+			GetGroundHeight = function()
+				return -200
+			end,
+			-- Firing down at the seabed would reach further than the weapon can fire at the surface.
+			GetUnitWeaponTestRange = function(_, _, x, y, z)
+				return math.sqrt((x - 900) ^ 2 + z * z) <= RANGE - y
+			end,
+		})
+
+		for _ = 1, 100 do
+			gadget:CommandFallback(UNIT_ID, STATIC_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, 300 }, {})
+			gadget:GameFrame(1)
+		end
+
+		assert.equals(100, #orders)
+		for _, order in ipairs(orders) do
+			local x, y, z = order[3][4], order[3][5], order[3][6]
+			assert.equals(0, y)
+			assert.is_true(math.sqrt((x - 900) ^ 2 + z * z) <= RANGE + 0.01)
+		end
+	end)
+
+	it("skips points a static gun has no free line of fire to", function()
+		local gadget, orders = loadGadget({}, {}, 0, {
+			GetUnitWeaponHaveFreeLineOfFire = function(_, _, _, _, _, x)
+				return x >= 0
+			end,
+		})
+
+		for _ = 1, 100 do
+			gadget:CommandFallback(UNIT_ID, STATIC_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, 300 }, {})
+			gadget:GameFrame(1)
+		end
+
+		assert.is_true(#orders > 50)
+		for _, order in ipairs(orders) do
+			assert.is_true(order[3][4] >= 0)
+		end
+	end)
+
+	for _, case in ipairs({ { stillFireable = true, finished = {} }, { stillFireable = false, finished = { UNIT_ID } } }) do
+		it("keeps a pending static-gun shot only while it stays fireable: " .. tostring(case.stillFireable), function()
+			local commands = {}
+			local fireable = true
+			local gadget, _, finishedUnits = loadGadget(commands, {}, 0, {
+				GiveOrderToUnit = function(_, _, params)
+					table.insert(commands, 1, {
+						id = CMD_ATTACK,
+						tag = 50,
+						params = { params[4], params[5], params[6] },
+						options = { coded = CMD_OPT_INTERNAL },
+					})
+				end,
+				GetUnitWeaponTestRange = function()
+					return fireable
+				end,
+			})
+
+			gadget:CommandFallback(UNIT_ID, STATIC_DEF_ID, 0, CMD_AREA_ATTACK_GROUND, { 0, 0, 0, 300 }, {})
+			gadget:GameFrame(1)
+			fireable = case.stillFireable
+			gadget:GameFramePost(1)
+			assert.equals(0, #finishedUnits)
+			gadget:GameFramePost(16)
+
+			assert.same(case.finished, finishedUnits)
+		end)
+	end
 
 	it("removes only the generated shot if another command moves ahead of it", function()
 		local commands = generatedAreaCommands()

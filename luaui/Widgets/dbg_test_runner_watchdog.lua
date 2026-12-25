@@ -12,7 +12,7 @@ function widget:GetInfo()
 end
 
 if not BAR.Utilities.IsDevMode() or not BAR.Utilities.Gametype.IsSinglePlayer() then
-	return
+	return false
 end
 
 local CHECK_PERIOD = 1

@@ -31,6 +31,7 @@ local mathSin = math.sin
 local mathCos = math.cos
 local mathPi = math.pi
 local tableInsert = table.insert
+local getFootprintSize = BAR.Utilities.GetFootprintSize
 
 -- types
 -- =====
@@ -279,12 +280,7 @@ local function getBuildingDimensions(unitDefID, facing)
 	if not unitDefID then
 		return 0, 0
 	end
-	local unitDef = UnitDefs[unitDefID]
-	if facing % 2 == 1 then
-		return SQUARE_SIZE * unitDef.zsize, SQUARE_SIZE * unitDef.xsize
-	else
-		return SQUARE_SIZE * unitDef.xsize, SQUARE_SIZE * unitDef.zsize
-	end
+	return getFootprintSize(UnitDefs[unitDefID], facing)
 end
 
 local function getUnitsBounds(units)
@@ -506,7 +502,7 @@ local function getBuildPositionsAround(blueprint, unitID)
 	local facing = SpringGetUnitBuildFacing(unitID)
 
 	local oxSize, ozSize = getBuildingDimensions(unitDefID, facing)
-	local xSize, zSize = getBlueprintDimensions(blueprint)
+	local xSize, zSize = getBlueprintDimensions(blueprint, blueprint.facing)
 
 	local ox, oy, oz = SpringGetUnitPosition(unitID)
 
@@ -545,18 +541,21 @@ local function createBuildings(blueprint, buildPositions)
 		local rotatedBlueprint = rotateBlueprint(blueprint, blueprint.facing + facing)
 
 		for _, bpu in ipairs(rotatedBlueprint.units) do
-			local x = pos[1] + bpu.position[1]
-			local z = pos[3] + bpu.position[3]
-			local y = Spring.GetGroundHeight(x, z)
-			local sx, sy, sz = Spring.Pos2BuildPos(bpu.unitDefID, x, y, z, bpu.facing)
+			-- a unit that is not in this game has none
+			if bpu.unitDefID then
+				local x = pos[1] + bpu.position[1]
+				local z = pos[3] + bpu.position[3]
+				local y = Spring.GetGroundHeight(x, z)
+				local sx, sy, sz = Spring.Pos2BuildPos(bpu.unitDefID, x, y, z, bpu.facing)
 
-			table.insert(allBuildings, {
-				blueprintUnitID = bpu.blueprintUnitID,
-				unitDefID = bpu.unitDefID,
-				position = { sx, sy, sz },
-				facing = bpu.facing,
-				originalName = bpu.originalName,
-			})
+				table.insert(allBuildings, {
+					blueprintUnitID = bpu.blueprintUnitID,
+					unitDefID = bpu.unitDefID,
+					position = { sx, sy, sz },
+					facing = bpu.facing,
+					originalName = bpu.originalName,
+				})
+			end
 		end
 	end
 	return allBuildings
@@ -899,7 +898,8 @@ end
 local function createBlueprintFromSerialized(serializedBlueprint)
 	-- This function contains logic to handle blueprints with units that are not
 	-- in the base game (e.g., Legion, experimental unit pack). It attempts to substitute
-	-- those units to a default faction (ARM) so that the blueprints can still be used.
+	-- those units with a faction that is in the game so that the blueprints can still be used;
+	-- originalName keeps the saved unit.
 	if not serializedBlueprint or not serializedBlueprint.units then
 		return nil
 	end
@@ -909,6 +909,7 @@ local function createBlueprintFromSerialized(serializedBlueprint)
 
 	for _, serializedUnit in ipairs(serializedBlueprint.units) do
 		local unitDefID = UnitDefNames[serializedUnit.unitName] and UnitDefNames[serializedUnit.unitName].id
+			or SubLogic.getAvailableEquivalentDefID(serializedUnit.unitName)
 		tableInsert(result.units, {
 			blueprintUnitID = WG.cmd_blueprint.nextBlueprintUnitID(),
 			position = serializedUnit.position,

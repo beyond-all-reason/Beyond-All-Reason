@@ -94371,6 +94371,36 @@ local unitLights = {
 			},
 		},
 	},
+	armmygalomorph = {
+		eyes = {
+			lightType = "beam",
+			pieceName = "eyecenter",
+			lightConfig = {
+				posx = 8.6,
+				posy = 0,
+				posz = 1,
+				radius = 3,
+				pos2x = -8.6,
+				pos2y = 0,
+				pos2z = 1,
+				color2r = 0,
+				color2g = 0,
+				color2b = 0,
+				colortime = 0,
+				r = 1.2,
+				g = 1,
+				b = 0.25,
+				a = 1.2,
+				modelfactor = 0.5,
+				specular = 0.3,
+				scattering = 0.4,
+				lensflare = 0,
+				lifetime = 0,
+				sustain = 0,
+				selfshadowing = 0,
+			},
+		},
+	},
 	armgate = {
 		shieldglow = {
 			lightType = "point",
@@ -99780,8 +99810,13 @@ local unitEventLights = {}
 for key, subtables in pairs(unitEventLightsNames) do
 	unitEventLights[key] = {}
 	for subKey, lights in pairs(subtables) do
-		if UnitDefNames[subKey] then
-			unitEventLights[key][UnitDefNames[subKey].id] = lights
+		local unitDef = UnitDefNames[subKey] or UnitDefs[subKey] -- an entry can be keyed by unitDefID
+		if unitDef then
+			unitEventLights[key][unitDef.id] = lights
+			local scavDef = UnitDefNames[unitDef.name .. "_scav"]
+			if scavDef then -- events come with the scavenger unit's own unitDefID
+				unitEventLights[key][scavDef.id] = table.copy(lights)
+			end
 		else
 			unitEventLights[key][subKey] = lights --preserve defaults etc
 		end
@@ -99818,19 +99853,6 @@ if not (Spring.GetConfigInt("buildlights", 1) == 1) then
 	end
 end
 
--- deep copy helper
-local function deepcopy(orig)
-	local orig_type = type(orig)
-	if orig_type ~= "table" then
-		return orig
-	end
-	local copy = {}
-	for k, v in pairs(orig) do
-		copy[k] = deepcopy(v)
-	end
-	return copy
-end
-
 -- add scavenger equivalents with adjusted head/search-light colors
 local scavUnitDefLights = {}
 for unitDefID, lights in pairs(unitDefLights) do
@@ -99839,7 +99861,7 @@ for unitDefID, lights in pairs(unitDefLights) do
 	if scavUD then
 		local newLights = {}
 		for lightName, lightDef in pairs(lights) do
-			local ld = deepcopy(lightDef)
+			local ld = table.copy(lightDef)
 			-- only tweak headlight or searchlight variants
 			local lname = lightName:lower()
 			if lname:find("headlight") or lname:find("searchlight") then
