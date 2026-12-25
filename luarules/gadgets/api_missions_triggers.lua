@@ -30,7 +30,7 @@ local needsBuildStartSet = false
 
 local actionInvoker
 local scheduler ---@type table
-local handleEvent, deferCall ---@type function, function
+local handleEvent ---@type function
 local statistics ---@type table
 local countdowns
 local camera ---@type table
@@ -194,8 +194,8 @@ end
 -- keeps its edge and fires as soon as it becomes valid. Otherwise
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
-local function evaluateMetric(condition, value)
-	condition.lastValue = value
+local function evaluateMetric(condition)
+	local value = condition.lastValue
 	local trigger = condition.trigger
 
 	if not isMetricSatisfied(condition, value) then
@@ -227,7 +227,7 @@ evaluatePendingConditions = function()
 	for _ = 1, #pendingConditions do
 		local condition = table_remove(pendingConditions, 1)
 		inPendingConditions[condition] = nil
-		evaluateMetric(condition, condition.lastValue)
+		evaluateMetric(condition)
 	end
 end
 
@@ -240,26 +240,18 @@ end
 ---A condition that needs the outcome passes onTryActivate(condition, context, argument, activated).
 local function deferActivation(condition, onTryActivate, argument)
 	if onTryActivate then
-		deferCall(activateTriggerAndReport, condition, onTryActivate, argument)
+		scheduler.Defer(activateTriggerAndReport, condition, onTryActivate, argument)
 	else
-		deferCall(activateTrigger, condition)
+		scheduler.Defer(activateTrigger, condition)
 	end
-end
-
-local function evaluateLastValue(condition)
-	evaluateMetric(condition, condition.lastValue)
 end
 
 ---Compares the metric's net value with its range in the next round.
 local function deferEvaluation(condition, value)
+	condition.lastValue = value
 	local satisfied = isMetricSatisfied(condition, value)
-	if not satisfied and not condition.metricSatisfied then
-		evaluateMetric(condition, value)
-	else
-		condition.lastValue = value
-		if satisfied ~= condition.metricSatisfied then
-			scheduler.DeferOncePerRound(evaluateLastValue, condition)
-		end
+	if satisfied ~= condition.metricSatisfied or (not satisfied and condition.trigger.onProgress) then
+		scheduler.DeferOncePerRound(evaluateMetric, condition)
 	end
 end
 
@@ -790,7 +782,7 @@ function gadget:Initialize()
 	actionInvoker = VFS.Include("luarules/mission_api/action_invoker.lua")
 
 	scheduler = GG["MissionAPI"].Modules.Scheduler
-	handleEvent, deferCall = scheduler.HandleEvent, scheduler.Defer
+	handleEvent = scheduler.HandleEvent
 
 	seismicContacts = GG["MissionAPI"].Modules.SeismicContacts
 	seismicIntervalFrames = seismicContacts.UpdateInterval
@@ -805,10 +797,9 @@ function gadget:Initialize()
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")
 	statistics.Init({
 		processConditionsOfType = processConditionsOfType,
-		activateTrigger = activateTrigger,
-		evaluateLastValue = evaluateLastValue,
+		deferActivation = deferActivation,
+		deferEvaluation = deferEvaluation,
 		conditionKinds = GG["MissionAPI"].ConditionDefinitions.Kinds,
-		scheduler = scheduler,
 	})
 	-- TODO: Resolve flat globals vs imports vs the DI pattern (above).
 	GG["MissionAPI"].ActivateTrigger = deferActivationByTriggerID

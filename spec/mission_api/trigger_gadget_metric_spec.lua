@@ -1,6 +1,6 @@
 ---
 --- Covers the trigger gadget's metric evaluation and event counting.
---- `evaluateLastValue` and `activateTrigger` are file locals, handed out through
+--- `deferEvaluation` and `deferActivation` are file locals, handed out through
 --- the dependency table the gadget injects into the statistics module. Stubbing
 --- that module out captures the real functions and lets them be called directly.
 ---
@@ -16,13 +16,8 @@ local STATISTICS_PATH = "luarules/mission_api/statistics.lua"
 
 local conditionsLoader = VFS.Include("luarules/mission_api/conditions_loader.lua")
 
-local evaluateLastValue, activateTrigger
+local deferEvaluation, deferActivation
 local increments = {}
-
-local function evaluateMetric(condition, value)
-	condition.lastValue = value
-	evaluateLastValue(condition)
-end
 
 local function installMissionApi(currentStageID)
 	GG["MissionAPI"] = {
@@ -89,8 +84,8 @@ local function loadGadget()
 			-- Hand back a statistics stub whose Init keeps the injected functions.
 			[STATISTICS_PATH] = {
 				Init = function(dependencies)
-					evaluateLastValue = dependencies.evaluateLastValue
-					activateTrigger = dependencies.activateTrigger
+					deferEvaluation = dependencies.deferEvaluation
+					deferActivation = dependencies.deferActivation
 				end,
 				Increment = function(conditionType, teamID)
 					increments[#increments + 1] = { conditionType, teamID }
@@ -133,20 +128,20 @@ describe("mission_api trigger gadget metric evaluation", function()
 		loadGadget()
 	end)
 
-	it("exposes evaluateLastValue through the statistics injection", function()
-		assert.is_function(evaluateLastValue)
+	it("exposes deferEvaluation through the statistics injection", function()
+		assert.is_function(deferEvaluation)
 	end)
 
 	it("reports progress for a metric in the current stage", function()
 		local reported = {}
-		evaluateMetric(metricCondition({ "secondStage" }, reported), 4)
+		deferEvaluation(metricCondition({ "secondStage" }, reported), 4)
 
 		assert.are.same({ 4 }, reported)
 	end)
 
 	it("reports progress for a metric with no stage restriction", function()
 		local reported = {}
-		evaluateMetric(metricCondition({}, reported), 7)
+		deferEvaluation(metricCondition({}, reported), 7)
 
 		assert.are.same({ 7 }, reported)
 	end)
@@ -155,7 +150,7 @@ describe("mission_api trigger gadget metric evaluation", function()
 	-- progress from the first frame, before the player can act on it.
 	it("stays quiet for a metric belonging to another stage", function()
 		local reported = {}
-		evaluateMetric(metricCondition({ "thirdStage" }, reported), 4)
+		deferEvaluation(metricCondition({ "thirdStage" }, reported), 4)
 
 		assert.are.same({}, reported)
 	end)
@@ -165,7 +160,7 @@ describe("mission_api trigger gadget metric evaluation", function()
 		local condition = metricCondition({ "thirdStage" }, reported)
 
 		-- 0 satisfies `atMost = 0`, so only the stage keeps the edge unconsumed.
-		evaluateMetric(condition, 0)
+		deferEvaluation(condition, 0)
 
 		assert.are.equal(0, condition.lastValue)
 		assert.is_false(condition.metricSatisfied)
@@ -198,9 +193,9 @@ describe("mission_api trigger gadget event counting", function()
 		local reported, fired = {}, {}
 		local condition = eventCondition({ "secondStage" }, 3, reported, fired)
 
-		activateTrigger(condition)
-		activateTrigger(condition)
-		activateTrigger(condition)
+		deferActivation(condition)
+		deferActivation(condition)
+		deferActivation(condition)
 
 		assert.are.same({ 1, 2 }, reported)
 		assert.are.equal(1, #fired)
@@ -210,9 +205,9 @@ describe("mission_api trigger gadget event counting", function()
 		local reported, fired = {}, {}
 		local condition = eventCondition({ "thirdStage" }, 3, reported, fired)
 
-		activateTrigger(condition)
-		activateTrigger(condition)
-		activateTrigger(condition)
+		deferActivation(condition)
+		deferActivation(condition)
+		deferActivation(condition)
 
 		assert.are.equal(3, condition.occurrences)
 		assert.are.same({}, reported)
@@ -225,11 +220,11 @@ describe("mission_api trigger gadget event counting", function()
 		local reported, fired = {}, {}
 		local condition = eventCondition({ "thirdStage" }, 3, reported, fired)
 
-		activateTrigger(condition)
-		activateTrigger(condition)
-		activateTrigger(condition)
+		deferActivation(condition)
+		deferActivation(condition)
+		deferActivation(condition)
 		GG["MissionAPI"].CurrentStageID = "thirdStage"
-		activateTrigger(condition)
+		deferActivation(condition)
 
 		assert.are.equal(1, #fired)
 	end)

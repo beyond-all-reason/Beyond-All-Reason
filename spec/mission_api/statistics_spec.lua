@@ -12,10 +12,9 @@ describe("mission_api.statistics", function()
 	---@type table<string, table>
 	local conditions -- name -> condition
 	---@type table[]
-	local activated -- conditions passed to activateTrigger, in order
+	local activated -- conditions passed to deferActivation, in order
 	---@type table[]
-	local measured -- ordered list of { condition, value } handed to EvaluateMetric
-	local scheduler ---@type table
+	local measured -- ordered list of { condition, value } handed to deferEvaluation
 
 	-- Fakes injected in place of the gadget's trigger core:
 	local function processConditionsOfType(conditionType, func)
@@ -26,13 +25,12 @@ describe("mission_api.statistics", function()
 		end
 	end
 
-	local function activateTrigger(condition)
+	local function deferActivation(condition)
 		activated[#activated + 1] = condition
-		return true
 	end
 
-	local function evaluateLastValue(condition)
-		measured[#measured + 1] = { condition = condition, value = condition.lastValue }
+	local function deferEvaluation(condition, value)
+		measured[#measured + 1] = { condition = condition, value = value }
 	end
 
 	local function makeCondition(conditionType, parameters)
@@ -44,13 +42,11 @@ describe("mission_api.statistics", function()
 		activated = {}
 		measured = {}
 		GG["MissionAPI"] = {}
-		scheduler = VFS.Include("luarules/mission_api/scheduler.lua")
 		statistics.Init({
 			processConditionsOfType = processConditionsOfType,
-			activateTrigger = activateTrigger,
-			evaluateLastValue = evaluateLastValue,
+			deferActivation = deferActivation,
+			deferEvaluation = deferEvaluation,
 			conditionKinds = conditionKinds,
-			scheduler = scheduler,
 		})
 	end)
 
@@ -80,19 +76,6 @@ describe("mission_api.statistics", function()
 			statistics.Increment(EVENT_TYPE, 0, "armwar", {})
 
 			assert.are.equal(0, #measured)
-		end)
-
-		it("activates once the callin is done; never during the callin", function()
-			conditions.eventDeferred = makeCondition(EVENT_TYPE, { teamName = 0 })
-
-			local activatedDuringCallin
-			scheduler.HandleEvent(function()
-				statistics.Increment(EVENT_TYPE, 0, "armwar", {})
-				activatedDuringCallin = #activated
-			end)
-
-			assert.are.equal(0, activatedDuringCallin)
-			assert.are.equal(1, #activated)
 		end)
 	end)
 
@@ -127,18 +110,6 @@ describe("mission_api.statistics", function()
 			statistics.Decrement(METRIC_TYPE, 0, "armwar", {})
 
 			assert.are.equal(0, #activated)
-		end)
-
-		it("reports an event's changes once, with the net value; never an intermediate result", function()
-			conditions.metricNetValue = makeCondition(METRIC_TYPE, { teamName = 0 })
-
-			scheduler.HandleEvent(function()
-				statistics.Increment(METRIC_TYPE, 0, "armwar", {})
-				statistics.Increment(METRIC_TYPE, 0, "armwar", {})
-			end)
-
-			assert.are.equal(1, #measured)
-			assert.are.equal(2, measured[1].value)
 		end)
 	end)
 
