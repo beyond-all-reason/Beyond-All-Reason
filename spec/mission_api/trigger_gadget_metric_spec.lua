@@ -51,6 +51,7 @@ local function installMissionApi(currentStageID)
 				GetCurrentStageID = function()
 					return GG["MissionAPI"].CurrentStageID
 				end,
+				StageChanged = function() end,
 			},
 			Tracking = {
 				DoesUnitHaveName = function()

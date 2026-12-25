@@ -134,6 +134,12 @@ local function isTriggerValid(trigger)
 	return true
 end
 
+local function deferPendingConditions()
+	if pendingConditions[1] ~= nil then
+		batch.DeferNetValue(evaluatePendingConditions, pendingConditions)
+	end
+end
+
 local function activateTrigger(condition)
 	-- Event conditions tally occurrences and fire once per `count` of them, so
 	-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
@@ -172,9 +178,7 @@ local function activateTrigger(condition)
 			actionsDispatcher.Invoke(actionID)
 		end
 	end
-	if pendingConditions[1] ~= nil then
-		batch.DeferNetValue(evaluatePendingConditions, pendingConditions)
-	end
+	deferPendingConditions()
 
 	return true
 end
@@ -790,6 +794,15 @@ function gadget:RecvLuaMsg(message, playerID)
 	return dispatchAiSignal(aiSignals.ReadSignal(message, playerID))
 end
 
+local function registerModuleCallbacks()
+	local modules = GG["MissionAPI"].Modules
+	modules.Variables.VariableWritten(onVariableWritten)
+	modules.Stages.StageChanged(deferPendingConditions)
+	modules.Camera.CameraControlChanged(onCameraControlChanged)
+	modules.Camera.CameraActionChanged(onCameraActionChanged)
+	modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
+end
+
 function gadget:Initialize()
 	if not Spring.GetGameRulesParam("inMission") then
 		gadgetHandler:RemoveGadget()
@@ -850,11 +863,7 @@ function gadget:Initialize()
 	isUnitMatch = GG["MissionAPI"].Modules.UnitQuery.IsUnitMatch
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
-	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
-
-	camera.CameraControlChanged(onCameraControlChanged)
-	camera.CameraActionChanged(onCameraActionChanged)
-	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
+	registerModuleCallbacks()
 	interface.PublishAwaitedKinds(callins)
 
 	conditionContext = {
