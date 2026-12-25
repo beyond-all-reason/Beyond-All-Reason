@@ -3064,13 +3064,18 @@ local teamDeathScaling = {
 	limits = 1, -- turret limits, commander counts, minimum burrows during grace
 }
 
--- The first type in this order that is off cooldown and passes spawnChance is the wave. What a type leaves out
--- stays as in defaultWave. { low, high } is rolled for each wave, multipliers in tenths.
+-- The first type from the top that is off cooldown and passes a roll against spawnChance of the difficulty is the wave:
+-- the order matters, a lower row comes less often. When none passes, or a row leaves a field out, defaultWave counts.
+-- minAnger is exclusive: tech anger has to be above it.
+-- firstCooldown and cooldown count waves, until the type can come for the first time and until it can come again.
+-- A smaller waveTimeMultiplier brings the next wave sooner, waveSizeMultiplier is for the number of units.
+-- { low, high } is rolled for each wave, percentages and cooldowns in whole numbers, multipliers in tenths.
 local waveTypes = {
 	{
 		name = "airWave",
-		minAnger = airStartAnger, -- exclusive
-		cooldown = { 0, 10 }, -- waves until this type can come again
+		minAnger = airStartAnger,
+		firstCooldown = { 5, 15 },
+		cooldown = { 0, 10 },
 		waveSpecialPercentage = 0,
 		waveAirPercentage = 50,
 		waveSizeMultiplier = 2,
@@ -3078,24 +3083,28 @@ local waveTypes = {
 	},
 	{
 		name = "specialWave",
+		firstCooldown = { 5, 15 },
 		cooldown = { 0, 10 },
 		waveSpecialPercentage = 50,
 		waveAirPercentage = 0,
 	},
 	{
 		name = "basicWave",
+		firstCooldown = { 5, 15 },
 		cooldown = { 0, 10 },
 		waveSpecialPercentage = 0,
 		waveAirPercentage = 0,
 	},
 	{
 		name = "smallWave",
+		firstCooldown = { 5, 15 },
 		cooldown = { 0, 10 },
 		waveSizeMultiplier = 0.5,
 		waveTimeMultiplier = 0.5,
 	},
 	{
 		name = "largerWave",
+		firstCooldown = { 10, 30 },
 		cooldown = { 0, 25 },
 		waveSpecialPercentage = { 5, 40 },
 		waveAirPercentage = { 5, 20 },
@@ -3104,6 +3113,7 @@ local waveTypes = {
 	},
 	{
 		name = "hugeWave",
+		firstCooldown = { 15, 50 },
 		cooldown = { 0, 50 },
 		waveSpecialPercentage = { 5, 25 },
 		waveAirPercentage = { 5, 15 },
@@ -3112,6 +3122,7 @@ local waveTypes = {
 	},
 	{
 		name = "epicWave",
+		firstCooldown = { 20, 75 },
 		cooldown = { 0, 100 },
 		waveSpecialPercentage = { 5, 10 },
 		waveAirPercentage = { 5, 10 },
@@ -3122,7 +3133,7 @@ local waveTypes = {
 
 local waveRules = {
 	baseCooldown = { 0, 2 }, -- waves until any type can come again
-	-- no healerChance: healers come with config.spawnChance, which rises when an endless game goes on
+	-- without healerChance, a burrow that sends squads adds healers with the odds of spawnChance, once per wave
 	defaultWave = {
 		waveSpecialPercentage = { 5, 50 },
 		waveAirPercentage = { 10, 25 },

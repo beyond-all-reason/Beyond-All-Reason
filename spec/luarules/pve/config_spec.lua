@@ -1,227 +1,9 @@
--- luarules/pve/config.lua with the real spawn_defs files
+-- luarules/pve/config.lua: wave types with small configs, squad pools with the real spawn_defs files
 
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local ALL_UNITS = PveSpawner.realDefs()
-local WAVE_TYPES = { "airWave", "specialWave", "basicWave", "smallWave", "largerWave", "hugeWave", "epicWave" }
-
--- The wave type choice as both gadgets had it inline at 799ad92066: what waveTypes and waveRules have to repeat.
-local OLD_WAVE = {}
-
-function OLD_WAVE.raptor(waveParameters, config, mRandom, techAnger)
-	waveParameters.baseCooldown = waveParameters.baseCooldown - 1
-	waveParameters.airWave.cooldown = waveParameters.airWave.cooldown - 1
-	waveParameters.basicWave.cooldown = waveParameters.basicWave.cooldown - 1
-	waveParameters.specialWave.cooldown = waveParameters.specialWave.cooldown - 1
-	waveParameters.smallWave.cooldown = waveParameters.smallWave.cooldown - 1
-	waveParameters.largerWave.cooldown = waveParameters.largerWave.cooldown - 1
-	waveParameters.hugeWave.cooldown = waveParameters.hugeWave.cooldown - 1
-	waveParameters.epicWave.cooldown = waveParameters.epicWave.cooldown - 1
-
-	waveParameters.waveSpecialPercentage = mRandom(5, 25)
-	waveParameters.waveAirPercentage = mRandom(5, 33)
-
-	waveParameters.waveSizeMultiplier = mRandom(5, 20) * 0.1
-	waveParameters.waveTimeMultiplier = mRandom(5, 20) * 0.1
-
-	if waveParameters.baseCooldown <= 0 then
-		-- special waves
-		if
-			techAnger > config.airStartAnger
-			and waveParameters.airWave.cooldown <= 0
-			and mRandom() <= config.spawnChance
-		then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.airWave.cooldown = mRandom(0, 10)
-
-			waveParameters.waveSpecialPercentage = mRandom(5, 25)
-			waveParameters.waveAirPercentage = 75
-			waveParameters.waveSizeMultiplier = 2
-			waveParameters.waveTimeMultiplier = 2
-		elseif waveParameters.specialWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.specialWave.cooldown = mRandom(0, 10)
-
-			waveParameters.waveSpecialPercentage = 50
-			waveParameters.waveAirPercentage = mRandom(5, 33)
-
-			waveParameters.waveSizeMultiplier = 2
-			waveParameters.waveTimeMultiplier = 2
-		elseif waveParameters.basicWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.basicWave.cooldown = mRandom(0, 10)
-
-			waveParameters.waveSpecialPercentage = 0
-			waveParameters.waveAirPercentage = 0
-
-			waveParameters.waveSizeMultiplier = 2
-			waveParameters.waveTimeMultiplier = 2
-		elseif waveParameters.smallWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.smallWave.cooldown = mRandom(0, 10)
-
-			waveParameters.waveSizeMultiplier = 0.5
-			waveParameters.waveTimeMultiplier = 0.5
-		elseif waveParameters.largerWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.largerWave.cooldown = mRandom(0, 25)
-
-			waveParameters.waveSizeMultiplier = 1.5
-			waveParameters.waveTimeMultiplier = 1.5
-
-			waveParameters.waveAirPercentage = mRandom(5, 20)
-			waveParameters.waveSpecialPercentage = mRandom(5, 20)
-		elseif waveParameters.hugeWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.hugeWave.cooldown = mRandom(0, 50)
-
-			waveParameters.waveSizeMultiplier = 3
-			waveParameters.waveTimeMultiplier = 2
-
-			waveParameters.waveAirPercentage = mRandom(5, 15)
-			waveParameters.waveSpecialPercentage = mRandom(5, 15)
-		elseif waveParameters.epicWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.epicWave.cooldown = mRandom(0, 100)
-
-			waveParameters.waveSizeMultiplier = 5
-			waveParameters.waveTimeMultiplier = 2.5
-
-			waveParameters.waveAirPercentage = mRandom(5, 10)
-			waveParameters.waveSpecialPercentage = mRandom(5, 10)
-		end
-	end
-end
-
-function OLD_WAVE.scav(waveParameters, config, mRandom, techAnger)
-	waveParameters.baseCooldown = waveParameters.baseCooldown - 1
-	waveParameters.airWave.cooldown = waveParameters.airWave.cooldown - 1
-	waveParameters.basicWave.cooldown = waveParameters.basicWave.cooldown - 1
-	waveParameters.specialWave.cooldown = waveParameters.specialWave.cooldown - 1
-	waveParameters.smallWave.cooldown = waveParameters.smallWave.cooldown - 1
-	waveParameters.largerWave.cooldown = waveParameters.largerWave.cooldown - 1
-	waveParameters.hugeWave.cooldown = waveParameters.hugeWave.cooldown - 1
-	waveParameters.epicWave.cooldown = waveParameters.epicWave.cooldown - 1
-
-	waveParameters.waveSpecialPercentage = mRandom(5, 50)
-	waveParameters.waveAirPercentage = mRandom(10, 25)
-
-	waveParameters.waveSizeMultiplier = 1
-	waveParameters.waveTimeMultiplier = 1
-
-	if waveParameters.baseCooldown <= 0 or math.max(1, techAnger) < config.tierConfiguration[2].minAnger then
-		-- special waves
-		if math.max(1, techAnger) < config.tierConfiguration[2].minAnger then
-			waveParameters.waveSizeMultiplier =
-				math.min(waveParameters.waveSizeMultiplier, math.max(1, techAnger) * 0.1)
-			waveParameters.waveTimeMultiplier =
-				math.min(waveParameters.waveTimeMultiplier, math.max(1, techAnger) * 0.1)
-
-			waveParameters.waveAirPercentage = 20
-			waveParameters.waveSpecialPercentage = 0
-		elseif
-			waveParameters.waveTechAnger > config.airStartAnger
-			and waveParameters.airWave.cooldown <= 0
-			and mRandom() <= config.spawnChance
-		then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.airWave.cooldown = mRandom(0, 10)
-
-			waveParameters.waveSpecialPercentage = 0
-			waveParameters.waveAirPercentage = 50
-			waveParameters.waveSizeMultiplier = 2
-			waveParameters.waveTimeMultiplier = 0.5
-		elseif waveParameters.specialWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.specialWave.cooldown = mRandom(0, 10)
-
-			waveParameters.waveSpecialPercentage = 50
-			waveParameters.waveAirPercentage = 0
-		elseif waveParameters.basicWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.basicWave.cooldown = mRandom(0, 10)
-
-			waveParameters.waveSpecialPercentage = 0
-			waveParameters.waveAirPercentage = 0
-		elseif waveParameters.smallWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.smallWave.cooldown = mRandom(0, 10)
-
-			waveParameters.waveSizeMultiplier = 0.5
-			waveParameters.waveTimeMultiplier = 0.5
-		elseif waveParameters.largerWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.largerWave.cooldown = mRandom(0, 25)
-
-			waveParameters.waveSizeMultiplier = 1.5
-			waveParameters.waveTimeMultiplier = 1.25
-
-			waveParameters.waveAirPercentage = mRandom(5, 20)
-			waveParameters.waveSpecialPercentage = mRandom(5, 40)
-		elseif waveParameters.hugeWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.hugeWave.cooldown = mRandom(0, 50)
-
-			waveParameters.waveSizeMultiplier = 3
-			waveParameters.waveTimeMultiplier = 1.5
-
-			waveParameters.waveAirPercentage = mRandom(5, 15)
-			waveParameters.waveSpecialPercentage = mRandom(5, 25)
-		elseif waveParameters.epicWave.cooldown <= 0 and mRandom() <= config.spawnChance then
-			waveParameters.baseCooldown = mRandom(0, 2)
-			waveParameters.epicWave.cooldown = mRandom(0, 100)
-
-			waveParameters.waveSizeMultiplier = 5
-			waveParameters.waveTimeMultiplier = 2.5
-
-			waveParameters.waveAirPercentage = mRandom(5, 10)
-			waveParameters.waveSpecialPercentage = mRandom(5, 10)
-		end
-	end
-end
-
--- A game's math.random that writes down every call. Its own generator, so both sides get the same numbers.
-local function newDice(seed)
-	local dice = { calls = {} }
-	local state = seed
-	function dice.random(low, high)
-		state = (state * 171) % 30269
-		local value = state / 30269
-		if low then
-			value = low + math.floor(value * (high - low + 1))
-		end
-		dice.calls[#dice.calls + 1] = ("%s..%s=%.9g"):format(tostring(low), tostring(high), value)
-		return value
-	end
-	return dice
-end
-
-local function newWaveParameters()
-	local waveParameters = {
-		baseCooldown = 5,
-		waveSizeMultiplier = 1,
-		waveTimeMultiplier = 1,
-		waveAirPercentage = 20,
-		waveSpecialPercentage = 33,
-		waveTechAnger = 0,
-	}
-	for _, name in ipairs(WAVE_TYPES) do
-		waveParameters[name] = { cooldown = 10 }
-	end
-	return waveParameters
-end
-
--- every field in a fixed order, numbers to the last bit
-local function written(waveParameters)
-	local fields = {}
-	for name, value in pairs(waveParameters) do
-		value = type(value) == "table" and value.cooldown or value
-		fields[#fields + 1] = ("%s=%.17g"):format(name, value)
-	end
-	table.sort(fields)
-	return table.concat(fields, " ")
-end
 
 local function loadPveConfig(random, echo)
 	local env = SpecEnv.new({
@@ -232,107 +14,226 @@ local function loadPveConfig(random, echo)
 	return SpecEnv.include(env, "luarules/pve/config.lua")
 end
 
-for _, mode in ipairs({ "raptor", "scav" }) do
-	describe(mode .. " wave types", function()
-		-- around airStartAnger (0 or 10000), around the anger the early wave of scavengers ends at (5), and the ends
-		local ANGERS = { 0, 0.001, 0.5, 1, 1.7, 3, 4.999, 5, 5.001, 30, 99.9, 500, 999, 9999, 10000, 10001 }
-
-		---Both versions over the same waves, each with its own state and dice. Returns how often each type was chosen.
-		local function assertSameWaves(config, waves, seed)
-			local situation = newDice(seed + 1000)
-			local oldDice, sharedDice = newDice(seed), newDice(seed)
-			local PveConfig = loadPveConfig(sharedDice.random)
-			local old, new = newWaveParameters(), newWaveParameters()
-			local chosen = { early = 0, none = 0 }
-			for wave = 1, waves do
-				local techAnger = ANGERS[situation.random(1, #ANGERS)]
-				-- the scavengers' air wave goes by the anger of the last wave, which has their difficulty in it
-				local anger = mode == "scav" and ANGERS[situation.random(1, #ANGERS)] or techAnger
-				old.waveTechAnger, new.waveTechAnger = anger, anger
-				if situation.random(1, 4) == 1 then -- else they run on, as in a game
-					old.baseCooldown = situation.random(-1, 3)
-					new.baseCooldown = old.baseCooldown
-					for _, name in ipairs(WAVE_TYPES) do
-						old[name].cooldown = situation.random(-2, 4)
-						new[name].cooldown = old[name].cooldown
-					end
-				end
-				oldDice.calls, sharedDice.calls = {}, {}
-
-				OLD_WAVE[mode](old, config, oldDice.random, techAnger)
-				PveConfig.coolDownWaveTypes(new, config.waveTypes)
-				local ready = {}
-				for _, name in ipairs(WAVE_TYPES) do
-					ready[name] = new[name].cooldown
-				end
-				PveConfig.chooseWaveType(new, config, anger, techAnger)
-
-				local where = ("wave %d, anger %s, tech anger %s"):format(wave, anger, techAnger)
-				assert.equal(table.concat(oldDice.calls, " "), table.concat(sharedDice.calls, " "), where)
-				assert.equal(written(old), written(new), where)
-
-				local choice = mode == "scav" and techAnger < 5 and "early" or "none"
-				for _, name in ipairs(WAVE_TYPES) do
-					if new[name].cooldown ~= ready[name] then
-						choice = name
-					end
-				end
-				chosen[choice] = (chosen[choice] or 0) + 1
-			end
-			return chosen
-		end
-
-		for rank, difficulty in ipairs(PveSpawner.choices(mode .. "_difficulty")) do
-			it("roll and write what the old code did, on " .. difficulty, function()
-				local config = PveSpawner.loadConfig(mode, ALL_UNITS, { [mode .. "_difficulty"] = difficulty })
-				local chosen = assertSameWaves(config, 3000, rank)
-				for _, name in ipairs(WAVE_TYPES) do
-					assert.is_true((chosen[name] or 0) >= 5, name)
-				end
-				assert.is_true(chosen.none > 0)
-				assert.equal(mode == "scav", chosen.early > 0)
-			end)
-		end
-
-		it("roll and write what the old code did when aircraft are restricted", function()
-			local config = PveSpawner.loadConfig(mode, ALL_UNITS, { unit_restrictions_noair = true })
-			local chosen = assertSameWaves(config, 3000, 7)
-			assert.is_true(chosen.airWave > 0) -- only at an anger above 10000, which no game has
-			assert.is_true(chosen.airWave < chosen.specialWave / 2)
-		end)
+describe("wave types", function()
+	local waveParameters, config, rolls, results
+	local PveConfig = loadPveConfig(function(low, high)
+		rolls[#rolls + 1] = low and low .. " to " .. high or "chance"
+		return assert(table.remove(results, 1), "a roll too many")
 	end)
-end
 
-describe("wave types of any config", function()
-	local function choose(config, waveParameters, techAnger, random)
-		local PveConfig = loadPveConfig(random)
-		PveConfig.chooseWaveType(waveParameters, config, techAnger, techAnger)
-		return waveParameters
+	-- The next results of the dice; what they were asked for is written into rolls.
+	local function setRolls(...)
+		rolls, results = {}, { ... }
 	end
 
-	it("roll the whole range of a multiplier in tenths, also of ends that are no exact fractions", function()
-		local ranges = {}
-		local config = {
-			spawnChance = 1,
-			waveTypes = {},
+	before_each(function()
+		waveParameters = { baseCooldown = 1 }
+		config = {
+			spawnChance = 0.5,
+			waveTypes = {
+				{
+					name = "raid",
+					minAnger = 20,
+					firstCooldown = { 5, 15 },
+					cooldown = { 1, 9 },
+					waveSpecialPercentage = { 40, 60 },
+					waveAirPercentage = { 70, 90 },
+					waveSizeMultiplier = { 1.5, 2.5 },
+					waveTimeMultiplier = { 0.3, 0.7 },
+				},
+				{ name = "siege", firstCooldown = 7, cooldown = 4, waveSizeMultiplier = 3 },
+			},
 			waveRules = {
-				baseCooldown = 0,
+				baseCooldown = { 0, 2 },
 				defaultWave = {
-					waveSpecialPercentage = 1,
-					waveAirPercentage = 2,
-					waveSizeMultiplier = { 0.7, 2.3 },
-					waveTimeMultiplier = { 0.3, 1.1 },
+					waveSpecialPercentage = { 5, 25 },
+					waveAirPercentage = { 10, 30 },
+					waveSizeMultiplier = { 0.5, 2 },
+					waveTimeMultiplier = 1,
 				},
 			},
 		}
-		local waveParameters = newWaveParameters()
-		choose(config, waveParameters, 50, function(low, high)
-			ranges[#ranges + 1] = { low, high }
-			return high
+	end)
+
+	local function start(raidCooldown, siegeCooldown)
+		setRolls(raidCooldown)
+		config.waveTypes[2].firstCooldown = siegeCooldown
+		PveConfig.startWaveTypes(waveParameters, config)
+	end
+
+	local function assertWave(special, air, size, time)
+		assert.equal(special, waveParameters.waveSpecialPercentage)
+		assert.equal(air, waveParameters.waveAirPercentage)
+		assert.near(size, waveParameters.waveSizeMultiplier, 1e-6)
+		assert.near(time, waveParameters.waveTimeMultiplier, 1e-6)
+	end
+
+	local function assertCooldowns(base, raid, siege)
+		assert.same(
+			{ base, raid, siege },
+			{ waveParameters.baseCooldown, waveParameters.raid.cooldown, waveParameters.siege.cooldown }
+		)
+	end
+
+	it("start with the first cooldown of each row, and count down with every wave", function()
+		start(12, 7)
+		assert.same({ "5 to 15" }, rolls)
+		assertCooldowns(1, 12, 7)
+		PveConfig.coolDownWaveTypes(waveParameters, config.waveTypes)
+		PveConfig.coolDownWaveTypes(waveParameters, config.waveTypes)
+		assertCooldowns(-1, 10, 5)
+	end)
+
+	it("are the first ready one that passes the spawn chance, rolled in a fixed order", function()
+		start(0, 0)
+		waveParameters.baseCooldown = 0
+		-- the default wave, the chance of raids, their two cooldowns, their settings
+		setRolls(6, 11, 5, 0.5, 2, 8, 80, 50, 21, 4)
+		PveConfig.chooseWaveType(waveParameters, config, 21, 21)
+		assert.same({
+			"5 to 25",
+			"10 to 30",
+			"5 to 20",
+			"chance",
+			"0 to 2",
+			"1 to 9",
+			"70 to 90",
+			"40 to 60",
+			"15 to 25",
+			"3 to 7",
+		}, rolls)
+		assertWave(50, 80, 2.1, 0.4)
+		assertCooldowns(2, 8, 0)
+	end)
+
+	it("leave the next row its turn when one fails, and what a row does not set as in the default wave", function()
+		start(0, 0)
+		waveParameters.baseCooldown = 0
+		setRolls(6, 11, 5, 0.51, 0.1, 1)
+		PveConfig.chooseWaveType(waveParameters, config, 21, 21)
+		assertWave(6, 11, 3, 1)
+		assertCooldowns(1, 0, 4)
+	end)
+
+	it("do not come when all fail", function()
+		start(0, 0)
+		waveParameters.baseCooldown = 0
+		setRolls(6, 11, 5, 0.51, 0.51)
+		PveConfig.chooseWaveType(waveParameters, config, 21, 21)
+		assertWave(6, 11, 0.5, 1)
+		assertCooldowns(0, 0, 0)
+	end)
+
+	it("do not come before their cooldown, the one of all, and an anger above minAnger", function()
+		for _, case in ipairs({
+			{ base = 0, raid = 0, siege = 1, anger = 20, chances = 0 },
+			{ base = 0, raid = 0, siege = 1, anger = 20.01, chances = 1 },
+			{ base = 0, raid = 1, siege = 1, anger = 21, chances = 0 },
+			{ base = 0, raid = -3, siege = 0, anger = 21, chances = 2 },
+			{ base = 1, raid = 0, siege = 0, anger = 21, chances = 0 },
+		}) do
+			waveParameters = { baseCooldown = case.base }
+			start(case.raid, 0)
+			waveParameters.siege.cooldown = case.siege
+			setRolls(6, 11, 5, 1, 1)
+			PveConfig.chooseWaveType(waveParameters, config, case.anger, 0) -- tech anger is for the early wave only
+			assert.equal(3 + case.chances, #rolls)
+		end
+	end)
+
+	it("do not come instead of an early wave, which tech anger limits", function()
+		config.waveRules.earlyWave = {
+			belowAnger = 5,
+			multiplierPerAnger = 0.2,
+			waveSpecialPercentage = 3,
+			waveAirPercentage = 4,
+		}
+		start(0, 0)
+		waveParameters.baseCooldown = 0
+		for _, case in ipairs({
+			{ techAnger = 4, rolled = 20, size = 0.8, time = 0.8 },
+			{ techAnger = 4, rolled = 7, size = 0.7, time = 0.8 }, -- a limit, not a factor
+			{ techAnger = 0, rolled = 20, size = 0.2, time = 0.2 }, -- counts as 1
+		}) do
+			setRolls(6, 11, case.rolled)
+			PveConfig.chooseWaveType(waveParameters, config, 999, case.techAnger)
+			assertWave(3, 4, case.size, case.time)
+			assertCooldowns(0, 0, 0)
+		end
+		setRolls(6, 11, 20, 1, 1)
+		PveConfig.chooseWaveType(waveParameters, config, 999, 5)
+		assertWave(6, 11, 2, 1)
+	end)
+
+	it("roll multipliers in tenths, never outside of a range", function()
+		local defaultWave = config.waveRules.defaultWave
+		start(0, 0)
+		waveParameters.baseCooldown = 1
+		for i = 1, 200 do -- a tenth is no exact number
+			defaultWave.waveSizeMultiplier = { i / 10, i / 10 + 3 }
+			setRolls(6, 11, i)
+			PveConfig.chooseWaveType(waveParameters, config, 0, 0)
+			assert.equal(i .. " to " .. i + 30, rolls[3])
+		end
+		defaultWave.waveSizeMultiplier = { 0.52, 1.97 }
+		setRolls(6, 11, 19)
+		PveConfig.chooseWaveType(waveParameters, config, 0, 0)
+		assert.equal("6 to 19", rolls[3])
+		assert.near(1.9, waveParameters.waveSizeMultiplier, 1e-6)
+	end)
+
+	it("stop the load with the name of the row when the config is wrong", function()
+		local function assertRejected(message, adjust)
+			local wrong = table.copy(config)
+			adjust(wrong.waveTypes[1], wrong.waveRules, wrong.waveTypes)
+			setRolls(5)
+			local ok, err = pcall(PveConfig.startWaveTypes, { commanders = {} }, wrong)
+			assert.is_false(ok, message)
+			assert.is_truthy(err:find(message, 1, true), err)
+		end
+		assertRejected("raid has an unknown field waveAirPercent", function(row)
+			row.waveAirPercent = 5
 		end)
-		assert.are.same({ { 7, 23 }, { 3, 11 } }, ranges)
-		assert.near(2.3, waveParameters.waveSizeMultiplier, 1e-6)
-		assert.near(1.1, waveParameters.waveTimeMultiplier, 1e-6)
+		assertRejected("raid has an unknown field minanger", function(row)
+			row.minAnger, row.minanger = nil, 5
+		end)
+		assertRejected("raid has no cooldown", function(row)
+			row.cooldown = nil
+		end)
+		assertRejected("raid has no firstCooldown", function(row)
+			row.firstCooldown = nil
+		end)
+		assertRejected("wave type 1 has no name", function(row)
+			row.name = nil
+		end)
+		assertRejected("the wave type name siege is already used", function(row)
+			row.name = "siege"
+		end)
+		assertRejected("the wave type name commanders is already used", function(row)
+			row.name = "commanders"
+		end)
+		for _, range in ipairs({ "5", { 5 }, { 1, 5, 9 }, { 9, 5 }, { 0.5, 2 }, { 1, "5" }, -1 }) do
+			assertRejected("raid has a wrong cooldown", function(row)
+				row.cooldown = range
+			end)
+		end
+		for _, range in ipairs({ { 0.52, 0.58 }, { 2, 0.5 }, "2" }) do -- no tenth between the first two
+			assertRejected("raid has a wrong waveSizeMultiplier", function(row)
+				row.waveSizeMultiplier = range
+			end)
+		end
+		assertRejected("waveRules has an unknown field healersChance", function(_, rules)
+			rules.healersChance = 1
+		end)
+		assertRejected("waveRules has no baseCooldown", function(_, rules)
+			rules.baseCooldown = nil
+		end)
+		assertRejected("defaultWave has no waveAirPercentage", function(_, rules)
+			rules.defaultWave.waveAirPercentage = nil
+		end)
+		assertRejected("earlyWave has no belowAnger", function(_, rules)
+			rules.earlyWave = { multiplierPerAnger = 1, waveSpecialPercentage = 0, waveAirPercentage = 0 }
+		end)
 	end)
 end)
 
@@ -347,7 +248,7 @@ describe("squad pools", function()
 	}
 	local SURFACES = { "land", "sea" }
 
-	-- The condition both gadgets had on a random row of the config, specialRandom <= 1 as allowEarly.
+	-- Super squads come up to 30 anger before their time, but not below 10, and until 40 at least.
 	local function couldSpawn(potentialSquad, techAnger, allowEarly)
 		return (potentialSquad.minAnger <= techAnger and potentialSquad.maxAnger >= techAnger)
 			or (
@@ -521,8 +422,11 @@ describe("squad pools", function()
 	end
 
 	it("are picked from as often as the weights say", function()
-		local dice = newDice(4711)
-		local PveConfig = loadPveConfig(dice.random)
+		local state = 4711
+		local PveConfig = loadPveConfig(function(low, high)
+			state = (state * 171) % 30269
+			return low + math.floor(state / 30269 * (high - low + 1))
+		end)
 		for _, case in ipairs({ { "raptor", "special", 60 }, { "scav", "basic", 30 } }) do
 			local mode, kind, anger = unpack(case)
 			local options = PveSpawner.loadConfig(mode, ALL_UNITS).squadSpawnOptionsTable
@@ -544,6 +448,30 @@ describe("squad pools", function()
 				local share = weight / total
 				local deviation = math.sqrt(DRAWS * share * (1 - share))
 				assert.near(DRAWS * share, picked[units] or 0, 5 * deviation, units[1].unit)
+			end
+		end
+	end)
+
+	it("have a squad from its minAnger to its maxAnger, and as a super squad up to 30 before", function()
+		local PveConfig = loadPveConfig(math.random)
+		for _, case in ipairs({
+			{ minAnger = 50, maxAnger = 100, regular = { 50, 100 }, early = { 20, 100 } },
+			{ minAnger = 35, maxAnger = 36, regular = { 35, 36 }, early = { 10, 40 } },
+		}) do
+			local pools = PveConfig.buildSquadPools({
+				special = {
+					{
+						units = { { count = 1, unit = "armpw" } },
+						minAnger = case.minAnger,
+						maxAnger = case.maxAnger,
+					},
+				},
+			})
+			for anger = 0, 120 do
+				for allowEarly, span in pairs({ [false] = case.regular, [true] = case.early }) do
+					local comes = PveConfig.pickSquad(pools, "special", false, nil, anger, allowEarly) ~= nil
+					assert.equal(anger >= span[1] and anger <= span[2], comes, anger)
+				end
 			end
 		end
 	end)

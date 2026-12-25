@@ -1,4 +1,8 @@
-if BAR.Utilities.Gametype.IsRaptors() and not BAR.Utilities.Gametype.IsScavengers() then
+if
+	BAR.Utilities.Gametype.IsRaptors()
+	and not BAR.Utilities.Gametype.IsScavengers()
+	and Spring.GetModOptions().pve_rework ~= "1" -- the dev key of pve_spawner_defense.lua
+then
 	Spring.Log("Raptor Defense Spawner", LOG.INFO, "Raptor Defense Spawner Activated!")
 else
 	Spring.Log("Raptor Defense Spawner", LOG.INFO, "Raptor Defense Spawner Deactivated!")
@@ -133,28 +137,8 @@ if gadgetHandler:IsSyncedCode() then
 		waveTimeMultiplier = 1,
 		waveAirPercentage = 20,
 		waveSpecialPercentage = 33,
-		airWave = {
-			cooldown = mRandom(5, 15),
-		},
-		specialWave = {
-			cooldown = mRandom(5, 15),
-		},
-		basicWave = {
-			cooldown = mRandom(5, 15),
-		},
-		smallWave = {
-			cooldown = mRandom(5, 15),
-		},
-		largerWave = {
-			cooldown = mRandom(10, 30),
-		},
-		hugeWave = {
-			cooldown = mRandom(15, 50),
-		},
-		epicWave = {
-			cooldown = mRandom(20, 75),
-		},
 	}
+	PveConfig.startWaveTypes(waveParameters, config)
 	local squadPools = PveConfig.buildSquadPools(config.squadSpawnOptionsTable)
 	--local miniBossCooldown = 0
 	local firstSpawn = true
@@ -1292,6 +1276,7 @@ if gadgetHandler:IsSyncedCode() then
 
 		local cCount = 0
 		local loopCounter = 0
+		local healerChance = config.waveRules.healerChance or config.spawnChance
 
 		repeat
 			loopCounter = loopCounter + 1
@@ -1303,7 +1288,7 @@ if gadgetHandler:IsSyncedCode() then
 					if squad then
 						cCount = cCount + queueSquad(burrowID, squad)
 					end
-					if loopCounter <= 1 then -- every burrow: waveRules.healerChance is 1
+					if loopCounter <= 1 and (healerChance >= 1 or mRandom() <= healerChance) then
 						local healers = PveConfig.pickSquad(squadPools, "healer", false, nil, techAnger, false)
 						if healers then
 							cCount = cCount + queueSquad(burrowID, healers)
@@ -1634,7 +1619,7 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 				queenStagger.CurrentHealth = queenStagger.CurrentHealth
-					- PveFormulas.staggerLossByCount(damage, resistPercent, staggerMultiplier, nTotalQueens)
+					- PveFormulas.staggerDamage(damage, resistPercent) / nTotalQueens * staggerMultiplier
 
 				damage = PveFormulas.resistedDamage(damage, resistPercent, queenStagger.currentlyStaggered)
 				if queenStagger.currentlyStaggered then
@@ -2177,7 +2162,8 @@ if gadgetHandler:IsSyncedCode() then
 			minBurrows = math.ceil(math.max(4, 2 * (math.min(limitTeamCount, 8))) * (t / config.gracePeriodInitial))
 		else
 			if nSpawnedQueens == 0 then
-				queenAnger = PveFormulas.bossAnger(t, config.gracePeriod, queenTime, queenAngerAggressionLevel, false)
+				local angerByTime = PveFormulas.bossAngerByTime(t, config.gracePeriod, queenTime)
+				queenAnger = math.clamp(math.ceil(angerByTime) + queenAngerAggressionLevel, 0, 100)
 				minBurrows = 1
 			else
 				queenAnger = 100

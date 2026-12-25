@@ -1,0 +1,738 @@
+local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
+local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
+
+local PLAYER_TEAM, PVE_TEAM, GAIA_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM, PveSupport.GAIA_TEAM
+local UNITS = PveSpawner.withUnits(PveSupport.defs(), {
+	hitter = {},
+	staggerer = { customparams = { bossStaggerMultiplier = 3 } },
+	test_boss = { health = 10000, speed = 30, canmove = true },
+	proud_boss = { health = 10000, speed = 30, canmove = true, customparams = { ownstagger = 1 } },
+})
+local HIVE = "raptor_hive"
+local GRACE = 240
+
+local function idOf(name)
+	return UNITS.byName[name].id
+end
+
+describe("pve boss", function()
+	local game ---@type PveGame
+	local pve ---@type PveContext
+	local calls ---@type table<string, table[]> the arguments of what boss.lua calls in other files
+
+	-- What the first difficulty row and the settings of these specs have, whatever the balance of raptors is
+	local function newGame(setup)
+		setup = setup or {}
+		setup.files = { "boss" }
+		setup.defs = UNITS
+		local adjust = setup.config
+		setup.config = function(config)
+			for _, row in pairs(config.difficultyParameters) do
+				row.queenName = "test_boss"
+			end
+			config.queenName = "test_boss"
+			config.queenResistanceMult = 1
+			config.queenSpawnMult = 3
+			config.gracePeriod = GRACE
+			config.spawnChance = 1
+			config.bossRules = {
+				isBurrow = false,
+				staggerDivisor = "count",
+				extraPerLoop = 0,
+				earlySpawnDelay = 0,
+				minionBursts = 2,
+				escorts = { "escort" },
+			}
+			if adjust then
+				adjust(config)
+			end
+		end
+		game = PveSupport.newGame("raptors", setup)
+		pve = game.pve
+
+		calls = {}
+		local OTHERS = {
+			"createSquad",
+			"queueOrder",
+			"startSearch",
+			"clearSpawnQueue",
+			"queueMinions",
+			"SpawnRandomOffWaveSquad",
+			"updateDifficultyForSurvival",
+		}
+		for _, name in ipairs(OTHERS) do
+			calls[name] = {}
+			pve[name] = function(...)
+				calls[#calls + 1] = name
+				table.insert(calls[name], { ... })
+			end
+		end
+		local stagger = pve.bossStagger -- as applyDifficulty fills it
+		stagger.Health, stagger.CurrentHealth = 1000, 999
+		stagger.Time, stagger.CurrentTimer = 6, 7
+		stagger.currentlyStaggered = false
+		game:runTo(1)
+	end
+
+	-- Through createBoss, with a hive at the place
+	local function spawnBoss()
+		local hiveID = game:createUnit(HIVE, 3000, 3000, PVE_TEAM)
+		pve.burrows[hiveID] = 0
+		pve.SpawnBoss()
+		pve.burrows[hiveID] = nil
+		return #game.created
+	end
+
+	local function atSecond(second)
+		pve.frame, pve.gameSeconds = second * 30, second
+	end
+
+	local function eventsOf(type)
+		local numbers = {}
+		for _, event in ipairs(game.events) do
+			if event[2] == type then
+				numbers[#numbers + 1] = event[3] or true
+			end
+		end
+		return numbers
+	end
+
+	before_each(function()
+		newGame()
+	end)
+
+	it("comes with anger 100, or after the grace period when one burrow or none is left", function()
+		local spawned = 0
+		pve.SpawnBoss = function()
+			spawned = spawned + 1
+		end
+		local function comes(anger, second, burrowCount)
+			spawned = 0
+			pve.bossAnger = anger
+			atSecond(second)
+			for i = 1, 5 do
+				pve.burrows[1000 + i] = i <= burrowCount and 0 or nil
+			end
+			pve.updateSpawnBoss()
+			return spawned == 1
+		end
+		assert.is_false(comes(99, GRACE + 1, 2))
+		assert.is_true(comes(100, GRACE + 1, 2))
+		assert.is_true(comes(100, 10, 5))
+		assert.is_true(comes(0, GRACE + 1, 1))
+		assert.is_true(comes(0, GRACE + 1, 0))
+		assert.is_false(comes(0, GRACE, 0))
+
+		pve.config.bossRules.earlySpawnDelay = 60
+		assert.is_false(comes(0, GRACE + 60, 0))
+		assert.is_true(comes(0, GRACE + 61, 0))
+
+		pve.noBossBefore = GRACE + 100 -- after a reload
+		assert.is_false(comes(0, GRACE + 99, 0))
+		assert.is_true(comes(100, GRACE + 99, 0))
+		assert.is_true(comes(0, GRACE + 100, 0))
+	end)
+
+	it("comes at a random burrow, never at another boss, and may use the reserved unit slots", function()
+		newGame({
+			config = function(config)
+				config.bossRules.isBurrow = true
+			end,
+		})
+		pve.nTotalBosses = 200
+		local places, reserve = {}, 0
+		local createUnit = pve.createUnit
+		pve.createUnit = function(...)
+			reserve = reserve + (select(6, ...) and 1 or 0)
+			return createUnit(...)
+		end
+		for i = 1, 3 do
+			pve.burrows[game:createUnit(HIVE, 1000 * i, 500, PVE_TEAM)] = 0
+		end
+		for _ = 1, 60 do
+			pve.SpawnBoss()
+			local boss = game.created[#game.created]
+			assert.equal("test_boss", boss.name)
+			places[boss.x] = (places[boss.x] or 0) + 1
+			assert.equal(0, pve.burrows[#game.created])
+		end
+		assert.equal(60, reserve)
+		assert.is_true(places[1000] > 5 and places[2000] > 5 and places[3000] > 5)
+		assert.equal(60, places[1000] + places[2000] + places[3000])
+		assert.equal(0, #calls.startSearch)
+	end)
+
+	it("gets a squad, its health by tech anger, and is told to the interface", function()
+		local visible, experience = {}, {}
+		newGame({
+			engine = {
+				SetUnitAlwaysVisible = function(unitID, isVisible)
+					visible[unitID] = isVisible
+				end,
+				SetUnitExperience = function(unitID, value)
+					experience[unitID] = value
+				end,
+			},
+		})
+		game.rulesParams.BossFightStarted = 0
+		atSecond(500)
+		pve.techAnger = 60
+		local bossID = spawnBoss()
+		assert.same({ [bossID] = true }, pve.bossIDs)
+		assert.equal(1, pve.nSpawnedBosses)
+		assert.same({ { { units = { bossID }, role = "raid", life = 999999 } } }, calls.createSquad)
+		assert.near(6000, game.units[bossID].health, 0.01)
+		assert.equal(60, pve.bossHealthPercentage)
+		assert.equal(10000, pve.aliveBossesMaxHealth)
+		assert.equal(500, pve.timeOfLastWave)
+		assert.equal(1, game.rulesParams.BossFightStarted)
+		assert.same({ true }, eventsOf("queen"))
+		assert.same({ [bossID] = true }, visible)
+		assert.same({ [bossID] = 0 }, experience)
+		assert.is_nil(pve.burrows[bossID]) -- raptors do not come from a queen
+
+		pve.techAnger = 5
+		assert.near(2000, game.units[spawnBoss()].health, 0.01)
+		pve.techAnger = 300
+		assert.equal(10000, game.units[spawnBoss()].health)
+	end)
+
+	it("brings an escort to every burrow when it is the first, after what was queued before is dropped", function()
+		pve.nTotalBosses = 2
+		local hives = {}
+		for i = 1, 3 do
+			hives[i] = game:createUnit(HIVE, 1000 * i, 500, PVE_TEAM)
+			pve.burrows[hives[i]] = 0
+		end
+		pve.SpawnBoss()
+		assert.same({ "createSquad", "clearSpawnQueue", "SpawnRandomOffWaveSquad" }, { unpack(calls, 1, 3) })
+		local byHive = {}
+		for _, call in ipairs(calls.SpawnRandomOffWaveSquad) do
+			byHive[call[1]] = byHive[call[1]] or {}
+			table.insert(byHive[call[1]], { call[2], call[3] })
+		end
+		for _, hiveID in ipairs(hives) do
+			assert.same({ { "escort", 1 }, {} }, byHive[hiveID])
+		end
+
+		pve.SpawnBoss()
+		assert.equal(2, pve.nSpawnedBosses)
+		assert.equal(1, #calls.clearSpawnQueue)
+		assert.equal(6, #calls.SpawnRandomOffWaveSquad)
+	end)
+
+	it("brings only random squads when the mode names no escort, or the chance is missed", function()
+		for _, adjust in ipairs({
+			function(config)
+				config.bossRules.escorts = nil
+			end,
+			function(config)
+				config.spawnChance = 0
+			end,
+		}) do
+			newGame({ config = adjust })
+			local bossID = spawnBoss()
+			assert.is_true(pve.bossIDs[bossID])
+			assert.equal(1, #calls.SpawnRandomOffWaveSquad)
+			assert.equal(1, #calls.SpawnRandomOffWaveSquad[1])
+		end
+	end)
+
+	it("comes again a second later when there was no slot for it, one per second until all are there", function()
+		pve.nTotalBosses = 2
+		pve.bossAnger = 100
+		pve.burrows[game:createUnit(HIVE, 3000, 3000, PVE_TEAM)] = 0
+		game.maxUnits = 0
+		game:runTo(60)
+		assert.equal(0, pve.nSpawnedBosses)
+		assert.is_nil(next(pve.bossIDs))
+		game.maxUnits = 100
+		game:runTo(105)
+		assert.equal(1, pve.nSpawnedBosses)
+		game:runTo(106 + 30)
+		assert.equal(2, pve.nSpawnedBosses)
+		assert.equal(0, #calls.queueMinions)
+		game:runTo(1000)
+		assert.equal(2, pve.nSpawnedBosses)
+	end)
+
+	it("comes to a place in the start box when there is no burrow, with one search at a time", function()
+		local burrowSize = pve.config.burrowSize
+		pve.SpawnBoss()
+		pve.SpawnBoss()
+		assert.equal(1, #calls.startSearch)
+		local search = calls.startSearch[1][1]
+		local tries, hidden = {}, {}
+		for i, step in ipairs(search.steps) do
+			assert.equal("startbox", step.area)
+			tries[i] = step.tries
+			hidden[i] = step.hideFrom and table.concat(step.hideFrom, " ") or ""
+		end
+		assert.same({ 90, 90, 100 }, tries)
+		assert.same({ "los air radar", "los air", "" }, hidden)
+		assert.equal(burrowSize, search.steps[1].hideRadius)
+		assert.equal(0, search.spread) -- the box is not made smaller for a boss
+
+		search.fail()
+		assert.equal(0, pve.nSpawnedBosses)
+		pve.SpawnBoss()
+		assert.equal(2, #calls.startSearch)
+		calls.startSearch[2][1].place(2500, 100, 700)
+		assert.equal(1, pve.nSpawnedBosses)
+		assert.same({ "test_boss", 2500, 700 }, {
+			game.created[#game.created].name,
+			game.created[#game.created].x,
+			game.created[#game.created].z,
+		})
+		pve.SpawnBoss()
+		assert.equal(3, #calls.startSearch)
+	end)
+
+	it("calls minions by the spawn chance while it is not staggered", function()
+		local bossID = spawnBoss()
+		pve.bossAnger = 100
+		for _ = 1, 3000 do
+			pve.updateSpawnBoss()
+		end
+		-- twice queenSpawnMult at once, in one of 15 seconds
+		assert.equal(0, #calls.queueMinions % 6)
+		assert.near(200, #calls.queueMinions / 6, 60)
+		assert.same({ bossID, idOf("test_boss") }, calls.queueMinions[1])
+
+		calls.queueMinions = {}
+		pve.bossStagger.currentlyStaggered = true
+		for _ = 1, 300 do
+			pve.updateSpawnBoss()
+		end
+		pve.bossStagger.currentlyStaggered = false
+		pve.config.bossRules.minionBursts = 0
+		for _ = 1, 300 do
+			pve.updateSpawnBoss()
+		end
+		assert.equal(0, #calls.queueMinions)
+	end)
+
+	it("is ordered when it is idle, unless it was given away", function()
+		local bossID, given = spawnBoss(), spawnBoss()
+		game:transferUnit(given, GAIA_TEAM)
+		game.units[bossID].commands = 1
+		pve.unitCowardCooldown[bossID] = 5000
+		pve.updateBossHealth()
+		assert.equal(0, #calls.queueOrder)
+		assert.equal(5000, pve.unitCowardCooldown[bossID])
+		game.units[bossID].commands = 0
+		pve.updateBossHealth()
+		assert.same({ { bossID } }, calls.queueOrder)
+		assert.is_nil(pve.unitCowardCooldown[bossID])
+	end)
+
+	describe("health", function()
+		it("counts all bosses, the dead ones without any left", function()
+			pve.nTotalBosses = 3
+			local first, second = spawnBoss(), spawnBoss()
+			game.units[first].health, game.units[second].health = 10000, 5000
+			pve.updateBossHealth()
+			assert.equal(75, game.rulesParams.raptorQueenHealth)
+			assert.equal(75, pve.bossHealthPercentage)
+			assert.equal(20000, pve.aliveBossesMaxHealth)
+
+			game:destroyUnit(second)
+			pve.updateBossHealth()
+			assert.equal(50, game.rulesParams.raptorQueenHealth)
+			assert.equal(10000, pve.aliveBossesMaxHealth)
+			local info = Json.decode(game.rulesParams.pveBossInfo)
+			assert.same({ health = 0, maxHealth = 10000, isDead = true }, info.statuses[tostring(second)])
+			assert.same({ health = 10000, maxHealth = 10000 }, info.statuses[tostring(first)])
+		end)
+
+		it("may be unknown to the engine, also when one dies", function()
+			local isUnknown, getUnitHealth = false, nil
+			newGame({
+				engine = {
+					GetUnitHealth = function(unitID)
+						if not isUnknown then
+							return getUnitHealth(tonumber(unitID))
+						end
+					end,
+				},
+			})
+			getUnitHealth = function(unitID)
+				local unit = game.units[unitID]
+				return unit.health, unit.def.health
+			end
+			pve.nTotalBosses = 3
+			local first, second = spawnBoss(), nil
+			isUnknown = true
+			pve.updateBossHealth()
+			assert.equal(0, game.rulesParams.raptorQueenHealth)
+			isUnknown = false
+			second = spawnBoss()
+			game:destroyUnit(first)
+			game.units[second].health = 10000
+			pve.updateBossHealth()
+			assert.equal(50, game.rulesParams.raptorQueenHealth)
+		end)
+
+		it("is published every second, the info only when something in it changed", function()
+			local encoded = 0
+			local encode = game.env.Json.encode
+			game.env.Json.encode = function(...)
+				encoded = encoded + 1
+				return encode(...)
+			end
+			local function encodesAfter(change)
+				encoded = 0
+				change()
+				pve.updateBossHealth()
+				pve.updateBossHealth()
+				return encoded
+			end
+			local bossID
+			assert.equal(1, encodesAfter(function() end), "before there is a boss")
+			assert.equal(0, game.rulesParams.raptorQueenHealth)
+			assert.is_string(game.rulesParams.pveBossInfo)
+			assert.equal(
+				1,
+				encodesAfter(function()
+					bossID = spawnBoss()
+				end)
+			)
+			assert.equal(0, encodesAfter(function() end))
+			assert.equal(
+				1,
+				encodesAfter(function()
+					game.units[bossID].health = 900
+				end)
+			)
+			assert.equal(
+				1,
+				encodesAfter(function()
+					pve.resistDamage(bossID, 10, 5, idOf("hitter"))
+				end)
+			)
+			assert.equal(
+				1,
+				encodesAfter(function()
+					pve.onBossDamaged(bossID, 10, PLAYER_TEAM)
+				end)
+			)
+		end)
+
+		it("is known to the first hit after a reload", function()
+			local bossID = spawnBoss()
+			game.units[bossID].health = 3000
+			pve.aliveBossesMaxHealth, pve.bossHealthPercentage = 0, 0
+			assert.near(100 * (1 - 0.05), pve.resistDamage(bossID, 100, 5, idOf("hitter")), 1e-3)
+		end)
+	end)
+
+	it("remembers how much damage each player team did", function()
+		local bossID = spawnBoss()
+		pve.onBossDamaged(bossID, 100, PLAYER_TEAM)
+		pve.onBossDamaged(bossID, 50, PLAYER_TEAM)
+		pve.onBossDamaged(bossID, 7, 3)
+		pve.onBossDamaged(bossID, 1000, PVE_TEAM)
+		pve.onBossDamaged(bossID, 1000, nil)
+		assert.same({ ["0"] = 150, ["3"] = 7 }, pve.bosses.playerDamages)
+	end)
+
+	describe("resistance and stagger", function()
+		local H, S = "hitter", "staggerer"
+		-- What raptor_spawner_defense.lua made of these hits, second by second: the unit, the damage and what was left of
+		-- it, then the percentage and the state of the stagger and the health of all queens
+		local HISTORIES = {
+			{
+				{ { { H, 100, 180 }, { H, 100, 162 }, { S, 50, 95 } }, 30, false, 96 },
+				{ { { H, 100, 145.8 }, { H, 100, 131.22 } }, 17, true, 93 },
+				{ { { H, 100, 159.049 }, { S, 50, 95.125 } }, 34, true, 90 },
+				{ { { S, 50, 92.746875 }, { S, 50, 90.428203 } }, 51, true, 88 },
+				{ { { H, 100, 151.09655 }, { S, 2500, 4408.374902 } }, 75, true, 43 },
+				{ {}, 92, true, 43 },
+				{ { { S, 100, 52.5 }, { H, 100, 71.770861 } }, 100, false, 42 },
+				{ {}, 100, false, 42 },
+				{ { { H, 100, 39.953179 } }, 93, false, 41 },
+			},
+			{
+				{ { { H, 100, 190 }, { H, 100, 180.5 }, { S, 50, 97.5 } }, 65, false, 98 },
+				{ { { H, 100, 171.475 }, { H, 100, 162.90125 } }, 45, false, 96 },
+				{ { { H, 100, 154.756188 }, { S, 50, 95.0625 } }, 20, false, 95 },
+				{ { { S, 50, 92.685938 }, { S, 50, 90.368789 } }, 17, true, 94 },
+				{ { { H, 100, 173.509189 }, { S, 2500, 4702.739233 } }, 42, true, 69 },
+				{ {}, 59, true, 69 },
+				{ { { S, 100, 105 }, { H, 100, 169.171459 } }, 76, true, 68 },
+				{ {}, 92, true, 68 },
+				{ {}, 100, false, 68 },
+				{ {}, 100, false, 68 },
+				{ { { H, 100, 129.884346 } }, 91, false, 67 },
+			},
+		}
+
+		for bossCount, history in ipairs(HISTORIES) do
+			it("goes by what hit the bosses before, with " .. bossCount, function()
+				pve.nTotalBosses = bossCount
+				local bossID
+				for _ = 1, bossCount do
+					bossID = spawnBoss()
+					game.units[bossID].health = 10000
+				end
+				pve.updateBossHealth()
+				local params = game.rulesParams
+				for second, row in ipairs(history) do
+					for i, hit in ipairs(row[1]) do
+						local damage = pve.resistDamage(bossID, hit[2], 5, idOf(hit[1]))
+						assert.near(hit[3], damage, 1e-2, second .. "." .. i)
+						game.units[bossID].health = game.units[bossID].health - damage
+					end
+					pve.updateBossHealth()
+					assert.equal(row[2], params.raptorQueenStaggerPercentage, second)
+					assert.equal(row[3], params.raptorQueenStaggerActive, second)
+					assert.equal(row[4], params.raptorQueenHealth, second)
+				end
+				local told = eventsOf("queenResistance") -- once per unit type
+				assert.equal(idOf(S), told[1])
+				assert.equal(bossCount == 1 and idOf(H) or nil, told[2])
+				assert.is_nil(told[3])
+			end)
+		end
+
+		it("take off more with several bosses when the divisor is the root of their number", function()
+			local lost = {}
+			for _, divisor in ipairs({ "count", "root" }) do
+				newGame({
+					config = function(config)
+						config.bossRules.staggerDivisor = divisor
+					end,
+				})
+				local bossID = spawnBoss()
+				game.units[bossID].health = 10000
+				pve.updateBossHealth()
+				pve.nTotalBosses = 4
+				pve.resistDamage(bossID, 10, 5, idOf(S))
+				lost[divisor] = 999 - pve.bossStagger.CurrentHealth
+			end
+			assert.near(20 * 3 / 4, lost.count, 1e-3)
+			assert.near(20 * 3 / 2, lost.root, 1e-3)
+		end)
+
+		it("let hits without an attacker, and debris, do one damage at most", function()
+			local bossID = spawnBoss()
+			game.units[bossID].health = 10000
+			pve.updateBossHealth()
+			assert.equal(1, pve.resistDamage(bossID, 5000, 5, nil))
+			assert.is_nil(next(pve.bosses.resistances))
+			local debris = pve.resistDamage(bossID, 5000, -1, idOf(H))
+			assert.near(2, debris, 0.01) -- at full health it takes twice the damage
+		end)
+
+		it("get longer and harder with each stagger", function()
+			spawnBoss()
+			local stagger = pve.bossStagger
+			local lengths = {}
+			for i = 1, 3 do
+				stagger.CurrentHealth = -5
+				local seconds = 0
+				repeat
+					pve.updateBossHealth()
+					seconds = seconds + 1
+				until not stagger.currentlyStaggered
+				lengths[i] = seconds
+				assert.near(1000 * 1.1 ^ i, stagger.Health, 0.01)
+				assert.equal(stagger.Health, stagger.CurrentHealth)
+			end
+			assert.same({ 6, 11, 16 }, lengths)
+		end)
+
+		it("paralyzes every boss and shares the lightning among them", function()
+			for _, case in ipairs({
+				{ bosses = 1, burst = 50, perSecond = 10 },
+				{ bosses = 40, burst = 7, perSecond = 7 },
+			}) do
+				local paralyzed = {}
+				newGame({
+					engine = {
+						SetUnitHealth = function(unitID, health)
+							if type(health) == "table" then
+								paralyzed[unitID] = health.paralyze
+							end
+						end,
+					},
+				})
+				local bolts = 0
+				game.env.GG.SpawnEnvironmentalLightning = function(name, x, y, z)
+					assert.equal("scavradiation", name)
+					assert.is_true(math.abs(x - 3000) <= 1000 and math.abs(z - 3000) <= 1000 and y == 200)
+					bolts = bolts + 1
+				end
+				for _ = 1, case.bosses do
+					spawnBoss()
+				end
+				local function isEach(value)
+					for bossID in pairs(pve.bossIDs) do
+						if paralyzed[bossID] ~= value then
+							return false
+						end
+					end
+					return true
+				end
+				pve.updateBossHealth()
+				assert.equal(0, bolts)
+				assert.is_true(isEach(0))
+
+				pve.bossStagger.CurrentHealth = 0
+				pve.updateBossHealth()
+				assert.is_true(isEach(16000000))
+				assert.equal(case.bosses * (case.burst + case.perSecond), bolts) -- both in the first second
+				pve.updateBossHealth()
+				assert.equal(case.bosses * (case.burst + case.perSecond * 2), bolts)
+			end
+		end)
+
+		it("are left to a boss that staggers itself", function()
+			newGame({
+				config = function(config)
+					for _, row in pairs(config.difficultyParameters) do
+						row.queenName = "proud_boss"
+					end
+					config.queenName = "proud_boss"
+				end,
+				engine = {
+					AddUnitDamage = function()
+						error("paralyzed")
+					end,
+				},
+			})
+			spawnBoss()
+			pve.bossStagger.CurrentHealth = -1
+			pve.updateBossHealth()
+			assert.is_nil(game.rulesParams.raptorQueenStaggerPercentage)
+			assert.is_nil(game.rulesParams.raptorQueenStaggerActive)
+			assert.equal(20, game.rulesParams.raptorQueenHealth)
+			assert.is_false(pve.bossStagger.currentlyStaggered)
+		end)
+	end)
+
+	describe("death", function()
+		it("ends nothing while another boss lives or has yet to come", function()
+			pve.nTotalBosses = 3
+			local first, second = spawnBoss(), spawnBoss()
+			game.rulesParams.raptorQueenAnger = 100
+			game:destroyUnit(first)
+			game:destroyUnit(second)
+			local params = game.rulesParams
+			assert.equal(2, params.raptorQueensKilled)
+			assert.equal(1, params.BossFightStarted)
+			assert.equal(100, params.raptorQueenAnger)
+			assert.is_false(pve.gameOver)
+			assert.is_nil(next(pve.bossIDs))
+			assert.is_nil(next(game.deadTeams))
+		end)
+
+		it("of the last boss kills the PvE team and every living team on its side, each once", function()
+			local ALLY, DEAD_ALLY = 3, 4
+			local killed, paramsThen = {}, nil
+			newGame({
+				engine = {
+					GetTeamList = function(allyTeamID)
+						if allyTeamID == PVE_TEAM then
+							return { PVE_TEAM, ALLY, DEAD_ALLY }
+						end
+						return allyTeamID and { allyTeamID } or { PLAYER_TEAM, PVE_TEAM, GAIA_TEAM, ALLY, DEAD_ALLY }
+					end,
+					GetTeamInfo = function(teamID)
+						local allyTeamID = (teamID == ALLY or teamID == DEAD_ALLY) and PVE_TEAM or teamID
+						local isDead = teamID == DEAD_ALLY or game ~= nil and game.deadTeams[teamID] == true
+						return teamID, 0, isDead, teamID == PVE_TEAM, "", allyTeamID, 1
+					end,
+					KillTeam = function(teamID)
+						paramsThen = paramsThen or table.copy(game.rulesParams)
+						assert.equal(pve.frame, pve.gameOver)
+						killed[#killed + 1] = teamID
+						game.deadTeams[teamID] = true
+						for _, unitID in ipairs(game:unitsOf(teamID)) do
+							game:destroyUnit(unitID)
+						end
+					end,
+				},
+			})
+			pve.nTotalBosses = 2
+			local first, second = spawnBoss(), spawnBoss()
+			local extra = spawnBoss() -- one too many, it dies with its team
+			atSecond(600)
+			game:destroyUnit(first)
+			assert.same({}, killed)
+			game:destroyUnit(second)
+			table.sort(killed)
+			assert.same({ PVE_TEAM, ALLY }, killed)
+			assert.is_nil(pve.bossIDs[extra])
+			local expected = {
+				raptorQueensKilled = 2,
+				BossFightStarted = 0,
+				raptorQueenAnger = 0,
+				raptorQueenHealth = 0,
+				raptorTechAnger = 0,
+			}
+			for name, value in pairs(expected) do
+				assert.equal(value, paramsThen[name], name)
+			end
+			assert.equal(0, #calls.updateDifficultyForSurvival)
+		end)
+
+		it("of the last boss starts the next round of an endless game", function()
+			for _, extraPerLoop in ipairs({ 0, 1 }) do
+				newGame({
+					options = { raptor_endless = true, raptor_queen_count = 2 },
+					config = function(config)
+						config.bossRules.extraPerLoop = extraPerLoop
+					end,
+				})
+				local resistances, statuses = pve.bosses.resistances, pve.bosses.statuses
+				local first, second = spawnBoss(), spawnBoss()
+				pve.resistDamage(first, 100, 5, idOf("hitter"))
+				pve.onBossDamaged(first, 100, PLAYER_TEAM)
+				game:destroyUnit(first)
+				game:destroyUnit(second)
+
+				assert.equal(1, #calls.updateDifficultyForSurvival)
+				assert.is_false(pve.gameOver)
+				assert.is_nil(next(game.deadTeams))
+				assert.equal(0, pve.nSpawnedBosses)
+				assert.equal(0, pve.nKilledBosses)
+				assert.equal(2 + extraPerLoop, pve.nTotalBosses)
+				assert.equal(0, pve.aliveBossesMaxHealth)
+				assert.equal(0, game.rulesParams.raptorQueensKilled)
+				assert.equal(0, game.rulesParams.BossFightStarted)
+				assert.equal(0, game.rulesParams.raptorQueenHealth)
+				assert.equal(resistances, pve.bosses.resistances)
+				assert.is_nil(next(resistances))
+				assert.is_nil(next(statuses))
+				assert.same({ ["0"] = 100 }, pve.bosses.playerDamages) -- of the whole game
+
+				spawnBoss() -- the first of its round
+				assert.equal(2, #calls.clearSpawnQueue)
+			end
+		end)
+
+		it("does nothing more once the game is over", function()
+			local bossID = spawnBoss()
+			game:callin("GameOver")
+			game:destroyUnit(bossID)
+			assert.is_nil(next(game.deadTeams))
+			assert.equal(0, #calls.updateDifficultyForSurvival)
+		end)
+	end)
+
+	it("never comes in a mode that has none", function()
+		newGame({
+			config = function(config)
+				for _, row in pairs(config.difficultyParameters) do
+					row.queenName, row.queenStagger = nil, nil
+				end
+				config.queenName, config.queenStagger, config.bossRules = nil, nil, nil
+			end,
+		})
+		pve.bossAnger = 100
+		game:runTo(200)
+		assert.equal(0, pve.nSpawnedBosses)
+		assert.equal(0, game.rulesParams.raptorQueenHealth)
+	end)
+end)

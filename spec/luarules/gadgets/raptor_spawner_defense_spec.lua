@@ -743,6 +743,82 @@ describe("raptor spawner", function()
 		end)
 	end)
 
+	-- Half a second after a second the anger, and what goes by it, is updated.
+	describe("anger", function()
+		local params
+
+		-- The queen is due after 1100 seconds, or in half of that for the tech anger; nothing spawns.
+		local function start(adjust)
+			game = PveSpawner.newGame("raptor", UNITS, { raptor_graceperiodmult = 2, raptor_queentimemult = 0.5 })
+			reloadWithConfig(function(config)
+				config.gracePeriod, config.queenTime, config.economyScale = 100, 1000, 3
+				config.difficultyParameters[config.difficulty].queenTime = 1000
+				config.difficultyParameters[config.difficulty + 1] = nil -- the next round is of the same difficulty
+				if adjust then
+					adjust(config)
+				end
+			end)
+			game:callin("GameStart")
+			params = game.rulesParams
+			game.env.Wave = function() end
+			game.env.SpawnBurrow = function() end
+			game.env.SpawnQueen = function() end
+			game:runTo(1)
+		end
+
+		local function runToSecond(second)
+			game.frame = second * 30 + 15
+			game:runTo(game.frame + 1)
+		end
+
+		it("goes by the grace period, the queen time and the economy", function()
+			start()
+			runToSecond(300)
+			assert.equal(24, params.raptorTechAnger) -- (300.5 - 50) / (2200 - 50), doubled by the economy
+			assert.equal(21, params.raptorQueenAnger) -- (300.5 - 100) / (1100 - 100)
+		end)
+
+		it(
+			"starts again in the next round of an endless game, tech anger from the end of the first grace period",
+			function()
+				start()
+				runToSecond(600)
+				game.env.updateDifficultyForSurvival() -- a grace period until 599.5, the queen after 1599.5
+				runToSecond(800)
+				assert.equal(46, params.raptorTechAnger) -- (800.5 - 100) / (3199 - 100), doubled
+				assert.equal(21, params.raptorQueenAnger) -- (800.5 - 599.5) / 1000
+			end
+		)
+
+		it("rises with aggression by the time to the queen without the grace period", function()
+			start(function(config)
+				config.angerBonus = 72.6
+			end)
+			runToSecond(303)
+			local hiveID = game:createUnit(HIVE, 3000, 3000, PveSpawner.PVE_TEAM)
+			game.env.SetupBurrow(hiveID, 3000, 100, 3000)
+			game:destroyUnit(hiveID, game.commanderID)
+			runToSecond(304)
+			assert.near(2.6, params.RaptorQueenAngerGain_Aggression, 1e-3) -- 72.2 * 1% * 3600 / 1000
+			runToSecond(305)
+			assert.equal(23, params.raptorQueenAnger) -- 20.55 by time, rounded up, and 2.6
+		end)
+	end)
+
+	it("sends waves of another size when a queen is there", function()
+		newGame({})
+		reloadWithConfig(function(config)
+			config.minRaptors, config.maxRaptors, config.bossFightWaveSizeScale = 20, 50, 30
+		end)
+		game:callin("GameStart")
+		game:runTo(60)
+		assert.near(20, upvaluesOf(game.env.Wave).currentMaxWaveSize, 1e-3)
+		runToQueen()
+		local expected = math.ceil((20 + math.ceil(game.rulesParams.raptorTechAnger * 0.01 * 30)) * 0.3)
+		game:runTo(game.frame + 30)
+		assert.near(expected, upvaluesOf(game.env.Wave).currentMaxWaveSize, 1e-3)
+	end)
+
 	describe("squad targets", function()
 		local first, second, target, refreshed
 
@@ -1756,6 +1832,50 @@ describe("raptor spawner", function()
 			end
 		end)
 
+		it("are of a wave type of the config after its cooldowns, above its anger", function()
+			local ownWave = {
+				name = "ownWave",
+				minAnger = 50,
+				firstCooldown = 7,
+				cooldown = 2,
+				waveSpecialPercentage = 100,
+				waveAirPercentage = 100,
+			}
+			start(function(config)
+				config.waveTypes = { ownWave }
+				config.waveRules.baseCooldown = 0
+			end)
+			setPercentages(0, 0)
+			setTechAnger(51)
+			for wave = 1, 12 do
+				game.env.Wave()
+				local isOwn = wave == 7 or wave == 9 or wave == 11
+				assert.same({ [isOwn and SPECIAL_AIR or BASIC] = 1, [HEALER] = 1 }, takeQueue(), wave)
+			end
+			setTechAnger(50)
+			for _ = 1, 3 do
+				game.env.Wave()
+				assert.same({ [BASIC] = 1, [HEALER] = 1 }, takeQueue())
+			end
+		end)
+
+		it("have healers as often as the config says, or by the spawn chance", function()
+			start()
+			setTechAnger(50)
+			setPercentages(0, 0)
+			local config = upvaluesOf(game.env.Wave).config
+			config.spawnChance = 0.5 -- so that the hive sends its squad on the first pass in half of the waves
+			for healerChance, share in pairs({ [0] = 0, [1] = 0.5, [false] = 0.25 }) do
+				config.waveRules.healerChance = healerChance or nil
+				local healers = 0
+				for _ = 1, 400 do
+					game.env.Wave()
+					healers = healers + (takeQueue()[HEALER] or 0)
+				end
+				assert.near(share, healers / 400, share == 0 and 0 or 0.12)
+			end
+		end)
+
 		it("have the shares the wave asks for", function()
 			start(function(config)
 				config.minRaptors, config.maxRaptors = 1e6, 1e6
@@ -2281,6 +2401,52 @@ describe("raptor spawner", function()
 				damaged(queenID, game:createUnit(name, queen.x, queen.z, PveSpawner.PLAYER_TEAM))
 			end
 			assert.equal(before, #game.orders)
+		end)
+
+		it("of and to a queen goes by her health", function()
+			local config = PveSpawner.loadConfig("raptor", UNITS, OPTIONS)
+			local queenID = runToQueen()
+			local queen = game.units[queenID]
+			for _, case in ipairs({
+				{ health = 1, taken = 2, dealt = 0.25 },
+				{ health = 0.4, taken = 1, dealt = 0.5 },
+				{ health = 0.2, taken = 0.75, dealt = 0.75 },
+				{ health = 0.08, taken = 0.5, dealt = 1 },
+				{ health = 0.03, taken = 0.25, dealt = 2 },
+			}) do
+				queen.health = queen.def.health * case.health
+				game:runTo(game.frame + 30)
+				assert.near(case.taken / config.healthMod, preDamaged(queenID, 1, game.commanderID), 1e-3)
+				assert.near(case.dealt * config.damageMod, (preDamaged(game.commanderID, 1, queenID)), 1e-3)
+			end
+		end)
+
+		it("makes a queen resist what hit her before, half as much while she is staggered", function()
+			newGame({}, {
+				AddUnitDamage = function() end,
+			})
+			local config = PveSpawner.loadConfig("raptor", UNITS, OPTIONS)
+			local queenID = runToQueen()
+			local queen = game.units[queenID]
+			queen.health = queen.def.health
+			game:runTo(game.frame + 30)
+
+			local hit = queen.def.health * 0.01
+			local unresisted = 2 / config.healthMod -- at full health
+			local perHit = 5 * config.queenResistanceMult * unresisted * 0.01
+			assert.is_true(perHit > 0.02 and perHit < 0.5)
+			assert.near(1 - perHit, preDamaged(queenID, hit, game.commanderID) / hit / unresisted, 1e-3)
+			-- the first hit counts once whole and once less what was resisted
+			local resistance = perHit * (2 - perHit)
+			assert.near(1 - resistance, preDamaged(queenID, hit, game.commanderID) / hit / unresisted, 1e-3)
+
+			for _ = 1, 100 do
+				preDamaged(queenID, 1e6, game.commanderID)
+			end
+			assert.near(0.05, preDamaged(queenID, hit, game.commanderID) / hit / unresisted, 1e-3)
+			game:runTo(game.frame + 30)
+			assert.is_true(game.rulesParams.raptorQueenStaggerActive)
+			assert.near(1 - 0.95 / 2, preDamaged(queenID, hit, game.commanderID) / hit / unresisted, 1e-3)
 		end)
 
 		it("shares the lightning of a stagger among the queens", function()

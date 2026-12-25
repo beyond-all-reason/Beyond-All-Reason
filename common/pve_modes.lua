@@ -16,6 +16,7 @@
 ---@field modOptions table<string, string> neutral name -> mod option
 ---@field notifications table<string, string> neutral name -> notification ID
 ---@field configNames table<string, string> name in the settings file -> neutral name, where they differ
+---@field tintedUnits string|nil units with this in their name get a hue of their own
 
 local rulesParamTypes = { bossStaggerActive = "boolean", bossInfo = "string" }
 
@@ -103,6 +104,7 @@ return {
 			minQueenAnger = "minAnger", -- these two in a turret row
 			maxQueenAnger = "maxAnger",
 		},
+		tintedUnits = "raptor",
 	},
 	{
 		name = "scavengers",

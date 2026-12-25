@@ -1,0 +1,588 @@
+local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
+
+local PLAYER_TEAM, PVE_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM
+local UNITS = PveSupport.defs()
+local MAP_SIZE = 4096
+local RAPTOR = "raptor_land_swarmer_basic_t2_v1"
+local HEALER = "raptor_land_swarmer_heal_t1_v1"
+local KAMIKAZE = "raptor_land_kamikaze_basic_t2_v1"
+local AIRCRAFT = "raptor_air_kamikaze_basic_t2_v1"
+local ARTILLERY = "raptor_allterrain_arty_basic_t2_v1"
+local TURRET = "raptor_turret_basic_t2_v1"
+
+local function idOf(name)
+	return UNITS.byName[name].id
+end
+
+describe("pve squads", function()
+	local game ---@type PveGame
+	local pve ---@type PveContext
+	local MOVE, FIGHT
+
+	local function newGame(setup)
+		setup = setup or {}
+		setup.files = { "squads" }
+		game = PveSupport.newGame("raptors", setup)
+		pve = game.pve
+		MOVE, FIGHT = game.env.CMD.MOVE, game.env.CMD.FIGHT
+		game:runTo(1) -- the start units are gone
+	end
+
+	before_each(function()
+		newGame()
+	end)
+
+	---@return PveSquadRow
+	local function squadRow(squadID)
+		return pve.squadsTable[squadID] --[[@as PveSquadRow]]
+	end
+
+	local function createUnits(count, name, x, z)
+		local unitIDs = {} ---@type UnitID[]
+		for i = 1, count do
+			unitIDs[i] = game:createUnit(name or RAPTOR, x or 2000, z or 2000, PVE_TEAM)
+		end
+		return unitIDs
+	end
+
+	---@return integer squadID
+	---@return integer[] unitIDs
+	local function createSquad(count, role, name)
+		local unitIDs = createUnits(count, name)
+		local squadID = pve.createSquad({ units = { unpack(unitIDs) }, role = role })
+		squadRow(squadID).squadRegroupEnabled = pve.config.roleByName[role].regroup == true -- not one in five
+		return squadID, unitIDs
+	end
+
+	-- The orders of the coming frames; nothing that was given before is left
+	local function ordersOf(frames)
+		game.orders = {}
+		game:runTo(game.frame + frames)
+		return game.orders
+	end
+
+	local function orderedUnits(orders)
+		local unitIDs = {}
+		for i, order in ipairs(orders) do
+			unitIDs[i] = order.unitID
+		end
+		table.sort(unitIDs)
+		return unitIDs
+	end
+
+	local function finishOrders(unitIDs)
+		for _, unitID in ipairs(unitIDs) do
+			game.units[unitID].commands = 0
+		end
+	end
+
+	local function moveTo(unitID, x, z)
+		game.units[unitID].x, game.units[unitID].z = x, z
+	end
+
+	local function assertAround(x, z, spread, order)
+		assert.is_true(math.abs(order.params[1] - x) <= spread and math.abs(order.params[3] - z) <= spread)
+	end
+
+	describe("roles", function()
+		it("are those of the raptor behaviours", function()
+			local ROLES = {
+				[HEALER] = "healer",
+				raptorh1b = "healer",
+				[ARTILLERY] = "artillery",
+				raptor_turret_meteor_t4_v1 = "artillery",
+				[KAMIKAZE] = "kamikaze",
+				[AIRCRAFT] = "aircraft", -- named as a kamikaze too, the later row wins
+				raptor_air_bomber_basic_t2_v1 = "aircraft",
+				[RAPTOR] = "none",
+				raptor_land_assault_basic_t2_v1 = "none",
+				raptor_queen_epic = "none",
+			}
+			local found = {}
+			for name in pairs(ROLES) do
+				local role = pve.config.roleOfDef[idOf(name)]
+				found[name] = role and role.name or "none"
+			end
+			assert.same(ROLES, found)
+		end)
+
+		it("decide the order and where it goes", function()
+			local ORDERS = {
+				raid = { MOVE, "squad" },
+				assault = { FIGHT, "squad" },
+				healer = { FIGHT, "squad" },
+				artillery = { FIGHT, "squad" },
+				kamikaze = { MOVE, "random" },
+				aircraft = { FIGHT, "random" },
+			}
+			local commander = game.units[game.commanderID]
+			for role, expected in pairs(ORDERS) do
+				local _, unitIDs = createSquad(20, role)
+				local isSpread = false
+				for _, order in ipairs(ordersOf(1)) do
+					assert.equal(expected[1], order.cmdID)
+					-- a random place of its own is where getRandomEnemyPos says, up to 32 elmos from the unit
+					assertAround(commander.x, commander.z, expected[2] == "squad" and 256 + 32 or 32, order)
+					isSpread = isSpread or math.abs(order.params[1] - commander.x) > 64
+				end
+				assert.equal(expected[2] == "squad", isSpread)
+				for _, unitID in ipairs(unitIDs) do
+					game:destroyUnit(unitID)
+				end
+			end
+		end)
+
+		it("send the units of a squad with random targets to different ones", function()
+			for i = 1, 20 do
+				game:createUnit("armsolar", 200 * i, 3900, PLAYER_TEAM)
+			end
+			createSquad(30, "aircraft")
+			local places = {}
+			for _, order in ipairs(ordersOf(1)) do
+				places[math.floor((order.params[1] + 100) / 200) .. " " .. math.floor(order.params[3] / 500)] = true
+			end
+			assert.is_true(table.count(places) > 5)
+		end)
+
+		it("are rolled by their odds when the squad has none", function()
+			local rolled = { raid = 0, assault = 0 }
+			for _ = 1, 2000 do
+				local squadID = pve.createSquad({ units = {} })
+				local role = squadRow(squadID).squadRole
+				rolled[role] = rolled[role] + 1
+			end
+			assert.near(0.6, rolled.raid / 2000, 0.05)
+			assert.equal(2000, rolled.raid + rolled.assault)
+		end)
+
+		it("must be right when the game loads", function()
+			local function load(change)
+				newGame({ config = change })
+			end
+			assert.has_error(function()
+				load(function(config)
+					config.squadRoles[1].order = "FLY"
+				end)
+			end)
+			assert.has_error(function()
+				load(function(config)
+					config.squadRoleOdds.raider = 5
+				end)
+			end)
+			assert.has_error(function()
+				load(function(config)
+					table.remove(config.squadRoles, 1)
+					config.squadRoleOdds.raid = nil
+				end)
+			end)
+		end)
+	end)
+
+	describe("rows", function()
+		it("start with the life and the regrouping of their role", function()
+			local function newSquad(role, life)
+				local squad = squadRow(pve.createSquad({ units = createUnits(1), role = role, life = life }))
+				return { squad.squadRole, squad.squadLife, squad.squadRegrouping }
+			end
+			assert.same({ "raid", 10, false }, newSquad("raid"))
+			assert.same({ "healer", 100, false }, newSquad("healer"))
+			assert.same({ "raid", 999999, false }, newSquad("raid", 999999))
+
+			local regrouping = 0
+			for _ = 1, 1000 do
+				local squad = squadRow(pve.createSquad({ units = {}, role = "assault" }))
+				regrouping = regrouping + (squad.squadRegroupEnabled and 1 or 0)
+			end
+			assert.near(0.8, regrouping / 1000, 0.06)
+			assert.is_false(squadRow(pve.createSquad({ units = {}, role = "aircraft" })).squadRegroupEnabled)
+		end)
+
+		it("follow the spawn time option", function()
+			newGame({ options = { raptor_spawntimemult = 1.25 } })
+			assert.equal(13, pve.config.roleByName.assault.life)
+			assert.equal(125, pve.config.roleByName.artillery.life)
+		end)
+
+		it("are used again without units, but not while more come", function()
+			local first, units = createSquad(2, "raid")
+			local filling = pve.createSquad({ units = {}, role = "raid", isFilling = true })
+			local third = createSquad(1, "raid")
+			assert.same({ 1, 2, 3 }, { first, filling, third })
+			assert.equal(4, (createSquad(1, "raid")))
+
+			pve.leaveSquad(units[1])
+			assert.equal(5, (createSquad(1, "raid")))
+			game:destroyUnit(units[2])
+			assert.is_nil(pve.unitTargetPool[first])
+			assert.equal(1, (createSquad(1, "raid")))
+
+			pve.finishSquad(filling)
+			assert.is_nil(pve.unitTargetPool[filling])
+			assert.equal(2, (createSquad(1, "raid")))
+		end)
+
+		it("know their units", function()
+			local squadID, unitIDs = createSquad(3, "raid")
+			local added = createUnits(1)[1]
+			pve.addToSquad(squadID, added)
+			game:destroyUnit(unitIDs[2])
+			game:transferUnit(unitIDs[3], PLAYER_TEAM)
+			assert.same({ unitIDs[1], added }, squadRow(squadID).squadUnits)
+			assert.same({ [unitIDs[1]] = squadID, [added] = squadID }, pve.unitSquadTable)
+			game.env.GG.PvE.HoldUnit(added)
+			assert.same({ unitIDs[1] }, squadRow(squadID).squadUnits)
+			pve.leaveSquad(added) -- twice, or without a squad
+			assert.same({ unitIDs[1] }, squadRow(squadID).squadUnits)
+		end)
+	end)
+
+	describe("the order queue", function()
+		it("orders a squad in the frame it is made in", function()
+			local gameFrame = game.gadget.GameFrame
+			local unitIDs
+			game.gadget.GameFrame = function(...)
+				if not unitIDs then
+					unitIDs = select(2, createSquad(45, "assault"))
+				end
+				gameFrame(...)
+			end
+			local orders = ordersOf(1)
+			assert.equal(45, #orders)
+			assert.same(unitIDs, orderedUnits(orders))
+			assert.same({}, ordersOf(1))
+		end)
+
+		it("spreads 160 units over two frames", function()
+			local _, unitIDs = createSquad(160, "aircraft")
+			assert.equal(100, #ordersOf(1))
+			game:runTo(game.frame + 1)
+			assert.same(unitIDs, orderedUnits(game.orders))
+		end)
+
+		it("orders 100 healers within 30 frames, whatever an order costs", function()
+			pve.orderQueue.perFrame = 1
+			local _, unitIDs = createSquad(100, "healer", HEALER)
+			assert.same(unitIDs, orderedUnits(ordersOf(30)))
+		end)
+
+		it("has a unit once", function()
+			local _, unitIDs = createSquad(3, "raid")
+			pve.queueOrder(unitIDs[2])
+			pve.refreshSquad(1)
+			assert.equal(3, pve.orderQueue.pending)
+			assert.same(unitIDs, orderedUnits(ordersOf(1)))
+			pve.queueOrder(unitIDs[2])
+			assert.same({ unitIDs[2] }, orderedUnits(ordersOf(1)))
+		end)
+
+		it("gives the order that counts when the unit has its turn", function()
+			local squadID, unitIDs = createSquad(1, "raid")
+			pve.squadCommanderGiveOrders(squadID, 1000, 0, 3000)
+			pve.squadCommanderGiveOrders(squadID, 3000, 0, 1000)
+			local orders = ordersOf(1)
+			assert.equal(1, #orders)
+			assertAround(3000, 1000, 256, orders[1])
+			assert.equal(unitIDs[1], orders[1].unitID)
+		end)
+
+		it("skips who must not get an order, at no cost", function()
+			local neutral = {}
+			newGame({
+				engine = {
+					GetUnitNeutral = function(unitID)
+						return neutral[unitID] == true
+					end,
+				},
+			})
+			local _, unitIDs = createSquad(7, "raid")
+			local turret = createUnits(1, TURRET)[1]
+			pve.addToSquad(1, turret)
+			game.env.GG.PvE.HoldUnit(unitIDs[1])
+			neutral[unitIDs[2]] = true
+			game:destroyUnit(unitIDs[3])
+			game:transferUnit(unitIDs[4], PLAYER_TEAM)
+			pve.unitCowardCooldown[unitIDs[5]] = 900
+			pve.queueOrder(unitIDs[4]) -- as for a boss that was given away
+			pve.orderQueue.perFrame = 2
+			assert.same({ unitIDs[6], unitIDs[7] }, orderedUnits(ordersOf(1)))
+			assert.same({}, ordersOf(1))
+			assert.same({}, pve.orderPending)
+		end)
+
+		it("does not mix up a dead unit with a new one of the same ID", function()
+			local _, unitIDs = createSquad(1, "raid")
+			game:destroyUnit(unitIDs[1])
+			game.units[unitIDs[1]].isDead = nil
+			game:callin("UnitCreated", unitIDs[1], idOf(RAPTOR), PVE_TEAM)
+			game.units[unitIDs[1]].commands = 1
+			pve.queueOrder(unitIDs[1])
+			game.dead = {}
+			assert.equal(1, #ordersOf(1))
+		end)
+
+		it("keeps orders on the map", function()
+			local squadID = createSquad(40, "assault")
+			pve.squadCommanderGiveOrders(squadID, 50, 0, MAP_SIZE - 50)
+			local orders = ordersOf(1)
+			assert.equal(40, #orders)
+			for _, order in ipairs(orders) do
+				local x, z = order.params[1], order.params[3]
+				assert.is_true(x >= 16 and x <= 50 + 256 and z <= MAP_SIZE - 16 and z >= MAP_SIZE - 50 - 256)
+			end
+		end)
+
+		it("orders a unit as it joins a squad that is not complete", function()
+			local squadID = pve.createSquad({ units = createUnits(1), role = "raid", isFilling = true })
+			ordersOf(1)
+			local added = createUnits(1)[1]
+			pve.addToSquad(squadID, added)
+			assert.same({ added }, orderedUnits(ordersOf(1)))
+		end)
+	end)
+
+	describe("an idle unit", function()
+		it("is ordered without its squad", function()
+			local _, unitIDs = createSquad(20, "assault")
+			ordersOf(1)
+			finishOrders({ unitIDs[7] })
+			local orders = ordersOf(120) -- two periods: a unit that comes during one is looked at in the next
+			assert.same({ unitIDs[7] }, orderedUnits(orders))
+			assert.equal(FIGHT, orders[1].cmdID)
+			local squad = squadRow(1)
+			assertAround(squad.target.x, squad.target.z, 256, orders[1])
+		end)
+
+		it("is ordered again when it refused", function()
+			local _, unitIDs = createSquad(1, "assault")
+			for _ = 1, 3 do
+				finishOrders(unitIDs)
+				assert.equal(1, #ordersOf(120))
+			end
+		end)
+
+		it("without a squad has the order of its role", function()
+			createUnits(1, RAPTOR)
+			createUnits(1, KAMIKAZE)
+			createUnits(1, AIRCRAFT)
+			createUnits(1, TURRET)
+			local held = createUnits(1)[1]
+			game.env.GG.PvE.HoldUnit(held)
+			local found = {}
+			for _, order in ipairs(ordersOf(120)) do
+				found[#found + 1] = game.units[order.unitID].def.name .. " " .. order.cmdID
+			end
+			table.sort(found)
+			assert.same({ AIRCRAFT .. " " .. FIGHT, KAMIKAZE .. " " .. MOVE, RAPTOR .. " " .. FIGHT }, found)
+		end)
+
+		it("ends its retreat when it is there or after the cooldown", function()
+			local _, unitIDs = createSquad(3, "raid")
+			ordersOf(1)
+			local cooldown = pve.unitCowardCooldown
+			cooldown[unitIDs[1]], cooldown[unitIDs[2]], cooldown[unitIDs[3]] = 900, 900, game.frame + 70
+			finishOrders({ unitIDs[1] })
+			assert.same({ unitIDs[1] }, orderedUnits(ordersOf(60)))
+			assert.same({ [unitIDs[2]] = 900, [unitIDs[3]] = cooldown[unitIDs[3]] }, cooldown)
+			assert.is_number(cooldown[unitIDs[3]])
+			assert.same({ unitIDs[3] }, orderedUnits(ordersOf(120)))
+			assert.same({ [unitIDs[2]] = 900 }, cooldown)
+		end)
+	end)
+
+	describe("regrouping", function()
+		it("starts over 512 elmos from the middle and ends below", function()
+			local _, unitIDs = createSquad(4, "assault")
+			ordersOf(1)
+			for i, unitID in ipairs(unitIDs) do
+				moveTo(unitID, i <= 2 and 1500 or 2500, 2000) -- 500 from the middle
+			end
+			assert.same({}, ordersOf(150))
+
+			moveTo(unitIDs[1], 1300, 2000)
+			moveTo(unitIDs[2], 1300, 2000) -- 600 from the middle
+			local orders = ordersOf(150)
+			assert.same(unitIDs, orderedUnits(orders))
+			for _, order in ipairs(orders) do
+				assert.equal(MOVE, order.cmdID)
+				assertAround(1900, 2000, 256, order)
+			end
+			assert.is_true(squadRow(1).squadRegrouping)
+
+			moveTo(unitIDs[1], 1800, 2000)
+			moveTo(unitIDs[2], 1800, 2000)
+			orders = ordersOf(150)
+			local target = squadRow(1).target
+			assert.same(unitIDs, orderedUnits(orders))
+			for _, order in ipairs(orders) do
+				assert.equal(FIGHT, order.cmdID)
+				assertAround(target.x, target.z, 256, order)
+			end
+			assert.is_false(squadRow(1).squadRegrouping)
+		end)
+
+		it("starts for one unit that is away in any direction", function()
+			local _, unitIDs = createSquad(4, "raid")
+			for _, away in ipairs({ { 700, 0 }, { -700, 0 }, { 0, 700 }, { 0, -700 } }) do
+				moveTo(unitIDs[1], 2000 + away[1], 2000 + away[2]) -- 525 from the middle, the others 175
+				pve.refreshSquad(1)
+				assert.is_true(squadRow(1).squadRegrouping)
+				assert.equal(2000 + away[1] / 4, squadRow(1).goalX)
+				assert.equal(2000 + away[2] / 4, squadRow(1).goalZ)
+			end
+			moveTo(unitIDs[1], 2000 + 600, 2000 + 600) -- 450 on each axis
+			pve.refreshSquad(1)
+			assert.is_false(squadRow(1).squadRegrouping)
+		end)
+
+		it("is not for every squad", function()
+			local _, unitIDs = createSquad(2, "raid")
+			local _, healers = createSquad(2, "healer", HEALER)
+			squadRow(1).squadRegroupEnabled = false
+			ordersOf(1)
+			moveTo(unitIDs[1], 100, 2000)
+			moveTo(healers[1], 100, 2000)
+			assert.same({}, ordersOf(150))
+		end)
+
+		it("ends when the squad has not long to live", function()
+			local _, unitIDs = createSquad(2, "raid")
+			moveTo(unitIDs[1], 100, 2000)
+			pve.refreshSquad(1)
+			assert.is_true(squadRow(1).squadRegrouping)
+			ordersOf(1)
+			squadRow(1).squadLife = 4
+			pve.squadManagerKillerLoop()
+			assert.same({}, ordersOf(150))
+			pve.squadManagerKillerLoop()
+			assert.equal(2, #ordersOf(150))
+			assert.is_false(squadRow(1).squadRegrouping)
+		end)
+
+		it("goes on to the new middle when a unit has arrived", function()
+			local _, unitIDs = createSquad(4, "raid")
+			moveTo(unitIDs[1], 600, 2000)
+			pve.refreshSquad(1)
+			ordersOf(1)
+			assert.equal(1650, squadRow(1).goalX)
+			moveTo(unitIDs[1], 1000, 2000)
+			finishOrders({ unitIDs[2], unitIDs[3] })
+			pve.squadSweep.framesLeft, pve.squadSweep.position = 1000, 0 -- only the idle units matter here
+			assert.same(unitIDs, orderedUnits(ordersOf(60)))
+			assert.equal(1750, squadRow(1).goalX)
+		end)
+	end)
+
+	describe("targets", function()
+		it("are replaced when they are gone", function()
+			game:destroyUnit(game.commanderID)
+			local solar = game:createUnit("armsolar", 600, 600, PLAYER_TEAM)
+			local _, unitIDs = createSquad(5, "raid")
+			assert.equal(solar, pve.unitTargetPool[1])
+			local oldTarget = squadRow(1).target
+			ordersOf(1)
+			local mex = game:createUnit("armmex", 3600, 3600, PLAYER_TEAM)
+			createSquad(1, "raid")
+			pve.unitTargetPool[2] = mex
+			local secondTarget = squadRow(2).target
+			ordersOf(1)
+
+			game:destroyUnit(solar)
+			assert.equal(mex, pve.unitTargetPool[1])
+			assert.are_not.equal(oldTarget, squadRow(1).target)
+			assert.equal(secondTarget, squadRow(2).target)
+			local orders = ordersOf(1)
+			assert.same(unitIDs, orderedUnits(orders))
+			assertAround(3600, 3600, 256 + 32, orders[1])
+		end)
+
+		it("are looked for by squads that found none", function()
+			game:destroyUnit(game.commanderID)
+			createSquad(2, "raid")
+			assert.is_nil(pve.unitTargetPool[1])
+			assert.is_number(squadRow(1).goalX)
+			ordersOf(1)
+			local solar = game:createUnit("armsolar", 600, 600, PLAYER_TEAM)
+			assert.equal(2, #ordersOf(150))
+			assert.equal(solar, pve.unitTargetPool[1])
+			assert.same({}, ordersOf(150))
+		end)
+
+		it("are weighed by the economy", function()
+			local weights = pve.config.targetWeights
+			assert.is_nil(weights[idOf("armpw")])
+			assert.is_nil(weights[idOf("armdrag")]) -- a wall
+			assert.is_number(weights[idOf("armcom")])
+			assert.equal(1000, weights[idOf("armsilo")])
+			assert.equal(1000, weights[idOf("corfmd")])
+			assert.is_true(weights[idOf("armmex")] > 200)
+			assert.is_true(weights[idOf("armfus")] > 4 * weights[idOf("armmex")])
+			assert.is_true(weights[idOf("armdf")] > 4000) -- the decoy of a fusion, T2
+		end)
+	end)
+
+	describe("life", function()
+		before_each(function()
+			pve.burrows[1001], pve.burrows[1002], pve.burrows[1003] = 0, 0, 0
+		end)
+
+		it("ends after its waves", function()
+			local _, unitIDs = createSquad(8, "raid")
+			local filling = pve.createSquad({ units = createUnits(1), role = "raid", life = 1, isFilling = true })
+			for _ = 1, 9 do
+				pve.squadManagerKillerLoop()
+			end
+			assert.equal(0, pve.deathQueue.pending)
+			pve.squadManagerKillerLoop()
+			assert.equal(8, pve.deathQueue.pending)
+			pve.squadManagerKillerLoop()
+			assert.equal(8, pve.deathQueue.pending)
+			assert.is_nil(squadRow(filling).squadExpired)
+			game:runTo(game.frame + 1)
+			assert.equal(5, #squadRow(1).squadUnits) -- 3 per frame
+			game:runTo(game.frame + 2)
+			assert.same({}, squadRow(1).squadUnits)
+			assert.is_nil(game.units[unitIDs[1]])
+			assert.equal(1, #squadRow(filling).squadUnits)
+		end)
+
+		it("does not end with two burrows", function()
+			pve.burrows[1003] = nil
+			createSquad(2, "raid")
+			squadRow(1).squadLife = 1
+			pve.squadManagerKillerLoop()
+			pve.squadManagerKillerLoop()
+			assert.equal(0, pve.deathQueue.pending)
+			pve.burrows[1003] = 0
+			pve.squadManagerKillerLoop()
+			assert.equal(2, pve.deathQueue.pending)
+		end)
+
+		it("goes on while the squad fights, once a minute for each unit that is hit", function()
+			local _, first = createSquad(2, "raid")
+			local _, second = createSquad(1, "raid")
+			local function setLives(life)
+				squadRow(1).squadLife, squadRow(2).squadLife = life, life
+			end
+			local function lives()
+				return { squadRow(1).squadLife, squadRow(2).squadLife }
+			end
+
+			game:runTo(3000)
+			setLives(2)
+			pve.onUnitFought(first[1], second[1])
+			assert.same({ 2, 2 }, lives())
+			setLives(1)
+			pve.onUnitFought(first[1], second[1])
+			assert.same({ 1, 1 }, lives())
+			pve.onUnitFought(first[2], nil)
+			assert.same({ 10, 1 }, lives())
+			pve.onUnitFought(game.commanderID, second[1]) -- the squad attacks
+			assert.same({ 10, 10 }, lives())
+
+			setLives(-3)
+			game:runTo(3000 + 61 * 30)
+			pve.onUnitFought(first[1], game.commanderID)
+			assert.same({ 10, -3 }, lives())
+		end)
+	end)
+end)

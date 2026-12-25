@@ -2,12 +2,13 @@
 -- What the horde modes read out of their spawn_defs file. No state of its own:
 -- it is in the waveParameters and squad pools the functions are given.
 
+local mathCeil = math.ceil
 local mathFloor = math.floor
 local mathMax = math.max
 local mathMin = math.min
 local mathRandom = math.random
 
----@alias PveRange number|[number, number] a fixed number, or the lowest and highest one to roll
+---@alias PveRange number|[number, number] a fixed number, or the ends of a range that is rolled in whole numbers
 
 ---@class PveWaveSettings
 ---@field waveSpecialPercentage PveRange|nil
@@ -17,6 +18,7 @@ local mathRandom = math.random
 
 ---@class PveWaveType : PveWaveSettings
 ---@field name string its key in waveParameters
+---@field firstCooldown PveRange waves until this type can come for the first time
 ---@field cooldown PveRange waves until this type can come again
 ---@field minAnger number|nil exclusive
 
@@ -28,9 +30,10 @@ local mathRandom = math.random
 
 ---@class PveWaveRules
 ---@field baseCooldown PveRange waves until any wave type can come again
----@field healerChance number|nil chance of each burrow to add healers, on the first pass of a wave; config.spawnChance when nil
+---@field healerChance number|nil of each burrow that sends squads to add healers, once per wave; config.spawnChance when nil
 ---@field defaultWave PveWaveSettings
 ---@field earlyWave PveEarlyWave|nil
+---@field offWave { air: boolean|nil, healers: boolean|nil }|nil what a squad between the waves can also be or bring
 
 ---@param range PveRange
 ---@return number
@@ -45,9 +48,91 @@ end
 ---@return number
 local function rollTenths(range)
 	if type(range) == "table" then
-		return mathRandom(mathFloor(range[1] * 10 + 0.5), mathFloor(range[2] * 10 + 0.5)) * 0.1
+		return mathRandom(mathCeil(range[1] * 10), mathFloor(range[2] * 10)) * 0.1
 	end
 	return range
+end
+
+local function isNumber(value)
+	return type(value) == "number" and value >= 0
+end
+
+local function isString(value)
+	return type(value) == "string"
+end
+
+local function isTable(value)
+	return type(value) == "table"
+end
+
+local function isEnds(value)
+	return isTable(value) and #value == 2 and isNumber(value[1]) and isNumber(value[2])
+end
+
+local function isWholeRange(value)
+	return isNumber(value) or (isEnds(value) and value[1] <= value[2] and value[1] % 1 == 0 and value[2] % 1 == 0)
+end
+
+local function isTenthsRange(value)
+	return isNumber(value) or (isEnds(value) and mathCeil(value[1] * 10) <= mathFloor(value[2] * 10))
+end
+
+-- What the fields can hold
+local WAVE_SETTINGS = {
+	waveSpecialPercentage = isWholeRange,
+	waveAirPercentage = isWholeRange,
+	waveSizeMultiplier = isTenthsRange,
+	waveTimeMultiplier = isTenthsRange,
+}
+local WAVE_TYPE_REQUIRED = { name = isString, firstCooldown = isWholeRange, cooldown = isWholeRange }
+local WAVE_TYPE_OPTIONAL = table.merge({ minAnger = isNumber }, WAVE_SETTINGS)
+local WAVE_RULES_REQUIRED = { baseCooldown = isWholeRange, defaultWave = isTable }
+local WAVE_RULES_OPTIONAL = { healerChance = isNumber, earlyWave = isTable, offWave = isTable }
+local EARLY_WAVE_REQUIRED = {
+	belowAnger = isNumber,
+	multiplierPerAnger = isNumber,
+	waveSpecialPercentage = isNumber,
+	waveAirPercentage = isNumber,
+}
+
+---@param where string for the error
+---@param row table
+---@param required table<string, fun(value: any): boolean>
+---@param optional table<string, fun(value: any): boolean>
+local function checkFields(where, row, required, optional)
+	for field, value in pairs(row) do
+		local isValid = required[field] or optional[field]
+		if not isValid then
+			error(("spawn_defs: %s has an unknown field %s"):format(where, tostring(field)))
+		elseif not isValid(value) then
+			error(("spawn_defs: %s has a wrong %s"):format(where, field))
+		end
+	end
+	for field in pairs(required) do
+		if row[field] == nil then
+			error(("spawn_defs: %s has no %s"):format(where, field))
+		end
+	end
+end
+
+---Gives waveParameters the state of every wave type. An error in waveTypes or waveRules stops the load here.
+---@param waveParameters table
+---@param config { waveTypes: PveWaveType[], waveRules: PveWaveRules }
+local function startWaveTypes(waveParameters, config)
+	local rules = config.waveRules
+	checkFields("waveRules", rules, WAVE_RULES_REQUIRED, WAVE_RULES_OPTIONAL)
+	checkFields("defaultWave", rules.defaultWave, WAVE_SETTINGS, {})
+	if rules.earlyWave then
+		checkFields("earlyWave", rules.earlyWave, EARLY_WAVE_REQUIRED, {})
+	end
+	for i, waveType in ipairs(config.waveTypes) do
+		local name = tostring(waveType.name or "wave type " .. i)
+		checkFields(name, waveType, WAVE_TYPE_REQUIRED, WAVE_TYPE_OPTIONAL)
+		if waveParameters[name] ~= nil then
+			error(("spawn_defs: the wave type name %s is already used"):format(name))
+		end
+		waveParameters[name] = { cooldown = roll(waveType.firstCooldown) }
+	end
 end
 
 ---Counts one wave down on every cooldown.
@@ -97,7 +182,6 @@ local function chooseWaveType(waveParameters, config, anger, techAnger)
 		then
 			waveParameters.baseCooldown = roll(rules.baseCooldown)
 			state.cooldown = roll(waveType.cooldown)
-			-- the old spawners roll air before special here, but special before air for the default wave
 			if waveType.waveAirPercentage then
 				waveParameters.waveAirPercentage = roll(waveType.waveAirPercentage)
 			end
@@ -246,7 +330,62 @@ local function pickSquad(pools, kind, isAir, surface, anger, allowEarly)
 	end
 end
 
+---@param settings table
+---@param configNames table<string, string>
+local function useNeutralNames(settings, configNames)
+	for name, neutralName in pairs(configNames) do
+		if settings[name] ~= nil then
+			settings[neutralName], settings[name] = settings[name], nil
+		end
+	end
+end
+
+---@param squadRoles PveSquadRole[]
+---@return table<string, PveSquadRole> roleByName
+---@return table<UnitDefID, PveSquadRole> roleOfDef
+local function buildRoles(squadRoles)
+	local roleByName, roleOfDef = {}, {}
+	for _, role in ipairs(squadRoles) do
+		roleByName[role.name] = role
+		if role.units == "canFly" then
+			for unitDefID, def in ipairs(UnitDefs) do
+				if def.canFly then
+					roleOfDef[unitDefID] = role
+				end
+			end
+		elseif role.units then
+			for unitDefID in pairs(role.units) do
+				roleOfDef[unitDefID] = role
+			end
+		end
+	end
+	return roleByName, roleOfDef
+end
+
+---The settings of a mode, with neutral names in the config, its difficulty rows and its turret rows.
+---@param modeRow PveMode
+---@return PveConfig
+local function loadConfig(modeRow)
+	local config = require(modeRow.config)
+	useNeutralNames(config, modeRow.configNames)
+	for _, row in pairs(config.difficultyParameters) do
+		useNeutralNames(row, modeRow.configNames)
+	end
+	for _, turret in pairs(config.turrets) do
+		useNeutralNames(turret, modeRow.configNames)
+		turret.maxAnger = turret.maxAnger or turret.minAnger + 100
+	end
+	config.gracePeriodInitial = config.gracePeriod
+	config.squadPools = buildSquadPools(config.squadSpawnOptionsTable)
+	if config.squadRoles then
+		config.roleByName, config.roleOfDef = buildRoles(config.squadRoles)
+	end
+	return config
+end
+
 return {
+	load = loadConfig,
+	startWaveTypes = startWaveTypes,
 	coolDownWaveTypes = coolDownWaveTypes,
 	chooseWaveType = chooseWaveType,
 	buildSquadPools = buildSquadPools,

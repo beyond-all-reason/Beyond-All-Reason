@@ -249,7 +249,8 @@ function gadget:Initialize()
 	for i = 1, #allUnits do
 		local unitID = allUnits[i]
 		local unitDefID = Spring.GetUnitDefID(unitID)
-		if isLootbox[unitDefID] then
+		-- one in its death animation will not be reported again
+		if isLootbox[unitDefID] and not Spring.GetUnitIsDead(unitID) then
 			trackLootbox(unitID, unitDefID)
 		end
 	end

@@ -2,7 +2,8 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local COMMANDER, TANK = 1, 2
 
----@param options { luaAIs: table<integer, string>?, allyTeamOf: table<integer, integer>?, units: table<integer, integer[]>, frame: integer?, modOptions: table? }
+---@param options { luaAIs: table<integer, string>?, allyTeamOf: table<integer, integer>?, units: table<integer, integer[]>, dying: table<integer, boolean>?, frame: integer?, modOptions: table? }
+---dying: the IDs, counted up from 1, of the units in their death animation.
 ---units: def IDs by team. Team N plays in ally team N unless allyTeamOf says otherwise, Gaia is the last team.
 ---@return table world killed: teams in the order they died, removed: whether the gadget removed itself
 local function load(options)
@@ -74,6 +75,9 @@ local function load(options)
 			end,
 			GetUnitDefID = function(unitID)
 				return world.units[unitID].defID
+			end,
+			GetUnitIsDead = function(unitID)
+				return options.dying ~= nil and options.dying[unitID] == true
 			end,
 			GetUnitTeam = function(unitID)
 				return world.units[unitID].team
@@ -163,6 +167,16 @@ describe("game_team_com_ends", function()
 		local world = load({ units = { [0] = { COMMANDER }, { COMMANDER }, { TANK } }, luaAIs = { [2] = "RaptorsAI" } })
 
 		world.gadget:UnitDestroyed(2, COMMANDER, 1)
+		world.gadget:GameFrame(world.frame + 1)
+
+		assert.are.same({ 1 }, world.killed)
+	end)
+
+	it("does not count a commander that is dying during a reload", function()
+		local world = load({ units = { [0] = { COMMANDER }, { COMMANDER, COMMANDER } }, dying = { [2] = true } })
+		assert.are.same({}, world.killed)
+
+		world.gadget:UnitDestroyed(3, COMMANDER, 1)
 		world.gadget:GameFrame(world.frame + 1)
 
 		assert.are.same({ 1 }, world.killed)

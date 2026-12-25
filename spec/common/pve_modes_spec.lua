@@ -11,8 +11,24 @@ local MODES = {
 		gadget = "luarules/gadgets/raptor_spawner_defense.lua",
 		sendEvent = "raptorEvent",
 		options = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 },
-		-- settings only this mode has; the burrow unit is one name here and a list there
-		ownSettings = { "burrowDef", "burrowName", "miniBosses", "raptorEggs", "useEggs" },
+		-- settings only this mode has
+		ownSettings = {
+			"burrowDef",
+			"burrowName",
+			"miniBosses",
+			"raptorEggs",
+			"useEggs",
+			-- read by luarules/pve, which the scavengers do not use yet
+			"berserkSpread",
+			"bossRules",
+			"buildingAngerShare",
+			"friendlyFire",
+			"loneRoleOdds",
+			"placement",
+			"squadRoleOdds",
+			"squadRoles",
+			"targetWeights",
+		},
 	},
 	scavengers = {
 		spawner = "scav",
@@ -20,7 +36,7 @@ local MODES = {
 		gadget = "luarules/gadgets/scav_spawner_defense.lua",
 		sendEvent = "scavEvent",
 		options = { scav_difficulty = "epic", scav_graceperiodmult = 0.1, scav_bosstimemult = 0.1 },
-		ownSettings = { "burrowUnitsList", "highValueTargets", "tierConfiguration", "unprocessedScavTurrets" },
+		ownSettings = { "highValueTargets", "tierConfiguration", "unprocessedScavTurrets" },
 	},
 }
 

@@ -327,6 +327,88 @@ describe("scavenger spawner", function()
 		end)
 	end)
 
+	-- Half a second after a second the anger, and what goes by it, is updated.
+	describe("anger", function()
+		local params
+
+		-- The boss is due after 1100 seconds, or in half of that for the tech anger; nothing spawns.
+		local function start(adjust)
+			game = PveSpawner.newGame("scav", UNITS, { scav_graceperiodmult = 2, scav_bosstimemult = 0.5 })
+			loadWith(function(config)
+				config.gracePeriod, config.bossTime, config.economyScale = 100, 1000, 3
+				config.difficultyParameters[config.difficulty].bossTime = 1000
+				config.difficultyParameters[config.difficulty + 1] = nil -- the next round is of the same difficulty
+				if adjust then
+					adjust(config)
+				end
+			end)
+			params = game.rulesParams
+			game.env.Wave = function() end
+			game.env.SpawnBurrow = function() end
+			game.env.SpawnBoss = function() end
+			game:runTo(1)
+		end
+
+		local function runToSecond(second)
+			game.frame = second * 30 + 15
+			game:runTo(game.frame + 1)
+		end
+
+		it("goes by the grace period, the boss time and the economy", function()
+			start()
+			runToSecond(300)
+			assert.equal(24, params.scavTechAnger) -- (300.5 - 50) / (2200 - 50), doubled by the economy
+			assert.equal(21, params.scavBossAnger) -- (300.5 - 100) / (1100 - 100)
+		end)
+
+		it(
+			"starts again in the next round of an endless game, tech anger from the end of the first grace period",
+			function()
+				start()
+				runToSecond(600)
+				game.env.updateDifficultyForSurvival() -- a grace period until 599.5, the boss after 1599.5
+				runToSecond(800)
+				assert.equal(46, params.scavTechAnger) -- (800.5 - 100) / (3199 - 100), doubled
+				assert.equal(21, params.scavBossAnger) -- (800.5 - 599.5) / 1000
+			end
+		)
+
+		it("rises with aggression by the time to the boss without the grace period", function()
+			start(function(config)
+				config.angerBonus = 72.6
+			end)
+			runToSecond(303)
+			local beacon = game:createUnit("scavbeacon_t1_scav", 3000, 3000, PveSpawner.PVE_TEAM)
+			game.env.SetupBurrow(beacon, 3000, 100, 3000)
+			game:destroyUnit(beacon, game.commanderID)
+			runToSecond(304)
+			assert.near(2.6, params.ScavBossAngerGain_Aggression, 1e-3) -- 72.2 * 1% * 3600 / 1000
+			runToSecond(305)
+			assert.equal(24, params.scavBossAnger) -- 20.55 by time and 2.6, rounded up together
+		end)
+	end)
+
+	it("sends waves of another size when a boss is there", function()
+		loadWith(function(config)
+			config.minScavs, config.maxScavs, config.bossFightWaveSizeScale = 20, 50, 30
+		end)
+		local wave = game.env.Wave
+		local function maxWaveSize()
+			for i = 1, math.huge do
+				local name, value = debug.getupvalue(wave, i)
+				if assert(name) == "currentMaxWaveSize" then
+					return value
+				end
+			end
+		end
+		game:runTo(60)
+		assert.near(20, maxWaveSize(), 1e-3)
+		runToBoss()
+		local expected = math.ceil((20 + math.ceil(game.rulesParams.scavTechAnger * 0.01 * 30)) * 0.3)
+		game:runTo(game.frame + 30)
+		assert.near(expected, maxWaveSize(), 1e-3)
+	end)
+
 	describe("squad targets", function()
 		local first, second, target, refreshed
 
@@ -1235,6 +1317,43 @@ describe("scavenger spawner", function()
 			assert.equal(100, highest)
 		end)
 
+		it("take and deal damage by their health", function()
+			startWithBosses(UNITS, 1)
+			local config = PveSpawner.loadConfig("scav", UNITS, OPTIONS)
+			local bossID = game:unitsOf(PveSpawner.PVE_TEAM, UNITS.byName[config.bossName].id)[1]
+			local boss = game.units[bossID]
+			local target = game:createUnit("armfus", 600, 600, PveSpawner.PLAYER_TEAM)
+			for _, case in ipairs({
+				{ health = 1, taken = 2, dealt = 0.25 },
+				{ health = 0.4, taken = 1, dealt = 0.5 },
+				{ health = 0.2, taken = 0.75, dealt = 0.75 },
+				{ health = 0.08, taken = 0.5, dealt = 1 },
+				{ health = 0.03, taken = 0.25, dealt = 2 },
+			}) do
+				boss.health = boss.def.health * case.health
+				game:runTo(game.frame + 30)
+				assert.near(case.taken / config.healthMod, hit(bossID, game.commanderID, 1), 1e-3)
+				assert.near(case.dealt * config.damageMod, (hit(target, bossID, 1)), 1e-3)
+			end
+		end)
+
+		it("resist what hit them before", function()
+			startWithBosses(UNITS, 1)
+			local config = PveSpawner.loadConfig("scav", UNITS, OPTIONS)
+			local bossID = game:unitsOf(PveSpawner.PVE_TEAM, UNITS.byName[config.bossName].id)[1]
+			local boss = game.units[bossID]
+			boss.health = boss.def.health
+			game:runTo(game.frame + 30)
+			local damage = boss.def.health * 0.01
+			local unresisted = 2 / config.healthMod -- at full health
+			local perHit = 5 * config.bossResistanceMult * unresisted * 0.01
+			assert.is_true(perHit > 0.02 and perHit < 0.5)
+			assert.near(1 - perHit, hit(bossID, game.commanderID, damage) / damage / unresisted, 1e-3)
+			-- the first hit counts once whole and once less what was resisted
+			local resistance = perHit * (2 - perHit)
+			assert.near(1 - resistance, hit(bossID, game.commanderID, damage) / damage / unresisted, 1e-3)
+		end)
+
 		it("take the damage their resistance leaves over", function()
 			startWithBosses(UNITS, 1)
 			local info = Json.decode(game.rulesParams.pveBossInfo)
@@ -2050,7 +2169,16 @@ describe("scavenger spawner", function()
 				config.bossTime = 10 -- anger 100 after 220 seconds
 				config.spawnChance = 1
 				config.minScavs, config.maxScavs = 1, 1
-				config.waveTypes = {}
+				config.waveTypes = {
+					{
+						name = "ownWave",
+						minAnger = 1000, -- never, but for the tests that lower it
+						firstCooldown = 7,
+						cooldown = 2,
+						waveSpecialPercentage = 100,
+						waveAirPercentage = 100,
+					},
+				}
 				config.waveRules = {
 					baseCooldown = 0,
 					defaultWave = {
@@ -2115,6 +2243,48 @@ describe("scavenger spawner", function()
 			end
 		end)
 
+		-- The units of one wave, with rolls of 50 for air and special squads.
+		local function unitsOfWave()
+			local before = #game.created
+			percents = { 50, 50 }
+			wave()
+			percents = nil
+			game:runTo(game.frame + 5)
+			local created = {}
+			for unitID = before + 1, #game.created do
+				created[#created + 1] = game.created[unitID].name
+			end
+			return created
+		end
+
+		it("are of a wave type of the config after its cooldowns, above its anger", function()
+			local ownWave, defaultWave = config.waveTypes[1], config.waveRules.defaultWave
+			defaultWave.waveSpecialPercentage, defaultWave.waveAirPercentage = 0, 0
+			local basic = { units.basicLand, units.healerLand }
+			ownWave.minAnger = 80
+			-- the anger of the wave before counts, about 85 at tech anger 100, and 0 before the first wave
+			for number = 1, 12 do
+				local isOwn = number == 7 or number == 9 or number == 11
+				assert.same(isOwn and { units.specialAirLand, units.healerLand } or basic, unitsOfWave(), number)
+			end
+			ownWave.minAnger = 95
+			for _ = 1, 3 do
+				assert.same(basic, unitsOfWave())
+			end
+		end)
+
+		it("are those of an early wave below a tech anger", function()
+			local defaultWave = config.waveRules.defaultWave
+			defaultWave.waveSpecialPercentage, defaultWave.waveAirPercentage = 0, 0
+			local early = { multiplierPerAnger = 1, waveSpecialPercentage = 100, waveAirPercentage = 100 }
+			config.waveRules.earlyWave = early
+			for belowAnger, kind in pairs({ [95] = "basicLand", [105] = "specialAirLand" }) do
+				early.belowAnger = belowAnger -- the wave before had an anger of about 85
+				unitsOfWave()
+				assert.same({ units[kind], units.healerLand }, unitsOfWave(), belowAnger)
+			end
+		end)
+
 		it("are super squads once in 100 times, but not their healers", function()
 			assertSquad("early specialAir", ISLAND, 50, 1)
 			assertSquad("early special", 1000, 51, 1)
@@ -2165,6 +2335,23 @@ describe("scavenger spawner", function()
 				healers = healers + (game.created[unitID].name == units.healerLand and 1 or 0)
 			end
 			assert.equal(1, healers)
+		end)
+
+		it("have healers as often as the config says, or by spawnChance", function()
+			config.spawnChance = 0.5 -- so that the beacon sends its squad on the first pass in half of the waves
+			for healerChance, share in pairs({ [0] = 0, [1] = 0.5, [false] = 0.25 }) do
+				config.waveRules.healerChance = healerChance or nil
+				local before = #game.created
+				for _ = 1, 400 do
+					wave()
+				end
+				game:runTo(game.frame + 700)
+				local healers = 0
+				for unitID = before + 1, #game.created do
+					healers = healers + (game.created[unitID].name == units.healerLand and 1 or 0)
+				end
+				assert.near(share, healers / 400, share == 0 and 0 or 0.12)
+			end
 		end)
 	end)
 

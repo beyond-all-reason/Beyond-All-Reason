@@ -168,7 +168,9 @@ function gadget:Initialize()
 	local units = spGetAllUnits()
 	for i = 1, #units do
 		local unitID = units[i]
-		gadget:UnitCreated(unitID, spGetUnitDefID(unitID), spGetUnitTeam(unitID))
+		if not Spring.GetUnitIsDead(unitID) then -- one in its death animation will not be reported again
+			gadget:UnitCreated(unitID, spGetUnitDefID(unitID), spGetUnitTeam(unitID))
+		end
 	end
 
 	-- for debug purpose: destroy comless allyteams (useful when team has no coms because of error and you do luarules reload)

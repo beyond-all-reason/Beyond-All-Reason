@@ -3195,14 +3195,67 @@ local teamDeathScaling = {
 	waves = 0, -- wave size, minimum and maximum units, burrow limit
 	limits = 1, -- turret limits, minimum burrows during grace
 }
+-- A hive that players destroy raises the aggression by angerBonus of the difficulty, any other building by this part of it
+local buildingAngerShare = 0.1
 
--- The first type in this order that is off cooldown and passes spawnChance is the wave. What a type leaves out
--- stays as in defaultWave. { low, high } is rolled for each wave, multipliers in tenths.
+-- The units that spawn squads. The first one that tech anger allows and that passes its roll is placed.
+-- chance: spawnChance of the difficulty when left out. minAnger and maxAnger are exclusive.
+local burrowUnitsList = {
+	raptor_hive = { minAnger = 0, maxAnger = 1000, chance = 1 },
+}
+
+-- Where hives are placed, by the mod option raptor_raptorstart, and turrets.
+-- The steps are done in order, each with that many random places, until one is flat, without units and as the step asks.
+-- area: "scum" and "spawnbox" can be anywhere on them, "startbox" is the start box that the host gave the raptors.
+-- "spawnbox" is the whole map for "avoid", else the start box; "initialbox" lets it grow with tech anger after the grace period.
+-- hideFrom: sensors of the players that must not see the place. ownLos: raptors must see it.
+-- Hives never come on scum during most of the grace period, nor with "avoid".
+local anySensor = { "los", "air", "radar" }
+local placement = {
+	initialbox = {
+		{ area = "scum", tries = 100 },
+		{ area = "startbox", tries = 100 },
+		{ area = "spawnbox", tries = 100, hideFrom = anySensor, ownLos = true },
+	},
+	alwaysbox = {
+		{ area = "startbox", tries = 100 },
+		{ area = "spawnbox", tries = 100, hideFrom = anySensor, ownLos = true },
+	},
+	avoid = {
+		{ area = "spawnbox", tries = 100, hideFrom = anySensor },
+		{ area = "spawnbox", tries = 100, hideFrom = { "los", "air" } },
+		{ area = "spawnbox", tries = 100, hideFrom = { "los" } },
+	},
+	turret = {
+		{ area = "scum", tries = 55 },
+	},
+}
+placement.initialbox_post = placement.initialbox -- what "initialbox" turns into after the grace period
+
+local bossRules = {
+	isBurrow = false, -- true: squads come from a queen as from a hive, and she counts as one
+	staggerDivisor = "count", -- the damage that staggers is divided by the number of queens, or by the square "root" of it
+	extraPerLoop = 0, -- more queens each time an endless game starts over
+	earlySpawnDelay = 0, -- seconds after the grace period, from then on a queen also comes when one hive or none is left
+	minionBursts = 2, -- how many times she calls minions at once, multiplied by queenSpawnMult of the difficulty
+	escorts = miniBosses, -- each hive sends one of these with the first queen, by spawnChance of the difficulty
+}
+
+local friendlyFire = false -- true: all raptors can hurt each other, false: only those in ALLOWFRIENDLYFIRE hurt others
+local berserkSpread = 128 -- a BERSERK raptor goes to a place this near to its enemy, along x and z
+
+-- The first type from the top that is off cooldown and passes a roll against spawnChance of the difficulty is the wave:
+-- the order matters, a lower row comes less often. When none passes, or a row leaves a field out, defaultWave counts.
+-- minAnger is exclusive: tech anger has to be above it.
+-- firstCooldown and cooldown count waves, until the type can come for the first time and until it can come again.
+-- A smaller waveTimeMultiplier brings the next wave sooner, waveSizeMultiplier is for the number of units.
+-- { low, high } is rolled for each wave, percentages and cooldowns in whole numbers, multipliers in tenths.
 local waveTypes = {
 	{
 		name = "airWave",
-		minAnger = airStartAnger, -- exclusive
-		cooldown = { 0, 10 }, -- waves until this type can come again
+		minAnger = airStartAnger,
+		firstCooldown = { 5, 15 },
+		cooldown = { 0, 10 },
 		waveSpecialPercentage = { 5, 25 },
 		waveAirPercentage = 75,
 		waveSizeMultiplier = 2,
@@ -3210,6 +3263,7 @@ local waveTypes = {
 	},
 	{
 		name = "specialWave",
+		firstCooldown = { 5, 15 },
 		cooldown = { 0, 10 },
 		waveSpecialPercentage = 50,
 		waveAirPercentage = { 5, 33 },
@@ -3218,6 +3272,7 @@ local waveTypes = {
 	},
 	{
 		name = "basicWave",
+		firstCooldown = { 5, 15 },
 		cooldown = { 0, 10 },
 		waveSpecialPercentage = 0,
 		waveAirPercentage = 0,
@@ -3226,12 +3281,14 @@ local waveTypes = {
 	},
 	{
 		name = "smallWave",
+		firstCooldown = { 5, 15 },
 		cooldown = { 0, 10 },
 		waveSizeMultiplier = 0.5,
 		waveTimeMultiplier = 0.5,
 	},
 	{
 		name = "largerWave",
+		firstCooldown = { 10, 30 },
 		cooldown = { 0, 25 },
 		waveSpecialPercentage = { 5, 20 },
 		waveAirPercentage = { 5, 20 },
@@ -3240,6 +3297,7 @@ local waveTypes = {
 	},
 	{
 		name = "hugeWave",
+		firstCooldown = { 15, 50 },
 		cooldown = { 0, 50 },
 		waveSpecialPercentage = { 5, 15 },
 		waveAirPercentage = { 5, 15 },
@@ -3248,6 +3306,7 @@ local waveTypes = {
 	},
 	{
 		name = "epicWave",
+		firstCooldown = { 20, 75 },
 		cooldown = { 0, 100 },
 		waveSpecialPercentage = { 5, 10 },
 		waveAirPercentage = { 5, 10 },
@@ -3258,8 +3317,7 @@ local waveTypes = {
 
 local waveRules = {
 	baseCooldown = { 0, 2 }, -- waves until any type can come again
-	-- chance of each burrow to add healers, on the first pass of a wave; raptor_spawner_defense.lua has this 1 built in
-	healerChance = 1,
+	healerChance = 1, -- of each burrow that sends squads to add healers, once per wave
 	defaultWave = {
 		waveSpecialPercentage = { 5, 25 },
 		waveAirPercentage = { 5, 33 },
@@ -3267,6 +3325,72 @@ local waveRules = {
 		waveTimeMultiplier = { 0.5, 2 },
 	},
 }
+
+-- What a squad does. A unit named by several rows has the role of the last one.
+-- order: MOVE runs past enemies, FIGHT stops for them (squadOrders in luarules/pve/squads.lua).
+-- target: "squad" goes where its squad goes, "random" to another place with every order.
+-- life: waves until the squad is removed, longer when it is fighting then. regroup: it gathers when it got scattered.
+local spawnTimeMult = Spring.GetModOptions().raptor_spawntimemult
+local squadRoles = {
+	{ name = "raid", order = "MOVE", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = true },
+	{ name = "assault", order = "FIGHT", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = true },
+	{
+		name = "healer",
+		units = raptorBehaviours.HEALER,
+		order = "FIGHT",
+		target = "squad",
+		life = math.ceil(100 * spawnTimeMult),
+	},
+	{
+		name = "artillery",
+		units = raptorBehaviours.ARTILLERY,
+		order = "FIGHT",
+		target = "squad",
+		life = math.ceil(100 * spawnTimeMult),
+	},
+	{
+		name = "kamikaze",
+		units = raptorBehaviours.KAMIKAZE,
+		order = "MOVE",
+		target = "random",
+		life = math.ceil(100 * spawnTimeMult),
+	},
+	{ name = "aircraft", units = "canFly", order = "FIGHT", target = "random", life = math.ceil(100 * spawnTimeMult) },
+}
+local squadRoleOdds = { raid = 60, assault = 40 } -- squads of units that no row names
+local loneRoleOdds = { assault = 100 } -- the same for units without a squad
+
+-- Squads go for buildings and commanders, never for walls: the more a unit adds to the economy, the more often.
+local targetWeights = {}
+for unitDefID, unitDef in ipairs(UnitDefs) do
+	local params = unitDef.customParams
+	local isWall = unitDef.modCategories.object or params.objectify
+	if not isWall and (not unitDef.canMove or params.iscommander) then
+		local ecoValue = 1 + (unitDef.energyMake or 0)
+		if unitDef.energyUpkeep and unitDef.energyUpkeep < 0 then
+			ecoValue = ecoValue - unitDef.energyUpkeep
+		end
+		ecoValue = ecoValue + (unitDef.windGenerator or 0) * 0.75
+		ecoValue = ecoValue + (unitDef.tidalGenerator or 0) * 15
+		if unitDef.extractsMetal and unitDef.extractsMetal > 0 then
+			ecoValue = ecoValue + 200
+		end
+		if params.energyconv_capacity then
+			ecoValue = ecoValue + tonumber(params.energyconv_capacity) / 2
+		end
+		if params.decoyfor == "armfus" then
+			ecoValue = ecoValue + 1000
+		end
+		local techLevel = tonumber(params.techlevel) or 1
+		if techLevel > 1 then
+			ecoValue = ecoValue * techLevel * 2 -- makes T2 economy extra risky
+		end
+		if params.unitgroup == "antinuke" or params.unitgroup == "nuke" then
+			ecoValue = 1000 -- makes staying at T1 to save on antinukes risky
+		end
+		targetWeights[unitDefID] = ecoValue
+	end
+end
 
 local config =
 	{ -- Don't touch this! ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -3293,9 +3417,19 @@ local config =
 		airStartAnger = airStartAnger,
 		waveTypes = waveTypes,
 		waveRules = waveRules,
+		squadRoles = squadRoles,
+		squadRoleOdds = squadRoleOdds,
+		loneRoleOdds = loneRoleOdds,
+		targetWeights = targetWeights,
 		bossFightWaveSizeScale = bossFightWaveSizeScale,
 		defaultRaptorFirestate = defaultRaptorFirestate,
 		teamDeathScaling = teamDeathScaling,
+		buildingAngerShare = buildingAngerShare,
+		burrowUnitsList = burrowUnitsList,
+		placement = placement,
+		bossRules = bossRules,
+		friendlyFire = friendlyFire,
+		berserkSpread = berserkSpread,
 		economyScale = economyScale,
 	}
 

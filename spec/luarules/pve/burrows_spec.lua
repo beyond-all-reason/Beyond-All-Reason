@@ -1,0 +1,966 @@
+local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
+local PveSupport = VFS.Include("spec/luarules/pve/support.lua")
+local base64 = require("common/luaUtilities/base64")
+
+local PLAYER_TEAM, PVE_TEAM = PveSupport.PLAYER_TEAM, PveSupport.PVE_TEAM
+local MIN_X, MIN_Z, MAX_X, MAX_Z = unpack(PveSupport.PVE_BOX)
+local MAP_SIZE = 4096
+local TESTS_PER_FRAME = 24
+local UNITS = PveSupport.defs()
+local HIVE = "raptor_hive"
+local TURRET = "raptor_turret_basic_t2_v1"
+local GRACE = 24 -- seconds, with these options
+local OPTIONS = { raptor_difficulty = "epic", raptor_graceperiodmult = 0.1, raptor_queentimemult = 0.1 }
+
+local function always(value)
+	return function()
+		return value
+	end
+end
+
+describe("pve burrows", function()
+	local game ---@type PveGame
+	local pve ---@type PveContext
+
+	local updateBurrows
+
+	---Only units.lua and burrows.lua, past the first frame, which removes every unit of the PvE team.
+	---Hives come only when a spec asks for them, until pve.updateBurrows = updateBurrows.
+	local function newGame(setup)
+		setup = setup or {}
+		setup.files = { "burrows" }
+		setup.options = table.merge(OPTIONS, setup.options or {})
+		game = PveSupport.newGame("raptors", setup)
+		pve = game.pve
+		updateBurrows = pve.updateBurrows
+		pve.updateBurrows = function() end
+		game:runTo(1)
+	end
+
+	local function setScum(isScum)
+		game.env.GG.IsPosInRaptorScum = isScum
+	end
+
+	-- without the frames until then
+	local function goToSecond(second)
+		game.frame = second * 30
+		game:runTo(game.frame + 1)
+	end
+
+	---@return { frame: integer, x: number, z: number, failed: boolean|nil } result filled when the search is over
+	local function startSearch(search)
+		local result = {}
+		search.spread = search.spread or 100
+		search.place = function(x, y, z)
+			result.frame, result.x, result.z = game.frame, x, z
+		end
+		search.fail = function()
+			result.frame, result.failed = game.frame, true
+		end
+		pve.startSearch(search)
+		return result
+	end
+
+	local function hives()
+		local found = {}
+		for i, unitID in ipairs(game:unitsOf(PVE_TEAM, UNITS.byName[HIVE].id)) do
+			found[i] = game.created[unitID]
+		end
+		return found
+	end
+
+	-- until no search is left, and the frame after it, when a destroyed unit is gone
+	local function finishSearches()
+		local start = game.frame
+		repeat
+			game:runTo(game.frame + 1)
+			assert.is_true(game.frame - start < 1000)
+		until not pve.searches[1]
+	end
+
+	---The places of this many hives that are tried one after another, each without the ones before.
+	local function placeHives(tries)
+		local places = {}
+		for _ = 1, tries do
+			pve.TrySpawnBurrow()
+			finishSearches()
+			for _, unitID in ipairs(game:unitsOf(PVE_TEAM, UNITS.byName[HIVE].id)) do
+				places[#places + 1] = game.created[unitID]
+				game:destroyUnit(unitID)
+			end
+			game:runTo(game.frame + 2)
+		end
+		return places
+	end
+
+	local function assertIn(place, minX, minZ, maxX, maxZ)
+		assert.is_true(place.x >= minX and place.x <= maxX, "x " .. place.x)
+		assert.is_true(place.z >= minZ and place.z <= maxZ, "z " .. place.z)
+	end
+
+	describe("position search", function()
+		before_each(function()
+			newGame()
+		end)
+
+		it("does 24 tests per frame for all searches together", function()
+			local tests = 0
+			setScum(function()
+				tests = tests + 1
+				return false
+			end)
+			local first = startSearch({ steps = { { area = "scum", tries = 40 }, { area = "scum", tries = 5 } } })
+			local second = startSearch({ steps = { { area = "scum", tries = 40 } } })
+			local perFrame = {}
+			local start = game.frame
+			for i = 1, 5 do
+				tests = 0
+				game:runTo(start + i)
+				perFrame[i] = tests
+			end
+			assert.same({ TESTS_PER_FRAME, TESTS_PER_FRAME, TESTS_PER_FRAME, 85 - 3 * TESTS_PER_FRAME, 0 }, perFrame)
+			assert.same({ frame = start + 2, failed = true }, first)
+			assert.same({ frame = start + 4, failed = true }, second)
+		end)
+
+		it("places one thing per frame, in the order requested", function()
+			setScum(always(true))
+			local results = {}
+			for i = 1, 5 do
+				results[i] = startSearch({ steps = { { area = "scum", tries = 1 } } })
+			end
+			local start = game.frame
+			game:runTo(start + 10)
+			for i = 1, 5 do
+				assert.equal(start + i, results[i].frame)
+			end
+		end)
+
+		it("keeps the place in line of a search whose step fails", function()
+			setScum(always(false))
+			local relaxed =
+				startSearch({ steps = { { area = "scum", tries = 50 }, { area = "startbox", tries = 10 } } })
+			local easy = startSearch({ steps = { { area = "startbox", tries = 10 } } })
+			local start = game.frame
+			game:runTo(start + 10)
+			assert.equal(start + 3, relaxed.frame)
+			assert.is_nil(relaxed.failed)
+			assert.equal(start + 4, easy.frame)
+		end)
+
+		it("goes on with a search that starts from the end of another one", function()
+			setScum(always(false))
+			local inner
+			local steps = { { area = "scum", tries = 3 } }
+			pve.startSearch({
+				steps = steps,
+				spread = 100,
+				place = error,
+				fail = function()
+					inner = startSearch({ steps = steps })
+				end,
+			})
+			game:runTo(game.frame + 1)
+			assert.is_true(inner.failed)
+			assert.same({}, pve.searches)
+		end)
+
+		it("does not look for scum on a map that is too small, or when it has to keep off it", function()
+			local tests = 0
+			setScum(function()
+				tests = tests + 1
+				return true
+			end)
+			local steps = { { area = "scum", tries = 5 } }
+			local tooWide = startSearch({ steps = steps, spread = MAP_SIZE / 2 })
+			local noScum = startSearch({ steps = steps, avoidScum = true })
+			game:runTo(game.frame + 1)
+			assert.is_true(tooWide.failed)
+			assert.is_true(noScum.failed)
+			assert.equal(0, tests)
+		end)
+
+		it("uses the distances of the step", function()
+			local occupancy, heightsAt
+			newGame({
+				engine = {
+					GetUnitsInRectangle = function(minX, _, maxX)
+						occupancy = maxX - minX
+						return {}
+					end,
+					GetGroundHeight = function(x)
+						heightsAt[#heightsAt + 1] = x
+						return 100
+					end,
+				},
+			})
+			heightsAt = {}
+			startSearch({ spread = 0, steps = { { area = "spawnbox", tries = 1, flatRadius = 64, freeRadius = 36 } } })
+			finishSearches()
+			assert.equal(72, occupancy)
+			assert.equal(128, math.max(unpack(heightsAt)) - math.min(unpack(heightsAt)))
+			for _ = 1, 50 do
+				local result = startSearch({
+					spread = 0,
+					steps = { { area = "spawnbox", tries = 200, edgeRadius = 1600 } },
+				})
+				finishSearches()
+				assertIn(result, 1601, 1601, MAP_SIZE - 1601, MAP_SIZE - 1601)
+			end
+		end)
+
+		it("has a spawn box of at least 512 elmos after the grace period", function()
+			newGame({
+				options = { raptor_raptorstart = "initialbox" },
+				engine = {
+					GetAllyTeamStartBox = function()
+						return 3900, 1000, 4096, 1100 -- counts as x 3782 to 4096 and z 834 to 1266
+					end,
+				},
+			})
+			local function range()
+				local low, high = MAP_SIZE, 0
+				for _ = 1, 200 do
+					local result = startSearch({ steps = { { area = "spawnbox", tries = 1 } } })
+					finishSearches()
+					low, high = math.min(low, result.z), math.max(high, result.z)
+				end
+				return low, high
+			end
+			local low, high = range()
+			assert.is_true(low >= 934 and high <= 1166)
+			pve.config.burrowSpawnType = "initialbox_post"
+			pve.updateSpawnBox()
+			low, high = range()
+			assert.is_true(low >= 894 and low < 934 and high <= 1206 and high > 1166)
+		end)
+	end)
+
+	describe("hives", function()
+		it("come into the start box during the grace period, not on scum", function()
+			newGame()
+			local places = placeHives(20)
+			assert.equal(20, #places)
+			for _, place in ipairs(places) do
+				assertIn(place, MIN_X, MIN_Z, MAX_X, MAX_Z)
+			end
+			setScum(function(x)
+				return x < 3000
+			end)
+			local offScum = placeHives(40)
+			assert.is_true(#offScum > 0 and #offScum < 40) -- a place on scum ends the search
+			for _, place in ipairs(offScum) do
+				assert.is_true(place.x >= 3000)
+			end
+		end)
+
+		it("come on scum all over the map after it", function()
+			newGame()
+			setScum(function(x)
+				return x < 1000
+			end)
+			goToSecond(GRACE + 10)
+			for _, place in ipairs(placeHives(20)) do
+				assert.is_true(place.x < 1000)
+			end
+			assert.equal(20, #placeHives(20))
+		end)
+
+		it("stay in the start box with alwaysbox, whatever they see", function()
+			newGame({
+				options = { raptor_raptorstart = "alwaysbox" },
+				engine = {
+					IsPosInLos = function(_, _, _, allyTeamID)
+						return allyTeamID == PVE_TEAM
+					end,
+				},
+			})
+			pve.techAnger = 100
+			setScum(function(x)
+				return x < 2000
+			end)
+			goToSecond(GRACE + 10)
+			local places = placeHives(50)
+			assert.equal(50, #places)
+			for _, place in ipairs(places) do
+				assertIn(place, MIN_X, MIN_Z, MAX_X, MAX_Z)
+			end
+		end)
+
+		describe("that find no place in the start box", function()
+			local function newRoughGame(options, sees)
+				newGame({
+					options = options,
+					engine = {
+						GetGroundHeight = function(x, z)
+							local inBox = x >= MIN_X and x <= MAX_X and z >= MIN_Z and z <= MAX_Z
+							return inBox and math.random(1000) or 100
+						end,
+						IsPosInLos = function(x, _, _, allyTeamID)
+							return allyTeamID == PVE_TEAM and sees(x)
+						end,
+					},
+				})
+				setScum(always(false))
+			end
+
+			it("come into the box that grows with tech anger, where the PvE team sees", function()
+				newRoughGame({}, function(x)
+					return x > 1200
+				end)
+				goToSecond(GRACE + 10)
+				pve.techAnger = 30 -- the box is 1229 wider on every side
+				placeHives(1)
+				assert.equal("initialbox_post", pve.config.burrowSpawnType)
+				goToSecond(GRACE + 20)
+				local places = placeHives(30)
+				assert.is_true(#places >= 20)
+				for _, place in ipairs(places) do
+					assertIn(place, 1200 - 216, 0, MAP_SIZE, MAP_SIZE)
+					assert.is_true(place.x < MIN_X or place.x > MAX_X or place.z < MIN_Z or place.z > MAX_Z)
+				end
+			end)
+
+			it("do not come while the box does not grow", function()
+				newRoughGame({}, always(true))
+				pve.techAnger = 30
+				goToSecond(5)
+				assert.equal(0, #placeHives(5))
+				newRoughGame({ raptor_raptorstart = "alwaysbox" }, always(true))
+				pve.techAnger = 30
+				goToSecond(GRACE + 10)
+				assert.equal(0, #placeHives(5))
+			end)
+
+			it("do not come where nobody of the PvE team sees", function()
+				newRoughGame({}, always(false))
+				pve.techAnger = 30
+				goToSecond(GRACE + 10)
+				placeHives(1)
+				goToSecond(GRACE + 20)
+				assert.equal(0, #placeHives(5))
+			end)
+
+			it("need no sight but room without fog of war", function()
+				newRoughGame({ disable_fogofwar = true }, always(false))
+				goToSecond(GRACE + 10)
+				pve.techAnger = 100
+				placeHives(1)
+				goToSecond(GRACE + 20)
+				local places = placeHives(20)
+				assert.is_true(#places > 10)
+				local commander = game.units[game.commanderID]
+				for _, place in ipairs(places) do
+					local distance = math.max(math.abs(place.x - commander.x), math.abs(place.z - commander.z))
+					assert.is_true(distance > 4 * 216)
+				end
+			end)
+		end)
+
+		it("stay in a polygon start box", function()
+			local boxes = '{"startboxes":[{"poly":[{"x":0,"y":0},{"x":80,"y":200}]},'
+				.. '{"poly":[{"x":100,"y":0},{"x":200,"y":0},{"x":100,"y":200}]}]}'
+			newGame({ options = { mapmetadata_startbox_override = base64.Encode(boxes) } })
+			local places = placeHives(30)
+			assert.equal(30, #places)
+			for _, place in ipairs(places) do
+				assert.is_true(place.x >= 2048 and place.x <= 4096 - place.z / 2)
+			end
+		end)
+
+		describe("with avoid", function()
+			local sees -- sensor name -> what players see with it
+
+			before_each(function()
+				sees = { los = always(false), air = always(false), radar = always(false) }
+				local function sensor(name)
+					return function(x, _, _, allyTeamID)
+						return allyTeamID == PLAYER_TEAM and sees[name](x)
+					end
+				end
+				newGame({
+					options = { raptor_raptorstart = "avoid" },
+					engine = {
+						IsPosInLos = sensor("los"),
+						IsPosInAirLos = sensor("air"),
+						IsPosInRadar = sensor("radar"),
+					},
+				})
+			end)
+
+			it("come anywhere on the map where no player sees them, but not on scum", function()
+				sees.radar = function(x)
+					return x < 1000
+				end
+				setScum(function(x)
+					return x > 3500
+				end)
+				local outsideBox = 0
+				for _, place in ipairs(placeHives(40)) do
+					assert.is_true(place.x >= 1000 and place.x <= 3500)
+					if place.x < MIN_X then
+						outsideBox = outsideBox + 1
+					end
+				end
+				assert.is_true(outsideBox > 0)
+			end)
+
+			it("give up radar cover first, then cover from the air", function()
+				local function framesToPlace()
+					local start = game.frame
+					pve.SpawnBurrow()
+					finishSearches()
+					return game.frame - start, #hives()
+				end
+				local function framesFor(tests)
+					return math.ceil(tests / TESTS_PER_FRAME)
+				end
+				sees.radar = always(true)
+				assert.same({ framesFor(101), 1 }, { framesToPlace() })
+				sees.air = function(x)
+					return x < 3000 or x > 3010 -- the corners of the place too, so everywhere
+				end
+				local frames, count = framesToPlace()
+				assert.is_true(frames >= framesFor(201) and count == 2)
+				sees.los = always(true)
+				assert.same({ framesFor(300), 2 }, { framesToPlace() })
+			end)
+		end)
+
+		it("avoid the players on a map without start boxes", function()
+			newGame({
+				engine = {
+					GetAllyTeamStartBox = always(nil),
+					IsPosInLos = function(x, _, _, allyTeamID)
+						return allyTeamID == PLAYER_TEAM and x > 2000
+					end,
+				},
+			})
+			assert.equal("avoid", pve.config.burrowSpawnType)
+			local places = placeHives(20)
+			assert.equal(20, #places)
+			for _, place in ipairs(places) do
+				assert.is_true(place.x <= 2000)
+			end
+		end)
+
+		it("stand without blocking, and are announced and counted", function()
+			local blocking = {}
+			newGame({
+				engine = {
+					SetUnitBlocking = function(unitID, ...)
+						blocking[unitID] = { ... }
+					end,
+				},
+			})
+			local xp = {}
+			pve.setPveXP = function(unitID)
+				xp[#xp + 1] = unitID
+			end
+			local spawned = {}
+			pve.mode.onBurrowSpawned = function(...)
+				spawned[#spawned + 1] = { ... }
+			end
+			pve.TrySpawnBurrow()
+			assert.is_nil(next(pve.burrows))
+			game:runTo(2)
+
+			local burrowID = next(pve.burrows)
+			local hive = game.created[burrowID]
+			assert.equal(HIVE, hive.name)
+			assert.same({ [burrowID] = { false, false } }, blocking)
+			assert.same({ burrowID }, xp)
+			assert.same({ { burrowID, hive.x, 100, hive.z } }, spawned)
+			assert.same({ { frame = 2, "RaptorEvent", "burrowSpawn" } }, game.events)
+			assert.equal(1, game.rulesParams.raptor_hiveCount)
+		end)
+
+		it("may take the last unit slots", function()
+			newGame()
+			game.maxUnits = 1
+			pve.SpawnBurrow()
+			finishSearches()
+			assert.equal(1, #hives())
+		end)
+
+		it("are forgotten without a turret wave when they are given away", function()
+			newGame()
+			pve.config.spawnChance = 1
+			pve.TrySpawnBurrow()
+			finishSearches()
+			pve.TrySpawnBurrow()
+			finishSearches()
+			local given, killed = unpack(game:unitsOf(PVE_TEAM))
+			pve.spawnQueue[1] = { burrow = killed } -- done already
+			pve.spawnQueue[2] = { burrow = given }
+			pve.spawnQueue[3] = { burrow = killed }
+			pve.spawnQueueIndex = 2
+
+			game:transferUnit(given, PLAYER_TEAM)
+			assert.same({ [killed] = 0 }, pve.burrows)
+			assert.equal(1, game.rulesParams.raptor_hiveCount)
+			assert.is_false(pve.turretWaveRequested)
+			assert.same({ { burrow = killed }, {}, { burrow = killed } }, pve.spawnQueue)
+
+			game:destroyUnit(killed, game.commanderID)
+			assert.same({}, pve.burrows)
+			assert.equal(0, game.rulesParams.raptor_hiveCount)
+			assert.is_true(pve.turretWaveRequested)
+			assert.same({ { burrow = killed }, {}, {} }, pve.spawnQueue)
+		end)
+
+		it("ask for turrets as often as spawnChance says", function()
+			newGame()
+			pve.config.spawnChance = 0.3
+			local requests = 0
+			for _ = 1, 2000 do
+				pve.turretWaveRequested = false
+				pve.onBurrowDestroyed(1)
+				requests = requests + (pve.turretWaveRequested and 1 or 0)
+			end
+			assert.near(600, requests, 100)
+		end)
+
+		it("are the units of the list that tech anger allows, each with its chance", function()
+			newGame({
+				config = function(config)
+					config.burrowUnitsList = {
+						raptor_hive = { minAnger = 0, maxAnger = 50, chance = 0.5 },
+						raptor_turret_basic_t3_v1 = { minAnger = 0, maxAnger = 50 }, -- with spawnChance
+						raptor_turret_basic_t4_v1 = { minAnger = 50, maxAnger = 1000, chance = 1 },
+					}
+				end,
+			})
+			pve.config.spawnChance = 1
+			local counts = {}
+			local function spawnMany(techAnger)
+				counts = {}
+				pve.techAnger = techAnger
+				for _ = 1, 200 do
+					pve.SpawnBurrow()
+					finishSearches()
+					local unitID = game:unitsOf(PVE_TEAM)[1]
+					if unitID then
+						local name = game.created[unitID].name
+						counts[name] = (counts[name] or 0) + 1
+						assert.equal(0, pve.burrows[unitID])
+						game:destroyUnit(unitID)
+						game:runTo(game.frame + 1)
+					end
+				end
+			end
+			spawnMany(0)
+			assert.near(100, counts.raptor_hive, 35)
+			assert.equal(200 - counts.raptor_hive, counts.raptor_turret_basic_t3_v1)
+			spawnMany(50)
+			assert.same({}, counts) -- both ends are exclusive
+			spawnMany(51)
+			assert.same({ raptor_turret_basic_t4_v1 = 200 }, counts)
+		end)
+	end)
+
+	describe("number of hives", function()
+		local tries ---@type integer[] seconds
+
+		-- searches end at once, with or without a hive
+		local function standInSearch(findsPlace)
+			tries = {}
+			pve.startSearch = function(search)
+				tries[#tries + 1] = math.floor(game.frame / 30)
+				if findsPlace then
+					search.place(3000, 100, 3000)
+				else
+					search.fail()
+				end
+			end
+		end
+
+		before_each(function()
+			newGame()
+			pve.updateBurrows = updateBurrows
+			pve.maxBurrows = 3
+			pve.config.burrowSpawnRate = 1e9
+		end)
+
+		it("rises at once to the minimum, one per second", function()
+			standInSearch(true)
+			pve.config.burrowSpawnRate = -1 -- the first is due from the start
+			pve.maxBurrows = 0
+			pve.minBurrows = 3
+			game:runTo(300)
+			assert.equal(3, #hives())
+			assert.same({ 0, 1, 2 }, tries)
+		end)
+
+		it("rises to the limit with one each burrowSpawnRate", function()
+			standInSearch(true)
+			pve.config.burrowSpawnRate = 9.5
+			pve.minBurrows = 0
+			game:runTo(55 * 30)
+			assert.same({ 0, 10, 20 }, tries)
+
+			game:destroyUnit(game:unitsOf(PVE_TEAM)[1]) -- the time ran on while the limit was reached
+			game:runTo(85 * 30)
+			assert.same({ 0, 10, 20, 60 }, tries)
+		end)
+
+		it("has one try at a time", function()
+			newGame({
+				engine = {
+					GetGroundHeight = function()
+						return math.random(1000)
+					end,
+				},
+			})
+			pve.updateBurrows = updateBurrows
+			pve.minBurrows = 5
+			pve.startSearch({
+				steps = { { area = "startbox", tries = 2000 } },
+				spread = 100,
+				place = error,
+			})
+			for _ = 1, 150 do
+				game:runTo(game.frame + 1)
+				assert.is_true(#pve.searches <= 2)
+			end
+		end)
+
+		it("brings the first wave ten seconds after the grace period", function()
+			standInSearch(false)
+			game:runTo(60)
+			assert.equal(0, pve.timeOfLastWave)
+			assert.equal(0, game.rulesParams.raptor_hiveCount)
+			standInSearch(true)
+			game:runTo(120)
+			assert.equal(GRACE + 10 - pve.config.spawnRate, pve.timeOfLastWave)
+
+			pve.timeOfLastWave = 0
+			pve.minBurrows = 2
+			game:runTo(180)
+			assert.equal(2, #hives())
+			assert.equal(0, pve.timeOfLastWave)
+		end)
+
+		it("does not wait for the first wave again after a reload", function()
+			standInSearch(true)
+			game:runTo(60)
+			game:reload()
+			pve = game.pve
+			pve.maxBurrows, pve.minBurrows = 5, 2
+			pve.timeOfLastWave = 77
+			game:runTo(120)
+			assert.equal(2, table.count(pve.burrows))
+			assert.equal(77, pve.timeOfLastWave)
+		end)
+
+		it("widens the start box after the first try, then the more often the less grace period is left", function()
+			local widened = {}
+			pve.SetInitialSpawnBox = function()
+				widened[#widened + 1] = math.floor(game.frame / 30)
+			end
+			pve.minBurrows = 2
+			standInSearch(true)
+			game:runTo(30)
+			standInSearch(false)
+			game:runTo(6 * 30)
+			assert.same({ 0, 2, 4, 5 }, widened)
+			standInSearch(true)
+			game:runTo(7 * 30)
+			standInSearch(false)
+			pve.minBurrows = 3
+			game:runTo(10 * 30)
+			assert.same({ 0, 2, 4, 5 }, widened)
+		end)
+
+		it("lets the start box count as larger until there are two hives", function()
+			local sees = true
+			newGame({
+				engine = {
+					GetAllyTeamStartBox = function(allyTeamID)
+						if allyTeamID == PVE_TEAM then
+							return 3000, 3000, 3440, 3440 -- room for one
+						end
+						return 0, 0, 1000, 1000
+					end,
+					IsPosInLos = function(_, _, _, allyTeamID)
+						return allyTeamID == PVE_TEAM and sees
+					end,
+				},
+			})
+			pve.updateBurrows = updateBurrows
+			pve.config.burrowSpawnRate = 1e9
+			pve.minBurrows = 2
+			game:runTo(45)
+			assert.equal(1, #hives())
+			assertIn(hives()[1], 3000, 3000, 3440, 3440)
+
+			sees = false
+			game:runTo(5 * 30)
+			assert.equal(1, #hives())
+			sees = true
+			game:runTo(8 * 30)
+			assert.equal(2, #hives())
+			local second = hives()[2]
+			assertIn(second, 3000 - 1000, 3000 - 1000, MAP_SIZE, MAP_SIZE)
+			assert.is_true(math.max(math.abs(second.x - hives()[1].x), math.abs(second.z - hives()[1].z)) > 216)
+		end)
+	end)
+
+	describe("turret wave", function()
+		local ONLY_TURRET = {
+			config = function(config)
+				config.raptorTurrets = {
+					[TURRET] = { minQueenAnger = 10, spawnedPerWave = 6, maxExisting = 20, maxQueenAnger = 1000 },
+				}
+			end,
+		}
+
+		local function turrets()
+			return game:unitsOf(PVE_TEAM, UNITS.byName[TURRET].id)
+		end
+
+		before_each(function()
+			newGame(table.copy(ONLY_TURRET))
+			setScum(always(true))
+			goToSecond(GRACE + 10)
+			pve.config.spawnChance = 1.1 -- every roll passes
+			pve.waveParameters.waveTechAnger = 100
+		end)
+
+		it("creates one turret per frame, all in the end", function()
+			pve.spawnCreepStructuresWave()
+			for i = 1, 6 do
+				assert.equal(i - 1, #turrets())
+				game:runTo(game.frame + 1)
+			end
+			game:runTo(game.frame + 60)
+			assert.equal(6, #turrets())
+		end)
+
+		it("comes when a hive asked for it and every turretInterval", function()
+			local waves = 0
+			local wave = pve.spawnCreepStructuresWave
+			pve.spawnCreepStructuresWave = function()
+				waves = waves + 1
+				wave()
+			end
+			pve.turretInterval = 600
+			game:runTo(1100)
+			assert.equal(0, waves)
+			pve.turretWaveRequested = true
+			game:runTo(1101)
+			assert.is_false(pve.turretWaveRequested)
+			game:runTo(1199)
+			assert.equal(1, waves)
+			game:runTo(1200)
+			assert.equal(2, waves)
+		end)
+
+		it("waits until the places of the last one are searched for", function()
+			setScum(always(false))
+			pve.spawnCreepStructuresWave()
+			assert.equal(6, #pve.searches)
+			pve.turretWaveRequested = true
+			game:runTo(game.frame + 1)
+			assert.is_true(pve.turretWaveRequested)
+			assert.is_true(#pve.searches <= 6)
+			setScum(always(true))
+			game:runTo(game.frame + 30)
+			assert.is_false(pve.turretWaveRequested)
+			assert.equal(12, #turrets())
+		end)
+
+		it("needs scum, and tries 55 places for each turret", function()
+			local tests = 0
+			setScum(function()
+				tests = tests + 1
+				return false
+			end)
+			pve.spawnCreepStructuresWave()
+			game:runTo(game.frame + 60)
+			assert.equal(6 * 55, tests)
+			assert.equal(0, #turrets())
+		end)
+
+		it("asks for no place at the type limit", function()
+			game.env.GG.UnitTypeLimits.IsAtLimit = always(true)
+			pve.spawnCreepStructuresWave()
+			assert.same({}, pve.searches)
+		end)
+
+		it("goes by the anger of the waves", function()
+			for anger, count in pairs({ [9] = 0, [10] = 1, [1000] = 6, [1001] = 0 }) do
+				pve.waveParameters.waveTechAnger = anger
+				pve.spawnCreepStructuresWave()
+				finishSearches()
+				assert.equal(count, #turrets())
+				for _, unitID in ipairs(turrets()) do
+					game:destroyUnit(unitID)
+				end
+				game:runTo(game.frame + 2)
+			end
+		end)
+
+		it("stops one above the number that is allowed", function()
+			pve.waveParameters.waveTechAnger = 55 -- half of the 20, for one team
+			for _ = 1, 5 do
+				pve.spawnCreepStructuresWave()
+				finishSearches()
+			end
+			assert.equal(11, #turrets())
+		end)
+
+		it("is larger against more teams, up to eight", function()
+			for teams, count in pairs({ [1] = 6, [5] = 12, [8] = 17, [20] = 17 }) do
+				-- the share of a team is a quarter, a half turret is a chance
+				pve.limitTeamCount = teams
+				pve.spawnCreepStructuresWave()
+				local searches = #pve.searches
+				assert.is_true(searches >= math.floor(count) - 1 and searches <= count + 1, teams .. ": " .. searches)
+				finishSearches()
+				for _, unitID in ipairs(turrets()) do
+					game:destroyUnit(unitID)
+				end
+				game:runTo(game.frame + 2)
+			end
+		end)
+
+		it("is thinned out by spawnChance and during the grace period", function()
+			local function mean()
+				local count = 0
+				for _ = 1, 300 do
+					pve.spawnCreepStructuresWave()
+					count = count + #pve.searches
+					while pve.searches[1] do
+						table.remove(pve.searches).fail()
+					end
+				end
+				return count / 300
+			end
+			pve.config.spawnChance = 0.99
+			assert.near(5.94, mean(), 0.2)
+			pve.gameSeconds = GRACE / 2
+			assert.near(2.97, mean(), 0.4)
+		end)
+
+		it("gives only builders an order", function()
+			local defs = PveSpawner.withUnits(UNITS, {
+				tweaked_nest = { builder = true, workertime = 100, yardmap = "oo", footprintx = 4, footprintz = 4 },
+			})
+			newGame({
+				defs = defs,
+				config = function(config)
+					config.raptorTurrets = {
+						tweaked_nest = { minQueenAnger = 0, spawnedPerWave = 1, maxExisting = 20 },
+						[TURRET] = { minQueenAnger = 0, spawnedPerWave = 1, maxExisting = 20 },
+						no_such_turret = { minQueenAnger = 0, spawnedPerWave = 1, maxExisting = 20 },
+					}
+				end,
+			})
+			setScum(always(true))
+			goToSecond(GRACE + 10)
+			pve.config.spawnChance = 1.1
+			pve.spawnCreepStructuresWave()
+			finishSearches()
+			assert.equal(2, #game:unitsOf(PVE_TEAM))
+			assert.equal(1, #game.orders)
+			local order = game.orders[1]
+			local nest = game.created[order.unitID]
+			assert.equal("tweaked_nest", nest.name)
+			assert.equal(game.env.CMD.PATROL, order.cmdID)
+			assert.is_true(math.abs(order.params[1] - nest.x) <= 128 and math.abs(order.params[3] - nest.z) <= 128)
+		end)
+	end)
+
+	-- The old spawner is the reference: as many hives and turrets over a game in which the players kill some.
+	describe("whole game", function()
+		local MINUTES = 8
+		local SEEDS = 6
+		local CASES = {
+			initialbox = {},
+			alwaysbox = { raptor_raptorstart = "alwaysbox" },
+			avoid = { raptor_raptorstart = "avoid" },
+		}
+
+		-- what the scum gadget would answer when every hive and turret has 700 elmos of it
+		local function scumOf(aGame)
+			return function(x, _, z)
+				for _, unitID in ipairs(aGame:unitsOf(PVE_TEAM)) do
+					local unit = aGame.units[unitID]
+					if (unit.x - x) ^ 2 + (unit.z - z) ^ 2 < 490000 then
+						return 1
+					end
+				end
+			end
+		end
+
+		-- the players see their third of the map, raptors see everything
+		local ENGINE = {
+			IsPosInLos = function(x, _, _, allyTeamID)
+				return allyTeamID == PVE_TEAM or x < 1400
+			end,
+		}
+
+		---@return integer[] hives each minute
+		---@return integer[] turrets each minute
+		local function play(aGame)
+			aGame.env.GG.IsPosInRaptorScum = scumOf(aGame)
+			local hiveCounts, turretCounts = {}, {}
+			for minute = 1, MINUTES do
+				aGame:runTo(minute * 1800)
+				local hiveIDs = aGame:unitsOf(PVE_TEAM, UNITS.byName[HIVE].id)
+				hiveCounts[minute] = #hiveIDs
+				turretCounts[minute] = #aGame:unitsOf(PVE_TEAM) - #hiveIDs
+				if minute > 3 and #hiveIDs > 2 then
+					aGame:destroyUnit(hiveIDs[math.random(#hiveIDs)], aGame.commanderID)
+				end
+			end
+			return hiveCounts, turretCounts
+		end
+
+		local function playOld(options)
+			local old = PveSpawner.newGame("raptor", UNITS, options, ENGINE)
+			old.env.Wave = always(0)
+			old.env.SpawnQueen = always(nil)
+			return play(old)
+		end
+
+		local function playNew(options)
+			local new = PveSupport.newGame("raptors", { files = { "burrows" }, options = options, engine = ENGINE })
+			local context, config = new.pve, new.pve.config
+			context.maxBurrows = config.maxBurrows
+			context.turretInterval = math.ceil(config.turretSpawnRate) * 30
+			context.updateAnger = function() -- for one team
+				local grace, seconds = config.gracePeriodInitial, context.gameSeconds
+				local anger = (seconds - grace) / config.bossTime * 100 * (config.economyScale * 0.5 + 0.5)
+				context.techAnger = math.max(0, math.ceil(anger))
+				context.waveParameters.waveTechAnger = context.techAnger
+				context.minBurrows = seconds < grace and math.ceil(4 * seconds / grace) or 1
+			end
+			return play(new)
+		end
+
+		for name, options in pairs(CASES) do
+			it("has the hives and turrets of the old spawner with " .. name, function()
+				options.raptor_difficulty = "epic"
+				options.raptor_graceperiodmult = 0.5
+				options.raptor_spawntimemult = 4 -- more to compare in a shorter game
+				local hiveSums = { old = 0, new = 0 }
+				local turretSums = { old = 0, new = 0 }
+				for seed = 1, SEEDS do
+					for version, playVersion in pairs({ old = playOld, new = playNew }) do
+						math.randomseed(seed)
+						local hiveCounts, turretCounts = playVersion(options)
+						for minute = 1, MINUTES do
+							hiveSums[version] = hiveSums[version] + hiveCounts[minute]
+							turretSums[version] = turretSums[version] + turretCounts[minute]
+						end
+					end
+				end
+				assert.is_true(hiveSums.old > 0 and turretSums.old > 0)
+				assert.near(1, hiveSums.new / hiveSums.old, 0.08)
+				assert.near(1, turretSums.new / turretSums.old, 0.12)
+			end)
+		end
+	end)
+end)

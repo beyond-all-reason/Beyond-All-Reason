@@ -21,7 +21,8 @@ describe("pve_supply_drops", function()
 	local shown ---@type table<integer, string> lootbox -> what it was set to when it was created
 
 	---@param units table<integer, integer>? unitID -> unitDefID, on the map before the gadget loads
-	local function load(lootboxes, noScavengers, units)
+	---@param dying table<integer, boolean>? the ones in their death animation
+	local function load(lootboxes, noScavengers, units, dying)
 		created, roll, nameMatches, defoliated, captures, shown = {}, 0.1, 0, 0, {}, {}
 		units = units or {}
 		local env = SpecEnv.new({
@@ -100,6 +101,9 @@ describe("pve_supply_drops", function()
 				end,
 				GetUnitDefID = function(unitID)
 					return units[unitID]
+				end,
+				GetUnitIsDead = function(unitID)
+					return dying ~= nil and dying[unitID] == true
 				end,
 				GetTeamInfo = function(teamID)
 					return teamID, 0, false, false, "", teamID, 1, {}
@@ -199,6 +203,13 @@ describe("pve_supply_drops", function()
 		gadget:GameFrame(30)
 
 		assert.same({ [20] = 2, [22] = 8, [23] = 16 }, captures)
+	end)
+
+	it("does not capture a lootbox that is dying when it is reloaded", function()
+		load("disabled", false, { [20] = 4, [21] = 6 }, { [21] = true })
+		gadget:GameFrame(30)
+
+		assert.same({ [20] = 2 }, captures)
 	end)
 
 	-- What a dying beacon drops.

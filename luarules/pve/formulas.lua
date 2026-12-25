@@ -6,7 +6,6 @@ local mathCeil = math.ceil
 local mathClamp = math.clamp
 local mathMax = math.max
 local mathMin = math.min
-local mathSqrt = math.sqrt
 
 ---What a config number of one team becomes with more teams.
 ---@param base number
@@ -39,18 +38,13 @@ local function techAnger(seconds, startSecond, bossSecond, economyScale)
 	return mathClamp(mathCeil(anger * ((economyScale * 0.5) + 0.5)), 0, 999)
 end
 
+---The part of boss anger that comes with time. The caller adds what aggression added, rounds and limits it.
 ---@param seconds number game time
 ---@param gracePeriod number seconds
 ---@param bossSecond number game time at which the boss comes without aggression
----@param aggressionLevel number what aggression added so far
----@param roundSum boolean round up the sum, so the result is whole; false rounds up only the part that comes with time
----@return number 0 to 100
-local function bossAnger(seconds, gracePeriod, bossSecond, aggressionLevel, roundSum)
-	local byTime = (seconds - gracePeriod) / (bossSecond - gracePeriod) * 100
-	if roundSum then
-		return mathClamp(mathCeil(byTime + aggressionLevel), 0, 100)
-	end
-	return mathClamp(mathCeil(byTime) + aggressionLevel, 0, 100)
+---@return number 0 at the end of the grace period, 100 at bossSecond, not limited to that
+local function bossAngerByTime(seconds, gracePeriod, bossSecond)
+	return (seconds - gracePeriod) / (bossSecond - gracePeriod) * 100
 end
 
 ---What aggression adds to boss anger each second.
@@ -75,7 +69,7 @@ local function waveSize(minWaveSize, maxWaveSize, anger, bossFightScale)
 end
 
 ---How many turrets of a type may stand before no more of them are placed.
----@param maxExisting number at anger 100, larger above it
+---@param maxExisting number at anger 100, or at maxAnger when that is lower; above 100 more may stand
 ---@param minAnger number
 ---@param maxAnger number
 ---@param anger number from minAnger to maxAnger
@@ -143,36 +137,20 @@ local function resistedDamage(damage, resistPercent, isStaggered)
 	return damage - (damage * resistPercent)
 end
 
--- a quarter to all of the damage; resistance shows only above a half
+---What a hit takes off the stagger health of a single boss: a quarter to all of the damage, less than all of it only
+---above a resistance of a half. The caller applies the multiplier of the attacker and the number of bosses.
+---@param damage number before resistance
+---@param resistPercent number 0 to 0.95
+---@return number
 local function staggerDamage(damage, resistPercent)
 	return mathMax(damage * 0.25, mathMin(damage * (1 - resistPercent) * 2, damage))
-end
-
----What a hit takes off the stagger health that all bosses share, divided by their number.
----@param damage number before resistance
----@param resistPercent number 0 to 0.95
----@param unitMultiplier number bossstaggermultiplier of the attacker
----@param bossCount number
----@return number
-local function staggerLossByCount(damage, resistPercent, unitMultiplier, bossCount)
-	return staggerDamage(damage, resistPercent) / bossCount * unitMultiplier
-end
-
----As staggerLossByCount, but divided by the square root of their number.
----@param damage number before resistance
----@param resistPercent number 0 to 0.95
----@param unitMultiplier number bossstaggermultiplier of the attacker
----@param bossCount number
----@return number
-local function staggerLossByRoot(damage, resistPercent, unitMultiplier, bossCount)
-	return staggerDamage(damage, resistPercent) * unitMultiplier / mathSqrt(bossCount)
 end
 
 return {
 	scaleByPlayers = scaleByPlayers,
 	techAngerStart = techAngerStart,
 	techAnger = techAnger,
-	bossAnger = bossAnger,
+	bossAngerByTime = bossAngerByTime,
 	aggressionGain = aggressionGain,
 	waveSize = waveSize,
 	allowedTurrets = allowedTurrets,
@@ -181,6 +159,5 @@ return {
 	resistanceGain = resistanceGain,
 	resistancePercent = resistancePercent,
 	resistedDamage = resistedDamage,
-	staggerLossByCount = staggerLossByCount,
-	staggerLossByRoot = staggerLossByRoot,
+	staggerDamage = staggerDamage,
 }

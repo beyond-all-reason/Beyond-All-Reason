@@ -107,27 +107,6 @@ if gadgetHandler:IsSyncedCode() then
 		waveAirPercentage = 20,
 		waveSpecialPercentage = 33,
 		waveTechAnger = 0,
-		airWave = {
-			cooldown = mRandom(5, 15),
-		},
-		specialWave = {
-			cooldown = mRandom(5, 15),
-		},
-		basicWave = {
-			cooldown = mRandom(5, 15),
-		},
-		smallWave = {
-			cooldown = mRandom(5, 15),
-		},
-		largerWave = {
-			cooldown = mRandom(10, 30),
-		},
-		hugeWave = {
-			cooldown = mRandom(15, 50),
-		},
-		epicWave = {
-			cooldown = mRandom(20, 75),
-		},
 		--frontbusters = {
 		--	cooldown = mRandom(5,10),
 		--	units = {},
@@ -140,6 +119,7 @@ if gadgetHandler:IsSyncedCode() then
 			waveDecoyCommanderCount = 0,
 		},
 	}
+	PveConfig.startWaveTypes(waveParameters, config)
 	local squadSpawnOptions = config.squadSpawnOptionsTable
 	local squadPools = PveConfig.buildSquadPools(squadSpawnOptions)
 	local commanderOptionCount = 0
@@ -1516,6 +1496,7 @@ if gadgetHandler:IsSyncedCode() then
 
 		local cCount = 0
 		local loopCounter = 0
+		local healerChance = config.waveRules.healerChance or config.spawnChance
 
 		waveParameters.waveTechAnger = math.min(999, techAnger * dynamicDifficultyClamped)
 		waveParameters.waveSizeMultiplier = waveParameters.waveSizeMultiplier * dynamicDifficultyClamped
@@ -1531,7 +1512,7 @@ if gadgetHandler:IsSyncedCode() then
 						burrowSurfaces[burrowID] = surface
 					end
 					cCount = cCount + queueRandomSquad(burrowID, surface)
-					if mRandom() <= config.spawnChance and loopCounter == 1 then
+					if mRandom() <= healerChance and loopCounter == 1 then
 						cCount = cCount + queueHealers(burrowID, surface)
 					end
 					if mRandom() <= 0.5 then
@@ -1918,7 +1899,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 
 				bossStagger.CurrentHealth = bossStagger.CurrentHealth
-					- PveFormulas.staggerLossByRoot(damage, resistPercent, staggerMult, nTotalBosses)
+					- PveFormulas.staggerDamage(damage, resistPercent) * staggerMult / math.sqrt(nTotalBosses)
 
 				damage = PveFormulas.resistedDamage(damage, resistPercent, bossStagger.currentlyStaggered)
 				if bossStagger.currentlyStaggered then
@@ -2386,7 +2367,8 @@ if gadgetHandler:IsSyncedCode() then
 			minBurrows = math.ceil(math.max(4, 2 * (math.min(limitTeamCount, 8))) * (t / config.gracePeriodInitial))
 		else
 			if nSpawnedBosses == 0 then
-				bossAnger = PveFormulas.bossAnger(t, config.gracePeriod, bossTime, bossAngerAggressionLevel, true)
+				local angerByTime = PveFormulas.bossAngerByTime(t, config.gracePeriod, bossTime)
+				bossAnger = math.clamp(math.ceil(angerByTime + bossAngerAggressionLevel), 0, 100)
 				minBurrows = 1
 			else
 				bossAnger = 100

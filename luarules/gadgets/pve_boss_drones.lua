@@ -622,6 +622,9 @@ local function spawnPendingDrones(unitID, row)
 				row.pending = row.pending - 1
 				row.lastSpawned = Spring.GetGameSeconds()
 				Spring.GiveOrderToUnit(droneID, 37382, { 1 }, 0)
+				if GG.PvE then
+					GG.PvE.HoldUnit(droneID)
+				end
 			end
 		end
 	end

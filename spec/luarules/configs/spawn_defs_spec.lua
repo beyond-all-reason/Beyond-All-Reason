@@ -2,6 +2,8 @@
 
 local PveSpawner = VFS.Include("spec/support/pve_spawner.lua")
 
+local PveConfig = require("luarules/pve/config")
+
 local ALL_UNITS = PveSpawner.realDefs()
 -- what a game with ruins and no PvE team loads: scavenger units, but no raptors
 local RUINS_UNITS = PveSpawner.realDefs({ ruins = "enabled", zombies = "disabled" })
@@ -98,10 +100,6 @@ local MODES = {
 }
 
 local COMMANDER_POOLS = { commanders = true, decoyCommanders = true }
-
--- each gadget keeps a cooldown for exactly these
-local WAVE_TYPES = { "airWave", "basicWave", "epicWave", "hugeWave", "largerWave", "smallWave", "specialWave" }
-local WAVE_SETTINGS = { "waveSpecialPercentage", "waveAirPercentage", "waveSizeMultiplier", "waveTimeMultiplier" }
 
 local function assertIsUnit(name)
 	assert.is_table(ALL_UNITS.byName[name], "no unit named " .. tostring(name))
@@ -236,30 +234,16 @@ for _, mode in ipairs({ "raptor", "scav" }) do
 			end
 		end)
 
-		it("have a wave type for each cooldown of the gadget, with ranges that can be rolled", function()
-			local function assertRange(range, where)
-				local low, high = range, range
-				if type(range) == "table" then
-					low, high = unpack(range)
-					assert.equal(2, #range, where)
+		it("have wave types and rules that the gadget accepts, on every difficulty", function()
+			for _, difficulty in ipairs(PveSpawner.choices(mode .. "_difficulty")) do
+				local config = load({ [mode .. "_difficulty"] = difficulty })
+				local waveParameters = {}
+				PveConfig.startWaveTypes(waveParameters, config)
+				assert.is_true(#config.waveTypes > 0)
+				assert.equal(#config.waveTypes, table.count(waveParameters)) -- all rows, none after a gap
+				for _, waveType in pairs(config.waveTypes) do
+					assert.is_true(waveParameters[waveType.name].cooldown >= 0)
 				end
-				assert.is_true(low >= 0 and low <= high, where)
-			end
-			local config = load()
-			local names = {}
-			for i, waveType in ipairs(config.waveTypes) do
-				names[i] = waveType.name
-				assertRange(waveType.cooldown, waveType.name)
-				for _, setting in ipairs(WAVE_SETTINGS) do
-					assertRange(waveType[setting] or 0, waveType.name)
-				end
-			end
-			table.sort(names)
-			assert.are.same(WAVE_TYPES, names)
-
-			assertRange(config.waveRules.baseCooldown, "baseCooldown")
-			for _, setting in ipairs(WAVE_SETTINGS) do
-				assertRange(config.waveRules.defaultWave[setting], setting)
 			end
 		end)
 
