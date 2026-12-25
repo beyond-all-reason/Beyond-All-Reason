@@ -1,4 +1,5 @@
 # December
+- [Controls] Units resume queued orders if a visible target takes off, dives or boards a transport and remains impossible to attack.
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
 - [Controls] Quick Mex and Geo show a faint extractor at the cursor with a line to the snapped build position.
