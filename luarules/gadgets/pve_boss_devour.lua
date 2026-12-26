@@ -107,6 +107,14 @@ local function ScaleHealth(unitID)
 	end
 end
 
+-- For the script of a boss: it reads its health between a hit and the end of the frame.
+local function GetBossHealth(unitID)
+	if bosses[unitID] then
+		ScaleHealth(unitID)
+	end
+	return Spring.GetUnitHealth(unitID)
+end
+
 function gadget:UnitCreated(unitID, unitDefID)
 	if eaters[unitDefID] then
 		AddBoss(unitID, 0)
@@ -205,6 +213,7 @@ function gadget:Initialize()
 	end
 	GG.ScavBossFeedingEffect = FeedingEffect
 	GG.ScavBossShield = SetShield
+	GG.ScavBossHealth = GetBossHealth
 	GG.ScavBossMapSizeShare = mapSizeShare
 	gadgetHandler:RegisterAllowCommand(CMD.ANY)
 	if not next(bosses) then
@@ -217,6 +226,7 @@ end
 function gadget:Shutdown()
 	GG.ScavBossFeedingEffect = nil
 	GG.ScavBossShield = nil
+	GG.ScavBossHealth = nil
 	GG.ScavBossMapSizeShare = nil
 	GG.ScavBossEconomyLost = nil
 end

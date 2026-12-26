@@ -2716,7 +2716,7 @@ DGUN.Telegraph = function()
 end
 
 HEAL.Mend = function(amount)
-	local health, maxHealth = Spring.GetUnitHealth(unitID)
+	local health, maxHealth = (GG.ScavBossHealth or Spring.GetUnitHealth)(unitID)
 	if health then
 		Spring.SetUnitHealth(unitID, math.min(maxHealth, health + amount))
 	end
@@ -2762,7 +2762,7 @@ HEAL.Watch = function()
 	local panicSamples = HEAL.panicSeconds * 1000 / HEAL.sampleMs
 	while true do
 		Sleep(HEAL.sampleMs)
-		local health, maxHealth = Spring.GetUnitHealth(unitID)
+		local health, maxHealth = (GG.ScavBossHealth or Spring.GetUnitHealth)(unitID)
 		if health then
 			local hasty = health <= maxHealth * HASTE.health
 			if hasty ~= (HASTE.rate > 1) then
@@ -2897,7 +2897,7 @@ HEAT.Vent = function()
 		HEAL.Spark()
 		Sleep(500)
 	end
-	local _, maxHealth = Spring.GetUnitHealth(unitID)
+	local _, maxHealth = (GG.ScavBossHealth or Spring.GetUnitHealth)(unitID)
 	HEAT.venting, HEAT.ventLost, HEAT.ventCap = true, 0, maxHealth * HEAT.ventLossCap
 	Spring.SetUnitRulesParam(unitID, "scavboss_venting", 1)
 	Spring.SetUnitHealth(unitID, { paralyze = maxHealth * 2 })
