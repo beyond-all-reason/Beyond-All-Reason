@@ -20,7 +20,7 @@
 				"settings": "Ayarlar",
 				"changes": "Değişiklikler",
 				"keys": "Tuşlar",
-				"scavengers": "Scavengers",
+				"scavengers": "Yağmacılar",
 				"mission": "Görev",
 				"stats": "İstatistikler",
 				"info": "Bilgi",
@@ -153,9 +153,9 @@
 			"victory": "Oyun Bitti: Zafer",
 			"defeat": "Oyun Bitti: Yenilgi",
 			"gameover": "Oyun Bitti: Tarafsız",
-			"bonus": "Bonus",
-			"scavengers": "Scavengers",
-			"raptors": "Raptors",
+			"bonus": "Ekstra",
+			"scavengers": "Yağmacılar",
+			"raptors": "Raptorlar",
 			"interludes": "Ara Müzikler"
 		},
 		"playerTV": {
@@ -1075,7 +1075,7 @@
 				"damagePerMetal": "Takımın harcadığı her metal başına verilen hasar: takas verimliliğini gösterir.",
 				"armyShare": "Takımın toplam değerinin ekonomi, savunma veya inşaatçılar yerine ne kadarının orduya ait olduğu.",
 				"unitValue": "Takımın sahip olduğu tüm birimlerin değeri.",
-				"valueArmy": "Tüm silahlı kara ve hover birimlerinin değeri.",
+				"valueArmy": "Tüm silahlı kara ve hava yastıklı birimlerinin değeri.",
 				"valueAir": "İnşaatçı olmayan tüm hava birimlerinin değeri.",
 				"valueSea": "Tüm silahlı gemi ve denizaltıların değeri.",
 				"valueDefense": "Tüm sabit savunmaların değeri: taretler, uçaksavarlar, mayınlar ve silahlı kalkanlar.",
@@ -1783,7 +1783,7 @@
 			"modifiers": "Çarpanlar",
 			"intercepts": "Önler",
 			"each": "her biri",
-			"dps": "DPS",
+			"dps": "Hasar/sn",
 			"persecond": "saniyede",
 			"totaldmg": "Toplam Hsr",
 			"buildPower": "İnşa gücü",
@@ -1847,8 +1847,8 @@
 					"description": "Komutanlar ve sahte komutanlar"
 				},
 				"scavboss": {
-					"name": "Scavenger boss",
-					"description": "Scavenger boss komutanları"
+					"name": "Yağmacı bossu",
+					"description": "Yağmacı boss komutanları"
 				},
 				"crawlingbombs": {
 					"name": "Yürüyen bombalar",
@@ -1883,7 +1883,7 @@
 					"description": "Denizaltılar ve diğer su altı birimleri"
 				},
 				"raptor": {
-					"name": "Raptor'lar",
+					"name": "Raptorlar",
 					"description": "Raptor yaratıkları ve yuvaları"
 				},
 				"raptorqueen": {
@@ -1935,17 +1935,17 @@
 			"energy": "Enerji",
 			"ship": "gemi",
 			"tank": "Tank",
-			"bot": "Bot",
-			"hover": "Hover",
+			"bot": "Robot",
+			"hover": "Hava Yastıklı",
 			"costm": "Maliyet M",
 			"coste": "Maliyet E",
-			"kills": "Leş",
+			"kills": "İmha",
 			"health": "Can",
 			"of": "/",
 			"xp": "TP",
 			"maxhealth": "maks. can",
 			"reload": "doldurma",
-			"dps": "DPS",
+			"dps": "Hasar/sn",
 			"weaponrange": "menzil",
 			"coverrange": "koruma menzili",
 			"reloadtime": "doldurma",
@@ -1966,7 +1966,7 @@
 			"buildpower": "inşa gücü",
 			"buildoptions": "inşa seçenekleri",
 			"unparalyzable": "felç edilemez",
-			"paralyzemult": "felçÇarpanı",
+			"paralyzemult": "felç çarpanı",
 			"transportable": "taşınabilir",
 			"los": "Görüş",
 			"airlos": "HavaGörüşü",
@@ -2085,7 +2085,7 @@
 				"select_low": "düşük",
 				"select_medium": "orta",
 				"select_high": "yüksek",
-				"select_ultra": "ultra",
+				"select_ultra": "çok yüksek",
 				"select_custom": "özel",
 				"select_adaptive": "uyarlanabilir",
 				"select_firstperson": "birinci şahıs",
@@ -2245,7 +2245,7 @@
 				"dof_descr": "Odak dışı bulanıklık uygular",
 				"dof_autofocus": "otomatik odak",
 				"dof_autofocus_descr": "Fare konumuna odaklanmak için devre dışı bırakın",
-				"dof_fstop": "f-stop",
+				"dof_fstop": "diyafram",
 				"dof_fstop_descr": "Bulanıklık miktarını ayarla\n\nYalnızca otomatik odak kapalıysa çalışır",
 				"grass": "Çim",
 				"grass_desc": "Belirli haritalarda çim kümelerini göster",
@@ -2278,10 +2278,10 @@
 				"soundtrackold_descr": "Modern temalı müziği çalma listesine ekle",
 				"soundtrackcustom": "Özel Müzikler",
 				"soundtrackcustom_descr": "Çalma listesine kendi .ogg veya .mp3 müzik dosyalarınızı ekleyin\nBu .ogg/.mp3 dosyalarını data/music/custom/ alt klasörlerine yerleştirin: peace/warlow/warhigh/bossfight/gameover",
-				"soundtrackraptors": "Normal Maçlarda Raptors Müzikleri",
-				"soundtrackraptors_descr": "Raptors müziklerinin normal çalma listelerine eklenmesini aç/kapat. Boss savaşı temalarını içermez.",
-				"soundtrackscavengers": "Normal Maçlarda Scavengers Müzikleri",
-				"soundtrackscavengers_descr": "Scavengers müziklerinin normal çalma listelerine eklenmesini aç/kapat. Boss savaşı temalarını içermez.",
+				"soundtrackraptors": "Normal Maçlarda Raptorlar Müzikleri",
+				"soundtrackraptors_descr": "Raptorlar müziklerinin normal çalma listelerine eklenmesini aç/kapat. Boss savaşı temalarını içermez.",
+				"soundtrackscavengers": "Normal Maçlarda Yağmacılar Müzikleri",
+				"soundtrackscavengers_descr": "Yağmacılar müziklerinin normal çalma listelerine eklenmesini aç/kapat. Boss savaşı temalarını içermez.",
 				"soundtrackaprilfools": "1 Nisan Müzikleri",
 				"soundtrackaprilfools_descr": "1 Nisan etkinliği müziklerini AÇ ve KAPAT.",
 				"soundtrackaprilfoolspostevent": "Etkinlik Sonrası 1 Nisan Müzikleri",
@@ -2827,8 +2827,8 @@
 				"customwidgets": "Özel widget'lara izin ver",
 				"customwidgets_descr": "özel widget'ların yüklenmesini etkinleştir (spring/luaui/widgets içine yerleştirilen)",
 				"profiler": "Profilleyici",
-				"profiler_widget": "widget",
-				"profiler_gadget": "gadget",
+				"profiler_widget": "bileşen",
+				"profiler_gadget": "araç",
 				"profiler_sort_by_load": "yüke göre sırala",
 				"profiler_sort_by_load_descr": "Hem Widget Profilleyici hem de Gadget Profilleyici için geçerlidir",
 				"profiler_averagetime": "zaman ortalaması",
@@ -2866,8 +2866,8 @@
 				"map_splatdetailnormaldiffusealpha": "Harita splatDetailNormalDiffuseAlpha",
 				"map_splattexmults": "Harita splat doku çarpanı",
 				"map_splattexacales": "Harita splat doku ölçekleri",
-				"GroundShadowDensity": "GroundShadowDensity",
-				"UnitShadowDensity": "UnitShadowDensity",
+				"GroundShadowDensity": "Zemin Gölge Yoğunluğu",
+				"UnitShadowDensity": "Birim Gölge Yoğunluğu",
 				"color_groundambient": "Zemin ortam ışığı",
 				"color_grounddiffuse": "Zemin dağınık ışığı",
 				"color_groundspecular": "Zemin yansıma ışığı",
@@ -3614,7 +3614,7 @@
 				"arm": "Armada grubu (scav varyantları hariç)",
 				"cor": "Cortex grubu (scav varyantları hariç)",
 				"leg": "Legion grubu (scav varyantları hariç)",
-				"scav": "Scavenger grubu (scav varyantları dahil)",
+				"scav": "Yağmacı grubu (yağmacı varyantları dahil)",
 				"raptor": "Raptor grubu",
 				"veh": "Araçlar",
 				"bot": "Botlar",
@@ -3764,7 +3764,7 @@
 			"lavalevel": "Sonraki lav gelgitine geç (argümansız) veya belirli bir lav seviyesi ayarla: [level] ([speed] [dwellTime])",
 			"battleroyaledebug": "Battle royale yarıçapını başlangıç yarıçapının yarısına sıfırla (hata ayıklama)",
 			"HasRaptorEvent": "[0/1] LuaUI raptor olay bildirimlerini devre dışı bırak (0) veya etkinleştir (1)",
-			"HasScavEvent": "[0/1] LuaUI scavenger olay bildirimlerini devre dışı bırak (0) veya etkinleştir (1)",
+			"HasScavEvent": "[0/1] LuaUI Yağmacı olay bildirimlerini devre dışı bırak (0) veya etkinleştir (1)",
 			"buildicon": "[unitDefName|all] (profile) (animFrames) İnşa simgeleri oluştur (/cheat gerekir)",
 			"buildicons": "buildicon takma adı: [unitDefName|all] (profile) (animFrames) (/cheat gerekir)",
 			"targetdrawteam": "[teamID] [0/1] Bir takımın tüm birimleri için hedef çizgisi çizimini aç/kapat",
@@ -3934,7 +3934,7 @@
 		},
 		"teamffa_start_boxes_shuffle": {
 			"name": "TeamFFA Başlangıç Kutularını Karıştır",
-			"desc": "TeamFFA oyunlarında (2'den fazla takım, Raptorlar / Scavengerlar hariç) başlangıç kutuları her takıma rastgele atanır: 1. takımın her zaman 1. başlangıç kutusunu alması yerine herhangi bir başlangıç kutusuna atanabilir."
+			"desc": "TeamFFA oyunlarında (2'den fazla takım, Raptorlar / Yağmacılar hariç) başlangıç kutuları her takıma rastgele atanır: 1. takımın her zaman 1. başlangıç kutusunu alması yerine herhangi bir başlangıç kutusuna atanabilir."
 		},
 		"fixedallies": {
 			"name": "Dinamik İttifakları Devre Dışı Bırak",
@@ -3950,7 +3950,7 @@
 		},
 		"norushtimer": {
 			"name": "Saldırısız Süre [dakika]",
-			"desc": "Savaşmadan önce hazırlanmaya zamanınız olması için oyuncuların başlangıç kutularından çıkamayacakları süreyi ayarlayın.\nLÜTFEN DİKKAT: Bunun çalışması için oyunda başlangıç kutularının ayarlanmış olması gerekir.\n                          Kutusuz FFA modunda çalışmaz.\n                          Ayrıca Scavengerları ve Raptorları etkilemez.\nUYARI: 30 dakikanın üzerindeki Saldırısız Süre, aşırı birim birikimi nedeniyle performans veya kararlılık sorunlarına yol açabilir."
+			"desc": "Savaşmadan önce hazırlanmaya zamanınız olması için oyuncuların başlangıç kutularından çıkamayacakları süreyi ayarlayın.\nLÜTFEN DİKKAT: Bunun çalışması için oyunda başlangıç kutularının ayarlanmış olması gerekir.\n                          Kutusuz FFA modunda çalışmaz.\n                          Ayrıca Yağmacıları ve Raptorları etkilemez.\nUYARI: 30 dakikanın üzerindeki Saldırısız Süre, aşırı birim birikimi nedeniyle performans veya kararlılık sorunlarına yol açabilir."
 		},
 		"norushmiddlefree": {
 			"name": "Saldırısız Üs Dışı FFA",
@@ -4158,7 +4158,7 @@
 			"desc": "Raptorların etkinleşmesinden önceki süre."
 		},
 		"scav_defense_options": {
-			"name": "Yağmacılar (Scavengers)",
+			"name": "Yağmacılar",
 			"desc": "Yağmacılar oyun modu için oynanış seçenekleri"
 		},
 		"scavengers_dev_channel_link": {
