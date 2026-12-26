@@ -1221,6 +1221,34 @@ describe("pve waves of scavengers", function()
 		assert.equal(54, pve.waveParameters.waveTechAnger)
 	end)
 
+	it("have at most the anger up to which squads come", function()
+		newGame(function(config)
+			config.spawnChance = 1
+			config.waveTypes = {}
+			local options = config.squadSpawnOptionsTable
+			for _, kind in ipairs(POOL_KINDS) do
+				for _, pool in ipairs({ kind .. "Land", kind .. "AirLand" }) do
+					options[pool] = {
+						{ minAnger = 0, maxAnger = 999, weight = 1, units = { { count = 1, unit = "armpw_scav" } } },
+					}
+				end
+			end
+		end)
+		pve.burrows[beacons.land] = true
+		pve.currentMaxWaveSize = 20
+		pve.techAnger = 999
+		pve.mode.difficultyScale = function()
+			return 1.05
+		end
+		pve.Wave()
+		assert.equal(999, pve.waveParameters.waveTechAnger)
+		local fromPools = 0
+		for _, squad in ipairs(takeSquads()) do
+			fromPools = fromPools + (squad.names[1] == "armpw_scav" and 1 or 0)
+		end
+		assert.is_true(fromPools > 0)
+	end)
+
 	it("are small and come fast at the start of the game, one tenth more for each point of tech anger", function()
 		newGame()
 		pve.burrows[beacons.land] = true

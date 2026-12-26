@@ -323,6 +323,9 @@ return function(pve)
 				pve.captureCandidates:Remove(unitID)
 			end
 			joinPveTeam(unitID, unitDefID, true)
+			if isBurrowDef[unitDefID] or (config.bossRules.isBurrow and pve.bossIDs[unitID]) then
+				pve.takeBurrowBack(unitID)
+			end
 		else
 			if newTeam == gaiaTeamID then
 				removeTarget(unitID)

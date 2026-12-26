@@ -249,6 +249,9 @@ return function(pve)
 	end
 
 	local function publishBurrowCount()
+		if pve.gameOver then
+			return -- the interface goes on showing how many there were
+		end
 		local count = 0
 		for burrowID in pairs(burrows) do
 			if not bossIDs[burrowID] then
@@ -338,11 +341,14 @@ return function(pve)
 		end
 	end
 
+	function pve.takeBurrowBack(unitID)
+		burrows[unitID] = true
+		publishBurrowCount()
+	end
+
 	function pve.forgetBurrow(unitID)
 		burrows[unitID] = nil
-		if not pve.gameOver then -- the interface goes on showing how many there were
-			publishBurrowCount()
-		end
+		publishBurrowCount()
 		local spawnQueue = pve.spawnQueue
 		for i = pve.spawnQueueIndex, #spawnQueue do
 			if spawnQueue[i].burrow == unitID then

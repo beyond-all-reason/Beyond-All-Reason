@@ -294,7 +294,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field getRandomEnemyPos fun(): number, number, number, UnitID|nil x, y, z near a player unit and the unit, picked by highValueTargets and targetWeights; else a random place
 ---@field holdUnit fun(unitID: UnitID) GG.PvE.HoldUnit: no squad and no idle orders until it dies; it still reacts to hits
 ---@field onUnitCreated fun(unitID: UnitID, unitDefID: UnitDefID, teamID: TeamID) callin: PvE unit -> mode.onUnitJoined, state orders, mobileUnits; player unit -> target
----@field onUnitGiven fun(unitID: UnitID, unitDefID: UnitDefID, newTeam: TeamID, oldTeam: TeamID) callin: forgetUnit when it leaves the PvE team, then as onUnitCreated
+---@field onUnitGiven fun(unitID: UnitID, unitDefID: UnitDefID, newTeam: TeamID, oldTeam: TeamID) callin: forgetUnit when it leaves the PvE team, then as onUnitCreated; takeBurrowBack for a burrow that joins it
 ---@field forgetUnit fun(unitID: UnitID) of any team, by the UnitDestroyed callin and onUnitGiven: clears every table above but bossIDs; calls leaveSquad, forgetBurrow, mode.forgetUnit, refreshSquadsTargeting
 ---@field rebuild fun() Initialize after a reload: units, targets, captureCandidates, burrows, bosses from GetAllUnits; not onUnitJoined, for which there is mode.rebuild
 ---
@@ -326,6 +326,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field updateBurrows fun() GameFrame, each second: SpawnBurrow when it is time for one
 ---@field SpawnBurrow fun() starts the search for a place; the burrow stands some frames later
 ---@field onBurrowDestroyed fun() UnitDestroyed callin, not when given away and not for a boss: can request a turret wave
+---@field takeBurrowBack fun(unitID: UnitID) by onUnitGiven: a burrow or a boss that was given away is in burrows again
 ---@field forgetBurrow fun(unitID: UnitID) by forgetUnit, for units in burrows
 ---@field spawnCreepStructuresWave fun() GameFrame, when requested or every turretInterval: a search for each turret; clears turretWaveRequested
 ---@field startSearch fun(search: PvePositionSearch) also by boss.lua

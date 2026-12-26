@@ -1353,6 +1353,31 @@ describe("pve burrows", function()
 				pve.forgetBurrow(bossID) -- before it leaves bossIDs
 				assert.equal(2, game.rulesParams.scav_hiveCount)
 			end)
+
+			it("are beacons again when the scavengers take them back", function()
+				newScavGame({})
+				pve.burrows[1000001], pve.burrows[1000002] = nil, nil
+				pve.SpawnBurrow()
+				finishSearches()
+				local beacon = next(pve.burrows) --[[@as UnitID]]
+				local bossID = game:createUnit("scavengerbossv5_scav", 3000, 3000, PVE_TEAM)
+				pve.burrows[bossID], pve.bossIDs[bossID] = true, true
+				for _, unitID in ipairs({ beacon, bossID }) do
+					game:transferUnit(unitID, PLAYER_TEAM)
+				end
+				assert.same({}, pve.burrows)
+				assert.equal(0, game.rulesParams.scav_hiveCount)
+				for _, unitID in ipairs({ beacon, bossID, game:createUnit("armpw", 2000, 2000, PLAYER_TEAM) }) do
+					game:transferUnit(unitID, PVE_TEAM)
+				end
+				assert.same({ [beacon] = true, [bossID] = true }, pve.burrows)
+				assert.equal(1, game.rulesParams.scav_hiveCount)
+				assert.is_false(pve.turretWaveRequested)
+				game:destroyUnit(beacon, game.commanderID)
+				assert.same({ [bossID] = true }, pve.burrows)
+				assert.equal(0, game.rulesParams.scav_hiveCount)
+				assert.is_true(pve.turretWaveRequested)
+			end)
 		end)
 
 		describe("turrets", function()
