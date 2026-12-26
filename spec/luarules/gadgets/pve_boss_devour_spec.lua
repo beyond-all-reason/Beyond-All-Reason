@@ -160,7 +160,7 @@ describe("pve_boss_devour", function()
 				handler:RegisterAllowCommand(env.gadget, cmdID)
 			end,
 			UpdateCallIn = function(_, name)
-				if name == "UnitPreDamaged" then
+				if name == "UnitPreDamaged" or name == "GameFramePost" then
 					watchesDamage = true
 					return
 				end
@@ -168,7 +168,7 @@ describe("pve_boss_devour", function()
 				table.insert(handler.queue, { gadget = env.gadget, add = true })
 			end,
 			RemoveCallIn = function(_, name)
-				if name == "UnitPreDamaged" then
+				if name == "UnitPreDamaged" or name == "GameFramePost" then
 					watchesDamage = false
 					return
 				end
@@ -328,14 +328,14 @@ describe("pve_boss_devour", function()
 
 			for i, experience in ipairs({ 0.001, 0.25, 0, 1.749 }) do
 				hit(TITAN, BOSS, 1, experience)
-				gadget:GameFrame(30 + i)
+				gadget:GameFramePost()
 				local gained = units[BOSS].experience
 				assert.near(SCALE * HEALTH * (1 + 2.5 * gained / (gained + 1)), units[BOSS].maxHealth, 0.01)
 				assert.near(0.4, units[BOSS].health / units[BOSS].maxHealth, 1e-5)
 			end
 
 			local maxHealth = units[BOSS].maxHealth
-			gadget:GameFrame(60)
+			gadget:GameFramePost()
 			assert.equal(maxHealth, units[BOSS].maxHealth)
 			assert.equal(HEALTH, units[TITAN].maxHealth)
 			assert.equal(HEALTH - 4, units[TITAN].health)
@@ -355,7 +355,7 @@ describe("pve_boss_devour", function()
 
 			hit(TITAN, BOSS, 1, 1)
 			hit(TITAN, BOSS, 1, 1)
-			gadget:GameFrame(31)
+			gadget:GameFramePost()
 			assert.near(SCALE * (1 + 2.5 * 0.75) * HEALTH, units[BOSS].maxHealth, 0.01)
 		end)
 
@@ -364,10 +364,10 @@ describe("pve_boss_devour", function()
 			load()
 			create(TITAN, TITAN_DEF_ID, PLAYER_TEAM)
 			hit(TITAN, BOSS, 1, 0)
-			gadget:GameFrame(31)
+			gadget:GameFramePost()
 			assert.equal(5000, units[BOSS].maxHealth)
 			hit(TITAN, BOSS, 1, 1)
-			gadget:GameFrame(32)
+			gadget:GameFramePost()
 			assert.near(SCALE * 2.25 * HEALTH, units[BOSS].maxHealth, 0.01)
 		end)
 

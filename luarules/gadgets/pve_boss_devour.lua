@@ -92,6 +92,7 @@ local function AddBoss(unitID, scaledMaxHealth)
 		Spring.SetGameRulesParam("scavBossOverheats", 1)
 		gadgetHandler:UpdateCallIn("AllowCommand")
 		gadgetHandler:UpdateCallIn("UnitPreDamaged")
+		gadgetHandler:UpdateCallIn("GameFramePost")
 	end
 	bosses[unitID] = scaledMaxHealth
 end
@@ -136,6 +137,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		if not next(bosses) then
 			gadgetHandler:RemoveCallIn("AllowCommand")
 			gadgetHandler:RemoveCallIn("UnitPreDamaged")
+			gadgetHandler:RemoveCallIn("GameFramePost")
 		end
 	end
 	local cost = economy.standing[unitID]
@@ -158,11 +160,15 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	end
 end
 
-function gadget:GameFrame(frame)
+-- At the end of the frame, so nothing drawn reads the unscaled value.
+function gadget:GameFramePost()
 	for unitID in pairs(gainsExperience) do
 		ScaleHealth(unitID)
 		gainsExperience[unitID] = nil
 	end
+end
+
+function gadget:GameFrame(frame)
 	if frame % Game.gameSpeed ~= 0 then
 		return
 	end
@@ -204,6 +210,7 @@ function gadget:Initialize()
 	if not next(bosses) then
 		gadgetHandler:RemoveCallIn("AllowCommand")
 		gadgetHandler:RemoveCallIn("UnitPreDamaged")
+		gadgetHandler:RemoveCallIn("GameFramePost")
 	end
 end
 
