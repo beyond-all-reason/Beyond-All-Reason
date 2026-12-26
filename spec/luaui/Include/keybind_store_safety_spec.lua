@@ -2,6 +2,7 @@
 -- a profiles file it cannot read, and a store claiming a name the game ships.
 
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local newUserFilesDouble = VFS.Include("spec/support/user_files_double.lua")
 
 local Json = require("common/luaUtilities/json")
 
@@ -65,6 +66,7 @@ local function run(files, writes, body)
 				return nil
 			end,
 		},
+		includes = { ["common/user_files.lua"] = newUserFilesDouble(files, writes) },
 	})
 
 	return body(function()
@@ -115,6 +117,21 @@ describe("keeping a copy of what is about to be overwritten", function()
 		end)
 
 		assert.are.equal("{ this is not json", writes[STORE .. ".bak"])
+	end)
+
+	it("leaves the profiles file alone when the profiles cannot be encoded", function()
+		local writes = {}
+		local saved = run({ [STORE] = false, [KEYMAP] = "bind sc_a attack" }, writes, function(include)
+			local profiles = include()
+			local profile = profiles.load().profiles[1]
+			profile.binds[1] = profile
+			writes[STORE] = "what the last save wrote"
+
+			return profiles.save()
+		end)
+
+		assert.is_false(saved)
+		assert.are.equal("what the last save wrote", writes[STORE])
 	end)
 end)
 

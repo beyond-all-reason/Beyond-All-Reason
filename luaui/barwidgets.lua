@@ -14,6 +14,7 @@ VFS.Include(LUAUI_DIRNAME .. "Headers/keysym.h.lua", nil, VFS.ZIP)
 VFS.Include(LUAUI_DIRNAME .. "system.lua", nil, VFS.ZIP)
 VFS.Include(LUAUI_DIRNAME .. "callins.lua", nil, VFS.ZIP)
 VFS.Include(LUAUI_DIRNAME .. "savetable.lua", nil, VFS.ZIP)
+local UserFile = require("common/user_files", nil, VFS.ZIP)
 
 -- What each widget shares with others through WG, read out of its source as it loads, so the widget
 -- selector can say what depends on what. Optional: a file added to the game since it started is
@@ -499,18 +500,29 @@ local function loadSourceFile(filename, env)
 	return loadSourceChunk(text, "@" .. filename, env)
 end
 
-function widgetHandler:LoadConfigData()
-	-- Config must be data. Loaded code cannot access any globals. It gets an empty env.
-	local chunk, err = loadSourceFile(CONFIG_FILENAME, {})
+local function decodeConfig(text)
+	-- Config must be data. The only global it can access is the math.huge that table.save writes.
+	local chunk, err = loadSourceChunk(text, "@" .. CONFIG_FILENAME, { math = { huge = math.huge } })
 	if chunk == nil then
-		if err then
-			spLog("barwidgets.lua", LOG.INFO, err)
-		end
-		return {}
+		spLog("barwidgets.lua", LOG.ERROR, err)
+		return nil
 	end
 	local config = chunk()
+	return type(config) == "table" and config or nil
+end
+
+function widgetHandler:LoadConfigData()
+	local config, status = UserFile.Read(CONFIG_FILENAME, decodeConfig)
+	if status == UserFile.DAMAGED then
+		local damagedPath = UserFile.RenameDamagedFile(CONFIG_FILENAME)
+		local outcome = damagedPath and "it was renamed to " .. damagedPath or "it could not be renamed"
+		spLog("barwidgets.lua", LOG.ERROR, "Could not read " .. CONFIG_FILENAME .. ", and " .. outcome)
+		config, status = UserFile.RestoreBackup(CONFIG_FILENAME, decodeConfig)
+		if status == UserFile.OK then
+			spLog("barwidgets.lua", LOG.WARNING, "Loaded the backup of " .. CONFIG_FILENAME)
+		end
+	end
 	if config == nil then
-		spLog("barwidgets.lua", LOG.ERROR, "Luaui config file was blank")
 		return {}
 	end
 	self.orderList = config.order
@@ -695,8 +707,12 @@ local userWritableFolders = { "luaui/config/", "luaui/widgets/" }
 local userReadableFolder = "luaui/"
 local userReadonlyFiles = {
 	[stringLower(CONFIG_FILENAME)] = "is the widget handler config",
+	[stringLower(CONFIG_FILENAME .. ".pending")] = "is a copy of the widget handler config",
+	[stringLower(CONFIG_FILENAME .. ".backup")] = "is a copy of the widget handler config",
 	["luaui/widgets/uikeys.txt"] = "is run as console commands by the game",
 	["luaui/config/keybind_profiles.json"] = "is applied as key binds by the game",
+	["luaui/config/keybind_profiles.json.pending"] = "is a copy of the key binds applied by the game",
+	["luaui/config/keybind_profiles.json.backup"] = "is a copy of the key binds applied by the game",
 }
 
 -- FIXME: Other OS handling would need to be added here. Preferably engine would provide a method.

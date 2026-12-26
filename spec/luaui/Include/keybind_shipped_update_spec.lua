@@ -5,6 +5,7 @@
 -- Nothing here reaches disk. Every write the module makes is captured instead.
 
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local newUserFilesDouble = VFS.Include("spec/support/user_files_double.lua")
 
 local Json = require("common/luaUtilities/json")
 
@@ -57,6 +58,7 @@ local function run(files, writes, body)
 				return io.open(path, mode)
 			end,
 		},
+		includes = { ["common/user_files.lua"] = newUserFilesDouble(files, writes) },
 	})
 
 	return body(SpecEnv.include(env, "luaui/Include/keybind_profiles.lua"))
