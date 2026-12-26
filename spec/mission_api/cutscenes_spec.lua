@@ -1,8 +1,8 @@
 local MissionSpecEnv = require("mission_api.spec_helper")
 
 describe("mission_api.cutscenes", function()
-	---@type table, table, table, fun()?
-	local env, cutscenes, calls, onVideoFinished
+	---@type table, table, table, fun()?, integer, table, boolean?
+	local env, cutscenes, calls, onVideoFinished, frame, params, canSkip
 
 	before_each(function()
 		-- Included per test: the module counts the videos playing.
@@ -28,16 +28,41 @@ describe("mission_api.cutscenes", function()
 					replaced()
 				end
 			end,
+			Stop = function()
+				calls[#calls + 1] = "Stop video"
+			end,
 		}
-		env.Spring.Log = function(_, level, message)
-			calls[#calls + 1] = { level = level, message = message }
+		canSkip = nil
+		env.SendToUnsynced = function(_, skippable)
+			canSkip = skippable
 		end
-		env.SendToUnsynced = function() end
+		frame = 100
+		params = {}
+		env.Spring.GetGameRulesParam = function(name)
+			return params[name]
+		end
+		env.Spring.GetGameFrame = function()
+			return frame
+		end
+		env.Spring.SetGameRulesParam = function(name, value)
+			params[name] = value
+			calls[#calls + 1] = name .. " " .. value
+		end
+		GG.MissionRadar = {
+			Hide = function()
+				calls[#calls + 1] = "Hide radar"
+			end,
+			Show = function()
+				calls[#calls + 1] = "Show radar"
+			end,
+		}
 		GG["MissionAPI"] = {
 			Cutscenes = {
 				intro = { videoFile = "videos/intro.webm" },
 				outro = { videoFile = "videos/outro.webm" },
-				landing = { script = "landingParty" },
+				landing = { script = { duration = 2 } },
+				briefing = { script = { duration = 2, showRadar = true } },
+				free = { script = { duration = 2, lockInput = false } },
 			},
 		}
 	end)
@@ -45,6 +70,7 @@ describe("mission_api.cutscenes", function()
 	after_each(function()
 		GG.GamePause = nil
 		GG.VideoPlayback = nil
+		GG.MissionRadar = nil
 		GG["MissionAPI"] = nil
 	end)
 
@@ -88,15 +114,99 @@ describe("mission_api.cutscenes", function()
 			assert.is_truthy(tostring(err):find("Video playback unavailable", 1, true))
 			assert.are.same({}, calls)
 		end)
+	end)
 
-		it("does not pause the game or play a video for a scripted cutscene", function()
+	describe("a scripted cutscene", function()
+		it("locks input and hides radar dots, without a pause", function()
 			cutscenes.StartCutscene("landing")
+			assert.are.same({ "playerInputLock 1", "Hide radar" }, calls)
+		end)
+
+		it("leaves input and radar dots alone with lockInput false", function()
+			cutscenes.StartCutscene("free")
+			cutscenes.Update(160)
+			assert.are.same({}, calls)
+		end)
+
+		it("leaves radar dots on with showRadar", function()
+			cutscenes.StartCutscene("briefing")
+			assert.are.same({ "playerInputLock 1" }, calls)
+		end)
+
+		it("plays until its duration is up", function()
+			cutscenes.StartCutscene("landing")
+			cutscenes.Update(159)
+			assert.are.same({ "playerInputLock 1", "Hide radar" }, calls)
+		end)
+
+		it("hands input and radar dots back when its duration is up", function()
+			cutscenes.StartCutscene("landing")
+			cutscenes.Update(160)
+			assert.are.same({ "playerInputLock 1", "Hide radar", "playerInputLock 0", "Show radar" }, calls)
+		end)
+
+		it("ends early when skipped, if skippable", function()
+			cutscenes.StartCutscene("landing", true)
+			cutscenes.SkipCutscene()
+			assert.are.same({ "playerInputLock 1", "Hide radar", "playerInputLock 0", "Show radar" }, calls)
+		end)
+
+		it("plays on when skipped, if not skippable", function()
+			cutscenes.StartCutscene("landing")
+			cutscenes.SkipCutscene()
+			assert.are.same({ "playerInputLock 1", "Hide radar" }, calls)
+		end)
+
+		it("finishes the one playing when another starts", function()
+			cutscenes.StartCutscene("landing")
+			cutscenes.StartCutscene("briefing")
+			assert.are.same(
+				{ "playerInputLock 1", "Hide radar", "playerInputLock 0", "Show radar", "playerInputLock 1" },
+				calls
+			)
+		end)
+
+		it("keeps a lock the mission set before it", function()
+			params.playerInputLock = 1
+			cutscenes.StartCutscene("landing")
+			cutscenes.Update(160)
+			assert.are.equal(1, params.playerInputLock)
+		end)
+
+		it("lets Esc skip it only if skippable", function()
+			cutscenes.StartCutscene("landing", true)
+			assert.is_true(canSkip)
+		end)
+
+		it("stays skippable after a video over it ends", function()
+			cutscenes.StartCutscene("landing", true)
+			cutscenes.StartCutscene("intro")
+			---@cast onVideoFinished -?
+			onVideoFinished()
+			assert.is_true(canSkip)
+		end)
+
+		it("skips a video over it first", function()
+			cutscenes.StartCutscene("landing", true)
+			cutscenes.StartCutscene("intro", true)
+			cutscenes.SkipCutscene()
 			assert.are.same({
-				{
-					level = LOG.WARNING,
-					message = "[Mission API] Scripted control is not implemented, skipping: landingParty",
-				},
+				"playerInputLock 1",
+				"Hide radar",
+				"Pause cutscene",
+				"Play videos/intro.webm skippable",
+				"Stop video",
 			}, calls)
+		end)
+
+		it("reports its start and its end", function()
+			local changes = {}
+			cutscenes.CutsceneChanged(function(cutsceneID, started)
+				changes[#changes + 1] = cutsceneID .. (started and " started" or " ended")
+			end)
+			cutscenes.StartCutscene("landing")
+			cutscenes.Update(160)
+			assert.are.same({ "landing started", "landing ended" }, changes)
 		end)
 	end)
 end)

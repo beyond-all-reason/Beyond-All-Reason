@@ -23,6 +23,7 @@ local types = {
 	SensorTypes = "SensorTypes",
 	Color = "Color",
 	CameraKeyframes = "CameraKeyframes",
+	CutsceneScript = "CutsceneScript",
 	UnitFilter = "UnitFilter",
 	UnitFilters = "UnitFilters",
 
@@ -33,7 +34,6 @@ local types = {
 	CountdownID = "CountdownID",
 	TriggerID = "TriggerID",
 	CutsceneID = "CutsceneID",
-	CutsceneScriptID = "CutsceneScriptID",
 	UnitName = "UnitName",
 	FeatureName = "FeatureName",
 	AreaName = "AreaName",
