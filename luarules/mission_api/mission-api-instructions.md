@@ -62,8 +62,8 @@ Much of the advice below is from prior code review and may save you significant 
   `Modules`. Code reads and writes shared state through the module that maintains it, never through
   the table directly.
 - A module leaves its state consistent after every call. A caller never has to finish an operation
-  that it started, such as ending a batch.
-- Only a module or the core mission api drivers dispatch callins and run batches.
+  that it started.
+- Modules raise callins, and only `api_missions_triggers.lua` dispatches them.
 - Code looks up a gadget's `GG` table when it calls the gadget, not when the file loads, because
   specs load every file without those gadgets.
 - `GG['MissionAPIActionHelper']` (`api_missions_action_helpers.lua`) runs behavior that continues
@@ -126,12 +126,14 @@ return {
 - Every condition type sets `kind` to `ConditionKinds.Event` or `ConditionKinds.Metric`. An event
   condition's handler calls `context.ActivateTrigger`, and a metric condition's handler calls
   `context.EvaluateMetric` with the current value.
+- A callin is what the engine, a gadget, or a Mission API module raises, such as `UnitDestroyed`. To
+  dispatch a callin is to give it to the handler of every condition that listens for it.
 - A handler listens to callins that `api_missions_triggers.lua` already dispatches. A new callin
-  needs a gadget callin and a `dispatchConditionCallin` line in that file. The gadget removes some
+  needs a gadget callin and a `dispatchCallin` line in that file. The gadget removes some
   expensive callins unless a loaded condition type needs them. When a new condition type handles
   one of those callins, add the type to the matching check in the gadget's
   `Initialize()`.
-- The dispatcher calls a handler for every condition of its type, without filtering. The handler
+- Dispatch runs a handler for every condition of its type, without filtering. The handler
   tests the callin against its parameters. An omitted filter matches every unit, so a condition
   with only optional filters declares `requiresOneOf`.
 - A condition about a unit takes `includeUnit` and `excludeUnit` and tests both with
@@ -139,7 +141,7 @@ return {
   that unit separate parameters, such as `transportDefName`. FIXME
 - A condition does not run actions, and reads only its parameters and thresholds, never
   `condition.trigger`. `context.ActivateTrigger` requests an activation, and the triggers gadget
-  decides at the end of the batch whether the trigger's settings and `count` allow it. A condition
+  tests in the next round whether the trigger's settings and `count` allow it. A condition
   that needs the outcome passes an `onTryActivate` callback, which receives whether the activation
   succeeded, and records an activation only when the activation succeeded. A condition that stops
   work once its trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
@@ -159,7 +161,7 @@ return {
 
 ## Adding an event
 
-An event is a callin that the Mission API raises itself, such as a squad assembling or a player
+The Mission API raises some events itself, as callins, such as a squad assembling or a player
 clicking an interface element.
 
 - Raise an event for a change that the mission does not cause: a player's input, a campaign AI
@@ -200,7 +202,7 @@ return {
 ```
 
 - Add a parameter to an existing action before you add a new action.
-- The dispatcher passes parameters to `actionFunction` in schema order, including trailing optional
+- The action invoker passes parameters to `actionFunction` in schema order, including trailing optional
   parameters. The schema order is the function's signature, so reordering, inserting, or renaming a
   parameter breaks the function and every mission that uses it.
 - An action receives processed values, such as a team ID for a `TeamName` parameter. Name the
@@ -281,8 +283,8 @@ numbers. Review also expects code to choose between `false` and `nil` on purpose
   and do not put mission terms in the general builders.
 - `require("mission_api.schema_spec_helper")` flattens a definition to
   `{ type = ..., param = "Type!" }`, so one `assert.are.same` covers the whole schema. A condition
-  or action spec asserts its schema this way, which catches a reorder that breaks the positional
-  dispatch. FIXME: schema and other helpers that compare by name cannot catch reordered params.
+  or action spec asserts its schema this way, which catches a reorder of the positional
+  parameters. FIXME: schema and other helpers that compare by name cannot catch reordered params.
 - Test `actionFunction` and `callins.<Name>` directly with a hand-built `trigger` table and a
   `context` stub (`spec/builders/condition_context_builder.lua`). Never start the gadgets. FIXME
 - `conditions_loader_spec.lua` asserts each callin that a condition type listens to. FIXME
@@ -301,7 +303,7 @@ numbers. Review also expects code to choose between `false` and `nil` on purpose
   `test.<testID>` for each test, starting value `""`, and writes `"pass"` or `"fail: <reason>"` to
   it. In a game with the `ci_test_run` modoption, `dbg_mission_test_results.lua` writes the results
   to `testlog/results-<mission>.json`, and the nightly run checks them. A test without a verdict
-  fails, and a Lua error in a batch gives each test without one an error.
+  fails, and a Lua error in a callin or an action gives each test without one an error.
 
 ## Pull requests
 

@@ -62,7 +62,7 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].Modules = {}
 	GG["MissionAPI"].Modules.ParameterTypes = VFS.Include("luarules/mission_api/parameter_types.lua")
 	GG["MissionAPI"].Modules.ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua")
-	GG["MissionAPI"].Modules.Batch = VFS.Include("luarules/mission_api/batch.lua")
+	GG["MissionAPI"].Modules.Scheduler = VFS.Include("luarules/mission_api/scheduler.lua")
 	GG["MissionAPI"].Modules.Difficulty = VFS.Include("luarules/mission_api/difficulty.lua")
 	GG["MissionAPI"].Modules.Variables = VFS.Include("luarules/mission_api/variables.lua")
 	GG["MissionAPI"].Modules.PersistentVariables = VFS.Include("luarules/mission_api/persistent_variables.lua")
@@ -229,7 +229,7 @@ function gadget:GamePreload()
 		return
 	end
 
-	GG["MissionAPI"].Modules.Batch.Run(function()
+	GG["MissionAPI"].Modules.Scheduler.HandleEvent(function()
 		local loadoutModule = GG["MissionAPI"].Modules.Loadout
 		loadoutModule.SpawnUnitLoadout(GG["MissionAPI"].UnitLoadout)
 		loadoutModule.SpawnFeatureLoadout(GG["MissionAPI"].FeatureLoadout)

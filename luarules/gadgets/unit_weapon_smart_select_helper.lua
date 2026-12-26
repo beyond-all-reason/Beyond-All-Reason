@@ -74,6 +74,7 @@ local spGetUnitWeaponTarget = Spring.GetUnitWeaponTarget
 local spGetUnitWeaponState = Spring.GetUnitWeaponState
 local spGetUnitEstimatedPath = Spring.GetUnitEstimatedPath
 local spSetUnitTarget = Spring.SetUnitTarget
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local mathMin = math.min
 local mathMax = math.max
 local tableRemove = table.remove
@@ -203,6 +204,14 @@ local function handleMisfire(data, defData)
 	data.suspendMisfireUntilFrame = gameFrame + defData.failedToFireFrameThreshold
 end
 
+-- Every change of the script's aiming state goes through here. The rules params let the arc preview widget predict the
+-- next shot: smartBackupUntil is unset in priority mode, else the first frame that backup mode can end.
+local function setAimingState(unitID, data, state)
+	spCallCOBScript(unitID, data.setStateScriptID, 0, state)
+	spSetUnitRulesParam(unitID, "smartBackupUntil", state ~= PRIORITY_AIMINGSTATE and data.switchCooldownFrame or nil)
+	spSetUnitRulesParam(unitID, "smartShotFrame", data.predictedShotFrame)
+end
+
 --switch the fire mode in the middle of the next reloadtime when available to both make transitions at the ideal time
 --and completely eliminate indecisive wobbling
 local function queueSwitchFrame(attackerID, data, defData, setState)
@@ -214,10 +223,12 @@ local function queueSwitchFrame(attackerID, data, defData, setState)
 
 		updatePredictedShotFrame(attackerID, data, defData)
 		data.queuedSwitchFrame = nil -- replaced by this switch
+		data.switchCooldownFrame = gameFrame
+			+ (setState == PRIORITY_AIMINGSTATE and priorityCooldownFrames or backupCooldownFrames)
 
 		if data.predictedShotFrame < gameFrame then
 			-- we're so far past the last reloadtime, weapon is either stuck or otherwise can't fire
-			spCallCOBScript(attackerID, data.setStateScriptID, 0, setState)
+			setAimingState(attackerID, data, setState)
 		else
 			-- is now just before the ideal frame to switch on?
 			local tooCloseToFiringToSwitchFrame =
@@ -233,16 +244,11 @@ local function queueSwitchFrame(attackerID, data, defData, setState)
 				queue[#queue + 1] = attackerID
 				data.queuedSwitchFrame = idealFrame
 			else
-				spCallCOBScript(attackerID, data.setStateScriptID, 0, setState)
+				setAimingState(attackerID, data, setState)
 			end
 		end
 
 		data.state = setState
-		if data.state == PRIORITY_AIMINGSTATE then
-			data.switchCooldownFrame = gameFrame + priorityCooldownFrames
-		else
-			data.switchCooldownFrame = gameFrame + backupCooldownFrames
-		end
 	end
 end
 
@@ -360,7 +366,7 @@ local function toggleTrajectory(unitID, state)
 		unitData.state = state
 		unitData.queuedSwitchFrame = nil
 		if state ~= AUTO_TOGGLESTATE then
-			spCallCOBScript(unitID, smartUnits[unitID].setStateScriptID, 0, state)
+			setAimingState(unitID, unitData, state)
 		end
 	end
 end
@@ -381,7 +387,7 @@ function gadget:UnitCreated(unitID, unitDefID)
 				toggleState = AUTO_TOGGLESTATE,
 			}
 			unitCheckSlots[unitID % frameCheckModulo][unitID] = smartUnits[unitID]
-			spCallCOBScript(unitID, smartUnits[unitID].setStateScriptID, 0, PRIORITY_AIMINGSTATE)
+			setAimingState(unitID, smartUnits[unitID], PRIORITY_AIMINGSTATE)
 
 			smartUnitDefs[unitDefID].smartCmdDesc.params[1] = AUTO_TOGGLESTATE
 			spInsertUnitCmdDesc(unitID, smartUnitDefs[unitDefID].smartCmdDesc)
@@ -408,7 +414,7 @@ function gadget:GameFrame(frame)
 			-- skip switches replaced since, or queued for a unit that died (its ID may be reused)
 			if data and data.queuedSwitchFrame == frame then
 				data.queuedSwitchFrame = nil
-				spCallCOBScript(unitID, data.setStateScriptID, 0, data.state)
+				setAimingState(unitID, data, data.state)
 			end
 			switchModeQueue[i] = nil
 		end

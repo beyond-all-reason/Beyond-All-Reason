@@ -41,6 +41,7 @@ local spGetGroundHeight = Spring.GetGroundHeight
 local spGetGroundExtremes = Spring.GetGroundExtremes
 local spGetActiveCommand = Spring.GetActiveCommand
 local spGetCameraPosition = Spring.GetCameraPosition
+local spGetCameraFOV = Spring.GetCameraFOV
 local spGetMouseState = Spring.GetMouseState
 local spGetSelectedUnitsSorted = Spring.GetSelectedUnitsSorted
 local spGetUnitPosition = Spring.GetUnitPosition
@@ -74,6 +75,7 @@ local CMD_MANUALFIRE = CMD.MANUALFIRE
 local CMD_MANUAL_LAUNCH = GameCMD.MANUAL_LAUNCH
 
 local glBeginEnd = gl.BeginEnd
+local glBillboard = gl.Billboard
 local glCallList = gl.CallList
 local glCreateList = gl.CreateList
 local glColor = gl.Color
@@ -102,7 +104,6 @@ local Config = {
 	General = {
 		gameSpeed = Game.gameSpeed,
 		minSpread = 8,
-		minRingRadius = 1,
 		drawAoeForAllSelectedUnits = true,
 	},
 	Colors = {
@@ -115,9 +116,25 @@ local Config = {
 		scatter = { 1, 1, 0, 1 },
 		noStockpile = { 0.88, 0.88, 0.88, 1 },
 	},
+	-- Flight path of starburst missiles, colored like the artillery arc preview. Sizes are pixels at 1440p
+	Trajectory = {
+		colors = {
+			damage = { 1, 0.33, 0.25, 0.95 },
+			emp = { 0.72, 0.84, 1, 0.95 },
+			juno = { 0.55, 1, 0.4, 0.95 },
+			blocked = { 1, 0.72, 0.1, 0.95 }, -- hits the terrain before the target
+			outOfRange = { 0.72, 0.72, 0.72, 0.8 },
+			edge = { 0, 0, 0, 0.55 },
+		},
+		lineWidth = 1.5,
+		edgeWidth = 0.5,
+		ringRadius = 4.5,
+		ringWidth = 1.2,
+		dotRadius = 1.35,
+		minBlockedDistance = 32,
+	},
 	Render = {
 		scatterLineWidthMult = 1024,
-		aoeLineWidthMult = 64,
 		-- Sideways distance from the body centre to the D-gun barrel, by model: the evolved, decoy and scavenger
 		-- commanders share these
 		dgunSideOffsets = {
@@ -130,32 +147,16 @@ local Config = {
 			legevocom2 = 15,
 			legevocom3 = 16,
 		},
-		aoeDiskBandCount = 12,
 		circleDivs = 96,
-		aoeTerrainOffset = 1,
-		aoeTerrainFlatness = 0.5,
-		aoeTerrainCircleCacheSize = 128,
-		aoeTerrainCircleCacheLifetime = 3,
-		aoeTerrainCircleCachePrecision = 2,
-		aoeTerrainQuality = {
-			{ maxTargets = 3, circleDivs = 48, intersectionSteps = 4 },
-			{ maxTargets = 6, circleDivs = 32, intersectionSteps = 3 },
-		},
-		maxFilledCircleAlpha = 0.35,
-		minFilledCircleAlpha = 0.15,
-		ringDamageLevels = { 0.8, 0.6, 0.4, 0.2 },
-		outerRingAlpha = 0.33, -- Transparency for outer AOE circle
+		minAoeAlphaInScatter = 0.6,
 		baseLineWidth = 1, -- Base line width (scaled by screen resolution)
 	},
 	Animation = {
 		salvoSpeed = 0.1,
-		waveDuration = 0.35,
-		fadeDuration = 0,
 	},
 }
 
 -- Derived Constants
-Config.Animation.fadeDuration = 1 - Config.Animation.waveDuration
 local g = Game.gravity
 local gravityPerFrame = g / pow(Config.General.gameSpeed, 2)
 local mapSizeX = Game.mapSizeX
@@ -204,8 +205,6 @@ local Cache = {
 	},
 
 	Calculated = {
-		ringWaveTriggerTimes = {},
-		diskWaveTriggerTimes = {},
 		unitCircles = {}, -- Unit circle vertices
 	},
 }
@@ -243,8 +242,6 @@ local State = {
 	pulsePhase = 0,
 	circleList = 0,
 	unitDiskList = 0,
-	nuclearTrefoilList = 0,
-	bandLists = {}, -- [inner radius fraction] = lists of the pulse bands between it and radius 1
 
 	aimData = defaultAimData,
 	-- Selected units aiming at one spot share the AoE around it, which is drawn once per weaponInfo and frame
@@ -254,13 +251,8 @@ local State = {
 	},
 	isOverMinimap = false,
 	starburstPredictions = {},
-	aoeTerrainCircleLists = {},
-	aoeTerrainCircleListsByRadius = {},
-	aoeTerrainCircleListIndex = 1,
-	useTerrainAoeFootprint = true,
-	aoeTerrainCircleDivs = 48,
-	aoeTerrainIntersectionSteps = 4,
-	aoeTerrainQualityID = 1,
+	trajectories = {}, -- predictions to draw this frame
+	trajectoryCount = 0,
 }
 
 for udid, ud in pairs(UnitDefs) do
@@ -280,12 +272,6 @@ for udid, ud in pairs(UnitDefs) do
 	Cache.UnitProperties.cost[udid] = ud.cost
 end
 
-for i, _ in ipairs(Config.Render.ringDamageLevels) do
-	Cache.Calculated.ringWaveTriggerTimes[i] = (i / #Config.Render.ringDamageLevels) * Config.Animation.waveDuration
-end
-for i = 1, Config.Render.aoeDiskBandCount do
-	Cache.Calculated.diskWaveTriggerTimes[i] = (i / Config.Render.aoeDiskBandCount) * Config.Animation.waveDuration
-end
 for i = 0, Config.Render.circleDivs do
 	local theta = tau * i / Config.Render.circleDivs
 	Cache.Calculated.unitCircles[i] = { cos(theta), sin(theta) }
@@ -425,6 +411,11 @@ local function FadeColorInPlace(color, alphaMult)
 	color[4] = color[4] * alphaMult
 end
 
+-- A scatter much wider than the blast area dims it, but where the shots aim has to stay visible
+local function FadeByScatter(color, scatterAlphaFactor)
+	FadeColorInPlace(color, lerp(1, Config.Render.minAoeAlphaInScatter, scatterAlphaFactor))
+end
+
 local function SetGlColor(alphaFactor, color)
 	glColor(color[1], color[2], color[3], color[4] * alphaFactor)
 end
@@ -467,6 +458,7 @@ local function CreateStarburstTrajectoryList(prediction)
 	end)
 end
 
+-- Returns the impact, the length of the path, and how far from the target the terrain stops the missile
 local function GetStarburstGroundCollisionPos(
 	weaponInfo,
 	unitID,
@@ -506,7 +498,9 @@ local function GetStarburstGroundCollisionPos(
 		local direction = { dirX, dirY, dirZ }
 		local target = { tx, max(spGetGroundHeight(tx, tz), 0), tz }
 		local path = prediction.path
-		return getLaunchTrajectory(verticalizeWeapon, weaponInfo.starburst, position, direction, target, path)
+		local hitX, hitY, hitZ, hitCount =
+			getLaunchTrajectory(verticalizeWeapon, weaponInfo.starburst, position, direction, target, path)
+		return hitX, hitY, hitZ, hitCount, distance3d(hitX, hitY, hitZ, target[1], target[2], target[3])
 	end
 
 	local maxSpeed = weaponInfo.projectileSpeed
@@ -553,7 +547,7 @@ local function GetStarburstGroundCollisionPos(
 		if targetLength <= 8 then
 			pathCount = pathCount + 1
 			pathX[pathCount], pathY[pathCount], pathZ[pathCount] = tx, ty, tz
-			return tx, ty, tz, pathCount
+			return tx, ty, tz, pathCount, 0
 		end
 
 		dirX, dirY, dirZ, speed, ascentFrames, turnToTarget = stepStarburst(
@@ -573,11 +567,11 @@ local function GetStarburstGroundCollisionPos(
 			if hitDistance and hitDistance + 8 < targetLength then
 				pathCount = pathCount + 1
 				pathX[pathCount], pathY[pathCount], pathZ[pathCount] = hitX, hitY, hitZ
-				return hitX, hitY, hitZ, pathCount
+				return hitX, hitY, hitZ, pathCount, targetLength - hitDistance
 			end
 			pathCount = pathCount + 1
 			pathX[pathCount], pathY[pathCount], pathZ[pathCount] = tx, ty, tz
-			return tx, ty, tz, pathCount
+			return tx, ty, tz, pathCount, 0
 		end
 
 		local nextX, nextY, nextZ = px + dirX * speed, py + dirY * speed, pz + dirZ * speed
@@ -592,24 +586,60 @@ local function GetStarburstGroundCollisionPos(
 			if hitDistance + 8 < targetLength then
 				pathCount = pathCount + 1
 				pathX[pathCount], pathY[pathCount], pathZ[pathCount] = hitX, hitY, hitZ
-				return hitX, hitY, hitZ, pathCount
+				return hitX, hitY, hitZ, pathCount, targetLength - hitDistance
 			end
 		end
 		if not turnToTarget and targetLength <= speed + 8 then
 			pathCount = pathCount + 1
 			pathX[pathCount], pathY[pathCount], pathZ[pathCount] = tx, ty, tz
-			return tx, ty, tz, pathCount
+			return tx, ty, tz, pathCount, 0
 		end
 		px, py, pz = nextX, nextY, nextZ
-		if frame % 4 == 0 then
+		if frame % 4 == 0 or (turnToTarget and ascentFrames <= 0) then -- every frame while it turns, for a smooth bend
 			pathCount = pathCount + 1
 			pathX[pathCount], pathY[pathCount], pathZ[pathCount] = px, py, pz
 		end
 	end
 
-	return tx, ty, tz, pathCount
+	return tx, ty, tz, pathCount, 0
 end
 
+local function IsInWeaponRange(weaponInfo, unitID, x, y, z)
+	if spGetUnitWeaponTestRange(unitID, weaponInfo.weaponNum, x, y, z) then
+		return true
+	end
+	if not weaponInfo.turnsBody then
+		return false
+	end
+	-- The unit turns when the target is outside its firing angle, so the opposite point tells the same about range
+	local ux, _, uz = spGetUnitPosition(unitID)
+	return spGetUnitWeaponTestRange(unitID, weaponInfo.weaponNum, 2 * ux - x, y, 2 * uz - z)
+end
+
+-- The furthest point towards the target that the weapon reaches
+local function GetRangeLimit(weaponInfo, unitID, tx, tz)
+	local ux, _, uz = spGetUnitPosition(unitID)
+	local reached, missed = 0, 1
+	local limitX, limitY, limitZ
+	for _ = 1, 12 do
+		local fraction = (reached + missed) * 0.5
+		local x, z = lerp(ux, tx, fraction), lerp(uz, tz, fraction)
+		local y = spGetGroundHeight(x, z)
+		if not weaponInfo.waterWeapon then
+			y = max(y, 0)
+		end
+		if IsInWeaponRange(weaponInfo, unitID, x, y, z) then
+			reached = fraction
+			limitX, limitY, limitZ = x, y, z
+		else
+			missed = fraction
+		end
+	end
+	return limitX, limitY, limitZ
+end
+
+-- Returns the impact and whether the target is in range. Out of range the path only runs up to where the weapon
+-- reaches, and the target itself is returned.
 local function GetCachedStarburstTarget(
 	weaponInfo,
 	unitID,
@@ -630,7 +660,7 @@ local function GetCachedStarburstTarget(
 	local launchX, launchY, launchZ, launchDirX, launchDirY, launchDirZ =
 		spGetUnitWeaponVectors(unitID, weaponInfo.weaponNum)
 	if not launchX then
-		return tx, ty, tz
+		return tx, ty, tz, true
 	end
 	local currentTime = osClock()
 	if
@@ -648,26 +678,44 @@ local function GetCachedStarburstTarget(
 		and (not weaponInfo.fixedLauncher or (prediction.launchDirX == launchDirX and prediction.launchDirY == launchDirY and prediction.launchDirZ == launchDirZ))
 		and currentTime - prediction.updatedTime < 0.1
 	then
-		return prediction.x, prediction.y, prediction.z
+		return prediction.x, prediction.y, prediction.z, prediction.inRange
 	end
 
-	local hitX, hitY, hitZ, pathCount = GetStarburstGroundCollisionPos(
-		weaponInfo,
-		unitID,
-		tx,
-		ty,
-		tz,
-		targetVelocityX,
-		targetVelocityY,
-		targetVelocityZ,
-		prediction,
-		launchX,
-		launchY,
-		launchZ,
-		launchDirX,
-		launchDirY,
-		launchDirZ
-	)
+	local inRange = IsInWeaponRange(weaponInfo, unitID, tx, ty, tz)
+	local aimX, aimY, aimZ = tx, ty, tz
+	if not inRange then
+		aimX, aimY, aimZ = GetRangeLimit(weaponInfo, unitID, tx, tz)
+	end
+	local hitX, hitY, hitZ, pathCount, missDistance
+	if aimX then
+		hitX, hitY, hitZ, pathCount, missDistance = GetStarburstGroundCollisionPos(
+			weaponInfo,
+			unitID,
+			aimX,
+			aimY,
+			aimZ,
+			inRange and targetVelocityX or nil,
+			inRange and targetVelocityY or nil,
+			inRange and targetVelocityZ or nil,
+			prediction,
+			launchX,
+			launchY,
+			launchZ,
+			launchDirX,
+			launchDirY,
+			launchDirZ
+		)
+	end
+	local colors = Config.Trajectory.colors
+	if not inRange then
+		hitX, hitY, hitZ = tx, ty, tz
+		prediction.color = colors.outOfRange
+	elseif missDistance and missDistance > max(Config.Trajectory.minBlockedDistance, weaponInfo.aoe * 0.5) then
+		prediction.color = colors.blocked
+	else
+		prediction.color = weaponInfo.trajectoryColor
+	end
+	prediction.inRange = inRange
 	prediction.unitID = unitID
 	prediction.weaponNum = weaponInfo.weaponNum
 	prediction.targetX, prediction.targetY, prediction.targetZ = tx, ty, tz
@@ -685,7 +733,7 @@ local function GetCachedStarburstTarget(
 	if prediction.pathCount > 1 then
 		prediction.trajectoryList = CreateStarburstTrajectoryList(prediction)
 	end
-	return prediction.x, prediction.y, prediction.z
+	return prediction.x, prediction.y, prediction.z, inRange
 end
 
 local function ProjectImpactToSurface(x, y, z, waterWeapon)
@@ -732,30 +780,46 @@ end
 --------------------------------------------------------------------------------
 -- RENDER HELPERS
 --------------------------------------------------------------------------------
+local SCATTER_SIDE_STEPS = 8
+
+local function GroundVertex(x, z, minHeight)
+	glVertex(x, max(spGetGroundHeight(x, z), minHeight) + 2, z)
+end
+
 ---@param data IndicatorDrawData
-local function DrawAnnularSectorFill(data, alphaFactor, segments, step, ux, uz, aimAngle, spreadAngle, rMin, rMax, ty)
+local function DrawAnnularSectorFill(
+	data,
+	alphaFactor,
+	segments,
+	step,
+	ux,
+	uz,
+	aimAngle,
+	spreadAngle,
+	rMin,
+	rMax,
+	minHeight
+)
 	local fillColor = data.colors.fill
 	local shader = data.weaponInfo.shader
 	shader:Activate()
 	shader:SetUniform("time", osClock())
 	shader:SetUniform("center", data.target.x, data.target.z)
 	shader:SetUniform("u_color", fillColor[1], fillColor[2], fillColor[3], fillColor[4] * alphaFactor)
-	glBeginEnd(GL_TRIANGLE_STRIP, function()
-		for i = 0, segments do
-			local theta = (aimAngle - spreadAngle) + (i * step)
-			local sinT, cosT = sin(theta), cos(theta)
-
-			local pxi = ux + (sinT * rMin)
-			local pzi = uz + (cosT * rMin)
-			local pyi = ty or spGetGroundHeight(pxi, pzi)
-			glVertex(pxi, pyi, pzi)
-
-			local pxo = ux + (sinT * rMax)
-			local pzo = uz + (cosT * rMax)
-			local pyo = ty or spGetGroundHeight(pxo, pzo)
-			glVertex(pxo, pyo, pzo)
-		end
-	end)
+	glDepthTest(false)
+	for ring = 1, SCATTER_SIDE_STEPS do
+		local inner = lerp(rMin, rMax, (ring - 1) / SCATTER_SIDE_STEPS)
+		local outer = lerp(rMin, rMax, ring / SCATTER_SIDE_STEPS)
+		glBeginEnd(GL_TRIANGLE_STRIP, function()
+			for i = 0, segments do
+				local theta = (aimAngle - spreadAngle) + (i * step)
+				local sinT, cosT = sin(theta), cos(theta)
+				GroundVertex(ux + sinT * inner, uz + cosT * inner, minHeight)
+				GroundVertex(ux + sinT * outer, uz + cosT * outer, minHeight)
+			end
+		end)
+	end
+	glDepthTest(true)
 	shader:Deactivate()
 end
 
@@ -770,31 +834,37 @@ local function DrawAnnularSectorOutline(
 	spreadAngle,
 	rMin,
 	rMax,
-	ty
+	minHeight
 )
 	SetGlColor(alphaFactor, data.colors.scatter)
 	glLineWidth(max(1, Config.Render.scatterLineWidthMult / data.distanceFromCamera))
+	glDepthTest(false) -- the lines between two points cut through bumps in the ground
 	glBeginEnd(GL_LINE_LOOP, function()
 		for i = 0, segments do
 			local theta = (aimAngle - spreadAngle) + (i * step)
-			local px = ux + (sin(theta) * rMax)
-			local pz = uz + (cos(theta) * rMax)
-			local py = ty or spGetGroundHeight(px, pz)
-			glVertex(px, py, pz)
+			GroundVertex(ux + sin(theta) * rMax, uz + cos(theta) * rMax, minHeight)
+		end
+		local sinT, cosT = sin(aimAngle + spreadAngle), cos(aimAngle + spreadAngle)
+		for i = 1, SCATTER_SIDE_STEPS - 1 do
+			local radius = lerp(rMax, rMin, i / SCATTER_SIDE_STEPS)
+			GroundVertex(ux + sinT * radius, uz + cosT * radius, minHeight)
 		end
 
 		for i = segments, 0, -1 do
 			local theta = (aimAngle - spreadAngle) + (i * step)
-			local px = ux + (sin(theta) * rMin)
-			local pz = uz + (cos(theta) * rMin)
-			local py = ty or spGetGroundHeight(px, pz)
-			glVertex(px, py, pz)
+			GroundVertex(ux + sin(theta) * rMin, uz + cos(theta) * rMin, minHeight)
+		end
+		sinT, cosT = sin(aimAngle - spreadAngle), cos(aimAngle - spreadAngle)
+		for i = 1, SCATTER_SIDE_STEPS - 1 do
+			local radius = lerp(rMin, rMax, i / SCATTER_SIDE_STEPS)
+			GroundVertex(ux + sinT * radius, uz + cosT * radius, minHeight)
 		end
 	end)
+	glDepthTest(true)
 end
 
 ---@param data IndicatorDrawData
-local function DrawScatterShape(data, ux, uz, ty, aimAngle, spreadAngle, rMin, rMax, alphaFactor)
+local function DrawScatterShape(data, ux, uz, aimAngle, spreadAngle, rMin, rMax, alphaFactor)
 	if alphaFactor <= 0 then
 		return
 	end
@@ -810,174 +880,17 @@ local function DrawScatterShape(data, ux, uz, ty, aimAngle, spreadAngle, rMin, r
 	end
 
 	local step = (spreadAngle * 2) / segments
+	local minHeight = data.weaponInfo.waterWeapon and -math.huge or 0
 
 	if data.weaponInfo.shader then
-		DrawAnnularSectorFill(data, alphaFactor, segments, step, ux, uz, aimAngle, spreadAngle, rMin, rMax, ty)
+		DrawAnnularSectorFill(data, alphaFactor, segments, step, ux, uz, aimAngle, spreadAngle, rMin, rMax, minHeight)
 	end
 
-	DrawAnnularSectorOutline(data, alphaFactor, segments, step, ux, uz, aimAngle, spreadAngle, rMin, rMax, ty)
+	DrawAnnularSectorOutline(data, alphaFactor, segments, step, ux, uz, aimAngle, spreadAngle, rMin, rMax, minHeight)
 
 	-- Reset GL State
 	glColor(1, 1, 1, 1)
 	glLineWidth(1)
-end
-
-local function SetAoeTerrainQuality(targetCount)
-	local qualities = Config.Render.aoeTerrainQuality
-	for i = 1, #qualities do
-		local quality = qualities[i]
-		if targetCount <= quality.maxTargets then
-			State.useTerrainAoeFootprint = true
-			State.aoeTerrainCircleDivs = quality.circleDivs
-			State.aoeTerrainIntersectionSteps = quality.intersectionSteps
-			State.aoeTerrainQualityID = i
-			return
-		end
-	end
-	State.useTerrainAoeFootprint = false
-end
-
-local function CreateAoeTerrainCircleList(x, y, z, radius)
-	local circles = Cache.Calculated.unitCircles
-	local divs = State.aoeTerrainCircleDivs
-	local circleStep = Config.Render.circleDivs / divs
-	local radiusSquared = radius * radius
-	local centerGroundY = spGetGroundHeight(x, z)
-	local hasGroundFootprint = centerGroundY and (centerGroundY - y) * (centerGroundY - y) <= radiusSquared
-	local isFlat = hasGroundFootprint and abs(centerGroundY - y) <= Config.Render.aoeTerrainFlatness
-	if isFlat then
-		for i = 0, divs - 1, divs / 8 do
-			local circle = circles[i * circleStep]
-			local groundY = spGetGroundHeight(x + circle[1] * radius, z + circle[2] * radius)
-			if abs(groundY - centerGroundY) > Config.Render.aoeTerrainFlatness then
-				isFlat = false
-				break
-			end
-		end
-	end
-
-	return glCreateList(function()
-		glBeginEnd(GL_LINE_LOOP, function()
-			for i = 0, divs - 1 do
-				local circle = circles[i * circleStep]
-				if isFlat then
-					glVertex(x + circle[1] * radius, y + Config.Render.aoeTerrainOffset, z + circle[2] * radius)
-				elseif hasGroundFootprint then
-					local lowDistance = 0
-					local lowValue = (centerGroundY - y) * (centerGroundY - y) - radiusSquared
-					local highDistance = radius
-					local highX = x + circle[1] * highDistance
-					local highZ = z + circle[2] * highDistance
-					local highY = spGetGroundHeight(highX, highZ)
-					local highValue = (highY - y) * (highY - y)
-					for _ = 1, State.aoeTerrainIntersectionSteps do
-						local distance = (lowDistance + highDistance) * 0.5
-						local px = x + circle[1] * distance
-						local pz = z + circle[2] * distance
-						local groundY = spGetGroundHeight(px, pz)
-						local heightDifference = groundY - y
-						local value = distance * distance + heightDifference * heightDifference - radiusSquared
-						if value <= 0 then
-							lowDistance = distance
-							lowValue = value
-						else
-							highDistance = distance
-							highValue = value
-						end
-					end
-
-					local valueRange = highValue - lowValue
-					local distance = valueRange > 0
-							and lowDistance + (highDistance - lowDistance) * (-lowValue / valueRange)
-						or lowDistance
-					local px = x + circle[1] * distance
-					local pz = z + circle[2] * distance
-					glVertex(px, spGetGroundHeight(px, pz) + Config.Render.aoeTerrainOffset, pz)
-				else
-					glVertex(x, y + Config.Render.aoeTerrainOffset, z)
-				end
-			end
-		end)
-	end)
-end
-
-local function DrawCircle(x, y, z, radius)
-	if not State.useTerrainAoeFootprint then
-		glPushMatrix()
-		glTranslate(x, y + Config.Render.aoeTerrainOffset, z)
-		glScale(radius, radius, radius)
-		glCallList(State.circleList)
-		glPopMatrix()
-		return
-	end
-
-	local currentTime = osClock()
-	local cache = State.aoeTerrainCircleLists
-	local cacheByRadius = State.aoeTerrainCircleListsByRadius
-	local precision = Config.Render.aoeTerrainCircleCachePrecision
-	local entry = cacheByRadius[radius]
-	if
-		entry
-		and entry.qualityID == State.aoeTerrainQualityID
-		and abs(entry.x - x) <= precision
-		and abs(entry.y - y) <= precision
-		and abs(entry.z - z) <= precision
-		and currentTime - entry.updatedTime <= Config.Render.aoeTerrainCircleCacheLifetime
-	then
-		glCallList(entry.list)
-		return
-	end
-
-	for i = 1, #cache do
-		entry = cache[i]
-		if
-			entry
-			and entry.qualityID == State.aoeTerrainQualityID
-			and abs(entry.x - x) <= precision
-			and abs(entry.y - y) <= precision
-			and abs(entry.z - z) <= precision
-			and entry.radius == radius
-			and currentTime - entry.updatedTime <= Config.Render.aoeTerrainCircleCacheLifetime
-		then
-			cacheByRadius[radius] = entry
-			glCallList(entry.list)
-			return
-		end
-	end
-
-	local list = CreateAoeTerrainCircleList(x, y, z, radius)
-	local index = State.aoeTerrainCircleListIndex
-	local previousEntry = cache[index]
-	if previousEntry and previousEntry.list and previousEntry.list ~= 0 then
-		glDeleteList(previousEntry.list)
-		if cacheByRadius[previousEntry.radius] == previousEntry then
-			cacheByRadius[previousEntry.radius] = nil
-		end
-	end
-	entry = {
-		x = x,
-		y = y,
-		z = z,
-		radius = radius,
-		qualityID = State.aoeTerrainQualityID,
-		updatedTime = currentTime,
-		list = list,
-	}
-	cache[index] = entry
-	cacheByRadius[radius] = entry
-	State.aoeTerrainCircleListIndex = index % Config.Render.aoeTerrainCircleCacheSize + 1
-	glCallList(list)
-end
-
-local function ClearAoeTerrainCircleLists()
-	for _, entry in pairs(State.aoeTerrainCircleLists) do
-		if entry.list and entry.list ~= 0 then
-			glDeleteList(entry.list)
-		end
-	end
-	State.aoeTerrainCircleLists = {}
-	State.aoeTerrainCircleListsByRadius = {}
-	State.aoeTerrainCircleListIndex = 1
 end
 
 --------------------------------------------------------------------------------
@@ -1068,6 +981,23 @@ local function BuildWeaponInfo(unitDef, weaponDef, weaponNum)
 		info.color = Config.Colors.napalm
 		info.shader = napalmShader
 	end
+	if weaponType == "StarburstLauncher" then
+		info.isStarburst = true
+		info.projectileSpeed = weaponDef.projectilespeed
+		info.startVelocity = weaponDef.startvelocity
+		info.uptime = weaponDef.uptime
+		info.tracks = weaponDef.tracks
+		info.leadLimit = weaponDef.leadLimit or -1
+		info.leadBonus = weaponDef.leadBonus or 0
+		info.fixedLauncher = weaponDef.fixedLauncher
+		info.turnsBody = info.mobile and unitDef.weapons[weaponNum].maxAngleDif > -0.999
+		info.starburst = getStarburstWeapon(weaponDef)
+		info.verticalize = getVerticalizeWeapon(weaponDef)
+		local colors = Config.Trajectory.colors
+		info.trajectoryColor = weaponDef.customParams.junotype and colors.juno
+			or weaponDef.paralyzer and colors.emp
+			or colors.damage
+	end
 	if weaponType == "DGun" then
 		info.type = "dgun"
 		info.range = weaponDef.range
@@ -1083,6 +1013,7 @@ local function BuildWeaponInfo(unitDef, weaponDef, weaponNum)
 		info.type = "juno"
 		info.isMiniJuno = (weaponDef.customParams.junotype == "mini")
 		info.color = Config.Colors.juno
+		info.range = weaponDef.range
 	elseif weaponType == "Cannon" then
 		info.type = "ballistic"
 		info.scatter = scatter
@@ -1121,16 +1052,6 @@ local function BuildWeaponInfo(unitDef, weaponDef, weaponNum)
 			info.salvoDelay = weaponDef.salvoDelay
 		end
 	elseif weaponType == "StarburstLauncher" then
-		info.isStarburst = true
-		info.projectileSpeed = weaponDef.projectilespeed
-		info.startVelocity = weaponDef.startvelocity
-		info.uptime = weaponDef.uptime
-		info.tracks = weaponDef.tracks
-		info.leadLimit = weaponDef.leadLimit or -1
-		info.leadBonus = weaponDef.leadBonus or 0
-		info.fixedLauncher = weaponDef.fixedLauncher
-		info.starburst = getStarburstWeapon(weaponDef)
-		info.verticalize = getVerticalizeWeapon(weaponDef)
 		-- Check for nuclear weapons (customParams.nuclear)
 		if info.isNuke then
 			info.type = "nuke"
@@ -1215,49 +1136,17 @@ local function SetupDisplayLists()
 			end
 		end)
 	end)
-
-	-- Nuclear trefoil (radiation symbol) display list
-	-- Consists of 3 fan blades at 120° intervals and a center hole
-	State.nuclearTrefoilList = glCreateList(function()
-		local innerRadius = 0.18 -- Center hole radius
-		local outerRadius = 0.85 -- Blade outer radius
-		local bladeAngle = rad(60) -- Each blade spans 60 degrees
-		local bladeSegments = 16
-
-		for blade = 0, 2 do
-			local baseAngle = blade * rad(120) - rad(90) -- Start at top, 120° apart
-			local startAngle = baseAngle - bladeAngle / 2
-			local step = bladeAngle / bladeSegments
-
-			glBeginEnd(GL_TRIANGLE_STRIP, function()
-				for i = 0, bladeSegments do
-					local angle = startAngle + i * step
-					local cosA, sinA = cos(angle), sin(angle)
-					glVertex(cosA * innerRadius, 0, sinA * innerRadius)
-					glVertex(cosA * outerRadius, 0, sinA * outerRadius)
-				end
-			end)
-		end
-	end)
 end
 
 local function DeleteDisplayLists()
 	glDeleteList(State.circleList)
 	glDeleteList(State.unitDiskList)
-	glDeleteList(State.nuclearTrefoilList)
-	for _, lists in pairs(State.bandLists) do
-		for i = 1, #lists do
-			glDeleteList(lists[i])
-		end
-	end
-	State.bandLists = {}
 	for _, prediction in pairs(State.starburstPredictions) do
 		local trajectoryList = prediction.trajectoryList
 		if trajectoryList and trajectoryList ~= 0 then
 			glDeleteList(trajectoryList)
 		end
 	end
-	ClearAoeTerrainCircleLists()
 end
 
 --------------------------------------------------------------------------------
@@ -1298,16 +1187,6 @@ local function ClearStarburstPredictions()
 		end
 	end
 	State.starburstPredictions = {}
-	ClearAoeTerrainCircleLists()
-end
-
--- Bombs and starburst missiles can land somewhere else for each unit; other weapons share one AoE per unit type
-local function CountAoeTargets(weaponInfos, unitCount)
-	local primary, secondary = weaponInfos.primary, weaponInfos.secondary
-	local isPerUnit = primary.isStarburst
-		or primary.type == "dropped"
-		or (secondary and (secondary.isStarburst or secondary.type == "dropped"))
-	return isPerUnit and unitCount or 1
 end
 
 local function UpdateSelection()
@@ -1320,8 +1199,8 @@ local function UpdateSelection()
 	State.hasSelection = false
 	State.isMonitoringStockpile = false
 	State.unitsToMonitorStockpile = {}
-	State.attackAimUnits = { aoeTargetCount = 0 }
-	State.manualAimUnits = { aoeTargetCount = 0 }
+	State.attackAimUnits = {}
+	State.manualAimUnits = {}
 	ClearStarburstPredictions()
 
 	local sel = spGetSelectedUnitsSorted()
@@ -1335,8 +1214,6 @@ local function UpdateSelection()
 				State.manualFireUnitID = GetBestUnitID(unitIDs, manualWeaponInfos.primary, true)
 				State.hasSelection = true
 			end
-			State.manualAimUnits.aoeTargetCount = State.manualAimUnits.aoeTargetCount
-				+ CountAoeTargets(manualWeaponInfos, #unitIDs)
 			for i = 1, #unitIDs do
 				State.manualAimUnits[#State.manualAimUnits + 1] =
 					{ unitID = unitIDs[i], weaponInfos = manualWeaponInfos }
@@ -1350,8 +1227,6 @@ local function UpdateSelection()
 				State.attackUnitID = GetBestUnitID(unitIDs, attackWeaponInfos.primary)
 				State.hasSelection = true
 			end
-			State.attackAimUnits.aoeTargetCount = State.attackAimUnits.aoeTargetCount
-				+ CountAoeTargets(attackWeaponInfos, #unitIDs)
 			for i = 1, #unitIDs do
 				State.attackAimUnits[#State.attackAimUnits + 1] =
 					{ unitID = unitIDs[i], weaponInfos = attackWeaponInfos }
@@ -1406,245 +1281,335 @@ end
 --------------------------------------------------------------------------------
 -- AOE
 --------------------------------------------------------------------------------
-local function GetRadiusForDamageLevel(aoe, damageLevel, edgeEffectiveness)
-	local denominator = 1 - (damageLevel * edgeEffectiveness)
-	if denominator == 0 then
-		return aoe
+-- Every blast area is one instance of a grid that the vertex shader lays over the terrain. The fragment shader draws
+-- the shape by the distance to the explosion, height included as in the engine's damage.
+local BLAST = { falloff = 0, solid = 1, juno = 2, nuke = 3, fire = 4, progress = 5 }
+local BLAST_FLOATS = 20
+local MAX_BLASTS = 512
+local MAX_GRID_CELLS = 128
+local MAX_GRID_VERTICES = 120000 -- of all blast areas together
+
+local blastVertexSource = [[
+#version 420
+#extension GL_ARB_uniform_buffer_object : require
+#extension GL_ARB_shading_language_420pack : require
+
+layout(location = 0) in vec4 centerRadius;
+layout(location = 1) in vec4 color;
+layout(location = 2) in vec4 shape; // style, edge effectiveness or inner radius, phase of the pulse, strength
+layout(location = 3) in vec4 surface; // on the sea floor, flat in the air, stockpile progress and its alpha
+layout(location = 4) in vec4 progressColor;
+
+uniform sampler2D heightmapTex;
+uniform float gridCells = 32.0;
+
+out vec3 v_offset;
+flat out float v_radius;
+flat out vec4 v_color;
+flat out vec4 v_shape;
+flat out vec4 v_progress; // color, alpha
+flat out float v_turn; // stockpile progress
+
+//__ENGINEUNIFORMBUFFERDEFS__
+
+const ivec2 CORNERS[6] = ivec2[6](
+	ivec2(0, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
+
+void main() {
+	v_radius = centerRadius.w;
+	v_color = color;
+	v_shape = shape;
+	v_progress = vec4(progressColor.rgb, surface.w);
+	v_offset = vec3(0.0);
+	v_turn = surface.z;
+	gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // outside the view
+
+	// The grid stays on the heightmap's own points, so the shape does not swim over the ground while it moves
+	int cells = int(gridCells);
+	float reach = centerRadius.w * 1.04 + 4.0;
+	float spacing = 8.0 * exp2(max(0.0, ceil(log2(2.0 * reach / (8.0 * (gridCells - 1.0))))));
+	int cell = gl_VertexID / 6;
+	vec2 origin = floor((centerRadius.xz - reach) / spacing);
+	vec2 cellStart = origin + vec2(cell % cells, cell / cells);
+	vec2 cellCenter = (cellStart + 0.5) * spacing;
+	if (distance(cellCenter, centerRadius.xz) > reach + 0.71 * spacing) return;
+
+	vec3 position;
+	position.xz = (cellStart + vec2(CORNERS[gl_VertexID % 6])) * spacing;
+	position.y = centerRadius.y;
+	if (surface.y < 0.5) {
+		position.y = textureLod(heightmapTex, heightmapUVatWorldPos(position.xz), 0.0).x;
+		if (surface.x < 0.5) position.y = max(position.y, 0.0);
+	}
+	v_offset = position - centerRadius.xyz;
+
+	// Lifted straight towards the camera: the ground's own, coarser triangles cannot cut into it, and it does not shift
+	vec3 toCamera = cameraViewInv[3].xyz - position;
+	float cameraDistance = length(toCamera);
+	float lift = min(8.0 + spacing + 0.004 * cameraDistance, 0.5 * cameraDistance);
+	gl_Position = cameraViewProj * vec4(position + toCamera * (lift / cameraDistance), 1.0);
+}
+]]
+
+local blastFragmentSource = [[
+#version 420
+#extension GL_ARB_uniform_buffer_object : require
+#extension GL_ARB_shading_language_420pack : require
+
+uniform float pixelScale = 1.0;
+uniform float time = 0.0;
+
+in vec3 v_offset;
+flat in float v_radius;
+flat in vec4 v_color;
+flat in vec4 v_shape;
+flat in vec4 v_progress; // color, alpha
+flat in float v_turn; // stockpile progress
+
+out vec4 fragColor;
+
+//__DEFINES__
+
+const float TAU = 6.2831853;
+
+float dist; // elmos from the center, over the ground's height too as damage does
+float pixel; // elmos per pixel
+
+// Coverage of a ring, its width in pixels
+float ring(float radius, float width) {
+	return clamp(0.5 * width * pixelScale + 0.5 - abs(dist - radius) / pixel, 0.0, 1.0);
+}
+
+float random(vec2 p) {
+	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(random(i), random(i + vec2(1.0, 0.0)), f.x),
+		mix(random(i + vec2(0.0, 1.0)), random(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// Three blades around a hub, 1 inside
+float trefoil(vec2 p, float blur) {
+	float r = length(p);
+	float angle = abs(mod(atan(p.y, p.x) + time * 0.5, TAU / 3.0) - TAU / 6.0);
+	float sides = (TAU / 12.0 - angle) * r;
+	float blades = min(sides, min(r - 0.27, 0.95 - r));
+	return smoothstep(-blur, blur, max(blades, 0.15 - r));
+}
+
+void main() {
+	float radius = v_radius;
+	int style = int(v_shape.x + 0.5);
+	float edge = v_shape.y;
+	float strength = v_shape.w;
+
+	dist = length(v_offset);
+	pixel = max(length(vec2(dFdx(dist), dFdy(dist))), 0.0001);
+	float r = dist / radius;
+	if (r > 1.0 + 3.0 * pixelScale * pixel / radius) discard;
+	float inside = clamp((radius - dist) / pixel + 0.5, 0.0, 1.0);
+
+	// A blast wave runs out from the center and fades behind its front
+	float phase = v_shape.z;
+	float front = 1.15 * (1.0 - (1.0 - phase) * (1.0 - phase));
+	float start = style == JUNO ? edge : 0.0;
+	float behind = front - (r - start) / (1.0 - start);
+	float wave = smoothstep(-0.02, 0.02, behind) * exp(-5.0 * max(behind, 0.0)) * (1.0 - phase * phase);
+	if (r < start) wave = 0.0;
+
+	vec3 rgb = v_color.rgb;
+	float fill;
+	float lines = 0.0;
+	float glow = exp((r - 1.0) * radius / max(0.10 * radius, 4.0 * pixel));
+
+	if (style == FALLOFF || style == NUKE) {
+		// the share of the damage dealt at this distance
+		float damage = clamp((1.0 - r) / (1.0 - edge * r), 0.0, 1.0);
+		fill = 0.06 + 0.3 * damage + 0.3 * wave;
+		for (int i = style == NUKE ? 3 : 4; i > 0; --i) {
+			float level = 0.2 * float(i);
+			float levelRadius = radius * (1.0 - level) / (1.0 - level * edge);
+			float room = smoothstep(3.0, 9.0, levelRadius / (pixel * pixelScale)); // no clutter when tiny on screen
+			lines = max(lines, ring(levelRadius, 1.2) * (0.35 + 0.4 * level + 0.5 * wave) * room);
+		}
+		if (style == NUKE) {
+			fill += 0.3 * trefoil(v_offset.xz / (0.52 * radius), 1.0 * pixel / (0.52 * radius));
+		}
+	} else if (style == JUNO) {
+		fill = r < edge ? 0.3 : 0.12 + 0.32 * wave;
+		lines = 0.6 * ring(edge * radius, 1.2);
+	} else if (style == FIRE) {
+		vec2 uv = v_offset.xz * 0.005;
+		vec2 flow = time * vec2(0.1, -0.1) + 0.1 * vec2(sin(time * 0.5), cos(time));
+		float clouds = 0.5 * noise(uv - flow) + 0.3 * noise(uv * 2.0 + flow * 1.5) + 0.4 * noise(uv * 4.0 + flow * 3.0);
+		float density = smoothstep(0.48, 0.72, clouds);
+		rgb = mix(rgb, vec3(1.0, 0.91, 0.29), 0.1 * density);
+		fill = mix(0.35, 0.5, density);
+	} else {
+		fill = 0.18 + 0.32 * wave;
+	}
+	fill = (fill + 0.22 * glow) * inside;
+	if (style == PROGRESS) fill = 0.0;
+
+	float rim = ring(radius - pixelScale * pixel, 2.0);
+	lines = style == PROGRESS ? 0.0 : max(lines, 0.9 * rim);
+
+	// thin dark edge, keeps the lines readable on bright ground
+	float shade = style == PROGRESS ? 0.0 : 0.4 * clamp(ring(radius - pixelScale * pixel, 4.0) - rim, 0.0, 1.0);
+
+	vec4 result = vec4(mix(rgb, vec3(0.0), shade / max(shade + fill, 0.001)), max(fill, shade));
+	vec3 lineColor = mix(rgb, vec3(1.0), 0.12 + 0.35 * wave);
+	float alpha = result.a + lines - result.a * lines;
+	result = vec4(mix(result.rgb, lineColor, lines / max(alpha, 0.001)), alpha);
+
+	// stockpile progress, clockwise from the north
+	if (v_progress.a > 0.0) {
+		float width = clamp(0.05 * radius / (pixel * pixelScale), 3.0, 8.0);
+		float bar = ring(radius - (2.5 + 0.5 * width) * pixelScale * pixel, width) * v_progress.a;
+		float turn = fract(atan(v_offset.x, -v_offset.z) / TAU);
+		vec3 barColor = turn < v_turn ? v_progress.rgb : vec3(0.35);
+		result = vec4(mix(result.rgb, barColor, bar), max(result.a, bar * 0.9));
+	}
+
+	fragColor = vec4(result.rgb, result.a * v_color.a * strength);
+}
+]]
+
+local blastShader, blastVBO, blastVAO
+local blastData = {}
+local blastCount = 0
+local largestBlast = 0
+
+local function CreateBlastRenderer()
+	local styles = {}
+	for name, style in pairs(BLAST) do
+		styles[#styles + 1] = "#define " .. name:upper() .. " " .. style
 	end
-	local radius = aoe * (1 - damageLevel) / denominator
-	if radius < 0 then
-		radius = 0
-	elseif radius > aoe then
-		radius = aoe
+	local parts = {
+		["//__ENGINEUNIFORMBUFFERDEFS__"] = LuaShader.GetEngineUniformBufferDefs(),
+		["//__DEFINES__"] = table.concat(styles, "\n"),
+	}
+	local shader = LuaShader({
+		vertex = blastVertexSource:gsub("//__%u+__", parts),
+		fragment = blastFragmentSource:gsub("//__%u+__", parts),
+		uniformInt = { heightmapTex = 0 },
+		uniformFloat = { gridCells = 32, pixelScale = 1, time = 0 },
+	}, "Attack AoE blast area")
+	if not shader:Initialize() then
+		return
 	end
-	return radius
+	blastVBO = gl.GetVBO(GL.ARRAY_BUFFER, true)
+	blastVAO = gl.GetVAO()
+	if not blastVBO or not blastVAO then
+		shader:Finalize()
+		return
+	end
+	blastVBO:Define(MAX_BLASTS, {
+		{ id = 0, name = "centerRadius", size = 4 },
+		{ id = 1, name = "color", size = 4 },
+		{ id = 2, name = "shape", size = 4 },
+		{ id = 3, name = "surface", size = 4 },
+		{ id = 4, name = "progressColor", size = 4 },
+	})
+	blastVAO:AttachInstanceBuffer(blastVBO)
+	blastShader = shader
 end
 
-local function GetAlphaFactorForRing(minAlpha, maxAlpha, index, phase, alphaMult, triggerTimes, blinkEachRing)
-	maxAlpha = maxAlpha or 1
-	alphaMult = alphaMult or 1
-	local waveDuration = Config.Animation.waveDuration
-	local fadeDuration = Config.Animation.fadeDuration
-	local result
-
-	-- First ring does not blink
-	if not blinkEachRing and index == 1 then
-		result = maxAlpha
-	elseif phase < waveDuration then
-		if phase >= triggerTimes[index] then
-			result = maxAlpha
-		else
-			result = minAlpha
-		end
-	else
-		local fadeProgress = (phase - waveDuration) / fadeDuration
-		result = lerp(maxAlpha, minAlpha, fadeProgress)
+local function DeleteBlastRenderer()
+	if blastShader then
+		blastShader:Finalize()
 	end
-
-	return result * alphaMult
-end
-
-local function DrawAoeShaderFill(shader, tx, ty, tz, color, aoe)
-	local circles = Cache.Calculated.unitCircles
-	local divs = Config.Render.circleDivs
-
-	shader:Activate()
-	shader:SetUniform("time", osClock())
-	shader:SetUniform("center", tx, tz)
-	shader:SetUniform("u_color", color[1], color[2], color[3], color[4])
-
-	glBeginEnd(GL_TRIANGLE_FAN, function()
-		glVertex(tx, ty, tz)
-
-		for i = 0, divs do
-			local cx = tx + (circles[i][1] * aoe)
-			local cz = tz + (circles[i][2] * aoe)
-			glVertex(cx, ty, cz)
-		end
-	end)
-
-	shader:Deactivate()
-	glColor(1, 1, 1, 1)
-end
-
-local function DrawUnitBand(innerRing, outerRing)
-	local circles = Cache.Calculated.unitCircles
-	for i = 0, Config.Render.circleDivs do
-		local unitCircle = circles[i]
-		glVertex(unitCircle[1] * outerRing, 0, unitCircle[2] * outerRing)
-		glVertex(unitCircle[1] * innerRing, 0, unitCircle[2] * innerRing)
+	if blastVBO then
+		blastVBO:Delete()
 	end
-end
-
-local function GetBandLists(innerFraction)
-	local lists = State.bandLists[innerFraction]
-	if not lists then
-		lists = {}
-		local bandCount = Config.Render.aoeDiskBandCount
-		local bandWidth = (1 - innerFraction) / bandCount
-		for idx = 1, bandCount do
-			local innerRing = innerFraction + bandWidth * (idx - 1)
-			lists[idx] = glCreateList(glBeginEnd, GL_TRIANGLE_STRIP, DrawUnitBand, innerRing, innerRing + bandWidth)
-		end
-		State.bandLists[innerFraction] = lists
-	end
-	return lists
-end
-
-local function DrawPulseBands(tx, ty, tz, color, alphaMult, radius, innerFraction, phase, blinkEachRing)
-	local triggerTimes = Cache.Calculated.diskWaveTriggerTimes
-	local maxAlpha = Config.Render.maxFilledCircleAlpha
-	local minAlpha = Config.Render.minFilledCircleAlpha
-	local lists = GetBandLists(innerFraction)
-	glPushMatrix()
-	glTranslate(tx, ty, tz)
-	glScale(radius, 1, radius)
-	for idx = 1, #lists do
-		SetGlColor(GetAlphaFactorForRing(minAlpha, maxAlpha, idx, phase, alphaMult, triggerTimes, blinkEachRing), color)
-		glCallList(lists[idx])
-	end
-	glPopMatrix()
-end
-
-local function DrawFilledAoeCircle(tx, ty, tz, aoe, alphaMult, phase, color, shader)
-	if shader then
-		DrawAoeShaderFill(shader, tx, ty, tz, color, aoe, phase)
-	else
-		DrawPulseBands(tx, ty, tz, color, alphaMult or 1, aoe, 0, phase)
-	end
-end
-
-local function DrawAoeDamageRings(tx, ty, tz, aoe, edgeEffectiveness, alphaMult, phase, color)
-	local damageLevels = Config.Render.ringDamageLevels
-	local triggerTimes = Cache.Calculated.ringWaveTriggerTimes
-	local minRingRadius = Config.General.minRingRadius
-
-	for ringIndex, damageLevel in ipairs(damageLevels) do
-		local ringRadius = GetRadiusForDamageLevel(aoe, damageLevel, edgeEffectiveness)
-		if ringRadius < minRingRadius then
-			return
-		end
-		local alphaFactor =
-			GetAlphaFactorForRing(damageLevel, damageLevel + 0.4, ringIndex, phase, alphaMult, triggerTimes)
-		SetGlColor(alphaFactor, color)
-		DrawCircle(tx, ty, tz, ringRadius)
+	if blastVAO then
+		blastVAO:Delete()
 	end
 end
 
 ---@param data IndicatorDrawData
-local function DrawAoe(data, baseColorOverride, targetOverride, ringAlphaMult, phaseOffset)
-	local color = baseColorOverride or data.colors.base
-	local target = targetOverride or data.target
-	local tx, ty, tz = target.x, target.y, target.z
-	local aoe, edgeEffectiveness = data.weaponInfo.aoe, data.weaponInfo.ee
-
-	glLineWidth(max(Config.Render.aoeLineWidthMult * aoe / data.distanceFromCamera, 0.5))
-	ringAlphaMult = ringAlphaMult or 1
-
-	local phase = State.pulsePhase + (phaseOffset or 0)
-	phase = phase - floor(phase)
-
-	if edgeEffectiveness == 1 or data.weaponInfo.shader then
-		DrawFilledAoeCircle(tx, ty, tz, aoe, ringAlphaMult, phase, color, data.weaponInfo.shader)
-	else
-		DrawAoeDamageRings(tx, ty, tz, aoe, edgeEffectiveness, ringAlphaMult, phase, color)
-	end
-
-	-- draw a max radius outline for clarity
-	SetGlColor(Config.Render.outerRingAlpha, color)
-	glLineWidth(screenLineWidthScale)
-	DrawCircle(tx, ty, tz, aoe)
-
-	glColor(1, 1, 1, 1)
-	glLineWidth(1)
-end
-
----@param data IndicatorDrawData
-local function DrawJunoArea(data)
-	local tx, ty, tz = data.target.x, data.target.y, data.target.z
-	local aoe = data.weaponInfo.aoe
-	local phase = State.pulsePhase - floor(State.pulsePhase)
+---@param falloff number edge effectiveness, or for a Juno the share of the radius that stays denied
+local function QueueBlast(data, target, style, falloff, strength, phaseOffset, progress, progressAlpha, progressColor)
+	local x, y, z = target.x, target.y, target.z
+	local radius = data.weaponInfo.aoe
 	local color = data.colors.base
-
-	local areaDenialRadius = Spring.GetGameRulesParam("juno_area_denial_radius") or 450 -- published by unit_juno_damage.lua
-
-	glPushMatrix()
-	glTranslate(tx, ty, tz)
-	glScale(areaDenialRadius, 1, areaDenialRadius)
-	SetGlColor(Config.Render.maxFilledCircleAlpha, color)
-	glCallList(State.unitDiskList)
-	glPopMatrix()
-
-	DrawPulseBands(tx, ty, tz, color, 1, aoe, areaDenialRadius / aoe, phase, true)
-
-	SetGlColor(Config.Render.outerRingAlpha, color)
-	glLineWidth(screenLineWidthScale)
-	DrawCircle(tx, ty, tz, aoe)
-	DrawCircle(tx, ty, tz, areaDenialRadius)
-
-	glColor(1, 1, 1, 1)
-	glLineWidth(1)
-end
-
----@param data IndicatorDrawData
-local function DrawStockpileProgress(data, buildPercent, barColor, bgColor)
-	local progressBarAlpha = StockpileStatus.progressBarAlpha
-	if progressBarAlpha == 0 then
+	if radius <= 0 or blastCount >= MAX_BLASTS then
+		return
+	end
+	if not blastShader then -- old hardware
+		SetGlColor(1, color)
+		glDrawGroundCircle(x, y, z, radius, Config.Render.circleDivs)
+		glColor(1, 1, 1, 1)
 		return
 	end
 
-	local dist = data.distanceFromCamera
-	local aoe = data.weaponInfo.aoe
-	local tx, ty, tz = data.target.x, data.target.y, data.target.z
-	local circles = Cache.Calculated.unitCircles
-	local divs = Config.Render.circleDivs
-	local isNuke = data.weaponInfo.isNuke
-
-	if not isNuke then
-		-- Draw regular filled circle for non-nuke stockpile weapons
-		SetGlColor(progressBarAlpha * 0.6, bgColor)
-		glPushMatrix()
-		glTranslate(tx, ty, tz)
-		glScale(aoe * 0.5, aoe * 0.5, aoe * 0.5)
-		glCallList(State.unitDiskList)
-		glPopMatrix()
+	local inWater = data.weaponInfo.waterWeapon
+	local groundY = spGetGroundHeight(x, z)
+	if not inWater then
+		groundY = max(groundY, 0)
 	end
+	local phase = State.pulsePhase + (phaseOffset or 0)
+	progressColor = progressColor or color
 
-	-- Draw outer progress ring
-	SetGlColor(progressBarAlpha, bgColor)
-	glLineWidth(max(Config.Render.aoeLineWidthMult * aoe / 2 / dist, 2))
+	local offset = blastCount * BLAST_FLOATS
+	local out = blastData
+	out[offset + 1], out[offset + 2], out[offset + 3], out[offset + 4] = x, y, z, radius
+	out[offset + 5], out[offset + 6], out[offset + 7], out[offset + 8] = color[1], color[2], color[3], color[4]
+	out[offset + 9], out[offset + 10], out[offset + 11] = style, falloff, phase - floor(phase)
+	out[offset + 12] = strength or 1
+	out[offset + 13] = inWater and 1 or 0
+	out[offset + 14] = y - groundY > radius * 0.8 and 1 or 0 -- too high above the ground to show on it
+	out[offset + 15], out[offset + 16] = progress or 0, progressAlpha or 0
+	out[offset + 17], out[offset + 18], out[offset + 19] = progressColor[1], progressColor[2], progressColor[3]
+	out[offset + 20] = 1
+	largestBlast = blastCount == 0 and radius or max(largestBlast, radius)
+	blastCount = blastCount + 1
+end
 
-	glPushMatrix()
-	glTranslate(tx, ty, tz)
-	glScale(aoe, aoe, aoe)
-
-	glCallList(State.circleList)
-
-	if buildPercent > 0 then
-		SetGlColor(progressBarAlpha, barColor)
-
-		local limit = floor(divs * buildPercent)
-		if limit > divs then
-			limit = divs
-		end
-
-		glBeginEnd(GL_LINE_STRIP, function()
-			for i = 0, limit do
-				local v = circles[i]
-				glVertex(v[1], 0, v[2])
-			end
-
-			if buildPercent < 1 then
-				local angle = tau * buildPercent
-				glVertex(cos(angle), 0, sin(angle))
-			end
-		end)
+local function DrawBlasts()
+	if blastCount == 0 then
+		return
 	end
+	local _, viewHeight = spGetViewGeometry()
+	local neededCells = ceil(2 * (largestBlast * 1.04 + 4) / 8) + 2
+	local affordableCells = floor(sqrt(MAX_GRID_VERTICES / (6 * blastCount)))
+	local gridCells = min(neededCells, max(affordableCells, 8), MAX_GRID_CELLS)
 
-	glPopMatrix()
+	blastVBO:Upload(blastData, nil, 0, 1, blastCount * BLAST_FLOATS)
+	glDepthTest(true)
+	gl.Culling(false)
+	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+	gl.Texture(0, "$heightmap")
+	blastShader:Activate()
+	blastShader:SetUniform("gridCells", gridCells)
+	blastShader:SetUniform("pixelScale", max(1, viewHeight / 1440))
+	blastShader:SetUniform("time", osClock() % (400 * pi)) -- where the shader's motions repeat
+	blastVAO:DrawArrays(GL.TRIANGLES, 6 * gridCells * gridCells, 0, blastCount)
+	blastShader:Deactivate()
+	gl.Texture(0, false)
+end
 
-	glColor(1, 1, 1, 1)
-	glLineWidth(1)
+---@param data IndicatorDrawData
+local function DrawAoe(data, targetOverride, strength, phaseOffset)
+	local weaponInfo = data.weaponInfo
+	local style = weaponInfo.type == "nuke" and BLAST.nuke
+		or weaponInfo.shader and BLAST.fire
+		or weaponInfo.ee == 1 and BLAST.solid
+		or BLAST.falloff
+	QueueBlast(data, targetOverride or data.target, style, weaponInfo.ee, strength, phaseOffset)
+end
+
+---@param data IndicatorDrawData
+local function DrawStockpileProgress(data, buildPercent, barColor)
+	local alpha = StockpileStatus.progressBarAlpha
+	if alpha > 0 and blastShader then
+		QueueBlast(data, data.target, BLAST.progress, 0, 1, 0, buildPercent, alpha, barColor)
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -1939,7 +1904,7 @@ local function DrawBallisticScatter(data)
 
 	local aimAngle = atan2(tx - ux, tz - uz)
 
-	DrawScatterShape(data, ux, uz, ty, aimAngle, spreadAngle, rMin, rMax, scatterAlphaFactor)
+	DrawScatterShape(data, ux, uz, aimAngle, spreadAngle, rMin, rMax, scatterAlphaFactor)
 
 	return scatterAlphaFactor
 end
@@ -1975,7 +1940,7 @@ local function DrawSectorScatter(data)
 
 	local aimAngle = atan2(tx - ux, tz - uz)
 
-	DrawScatterShape(data, ux, uz, ty, aimAngle, spreadAngle, rMin, rMax, 1)
+	DrawScatterShape(data, ux, uz, aimAngle, spreadAngle, rMin, rMax, 1)
 end
 
 --------------------------------------------------------------------------------
@@ -2106,7 +2071,7 @@ local function DrawWobbleScatter(data)
 	local minSpreadRadius = max(data.weaponInfo.aoe, 25)
 	local spreadAlphaFactor = GetSizeBasedAlpha(visualSpreadRadius, minSpreadRadius)
 
-	DrawScatterShape(data, ux, uz, ty, aimAngle, spreadAngle, rMin, rMax, spreadAlphaFactor)
+	DrawScatterShape(data, ux, uz, aimAngle, spreadAngle, rMin, rMax, spreadAlphaFactor)
 
 	return spreadAlphaFactor
 end
@@ -2171,6 +2136,8 @@ end
 --------------------------------------------------------------------------------
 -- DROPPED
 --------------------------------------------------------------------------------
+local bombTarget = {}
+
 ---@param data IndicatorDrawData
 local function DrawDropped(data)
 	local weaponInfo = data.weaponInfo
@@ -2203,7 +2170,8 @@ local function DrawDropped(data)
 		if y < 0 then
 			y = 0
 		end
-		DrawAoe(data, nil, { x = x, y = y, z = z }, ringAlphaMult, -salvoAnimationSpeed * i)
+		bombTarget.x, bombTarget.y, bombTarget.z = x, y, z
+		DrawAoe(data, bombTarget, ringAlphaMult, -salvoAnimationSpeed * i)
 	end
 	glColor(1, 1, 1, 1)
 	glLineWidth(1)
@@ -2215,7 +2183,7 @@ end
 ---@param data IndicatorDrawData
 local function DrawBallistic(data)
 	local scatterAlphaFactor = DrawBallisticScatter(data)
-	FadeColorInPlace(data.colors.base, 1 - scatterAlphaFactor)
+	FadeByScatter(data.colors.base, scatterAlphaFactor)
 	DrawAoe(data)
 end
 
@@ -2228,65 +2196,19 @@ end
 ---@param data IndicatorDrawData
 local function DrawWobble(data)
 	local scatterAlphaFactor = DrawWobbleScatter(data)
-	FadeColorInPlace(data.colors.base, 1 - scatterAlphaFactor)
+	FadeByScatter(data.colors.base, scatterAlphaFactor)
 	DrawAoe(data)
 end
 
 ---@param data IndicatorDrawData
 local function DrawJuno(data)
 	if not data.weaponInfo.isMiniJuno then
-		DrawJunoArea(data)
+		-- published by unit_juno_damage.lua
+		local areaDenialRadius = Spring.GetGameRulesParam("juno_area_denial_radius") or 450
+		QueueBlast(data, data.target, BLAST.juno, areaDenialRadius / data.weaponInfo.aoe)
 	else
 		DrawAoe(data)
 	end
-end
-
----@param data IndicatorDrawData
-local function DrawNuke(data)
-	local tx, ty, tz = data.target.x, data.target.y, data.target.z
-	local aoe = data.weaponInfo.aoe
-	local edgeEffectiveness = data.weaponInfo.ee
-	local color = data.colors.base
-	local phase = State.pulsePhase - floor(State.pulsePhase)
-
-	glLineWidth(max(Config.Render.aoeLineWidthMult * aoe / data.distanceFromCamera, 0.5))
-
-	-- Draw outer damage rings (skip the innermost ring at index 1)
-	local damageLevels = Config.Render.ringDamageLevels
-	local triggerTimes = Cache.Calculated.ringWaveTriggerTimes
-	local minRingRadius = Config.General.minRingRadius
-
-	for ringIndex, damageLevel in ipairs(damageLevels) do
-		if ringIndex > 1 then -- Skip innermost ring
-			local ringRadius = GetRadiusForDamageLevel(aoe, damageLevel, edgeEffectiveness)
-			if ringRadius >= minRingRadius then
-				local alphaFactor =
-					GetAlphaFactorForRing(damageLevel, damageLevel + 0.4, ringIndex, phase, 1, triggerTimes)
-				SetGlColor(alphaFactor, color)
-				DrawCircle(tx, ty, tz, ringRadius)
-			end
-		end
-	end
-
-	-- Draw outer AOE circle
-	SetGlColor(Config.Render.outerRingAlpha, color)
-	glLineWidth(screenLineWidthScale)
-	DrawCircle(tx, ty, tz, aoe)
-
-	-- Draw rotating nuclear trefoil symbol with pulsing opacity
-	-- Opacity synced with ring animation phase (0.4 ± 0.1)
-	-- Scale so outer edge of trefoil (0.85 * scale) is smaller than innermost ring (~26% of aoe)
-	local trefoilOpacity = 0.4 + 0.08 * sin(phase * tau)
-	SetGlColor(trefoilOpacity, color)
-	glPushMatrix()
-	glTranslate(tx, ty, tz)
-	glRotate(osClock() * 30, 0, 1, 0) -- Slow rotation: 30 degrees per second
-	glScale(aoe * 0.55, aoe * 0.55, aoe * 0.55)
-	glCallList(State.nuclearTrefoilList)
-	glPopMatrix()
-
-	glColor(1, 1, 1, 1)
-	glLineWidth(1)
 end
 
 local WeaponTypeHandlers = {
@@ -2298,7 +2220,6 @@ local WeaponTypeHandlers = {
 	wobble = DrawWobble,
 	dgun = DrawDGun,
 	juno = DrawJuno,
-	nuke = DrawNuke,
 }
 
 -- Drawn from the aiming unit, so never shared between units; all other types draw the same AoE for the same target
@@ -2325,6 +2246,7 @@ function widget:Initialize()
 		SetupUnitDef(unitDefID, unitDef)
 	end
 	SetupDisplayLists()
+	CreateBlastRenderer()
 	UpdateScreenScale()
 	UpdateSelection()
 end
@@ -2335,6 +2257,7 @@ end
 
 function widget:Shutdown()
 	DeleteDisplayLists()
+	DeleteBlastRenderer()
 	if type(napalmShader) == "table" then
 		napalmShader:Finalize()
 		napalmShader = nil
@@ -2387,7 +2310,7 @@ local function DrawSharedFadingAoe(sharedAoe, tx, ty, tz, distanceFromCamera)
 		aimData.target.x, aimData.target.z = tx, tz
 		aimData.target.y = weaponInfo.waterWeapon and ty or max(ty, 0)
 		SetAimColors(aimData, weaponInfo)
-		FadeColorInPlace(aimData.colors.base, 1 - scatterFade)
+		FadeByScatter(aimData.colors.base, scatterFade)
 		DrawAoe(aimData)
 	end
 end
@@ -2399,6 +2322,71 @@ local function ClearSharedAoe(sharedAoe)
 	for weaponInfo in pairs(sharedAoe.scatterFade) do
 		sharedAoe.scatterFade[weaponInfo] = nil
 	end
+end
+
+--------------------------------------------------------------------------------
+-- STARBURST TRAJECTORIES
+--------------------------------------------------------------------------------
+local function QueueTrajectory(prediction, weaponInfo)
+	local list = prediction.trajectoryList
+	if not list or list == 0 then
+		return
+	end
+	local drawColor = prediction.drawColor or {}
+	prediction.drawColor = drawColor
+	local emptiness = weaponInfo.hasStockpile and StockpileStatus.progressBarAlpha or 0
+	LerpColor(prediction.color, Config.Trajectory.colors.outOfRange, emptiness, drawColor)
+	State.trajectoryCount = State.trajectoryCount + 1
+	State.trajectories[State.trajectoryCount] = prediction
+end
+
+local function DrawTrajectoryPass(edgeColor, extraWidth, pixelScale, elmosPerPixel, cx, cy, cz)
+	local config = Config.Trajectory
+	local trajectories = State.trajectories
+	glLineWidth((config.lineWidth + extraWidth) * pixelScale)
+	for i = 1, State.trajectoryCount do
+		local prediction = trajectories[i]
+		SetGlColor(1, edgeColor or prediction.drawColor)
+		glCallList(prediction.trajectoryList)
+	end
+
+	glLineWidth((config.ringWidth + extraWidth) * pixelScale)
+	local dotScale = (config.dotRadius + extraWidth * 0.5) / config.ringRadius
+	local lastX, lastY, lastZ, lastColor
+	for i = 1, State.trajectoryCount do
+		local prediction = trajectories[i]
+		local last = prediction.pathCount
+		local x, y, z = prediction.pathX[last], prediction.pathY[last], prediction.pathZ[last]
+		-- units with one target share the ring
+		if x ~= lastX or y ~= lastY or z ~= lastZ or prediction.color ~= lastColor then
+			lastX, lastY, lastZ, lastColor = x, y, z, prediction.color
+			local radius = config.ringRadius * pixelScale * elmosPerPixel * distance3d(cx, cy, cz, x, y, z)
+			SetGlColor(1, edgeColor or prediction.drawColor)
+			glPushMatrix()
+			glTranslate(x, y, z)
+			glBillboard()
+			glRotate(90, 1, 0, 0) -- the lists lie flat on the ground
+			glScale(radius, radius, radius)
+			glCallList(State.circleList)
+			glScale(dotScale, dotScale, dotScale)
+			glCallList(State.unitDiskList)
+			glPopMatrix()
+		end
+	end
+end
+
+local function DrawTrajectories()
+	local _, viewHeight = spGetViewGeometry()
+	local pixelScale = max(1, viewHeight / 1440)
+	local elmosPerPixel = 2 * tan(rad(spGetCameraFOV()) * 0.5) / viewHeight -- one elmo away from the camera
+	local cx, cy, cz = spGetCameraPosition()
+	local config = Config.Trajectory
+
+	glDepthTest(false)
+	DrawTrajectoryPass(config.colors.edge, 2 * config.edgeWidth, pixelScale, elmosPerPixel, cx, cy, cz)
+	DrawTrajectoryPass(nil, 0, pixelScale, elmosPerPixel, cx, cy, cz)
+	glColor(1, 1, 1, 1)
+	glLineWidth(1)
 end
 
 local function DrawUnitAoe(
@@ -2424,7 +2412,11 @@ local function DrawUnitAoe(
 	if weaponInfos.secondary and dist > weaponInfo.range then
 		weaponInfo = weaponInfos.secondary
 	end
-	if not weaponInfo.mobile and not spGetUnitWeaponTestRange(aimingUnitID, weaponInfo.weaponNum, tx, ty, tz) then
+	if
+		not weaponInfo.mobile
+		and not weaponInfo.isStarburst -- shows its flight path up to where it reaches
+		and not spGetUnitWeaponTestRange(aimingUnitID, weaponInfo.weaponNum, tx, ty, tz)
+	then
 		return
 	end
 
@@ -2442,7 +2434,8 @@ local function DrawUnitAoe(
 	end
 	local cursorX, cursorZ = tx, tz
 	if weaponInfo.isStarburst then
-		tx, ty, tz = GetCachedStarburstTarget(
+		local inRange
+		tx, ty, tz, inRange = GetCachedStarburstTarget(
 			weaponInfo,
 			aimingUnitID,
 			tx,
@@ -2452,20 +2445,14 @@ local function DrawUnitAoe(
 			targetVelocityY,
 			targetVelocityZ
 		)
+		QueueTrajectory(State.starburstPredictions[aimingUnitID], weaponInfo)
+		if not inRange and not weaponInfo.mobile then
+			return
+		end
 		tx, ty, tz = ProjectImpactToSurface(tx, ty, tz, weaponInfo.waterWeapon)
 	end
 	aimData.target.x, aimData.target.y, aimData.target.z = tx, ty, tz
 	SetAimColors(aimData, weaponInfo)
-
-	local prediction = State.starburstPredictions[aimingUnitID]
-	local trajectoryList = prediction and prediction.trajectoryList
-	if weaponInfo.isStarburst and trajectoryList and trajectoryList ~= 0 then
-		SetGlColor(0.7, aimData.colors.base)
-		glLineWidth(max(1, screenLineWidthScale))
-		glCallList(trajectoryList)
-		glColor(1, 1, 1, 1)
-		glLineWidth(1)
-	end
 
 	DrawIndicator(aimData, sharedAoe, abs(tx - cursorX) < 1 and abs(tz - cursorZ) < 1)
 
@@ -2474,12 +2461,21 @@ local function DrawUnitAoe(
 		if numStockpiled > 0 then
 			buildPercent = 1
 		end
-		DrawStockpileProgress(aimData, buildPercent, weaponInfo.color or Config.Colors.aoe, Config.Colors.noStockpile)
+		DrawStockpileProgress(aimData, buildPercent, weaponInfo.color or Config.Colors.aoe)
+	end
+end
+
+-- After the units, which would cover the missiles' paths
+function widget:DrawWorld()
+	if State.trajectoryCount > 0 then
+		DrawTrajectories()
 	end
 end
 
 function widget:DrawWorldPreUnit()
 	State.isOverMinimap = false
+	State.trajectoryCount = 0
+	blastCount = 0
 	local weaponInfos, aimingUnitID, aimUnits, activeCommand = GetActiveUnitInfo()
 	if not weaponInfos then
 		ResetPulseAnimation()
@@ -2512,21 +2508,6 @@ function widget:DrawWorldPreUnit()
 
 	local cx, cy, cz = spGetCameraPosition()
 	local distanceFromCamera = distance3d(cx, cy, cz, tx, ty, tz)
-	local targetCount = 1
-	if Config.General.drawAoeForAllSelectedUnits then
-		if formationTargets then
-			targetCount = 0
-			for i = 1, #aimUnits do
-				if formationTargets[aimUnits[i].unitID] then
-					targetCount = targetCount + 1
-				end
-			end
-		else
-			targetCount = aimUnits.aoeTargetCount
-		end
-	end
-	SetAoeTerrainQuality(targetCount)
-
 	if Config.General.drawAoeForAllSelectedUnits then
 		local sharedAoe = State.sharedAoe
 		ClearSharedAoe(sharedAoe)
@@ -2577,6 +2558,7 @@ function widget:DrawWorldPreUnit()
 			true
 		)
 	end
+	DrawBlasts()
 end
 
 function widget:SelectionChanged(sel)

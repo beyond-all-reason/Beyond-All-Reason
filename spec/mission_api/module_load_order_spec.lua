@@ -13,7 +13,7 @@ local MODULE_PATHS = {
 	sounds = "luarules/mission_api/sounds.lua",
 	stages = "luarules/mission_api/stages.lua",
 	objectives = "luarules/mission_api/objectives.lua",
-	actionsDispatcher = "luarules/mission_api/actions_dispatcher.lua",
+	actionInvoker = "luarules/mission_api/action_invoker.lua",
 }
 
 -- Rebuilt per test, with the engine globals loadout reads while loading.
@@ -95,7 +95,7 @@ describe("mission_api module load order", function()
 		end)
 	end)
 
-	describe("actions_dispatcher", function()
+	describe("action_invoker", function()
 		-- It indexes ActionDefinitions directly, so loading it too early errors
 		-- outright. Actions only exists once a mission has been loaded, which is
 		-- why api_missions includes it at the end of loadMission rather than
@@ -103,7 +103,7 @@ describe("mission_api module load order", function()
 
 		it("errors when loaded before ActionDefinitions exists", function()
 			assert.has_error(function()
-				loadFresh(MODULE_PATHS.actionsDispatcher)
+				loadFresh(MODULE_PATHS.actionInvoker)
 			end)
 		end)
 
@@ -112,7 +112,7 @@ describe("mission_api module load order", function()
 			GG["MissionAPI"].Actions = {}
 
 			assert.has_no.errors(function()
-				loadFresh(MODULE_PATHS.actionsDispatcher)
+				loadFresh(MODULE_PATHS.actionInvoker)
 			end)
 		end)
 	end)

@@ -1520,9 +1520,7 @@ end
 function gadgetHandler:GameFramePost(frameNum)
 	callinDepth = 1 -- See notes on GameFrame.
 	tracyZoneBeginN("G:GameFramePost")
-	local list = self.GameFramePostList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.GameFramePostList) do
 		tracyZoneBeginN(g._tracyGameFramePostName)
 		g:GameFramePost(frameNum)
 		tracyZoneEnd()
