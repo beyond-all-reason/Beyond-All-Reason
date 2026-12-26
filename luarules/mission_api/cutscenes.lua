@@ -1,125 +1,130 @@
 ---
---- Cutscenes: a game pause while a video plays, or a scripted scene the mission plays out live.
+--- Cutscenes: a video the game pauses for, or a scripted scene the mission plays out live.
+--- One plays at a time; starting another ends it.
 ---
 
 local SYNC_ACTION_SKIPPABLE = "MissionCutsceneSkippable"
+local SOURCE = "cutscene"
 
--- The Player Input Lock widget follows this game rules param on every client.
-local INPUT_LOCK_PARAM = "playerInputLock"
+--- What a cutscene holds while it plays, handed over to the next one if that holds it too.
+local HOLD_ORDER = { "pause", "input", "radar" }
+local HOLDS = {
+	pause = {
+		take = function()
+			GG.GamePause.Pause(SOURCE)
+		end,
+		release = function()
+			GG.GamePause.Unpause(SOURCE)
+		end,
+	},
+	input = {
+		take = function()
+			GG["MissionAPI"].Modules.InputLock.Lock(SOURCE)
+		end,
+		release = function()
+			GG["MissionAPI"].Modules.InputLock.Unlock(SOURCE)
+		end,
+	},
+	radar = {
+		take = function()
+			GG.MissionRadar.Hide()
+		end,
+		release = function()
+			GG.MissionRadar.Show()
+		end,
+	},
+}
 
--- A replaced video still calls onVideoFinished, so count the videos and unpause after the last one ends.
-local playingVideoCount = 0
-local videoSkippable = false
-local playingCutsceneIDs = {} ---@type string[] oldest first
+---@class PlayingCutscene
+---@field cutsceneID string
+---@field skippable boolean
+---@field holds { pause: boolean?, input: boolean?, radar: boolean? }
+---@field endFrame integer? of a script; a video ends when its playback does
+
+local playing ---@type PlayingCutscene?
 local onCutsceneChanged ---@type fun(cutsceneID: string, started: boolean)?
 
----@type { cutsceneID: string, endFrame: integer, skippable: boolean, lockInput: boolean, hideRadar: boolean, lockBefore: any }?
-local playingScript
-
--- Esc skips what is on screen: a video over a script.
-local function sendCanSkip()
-	local canSkip
-	if playingVideoCount > 0 then
-		canSkip = videoSkippable
-	else
-		canSkip = playingScript ~= nil and playingScript.skippable
+---@param cutscene PlayingCutscene? nil when nothing plays next
+local function setPlaying(cutscene)
+	local last = playing
+	playing = cutscene
+	local held, holds = last and last.holds or {}, cutscene and cutscene.holds or {}
+	for _, name in ipairs(HOLD_ORDER) do
+		if holds[name] and not held[name] then
+			HOLDS[name].take()
+		elseif held[name] and not holds[name] then
+			HOLDS[name].release()
+		end
 	end
-	SendToUnsynced(SYNC_ACTION_SKIPPABLE, canSkip)
-end
-
-local function onVideoFinished()
-	local cutsceneID = table.remove(playingCutsceneIDs, 1)
-	playingVideoCount = playingVideoCount - 1
-	if playingVideoCount == 0 then
-		videoSkippable = false
-		GG.GamePause.Unpause("cutscene")
-	end
-	sendCanSkip()
+	SendToUnsynced(SYNC_ACTION_SKIPPABLE, cutscene ~= nil and cutscene.skippable)
 	if onCutsceneChanged then
-		onCutsceneChanged(cutsceneID, false)
+		if last then
+			onCutsceneChanged(last.cutsceneID, false)
+		end
+		if cutscene then
+			onCutsceneChanged(cutscene.cutsceneID, true)
+		end
 	end
 end
 
-local function finishScript()
-	local script = playingScript
-	if not script then
-		return
-	end
-	playingScript = nil
-	if script.lockInput then
-		Spring.SetGameRulesParam(INPUT_LOCK_PARAM, script.lockBefore)
-	end
-	if script.hideRadar then
-		GG.MissionRadar.Show()
-	end
-	sendCanSkip()
-	if onCutsceneChanged then
-		onCutsceneChanged(script.cutsceneID, false)
+--- Does nothing for a cutscene another one has replaced.
+---@param cutscene PlayingCutscene
+local function finishCutscene(cutscene)
+	if cutscene == playing then
+		setPlaying(nil)
 	end
 end
 
--- Runs unpaused; a new script ends the one playing.
+local function startVideo(cutsceneID, videoFile, skippable)
+	if not GG.VideoPlayback then
+		error(
+			"[Mission API] Video playback unavailable (api_video_playback.lua gadget not loaded), cannot play: "
+				.. videoFile
+		)
+	end
+
+	local cutscene = { cutsceneID = cutsceneID, skippable = skippable, holds = { pause = true } }
+	setPlaying(cutscene)
+	GG.VideoPlayback.Play(videoFile, function()
+		finishCutscene(cutscene)
+	end, skippable)
+end
+
 local function startScript(cutsceneID, script, skippable)
-	finishScript()
-	playingScript = {
+	if playing and not playing.endFrame then
+		GG.VideoPlayback.Stop()
+	end
+	setPlaying({
 		cutsceneID = cutsceneID,
+		skippable = skippable,
+		holds = { input = script.lockInput ~= false, radar = script.showRadar ~= true },
 		endFrame = Spring.GetGameFrame() + math.ceil(script.duration * Game.gameSpeed),
-		skippable = skippable == true,
-		lockInput = script.lockInput ~= false,
-		-- radar dots hide only while input is locked
-		hideRadar = script.lockInput ~= false and script.showRadar ~= true,
-		-- a lock the mission set before the scene stays after it
-		lockBefore = Spring.GetGameRulesParam(INPUT_LOCK_PARAM) or 0,
-	}
-	if playingScript.lockInput then
-		Spring.SetGameRulesParam(INPUT_LOCK_PARAM, 1)
-	end
-	if playingScript.hideRadar then
-		GG.MissionRadar.Hide()
-	end
-	sendCanSkip()
-	if onCutsceneChanged then
-		onCutsceneChanged(cutsceneID, true)
-	end
+	})
 end
 
 local function startCutscene(cutsceneID, skippable)
 	local cutscene = GG["MissionAPI"].Cutscenes[cutsceneID]
 	if cutscene.videoFile ~= nil then
-		if not GG.VideoPlayback then
-			error(
-				"[Mission API] Video playback unavailable (api_video_playback.lua gadget not loaded), cannot play: "
-					.. cutscene.videoFile
-			)
-		end
-
-		playingVideoCount = playingVideoCount + 1
-		playingCutsceneIDs[#playingCutsceneIDs + 1] = cutsceneID
-		videoSkippable = skippable == true
-		sendCanSkip()
-		GG.GamePause.Pause("cutscene")
-		GG.VideoPlayback.Play(cutscene.videoFile, onVideoFinished, skippable)
-		if onCutsceneChanged then
-			onCutsceneChanged(cutsceneID, true)
-		end
+		startVideo(cutsceneID, cutscene.videoFile, skippable == true)
 	else
-		startScript(cutsceneID, cutscene.script, skippable)
+		startScript(cutsceneID, cutscene.script, skippable == true)
 	end
 end
 
 local function skipCutscene()
-	if playingVideoCount > 0 then
-		if videoSkippable then
-			GG.VideoPlayback.Stop()
-		end
-	elseif playingScript and playingScript.skippable then
-		finishScript()
+	if not (playing and playing.skippable) then
+		return
+	end
+	if playing.endFrame then
+		finishCutscene(playing)
+	else
+		GG.VideoPlayback.Stop()
 	end
 end
 
 local function update(frame)
-	if playingScript and frame >= playingScript.endFrame then
-		finishScript()
+	if playing and playing.endFrame and frame >= playing.endFrame then
+		finishCutscene(playing)
 	end
 end
 

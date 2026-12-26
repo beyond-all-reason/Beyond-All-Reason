@@ -1,5 +1,5 @@
 local function unlockPlayerInput()
-	Spring.SetGameRulesParam('playerInputLock', 0)
+	GG['MissionAPI'].Modules.InputLock.Unlock('mission')
 end
 
 return {

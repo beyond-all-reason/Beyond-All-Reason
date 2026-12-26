@@ -12,25 +12,53 @@ function gadget:GetInfo()
 	}
 end
 
-if not gadgetHandler:IsSyncedCode() then
+-- Widgets read this to hide what they draw on radar dots.
+local HIDDEN_PARAM = "missionRadarHidden"
+
+if gadgetHandler:IsSyncedCode() then
+	function gadget:Initialize()
+		if not Spring.GetGameRulesParam("inMission") then
+			gadgetHandler:RemoveGadget()
+			return
+		end
+		Spring.SetGameRulesParam(HIDDEN_PARAM, 0)
+		GG.MissionRadar = {
+			Hide = function()
+				Spring.SetGameRulesParam(HIDDEN_PARAM, 1)
+			end,
+			Show = function()
+				Spring.SetGameRulesParam(HIDDEN_PARAM, 0)
+			end,
+		}
+	end
+
+	function gadget:GameOver()
+		Spring.SetGameRulesParam(HIDDEN_PARAM, 0)
+	end
+
+	function gadget:Shutdown()
+		GG.MissionRadar = nil
+	end
+
 	return
 end
 
--- Drawing only: an enemy out of the players' sight draws no icon and no minimap dot.
--- Sight and radar state stay as they are.
-
-local spIsUnitInLos = Spring.IsUnitInLos
+local spGetGameRulesParam = Spring.GetGameRulesParam
+local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
-local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitNoMinimap = Spring.GetUnitNoMinimap
+local spIsUnitInLos = Spring.IsUnitInLos
 local spSetUnitIconDraw = Spring.SetUnitIconDraw
 local spSetUnitNoMinimap = Spring.SetUnitNoMinimap
 
-local WATCHED_CALLINS = { "GameFrame", "UnitCreated", "UnitGiven", "UnitEnteredLos", "UnitLeftLos", "UnitDestroyed" }
+local WATCHED_CALLINS =
+	{ "PlayerChanged", "UnitCreated", "UnitGiven", "UnitEnteredLos", "UnitLeftLos", "UnitDestroyed" }
 
+-- Drawing only: sight and radar state are untouched.
 local hiding = false
-local watchers = {} ---@type table<integer, true> the players' alliances
 local hidden = {} ---@type table<integer, true> units this has hidden
 local pending = {} ---@type table<integer, true> units to look at next frame
+local myAllyTeamID, fullView = 0, false
 
 local function setWatching(watch)
 	for _, callinName in ipairs(WATCHED_CALLINS) do
@@ -42,93 +70,88 @@ local function setWatching(watch)
 	end
 end
 
-local function playerAllyTeams()
-	local out = {}
-	for _, playerID in ipairs(Spring.GetPlayerList()) do
-		local _, _, spectator, _, allyTeamID = Spring.GetPlayerInfo(playerID, false)
-		if not spectator then
-			out[allyTeamID] = true
-		end
-	end
-	return out
+local function isEnemyOutOfSight(unitID)
+	return not fullView and spGetUnitAllyTeam(unitID) ~= myAllyTeamID and not spIsUnitInLos(unitID, myAllyTeamID)
 end
 
-local function inSightOfPlayers(unitID)
-	local unitAlly = spGetUnitAllyTeam(unitID)
-	for allyTeamID in pairs(watchers) do
-		if allyTeamID ~= unitAlly and not spIsUnitInLos(unitID, allyTeamID) then
-			return false
-		end
+-- the game hides a dying unit's icon itself
+local function isDying(unitID)
+	if Spring.GetUnitIsDead(unitID) ~= false then
+		return true
 	end
-	return true
+	local moveType = Spring.GetUnitMoveTypeData(unitID) ---@type table?
+	return moveType ~= nil and moveType.aircraftState == "crashing"
 end
 
--- The sight unit hides its own icon.
-local function isSightUnit(unitID)
-	return GG.Sight ~= nil and spGetUnitDefID(unitID) == GG.Sight.UnitDefID
-end
-
-local function setHidden(unitID, hide)
-	if hide == (hidden[unitID] == true) then
-		return
+local function draw(unitID)
+	hidden[unitID] = nil
+	if Spring.ValidUnitID(unitID) and not isDying(unitID) then
+		spSetUnitIconDraw(unitID, true)
+		spSetUnitNoMinimap(unitID, false)
 	end
-	spSetUnitIconDraw(unitID, not hide)
-	spSetUnitNoMinimap(unitID, hide)
-	hidden[unitID] = hide or nil
 end
 
 local function refresh(unitID)
-	if not Spring.ValidUnitID(unitID) then
-		hidden[unitID] = nil
-		return
+	if hidden[unitID] then
+		if not Spring.ValidUnitID(unitID) or not isEnemyOutOfSight(unitID) then
+			draw(unitID)
+		end
+	-- already off the minimap: the game's, leave it
+	elseif Spring.ValidUnitID(unitID) and not spGetUnitNoMinimap(unitID) and isEnemyOutOfSight(unitID) then
+		hidden[unitID] = true
+		spSetUnitIconDraw(unitID, false)
+		spSetUnitNoMinimap(unitID, true)
 	end
-	setHidden(unitID, hiding and not isSightUnit(unitID) and not inSightOfPlayers(unitID))
 end
 
-local function hide()
-	if hiding then
-		return
-	end
-	hiding = true
-	watchers = playerAllyTeams()
-	setWatching(true)
+local function refreshAll()
+	local _
+	_, fullView = Spring.GetSpectatingState()
+	myAllyTeamID = spGetMyAllyTeamID()
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
 		refresh(unitID)
 	end
 end
 
-local function show()
-	if hiding then
-		setWatching(false)
+local function setHiding(hide)
+	hiding = hide
+	pending = {}
+	setWatching(hide)
+	if hide then
+		refreshAll()
+		return
 	end
-	hiding = false
-	for unitID in pairs(hidden) do
-		if Spring.ValidUnitID(unitID) then
-			setHidden(unitID, false)
-		end
+	local units = hidden
+	hidden = {}
+	for unitID in pairs(units) do
+		draw(unitID)
 	end
-	hidden, pending = {}, {}
 end
 
 function gadget:Initialize()
-	if not Spring.GetGameRulesParam("inMission") then
+	if not spGetGameRulesParam("inMission") then
 		gadgetHandler:RemoveGadget()
 		return
 	end
-	GG.MissionRadar = { Hide = hide, Show = show }
 	setWatching(false)
 end
 
--- Sight changes settle by the next frame.
+-- polled, so a rejoin or a reload picks it up
 function gadget:GameFrame()
-	if next(pending) == nil then
-		return
+	local hide = spGetGameRulesParam(HIDDEN_PARAM) == 1
+	if hide ~= hiding then
+		setHiding(hide)
+	elseif next(pending) ~= nil then
+		local units = pending
+		pending = {}
+		for unitID in pairs(units) do
+			refresh(unitID)
+		end
 	end
-	local units = pending
-	pending = {}
-	for unitID in pairs(units) do
-		refresh(unitID)
-	end
+end
+
+function gadget:PlayerChanged()
+	refreshAll()
 end
 
 function gadget:UnitCreated(unitID)
@@ -152,10 +175,13 @@ function gadget:UnitDestroyed(unitID)
 end
 
 function gadget:GameOver()
-	show()
+	if hiding then
+		setHiding(false)
+	end
 end
 
 function gadget:Shutdown()
-	show()
-	GG.MissionRadar = nil
+	if hiding then
+		setHiding(false)
+	end
 end

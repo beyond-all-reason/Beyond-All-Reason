@@ -20,6 +20,7 @@ local function loadGhostRadar(fullView)
 		shapes = {},
 		draws = 0,
 		removed = false,
+		radarHidden = 0,
 	}
 	local nextShape = 0
 	local env = SpecEnv.new({
@@ -54,6 +55,9 @@ local function loadGhostRadar(fullView)
 			end,
 			GetGameFrame = function()
 				return state.frame
+			end,
+			GetGameRulesParam = function(name)
+				return name == "missionRadarHidden" and state.radarHidden or nil
 			end,
 			GetUnitDefID = function()
 				return 1
@@ -175,6 +179,67 @@ describe("Ghost Radar GL4", function()
 		local draws = state.draws
 		advance(widget, state, 60, 0, 0)
 		assert.are.equal(draws, state.draws)
+	end)
+
+	it("hides its ghosts while a mission scene hides the radar dots", function()
+		local widget, state = loadGhostRadar()
+		widget:UnitEnteredLos(5, 2)
+		widget:UnitLeftLos(5, 2)
+
+		state.radarHidden = 1
+		advance(widget, state, 1, 0, 0)
+		assert.is_nil(onlyShape(state))
+		assert.is_true(state.callins.Update)
+
+		state.radarHidden = 0
+		advance(widget, state, 1, 0, 0)
+		assert.is_not_nil(onlyShape(state))
+	end)
+
+	it("adds no ghost during a scene, and adds it after", function()
+		local widget, state = loadGhostRadar()
+		state.radarHidden = 1
+		widget:UnitEnteredLos(5, 2)
+		widget:UnitLeftLos(5, 2)
+		assert.is_nil(onlyShape(state))
+		assert.is_true(state.callins.Update)
+
+		state.radarHidden = 0
+		advance(widget, state, 1, 0, 0)
+		assert.are.equal(2, onlyShape(state).teamID)
+	end)
+
+	it("clears older ghosts when a unit leaves sight first in a scene", function()
+		local widget, state = loadGhostRadar()
+		widget:UnitEnteredLos(5, 2)
+		widget:UnitLeftLos(5, 2)
+
+		state.radarHidden = 1
+		widget:UnitEnteredLos(6, 2)
+		widget:UnitLeftLos(6, 2)
+		advance(widget, state, 1, 0, 0)
+		assert.is_nil(onlyShape(state))
+
+		state.radarHidden = 0
+		advance(widget, state, 1, 0, 0)
+		local count = 0
+		for _ in pairs(state.shapes) do
+			count = count + 1
+		end
+		assert.are.equal(2, count)
+	end)
+
+	it("stops Update after a scene that leaves no ghost", function()
+		local widget, state = loadGhostRadar()
+		state.radarHidden = 1
+		widget:UnitEnteredLos(5, 2)
+		widget:UnitLeftLos(5, 2)
+		widget:UnitLeftRadar(5, 2)
+
+		state.radarHidden = 0
+		advance(widget, state, 1, 0, 0)
+		assert.is_nil(onlyShape(state))
+		assert.is_nil(state.callins.Update)
 	end)
 
 	it("removes itself when the shape API was replaced", function()

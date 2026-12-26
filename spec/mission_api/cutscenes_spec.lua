@@ -5,7 +5,7 @@ describe("mission_api.cutscenes", function()
 	local env, cutscenes, calls, onVideoFinished, frame, params, canSkip
 
 	before_each(function()
-		-- Included per test: the module counts the videos playing.
+		-- Included per test: the module knows what is playing.
 		env = MissionSpecEnv.new()
 		cutscenes = MissionSpecEnv.include(env, "luarules/mission_api/cutscenes.lua")
 		calls = {}
@@ -28,8 +28,14 @@ describe("mission_api.cutscenes", function()
 					replaced()
 				end
 			end,
+			-- Stopping a video finishes it.
 			Stop = function()
+				local finished = onVideoFinished --[[@as fun()?]]
 				calls[#calls + 1] = "Stop video"
+				onVideoFinished = nil
+				if finished then
+					finished()
+				end
 			end,
 		}
 		canSkip = nil
@@ -57,14 +63,17 @@ describe("mission_api.cutscenes", function()
 			end,
 		}
 		GG["MissionAPI"] = {
+			Modules = { InputLock = MissionSpecEnv.include(env, "luarules/mission_api/input_lock.lua") },
 			Cutscenes = {
 				intro = { videoFile = "videos/intro.webm" },
 				outro = { videoFile = "videos/outro.webm" },
 				landing = { script = { duration = 2 } },
 				briefing = { script = { duration = 2, showRadar = true } },
-				free = { script = { duration = 2, lockInput = false } },
+				free = { script = { duration = 2, lockInput = false, showRadar = true } },
+				watched = { script = { duration = 2, lockInput = false } },
 			},
 		}
+		calls = {} -- without the input lock's reset on load
 	end)
 
 	after_each(function()
@@ -90,10 +99,7 @@ describe("mission_api.cutscenes", function()
 		it("keeps the game paused until a video that replaced another one ends", function()
 			cutscenes.StartCutscene("intro")
 			cutscenes.StartCutscene("outro")
-			assert.are.same(
-				{ "Pause cutscene", "Play videos/intro.webm", "Pause cutscene", "Play videos/outro.webm" },
-				calls
-			)
+			assert.are.same({ "Pause cutscene", "Play videos/intro.webm", "Play videos/outro.webm" }, calls)
 
 			---@cast onVideoFinished -?
 			onVideoFinished()
@@ -122,7 +128,12 @@ describe("mission_api.cutscenes", function()
 			assert.are.same({ "playerInputLock 1", "Hide radar" }, calls)
 		end)
 
-		it("leaves input and radar dots alone with lockInput false", function()
+		it("leaves input alone with lockInput false", function()
+			cutscenes.StartCutscene("watched")
+			assert.are.same({ "Hide radar" }, calls)
+		end)
+
+		it("holds nothing with lockInput false and showRadar", function()
 			cutscenes.StartCutscene("free")
 			cutscenes.Update(160)
 			assert.are.same({}, calls)
@@ -160,17 +171,24 @@ describe("mission_api.cutscenes", function()
 		it("finishes the one playing when another starts", function()
 			cutscenes.StartCutscene("landing")
 			cutscenes.StartCutscene("briefing")
-			assert.are.same(
-				{ "playerInputLock 1", "Hide radar", "playerInputLock 0", "Show radar", "playerInputLock 1" },
-				calls
-			)
+			assert.are.same({ "playerInputLock 1", "Hide radar", "Show radar" }, calls)
+			cutscenes.Update(160)
+			assert.are.equal("playerInputLock 0", calls[#calls])
 		end)
 
-		it("keeps a lock the mission set before it", function()
-			params.playerInputLock = 1
+		it("leaves the mission's own lock as the mission set it, before or during the scene", function()
+			local inputLock = GG["MissionAPI"].Modules.InputLock
+			inputLock.Lock("mission")
 			cutscenes.StartCutscene("landing")
 			cutscenes.Update(160)
 			assert.are.equal(1, params.playerInputLock)
+
+			frame = 200
+			cutscenes.StartCutscene("landing")
+			inputLock.Unlock("mission")
+			assert.are.equal(1, params.playerInputLock)
+			cutscenes.Update(260)
+			assert.are.equal(0, params.playerInputLock)
 		end)
 
 		it("lets Esc skip it only if skippable", function()
@@ -178,25 +196,39 @@ describe("mission_api.cutscenes", function()
 			assert.is_true(canSkip)
 		end)
 
-		it("stays skippable after a video over it ends", function()
-			cutscenes.StartCutscene("landing", true)
-			cutscenes.StartCutscene("intro")
-			---@cast onVideoFinished -?
-			onVideoFinished()
-			assert.is_true(canSkip)
-		end)
-
-		it("skips a video over it first", function()
-			cutscenes.StartCutscene("landing", true)
+		it("ends when a video starts, and a video when it starts", function()
+			local changes = {}
+			cutscenes.CutsceneChanged(function(cutsceneID, started)
+				changes[#changes + 1] = cutsceneID .. (started and " started" or " ended")
+			end)
+			cutscenes.StartCutscene("landing")
 			cutscenes.StartCutscene("intro", true)
-			cutscenes.SkipCutscene()
+			assert.is_true(canSkip)
+			cutscenes.StartCutscene("free")
 			assert.are.same({
 				"playerInputLock 1",
 				"Hide radar",
 				"Pause cutscene",
+				"playerInputLock 0",
+				"Show radar",
 				"Play videos/intro.webm skippable",
 				"Stop video",
+				"Unpause cutscene",
 			}, calls)
+			assert.are.same({
+				"landing started",
+				"landing ended",
+				"intro started",
+				"intro ended",
+				"free started",
+			}, changes)
+		end)
+
+		it("stops a skippable video when skipped", function()
+			cutscenes.StartCutscene("intro", true)
+			cutscenes.SkipCutscene()
+			assert.are.equal("Unpause cutscene", calls[#calls])
+			assert.is_false(canSkip)
 		end)
 
 		it("reports its start and its end", function()

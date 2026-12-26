@@ -1,9 +1,8 @@
 ---
 --- Scripted cutscene test mission, for teams 'player' and 'enemy' of the mission API test start script.
 ---
---- A radar station sees three enemy tanks out of sight. At 4 s a skippable scripted cutscene runs
---- for 8 s: input is locked and the radar dots vanish; Esc ends it early. At 16 s a second one runs
---- for 4 s with showRadar: input is locked again, but the dots stay.
+--- At 4 s a skippable scene locks input for 8 s and hides the three radar dots to the east.
+--- At 16 s a second one locks input for 4 s and keeps the dots (showRadar).
 ---
 
 local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
