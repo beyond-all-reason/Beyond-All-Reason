@@ -26,6 +26,7 @@ return {
 		script = "Units/CORFAV.cob",
 		seismicsignature = 0,
 		selfdestructas = "tinyExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 600,
 		speed = 153,
 		trackoffset = -2,

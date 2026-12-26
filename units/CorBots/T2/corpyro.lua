@@ -24,6 +24,7 @@ return {
 		seismicsignature = 0,
 		selfdestructas = "pyroselfd",
 		selfdestructcountdown = 1,
+		separationdistance = 7,
 		sightdistance = 380,
 		speed = 82.5,
 		strafetoattack = true,

@@ -27,6 +27,7 @@ return {
 		script = "Units/ARMMARK.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 900,
 		sonardistance = 0,
 		speed = 40.5,

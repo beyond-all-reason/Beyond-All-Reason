@@ -1,4 +1,19 @@
 # December
+- Units with a small footprint (2x2) clump together less tightly
+- [Sumo, Phobos, Karkinos, Phalanx, Quickshot] 2x2 → 3x3 footprint
+- [Grunt] -3% DPS
+- [Instigator] 820 → 840 health, -5% DPS, 2300 → 2400 buildtime
+- [Pawn, Blitz] 1180 → 900 sprayangle
+- [Factories] Armada T1 factory metal costs lowered, to match Cortex costs. Cortex factories with opening animations reduced buildtime
+  - Armada bot lab 500m → 470m
+  - Armada veh plant 590m → 570m
+  - Armada air plant 650m → 630m
+  - Cortex bot lab 5000bt → 4800bt
+  - Cortex veh plant 5650bt → 5500bt
+- [Skater] 80 → 91 damage, 1.4s → 1.6s reloadtime (DPS unchanged, 1-shots Shuriken)
+- [SAM, Ferret] +50% buildtime
+- [T2 AA ships, Hover AA] Retargeting added
+- Gravity always set to 130, overriding map gravity
 - [Controls] Hold Shift and drag a queued building with the left mouse button to move it without changing the build order. Metal extractors and geothermal plants stay on their original spot.
 - [Tractor Beams Modoption] New experimental transport mode: Transports can carry multiple units based on size and load and unload them using a tractor beam.
 - [Controls] Quick Mex and Geo show a faint extractor at the cursor with a line to the snapped build position.

@@ -25,6 +25,7 @@ return {
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
 		sightdistance = 380,
+		separationdistance = 7,
 		speed = 50,
 		turninplace = true,
 		turninplaceanglelimit = 90,

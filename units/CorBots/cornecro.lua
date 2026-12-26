@@ -28,6 +28,7 @@ return {
 		script = "Units/CORNECRO.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallbuilderSelfd",
+		separationdistance = 6,
 		sightdistance = 430,
 		speed = 78,
 		stealth = true,

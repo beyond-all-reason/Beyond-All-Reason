@@ -3,7 +3,7 @@ return {
 		airsightdistance = 950,
 		buildangle = 8192,
 		buildpic = "ARMFERRET.DDS",
-		buildtime = 5000,
+		buildtime = 7500,
 		canrepeat = false,
 		cloakcost = 12,
 		collisionvolumeoffsets = "0 0 0",

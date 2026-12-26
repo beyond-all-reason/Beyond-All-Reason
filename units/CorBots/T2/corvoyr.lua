@@ -27,6 +27,7 @@ return {
 		script = "Units/CORVOYR.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 925,
 		speed = 38,
 		turninplace = true,

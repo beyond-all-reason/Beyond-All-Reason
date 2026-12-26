@@ -25,6 +25,7 @@ return {
 		script = "Units/ARMFLEA.cob",
 		seismicsignature = 0,
 		selfdestructas = "tinyexplosiongenericSelfd",
+		separationdistance = 3,
 		sightdistance = 600,
 		speed = 132,
 		turninplace = true,

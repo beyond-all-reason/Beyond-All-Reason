@@ -30,6 +30,7 @@ return {
 		script = "Units/legajamk.cob",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
+		separationdistance = 6,
 		sightdistance = 380,
 		speed = 35,
 		turninplace = true,

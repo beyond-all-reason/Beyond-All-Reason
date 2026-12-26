@@ -3,7 +3,7 @@ return {
 		buildangle = 1024,
 		builder = true,
 		buildpic = "CORLAB.DDS",
-		buildtime = 5000,
+		buildtime = 4800,
 		canmove = true,
 		collisionvolumeoffsets = "0 0 0",
 		collisionvolumescales = "93 92 87",
