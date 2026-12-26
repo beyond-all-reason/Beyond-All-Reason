@@ -269,6 +269,18 @@ describe("pve spawner gadget", function()
 			end)
 		end
 
+		it("gets angrier once for the death of a boss that is a beacon too, when another one is left", function()
+			start({ scav_boss_count = 2 }, nil, "scavengers")
+			local bossID = runToBoss()
+			assert.equal(2, table.count(pve.bossIDs))
+			local config = pve.config
+			local aggression, maxXP = pve.playerAggression, config.maxXP
+			game:destroyUnit(bossID, game.commanderID)
+			assert.is_false(pve.gameOver)
+			assert.near(aggression + config.angerBonus / config.spawnMultiplier, pve.playerAggression, 1e-6)
+			assert.near(maxXP * 1.01, config.maxXP, 1e-6)
+		end)
+
 		it("ends with the last boss: teams die once, and nothing is spawned afterwards but its egg", function()
 			local eggs = {}
 			start(nil, {

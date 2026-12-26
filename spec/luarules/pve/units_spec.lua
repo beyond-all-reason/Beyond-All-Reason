@@ -277,11 +277,12 @@ describe("pve units", function()
 			assert.is_nil(pve.replaceUnit(old, idOf(RAPTOR)))
 		end)
 
-		it("remove a unit that nothing can replace, for the type limit", function()
+		it("come also at their type limit", function()
 			local old = game:createUnit("armpw", 2000, 2000, PVE_TEAM)
 			game.typeLimits[idOf(RAPTOR)] = 0
-			assert.is_nil(pve.replaceUnit(old, idOf(RAPTOR)))
+			local new = pve.replaceUnit(old, idOf(RAPTOR)) --[[@as UnitID]]
 			assert.is_true(game.units[old].isDead)
+			assert.equal(RAPTOR, game.created[new].name)
 		end)
 	end)
 
@@ -421,6 +422,23 @@ describe("pve units", function()
 				end
 			end
 		)
+
+		it("are no longer of high value when they are gone", function()
+			newGame({}, "scavengers")
+			for i = 1, 9 do
+				game:createUnit("armsolar", 300 * i, 600, PLAYER_TEAM)
+			end
+			local fusions = {}
+			for i = 1, 3 do
+				fusions[i] = game:createUnit("armfus", 300 * i, 1600, PLAYER_TEAM)
+			end
+			game:destroyUnit(fusions[1])
+			game:transferUnit(fusions[2], PVE_TEAM)
+			local picked = shareOfTargets(3000)
+			assert.is_nil(picked[fusions[1]])
+			assert.is_nil(picked[fusions[2]])
+			assert.near(0.15 + 0.85 * 0.1, picked[fusions[3]] / 3000, 0.04)
+		end)
 
 		it("are found when nearly everything is neutral", function()
 			local neutral = {}

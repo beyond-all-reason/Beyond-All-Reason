@@ -284,10 +284,10 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field giveOrder fun(unitID: UnitID, cmdID: integer, x: number|nil, y: number|nil, z: number|nil, radius: number|nil, options: table|integer|nil): boolean the only caller of GiveOrderToUnit; keeps x and z on the map; without z, x is the value of a state; without x, no params
 ---@field getFreeSlots fun(mayUseReserve: boolean|nil): integer units that createUnit has room for under the unit cap
 ---@field hasFreeSlot fun(unitDefID: UnitDefID, mayUseReserve: boolean|nil): boolean whether createUnit has room for one: unit cap and type limit
----@field createUnit fun(unitDefID: UnitDefID, x: number, y: number, z: number, facing: integer|nil, mayUseReserve: boolean|nil): UnitID|nil the only caller of CreateUnit; nil at the type limit, at the unit cap, or when it died on creation; random facing when nil
+---@field createUnit fun(unitDefID: UnitDefID, x: number, y: number, z: number, facing: integer|nil, mayUseReserve: boolean|nil): UnitID|nil nil at the type limit, at the unit cap, or when it died on creation; random facing when nil
 ---@field killUnit fun(unitID: UnitID, selfDestruct: boolean, reclaimed: boolean): boolean the only caller of DestroyUnit; false when it is dead already
 ---@field takeUnit fun(unitID: UnitID): boolean the only caller of TransferUnit, for a mode that captures: the unit is on the PvE team when it returns true. It has had its mode.onUnitJoined by then. false when it is dead, or the PvE team is at its unit cap
----@field replaceUnit fun(unitID: UnitID, unitDefID: UnitDefID|nil): UnitID|nil for a mode, not in a callin: destroys a PvE unit and creates another at its place with its facing, or none when unitDefID is nil. The unit stays while the PvE team is at its unit cap, and is removed without another one at a type limit
+---@field replaceUnit fun(unitID: UnitID, unitDefID: UnitDefID|nil): UnitID|nil for a mode, not in a callin: destroys a PvE unit and creates another at its place with its facing, or none when unitDefID is nil. The unit stays while the PvE team is at its unit cap; a type limit does not count
 ---@field killQueued fun(unitID: UnitID): integer|nil visit of deathQueue, called by GameFrame: self-destructs a member of an expired squad
 ---@field isPveUnit fun(unitID: UnitID|nil): boolean alive and on the PvE team
 ---@field setPveXP fun(unitID: UnitID) random experience by boss anger; for wave units, turrets and burrows, called by who creates them

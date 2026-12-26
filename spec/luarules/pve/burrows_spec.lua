@@ -824,6 +824,20 @@ describe("pve burrows", function()
 			assert.same({ 0, 10, 20, 60 }, tries)
 		end)
 
+		it("counts the bosses that are burrows", function()
+			standInSearch(true)
+			pve.config.burrowSpawnRate = -1 -- one is always due
+			pve.minBurrows, pve.maxBurrows = 1, 1
+			local bossID = game:createUnit(HIVE, 3000, 3000, PVE_TEAM)
+			pve.burrows[bossID], pve.bossIDs[bossID] = true, true
+			game:runTo(300)
+			assert.same({}, tries)
+
+			pve.maxBurrows = 2
+			game:runTo(600)
+			assert.equal(1, #tries)
+		end)
+
 		it("has one try at a time", function()
 			newGame({
 				engine = {

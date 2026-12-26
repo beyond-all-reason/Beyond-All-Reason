@@ -106,14 +106,18 @@ return function(pve)
 		return pve.getFreeSlots(mayUseReserve) > 0 and not GG.UnitTypeLimits.IsAtLimit(pveTeamID, unitDefID)
 	end
 
+	local function createAlive(unitDefID, x, y, z, facing)
+		local unitID = CreateUnit(unitDefID, x, y, z, facing, pveTeamID)
+		if unitID and GetUnitIsDead(unitID) == false then -- another gadget can destroy it on creation
+			return unitID
+		end
+	end
+
 	function pve.createUnit(unitDefID, x, y, z, facing, mayUseReserve)
 		if not pve.hasFreeSlot(unitDefID, mayUseReserve) then
 			return nil
 		end
-		local unitID = CreateUnit(unitDefID, x, y, z, facing or mRandom(0, 3), pveTeamID)
-		if unitID and GetUnitIsDead(unitID) == false then -- another gadget can destroy it on creation
-			return unitID
-		end
+		return createAlive(unitDefID, x, y, z, facing or mRandom(0, 3))
 	end
 
 	function pve.killUnit(unitID, selfDestruct, reclaimed)
@@ -142,7 +146,7 @@ return function(pve)
 		---@cast z number
 		local facing = GetUnitBuildFacing(unitID)
 		pve.killUnit(unitID, true, true)
-		return unitDefID and pve.createUnit(unitDefID, x, y, z, facing, true)
+		return unitDefID and createAlive(unitDefID, x, y, z, facing) -- also at its type limit: the old one is gone
 	end
 
 	function pve.killQueued(unitID)

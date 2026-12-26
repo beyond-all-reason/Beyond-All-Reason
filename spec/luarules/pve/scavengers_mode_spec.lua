@@ -290,6 +290,15 @@ describe("pve scavenger mode", function()
 			assert.equal(1, #game:unitsOf(SCAVS, UNITS.byName.armsolar_scav.id))
 		end)
 
+		it("ends with the _scav unit also at its type limit", function()
+			local unitID = game:createUnit("armsolar", 600, 600, PLAYER)
+			game.units[unitID].capture = NEARLY_CAPTURED
+			game.typeLimits[UNITS.byName.armsolar_scav.id] = 0
+			run(SWEEP + MAX_SWAP_DELAY)
+			assert.is_true(isGone(unitID))
+			assert.equal(1, #game:unitsOf(SCAVS, UNITS.byName.armsolar_scav.id))
+		end)
+
 		it("ends with the life of a unit", function()
 			local unitID = game:createUnit("armsolar", 600, 600, PLAYER)
 			run(SWEEP)
@@ -430,6 +439,15 @@ describe("pve scavenger mode", function()
 				names[i] = unit.name
 			end
 			assert.same({ "armpw_scav", "mobile_mex_scav" }, names)
+		end)
+
+		it("are removed at the unit cap too when nothing replaces them", function()
+			local removed = game:createUnit("removed", 3000, 3000, SCAVS)
+			local other = game:createUnit("other", 3100, 3000, SCAVS)
+			game.maxUnits = 1
+			run(30 + MAX_SWAP_DELAY) -- the cap is read once per second
+			assert.is_true(isGone(removed))
+			assert.is_false(isGone(other))
 		end)
 
 		it("follow another override when they are captured", function()

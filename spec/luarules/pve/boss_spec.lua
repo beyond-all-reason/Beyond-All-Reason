@@ -135,10 +135,16 @@ describe("pve boss", function()
 	end)
 
 	it("comes at a random burrow, never at another boss, and may use the reserved unit slots", function()
+		local isBlocking = {}
 		newGame({
 			config = function(config)
 				config.bossRules.isBurrow = true
 			end,
+			engine = {
+				SetUnitBlocking = function(unitID, ...)
+					isBlocking[unitID] = { ... }
+				end,
+			},
 		})
 		pve.nTotalBosses = 200
 		local places, reserve = {}, 0
@@ -156,11 +162,20 @@ describe("pve boss", function()
 			assert.equal("test_boss", boss.name)
 			places[boss.x] = (places[boss.x] or 0) + 1
 			assert.is_true(pve.burrows[#game.created])
+			assert.same({ false, false }, isBlocking[#game.created]) -- it stands where the burrow is
+			game.units[#game.created].x = 100 -- it walks on: a boss at a boss would come there
 		end
 		assert.equal(60, reserve)
 		assert.is_true(places[1000] > 5 and places[2000] > 5 and places[3000] > 5)
 		assert.equal(60, places[1000] + places[2000] + places[3000])
 		assert.equal(0, #calls.startSearch)
+
+		for unitID in pairs(pve.burrows) do
+			pve.burrows[unitID] = pve.bossIDs[unitID]
+		end
+		pve.SpawnBoss() -- only bosses are left
+		assert.equal(60, pve.nSpawnedBosses)
+		assert.equal(1, #calls.startSearch)
 	end)
 
 	it("gets a squad, its health by tech anger, and is told to the interface", function()
@@ -254,7 +269,7 @@ describe("pve boss", function()
 		game.maxUnits = 100
 		game:runTo(105)
 		assert.equal(1, pve.nSpawnedBosses)
-		game:runTo(106 + 30)
+		game:runTo(106)
 		assert.equal(2, pve.nSpawnedBosses)
 		assert.equal(0, #calls.queueMinions)
 		game:runTo(1000)
