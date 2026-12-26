@@ -11,6 +11,7 @@ function widget:GetInfo()
 		license = "click button magic",
 		layer = 10,
 		enabled = true,
+		component = "replaybuttons",
 	}
 end
 
@@ -38,7 +39,7 @@ local speeds = { 0.5, 1, 2, 3, 4, 6, 8, 10, 15, 20 }
 local wPos = { x = 0.00, y = 0.145 }
 local isPaused = false
 local isActive = false
-local prevIsActive = false
+local prevIsActive = false -- as last drawn, so a change while hidden still updates the blur
 local sceduleUpdate = true
 local widgetScale = (0.5 + (vsx * vsy / 5700000))
 
@@ -180,6 +181,7 @@ function widget:DrawScreen()
 		if WG.guishader and prevIsActive ~= isActive then
 			WG.guishader.RemoveDlist("replaybuttons")
 		end
+		prevIsActive = isActive
 		return
 	end
 
@@ -209,13 +211,14 @@ function widget:DrawScreen()
 		end)
 		if WG.guishader then
 			-- forced: the new list can get the id of the one deleted above
-			WG.guishader.InsertDlist(backgroundGuishader, "replaybuttons", true)
+			WG.guishader.InsertDlist(backgroundGuishader, "replaybuttons", true, "Replay buttons")
 		end
 	end
 
 	if WG.guishader and isActive and prevIsActive ~= isActive then
-		WG.guishader.InsertDlist(backgroundGuishader, "replaybuttons")
+		WG.guishader.InsertDlist(backgroundGuishader, "replaybuttons", nil, "Replay buttons")
 	end
+	prevIsActive = isActive
 
 	if buttonsList then
 		gl.CallList(buttonsList)
@@ -295,7 +298,6 @@ function widget:MousePress(x, y, button)
 end
 
 function widget:Update(dt)
-	prevIsActive = isActive
 	isActive = #Spring.GetSelectedUnits() == 0
 
 	-- polled: a replay's pause is never broadcast, so GamePaused does not fire

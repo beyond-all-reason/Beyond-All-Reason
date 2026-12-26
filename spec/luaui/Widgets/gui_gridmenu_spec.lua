@@ -155,6 +155,7 @@ describe("Grid menu", function()
 			widgetHandler = {
 				RegisterUnitCommand = noop,
 				IsWidgetKnown = returns(false),
+				ModalAllows = returns(true),
 				actionHandler = {
 					AddAction = function(_, _, action, handler)
 						widget[action] = handler

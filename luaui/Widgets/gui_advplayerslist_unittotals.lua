@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -3,
 		enabled = false,
+		component = "unittotals",
 	}
 end
 
@@ -98,7 +99,7 @@ local function refreshUiDrawing()
 		guishaderList = glCreateList(function()
 			RectRound(left, bottom, right, top, elementCorner, 1, 0, 0, 1)
 		end)
-		WG.guishader.InsertDlist(guishaderList, "unittotals", true)
+		WG.guishader.InsertDlist(guishaderList, "unittotals", true, "AdvPlayersList Unit Totals")
 	end
 
 	if right - left >= 1 and top - bottom >= 1 then

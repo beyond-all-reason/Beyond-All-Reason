@@ -215,33 +215,46 @@ end
 actionHandler.CopyActionList = CopyActionList
 
 -- A handler returns true to take the key, or false, true when it ran and leaves the key to the others.
-local function TryAction(actionMap, cmd, optLine, optWords, isRepeat, release, actions, key, scanCode)
+-- muted: widgets whose handlers are passed over (actionHandler.mutedWidgets).
+local function TryAction(actionMap, cmd, optLine, optWords, isRepeat, release, actions, key, scanCode, muted)
 	local callInfoList = actionMap[cmd]
 	if callInfoList == nil then
 		return false
 	end
 	local shared = false
 	for _, callInfo in ipairs(callInfoList) do
-		--local widget = callInfo[1]
-		local func = callInfo[2]
-		local data = callInfo[3]
-		local callbacks = callInfo[4] and actions and CopyActionList(actions) or actions
-		local taken, ran = func(cmd, optLine, optWords, data, isRepeat, release, callbacks, key, scanCode)
-		if taken then
-			return true
+		if not (muted and muted[callInfo[1]]) then
+			local func = callInfo[2]
+			local data = callInfo[3]
+			local callbacks = callInfo[4] and actions and CopyActionList(actions) or actions
+			local taken, ran = func(cmd, optLine, optWords, data, isRepeat, release, callbacks, key, scanCode)
+			if taken then
+				return true
+			end
+			shared = shared or ran
 		end
-		shared = shared or ran
 	end
 	return false, shared
 end
 
-local function TryActionList(actionMap, actionsToTry, isRepeat, release, triggeringActions, key, scanCode, shared)
+local function TryActionList(
+	actionMap,
+	actionsToTry,
+	isRepeat,
+	release,
+	triggeringActions,
+	key,
+	scanCode,
+	shared,
+	muted
+)
 	for _, bAction in ipairs(actionsToTry) do
 		local cmd = bAction.command
 		local extra = bAction.extra
 		local words = string.split(extra)
 
-		local taken, ran = TryAction(actionMap, cmd, extra, words, isRepeat, release, triggeringActions, key, scanCode)
+		local taken, ran =
+			TryAction(actionMap, cmd, extra, words, isRepeat, release, triggeringActions, key, scanCode, muted)
 		if taken then
 			return true, bAction
 		end
@@ -269,8 +282,10 @@ function actionHandler:KeyAction(press, key, _, isRepeat, scanCode, actions, sha
 			return false
 		end
 
+		-- (a key press reaches no handler of a muted widget: the key goes on to its other actions. A release
+		-- and a typed command still do)
 		local actionSet = isRepeat and self.keyRepeatActions or self.keyPressActions
-		return TryActionList(actionSet, actions, isRepeat, false, actions, key, scanCode, shared)
+		return TryActionList(actionSet, actions, isRepeat, false, actions, key, scanCode, shared, self.mutedWidgets)
 	end
 
 	-- Release: prefer the action list captured at press time.

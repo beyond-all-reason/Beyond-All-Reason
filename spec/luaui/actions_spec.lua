@@ -34,6 +34,42 @@ describe("luaui actions", function()
 		assert.are.equal(actions[2], action)
 	end)
 
+	it("passes a key press over the handlers of a muted widget, and on to the next action", function()
+		local hiddenPanel = { whInfo = { layer = 0 } }
+		local ran = {}
+		actionHandler:AddAction(hiddenPanel, "gridmenu_key", function()
+			ran[#ran + 1] = "gridmenu_key"
+			return true
+		end, nil, "p")
+		actionHandler:AddAction(widget, "selectbox", function()
+			ran[#ran + 1] = "selectbox"
+			return true
+		end, nil, "p")
+		local actions = bound("gridmenu_key 2 1", "selectbox")
+		actionHandler.mutedWidgets = { [hiddenPanel] = true }
+
+		local taken, action = actionHandler:KeyAction(true, 97, nil, false, 4, actions)
+
+		assert.is_true(taken)
+		assert.are.equal(actions[2], action)
+		assert.are.same({ "selectbox" }, ran)
+	end)
+
+	it("still gives a muted widget its key release and its typed command", function()
+		local hiddenPanel = { whInfo = { layer = 0 } }
+		local ran = {}
+		actionHandler:AddAction(hiddenPanel, "peek", function(_, _, _, _, _, release)
+			ran[#ran + 1] = release and "release" or "text"
+			return true
+		end, nil, "rt")
+		actionHandler.mutedWidgets = { [hiddenPanel] = true }
+
+		actionHandler:KeyAction(false, 97, nil, false, 4, bound("peek"))
+		actionHandler:TextAction("peek")
+
+		assert.are.same({ "release", "text" }, ran)
+	end)
+
 	it("returns no action when no handler took the key press", function()
 		actionHandler:AddAction(widget, "gridmenu_key", function()
 			return false

@@ -2036,6 +2036,9 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 	wh.ModalAllows = function(_, owner)
 		return self:ModalAllows(owner)
 	end
+	wh.IsComponentHidden = function(_, name)
+		return self:IsComponentHidden(name)
+	end
 	wh.GetModalRevision = function(_)
 		return self:GetModalRevision()
 	end
@@ -2067,6 +2070,15 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 		end
 		wh.ShowInterface = function(_, reason)
 			return self:ShowInterface(reason)
+		end
+		wh.HideComponents = function(_, reason, names, allExcept)
+			if retiredWidgets[widget] then
+				return false
+			end
+			return self:HideComponents(widget, reason, names, allExcept)
+		end
+		wh.ShowComponents = function(_, reason)
+			return self:ShowComponents(reason)
 		end
 		wh.LockKeyboard = function(_, reason, pass)
 			if retiredWidgets[widget] then
@@ -2170,6 +2182,8 @@ function widgetHandler:FinalizeWidget(widget, filename, basename)
 		wi.enabled = info.enabled or false
 		wi.hidden = info.hidden or false
 		wi.modalExempt = info.modalExempt or false
+		wi.component = info.component
+		wi.hidesItself = info.hidesItself or false
 		wi.replaces = info.replaces
 		wi.unsafe = info.unsafe or false
 		wi.depends = info.depends
@@ -2573,6 +2587,7 @@ function widgetHandler:InsertWidgetRaw(widget)
 	self:ApplyModalExempt(widget)
 
 	ArrayInsert(self.widgets, true, widget)
+	self:ApplyHiddenComponents()
 	for _, listname in ipairs(callInLists) do
 		local func = widget[listname]
 		if type(func) == "function" then
@@ -3113,7 +3128,23 @@ end
 --  then it still reaches the widgets (never the keybinds), so the window can answer it.
 --  The lock lifts once the last reason is released.
 --
---  Hiding and locking are for game widgets only. Both are released when the widget that
+--  Single panels can be hidden instead, leaving the player in control: the rest of the interface
+--  stays and clicks still reach the map. A panel names its component in GetInfo:
+--      component = "buildmenu",
+--  and a caller hides components by name, or all but some:
+--      widgetHandler:HideComponents("tutorial", { "buildmenu", "minimap" })
+--      widgetHandler:HideComponents("tutorial", { "chat" }, true)
+--      widgetHandler:ShowComponents("tutorial")
+--  A hidden panel loses the filtered call-ins above and its keybinds do nothing; a drag it had going
+--  still gets its release, to finish or to drop. Its Update and DefaultCommand still run, so outside
+--  the filtered call-ins it must not react to the mouse (tooltip, cursor, sound, hover state, orders)
+--  nor own the text input while widgetHandler:ModalAllows(widget) is false. Its blur and its area
+--  tooltips go with it when it names itself as their owner (WG.guishader.Insert*) and its component
+--  (WG.tooltip.AddTooltip). A panel that has to keep those call-ins and keybinds adds
+--      hidesItself = true,
+--  and asks widgetHandler:IsComponentHidden("chat") itself. Windows and the menu buttons never hide.
+--
+--  Hiding and locking are for game widgets only. All are released when the widget that
 --  asked goes away, and at game over.
 --  (widgets with handler = true pass themselves first, as with RegisterModalWindow)
 --
@@ -3150,6 +3181,19 @@ local interfaceAllowedNames = {} -- union of the names every active reason keeps
 -- which draws their quit dialog (insertRenderDlist); it still hides the blur of hidden widgets
 local INTERFACE_ALWAYS_KEEP = { "Top Bar Buttons", "GUI Shader" }
 
+-- Hiding by component: only the panels that name one of the hidden components (GetInfo component)
+-- stop drawing and taking input. Everything else stays, and clicks still reach the map.
+local componentHide = {
+	requests = {}, -- reason -> { owner = widget that asked, names = set of component names, allExcept = boolean }
+	widgets = {}, -- widget -> true, the hidden ones
+	names = {}, -- component -> true, the hidden ones a running widget names
+	filtering = false, -- whether a widget is hidden
+	kept = {}, -- INTERFACE_ALWAYS_KEEP as a set
+}
+for _, name in ipairs(INTERFACE_ALWAYS_KEEP) do
+	componentHide.kept[name] = true
+end
+
 -- Keyboard lock, checked in KeyPress before the text owner and the action handler.
 local keyboardLockReasons = {} -- reason -> { owner, keys = set of key codes, actions = set of action names }
 local keyboardLocked = false
@@ -3159,25 +3203,32 @@ local keyboardSwallowed = {} -- scanCode -> what the lock kept the press from: "
 -- added to every lock, so the player always has the quit dialog
 local KEYBOARD_ALWAYS_PASS = { KEYSYMS.ESCAPE, "quitmenu" }
 
--- The single question every filtered call-in asks. Kept cheap: two upvalue reads
--- when nothing is hiding anything.
-local function allowedWidget(widget)
-	if interfaceHidden then
-		local info = widget.whInfo
-		if interfaceAllowedNames[info.name] then
-			return true
-		end
-		-- a widget taking another's place (GetInfo replaces) is kept where that one would be
-		local replaces = info.replaces
-		if type(replaces) == "table" then
-			for i = 1, #replaces do
-				if interfaceAllowedNames[replaces[i]] then
-					return true
-				end
+-- The single question every filtered call-in asks. Kept cheap: a table read and two upvalue
+-- reads when nothing is hiding anything.
+-- Whether a widget goes by one of the names: its own, or that of a widget it takes the place of
+-- (GetInfo replaces), which is kept where that one would be.
+local function namedIn(names, info)
+	if names[info.name] then
+		return true
+	end
+	local replaces = info.replaces
+	if type(replaces) == "table" then
+		for i = 1, #replaces do
+			if names[replaces[i]] then
+				return true
 			end
-			return false
 		end
-		return replaces ~= nil and interfaceAllowedNames[replaces] == true
+		return false
+	end
+	return replaces ~= nil and names[replaces] == true
+end
+
+local function allowedWidget(widget)
+	if componentHide.widgets[widget] then
+		return false
+	end
+	if interfaceHidden then
+		return namedIn(interfaceAllowedNames, widget.whInfo)
 	end
 	return (not modalActive) or (modalAllowed[widget] == true)
 end
@@ -3189,6 +3240,49 @@ local function ModalAllowWidget(widget, allowed)
 	end
 end
 
+local function componentRequested(component)
+	for _, request in pairs(componentHide.requests) do
+		if (request.names[component] == true) ~= request.allExcept then
+			return true
+		end
+	end
+	return false
+end
+
+-- Works out which running widgets the requests hide. Never the ones every hide keeps, nor a window:
+-- an open window that does not draw would still hide the interface behind it.
+local function resolveHiddenComponents(handler)
+	local widgets, names = {}, {}
+	local filtering = false
+	for _, w in ipairs(handler.widgets) do
+		local info = w.whInfo
+		local component = info.component
+		if
+			component
+			and not modalWindows[w]
+			and not namedIn(componentHide.kept, info)
+			and componentRequested(component)
+		then
+			names[component] = true
+			if not info.hidesItself then
+				widgets[w] = true
+				filtering = true
+			end
+		end
+	end
+	componentHide.widgets, componentHide.names, componentHide.filtering = widgets, names, filtering
+	handler.actionHandler.mutedWidgets = filtering and widgets or nil -- their keybinds do nothing meanwhile
+	-- cached visibility elsewhere (the guishader stencil) has to be rebuilt
+	modalRevision = modalRevision + 1
+end
+
+-- Called when the running widgets or the windows among them change, which the requests outlast.
+function widgetHandler:ApplyHiddenComponents()
+	if next(componentHide.requests) ~= nil then
+		resolveHiddenComponents(self)
+	end
+end
+
 function widgetHandler:RegisterModalWindow(widget, isOpen)
 	if type(isOpen) ~= "function" then
 		spLog("barwidgets.lua", LOG.ERROR, "RegisterModalWindow: expected an is-open function")
@@ -3196,12 +3290,14 @@ function widgetHandler:RegisterModalWindow(widget, isOpen)
 	end
 	modalWindows[widget] = isOpen
 	ModalAllowWidget(widget, true)
+	self:ApplyHiddenComponents()
 	return true
 end
 
 function widgetHandler:DeregisterModalWindow(widget)
 	modalWindows[widget] = nil
 	ModalAllowWidget(widget, modalExempt[widget] == true)
+	self:ApplyHiddenComponents()
 end
 
 -- Called from InsertWidgetRaw, which is defined above this block and so reaches the
@@ -3270,6 +3366,45 @@ end
 
 function widgetHandler:IsInterfaceHidden()
 	return interfaceHidden
+end
+
+---Hide the panels of the named components, until the same reason is released. The rest of the interface
+---stays, and clicks that no widget takes still reach the map.
+---@param owner table? the widget asking; its removal releases the reason
+---@param reason string caller-chosen key; pass the same one to ShowComponents
+---@param names string[]? component names, as the panels give them in GetInfo
+---@param allExcept boolean? hide every component but the ones named
+function widgetHandler:HideComponents(owner, reason, names, allExcept)
+	if type(reason) ~= "string" then
+		spLog("barwidgets.lua", LOG.ERROR, "HideComponents: expected a reason name")
+		return false
+	end
+	local set = {}
+	for _, name in ipairs(names or {}) do
+		set[name] = true
+	end
+	componentHide.requests[reason] = { owner = owner, names = set, allExcept = allExcept == true }
+	resolveHiddenComponents(self)
+	return true
+end
+
+---Release one reason. A component comes back once no reason hides it.
+---@param reason string
+function widgetHandler:ShowComponents(reason)
+	if componentHide.requests[reason] == nil then
+		return false
+	end
+	componentHide.requests[reason] = nil
+	resolveHiddenComponents(self)
+	return true
+end
+
+---Whether a running panel's component is hidden. For a panel that hides itself (GetInfo hidesItself)
+---and for code that knows the component, not the widget.
+---@param name string
+---@return boolean
+function widgetHandler:IsComponentHidden(name)
+	return componentHide.names[name] == true
 end
 
 local function rebuildKeyboardLock()
@@ -3365,11 +3500,19 @@ function widgetHandler:ForgetWidgetState(widget)
 			locked = true
 		end
 	end
+	for reason, request in pairs(componentHide.requests) do
+		if request.owner == widget then
+			componentHide.requests[reason] = nil
+		end
+	end
 	if hid then
 		rebuildInterfaceAllowed()
 	end
 	if locked then
 		rebuildKeyboardLock()
+	end
+	if componentHide.filtering or next(componentHide.requests) ~= nil then
+		resolveHiddenComponents(self)
 	end
 end
 
@@ -3382,6 +3525,10 @@ local function releaseInputLocks()
 	if next(keyboardLockReasons) ~= nil then
 		keyboardLockReasons = {}
 		rebuildKeyboardLock()
+	end
+	if next(componentHide.requests) ~= nil then
+		componentHide.requests = {}
+		resolveHiddenComponents(widgetHandler)
 	end
 end
 
@@ -3408,10 +3555,17 @@ end
 
 -- Whether a widget is drawing and taking input right now, whether it is a window
 -- or an outright hide that is covering it. A nil widget (e.g. an unowned guishader
--- region) counts as not allowed, which is the wanted default.
+-- region) counts as not allowed, which is the wanted default; with only components
+-- hidden it is allowed, as it belongs to none.
 function widgetHandler:ModalAllows(widget)
 	if not (modalActive or interfaceHidden) then
-		return true
+		if not componentHide.filtering then
+			return true
+		end
+		if type(widget) == "string" then
+			widget = self:FindWidget(widget)
+		end
+		return widget == nil or not componentHide.widgets[widget]
 	end
 	if type(widget) == "string" then
 		widget = self:FindWidget(widget)
@@ -3853,9 +4007,10 @@ function widgetHandler:DrawScreen()
 	if not Spring.IsGUIHidden() then
 		if not self.chobbyInterface then
 			local list = self.DrawScreenList
+			local filtering = modalActive or interfaceHidden or componentHide.filtering
 			for i = #list, 1, -1 do
 				local w = list[i]
-				if not (modalActive or interfaceHidden) or allowedWidget(w) then
+				if not filtering or allowedWidget(w) then
 					tracyZoneBeginN(w._tracyDrawScreenName)
 					w:DrawScreen()
 					tracyZoneEnd()
@@ -4334,8 +4489,9 @@ end
 -- local helper (not a real call-in)
 function widgetHandler:WidgetAt(x, y)
 	tracyZoneBeginN("W:WidgetAt")
+	local filtering = modalActive or interfaceHidden or componentHide.filtering
 	for _, w in ipairs(self.IsAboveList) do
-		if (not (modalActive or interfaceHidden) or allowedWidget(w)) and w:IsAbove(x, y) then
+		if (not filtering or allowedWidget(w)) and w:IsAbove(x, y) then
 			tracyZoneEnd()
 			return w
 		end
@@ -4348,8 +4504,11 @@ function widgetHandler:MousePress(x, y, button)
 	tracyZoneBeginN("W:MousePress")
 	self.hotkeyEvents.mouse()
 	if self.mouseOwner then
-		-- unfiltered: a drag that started before the window opened has to finish
-		self.mouseOwner:MousePress(x, y, button)
+		-- unfiltered: a drag that started before the window opened has to finish; of a panel hidden as a
+		-- component it does so on its release, and another button pressed meanwhile is not its to take
+		if not componentHide.widgets[self.mouseOwner] then
+			self.mouseOwner:MousePress(x, y, button)
+		end
 	else
 		for _, w in ipairs(self.MousePressList) do
 			if allowedWidget(w) then
@@ -4518,8 +4677,9 @@ end
 
 function widgetHandler:GetTooltip(x, y)
 	tracyZoneBeginN("W:GetTooltip")
+	local filtering = modalActive or interfaceHidden or componentHide.filtering
 	for _, w in ipairs(self.GetTooltipList) do
-		if (not (modalActive or interfaceHidden) or allowedWidget(w)) and w:IsAbove(x, y) then
+		if (not filtering or allowedWidget(w)) and w:IsAbove(x, y) then
 			local tip = w:GetTooltip(x, y)
 			if type(tip) == "string" and #tip > 0 then
 				tracyZoneEnd()

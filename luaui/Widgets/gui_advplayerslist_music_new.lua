@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -3,
 		enabled = true,
+		component = "music",
 	}
 end
 
@@ -785,7 +786,7 @@ local function refreshUiDrawing()
 		guishaderList = glCreateList(function()
 			RectRound(left, bottom, right, top, elementCorner, 1, 0, 0, 1)
 		end)
-		WG.guishader.InsertDlist(guishaderList, "music", true)
+		WG.guishader.InsertDlist(guishaderList, "music", true, "AdvPlayersList Music Player New")
 	end
 
 	local trackname
@@ -883,7 +884,7 @@ local function refreshUiDrawing()
 	end
 	if WG.tooltip ~= nil and trackname then
 		if trackname and trackname ~= "" then
-			WG.tooltip.AddTooltip("music", { left, bottom, right, top }, trackname, 0.8)
+			WG.tooltip.AddTooltip("music", { left, bottom, right, top }, trackname, 0.8, nil, "music")
 		else
 			WG.tooltip.RemoveTooltip("music")
 		end
@@ -1276,6 +1277,14 @@ local playingInit = false
 function widget:Update(dt)
 	local frame = spGetGameFrame()
 	local _, _, paused = Spring.GetGameSpeed()
+
+	if not widgetHandler:ModalAllows(widget) then
+		mouseover = false
+		-- a volume slider still held would go on moving unseen; one held as a window opens may finish
+		if widgetHandler:IsComponentHidden("music") then
+			draggingSlider = nil
+		end
+	end
 
 	streamTimePollTimer = streamTimePollTimer + dt
 	if streamTimePollTimer >= STREAM_TIME_POLL_INTERVAL or mouseover or draggingSlider then

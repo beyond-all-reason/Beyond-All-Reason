@@ -63,6 +63,7 @@ describe("Top Bar", function()
 		}
 		local env = SpecEnv.new({
 			widget = widget,
+			widgetHandler = { ModalAllows = nilOr(true) },
 			WG = WG,
 			BAR = {
 				I18N = function(key)

@@ -350,6 +350,44 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
+	describe("UIElements", function()
+		local function validateElementIDs(elementIDs)
+			return V.validateAction({
+				type = V.actionTypes.HideUIComponents,
+				parameters = { elementIDs = elementIDs },
+			})
+		end
+
+		it("rejects a single ID", function()
+			V.assertMessage(
+				validateElementIDs("minimap"),
+				"Unexpected parameter type, expected table, got string. Action: a, Parameter: elementIDs"
+			)
+		end)
+
+		it("rejects an empty list", function()
+			V.assertMessage(validateElementIDs({}), "UI elements table is empty. Action: a, Parameter: elementIDs")
+		end)
+
+		it("rejects a table that is no list", function()
+			V.assertMessage(
+				validateElementIDs({ minimap = true }),
+				"Expected a list of UI element IDs without gaps. Action: a, Parameter: elementIDs"
+			)
+		end)
+
+		it("rejects an ID that is no string", function()
+			V.assertMessage(
+				validateElementIDs({ "minimap", 3 }),
+				"Unexpected parameter type, expected string, got number. Action: a, Parameter: elementIDs[2]"
+			)
+		end)
+
+		it("accepts a list of panel and element IDs", function()
+			V.assertNoMessageContaining(validateElementIDs({ "minimap", "buildmenu.unit.armmex" }), "elementIDs")
+		end)
+	end)
+
 	describe("UnitDefName", function()
 		it("rejects the wrong type", function()
 			local result = V.validateAction({

@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 0,
 		enabled = true,
+		component = "topbar",
 	}
 end
 
@@ -140,7 +141,7 @@ local function updateUI()
 		end)
 
 		if WG.guishader then
-			WG.guishader.InsertDlist(dlistGuishader, "converter_usage")
+			WG.guishader.InsertDlist(dlistGuishader, "converter_usage", nil, "Converter Usage")
 		end
 	end
 
@@ -175,7 +176,7 @@ local function updateUI()
 				.. "\n\255\255\120\050"
 				.. warningTooltipText2
 		end
-		WG.tooltip.AddTooltip("converter_usage", area, tooltipText, nil, tooltipTitle)
+		WG.tooltip.AddTooltip("converter_usage", area, tooltipText, nil, tooltipTitle, "topbar")
 		tooltipDirty = false
 	end
 	displayedWarningLevel = warningLevel

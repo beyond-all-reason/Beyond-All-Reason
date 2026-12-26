@@ -10,6 +10,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -4,
 		enabled = true,
+		component = "playerlist",
 	}
 end
 
@@ -2168,7 +2169,7 @@ function CreateBackground()
 					mathMin(paddingBottom, paddingLeft)
 				)
 			end)
-			WG.guishader.InsertDlist(BackgroundGuishader, "advplayerlist", true)
+			WG.guishader.InsertDlist(BackgroundGuishader, "advplayerlist", true, "AdvPlayersList")
 		end
 		if mainListTex then
 			gl.DeleteTexture(mainListTex)
@@ -4824,6 +4825,19 @@ function IsTakeable(teamID)
 	end
 end
 
+-- while hidden: drops what a click, a drag or a hover left pending, so it neither acts nor shows later
+function ResetMouseState()
+	tipText, tipTextTitle, drawTipText = nil, nil, nil
+	clickedPlayerTime, clickedPlayerID = nil, nil
+	firstclick, release = nil, nil
+	-- a share slider held as a window opens may finish
+	if widgetHandler:IsComponentHidden("playerlist") then
+		energyPlayer, metalPlayer = nil, nil
+		sliderOrigin, sliderPosition = nil, nil
+		maxShareAmount, shareAmount = nil, nil
+	end
+end
+
 function widget:Update(delta)
 	if pendingInitRefresh then
 		pendingInitRefresh = false
@@ -4833,12 +4847,17 @@ function widget:Update(delta)
 	local mx, my = spGetMouseState()
 	local guiHidden = Spring.IsGUIHidden()
 	hoverPlayerlist = false
+	local visible = widgetHandler:ModalAllows(widget)
+	if not visible then
+		ResetMouseState()
+	end
 
 	-- the take icon is drawn to the left of the panel, so detect hovering it independently of the panel bounds
 	local overTakeIcon = false
 	if
-		m_take.active
+		visible
 		and not guiHidden
+		and m_take.active
 		and mySpecStatus == false
 		and mx >= widgetPosX - 57 * widgetScale
 		and mx <= widgetPosX - 1 * widgetScale
@@ -4861,7 +4880,8 @@ function widget:Update(delta)
 	end
 
 	if
-		not guiHidden
+		visible
+		and not guiHidden
 		and math_isInRect(
 			mx,
 			my,

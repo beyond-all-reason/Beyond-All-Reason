@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 1,
 		enabled = true,
+		component = "info",
 	}
 end
 
@@ -791,7 +792,7 @@ local function checkGuishader(force)
 	tracy.ZoneBeginN("W:Info:CheckGuishader")
 	dlistGuishader = WG.FlowUI.guishaderCheckDlist(dlistGuishader, "info", function()
 		RectRound(backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4], elementCorner, 0, 1, 0, 0)
-	end, force)
+	end, force, "Info")
 	tracy.ZoneEnd()
 end
 
@@ -2898,7 +2899,8 @@ local function unloadTransport(transportID, unitID, x, z, shift, depth)
 end
 
 function widget:MouseRelease(x, y, button)
-	if Spring.IsGUIHidden() then
+	-- (hidden since the press: the icons under the cursor are gone)
+	if Spring.IsGUIHidden() or not widgetHandler:ModalAllows(widget) then
 		return
 	end
 

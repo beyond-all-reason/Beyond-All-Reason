@@ -22,6 +22,7 @@ widget.GetInfo = function()
 		layer = -99000,
 		enabled = true,
 		handler = true,
+		component = "minimap",
 	}
 end
 

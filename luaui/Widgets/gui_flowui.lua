@@ -74,8 +74,9 @@ WG.FlowUI.tileSize = WG.FlowUI.tileScale
 ---@param name string Key the list is registered under
 ---@param drawFn fun() Draws the element's blur area
 ---@param force boolean? Rebuild the list even if one already exists
+---@param owner string? The element's widget name: the blur then hides with that widget
 ---@return integer? dlist The list to keep, or `nil` when blurring is unavailable.
-WG.FlowUI.guishaderCheckDlist = function(currentDlist, name, drawFn, force)
+WG.FlowUI.guishaderCheckDlist = function(currentDlist, name, drawFn, force, owner)
 	if WG.guishader then
 		if force and currentDlist then
 			currentDlist = gl.DeleteList(currentDlist)
@@ -83,7 +84,7 @@ WG.FlowUI.guishaderCheckDlist = function(currentDlist, name, drawFn, force)
 		if not currentDlist then
 			currentDlist = gl.CreateList(drawFn)
 			-- forced: the engine hands the new list the number of the one just deleted
-			WG.guishader.InsertDlist(currentDlist, name, true)
+			WG.guishader.InsertDlist(currentDlist, name, true, owner)
 		end
 		return currentDlist
 	elseif currentDlist then

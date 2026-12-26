@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 0,
 		enabled = false,
+		component = "buildmenu",
 		handler = true,
 	}
 end
@@ -444,7 +445,7 @@ local function checkGuishader(force)
 			end)
 			if buildmenuShows then
 				-- forced: a new list can get the id of the one deleted above
-				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", true)
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", true, "Build menu")
 			end
 		end
 	elseif dlistGuishader then
@@ -781,6 +782,11 @@ end
 local sec = 0
 function widget:Update(dt)
 	tracy.ZoneBeginN("W:BuildMenu:Update")
+	-- DrawScreen clears it, but does not run while hidden
+	if WG.buildmenu and WG.buildmenu.hoverID and not widgetHandler:ModalAllows(widget) then
+		WG.buildmenu.hoverID = nil
+	end
+
 	if delayRefresh and spGetGameSeconds() >= delayRefresh then
 		clear()
 		doUpdate = true
@@ -872,7 +878,7 @@ function widget:Update(dt)
 
 	if WG.guishader and prevBuildmenuShows ~= buildmenuShows and dlistGuishader then
 		if buildmenuShows then
-			WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
+			WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Build menu")
 		else
 			WG.guishader.RemoveDlist("buildmenu")
 		end

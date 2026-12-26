@@ -10,6 +10,7 @@ function widget:GetInfo()
 		layer = 2, -- after eco stats widget which is on layer 1; see Initialize()
 		handler = true,
 		enabled = false,
+		component = "spectator_hud",
 	}
 end
 
@@ -940,7 +941,14 @@ local function updateMetricTextTooltips()
 			local top = bottom + metricDimensions.height
 
 			metric.tooltipArea = { widgetDimensions.left, bottom, widgetDimensions.right, top }
-			WG.tooltip.AddTooltip(metric.tooltipName, metric.tooltipArea, metric.tooltip, nil, metric.title)
+			WG.tooltip.AddTooltip(
+				metric.tooltipName,
+				metric.tooltipArea,
+				metric.tooltip,
+				nil,
+				metric.title,
+				"spectator_hud"
+			)
 		end
 	end
 end
@@ -1426,7 +1434,8 @@ local function updateHistoryTooltip()
 		metric.tooltipArea,
 		{ text = metric.tooltip, graph = historyGraph(history.hovered, source, frame) },
 		nil,
-		metric.title
+		metric.title,
+		"spectator_hud"
 	)
 end
 
@@ -2379,6 +2388,11 @@ function widget:Update(dt)
 			deInit()
 		end
 	end
+	if (history.hovered or history.subscribed) and not widgetHandler:ModalAllows(widget) then
+		-- hidden: DrawScreen, which would end the hover and its history requests, does not run
+		history.hovered = nil
+		stopHistoryRequests()
+	end
 end
 
 function widget:TeamColorsChanged()
@@ -2424,7 +2438,7 @@ local function drawHud()
 			end
 		end)
 		-- forced: the new list can get the id of the one deleted above
-		WG.guishader.InsertDlist(guishaderDlist, "spechud", true)
+		WG.guishader.InsertDlist(guishaderDlist, "spechud", true, "Spectator HUD")
 		displayListsChanged = nil
 	end
 

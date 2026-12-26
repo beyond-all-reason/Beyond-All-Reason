@@ -19,6 +19,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 0,
 		enabled = true,
+		component = "buildmenu",
 		handler = true,
 	}
 end
@@ -1728,7 +1729,7 @@ local function checkGuishader(force)
 			end)
 			if buildmenuShows then
 				-- forced: a new list can get the id of the one deleted above
-				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", true)
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", true, "Grid menu")
 			end
 		end
 	elseif dlistGuishader then
@@ -2006,17 +2007,26 @@ function widget:Update(dt)
 
 	if WG.guishader and prevBuildmenuShows ~= buildmenuShows and dlistGuishader then
 		if buildmenuShows then
-			WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
+			WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Grid menu")
 		else
 			WG.guishader.RemoveDlist("buildmenu")
 		end
+	end
+
+	-- hidden, the hover goes: the info panel and the tooltips read WG.buildmenu.hoverID
+	local allowed = widgetHandler:ModalAllows(widget)
+	if hoveredRect and not allowed then
+		for _, cellRect in pairs(cellRects) do
+			cellRect.opts.clicked = nil
+		end
+		resetHovered()
 	end
 
 	if not buildmenuShows then
 		return
 	end
 
-	if activeBuilder then
+	if activeBuilder and allowed then
 		updateHoverState()
 	end
 
@@ -3067,7 +3077,7 @@ local function checkGuishaderBuilders()
 				)
 			end)
 			-- forced: a new list can get the id of the one deleted above
-			WG.guishader.InsertDlist(dlistGuishaderBuilders, "buildmenubuilders", true)
+			WG.guishader.InsertDlist(dlistGuishaderBuilders, "buildmenubuilders", true, "Grid menu")
 			dlistGuishaderBuildersNext = gl.CreateList(function()
 				RectRound(
 					nextBuilderRect.x,
@@ -3077,7 +3087,7 @@ local function checkGuishaderBuilders()
 					elementCorner * 0.5
 				)
 			end)
-			WG.guishader.InsertDlist(dlistGuishaderBuildersNext, "buildmenubuildersnext", true)
+			WG.guishader.InsertDlist(dlistGuishaderBuildersNext, "buildmenubuildersnext", true, "Grid menu")
 		end
 	elseif dlistGuishaderBuilders then
 		prevSelectedBuildersCount = 0
@@ -3107,7 +3117,7 @@ function widget:DrawScreen()
 	else
 		if WG.guishader then
 			if dlistGuishader then
-				WG.guishader.InsertDlist(dlistGuishader, "buildmenu")
+				WG.guishader.InsertDlist(dlistGuishader, "buildmenu", nil, "Grid menu")
 			end
 			checkGuishaderBuilders()
 		end

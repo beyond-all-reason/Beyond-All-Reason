@@ -33,7 +33,7 @@ describe("Player list", function()
 		})
 		local env = SpecEnv.new({
 			widget = widget,
-			widgetHandler = { AddAction = noop },
+			widgetHandler = { AddAction = noop, ModalAllows = nilOr(true) },
 			LUAUI_DIRNAME = "LuaUI/",
 			UnitDefNames = {},
 			GL = {},

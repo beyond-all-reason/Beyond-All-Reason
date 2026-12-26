@@ -9,6 +9,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 0,
 		enabled = true,
+		component = "minimap",
 	}
 end
 
@@ -72,7 +73,35 @@ local lastAppliedIconScale = nil
 local function checkGuishader(force)
 	dlistGuishader = WG.FlowUI.guishaderCheckDlist(dlistGuishader, "minimap", function()
 		RectRound(backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4], elementCorner)
-	end, force)
+	end, force, "Minimap")
+end
+
+-- Hidden as an interface component (widgetHandler:HideComponents) the engine's minimap would still take
+-- clicks, the wheel and commands where it was, so it is minimized for that long.
+local hiddenByHandler = false
+
+local function restoreFromHidden()
+	hiddenByHandler = false
+	-- (in the overview camera it stays minimized: DrawScreen brings it back on leaving)
+	if Spring.GetConfigInt("MinimapMinimize", 0) == 0 and spGetCameraState().name ~= "ov" then
+		Spring.SendCommands("minimap minimize 0")
+		minimized = false
+	end
+end
+
+local function followHidden()
+	if not widgetHandler:IsComponentHidden("minimap") then
+		if hiddenByHandler then
+			restoreFromHidden()
+		end
+		return
+	end
+	hiddenByHandler = true
+	-- (again whenever something else brings it back: a camera anchor, leaving the overview camera)
+	local _, _, _, _, isMinimized = Spring.GetMiniMapGeometry()
+	if not isMinimized then
+		Spring.SendCommands("minimap minimize 1")
+	end
 end
 
 local function clear()
@@ -206,6 +235,9 @@ function widget:GameStart()
 end
 
 function widget:Shutdown()
+	if hiddenByHandler then
+		restoreFromHidden()
+	end
 	clear()
 	gl.SlaveMiniMap(false)
 
@@ -232,6 +264,10 @@ function widget:SettingChanged(key)
 end
 
 function widget:Update(dt)
+	if not dualscreenMode then
+		followHidden()
+	end
+
 	local currRot = getCurrentMiniMapRotationOption()
 	if lastRot ~= currRot then
 		if currRot == ROTATION.DEG_90 or currRot == ROTATION.DEG_270 then
@@ -364,7 +400,7 @@ function widget:DrawScreen()
 		end
 
 		if dlistGuishader and WG.guishader then
-			WG.guishader.InsertDlist(dlistGuishader, "minimap")
+			WG.guishader.InsertDlist(dlistGuishader, "minimap", nil, "Minimap")
 		end
 		if
 			not uiBgTex
