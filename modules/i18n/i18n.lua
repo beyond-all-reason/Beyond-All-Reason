@@ -92,6 +92,7 @@ i18n.languages = {
 	ru = "Русский",
 	zh = "中文",
 	es = "Español",
+	tr = "Türkçe",
 	test_unicode = "test_unicode",
 }
 

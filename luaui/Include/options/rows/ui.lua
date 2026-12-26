@@ -1,6 +1,6 @@
 -- The interface tab's settings. model.lua says what a row can hold.
 
-local languageCodes = { "en", "fr", "ru", "es" }
+local languageCodes = { "en", "fr", "ru", "es", "tr" }
 languageCodes = table.merge(languageCodes, table.invert(languageCodes))
 
 local languageNames = {}

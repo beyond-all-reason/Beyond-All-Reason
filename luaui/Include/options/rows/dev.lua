@@ -1,6 +1,6 @@
 -- The developer tab's settings. model.lua says what a row can hold.
 
-local devLanguageCodes = { "en", "fr", "de", "ru", "zh", "es", "test_unicode" }
+local devLanguageCodes = { "en", "fr", "de", "ru", "zh", "es", "tr", "test_unicode" }
 devLanguageCodes = table.merge(devLanguageCodes, table.invert(devLanguageCodes))
 
 local devLanguageNames = {}
