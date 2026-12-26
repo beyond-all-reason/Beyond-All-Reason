@@ -23,7 +23,7 @@ return {
 		maxwaterdepth = 20,
 		metalstorage = 600,
 		objectname = "Units/legmoho.s3o",
-		onoffable = true,
+		onoffable = false,
 		script = "Units/legmoho.cob",
 		seismicsignature = 0,
 		selfdestructas = "largeBuildingExplosionGenericSelfd",

@@ -23,7 +23,7 @@ return {
 		maxslope = 30,
 		metalstorage = 150,
 		objectname = "Units/LEGMEXT15.s3o",
-		onoffable = true,
+		onoffable = false,
 		script = "Units/LEGMEXT15.cob",
 		seismicsignature = 0,
 		selfdestructas = "mediumBuildingExplosionGenericSelfd",
