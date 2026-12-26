@@ -191,7 +191,7 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 		local isBurrow = burrows[unitID] ~= nil
 		if unitTeam == pveTeamID then
-			if mode.onUnitDestroyed and not pve.gameOver then
+			if mode.onUnitDestroyed then
 				mode.onUnitDestroyed(unitID, unitDefID)
 			end
 			pve.onPveUnitDestroyed(unitID, unitDefID, attackerID)

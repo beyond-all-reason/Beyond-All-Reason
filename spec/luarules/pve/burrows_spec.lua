@@ -472,6 +472,42 @@ describe("pve burrows", function()
 				assertIn(hives()[1], MIN_X, MIN_Z, MAX_X, MAX_Z)
 			end)
 
+			it("still wait for a place in it after a reload while hives stand", function()
+				for modeName, option in pairs({ raptors = "raptor_raptorstart", scavengers = "scav_scavstart" }) do
+					local isRough = false
+					newGame({
+						options = { [option] = "alwaysbox" },
+						engine = {
+							GetGroundHeight = function()
+								return isRough and math.random(1000) or 100
+							end,
+							IsPosInLos = always(false),
+						},
+					}, modeName)
+					pve.config.spawnChance = 1
+					pve.minBurrows = 2
+					for _ = 1, 2 do
+						updateBurrows()
+						finishSearches()
+					end
+					game:reload()
+					pve = game.pve
+					assert.equal(2, table.count(pve.burrows))
+					pve.config.burrowSpawnRate, pve.config.spawnChance = 1e9, 1
+					pve.minBurrows, pve.maxBurrows = 3, 3
+					isRough = true
+					game:runTo(150 * 30)
+					assert.equal(2, table.count(pve.burrows))
+					assert.equal("alwaysbox", pve.config.burrowSpawnType, modeName)
+					isRough = false
+					game:runTo(160 * 30)
+					assert.equal(3, table.count(pve.burrows))
+					for unitID in pairs(pve.burrows) do
+						assertIn(game.created[unitID], MIN_X, MIN_Z, MAX_X, MAX_Z)
+					end
+				end
+			end)
+
 			it("do not come where nobody of the PvE team sees", function()
 				newRoughGame({}, always(false))
 				pve.techAnger = 30

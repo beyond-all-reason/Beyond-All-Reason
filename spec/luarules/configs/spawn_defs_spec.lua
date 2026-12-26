@@ -465,21 +465,37 @@ describe("scav spawn defs", function()
 		end
 	end)
 
-	it("spawn no mobile anti-nukes when nukes are restricted, as players cannot build them then", function()
-		local restrictedUnits = PveSpawner.realDefs({ forceallunits = true, unit_restrictions_nonukes = true })
-		local function antiNukesIn(config)
-			local found = {}
-			forEachSquadUnit(config, function(name)
-				local base = name:gsub("_scav$", "")
-				local isBlocked = restrictedUnits.byName[base].customParams.modoption_blocked
-				if isBlocked and ALL_UNITS.byName[base].customParams.unitgroup == "antinuke" then
-					found[name] = true
+	it("spawn no anti-nukes when players cannot build them", function()
+		for _, option in ipairs({ "unit_restrictions_nonukes", "unit_restrictions_noantinuke" }) do
+			local restrictedUnits = PveSpawner.realDefs({ forceallunits = true, [option] = true })
+			local function antiNukesIn(config)
+				local found = {}
+				local function check(name)
+					local base = name:gsub("_scav$", "")
+					local isBlocked = restrictedUnits.byName[base].customParams.modoption_blocked
+					if isBlocked and ALL_UNITS.byName[base].customParams.unitgroup == "antinuke" then
+						found[name] = true
+					end
 				end
-			end)
-			return table.sortedKeys(found)
+				forEachSquadUnit(config, check)
+				for name in pairs(config.scavTurrets) do
+					check(name)
+				end
+				return table.sortedKeys(found)
+			end
+			local antiNukes = { "armamd_scav", "armscab_scav", "corfmd_scav", "cormabm_scav" }
+			assert.are.same(antiNukes, antiNukesIn(load()), option)
+			assert.are.same({}, antiNukesIn(load({ [option] = true })), option)
 		end
-		assert.are.same({ "armscab_scav", "cormabm_scav" }, antiNukesIn(load()))
-		assert.are.same({}, antiNukesIn(load({ unit_restrictions_nonukes = true })))
+	end)
+
+	it("keep the nukes when only anti-nukes are restricted", function()
+		local all, restricted = load().scavTurrets, load({ unit_restrictions_noantinuke = true }).scavTurrets
+		local missing = {}
+		for name in pairs(all) do
+			missing[name] = not restricted[name] or nil
+		end
+		assert.are.same({ armamd_scav = true, corfmd_scav = true }, missing)
 	end)
 
 	it("spawn no nuclear submarines when nukes are restricted", function()

@@ -35,7 +35,8 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	end
 end
 
-local bosses = {}
+local bosses = {} ---@type table<UnitID, number?> max health with the map scale
+local gainsExperience = {} ---@type table<UnitID, true?> bosses that hit something since the last frame
 local gaiaTeam = Spring.GetGaiaTeamID()
 
 ---@type table<string, any>
@@ -85,21 +86,40 @@ local function SetShield(unitID, on)
 	Spring.GiveOrderToUnit(unitID, CMD.ONOFF, { on and 1 or 0 }, 0)
 end
 
-local function AddBoss(unitID)
+local function AddBoss(unitID, scaledMaxHealth)
 	if not next(bosses) then
 		WatchEconomy(unitID)
 		Spring.SetGameRulesParam("scavBossOverheats", 1)
 		gadgetHandler:UpdateCallIn("AllowCommand")
+		gadgetHandler:UpdateCallIn("UnitPreDamaged")
 	end
-	bosses[unitID] = true
+	bosses[unitID] = scaledMaxHealth
+end
+
+-- With every gain of experience the engine sets max health from the unit def again, and keeps the share of health.
+local function ScaleHealth(unitID)
+	local health, maxHealth = Spring.GetUnitHealth(unitID)
+	if maxHealth ~= bosses[unitID] then
+		Spring.SetUnitMaxHealth(unitID, maxHealth * mapHealthScale)
+		Spring.SetUnitHealth(unitID, health * mapHealthScale)
+		bosses[unitID] = select(2, Spring.GetUnitHealth(unitID)) -- as the engine rounds it
+	end
 end
 
 function gadget:UnitCreated(unitID, unitDefID)
 	if eaters[unitDefID] then
-		AddBoss(unitID)
-		local health, maxHealth = Spring.GetUnitHealth(unitID)
-		Spring.SetUnitMaxHealth(unitID, maxHealth * mapHealthScale)
-		Spring.SetUnitHealth(unitID, health * mapHealthScale)
+		AddBoss(unitID, 0)
+		ScaleHealth(unitID)
+	end
+end
+
+-- UnitExperience comes before the engine sets max health, and not for every gain.
+function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID)
+	if gainsExperience[unitID] then
+		ScaleHealth(unitID) -- hits later in the same frame must not count for more
+	end
+	if bosses[attackerID] then
+		gainsExperience[attackerID] = true
 	end
 end
 
@@ -112,8 +132,10 @@ end
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
 	if bosses[unitID] then
 		bosses[unitID] = nil
+		gainsExperience[unitID] = nil
 		if not next(bosses) then
 			gadgetHandler:RemoveCallIn("AllowCommand")
+			gadgetHandler:RemoveCallIn("UnitPreDamaged")
 		end
 	end
 	local cost = economy.standing[unitID]
@@ -137,6 +159,10 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 end
 
 function gadget:GameFrame(frame)
+	for unitID in pairs(gainsExperience) do
+		ScaleHealth(unitID)
+		gainsExperience[unitID] = nil
+	end
 	if frame % Game.gameSpeed ~= 0 then
 		return
 	end
@@ -168,7 +194,7 @@ end
 function gadget:Initialize()
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
 		if eaters[Spring.GetUnitDefID(unitID)] then
-			AddBoss(unitID)
+			AddBoss(unitID, select(2, Spring.GetUnitHealth(unitID)))
 		end
 	end
 	GG.ScavBossFeedingEffect = FeedingEffect
@@ -177,6 +203,7 @@ function gadget:Initialize()
 	gadgetHandler:RegisterAllowCommand(CMD.ANY)
 	if not next(bosses) then
 		gadgetHandler:RemoveCallIn("AllowCommand")
+		gadgetHandler:RemoveCallIn("UnitPreDamaged")
 	end
 end
 

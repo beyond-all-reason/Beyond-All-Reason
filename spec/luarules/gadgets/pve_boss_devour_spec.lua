@@ -7,6 +7,7 @@ local SCAV_TEAM = 1
 local PLAYER_TEAM = 0
 
 local BOSS_DEF_ID, FUSION_DEF_ID, TITAN_DEF_ID = 1, 2, 3
+local HEALTH = 1000
 local BOSS, SECOND_BOSS, FUSION, TITAN = 10, 11, 20, 21
 
 local CMD = { ANY = "a", NIL = "n", BUILD = "b", MOVE = 10, ONOFF = 85, RECLAIM = 90, RESURRECT = 125 }
@@ -61,8 +62,10 @@ describe("pve_boss_devour", function()
 	local handler ---@type table
 	local gadget ---@type table
 	local env ---@type table
+	local watchesDamage ---@type boolean
 
 	local function load()
+		watchesDamage = true
 		env = SpecEnv.new({
 			gadget = { ghInfo = { basename = "pve_boss_devour.lua" } },
 			BAR = {
@@ -157,10 +160,18 @@ describe("pve_boss_devour", function()
 				handler:RegisterAllowCommand(env.gadget, cmdID)
 			end,
 			UpdateCallIn = function(_, name)
+				if name == "UnitPreDamaged" then
+					watchesDamage = true
+					return
+				end
 				assert.equal("AllowCommand", name)
 				table.insert(handler.queue, { gadget = env.gadget, add = true })
 			end,
 			RemoveCallIn = function(_, name)
+				if name == "UnitPreDamaged" then
+					watchesDamage = false
+					return
+				end
 				assert.equal("AllowCommand", name)
 				table.insert(handler.queue, { gadget = env.gadget, add = false })
 			end,
@@ -172,7 +183,7 @@ describe("pve_boss_devour", function()
 	end
 
 	local function create(unitID, defID, team)
-		units[unitID] = { defID = defID, team = team, health = 1000, maxHealth = 1000 }
+		units[unitID] = { defID = defID, team = team, health = HEALTH, maxHealth = HEALTH, experience = 0 }
 		gadget:UnitCreated(unitID, defID, team)
 		handler:PerformReorders()
 	end
@@ -191,6 +202,36 @@ describe("pve_boss_devour", function()
 		)
 		units[unitID] = nil
 		handler:PerformReorders()
+	end
+
+	-- The order of CUnit::DoDamage and CUnit::AddExperience
+	local function hit(unitID, attackerID, damage, experience)
+		if watchesDamage then
+			local attacker = units[attackerID]
+			assert.is_nil(
+				gadget:UnitPreDamaged(
+					unitID,
+					units[unitID].defID,
+					units[unitID].team,
+					damage,
+					false,
+					5,
+					-1,
+					attackerID,
+					attacker.defID,
+					attacker.team
+				)
+			)
+		end
+		units[unitID].health = units[unitID].health - damage
+		if experience == 0 then
+			return
+		end
+		local attacker = units[attackerID]
+		attacker.experience = attacker.experience + experience
+		local maxHealth = HEALTH * (1 + 2.5 * attacker.experience / (attacker.experience + 1))
+		attacker.health = attacker.health * maxHealth / attacker.maxHealth
+		attacker.maxHealth = maxHealth
 	end
 
 	-- Whether the gadget is called for any command, and the answer of all callins that are.
@@ -272,6 +313,72 @@ describe("pve_boss_devour", function()
 		assert.is_false(isAllowed(BOSS, CMD.MOVE))
 		assert.equal(5000, units[BOSS].maxHealth)
 		assert.same({}, warnings)
+	end)
+
+	describe("health of a boss", function()
+		local SCALE = 5 -- the largest map
+
+		it("keeps the map scale and its share when experience raises it", function()
+			load()
+			create(BOSS, BOSS_DEF_ID, SCAV_TEAM)
+			create(TITAN, TITAN_DEF_ID, PLAYER_TEAM)
+			assert.equal(SCALE * HEALTH, units[BOSS].maxHealth)
+			assert.equal(SCALE * HEALTH, units[BOSS].health)
+			units[BOSS].health = 0.4 * SCALE * HEALTH
+
+			for i, experience in ipairs({ 0.001, 0.25, 0, 1.749 }) do
+				hit(TITAN, BOSS, 1, experience)
+				gadget:GameFrame(30 + i)
+				local gained = units[BOSS].experience
+				assert.near(SCALE * HEALTH * (1 + 2.5 * gained / (gained + 1)), units[BOSS].maxHealth, 0.01)
+				assert.near(0.4, units[BOSS].health / units[BOSS].maxHealth, 1e-5)
+			end
+
+			local maxHealth = units[BOSS].maxHealth
+			gadget:GameFrame(60)
+			assert.equal(maxHealth, units[BOSS].maxHealth)
+			assert.equal(HEALTH, units[TITAN].maxHealth)
+			assert.equal(HEALTH - 4, units[TITAN].health)
+		end)
+
+		it("is scaled again before a hit in the frame of the gain", function()
+			load()
+			create(BOSS, BOSS_DEF_ID, SCAV_TEAM)
+			create(TITAN, TITAN_DEF_ID, PLAYER_TEAM)
+
+			hit(TITAN, BOSS, 1, 1)
+			hit(BOSS, TITAN, 0.5 * SCALE * 2.25 * HEALTH, 1)
+
+			assert.near(0.5, units[BOSS].health / units[BOSS].maxHealth, 1e-5)
+			assert.near(SCALE * 2.25 * HEALTH, units[BOSS].maxHealth, 0.01)
+			assert.near(2.25 * HEALTH, units[TITAN].maxHealth, 0.01)
+
+			hit(TITAN, BOSS, 1, 1)
+			hit(TITAN, BOSS, 1, 1)
+			gadget:GameFrame(31)
+			assert.near(SCALE * (1 + 2.5 * 0.75) * HEALTH, units[BOSS].maxHealth, 0.01)
+		end)
+
+		it("stays scaled after a reload", function()
+			units[BOSS] = { defID = BOSS_DEF_ID, team = SCAV_TEAM, health = 5000, maxHealth = 5000, experience = 0 }
+			load()
+			create(TITAN, TITAN_DEF_ID, PLAYER_TEAM)
+			hit(TITAN, BOSS, 1, 0)
+			gadget:GameFrame(31)
+			assert.equal(5000, units[BOSS].maxHealth)
+			hit(TITAN, BOSS, 1, 1)
+			gadget:GameFrame(32)
+			assert.near(SCALE * 2.25 * HEALTH, units[BOSS].maxHealth, 0.01)
+		end)
+
+		it("costs nothing without a boss", function()
+			load()
+			assert.is_false(watchesDamage)
+			create(BOSS, BOSS_DEF_ID, SCAV_TEAM)
+			assert.is_true(watchesDamage)
+			destroy(BOSS)
+			assert.is_false(watchesDamage)
+		end)
 	end)
 
 	it("reports hunger, meal, heat and the lost economy", function()

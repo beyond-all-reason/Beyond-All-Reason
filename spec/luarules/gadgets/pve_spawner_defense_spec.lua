@@ -639,11 +639,15 @@ describe("pve spawner gadget", function()
 			}, calls)
 		end)
 
-		it("concerns the mode only while the game goes on", function()
+		it("concerns the mode after the end of the game too", function()
 			pve.gameOver = 5
 			local raptor = game:createUnit(RAPTOR, 2000, 2000, PVE_TEAM)
 			game:destroyUnit(raptor)
-			assert.same({ { "onPveUnitDestroyed", raptor, false }, { "leaveSquad", raptor, false } }, calls)
+			assert.same({
+				{ "mode", raptor, false },
+				{ "onPveUnitDestroyed", raptor, false },
+				{ "leaveSquad", raptor, false },
+			}, calls)
 		end)
 
 		it("is only forgotten when it was a player's, unless it was a boss once", function()

@@ -196,7 +196,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field onUnitJoined (fun(unitID: UnitID, unitDefID: UnitDefID, wasCaptured: boolean): boolean|nil)|nil the first thing done with every unit that is created for the PvE team, or that comes from another team (wasCaptured, also of Gaia or by a gift). It must not destroy, create or transfer here, only queue that. true when the unit is about to be replaced: it gets no state orders and is not in mobileUnits
 ---@field forgetUnit fun(unitID: UnitID)|nil by pve.forgetUnit: a unit of any team died, or left the PvE team; another unit can get its ID
 ---@field isBusy (fun(unitID: UnitID): boolean|nil)|nil by onUnitDamaged for a COWARD that would retreat: true when it must stay where it is
----@field onUnitDestroyed fun(unitID: UnitID, unitDefID: UnitDefID)|nil a unit of the PvE team, not after gameOver
+---@field onUnitDestroyed fun(unitID: UnitID, unitDefID: UnitDefID)|nil a unit of the PvE team, also after gameOver
 ---@field onBurrowSpawned fun(burrowID: UnitID, x: number, y: number, z: number)|nil not for a boss that is a burrow
 ---@field onFeatureCreated fun(featureID: FeatureID, allyTeamID: AllyTeamID)|nil
 ---@field onFeatureDestroyed fun(featureID: FeatureID, allyTeamID: AllyTeamID)|nil
@@ -217,7 +217,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field frame integer
 ---@field gameSeconds number with timeOffset
 ---@field timeOffset number seconds that debug.lua skipped
----@field gameOver integer|false the frame it ended; from then on only mode.GameFrame runs, and mode.forgetUnit for who dies
+---@field gameOver integer|false the frame it ended; from then on only mode.GameFrame runs, and mode.onUnitDestroyed and mode.forgetUnit for who dies
 --- Units (units.lua)
 ---@field mobileUnits SetList units of the PvE team for the idle sweep, without held ones
 ---@field heldUnits table<UnitID, true?> commanded by another gadget

@@ -24,9 +24,7 @@ return function(pve)
 		return
 	end
 
-	local GetUnitDefID = Spring.GetUnitDefID
 	local GetUnitPosition = Spring.GetUnitPosition
-	local GetUnitTeam = Spring.GetUnitTeam
 	local CreateFeature = Spring.CreateFeature
 	local SetFeatureMoveCtrl = Spring.SetFeatureMoveCtrl
 	local SetFeatureVelocity = Spring.SetFeatureVelocity
@@ -73,19 +71,11 @@ return function(pve)
 		}
 	end
 
-	local function dropEgg(unitID, unitDefID)
+	function mode.onUnitDestroyed(unitID, unitDefID)
 		local egg = eggOfDef[unitDefID]
 		if mRandom() <= egg.chance then
 			local x, y, z = GetUnitPosition(unitID)
 			WorkQueue.push(eggQueue, { egg = egg, x = x, y = y, z = z })
-		end
-	end
-	mode.onUnitDestroyed = dropEgg
-
-	-- onUnitDestroyed ends with the game. Those that die with the team or after it leave their egg too.
-	function mode.forgetUnit(unitID)
-		if pve.gameOver and GetUnitTeam(unitID) == pveTeamID then
-			dropEgg(unitID, GetUnitDefID(unitID))
 		end
 	end
 

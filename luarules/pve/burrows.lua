@@ -299,7 +299,7 @@ return function(pve)
 				pve.timeOfLastWave = config.gracePeriodInitial + 10 - config.spawnRate
 			end
 			firstSpawn = false
-		elseif firstSpawn and not usesWholeMap then
+		elseif firstSpawn and not usesWholeMap and not next(burrows) then -- after a reload some can stand already
 			failingSince = failingSince or pve.gameSeconds
 			if pve.gameSeconds - failingSince >= rules.wholeMapDelay then
 				useWholeMap()

@@ -947,7 +947,12 @@ end
 if Spring.GetModOptions().unit_restrictions_nonukes then
 	SeaUnitsList.Support[6].armseadragon_scav = nil
 	SeaUnitsList.Support[6].cordesolator_scav = nil
-	-- players lose these with the nukes, but keep the anti-nuke ships
+end
+
+-- Either option takes the anti-nukes from the players, but not the ships.
+local hasNoAntiNukes = Spring.GetModOptions().unit_restrictions_nonukes
+	or Spring.GetModOptions().unit_restrictions_noantinuke
+if hasNoAntiNukes then
 	LandUnitsList.Support[6].armscab_scav = nil
 	LandUnitsList.Support[6].cormabm_scav = nil
 end
@@ -1346,8 +1351,8 @@ local Turrets = {
 		corint_scav = { type = "lrpc", surface = "land", spawnedPerWave = 0.25, maxExisting = 7 },
 		leglrpc_scav = { type = "lrpc", surface = "land", spawnedPerWave = 0.25, maxExisting = 7 },
 		--antinukes
-		armamd_scav = { type = "nuke", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
-		corfmd_scav = { type = "nuke", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
+		armamd_scav = { type = "nuke", isAntiNuke = true, surface = "land", spawnedPerWave = 1, maxExisting = 5 },
+		corfmd_scav = { type = "nuke", isAntiNuke = true, surface = "land", spawnedPerWave = 1, maxExisting = 5 },
 		--Tactical Weapons
 		cortron_scav = { type = "tacnuke", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
 		armemp_scav = { type = "tacnuke", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
@@ -1411,6 +1416,7 @@ for tier, _ in pairs(Turrets) do
 			not scavTurrets[turret]
 			and not (Spring.GetModOptions().unit_restrictions_noair and turretInfo.type == "antiair")
 			and not (Spring.GetModOptions().unit_restrictions_nonukes and turretInfo.type == "nuke")
+			and not (hasNoAntiNukes and turretInfo.isAntiNuke)
 			and not (Spring.GetModOptions().unit_restrictions_notacnukes and turretInfo.type == "tacnuke")
 			and not (Spring.GetModOptions().unit_restrictions_nolrpc and turretInfo.type == "lrpc")
 		then
