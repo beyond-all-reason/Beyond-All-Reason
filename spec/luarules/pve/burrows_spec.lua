@@ -429,6 +429,49 @@ describe("pve burrows", function()
 				assert.equal(0, #placeHives(5))
 			end)
 
+			it("come anywhere where no player sees them after a minute, and stay there", function()
+				for _, start in ipairs({ "initialbox", "alwaysbox" }) do
+					newRoughGame({ raptor_raptorstart = start }, always(false))
+					pve.updateBurrows = updateBurrows
+					pve.config.burrowSpawnRate = 1e9
+					pve.minBurrows, pve.maxBurrows = 3, 3
+					game:runTo(60 * 30)
+					assert.same({}, hives())
+					game:runTo(80 * 30)
+					assert.equal(3, #hives())
+					for _, unitID in ipairs(game:unitsOf(PVE_TEAM)) do
+						game:destroyUnit(unitID)
+					end
+					game:runTo(100 * 30)
+					assert.equal(3, #hives())
+					for _, place in ipairs(hives()) do
+						assert.is_true(place.x < MIN_X or place.x > MAX_X or place.z < MIN_Z or place.z > MAX_Z)
+					end
+				end
+			end)
+
+			it("still wait for a place in it when there was a hive already", function()
+				local isRough = false
+				newGame({
+					engine = {
+						GetGroundHeight = function()
+							return isRough and math.random(1000) or 100
+						end,
+					},
+				})
+				pve.updateBurrows = updateBurrows
+				pve.config.burrowSpawnRate = 1e9
+				pve.minBurrows, pve.maxBurrows = 1, 1
+				game:runTo(60)
+				isRough = true
+				game:destroyUnit(game:unitsOf(PVE_TEAM)[1])
+				game:runTo(150 * 30)
+				assert.same({}, hives())
+				isRough = false
+				game:runTo(160 * 30)
+				assertIn(hives()[1], MIN_X, MIN_Z, MAX_X, MAX_Z)
+			end)
+
 			it("do not come where nobody of the PvE team sees", function()
 				newRoughGame({}, always(false))
 				pve.techAnger = 30
@@ -857,6 +900,33 @@ describe("pve burrows", function()
 				game:runTo(game.frame + 1)
 				assert.is_true(#pve.searches <= 2)
 			end
+		end)
+
+		it("sets the time of the first wave with the first hive, also when a boss came before it", function()
+			standInSearch(false)
+			game:runTo(60)
+			pve.timeOfLastWave = 77
+			standInSearch(true)
+			game:runTo(120)
+			assert.equal(GRACE + 10 - pve.config.spawnRate, pve.timeOfLastWave)
+
+			pve.timeOfLastWave = 77
+			pve.minBurrows = 2
+			game:runTo(180)
+			assert.equal(2, #hives())
+			assert.equal(77, pve.timeOfLastWave)
+		end)
+
+		it("leaves the time of the last wave alone after a reload", function()
+			game:runTo(60)
+			game:reload()
+			pve = game.pve
+			pve.maxBurrows, pve.minBurrows = 5, table.count(pve.burrows) + 1
+			pve.timeOfLastWave = 77
+			standInSearch(true)
+			game:runTo(120)
+			assert.equal(pve.minBurrows, table.count(pve.burrows))
+			assert.equal(77, pve.timeOfLastWave)
 		end)
 
 		it("widens the start box after the first try, then the more often the less grace period is left", function()

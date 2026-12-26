@@ -947,6 +947,9 @@ end
 if Spring.GetModOptions().unit_restrictions_nonukes then
 	SeaUnitsList.Support[6].armseadragon_scav = nil
 	SeaUnitsList.Support[6].cordesolator_scav = nil
+	-- players lose these with the nukes, but keep the anti-nuke ships
+	LandUnitsList.Support[6].armscab_scav = nil
+	LandUnitsList.Support[6].cormabm_scav = nil
 end
 
 if not Spring.GetModOptions().unit_restrictions_noair then
@@ -3103,6 +3106,7 @@ local burrowRules = {
 	spawnBoxLead = { initialbox = 15, initialbox_post = 15 },
 	neverOnScum = {}, -- by scav_scavstart: true keeps beacons off the scum all game, else they do so for most of the grace period
 	avoidsShores = true, -- true: a place that is partly land and partly sea, or in deadly water, is not taken
+	wholeMapDelay = 60, -- seconds without a place for the first beacon in the start box, then they come anywhere on the map as with "avoid"
 }
 
 local bossRules = {

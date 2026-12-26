@@ -11,6 +11,8 @@ local UNIT_NAMES = {
 	"legmohocon",
 	"legmohocon_scav",
 	"corak",
+	"finalboss",
+	"finalboss_scav",
 }
 local OVERRIDES = { legmohocon = "null" }
 
@@ -35,7 +37,11 @@ local function loadGadget()
 	}
 	local unitDefs, unitDefNames = {}, {}
 	for id, name in ipairs(UNIT_NAMES) do
-		unitDefs[id] = { id = id, name = name, customParams = { scav_swap_override_created = OVERRIDES[name] } }
+		local customParams = {
+			scav_swap_override_created = OVERRIDES[name],
+			ispvefinalboss = name:find("finalboss", 1, true) and "1" or nil,
+		}
+		unitDefs[id] = { id = id, name = name, customParams = customParams }
 		unitDefNames[name] = unitDefs[id]
 	end
 	local env = SpecEnv.new({
@@ -135,6 +141,18 @@ describe("scavenger cloud", function()
 		world.runFrames(60)
 		assert.same({ { "armpw_scav", 5, 2, 1 } }, world.unitsCreated)
 		assert.same({ 5 }, world.featuresDestroyed)
+	end)
+
+	it("revives no boss", function()
+		for _, name in ipairs({ "finalboss", "finalboss_scav" }) do
+			local world, gadget = loadGadget()
+			world.wreckOf, world.resurrected = name, 1
+			gadget:FeatureCreated(5, 0)
+			world.runFrames(60)
+			assert.same({}, world.unitsCreated)
+			assert.same({}, world.featuresDestroyed)
+			gadget:FeatureDestroyed(5, 0)
+		end
 	end)
 
 	it("creates the unit itself when it has no scavenger version or its own swap rule", function()

@@ -144,6 +144,7 @@ for _, mode in ipairs({ "raptor", "scav" }) do
 					assert.is_true(row[field] > 0, field)
 				end
 				assertIsUnit(row[expected.bossName])
+				assert.is_not_nil(ALL_UNITS.byName[row[expected.bossName]].customParams.ispvefinalboss) -- no revival in scum
 				assert.is_true(row[expected.bossStagger].health > 0)
 				assert.is_true(row[expected.bossStagger].time > 0)
 			end
@@ -464,6 +465,23 @@ describe("scav spawn defs", function()
 		end
 	end)
 
+	it("spawn no mobile anti-nukes when nukes are restricted, as players cannot build them then", function()
+		local restrictedUnits = PveSpawner.realDefs({ forceallunits = true, unit_restrictions_nonukes = true })
+		local function antiNukesIn(config)
+			local found = {}
+			forEachSquadUnit(config, function(name)
+				local base = name:gsub("_scav$", "")
+				local isBlocked = restrictedUnits.byName[base].customParams.modoption_blocked
+				if isBlocked and ALL_UNITS.byName[base].customParams.unitgroup == "antinuke" then
+					found[name] = true
+				end
+			end)
+			return table.sortedKeys(found)
+		end
+		assert.are.same({ "armscab_scav", "cormabm_scav" }, antiNukesIn(load()))
+		assert.are.same({}, antiNukesIn(load({ unit_restrictions_nonukes = true })))
+	end)
+
 	it("spawn no nuclear submarines when nukes are restricted", function()
 		local function submarinesIn(config)
 			local pools, counts = {}, {}
@@ -494,8 +512,9 @@ describe("scav spawn defs", function()
 		local restricted
 		pools, restricted = submarinesIn(load({ unit_restrictions_nonukes = true }))
 		assert.are.same({}, pools)
+		local isSmaller = table.toSet({ "basicSea", "specialSea", "basicLand", "specialLand" }) -- on land the anti-nukes
 		for pool, count in pairs(all) do
-			assert.equal(pool == "basicSea" or pool == "specialSea", restricted[pool] < count, pool)
+			assert.equal(isSmaller[pool] or false, restricted[pool] < count, pool)
 		end
 	end)
 

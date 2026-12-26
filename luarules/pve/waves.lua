@@ -229,8 +229,7 @@ return function(pve)
 
 		-- the next wave needs an empty spawnQueue, so this one takes at most a third of the time until then
 		local framesToNextWave = config.spawnRate * waveParameters.waveTimeMultiplier * 30
-		pve.waveSpawnsPerFrame =
-			mathMax(spawnBudget.perFrame, mathCeil(cCount / mathMin(framesToNextWave / 3, spawnBudget.maxDelay)))
+		pve.waveSpawnsPerFrame = mathMax(spawnBudget.perFrame, mathCeil(cCount / (framesToNextWave / 3)))
 
 		return cCount
 	end
@@ -353,6 +352,8 @@ return function(pve)
 	end
 
 	function pve.SpawnFromQueue()
+		-- Kept until the queue is empty: going by a shrinking queue, the last ones would wait longer than maxDelay.
+		pve.waveSpawnsPerFrame = mathMax(pve.waveSpawnsPerFrame, mathCeil(pve.spawnPending / spawnBudget.maxDelay))
 		local spawns = 0 -- also the ones that a limit refuses
 		while spawns < pve.waveSpawnsPerFrame and spawnQueue[pve.spawnQueueIndex] and not pve.gameOver do
 			local entry = spawnQueue[pve.spawnQueueIndex]

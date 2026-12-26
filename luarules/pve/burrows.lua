@@ -239,6 +239,9 @@ return function(pve)
 	local timeOfLastSpawn = -999999 ---@type number second
 	local isSpawningBurrow = false -- its place is still searched for
 	local firstSpawn = true
+	local isNewGame = pve.frame == 0 -- else the gadget was reloaded
+	local failingSince ---@type number? second of the first search without a place
+	local usesWholeMap = false
 	local fullySpawned = false -- once two burrows stood at the same time
 	local spawnRetries = 0
 
@@ -259,6 +262,16 @@ return function(pve)
 			end
 		end
 		pve.setRulesParam("burrowCount", count)
+	end
+
+	-- For a start box without any flat free ground, where no burrow, wave or boss would ever come.
+	local function useWholeMap()
+		usesWholeMap = true
+		config.burrowSpawnType = "avoid"
+		table.mergeInPlace(spawnBox, { minX = 0, minZ = 0, maxX = MAPSIZEX, maxZ = MAPSIZEZ })
+		local message =
+			"No place in the start box of the PvE team, burrow placement set to 'Avoid Players' on the whole map"
+		Spring.Log("PvE Spawner Defense", LOG.INFO, message)
 	end
 
 	-- Until two burrows stand at the same time, searches widen a start box that can be too small for them.
@@ -282,7 +295,15 @@ return function(pve)
 		end
 
 		if foundLocation then
+			if firstSpawn and isNewGame then -- a boss that came before it has set another time
+				pve.timeOfLastWave = config.gracePeriodInitial + 10 - config.spawnRate
+			end
 			firstSpawn = false
+		elseif firstSpawn and not usesWholeMap then
+			failingSince = failingSince or pve.gameSeconds
+			if pve.gameSeconds - failingSince >= rules.wholeMapDelay then
+				useWholeMap()
+			end
 		end
 	end
 

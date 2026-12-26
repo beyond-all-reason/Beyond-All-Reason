@@ -241,10 +241,47 @@ describe("pve waves", function()
 			setPercentages(0, 0)
 			local count = pve.Wave()
 			assert.equal(1001, count)
+			game:runTo(game.frame + 1)
 			assert.equal(6, pve.waveSpawnsPerFrame)
-			game:runTo(game.frame + 200)
+			game:runTo(game.frame + 199)
 			assert.equal(count, #spawned())
 			assert.equal(2, pve.waveSpawnsPerFrame)
+		end)
+
+		it("come within 200 frames beside the waves too, whatever is queued before the last ones came", function()
+			newSimpleGame()
+			local queuedIn, created = {}, 0 -- frame in which each unit was queued
+			local function queue(count)
+				for _ = 1, pve.queueSquad(hiveID, { units = { { unit = SWARMER, count = count } } }) do
+					queuedIn[#queuedIn + 1] = game.frame
+				end
+			end
+			local most = 0
+			queue(900)
+			for frame = 1, 700 do
+				if frame == 150 or frame == 160 or frame == 300 then
+					queue(500)
+				end
+				game:runTo(game.frame + 1)
+				local before = created
+				created = #spawned()
+				most = math.max(most, created - before)
+			end
+			assert.equal(2400, created)
+			for i, unit in ipairs(spawned()) do
+				assert.is_true(unit.frame - queuedIn[i] <= 200, i)
+			end
+			assert.equal(6, most) -- 1100 are waiting when most do
+			assert.equal(2, pve.waveSpawnsPerFrame)
+		end)
+
+		it("come two per frame while 400 or fewer are waiting", function()
+			newSimpleGame()
+			pve.queueSquad(hiveID, { units = { { unit = SWARMER, count = 400 } } })
+			game:runTo(game.frame + 199)
+			assert.equal(398, #spawned())
+			game:runTo(game.frame + 1)
+			assert.equal(400, #spawned())
 		end)
 
 		it("come within a third of the time to the next wave", function()
@@ -533,7 +570,8 @@ describe("pve waves", function()
 		it("wait for the last units, while the squads get older", function()
 			start()
 			game:runTo(35 * 30)
-			assert.equal(2400, pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 2400)) -- 1200 frames
+			pve.budgets.spawns.maxDelay = 1200 -- frames
+			assert.equal(2400, pve.SpawnRandomOffWaveSquad(hiveID, SWARMER, 2400))
 			game:runTo(80 * 30)
 			assert.same(framesOfSeconds(34, 75), waves)
 			assert.same(framesOfSeconds(34, 45, 56, 67), lifeLosses)

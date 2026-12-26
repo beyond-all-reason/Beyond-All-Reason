@@ -3236,6 +3236,7 @@ local burrowRules = {
 	spawnBoxLead = { initialbox_post = 0 },
 	neverOnScum = { avoid = true }, -- by raptor_raptorstart: true keeps hives off the scum all game, else they do so for most of the grace period
 	avoidsShores = false, -- true: a place that is partly land and partly sea, or in deadly water, is not taken
+	wholeMapDelay = 60, -- seconds without a place for the first hive in the start box, then they come anywhere on the map as with "avoid"
 }
 
 local bossRules = {

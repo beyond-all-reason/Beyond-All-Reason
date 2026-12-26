@@ -55,6 +55,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field spawnBoxLead table<string, number> by burrowSpawnType: tech anger that is added for the growth of the spawnbox; it does not grow when nil
 ---@field neverOnScum table<string, boolean> by burrowSpawnType: burrows keep off the scum all game, not only for most of the grace period
 ---@field avoidsShores boolean no burrow on a place that is partly land and partly sea, or in deadly water
+---@field wholeMapDelay number seconds without a place for the first burrow until burrowSpawnType becomes "avoid", with the whole map as spawnbox
 
 ---@class PveBossRules
 ---@field isBurrow boolean|nil squads come from it, and it is in burrows; the burrowCount param leaves it out
@@ -216,7 +217,7 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field frame integer
 ---@field gameSeconds number with timeOffset
 ---@field timeOffset number seconds that debug.lua skipped
----@field gameOver integer|false the frame it ended; from then on only mode.GameFrame runs
+---@field gameOver integer|false the frame it ended; from then on only mode.GameFrame runs, and mode.forgetUnit for who dies
 --- Units (units.lua)
 ---@field mobileUnits SetList units of the PvE team for the idle sweep, without held ones
 ---@field heldUnits table<UnitID, true?> commanded by another gadget
@@ -255,11 +256,11 @@ local WorkQueue = require("luarules/gadgets/include/work_queue")
 ---@field searches PvePositionSearch[] the first one is being done
 --- Waves (waves.lua)
 ---@field waveParameters { waveTechAnger: number, [string]: any } filled at load; waves.lua or anger.lua writes waveTechAnger, see waveRules.keepsWaveAnger
----@field timeOfLastWave number second; at load an interval before the time of the first wave; also set by boss.lua
+---@field timeOfLastWave number second; at load, and by the first burrow of a game, an interval before the time of the first wave; also set by boss.lua
 ---@field spawnQueue PveSpawnEntry[] from spawnQueueIndex on
 ---@field spawnQueueIndex integer
 ---@field spawnPending integer units in spawnQueue
----@field waveSpawnsPerFrame integer
+---@field waveSpawnsPerFrame integer rises with spawnPending, back to budgets.spawns.perFrame when spawnQueue is empty
 --- Bosses (boss.lua)
 ---@field bossIDs table<UnitID, true?> living ones, also when given away
 ---@field bosses PveBosses

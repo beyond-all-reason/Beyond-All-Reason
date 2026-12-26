@@ -17,11 +17,11 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 if BAR.Utilities.Gametype.IsRaptors() then
-	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Raptor Defense Spawner Activated!")
+	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Activated for raptors")
 elseif BAR.Utilities.Gametype.IsScavengers() then
-	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Scav Defense Spawner Activated!")
+	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Activated for scavengers")
 else
-	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Defense Spawner Deactivated!")
+	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Deactivated")
 	return false
 end
 

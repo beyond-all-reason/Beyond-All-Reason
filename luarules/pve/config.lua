@@ -158,7 +158,12 @@ local BOSS_RULES_REQUIRED = {
 	minionBursts = isNumber,
 }
 local BOSS_RULES_OPTIONAL = { isBurrow = isBoolean, escorts = isTable }
-local BURROW_RULES_REQUIRED = { spawnBoxLead = isTable, neverOnScum = isTable, avoidsShores = isBoolean }
+local BURROW_RULES_REQUIRED = {
+	spawnBoxLead = isTable,
+	neverOnScum = isTable,
+	avoidsShores = isBoolean,
+	wholeMapDelay = isNumber,
+}
 local BURROW_UNIT_REQUIRED = { minAnger = isNumber, maxAnger = isNumber }
 local BURROW_UNIT_OPTIONAL = { chance = isNumber }
 local AREAS = { scum = true, startbox = true, spawnbox = true }

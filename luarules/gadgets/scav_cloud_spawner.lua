@@ -36,7 +36,9 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 	-- [unit name] = what a revived wreck becomes. Without an entry it becomes the unit itself, which
 	-- luarules/pve/modes/scavengers.lua may then replace (getSwap there knows the overrides).
 	local revivedAs = {}
+	local isBoss = {} -- by unit name, the spawner would not count a revived one
 	for _, def in pairs(UnitDefs) do
+		isBoss[def.name] = def.customParams.ispvefinalboss ~= nil
 		if not def.customParams.scav_swap_override_created and UnitDefNames[def.name .. "_scav"] then
 			revivedAs[def.name] = def.name .. "_scav"
 		end
@@ -224,6 +226,9 @@ if gadgetHandler:IsSyncedCode() then -- Synced
 
 	function gadget:FeatureCreated(featureID, featureAllyTeamID)
 		local resurrectable, facing = spGetFeatureResurrect(featureID)
+		if isBoss[resurrectable] then
+			return
+		end
 		aliveWrecks[featureID % 30][featureID] =
 			{ age = 0, resurrectable = resurrectable, facing = facing, lastResurrectionCheck = 0 }
 	end

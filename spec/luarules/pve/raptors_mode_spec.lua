@@ -232,15 +232,31 @@ describe("pve raptor mode", function()
 			assert.equal(0, featureCount)
 		end)
 
-		it("are not dropped after the end of the game, but what died before it still leaves one", function()
+		it("are also dropped by those that die after the end of the game, a few per frame", function()
 			kill("large_beast", 10)
 			game:runTo(game.frame + 1)
 			assert.equal(4, featureCount)
 			game:callin("GameOver")
 			kill("large_beast", 10)
+			game:destroyUnit(game:createUnit("large_beast", 1000, 2000, PLAYER_TEAM))
+			game:transferUnit(game:createUnit("large_beast", 1000, 2000, PVE_TEAM), PLAYER_TEAM)
+			game:runTo(game.frame + 1)
+			assert.equal(8, featureCount)
 			game:runTo(300)
-			assert.equal(10, featureCount)
+			assert.equal(20, featureCount)
 			assert.same({}, decays)
+		end)
+
+		it("are dropped by all that die with their team", function()
+			for _ = 1, 100 do
+				game:createUnit("large_beast", 1000, 2000, PVE_TEAM)
+			end
+			game.pve.gameOver = game.frame -- as in boss.lua, before the engine kills the units
+			for _, unitID in ipairs(game:unitsOf(PVE_TEAM)) do
+				game:destroyUnit(unitID)
+			end
+			game:runTo(game.frame + 60)
+			assert.equal(100, featureCount)
 		end)
 
 		it("are on the list of queues of the dev command", function()
