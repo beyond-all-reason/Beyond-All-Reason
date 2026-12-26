@@ -5,7 +5,7 @@ return {
 		energycost = 120000,
 		metalcost = 12000,
 		buildpic = "CORKARGANETHT4.DDS",
-		buildtime = 120000,
+		buildtime = 210000,
 		canmove = true,
 		collisionvolumeoffsets = "0.0 -2.0 1",
 		collisionvolumescales = "56.0 60.0 40.0",
@@ -200,9 +200,9 @@ return {
 				weapontype = "MissileLauncher",
 				weaponvelocity = 500,
 				damage = {
-					default = 700,
+					default = 670,
 					subs = 150,
-					vtol = 700,
+					vtol = 670,
 				},
 				customparams = {
 					projectile_destruction_method = "descend",
