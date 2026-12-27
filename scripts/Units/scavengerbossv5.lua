@@ -2500,11 +2500,7 @@ local DGUN = {
 	spin = math.rad(5),
 	spinning = false,
 	showing = false,
-	beamWeapon = WeaponDefNames[UnitDefs[unitDefID].name .. "_devourline"].id,
-	beamParams = { pos = { 0, 0, 0 }, ["end"] = { 0, 0, 0 }, owner = unitID, ttl = 4, startAlpha = 220, endAlpha = 220 },
-	beamEvery = 100,
-	beamPieces = 8,
-	beamLift = 25,
+	armEvery = 100,
 	armTurn = 270,
 	armCeg = "scavbossstararm",
 	lockCeg = "scavbossstarlock",
@@ -2676,38 +2672,21 @@ end
 
 DGUN.Telegraph = function()
 	DGUN.angle = math.random() * 2 * math.pi
-	local params = DGUN.beamParams
-	local from, to = params.pos, params["end"]
 	local wasSpinning = true
 	while DGUN.showing do
-		local x, _, z = Here()
-		local beams = not DGUN.spinning
-		local groundY = math.max(0, Spring.GetGroundHeight(x, z))
-		local baseY = groundY + DGUN.beamLift
 		local armCeg = DGUN.spinning and DGUN.armCeg or wasSpinning and DGUN.lockCeg
 		wasSpinning = DGUN.spinning
-		params.team = Spring.GetUnitTeam(unitID)
-		for i = 1, DGUN.count do
-			local angle = DGUN.angle + i * 2 * math.pi / DGUN.count
-			local sin, cos = math.sin(angle), math.cos(angle)
-			if armCeg then
+		if armCeg then
+			local x, _, z = Here()
+			local groundY = math.max(0, Spring.GetGroundHeight(x, z))
+			for i = 1, DGUN.count do
+				local angle = DGUN.angle + i * 2 * math.pi / DGUN.count
 				Spring.SpawnCEG(armCeg, x, groundY, z, 0, 1, 0, 0, (DGUN.armTurn - math.deg(angle)) % 360)
 			end
-			from[1], from[2], from[3] = x, baseY, z
-			for segment = 1, DGUN.beamPieces do
-				local dist = DGUN.range * segment / DGUN.beamPieces
-				local nx, nz = x + sin * dist, z + cos * dist
-				local ground = math.max(0, Spring.GetGroundHeight(nx, nz))
-				to[1], to[2], to[3] = nx, ground + DGUN.beamLift, nz
-				if beams then
-					Spring.SpawnProjectile(DGUN.beamWeapon, params)
-				end
-				from[1], from[2], from[3] = to[1], to[2], to[3]
-			end
 		end
-		Sleep(DGUN.beamEvery)
+		Sleep(DGUN.armEvery)
 		if DGUN.spinning then
-			DGUN.angle = DGUN.angle + DGUN.spin * DGUN.beamEvery / 1000
+			DGUN.angle = DGUN.angle + DGUN.spin * DGUN.armEvery / 1000
 		end
 	end
 end
