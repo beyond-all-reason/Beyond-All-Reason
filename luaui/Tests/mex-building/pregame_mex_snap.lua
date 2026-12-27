@@ -2,17 +2,23 @@ local function skip()
 	return Spring.GetGameFrame() > 0
 end
 
+local mexUnitDefId
 local function setup()
-	Test.clearMap()
+	local proxy = Spring.GetTeamRulesParam(Spring.GetMyTeamID(), "pregameQueue_" .. Spring.GetMyPlayerID()) ---@type UnitID?
+	assert(proxy and proxy >= 0, "Pregame builder missing")
+	Spring.SelectUnitArray({ proxy })
+	local builder = UnitDefs[assert(Spring.GetUnitDefID(proxy))]
+	local side = builder.name:sub(1, 3)
+	mexUnitDefId = UnitDefNames[side .. "mex"].id
 
 	widget_cmd_extractor_snap = widgetHandler:FindWidget("Extractor Snap (mex/geo)")
 	assert(widget_cmd_extractor_snap)
 
-	widget_gui_pregame_build = widgetHandler:FindWidget("Pregame Queue")
-	assert(widget_gui_pregame_build)
+	pregameSelection = widgetHandler:FindWidget("Pregame builder selection")
+	assert(pregameSelection)
 
-	WG["pregame-build"].setBuildQueue({})
-	WG["pregame-build"].setPreGamestartDefID(nil)
+	Spring.GiveOrder(CMD.STOP, {}, 0)
+	Spring.SetActiveCommand(0)
 
 	initialCameraState = Spring.GetCameraState()
 
@@ -25,16 +31,13 @@ local function setup()
 end
 
 local function cleanup()
-	Test.clearMap()
-
-	WG["pregame-build"].setBuildQueue({})
-	WG["pregame-build"].setPreGamestartDefID(nil)
+	Spring.GiveOrder(CMD.STOP, {}, 0)
+	Spring.SetActiveCommand(0)
 
 	Spring.SetCameraState(initialCameraState)
 end
 
 local function test()
-	mexUnitDefId = UnitDefNames.armmex.id
 	metalSpots = WG.resource_spot_finder.metalSpotsList
 
 	midX, midZ = Game.mapSizeX / 2, Game.mapSizeZ / 2
@@ -49,7 +52,7 @@ local function test()
 	end
 
 	-- Place a mex off of a mex spot - expect mex snap to position it on the spot, as close as possible to cursor position
-	WG["pregame-build"].setPreGamestartDefID(mexUnitDefId)
+	Spring.SetActiveCommand(assert(Spring.GetCmdDescIndex(-mexUnitDefId)))
 	sx, sy, sz = Spring.WorldToScreenCoords(targetMex.x - 200, targetMex.y, targetMex.z - 200)
 	Spring.WarpMouse(sx, sy)
 
@@ -71,7 +74,7 @@ local function test()
 	Test.waitTime(10)
 
 	-- did the mex get placed in the right spot?
-	buildQueue = WG["pregame-build"].getBuildQueue()
+	buildQueue = WG.pregameQueue.getBuildQueue()
 	assertEqual(#buildQueue, 1)
 	assertTablesEqual(buildQueue[1], {
 		mexUnitDefId,

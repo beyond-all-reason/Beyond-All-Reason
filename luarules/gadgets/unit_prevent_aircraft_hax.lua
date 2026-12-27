@@ -97,7 +97,7 @@ end
 
 function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions, cmdTag, fromSynced, fromLua)
 	if cmdID == CMD_STOP and isMobileUnit[unitDefID] then
-		return isInsideMap(unitID)
+		return isInsideMap(unitID) or Spring.GetUnitRulesParam(unitID, "pregame_placed") == 0
 	elseif cmdID == CMD_GUARD then
 		-- To guard out of map both units must be builders
 		local guardeeID = cmdParams[1]

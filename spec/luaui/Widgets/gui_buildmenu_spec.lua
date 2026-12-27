@@ -182,10 +182,12 @@ describe("Build menu", function()
 		env.widgetHandler.actionHandler = { AddAction = noop }
 		SpecEnv.include(env, "luaui/Widgets/gui_buildmenu.lua")
 		widget:Initialize()
+		select(LAB_A)
 		widget:Update(0.01)
 		assert.is_true(WG.buildmenu.getIsShowing())
 		isSpec = true
 		widget:PlayerChanged(0)
+		select() -- the pregame selection widget releases the builder
 		widget:Update(0.01)
 		assert.is_false(WG.buildmenu.getIsShowing())
 	end)

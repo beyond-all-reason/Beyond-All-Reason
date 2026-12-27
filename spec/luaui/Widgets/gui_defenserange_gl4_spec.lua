@@ -237,15 +237,11 @@ describe("luaui.Widgets.gui_defenserange_gl4", function()
 		assert.same({}, drawnClasses())
 	end)
 
-	it("previews the unit picked before the game starts, and not after", function()
-		env.WG["pregame-build"] = {
-			getPreGameDefID = function()
-				return GUARD
-			end,
-		}
+	it("drops the pregame preview when the build command is cleared", function()
+		activeCommand = -GUARD
 		widget:Update(0)
 		assert.same({ 102, 12, 200 }, onlyRing("allycannon"))
-		gameFrame = 1
+		activeCommand = nil
 		widget:Update(0)
 		assert.is_nil(onlyRing("allycannon"))
 	end)

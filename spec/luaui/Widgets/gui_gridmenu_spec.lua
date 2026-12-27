@@ -347,10 +347,12 @@ describe("Grid menu", function()
 
 	it("closes for a player who turns spectator before the start", function()
 		load({ gameFrame = 0 })
+		select(11)
 		widget:Update(0.01)
 		assert.is_true(WG.buildmenu.getIsShowing())
 		isSpec = true
 		widget:PlayerChanged(0)
+		select() -- the pregame selection widget releases the builder
 		widget:Update(0.01)
 		assert.is_false(WG.buildmenu.getIsShowing())
 		assert.is_nil(WG.gridmenu.getActiveBuilder())
