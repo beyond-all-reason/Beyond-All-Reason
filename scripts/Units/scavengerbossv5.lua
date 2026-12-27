@@ -2505,9 +2505,9 @@ local DGUN = {
 	beamEvery = 100,
 	beamPieces = 8,
 	beamLift = 25,
-	markCegs = {},
-	markTurn = 45,
-	markEvery = 5,
+	armTurn = 270,
+	armCeg = "scavbossstararm",
+	lockCeg = "scavbossstarlock",
 }
 local BLAST_WEAPON = WeaponDefNames[UnitDefs[unitDefID].name .. "_eaterblast"].id
 ---@type table<string, any>
@@ -2527,9 +2527,6 @@ do
 	DGUN.id, DGUN.speed, DGUN.range = def.id, def.projectilespeed, def.range
 	local mapSizeShare = math.min(1, (GG.ScavBossMapSizeShare or 0) / DGUN.fullCountShare)
 	DGUN.count = math.floor(DGUN.count + (DGUN.countLargeMap - DGUN.count) * mapSizeShare + 0.5)
-	for segment = 1, DGUN.beamPieces do
-		DGUN.markCegs[segment] = "scavbossdgunmark" .. segment
-	end
 end
 ---@type number
 local fedMetal = 0
@@ -2681,17 +2678,21 @@ DGUN.Telegraph = function()
 	DGUN.angle = math.random() * 2 * math.pi
 	local params = DGUN.beamParams
 	local from, to = params.pos, params["end"]
-	local tick = 0
+	local wasSpinning = true
 	while DGUN.showing do
 		local x, _, z = Here()
-		local marks = tick % DGUN.markEvery == 0
 		local beams = not DGUN.spinning
-		local baseY = math.max(0, Spring.GetGroundHeight(x, z)) + DGUN.beamLift
+		local groundY = math.max(0, Spring.GetGroundHeight(x, z))
+		local baseY = groundY + DGUN.beamLift
+		local armCeg = DGUN.spinning and DGUN.armCeg or wasSpinning and DGUN.lockCeg
+		wasSpinning = DGUN.spinning
 		params.team = Spring.GetUnitTeam(unitID)
 		for i = 1, DGUN.count do
 			local angle = DGUN.angle + i * 2 * math.pi / DGUN.count
 			local sin, cos = math.sin(angle), math.cos(angle)
-			local markRotation = (DGUN.markTurn - math.deg(angle)) % 360
+			if armCeg then
+				Spring.SpawnCEG(armCeg, x, groundY, z, 0, 1, 0, 0, (DGUN.armTurn - math.deg(angle)) % 360)
+			end
 			from[1], from[2], from[3] = x, baseY, z
 			for segment = 1, DGUN.beamPieces do
 				local dist = DGUN.range * segment / DGUN.beamPieces
@@ -2701,13 +2702,9 @@ DGUN.Telegraph = function()
 				if beams then
 					Spring.SpawnProjectile(DGUN.beamWeapon, params)
 				end
-				if marks then
-					Spring.SpawnCEG(DGUN.markCegs[segment], nx, ground, nz, 0, 1, 0, 0, markRotation)
-				end
 				from[1], from[2], from[3] = to[1], to[2], to[3]
 			end
 		end
-		tick = tick + 1
 		Sleep(DGUN.beamEvery)
 		if DGUN.spinning then
 			DGUN.angle = DGUN.angle + DGUN.spin * DGUN.beamEvery / 1000
