@@ -132,7 +132,7 @@ describe("Default Target Click", function()
 		assert.same({ 50, 20, 30, 90, 0, 40 }, order)
 	end)
 
-	it("disables engine hover while the widget supplies the cursor on supported engines", function()
+	it("restores engine hover when only the setter is available", function()
 		env.widget:Shutdown()
 		local engineHover = true
 		env.Spring.SetDefaultCommandCursorEnabled = function(enabled)
@@ -144,6 +144,24 @@ describe("Default Target Click", function()
 		assert.equal("Repair", cursor)
 		env.widget:Shutdown()
 		assert.is_true(engineHover)
+	end)
+
+	it("restores the previous engine hover setting on shutdown", function()
+		env.widget:Shutdown()
+		local engineHover
+		env.Spring.GetDefaultCommandCursorEnabled = function()
+			return engineHover
+		end
+		env.Spring.SetDefaultCommandCursorEnabled = function(enabled)
+			engineHover = enabled
+		end
+		for _, initial in ipairs({ false, true }) do
+			engineHover = initial
+			env.widget:Initialize()
+			assert.is_false(engineHover)
+			env.widget:Shutdown()
+			assert.equal(initial, engineHover)
+		end
 	end)
 
 	it("updates the world cursor under a stationary pointer without issuing an order", function()

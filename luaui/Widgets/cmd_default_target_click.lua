@@ -83,11 +83,7 @@ local function updateHover()
 	end
 end
 
-local function setEngineHover(enabled)
-	if Spring.SetDefaultCommandCursorEnabled then
-		Spring.SetDefaultCommandCursorEnabled(enabled)
-	end
-end
+local previousEngineHover ---@type boolean?
 
 function widget:Initialize()
 	---@type { UpdateHover: fun(), CancelFormation: fun(formation: table) }?
@@ -99,11 +95,18 @@ function widget:Initialize()
 			end
 		end,
 	}
-	setEngineHover(false)
+	if Spring.SetDefaultCommandCursorEnabled then
+		local getEnabled = Spring.GetDefaultCommandCursorEnabled
+		previousEngineHover = not getEnabled or getEnabled()
+		Spring.SetDefaultCommandCursorEnabled(false)
+	end
 end
 
 function widget:Shutdown()
-	setEngineHover(true)
+	if previousEngineHover ~= nil then
+		Spring.SetDefaultCommandCursorEnabled(previousEngineHover)
+		previousEngineHover = nil
+	end
 	cancelPress()
 	WG.defaultCommandMouse = nil
 end
