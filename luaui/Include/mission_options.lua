@@ -20,6 +20,10 @@ end
 --- start position for or to queue pregame builds against.
 ---@return boolean
 function missionOptions.IsStartUnitSpawnDisabled()
+	local scenario = ModoptionPayload.Decode(Spring.GetModOptions().scenariooptions)
+	if scenario and not table.isNilOrEmpty(scenario.unitloadout) then
+		return true
+	end
 	local options = getOptions()
 	if not options then
 		return false

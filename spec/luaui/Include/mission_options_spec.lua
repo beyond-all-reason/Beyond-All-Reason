@@ -24,6 +24,13 @@ describe("mission options", function()
 	end)
 
 	describe("IsStartUnitSpawnDisabled", function()
+		it("retains normal scenario commanders unless a unit loadout replaces them", function()
+			modOptions.scenariooptions = base64.Encode('{"scenarioid":"dguntestscenario"}')
+			assert.is_false(missionOptions.IsStartUnitSpawnDisabled())
+			modOptions.scenariooptions = base64.Encode('{"unitloadout":[{"name":"armcom"}]}')
+			assert.is_true(missionOptions.IsStartUnitSpawnDisabled())
+		end)
+
 		it("is true when the mission disables the spawn", function()
 			setMissionOptions([[{"disableInitialCommanderSpawn":true}]])
 
