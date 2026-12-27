@@ -1023,6 +1023,9 @@ end
 ----------------------------------------------------------------
 
 local function addUnit(unitID, unitDefID, teamID)
+	if spGetGameFrame() <= 0 and Spring.GetUnitRulesParam(unitID, "pregame_proxy") == 1 then
+		return
+	end
 	local t = teams[teamID]
 	if not t or finished[unitID] then
 		return

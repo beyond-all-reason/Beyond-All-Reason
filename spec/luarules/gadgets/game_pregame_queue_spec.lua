@@ -171,6 +171,7 @@ describe("Pregame command queues", function()
 		assert.same({ first, 1, { -1, 10, 32, 800, 10, 900 }, 128 }, orders[1])
 		assert.same({ second, 1, { -1, -4, 32, 500, 10, 900 }, 128 }, orders[2])
 		assert.same({ second, 1, { -1, 10, 32, 900, 10, 900 }, 128 }, orders[3])
+		assert.same({ -2, -2 }, { rules.pregameUnitsProduced, rules.pregameUnitsDied })
 	end)
 
 	it("retains a shared queue across a team change and removes the last spectator's proxy", function()

@@ -56,11 +56,17 @@ local function publish(q, player)
 	end
 end
 
+-- All proxies are gone before the engine's first stats sample.
+local function discount(team, field)
+	Spring.SetTeamRulesParam(team, field, (Spring.GetTeamRulesParam(team, field) or 0) - 1, { public = true })
+end
+
 local function destroy(q)
 	local id = q.id
 	if id then
 		builders[id], q.id = nil, nil
 		Spring.DestroyUnit(id, false, true, nil, true)
+		discount(q.team, "pregameUnitsDied")
 	end
 end
 
@@ -138,6 +144,7 @@ local function replace(q, player, def, x, y, z, facing)
 	local id = q.id
 	if id then
 		if not started then
+			discount(q.team, "pregameUnitsProduced")
 			-- GameStart resets storage. Removal must not subtract storage a second time.
 			Spring.SetUnitStorage(id, { metal = 0, energy = 0 })
 			Spring.SetUnitRulesParam(id, "startingOwner", player, allied)
