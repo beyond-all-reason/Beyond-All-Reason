@@ -263,7 +263,7 @@ describe("pve debug commands", function()
 
 		it("prints another difficulty by its name or number", function()
 			local row = pve.config.difficultyParameters[pve.config.difficulties.epic]
-			assertPrints(("spawn chance %g"):format(row.spawnChance), "preview 50 epic")
+			assertPrints("spawn chance " .. string.formatSI(row.spawnChance), "preview 50 epic")
 			assert.equal(run("preview 50 epic"), run("preview 50 6"))
 			assertPrints("spawn chance 0.25", "preview 50")
 		end)
@@ -390,19 +390,23 @@ describe("pve debug commands", function()
 		)
 		assertPrints("tech anger", "status")
 		assertPrints("pveSwapQueue: 0 waiting, up to 3 per frame", "queues")
+		pve.config.spawnChance = 1 -- so that no beacon fails its roll
 		assertPrints("burrow requested", "burrow")
 		game:runTo(60)
 		local beacons = pve.burrows
-		assert.equal(1, table.count(beacons))
+		assert.equal(2, table.count(beacons)) -- the game sends one by itself
 		assertPrints("boss requested", "boss")
 		local bossID = assert(next(pve.bossIDs))
 		assert.is_true(beacons[bossID])
 		assertPrints("second", "skip 10")
-		game:runTo(90)
+		repeat
+			game:runTo(game.frame + 1)
+			assert.is_true(game.frame < 1000)
+		until pve.spawnPending == 0 -- no wave can be called before the escort of the boss is there
 		assertPrints("a wave of", "wave airWave")
 		assert.equal(50, pve.waveParameters.waveAirPercentage)
 		assert.is_true(pve.spawnPending > 0)
-		game:runTo(92)
+		game:runTo(game.frame + 2)
 		assertPrints("squad 1:", "squad 1")
 		assertPrints("bosses: 1 of 1 spawned", "status")
 	end)

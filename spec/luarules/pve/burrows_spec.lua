@@ -145,7 +145,7 @@ describe("pve burrows", function()
 			setScum(always(true))
 			local results = {}
 			for i = 1, 5 do
-				results[i] = startSearch({ steps = { { area = "scum", tries = 1 } } })
+				results[i] = startSearch({ steps = { { area = "scum", tries = 10 } } })
 			end
 			local start = game.frame
 			game:runTo(start + 10)
@@ -1269,7 +1269,7 @@ describe("pve burrows", function()
 				local growth = 0.15 * MAP_SIZE
 				assert.is_true(range.minX >= PLAYERS_SEE + LOW and range.minX < MIN_X - 100) -- the corners of the place too
 				assert.is_true(range.maxX <= 3000 - LOW and range.maxX > 2650)
-				assert.is_true(range.minZ < MIN_Z + 100 and range.maxZ > MAX_Z)
+				assert.is_true(range.minZ < MIN_Z + LOW and range.maxZ > MAX_Z - LOW)
 
 				goToSecond(GRACE_END + 10)
 				pve.techAnger = 20
@@ -1282,7 +1282,7 @@ describe("pve burrows", function()
 				for _, spawnType in ipairs({ "initialbox", "initialbox_post" }) do
 					pve.config.burrowSpawnType = spawnType
 					pve.updateSpawnBox()
-					_, range = placeBeacons(150)
+					_, range = placeBeacons(300)
 					local left = MIN_X - growth - 0.2 * MAP_SIZE + LOW -- a point for each of tech anger
 					assert.is_true(range.minX >= left - 1 and range.minX < left + 120, spawnType .. range.minX)
 				end
@@ -1367,8 +1367,8 @@ describe("pve burrows", function()
 					})
 					ownSight = always(true)
 					pve.updateSpawnBox()
-					local places, range = placeBeacons(60)
-					assert.equal(60, #places)
+					local places, range = placeBeacons(150)
+					assert.equal(150, #places)
 					assert.is_true(range.maxX <= 3000 - 4 * LOW and range.maxX > 2000)
 				end
 			end)

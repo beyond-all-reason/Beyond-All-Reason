@@ -11,6 +11,7 @@ local USAGE = "status | queues | squad <squadID> | squad unit <unitID> | preview
 return function(pve)
 	local config = pve.config
 	local squadsTable = pve.squadsTable
+	local formatSI = string.formatSI -- %g prints every digit of a 32-bit float: 0.3 as 0.30000001
 
 	local callerID ---@type PlayerID
 
@@ -58,14 +59,14 @@ return function(pve)
 			pve.playerAggression
 		)
 		say(
-			"difficulty %s, round %d, player teams: %g for waves, %g for limits",
+			"difficulty %s, round %d, player teams: %s for waves, %s for limits",
 			difficultyName or pve.difficultyCounter,
 			pve.endlessLoopCounter,
-			pve.waveTeamCount,
-			pve.limitTeamCount
+			formatSI(pve.waveTeamCount),
+			formatSI(pve.limitTeamCount)
 		)
 		say(
-			"burrows %d (%g to %g), units %d of %d",
+			"burrows %d (%d to %d), units %d of %d",
 			table.count(pve.burrows),
 			pve.minBurrows,
 			pve.maxBurrows,
@@ -144,7 +145,7 @@ return function(pve)
 	end
 
 	local function rangeText(range)
-		return type(range) == "table" and ("%g-%g"):format(range[1], range[2]) or ("%g"):format(range)
+		return type(range) == "table" and formatSI(range[1]) .. "-" .. formatSI(range[2]) or formatSI(range)
 	end
 
 	local function previewPool(name, anger, spawnChance)
@@ -196,12 +197,12 @@ return function(pve)
 		local maxWaveSize = PveFormulas.scaleByPlayers(row.maxUnits, share, teams) * config.spawnMultiplier
 		local size = PveFormulas.waveSize(minWaveSize, maxWaveSize, anger)
 		local default = config.waveRules.defaultWave
-		say("tech anger %g, %g player teams, spawn chance %g", anger, teams, row.spawnChance)
+		say("tech anger %s, %s player teams, spawn chance %s", words[2], formatSI(teams), formatSI(row.spawnChance))
 		say("a wave has %d units, times %s", size, rangeText(default.waveSizeMultiplier))
 		local earlyWave = config.waveRules.earlyWave
 		local isEarly = earlyWave and math.max(1, anger) < earlyWave.belowAnger -- as in chooseWaveType
 		if isEarly then
-			say("  early wave: times %g at most", math.max(1, anger) * earlyWave.multiplierPerAnger)
+			say("  early wave: times %s at most", formatSI(math.max(1, anger) * earlyWave.multiplierPerAnger))
 		end
 		for _, waveType in ipairs(config.waveTypes) do
 			if not isEarly and (not waveType.minAnger or anger > waveType.minAnger) then
