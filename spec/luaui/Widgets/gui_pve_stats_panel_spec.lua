@@ -262,12 +262,9 @@ for _, panel in ipairs(PANELS) do
 		end
 
 		-- "texture left bottom right top", to a tenth of a pixel
-		local function recordShape(...)
-			local parts = { texture or "plain" }
-			for i = 1, 4 do
-				parts[i + 1] = string.format("%g", math.floor(select(i, ...) * 10 + 0.5) / 10)
-			end
-			shapes[#shapes + 1] = table.concat(parts, " ")
+		local function recordShape(left, bottom, right, top)
+			local shape = ("%s %.1f %.1f %.1f %.1f"):format(texture or "plain", left, bottom, right, top)
+			shapes[#shapes + 1] = shape:gsub("%.0", "")
 		end
 
 		local function newWidget(modOptions)
