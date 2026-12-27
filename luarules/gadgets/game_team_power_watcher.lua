@@ -641,6 +641,15 @@ local function isAllyTeamWinning(teamID, allyID, marginRatio)
 end
 
 function gadget:Initialize()
+	-- units finished before this gadget loaded send no UnitFinished to it
+	for _, unitID in ipairs(Spring.GetAllUnits()) do
+		-- a unit in its death animation is still listed but already had its UnitDestroyed
+		if not Spring.GetUnitIsBeingBuilt(unitID) and not Spring.GetUnitIsDead(unitID) then
+			---@diagnostic disable-next-line: param-type-mismatch, need-check-nil
+			gadget:UnitFinished(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+		end
+	end
+
 	GG.PowerLib = {}
 	GG.PowerLib.ScavengerTeam = scavengerTeam
 	GG.PowerLib.RaptorTeam = raptorTeam

@@ -19,17 +19,18 @@ end
 local difficulty = "normal"
 
 if BAR.Utilities.Gametype.IsRaptors() then
-	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Raptor Defense Spawner Activated!")
+	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Activated for raptors")
 	difficulty = Spring.GetModOptions().raptor_difficulty
 elseif BAR.Utilities.Gametype.IsScavengers() then
-	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Scav Defense Spawner Activated!")
+	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Activated for scavengers")
 	difficulty = Spring.GetModOptions().scav_difficulty
 else
-	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Defense Spawner Deactivated!")
+	Spring.Log(gadget:GetInfo().name, LOG.INFO, "Deactivated")
 	return false
 end
 
 local pveTeamID = BAR.Utilities.GetScavTeamID() or BAR.Utilities.GetRaptorTeamID()
+local gaiaTeamID = Spring.GetGaiaTeamID() -- ruins, critters, zombies
 local GetGameSeconds = Spring.GetGameSeconds
 local GetAllUnits = Spring.GetAllUnits
 local GetUnitDefID = Spring.GetUnitDefID
@@ -86,7 +87,7 @@ local function UpdateTrackedUnit(unitID, unitDefID, unitTeam)
 	end
 
 	aliveNukeLaunchers[unitID] = nil
-	if unitTeam ~= pveTeamID then
+	if unitTeam ~= pveTeamID and unitTeam ~= gaiaTeamID then
 		AddTargetUnit(unitID)
 	else
 		RemoveTargetUnit(unitID)

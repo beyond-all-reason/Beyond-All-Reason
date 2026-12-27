@@ -23,10 +23,8 @@ if gadgetHandler:IsSyncedCode() then
 
 	local scumSpawnerIDs = {}
 
-	local scums = {} -- {posx = 123, posz = 123, radius = 123, spawnframe = 0, growthrate = 1.0} -- in elmos per sec
-	local numscums = 0
-	local scumBins = {} -- a table keyed with (posx / 1024) + 1024 + (posz/1024), values are tables of scumindexes that can overlap that bin
-	local scumRemoveQueue = {} -- maps gameframes to list of scums that will be removed
+	local scums = {} -- {posx = 123, posz = 123, radius = 150, reach = 23, spawnframe = 0, growthrate = 1.0, deathframe = nil} -- in elmos per frame; deathframe only while shrinking
+	local scumRemoveQueue = {} -- maps gameframes to an array of scumIDs that may have shrunk to nothing by then
 	local debugmode = false
 
 	local sqrt = math.sqrt
@@ -39,25 +37,20 @@ if gadgetHandler:IsSyncedCode() then
 	local initialized = false
 	local boundary = 128 -- how many elmos closer to the center of the scum than the actual edge of the scum the unit must be to be considered on the scum
 
+	local BIN_SIZE = 256 -- elmos
+	local binsX = floor(mapSizeX / BIN_SIZE) + 1 -- one more, for positions exactly on the far map edge
+	local binsZ = floor(mapSizeZ / BIN_SIZE) + 1
+	local scumBins = {} -- an array of map squares: false, or an array of the scums that can count somewhere in the square
+	for i = 1, binsX * binsZ do
+		scumBins[i] = false
+	end
+
 	local function GetScumCurrentRadius(scum, gf)
 		gf = gf or spGetGameFrame()
 		if scum.growthrate > 0 then
 			return clamp((gf - scum.spawnframe) * scum.growthrate, 0, scum.radius)
 		else
 			return clamp(scum.radius - (gf - scum.spawnframe) * (-1.0 * scum.growthrate), 0, scum.radius)
-		end
-	end
-
-	local function GetMapSquareKey(posx, posz)
-		if posx < 0 or posz < 0 or posx > mapSizeX or posz > mapSizeZ then
-			return nil
-		end
-		return (floor(posx * 0.0009765625) * 1024 + floor(posz * 0.0009765625))
-	end
-
-	for x = 0, math.ceil(mapSizeX / 1024) do
-		for z = 0, math.ceil(mapSizeZ / 1024) do
-			scumBins[x * 1024 + z] = {}
 		end
 	end
 
@@ -128,12 +121,6 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 		end
-
-		for x = 0, math.ceil(mapSizeX / 1024) do
-			for z = 0, math.ceil(mapSizeZ / 1024) do
-				scumBins[x * 1024 + z] = {}
-			end
-		end
 	end
 
 	---Tests whether a map position is covered by raptor scum.
@@ -147,29 +134,25 @@ if gadgetHandler:IsSyncedCode() then
 		if unitx < 0 or unitz < 0 or unitx > mapSizeX or unitz > mapSizeZ then
 			return nil
 		end
-		-- underwater scum doesn't count for hovers, ships
-		unity = unity or 1
-		if unity > -1 and spGetGroundHeight(unitx, unitz) < 0 then
+		local bin = scumBins[floor(unitx / BIN_SIZE) * binsZ + floor(unitz / BIN_SIZE) + 1]
+		if not bin then
 			return nil
 		end
 
-		-- Empty bins also return
-		local scumBinID = GetMapSquareKey(unitx, unitz)
-		if scumBinID == nil or scumBins[scumBinID] == nil then
-			return nil
-		end
-		local gf = spGetGameFrame()
-
-		for scumID, scum in pairs(scumBins[scumBinID]) do
+		local gf
+		for i = 1, #bin do
+			local scum = bin[i]
 			local dx = (unitx - scum.posx)
 			local dz = (unitz - scum.posz)
 			local sqrdistance = (dx * dx + dz * dz)
-			local scumradius = scum.radius
-			if sqrdistance < (scumradius * scumradius) then
-				local currentscumradius = GetScumCurrentRadius(scum, gf)
-				--Spring.Echo("testing ScumID", scumID, sqrt(sqrdistance), scumradius, currentscumradius)
-				if currentscumradius - sqrt(sqrdistance) > boundary then
-					return scumID
+			if sqrdistance < scum.reach * scum.reach then
+				gf = gf or spGetGameFrame()
+				if GetScumCurrentRadius(scum, gf) - sqrt(sqrdistance) > boundary then
+					-- underwater scum doesn't count for hovers, ships
+					if (unity or 1) > -1 and spGetGroundHeight(unitx, unitz) < 0 then
+						return nil
+					end
+					return scum.scumID
 				end
 			end
 		end
@@ -178,80 +161,30 @@ if gadgetHandler:IsSyncedCode() then
 
 	GG.IsPosInRaptorScum = IsPosInScum
 
-	---Picks a scum patch at random.
-	---@param startID integer? Scum to start iterating from, so repeated calls can spread out.
-	---@return integer? scumID `nil` when no scum exists.
-	local function GetRandomScumID(startID)
-		if numscums < 1 then
-			return
-		end
-		local scumID = startID or next(scums) -- so we can start iterating from anywhere
-		if not scumID then
-			return
-		end -- return nil on no scums
-		local randomindex = math.random(1, numscums)
-		for i = 1, randomindex do
-			scumID = next(scums)
-		end
-		return scumID
-	end
-
-	GG.GetRandomScumID = GetRandomScumID
-
-	---Picks a random map position inside a random scum patch, staying clear of the map edge.
-	---@return number? x `nil` when no scum exists or no valid position was found.
-	---@return number? z
-	local function GetRandomPositionInScum()
-		local scumID = GetRandomScumID()
-		if not scumID then
-			return
-		end
-		local px, pz
-
-		local scum = scums[scumID]
-		local radius = GetScumCurrentRadius(scum)
-		local attempts = 0
-		repeat
-			attempts = attempts + 1
-			local r = radius * math.sqrt(math.random())
-			local theta = math.random() * 2 * math.pi
-			local x = scum.posx + r * math.cos(theta)
-			local z = scum.posz + r * math.sin(theta)
-			if x > 128 and x < Game.mapSizeX - 128 and z > 128 and z < Game.mapSizeZ - 128 and r > 32 then
-				px, pz = x, z
-			end
-		until (px and pz) and (attempts < 10)
-		return px, pz
-	end
-
-	GG.GetRandomPositionInScum = GetRandomPositionInScum
-
-	local function UpdateBins(scumID, removeScum)
-		local scumTable = scums[scumID]
-		if scumTable == nil then
-			--Spring.Echo("Tried to update a scumID",scumID,"that no longer exists because it probably shrank to death, remove = ", removeScum)
-			return nil
-		end
-
-		local posx = scumTable.posx
-		local posz = scumTable.posz
-		local radius = scumTable.radius
-
-		if removeScum then
-			scumTable = nil
-			scums[scumID] = nil
-		end
-
-		local step = radius / 3
-		for dx = -radius, radius, step do
-			for dz = -radius, radius, step do
-				local binID = GetMapSquareKey(posx + dx, posz + dz)
-				if binID then
-					scumBins[binID][scumID] = scumTable
-					--Spring.Echo("scum added to bin! scumID:", scumID, "binID:", binID)
+	-- A scum stays in every bin it can count in at its full radius, so growing and shrinking never move it
+	local function UpdateBins(scum, removeScum)
+		local reach = scum.reach
+		local firstX = math.max(0, floor((scum.posx - reach) / BIN_SIZE))
+		local lastX = math.min(binsX - 1, floor((scum.posx + reach) / BIN_SIZE))
+		local firstZ = math.max(0, floor((scum.posz - reach) / BIN_SIZE))
+		local lastZ = math.min(binsZ - 1, floor((scum.posz + reach) / BIN_SIZE))
+		for x = firstX, lastX do
+			for z = firstZ, lastZ do
+				local binID = x * binsZ + z + 1
+				if removeScum then
+					table.removeFirst(scumBins[binID], scum)
+				else
+					local bin = scumBins[binID] or {}
+					bin[#bin + 1] = scum
+					scumBins[binID] = bin
 				end
 			end
 		end
+	end
+
+	local function RemoveScum(scum)
+		UpdateBins(scum, true)
+		scums[scum.scumID] = nil
 	end
 
 	local function AddOrUpdateScum(posx, posy, posz, radius, growthrate, scumID)
@@ -266,28 +199,32 @@ if gadgetHandler:IsSyncedCode() then
 		-- thus we need to make a new scum, and register it in our scumBins
 		if scums[scumID] == nil then
 			posy = posy or Spring.GetGroundHeight(posx, posz)
-			scum =
-				{ posx = posx, posz = posz, radius = radius, spawnframe = gf, growthrate = growthrate, scumID = scumID }
+			scum = {
+				posx = posx,
+				posz = posz,
+				radius = radius,
+				reach = radius - boundary + 1, -- farthest it ever counts, plus an elmo for float rounding
+				spawnframe = gf,
+				growthrate = growthrate,
+				scumID = scumID,
+			}
 			scums[scumID] = scum
-			UpdateBins(scumID)
-			numscums = numscums + 1
+			UpdateBins(scum)
 		else -- a scumID is supplied, meaning we just update an existing instance
 			scum = scums[scumID]
 			-- well then, seems we have to do this after all, when we update a scum, we need to check how long its been alive
 			-- this is the nastiest garbage ive ever done
 			local currentradius = GetScumCurrentRadius(scum, gf)
 
-			-- always remove from removal queue on update
-			for _, removescums in pairs(scumRemoveQueue) do
-				removescums[scumID] = nil
-			end
+			-- an update always cancels the scheduled removal
+			scum.deathframe = nil
 
 			if growthrate > 0 then
 				scum.spawnframe = gf - (currentradius / growthrate)
-				-- remove it from the death queue, no matter where it is, cause its 'growing'
 			else
 				scum.spawnframe = gf - ((scum.radius - currentradius) / (-1 * growthrate))
-				deathtime = math.floor(gf + (currentradius / (-1 * growthrate)))
+				-- this frame's removals may be done already, so a scum with nothing left to shrink waits for the next frame
+				deathtime = math.max(gf + 1, math.floor(gf + (currentradius / (-1 * growthrate))))
 			end
 			scum.growthrate = growthrate
 
@@ -313,7 +250,8 @@ if gadgetHandler:IsSyncedCode() then
 			if scumRemoveQueue[deathtime] == nil then
 				scumRemoveQueue[deathtime] = {}
 			end
-			scumRemoveQueue[deathtime][scumID] = true
+			table.insert(scumRemoveQueue[deathtime], scumID)
+			scum.deathframe = deathtime
 		end
 
 		return scumID
@@ -363,16 +301,18 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:GameFrame(n)
 		if not initialized then
 			for i, unitID in ipairs(Spring.GetAllUnits()) do
-				gadget:UnitCreated(unitID, Spring.GetUnitDefID(unitID))
+				if not scums[unitID] then
+					gadget:UnitCreated(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+				end
 			end
 			initialized = true
 		end
 		if scumRemoveQueue[n] then
-			for scumID, _ in pairs(scumRemoveQueue[n]) do
-				if scums[scumID] then
-					numscums = numscums - 1
+			for _, scumID in ipairs(scumRemoveQueue[n]) do
+				local scum = scums[scumID]
+				if scum and scum.deathframe == n then
+					RemoveScum(scum)
 				end
-				UpdateBins(scumID, true)
 			end
 			scumRemoveQueue[n] = nil
 		end
@@ -972,7 +912,8 @@ elseif not BAR.Utilities.Gametype.IsScavengers() then -- UNSYNCED
 				-- remove it from the death queue, no matter where it is, cause its 'growing'
 			else
 				scum.spawnframe = gf - ((scum.radius - currentradius) / (-1 * growthrate))
-				deathtime = math.floor(gf + (currentradius / (-1 * growthrate)))
+				-- this frame's removals may be done already, so a scum with nothing left to shrink waits for the next frame
+				deathtime = math.max(gf + 1, math.floor(gf + (currentradius / (-1 * growthrate))))
 			end
 			scum.growthrate = growthrate
 

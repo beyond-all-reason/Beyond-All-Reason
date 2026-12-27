@@ -384,6 +384,21 @@ local function initUnitList()
 		corhltfus = { weapons = { "ground" } },
 		corminibuzz = { weapons = { "ground" } },
 		corobligator = { weapons = { "ground", "ground" } },
+
+		-- RAPTORS, without the T4 turrets that reach the whole map
+		raptor_turret_basic_t2_v1 = { weapons = { "cannon" } },
+		raptor_turret_basic_t3_v1 = { weapons = { "cannon" } },
+		raptor_turret_acid_t2_v1 = { weapons = { "cannon" } },
+		raptor_turret_acid_t3_v1 = { weapons = { "cannon" } },
+		raptor_turret_emp_t2_v1 = { weapons = { "cannon" } },
+		raptor_turret_emp_t3_v1 = { weapons = { "cannon" } },
+		raptor_turret_brood_t2_v1 = { weapons = { "cannon" } },
+		raptor_turret_brood_t3_v1 = { weapons = { "cannon" } },
+		raptor_turret_antiair_t2_v1 = { weapons = { "air" } },
+		raptor_turret_antiair_t3_v1 = { weapons = { "air" } },
+		raptor_turret_antiair_t4_v1 = { weapons = { "air" } },
+		raptor_turret_antinuke_t2_v1 = { weapons = { "nuke" } }, --antinuke
+		raptor_turret_antinuke_t3_v1 = { weapons = { "nuke" } }, --antinuke
 	}
 	-- convert unitname -> unitDefID
 	unitDefRings = {}

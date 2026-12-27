@@ -9,188 +9,118 @@ function widget:GetInfo()
 	}
 end
 
-if (not BAR.Utilities.Gametype.IsRaptors()) and (not BAR.Utilities.Gametype.IsScavengers()) then
+local mode
+for _, candidate in ipairs(require("common/pve_modes")) do
+	if BAR.Utilities.Gametype[candidate.gametype]() then
+		mode = candidate
+		break
+	end
+end
+if not mode then
 	return false
 end
 
-local PlayedMessages = {}
+local spGetGameRulesParam = Spring.GetGameRulesParam
 
-local function notify(event)
+local params = mode.rulesParams
+local messages = mode.notifications
+local endless = Spring.GetModOptions()[mode.modOptions.endless]
+
+-- Each row plays once, all rows that apply in the same second.
+local antiNukeReminders = {
+	{ at = 50, message = messages.antiNukeReminder },
+	{ at = 60, message = messages.antiNukeReminder },
+	{ at = 65, message = messages.antiNukeReminder },
+}
+local bossProgress = {
+	{ at = 50, message = messages.boss50Ready },
+	{ at = 75, message = messages.boss75Ready },
+	{ at = 90, message = messages.boss90Ready },
+	{ at = 95, message = messages.boss95Ready },
+	{ at = 98, message = messages.boss98Ready },
+}
+local bossHealthLeft = {
+	{ at = 50, message = messages.boss50HealthLeft },
+	{ at = 25, message = messages.boss25HealthLeft },
+	{ at = 10, message = messages.boss10HealthLeft },
+	{ at = 5, message = messages.boss5HealthLeft },
+}
+
+local played = {} -- by message or row
+local bossIsAlive = false
+local bossIsStaggered = false
+local timer = 0
+
+local function notify(message)
 	if WG.notifications then -- (the Notifications widget can be off)
-		WG.notifications.queueNotification(event)
+		WG.notifications.queueNotification(message)
 	end
 end
 
-UpdateTimer = 0
+local function playOnce(message, key)
+	if not played[key] then
+		notify(message)
+		played[key] = true
+	end
+end
+
 function widget:Update(dt)
-	UpdateTimer = UpdateTimer + dt
-	if UpdateTimer >= 1 then
-		UpdateTimer = UpdateTimer - 1
+	timer = timer + dt
+	if timer < 1 then
+		return
+	end
+	timer = timer - 1
 
-		if BAR.Utilities.Gametype.IsRaptors() then
-			FinalBossProgress = Spring.GetGameRulesParam("raptorQueenAnger")
-			FinalBossHealth = Spring.GetGameRulesParam("raptorQueenHealth")
-			TechProgress = Spring.GetGameRulesParam("raptorTechAnger")
+	local anger = spGetGameRulesParam(params.bossAnger)
+	local health = spGetGameRulesParam(params.bossHealth)
+	local techAnger = spGetGameRulesParam(params.techAnger)
 
-			if TechProgress and TechProgress >= 50 and not PlayedMessages.AntiNukeReminder1 then
-				notify("PvE/AntiNukeReminder")
-				PlayedMessages.AntiNukeReminder1 = true
+	if techAnger then
+		for _, row in ipairs(antiNukeReminders) do
+			if techAnger >= row.at then
+				playOnce(row.message, row)
 			end
-			if TechProgress and TechProgress >= 60 and not PlayedMessages.AntiNukeReminder2 then
-				notify("PvE/AntiNukeReminder")
-				PlayedMessages.AntiNukeReminder2 = true
-			end
-			if TechProgress and TechProgress >= 65 and not PlayedMessages.AntiNukeReminder3 then
-				notify("PvE/AntiNukeReminder")
-				PlayedMessages.AntiNukeReminder3 = true
-			end
+		end
+	end
+	if not anger or not health then
+		return
+	end
 
-			if FinalBossProgress ~= nil and FinalBossHealth ~= nil and FinalBossProgress < 100 then
-				if FinalBossProgress >= 50 and not PlayedMessages.FinalBossProgress50 then
-					notify("PvE/Raptor_Queen50Ready")
-					PlayedMessages.FinalBossProgress50 = true
-				end
-				if FinalBossProgress >= 75 and not PlayedMessages.FinalBossProgress75 then
-					notify("PvE/Raptor_Queen75Ready")
-					PlayedMessages.FinalBossProgress75 = true
-				end
-				if FinalBossProgress >= 90 and not PlayedMessages.FinalBossProgress90 then
-					notify("PvE/Raptor_Queen90Ready")
-					PlayedMessages.FinalBossProgress90 = true
-				end
-				if FinalBossProgress >= 95 and not PlayedMessages.FinalBossProgress95 then
-					notify("PvE/Raptor_Queen95Ready")
-					PlayedMessages.FinalBossProgress95 = true
-				end
-				if FinalBossProgress >= 98 and not PlayedMessages.FinalBossProgress98 then
-					notify("PvE/Raptor_Queen98Ready")
-					PlayedMessages.FinalBossProgress98 = true
-				end
-
-				if FinalBossIsAlive and FinalBossHealth <= 0 and not PlayedMessages.FinalBossIsDestroyed then
-					notify("PvE/Raptor_QueenIsDestroyed")
-					PlayedMessages.FinalBossIsDestroyed = true
-					if Spring.GetModOptions().raptor_endless then
-						FinalBossIsAlive = false
-						PlayedMessages = {}
-					end
-				end
+	if anger < 100 then
+		for _, row in ipairs(bossProgress) do
+			if anger >= row.at then
+				playOnce(row.message, row)
 			end
-
-			if FinalBossHealth ~= nil and FinalBossProgress ~= nil and FinalBossHealth > 0 then
-				FinalBossIsAlive = true
-				if FinalBossProgress >= 100 and not PlayedMessages.FinalBossProgress100 then
-					notify("PvE/Raptor_QueenIsReady")
-					PlayedMessages.FinalBossProgress100 = true
-				end
-				if FinalBossHealth <= 50 and not PlayedMessages.FinalBossHealth50 then
-					notify("PvE/Raptor_Queen50HealthLeft")
-					PlayedMessages.FinalBossHealth50 = true
-				end
-				if FinalBossHealth <= 25 and not PlayedMessages.FinalBossHealth25 then
-					notify("PvE/Raptor_Queen25HealthLeft")
-					PlayedMessages.FinalBossHealth25 = true
-				end
-				if FinalBossHealth <= 10 and not PlayedMessages.FinalBossHealth10 then
-					notify("PvE/Raptor_Queen10HealthLeft")
-					PlayedMessages.FinalBossHealth10 = true
-				end
-				if FinalBossHealth <= 5 and not PlayedMessages.FinalBossHealth5 then
-					notify("PvE/Raptor_Queen5HealthLeft")
-					PlayedMessages.FinalBossHealth5 = true
-				end
-
-				CurrentlyStaggered = Spring.GetGameRulesParam("raptorQueenStaggerActive")
-				if CurrentlyStaggered == true and not PlayedMessages.FinalBossStaggered then
-					PlayedMessages.FinalBossStaggered = true
-					notify("PvE/Raptor_QueenGotStaggered")
-				elseif PlayedMessages.FinalBossStaggered and CurrentlyStaggered == false then
-					PlayedMessages.FinalBossStaggered = false
-					notify("PvE/Raptor_QueenNoLongerStaggered")
-				end
+		end
+		-- the death of the last boss resets its health and its anger in the same frame
+		if bossIsAlive and health <= 0 then
+			playOnce(messages.bossIsDestroyed, messages.bossIsDestroyed)
+			if endless then
+				bossIsAlive = false
+				bossIsStaggered = false
+				played = {}
 			end
-		elseif BAR.Utilities.Gametype.IsScavengers() then
-			FinalBossProgress = Spring.GetGameRulesParam("scavBossAnger")
-			FinalBossHealth = Spring.GetGameRulesParam("scavBossHealth")
-			TechProgress = Spring.GetGameRulesParam("scavTechAnger")
+		end
+	end
 
-			if TechProgress and TechProgress >= 50 and not PlayedMessages.AntiNukeReminder1 then
-				notify("PvE/AntiNukeReminder")
-				PlayedMessages.AntiNukeReminder1 = true
+	if health > 0 then
+		bossIsAlive = true
+		if anger >= 100 then
+			playOnce(messages.bossIsReady, messages.bossIsReady)
+		end
+		for _, row in ipairs(bossHealthLeft) do
+			if health <= row.at then
+				playOnce(row.message, row)
 			end
-			if TechProgress and TechProgress >= 60 and not PlayedMessages.AntiNukeReminder2 then
-				notify("PvE/AntiNukeReminder")
-				PlayedMessages.AntiNukeReminder2 = true
-			end
-			if TechProgress and TechProgress >= 65 and not PlayedMessages.AntiNukeReminder3 then
-				notify("PvE/AntiNukeReminder")
-				PlayedMessages.AntiNukeReminder3 = true
-			end
+		end
 
-			if FinalBossProgress ~= nil and FinalBossHealth ~= nil and FinalBossProgress < 100 then
-				if FinalBossProgress >= 50 and not PlayedMessages.FinalBossProgress50 then
-					notify("PvE/Scav_Boss50Ready")
-					PlayedMessages.FinalBossProgress50 = true
-				end
-				if FinalBossProgress >= 75 and not PlayedMessages.FinalBossProgress75 then
-					notify("PvE/Scav_Boss75Ready")
-					PlayedMessages.FinalBossProgress75 = true
-				end
-				if FinalBossProgress >= 90 and not PlayedMessages.FinalBossProgress90 then
-					notify("PvE/Scav_Boss90Ready")
-					PlayedMessages.FinalBossProgress90 = true
-				end
-				if FinalBossProgress >= 95 and not PlayedMessages.FinalBossProgress95 then
-					notify("PvE/Scav_Boss95Ready")
-					PlayedMessages.FinalBossProgress95 = true
-				end
-				if FinalBossProgress >= 98 and not PlayedMessages.FinalBossProgress98 then
-					notify("PvE/Scav_Boss98Ready")
-					PlayedMessages.FinalBossProgress98 = true
-				end
-
-				if FinalBossIsAlive and FinalBossHealth <= 0 and not PlayedMessages.FinalBossIsDestroyed then
-					notify("PvE/Scav_BossIsDestroyed")
-					PlayedMessages.FinalBossIsDestroyed = true
-					if Spring.GetModOptions().scav_endless then
-						FinalBossIsAlive = false
-						PlayedMessages = {}
-					end
-				end
-			end
-
-			if FinalBossHealth ~= nil and FinalBossProgress ~= nil and FinalBossHealth > 0 then
-				FinalBossIsAlive = true
-				if FinalBossProgress >= 100 and not PlayedMessages.FinalBossProgress100 then
-					notify("PvE/Scav_BossIsReady")
-					PlayedMessages.FinalBossProgress100 = true
-				end
-				if FinalBossHealth <= 50 and not PlayedMessages.FinalBossHealth50 then
-					notify("PvE/Scav_Boss50HealthLeft")
-					PlayedMessages.FinalBossHealth50 = true
-				end
-				if FinalBossHealth <= 25 and not PlayedMessages.FinalBossHealth25 then
-					notify("PvE/Scav_Boss25HealthLeft")
-					PlayedMessages.FinalBossHealth25 = true
-				end
-				if FinalBossHealth <= 10 and not PlayedMessages.FinalBossHealth10 then
-					notify("PvE/Scav_Boss10HealthLeft")
-					PlayedMessages.FinalBossHealth10 = true
-				end
-				if FinalBossHealth <= 5 and not PlayedMessages.FinalBossHealth5 then
-					notify("PvE/Scav_Boss5HealthLeft")
-					PlayedMessages.FinalBossHealth5 = true
-				end
-
-				CurrentlyStaggered = Spring.GetGameRulesParam("scavBossStaggerActive")
-				if CurrentlyStaggered == true and not PlayedMessages.FinalBossStaggered then
-					PlayedMessages.FinalBossStaggered = true
-					notify("PvE/Scav_BossGotStaggered")
-				elseif PlayedMessages.FinalBossStaggered and CurrentlyStaggered == false then
-					PlayedMessages.FinalBossStaggered = false
-					notify("PvE/Scav_BossNoLongerStaggered")
-				end
-			end
+		local staggered = spGetGameRulesParam(params.bossStaggerActive)
+		if staggered == true and not bossIsStaggered then
+			bossIsStaggered = true
+			notify(messages.bossGotStaggered)
+		elseif staggered == false and bossIsStaggered then
+			bossIsStaggered = false
+			notify(messages.bossNoLongerStaggered)
 		end
 	end
 end

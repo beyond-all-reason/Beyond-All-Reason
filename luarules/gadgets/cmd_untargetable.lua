@@ -167,7 +167,8 @@ if gadgetHandler:IsSyncedCode() then
 			gadgetHandler:RegisterAllowCommand(CMD_MANUALFIRE)
 			gadgetHandler:UpdateCallIn("AllowCommand")
 		else
-			gadgetHandler:DeregisterAllowCommands()
+			gadgetHandler:DeregisterAllowCommand(CMD_ATTACK)
+			gadgetHandler:DeregisterAllowCommand(CMD_MANUALFIRE)
 			gadgetHandler:RemoveCallIn("AllowCommand")
 			gadget.AllowCommand = nil
 		end
