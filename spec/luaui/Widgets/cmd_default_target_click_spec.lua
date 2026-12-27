@@ -132,6 +132,20 @@ describe("Default Target Click", function()
 		assert.same({ 50, 20, 30, 90, 0, 40 }, order)
 	end)
 
+	it("disables engine hover while the widget supplies the cursor on supported engines", function()
+		env.widget:Shutdown()
+		local engineHover = true
+		env.Spring.SetDefaultCommandCursorEnabled = function(enabled)
+			engineHover = enabled
+		end
+		env.widget:Initialize()
+		assert.is_false(engineHover)
+		env.WG.defaultCommandMouse.UpdateHover()
+		assert.equal("Repair", cursor)
+		env.widget:Shutdown()
+		assert.is_true(engineHover)
+	end)
+
 	it("updates the world cursor under a stationary pointer without issuing an order", function()
 		local reads = 0
 		env.Spring.GetActiveCmdDesc = function()
