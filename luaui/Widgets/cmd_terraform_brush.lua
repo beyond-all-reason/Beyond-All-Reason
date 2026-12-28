@@ -5610,6 +5610,7 @@ extraState.drawSymmetryOverlay = function(worldX, worldZ, groundY)
 	if not activeMode then
 		local mbSt = WG.MetalBrush and WG.MetalBrush.getState()
 		local gbSt = WG.GrassBrush and WG.GrassBrush.getState()
+		local hbSt = WG.HardnessBrush and WG.HardnessBrush.getState()
 		local fpSt = WG.FeaturePlacer and WG.FeaturePlacer.getState()
 		local spSt = WG.SplatPainter and WG.SplatPainter.getState()
 		local dcSt = WG.DecalPlacer and WG.DecalPlacer.getState()
@@ -5622,6 +5623,7 @@ extraState.drawSymmetryOverlay = function(worldX, worldZ, groundY)
 			not (
 				(mbSt and mbSt.active)
 				or (gbSt and gbSt.active)
+				or (hbSt and hbSt.active)
 				or (fpSt and fpSt.active)
 				or (spSt and spSt.active)
 				or (dcSt and dcSt.active)
@@ -8899,6 +8901,7 @@ function widget:DrawWorld()
 			local fpState = WG.FeaturePlacer and WG.FeaturePlacer.getState()
 			local mbState = WG.MetalBrush and WG.MetalBrush.getState()
 			local gbState = WG.GrassBrush and WG.GrassBrush.getState()
+			local hbState = WG.HardnessBrush and WG.HardnessBrush.getState()
 			local spState = WG.SplatPainter and WG.SplatPainter.getState()
 			local dcState = WG.DecalPlacer and WG.DecalPlacer.getState()
 			local wbState = WG.WeatherBrush and WG.WeatherBrush.getState()
@@ -8911,6 +8914,8 @@ function widget:DrawWorld()
 				r = fpState.radius or 200
 			elseif (mbState and mbState.active) or (gbState and gbState.active) then
 				r = activeRadius
+			elseif hbState and hbState.active then
+				r = hbState.radius
 			elseif spState and spState.active then
 				r = spState.radius or 200
 			elseif dcState and dcState.active then

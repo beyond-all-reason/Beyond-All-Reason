@@ -962,6 +962,7 @@ function MapExport.run(opts)
 		return format(" (%d spawners, visual only)", n)
 	end)
 	passThrough("edge_extension", "mapconfig/edge_extension.lua")
+	passThrough("hardness", "mapconfig/terrain_hardness.lua")
 
 	-- Grass: the Lua grass widget's config + distribution map ------------------
 	local grass = sections.grass

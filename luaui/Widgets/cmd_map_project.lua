@@ -1050,6 +1050,39 @@ local function stepMetal()
 	return true
 end
 
+-- How hard the ground is (cmd_hardness_brush), in the format an exported map ships.
+local HARDNESS_CELL = 16
+
+local function stepHardness()
+	local brush = WG.HardnessBrush ---@type table?
+	if not brush then
+		sectionSkip("hardness", "the hardness brush is not loaded")
+		return true
+	end
+	local runs = brush.getRuns()
+	if not runs then
+		sectionSkip("hardness", "the game has not told the brush what is hard (cheats are off)")
+		return true
+	elseif runs == "" then
+		sectionSkip("hardness", "no hard ground")
+		return true
+	end
+	local text = string.format(
+		"return {\n\tcell = %d,\n\twidth = %d,\n\theight = %d,\n\truns = %q,\n}\n",
+		HARDNESS_CELL,
+		Game.mapSizeX / HARDNESS_CELL,
+		Game.mapSizeZ / HARDNESS_CELL,
+		runs
+	)
+	local bytes = writeFile(job.dir .. "hardness.lua", text)
+	if bytes then
+		sectionOk("hardness", "hardness.lua", bytes)
+	else
+		sectionSkip("hardness", "write failed")
+	end
+	return true
+end
+
 -- Features come from the feature placer's synced export: unsynced
 -- GetFeatureRotation reads a matrix refreshed only for features drawn this frame,
 -- so off-screen features would save with zero rotation. The gadget also decides
@@ -1827,6 +1860,7 @@ local SECTION_FILES = {
 	minimap = { "minimap.png" },
 	splat = { "splat.png" },
 	metal = { "metal.lua" },
+	hardness = { "hardness.lua" },
 	features = { "features.lua" },
 	units = { "units.lua" },
 	decals = { "decals.lua" },
@@ -2015,6 +2049,7 @@ local function stepManifest()
 		"tileset",
 		"diffuse",
 		"metal",
+		"hardness",
 		"features",
 		"units",
 		"decals",
@@ -2179,6 +2214,7 @@ local STEPS = {
 	{ name = "tileset", run = stepTileset },
 	{ name = "diffuse", run = stepDiffuse },
 	{ name = "metal", run = stepMetal },
+	{ name = "hardness", run = stepHardness },
 	{ name = "features", run = stepFeatures },
 	{ name = "units", run = stepUnits },
 	{ name = "decals", run = stepDecals },
@@ -3614,6 +3650,32 @@ local function phaseMetal(c)
 	return false
 end
 
+-- Ground hardness, through the brush that keeps it.
+local function phaseHardness()
+	local brush = WG.HardnessBrush ---@type table?
+	local path = sectionFile("hardness")
+	if not brush then
+		if path then
+			loadSkip("hardness", "the hardness brush is not loaded")
+		end
+		return true
+	end
+	if not path then
+		brush.setRuns("")
+		return true
+	end
+	local data, err = readLuaFile(path)
+	if not (data and type(data.runs) == "string") then
+		loadSkip("hardness", "unreadable hardness.lua (" .. tostring(err) .. ")")
+	elseif data.width ~= Game.mapSizeX / HARDNESS_CELL or data.height ~= Game.mapSizeZ / HARDNESS_CELL then
+		loadSkip("hardness", "hardness.lua is for a map of another size")
+	else
+		brush.setRuns(data.runs)
+		loadOk("hardness", "ground hardness")
+	end
+	return true
+end
+
 -- Phase 5: features. Clear-all first so a resumed replay cannot duplicate.
 local function phaseFeatures(c)
 	local path = sectionFile("features")
@@ -3984,6 +4046,7 @@ local LOAD_PHASES = {
 	{ name = "tileset", run = phaseTileset },
 	{ name = "diffuse", run = phaseDiffuse },
 	{ name = "metal", run = phaseMetal },
+	{ name = "hardness", run = phaseHardness },
 	{ name = "features", run = phaseFeatures },
 	{ name = "units", run = phaseUnits },
 	{ name = "decals+lights", run = phaseDecalsLights }, -- also map labels

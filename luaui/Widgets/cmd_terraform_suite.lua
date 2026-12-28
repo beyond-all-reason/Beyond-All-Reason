@@ -29,6 +29,7 @@ local SUITE_WIDGETS = {
 	"DrawFeatureShape GL4",
 	"Feature Placer",
 	"Grass Brush",
+	"Hardness Brush",
 	"Light Placer",
 	"Metal Brush",
 	"Splat Painter",

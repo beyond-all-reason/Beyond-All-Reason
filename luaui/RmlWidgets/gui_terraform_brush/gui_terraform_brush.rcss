@@ -406,6 +406,12 @@ body {
 /* .tf-mode-btn declares display:flex at the same specificity as the global
    .hidden utility, so an explicit combined rule is needed to actually hide
    (used by btn-diffuse until its painter widget is loaded). */
+/* An empty place in a row of mode buttons. */
+.tf-mode-gap {
+	flex: 1;
+	border: 1dp #00000000;
+}
+
 .tf-mode-btn.hidden {
 	display: none;
 }

@@ -181,6 +181,17 @@
 				<div class="tf-btn-text">SCENE</div>
 			</div>
 		</div>
+		<div id="tf-tools-rows3" class="flex flex-row gap-1 mb-1">
+			<div id="btn-hardness" class="tf-mode-btn tf-btn-grass" data-class-active="activeTool == 'hb'" data-event-mousedown="onTfSwitchHardness()">
+				<img class="tf-icon-md" src="/luaui/images/terraform_brush/mode_hardness.png" />
+				<div class="tf-btn-text">HARDEN</div>
+			</div>
+			<div class="tf-mode-gap"></div>
+			<div class="tf-mode-gap"></div>
+			<div class="tf-mode-gap"></div>
+			<div class="tf-mode-gap"></div>
+			<div class="tf-mode-gap"></div>
+		</div>
 		</div>
 		</div><!-- /frame-tools -->
 
@@ -1769,6 +1780,98 @@
 			</div>
 			</div><!-- /section-mb-save -->
 			</div><!-- /frame-mb-save -->
+		</div>
+
+		<!-- HARDNESS (visible only with the tool on): ground that explosions do not dig into -->
+		<div id="tf-hardness-controls" data-if="activeTool == 'hb'">
+			<div class="tf-section-frame" id="frame-hb-mode">
+				<div id="btn-toggle-hb-mode" class="tf-section-title-row" style="cursor: pointer;">
+					<img id="img-toggle-hb-mode" class="tf-icon-sm" src="/luaui/images/terraform_brush/minus.png" />
+					<div class="tf-collapsible-title">PAINT MODE</div>
+				</div>
+			<div id="section-hb-mode">
+			<div class="flex flex-row gap-1 mb-1">
+				<div id="btn-hb-paint" class="tf-mode-btn tf-gb-btn-paint" data-class-active="hbSubMode == 'paint'" title="Make the ground harder; RMB softens it" data-event-mousedown="onHbSetSubMode('paint')">
+					<img class="tf-icon-md" src="/luaui/images/terraform_brush/mb_paint.png" />
+					<div class="tf-btn-text">Harden</div>
+				</div>
+				<div id="btn-hb-smooth" class="tf-mode-btn tf-gb-btn-paint" data-class-active="hbSubMode == 'smooth'" title="Even out the hardness, so a border becomes a gradient" data-event-mousedown="onHbSetSubMode('smooth')">
+					<img class="tf-icon-md" src="/luaui/images/terraform_brush/curve_flat.png" />
+					<div class="tf-btn-text">Smooth</div>
+				</div>
+				<div id="btn-hb-erase" class="tf-mode-btn tf-gb-btn-erase" data-class-active="hbSubMode == 'erase'" title="Make the ground soft again" data-event-mousedown="onHbSetSubMode('erase')">
+					<img class="tf-icon-md" src="/luaui/images/terraform_brush/fp_remove.png" />
+					<div class="tf-btn-text">Soften</div>
+				</div>
+			</div>
+			</div>
+			</div>
+			<div class="tf-section-frame" id="frame-hb-controls">
+				<div id="btn-toggle-hb-controls" class="tf-section-title-row" style="cursor: pointer;">
+					<img id="img-toggle-hb-controls" class="tf-icon-sm" src="/luaui/images/terraform_brush/minus.png" />
+					<div class="tf-collapsible-title">CONTROLS</div>
+				</div>
+			<div id="section-hb-controls">
+			<div class="flex flex-row items-center mb-1">
+				<div class="text-lg text-light">HARDNESS: <span class="text-xl font-bold tf-slider-val">{{hbStrengthStr}}</span></div>
+				<div class="text-sm text-keybind" style="margin-left: auto;">Space+Scroll</div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<div id="btn-hb-strength-down" class="tf-sm-btn" data-event-mousedown="onHbStep('strength', -1)"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+				<input type="range" id="slider-hb-strength" class="tf-slider" min="6" max="100" step="1" value="100" data-event-change="onHbSlider('strength')" />
+				<div id="btn-hb-strength-up" class="tf-sm-btn" data-event-mousedown="onHbStep('strength', 1)"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+				<input type="text" id="slider-hb-strength-numbox" class="tf-slider-numbox" value="100" />
+			</div>
+			<div class="flex flex-row items-center mb-1">
+				<div class="text-lg text-light">SIZE: <span class="text-xl font-bold tf-slider-val">{{hbSizeStr}}</span></div>
+				<div class="text-sm text-keybind" style="margin-left: auto;">Ctrl+Scroll</div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<div id="btn-hb-size-down" class="tf-sm-btn" data-event-mousedown="onHbStep('size', -1)"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+				<input type="range" id="slider-hb-size" class="tf-slider" min="16" max="2000" step="1" value="300" data-event-change="onHbSlider('size')" />
+				<div id="btn-hb-size-up" class="tf-sm-btn" data-event-mousedown="onHbStep('size', 1)"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+				<input type="text" id="slider-hb-size-numbox" class="tf-slider-numbox" value="300" />
+			</div>
+			<div class="flex flex-row items-center mb-1">
+				<div class="text-lg text-light">SOFT EDGE: <span class="text-xl font-bold tf-slider-val">{{hbEdgeStr}}</span></div>
+				<div class="text-sm text-keybind" style="margin-left: auto;">Shift+Scroll</div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<div id="btn-hb-edge-down" class="tf-sm-btn" data-event-mousedown="onHbStep('edge', -1)"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+				<input type="range" id="slider-hb-edge" class="tf-slider" min="0" max="100" step="1" value="50" data-event-change="onHbSlider('edge')" />
+				<div id="btn-hb-edge-up" class="tf-sm-btn" data-event-mousedown="onHbStep('edge', 1)"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+				<input type="text" id="slider-hb-edge-numbox" class="tf-slider-numbox" value="50" />
+			</div>
+			<div class="flex flex-row items-center mb-1">
+				<div class="text-lg text-light">ROTATION: <span class="text-xl font-bold tf-slider-val">{{hbRotStr}}</span></div>
+				<div class="text-sm text-keybind" style="margin-left: auto;">Alt+Scroll</div>
+			</div>
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<div id="btn-hb-rotation-down" class="tf-sm-btn" data-event-mousedown="onHbStep('rotation', -1)"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/minus.png" /></div>
+				<input type="range" id="slider-hb-rotation" class="tf-slider" min="0" max="359" step="1" value="0" data-event-change="onHbSlider('rotation')" />
+				<div id="btn-hb-rotation-up" class="tf-sm-btn" data-event-mousedown="onHbStep('rotation', 1)"><img class="tf-icon-xs" src="/luaui/images/terraform_brush/plus.png" /></div>
+				<input type="text" id="slider-hb-rotation-numbox" class="tf-slider-numbox" value="0" />
+			</div>
+			</div>
+			</div>
+			<div class="tf-section-frame" id="frame-hb-undo">
+				<div id="btn-toggle-hb-undo" class="tf-section-title-row" style="cursor: pointer;">
+					<img id="img-toggle-hb-undo" class="tf-icon-sm" src="/luaui/images/terraform_brush/minus.png" />
+					<div class="tf-collapsible-title">UNDO &amp; REDO</div>
+				</div>
+			<div id="section-hb-undo">
+			<div class="flex flex-row gap-1 items-center mb-1">
+				<div data-event-mousedown="onHbHistory('undo')" class="tf-history-btn"><img class="tf-icon-sm" src="/luaui/images/terraform_brush/undo.png" /></div>
+				<input type="range" id="slider-hb-history" class="tf-slider tf-slider-history" min="0" max="0" step="1" value="0" data-event-change="onHbSlider('history')" />
+				<div data-event-mousedown="onHbHistory('redo')" class="tf-history-btn"><img class="tf-icon-sm" src="/luaui/images/terraform_brush/redo.png" /></div>
+			</div>
+			<div class="flex flex-row gap-1 mb-1">
+				<div id="btn-hb-clear" class="tf-action-btn tf-dc-reset-btn" style="flex: 1;" title="Make the whole map soft (undo brings it back)" data-event-click="onHbClear()">
+					<div class="tf-action-btn-text">SOFTEN THE WHOLE MAP</div>
+				</div>
+			</div>
+			</div>
+			</div>
 		</div>
 
 		<!-- Grass sub-mode row (visible only when Grass mode active) -->

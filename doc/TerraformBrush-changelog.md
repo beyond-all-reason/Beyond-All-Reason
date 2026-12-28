@@ -4,6 +4,12 @@ Release history for the Terraform Brush map-editing suite.
 
 Version numbers follow the improvements-branch scheme (`tf-brush-improvements-N`): branch `N` corresponds to release `1.N`. Only versions merged into the upstream Beyond All Reason repository are listed as releases. Intermediate development branches that were folded into a later release are noted separately.
 
+## 1.21 - unreleased
+
+### New
+
+- **HARDEN paints ground that explosions do not dig into.** Harden, Smooth and Soften, with a soft edge, shapes, symmetry, undo and a colour overlay. It is saved in the map project, ships in an exported map, and moves along in MAP TRANSFORM.
+
 ## 1.20.1 - 2026-11-24
 
 ### Fixes

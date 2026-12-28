@@ -28,6 +28,7 @@ end
 --               turn is a corner permutation and a resize one bilinear pass.
 --   grass       distribution TGA rebuilt in Lua (the loader demands an exact
 --               mapSize/patchResolution grid).
+--   hardness    the cell levels sampled anew on the new canvas.
 --   tables      metal, features, units, decals, lights, labels, start positions,
 --               boxes, weather: through the shared math, off-canvas records dropped.
 --   environment sun azimuth turns with the map.
@@ -62,6 +63,7 @@ local glCulling = gl.Culling
 
 local MapTransform = VFS.Include("luaui/Include/map_transform.lua")
 local MapExport = VFS.Include("common/map_export.lua")
+local CellRuns = VFS.Include("common/luaUtilities/cell_runs.lua")
 
 local PROJECTS_DIR = "MapProjects/"
 -- Both live under one folder so a single delete cleans up, and the folder is
@@ -612,6 +614,46 @@ local function transformGrassTGA(srcPath, dstPath, placements, dstW, dstH)
 end
 
 ----------------------------------------------------------------
+-- Ground hardness (levels of map cells, cell_runs.lua)
+----------------------------------------------------------------
+
+--- The mask on the new canvas, soft where no placement reaches. Read between cells, so a
+--- stretched gradient stays one.
+local function transformHardness(mask, placements)
+	local cell, width, height = mask.cell, mask.width, mask.height
+	local levels = {}
+	CellRuns.each(mask.runs, width * height, function(index, level)
+		levels[index] = level
+	end)
+	local function levelAt(cx, cz)
+		cx = math.max(0, math.min(width - 1, cx))
+		cz = math.max(0, math.min(height - 1, cz))
+		return levels[cz * width + cx] or 0
+	end
+
+	local dstWidth, dstHeight = placements[1].dstW / cell, placements[1].dstH / cell
+	local moved = {}
+	for cz = 0, dstHeight - 1 do
+		for cx = 0, dstWidth - 1 do
+			for _, T in ipairs(placements) do
+				local x, z, inside = T:dstToSrc((cx + 0.5) * cell, (cz + 0.5) * cell)
+				if inside then
+					local gx, gz = x / cell - 0.5, z / cell - 0.5
+					local x0, z0 = math.floor(gx), math.floor(gz)
+					local fx, fz = gx - x0, gz - z0
+					local near = levelAt(x0, z0) * (1 - fx) + levelAt(x0 + 1, z0) * fx
+					local far = levelAt(x0, z0 + 1) * (1 - fx) + levelAt(x0 + 1, z0 + 1) * fx
+					moved[cz * dstWidth + cx] = math.floor(near * (1 - fz) + far * fz + 0.5)
+					break
+				end
+			end
+		end
+	end
+	local runs = CellRuns.encode(moved, dstWidth * dstHeight)
+	return { cell = cell, width = dstWidth, height = dstHeight, runs = runs }
+end
+
+----------------------------------------------------------------
 -- Steps
 ----------------------------------------------------------------
 
@@ -745,7 +787,7 @@ local function stepPrepare()
 	-- settings).
 	job.copies = {}
 	---@type table<string, boolean>
-	local handled = { ["grass_dist.tga"] = true }
+	local handled = { ["grass_dist.tga"] = true, ["hardness.lua"] = true }
 	for _, name in ipairs(job.tables) do
 		handled[name] = true
 	end
@@ -921,6 +963,29 @@ local function stepGrass()
 	if not ok then
 		echoT("WARNING: grass distribution could not be transformed (" .. tostring(err) .. "); dropped")
 		job.dropGrass = true
+	end
+	return true
+end
+
+local function stepHardness()
+	local mask, err = readLuaFile(job.srcDir .. "hardness.lua")
+	if not mask then
+		if job.sections.hardness then
+			echoT("WARNING: ground hardness could not be read (" .. tostring(err) .. "); dropped")
+		end
+		return true
+	end
+	local fits = tonumber(mask.cell)
+		and type(mask.runs) == "string"
+		and mask.width == job.T.srcW / mask.cell
+		and mask.height == job.T.srcH / mask.cell
+	if not fits then
+		echoT("WARNING: ground hardness is for a map of another size; dropped")
+		return true
+	end
+	local moved = transformHardness(mask, job.placements)
+	if moved.runs ~= "" and not writeLuaFile(job.dstDir .. "hardness.lua", moved) then
+		echoT("WARNING: ground hardness could not be written; dropped")
 	end
 	return true
 end
@@ -1107,6 +1172,7 @@ local STEPS = {
 	{ name = "layers", run = stepTables },
 	{ name = "masks", run = stepImages },
 	{ name = "grass", run = stepGrass },
+	{ name = "hardness", run = stepHardness },
 	{ name = "assets", run = stepCopy },
 	{ name = "environment", run = stepEnvironment },
 	{ name = "tileset", run = stepTileset },

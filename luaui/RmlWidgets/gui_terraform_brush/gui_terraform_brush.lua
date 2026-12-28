@@ -2222,6 +2222,9 @@ local function _deactivateAllTools()
 	if WG.GrassBrush then
 		WG.GrassBrush.deactivate()
 	end
+	if WG.HardnessBrush then
+		WG.HardnessBrush.deactivate()
+	end
 	if WG.DiffusePainter then
 		WG.DiffusePainter.deactivate()
 	end
@@ -6097,6 +6100,7 @@ local initialModel = {
 	noiseType = "perlin", -- noise type selection
 	mbSubMode = "paint", -- metal brush sub-mode
 	gbSubMode = "paint", -- grass brush sub-mode
+	hbSubMode = "paint", -- hardness brush sub-mode
 	fpSubMode = "point", -- feature placer sub-mode
 	fpDistMode = "random", -- feature placer distribution
 	unSubMode = "point", -- unit placer sub-mode
@@ -6202,6 +6206,11 @@ local initialModel = {
 	mbAxisBStr = "0.00",
 	mbAxisBalanceStr = "--",
 	mbCleanLabelStr = "CLEAN",
+	-- hardness brush label strings
+	hbStrengthStr = "100%",
+	hbSizeStr = "300",
+	hbEdgeStr = "50%",
+	hbRotStr = "0\194\176",
 	-- grass brush label strings
 	gbDensityStr = "80%",
 	gbSizeStr = "100",
@@ -6641,6 +6650,9 @@ local initialModel = {
 			end
 			if WG.GrassBrush then
 				WG.GrassBrush.deactivate()
+			end
+			if WG.HardnessBrush then
+				WG.HardnessBrush.deactivate()
 			end
 			widgetState.envActive = false
 			widgetState.lightActive = false
@@ -7531,6 +7543,61 @@ local initialModel = {
 	onSplMeasureClear = function(_event)
 		if WG.TerraformBrush and WG.TerraformBrush.clearMeasureLines then
 			WG.TerraformBrush.clearMeasureLines()
+		end
+	end,
+
+	-- ============ HARDNESS handlers (tf_hardness) ============
+	onHbSetSubMode = function(_event, mode)
+		if WG.HardnessBrush then
+			playSound("modeSwitch")
+			WG.HardnessBrush.setSubMode(mode)
+		end
+	end,
+	-- A slider moved: `name` is what it sets.
+	onHbSlider = function(_event, name)
+		local brush = WG.HardnessBrush
+		if uiState.updatingFromCode or not brush then
+			return
+		end
+		if name == "strength" then
+			brush.setStrength(_noSliderVal("hb-strength", 100) / 100)
+		elseif name == "size" then
+			brush.setRadius(_noSliderVal("hb-size", 300))
+		elseif name == "edge" then
+			brush.setSoftEdge(_noSliderVal("hb-edge", 50) / 100)
+		elseif name == "rotation" and WG.TerraformBrush then
+			WG.TerraformBrush.setRotation(_noSliderVal("hb-rotation", 0))
+		elseif name == "history" then
+			brush.undoToIndex(_noSliderVal("hb-history", 0))
+		end
+	end,
+	-- A minus or plus button: `sign` is -1 or 1.
+	onHbStep = function(_event, name, sign)
+		local brush = WG.HardnessBrush
+		if not brush then
+			return
+		end
+		local state = brush.getState()
+		if name == "strength" then
+			brush.setStrength(state.strength + sign / 16)
+		elseif name == "size" then
+			brush.setRadius(state.radius + sign * RADIUS_STEP)
+		elseif name == "edge" then
+			brush.setSoftEdge(state.softEdge + sign * 0.05)
+		elseif name == "rotation" and WG.TerraformBrush then
+			WG.TerraformBrush.rotate(sign * ROTATION_STEP)
+		end
+	end,
+	onHbHistory = function(_event, which)
+		if WG.HardnessBrush then
+			playSound(which)
+			WG.HardnessBrush[which]()
+		end
+	end,
+	onHbClear = function(_event)
+		if WG.HardnessBrush then
+			playSound("reset")
+			WG.HardnessBrush.clearAll()
 		end
 	end,
 
@@ -11203,6 +11270,8 @@ local initialModel = {
 				saved = { tool = "metal", mode = mbSt.subMode }
 			elseif gbSt and gbSt.active then
 				saved = { tool = "grass", mode = gbSt.subMode }
+			elseif widgetState.hardnessActive then
+				saved = { tool = "hardness" }
 			elseif widgetState.envActive then
 				saved = { tool = "environment" }
 			elseif widgetState.lightActive and lpSt and lpSt.active then
@@ -11232,6 +11301,9 @@ local initialModel = {
 			end
 			if WG.GrassBrush then
 				WG.GrassBrush.deactivate()
+			end
+			if WG.HardnessBrush then
+				WG.HardnessBrush.deactivate()
 			end
 			if WG.LightPlacer then
 				WG.LightPlacer.deactivate()
@@ -11293,6 +11365,8 @@ local initialModel = {
 					WG.MetalBrush.activate(s.mode or "stamp")
 				elseif s.tool == "grass" and WG.GrassBrush then
 					WG.GrassBrush.activate(s.mode or "paint")
+				elseif s.tool == "hardness" and WG.HardnessBrush then
+					WG.HardnessBrush.activate()
 				elseif s.tool == "environment" then
 					widgetState.envActive = true
 				elseif s.tool == "lights" and WG.LightPlacer then
@@ -12894,6 +12968,9 @@ local initialModel = {
 		if WG.GrassBrush then
 			WG.GrassBrush.deactivate()
 		end
+		if WG.HardnessBrush then
+			WG.HardnessBrush.deactivate()
+		end
 		if WG.DiffusePainter then
 			WG.DiffusePainter.deactivate()
 		end
@@ -13474,6 +13551,14 @@ local initialModel = {
 		local clayBtn = doc and getCachedEl(doc, "btn-clay-mode")
 		if clayBtn then
 			clayBtn:SetClass("unavailable", true)
+		end
+	end,
+	onTfSwitchHardness = function(_event)
+		playSound("toolSwitch")
+		clearPassthrough()
+		if WG.HardnessBrush then
+			_deactivateAllTools()
+			WG.HardnessBrush.activate()
 		end
 	end,
 	onTfSwitchDecals = function(_event)
@@ -16393,6 +16478,10 @@ local guideHints = {
 	["btn-metal-clean"] = "Remove ALL metal from the map. Click once to arm, click again to confirm.",
 	-- Grass brush
 	["btn-grass"] = "Paint and erase grass density on the map. LMB grows grass, RMB removes. Fill mode sets entire area at once. Requires /cheat.",
+	["btn-hardness"] = "Paint how hard the ground is. Explosions dig no craters into hard ground; a soft edge fades that out so craters at the border show no cut. LMB hardens, RMB softens. Buildings still flatten the ground they stand on.",
+	["slider-hb-strength"] = "How hard the ground gets: at 100% nothing digs into it. Space+Scroll.",
+	["slider-hb-size"] = "Brush radius. Ctrl+Scroll.",
+	["slider-hb-edge"] = "How much of the brush, from its rim inwards, fades from hard to soft. The inner line shows where it starts. Shift+Scroll.",
 	["btn-gb-paint"] = "Continuous paint mode: hold LMB to grow grass, RMB to remove. Density and falloff control the brush.",
 	["btn-gb-fill"] = "Fill mode: click LMB to set brush area to target density, RMB to clear all grass in area.",
 	["slider-grass-density"] = "Target grass density (0-100%). Paint mode paints toward this density; Fill mode stamps it instantly. Space+Scroll.",
@@ -17163,6 +17252,10 @@ widgetState.regTransports = function(doc)
 		"slider-mb-rotation",
 		"slider-mb-length",
 		"slider-mb-curve",
+		"slider-hb-strength",
+		"slider-hb-size",
+		"slider-hb-edge",
+		"slider-hb-rotation",
 		"slider-gb-size",
 		"slider-gb-length",
 		"slider-gb-rotation",
@@ -18495,6 +18588,9 @@ local function attachEventListeners()
 
 	-- Grass Brush controls (tf_grass.lua)
 	tfGrass.attach(doc, ctx)
+	widgetState.hardnessUi = widgetState.hardnessUi
+		or VFS.Include("luaui/RmlWidgets/gui_terraform_brush/tf_hardness.lua")
+	widgetState.hardnessUi.attach(doc, ctx)
 
 	-- Per-tool module attach
 	widgetState.tfFeatures.attach(doc, ctx)
@@ -18694,6 +18790,7 @@ local PANEL_TOOL_APIS = {
 	"SplatPainter",
 	"MetalBrush",
 	"GrassBrush",
+	"HardnessBrush",
 	"SurfacePainter",
 }
 
@@ -20574,6 +20671,8 @@ function widget:Update()
 		end
 		local mbActive = mbState and mbState.active
 		local gbActive = gbState and gbState.active
+		local hbState = WG.HardnessBrush and WG.HardnessBrush.getState()
+		widgetState.hardnessActive = hbState ~= nil and hbState.active == true
 		local envActive = widgetState.envActive
 		local lpState = WG.LightPlacer and WG.LightPlacer.getState()
 		local lpActive = widgetState.lightActive and lpState and lpState.active
@@ -20593,6 +20692,7 @@ function widget:Update()
 				or spActive
 				or mbActive
 				or gbActive
+				or widgetState.hardnessActive
 				or lpActive
 				or stpActive
 				or clActive
@@ -20613,6 +20713,7 @@ function widget:Update()
 				or spActive
 				or mbActive
 				or gbActive
+				or widgetState.hardnessActive
 				or envActive
 				or stpActive
 				or clActive
@@ -20636,6 +20737,7 @@ function widget:Update()
 				or spActive
 				or mbActive
 				or gbActive
+				or widgetState.hardnessActive
 				or envActive
 				or lpActive
 				or clActive
@@ -20659,6 +20761,7 @@ function widget:Update()
 				or spActive
 				or mbActive
 				or gbActive
+				or widgetState.hardnessActive
 				or envActive
 				or lpActive
 				or stpActive
@@ -20682,6 +20785,7 @@ function widget:Update()
 				or spActive
 				or mbActive
 				or gbActive
+				or widgetState.hardnessActive
 				or envActive
 				or lpActive
 				or stpActive
@@ -20707,6 +20811,7 @@ function widget:Update()
 				or spActive
 				or mbActive
 				or gbActive
+				or widgetState.hardnessActive
 				or envActive
 				or lpActive
 				or stpActive
@@ -20732,6 +20837,7 @@ function widget:Update()
 				or spActive
 				or mbActive
 				or gbActive
+				or widgetState.hardnessActive
 				or envActive
 				or lpActive
 				or stpActive
@@ -20753,6 +20859,7 @@ function widget:Update()
 			or spActive
 			or mbActive
 			or gbActive
+			or widgetState.hardnessActive
 			or envActive
 			or lpActive
 			or stpActive
@@ -20812,6 +20919,8 @@ function widget:Update()
 					tool = "mb"
 				elseif gbActive then
 					tool = "gb"
+				elseif widgetState.hardnessActive then
+					tool = "hb"
 				elseif envActive then
 					tool = "env"
 				elseif lpActive then
@@ -21021,6 +21130,7 @@ function widget:Update()
 						or spActive
 						or mbActive
 						or gbActive
+						or widgetState.hardnessActive
 						or envActive
 						or lpActive
 						or stpActive
@@ -21092,7 +21202,15 @@ function widget:Update()
 		if ringBtn then
 			ringBtn:SetClass(
 				"disabled",
-				fpActive or widgetState.unitsActive or wbActive or spActive or mbActive or gbActive or lpActive or false
+				fpActive
+					or widgetState.unitsActive
+					or wbActive
+					or spActive
+					or mbActive
+					or gbActive
+					or widgetState.hardnessActive
+					or lpActive
+					or false
 			)
 		end
 
@@ -21119,6 +21237,7 @@ function widget:Update()
 					or fpActive
 					or widgetState.unitsActive
 					or gbActive
+					or widgetState.hardnessActive
 					or wbActive
 					or lpActive
 					or noiseActive
@@ -21312,6 +21431,8 @@ function widget:Update()
 		elseif gbActive then
 			-- Grass Brush sync (tf_grass.lua)
 			tfGrass.sync(doc, ctx, gbState, setSummary, sumEl)
+		elseif widgetState.hardnessActive then
+			widgetState.hardnessUi.sync(doc, ctx, hbState, setSummary)
 		elseif spActive then
 			-- Hard-submode pin: the SURFACE panel drives the splat engine, so it gets the surf
 			-- sync (surfMode == 'hard'), not the splat one.
@@ -23091,6 +23212,9 @@ function widget:Shutdown()
 	widgetState.mbShapeButtons = {}
 	if WG.GrassBrush then
 		WG.GrassBrush.deactivate()
+	end
+	if WG.HardnessBrush then
+		WG.HardnessBrush.deactivate()
 	end
 	widgetState.noiseRootEl = nil
 	widgetState.noiseTypeButtons = {}

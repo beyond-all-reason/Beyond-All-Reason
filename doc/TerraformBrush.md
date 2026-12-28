@@ -34,7 +34,7 @@ The panel is one window with a header and folding sections. Click a section titl
 **Sections**
 
 - **TERRAIN**: the sculpting modes RAISE, LOWER, MODIFY, RAMP, RESTORE and NOISE (see [Sculpting](#sculpting)).
-- **TOOLS**: SURFACE (or DIFFUSE), LAYERS (or SPLAT), METAL, FEATURES, GRASS, DECALS, UNITS, WEATHER, LIGHTS, STARTS, CLONE and SCENE.
+- **TOOLS**: SURFACE (or DIFFUSE), LAYERS (or SPLAT), METAL, FEATURES, GRASS, DECALS, UNITS, WEATHER, LIGHTS, STARTS, CLONE, SCENE and HARDEN.
 - Below these, the sections of whichever tool is active: usually PLACEMENT MODE, DISPLAY, INSTRUMENTS, FILTERS, CONTROLS, UNDO & REDO and SAVE & LOAD.
 
 Under the header, the status strip shows what the active tool is doing and how a save is going.
@@ -74,7 +74,7 @@ Some tools use the same modifiers for their own values; each slider's row shows 
 
 ### Projects and saving
 
-A **project** is the whole map in one folder: terrain, paint, metal, features, units, lights, decals, start positions and boxes, grass, weather, comments, the scene settings and the tileset settings. Projects live in `MapProjects/` in the game's data folder.
+A **project** is the whole map in one folder: terrain, paint, metal, features, units, lights, decals, start positions and boxes, grass, ground hardness, weather, comments, the scene settings and the tileset settings. Projects live in `MapProjects/` in the game's data folder.
 
 | FILE menu | Shortcut | What it does |
 |---|---|---|
@@ -102,7 +102,7 @@ Opening a project restarts the game onto a blank map of the project's size and t
 
 | Folder | What is in it |
 |---|---|
-| `archive/` | What goes into the map archive: `mapinfo.lua` (lighting, atmosphere, water, splats, start positions, height fog, grass), `maps/` (splat textures, skybox) and `mapconfig/`, one file per section the game reads at load: `tileset/` (its presence switches the map onto the tileset renderer), `featureplacer/set.lua` (features with their tilt, height and scale), `lights.lua`, `decals.lua`, `weather.lua`, `blockout.lua`, `grass_dist.tga`. Also carried, but not read by the game: `edge_extension.lua`, `map_startboxes.lua` (data for the lobby) and the height fog settings in `mapinfo.lua` |
+| `archive/` | What goes into the map archive: `mapinfo.lua` (lighting, atmosphere, water, splats, start positions, height fog, grass), `maps/` (splat textures, skybox) and `mapconfig/`, one file per section the game reads at load: `tileset/` (its presence switches the map onto the tileset renderer), `featureplacer/set.lua` (features with their tilt, height and scale), `lights.lua`, `decals.lua`, `weather.lua`, `blockout.lua`, `grass_dist.tga`, `terrain_hardness.lua`. Also carried, but not read by the game: `edge_extension.lua`, `map_startboxes.lua` (data for the lobby) and the height fog settings in `mapinfo.lua` |
 | `compile/` | Inputs for the compile step (below): heightmap, minimap, diffuse squares and the metal grid, described by `compile.json`. Not shipped |
 | `export_report.txt` | What became of each section, files the map needs that were not found, and the game content the map names (feature types, decal textures, CEGs, blockout models, the biome) |
 
@@ -312,6 +312,16 @@ New spots are found by the game's extractor tools a moment after a stroke ends. 
 - **GRASS CONFIG** opens a window for grass colouring (Map Color Factor, Map Color Base, Grass Brightness), the blade and colour-mod textures, and EXPORT CONFIG (to `Terraform Brush/GrassConfig/`).
 - **SAVE GRASS MAP** writes `<map>_grassDist.tga` into the data folder, ready to ship with a map. LOAD GRASS MAP reads it back; CLEAN GRASS removes all grass.
 
+### HARDEN
+
+Paints how hard the ground is. Explosions dig no craters into hard ground, which suits cities, roads and bases. Buildings still flatten the ground they stand on.
+
+- **PAINT MODE**: **Harden** (left hardens, right softens), **Smooth** (evens the hardness out, so a border becomes a gradient), **Soften**.
+- CONTROLS: HARDNESS (Space+Scroll), SIZE (Ctrl+Scroll), SOFT EDGE (Shift+Scroll), ROTATION (Alt+Scroll). The soft edge fades the hardness out toward the rim, so craters at the border show no cut.
+- Shapes and symmetry work as in the other brushes. The ground is coloured by its hardness while the tool is on.
+- **SOFTEN THE WHOLE MAP** clears everything; undo brings it back.
+- The hardness is saved in the map project and shipped in an exported map. Movement speeds of the ground stay as they are.
+
 ## Placing things
 
 The placing tools share a pattern: pick something in a library window, choose a PLACEMENT MODE (Scatter, Point or Remove), and set the brush in CONTROLS. With nothing picked, FEATURES and UNITS select and move what is already on the map instead.
@@ -479,7 +489,7 @@ The scene is saved with a project.
 
 ### DIMENSIONS
 
-**MAP TRANSFORM** turns, flips, resizes and duplicates the whole map with everything on it: terrain, all paint, metal, features, units, decals, lights, comments, start positions and boxes, grass and weather. It has two modes sharing one preview and one APPLY.
+**MAP TRANSFORM** turns, flips, resizes and duplicates the whole map with everything on it: terrain, all paint, metal, features, units, decals, lights, comments, start positions and boxes, grass, ground hardness and weather. It has two modes sharing one preview and one APPLY.
 
 **TURN & SIZE**
 

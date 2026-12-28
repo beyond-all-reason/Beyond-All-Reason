@@ -56,7 +56,11 @@ local function fixture(files, mapSize)
 		},
 		VFS = {
 			Include = function(path)
-				assert(path == "luaui/Include/map_transform.lua" or path == "common/map_export.lua")
+				assert(
+					path == "luaui/Include/map_transform.lua"
+						or path == "common/map_export.lua"
+						or path == "common/luaUtilities/cell_runs.lua"
+				)
 				return VFS.Include(path)
 			end,
 			DirList = function()
@@ -204,6 +208,55 @@ describe("map transform section rewrites", function()
 		assert.are.equal(100, anchors[1].z)
 		assert.are.equal(4096, anchors[3].x)
 		assert.are.equal(0, anchors[3].z)
+	end)
+end)
+
+describe("map transform ground hardness", function()
+	-- 256 x 128 cells on the 4096 x 2048 map; runs are start, length, level
+	local function mask(runs, width, height)
+		return string.format(
+			"return { cell = 16, width = %d, height = %d, runs = %q }",
+			width or 256,
+			height or 128,
+			runs
+		)
+	end
+
+	local function transformed(runs, spec, unitsX, unitsZ, mapSize)
+		local f = fixture(baseFiles({ hardness = mask(runs, mapSize and 128) }), mapSize)
+		if mapSize then
+			f.files[SRC .. "project.lua"] = f.files[SRC .. "project.lua"]:gsub("size_x = 8", "size_x = 4")
+		end
+		assert.is_true(f.transform.apply(spec, unitsX, unitsZ))
+		f.pump()
+		return f
+	end
+
+	it("turns with the map, also on a square one that keeps its size", function()
+		-- cell 2, 1 goes to 126, 2 on 128 wide canvases
+		local out = staged(transformed("258 1 9", { rot = 90 }, 4, 8), "hardness.lua")
+		assert.are.same({ cell = 16, width = 128, height = 256, runs = "382 1 9" }, out)
+		out = staged(transformed("130 1 9", { rot = 90 }, 4, 4, { 2048, 2048 }), "hardness.lua")
+		assert.are.same({ cell = 16, width = 128, height = 128, runs = "382 1 9" }, out)
+	end)
+
+	it("stretches a gradient into finer steps", function()
+		local out = staged(transformed("0 1 16 1 1 8", {}, 16, 4), "hardness.lua")
+		assert.are.equal(512, out.width)
+		assert.are.equal("0 1 16 1 1 14 2 1 10 3 1 6 4 1 2", out.runs)
+	end)
+
+	it("drops what a crop cuts away, and the section when nothing is left", function()
+		local f = transformed("0 1 16", { fit = "keep" }, 4, 4)
+		assert.is_nil(f.files[DST .. "hardness.lua"])
+		assert.is_nil(staged(f, "project.lua").sections.hardness)
+	end)
+
+	it("repeats in a mirrored second half", function()
+		local f = fixture(baseFiles({ hardness = mask("0 2 5") }))
+		assert.is_true(f.transform.expand("right", "mirror"))
+		f.pump()
+		assert.are.equal("0 2 5 510 2 5", staged(f, "hardness.lua").runs)
 	end)
 end)
 
