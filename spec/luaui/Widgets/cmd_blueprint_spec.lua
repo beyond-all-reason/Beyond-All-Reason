@@ -25,6 +25,9 @@ describe("Blueprint", function()
 				end,
 			},
 			VFS = {
+				FileExists = function(path)
+					return path:find("%.json$") ~= nil or VFS.FileExists(path)
+				end,
 				LoadFile = function()
 					return "{}"
 				end,

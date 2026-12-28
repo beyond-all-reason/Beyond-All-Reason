@@ -1,6 +1,7 @@
 -- Guards how widget defaults reach a profile. Nothing here reaches disk; writes are captured.
 
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local newUserFilesDouble = VFS.Include("spec/support/user_files_double.lua")
 
 local Json = require("common/luaUtilities/json")
 
@@ -87,6 +88,7 @@ local function run(files, writes, body, manifests)
 				return 0
 			end,
 		},
+		includes = { ["common/user_files.lua"] = newUserFilesDouble(files, writes) },
 	})
 
 	return body(SpecEnv.include(env, "luaui/Include/keybind_profiles.lua"))

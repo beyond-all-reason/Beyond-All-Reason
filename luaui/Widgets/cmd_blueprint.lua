@@ -135,6 +135,10 @@ local keyConfig = require("luaui/configs/keyboard_layouts")
 local currentLayout
 local actionHotkeys
 
+local JsonDoctor = require("common/json_doctor")
+---@type JsonDoctorReading|nil
+local fileReading = nil
+
 ---maximum number of units in a saved blueprint
 local BLUEPRINT_UNIT_LIMIT = 100
 
@@ -158,15 +162,13 @@ local CMD_BLUEPRINT_CREATE_DESCRIPTION = {
 }
 
 local BLUEPRINT_FILE_PATH = "LuaUI/Config/blueprints.json"
+local BLUEPRINT_FILE_KEY = "savedBlueprints"
 
 ---@type Blueprint[]
 local blueprints = {}
 
 ---@type SerializedBlueprint[]
 local filteredOutSerializedBlueprints = {}
-
--- false until the saved blueprints were read, so a file that could not be read is not overwritten
-local loadedBlueprints = false
 
 local saveBlueprintsToFile ---@type fun()
 
@@ -1139,64 +1141,76 @@ end
 
 ---@param serializedBlueprint SerializedBlueprint
 ---@return Blueprint|nil
-local function deserializeBlueprint(serializedBlueprint, index)
+local function buildBlueprint(serializedBlueprint)
 	local blueprint = WG.api_blueprint.createBlueprintFromSerialized(serializedBlueprint)
 
-	if not blueprint or not table.any(blueprint.units, function(u)
+	if blueprint then
+		postProcessBlueprint(blueprint)
+	end
+
+	return blueprint
+end
+
+---@param key string
+---@param params table|nil
+local function notify(key, params)
+	FeedbackForUser("[" .. BAR.I18N("ui.blueprint.section") .. "] " .. BAR.I18N(key, params))
+end
+
+local ENTRY_MESSAGE_LIMIT = 10 -- Complete logs are not useful. We do not care.
+local entryMessagesSent = 0
+
+---@param key string
+---@param params table|nil
+local function notifyEntry(key, params)
+	entryMessagesSent = entryMessagesSent + 1
+	if entryMessagesSent <= ENTRY_MESSAGE_LIMIT then
+		notify(key, params)
+	end
+end
+
+---@param serializedBlueprint SerializedBlueprint
+---@return Blueprint|nil
+local function deserializeBlueprint(serializedBlueprint, index)
+	-- Players edit the file by hand, so a blueprint can have any shape.
+	local built, blueprint = pcall(buildBlueprint, serializedBlueprint)
+
+	if not built or not blueprint or not table.any(blueprint.units, function(u)
 		return u.unitDefID ~= nil
 	end) then
 		local name = serializedBlueprint.name
 		if not name or name == "" then
 			name = "#" .. tostring(index)
 		end
-		FeedbackForUser(
-			string.format(
-				"[Blueprint] Blueprint '%s' was filtered out as it contains no valid or substitutable units.",
-				name
-			)
-		)
+		notifyEntry("ui.blueprint.entry_kept", { name = name })
 		return nil
 	end
 
-	postProcessBlueprint(blueprint)
 	return blueprint
 end
 
----@return boolean loaded false when there is a file that could not be read
 local function loadBlueprintsFromFile()
-	local content = VFS.LoadFile(BLUEPRINT_FILE_PATH)
-
-	if not content then
-		if VFS.FileExists(BLUEPRINT_FILE_PATH) then
-			FeedbackForUser("Failed to read blueprints file, new blueprints will not be saved: " .. BLUEPRINT_FILE_PATH)
-			return false
-		end
-		FeedbackForUser("Failed to read blueprints file: " .. BLUEPRINT_FILE_PATH)
-		return true
-	end
-
-	if not content:find("%S") then
-		return true -- an empty file has no blueprints to lose
-	end
-
-	local success, decoded = pcall(Json.decode, content)
-	---@cast decoded table?
-
-	if not success or type(decoded) ~= "table" then
-		FeedbackForUser(
-			"Failed to decode blueprints file JSON, new blueprints will not be saved: " .. BLUEPRINT_FILE_PATH
-		)
-		return false
-	end
-
-	if type(decoded.savedBlueprints) ~= "table" then
-		decoded.savedBlueprints = {}
-	end
-
 	blueprints = {}
 	filteredOutSerializedBlueprints = {}
-	for i, serializedBlueprint in ipairs(decoded.savedBlueprints) do
-		local blueprint = deserializeBlueprint(serializedBlueprint, i)
+	entryMessagesSent = 0
+	setSelectedBlueprintIndex(nil)
+
+	local reading = JsonDoctor.Read(BLUEPRINT_FILE_PATH, BLUEPRINT_FILE_KEY)
+
+	fileReading = reading
+
+	if reading.status == JsonDoctor.DAMAGED then
+		notify("ui.blueprint.file_damaged", { file = BLUEPRINT_FILE_PATH })
+		return
+	end
+
+	for i, item in ipairs(reading.nonRecords) do
+		notifyEntry("ui.blueprint.entry_kept", { name = "#" .. reading.nonRecordIndices[i] })
+		tableInsert(filteredOutSerializedBlueprints, item)
+	end
+
+	for i, serializedBlueprint in ipairs(reading.entries) do
+		local blueprint = deserializeBlueprint(serializedBlueprint, reading.entryIndices[i])
 		if blueprint then
 			tableInsert(blueprints, blueprint)
 		else
@@ -1204,49 +1218,23 @@ local function loadBlueprintsFromFile()
 		end
 	end
 
-	if #blueprints == 0 then
-		setSelectedBlueprintIndex(nil)
-	elseif not selectedBlueprintIndex or selectedBlueprintIndex > #blueprints then
+	if #blueprints > 0 and (not selectedBlueprintIndex or selectedBlueprintIndex > #blueprints) then
 		setSelectedBlueprintIndex(1)
 	end
-
-	return true
 end
 
 function saveBlueprintsToFile()
-	if not loadedBlueprints then
+	if not fileReading or fileReading.status == JsonDoctor.DAMAGED then
 		return
 	end
 
-	local activeSerializedBps = table.map(blueprints, serializeBlueprint)
 	local allSerializedBpsToSave = {}
-	table.append(allSerializedBpsToSave, activeSerializedBps)
+	table.append(allSerializedBpsToSave, table.map(blueprints, serializeBlueprint))
 	table.append(allSerializedBpsToSave, filteredOutSerializedBlueprints)
 
-	if #allSerializedBpsToSave == 0 then
-		allSerializedBpsToSave = {}
+	if not JsonDoctor.Write(BLUEPRINT_FILE_PATH, BLUEPRINT_FILE_KEY, allSerializedBpsToSave, fileReading) then
+		notify("ui.blueprint.save_failed", { file = BLUEPRINT_FILE_PATH })
 	end
-
-	local encoded = Json.encode({
-		savedBlueprints = allSerializedBpsToSave,
-	})
-
-	if encoded == nil then
-		FeedbackForUser("Failed to encode blueprints file JSON: " .. BLUEPRINT_FILE_PATH)
-		return
-	end
-
-	-- opening it empties the file, so only once there is something to write
-	local file = io.open(BLUEPRINT_FILE_PATH, "w")
-
-	if not file then
-		FeedbackForUser("Failed to open blueprints file for writing: " .. BLUEPRINT_FILE_PATH)
-		return
-	end
-
-	file:write(encoded)
-
-	file:close()
 end
 
 function widget:Initialize()
@@ -1297,7 +1285,7 @@ function widget:Initialize()
 	}
 	WG.cmd_blueprint.nextBlueprintUnitID = nextBlueprintUnitID
 
-	loadedBlueprints = loadBlueprintsFromFile()
+	loadBlueprintsFromFile()
 
 	widgetHandler.actionHandler:AddAction(self, "blueprint_create", handleBlueprintCreateAction, nil, "p")
 	widgetHandler.actionHandler:AddAction(self, "blueprint_next", handleBlueprintNextAction, nil, "p")

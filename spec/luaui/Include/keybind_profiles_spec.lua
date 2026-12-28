@@ -10,6 +10,7 @@
 -- Nothing here reaches disk: the store and the keymap the migration writes are both discarded.
 
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
+local newUserFilesDouble = VFS.Include("spec/support/user_files_double.lua")
 
 local Json = require("common/luaUtilities/json")
 
@@ -63,6 +64,7 @@ local function migrate(uikeys)
 				return io.open(path, mode)
 			end,
 		},
+		includes = { ["common/user_files.lua"] = newUserFilesDouble({}, {}) },
 	})
 
 	local profiles = SpecEnv.include(env, "luaui/Include/keybind_profiles.lua")

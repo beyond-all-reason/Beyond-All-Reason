@@ -5,6 +5,7 @@
 -- ends up bound. Everything after it goes through Spring.GetKeyBindings.
 
 local Json = Json or require("common/luaUtilities/json")
+local UserFile = require("common/user_files")
 local WidgetActions = require("luaui/Include/keybind_widget_actions")
 local keybindConfig = require("luaui/Include/keybind_config")
 local keybindModel = require("luaui/Include/keybind_model")
@@ -784,21 +785,17 @@ end
 
 -- Writes the store back to disk.
 function M.save()
-	local file = io.open(PROFILES_PATH, "w")
-	if not file then
-		Spring.Echo("[keybind_profiles] could not open " .. PROFILES_PATH .. " for writing")
-		return false
-	end
-
-	local encoded = Json.encode(store)
-	if not encoded then
-		file:close()
+	-- Json.encode raises on a recursive table.
+	local ok, encoded = pcall(Json.encode, store)
+	if not ok then
 		Spring.Echo("[keybind_profiles] could not encode " .. PROFILES_PATH)
 		return false
 	end
 
-	file:write(encoded)
-	file:close()
+	if not UserFile.Write(PROFILES_PATH, encoded) then
+		Spring.Echo("[keybind_profiles] could not write " .. PROFILES_PATH)
+		return false
+	end
 
 	return true
 end
@@ -816,8 +813,8 @@ local function fileExists(path)
 end
 
 -- The first copy is the keymap the player had before any of this existed.
-local function backupFile(path, text)
-	text = text or VFS.LoadFile(path)
+local function backupFile(path)
+	local text = VFS.LoadFile(path)
 	if not text then
 		return nil
 	end
@@ -901,6 +898,12 @@ function M.invalidate()
 	stale = true
 end
 
+local function decodeStore(content)
+	local decoded = Json.decode(content)
+
+	return type(decoded) == "table" and type(decoded.profiles) == "table" and decoded or nil
+end
+
 -- Reads the store once, migrating an older layout on the way in.
 function M.load()
 	if store and not stale then
@@ -908,8 +911,8 @@ function M.load()
 	end
 	stale = false
 
-	local content = VFS.LoadFile(PROFILES_PATH)
-	if not content then
+	local decoded, status = UserFile.Read(PROFILES_PATH, decodeStore)
+	if status == UserFile.ABSENT then
 		-- Migration is for a player who never had a store, not one whose file went missing mid-session:
 		-- re-running it would snapshot the live keymap as a new profile on every reload.
 		if store then
@@ -920,11 +923,9 @@ function M.load()
 		return store
 	end
 
-	-- Json.decode raises on malformed input, so a corrupt file must not take LuaUI down.
-	local ok, decoded = pcall(Json.decode, content)
-	if not ok or type(decoded) ~= "table" or type(decoded.profiles) ~= "table" then
+	if not decoded then
 		Spring.Echo("[keybind_profiles] could not decode " .. PROFILES_PATH .. "; starting empty")
-		backupFile(PROFILES_PATH, content)
+		backupFile(PROFILES_PATH)
 		store = emptyStore()
 		return store
 	end
