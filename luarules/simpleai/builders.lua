@@ -1,0 +1,296 @@
+-- builders.lua ----------------------------------------------------------------
+-- Places for buildings and extractors, and builders that are stuck or meet an enemy.
+
+local MakeHashedPosTable = require("luarules/gadgets/include/hashpostable")
+local positionCheckLibrary = require("luarules/gadgets/include/position_checks")
+
+---@param ai SimpleAIContext
+return function(ai)
+	-- A builder looks for a building position in circles that grow by a ring width, a few rings per visit.
+	local SEARCH = {
+		RINGS = 20,
+		RING_WIDTH = 300,
+		RINGS_PER_VISIT = 5,
+	}
+
+	-- Projects a team's builders consider after ordering a factory before another one.
+	local FACTORY_DELAY_TRIES = 30
+
+	-- Water deeper than this parts the builders on land from those on water.
+	local SHORE_DEPTH = 20
+
+	-- A builder that stays within the radius for this long without work cannot reach its place. The engine keeps the order.
+	local STUCK = {
+		FRAMES = 300,
+		RADIUS = 64,
+	}
+
+	-- An extractor this close to a metal spot occupies it.
+	local METAL_SPOT_RADIUS = 128
+
+	-- The engine ends a builder's FIGHT order within 64 elmos of its goal.
+	local NANO_TURRET_GOAL_DISTANCE = 100
+
+	local mapsizeX = Game.mapSizeX --[[@as number]]
+	local random = math.random
+	local min = math.min
+	local CMD_STOP = CMD.STOP
+	local CMD_MOVE = CMD.MOVE
+	local CMD_RECLAIM = CMD.RECLAIM
+	local CMD_FIGHT = CMD.FIGHT
+	local OPT_SHIFT = CMD.OPT_SHIFT
+	local math_abs = math.abs
+	local math_sqrt = math.sqrt
+	local mapcenterX = mapsizeX / 2
+	local HashPosTable = MakeHashedPosTable()
+
+	local spGiveOrderToUnit = Spring.GiveOrderToUnit
+	local spGetUnitNearestEnemy = Spring.GetUnitNearestEnemy
+	local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+	local spGetUnitsInRectangle = Spring.GetUnitsInRectangle
+	local spGetGroundHeight = Spring.GetGroundHeight
+	local spGetGroundInfo = Spring.GetGroundInfo
+	local spGetUnitDefID = Spring.GetUnitDefID
+	local spGetUnitTeam = Spring.GetUnitTeam
+	local spGetUnitPosition = Spring.GetUnitPosition
+	local spGetUnitHealth = Spring.GetUnitHealth
+	local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+	local spGetUnitWorkerTask = Spring.GetUnitWorkerTask
+	local spGetUnitIsStunned = Spring.GetUnitIsStunned
+	local spTestBuildOrder = Spring.TestBuildOrder
+
+	local BUILDER_SIGHT_RANGE, searchRing, buildWaits = ai.BUILDER_SIGHT_RANGE, ai.searchRing, ai.buildWaits
+	local lastMexSpot, unreachableSpots = ai.lastMexSpot, ai.unreachableSpots
+	local SimpleFactoriesCount, SimpleFactoryDelay = ai.SimpleFactoriesCount, ai.SimpleFactoryDelay
+	local SimpleFactoriesDefs, SimpleExtractorDefs = ai.SimpleFactoriesDefs, ai.SimpleExtractorDefs
+	local isBuilding, isCommander, canFly = ai.isBuilding, ai.isCommander, ai.canFly
+	local buildDistance, minGroundHeight, maxGroundHeight = ai.buildDistance, ai.minGroundHeight, ai.maxGroundHeight
+	local GiveOrderAt, GiveOrderNearUnit, MoveToOwnBuilding = ai.GiveOrderAt, ai.GiveOrderNearUnit, ai.MoveToOwnBuilding
+	local NoticeAircraft, IsNearHome = ai.NoticeAircraft, ai.IsNearHome
+
+	local function FitsDepth(unitDefID, groundHeight)
+		return groundHeight >= minGroundHeight[unitDefID] and groundHeight <= maxGroundHeight[unitDefID]
+	end
+
+	-- Returns the spot, the exact position of the only extractor on it when that is an own weaker one, or nil when taken.
+	local function GetExtractorPlace(spot, extractorDefID)
+		local slotTeamID = ai.slotTeamID
+		local units = spGetUnitsInCylinder(spot.x, spot.z, METAL_SPOT_RADIUS)
+		local place = spot
+		for i = 1, #units do
+			local extractsMetal = SimpleExtractorDefs[spGetUnitDefID(units[i])] ---@type number?
+			if extractsMetal then
+				local isWeaker = extractsMetal < SimpleExtractorDefs[extractorDefID]
+				if place ~= spot or not isWeaker or spGetUnitTeam(units[i]) ~= slotTeamID then
+					return nil
+				end
+				local x, y, z = spGetUnitPosition(units[i])
+				place = { x = x, y = y, z = z }
+			end
+		end
+		return place
+	end
+
+	-- Returns the position for the extractor and the metal spot it belongs to, which is nil on a metal map.
+	-- With a home, only positions near it count.
+	function ai.SimpleGetClosestMexSpot(x, z, extractorDefID, maxDistSq, builderID, home)
+		--tracy.ZoneBeginN("SimpleAI:SimpleGetClosestMexSpot")
+		local bestPos, bestSpot
+		local bestDist = maxDistSq
+		local metalSpots = GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList or nil
+		if metalSpots then
+			local lastSpot, unreachable = lastMexSpot[builderID], unreachableSpots[builderID]
+			for i = 1, #metalSpots do
+				local spot = metalSpots[i]
+				local dx, dz = x - spot.x, z - spot.z
+				local dist = dx * dx + dz * dz
+				local isLeftOut = spot == lastSpot or (unreachable and unreachable[spot])
+				if dist < bestDist and not isLeftOut and (not home or IsNearHome(home, spot.x, spot.z)) then
+					-- spot.y is outdated when map_waterlevel has moved the ground.
+					local fits = FitsDepth(extractorDefID, spGetGroundHeight(spot.x, spot.z))
+					local place = fits and GetExtractorPlace(spot, extractorDefID)
+					if place and spTestBuildOrder(extractorDefID, place.x, place.y, place.z, 0) ~= 0 then
+						bestPos, bestSpot = place, spot
+						bestDist = dist
+					end
+				end
+			end
+		else
+			-- optimize for metal maps a bit
+			local searchwidth = HashPosTable.resolution / 2 - 32
+			for hashposindex = 1, HashPosTable.numPos do
+				local tilecenterx, tilecenterz = HashPosTable:GetNthCenter(x, z, hashposindex)
+				for attempt = 1, 5 do
+					local posx = tilecenterx + random(-searchwidth, searchwidth)
+					local posz = tilecenterz + random(-searchwidth, searchwidth)
+					local dx, dz = x - posx, z - posz
+					local posy = spGetGroundHeight(posx, posz)
+					if posy and dx * dx + dz * dz < bestDist and (not home or IsNearHome(home, posx, posz)) then
+						local _, _, hasmetal = spGetGroundInfo(posx, posz)
+						if hasmetal and hasmetal > 0.1 then
+							local flat = positionCheckLibrary.FlatAreaCheck(posx, posy, posz, 64, 25, true)
+							if flat then
+								local unoccupied = positionCheckLibrary.OccupancyCheck(posx, posy, posz, 48)
+								if unoccupied and spTestBuildOrder(extractorDefID, posx, posy, posz, 0) ~= 0 then
+									bestPos = { x = posx, y = posy, z = posz }
+									break
+								end
+							end
+						end
+					end
+				end
+				if bestPos then
+					break
+				end
+			end
+		end
+		--tracy.ZoneEnd()
+		return bestPos, bestSpot
+	end
+
+	-- The way to a place across the shore can be long or missing. Compares the ground where the builder would stand to build.
+	local function IsAcrossShore(builderDefID, x, z, placeX, placeZ)
+		local dx, dz = x - placeX, z - placeZ
+		local scale = min(buildDistance[builderDefID] / math_sqrt(dx * dx + dz * dz), 1)
+		local standHeight = spGetGroundHeight(placeX + dx * scale, placeZ + dz * scale)
+		return (standHeight < -SHORE_DEPTH) ~= (spGetGroundHeight(x, z) < -SHORE_DEPTH)
+	end
+
+	-- Places the building next to one of the team's own, looking in growing circles around the builder.
+	-- With a home, only positions near it count. Returns true when it gave an order.
+	function ai.SimpleBuildOrder(cUnitID, building, home)
+		--tracy.ZoneBeginN("SimpleAI:SimpleBuildOrder")
+		local slotTeamID = ai.slotTeamID
+		local cunitposx, _, cunitposz = spGetUnitPosition(cUnitID)
+		local builderDefID = spGetUnitDefID(cUnitID)
+		-- A builder on water may have no place for the first factory there.
+		local isFirstFactory = SimpleFactoriesDefs[building] and SimpleFactoriesCount[slotTeamID] < 1
+		local crossesShore = canFly[builderDefID] or isFirstFactory
+		local firstRing = searchRing[cUnitID] or 1
+		local lastRing = min(firstRing + SEARCH.RINGS_PER_VISIT - 1, SEARCH.RINGS)
+		searchRing[cUnitID] = nil
+		local acrossShore ---@type integer? own unit with a free position next to it that is only left out for the shore
+
+		for ring = firstRing, lastRing do
+			local units = spGetUnitsInCylinder(cunitposx, cunitposz, ring * SEARCH.RING_WIDTH, slotTeamID)
+			local numUnits = #units
+			if numUnits > 0 then
+				for _ = 1, min(numUnits, 5 + ring * 2) do
+					local buildnear = units[random(1, numUnits)]
+					local refDefID = spGetUnitDefID(buildnear)
+					local refEntry = refDefID and (isBuilding[refDefID] or isCommander[refDefID])
+					if refEntry then
+						local refx, _, refz = spGetUnitPosition(buildnear)
+						local reffootx = refEntry[1] * 8
+						local reffootz = refEntry[2] * 8
+						local spacing = random(64, 128)
+						local testspacing = spacing * 0.75
+						local r = random(0, 3)
+						local rx = 0 ---@type number
+						local rz = 0 ---@type number
+						if r == 0 then
+							rz = reffootz + spacing
+						elseif r == 1 then
+							rx = reffootx + spacing
+						elseif r == 2 then
+							rz = -reffootz - spacing
+						else
+							rx = -reffootx - spacing
+						end
+
+						local bposx = refx + rx
+						local bposz = refz + rz
+						local nearbyunits = (not home or IsNearHome(home, bposx, bposz))
+							and spGetUnitsInRectangle(
+								bposx - testspacing,
+								bposz - testspacing,
+								bposx + testspacing,
+								bposz + testspacing
+							)
+						if nearbyunits and #nearbyunits == 0 then
+							local bposy = spGetGroundHeight(bposx, bposz)
+							if spTestBuildOrder(building, bposx, bposy, bposz, r) == 2 then
+								if
+									crossesShore or not IsAcrossShore(builderDefID, cunitposx, cunitposz, bposx, bposz)
+								then
+									GiveOrderAt(cUnitID, -building, bposx, bposy, bposz, r, OPT_SHIFT)
+									if SimpleFactoriesDefs[building] then
+										SimpleFactoryDelay[slotTeamID] = FACTORY_DELAY_TRIES
+									end
+									--tracy.ZoneEnd()
+									return true
+								end
+								acrossShore = buildnear
+							end
+						end
+					end
+				end
+			end
+		end
+
+		if lastRing < SEARCH.RINGS then
+			searchRing[cUnitID] = lastRing + 1
+		elseif acrossShore then
+			-- Otherwise a builder on water whose team builds on land would stay idle.
+			GiveOrderNearUnit(cUnitID, CMD_MOVE, acrossShore, 0)
+			--tracy.ZoneEnd()
+			return true
+		end
+		--tracy.ZoneEnd()
+		return false
+	end
+
+	local function GetHealthPercentage(unitID)
+		local health, maxHealth = spGetUnitHealth(unitID)
+		return health / maxHealth * 100
+	end
+
+	function ai.DefendConstructor(unitID)
+		local nearestEnemy = spGetUnitNearestEnemy(unitID, BUILDER_SIGHT_RANGE, true)
+		NoticeAircraft(ai.slotTeamID, nearestEnemy)
+		if nearestEnemy and not canFly[spGetUnitDefID(nearestEnemy)] then
+			if GetHealthPercentage(unitID) > 90 then
+				spGiveOrderToUnit(unitID, CMD_RECLAIM, nearestEnemy, 0)
+			else
+				MoveToOwnBuilding(unitID, 100, 0)
+			end
+		end
+	end
+
+	-- Repairs, assists and reclaims in reach for good, as an immobile builder never arrives at the goal.
+	function ai.StartNanoTurret(unitID)
+		local x, y, z = spGetUnitPosition(unitID)
+		---@cast x number
+		local offset = x < mapcenterX and NANO_TURRET_GOAL_DISTANCE or -NANO_TURRET_GOAL_DISTANCE
+		GiveOrderAt(unitID, CMD_FIGHT, x + offset, y, z, nil, 0)
+	end
+
+	-- Stops a builder that neither moves nor works for its build order, and leaves out the metal spot it was sent to.
+	function ai.ReleaseStuckBuilder(unitID)
+		local cmdID = spGetUnitCurrentCommand(unitID)
+		local task = spGetUnitWorkerTask(unitID) ---@type integer?
+		-- GetUnitIsStunned is also true for units under construction or transported.
+		if not cmdID or cmdID >= 0 or task or spGetUnitIsStunned(unitID) then
+			buildWaits[unitID] = nil
+			return
+		end
+		local x, _, z = spGetUnitPosition(unitID)
+		---@cast x number
+		local wait = buildWaits[unitID]
+		if not wait or math_abs(x - wait.x) > STUCK.RADIUS or math_abs(z - wait.z) > STUCK.RADIUS then
+			wait = wait or {}
+			wait.x, wait.z, wait.frame = x, z, ai.slotFrame
+			buildWaits[unitID] = wait
+		elseif ai.slotFrame - wait.frame >= STUCK.FRAMES then
+			local spot = lastMexSpot[unitID] ---@type table?
+			if spot and SimpleExtractorDefs[-cmdID] then
+				unreachableSpots[unitID] = unreachableSpots[unitID] or {}
+				unreachableSpots[unitID][spot] = true
+			end
+			buildWaits[unitID] = nil
+			spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
+		end
+	end
+
+	ai.FitsDepth = FitsDepth
+end

@@ -1,0 +1,227 @@
+-- defs.lua --------------------------------------------------------------------
+-- What each unit type is to SimpleAI, and what each builder can build of it. Fills the tables of context.lua by
+-- unitDefID, in one pass over all unit defs.
+
+local unitRestrictions = require("common/configs/unit_restrictions_config")
+
+---@param ai SimpleAIContext
+return function(ai)
+	-- Buildings that store this much are left out, as each raises the level that the resource boost fills up to.
+	local STORAGE_BUILDING = 1000
+
+	-- Energy per second while moving; units with a more expensive cloak stay visible.
+	local MAX_CLOAK_COST = 40
+
+	local wind = Game.windMax
+
+	-- manually appoint units to avoid making
+	-- (note that transports and objects/walls are auto skipped)
+	local BadUnitsList = {}
+	if Game.gameShortName == "BYAR" then
+		BadUnitsList = table.toSet({
+			-- some depth charge launchers
+			"armdl",
+			"cordl",
+			"legctl",
+		})
+	end
+
+	local SimpleManualFireDefs, SimpleCommanderDefs = ai.SimpleManualFireDefs, ai.SimpleCommanderDefs
+	local SimpleFactoriesDefs, SimpleConstructorDefs = ai.SimpleFactoriesDefs, ai.SimpleConstructorDefs
+	local SimpleExtractorDefs, SimpleAntiAirTurretDefs = ai.SimpleExtractorDefs, ai.SimpleAntiAirTurretDefs
+	local SimpleUndefinedUnitDefs, actingDefs, BuildOptions = ai.SimpleUndefinedUnitDefs, ai.actingDefs, ai.BuildOptions
+	local isBuilding, isCommander, isNanoTurret = ai.isBuilding, ai.isCommander, ai.isNanoTurret
+	local isSupport, isArmyBuilder = ai.isSupport, ai.isArmyBuilder
+	local canFly, canResurrect, cloaksWhenFinished = ai.canFly, ai.canResurrect, ai.cloaksWhenFinished
+	local dgunImmune, maxWeaponRange, buildDistance = ai.dgunImmune, ai.maxWeaponRange, ai.buildDistance
+	local minGroundHeight, maxGroundHeight = ai.minGroundHeight, ai.maxGroundHeight
+
+	local SimpleGeneratorDefs = {}
+	local SimpleConverterDefs = {}
+	local SimpleTurretDefs = {}
+	local SimpleUndefinedBuildingDefs = {}
+	local blocked = {} -- defs that no team can build this game
+	local isWaterMap = unitRestrictions.shouldShowWaterUnits()
+	local isWindDisabled = unitRestrictions.isWindDisabled()
+	for unitDefID, unitDef in pairs(UnitDefs) do
+		maxWeaponRange[unitDefID] = unitDef.maxWeaponRange
+		buildDistance[unitDefID] = unitDef.buildDistance
+		minGroundHeight[unitDefID] = -unitDef.maxWaterDepth
+		maxGroundHeight[unitDefID] = -unitDef.minWaterDepth
+		if unitDef.canFly or unitDef.customParams.iscommander or not unitDef.modCategories.notsub then
+			dgunImmune[unitDefID] = true
+		end
+		if unitDef.isBuilding then
+			isBuilding[unitDefID] = { unitDef.xsize, unitDef.zsize }
+		end
+		if unitDef.customParams.iscommander then
+			isCommander[unitDefID] = { unitDef.xsize, unitDef.zsize }
+		end
+		if unitDef.canFly then
+			canFly[unitDefID] = true
+		end
+		if unitDef.canResurrect then
+			canResurrect[unitDefID] = true
+		end
+		if unitDef.customParams.isnanoturret then
+			isNanoTurret[unitDefID] = true
+		end
+		if
+			unitDef.canCloak
+			and unitDef.canMove
+			and not unitDef.customParams.iscommander
+			and unitDef.cloakCostMoving <= MAX_CLOAK_COST
+		then
+			cloaksWhenFinished[unitDefID] = true
+		end
+		if
+			unitDef.customParams.modoption_blocked
+			or unitDef.maxThisUnit == 0
+			or tonumber(unitDef.customParams.maxthisunit) == 0
+			or (isWindDisabled and unitRestrictions.isWind[unitDefID])
+		then
+			blocked[unitDefID] = true
+		end
+
+		local skip = BadUnitsList[unitDef.name] or false
+
+		-- minelayers
+		if unitDef.customParams.minesweeper then
+			skip = true
+		end
+		-- transports
+		if unitDef.transportCapacity > 0 then
+			skip = true
+		end
+		-- drones follow the orders of their carrier
+		if unitDef.customParams.drone then
+			skip = true
+		end
+		-- objects/walls
+		if unitDef.modCategories.object or unitDef.customParams.objectify then
+			skip = true
+		end
+
+		-- never placeable: geothermals (buildings only go next to own ones, not on vents) and water buildings on a dry map
+		if unitDef.needGeo or (not isWaterMap and unitDef.isImmobile and unitRestrictions.isWaterUnit[unitDefID]) then
+			skip = true
+		end
+
+		local armed = false
+		if not skip then
+			if #unitDef.weapons > 0 then
+				for i = 1, #unitDef.weapons do
+					local wDef = WeaponDefs[unitDef.weapons[i].weaponDef]
+
+					---@diagnostic disable
+					if wDef.interceptor == 0 then
+						armed = true
+					end
+					if wDef.manualFire then
+						local blastRadius = wDef.stockpile and wDef.damageAreaOfEffect or 0
+						if SimpleManualFireDefs[unitDefID] then
+							SimpleManualFireDefs[unitDefID] = {
+								math.max(wDef.range, SimpleManualFireDefs[unitDefID][1]),
+								math.min(wDef.reload, SimpleManualFireDefs[unitDefID][2]),
+								SimpleManualFireDefs[unitDefID][3] or unitDef.canManualFire,
+								SimpleManualFireDefs[unitDefID][4] or wDef.stockpile,
+								math.max(blastRadius, SimpleManualFireDefs[unitDefID][5]),
+								math.max(wDef.energyCost, SimpleManualFireDefs[unitDefID][6]),
+							}
+						elseif wDef.range and wDef.range > 0 then
+							SimpleManualFireDefs[unitDefID] = {
+								wDef.range,
+								wDef.reload,
+								unitDef.canManualFire,
+								wDef.stockpile,
+								blastRadius,
+								wDef.energyCost,
+							}
+						else
+							skip = true
+							break
+						end
+					end
+					---@diagnostic enable
+				end
+			end
+		end
+
+		if not skip then
+			if unitDef.customParams.iscommander then
+				SimpleCommanderDefs[unitDefID] = 1
+			elseif unitDef.isFactory and #unitDef.buildOptions > 0 then
+				SimpleFactoriesDefs[unitDefID] = 1
+			elseif unitDef.canMove and unitDef.isBuilder and #unitDef.buildOptions > 0 then
+				SimpleConstructorDefs[unitDefID] = 1
+			elseif unitDef.extractsMetal > 0 or unitDef.customParams.metal_extractor then
+				SimpleExtractorDefs[unitDefID] = unitDef.extractsMetal
+			elseif
+				unitDef.isImmobile
+				and (
+					(unitDef.energyMake > 19 and (not unitDef.energyUpkeep or unitDef.energyUpkeep < 10))
+					or (unitDef.windGenerator > 0 and wind > 10)
+					or unitDef.tidalGenerator > 0
+					or unitDef.customParams.solar
+				)
+			then
+				SimpleGeneratorDefs[unitDefID] = 1
+			elseif unitDef.customParams.energyconv_capacity and unitDef.customParams.energyconv_efficiency then
+				SimpleConverterDefs[unitDefID] = 1
+			elseif unitDef.isBuilding and #unitDef.weapons > 0 then
+				SimpleTurretDefs[unitDefID] = 1
+				if unitDef.customParams.unitgroup == "aa" then
+					SimpleAntiAirTurretDefs[unitDefID] = 1
+				end
+			elseif unitDef.isImmobile then
+				if unitDef.metalStorage < STORAGE_BUILDING and unitDef.energyStorage < STORAGE_BUILDING then
+					SimpleUndefinedBuildingDefs[unitDefID] = 1
+				end
+			else
+				SimpleUndefinedUnitDefs[unitDefID] = 1
+				isSupport[unitDefID] = not armed and not unitDef.canFly
+				isArmyBuilder[unitDefID] = unitDef.isBuilder
+			end
+		end
+
+		if
+			SimpleManualFireDefs[unitDefID]
+			or SimpleCommanderDefs[unitDefID]
+			or SimpleFactoriesDefs[unitDefID]
+			or SimpleConstructorDefs[unitDefID]
+			or SimpleUndefinedUnitDefs[unitDefID]
+			or isNanoTurret[unitDefID]
+		then
+			actingDefs[unitDefID] = true
+		end
+	end
+
+	local function OptionsIn(unitDef, defs, leftOut)
+		local options = {}
+		local buildOptions = unitDef.buildOptions
+		for i = 1, #buildOptions do
+			local optionDefID = buildOptions[i]
+			if defs[optionDefID] and not blocked[optionDefID] and not (leftOut and leftOut[optionDefID]) then
+				options[#options + 1] = optionDefID
+			end
+		end
+		return options
+	end
+
+	for unitDefID, unitDef in pairs(UnitDefs) do
+		if SimpleCommanderDefs[unitDefID] or SimpleFactoriesDefs[unitDefID] or SimpleConstructorDefs[unitDefID] then
+			BuildOptions[unitDefID] = {
+				extractors = OptionsIn(unitDef, SimpleExtractorDefs),
+				generators = OptionsIn(unitDef, SimpleGeneratorDefs),
+				converters = OptionsIn(unitDef, SimpleConverterDefs),
+				turrets = OptionsIn(unitDef, SimpleTurretDefs),
+				antiAirTurrets = OptionsIn(unitDef, SimpleAntiAirTurretDefs),
+				otherTurrets = OptionsIn(unitDef, SimpleTurretDefs, SimpleAntiAirTurretDefs),
+				factories = OptionsIn(unitDef, SimpleFactoriesDefs),
+				undefinedBuildings = OptionsIn(unitDef, SimpleUndefinedBuildingDefs),
+				constructors = OptionsIn(unitDef, SimpleConstructorDefs),
+				undefinedUnits = OptionsIn(unitDef, SimpleUndefinedUnitDefs),
+			}
+		end
+	end
+end

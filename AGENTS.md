@@ -61,6 +61,7 @@ The rules below apply to all of them.
 - `luaui/` LuaUI widgets and UI code; `luarules/` gadgets (synced and unsynced).
 - `luarules/pve/` the spawner that the PvE horde modes share, loaded by `luarules/gadgets/pve_spawner_defense.lua`;
   what only one mode does is in `modes/`. See `luarules/pve/README.md`.
+- `luarules/simpleai/` the files of SimpleAI, loaded by `luarules/gadgets/ai_simpleai.lua`.
 - `common/` shared Lua helpers.
 - `modules/` shared modules (commands, i18n, graphics, lava), and features that keep their own gadgets, widgets, unit
   scripts, and modoptions in one folder with a `manifest.lua`. See `modules/README.md`; `modules/transport/` is one.
