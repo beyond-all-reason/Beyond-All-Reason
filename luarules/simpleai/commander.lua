@@ -64,7 +64,7 @@ return function(ai)
 	local spGetTeamUnits = Spring.GetTeamUnits
 	local spSetTeamResource = Spring.SetTeamResource
 
-	local BUILDER_SIGHT_RANGE, isAdopted, allyTeamOf = ai.BUILDER_SIGHT_RANGE, ai.isAdopted, ai.allyTeamOf
+	local BUILDER_SIGHT_RANGE, cheatsOf, allyTeamOf = ai.BUILDER_SIGHT_RANGE, ai.cheatsOf, ai.allyTeamOf
 	local aiCommanders, commanderHome, commanderStart = ai.aiCommanders, ai.commanderHome, ai.commanderStart
 	local commanderRetreats, interruptedBuild = ai.commanderRetreats, ai.interruptedBuild
 	local lastHealth, nextMove = ai.lastHealth, ai.nextMove
@@ -123,7 +123,8 @@ return function(ai)
 
 	local function DgunEnemy(unitID, unitTeam, nearestEnemy)
 		local ecurrent, estorage = spGetTeamResources(unitTeam, "energy")
-		if ecurrent < estorage * 0.9 and not isAdopted[unitTeam] then
+		local shootsForFree = cheatsOf[unitTeam].dgunEnergy
+		if ecurrent < estorage * 0.9 and shootsForFree then
 			spSetTeamResource(unitTeam, "e", estorage * 0.9)
 		end
 		if not commanderRetreats[unitID] then
@@ -142,9 +143,8 @@ return function(ai)
 			return
 		end
 		local x, y, z = spGetUnitPosition(unitID)
-		-- An adopted team has to pay for each shot, so it gets one at a time.
-		local nearestEnemies = isAdopted[unitTeam] and {}
-			or spGetUnitsInCylinder(x, z, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE)
+		-- A team that has to pay for each shot gets one at a time.
+		local nearestEnemies = shootsForFree and spGetUnitsInCylinder(x, z, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE) or {}
 		local nearestEnemyTeam = spGetUnitTeam(nearestEnemy)
 		for i = 1, #nearestEnemies do
 			local enemy = nearestEnemies[i]
@@ -304,7 +304,7 @@ return function(ai)
 		local nearestEnemy = spGetUnitNearestEnemy(unitID, BUILDER_SIGHT_RANGE, true)
 		NoticeAircraft(teamID, nearestEnemy)
 		local isTarget = nearestEnemy and not dgunImmune[spGetUnitDefID(nearestEnemy)]
-		local manualFire = isAdopted[teamID] and SimpleManualFireDefs[spGetUnitDefID(unitID)]
+		local manualFire = not cheatsOf[teamID].dgunEnergy and SimpleManualFireDefs[spGetUnitDefID(unitID)]
 		-- Without the energy for its shot the order would never end.
 		local canShoot = not manualFire or spGetTeamResources(teamID, "energy") >= manualFire[6]
 		if canShoot and isTarget and IsInDgunReach(unitID, nearestEnemy, COMMANDER_CARE.DGUN_RANGE) then

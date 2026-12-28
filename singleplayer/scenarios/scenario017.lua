@@ -75,8 +75,8 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleAI(2);
-		ShortName = SimpleAI;
+		Name = SimpleCheaterAI(2);
+		ShortName = SimpleCheaterAI;
 		Team = 2;
 		Version = <not-versioned>;
 	}
@@ -88,6 +88,7 @@ The difficulty modifier will change the amount of resources you and the enemy re
 		RgbColor = 0.67000002 1 0.75999999;
 		AllyTeam = 0;
 		TeamLeader = 0;
+		simpleai_level = classic;
 	}
 
 	[team1]
@@ -97,6 +98,7 @@ The difficulty modifier will change the amount of resources you and the enemy re
 		RgbColor = 1 0.07 0.02;
 		AllyTeam = 1;
 		TeamLeader = 0;
+		simpleai_level = classic;
 	}
 
 	[allyTeam1]
@@ -124,6 +126,7 @@ The difficulty modifier will change the amount of resources you and the enemy re
 		RgbColor = 0.88884443 0.13659751 0.49673188;
 		AllyTeam = 1;
 		TeamLeader = 0;
+		simpleai_level = classic;
 	}
 
 	[team2]
@@ -133,6 +136,7 @@ The difficulty modifier will change the amount of resources you and the enemy re
 		RgbColor = 0.27959639 0.94332623 0.44443226;
 		AllyTeam = 0;
 		TeamLeader = 0;
+		simpleai_level = classic;
 	}
 
 	[team3]
@@ -142,14 +146,15 @@ The difficulty modifier will change the amount of resources you and the enemy re
 		RgbColor = 0.52105546 0.41664141 0.00789964;
 		AllyTeam = 1;
 		TeamLeader = 0;
+		simpleai_level = classic;
 	}
 
 	[ai2]
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleAI(3);
-		ShortName = SimpleAI;
+		Name = SimpleCheaterAI(3);
+		ShortName = SimpleCheaterAI;
 		Team = 3;
 		Version = <not-versioned>;
 	}
@@ -159,8 +164,8 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleAI  (1);
-		ShortName = SimpleAI;
+		Name = SimpleCheaterAI  (1);
+		ShortName = SimpleCheaterAI;
 		Team = 5;
 	}
 
@@ -168,8 +173,8 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleAI(1);
-		ShortName = SimpleAI;
+		Name = SimpleCheaterAI(1);
+		ShortName = SimpleCheaterAI;
 		Team = 4;
 		Version = <not-versioned>;
 	}
@@ -178,8 +183,8 @@ The difficulty modifier will change the amount of resources you and the enemy re
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleAI  (2);
-		ShortName = SimpleAI;
+		Name = SimpleCheaterAI  (2);
+		ShortName = SimpleCheaterAI;
 		Team = 1;
 	}
 	

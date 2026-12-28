@@ -25,6 +25,10 @@ return function(allyTeamOf)
 	---@field CountUnits fun()
 	--- ai_simpleai.lua, before the files below load
 	---@field SetCallIns fun(isAwake: boolean)
+	--- levels.lua
+	---@field LEVELS table<string, SimpleAILevel>
+	---@field SetLevel fun(teamID: integer)
+	---@field DescribeLevel fun(teamID: integer): string
 	--- orders.lua
 	---@field GiveOrderAt fun(unitID: integer, cmdID: number, x: number?, y: number?, z: number?, param4: number?, options: integer?)
 	---@field GiveOrderNearUnit fun(unitID: integer, cmdID: integer, targetUnit: integer, options: integer)
@@ -88,7 +92,9 @@ return function(allyTeamOf)
 		isConstructorAI = {},
 		antiAirCount = {},
 		antiAirWanted = {},
-		isAdopted = {}, ---@type table<integer, true?> true for teams that joined during the game
+		isAdopted = {}, ---@type table<integer, true?> true for teams that joined during the game and can be released
+		levelOf = {}, ---@type table<integer, SimpleAILevel> its row in levels.lua
+		cheatsOf = {}, ---@type table<integer, SimpleAICheats>
 		needsCount = {}, ---@type table<integer, true?> true for new teams, whose units the next frame counts
 		commanderHome = {}, ---@type table<integer, { x: number, z: number }> where its commanders are at home
 		commanderStart = {}, ---@type table<integer, { x: number, z: number }> its first home

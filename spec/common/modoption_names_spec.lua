@@ -13,6 +13,8 @@ local UNDECLARED = {
 	startpostype = true,
 	-- an override of the start position tool, for a start script
 	startpos_max_slope = true,
+	-- not offered while all levels of SimpleAI play the same, read by luarules/simpleai/levels.lua
+	simpleai_level = true,
 	-- game_battle_royale.lua, a disabled work in progress
 	battle_royale_shrinktime = true,
 	battle_royale_starttime = true,

@@ -294,6 +294,7 @@ describe("game_no_rush_mode", function()
 				SimpleAI = false,
 				SimpleDefenderAI = false,
 				SimpleConstructorAI = false,
+				SimpleCheaterAI = false,
 				ScavengersAI = true,
 				RaptorsAI = true,
 			}, unrestricted)

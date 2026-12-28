@@ -87,6 +87,7 @@ end
 ai.SetCallIns = SetCallIns
 
 -- Here and not at the first adoption: defs.lua reads every unit def, which takes too long for a frame of the game.
+require("luarules/simpleai/levels")(ai)
 require("luarules/simpleai/defs")(ai)
 require("luarules/simpleai/orders")(ai)
 require("luarules/simpleai/army")(ai)
@@ -96,6 +97,7 @@ require("luarules/simpleai/economy")(ai)
 require("luarules/simpleai/adoption")(ai)
 
 local SimpleAITeamIDs, isAdopted, needsCount = ai.SimpleAITeamIDs, ai.isAdopted, ai.needsCount
+local cheatsOf, DescribeLevel = ai.cheatsOf, ai.DescribeLevel
 local SimpleFactories, firstOrders = ai.SimpleFactories, ai.firstOrders
 local aiCommanders, interruptedBuild, areaWorkEnds = ai.aiCommanders, ai.interruptedBuild, ai.areaWorkEnds
 
@@ -190,8 +192,7 @@ end
 local function StartSlot(n)
 	local teamID = SimpleAITeamIDs[(n / SLOT_FRAMES) % ai.SimpleAITeamIDsCount + 1]
 
-	-- Resource boost. Not for an adopted team, whose allies can take what it has again and again.
-	if not isAdopted[teamID] then
+	if cheatsOf[teamID].gift then
 		local mcurrent, mstorage = spGetTeamResources(teamID, "metal")
 		local ecurrent, estorage = spGetTeamResources(teamID, "energy")
 		if mcurrent < mstorage * 0.20 then
@@ -241,7 +242,8 @@ local function DevCommand(_, _, words, playerID)
 	local answer ---@type string
 	if not command and ai.SimpleAITeamIDsCount > 0 then
 		for _, listedID in ipairs(SimpleAITeamIDs) do
-			Spring.Echo("[SimpleAI] team " .. listedID .. " is " .. (isAdopted[listedID] and "adopted" or "real"))
+			local kind = isAdopted[listedID] and "adopted" or "real"
+			Spring.Echo("[SimpleAI] team " .. listedID .. " is " .. kind .. ", " .. DescribeLevel(listedID))
 		end
 		return true
 	elseif not command then

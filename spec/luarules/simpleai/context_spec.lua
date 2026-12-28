@@ -4,6 +4,7 @@ local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
 local ALL_FILES = {
 	"context.lua",
+	"levels.lua",
 	"defs.lua",
 	"orders.lua",
 	"army.lua",

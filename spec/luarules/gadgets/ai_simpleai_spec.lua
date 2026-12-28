@@ -366,9 +366,12 @@ local function loadGadget(world)
 				return GAIA_TEAM
 			end,
 			GetTeamLuaAI = luaAIOf,
-			GetTeamInfo = function(teamID)
+			GetTeamInfo = function(teamID, getTeamKeys)
 				local isAI = world.nativeAIs[teamID] or luaAIOf(teamID) ~= ""
-				return teamID, 0, teamID == world.deadTeam, isAI, "", allyTeamOf(teamID)
+				if getTeamKeys == false then
+					return teamID, 0, teamID == world.deadTeam, isAI, "", allyTeamOf(teamID), 1
+				end
+				return teamID, 0, teamID == world.deadTeam, isAI, "", allyTeamOf(teamID), 1, {}
 			end,
 			GetTeamStartPosition = function()
 				local position = world.startPosition or { 0, 0, 0 }
@@ -3402,6 +3405,8 @@ end)
 
 describe("SimpleAI dev command", function()
 	local USAGE = "usage: simpleai | simpleai adopt [teamID] | simpleai release [teamID]"
+	local REAL = "level normal, cheats: gift, dgunEnergy, seesAll"
+	local ADOPTED = "level hard, cheats: seesAll"
 	local world ---@type SimpleAISpecWorld
 	local gadget ---@type table
 	local env ---@type table
@@ -3431,13 +3436,13 @@ describe("SimpleAI dev command", function()
 		assert.is_false(world.cheats)
 		assert.is_nil(world.permissions)
 		load()
-		assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+		assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL }, run(""))
 		assert.are.same({ "[SimpleAI] team 0 adopted" }, run("adopt 0"))
 		assert.is_true(env.GG.SimpleAI.isAdopted[0])
-		assert.are.same({ "[SimpleAI] team 1 is real", "[SimpleAI] team 0 is adopted" }, run(""))
+		assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL, "[SimpleAI] team 0 is adopted, " .. ADOPTED }, run(""))
 		assert.are.same({ "[SimpleAI] team 0 released" }, run("release 0"))
 		assert.is_nil(env.GG.SimpleAI.isAdopted[0])
-		assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+		assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL }, run(""))
 	end)
 
 	it("gives the units their first orders at their first visits, not in the command", function()
@@ -3468,9 +3473,9 @@ describe("SimpleAI dev command", function()
 		load()
 		assert.are.same({ "[SimpleAI] team 2 is not adopted" }, run("release"))
 		assert.are.same({ "[SimpleAI] team 2 adopted" }, run("adopt"))
-		assert.are.same({ "[SimpleAI] team 1 is real", "[SimpleAI] team 2 is adopted" }, run(""))
+		assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL, "[SimpleAI] team 2 is adopted, " .. ADOPTED }, run(""))
 		assert.are.same({ "[SimpleAI] team 2 released" }, run("release"))
-		assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+		assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL }, run(""))
 	end)
 
 	it("wants a team ID from a spectator, who has no team of his own", function()
@@ -3478,10 +3483,10 @@ describe("SimpleAI dev command", function()
 		world.permissions = { devhelpers = { [77] = true } }
 		load()
 		assert.are.same({ "[SimpleAI] " .. USAGE }, run("adopt"))
-		assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+		assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL }, run(""))
 		assert.are.same({ "[SimpleAI] team 0 adopted" }, run("adopt 0"))
 		assert.are.same({ "[SimpleAI] " .. USAGE }, run("release"))
-		assert.are.same({ "[SimpleAI] team 1 is real", "[SimpleAI] team 0 is adopted" }, run(""))
+		assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL, "[SimpleAI] team 0 is adopted, " .. ADOPTED }, run(""))
 	end)
 
 	for line, answer in pairs({
@@ -3503,7 +3508,7 @@ describe("SimpleAI dev command", function()
 			load()
 			assert.are.same({ "[SimpleAI] " .. answer }, run(line))
 			assert.are.same({}, world.orders)
-			assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+			assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL }, run(""))
 		end)
 	end
 
@@ -3515,7 +3520,7 @@ describe("SimpleAI dev command", function()
 			world.singlePlayer, world.permissions = false, case.permissions
 			world.players[0] = { name = "Dev", team = 0, accountID = 77 }
 			load()
-			assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+			assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL }, run(""))
 			assert.are.same({ "[SimpleAI] team 0 adopted" }, run("adopt"))
 			assert.are.same({}, world.messages)
 		end)

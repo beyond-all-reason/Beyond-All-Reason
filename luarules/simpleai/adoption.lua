@@ -22,9 +22,9 @@ return function(ai)
 	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
 	local commanderHome, commanderStart, areaWorkEnds = ai.commanderHome, ai.commanderStart, ai.areaWorkEnds
 	local SimpleCommanderDefs, AddTeam, ForgetUnit = ai.SimpleCommanderDefs, ai.AddTeam, ai.ForgetUnit
-	local SetCallIns = ai.SetCallIns
+	local levelOf, cheatsOf, SetLevel, SetCallIns = ai.levelOf, ai.cheatsOf, ai.SetLevel, ai.SetCallIns
 
-	-- Plays a living team from the next frame on, until it is released. It gets no free resources.
+	-- Plays a living team from the next frame on, until it is released.
 	function ai.AdoptTeam(teamID)
 		if SimpleFactories[teamID] then
 			return
@@ -33,6 +33,7 @@ return function(ai)
 		-- frame counts them.
 		AddTeam(teamID, false, false)
 		isAdopted[teamID] = true
+		SetLevel(teamID)
 		SetCallIns(true)
 
 		-- Orders for all units in one frame would cost too much, so they wait for their visits.
@@ -94,6 +95,8 @@ return function(ai)
 		isDefenderAI[teamID] = nil
 		isConstructorAI[teamID] = nil
 		isAdopted[teamID] = nil
+		levelOf[teamID] = nil
+		cheatsOf[teamID] = nil
 		needsCount[teamID] = nil
 		firstOrders.waiting[teamID] = nil
 		commanderHome[teamID] = nil

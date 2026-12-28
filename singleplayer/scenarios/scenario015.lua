@@ -106,7 +106,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=2;
-		shortname=SimpleAI;
+		shortname=SimpleCheaterAI;
 	}
 	[ai4]
 	{
@@ -118,7 +118,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=4;
-		shortname=SimpleAI;
+		shortname=SimpleCheaterAI;
 	}
 
 	[team1]
@@ -130,6 +130,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=11133;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=classic;
 	}
 	[team4]
 	{
@@ -140,6 +141,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=7791;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=classic;
 	}
 	[team7]
 	{
@@ -161,7 +163,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=0;
-		shortname=SimpleAI;
+		shortname=SimpleCheaterAI;
 	}
 	[team3]
 	{
@@ -172,6 +174,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=10887;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=classic;
 	}
 	[allyteam0]
 	{
@@ -187,7 +190,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=3;
-		shortname=SimpleAI;
+		shortname=SimpleCheaterAI;
 	}
 	[ai6]
 		{
@@ -199,7 +202,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=6;
-		shortname=SimpleAI;
+		shortname=SimpleCheaterAI;
 	}
 	[player7]
 	{
@@ -220,7 +223,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=5;
-		shortname=SimpleAI;
+		shortname=SimpleCheaterAI;
 	}
 	[team6]
 	{
@@ -231,6 +234,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=2777;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=classic;
 	}
 	[team2]
 	{
@@ -241,6 +245,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=909;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=classic;
 	}
 	[team0]
 	{
@@ -251,6 +256,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=6660;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=classic;
 	}
 	[ai1]
 	{
@@ -262,7 +268,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=1;
-		shortname=SimpleAI;
+		shortname=SimpleCheaterAI;
 	}
 	[team5]
 	{
@@ -273,6 +279,7 @@ The difficulty modifier will change the amount of resources you and the enemy ca
 		startposz=2089;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
+		simpleai_level=classic;
 	}
 	
 	[modoptions]

@@ -61,6 +61,9 @@ end
 ---@field teams table<integer, string|false> teamID -> its Lua AI, "" for a human, false for an AI on a player's machine
 ---@field singlePlayer boolean?
 ---@field unsynced boolean?
+---@field teamKeys table<integer, table<string, string>>? teamID -> keys of its start script section, unknown to the engine
+---@field modOptions table<string, string>?
+---@field spring table<string, function>? more functions of Spring, which SimpleAI takes into locals when it loads
 
 ---@class SimpleAISpecGame
 ---@field gadget table
@@ -96,7 +99,7 @@ function SimpleAISupport.load(setup)
 		},
 		UnitDefs = {},
 		WeaponDefs = {},
-		CMD = { OPT_ALT = 128, OPT_CTRL = 64, OPT_SHIFT = 32 },
+		CMD = { STOP = 0, MOVE = 10, DGUN = 105, OPT_ALT = 128, OPT_CTRL = 64, OPT_SHIFT = 32 },
 		Game = { windMin = 0, windMax = 20 },
 		Spring = {
 			GetTeamList = function()
@@ -112,8 +115,12 @@ function SimpleAISupport.load(setup)
 			GetTeamLuaAI = function(teamID)
 				return setup.teams[teamID] or ""
 			end,
-			GetTeamInfo = function(teamID)
-				return teamID, 0, false, setup.teams[teamID] == false, "", teamID
+			GetTeamInfo = function(teamID, getTeamKeys)
+				local isAI = setup.teams[teamID] == false
+				if getTeamKeys == false then
+					return teamID, 0, false, isAI, "", teamID, 1
+				end
+				return teamID, 0, false, isAI, "", teamID, 1, setup.teamKeys and setup.teamKeys[teamID] or {}
 			end,
 			GetAllyTeamList = function()
 				return {}
@@ -122,7 +129,7 @@ function SimpleAISupport.load(setup)
 				return teamID
 			end,
 			GetModOptions = function()
-				return {}
+				return setup.modOptions or {}
 			end,
 			GetGroundExtremes = function()
 				return 0, 100, 0, 100
@@ -138,6 +145,9 @@ function SimpleAISupport.load(setup)
 			end,
 		},
 	})
+	for name, func in pairs(setup.spring or {}) do
+		env.Spring[name] = func
+	end
 	local include = env.VFS.Include
 	env.VFS.Include = function(path, ...)
 		local value = include(path, ...)
