@@ -1898,9 +1898,7 @@ function gadgetHandler:AllowUnitTransportUnload(
 	unloadPosY,
 	unloadPosZ
 )
-	local list = self.AllowUnitTransportUnloadList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.AllowUnitTransportUnloadList) do
 		if
 			not g:AllowUnitTransportUnload(
 				transporterID,
@@ -2192,18 +2190,14 @@ function gadgetHandler:UnitFromFactory(unitID, unitDefID, unitTeam, factID, fact
 end
 
 function gadgetHandler:UnitReverseBuilt(unitID, unitDefID, unitTeam)
-	local list = self.UnitReverseBuiltList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.UnitReverseBuiltList) do
 		g:UnitReverseBuilt(unitID, unitDefID, unitTeam)
 	end
 	return
 end
 
 function gadgetHandler:UnitStunned(unitID, unitDefID, unitTeam, stunned)
-	local list = self.UnitStunnedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.UnitStunnedList) do
 		g:UnitStunned(unitID, unitDefID, unitTeam, stunned)
 	end
 	return
@@ -2225,9 +2219,7 @@ function gadgetHandler:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, at
 end
 
 function gadgetHandler:RenderUnitDestroyed(unitID, unitDefID, unitTeam)
-	local list = self.RenderUnitDestroyedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.RenderUnitDestroyedList) do
 		g:RenderUnitDestroyed(unitID, unitDefID, unitTeam)
 	end
 	return
@@ -2513,9 +2505,7 @@ function gadgetHandler:UnitUnitCollision(colliderID, collideeID)
 end
 
 function gadgetHandler:UnitFeatureCollision(colliderID, collideeID)
-	local list = self.UnitFeatureCollisionList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.UnitFeatureCollisionList) do
 		if g:UnitFeatureCollision(colliderID, collideeID) then
 			return true
 		end
@@ -2704,7 +2694,7 @@ end
 function gadgetHandler:Explosion(weaponID, px, py, pz, ownerID, projectileID)
 	-- "noGfx = noGfx or ..." short-circuits, so equivalent to this
 	local list = explosionLists[weaponID]
-	for i = #list, 1, -1 do
+	for i = 1, #list do
 		local g = list[i]
 		if g:Explosion(weaponID, px, py, pz, ownerID, projectileID) then
 			return true
@@ -2764,17 +2754,13 @@ function gadgetHandler:ActiveCommandChanged(id, cmdType)
 end
 
 function gadgetHandler:CameraRotationChanged(rotx, roty, rotz)
-	local list = self.CameraRotationChangedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.CameraRotationChangedList) do
 		g:CameraRotationChanged(rotx, roty, rotz)
 	end
 end
 
 function gadgetHandler:CameraPositionChanged(posx, posy, posz)
-	local list = self.CameraPositionChangedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.CameraPositionChangedList) do
 		g:CameraPositionChanged(posx, posy, posz)
 	end
 end
@@ -3018,9 +3004,7 @@ function gadgetHandler:GetTooltip(x, y)
 end
 
 function gadgetHandler:UnsyncedHeightMapUpdate(x1, z1, x2, z2)
-	local list = self.UnsyncedHeightMapUpdateList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.UnsyncedHeightMapUpdateList) do
 		g:UnsyncedHeightMapUpdate(x1, z1, x2, z2)
 	end
 	return
@@ -3064,9 +3048,7 @@ end
 
 function gadgetHandler:FontsChanged()
 	tracyZoneBeginN("G:FontsChanged")
-	local list = self.FontsChangedList
-	for i = #list, 1, -1 do
-		local g = list[i]
+	for _, g in ipairs(self.FontsChangedList) do
 		g:FontsChanged()
 	end
 	tracyZoneEnd()
