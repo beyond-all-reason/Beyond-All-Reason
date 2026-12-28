@@ -38,8 +38,7 @@ describe("mission_api.conditions.construction_started", function()
 		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
-	-- The gadget's build claims live across the mission; each built context carries its own,
-	-- and its ActivateTrigger reports the success that claiming depends on.
+	-- Each built context has separate construction starts.
 	local function newContext()
 		local context = ConditionContextBuilder.new():WithEnv(env):Build()
 		return context, context.timesFired
@@ -176,7 +175,7 @@ describe("mission_api.conditions.construction_started", function()
 	it("fires for an assist when the build frame itself did not match", function()
 		local context, fired = newContext()
 		local watchTheCorck = newCondition({ includeUnit = { unitDefName = { [1] = true } }, builderDefName = "corck" })
-		created(watchTheCorck, context, 1, 0, 10) -- placed by armck, so no match and no claim
+		created(watchTheCorck, context, 1, 0, 10) -- placed by armck, so no match
 		assert.are.equal(0, fired())
 		assisted(watchTheCorck, context, 1, 0, 11) -- joined by corck
 		assert.are.equal(1, fired())
@@ -198,7 +197,19 @@ describe("mission_api.conditions.construction_started", function()
 		assert.are.equal(1, fired())
 	end)
 
-	it("does not claim a buildee when the activation is refused", function()
+	it("requests an activation for each builder, since any of them can be refused", function()
+		local context = newContext()
+		local requestCount = 0
+		context.ActivateTriggerOncePerBuildee = function()
+			requestCount = requestCount + 1
+		end
+		local watchTheSolar = newCondition({ includeUnit = { unitDefName = { [1] = true } } })
+		created(watchTheSolar, context, 1, 0, 10)
+		assisted(watchTheSolar, context, 1, 0, 11)
+		assert.are.equal(2, requestCount)
+	end)
+
+	it("fires for a later builder when the first activation is refused", function()
 		local valid = false
 		local context = ConditionContextBuilder.new()
 			:WithEnv(env)

@@ -12,7 +12,7 @@ return {
 		{ name = 'area', required = true, type = ParameterTypes.Area },
 	},
 	callins = {
-		GameFrame = function(condition, context)
+		GameFramePost = function(condition, context)
 			-- Once per time in view, also when the trigger becomes valid while the area is in view.
 			if CameraAreas.IsViewPending(condition) and context.IsTriggerValid(condition) then
 				CameraAreas.SetViewFired(condition)

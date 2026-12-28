@@ -18,7 +18,7 @@ GG["MissionAPI"].Modules.CameraAreas = {
 }
 
 local cameraShowsArea = VFS.Include("luarules/mission_api/conditions/camera_shows_area.lua")
-local onGameFrame = cameraShowsArea.callins.GameFrame
+local onGameFramePost = cameraShowsArea.callins.GameFramePost
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
 describe("mission_api.conditions.camera_shows_area", function()
@@ -31,7 +31,7 @@ describe("mission_api.conditions.camera_shows_area", function()
 
 	local function runFrames(condition, fromFrame, toFrame)
 		for frameNumber = fromFrame, toFrame do
-			onGameFrame(condition, context, frameNumber)
+			onGameFramePost(condition, context, frameNumber)
 		end
 	end
 

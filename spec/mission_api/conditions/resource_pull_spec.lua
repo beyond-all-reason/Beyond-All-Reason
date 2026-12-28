@@ -12,7 +12,7 @@ local env = MissionSpecEnv.new()
 MissionApiBuilder.new():Install()
 
 local resourcePull = MissionSpecEnv.include(env, "luarules/mission_api/conditions/resource_pull.lua")
-local onGameFrame = resourcePull.callins.GameFrame
+local onGameFramePost = resourcePull.callins.GameFramePost
 
 describe("mission_api.conditions.resource_pull", function()
 	local function newCondition(parameters)
@@ -44,15 +44,15 @@ describe("mission_api.conditions.resource_pull", function()
 	it("only samples once per second", function()
 		local context, sampled = newContext()
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(newCondition({ teamName = 0, resource = "metal" }), context, 1)
+		onGameFramePost(newCondition({ teamName = 0, resource = "metal" }), context, 1)
 		assert.are.same({}, sampled())
 	end)
 
 	it("samples the pull of the named resource", function()
 		local context, sampled = newContext()
 		env.Spring.GetTeamResources = resources(10, 25)
-		onGameFrame(newCondition({ teamName = 0, resource = "metal" }), context, Game.gameSpeed)
-		onGameFrame(newCondition({ teamName = 0, resource = "energy" }), context, Game.gameSpeed)
+		onGameFramePost(newCondition({ teamName = 0, resource = "metal" }), context, Game.gameSpeed)
+		onGameFramePost(newCondition({ teamName = 0, resource = "energy" }), context, Game.gameSpeed)
 		assert.are.same({ 10, 25 }, sampled())
 	end)
 end)

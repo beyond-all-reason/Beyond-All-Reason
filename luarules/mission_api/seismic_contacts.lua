@@ -92,11 +92,11 @@ local function isContact(unitID, allyTeamID)
 end
 
 ---Scores an interval for every contact of every allyTeam, dropping any that have fallen off.
----Fallen units are collected into `undetected` so their detection level can be reevaluated.
+---Adds the unit of each dropped contact to `undetected`, and the contact's allyTeam to `contactAllyTeams`.
 ---@return integer fallenOffCount
-local function updateContacts(undetected)
+local function updateContacts(undetected, contactAllyTeams)
 	local count = 0
-	for _, contacts in pairs(contactsByAllyTeam) do
+	for allyTeamID, contacts in pairs(contactsByAllyTeam) do
 		for unitID, contact in pairs(contacts) do
 			if contact.pinged then
 				contact.pinged = false
@@ -107,7 +107,7 @@ local function updateContacts(undetected)
 					if contact.intervals >= DWELL_INTERVALS then
 						contacts[unitID] = nil
 						count = count + 1
-						undetected[count] = unitID
+						undetected[count], contactAllyTeams[count] = unitID, allyTeamID
 					else
 						contact.score = 0 -- locked while being held for the dwell period
 					end

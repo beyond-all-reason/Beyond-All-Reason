@@ -159,6 +159,32 @@ describe("mission_api trigger gadget camera events", function()
 		)
 	end)
 
+	it("activates triggers at the end of the frame after a message, and ends control after them", function()
+		local first = playCameraAction()
+		gadget:GameStart()
+		endCameraAction(first)
+		assert.are.same({ "CameraControlStarted", "CameraActionStarted" }, activated)
+
+		gadget:GameFramePost(1)
+		assert.are.same(
+			{ "CameraControlStarted", "CameraActionStarted", "CameraActionEnded", "CameraControlEnded" },
+			activated
+		)
+	end)
+
+	it("keeps control when a trigger on the end of an action plays the next one at the end of the frame", function()
+		local first = playCameraAction()
+		onNext("CameraActionEnded", camera.StartCameraAction)
+		gadget:GameStart()
+		endCameraAction(first)
+		gadget:GameFramePost(1)
+
+		assert.are.same(
+			{ "CameraControlStarted", "CameraActionStarted", "CameraActionEnded", "CameraActionStarted" },
+			activated
+		)
+	end)
+
 	it("ends control after the last action of a chain", function()
 		local first = playCameraAction()
 		local second

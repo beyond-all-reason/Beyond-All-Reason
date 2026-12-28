@@ -601,7 +601,7 @@ describe("mission_api.objectives", function()
 			)
 			-- The trigger's actions, as the gadget runs them in the first round:
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Scheduler.Defer(Stages.ChangeStage, "s9")
+				missionApi.Modules.Scheduler.Defer({ triggerID = "failed" }, Stages.ChangeStage, "s9")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
@@ -712,7 +712,7 @@ describe("mission_api.objectives", function()
 			)
 			-- The trigger's actions, as the gadget runs them in the first round:
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Scheduler.Defer(Stages.ChangeStage, "s9")
+				missionApi.Modules.Scheduler.Defer({ triggerID = "done" }, Stages.ChangeStage, "s9")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
@@ -732,7 +732,7 @@ describe("mission_api.objectives", function()
 					:WithCurrentStage("s1")
 			)
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Scheduler.Defer(Stages.ChangeStage, "s1")
+				missionApi.Modules.Scheduler.Defer({ triggerID = "done" }, Stages.ChangeStage, "s1")
 			end
 			local changesBefore = Stages.GetChangeCount()
 
@@ -755,7 +755,7 @@ describe("mission_api.objectives", function()
 			)
 			-- obj1's trigger completes obj2, whose gate comes after obj1's:
 			missionApi.ActivateTrigger = function()
-				missionApi.Modules.Scheduler.Defer(Objectives.CompleteObjective, "obj2")
+				missionApi.Modules.Scheduler.Defer({ triggerID = "done" }, Objectives.CompleteObjective, "obj2")
 			end
 			local changesBefore = Stages.GetChangeCount()
 

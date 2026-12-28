@@ -51,9 +51,6 @@ describe("mission_api.conditions.unit_detected", function()
 		env.Spring.GetUnitLosState = function(unitID, allyTeamID, _raw)
 			return losStatus[unitID] and losStatus[unitID][allyTeamID] or 0
 		end
-		env.Spring.GetUnitIsDead = function(_unitID)
-			return false
-		end
 		env.Spring.GetUnitDefID = function(_unitID)
 			return 1
 		end -- 'armpw', read back on an edge
@@ -84,11 +81,11 @@ describe("mission_api.conditions.unit_detected", function()
 
 	---Runs one detection sweep over the given units, which is what the gadget raises per frame.
 	local function update(condition, context, unitIDs)
-		local dirtyUnits = {}
+		local changedAllyTeamsByUnit = {}
 		for _, unitID in ipairs(unitIDs) do
-			dirtyUnits[unitID] = true
+			changedAllyTeamsByUnit[unitID] = { [SENSOR_ALLY] = true }
 		end
-		DetectionLevels.Update(dirtyUnits, function(_, ...)
+		DetectionLevels.Update(changedAllyTeamsByUnit, function(_, ...)
 			onDetectionUpdate(condition, context, ...)
 		end)
 	end
@@ -238,17 +235,6 @@ describe("mission_api.conditions.unit_detected", function()
 			local condition = buildCondition({ includeUnit = { unitDefName = { [1] = true } } })
 			update(condition, context, { unitID })
 			update(condition, context, { unitID })
-			assert.are.equal(0, fired())
-		end)
-
-		it("ignores a unit that was dead when its level changed", function()
-			local context, fired = newContext()
-			env.Spring.GetUnitIsDead = function(_unitID)
-				return true
-			end
-			local unitID = freshUnitID()
-			seeUnit(unitID)
-			update(buildCondition({ includeUnit = { unitDefName = { [1] = true } } }), context, { unitID })
 			assert.are.equal(0, fired())
 		end)
 

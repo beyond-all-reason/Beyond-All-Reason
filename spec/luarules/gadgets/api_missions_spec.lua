@@ -80,6 +80,18 @@ local function loadGadget(options, world)
 			HandleEvent = function(func)
 				func()
 			end,
+			DeferLast = function(func)
+				world.deferredFunction = func
+			end,
+			Run = function()
+				world.hasRun = true
+				world.deferredFunction()
+			end,
+		},
+		["luarules/mission_api/persistent_variables.lua"] = {
+			Encode = function()
+				return world.hasRun and "after the run" or "before the run"
+			end,
 		},
 		["luarules/mission_api/parameter_processing.lua"] = {
 			ProcessValue = noop,
@@ -103,8 +115,16 @@ local function loadGadget(options, world)
 		["luarules/mission_api/marching.lua"] = { UpdateSpeeds = noop },
 		["luarules/mission_api/cutscenes.lua"] = { Update = noop },
 		["luarules/mission_api/sounds.lua"] = { ProcessSoundQueue = noop },
-		["luarules/mission_api/areas.lua"] = { UpdateReshapes = noop },
-		["luarules/mission_api/area_tracking.lua"] = { UpdateTrackedAreas = noop },
+		["luarules/mission_api/areas.lua"] = {
+			UpdateReshapes = function(frameNumber)
+				world.areaUpdates[#world.areaUpdates + 1] = "reshaped " .. frameNumber
+			end,
+		},
+		["luarules/mission_api/area_tracking.lua"] = {
+			UpdateTrackedAreas = function()
+				world.areaUpdates[#world.areaUpdates + 1] = "found units"
+			end,
+		},
 		["luarules/mission_api/parameter_types.lua"] = { Types = { EffectType = "EffectType" }, Enums = {} },
 		["luarules/mission_api/effects.lua"] = { ClearExpiredEffects = noop },
 		["luarules/mission_api/effects_loader.lua"] = {
@@ -139,6 +159,9 @@ local function loadGadget(options, world)
 			-- The gadget marks the game as a mission when it loads one.
 			SetGameRulesParam = function() end,
 		},
+		SendToUnsynced = function(_, encodedVariables)
+			world.sentVariables = encodedVariables
+		end,
 	}, { __index = _G })
 
 	if options.noDebug then
@@ -180,7 +203,7 @@ describe("api_missions load guard", function()
 	local world
 
 	local function start(options)
-		world = { logged = {}, echoed = {} }
+		world = { logged = {}, echoed = {}, areaUpdates = {} }
 		---@type table
 		local gadget, env = loadGadget(options or {}, world)
 		gadget:Initialize()
@@ -214,6 +237,36 @@ describe("api_missions load guard", function()
 		assert.is_true(world.spawned)
 		assert.is_nil(world.gameOver)
 		assert.is_nil(world.removed)
+	end)
+
+	it("reshapes the areas and then finds the units in them when a frame ends", function()
+		local env = start()
+		assert.are.same({}, world.areaUpdates)
+
+		env.gadget:GameFramePost(1)
+		assert.are.same({ "reshaped 1", "found units" }, world.areaUpdates)
+	end)
+
+	it("sends the persistent variables of a finished game when the scheduler runs", function()
+		local env = start()
+		env.gadget:GameOver()
+		assert.is_nil(world.sentVariables)
+
+		env.GG.MissionAPI.Modules.Scheduler.Run()
+		assert.are.equal("after the run", world.sentVariables)
+	end)
+
+	it("runs the scheduler when a finished game is paused, whichever comes first", function()
+		local env = start()
+		env.gadget:GameOver()
+		env.gadget:GamePaused(0, true)
+		assert.are.equal("after the run", world.sentVariables)
+
+		env = start()
+		env.gadget:GamePaused(0, true)
+		assert.is_nil(world.hasRun)
+		env.gadget:GameOver()
+		assert.are.equal("after the run", world.sentVariables)
 	end)
 
 	it("blames the mission file when it raises while loading", function()

@@ -17,12 +17,15 @@ local unitDwellLocation = MissionSpecEnv.include(env, "luarules/mission_api/cond
 local callins = ConditionContextBuilder.DispatchedCallins(unitDwellLocation.callins)
 local onUnitsEnteredArea = callins.UnitsEnteredArea
 local onUnitsLeftArea = callins.UnitsLeftArea
-local onGameFrame = callins.GameFrame
+local onGameFramePost = callins.GameFramePost
 
 describe("mission_api.conditions.unit_dwell_location", function()
 	before_each(function()
 		env.Spring.GetGameFrame = function()
 			return 10
+		end
+		env.Spring.GetUnitIsDead = function()
+			return false
 		end
 	end)
 
@@ -56,8 +59,8 @@ describe("mission_api.conditions.unit_dwell_location", function()
 		local condition = buildCondition({ area = area, duration = 3, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
 		onUnitsEnteredArea(condition, context, { 100 }) -- enters on frame 10
-		onGameFrame(condition, context, 11)
-		onGameFrame(condition, context, 12)
+		onGameFramePost(condition, context, 11)
+		onGameFramePost(condition, context, 12)
 		assert.are.equal(0, fired())
 	end)
 
@@ -65,8 +68,8 @@ describe("mission_api.conditions.unit_dwell_location", function()
 		local condition = buildCondition({ area = area, duration = 2, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
 		onUnitsEnteredArea(condition, context, { 100 }) -- enters on frame 10
-		onGameFrame(condition, context, 11)
-		onGameFrame(condition, context, 12)
+		onGameFramePost(condition, context, 11)
+		onGameFramePost(condition, context, 12)
 		assert.are.equal(1, fired())
 	end)
 
@@ -74,9 +77,9 @@ describe("mission_api.conditions.unit_dwell_location", function()
 		local condition = buildCondition({ area = area, duration = 1, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
 		onUnitsEnteredArea(condition, context, { 100 })
-		onGameFrame(condition, context, 11) -- fires here
-		onGameFrame(condition, context, 12)
-		onGameFrame(condition, context, 13)
+		onGameFramePost(condition, context, 11) -- fires here
+		onGameFramePost(condition, context, 12)
+		onGameFramePost(condition, context, 13)
 		assert.are.equal(1, fired())
 	end)
 
@@ -89,7 +92,7 @@ describe("mission_api.conditions.unit_dwell_location", function()
 		condition.trigger.repeatCount = 1
 		local context, fired = newContext()
 		onUnitsEnteredArea(condition, context, { 100 })
-		onGameFrame(condition, context, 11)
+		onGameFramePost(condition, context, 11)
 		assert.are.equal(0, fired())
 	end)
 
@@ -97,15 +100,15 @@ describe("mission_api.conditions.unit_dwell_location", function()
 		local condition = buildCondition({ area = area, duration = 2, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
 		onUnitsEnteredArea(condition, context, { 100 }) -- enters on frame 10
-		onGameFrame(condition, context, 11)
+		onGameFramePost(condition, context, 11)
 		onUnitsLeftArea(condition, context, { 100 })
 		env.Spring.GetGameFrame = function()
 			return 12
 		end
 		onUnitsEnteredArea(condition, context, { 100 }) -- re-enters on frame 12
-		onGameFrame(condition, context, 13)
+		onGameFramePost(condition, context, 13)
 		assert.are.equal(0, fired())
-		onGameFrame(condition, context, 14)
+		onGameFramePost(condition, context, 14)
 		assert.are.equal(1, fired())
 	end)
 
@@ -116,7 +119,18 @@ describe("mission_api.conditions.unit_dwell_location", function()
 			return false
 		end
 		onUnitsEnteredArea(condition, context, { 100 })
-		onGameFrame(condition, context, 11)
+		onGameFramePost(condition, context, 11)
+		assert.are.equal(0, fired())
+	end)
+
+	it("does not fire for a unit that died while dwelling", function()
+		local condition = buildCondition({ area = area, duration = 1, includeUnit = { unitDefName = { [1] = true } } })
+		local context, fired = newContext()
+		onUnitsEnteredArea(condition, context, { 100 })
+		env.Spring.GetUnitIsDead = function()
+			return true
+		end
+		onGameFramePost(condition, context, 11)
 		assert.are.equal(0, fired())
 	end)
 
@@ -127,7 +141,7 @@ describe("mission_api.conditions.unit_dwell_location", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		onGameFrame(condition, context, 11)
+		onGameFramePost(condition, context, 11)
 		assert.are.equal(0, fired())
 	end)
 
@@ -135,7 +149,7 @@ describe("mission_api.conditions.unit_dwell_location", function()
 		local condition = buildCondition({ area = area, duration = 1, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
 		onUnitsEnteredArea(condition, context, { 100, 101 })
-		onGameFrame(condition, context, 11)
+		onGameFramePost(condition, context, 11)
 		assert.are.equal(2, fired())
 	end)
 
@@ -143,9 +157,9 @@ describe("mission_api.conditions.unit_dwell_location", function()
 		local condition = buildCondition({ area = area, duration = 0, includeUnit = { unitDefName = { [1] = true } } })
 		local context, fired = newContext()
 		onUnitsEnteredArea(condition, context, { 100 })
-		onGameFrame(condition, context, 10)
+		onGameFramePost(condition, context, 10)
 		assert.are.equal(0, fired())
-		onGameFrame(condition, context, 11)
+		onGameFramePost(condition, context, 11)
 		assert.are.equal(1, fired())
 	end)
 end)

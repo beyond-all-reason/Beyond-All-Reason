@@ -8,6 +8,7 @@ local summarizeSchema = require("mission_api.schema_spec_helper")
 local unitTeams, unitAllyTeams = {}, {}
 ---@type table<integer, true>
 local deadUnits = {}
+local frameNumber = 0
 
 local env = MissionSpecEnv.new({
 	Spring = {
@@ -20,6 +21,9 @@ local env = MissionSpecEnv.new({
 		GetUnitIsDead = function(unitID)
 			return deadUnits[unitID] == true
 		end,
+		GetGameFrame = function()
+			return frameNumber
+		end,
 	},
 })
 
@@ -31,7 +35,6 @@ local callins = ConditionContextBuilder.DispatchedCallins(areaCleared.callins)
 
 describe("mission_api.triggers.area_cleared", function()
 	local area = { x = 0, z = 0, radius = 100 }
-	local frameNumber = 0
 
 	before_each(function()
 		unitTeams, unitAllyTeams, deadUnits, frameNumber = {}, {}, {}, 0
@@ -68,7 +71,7 @@ describe("mission_api.triggers.area_cleared", function()
 
 	local function frame(condition, context)
 		frameNumber = frameNumber + 1
-		callins.GameFrame(condition, context, frameNumber)
+		callins.GameFramePost(condition, context, frameNumber)
 	end
 
 	local function clearOnce(condition, context, unitID)
@@ -143,6 +146,26 @@ describe("mission_api.triggers.area_cleared", function()
 			frame(condition, context)
 		end
 		assert.are.equal(2, asked)
+		frame(condition, context)
+		assert.are.equal(2, asked)
+	end)
+
+	it("asks a refused trigger again when a unit crosses the empty area before the refusal arrives", function()
+		local condition = teamCondition()
+		local asked, refuse = 0, nil
+		local context = newContext()
+		context.ActivateTrigger = function(_, onTryActivate)
+			asked = asked + 1
+			refuse = function()
+				onTryActivate(condition, context, false)
+			end
+		end
+		clearOnce(condition, context, 100)
+		callins.UnitsEnteredArea(condition, context, { 101 })
+		callins.UnitsLeftArea(condition, context, { 101 })
+		refuse()
+		assert.are.equal(1, asked)
+
 		frame(condition, context)
 		assert.are.equal(2, asked)
 	end)
