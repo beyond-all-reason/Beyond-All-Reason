@@ -10,9 +10,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 	turn aimy1 to y-axis <0> speed <120>;
 		if (TRUE) { //Frame:3
 		DEATHSPEEDPTAQ = 3;
-			move head to x-axis (((([0.215508] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([6.465226] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.22//Failed to find previous position for boneheadaxislocation0
-			move head to z-axis (((([-9.852928] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([295.587845] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-9.85//Failed to find previous position for boneheadaxislocation1
-			move head to y-axis (((([0.822275] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([24.668237] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.82//Failed to find previous position for boneheadaxislocation2
+			move head to x-axis (((([0.215508]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([6.465226]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.22//Failed to find previous position for boneheadaxislocation0
+			move head to z-axis (((([-9.852928]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([295.587845]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-9.85//Failed to find previous position for boneheadaxislocation1
+			move head to y-axis (((([0.822275]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([24.668237]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.82//Failed to find previous position for boneheadaxislocation2
 			turn head to x-axis ((<17.437032> *DEATHAMPLIDUTE)/100) speed ((<467.318326> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-15.58
 			turn head to z-axis ((<2.380987> *DEATHAMPLIDUTE)/100) speed ((<8.618506> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.29
 			turn head to y-axis ((<3.303111> *DEATHAMPLIDUTE)/100) speed ((<99.093345> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=3.30
@@ -41,7 +41,7 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:4
 		DEATHSPEEDPTAQ = 1;
-			move head to y-axis (((([-0.275233] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([32.925235] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.10
+			move head to y-axis (((([-0.275233]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([32.925235]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-1.10
 			turn head to x-axis ((<18.512094> *DEATHAMPLIDUTE)/100) speed ((<32.251846> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.08
 			turn head to z-axis ((<2.514515> *DEATHAMPLIDUTE)/100) speed ((<4.005848> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.13
 			turn head to y-axis ((<3.759815> *DEATHAMPLIDUTE)/100) speed ((<13.701108> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.46
@@ -67,9 +67,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:5
 		DEATHSPEEDPTAQ = 1;
-			move body to x-axis (((([-0.220614] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([6.618435] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.22
-			move body to z-axis (((([-8.953876] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([268.616295] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-8.95
-			move body to y-axis (((([6.589003] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([197.670078] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=6.59
+			move body to x-axis (((([-0.220614]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([6.618435]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.22
+			move body to z-axis (((([-8.953876]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([268.616295]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-8.95
+			move body to y-axis (((([6.589003]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([197.670078]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=6.59
 			turn head to x-axis ((<17.068438> *DEATHAMPLIDUTE)/100) speed ((<43.309683> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.44
 			turn head to y-axis ((<3.160448> *DEATHAMPLIDUTE)/100) speed ((<17.981024> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.60
 			turn lfoot to x-axis ((<18.585571> *DEATHAMPLIDUTE)/100) speed ((<125.898247> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-4.20
@@ -93,10 +93,10 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:7
 		DEATHSPEEDPTAQ = 2;
-			move body to x-axis (((([-0.970310] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([22.490863] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.75
-			move body to z-axis (((([-12.780678] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([114.804039] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-3.83
-			move body to y-axis (((([3.711570] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([86.322985] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.88
-			move head to z-axis (((([-4.548446] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([159.134474] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=5.30
+			move body to x-axis (((([-0.970310]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([22.490863]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.75
+			move body to z-axis (((([-12.780678]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([114.804039]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-3.83
+			move body to y-axis (((([3.711570]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([86.322985]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-2.88
+			move head to z-axis (((([-4.548446]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([159.134474]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=5.30
 			turn head to x-axis ((<14.181124> *DEATHAMPLIDUTE)/100) speed ((<86.619417> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=2.89
 			turn head to z-axis ((<2.217785> *DEATHAMPLIDUTE)/100) speed ((<5.934600> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.20
 			turn head to y-axis ((<1.961713> *DEATHAMPLIDUTE)/100) speed ((<35.962054> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.20
@@ -158,10 +158,10 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:11
 		DEATHSPEEDPTAQ = 3;
-			move body to x-axis (((([-2.373288] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([42.089347] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.40
-			move body to z-axis (((([-19.628941] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([205.447884] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-6.85
-			move body to y-axis (((([-3.784833] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([224.892082] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-7.50
-			move head to z-axis (((([-2.992519] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([46.677797] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.56
+			move body to x-axis (((([-2.373288]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([42.089347]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-1.40
+			move body to z-axis (((([-19.628941]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([205.447884]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-6.85
+			move body to y-axis (((([-3.784833]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([224.892082]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-7.50
+			move head to z-axis (((([-2.992519]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([46.677797]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=1.56
 			turn head to x-axis ((<5.038492> *DEATHAMPLIDUTE)/100) speed ((<205.709213> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=6.86
 			turn head to z-axis ((<1.822145> *DEATHAMPLIDUTE)/100) speed ((<8.901903> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.30
 			turn head to y-axis ((<-0.435758> *DEATHAMPLIDUTE)/100) speed ((<53.943079> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.80
@@ -193,15 +193,15 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:13
 		DEATHSPEEDPTAQ = 2;
-			move body to x-axis (((([-1.970684] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([12.078112] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.40
-			move body to z-axis (((([-20.287838] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([19.766922] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.66
-			move body to y-axis (((([-8.870679] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([152.575378] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-5.09
+			move body to x-axis (((([-1.970684]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([12.078112]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.40
+			move body to z-axis (((([-20.287838]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([19.766922]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.66
+			move body to y-axis (((([-8.870679]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([152.575378]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-5.09
 			turn body to x-axis ((<0.142197> *DEATHAMPLIDUTE)/100) speed ((<4.265917> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.14
 			turn body to z-axis ((<0.586428> *DEATHAMPLIDUTE)/100) speed ((<17.592836> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.59
 			turn body to y-axis ((<1.289704> *DEATHAMPLIDUTE)/100) speed ((<38.691119> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.29
-			move head to x-axis (((([-0.066417] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([7.521461] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.25
-			move head to z-axis (((([-1.808644] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([35.516249] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.18
-			move head to y-axis (((([0.050978] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([9.786329] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.33
+			move head to x-axis (((([-0.066417]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([7.521461]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.25
+			move head to z-axis (((([-1.808644]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([35.516249]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=1.18
+			move head to y-axis (((([0.050978]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([9.786329]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.33
 			turn head to x-axis ((<2.162288> *DEATHAMPLIDUTE)/100) speed ((<86.286138> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=2.88
 			turn head to z-axis ((<3.148171> *DEATHAMPLIDUTE)/100) speed ((<39.780785> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.33
 			turn head to y-axis ((<2.779239> *DEATHAMPLIDUTE)/100) speed ((<96.449910> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=3.21
@@ -236,9 +236,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 			turn body to x-axis ((<0.497690> *DEATHAMPLIDUTE)/100) speed ((<10.664791> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.36
 			turn body to z-axis ((<2.052497> *DEATHAMPLIDUTE)/100) speed ((<43.982087> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.47
 			turn body to y-axis ((<4.513964> *DEATHAMPLIDUTE)/100) speed ((<96.727789> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=3.22
-			move head to x-axis (((([0.315649] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([11.461956] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.38
-			move head to z-axis (((([-0.573176] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([37.064055] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.24
-			move head to y-axis (((([-0.248741] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([8.991561] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.30
+			move head to x-axis (((([0.315649]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([11.461956]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.38
+			move head to z-axis (((([-0.573176]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([37.064055]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=1.24
+			move head to y-axis (((([-0.248741]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([8.991561]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.30
 			turn head to x-axis ((<-0.663976> *DEATHAMPLIDUTE)/100) speed ((<84.787911> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=2.83
 			turn head to z-axis ((<4.550211> *DEATHAMPLIDUTE)/100) speed ((<42.061174> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.40
 			turn head to y-axis ((<6.826491> *DEATHAMPLIDUTE)/100) speed ((<121.417549> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=4.05
@@ -271,9 +271,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:17
 		DEATHSPEEDPTAQ = 2;
-			move body to x-axis (((([1.458268] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([102.868577] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=3.43
-			move body to z-axis (((([-18.840889] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([43.408470] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.45
-			move body to y-axis (((([-15.090000] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([186.579638] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-6.22
+			move body to x-axis (((([1.458268]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([102.868577]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=3.43
+			move body to z-axis (((([-18.840889]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([43.408470]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=1.45
+			move body to y-axis (((([-15.090000]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([186.579638]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-6.22
 			turn body to x-axis ((<0.853183> *DEATHAMPLIDUTE)/100) speed ((<10.664793> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.36
 			turn body to z-axis ((<3.518567> *DEATHAMPLIDUTE)/100) speed ((<43.982094> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.47
 			turn body to y-axis ((<7.738224> *DEATHAMPLIDUTE)/100) speed ((<96.727799> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=3.22
@@ -312,8 +312,8 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 			turn body to x-axis ((<1.325040> *DEATHAMPLIDUTE)/100) speed ((<14.155713> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.47
 			turn body to z-axis ((<3.365067> *DEATHAMPLIDUTE)/100) speed ((<4.605012> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.15
 			turn body to y-axis ((<9.120340> *DEATHAMPLIDUTE)/100) speed ((<41.463483> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.38
-			move head to x-axis (((([0.184299] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([3.940495] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.13
-			move head to z-axis (((([-3.455219] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([86.461287] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.88
+			move head to x-axis (((([0.184299]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([3.940495]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.13
+			move head to z-axis (((([-3.455219]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([86.461287]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-2.88
 			turn head to x-axis ((<-6.356679> *DEATHAMPLIDUTE)/100) speed ((<56.927036> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.90
 			turn head to z-axis ((<5.599375> *DEATHAMPLIDUTE)/100) speed ((<10.491644> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.35
 			turn head to y-axis ((<4.723946> *DEATHAMPLIDUTE)/100) speed ((<21.025448> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.70
@@ -345,15 +345,15 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:20
 		DEATHSPEEDPTAQ = 2;
-			move body to x-axis (((([2.354667] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([26.891963] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.90
-			move body to z-axis (((([-22.903246] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([121.870708] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-4.06
-			move body to y-axis (((([-25.146818] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([301.704540] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-10.06
+			move body to x-axis (((([2.354667]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([26.891963]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.90
+			move body to z-axis (((([-22.903246]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([121.870708]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-4.06
+			move body to y-axis (((([-25.146818]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([301.704540]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-10.06
 			turn body to x-axis ((<2.268755> *DEATHAMPLIDUTE)/100) speed ((<28.311433> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.94
 			turn body to z-axis ((<3.058066> *DEATHAMPLIDUTE)/100) speed ((<9.210023> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.31
 			turn body to y-axis ((<11.884572> *DEATHAMPLIDUTE)/100) speed ((<82.926966> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=2.76
-			move head to x-axis (((([0.394045] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([6.292389] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.21
-			move head to z-axis (((([-1.001043] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([73.625278] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=2.45
-			move head to y-axis (((([1.625202] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([57.013067] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.90
+			move head to x-axis (((([0.394045]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([6.292389]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.21
+			move head to z-axis (((([-1.001043]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([73.625278]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=2.45
+			move head to y-axis (((([1.625202]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([57.013067]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=1.90
 			turn head to x-axis ((<-16.282679> *DEATHAMPLIDUTE)/100) speed ((<297.779992> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=9.93
 			turn head to z-axis ((<16.719492> *DEATHAMPLIDUTE)/100) speed ((<333.603510> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-11.12
 			turn head to y-axis ((<4.077515> *DEATHAMPLIDUTE)/100) speed ((<19.392939> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.65
@@ -385,15 +385,15 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:23
 		DEATHSPEEDPTAQ = 3;
-			move body to x-axis (((([3.240692] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([26.580741] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.89
-			move body to z-axis (((([-23.522875] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([18.588867] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.62
-			move body to y-axis (((([-30.994991] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([175.445194] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-5.85
+			move body to x-axis (((([3.240692]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([26.580741]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.89
+			move body to z-axis (((([-23.522875]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([18.588867]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.62
+			move body to y-axis (((([-30.994991]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([175.445194]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-5.85
 			turn body to x-axis ((<5.079919> *DEATHAMPLIDUTE)/100) speed ((<84.334924> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.81
 			turn body to z-axis ((<25.221698> *DEATHAMPLIDUTE)/100) speed ((<664.908952> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-22.16
 			turn body to y-axis ((<13.147587> *DEATHAMPLIDUTE)/100) speed ((<37.890440> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.26
-			move head to x-axis (((([0.184299] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([6.292382] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.21
-			move head to z-axis (((([-3.455219] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([73.625278] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.45
-			move head to y-axis (((([-0.275233] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([57.013068] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.90
+			move head to x-axis (((([0.184299]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([6.292382]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.21
+			move head to z-axis (((([-3.455219]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([73.625278]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-2.45
+			move head to y-axis (((([-0.275233]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([57.013068]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-1.90
 			turn head to x-axis ((<-24.519961> *DEATHAMPLIDUTE)/100) speed ((<247.118447> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=8.24
 			turn head to z-axis ((<15.932692> *DEATHAMPLIDUTE)/100) speed ((<23.604007> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.79
 			turn head to y-axis ((<-0.653011> *DEATHAMPLIDUTE)/100) speed ((<141.915775> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-4.73
@@ -459,9 +459,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:25
 		DEATHSPEEDPTAQ = 1;
-			move body to x-axis (((([0.483160] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([82.725950] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.76
-			move body to z-axis (((([-23.823124] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([9.007473] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.30
-			move body to y-axis (((([-37.769985] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([203.249817] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-6.77
+			move body to x-axis (((([0.483160]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([82.725950]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-2.76
+			move body to z-axis (((([-23.823124]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([9.007473]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.30
+			move body to y-axis (((([-37.769985]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([203.249817]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-6.77
 			turn head to x-axis ((<-17.743853> *DEATHAMPLIDUTE)/100) speed ((<224.229356> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-7.47
 			turn head to z-axis ((<16.857771> *DEATHAMPLIDUTE)/100) speed ((<32.135408> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.07
 			turn head to y-axis ((<2.600558> *DEATHAMPLIDUTE)/100) speed ((<114.290908> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=3.81
@@ -470,9 +470,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 
 			turn lfoot to y-axis ((<-77.968440> *DEATHAMPLIDUTE)/100) speed ((<4945.281467> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-164.84//WARNING: possible gimbal lock issue detected in frame 25 bone lfoot
 
-			move lknee to x-axis (((([0.287747] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([8.632405] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.29
-			move lknee to z-axis (((([0.307983] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([9.239489] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.31
-			move lknee to y-axis (((([-2.048783] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([61.463499] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.05
+			move lknee to x-axis (((([0.287747]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([8.632405]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.29
+			move lknee to z-axis (((([0.307983]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([9.239489]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.31
+			move lknee to y-axis (((([-2.048783]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([61.463499]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-2.05
 			turn lknee to x-axis ((<10.471643> *DEATHAMPLIDUTE)/100) speed ((<13.474187> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.45
 			turn lknee to z-axis ((<40.236825> *DEATHAMPLIDUTE)/100) speed ((<61.497828> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.05
 			turn lknee to y-axis ((<-34.878419> *DEATHAMPLIDUTE)/100) speed ((<200.455021> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-6.68
@@ -502,8 +502,8 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:27
 		DEATHSPEEDPTAQ = 2;
-			move body to x-axis (((([0.651489] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([5.049869] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.17
-			move body to y-axis (((([-35.568081] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([66.057129] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=2.20
+			move body to x-axis (((([0.651489]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([5.049869]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.17
+			move body to y-axis (((([-35.568081]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([66.057129]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=2.20
 			turn head to x-axis ((<-10.618054> *DEATHAMPLIDUTE)/100) speed ((<213.773967> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-7.13
 			turn head to z-axis ((<18.780488> *DEATHAMPLIDUTE)/100) speed ((<57.681511> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.92
 			turn head to y-axis ((<5.999969> *DEATHAMPLIDUTE)/100) speed ((<101.982355> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=3.40
@@ -540,9 +540,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:29
 		DEATHSPEEDPTAQ = 2;
-			move body to x-axis (((([0.455658] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([5.874942] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.20
-			move body to z-axis (((([-23.922760] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([4.906597] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.16
-			move body to y-axis (((([-38.870575] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([99.074821] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-3.30
+			move body to x-axis (((([0.455658]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([5.874942]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.20
+			move body to z-axis (((([-23.922760]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([4.906597]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.16
+			move body to y-axis (((([-38.870575]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([99.074821]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-3.30
 			turn head to x-axis ((<3.059847> *DEATHAMPLIDUTE)/100) speed ((<410.337023> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-13.68
 			turn head to z-axis ((<21.170928> *DEATHAMPLIDUTE)/100) speed ((<71.713196> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.39
 			turn head to y-axis ((<12.997754> *DEATHAMPLIDUTE)/100) speed ((<209.933548> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=7.00
@@ -613,9 +613,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:35
 		DEATHSPEEDPTAQ = 4;
-			move body to x-axis (((([0.208722] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([7.408059] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.25
-			move body to z-axis (((([-24.040394] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([3.529015] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.12
-			move body to y-axis (((([-41.156643] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([68.582039] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.29
+			move body to x-axis (((([0.208722]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([7.408059]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.25
+			move body to z-axis (((([-24.040394]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([3.529015]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.12
+			move body to y-axis (((([-41.156643]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([68.582039]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-2.29
 			turn head to x-axis ((<2.734002> *DEATHAMPLIDUTE)/100) speed ((<109.874985> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-3.66
 			turn head to z-axis ((<21.375270> *DEATHAMPLIDUTE)/100) speed ((<29.346847> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.98
 			turn head to y-axis ((<12.784047> *DEATHAMPLIDUTE)/100) speed ((<54.064388> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=1.80
@@ -651,9 +651,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:63
 		DEATHSPEEDPTAQ = 28;
-			move body to x-axis (((([-1.225996] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([43.041545] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.43
-			move body to z-axis (((([-21.948654] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([62.752190] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=2.09
-			move body to y-axis (((([-63.077984] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([657.640228] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-21.92
+			move body to x-axis (((([-1.225996]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([43.041545]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-1.43
+			move body to z-axis (((([-21.948654]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([62.752190]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=2.09
+			move body to y-axis (((([-63.077984]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([657.640228]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-21.92
 			turn head to x-axis ((<-15.369722> *DEATHAMPLIDUTE)/100) speed ((<543.111732> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=18.10
 			turn head to z-axis ((<24.189134> *DEATHAMPLIDUTE)/100) speed ((<84.415913> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-2.81
 			turn head to y-axis ((<6.546401> *DEATHAMPLIDUTE)/100) speed ((<187.129391> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-6.24
@@ -685,9 +685,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 			turn rshin to x-axis ((<-25.634801> *DEATHAMPLIDUTE)/100) speed ((<627.353507> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-20.91
 			turn rshin to z-axis ((<-8.470927> *DEATHAMPLIDUTE)/100) speed ((<94.141556> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-3.14
 			turn rshin to y-axis ((<-25.247845> *DEATHAMPLIDUTE)/100) speed ((<143.261954> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=4.78
-			move rthigh to x-axis (((([-3.179730] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([95.391898] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-3.18
-			move rthigh to z-axis (((([0.817386] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([24.521567] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=0.82
-			move rthigh to y-axis (((([-3.417902] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([102.537074] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-3.42
+			move rthigh to x-axis (((([-3.179730]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([95.391898]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-3.18
+			move rthigh to z-axis (((([0.817386]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([24.521567]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=0.82
+			move rthigh to y-axis (((([-3.417902]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([102.537074]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-3.42
 			turn rthigh to x-axis ((<-56.071782> *DEATHAMPLIDUTE)/100) speed ((<586.356646> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=19.55
 			turn rthigh to z-axis ((<22.422292> *DEATHAMPLIDUTE)/100) speed ((<180.112447> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-6.00
 			turn rthigh to y-axis ((<-27.153637> *DEATHAMPLIDUTE)/100) speed ((<788.921099> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-26.30
@@ -698,9 +698,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:91
 		DEATHSPEEDPTAQ = 28;
-			move body to x-axis (((([-2.041451] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([24.463652] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.82
-			move body to z-axis (((([-17.247305] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([141.040478] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=4.70
-			move body to y-axis (((([-94.520775] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([943.283730] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-31.44
+			move body to x-axis (((([-2.041451]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([24.463652]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.82
+			move body to z-axis (((([-17.247305]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([141.040478]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=4.70
+			move body to y-axis (((([-94.520775]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([943.283730]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-31.44
 			turn lfoot to x-axis ((<-32.780028> *DEATHAMPLIDUTE)/100) speed ((<3720.860946> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-124.03
 			turn lfoot to z-axis ((<97.907237> *DEATHAMPLIDUTE)/100) speed ((<4444.744646> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-148.16//WARNING: possible gimbal lock issue detected in frame 91 bone lfoot
 
@@ -740,9 +740,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:98
 		DEATHSPEEDPTAQ = 7;
-			move body to x-axis (((([-3.792118] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([52.519999] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.75
-			move body to z-axis (((([-19.034067] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([53.602867] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-1.79
-			move body to y-axis (((([-104.090286] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([287.085342] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-9.57
+			move body to x-axis (((([-3.792118]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([52.519999]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-1.75
+			move body to z-axis (((([-19.034067]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([53.602867]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-1.79
+			move body to y-axis (((([-104.090286]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([287.085342]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-9.57
 			turn lfoot to x-axis ((<-146.502148> *DEATHAMPLIDUTE)/100) speed ((<3411.663610> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=113.72
 			turn lfoot to z-axis ((<-52.846434> *DEATHAMPLIDUTE)/100) speed ((<4522.610135> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=150.75//WARNING: possible gimbal lock issue detected in frame 98 bone lfoot
 
@@ -771,9 +771,9 @@ DeathAnimPtaq() {// For C:\Users\Peti\Downloads\raptor_death_remaster_v2.blend C
 		}
 		if (TRUE) { //Frame:115
 		DEATHSPEEDPTAQ = 17;
-			move body to x-axis (((([-4.643464] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([25.540380] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-0.85
-			move body to z-axis (((([-16.055605] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([89.353867] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=2.98
-			move body to y-axis (((([-132.481125] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) speed (((([851.725159] *DEATHSCALE)/100) *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-28.39
+			move body to x-axis (((([-4.643464]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([25.540380]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-0.85
+			move body to z-axis (((([-16.055605]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([89.353867]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=2.98
+			move body to y-axis (((([-132.481125]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) speed (((([851.725159]/100) *DEATHSCALE)/100) *DEATHAMPLIDUTE) / DEATHSPEEDPTAQ; //delta=-28.39
 			turn lfoot to x-axis ((<-165.688792> *DEATHAMPLIDUTE)/100) speed ((<575.599302> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=19.19
 			turn lfoot to z-axis ((<-10.526844> *DEATHAMPLIDUTE)/100) speed ((<1269.587700> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=-42.32
 			turn lfoot to y-axis ((<25.759326> *DEATHAMPLIDUTE)/100) speed ((<2470.492042> *DEATHAMPLIDUTE)/100) / DEATHSPEEDPTAQ; //delta=82.35//WARNING: possible gimbal lock issue detected in frame 115 bone lfoot

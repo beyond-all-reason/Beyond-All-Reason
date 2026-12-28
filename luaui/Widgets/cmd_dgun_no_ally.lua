@@ -1,24 +1,23 @@
 local widget = widget ---@type Widget
 
 function widget:GetInfo()
-   return {
-      name         = "DGun no ally",
-      desc         = "Prevents dgun aim to snap onto ally units",
-      author       = "Ceddral",
-      date         = "2018-04-27",
-      license      = "GPL",
-      layer        = 0,
-      enabled      = true
-   }
+	return {
+		name = "DGun no ally",
+		desc = "Prevents dgun aim to snap onto ally units",
+		author = "Ceddral",
+		date = "2018-04-27",
+		license = "GPL",
+		layer = 0,
+		enabled = true,
+	}
 end
 
-
 function widget:Initialize()
-	WG['dgunnoally'] = true
+	WG.dgunnoally = true
 end
 
 function widget:Shutdown()
-	WG['dgunnoally'] = nil
+	WG.dgunnoally = nil
 end
 
 function widget:CommandNotify(cmdID, cmdParams, cmdOptions)
@@ -44,6 +43,10 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOptions)
 	end -- off map, can not handle this properly here
 
 	-- replace dgun order
-	Spring.GiveOrder(cmdID, cmdParams, cmdOptions)
+	local commandInsert = WG.CommandInsert
+	local replacements = { { orders = { cmdParams } } }
+	if not (commandInsert and commandInsert.GiveOrders(cmdID, cmdParams, cmdOptions, replacements)) then
+		Spring.GiveOrder(cmdID, cmdParams, cmdOptions)
+	end
 	return true
 end

@@ -87,7 +87,7 @@ void main() {
 	vec2 texelSize = 0.5 / vec2(VSX,VSY);
 	vec2 uv = gl_FragCoord.xy * DOWNSAMPLE / vec2(VSX,VSY);
 
-	#if USE_STENCIL == 1 
+	#if USE_STENCIL == 1
 		if (texture(unitStencilTex, uv).r < 0.1) { fragColor = vec4(1,0,1,1) ; return;}
 	#endif
 
@@ -198,7 +198,7 @@ void main() {
 			float myraylen = 1;//1.3 - dot(viewSampleVector, viewSampleVector); // 1-0;
 
 			// smaller delta hits should occlude less
-			float occlDelta = smoothstep(0,1,delta);
+			float occlDelta = smoothstep(0.0,1.0,delta);
 
 			// hits further thay the rays length shouldnt occlude either
 
@@ -219,7 +219,7 @@ void main() {
 
 		float fullylit = clamp(1.0 - occlusion, 0.0, 1.0);
 
-		fullylit = pow(fullylit, SSAO_OCCLUSION_POWER);
+		fullylit = pow(fullylit, float(SSAO_OCCLUSION_POWER));
 
 		#if DEBUG_SSAO == 1
 			fragColor = vec4(vec3( fullylit ), 1.0 );

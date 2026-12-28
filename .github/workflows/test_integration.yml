@@ -1,0 +1,79 @@
+name: Run Integration Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      custom_engine_url:
+        description: 'Optional custom engine URL (overrides stock engine)'
+        required: false
+        default: ''
+  pull_request:
+  push:
+    branches:
+      - 'master'
+
+jobs:
+  pull-request-for-push:
+    if: github.event_name == 'push'
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/pull_request_for_push.yml
+
+  run-tests:
+    needs: pull-request-for-push
+    # A release pull request's head is the default branch, whose push run tests the same tree.
+    if: >-
+      ${{ !cancelled() && needs.pull-request-for-push.outputs.has-pull-request != 'true'
+      && !(github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.head_ref == github.event.repository.default_branch) }}
+    name: docker compose up (headless)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Upload Event File
+        uses: actions/upload-artifact@v4
+        with:
+          name: Event File
+          path: ${{ github.event_path }}
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Build Test Image
+        env:
+          CUSTOM_ENGINE_URL: ${{ github.event.inputs.custom_engine_url || vars.CUSTOM_ENGINE_URL || '' }}
+        run: |
+          BUILD_ARGS=""
+          if [ -n "$CUSTOM_ENGINE_URL" ]; then
+            BUILD_ARGS="--build-arg CUSTOM_ENGINE_URL=$CUSTOM_ENGINE_URL"
+          fi
+          docker compose -f tools/headless_testing/docker-compose.yml build $BUILD_ARGS bar
+        timeout-minutes: 15
+
+      - name: Run Tests
+        run: bash .github/scripts/run_integration_tests.sh tools/headless_testing/testlog/console.log
+        timeout-minutes: 30
+
+      - name: Upload Integration Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Integration Test Results
+          path: |
+            tools/headless_testing/testlog/results.json
+            tools/headless_testing/testlog/console.log
+
+      # The engine exits 0 as long as it shut down cleanly, whatever the tests
+      # inside it did, so the job used to pass with failing tests. The verdict
+      # comes from the report instead.
+      - name: Check integration test results
+        if: always()
+        run: bash .github/scripts/check_integration_results.sh tools/headless_testing/testlog/results.json "Integration tests"
+
+      - name: Upload CI report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CI Report
+          path: ci-report.md
+          if-no-files-found: ignore

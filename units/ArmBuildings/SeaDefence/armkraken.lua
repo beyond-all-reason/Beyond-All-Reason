@@ -14,8 +14,6 @@ return {
 		footprintx = 5,
 		footprintz = 5,
 		health = 4450,
-		idleautoheal = 5,
-		idletime = 1800,
 		maxacc = 0,
 		maxdec = 0,
 		metalcost = 1000,
@@ -67,13 +65,6 @@ return {
 				resurrectable = 0,
 			},
 		},
-		sfxtypes = {
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
-			},
-		},
 		sounds = {
 			canceldestruct = "cancel2",
 			cloak = "kloak1",
@@ -99,7 +90,7 @@ return {
 		},
 		weapondefs = {
 			armmech_cannon = {
-				areaofeffect = 12,
+				areaofeffect = 24,
 				avoidfeature = false,
 				cegtag = "arty-small",
 				craterareaofeffect = 0,
@@ -108,7 +99,8 @@ return {
 				edgeeffectiveness = 0.15,
 				explosiongenerator = "custom:genericshellexplosion-medium",
 				firestarter = 5,
-				impulsefactor = 0.123,
+				gravityaffected = "true",
+				impulsefactor = 1.1,
 				name = "Rapid-fire gauss cannon",
 				noselfdamage = true,
 				range = 800,

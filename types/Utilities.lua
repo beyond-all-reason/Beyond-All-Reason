@@ -1,0 +1,69 @@
+---@meta
+
+---@class UtilitiesGametype
+---@field IsSinglePlayer fun(): boolean
+---@field Is1v1 fun(): boolean
+---@field IsTeams fun(): boolean
+---@field IsBigTeams fun(): boolean
+---@field IsSmallTeams fun(): boolean
+---@field IsRaptors fun(): boolean
+---@field IsScavengers fun(): boolean
+---@field IsPvE fun(): boolean
+---@field IsCoop fun(): boolean
+---@field IsFFA fun(): boolean
+---@field IsSandbox fun(): boolean
+---@field GetCurrentHolidays fun(): table<string, boolean>?
+
+---@class UtilitiesColor
+---@field ToString fun(r: number, g: number, b: number): string
+---@field ToStringEx fun(r: number, g: number, b: number, a: number, oR: number, oG: number, oB: number, oA: number): string
+---@field ToIntArray fun(r: number, g: number, b: number): number, number, number
+---@field ColorIsDark fun(r: number, g: number, b: number): boolean
+---@field ConvertColor fun(r: number, g: number, b: number): string
+---@field HsvToRgb fun(h: number, s: number, v: number): number, number, number
+---@field GetAnonymousTeamColor fun(): number, number, number
+
+---@class UtilitiesTGA
+---@field width number
+---@field height number
+---@field channels number
+---@field type integer?
+---@field format string?
+---@field filename string?
+---@field [integer] number[] rows of channel bytes
+
+---@class Utilities
+---@field LoadTGA fun(filename: string): UtilitiesTGA?, string?
+---@field SaveTGA fun(texture: UtilitiesTGA, filename: string): string? error message, nil on success
+---@field NewTGA fun(width: number, height: number, channels: number, initvalue: number[]?): UtilitiesTGA, string?
+---@field MakeRealTable fun(syncedTable: any): table
+---@field GetAllyTeamCount fun(): number
+---@field GetAllyTeamList fun(): integer[]
+---@field GetPlayerCount fun(): integer
+---@field Gametype UtilitiesGametype
+---@field GetScavAllyTeamID fun(): integer?
+---@field GetRaptorTeamID fun(): integer?
+---@field GetScavTeamID fun(): integer?
+---@field GetRaptorAllyTeamID fun(): integer?
+---@field GetTeamRealResources fun(teamID: TeamID, resource: "metal"|"energy"): current: number, storage: number, pull: number, income: number, expense: number, share: number, sent: number, received: number, excess: number
+---@field CanTeamReceiveUnits fun(teamID: integer, unitCount: integer): boolean
+---@field IsSkirmishAITeam fun(teamID: TeamID): boolean
+---@field IsPvETeam fun(teamID: TeamID): boolean
+---@field GetHostCommandPlayerID fun(): PlayerID?
+---@field IsPlayerLagging fun(playerID: PlayerID): boolean
+---@field IsDevMode fun(): boolean
+---@field ShowDevUI fun(): boolean
+---@field CustomKeyToUsefulTable fun(dataRaw: string?): table?, string?
+---@field SafeLuaTableParser fun(text: string): any, string?
+---@field AngleToHeading fun(angle: number, radians: boolean?): number
+---@field DirectionToHeading fun(fromX: number, fromZ: number, direction: { angle: number?, x: number?, z: number? }): number
+---@field FacingToHeading fun(facing: string|integer?): integer
+---@field FacingToNumber fun(facing: string|integer?): integer
+---@field HeadingToFacing fun(heading: integer): string
+---@field IsFacingEW fun(facing: string|integer?): boolean
+---@field GetFootprintSize fun(unitDef: table, facing: integer?): number, number
+---@field Color UtilitiesColor
+---@field ConvertColor fun(r: number, g: number, b: number): string
+---@field GetAccountID fun(playerID: PlayerID): integer
+---@field GetObjectPosition fun(objectID: integer): number?, number?, number?
+---@field GetObjectCentroid fun(objects: integer[], getPosition: fun(objectID: integer): number?, number?, number?): number, number

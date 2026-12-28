@@ -1,0 +1,194 @@
+name: Run Test Missions Nightly
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ENGINE_TAG: '2026.11.11'
+  MAPS: Quicksilver Remake 1.24
+  SHARD_COUNT: 3
+
+jobs:
+  # Each start script runs once without a mission, so a mission fails only on the error lines it adds.
+  baselines:
+    name: Baseline games
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Build Test Image
+        run: |
+          docker compose -f tools/headless_testing/docker-compose.yml build \
+            --build-arg "CUSTOM_ENGINE_URL=https://github.com/beyond-all-reason/RecoilEngine/releases/download/$ENGINE_TAG/recoil_${ENGINE_TAG}_amd64-linux.7z" \
+            --build-arg "MAPS=$MAPS" \
+            bar
+        timeout-minutes: 15
+
+      - name: Run the games
+        run: |
+          startScripts=$(for mission in singleplayer/mission-api-tests/*.lua; do
+            bash .github/scripts/test_mission_start_script.sh "$mission"
+          done | sort -u)
+          failed=0
+          for startScript in $startScripts; do
+            bash .github/scripts/run_test_mission.sh "$startScript" "" "baselines/$(basename "$startScript" .txt).log" || failed=1
+          done
+          exit $failed
+
+      - name: Upload the baselines
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-mission-baselines
+          path: baselines
+
+  missions:
+    name: Test missions, shard ${{ matrix.shard }}
+    # A mission whose baseline game failed fails on its own, so the others still run.
+    needs: baselines
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download the baselines
+        uses: actions/download-artifact@v4
+        with:
+          name: test-mission-baselines
+          path: baselines
+
+      - name: Build Test Image
+        run: |
+          docker compose -f tools/headless_testing/docker-compose.yml build \
+            --build-arg "CUSTOM_ENGINE_URL=https://github.com/beyond-all-reason/RecoilEngine/releases/download/$ENGINE_TAG/recoil_${ENGINE_TAG}_amd64-linux.7z" \
+            --build-arg "MAPS=$MAPS" \
+            bar
+        timeout-minutes: 15
+
+      - name: Run the missions
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: bash .github/scripts/run_test_missions.sh "$SHARD" "$SHARD_COUNT" baselines missions
+
+      - name: Upload the mission logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-mission-logs-${{ matrix.shard }}
+          path: missions
+
+  # This job checks the AI that the newest engine release contains, not the pinned release.
+  released-campaign-ai:
+    name: Compare messages with the released campaign AI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      versions: ${{ steps.download.outputs.versions }}
+      mismatches: ${{ steps.compare.outputs.mismatches }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download the released campaign AI
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --repo beyond-all-reason/RecoilEngine --json tagName --jq '[.[].tagName | select(startswith("20"))] | max')
+          sha=$(gh api "repos/beyond-all-reason/RecoilEngine/contents/AI/Skirmish/CampaignAI?ref=$tag" --jq .sha)
+          versions="Engine $tag contains beyond-all-reason/campaign-ai@$sha."
+          echo "$versions" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+          git init --quiet released-campaign-ai
+          git -C released-campaign-ai fetch --quiet --depth 1 https://github.com/beyond-all-reason/campaign-ai.git "$sha"
+          git -C released-campaign-ai -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+
+      - name: Compare the messages
+        id: compare
+        run: |
+          mismatches=$(python3 .github/scripts/compare_campaign_ai_messages.py luarules/Utilities/campaign_ai_msg.lua released-campaign-ai/data/script)
+          if [ -n "$mismatches" ]; then
+            echo "$mismatches" | tee -a "$GITHUB_STEP_SUMMARY"
+            { echo 'mismatches<<EOF'; echo "$mismatches"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+  report-campaign-ai-mismatches:
+    needs: released-campaign-ai
+    if: failure() && !github.event.repository.fork && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - name: Report the mismatches
+        if: needs.released-campaign-ai.outputs.mismatches != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The released campaign AI does not match BAR's messages
+          VERSIONS: ${{ needs.released-campaign-ai.outputs.versions }}
+          MISMATCHES: ${{ needs.released-campaign-ai.outputs.mismatches }}
+        run: |
+          body="$VERSIONS
+
+          Its message numbers do not match \`campaign_ai_msg.lua\` at $GITHUB_SHA:
+
+          $MISMATCHES"
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
+
+      - name: Report an unfinished comparison
+        if: needs.released-campaign-ai.outputs.mismatches == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The campaign AI comparison did not finish
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "$RUN_URL"
+          fi
+
+  # A separate job, so the token that can write issues never shares a job with the game.
+  report-failures:
+    needs: [baselines, missions]
+    if: failure() && !github.event.repository.fork && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - name: Report failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Test missions nightly failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "Failed on $GITHUB_SHA: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "Failed on $GITHUB_SHA: $RUN_URL"
+          fi

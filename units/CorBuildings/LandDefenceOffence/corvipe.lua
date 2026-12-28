@@ -11,8 +11,6 @@ return {
 		footprintx = 3,
 		footprintz = 3,
 		health = 3000,
-		idleautoheal = 5,
-		idletime = 1800,
 		maxacc = 0,
 		maxdec = 0,
 		maxslope = 10,
@@ -69,13 +67,6 @@ return {
 				resurrectable = 0,
 			},
 		},
-		sfxtypes = {
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
-			},
-		},
 		sounds = {
 			canceldestruct = "cancel2",
 			cloak = "kloak2",
@@ -128,7 +119,6 @@ return {
 				soundhitwet = "splshbig",
 				soundstart = "SabotFire",
 				startvelocity = 570,
-				targetmoveerror = 0.2,
 				texture1 = "null",
 				texture2 = "railguntrail",
 				tolerance = 8000,
@@ -139,17 +129,16 @@ return {
 				weapontimer = 0.1,
 				weapontype = "MissileLauncher",
 				weaponvelocity = 950,
-				damage = {
-					default = 825,
-					hvyboats = 577.5,
-					subs = 5,
-					vtol = 26,
-				},
 				customparams = {
 					exclude_preaim = true,
 					overrange_distance = 840,
 					projectile_destruction_method = "descend",
-				}
+				},
+				damage = {
+					default = 825,
+					subs = 5,
+					vtol = 26,
+				},
 			},
 		},
 		weapons = {

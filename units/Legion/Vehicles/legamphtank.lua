@@ -2,22 +2,20 @@ return {
 	legamphtank = {
 		maxacc = 0.03572,
 		activatewhenbuilt = true,
-		maxdec = 0.07144,
+		maxdec = 0.1,
 		energycost = 2000,
 		metalcost = 200,
 		buildpic = "LEGAMPHTANK.DDS",
 		buildtime = 2610,
 		canmove = true,
-		collisionvolumeoffsets = "0 0 1",
-		collisionvolumescales = "31 13 31",
+		collisionvolumeoffsets = "0 -1 0.5",
+		collisionvolumescales = "27 16 40",
 		collisionvolumetype = "Box",
 		usepiececollisionvolumes = 1, --------use collisionvolumes.lua
 		corpse = "DEAD",
 		explodeas = "smallExplosionGeneric-phib",
 		footprintx = 3,
 		footprintz = 3,
-		idleautoheal = 5,
-		idletime = 1800,
 		leavetracks = true,
 		health = 1340,
 		maxslope = 15,
@@ -40,16 +38,14 @@ return {
 		turninplacespeedlimit = 1.485,
 		turnrate = 398,
 		customparams = {
-			unitgroup = 'weapon',
+			unitgroup = "weapon",
 			basename = "base",
 			firingceg = "barrelshot-small",
 			kickback = "-2.7",
 			model_author = "ZephyrSkies",
 			normaltex = "unittextures/leg_normal.dds",
-			paralyzemultiplier = 0.125,
+			paralyzemultiplier = 0.2,
 			subfolder = "Legion/Vehicles",
-			weapon1turretx = 130,
-			weapon1turrety = 130,
 		},
 		featuredefs = {
 			dead = {
@@ -86,10 +82,6 @@ return {
 			explosiongenerators = {
 				[1] = "custom:barrelshot-small",
 			},
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-			},
 		},
 		sounds = {
 			canceldestruct = "cancel2",
@@ -122,6 +114,7 @@ return {
 				cylindertargeting = 1,
 				edgeeffectiveness = 0.15,
 				explosiongenerator = "custom:genericshellexplosion-small",
+				gravityaffected = "true",
 				impulsefactor = 0.123,
 				name = "Light Close-quarters Gauss Cannon",
 				noselfdamage = true,
@@ -133,6 +126,10 @@ return {
 				turret = true,
 				weapontype = "Cannon",
 				weaponvelocity = 450,
+				customparams = {
+					turretspeedx = 135,
+					turretspeedy = 135,
+				},
 				damage = {
 					default = 116,
 					vtol = 25,

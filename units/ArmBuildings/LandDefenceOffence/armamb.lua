@@ -16,8 +16,6 @@ return {
 		footprintx = 4,
 		footprintz = 4,
 		health = 4000,
-		idleautoheal = 5,
-		idletime = 1800,
 		maxacc = 0,
 		maxdec = 0,
 		maxslope = 10,
@@ -39,6 +37,7 @@ return {
 			buildinggrounddecaltype = "decals/armamb_aoplane.dds",
 			model_author = "Beherith",
 			normaltex = "unittextures/Arm_normal.dds",
+			reaimtime = 5,
 			removewait = true,
 			subfolder = "ArmBuildings/LandDefenceOffence",
 			techlevel = 2,
@@ -80,11 +79,6 @@ return {
 			explosiongenerators = {
 				[1] = "custom:barrelshot-larger",
 			},
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
-			},
 		},
 		sounds = {
 			canceldestruct = "cancel2",
@@ -118,10 +112,10 @@ return {
 				cegtag = "arty-heavy",
 				craterboost = 0,
 				cratermult = 0,
-				edgeeffectiveness = 0.4,
+				edgeeffectiveness = 0.15,
 				explosiongenerator = "custom:genericshellexplosion-medium-aoe",
 				gravityaffected = "true",
-				impulsefactor = 0.5,
+				impulsefactor = 1,
 				name = "Pop-up heavy  long range g2g plasma cannon",
 				noselfdamage = true,
 				predictboost = 0.2,
@@ -133,16 +127,16 @@ return {
 				turret = true,
 				weapontype = "Cannon",
 				weaponvelocity = 450,
+				customparams = {
+					exclude_preaim = true,
+					norangering = 1,
+					smart_priority = true,
+				},
 				damage = {
 					default = 350,
 					subs = 150,
 					vtol = 90,
 				},
-				customparams = {
-					exclude_preaim = true,
-					smart_priority = true,
-					norangering = 1,
-				}
 			},
 			armamb_gun_high = {
 				accuracy = 400,
@@ -151,11 +145,11 @@ return {
 				cegtag = "arty-heavy",
 				craterboost = 0,
 				cratermult = 0,
-				edgeeffectiveness = 0.4,
+				edgeeffectiveness = 0.15,
 				explosiongenerator = "custom:genericshellexplosion-medium-aoe",
 				gravityaffected = "true",
 				hightrajectory = 1,
-				impulsefactor = 0.5,
+				impulsefactor = 1.5,
 				name = "Pop-up heavy  long range g2g plasna cannon",
 				noselfdamage = true,
 				predictboost = 0.2,
@@ -167,15 +161,15 @@ return {
 				turret = true,
 				weapontype = "Cannon",
 				weaponvelocity = 450,
+				customparams = {
+					exclude_preaim = true,
+					smart_backup = true,
+				},
 				damage = {
 					default = 350,
 					subs = 150,
 					vtol = 90,
 				},
-				customparams = {
-					exclude_preaim = true,
-					smart_backup = true,
-				}
 			},
 			smart_trajectory_dummy = {
 				accuracy = 400,
@@ -200,14 +194,15 @@ return {
 				turret = true,
 				weapontype = "Cannon",
 				weaponvelocity = 450,
+				customparams = {
+					bogus = 1,
+					exclude_preaim = true,
+					norangering = 1,
+					smart_trajectory_checker = true,
+				},
 				damage = {
 					default = 0,
 				},
-				customparams = {
-					exclude_preaim = true,
-					smart_trajectory_checker = true,
-					norangering = 1,
-				}
 			},
 		},
 		weapons = {

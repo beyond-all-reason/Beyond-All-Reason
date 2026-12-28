@@ -9,9 +9,6 @@ piece  base, barrel1a, barrel1b, barrel1c, barrel1d, radar, wake,
 
 static-var  gun_1, gun_2, gun_3, restore_delay,   aimDir1;
 
-// Signal definitions
-#define SIGNAL_MOVE 1
-
 
 #define RB_MASS 60
 #define RB_LENGTH 12
@@ -77,29 +74,13 @@ SetMaxReloadTime(reloadMS)
 }
 
 static-var  Stunned;
-static-var aimy1velocity, aimy1target, aimy1position, gameFrame;
 
-#define AIMY1_RESTORE_SPEED <1.0>
 ExecuteRestoreAfterDelay()
 {
     if (Stunned) {
         return (1);
     }
 	turn sleeves1 to x-axis <0.0> speed <45.0>;
-	while ( get ABS(aimy1position) > AIMY1_RESTORE_SPEED){
-		if (aimy1position > 0 ) {
-			aimy1position = aimy1position - AIMY1_RESTORE_SPEED;
-			aimy1velocity = (-1) * AIMY1_RESTORE_SPEED;
-		}
-		else
-		{
-			aimy1position = aimy1position + AIMY1_RESTORE_SPEED;
-			aimy1velocity = AIMY1_RESTORE_SPEED;
-		}
-		turn tur1 to y-axis aimy1position speed 30 * AIMY1_RESTORE_SPEED;
-		sleep 30;
-	}
-	aimy1velocity = 0;
 }
 
 SetStunned(State)
@@ -132,19 +113,6 @@ RestoreAfterDelay3()
 	turn sleeves4 to x-axis <0.0> speed <125.0>;
 }
 
-waveSplash()
-{
-	while( TRUE )
-	{
-		turn base to x-axis <-1.0> speed <1.0>;
-		move base to y-axis [0.23] speed [0.17];
-		wait-for-turn base around x-axis;
-		turn base to x-axis <0.0> speed <1.0>;
-		move base to y-axis [0.0] speed [0.17];
-		wait-for-turn base around x-axis;
-	}
-}
-
 StartMoving(reversing)
 {
 
@@ -174,7 +142,6 @@ QueryWeapon1(pieceIndex)
 // A high precision requirement can result in overshoots if desired 
 // Author Beherith mysterme@gmail.com. License: GNU GPL v2.
 
-#define CATT1_PIECE_X sleeves1
 #define CATT1_PIECE_Y tur1
 
 #define CATT1_MAX_VELOCITY <3.0>
@@ -184,7 +151,7 @@ QueryWeapon1(pieceIndex)
 #define CATT1_RESTORE_SPEED <1.0>
 #define CATT1_PITCH_SPEED <45>
 
-#include "../constant_acceleration_turret_turning_1.h"
+#include "../constant_acceleration_turret_turning.h"
 
 
 
@@ -203,12 +170,20 @@ AimWeapon1(heading, pitch)
 
 FireWeapon1()
 {
+	RB_RECOILBOAT(aimDir1, RB_RECOIL_ENERGY_1);
+}
+
+Shot1()
+{
 	if( gun_1 == 0 )
 	{
 	    emit-sfx 1024 + 0 from flare1a;
 		move barrel1a to z-axis [-2.0] speed [500.0];
 		sleep 100;
 		move barrel1a to z-axis [0.0] speed [3.0];
+		gun_1 = 1; 
+		// unfortunately, while the EndBurstX() habit prevents single shot units from swapping barrels after the Friendly-Fire check, 
+		// you still have to sleep at least 1 frame for per-burst-shot barrel swaps
 	}
 	else if( gun_1 == 1 )
 	{
@@ -216,6 +191,7 @@ FireWeapon1()
 		move barrel1b to z-axis [-2.0] speed [500.0];
 		sleep 100;
 		move barrel1b to z-axis [0.0] speed [3.0];
+		gun_1 = 2; 
 	}
 	else if( gun_1 == 2 )
 	{
@@ -223,6 +199,7 @@ FireWeapon1()
 		move barrel1c to z-axis [-2.0] speed [500.0];
 		sleep 100;
 		move barrel1c to z-axis [0.0] speed [3.0];
+		gun_1 = 3; 
 	}
 	else if( gun_1 == 3 )
 	{
@@ -230,9 +207,13 @@ FireWeapon1()
 		move barrel1d to z-axis [-2.0] speed [500.0];
 		sleep 100;
 		move barrel1d to z-axis [0.0] speed [3.0];
+		gun_1 = 0; 
 	}
-	gun_1 = (gun_1 + 1) % 4;
-	RB_RECOILBOAT(aimDir1, RB_RECOIL_ENERGY_1);
+}
+
+EndBurst1()
+{
+	gun_1 = 0; //Makes sure barrel is properly reset even if the burst is interrupted
 }
 
 AimFromWeapon2(pieceIndex)
@@ -249,7 +230,7 @@ AimWeapon2(heading, pitch)
 {
 	signal 4;
 	set-signal-mask 4;
-	if( heading < -29491 OR heading > 29491 OR heading > -3277 AND heading < 3277 )
+	if( heading < -29491 OR heading > 29491 )
 	{
 		return (0);
 	}
@@ -308,7 +289,7 @@ AimWeapon4(heading, pitch)
 {
 	signal 16;
 	set-signal-mask 16;
-	if( heading < -29491 OR heading > 29491 )
+	if( heading < -29491 OR heading > 29491 OR heading > -3277 AND heading < 3277 )
 	{
 		return (0);
 	}

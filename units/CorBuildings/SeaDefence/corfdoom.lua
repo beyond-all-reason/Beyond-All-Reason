@@ -16,8 +16,6 @@ return {
 		footprintx = 6,
 		footprintz = 6,
 		health = 6700,
-		idleautoheal = 2,
-		idletime = 1800,
 		maxacc = 0,
 		maxdec = 0,
 		metalcost = 1200,
@@ -71,13 +69,6 @@ return {
 				resurrectable = 0,
 			},
 		},
-		sfxtypes = {
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
-			},
-		},
 		sounds = {
 			canceldestruct = "cancel2",
 			underattack = "warning1",
@@ -107,10 +98,10 @@ return {
 				cegtag = "arty-heavy",
 				craterboost = 0,
 				cratermult = 0,
-				edgeeffectiveness = 0.4,
+				edgeeffectiveness = 0.15,
 				explosiongenerator = "custom:genericshellexplosion-medium-bomb",
 				gravityaffected = "true",
-				impulsefactor = 0.5,
+				impulsefactor = 1,
 				name = "Medium-range g2g plasma cannon",
 				noselfdamage = true,
 				predictboost = 0.2,
@@ -199,6 +190,7 @@ return {
 				weaponvelocity = 2250,
 				customparams = {
 					norangering = 1,
+					weapons_role = "secondary",
 				},
 				damage = {
 					default = 40,

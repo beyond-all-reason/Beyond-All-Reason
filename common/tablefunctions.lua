@@ -1,24 +1,41 @@
---[[
-IMPORTANT NOTICE: Tests for these functions are provided via
-`common/tableFunctionsTests.lua`, but the tests do not run unless you uncomment
-them in `init.lua` (because they're not free to run, so we don't want them to
-run for end users.)
-]]
-
 -- Lua 5.1 backwards compatibility
-table.pack = table.pack or function(...) return { n = select("#", ...), ... } end
+---@param ... any
+---@return table
+table.pack = table.pack or function(...)
+	return { n = select("#", ...), ... }
+end
 
 if not table.copy then
-	function table.copy(tbl)
-		local copy = {}
+	local pairs, type = pairs, type
+
+	---@param tbl table
+	---@return table
+	local function copy(tbl)
+		local result = {}
 		for key, value in pairs(tbl) do
 			if type(value) == "table" then
-				copy[key] = table.copy(value)
+				result[key] = copy(value)
 			else
-				copy[key] = value
+				result[key] = value
 			end
 		end
-		return copy
+		return result
+	end
+
+	table.copy = copy
+end
+
+if not table.shallowCopy then
+	---Returns a copy of the table that shares its subtables, unlike `table.copy`.
+	---@generic K, V
+	---@param tbl table<K, V>
+	---@return table<K, V>
+	function table.shallowCopy(tbl)
+		local result = {}
+		for key, value in pairs(tbl) do
+			result[key] = value
+		end
+		return result
 	end
 end
 
@@ -32,14 +49,12 @@ if not table.merge then
 	function table.merge(mergeTarget, mergeData)
 		local new = table.copy(mergeTarget)
 		for key, value in pairs(mergeData) do
-			-- key not used in default, assign it the value at same key in override
-			if not new[key] and type(value) == "table" then
-				new[key] = table.copy(value)
-				-- values at key in both default and override are tables, merge those
-			elseif type(new[key]) == "table" and type(value) == "table" then
+			if type(value) ~= "table" then
+				new[key] = value
+			elseif type(new[key]) == "table" then
 				new[key] = table.merge(new[key], value)
 			else
-				new[key] = value
+				new[key] = table.copy(value)
 			end
 		end
 		return new
@@ -56,7 +71,7 @@ if not table.mergeInPlace then
 	function table.mergeInPlace(mergeTarget, mergeData, deep)
 		deep = deep or false
 		for key, value in pairs(mergeData) do
-			if type(value) == 'table' and type(mergeTarget[key] or false) == 'table' then
+			if type(value) == "table" and type(mergeTarget[key] or false) == "table" then
 				table.mergeInPlace(mergeTarget[key], value, deep)
 			elseif type(value) == "table" and deep then
 				mergeTarget[key] = table.copy(value)
@@ -68,13 +83,62 @@ if not table.mergeInPlace then
 	end
 end
 
+if not table.sortStable then
+	local function compareDefault(a, b)
+		return a < b
+	end
+
+	---Sorts list elements in a given order, *in-place*, from `list[1]` to `list[#list]`.
+	---This method preserves elements' original order when possible, unlike `table.sort`.
+	---@generic T
+	---@param tbl T[]
+	---@param compare? fun(a: T, b: T) : boolean|nil where true := less than, false := greater than, nil := equal to
+	table.sortStable = function(tbl, compare)
+		if not compare then
+			compare = compareDefault
+		end
+
+		local originalIndex = {}
+		for index = 1, #tbl do
+			originalIndex[tbl[index]] = index
+		end
+		table.sort(tbl, function(a, b)
+			local comparison = compare(a, b)
+			if comparison ~= nil then
+				return comparison
+			end
+			return originalIndex[a] < originalIndex[b]
+		end)
+	end
+end
+
+if not table.ensureTable then
+	---Ensures a table exists at the specified key, creating one if needed.
+	---@param tbl table
+	---@param key any
+	---@return table nested in tbl at key
+	function table.ensureTable(tbl, key)
+		local sub = tbl[key]
+		if sub == nil then
+			sub = {}
+			tbl[key] = sub
+		elseif type(sub) ~= "table" then
+			error("existing entry is not a table")
+		end
+		return sub
+	end
+end
+
 if not table.toString then
 	local stringRep = string.rep
 	local tableSort = table.sort
 	local DEFAULT_INDENT_STEP = 2
 
-	local function tableToString(tbl, options, _seen, _depth)
-	end
+	local function tableToString(tbl, options, _seen, _depth, _keySort) end
+
+	-- table.toString of each non-number key in the sort in progress
+	local NO_KEY_STRINGS = {}
+	local keyStrings = NO_KEY_STRINGS
 
 	local function keyCmp(a, b)
 		local ta = type(a)
@@ -90,23 +154,42 @@ if not table.toString then
 		elseif tb == "number" and ta ~= "number" then
 			return false
 		else
-			return tableToString(a) < tableToString(b)
+			return keyStrings[a] < keyStrings[b]
 		end
 	end
 
-	tableToString = function(tbl, options, _seen, _depth)
-		_seen = _seen or {}
-		_depth = _depth or 0
+	local tableConcat = table.concat
 
+	---@class TableToStringOptions
+	---@field pretty boolean? Whether to add newlines and indentation (default: false)
+	---@field indent number? If pretty=true, the number of spaces to indent by at each indent step (default: 2)
+	---@field keyCmp (fun(a: any, b: any): boolean)? Custom comparison function for sorting keys, used instead of the default comparison based on `table.toString(key)`
+
+	---Recursively turns a table into a string, suitable for printing.
+	---
+	---All types of keys and values are valid. How some special types are handled:
+	--- * functions and userdata are printed with `tostring`, so a function prints its address, which differs between runs
+	--- * each table is printed once: any later reference to it, shared or cyclic, is turned into "<recursive_reference>"
+	--- * keys that are not strings or numbers (tables, functions, etc) are first run through table.toString
+	---
+	---In order to keep the output deterministic, keys are sorted.
+	---@param tbl table
+	---@param options TableToStringOptions?
+	---@return string
+	tableToString = function(tbl, options, _seen, _depth, _keySort)
 		local inputType = type(tbl)
 
 		if inputType == "string" then
-			return "\"" .. tbl .. "\""
+			return '"' .. tbl .. '"'
 		elseif inputType == "userdata" then
 			return tostring(tbl) or "<userdata>"
 		elseif inputType ~= "table" then
 			return tostring(tbl)
 		end
+
+		_seen = _seen or {}
+		_depth = _depth or 0
+		_keySort = _keySort or { owners = {}, texts = {} }
 
 		if _seen[tbl] then
 			return "<recursive_reference>"
@@ -115,68 +198,99 @@ if not table.toString then
 		_seen[tbl] = true
 
 		local keys = {}
+		local keyCount = 0
 		for key in pairs(tbl) do
-			keys[#keys + 1] = key
+			keyCount = keyCount + 1
+			keys[keyCount] = key
 		end
-		tableSort(keys, (options and options.keyCmp) or keyCmp)
+		if options and options.keyCmp then
+			tableSort(keys, options.keyCmp)
+		else
+			local owners, texts = _keySort.owners, _keySort.texts
+			owners[tbl] = true
+			for i = 1, keyCount do
+				local key = keys[i]
+				if type(key) ~= "number" and not texts[key] then
+					-- not _seen: the order must not depend on what was printed before
+					local keySeen = type(key) == "table" and table.shallowCopy(owners) or nil
+					texts[key] = tableToString(key, nil, keySeen, nil, _keySort)
+				end
+			end
+			owners[tbl] = nil
+			keyStrings = texts
+			tableSort(keys, keyCmp)
+			keyStrings = NO_KEY_STRINGS
+		end
 
 		local indent = (options and options.indent) or DEFAULT_INDENT_STEP
+		local pretty = options and options.pretty
 
-		local str = "{"
-		if #keys > 0 and options and options.pretty then
-			str = str .. "\n"
+		local parts = {}
+		local n = 0
+
+		n = n + 1
+		parts[n] = "{"
+		if keyCount > 0 and pretty then
+			n = n + 1
+			parts[n] = "\n"
 		end
-		for i, key in ipairs(keys) do
-			if options and options.pretty then
-				str = str .. stringRep(" ", (_depth + 1) * indent)
+		for i = 1, keyCount do
+			local key = keys[i]
+			if pretty then
+				n = n + 1
+				parts[n] = stringRep(" ", (_depth + 1) * indent)
 			end
 			if key ~= i then
 				local keyType = type(key)
 				if keyType == "string" then
-					str = str .. key .. "="
+					n = n + 1
+					parts[n] = key
+					n = n + 1
+					parts[n] = "="
 				elseif keyType == "number" then
-					str = str .. "[" .. key .. "]="
+					n = n + 1
+					parts[n] = "["
+					n = n + 1
+					parts[n] = tostring(key)
+					n = n + 1
+					parts[n] = "]="
 				else
-					str = str .. "[" .. tableToString(key, options, _seen) .. "]="
+					n = n + 1
+					parts[n] = "["
+					n = n + 1
+					parts[n] = tableToString(key, options, _seen, nil, _keySort)
+					n = n + 1
+					parts[n] = "]="
 				end
 			end
-			str = str .. tableToString(tbl[key], options, _seen, _depth + 1) .. ","
-			if options and options.pretty then
-				str = str .. "\n"
+			n = n + 1
+			parts[n] = tableToString(tbl[key], options, _seen, _depth + 1, _keySort)
+			if i < keyCount or pretty then
+				n = n + 1
+				parts[n] = ","
+			end
+			if pretty then
+				n = n + 1
+				parts[n] = "\n"
 			end
 		end
-		if #keys > 0 then
-			-- remove the last comma (normal) or newline (pretty)
-			str = str:sub(1, #str - 1)
-
-			if options and options.pretty then
-				str = str .. "\n" .. stringRep(" ", _depth * indent)
-			end
+		if keyCount > 0 and pretty then
+			n = n + 1
+			parts[n] = stringRep(" ", _depth * indent)
 		end
-		str = str .. "}"
+		n = n + 1
+		parts[n] = "}"
 
-		return str
+		return tableConcat(parts)
 	end
 
-	---Recursively turns a table into a string, suitable for printing.
-	---
-	---All types of keys and values are valid. How some special types are handled:
-	--- * `function` types are turned into "<function>"
-	--- * `userdata` types are turned into "<userdata>", unless they have a `tostring` metamethod, which is used instead
-	--- * cyclic or recursive references are turned into "<recursive_reference>"
-	--- * keys that are not strings or numbers (tables, functions, etc) are first run through table.toString
-	---
-	---In order to keep the output deterministic, keys are sorted.
-	---@param tbl table
-	---@param options table Optional parameters
-	---@param options.pretty boolean Whether to add newlines and indentation (default: false)
-	---@param options.indent number If pretty=true, the number of spaces to indent by at each indent step (default: 2)
-	---@param options.keyCmp function Custom comparison function for sorting keys. If provided, this function will be used instead of the default comparison based on `table.toString(key)`.
-	---@return string
 	table.toString = tableToString
 end
 
 if not table.invert then
+	---@generic K, V
+	---@param tbl table<K, V>
+	---@return table<V, K>
 	function table.invert(tbl)
 		local inverted = {}
 		for key, value in pairs(tbl) do
@@ -186,10 +300,54 @@ if not table.invert then
 	end
 end
 
+if not table.getUniqueArray then
+	local sort, floor = table.sort, math.floor
+
+	local lookup = {}
+	local function sortLookup(a, b)
+		return lookup[a] < lookup[b]
+	end
+
+	---Produces a new table that contains no duplicate and/or non-sequence-able entries.
+	---
+	---Values with non-integer keys are _ignored_. Values with integer keys are _sorted_.
+	---
+	---The final/sorted array forms a compact sequence with no gaps so can have new keys.
+	---@param tbl table may contain array, hash, or mixed data and can have gaps
+	---@return table sequence containing only unique entries, ordered by their integer indices
+	function table.getUniqueArray(tbl)
+		local unique, count = {}, 0
+		local invert = {}
+
+		-- Iterate the hash part to pull hashed integer keys back into the array part.
+		for index, option in pairs(tbl) do
+			if type(index) == "number" and index >= 1 and index == floor(index) then
+				if not invert[option] then
+					count = count + 1
+					unique[count] = option
+					invert[option] = index
+				elseif invert[option] > index then
+					invert[option] = index
+				end
+			end
+		end
+
+		lookup = invert
+		sort(unique, sortLookup)
+
+		return unique
+	end
+end
+
 if not table.append then
+	---@generic V
+	---@param appendTarget V[]
+	---@param appendData V[]
 	function table.append(appendTarget, appendData)
-		for _, value in pairs(appendData) do
-			table.insert(appendTarget, value)
+		local n = #appendTarget
+		for i = 1, #appendData do
+			n = n + 1
+			appendTarget[n] = appendData[i]
 		end
 	end
 end
@@ -207,6 +365,39 @@ if not table.count then
 			count = count + 1
 		end
 		return count
+	end
+end
+
+if not table.isEmpty then
+	---Check if the table is empty.
+	---@param tbl table
+	---@return boolean
+	function table.isEmpty(tbl)
+		return next(tbl) == nil
+	end
+end
+
+if not table.isNilOrEmpty then
+	---Check if the table is empty.
+	---@param tbl table
+	---@return boolean
+	function table.isNilOrEmpty(tbl)
+		return tbl == nil or table.isEmpty(tbl)
+	end
+end
+
+if not table.isCompactSequence then
+	---Check that all values in the table form a compact sequence, 1..n, without gaps.
+	---@param tbl table
+	function table.isCompactSequence(tbl)
+		local count = 0
+		for _ in pairs(tbl) do
+			count = count + 1
+			if tbl[count] == nil then
+				return false
+			end
+		end
+		return true
 	end
 end
 
@@ -239,8 +430,71 @@ if not table.contains then
 	end
 end
 
+if not table.sameArray then
+	---Check if two arrays hold equal values in the same order.
+	---@param tbl any[]
+	---@param other any[]
+	---@return boolean
+	function table.sameArray(tbl, other)
+		local count = #tbl
+		if count ~= #other then
+			return false
+		end
+		for index = 1, count do
+			if tbl[index] ~= other[index] then
+				return false
+			end
+		end
+		return true
+	end
+end
+
+if not table.keys then
+	---Returns all keys of a table as an array, and the count of keys.
+	---@generic K
+	---@param tbl table<K, any>
+	---@return K[] keys
+	---@return number count
+	function table.keys(tbl)
+		local keys, count = {}, 0
+		for key in pairs(tbl) do
+			count = count + 1
+			keys[count] = key
+		end
+		return keys, count
+	end
+end
+
+if not table.toSet then
+	---Returns a set of the values of a list: `{ [value] = true }`.
+	---@generic V
+	---@param list V[]
+	---@return table<V, true>
+	function table.toSet(list)
+		local set = {}
+		for _, value in ipairs(list) do
+			set[value] = true
+		end
+		return set
+	end
+end
+
+if not table.sortedKeys then
+	---Returns the keys of a table as a sorted array.
+	---@generic K
+	---@param tbl table<K, any>
+	---@param compare? fun(a: K, b: K): boolean passed to table.sort
+	---@return K[]
+	function table.sortedKeys(tbl, compare)
+		local keys = table.keys(tbl)
+		table.sort(keys, compare)
+		return keys
+	end
+end
+
 if not table.removeIf then
 	---Remove values in table if they match the given predicate.
+	---Leaves gaps in an array; use table.filterArray for those.
 	---@generic V
 	---@param tbl table<any, V>
 	---@param predicate fun(value: V): boolean
@@ -255,11 +509,14 @@ end
 
 if not table.removeAll then
 	---Remove all instances of value in table.
+	---Leaves gaps in an array; use table.filterArray for those.
 	---@generic V
 	---@param tbl table<any, V>
 	---@param value V
 	function table.removeAll(tbl, value)
-		table.removeIf(tbl, function(v) return v == value end)
+		table.removeIf(tbl, function(v)
+			return v == value
+		end)
 	end
 end
 
@@ -301,7 +558,7 @@ if not table.shuffle then
 	---@param firstIndex? 0|1 first index in the sequence (optional, default: 1)
 	function table.shuffle(sequence, firstIndex)
 		firstIndex = firstIndex or 1
-		for i = firstIndex, #sequence - 2 + firstIndex do
+		for i = firstIndex, #sequence - 1 do
 			local j = math.random(i, #sequence)
 			sequence[i], sequence[j] = sequence[j], sequence[i]
 		end
@@ -412,6 +669,41 @@ if not table.any then
 	end
 end
 
+if not table.valueIntersection then
+	---Creates a new array-style table containing the intersection of all input arrays.
+	---Returns only unique elements that appear in all input arrays.
+	---@generic V
+	---@param ... V[] Any number of array-style tables.
+	---@return V[] A new array containing only values present in all input arrays.
+	function table.valueIntersection(...)
+		local tables = { ... }
+
+		-- Count occurrences of each value across all arrays
+		local valueCounts = {}
+		for _, tbl in pairs(tables) do
+			-- Use a set for each array to handle duplicates correctly
+			local seen = {}
+			for _, value in pairs(tbl) do
+				if not seen[value] then
+					seen[value] = true
+					valueCounts[value] = (valueCounts[value] or 0) + 1
+				end
+			end
+		end
+
+		-- Keep only values that appear in all arrays
+		local result = {}
+		local numTables = table.count(tables)
+		for value, count in pairs(valueCounts) do
+			if count == numTables then
+				result[#result + 1] = value
+			end
+		end
+
+		return result
+	end
+end
+
 if not pairsByKeys then
 	---pairs-like iterator function traversing the table in the order of its keys.
 	---Natural sort order will be used by default, optionally pass a comparator
@@ -424,9 +716,11 @@ if not pairsByKeys then
 	---(Implementation copied straight from the docs at https://www.lua.org/pil/19.3.html.)
 	function pairsByKeys(tbl, keySortFunction)
 		local keys = {}
-		for key in pairs(tbl) do table.insert(keys, key) end
+		for key in pairs(tbl) do
+			table.insert(keys, key)
+		end
 		table.sort(keys, keySortFunction)
-		local i = 0           -- iterator variable
+		local i = 0 -- iterator variable
 		local iter = function() -- iterator function
 			i = i + 1
 			if keys[i] == nil then

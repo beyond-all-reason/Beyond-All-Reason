@@ -8,8 +8,8 @@ local conf = {
 	coastWidth = 10.0,
 	fogColor = "vec3(1.60, 0.8, 0.3)",
 	--coastWidth = 30.0,
-	lavaParallaxDepth = 32.0,
-	lavaParallaxOffset = 0.2,
+	parallaxDepth = 32.0,
+	parallaxOffset = 0.2,
 	swirlFreq = 0.008,
 	swirlAmp = 0.017,
 	uvScale = 2.2,
@@ -20,7 +20,7 @@ local conf = {
 	fogHeight = 36,
 	fogAbove = 0.1,
 	fogDistortion = 2.0,
-	tideRhythm = { { 4, 0.05, 5*6000 } },
+	tideRhythm = { { 4, 1.5, 5 * 6000 } },
 }
 
 return conf

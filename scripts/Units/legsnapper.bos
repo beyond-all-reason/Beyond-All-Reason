@@ -1,26 +1,16 @@
 
 #include "../recoil_common_includes.h"
 
-
-
 piece  base, left, right;
 
 static-var  isMoving;
-
-movelegs(){
-	if (isMoving){
-		
-		sleep 30;
-	}
-
-}
 
 walkscr()
 {
 	while (isMoving){
 		if (isMoving){ 
-	spin left around z-axis speed <-900.000000>;
-	spin right around z-axis speed <900.000000>;
+			spin left around z-axis speed <-900.0>;
+			spin right around z-axis speed <900.0>;
 
 			turn base to y-axis <-13> speed <20>;
 			move base to x-axis [0] speed [10];
@@ -44,8 +34,6 @@ walkscr()
 		}
 		
 	}
-	
-	return (0);
 }
 
 
@@ -71,11 +59,6 @@ Create()
 	start-script Movement();
 }
 
-
-#define BASEPIECE base
-//#include "../unit_hitbyweaponid_and_smoke.h"
-//errors, and cleanup version can't be used here yet
-
 StartMoving(reversing)
 {
 	isMoving = TRUE;
@@ -100,7 +83,7 @@ AimWeapon2()
 
 FireWeapon1()
 {
-	emit-sfx 4096 + 1 from base; //Weapon2 detonates the crawling bomb once weapon1 fires
+	get KILL_UNIT(get MY_ID,TRUE,FALSE);
 }
 
 QueryWeapon1(pieceIndex)
@@ -112,22 +95,6 @@ AimFromWeapon1(pieceIndex)
 {
 	pieceIndex = base;
 }
-
-QueryWeapon2(pieceIndex)
-{
-	pieceIndex = base;
-}
-
-AimFromWeapon2(pieceIndex)
-{
-	pieceIndex = base;
-}
-
-FireWeapon2()
-{
-}
-
-
 
 Killed(severity, corpsetype)
 {

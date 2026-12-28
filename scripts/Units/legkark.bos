@@ -6,19 +6,17 @@ piece 	base, torso, lshoulder, rshoulder, lsleeve, rsleeve, lbarrel, heatraycoil
 		armorlshoulder, armorrshoulder, armorlsleeve, armortorso, armorflleg, armorfrleg, armorblleg, armorbrleg, 
 		torsopivot, aimx, lflare1, lflare2, rflare;
 
-static-var  isMoving, isAiming, restore_delay, gun_1, wpn1_lasthead, moveSpeed, tdamage, shieldup, torsoHeading, shotcount;
+static-var  isMoving, isAiming, restore_delay, gun_1, wpn1_lasthead, explosions, shieldup, torsoHeading, shotcount;
 
-// signal definitions
-#define SIGNAL_AIM1			2
-#define SIGNAL_MOVE			4
-#define SIGNAL_AIM2			8
-#define SIGNAL_REPAIR		16
+#define TURRET_SPEED_WEAPONS 1
+#include "../unitDefsTurretSpeeds.h"
 
 #define BASEPIECE base
 #define HITSPEED <55.0>
 //how 'heavy' the unit is, on a scale of 1-10
 #define UNITSIZE 3
 #define MAXTILT 100
+#include "../unit_hitbyweaponid_and_smoke.h"
 // For C:\Users\logst\Downloads\BAR\legkark anim.blend Created by https://github.com/Beherith/Skeletor_S3O V((0, 4, 2))
 
 static-var animSpeed, maxSpeed, animFramesPerKeyframe;
@@ -328,14 +326,13 @@ UnitSpeed()
 		animSpeed = (get CURRENT_SPEED);
 		if (animSpeed<1) animSpeed=1;
 		animSpeed = (maxSpeed * 5) / animSpeed; 
-		//get PRINT(maxSpeed, animFramesPerKeyframe, animSpeed); //how to print debug info from bos
 		if (animSpeed<2) animSpeed=2;
 		if (animspeed>10) animSpeed = 10;
 		sleep 164;
 	}
 }
 
-StartMoving()
+StartMoving(reversing)
 {
 	signal SIGNAL_MOVE;
 	isMoving=TRUE;
@@ -349,112 +346,106 @@ StopMoving()
 	call-script StopWalking();
 }
 
-HitByWeapon(anglex, anglez, damage)	// angle[x|z] is always [-500;500], damage is multiplied by 100
+// Set armored state at begin/end of animations
+
+ReactiveArmorBreak()
 {
-	var amount;//, speedz, speedx;
-	amount = damage / (100 * UNITSIZE);
-	if (amount < 3  ) return (0);
-	if (amount > MAXTILT) amount = MAXTILT;
-	//get PRINT(anglex, anglez, amount, damage);
-	//speedz = HITSPEED * get ABS(anglez) / 500; //nevermind this, the random error this produces actually looks better than the accurate version
-	turn BASEPIECE to z-axis (anglez * amount) / 100  speed HITSPEED;
-	turn BASEPIECE to x-axis <0> - (anglex * amount) /100 speed HITSPEED;
-	wait-for-turn BASEPIECE around z-axis;
-	wait-for-turn BASEPIECE around x-axis;
-	turn BASEPIECE to z-axis <0.000000> speed HITSPEED / 4;
-	turn BASEPIECE to x-axis <0.000000> speed HITSPEED / 4;
+	set ARMORED to 0;
+	shieldup = 0;
 }
 
-// Disable armored state when 1500 damage is taken
-HitByWeaponId(anglex, anglez, weaponid, dmg) //weaponID is always 0,lasers and flamers give angles of 0
+ReactiveArmorRestore()
 {
-	signal SIGNAL_REPAIR;
-	start-script HitByWeapon(dmg, anglez,anglex); //I dont know why param order must be switched, and this also runs a frame later :(
-	tdamage = dmg + tdamage;
-	start-script repairShield();
-	if ((tdamage > 30000) AND (shieldup == 1))
-	{
-		// Start Animation: Break Shield; Only explode 2 pieces to reduce clutter
-		explode armortorso type EXPLODE_ON_HIT | FIRE | SMOKE | FALL | NOHEATCLOUD;
-		explode armorlsleeve type EXPLODE_ON_HIT | FIRE | SMOKE | FALL | NOHEATCLOUD;
-		
-		hide armortorso;
-		hide armorflleg;
-		hide armorfrleg;
-		hide armorrshoulder;
-		hide armorlsleeve;
-		// End Animation
-		
-		set ARMORED to 0;
-		shieldup = 0;
-		
-	}
-	return (100); //return damage percent
-}
-
-// Restore this units hume shield after 15000ms / 15 seconds, restore armored state
-repairShield()
-{
-	set-signal-mask SIGNAL_REPAIR;
-	sleep 11000;
-	
-	// Start Animation: 5 second countdown
-	show armorflleg;
-	emit-sfx 1024 + 1 from armorflleg;
-	sleep 1000;
-	
-	show armorfrleg;
-	emit-sfx 1024 + 1 from armorfrleg;
-	sleep 1000;
-	
-	show armorrshoulder;
-	emit-sfx 1024 + 1 from armorrshoulder;
-	sleep 1000;
-	
-	show armorlsleeve;
-	emit-sfx 1024 + 1 from armorlsleeve;
-	sleep 1000;
-	
-	show armortorso;
-	emit-sfx 1024 + 1 from armortorso;
-	// End Animation
-	
-	// Reset shield status 
 	shieldup = 1;
 	set ARMORED to 1;
-	tdamage = 0;
 }
 
-SmokeUnit(healthpercent, sleeptime, smoketype)
+// Break pieces individually from damage:
+
+LimitExplosions()
 {
-	while( get BUILD_PERCENT_LEFT )
+	while (TRUE)
 	{
-		sleep 500;
+		explosions = 0;
+		sleep 85;
 	}
-	
-	while( TRUE )
+}
+
+ReactiveArmorBreak1()
+{
+	hide armorfrleg;
+	++explosions;
+	explode armorfrleg type EXPLODE_ON_HIT | FIRE | SMOKE | FALL | NOHEATCLOUD;
+}
+ReactiveArmorBreak2()
+{
+	hide armorflleg;
+	++explosions;
+	if (explosions == 1)
 	{
-		healthpercent = get HEALTH;
-		if( healthpercent < 66 )
-		{
-			smoketype = 258;
-			if( Rand( 1, 66 ) < healthpercent )
-			{
-				smoketype = 257;
-			}
-			emit-sfx smoketype from torso;
-		}
-		sleeptime = healthpercent * 50;
-		if( sleeptime < 200 )
-		{
-			sleeptime = 200;
-		}
-		sleep sleeptime;
+		explode armorflleg type EXPLODE_ON_HIT | FIRE | SMOKE | FALL | NOHEATCLOUD;
 	}
+}
+ReactiveArmorBreak3()
+{
+	hide armorrshoulder;
+	++explosions;
+	if (explosions == 1 OR explosions == 3)
+	{
+		explode armorrshoulder type EXPLODE_ON_HIT | FIRE | SMOKE | FALL | NOHEATCLOUD;
+	}
+}
+ReactiveArmorBreak4()
+{
+	hide armorlsleeve;
+	++explosions;
+	if (explosions == 1 OR explosions == 3)
+	{
+		explode armorlsleeve type EXPLODE_ON_HIT | FIRE | SMOKE | FALL | NOHEATCLOUD;
+	}
+}
+ReactiveArmorBreak5()
+{
+	hide armortorso;
+	++explosions;
+	if (explosions == 1 OR explosions == 3 OR explosions == 5)
+	{
+		explode armortorso type EXPLODE_ON_HIT | FIRE | SMOKE | FALL | NOHEATCLOUD;
+	}
+}
+
+// Restore pieces individually over time:
+
+ReactiveArmorRestore1()
+{
+	show armortorso;
+	emit-sfx 1024 + 1 from armortorso;
+}
+ReactiveArmorRestore2()
+{
+	show armorlsleeve;
+	emit-sfx 1024 + 1 from armorlsleeve;
+}
+ReactiveArmorRestore3()
+{
+	show armorrshoulder;
+	emit-sfx 1024 + 1 from armorrshoulder;
+}
+ReactiveArmorRestore4()
+{
+	show armorflleg;
+	emit-sfx 1024 + 1 from armorflleg;
+}
+ReactiveArmorRestore5()
+{
+	show armorfrleg;
+	emit-sfx 1024 + 1 from armorfrleg;
 }
 
 Create()
 {
+	Weapon1TurretX = <200.0>;
+	Weapon1TurretY = <200.0>;
 	// hide rflare; // dont hide this; used for lights
 	hide lflare1;
 	hide lflare2;
@@ -462,7 +453,6 @@ Create()
 	hide torsopivot;
 	
 	
-	moveSpeed = (get MAX_SPEED);
 	isMoving = FALSE;
 	isAiming = FALSE;
 	
@@ -470,7 +460,7 @@ Create()
 	
 	torsoHeading = 0;
 	gun_1 = 0;
-	tdamage = 0;
+	explosions = 0;
 	shieldup = 1;
 	set ARMORED to 1;
 	animSpeed = 5;
@@ -483,18 +473,13 @@ Create()
 	turn lshoulder to z-axis <20> now;
 	turn rshoulder to z-axis <-20> now;
 	
-	start-script SmokeUnit();
 	start-script UnitSpeed();
+	start-script LimitExplosions();
 }
 
-SetMaxReloadTime(Func_Var_1)
+SetMaxReloadTime(reloadMS)
 {
 	restore_delay = 10000;
-}
-
-SweetSpot(piecenum)
-{
-	piecenum = torso;
 }
 
 static-var  Stunned;
@@ -531,14 +516,14 @@ RestoreAfterDelay()
 	start-script ExecuteRestoreAfterDelay();
 }
 
-AimFromWeapon1(piecenum)
+AimFromWeapon1(pieceIndex)
 {
-	piecenum = aimx;
+	pieceIndex = aimx;
 }
 
-QueryWeapon1(piecenum)
+QueryWeapon1(pieceIndex)
 {
-	piecenum = rflare;
+	pieceIndex = rflare;
 }
 
 // Heatray
@@ -552,8 +537,8 @@ AimWeapon1(heading, pitch)
 	
 	torsoHeading = heading;
 	
-	turn torso to y-axis heading speed <200.000000>;
-	turn aimx to x-axis <0.000000> - pitch speed <200.000000>;
+	turn torso to y-axis heading speed Weapon1TurretY;
+	turn aimx to x-axis <0.0> - pitch speed Weapon1TurretX;
 	
 	if (((get ABS(wpn1_lasthead - heading)) > 65536) OR(((get ABS(wpn1_lasthead - heading)) > 1300) AND ((get ABS(wpn1_lasthead - heading)) < 64236)))
 	{
@@ -579,27 +564,30 @@ lua_UnitScriptLight(lightIndex, count)
 
 // Shotgun
 
-AimFromWeapon2(piecenum)
+AimFromWeapon2(pieceIndex)
 {
-	piecenum = lsleeve;
+	pieceIndex = lsleeve;
 }
 
-QueryWeapon2(piecenum)
+QueryWeapon2(pieceIndex)
 {
-	piecenum = lflare1 + gun_1;
+	pieceIndex = lflare1 + gun_1;
 }
 
 AimWeapon2(heading, pitch)
 {
+	var relativeHeading;
+
 	signal SIGNAL_AIM2;
 	isAiming = TRUE;
-	
+
 	// Restrict secondary weapons firing angles relative to the primary weapons heading
-	if (heading-torsoHeading < 12000 AND heading-torsoHeading > -6000)
+	relativeHeading = WRAPDELTA(heading - torsoHeading);
+	if (relativeHeading < 12000 AND relativeHeading > -6000)
 	{
-		turn lshoulder to y-axis (heading-torsoHeading)/2 speed <90>;
-		turn lsleeve to y-axis (heading-torsoHeading)/2 speed <90>;
-		
+		turn lshoulder to y-axis relativeHeading/2 speed <90>;
+		turn lsleeve to y-axis relativeHeading/2 speed <90>;
+
 		return (1);
 	}
 	else
@@ -631,7 +619,6 @@ DeathAnim() {// For C:\Users\logst\Downloads\BAR\legkark anim.blend Created by h
 	signal SIGNAL_MOVE;
 	signal SIGNAL_AIM1;
 	signal SIGNAL_AIM2;
-	signal SIGNAL_REPAIR;
 	
 	call-script StopWalking();
 	turn torso to y-axis <0> speed <120>;

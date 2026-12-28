@@ -1,7 +1,7 @@
 return {
 	corcat = {
 		buildpic = "CORCAT.DDS",
-		buildtime = 127000,
+		buildtime = 160000,
 		canmove = true,
 		cantbetransported = true,
 		collisionvolumeoffsets = "0 0 2",
@@ -13,8 +13,6 @@ return {
 		footprintx = 4,
 		footprintz = 4,
 		health = 6100,
-		idleautoheal = 5,
-		idletime = 1800,
 		maxacc = 0.1242,
 		maxdec = 0.6486,
 		maxslope = 20,
@@ -32,11 +30,12 @@ return {
 		turninplace = true,
 		turninplaceanglelimit = 90,
 		turninplacespeedlimit = 1.056,
-		turnrate = 525.84998,
+		turnrate = 525,
 		upright = true,
 		customparams = {
 			model_author = "FireStorm",
 			normaltex = "unittextures/cor_normal.dds",
+			reaimtime = 5,
 			subfolder = "CorGantry",
 			techlevel = 3,
 			unitgroup = "weapon",
@@ -76,11 +75,6 @@ return {
 			explosiongenerators = {
 				[1] = "custom:rocketflare-large",
 			},
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
-			},
 		},
 		sounds = {
 			canceldestruct = "cancel2",
@@ -105,7 +99,7 @@ return {
 		},
 		weapondefs = {
 			exp_heavyrocket = {
-				areaofeffect = 96,
+				areaofeffect = 104,
 				avoidfeature = false,
 				burst = 20,
 				burstrate = 0.1,
@@ -113,11 +107,11 @@ return {
 				craterboost = 0,
 				cratermult = 0,
 				dance = 24,
-				edgeeffectiveness = 0.65,
+				edgeeffectiveness = 0.5,
 				explosiongenerator = "custom:genericshellexplosion-catapult",
 				firestarter = 70,
 				flighttime = 3.2,
-				impulsefactor = 0.6,
+				impulsefactor = 1,
 				metalpershot = 0,
 				model = "catapultmissile.s3o",
 				movingaccuracy = 600,
@@ -146,12 +140,12 @@ return {
 				weapontype = "MissileLauncher",
 				weaponvelocity = 530,
 				wobble = 2000,
+				customparams = {
+					overrange_distance = 1553,
+					projectile_destruction_method = "descend",
+				},
 				damage = {
 					default = 450,
-				},
-				customparams = {
-					projectile_destruction_method = "descend",
-					overrange_distance = 1553,
 				},
 			},
 		},

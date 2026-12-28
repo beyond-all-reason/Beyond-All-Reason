@@ -1,7 +1,7 @@
 return {
 	corban = {
 		buildpic = "CORBAN.DDS",
-		buildtime = 23100,
+		buildtime = 30000,
 		canmove = true,
 		collisionvolumeoffsets = "0 -9 1",
 		collisionvolumescales = "42 42 42",
@@ -12,11 +12,9 @@ return {
 		footprintx = 4,
 		footprintz = 4,
 		health = 2500,
-		idleautoheal = 5,
-		idletime = 1800,
 		leavetracks = true,
 		maxacc = 0.02,
-		maxdec = 0.04537,
+		maxdec = 0.1,
 		maxslope = 20,
 		maxwaterdepth = 20,
 		metalcost = 1000,
@@ -46,8 +44,6 @@ return {
 			subfolder = "CorVehicles/T2",
 			techlevel = 2,
 			unitgroup = "weapon",
-			weapon1turretx = 125,
-			weapon1turrety = 125,
 		},
 		featuredefs = {
 			dead = {
@@ -85,11 +81,6 @@ return {
 				[1] = "custom:rocketflare-large",
 				[2] = "custom:DUST_CLOUD",
 			},
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
-			},
 		},
 		sounds = {
 			canceldestruct = "cancel2",
@@ -114,18 +105,17 @@ return {
 		},
 		weapondefs = {
 			banisher = {
-				areaofeffect = 128,
+				areaofeffect = 130,
 				avoidfeature = false,
-				burnblow = true,
 				cegtag = "missiletraillarge-red",
 				craterareaofeffect = 128,
 				craterboost = 0,
 				cratermult = 0,
-				edgeeffectiveness = 0.55,
+				edgeeffectiveness = 0.5,
 				explosiongenerator = "custom:genericshellexplosion-large-bomb",
 				firestarter = 20,
 				flighttime = 2.7,
-				impulsefactor = 0.9,
+				impulsefactor = 1,
 				model = "banishermissile.s3o",
 				name = "Banisher",
 				noselfdamage = true,
@@ -152,7 +142,12 @@ return {
 				weapontimer = 5,
 				weapontype = "MissileLauncher",
 				weaponvelocity = 720,
-
+				customparams = {
+					overrange_distance = 920,
+					projectile_destruction_method = "descend",
+					turretspeedx = 125,
+					turretspeedy = 125,
+				},
 				damage = {
 					default = 1000,
 					subs = 500,

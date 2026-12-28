@@ -20,7 +20,7 @@ local function splitPhrases(input)
 	local currentPhrase = ""
 
 	local function appendPhrase(phrase)
-		table.insert(result, phrase:match("^%s*(.-)%s*$"))  -- Trim whitespace
+		table.insert(result, phrase:match("^%s*(.-)%s*$")) -- Trim whitespace
 		currentPhrase = ""
 	end
 
@@ -30,9 +30,14 @@ local function splitPhrases(input)
 	while i <= len do
 		local char = string.sub(input, i, i)
 
-		if char == " " and currentPhrase ~= "" then
-			appendPhrase(currentPhrase)
-		elseif char == "\"" then
+		if char:find("%s") then
+			if currentPhrase ~= "" then
+				appendPhrase(currentPhrase)
+			end
+		elseif char == '"' then
+			if currentPhrase ~= "" then
+				appendPhrase(currentPhrase)
+			end
 			local quoteStart = i
 			repeat
 				i = i + 1
@@ -40,7 +45,7 @@ local function splitPhrases(input)
 				if char == "\\" then
 					i = i + 1 -- Skip escaped character
 				end
-			until char == "\"" or i > len
+			until char == '"' or i > len
 
 			local quoteEnd = i
 			appendPhrase(string.sub(input, quoteStart + 1, quoteEnd - 1))

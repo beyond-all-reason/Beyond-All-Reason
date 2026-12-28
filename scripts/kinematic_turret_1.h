@@ -74,12 +74,16 @@
 	#define WRAPDELTA(ang) (((ang + 98280) % 65520) - 32760)
 #endif
 
-static-var KT1gameFrame, KT1velocity, KT1heading,  KT1targetheading, KT1deltaheading,  KT1pitch, KT1targetpitch;
+// WRAPDELTA wraps at 65520, which would add an error to KT1heading on every full rotation.
+#define KT1_WRAP(ang) (((ang + 98304) % 65536) - 32768)
+
+static-var KT1gameFrame, KT1velocity, KT1heading,  KT1targetheading, KT1deltaheading,  KT1pitch, KT1targetpitch, KT1hullheading;
 
 // This macro sets our target for the aim thread
+// The hull also can turn between the last KT1_Aim update and this call
 // TODO: We must set our deltas whenever we set a new target too!
 #define KT1_SET_TARGET(heading, pitch, restore_delay) \
-    KT1targetheading = WRAPDELTA(heading); \
+    KT1targetheading = KT1_WRAP(heading + (get HEADING) - KT1hullheading); \
     KT1targetpitch = pitch; \
     KT1gameFrame = (restore_delay / 30); \
     KT1deltaheading = WRAPDELTA(KT1targetheading - KT1heading);
@@ -105,8 +109,10 @@ KT1_Aim(){
 	var delta;
     var absvelocity;
     var deltasign;
+    var hullturn;
 
 
+    KT1hullheading = get HEADING;
     KT1velocity = 0;
     KT1heading = 0;
     KT1targetheading = 0;
@@ -127,11 +133,20 @@ KT1_Aim(){
             }
         #endif
 
+        // Turn against the hull to stay on target, until we restore:
+        hullturn = KT1_WRAP((get HEADING) - KT1hullheading);
+        KT1hullheading = get HEADING;
+        if (KT1gameframe < 0) hullturn = 0;
+        #ifdef KT1_HAS_STUNNED
+            if (Stunned) hullturn = 0;
+        #endif
+        KT1targetheading = KT1_WRAP(KT1targetheading - hullturn);
+        KT1heading = KT1_WRAP(KT1heading - hullturn);
 
         KT1deltaheading = WRAPDELTA(KT1targetheading - KT1heading);
-        
-        // We must move if our delta or velocity are nonzero
-        if (KT1deltaheading | KT1velocity) {
+
+        // We must move if our delta, velocity, or hull turn are nonzero
+        if (KT1deltaheading | KT1velocity | hullturn) {
             deltasign = SIGN(KT1deltaheading);
             absvelocity = get ABS(KT1velocity);
             // How many frames will it take to decelerate to go below our jerk speed?
@@ -190,7 +205,7 @@ KT1_Aim(){
                 if (Stunned) KT1velocity = 0;
             #endif
             KT1heading = KT1heading + KT1velocity;
-            turn KT1_PIECE_Y to y-axis KT1heading speed 30 * KT1velocity;
+            turn KT1_PIECE_Y to y-axis KT1heading speed 30 * (KT1velocity - hullturn);
        
             // Ensure our internal position is updated so KT1_CAN_FIRE is correct
             KT1deltaheading = WRAPDELTA(KT1targetheading - KT1heading);

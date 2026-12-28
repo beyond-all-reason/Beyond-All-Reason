@@ -12,14 +12,13 @@ return {
 		collisionvolumescales = "25 9 20",
 		collisionvolumetype = "CylY",
 		explodeas = "crawl_blastsml",
+		firestate = 0,
 		footprintx = 2,
 		footprintz = 2,
-		idleautoheal = 5,
-		idletime = 1800,
-		mass = 1500,
+		mass = 749,
 		health = 550,
 		maxslope = 32,
-		speed = 81.0,
+		speed = 72.0,
 		maxwaterdepth = 112,
 		movementclass = "ABOTBOMB2",
 		nochasecategory = "VTOL",
@@ -28,25 +27,18 @@ return {
 		seismicsignature = 0,
 		selfdestructas = "crawl_blast",
 		selfdestructcountdown = 0,
-		sightdistance = 280,
+		sightdistance = 260,
 		turninplace = true,
 		turninplaceanglelimit = 90,
 		turninplacespeedlimit = 1.750,
 		turnrate = 1650,
 		customparams = {
-			unitgroup = 'explo',
+			unitgroup = "explo",
 			model_author = "Hornet",
 			normaltex = "unittextures/leg_normal.dds",
-			subfolder = "Legion/bots/t2 bots",
+			subfolder = "Legion/Bots/T2 Bots",
 			techlevel = 2,
 			instantselfd = true,
-		},
-		sfxtypes = {
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
-			},
 		},
 		sounds = {
 			canceldestruct = "cancel2",
@@ -87,13 +79,13 @@ return {
 				soundhitwet = "splshbig",
 				weapontype = "Cannon",
 				weaponvelocity = 1000,
+				customparams = {
+					bogus = 1,
+				},
 				damage = {
 					crawlingbombs = 1000,
 					default = 0,
 				},
-				customparams = {
-					bogus = 1
-				}
 			},
 			crawl_dummy = {
 				areaofeffect = 0,
@@ -102,24 +94,25 @@ return {
 				craterareaofeffect = 0,
 				craterboost = 0,
 				cratermult = 0,
+				cylindertargeting = 128,
 				edgeeffectiveness = 0.15,
 				explosiongenerator = "",
 				firesubmersed = true,
 				impulsefactor = 0,
 				name = "Crawlingbomb Dummy Weapon",
-				range = 80,
+				range = 42,
 				reloadtime = 0.1,
 				soundhitwet = "sizzle",
 				tolerance = 100000,
 				waterweapon = true,
 				weapontype = "Melee",
 				weaponvelocity = 100000,
+				customparams = {
+					bogus = 1,
+				},
 				damage = {
 					default = 0,
 				},
-				customparams = {
-					bogus = 1
-				}
 			},
 		},
 		weapons = {

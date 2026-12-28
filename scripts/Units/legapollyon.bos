@@ -1,0 +1,397 @@
+
+#include "../recoil_common_includes.h"
+
+piece  Hull, FrontPipe1, FrontPipe2,
+FrontLeftFender, FrontLeftFenderFirepoint, FrontLeftTracks,
+FrontRightFender, FrontRightFenderFirepoint, FrontRightTracks,
+MiddleLeftFender,
+MiddleRightFender,
+RearLeftFender, RearLeftTracks,
+RearLeftMinigunBase, RearLeftMinigunTurret, RearLeftMinigunTurretSleeve, RearLeftMinigunTurretAmmo, RearLeftMinigunTurretBarrel, RearLeftMinigunTurretBarrelFirepoint,
+RearRightFender, RearRightTracks,
+RearRightMinigunBase, RearRightMinigunTurret, RearRightMinigunTurretSleeve, RearRightMinigunTurretAmmo, RearRightMinigunTurretBarrel, RearRightMinigunTurretBarrelFirepoint,
+MainTurret, MainTurretSleeve, 
+MainTurretLowerLeftBarrel, MainTurretLowerLeftBarrelFirepoint,
+MainTurretLowerRightBarrel, MainTurretLowerRightBarrelFirepoint,
+MainTurretUpperLeftBarrel, MainTurretUpperLeftBarrelFirepoint,
+MainTurretUpperRightBarrel, MainTurretUpperRightBarrelFirepoint,
+MainTurretLeftMinigun, MainTurretLeftMinigunSleeve, MainTurretLeftMinigunBarrel, MainTurretLeftMinigunBarrelFirepoint,
+MainTurretRightMinigun, MainTurretRightMinigunSleeve, MainTurretRightMinigunBarrel, MainTurretRightMinigunBarrelFirepoint;
+
+static-var  restore_delay;
+
+#define BASEPIECE Hull
+#define HITSPEED <85.0>
+//how 'heavy' the unit is, on a scale of 1-10
+#define UNITSIZE 7
+#define MAXTILT 100
+
+#define TB_BASE Hull 
+#define TB_TURNRATE <5.0> 
+#define TB_TILT_X <0.05>
+#define TB_BANK_Z <0.05> // Do not define this if you dont want banking
+#include "../tilt_bank_mobileunit.h"
+
+Create()
+{
+	restore_delay = 3000;
+	call-script TB_Init();
+}
+
+StartMoving(reversing)
+{
+	signal SIGNAL_MOVE;
+	set-signal-mask SIGNAL_MOVE;
+	START_TILTBANK;
+}
+
+StopMoving()
+{
+	signal SIGNAL_MOVE;
+	STOP_TILTBANK;
+}
+
+RestoreAfterDelay()
+{
+	sleep restore_delay;
+    start-script ExecuteRestoreAfterDelay();
+}
+
+static-var  Stunned;
+ExecuteRestoreAfterDelay()
+{
+    if (Stunned) {
+        return (1);
+    }
+    set-signal-mask 0;
+    turn MainTurret to y-axis <0.0> speed <15.0>;
+    turn MainTurretSleeve to x-axis <0.0> speed <15.0>;
+    turn RearLeftMinigunTurret to y-axis <0.0> speed <15.0>;
+    turn RearLeftMinigunTurretSleeve to x-axis <0.0> speed <15.0>;
+    turn RearRightMinigunTurret to y-axis <0.0> speed <15.0>;
+    turn RearRightMinigunTurretSleeve to x-axis <0.0> speed <15.0>;
+}
+
+SetStunned(State)
+{
+    Stunned = State;
+	if (!Stunned) {
+ 	    start-script ExecuteRestoreAfterDelay();
+	}
+}
+
+
+/////////////////////////////////
+// Main Turret Miniguns
+/////////////////////////////////
+AimWeapon1(heading, pitch)
+{   
+    signal SIGNAL_AIM1;
+	set-signal-mask SIGNAL_AIM1;
+    turn MainTurret to y-axis heading speed <45.0>;
+    turn MainTurretSleeve to x-axis <0> - pitch speed <45.0>;
+    wait-for-turn MainTurret around y-axis;
+	wait-for-turn MainTurretSleeve around x-axis;
+    start-script RestoreAfterDelay();
+    return (1);
+}
+
+FireWeapon1()
+{
+    spin MainTurretLowerLeftBarrel around z-axis speed <900.0>;
+    stop-spin MainTurretLowerLeftBarrel around z-axis decelerate <5.0>;
+}
+
+AimFromWeapon1(pieceIndex)
+{
+	pieceIndex = MainTurretSleeve;
+}
+
+QueryWeapon1(pieceIndex)
+{
+	pieceIndex = MainTurretLowerLeftBarrelFirepoint;
+}
+
+
+
+AimWeapon2(heading, pitch)
+{   
+    wait-for-turn MainTurret around y-axis;
+	wait-for-turn MainTurretSleeve around x-axis;
+    return (1);
+}
+
+FireWeapon2()
+{
+    spin MainTurretLowerRightBarrel around z-axis speed <-900.0>;
+    stop-spin MainTurretLowerRightBarrel around z-axis decelerate <5.0>;
+}
+
+AimFromWeapon2(pieceIndex)
+{
+	pieceIndex = MainTurretSleeve;
+}
+
+QueryWeapon2(pieceIndex)
+{
+	pieceIndex = MainTurretLowerRightBarrelFirepoint;
+}
+
+
+
+AimWeapon3(heading, pitch)
+{   
+    wait-for-turn MainTurret around y-axis;
+	wait-for-turn MainTurretSleeve around x-axis;
+    return (1);
+}
+
+FireWeapon3()
+{
+    spin MainTurretUpperRightBarrel around z-axis speed <-900.0>;
+    stop-spin MainTurretUpperRightBarrel around z-axis decelerate <5.0>;
+}
+
+AimFromWeapon3(pieceIndex)
+{
+	pieceIndex = MainTurretSleeve;
+}
+
+QueryWeapon3(pieceIndex)
+{
+	pieceIndex = MainTurretUpperRightBarrelFirepoint;
+}
+
+
+
+AimWeapon4(heading, pitch)
+{   
+    wait-for-turn MainTurret around y-axis;
+	wait-for-turn MainTurretSleeve around x-axis;
+    return (1);
+}
+
+FireWeapon4()
+{
+    spin MainTurretUpperLeftBarrel around z-axis speed <900.0>;
+    stop-spin MainTurretUpperLeftBarrel around z-axis decelerate <5.0>;
+}
+
+AimFromWeapon4(pieceIndex)
+{
+	pieceIndex = MainTurretSleeve;
+}
+
+QueryWeapon4(pieceIndex)
+{
+	pieceIndex = MainTurretUpperLeftBarrelFirepoint;
+}
+
+/////////////////////////////////
+// Side Turret Miniguns
+/////////////////////////////////
+
+AimWeapon5(heading, pitch)
+{   
+    wait-for-turn MainTurret around y-axis;
+	wait-for-turn MainTurretSleeve around x-axis;
+    return (1);
+}
+
+FireWeapon5()
+{
+    spin MainTurretLeftMinigunBarrel around z-axis speed <900.0>;
+    stop-spin MainTurretLeftMinigunBarrel around z-axis decelerate <10.0>;
+}
+
+AimFromWeapon5(pieceIndex)
+{
+	pieceIndex = MainTurretSleeve;
+}
+
+QueryWeapon5(pieceIndex)
+{
+	pieceIndex = MainTurretLeftMinigunBarrelFirepoint;
+}
+
+AimWeapon6(heading, pitch)
+{   
+    wait-for-turn MainTurret around y-axis;
+	wait-for-turn MainTurretSleeve around x-axis;
+    return (1);
+}
+
+FireWeapon6()
+{
+    spin MainTurretRightMinigunBarrel around z-axis speed <-900.0>;
+    stop-spin MainTurretRightMinigunBarrel around z-axis decelerate <10.0>;
+}
+
+AimFromWeapon6(pieceIndex)
+{
+	pieceIndex = MainTurretSleeve;
+}
+
+QueryWeapon6(pieceIndex)
+{
+	pieceIndex = MainTurretRightMinigunBarrelFirepoint;
+}
+
+/////////////////////////////////
+// Rear Turret Miniguns
+/////////////////////////////////
+
+AimWeapon7(heading, pitch)
+{   
+    signal SIGNAL_AIM2;
+	set-signal-mask SIGNAL_AIM2;
+    turn RearLeftMinigunTurret to y-axis heading speed <180.0>;
+    turn RearLeftMinigunTurretSleeve to x-axis <0> - pitch speed <90.0>;
+    wait-for-turn RearLeftMinigunTurret around y-axis;
+	wait-for-turn RearLeftMinigunTurretSleeve around x-axis;
+    start-script RestoreAfterDelay();
+    return (1);
+}
+
+FireWeapon7()
+{
+    emit-sfx 1024 + 0 from RearLeftMinigunTurretBarrelFirepoint;
+    spin RearLeftMinigunTurretBarrel around z-axis speed <900.0>;
+    stop-spin RearLeftMinigunTurretBarrel around z-axis decelerate <5.0>;
+}
+
+AimFromWeapon7(pieceIndex)
+{
+	pieceIndex = RearLeftMinigunTurretSleeve;
+}
+
+QueryWeapon7(pieceIndex)
+{
+	pieceIndex = RearLeftMinigunTurretBarrelFirepoint;
+}
+
+AimWeapon8(heading, pitch)
+{   
+    signal SIGNAL_AIM3;
+	set-signal-mask SIGNAL_AIM3;
+    turn RearRightMinigunTurret to y-axis heading speed <180.0>;
+    turn RearRightMinigunTurretSleeve to x-axis <0> - pitch speed <90.0>;
+    wait-for-turn RearRightMinigunTurret around y-axis;
+	wait-for-turn RearRightMinigunTurretSleeve around x-axis;
+    start-script RestoreAfterDelay();
+    return (1);
+}
+
+FireWeapon8()
+{
+    emit-sfx 1024 + 0 from RearRightMinigunTurretBarrelFirepoint;
+    spin RearRightMinigunTurretBarrel around z-axis speed <-900.0>;
+    stop-spin RearRightMinigunTurretBarrel around z-axis decelerate <5.0>;
+}
+
+AimFromWeapon8(pieceIndex)
+{
+	pieceIndex = RearRightMinigunTurretSleeve;
+}
+
+QueryWeapon8(pieceIndex)
+{
+	pieceIndex = RearRightMinigunTurretBarrelFirepoint;
+}
+
+/////////////////////////////////
+// Front Fender Missiles
+/////////////////////////////////
+
+AimWeapon9(heading, pitch)
+{   
+    turn FrontLeftFenderFirepoint to y-axis heading speed <300>;
+    turn FrontLeftFenderFirepoint to x-axis <0> - pitch speed <300>;
+    wait-for-turn FrontLeftFenderFirepoint around y-axis;
+	wait-for-turn FrontLeftFenderFirepoint around x-axis;
+    return (1);
+}
+
+FireWeapon9()
+{
+
+}
+
+AimFromWeapon9(pieceIndex)
+{
+	pieceIndex = FrontLeftFenderFirepoint;
+}
+
+QueryWeapon9(pieceIndex)
+{
+	pieceIndex = FrontLeftFenderFirepoint;
+}
+
+AimWeapon10(heading, pitch)
+{   
+    turn FrontRightFenderFirepoint to y-axis heading speed <300>;
+    turn FrontRightFenderFirepoint to x-axis <0> - pitch speed <300>;
+    wait-for-turn FrontRightFenderFirepoint around y-axis;
+	wait-for-turn FrontRightFenderFirepoint around x-axis;
+    return (1);
+}
+
+FireWeapon10()
+{
+
+}
+
+AimFromWeapon10(pieceIndex)
+{
+	pieceIndex = FrontRightFenderFirepoint;
+}
+
+QueryWeapon10(pieceIndex)
+{
+	pieceIndex = FrontRightFenderFirepoint;
+}
+
+Killed(severity, corpsetype)
+{
+	if( severity <= 25 )
+	{
+		corpsetype = 1 ;
+		explode Hull type BITMAPONLY | NOHEATCLOUD;
+		explode MainTurret type BITMAPONLY | NOHEATCLOUD;
+        explode MainTurretLowerLeftBarrel type BITMAPONLY | NOHEATCLOUD;
+        explode MainTurretUpperRightBarrel type BITMAPONLY | NOHEATCLOUD;
+        explode RearLeftMinigunTurret type BITMAPONLY | NOHEATCLOUD;
+        explode RearRightMinigunTurretBarrel type BITMAPONLY | NOHEATCLOUD;
+		return(corpsetype);
+	}
+	if( severity <= 50 )
+	{
+		corpsetype = 2 ;
+        explode Hull type BITMAPONLY | NOHEATCLOUD;
+		explode MainTurret type FIRE | SMOKE | FALL | NOHEATCLOUD;
+        explode MainTurretLowerLeftBarrel type FIRE | SMOKE | FALL | NOHEATCLOUD;
+        explode MainTurretUpperRightBarrel type FIRE | SMOKE | FALL | NOHEATCLOUD;
+        explode RearLeftMinigunTurret type FIRE | SMOKE | FALL | NOHEATCLOUD;
+        explode RearRightMinigunTurretBarrel type FIRE | SMOKE | FALL | NOHEATCLOUD;
+		return(corpsetype);
+	}
+	if( severity <= 99 )
+	{
+		corpsetype = 3 ;
+        explode Hull type FIRE | SMOKE | FALL | NOHEATCLOUD;
+		explode MainTurret type FIRE | SMOKE | FALL | NOHEATCLOUD;
+        explode MainTurretLowerLeftBarrel type FIRE | SMOKE | FALL | NOHEATCLOUD;
+        explode MainTurretUpperRightBarrel type FIRE | SMOKE | FALL | NOHEATCLOUD;
+        explode RearLeftMinigunTurret type FIRE | SMOKE | FALL | NOHEATCLOUD;
+        explode RearRightMinigunTurretBarrel type FIRE | SMOKE | FALL | NOHEATCLOUD;
+		return(corpsetype);
+	}
+	corpsetype = 3 ;
+    explode Hull type FIRE | SMOKE | FALL | NOHEATCLOUD;
+	explode MainTurret type FIRE | SMOKE | FALL | NOHEATCLOUD;
+    explode MainTurretLowerLeftBarrel type FIRE | SMOKE | FALL | NOHEATCLOUD;
+    explode MainTurretUpperRightBarrel type FIRE | SMOKE | FALL | NOHEATCLOUD;
+    explode RearLeftMinigunTurret type FIRE | SMOKE | FALL | NOHEATCLOUD;
+    explode RearRightMinigunTurretBarrel type FIRE | SMOKE | FALL | NOHEATCLOUD;
+	return corpsetype;
+}

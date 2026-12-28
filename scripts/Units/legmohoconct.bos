@@ -1,10 +1,9 @@
 
-#include "sfxtype.h"
-#include "exptype.h"
+#include "../recoil_common_includes.h"
 
 piece  base, aim, nano1, nano2, rotor, attach;
 
-static-var  Stunned, spray, BuildHeading;
+static-var  extractionRate, Stunned, spray, BuildHeading;
 
 #define BASEPIECE base
 #define HITSPEED <55.0>
@@ -12,15 +11,14 @@ static-var  Stunned, spray, BuildHeading;
 #define UNITSIZE 2
 #define MAXTILT 100
 
-#include "unit_hitbyweaponid_and_smoke.h"
+#include "../unit_hitbyweaponid_and_smoke.h"
 
-static-var  Stunned;
 ExecuteRestoreAfterDelay()
 {
     if (Stunned) {
         return (1);
     }
-	turn aim to y-axis <0.000000> speed <100.000000>;
+	turn aim to y-axis <0.0> speed <100.0>;
 }
 
 RestoreAfterDelay()
@@ -34,7 +32,7 @@ Create()
     hide nano1;
 	hide nano2;
 	BuildHeading = 0;
-	spin rotor around y-axis speed <180> accelerate <0.5>;
+	extractionRate = 0;
 	return (0);
 }
 
@@ -46,13 +44,32 @@ SetStunned(State)
 	}
 }
 
+SetSpeed(windOrMetal)
+{
+	extractionRate = windOrMetal;
+	if (extractionRate > 0) call-script Activate(); // Because SetSpeed is called after Activate
+}
+
+Activate()
+{
+	if (Stunned) {
+		return (0);
+	}
+	spin rotor around y-axis speed extractionRate accelerate 90;
+}
+
+Deactivate()
+{
+	stop-spin rotor around y-axis decelerate 200;
+}
+
 StartBuilding(heading)
 {
 	signal 1; // stop the restore delay stuff
 	BuildHeading = heading;
     show nano1;
 	show nano2;
-	turn aim to y-axis BuildHeading speed <320.000000>;
+	turn aim to y-axis BuildHeading speed <320.0>;
 	wait-for-turn aim around y-axis;
 	set INBUILDSTANCE to 1;
 }
@@ -62,20 +79,15 @@ StopBuilding()
     hide nano1;
 	hide nano2;
 	set INBUILDSTANCE to 0;
-	signal 1; // we must signal here, instead of in RestoreAfterDelay(), as that only gets called 1 frame later, so startbuilding wont terminate it
+	signal 1; // we must signal here, instead of in RestoreAfterDelay(), as that only gets called 1 frame later, so startbuilding won't terminate it
 	set-signal-mask 1; // make child threads inherit signal mask of 1
 	start-script RestoreAfterDelay();
 }
 
-QueryNanoPiece(piecenum)
+QueryNanoPiece(pieceIndex)
 {
 	spray = (spray + 1) % 2;
-	piecenum = nano1 + spray;
-}
-
-SweetSpot(piecenum)
-{
-	piecenum = aim;
+	pieceIndex = nano1 + spray;
 }
 
 

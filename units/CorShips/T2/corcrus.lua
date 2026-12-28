@@ -3,7 +3,7 @@ return {
 		activatewhenbuilt = true,
 		buildangle = 16384,
 		buildpic = "CORCRUS.DDS",
-		buildtime = 17000,
+		buildtime = 23000,
 		canmove = true,
 		collisionvolumeoffsets = "0 -14 0",
 		collisionvolumescales = "34 34 115",
@@ -15,10 +15,8 @@ return {
 		footprintx = 5,
 		footprintz = 5,
 		health = 6200,
-		idleautoheal = 5,
-		idletime = 1800,
-		maxacc = 0.02649,
-		maxdec = 0.02649,
+		maxacc = 0.026,
+		maxdec = 0.026,
 		metalcost = 1000,
 		minwaterdepth = 30,
 		movementclass = "BOAT5",
@@ -29,10 +27,10 @@ return {
 		selfdestructas = "largeexplosiongenericSelfd",
 		sightdistance = 600,
 		sonardistance = 375,
-		speed = 54,
+		speed = 58,
 		turninplace = true,
 		turninplaceanglelimit = 90,
-		turnrate = 265.5,
+		turnrate = 265,
 		waterline = 0,
 		customparams = {
 			model_author = "Beherith",
@@ -76,11 +74,6 @@ return {
 			explosiongenerators = {
 				[1] = "custom:waterwake-medium",
 				[2] = "custom:bowsplash-medium",
-			},
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
 			},
 		},
 		sounds = {
@@ -134,12 +127,12 @@ return {
 				turret = true,
 				weapontype = "BeamLaser",
 				weaponvelocity = 800,
+				customparams = {
+					norangering = 1,
+				},
 				damage = {
 					default = 75,
 					vtol = 15,
-				},
-				customparams = {
-					norangering = 1,
 				},
 			},
 			advdepthcharge = {
@@ -171,6 +164,9 @@ return {
 				weapontimer = 10,
 				weapontype = "TorpedoLauncher",
 				weaponvelocity = 225,
+				customparams = {
+					weapons_role = "secondary",
+				},
 				damage = {
 					default = 225,
 				},

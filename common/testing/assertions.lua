@@ -39,9 +39,18 @@ local function assertTablesEqual(table1, table2, margin, visited, path)
 	for key, value2 in pairs(table2) do
 		local value1 = table1[key]
 		if value1 == nil then
-			assert(false, "Tables are not equal, extra key '" .. tostring(key) .. "' in second table at path: " .. buildPathString())
+			assert(
+				false,
+				"Tables are not equal, extra key '"
+					.. tostring(key)
+					.. "' in second table at path: "
+					.. buildPathString()
+			)
 		end
 	end
+
+	visited[table1] = nil
+	visited[table2] = nil
 end
 
 local depth = 0
@@ -51,8 +60,8 @@ local depth = 0
 -- fn will be called every 'frames' game frames.
 -- errorMsg can be set to customize the error message preface.
 local function assertSuccessBefore(seconds, frames, fn, errorMsg, depthOffset)
-	local iters = math.ceil((seconds*30)/frames)
-	for i=1, iters do
+	local iters = math.ceil((seconds * 30) / frames)
+	for i = 1, iters do
 		-- dangerous to set depth here since fn() can fail.
 		-- no pcall since SyncedProxy and SyncedRun wouldn't work.
 		local res = fn()
@@ -61,11 +70,13 @@ local function assertSuccessBefore(seconds, frames, fn, errorMsg, depthOffset)
 		end
 		Test.waitFrames(frames)
 	end
+	if fn() then
+		return
+	end
 	depthOffset = (depthOffset or 0) + 2 + depth
 	-- Error instead of assert to get a proper error line position
 	error(errorMsg or "assertSuccessBefore: didn't succeed before " .. tostring(seconds) .. " seconds", depthOffset)
 end
-
 
 -- Assert the given function throws an exception
 --
@@ -82,7 +93,6 @@ local function assertThrows(fn, errorMsg, depthOffset)
 	end
 end
 
-
 -- Assert the given function throws an exception with a specific error message
 --
 -- Can't be used with SyncedProxy or SyncedRun for now as they don't work inside pcall.
@@ -95,18 +105,40 @@ local function assertThrowsMessage(fn, testMsg, errorMsg, depthOffset)
 	if isOk then
 		error(errorMsg or "assertThrowsMessage: didn't throw", depthOffset)
 	end
-	if not isOk and not type(result) == "string" then
+	if type(result) ~= "string" then
 		error(errorMsg or "assertThrowsMessage: error was not a string", depthOffset)
 	end
 	-- split "standard" error format
 	-- it's in the form: [string "LuaUI/tests/selftests/test_assertions.lua"]:17: error2
 	local match = result
-	local errorIndex = result:match'^%[string "[%p%a%s]*%"]:[%d]+:().*'
-	if errorIndex and errorIndex > 0 then
-		match = result:sub(errorIndex + 1)
+	local errorIndex = result:match('^%[string ".-"%]:%d+: ()')
+	if errorIndex then
+		match = result:sub(errorIndex)
 	end
 	if match ~= testMsg then
-		error(errorMsg or "assertThrowsMessage: error was not '" .. tostring(testMsg) .. "': '" .. tostring(match) .. "'", depthOffset)
+		error(
+			errorMsg or "assertThrowsMessage: error was not '" .. tostring(testMsg) .. "': '" .. tostring(match) .. "'",
+			depthOffset
+		)
+	end
+end
+
+local function formatValueForAssert(value)
+	if type(value) == "string" then
+		return '"' .. tostring(value) .. '"'
+	end
+	return tostring(value)
+end
+
+local function assertEqual(actual, expected, errorMsg)
+	if actual ~= expected then
+		local msg = (errorMsg or "assertEqual failed")
+			.. ": expected "
+			.. formatValueForAssert(expected)
+			.. ", actual "
+			.. formatValueForAssert(actual)
+		local depthOffset = 2
+		error(msg, depthOffset)
 	end
 end
 
@@ -115,4 +147,5 @@ return {
 	assertSuccessBefore = assertSuccessBefore,
 	assertThrows = assertThrows,
 	assertThrowsMessage = assertThrowsMessage,
+	assertEqual = assertEqual,
 }

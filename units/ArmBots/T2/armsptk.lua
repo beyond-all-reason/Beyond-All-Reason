@@ -1,9 +1,9 @@
 return {
 	armsptk = {
 		buildpic = "ARMSPTK.DDS",
-		buildtime = 8800,
+		buildtime = 11500,
 		canmove = true,
-		collisionvolumeoffsets = "0 -2 0",
+		collisionvolumeoffsets = "0 0 0",
 		collisionvolumescales = "42 28 42",
 		collisionvolumetype = "CylY",
 		corpse = "DEAD",
@@ -12,8 +12,6 @@ return {
 		footprintx = 3,
 		footprintz = 3,
 		health = 1390,
-		idleautoheal = 5,
-		idletime = 600,
 		maxacc = 0.207,
 		maxdec = 0.6486,
 		maxwaterdepth = 12,
@@ -35,6 +33,7 @@ return {
 			model_author = "FireStorm",
 			normaltex = "unittextures/Arm_normal.dds",
 			paralyzemultiplier = 0.2,
+			reaimtime = 5,
 			subfolder = "ArmBots/T2",
 			techlevel = 2,
 			unitgroup = "weapon",
@@ -70,13 +69,6 @@ return {
 				resurrectable = 0,
 			},
 		},
-		sfxtypes = {
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
-			},
-		},
 		sounds = {
 			canceldestruct = "cancel2",
 			underattack = "warning1",
@@ -100,7 +92,7 @@ return {
 		},
 		weapondefs = {
 			adv_rocket = {
-				areaofeffect = 90,
+				areaofeffect = 100,
 				avoidfeature = false,
 				burst = 3,
 				burstrate = 0.3,
@@ -109,7 +101,7 @@ return {
 				collidefriendly = false,
 				craterboost = 0,
 				cratermult = 0,
-				edgeeffectiveness = 0.65,
+				edgeeffectiveness = 0.5,
 				explosiongenerator = "custom:genericshellexplosion-small-bomb",
 				firestarter = 70,
 				flighttime = 3,
@@ -118,7 +110,7 @@ return {
 				name = "Parabolic trajectory g2g multi-rocket launcher",
 				noselfdamage = true,
 				range = 575,
-				reloadtime = 3.75,
+				reloadtime = 3.9,
 				smokecolor = 0.5,
 				smokeperiod = 7,
 				smokesize = 6.5,

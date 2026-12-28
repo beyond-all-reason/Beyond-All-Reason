@@ -13,16 +13,25 @@ function gadget:GetInfo()
 end
 
 if not gadgetHandler:IsSyncedCode() then
-    return
+	return
+end
+
+local spSetUnitBlocking = Spring.SetUnitBlocking
+
+-- The engine blocks height changes only under these units.
+local blocksHeightChanges = {}
+for unitDefID, unitDef in pairs(UnitDefs) do
+	if unitDef.isBuilding and unitDef.levelGround then
+		blocksHeightChanges[unitDefID] = true
+	end
 end
 
 function gadget:UnitCreated(unitID, unitDefID)
 	-- Terraform gadget already deals with structures restoring themselves to their original heights after
-	-- explosions. Unlike engine restoration it does this with an infrequent poll, so hitting bewteen nuke
+	-- explosions. Unlike engine restoration it does this with an infrequent poll, so hitting between nuke
 	-- crater and nuke damage is unlikely.
-	if Spring.ValidUnitID(unitID) then
-		local b1, b2, b3, b4, b5, b6, b7 = Spring.GetUnitBlocking(unitID)
-		Spring.SetUnitBlocking(unitID, b1, b2, b3, b4, b5, b6, false)
+	if blocksHeightChanges[unitDefID] then
+		spSetUnitBlocking(unitID, nil, nil, nil, nil, nil, nil, false)
 	end
 end
 

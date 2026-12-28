@@ -2,7 +2,7 @@ return {
 	corsent = {
 		airsightdistance = 900,
 		buildpic = "CORSENT.DDS",
-		buildtime = 12000,
+		buildtime = 16000,
 		canmove = true,
 		collisionvolumeoffsets = "0 -4 -4",
 		collisionvolumescales = "40.5 40.5 43.5",
@@ -13,11 +13,9 @@ return {
 		footprintx = 3,
 		footprintz = 3,
 		health = 2700,
-		idleautoheal = 5,
-		idletime = 1800,
 		leavetracks = true,
-		maxacc = 0.05823,
-		maxdec = 0.11647,
+		maxacc = 0.058,
+		maxdec = 0.11,
 		maxslope = 14,
 		maxwaterdepth = 12,
 		metalcost = 470,
@@ -36,8 +34,8 @@ return {
 		trackwidth = 32,
 		turninplace = true,
 		turninplaceanglelimit = 90,
-		turninplacespeedlimit = 1.6335,
-		turnrate = 591.79999,
+		turninplacespeedlimit = 1.6,
+		turnrate = 400,
 		customparams = {
 			model_author = "Mr Bob, remodelled by PtaQ",
 			normaltex = "unittextures/cor_normal.dds",
@@ -79,11 +77,6 @@ return {
 		sfxtypes = {
 			explosiongenerators = {
 				[1] = "custom:barrelshot-flak",
-			},
-			pieceexplosiongenerators = {
-				[1] = "deathceg2",
-				[2] = "deathceg3",
-				[3] = "deathceg4",
 			},
 		},
 		sounds = {
@@ -156,7 +149,7 @@ return {
 				name = "FlakCannon",
 				noselfdamage = true,
 				range = 775,
-				reloadtime = 0.73333,
+				reloadtime = 0.8,
 				soundhit = "flakhit",
 				soundhitwet = "splsmed",
 				soundstart = "flakfire",
@@ -184,6 +177,7 @@ return {
 			[2] = {
 				badtargetcategory = "NOTAIR LIGHTAIRSCOUT",
 				def = "MOBILEFLAK",
+				fastautoretargeting = true,
 				onlytargetcategory = "VTOL",
 			},
 		},

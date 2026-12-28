@@ -2,13 +2,13 @@ local gadget = gadget ---@type Gadget
 
 function gadget:GetInfo()
 	return {
-		name = "Build Icons Slowy (/luarules buildiconslow or buildiconanim or buildiconanimslow)",
+		name = "Build Icons Slowly (/luarules buildiconslow or buildiconanim or buildiconanimslow)",
 		desc = "builds them all slow-like",
 		author = "Beherith, Floris",
 		date = "2015",
 		license = "GNU GPL, v2 or later",
 		layer = 0,
-		enabled = true
+		enabled = true,
 	}
 end
 
@@ -23,8 +23,8 @@ end
 --cd..
 --)
 
-
-if (not gadgetHandler:IsSyncedCode()) then
+-- unsynced, so that only the client that typed the command sends the buildicon commands
+if gadgetHandler:IsSyncedCode() then
 	return
 end
 
@@ -42,27 +42,49 @@ local timedelayFirstFrame = 5 * 30 -- delay to let garbage collector do its work
 local timedelayFrame = 80 -- delay only needs to be long for the 1st frame due to its centering function mem usage
 local animationFrames = 120
 
-local nextFrame, unitnumber
+local nextFrame
 
-function buildslowly(_, _, params)
-	nextFrame = Spring.GetGameFrame()
-	if #params == 1 then
-		if type(tonumber(params[1])) == "number" then
-			index = tonumber(params[1])
-		end
+local function isAllowed(playerID)
+	if playerID ~= Spring.GetLocalPlayerID() then
+		return false
 	end
-	Spring.Echo('building icons all slow-like, starting from ' .. index)
+	if not Spring.IsCheatingEnabled() then
+		Spring.Echo("Cheating must be enabled")
+		return false
+	end
+	return true
+end
+
+local function startQueue()
+	nextFrame = nextFrame or Spring.GetGameFrame()
+	gadgetHandler:UpdateCallIn("GameFrame")
+end
+
+local function clearQueue()
+	unitnames = {}
+	index = 1
+	nextFrame = nil
+	gadgetHandler:RemoveCallIn("GameFrame")
+end
+
+function buildslowly(_, _, params, playerID)
+	if not isAllowed(playerID) then
+		return
+	end
+	startQueue()
+	local startIndex = #params == 1 and tonumber(params[1]) or 1
+	Spring.Echo("building icons all slow-like, starting from " .. startIndex)
 
 	local counter = 1
 	for unitName, unitdefname in pairs(UnitDefNames) do
 		counter = counter + 1
 		--Spring.Echo('unitdefname',i,unitdefname)
-		local filepath = '../buildicons/__256x256/' .. unitName .. '.png'
+		local filepath = "../buildicons/__256x256/" .. unitName .. ".png"
 		if VFS.FileExists(filepath, VFS.RAW) then
 			--Spring.Echo("File exists for: "..i.. ' '..filepath)
 		else
 			--Spring.Echo("Building filepath: "..filepath)
-			if not index or counter >= index then
+			if counter >= startIndex then
 				if not skipUnits[unitName] then
 					unitnames[#unitnames + 1] = unitName
 				end
@@ -74,7 +96,7 @@ end
 local framenumLength = string.len(tostring(animationFrames))
 function addZeros(number)
 	for length = string.len(tostring(number)), framenumLength - 1 do
-		number = '0' .. number
+		number = "0" .. number
 	end
 	return number
 end
@@ -82,12 +104,15 @@ end
 function buildUnitAnim(unitName)
 	local angleStep = 360 / animationFrames
 	for frame = 0, animationFrames - 1 do
-		unitnames[#unitnames + 1] = unitName .. ' ' .. (angleStep * frame) .. ' ' .. addZeros(frame)
+		unitnames[#unitnames + 1] = unitName .. " " .. (angleStep * frame) .. " " .. addZeros(frame)
 	end
 end
 
-function buildanim(_, _, params)
-	nextFrame = Spring.GetGameFrame()
+function buildanim(_, _, params, playerID)
+	if not isAllowed(playerID) then
+		return
+	end
+	startQueue()
 	if #params == 1 then
 		local unitName = params[1]
 		if type(tonumber(params[1])) == "number" then
@@ -101,9 +126,13 @@ function buildanim(_, _, params)
 				end
 			end
 		end
-		Spring.Echo('building icon with animation frames all slow-like, starting from ' .. index)
+		if not UnitDefNames[unitName] then
+			Spring.Echo("No such unit found")
+			return
+		end
+		Spring.Echo("building icon with animation frames all slow-like, starting from " .. index)
 
-		local filepath = '../buildicons/__256x256/' .. unitName .. '.png'
+		local filepath = "../buildicons/__256x256/" .. unitName .. ".png"
 		if VFS.FileExists(filepath, VFS.RAW) then
 			--Spring.Echo("File exists for: "..unitName.. ' '..filepath)
 		else
@@ -113,22 +142,21 @@ function buildanim(_, _, params)
 	end
 end
 
-function buildanimslowly(_, _, params)
-	nextFrame = Spring.GetGameFrame()
-	if #params == 1 then
-		if type(tonumber(params[1])) == "number" then
-			unitnumber = tonumber(params[1])
-		end
+function buildanimslowly(_, _, params, playerID)
+	if not isAllowed(playerID) then
+		return
 	end
-	Spring.Echo('building icons with animation frames all slow-like, starting from ' .. index)
+	startQueue()
+	local startIndex = #params == 1 and tonumber(params[1]) or 1
+	Spring.Echo("building icons with animation frames all slow-like, starting from " .. startIndex)
 
 	local counter = 1
 	for unitName, _ in pairs(UnitDefNames) do
 		counter = counter + 1
-		if not unitnumber or counter >= unitnumber then
-			local filepath = '../buildicons/256x256/' .. unitName .. '.png'
+		if counter >= startIndex then
+			local filepath = "../buildicons/256x256/" .. unitName .. ".png"
 			if VFS.FileExists(filepath, VFS.RAW) then
-				Spring.Echo("File exists for: " .. unitName .. ' ' .. filepath)
+				Spring.Echo("File exists for: " .. unitName .. " " .. filepath)
 			else
 				if not skipUnits[unitName] then
 					Spring.Echo("Building filepath: " .. filepath)
@@ -140,55 +168,67 @@ function buildanimslowly(_, _, params)
 end
 
 function gadget:Initialize()
-	gadgetHandler:AddChatAction('buildiconslow', buildslowly, "")
-	gadgetHandler:AddChatAction('buildiconanim', buildanim, "")
-	gadgetHandler:AddChatAction('buildiconanimslow', buildanimslowly, "")
+	gadgetHandler:AddChatAction("buildiconslow", buildslowly, "")
+	gadgetHandler:AddChatAction("buildiconanim", buildanim, "")
+	gadgetHandler:AddChatAction("buildiconanimslow", buildanimslowly, "")
+	gadgetHandler:RemoveCallIn("GameFrame")
 end
 
-local unitConfigs = {   -- copy from configs/icon_generator.lua, included.. because else it will miss frames when animating
-	[UnitDefNames.cormex.id] = {
-		wait = 60,
-	},
-	[UnitDefNames.corsolar.id] = {
-		wait = 80,
-	},
-	[UnitDefNames.armrad.id] = {
-		wait = 360,
-	},
-	[UnitDefNames.corgant.id] = {
-		wait = 90,
-	},
-	[UnitDefNames.corgantuw.id] = {
-		wait = 90,
-	},
-	[UnitDefNames.cortoast.id] = {
-		wait = 1,
-	},
-	[UnitDefNames.armplat.id] = {
-		wait = 65,
-	},
-
-}
+local unitConfigs =
+	{ -- copy from configs/icon_generator.lua, included.. because else it will miss frames when animating
+		[UnitDefNames.cormex.id] = {
+			wait = 60,
+		},
+		[UnitDefNames.corsolar.id] = {
+			wait = 80,
+		},
+		[UnitDefNames.armrad.id] = {
+			wait = 360,
+		},
+		[UnitDefNames.corgant.id] = {
+			wait = 90,
+		},
+		[UnitDefNames.corgantuw.id] = {
+			wait = 90,
+		},
+		[UnitDefNames.cortoast.id] = {
+			wait = 1,
+		},
+		[UnitDefNames.armplat.id] = {
+			wait = 65,
+		},
+	}
 function gadget:GameFrame(n)
-	if (nextFrame and n > nextFrame and index <= #unitnames) then
+	if not unitnames[index] or not Spring.IsCheatingEnabled() then
+		clearQueue()
+		return
+	end
+	if n > nextFrame then
 		Spring.SendCommands("luarules buildicon " .. unitnames[index])
 		index = index + 1
 		counter = counter + 1
+		if not unitnames[index] then
+			return
+		end
 
-		if not string.find(unitnames[index], ' ') then
+		if not string.find(unitnames[index], " ") then
 			-- single buildpic
 			nextFrame = n + timedelay
 		else
 			-- animation
-			if not string.find(unitnames[index], ' ') or string.match(unitnames[index], ' 1$') then
+			if string.match(unitnames[index], " 0*1$") then
 				nextFrame = n + timedelayFirstFrame
 			else
 				nextFrame = n + timedelayFrame
 			end
 			-- added custom wait period on top, because else it will miss frames
-			local unitName = string.match(unitnames[index], '[a-zA-Z0-9]*')
+			local unitName = string.match(unitnames[index], "^%S+")
 			if unitName then
-				if unitConfigs and unitConfigs[UnitDefNames[unitName].id] and unitConfigs[UnitDefNames[unitName].id].wait then
+				if
+					unitConfigs
+					and unitConfigs[UnitDefNames[unitName].id]
+					and unitConfigs[UnitDefNames[unitName].id].wait
+				then
 					nextFrame = nextFrame + unitConfigs[UnitDefNames[unitName].id].wait
 				end
 			end
@@ -197,7 +237,7 @@ function gadget:GameFrame(n)
 end
 
 function gadget:Shutdown()
-	gadgetHandler:RemoveChatAction('buildiconslow')
-	gadgetHandler:RemoveChatAction('buildiconanim')
-	gadgetHandler:RemoveChatAction('buildiconanimslow')
+	gadgetHandler:RemoveChatAction("buildiconslow")
+	gadgetHandler:RemoveChatAction("buildiconanim")
+	gadgetHandler:RemoveChatAction("buildiconanimslow")
 end
