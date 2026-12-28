@@ -70,7 +70,7 @@ local usedTypes ---@type table<integer, boolean>? the types on the map before th
 local function hardnessOf(level)
 	local share = level / LEVELS
 	local depth = 1 - share * share * (3 - 2 * share)
-	return 1 / math.max(depth, 1 / HARDEST)
+	return math.min(1 / depth, HARDEST)
 end
 
 local function typeAt(index)
