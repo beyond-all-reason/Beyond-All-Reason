@@ -1492,6 +1492,7 @@
 			"resumed": "%{name} has finished resuming",
 			"afk": "%{name} went idle",
 			"returned": "%{name} came back",
+			"standIn": "SimpleAI now plays for %{name}",
 			"warning": "You are idling, do something quick! (others are able to take over all your things soon)"
 		},
 		"ffaNoOwner": {

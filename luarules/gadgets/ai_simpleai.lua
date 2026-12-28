@@ -1,5 +1,5 @@
 local enabled = false
-local SimpleAITeamIDs = {}
+local SimpleAITeamIDs = {} ---@type integer[]
 local SimpleAITeamIDsCount = 0
 local SimpleFactoriesCount = {}
 local SimpleFactories = {}
@@ -9,36 +9,44 @@ local isDefenderAI = {}
 local isConstructorAI = {}
 local antiAirCount = {}
 local antiAirWanted = {}
+local isAdopted = {} ---@type table<integer, true?> teamID -> true for teams that joined during the game
+local needsCount = {} ---@type table<integer, true?> teamID -> true for new teams, whose units the next frame counts
 local allyTeamOf = {} ---@type table<integer, integer> teamID -> allyTeamID, of every team
-local teams = Spring.GetTeamList()
-for i = 1, #teams do
-	local teamID = teams[i]
+
+local function AddTeam(teamID, isDefender, isConstructor)
+	needsCount[teamID] = true
+	SimpleAITeamIDsCount = SimpleAITeamIDsCount + 1
+	SimpleAITeamIDs[SimpleAITeamIDsCount] = teamID
+	SimpleFactoriesCount[teamID] = 0
+	SimpleFactories[teamID] = {}
+	SimpleT1Mexes[teamID] = 0
+	SimpleFactoryDelay[teamID] = 0
+	antiAirCount[teamID] = 0
+	antiAirWanted[teamID] = 0
+	isDefenderAI[teamID] = isDefender
+	isConstructorAI[teamID] = isConstructor
+end
+
+for _, teamID in ipairs(Spring.GetTeamList() or {}) do
 	local luaAI = Spring.GetTeamLuaAI(teamID)
 	allyTeamOf[teamID] = Spring.GetTeamAllyTeamID(teamID)
-	if
-		luaAI
-		and luaAI ~= ""
-		and (
+	if luaAI and luaAI ~= "" then
+		if
 			string.sub(luaAI, 1, 8) == "SimpleAI"
 			or string.sub(luaAI, 1, 15) == "SimpleCheaterAI"
 			or string.sub(luaAI, 1, 16) == "SimpleDefenderAI"
 			or string.sub(luaAI, 1, 19) == "SimpleConstructorAI"
-		)
-	then
-		enabled = true
-		SimpleAITeamIDsCount = SimpleAITeamIDsCount + 1
-		SimpleAITeamIDs[SimpleAITeamIDsCount] = teamID
-		SimpleFactoriesCount[teamID] = 0
-		SimpleFactories[teamID] = {}
-		SimpleT1Mexes[teamID] = 0
-		SimpleFactoryDelay[teamID] = 0
-		antiAirCount[teamID] = 0
-		antiAirWanted[teamID] = 0
-		isDefenderAI[teamID] = string.sub(luaAI, 1, 16) == "SimpleDefenderAI"
-		isConstructorAI[teamID] = string.sub(luaAI, 1, 19) == "SimpleConstructorAI"
+		then
+			enabled = true
+			local isDefender = string.sub(luaAI, 1, 16) == "SimpleDefenderAI"
+			AddTeam(teamID, isDefender, string.sub(luaAI, 1, 19) == "SimpleConstructorAI")
+		end
+	elseif select(4, Spring.GetTeamInfo(teamID, false)) then
+		enabled = true -- an AI that runs on a player's machine, whose team can lose it
 	end
 end
-teams = nil
+-- for the dev command
+enabled = enabled or BAR.Utilities.Gametype.IsSinglePlayer()
 
 local gadget = gadget ---@type Gadget
 
@@ -310,6 +318,7 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 							SimpleManualFireDefs[unitDefID][3] or unitDef.canManualFire,
 							SimpleManualFireDefs[unitDefID][4] or wDef.stockpile,
 							math.max(blastRadius, SimpleManualFireDefs[unitDefID][5]),
+							math.max(wDef.energyCost, SimpleManualFireDefs[unitDefID][6]),
 						}
 					elseif wDef.range and wDef.range > 0 then
 						SimpleManualFireDefs[unitDefID] = {
@@ -318,6 +327,7 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 							unitDef.canManualFire,
 							wDef.stockpile,
 							blastRadius,
+							wDef.energyCost,
 						}
 					else
 						skip = true
@@ -442,8 +452,15 @@ local slotSweep = newSweep("SimpleAI", SLOT_FRAMES)
 local slotAllUnits ---@type table<integer, integer>? every unit on the map, fetched when the slot first needs it
 local slotAttacksFar = false
 
+-- The units that a team had when it joined, until each one got its first orders.
+local firstOrders = {
+	UNITS_PER_FRAME = 6, -- each one costs up to 0.1 ms
+	waiting = {}, ---@type table<integer, table<integer, true?>?> teamID -> unitIDs
+	left = 0, ---@type integer units that can still get them in this frame
+}
+
 local searchRing = {} -- builderID -> ring to continue at after a failed search
-local areaWorkEnds = {} ---@type table<integer, integer> builderID -> frame from which its area order is stopped
+local areaWorkEnds = {} ---@type table<integer, integer?> builderID -> frame from which its area order is stopped
 local lastMexSpot = {} ---@type table<integer, table> builderID -> spot it was last sent to, left out of its next lookup
 local unreachableSpots = {} ---@type table<integer, table<table, true>> builderID -> spots it got stuck on the way to
 local buildWaits = {} ---@type table<integer, table?> builderID -> where and since when it stands without work
@@ -948,7 +965,7 @@ end
 
 local function DgunEnemy(unitID, unitTeam, nearestEnemy)
 	local ecurrent, estorage = spGetTeamResources(unitTeam, "energy")
-	if ecurrent < estorage * 0.9 then
+	if ecurrent < estorage * 0.9 and not isAdopted[unitTeam] then
 		spSetTeamResource(unitTeam, "e", estorage * 0.9)
 	end
 	if not commanderRetreats[unitID] then
@@ -967,7 +984,8 @@ local function DgunEnemy(unitID, unitTeam, nearestEnemy)
 		return
 	end
 	local x, y, z = spGetUnitPosition(unitID)
-	local nearestEnemies = spGetUnitsInCylinder(x, z, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE)
+	-- An adopted team has to pay for each shot, so it gets one at a time.
+	local nearestEnemies = isAdopted[unitTeam] and {} or spGetUnitsInCylinder(x, z, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE)
 	local nearestEnemyTeam = spGetUnitTeam(nearestEnemy)
 	for i = 1, #nearestEnemies do
 		local enemy = nearestEnemies[i]
@@ -1126,7 +1144,10 @@ local function CareForCommander(unitID, teamID)
 	local nearestEnemy = spGetUnitNearestEnemy(unitID, BUILDER_SIGHT_RANGE, true)
 	NoticeAircraft(teamID, nearestEnemy)
 	local isTarget = nearestEnemy and not dgunImmune[spGetUnitDefID(nearestEnemy)]
-	if isTarget and IsInDgunReach(unitID, nearestEnemy, COMMANDER_CARE.DGUN_RANGE) then
+	local manualFire = isAdopted[teamID] and SimpleManualFireDefs[spGetUnitDefID(unitID)]
+	-- Without the energy for its shot the order would never end.
+	local canShoot = not manualFire or spGetTeamResources(teamID, "energy") >= manualFire[6]
+	if canShoot and isTarget and IsInDgunReach(unitID, nearestEnemy, COMMANDER_CARE.DGUN_RANGE) then
 		DgunEnemy(unitID, teamID, nearestEnemy)
 		return
 	end
@@ -1138,7 +1159,7 @@ local function CareForCommander(unitID, teamID)
 		if not isSent and spGetUnitCurrentCommand(unitID) == CMD_DGUN then
 			MoveHome(unitID, teamID, 0)
 		end
-	elseif PursuesDgunTarget(unitID) then
+	elseif PursuesDgunTarget(unitID) or (not canShoot and spGetUnitCurrentCommand(unitID) == CMD_DGUN) then
 		spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
 		ResumeBuild(unitID)
 	elseif reacts and spGetUnitCurrentCommand(unitID) ~= CMD_MOVE then
@@ -1226,10 +1247,39 @@ local function ReleaseStuckBuilder(unitID)
 	end
 end
 
+-- Ends what the unit did before its team joined, once and before it gets any other order.
+local function GiveFirstOrders(unitID, teamID)
+	local waiting = firstOrders.waiting[teamID]
+	if not (waiting and waiting[unitID]) then
+		return
+	end
+	waiting[unitID] = nil
+	firstOrders.left = firstOrders.left - 1
+	if spGetUnitIsDead(unitID) then
+		return
+	end
+	local unitDefID = spGetUnitDefID(unitID)
+	gadget:UnitGiven(unitID, unitDefID, teamID, teamID)
+	-- A stop does not reach the build queue, which other AIs pause with a wait. A second wait ends the first.
+	local queue = SimpleFactoriesDefs[unitDefID] and Spring.GetFactoryCommands(unitID, 1) ---@type Command[]?
+	if queue and queue[1] and queue[1].id == CMD.WAIT then
+		spGiveOrderToUnit(unitID, CMD.WAIT, 0, 0)
+	end
+end
+
 local function VisitUnit(unitID)
 	local unitDefID = spGetUnitDefID(unitID)
-	if not (unitDefID and actingDefs[unitDefID]) or spGetUnitTeam(unitID) ~= slotTeamID then
+	local waiting = firstOrders.waiting[slotTeamID]
+	local isWaiting = waiting and waiting[unitID]
+	if not (unitDefID and (actingDefs[unitDefID] or isWaiting)) or spGetUnitTeam(unitID) ~= slotTeamID then
 		return
+	end
+
+	if isWaiting then
+		if firstOrders.left > 0 then
+			GiveFirstOrders(unitID, slotTeamID)
+		end
+		return -- other orders from its next visit on, a new building in the same frame would cost too much
 	end
 
 	if SimpleManualFireDefs[unitDefID] and not SimpleCommanderDefs[unitDefID] then
@@ -1268,15 +1318,17 @@ end
 
 local function StartSlot(n)
 	local teamID = SimpleAITeamIDs[(n / SLOT_FRAMES) % SimpleAITeamIDsCount + 1]
-	local mcurrent, mstorage = spGetTeamResources(teamID, "metal")
-	local ecurrent, estorage = spGetTeamResources(teamID, "energy")
 
-	-- resource boost (teamID is always in SimpleAITeamIDs)
-	if mcurrent < mstorage * 0.20 then
-		spSetTeamResource(teamID, "m", mstorage * 0.25)
-	end
-	if ecurrent < estorage * 0.20 then
-		spSetTeamResource(teamID, "e", estorage * 0.25)
+	-- Resource boost. Not for an adopted team, whose allies can take what it has again and again.
+	if not isAdopted[teamID] then
+		local mcurrent, mstorage = spGetTeamResources(teamID, "metal")
+		local ecurrent, estorage = spGetTeamResources(teamID, "energy")
+		if mcurrent < mstorage * 0.20 then
+			spSetTeamResource(teamID, "m", mstorage * 0.25)
+		end
+		if ecurrent < estorage * 0.20 then
+			spSetTeamResource(teamID, "e", estorage * 0.25)
+		end
 	end
 
 	slotTeamID = teamID
@@ -1333,25 +1385,219 @@ local function AddUnit(unitID, unitDefID, teamID)
 	end
 end
 
-function gadget:GameOver()
-	gadgetHandler:RemoveGadget(self)
+local function ForgetUnit(unitID)
+	searchRing[unitID] = nil
+	areaWorkEnds[unitID] = nil
+	lastMexSpot[unitID] = nil
+	unreachableSpots[unitID] = nil
+	buildWaits[unitID] = nil
+	interruptedBuild[unitID] = nil
+	antiAirFailed[unitID] = nil
+	aiCommanders[unitID] = nil
+	lastHealth[unitID] = nil
+	commanderRetreats[unitID] = nil
+	nextMove[unitID] = nil
 end
 
-function gadget:Initialize()
+-- Every unit of the new teams, but only the commanders of the others, which nobody counts while the gadget sleeps.
+local function CountUnits()
+	allyCommanders = {}
 	for teamID in pairs(allyTeamOf) do
-		local units = spGetTeamUnits(teamID)
-		for i = 1, #units do
-			if not spGetUnitIsDead(units[i]) then
-				AddUnit(units[i], spGetUnitDefID(units[i]), teamID)
+		if needsCount[teamID] then
+			needsCount[teamID] = nil
+			SimpleFactoriesCount[teamID], SimpleFactories[teamID] = 0, {}
+			SimpleT1Mexes[teamID], antiAirCount[teamID] = 0, 0
+			local units = spGetTeamUnits(teamID)
+			for i = 1, #units do
+				if not spGetUnitIsDead(units[i]) then
+					AddUnit(units[i], spGetUnitDefID(units[i]), teamID)
+				end
+			end
+		else
+			for unitDefID in pairs(isCommander) do
+				local hasAny = Spring.GetTeamUnitDefCount(teamID, unitDefID) > 0
+				local commanders = hasAny and Spring.GetTeamUnitsByDefs(teamID, unitDefID) or {}
+				for i = 1, #commanders do
+					if not spGetUnitIsDead(commanders[i]) then
+						CountCommander(unitDefID, teamID, 1)
+					end
+				end
 			end
 		end
 	end
 end
 
+-- Without a team to play, the gadget sleeps. GameOver stays.
+local function SetCallIns(isAwake)
+	local callIns = { "GameFrame", "UnitFinished", "UnitGiven", "UnitDestroyed", "MetaUnitAdded", "MetaUnitRemoved" }
+	for i = 1, #callIns do
+		if isAwake then
+			gadgetHandler:UpdateCallIn(callIns[i])
+		else
+			gadgetHandler:RemoveCallIn(callIns[i])
+		end
+	end
+end
+
+local SimpleAI = { isAdopted = isAdopted } -- GG.SimpleAI, for teams whose own AI is gone
+
+-- Plays a living team from the next frame on, until it is released. It gets no free resources.
+function SimpleAI.AdoptTeam(teamID)
+	if SimpleFactories[teamID] then
+		return
+	end
+	-- The handler adds the callins when the running one has ended, so the units created until then are missed. The next
+	-- frame counts them.
+	AddTeam(teamID, false, false)
+	isAdopted[teamID] = true
+	SetCallIns(true)
+
+	-- Orders for all units in one frame would cost too much, so they wait for their visits.
+	local waiting = {}
+	local units = spGetTeamUnits(teamID)
+	for i = 1, #units do
+		local unitID = units[i]
+		waiting[unitID] = true
+		local isCommanderSought = not commanderHome[teamID] and SimpleCommanderDefs[spGetUnitDefID(unitID)]
+		if isCommanderSought and not spGetUnitIsDead(unitID) then
+			local x, _, z = spGetUnitPosition(unitID)
+			---@cast x number
+			commanderHome[teamID] = { x = x, z = z }
+		end
+	end
+	firstOrders.waiting[teamID] = waiting
+
+	-- IsStartSafe moves the home to the start point, where the base should be.
+	local spawnPoint = GG.teamStartPoints and GG.teamStartPoints[teamID]
+	local startX, _, startZ, isValid = Spring.GetTeamStartPosition(teamID)
+	---@cast startX number
+	---@cast startZ number
+	if spawnPoint then
+		commanderStart[teamID] = { x = spawnPoint[1], z = spawnPoint[3] }
+	elseif isValid then
+		commanderStart[teamID] = { x = startX, z = startZ }
+	else
+		commanderStart[teamID] = commanderHome[teamID]
+	end
+	commanderHome[teamID] = commanderHome[teamID] or commanderStart[teamID]
+end
+
+-- Gives an adopted team back. Its units finish their orders, except for the area work that may never end.
+function SimpleAI.ReleaseTeam(teamID)
+	if not isAdopted[teamID] then
+		return
+	end
+	local units = spGetTeamUnits(teamID)
+	for i = 1, #units do
+		local unitID = units[i]
+		if areaWorkEnds[unitID] then
+			-- The engine puts an order for one target in front of the area order: the target, then the same area.
+			local cmdID, _, _, _, _, _, param4, param5 = spGetUnitCurrentCommand(unitID)
+			if (cmdID == CMD_RECLAIM or cmdID == CMD_REPAIR) and (param5 or param4) == AREA_WORK_RADIUS then
+				spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
+			end
+		end
+		ForgetUnit(unitID)
+	end
+
+	table.removeFirst(SimpleAITeamIDs, teamID)
+	SimpleAITeamIDsCount = SimpleAITeamIDsCount - 1
+	SimpleFactoriesCount[teamID] = nil
+	SimpleFactories[teamID] = nil
+	SimpleT1Mexes[teamID] = nil
+	SimpleFactoryDelay[teamID] = nil
+	antiAirCount[teamID] = nil
+	antiAirWanted[teamID] = nil
+	isDefenderAI[teamID] = nil
+	isConstructorAI[teamID] = nil
+	isAdopted[teamID] = nil
+	needsCount[teamID] = nil
+	firstOrders.waiting[teamID] = nil
+	commanderHome[teamID] = nil
+	commanderStart[teamID] = nil
+	if slotTeamID == teamID then
+		slotUnits = {}
+	end
+	if SimpleAITeamIDsCount == 0 then
+		SetCallIns(false)
+	end
+end
+
+-- /luarules simpleai [adopt [teamID] | release [teamID]], without a teamID for the caller's own team.
+-- For the player in single player, or with the devhelpers permission. Cheats alone do not allow it.
+local function DevCommand(_, _, words, playerID)
+	local name, _, isSpectator, ownTeamID = Spring.GetPlayerInfo(playerID, false)
+	if isSpectator or not BAR.Utilities.Gametype.IsSinglePlayer() then -- one player with spectators is single player too
+		local allowed = _G.permissions and _G.permissions.devhelpers
+		if not (allowed and (allowed[BAR.Utilities.GetAccountID(playerID)] or allowed[name])) then
+			Spring.SendMessageToPlayer(playerID, "[SimpleAI] needs the devhelpers permission")
+			return true
+		end
+	end
+	local command, teamID = words[1], tonumber(words[2]) --[[@as integer?]]
+	if not words[2] and not isSpectator then -- spectators have team 0
+		teamID = ownTeamID
+	end
+	local answer ---@type string
+	if not command and SimpleAITeamIDsCount > 0 then
+		for _, listedID in ipairs(SimpleAITeamIDs) do
+			Spring.Echo("[SimpleAI] team " .. listedID .. " is " .. (isAdopted[listedID] and "adopted" or "real"))
+		end
+		return true
+	elseif not command then
+		answer = "plays no team"
+	elseif not teamID or (command ~= "adopt" and command ~= "release") then
+		answer = "usage: simpleai | simpleai adopt [teamID] | simpleai release [teamID]"
+	elseif not allyTeamOf[teamID] then
+		answer = "no team " .. teamID
+	elseif command == "release" then
+		answer = "team " .. teamID .. (isAdopted[teamID] and " released" or " is not adopted")
+		SimpleAI.ReleaseTeam(teamID)
+	elseif teamID == Spring.GetGaiaTeamID() then
+		answer = "team " .. teamID .. " is Gaia"
+	elseif SimpleFactories[teamID] then
+		answer = "team " .. teamID .. " is a SimpleAI team already"
+	elseif select(3, Spring.GetTeamInfo(teamID, false)) or #spGetTeamUnits(teamID) == 0 then
+		answer = "team " .. teamID .. " is dead or has no units"
+	else
+		SimpleAI.AdoptTeam(teamID)
+		answer = "team " .. teamID .. " adopted"
+	end
+	Spring.Echo("[SimpleAI] " .. answer)
+	return true
+end
+
+function gadget:GameOver()
+	-- The game can end during a frame. An adoption later in that frame would attach the callins again after the removal.
+	GG.SimpleAI = nil
+	gadgetHandler:RemoveGadget(self)
+end
+
+function gadget:Initialize()
+	GG.SimpleAI = SimpleAI
+	gadgetHandler:AddChatAction("simpleai", DevCommand, "")
+	if SimpleAITeamIDsCount > 0 then
+		CountUnits()
+	else
+		SetCallIns(false)
+	end
+end
+
+function gadget:Shutdown()
+	GG.SimpleAI = nil
+	gadgetHandler:RemoveChatAction("simpleai")
+end
+
 function gadget:GameFrame(n)
-	if n % SLOT_FRAMES == 0 then
+	if next(needsCount) then
+		CountUnits()
+	end
+	firstOrders.left = firstOrders.UNITS_PER_FRAME
+	-- The last team can be released earlier in the frame.
+	if n % SLOT_FRAMES == 0 and SimpleAITeamIDsCount > 0 then
 		StartSlot(n)
 		for unitID, teamID in pairs(aiCommanders) do
+			GiveFirstOrders(unitID, teamID) -- a later stop would end its defence
 			CareForCommander(unitID, teamID)
 		end
 	end
@@ -1360,6 +1606,7 @@ end
 
 function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 	if SimpleFactories[unitTeam] then
+		GiveFirstOrders(unitID, unitTeam) -- a later stop could leave it standing in its factory
 		SetStates(unitID)
 		if cloaksWhenFinished[unitDefID] then
 			spGiveOrderToUnit(unitID, CMD_WANT_CLOAK, 1, 0)
@@ -1390,16 +1637,10 @@ function gadget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
 	CountCommander(unitDefID, unitTeam, -1)
 	if SimpleFactories[unitTeam] then
 		CountUnit(unitDefID, unitTeam, -1)
-		searchRing[unitID] = nil
-		areaWorkEnds[unitID] = nil
-		lastMexSpot[unitID] = nil
-		unreachableSpots[unitID] = nil
-		buildWaits[unitID] = nil
-		interruptedBuild[unitID] = nil
-		antiAirFailed[unitID] = nil
-		aiCommanders[unitID] = nil
-		lastHealth[unitID] = nil
-		commanderRetreats[unitID] = nil
-		nextMove[unitID] = nil
+		ForgetUnit(unitID)
+		local waiting = firstOrders.waiting[unitTeam]
+		if waiting then
+			waiting[unitID] = nil
+		end
 	end
 end
