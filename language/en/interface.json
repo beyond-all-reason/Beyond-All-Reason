@@ -1349,7 +1349,7 @@
 			},
 			"gracePeriod": "Grace Period: %{time}",
 			"burrowCount": "Active Beacons: %{count}",
-			"burrowKillCount": "Beacons Killed: %{count}",
+			"burrowKillCount": "Beacons Destroyed: %{count}",
 			"mode": "Mode: %{mode}",
 			"score": "Your Score: %{score}",
 			"difficulty": {
