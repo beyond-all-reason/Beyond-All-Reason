@@ -3461,6 +3461,7 @@ local function TurboLoop()
 			TURBO.Glow(false)
 			NAPALM.due = NAPALM.due or NAPALM.booked and math.random() < NAPALM.bookedChance
 			NAPALM.booked = false
+			-- a due Burnout must not wait out the ability gap
 			if not NAPALM.due then
 				ACT.AbilityDone()
 			end
