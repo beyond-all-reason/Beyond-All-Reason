@@ -2501,6 +2501,7 @@ local DGUN = {
 	spinning = false,
 	showing = false,
 	armEvery = 100,
+	lockLayers = 2,
 	armTurn = 270,
 	armCeg = "scavbossstararm",
 	lockCeg = "scavbossstarlock",
@@ -2679,9 +2680,12 @@ DGUN.Telegraph = function()
 		if armCeg then
 			local x, _, z = Here()
 			local groundY = math.max(0, Spring.GetGroundHeight(x, z))
+			local layers = DGUN.spinning and 1 or DGUN.lockLayers
 			for i = 1, DGUN.count do
 				local angle = DGUN.angle + i * 2 * math.pi / DGUN.count
-				Spring.SpawnCEG(armCeg, x, groundY, z, 0, 1, 0, 0, (DGUN.armTurn - math.deg(angle)) % 360)
+				for _ = 1, layers do
+					Spring.SpawnCEG(armCeg, x, groundY, z, 0, 1, 0, 0, (DGUN.armTurn - math.deg(angle)) % 360)
+				end
 			end
 		end
 		Sleep(DGUN.armEvery)
