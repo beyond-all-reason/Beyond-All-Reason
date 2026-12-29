@@ -466,6 +466,7 @@ describe("api_missions_triggers event system", function()
 		if condition.parameters.teamID == teamID then
 			events[#events + 1] = "received " .. teamID
 			context.ActivateTrigger(condition, function(_, _, argument, activated)
+				events[#events + 1] = "tried " .. argument
 				outcomes[#outcomes + 1] = activated
 				arguments[#arguments + 1] = argument
 			end, teamID)
@@ -528,6 +529,12 @@ describe("api_missions_triggers event system", function()
 					end,
 					KillTeam = teamDied,
 					WriteVariable = writeVariable,
+					ChangeStage = function(stageID)
+						missionApi.Modules.Stages.ChangeStage(stageID)
+					end,
+					SetTriggerActive = function(triggerID, active)
+						missionApi.Triggers[triggerID].settings.active = active
+					end,
 					Fail = function()
 						error("action failed")
 					end,
@@ -536,6 +543,8 @@ describe("api_missions_triggers event system", function()
 					Log = { { name = "label" } },
 					KillTeam = { { name = "teamID" } },
 					WriteVariable = { { name = "key" }, { name = "value" } },
+					ChangeStage = { { name = "stageID" } },
+					SetTriggerActive = { { name = "triggerID" }, { name = "active" } },
 					Fail = {},
 				},
 			})
@@ -710,6 +719,155 @@ describe("api_missions_triggers event system", function()
 		end)
 	end)
 
+	describe("activations", function()
+		local NAME_COUNT = 20
+
+		local function onTeam1Died(settings, actions)
+			return { type = TEAM_DIED, parameters = { teamID = 1 }, settings = settings, actions = actions or {} }
+		end
+
+		local function changeStage(stageID)
+			return { type = "ChangeStage", parameters = { stageID = stageID } }
+		end
+
+		local function setTriggerActive(triggerID, active)
+			return { type = "SetTriggerActive", parameters = { triggerID = triggerID, active = active } }
+		end
+
+		--- Repeats a test with other trigger names, because the names determine which trigger the callin reaches first.
+		local function inBothOrders(startAndCheck)
+			local reachedFirst = {}
+			for i = 1, NAME_COUNT do
+				local acting, affected = "acting" .. i, "affected" .. i
+				startAndCheck(acting, affected)
+				reachedFirst[next(missionApi.Triggers) == acting] = true
+			end
+			assert.are.same({ [true] = true, [false] = true }, reachedFirst)
+		end
+
+		it("activates a trigger whose stage another trigger leaves in the same round", function()
+			inBothOrders(function(acting, affected)
+				startMission({
+					[acting] = onTeam1Died({ stages = { "first" } }, { "leave" }),
+					[affected] = onTeam1Died({ stages = { "first" } }),
+				}, { leave = changeStage("second") }, {}, function(builder)
+					builder:WithCurrentStage("first")
+				end)
+
+				teamDied(1)
+
+				assert.are.equal("second", missionApi.CurrentStageID)
+				assert.are.equal(1, activationCount(affected))
+			end)
+		end)
+
+		it("activates a trigger on the callin after its prerequisite's, not on the same one", function()
+			inBothOrders(function(acting, affected)
+				startMission({
+					[acting] = onTeam1Died(),
+					[affected] = onTeam1Died({ prerequisites = { acting } }),
+				})
+
+				teamDied(1)
+				assert.are.equal(1, activationCount(acting))
+				assert.are.equal(0, activationCount(affected))
+
+				teamDied(1)
+				assert.are.equal(1, activationCount(affected))
+			end)
+		end)
+
+		it("activates a trigger that another trigger disables in the same round", function()
+			inBothOrders(function(acting, affected)
+				startMission({
+					[acting] = onTeam1Died(nil, { "disable" }),
+					[affected] = onTeam1Died(),
+				}, { disable = setTriggerActive(affected, false) })
+
+				teamDied(1)
+
+				assert.are.equal(1, activationCount(affected))
+			end)
+		end)
+
+		it("does not activate a trigger that another trigger enables in the same round", function()
+			inBothOrders(function(acting, affected)
+				startMission({
+					[acting] = onTeam1Died(nil, { "enable" }),
+					[affected] = onTeam1Died({ active = false }),
+				}, { enable = setTriggerActive(affected, true) })
+
+				teamDied(1)
+
+				assert.are.equal(0, activationCount(affected))
+			end)
+		end)
+
+		it("counts each activation of a round against the trigger's repeats", function()
+			local function onTeam2Died(settings)
+				return { type = TEAM_DIED, parameters = { teamID = 2 }, settings = settings, actions = {} }
+			end
+			startMission({
+				killThrice = onTeam1Died(nil, { "killTeam2", "killTeam2", "killTeam2" }),
+				once = onTeam2Died(),
+				repeatsOnce = onTeam2Died({ repeating = true, maxRepeats = 1 }),
+			}, { killTeam2 = killTeam(2) })
+
+			teamDied(1)
+
+			assert.are.equal(1, activationCount("once"))
+			assert.are.equal(2, activationCount("repeatsOnce"))
+		end)
+
+		it("completes an objective whose stage another trigger leaves, and keeps that trigger's stage", function()
+			local stageAfter = {}
+			for i = 1, NAME_COUNT do
+				startMission(
+					{ ["leave" .. i] = onTeam1Died(nil, { "leave" }) },
+					{ leave = changeStage("second") },
+					{},
+					function(builder)
+						builder
+							:WithModule("Stages", MissionSpecEnv.include(env, "luarules/mission_api/stages.lua"))
+							:WithModule(
+								"Objectives",
+								MissionSpecEnv.include(env, "luarules/mission_api/objectives.lua")
+							)
+							:WithStage("first", { objectives = { "survive" } })
+							:WithStage("second", { objectives = {} })
+							:WithStage("third", { objectives = {} })
+							:WithCurrentStage("first")
+							:WithObjective("survive", { active = true, completed = false, nextStage = "third" })
+							:WithObjectiveTrigger("survive", {
+								type = TEAM_DIED,
+								parameters = { teamID = 1 },
+								onActivate = function()
+									missionApi.Modules.Objectives.CompleteObjective("survive")
+								end,
+							})
+					end
+				)
+
+				teamDied(1)
+
+				assert.is_true(missionApi.Objectives.survive.completed)
+				stageAfter[missionApi.CurrentStageID] = true
+			end
+			assert.are.same({ second = true }, stageAfter)
+		end)
+
+		it("tells the condition the outcome before the trigger's actions run", function()
+			startMission(
+				{ attempt = { type = ATTEMPT, parameters = { teamID = 1 }, actions = { "log" } } },
+				{ log = log("attempt") }
+			)
+
+			teamDied(1)
+
+			assert.are.same({ "received 1", "tried 1", "ran attempt" }, events)
+		end)
+	end)
+
 	describe("metrics", function()
 		local function variableAtLeast(key, atLeast, settings, actions)
 			return {
@@ -808,11 +966,9 @@ describe("api_missions_triggers event system", function()
 			assert.are.same(blockedOrder, events)
 		end)
 
-		-- error handling is done by the scheduler but not by the action invoker; so we do this for now:
-		it("keeps blocked metrics listed when one of them fails, and activates them on the next activation", function()
+		it("activates the other blocked metrics when one of them fails", function()
 			startMission({
 				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} },
-				nextActivation = { type = TEAM_DIED, parameters = { teamID = 2 }, actions = {} },
 				failing = variableAtLeast("x1", 1, { prerequisites = { "gate" } }, { "fail" }),
 				afterFailing = variableAtLeast("x2", 1, { prerequisites = { "gate" } }),
 			}, { fail = { type = "Fail", parameters = {} } }, { x1 = 0, x2 = 0 })
@@ -821,9 +977,6 @@ describe("api_missions_triggers event system", function()
 
 			teamDied(1)
 			assert.are.equal(1, #logged)
-			assert.are.equal(0, activationCount("afterFailing"))
-
-			teamDied(2)
 			assert.are.equal(1, activationCount("afterFailing"))
 		end)
 

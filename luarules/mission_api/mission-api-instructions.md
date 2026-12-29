@@ -147,8 +147,8 @@ return {
   `condition.trigger`. `context.ActivateTrigger` defers an activation, and the next round tests
   whether the trigger's settings and `count` allow it.
 - A condition that needs the outcome passes an `onTryActivate` callback, which receives whether the
-  trigger activated, and records an activation only when it did. A condition that stops work once
-  its trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
+  trigger activated, and runs before the trigger's actions. A condition that stops work once its
+  trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
 - Conditions read the gadget's state only through `context`, and a module's state through the module.
   Extend `conditionContext` instead of reading gadget locals or storing a copy of the state for each
   condition, and key the state it stores by the condition. A condition that needs shared counters uses

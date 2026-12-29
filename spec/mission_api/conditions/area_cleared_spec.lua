@@ -56,9 +56,11 @@ describe("mission_api.triggers.area_cleared", function()
 			:WithEnv(env)
 			:WithActivationResult(function(condition)
 				local trigger = condition.trigger
-				local activated = not (trigger.triggered and not trigger.settings.repeating)
-				trigger.triggered = trigger.triggered or activated
-				return activated
+				if trigger.repeatCount > 0 and not trigger.settings.repeating then
+					return false
+				end
+				trigger.repeatCount = trigger.repeatCount + 1
+				return true
 			end)
 			:Build()
 		return context, context.timesFired

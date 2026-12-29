@@ -15,7 +15,6 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 local table_ensure = table.ensureTable
-local table_remove = table.remove
 
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
@@ -74,7 +73,7 @@ local capturedUnits = {}
 
 local pendingConditions = {}
 local inPendingConditions = {}
-local evaluatePendingConditions
+local deferPendingConditions
 
 ----------------------------------------------------------------
 --- Trigger Functions:
@@ -95,7 +94,7 @@ end
 local function isTriggerExhausted(trigger)
 	local settings = trigger.settings
 	if not settings.repeating then
-		return trigger.triggered
+		return trigger.repeatCount > 0
 	end
 	return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 end
@@ -128,12 +127,6 @@ local function isTriggerValid(trigger)
 	return true
 end
 
-local function deferPendingConditions()
-	if pendingConditions[1] ~= nil then
-		scheduler.DeferOncePerRound(evaluatePendingConditions, pendingConditions)
-	end
-end
-
 -- Event conditions tally occurrences and fire once per `count` of them, so
 -- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
 -- or 1 for the common "every occurrence" case.
@@ -164,21 +157,27 @@ local function tryActivate(condition)
 		return false
 	end
 
-	trigger.triggered = true
 	trigger.repeatCount = trigger.repeatCount + 1
 
 	-- Objective conditions carry onActivate instead of actions: activation
 	-- completes the objective rather than invoking mission actions.
+	-- An objective completes here, before a trigger's actions can cancel it.
 	if trigger.onActivate then
 		trigger.onActivate()
-	else
+	end
+
+	return true
+end
+
+local function runTrigger(condition)
+	local trigger = condition.trigger
+	trigger.triggered = true
+	deferPendingConditions()
+	if not trigger.onActivate then
 		for _, actionID in ipairs(trigger.actions) do
 			actionInvoker.Invoke(actionID)
 		end
 	end
-	deferPendingConditions()
-
-	return true
 end
 
 local function isMetricSatisfied(condition)
@@ -212,39 +211,38 @@ local function tryActivateMetric(condition)
 		return false
 	end
 
-	-- Marked first, so that the trigger's actions cannot activate it again.
-	condition.metricSatisfied = true
 	local activated = tryActivate(condition)
-	if not activated then
-		condition.metricSatisfied = false
-		if not inPendingConditions[condition] then
-			inPendingConditions[condition] = true
-			pendingConditions[#pendingConditions + 1] = condition
-		end
+	condition.metricSatisfied = activated
+	if not activated and not inPendingConditions[condition] then
+		inPendingConditions[condition] = true
+		pendingConditions[#pendingConditions + 1] = condition
 	end
 	return activated
 end
 
-evaluatePendingConditions = function()
-	for _ = 1, #pendingConditions do
-		local condition = table_remove(pendingConditions, 1)
+deferPendingConditions = function()
+	for i = 1, #pendingConditions do
+		local condition = pendingConditions[i]
+		pendingConditions[i] = nil
 		inPendingConditions[condition] = nil
-		tryActivateMetric(condition)
+		scheduler.DeferActivationOncePerRound(tryActivateMetric, runTrigger, condition)
 	end
 end
 
 local function tryActivateAndNotify(condition, onTryActivate, argument)
 	local activated = tryActivate(condition)
 	onTryActivate(condition, conditionContext, argument, activated)
+	return activated
 end
 
 ---Activates the condition's trigger in the next round, and returns nothing.
----A condition that needs the outcome passes onTryActivate(condition, context, argument, activated).
+---A condition that needs the outcome passes onTryActivate(condition, context, argument, activated),
+---which is called before the trigger's actions run.
 local function deferActivation(condition, onTryActivate, argument)
 	if onTryActivate then
-		scheduler.Defer(tryActivateAndNotify, condition, onTryActivate, argument)
+		scheduler.DeferActivation(tryActivateAndNotify, runTrigger, condition, onTryActivate, argument)
 	else
-		scheduler.Defer(tryActivate, condition)
+		scheduler.DeferActivation(tryActivate, runTrigger, condition)
 	end
 end
 
@@ -253,7 +251,7 @@ local function deferEvaluation(condition, value)
 	condition.lastValue = value
 	local satisfied = isMetricSatisfied(condition)
 	if satisfied ~= condition.metricSatisfied or (not satisfied and condition.trigger.onProgress) then
-		scheduler.DeferOncePerRound(tryActivateMetric, condition)
+		scheduler.DeferActivationOncePerRound(tryActivateMetric, runTrigger, condition)
 	end
 end
 

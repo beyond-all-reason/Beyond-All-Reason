@@ -2,12 +2,15 @@
 --- Defers calls, such as the activations of triggers, and runs them in "rounds".
 --- What each round's calls defer then queues for the next round.
 ---
+--- A round tries every activation, then makes its calls in the order they were deferred.
+---
 
 local MAX_CASCADE_ROUNDS = 100
 
 local isDeferring = false
 local deferredCount = 0
-local deferredFunctions = {} ---@type table<integer, function>
+local deferredActivations = {} ---@type table<integer, function?>
+local deferredFunctions = {} ---@type table<integer, function?>
 local deferredFirstArguments, deferredSecondArguments, deferredThirdArguments = {}, {}, {}
 local isDeferredOncePerRound = {}
 local onCallFailed ---@type fun(message: string)?
@@ -20,8 +23,25 @@ local function logFailure(message)
 end
 
 local function clearDeferredOncePerRound()
-	for argument in pairs(isDeferredOncePerRound) do
-		isDeferredOncePerRound[argument] = nil
+	for condition in pairs(isDeferredOncePerRound) do
+		isDeferredOncePerRound[condition] = nil
+	end
+end
+
+local function tryDeferredActivations(first, last)
+	for i = first, last do
+		local tryActivate = deferredActivations[i]
+		if tryActivate then
+			deferredActivations[i] = nil
+			local success, result =
+				pcall(tryActivate, deferredFirstArguments[i], deferredSecondArguments[i], deferredThirdArguments[i])
+			if not success then
+				logFailure(result)
+			end
+			if not success or not result then
+				deferredFunctions[i] = nil
+			end
+		end
 	end
 end
 
@@ -41,21 +61,24 @@ local function runRounds()
 
 		-- Anything deferred by the calls in this round waits for the next round.
 		local last = deferredCount
+		tryDeferredActivations(first, last)
 		for i = first, last do
 			local func = deferredFunctions[i]
 			deferredFunctions[i] = nil
 			-- PERF: This is faster and lighter than variadic args. We have no fourth argument to pass.
 			local a, b, c = deferredFirstArguments[i], deferredSecondArguments[i], deferredThirdArguments[i]
 			deferredFirstArguments[i], deferredSecondArguments[i], deferredThirdArguments[i] = nil, nil, nil
-			local success, message = pcall(func, a, b, c)
-			if not success then
-				logFailure(message)
+			if func then
+				local success, message = pcall(func, a, b, c)
+				if not success then
+					logFailure(message)
+				end
 			end
 		end
 		first = last + 1
 	end
 	for i = first, deferredCount do
-		deferredFunctions[i] = nil
+		deferredActivations[i], deferredFunctions[i] = nil, nil
 		deferredFirstArguments[i], deferredSecondArguments[i], deferredThirdArguments[i] = nil, nil, nil
 	end
 	deferredCount = 0
@@ -88,16 +111,26 @@ local function defer(func, a, b, c)
 	deferredThirdArguments[deferredCount] = c
 end
 
-local function callOncePerRound(func, argument)
-	isDeferredOncePerRound[argument] = nil
-	func(argument)
+---Calls `func(condition, b, c)` in the next round, if `tryActivate(condition, b, c)` returns true as the round starts.
+local function deferActivation(tryActivate, func, condition, b, c)
+	if not isDeferring then
+		handleEvent(deferActivation, tryActivate, func, condition, b, c)
+		return
+	end
+	defer(func, condition, b, c)
+	deferredActivations[deferredCount] = tryActivate
 end
 
----Calls `func(argument)` once in a round, no matter how many times the argument is deferred.
-local function deferOncePerRound(func, argument)
-	if not isDeferredOncePerRound[argument] then
-		isDeferredOncePerRound[argument] = true
-		defer(callOncePerRound, func, argument)
+local function tryActivationOncePerRound(condition, tryActivate)
+	isDeferredOncePerRound[condition] = nil
+	return tryActivate(condition)
+end
+
+---Tries each condition once in a round, no matter how many times it is deferred.
+local function deferActivationOncePerRound(tryActivate, func, condition)
+	if not isDeferredOncePerRound[condition] then
+		isDeferredOncePerRound[condition] = true
+		deferActivation(tryActivationOncePerRound, func, condition, tryActivate)
 	end
 end
 
@@ -109,6 +142,7 @@ end
 return {
 	HandleEvent = handleEvent,
 	Defer = defer,
-	DeferOncePerRound = deferOncePerRound,
+	DeferActivation = deferActivation,
+	DeferActivationOncePerRound = deferActivationOncePerRound,
 	ReportFailedCalls = reportFailedCalls,
 }

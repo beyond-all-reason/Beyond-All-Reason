@@ -102,8 +102,8 @@ action changes that state until every condition has received the callin.
   activated triggers run their actions afterward.
 - Actions can produce further callins and activations. The runtime runs these in later rounds of
   the same batch and bounds the number of rounds, so a cycle of triggers ends.
-- A condition on a quantity uses only the quantity's value at the end of the batch, because the
-  intermediate values depend on callin order.
+- A condition on a quantity uses the quantity's value at the start of a round, never a value
+  between two actions, because the intermediate values depend on callin order.
 - A condition responds to the callins that report the change it tests. When no callin reports that
   change, the condition polls at a low rate instead of every frame, because every poll runs the full
   test whether or not the game changed.
