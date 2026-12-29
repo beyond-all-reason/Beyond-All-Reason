@@ -19,6 +19,7 @@ local eventsByKey = {} ---@type table<string, integer?>
 local currentEvent ---@type integer?
 local outerEventCount = 0
 local outerEventStart = 0
+local nextCallGroups, nextGroupsByKey = {}, {}
 local roundGroups = EMPTY
 local roundCache = {}
 local firstCalls = {} ---@type { func: function, argument: any }[]
@@ -26,9 +27,7 @@ local lastCalls = {} ---@type { func: function, argument: any }[]
 local deferredCount = 0
 local deferredActivations = {} ---@type table<integer, function?>
 local deferredFunctions = {} ---@type table<integer, function?>
-local deferredGroupKeys = {} ---@type table<integer, table|string?>
 local deferringEvents = {} ---@type integer[]
-local deferredEventStarts = {} ---@type integer[]
 local deferredOccurrences = {} ---@type table<integer, table?>
 local deferredFirstArguments, deferredSecondArguments = {}, {}
 local isDeferredOncePerRound = {}
@@ -50,27 +49,22 @@ local function clearDeferredOncePerRound()
 end
 
 local function clearDeferredCall(i)
-	deferredActivations[i], deferredFunctions[i], deferredGroupKeys[i] = nil, nil, nil
-	deferredFirstArguments[i] = nil
+	deferredActivations[i], deferredFunctions[i], deferredFirstArguments[i] = nil, nil, nil
 	if deferredSecondArguments[i] ~= nil then
 		deferredSecondArguments[i] = nil
 	end
 end
 
-local function groupCalls(first, last)
-	local callGroups, groupsByKey = {}, {}
-	for i = first, last do
-		local groupKey = deferredGroupKeys[i]
-		local callGroup = groupsByKey[groupKey]
-		if not callGroup then
-			local isTrigger = type(groupKey) == "table"
-			callGroup = { isTrigger = isTrigger, name = isTrigger and tostring(groupKey.triggerID) or groupKey }
-			callGroups[#callGroups + 1] = callGroup
-			groupsByKey[groupKey] = callGroup
-		end
-		callGroup[#callGroup + 1] = i
-	end
-	return callGroups, groupsByKey
+local function addCallGroup(groupKey)
+	local isTrigger = type(groupKey) == "table"
+	local callGroup = {
+		isTrigger = isTrigger,
+		name = isTrigger and tostring(groupKey.triggerID) or groupKey,
+		eventStart = currentEvent and outerEventStart or deferredCount,
+	}
+	nextCallGroups[#nextCallGroups + 1] = callGroup
+	nextGroupsByKey[groupKey] = callGroup
+	return callGroup
 end
 
 local function sortCallGroups(callGroups, areEventsOrdered)
@@ -78,9 +72,8 @@ local function sortCallGroups(callGroups, areEventsOrdered)
 		if a.isTrigger ~= b.isTrigger then
 			return a.isTrigger
 		end
-		local eventStartA, eventStartB = deferredEventStarts[a[1]], deferredEventStarts[b[1]]
-		if areEventsOrdered and eventStartA ~= eventStartB then
-			return eventStartA < eventStartB
+		if areEventsOrdered and a.eventStart ~= b.eventStart then
+			return a.eventStart < b.eventStart
 		end
 		return a.name < b.name
 	end)
@@ -150,6 +143,7 @@ local function runRounds()
 				)
 			)
 			clearDeferredOncePerRound()
+			nextCallGroups, nextGroupsByKey = {}, {}
 			break
 		end
 		if onRoundStarted then
@@ -158,9 +152,10 @@ local function runRounds()
 
 		-- Anything deferred by the calls in this round waits for the next round.
 		local last = deferredCount
-		local callGroups, groupsByKey = groupCalls(first, last)
+		local callGroups = nextCallGroups
+		roundGroups = nextGroupsByKey
+		nextCallGroups, nextGroupsByKey = {}, {}
 		sortCallGroups(callGroups, rounds > 1)
-		roundGroups = groupsByKey
 		for _, callGroup in ipairs(callGroups) do
 			tryDeferredActivations(callGroup)
 		end
@@ -266,10 +261,10 @@ local function deferCall(tryActivate, occurrence, groupKey, func, a, b)
 		return
 	end
 	deferredCount = deferredCount + 1
-	deferredFunctions[deferredCount], deferredGroupKeys[deferredCount] = func, groupKey
-	deferredFirstArguments[deferredCount] = a
+	local callGroup = nextGroupsByKey[groupKey] or addCallGroup(groupKey)
+	callGroup[#callGroup + 1] = deferredCount
+	deferredFunctions[deferredCount], deferredFirstArguments[deferredCount] = func, a
 	deferringEvents[deferredCount] = currentEvent or getNextEvent()
-	deferredEventStarts[deferredCount] = currentEvent and outerEventStart or deferredCount
 	-- PERF: Writing nil to a missing key inserts the key, which is slower than this test.
 	if b ~= nil then
 		deferredSecondArguments[deferredCount] = b
