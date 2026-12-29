@@ -48,10 +48,11 @@ return function(ai)
 	local commanderHome, firstOrders, teams = ai.commanderHome, ai.firstOrders, ai.teams
 	local RandomOwnBuilding, FightTowards, GiveOrderAt = ai.RandomOwnBuilding, ai.FightTowards, ai.GiveOrderAt
 	local ThreatAt, IsReachable, BestTarget, NextPlace = ai.ThreatAt, ai.IsReachable, ai.BestTarget, ai.NextPlace
+	local Look, Seen = ai.Look, ai.Seen
 
 	-- The type of an enemy that is only on radar is not known.
 	function ai.NoticeAircraft(teamID, enemy)
-		if enemy and canFly[spGetUnitDefID(enemy)] and spIsUnitInLos(enemy, allyTeamOf[teamID]) then
+		if enemy and spIsUnitInLos(enemy, allyTeamOf[teamID]) and canFly[spGetUnitDefID(enemy)] then
 			antiAirWanted[teamID] = max(antiAirWanted[teamID], ANTI_AIR.SEEN)
 		end
 	end
@@ -61,6 +62,7 @@ return function(ai)
 		antiAirWanted[teamID] = max(antiAirWanted[teamID], wanted)
 	end
 
+	-- Runs inside of Look, as enemies stand there too.
 	local function IsOwnBaseWithin(unitID, x, z, radius)
 		local allyTeamID = spGetUnitAllyTeam(unitID)
 		local units = spGetUnitsInCylinder(x, z, radius)
@@ -84,19 +86,23 @@ return function(ai)
 			return false
 		end
 		local nearestEnemy = spGetUnitNearestEnemy(unitID, range, true, true, false)
-		if nearestEnemy then
-			local enemyX, _, enemyZ = spGetUnitPosition(nearestEnemy)
-			if stockpiles then
-				if IsOwnBaseWithin(unitID, enemyX, enemyZ, blastRadius) then
-					return false
-				end
-			elseif canFly[spGetUnitDefID(nearestEnemy)] then
-				return false -- the shot goes to the ground below it and would replace the unit's queue
-			end
-			local cmdID = canManualFire and CMD_MANUALFIRE or CMD_ATTACK
-			GiveOrderAt(unitID, cmdID, enemyX, spGetGroundHeight(enemyX, enemyZ), enemyZ, 0)
+		if not nearestEnemy then
+			return false
 		end
-		return nearestEnemy ~= nil
+		local teamID = ai.slotTeamID
+		local enemyX, _, enemyZ, enemyDefID = Seen(teamID, nearestEnemy) -- no type for an unknown radar dot, which is shot at
+		if not (enemyX and enemyZ) then
+			return false
+		elseif stockpiles then
+			if Look(teamID, IsOwnBaseWithin, unitID, enemyX, enemyZ, blastRadius) then
+				return false
+			end
+		elseif canFly[enemyDefID] then
+			return false -- the shot goes to the ground below it and would replace the unit's queue
+		end
+		local cmdID = canManualFire and CMD_MANUALFIRE or CMD_ATTACK
+		GiveOrderAt(unitID, cmdID, enemyX, spGetGroundHeight(enemyX, enemyZ), enemyZ, 0)
+		return true
 	end
 
 	---@alias SimpleAIPlace { x: number, z: number }
@@ -254,8 +260,8 @@ return function(ai)
 		end
 		-- Units that cannot get to any known enemy stay, instead of looking around at home.
 		local knowsEnemy = home.threat >= size and BestTarget(teamID, "air", army.rally.x, army.rally.z, size, 0)
-		if home.threat < size or (not knowsEnemy and viewOf[teamID].seesAll) then
-			return -- too few units, or nothing is left to look for
+		if home.threat < size then
+			return
 		end
 		ai.queriesLeft = ai.queriesLeft - LAUNCH_QUERIES
 		local force, from = 0, nil ---@type number, SimpleAIPlace?
@@ -339,7 +345,7 @@ return function(ai)
 			end
 			army.skip[cell] = ai.slotFrame + LEFT_OUT
 		end
-		local x, z, nextCell = NextPlace(teamID, scout.kind, scout.goal.x, scout.goal.z, math_huge)
+		local x, z, nextCell = NextPlace(teamID, scout.kind, scout.goal.x, scout.goal.z, math_huge, true)
 		scout.cell = nextCell
 		if x then
 			SetGoal(scout, "scout", CMD_MOVE, { x = x, z = z })
@@ -347,8 +353,8 @@ return function(ai)
 	end
 
 	local function NewArmy(teamID)
-		-- A team that sees everything has nothing to scout.
-		local mayScout = not (isDefenderAI[teamID] or ai.isConstructorAI[teamID] or ai.cheatsOf[teamID].seesAll)
+		-- With everything in sight a scout would get a new goal at home in every turn.
+		local mayScout = not (isDefenderAI[teamID] or ai.isConstructorAI[teamID] or ai.seesAll[teamID])
 		local x, _, z = spGetUnitPosition(RandomOwnBuilding(10) or ai.slotUnits[1]) ---@type any, any, any
 		---@class SimpleAIArmy
 		local army = {
@@ -471,12 +477,17 @@ return function(ai)
 		groupOf[unitID], orderOf[unitID], orderedAt[unitID], arrivedAt[unitID] = nil, nil, nil, nil
 	end
 
-	-- Armed enemies in these cells near the base of a team: the place of the most, and the strength of all. Allies know
-	-- each other's start.
+	-- Of an own team or an ally. Allies know each other's start.
+	---@return SimpleAIPlace
+	local function BaseOf(teamID)
+		local start = GG.teamStartPoints and GG.teamStartPoints[teamID] or { Spring.GetTeamStartPosition(teamID) }
+		return armies[teamID] and armies[teamID].base or { x = start[1], z = start[3] }
+	end
+
+	-- Armed enemies in these cells near the base of a team: the place of the most, and the strength of all.
 	---@return table? danger x, z and strength
 	local function EnemiesNear(view, seenCells, teamID)
-		local start = GG.teamStartPoints and GG.teamStartPoints[teamID] or { Spring.GetTeamStartPosition(teamID) }
-		local base = armies[teamID] and armies[teamID].base or { x = start[1], z = start[3] }
+		local base = BaseOf(teamID)
 		local enemyX, enemyZ ---@type number?, number?
 		local strength, strongest = 0, 0
 		for _, cell in ipairs(seenCells) do
@@ -493,8 +504,8 @@ return function(ai)
 
 	local function SetAlarm(teamID, x, z, strength, now)
 		local army = armies[teamID] --[[@as SimpleAIArmy]]
-		local alarm, react = army.alarm, levelOf[teamID].react
-		local answerAt = alarm and alarm.answerAt or react == 0 and now or now + react * random(70, 130) / 100
+		local alarm = army.alarm
+		local answerAt = alarm and alarm.answerAt or now + levelOf[teamID].react * random(70, 130) / 100
 		army.alarm = { x = x, z = z, strength = strength, answerAt = answerAt, last = now }
 	end
 
@@ -539,7 +550,7 @@ return function(ai)
 		end
 	end
 
-	ai.GetAlarm = GetAlarm
+	ai.GetAlarm, ai.BaseOf = GetAlarm, BaseOf
 
 	-- Whether a factory has to build a scout now. "Yes" counts as the order for it.
 	function ai.WantsScout(teamID, factoryDefID)

@@ -246,7 +246,7 @@ describe("SimpleAI's knowledge of dangerous metal spots", function()
 			local game, open = newGame()
 			game.add(OTHER_BUILDER, { defID = defID, team = TEAM, x = near.x + 700, z = 1000 })
 			game.ai.slotFrame = 30
-			game.remove(OTHER_BUILDER, ENEMY, TANK)
+			game.remove(OTHER_BUILDER, ENEMY)
 			assert.are.equal(far, select(2, open()))
 			game.ai.slotFrame = 30 + DANGER_FRAMES - 1
 			assert.are.equal(far, select(2, open()))
@@ -265,7 +265,7 @@ describe("SimpleAI's knowledge of dangerous metal spots", function()
 		it("does not come from the loss of " .. name, function()
 			local game, open = newGame()
 			game.add(OTHER_BUILDER, { defID = case.defID, team = TEAM, x = case.x or near.x, z = 1000 })
-			game.remove(OTHER_BUILDER, case.attacker, TANK)
+			game.remove(OTHER_BUILDER, case.attacker)
 			assert.are.equal(near, select(2, open()))
 		end)
 	end
@@ -274,57 +274,46 @@ describe("SimpleAI's knowledge of dangerous metal spots", function()
 		local game, open = newGame()
 		for i = 0, 8 do
 			game.add(OTHER_BUILDER, { defID = CONSTRUCTOR, team = TEAM, x = i == 0 and near.x or 7000, z = 1000 })
-			game.remove(OTHER_BUILDER, ENEMY, TANK)
+			game.remove(OTHER_BUILDER, ENEMY)
 			assert.are.equal(i < 8 and far or near, select(2, open()))
 		end
 	end)
 
+	-- With the scan that a game has run since.
 	for name, case in pairs({
 		["an armed enemy in sight"] = { defID = TANK, seenBy = "los", expected = far },
-		["one 500 elmos away"] = { defID = TANK, seenBy = "los", z = 1500, expected = far },
-		["one further away"] = { defID = TANK, seenBy = "los", z = 1501, expected = near },
-		["one on radar that was seen before"] = { defID = TANK, seenBy = "radar", expected = far },
-		["one on radar that nobody knows"] = { defID = TANK, seenBy = "dot", expected = near },
-		["a turret that was seen before"] = { defID = TURRET, isKnown = true, expected = far },
+		["one further away"] = { defID = TANK, seenBy = "los", z = 2100, expected = near },
+		["one on radar that nobody knows"] = { defID = TANK, seenBy = "dot", expected = far },
 		["a turret that nobody has seen"] = { defID = TURRET, expected = near },
-		["a tank that was seen before"] = { defID = TANK, isKnown = true, expected = near },
-		["an unarmed enemy"] = { defID = SOLAR, seenBy = "los", expected = near },
+		["one that nobody has seen, for a team that sees all"] = { defID = TURRET, seesAll = true, expected = far },
+		["an unarmed building next to it"] = { defID = SOLAR, seenBy = "los", z = 900, expected = far },
 		["an aircraft"] = { defID = PLANE, seenBy = "los", expected = near },
 		["an armed ally"] = { defID = TANK, team = ALLY, seenBy = "los", expected = near },
 	}) do
 		it("leads to the " .. (case.expected == near and "nearest" or "next") .. " spot with " .. name, function()
-			local game, open = newGame()
+			local game, open = newGame({ modOptions = { simpleai_fullsight = case.seesAll } })
+			local seenBy = { [0] = case.seenBy }
 			game.units[9] = {
 				defID = case.defID,
 				team = case.team or ENEMY,
 				x = near.x,
 				z = case.z or 1300,
-				seenBy = { [0] = case.seenBy },
-				knownBy = { [0] = case.isKnown },
+				seenBy = seenBy,
 			}
+			for frame = 1, 10 do
+				game.frame = frame
+				game.ai.StepScan(frame)
+			end
 			assert.are.equal(case.expected, select(2, open()))
 		end)
 	end
-
-	-- The engine adds a bit for each state whose changes a script has blocked.
-	it("reads the four states of a unit, whatever else the engine tells with them", function()
-		local game, open = newGame({
-			spring = {
-				GetUnitLosState = function()
-					return 16 + 2
-				end,
-			},
-		})
-		game.units[9] = { defID = TANK, team = ENEMY, x = near.x, z = 1000, seenBy = { [0] = "dot" } }
-		assert.are.equal(near, select(2, open()))
-	end)
 
 	it("counts on a metal map as well", function()
 		local game, open = newGame({ metalSpots = false })
 		local place = open() --[[@as table]]
 		assert.is_true(math.abs(place.x - 1000) < 512 and math.abs(place.z - 1000) < 512)
 		game.add(OTHER_BUILDER, { defID = CONSTRUCTOR, team = TEAM, x = 1000, z = 1000 })
-		game.remove(OTHER_BUILDER, ENEMY, TANK)
+		game.remove(OTHER_BUILDER, ENEMY)
 		for _ = 1, 20 do
 			place = open() --[[@as table]]
 			assert.is_true((place.x - 1000) ^ 2 + (place.z - 1000) ^ 2 >= 800 ^ 2)
@@ -342,6 +331,86 @@ describe("SimpleAI's knowledge of dangerous metal spots", function()
 			local alarm = { x = case.x, z = 1000, strength = 100, answerAt = case.answerAt, last = 0 }
 			game.ai.armies[TEAM] = { alarm = alarm } --[[@as SimpleAIArmy]]
 			assert.are.equal(case.expected, select(2, open()), name)
+		end
+	end)
+end)
+
+-- The stub world stops with an error when such a team reads an enemy that it does not see.
+describe("SimpleAI's metal spots, for a team that does not see all,", function()
+	local function extractorAt(spot, seenBy)
+		return { defID = MEX, team = ENEMY, x = spot.x + 8, z = spot.z, seenBy = { [0] = seenBy } }
+	end
+
+	it("are free under an enemy extractor that it has not seen, and taken once it has", function()
+		local game, open = newGame()
+		local extractor = extractorAt(near)
+		game.add(5, extractor)
+		assert.are.equal(near, select(2, open()))
+		extractor.seenBy[0] = "dot"
+		assert.are.equal(near, select(2, open()))
+		extractor.seenBy[0] = "los"
+		assert.are.equal(far, select(2, open()))
+		extractor.seenBy[0] = nil
+		assert.are.equal(far, select(2, open())) -- it does not forget
+	end)
+
+	it("are not free under it with the mod option for full sight", function()
+		local game, open = newGame({ modOptions = { simpleai_fullsight = true } })
+		game.add(5, extractorAt(near))
+		assert.are.equal(far, select(2, open()))
+	end)
+
+	it("are free although the enemy team knows of its own extractor there", function()
+		local teams = { [TEAM] = "SimpleAI", [ALLY] = "", [ENEMY] = "SimpleAI" }
+		local game, open = newGame({ teams = teams })
+		game.add(5, extractorAt(near))
+		game.add(OTHER_BUILDER, { defID = CONSTRUCTOR, team = ENEMY, x = 1000, z = 1100 })
+		assert.are.equal(far, select(2, game.ai.OpenSpot(ENEMY, OTHER_BUILDER)))
+		assert.are.equal(near, select(2, open()))
+	end)
+
+	it("are tested with what the team sees", function()
+		local game, open ---@type SimpleAISpotsGame, fun(): table?, table?
+		game, open = newGame({
+			isBlockedAt = function()
+				return game.readTeam ~= TEAM -- as by a building out of its sight
+			end,
+		})
+		assert.are.equal(near, select(2, open()))
+	end)
+
+	-- near is in the third column of cells and in the second row, far in the sixth column.
+	for name, case in pairs({
+		["a building without weapons in its cell"] = { fact = "worth", x = 1100, expected = far },
+		["one in the next cell"] = { fact = "worth", x = 900, expected = near },
+		["a turret in the next cell"] = { fact = "fixed", x = 900, expected = far },
+		["armed units in the next cell"] = { fact = "mobile", x = 1700, expected = far },
+		["armed units two cells away"] = { fact = "mobile", x = 400, expected = near },
+	}) do
+		it("lead to the " .. (case.expected == near and "nearest" or "next") .. " one with " .. name, function()
+			local game, open = newGame()
+			game.ai.viewOf[TEAM][case.fact][game.ai.CellAt(case.x, 1000)] = 100
+			assert.are.equal(case.expected, select(2, open()))
+		end)
+	end
+
+	it("are no other ones because of enemies that nobody sees", function()
+		for _, defID in ipairs({ TANK, TURRET, PLANE, MEX, SOLAR }) do
+			local game, open = newGame()
+			game.add(9, { defID = defID, team = ENEMY, x = near.x + 100, z = 1000 })
+			assert.are.equal(near, select(2, open()))
+		end
+	end)
+
+	it("are places outside of the cells with known enemies on a metal map", function()
+		local game, open = newGame({ metalSpots = false })
+		game.add(9, { defID = TURRET, team = ENEMY, x = 1300, z = 1300 })
+		local place = open() --[[@as table]]
+		assert.is_true(math.abs(place.x - 1000) < 512 and math.abs(place.z - 1000) < 512)
+		game.ai.viewOf[TEAM].worth[game.ai.CellAt(1000, 1000)] = 100
+		for _ = 1, 20 do
+			place = open() --[[@as table]]
+			assert.are_not.equal(game.ai.CellAt(1000, 1000), game.ai.CellAt(place.x, place.z))
 		end
 	end)
 end)
@@ -416,13 +485,13 @@ end)
 describe("SimpleAI's constructor", function()
 	---@return SimpleAISpotsGame game
 	---@return fun(): table[] visit the orders that it gives because of enemies
-	local function newMeeting(enemies)
+	local function newMeeting(enemies, seesAll)
 		local units = { [BUILDER] = { defID = CONSTRUCTOR, team = TEAM, x = 4000, z = 4000 } }
 		for i, enemy in ipairs(enemies) do
 			enemy.team, enemy.seenBy = ENEMY, enemy.seenBy or { [0] = "los" }
 			units[10 + i] = enemy
 		end
-		local game = newGame({ units = units, metalSpots = {} })
+		local game = newGame({ units = units, metalSpots = {}, seesAll = { [TEAM] = seesAll } })
 		return game,
 			function()
 				local before, orders = #game.orders, {}
@@ -464,9 +533,61 @@ describe("SimpleAI's constructor", function()
 	end)
 
 	it("does not reclaim a building next to a turret, but walks away from the turret", function()
-		local _, visit = newMeeting({ { defID = SOLAR, x = 4100, z = 4000 }, { defID = TURRET, x = 4000, z = 4400 } })
+		local game, visit =
+			newMeeting({ { defID = SOLAR, x = 4100, z = 4000 }, { defID = TURRET, x = 4000, z = 4400 } })
 		assert.are.same({ { CMD_MOVE, 4000, 50, 3500 } }, visit())
+		assert.near(100 - 1 - 3 / 10, game.ai.queriesLeft, 1e-3) -- a look at three units
 	end)
+
+	-- An enemy at 4300, 4400 makes it walk to 3700, 3600.
+	for name, case in pairs({
+		["walks away from a radar dot of unknown type"] = { { { defID = MEDIC, seenBy = "dot" } }, CMD_MOVE },
+		["reclaims an unarmed enemy of known type on radar"] = { { { defID = MEDIC, seenBy = "radar" } }, CMD_RECLAIM },
+		["walks away from an armed enemy behind an unarmed one"] = {
+			{ { defID = TANK, seenBy = "los" }, { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 } },
+			CMD_MOVE,
+		},
+		["walks away from one that was seen before and is on radar"] = {
+			{ { defID = TANK, seenBy = "radar" }, { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 } },
+			CMD_MOVE,
+		},
+		["reclaims an unarmed enemy next to an armed one that nobody sees"] = {
+			{ { defID = MEDIC, seenBy = "los" }, { defID = TANK, x = 4100, z = 4000 } },
+			CMD_RECLAIM,
+		},
+		["walks away from an armed enemy that only full sight shows, behind an unarmed one"] = {
+			{ { defID = TANK }, { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 } },
+			CMD_MOVE,
+			seesAll = true,
+		},
+		["reclaims an unarmed enemy in front of a dot"] = {
+			{ { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 }, { defID = TANK, seenBy = "dot" } },
+			CMD_RECLAIM,
+		},
+		["reclaims an unarmed enemy below an armed aircraft"] = {
+			{ { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 }, { defID = PLANE, seenBy = "los" } },
+			CMD_RECLAIM,
+		},
+		["reclaims an unarmed enemy that has an armed one more than 500 elmos away from the builder"] = {
+			{
+				{ defID = MEDIC, seenBy = "los", x = 4100, z = 4000 },
+				{ defID = TANK, seenBy = "los", x = 4501, z = 4000 },
+			},
+			CMD_RECLAIM,
+		},
+		["goes on with its work next to an enemy that nobody sees"] = { { { defID = TANK } } },
+	}) do
+		it(name, function()
+			local enemies = {}
+			for i, enemy in ipairs(case[1]) do
+				local x, z = enemy.x or 4300, enemy.z or 4400
+				enemies[i] = { defID = enemy.defID, x = x, z = z, seenBy = { [0] = enemy.seenBy } }
+			end
+			local _, visit = newMeeting(enemies, case.seesAll)
+			local answers = { [CMD_MOVE] = { CMD_MOVE, 3700, 50, 3600 }, [CMD_RECLAIM] = { CMD_RECLAIM, 11 } }
+			assert.are.same({ answers[case[2]] }, visit())
+		end)
+	end
 
 	it("goes on with what it was told about an enemy when the time of its guard is over", function()
 		for _, defID in ipairs({ TANK, MEDIC }) do

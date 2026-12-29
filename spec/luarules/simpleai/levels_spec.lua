@@ -1,20 +1,21 @@
--- luarules/simpleai/levels.lua: which level a team plays at, its cheats, and the names and scenarios that rely on both
+-- luarules/simpleai/levels.lua: which level a team plays at, whether it sees all, and the names and scenarios of SimpleAI
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
 local PLAIN_NAMES = { "SimpleAI", "SimpleDefenderAI", "SimpleConstructorAI" }
-local LEVEL_NAMES = { SimpleAIEasy = "easy", SimpleAIHard = "hard", SimpleCheaterAI = "hard" }
+local LEVEL_NAMES = { SimpleAIEasy = "easy", SimpleAIHard = "hard" }
 
 ---@param luaAI string|false of team 1, next to a human team 0; false for an AI on a player's machine
 ---@param teamKey string?
 ---@param option string?
+---@param fullSight boolean? the other mod option
 ---@return SimpleAIContext ai
 ---@return table gadget
-local function loadTeam(luaAI, teamKey, option)
+local function loadTeam(luaAI, teamKey, option, fullSight)
 	local game = SimpleAISupport.load({
 		teams = { [0] = "", [1] = luaAI },
 		teamKeys = { [1] = { simpleai_level = teamKey } },
-		modOptions = { simpleai_level = option },
+		modOptions = { simpleai_level = option, simpleai_fullsight = fullSight },
 	})
 	return assert(game.ai), game.gadget
 end
@@ -40,25 +41,25 @@ describe("SimpleAI's levels", function()
 			end
 			assert.are.same(fields, rowFields, name)
 		end
-		assert.are.same({ easy = true, normal = true, hard = true, classic = true }, names)
+		assert.are.same({ easy = true, normal = true, hard = true }, names)
 	end)
 
-	-- Played values: a change of one asks for new games, those of the scenarios for classic.
+	-- Played values: a change of one asks for new games.
 	local HUGE = math.huge
 	for dial, values in pairs({
-		slip = { 0.25, 0.1, 0, 0.8 },
-		builders = { 2, 6, 6, 30 },
-		builderIncome = { 5, 8, 8, 3 },
-		overflow = { 0.8, 0.3, 0.3, 0.24 },
-		factoryIncome = { 25, 12, 8, 13 },
-		pause = { 300, 45, 0, 0 },
-		extractors = { 0.25, 1, HUGE, HUGE },
-		nano = { HUGE, 12, 8, 60 },
-		defence = { 0.6, 0.35, 0.25, 2 },
+		slip = { 0.25, 0.1, 0 },
+		builders = { 2, 6, 6 },
+		builderIncome = { 5, 8, 5 },
+		overflow = { 0.8, 0.3, 0.3 },
+		factoryIncome = { 25, 12, 8 },
+		pause = { 300, 45, 0 },
+		extractors = { 0.25, 1, HUGE },
+		nano = { HUGE, 12, 12 },
+		defence = { 0.6, 0.35, 0.25 },
 	}) do
-		it("give the dial " .. dial .. " its value for easy, normal, hard and classic", function()
+		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
 			local rows = loadTeam("SimpleAI").LEVELS
-			assert.are.same(values, { rows.easy[dial], rows.normal[dial], rows.hard[dial], rows.classic[dial] })
+			assert.are.same(values, { rows.easy[dial], rows.normal[dial], rows.hard[dial] })
 		end)
 	end
 
@@ -85,7 +86,7 @@ describe("SimpleAI's levels", function()
 
 	it("follow the key of the team before all else", function()
 		for luaAI in pairs(LEVEL_NAMES) do
-			assert.are.equal("classic", levelName(luaAI, "classic", "normal"), luaAI)
+			assert.are.equal("normal", levelName(luaAI, "normal", "easy"), luaAI)
 		end
 		for _, luaAI in ipairs(PLAIN_NAMES) do
 			assert.are.equal("easy", levelName(luaAI, "easy", "hard"), luaAI)
@@ -101,13 +102,13 @@ describe("SimpleAI's levels", function()
 	it("belong to one team each, and to no team of others", function()
 		local ai = SimpleAISupport.load({
 			teams = { [0] = "", [1] = "SimpleAI", [2] = "SimpleAI", [3] = "SimpleAIEasy", [4] = "RaptorsAI" },
-			teamKeys = { [0] = { simpleai_level = "hard" }, [2] = { simpleai_level = "classic" } },
+			teamKeys = { [0] = { simpleai_level = "hard" }, [2] = { simpleai_level = "hard" } },
 		}).ai
 		local names = {}
 		for teamID, level in pairs(ai.levelOf) do
 			names[teamID] = level.name
 		end
-		assert.are.same({ [1] = "normal", [2] = "classic", [3] = "easy" }, names)
+		assert.are.same({ [1] = "normal", [2] = "hard", [3] = "easy" }, names)
 	end)
 
 	it("are hard for an adopted team, until it is released", function()
@@ -116,7 +117,7 @@ describe("SimpleAI's levels", function()
 		assert.are.equal("hard", ai.levelOf[1].name)
 		ai.ReleaseTeam(1)
 		assert.are.same({}, ai.levelOf)
-		assert.are.same({}, ai.cheatsOf)
+		assert.are.same({}, ai.seesAll)
 	end)
 end)
 
@@ -137,104 +138,83 @@ describe("SimpleAI's names", function()
 		end
 	end)
 
-	it("are Lua AIs of the game, the one of the scenarios too", function()
+	it("are Lua AIs of the game, and no other Lua AI is one of them", function()
+		local names = { unpack(PLAIN_NAMES) }
+		for luaAI in pairs(LEVEL_NAMES) do
+			names[#names + 1] = luaAI
+		end
 		local listed = {}
 		for _, luaAI in ipairs(VFS.Include("luaai.lua")) do
-			listed[luaAI.name] = true
+			listed[#listed + 1] = luaAI.name:find("^Simple") and luaAI.name or nil
 		end
-		for _, name in ipairs({ "SimpleAI", "SimpleDefenderAI", "SimpleConstructorAI", "SimpleCheaterAI" }) do
-			assert.is_true(listed[name], name)
+		table.sort(names)
+		table.sort(listed)
+		assert.are.same(names, listed)
+	end)
+end)
+
+describe("SimpleAI's full sight", function()
+	it("comes from the mod option alone, for every name and at every level", function()
+		for _, isOn in ipairs({ true, false }) do
+			for _, choice in ipairs({ {}, { "easy" }, { "hard" }, { nil, "hard" } }) do
+				for _, luaAI in ipairs({ "SimpleAIEasy", "SimpleAIHard", unpack(PLAIN_NAMES) }) do
+					assert.are.equal(isOn, loadTeam(luaAI, choice[1], choice[2], isOn).seesAll[1], luaAI)
+				end
+			end
+		end
+		assert.is_false(loadTeam("SimpleAI").seesAll[1]) -- also without the option in the start script
+	end)
+
+	it("comes to an adopted team as well, which keeps its level", function()
+		for _, isOn in ipairs({ true, false }) do
+			local ai = loadTeam(false, nil, nil, isOn)
+			ai.AdoptTeam(1)
+			assert.are.same({ isOn, "hard" }, { ai.seesAll[1], ai.levelOf[1].name })
 		end
 	end)
 end)
 
-describe("SimpleAI's cheats", function()
-	local COMMANDER, TANK = 1, 2
+-- support.lua raises an error for each resource that a team is given.
+describe("SimpleAI without free resources", function()
+	local COMMANDER, SOLAR = SimpleAISupport.COMMANDER, SimpleAISupport.SOLAR
+	local TEAM, ENEMY, DGUN = 0, 1, 105
 
-	it("are all on for a SimpleAI team of any name", function()
-		local all = { gift = true, dgunEnergy = true, seesAll = true }
-		for _, luaAI in ipairs(PLAIN_NAMES) do
-			assert.are.same(all, loadTeam(luaAI).cheatsOf[1], luaAI)
-		end
-		for luaAI in pairs(LEVEL_NAMES) do
-			assert.are.same(all, loadTeam(luaAI, "classic").cheatsOf[1], luaAI)
-		end
-	end)
-
-	it("leave an adopted team without free resources", function()
-		local ai = loadTeam(false)
-		ai.AdoptTeam(1)
-		assert.are.same({ gift = false, dgunEnergy = false, seesAll = true }, ai.cheatsOf[1])
-	end)
-
-	-- Team 0 is a real SimpleAI team or an adopted one, with a tenth of its storage. Its commander, unit 1, stands next to
-	-- the enemies 8 and 9.
-	local function loadPoorTeam(isAdopted)
-		local world = { given = {}, dgunned = {} }
-		local units = { [1] = { COMMANDER, 0, 1000 }, [8] = { TANK, 2, 1100 }, [9] = { TANK, 2, 1150 } }
+	-- The commander stands next to two unarmed enemies, which are no reason to walk away.
+	---@return integer shots ordered in the first ten seconds
+	local function shotsWith(energy, luaAI, fullSight)
+		local seenBy = { [TEAM] = "los" }
 		local game = SimpleAISupport.load({
-			teams = { [0] = isAdopted and "" or "SimpleAI" },
-			singlePlayer = true,
-			spring = {
-				GetTeamResources = function()
-					return 100, 1000
-				end,
-				SetTeamResource = function(_, resource, amount)
-					world.given[resource] = amount
-				end,
-				GetUnitDefID = function(unitID)
-					return units[unitID][1]
-				end,
-				GetUnitTeam = function(unitID)
-					return units[unitID][2]
-				end,
-				GetUnitPosition = function(unitID)
-					return units[unitID][3], 0, 1000
-				end,
-				GetUnitHealth = function()
-					return 100, 100
-				end,
-				GetUnitNearestEnemy = function()
-					return 8
-				end,
-				GetUnitsInCylinder = function()
-					return { 1, 8, 9 }
-				end,
-				GetUnitCurrentCommand = function() end,
-				GiveOrderToUnit = function(_, cmdID, target)
-					if cmdID == 105 then
-						world.dgunned[#world.dgunned + 1] = target
-					end
-				end,
+			teams = { [TEAM] = luaAI, [ENEMY] = "" },
+			teamKeys = { [TEAM] = { simpleai_gift = "2" } }, -- of an earlier version
+			modOptions = { simpleai_fullsight = fullSight },
+			unitDefs = SimpleAISupport.BUILDER_DEFS,
+			metalSpots = {},
+			units = {
+				[1] = { defID = COMMANDER, team = TEAM, x = 2000, z = 2000, commands = 1 },
+				[50] = { defID = SOLAR, team = ENEMY, x = 2100, z = 2000, seenBy = seenBy },
+				[51] = { defID = SOLAR, team = ENEMY, x = 2150, z = 2000, seenBy = seenBy },
 			},
 		})
 		local ai = assert(game.ai)
-		if isAdopted then
-			ai.AdoptTeam(0)
+		game.gadget:Initialize()
+		if not luaAI then
+			ai.AdoptTeam(TEAM)
 		end
 		ai.SimpleManualFireDefs[COMMANDER] = { 250, 1, true, nil, 0, 500 }
-		world.ai, world.gadget = ai, game.gadget
-		return world
+		local resources = game.resources[TEAM]
+		resources.energy.stock, resources.metal.stock = energy, 0
+		game.run(0, 299)
+		assert.are.same({ energy, 0 }, { resources.energy.stock, resources.metal.stock })
+		return #table.filterArray(game.orders, function(order)
+			return order.cmdID == DGUN
+		end)
 	end
 
-	for _, isAdopted in ipairs({ false, true }) do
-		local team = isAdopted and "an adopted team" or "a real team"
-		it("decide about free resources, whether it is adopted or not: " .. team, function()
-			for _, isGifted in ipairs({ true, false }) do
-				local world = loadPoorTeam(isAdopted)
-				world.ai.cheatsOf[0] = { gift = isGifted, dgunEnergy = not isGifted, seesAll = false }
-				world.gadget:GameFrame(0)
-				assert.are.same(isGifted and { m = 103, e = 103 } or {}, world.given)
-			end
-		end)
-
-		it("decide about free d-gun shots, whether it is adopted or not: " .. team, function()
-			for _, isFree in ipairs({ true, false }) do
-				local world = loadPoorTeam(isAdopted)
-				world.ai.cheatsOf[0] = { gift = not isFree, dgunEnergy = isFree, seesAll = false }
-				world.ai.CareForCommander(1, 0)
-				assert.are.same(isFree and { e = 900 } or {}, world.given)
-				assert.are.same(isFree and { 8, 9 } or {}, world.dgunned)
+	for name, luaAI in pairs({ ["a real team"] = "SimpleAIHard", ["an adopted team"] = false }) do
+		it("gives a commander no shot that it cannot pay for: " .. name, function()
+			for _, fullSight in ipairs({ true, false }) do
+				assert.are.equal(0, shotsWith(499, luaAI, fullSight))
+				assert.is_true(shotsWith(500, luaAI, fullSight) > 0)
 			end
 		end)
 	end
@@ -256,25 +236,19 @@ describe("Scenarios with SimpleAI", function()
 		return found
 	end
 
-	-- The share of the free metal keeps each near the strength it had before SimpleAI had levels.
-	for number, played in pairs({
-		["008"] = { teams = 1, gift = "0.6" },
-		["015"] = { teams = 7, gift = "1.2" },
-		["017"] = { teams = 5, gift = "1.5" },
-	}) do
-		it("play every AI team with the cheating one at the classic level, scenario " .. number, function()
+	for number, count in pairs({ ["008"] = 1, ["015"] = 7, ["017"] = 5 }) do
+		it("play every AI team with a SimpleAI that the game has, on teams of the script: " .. number, function()
+			local listed = {}
+			for _, luaAI in ipairs(VFS.Include("luaai.lua")) do
+				listed[luaAI.name] = true
+			end
 			local script = VFS.Include("singleplayer/scenarios/scenario" .. number .. ".lua").startscript
-			local teams, isAITeam, count = sections(script, "team"), {}, 0
+			local teams, isAITeam = sections(script, "team"), {}
 			for _, luaAI in pairs(sections(script, "ai")) do
-				assert.are.equal("SimpleCheaterAI", luaAI.shortname)
-				isAITeam[tonumber(luaAI.team)] = true
+				assert.is_true(listed[luaAI.shortname] and luaAI.shortname:find("^SimpleAI") ~= nil)
+				isAITeam[tonumber(luaAI.team)] = teams[tonumber(luaAI.team)] ~= nil
 			end
-			for teamID, team in pairs(teams) do
-				count = count + (isAITeam[teamID] and 1 or 0)
-				assert.are.equal(isAITeam[teamID] and "classic" or nil, team.simpleai_level, "team " .. teamID)
-				assert.are.equal(isAITeam[teamID] and played.gift or nil, team.simpleai_gift, "team " .. teamID)
-			end
-			assert.are.equal(played.teams, count)
+			assert.are.equal(count, table.count(isAITeam))
 		end)
 	end
 end)

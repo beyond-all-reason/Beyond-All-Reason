@@ -14,7 +14,7 @@ return function(ai)
 
 	local INCOME = {
 		LOWEST = 5, -- metal per second that a poorer team is taken to have
-		SMOOTHING = 10, -- seconds over which wreckage and free metal are averaged
+		SMOOTHING = 10, -- seconds over which wreckage is averaged
 		READ_FRAMES = 60, -- the engine adds up what is spent once per second
 	}
 
@@ -28,6 +28,7 @@ return function(ai)
 		LOW = 0.15, -- share of the storage below which it wants more in any case, with one builder on the way at a time
 		HIGH = 0.85, -- share of the storage above which it wants no more, and converters may use it up
 		PAY_SECONDS = 20, -- of the income that a generator may cost besides what is stored
+		SHOTS = 1.2, -- of its commander's d-gun that a team keeps in stock
 	}
 
 	-- What a thing should cost, in seconds of the metal income.
@@ -54,6 +55,7 @@ return function(ai)
 
 	local spGiveOrderToUnit = Spring.GiveOrderToUnit
 	local spGetGroundHeight = Spring.GetGroundHeight
+	local spGetUnitDefID = Spring.GetUnitDefID
 	local spGetUnitPosition = Spring.GetUnitPosition
 	local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 	local spGetTeamInfo = Spring.GetTeamInfo
@@ -68,6 +70,7 @@ return function(ai)
 	local GiveOrderAt, IsCareful, IsNearHome, MoveHome = ai.GiveOrderAt, ai.IsCareful, ai.IsNearHome, ai.MoveHome
 	local FitsDepth, IsAllowed, SimpleBuildOrder = ai.FitsDepth, ai.IsAllowed, ai.SimpleBuildOrder
 	local teams, levelOf, CountUnit = ai.teams, ai.levelOf, ai.CountUnit
+	local aiCommanders, SimpleManualFireDefs = ai.aiCommanders, ai.SimpleManualFireDefs
 	local SetPlan, searchRing, GetAlarm = ai.SetPlan, ai.searchRing, ai.GetAlarm
 	local mainFactory, sinceConstructor, constructorOf = ai.mainFactory, ai.sinceConstructor, ai.constructorOf
 	local factoryKind, isAdvancedFactory = ai.factoryKind, ai.isAdvancedFactory
@@ -76,7 +79,7 @@ return function(ai)
 	local kindRanks ---@type table<string, integer> by the ground of the map, which can move at the start of the game
 
 	-- Returns the income, all that ever came in, the share of the storage that is full, and the stock.
-	-- The income of the engine leaves out free resources and what allies send.
+	-- The income of the engine leaves out what allies send.
 	local function ReadResource(teamID, resource, lastIncome, lastTotal, seconds)
 		local stock, storage, _, income = spGetTeamResources(teamID, resource)
 		local used, _, excess, _, sent = spGetTeamResourceStats(teamID, resource)
@@ -99,8 +102,10 @@ return function(ai)
 		team.readFrame = frame
 		team.metalIncome, team.metalTotal, team.metalShare =
 			ReadResource(teamID, "metal", team.metalIncome, team.metalTotal, seconds)
+		local energyBefore = team.energyStock
 		team.energyIncome, team.energyTotal, team.energyShare, team.energyStock =
 			ReadResource(teamID, "energy", team.energyIncome, team.energyTotal, seconds)
+		team.isEnergyFalling = team.energyStock < energyBefore
 
 		local overflows = team.metalShare > levelOf[teamID].overflow and team.energyShare > OVERFLOW.ENERGY
 		team.overflowSince = overflows and (team.overflowSince or frame) or nil
@@ -118,8 +123,8 @@ return function(ai)
 	end
 
 	-- The builder that asks for a project, the same table each time: unitID, unitDefID, teamID, team, income (at least
-	-- INCOME.LOWEST), energyBonus, groundHeight, home (when it has to stay near), isOpening, leftOut (its leftOutNeeds), and
-	-- for an extractor its place and spot.
+	-- INCOME.LOWEST), energyBonus, groundHeight, home (when it has to stay near), isOpening, leftOut (its leftOutNeeds),
+	-- maxEnergy (that its project may cost), and for an extractor its place and spot.
 	local visit = {} ---@type table<string, any>
 
 	-- The option with the highest score that suits the ground at the builder and the income of its team.
@@ -128,6 +133,7 @@ return function(ai)
 		for i = 1, #options do
 			local unitDefID = options[i]
 			local isPossible = buildValue[unitDefID] <= COST_SECONDS.MOST * visit.income
+				and energyCost[unitDefID] <= visit.maxEnergy
 				and FitsDepth(unitDefID, visit.groundHeight)
 				and IsAllowed(unitDefID, visit.unitDefID)
 			local score = isPossible and Score(unitDefID) or 0
@@ -206,6 +212,19 @@ return function(ai)
 		radar = { "radars", Cheapness },
 	}
 
+	-- What the team should have in stock for the d-gun of its commander.
+	local function DgunEnergy(teamID)
+		local price = 0
+		for commanderID, ownerID in pairs(aiCommanders) do -- the order does not matter
+			local commanderDefID = spGetUnitDefID(commanderID) --[[@as integer]]
+			local manualFire = SimpleManualFireDefs[commanderDefID]
+			if manualFire and ownerID == teamID then
+				price = max(price, manualFire[6])
+			end
+		end
+		return ENERGY.SHOTS * price
+	end
+
 	local has, wants = {}, {} ---@type table<SimpleAINeed, number>, table<SimpleAINeed, number>
 
 	-- Turrets by their metal, energy per second, all else by number. What the builders are on the way to counts as there.
@@ -226,14 +245,17 @@ return function(ai)
 		wants.factory = factories + ((factories < 1 or overflows) and 1 or 0)
 		wants.antiAir = antiAirWanted[teamID]
 		wants.extractor = frame < team.noSpotUntil and 0 or visit.isOpening and OPENING.EXTRACTORS or math_huge
+		local dgunEnergy = DgunEnergy(teamID)
+		local isShort = team.energyStock < dgunEnergy
+		visit.maxEnergy = isShort and team.isEnergyFalling and dgunEnergy or math_huge
 		-- The sum of the planned ones can keep a tiny rest.
 		wants.energy = visit.isOpening and OPENING.ENERGY
-			or team.energyShare > ENERGY.HIGH and 0
-			or team.energyShare < ENERGY.LOW and team.planned.energy < 1 and math_huge
+			or not isShort and team.energyShare > ENERGY.HIGH and 0
+			or (isShort or team.energyShare < ENERGY.LOW) and team.planned.energy < 1 and math_huge
 			or ENERGY.PER_METAL * income + ENERGY.PER_EXTRACTOR * extractors
 		wants.nano = floor(team.metalIncome / level.nano)
 		-- After the free metal spots, with one builder on the way at a time.
-		wants.converter = team.energyShare > ENERGY.HIGH and 1 or 0
+		wants.converter = not isShort and team.energyShare > ENERGY.HIGH and 1 or 0
 		wants.turret = level.defence * (0.8 + 0.4 * team.character / 1000) * team.armyMetalBuilt
 		wants.radar = 1
 	end
@@ -327,9 +349,10 @@ return function(ai)
 		local x, _, z = spGetUnitPosition(unitID)
 		---@cast x number
 		---@cast z number
-		-- Careful and retreating commanders stay near their team's home.
+		-- Careful and retreating commanders stay near their team's home, and all while it is not where they started.
 		local isCommander = SimpleCommanderDefs[unitDefID] ---@type integer?
-		local staysHome = isCommander and (commanderRetreats[unitID] or IsCareful(teamID))
+		local hasMoved = commanderHome[teamID] ~= ai.commanderStart[teamID]
+		local staysHome = isCommander and (hasMoved or commanderRetreats[unitID] or IsCareful(teamID))
 		local home = staysHome and commanderHome[teamID] or nil
 		if home and not IsNearHome(home, x, z) then
 			areaWorkEnds[unitID] = nil

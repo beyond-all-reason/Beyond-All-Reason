@@ -2,7 +2,6 @@
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
-local HONEST, SEES_ALL = SimpleAISupport.HONEST, SimpleAISupport.SEES_ALL
 local TANK, FACTORY, TURRET = SimpleAISupport.TANK, SimpleAISupport.FACTORY, SimpleAISupport.TURRET
 local PLANE, COMMANDER, WALL = SimpleAISupport.PLANE, SimpleAISupport.COMMANDER, SimpleAISupport.WALL
 local MEDIC, MEX = SimpleAISupport.MEDIC, SimpleAISupport.MEX -- unarmed
@@ -35,7 +34,6 @@ end
 ---@return SimpleAIView view of team 0
 local function load(setup)
 	setup.teams = setup.teams or { [0] = "SimpleAI", [1] = "" }
-	setup.cheats = setup.cheats or { [0] = HONEST }
 	setup.unitDefs = SimpleAISupport.UNIT_DEFS
 	setup.metalSpots = {}
 	local alarms = {}
@@ -116,7 +114,7 @@ describe("SimpleAI's sight", function()
 	end)
 
 	it("reads directly for a team that sees all", function()
-		local game = load({ cheats = { [0] = SEES_ALL }, units = { [4] = unit(TANK, 700, 800) } })
+		local game = load({ seesAll = { [0] = true }, units = { [4] = unit(TANK, 700, 800) } })
 		assert.are.same({ 700, 0, 800, TANK }, { game.ai.Seen(0, 4) })
 		assert.are.equal(0, game.lookCount)
 	end)
@@ -287,7 +285,7 @@ describe("SimpleAI's memory", function()
 
 	it("sees every cell and every building at each scan of a team that sees all", function()
 		local game, view = load({
-			cheats = { [0] = SEES_ALL },
+			seesAll = { [0] = true },
 			units = { [1] = unit(TURRET, 2600), [2] = unit(TANK, OTHER_CENTRE) },
 		})
 		scan(game, view)
@@ -346,7 +344,6 @@ describe("SimpleAI's scan", function()
 		local game, view = load({
 			sight = { [0] = circles, [1] = circles },
 			teams = { [0] = "SimpleAI", [1] = "SimpleAI" },
-			cheats = { [0] = HONEST, [1] = HONEST },
 		})
 		local other = game.ai.viewOf[1]
 		scan(game, view)
@@ -371,28 +368,31 @@ describe("SimpleAI's scan", function()
 		assert.are.same({ [CELL] = { 200, 0, 0 } }, known(view))
 	end)
 
-	it("renews the views of eight sides with 500 units each in turn", function()
-		local setup, units = { teams = {}, cheats = {} }, {}
-		for teamID = 0, 7 do
-			setup.teams[teamID], setup.cheats[teamID] = "SimpleAI", HONEST
-			for i = 1, 500 do
-				-- each side sees some of the next one
-				local seenBy = { [(teamID + 1) % 8] = i <= 50 and "los" or nil }
-				units[teamID * 500 + i] = { defID = TANK, team = teamID, x = CENTRE, z = CENTRE, seenBy = seenBy }
+	-- Each side sees 50 units, which takes three frames to scan.
+	for sides, period in pairs({ [8] = 70, [16] = 80 }) do
+		it("renews the views of " .. sides .. " sides with many units each in turn", function()
+			local setup, units = { teams = {} }, {}
+			for index = 0, sides - 1 do
+				local teamID = index + 10 -- not that of Gaia
+				setup.teams[teamID] = "SimpleAI"
+				for i = 1, 200 do
+					local seenBy = { [(index + 1) % sides + 10] = i <= 50 and "los" or nil }
+					units[index * 200 + i] = { defID = TANK, team = teamID, x = CENTRE, z = CENTRE, seenBy = seenBy }
+				end
 			end
-		end
-		setup.units = units
-		local game = load(setup)
-		play(game, 70)
-		for _ = 1, 3 do
-			for teamID = 0, 7 do
-				local view = game.ai.viewOf[teamID]
-				assert.is_true(game.frame - view.scannedAt <= 70, teamID)
-				assert.are.same({ [CELL] = { 50 * 200, 0, 0 } }, known(view))
+			setup.units = units
+			local game = load(setup)
+			play(game, period)
+			for _ = 1, 3 do
+				for teamID = 10, sides + 9 do
+					local view = game.ai.viewOf[teamID]
+					assert.is_true(game.frame - view.scannedAt <= period, teamID)
+					assert.are.same({ [CELL] = { 50 * 200, 0, 0 } }, known(view))
+				end
+				play(game, 97)
 			end
-			play(game, 97)
-		end
-	end)
+		end)
+	end
 
 	it("costs nothing without a team", function()
 		local game = load({ teams = { [0] = "" }, singlePlayer = true })
@@ -403,26 +403,61 @@ describe("SimpleAI's scan", function()
 end)
 
 describe("SimpleAI's views", function()
-	it("are shared by the teams of a side, but not by honest and cheating ones", function()
-		local game, view = load({
-			teams = { [0] = "SimpleAI", [1] = "", [2] = "SimpleAI", [3] = "SimpleAI" },
-			allyTeams = { [2] = 0, [3] = 0 },
-			cheats = { [0] = HONEST, [2] = SEES_ALL, [3] = HONEST },
-			units = { [1] = unit(TURRET, CENTRE) },
-		})
-		local viewOf = game.ai.viewOf
-		assert.are.equal(view, viewOf[3])
-		scan(game, view)
-		scan(game, viewOf[2])
-		assert.are.same({}, known(view))
-		assert.are.same({ [CELL] = { 0, 170, 100 } }, known(viewOf[2]))
+	it("are shared by the teams of a side, and hold the unseen enemies with the mod option alone", function()
+		for isOn, expected in pairs({ [true] = { [CELL] = { 0, 170, 100 } }, [false] = {} }) do
+			local game, view = load({
+				teams = { [0] = "SimpleAI", [1] = "SimpleAI", [2] = "SimpleAI" },
+				allyTeams = { [2] = 0 },
+				modOptions = { simpleai_fullsight = isOn },
+				units = { [1] = unit(TURRET, CENTRE) },
+			})
+			local viewOf = game.ai.viewOf
+			assert.are.equal(view, viewOf[2])
+			assert.are_not.equal(view, viewOf[1])
+			scan(game, view)
+			assert.are.same(expected, known(view))
+		end
+	end)
+
+	it("start in the middle of a game with the buildings that the side saw before", function()
+		for name, case in pairs({
+			["honest"] = { frame = 5000, turret = 170 },
+			["at the start of a game"] = { frame = 0, turret = 0 },
+			["sees all"] = { seesAll = true, frame = 5000, turret = 170, unseen = 170 },
+		}) do
+			local knownBy = { [0] = true }
+			---@type table<integer, SightSpecUnit>
+			local units = {
+				[1] = unit(TURRET, CENTRE, nil, nil, { knownBy = knownBy }),
+				[2] = unit(TURRET, OTHER_CENTRE),
+				[3] = unit(TANK, 700, nil, nil, { knownBy = knownBy }),
+				[4] = unit(TANK, 1300, nil, "los"),
+				[5] = unit(TURRET, 7000, nil, "dot"), -- never in sight
+			}
+			for unitID = 6, 100 do -- more than one step reads
+				units[unitID] = unit(TANK, OTHER_CENTRE)
+			end
+			units[101] = unit(TURRET, CENTRE, nil, nil, { knownBy = knownBy, team = 9 }) -- Gaia
+			local modOptions = { simpleai_fullsight = case.seesAll }
+			local game = load({ teams = { [0] = false, [1] = "" }, units = units, modOptions = modOptions })
+			local ai = game.ai
+			game.frame = case.frame
+			ai.AdoptTeam(0)
+			local view = ai.viewOf[0]
+			play(game, 12)
+			assert.are.equal(case.turret, view.fixed[CELL], name)
+			assert.are.equal(case.unseen or 0, view.fixed[OTHER_CELL], name)
+			assert.are.equal(case.unseen or 0, view.fixed[ai.CellAt(7000, 7000)], name)
+			assert.are.equal(case.unseen and 200 or 0, view.mobile[ai.CellAt(700, 700)], name)
+			assert.are.equal(200, view.mobile[ai.CellAt(1300, 1300)], name) -- by the scan right after it
+			assert.is_true(view.scannedAt > 0)
+		end
 	end)
 
 	it("go with their last team, also during a scan", function()
 		local game, view = load({
 			teams = { [0] = "SimpleAI", [1] = "SimpleAI", [2] = "SimpleAI" },
 			allyTeams = { [2] = 0 },
-			cheats = { [0] = HONEST, [1] = HONEST, [2] = HONEST },
 			units = { [1] = unit(TANK, CENTRE, nil, "los") },
 		})
 		local ai = game.ai
@@ -431,7 +466,7 @@ describe("SimpleAI's views", function()
 		local function leave(teamID)
 			table.removeFirst(ai.SimpleAITeamIDs, teamID)
 			ai.LeaveView(teamID)
-			ai.cheatsOf[teamID] = nil
+			ai.seesAll[teamID] = nil
 			assert.is_nil(ai.viewOf[teamID])
 		end
 		assert.are.equal(view, assert(ai.scan).view)

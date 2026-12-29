@@ -382,13 +382,16 @@ describe("SimpleAI's targets", function()
 			assert.are.equal(4000, (ai.NextPlace(0, "land", 1000, 1000, 4999)))
 		end)
 
-		it("are the cell looked at longest ago when all of these were seen lately, but not within a limit", function()
+		it("are for a scout the cell looked at longest ago when all of these were seen lately", function()
 			for _, metalSpots in ipairs({ SPOTS, {}, false }) do -- some maps have no spots, or an empty list
 				local ai, view = loadSeen(15000, { metalSpots = metalSpots })
 				local cell = ai.CellAt(700, 7700)
 				view.lookedAt[cell] = 14999
 				local x, z = ai.CellCentre(cell)
-				assert.are.same({ x, z, cell }, { ai.NextPlace(0, "land", 1000, 1000, math.huge) })
+				assert.are.same({ x, z, cell }, { ai.NextPlace(0, "land", 1000, 1000, math.huge, true) })
+				-- An army goes there only on a map without spots, and not within a limit.
+				local isForAll = metalSpots ~= SPOTS
+				assert.are.equal(isForAll and x or nil, (ai.NextPlace(0, "land", 1000, 1000, math.huge)))
 				assert.is_nil(ai.NextPlace(0, "land", 1000, 1000, 20000))
 			end
 		end)

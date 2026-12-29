@@ -35,8 +35,6 @@ The difficulty modifier will change the amount of resources you and the enemy ca
  ‣  Normal: Regular resources for both sides
  ‣  Hard: Regular resources for you, +50% for the enemy
  ‣  Brutal: Regular resources for you, +100% for the enemy
- 
-At every difficulty, the enemy Commanders also get some extra metal and energy.
 
     ]],
 
@@ -108,7 +106,7 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=2;
-		shortname=SimpleCheaterAI;
+		shortname=SimpleAI;
 	}
 	[ai4]
 	{
@@ -120,7 +118,7 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=4;
-		shortname=SimpleCheaterAI;
+		shortname=SimpleAI;
 	}
 
 	[team1]
@@ -132,8 +130,6 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		startposz=11133;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
-		simpleai_level=classic;
-		simpleai_gift=1.2;
 	}
 	[team4]
 	{
@@ -144,8 +140,6 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		startposz=7791;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
-		simpleai_level=classic;
-		simpleai_gift=1.2;
 	}
 	[team7]
 	{
@@ -167,7 +161,7 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=0;
-		shortname=SimpleCheaterAI;
+		shortname=SimpleAI;
 	}
 	[team3]
 	{
@@ -178,8 +172,6 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		startposz=10887;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
-		simpleai_level=classic;
-		simpleai_gift=1.2;
 	}
 	[allyteam0]
 	{
@@ -195,7 +187,7 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=3;
-		shortname=SimpleCheaterAI;
+		shortname=SimpleAI;
 	}
 	[ai6]
 		{
@@ -207,7 +199,7 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=6;
-		shortname=SimpleCheaterAI;
+		shortname=SimpleAI;
 	}
 	[player7]
 	{
@@ -228,7 +220,7 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=5;
-		shortname=SimpleCheaterAI;
+		shortname=SimpleAI;
 	}
 	[team6]
 	{
@@ -239,8 +231,6 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		startposz=2777;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
-		simpleai_level=classic;
-		simpleai_gift=1.2;
 	}
 	[team2]
 	{
@@ -251,8 +241,6 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		startposz=909;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
-		simpleai_level=classic;
-		simpleai_gift=1.2;
 	}
 	[team0]
 	{
@@ -263,8 +251,6 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		startposz=6660;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
-		simpleai_level=classic;
-		simpleai_gift=1.2;
 	}
 	[ai1]
 	{
@@ -276,7 +262,7 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		version=<not-versioned>;
 		isfromdemo=0;
 		team=1;
-		shortname=SimpleCheaterAI;
+		shortname=SimpleAI;
 	}
 	[team5]
 	{
@@ -287,8 +273,6 @@ At every difficulty, the enemy Commanders also get some extra metal and energy.
 		startposz=2089;
 		teamleader=7;
 		handicap=__ENEMYHANDICAP__;
-		simpleai_level=classic;
-		simpleai_gift=1.2;
 	}
 	
 	[modoptions]

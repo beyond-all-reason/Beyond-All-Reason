@@ -8,7 +8,6 @@ for _, teamID in ipairs(Spring.GetTeamList() or {}) do
 	if luaAI and luaAI ~= "" then
 		if
 			string.sub(luaAI, 1, 8) == "SimpleAI"
-			or string.sub(luaAI, 1, 15) == "SimpleCheaterAI"
 			or string.sub(luaAI, 1, 16) == "SimpleDefenderAI"
 			or string.sub(luaAI, 1, 19) == "SimpleConstructorAI"
 		then
@@ -52,17 +51,10 @@ local SLOT_FRAMES = 15
 -- What a frame may cost over all teams, counted in the engine queries that builders make to find a place.
 local BUDGET = {
 	QUERIES = 100, -- a project that has begun is finished, so a frame can go over it by one project
+	FIRST_FRAME = 50, -- the same for frame 0, in which every commander asks and all code runs for the first time
 	FIRST_ORDER = 20,
 	PROJECT = 10, -- besides its queries
 	ARMY_ORDERS = 8, -- counted apart from the queries
-}
-
--- The free resources of a cheating team, which it gets while it has less than FILLED of its storage.
-local GIFT = {
-	FILLED = 0.25,
-	RATE = 0.006, -- of the storage per second
-	SAVED_SECONDS = 60, -- what it does not need is kept for later, up to this much
-	PARAMS = { metal = "simpleaiGiftMetal", energy = "simpleaiGiftEnergy" }, -- team rules params: all that it got so far
 }
 
 local CMD_STOP = CMD.STOP
@@ -71,8 +63,6 @@ local CMD_MOVE_STATE = CMD.MOVE_STATE
 local CMD_REPEAT = CMD.REPEAT
 local CMD_WANT_CLOAK = GameCMD.WANT_CLOAK
 
-local min = math.min
-
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetUnitNearestEnemy = Spring.GetUnitNearestEnemy
 local spGetUnitDefID = Spring.GetUnitDefID
@@ -80,9 +70,7 @@ local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitCommandCount = Spring.GetUnitCommandCount
 local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
-local spGetTeamResources = Spring.GetTeamResources
 local spGetTeamUnits = Spring.GetTeamUnits
-local spSetTeamResource = Spring.SetTeamResource
 
 local workQueue = require("luarules/gadgets/include/work_queue")
 local newSweep, sweep, push, drain = workQueue.newSweep, workQueue.sweep, workQueue.push, workQueue.drain
@@ -94,7 +82,7 @@ end
 
 -- Without a team to play, the gadget sleeps. GameOver stays.
 local function SetCallIns(isAwake)
-	ai.spotUnit = {} -- extractors come and go unnoticed while it sleeps
+	ai.spotUnits = {} -- extractors come and go unnoticed while it sleeps
 	local callIns = {
 		"GameFrame",
 		"UnitCreated",
@@ -127,9 +115,10 @@ require("luarules/simpleai/economy")(ai)
 require("luarules/simpleai/adoption")(ai)
 
 local SimpleAITeamIDs, isAdopted, needsCount = ai.SimpleAITeamIDs, ai.isAdopted, ai.needsCount
-local teams, cheatsOf, giftScale, DescribeLevel = ai.teams, ai.cheatsOf, ai.giftScale, ai.DescribeLevel
+local teams, DescribeLevel = ai.teams, ai.DescribeLevel
 local SimpleFactories, firstOrders = ai.SimpleFactories, ai.firstOrders
 local aiCommanders, interruptedBuild, areaWorkEnds = ai.aiCommanders, ai.interruptedBuild, ai.areaWorkEnds
+local commanderHome, commanderStart = ai.commanderHome, ai.commanderStart
 
 local SimpleManualFireDefs, SimpleCommanderDefs = ai.SimpleManualFireDefs, ai.SimpleCommanderDefs
 local SimpleFactoriesDefs, SimpleConstructorDefs = ai.SimpleFactoriesDefs, ai.SimpleConstructorDefs
@@ -255,34 +244,9 @@ local function VisitUnit(unitID)
 	end
 end
 
--- Its rate counts the seconds between two turns, so the number of teams makes no difference.
-local function PayGift(teamID, resource, scale)
-	local team = teams[teamID]
-	local stock, storage = spGetTeamResources(teamID, resource)
-	---@cast stock number
-	local rate = storage * GIFT.RATE * scale
-	local allowance = min(team.giftAllowance[resource] + rate * ai.turnFrames / 30, rate * GIFT.SAVED_SECONDS)
-	local paid = min(storage * GIFT.FILLED - stock, allowance)
-	if paid > 0 then
-		spSetTeamResource(teamID, resource:sub(1, 1), stock + paid)
-		allowance = allowance - paid
-		team.giftTotal[resource] = team.giftTotal[resource] + paid
-		Spring.SetTeamRulesParam(teamID, GIFT.PARAMS[resource], team.giftTotal[resource])
-	end
-	team.giftAllowance[resource] = allowance
-end
-
 local function StartSlot(n)
 	local teamID = SimpleAITeamIDs[(n / SLOT_FRAMES) % ai.SimpleAITeamIDsCount + 1] --[[@as integer]]
 	ai.turnFrames = SLOT_FRAMES * ai.SimpleAITeamIDsCount
-
-	-- With a handicap from the lobby it earns less, down to nothing, and gets more for free.
-	local _, _, isDead, _, _, _, incomeMultiplier = Spring.GetTeamInfo(teamID, false)
-	if cheatsOf[teamID].gift and not isDead then
-		local scale = giftScale[teamID] --[[@as number]]
-		PayGift(teamID, "metal", scale / math.clamp(incomeMultiplier, 0.1, 1))
-		PayGift(teamID, "energy", scale)
-	end
 
 	ai.slotTeamID = teamID
 	ai.slotFrame = n
@@ -375,7 +339,7 @@ function gadget:GameFrame(n)
 		CountUnits()
 	end
 	firstOrders.left = firstOrders.UNITS_PER_FRAME
-	ai.queriesLeft, ai.armyOrdersLeft = BUDGET.QUERIES, BUDGET.ARMY_ORDERS
+	ai.queriesLeft, ai.armyOrdersLeft = n == 0 and BUDGET.FIRST_FRAME or BUDGET.QUERIES, BUDGET.ARMY_ORDERS
 	ai.StepScan(n)
 	-- The last team can be released earlier in the frame.
 	if n % SLOT_FRAMES == 0 and ai.SimpleAITeamIDsCount > 0 then
@@ -412,13 +376,15 @@ function gadget:UnitGiven(unitID, unitDefID, unitTeam)
 	end
 end
 
-function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, _, attackerDefID, attackerTeam)
+function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, _, attackerTeam)
 	if not (attackerTeam and SimpleFactories[unitTeam]) or allyTeamOf[attackerTeam] == allyTeamOf[unitTeam] then
 		return
 	end
 	RememberLoss(unitID, unitDefID, unitTeam)
 	NoticeLoss(unitID, unitDefID, unitTeam)
-	if canFly[attackerDefID] then
+	-- The callin tells the type also of an attacker that nobody sees.
+	local seenDefID = attackerID and select(4, ai.Seen(unitTeam, attackerID))
+	if canFly[seenDefID] then
 		-- MetaUnitRemoved comes first and has taken a lost turret off the count.
 		AnswerAirAttack(unitTeam, SimpleAntiAirTurretDefs[unitDefID] and 1 or 0)
 	end
@@ -443,6 +409,9 @@ function gadget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
 	if SimpleFactories[unitTeam] then
 		CountUnit(unitDefID, unitTeam, -1)
 		ForgetUnit(unitID, unitTeam)
+		if SimpleCommanderDefs[unitDefID] and not table.contains(aiCommanders, unitTeam) then
+			commanderHome[unitTeam] = commanderStart[unitTeam] -- the army gathers there, not where the commander hid
+		end
 		local waiting = firstOrders.waiting[unitTeam]
 		if waiting then
 			waiting[unitID] = nil

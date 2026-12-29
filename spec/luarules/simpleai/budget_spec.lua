@@ -235,7 +235,9 @@ describe("SimpleAI's budget for a frame", function()
 		addUnits(world, 1, 300, CONSTRUCTOR, 0)
 		game.ai.BuildOptions[CONSTRUCTOR].generators = {}
 		game.gadget:Initialize()
+		world.projects = 0
 		runFrames(world, game, 0, 0)
+		assert.are.equal(5, world.projects) -- half of the others
 		for frame = 1, 5 do
 			world.projects = 0
 			runFrames(world, game, frame, frame)
@@ -342,9 +344,9 @@ describe("SimpleAI's budget for a frame", function()
 			world.freeAt = metalSpots and 1 or 7
 			game.ai.BuildOptions[CONSTRUCTOR].extractors = { MEX }
 			assert.is_truthy(game.ai.OpenSpot(0, 1))
-			-- The last circle has all 51 units in it, and each of them could be an enemy. A metal map has 256 tiles to sort.
-			assert.near((metalSpots and 68 or 58 - 256) - 1 - 51 / 10, game.ai.queriesLeft, 0.1, name)
-			assert.are.equal(metalSpots and 29 or 41, world.queries, name)
+			-- A metal map has 256 tiles to sort.
+			assert.near(metalSpots and 68 or 58 - 256, game.ai.queriesLeft, 0.1, name)
+			assert.are.equal(metalSpots and 28 or 40, world.queries, name)
 		end
 	end)
 
@@ -367,11 +369,12 @@ describe("SimpleAI's budget for a frame", function()
 		local world, game = newGame({ [0] = "SimpleAI", [HUMAN_TEAM] = "" })
 		addUnits(world, 1, 1, CONSTRUCTOR, 0)
 		addUnits(world, 10, 10, MEX, HUMAN_TEAM)
-		local metalSpots = {}
+		local metalSpots, spotUnit = {}, {}
 		for i = 1, 100 do
 			local spot = { x = 1000 + i, y = 50, z = 1000 }
-			metalSpots[i], game.ai.spotUnit[spot] = spot, i % 2 == 0 and 10
+			metalSpots[i], spotUnit[spot] = spot, i % 2 == 0 and 10
 		end
+		game.ai.spotUnits[0] = spotUnit
 		game.env.GG.resource_spot_finder = { metalSpotsList = metalSpots }
 		game.ai.BuildOptions[CONSTRUCTOR].extractors = { MEX }
 		game.ai.teams[0].extractors = 100
@@ -511,23 +514,27 @@ describe("SimpleAI's search for a metal spot", function()
 		game.gadget:MetaUnitAdded(unitID, MEX, team)
 	end
 
-	it("asks about a spot once, until an extractor of any team comes or goes there", function()
-		assert.are.same({ near, near, 3 }, { search() }) -- a question, the look for enemies and the test of the position
-		assert.are.same({ near, near, 2 }, { search() })
-		add(10, HUMAN_TEAM, 1210)
-		assert.are.same({ far, far, 4 }, { search() })
-		assert.are.same({ far, far, 2 }, { search() })
-		game.gadget:MetaUnitRemoved(10, MEX, HUMAN_TEAM)
-		world.units[10] = nil
-		assert.are.same({ near, near, 3 }, { search() })
+	it("asks about a free spot each time, and once about a taken one until an extractor comes or goes there", function()
+		for _, team in ipairs({ 0, HUMAN_TEAM }) do
+			assert.are.same({ near, near, 2 }, { search() }) -- a question and the test of the position
+			assert.are.same({ near, near, 2 }, { search() })
+			add(10, team, 1210)
+			assert.are.same({ far, far, 3 }, { search() })
+			assert.are.same({ far, far, 2 }, { search() })
+			game.gadget:MetaUnitRemoved(10, MEX, team)
+			world.units[10] = nil
+			assert.are.same({ near, near, 2 }, { search() })
+		end
 	end)
 
 	it("does not ask again because of an extractor that is far away along either axis", function()
+		add(10, 0, 1210)
 		search()
-		for unitID, z in pairs({ [10] = 1000, [11] = 5000 }) do
-			world.units[unitID] = { defID = MEX, team = 0, x = z == 1000 and 5000 or 1200, z = z, commands = 0 }
-			game.gadget:MetaUnitAdded(unitID, MEX, 0)
-			assert.are.same({ near, near, 2 }, { search() })
+		for unitID, z in pairs({ [11] = 1000, [12] = 5000 }) do
+			local x = z == 1000 and 5000 or 1200
+			world.units[unitID] = { defID = MEX, team = HUMAN_TEAM, x = x, z = z, commands = 0 }
+			game.gadget:MetaUnitAdded(unitID, MEX, HUMAN_TEAM)
+			assert.are.same({ far, far, 2 }, { search() })
 		end
 	end)
 
@@ -537,7 +544,7 @@ describe("SimpleAI's search for a metal spot", function()
 		world.units[10].x = 5000
 		game.gadget:MetaUnitRemoved(10, MEX, 0)
 		world.units[10] = nil
-		assert.are.same({ near, near, 3 }, { search(ADVANCED_MEX) })
+		assert.are.same({ near, near, 2 }, { search(ADVANCED_MEX) })
 	end)
 
 	it("asks again while the extractor there is in its death animation", function()
@@ -562,7 +569,7 @@ describe("SimpleAI's search for a metal spot", function()
 	it("offers the exact place of a single weaker extractor of the team", function()
 		add(10, 0, 1210)
 		assert.are.equal(far, search(MEX))
-		assert.are.same({ { x = 1210, y = 50, z = 1000 }, near, 2 }, { search(ADVANCED_MEX) })
+		assert.are.same({ { x = 1210, y = 50, z = 1000 }, near, 1 }, { search(ADVANCED_MEX) })
 		world.units[10].team = HUMAN_TEAM
 		assert.are.equal(far, search(ADVANCED_MEX))
 		world.units[10].team = 0

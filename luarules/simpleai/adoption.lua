@@ -18,7 +18,7 @@ return function(ai)
 	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
 	local commanderHome, commanderStart, areaWorkEnds = ai.commanderHome, ai.commanderStart, ai.areaWorkEnds
 	local SimpleCommanderDefs, AddTeam, ForgetUnit = ai.SimpleCommanderDefs, ai.AddTeam, ai.ForgetUnit
-	local levelOf, cheatsOf, giftScale, armies = ai.levelOf, ai.cheatsOf, ai.giftScale, ai.armies
+	local levelOf, seesAll, armies = ai.levelOf, ai.seesAll, ai.armies
 	local SetLevel, JoinView, LeaveView, SetCallIns = ai.SetLevel, ai.JoinView, ai.LeaveView, ai.SetCallIns
 
 	-- Plays a living team from the next frame on, until it is released.
@@ -88,8 +88,7 @@ return function(ai)
 		isConstructorAI[teamID] = nil
 		isAdopted[teamID] = nil
 		levelOf[teamID] = nil
-		cheatsOf[teamID] = nil
-		giftScale[teamID] = nil
+		seesAll[teamID] = nil
 		needsCount[teamID] = nil
 		firstOrders.waiting[teamID] = nil
 		commanderHome[teamID] = nil

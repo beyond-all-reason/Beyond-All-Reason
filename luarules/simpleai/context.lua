@@ -53,13 +53,14 @@ return function(allyTeamOf)
 	--- targets.lua
 	---@field IsReachable fun(kind: SimpleAIGround, fromX: number, fromZ: number, x: number, z: number): boolean
 	---@field BestTarget fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, force: number, odds: number): number?, number?, integer? x, z, cell
-	---@field NextPlace fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, maxDistance: number): number?, number?, integer? x, z, cell
+	---@field NextPlace fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, maxDistance: number, isScout: boolean?): number?, number?, integer? x, z, cell
 	--- army.lua
 	---@field PlanArmy fun(teamID: integer)
 	---@field VisitArmyUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
 	---@field LeaveGroup fun(unitID: integer)
 	---@field RaiseAlarms fun(view: SimpleAIView)
 	---@field GetAlarm fun(teamID: integer): SimpleAIAlarm? once the team reacts to it
+	---@field BaseOf fun(teamID: integer): SimpleAIPlace of an own team or an ally
 	---@field NoticeLoss fun(unitID: integer, unitDefID: integer, teamID: integer) of a unit that an enemy destroyed
 	---@field WantsScout fun(teamID: integer, factoryDefID: integer): boolean
 	---@field NoticeAircraft fun(teamID: integer, enemy: integer?)
@@ -110,7 +111,8 @@ return function(allyTeamOf)
 		queriesLeft = 0, ---@type number engine queries that searches may still make in this frame before builders wait
 		armyOrdersLeft = 0, ---@type integer orders that army units can still get in this frame
 		waitingBuilders = {}, ---@type table<integer, integer?> builderID -> teamID, of those in the queue for a project
-		spotUnit = {}, ---@type table<table, integer|boolean|nil> metal spot -> its extractor, see builders.lua
+		-- allyTeamID -> metal spot -> its extractor, see builders.lua
+		spotUnits = {}, ---@type table<integer, table<table, integer|boolean|nil>?>
 
 		-- By teamID
 		allyTeamOf = allyTeamOf,
@@ -122,7 +124,7 @@ return function(allyTeamOf)
 		antiAirWanted = {},
 		isAdopted = {}, ---@type table<integer, true?> true for teams that joined during the game and can be released
 		levelOf = {}, ---@type table<integer, SimpleAILevel> its row in levels.lua
-		cheatsOf = {}, ---@type table<integer, SimpleAICheats>
+		seesAll = {}, ---@type table<integer, boolean> it also knows of the enemies that its side does not see
 		needsCount = {}, ---@type table<integer, true?> true for new teams, whose units the next frame counts
 		commanderHome = {}, ---@type table<integer, { x: number, z: number }> where its commanders are at home
 		commanderStart = {}, ---@type table<integer, { x: number, z: number }> its first home
@@ -133,7 +135,7 @@ return function(allyTeamOf)
 			COLUMNS = math.ceil(Game.mapSizeX / 512),
 			ROWS = math.ceil(Game.mapSizeZ / 512),
 		},
-		viewOf = {}, ---@type table<integer, SimpleAIView> by teamID, the same for teams of one side that may see as much
+		viewOf = {}, ---@type table<integer, SimpleAIView> by teamID, the same for all teams of one side
 		armies = {}, ---@type table<integer, SimpleAIArmy> by teamID, from its first turn on
 		lastGroupOrder = 0, ---@type integer number of the last goal that any group got
 		groupOf = {}, ---@type table<integer, SimpleAIGroup?> by unitID, of the units that have joined one
@@ -168,6 +170,10 @@ return function(allyTeamOf)
 		lastHealth = {}, ---@type table<integer, number> health at the previous care pass
 		commanderRetreats = {}, -- true while it stays out of danger
 		nextMove = {}, ---@type table<integer, integer> frame from which it may dodge or retreat elsewhere
+		dgunFrom = {}, ---@type table<integer, table<integer, number>?> enemyID in its range -> frame from which it may shoot it
+		nextShot = {}, ---@type table<integer, number?> frame from which it may shoot again
+		hitUntil = {}, ---@type table<integer, number?> frame from which it answers a hit, nil = none is waiting
+		lostFrom = {}, ---@type table<integer, number?> frame from which it leaves a lost base, nil = it is in none
 
 		-- By unitDefID, filled by defs.lua
 		SimpleManualFireDefs = {}, ---@type table<integer, table?>
@@ -211,7 +217,6 @@ return function(allyTeamOf)
 		danger = {}, ---@type table<integer, SimpleAIDanger[]> by allyTeamID, places that builders keep away from
 		nextProject = {}, ---@type table<integer, integer?> builderID -> frame until which it pauses
 		leftOutNeeds = {}, ---@type table<integer, table<string, integer>?> builderID -> need or kind of factory without a place -> frame
-		giftScale = {}, ---@type table<integer, number> by teamID, of the free resources: 1 = the usual rate, 0 = none
 		energyOutput = {}, ---@type table<integer, number?> by unitDefID, per second with the average wind, nil for none
 		isTurret = {}, ---@type table<integer, true?> by unitDefID, neither those against aircraft nor silos and shields
 		isRadar = {}, ---@type table<integer, true?> by unitDefID, buildings
@@ -266,7 +271,7 @@ return function(allyTeamOf)
 			armyUnits = 0,
 			armyMetal = 0, ---@type number
 			antiAirMetal = 0, ---@type number
-			metalIncome = 0, ---@type number per second, with the free metal
+			metalIncome = 0, ---@type number per second, with wreckage
 
 			-- builders by need
 			factories = 0,
@@ -274,7 +279,8 @@ return function(allyTeamOf)
 			metalShare = 0, ---@type number of its storage that is full
 			energyShare = 0, ---@type number
 			energyStock = 0, ---@type number
-			energyIncome = 0, ---@type number per second, with the free energy
+			isEnergyFalling = false, -- between the last two readings
+			energyIncome = 0, ---@type number per second
 			energyOutput = 0, ---@type number per second of all its units, also unfinished ones
 			armyMetalBuilt = 0, ---@type number of every army unit it ever got, or constructor when it makes only those
 			turretMetal = 0, ---@type number
@@ -292,9 +298,6 @@ return function(allyTeamOf)
 				radar = 0,
 			},
 			noSpotUntil = 0, ---@type integer frame, a constructor found no metal spot to take
-			-- The free resources it may still get, and all that it got.
-			giftAllowance = { metal = 0, energy = 0 }, ---@type table<string, number>
-			giftTotal = { metal = 0, energy = 0 }, ---@type table<string, number>
 		}
 		return team
 	end
@@ -425,6 +428,7 @@ return function(allyTeamOf)
 		lastHealth[unitID] = nil
 		commanderRetreats[unitID] = nil
 		nextMove[unitID] = nil
+		ai.dgunFrom[unitID], ai.nextShot[unitID], ai.hitUntil[unitID], ai.lostFrom[unitID] = nil, nil, nil, nil
 		sinceConstructor[unitID] = nil
 		if mainFactory[teamID] == unitID then
 			mainFactory[teamID] = nil

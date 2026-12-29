@@ -1,17 +1,21 @@
--- luaai.lua and the mod option simpleai_level offer what luarules/simpleai/levels.lua knows
+-- luaai.lua and the mod options of SimpleAI offer what luarules/simpleai/levels.lua knows
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local KEY = "simpleai_level"
 
-local function levelOption()
+local function modOption(key)
 	for _, option in ipairs(SpecEnv.include(SpecEnv.new(), "modoptions.lua")) do
-		if option.key == KEY then
+		if option.key == key then
 			return option
 		end
 	end
-	error("modoptions.lua has no " .. KEY)
+	error("modoptions.lua has no " .. key)
+end
+
+local function englishTexts(key)
+	return Json.decode(VFS.LoadFile("language/en/interface.json")).modoptions[key]
 end
 
 ---@param level string? of the mod option
@@ -39,9 +43,9 @@ describe("The AI names with a level", function()
 end)
 
 describe("The mod option of SimpleAI's level", function()
-	it("offers levels that exist, without the one for scenarios", function()
+	it("offers all levels that exist", function()
 		local offered = {}
-		for _, item in ipairs(levelOption().items) do
+		for _, item in ipairs(modOption(KEY).items) do
 			offered[#offered + 1] = item.key
 			assert.are.equal(item.key, loadPlainTeam(item.key).levelOf[0].name)
 		end
@@ -49,15 +53,23 @@ describe("The mod option of SimpleAI's level", function()
 	end)
 
 	it("has the level as its default that a team plays without the option", function()
-		assert.are.equal(loadPlainTeam().levelOf[0].name, levelOption().def)
+		assert.are.equal(loadPlainTeam().levelOf[0].name, modOption(KEY).def)
 	end)
 
 	it("has the same English texts in modoptions.lua and in the translations", function()
-		local option = levelOption()
+		local option = modOption(KEY)
 		local texts = { name = option.name, desc = option.desc, items = {} }
 		for _, item in ipairs(option.items) do
 			texts.items[item.key] = { name = item.name, desc = item.desc }
 		end
-		assert.are.same(texts, Json.decode(VFS.LoadFile("language/en/interface.json")).modoptions[KEY])
+		assert.are.same(texts, englishTexts(KEY))
+	end)
+end)
+
+describe("The mod option of SimpleAI's full sight", function()
+	it("is a switch that is off by default, with the same English texts in the translations", function()
+		local option = modOption("simpleai_fullsight")
+		assert.are.same({ "bool", false }, { option.type, option.def })
+		assert.are.same({ name = option.name, desc = option.desc }, englishTexts("simpleai_fullsight"))
 	end)
 end)

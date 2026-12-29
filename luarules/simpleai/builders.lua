@@ -42,9 +42,6 @@ return function(ai)
 	-- Builders take no metal spot this close to where one died, for so many frames.
 	local DANGER = { RADIUS = 800, FRAMES = 4500, MARKS = 8 }
 
-	-- Raw states of Spring.GetUnitLosState from these on.
-	local LOS_SEEN_BEFORE, LOS_CONTACT_KEPT = 4, 8
-
 	local ESCAPE_DISTANCE = 500 -- that a constructor walks away from an enemy at a time
 	local NEAR_DRAWS = 12 -- positions next to the units that a building is meant for
 
@@ -75,7 +72,6 @@ return function(ai)
 	local spGetUnitDefID = Spring.GetUnitDefID
 	local spGetUnitTeam = Spring.GetUnitTeam
 	local spGetUnitPosition = Spring.GetUnitPosition
-	local spGetUnitLosState = Spring.GetUnitLosState
 	local spGetTeamInfo = Spring.GetTeamInfo
 	local spGetUnitIsDead = Spring.GetUnitIsDead
 	local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
@@ -91,7 +87,7 @@ return function(ai)
 	local buildDistance, minGroundHeight, maxGroundHeight = ai.buildDistance, ai.minGroundHeight, ai.maxGroundHeight
 	local GiveOrderAt, GiveOrderNearUnit, DropPlan = ai.GiveOrderAt, ai.GiveOrderNearUnit, ai.DropPlan
 	local NoticeAircraft, IsNearHome, maxWeaponRange = ai.NoticeAircraft, ai.IsNearHome, ai.maxWeaponRange
-	local GetAlarm = ai.GetAlarm
+	local GetAlarm, Look, Seen, viewOf = ai.GetAlarm, ai.Look, ai.Seen, ai.viewOf
 	local gaiaTeamID = Spring.GetGaiaTeamID()
 
 	local function FitsDepth(unitDefID, groundHeight)
@@ -104,14 +100,13 @@ return function(ai)
 	end
 
 	-- The extractor on a metal spot, false without one, true for several. Kept until one comes or goes near the spot.
-	local function GetSpotUnit(spot)
-		local spotUnit = ai.spotUnit
+	-- Runs inside of Look.
+	local function GetSpotUnit(spot, spotUnit)
 		local occupant = spotUnit[spot]
 		if occupant ~= nil then
 			return occupant
 		end
 		ai.queriesLeft = ai.queriesLeft - 1
-		-- step 6: through ai.Look
 		local units = spGetUnitsInCylinder(spot.x, spot.z, METAL_SPOT_RADIUS)
 		local isLasting = true
 		occupant = false
@@ -122,13 +117,14 @@ return function(ai)
 				isLasting = isLasting and not spGetUnitIsDead(units[i])
 			end
 		end
-		if isLasting then
+		-- Nothing tells either when an unseen extractor on a free spot comes into sight.
+		if isLasting and occupant then
 			spotUnit[spot] = occupant
 		end
 		return occupant
 	end
 
-	-- Extractors of every team come and go here.
+	-- Extractors of every team come and go here. To ask again tells a team no more than it sees.
 	function ai.ForgetSpotsNear(extractorID)
 		local metalSpots = GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList or {}
 		local x, _, z = spGetUnitPosition(extractorID)
@@ -137,8 +133,10 @@ return function(ai)
 			local spot = metalSpots[i]
 			-- Twice the radius, as the engine measures from the middle of the unit's model.
 			local isNear = math_abs(spot.x - x) < 2 * METAL_SPOT_RADIUS and math_abs(spot.z - z) < 2 * METAL_SPOT_RADIUS
-			if isNear or ai.spotUnit[spot] == extractorID then -- a script can have moved it away
-				ai.spotUnit[spot] = nil
+			for _, spotUnit in pairs(ai.spotUnits) do
+				if isNear or spotUnit[spot] == extractorID then -- a script can have moved it away
+					spotUnit[spot] = nil
+				end
 			end
 		end
 	end
@@ -149,8 +147,8 @@ return function(ai)
 			return not isFull
 		end
 		return occupant ~= true
+			and spGetUnitTeam(occupant) == teamID -- first, as the type of an enemy's can be out of sight by now
 			and SimpleExtractorDefs[spGetUnitDefID(occupant)] < extractsMetal
-			and spGetUnitTeam(occupant) == teamID
 	end
 
 	-- The one that extracts most of those that fit the depth, and the cheapest of several.
@@ -167,23 +165,20 @@ return function(ai)
 		return best
 	end
 
+	-- On the ground. A radar dot of unknown type counts as armed.
 	local function IsArmed(unitDefID)
-		return maxWeaponRange[unitDefID] > 0 and not canFly[unitDefID]
+		return not unitDefID or (maxWeaponRange[unitDefID] > 0 and not canFly[unitDefID])
 	end
 
-	-- An armed enemy on the ground that a builder at the place would meet, as far as its side knows.
+	-- An armed enemy on the ground, of a known type, that a builder at the place would meet. Runs inside of Look.
 	local function FindThreat(x, z, allyTeamID)
 		local units = spGetUnitsInCylinder(x, z, BUILDER_SIGHT_RANGE)
 		ai.queriesLeft = ai.queriesLeft - 1 - #units / ENEMIES_PER_QUERY
 		for i = 1, #units do
-			-- step 6: through ai.Look
 			local unitID = units[i]
 			if allyTeamOf[spGetUnitTeam(unitID)] ~= allyTeamID then
-				local unitDefID = spGetUnitDefID(unitID) --[[@as integer]]
-				local losState = spGetUnitLosState(unitID, allyTeamID, true) --[[@as integer]]
-				-- A building that was seen once stays known, any other unit until it leaves the radar.
-				local known = isBuilding[unitDefID] and LOS_SEEN_BEFORE or LOS_CONTACT_KEPT
-				if IsArmed(unitDefID) and losState % 16 >= known then
+				local unitDefID = spGetUnitDefID(unitID)
+				if unitDefID and IsArmed(unitDefID) then
 					return unitID
 				end
 			end
@@ -191,32 +186,37 @@ return function(ai)
 	end
 
 	local function IsSafe(x, z, teamID)
-		local allyTeamID, alarm = allyTeamOf[teamID], GetAlarm(teamID)
+		local alarm = GetAlarm(teamID)
 		if alarm and math.distance2d(x, z, alarm.x, alarm.z) < DANGER.RADIUS then
 			return false
 		end
-		local marks = ai.danger[allyTeamID]
+		local marks = ai.danger[allyTeamOf[teamID]]
 		for i = 1, #marks do
 			local dx, dz = x - marks[i].x, z - marks[i].z
 			if ai.slotFrame < marks[i].ends and dx * dx + dz * dz < DANGER.RADIUS * DANGER.RADIUS then
 				return false
 			end
 		end
-		return not FindThreat(x, z, allyTeamID)
+		-- Next to any known enemy building the other spots are likely taken as well.
+		local worth = viewOf[teamID].worth[ai.CellAt(x, z)]
+		return worth == 0 and ai.ThreatAt(teamID, x, z) == 0
 	end
 
 	local candidates, distances = {}, {} -- the spots of the running search, kept to make no garbage
 
+	-- Runs inside of Look.
 	local function NearestSpot(metalSpots, teamID, builderID, builderDefID, home, isFull)
 		local x, _, z = spGetUnitPosition(builderID)
 		---@cast x number
-		local claims = ai.claims[allyTeamOf[teamID]]
+		local allyTeamID = allyTeamOf[teamID]
+		ai.spotUnits[allyTeamID] = ai.spotUnits[allyTeamID] or {}
+		local spotUnit, claims = ai.spotUnits[allyTeamID], ai.claims[allyTeamID]
 		local unreachable = unreachableSpots[builderID]
 		local endsAt = ai.queriesLeft - SEARCH.QUERIES_PER_VISIT
 		local count = 0
 		for i = 1, #metalSpots do
 			local spot = metalSpots[i]
-			local occupant = ai.spotUnit[spot]
+			local occupant = spotUnit[spot]
 			if
 				not claims[spot]
 				and not (unreachable and unreachable[spot])
@@ -244,7 +244,7 @@ return function(ai)
 			local spot = candidates[nearest]
 			-- spot.y is outdated when map_waterlevel has moved the ground.
 			local extractorDefID = BestExtractor(builderDefID, spGetGroundHeight(spot.x, spot.z))
-			local occupant = extractorDefID and GetSpotUnit(spot)
+			local occupant = extractorDefID and GetSpotUnit(spot, spotUnit)
 			if
 				extractorDefID
 				and CanTake(occupant, SimpleExtractorDefs[extractorDefID], teamID, isFull)
@@ -263,7 +263,7 @@ return function(ai)
 		end
 	end
 
-	-- Tries a few places in each tile of the map, from the builder outwards.
+	-- Tries a few places in each tile of the map, from the builder outwards. Runs inside of Look.
 	local function PlaceOnMetalMap(teamID, builderID, builderDefID, home)
 		local builderX, _, builderZ = spGetUnitPosition(builderID)
 		local width = HashPosTable.resolution / 2 - 32 --[[@as integer]]
@@ -323,9 +323,10 @@ return function(ai)
 		local isFull = team.extractors + team.planned.extractor >= ShareOf(teamID, metalSpots)
 		local place, spot, extractorDefID
 		if metalSpots then
-			place, spot, extractorDefID = NearestSpot(metalSpots, teamID, builderID, builderDefID, home, isFull)
+			place, spot, extractorDefID =
+				Look(teamID, NearestSpot, metalSpots, teamID, builderID, builderDefID, home, isFull)
 		elseif not isFull then
-			place, spot, extractorDefID = PlaceOnMetalMap(teamID, builderID, builderDefID, home)
+			place, spot, extractorDefID = Look(teamID, PlaceOnMetalMap, teamID, builderID, builderDefID, home)
 		end
 		if not place and not isLimited then
 			team.noSpotUntil = ai.slotFrame + NO_SPOT_FRAMES
@@ -422,22 +423,24 @@ return function(ai)
 
 	-- A constructor leaves its work when an enemy comes close: it walks away from an armed one and reclaims others.
 	function ai.DefendConstructor(unitID)
+		local teamID = ai.slotTeamID --[[@as integer]]
 		local enemy = spGetUnitNearestEnemy(unitID, BUILDER_SIGHT_RANGE, true)
-		NoticeAircraft(ai.slotTeamID, enemy)
-		if not enemy or canFly[spGetUnitDefID(enemy)] then
+		NoticeAircraft(teamID, enemy)
+		local enemyDefID = enemy and select(4, Seen(teamID, enemy))
+		if not enemy or canFly[enemyDefID] then
 			return
 		end
 		local x, _, z = spGetUnitPosition(unitID)
 		---@cast x number
 		---@cast z number
-		-- step 6: through ai.Look
-		local threat = IsArmed(spGetUnitDefID(enemy)) and enemy or FindThreat(x, z, allyTeamOf[ai.slotTeamID])
+		local threat = IsArmed(enemyDefID) and enemy or Look(teamID, FindThreat, x, z, allyTeamOf[teamID])
 		local cmdID, _, _, target = spGetUnitCurrentCommand(unitID)
 		if threat and cmdID ~= CMD_MOVE then
 			DropPlan(unitID)
 			areaWorkEnds[unitID] = nil
-			local threatX, _, threatZ = spGetUnitPosition(threat)
+			local threatX, _, threatZ = Seen(teamID, threat)
 			---@cast threatX number
+			---@cast threatZ number
 			local dx, dz = x - threatX, z - threatZ
 			local scale = ESCAPE_DISTANCE / max(math_sqrt(dx * dx + dz * dz), 1)
 			local goalX = math_clamp(x + dx * scale, 0, mapsizeX - 1)

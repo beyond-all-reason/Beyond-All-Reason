@@ -81,9 +81,9 @@ return function(ai)
 		return bestX, bestZ, bestCell
 	end
 
-	-- Where to look without a target: an enemy start, else a metal spot, else any cell. Of these the one that was not
+	-- Where to look without a target: an enemy start, else a metal spot, else maybe any cell. Of these the one that was not
 	-- looked at for the longest time, the nearest one in a tie.
-	function ai.NextPlace(teamID, kind, x, z, maxDistance)
+	function ai.NextPlace(teamID, kind, x, z, maxDistance, isScout)
 		local view, now, skip = viewOf[teamID], ai.slotFrame, armies[teamID].skip
 		local oldest, bestDistance = now - SEEN_LATELY, maxDistance ---@type number, number
 		local bestX, bestZ, bestCell ---@type number?, number?, integer?
@@ -114,13 +114,13 @@ return function(ai)
 				Consider(startX, startZ)
 			end
 		end
-		if not bestCell then
-			for _, spot in ipairs(GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList or {}) do
-				Consider(spot.x, spot.z)
-			end
+		local spots = GG.resource_spot_finder and GG.resource_spot_finder.metalSpotsList or {}
+		for _, spot in ipairs(bestCell and {} or spots) do
+			Consider(spot.x, spot.z)
 		end
-		-- Whoever may go anywhere looks on, as a last building can stand far from any spot.
-		if not bestCell and maxDistance == math.huge then
+		-- A scout looks on, as a last building can stand far from any spot. An army waits for what it finds, except on a
+		-- metal map.
+		if not bestCell and (isScout or (#spots == 0 and maxDistance == math.huge)) then
 			oldest = math.huge
 			for cell = 1, #view.lookedAt do
 				Consider(CellCentre(cell))

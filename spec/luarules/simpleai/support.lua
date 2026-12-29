@@ -61,7 +61,7 @@ end
 --
 --   local game = SimpleAISupport.load({
 --     teams = { [0] = "SimpleAI", [1] = "" },
---     cheats = { [0] = SimpleAISupport.HONEST },
+--     modOptions = { simpleai_fullsight = true },    -- or seesAll = { [0] = true } for this team alone
 --     unitDefs = SimpleAISupport.UNIT_DEFS,
 --     units = { [7] = { defID = SimpleAISupport.TURRET, team = 1, x = 3000, z = 3000, seenBy = { [0] = "los" } } },
 --   })
@@ -70,9 +70,6 @@ end
 --
 -- Reads inside CallAsTeam know only what that team sees, as in the engine, and orders there are an error. Outside of it,
 -- reading a unit that no team of SimpleAI owns or has in sight is an error, unless one of the teams may see all.
-
-SimpleAISupport.HONEST = { gift = false, dgunEnergy = false, seesAll = false }
-SimpleAISupport.SEES_ALL = { gift = false, dgunEnergy = false, seesAll = true }
 
 ---A unit def with the fields that defs.lua reads, for unit types of a spec's own.
 function SimpleAISupport.unitDef(name, fields)
@@ -161,11 +158,15 @@ local function worldFunctions(setup, game, allyTeamOf)
 	end
 
 	-- A side that saw a unit before may ask for its type again, and for all of a building, which it still sees as a ghost.
+	-- The commanders of every side are counted, but SimpleAI uses the number of its own.
 	local function mayBeKnown(unit, name)
+		if name == "GetUnitIsDead" and setup.unitDefs[unit.defID].customParams.iscommander then
+			return true
+		end
 		local isGhost = name == "GetUnitDefID" or setup.unitDefs[unit.defID].isImmobile
 		for _, teamID in ipairs(game.ai.SimpleAITeamIDs) do
 			local allyTeamID = allyTeamOf(teamID)
-			if game.ai.cheatsOf[teamID].seesAll or sees(unit, allyTeamID) == "los" then
+			if game.ai.seesAll[teamID] or sees(unit, allyTeamID) == "los" then
 				return true
 			elseif isGhost and unit.knownBy and unit.knownBy[allyTeamID] then
 				return true
@@ -189,7 +190,7 @@ local function worldFunctions(setup, game, allyTeamOf)
 				end
 				return nil
 			end
-			if not mayBeKnown(unit, name) then
+			if unitID ~= game.calledFor and not mayBeKnown(unit, name) then
 				error(("%s of the unseen enemy %d outside of Look"):format(name, unitID), 2)
 			end
 			return answer(unit, "los", ...)
@@ -257,8 +258,14 @@ local function worldFunctions(setup, game, allyTeamOf)
 		GetUnitCommandCount = reader("GetUnitCommandCount", function(unit)
 			return unit.commands or 0
 		end),
+		-- As in the engine: nothing inside of Look when the attacker is neither in sight nor on radar.
 		GetUnitLastAttacker = reader("GetUnitLastAttacker", function(unit)
-			return unit.attacker
+			local attacker = game.units[unit.attacker]
+			if attacker and game.readTeam then
+				return sees(attacker, allyTeamOf(game.readTeam)) and unit.attacker
+			end
+			assert(not attacker or game.ai.seesAll[unit.team], "the last attacker outside of Look")
+			return attacker and unit.attacker
 		end),
 		GetFactoryCommandCount = reader("GetFactoryCommandCount", function(unit)
 			return unit.queue or 0
@@ -317,8 +324,7 @@ local function worldFunctions(setup, game, allyTeamOf)
 		GetUnitNearestEnemy = function(unitID, range, useLOS)
 			local own = assert(game.units[unitID], "asked about a unit that is gone")
 			local allyTeamID = allyTeamOf(own.team)
-			local mayUseAll = game.ai.cheatsOf[own.team] and game.ai.cheatsOf[own.team].seesAll
-			assert(useLOS or mayUseAll, "an honest team looks for enemies that it does not see")
+			assert(useLOS or game.ai.seesAll[own.team], "a team looks for enemies that it does not see")
 			local nearest, nearestDistSq = nil, range ^ 2
 			for otherID, unit in pairs(game.units) do
 				local distSq = (unit.x - own.x) ^ 2 + (unit.z - own.z) ^ 2
@@ -439,7 +445,7 @@ end
 
 ---Adds what the builder specs read and change to the game, and returns more functions of Spring.
 local function builderFunctions(setup, game, allyTeamOf)
-	game.gifts, game.rulesParams, game.blockedDefs, game.deadTeams = {}, {}, {}, {}
+	game.blockedDefs, game.deadTeams = {}, {}
 	game.resources = setmetatable({}, {
 		__index = function(resources, teamID)
 			resources[teamID] = {
@@ -450,17 +456,24 @@ local function builderFunctions(setup, game, allyTeamOf)
 		end,
 	})
 
+	-- These two tell of units that nobody sees, too, so what is kept about the place of one may be dropped.
+	local function callFor(name, unitID, unit)
+		game.calledFor = unitID
+		game.gadget[name](game.gadget, unitID, unit.defID, unit.team)
+		game.calledFor = nil
+	end
+
 	function game.add(unitID, unit, builderID)
 		game.units[unitID] = unit
-		game.gadget:MetaUnitAdded(unitID, unit.defID, unit.team)
+		callFor("MetaUnitAdded", unitID, unit)
 		game.gadget:UnitCreated(unitID, unit.defID, unit.team, builderID)
 	end
 
 	-- By an enemy when attackerTeam is one. The unit can still be read in both callins, as in the engine.
-	function game.remove(unitID, attackerTeam, attackerDefID)
-		local unit = game.units[unitID]
-		game.gadget:MetaUnitRemoved(unitID, unit.defID, unit.team)
-		game.gadget:UnitDestroyed(unitID, unit.defID, unit.team, nil, attackerDefID, attackerTeam)
+	function game.remove(unitID, attackerTeam, attackerID)
+		local unit, attacker = game.units[unitID], game.units[attackerID]
+		callFor("MetaUnitRemoved", unitID, unit)
+		game.gadget:UnitDestroyed(unitID, unit.defID, unit.team, attackerID, attacker and attacker.defID, attackerTeam)
 		game.units[unitID] = nil
 	end
 
@@ -472,8 +485,15 @@ local function builderFunctions(setup, game, allyTeamOf)
 		end
 	end
 
+	-- A team has nothing but what it earns, so in every spec a gift is an error.
+	local function noGift()
+		error("free resources for a team", 2)
+	end
+
 	return {
-		-- The stock stays as it is, so all that comes in is spent. SetTeamResource changes the stock.
+		SetTeamResource = noGift,
+		AddTeamResource = noGift,
+		-- The stock stays as it is, so all that comes in is spent.
 		GetTeamResources = function(teamID, resource)
 			local entry = game.resources[teamID][resource]
 			return entry.stock, entry.storage, 0, entry.income, 0
@@ -481,18 +501,6 @@ local function builderFunctions(setup, game, allyTeamOf)
 		GetTeamResourceStats = function(teamID, resource)
 			local entry = game.resources[teamID][resource]
 			return entry.spent + entry.income * game.frame / 30, 0, 0, 0, 0
-		end,
-		SetTeamResource = function(teamID, letter, amount)
-			assert(not game.readTeam, "a gift inside of Look")
-			local resource = letter == "m" and "metal" or "energy"
-			local entry = game.resources[teamID][resource]
-			local gift = { teamID = teamID, resource = resource, amount = amount - entry.stock, frame = game.frame }
-			game.gifts[#game.gifts + 1] = gift
-			entry.stock = amount
-		end,
-		SetTeamRulesParam = function(teamID, name, value)
-			game.rulesParams[teamID] = game.rulesParams[teamID] or {}
-			game.rulesParams[teamID][name] = value
 		end,
 		-- setup.incomeMultiplier by teamID, the bonus of the lobby: 1 = none.
 		GetTeamInfo = function(teamID, getTeamKeys)
@@ -548,7 +556,8 @@ end
 ---@field windMax number? 20 by default; the least wind is 0
 ---@field isBlockedAt (fun(unitDefID: integer, x: number, z: number): boolean)?
 ---@field allyTeams table<integer, integer>? teamID -> allyTeamID, the teamID by default
----@field cheats table<integer, SimpleAICheats>? teamID -> instead of those that SetLevel gives, also at an adoption
+---@field seesAll table<integer, boolean>? teamID -> instead of what the mod option says, also at an adoption
+---@field dials table<string, number>? instead of those of every team's level, for values that no level has
 ---@field afterFile table<string, fun(ai: SimpleAIContext)>? "targets.lua" -> runs when it has loaded, to replace its functions
 ---@field unitDefs table<integer, table>? SimpleAISupport.UNIT_DEFS or a spec's own
 ---@field units table<integer, SimpleAISpecWorldUnit>?
@@ -565,7 +574,7 @@ end
 ---@field singlePlayer boolean?
 ---@field unsynced boolean?
 ---@field teamKeys table<integer, table<string, string>>? teamID -> keys of its start script section, unknown to the engine
----@field modOptions table<string, string>?
+---@field modOptions table<string, string|boolean>?
 ---@field spring table<string, function>? more functions of Spring, which SimpleAI takes into locals when it loads
 
 ---@class SimpleAISpecGame
@@ -579,16 +588,15 @@ end
 ---@field orders { unitID: integer, cmdID: integer, params: number[], options: any, frame: integer }[]
 ---@field frame integer
 ---@field readTeam integer? the team whose rights a read has at the moment
+---@field calledFor integer? the unit of a running MetaUnitAdded or MetaUnitRemoved
 ---@field lookCount integer calls of CallAsTeam
 ---@field sightQueries integer calls of IsPosInLos
 ---@field run fun(first: integer, last: integer) GameFrame of these frames
 ---@field resources table<integer, table<string, { stock: number, storage: number, income: number, spent: number }>> teamID -> "metal" or "energy"
----@field gifts { teamID: integer, resource: string, amount: number, frame: integer }[] each change by SetTeamResource
----@field rulesParams table<integer, table<string, any>?> teamID -> name -> value
 ---@field blockedDefs table<integer, true?> unitDefIDs that GG.BuildBlocking refuses
 ---@field deadTeams table<integer, true?>
 ---@field add fun(unitID: integer, unit: SimpleAISpecWorldUnit, builderID: integer?)
----@field remove fun(unitID: integer, attackerTeam: integer?, attackerDefID: integer?)
+---@field remove fun(unitID: integer, attackerTeam: integer?, attackerID: integer?)
 
 ---Runs the main chunk of the gadget, without Initialize.
 ---@param setup SimpleAISpecSetup
@@ -660,6 +668,7 @@ function SimpleAISupport.load(setup)
 			STOP = 0,
 			MOVE = 10,
 			FIGHT = 16,
+			ATTACK = 20,
 			GUARD = 25,
 			REPAIR = 40,
 			RECLAIM = 90,
@@ -728,11 +737,16 @@ function SimpleAISupport.load(setup)
 	end
 	local afterFile = setup.afterFile or {}
 	-- What SetLevel gives is replaced before any other file reads it.
-	local function setCheats(ai)
+	local function changeLevels(ai)
 		local SetLevel = ai.SetLevel
 		function ai.SetLevel(teamID)
 			SetLevel(teamID)
-			ai.cheatsOf[teamID] = setup.cheats and setup.cheats[teamID] or ai.cheatsOf[teamID]
+			if setup.seesAll and setup.seesAll[teamID] ~= nil then
+				ai.seesAll[teamID] = setup.seesAll[teamID]
+			end
+			if setup.dials then
+				ai.levelOf[teamID] = table.merge(ai.levelOf[teamID], setup.dials)
+			end
 		end
 		for _, teamID in ipairs(ai.SimpleAITeamIDs) do
 			ai.SetLevel(teamID)
@@ -749,7 +763,7 @@ function SimpleAISupport.load(setup)
 			return function(ai)
 				value(ai)
 				if file == "levels.lua" then
-					setCheats(ai)
+					changeLevels(ai)
 				end
 				if afterFile[file] then
 					afterFile[file](ai)

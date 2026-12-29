@@ -393,7 +393,7 @@ local options = {
 	{
 		key = "simpleai_level",
 		name = "SimpleAI Level",
-		desc = "How well SimpleAI, SimpleDefenderAI and SimpleConstructorAI play. An AI with a level in its name ignores this, and so does SimpleCheaterAI.",
+		desc = "How well SimpleAI, SimpleDefenderAI and SimpleConstructorAI play. An AI with a level in its name ignores this.",
 		type = "list",
 		def = "normal",
 		section = "options_main",
@@ -402,6 +402,16 @@ local options = {
 			{ key = "normal", name = "Normal", desc = "Builds up at a normal pace and makes few mistakes" },
 			{ key = "hard", name = "Hard", desc = "Builds up as fast as it can and makes the fewest mistakes" },
 		},
+	},
+
+	-- NOTE: update language/en/interface.json when you change name or desc
+	{
+		key = "simpleai_fullsight",
+		name = "SimpleAI Sees Everything",
+		desc = "SimpleAI, SimpleDefenderAI and SimpleConstructorAI know where all enemy units are, also those that they cannot see.",
+		type = "bool",
+		section = "options_main",
+		def = false,
 	},
 
 	{

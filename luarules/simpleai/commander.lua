@@ -23,6 +23,9 @@ return function(ai)
 		REFUGE_DRAWS = 30,
 		-- Distance that a refuge keeps from the weapon range of the threat.
 		REFUGE_MARGIN = 200,
+		LOST_THREAT = 1000, -- by which the known enemies are stronger than the units at home in a lost base
+		UNKNOWN_RANGE = 400, -- of a radar dot without a type
+		ARMY_RANGE = 500, -- within which it is with the army
 		STEP_AWAY = 500,
 		REACT_FRAMES = 150,
 
@@ -46,6 +49,7 @@ return function(ai)
 	local math_clamp = math.clamp
 	local math_huge = math.huge
 	local math_sqrt = math.sqrt
+	local distance2d = math.distance2d
 	local deathmode = Spring.GetModOptions().deathmode
 
 	local spGiveOrderToUnit = Spring.GiveOrderToUnit
@@ -62,12 +66,14 @@ return function(ai)
 	local spIsUnitInLos = Spring.IsUnitInLos
 	local spGetTeamResources = Spring.GetTeamResources
 	local spGetTeamUnits = Spring.GetTeamUnits
-	local spSetTeamResource = Spring.SetTeamResource
 
-	local BUILDER_SIGHT_RANGE, cheatsOf, allyTeamOf = ai.BUILDER_SIGHT_RANGE, ai.cheatsOf, ai.allyTeamOf
+	local BUILDER_SIGHT_RANGE, seesAll, allyTeamOf = ai.BUILDER_SIGHT_RANGE, ai.seesAll, ai.allyTeamOf
 	local aiCommanders, commanderHome, commanderStart = ai.aiCommanders, ai.commanderHome, ai.commanderStart
 	local commanderRetreats, interruptedBuild = ai.commanderRetreats, ai.interruptedBuild
 	local lastHealth, nextMove = ai.lastHealth, ai.nextMove
+	local dgunFrom, nextShot, hitUntil, lostFrom = ai.dgunFrom, ai.nextShot, ai.hitUntil, ai.lostFrom
+	local Look, Seen, ThreatAt, levelOf, armies = ai.Look, ai.Seen, ai.ThreatAt, ai.levelOf, ai.armies
+	local IsReachable = ai.IsReachable
 	local SimpleManualFireDefs, isBuilding, canFly = ai.SimpleManualFireDefs, ai.isBuilding, ai.canFly
 	local dgunImmune, maxWeaponRange = ai.dgunImmune, ai.maxWeaponRange
 	local GiveOrderAt, NoticeAircraft, AnswerAirAttack = ai.GiveOrderAt, ai.NoticeAircraft, ai.AnswerAirAttack
@@ -83,35 +89,62 @@ return function(ai)
 		return dx * dx + dz * dz <= COMMANDER_CARE.HOME_RANGE * COMMANDER_CARE.HOME_RANGE
 	end
 
+	local function MoveTo(unitID, place, options)
+		GiveOrderAt(unitID, CMD_MOVE, place.x, spGetGroundHeight(place.x, place.z), place.z, nil, options)
+	end
+
 	local function MoveHome(unitID, teamID, options)
-		local home = commanderHome[teamID]
-		GiveOrderAt(unitID, CMD_MOVE, home.x, spGetGroundHeight(home.x, home.z), home.z, nil, options)
+		MoveTo(unitID, commanderHome[teamID], options)
 	end
 
 	function ai.CloakCommander(unitID, unitTeam)
 		local ecurrent = spGetTeamResources(unitTeam, "energy")
-		local nearestEnemyCloak = spGetUnitNearestEnemy(unitID, 2000, false)
+		local nearestEnemyCloak = spGetUnitNearestEnemy(unitID, 2000, not seesAll[unitTeam])
 		spGiveOrderToUnit(unitID, CMD_WANT_CLOAK, nearestEnemyCloak and ecurrent > 1000 and 1 or 0, 0)
 	end
 
-	local function IsInDgunReach(unitID, enemy, range)
+	-- The frame in which a team answers what happens now.
+	local function AnswerFrame(teamID)
+		return ai.slotFrame + levelOf[teamID].react * random(70, 130) / 100
+	end
+
+	-- For Look, like the next one. nil = the team does not see the enemy, or it is a radar dot without a type.
+	local function IsDgunTarget(unitID, enemy, range)
+		local enemyDefID = spGetUnitDefID(enemy)
+		if not enemyDefID then
+			return nil
+		end
 		local x, y, z = spGetUnitPosition(unitID)
 		local enemyX, enemyY, enemyZ = spGetUnitPosition(enemy)
 		---@cast x number
 		---@cast enemyX number
 		local dx, dz = enemyX - x, enemyZ - z
-		return y >= COMMANDER_CARE.DGUN_MIN_HEIGHT
+		return not dgunImmune[enemyDefID]
+			and y >= COMMANDER_CARE.DGUN_MIN_HEIGHT
 			and enemyY >= COMMANDER_CARE.DGUN_TARGET_MIN_HEIGHT
 			and dx * dx + dz * dz <= range * range
 	end
 
-	-- The engine pursues the target of an attack order for as long as it is on radar.
-	local function PursuesDgunTarget(unitID)
+	local function DgunTargets(unitID)
+		local x, _, z = spGetUnitPosition(unitID)
+		---@cast x number
+		local allyTeamID = spGetUnitAllyTeam(unitID)
+		local units = spGetUnitsInCylinder(x, z, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE) -- it measures from other points
+		local targets = {} ---@type integer[]
+		for i = 1, #units do
+			local isEnemy = spGetUnitAllyTeam(units[i]) ~= allyTeamID
+			if isEnemy and IsDgunTarget(unitID, units[i], COMMANDER_CARE.DGUN_RANGE) then
+				targets[#targets + 1] = units[i]
+			end
+		end
+		return targets
+	end
+
+	-- Has it an order for a shot, and may that go on? The engine pursues the target for as long as it is on radar.
+	local function DgunOrder(unitID, teamID)
 		local cmdID, _, _, enemy = spGetUnitCurrentCommand(unitID)
-		---@cast enemy integer
-		return cmdID == CMD_DGUN
-			and spGetUnitDefID(enemy) ~= nil
-			and not IsInDgunReach(unitID, enemy, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE)
+		local isShooting = cmdID == CMD_DGUN
+		return isShooting, isShooting and Look(teamID, IsDgunTarget, unitID, enemy, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE)
 	end
 
 	local function ResumeBuild(unitID)
@@ -121,12 +154,8 @@ return function(ai)
 		end
 	end
 
+	-- One shot at a time, as each has to be paid for.
 	local function DgunEnemy(unitID, unitTeam, nearestEnemy)
-		local ecurrent, estorage = spGetTeamResources(unitTeam, "energy")
-		local shootsForFree = cheatsOf[unitTeam].dgunEnergy
-		if ecurrent < estorage * 0.9 and shootsForFree then
-			spSetTeamResource(unitTeam, "e", estorage * 0.9)
-		end
 		if not commanderRetreats[unitID] then
 			-- A step aside or a wreck on the site can be in front of the build order.
 			for i = 1, 2 do
@@ -143,26 +172,27 @@ return function(ai)
 			return
 		end
 		local x, y, z = spGetUnitPosition(unitID)
-		-- A team that has to pay for each shot gets one at a time.
-		local nearestEnemies = shootsForFree and spGetUnitsInCylinder(x, z, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE) or {}
-		local nearestEnemyTeam = spGetUnitTeam(nearestEnemy)
-		for i = 1, #nearestEnemies do
-			local enemy = nearestEnemies[i]
-			local isOfTeam = enemy ~= nearestEnemy and spGetUnitTeam(enemy) == nearestEnemyTeam
-			if
-				isOfTeam
-				and not dgunImmune[spGetUnitDefID(enemy)]
-				and IsInDgunReach(unitID, enemy, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE)
-			then
-				spGiveOrderToUnit(unitID, CMD_DGUN, enemy, OPT_SHIFT)
-			end
-		end
 		GiveOrderAt(unitID, CMD_MOVE, x, y, z, nil, OPT_SHIFT)
 		ResumeBuild(unitID)
 	end
 
-	-- The nearest place out of the threat's reach and not towards it: the team's home, a building nearby or a step away.
-	local function FindRefuge(x, z, teamID, threat)
+	-- Out of the threat's reach, and the way from x, z does not lead towards it.
+	local function IsRefuge(place, x, z, threatX, threatZ, threatDefID)
+		local safeDist = (maxWeaponRange[threatDefID] or COMMANDER_CARE.UNKNOWN_RANGE) + COMMANDER_CARE.REFUGE_MARGIN
+		local threatDx, threatDz = place.x - threatX, place.z - threatZ
+		return threatDx * threatDx + threatDz * threatDz > safeDist * safeDist
+			and (place.x - x) * (threatX - x) + (place.z - z) * (threatZ - z) <= 0
+	end
+
+	-- The enemies known there are far stronger than the units that the team has at home.
+	local function IsLost(teamID, x, z)
+		local army = armies[teamID]
+		return army and ThreatAt(teamID, x, z) > army.home.threat + COMMANDER_CARE.LOST_THREAT
+	end
+
+	-- Where the fewest enemies are known, the nearest of several: the team's home or a building nearby, else a step away.
+	-- Out of a lost base any building that it can walk to will do, or the base of an ally, but nil when all are as bad.
+	local function FindRefuge(x, z, teamID, threatX, threatZ, threatDefID, isLost)
 		local places = { commanderHome[teamID] }
 		local position = { x = x, z = z }
 		local units = spGetTeamUnits(teamID)
@@ -171,33 +201,38 @@ return function(ai)
 			local unitID = units[random(1, #units)] --[[@as integer]]
 			if isBuilding[spGetUnitDefID(unitID)] then
 				local placeX, _, placeZ = spGetUnitPosition(unitID)
+				---@cast placeX number
+				---@cast placeZ number
 				-- Within this range of its home the commander also works when it cannot reach it.
-				if IsNearHome(position, placeX, placeZ) then
+				if IsNearHome(position, placeX, placeZ) or (isLost and IsReachable("land", x, z, placeX, placeZ)) then
 					places[#places + 1] = { x = placeX, z = placeZ }
 				end
 			end
 		end
+		for _, allyID in ipairs(isLost and Spring.GetTeamList(allyTeamOf[teamID]) or {}) do
+			local base = allyID ~= teamID and not select(3, Spring.GetTeamInfo(allyID, false)) and ai.BaseOf(allyID)
+			if base and IsReachable("land", x, z, base.x, base.z) then
+				places[#places + 1] = base
+			end
+		end
 
-		local threatX, _, threatZ = spGetUnitPosition(threat)
-		---@cast threatX number
-		local toThreatX, toThreatZ = threatX - x, threatZ - z
-		local safeDist = maxWeaponRange[spGetUnitDefID(threat)] + COMMANDER_CARE.REFUGE_MARGIN
 		local refuge ---@type { x: number, z: number }?
 		local refugeDistSq = math_huge
+		local least = isLost and ThreatAt(teamID, x, z) / 2 or math_huge ---@type number
 		for i = 1, #places do
 			local place = places[i]
 			local dx, dz = place.x - x, place.z - z
-			local threatDx, threatDz = place.x - threatX, place.z - threatZ
-			local distSq = dx * dx + dz * dz
-			local isSafe = threatDx * threatDx + threatDz * threatDz > safeDist * safeDist
-			if isSafe and distSq < refugeDistSq and dx * toThreatX + dz * toThreatZ <= 0 then
-				refuge, refugeDistSq = place, distSq
+			local distSq, threat = dx * dx + dz * dz, ThreatAt(teamID, place.x, place.z)
+			local isBetter = threat < least or (threat == least and distSq < refugeDistSq)
+			if isBetter and (not threatX or IsRefuge(place, x, z, threatX, threatZ, threatDefID)) then
+				refuge, refugeDistSq, least = place, distSq, threat
 			end
 		end
-		if refuge then
+		if refuge or isLost then
 			return refuge
 		end
 
+		local toThreatX, toThreatZ = threatX - x, threatZ - z
 		local scale = COMMANDER_CARE.STEP_AWAY / max(math_sqrt(toThreatX * toThreatX + toThreatZ * toThreatZ), 1)
 		return {
 			x = math_clamp(x - toThreatX * scale, 0, mapsizeX - 1),
@@ -205,30 +240,87 @@ return function(ai)
 		}
 	end
 
-	-- Returns true when the commander was sent somewhere.
-	local function RetreatCommander(unitID, teamID, attacker)
+	-- Away from the attacker or the nearest enemy. Returns true when the commander was sent somewhere.
+	local function RetreatCommander(unitID, teamID, threatX, threatZ, threatDefID, isLost)
 		nextMove[unitID] = ai.slotFrame + COMMANDER_CARE.REACT_FRAMES
 		local x, _, z = spGetUnitPosition(unitID)
-		local threat = attacker or spGetUnitNearestEnemy(unitID, COMMANDER_CARE.THREAT_RANGE, true)
-		if threat and not canFly[spGetUnitDefID(threat)] then
-			commanderHome[teamID] = FindRefuge(x, z, teamID, threat)
-		elseif IsNearHome(commanderHome[teamID], x, z) then
+		local enemy = not threatX and spGetUnitNearestEnemy(unitID, COMMANDER_CARE.THREAT_RANGE, true)
+		if enemy then
+			threatX, _, threatZ, threatDefID = Seen(teamID, enemy)
+		end
+		local place = commanderHome[teamID]
+		if isLost or (threatX and not canFly[threatDefID]) then
+			local refuge = FindRefuge(x, z, teamID, threatX, threatZ, threatDefID, isLost)
+			if not refuge then
+				return false
+			end
+			place = refuge
+			if isLost or commanderRetreats[unitID] then -- an unhurt one returns to its work
+				commanderHome[teamID] = place
+			end
+		elseif IsNearHome(place, x, z) then
 			return false
 		end
-		MoveHome(unitID, teamID, 0)
+		MoveTo(unitID, place, 0)
+		return true
+	end
+
+	-- For Look: the place and type of an armed target whose delay is over, of the nearest enemy if it is one.
+	local function DueTarget(targets, from, nearestEnemy)
+		local x, z, enemyDefID, _
+		for i = 1, #targets do
+			local targetDefID = spGetUnitDefID(targets[i])
+			if from[targets[i]] <= ai.slotFrame and maxWeaponRange[targetDefID] > 0 and not canFly[targetDefID] then
+				x, _, z = spGetUnitPosition(targets[i])
+				enemyDefID = targetDefID
+				if targets[i] == nearestEnemy then
+					break
+				end
+			end
+		end
+		return x, z, enemyDefID
+	end
+
+	-- Its attacker is unknown, or it can shoot from where the d-gun does not reach.
+	local function IsOutranged(unitID, attackerX, attackerZ, attackerDefID)
+		if not attackerX then
+			return true
+		end
+		local x, _, z = spGetUnitPosition(unitID)
+		---@cast x number
+		return not canFly[attackerDefID]
+			and (maxWeaponRange[attackerDefID] or COMMANDER_CARE.UNKNOWN_RANGE) > COMMANDER_CARE.DGUN_RANGE
+			and distance2d(x, z, attackerX, attackerZ) > COMMANDER_CARE.DGUN_RANGE
+	end
+
+	-- To where the army gathers, when that is stronger than the enemies known there. Returns true when it was sent.
+	local function JoinArmy(unitID, teamID, attackerX, attackerZ, attackerDefID)
+		local army = armies[teamID]
+		local rally = army and army.rally
+		if not rally or army.home.threat <= ThreatAt(teamID, rally.x, rally.z) then
+			return false
+		end
+		local x, _, z = spGetUnitPosition(unitID)
+		---@cast x number
+		if
+			distance2d(x, z, rally.x, rally.z) <= COMMANDER_CARE.ARMY_RANGE
+			or (attackerX and not IsRefuge(rally, x, z, attackerX, attackerZ, attackerDefID))
+		then
+			return false
+		end
+		nextMove[unitID] = ai.slotFrame + COMMANDER_CARE.REACT_FRAMES
+		MoveTo(unitID, rally, 0)
 		return true
 	end
 
 	-- A step aside, out of the blast of the next shell; the commander's queue continues after it.
 	local insertParams = { 0, CMD_MOVE, 0, 0, 0, 0 } ---@type number[]
-	local function DodgeAttacker(unitID, attacker)
-		if not attacker or canFly[spGetUnitDefID(attacker)] then
+	local function DodgeAttacker(unitID, attackerX, attackerZ, attackerDefID)
+		if not attackerX or canFly[attackerDefID] then
 			return
 		end
 		local x, y, z = spGetUnitPosition(unitID)
-		local attackerX, _, attackerZ = spGetUnitPosition(attacker)
 		---@cast x number
-		---@cast attackerX number
 		local dx, dz = attackerX - x, attackerZ - z
 		local step = random(0, 1) == 0 and COMMANDER_CARE.DODGE_DISTANCE or -COMMANDER_CARE.DODGE_DISTANCE
 		local scale = step / max(math_sqrt(dx * dx + dz * dz), 1)
@@ -241,16 +333,15 @@ return function(ai)
 		end
 	end
 
-	-- An own building still stands at the start, no armed enemy is seen there and the last attacker is no turret.
-	local function IsStartSafe(unitID, teamID)
+	-- An own building still stands at the start, no armed enemy is seen there and the last attacker is no turret. For Look.
+	local function IsStartSafe(teamID, attackerDefID)
 		-- The home belongs to all commanders of the team, so it stays where another one of them retreats to.
 		for otherID in pairs(commanderRetreats) do
 			if aiCommanders[otherID] == teamID then
 				return false
 			end
 		end
-		local attacker = spGetUnitLastAttacker(unitID)
-		if attacker and isBuilding[spGetUnitDefID(attacker)] then
+		if isBuilding[attackerDefID] then
 			return false
 		end
 		local start = commanderStart[teamID]
@@ -265,9 +356,9 @@ return function(ai)
 				end
 			elseif
 				spGetUnitAllyTeam(units[i]) ~= allyTeamID
+				and spIsUnitInLos(units[i], allyTeamID)
 				and maxWeaponRange[otherDefID] > 0
 				and not canFly[otherDefID]
-				and spIsUnitInLos(units[i], allyTeamID)
 			then
 				return false
 			end
@@ -282,50 +373,100 @@ return function(ai)
 		local healthPercentage = health / maxHealth * 100
 		local lostHealth = health < (lastHealth[unitID] or 0)
 		lastHealth[unitID] = health
+		local attackerX, attackerZ, attackerDefID, _
+		local attacker = Look(teamID, spGetUnitLastAttacker, unitID)
+		if attacker then
+			attackerX, _, attackerZ, attackerDefID = Seen(teamID, attacker)
+		end
 
 		local retreatHealth = IsCareful(teamID) and COMMANDER_CARE.CAREFUL_RETREAT_HEALTH
 			or COMMANDER_CARE.RETREAT_HEALTH
 		if healthPercentage >= COMMANDER_CARE.RESUME_HEALTH then
 			commanderRetreats[unitID] = nil
-			if commanderHome[teamID] ~= commanderStart[teamID] and IsStartSafe(unitID, teamID) then
-				commanderHome[teamID] = commanderStart[teamID]
+			local start = commanderStart[teamID]
+			if
+				commanderHome[teamID] ~= start
+				and not IsLost(teamID, start.x, start.z)
+				and Look(teamID, IsStartSafe, teamID, attackerDefID)
+			then
+				commanderHome[teamID] = start
 			end
 		elseif not commanderRetreats[unitID] and healthPercentage < retreatHealth then
 			commanderRetreats[unitID] = true
 			nextMove[unitID] = nil
 			interruptedBuild[unitID] = nil
+			hitUntil[unitID] = not lostHealth and hitUntil[unitID] or nil -- the hit that makes it retreat has a whole delay
 		end
 
-		local attacker = lostHealth and spGetUnitLastAttacker(unitID)
-		if attacker and canFly[spGetUnitDefID(attacker)] then
-			AnswerAirAttack(teamID, 0)
+		if lostHealth then
+			hitUntil[unitID] = hitUntil[unitID] or AnswerFrame(teamID)
+			if canFly[attackerDefID] then
+				AnswerAirAttack(teamID, 0)
+			end
+		end
+		local answersHit = ai.slotFrame >= (hitUntil[unitID] or math_huge)
+		if answersHit then
+			hitUntil[unitID] = nil
 		end
 
 		local nearestEnemy = spGetUnitNearestEnemy(unitID, BUILDER_SIGHT_RANGE, true)
 		NoticeAircraft(teamID, nearestEnemy)
-		local isTarget = nearestEnemy and not dgunImmune[spGetUnitDefID(nearestEnemy)]
-		local manualFire = not cheatsOf[teamID].dgunEnergy and SimpleManualFireDefs[spGetUnitDefID(unitID)]
+		-- Each enemy has a delay of its own, which starts again when it leaves the range and returns.
+		local targets = nearestEnemy and Look(teamID, DgunTargets, unitID) or {}
+		local before, from = dgunFrom[unitID] or {}, {} ---@type table<integer, number>, table<integer, number>
+		for i = 1, #targets do
+			from[targets[i]] = before[targets[i]] or AnswerFrame(teamID)
+		end
+		dgunFrom[unitID] = from
+		local manualFire = SimpleManualFireDefs[spGetUnitDefID(unitID)]
+		local canPay = not manualFire or spGetTeamResources(teamID, "energy") >= manualFire[6]
 		-- Without the energy for its shot the order would never end.
-		local canShoot = not manualFire or spGetTeamResources(teamID, "energy") >= manualFire[6]
-		if canShoot and isTarget and IsInDgunReach(unitID, nearestEnemy, COMMANDER_CARE.DGUN_RANGE) then
+		local shootFrom = canPay and nearestEnemy and from[nearestEnemy]
+		if shootFrom and ai.slotFrame >= max(shootFrom, nextShot[unitID] or 0) then
+			nextShot[unitID] = ai.slotFrame + 2 * levelOf[teamID].react
 			DgunEnemy(unitID, teamID, nearestEnemy)
 			return
 		end
+		local isShooting, mayGoOn = DgunOrder(unitID, teamID)
+		if shootFrom and isShooting and mayGoOn then
+			return -- another order would replace the shot
+		end
 
 		local moveFrame = nextMove[unitID]
-		local reacts = lostHealth and ai.slotFrame >= (moveFrame or 0)
-		if commanderRetreats[unitID] then
-			local isSent = (reacts or not moveFrame) and RetreatCommander(unitID, teamID, attacker)
-			if not isSent and spGetUnitCurrentCommand(unitID) == CMD_DGUN then
+		local commanderX, _, commanderZ = spGetUnitPosition(unitID)
+		lostFrom[unitID] = IsLost(teamID, commanderX, commanderZ) and (lostFrom[unitID] or AnswerFrame(teamID)) or nil
+		if ai.slotFrame >= max(lostFrom[unitID] or math_huge, moveFrame or 0) then
+			if RetreatCommander(unitID, teamID, attackerX, attackerZ, attackerDefID, true) then
+				return
+			end
+		end
+		local reacts = answersHit and ai.slotFrame >= (moveFrame or 0)
+		local leaves = false -- also when it is not hurt
+		if not canPay and targets[1] and spGetUnitCurrentCommand(unitID) ~= CMD_MOVE then
+			local x, z, enemyDefID = Look(teamID, DueTarget, targets, from, nearestEnemy)
+			if x then
+				leaves, attackerX, attackerZ, attackerDefID = true, x, z, enemyDefID
+			end
+		end
+		if not leaves and reacts and IsOutranged(unitID, attackerX, attackerZ, attackerDefID) then
+			if JoinArmy(unitID, teamID, attackerX, attackerZ, attackerDefID) then
+				return
+			end
+			leaves = attackerX ~= nil
+		end
+		if leaves or (commanderRetreats[unitID] and (moveFrame or not hitUntil[unitID])) then
+			local isSent = (leaves or reacts or not moveFrame)
+				and RetreatCommander(unitID, teamID, (leaves or answersHit) and attackerX, attackerZ, attackerDefID)
+			if not isSent and isShooting then
 				MoveHome(unitID, teamID, 0)
 			end
-		elseif PursuesDgunTarget(unitID) or (not canShoot and spGetUnitCurrentCommand(unitID) == CMD_DGUN) then
+		elseif isShooting and not (canPay and mayGoOn) then
 			spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
 			ResumeBuild(unitID)
 		elseif reacts and spGetUnitCurrentCommand(unitID) ~= CMD_MOVE then
 			nextMove[unitID] = ai.slotFrame + COMMANDER_CARE.DODGE_FRAMES
 			if random(1, 2) == 1 then
-				DodgeAttacker(unitID, attacker)
+				DodgeAttacker(unitID, attackerX, attackerZ, attackerDefID)
 			end
 		end
 	end

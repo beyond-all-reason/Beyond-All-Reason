@@ -197,8 +197,6 @@ Scoring:
 		TeamLeader = 0;
         StartPosX = 5000;
         StartPosZ = 1400;
-		simpleai_level = classic;
-		simpleai_gift = 0.6;
 	}
 
 	[team0]
@@ -228,8 +226,8 @@ Scoring:
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleCheaterAI  (2);
-		ShortName = SimpleCheaterAI;
+		Name = SimpleAI  (2);
+		ShortName = SimpleAI;
 		Team = 1;
 	}
 

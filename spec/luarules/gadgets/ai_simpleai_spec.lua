@@ -158,11 +158,10 @@ local WEAPON_DEFS = {
 ---@field modOptions table
 ---@field luaAI string the AI that plays them
 ---@field level string of all teams, the one that makes no mistakes and no pauses by default
+---@field dials table<string, number>? instead of those of every level, for values that no level has
 ---@field metal number share of the storage
 ---@field energy number share of the storage
 ---@field energyIncome number? per second, as the engine counts it; with 50 the energy is enough for the first factory
----@field resourcesSet table<string, number> "m" or "e" -> the last amount set, which does not change the shares
----@field gifts { [1]: integer, [2]: string, [3]: number }[] teamID, "m" or "e" and amount of each time it was set
 ---@field callIns table<string, true?> those that the handler calls
 ---@field callInChanges { [1]: string, [2]: true? }[] asked for in the running callin, see endCallIn
 ---@field echoes string[]
@@ -206,8 +205,6 @@ local function newWorld(fields)
 		level = "hard",
 		metal = 0.5,
 		energy = 0.8,
-		resourcesSet = {},
-		gifts = {},
 		callIns = {},
 		callInChanges = {},
 		echoes = {},
@@ -458,11 +455,9 @@ local function loadGadget(world)
 			GetTeamResourceStats = function()
 				return 0, 0, 0, 0, 0
 			end,
-			SetTeamResource = function(teamID, resource, amount)
-				world.resourcesSet[resource] = amount
-				table.insert(world.gifts, { teamID, resource, amount })
+			SetTeamResource = function()
+				error("free resources for a team", 2)
 			end,
-			SetTeamRulesParam = function() end,
 			GetTeamUnits = function(teamID)
 				world.teamUnitQueries = world.teamUnitQueries + 1
 				return unitIDsWhere(function(unit)
@@ -603,6 +598,24 @@ local function loadGadget(world)
 			end,
 		},
 	})
+	local include = env.VFS.Include
+	env.VFS.Include = function(path, ...)
+		local value = include(path, ...)
+		if path ~= "luarules/simpleai/levels.lua" or not world.dials then
+			return value
+		end
+		return function(ai)
+			value(ai)
+			local SetLevel = ai.SetLevel
+			ai.SetLevel = function(teamID)
+				SetLevel(teamID)
+				ai.levelOf[teamID] = table.merge(ai.levelOf[teamID], world.dials)
+			end
+			for _, teamID in ipairs(ai.SimpleAITeamIDs) do
+				ai.SetLevel(teamID)
+			end
+		end
+	end
 	local loaded = SpecEnv.include(env, GADGET_PATH)
 	if world.synced and env.gadget:GetInfo().enabled then
 		for _, name in ipairs(WATCHED_CALLINS) do
@@ -1482,7 +1495,7 @@ describe("SimpleAI orders", function()
 		["an army unit"] = { defID = MISSILE_TANK, target = { 4100, 50, 4000, 0 } },
 	}) do
 		it("give " .. name .. " nothing else to do on top of its shot at a close enemy", function()
-			world.ordersKeepBusy = true
+			world.ordersKeepBusy, world.dials = true, { react = 0 }
 			addUnit(world, 2, case.defID, 0)
 			runTurn(loadGadget(world), 1)
 			assert.are.same(case.target, ordersOf(world, CMD.MANUALFIRE)[1].params)
@@ -1516,23 +1529,6 @@ describe("SimpleAI orders", function()
 		world.units[2].commands = 1
 		runTurn(loadGadget(world), 1)
 		assert.are.same({}, world.orders)
-	end)
-
-	it("make a commander shoot the close units next to its target that the d-gun can hit", function()
-		addUnit(world, 2, COMMANDER, 0)
-		addUnit(world, 10, PLANE, ENEMY_TEAM, 4150)
-		addUnit(world, 11, TANK, ENEMY_TEAM, 4300)
-		addUnit(world, 12, COMMANDER, ENEMY_TEAM, 4200)
-		addUnit(world, 13, TANK, ENEMY_TEAM, 4301)
-		addUnit(world, 14, SUBMARINE, ENEMY_TEAM, 4200)
-		addUnit(world, 15, TANK, ENEMY_TEAM, 4200)
-		world.units[15].y = -21
-		runTurn(loadGadget(world), 1)
-		local shots = {}
-		for i, order in ipairs(ordersOf(world, CMD.DGUN)) do
-			shots[i] = { order.params, order.options }
-		end
-		assert.are.same({ { { 9 }, 0 }, { { 11 }, CMD.OPT_SHIFT } }, shots)
 	end)
 
 	for name, case in pairs({
@@ -1601,9 +1597,10 @@ describe("SimpleAI commander care", function()
 	local world ---@type SimpleAISpecWorld
 	local gadget ---@type table
 
-	-- Its first position is the home of its team. The enemy reaches it from there.
+	-- Without delays, so an answer comes in the turn of its cause; commander_spec.lua has the delays. The first position of
+	-- the commander is the home of its team. The enemy reaches it from there and outranges it.
 	before_each(function()
-		world = newWorld({ random = lowestDraw, ordersKeepBusy = true })
+		world = newWorld({ dials = { react = 0 }, random = lowestDraw, ordersKeepBusy = true })
 		addUnit(world, 2, COMMANDER, 0)
 		addUnit(world, 9, ARTILLERY, ENEMY_TEAM, 5000)
 		world.units[2].commands = 1
@@ -1620,6 +1617,11 @@ describe("SimpleAI commander care", function()
 			end
 		end
 		return orders
+	end
+
+	-- A healthy commander leaves for an enemy that outranges it, and steps aside for one that does not.
+	local function useShortRange()
+		world.units[9].defID = TANK
 	end
 
 	-- A first turn at full health, then one after a hit by the enemy.
@@ -1659,6 +1661,7 @@ describe("SimpleAI commander care", function()
 		["no commander in a game without an end"] = { deathmode = "neverend", retreats = false },
 	}) do
 		it("makes careful " .. name, function()
+			useShortRange()
 			world.aiTeams, world.humanTeam, world.modOptions = 2, case.humanTeam, { deathmode = case.deathmode }
 			for i, team in ipairs(case.others or {}) do
 				addUnit(world, 2 + i, COMMANDER, team, 1000, 1000)
@@ -1707,9 +1710,10 @@ describe("SimpleAI commander care", function()
 
 	it("sends a hurt commander far from home to a building near itself", function()
 		addUnit(world, 1, SOLAR, 0, 5600)
+		world.units[9].x = 7500
 		gadget = loadGadget(world)
 		runTurn(gadget, 1)
-		world.units[2].x, world.units[9].x = 6500, 7500
+		world.units[2].x = 6500
 		world.units[2].health, world.units[2].attacker = 49, 9
 		assert.are.same({ moveTo(5600) }, careOrders(2))
 	end)
@@ -1854,13 +1858,6 @@ describe("SimpleAI commander care", function()
 		end)
 	end
 
-	it("gives the team of a commander the energy for its shot", function()
-		world.enemy, world.energy, world.units[9].x = 9, 0.5, 4100
-		gadget = loadGadget(world)
-		runTurn(gadget, 1)
-		assert.are.same({ e = 900 }, world.resourcesSet)
-	end)
-
 	for name, case in pairs({
 		["when it gets away"] = { x = 4301, expected = { CMD.STOP, -SOLAR } },
 		["not while it is close"] = { x = 4300, expected = {} },
@@ -1917,6 +1914,7 @@ describe("SimpleAI commander care", function()
 	end)
 
 	it("goes on with the building when an attacker comes close during a step aside", function()
+		useShortRange()
 		local place = { 4100, 50, 4000, 1 }
 		world.units[2].currentCommand, world.units[2].currentParams = -SOLAR, place
 		assert.are.equal(CMD.INSERT, ordersAfterHit(90)[1][1])
@@ -1953,6 +1951,7 @@ describe("SimpleAI commander care", function()
 		["up to the left edge of the map"] = { side = 0, at = { 50, 50 }, attackerAt = { 50, 1050 }, goal = { 0, 50 } },
 	}) do
 		it("steps aside in front of the commander's queue after a hit, " .. name, function()
+			useShortRange()
 			world.random = function(low, high)
 				return low == 0 and high == 1 and case.side or low
 			end
@@ -1964,13 +1963,15 @@ describe("SimpleAI commander care", function()
 	end
 
 	it("retreats at once after a step aside", function()
+		useShortRange()
 		assert.are.equal(CMD.INSERT, ordersAfterHit(90)[1][1])
 		world.units[2].health = 49
-		assert.are.same({ moveTo(3500) }, careOrders(3))
+		assert.are.same({ moveTo(4000) }, careOrders(3)) -- its home is out of the tank's range
 	end)
 
 	it("does not step aside on the way of its retreat, also after it has recovered", function()
-		assert.are.same({ moveTo(3500) }, ordersAfterHit(49))
+		useShortRange()
+		assert.are.same({ moveTo(4000) }, ordersAfterHit(49))
 		world.units[2].health = 86
 		assert.are.same({}, careOrders(3))
 		world.units[2].health = 84
@@ -1980,7 +1981,9 @@ describe("SimpleAI commander care", function()
 	end)
 
 	for name, change in pairs({
+		["an enemy that outranges it, from which it leaves"] = function() end,
 		["a close enemy that it can shoot"] = function()
+			useShortRange()
 			world.enemy, world.units[9].x = 9, 4100
 		end,
 		["an aircraft"] = function()
@@ -1999,12 +2002,14 @@ describe("SimpleAI commander care", function()
 
 	for height, steps in pairs({ [60] = 1, [61] = 0, [-60] = 1, [-61] = 0 }) do
 		it("steps aside only onto ground of about its height, with a ledge of " .. height, function()
+			useShortRange()
 			world.ledgeFromZ, world.ledgeHeight = 4100, height
 			assert.are.equal(steps, #ordersAfterHit(90))
 		end)
 	end
 
 	it("steps aside for every second roll, with one roll in twenty turns under steady fire", function()
+		useShortRange()
 		local rolls = { 2, 1, 2, 1 }
 		world.random = function(low, high)
 			return low == 1 and high == 2 and table.remove(rolls, 1) or low
@@ -2142,6 +2147,7 @@ describe("SimpleAI commander care", function()
 	end)
 
 	it("takes the health of a replaced commander for no hit, and does not wait for its last step aside", function()
+		useShortRange()
 		assert.are.equal(CMD.INSERT, ordersAfterHit(90)[1][1])
 		gadget:MetaUnitRemoved(2, COMMANDER, 0)
 		gadget:MetaUnitAdded(2, COMMANDER, 0)
@@ -2152,7 +2158,8 @@ describe("SimpleAI commander care", function()
 	end)
 
 	it("keeps the home of the team, but not the retreat of a commander that was replaced", function()
-		world.modOptions, world.metalSpots = { deathmode = "com" }, { { x = 4200, y = 50, z = 4000 } }
+		-- The spot is outside of the danger around the place of the loss.
+		world.modOptions, world.metalSpots = { deathmode = "com" }, { { x = 3100, y = 50, z = 4000 } }
 		world.units[2].health = 40
 		gadget = loadGadget(world)
 		runTurn(gadget, 1)
@@ -2369,6 +2376,9 @@ describe("SimpleAI anti-air", function()
 			addTurrets(case.turrets or 3)
 			gadget = loadGadget(world)
 			local attackerTeam = case.attacker and (case.attackerTeam or ENEMY_TEAM)
+			if case.attacker then
+				addUnit(world, 9, case.attacker, attackerTeam, 8000)
+			end
 			local lostDefID = case.lostTurret and ANTI_AIR or TANK
 			world.units[case.lostTurret or 50] = nil
 			gadget:MetaUnitRemoved(case.lostTurret or 50, lostDefID, case.team or 0)
@@ -2622,6 +2632,7 @@ describe("SimpleAI teams that join during the game", function()
 		addUnit(world, 4, MEX, 1, 1000)
 		addUnit(world, 5, MEX, 1, 1000)
 		addUnit(world, 6, ANTI_AIR, 1, 1000)
+		addUnit(world, 9, PLANE, ENEMY_TEAM, 8000)
 		load()
 		gadget:UnitDestroyed(50, TANK, 1, 9, PLANE, ENEMY_TEAM) -- which makes it want a second turret
 		adopt(0)
@@ -2687,7 +2698,8 @@ describe("SimpleAI teams that join during the game", function()
 		adopt(1)
 		play(SLOT_FRAMES, 2 * SLOT_FRAMES - 1)
 		world.units[2].commands, world.units[2].health, world.units[2].attacker = 1, 74, 9
-		assert.are.same({ { CMD.MOVE, { 3500, 50, 4000 }, 0 } }, turnOrders(3, 2))
+		assert.are.same({}, turnOrders(3, 2)) -- it needs half a second
+		assert.are.same({ { CMD.MOVE, { 3500, 50, 4000 }, 0 } }, turnOrders(4, 2))
 	end)
 
 	-- The first orders are the only ones that change whether a unit repeats its orders.
@@ -2742,12 +2754,12 @@ describe("SimpleAI teams that join during the game", function()
 		world.enemy = 9
 		load()
 		adopt(0)
-		play(0, SLOT_FRAMES - 1)
+		play(0, SLOT_FRAMES) -- the shot comes at its second turn
 		local orders = ordersTo(2)
 		for i, order in ipairs(FIRST_ORDERS) do
 			assert.are.same(order, orders[i])
 		end
-		assert.are.equal(CMD.DGUN, orders[#FIRST_ORDERS + 1][1])
+		assert.are.equal(1, #ordersOf(world, CMD.DGUN))
 		assert.are.equal(1, #ordersOf(world, CMD.STOP))
 	end)
 
@@ -2880,7 +2892,7 @@ describe("SimpleAI teams that join during the game", function()
 
 	for name, case in pairs({
 		["alive, for less care"] = {},
-		["in its death animation, for more care"] = { dead = true, retreat = { CMD.MOVE, { 3500, 50, 4000 }, 0 } },
+		["in its death animation, for more care"] = { dead = true, retreat = { CMD.MOVE, { 4000, 50, 4000 }, 0 } },
 	}) do
 		it("know of an allied commander, " .. name .. ", without looking through the units of others", function()
 			world.aiTeams, world.nativeAIs, world.modOptions = 2, { [0] = true, [1] = true }, { deathmode = "com" }
@@ -2889,7 +2901,7 @@ describe("SimpleAI teams that join during the game", function()
 			end
 			addUnit(world, 2, COMMANDER, 0)
 			addUnit(world, 3, COMMANDER, 1)
-			addUnit(world, 9, ARTILLERY, ENEMY_TEAM, 5000)
+			addUnit(world, 9, TANK, ENEMY_TEAM, 5000) -- it would leave for one that outranges it, careful or not
 			world.units[3].dead = case.dead
 			load()
 			adopt(0)
@@ -2898,17 +2910,10 @@ describe("SimpleAI teams that join during the game", function()
 			assert.are.equal(2, world.teamUnitQueries) -- its own units, and the scan those of the enemy
 			play(SLOT_FRAMES, 2 * SLOT_FRAMES - 1)
 			world.units[2].commands, world.units[2].health, world.units[2].attacker = 1, 74, 9
-			assert.are.same({ case.retreat }, turnOrders(3, 2))
+			assert.are.same({}, turnOrders(3, 2)) -- it needs half a second
+			assert.are.same({ case.retreat }, turnOrders(4, 2))
 		end)
 	end
-
-	it("get no resources, next to a real SimpleAI team that does", function()
-		world.aiTeams, world.metal, world.energy = 2, 0.1, 0.1
-		load()
-		adopt(0)
-		play(0, 2 * SLOT_FRAMES - 1)
-		assert.are.same({ { 1, "m", 106 }, { 1, "e", 106 } }, world.gifts) -- of the second between two turns
-	end)
 
 	it("pay for the shots of their commander, one at a time, and end an order without the energy for it", function()
 		local place = { 4100, 50, 4000, 1 }
@@ -2922,14 +2927,14 @@ describe("SimpleAI teams that join during the game", function()
 		local unit = world.units[2]
 		unit.commands, unit.currentCommand, unit.currentParams = 1, -SOLAR, place
 		local build = { -SOLAR, place, CMD.OPT_SHIFT }
+		assert.are.same({}, turnOrders(2, 2)) -- it needs half a second
 		assert.are.same(
 			{ { CMD.DGUN, { 9 }, 0 }, { CMD.MOVE, { 4000, 50, 4000 }, CMD.OPT_SHIFT }, build },
-			turnOrders(2, 2)
+			turnOrders(3, 2)
 		)
 		world.energy = 0.49
-		assert.are.same({ { CMD.STOP, { 0 }, 0 }, build }, turnOrders(3, 2))
-		assert.are.same({}, turnOrders(4, 2))
-		assert.are.same({}, world.gifts)
+		assert.are.same({ { CMD.STOP, { 0 }, 0 }, build }, turnOrders(4, 2))
+		assert.are.same({}, turnOrders(5, 2))
 	end)
 
 	it("shoot without energy when the shot of their commander costs none", function()
@@ -2945,17 +2950,22 @@ describe("SimpleAI teams that join during the game", function()
 		load()
 		adopt(0)
 		world.enemy, world.energy = 9, 0
-		assert.are.equal(CMD.DGUN, turnOrders(1, 2)[1][1])
+		turnOrders(1, 2)
+		assert.are.equal(CMD.DGUN, turnOrders(2, 2)[1][1])
 	end)
 
-	it("differ in that from a real SimpleAI team, whose commander gets the energy for its shot", function()
-		world.nativeAIs = {}
-		addUnit(world, 2, COMMANDER, 0)
-		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
-		load()
-		world.enemy, world.energy = 9, 0.3
-		assert.are.equal(CMD.DGUN, turnOrders(1, 2)[1][1])
-	end)
+	for energy, shots in pairs({ [0.49] = 0, [0.5] = 1 }) do
+		it("pay for them like a real SimpleAI team, with this share of energy: " .. energy, function()
+			world.nativeAIs, world.dials = {}, { react = 0 }
+			addUnit(world, 2, COMMANDER, 0)
+			addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
+			world.units[2].commands = 1
+			load()
+			world.enemy, world.energy = 9, energy
+			assert.are.equal(2 * shots, #turnOrders(1, 2)) -- the shot and the way back
+			assert.are.equal(shots, #ordersOf(world, CMD.DGUN))
+		end)
+	end
 
 	it("get no order after a release in the middle of their turn", function()
 		world.aiTeams, world.enemy = 2, 99
@@ -3068,8 +3078,8 @@ end)
 
 describe("SimpleAI dev command", function()
 	local USAGE = "usage: simpleai | simpleai adopt [teamID] | simpleai release [teamID]"
-	local REAL = "level normal, cheats: gift, dgunEnergy, seesAll"
-	local ADOPTED = "level hard, cheats: seesAll"
+	local REAL = "level normal, sees all enemies: no"
+	local ADOPTED = "level hard, sees all enemies: no"
 	local world ---@type SimpleAISpecWorld
 	local gadget ---@type table
 	local env ---@type table
@@ -3106,6 +3116,16 @@ describe("SimpleAI dev command", function()
 		assert.are.same({ "[SimpleAI] team 0 released" }, run("release 0"))
 		assert.is_nil(env.GG.SimpleAI.isAdopted[0])
 		assert.are.same({ "[SimpleAI] team 1 is real, " .. REAL }, run(""))
+	end)
+
+	it("says of real and adopted teams that they see all enemies with the mod option", function()
+		world.modOptions = { simpleai_fullsight = true }
+		load()
+		run("adopt 0")
+		assert.are.same({
+			"[SimpleAI] team 1 is real, level normal, sees all enemies: yes",
+			"[SimpleAI] team 0 is adopted, level hard, sees all enemies: yes",
+		}, run(""))
 	end)
 
 	it("gives the units their first orders at their first visits, not in the command", function()

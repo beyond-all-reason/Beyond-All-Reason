@@ -12,12 +12,13 @@ local MOVE, FIGHT = 10, 16
 local TURN = 15
 local FIRST_WAVE, PATIENCE = 7200, 7200 -- of the normal level
 local ENEMY = 1
+local TEAM_SEES_ALL = { seesAll = { [0] = true } }
 
 describe("SimpleAI's army", function()
 	local game ---@type SimpleAISpecGame
 	local ai ---@type SimpleAIContext
 	local units ---@type table<integer, SimpleAISpecWorldUnit>
-	local known ---@type { target: table?, best: table?, place: table?, placeKind: string?, asked: table[] }
+	local known ---@type { target: table?, best: table?, place: table?, placeKind: string?, isForScout: true?, asked: table[] }
 
 	-- Homes are at 4000, 4000 and the best target seen from there is in the east, so the rally point is at 4600, 4000.
 	---@param setup table?
@@ -53,9 +54,9 @@ describe("SimpleAI's army", function()
 							return target.x, target.z, cell
 						end
 					end
-					context.NextPlace = function(_, kind, x, _, maxDistance)
+					context.NextPlace = function(_, kind, x, _, maxDistance, isScout)
 						local place = known.place
-						known.placeKind = kind
+						known.placeKind, known.isForScout = kind, isScout
 						if place and math.abs(place.x - x) <= maxDistance then
 							return place.x, place.z, context.CellAt(place.x, place.z)
 						end
@@ -314,6 +315,28 @@ describe("SimpleAI's army", function()
 			assert.are.same({ [1] = 3600, [3] = 3600 }, goals())
 		end)
 
+		it("goes back to the start after its last commander died in a refuge", function()
+			for name, case in pairs({
+				["it was the last one"] = { goal = 4600 },
+				["another one lives"] = { goal = 1600, others = 1 },
+			}) do
+				units = {}
+				add(1, TANK)
+				add(2, SimpleAISupport.COMMANDER, 4000)
+				if case.others then
+					add(3, SimpleAISupport.COMMANDER, 4000)
+				end
+				load()
+				turn(0)
+				ai.commanderStart[0], ai.commanderHome[0] = { x = 4000, z = 4000 }, { x = 1000, z = 4000 }
+				turn(TURN)
+				lose(2)
+				turn(2 * TURN)
+				turn(3 * TURN)
+				assert.are.equal(case.goal, army(0).home.goal.x, name)
+			end
+		end)
+
 		it("orders eight units per frame and leaves none out", function()
 			addTanks(200)
 			load()
@@ -379,10 +402,11 @@ describe("SimpleAI's army", function()
 		end)
 
 		it("whose search for a target leaves less for the builders in that frame", function()
-			for target, queriesLeft in pairs({ [7000] = 90, [0] = 100 }) do -- the left one nobody knows
-				addTanks(10)
+			for tanks, queriesLeft in pairs({ [10] = 90, [2] = 100 }) do -- two are too few to look for a target
+				units = {}
+				addTanks(tanks)
 				load()
-				known.target = target > 0 and { x = target, z = 4000, strength = 0 } or nil
+				known.target = { x = 7000, z = 4000, strength = 0 }
 				turn(0)
 				game.run(FIRST_WAVE, FIRST_WAVE)
 				assert.are.equal(queriesLeft, ai.queriesLeft)
@@ -503,17 +527,15 @@ describe("SimpleAI's army", function()
 		end)
 
 		it("towards a place to look at while it knows no enemy", function()
-			for cheats, isOut in pairs({ [SimpleAISupport.HONEST] = true, [SimpleAISupport.SEES_ALL] = false }) do
-				units = {}
-				addTanks(5)
-				load({ cheats = { [0] = cheats } })
-				turn(0)
-				turn(FIRST_WAVE)
-				assert.is_nil(wave())
-				known.place = { x = 7700, z = 4000 } -- further than a wave that is out looks
-				turn(FIRST_WAVE + TURN)
-				assert.are.equal(isOut, wave() ~= nil)
-			end
+			addTanks(5)
+			load()
+			turn(0)
+			turn(FIRST_WAVE)
+			assert.is_nil(wave())
+			known.place = { x = 7700, z = 4000 } -- further than a wave that is out looks
+			turn(FIRST_WAVE + TURN)
+			assert.is_truthy(wave())
+			assert.is_nil(known.isForScout)
 		end)
 
 		it("again after a third of the time to the first one, when that is over", function()
@@ -592,7 +614,7 @@ describe("SimpleAI's army", function()
 				for unitID = 1, #case[1] do
 					add(unitID, case[1][unitID])
 				end
-				load()
+				load(TEAM_SEES_ALL) -- without a scout
 				known.target = { x = 7000, z = 4000, strength = 0, kind = case[2] == "both" and "both" or nil }
 				turn(0)
 				turn(FIRST_WAVE)
@@ -623,7 +645,7 @@ describe("SimpleAI's army", function()
 		it("nowhere when too few units can get to a known enemy", function()
 			addTanks(5)
 			add(6, HOVER) -- it could, but is no wave by itself
-			load({ cheats = { [0] = SimpleAISupport.HONEST } })
+			load()
 			known.target = { x = 7000, z = 4000, strength = 0, kind = "both" }
 			known.place = { x = 5000, z = 4000 }
 			turn(0)
@@ -648,10 +670,10 @@ describe("SimpleAI's army", function()
 			assert.are.equal(1, wave().count)
 		end)
 
-		it("small and against any enemy with the classic level, and never without an army", function()
+		it("small and against any enemy when its dials say so, and never without an army", function()
 			addTanks(2)
 			add(3, TURRET)
-			load({ modOptions = { simpleai_level = "classic" } })
+			load({ dials = { waveSeconds = 0, waveMetal = 250, odds = 0 } })
 			known.target = { x = 7000, z = 4000, strength = 99999 }
 			turn(0)
 			turn(FIRST_WAVE - TURN)
@@ -881,7 +903,7 @@ describe("SimpleAI's army", function()
 			for unitID = 9, 12 do
 				add(unitID, PLANE)
 			end
-			load({ unitDefs = unitDefs })
+			load({ unitDefs = unitDefs, seesAll = TEAM_SEES_ALL.seesAll }) -- without a scout
 			known.target = { x = 7000, z = 4000, strength = 0 }
 			turn(0)
 			turn(FIRST_WAVE)
@@ -943,7 +965,7 @@ describe("SimpleAI's army", function()
 			for x, isClose in pairs({ [5499] = true, [2501] = true, [5501] = false, [2499] = false }) do
 				units = {}
 				add(1, TANK)
-				load({ modOptions = { simpleai_level = "classic" } })
+				load({ dials = { react = 0 } })
 				turn(0)
 				see(x, 100, 14)
 				turn(TURN)
@@ -1102,8 +1124,6 @@ describe("SimpleAI's army", function()
 	end)
 
 	describe("has a scout", function()
-		local HONEST = { cheats = { [0] = SimpleAISupport.HONEST } }
-
 		-- With two constructors, whose own work this world does not play.
 		local function wantsScout()
 			ai.teams[0].constructors = 2
@@ -1113,7 +1133,7 @@ describe("SimpleAI's army", function()
 		it("that goes from place to place, while others of its type join the army", function()
 			add(1, SCOUT)
 			add(2, SCOUT)
-			load(HONEST)
+			load()
 			known.place = { x = 7000, z = 4000 }
 			turn(0)
 			assert.are.equal(1, #membersOf(army(0).scout))
@@ -1135,7 +1155,7 @@ describe("SimpleAI's army", function()
 
 		it("that leaves out a place it cannot get to", function()
 			add(1, SCOUT)
-			load(HONEST)
+			load()
 			known.place = { x = 7000, z = 4000 }
 			turn(0)
 			turn(TURN)
@@ -1160,17 +1180,18 @@ describe("SimpleAI's army", function()
 			for defID, kind in pairs({ [SCOUT] = "land", [SHIP] = "water", [PLANE] = "air" }) do
 				units = {}
 				add(1, defID)
-				load(HONEST)
+				load()
 				ai.isScout[SHIP], ai.isScout[PLANE] = true, true
 				turn(0)
 				turn(TURN)
 				assert.are.equal(kind, known.placeKind)
+				assert.is_true(known.isForScout)
 			end
 		end)
 
 		it("again some time after the last one died", function()
 			add(1, SCOUT)
-			load(HONEST)
+			load()
 			turn(0)
 			ai.slotFrame = 99999
 			assert.is_false(wantsScout())
@@ -1193,7 +1214,7 @@ describe("SimpleAI's army", function()
 			for constructors, count in pairs({ [1] = 0, [2] = 1 }) do
 				units = {}
 				add(1, FACTORY)
-				load(HONEST)
+				load()
 				turn(0)
 				ai.teams[0].constructors = constructors
 				ai.BuildOptions[FACTORY].army = { TANK } -- without the scout, which can be an army unit too
@@ -1226,22 +1247,19 @@ describe("SimpleAI's army", function()
 		end)
 
 		it("only with a level that has one, and not when it sees everything or stays at home", function()
-			local SEES_ALL = { [0] = SimpleAISupport.SEES_ALL }
 			for name, case in pairs({
 				["SimpleAI"] = { true },
 				["SimpleAIHard"] = { true },
 				["SimpleAIEasy"] = { false },
 				["SimpleDefenderAI"] = { false },
 				["SimpleConstructorAI"] = { false },
-				["SimpleAI classic"] = { false, level = "classic" },
-				["SimpleAI that sees all"] = { false, cheats = SEES_ALL },
+				["SimpleAI that sees all"] = { false, seesAll = true },
 			}) do
 				units = {}
 				add(1, SCOUT)
 				load({
 					teams = { [0] = name:match("%a+"), [ENEMY] = "" },
-					modOptions = { simpleai_level = case.level },
-					cheats = case.cheats or HONEST.cheats,
+					modOptions = { simpleai_fullsight = case.seesAll },
 				})
 				assert.is_false(wantsScout())
 				turn(0)
@@ -1347,7 +1365,6 @@ describe("SimpleAI's army", function()
 			teams = { [0] = "SimpleAI", [ENEMY] = "", [2] = false },
 			allyTeams = { [0] = 0, [ENEMY] = 1, [2] = 0 },
 			startPositions = { [2] = { x = 4000, z = 4000 } },
-			cheats = { [2] = SimpleAISupport.HONEST },
 			spring = { GetFactoryCommands = function() end },
 		})
 		known.target = { x = 7000, z = 4000, strength = 0 }
@@ -1376,13 +1393,13 @@ describe("SimpleAI's army", function()
 
 	-- With the real scan and choice of targets, played through the gadget alone.
 	it("sees an enemy near home, fights it, and then attacks a building it knows", function()
-		for name, cheats in pairs({ honest = SimpleAISupport.HONEST, ["sees all"] = SimpleAISupport.SEES_ALL }) do
+		for name, seesAll in pairs({ honest = false, ["sees all"] = true }) do
 			units = {}
 			addTanks(3)
-			local seenBy = { [0] = name == "honest" and "los" or nil } ---@type any
+			local seenBy = { [0] = not seesAll and "los" or nil } ---@type any
 			units[8] = { defID = TANK, team = ENEMY, x = 5000, z = 4000, seenBy = seenBy }
 			units[9] = { defID = FACTORY, team = ENEMY, x = 7000, z = 4000, seenBy = seenBy }
-			load({ cheats = { [0] = cheats }, afterFile = {}, startBoxes = { [ENEMY] = { x = 8000, z = 4000 } } })
+			load({ seesAll = { [0] = seesAll }, afterFile = {}, startBoxes = { [ENEMY] = { x = 8000, z = 4000 } } })
 			game.run(0, 200)
 			assert.are.equal(1800, ai.viewOf[0].worth[ai.CellAt(7000, 4000)], name)
 			assert.are.same({ x = 5000, strength = 200 }, { x = alarmOf(0).x, strength = alarmOf(0).strength })
@@ -1394,6 +1411,69 @@ describe("SimpleAI's army", function()
 			assert.are.same({ "march", 3 }, { wave().state, wave().count }, name)
 			assert.are.same({ x = 7000, z = 4000 }, wave().target, name)
 		end
+	end)
+
+	describe("of an honest team and one that sees all", function()
+		local HONEST, SEES_ALL = false, true
+
+		-- Unit 8 is the enemy, near the building 2.
+		local function loadEnemy(defID, sight, seesAll, spring)
+			units = {}
+			add(1, TANK, 4000)
+			add(2, TURRET, 4100)
+			units[8] = { defID = defID, team = ENEMY, x = 4300, z = 4000, seenBy = { [0] = sight } }
+			load({ seesAll = { [0] = seesAll }, spring = spring })
+			ai.slotTeamID = 0
+		end
+
+		it("fires a manual weapon at what it knows the place of, but not at aircraft", function()
+			for name, case in pairs({
+				["a tank in sight"] = { TANK, "los", HONEST, 4300 },
+				["an aircraft in sight"] = { PLANE, "los", HONEST },
+				["an aircraft on radar"] = { PLANE, "radar", HONEST },
+				["an unknown aircraft on radar"] = { PLANE, "dot", HONEST, 4300 },
+				["an unknown aircraft on radar, but it sees all"] = { PLANE, "dot", SEES_ALL },
+				["a tank that has just left"] = { TANK, nil, HONEST },
+				["an unseen tank, but it sees all"] = { TANK, nil, SEES_ALL, 4300 },
+			}) do
+				loadEnemy(case[1], case[2], case[3], {
+					GetUnitNearestEnemy = function()
+						return 8
+					end,
+				})
+				assert.are.equal(case[4] ~= nil, ai.FireManualWeapon(1, { 500, 1, false, false, 0 }), name)
+				assert.are.same({ case[4] }, goals(), name)
+			end
+		end)
+
+		it("sends no missile to its own base, whoever else stands there", function()
+			loadEnemy(TANK, "dot", HONEST, {
+				GetUnitStockpile = function()
+					return 1
+				end,
+			})
+			units[9] = { defID = TURRET, team = ENEMY, x = 4300, z = 4000 } -- unseen
+			assert.is_false(ai.FireManualWeapon(1, { 500, 1, false, true, 200 }))
+			assert.is_true(ai.FireManualWeapon(1, { 500, 1, false, true, 199 }))
+			assert.are.same({ { 4300, 50, 4000, 0 } }, { firstOrder().params })
+		end)
+
+		it("wants turrets only for aircraft that it sees", function()
+			for name, case in pairs({
+				["in sight"] = { "los", HONEST, 2, 1 },
+				["known, on radar"] = { "radar", HONEST, 0, 1 },
+				["a dot"] = { "dot", HONEST, 0, 0 },
+				["unseen"] = { nil, HONEST, 0, 0 },
+				["unseen, but it sees all"] = { nil, SEES_ALL, 0, 1 },
+			}) do
+				loadEnemy(PLANE, case[1], case[2])
+				ai.NoticeAircraft(0, 8)
+				assert.are.equal(case[3], ai.antiAirWanted[0], name)
+				ai.antiAirWanted[0] = 0
+				game.gadget:UnitDestroyed(1, TANK, 0, 8, PLANE, ENEMY)
+				assert.are.equal(case[4], ai.antiAirWanted[0], name)
+			end
+		end)
 	end)
 
 	it("rolls the size of its waves once, within 20%", function()

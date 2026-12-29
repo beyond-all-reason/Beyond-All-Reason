@@ -26,8 +26,6 @@ The difficulty modifier will change the amount of resources you and the enemy re
  - Normal: Regular resources for both sides
  - Hard: Regular resources for you, +50% for the enemy
  - Brutal: Regular resources for you, +100% for the enemy
- 
-At every difficulty, all AI Commanders, your allies included, also get some extra metal and energy.
     ]],
 
 	mapfilename = "Archsimkats_Valley_V1", -- the name of the map to be displayed here
@@ -77,8 +75,8 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleCheaterAI(2);
-		ShortName = SimpleCheaterAI;
+		Name = SimpleAI(2);
+		ShortName = SimpleAI;
 		Team = 2;
 		Version = <not-versioned>;
 	}
@@ -90,8 +88,6 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		RgbColor = 0.67000002 1 0.75999999;
 		AllyTeam = 0;
 		TeamLeader = 0;
-		simpleai_level = classic;
-		simpleai_gift = 1.5;
 	}
 
 	[team1]
@@ -101,8 +97,6 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		RgbColor = 1 0.07 0.02;
 		AllyTeam = 1;
 		TeamLeader = 0;
-		simpleai_level = classic;
-		simpleai_gift = 1.5;
 	}
 
 	[allyTeam1]
@@ -130,8 +124,6 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		RgbColor = 0.88884443 0.13659751 0.49673188;
 		AllyTeam = 1;
 		TeamLeader = 0;
-		simpleai_level = classic;
-		simpleai_gift = 1.5;
 	}
 
 	[team2]
@@ -141,8 +133,6 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		RgbColor = 0.27959639 0.94332623 0.44443226;
 		AllyTeam = 0;
 		TeamLeader = 0;
-		simpleai_level = classic;
-		simpleai_gift = 1.5;
 	}
 
 	[team3]
@@ -152,16 +142,14 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		RgbColor = 0.52105546 0.41664141 0.00789964;
 		AllyTeam = 1;
 		TeamLeader = 0;
-		simpleai_level = classic;
-		simpleai_gift = 1.5;
 	}
 
 	[ai2]
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleCheaterAI(3);
-		ShortName = SimpleCheaterAI;
+		Name = SimpleAI(3);
+		ShortName = SimpleAI;
 		Team = 3;
 		Version = <not-versioned>;
 	}
@@ -171,8 +159,8 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleCheaterAI  (1);
-		ShortName = SimpleCheaterAI;
+		Name = SimpleAI  (1);
+		ShortName = SimpleAI;
 		Team = 5;
 	}
 
@@ -180,8 +168,8 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleCheaterAI(1);
-		ShortName = SimpleCheaterAI;
+		Name = SimpleAI(1);
+		ShortName = SimpleAI;
 		Team = 4;
 		Version = <not-versioned>;
 	}
@@ -190,8 +178,8 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 	{
 		Host = 0;
 		IsFromDemo = 0;
-		Name = SimpleCheaterAI  (2);
-		ShortName = SimpleCheaterAI;
+		Name = SimpleAI  (2);
+		ShortName = SimpleAI;
 		Team = 1;
 	}
 	

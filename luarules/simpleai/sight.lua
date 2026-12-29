@@ -1,7 +1,7 @@
 -- sight.lua -------------------------------------------------------------------
 -- What a team may know of its enemies: reads with the rights of a team, and what each side remembers of the map.
 --  - The map is a grid of 512-elmo cells, numbered from 1, row by row. A view holds one number per cell and kind of fact.
---  - Teams of one ally team share a view, but cheating teams have one of their own.
+--  - Teams of one ally team share a view.
 --  - A scan renews one view in steps, one step per frame. The last one writes it, so no decision sees half a scan.
 
 ---@param ai SimpleAIContext
@@ -23,8 +23,9 @@ return function(ai)
 	local spGetUnitNeutral = Spring.GetUnitNeutral
 	local spGetTeamUnits = Spring.GetTeamUnits
 	local spIsPosInLos = Spring.IsPosInLos
+	local spGetUnitLosState = Spring.GetUnitLosState
 
-	local viewOf, cheatsOf, allyTeamOf = ai.viewOf, ai.cheatsOf, ai.allyTeamOf
+	local viewOf, seesAll, allyTeamOf = ai.viewOf, ai.seesAll, ai.allyTeamOf
 	local SimpleAITeamIDs = ai.SimpleAITeamIDs
 	local threat, targetWorth, isFixed, canFly = ai.threat, ai.targetWorth, ai.isFixed, ai.canFly
 
@@ -36,6 +37,7 @@ return function(ai)
 	---@field allyTeamID integer
 	---@field seesAll boolean
 	---@field scannedAt number frame in which its last scan ended, -math.huge before
+	---@field recalls boolean? its first scan reads the buildings that the side saw before the view was made
 	---@field mobile number[] threat of the mobile units
 	---@field mobileWorth number[] worth of the commanders
 	---@field mobileX number[] place of the last of them, while mobile > 0
@@ -59,7 +61,7 @@ return function(ai)
 	-- Orders inside of fn are an error: other gadgets would check them with the rights of this team. fn may not call Look.
 	local readAs = {} ---@type table<integer, CallAsTeamOptions>
 	local function Look(teamID, fn, ...)
-		if cheatsOf[teamID].seesAll then
+		if seesAll[teamID] then
 			return fn(...)
 		end
 		readAs[teamID] = readAs[teamID] or { read = teamID }
@@ -112,19 +114,20 @@ return function(ai)
 		return array
 	end
 
-	-- Call it after SetLevel, which decides the kind of view.
+	-- Call it after SetLevel, which decides about full sight, for all teams alike.
 	function ai.JoinView(teamID)
-		local allyTeamID, seesAll = allyTeamOf[teamID], cheatsOf[teamID].seesAll
+		local allyTeamID = allyTeamOf[teamID]
 		for _, view in pairs(viewOf) do
-			if view.allyTeamID == allyTeamID and view.seesAll == seesAll then
+			if view.allyTeamID == allyTeamID then
 				viewOf[teamID] = view
 				return
 			end
 		end
 		local view = {
 			allyTeamID = allyTeamID,
-			seesAll = seesAll,
+			seesAll = seesAll[teamID],
 			scannedAt = -math.huge,
+			recalls = Spring.GetGameFrame() > 0,
 			mobileAt = PerCell(-math.huge),
 			lookedAt = PerCell(-math.huge),
 		} ---@type table
@@ -173,13 +176,14 @@ return function(ai)
 		for _, teamID in ipairs(allTeams) do
 			local allyTeamID = allyTeamOf[teamID]
 			if allyTeamID ~= view.allyTeamID and allyTeamID ~= gaiaAllyTeamID then
-				table.append(scan.units, Look(readerID, spGetTeamUnits, teamID))
+				local units = view.recalls and spGetTeamUnits(teamID) or Look(readerID, spGetTeamUnits, teamID)
+				table.append(scan.units, units)
 			end
 		end
 		return scan
 	end
 
-	-- Runs inside of Look. Units can be gone since the list was made.
+	-- Runs inside of Look, except for a recall. Units can be gone since the list was made.
 	local function AddUnits(found, units, first, last)
 		for i = first, last do
 			local x, _, z, unitDefID = ReadUnit(units[i])
@@ -197,6 +201,16 @@ return function(ai)
 						here.topWorth, here.x, here.z = worth, x, z
 					end
 				end
+			end
+		end
+	end
+
+	-- Outside of Look, inside which the engine hides that a unit was seen before. Only buildings are still where they were.
+	local function Recall(allyTeamID, found, units, first, last)
+		for i = first, last do
+			local wasSeen = (spGetUnitLosState(units[i], allyTeamID, true) or 0) % 8 >= 4
+			if wasSeen and isFixed[spGetUnitDefID(units[i])] then
+				AddUnits(found, units, i, i)
 			end
 		end
 	end
@@ -226,7 +240,8 @@ return function(ai)
 			end
 			fixed[cell], worth[cell] = max(fixed[cell], found.fixed), max(worth[cell], found.worth)
 		end
-		view.scannedAt = frame
+		view.scannedAt = view.recalls and -math.huge or frame -- it still has to see what is there now
+		view.recalls = false
 	end
 
 	-- One step of the running scan, or the start of the next one.
@@ -238,7 +253,11 @@ return function(ai)
 			ai.scan = StartScan(frame)
 		elseif scan.at <= #scan.units then
 			local last = min(scan.at + UNITS_PER_STEP - 1, #scan.units)
-			Look(scan.teamID, AddUnits, scan.found, scan.units, scan.at, last)
+			if scan.view.recalls then
+				Recall(scan.view.allyTeamID, scan.found, scan.units, scan.at, last)
+			else
+				Look(scan.teamID, AddUnits, scan.found, scan.units, scan.at, last)
+			end
 			scan.at = last + 1
 		else
 			ai.scan = nil

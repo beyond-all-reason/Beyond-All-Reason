@@ -29,10 +29,6 @@ return {
 		desc = "EasyAI",
 	},
 	{
-		name = "SimpleCheaterAI",
-		desc = "EasyAI with free resources",
-	},
-	{
 		name = "ScavengersAI",
 		desc = "Infinite Games",
 	},

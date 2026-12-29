@@ -314,7 +314,7 @@ describe("SimpleAI's constructors", function()
 		assert.are.same({ HAMMER }, { visitFactory(world)[1] })
 	end)
 
-	for level, perConstructor in pairs({ normal = 8, classic = 3 }) do
+	for level, perConstructor in pairs({ normal = 8, hard = 5 }) do
 		it("are 2, and one more for as much income as the level says: " .. level, function()
 			for offset, wanted in pairs({ [-0.1] = 3, [0.1] = 4 }) do
 				local world = newWorld({ level = level, income = 2 * perConstructor + offset })
@@ -326,7 +326,7 @@ describe("SimpleAI's constructors", function()
 		end)
 	end
 
-	for level, most in pairs({ easy = 2, normal = 6, hard = 6, classic = 30 }) do
+	for level, most in pairs({ easy = 2, normal = 6, hard = 6 }) do
 		it("are never more than the level allows, however rich the team is: " .. level, function()
 			local world = newWorld({ level = level, income = 100 })
 			add(world, CONSTRUCTOR, most)
@@ -336,7 +336,7 @@ describe("SimpleAI's constructors", function()
 		end)
 	end
 
-	for level, chance in pairs({ easy = 25, normal = 10, classic = 80 }) do
+	for level, chance in pairs({ easy = 25, normal = 10 }) do
 		it("are passed over at the chance of the level: " .. level, function()
 			local world = newWorld({ level = level })
 			world.slipRoll = chance
@@ -398,7 +398,8 @@ describe("SimpleAI's unit mix", function()
 		assert.are.equal(PEEWEE, visitFactory(world)[1])
 	end)
 
-	for luaAI, level in pairs({ SimpleAI = "hard", SimpleDefenderAI = "hard", SimpleCheaterAI = "classic" }) do
+	-- Easy takes any of them now and then, by its slips.
+	for luaAI, level in pairs({ SimpleAI = "hard", SimpleDefenderAI = "hard", SimpleAIEasy = "easy" }) do
 		it("has no support units, spies, bombs, scouts and units that only paralyze, played by " .. luaAI, function()
 			local world = armyWorld({ luaAI = luaAI, level = level, income = 8 })
 			world.slipRoll = 0
@@ -649,7 +650,7 @@ describe("SimpleAI's further factories", function()
 		end
 	end)
 
-	for level, share in pairs({ easy = 0.8, normal = 0.3, hard = 0.3, classic = 0.24 }) do
+	for level, share in pairs({ easy = 0.8, normal = 0.3, hard = 0.3 }) do
 		it("need a storage as full as the level says: " .. level, function()
 			for offset, expected in pairs({ [-0.01] = false, [0.01] = VEHICLE_PLANT }) do
 				local world = richWorld(12, { metal = share + offset }, level)
@@ -683,12 +684,12 @@ describe("SimpleAI's further factories", function()
 		local ordered = {}
 		for _, income in ipairs({ 40, 45 }) do
 			for character = 1, 6 do
-				local world = richWorld(income, {}, "classic")
-				world.slipRoll, world.pick = 79, character
+				local world = richWorld(income, {}, "easy")
+				world.slipRoll, world.pick = 24, character
 				newFactory(world, 0)
 				ordered[newFactory(world, 300)] = income
-				world = richWorld(income, {}, "classic")
-				world.slipRoll, world.pick = 80, character
+				world = richWorld(income, {}, "easy")
+				world.slipRoll, world.pick = 25, character
 				newFactory(world, 0)
 				assert.are.equal(VEHICLE_PLANT, newFactory(world, 300))
 			end
@@ -697,7 +698,7 @@ describe("SimpleAI's further factories", function()
 	end)
 
 	it("are not of a random type when it is the first one", function()
-		local world = newWorld({ level = "classic", income = 45 })
+		local world = newWorld({ level = "easy", income = 45 })
 		for pick = 1, 6 do
 			world.slipRoll, world.pick, world.ai.teams[0].character = 0, pick, nil
 			assert.are.equal("land", world.ai.factoryKind[newFactory(world)])
@@ -712,7 +713,7 @@ describe("SimpleAI's further factories", function()
 		end)
 	end
 
-	for level, perFactory in pairs({ easy = 25, normal = 12, hard = 8, classic = 13 }) do
+	for level, perFactory in pairs({ easy = 25, normal = 12, hard = 8 }) do
 		it("need the income of the level for each one there is, from the third one on: " .. level, function()
 			for offset, expected in pairs({ [-0.1] = false, [0.1] = true }) do
 				local world = richWorld(2 * perFactory + offset, {}, level)
