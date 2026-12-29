@@ -12,7 +12,7 @@ function gadget:GetInfo()
 	}
 end
 
--- Widgets read this to hide what they draw on radar dots.
+-- Set in synced code, followed by each client.
 local HIDDEN_PARAM = "missionRadarHidden"
 
 if gadgetHandler:IsSyncedCode() then
@@ -50,13 +50,14 @@ local spGetUnitNoMinimap = Spring.GetUnitNoMinimap
 local spIsUnitInLos = Spring.IsUnitInLos
 local spSetUnitIconDraw = Spring.SetUnitIconDraw
 local spSetUnitNoMinimap = Spring.SetUnitNoMinimap
+local spUnitIconGetDraw = Spring.UnitIconGetDraw
 
 local WATCHED_CALLINS =
 	{ "PlayerChanged", "UnitCreated", "UnitGiven", "UnitEnteredLos", "UnitLeftLos", "UnitDestroyed" }
 
 -- Drawing only: sight and radar state are untouched.
 local hiding = false
-local hidden = {} ---@type table<integer, true> units this has hidden
+local hidden = {} ---@type table<integer, { icon: boolean, minimap: boolean }?> what this has hidden of a unit
 local pending = {} ---@type table<integer, true> units to look at next frame
 local myAllyTeamID, fullView = 0, false
 
@@ -83,48 +84,64 @@ local function isDying(unitID)
 	return moveType ~= nil and moveType.aircraftState == "crashing"
 end
 
-local function draw(unitID)
+local function draw(unitID, parts)
 	hidden[unitID] = nil
-	if Spring.ValidUnitID(unitID) and not isDying(unitID) then
+	if not Spring.ValidUnitID(unitID) or isDying(unitID) then
+		return
+	end
+	if parts.icon then
 		spSetUnitIconDraw(unitID, true)
+	end
+	if parts.minimap then
 		spSetUnitNoMinimap(unitID, false)
 	end
 end
 
-local function refresh(unitID)
-	if hidden[unitID] then
-		if not Spring.ValidUnitID(unitID) or not isEnemyOutOfSight(unitID) then
-			draw(unitID)
-		end
-	-- already off the minimap: the game's, leave it
-	elseif Spring.ValidUnitID(unitID) and not spGetUnitNoMinimap(unitID) and isEnemyOutOfSight(unitID) then
-		hidden[unitID] = true
+-- What the game hides itself is left alone, the icon and the minimap each on its own.
+local function hide(unitID)
+	local parts = { icon = spUnitIconGetDraw(unitID) ~= false, minimap = not spGetUnitNoMinimap(unitID) }
+	if parts.icon then
 		spSetUnitIconDraw(unitID, false)
+	end
+	if parts.minimap then
 		spSetUnitNoMinimap(unitID, true)
+	end
+	if parts.icon or parts.minimap then
+		hidden[unitID] = parts
+	end
+end
+
+local function refresh(unitID)
+	local parts = hidden[unitID]
+	if parts then
+		if not Spring.ValidUnitID(unitID) or not isEnemyOutOfSight(unitID) then
+			draw(unitID, parts)
+		end
+	elseif Spring.ValidUnitID(unitID) and isEnemyOutOfSight(unitID) then
+		hide(unitID)
 	end
 end
 
 local function refreshAll()
-	local _
-	_, fullView = Spring.GetSpectatingState()
+	fullView = select(2, Spring.GetSpectatingState())
 	myAllyTeamID = spGetMyAllyTeamID()
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
 		refresh(unitID)
 	end
 end
 
-local function setHiding(hide)
-	hiding = hide
+local function setHiding(on)
+	hiding = on
 	pending = {}
-	setWatching(hide)
-	if hide then
+	setWatching(on)
+	if on then
 		refreshAll()
 		return
 	end
 	local units = hidden
 	hidden = {}
-	for unitID in pairs(units) do
-		draw(unitID)
+	for unitID, parts in pairs(units) do
+		draw(unitID, parts)
 	end
 end
 
@@ -138,9 +155,9 @@ end
 
 -- polled, so a rejoin or a reload picks it up
 function gadget:GameFrame()
-	local hide = spGetGameRulesParam(HIDDEN_PARAM) == 1
-	if hide ~= hiding then
-		setHiding(hide)
+	local on = spGetGameRulesParam(HIDDEN_PARAM) == 1
+	if on ~= hiding then
+		setHiding(on)
 	elseif next(pending) ~= nil then
 		local units = pending
 		pending = {}

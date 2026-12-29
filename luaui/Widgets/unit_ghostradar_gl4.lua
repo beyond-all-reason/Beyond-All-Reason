@@ -27,20 +27,19 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitDirection = Spring.GetUnitDirection
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGameFrame = Spring.GetGameFrame
-local spGetGameRulesParam = Spring.GetGameRulesParam
 local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
+local spUnitIconGetDraw = Spring.UnitIconGetDraw
 local math_atan2 = math.atan2
 local math_abs = math.abs
 local pi = math.pi
 
-local unitshapes = {}
+local unitshapes = {} -- unitID -> shape handle, false while the unit's icon is hidden
 local shapeStates = {} -- unitID -> { x, y, z, heading the shape was last drawn with, x, z, frame its heading is measured from }
 local lastUpdateFrame
 local dots = {} -- unitID -> { unitDefID, teamID, on radar, in LOS, heading }
 local _, specFullView = spGetSpectatingState()
 local myAllyTeamID = spGetMyAllyTeamID()
 local gaiaTeamID = Spring.GetGaiaTeamID()
-local dotsHidden = false
 local shapeApi ---@type function? WG.DrawUnitShapeGL4 of the instance that issued our shape handles
 
 -- the textures DrawUnitShape GL4 has shape buckets for
@@ -71,12 +70,7 @@ local function shapeApiValid()
 	return false
 end
 
--- a mission scene hides the radar dots, and the ghosts with them
-local function missionHidesDots()
-	return spGetGameRulesParam("missionRadarHidden") == 1
-end
-
--- Update runs only while ghosts exist or a scene hides them, the unit callins unless spectating with fullview
+-- Update runs only while there are ghosts, the unit callins unless spectating with fullview
 local unitCallIns =
 	{ "UnitEnteredRadar", "UnitLeftRadar", "UnitEnteredLos", "UnitLeftLos", "UnitCreated", "UnitDestroyed" }
 local unitCallInsOn, updateCallInOn = true, true
@@ -93,10 +87,10 @@ local function updateCallIns()
 			end
 		end
 	end
-	local updating = dotsHidden or next(unitshapes) ~= nil
-	if updating ~= updateCallInOn then
-		updateCallInOn = updating
-		if updating then
+	local hasShapes = next(unitshapes) ~= nil
+	if hasShapes ~= updateCallInOn then
+		updateCallInOn = hasShapes
+		if hasShapes then
 			widgetHandler:UpdateCallIn("Update")
 		else
 			widgetHandler:RemoveCallIn("Update")
@@ -106,10 +100,10 @@ end
 
 local function removeUnitShape(unitID)
 	local shape = unitshapes[unitID]
-	if shape then
+	if shape ~= nil then
 		unitshapes[unitID] = nil
 		shapeStates[unitID] = nil
-		if shapeApiValid() then
+		if shape and shapeApiValid() then
 			WG.StopDrawUnitShapeGL4(shape)
 		end
 		updateCallIns()
@@ -117,11 +111,8 @@ local function removeUnitShape(unitID)
 end
 
 local function addUnitShape(unitID, dot, px, py, pz)
-	removeUnitShape(unitID)
-	if missionHidesDots() then
-		dotsHidden = true
-		updateCallIns()
-		return
+	if unitshapes[unitID] then
+		removeUnitShape(unitID)
 	end
 	if not shapeApiValid() then
 		return
@@ -130,17 +121,6 @@ local function addUnitShape(unitID, dot, px, py, pz)
 	unitshapes[unitID] = WG.DrawUnitShapeGL4(dot[1], px, py + addHeight, pz, heading, shapeOpacity, dot[2], nil, nil)
 	shapeStates[unitID] = { px, py, pz, heading, px, pz, spGetGameFrame() }
 	updateCallIns()
-end
-
-local function addShapes()
-	for unitID, dot in pairs(dots) do
-		if not dot[4] and dot[3] then -- not in los but in radar
-			local x, y, z = spGetUnitPosition(unitID)
-			if x then
-				addUnitShape(unitID, dot, x, y, z)
-			end
-		end
-	end
 end
 
 -- dots were recorded through the previous view's LOS
@@ -229,14 +209,23 @@ function widget:Initialize()
 	if specFullView then
 		dots = {}
 	end
-	addShapes()
+	for unitID, dot in pairs(dots) do
+		if not dot[4] and dot[3] then -- not in los but in radar
+			local x, y, z = spGetUnitPosition(unitID)
+			if x then
+				addUnitShape(unitID, dot, x, y, z)
+			end
+		end
+	end
 	updateCallIns()
 end
 
 function widget:Shutdown()
 	if shapeApi ~= nil and WG.DrawUnitShapeGL4 == shapeApi then
 		for _, shape in pairs(unitshapes) do
-			WG.StopDrawUnitShapeGL4(shape)
+			if shape then
+				WG.StopDrawUnitShapeGL4(shape)
+			end
 		end
 	end
 end
@@ -270,22 +259,19 @@ function widget:Update(dt)
 		return
 	end
 	lastUpdateFrame = gameFrame
-	if missionHidesDots() then
-		dotsHidden = true
-		for unitID, _ in pairs(unitshapes) do
-			removeUnitShape(unitID)
-		end
-	elseif dotsHidden then
-		dotsHidden = false
-		addShapes()
-		updateCallIns()
-	end
 	for unitID, shape in pairs(unitshapes) do
 		local x, y, z = spGetUnitPosition(unitID)
 		local dot = dots[unitID]
 		if not x or not dot then
 			dots[unitID] = nil
 			removeUnitShape(unitID) -- needs to be done cause we dont know if unit has died
+		elseif spUnitIconGetDraw(unitID) == false then
+			if shape then
+				WG.StopDrawUnitShapeGL4(shape)
+				unitshapes[unitID] = false
+			end
+		elseif not shape then
+			addUnitShape(unitID, dot, x, y, z)
 		else
 			local state = shapeStates[unitID]
 			local heading = updateHeading(dot, state, x, z, gameFrame)

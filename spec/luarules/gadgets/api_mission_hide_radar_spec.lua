@@ -60,6 +60,9 @@ local function loadGadget(world, synced)
 			GetUnitNoMinimap = function(unitID)
 				return world.noMinimap[unitID] == true
 			end,
+			UnitIconGetDraw = function(unitID)
+				return world.noIcon[unitID] ~= true
+			end,
 			IsUnitInLos = function(unitID, allyTeamID)
 				return allyTeamID == 0 and world.sight[unitID] == true
 			end,
@@ -154,6 +157,19 @@ describe("api_mission_hide_radar", function()
 		hide(false)
 		assert.is_true(world.noIcon[10])
 		assert.is_true(world.noMinimap[10])
+	end)
+
+	it("hides the icon of a unit the game only keeps off the minimap, and the other way round", function()
+		world.units[13] = 1
+		world.noMinimap[10], world.noIcon[13] = true, true
+		hide(true)
+		assert.is_true(world.noIcon[10])
+		assert.is_true(world.noMinimap[13])
+		hide(false)
+		assert.is_false(world.noIcon[10])
+		assert.is_true(world.noMinimap[10])
+		assert.is_true(world.noIcon[13])
+		assert.is_false(world.noMinimap[13])
 	end)
 
 	it("does not draw a unit again that dies or crashes meanwhile", function()
