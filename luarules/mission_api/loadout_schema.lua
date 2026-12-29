@@ -16,6 +16,12 @@ local unitEntryFields = {
 	{ name = "spacing", type = Types.Number },
 	{ name = "neutral", type = Types.Boolean },
 	{ name = "orders", type = Types.Orders },
+	{ name = "passengers", type = Types.Passengers }, -- aboard this transport from the start, on its team
+}
+
+local passengerFields = {
+	{ name = "unitDefName", type = Types.UnitDefName, required = true },
+	{ name = "unitName", type = Types.String },
 }
 
 local featureEntryFields = {
@@ -27,5 +33,6 @@ local featureEntryFields = {
 
 return {
 	UnitEntryFields = unitEntryFields,
+	PassengerFields = passengerFields,
 	FeatureEntryFields = featureEntryFields,
 }

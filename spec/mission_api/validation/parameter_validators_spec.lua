@@ -1551,6 +1551,76 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
+	describe("UnitLoadout passengers", function()
+		before_each(function()
+			V.env.UnitDefNames.atlas = {
+				id = 2,
+				isTransport = true,
+				transportCapacity = 1,
+				transportSize = 3,
+				transportMass = 750,
+			}
+			V.env.UnitDefNames.pawn = { id = 3, xsize = 4, mass = 100 }
+			V.env.UnitDefNames.tower = { id = 4, xsize = 4, mass = 100, cantBeTransported = true }
+			V.env.UnitDefNames.wide = { id = 5, xsize = 8, mass = 100 }
+			V.env.UnitDefNames.heavy = { id = 6, xsize = 4, mass = 800 }
+		end)
+
+		after_each(function()
+			for _, name in ipairs({ "atlas", "pawn", "tower", "wide", "heavy" }) do
+				V.env.UnitDefNames[name] = nil
+			end
+		end)
+
+		local function validatePassengers(transportDefName, passengers)
+			return validateUnitLoadout({
+				{
+					unitDefName = transportDefName,
+					teamName = "player",
+					position = { x = 0, z = 0 },
+					passengers = passengers,
+				},
+			})
+		end
+
+		it("passes for a unit the transport can carry", function()
+			V.assertNoMessageContaining(
+				validatePassengers("atlas", { { unitDefName = "pawn", unitName = "guard" } }),
+				"passengers"
+			)
+		end)
+
+		it("rejects passengers of a unit that is no transport", function()
+			V.assertMessage(
+				validatePassengers("pawn", { { unitDefName = "pawn" } }),
+				"Only a transport can have passengers. Action: a, Parameter: unitLoadout[1].passengers"
+			)
+		end)
+
+		it("rejects more passengers than the transport takes", function()
+			V.assertMessage(
+				validatePassengers("atlas", { { unitDefName = "pawn" }, { unitDefName = "pawn" } }),
+				"Too many passengers, the transport takes 1. Action: a, Parameter: unitLoadout[1].passengers"
+			)
+		end)
+
+		it("rejects a passenger that is fixed, too wide or too heavy", function()
+			for _, name in ipairs({ "tower", "wide", "heavy" }) do
+				V.assertMessage(
+					validatePassengers("atlas", { { unitDefName = name } }),
+					"The transport cannot carry " .. name .. ". Action: a, Parameter: unitLoadout[1].passengers[1]"
+				)
+			end
+		end)
+
+		it("reports a passenger without a unit def", function()
+			V.assertMessage(
+				validatePassengers("atlas", { { unitName = "guard" } }),
+				"Missing required parameter. Action: a, Parameter: unitLoadout[1].passengers[1].unitDefName"
+			)
+		end)
+	end)
+
 	describe("FeatureLoadout", function()
 		it("passes for a well-formed entry", function()
 			local result = validateFeatureLoadout({ { featureDefName = "rockdef", position = { x = 0, z = 0 } } })

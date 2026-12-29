@@ -13,13 +13,26 @@ local missionDirectory = "singleplayer/mission-api-tests/"
 local invalidMission = "validation_test.lua"
 
 --- Def name lookups accept any name because the real UnitDefs are not available here;
+--- each unit can carry any other.
 local function mockDefNames()
 	local anyDefName = setmetatable({}, {
 		__index = function()
 			return { id = 1 }
 		end,
 	})
-	V.env.UnitDefNames = anyDefName
+	V.env.UnitDefNames = setmetatable({}, {
+		__index = function()
+			return {
+				id = 1,
+				xsize = 2,
+				mass = 1,
+				isTransport = true,
+				transportCapacity = 100,
+				transportSize = 100,
+				transportMass = 100,
+			}
+		end,
+	})
 	V.env.FeatureDefNames = anyDefName
 	V.env.WeaponDefNames = anyDefName
 end
