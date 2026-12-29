@@ -1541,53 +1541,44 @@ local NAPALM = {
 	sound = "sounds/raptors/bigraptorroar.wav",
 	burnSeconds = 13,
 	burnRate = 0.06,
-	burnDamage = 800,
+	burnDamage = 500,
 	zoneTurn = 90,
 	zonePulses = 2,
 	sparkChance = 0.04,
 	sparkEdge = 0.15,
 	sparkEdgeChance = 0.4,
 	sparkTicks = 4,
-	none = {},
 	sparkSize = 0.5,
-	sparkLift = 0,
 	sparkStrength = 8,
-	sparkSpread = 0,
 	patches = {},
 	spreading = false,
 	running = false,
 	cloud = {
 		tickFrames = 5,
 		density = 7,
-		bodySpacing = 170,
-		bodyLifeTicks = 11,
+		from = 300,
+		to = 1220,
+		puffSpacing = 170,
+		puffLifeTicks = 11,
 		bankShare = 0.35,
+		wispShare = 0.3,
+		height = 140,
 		edgeSpacing = 140,
 		edgeLifeTicks = 9,
 		edgeLift = 0.15,
-		wispShare = 0.3,
-		height = 140,
-		sideInset = 200,
-		startDepth = 80,
-		tailScale = 0.5,
-		tailGap = -100,
-		tailTo = 1000,
-		midSize = 0.7,
-		midDensity = 0.8,
-		midDepth = 200,
-		largeFrom = 450,
-		largeTo = 1150,
-		largeLag = 380,
-		frontSize = 0.4,
-		frontDensity = 0.6,
-		frontDepth = 430,
-		tipSize = 0.2,
-		tipDensity = 0.35,
-		tipDepth = 130,
-		frontFrom = 300,
-		frontTo = 1220,
-		frontSideStart = 30,
-		frontSideEnd = 50,
+		large = { from = 450, to = 1150, behindFront = 380, aheadOfTail = 215, minDepth = 80, sideInset = 200 },
+		bandSideInset = { 75, 125 },
+		growBands = {
+			{ behindFront = 130, size = 0.2, density = 0.35 },
+			{ behindFront = 430, size = 0.4, density = 0.6 },
+		},
+		fadeSize = 0.7,
+		fadeTo = 1000,
+		fadeBands = {
+			{ aheadOfTail = 65, density = 0.35 },
+			{ aheadOfTail = 215, density = 0.6 },
+			{ aheadOfTail = 315, density = 0.8 },
+		},
 		cegs = {
 			body = "scavbossburncloudbody",
 			bank = "scavbossburncloudbank",
@@ -1598,7 +1589,7 @@ local NAPALM = {
 }
 do
 	local def = WeaponDefNames[UnitDefs[unitDefID].name .. "_napalmarm"]
-	NAPALM.weaponDef = def.id
+	NAPALM.weaponDefID = def.id
 	NAPALM.burnRadius = tonumber(def.customParams.area_onhit_range)
 	NAPALM.burnFrames = NAPALM.burnSeconds * Game.gameSpeed
 end
@@ -3514,50 +3505,54 @@ local function BeamLoop()
 	end
 end
 
-NAPALM.NearEdge = function(x, z)
+NAPALM.CloudSpan = function(zone)
 	local cloud = NAPALM.cloud
-	local dx, dz = x - NAPALM.zoneX, z - NAPALM.zoneZ
-	local along = (math.sqrt(dx * dx + dz * dz) - cloud.frontFrom) / (cloud.frontTo - cloud.frontFrom)
+	local span = cloud.to - cloud.from
+	local front = cloud.from + span * (Spring.GetGameFrame() - zone.start) / zone.growFrames
+	return front, front - span * NAPALM.burnFrames / zone.growFrames
+end
+
+NAPALM.Place = function(zone, x, z)
+	local dx, dz = x - zone.x, z - zone.z
 	local wedgeStep = 2 * math.pi / NAPALM.wedges
-	local turn = ((math.atan2(dx, dz) - NAPALM.zoneFirst) / wedgeStep + 0.5) % 1 - 0.5
-	local across = math.abs(turn) * wedgeStep / NAPALM.wedgeAngle
+	local turn = ((math.atan2(dx, dz) - zone.firstWedge) / wedgeStep + 0.5) % 1 - 0.5
+	return math.sqrt(dx * dx + dz * dz), math.abs(turn) * wedgeStep / NAPALM.wedgeAngle
+end
+
+NAPALM.NearEdge = function(zone, x, z)
+	local cloud = NAPALM.cloud
+	local distance, across = NAPALM.Place(zone, x, z)
+	local along = (distance - cloud.from) / (cloud.to - cloud.from)
 	local edge = NAPALM.sparkEdge
 	return along < edge or along > 1 - edge or across > 0.5 - edge
 end
 
 NAPALM.Burn = function()
-	local patches = NAPALM.patches
-	local tick = 0
+	local patches, zone = NAPALM.patches, NAPALM.zone
+	local nearest, farthest = NAPALM.inner - NAPALM.burnRadius, NAPALM.outer + NAPALM.burnRadius
 	while NAPALM.spreading or #patches > 0 do
 		Sleep(1000 / NAPALM.sparkTicks)
-		tick = tick + 1
-		local damaging = tick % NAPALM.sparkTicks == 0
 		local frame = Spring.GetGameFrame()
-		local burned = {}
 		for index = #patches, 1, -1 do
 			local patch = patches[index]
 			if frame >= patch[3] then
 				table.remove(patches, index)
-			else
-				if GG.SpawnEnvironmentalLightning and math.random() < NAPALM.sparkChance then
-					local spread = NAPALM.burnRadius * NAPALM.sparkSpread
-					local sparkX = patch[1] + (math.random() - 0.5) * spread
-					local sparkZ = patch[2] + (math.random() - 0.5) * spread
-					local sparkY = math.max(0, Spring.GetGroundHeight(sparkX, sparkZ)) + NAPALM.sparkLift
-					local size, strength = NAPALM.sparkSize, NAPALM.sparkStrength
-					if not NAPALM.NearEdge(sparkX, sparkZ) or math.random() < NAPALM.sparkEdgeChance then
-						GG.SpawnEnvironmentalLightning("scavradiation", sparkX, sparkY, sparkZ, size, strength)
-					end
-				end
-				local victims = damaging and Spring.GetUnitsInCylinder(patch[1], patch[2], NAPALM.burnRadius)
-					or NAPALM.none
-				for _, otherID in ipairs(victims) do
-					if not burned[otherID] and DEFS.EnemyTeam(Spring.GetUnitTeam(otherID)) then
-						burned[otherID] = true
-						local _, maxHealth = Spring.GetUnitHealth(otherID)
-						local damage = maxHealth * NAPALM.burnRate + NAPALM.burnDamage
-						Spring.AddUnitDamage(otherID, damage, 0, unitID, NAPALM.weaponDef)
-					end
+			elseif GG.SpawnEnvironmentalLightning and math.random() < patch[4] then
+				local groundY = math.max(0, Spring.GetGroundHeight(patch[1], patch[2]))
+				local size, strength = NAPALM.sparkSize, NAPALM.sparkStrength
+				GG.SpawnEnvironmentalLightning("scavradiation", patch[1], groundY, patch[2], size, strength)
+			end
+		end
+		local front, tail = NAPALM.CloudSpan(zone)
+		for _, otherID in ipairs(Spring.GetUnitsInCylinder(zone.x, zone.z, farthest)) do
+			if DEFS.EnemyTeam(Spring.GetUnitTeam(otherID)) then
+				local x, _, z = Spring.GetUnitPosition(otherID)
+				local distance, across = NAPALM.Place(zone, x, z)
+				local depth = math.max(distance, NAPALM.cloud.from)
+				if across <= 0.5 and distance >= nearest and depth <= front and depth >= tail then
+					local _, maxHealth = Spring.GetUnitHealth(otherID)
+					local damage = (maxHealth * NAPALM.burnRate + NAPALM.burnDamage) / NAPALM.sparkTicks
+					Spring.AddUnitDamage(otherID, damage, 0, unitID, NAPALM.weaponDefID)
 				end
 			end
 		end
@@ -3584,116 +3579,109 @@ NAPALM.CloudCount = function(amount)
 	return math.floor(amount * NAPALM.cloud.density + math.random())
 end
 
-NAPALM.CloudPuff = function(zone, kind, distance, angle, dirX, dirZ, height)
+NAPALM.RandomWedge = function(zone)
+	return zone.firstWedge + math.random(0, NAPALM.wedges - 1) * (2 * math.pi / NAPALM.wedges)
+end
+
+NAPALM.CloudPuff = function(zone, kind, distance, angle, height, size, dirX, dirZ)
 	local cloud = NAPALM.cloud
 	local x, z = zone.x + math.sin(angle) * distance, zone.z + math.cos(angle) * distance
 	local y = math.max(0, Spring.GetGroundHeight(x, z)) + height
+	local dirY = kind == "edge" and cloud.edgeLift or 1
 	-- the effects read their size from the damage argument
-	Spring.SpawnCEG(cloud.cegs[kind], x, y, z, dirX, kind == "edge" and cloud.edgeLift or 1, dirZ, 0, 1)
+	Spring.SpawnCEG(cloud.cegs[kind], x, y, z, dirX or 0, dirY, dirZ or 0, 0, size)
 end
 
 NAPALM.CloudFill = function(zone, front, tail)
 	local cloud = NAPALM.cloud
-	local tailDepth = (cloud.frontDepth + cloud.midDepth) * cloud.tailScale
-	local inner = math.max(cloud.largeFrom, tail + tailDepth + cloud.tailGap)
-	local reach = math.min(cloud.largeTo, math.max(cloud.largeFrom + cloud.startDepth, front - cloud.largeLag))
-	if front - cloud.largeLag < cloud.largeFrom or reach <= inner then
+	local large = cloud.large
+	local inner = math.max(large.from, tail + large.aheadOfTail)
+	local reach = math.min(large.to, math.max(large.from + large.minDepth, front - large.behindFront))
+	if front - large.behindFront < large.from or reach <= inner then
 		return
 	end
 	local innerSquare, reachSquare = inner ^ 2, reach ^ 2
-	local halfWedge, wedgeStep = NAPALM.wedgeAngle / 2, 2 * math.pi / NAPALM.wedges
+	local halfWedge = NAPALM.wedgeAngle / 2
 
 	local area = NAPALM.wedges * halfWedge * (reachSquare - innerSquare)
-	local amount = area / cloud.bodySpacing ^ 2 / cloud.bodyLifeTicks
+	local amount = area / cloud.puffSpacing ^ 2 / cloud.puffLifeTicks
 	local puffs = NAPALM.CloudCount(amount)
 	for i = 1, puffs + NAPALM.CloudCount(amount * cloud.wispShare) do
 		local distance = math.sqrt(innerSquare + math.random() * (reachSquare - innerSquare))
-		local centre = zone.firstWedge + math.random(0, NAPALM.wedges - 1) * wedgeStep
-		local angle = centre + (math.random() * 2 - 1) * math.max(0, halfWedge - cloud.sideInset / distance)
+		local centre = NAPALM.RandomWedge(zone)
+		local angle = centre + (math.random() * 2 - 1) * math.max(0, halfWedge - large.sideInset / distance)
 		if i > puffs then
-			NAPALM.CloudPuff(zone, "wisp", distance, angle, 0, 0, 0)
+			NAPALM.CloudPuff(zone, "wisp", distance, angle, 0, 1)
 		else
 			local kind = math.random() < cloud.bankShare and "bank" or "body"
 			local height = math.random() * math.random() * cloud.height
-			NAPALM.CloudPuff(zone, kind, distance, angle, 0, 0, height)
+			NAPALM.CloudPuff(zone, kind, distance, angle, height, 1)
 		end
 	end
 
 	local side, outerArc, innerArc = reach - inner, reach * NAPALM.wedgeAngle, inner * NAPALM.wedgeAngle
 	local outline = 2 * side + outerArc + innerArc
 	for _ = 1, NAPALM.CloudCount(NAPALM.wedges * outline / cloud.edgeSpacing / cloud.edgeLifeTicks) do
-		local centre = zone.firstWedge + math.random(0, NAPALM.wedges - 1) * wedgeStep
+		local centre = NAPALM.RandomWedge(zone)
 		local pick = math.random() * outline
 		if pick < 2 * side then
 			local sign = pick < side and 1 or -1
 			local distance = inner + math.random() * side
-			local angle = centre + sign * math.max(0, halfWedge - cloud.sideInset / distance)
+			local angle = centre + sign * math.max(0, halfWedge - large.sideInset / distance)
 			local dirX, dirZ = sign * math.cos(angle), -sign * math.sin(angle)
-			NAPALM.CloudPuff(zone, "edge", distance, angle, dirX, dirZ, 0)
+			NAPALM.CloudPuff(zone, "edge", distance, angle, 0, 1, dirX, dirZ)
 		else
 			local outward = pick < 2 * side + outerArc
 			local distance = outward and reach or inner
-			local angle = centre + (math.random() * 2 - 1) * math.max(0, halfWedge - cloud.sideInset / distance)
+			local angle = centre + (math.random() * 2 - 1) * math.max(0, halfWedge - large.sideInset / distance)
 			local sign = outward and 1 or -1
 			local dirX, dirZ = sign * math.sin(angle), sign * math.cos(angle)
-			NAPALM.CloudPuff(zone, "edge", distance, angle, dirX, dirZ, 0)
+			NAPALM.CloudPuff(zone, "edge", distance, angle, 0, 1, dirX, dirZ)
 		end
 	end
 end
 
 NAPALM.CloudBand = function(zone, from, to, size, density)
 	local cloud = NAPALM.cloud
-	local first, last = cloud.frontFrom, cloud.frontTo
-	local near, far = math.max(first, from), math.min(last, to)
+	local near, far = math.max(cloud.from, from), math.min(cloud.to, to)
 	if far <= near then
 		return
 	end
 	local nearSquare, farSquare = near ^ 2, far ^ 2
-	local halfWedge, wedgeStep = NAPALM.wedgeAngle / 2, 2 * math.pi / NAPALM.wedges
+	local halfWedge = NAPALM.wedgeAngle / 2
 	local area = NAPALM.wedges * halfWedge * (farSquare - nearSquare)
-	local spacing = cloud.bodySpacing * size
-	local sideScale = size / cloud.frontSize
-	for _ = 1, NAPALM.CloudCount(area / spacing ^ 2 / cloud.bodyLifeTicks * density) do
+	local spacing = cloud.puffSpacing * size
+	local insetNear, insetFar = cloud.bandSideInset[1] * size, cloud.bandSideInset[2] * size
+	for _ = 1, NAPALM.CloudCount(area / spacing ^ 2 / cloud.puffLifeTicks * density) do
 		local distance = math.sqrt(nearSquare + math.random() * (farSquare - nearSquare))
-		local along = (distance - first) / (last - first)
-		local sideInset = cloud.frontSideStart + (cloud.frontSideEnd - cloud.frontSideStart) * along
-		local centre = zone.firstWedge + math.random(0, NAPALM.wedges - 1) * wedgeStep
-		local spread = math.max(0, halfWedge - sideInset * sideScale / distance)
-		local angle = centre + (math.random() * 2 - 1) * spread
-		local x, z = zone.x + math.sin(angle) * distance, zone.z + math.cos(angle) * distance
+		local along = (distance - cloud.from) / (cloud.to - cloud.from)
+		local sideInset = insetNear + (insetFar - insetNear) * along
+		local centre = NAPALM.RandomWedge(zone)
+		local angle = centre + (math.random() * 2 - 1) * math.max(0, halfWedge - sideInset / distance)
 		local height = math.random() * math.random() * cloud.height * size
-		local y = math.max(0, Spring.GetGroundHeight(x, z)) + height
 		local kind = math.random() < cloud.bankShare and "bank" or "body"
-		Spring.SpawnCEG(cloud.cegs[kind], x, y, z, 0, 1, 0, 0, size)
+		NAPALM.CloudPuff(zone, kind, distance, angle, height, size)
 	end
 end
 
-NAPALM.Cloud = function(x, z, firstWedge)
-	local cloud = NAPALM.cloud
-	local zone = {
-		x = x,
-		z = z,
-		firstWedge = firstWedge,
-		start = Spring.GetGameFrame(),
-		growFrames = NAPALM.seconds * (NAPALM.rings - 1) / NAPALM.rings * Game.gameSpeed,
-	}
+NAPALM.Cloud = function()
+	local cloud, zone = NAPALM.cloud, NAPALM.zone
 	local last = zone.start + zone.growFrames + NAPALM.burnFrames
 	while Spring.GetGameFrame() < last do
-		local frame = Spring.GetGameFrame()
-		local grown = (frame - zone.start) / zone.growFrames
-		local span = cloud.frontTo - cloud.frontFrom
-		local front = cloud.frontFrom + span * grown
-		local tail = front - span * NAPALM.burnFrames / zone.growFrames
+		local front, tail = NAPALM.CloudSpan(zone)
 		NAPALM.CloudFill(zone, front, tail)
-		local tip = front - cloud.tipDepth
-		NAPALM.CloudBand(zone, tip, front, cloud.tipSize, cloud.tipDensity)
-		NAPALM.CloudBand(zone, front - cloud.frontDepth, tip, cloud.frontSize, cloud.frontDensity)
-		local tailTip = math.min(cloud.tailTo, tail + cloud.tipDepth * cloud.tailScale)
-		local tailEnd = math.min(cloud.tailTo, tail + cloud.frontDepth * cloud.tailScale)
-		NAPALM.CloudBand(zone, tail, tailTip, cloud.midSize, cloud.tipDensity)
-		NAPALM.CloudBand(zone, tailTip, tailEnd, cloud.midSize, cloud.frontDensity)
-		local tailMid = math.min(cloud.tailTo, tail + (cloud.frontDepth + cloud.midDepth) * cloud.tailScale)
-		NAPALM.CloudBand(zone, tailEnd, tailMid, cloud.midSize, cloud.midDensity)
+		local ahead = front
+		for _, band in ipairs(cloud.growBands) do
+			local behind = front - band.behindFront
+			NAPALM.CloudBand(zone, behind, ahead, band.size, band.density)
+			ahead = behind
+		end
+		local from = tail
+		for _, band in ipairs(cloud.fadeBands) do
+			local to = math.min(cloud.fadeTo, tail + band.aheadOfTail)
+			NAPALM.CloudBand(zone, from, to, cloud.fadeSize, band.density)
+			from = to
+		end
 		Sleep(cloud.tickFrames * FRAME_MS)
 	end
 end
@@ -3714,9 +3702,15 @@ NAPALM.Run = function()
 		Sleep(NAPALM.telegraph * 1000 / NAPALM.zonePulses)
 	end
 	NAPALM.spreading = true
-	NAPALM.zoneX, NAPALM.zoneZ, NAPALM.zoneFirst = x, z, firstWedge
+	NAPALM.zone = {
+		x = x,
+		z = z,
+		firstWedge = firstWedge,
+		start = Spring.GetGameFrame(),
+		growFrames = NAPALM.seconds * (NAPALM.rings - 1) / NAPALM.rings * Game.gameSpeed,
+	}
 	StartThread(NAPALM.Burn)
-	StartThread(NAPALM.Cloud, x, z, firstWedge)
+	StartThread(NAPALM.Cloud)
 	for ring = 1, NAPALM.rings do
 		ACT.want.fire = Spring.GetGameFrame()
 		local radius = NAPALM.inner + (NAPALM.outer - NAPALM.inner) * (ring - 1) / (NAPALM.rings - 1)
@@ -3726,7 +3720,9 @@ NAPALM.Run = function()
 			for patch = 1, patches do
 				local angle = centre + NAPALM.wedgeAngle * ((patch - 0.5) / patches - 0.5)
 				local px, pz = x + math.sin(angle) * radius, z + math.cos(angle) * radius
-				NAPALM.patches[#NAPALM.patches + 1] = { px, pz, Spring.GetGameFrame() + NAPALM.burnFrames }
+				local edge = NAPALM.NearEdge(NAPALM.zone, px, pz) and NAPALM.sparkEdgeChance or 1
+				local burnsUntil = Spring.GetGameFrame() + NAPALM.burnFrames
+				NAPALM.patches[#NAPALM.patches + 1] = { px, pz, burnsUntil, NAPALM.sparkChance * edge }
 			end
 		end
 		Sleep(NAPALM.seconds * 1000 / NAPALM.rings)

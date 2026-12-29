@@ -197,11 +197,11 @@ local BURN_CLOUD_BODY =
 local BURN_CLOUD_WISP = BURN_CLOUD_CLEAR .. "   0.5 0.15 0.9 0.05   0.25 0.06 0.5 0.03   " .. BURN_CLOUD_CLEAR
 
 -- every size is multiplied by the damage the puff is spawned with
-local BURN_CLOUD_SCALED_SPREAD = "d1 y0 -%d r%d x0"
+local BURN_CLOUD_SCALED_RANGE = "d1 y0 %d r%d x0"
 
 local function burnCloudPuff(puff)
-	local spread = BURN_CLOUD_SCALED_SPREAD:format(puff.spread, puff.spread * 2)
-	local lift = ("d1 y0 %d r%d x0"):format(puff.lift[1], puff.lift[2])
+	local spread = BURN_CLOUD_SCALED_RANGE:format(-puff.spread, puff.spread * 2)
+	local lift = BURN_CLOUD_SCALED_RANGE:format(puff.lift[1], puff.lift[2])
 	return {
 		usedefaultexplosions = false,
 		puff = {
