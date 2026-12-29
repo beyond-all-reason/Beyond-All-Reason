@@ -1151,20 +1151,22 @@
   },
   {
     "file": "bitmaps/groundfx/scavbossstararm.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10597,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-12-28T14:43:26.889Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-29T11:38:22.850Z"
   },
   {
     "file": "bitmaps/groundfx/scavbossstarflow.png",
-    "status": "intent",
+    "status": "confirmed",
     "pr": 10597,
     "github_username": "Egzothicki",
     "license": "LicenseRef-BAR-CLA-1.0",
     "signed_at": "2026-12-28T14:43:26.889Z",
-    "source": "confirm-license-command"
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-29T11:38:22.850Z"
   }
 ]
