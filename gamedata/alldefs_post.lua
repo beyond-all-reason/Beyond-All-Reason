@@ -308,6 +308,7 @@ local function unitDef_Post(name, uDef)
 				filtered[#filtered + 1] = transportName
 			end
 			uDef.buildoptions = filtered
+			buildoptions = filtered
 		end
 	end
 
