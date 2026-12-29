@@ -90,6 +90,7 @@ local units = {
 				metal = 3500,
 				object = "Units/scavboss/scavengerbossv5_dead.s3o",
 				reclaimable = true,
+				resurrectable = 0,
 			},
 			heap = {
 				blocking = false,
