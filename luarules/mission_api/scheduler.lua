@@ -42,12 +42,6 @@ local function logFailure(message)
 	end
 end
 
-local function clearDeferredOncePerRound()
-	for condition in pairs(isDeferredOncePerRound) do
-		isDeferredOncePerRound[condition] = nil
-	end
-end
-
 local function clearDeferredCall(i)
 	deferredActivations[i], deferredFunctions[i], deferredFirstArguments[i] = nil, nil, nil
 	if deferredSecondArguments[i] ~= nil then
@@ -144,7 +138,7 @@ local function runRounds()
 					deferredCount
 				)
 			)
-			clearDeferredOncePerRound()
+			isDeferredOncePerRound = {}
 			nextCallGroups, nextGroupsByKey = {}, {}
 			break
 		end
