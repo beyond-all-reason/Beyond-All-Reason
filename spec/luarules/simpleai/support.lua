@@ -97,9 +97,15 @@ function SimpleAISupport.load(setup)
 				},
 			},
 		},
+		tracy = { ZoneBeginN = nothing, ZoneEnd = nothing },
+		math = {
+			clamp = function(value, low, high)
+				return math.max(low, math.min(value, high))
+			end,
+		},
 		UnitDefs = {},
 		WeaponDefs = {},
-		CMD = { STOP = 0, MOVE = 10, DGUN = 105, OPT_ALT = 128, OPT_CTRL = 64, OPT_SHIFT = 32 },
+		CMD = { STOP = 0, MOVE = 10, FIGHT = 16, DGUN = 105, OPT_ALT = 128, OPT_CTRL = 64, OPT_SHIFT = 32 },
 		Game = { windMin = 0, windMax = 20 },
 		Spring = {
 			GetTeamList = function()

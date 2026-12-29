@@ -292,6 +292,8 @@ describe("game_no_rush_mode", function()
 
 			assert.are.same({
 				SimpleAI = false,
+				SimpleAIEasy = false,
+				SimpleAIHard = false,
 				SimpleDefenderAI = false,
 				SimpleConstructorAI = false,
 				SimpleCheaterAI = false,

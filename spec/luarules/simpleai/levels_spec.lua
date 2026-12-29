@@ -43,6 +43,13 @@ describe("SimpleAI's levels", function()
 		assert.are.same({ easy = true, normal = true, hard = true, classic = true }, names)
 	end)
 
+	it("make fewer mistakes and want more constructors the higher they are", function()
+		local rows = loadTeam("SimpleAI").LEVELS
+		assert.is_true(rows.easy.slip > rows.normal.slip and rows.normal.slip > rows.hard.slip)
+		assert.are.equal(0, rows.hard.slip)
+		assert.is_true(rows.easy.builders < rows.normal.builders and rows.normal.builders < rows.hard.builders)
+	end)
+
 	it("are normal without a choice, for the names without a level", function()
 		for _, luaAI in ipairs(PLAIN_NAMES) do
 			assert.are.equal("normal", levelName(luaAI), luaAI)

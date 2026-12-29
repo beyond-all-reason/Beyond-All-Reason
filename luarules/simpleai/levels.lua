@@ -5,13 +5,48 @@
 return function(ai)
 	---@class SimpleAILevel
 	---@field name string
+	---@field slip number chance to pass over a constructor that is due, and to take any army unit or factory instead of the best one
+	---@field builders number constructors that a team wants at most
+	---@field builderIncome number metal per second for which it wants another one, after the first two
+	---@field overflow number share of its metal storage above which a team wants another factory; free metal fills up to 0.25
+	---@field factoryIncome number metal per second it needs for each factory that it has, before it adds a third one
 
 	-- One row per level. The rules read its fields and never ask for a level by name, so every row has every field.
 	local LEVELS = {
-		easy = { name = "easy" },
-		normal = { name = "normal" },
-		hard = { name = "hard" },
-		classic = { name = "classic" }, -- for the scenarios that were balanced before there were levels
+		easy = {
+			name = "easy",
+			slip = 0.25,
+			builders = 2,
+			builderIncome = 5,
+			overflow = 0.8,
+			factoryIncome = 25,
+		},
+		normal = {
+			name = "normal",
+			slip = 0.1,
+			builders = 6,
+			builderIncome = 8,
+			overflow = 0.3,
+			factoryIncome = 12,
+		},
+		hard = {
+			name = "hard",
+			slip = 0,
+			builders = 10,
+			builderIncome = 5,
+			overflow = 0.3,
+			factoryIncome = 8,
+		},
+		-- For the scenarios, which were balanced when units and factories were chosen by chance and constructors were never
+		-- counted.
+		classic = {
+			name = "classic",
+			slip = 0.8,
+			builders = math.huge,
+			builderIncome = 1,
+			overflow = 0.24, -- also teams that spend all of their free metal
+			factoryIncome = 20,
+		},
 	} ---@type table<string, SimpleAILevel>
 
 	-- The other names leave the choice to the mod option.

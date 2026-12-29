@@ -13,6 +13,14 @@ return {
 		desc = "EasyAI",
 	},
 	{
+		name = "SimpleAIEasy",
+		desc = "EasyAI, easy level",
+	},
+	{
+		name = "SimpleAIHard",
+		desc = "EasyAI, hard level",
+	},
+	{
 		name = "SimpleDefenderAI",
 		desc = "EasyAI",
 	},

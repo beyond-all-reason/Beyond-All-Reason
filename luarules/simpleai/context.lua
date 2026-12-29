@@ -21,7 +21,7 @@ return function(allyTeamOf)
 	---@field CountUnit fun(unitDefID: integer, teamID: integer, change: integer)
 	---@field CountCommander fun(unitDefID: integer, teamID: integer, change: integer)
 	---@field AddUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
-	---@field ForgetUnit fun(unitID: integer)
+	---@field ForgetUnit fun(unitID: integer, teamID: integer)
 	---@field CountUnits fun()
 	--- ai_simpleai.lua, before the files below load
 	---@field SetCallIns fun(isAwake: boolean)
@@ -49,8 +49,9 @@ return function(allyTeamOf)
 	---@field CareForCommander fun(unitID: integer, teamID: integer)
 	--- builders.lua
 	---@field FitsDepth fun(unitDefID: integer, groundHeight: number): boolean
+	---@field ForgetSpotsNear fun(extractorID: integer)
 	---@field SimpleGetClosestMexSpot fun(x: number, z: number, extractorDefID: integer, maxDistSq: number, builderID: integer, home: table?): table?, table?
-	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?): boolean
+	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?): boolean, boolean?
 	---@field DefendConstructor fun(unitID: integer)
 	---@field StartNanoTurret fun(unitID: integer)
 	---@field ReleaseStuckBuilder fun(unitID: integer)
@@ -81,13 +82,18 @@ return function(allyTeamOf)
 		SimpleAITeamIDsCount = 0, ---@type integer
 		allyCommanders = {}, ---@type table<integer, integer> allyTeamID -> commanders alive, of every ally team
 
+		-- frame budget
+		queriesLeft = 0, ---@type number engine queries that searches may still make in this frame before builders wait
+		armyOrdersLeft = 0, ---@type integer
+		waitingBuilders = {}, ---@type table<integer, integer?> builderID -> teamID, of those in the queue for a project
+		spotUnit = {}, ---@type table<table, integer|boolean|nil> metal spot -> its extractor, see builders.lua
+
 		-- By teamID
 		allyTeamOf = allyTeamOf,
 		SimpleAITeamIDs = {}, ---@type integer[] a list
 		SimpleFactoriesCount = {},
 		SimpleFactories = {},
 		SimpleT1Mexes = {},
-		SimpleFactoryDelay = {},
 		isDefenderAI = {},
 		isConstructorAI = {},
 		antiAirCount = {},
@@ -144,12 +150,23 @@ return function(allyTeamOf)
 		minGroundHeight = {}, -- lowest ground it can stand on
 		maxGroundHeight = {},
 		actingDefs = {}, -- defs that get orders; the other units are skipped
+
+		-- factories
+		teams = {}, ---@type table<integer, SimpleAITeam> by teamID
+		mainFactory = {}, ---@type table<integer, integer?> teamID -> its first factory, after a loss the next one that has a turn
+		sinceConstructor = {}, ---@type table<integer, integer?> factoryID -> units it was given after its last constructor
+		unitClass = {}, ---@type table<integer, string?> "army", "antiAir", "resurrector", or nil: never ordered
+		isConstructor = {}, -- the defs that count as constructors
+		constructorOf = {}, ---@type table<integer, integer?> factoryDefID -> the constructor it builds
+		factoryKind = {}, ---@type table<integer, string> where its constructor works, see defs.lua
+		isAdvancedFactory = {},
+		metalCost = {}, ---@type table<integer, number>
+		buildValue = {}, ---@type table<integer, number> metal, or the energy in metal when that is more
 	}
 
 	local SimpleAITeamIDs, needsCount = ai.SimpleAITeamIDs, ai.needsCount
 	local SimpleFactoriesCount, SimpleFactories = ai.SimpleFactoriesCount, ai.SimpleFactories
-	local SimpleT1Mexes, SimpleFactoryDelay = ai.SimpleT1Mexes, ai.SimpleFactoryDelay
-	local antiAirCount, antiAirWanted = ai.antiAirCount, ai.antiAirWanted
+	local SimpleT1Mexes, antiAirCount, antiAirWanted = ai.SimpleT1Mexes, ai.antiAirCount, ai.antiAirWanted
 	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
 	local commanderHome, commanderStart, aiCommanders = ai.commanderHome, ai.commanderStart, ai.aiCommanders
 	local SimpleFactoriesDefs, SimpleExtractorDefs = ai.SimpleFactoriesDefs, ai.SimpleExtractorDefs
@@ -159,6 +176,30 @@ return function(allyTeamOf)
 	local lastMexSpot, unreachableSpots, antiAirFailed = ai.lastMexSpot, ai.unreachableSpots, ai.antiAirFailed
 	local interruptedBuild, lastHealth = ai.interruptedBuild, ai.lastHealth
 	local commanderRetreats, nextMove = ai.commanderRetreats, ai.nextMove
+	local teams, mainFactory, sinceConstructor = ai.teams, ai.mainFactory, ai.sinceConstructor
+	local unitClass, isConstructor, metalCost = ai.unitClass, ai.isConstructor, ai.metalCost
+
+	---@return SimpleAITeam
+	local function NewTeam()
+		---@class SimpleAITeam units count from the start of their construction
+		---@field readFrame integer? when economy.lua read the resources
+		---@field metalTotal number? all the metal it had got by then
+		---@field overflowSince integer? frame since which it has more metal than it spends
+		---@field character integer? rolled once, so that not all teams look the same
+		---@field attacksFarAgain boolean? its next turn sends the units that its attack on the whole map has left behind
+		local team = {
+			constructors = 0,
+			constructorsOrdered = 0, -- so far
+			resurrectors = 0,
+			army = {}, ---@type table<integer, integer> unitDefID -> units
+			armyUnits = 0,
+			armyMetal = 0, ---@type number
+			antiAirMetal = 0, ---@type number
+			metalIncome = 0, ---@type number per second, with the free metal
+			leftOutUntil = {}, ---@type table<string, integer> kind of factory that found no place -> frame
+		}
+		return team
+	end
 
 	function ai.AddTeam(teamID, isDefender, isConstructor)
 		needsCount[teamID] = true
@@ -167,16 +208,33 @@ return function(allyTeamOf)
 		SimpleFactoriesCount[teamID] = 0
 		SimpleFactories[teamID] = {}
 		SimpleT1Mexes[teamID] = 0
-		SimpleFactoryDelay[teamID] = 0
 		antiAirCount[teamID] = 0
 		antiAirWanted[teamID] = 0
 		isDefenderAI[teamID] = isDefender
 		isConstructorAI[teamID] = isConstructor
+		teams[teamID] = NewTeam()
+	end
+
+	local function CountArmyUnit(team, unitDefID, change)
+		local class, metal = unitClass[unitDefID], change * metalCost[unitDefID]
+		if class == "army" then
+			team.army[unitDefID] = (team.army[unitDefID] or 0) + change
+			team.armyUnits = team.armyUnits + change
+			team.armyMetal = team.armyMetal + metal
+		elseif class == "antiAir" then
+			team.antiAirMetal = team.antiAirMetal + metal
+		else
+			team.resurrectors = team.resurrectors + change
+		end
 	end
 
 	-- Builders stop at one factory per type, commanders at three extractors, a team at the anti-air turrets it wants.
 	local function CountUnit(unitDefID, teamID, change)
-		if SimpleFactoriesDefs[unitDefID] then
+		if unitClass[unitDefID] then
+			CountArmyUnit(teams[teamID], unitDefID, change)
+		elseif isConstructor[unitDefID] then
+			teams[teamID].constructors = teams[teamID].constructors + change
+		elseif SimpleFactoriesDefs[unitDefID] then
 			SimpleFactoriesCount[teamID] = SimpleFactoriesCount[teamID] + change
 			SimpleFactories[teamID][unitDefID] = (SimpleFactories[teamID][unitDefID] or 0) + change
 		elseif SimpleExtractorDefs[unitDefID] then
@@ -199,7 +257,9 @@ return function(allyTeamOf)
 			return
 		end
 		CountUnit(unitDefID, teamID, 1)
-		if SimpleCommanderDefs[unitDefID] then
+		if SimpleFactoriesDefs[unitDefID] then
+			mainFactory[teamID] = mainFactory[teamID] or unitID
+		elseif SimpleCommanderDefs[unitDefID] then
 			aiCommanders[unitID] = teamID
 			if not commanderHome[teamID] then
 				local x, _, z = spGetUnitPosition(unitID)
@@ -210,7 +270,8 @@ return function(allyTeamOf)
 		end
 	end
 
-	function ai.ForgetUnit(unitID)
+	function ai.ForgetUnit(unitID, teamID)
+		ai.waitingBuilders[unitID] = nil
 		searchRing[unitID] = nil
 		areaWorkEnds[unitID] = nil
 		lastMexSpot[unitID] = nil
@@ -222,6 +283,10 @@ return function(allyTeamOf)
 		lastHealth[unitID] = nil
 		commanderRetreats[unitID] = nil
 		nextMove[unitID] = nil
+		sinceConstructor[unitID] = nil
+		if mainFactory[teamID] == unitID then
+			mainFactory[teamID] = nil
+		end
 	end
 
 	-- Every unit of the new teams, but only the commanders of the others, which nobody counts while the gadget sleeps.
@@ -232,6 +297,7 @@ return function(allyTeamOf)
 				needsCount[teamID] = nil
 				SimpleFactoriesCount[teamID], SimpleFactories[teamID] = 0, {}
 				SimpleT1Mexes[teamID], antiAirCount[teamID] = 0, 0
+				teams[teamID] = NewTeam()
 				local units = spGetTeamUnits(teamID)
 				for i = 1, #units do
 					if not spGetUnitIsDead(units[i]) then

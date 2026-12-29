@@ -17,7 +17,7 @@ return function(ai)
 	local AREA_WORK_RADIUS, SimpleAITeamIDs, isAdopted = ai.AREA_WORK_RADIUS, ai.SimpleAITeamIDs, ai.isAdopted
 	local needsCount, firstOrders = ai.needsCount, ai.firstOrders
 	local SimpleFactoriesCount, SimpleFactories = ai.SimpleFactoriesCount, ai.SimpleFactories
-	local SimpleT1Mexes, SimpleFactoryDelay = ai.SimpleT1Mexes, ai.SimpleFactoryDelay
+	local SimpleT1Mexes, teams = ai.SimpleT1Mexes, ai.teams
 	local antiAirCount, antiAirWanted = ai.antiAirCount, ai.antiAirWanted
 	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
 	local commanderHome, commanderStart, areaWorkEnds = ai.commanderHome, ai.commanderStart, ai.areaWorkEnds
@@ -81,7 +81,7 @@ return function(ai)
 					spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
 				end
 			end
-			ForgetUnit(unitID)
+			ForgetUnit(unitID, teamID)
 		end
 
 		table.removeFirst(SimpleAITeamIDs, teamID)
@@ -89,9 +89,9 @@ return function(ai)
 		SimpleFactoriesCount[teamID] = nil
 		SimpleFactories[teamID] = nil
 		SimpleT1Mexes[teamID] = nil
-		SimpleFactoryDelay[teamID] = nil
 		antiAirCount[teamID] = nil
 		antiAirWanted[teamID] = nil
+		teams[teamID] = nil
 		isDefenderAI[teamID] = nil
 		isConstructorAI[teamID] = nil
 		isAdopted[teamID] = nil

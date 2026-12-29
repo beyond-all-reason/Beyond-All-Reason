@@ -1,7 +1,7 @@
 local scenariodata = {
 	index = 17, --  integer, sort order, MUST BE EQUAL TO FILENAME NUMBER
 	scenarioid = "archsimkatshelpers017", -- no spaces, lowercase, this will be used to save the score
-	version = "1.0", -- increment this to keep the score when changing a mission
+	version = "1.1", -- increment this to keep the score when changing a mission
 	title = "A Helping Hand", -- can be anything
 	author = "Beherith", -- your name here
 	isnew = true,
@@ -26,6 +26,8 @@ The difficulty modifier will change the amount of resources you and the enemy re
  - Normal: Regular resources for both sides
  - Hard: Regular resources for you, +50% for the enemy
  - Brutal: Regular resources for you, +100% for the enemy
+ 
+At every difficulty, all AI Commanders, your allies included, also get some extra metal and energy.
     ]],
 
 	mapfilename = "Archsimkats_Valley_V1", -- the name of the map to be displayed here

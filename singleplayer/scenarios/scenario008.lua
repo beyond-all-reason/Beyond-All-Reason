@@ -1,7 +1,7 @@
 local scenariodata = {
 	index = 8, --  integer, sort order, MUST BE EQUAL TO FILENAME NUMBER
 	scenarioid = "Fallendellheadstart008", -- no spaces, lowercase, this will be used to save the score and can be used gadget side
-	version = "1", -- increment this to reset the score when changing a mission, as scores are keyed by (scenarioid,version,difficulty)
+	version = "2", -- increment this to reset the score when changing a mission, as scores are keyed by (scenarioid,version,difficulty)
 	title = "A Head Start", -- can be anything
 	author = "Beherith", -- your name here
 	imagepath = "scenario008.jpg", -- placed next to lua file, should be 3:1 ratio banner style

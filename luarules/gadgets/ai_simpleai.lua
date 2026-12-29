@@ -49,6 +49,15 @@ end
 -- Each team's turn lasts this many frames, in which every one of its units is visited once.
 local SLOT_FRAMES = 15
 
+-- What a frame may cost over all teams, counted in the engine queries that builders make to find a place.
+local BUDGET = {
+	QUERIES = 100, -- a project that has begun is finished, so a frame can go over it by one project
+	FIRST_ORDER = 20,
+	PROJECT = 10, -- besides its queries
+	ARMY_ORDERS = 8,
+	FAR_SEARCH = 25, -- of an army unit for the nearest enemy on the whole map
+}
+
 local CMD_STOP = CMD.STOP
 local CMD_FIRE_STATE = CMD.FIRE_STATE
 local CMD_MOVE_STATE = CMD.MOVE_STATE
@@ -66,7 +75,7 @@ local spGetTeamUnits = Spring.GetTeamUnits
 local spSetTeamResource = Spring.SetTeamResource
 
 local workQueue = require("luarules/gadgets/include/work_queue")
-local newSweep, sweep = workQueue.newSweep, workQueue.sweep
+local newSweep, sweep, push, drain = workQueue.newSweep, workQueue.sweep, workQueue.push, workQueue.drain
 
 local ai = require("luarules/simpleai/context")(allyTeamOf) ---@type SimpleAIContext
 for _, team in ipairs(playedTeams) do
@@ -75,6 +84,7 @@ end
 
 -- Without a team to play, the gadget sleeps. GameOver stays.
 local function SetCallIns(isAwake)
+	ai.spotUnit = {} -- extractors come and go unnoticed while it sleeps
 	local callIns = { "GameFrame", "UnitFinished", "UnitGiven", "UnitDestroyed", "MetaUnitAdded", "MetaUnitRemoved" }
 	for i = 1, #callIns do
 		if isAwake then
@@ -97,7 +107,7 @@ require("luarules/simpleai/economy")(ai)
 require("luarules/simpleai/adoption")(ai)
 
 local SimpleAITeamIDs, isAdopted, needsCount = ai.SimpleAITeamIDs, ai.isAdopted, ai.needsCount
-local cheatsOf, DescribeLevel = ai.cheatsOf, ai.DescribeLevel
+local teams, cheatsOf, DescribeLevel = ai.teams, ai.cheatsOf, ai.DescribeLevel
 local SimpleFactories, firstOrders = ai.SimpleFactories, ai.firstOrders
 local aiCommanders, interruptedBuild, areaWorkEnds = ai.aiCommanders, ai.interruptedBuild, ai.areaWorkEnds
 
@@ -113,11 +123,15 @@ local RandomOwnBuilding, NoticeAircraft, AnswerAirAttack = ai.RandomOwnBuilding,
 local FireManualWeapon, SendArmyUnit, NeedsArmyOrder = ai.FireManualWeapon, ai.SendArmyUnit, ai.NeedsArmyOrder
 local CloakCommander, CareForCommander = ai.CloakCommander, ai.CareForCommander
 local DefendConstructor, StartNanoTurret = ai.DefendConstructor, ai.StartNanoTurret
-local ReleaseStuckBuilder = ai.ReleaseStuckBuilder
+local ReleaseStuckBuilder, ForgetSpotsNear = ai.ReleaseStuckBuilder, ai.ForgetSpotsNear
 local SimpleConstructionProjectSelection = ai.SimpleConstructionProjectSelection
 local SimpleFactoryProjectSelection = ai.SimpleFactoryProjectSelection
 
+local waitingBuilders, SimpleExtractorDefs = ai.waitingBuilders, ai.SimpleExtractorDefs
+
 local slotSweep = newSweep("SimpleAI", SLOT_FRAMES)
+-- Idle builders of all teams that met a frame without queries left, in the order of their visits.
+local projectQueue = workQueue.newQueue("SimpleAI projects", 0, math.huge --[[@as integer]])
 
 -- Ends what the unit did before its team joined, once and before it gets any other order.
 local function GiveFirstOrders(unitID, teamID)
@@ -127,6 +141,7 @@ local function GiveFirstOrders(unitID, teamID)
 	end
 	waiting[unitID] = nil
 	firstOrders.left = firstOrders.left - 1
+	ai.queriesLeft = ai.queriesLeft - BUDGET.FIRST_ORDER
 	if spGetUnitIsDead(unitID) then
 		return
 	end
@@ -137,6 +152,39 @@ local function GiveFirstOrders(unitID, teamID)
 	if queue and queue[1] and queue[1].id == CMD.WAIT then
 		spGiveOrderToUnit(unitID, CMD.WAIT, 0, 0)
 	end
+end
+
+local function StartProject(unitID, unitDefID, teamID)
+	ai.queriesLeft = ai.queriesLeft - BUDGET.PROJECT
+	local builderType = SimpleCommanderDefs[unitDefID] and "Commander" or "Builder"
+	SimpleConstructionProjectSelection(unitID, unitDefID, teamID, builderType)
+end
+
+-- For an idle builder: at once, or after those that wait already.
+local function RequestProject(unitID, unitDefID, teamID)
+	interruptedBuild[unitID] = nil
+	areaWorkEnds[unitID] = nil
+	if ai.queriesLeft > 0 and projectQueue.pending == 0 then
+		StartProject(unitID, unitDefID, teamID)
+	elseif not waitingBuilders[unitID] then
+		waitingBuilders[unitID] = teamID
+		push(projectQueue, unitID)
+	end
+end
+
+-- Returns the queries it used. The turn can be another team's.
+local function ServeWaitingBuilder(unitID)
+	local teamID = waitingBuilders[unitID] -- nil once it died or left the team
+	waitingBuilders[unitID] = nil
+	-- One that was visited in its death animation is still there, and its unitID can be another unit's by now.
+	if not teamID or spGetUnitTeam(unitID) ~= teamID or spGetUnitCommandCount(unitID) ~= 0 then
+		return 0
+	end
+	local queriesLeft, slotTeamID, slotUnits = ai.queriesLeft, ai.slotTeamID, ai.slotUnits
+	ai.slotTeamID, ai.slotUnits = teamID, spGetTeamUnits(teamID)
+	StartProject(unitID, spGetUnitDefID(unitID), teamID)
+	ai.slotTeamID, ai.slotUnits = slotTeamID, slotUnits
+	return queriesLeft - ai.queriesLeft
 end
 
 local function VisitUnit(unitID)
@@ -163,8 +211,7 @@ local function VisitUnit(unitID)
 		CloakCommander(unitID, slotTeamID)
 		ReleaseStuckBuilder(unitID)
 		if spGetUnitCommandCount(unitID) == 0 then
-			interruptedBuild[unitID] = nil
-			SimpleConstructionProjectSelection(unitID, unitDefID, slotTeamID, "Commander")
+			RequestProject(unitID, unitDefID, slotTeamID)
 		end
 	elseif SimpleConstructorDefs[unitDefID] then
 		local areaWorkEnd = areaWorkEnds[unitID]
@@ -175,8 +222,7 @@ local function VisitUnit(unitID)
 		ReleaseStuckBuilder(unitID)
 		DefendConstructor(unitID)
 		if spGetUnitCommandCount(unitID) == 0 then
-			areaWorkEnds[unitID] = nil
-			SimpleConstructionProjectSelection(unitID, unitDefID, slotTeamID, "Builder")
+			RequestProject(unitID, unitDefID, slotTeamID)
 		end
 	elseif SimpleFactoriesDefs[unitDefID] then
 		SimpleFactoryProjectSelection(unitID, unitDefID, slotTeamID)
@@ -185,7 +231,15 @@ local function VisitUnit(unitID)
 			StartNanoTurret(unitID)
 		end
 	elseif SimpleUndefinedUnitDefs[unitDefID] and NeedsArmyOrder(unitID, unitDefID) then
-		SendArmyUnit(unitID, unitDefID, slotTeamID)
+		if ai.armyOrdersLeft > 0 then
+			ai.queriesLeft = ai.queriesLeft - (ai.slotAttacksFar and BUDGET.FAR_SEARCH or 0)
+			SendArmyUnit(unitID, unitDefID, slotTeamID)
+			-- A search that found no enemy does not count. The same idle units come first in every turn, and would keep the
+			-- others from theirs.
+			ai.armyOrdersLeft = ai.armyOrdersLeft - (spGetUnitCommandCount(unitID) > 0 and 1 or 0)
+		elseif ai.slotAttacksFar then
+			teams[slotTeamID].attacksFarAgain = true
+		end
 	end
 end
 
@@ -208,7 +262,9 @@ local function StartSlot(n)
 	ai.slotUnits = spGetTeamUnits(teamID)
 	slotSweep = newSweep("SimpleAI", SLOT_FRAMES)
 	ai.slotAllUnits = nil
-	ai.slotAttacksFar = n % 3600 < SLOT_FRAMES * ai.SimpleAITeamIDsCount
+	local team = teams[teamID]
+	ai.slotAttacksFar = team.attacksFarAgain or n % 3600 < SLOT_FRAMES * ai.SimpleAITeamIDsCount
+	team.attacksFarAgain = false
 
 	local lookout = #ai.slotUnits > 0 and RandomOwnBuilding(10)
 	if lookout then
@@ -295,6 +351,7 @@ function gadget:GameFrame(n)
 		CountUnits()
 	end
 	firstOrders.left = firstOrders.UNITS_PER_FRAME
+	ai.queriesLeft, ai.armyOrdersLeft = BUDGET.QUERIES, BUDGET.ARMY_ORDERS
 	-- The last team can be released earlier in the frame.
 	if n % SLOT_FRAMES == 0 and ai.SimpleAITeamIDsCount > 0 then
 		StartSlot(n)
@@ -304,6 +361,8 @@ function gadget:GameFrame(n)
 		end
 	end
 	sweep(slotSweep, ai.slotUnits, VisitUnit)
+	projectQueue.perFrame = ai.queriesLeft
+	drain(projectQueue, ServeWaitingBuilder)
 end
 
 function gadget:UnitFinished(unitID, unitDefID, unitTeam)
@@ -333,13 +392,19 @@ end
 
 function gadget:MetaUnitAdded(unitID, unitDefID, unitTeam)
 	AddUnit(unitID, unitDefID, unitTeam)
+	if SimpleExtractorDefs[unitDefID] then
+		ForgetSpotsNear(unitID)
+	end
 end
 
 function gadget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
 	CountCommander(unitDefID, unitTeam, -1)
+	if SimpleExtractorDefs[unitDefID] then
+		ForgetSpotsNear(unitID)
+	end
 	if SimpleFactories[unitTeam] then
 		CountUnit(unitDefID, unitTeam, -1)
-		ForgetUnit(unitID)
+		ForgetUnit(unitID, unitTeam)
 		local waiting = firstOrders.waiting[unitTeam]
 		if waiting then
 			waiting[unitID] = nil

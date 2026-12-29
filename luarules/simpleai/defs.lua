@@ -12,6 +12,9 @@ return function(ai)
 	-- Energy per second while moving; units with a more expensive cloak stay visible.
 	local MAX_CLOAK_COST = 40
 
+	-- What a team's economy makes of both.
+	local ENERGY_PER_METAL = 12
+
 	local wind = Game.windMax
 
 	-- manually appoint units to avoid making
@@ -35,15 +38,35 @@ return function(ai)
 	local canFly, canResurrect, cloaksWhenFinished = ai.canFly, ai.canResurrect, ai.cloaksWhenFinished
 	local dgunImmune, maxWeaponRange, buildDistance = ai.dgunImmune, ai.maxWeaponRange, ai.buildDistance
 	local minGroundHeight, maxGroundHeight = ai.minGroundHeight, ai.maxGroundHeight
+	local unitClass, isConstructor, constructorOf = ai.unitClass, ai.isConstructor, ai.constructorOf
+	local factoryKind, isAdvancedFactory = ai.factoryKind, ai.isAdvancedFactory
+	local metalCost, buildValue = ai.metalCost, ai.buildValue
 
 	local SimpleGeneratorDefs = {}
 	local SimpleConverterDefs = {}
 	local SimpleTurretDefs = {}
 	local SimpleUndefinedBuildingDefs = {}
+	local unitsOfClass = { army = {}, antiAir = {}, resurrector = {} }
 	local blocked = {} -- defs that no team can build this game
 	local isWaterMap = unitRestrictions.shouldShowWaterUnits()
 	local isWindDisabled = unitRestrictions.isWindDisabled()
+
+	-- Nil for what factories should not make: support units, spies, scouts, crawling bombs, units that only paralyze.
+	local function ClassOf(unitDef, canDamage)
+		local group = unitDef.customParams.unitgroup
+		if unitDef.canResurrect then
+			return "resurrector"
+		elseif not canDamage or unitDef.isBuilder or unitDef.modCategories.groundscout or group == "explo" then
+			return nil
+		elseif group == "aa" then
+			return "antiAir"
+		end
+		return (group ~= "sub" or isWaterMap) and "army" or nil
+	end
+
 	for unitDefID, unitDef in pairs(UnitDefs) do
+		metalCost[unitDefID] = unitDef.metalCost
+		buildValue[unitDefID] = math.max(unitDef.metalCost, unitDef.energyCost / ENERGY_PER_METAL)
 		maxWeaponRange[unitDefID] = unitDef.maxWeaponRange
 		buildDistance[unitDefID] = unitDef.buildDistance
 		minGroundHeight[unitDefID] = -unitDef.maxWaterDepth
@@ -107,7 +130,7 @@ return function(ai)
 			skip = true
 		end
 
-		local armed = false
+		local armed, canDamage = false, false
 		if not skip then
 			if #unitDef.weapons > 0 then
 				for i = 1, #unitDef.weapons do
@@ -116,6 +139,7 @@ return function(ai)
 					---@diagnostic disable
 					if wDef.interceptor == 0 then
 						armed = true
+						canDamage = canDamage or not wDef.paralyzer
 					end
 					if wDef.manualFire then
 						local blastRadius = wDef.stockpile and wDef.damageAreaOfEffect or 0
@@ -181,6 +205,11 @@ return function(ai)
 				SimpleUndefinedUnitDefs[unitDefID] = 1
 				isSupport[unitDefID] = not armed and not unitDef.canFly
 				isArmyBuilder[unitDefID] = unitDef.isBuilder
+				local class = ClassOf(unitDef, canDamage)
+				if class then
+					unitClass[unitDefID] = class
+					unitsOfClass[class][unitDefID] = 1
+				end
 			end
 		end
 
@@ -208,6 +237,39 @@ return function(ai)
 		return options
 	end
 
+	-- Constructors build several kinds of factories. Combat engineers and decoy commanders build one or none.
+	for unitDefID in pairs(SimpleConstructorDefs) do
+		local factories = 0
+		for _, optionDefID in ipairs(UnitDefs[unitDefID].buildOptions) do
+			factories = factories + (SimpleFactoriesDefs[optionDefID] or 0)
+		end
+		isConstructor[unitDefID] = factories > 1 or nil
+	end
+
+	local function KindOf(factoryDef, constructorDef)
+		if not constructorDef then
+			return "none"
+		elseif constructorDef.canFly then
+			return "air"
+		elseif constructorDef.modCategories.hover then
+			return "hover"
+		end
+		return factoryDef.minWaterDepth > 0 and "water" or "land"
+	end
+
+	for unitDefID in pairs(SimpleFactoriesDefs) do
+		local unitDef = UnitDefs[unitDefID] ---@type table
+		local cheapest ---@type integer?
+		for _, optionDefID in ipairs(OptionsIn(unitDef, isConstructor)) do
+			if not cheapest or buildValue[optionDefID] < buildValue[cheapest] then
+				cheapest = optionDefID
+			end
+		end
+		constructorOf[unitDefID] = cheapest
+		factoryKind[unitDefID] = KindOf(unitDef, cheapest and UnitDefs[cheapest])
+		isAdvancedFactory[unitDefID] = (tonumber(unitDef.customParams.techlevel) or 1) >= 2
+	end
+
 	for unitDefID, unitDef in pairs(UnitDefs) do
 		if SimpleCommanderDefs[unitDefID] or SimpleFactoriesDefs[unitDefID] or SimpleConstructorDefs[unitDefID] then
 			BuildOptions[unitDefID] = {
@@ -219,8 +281,9 @@ return function(ai)
 				otherTurrets = OptionsIn(unitDef, SimpleTurretDefs, SimpleAntiAirTurretDefs),
 				factories = OptionsIn(unitDef, SimpleFactoriesDefs),
 				undefinedBuildings = OptionsIn(unitDef, SimpleUndefinedBuildingDefs),
-				constructors = OptionsIn(unitDef, SimpleConstructorDefs),
-				undefinedUnits = OptionsIn(unitDef, SimpleUndefinedUnitDefs),
+				army = OptionsIn(unitDef, unitsOfClass.army),
+				antiAirUnits = OptionsIn(unitDef, unitsOfClass.antiAir),
+				resurrectors = OptionsIn(unitDef, unitsOfClass.resurrector),
 			}
 		end
 	end
