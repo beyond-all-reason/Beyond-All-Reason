@@ -74,6 +74,7 @@ local function processRawTriggers(rawTriggers)
 
 		local trigger = {
 			settings = settings,
+			stageSet = next(settings.stages) and table.invert(settings.stages),
 			actions = copyValue(rawTrigger.actions),
 			onActivate = rawTrigger.onActivate,
 			onProgress = rawTrigger.onProgress,

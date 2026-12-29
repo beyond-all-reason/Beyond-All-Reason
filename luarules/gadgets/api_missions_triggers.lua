@@ -102,28 +102,24 @@ local function isTriggerExhausted(trigger)
 	return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 end
 
-local function isTriggerValid(trigger)
-	local settings = trigger.settings
-
-	if not settings.active then
+local function isTriggerActiveInStage(trigger)
+	if not trigger.settings.active then
 		return false
 	end
 
-	for _, prerequisiteTriggerID in pairs(settings.prerequisites) do
+	local stageSet = trigger.stageSet
+	return not stageSet or stageSet[GG.MissionAPI.Modules.Stages.GetCurrentStageID()] ~= nil
+end
+
+local function isTriggerValid(trigger)
+	if not isTriggerActiveInStage(trigger) or isTriggerExhausted(trigger) then
+		return false
+	end
+
+	for _, prerequisiteTriggerID in pairs(trigger.settings.prerequisites) do
 		if not triggers[prerequisiteTriggerID].triggered then
 			return false
 		end
-	end
-
-	if
-		next(settings.stages)
-		and not table.contains(settings.stages, GG["MissionAPI"].Modules.Stages.GetCurrentStageID())
-	then
-		return false
-	end
-
-	if isTriggerExhausted(trigger) then
-		return false
 	end
 
 	--[[
