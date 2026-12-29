@@ -1540,8 +1540,8 @@ local NAPALM = {
 	spacing = 250,
 	sound = "sounds/raptors/bigraptorroar.wav",
 	burnSeconds = 13,
-	burnRate = 0.08,
-	burnDamage = 60,
+	burnRate = 0.06,
+	burnDamage = 800,
 	zoneTurn = 90,
 	zonePulses = 2,
 	sparkChance = 0.04,
@@ -3552,9 +3552,7 @@ NAPALM.Burn = function()
 				local victims = damaging and Spring.GetUnitsInCylinder(patch[1], patch[2], NAPALM.burnRadius)
 					or NAPALM.none
 				for _, otherID in ipairs(victims) do
-					local team = Spring.GetUnitTeam(otherID)
-					local def = DEFS.Unit(Spring.GetUnitDefID(otherID))
-					if not burned[otherID] and def and not def.canFly and DEFS.EnemyTeam(team) then
+					if not burned[otherID] and DEFS.EnemyTeam(Spring.GetUnitTeam(otherID)) then
 						burned[otherID] = true
 						local _, maxHealth = Spring.GetUnitHealth(otherID)
 						local damage = maxHealth * NAPALM.burnRate + NAPALM.burnDamage
