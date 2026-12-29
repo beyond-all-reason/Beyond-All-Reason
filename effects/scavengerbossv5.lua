@@ -196,7 +196,12 @@ local BURN_CLOUD_BODY =
 	table.concat({ BURN_CLOUD_CLEAR, BURN_CLOUD_LOW, BURN_CLOUD_PEAK, BURN_CLOUD_LOW, BURN_CLOUD_CLEAR }, "   ")
 local BURN_CLOUD_WISP = BURN_CLOUD_CLEAR .. "   0.5 0.15 0.9 0.05   0.25 0.06 0.5 0.03   " .. BURN_CLOUD_CLEAR
 
+-- every size is multiplied by the damage the puff is spawned with
+local BURN_CLOUD_SCALED_SPREAD = "d1 y0 -%d r%d x0"
+
 local function burnCloudPuff(puff)
+	local spread = BURN_CLOUD_SCALED_SPREAD:format(puff.spread, puff.spread * 2)
+	local lift = ("d1 y0 %d r%d x0"):format(puff.lift[1], puff.lift[2])
 	return {
 		usedefaultexplosions = false,
 		puff = {
@@ -217,13 +222,13 @@ local function burnCloudPuff(puff)
 				numparticles = 1,
 				particlelife = puff.life,
 				particlelifespread = puff.lifeSpread,
-				particlesize = puff.size,
-				particlesizespread = puff.sizeSpread,
-				particlespeed = puff.speed,
-				particlespeedspread = puff.speedSpread,
-				pos = puff.pos or [[-60 r120, 15 r50, -60 r120]],
+				particlesize = "d" .. puff.size,
+				particlesizespread = "d" .. puff.sizeSpread,
+				particlespeed = "d" .. puff.speed,
+				particlespeedspread = "d" .. puff.speedSpread,
+				pos = spread .. ", " .. lift .. ", " .. spread,
 				rotParams = [[-25 r50, 0, -180 r360]],
-				sizegrowth = puff.sizeGrowth,
+				sizegrowth = "d" .. puff.sizeGrowth,
 				sizemod = 1,
 				texture = puff.texture,
 				alwaysvisible = true,
@@ -233,6 +238,8 @@ local function burnCloudPuff(puff)
 end
 
 effects.scavbossburncloudbody = burnCloudPuff({
+	spread = 60,
+	lift = { 15, 50 },
 	colormap = BURN_CLOUD_BODY,
 	texture = [[smoke_puff]],
 	size = 120,
@@ -258,10 +265,13 @@ effects.scavbossburncloudbank = burnCloudPuff({
 	speedSpread = 0.8,
 	emitrot = 90,
 	emitrotspread = 10,
-	pos = [[-80 r160, 10 r30, -80 r160]],
+	spread = 80,
+	lift = { 10, 30 },
 })
 
 effects.scavbossburncloudedge = burnCloudPuff({
+	spread = 60,
+	lift = { 15, 50 },
 	colormap = BURN_CLOUD_BODY,
 	texture = [[smoke_puff2]],
 	size = 150,
@@ -277,6 +287,8 @@ effects.scavbossburncloudedge = burnCloudPuff({
 })
 
 effects.scavbossburncloudwisp = burnCloudPuff({
+	spread = 60,
+	lift = { 15, 50 },
 	colormap = BURN_CLOUD_WISP,
 	texture = [[smoke_puff]],
 	size = 45,
