@@ -653,7 +653,7 @@ describe("api_missions_triggers event system", function()
 
 			assert.is_true(activationCount("ping") > 1)
 			assert.are.equal(1, #logged)
-			assert.matches("cascaded", logged[1])
+			assert.matches("Triggers activated each other", logged[1])
 
 			teamDied(3)
 

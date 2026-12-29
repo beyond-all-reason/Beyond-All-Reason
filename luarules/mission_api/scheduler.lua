@@ -53,7 +53,10 @@ local function runRounds()
 			Spring.Log(
 				"scheduler.lua",
 				LOG.ERROR,
-				"[Mission API] Deferred calls cascaded past " .. MAX_CASCADE_ROUNDS .. " rounds; the rest were dropped"
+				(
+					"[Mission API] Triggers activated each other for %d rounds and %d calls, "
+					.. "so the scheduler dropped the remaining calls"
+				):format(rounds - 1, deferredCount)
 			)
 			clearDeferredOncePerRound()
 			break

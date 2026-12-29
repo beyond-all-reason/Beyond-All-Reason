@@ -161,8 +161,9 @@ describe("mission_api.scheduler", function()
 			end
 			scheduler.HandleEvent(scheduler.Defer, deferAgain)
 
-			assert.is_true(cascadeCount > 1)
+			assert.are.equal(100, cascadeCount)
 			assert.are.equal(1, #logged)
+			assert.matches("for 100 rounds and 101 calls", logged[1])
 
 			local ran = false
 			scheduler.HandleEvent(scheduler.Defer, function()
