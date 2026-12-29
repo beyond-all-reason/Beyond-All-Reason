@@ -183,7 +183,7 @@
 - [Fixed] 
   - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
   - Zombie wrecks could still rise as a whole pack instead of a single unit, mostly when a weapon reduced the wreck to a heap or when several zombies of one type died close together.
-  - All-terrain zombies with lasers or rockets no longer circle at the foot of a hill when their target is on top. They climb up to where they can hit it.
+  - All-terrain zombies no longer get stuck under the hill
 
 # November
 - [Zombies]
