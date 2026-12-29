@@ -4,25 +4,22 @@
 ---@param ai SimpleAIContext
 return function(ai)
 	local CMD_STOP = CMD.STOP
-	local CMD_RECLAIM = CMD.RECLAIM
-	local CMD_REPAIR = CMD.REPAIR
 
 	local spGiveOrderToUnit = Spring.GiveOrderToUnit
 	local spGetUnitDefID = Spring.GetUnitDefID
 	local spGetUnitPosition = Spring.GetUnitPosition
 	local spGetUnitIsDead = Spring.GetUnitIsDead
-	local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 	local spGetTeamUnits = Spring.GetTeamUnits
 
-	local AREA_WORK_RADIUS, SimpleAITeamIDs, isAdopted = ai.AREA_WORK_RADIUS, ai.SimpleAITeamIDs, ai.isAdopted
+	local SimpleAITeamIDs, isAdopted = ai.SimpleAITeamIDs, ai.isAdopted
 	local needsCount, firstOrders = ai.needsCount, ai.firstOrders
-	local SimpleFactoriesCount, SimpleFactories = ai.SimpleFactoriesCount, ai.SimpleFactories
-	local SimpleT1Mexes, teams = ai.SimpleT1Mexes, ai.teams
+	local SimpleFactories, teams = ai.SimpleFactories, ai.teams
 	local antiAirCount, antiAirWanted = ai.antiAirCount, ai.antiAirWanted
 	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
 	local commanderHome, commanderStart, areaWorkEnds = ai.commanderHome, ai.commanderStart, ai.areaWorkEnds
 	local SimpleCommanderDefs, AddTeam, ForgetUnit = ai.SimpleCommanderDefs, ai.AddTeam, ai.ForgetUnit
-	local levelOf, cheatsOf, SetLevel, SetCallIns = ai.levelOf, ai.cheatsOf, ai.SetLevel, ai.SetCallIns
+	local levelOf, cheatsOf, giftScale = ai.levelOf, ai.cheatsOf, ai.giftScale
+	local SetLevel, SetCallIns = ai.SetLevel, ai.SetCallIns
 
 	-- Plays a living team from the next frame on, until it is released.
 	function ai.AdoptTeam(teamID)
@@ -41,9 +38,9 @@ return function(ai)
 		local units = spGetTeamUnits(teamID)
 		for i = 1, #units do
 			local unitID = units[i]
-			waiting[unitID] = true
-			local isCommanderSought = not commanderHome[teamID] and SimpleCommanderDefs[spGetUnitDefID(unitID)]
-			if isCommanderSought and not spGetUnitIsDead(unitID) then
+			local isAlive = not spGetUnitIsDead(unitID) -- not in its death animation
+			waiting[unitID] = isAlive or nil
+			if isAlive and not commanderHome[teamID] and SimpleCommanderDefs[spGetUnitDefID(unitID)] then
 				local x, _, z = spGetUnitPosition(unitID)
 				---@cast x number
 				commanderHome[teamID] = { x = x, z = z }
@@ -66,7 +63,7 @@ return function(ai)
 		commanderHome[teamID] = commanderHome[teamID] or commanderStart[teamID]
 	end
 
-	-- Gives an adopted team back. Its units finish their orders, except for the area work that may never end.
+	-- Gives an adopted team back. Its units finish their orders, except for the area work and the guard that may never end.
 	function ai.ReleaseTeam(teamID)
 		if not isAdopted[teamID] then
 			return
@@ -75,20 +72,14 @@ return function(ai)
 		for i = 1, #units do
 			local unitID = units[i]
 			if areaWorkEnds[unitID] then
-				-- The engine puts an order for one target in front of the area order: the target, then the same area.
-				local cmdID, _, _, _, _, _, param4, param5 = spGetUnitCurrentCommand(unitID)
-				if (cmdID == CMD_RECLAIM or cmdID == CMD_REPAIR) and (param5 or param4) == AREA_WORK_RADIUS then
-					spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
-				end
+				spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
 			end
 			ForgetUnit(unitID, teamID)
 		end
 
 		table.removeFirst(SimpleAITeamIDs, teamID)
 		ai.SimpleAITeamIDsCount = ai.SimpleAITeamIDsCount - 1
-		SimpleFactoriesCount[teamID] = nil
 		SimpleFactories[teamID] = nil
-		SimpleT1Mexes[teamID] = nil
 		antiAirCount[teamID] = nil
 		antiAirWanted[teamID] = nil
 		teams[teamID] = nil
@@ -97,6 +88,7 @@ return function(ai)
 		isAdopted[teamID] = nil
 		levelOf[teamID] = nil
 		cheatsOf[teamID] = nil
+		giftScale[teamID] = nil
 		needsCount[teamID] = nil
 		firstOrders.waiting[teamID] = nil
 		commanderHome[teamID] = nil

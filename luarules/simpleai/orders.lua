@@ -6,7 +6,6 @@ return function(ai)
 	local mapsizeX = Game.mapSizeX --[[@as number]]
 	local mapsizeZ = Game.mapSizeZ --[[@as number]]
 	local random = math.random
-	local CMD_MOVE = CMD.MOVE
 	local CMD_FIGHT = CMD.FIGHT
 	local OPT_ALT = CMD.OPT_ALT
 	local OPT_ALT_CTRL = OPT_ALT + CMD.OPT_CTRL
@@ -43,14 +42,6 @@ return function(ai)
 			end
 		end
 		return nil
-	end
-
-	function ai.MoveToOwnBuilding(unitID, tries, options)
-		local targetUnit = RandomOwnBuilding(tries)
-		if targetUnit then
-			GiveOrderNearUnit(unitID, CMD_MOVE, targetUnit, options)
-		end
-		return targetUnit ~= nil
 	end
 
 	-- ALT makes builders resurrect wrecks, but other units keep shooting at paralysed targets with it.

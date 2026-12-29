@@ -43,12 +43,24 @@ describe("SimpleAI's levels", function()
 		assert.are.same({ easy = true, normal = true, hard = true, classic = true }, names)
 	end)
 
-	it("make fewer mistakes and want more constructors the higher they are", function()
-		local rows = loadTeam("SimpleAI").LEVELS
-		assert.is_true(rows.easy.slip > rows.normal.slip and rows.normal.slip > rows.hard.slip)
-		assert.are.equal(0, rows.hard.slip)
-		assert.is_true(rows.easy.builders < rows.normal.builders and rows.normal.builders < rows.hard.builders)
-	end)
+	-- Played values: a change of one asks for new games, those of the scenarios for classic.
+	local HUGE = math.huge
+	for dial, values in pairs({
+		slip = { 0.25, 0.1, 0, 0.8 },
+		builders = { 2, 6, 6, 30 },
+		builderIncome = { 5, 8, 8, 3 },
+		overflow = { 0.8, 0.3, 0.3, 0.24 },
+		factoryIncome = { 25, 12, 8, 13 },
+		pause = { 180, 45, 0, 0 },
+		extractors = { 0.35, 1, HUGE, HUGE },
+		nano = { HUGE, 12, 8, 60 },
+		defence = { 0.6, 0.35, 0.25, 2 },
+	}) do
+		it("give the dial " .. dial .. " its value for easy, normal, hard and classic", function()
+			local rows = loadTeam("SimpleAI").LEVELS
+			assert.are.same(values, { rows.easy[dial], rows.normal[dial], rows.hard[dial], rows.classic[dial] })
+		end)
+	end
 
 	it("are normal without a choice, for the names without a level", function()
 		for _, luaAI in ipairs(PLAIN_NAMES) do
@@ -212,7 +224,7 @@ describe("SimpleAI's cheats", function()
 				local world = loadPoorTeam(isAdopted)
 				world.ai.cheatsOf[0] = { gift = isGifted, dgunEnergy = not isGifted, seesAll = false }
 				world.gadget:GameFrame(0)
-				assert.are.same(isGifted and { m = 250, e = 250 } or {}, world.given)
+				assert.are.same(isGifted and { m = 103, e = 103 } or {}, world.given)
 			end
 		end)
 
@@ -244,7 +256,12 @@ describe("Scenarios with SimpleAI", function()
 		return found
 	end
 
-	for number, aiTeams in pairs({ ["008"] = 1, ["015"] = 7, ["017"] = 5 }) do
+	-- The share of the free metal keeps each near the strength it had before SimpleAI had levels.
+	for number, played in pairs({
+		["008"] = { teams = 1, gift = "0.7" },
+		["015"] = { teams = 7 },
+		["017"] = { teams = 5, gift = "1.5" },
+	}) do
 		it("play every AI team with the cheating one at the classic level, scenario " .. number, function()
 			local script = VFS.Include("singleplayer/scenarios/scenario" .. number .. ".lua").startscript
 			local teams, isAITeam, count = sections(script, "team"), {}, 0
@@ -255,8 +272,9 @@ describe("Scenarios with SimpleAI", function()
 			for teamID, team in pairs(teams) do
 				count = count + (isAITeam[teamID] and 1 or 0)
 				assert.are.equal(isAITeam[teamID] and "classic" or nil, team.simpleai_level, "team " .. teamID)
+				assert.are.equal(isAITeam[teamID] and played.gift or nil, team.simpleai_gift, "team " .. teamID)
 			end
-			assert.are.equal(aiTeams, count)
+			assert.are.equal(played.teams, count)
 		end)
 	end
 end)

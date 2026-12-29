@@ -58,11 +58,21 @@ local BUDGET = {
 	FAR_SEARCH = 25, -- of an army unit for the nearest enemy on the whole map
 }
 
+-- The free resources of a cheating team, which it gets while it has less than FILLED of its storage.
+local GIFT = {
+	FILLED = 0.25,
+	RATE = 0.006, -- of the storage per second
+	SAVED_SECONDS = 60, -- what it does not need is kept for later, up to this much
+	PARAMS = { metal = "simpleaiGiftMetal", energy = "simpleaiGiftEnergy" }, -- team rules params: all that it got so far
+}
+
 local CMD_STOP = CMD.STOP
 local CMD_FIRE_STATE = CMD.FIRE_STATE
 local CMD_MOVE_STATE = CMD.MOVE_STATE
 local CMD_REPEAT = CMD.REPEAT
 local CMD_WANT_CLOAK = GameCMD.WANT_CLOAK
+
+local min = math.min
 
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetUnitNearestEnemy = Spring.GetUnitNearestEnemy
@@ -70,6 +80,7 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitCommandCount = Spring.GetUnitCommandCount
 local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
 local spGetTeamResources = Spring.GetTeamResources
 local spGetTeamUnits = Spring.GetTeamUnits
 local spSetTeamResource = Spring.SetTeamResource
@@ -85,7 +96,15 @@ end
 -- Without a team to play, the gadget sleeps. GameOver stays.
 local function SetCallIns(isAwake)
 	ai.spotUnit = {} -- extractors come and go unnoticed while it sleeps
-	local callIns = { "GameFrame", "UnitFinished", "UnitGiven", "UnitDestroyed", "MetaUnitAdded", "MetaUnitRemoved" }
+	local callIns = {
+		"GameFrame",
+		"UnitCreated",
+		"UnitFinished",
+		"UnitGiven",
+		"UnitDestroyed",
+		"MetaUnitAdded",
+		"MetaUnitRemoved",
+	}
 	for i = 1, #callIns do
 		if isAwake then
 			gadgetHandler:UpdateCallIn(callIns[i])
@@ -107,7 +126,7 @@ require("luarules/simpleai/economy")(ai)
 require("luarules/simpleai/adoption")(ai)
 
 local SimpleAITeamIDs, isAdopted, needsCount = ai.SimpleAITeamIDs, ai.isAdopted, ai.needsCount
-local teams, cheatsOf, DescribeLevel = ai.teams, ai.cheatsOf, ai.DescribeLevel
+local teams, cheatsOf, giftScale, DescribeLevel = ai.teams, ai.cheatsOf, ai.giftScale, ai.DescribeLevel
 local SimpleFactories, firstOrders = ai.SimpleFactories, ai.firstOrders
 local aiCommanders, interruptedBuild, areaWorkEnds = ai.aiCommanders, ai.interruptedBuild, ai.areaWorkEnds
 
@@ -124,6 +143,7 @@ local FireManualWeapon, SendArmyUnit, NeedsArmyOrder = ai.FireManualWeapon, ai.S
 local CloakCommander, CareForCommander = ai.CloakCommander, ai.CareForCommander
 local DefendConstructor, StartNanoTurret = ai.DefendConstructor, ai.StartNanoTurret
 local ReleaseStuckBuilder, ForgetSpotsNear = ai.ReleaseStuckBuilder, ai.ForgetSpotsNear
+local StartPlan, DropPlan, IsPausing, RememberLoss = ai.StartPlan, ai.DropPlan, ai.IsPausing, ai.RememberLoss
 local SimpleConstructionProjectSelection = ai.SimpleConstructionProjectSelection
 local SimpleFactoryProjectSelection = ai.SimpleFactoryProjectSelection
 
@@ -142,9 +162,6 @@ local function GiveFirstOrders(unitID, teamID)
 	waiting[unitID] = nil
 	firstOrders.left = firstOrders.left - 1
 	ai.queriesLeft = ai.queriesLeft - BUDGET.FIRST_ORDER
-	if spGetUnitIsDead(unitID) then
-		return
-	end
 	local unitDefID = spGetUnitDefID(unitID)
 	gadget:UnitGiven(unitID, unitDefID, teamID, teamID)
 	-- A stop does not reach the build queue, which other AIs pause with a wait. A second wait ends the first.
@@ -156,15 +173,22 @@ end
 
 local function StartProject(unitID, unitDefID, teamID)
 	ai.queriesLeft = ai.queriesLeft - BUDGET.PROJECT
-	local builderType = SimpleCommanderDefs[unitDefID] and "Commander" or "Builder"
-	SimpleConstructionProjectSelection(unitID, unitDefID, teamID, builderType)
+	SimpleConstructionProjectSelection(unitID, unitDefID, teamID)
 end
 
--- For an idle builder: at once, or after those that wait already.
+-- Idle, or long enough at work that never ends.
+local function IsFree(unitID)
+	return ai.slotFrame >= (areaWorkEnds[unitID] or math.huge) or spGetUnitCommandCount(unitID) == 0
+end
+
+-- For a free builder: at once, or after those that wait already. One of another team waits for the end of the frame.
 local function RequestProject(unitID, unitDefID, teamID)
 	interruptedBuild[unitID] = nil
-	areaWorkEnds[unitID] = nil
-	if ai.queriesLeft > 0 and projectQueue.pending == 0 then
+	DropPlan(unitID, true)
+	if IsPausing(unitID, teamID) then
+		return
+	end
+	if ai.queriesLeft > 0 and projectQueue.pending == 0 and teamID == ai.slotTeamID then
 		StartProject(unitID, unitDefID, teamID)
 	elseif not waitingBuilders[unitID] then
 		waitingBuilders[unitID] = teamID
@@ -176,14 +200,13 @@ end
 local function ServeWaitingBuilder(unitID)
 	local teamID = waitingBuilders[unitID] -- nil once it died or left the team
 	waitingBuilders[unitID] = nil
-	-- One that was visited in its death animation is still there, and its unitID can be another unit's by now.
-	if not teamID or spGetUnitTeam(unitID) ~= teamID or spGetUnitCommandCount(unitID) ~= 0 then
+	if not teamID or not IsFree(unitID) then
 		return 0
 	end
-	local queriesLeft, slotTeamID, slotUnits = ai.queriesLeft, ai.slotTeamID, ai.slotUnits
-	ai.slotTeamID, ai.slotUnits = teamID, spGetTeamUnits(teamID)
+	local queriesLeft, slotTeamID = ai.queriesLeft, ai.slotTeamID
+	ai.slotTeamID = teamID
 	StartProject(unitID, spGetUnitDefID(unitID), teamID)
-	ai.slotTeamID, ai.slotUnits = slotTeamID, slotUnits
+	ai.slotTeamID = slotTeamID
 	return queriesLeft - ai.queriesLeft
 end
 
@@ -194,6 +217,8 @@ local function VisitUnit(unitID)
 	local isWaiting = waiting and waiting[unitID]
 	if not (unitDefID and (actingDefs[unitDefID] or isWaiting)) or spGetUnitTeam(unitID) ~= slotTeamID then
 		return
+	elseif spGetUnitIsDead(unitID) then
+		return -- in its death animation: it is forgotten already, so nothing would take back what a visit notes down
 	end
 
 	if isWaiting then
@@ -207,21 +232,16 @@ local function VisitUnit(unitID)
 		FireManualWeapon(unitID, SimpleManualFireDefs[unitDefID])
 	end
 
-	if SimpleCommanderDefs[unitDefID] then
-		CloakCommander(unitID, slotTeamID)
+	if SimpleConstructorDefs[unitDefID] and spGetUnitIsBeingBuilt(unitID) then
+		return -- its plan would keep the other builders from that need long before it can start
+	elseif SimpleCommanderDefs[unitDefID] or SimpleConstructorDefs[unitDefID] then
 		ReleaseStuckBuilder(unitID)
-		if spGetUnitCommandCount(unitID) == 0 then
-			RequestProject(unitID, unitDefID, slotTeamID)
+		if SimpleCommanderDefs[unitDefID] then
+			CloakCommander(unitID, slotTeamID)
+		else
+			DefendConstructor(unitID)
 		end
-	elseif SimpleConstructorDefs[unitDefID] then
-		local areaWorkEnd = areaWorkEnds[unitID]
-		if areaWorkEnd and ai.slotFrame >= areaWorkEnd then
-			areaWorkEnds[unitID] = nil
-			spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
-		end
-		ReleaseStuckBuilder(unitID)
-		DefendConstructor(unitID)
-		if spGetUnitCommandCount(unitID) == 0 then
+		if IsFree(unitID) then
 			RequestProject(unitID, unitDefID, slotTeamID)
 		end
 	elseif SimpleFactoriesDefs[unitDefID] then
@@ -243,18 +263,33 @@ local function VisitUnit(unitID)
 	end
 end
 
-local function StartSlot(n)
-	local teamID = SimpleAITeamIDs[(n / SLOT_FRAMES) % ai.SimpleAITeamIDsCount + 1]
+-- Its rate counts the seconds between two turns, so the number of teams makes no difference.
+local function PayGift(teamID, resource, scale)
+	local team = teams[teamID]
+	local stock, storage = spGetTeamResources(teamID, resource)
+	---@cast stock number
+	local rate = storage * GIFT.RATE * scale
+	local allowance = min(team.giftAllowance[resource] + rate * ai.turnFrames / 30, rate * GIFT.SAVED_SECONDS)
+	local paid = min(storage * GIFT.FILLED - stock, allowance)
+	if paid > 0 then
+		spSetTeamResource(teamID, resource:sub(1, 1), stock + paid)
+		allowance = allowance - paid
+		team.giftTotal[resource] = team.giftTotal[resource] + paid
+		Spring.SetTeamRulesParam(teamID, GIFT.PARAMS[resource], team.giftTotal[resource])
+	end
+	team.giftAllowance[resource] = allowance
+end
 
-	if cheatsOf[teamID].gift then
-		local mcurrent, mstorage = spGetTeamResources(teamID, "metal")
-		local ecurrent, estorage = spGetTeamResources(teamID, "energy")
-		if mcurrent < mstorage * 0.20 then
-			spSetTeamResource(teamID, "m", mstorage * 0.25)
-		end
-		if ecurrent < estorage * 0.20 then
-			spSetTeamResource(teamID, "e", estorage * 0.25)
-		end
+local function StartSlot(n)
+	local teamID = SimpleAITeamIDs[(n / SLOT_FRAMES) % ai.SimpleAITeamIDsCount + 1] --[[@as integer]]
+	ai.turnFrames = SLOT_FRAMES * ai.SimpleAITeamIDsCount
+
+	-- With a handicap from the lobby it earns less, down to nothing, and gets more for free.
+	local _, _, isDead, _, _, _, incomeMultiplier = Spring.GetTeamInfo(teamID, false)
+	if cheatsOf[teamID].gift and not isDead then
+		local scale = giftScale[teamID] --[[@as number]]
+		PayGift(teamID, "metal", scale / math.clamp(incomeMultiplier, 0.1, 1))
+		PayGift(teamID, "energy", scale)
 	end
 
 	ai.slotTeamID = teamID
@@ -263,7 +298,7 @@ local function StartSlot(n)
 	slotSweep = newSweep("SimpleAI", SLOT_FRAMES)
 	ai.slotAllUnits = nil
 	local team = teams[teamID]
-	ai.slotAttacksFar = team.attacksFarAgain or n % 3600 < SLOT_FRAMES * ai.SimpleAITeamIDsCount
+	ai.slotAttacksFar = team.attacksFarAgain or n % 3600 < ai.turnFrames
 	team.attacksFarAgain = false
 
 	local lookout = #ai.slotUnits > 0 and RandomOwnBuilding(10)
@@ -358,6 +393,10 @@ function gadget:GameFrame(n)
 		for unitID, teamID in pairs(aiCommanders) do
 			GiveFirstOrders(unitID, teamID) -- a later stop would end its defence
 			CareForCommander(unitID, teamID)
+			-- Without a factory hardly anything else builds, so the commander does not wait for the turn of its team.
+			if teams[teamID].factories < 1 and spGetUnitCommandCount(unitID) == 0 then
+				RequestProject(unitID, spGetUnitDefID(unitID), teamID)
+			end
 		end
 	end
 	sweep(slotSweep, ai.slotUnits, VisitUnit)
@@ -383,11 +422,19 @@ function gadget:UnitGiven(unitID, unitDefID, unitTeam)
 	end
 end
 
-function gadget:UnitDestroyed(_, unitDefID, unitTeam, _, attackerDefID, attackerTeam)
-	if canFly[attackerDefID] and SimpleFactories[unitTeam] and allyTeamOf[attackerTeam] ~= allyTeamOf[unitTeam] then
+function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, _, attackerDefID, attackerTeam)
+	if not (attackerTeam and SimpleFactories[unitTeam]) or allyTeamOf[attackerTeam] == allyTeamOf[unitTeam] then
+		return
+	end
+	RememberLoss(unitID, unitDefID, unitTeam)
+	if canFly[attackerDefID] then
 		-- MetaUnitRemoved comes first and has taken a lost turret off the count.
 		AnswerAirAttack(unitTeam, SimpleAntiAirTurretDefs[unitDefID] and 1 or 0)
 	end
+end
+
+function gadget:UnitCreated(_, unitDefID, _, builderID)
+	StartPlan(builderID, unitDefID)
 end
 
 function gadget:MetaUnitAdded(unitID, unitDefID, unitTeam)

@@ -3,11 +3,10 @@
 
 ---@param ai SimpleAIContext
 return function(ai)
-	-- An area reclaim or repair order may never end by itself, so it is stopped after this many frames.
-	local AREA_WORK_FRAMES = 900
-
-	-- Further metal spots are left to the constructors.
-	local COMMANDER_MEX_RANGE = 1500
+	-- Area and guard orders never end by themselves, so after so many frames their builder is asked for a project.
+	local AREA_WORK_FRAMES, GUARD_FRAMES = 900, 450
+	local AREA_WORK_RADIUS = 1000
+	local LOSS_FRAMES = 5400 -- a building lost longer ago is left alone
 
 	-- Units that a factory gets at once when no more than one is left. Later ones follow what the team has by then.
 	local FACTORY_BATCH = 3
@@ -18,8 +17,20 @@ return function(ai)
 		READ_FRAMES = 60, -- the engine adds up what is spent once per second
 	}
 
+	-- What a team without a factory needs before it builds one: extractors, then so much energy per second.
+	local OPENING = { EXTRACTORS = 3, ENERGY = 50 }
+
+	-- The energy per second that a team wants: so much for each metal per second and for each extractor.
+	local ENERGY = {
+		PER_METAL = 14,
+		PER_EXTRACTOR = 3,
+		LOW = 0.15, -- share of the storage below which it wants more in any case, with one builder on the way at a time
+		HIGH = 0.85, -- share of the storage above which it wants no more, and converters may use it up
+		PAY_SECONDS = 20, -- of the income that a generator may cost besides what is stored
+	}
+
 	-- What a thing should cost, in seconds of the metal income.
-	local COST_SECONDS = { UNIT = 8, MOST = 60 }
+	local COST_SECONDS = { UNIT = 8, TURRET = 20, MOST = 60 }
 
 	-- Another factory needs a team that cannot spend what it gets for so many frames.
 	local OVERFLOW = { ENERGY = 0.5, FRAMES = 300 }
@@ -30,63 +41,67 @@ return function(ai)
 	local WET_MAP_SHARE = 0.4
 	local WATER_SAMPLES = 16 -- in each direction
 
-	-- For so many frames a kind of factory that found no place is not looked for again.
-	local LEFT_OUT_FRAMES = 1800
+	-- After a search without a place the builder leaves out that need, or that kind of factory, for so many frames.
+	local LEFT_OUT_FRAMES = 900
 
 	local random = math.random
 	local floor, max, min = math.floor, math.max, math.min
 	local CMD_RECLAIM = CMD.RECLAIM
 	local CMD_REPAIR = CMD.REPAIR
-	local OPT_ALT = CMD.OPT_ALT
-	local OPT_SHIFT = CMD.OPT_SHIFT
-	local OPT_ALT_CTRL = OPT_ALT + CMD.OPT_CTRL
-	local OPT_SHIFT_ALT_CTRL = OPT_SHIFT + OPT_ALT_CTRL
+	local CMD_GUARD = CMD.GUARD
 	local math_huge = math.huge
 
+	local spGiveOrderToUnit = Spring.GiveOrderToUnit
 	local spGetGroundHeight = Spring.GetGroundHeight
 	local spGetUnitPosition = Spring.GetUnitPosition
+	local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+	local spGetTeamInfo = Spring.GetTeamInfo
 	local spGetTeamResources = Spring.GetTeamResources
 	local spGetTeamResourceStats = Spring.GetTeamResourceStats
 	local spGetFactoryCommandCount = Spring.GetFactoryCommandCount
 
-	local AREA_WORK_RADIUS, ANTI_AIR, BuildOptions = ai.AREA_WORK_RADIUS, ai.ANTI_AIR, ai.BuildOptions
-	local SimpleFactoriesCount, SimpleFactories = ai.SimpleFactoriesCount, ai.SimpleFactories
-	local SimpleT1Mexes, antiAirCount = ai.SimpleT1Mexes, ai.antiAirCount
-	local antiAirWanted, antiAirFailed = ai.antiAirWanted, ai.antiAirFailed
-	local isConstructorAI, areaWorkEnds, lastMexSpot = ai.isConstructorAI, ai.areaWorkEnds, ai.lastMexSpot
+	local BuildOptions, isConstructorAI, areaWorkEnds = ai.BuildOptions, ai.isConstructorAI, ai.areaWorkEnds
+	local SimpleFactories, antiAirCount, antiAirWanted = ai.SimpleFactories, ai.antiAirCount, ai.antiAirWanted
+	local SimpleCommanderDefs, leftOutNeeds, nextProject = ai.SimpleCommanderDefs, ai.leftOutNeeds, ai.nextProject
 	local commanderHome, commanderRetreats = ai.commanderHome, ai.commanderRetreats
-	local GiveOrderAt, MoveToOwnBuilding = ai.GiveOrderAt, ai.MoveToOwnBuilding
-	local IsCareful, IsNearHome, MoveHome = ai.IsCareful, ai.IsNearHome, ai.MoveHome
-	local FitsDepth, SimpleBuildOrder = ai.FitsDepth, ai.SimpleBuildOrder
-	local SimpleGetClosestMexSpot, searchRing = ai.SimpleGetClosestMexSpot, ai.searchRing
+	local GiveOrderAt, IsCareful, IsNearHome, MoveHome = ai.GiveOrderAt, ai.IsCareful, ai.IsNearHome, ai.MoveHome
+	local FitsDepth, IsAllowed, SimpleBuildOrder = ai.FitsDepth, ai.IsAllowed, ai.SimpleBuildOrder
 	local teams, levelOf, CountUnit = ai.teams, ai.levelOf, ai.CountUnit
+	local SetPlan, searchRing = ai.SetPlan, ai.searchRing
 	local mainFactory, sinceConstructor, constructorOf = ai.mainFactory, ai.sinceConstructor, ai.constructorOf
 	local factoryKind, isAdvancedFactory = ai.factoryKind, ai.isAdvancedFactory
-	local metalCost, buildValue = ai.metalCost, ai.buildValue
+	local metalCost, energyCost, buildValue, energyOutput = ai.metalCost, ai.energyCost, ai.buildValue, ai.energyOutput
 
 	local kindRanks ---@type table<string, integer> by the ground of the map, which can move at the start of the game
 
-	-- Brings the metal income up to date, once per turn at most.
+	-- Returns the income, all that ever came in, the share of the storage that is full, and the stock.
+	-- The income of the engine leaves out free resources and what allies send.
+	local function ReadResource(teamID, resource, lastIncome, lastTotal, seconds)
+		local stock, storage, _, income = spGetTeamResources(teamID, resource)
+		local used, _, excess, _, sent = spGetTeamResourceStats(teamID, resource)
+		---@cast stock number
+		---@cast used number
+		local total = stock + used + excess + sent
+		if lastTotal then
+			income = lastIncome + ((total - lastTotal) / seconds - lastIncome) * min(seconds / INCOME.SMOOTHING, 1)
+		end
+		return income, total, stock / max(storage, 1), stock
+	end
+
+	-- Brings what the team knows of its resources up to date, once per turn at most.
 	local function ReadResources(teamID)
 		local team, frame = teams[teamID], ai.slotFrame
 		if team.readFrame and frame - team.readFrame < INCOME.READ_FRAMES then
 			return
 		end
-		local metal, metalStorage, _, income = spGetTeamResources(teamID, "metal")
-		local energy, energyStorage = spGetTeamResources(teamID, "energy")
-		-- All that ever came in. The income of the engine leaves out free metal and what allies send.
-		local used, _, excess, _, sent = spGetTeamResourceStats(teamID, "metal")
-		---@cast metal number
-		---@cast used number
-		local metalTotal = metal + used + excess + sent
-		if team.readFrame then
-			local seconds = (frame - team.readFrame) / 30
-			local change = (metalTotal - team.metalTotal) / seconds - team.metalIncome
-			income = team.metalIncome + change * min(seconds / INCOME.SMOOTHING, 1)
-		end
-		team.metalIncome, team.metalTotal, team.readFrame = income, metalTotal, frame
+		local seconds = (frame - (team.readFrame or 0)) / 30
+		team.readFrame = frame
+		team.metalIncome, team.metalTotal, team.metalShare =
+			ReadResource(teamID, "metal", team.metalIncome, team.metalTotal, seconds)
+		team.energyIncome, team.energyTotal, team.energyShare, team.energyStock =
+			ReadResource(teamID, "energy", team.energyIncome, team.energyTotal, seconds)
 
-		local overflows = metal > metalStorage * levelOf[teamID].overflow and energy > energyStorage * OVERFLOW.ENERGY
+		local overflows = team.metalShare > levelOf[teamID].overflow and team.energyShare > OVERFLOW.ENERGY
 		team.overflowSince = overflows and (team.overflowSince or frame) or nil
 	end
 
@@ -101,27 +116,29 @@ return function(ai)
 		return slip > 0 and random(0, 99) < slip * 100
 	end
 
-	local function IsAllowed(optionDefID, builderDefID)
-		local buildBlocking = GG.BuildBlocking
-		return not (buildBlocking and buildBlocking.IsUnitBlocked(optionDefID, ai.slotTeamID, builderDefID))
-	end
+	-- The builder that asks for a project, the same table each time: unitID, unitDefID, teamID, team, income (at least
+	-- INCOME.LOWEST), energyBonus, groundHeight, home (when it has to stay near), isOpening, leftOut (its leftOutNeeds), and
+	-- for an extractor its place and spot.
+	local visit = {} ---@type table<string, any>
 
-	-- Returns nil when the list is empty or the team may not build the pick at the moment.
-	local function RandomOption(list, builderDefID)
-		local pick = #list > 0 and list[random(1, #list)]
-		return pick and IsAllowed(pick, builderDefID) and pick or nil
-	end
-
-	-- One of the first turrets in the list that fit the ground height at the builder.
-	local function RandomAntiAirTurret(turrets, builderDefID, x, z)
-		local groundHeight = spGetGroundHeight(x, z)
-		local fitting = {}
-		for i = 1, #turrets do
-			if #fitting < ANTI_AIR.CHOICES and FitsDepth(turrets[i], groundHeight) then
-				fitting[#fitting + 1] = turrets[i]
+	-- The option with the highest score that suits the ground at the builder and the income of its team.
+	local function BestOption(options, Score)
+		local best, bestScore = nil, 0 ---@type integer?, number
+		for i = 1, #options do
+			local unitDefID = options[i]
+			local isPossible = buildValue[unitDefID] <= COST_SECONDS.MOST * visit.income
+				and FitsDepth(unitDefID, visit.groundHeight)
+				and IsAllowed(unitDefID, visit.unitDefID)
+			local score = isPossible and Score(unitDefID) or 0
+			if score > bestScore then
+				best, bestScore = unitDefID, score
 			end
 		end
-		return RandomOption(fitting, builderDefID)
+		return best
+	end
+
+	local function Cheapness(unitDefID)
+		return 1 / buildValue[unitDefID]
 	end
 
 	local function KindRanks()
@@ -136,165 +153,216 @@ return function(ai)
 		return wet >= WET_MAP_SHARE * WATER_SAMPLES * WATER_SAMPLES and WET_MAP_RANKS or KIND_RANKS
 	end
 
-	-- The factory that the builder should add: the first one, or another type for a team that cannot spend its metal.
-	local function NewFactory(factories, unitTeam, builderDefID, x, z)
-		local team, level, frame = teams[unitTeam], levelOf[unitTeam], ai.slotFrame
-		local owned = SimpleFactoriesCount[unitTeam] --[[@as integer]]
-		local income = max(team.metalIncome, INCOME.LOWEST)
-		local isFirst = owned < 1
-		if not isFirst then
-			local isPoor = owned > 1 and income < owned * level.factoryIncome
-			if isPoor or frame - (team.overflowSince or frame) < OVERFLOW.FRAMES then
-				return nil
-			end
-		end
-		local isAnyType = not isFirst and Slips(unitTeam)
+	local function ChooseFactory()
+		local team, teamID, factories = visit.team, visit.teamID, BuildOptions[visit.unitDefID].factories
+		local isFirst = team.factories < 1
+		local isAnyType = not isFirst and Slips(teamID)
 		kindRanks = kindRanks or KindRanks()
-		local groundHeight = spGetGroundHeight(x, z)
 		local best, bestRank = {}, math_huge ---@type integer[], number
 		for i = 1, #factories do
 			local factoryDefID = factories[i]
 			local kind = factoryKind[factoryDefID]
 			local isUseful = kind ~= "none"
 			if not isFirst then
-				isUseful = (SimpleFactories[unitTeam][factoryDefID] or 0) == 0
-					and buildValue[factoryDefID] <= COST_SECONDS.MOST * income
+				isUseful = (SimpleFactories[teamID][factoryDefID] or 0) == 0
+					and buildValue[factoryDefID] <= COST_SECONDS.MOST * visit.income
 			end
 			isUseful = isUseful and #BuildOptions[factoryDefID].army > 0
 			-- The depth at the builder is a hint only, as its ground may suit no factory.
 			local rank = (isAnyType and 0 or kindRanks[kind] + (isAdvancedFactory[factoryDefID] and 10 or 0))
-				+ (FitsDepth(factoryDefID, groundHeight) and 0 or 100)
-			local isLeftOut = frame < (team.leftOutUntil[kind] or 0)
-			if isUseful and rank <= bestRank and not isLeftOut and IsAllowed(factoryDefID, builderDefID) then
+				+ (FitsDepth(factoryDefID, visit.groundHeight) and 0 or 100)
+			local isLeftOut = ai.slotFrame < (visit.leftOut[kind] or 0)
+			if isUseful and rank <= bestRank and not isLeftOut and IsAllowed(factoryDefID, visit.unitDefID) then
 				best = rank < bestRank and {} or best
 				best[#best + 1], bestRank = factoryDefID, rank
 			end
 		end
-		team.character = team.character or random(1, 1000)
 		return best[team.character % max(#best, 1) + 1]
 	end
 
-	function ai.SimpleConstructionProjectSelection(unitID, unitDefID, unitTeam, type)
-		--tracy.ZoneBeginN("SimpleAI:SimpleConstructionProjectSelection")
-		local success = false
+	-- The most energy for its cost, but none whose own energy would make a shortage worse.
+	local function GeneratorScore(unitDefID)
+		local payable = visit.team.energyStock + ENERGY.PAY_SECONDS * visit.team.energyIncome
+		return energyCost[unitDefID] <= payable and (energyOutput[unitDefID] or 0) / buildValue[unitDefID] or 0
+	end
 
-		local mcurrent, mstorage, _, _, _ = spGetTeamResources(unitTeam, "metal")
-		local ecurrent, estorage, _, _, _ = spGetTeamResources(unitTeam, "energy")
-		local unitposx, unitposy, unitposz = spGetUnitPosition(unitID)
-		---@cast unitposx number
-		---@cast unitposz number
+	local function TurretScore(unitDefID)
+		return FitsIncome(buildValue[unitDefID], COST_SECONDS.TURRET, visit.income)
+	end
 
+	-- None that costs less than a quarter of that. A commander, which has only the cheapest, helps the factory instead.
+	local function GunTurretScore(unitDefID)
+		return buildValue[unitDefID] >= 0.25 * COST_SECONDS.TURRET * visit.income and TurretScore(unitDefID) or 0
+	end
+
+	-- need -> build options, and which of them is the best
+	local CHOICES = {
+		antiAir = { "antiAirTurrets", TurretScore },
+		energy = { "generators", GeneratorScore },
+		nano = { "nanoTurrets", Cheapness },
+		converter = { "converters", Cheapness },
+		turret = { "turrets", GunTurretScore },
+		radar = { "radars", Cheapness },
+	}
+
+	local has, wants = {}, {} ---@type table<SimpleAINeed, number>, table<SimpleAINeed, number>
+
+	-- Turrets by their metal, energy per second, all else by number. What the builders are on the way to counts as there.
+	local function CountNeeds()
+		local team, teamID, income, frame = visit.team, visit.teamID, visit.income, ai.slotFrame
+		local level, factories, extractors = levelOf[teamID], team.factories, team.extractors
+
+		has.factory, has.antiAir, has.extractor = factories, antiAirCount[teamID], extractors
+		-- What the units should give, as what comes in lags behind a new generator.
+		has.energy = max(team.energyIncome, team.energyOutput * visit.energyBonus)
+		has.nano, has.converter, has.turret, has.radar = team.nanoTurrets, 0, team.turretMetal, team.radars
+		for need, amount in pairs(team.planned) do
+			has[need] = has[need] + amount
+		end
+
+		local isPoor = factories > 1 and income < factories * level.factoryIncome
+		local overflows = not isPoor and frame - (team.overflowSince or frame) >= OVERFLOW.FRAMES
+		wants.factory = factories + ((factories < 1 or overflows) and 1 or 0)
+		wants.antiAir = antiAirWanted[teamID]
+		wants.extractor = frame < team.noSpotUntil and 0 or visit.isOpening and OPENING.EXTRACTORS or math_huge
+		-- The sum of the planned ones can keep a tiny rest.
+		wants.energy = visit.isOpening and OPENING.ENERGY
+			or team.energyShare > ENERGY.HIGH and 0
+			or team.energyShare < ENERGY.LOW and team.planned.energy < 1 and math_huge
+			or ENERGY.PER_METAL * income + ENERGY.PER_EXTRACTOR * extractors
+		wants.nano = floor(team.metalIncome / level.nano)
+		-- After the free metal spots, with one builder on the way at a time.
+		wants.converter = team.energyShare > ENERGY.HIGH and 1 or 0
+		wants.turret = level.defence * (0.8 + 0.4 * team.character / 1000) * team.armyMetalBuilt
+		wants.radar = 1
+	end
+
+	-- What to build for a need, nil when there is nothing or no metal spot for it.
+	local function Choose(need)
+		if need == "factory" then
+			return ChooseFactory()
+		elseif need == "extractor" then
+			local extractorDefID ---@type integer?
+			visit.place, visit.spot, extractorDefID = ai.OpenSpot(visit.teamID, visit.unitID)
+			return extractorDefID
+		end
+		return BestOption(BuildOptions[visit.unitDefID][CHOICES[need][1]], CHOICES[need][2])
+	end
+
+	-- The most urgent first. The rest of the opening is for a team that may build no factory or finds no place for one.
+	local OPENING_NEEDS = { "extractor", "energy", "factory", "antiAir", "converter", "turret", "radar" }
+	local NEEDS = { "factory", "antiAir", "energy", "nano", "extractor", "converter", "turret", "radar" }
+
+	local function Build(need, unitDefID)
+		local unitID, team = visit.unitID, visit.team
+		local amount = need == "energy" and energyOutput[unitDefID] * visit.energyBonus
+			or need == "turret" and metalCost[unitDefID]
+			or 1
+		local isOrdered, isPlaced, spot = true, true, nil ---@type boolean, boolean?, table?
+		if need == "extractor" then
+			local place = visit.place
+			spot = visit.spot
+			GiveOrderAt(unitID, -unitDefID, place.x, place.y, place.z, 0, 0)
+			amount = spot and place ~= spot and 0 or 1 -- an upgrade adds none
+		else
+			local near = need == "nano" and mainFactory[visit.teamID] or nil
+			isOrdered, isPlaced = SimpleBuildOrder(unitID, unitDefID, visit.home, near)
+			if need == "factory" and isPlaced then
+				team.overflowSince = nil -- a new overflow must show that this one is not enough
+			elseif not isOrdered and not searchRing[unitID] then -- searched all circles
+				visit.leftOut[need == "factory" and factoryKind[unitDefID] or need] = ai.slotFrame + LEFT_OUT_FRAMES
+				leftOutNeeds[unitID] = visit.leftOut
+			end
+		end
+		if isOrdered then
+			areaWorkEnds[unitID] = nil
+		end
+		if isPlaced then
+			nextProject[unitID] = nil
+			SetPlan(unitID, visit.teamID, need, amount, unitDefID, spot)
+		end
+	end
+
+	-- For a builder that no need calls: area work where a building was lost, or help for the main factory.
+	local function Assist(isCommander)
+		local unitID, team, factoryID = visit.unitID, visit.team, mainFactory[visit.teamID]
+		local lost = team.lostBuilding -- step 5: alarm place
+		if lost and not isCommander and ai.slotFrame - lost.frame < LOSS_FRAMES then
+			team.lostBuilding = nil
+			local cmdID = team.metalShare < 0.5 and CMD_RECLAIM or CMD_REPAIR
+			GiveOrderAt(unitID, cmdID, lost.x, spGetGroundHeight(lost.x, lost.z), lost.z, AREA_WORK_RADIUS, 0)
+			areaWorkEnds[unitID] = ai.slotFrame + AREA_WORK_FRAMES
+		elseif factoryID then
+			local x, _, z = spGetUnitPosition(factoryID)
+			if not visit.home or IsNearHome(visit.home, x, z) then
+				-- The engine puts orders to repair what the factory builds in front of the guard.
+				local cmdID, _, _, guardedID = spGetUnitCurrentCommand(unitID, -1)
+				if cmdID ~= CMD_GUARD or guardedID ~= factoryID then
+					spGiveOrderToUnit(unitID, CMD_GUARD, factoryID, 0)
+				end
+				areaWorkEnds[unitID] = ai.slotFrame + GUARD_FRAMES
+			end
+		end
+	end
+
+	-- Asked at each visit to an idle builder, which has waited half a turn for the first one on average. A team without a
+	-- factory never waits.
+	function ai.IsPausing(builderID, teamID)
+		local pause = levelOf[teamID].pause
+		if pause <= 0 or teams[teamID].factories < 1 then
+			return false
+		end
+		nextProject[builderID] = nextProject[builderID]
+			or ai.slotFrame + floor(pause * random(70, 130) / 100 - ai.turnFrames / 2)
+		return ai.slotFrame < nextProject[builderID]
+	end
+
+	-- Gives a builder the first need that is open, or the second one when it slips, but it never passes over energy. One on
+	-- area work or on guard goes on with it until there is something else to do.
+	function ai.SimpleConstructionProjectSelection(unitID, unitDefID, teamID)
+		local x, _, z = spGetUnitPosition(unitID)
+		---@cast x number
+		---@cast z number
 		-- Careful and retreating commanders stay near their team's home.
-		local isRetreating = commanderRetreats[unitID]
-		local home = type == "Commander" and (isRetreating or IsCareful(unitTeam)) and commanderHome[unitTeam] or nil
-		if home and not IsNearHome(home, unitposx, unitposz) then
-			MoveHome(unitID, unitTeam, 0)
+		local isCommander = SimpleCommanderDefs[unitDefID] ---@type integer?
+		local staysHome = isCommander and (commanderRetreats[unitID] or IsCareful(teamID))
+		local home = staysHome and commanderHome[teamID] or nil
+		if home and not IsNearHome(home, x, z) then
+			areaWorkEnds[unitID] = nil
+			MoveHome(unitID, teamID, 0)
 			return
 		end
 
-		local options = BuildOptions[unitDefID]
-		local turrets = antiAirCount[unitTeam] < ANTI_AIR.MAX and options.turrets or options.otherTurrets
-		local needsMetal = mcurrent < mstorage * 0.30
-		local wantsFirstExtractors = type == "Commander" and SimpleT1Mexes[unitTeam] < 3 and not isRetreating
-		local extractorDefID, mexspot
-		local mexspotpos -- nil until looked up, false when there is none
-		ReadResources(unitTeam)
-		local newFactory = NewFactory(options.factories, unitTeam, unitDefID, unitposx, unitposz)
-		local searched = false -- one build position search per visit
+		ReadResources(teamID)
+		local team = teams[teamID]
+		team.character = team.character or random(1, 1000)
+		visit.unitID, visit.unitDefID, visit.teamID, visit.team = unitID, unitDefID, teamID, team
+		visit.home, visit.groundHeight = home, spGetGroundHeight(x, z)
+		visit.income = max(team.metalIncome, INCOME.LOWEST)
+		visit.energyBonus = select(7, spGetTeamInfo(teamID, false)) -- of the lobby, less than 1 with a handicap
+		visit.isOpening = team.factories < 1
+		visit.leftOut = leftOutNeeds[unitID] or {}
+		CountNeeds()
 
-		-- After a failed search the next visit is left to the other projects, as there may be no place for a turret.
-		local antiAirDefID = antiAirCount[unitTeam] < antiAirWanted[unitTeam]
-			and not antiAirFailed[unitID]
-			and RandomAntiAirTurret(options.antiAirTurrets, unitDefID, unitposx, unitposz)
-		antiAirFailed[unitID] = nil
-		if antiAirDefID then
-			searched = true
-			if SimpleBuildOrder(unitID, antiAirDefID, home) then
-				return
+		local slips = team.factories > 0 and Slips(teamID)
+		local need, building ---@type SimpleAINeed?, integer?
+		for _, nextNeed in ipairs(visit.isOpening and OPENING_NEEDS or NEEDS) do
+			local isOpen = has[nextNeed] < wants[nextNeed] and ai.slotFrame >= (visit.leftOut[nextNeed] or 0)
+			local choice = isOpen and Choose(nextNeed)
+			if choice then
+				local isSecond = need ~= nil
+				need, building = nextNeed, choice
+				if isSecond or not slips or need == "energy" then
+					break
+				end
 			end
-			antiAirFailed[unitID] = true
 		end
-
-		for b1 = 1, 10 do
-			local placement -- project to place next to an own building
-			local r = random(0, 20)
-			if mexspotpos == nil and (wantsFirstExtractors or needsMetal or r == 1) then
-				extractorDefID = RandomOption(options.extractors, unitDefID)
-				if extractorDefID then
-					local maxDistSq = type == "Commander" and COMMANDER_MEX_RANGE * COMMANDER_MEX_RANGE or math_huge
-					mexspotpos, mexspot =
-						SimpleGetClosestMexSpot(unitposx, unitposz, extractorDefID, maxDistSq, unitID, home)
-				end
-				if not mexspotpos then
-					mexspotpos = false
-					lastMexSpot[unitID] = nil
-				end
-			end
-			if wantsFirstExtractors and mexspotpos then
-				GiveOrderAt(unitID, -extractorDefID, mexspotpos.x, mexspotpos.y, mexspotpos.z, 0, OPT_SHIFT)
-				lastMexSpot[unitID] = mexspot
-				success = true
-			elseif r == 6 and newFactory then
-				-- Before the resources, which take nearly every other roll of a team that spends all it has.
-				placement = newFactory
-			elseif #options.generators > 0 and (ecurrent < estorage * 0.75 or r == 0) then
-				placement = RandomOption(options.generators, unitDefID)
-			elseif mexspotpos and type ~= "Commander" and (needsMetal or r == 1) then
-				GiveOrderAt(unitID, -extractorDefID, mexspotpos.x, mexspotpos.y, mexspotpos.z, 0, OPT_SHIFT)
-				lastMexSpot[unitID] = mexspot
-				success = true
-				local isUpgrade = mexspot and mexspotpos ~= mexspot
-				for xoffset = 100, -100, -200 do
-					for zoffset = 100, -100, -200 do
-						local turretDefID = not isUpgrade and random(0, 3) == 0 and RandomOption(turrets, unitDefID)
-						if turretDefID then
-							GiveOrderAt(
-								unitID,
-								-turretDefID,
-								mexspotpos.x + xoffset,
-								mexspotpos.y,
-								mexspotpos.z + zoffset,
-								random(0, 3),
-								OPT_SHIFT
-							)
-						end
-					end
-				end
-			elseif
-				not mexspotpos
-				and #options.converters > 0
-				and ((needsMetal and ecurrent > estorage * 0.85) or r == 1)
-			then
-				placement = RandomOption(options.converters, unitDefID)
-			elseif r == 2 or r == 3 or r == 4 or r == 5 then
-				placement = RandomOption(turrets, unitDefID)
-			elseif newFactory and not searched then
-				placement = newFactory
-			elseif r == 11 and not home then
-				success = MoveToOwnBuilding(unitID, 10, OPT_SHIFT_ALT_CTRL)
-			elseif (r == 12 or r == 13) and type ~= "Commander" and not searched then
-				local cmdID = r == 12 and CMD_RECLAIM or CMD_REPAIR
-				GiveOrderAt(unitID, cmdID, unitposx, unitposy, unitposz, AREA_WORK_RADIUS, 0)
-				areaWorkEnds[unitID] = ai.slotFrame + AREA_WORK_FRAMES
-				success = true
-			else
-				local r2 = random(0, 1)
-				placement = RandomOption(r2 == 0 and options.undefinedBuildings or turrets, unitDefID)
-			end
-			if placement and not searched then
-				searched = true
-				local isPlaced
-				success, isPlaced = SimpleBuildOrder(unitID, placement, home)
-				if placement == newFactory and isPlaced then
-					teams[unitTeam].overflowSince = nil -- a new overflow must show that this one is not enough
-				elseif placement == newFactory and not success and not searchRing[unitID] then -- searched all circles
-					teams[unitTeam].leftOutUntil[factoryKind[newFactory]] = ai.slotFrame + LEFT_OUT_FRAMES
-				end
-			end
-			if success then
-				break
-			end
-		end --tracy.ZoneEnd()
+		if need then
+			Build(need, building)
+		else
+			searchRing[unitID] = nil
+			Assist(isCommander)
+		end
 	end
 
 	-- The type that fits the income best and is not most of the army yet, or the cheapest one when all cost too much.

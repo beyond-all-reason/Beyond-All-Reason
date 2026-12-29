@@ -73,6 +73,175 @@ describe("SimpleAI's shared table", function()
 	end)
 end)
 
+describe("SimpleAI's plans", function()
+	local BUILDER, SECOND_BUILDER = 1, 2
+	local SOLAR, MEX = SimpleAISupport.SOLAR, SimpleAISupport.MEX
+	local SPOT = { x = 1200, y = 50, z = 1000 }
+	local game, ai, team ---@type SimpleAISpecGame, SimpleAIContext, SimpleAITeam
+
+	-- Team 0 has two constructors with work.
+	before_each(function()
+		local units = {}
+		for unitID = BUILDER, SECOND_BUILDER do
+			units[unitID] = { defID = SimpleAISupport.CONSTRUCTOR, team = 0, x = 1000, z = 1000, commands = 1 }
+		end
+		game = SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = "" },
+			unitDefs = SimpleAISupport.BUILDER_DEFS,
+			metalSpots = {}, -- so that an idle builder does not claim it again
+			units = units,
+		})
+		game.gadget:Initialize()
+		ai = assert(game.ai)
+		team = ai.teams[0]
+	end)
+
+	it("count until the construction starts, from where the unit counts itself", function()
+		ai.SetPlan(BUILDER, 0, "energy", 20, SOLAR)
+		ai.SetPlan(SECOND_BUILDER, 0, "energy", 20, SOLAR)
+		assert.are.equal(40, team.planned.energy)
+		game.add(9, { defID = SOLAR, team = 0, x = 1100, z = 1000 }, BUILDER)
+		assert.are.equal(20, team.planned.energy)
+		assert.are.equal(20, team.energyOutput)
+		ai.DropPlan(BUILDER)
+		assert.are.equal(20, team.planned.energy)
+	end)
+
+	it("leave out their metal spot for the builder only when they came to nothing", function()
+		ai.SetPlan(BUILDER, 0, "extractor", 1, MEX, SPOT)
+		ai.StartPlan(BUILDER, MEX)
+		assert.are.same({}, ai.claims[0])
+		ai.SetPlan(BUILDER, 0, "extractor", 1, MEX, SPOT)
+		ai.DropPlan(BUILDER)
+		assert.is_nil(assert(ai.unreachableSpots[BUILDER])[SPOT])
+		ai.SetPlan(BUILDER, 0, "extractor", 1, MEX, SPOT)
+		ai.DropPlan(BUILDER, true)
+		assert.is_true(assert(ai.unreachableSpots[BUILDER])[SPOT])
+		assert.is_nil(ai.unreachableSpots[SECOND_BUILDER])
+	end)
+
+	it("keep no rest that hides a shortage, whatever the generators give", function()
+		for _, output in ipairs({ 8.3, 20, 8.3, 20, 8.3 }) do
+			ai.SetPlan(BUILDER, 0, "energy", output, SOLAR)
+			ai.SetPlan(SECOND_BUILDER, 0, "energy", 8.8, SOLAR)
+		end
+		ai.DropPlan(BUILDER)
+		ai.DropPlan(SECOND_BUILDER)
+		assert.near(0, team.planned.energy, 0.01)
+	end)
+
+	it("go on when their builder starts something else", function()
+		ai.SetPlan(BUILDER, 0, "energy", 20, SOLAR)
+		game.add(9, { defID = SimpleAISupport.WALL, team = 0, x = 1100, z = 1000 }, BUILDER)
+		assert.are.equal(20, team.planned.energy)
+	end)
+
+	it("replace the one before of the same builder", function()
+		ai.SetPlan(BUILDER, 0, "extractor", 1, MEX, SPOT)
+		ai.SetPlan(BUILDER, 0, "energy", 20, SOLAR)
+		assert.are.equal(0, team.planned.extractor)
+		assert.are.equal(20, team.planned.energy)
+		assert.are.same({}, ai.claims[0])
+	end)
+
+	for name, stop in pairs({
+		["becomes idle"] = function()
+			game.units[BUILDER].commands = 0
+			game.run(0, 14)
+		end,
+		["is lost"] = function()
+			game.remove(BUILDER, 1)
+		end,
+	}) do
+		it("end, with the claim on their metal spot, when the builder " .. name, function()
+			ai.SetPlan(BUILDER, 0, "turret", 100, SimpleAISupport.TURRET, SPOT)
+			assert.are.equal(BUILDER, ai.claims[0][SPOT])
+			stop()
+			assert.are.equal(0, team.planned.turret)
+			assert.is_nil(ai.claims[0][SPOT])
+		end)
+	end
+end)
+
+describe("SimpleAI's counts", function()
+	it("tell the energy, turrets, construction turrets, radars and all army metal of a team", function()
+		local game = SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = "" },
+			unitDefs = SimpleAISupport.BUILDER_DEFS,
+			windMax = 16,
+		})
+		game.gadget:Initialize()
+		local team = game.ai.teams[0]
+		for unitID, name in ipairs({ "WIND", "TURRET", "AA_TURRET", "NANO_TURRET", "RADAR", "TANK" }) do
+			game.add(unitID, { defID = SimpleAISupport[name], team = 0, x = 1000, z = 1000 })
+		end
+		assert.are.same(
+			{ 8, 100, 1, 1, 200 },
+			{ team.energyOutput, team.turretMetal, team.nanoTurrets, team.radars, team.armyMetalBuilt }
+		)
+		for unitID = 1, 6 do
+			game.remove(unitID)
+		end
+		assert.are.same(
+			{ 0, 0, 0, 0, 200 },
+			{ team.energyOutput, team.turretMetal, team.nanoTurrets, team.radars, team.armyMetalBuilt }
+		)
+	end)
+end)
+
+describe("SimpleAI's buildings", function()
+	-- Which of the needs a building with these fields can answer.
+	local function kindOf(fields)
+		local BUILDING = 50
+		local defs = table.shallowCopy(SimpleAISupport.BUILDER_DEFS)
+		fields.isBuilding = true
+		defs[BUILDING] = SimpleAISupport.unitDef("building", fields)
+		local ai = SimpleAISupport.load({
+			teams = { [0] = "SimpleAI" },
+			unitDefs = defs,
+			spring = {
+				GetGroundExtremes = function() -- a map with water
+					return -200, 100, -200, 100
+				end,
+			},
+		}).ai
+		local kind = ai.SimpleAntiAirTurretDefs[BUILDING] and "antiAir"
+			or ai.isTurret[BUILDING] and "turret"
+			or ai.isRadar[BUILDING] and "radar"
+		return kind or false, ai.energyOutput[BUILDING]
+	end
+
+	local WEAPONS = SimpleAISupport.WEAPONS
+	for name, case in pairs({
+		["a gun is a turret"] = { { weapons = WEAPONS.GUN }, "turret" },
+		["a gun with a radar is a turret"] = { { weapons = WEAPONS.GUN, radarDistance = 1500 }, "turret" },
+		["a gun against aircraft is none"] = {
+			{ weapons = WEAPONS.GUN, customParams = { unitgroup = "aa" } },
+			"antiAir",
+		},
+		["missiles in stock against aircraft count as well"] = {
+			{ weapons = WEAPONS.SILO, customParams = { unitgroup = "aa" } },
+			"antiAir",
+		},
+		["a silo is no turret"] = { { weapons = WEAPONS.SILO }, false },
+		["a silo with a little radar is no radar either"] = { { weapons = WEAPONS.SILO, radarDistance = 50 }, false },
+		["what shoots down missiles is no turret"] = { { weapons = WEAPONS.INTERCEPTOR, radarDistance = 50 }, false },
+		["a shield is no turret"] = { { weapons = WEAPONS.SHIELD }, false },
+		["a cannon that reaches across the map is no turret"] = { { weapons = WEAPONS.LONG_CANNON }, false },
+		["a silo with a gun is one"] = { { weapons = { WEAPONS.SILO[1], WEAPONS.GUN[1] } }, "turret" },
+		["a radar is a radar"] = { { radarDistance = 2100 }, "radar" },
+		["a storage is no radar"] = { {}, false },
+	}) do
+		it("are told apart by their fields: " .. name, function()
+			assert.are.equal(case[2], (kindOf(case[1])))
+		end)
+	end
+
+	it("give energy from the tide as strong as the map has it", function()
+		assert.are.equal(30, (select(2, kindOf({ tidalGenerator = 3 })))) -- a tide of 10
+	end)
+end)
+
 describe("SimpleAI's files", function()
 	local GAMES = {
 		["a SimpleAI team"] = { teams = { [0] = "", [1] = "SimpleAI" } },

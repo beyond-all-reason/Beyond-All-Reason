@@ -6,14 +6,15 @@ local unitRestrictions = require("common/configs/unit_restrictions_config")
 
 ---@param ai SimpleAIContext
 return function(ai)
-	-- Buildings that store this much are left out, as each raises the level that the resource boost fills up to.
-	local STORAGE_BUILDING = 1000
-
 	-- Energy per second while moving; units with a more expensive cloak stay visible.
 	local MAX_CLOAK_COST = 40
 
 	-- What a team's economy makes of both.
 	local ENERGY_PER_METAL = 12
+
+	-- Weapons that make a building a turret. Shields have less range, silos and the longest cannons more.
+	local GUN_RANGE = { LEAST = 100, MOST = 3000 }
+	local RADAR_RANGE = 1000 -- at least, as silos have a little of it, too
 
 	local wind = Game.windMax
 
@@ -40,12 +41,11 @@ return function(ai)
 	local minGroundHeight, maxGroundHeight = ai.minGroundHeight, ai.maxGroundHeight
 	local unitClass, isConstructor, constructorOf = ai.unitClass, ai.isConstructor, ai.constructorOf
 	local factoryKind, isAdvancedFactory = ai.factoryKind, ai.isAdvancedFactory
-	local metalCost, buildValue = ai.metalCost, ai.buildValue
+	local metalCost, energyCost, buildValue = ai.metalCost, ai.energyCost, ai.buildValue
+	local energyOutput, isTurret, isRadar = ai.energyOutput, ai.isTurret, ai.isRadar
 
 	local SimpleGeneratorDefs = {}
 	local SimpleConverterDefs = {}
-	local SimpleTurretDefs = {}
-	local SimpleUndefinedBuildingDefs = {}
 	local unitsOfClass = { army = {}, antiAir = {}, resurrector = {} }
 	local blocked = {} -- defs that no team can build this game
 	local isWaterMap = unitRestrictions.shouldShowWaterUnits()
@@ -64,8 +64,17 @@ return function(ai)
 		return (group ~= "sub" or isWaterMap) and "army" or nil
 	end
 
+	-- Per second. A solar collector has a negative upkeep instead of an output.
+	local function EnergyOutputOf(unitDef)
+		local fromWind = math.min((Game.windMin + Game.windMax) / 2, unitDef.windGenerator)
+		local output = unitDef.energyMake - math.min(unitDef.energyUpkeep, 0) + fromWind
+		output = output + unitDef.tidalGenerator * Game.tidal
+		return output > 0 and output or nil
+	end
+
 	for unitDefID, unitDef in pairs(UnitDefs) do
-		metalCost[unitDefID] = unitDef.metalCost
+		energyOutput[unitDefID] = EnergyOutputOf(unitDef)
+		metalCost[unitDefID], energyCost[unitDefID] = unitDef.metalCost, unitDef.energyCost
 		buildValue[unitDefID] = math.max(unitDef.metalCost, unitDef.energyCost / ENERGY_PER_METAL)
 		maxWeaponRange[unitDefID] = unitDef.maxWeaponRange
 		buildDistance[unitDefID] = unitDef.buildDistance
@@ -130,7 +139,7 @@ return function(ai)
 			skip = true
 		end
 
-		local armed, canDamage = false, false
+		local armed, canDamage, isGun = false, false, false
 		if not skip then
 			if #unitDef.weapons > 0 then
 				for i = 1, #unitDef.weapons do
@@ -140,6 +149,8 @@ return function(ai)
 					if wDef.interceptor == 0 then
 						armed = true
 						canDamage = canDamage or not wDef.paralyzer
+						local inRange = wDef.range >= GUN_RANGE.LEAST and wDef.range <= GUN_RANGE.MOST
+						isGun = isGun or (inRange and not wDef.stockpile)
 					end
 					if wDef.manualFire then
 						local blastRadius = wDef.stockpile and wDef.damageAreaOfEffect or 0
@@ -192,15 +203,12 @@ return function(ai)
 				SimpleGeneratorDefs[unitDefID] = 1
 			elseif unitDef.customParams.energyconv_capacity and unitDef.customParams.energyconv_efficiency then
 				SimpleConverterDefs[unitDefID] = 1
-			elseif unitDef.isBuilding and #unitDef.weapons > 0 then
-				SimpleTurretDefs[unitDefID] = 1
-				if unitDef.customParams.unitgroup == "aa" then
-					SimpleAntiAirTurretDefs[unitDefID] = 1
-				end
+			elseif unitDef.isBuilding and #unitDef.weapons > 0 and unitDef.customParams.unitgroup == "aa" then
+				SimpleAntiAirTurretDefs[unitDefID] = 1
+			elseif unitDef.isBuilding and isGun then
+				isTurret[unitDefID] = true
 			elseif unitDef.isImmobile then
-				if unitDef.metalStorage < STORAGE_BUILDING and unitDef.energyStorage < STORAGE_BUILDING then
-					SimpleUndefinedBuildingDefs[unitDefID] = 1
-				end
+				isRadar[unitDefID] = unitDef.radarDistance >= RADAR_RANGE or nil
 			else
 				SimpleUndefinedUnitDefs[unitDefID] = 1
 				isSupport[unitDefID] = not armed and not unitDef.canFly
@@ -225,12 +233,12 @@ return function(ai)
 		end
 	end
 
-	local function OptionsIn(unitDef, defs, leftOut)
+	local function OptionsIn(unitDef, defs)
 		local options = {}
 		local buildOptions = unitDef.buildOptions
 		for i = 1, #buildOptions do
 			local optionDefID = buildOptions[i]
-			if defs[optionDefID] and not blocked[optionDefID] and not (leftOut and leftOut[optionDefID]) then
+			if defs[optionDefID] and not blocked[optionDefID] then
 				options[#options + 1] = optionDefID
 			end
 		end
@@ -276,11 +284,11 @@ return function(ai)
 				extractors = OptionsIn(unitDef, SimpleExtractorDefs),
 				generators = OptionsIn(unitDef, SimpleGeneratorDefs),
 				converters = OptionsIn(unitDef, SimpleConverterDefs),
-				turrets = OptionsIn(unitDef, SimpleTurretDefs),
+				turrets = OptionsIn(unitDef, isTurret),
 				antiAirTurrets = OptionsIn(unitDef, SimpleAntiAirTurretDefs),
-				otherTurrets = OptionsIn(unitDef, SimpleTurretDefs, SimpleAntiAirTurretDefs),
 				factories = OptionsIn(unitDef, SimpleFactoriesDefs),
-				undefinedBuildings = OptionsIn(unitDef, SimpleUndefinedBuildingDefs),
+				nanoTurrets = OptionsIn(unitDef, isNanoTurret),
+				radars = OptionsIn(unitDef, isRadar),
 				army = OptionsIn(unitDef, unitsOfClass.army),
 				antiAirUnits = OptionsIn(unitDef, unitsOfClass.antiAir),
 				resurrectors = OptionsIn(unitDef, unitsOfClass.resurrector),

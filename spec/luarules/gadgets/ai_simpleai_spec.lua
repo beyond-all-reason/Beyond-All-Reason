@@ -16,7 +16,7 @@ local AIR_FACTORY = 29
 
 local CMD = { MOVE = 10, FIGHT = 16, RECLAIM = 90, REPAIR = 40, FIRE_STATE = 45, MOVE_STATE = 50, ATTACK = 20 }
 CMD.STOP, CMD.INSERT, CMD.MANUALFIRE, CMD.DGUN, CMD.REPEAT, CMD.WAIT = 0, 1, 105, 105, 115, 5
-CMD.OPT_SHIFT, CMD.OPT_CTRL, CMD.OPT_ALT = 32, 64, 128
+CMD.OPT_SHIFT, CMD.OPT_CTRL, CMD.OPT_ALT, CMD.GUARD = 32, 64, 128, 25
 local WANT_CLOAK = 37382
 ---@type table<integer, boolean>
 local STATE_COMMANDS = { [CMD.FIRE_STATE] = true, [CMD.MOVE_STATE] = true, [CMD.REPEAT] = true, [WANT_CLOAK] = true }
@@ -37,6 +37,8 @@ local function unitDef(name, fields)
 		energyStorage = 0,
 		extractsMetal = 0,
 		energyMake = 0,
+		energyUpkeep = 0,
+		radarDistance = 0,
 		windGenerator = 0,
 		tidalGenerator = 0,
 		maxWeaponRange = 0,
@@ -77,7 +79,7 @@ local UNIT_DEFS = {
 	[CONVERTER] = buildingDef("conv", { customParams = { energyconv_capacity = 70, energyconv_efficiency = 0.01 } }),
 	[TURRET] = buildingDef("llt", { weapons = { { weaponDef = 1 } } }),
 	[TORPEDO_LAUNCHER] = buildingDef("legctl", { weapons = { { weaponDef = 1 } } }),
-	[RADAR] = buildingDef("rad", {}),
+	[RADAR] = buildingDef("rad", { radarDistance = 2000 }),
 	[PLANE] = unitDef("plane", { canMove = true, canFly = true }),
 	[SILO] = buildingDef("silo", { weapons = { { weaponDef = 3 } } }),
 	[DRONE] = unitDef("drone", { canMove = true, canFly = true, customParams = { drone = 1 } }),
@@ -153,8 +155,10 @@ local WEAPON_DEFS = {
 ---@field startPosition number[]? what the engine knows as the start position of every team
 ---@field modOptions table
 ---@field luaAI string the AI that plays them
+---@field level string of all teams, the one that makes no mistakes and no pauses by default
 ---@field metal number share of the storage
 ---@field energy number share of the storage
+---@field energyIncome number? per second, as the engine counts it; with 50 the energy is enough for the first factory
 ---@field resourcesSet table<string, number> "m" or "e" -> the last amount set, which does not change the shares
 ---@field gifts { [1]: integer, [2]: string, [3]: number }[] teamID, "m" or "e" and amount of each time it was set
 ---@field callIns table<string, true?> those that the handler calls
@@ -197,6 +201,7 @@ local function newWorld(fields)
 		players = { [0] = { name = "Player", team = 0 } },
 		modOptions = {},
 		luaAI = "SimpleAI",
+		level = "hard",
 		metal = 0.5,
 		energy = 0.8,
 		resourcesSet = {},
@@ -233,7 +238,7 @@ local function newWorld(fields)
 end
 
 local WATCHED_CALLINS =
-	{ "GameFrame", "UnitFinished", "UnitGiven", "UnitDestroyed", "MetaUnitAdded", "MetaUnitRemoved" }
+	{ "GameFrame", "UnitCreated", "UnitFinished", "UnitGiven", "UnitDestroyed", "MetaUnitAdded", "MetaUnitRemoved" }
 
 -- The gadget handler changes its lists after the running callin.
 ---@param world SimpleAISpecWorld
@@ -348,7 +353,14 @@ local function loadGadget(world)
 		WeaponDefs = WEAPON_DEFS,
 		CMD = CMD,
 		GameCMD = { WANT_CLOAK = WANT_CLOAK },
-		Game = { gameShortName = "BYAR", mapSizeX = 8192, mapSizeZ = 8192, windMin = 0, windMax = world.windMax },
+		Game = {
+			gameShortName = "BYAR",
+			mapSizeX = 8192,
+			mapSizeZ = 8192,
+			windMin = 0,
+			windMax = world.windMax,
+			tidal = 10,
+		},
 		math = {
 			random = function(low, high)
 				assert(low <= high, "empty interval")
@@ -375,7 +387,8 @@ local function loadGadget(world)
 				if getTeamKeys == false then
 					return teamID, 0, teamID == world.deadTeam, isAI, "", allyTeamOf(teamID), 1
 				end
-				return teamID, 0, teamID == world.deadTeam, isAI, "", allyTeamOf(teamID), 1, {}
+				local teamKeys = { simpleai_level = world.level }
+				return teamID, 0, teamID == world.deadTeam, isAI, "", allyTeamOf(teamID), 1, teamKeys
 			end,
 			GetTeamStartPosition = function()
 				local position = world.startPosition or { 0, 0, 0 }
@@ -411,7 +424,7 @@ local function loadGadget(world)
 				return world.groundHeight + (isOnLedge and world.ledgeHeight or 0)
 			end,
 			GetTeamResources = function(_, resource)
-				return world[resource] * 1000, 1000, 0, 0
+				return world[resource] * 1000, 1000, 0, resource == "energy" and world.energyIncome or 0
 			end,
 			GetTeamResourceStats = function()
 				return 0, 0, 0, 0, 0
@@ -420,6 +433,7 @@ local function loadGadget(world)
 				world.resourcesSet[resource] = amount
 				table.insert(world.gifts, { teamID, resource, amount })
 			end,
+			SetTeamRulesParam = function() end,
 			GetTeamUnits = function(teamID)
 				world.teamUnitQueries = world.teamUnitQueries + 1
 				return unitIDsWhere(function(unit)
@@ -468,6 +482,9 @@ local function loadGadget(world)
 			GetUnitIsDead = reader(function(unit)
 				return unit.dead or false
 			end),
+			GetUnitIsBeingBuilt = function()
+				return false
+			end,
 			GetUnitTeam = reader(function(unit)
 				return unit.team
 			end),
@@ -477,11 +494,17 @@ local function loadGadget(world)
 			IsUnitInLos = reader(function(unit, allyTeamID)
 				return not unit.unseen and unit.hiddenFrom ~= allyTeamID
 			end),
+			GetUnitLosState = reader(function(unit, allyTeamID)
+				return unit.unseen and 0 or unit.hiddenFrom == allyTeamID and 2 or 15
+			end),
 			GetUnitLastAttacker = reader(function(unit)
 				return world.units[unit.attacker] and unit.attacker
 			end),
 			GetUnitCurrentCommand = reader(function(unit, index)
 				local cmdID, params = unit.currentCommand, unit.currentParams
+				if index == -1 then
+					index = unit.nextCommand and 2 or 1
+				end
 				if index == 2 then
 					cmdID, params = unit.nextCommand, unit.nextParams
 				end
@@ -613,17 +636,10 @@ local function buildOrders(world, defID)
 	return ordersOf(world, -defID)
 end
 
--- Every roll gives the project roll its value; draws over other ranges take their lowest value, except that no factory
--- makes a mistake, which it would below the chance of its level in percent.
-local function projectRoll(value)
-	return function(low, high)
-		return low == 0 and (high == 20 and value or high == 99 and high) or low
-	end
-end
-
--- Every project roll is a high one, which leads to no factory; the other draws are random.
-local function highProjectRoll(low, high)
-	return low == 0 and high == 20 and high or math.random(low, high)
+-- The lowest value of each range, except that nobody makes a mistake, which happens below the chance of the level in
+-- percent.
+local function lowestDraw(low, high)
+	return low == 0 and high == 99 and high or low
 end
 
 -- Picks from a list go through it in order.
@@ -723,58 +739,19 @@ end)
 describe("SimpleAI builders", function()
 	it("order one extractor, on the closest free spot, looked up once", function()
 		local world = newWorld({
-			metal = 0.1,
-			random = projectRoll(20),
 			metalSpots = { { x = 4500, y = 50, z = 4000 }, { x = 4200, y = 50, z = 4000 } },
 		})
+		setConstructorOptions(world, { MEX, TURRET })
 		addUnit(world, 1, CONSTRUCTOR, 0)
 		runTurn(loadGadget(world), 1)
-		local orders = buildOrders(world, MEX)
-		assert.are.equal(1, #orders)
-		assert.are.same({ 4200, 50, 4000, 0 }, orders[1].params)
-		assert.are.equal(CMD.OPT_SHIFT, orders[1].options)
+		local order = { unitID = 1, cmdID = -MEX, params = { 4200, 50, 4000, 0 }, options = 0 }
+		assert.are.same({ order }, world.orders)
 		assert.are.equal(1, world.mexQueries)
-
-		local corners = {}
-		for i, order in ipairs(buildOrders(world, TURRET)) do
-			corners[i] = order.params
-		end
-		assert.are.same(
-			{ { 4300, 50, 4100, 0 }, { 4300, 50, 3900, 0 }, { 4100, 50, 4100, 0 }, { 4100, 50, 3900, 0 } },
-			corners
-		)
-	end)
-
-	for roll, lookups in pairs({ [20] = 0, [1] = 1 }) do
-		it("look for a metal spot only when a project needs one, with roll: " .. roll, function()
-			local world = newWorld({ random = projectRoll(roll), metalSpots = { { x = 4200, y = 50, z = 4000 } } })
-			addUnit(world, 1, SOLAR, 0)
-			addUnit(world, 2, CONSTRUCTOR, 0)
-			runTurn(loadGadget(world), 1)
-			assert.are.equal(lookups, world.mexQueries)
-			assert.are.equal(lookups, #buildOrders(world, MEX))
-		end)
-	end
-
-	it("try another project after finding no building position", function()
-		local rolls = { 0, 20 }
-		local world = newWorld({
-			metal = 0.1,
-			blockedUntilX = 4200,
-			metalSpots = { { x = 4200, y = 50, z = 4000 } },
-			random = function(low, high)
-				return low == 0 and high == 20 and table.remove(rolls, 1) or low
-			end,
-		})
-		addUnit(world, 1, CONSTRUCTOR, 0)
-		addUnit(world, 2, SOLAR, 0)
-		runTurn(loadGadget(world), 1)
-		assert.are.equal(0, #buildOrders(world, SOLAR))
-		assert.are.equal(1, #buildOrders(world, MEX))
 	end)
 
 	it("find their own building at once among 200 units of another team", function()
-		local world = newWorld({ energy = 0.1, random = projectRoll(20) })
+		local world = newWorld({ random = lowestDraw })
+		setConstructorOptions(world, { SOLAR })
 		for unitID = 1, 200 do
 			addUnit(world, unitID, SOLAR, ENEMY_TEAM, 4200)
 		end
@@ -786,8 +763,26 @@ describe("SimpleAI builders", function()
 		assert.are.same({ 4000, 50, 4096, 0 }, orders[1].params)
 	end)
 
+	it("build on each side of their own building", function()
+		for facing, place in pairs({ [0] = { 4000, 4096 }, { 4096, 4000 }, { 4000, 3904 }, { 3904, 4000 } }) do
+			local world = newWorld({
+				random = function(low, high)
+					return low == 0 and high == 3 and facing or low
+				end,
+			})
+			setConstructorOptions(world, { SOLAR })
+			addUnit(world, 1, SOLAR, 0)
+			addUnit(world, 2, CONSTRUCTOR, 0)
+			runTurn(loadGadget(world), 1)
+			local params = { place[1], 50, place[2], facing }
+			-- Instead of the order that it has, which can be a guard without an end.
+			assert.are.same({ { unitID = 2, cmdID = -SOLAR, params = params, options = 0 } }, buildOrders(world, SOLAR))
+		end
+	end)
+
 	it("keep a building clear of a unit close to its position", function()
-		local world = newWorld({ energy = 0.1, random = projectRoll(20) })
+		local world = newWorld({ random = lowestDraw })
+		setConstructorOptions(world, { SOLAR })
 		addUnit(world, 1, SOLAR, 0)
 		addUnit(world, 2, CONSTRUCTOR, 0)
 		addUnit(world, 3, TANK, ENEMY_TEAM, 4040, 4096)
@@ -800,23 +795,25 @@ describe("SimpleAI builders", function()
 	end)
 
 	it("search five circles per visit, further out after a failed search, and start over after the last", function()
-		local world = newWorld({ blockedUntilX = math.huge, energy = 0.1 })
+		local world = newWorld({ blockedUntilX = math.huge })
+		setConstructorOptions(world, { SOLAR })
 		addUnit(world, 1, CONSTRUCTOR, 0)
 		addUnit(world, 2, SOLAR, 0)
 		local gadget = loadGadget(world)
-		for turn, first in ipairs({ 300, 1800, 3300, 4800, 300 }) do
+		for i, first in ipairs({ 300, 1800, 3300, 4800, 300 }) do
 			world.ringQueries = {}
-			runTurn(gadget, turn)
+			runTurn(gadget, i < 5 and i or 64) -- after the last circle it waits for 900 frames
 			assert.are.same({ first, first + 300, first + 600, first + 900, first + 1200 }, world.ringQueries)
 		end
 	end)
 
 	it("leave a full base next to them for a free place further away", function()
-		local world = newWorld({ blockedUntilX = 5500, energy = 0.1, random = highProjectRoll })
+		local world = newWorld({ blockedUntilX = 5500 })
+		setConstructorOptions(world, { SOLAR })
 		addUnit(world, 1, CONSTRUCTOR, 0, 4000)
 		addUnit(world, 2, SOLAR, 0, 4000)
 		for unitID = 3, 12 do
-			addUnit(world, unitID, SOLAR, 0, 6000)
+			addUnit(world, unitID, RADAR, 0, 6000)
 		end
 		local gadget = loadGadget(world)
 		runTurn(gadget, 1)
@@ -826,10 +823,11 @@ describe("SimpleAI builders", function()
 	end)
 
 	it("reach a base far away over several visits", function()
-		local world = newWorld({ energy = 0.1, random = highProjectRoll })
+		local world = newWorld()
+		setConstructorOptions(world, { SOLAR })
 		addUnit(world, 1, CONSTRUCTOR, 0, 1000, 1000)
 		for unitID = 2, 10 do
-			addUnit(world, unitID, SOLAR, 0, 5000, 1000)
+			addUnit(world, unitID, RADAR, 0, 5000, 1000)
 		end
 		local gadget = loadGadget(world)
 		runTurn(gadget, 1)
@@ -845,20 +843,18 @@ describe("SimpleAI builders", function()
 		assert.are.equal(300, world.ringQueries[1])
 	end)
 
+	-- The team needs energy, turrets and a radar, in this order.
 	it("never pick geothermals, water buildings on a dry map or torpedo launchers", function()
-		local world = newWorld({ energy = 0.1 })
+		local world = newWorld()
+		setConstructorOptions(world, { GEO, TIDAL, TORPEDO_LAUNCHER, RADAR })
 		addUnit(world, 1, CONSTRUCTOR, 0)
-		addUnit(world, 2, SOLAR, 0)
-		local gadget = loadGadget(world)
-		for turn = 1, 200 do
-			world.energy = turn % 2 == 0 and 0.1 or 0.8
-			runTurn(gadget, turn)
+		addUnit(world, 2, FACTORY, 0)
+		addUnit(world, 3, TANK, 0)
+		runTurn(loadGadget(world), 1)
+		assert.are.equal(1, #buildOrders(world, RADAR))
+		for _, defID in ipairs({ GEO, TIDAL, TORPEDO_LAUNCHER }) do
+			assert.are.equal(0, #buildOrders(world, defID))
 		end
-		assert.is_true(#buildOrders(world, SOLAR) > 0)
-		assert.is_true(#buildOrders(world, TURRET) > 0)
-		assert.are.equal(0, #buildOrders(world, GEO))
-		assert.are.equal(0, #buildOrders(world, TIDAL))
-		assert.are.equal(0, #buildOrders(world, TORPEDO_LAUNCHER))
 	end)
 
 	it("never pick a unit on the list of bad units", function()
@@ -871,11 +867,9 @@ describe("SimpleAI builders", function()
 		end
 		setConstructorOptions(world, buildOptions)
 		addUnit(world, 1, CONSTRUCTOR, 0)
-		addUnit(world, 2, SOLAR, 0)
-		local gadget = loadGadget(world)
-		for turn = 1, 200 do
-			runTurn(gadget, turn)
-		end
+		addUnit(world, 2, FACTORY, 0)
+		addUnit(world, 3, TANK, 0)
+		runTurn(loadGadget(world), 1)
 
 		local ordered = {}
 		for i, name in ipairs(names) do
@@ -885,14 +879,12 @@ describe("SimpleAI builders", function()
 	end)
 
 	it("pick water buildings on a map with water", function()
-		local world = newWorld({ energy = 0.1, minHeight = -100 })
+		local world = newWorld({ minHeight = -100, groundHeight = -50 })
+		setConstructorOptions(world, { TIDAL, RADAR })
 		addUnit(world, 1, CONSTRUCTOR, 0)
-		addUnit(world, 2, SOLAR, 0)
-		local gadget = loadGadget(world)
-		for turn = 1, 50 do
-			runTurn(gadget, turn)
-		end
-		assert.is_true(#buildOrders(world, TIDAL) > 0)
+		addUnit(world, 2, FACTORY, 0)
+		runTurn(loadGadget(world), 1)
+		assert.are.equal(1, #buildOrders(world, TIDAL))
 	end)
 
 	for cause, case in pairs({
@@ -900,17 +892,13 @@ describe("SimpleAI builders", function()
 		["a unit limit of 0"] = { def = { maxThisUnit = 0 } },
 		["a limit of 0 in its definition"] = { def = { customParams = { maxthisunit = "0" } } },
 		["too little wind"] = { def = { windGenerator = 1 }, windMax = 9 },
-		["its storage of metal"] = { def = { metalStorage = 1000 } },
-		["its storage of energy"] = { def = { energyStorage = 1000 } },
 	}) do
 		it("pass over a building ruled out by " .. cause, function()
 			local BLOCKED = 13
 			local world = newWorld({ windMax = case.windMax })
-			world.random = function(low, high)
-				return (low == 1 or high == 20) and high or low -- the last entry of every list
-			end
 			setConstructorOptions(world, { RADAR, BLOCKED })
 			world.unitDefs[BLOCKED] = buildingDef("blocked", case.def)
+			world.unitDefs[BLOCKED].radarDistance, world.unitDefs[BLOCKED].metalCost = 2000, 50 -- the cheaper radar
 			addUnit(world, 1, CONSTRUCTOR, 0)
 			addUnit(world, 2, FACTORY, 0)
 			runTurn(loadGadget(world), 1)
@@ -930,87 +918,13 @@ describe("SimpleAI builders", function()
 		end,
 	}) do
 		it("go on with other projects when a commander's extractors are blocked " .. cause, function()
-			local world = newWorld({ random = projectRoll(20), metalSpots = { { x = 4200, y = 50, z = 4000 } } })
+			local world = newWorld({ random = lowestDraw, metalSpots = { { x = 4200, y = 50, z = 4000 } } })
 			block(world)
 			addUnit(world, 1, SOLAR, 0)
 			addUnit(world, 2, COMMANDER, 0)
 			runTurn(loadGadget(world), 1)
 			assert.are.equal(0, #buildOrders(world, MEX))
-			assert.are.equal(1, #buildOrders(world, FACTORY))
-		end)
-	end
-
-	it("put a turret only at the corners of an extractor whose roll is 0", function()
-		local rolls = { 1, 0, 2, 3, 1 } -- the third one is the facing of the turret
-		local world = newWorld({
-			metal = 0.1,
-			metalSpots = { { x = 4200, y = 50, z = 4000 } },
-			random = function(low, high)
-				return low == 0 and (high == 3 and table.remove(rolls, 1) or high == 20 and high) or low
-			end,
-		})
-		addUnit(world, 1, CONSTRUCTOR, 0)
-		runTurn(loadGadget(world), 1)
-		assert.are.equal(1, #buildOrders(world, MEX))
-		local turrets = buildOrders(world, TURRET)
-		assert.are.equal(1, #turrets)
-		assert.are.same({ 4300, 50, 3900, 2 }, turrets[1].params)
-	end)
-
-	for name, case in pairs({
-		["a generator below three quarters of the energy"] = { energy = 0.74, expected = SOLAR },
-		["no generator from there on"] = { energy = 0.75, expected = RADAR },
-		["a generator on one roll at any energy"] = { energy = 0.8, roll = 0, expected = SOLAR },
-		["a converter with little metal and much energy"] = { metal = 0.29, energy = 0.9, expected = CONVERTER },
-		["a converter on one roll with any resources"] = { roll = 1, expected = CONVERTER },
-		["no converter when a commander has a free metal spot"] = {
-			defID = COMMANDER,
-			metal = 0.1,
-			energy = 0.9,
-			spotX = 4500,
-			expected = RADAR,
-		},
-	}) do
-		it("order " .. name, function()
-			local world = newWorld({
-				metal = case.metal,
-				energy = case.energy,
-				random = projectRoll(case.roll or 20),
-				metalSpots = { case.spotX and { x = case.spotX, y = 50, z = 4000 } },
-			})
-			addUnit(world, 1, FACTORY, 0)
-			addUnit(world, 2, case.defID or CONSTRUCTOR, 0)
-			for unitID = 3, 5 do
-				addUnit(world, unitID, MEX, 0, 1000)
-			end
-			runTurn(loadGadget(world), 1)
-			for _, defID in ipairs({ SOLAR, CONVERTER, RADAR }) do
-				assert.are.equal(defID == case.expected and 1 or 0, #buildOrders(world, defID))
-			end
-		end)
-	end
-
-	for name, case in pairs({
-		["a commander with enough extractors and a free spot"] = { defID = COMMANDER, energy = 0.8, spotX = 4500 },
-		["a constructor without a free spot"] = { energy = 0.8 },
-		["a constructor that can build no converter"] = { energy = 0.9, options = { SOLAR, RADAR } },
-		["a constructor that can build no generator"] = { energy = 0.1, options = { RADAR } },
-	}) do
-		it("give " .. name .. " another project while resources are low", function()
-			local world = newWorld({
-				metal = 0.1,
-				energy = case.energy,
-				metalSpots = { case.spotX and { x = case.spotX, y = 50, z = 4000 } },
-				random = projectRoll(20),
-			})
-			setConstructorOptions(world, case.options or EVERY_BUILDING)
-			addUnit(world, 1, FACTORY, 0)
-			addUnit(world, 2, case.defID or CONSTRUCTOR, 0)
-			for unitID = 3, 5 do
-				addUnit(world, unitID, MEX, 0, 1000)
-			end
-			runTurn(loadGadget(world), 1)
-			assert.are.equal(1, #buildOrders(world, RADAR))
+			assert.is_true(#buildOrders(world, SOLAR) > 0)
 		end)
 	end
 
@@ -1029,17 +943,15 @@ describe("SimpleAI builders", function()
 	}) do
 		it("pass over a metal spot " .. name, function()
 			local world = newWorld({
-				metal = 0.1,
 				minHeight = -100,
 				waterlevel = case.waterlevel,
 				blockedUntilX = case.blockedUntilX,
-				random = projectRoll(20),
 				metalSpots = {
 					{ x = 4200, y = case.nearY or 50, z = 4000 },
 					{ x = 4500, y = case.farY or 50, z = 4000 },
 				},
-				unitDefs = table.shallowCopy(UNIT_DEFS),
 			})
+			setConstructorOptions(world, { MEX })
 			world.unitDefs[MEX] = case.mex and buildingDef("mex", case.mex) or UNIT_DEFS[MEX]
 			addUnit(world, 1, CONSTRUCTOR, 0)
 			if case.nearUnit then
@@ -1054,9 +966,8 @@ describe("SimpleAI builders", function()
 	end
 
 	for name, case in pairs({
-		["the next one"] = { farX = 4500, expected = { 4200, 4500, 4200 } },
-		["the next one, also by a commander"] = { defID = COMMANDER, farX = 4500, expected = { 4200, 4500, 4200 } },
-		["another project once"] = { expected = { 4200, false, 4200 } },
+		["the next one, and never the same"] = { farX = 4500, expected = { 4200, 4500, false } },
+		["no other extractor for a while"] = { expected = { 4200, false, false } },
 		["the same one when it was given to a lost unit with the same ID"] = {
 			farX = 4500,
 			lost = true,
@@ -1065,11 +976,10 @@ describe("SimpleAI builders", function()
 	}) do
 		it("follow an order for a metal spot that came to nothing with " .. name, function()
 			local world = newWorld({
-				metal = 0.1,
-				random = projectRoll(20),
 				metalSpots = { { x = 4200, y = 50, z = 4000 }, case.farX and { x = case.farX, y = 50, z = 4000 } },
 			})
-			addUnit(world, 1, case.defID or CONSTRUCTOR, 0)
+			setConstructorOptions(world, { MEX })
+			addUnit(world, 1, CONSTRUCTOR, 0)
 			local gadget = loadGadget(world)
 			local ordered = {}
 			for turn = 1, 3 do
@@ -1087,11 +997,11 @@ describe("SimpleAI builders", function()
 
 	it("give up a metal spot for good when they get stuck on the way to it", function()
 		local world = newWorld({
-			metal = 0.1,
-			random = projectRoll(20),
+			random = lowestDraw,
 			metalSpots = { { x = 4200, y = 50, z = 4000 }, { x = 4500, y = 50, z = 4000 } },
 			ordersKeepBusy = true,
 		})
+		setConstructorOptions(world, { MEX, RADAR })
 		addUnit(world, 1, FACTORY, 0)
 		addUnit(world, 2, CONSTRUCTOR, 0)
 		local gadget = loadGadget(world)
@@ -1107,7 +1017,7 @@ describe("SimpleAI builders", function()
 
 		gadget:MetaUnitRemoved(2, CONSTRUCTOR, 0) -- the next builder has the same ID
 		world.orders, world.units[2].commands = {}, 0
-		runTurn(gadget, 44)
+		runTurn(gadget, 63) -- 300 frames after no spot was left
 		assert.are.equal(4200, buildOrders(world, MEX)[1].params[1])
 	end)
 
@@ -1173,38 +1083,11 @@ describe("SimpleAI builders", function()
 		assert.are.equal(1, #ordersOf(world, CMD.STOP))
 	end)
 
-	it("give up a metal spot only for an extractor, and only for the builder that got stuck", function()
-		for order, expected in pairs({ [-SOLAR] = { [2] = 1, [3] = 1 }, [-MEX] = { [2] = 0, [3] = 1 } }) do
-			local world = newWorld({
-				metal = 0.1,
-				random = projectRoll(20),
-				metalSpots = { { x = 4200, y = 50, z = 4000 } },
-				ordersKeepBusy = true,
-			})
-			addUnit(world, 1, FACTORY, 0)
-			addUnit(world, 2, CONSTRUCTOR, 0)
-			local gadget = loadGadget(world)
-			runTurn(gadget, 1)
-			world.units[2].currentCommand = order
-			for turn = 2, 22 do
-				runTurn(gadget, turn)
-			end
-			world.orders, world.units[2].commands = {}, 0
-			addUnit(world, 3, CONSTRUCTOR, 0)
-			runTurn(gadget, 23)
-			local found = { [2] = 0, [3] = 0 }
-			for _, extractorOrder in ipairs(buildOrders(world, MEX)) do
-				found[extractorOrder.unitID] = found[extractorOrder.unitID] + 1
-			end
-			assert.are.same(expected, found)
-		end
-	end)
-
 	for name, defID in pairs({ constructor = CONSTRUCTOR, commander = COMMANDER }) do
 		it("count no time as stuck in which they are under construction or paralysed, as a " .. name, function()
 			local world = newWorld({
 				metal = 0.1,
-				random = projectRoll(20),
+				random = lowestDraw,
 				metalSpots = { { x = 4200, y = 50, z = 4000 } },
 				ordersKeepBusy = true,
 			})
@@ -1239,7 +1122,7 @@ describe("SimpleAI builders", function()
 			aiTeams = 2,
 			metal = 0.9,
 			energy = defID == SOLAR and 0.1 or 0.8,
-			random = projectRoll(defID == FACTORY and 6 or 20),
+			random = lowestDraw,
 			ledgeHeight = -50 - (case.depth or 21),
 		})
 		world[axis == "x" and "ledgeFromX" or "ledgeFromZ"] = case.shore
@@ -1309,7 +1192,7 @@ describe("SimpleAI builders", function()
 	for name, case in pairs({
 		["for a generator"] = {},
 		["for a factory, which does not delay the next one"] = { defID = FACTORY, ownedFactory = OTHER_FACTORY },
-		["as a careful commander"] = { builder = COMMANDER, deathmode = "com" },
+		["as a careful commander"] = { builder = COMMANDER, deathmode = "com", isAfterOpening = true },
 		["unless no place is free there"] = { isFull = true },
 	}) do
 		it("go across the shore when they find all places there, " .. name, function()
@@ -1317,6 +1200,9 @@ describe("SimpleAI builders", function()
 			local world = shoreWorld(case)
 			world.aiTeams, world.modOptions = 1, { deathmode = case.deathmode }
 			world.blockedUntilX = case.isFull and math.huge or 0
+			if case.isAfterOpening then
+				addUnit(world, 3, FACTORY, 0, 1000, 1000)
+			end
 			local gadget = loadGadget(world)
 			local before = case.ownedFactory and TURNS_OF_OVERFLOW or 0
 			for turn = 1, before + 4 do
@@ -1333,32 +1219,8 @@ describe("SimpleAI builders", function()
 		end)
 	end
 
-	it("consider no other project for the visit in which they go across the shore", function()
-		local world = shoreWorld({ defID = FACTORY, ownedFactory = OTHER_FACTORY, from = 4500, shore = 4450 })
-		local rolls = {} ---@type integer[]
-		world.aiTeams = 1
-		world.random = function(low, high)
-			return high == 20 and table.remove(rolls, 1) or low
-		end
-		local gadget = loadGadget(world)
-		local moves = {}
-		for turn = 1, TURNS_OF_OVERFLOW do
-			runTurn(gadget, turn)
-		end
-		for turn = 1, 4 do
-			world.orders, rolls = {}, { 6, 11 } -- the second one leads to an own building
-			runTurn(gadget, TURNS_OF_OVERFLOW + turn)
-			moves[turn] = {}
-			for i, order in ipairs(ordersOf(world, CMD.MOVE)) do
-				moves[turn][i] = order.options
-			end
-		end
-		local queued = CMD.OPT_SHIFT + CMD.OPT_ALT + CMD.OPT_CTRL
-		assert.are.same({ { queued }, { queued }, { queued }, { 0 } }, moves)
-	end)
-
 	for name, case in pairs({
-		["their own weaker extractor exactly in its place, without turrets"] = {
+		["their own weaker extractor exactly in its place"] = {
 			onSpot = { { defID = MEX, team = 0 } },
 			expected = { { 4208, 50, 3992, 0 } },
 		},
@@ -1370,12 +1232,10 @@ describe("SimpleAI builders", function()
 		it("replace " .. name, function()
 			local world = newWorld({
 				aiTeams = 2,
-				metal = 0.1,
-				random = projectRoll(20),
 				blockedUntilX = 4204, -- the spot itself, but not the place of the extractor on it
 				metalSpots = { { x = 4200, y = 50, z = 4000 } },
 			})
-			setConstructorOptions(world, { ADVANCED_MEX, TURRET })
+			setConstructorOptions(world, { ADVANCED_MEX })
 			addUnit(world, 1, CONSTRUCTOR, 0)
 			for i, extractor in ipairs(case.onSpot) do
 				addUnit(world, 1 + i, extractor.defID, extractor.team, 4208, 3992)
@@ -1387,148 +1247,14 @@ describe("SimpleAI builders", function()
 				places[i] = order.params
 			end
 			assert.are.same(case.expected or {}, places)
-			if case.expected then
-				assert.are.equal(0, #buildOrders(world, TURRET))
-			end
 		end)
 	end
-
-	for spotX, builders in pairs({ [5499] = { 2, 3 }, [5500] = { 3 } }) do
-		it("leave a metal spot far from the commander to the constructors, with the spot at " .. spotX, function()
-			local world = newWorld({
-				metal = 0.1,
-				random = projectRoll(20),
-				metalSpots = { { x = spotX, y = 50, z = 4000 } },
-			})
-			addUnit(world, 1, SOLAR, 0)
-			addUnit(world, 2, COMMANDER, 0)
-			addUnit(world, 3, CONSTRUCTOR, 0)
-			runTurn(loadGadget(world), 1)
-			local found = {}
-			for i, order in ipairs(buildOrders(world, MEX)) do
-				found[i] = order.unitID
-			end
-			table.sort(found)
-			assert.are.same(builders, found)
-			assert.are.equal(2 - #builders, #buildOrders(world, FACTORY))
-		end)
-	end
-
-	it("order extractors where they fit on a metal map, near the commander", function()
-		local world = newWorld({ random = projectRoll(20), metalSpots = false, blockedUntilX = 3700 })
-		addUnit(world, 1, COMMANDER, 0)
-		local gadget = loadGadget(world)
-		runTurn(gadget, 1)
-		runTurn(gadget, 2)
-		local orders = buildOrders(world, MEX)
-		assert.are.equal(2, #orders)
-		for _, order in ipairs(orders) do
-			assert.is_true(order.params[1] >= 3700)
-		end
-
-		world.orders, world.blockedUntilX = {}, 6000
-		runTurn(gadget, 3)
-		assert.are.equal(0, #buildOrders(world, MEX))
-	end)
 
 	it("place a building next to a commander that is alone", function()
-		local world = newWorld({ energy = 0.1, random = highProjectRoll })
+		local world = newWorld({ ordersKeepBusy = true })
 		addUnit(world, 1, COMMANDER, 0)
 		runTurn(loadGadget(world), 1)
 		assert.are.equal(1, #buildOrders(world, SOLAR))
-	end)
-end)
-
-describe("SimpleAI area work", function()
-	local world ---@type SimpleAISpecWorld
-	local LIMIT_TURN = 900 / SLOT_FRAMES + 1 -- the order is given in turn 1
-
-	before_each(function()
-		world = newWorld({ random = projectRoll(12), ordersKeepBusy = true })
-		addUnit(world, 1, FACTORY, 0, 3000, 2600)
-		addUnit(world, 2, CONSTRUCTOR, 0, 3000, 2500)
-	end)
-
-	for roll, cmdID in pairs({ [12] = CMD.RECLAIM, [13] = CMD.REPAIR }) do
-		it("stays around the constructor, with roll: " .. roll, function()
-			world.random = projectRoll(roll)
-			runTurn(loadGadget(world), 1)
-			assert.are.same(
-				{ { unitID = 2, cmdID = cmdID, params = { 3000, 50, 2500, 1000 }, options = 0 } },
-				ordersOf(world, cmdID)
-			)
-		end)
-	end
-
-	it("is not for commanders", function()
-		world.units[2].defID = COMMANDER
-		runTurn(loadGadget(world), 1)
-		assert.are.equal(0, #ordersOf(world, CMD.RECLAIM))
-		assert.are.equal(1, #buildOrders(world, RADAR))
-	end)
-
-	it("is stopped after its time limit for another project", function()
-		local gadget = loadGadget(world)
-		runTurn(gadget, 1)
-		world.random = projectRoll(20)
-		for turn = 2, LIMIT_TURN - 1 do
-			runTurn(gadget, turn)
-		end
-		assert.are.equal(0, #ordersOf(world, CMD.STOP) + #buildOrders(world, RADAR))
-		runTurn(gadget, LIMIT_TURN)
-		assert.are.equal(1, #ordersOf(world, CMD.STOP))
-		assert.are.equal(1, #buildOrders(world, RADAR))
-	end)
-
-	it("is stopped once, before the constructor turns to a close enemy", function()
-		local gadget = loadGadget(world)
-		for turn = 1, LIMIT_TURN - 1 do
-			runTurn(gadget, turn)
-		end
-		world.orders, world.enemy = {}, 9
-		addUnit(world, 9, TANK, ENEMY_TEAM, 3100, 2500)
-		runTurn(gadget, LIMIT_TURN)
-		runTurn(gadget, LIMIT_TURN + 1)
-		local orders = {}
-		for _, order in ipairs(world.orders) do
-			if order.unitID == 2 then
-				orders[#orders + 1] = { order.cmdID, order.params[1] }
-			end
-		end
-		assert.are.same({ { CMD.STOP, 0 }, { CMD.RECLAIM, 9 } }, orders)
-	end)
-
-	it("of a lost constructor does not stop a later unit with its ID", function()
-		local gadget = loadGadget(world)
-		runTurn(gadget, 1)
-		gadget:MetaUnitRemoved(2, CONSTRUCTOR, 0)
-		for turn = 2, LIMIT_TURN do
-			runTurn(gadget, turn)
-		end
-		assert.are.equal(0, #ordersOf(world, CMD.STOP))
-	end)
-
-	it("that ended early does not stop the next project", function()
-		local gadget = loadGadget(world)
-		runTurn(gadget, 1)
-		world.random = projectRoll(20)
-		world.units[2].commands, world.units[2].isWorking = 0, true
-		for turn = 2, LIMIT_TURN do
-			runTurn(gadget, turn)
-		end
-		assert.are.equal(1, #buildOrders(world, RADAR))
-		assert.are.equal(0, #ordersOf(world, CMD.STOP))
-	end)
-
-	it("is no answer to a failed search for a building position", function()
-		local rolls = { 0 }
-		world.blockedUntilX = math.huge
-		world.random = function(low, high)
-			return low == 0 and high == 20 and (table.remove(rolls, 1) or 12) or low
-		end
-		runTurn(loadGadget(world), 1)
-		assert.are.same({}, rolls)
-		assert.are.equal(0, #ordersOf(world, CMD.RECLAIM))
 	end)
 end)
 
@@ -1569,7 +1295,7 @@ describe("SimpleAI factories", function()
 			local world = newWorld({
 				luaAI = case.luaAI,
 				unitDefs = table.shallowCopy(UNIT_DEFS),
-				random = projectRoll(20),
+				random = lowestDraw,
 			})
 			world.unitDefs[TANK] = unitDef("tank", {
 				canMove = true,
@@ -1598,7 +1324,7 @@ describe("SimpleAI orders", function()
 	local world ---@type SimpleAISpecWorld
 
 	before_each(function()
-		world = newWorld({ random = projectRoll(20), enemy = 9 })
+		world = newWorld({ random = lowestDraw, enemy = 9 })
 		addUnit(world, 1, SOLAR, 0)
 		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
 	end)
@@ -1770,36 +1496,6 @@ describe("SimpleAI orders", function()
 		assert.are.same({ stop, fireAtWill, roam, repeatOff }, world.orders)
 	end)
 
-	it("make a healthy constructor reclaim a close enemy and a damaged one flee to an own building", function()
-		addUnit(world, 2, CONSTRUCTOR, 0)
-		world.units[2].commands = 1
-		local gadget = loadGadget(world)
-		runTurn(gadget, 1)
-		world.units[2].health = 90
-		runTurn(gadget, 2)
-		assert.are.same({
-			{ unitID = 2, cmdID = CMD.RECLAIM, params = { 9 }, options = 0 },
-			{ unitID = 2, cmdID = CMD.MOVE, params = { 3900, 50, 3900 }, options = 0 },
-		}, world.orders)
-	end)
-
-	it("tell a constructor once to reclaim a close enemy, or to flee, unless another enemy is closer", function()
-		world.ordersKeepBusy = true
-		addUnit(world, 2, CONSTRUCTOR, 0)
-		addUnit(world, 10, TANK, ENEMY_TEAM, 4100)
-		local gadget = loadGadget(world)
-		local cmdIDs = {}
-		for turn = 1, 6 do
-			world.enemy = turn < 3 and 9 or 10
-			world.units[2].health = turn < 5 and 100 or 50
-			world.orders = {}
-			runTurn(gadget, turn)
-			cmdIDs[turn] = world.orders[1] and world.orders[1].cmdID or false
-			assert.is_true(#world.orders < 2)
-		end
-		assert.are.same({ CMD.RECLAIM, false, CMD.RECLAIM, false, CMD.MOVE, false }, cmdIDs)
-	end)
-
 	it("give an idle constructor no project on top of its reclaim of a close enemy", function()
 		world.ordersKeepBusy = true
 		addUnit(world, 2, CONSTRUCTOR, 0)
@@ -1902,7 +1598,7 @@ describe("SimpleAI orders", function()
 		runTurn(gadget, 2)
 		assert.are.equal(5, #world.orders)
 		assert.are.equal(2, ordersOf(world, CMD.FIGHT)[1].unitID)
-		assert.are.equal(3, buildOrders(world, RADAR)[1].unitID)
+		assert.are.equal(3, buildOrders(world, SOLAR)[1].unitID)
 		assert.are.equal(4, buildOrders(world, TANK)[1].unitID)
 	end)
 
@@ -1929,7 +1625,7 @@ describe("SimpleAI commander care", function()
 
 	-- Its first position is the home of its team. The enemy reaches it from there.
 	before_each(function()
-		world = newWorld({ random = projectRoll(20), ordersKeepBusy = true })
+		world = newWorld({ random = lowestDraw, ordersKeepBusy = true })
 		addUnit(world, 2, COMMANDER, 0)
 		addUnit(world, 9, ARTILLERY, ENEMY_TEAM, 5000)
 		world.units[2].commands = 1
@@ -2132,14 +1828,16 @@ describe("SimpleAI commander care", function()
 
 	it("keeps a hurt commander at work without extractor trips until it has recovered", function()
 		world.ordersKeepBusy, world.units[2].commands = false, 0
-		world.metalSpots = { { x = 4200, y = 50, z = 4000 }, { x = 4500, y = 50, z = 4000 } }
+		for i = 1, 4 do -- each order comes to nothing here, so it takes no spot twice
+			world.metalSpots[i] = { x = 4000 - 200 * i, y = 50, z = 4000 }
+		end
 		gadget = loadGadget(world)
 		local projects = {}
 		for turn, health in ipairs({ 50, 49, 84, 85 }) do
 			world.units[2].health = health
 			projects[turn] = -careOrders(turn)[1][1]
 		end
-		assert.are.same({ MEX, FACTORY, FACTORY, MEX }, projects)
+		assert.are.same({ MEX, SOLAR, SOLAR, MEX }, projects)
 	end)
 
 	it("shoots a close enemy before the way back to its place, or home when retreating", function()
@@ -2186,10 +1884,10 @@ describe("SimpleAI commander care", function()
 	end)
 
 	for name, case in pairs({
-		["when it gets away"] = { x = 4301, expected = { CMD.STOP, -FACTORY } },
+		["when it gets away"] = { x = 4301, expected = { CMD.STOP, -SOLAR } },
 		["not while it is close"] = { x = 4300, expected = {} },
-		["from deep water"] = { x = 4300, y = -31, expected = { CMD.STOP, -FACTORY } },
-		["when it dives"] = { x = 4300, enemyY = -21, expected = { CMD.STOP, -FACTORY } },
+		["from deep water"] = { x = 4300, y = -31, expected = { CMD.STOP, -SOLAR } },
+		["when it dives"] = { x = 4300, enemyY = -21, expected = { CMD.STOP, -SOLAR } },
 	}) do
 		it("ends the pursuit of an enemy by a healthy commander, " .. name, function()
 			world.enemy, world.units[9].x = 9, 4200
@@ -2216,7 +1914,7 @@ describe("SimpleAI commander care", function()
 		world.units[9].x = 4301
 		assert.are.same({ { CMD.STOP, { 0 }, 0 }, build }, careOrders(3))
 
-		world.units[9].x, world.units[2].commands, world.random = 6000, 0, projectRoll(11)
+		world.units[9].x, world.units[2].commands, world.random = 6000, 0, lowestDraw
 		careOrders(4)
 		assert.are.same({}, ordersOf(world, CMD.DGUN))
 		world.units[9].x, world.units[2].currentCommand = 4200, CMD.MOVE
@@ -2352,7 +2050,9 @@ describe("SimpleAI commander care", function()
 		["a place on a metal map"] = { defID = MEX, metalSpots = false, blockedUntilX = 5600 },
 	}) do
 		it("leaves " .. name .. " far from home alone when careful or hurt", function()
-			for _, state in ipairs({ { "builders", 100, 1 }, { "builders", 49, 0 }, { "com", 100, 0 } }) do
+			-- Metal spots so far from home are never for a commander.
+			local ifSafe = case.defID == SOLAR and 1 or 0
+			for _, state in ipairs({ { "builders", 100, ifSafe }, { "builders", 49, 0 }, { "com", 100, 0 } }) do
 				local deathmode, health, expected = unpack(state)
 				world.orders, world.energy = {}, 0.1
 				world.modOptions = { deathmode = deathmode }
@@ -2369,12 +2069,11 @@ describe("SimpleAI commander care", function()
 	end
 
 	for name, case in pairs({
-		["calls an idle one back"] = { roll = 20, x = 5501, expected = CMD.MOVE },
-		["lets an idle one build up to the end of the range"] = { roll = 20, x = 5500, expected = -RADAR },
-		["does not send an idle one to another building"] = { roll = 11, x = 4000, expected = -RADAR },
+		["calls an idle one back"] = { x = 5501, expected = CMD.MOVE },
+		["lets an idle one build up to the end of the range"] = { x = 5500, expected = -SOLAR },
 	}) do
 		it("keeps a careful commander near home: " .. name, function()
-			world.modOptions, world.random = { deathmode = "com" }, projectRoll(case.roll)
+			world.modOptions = { deathmode = "com" }
 			addUnit(world, 1, FACTORY, 0)
 			gadget = loadGadget(world)
 			world.units[2].x, world.units[2].commands = case.x, 0
@@ -2383,11 +2082,11 @@ describe("SimpleAI commander care", function()
 	end
 
 	it("lets constructors build far from the home of a careful commander", function()
-		world.modOptions, world.energy = { deathmode = "com" }, 0.1
+		world.modOptions, world.energyIncome = { deathmode = "com" }, 50
 		addUnit(world, 1, SOLAR, 0, 6000)
 		addUnit(world, 3, CONSTRUCTOR, 0, 6000)
 		runTurn(loadGadget(world), 1)
-		assert.are.equal(1, #buildOrders(world, SOLAR))
+		assert.are.equal(3, buildOrders(world, FACTORY)[1].unitID)
 	end)
 
 	it("moves the home to where a commander retreated", function()
@@ -2498,7 +2197,7 @@ describe("SimpleAI anti-air", function()
 	before_each(function()
 		world = newWorld({
 			energy = 0.1,
-			random = projectRoll(20),
+			random = lowestDraw,
 			allyTeams = { [0] = 2, [1] = 2 },
 		})
 		local buildOptions = { SOLAR, MEX, TURRET, ANTI_AIR, SECOND_ANTI_AIR, THIRD_ANTI_AIR, RADAR }
@@ -2511,6 +2210,8 @@ describe("SimpleAI anti-air", function()
 		})
 		addUnit(world, 1, SOLAR, 0)
 		addUnit(world, 2, CONSTRUCTOR, 0)
+		addUnit(world, 40, FACTORY, 0, 1000, 1000) -- so that this is not the opening
+		world.units[40].queue = 5
 	end)
 
 	local function addEnemy(defID, x)
@@ -2581,11 +2282,11 @@ describe("SimpleAI anti-air", function()
 		assert.are.same({ ANTI_AIR, SOLAR }, projects(5, 6))
 	end)
 
-	it("is one of the first two types that the builder can build", function()
-		world.random = function(low, high)
-			return low == 1 and high or low
+	it("is the type whose cost fits the income best", function()
+		for unitDefID, metalCost in pairs({ [ANTI_AIR] = 30, [SECOND_ANTI_AIR] = 90, [THIRD_ANTI_AIR] = 280 }) do
+			local def = table.shallowCopy(world.unitDefs[unitDefID]) ---@type table<string, any>
+			def.metalCost, world.unitDefs[unitDefID] = metalCost, def
 		end
-		addUnit(world, 3, SOLAR, 0) -- the last unit found, next to which the builder builds
 		addEnemy(PLANE, 4400)
 		gadget = loadGadget(world)
 		assert.are.same({ SECOND_ANTI_AIR }, projects(1, 1))
@@ -2641,39 +2342,21 @@ describe("SimpleAI anti-air", function()
 		assert.are.same({ ANTI_AIR, ANTI_AIR, ANTI_AIR, ANTI_AIR, SOLAR }, projects(1, 5))
 	end)
 
-	for name, case in pairs({
-		["a turret"] = { roll = 2, count = 1 },
-		["any other building"] = { roll = 20, count = 1 },
-		["any other building of a commander"] = { defID = COMMANDER, roll = 20, count = 1 },
-		["the corners of an extractor"] = { roll = 20, metal = 0.1, count = 4 },
-	}) do
-		it("is no choice from the eighth turret on for " .. name, function()
-			world.energy, world.metal = 0.8, case.metal or 0.5
-			world.metalSpots = case.metal and { { x = 4200, y = 50, z = 4000 } } or {}
-			local defID = case.defID or CONSTRUCTOR
-			world.unitDefs[defID].buildOptions = { MEX, ANTI_AIR, TURRET }
-			addUnit(world, 2, defID, 0)
-			world.random = function(low, high)
-				return low == 0 and (high == 20 and case.roll or high == 1 and 1) or low
-			end
-			addTurrets(7)
-			gadget = loadGadget(world)
-			runTurn(gadget, 1)
-			assert.are.equal(case.count, #buildOrders(world, ANTI_AIR))
-			gadget:MetaUnitAdded(108, ANTI_AIR, 0)
-			gadget:MetaUnitRemoved(2, defID, 0) -- forgets the metal spot
-			world.orders = {}
-			runTurn(gadget, 2)
-			assert.are.equal(0, #buildOrders(world, ANTI_AIR))
-			assert.are.equal(case.count, #buildOrders(world, TURRET))
-		end)
-	end
+	it("is no choice for the usual turrets", function()
+		world.energy = 0.8
+		world.unitDefs[CONSTRUCTOR].buildOptions = { ANTI_AIR, TURRET }
+		addUnit(world, 3, TANK, 0)
+		gadget = loadGadget(world)
+		assert.are.same({ TURRET }, projects(1, 1))
+	end)
 
 	it("is wanted by the team of the commander that saw the aircraft, not by the one whose slot it is", function()
 		world.aiTeams = 2
 		addUnit(world, 1, SOLAR, 0, 1000)
 		addUnit(world, 2, CONSTRUCTOR, 0, 1000)
 		addUnit(world, 3, COMMANDER, 1)
+		addUnit(world, 41, FACTORY, 1, 1000)
+		world.units[41].queue = 5
 		addEnemy(PLANE, 4400)
 		gadget = loadGadget(world)
 		assert.are.same({ SOLAR, ANTI_AIR, SOLAR }, projects(1, 3))
@@ -2739,8 +2422,10 @@ describe("SimpleAI anti-air", function()
 		["that has none among its options"] = function()
 			world.unitDefs[CONSTRUCTOR].buildOptions = { SOLAR, TURRET }
 		end,
-		["that may not build it at the moment"] = function()
-			world.blockedDefs[ANTI_AIR] = CONSTRUCTOR
+		["that may not build any at the moment"] = function()
+			for _, unitDefID in ipairs({ ANTI_AIR, SECOND_ANTI_AIR, THIRD_ANTI_AIR }) do
+				world.blockedDefs[unitDefID] = CONSTRUCTOR
+			end
 		end,
 	}) do
 		it("does not keep a builder from its usual projects " .. name, function()
@@ -2751,30 +2436,15 @@ describe("SimpleAI anti-air", function()
 		end)
 	end
 
-	it("uses up the search for a position of the visit, after which an extractor is still ordered", function()
-		world.metal, world.energy, world.blockedUntilX = 0.1, 0.8, 4200
-		world.metalSpots = { { x = 4200, y = 50, z = 4000 } }
-		world.unitDefs[CONSTRUCTOR].buildOptions = { SOLAR, MEX, ANTI_AIR }
-		addEnemy(PLANE, 4400)
-		local rolls = { 0, 20 }
-		world.random = function(low, high)
-			return low == 0 and (high == 20 and table.remove(rolls, 1) or high) or low
-		end
-		gadget = loadGadget(world)
-		assert.are.same({ MEX }, projects(1, 1))
-		assert.are.same({ 300, 600, 900, 1200, 1500 }, world.ringQueries)
-	end)
-
-	it("leaves every other visit to the usual projects while it fits nowhere", function()
+	it("leaves the visits after the search in all circles to the usual projects while it fits nowhere", function()
 		world.unplaceableDef = ANTI_AIR
+		world.unitDefs[CONSTRUCTOR].buildOptions = { SOLAR, ANTI_AIR }
 		addEnemy(PLANE, 4400)
 		gadget = loadGadget(world)
-		for turn, expected in ipairs({ {}, { SOLAR }, {}, { SOLAR }, {} }) do
-			assert.are.same(expected, projects(turn, turn))
-		end
+		assert.are.same({ SOLAR, SOLAR }, projects(1, 6)) -- the search takes four visits
 		gadget:MetaUnitRemoved(2, CONSTRUCTOR, 0) -- the next builder has the same ID
 		world.unplaceableDef = nil
-		assert.are.same({ ANTI_AIR }, projects(6, 6))
+		assert.are.same({ ANTI_AIR }, projects(7, 7))
 	end)
 end)
 
@@ -2785,7 +2455,7 @@ describe("SimpleAI teams that join during the game", function()
 
 	-- Team 0 belongs to a native AI. The other one, if there is one, is a real SimpleAI team.
 	before_each(function()
-		world = newWorld({ nativeAIs = { [0] = true }, ordersKeepBusy = true, random = projectRoll(20) })
+		world = newWorld({ nativeAIs = { [0] = true }, ordersKeepBusy = true, random = lowestDraw })
 	end)
 
 	local function load()
@@ -2936,7 +2606,7 @@ describe("SimpleAI teams that join during the game", function()
 		["never"] = { ordered = 1 },
 	}) do
 		it("order a factory unless one was created: " .. name, function()
-			world.random = projectRoll(6)
+			world.random, world.energyIncome = lowestDraw, 50
 			addUnit(world, 1, SOLAR, 0)
 			addUnit(world, 2, CONSTRUCTOR, 0)
 			addUnit(world, 3, case.early or RADAR, 0)
@@ -2950,7 +2620,7 @@ describe("SimpleAI teams that join during the game", function()
 	end
 
 	it("do not make another team count its factories twice", function()
-		world.aiTeams, world.random = 2, projectRoll(6)
+		world.aiTeams, world.random, world.energyIncome = 2, lowestDraw, 50
 		addUnit(world, 1, SOLAR, 1)
 		addUnit(world, 2, CONSTRUCTOR, 1)
 		addUnit(world, 3, FACTORY, 1)
@@ -2960,7 +2630,6 @@ describe("SimpleAI teams that join during the game", function()
 		assert.are.equal(0, #buildOrders(world, FACTORY))
 		gadget:MetaUnitRemoved(3, FACTORY, 1)
 		world.units[2].commands, world.units[3] = 0, nil
-		world.random = projectRoll(20) -- a roll on which only a team without any factory orders one
 		play(2 * SLOT_FRAMES, 3 * SLOT_FRAMES - 1)
 		assert.are.equal(1, #buildOrders(world, FACTORY))
 	end)
@@ -2990,7 +2659,7 @@ describe("SimpleAI teams that join during the game", function()
 		addUnit(world, 3, MEX, 0, 1000)
 		load()
 		adopt(0)
-		for unitID, defID in pairs({ [4] = MEX, [5] = ANTI_AIR, [6] = FACTORY }) do
+		for unitID, defID in pairs({ [4] = MEX, [5] = ANTI_AIR }) do
 			addUnit(world, unitID, defID, 0, 1000)
 			gadget:MetaUnitAdded(unitID, defID, 0)
 		end
@@ -3059,6 +2728,7 @@ describe("SimpleAI teams that join during the game", function()
 		addUnit(world, 4, TANK, 0)
 		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
 		world.units[3].commands, world.units[4].dead, world.enemy = 1, true, 9
+		world.energyIncome = 50
 		load()
 		env.GG.SimpleAI.AdoptTeam(0)
 		endCallIn(world)
@@ -3259,7 +2929,7 @@ describe("SimpleAI teams that join during the game", function()
 		load()
 		adopt(0)
 		play(0, 2 * SLOT_FRAMES - 1)
-		assert.are.same({ { 1, "m", 250 }, { 1, "e", 250 } }, world.gifts)
+		assert.are.same({ { 1, "m", 106 }, { 1, "e", 106 } }, world.gifts) -- of the second between two turns
 	end)
 
 	it("pay for the shots of their commander, one at a time, and end an order without the energy for it", function()
@@ -3325,40 +2995,8 @@ describe("SimpleAI teams that join during the game", function()
 		assert.are.same({}, world.orders)
 	end)
 
-	-- The builder begins an area reclaim with a radius of 1000 around 4000, 4000.
-	for name, case in pairs({
-		["the area order"] = { stops = 1 },
-		["a target of the area order"] = { cmdID = CMD.RECLAIM, params = { 32100, 4000, 50, 4000, 1000 }, stops = 1 },
-		["a target of an area repair"] = { cmdID = CMD.REPAIR, params = { 7, 4000, 50, 4000, 1000 }, stops = 1 },
-		["a building ordered since"] = { cmdID = -SOLAR, params = { 4000, 50, 4000, 1 }, stops = 0 },
-		["another reclaim ordered since"] = { cmdID = CMD.RECLAIM, params = { 9 }, stops = 0 },
-		["a smaller area reclaim ordered since"] = {
-			cmdID = CMD.RECLAIM,
-			params = { 4000, 50, 4000, 300 },
-			stops = 0,
-		},
-		["a way ordered since"] = { cmdID = CMD.MOVE, params = { 4000, 50, 4000 }, stops = 0 },
-	}) do
-		it("end only their area work at a release, with a builder on " .. name, function()
-			world.random = projectRoll(12)
-			addUnit(world, 1, FACTORY, 0, 1000)
-			addUnit(world, 2, CONSTRUCTOR, 0)
-			load()
-			adopt(0)
-			play(0, SLOT_FRAMES - 1) -- the first orders
-			assert.are.same({ { CMD.RECLAIM, { 4000, 50, 4000, 1000 }, 0 } }, turnOrders(2, 2))
-			if case.cmdID then
-				world.units[2].currentCommand, world.units[2].currentParams = case.cmdID, case.params
-			end
-			world.orders = {}
-			release(0)
-			assert.are.equal(case.stops, #world.orders)
-			assert.are.equal(case.stops, #ordersOf(world, CMD.STOP))
-		end)
-	end
-
 	it("know nothing of an earlier adoption about a unit with the same ID", function()
-		world.random = projectRoll(12)
+		setConstructorOptions(world, { FACTORY }) -- so that it only guards the one there is
 		addUnit(world, 1, FACTORY, 0, 1000)
 		addUnit(world, 2, CONSTRUCTOR, 0)
 		addUnit(world, 3, COMMANDER, 0, 1000)
@@ -3366,14 +3004,13 @@ describe("SimpleAI teams that join during the game", function()
 		load()
 		adopt(0)
 		play(0, SLOT_FRAMES - 1) -- the first orders
-		assert.are.equal(CMD.RECLAIM, turnOrders(2, 2)[1][1])
+		assert.are.equal(CMD.GUARD, turnOrders(2, 2)[1][1])
 		release(0)
 		world.units[3].health, world.units[3].attacker = 70, 9
 		adopt(0)
-		local areaWork = { CMD.RECLAIM, { 4000, 50, 4000, 1000 }, 0 }
-		assert.are.same({}, turnOrders(900 / SLOT_FRAMES + 1, 2)) -- the first orders alone
+		assert.are.same({}, turnOrders(450 / SLOT_FRAMES + 1, 2)) -- the first orders alone
 		assert.are.same({}, ordersOf(world, CMD.INSERT)) -- no step aside, as this is no hit
-		assert.are.same({ areaWork }, turnOrders(900 / SLOT_FRAMES + 2, 2)) -- no end of an earlier area order
+		assert.are.same({ { CMD.GUARD, { 1 }, 0 } }, turnOrders(450 / SLOT_FRAMES + 2, 2)) -- no end of an earlier guard
 	end)
 
 	it("begin a new search for a position when they join again", function()
@@ -3462,7 +3099,7 @@ describe("SimpleAI dev command", function()
 	-- A single-player game: the player's team 0, a real SimpleAI team 1, team 2 without units and a dead team 3.
 	before_each(function()
 		world = newWorld({ aiTeams = 4, humanTeam = 0, nativeAIs = { [2] = true, [3] = true }, deadTeam = 3 })
-		world.singlePlayer = true
+		world.singlePlayer, world.level = true, "normal"
 		addUnit(world, 1, TANK, 0)
 		addUnit(world, 2, TANK, 1)
 		addUnit(world, 3, TANK, 3)
@@ -3621,7 +3258,7 @@ describe("SimpleAI factory count", function()
 	end
 
 	before_each(function()
-		world = newWorld({ random = projectRoll(6) })
+		world = newWorld({ random = lowestDraw, energyIncome = 50 })
 		addUnit(world, 1, SOLAR, 0) -- the first unit found, next to which the builder builds
 		addUnit(world, 2, FACTORY, 0)
 		addUnit(world, 3, CONSTRUCTOR, 0)
@@ -3695,7 +3332,7 @@ describe("SimpleAI factory count", function()
 		assert.are.same({ 23 }, turnsWithNewFactory(0.8, 23))
 	end)
 
-	it("leads to another type on one roll also when the team needs a generator, but not with little energy", function()
+	it("leads to another type also when the team needs a generator, but not with little energy in stock", function()
 		assert.are.same({ 21 }, turnsWithNewFactory(0.6, 1))
 		assert.are.same({}, turnsWithNewFactory(0.5, 1))
 	end)

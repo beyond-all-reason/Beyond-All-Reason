@@ -23,6 +23,9 @@ return function(allyTeamOf)
 	---@field AddUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
 	---@field ForgetUnit fun(unitID: integer, teamID: integer)
 	---@field CountUnits fun()
+	---@field SetPlan fun(builderID: integer, teamID: integer, need: SimpleAINeed, amount: number, unitDefID: integer, spot: table?)
+	---@field StartPlan fun(builderID: integer?, unitDefID: integer)
+	---@field DropPlan fun(builderID: integer, isInVain: boolean?)
 	--- ai_simpleai.lua, before the files below load
 	---@field SetCallIns fun(isAwake: boolean)
 	--- levels.lua
@@ -33,7 +36,6 @@ return function(allyTeamOf)
 	---@field GiveOrderAt fun(unitID: integer, cmdID: number, x: number?, y: number?, z: number?, param4: number?, options: integer?)
 	---@field GiveOrderNearUnit fun(unitID: integer, cmdID: integer, targetUnit: integer, options: integer)
 	---@field RandomOwnBuilding fun(tries: integer): integer?
-	---@field MoveToOwnBuilding fun(unitID: integer, tries: integer, options: integer): boolean
 	---@field FightTowards fun(unitID: integer, unitDefID: integer, targetUnit: integer?)
 	--- army.lua
 	---@field NoticeAircraft fun(teamID: integer, enemy: integer?)
@@ -50,19 +52,21 @@ return function(allyTeamOf)
 	--- builders.lua
 	---@field FitsDepth fun(unitDefID: integer, groundHeight: number): boolean
 	---@field ForgetSpotsNear fun(extractorID: integer)
-	---@field SimpleGetClosestMexSpot fun(x: number, z: number, extractorDefID: integer, maxDistSq: number, builderID: integer, home: table?): table?, table?
-	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?): boolean, boolean?
+	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer?): boolean, boolean?
+	---@field IsAllowed fun(optionDefID: integer, builderDefID: integer): boolean
+	---@field OpenSpot fun(teamID: integer, builderID: integer): table?, table?, integer? place, spot (nil on a metal map), extractorDefID
+	---@field RememberLoss fun(unitID: integer, unitDefID: integer, teamID: integer) of a unit that an enemy destroyed
 	---@field DefendConstructor fun(unitID: integer)
 	---@field StartNanoTurret fun(unitID: integer)
 	---@field ReleaseStuckBuilder fun(unitID: integer)
 	--- economy.lua
-	---@field SimpleConstructionProjectSelection fun(unitID: integer, unitDefID: integer, unitTeam: integer, type: string)
+	---@field IsPausing fun(builderID: integer, teamID: integer): boolean
+	---@field SimpleConstructionProjectSelection fun(unitID: integer, unitDefID: integer, unitTeam: integer)
 	---@field SimpleFactoryProjectSelection fun(unitID: integer, unitDefID: integer, unitTeam: integer)
 	--- adoption.lua
 	---@field AdoptTeam fun(teamID: integer)
 	---@field ReleaseTeam fun(teamID: integer)
 	local ai = {
-		AREA_WORK_RADIUS = 1000,
 		BUILDER_SIGHT_RANGE = 500,
 		ANTI_AIR = {
 			-- Aircraft count as seen within this range of a building.
@@ -71,12 +75,11 @@ return function(allyTeamOf)
 			SEEN = 2,
 			-- No project adds anti-air turrets from this number on.
 			MAX = 8,
-			-- The first turrets among the build options that fit the depth are the cheap ones.
-			CHOICES = 2,
 		},
 
 		-- These change while the game runs, like slotTeamID and slotAllUnits.
 		slotFrame = 0, -- frame at which the slot began
+		turnFrames = 0, ---@type integer from one slot of a team to its next one
 		slotUnits = {}, ---@type table<integer, integer> of the team at the start of the slot, some may be gone by now
 		slotAttacksFar = false, ---@type boolean
 		SimpleAITeamIDsCount = 0, ---@type integer
@@ -91,9 +94,7 @@ return function(allyTeamOf)
 		-- By teamID
 		allyTeamOf = allyTeamOf,
 		SimpleAITeamIDs = {}, ---@type integer[] a list
-		SimpleFactoriesCount = {},
-		SimpleFactories = {},
-		SimpleT1Mexes = {},
+		SimpleFactories = {}, -- unitDefID -> number of them, nil for a team not played here
 		isDefenderAI = {},
 		isConstructorAI = {},
 		antiAirCount = {},
@@ -114,11 +115,9 @@ return function(allyTeamOf)
 
 		-- By builderID
 		searchRing = {}, -- ring to continue at after a failed search
-		areaWorkEnds = {}, ---@type table<integer, integer?> frame from which its area order is stopped
-		lastMexSpot = {}, ---@type table<integer, table> spot it was last sent to, left out of its next lookup
-		unreachableSpots = {}, ---@type table<integer, table<table, true?>?> spots it got stuck on the way to
+		areaWorkEnds = {}, ---@type table<integer, integer?> of its area or guard order, which never ends: frame of its next project
+		unreachableSpots = {}, ---@type table<integer, table<table, true?>?> spots it was sent to in vain
 		buildWaits = {}, ---@type table<integer, table?> where and since when it stands without work
-		antiAirFailed = {}, -- true when it found no place for an anti-air turret at its last visit
 
 		-- By commanderID
 		aiCommanders = {}, ---@type table<integer, integer> teamID, of the teams played here
@@ -161,23 +160,52 @@ return function(allyTeamOf)
 		factoryKind = {}, ---@type table<integer, string> where its constructor works, see defs.lua
 		isAdvancedFactory = {},
 		metalCost = {}, ---@type table<integer, number>
+		energyCost = {}, ---@type table<integer, number>
 		buildValue = {}, ---@type table<integer, number> metal, or the energy in metal when that is more
+
+		-- builders by need
+		plans = {}, ---@type table<integer, SimpleAIPlan?> by builderID, until it starts, is idle, sent elsewhere or gone
+		claims = {}, ---@type table<integer, table<table, integer?>> allyTeamID -> metal spot -> the builder that plans on it
+		danger = {}, ---@type table<integer, SimpleAIDanger[]> by allyTeamID, places that builders keep away from
+		nextProject = {}, ---@type table<integer, integer?> builderID -> frame until which it pauses
+		leftOutNeeds = {}, ---@type table<integer, table<string, integer>?> builderID -> need or kind of factory without a place -> frame
+		giftScale = {}, ---@type table<integer, number> by teamID, of the free resources: 1 = the usual rate, 0 = none
+		energyOutput = {}, ---@type table<integer, number?> by unitDefID, per second with the average wind, nil for none
+		isTurret = {}, ---@type table<integer, true?> by unitDefID, neither those against aircraft nor silos and shields
+		isRadar = {}, ---@type table<integer, true?> by unitDefID, buildings
 	}
+	for _, allyTeamID in pairs(allyTeamOf) do
+		ai.claims[allyTeamID], ai.danger[allyTeamID] = {}, {}
+	end
+
+	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "radar"
+
+	---@class SimpleAIPlan what a builder was last sent to build
+	---@field teamID integer
+	---@field need SimpleAINeed
+	---@field amount number that it adds to the planned ones of the team
+	---@field defID integer
+	---@field spot table? the metal spot it claims
+
+	---@class SimpleAIDanger
+	---@field x number
+	---@field z number
+	---@field ends integer frame
 
 	local SimpleAITeamIDs, needsCount = ai.SimpleAITeamIDs, ai.needsCount
-	local SimpleFactoriesCount, SimpleFactories = ai.SimpleFactoriesCount, ai.SimpleFactories
-	local SimpleT1Mexes, antiAirCount, antiAirWanted = ai.SimpleT1Mexes, ai.antiAirCount, ai.antiAirWanted
+	local SimpleFactories, antiAirCount, antiAirWanted = ai.SimpleFactories, ai.antiAirCount, ai.antiAirWanted
 	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
 	local commanderHome, commanderStart, aiCommanders = ai.commanderHome, ai.commanderStart, ai.aiCommanders
 	local SimpleFactoriesDefs, SimpleExtractorDefs = ai.SimpleFactoriesDefs, ai.SimpleExtractorDefs
 	local SimpleAntiAirTurretDefs, SimpleCommanderDefs, isCommander =
 		ai.SimpleAntiAirTurretDefs, ai.SimpleCommanderDefs, ai.isCommander
 	local searchRing, areaWorkEnds, buildWaits = ai.searchRing, ai.areaWorkEnds, ai.buildWaits
-	local lastMexSpot, unreachableSpots, antiAirFailed = ai.lastMexSpot, ai.unreachableSpots, ai.antiAirFailed
-	local interruptedBuild, lastHealth = ai.interruptedBuild, ai.lastHealth
+	local unreachableSpots, interruptedBuild, lastHealth = ai.unreachableSpots, ai.interruptedBuild, ai.lastHealth
 	local commanderRetreats, nextMove = ai.commanderRetreats, ai.nextMove
 	local teams, mainFactory, sinceConstructor = ai.teams, ai.mainFactory, ai.sinceConstructor
 	local unitClass, isConstructor, metalCost = ai.unitClass, ai.isConstructor, ai.metalCost
+	local plans, energyOutput, isTurret = ai.plans, ai.energyOutput, ai.isTurret
+	local isNanoTurret, isRadar = ai.isNanoTurret, ai.isRadar
 
 	---@return SimpleAITeam
 	local function NewTeam()
@@ -187,6 +215,8 @@ return function(allyTeamOf)
 		---@field overflowSince integer? frame since which it has more metal than it spends
 		---@field character integer? rolled once, so that not all teams look the same
 		---@field attacksFarAgain boolean? its next turn sends the units that its attack on the whole map has left behind
+		---@field energyTotal number? all the energy it had got by readFrame
+		---@field lostBuilding { x: number, z: number, frame: integer }? the last one that an enemy destroyed, nil once a builder went there
 		local team = {
 			constructors = 0,
 			constructorsOrdered = 0, -- so far
@@ -196,7 +226,34 @@ return function(allyTeamOf)
 			armyMetal = 0, ---@type number
 			antiAirMetal = 0, ---@type number
 			metalIncome = 0, ---@type number per second, with the free metal
-			leftOutUntil = {}, ---@type table<string, integer> kind of factory that found no place -> frame
+
+			-- builders by need
+			factories = 0,
+			extractors = 0,
+			metalShare = 0, ---@type number of its storage that is full
+			energyShare = 0, ---@type number
+			energyStock = 0, ---@type number
+			energyIncome = 0, ---@type number per second, with the free energy
+			energyOutput = 0, ---@type number per second of all its units, also unfinished ones
+			armyMetalBuilt = 0, ---@type number of every army unit it ever got, or constructor when it makes only those
+			turretMetal = 0, ---@type number
+			nanoTurrets = 0,
+			radars = 0,
+			-- What its builders are on the way to: extractors and so on by number, energy per second, turrets by their metal.
+			planned = {
+				factory = 0,
+				antiAir = 0,
+				energy = 0, ---@type number
+				extractor = 0,
+				nano = 0,
+				converter = 0,
+				turret = 0, ---@type number
+				radar = 0,
+			},
+			noSpotUntil = 0, ---@type integer frame, a constructor found no metal spot to take
+			-- The free resources it may still get, and all that it got.
+			giftAllowance = { metal = 0, energy = 0 }, ---@type table<string, number>
+			giftTotal = { metal = 0, energy = 0 }, ---@type table<string, number>
 		}
 		return team
 	end
@@ -205,9 +262,7 @@ return function(allyTeamOf)
 		needsCount[teamID] = true
 		ai.SimpleAITeamIDsCount = ai.SimpleAITeamIDsCount + 1
 		SimpleAITeamIDs[ai.SimpleAITeamIDsCount] = teamID
-		SimpleFactoriesCount[teamID] = 0
 		SimpleFactories[teamID] = {}
-		SimpleT1Mexes[teamID] = 0
 		antiAirCount[teamID] = 0
 		antiAirWanted[teamID] = 0
 		isDefenderAI[teamID] = isDefender
@@ -228,19 +283,27 @@ return function(allyTeamOf)
 		end
 	end
 
-	-- Builders stop at one factory per type, commanders at three extractors, a team at the anti-air turrets it wants.
+	-- What a team has, so that its builders know what it needs.
 	local function CountUnit(unitDefID, teamID, change)
+		local team = teams[teamID]
+		team.energyOutput = team.energyOutput + change * (energyOutput[unitDefID] or 0)
 		if unitClass[unitDefID] then
-			CountArmyUnit(teams[teamID], unitDefID, change)
+			CountArmyUnit(team, unitDefID, change)
 		elseif isConstructor[unitDefID] then
-			teams[teamID].constructors = teams[teamID].constructors + change
+			team.constructors = team.constructors + change
 		elseif SimpleFactoriesDefs[unitDefID] then
-			SimpleFactoriesCount[teamID] = SimpleFactoriesCount[teamID] + change
+			team.factories = team.factories + change
 			SimpleFactories[teamID][unitDefID] = (SimpleFactories[teamID][unitDefID] or 0) + change
 		elseif SimpleExtractorDefs[unitDefID] then
-			SimpleT1Mexes[teamID] = SimpleT1Mexes[teamID] + change
+			team.extractors = team.extractors + change
 		elseif SimpleAntiAirTurretDefs[unitDefID] then
 			antiAirCount[teamID] = antiAirCount[teamID] + change
+		elseif isTurret[unitDefID] then
+			team.turretMetal = team.turretMetal + change * metalCost[unitDefID]
+		elseif isNanoTurret[unitDefID] then
+			team.nanoTurrets = team.nanoTurrets + change
+		elseif isRadar[unitDefID] then
+			team.radars = team.radars + change
 		end
 	end
 
@@ -257,7 +320,9 @@ return function(allyTeamOf)
 			return
 		end
 		CountUnit(unitDefID, teamID, 1)
-		if SimpleFactoriesDefs[unitDefID] then
+		if unitClass[unitDefID] or (isConstructorAI[teamID] and isConstructor[unitDefID]) then
+			teams[teamID].armyMetalBuilt = teams[teamID].armyMetalBuilt + metalCost[unitDefID]
+		elseif SimpleFactoriesDefs[unitDefID] then
 			mainFactory[teamID] = mainFactory[teamID] or unitID
 		elseif SimpleCommanderDefs[unitDefID] then
 			aiCommanders[unitID] = teamID
@@ -270,15 +335,51 @@ return function(allyTeamOf)
 		end
 	end
 
+	-- When its order came to nothing, the builder does not try the same metal spot again.
+	local function DropPlan(builderID, isInVain)
+		local plan = plans[builderID]
+		if not plan then
+			return
+		end
+		plans[builderID] = nil
+		local planned = teams[plan.teamID].planned
+		planned[plan.need] = planned[plan.need] - plan.amount
+		if plan.spot then
+			ai.claims[allyTeamOf[plan.teamID]][plan.spot] = nil
+			unreachableSpots[builderID] = unreachableSpots[builderID] or {}
+			unreachableSpots[builderID][plan.spot] = isInVain
+		end
+	end
+
+	-- Call it with the order to build, so that other builders do not answer the same need or go to the same metal spot.
+	function ai.SetPlan(builderID, teamID, need, amount, unitDefID, spot)
+		DropPlan(builderID)
+		plans[builderID] = { teamID = teamID, need = need, amount = amount, defID = unitDefID, spot = spot }
+		local planned = teams[teamID].planned
+		planned[need] = planned[need] + amount
+		if spot then
+			ai.claims[allyTeamOf[teamID]][spot] = builderID
+		end
+	end
+
+	-- From now on CountUnit counts the building, and an extractor occupies its spot.
+	function ai.StartPlan(builderID, unitDefID)
+		local plan = plans[builderID]
+		if plan and plan.defID == unitDefID then
+			DropPlan(builderID)
+		end
+	end
+
 	function ai.ForgetUnit(unitID, teamID)
+		DropPlan(unitID)
+		ai.nextProject[unitID] = nil
+		ai.leftOutNeeds[unitID] = nil
 		ai.waitingBuilders[unitID] = nil
 		searchRing[unitID] = nil
 		areaWorkEnds[unitID] = nil
-		lastMexSpot[unitID] = nil
 		unreachableSpots[unitID] = nil
 		buildWaits[unitID] = nil
 		interruptedBuild[unitID] = nil
-		antiAirFailed[unitID] = nil
 		aiCommanders[unitID] = nil
 		lastHealth[unitID] = nil
 		commanderRetreats[unitID] = nil
@@ -295,8 +396,7 @@ return function(allyTeamOf)
 		for teamID in pairs(allyTeamOf) do
 			if needsCount[teamID] then
 				needsCount[teamID] = nil
-				SimpleFactoriesCount[teamID], SimpleFactories[teamID] = 0, {}
-				SimpleT1Mexes[teamID], antiAirCount[teamID] = 0, 0
+				SimpleFactories[teamID], antiAirCount[teamID] = {}, 0
 				teams[teamID] = NewTeam()
 				local units = spGetTeamUnits(teamID)
 				for i = 1, #units do
@@ -321,5 +421,6 @@ return function(allyTeamOf)
 	ai.CountUnit = CountUnit
 	ai.CountCommander = CountCommander
 	ai.AddUnit = AddUnit
+	ai.DropPlan = DropPlan
 	return ai
 end

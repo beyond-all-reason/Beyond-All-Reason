@@ -91,6 +91,7 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		AllyTeam = 0;
 		TeamLeader = 0;
 		simpleai_level = classic;
+		simpleai_gift = 1.5;
 	}
 
 	[team1]
@@ -101,6 +102,7 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		AllyTeam = 1;
 		TeamLeader = 0;
 		simpleai_level = classic;
+		simpleai_gift = 1.5;
 	}
 
 	[allyTeam1]
@@ -129,6 +131,7 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		AllyTeam = 1;
 		TeamLeader = 0;
 		simpleai_level = classic;
+		simpleai_gift = 1.5;
 	}
 
 	[team2]
@@ -139,6 +142,7 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		AllyTeam = 0;
 		TeamLeader = 0;
 		simpleai_level = classic;
+		simpleai_gift = 1.5;
 	}
 
 	[team3]
@@ -149,6 +153,7 @@ At every difficulty, all AI Commanders, your allies included, also get some extr
 		AllyTeam = 1;
 		TeamLeader = 0;
 		simpleai_level = classic;
+		simpleai_gift = 1.5;
 	}
 
 	[ai2]

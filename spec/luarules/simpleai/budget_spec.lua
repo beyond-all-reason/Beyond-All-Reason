@@ -20,7 +20,7 @@ local LONG_SEARCH = 45
 ---@field queries integer those that the budget counts
 ---@field radii number[] of the circles asked for
 ---@field builders integer[] those that got a build order in this frame
----@field orders { x: number, team: integer, slotTeam: integer, slotUnitsTeam: integer }[] build orders
+---@field orders { x: number, team: integer, slotTeam: integer }[] build orders
 ---@field projects integer
 ---@field armySearches integer
 ---@field enemy integer? the one that army units find
@@ -61,6 +61,15 @@ local function newGame(teams, freeAt)
 
 	local loaded = SimpleAISupport.load({
 		teams = teams,
+		afterFile = {
+			["economy.lua"] = function(ai)
+				local StartProject = ai.SimpleConstructionProjectSelection
+				function ai.SimpleConstructionProjectSelection(...)
+					world.projects = world.projects + 1
+					StartProject(...)
+				end
+			end,
+		},
 		spring = {
 			-- Without the buildings, which get no orders.
 			GetTeamUnits = function(teamID)
@@ -77,6 +86,9 @@ local function newGame(teams, freeAt)
 			GetUnitIsDead = reader(function(unit)
 				return unit.dead or false
 			end),
+			GetUnitIsBeingBuilt = function()
+				return false
+			end,
 			GetUnitPosition = reader(function(unit)
 				return unit.x, 50, unit.z or 1000
 			end),
@@ -92,9 +104,7 @@ local function newGame(teams, freeAt)
 				world.armySearches = world.armySearches + (radius == ARMY_RANGE and 1 or 0)
 				return radius >= world.enemyDistance and world.enemy or nil
 			end,
-			-- Too little energy, so every project is a generator.
 			GetTeamResources = function(_, resource)
-				world.projects = world.projects + (resource == "energy" and 1 or 0)
 				return resource == "energy" and 0 or 500, 1000, 0, 0
 			end,
 			GetTeamResourceStats = function()
@@ -133,12 +143,7 @@ local function newGame(teams, freeAt)
 					unit.commands = 1
 					world.tests = 0
 					table.insert(world.builders, unitID)
-					table.insert(world.orders, {
-						x = params[1],
-						team = unit.team,
-						slotTeam = game.ai.slotTeamID,
-						slotUnitsTeam = world.units[game.ai.slotUnits[1]].team,
-					})
+					table.insert(world.orders, { x = params[1], team = unit.team, slotTeam = game.ai.slotTeamID })
 				end
 			end,
 		},
@@ -153,15 +158,25 @@ local function newGame(teams, freeAt)
 	ai.SimpleConstructorDefs[CONSTRUCTOR], ai.SimpleUndefinedUnitDefs[TANK] = true, true
 	ai.isBuilding[SOLAR], ai.buildDistance[CONSTRUCTOR] = { 2, 2 }, 128
 	ai.SimpleExtractorDefs[MEX], ai.SimpleExtractorDefs[ADVANCED_MEX] = 0.001, 0.004
-	for _, defID in ipairs({ MEX, ADVANCED_MEX }) do
+	for _, defID in ipairs({ CONSTRUCTOR, SOLAR, TANK, MEX, ADVANCED_MEX }) do
 		ai.minGroundHeight[defID], ai.maxGroundHeight[defID] = -math.huge, math.huge
+		ai.maxWeaponRange[defID] = 0
 	end
 	local options = { generators = { SOLAR } }
-	for _, kind in ipairs({ "extractors", "converters", "turrets", "antiAirTurrets", "otherTurrets", "factories" }) do
+	for _, kind in ipairs({
+		"extractors",
+		"converters",
+		"turrets",
+		"antiAirTurrets",
+		"nanoTurrets",
+		"radars",
+		"factories",
+	}) do
 		options[kind] = {}
 	end
-	options.undefinedBuildings = {}
 	ai.BuildOptions[CONSTRUCTOR] = options
+	-- So little energy that every project is a generator.
+	ai.energyOutput[SOLAR], ai.energyCost[SOLAR], ai.buildValue[SOLAR] = 0.001, 0, 155
 	return world, game
 end
 
@@ -263,15 +278,17 @@ describe("SimpleAI's budget for a frame", function()
 		end)
 	end
 
-	it("gives no project to a unit of another team that has the ID of a waiting builder by now", function()
-		local world, game = newGame({ [0] = "SimpleAI", [HUMAN_TEAM] = "" })
+	-- Its unitID can be another unit's by the time that the queue comes to it.
+	it("lets no builder wait that is in its death animation", function()
+		local world, game = newGame({ [0] = "SimpleAI" })
 		addUnits(world, 1, 20, CONSTRUCTOR, 0)
 		addUnits(world, 101, 150, SOLAR, 0)
 		game.gadget:Initialize()
+		game.gadget:MetaUnitRemoved(18, CONSTRUCTOR, 0)
+		world.units[18].dead = true
 		runFrames(world, game, 0, 1)
-		assert.are.equal(0, game.ai.waitingBuilders[18])
-		world.units[18].team = HUMAN_TEAM
-		assert.are.same(oneByOne(17, 1), runFrames(world, game, 2, 18))
+		assert.are.equal(0, game.ai.waitingBuilders[17])
+		assert.is_nil(game.ai.waitingBuilders[18])
 	end)
 
 	it("forgets the waiting builders of a team that is given back", function()
@@ -298,11 +315,10 @@ describe("SimpleAI's budget for a frame", function()
 		assert.are.same(oneByOne(20, 6), runFrames(world, game, 0, SLOT_FRAMES - 1))
 		assert.are.same(oneByOne(5, 3), runFrames(world, game, SLOT_FRAMES, SLOT_FRAMES + 2))
 		assert.are.equal(1, game.ai.slotTeamID)
-		assert.are.same({ 201, 202 }, game.ai.slotUnits)
 		local rest = { { 2 }, { 1 }, { 202 }, { 201 } }
 		assert.are.same(rest, runFrames(world, game, SLOT_FRAMES + 3, SLOT_FRAMES + 6))
 		for _, order in ipairs(world.orders) do
-			assert.are.same({ order.team, order.team }, { order.slotTeam, order.slotUnitsTeam })
+			assert.are.equal(order.team, order.slotTeam)
 			assert.is_true(math.abs(order.x - (order.team == 0 and 1000 or 9000)) <= 200, order.x)
 		end
 	end)
@@ -331,23 +347,82 @@ describe("SimpleAI's budget for a frame", function()
 			assert.is_true(game.ai.SimpleBuildOrder(1, SOLAR))
 			assert.are.same({ 72, 26 }, { game.ai.queriesLeft, world.queries }) -- 12 positions in 2 circles
 			world.freeAt = metalSpots and 1 or 7
-			assert.is_truthy(game.ai.SimpleGetClosestMexSpot(1000, 1000, MEX, math.huge, 1))
-			assert.near(metalSpots and 68 or 58, game.ai.queriesLeft, 0.1, name)
-			assert.are.equal(metalSpots and 28 or 40, world.queries, name)
+			game.ai.BuildOptions[CONSTRUCTOR].extractors = { MEX }
+			assert.is_truthy(game.ai.OpenSpot(0, 1))
+			-- The last circle has all 51 units in it, and each of them could be an enemy. A metal map has 256 tiles to sort.
+			assert.near((metalSpots and 68 or 58 - 256) - 1 - 51 / 10, game.ai.queriesLeft, 0.1, name)
+			assert.are.equal(metalSpots and 29 or 41, world.queries, name)
 		end
 	end)
 
 	it("counts the time that a search through many metal spots takes, although it asks nothing", function()
-		local _, game = newGame({ [0] = "SimpleAI" })
+		local world, game = newGame({ [0] = "SimpleAI" })
+		addUnits(world, 1, 1, CONSTRUCTOR, 0)
 		local metalSpots = {}
-		for i = 1, 100 do
+		for i = 1, 50 do
 			metalSpots[i] = { x = 1000 + i, y = 50, z = 1000 }
 		end
 		game.env.GG.resource_spot_finder = { metalSpotsList = metalSpots }
+		game.ai.BuildOptions[CONSTRUCTOR].extractors = { MEX }
 		game.ai.maxGroundHeight[MEX] = 0 -- too deep or too high everywhere
 		game.ai.slotTeamID, game.ai.queriesLeft = 0, 300
-		assert.is_nil(game.ai.SimpleGetClosestMexSpot(1000, 1000, MEX, math.huge, 1))
-		assert.near(100, game.ai.queriesLeft, 1e-6)
+		assert.is_nil(game.ai.OpenSpot(0, 1))
+		assert.near(250, game.ai.queriesLeft, 1e-6)
+	end)
+
+	it("counts nothing for metal spots that it knows to be taken, or free when the team has its share", function()
+		local world, game = newGame({ [0] = "SimpleAI", [HUMAN_TEAM] = "" })
+		addUnits(world, 1, 1, CONSTRUCTOR, 0)
+		addUnits(world, 10, 10, MEX, HUMAN_TEAM)
+		local metalSpots = {}
+		for i = 1, 100 do
+			local spot = { x = 1000 + i, y = 50, z = 1000 }
+			metalSpots[i], game.ai.spotUnit[spot] = spot, i % 2 == 0 and 10
+		end
+		game.env.GG.resource_spot_finder = { metalSpotsList = metalSpots }
+		game.ai.BuildOptions[CONSTRUCTOR].extractors = { MEX }
+		game.ai.teams[0].extractors = 100
+		game.ai.slotTeamID, game.ai.queriesLeft = 0, 100
+		assert.is_nil(game.ai.OpenSpot(0, 1))
+		assert.are.equal(100, game.ai.queriesLeft)
+	end)
+
+	it("ends the search for a place for an extractor at 200 queries", function()
+		for name, metalSpots in pairs({ ["metal spots"] = {}, ["metal map"] = false }) do
+			local world, game = newGame({ [0] = "SimpleAI" }, math.huge)
+			addUnits(world, 1, 1, CONSTRUCTOR, 0)
+			for i = 1, metalSpots and 200 or 0 do
+				metalSpots[i] = { x = 1000 + i, y = 50, z = 1000 }
+			end
+			game.env.GG.resource_spot_finder = { metalSpotsList = metalSpots }
+			game.ai.BuildOptions[CONSTRUCTOR].extractors = { MEX }
+			game.ai.slotTeamID = 0
+			for _ = 1, 2 do -- the first search on a metal map also sorts its tiles
+				game.ai.queriesLeft = 300
+				assert.is_nil(game.ai.OpenSpot(0, 1))
+			end
+			assert.is_true(game.ai.queriesLeft <= 100 and game.ai.queriesLeft > 90, name)
+		end
+	end)
+
+	it("lets one builder per frame begin to search in a new part of a metal map", function()
+		local world, game = newGame({ [0] = "SimpleAI" }, 0)
+		for unitID, x in ipairs({ 1000, 3000, 5000, 5100 }) do
+			addUnits(world, unitID, unitID, CONSTRUCTOR, 0, x)
+		end
+		game.env.GG.resource_spot_finder = { metalSpotsList = false }
+		game.ai.BuildOptions[CONSTRUCTOR].extractors = { MEX }
+		game.ai.BuildOptions[CONSTRUCTOR].generators = {}
+		game.gadget:Initialize()
+		-- Without a factory the team wants only three extractors, and below hard its builders pause.
+		game.ai.teams[0].factories, game.ai.levelOf[0] = 1, game.ai.LEVELS.hard
+		runFrames(world, game, 0, SLOT_FRAMES - 1)
+		assert.are.equal(4, #world.orders)
+		for unitID = 1, 4 do
+			world.units[unitID].x, world.units[unitID].commands = world.units[unitID].x + 1000, 0
+		end
+		game.ai.waitingBuilders = {}
+		assert.are.same({ { 4 }, { 3 }, { 2 }, { 1 } }, runFrames(world, game, 4 * SLOT_FRAMES, 4 * SLOT_FRAMES + 3))
 	end)
 
 	it("sends eight army units", function()
@@ -431,6 +506,23 @@ describe("SimpleAI's budget for a frame", function()
 			assert.is_true(#world.radii == #radii or radii[1] == 300)
 		end
 	end)
+
+	it("tries twelve places next to the unit that a building is for, before the circles and only once", function()
+		local world, game = newGame({ [0] = "SimpleAI" }, 12)
+		addUnits(world, 1, 1, CONSTRUCTOR, 0)
+		addUnits(world, 101, 101, SOLAR, 0)
+		addUnits(world, 102, 102, SOLAR, 0, 6000)
+		game.ai.slotTeamID, game.ai.slotUnits = 0, { 1 }
+		assert.are.same({ true, true }, { game.ai.SimpleBuildOrder(1, SOLAR, nil, 102) })
+		assert.is_true(math.abs(world.orders[1].x - 6000) < 200)
+		assert.are.same({}, world.radii)
+
+		world.tests, world.freeAt = 0, math.huge
+		assert.is_false(game.ai.SimpleBuildOrder(1, SOLAR, nil, 102))
+		assert.are.same({ 300, 600, 900, 1200 }, world.radii)
+		assert.is_false(game.ai.SimpleBuildOrder(1, SOLAR, nil, 102))
+		assert.are.equal(1500, world.radii[5])
+	end)
 end)
 
 describe("SimpleAI's search for a metal spot", function()
@@ -455,7 +547,8 @@ describe("SimpleAI's search for a metal spot", function()
 	---@return integer queries
 	local function search(extractorDefID)
 		world.queries = 0
-		local place, spot = game.ai.SimpleGetClosestMexSpot(1000, 1000, extractorDefID or MEX, math.huge, 1)
+		game.ai.BuildOptions[CONSTRUCTOR].extractors = { extractorDefID or MEX }
+		local place, spot = game.ai.OpenSpot(0, 1)
 		return place, spot, world.queries
 	end
 
@@ -465,14 +558,14 @@ describe("SimpleAI's search for a metal spot", function()
 	end
 
 	it("asks about a spot once, until an extractor of any team comes or goes there", function()
-		assert.are.same({ near, near, 2 }, { search() }) -- a question and the test of the position
-		assert.are.same({ near, near, 1 }, { search() })
+		assert.are.same({ near, near, 3 }, { search() }) -- a question, the look for enemies and the test of the position
+		assert.are.same({ near, near, 2 }, { search() })
 		add(10, HUMAN_TEAM, 1210)
-		assert.are.same({ far, far, 3 }, { search() })
-		assert.are.same({ far, far, 1 }, { search() })
+		assert.are.same({ far, far, 4 }, { search() })
+		assert.are.same({ far, far, 2 }, { search() })
 		game.gadget:MetaUnitRemoved(10, MEX, HUMAN_TEAM)
 		world.units[10] = nil
-		assert.are.same({ near, near, 2 }, { search() })
+		assert.are.same({ near, near, 3 }, { search() })
 	end)
 
 	it("does not ask again because of an extractor that is far away along either axis", function()
@@ -480,7 +573,7 @@ describe("SimpleAI's search for a metal spot", function()
 		for unitID, z in pairs({ [10] = 1000, [11] = 5000 }) do
 			world.units[unitID] = { defID = MEX, team = 0, x = z == 1000 and 5000 or 1200, z = z, commands = 0 }
 			game.gadget:MetaUnitAdded(unitID, MEX, 0)
-			assert.are.same({ near, near, 1 }, { search() })
+			assert.are.same({ near, near, 2 }, { search() })
 		end
 	end)
 
@@ -490,7 +583,7 @@ describe("SimpleAI's search for a metal spot", function()
 		world.units[10].x = 5000
 		game.gadget:MetaUnitRemoved(10, MEX, 0)
 		world.units[10] = nil
-		assert.are.same({ near, near, 2 }, { search(ADVANCED_MEX) })
+		assert.are.same({ near, near, 3 }, { search(ADVANCED_MEX) })
 	end)
 
 	it("asks again while the extractor there is in its death animation", function()
@@ -515,7 +608,7 @@ describe("SimpleAI's search for a metal spot", function()
 	it("offers the exact place of a single weaker extractor of the team", function()
 		add(10, 0, 1210)
 		assert.are.equal(far, search(MEX))
-		assert.are.same({ { x = 1210, y = 50, z = 1000 }, near, 1 }, { search(ADVANCED_MEX) })
+		assert.are.same({ { x = 1210, y = 50, z = 1000 }, near, 2 }, { search(ADVANCED_MEX) })
 		world.units[10].team = HUMAN_TEAM
 		assert.are.equal(far, search(ADVANCED_MEX))
 		world.units[10].team = 0
@@ -532,6 +625,6 @@ describe("SimpleAI's search for a metal spot", function()
 		world.blocked[other.x] = true
 		assert.are.equal(far, search())
 		world.blocked[far.x] = true
-		assert.are.same({ nil, nil, 3 }, { search() })
+		assert.are.same({ nil, nil, 6 }, { search() })
 	end)
 end)

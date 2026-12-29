@@ -5,7 +5,8 @@ local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local GUN, TASER, INTERCEPTOR = 1, 2, 3
-local WEAPON_DEFS = { { interceptor = 0 }, { interceptor = 0, paralyzer = true }, { interceptor = 1 } }
+local WEAPON_DEFS =
+	{ { range = 300, interceptor = 0 }, { range = 300, interceptor = 0, paralyzer = true }, { interceptor = 1 } }
 
 local COMMANDER, CONSTRUCTOR, BOT_LAB, VEHICLE_PLANT, AIR_PLANT, HOVER_PLANT, SHIPYARD = 1, 2, 3, 4, 5, 6, 7
 local PEEWEE, ROCKO, HAMMER, WARRIOR, RECTOR, ANTI_AIR = 11, 12, 13, 14, 15, 16
@@ -29,6 +30,8 @@ local function unitDef(fields)
 		energyStorage = 0,
 		extractsMetal = 0,
 		energyMake = 0,
+		energyUpkeep = 0,
+		radarDistance = 0,
 		windGenerator = 0,
 		tidalGenerator = 0,
 		maxWeaponRange = 0,
@@ -188,7 +191,7 @@ local function newWorld(setup)
 		world.placed[#world.placed + 1] = unitDefID
 		return true, true
 	end
-	ai.SimpleGetClosestMexSpot = function() end
+	ai.OpenSpot = function() end
 	SpecEnv.include(env, SimpleAISupport.FOLDER .. "economy.lua")(ai)
 	ai.slotTeamID = 0
 	world.ai, world.gadget = ai, game.gadget
@@ -207,8 +210,9 @@ end
 ---@param world SimpleAIFactoryWorld
 local function newFactory(world, frame)
 	world.ai.slotFrame, world.placed = frame or world.ai.slotFrame, {}
-	world.ai.SimpleT1Mexes[0] = 3
-	world.ai.SimpleConstructionProjectSelection(BUILDER_ID, COMMANDER, 0, "Commander")
+	world.ai.teams[0].extractors = 3
+	world.ai.DropPlan(BUILDER_ID) -- as the gadget does for an idle builder
+	world.ai.SimpleConstructionProjectSelection(BUILDER_ID, COMMANDER, 0)
 	return world.placed[1]
 end
 
@@ -309,7 +313,7 @@ describe("SimpleAI's constructors", function()
 		assert.are.same({ HAMMER }, { visitFactory(world)[1] })
 	end)
 
-	for level, perConstructor in pairs({ normal = 8, hard = 5 }) do
+	for level, perConstructor in pairs({ normal = 8, classic = 3 }) do
 		it("are 2, and one more for as much income as the level says: " .. level, function()
 			for offset, wanted in pairs({ [-0.1] = 3, [0.1] = 4 }) do
 				local world = newWorld({ level = level, income = 2 * perConstructor + offset })
@@ -321,7 +325,7 @@ describe("SimpleAI's constructors", function()
 		end)
 	end
 
-	for level, most in pairs({ easy = 2, normal = 6, hard = 10 }) do
+	for level, most in pairs({ easy = 2, normal = 6, hard = 6, classic = 30 }) do
 		it("are never more than the level allows, however rich the team is: " .. level, function()
 			local world = newWorld({ level = level, income = 100 })
 			add(world, CONSTRUCTOR, most)
@@ -330,14 +334,6 @@ describe("SimpleAI's constructors", function()
 			assert.are.equal(CONSTRUCTOR, visitFactory(world)[1])
 		end)
 	end
-
-	it("are one more per metal per second at the classic level, without another limit", function()
-		local world = newWorld({ level = "classic", income = 100 })
-		add(world, CONSTRUCTOR, 101)
-		assert.are.equal(CONSTRUCTOR, visitFactory(world)[1])
-		add(world, CONSTRUCTOR)
-		assert.are_not.equal(CONSTRUCTOR, visitFactory(world)[1])
-	end)
 
 	for level, chance in pairs({ easy = 25, normal = 10, classic = 80 }) do
 		it("are passed over at the chance of the level: " .. level, function()
@@ -592,13 +588,13 @@ describe("SimpleAI's first factory", function()
 		assert.are.equal(first, newFactory(world))
 	end)
 
-	it("is of another kind for 1800 frames after a search without a place", function()
+	it("is of another kind for 900 frames after a search without a place", function()
 		local world = newWorld()
 		world.fitsNowhere = { [BOT_LAB] = true, [VEHICLE_PLANT] = true }
 		assert.is_nil(newFactory(world, 0))
 		assert.are.equal(HOVER_PLANT, newFactory(world, 15))
-		assert.are.equal(HOVER_PLANT, newFactory(world, 1799))
-		assert.is_nil(newFactory(world, 1800))
+		assert.are.equal(HOVER_PLANT, newFactory(world, 899))
+		assert.is_nil(newFactory(world, 900))
 	end)
 
 	it("is of the same kind while the search for a place goes on", function()
@@ -715,7 +711,7 @@ describe("SimpleAI's further factories", function()
 		end)
 	end
 
-	for level, perFactory in pairs({ easy = 25, normal = 12, hard = 8, classic = 20 }) do
+	for level, perFactory in pairs({ easy = 25, normal = 12, hard = 8, classic = 13 }) do
 		it("need the income of the level for each one there is, from the third one on: " .. level, function()
 			for offset, expected in pairs({ [-0.1] = false, [0.1] = true }) do
 				local world = richWorld(2 * perFactory + offset, {}, level)
