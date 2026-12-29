@@ -49,6 +49,9 @@
 - [Gunslinger]
   - 24 → 36 AoE
   - +13% DPS
+- [Sharpshooter]
+  - Without vision on the target: 2500 → 1000 damage, 1025 → 410 vs commanders.
+  - Also no damage decrease against targets in radar when you have three Pinpointers.
 - [Fatboy] 
   - 300 → 280 AoE
   - 100 leadlimit (won't lead when aiming at a moving target, more than that from its current position → less friendly fire)
