@@ -178,7 +178,8 @@ local function tryActivate(condition)
 	return true
 end
 
-local function isMetricSatisfied(condition, value)
+local function isMetricSatisfied(condition)
+	local value = condition.lastValue
 	return (condition.atLeast == nil or value >= condition.atLeast)
 		and (condition.atMost == nil or value <= condition.atMost)
 end
@@ -194,13 +195,12 @@ end
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
 local function tryActivateMetric(condition)
-	local value = condition.lastValue
 	local trigger = condition.trigger
 
-	if not isMetricSatisfied(condition, value) then
+	if not isMetricSatisfied(condition) then
 		condition.metricSatisfied = false
 		if trigger.onProgress and isTriggerValid(trigger) then
-			trigger.onProgress(value)
+			trigger.onProgress(condition.lastValue)
 		end
 		return false
 	end
@@ -248,7 +248,7 @@ end
 ---Compares the metric's net value with its range in the next round.
 local function deferEvaluation(condition, value)
 	condition.lastValue = value
-	local satisfied = isMetricSatisfied(condition, value)
+	local satisfied = isMetricSatisfied(condition)
 	if satisfied ~= condition.metricSatisfied or (not satisfied and condition.trigger.onProgress) then
 		scheduler.DeferOncePerRound(tryActivateMetric, condition)
 	end
