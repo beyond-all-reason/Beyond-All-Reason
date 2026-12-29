@@ -1529,8 +1529,11 @@ local NAPALM = {
 	seconds = 11,
 	crowd = 10,
 	crowdRange = 700,
-	cooldown = 40,
+	cooldown = 75,
 	ready = 0,
+	booked = false,
+	bookedChance = 0.5,
+	due = false,
 	wedges = 3,
 	wedgeAngle = math.rad(60),
 	rings = 6,
@@ -2343,8 +2346,12 @@ function script.AimWeapon(num, heading, pitch)
 	local act = ACT.of[num]
 	if act == "fire" then
 		local frame = Spring.GetGameFrame()
-		if frame >= NAPALM.ready and ACT.AbilityFree() then
-			ACT.want.fire = frame
+		if frame >= NAPALM.ready then
+			if ACT.AbilityFree() then
+				ACT.want.fire = frame
+			elseif TURBO.glows > 0 then
+				NAPALM.booked = true
+			end
 		end
 		return false
 	end
@@ -3389,7 +3396,8 @@ local function TurboLoop()
 		local kind
 		if not eating and not Spring.GetUnitIsStunned(unitID) then
 			waited = waited + 1
-			if waited >= TURBO.waitBase + TURBO.waitPerHealth * health * 100 and ACT.AbilityFree() then
+			local waitedEnough = waited >= TURBO.waitBase + TURBO.waitPerHealth * health * 100
+			if waitedEnough and ACT.AbilityFree() and not NAPALM.due then
 				kind = TURBO.Pick(health)
 				waited = waited - 3
 			end
@@ -3431,7 +3439,12 @@ local function TurboLoop()
 			TURBO.Set(kind, false)
 			TURBO.kind = ""
 			TURBO.Glow(false)
-			ACT.AbilityDone()
+			NAPALM.due = NAPALM.due or NAPALM.booked and math.random() < NAPALM.bookedChance
+			NAPALM.booked = false
+			-- a due Burnout must not wait out the ability gap
+			if not NAPALM.due then
+				ACT.AbilityDone()
+			end
 			ACT.done = true
 		end
 	end
@@ -3625,13 +3638,23 @@ local function Director()
 		elseif not eating then
 			local idle = frame - (ACT.want[ACT.current] or -1000) > fresh
 			if ACT.done or idle or frame - ACT.started > (ACT.time[ACT.current] or 0) * Game.gameSpeed then
-				ACT.RunAbilities()
+				local burnoutDue = false
+				if NAPALM.due and ACT.AbilityFree() then
+					burnoutDue = NAPALM.Crowded()
+					NAPALM.due = burnoutDue
+				end
+				if not burnoutDue then
+					ACT.RunAbilities()
+				end
 				frame = Spring.GetGameFrame()
 				local nextAct
 				if TURBO.pending then
 					TURBO.kind, TURBO.pending = TURBO.pending, nil
-				elseif frame - (ACT.want.fire or -1000) <= fresh and ACT.AbilityFree() and NAPALM.Crowded() then
-					nextAct, NAPALM.running = "fire", true
+				elseif
+					burnoutDue
+					or frame - (ACT.want.fire or -1000) <= fresh and ACT.AbilityFree() and NAPALM.Crowded()
+				then
+					nextAct, NAPALM.running, NAPALM.due = "fire", true, false
 				elseif BEAM.due and ACT.current ~= "beam" and frame - (ACT.want.beam or -1000) <= fresh then
 					nextAct = "beam"
 				else
