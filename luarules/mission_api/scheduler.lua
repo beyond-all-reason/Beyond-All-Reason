@@ -111,7 +111,10 @@ local function makeDeferredCall(i)
 	-- PERF: This is faster and lighter than variadic args. We have no third argument to pass.
 	local a, b = deferredFirstArguments[i], deferredSecondArguments[i]
 	clearDeferredCall(i)
-	callProtected(func, a, b)
+	local success, message = pcall(func, a, b)
+	if not success then
+		logFailure(message)
+	end
 end
 
 local function isCascadeTooLarge()
@@ -216,7 +219,10 @@ local function handleNumberedEvent(event, func, ...)
 		outerEventStart = deferredCount + 1
 	end
 	currentEvent = event
-	callProtected(func, ...)
+	local success, message = pcall(func, ...)
+	if not success then
+		logFailure(message)
+	end
 	currentEvent = enclosingEvent
 	if isIdle() then
 		makeAllDeferredCalls()
