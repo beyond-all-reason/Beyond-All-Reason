@@ -134,7 +134,7 @@ local function isTriggerValid(trigger)
 	return true
 end
 
-local function activateTrigger(condition)
+local function tryActivate(condition)
 	-- Event conditions tally occurrences and fire once per `count` of them, so
 	-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
 	-- or 1 for the common "every occurrence" case.
@@ -194,7 +194,7 @@ end
 -- keeps its edge and fires as soon as it becomes valid. Otherwise
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
-local function evaluateMetric(condition)
+local function tryActivateMetric(condition)
 	local value = condition.lastValue
 	local trigger = condition.trigger
 
@@ -212,7 +212,7 @@ local function evaluateMetric(condition)
 
 	-- Marked first, so that the trigger's actions cannot activate it again.
 	condition.metricSatisfied = true
-	local activated = activateTrigger(condition)
+	local activated = tryActivate(condition)
 	if not activated then
 		condition.metricSatisfied = false
 		if not inPendingConditions[condition] then
@@ -227,12 +227,12 @@ evaluatePendingConditions = function()
 	for _ = 1, #pendingConditions do
 		local condition = table_remove(pendingConditions, 1)
 		inPendingConditions[condition] = nil
-		evaluateMetric(condition)
+		tryActivateMetric(condition)
 	end
 end
 
-local function activateTriggerAndReport(condition, onTryActivate, argument)
-	local activated = activateTrigger(condition)
+local function tryActivateAndNotify(condition, onTryActivate, argument)
+	local activated = tryActivate(condition)
 	onTryActivate(condition, conditionContext, argument, activated)
 end
 
@@ -240,9 +240,9 @@ end
 ---A condition that needs the outcome passes onTryActivate(condition, context, argument, activated).
 local function deferActivation(condition, onTryActivate, argument)
 	if onTryActivate then
-		scheduler.Defer(activateTriggerAndReport, condition, onTryActivate, argument)
+		scheduler.Defer(tryActivateAndNotify, condition, onTryActivate, argument)
 	else
-		scheduler.Defer(activateTrigger, condition)
+		scheduler.Defer(tryActivate, condition)
 	end
 end
 
@@ -251,7 +251,7 @@ local function deferEvaluation(condition, value)
 	condition.lastValue = value
 	local satisfied = isMetricSatisfied(condition, value)
 	if satisfied ~= condition.metricSatisfied or (not satisfied and condition.trigger.onProgress) then
-		scheduler.DeferOncePerRound(evaluateMetric, condition)
+		scheduler.DeferOncePerRound(tryActivateMetric, condition)
 	end
 end
 
