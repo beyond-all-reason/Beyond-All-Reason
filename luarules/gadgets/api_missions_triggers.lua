@@ -129,13 +129,13 @@ local function isTriggerValid(trigger)
 	return true
 end
 
+-- Event conditions tally occurrences and fire once per `count` of them, so
+-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
+-- or 1 for the common "every occurrence" case.
 local function isTallied(condition)
 	return condition.count ~= nil and condition.count > 1
 end
 
--- Event conditions tally occurrences and fire once per `count` of them, so
--- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
--- or 1 for the common "every occurrence" case.
 -- The tally runs even while the trigger is blocked by its stage or
 -- prerequisites, so what the player already did still counts once it is valid.
 local function tallyOccurrence(condition)
@@ -312,6 +312,24 @@ local function onUnitsLeftArea(unitIDs, condition)
 	dispatchToCondition("UnitsLeftArea", condition, unitIDs)
 end
 
+local function trackUnitsInAreas()
+	local enteredHandlers, leftHandlers = callins.UnitsEnteredArea or {}, callins.UnitsLeftArea or {}
+	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
+	for _, trigger in pairs(triggers) do
+		local condition = trigger.condition
+		if enteredHandlers[condition.type] or leftHandlers[condition.type] then
+			local parameters = condition.parameters
+			areaTracking.TrackUnitsInArea(
+				parameters.area,
+				parameters.includeUnit.teamName,
+				condition,
+				onUnitsEnteredArea,
+				onUnitsLeftArea
+			)
+		end
+	end
+end
+
 local function dispatchVariableWritten(key)
 	dispatchCallin("VariableWritten", key)
 end
@@ -412,24 +430,6 @@ local function addIncomeFromReclaimStep(featureID)
 	local t = table_ensure(teamReclaimIncome, featureReclaimTeam[featureID])
 	t.metal = (t.metal or 0) + metalBefore - metal
 	t.energy = (t.energy or 0) + energyBefore - energy
-end
-
-local function trackUnitsInAreas()
-	local enteredHandlers, leftHandlers = callins.UnitsEnteredArea or {}, callins.UnitsLeftArea or {}
-	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
-	for _, trigger in pairs(triggers) do
-		local condition = trigger.condition
-		if enteredHandlers[condition.type] or leftHandlers[condition.type] then
-			local parameters = condition.parameters
-			areaTracking.TrackUnitsInArea(
-				parameters.area,
-				parameters.includeUnit.teamName,
-				condition,
-				onUnitsEnteredArea,
-				onUnitsLeftArea
-			)
-		end
-	end
 end
 
 ----------------------------------------------------------------

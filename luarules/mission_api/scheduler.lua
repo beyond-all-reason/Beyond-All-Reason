@@ -26,27 +26,6 @@ local function clearDeferredOncePerRound()
 	end
 end
 
-local function clearDeferredCall(i)
-	deferredFunctions[i], deferredFirstArguments[i], deferredSecondArguments[i] = nil, nil, nil
-	deferredThirdArguments[i], deferredFourthArguments[i] = nil, nil
-end
-
-local function callProtected(func, ...)
-	local success, message = pcall(func, ...)
-	if not success then
-		logFailure(message)
-	end
-end
-
-local function makeDeferredCall(i)
-	local func = deferredFunctions[i]
-	-- PERF: This is faster and lighter than variadic args. We have no fifth argument to pass.
-	local a, b = deferredFirstArguments[i], deferredSecondArguments[i]
-	local c, d = deferredThirdArguments[i], deferredFourthArguments[i]
-	clearDeferredCall(i)
-	callProtected(func, a, b, c, d)
-end
-
 local function runRounds()
 	local first, rounds = 1, 0
 	while first <= deferredCount do
@@ -64,12 +43,23 @@ local function runRounds()
 		-- Anything deferred by the calls in this round waits for the next round.
 		local last = deferredCount
 		for i = first, last do
-			makeDeferredCall(i)
+			local func = deferredFunctions[i]
+			deferredFunctions[i] = nil
+			-- PERF: This is faster and lighter than variadic args. We have no fifth argument to pass.
+			local a, b = deferredFirstArguments[i], deferredSecondArguments[i]
+			deferredFirstArguments[i], deferredSecondArguments[i] = nil, nil
+			local c, d = deferredThirdArguments[i], deferredFourthArguments[i]
+			deferredThirdArguments[i], deferredFourthArguments[i] = nil, nil
+			local success, message = pcall(func, a, b, c, d)
+			if not success then
+				logFailure(message)
+			end
 		end
 		first = last + 1
 	end
 	for i = first, deferredCount do
-		clearDeferredCall(i)
+		deferredFunctions[i], deferredFirstArguments[i], deferredSecondArguments[i] = nil, nil, nil
+		deferredThirdArguments[i], deferredFourthArguments[i] = nil, nil
 	end
 	deferredCount = 0
 end
@@ -79,7 +69,10 @@ end
 local function handleEvent(func, ...)
 	local wasDeferring = isDeferring
 	isDeferring = true
-	callProtected(func, ...)
+	local success, message = pcall(func, ...)
+	if not success then
+		logFailure(message)
+	end
 	if not wasDeferring then
 		runRounds()
 		isDeferring = false
