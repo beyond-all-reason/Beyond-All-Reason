@@ -40,8 +40,9 @@ The Mission API does not implement responsibilities that belong to other systems
 A trigger activates when its condition becomes true and then runs its actions. Each condition type
 is an event or a metric.
 
-- An event is an occurrence. It can be a simple event (with count=1) or tallied. A trigger counts
-  tallied occurrences even while it cannot activate, and activates if possible once it is enabled.
+- An event condition counts occurrences. It can be a simple event (with count=1) or tallied. A
+  trigger counts tallied occurrences even while it cannot activate, and activates if possible once
+  it is enabled.
 - A metric is a quantity that can increase or decrease. The trigger activates when the quantity
   enters the range that the author set.
 
