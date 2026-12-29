@@ -14,6 +14,7 @@ if not gadgetHandler:IsSyncedCode() then
 	return false
 end
 
+local table_ensure = table.ensureTable
 local table_remove = table.remove
 local table_pack = table.pack
 
@@ -408,7 +409,7 @@ local function addIncomeFromReclaimStep(featureID)
 	energyBeforeReclaimStep[featureID] = nil
 
 	local metal, _, energy = Spring.GetFeatureResources(featureID) ---@type number, number, number
-	local t = table.ensureTable(teamReclaimIncome, featureReclaimTeam[featureID])
+	local t = table_ensure(teamReclaimIncome, featureReclaimTeam[featureID])
 	t.metal = (t.metal or 0) + metalBefore - metal
 	t.energy = (t.energy or 0) + energyBefore - energy
 end
@@ -639,7 +640,7 @@ function gadget:AllowUnitBuildStep(builderID, builderTeamID, unitID, unitDefID, 
 			local _, metalCost = Spring.GetUnitCosts(unitID) ---@as number, number
 			local reclaimMetal = metalCost * (buildProgress or 1) * RECLAIM_UNIT_EFFICIENCY
 
-			local t = table.ensureTable(teamReclaimIncome, builderTeamID)
+			local t = table_ensure(teamReclaimIncome, builderTeamID)
 			t.metal = (t.metal or 0) + reclaimMetal
 		end
 	end
