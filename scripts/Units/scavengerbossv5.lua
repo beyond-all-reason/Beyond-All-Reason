@@ -66,7 +66,6 @@ local P = {
 	torsobase = piece("torsobase"),
 	turboglow = piece("turboglow"),
 }
-local pieceMap = Spring.GetUnitPieceMap(unitID) or {}
 
 local SIG_WALK = 1
 local ANIM_FRAMES = 5
