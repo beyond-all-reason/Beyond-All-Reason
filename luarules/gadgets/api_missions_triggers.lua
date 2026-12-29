@@ -16,7 +16,6 @@ end
 
 local table_ensure = table.ensureTable
 local table_remove = table.remove
-local table_pack = table.pack
 
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
@@ -266,20 +265,14 @@ end
 --- Callin Dispatch:
 ----------------------------------------------------------------
 
--- unpack() does not handle optional parameters, as it cannot pass a value as nil
-local function unpackCallinArgs(args, i)
-	i = i or 1
-
-	if i <= args.n then
-		return args[i], unpackCallinArgs(args, i + 1)
-	end
-end
-
-local function dispatchToHandlers(handlersByType, args)
+local function dispatchToHandlers(handlersByType, ...)
 	for conditionType, handler in pairs(handlersByType) do
-		processConditionsOfType(conditionType, function(condition)
-			handler(condition, conditionContext, unpackCallinArgs(args))
-		end)
+		local conditions = conditionsByType[conditionType]
+		if conditions then
+			for i = 1, #conditions do
+				handler(conditions[i], conditionContext, ...)
+			end
+		end
 	end
 end
 
@@ -290,7 +283,7 @@ local function dispatchCallin(callinName, ...)
 	if not handlersByType then
 		return
 	end
-	handleEvent(dispatchToHandlers, handlersByType, table_pack(...))
+	handleEvent(dispatchToHandlers, handlersByType, ...)
 end
 
 local function dispatchToCondition(callinName, condition, ...)
