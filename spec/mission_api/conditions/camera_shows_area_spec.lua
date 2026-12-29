@@ -73,16 +73,16 @@ describe("mission_api.conditions.camera_shows_area", function()
 		assert.are.equal(2, context.timesFired())
 	end)
 
-	it("fires an area already in view once the trigger opens", function()
+	it("fires an area already in view once the trigger becomes valid", function()
 		local condition = areaCondition()
-		local isOpen = false
+		local isValid = false
 		context.IsTriggerValid = function()
-			return isOpen
+			return isValid
 		end
 		view.since = 5
 		runFrames(condition, 6, 100)
 		assert.are.equal(0, context.timesFired())
-		isOpen = true
+		isValid = true
 		runFrames(condition, 101, 101)
 		assert.are.equal(1, context.timesFired())
 	end)

@@ -2,6 +2,24 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local WIDGET_PATH = "luaui/Widgets/gui_defenserange_gl4.lua"
 local GUARD, PLATFORM, PLATFORM_SCAV = 1, 2, 3
+local FIRST_RAPTOR = 4
+
+-- the raptor turrets as their unit files describe them
+local raptorTurrets = {}
+for _, path in ipairs(VFS.DirList("units/other/raptors/Structures/", "raptor_turret_*.lua")) do
+	for name, def in pairs(VFS.Include(path)) do
+		local _, weapon = next(def.weapondefs or {})
+		if weapon and name ~= "raptor_turret_burrow_t2_v1" then -- (no spawner uses that one)
+			local class = "cannon"
+			if weapon.interceptor then
+				class = "nuke"
+			elseif def.weapons[1].onlytargetcategory == "VTOL" then
+				class = "air"
+			end
+			raptorTurrets[#raptorTurrets + 1] = { name = name, class = class, weapon = weapon }
+		end
+	end
+end
 
 describe("luaui.Widgets.gui_defenserange_gl4", function()
 	---@type any, any, any, any, any, any, any, any
@@ -33,8 +51,19 @@ describe("luaui.Widgets.gui_defenserange_gl4", function()
 		vbos, drawn, gameFrame, activeCommand, buildFacing = {}, {}, 0, nil, 2
 		cursor = { 100, 5, 200 }
 
-		local unitDefs, unitDefNames =
-			defs({ [GUARD] = "armguard", [PLATFORM] = "armgplat", [PLATFORM_SCAV] = "armgplat_scav" })
+		local unitDefs, unitDefNames = defs({
+			[GUARD] = "armguard",
+			[PLATFORM] = "armgplat",
+			[PLATFORM_SCAV] = "armgplat_scav",
+		})
+		local weaponDefs = { [1] = { type = "Cannon", range = 520, projectilespeed = 10 } }
+		for i, turret in ipairs(raptorTurrets) do
+			local id = FIRST_RAPTOR + i - 1
+			unitDefs[id] = { id = id, name = turret.name, weapons = { { weaponDef = id } } }
+			unitDefNames[turret.name] = unitDefs[id]
+			weaponDefs[id] =
+				{ range = turret.weapon.range, coverageRange = turret.weapon.coverage or 0, projectilespeed = 10 }
+		end
 		local shader = {
 			Activate = function() end,
 			Deactivate = function() end,
@@ -46,7 +75,7 @@ describe("luaui.Widgets.gui_defenserange_gl4", function()
 			UnitDefs = unitDefs,
 			UnitDefNames = unitDefNames,
 			FeatureDefNames = {},
-			WeaponDefs = { [1] = { type = "Cannon", range = 520, projectilespeed = 10 } },
+			WeaponDefs = weaponDefs,
 			GL = {},
 			WG = { unittrackerapi = { visibleUnits = {} } },
 			math = {
@@ -240,5 +269,25 @@ describe("luaui.Widgets.gui_defenserange_gl4", function()
 		widget:VisibleUnitAdded(100, PLATFORM, 1)
 		widget:VisibleUnitAdded(101, PLATFORM_SCAV, 1)
 		assert.equal(2, vbos.enemycannon.usedElements)
+	end)
+
+	it("knows every raptor turret by what it shoots at, but not the ones that reach the whole map", function()
+		local expected, found = {}, {}
+		for i, turret in ipairs(raptorTurrets) do
+			local reach = turret.class == "nuke" and turret.weapon.coverage or turret.weapon.range
+			expected[turret.name] = reach < 10000 and turret.class .. " " .. reach or "none"
+			found[turret.name] = "none"
+			widget:VisibleUnitAdded(100 + i, FIRST_RAPTOR + i - 1, 1)
+			for class, vbo in pairs(vbos) do
+				local ring = vbo.rings[1000000 + 100 + i]
+				if ring then
+					found[turret.name] = class:gsub("^enemy", "") .. " " .. ring[4]
+				end
+			end
+		end
+		assert.same(expected, found)
+		assert.equal("nuke 1500", found.raptor_turret_antinuke_t2_v1)
+		assert.equal("cannon 750", found.raptor_turret_acid_t2_v1)
+		assert.equal("none", found.raptor_turret_basic_t4_v1)
 	end)
 end)

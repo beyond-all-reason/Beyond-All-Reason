@@ -20,6 +20,7 @@ local function processRaptorUnitDef(uDef)
 	uDef.capturable = false
 	uDef.leavetracks = false
 	uDef.maxwaterdepth = 0
+	uDef.firestate = 3 -- fire at everything, as defaultRaptorFirestate in raptor_spawn_defs.lua
 
 	if uDef.cancloak then
 		uDef.cloakcost = 0

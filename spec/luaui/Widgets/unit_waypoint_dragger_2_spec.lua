@@ -16,7 +16,7 @@ describe("Waypoint Dragger queued construction", function()
 		return { id = -id, tag = tag, params = { x, 5, 64, facing or 1 }, options = { coded = 32 } }
 	end
 
-	before_each(function()
+	local function loadWidget(hasOverlapCheck)
 		widget, sent, queue = {}, {}, { build(1, 42, 128) }
 		shift, started, blocked = true, false, false
 		unitUnderCursor, minimapUnit, selected, activeCommand = nil, nil, {}, nil
@@ -132,12 +132,19 @@ describe("Waypoint Dragger queued construction", function()
 				},
 			},
 		})
+		if not hasOverlapCheck then
+			env.Spring.TestBuildOrderOverlap = nil
+		end
 		wg = env.WG
 		SpecEnv.include(env, "common/numberfunctions.lua")
 		SpecEnv.include(env, "luaui/Widgets/unit_waypoint_dragger_2.lua")
 		if widget.Initialize then
 			widget:Initialize()
 		end
+	end
+
+	before_each(function()
+		loadWidget(true)
 	end)
 
 	local function drag(x, during)
@@ -180,6 +187,15 @@ describe("Waypoint Dragger queued construction", function()
 		widget:MouseMove(175, 64, 16, 0, 1)
 		widget:MouseRelease(175, 64, 1)
 		assert.same({ { 7, 1, { 42, -2, 32, 144, 5, 64, 1 } }, { 7, 2, { 42 } } }, sent)
+	end)
+
+	it("blocks overlaps but allows touching edges without the engine overlap check", function()
+		loadWidget(false)
+		queue[2] = build(1, 43, 505, 1) -- Snaps to 512, with a half-width of 48.
+		drag(432)
+		assert.same({}, sent)
+		drag(416)
+		assert.same({ { 7, 1, { 42, -1, 32, 416, 5, 64, 1 } }, { 7, 2, { 42 } } }, sent)
 	end)
 
 	it("reports every overlapping footprint and clears them when dragging back over the original", function()

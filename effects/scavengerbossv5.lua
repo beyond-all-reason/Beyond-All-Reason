@@ -86,7 +86,10 @@ local BLAST_LOOK_STEP = 10
 local FIRE_ZONE_SIZE, FIRE_ZONE_SECONDS = 1330, 13.5
 local FIRE_ZONE_GLOW = "0.6 0.15 1 0.3"
 local FIRE_ZONE_PULSE_SECONDS, FIRE_ZONE_PULSE_START = 2, 0.05
-local STAR_MARKS, STAR_MARK_SIZE, STAR_MARK_TAPER = 8, 80, 0.5
+local STAR_ARM_SIZE, STAR_ARM_FRAMES = 1200, 9
+local STAR_LOCK_SECONDS, STAR_LOCK_GLOW_STEPS = 7.5, 12
+-- each sheet tile holds the arm at 480 of 512 pixels so the next tile's tip does not bleed in
+local STAR_FLOW_ANIM, STAR_FLOW_TILE_FILL = "4,4,58", 480 / 512
 
 local effects = {
 	["scavbossrail-trail"] = scaled(cannons["railgun-epic"], TRAIL_SCALE),
@@ -104,26 +107,44 @@ for look = BLAST_LOOK_STEP, 100, BLAST_LOOK_STEP do
 	effects["scavbossblastfloor" .. look] = scaledBlast(nukes["newnukehuge-floor"], scale)
 end
 
-for i = 1, STAR_MARKS do
-	effects["scavbossdgunmark" .. i] = {
-		mark = {
-			class = [[CSimpleGroundFlash]],
-			count = 1,
-			air = true,
-			ground = true,
-			water = true,
-			properties = {
-				alwaysvisible = true,
-				colormap = [[0.8 0.3 1 0.8   0.8 0.3 1 0.6   0.8 0.3 1 0.01]],
-				rotParams = [[0, 0, 0 d1]],
-				size = STAR_MARK_SIZE * (1 - STAR_MARK_TAPER * (i - 1) / (STAR_MARKS - 1)),
-				sizegrowth = 0,
-				ttl = 24,
-				texture = [[circlefx3]],
-			},
+effects.scavbossstararm = {
+	arm = {
+		class = [[CSimpleGroundFlash]],
+		count = 1,
+		air = true,
+		ground = true,
+		water = true,
+		properties = {
+			alwaysvisible = true,
+			colormap = [[0.8 0.3 1 0.01   0.8 0.3 1 1   0.8 0.3 1 1   0.8 0.3 1 0.01]],
+			rotParams = [[0, 0, 0 d1]],
+			size = STAR_ARM_SIZE,
+			sizegrowth = 0,
+			ttl = STAR_ARM_FRAMES,
+			texture = [[scavbossstararm]],
 		},
-	}
-end
+	},
+}
+
+effects.scavbossstarlock = {
+	arm = {
+		class = [[CSimpleGroundFlash]],
+		count = 1,
+		air = true,
+		ground = true,
+		water = true,
+		properties = {
+			alwaysvisible = true,
+			animParams = STAR_FLOW_ANIM,
+			colormap = string.rep("0.8 0.3 1 1   ", STAR_LOCK_GLOW_STEPS) .. "0.8 0.3 1 0.01",
+			rotParams = [[0, 0, 0 d1]],
+			size = STAR_ARM_SIZE / STAR_FLOW_TILE_FILL,
+			sizegrowth = 0,
+			ttl = STAR_LOCK_SECONDS * 30,
+			texture = [[scavbossstarflow]],
+		},
+	},
+}
 
 local fireZoneColors = { "0.6 0.15 1 0.01" }
 for _ = 1, FIRE_ZONE_SECONDS * 2 - 1 do

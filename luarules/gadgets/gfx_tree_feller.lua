@@ -119,6 +119,7 @@ if gadgetHandler:IsSyncedCode() then
 	local DestroyFeature = Spring.DestroyFeature
 	local GetGameFrame = Spring.GetGameFrame
 
+	local treesHaveLights = BAR.Utilities.Gametype.GetCurrentHolidays().xmas
 	local treesdying = {}
 	local postStartNormalized = false
 	local falltime = 55.0 -- in frames
@@ -402,6 +403,9 @@ if gadgetHandler:IsSyncedCode() then
 					dissapearSpeed = dissapearSpeed,
 					destroyFrame = destroyFrame,
 				}
+				if treesHaveLights then
+					spSendToUnsynced("tree_felled", tree)
+				end
 				--Spring.Debug.TableEcho(treesdying[tree])
 			end
 		end
@@ -481,6 +485,9 @@ if gadgetHandler:IsSyncedCode() then
 							dissapearSpeed = dissapearSpeed,
 							destroyFrame = destroyFrame,
 						}
+						if treesHaveLights then
+							spSendToUnsynced("tree_felled", featureID)
+						end
 					end
 				end
 			end
@@ -665,6 +672,9 @@ if gadgetHandler:IsSyncedCode() then
 						dissapearSpeed = dissapearSpeed,
 						destroyFrame = destroyFrame,
 					}
+					if treesHaveLights then
+						spSendToUnsynced("tree_felled", featureID)
+					end
 					if TREEFELLER_DEBUG then
 						local pdx, pdz = (ppx or fx) - fx, (ppz or fz) - fz
 						dbg(
@@ -972,5 +982,20 @@ if gadgetHandler:IsSyncedCode() then
 		for i = 1, removeCount do
 			treesdying[removeFeatures[i]] = nil
 		end
+	end
+else
+	-- the lights widget puts christmas lights on standing trees only
+	local function treeFelled(_, featureID)
+		if Script.LuaUI("TreeFelled") then
+			Script.LuaUI.TreeFelled(featureID)
+		end
+	end
+
+	function gadget:Initialize()
+		gadgetHandler:AddSyncAction("tree_felled", treeFelled)
+	end
+
+	function gadget:Shutdown()
+		gadgetHandler:RemoveSyncAction("tree_felled")
 	end
 end

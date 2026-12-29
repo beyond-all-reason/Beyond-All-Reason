@@ -78,7 +78,7 @@ describe("api_missions_triggers loadout names", function()
 		}
 	end
 
-	-- The gadget's own activateTrigger counts each firing on the trigger.
+	-- The gadget's tryActivate counts each activation on the trigger.
 	local function firedTriggerIDs()
 		local triggerIDs = {}
 		for triggerID, trigger in pairs(missionApi.Triggers) do
@@ -494,7 +494,7 @@ describe("api_missions_triggers event system", function()
 		MissionApiBuilder.new():Install(env)
 		local variableValue = MissionSpecEnv.include(env, "luarules/mission_api/conditions/variable_value.lua")
 		-- Loaded into env, so the errors it logs reach env.Spring.Log.
-		local batch = MissionSpecEnv.include(env, "luarules/mission_api/batch.lua")
+		local scheduler = MissionSpecEnv.include(env, "luarules/mission_api/scheduler.lua")
 
 		local builder = MissionApiBuilder.new()
 			:WithConditionDefinitions({
@@ -539,7 +539,7 @@ describe("api_missions_triggers event system", function()
 					Fail = {},
 				},
 			})
-			:WithModule("Batch", batch)
+			:WithModule("Scheduler", scheduler)
 			:WithModule("SeismicContacts", { UpdateInterval = 15 })
 			:WithModule("Camera", { CameraControlChanged = function() end, CameraActionChanged = function() end })
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
@@ -810,7 +810,7 @@ describe("api_missions_triggers event system", function()
 			assert.are.same(blockedOrder, events)
 		end)
 
-		-- error handling is done by the batch but not by the actions dispatcher; so we do this for now:
+		-- error handling is done by the scheduler but not by the action invoker; so we do this for now:
 		it("keeps blocked metrics listed when one of them fails, and activates them on the next activation", function()
 			startMission({
 				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} },
@@ -845,7 +845,7 @@ describe("api_missions_triggers event system", function()
 			assert.are.equal(2, activationCount("diedTeamPositive"))
 		end)
 
-		it("reports progress once per batch, with the variable's last value", function()
+		it("reports progress once per round, with the variable's last value", function()
 			local progress = {}
 			startMission({
 				writeTwice = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "writeThree", "writeFour" } },
@@ -908,7 +908,7 @@ describe("api_missions_triggers camera areas", function()
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
+			occurrenceCount = 0,
 			metricSatisfied = false,
 		}
 	end
@@ -1134,7 +1134,7 @@ describe("api_missions_triggers reclaim income", function()
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
+			occurrenceCount = 0,
 			metricSatisfied = false,
 		}
 	end

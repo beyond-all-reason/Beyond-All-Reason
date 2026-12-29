@@ -20,6 +20,7 @@ local function loadGhostRadar(fullView)
 		shapes = {},
 		draws = 0,
 		removed = false,
+		iconDrawn = true,
 	}
 	local nextShape = 0
 	local env = SpecEnv.new({
@@ -54,6 +55,9 @@ local function loadGhostRadar(fullView)
 			end,
 			GetGameFrame = function()
 				return state.frame
+			end,
+			UnitIconGetDraw = function()
+				return state.iconDrawn
 			end,
 			GetUnitDefID = function()
 				return 1
@@ -175,6 +179,33 @@ describe("Ghost Radar GL4", function()
 		local draws = state.draws
 		advance(widget, state, 60, 0, 0)
 		assert.are.equal(draws, state.draws)
+	end)
+
+	it("hides a ghost while the unit's icon is hidden", function()
+		local widget, state = loadGhostRadar()
+		widget:UnitEnteredLos(5, 2)
+		widget:UnitLeftLos(5, 2)
+
+		state.iconDrawn = false
+		advance(widget, state, 2, 0, 0)
+		assert.is_nil(onlyShape(state))
+		assert.is_true(state.callins.Update)
+
+		state.iconDrawn = true
+		advance(widget, state, 2, 0, 0)
+		assert.are.equal(2, onlyShape(state).teamID)
+	end)
+
+	it("forgets a hidden ghost that leaves the radar", function()
+		local widget, state = loadGhostRadar()
+		widget:UnitEnteredLos(5, 2)
+		widget:UnitLeftLos(5, 2)
+		state.iconDrawn = false
+		advance(widget, state, 1, 0, 0)
+
+		widget:UnitLeftRadar(5, 2)
+		assert.is_nil(state.callins.Update)
+		widget:Shutdown()
 	end)
 
 	it("removes itself when the shape API was replaced", function()

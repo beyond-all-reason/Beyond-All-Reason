@@ -234,14 +234,21 @@ end
 
 -- Never edit a builder's queue inside its build/resurrection step.
 function gadget:GameFrame()
-	for unitID, defID in pairs(newMexes) do
-		newMexes[unitID] = nil
-		if spGetUnitDefID(unitID) == defID and not Spring.GetUnitIsDead(unitID) then
-			redirectBuilders(unitID, defID)
+	-- Issuing orders can trigger callbacks that enqueue more work during iteration.
+	if next(newMexes) then
+		local pendingMexes = newMexes
+		newMexes = {}
+		for unitID, defID in pairs(pendingMexes) do
+			if spGetUnitDefID(unitID) == defID and not Spring.GetUnitIsDead(unitID) then
+				redirectBuilders(unitID, defID)
+			end
 		end
 	end
-	for builderID, featureID in pairs(blockedRez) do
-		blockedRez[builderID] = nil
-		skipBlockedRez(builderID, featureID)
+	if next(blockedRez) then
+		local pendingRez = blockedRez
+		blockedRez = {}
+		for builderID, featureID in pairs(pendingRez) do
+			skipBlockedRez(builderID, featureID)
+		end
 	end
 end

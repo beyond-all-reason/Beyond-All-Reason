@@ -20,10 +20,10 @@ describe("mission_api.actions_loader", function()
 				hideMinimap = { type = 1, parameters = { components = "minimap" } },
 			}),
 		}
-		local dispatcher = MissionSpecEnv.include(env, "luarules/mission_api/actions_dispatcher.lua")
+		local invoker = MissionSpecEnv.include(env, "luarules/mission_api/action_invoker.lua")
 
-		dispatcher.Invoke("hideAll")
-		dispatcher.Invoke("hideMinimap")
+		invoker.Invoke("hideAll")
+		invoker.Invoke("hideMinimap")
 
 		assert.are.same({ "none", "minimap" }, calls)
 	end)

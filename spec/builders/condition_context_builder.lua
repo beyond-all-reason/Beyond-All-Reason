@@ -40,7 +40,7 @@
 local TCB = {}
 TCB.__index = TCB
 
-local batch = VFS.Include("luarules/mission_api/batch.lua")
+local scheduler = VFS.Include("luarules/mission_api/scheduler.lua")
 
 ---Constant values are wrapped, so `:WithInFactory(true)` and
 ---`:WithInFactory(function(id) ... end)` both work.
@@ -114,9 +114,9 @@ function TCB:Build()
 	end
 
 	context = {
-		-- Activates when the batch ends, as the triggers gadget's ActivateTrigger does.
+		-- Activates in the first round, as the triggers gadget's ActivateTrigger does.
 		ActivateTrigger = function(condition, onTryActivate, argument)
-			batch.Defer(activateTrigger, condition, onTryActivate, argument)
+			scheduler.Defer(activateTrigger, condition, onTryActivate, argument)
 		end,
 		-- Metric conditions only report what they sampled; the gadget compares it
 		-- with the condition's bounds, so the mock records the value and nothing more.
@@ -241,14 +241,14 @@ function TCB:Build()
 	return context
 end
 
----The condition's call-in handlers, each run as the triggers gadget dispatches a call-in: as one batch.
+---The condition's call-in handlers, each run as the triggers gadget dispatches a call-in: as one event of the scheduler.
 ---@param callins table<string, function>
 ---@return table<string, function>
 function TCB.DispatchedCallins(callins)
 	local dispatched = {}
 	for callinName, handler in pairs(callins) do
 		dispatched[callinName] = function(...)
-			batch.Run(handler, ...)
+			scheduler.HandleEvent(handler, ...)
 		end
 	end
 	return dispatched

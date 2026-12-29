@@ -2,7 +2,7 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local WIDGET_PATH = "luaui/Widgets/gui_attack_aoe.lua"
 
-local LIGHTNING, DIRECT, COMMANDER, CANNON, SCATTER_CANNON = 1, 2, 3, 4, 5
+local LIGHTNING, DIRECT, COMMANDER, CANNON, SCATTER_CANNON, ROCKET, SILO, EMP, JUNO = 1, 2, 3, 4, 5, 6, 7, 8, 9
 local CMD_ATTACK, CMD_MANUALFIRE = 20, 105
 
 local function weaponDef(overrides)
@@ -18,6 +18,20 @@ local function weaponDef(overrides)
 		projectilespeed = 10,
 		customParams = {},
 	}
+	for key, value in pairs(overrides or {}) do
+		def[key] = value
+	end
+	return def
+end
+
+local function rocketDef(overrides)
+	local def = weaponDef({
+		type = "StarburstLauncher",
+		startvelocity = 5,
+		weaponAcceleration = 0.5,
+		uptime = 2,
+		turnRate = 0.05,
+	})
 	for key, value in pairs(overrides or {}) do
 		def[key] = value
 	end
@@ -43,13 +57,22 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 	local env, widget, selection, activeCommand, target, traces
 	---@type any, any, any, any, any, any
 	local listCalls, vertices, circles, lines, positions, drawing
-	local alpha, outlineAlpha -- current color, and the color of the last list drawn: the AoE outline
+	local weaponReach, groundHit, pathColors, pathEnd, color
+	local blasts -- the blast areas drawn, each { radius, alpha, style }
 
 	-- Draws one frame and returns what it put on screen.
 	local function draw()
-		listCalls, vertices, circles, lines, traces = {}, 0, 0, {}, 0
+		listCalls, vertices, circles, lines, traces, blasts = {}, 0, 0, {}, 0, {}
 		widget:DrawWorldPreUnit()
-		return listCalls
+		return blasts
+	end
+
+	-- Draws one frame and returns the color of the missile's path, where it ends, and the number of blast areas.
+	local function drawPath()
+		local blastCount = #draw()
+		pathColors = {}
+		widget:DrawWorld()
+		return pathColors[#pathColors], pathEnd, blastCount
 	end
 
 	local function select(units)
@@ -62,7 +85,27 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 		selection, positions, drawing = {}, {}, nil
 		activeCommand = CMD_ATTACK
 		target = { 500, 10, 500 }
+		weaponReach, groundHit, pathColors, pathEnd, color = 1000, nil, {}, nil, nil
 		local noop = function() end
+		local uploaded
+		local shader = {
+			Initialize = function()
+				return true
+			end,
+		}
+		for _, name in ipairs({ "Activate", "Deactivate", "SetUniform", "Finalize" }) do
+			shader[name] = noop
+		end
+		local shaderLibrary = setmetatable({
+			CheckShaderUpdates = noop,
+			GetEngineUniformBufferDefs = function()
+				return ""
+			end,
+		}, {
+			__call = function()
+				return shader
+			end,
+		})
 		local nextList = 0
 		env = SpecEnv.new({
 			WG = {},
@@ -105,6 +148,10 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 				),
 				[CANNON] = unitDef(4),
 				[SCATTER_CANNON] = unitDef(5),
+				[ROCKET] = unitDef(6, { weapons = { { weaponDef = 6, maxAngleDif = -1 } } }),
+				[SILO] = unitDef(6, { speed = 0, weapons = { { weaponDef = 6, maxAngleDif = -1 } } }),
+				[EMP] = unitDef(7, { weapons = { { weaponDef = 7, maxAngleDif = -1 } } }),
+				[JUNO] = unitDef(8, { weapons = { { weaponDef = 8, maxAngleDif = -1 } } }),
 			},
 			WeaponDefs = {
 				[1] = weaponDef({ type = "LightningCannon", customParams = { spark_range = "60" } }),
@@ -112,6 +159,9 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 				[3] = weaponDef({ type = "DGun", manualFire = true, energyCost = 0, range = 250 }),
 				[4] = weaponDef({ type = "Cannon", projectilespeed = 20 }),
 				[5] = weaponDef({ type = "Cannon", projectilespeed = 20, sprayAngle = 0.1 }),
+				[6] = rocketDef(),
+				[7] = rocketDef({ paralyzer = true }),
+				[8] = rocketDef({ customParams = { junotype = "base" }, damageAreaOfEffect = 700 }),
 			},
 			Spring = {
 				GetLocalTeamID = function()
@@ -145,8 +195,23 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 				GetUnitRadius = function()
 					return 20
 				end,
-				GetUnitWeaponTestRange = function()
-					return true
+				GetUnitWeaponTestRange = function(unitID, _, x, _, z)
+					local position = positions[unitID] or { 100, 0, 500 }
+					return math.sqrt((x - position[1]) ^ 2 + (z - position[3]) ^ 2) <= weaponReach
+				end,
+				GetUnitWeaponVectors = function(unitID)
+					local position = positions[unitID] or { 100, 0, 500 }
+					return position[1], 20, position[3], 0, 1, 0
+				end,
+				GetGameRulesParam = noop,
+				GetCameraFOV = function()
+					return 45
+				end,
+				TraceRayGroundBetweenPositions = function(x, y, z)
+					if groundHit then
+						local dx, dy, dz = groundHit[1] - x, groundHit[2] - y, groundHit[3] - z
+						return math.sqrt(dx * dx + dy * dy + dz * dz), groundHit[1], groundHit[2], groundHit[3]
+					end
 				end,
 				GetTeamResources = function()
 					return 1000
@@ -163,7 +228,29 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 				end,
 			},
 			gl = {
-				LuaShader = { CheckShaderUpdates = noop },
+				LuaShader = shaderLibrary,
+				Blending = noop,
+				Culling = noop,
+				Texture = noop,
+				GetVBO = function()
+					return {
+						Define = noop,
+						Upload = function(_, data)
+							uploaded = data
+						end,
+					}
+				end,
+				GetVAO = function()
+					return {
+						AttachInstanceBuffer = noop,
+						DrawArrays = function(_, _, _, _, count)
+							for i = 0, count - 1 do
+								local offset = i * 20
+								blasts[#blasts + 1] = { uploaded[offset + 4], uploaded[offset + 8], uploaded[offset + 9] }
+							end
+						end,
+					}
+				end,
 				BeginEnd = function(mode, func, ...)
 					drawing = mode
 					func(...)
@@ -171,6 +258,9 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 				end,
 				Vertex = function(x, _, z)
 					vertices = (vertices or 0) + 1
+					if drawing == "strip" then
+						pathEnd = { x, z }
+					end
 					if drawing == "lines" and lines then
 						lines[#lines + 1] = { x, z }
 					end
@@ -184,11 +274,12 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 				end,
 				CallList = function(list)
 					listCalls[#listCalls + 1] = list
-					outlineAlpha = alpha
+					pathColors[#pathColors + 1] = color
 				end,
-				Color = function(_, _, _, a)
-					alpha = a
+				Color = function(red, green, blue)
+					color = { red, green, blue }
 				end,
+				Billboard = noop,
 				DrawGroundCircle = function()
 					circles = circles + 1
 				end,
@@ -212,7 +303,7 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 		select({ [LIGHTNING] = { 1 } })
 		draw()
 		local single = draw()
-		assert.are.equal(13, #single) -- 12 pulse bands and the outline
+		assert.are.equal(1, #single)
 		assert.are.equal(0, vertices)
 
 		local units = {}
@@ -247,11 +338,54 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 		local function aoeAlpha(units)
 			select({ [SCATTER_CANNON] = units })
 			draw()
-			return outlineAlpha
+			return blasts[1][2]
 		end
 		local near, far = aoeAlpha({ 1 }), aoeAlpha({ 2 })
 		assert.is_true(far < near)
+		assert.is_true(far > 0.5) -- still visible
 		assert.near(near, aoeAlpha({ 1, 2, 3 }), 1e-9)
+	end)
+
+	it("colors a missile's path by whether it lands, and ends it where the weapon reaches", function()
+		local DAMAGE, BLOCKED, GREY = { 1, 0.33, 0.25 }, { 1, 0.72, 0.1 }, { 0.72, 0.72, 0.72 }
+		select({ [ROCKET] = { 1 } })
+		local pathColor, finish, inRangeBlasts = drawPath()
+		assert.are.same(DAMAGE, pathColor)
+		assert.are.same({ 500, 500 }, finish)
+
+		groundHit = { 400, 60, 500 }
+		target = { 510, 10, 500 }
+		pathColor, finish = drawPath()
+		assert.are.same(BLOCKED, pathColor)
+		assert.are.same({ 400, 500 }, finish)
+
+		groundHit = nil
+		target = { 1500, 10, 500 }
+		local blastCount
+		pathColor, finish, blastCount = drawPath()
+		assert.are.same(GREY, pathColor)
+		assert.near(1100, finish[1], 1)
+		assert.are.equal(inRangeBlasts, blastCount) -- the unit will drive there, so the AoE stays at the cursor
+
+		select({ [SILO] = { 1 } })
+		pathColor, finish, blastCount = drawPath()
+		assert.are.same(GREY, pathColor)
+		assert.near(1100, finish[1], 1)
+		assert.are.equal(0, blastCount)
+	end)
+
+	it("colors the path by the kind of weapon", function()
+		select({ [EMP] = { 1 } })
+		assert.are.same({ 0.72, 0.84, 1 }, (drawPath()))
+		select({ [JUNO] = { 1 } })
+		assert.are.same({ 0.55, 1, 0.4 }, (drawPath()))
+	end)
+
+	it("draws no path once the command ends", function()
+		select({ [ROCKET] = { 1 } })
+		drawPath()
+		activeCommand = 0
+		assert.is_nil((drawPath()))
 	end)
 
 	it("traces the cursor once a frame", function()

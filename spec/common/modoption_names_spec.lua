@@ -16,12 +16,6 @@ local UNDECLARED = {
 	-- game_battle_royale.lua, a disabled work in progress
 	battle_royale_shrinktime = true,
 	battle_royale_starttime = true,
-	-- PvE spawners
-	playableraptors = true,
-	pve_rework = true,
-	raptor_swarmmode = true,
-	scav_swarmmode = true,
-	scavspawnarea = true,
 }
 
 local ALIASES = { "modOptions", "modoptions", "modOpts" }

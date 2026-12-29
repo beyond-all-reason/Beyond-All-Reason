@@ -1148,5 +1148,25 @@
     "signed_at": "2026-12-18T05:27:40.818Z",
     "source": "confirm-license-command",
     "derived_from": "bitmaps/default/BARshockwave1.tga"
+  },
+  {
+    "file": "bitmaps/groundfx/scavbossstararm.png",
+    "status": "confirmed",
+    "pr": 10597,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-28T14:43:26.889Z",
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-29T11:38:22.850Z"
+  },
+  {
+    "file": "bitmaps/groundfx/scavbossstarflow.png",
+    "status": "confirmed",
+    "pr": 10597,
+    "github_username": "Egzothicki",
+    "license": "LicenseRef-BAR-CLA-1.0",
+    "signed_at": "2026-12-28T14:43:26.889Z",
+    "source": "confirm-license-command",
+    "confirmed_at": "2026-12-29T11:38:22.850Z"
   }
 ]

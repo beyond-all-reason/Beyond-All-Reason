@@ -19,15 +19,6 @@ local economyScale = 1
 
 economyScale = math.min(5, (economyScale * 0.33) + 0.67)
 
-local teams = Spring.GetTeamList()
-local humanTeamCount = -1 -- starts at -1 to disregard gaia
-for _, teamID in ipairs(teams) do
-	local teamLuaAI = Spring.GetTeamLuaAI(teamID)
-	if not (teamLuaAI and string.find(teamLuaAI, "ScavengersAI")) then
-		humanTeamCount = humanTeamCount + 1
-	end
-end
-
 local difficultyParameters = {
 
 	[difficulties.veryeasy] = {
@@ -207,15 +198,6 @@ local tierConfiguration = { -- Double maxSquadSize for special squads
 }
 
 --local teamAngerEasementFB = 16
---teamAngerEasementFB = math.floor(teamAngerEasementFB / humanTeamCount)
-
--- if humanTeamCount == 1 then
--- 	teamAngerEasementFB = teamAngerEasementFB + 10
--- end
-
--- if humanTeamCount % 2 == 1 then
--- 	teamAngerEasementFB = teamAngerEasementFB + 6
--- end
 
 --local fBusterConfig = { --configures the anger levels certain tiers of frontbusters appear
 --	[1] = {minAnger = 1,  maxAnger = 20+teamAngerEasementFB},
@@ -231,12 +213,16 @@ local tierConfiguration = { -- Double maxSquadSize for special squads
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
 
+-- The units that send squads. minAnger and maxAnger are exclusive.
 local BurrowUnitsList = {
 	scavbeacon_t1_scav = { minAnger = tierConfiguration[1].minAnger, maxAnger = tierConfiguration[2].maxAnger },
 	scavbeacon_t2_scav = { minAnger = tierConfiguration[2].minAnger, maxAnger = tierConfiguration[3].maxAnger },
 	scavbeacon_t3_scav = { minAnger = tierConfiguration[3].minAnger, maxAnger = tierConfiguration[5].maxAnger },
 	scavbeacon_t4_scav = { minAnger = tierConfiguration[4].minAnger, maxAnger = tierConfiguration[7].maxAnger },
 }
+-- All of them: the first one that tech anger allows and that passes a roll against spawnChance of the difficulty is
+-- placed, so a later one comes less often.
+local burrowOrder = { "scavbeacon_t3_scav", "scavbeacon_t1_scav", "scavbeacon_t4_scav", "scavbeacon_t2_scav" }
 
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
@@ -400,7 +386,7 @@ local LandUnitsList = {
 			--Cortex
 			corshiva_scav = 4,
 			corkarg_scav = 4,
-			corthermite = 4,
+			corthermite_scav = 4,
 			corsok_scav = 2,
 			--Legion
 			legpede_scav = 1,
@@ -518,7 +504,6 @@ local LandUnitsList = {
 			--Armada
 
 			--Cortex
-			CorPrince_scav = 2,
 			--Legion
 			legsrailt4_scav = 2,
 		},
@@ -734,7 +719,7 @@ local SeaUnitsList = {
 			corroy_scav = 2,
 			corsnap_scav = 4,
 			--Legion
-			legnavyfrigate = 3,
+			legnavyfrigate_scav = 3,
 			legner_scav = 4,
 			legnavydestro_scav = 2,
 		},
@@ -762,7 +747,7 @@ local SeaUnitsList = {
 			--Cortex
 			corprince_scav = 2,
 			--Legion
-			leganavyartyship = 2,
+			leganavyartyship_scav = 2,
 		},
 		[7] = {
 			--Armada
@@ -772,7 +757,7 @@ local SeaUnitsList = {
 			coresuppt3_scav = 2,
 			corblackhy_scav = 3,
 			--Legion
-			leganavyflagship = 2,
+			leganavyflagship_scav = 2,
 		},
 	},
 	Support = {
@@ -804,7 +789,6 @@ local SeaUnitsList = {
 			--Legion
 			legah_scav = 2,
 			legmh_scav = 2,
-			leganavysub_scav = 2,
 		},
 		[4] = {
 			--Armada
@@ -838,7 +822,7 @@ local SeaUnitsList = {
 		[6] = {
 			--Armada
 			armexcalibur_scav = 1,
-			armseadeagon_scav = 1,
+			armseadragon_scav = 1,
 
 			--Cortex
 			coronager_scav = 1,
@@ -956,6 +940,23 @@ local SeaUnitsList = {
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
+if Spring.GetModOptions().unit_restrictions_nolrpc then
+	LandUnitsList.Assault[7].legelrpcmech_scav = nil
+end
+
+if Spring.GetModOptions().unit_restrictions_nonukes then
+	SeaUnitsList.Support[6].armseadragon_scav = nil
+	SeaUnitsList.Support[6].cordesolator_scav = nil
+end
+
+-- Either option takes the anti-nukes from the players, but not the ships.
+local hasNoAntiNukes = Spring.GetModOptions().unit_restrictions_nonukes
+	or Spring.GetModOptions().unit_restrictions_noantinuke
+if hasNoAntiNukes then
+	LandUnitsList.Support[6].armscab_scav = nil
+	LandUnitsList.Support[6].cormabm_scav = nil
+end
+
 if not Spring.GetModOptions().unit_restrictions_noair then
 	local t1landairconstructors = {
 		armca_scav = 2,
@@ -973,23 +974,23 @@ if not Spring.GetModOptions().unit_restrictions_noair then
 		corcsa_scav = 2,
 	}
 
-	table.append(LandUnitsList.Healer[2], table.copy(t1landairconstructors))
-	table.append(SeaUnitsList.Healer[2], table.copy(t1landairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[2], t1landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[2], t1landairconstructors)
 
-	table.append(LandUnitsList.Healer[3], table.copy(t1landairconstructors))
-	table.append(SeaUnitsList.Healer[3], table.copy(t1landairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[3], t1landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[3], t1landairconstructors)
 
-	table.append(LandUnitsList.Healer[4], table.copy(t2landairconstructors))
-	table.append(SeaUnitsList.Healer[4], table.copy(t2seaairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[4], t2landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[4], t2seaairconstructors)
 
-	table.append(LandUnitsList.Healer[5], table.copy(t2landairconstructors))
-	table.append(SeaUnitsList.Healer[5], table.copy(t2seaairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[5], t2landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[5], t2seaairconstructors)
 
-	table.append(LandUnitsList.Healer[6], table.copy(t2landairconstructors))
-	table.append(SeaUnitsList.Healer[6], table.copy(t2seaairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[6], t2landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[6], t2seaairconstructors)
 
-	table.append(LandUnitsList.Healer[7], table.copy(t2landairconstructors))
-	table.append(SeaUnitsList.Healer[7], table.copy(t2seaairconstructors))
+	table.mergeInPlace(LandUnitsList.Healer[7], t2landairconstructors)
+	table.mergeInPlace(SeaUnitsList.Healer[7], t2seaairconstructors)
 end
 
 local AirUnitsList = {
@@ -1112,7 +1113,7 @@ local AirUnitsList = {
 			corcut_scav = 2,
 			cortitan_scav = 2,
 
-			legatorpbomber = 2,
+			legatorpbomber_scav = 2,
 		},
 		[5] = {
 			armsfig_scav = 2,
@@ -1128,7 +1129,7 @@ local AirUnitsList = {
 			corcut_scav = 2,
 			cortitan_scav = 2,
 
-			legatorpbomber = 2,
+			legatorpbomber_scav = 2,
 		},
 		[6] = {
 			armsfig_scav = 2,
@@ -1144,7 +1145,7 @@ local AirUnitsList = {
 			corcut_scav = 2,
 			cortitan_scav = 2,
 
-			legatorpbomber = 2,
+			legatorpbomber_scav = 2,
 		},
 		[7] = {
 			--Armada
@@ -1166,7 +1167,7 @@ local AirUnitsList = {
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------
--- types: normal, antiair, nuke, lrpc
+-- types: normal, antiair, nuke, tacnuke, lrpc
 -- surfaces: land, sea, mixed
 -- don't put the same turret twice in here, ever.
 -- If you use fractions in spawnerPerWave, it becomes a percentage chance to spawn one.
@@ -1272,11 +1273,11 @@ local Turrets = {
 		corfdoom_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
 		coratl_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
 		corenaa_scav = { type = "antiair", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
-		corason_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 0.4 },
+		corason_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 1 },
 		armkraken_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
 		armfflak_scav = { type = "antiair", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
 		armatl_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 5 },
-		armason_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 0.4 },
+		armason_scav = { type = "normal", surface = "sea", spawnedPerWave = 0.1, maxExisting = 1 },
 		--T2 Radar/jam
 		corarad_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
 		corshroud_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
@@ -1350,12 +1351,12 @@ local Turrets = {
 		corint_scav = { type = "lrpc", surface = "land", spawnedPerWave = 0.25, maxExisting = 7 },
 		leglrpc_scav = { type = "lrpc", surface = "land", spawnedPerWave = 0.25, maxExisting = 7 },
 		--antinukes
-		armamd_scav = { type = "nuke", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
-		corfmd_scav = { type = "nuke", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
+		armamd_scav = { type = "nuke", isAntiNuke = true, surface = "land", spawnedPerWave = 1, maxExisting = 5 },
+		corfmd_scav = { type = "nuke", isAntiNuke = true, surface = "land", spawnedPerWave = 1, maxExisting = 5 },
 		--Tactical Weapons
-		cortron_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
-		armemp_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
-		legperdition_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
+		cortron_scav = { type = "tacnuke", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
+		armemp_scav = { type = "tacnuke", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
+		legperdition_scav = { type = "tacnuke", surface = "land", spawnedPerWave = 0.1, maxExisting = 2 },
 		--T2 AA
 		armmercury_scav = { type = "antiair", surface = "land", spawnedPerWave = 1, maxExisting = 2 },
 		corscreamer_scav = { type = "antiair", surface = "land", spawnedPerWave = 1, maxExisting = 2 },
@@ -1370,7 +1371,7 @@ local Turrets = {
 		armminivulc_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 3 },
 		corobligator_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 3 },
 		legministarfall_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 3 },
-		armbotrail_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 1 },
+		armbotrail_scav = { type = "lrpc", surface = "land", spawnedPerWave = 0.1, maxExisting = 1 },
 		--Eco
 		armafus_scav = { type = "normal", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
 		corafus_scav = { type = "normal", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
@@ -1415,6 +1416,8 @@ for tier, _ in pairs(Turrets) do
 			not scavTurrets[turret]
 			and not (Spring.GetModOptions().unit_restrictions_noair and turretInfo.type == "antiair")
 			and not (Spring.GetModOptions().unit_restrictions_nonukes and turretInfo.type == "nuke")
+			and not (hasNoAntiNukes and turretInfo.isAntiNuke)
+			and not (Spring.GetModOptions().unit_restrictions_notacnukes and turretInfo.type == "tacnuke")
 			and not (Spring.GetModOptions().unit_restrictions_nolrpc and turretInfo.type == "lrpc")
 		then
 			scavTurrets[turret] = {
@@ -1756,13 +1759,13 @@ scavBehaviours = {
 		[UnitDefNames.squadarmsptkt4_scav.id] = { distance = 500, chance = 0.1 },
 		[UnitDefNames.squadcorkarganetht4_scav.id] = { distance = 500, chance = 0.1 },
 
-		[UnitDefNames.scavengerbossv5.id] = {
+		[UnitDefNames.scavengerbossv5_scav.id] = {
 			distance = 750,
 			chance = 0.001,
 			teleport = true,
 			teleportcooldown = 70 - difficulty * 10,
 		},
-		[UnitDefNames.scavengerbossv4.id] = {
+		[UnitDefNames.scavengerbossv4_scav.id] = {
 			distance = 750,
 			chance = 0.001,
 			teleport = true,
@@ -2534,7 +2537,7 @@ addNewSquad({
 	minAnger = tierConfiguration[3].minAnger,
 	units = {
 		{ count = 20, unit = "armsfig_scav" },
-		{ count = 20, unit = "corsfix_scav" },
+		{ count = 20, unit = "corsfig_scav" },
 	},
 }) --T2 Fighters
 addNewSquad({
@@ -2651,7 +2654,7 @@ addNewSquad({
 	maxAnger = 1000,
 	units = {
 		{ count = 20, unit = "armsfig_scav" },
-		{ count = 20, unit = "corsfix_scav" },
+		{ count = 20, unit = "corsfig_scav" },
 	},
 }) --T2 Fighters
 
@@ -2780,7 +2783,7 @@ addNewSquad({
 	minAnger = tierConfiguration[6].minAnger,
 	units = {
 		{ count = 40, unit = "armsfig_scav" },
-		{ count = 40, unit = "corsfix_scav" },
+		{ count = 40, unit = "corsfig_scav" },
 	},
 }) --T2 Fighters
 addNewSquad({
@@ -2851,7 +2854,7 @@ addNewSquad({
 	minAnger = tierConfiguration[7].minAnger,
 	units = {
 		{ count = 80, unit = "armsfig_scav" },
-		{ count = 80, unit = "corsfix_scav" },
+		{ count = 80, unit = "corsfig_scav" },
 	},
 }) --T2 Fighters
 addNewSquad({
@@ -3060,54 +3063,223 @@ local airStartAnger = 0 -- needed for air waves to work correctly.
 if Spring.GetModOptions().unit_restrictions_noair then -- Disable air waves when No Air restriction is enabled
 	airStartAnger = 10000
 end
-local useScum = true -- Use scum as space where turrets can spawn (requires scum gadget from Beyond All Reason)
 local useWaveMsg = true -- Show dropdown message whenever new wave is spawning
 local spawnSquare = 90 -- size of the scav spawn square centered on the burrow
 local spawnSquareIncrement = 2 -- square size increase for each unit spawned
 local burrowSize = 144
 local bossFightWaveSizeScale = 100 -- Percentage
 local defaultScavFirestate = 3 -- 0 - Hold Fire | 1 - Return Fire | 2 - Fire at Will | 3 - Fire at everything
+-- How much of a dead player team is taken out of the team count:
+-- 0 = it still counts in full (the others pick up the slack), 1 = it no longer counts
+local teamDeathScaling = {
+	waves = 0, -- wave size, minimum and maximum units, burrow limit
+	limits = 1, -- turret limits, commander counts, minimum burrows during grace
+}
+-- A beacon that players destroy raises the aggression by angerBonus of the difficulty, any other building by this part of it
+local buildingAngerShare = 0
+local roundsAggression = true -- boss anger is rounded up: true with what aggression added to it, false before that is added
 
-local ecoBuildingsPenalty =
-	{ -- Additional boss hatch per second from eco buildup (for 60 minutes boss time. scales to boss time)
-		--[[
-	-- T1 Energy
-	[UnitDefNames["armsolar"].id] 	= 0.0000001,
-	[UnitDefNames["corsolar"].id] 	= 0.0000001,
-	[UnitDefNames["armwin"].id] 	= 0.0000001,
-	[UnitDefNames["corwin"].id] 	= 0.0000001,
-	[UnitDefNames["armtide"].id] 	= 0.0000001,
-	[UnitDefNames["cortide"].id] 	= 0.0000001,
-	[UnitDefNames["armadvsol"].id] 	= 0.000005,
-	[UnitDefNames["coradvsol"].id] 	= 0.000005,
+-- Where beacons are placed, by the mod option scav_scavstart, and turrets.
+-- The steps are done in order, each with that many random places, until one is flat, without units and as the step asks.
+-- area: "scum" and "spawnbox" can be anywhere on them, "startbox" is the start box that the host gave the scavengers.
+-- "spawnbox" is that box too, larger as burrowRules says. It is the whole map when the host chose "avoid", but not when
+-- "avoid" is used because the players do not choose their places in game.
+-- hideFrom: sensors of the players that must not see the place.
+-- ownLos: true when the scavengers must see the place, false when they must not, so that beacons spread out.
+local anySensor = { "los", "air", "radar" }
+local placement = {
+	initialbox = {
+		{ area = "spawnbox", tries = 1000, hideFrom = anySensor, ownLos = false },
+		{ area = "startbox", tries = 100 },
+	},
+	avoid = {
+		{ area = "spawnbox", tries = 100, hideFrom = anySensor },
+		{ area = "spawnbox", tries = 100, hideFrom = { "los", "air" } },
+		{ area = "spawnbox", tries = 100, hideFrom = { "los" } },
+	},
+	turret = {},
+}
+placement.alwaysbox = placement.initialbox
+placement.initialbox_post = placement.initialbox -- what "initialbox" turns into after the grace period
+-- A step ends with the first good place. When it is land for a turret of the sea, or the other way round, the next step
+-- tries again. Fewer steps with more tries would give more turrets of the surface that the scum has little of.
+for i = 1, 11 do
+	placement.turret[i] = { area = "scum", tries = 5, hideFrom = anySensor }
+end
 
-	-- T2 Energy
-	[UnitDefNames["armwint2"].id] 	= 0.000075,
-	[UnitDefNames["corwint2"].id] 	= 0.000075,
-	[UnitDefNames["armfus"].id] 	= 0.000125,
-	[UnitDefNames["armckfus"].id] 	= 0.000125,
-	[UnitDefNames["corfus"].id] 	= 0.000125,
-	[UnitDefNames["armuwfus"].id] 	= 0.000125,
-	[UnitDefNames["coruwfus"].id] 	= 0.000125,
-	[UnitDefNames["armageo"].id] 	= 0.000125,
-	[UnitDefNames["corageo"].id] 	= 0.000125,
-	[UnitDefNames["armafus"].id] 	= 0.0005,
-	[UnitDefNames["corafus"].id] 	= 0.0005,
+local burrowRules = {
+	-- By scav_scavstart: the spawnbox grows with tech anger, as if that was so many points higher. Without a number it does not.
+	spawnBoxLead = { initialbox = 15, initialbox_post = 15 },
+	neverOnScum = {}, -- by scav_scavstart: true keeps beacons off the scum all game, else they do so for most of the grace period
+	avoidsShores = true, -- true: a place that is partly land and partly sea, or in deadly water, is not taken
+	wholeMapDelay = 60, -- seconds without a place for the first beacon in the start box, then they come anywhere on the map as with "avoid"
+}
 
-	-- T1 Metal Makers
-	[UnitDefNames["armmakr"].id] 	= 0.00005,
-	[UnitDefNames["cormakr"].id] 	= 0.00005,
-	[UnitDefNames["armfmkr"].id] 	= 0.00005,
-	[UnitDefNames["corfmkr"].id] 	= 0.00005,
+local bossRules = {
+	isBurrow = true, -- true: squads come from a boss as from a beacon, and it counts as one
+	staggerDivisor = "root", -- the damage that staggers is divided by the square "root" of the number of bosses, or by their "count"
+	extraPerLoop = 1, -- more bosses each time an endless game starts over
+	earlySpawnDelay = 60, -- seconds after the grace period, from then on a boss also comes when one beacon or none is left
+	minionBursts = 0, -- how many times it calls minions at once, multiplied by bossSpawnMult of the difficulty
+}
 
-	-- T2 Metal Makers
-	[UnitDefNames["armmmkr"].id] 	= 0.0005,
-	[UnitDefNames["cormmkr"].id] 	= 0.0005,
-	[UnitDefNames["armuwmmm"].id] 	= 0.0005,
-	[UnitDefNames["coruwmmm"].id] 	= 0.0005,
-	]]
-		--
-	}
+local friendlyFire = true -- true: all scavengers can hurt each other, false: only those in ALLOWFRIENDLYFIRE hurt others
+local berserkSpread = 256 -- a BERSERK scavenger goes to a place this near to its enemy, along x and z
+
+-- The first type from the top that is off cooldown and passes a roll against spawnChance of the difficulty is the wave:
+-- the order matters, a lower row comes less often. When none passes, or a row leaves a field out, defaultWave counts.
+-- minAnger is exclusive: tech anger has to be above it.
+-- firstCooldown and cooldown count waves, until the type can come for the first time and until it can come again.
+-- A smaller waveTimeMultiplier brings the next wave sooner, waveSizeMultiplier is for the number of units.
+-- { low, high } is rolled for each wave, percentages and cooldowns in whole numbers, multipliers in tenths.
+local waveTypes = {
+	{
+		name = "airWave",
+		minAnger = airStartAnger,
+		firstCooldown = { 5, 15 },
+		cooldown = { 0, 10 },
+		waveSpecialPercentage = 0,
+		waveAirPercentage = 50,
+		waveSizeMultiplier = 2,
+		waveTimeMultiplier = 0.5,
+	},
+	{
+		name = "specialWave",
+		firstCooldown = { 5, 15 },
+		cooldown = { 0, 10 },
+		waveSpecialPercentage = 50,
+		waveAirPercentage = 0,
+	},
+	{
+		name = "basicWave",
+		firstCooldown = { 5, 15 },
+		cooldown = { 0, 10 },
+		waveSpecialPercentage = 0,
+		waveAirPercentage = 0,
+	},
+	{
+		name = "smallWave",
+		firstCooldown = { 5, 15 },
+		cooldown = { 0, 10 },
+		waveSizeMultiplier = 0.5,
+		waveTimeMultiplier = 0.5,
+	},
+	{
+		name = "largerWave",
+		firstCooldown = { 10, 30 },
+		cooldown = { 0, 25 },
+		waveSpecialPercentage = { 5, 40 },
+		waveAirPercentage = { 5, 20 },
+		waveSizeMultiplier = 1.5,
+		waveTimeMultiplier = 1.25,
+	},
+	{
+		name = "hugeWave",
+		firstCooldown = { 15, 50 },
+		cooldown = { 0, 50 },
+		waveSpecialPercentage = { 5, 25 },
+		waveAirPercentage = { 5, 15 },
+		waveSizeMultiplier = 3,
+		waveTimeMultiplier = 1.5,
+	},
+	{
+		name = "epicWave",
+		firstCooldown = { 20, 75 },
+		cooldown = { 0, 100 },
+		waveSpecialPercentage = { 5, 10 },
+		waveAirPercentage = { 5, 10 },
+		waveSizeMultiplier = 5,
+		waveTimeMultiplier = 2.5,
+	},
+}
+
+local waveRules = {
+	baseCooldown = { 0, 2 }, -- waves until any type can come again
+	-- without healerChance, a burrow that sends squads adds healers with the odds of spawnChance, once per wave
+	defaultWave = {
+		waveSpecialPercentage = { 5, 50 },
+		waveAirPercentage = { 10, 25 },
+		waveSizeMultiplier = 1,
+		waveTimeMultiplier = 1,
+	},
+	earlyWave = { -- instead of any wave type while tech anger is below belowAnger
+		belowAnger = tierConfiguration[2].minAnger,
+		multiplierPerAnger = 0.1, -- caps the size and time multipliers
+		waveSpecialPercentage = 0,
+		waveAirPercentage = 20,
+	},
+	offWave = { air = true, healers = true }, -- squads between the waves can be aircraft, and healers can come with them
+	earlyBasicSquads = true, -- one squad in 100 can be a super squad, also when it is a basic one
+	-- true: turrets and squads between the waves go by the tech anger of the last wave, false: by that of now
+	keepsWaveAnger = true,
+}
+
+-- What a squad does. A unit named by several rows has the role of the last one. units, regroup and finishesOrders can be
+-- left out.
+-- order: MOVE runs past enemies, FIGHT stops for them, HEAL resurrects, captures and repairs before it fights
+-- (squadOrders in luarules/pve/squads.lua).
+-- target: "squad" goes where its squad goes, "random" to another place with every order.
+-- life: waves until the squad is removed, longer when it is fighting then.
+-- regroup: this share of the squads gathers whenever they got scattered.
+-- finishesOrders: with a new target, the squad goes on with its orders until one of its units is idle.
+local spawnTimeMult = Spring.GetModOptions().scav_spawntimemult
+local squadRoles = {
+	{ name = "raid", order = "MOVE", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = 1 },
+	{ name = "assault", order = "FIGHT", target = "squad", life = math.ceil(10 * spawnTimeMult), regroup = 1 },
+	{
+		name = "artillery",
+		units = scavBehaviours.ARTILLERY,
+		order = "FIGHT",
+		target = "squad",
+		life = math.ceil(10 * spawnTimeMult),
+		finishesOrders = true,
+	},
+	{
+		name = "aircraft",
+		units = "canFly",
+		order = "FIGHT",
+		target = "random",
+		life = math.ceil(100 * spawnTimeMult),
+		finishesOrders = true,
+	},
+	{
+		name = "kamikaze",
+		units = scavBehaviours.KAMIKAZE,
+		order = "MOVE",
+		target = "squad",
+		life = math.ceil(100 * spawnTimeMult),
+		finishesOrders = true,
+	},
+	{ -- after the aircraft, so that flying constructors heal
+		name = "healer",
+		units = scavBehaviours.HEALER,
+		order = "HEAL",
+		target = "random",
+		life = math.ceil(20 * spawnTimeMult),
+		finishesOrders = true,
+	},
+	{
+		name = "roamer",
+		units = scavBehaviours.ALWAYSMOVE,
+		order = "MOVE",
+		target = "random",
+		life = math.ceil(10 * spawnTimeMult),
+	},
+}
+local squadRoleOdds = { raid = 60, assault = 40 } -- squads of units that no row names
+local loneRoleOdds = { raid = 100 } -- the same for units without a squad
+local randomTargetSpread = 256 -- a unit with a random target goes to a place this near to it, along x and z
+
+-- Squads go for buildings, all with the same odds, never for walls.
+local targetWeights = {}
+for unitDefID, unitDef in ipairs(UnitDefs) do
+	if not unitDef.canMove and not unitDef.modCategories.object and not unitDef.customParams.objectify then
+		targetWeights[unitDefID] = 1
+	end
+end
+-- But one of highValueTargets is picked with this chance for each of them that stands, up to the maximum.
+local highValueChance = 0.15
+local highValueChanceMax = 0.75
 
 local highValueTargetsNames = { -- Priority targets for Scav. Must be immobile to prevent issues.
 	-- T2 Energy
@@ -3117,10 +3289,12 @@ local highValueTargetsNames = { -- Priority targets for Scav. Must be immobile t
 	armfus = true,
 	armckfus = true,
 	corfus = true,
+	legfus = true,
 	armuwfus = true,
 	coruwfus = true,
 	armageo = true,
 	corageo = true,
+	legageo = true,
 	armafus = true,
 	corafus = true,
 	legafus = true,
@@ -3139,12 +3313,15 @@ local highValueTargetsNames = { -- Priority targets for Scav. Must be immobile t
 	-- T2 Metal Extractors
 	cormoho = true,
 	armmoho = true,
+	legmoho = true,
 	-- Nukes
 	corsilo = true,
 	armsilo = true,
+	legsilo = true,
 	-- Antinukes
 	armamd = true,
 	corfmd = true,
+	legabm = true,
 }
 -- convert unitname -> unitDefID
 local highValueTargets = {}
@@ -3161,13 +3338,12 @@ highValueTargetsNames = nil
 
 local config =
 	{ -- Don't touch this! ---------------------------------------------------------------------------------------------------------------------------------------------
-		useScum = useScum,
 		difficulty = difficulty,
 		difficulties = difficulties,
 		burrowUnitsList = BurrowUnitsList, -- burrow unit name
+		burrowOrder = burrowOrder,
 		scavSpawnMultiplier = Spring.GetModOptions().scav_spawncountmult,
 		burrowSpawnType = Spring.GetModOptions().scav_scavstart,
-		swarmMode = Spring.GetModOptions().scav_swarmmode,
 		spawnSquare = spawnSquare,
 		spawnSquareIncrement = spawnSquareIncrement,
 		scavTurrets = table.copy(scavTurrets),
@@ -3179,10 +3355,26 @@ local config =
 		burrowSize = burrowSize,
 		squadSpawnOptionsTable = squadSpawnOptionsTable,
 		airStartAnger = airStartAnger,
-		ecoBuildingsPenalty = ecoBuildingsPenalty,
+		waveTypes = waveTypes,
+		waveRules = waveRules,
+		squadRoles = squadRoles,
+		squadRoleOdds = squadRoleOdds,
+		loneRoleOdds = loneRoleOdds,
+		randomTargetSpread = randomTargetSpread,
+		targetWeights = targetWeights,
 		highValueTargets = highValueTargets,
+		highValueChance = highValueChance,
+		highValueChanceMax = highValueChanceMax,
 		bossFightWaveSizeScale = bossFightWaveSizeScale,
 		defaultScavFirestate = defaultScavFirestate,
+		teamDeathScaling = teamDeathScaling,
+		buildingAngerShare = buildingAngerShare,
+		roundsAggression = roundsAggression,
+		placement = placement,
+		burrowRules = burrowRules,
+		bossRules = bossRules,
+		friendlyFire = friendlyFire,
+		berserkSpread = berserkSpread,
 		tierConfiguration = tierConfiguration,
 		economyScale = economyScale,
 	}

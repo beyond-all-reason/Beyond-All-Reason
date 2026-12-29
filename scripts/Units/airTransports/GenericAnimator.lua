@@ -133,6 +133,7 @@ function GenericAnimator.Killed(severity)
 			spSetUnitRulesParam(passengerID, "inLoadAnim", 0, ALLIED_READ)
 			spSetUnitRulesParam(passengerID, "inUnloadAnim", 0, ALLIED_READ)
 			TransportAPI.EnablePassenger(passengerID) -- undo DisablePassenger of a load or unload in progress
+			TransportAnimator.RestorePassengerCollisions(passengerData)
 			spSetUnitRadiusAndHeight(passengerID, passengerData.radius, passengerData.height)
 			spSetUnitPhysicalStateBit(passengerID, 128 + 512) -- PSTATE_BIT_FLYING | PSTATE_BIT_SKIDDING (matches engine ReleasePassengers releaseHeld path)
 		end

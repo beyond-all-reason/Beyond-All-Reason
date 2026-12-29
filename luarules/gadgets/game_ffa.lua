@@ -84,6 +84,24 @@ if gadgetHandler:IsSyncedCode() then
 		droppedTeam[teamID] = nil
 	end
 
+	-- SimpleAI plays for an AI without its host. That team stays, unless its side had players and lost them all.
+	-- The Take Manager sets both tables.
+	local function staysWithoutHost(teamID)
+		if not (GG.playingAiTeams and GG.playingAiTeams[teamID]) then
+			return false
+		end
+		if GG.playsWithoutHost[teamID] then
+			return true
+		end
+		local allyTeamID = select(6, Spring.GetTeamInfo(teamID, false))
+		for _, teammateID in ipairs(Spring.GetTeamList(allyTeamID)) do
+			if #GetPlayerList(teammateID, true) > 0 then
+				return true
+			end
+		end
+		return false
+	end
+
 	function gadget:GameFrame(gameFrame)
 		if gameFrame == leaveWreckageFromFrame then
 			GG.wipeoutWithWreckage = leaveWreckage
@@ -128,6 +146,7 @@ if gadgetHandler:IsSyncedCode() then
 					allResigned = false
 					noneControlling = noneControlling
 						and not select(2, GetPlayerInfo(teamInfo[teamID].hostingPlayerID, false))
+						and not staysWithoutHost(teamID)
 				end
 
 				-- a player can be moved onto the team later in the game
