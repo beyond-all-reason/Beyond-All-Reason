@@ -27,6 +27,21 @@ local function countCrossings(threshold, lastProgress, progress, completed)
 	return (lastProgress < threshold and 1 or 0) + (threshold <= progress and 1 or 0)
 end
 
+local function updateUnitProgress(condition, context, unitID, state)
+	local parameters = condition.parameters
+	local _, _, progress = Spring.GetUnitStockpile(unitID)
+	progress = progress or 0
+	local crossingCount = countCrossings(parameters.progress, state.progress, progress, state.completed)
+	state.progress = progress
+	state.completed = false
+
+	if crossingCount > 0 and context.IsUnitIncluded(unitID, parameters) then
+		for _ = 1, crossingCount do
+			context.ActivateTrigger(condition)
+		end
+	end
+end
+
 return {
 	type = 'StockpileProgress',
 	kind = ConditionKinds.Event,
@@ -45,19 +60,8 @@ return {
 				return
 			end
 
-			local parameters = condition.parameters
 			for unitID, state in pairs(unitStates) do
-				local _, _, progress = Spring.GetUnitStockpile(unitID)
-				progress = progress or 0
-				local crossingCount = countCrossings(parameters.progress, state.progress, progress, state.completed)
-				state.progress = progress
-				state.completed = false
-
-				if crossingCount > 0 and context.IsUnitIncluded(unitID, parameters) then
-					for _ = 1, crossingCount do
-						context.ActivateTrigger(condition)
-					end
-				end
+				updateUnitProgress(condition, context, unitID, state)
 			end
 		end,
 
