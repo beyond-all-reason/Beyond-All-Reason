@@ -7,6 +7,8 @@ local ALL_FILES = {
 	"levels.lua",
 	"defs.lua",
 	"orders.lua",
+	"sight.lua",
+	"targets.lua",
 	"army.lua",
 	"commander.lua",
 	"builders.lua",

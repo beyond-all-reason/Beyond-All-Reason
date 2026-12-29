@@ -6,8 +6,7 @@ local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 local SLOT_FRAMES = 15
 local HUMAN_TEAM = 2
 local CONSTRUCTOR, SOLAR, TANK, MEX, ADVANCED_MEX = 1, 2, 3, 4, 5
-local ARMY_RANGE = 2000
-local CMD_FIGHT = 16
+local CMD_MOVE = 10
 
 -- With only the 45th tested position free, a search asks 95 times. With the 10 of a project itself that uses up a frame.
 local LONG_SEARCH = 45
@@ -22,10 +21,7 @@ local LONG_SEARCH = 45
 ---@field builders integer[] those that got a build order in this frame
 ---@field orders { x: number, team: integer, slotTeam: integer }[] build orders
 ---@field projects integer
----@field armySearches integer
----@field enemy integer? the one that army units find
----@field enemyDistance number from every unit
----@field sent integer[] army units that got an order
+---@field sent integer[] army units that were sent to where they gather, and stand idle again at once
 
 ---@class SimpleAIBudgetGame : SimpleAISpecGame
 ---@field ai SimpleAIContext
@@ -36,8 +32,7 @@ local LONG_SEARCH = 45
 ---@return SimpleAIBudgetGame game
 local function newGame(teams, freeAt)
 	local world = { units = {}, freeAt = freeAt or LONG_SEARCH, tests = 0, blocked = {}, queries = 0, radii = {} }
-	world.builders, world.orders, world.projects, world.armySearches = {}, {}, 0, 0
-	world.sent, world.enemyDistance = {}, math.huge
+	world.builders, world.orders, world.projects, world.sent = {}, {}, 0, {}
 	local game ---@type SimpleAIBudgetGame
 
 	local function unitsWhere(test)
@@ -100,10 +95,7 @@ local function newGame(teams, freeAt)
 			GetUnitIsStunned = function()
 				return false
 			end,
-			GetUnitNearestEnemy = function(_, radius)
-				world.armySearches = world.armySearches + (radius == ARMY_RANGE and 1 or 0)
-				return radius >= world.enemyDistance and world.enemy or nil
-			end,
+			GetUnitNearestEnemy = function() end,
 			GetTeamResources = function(_, resource)
 				return resource == "energy" and 0 or 500, 1000, 0, 0
 			end,
@@ -135,8 +127,7 @@ local function newGame(teams, freeAt)
 				return not world.blocked[x] and world.tests >= world.freeAt and 2 or 0
 			end,
 			GiveOrderToUnit = function(unitID, cmdID, params)
-				if cmdID == CMD_FIGHT then
-					world.units[unitID].commands = 1
+				if cmdID == CMD_MOVE then
 					world.sent[#world.sent + 1] = unitID
 				elseif (cmdID or 0) < 0 then
 					local unit = world.units[unitID]
@@ -161,6 +152,7 @@ local function newGame(teams, freeAt)
 	for _, defID in ipairs({ CONSTRUCTOR, SOLAR, TANK, MEX, ADVANCED_MEX }) do
 		ai.minGroundHeight[defID], ai.maxGroundHeight[defID] = -math.huge, math.huge
 		ai.maxWeaponRange[defID] = 0
+		ai.threat[defID], ai.standsOnLand[defID] = 0, true
 	end
 	local options = { generators = { SOLAR } }
 	for _, kind in ipairs({
@@ -238,7 +230,7 @@ describe("SimpleAI's budget for a frame", function()
 		end
 	end)
 
-	it("counts projects that ask nothing, too", function()
+	it("counts projects that ask nothing, and each step of a scan as much as one of them", function()
 		local world, game = newGame({ [0] = "SimpleAI" })
 		addUnits(world, 1, 300, CONSTRUCTOR, 0)
 		game.ai.BuildOptions[CONSTRUCTOR].generators = {}
@@ -247,7 +239,8 @@ describe("SimpleAI's budget for a frame", function()
 		for frame = 1, 5 do
 			world.projects = 0
 			runFrames(world, game, frame, frame)
-			assert.are.equal(10, world.projects)
+			-- Without a unit to read the scan has two steps, and the next one comes 60 frames later.
+			assert.are.equal(frame <= 2 and 9 or 10, world.projects)
 		end
 	end)
 
@@ -425,73 +418,25 @@ describe("SimpleAI's budget for a frame", function()
 		assert.are.same({ { 4 }, { 3 }, { 2 }, { 1 } }, runFrames(world, game, 4 * SLOT_FRAMES, 4 * SLOT_FRAMES + 3))
 	end)
 
-	it("sends eight army units", function()
-		local world, game = newGame({ [0] = "SimpleAI", [HUMAN_TEAM] = "" })
-		addUnits(world, 1, 200, TANK, 0)
-		addUnits(world, 900, 900, TANK, HUMAN_TEAM)
-		world.enemy, world.enemyDistance = 900, 1000
-		game.gadget:Initialize()
-		for frame = 0, SLOT_FRAMES - 1 do
-			world.sent = {}
-			runFrames(world, game, frame, frame)
-			assert.are.equal(8, #world.sent)
-		end
-	end)
-
-	it("lets every idle army unit look for enemies in each turn, however many there are", function()
+	it("sends eight army units, and in the next turns the rest of 300 idle ones", function()
 		local world, game = newGame({ [0] = "SimpleAI" })
 		addUnits(world, 1, 300, TANK, 0)
 		game.gadget:Initialize()
-		for turn = 0, 1 do
-			world.armySearches = 0
-			runFrames(world, game, turn * SLOT_FRAMES, (turn + 1) * SLOT_FRAMES - 1)
-			assert.are.equal(300, world.armySearches)
-		end
-	end)
-
-	it("sends the army units that the attack on the whole map had to leave behind in the next turns", function()
-		local world, game = newGame({ [0] = "SimpleAI", [HUMAN_TEAM] = "" })
-		addUnits(world, 1, 300, TANK, 0)
-		addUnits(world, 900, 900, TANK, HUMAN_TEAM)
-		world.enemy, world.enemyDistance = 900, 5000
-		game.gadget:Initialize()
-		local sent = {}
-		for turn = 0, 3 do
+		local sent, timesSent = {}, {}
+		for frame = 0, 4 * SLOT_FRAMES - 1 do
 			world.sent = {}
-			runFrames(world, game, turn * SLOT_FRAMES, (turn + 1) * SLOT_FRAMES - 1)
-			sent[turn + 1] = #world.sent
+			runFrames(world, game, frame, frame)
+			assert.is_true(#world.sent <= 8)
+			local turn = math.floor(frame / SLOT_FRAMES) + 1
+			sent[turn] = (sent[turn] or 0) + #world.sent
+			for _, unitID in ipairs(world.sent) do
+				timesSent[unitID] = (timesSent[unitID] or 0) + 1
+			end
 		end
 		assert.are.same({ 120, 120, 60, 0 }, sent)
-		world.units[1].commands = 0
-		runFrames(world, game, 4 * SLOT_FRAMES, 5 * SLOT_FRAMES - 1)
-		assert.are.equal(0, world.units[1].commands) -- the attack is over
-	end)
-
-	it("does not begin an attack on the whole map for units that answer a close enemy later", function()
-		local world, game = newGame({ [0] = "SimpleAI", [HUMAN_TEAM] = "" })
-		addUnits(world, 1, 150, TANK, 0)
-		addUnits(world, 900, 900, TANK, HUMAN_TEAM)
-		world.enemy, world.enemyDistance = 900, 1000
-		game.gadget:Initialize()
-		runFrames(world, game, SLOT_FRAMES, 2 * SLOT_FRAMES - 1)
-		assert.are.equal(120, #world.sent)
-		world.enemyDistance = 5000
-		runFrames(world, game, 2 * SLOT_FRAMES, 3 * SLOT_FRAMES - 1)
-		assert.are.equal(120, #world.sent)
-	end)
-
-	it("starts no project beside eight army units that look across the whole map", function()
-		local world, game = newGame({ [0] = "SimpleAI" }, 1)
-		addUnits(world, 1, 1, CONSTRUCTOR, 0)
-		addUnits(world, 2, 136, TANK, 0)
-		addUnits(world, 201, 240, SOLAR, 0)
-		game.gadget:Initialize()
-		runFrames(world, game, 0, SLOT_FRAMES - 2)
-		-- The builder comes last in the turn. The first turn is the one with the attack from afar.
-		assert.are.same({ {}, { 1 } }, runFrames(world, game, SLOT_FRAMES - 1, SLOT_FRAMES))
-		world.units[1].commands = 0
-		runFrames(world, game, SLOT_FRAMES + 1, 2 * SLOT_FRAMES - 2)
-		assert.are.same({ { 1 } }, runFrames(world, game, 2 * SLOT_FRAMES - 1, 2 * SLOT_FRAMES - 1))
+		for unitID = 1, 300 do
+			assert.are.equal(1, timesSent[unitID])
+		end
 	end)
 
 	it("ends a long search at the end of a circle, and goes on there in the next visit", function()
@@ -507,21 +452,30 @@ describe("SimpleAI's budget for a frame", function()
 		end
 	end)
 
-	it("tries twelve places next to the unit that a building is for, before the circles and only once", function()
+	it("tries twelve places next to the units that a building is for, before the circles and only once", function()
 		local world, game = newGame({ [0] = "SimpleAI" }, 12)
 		addUnits(world, 1, 1, CONSTRUCTOR, 0)
 		addUnits(world, 101, 101, SOLAR, 0)
-		addUnits(world, 102, 102, SOLAR, 0, 6000)
+		addUnits(world, 102, 103, SOLAR, 0, 6000)
 		game.ai.slotTeamID, game.ai.slotUnits = 0, { 1 }
-		assert.are.same({ true, true }, { game.ai.SimpleBuildOrder(1, SOLAR, nil, 102) })
+		assert.are.same({ true, true }, { game.ai.SimpleBuildOrder(1, SOLAR, nil, { 102, 103 }) })
 		assert.is_true(math.abs(world.orders[1].x - 6000) < 200)
 		assert.are.same({}, world.radii)
 
 		world.tests, world.freeAt = 0, math.huge
-		assert.is_false(game.ai.SimpleBuildOrder(1, SOLAR, nil, 102))
+		assert.is_false(game.ai.SimpleBuildOrder(1, SOLAR, nil, { 102 }))
 		assert.are.same({ 300, 600, 900, 1200 }, world.radii)
-		assert.is_false(game.ai.SimpleBuildOrder(1, SOLAR, nil, 102))
+		assert.is_false(game.ai.SimpleBuildOrder(1, SOLAR, nil, { 102 }))
 		assert.are.equal(1500, world.radii[5])
+	end)
+
+	it("begins with the circles when there is no such unit", function()
+		local world, game = newGame({ [0] = "SimpleAI" }, 1)
+		addUnits(world, 1, 1, CONSTRUCTOR, 0)
+		addUnits(world, 101, 101, SOLAR, 0)
+		game.ai.slotTeamID, game.ai.slotUnits = 0, { 1 }
+		assert.is_true(game.ai.SimpleBuildOrder(1, SOLAR, nil, {}))
+		assert.are.same({ 300 }, world.radii)
 	end)
 end)
 

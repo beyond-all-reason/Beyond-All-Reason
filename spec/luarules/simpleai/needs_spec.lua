@@ -31,7 +31,7 @@ local BASE = { FACTORY, MEX, MEX, MEX, RADAR }
 ---@field isSearching boolean? the search for a place goes on at the next visit
 ---@field isAcrossShore boolean? the only place is there, so the builder walks to it first
 ---@field onSearch fun()? runs at each search for a place
----@field near integer? the unit that the last building should be next to
+---@field near integer[]? the units that the last building should be next to
 ---@field slipRoll integer
 ---@field pauseRoll integer percent
 ---@field draws integer
@@ -203,11 +203,28 @@ describe("SimpleAI's needs", function()
 	it("send the construction turret next to the main factory, and nothing else", function()
 		local world = newWorld({ metal = 8.1, energy = 900 })
 		assert.are.equal(NANO_TURRET, projectOf(world))
-		assert.are.equal(FACTORY_ID, world.near)
+		assert.are.same({ FACTORY_ID }, world.near)
 		addUnits(world, NANO_TURRET, 1, BUILDER_ID)
 		world.team.radars = 0
 		assert.are.equal(RADAR, projectOf(world))
 		assert.is_nil(world.near)
+	end)
+
+	it("send a turret, but no radar, next to the units within 600 of an alarm that the team reacts to", function()
+		for _, case in ipairs({
+			{ team = { armyMetalBuilt = 100 }, answerAt = 15, expected = TURRET, near = { 101, 102, 103, 104 } },
+			{ team = { armyMetalBuilt = 100 }, answerAt = 16, expected = TURRET },
+			{ team = { radars = 0 }, answerAt = 15, expected = RADAR },
+		}) do
+			local world = newWorld({ team = case.team })
+			world.game.units[BUILDER_ID].commands = 1
+			runTurns(world, 1)
+			-- The base stands at 1100 to 1500, 1000, and an enemy next to it.
+			world.game.units[900] = { defID = TURRET, team = 1, x = 1500, z = 1400 }
+			world.ai.armies[0].alarm = { x = 1500, z = 1500, strength = 100, answerAt = case.answerAt, last = 0 }
+			assert.are.equal(case.expected, projectOf(world))
+			assert.are.same(case.near, world.near)
+		end
 	end)
 
 	it("add generators while little energy is in stock, whatever the income, with one builder on the way", function()
@@ -581,7 +598,7 @@ describe("SimpleAI's pauses", function()
 		assert.are.equal(45, pauseOf({ level = "normal" }, 100))
 		assert.are.equal(30, pauseOf({ level = "normal" }, 70)) -- 31 frames without the half turn before the first visit
 		assert.are.equal(60, pauseOf({ level = "normal" }, 130))
-		assert.are.equal(180, pauseOf({ level = "easy" }, 100))
+		assert.are.equal(300, pauseOf({ level = "easy" }, 100))
 	end)
 
 	it("are over at the first visit when the turns of many teams last longer", function()
@@ -589,7 +606,7 @@ describe("SimpleAI's pauses", function()
 		for teamID = 0, 7 do
 			teams[teamID] = "SimpleAI"
 		end
-		for level, turns in pairs({ normal = 1, easy = 2 }) do
+		for level, turns in pairs({ normal = 1, easy = 3 }) do
 			local world = newWorld({ level = level, teams = teams })
 			runTurns(world, 8 * turns - 8)
 			assert.is_nil(lastOrder(world, BUILDER_ID))
@@ -676,21 +693,26 @@ describe("SimpleAI's searches for a place", function()
 end)
 
 describe("SimpleAI's builders without a need", function()
-	it("reclaim or repair once where a building was lost, by the metal in stock", function()
+	---@return SimpleAIAlarm
+	local function pastAlarm(last)
+		return { x = 1700, z = 1800, strength = 100, answerAt = last, last = last }
+	end
+
+	it("reclaim or repair once where the last alarm was, by the metal in stock", function()
 		for stock, expected in pairs({ [490] = RECLAIM, [510] = REPAIR }) do
 			local world = newWorld({ builders = { CONSTRUCTOR, CONSTRUCTOR } })
 			world.game.resources[0].metal.stock = stock
-			world.team.lostBuilding = { x = 1700, z = 1800, frame = 0 }
+			world.team.pastAlarm = pastAlarm(0)
 			world.game.units[2].commands = 1
 			assert.are.equal(-expected, projectOf(world, 1))
 			assert.are.same({ 1700, 50, 1800, 1000 }, lastOrder(world, 1).params)
 			assert.are.equal(-GUARD, projectOf(world, 2))
-			assert.is_nil(world.team.lostBuilding)
+			assert.is_nil(world.team.pastAlarm)
 		end
 	end)
 
 	it("end that after 900 frames", function()
-		local world = newWorld({ team = { lostBuilding = { x = 1700, z = 1800, frame = 0 } } })
+		local world = newWorld({ team = { pastAlarm = pastAlarm(0) } })
 		assert.are.equal(-REPAIR, projectOf(world))
 		runTurns(world, 59)
 		assert.are.equal(REPAIR, lastOrder(world, BUILDER_ID).cmdID)
@@ -700,16 +722,15 @@ describe("SimpleAI's builders without a need", function()
 
 	it("do not go there after 5400 frames", function()
 		for age, expected in pairs({ [5399] = -REPAIR, [5400] = -GUARD }) do
-			local world = newWorld({ team = { lostBuilding = { x = 1700, z = 1800, frame = -age } } })
+			local world = newWorld({ team = { pastAlarm = pastAlarm(-age) } })
 			assert.are.equal(expected, projectOf(world))
 		end
 	end)
 
 	it("do not go there as a commander", function()
-		local world =
-			newWorld({ builders = { COMMANDER }, team = { lostBuilding = { x = 1700, z = 1800, frame = 0 } } })
+		local world = newWorld({ builders = { COMMANDER }, team = { pastAlarm = pastAlarm(0) } })
 		assert.are.equal(-GUARD, projectOf(world))
-		assert.is_not_nil(world.team.lostBuilding)
+		assert.is_not_nil(world.team.pastAlarm)
 	end)
 
 	for name, builderDefID in pairs({ constructor = CONSTRUCTOR, commander = COMMANDER }) do

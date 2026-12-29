@@ -54,8 +54,7 @@ local BUDGET = {
 	QUERIES = 100, -- a project that has begun is finished, so a frame can go over it by one project
 	FIRST_ORDER = 20,
 	PROJECT = 10, -- besides its queries
-	ARMY_ORDERS = 8,
-	FAR_SEARCH = 25, -- of an army unit for the nearest enemy on the whole map
+	ARMY_ORDERS = 8, -- counted apart from the queries
 }
 
 -- The free resources of a cheating team, which it gets while it has less than FILLED of its storage.
@@ -119,6 +118,8 @@ ai.SetCallIns = SetCallIns
 require("luarules/simpleai/levels")(ai)
 require("luarules/simpleai/defs")(ai)
 require("luarules/simpleai/orders")(ai)
+require("luarules/simpleai/sight")(ai)
+require("luarules/simpleai/targets")(ai)
 require("luarules/simpleai/army")(ai)
 require("luarules/simpleai/commander")(ai)
 require("luarules/simpleai/builders")(ai)
@@ -139,7 +140,7 @@ local canFly, cloaksWhenFinished = ai.canFly, ai.cloaksWhenFinished
 local AddUnit, ForgetUnit, CountUnits = ai.AddUnit, ai.ForgetUnit, ai.CountUnits
 local CountUnit, CountCommander = ai.CountUnit, ai.CountCommander
 local RandomOwnBuilding, NoticeAircraft, AnswerAirAttack = ai.RandomOwnBuilding, ai.NoticeAircraft, ai.AnswerAirAttack
-local FireManualWeapon, SendArmyUnit, NeedsArmyOrder = ai.FireManualWeapon, ai.SendArmyUnit, ai.NeedsArmyOrder
+local FireManualWeapon, VisitArmyUnit, NoticeLoss = ai.FireManualWeapon, ai.VisitArmyUnit, ai.NoticeLoss
 local CloakCommander, CareForCommander = ai.CloakCommander, ai.CareForCommander
 local DefendConstructor, StartNanoTurret = ai.DefendConstructor, ai.StartNanoTurret
 local ReleaseStuckBuilder, ForgetSpotsNear = ai.ReleaseStuckBuilder, ai.ForgetSpotsNear
@@ -228,11 +229,10 @@ local function VisitUnit(unitID)
 		return -- other orders from its next visit on, a new building in the same frame would cost too much
 	end
 
-	if SimpleManualFireDefs[unitDefID] and not SimpleCommanderDefs[unitDefID] then
-		FireManualWeapon(unitID, SimpleManualFireDefs[unitDefID])
-	end
-
-	if SimpleConstructorDefs[unitDefID] and spGetUnitIsBeingBuilt(unitID) then
+	local manualFire = not SimpleCommanderDefs[unitDefID] and SimpleManualFireDefs[unitDefID]
+	if manualFire and FireManualWeapon(unitID, manualFire) then
+		return -- another order would replace the shot
+	elseif SimpleConstructorDefs[unitDefID] and spGetUnitIsBeingBuilt(unitID) then
 		return -- its plan would keep the other builders from that need long before it can start
 	elseif SimpleCommanderDefs[unitDefID] or SimpleConstructorDefs[unitDefID] then
 		ReleaseStuckBuilder(unitID)
@@ -250,16 +250,8 @@ local function VisitUnit(unitID)
 		if spGetUnitCommandCount(unitID) == 0 then
 			StartNanoTurret(unitID)
 		end
-	elseif SimpleUndefinedUnitDefs[unitDefID] and NeedsArmyOrder(unitID, unitDefID) then
-		if ai.armyOrdersLeft > 0 then
-			ai.queriesLeft = ai.queriesLeft - (ai.slotAttacksFar and BUDGET.FAR_SEARCH or 0)
-			SendArmyUnit(unitID, unitDefID, slotTeamID)
-			-- A search that found no enemy does not count. The same idle units come first in every turn, and would keep the
-			-- others from theirs.
-			ai.armyOrdersLeft = ai.armyOrdersLeft - (spGetUnitCommandCount(unitID) > 0 and 1 or 0)
-		elseif ai.slotAttacksFar then
-			teams[slotTeamID].attacksFarAgain = true
-		end
+	elseif SimpleUndefinedUnitDefs[unitDefID] then
+		VisitArmyUnit(unitID, unitDefID, slotTeamID)
 	end
 end
 
@@ -296,15 +288,12 @@ local function StartSlot(n)
 	ai.slotFrame = n
 	ai.slotUnits = spGetTeamUnits(teamID)
 	slotSweep = newSweep("SimpleAI", SLOT_FRAMES)
-	ai.slotAllUnits = nil
-	local team = teams[teamID]
-	ai.slotAttacksFar = team.attacksFarAgain or n % 3600 < ai.turnFrames
-	team.attacksFarAgain = false
 
 	local lookout = #ai.slotUnits > 0 and RandomOwnBuilding(10)
 	if lookout then
 		NoticeAircraft(teamID, spGetUnitNearestEnemy(lookout, ai.ANTI_AIR.BASE_SIGHT_RANGE, true))
 	end
+	ai.PlanArmy(teamID)
 end
 
 local function SetStates(unitID)
@@ -387,6 +376,7 @@ function gadget:GameFrame(n)
 	end
 	firstOrders.left = firstOrders.UNITS_PER_FRAME
 	ai.queriesLeft, ai.armyOrdersLeft = BUDGET.QUERIES, BUDGET.ARMY_ORDERS
+	ai.StepScan(n)
 	-- The last team can be released earlier in the frame.
 	if n % SLOT_FRAMES == 0 and ai.SimpleAITeamIDsCount > 0 then
 		StartSlot(n)
@@ -427,6 +417,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, _, attackerDefID, att
 		return
 	end
 	RememberLoss(unitID, unitDefID, unitTeam)
+	NoticeLoss(unitID, unitDefID, unitTeam)
 	if canFly[attackerDefID] then
 		-- MetaUnitRemoved comes first and has taken a lost turret off the count.
 		AnswerAirAttack(unitTeam, SimpleAntiAirTurretDefs[unitDefID] and 1 or 0)

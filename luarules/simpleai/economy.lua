@@ -6,7 +6,8 @@ return function(ai)
 	-- Area and guard orders never end by themselves, so after so many frames their builder is asked for a project.
 	local AREA_WORK_FRAMES, GUARD_FRAMES = 900, 450
 	local AREA_WORK_RADIUS = 1000
-	local LOSS_FRAMES = 5400 -- a building lost longer ago is left alone
+	local PAST_ALARM_FRAMES = 5400 -- the place of an older one is left alone
+	local ALARM_RADIUS = 600 -- around the place of an alarm, in which a turret goes next to an own unit
 
 	-- Units that a factory gets at once when no more than one is left. Later ones follow what the team has by then.
 	local FACTORY_BATCH = 3
@@ -67,7 +68,7 @@ return function(ai)
 	local GiveOrderAt, IsCareful, IsNearHome, MoveHome = ai.GiveOrderAt, ai.IsCareful, ai.IsNearHome, ai.MoveHome
 	local FitsDepth, IsAllowed, SimpleBuildOrder = ai.FitsDepth, ai.IsAllowed, ai.SimpleBuildOrder
 	local teams, levelOf, CountUnit = ai.teams, ai.levelOf, ai.CountUnit
-	local SetPlan, searchRing = ai.SetPlan, ai.searchRing
+	local SetPlan, searchRing, GetAlarm = ai.SetPlan, ai.searchRing, ai.GetAlarm
 	local mainFactory, sinceConstructor, constructorOf = ai.mainFactory, ai.sinceConstructor, ai.constructorOf
 	local factoryKind, isAdvancedFactory = ai.factoryKind, ai.isAdvancedFactory
 	local metalCost, energyCost, buildValue, energyOutput = ai.metalCost, ai.energyCost, ai.buildValue, ai.energyOutput
@@ -265,7 +266,10 @@ return function(ai)
 			GiveOrderAt(unitID, -unitDefID, place.x, place.y, place.z, 0, 0)
 			amount = spot and place ~= spot and 0 or 1 -- an upgrade adds none
 		else
-			local near = need == "nano" and mainFactory[visit.teamID] or nil
+			local alarm = need == "turret" and GetAlarm(visit.teamID)
+			local near = need == "nano" and { mainFactory[visit.teamID] }
+				or alarm and Spring.GetUnitsInCylinder(alarm.x, alarm.z, ALARM_RADIUS, visit.teamID)
+				or nil
 			isOrdered, isPlaced = SimpleBuildOrder(unitID, unitDefID, visit.home, near)
 			if need == "factory" and isPlaced then
 				team.overflowSince = nil -- a new overflow must show that this one is not enough
@@ -283,14 +287,14 @@ return function(ai)
 		end
 	end
 
-	-- For a builder that no need calls: area work where a building was lost, or help for the main factory.
+	-- For a builder that no need calls: area work once where the team was attacked, or help for the main factory.
 	local function Assist(isCommander)
 		local unitID, team, factoryID = visit.unitID, visit.team, mainFactory[visit.teamID]
-		local lost = team.lostBuilding -- step 5: alarm place
-		if lost and not isCommander and ai.slotFrame - lost.frame < LOSS_FRAMES then
-			team.lostBuilding = nil
+		local past = team.pastAlarm
+		if past and not isCommander and ai.slotFrame - past.last < PAST_ALARM_FRAMES then
+			team.pastAlarm = nil
 			local cmdID = team.metalShare < 0.5 and CMD_RECLAIM or CMD_REPAIR
-			GiveOrderAt(unitID, cmdID, lost.x, spGetGroundHeight(lost.x, lost.z), lost.z, AREA_WORK_RADIUS, 0)
+			GiveOrderAt(unitID, cmdID, past.x, spGetGroundHeight(past.x, past.z), past.z, AREA_WORK_RADIUS, 0)
 			areaWorkEnds[unitID] = ai.slotFrame + AREA_WORK_FRAMES
 		elseif factoryID then
 			local x, _, z = spGetUnitPosition(factoryID)
@@ -419,8 +423,12 @@ return function(ai)
 		if spGetFactoryCommandCount(unitID) > 1 then
 			return
 		end
-		ReadResources(unitTeam)
 		local x, y, z = spGetUnitPosition(unitID)
+		if ai.WantsScout(unitTeam, unitDefID) then
+			GiveOrderAt(unitID, -ai.scoutOf[unitDefID], x, y, z, 0, 0)
+			return
+		end
+		ReadResources(unitTeam)
 		local ordered = {}
 		for i = 1, FACTORY_BATCH do
 			local product = NextProduct(unitID, unitDefID, unitTeam)

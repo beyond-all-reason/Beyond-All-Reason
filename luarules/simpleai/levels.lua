@@ -16,13 +16,26 @@ return function(ai)
 		-- Metal per second that it needs for each factory it has, before it adds a third one.
 		factoryIncome = { easy = 25, normal = 12, hard = 8, classic = 13 },
 		-- Frames between two projects of a builder, give or take 30%, or half a turn of the team when that is longer.
-		pause = { easy = 180, normal = 45, hard = 0, classic = 0 },
+		pause = { easy = 300, normal = 45, hard = 0, classic = 0 },
 		-- Share of the metal spots per living team that it takes.
-		extractors = { easy = 0.35, normal = 1, hard = math.huge, classic = math.huge },
+		extractors = { easy = 0.25, normal = 1, hard = math.huge, classic = math.huge },
 		-- Metal per second for each construction turret.
 		nano = { easy = math.huge, normal = 12, hard = 8, classic = 60 },
 		-- Metal of its turrets for each metal of all the army units it has built, give or take 20%.
 		defence = { easy = 0.6, normal = 0.35, hard = 0.25, classic = 2 },
+		-- Frames between a danger and the answer to it, give or take 30%.
+		react = { easy = 90, normal = 45, hard = 15, classic = 0 },
+		-- Frame of the first attack at the earliest. A third of it is the least time between two.
+		firstWave = { easy = 17500, normal = 7200, hard = 0, classic = 7200 },
+		-- Size of a wave: so many seconds of the metal income, but at least so much metal.
+		waveSeconds = { easy = 25, normal = 30, hard = 30, classic = 0 },
+		waveMetal = { easy = 250, normal = 500, hard = 500, classic = 250 },
+		-- Strength that a wave needs for each strength known at its target, 0 = any target.
+		odds = { easy = 0, normal = 0.9, hard = 1, classic = 0 },
+		-- Share of itself at which a wave turns back from a stronger enemy, 0 = never.
+		retreat = { easy = 0, normal = 0.35, hard = 0.5, classic = 0 },
+		-- Frames until a lost scout is replaced, math.huge = no scout at all.
+		scout = { easy = math.huge, normal = 10800, hard = 5400, classic = math.huge },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel

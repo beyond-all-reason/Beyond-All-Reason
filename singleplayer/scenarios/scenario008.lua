@@ -198,7 +198,7 @@ Scoring:
         StartPosX = 5000;
         StartPosZ = 1400;
 		simpleai_level = classic;
-		simpleai_gift = 0.7;
+		simpleai_gift = 0.6;
 	}
 
 	[team0]

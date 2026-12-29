@@ -13,9 +13,12 @@ return function(allyTeamOf)
 	local spGetUnitIsDead = Spring.GetUnitIsDead
 	local spGetTeamUnits = Spring.GetTeamUnits
 
+	-- Where units can go. For "both", as hovercraft, and "air" every ground will do.
+	---@alias SimpleAIGround "land" | "water" | "both" | "air"
+
 	---@class SimpleAIContext
 	---@field slotTeamID integer the team whose slot it is, nil before the first one
-	---@field slotAllUnits table<integer, integer>? every unit on the map, fetched when the slot first needs it
+	---@field scan SimpleAIScan? the running one, of sight.lua
 	--- context.lua
 	---@field AddTeam fun(teamID: integer, isDefender: boolean, isConstructor: boolean)
 	---@field CountUnit fun(unitDefID: integer, teamID: integer, change: integer)
@@ -37,12 +40,31 @@ return function(allyTeamOf)
 	---@field GiveOrderNearUnit fun(unitID: integer, cmdID: integer, targetUnit: integer, options: integer)
 	---@field RandomOwnBuilding fun(tries: integer): integer?
 	---@field FightTowards fun(unitID: integer, unitDefID: integer, targetUnit: integer?)
+	--- sight.lua
+	---@field Look fun(teamID: integer, fn: function, ...: any): ... what fn returns, reading with the rights of the team
+	---@field Seen fun(teamID: integer, unitID: integer): number?, number?, number?, integer? x, y, z, unitDefID; no type for an unknown dot
+	---@field CellAt fun(x: number, z: number): integer
+	---@field CellCentre fun(cell: integer): number, number x, z
+	---@field AreaThreat fun(view: SimpleAIView, cell: integer): number of the cell and its neighbours
+	---@field ThreatAt fun(teamID: integer, x: number, z: number): number, number of the cell and its neighbours, of the cell
+	---@field JoinView fun(teamID: integer)
+	---@field LeaveView fun(teamID: integer)
+	---@field StepScan fun(frame: integer)
+	--- targets.lua
+	---@field IsReachable fun(kind: SimpleAIGround, fromX: number, fromZ: number, x: number, z: number): boolean
+	---@field BestTarget fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, force: number, odds: number): number?, number?, integer? x, z, cell
+	---@field NextPlace fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, maxDistance: number): number?, number?, integer? x, z, cell
 	--- army.lua
+	---@field PlanArmy fun(teamID: integer)
+	---@field VisitArmyUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
+	---@field LeaveGroup fun(unitID: integer)
+	---@field RaiseAlarms fun(view: SimpleAIView)
+	---@field GetAlarm fun(teamID: integer): SimpleAIAlarm? once the team reacts to it
+	---@field NoticeLoss fun(unitID: integer, unitDefID: integer, teamID: integer) of a unit that an enemy destroyed
+	---@field WantsScout fun(teamID: integer, factoryDefID: integer): boolean
 	---@field NoticeAircraft fun(teamID: integer, enemy: integer?)
 	---@field AnswerAirAttack fun(teamID: integer, lostTurrets: integer)
-	---@field FireManualWeapon fun(unitID: integer, manualFire: table)
-	---@field SendArmyUnit fun(unitID: integer, unitDefID: integer, unitTeam: integer)
-	---@field NeedsArmyOrder fun(unitID: integer, unitDefID: integer): boolean
+	---@field FireManualWeapon fun(unitID: integer, manualFire: table): boolean
 	--- commander.lua
 	---@field IsCareful fun(teamID: integer): boolean
 	---@field IsNearHome fun(home: { x: number, z: number }, x: number?, z: number?): boolean
@@ -52,7 +74,7 @@ return function(allyTeamOf)
 	--- builders.lua
 	---@field FitsDepth fun(unitDefID: integer, groundHeight: number): boolean
 	---@field ForgetSpotsNear fun(extractorID: integer)
-	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer?): boolean, boolean?
+	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?): boolean, boolean?
 	---@field IsAllowed fun(optionDefID: integer, builderDefID: integer): boolean
 	---@field OpenSpot fun(teamID: integer, builderID: integer): table?, table?, integer? place, spot (nil on a metal map), extractorDefID
 	---@field RememberLoss fun(unitID: integer, unitDefID: integer, teamID: integer) of a unit that an enemy destroyed
@@ -77,17 +99,16 @@ return function(allyTeamOf)
 			MAX = 8,
 		},
 
-		-- These change while the game runs, like slotTeamID and slotAllUnits.
+		-- These change while the game runs, like slotTeamID.
 		slotFrame = 0, -- frame at which the slot began
 		turnFrames = 0, ---@type integer from one slot of a team to its next one
 		slotUnits = {}, ---@type table<integer, integer> of the team at the start of the slot, some may be gone by now
-		slotAttacksFar = false, ---@type boolean
 		SimpleAITeamIDsCount = 0, ---@type integer
 		allyCommanders = {}, ---@type table<integer, integer> allyTeamID -> commanders alive, of every ally team
 
 		-- frame budget
 		queriesLeft = 0, ---@type number engine queries that searches may still make in this frame before builders wait
-		armyOrdersLeft = 0, ---@type integer
+		armyOrdersLeft = 0, ---@type integer orders that army units can still get in this frame
 		waitingBuilders = {}, ---@type table<integer, integer?> builderID -> teamID, of those in the queue for a project
 		spotUnit = {}, ---@type table<table, integer|boolean|nil> metal spot -> its extractor, see builders.lua
 
@@ -105,6 +126,28 @@ return function(allyTeamOf)
 		needsCount = {}, ---@type table<integer, true?> true for new teams, whose units the next frame counts
 		commanderHome = {}, ---@type table<integer, { x: number, z: number }> where its commanders are at home
 		commanderStart = {}, ---@type table<integer, { x: number, z: number }> its first home
+
+		-- What the sides know (sight.lua, targets.lua) and where the armies go (army.lua). Threat is strength in metal.
+		CELLS = {
+			SIZE = 512, -- elmos
+			COLUMNS = math.ceil(Game.mapSizeX / 512),
+			ROWS = math.ceil(Game.mapSizeZ / 512),
+		},
+		viewOf = {}, ---@type table<integer, SimpleAIView> by teamID, the same for teams of one side that may see as much
+		armies = {}, ---@type table<integer, SimpleAIArmy> by teamID, from its first turn on
+		lastGroupOrder = 0, ---@type integer number of the last goal that any group got
+		groupOf = {}, ---@type table<integer, SimpleAIGroup?> by unitID, of the units that have joined one
+		orderOf = {}, ---@type table<integer, integer?> by unitID, number of the goal it last got an order for
+		orderedAt = {}, ---@type table<integer, integer?> by unitID, frame of that order
+		arrivedAt = {}, ---@type table<integer, integer?> by unitID, number of the goal it last reached, of its present group
+		-- By unitDefID; the numbers exist for every type.
+		threat = {}, ---@type table<integer, number> 0 for unarmed and anti-air ones
+		targetWorth = {}, ---@type table<integer, number> of buildings and commanders, 0 for the others
+		isFixed = {}, ---@type table<integer, true?> cannot move, also construction turrets
+		standsOnLand = {}, ---@type table<integer, true?>
+		standsOnWater = {}, ---@type table<integer, true?>
+		scoutOf = {}, ---@type table<integer, integer?> of a factory, the type it builds as a scout
+		isScout = {}, ---@type table<integer, true?> cheap and fast enough for one
 
 		-- The units that a team had when it joined, until each one got its first orders.
 		firstOrders = {
@@ -127,7 +170,7 @@ return function(allyTeamOf)
 		nextMove = {}, ---@type table<integer, integer> frame from which it may dodge or retreat elsewhere
 
 		-- By unitDefID, filled by defs.lua
-		SimpleManualFireDefs = {},
+		SimpleManualFireDefs = {}, ---@type table<integer, table?>
 		SimpleCommanderDefs = {},
 		SimpleFactoriesDefs = {},
 		SimpleConstructorDefs = {},
@@ -141,7 +184,6 @@ return function(allyTeamOf)
 		canResurrect = {},
 		isNanoTurret = {},
 		isSupport = {}, -- unarmed army units, which stay with the team's buildings
-		isArmyBuilder = {}, -- army units that the engine treats as builders, such as spies
 		cloaksWhenFinished = {},
 		dgunImmune = {},
 		maxWeaponRange = {},
@@ -214,9 +256,8 @@ return function(allyTeamOf)
 		---@field metalTotal number? all the metal it had got by then
 		---@field overflowSince integer? frame since which it has more metal than it spends
 		---@field character integer? rolled once, so that not all teams look the same
-		---@field attacksFarAgain boolean? its next turn sends the units that its attack on the whole map has left behind
 		---@field energyTotal number? all the energy it had got by readFrame
-		---@field lostBuilding { x: number, z: number, frame: integer }? the last one that an enemy destroyed, nil once a builder went there
+		---@field pastAlarm SimpleAIAlarm? the last one that is over, nil once a builder went there
 		local team = {
 			constructors = 0,
 			constructorsOrdered = 0, -- so far
@@ -388,6 +429,7 @@ return function(allyTeamOf)
 		if mainFactory[teamID] == unitID then
 			mainFactory[teamID] = nil
 		end
+		ai.LeaveGroup(unitID)
 	end
 
 	-- Every unit of the new teams, but only the commanders of the others, which nobody counts while the gadget sleeps.

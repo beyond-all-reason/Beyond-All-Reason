@@ -107,7 +107,7 @@ function SimpleAISupport.unitDef(name, fields)
 	end
 	def.canMove = def.speed > 0
 	def.isImmobile = def.speed == 0
-	def.maxWeaponRange = #def.weapons > 0 and 300 or 0
+	def.maxWeaponRange = fields.maxWeaponRange or #def.weapons > 0 and 300 or 0
 	return def
 end
 
@@ -347,10 +347,6 @@ local function worldFunctions(setup, game, allyTeamOf)
 			end
 			error("no SimpleAI team may know where the enemy team " .. teamID .. " started", 2)
 		end,
-		-- setup.income is metal per second, the fourth value.
-		GetTeamResources = function()
-			return 500, 1000, 0, setup.income or 0, 0
-		end,
 		GiveOrderToUnit = function(unitID, cmdID, params, options)
 			assert(not game.readTeam, "an order inside of Look")
 			local unit = assert(game.units[unitID], "an order for a unit that is gone")
@@ -358,9 +354,6 @@ local function worldFunctions(setup, game, allyTeamOf)
 			local order = { unitID = unitID, cmdID = cmdID, params = params, options = options, frame = game.frame }
 			game.orders[#game.orders + 1] = order
 			unit.commands = cmdID ~= 0 and (unit.commands or 0) + 1 or 0
-		end,
-		SetTeamResource = function()
-			assert(not game.readTeam, "a gift inside of Look")
 		end,
 	}
 
@@ -694,10 +687,12 @@ function SimpleAISupport.load(setup)
 		},
 		tracy = { ZoneBeginN = nothing, ZoneEnd = nothing },
 		Spring = {
-			GetTeamList = function()
-				local teams = { GAIA_TEAM }
+			GetTeamList = function(allyTeamID)
+				local teams = (not allyTeamID or allyTeamID == GAIA_TEAM) and { GAIA_TEAM } or {}
 				for teamID in pairs(setup.teams) do
-					teams[#teams + 1] = teamID
+					if not allyTeamID or allyTeamOf(teamID) == allyTeamID then
+						teams[#teams + 1] = teamID
+					end
 				end
 				return teams
 			end,
@@ -707,16 +702,15 @@ function SimpleAISupport.load(setup)
 			GetTeamLuaAI = function(teamID)
 				return setup.teams[teamID] or ""
 			end,
-			GetTeamInfo = function(teamID, getTeamKeys)
-				local isAI = setup.teams[teamID] == false
-				if getTeamKeys == false then
-					return teamID, 0, false, isAI, "", allyTeamOf(teamID), 1
-				end
-				local teamKeys = setup.teamKeys and setup.teamKeys[teamID] or {}
-				return teamID, 0, false, isAI, "", allyTeamOf(teamID), 1, teamKeys
-			end,
 			GetAllyTeamList = function()
-				return {}
+				local allyTeams = { GAIA_TEAM }
+				for teamID in pairs(setup.teams) do
+					if not table.contains(allyTeams, allyTeamOf(teamID)) then
+						allyTeams[#allyTeams + 1] = allyTeamOf(teamID)
+					end
+				end
+				table.sort(allyTeams)
+				return allyTeams
 			end,
 			GetTeamAllyTeamID = allyTeamOf,
 			GetModOptions = function()

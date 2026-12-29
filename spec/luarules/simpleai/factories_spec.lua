@@ -19,6 +19,7 @@ local function unitDef(fields)
 	local def = {
 		name = "unit",
 		canMove = true,
+		speed = 60,
 		metalCost = 100,
 		energyCost = 0,
 		customParams = {},

@@ -18,8 +18,8 @@ return function(ai)
 	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
 	local commanderHome, commanderStart, areaWorkEnds = ai.commanderHome, ai.commanderStart, ai.areaWorkEnds
 	local SimpleCommanderDefs, AddTeam, ForgetUnit = ai.SimpleCommanderDefs, ai.AddTeam, ai.ForgetUnit
-	local levelOf, cheatsOf, giftScale = ai.levelOf, ai.cheatsOf, ai.giftScale
-	local SetLevel, SetCallIns = ai.SetLevel, ai.SetCallIns
+	local levelOf, cheatsOf, giftScale, armies = ai.levelOf, ai.cheatsOf, ai.giftScale, ai.armies
+	local SetLevel, JoinView, LeaveView, SetCallIns = ai.SetLevel, ai.JoinView, ai.LeaveView, ai.SetCallIns
 
 	-- Plays a living team from the next frame on, until it is released.
 	function ai.AdoptTeam(teamID)
@@ -31,6 +31,7 @@ return function(ai)
 		AddTeam(teamID, false, false)
 		isAdopted[teamID] = true
 		SetLevel(teamID)
+		JoinView(teamID)
 		SetCallIns(true)
 
 		-- Orders for all units in one frame would cost too much, so they wait for their visits.
@@ -93,6 +94,8 @@ return function(ai)
 		firstOrders.waiting[teamID] = nil
 		commanderHome[teamID] = nil
 		commanderStart[teamID] = nil
+		armies[teamID] = nil
+		LeaveView(teamID)
 		if ai.slotTeamID == teamID then
 			ai.slotUnits = {}
 		end

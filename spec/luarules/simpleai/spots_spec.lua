@@ -194,7 +194,7 @@ describe("SimpleAI's share of the metal spots", function()
 	for name, case in pairs({
 		["a third of 30 at 100%"] = { level = "hard", extractors = 1, share = 10 },
 		["a third of 30 on normal"] = { level = "normal", share = 10 },
-		["35% of a third of 30, rounded up"] = { level = "easy", share = 4 },
+		["25% of half of 30, rounded up"] = { level = "easy", isAllyDead = true, share = 4 },
 		["half of 30 once one of the teams is dead"] = { level = "hard", extractors = 1, isAllyDead = true, share = 15 },
 		["three of 6, however low the share"] = { level = "easy", spots = 6, share = 3 },
 		["40 on a metal map"] = { level = "normal", spots = false, share = 40 },
@@ -331,22 +331,18 @@ describe("SimpleAI's knowledge of dangerous metal spots", function()
 		end
 	end)
 
-	it("tells of the last building that an enemy destroyed near the home of the commander", function()
-		local game = newGame()
-		local team = game.ai.teams[TEAM]
-		local function lose(defID, x, attacker)
-			game.add(5, { defID = defID, team = TEAM, x = x, z = 1000 })
-			game.remove(5, attacker, TANK)
-			return team.lostBuilding
+	it("is also what an alarm tells, within 800 elmos of it and once the team reacts to it", function()
+		for name, case in pairs({
+			["799 elmos away"] = { x = near.x - 799, answerAt = 45, expected = far },
+			["800 elmos away"] = { x = near.x - 800, answerAt = 45, expected = near },
+			["no reaction yet"] = { x = near.x, answerAt = 46, expected = near },
+		}) do
+			local game, open = newGame()
+			game.ai.slotFrame = 45
+			local alarm = { x = case.x, z = 1000, strength = 100, answerAt = case.answerAt, last = 0 }
+			game.ai.armies[TEAM] = { alarm = alarm } --[[@as SimpleAIArmy]]
+			assert.are.equal(case.expected, select(2, open()), name)
 		end
-		assert.is_nil(lose(SOLAR, 1500, ENEMY)) -- without a home
-		game.add(OTHER_BUILDER, { defID = COMMANDER, team = TEAM, x = 1000, z = 1000 })
-		assert.is_nil(lose(SOLAR, 3000, ENEMY))
-		assert.is_nil(lose(SOLAR, 1500, nil))
-		assert.is_nil(lose(TANK, 1500, ENEMY))
-		game.ai.slotFrame = 45
-		assert.are.same({ x = 2999, z = 1000, frame = 45 }, lose(SOLAR, 2999, ENEMY))
-		assert.are.same({ x = 1500, z = 1000, frame = 45 }, lose(TURRET, 1500, ENEMY))
 	end)
 end)
 

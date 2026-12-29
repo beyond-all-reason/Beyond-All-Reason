@@ -45,6 +45,8 @@ local function unitDef(name, fields)
 		buildDistance = 128,
 		minWaterDepth = -10e6,
 		maxWaterDepth = 10e6,
+		speed = fields.canMove and 60 or 0,
+		health = 1000,
 	}
 	for key, value in pairs(fields) do
 		def[key] = value
@@ -183,7 +185,7 @@ local WEAPON_DEFS = {
 ---@field ringQueries number[] radius of each circle a builder searched
 ---@field mexQueries integer
 ---@field enemy integer? the only unit that counts as an enemy
----@field visits table<integer, integer> unitID -> times an army unit looked for enemies
+---@field visits table<integer, integer> unitID -> times it looked for enemies
 ---@field visitCount integer sum of visits
 ---@field queries integer calls about one unit other than its def
 ---@field teamUnitQueries integer calls for the units of a team
@@ -326,7 +328,15 @@ local function loadGadget(world)
 		tracy = { ZoneBeginN = function() end, ZoneEnd = function() end },
 		includes = {
 			["luarules/gadgets/include/position_checks.lua"] = { FlatAreaCheck = always, OccupancyCheck = always },
+			["luarules/gadgets/include/startbox_utilities.lua"] = {
+				HasStartbox = function()
+					return false
+				end,
+			},
 		},
+		CallAsTeam = function(_, fn, ...)
+			return fn(...)
+		end,
 		GG = {
 			resource_spot_finder = { metalSpotsList = world.metalSpots },
 			teamStartPoints = world.spawnPoints,
@@ -368,6 +378,9 @@ local function loadGadget(world)
 			end,
 			clamp = function(value, low, high)
 				return math.min(math.max(value, low), high)
+			end,
+			distance2d = function(x1, z1, x2, z2)
+				return math.sqrt((x1 - x2) ^ 2 + (z1 - z2) ^ 2)
 			end,
 		},
 		Spring = {
@@ -411,6 +424,22 @@ local function loadGadget(world)
 			GetModOptions = function()
 				return world.modOptions
 			end,
+			GetGameFrame = function()
+				return 0
+			end,
+			GetMapStartPositions = function()
+				return {}
+			end,
+			IsPosInLos = always,
+			GetUnitNeutral = reader(function()
+				return false
+			end),
+			GetUnitIsBeingBuilt = function()
+				return false
+			end,
+			GetUnitLosState = reader(function(unit, allyTeamID)
+				return unit.unseen and 0 or unit.hiddenFrom == allyTeamID and 2 or 15
+			end),
 			GetGroundExtremes = function()
 				return world.minHeight, 100, world.minHeight, 100
 			end,
@@ -482,9 +511,6 @@ local function loadGadget(world)
 			GetUnitIsDead = reader(function(unit)
 				return unit.dead or false
 			end),
-			GetUnitIsBeingBuilt = function()
-				return false
-			end,
 			GetUnitTeam = reader(function(unit)
 				return unit.team
 			end),
@@ -493,9 +519,6 @@ local function loadGadget(world)
 			end),
 			IsUnitInLos = reader(function(unit, allyTeamID)
 				return not unit.unseen and unit.hiddenFrom ~= allyTeamID
-			end),
-			GetUnitLosState = reader(function(unit, allyTeamID)
-				return unit.unseen and 0 or unit.hiddenFrom == allyTeamID and 2 or 15
 			end),
 			GetUnitLastAttacker = reader(function(unit)
 				return world.units[unit.attacker] and unit.attacker
@@ -654,20 +677,22 @@ local function cyclingPicks()
 	end
 end
 
+-- Looks for enemies once per visit.
+local function addBusyConstructor(world, unitID, team)
+	addUnit(world, unitID, CONSTRUCTOR, team)
+	world.units[unitID].commands = 1
+end
+
 describe("SimpleAI turns", function()
 	for _, aiTeams in ipairs({ 1, 8 }) do
 		it("visits each of 2000 units per team once per turn, spread over its frames, with AIs: " .. aiTeams, function()
 			local world = newWorld({ aiTeams = aiTeams })
 			-- Builders with work look for an enemy once per visit. Of the army units only some do in each frame.
 			for i = 0, aiTeams * 2000 - 1 do
-				addUnit(world, i + 1, CONSTRUCTOR, i % aiTeams)
-				world.units[i + 1].commands = 1
+				addBusyConstructor(world, i + 1, i % aiTeams)
 			end
 			local gadget = loadGadget(world)
-
-			local round = SLOT_FRAMES * aiTeams
-			local first = 2 * round
-			local perFrame = runFrames(gadget, world, first, first + round - 1)
+			local perFrame = runFrames(gadget, world, 0, SLOT_FRAMES * aiTeams - 1)
 
 			assert.are.equal(math.ceil(2000 / SLOT_FRAMES), math.max(unpack(perFrame)))
 			for unitID = 1, aiTeams * 2000 do
@@ -679,7 +704,7 @@ describe("SimpleAI turns", function()
 	it("skips units that died or changed team during the turn", function()
 		local world = newWorld()
 		for unitID = 1, 30 do
-			addUnit(world, unitID, TANK, 0)
+			addBusyConstructor(world, unitID, 0)
 		end
 		local gadget = loadGadget(world)
 		runFrames(gadget, world, 30, 34)
@@ -700,10 +725,10 @@ describe("SimpleAI turns", function()
 
 	it("leaves units created during the turn for the next one", function()
 		local world = newWorld()
-		addUnit(world, 1, TANK, 0)
+		addBusyConstructor(world, 1, 0)
 		local gadget = loadGadget(world)
 		runFrames(gadget, world, 30, 35)
-		addUnit(world, 2, TANK, 0)
+		addBusyConstructor(world, 2, 0)
 		runFrames(gadget, world, 36, 44)
 		assert.is_nil(world.visits[2])
 		runFrames(gadget, world, 45, 59)
@@ -716,14 +741,15 @@ describe("SimpleAI turns", function()
 			addUnit(world, unitID, defID, 0)
 		end
 		local gadget = loadGadget(world)
+		runTurn(gadget, 1) -- also asks once where a team without a commander is at home
 		world.queries = 0
-		runTurn(gadget, 1)
+		runTurn(gadget, 2)
 		assert.are.equal(1, world.queries)
 	end)
 
 	it("passes over a team without units", function()
 		local world = newWorld({ aiTeams = 2 })
-		addUnit(world, 1, TANK, 1)
+		addBusyConstructor(world, 1, 1)
 		local gadget = loadGadget(world)
 		runTurn(gadget, 3)
 		runTurn(gadget, 4)
@@ -1329,21 +1355,18 @@ describe("SimpleAI orders", function()
 		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
 	end)
 
-	-- Each goal is 100 beside its target: the building at 4000 or the enemy at 4100.
+	-- The goal is 100 beside the building at 4000.
 	for name, case in pairs({
-		["an army unit to fight towards the enemy"] = { defID = TANK, goalX = 4000, options = 0 },
-		["an unarmed aircraft towards the enemy"] = { defID = PLANE, goalX = 4000, options = 0 },
-		["a mobile anti-nuke to an own building"] = { defID = ANTINUKE_TRUCK, goalX = 3900, options = 0 },
+		["a mobile anti-nuke to an own building"] = { defID = ANTINUKE_TRUCK, options = 0 },
 		["a unit that can resurrect to an own building"] = {
 			defID = RESURRECTOR,
-			goalX = 3900,
 			options = CMD.OPT_ALT + CMD.OPT_CTRL,
 		},
 	}) do
 		it("send " .. name, function()
 			addUnit(world, 2, case.defID, 0, 2500)
 			runTurn(loadGadget(world), 1)
-			local order = { unitID = 2, cmdID = CMD.FIGHT, params = { case.goalX, 50, 3900 }, options = case.options }
+			local order = { unitID = 2, cmdID = CMD.FIGHT, params = { 3900, 50, 3900 }, options = case.options }
 			assert.are.same({ order }, world.orders)
 		end)
 	end
@@ -1369,55 +1392,6 @@ describe("SimpleAI orders", function()
 			assert.are.same({}, world.orders)
 		end)
 	end
-
-	it("replace the order of an army unit of the builder kind once per far attack", function()
-		for unitID, defID in pairs({ [2] = SPY, [3] = TANK, [4] = RESURRECTOR }) do
-			addUnit(world, unitID, defID, 0, 1000)
-			world.units[unitID].commands = 1
-		end
-		local gadget = loadGadget(world)
-		local attacks = {}
-		for turn = 1, 3600 / SLOT_FRAMES + 2 do
-			world.orders = {}
-			runTurn(gadget, turn)
-			for _, order in ipairs(ordersOf(world, CMD.FIGHT)) do
-				attacks[order.unitID] = attacks[order.unitID] or {}
-				table.insert(attacks[order.unitID], { turn, order.params[1] })
-			end
-		end
-		local second = 3600 / SLOT_FRAMES + 1
-		assert.are.same({
-			[2] = { { 1, 4000 }, { second, 4000 } }, -- towards the enemy at 4100
-			[4] = { { 1, 3900 }, { second, 3900 } }, -- towards the building at 4000
-		}, attacks)
-	end)
-
-	it("send the army of each AI far away once per window", function()
-		world.aiTeams, world.units[9].x = 2, 7000
-		addUnit(world, 2, TANK, 0, 1000)
-		addUnit(world, 3, TANK, 1, 1000)
-		local gadget = loadGadget(world)
-		for turn = 1, 6 do
-			runTurn(gadget, turn)
-		end
-		local senders = {}
-		for i, order in ipairs(ordersOf(world, CMD.FIGHT)) do
-			senders[i] = order.unitID
-		end
-		assert.are.same({ 2, 3 }, senders)
-	end)
-
-	it("send the army of a SimpleDefenderAI to units of its allies", function()
-		world.luaAI, world.aiTeams, world.random = "SimpleDefenderAI", 2, cyclingPicks()
-		addUnit(world, 1, TANK, 0, 2500)
-		addUnit(world, 2, SOLAR, ENEMY_TEAM, 1000)
-		addUnit(world, 3, SOLAR, 1, 6000)
-		runTurn(loadGadget(world), 1)
-		assert.are.same(
-			{ { unitID = 1, cmdID = CMD.FIGHT, params = { 5900, 50, 3900 }, options = 0 } },
-			ordersOf(world, CMD.FIGHT)
-		)
-	end)
 
 	it("start idle nano turrets once, towards the middle of the map", function()
 		world.ordersKeepBusy = true
@@ -1466,8 +1440,8 @@ describe("SimpleAI orders", function()
 			world.random = function(low)
 				return low == -100 and case.offset or low
 			end
-			addUnit(world, 2, TANK, 0, case.at, case.at)
-			addUnit(world, 9, TANK, ENEMY_TEAM, case.at, case.at)
+			addUnit(world, 1, SOLAR, 0, case.at, case.at)
+			addUnit(world, 2, RESURRECTOR, 0)
 			runTurn(loadGadget(world), 1)
 			assert.are.same({ case.goal, 50, case.goal }, ordersOf(world, CMD.FIGHT)[1].params)
 		end)
@@ -1513,6 +1487,7 @@ describe("SimpleAI orders", function()
 			runTurn(loadGadget(world), 1)
 			assert.are.same(case.target, ordersOf(world, CMD.MANUALFIRE)[1].params)
 			assert.are.equal(0, #ordersOf(world, CMD.FIGHT) + #buildOrders(world, FACTORY))
+			assert.is_true(name == "a commander" or #world.orders == 1)
 		end)
 	end
 
@@ -1527,7 +1502,10 @@ describe("SimpleAI orders", function()
 			world.units[9].defID = PLANE
 			addUnit(world, 2, case.defID, 0)
 			world.units[2].commands, world.units[2].health = 1, case.health
-			runTurn(loadGadget(world), 1)
+			local gadget = loadGadget(world)
+			runTurn(gadget, 1) -- sends the army unit to its group
+			world.orders = {}
+			runTurn(gadget, 2)
 			assert.are.equal(#ordersOf(world, WANT_CLOAK), #world.orders)
 		end)
 	end
@@ -1579,7 +1557,7 @@ describe("SimpleAI orders", function()
 	end
 
 	it("reach idle units only, factories also with a rally point", function()
-		addUnit(world, 2, TANK, 0, 3000)
+		addUnit(world, 2, RESURRECTOR, 0, 3000)
 		addUnit(world, 3, CONSTRUCTOR, 0, 3000)
 		addUnit(world, 4, FACTORY, 0, 3000)
 		for unitID = 2, 4 do
@@ -2555,8 +2533,8 @@ describe("SimpleAI teams that join during the game", function()
 		release(0)
 		release(1)
 		assert.are.same(allCallIns, world.callIns)
-		addUnit(world, 1, TANK, 0)
-		addUnit(world, 2, TANK, 1)
+		addBusyConstructor(world, 1, 0)
+		addBusyConstructor(world, 2, 1)
 		play(30, 59)
 		assert.are.same({ [2] = 2 }, world.visits)
 	end)
@@ -2580,7 +2558,7 @@ describe("SimpleAI teams that join during the game", function()
 	it("do not cut the turn of another team short when they leave", function()
 		world.aiTeams = 2
 		for unitID = 1, 30 do
-			addUnit(world, unitID, TANK, 1)
+			addBusyConstructor(world, unitID, 1)
 		end
 		load()
 		adopt(0)
@@ -2688,8 +2666,8 @@ describe("SimpleAI teams that join during the game", function()
 
 	it("join once, and a real SimpleAI team never", function()
 		world.aiTeams = 2
-		addUnit(world, 1, TANK, 0)
-		addUnit(world, 2, TANK, 1)
+		addBusyConstructor(world, 1, 0)
+		addBusyConstructor(world, 2, 1)
 		load()
 		adopt(0)
 		env.GG.SimpleAI.AdoptTeam(0)
@@ -2747,7 +2725,7 @@ describe("SimpleAI teams that join during the game", function()
 		world.orders = {}
 		play(2 * SLOT_FRAMES, 3 * SLOT_FRAMES - 1)
 		assert.are.same({}, ordersTo(1))
-		for unitID, cmdID in pairs({ [2] = -FACTORY, [3] = CMD.FIGHT }) do
+		for unitID, cmdID in pairs({ [2] = -FACTORY, [3] = CMD.MOVE }) do
 			local orders = ordersTo(unitID)
 			assert.are.equal(1, #orders)
 			assert.are.equal(cmdID, orders[1][1])
@@ -2917,7 +2895,7 @@ describe("SimpleAI teams that join during the game", function()
 			adopt(0)
 			world.teamUnitQueries = 0
 			play(1, 1)
-			assert.are.equal(1, world.teamUnitQueries)
+			assert.are.equal(2, world.teamUnitQueries) -- its own units, and the scan those of the enemy
 			play(SLOT_FRAMES, 2 * SLOT_FRAMES - 1)
 			world.units[2].commands, world.units[2].health, world.units[2].attacker = 1, 74, 9
 			assert.are.same({ case.retreat }, turnOrders(3, 2))
@@ -2988,7 +2966,7 @@ describe("SimpleAI teams that join during the game", function()
 		load()
 		adopt(0)
 		play(SLOT_FRAMES, 3 * SLOT_FRAMES + 4) -- its second turn, after the one with the first orders
-		assert.are.equal(10, #ordersOf(world, CMD.FIGHT))
+		assert.are.equal(10, #ordersOf(world, CMD.MOVE))
 		release(0)
 		world.orders = {}
 		play(3 * SLOT_FRAMES + 5, 6 * SLOT_FRAMES)
@@ -3139,7 +3117,7 @@ describe("SimpleAI dev command", function()
 		end
 		assert.are.equal(1, #ordersOf(world, CMD.STOP))
 		assert.are.equal(1, #ordersOf(world, CMD.REPEAT))
-		assert.are.equal(1, world.orders[1].unitID)
+		assert.are.equal(1, ordersOf(world, CMD.STOP)[1].unitID)
 	end)
 
 	it("wakes the gadget in a single-player game without AIs", function()

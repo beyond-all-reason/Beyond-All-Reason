@@ -51,8 +51,8 @@ describe("SimpleAI's levels", function()
 		builderIncome = { 5, 8, 8, 3 },
 		overflow = { 0.8, 0.3, 0.3, 0.24 },
 		factoryIncome = { 25, 12, 8, 13 },
-		pause = { 180, 45, 0, 0 },
-		extractors = { 0.35, 1, HUGE, HUGE },
+		pause = { 300, 45, 0, 0 },
+		extractors = { 0.25, 1, HUGE, HUGE },
 		nano = { HUGE, 12, 8, 60 },
 		defence = { 0.6, 0.35, 0.25, 2 },
 	}) do
@@ -258,8 +258,8 @@ describe("Scenarios with SimpleAI", function()
 
 	-- The share of the free metal keeps each near the strength it had before SimpleAI had levels.
 	for number, played in pairs({
-		["008"] = { teams = 1, gift = "0.7" },
-		["015"] = { teams = 7 },
+		["008"] = { teams = 1, gift = "0.6" },
+		["015"] = { teams = 7, gift = "1.2" },
 		["017"] = { teams = 5, gift = "1.5" },
 	}) do
 		it("play every AI team with the cheating one at the classic level, scenario " .. number, function()

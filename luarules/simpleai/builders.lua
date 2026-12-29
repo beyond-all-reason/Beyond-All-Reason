@@ -46,8 +46,7 @@ return function(ai)
 	local LOS_SEEN_BEFORE, LOS_CONTACT_KEPT = 4, 8
 
 	local ESCAPE_DISTANCE = 500 -- that a constructor walks away from an enemy at a time
-	local LOST_BUILDING_RANGE = 2000 -- from the home of the commander
-	local NEAR_DRAWS = 12 -- positions next to the unit that a building is meant for
+	local NEAR_DRAWS = 12 -- positions next to the units that a building is meant for
 
 	-- The engine ends a builder's FIGHT order within 64 elmos of its goal.
 	local NANO_TURRET_GOAL_DISTANCE = 100
@@ -92,6 +91,7 @@ return function(ai)
 	local buildDistance, minGroundHeight, maxGroundHeight = ai.buildDistance, ai.minGroundHeight, ai.maxGroundHeight
 	local GiveOrderAt, GiveOrderNearUnit, DropPlan = ai.GiveOrderAt, ai.GiveOrderNearUnit, ai.DropPlan
 	local NoticeAircraft, IsNearHome, maxWeaponRange = ai.NoticeAircraft, ai.IsNearHome, ai.maxWeaponRange
+	local GetAlarm = ai.GetAlarm
 	local gaiaTeamID = Spring.GetGaiaTeamID()
 
 	local function FitsDepth(unitDefID, groundHeight)
@@ -190,7 +190,11 @@ return function(ai)
 		end
 	end
 
-	local function IsSafe(x, z, allyTeamID)
+	local function IsSafe(x, z, teamID)
+		local allyTeamID, alarm = allyTeamOf[teamID], GetAlarm(teamID)
+		if alarm and math.distance2d(x, z, alarm.x, alarm.z) < DANGER.RADIUS then
+			return false
+		end
 		local marks = ai.danger[allyTeamID]
 		for i = 1, #marks do
 			local dx, dz = x - marks[i].x, z - marks[i].z
@@ -198,7 +202,6 @@ return function(ai)
 				return false
 			end
 		end
-		-- step 5: alarm place
 		return not FindThreat(x, z, allyTeamID)
 	end
 
@@ -207,8 +210,7 @@ return function(ai)
 	local function NearestSpot(metalSpots, teamID, builderID, builderDefID, home, isFull)
 		local x, _, z = spGetUnitPosition(builderID)
 		---@cast x number
-		local allyTeamID = allyTeamOf[teamID]
-		local claims = ai.claims[allyTeamID]
+		local claims = ai.claims[allyTeamOf[teamID]]
 		local unreachable = unreachableSpots[builderID]
 		local endsAt = ai.queriesLeft - SEARCH.QUERIES_PER_VISIT
 		local count = 0
@@ -246,7 +248,7 @@ return function(ai)
 			if
 				extractorDefID
 				and CanTake(occupant, SimpleExtractorDefs[extractorDefID], teamID, isFull)
-				and IsSafe(spot.x, spot.z, allyTeamID)
+				and IsSafe(spot.x, spot.z, teamID)
 			then
 				local place = spot
 				if occupant then
@@ -281,7 +283,7 @@ return function(ai)
 					if
 						positionCheckLibrary.OccupancyCheck(x, y, z, 48)
 						and spTestBuildOrder(extractorDefID --[[@as integer]], x, y, z, 0) ~= 0
-						and IsSafe(x, z, allyTeamOf[teamID])
+						and IsSafe(x, z, teamID)
 					then
 						return { x = x, y = y, z = z }, nil, extractorDefID
 					elseif ai.queriesLeft <= endsAt then
@@ -331,20 +333,15 @@ return function(ai)
 		return place, spot, extractorDefID
 	end
 
-	-- Of a unit that an enemy destroyed: builders keep away from where one died, and look after a building near home.
+	-- Builders keep away from where an enemy destroyed one.
 	function ai.RememberLoss(unitID, unitDefID, teamID)
-		local x, _, z = spGetUnitPosition(unitID)
-		---@cast x number
 		if ai.SimpleConstructorDefs[unitDefID] or isCommander[unitDefID] then
+			local x, _, z = spGetUnitPosition(unitID)
+			---@cast x number
 			local marks = ai.danger[allyTeamOf[teamID]]
 			marks[#marks + 1] = { x = x, z = z, ends = ai.slotFrame + DANGER.FRAMES }
 			if #marks > DANGER.MARKS then
 				table.remove(marks, 1)
-			end
-		elseif isBuilding[unitDefID] then
-			local home = ai.commanderHome[teamID] ---@type table?
-			if home and (x - home.x) ^ 2 + (z - home.z) ^ 2 < LOST_BUILDING_RANGE * LOST_BUILDING_RANGE then
-				teams[teamID].lostBuilding = { x = x, z = z, frame = ai.slotFrame }
 			end
 		end
 	end
@@ -358,7 +355,7 @@ return function(ai)
 	end
 
 	-- Places the building next to one of the team's own, looking in growing circles around the builder.
-	-- With a home, only positions near it count. With a unit to be near, it tries that one first.
+	-- With a home, only positions near it count. With a list of units to be near, it tries those first.
 	-- Returns whether it gave an order, and whether that is to build.
 	function ai.SimpleBuildOrder(cUnitID, building, home, near)
 		local slotTeamID = ai.slotTeamID
@@ -367,7 +364,7 @@ return function(ai)
 		-- A builder on water may have no place for the first factory there.
 		local isFirstFactory = SimpleFactoriesDefs[building] and teams[slotTeamID].factories < 1
 		local crossesShore = canFly[builderDefID] or isFirstFactory
-		local firstRing = searchRing[cUnitID] or (near and 0 or 1)
+		local firstRing = searchRing[cUnitID] or (near and near[1] and 0 or 1)
 		local lastRing = min(firstRing + SEARCH.RINGS_PER_VISIT - 1, SEARCH.RINGS)
 		searchRing[cUnitID] = nil
 		local acrossShore ---@type integer? own unit with a free position next to it that is only left out for the shore
@@ -378,7 +375,7 @@ return function(ai)
 				lastRing = ring - 1
 				break
 			end
-			local units = ring == 0 and { near }
+			local units = ring == 0 and near
 				or spGetUnitsInCylinder(cunitposx, cunitposz, ring * SEARCH.RING_WIDTH, slotTeamID)
 			local numUnits = #units
 			ai.queriesLeft = ai.queriesLeft - 1 - numUnits / UNITS_PER_QUERY

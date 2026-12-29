@@ -12,9 +12,22 @@ return function(ai)
 	-- What a team's economy makes of both.
 	local ENERGY_PER_METAL = 12
 
-	-- Weapons that make a building a turret. Shields have less range, silos and the longest cannons more.
+	-- Weapons that make a building a turret. Shields and weapons that blow up their unit have less range. Silos and the
+	-- longest cannons have more and do not stop an army.
 	local GUN_RANGE = { LEAST = 100, MOST = 3000 }
 	local RADAR_RANGE = 1000 -- at least, as silos have a little of it, too
+
+	-- A commander fights like an army unit of this cost. Evolved ones add what they cost more.
+	local COMMANDER_THREAT, COMMANDER_COST = 600, 2700
+	-- Light turrets fight like units of twice their cost, up to this threat; the most expensive ones like a third of it.
+	local MAX_DOUBLED_THREAT, HEAVY_TURRET_SHARE = 450, 1 / 3
+	local AIR_ONLY = { aa = true, antinuke = true } ---@type table<string?, true?> unit groups that do an army no harm
+	local AMPHIBIOUS_DEPTH = 100
+	local WORTH_FACTOR = 3 -- of factories and commanders
+	local EXTRACTOR_WORTH = 1500 -- metal that one brings in within ten minutes, much more than it costs
+
+	-- The first cheap and fast type of a factory is its scout. "explo" are crawling bombs, armed aircraft are bombers.
+	local SCOUT = { MIN_SPEED = 75, MAX_COST = 150, LEFT_OUT = { aa = true, explo = true } }
 
 	local wind = Game.windMax
 
@@ -35,7 +48,10 @@ return function(ai)
 	local SimpleExtractorDefs, SimpleAntiAirTurretDefs = ai.SimpleExtractorDefs, ai.SimpleAntiAirTurretDefs
 	local SimpleUndefinedUnitDefs, actingDefs, BuildOptions = ai.SimpleUndefinedUnitDefs, ai.actingDefs, ai.BuildOptions
 	local isBuilding, isCommander, isNanoTurret = ai.isBuilding, ai.isCommander, ai.isNanoTurret
-	local isSupport, isArmyBuilder = ai.isSupport, ai.isArmyBuilder
+	local isSupport = ai.isSupport
+	local threat, targetWorth, isFixed = ai.threat, ai.targetWorth, ai.isFixed
+	local standsOnLand, standsOnWater = ai.standsOnLand, ai.standsOnWater
+	local scoutOf, isScout = ai.scoutOf, ai.isScout
 	local canFly, canResurrect, cloaksWhenFinished = ai.canFly, ai.canResurrect, ai.cloaksWhenFinished
 	local dgunImmune, maxWeaponRange, buildDistance = ai.dgunImmune, ai.maxWeaponRange, ai.buildDistance
 	local minGroundHeight, maxGroundHeight = ai.minGroundHeight, ai.maxGroundHeight
@@ -106,6 +122,30 @@ return function(ai)
 		then
 			cloaksWhenFinished[unitDefID] = true
 		end
+
+		local cost, range, isFixture = unitDef.metalCost, unitDef.maxWeaponRange, unitDef.isImmobile
+		local unitGroup = unitDef.customParams.unitgroup ---@type string?
+		local isWall = unitDef.modCategories.object or unitDef.customParams.objectify
+		threat[unitDefID], targetWorth[unitDefID] = 0, isFixture and not isWall and cost or 0
+		isFixed[unitDefID] = isFixture or nil
+		if unitDef.customParams.iscommander then
+			threat[unitDefID] = COMMANDER_THREAT + math.max(cost - COMMANDER_COST, 0)
+			targetWorth[unitDefID] = WORTH_FACTOR * cost
+		elseif not AIR_ONLY[unitGroup] and range > GUN_RANGE.LEAST and (range <= GUN_RANGE.MOST or not isFixture) then
+			local turretThreat = math.max(math.min(2 * cost, MAX_DOUBLED_THREAT), cost * HEAVY_TURRET_SHARE)
+			threat[unitDefID] = isFixture and turretThreat or cost
+		end
+		if unitDef.isFactory then
+			targetWorth[unitDefID] = WORTH_FACTOR * targetWorth[unitDefID]
+		elseif unitDef.extractsMetal > 0 then
+			targetWorth[unitDefID] = EXTRACTOR_WORTH + cost
+		end
+		-- maxWaterDepth is only where a building can stand; how deep a unit can go depends on how it moves.
+		local moveDef = unitDef.moveDef
+		local isAmphibious = unitDef.modCategories.hover or (moveDef and moveDef.depth or 0) >= AMPHIBIOUS_DEPTH
+		standsOnLand[unitDefID] = unitDef.minWaterDepth <= 0 or nil
+		standsOnWater[unitDefID] = unitDef.minWaterDepth > 0 or isAmphibious or nil
+
 		if
 			unitDef.customParams.modoption_blocked
 			or unitDef.maxThisUnit == 0
@@ -212,11 +252,14 @@ return function(ai)
 			else
 				SimpleUndefinedUnitDefs[unitDefID] = 1
 				isSupport[unitDefID] = not armed and not unitDef.canFly
-				isArmyBuilder[unitDefID] = unitDef.isBuilder
 				local class = ClassOf(unitDef, canDamage)
 				if class then
 					unitClass[unitDefID] = class
 					unitsOfClass[class][unitDefID] = 1
+				end
+				if unitDef.speed >= SCOUT.MIN_SPEED and cost <= SCOUT.MAX_COST and not unitDef.isBuilder then
+					local isArmedAircraft = unitDef.canFly and threat[unitDefID] > 0
+					isScout[unitDefID] = not (isArmedAircraft or SCOUT.LEFT_OUT[unitGroup]) or nil
 				end
 			end
 		end
@@ -293,6 +336,7 @@ return function(ai)
 				antiAirUnits = OptionsIn(unitDef, unitsOfClass.antiAir),
 				resurrectors = OptionsIn(unitDef, unitsOfClass.resurrector),
 			}
+			scoutOf[unitDefID] = OptionsIn(unitDef, isScout)[1]
 		end
 	end
 end
