@@ -511,6 +511,9 @@ function gadget:GameFrame(frameNumber)
 	if frameNumber % cameraAreasIntervalFrames == 0 then
 		cameraAreas.Update()
 	end
+	cameraAreas.EndLostViews()
+
+	dispatchCallin("GameFrame", frameNumber)
 
 	if frameNumber % seismicIntervalFrames == 0 then
 		local n = seismicContacts.UpdateContacts(undetectedUnits, contactAllyTeams)
@@ -526,7 +529,6 @@ function gadget:GameFramePost(frameNumber)
 		teamReclaimIncome = {}
 	end
 
-	cameraAreas.EndLostViews()
 	dispatchCallin("GameFramePost", frameNumber)
 
 	if detectionCount > 0 then

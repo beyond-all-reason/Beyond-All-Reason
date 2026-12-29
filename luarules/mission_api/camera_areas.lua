@@ -63,7 +63,7 @@ local function isPlaying(playerID)
 	return active and not spectator
 end
 
--- An area stays in view until a frame ends in which no player's camera shows it.
+-- An area stays in view until a frame starts while no player's camera shows it.
 local function setInView(view, playerID, inView)
 	if inView then
 		view.players[playerID] = true

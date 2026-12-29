@@ -1414,7 +1414,7 @@ describe("api_missions_triggers camera areas", function()
 			:WithConditionDefinitions({
 				Types = { CameraShowsArea = CAMERA_SHOWS_AREA },
 				Kinds = { [CAMERA_SHOWS_AREA] = "event" },
-				Callins = { GameFramePost = { [CAMERA_SHOWS_AREA] = cameraShowsArea.callins.GameFramePost } },
+				Callins = { GameFrame = { [CAMERA_SHOWS_AREA] = cameraShowsArea.callins.GameFrame } },
 			})
 			:WithActionDefinitions({ Functions = {}, Parameters = {} })
 			:WithModule("SeismicContacts", {

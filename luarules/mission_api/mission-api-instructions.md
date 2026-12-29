@@ -188,7 +188,8 @@ return {
   and on team changes. Test the condition with `repeating` set to true and to false.
 - Prefer a callin to a poll. When no callin reports the change, poll at a low rate, as
   `seismic_contacts.lua` does, not every frame. Poll in `GameFramePost`, which reaches
-  conditions after the frame's engine callins. `GameFrame` never reaches conditions.
+  conditions after the frame's engine callins. Poll in `GameFrame` only when nothing that the
+  condition tests can change during the frame, as in `CameraShowsArea`.
 - `objectives_loader` converts each objective's condition into a raw trigger, so a new condition
   type works in objectives without more code. These triggers use IDs that start with `__`, so a
   mission's trigger IDs never start with `__`.

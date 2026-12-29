@@ -187,7 +187,7 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.HotkeyUsed[T.HotkeyUsed])
 
 			-- An area in a player's view is looked at every game frame:
-			assert.is_function(C.GameFramePost[T.CameraShowsArea])
+			assert.is_function(C.GameFrame[T.CameraShowsArea])
 
 			-- GameFramePost drives resource triggers:
 			assert.is_function(C.GameFramePost[T.ResourceStored])
