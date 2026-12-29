@@ -1459,6 +1459,7 @@ local function syncSkyboxToBiome(biomeKey)
 	end
 	widgetState.applySkybox(sky)
 	widgetState.envCurrentSkybox = sky
+	widgetState.envEdited()
 	for _, t in ipairs(widgetState.envSkyboxThumbs or {}) do
 		t.element:SetClass("active", t.path == sky)
 	end
@@ -2442,6 +2443,60 @@ widgetState.refreshEnvSunAzEl = function()
 	uiState.updatingFromCode = false
 end
 
+-- An environment value was edited: the open project has unsaved changes. `id` is the
+-- control: the panel's first build moves sliders too, and some controls are not saved.
+widgetState.envEdited = function(id)
+	if id then
+		if not widgetState.envWired then
+			return
+		end
+		for _, unsaved in ipairs({ "snow", "lava", "skydyn", "-draw", "-defer" }) do
+			if id:find(unsaved, 1, true) then
+				return
+			end
+		end
+	end
+	---@type table?
+	local mp = WG.MapProject
+	if mp and mp.markDirty then
+		mp.markDirty("environment")
+	end
+end
+
+-- The fog a save records. Fog still off (the engine nudges 1.99/2 to about 2/2.03) is the
+-- editor hiding it: then the loaded fog.
+widgetState.envFog = function()
+	local fogStart, fogEnd = gl.GetAtmosphere("fogStart"), gl.GetAtmosphere("fogEnd")
+	local heldFog = widgetState.envHeldFog
+	if heldFog and math.abs(fogStart - FOG_OFF.fogStart) < 0.05 and math.abs(fogEnd - FOG_OFF.fogEnd) < 0.05 then
+		return heldFog[1], heldFog[2]
+	end
+	return fogStart, fogEnd
+end
+
+-- What the engine has no getter for, or loses its value of: kept across a /luaui reload.
+widgetState.getEnvState = function()
+	local fogStart, fogEnd = widgetState.envFog()
+	return {
+		skybox = widgetState.envCurrentSkybox,
+		sunIntensity = widgetState.envSunIntensity,
+		fogStart = fogStart,
+		fogEnd = fogEnd,
+	}
+end
+
+-- After that reload. `d` is a getEnvState or the project's environment.lua.
+widgetState.restoreEnvState = function(d)
+	if type(d.skybox) == "string" and d.skybox ~= "" and d.skybox ~= widgetState.envCurrentSkybox then
+		widgetState.applySkybox(d.skybox)
+		widgetState.envCurrentSkybox = d.skybox
+	end
+	widgetState.envSunIntensity = tonumber(d.sunIntensity) or widgetState.envSunIntensity
+	widgetState.refreshEnvSunSliders()
+	local fogStart, fogEnd = tonumber(d.fogStart), tonumber(d.fogEnd)
+	widgetState.envHeldFog = (fogStart and fogEnd) and { fogStart, fogEnd } or nil
+end
+
 -- Apply a full environment config (schema = env_presets.lua / onEnvSave) to the
 -- engine, the same way onEnvLoad does. Every field is optional.
 ---@param d table<string, any>? An environment snapshot as produced by
@@ -2451,6 +2506,7 @@ widgetState.applyEnvConfig = function(d)
 	if type(d) ~= "table" then
 		return
 	end
+	widgetState.envEdited()
 	if d.sunDir then
 		local sdx, sdy, sdz = d.sunDir[1] or 0, d.sunDir[2] or 0, d.sunDir[3] or 0
 		-- A config saved while gl.GetSun returned nothing carries {0,0,0}, which would
@@ -2809,13 +2865,7 @@ widgetState.buildEnvConfigContent = function(opts)
 	local unS = { gl.GetSun("specular", "unit") }
 	local gShadow = gl.GetSun("shadowDensity", "ground")
 	local uShadow = gl.GetSun("shadowDensity", "unit")
-	local fgS = gl.GetAtmosphere("fogStart")
-	local fgE = gl.GetAtmosphere("fogEnd")
-	-- Fog still off (the engine nudges 1.99/2 to about 2/2.03) is the editor hiding it: keep the loaded fog.
-	local heldFog = widgetState.envHeldFog
-	if heldFog and math.abs(fgS - FOG_OFF.fogStart) < 0.05 and math.abs(fgE - FOG_OFF.fogEnd) < 0.05 then
-		fgS, fgE = heldFog[1], heldFog[2]
-	end
+	local fgS, fgE = widgetState.envFog()
 	local fgC = { gl.GetAtmosphere("fogColor") }
 	local snC = { gl.GetAtmosphere("sunColor") }
 	local skC = { gl.GetAtmosphere("skyColor") }
@@ -3860,6 +3910,27 @@ widgetState.projectStripShort = function(text)
 		first = first:sub(1, 43) .. "\226\128\166"
 	end
 	return first
+end
+
+-- What a finished save did not capture, for the status strip; nil when it got everything.
+-- At most three names per part: the strip is one line and the console has them all.
+widgetState.saveNote = function(receipt)
+	local parts = {}
+	local function add(key, names)
+		if not names or #names == 0 then
+			return
+		end
+		local list = table.concat(names, ", ", 1, math.min(3, #names))
+		if #names > 3 then
+			list = list .. " +" .. (#names - 3)
+		end
+		parts[#parts + 1] = widgetState.text(key, { list = list:gsub("_", " ") })
+	end
+	add("stripSaveMissed", receipt.missed)
+	add("stripSaveKept", receipt.kept)
+	add("stripSaveReplaced", receipt.replaced)
+	add("stripSaveLeft", receipt.left)
+	return parts[1] and table.concat(parts, "; ") or nil
 end
 
 widgetState.projectCountText = function(shown, total)
@@ -12230,6 +12301,7 @@ local initialModel = {
 			widgetState.applySkybox(resetPath)
 		end
 		widgetState.envCurrentSkybox = nil
+		widgetState.envEdited()
 		for _, t in ipairs(widgetState.envSkyboxThumbs or {}) do
 			t.element:SetClass("active", false)
 		end
@@ -12279,6 +12351,7 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		local intensity = d.sunIntensity or widgetState.envSunIntensity or 1.0
 		Spring.SetSunDirection(d.sunPos[1], d.sunPos[2], d.sunPos[3], intensity)
 		widgetState.envSunIntensity = intensity
@@ -12298,6 +12371,7 @@ local initialModel = {
 		if not (d and d.splatTexMults) then
 			return
 		end
+		widgetState.envEdited()
 		for ch = 1, 4 do
 			_envSetSlider("slider-env-splatmult-" .. (ch - 1), math.floor((d.splatTexMults[ch] or 0) * 1000 + 0.5))
 		end
@@ -12309,6 +12383,7 @@ local initialModel = {
 		if not (d and d.splatTexScales) then
 			return
 		end
+		widgetState.envEdited()
 		Spring.SetMapRenderingParams({ splatTexScales = d.splatTexScales })
 		if widgetState.envRefreshSplatTiles then
 			widgetState.envRefreshSplatTiles(true)
@@ -12319,6 +12394,7 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		Spring.SetAtmosphere({ fogStart = d.fogStart, fogEnd = d.fogEnd })
 		_envSetSlider("slider-env-fog-start", math.floor(d.fogStart * 100 + 0.5))
 		_envSetSlider("slider-env-fog-end", math.floor(d.fogEnd * 100 + 0.5))
@@ -12328,6 +12404,7 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		Spring.SetAtmosphere({ fogColor = d.fogColor })
 		for i, s in ipairs({ "r", "g", "b", "a" }) do
 			_envSetSlider("slider-env-fog-" .. s, math.floor((d.fogColor[i] or 0) * 1000 + 0.5))
@@ -12338,6 +12415,7 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		Spring.SetAtmosphere({ sunColor = d.sunColor })
 		for i, s in ipairs({ "r", "g", "b" }) do
 			_envSetSlider("slider-env-suncol-" .. s, math.floor((d.sunColor[i] or 0) * 1000 + 0.5))
@@ -12348,6 +12426,7 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		Spring.SetAtmosphere({ skyColor = d.skyColor })
 		for i, s in ipairs({ "r", "g", "b" }) do
 			_envSetSlider("slider-env-skycol-" .. s, math.floor((d.skyColor[i] or 0) * 1000 + 0.5))
@@ -12358,6 +12437,7 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		Spring.SetAtmosphere({ cloudColor = d.cloudColor })
 		for i, s in ipairs({ "r", "g", "b" }) do
 			_envSetSlider("slider-env-cloudcol-" .. s, math.floor((d.cloudColor[i] or 0) * 1000 + 0.5))
@@ -12400,6 +12480,7 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		Spring.SetSunLighting({
 			groundAmbientColor = d.groundAmbient,
 			groundDiffuseColor = d.groundDiffuse,
@@ -12422,6 +12503,7 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		Spring.SetSunLighting({
 			unitAmbientColor = d.unitAmbient,
 			unitDiffuseColor = d.unitDiffuse,
@@ -12444,9 +12526,11 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		Spring.SetAtmosphere({ skyAxisAngle = d.skyAxisAngle })
 	end,
 	onEnvSkyDynPlay = function(_event)
+		widgetState.envEdited()
 		skyDynamic.playing = true
 		skyDynamic.angleX = 0
 		skyDynamic.angleY = 0
@@ -12465,6 +12549,7 @@ local initialModel = {
 		if not d then
 			return
 		end
+		widgetState.envEdited()
 		local resetMap = {
 			{ "absorb", d.waterAbsorb },
 			{ "basecolor", d.waterBaseColor },
@@ -19021,6 +19106,12 @@ function widget:Initialize()
 		applyEnvConfig = function(d)
 			return widgetState.applyEnvConfig(d)
 		end,
+		getEnvState = function()
+			return widgetState.getEnvState()
+		end,
+		restoreEnvState = function(d)
+			return widgetState.restoreEnvState(d)
+		end,
 		-- Runtime skybox pick (library path, nil if untouched); the manifest records its
 		-- basename so the project reopens with the same sky.
 		---@return string? skyboxPath
@@ -22572,7 +22663,8 @@ function widget:Update()
 				if last and last.slug then
 					widgetState.saveDoneInfo = last
 					widgetState.saveDoneKind = widgetState.saveWasKind
-					widgetState.saveDoneUntil = os.clock() + 4
+					widgetState.saveDoneNote = last.ok and widgetState.saveNote(last) or nil
+					widgetState.saveDoneUntil = os.clock() + (widgetState.saveDoneNote and 8 or 4)
 				end
 			end
 			if sumEl3 and not step and widgetState.saveDoneUntil then
@@ -22590,12 +22682,13 @@ function widget:Update()
 					-- A snapshot reads by its leaf: the folder is always _autosave.
 					local shown = auto and (tostring(info.slug):match("([^/]+)$") or info.slug) or info.slug
 					if info.ok then
-						rml = (
-							auto and '<span class="tf-ss-mode" style="color: #7fb2ff;">AUTOSAVED:</span>'
-							or '<span class="tf-ss-mode" style="color: #35d07f;">SAVED:</span>'
-						)
+						local note = widgetState.saveDoneNote
+						rml = '<span class="tf-ss-mode" style="color: '
+							.. (note and "#fdc04c" or auto and "#7fb2ff" or "#35d07f")
+							.. (auto and ';">AUTOSAVED:</span>' or ';">SAVED:</span>')
 							.. '<span class="tf-ss-val"> '
 							.. shown
+							.. (note and " (" .. note .. ")" or "")
 							.. "</span>"
 					else
 						rml = '<span class="tf-ss-mode" style="color: #e05252;">'

@@ -31,6 +31,7 @@ local spGetSpectatingState = Spring.GetSpectatingState
 local spEcho = Spring.Echo
 
 -- Localize frequently used functions
+local CMD_INSERT = CMD.INSERT
 local mathFloor = math.floor
 local mathMin = math.min
 local tableInsert = table.insert
@@ -571,8 +572,11 @@ function widget:PlayerChanged(playerId)
 	end
 end
 
-function widget:UnitCommand(unitId, unitDefId, unitTeam, cmdId)
+function widget:UnitCommand(unitId, unitDefId, unitTeam, cmdId, cmdParams)
 	if buildersList[unitDefId] then
+		if cmdId == CMD_INSERT then
+			cmdId = cmdParams[2] or cmdId
+		end
 		-- Only queue for processing if it's a build command (cmdId < 0)
 		-- or the builder currently has tracked build commands (non-build
 		-- commands can remove/reorder queued builds)

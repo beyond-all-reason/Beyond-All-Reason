@@ -3,6 +3,8 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 describe("Chat", function()
 	---@type any, any, any, any, any, any, any, any, any, any, any, any
 	local widget, WG, env, now, frame, players, teamColors, echoed, actions, config, clipboard, ctrl
+	---@type table<string, boolean>
+	local textActions
 
 	local noop = function() end
 	local function nilOr(value)
@@ -33,7 +35,7 @@ describe("Chat", function()
 
 	before_each(function()
 		widget, now, frame, echoed, actions, config, clipboard = {}, 100, 1000, {}, {}, {}, ""
-		ctrl = false
+		ctrl, textActions = false, {}
 		players = {
 			[0] = { name = "Me", team = 0 },
 			[1] = { name = "Ann", team = 1 },
@@ -56,7 +58,7 @@ describe("Chat", function()
 			WG = WG,
 			widgetHandler = {
 				actionHandler = {
-					textActions = {},
+					textActions = textActions,
 					AddAction = function(_, _, name, func)
 						actions[name] = func
 					end,
@@ -165,6 +167,13 @@ describe("Chat", function()
 					return teamID, teamID, false, false, "", 0
 				end,
 				GetTeamList = nilOr({ 0, 1, 2 }),
+				GetUICommands = nilOr({
+					[0] = { command = "Cheat" },
+					{ command = "GlobalLOS" },
+					{ command = "GodMode" },
+					{ command = "Give" },
+					{ command = "Skip" },
+				}),
 				GetUnitDefID = nilOr(1),
 				GetUnitHealth = noop,
 				GetUnitRulesParam = noop,
@@ -227,6 +236,30 @@ describe("Chat", function()
 			assert.are.equal(CYRILLIC:rep(61) .. " Anni", private("inputText"))
 			assert.are.equal(66, env.inputTextPosition)
 		end)
+	end)
+
+	it("completes engine commands, and widget commands while their widget is on", function()
+		WG.chat.setHandleInput(true)
+		local function completed(text)
+			widget:KeyPress(13, {}, false)
+			for char in text:gmatch(".") do
+				widget:TextInput(char)
+			end
+			widget:KeyPress(9, {}, false)
+			local result = private("inputText")
+			widget:KeyPress(27, {}, false)
+			return result
+		end
+		assert.are.equal("/globallos", completed("/gl"))
+		assert.are.equal("/godmode", completed("/go"))
+		assert.are.equal("/cheat", completed("/ch"))
+		assert.are.equal("/give", completed("/gi"))
+		assert.are.equal("/skip", completed("/sk"))
+		assert.are.equal("/sno", completed("/sno"))
+		textActions.snow = true
+		assert.are.equal("/snow", completed("/sno"))
+		textActions.snow = nil
+		assert.are.equal("/sno", completed("/sno"))
 	end)
 
 	it("strips the color codes players write, without eating their text", function()

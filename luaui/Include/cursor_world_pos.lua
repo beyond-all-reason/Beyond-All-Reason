@@ -1,8 +1,7 @@
--- Shared by the build placement previews (defense ranges, radar and jammer coverage)
-
 local spGetMouseState = Spring.GetMouseState
-local spGetGroundHeight = Spring.GetGroundHeight
 local spTraceScreenRay = Spring.TraceScreenRay
+
+local pipWorldPos = VFS.Include("luaui/Include/pip_cursor.lua").worldPos
 
 local mapSizeX = Game.mapSizeX
 local mapSizeZ = Game.mapSizeZ
@@ -13,19 +12,10 @@ local mapSizeZ = Game.mapSizeZ
 ---@return number? z
 local function cursorWorldPos()
 	local mx, my = spGetMouseState()
-	-- Hovering a PIP (or the PIP-minimap: WG.pip_minimap is the same object as WG.pipN)
-	-- maps to the world position under the cursor in that view, not the ground behind it
-	for pipNumber = 0, 4 do
-		local pipApi = WG["pip" .. pipNumber]
-		if pipApi and pipApi.ScreenToWorld then
-			local wx, wz = pipApi.ScreenToWorld(mx, my)
-			if wx and wz then
-				if wx < 0 or wz < 0 or wx > mapSizeX or wz > mapSizeZ then
-					return nil
-				end
-				return wx, spGetGroundHeight(wx, wz), wz
-			end
-		end
+	-- in a PIP, the position in that view and not the ground behind it
+	local pip, x, y, z = pipWorldPos(mx, my)
+	if pip then
+		return x, y, z
 	end
 	-- useMiniMap=true: over the engine minimap, trace through it instead of the world behind it
 	local _, coords = spTraceScreenRay(mx, my, true, true)

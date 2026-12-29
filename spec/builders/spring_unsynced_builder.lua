@@ -142,7 +142,7 @@ local function makeEnv(self)
 			},
 		},
 		Platform = { gl = not self.headless },
-		CMD = { GUARD = 25 },
+		CMD = { INSERT = 1, GUARD = 25, OPT_META = 4, OPT_SHIFT = 32 },
 		UnitDefs = unitDefs:GetUnitDefsByID(),
 		UnitDefNames = unitDefs:GetUnitDefNames(),
 		includes = self.vfsIncludeOverrides,

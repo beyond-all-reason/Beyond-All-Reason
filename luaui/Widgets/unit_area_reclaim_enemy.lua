@@ -17,9 +17,9 @@ local allyTeam = Spring.GetLocalAllyTeamID()
 
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
-local spWorldToScreenCoords = Spring.WorldToScreenCoords
-local spTraceScreenRay = Spring.TraceScreenRay
 local spGetUnitPosition = Spring.GetUnitPosition
+
+local areaTarget = VFS.Include("luaui/Include/area_target.lua")
 
 local CMD_RECLAIM = CMD.RECLAIM
 
@@ -43,6 +43,11 @@ function widget:Initialize()
 	end
 end
 
+function widget:MousePress(x, y)
+	areaTarget.press(x, y, CMD_RECLAIM)
+	return false
+end
+
 function widget:CommandNotify(id, params, options)
 	-- RECLAIM with area affect and holding space key if not default to regular reclaim behavior
 	if id ~= CMD_RECLAIM or #params ~= 4 or not options.meta then
@@ -51,10 +56,8 @@ function widget:CommandNotify(id, params, options)
 
 	local cx, cy, cz, cr = unpack(params)
 
-	local mx, my, _ = spWorldToScreenCoords(cx, cy, cz)
-	local cType, _ = spTraceScreenRay(mx, my)
-
-	if not (cType == "unit" or cType == "ground") then
+	-- an area around a feature is for features
+	if areaTarget.at(cx, cz) == "feature" then
 		return
 	end
 

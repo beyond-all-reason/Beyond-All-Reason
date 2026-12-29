@@ -5,11 +5,11 @@ local MAX_UNITS = 32000
 local MOBILE, TURRET = 1, 2
 
 describe("Smart Area Reclaim", function()
-	---@type any, any, any, any, any, any
-	local widget, env, units, features, ground, orders
+	---@type any, any, any, any, any, any, any
+	local widget, env, units, features, ground, orders, traced
 
 	before_each(function()
-		units, features, orders, ground = {}, {}, {}, 10
+		units, features, orders, ground, traced = {}, {}, {}, 10, nil
 		widget = {}
 		env = SpecEnv.new({
 			widget = widget,
@@ -56,11 +56,20 @@ describe("Smart Area Reclaim", function()
 				GetGroundHeight = function()
 					return ground
 				end,
-				WorldToScreenCoords = function()
-					return 0, 0
+				GetUnitsInCylinder = function()
+					return {}
 				end,
-				TraceScreenRay = function()
-					return "feature", 1
+				ValidFeatureID = function(id)
+					return features[id] ~= nil
+				end,
+				GetActiveCommand = function()
+					return 1, RECLAIM
+				end,
+				TraceScreenRay = function(_, _, onlyCoords)
+					if onlyCoords then
+						return "ground", { 0, 0, 0 }
+					end
+					return "feature", traced
 				end,
 				GiveOrderToUnit = function(id, _, params)
 					orders[id] = orders[id] or {}
@@ -107,6 +116,21 @@ describe("Smart Area Reclaim", function()
 		ground = -5
 		assert.is_false(reclaim())
 		assert.same({}, orders)
+	end)
+
+	it("reclaims by the wreck or tree clicked on, also when its base is away from the area's center", function()
+		units[11] = { def = MOBILE, x = 0, z = 0 }
+		features[1] = { x = 200, z = 0, metal = 1 }
+		features[2] = { x = 10, z = 0, energy = 1 }
+		traced = 1
+		widget:MousePress(0, 0, 1)
+		assert.is_true(reclaim())
+		assert.same({ 1 }, orders[11])
+
+		-- an order from elsewhere goes by what lies at the center
+		orders = {}
+		assert.is_true(reclaim())
+		assert.same({ 2 }, orders[11])
 	end)
 
 	it("does not when that would take features under the shroud", function()

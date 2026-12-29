@@ -162,10 +162,36 @@ local function giveOrders(unitIDs, orders)
 	end
 end
 
+---Inserts orders in the builders' queues, those with the same position in one go.
+---@param unitIDs UnitID[]
+---@param orders table[] { cmdID, params } entries
+---@param positions table<UnitID, integer|false> false: at the end
+---@param options integer coded options of the inserted orders
+local function insertOrders(unitIDs, orders, positions, options)
+	local unitsByPosition = {}
+	for _, unitID in ipairs(unitIDs) do
+		local position = positions[unitID]
+		unitsByPosition[position] = unitsByPosition[position] or {}
+		table.insert(unitsByPosition[position], unitID)
+	end
+	for position, units in pairs(unitsByPosition) do
+		local placed = {}
+		for i, order in ipairs(orders) do
+			if position then
+				placed[i] = { CMD.INSERT, { position + i - 1, order[1], options, unpack(order[2]) }, { "alt" } }
+			else
+				placed[i] = { order[1], order[2], { "shift" } }
+			end
+		end
+		giveOrders(units, placed)
+	end
+end
+
 --- Distributes a blueprint's buildings across builder groups, proportional to
 --- each group's build power, with capability-aware leftover redistribution. The
 --- first order issued to each group honors the user's shift state (replacing the
---- queue when shift wasn't held); the rest are queued.
+--- queue when shift wasn't held); the rest are queued. With an insert modifier
+--- held they go into the queue as one block instead (cmd_commandinsert).
 ---
 --- When peerFollowups is true (split mode), each group also receives other
 --- buildings it is capable of constructing as lower-priority followups, so a
@@ -350,6 +376,7 @@ local function distributeBuildOrders(builderGroups, allBuildings, cmdOpts, peerF
 
 	-- 6. Issue each group's orders. The first order honors the user's real shift
 	-- state (replaces the queue when not held); the rest are queued.
+	local groupOrders = {}
 	for _, groupData in ipairs(allBuilderGroups) do
 		local buildings = assignedBuildings[groupData.key]
 		if #buildings > 0 then
@@ -369,8 +396,20 @@ local function distributeBuildOrders(builderGroups, allBuildings, cmdOpts, peerF
 				local groupBuilderIDs = table.map(groupData.group, function(b)
 					return b.unitID
 				end)
-				giveOrders(groupBuilderIDs, orders)
+				table.insert(groupOrders, { units = groupBuilderIDs, orders = orders })
 			end
+		end
+	end
+
+	-- Build Split has no coded options: the insert modifier is its own key too, and it adds to the end
+	local commandInsert = cmdOpts.coded and WG.CommandInsert
+	local positions = commandInsert and commandInsert.GetPositions(groupOrders, cmdOpts.shift)
+	for _, group in ipairs(groupOrders) do
+		if positions then
+			local options = cmdOpts.coded - (cmdOpts.meta and CMD.OPT_META or 0)
+			insertOrders(group.units, group.orders, positions, options)
+		else
+			giveOrders(group.units, group.orders)
 		end
 	end
 
@@ -388,6 +427,7 @@ local function distributeBuildOrders(builderGroups, allBuildings, cmdOpts, peerF
 	end
 
 	if #workingBuilderIDs > 0 then
+		local guardOpts = positions and { "shift" } or cmdOpts -- a guard never ends, so not in front of a queue
 		local guardIndex = 1
 		for _, groupData in ipairs(allBuilderGroups) do
 			if #assignedBuildings[groupData.key] == 0 then
@@ -401,7 +441,7 @@ local function distributeBuildOrders(builderGroups, allBuildings, cmdOpts, peerF
 
 				if not canBuildAny then
 					for _, builder in ipairs(groupData.group) do
-						Spring.GiveOrderToUnit(builder.unitID, CMD_GUARD, { workingBuilderIDs[guardIndex] }, cmdOpts)
+						Spring.GiveOrderToUnit(builder.unitID, CMD_GUARD, { workingBuilderIDs[guardIndex] }, guardOpts)
 						guardIndex = guardIndex % #workingBuilderIDs + 1
 					end
 				end

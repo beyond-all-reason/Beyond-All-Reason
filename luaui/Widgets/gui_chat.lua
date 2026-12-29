@@ -484,7 +484,9 @@ local function refreshGivecatAutocompleteFilters()
 	local interfaceFile = VFS.LoadFile("language/" .. language .. "/interface.json")
 		or VFS.LoadFile("language/en/interface.json")
 	clearAutocompleteSource("engine")
-	addAutocompleteCommand("engine", "set")
+	for _, uiCommand in pairs(Spring.GetUICommands()) do
+		addAutocompleteCommand("engine", uiCommand.command:lower())
+	end
 	if not interfaceFile then
 		for _, keybinding in pairs(Spring.GetKeyBindings() or {}) do
 			local cmd = keybinding and keybinding.command

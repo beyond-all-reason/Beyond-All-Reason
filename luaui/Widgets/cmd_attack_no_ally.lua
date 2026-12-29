@@ -42,7 +42,7 @@ end
 
 local function IssueGroundCommand(cmdID, cmdOptions)
 	local mx, my = Spring.GetMouseState()
-	local _, pos = Spring.TraceScreenRay(mx, my, true)
+	local _, pos = Spring.TraceScreenRay(mx, my, true, true) -- through the minimap when over it
 
 	if pos and pos[1] then
 		local params = { pos[1], pos[2], pos[3] }

@@ -148,6 +148,7 @@ function M.attach(doc, ctx)
 			row:AppendChild(name)
 			row:AddEventListener("click", function(event)
 				A.setLayer(i, { def = e.name })
+				widgetState.envEdited()
 				setDropdownOpen(i, false)
 				playSound("click")
 				event:StopPropagation()
@@ -161,6 +162,7 @@ function M.attach(doc, ctx)
 		local A = api()
 		if A then
 			A.setLayer(i, { [key] = value })
+			widgetState.envEdited()
 		end
 	end
 

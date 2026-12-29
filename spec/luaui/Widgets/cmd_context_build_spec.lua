@@ -3,8 +3,8 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 local LAND, WATER = 10, -10
 
 describe("Context Build", function()
-	---@type any, any, any, any, any, any, any
-	local widget, active, height, mouseX, traces, buildable, echoes
+	---@type any, any, any, any, any, any, any, any
+	local widget, active, height, mouseX, traces, buildable, echoes, env
 	local names = { "armsolar", "armtide", "legap", "legsplab", "armwin", "legsolar" }
 
 	before_each(function()
@@ -15,13 +15,14 @@ describe("Context Build", function()
 			unitDefs[id] = { id = id, name = name }
 			unitDefNames[name] = unitDefs[id]
 		end
-		local env = SpecEnv.new({
+		env = SpecEnv.new({
 			widget = widget,
 			widgetHandler = { RemoveWidget = function() end },
 			BAR = { Lava = { isLavaMap = false, isVoidWater = false } },
 			UnitDefs = unitDefs,
 			UnitDefNames = unitDefNames,
 			WG = {},
+			Game = { mapSizeX = 1000, mapSizeZ = 1000 },
 			Spring = {
 				Echo = function(message)
 					echoes[#echoes + 1] = message
@@ -31,6 +32,9 @@ describe("Context Build", function()
 				end,
 				GetGroundExtremes = function()
 					return -100, 100
+				end,
+				GetGroundHeight = function(x)
+					return x < 500 and WATER or LAND
 				end,
 				GetGameFrame = function()
 					return 100
@@ -123,6 +127,22 @@ describe("Context Build", function()
 		widget:SelectionChanged()
 		widget:DrawWorld()
 		assert.are.equal(2, active)
+	end)
+
+	it("judges the place shown in a PIP, not the ground behind it", function()
+		local pipX = 700
+		env.WG.pip0 = {
+			ScreenToWorld = function()
+				return pipX, 100
+			end,
+		}
+		active = 1
+		moveTo(WATER)
+		assert.are.equal(1, active)
+		pipX = 200 -- the PIP's own camera moved, the cursor did not
+		widget:DrawWorld()
+		assert.are.equal(2, active)
+		assert.are.equal(0, traces)
 	end)
 
 	it("does nothing for a building without a pair", function()

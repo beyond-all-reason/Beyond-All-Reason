@@ -3,7 +3,7 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 local FACTORY, TANK, SCOUT, SHIP = 1, 2, 3, 4
 
 describe("Build bar", function()
-	local widget, gameRules, teamRules, myTeamID
+	local widget, gameRules, teamRules, myTeamID, guiHidden
 
 	local function returns(...)
 		local values = { ... }
@@ -14,7 +14,7 @@ describe("Build bar", function()
 	local noop = function() end
 
 	before_each(function()
-		widget, gameRules, teamRules, myTeamID = {}, {}, { [0] = {}, [1] = {} }, 0
+		widget, gameRules, teamRules, myTeamID, guiHidden = {}, {}, { [0] = {}, [1] = {} }, 0, false
 		local unitDefs = {}
 		for id = FACTORY, SHIP do
 			unitDefs[id] = setmetatable({ isFactory = id == FACTORY }, {
@@ -54,6 +54,9 @@ describe("Build bar", function()
 				GetTeamUnits = returns({ 7 }),
 				GetUnitDefID = returns(FACTORY),
 				GetViewGeometry = returns(1920, 1080),
+				IsGUIHidden = function()
+					return guiHidden
+				end,
 			},
 		})
 		setmetatable(env.Spring, { __index = returns(noop) }) -- the calls whose result no test looks at
@@ -86,5 +89,18 @@ describe("Build bar", function()
 		myTeamID = 1
 		widget:Update(0)
 		assert.are.same({ SHIP, SCOUT }, shownOptions())
+	end)
+
+	it("takes no clicks while the interface is hidden", function()
+		widget:Initialize()
+		local i, name = 0, nil
+		repeat
+			i = i + 1
+			name = debug.getupvalue(widget.MousePress, i)
+		until name == "hoveredFac" or not name
+		debug.setupvalue(widget.MousePress, i, 0)
+		assert.is_true(widget:MousePress(5, 5, 1))
+		guiHidden = true
+		assert.is_false(widget:MousePress(5, 5, 1))
 	end)
 end)

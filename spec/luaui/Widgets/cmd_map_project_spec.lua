@@ -10,8 +10,14 @@ local function upvalue(fn, wanted)
 	error("missing upvalue " .. wanted)
 end
 
-local function fixture()
-	local f = { files = {}, writes = {}, requests = {} }
+---@param files table<string, string>? the disk, shared with an earlier fixture
+---@param config table? what an earlier fixture's GetConfigData returned: a /luaui reload
+---@param foldCase boolean? file names ignore case, as on Windows
+local function fixture(files, config, foldCase)
+	local f = { files = files or {}, writes = {}, requests = {} }
+	local function key(path)
+		return foldCase and path:lower() or path
+	end
 	local function noop() end
 	f.client = {
 		state = { online = true, allow_push = true, session = "session", remote = "repo", branch = "main" },
@@ -45,10 +51,14 @@ local function fixture()
 			GetGroundHeight = function()
 				return 0
 			end,
+			GetGameRulesParam = function(name)
+				return name == "GameID" and "this-game" or nil
+			end,
 		},
 		widgetHandler = { AddAction = noop, RegisterGlobal = noop, RemoveAction = noop, DeregisterGlobal = noop },
 		os = setmetatable({
 			remove = function(path)
+				path = key(path)
 				local had = f.files[path] ~= nil
 				f.files[path] = nil
 				return had or nil
@@ -88,8 +98,14 @@ local function fixture()
 			SubDirs = function()
 				return {}
 			end,
-			DirList = function()
-				return {}
+			DirList = function(dir)
+				local found = {}
+				for path in pairs(f.files) do
+					if path:sub(1, #dir) == key(dir) and not path:find("/", #dir + 1, true) then
+						found[#found + 1] = path
+					end
+				end
+				return found
 			end,
 			-- the test map is a blank canvas: no map archive files (the helper's require asks
 			-- this for module paths too, so everything else goes to the real check)
@@ -102,6 +118,7 @@ local function fixture()
 		},
 		io = {
 			open = function(path, mode)
+				path = key(path)
 				if not mode:find("w", 1, true) then
 					if not f.files[path] then
 						return nil
@@ -140,6 +157,9 @@ local function fixture()
 	}, { __index = _G })
 	require("luaui/Widgets/cmd_map_project", f.environment)
 	f.widget = f.environment.widget
+	if config then
+		f.widget:SetConfigData(config)
+	end
 	f.widget:Initialize()
 	f.project = f.environment.WG.MapProject
 	assert(f.project)
@@ -281,6 +301,253 @@ describe("map project completion receipts", function()
 			ui.sync()
 			assert(#f.requests == (failure and 0 or 1))
 		end
+	end)
+end)
+
+describe("map project sections a save cannot capture", function()
+	local ARENA = "MapProjects/arena/"
+
+	local function grassTool(bytes)
+		local tool = { empty = bytes == nil }
+		tool.hasGrass = function()
+			return not tool.empty
+		end
+		tool.saveGrassTGA = function(path)
+			tool.files[path] = bytes
+			return true
+		end
+		tool.saveGrassConfig = function(path)
+			tool.files[path] = "config of " .. bytes
+		end
+		tool.getConfig = function()
+			return { patchResolution = 32 }
+		end
+		return tool
+	end
+
+	local function lightTool(bytes)
+		local tool = {}
+		tool.getPlacedCount = function()
+			return bytes and 1 or 0
+		end
+		tool.save = function(path)
+			tool.files[path] = bytes
+		end
+		return tool
+	end
+
+	-- Saves with the real grass, lights and cleanup steps and these tools loaded.
+	local function saveWith(f, slug, grass, lights)
+		for _, name in ipairs({ "grass", "lights", "cleanup" }) do
+			f.steps[name].entry.run = f.steps[name].original
+		end
+		for _, tool in pairs({ grass, lights }) do
+			tool.files = f.files
+		end
+		f.environment.WG.grassgl4, f.environment.WG.LightPlacer = grass, lights
+		local _, receipt = f.project.save(slug)
+		f.pump()
+		assert(receipt.ok)
+		local manifest = assert(loadstring(f.files["MapProjects/" .. slug .. "/project.lua"]))()
+		return receipt, manifest.sections
+	end
+
+	it("keeps the saved grass while the grass widget is off, and when it comes back empty", function()
+		local f = fixture()
+		saveWith(f, "arena", grassTool("meadow"))
+		for _, tool in ipairs({ false, grassTool(nil) }) do
+			local receipt, sections = saveWith(f, "arena", tool or nil)
+			assert.are.same({ "grass" }, receipt.kept)
+			assert.are.equal("meadow", f.files[ARENA .. "grass_dist.tga"])
+			assert.are.equal("config of meadow", f.files[ARENA .. "grass_config.lua"])
+			assert.are.equal("grass_dist.tga", sections.grass.file)
+			assert.are.equal(32, sections.grass.patch_resolution)
+			assert.are.equal("grass_config.lua", sections.grass.config)
+		end
+	end)
+
+	it("deletes the grass files once the tool that saved them has no grass", function()
+		local f = fixture()
+		local tool = grassTool("meadow")
+		saveWith(f, "arena", tool)
+		tool.empty = true
+		local receipt, sections = saveWith(f, "arena", tool)
+		assert.are.same({}, receipt.kept)
+		assert.is_nil(sections.grass)
+		assert.is_nil(f.files[ARENA .. "grass_dist.tga"])
+		assert.is_nil(f.files[ARENA .. "grass_config.lua"])
+	end)
+
+	it("Save As over another project takes this project's grass along and never that one's", function()
+		for _, own in ipairs({ "meadow", false }) do
+			local other = fixture()
+			saveWith(other, "other", grassTool("jungle"))
+			local f = fixture(other.files)
+			saveWith(f, "arena", own and grassTool(own) or nil)
+			local _, sections = saveWith(f, "other", nil)
+			assert.are.equal(own or nil, f.files["MapProjects/other/grass_dist.tga"])
+			assert.are.equal(own and "grass_dist.tga" or nil, sections.grass and sections.grass.file)
+			assert.are.equal(own or nil, f.files[ARENA .. "grass_dist.tga"])
+		end
+	end)
+
+	it("a /luaui reload keeps the open project, and its lights from the emptied light tool", function()
+		local before = fixture()
+		saveWith(before, "arena", nil, lightTool("fifty lights"))
+		local f = fixture(before.files, before.widget:GetConfigData())
+		assert.are.equal("arena", f.project.current())
+		local receipt, sections = saveWith(f, "arena", nil, lightTool(nil))
+		assert.are.same({ "lights" }, receipt.kept)
+		assert.are.equal("fifty lights", f.files[ARENA .. "lights.lua"])
+		assert.are.equal("lights.lua", sections.lights.file)
+
+		-- a light placed since: it is saved, and the fifty are set aside
+		receipt = saveWith(f, "arena", nil, lightTool("one light"))
+		assert.are.same({ "lights" }, receipt.replaced)
+		assert.are.equal("one light", f.files[ARENA .. "lights.lua"])
+		local setAside
+		for path, bytes in pairs(f.files) do
+			if path:find("^MapProjects/_replaced/saved%.arena%-%d+%-lights%.lua$") then
+				setAside = bytes
+			end
+		end
+		assert.are.equal("fifty lights", setAside)
+	end)
+
+	local function setAsideOf(f, slug, file)
+		for path, bytes in pairs(f.files) do
+			if path:find("MapProjects/_replaced/saved." .. slug, 1, true) and path:sub(-#file) == file then
+				return bytes
+			end
+		end
+	end
+
+	it("sets the project's lights aside when a snapshot without them is saved over it", function()
+		local before = fixture()
+		saveWith(before, "arena", nil, lightTool("fifty lights"))
+		local f = fixture(before.files, before.widget:GetConfigData())
+		local receipt = saveWith(f, "copy", nil, lightTool("one light"))
+		assert.are.same({ "lights" }, receipt.left)
+
+		-- the session now holds a copy of arena, and arena is still where it saves to
+		f = fixture(before.files, { gameID = "this-game", current = "arena", source = "copy" })
+		receipt = saveWith(f, "arena", nil, lightTool("one light"))
+		assert.are.same({ "lights" }, receipt.replaced)
+		assert.are.equal("fifty lights", setAsideOf(f, "arena", "lights.lua"))
+	end)
+
+	it("copies unloaded lights and squares out of a transform's staging folder", function()
+		local STAGED = "MapProjects/_transform/staged/"
+		local files = {
+			[STAGED .. "project.lua"] = 'return { sections = { lights = { file = "lights.lua" }, diffuse = { dir = "diffuse/" } } }',
+			[STAGED .. "lights.lua"] = "twenty lights",
+			[STAGED .. "diffuse/sq_0_0.png"] = "old paint",
+		}
+		local f = fixture(files, { gameID = "this-game", current = "arena", source = "_transform/staged" })
+		f.steps.diffuse.entry.run = f.steps.diffuse.original
+		f.environment.WG.DiffusePainter = {
+			hasProjectState = function()
+				return true
+			end,
+			saveProject = function(dir)
+				files[dir .. "sq_0_0.png"] = "new paint"
+				return true
+			end,
+			isProjectSavePending = function()
+				return false
+			end,
+			getProjectSaveResult = function()
+				return { squares = { "sq_0_0.png" }, channels = {} }
+			end,
+		}
+		local receipt = saveWith(f, "arena", nil, lightTool("one light"))
+		assert.are.same({ "diffuse", "lights" }, receipt.replaced)
+		assert.are.same({}, receipt.left)
+		assert.are.equal("twenty lights", setAsideOf(f, "arena", "transformed-lights.lua"))
+		assert.are.equal("old paint", setAsideOf(f, "arena", "transformed-diffuse/sq_0_0.png"))
+	end)
+
+	it("a new map saved over a project replaces all of it, with a copy aside", function()
+		local files = {
+			[ARENA .. "project.lua"] = 'return { sections = { units = { file = "units.lua" } } }',
+			[ARENA .. "units.lua"] = "old units",
+			[ARENA .. "diffuse/sq_0_0.png"] = "old paint",
+		}
+		local f = fixture(files)
+		assert.are.same({ "diffuse", "units" }, saveWith(f, "arena").replaced)
+		assert.is_nil(files[ARENA .. "units.lua"])
+		assert.is_nil(files[ARENA .. "diffuse/sq_0_0.png"])
+		assert.are.equal("old units", setAsideOf(f, "arena", "units.lua"))
+		assert.are.equal("old paint", setAsideOf(f, "arena", "diffuse/sq_0_0.png"))
+	end)
+
+	it("a file is set aside before it is written over, not at the end of the save", function()
+		local before = fixture()
+		saveWith(before, "arena", nil, lightTool("fifty lights"))
+		local f = fixture(before.files, before.widget:GetConfigData())
+		f.steps.lights.entry.run = f.steps.lights.original
+		f.environment.WG.LightPlacer = lightTool("one light")
+		f.environment.WG.LightPlacer.files = f.files
+		f.project.save("arena")
+		while f.files[ARENA .. "lights.lua"] ~= "one light" do
+			f.widget:DrawScreenPost()
+		end
+		f.widget:Shutdown()
+		assert.are.equal("fifty lights", setAsideOf(f, "arena", "lights.lua"))
+	end)
+
+	it("the grass a map brings along after a reload is not taken for edited grass", function()
+		local before = fixture()
+		saveWith(before, "arena", grassTool("edited"))
+		local f = fixture(before.files, before.widget:GetConfigData())
+		local tool = grassTool("the map's own")
+		assert.are.same({ "grass" }, saveWith(f, "arena", tool).kept)
+		assert.are.equal("edited", f.files[ARENA .. "grass_dist.tga"])
+		f.project.markDirty("grass")
+		assert.are.same({ "grass" }, saveWith(f, "arena", tool).replaced)
+		assert.are.equal("the map's own", f.files[ARENA .. "grass_dist.tga"])
+	end)
+
+	it("Save As in another case is the same project and keeps its diffuse squares", function()
+		local files = {
+			["mapprojects/canyon/project.lua"] = 'return { sections = { diffuse = { dir = "diffuse/", squares = 1 } } }',
+			["mapprojects/canyon/diffuse/sq_0_0.png"] = "paint",
+		}
+		local f = fixture(files, { gameID = "this-game", current = "canyon", source = "canyon" }, true)
+		f.steps.diffuse.entry.run = f.steps.diffuse.original
+		f.steps.cleanup.entry.run = f.steps.cleanup.original
+		local _, receipt = f.project.save("Canyon")
+		f.pump()
+		assert.are.equal("canyon", f.project.current())
+		assert.are.same({ "diffuse" }, receipt.kept)
+		assert.are.equal("paint", files["mapprojects/canyon/diffuse/sq_0_0.png"])
+	end)
+
+	it("keeps what is there when the project's manifest cannot be read, or the snapshot is gone", function()
+		local f = fixture()
+		saveWith(f, "arena", grassTool("meadow"))
+		f.files[ARENA .. "project.lua"] = "return { <<<<<<< HEAD"
+		local receipt, sections = saveWith(f, "arena")
+		assert.are.same({ "grass" }, receipt.kept)
+		assert.are.equal("grass_dist.tga", sections.grass.file)
+		assert.are.equal("return { <<<<<<< HEAD", setAsideOf(f, "arena", "project.lua"))
+
+		f = fixture(f.files, { gameID = "this-game", current = "arena", source = "_autosave/gone" })
+		assert.are.same({ "grass" }, saveWith(f, "arena").kept)
+		assert.are.equal("meadow", f.files[ARENA .. "grass_dist.tga"])
+
+		-- a pregame reload that lost track of the project deletes nothing either
+		f = fixture(f.files, { current = "arena", source = "arena" })
+		saveWith(f, "arena")
+		assert.are.equal("meadow", f.files[ARENA .. "grass_dist.tga"])
+	end)
+
+	it("does not take the open project into another game", function()
+		local before = fixture()
+		saveWith(before, "arena")
+		local config = before.widget:GetConfigData()
+		config.gameID = "another-game"
+		assert.is_nil(fixture(before.files, config).project.current())
 	end)
 end)
 

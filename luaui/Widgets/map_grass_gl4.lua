@@ -949,6 +949,14 @@ local function getGrassVisualConfig()
 	}
 end
 
+-- The grass was edited: an open map project has unsaved changes.
+local function markProjectDirty()
+	local mp = WG.MapProject
+	if mp and mp.markDirty then
+		mp.markDirty("grass")
+	end
+end
+
 local function setGrassVisualConfig(cfg)
 	if type(cfg) ~= "table" then
 		return false
@@ -1004,6 +1012,7 @@ local function setGrassVisualConfig(cfg)
 	if changed then
 		grassConfig.grassShaderParams = sp
 		shaderRebuildPending = true
+		markProjectDirty()
 	end
 	return changed
 end
@@ -1106,6 +1115,7 @@ function widget:Update(dt)
 
 	if not offscreen then
 		if lp or rp then
+			markProjectDirty()
 			for x = coords[1] - cursorradius, coords[1] + cursorradius, grassConfig.patchResolution do
 				for z = coords[3] - cursorradius, coords[3] + cursorradius, grassConfig.patchResolution do
 					if
@@ -1399,34 +1409,7 @@ local function placegrassCmd(_, _, params)
 end
 
 local function savegrassCmd(_, _, params)
-	if not params[1] then
-		return
-	end
-
-	local filename = params[1]
-	if string.len(filename) < 2 then
-		filename = Game.mapName .. "_grassDist.tga"
-	end
-	spEcho("Savegrass: ", filename)
-
-	texture = BAR.Utilities.NewTGA(
-		mathFloor(mapSizeX / grassConfig.patchResolution),
-		mathFloor(mapSizeZ / grassConfig.patchResolution),
-		1
-	)
-	-- Instance buffer is tile-ordered; the on-disk TGA stays row-major for backward compatibility.
-	for y = 1, texture.height do
-		for x = 1, texture.width do
-			local elem =
-				world2grassmap((x - 0.5) * grassConfig.patchResolution, (y - 0.5) * grassConfig.patchResolution)
-			texture[y][x] = grassPatchMultToByte((elem >= 0 and grassInstanceData[elem * 4 + 4]) or 0)
-		end
-	end
-	-- Spring.Utilities.SaveTGA returns nil on success, error string on failure.
-	local saveError = BAR.Utilities.SaveTGA(texture, filename)
-	if saveError then
-		spEcho("Saving grass map image failed", filename, saveError)
-	end
+	WG.grassgl4.saveGrassTGA(params[1])
 end
 
 local function exportGrassConfig(filename, opts)
@@ -1521,18 +1504,17 @@ local function savegrassconfigCmd(_, _, params)
 end
 
 local function loadgrassCmd(_, _, params)
-	if not params[1] then
-		return
-	end
-
-	placementMode = true
 	local filename = params[1]
-	if string.len(filename) < 2 then
+	if not filename or #filename < 2 then
 		filename = Game.mapName .. "_grassDist.tga"
 	end
 	spEcho("Loadgrass: ", filename)
 
-	LoadGrassTGA(filename)
+	if not LoadGrassTGA(filename) then
+		return
+	end
+	placementMode = true
+	markProjectDirty()
 	defineUploadGrassInstanceVBOData()
 	MakeAndAttachToVAO()
 	enableProcessChanges() -- grass-less boot leaves it off; see loadGrass API
@@ -1551,6 +1533,7 @@ end
 local function cleargrassCmd(_, _, params)
 	spEcho("Clearing grass")
 	placementMode = true
+	markProjectDirty()
 	local cols = mathFloor(mapSizeX / patchResolution)
 	local rows = mathFloor(mapSizeZ / patchResolution)
 	buildGrassTiles(cols, rows, function()
@@ -1653,6 +1636,9 @@ function widget:Initialize()
 			size = 0
 		end
 		local oldSize = grassInstanceData[vboOffset + 4] or 0
+		if size ~= oldSize then
+			markProjectDirty()
+		end
 		local oldpx = grassInstanceData[vboOffset + 1]
 		local oldry = grassInstanceData[vboOffset + 2]
 		local oldpz = grassInstanceData[vboOffset + 3]
@@ -1770,9 +1756,10 @@ function widget:Initialize()
 		end
 		local ok = LoadGrassTGA(filename)
 		if not ok then
-			return
+			return false
 		end
 		placementMode = true
+		markProjectDirty()
 		defineUploadGrassInstanceVBOData()
 		MakeAndAttachToVAO()
 		-- On maps that booted without engine grass, processChanges initialized
@@ -1780,6 +1767,7 @@ function widget:Initialize()
 		-- data — the loaded grass existed but stayed invisible until something
 		-- (the Grass tool button) called enableEditMode.
 		enableProcessChanges()
+		return true
 	end
 	WG.grassgl4.clearGrass = function()
 		cleargrassCmd(nil, nil, {})
