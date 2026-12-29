@@ -24,7 +24,6 @@ local CRUSH = {
 	LARGE = 50,
 	HEAVY = 250,
 	HUGE = 1400,
-	MASSIVE = 9999,
 	MAXIMUM = 99999, -- arbitrary limit
 }
 
@@ -469,7 +468,7 @@ local moveDatas = {
 
 	-- armpwt4 corakt4 armmeatball armassimilator armlunchbox
 	EPICBOT = {
-		crushstrength = CRUSH.MASSIVE,
+		crushstrength = CRUSH.HUGE,
 		depthmod = 0,
 		footprint = 4,
 		maxslope = SLOPE.DIFFICULT,
@@ -479,7 +478,7 @@ local moveDatas = {
 	},
 	-- armmygalomorph
 	EPICBOT5 = {
-		crushstrength = CRUSH.MASSIVE,
+		crushstrength = CRUSH.HUGE,
 		depthmod = 0,
 		footprint = 5,
 		maxslope = SLOPE.DIFFICULT,
@@ -489,7 +488,7 @@ local moveDatas = {
 	},
 	-- corgolt4 armrattet4
 	EPICVEH = {
-		crushstrength = CRUSH.MASSIVE,
+		crushstrength = CRUSH.HUGE,
 		depthmod = 0,
 		footprint = 5,
 		maxslope = SLOPE.DIFFICULT,
@@ -500,7 +499,7 @@ local moveDatas = {
 	},
 	-- corslrpc armdecadet3 armptt2 armpshipt3
 	EPICSHIP = {
-		crushstrength = CRUSH.MASSIVE,
+		crushstrength = CRUSH.HUGE,
 		footprint = 5,
 		maxslope = SLOPE.MAXIMUM,
 		minwaterdepth = DEPTH.SUBMERGED,
@@ -510,7 +509,7 @@ local moveDatas = {
 	},
 	-- armvadert4 armsptkt4 corkargenetht4
 	EPICALLTERRAIN = {
-		crushstrength = CRUSH.MASSIVE,
+		crushstrength = CRUSH.HUGE,
 		depthmod = 0,
 		footprint = 5,
 		maxslope = SLOPE.MAXIMUM,
@@ -523,7 +522,7 @@ local moveDatas = {
 		footprint = 5,
 		minwaterdepth = DEPTH.SUBMERGED,
 		maxwaterdepth = DEPTH.MAXIMUM,
-		crushstrength = CRUSH.MASSIVE,
+		crushstrength = CRUSH.HUGE,
 		submarine = true,
 		speedmodclass = SPEED_CLASS.Ship,
 	},
