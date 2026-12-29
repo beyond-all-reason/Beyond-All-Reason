@@ -180,6 +180,7 @@ local spGetUnitIsStunned = Spring.GetUnitIsStunned
 local spGetCameraPosition = Spring.GetCameraPosition
 local spGetCameraFOV = Spring.GetCameraFOV
 local spGetViewGeometry = Spring.GetViewGeometry
+local spGetLastUpdateSeconds = Spring.GetLastUpdateSeconds
 local spGetGameFrame = Spring.GetGameFrame
 
 local floor = math.floor
@@ -204,9 +205,9 @@ local LOS_UPDATE_PERIOD = 10
 local HIT_UPDATE_PERIOD = 2
 local STUNNED_CHECK_PERIOD = 40 -- draw frames between stunned polls
 
--- Fade-in/out when shield turns on or depletes (in 1/SHIELD_FADE_FRAMES per draw frame)
-local SHIELD_FADE_FRAMES = 120
-local SHIELD_FADE_STEP = 1.0 / SHIELD_FADE_FRAMES
+-- Fade-in/out when shield turns on or depletes
+local SHIELD_FADE_SECONDS = 2.0
+local SHIELD_FADE_MAX_STEP = 0.1 / SHIELD_FADE_SECONDS -- a stalled frame must not skip the fade
 local SHIELD_FADE_EPSILON = 0.001
 
 -- Overlap dimming: when shields stack, each additional overlapping shield
@@ -1137,6 +1138,8 @@ local function CollectVisibleShields()
 
 	visCount = 0
 
+	local fadeStep = math.min((spGetLastUpdateSeconds() or 0) / SHIELD_FADE_SECONDS, SHIELD_FADE_MAX_STEP)
+
 	local camx, camy, camz = spGetCameraPosition()
 	camx, camy, camz = camx or 0, camy or 0, camz or 0
 	cameraX, cameraY, cameraZ = camx, camy, camz
@@ -1178,12 +1181,12 @@ local function CollectVisibleShields()
 			local fadeTarget = ((not info.stunned) and info.visibleToMyAllyTeam) and 1.0 or 0.0
 			local fa = info.fadeAlpha
 			if fa < fadeTarget then
-				fa = fa + SHIELD_FADE_STEP
+				fa = fa + fadeStep
 				if fa > fadeTarget then
 					fa = fadeTarget
 				end
 			elseif fa > fadeTarget then
-				fa = fa - SHIELD_FADE_STEP
+				fa = fa - fadeStep
 				if fa < fadeTarget then
 					fa = fadeTarget
 				end

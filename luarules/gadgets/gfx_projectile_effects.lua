@@ -47,29 +47,36 @@ local depthChargeWeapons = {} -- initialized conditionally on mapHasWater
 local missileIDtoProjType = {}
 local missileIDtoLifeEnd = {}
 
+-- Scavenger weapons use "-purple" variants of the missile trails: the tag without the suffix, and the suffix
+local function splitTrailTag(cegTag)
+	local baseTag = string.match(cegTag, "^(.*)%-purple$")
+	if baseTag then
+		return baseTag, "-purple"
+	end
+	return cegTag, ""
+end
+
+-- cegTag -> smoke once the engine has burnt out
+---@type table<string, string?>
+local burnoutSmokes = {
+	missiletrailsmall = "missiletrailsmall-simple-smoke",
+	["missiletrailsmall-simple"] = "missiletrailsmall-simple-smoke",
+	["missiletrailsmall-red"] = "missiletrailsmall-red-smoke",
+	missiletrailmedium = "missiletrailmedium-smoke",
+	["missiletrailmedium-red"] = "missiletrailmedium-smoke",
+	missiletraillarge = "missiletraillarge-smoke",
+	["missiletraillarge-red"] = "missiletraillarge-smoke",
+	missiletrailtiny = "missiletrailtiny-smoke",
+	missiletrailaa = "missiletrailaa-smoke",
+}
+
 local missileWeapons = {}
 for weaponID, weaponDef in pairs(WeaponDefs) do
-	if weaponDef.type == "MissileLauncher" then
-		if weaponDef.cegTag == "missiletrailsmall" then
-			missileWeapons[weaponDef.id] = "missiletrailsmall-smoke"
-		elseif weaponDef.cegTag == "missiletrailsmall-simple" then
-			missileWeapons[weaponDef.id] = "missiletrailsmall-simple-smoke"
-		elseif weaponDef.cegTag == "missiletrailsmall-red" then
-			missileWeapons[weaponDef.id] = "missiletrailsmall-red-smoke"
-		elseif weaponDef.cegTag == "missiletrailmedium" then
-			missileWeapons[weaponDef.id] = "missiletrailmedium-smoke"
-		elseif weaponDef.cegTag == "missiletrailmedium-red" then
-			missileWeapons[weaponDef.id] = "missiletrailmedium-smoke"
-		elseif weaponDef.cegTag == "missiletraillarge" then
-			missileWeapons[weaponDef.id] = "missiletraillarge-smoke"
-		elseif weaponDef.cegTag == "missiletraillarge-red" then
-			missileWeapons[weaponDef.id] = "missiletraillarge-smoke"
-		elseif weaponDef.cegTag == "missiletrailtiny" then
-			missileWeapons[weaponDef.id] = "missiletrailtiny-smoke"
-		elseif weaponDef.cegTag == "missiletrailaa" then
-			missileWeapons[weaponDef.id] = "missiletrailaa-smoke"
-			--elseif weaponDef.cegTag == 'missiletrailfighter' then
-			--    missileWeapons[weaponDef.id] = 'missiletrailfighter-smoke'
+	if weaponDef.type == "MissileLauncher" and weaponDef.cegTag then
+		local trailTag, variant = splitTrailTag(weaponDef.cegTag)
+		local smoke = burnoutSmokes[trailTag]
+		if smoke then
+			missileWeapons[weaponID] = smoke .. variant
 		end
 	end
 end
@@ -79,95 +86,96 @@ local starbursts = {}
 local starburstWeapons = {} -- {wDID = {startHeight, cegName, nofueltime, maxtime,  }}
 
 for weaponID, weaponDef in pairs(WeaponDefs) do
-	if weaponDef.type == "StarburstLauncher" then
-		if weaponDef.cegTag == "missiletrailsmall-starburst" then
+	if weaponDef.type == "StarburstLauncher" and weaponDef.cegTag then
+		local trailTag, variant = splitTrailTag(weaponDef.cegTag)
+		if trailTag == "missiletrailsmall-starburst" then
 			starburstWeapons[weaponDef.id] = {
 				0,
-				"missiletrailsmall-starburst-vertical",
+				"missiletrailsmall-starburst-vertical" .. variant,
 				((weaponDef.uptime + 0.1) * 30),
 				((weaponDef.uptime + 0.6) * 30),
 				"missilegroundsmall-liftoff",
 				60,
 				90,
-				"missilegroundsmall-liftoff-fire",
+				"missilegroundsmall-liftoff-fire" .. variant,
 				25,
 				45,
 			}
-		elseif weaponDef.cegTag == "missiletrailmedium-starburst" then
+		elseif trailTag == "missiletrailmedium-starburst" then
 			starburstWeapons[weaponDef.id] = {
 				0,
-				"missiletrailmedium-starburst-vertical",
+				"missiletrailmedium-starburst-vertical" .. variant,
 				((weaponDef.uptime + 0.1) * 30),
 				((weaponDef.uptime + 0.6) * 30),
 				"missilegroundmedium-liftoff",
 				40,
 				60,
-				"missilegroundmedium-liftoff-fire",
+				"missilegroundmedium-liftoff-fire" .. variant,
 				30,
 				40,
 			}
-		elseif weaponDef.cegTag == "missiletrail-juno" then
+		elseif trailTag == "missiletrail-juno" then
 			starburstWeapons[weaponDef.id] = {
 				0,
-				"missiletrail-juno-starburst",
+				"missiletrail-juno-starburst" .. variant,
 				((weaponDef.uptime + 0.1) * 30),
 				((weaponDef.uptime + 0.6) * 30),
 				"missilegroundlarge-liftoff",
 				80,
 				120,
-				"missilegroundlarge-liftoff-fire",
+				"missilegroundlarge-liftoff-fire" .. variant,
 				40,
 				80,
 			}
-		elseif weaponDef.cegTag == "antimissiletrail" then
+		elseif trailTag == "antimissiletrail" then
 			starburstWeapons[weaponDef.id] = {
 				0,
-				"antimissiletrail-starburst",
+				"antimissiletrail-starburst" .. variant,
 				((weaponDef.uptime + 0.1) * 30),
 				((weaponDef.uptime + 0.6) * 30),
 				"missilegroundlarge-liftoff",
 				80,
 				120,
-				"missilegroundlarge-liftoff-fire",
+				"missilegroundlarge-liftoff-fire" .. variant,
 				40,
 				80,
 			}
-		elseif weaponDef.cegTag == "cruisemissiletrail-emp" then
+		elseif trailTag == "cruisemissiletrail-emp" then
 			starburstWeapons[weaponDef.id] = {
 				0,
-				"cruisemissiletrail-starburst",
+				"cruisemissiletrail-starburst" .. variant,
 				((weaponDef.uptime + 0.1) * 30),
 				((weaponDef.uptime + 0.6) * 30),
 				"missilegroundlarge-liftoff",
 				90,
 				166,
-				"missilegroundlarge-liftoff-fire",
+				"missilegroundlarge-liftoff-fire" .. variant,
 				55,
 				120,
 			}
-		elseif weaponDef.cegTag == "cruisemissiletrail-tacnuke" then
+		elseif trailTag == "cruisemissiletrail-tacnuke" then
 			starburstWeapons[weaponDef.id] = {
 				15,
-				"cruisemissiletrail-starburst",
+				"cruisemissiletrail-starburst" .. variant,
 				((weaponDef.uptime + 0.1) * 30),
 				((weaponDef.uptime + 0.6) * 30),
 				"missilegroundlarge-liftoff",
 				90,
 				166,
-				"missilegroundlarge-liftoff-fire",
+				"missilegroundlarge-liftoff-fire" .. variant,
 				55,
 				120,
 			}
-		elseif weaponDef.cegTag == "NUKETRAIL" then
+		elseif trailTag == "NUKETRAIL" then
 			starburstWeapons[weaponDef.id] = {
 				0,
-				"nuketrail-starburst",
+				"nuketrail-starburst" .. variant,
 				((weaponDef.uptime + 0.1) * 30),
 				((weaponDef.uptime + 0.6) * 30),
 				"missilegroundhuge-liftoff",
 				120,
 				180,
-				"missilegroundhuge-liftoff-fire",
+				"missilegroundhuge-liftoff-fire" .. variant,
 				60,
 				150,
 			}
