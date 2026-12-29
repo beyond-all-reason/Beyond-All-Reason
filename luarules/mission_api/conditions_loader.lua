@@ -88,9 +88,9 @@ local function processRawTriggers(rawTriggers)
 			atLeast = copyValue(rawTrigger.atLeast),
 			atMost = copyValue(rawTrigger.atMost),
 			-- Threshold bookkeeping:
-			-- - `occurrences` tallies event conditions towards their `count`
+			-- - `occurrenceCount` tallies event conditions towards their `count`
 			-- - `metricSatisfied` is the activation edge for metric conditions
-			occurrences = 0,
+			occurrenceCount = 0,
 			metricSatisfied = false,
 		}
 

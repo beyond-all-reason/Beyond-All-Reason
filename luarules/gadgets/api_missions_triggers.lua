@@ -144,7 +144,7 @@ local function activateTrigger(condition)
 	local count = condition.count
 	local isTallied = count and count > 1
 	if isTallied then
-		condition.occurrences = condition.occurrences + 1
+		condition.occurrenceCount = condition.occurrenceCount + 1
 	end
 
 	if not isTriggerValid(trigger) then
@@ -152,9 +152,9 @@ local function activateTrigger(condition)
 	end
 
 	if isTallied then
-		if condition.occurrences < (trigger.repeatCount + 1) * count then
+		if condition.occurrenceCount < (trigger.repeatCount + 1) * count then
 			if trigger.onProgress then
-				trigger.onProgress(condition.occurrences)
+				trigger.onProgress(condition.occurrenceCount)
 			end
 			return false
 		end

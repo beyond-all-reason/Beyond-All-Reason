@@ -908,7 +908,7 @@ describe("api_missions_triggers camera areas", function()
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
+			occurrenceCount = 0,
 			metricSatisfied = false,
 		}
 	end
@@ -1134,7 +1134,7 @@ describe("api_missions_triggers reclaim income", function()
 			actions = {},
 			triggered = false,
 			repeatCount = 0,
-			occurrences = 0,
+			occurrenceCount = 0,
 			metricSatisfied = false,
 		}
 	end
