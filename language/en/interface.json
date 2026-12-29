@@ -1348,8 +1348,8 @@
 				"other" : "Bosses Stagger: %{value}%%"
 			},
 			"gracePeriod": "Grace Period: %{time}",
-			"burrowCount": "Burrows: %{count}",
-			"burrowKillCount": "Burrows Killed: %{count}",
+			"burrowCount": "Active Beacons: %{count}",
+			"burrowKillCount": "Beacons Destroyed: %{count}",
 			"mode": "Mode: %{mode}",
 			"score": "Your Score: %{score}",
 			"difficulty": {
