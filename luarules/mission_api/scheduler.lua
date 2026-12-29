@@ -121,7 +121,7 @@ end
 local function makeCallsInGroup(callGroup)
 	for index = 1, #callGroup do
 		local i = callGroup[index]
-		if isCascadeTooLarge() then
+		if deferredCount > maxDeferredCount or outerEventCount > maxOuterEventCount then
 			clearDeferredCall(i)
 		elseif deferredFunctions[i] then
 			makeDeferredCall(i)
@@ -212,34 +212,40 @@ local function isIdle()
 	return not (currentEvent or isWaiting or isRunning)
 end
 
-local function handleNumberedEvent(event, func, ...)
+---Calls `func(...)` for a new event, or for the event that is being handled.
+---Its deferrals run before this returns, unless the scheduler is waiting, running, or handling another event.
+local function handleEvent(func, ...)
 	local enclosingEvent = currentEvent
 	if not enclosingEvent then
 		outerEventCount = outerEventCount + 1
 		outerEventStart = deferredCount + 1
+		currentEvent = getNextEvent()
 	end
-	currentEvent = event
 	local success, message = pcall(func, ...)
 	if not success then
 		logFailure(message)
 	end
 	currentEvent = enclosingEvent
-	if isIdle() then
+	if not (enclosingEvent or isWaiting or isRunning) then
 		makeAllDeferredCalls()
 	end
-end
-
----Calls `func(...)` for a new event, or for the event that is being handled.
----Its deferrals run before this returns, unless the scheduler is waiting, running, or handling another event.
-local function handleEvent(func, ...)
-	handleNumberedEvent(currentEvent or getNextEvent(), func, ...)
 end
 
 ---Calls with the same key handle the same event, until the next run ends.
 ---@param key string
 local function handleKeyedEvent(key, func, ...)
+	local enclosingEvent = currentEvent
+	if not enclosingEvent then
+		outerEventCount = outerEventCount + 1
+		outerEventStart = deferredCount + 1
+	end
 	eventsByKey[key] = eventsByKey[key] or getNextEvent()
-	handleNumberedEvent(eventsByKey[key], func, ...)
+	currentEvent = eventsByKey[key]
+	handleEvent(func, ...)
+	currentEvent = enclosingEvent
+	if isIdle() then
+		makeAllDeferredCalls()
+	end
 end
 
 local function wait()
@@ -258,7 +264,7 @@ local function deferCall(tryActivate, occurrence, groupKey, func, a, b)
 	if not groupKey then
 		error("A deferred call needs a group key", 3)
 	end
-	if isIdle() then
+	if not (currentEvent or isWaiting or isRunning) then
 		handleEvent(deferCall, tryActivate, occurrence, groupKey, func, a, b)
 		return
 	end
