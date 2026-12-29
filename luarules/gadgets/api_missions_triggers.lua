@@ -23,8 +23,6 @@ local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 local triggers, conditionTypes, conditionsByType, conditionContext ---@type table<string, table>, table, table, table
 
 local callins ---@type table
-local unitsEnteredAreaHandlers ---@type table<string, function?>
-local unitsLeftAreaHandlers ---@type table<string, function?>
 local needsBuildOwnerMap = false
 local needsBuildStartSet = false
 
@@ -294,21 +292,23 @@ local function dispatchCallin(callinName, ...)
 	handleEvent(dispatchToHandlers, handlersByType, table_pack(...))
 end
 
+local function dispatchToCondition(callinName, condition, ...)
+	local handlersByType = callins[callinName]
+	local handler = handlersByType and handlersByType[condition.type]
+	if handler then
+		handleEvent(handler, condition, conditionContext, ...)
+	end
+end
+
 -- Location triggers share area tracking's per-frame poll, one per distinct area and team,
 -- and handlers receive only the units that crossed a tracking boundary.
 
 local function onUnitsEnteredArea(unitIDs, condition)
-	local handler = unitsEnteredAreaHandlers[condition.type]
-	if handler then
-		handleEvent(handler, condition, conditionContext, unitIDs)
-	end
+	dispatchToCondition("UnitsEnteredArea", condition, unitIDs)
 end
 
 local function onUnitsLeftArea(unitIDs, condition)
-	local handler = unitsLeftAreaHandlers[condition.type]
-	if handler then
-		handleEvent(handler, condition, conditionContext, unitIDs)
-	end
+	dispatchToCondition("UnitsLeftArea", condition, unitIDs)
 end
 
 local function dispatchVariableWritten(key)
@@ -404,6 +404,24 @@ local function addIncomeFromReclaimStep(featureID)
 	local t = table.ensureTable(teamReclaimIncome, featureReclaimTeam[featureID])
 	t.metal = (t.metal or 0) + metalBefore - metal
 	t.energy = (t.energy or 0) + energyBefore - energy
+end
+
+local function trackUnitsInAreas()
+	local enteredHandlers, leftHandlers = callins.UnitsEnteredArea or {}, callins.UnitsLeftArea or {}
+	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
+	for _, trigger in pairs(triggers) do
+		local condition = trigger.condition
+		if enteredHandlers[condition.type] or leftHandlers[condition.type] then
+			local parameters = condition.parameters
+			areaTracking.TrackUnitsInArea(
+				parameters.area,
+				parameters.includeUnit.teamName,
+				condition,
+				onUnitsEnteredArea,
+				onUnitsLeftArea
+			)
+		end
+	end
 end
 
 ----------------------------------------------------------------
@@ -851,22 +869,7 @@ function gadget:Initialize()
 		end,
 	}
 
-	unitsEnteredAreaHandlers = callins.UnitsEnteredArea or {}
-	unitsLeftAreaHandlers = callins.UnitsLeftArea or {}
-	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
-	for _, trigger in pairs(triggers) do
-		local condition = trigger.condition
-		if unitsEnteredAreaHandlers[condition.type] or unitsLeftAreaHandlers[condition.type] then
-			local parameters = condition.parameters
-			areaTracking.TrackUnitsInArea(
-				parameters.area,
-				parameters.includeUnit.teamName,
-				condition,
-				onUnitsEnteredArea,
-				onUnitsLeftArea
-			)
-		end
-	end
+	trackUnitsInAreas()
 
 	processConditionsOfType(conditionTypes.CameraShowsArea, function(condition)
 		cameraAreas.Watch(condition, condition.parameters.area)
