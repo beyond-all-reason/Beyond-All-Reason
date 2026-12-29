@@ -111,8 +111,6 @@ function TCB:Build()
 		return activated
 	end
 
-	-- Simpler than tryActivateForOccurrence in api_missions_triggers.lua, which the gadget keeps local: an
-	-- activation uses up only the occurrence that it was for.
 	local function tryActivateForOccurrence(condition, occurrence)
 		if occurrence[condition] then
 			return false
