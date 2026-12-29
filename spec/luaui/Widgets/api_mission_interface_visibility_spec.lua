@@ -18,7 +18,7 @@ describe("luaui.Widgets.api_mission_interface_visibility", function()
 			end)
 			:LoadWidget(WIDGET_PATH)
 		local handler = loaded.env.widgetHandler
-		for _, name in ipairs({ "HideComponents", "ShowComponents" }) do
+		for _, name in ipairs({ "HideComponents", "HideAllComponents", "ShowComponents" }) do
 			handler[name] = function(_, ...)
 				handlerCalls[#handlerCalls + 1] = { name, ... }
 				return true
@@ -27,9 +27,15 @@ describe("luaui.Widgets.api_mission_interface_visibility", function()
 		return loaded
 	end
 
-	local function publish(loaded, visibility)
-		rulesParams.missionInterfaceVisibility = visibility and Json.encode(visibility) or nil
-		loaded.env.MissionInterfaceVisibilityChanged()
+	---@param hidden string[]?
+	---@param shown string[]? set when all but these are hidden
+	local function encode(hidden, shown)
+		return Json.encode({ all = shown ~= nil, shown = shown or {}, hidden = hidden or {} })
+	end
+
+	local function publish(loaded, encoded)
+		rulesParams.missionInterfaceVisibility = encoded
+		loaded.env.widget:Update()
 	end
 
 	before_each(function()
@@ -41,7 +47,7 @@ describe("luaui.Widgets.api_mission_interface_visibility", function()
 	it("hides the components a mission names", function()
 		local loaded = loadWidget()
 
-		publish(loaded, { hidden = { "buildmenu", "minimap" } })
+		publish(loaded, encode({ "buildmenu", "minimap" }))
 
 		assert.are.same({ { "HideComponents", REASON, { "buildmenu", "minimap" } } }, handlerCalls)
 	end)
@@ -49,28 +55,37 @@ describe("luaui.Widgets.api_mission_interface_visibility", function()
 	it("hides every component but the mission's own and the shown ones", function()
 		local loaded = loadWidget()
 
-		publish(loaded, { all = true, shown = { "minimap" } })
+		publish(loaded, encode({}, { "minimap" }))
 
-		assert.are.same({ { "HideComponents", REASON, { "minimap", "intel", "objectives" }, true } }, handlerCalls)
+		assert.are.same({ { "HideAllComponents", REASON, { "minimap", "intel", "objectives" } } }, handlerCalls)
 	end)
 
 	it("hides one of the mission's own components that the mission names", function()
 		local loaded = loadWidget()
 
-		publish(loaded, { all = true, hidden = { "intel" } })
+		publish(loaded, encode({ "intel" }, {}))
 
-		assert.are.same({ { "HideComponents", REASON, { "objectives" }, true } }, handlerCalls)
+		assert.are.same({ { "HideAllComponents", REASON, { "objectives" } } }, handlerCalls)
 	end)
 
 	it("shows everything again once the mission hides nothing", function()
 		local loaded = loadWidget()
-		publish(loaded, { all = true })
+		publish(loaded, encode({}, {}))
 		handlerCalls = {}
 
 		publish(loaded, nil)
 		publish(loaded, nil)
 
 		assert.are.same({ { "ShowComponents", REASON } }, handlerCalls)
+	end)
+
+	it("asks once while what the mission hides stays the same", function()
+		local loaded = loadWidget()
+		publish(loaded, encode({ "minimap" }))
+
+		loaded.env.widget:Update()
+
+		assert.are.equal(1, #handlerCalls)
 	end)
 
 	it("asks for nothing while the mission hides nothing", function()
@@ -83,7 +98,7 @@ describe("luaui.Widgets.api_mission_interface_visibility", function()
 
 	it("picks up what is hidden on Initialize, as after a /luaui reload", function()
 		local loaded = loadWidget()
-		rulesParams.missionInterfaceVisibility = Json.encode({ hidden = { "minimap" } })
+		rulesParams.missionInterfaceVisibility = encode({ "minimap" })
 
 		loaded.env.widget:Initialize()
 
@@ -92,18 +107,18 @@ describe("luaui.Widgets.api_mission_interface_visibility", function()
 
 	it("shows everything at game over and ignores the mission from then on", function()
 		local loaded = loadWidget()
-		publish(loaded, { all = true })
+		publish(loaded, encode({}, {}))
 		handlerCalls = {}
 
 		loaded.env.widget:GameOver()
-		publish(loaded, { all = true })
+		publish(loaded, encode({}, {}))
 
 		assert.are.same({ { "ShowComponents", REASON } }, handlerCalls)
 	end)
 
 	it("hides nothing on Initialize after game over", function()
 		local loaded = loadWidget()
-		rulesParams.missionInterfaceVisibility = Json.encode({ all = true })
+		rulesParams.missionInterfaceVisibility = encode({}, {})
 		gameOver = true
 
 		loaded.env.widget:Initialize()

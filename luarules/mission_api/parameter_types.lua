@@ -25,7 +25,7 @@ local types = {
 	CameraKeyframes = "CameraKeyframes",
 	UnitFilter = "UnitFilter",
 	UnitFilters = "UnitFilters",
-	UIElements = "UIElements",
+	UIComponents = "UIComponents",
 
 	-- String Validators:
 	String = "String",

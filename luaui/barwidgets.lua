@@ -2071,11 +2071,17 @@ newWidget = function(self, enableLocalsAccess, fromZip, filename)
 		wh.ShowInterface = function(_, reason)
 			return self:ShowInterface(reason)
 		end
-		wh.HideComponents = function(_, reason, names, allExcept)
+		wh.HideComponents = function(_, reason, names)
 			if retiredWidgets[widget] then
 				return false
 			end
-			return self:HideComponents(widget, reason, names, allExcept)
+			return self:HideComponents(widget, reason, names)
+		end
+		wh.HideAllComponents = function(_, reason, keep)
+			if retiredWidgets[widget] then
+				return false
+			end
+			return self:HideAllComponents(widget, reason, keep)
 		end
 		wh.ShowComponents = function(_, reason)
 			return self:ShowComponents(reason)
@@ -2182,7 +2188,7 @@ function widgetHandler:FinalizeWidget(widget, filename, basename)
 		wi.enabled = info.enabled or false
 		wi.hidden = info.hidden or false
 		wi.modalExempt = info.modalExempt or false
-		wi.component = info.component
+		wi.component = type(info.component) == "string" and info.component or nil
 		wi.hidesItself = info.hidesItself or false
 		wi.replaces = info.replaces
 		wi.unsafe = info.unsafe or false
@@ -3131,9 +3137,9 @@ end
 --  Single panels can be hidden instead, leaving the player in control: the rest of the interface
 --  stays and clicks still reach the map. A panel names its component in GetInfo:
 --      component = "buildmenu",
---  and a caller hides components by name, or all but some:
+--  and a caller hides components by name, or all of them but the ones it keeps:
 --      widgetHandler:HideComponents("tutorial", { "buildmenu", "minimap" })
---      widgetHandler:HideComponents("tutorial", { "chat" }, true)
+--      widgetHandler:HideAllComponents("tutorial", { "chat" })
 --      widgetHandler:ShowComponents("tutorial")
 --  A hidden panel loses the filtered call-ins above and its keybinds do nothing; a drag it had going
 --  still gets its release, to finish or to drop. Its Update and DefaultCommand still run, so outside
@@ -3142,7 +3148,9 @@ end
 --  tooltips go with it when it names itself as their owner (WG.guishader.Insert*) and its component
 --  (WG.tooltip.AddTooltip). A panel that has to keep those call-ins and keybinds adds
 --      hidesItself = true,
---  and asks widgetHandler:IsComponentHidden("chat") itself. Windows and the menu buttons never hide.
+--  and asks widgetHandler:IsComponentHidden("chat") itself. Windows, the menu buttons and the replay
+--  buttons never hide. A user widget that draws on the screen and names no component hides with
+--  HideAllComponents, but keeps its keybinds.
 --
 --  Hiding and locking are for game widgets only. All are released when the widget that
 --  asked goes away, and at game over.
@@ -3184,15 +3192,14 @@ local INTERFACE_ALWAYS_KEEP = { "Top Bar Buttons", "GUI Shader" }
 -- Hiding by component: only the panels that name one of the hidden components (GetInfo component)
 -- stop drawing and taking input. Everything else stays, and clicks still reach the map.
 local componentHide = {
-	requests = {}, -- reason -> { owner = widget that asked, names = set of component names, allExcept = boolean }
+	requests = {}, -- reason -> { owner = widget that asked, names = the components it hides, or keep = the ones it leaves }
 	widgets = {}, -- widget -> true, the hidden ones
 	names = {}, -- component -> true, the hidden ones a running widget names
 	filtering = false, -- whether a widget is hidden
-	kept = {}, -- INTERFACE_ALWAYS_KEEP as a set
+	alwaysKeptWidgets = table.toSet(INTERFACE_ALWAYS_KEEP),
+	-- controls the viewer needs whatever a mission hides
+	alwaysKept = table.toSet({ "replaybuttons" }),
 }
-for _, name in ipairs(INTERFACE_ALWAYS_KEEP) do
-	componentHide.kept[name] = true
-end
 
 -- Keyboard lock, checked in KeyPress before the text owner and the action handler.
 local keyboardLockReasons = {} -- reason -> { owner, keys = set of key codes, actions = set of action names }
@@ -3203,8 +3210,6 @@ local keyboardSwallowed = {} -- scanCode -> what the lock kept the press from: "
 -- added to every lock, so the player always has the quit dialog
 local KEYBOARD_ALWAYS_PASS = { KEYSYMS.ESCAPE, "quitmenu" }
 
--- The single question every filtered call-in asks. Kept cheap: a table read and two upvalue
--- reads when nothing is hiding anything.
 -- Whether a widget goes by one of the names: its own, or that of a widget it takes the place of
 -- (GetInfo replaces), which is kept where that one would be.
 local function namedIn(names, info)
@@ -3223,6 +3228,8 @@ local function namedIn(names, info)
 	return replaces ~= nil and names[replaces] == true
 end
 
+-- The single question every filtered call-in asks. Kept cheap: a table read and two upvalue
+-- reads when nothing is hiding anything.
 local function allowedWidget(widget)
 	if componentHide.widgets[widget] then
 		return false
@@ -3241,37 +3248,57 @@ local function ModalAllowWidget(widget, allowed)
 end
 
 local function componentRequested(component)
+	if componentHide.alwaysKept[component] then
+		return false
+	end
 	for _, request in pairs(componentHide.requests) do
-		if (request.names[component] == true) ~= request.allExcept then
+		if request.keep then
+			if not request.keep[component] then
+				return true
+			end
+		elseif request.names[component] then
 			return true
 		end
 	end
 	return false
 end
 
+local function allComponentsRequested()
+	for _, request in pairs(componentHide.requests) do
+		if request.keep then
+			return true
+		end
+	end
+	return false
+end
+
+-- A user widget may predate components, so one that draws on the screen counts as a panel.
+local function isUnnamedUserPanel(widget)
+	return userWidgets[widget] and widget.whInfo.component == nil and widget.DrawScreen ~= nil
+end
+
 -- Works out which running widgets the requests hide. Never the ones every hide keeps, nor a window:
 -- an open window that does not draw would still hide the interface behind it.
 local function resolveHiddenComponents(handler)
-	local widgets, names = {}, {}
-	local filtering = false
+	local widgets, names, muted = {}, {}, {}
+	local hidesAll = allComponentsRequested()
 	for _, w in ipairs(handler.widgets) do
 		local info = w.whInfo
 		local component = info.component
-		if
-			component
-			and not modalWindows[w]
-			and not namedIn(componentHide.kept, info)
-			and componentRequested(component)
-		then
-			names[component] = true
-			if not info.hidesItself then
-				widgets[w] = true
-				filtering = true
+		if not modalWindows[w] and not namedIn(componentHide.alwaysKeptWidgets, info) then
+			if component and componentRequested(component) then
+				names[component] = true
+				if not info.hidesItself then
+					widgets[w] = true
+					muted[w] = true
+				end
+			elseif hidesAll and isUnnamedUserPanel(w) then
+				widgets[w] = true -- not muted: its keybinds may be for the units, not for what it draws
 			end
 		end
 	end
-	componentHide.widgets, componentHide.names, componentHide.filtering = widgets, names, filtering
-	handler.actionHandler.mutedWidgets = filtering and widgets or nil -- their keybinds do nothing meanwhile
+	componentHide.widgets, componentHide.names, componentHide.filtering = widgets, names, next(widgets) ~= nil
+	handler.actionHandler.mutedWidgets = next(muted) and muted or nil -- their keybinds do nothing meanwhile
 	-- cached visibility elsewhere (the guishader stencil) has to be rebuilt
 	modalRevision = modalRevision + 1
 end
@@ -3372,18 +3399,27 @@ end
 ---stays, and clicks that no widget takes still reach the map.
 ---@param owner table? the widget asking; its removal releases the reason
 ---@param reason string caller-chosen key; pass the same one to ShowComponents
----@param names string[]? component names, as the panels give them in GetInfo
----@param allExcept boolean? hide every component but the ones named
-function widgetHandler:HideComponents(owner, reason, names, allExcept)
+---@param names string[] component names, as the panels give them in GetInfo
+function widgetHandler:HideComponents(owner, reason, names)
 	if type(reason) ~= "string" then
 		spLog("barwidgets.lua", LOG.ERROR, "HideComponents: expected a reason name")
 		return false
 	end
-	local set = {}
-	for _, name in ipairs(names or {}) do
-		set[name] = true
+	componentHide.requests[reason] = { owner = owner, names = table.toSet(names) }
+	resolveHiddenComponents(self)
+	return true
+end
+
+---Hide the panels of every component except the ones named, until the same reason is released.
+---@param owner table? the widget asking; its removal releases the reason
+---@param reason string caller-chosen key, shared with HideComponents; pass the same one to ShowComponents
+---@param keep string[]? component names to leave as they are
+function widgetHandler:HideAllComponents(owner, reason, keep)
+	if type(reason) ~= "string" then
+		spLog("barwidgets.lua", LOG.ERROR, "HideAllComponents: expected a reason name")
+		return false
 	end
-	componentHide.requests[reason] = { owner = owner, names = set, allExcept = allExcept == true }
+	componentHide.requests[reason] = { owner = owner, keep = table.toSet(keep or {}) }
 	resolveHiddenComponents(self)
 	return true
 end

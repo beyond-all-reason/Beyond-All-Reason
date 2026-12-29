@@ -12,67 +12,69 @@ function widget:GetInfo()
 	}
 end
 
+local spGetGameRulesParam = Spring.GetGameRulesParam
+
 local REASON = "missionInterfaceVisibility"
--- Written by luarules/mission_api/actions/interface/interface_visibility.lua.
+-- Written by luarules/mission_api/actions/interface/interface_visibility.lua. Read every Update, as the
+-- Player Input Lock does: synced code runs between frames too, so a change during a pause shows at once.
 local VISIBILITY_PARAM = "missionInterfaceVisibility"
-local CHANGED_GLOBAL = "MissionInterfaceVisibilityChanged"
--- What a mission tells the player with stays through HideUI, unless the mission hides it by name.
+-- What a mission tells the player with stays when it hides everything, unless it hides these by name.
 local MISSION_COMPONENTS = { "intel", "objectives" }
 
 local gameOver = false
-local hiding = false
+local applied ---@type string? the param as last followed, nil while nothing is hidden
 
-local function showAll()
-	if hiding then
-		widgetHandler:ShowComponents(REASON)
-		hiding = false
+local function followRulesParam()
+	local encoded = spGetGameRulesParam(VISIBILITY_PARAM) ---@as string?
+	if gameOver then
+		encoded = nil
 	end
-end
-
-local function followVisibility()
-	local encoded = not gameOver and Spring.GetGameRulesParam(VISIBILITY_PARAM)
+	if encoded == applied then
+		return
+	end
+	applied = encoded
 	if not encoded then
-		showAll()
+		widgetHandler:ShowComponents(REASON)
 		return
 	end
 
-	hiding = true
 	local visibility = Json.decode(encoded)
 	if not visibility.all then
 		widgetHandler:HideComponents(REASON, visibility.hidden)
 		return
 	end
 
-	local isHidden = {}
-	for _, component in ipairs(visibility.hidden or {}) do
-		isHidden[component] = true
-	end
-	local shown = visibility.shown or {}
+	local isHidden = table.toSet(visibility.hidden)
+	local keep = visibility.shown
 	for _, component in ipairs(MISSION_COMPONENTS) do
 		if not isHidden[component] then
-			shown[#shown + 1] = component
+			keep[#keep + 1] = component
 		end
 	end
-	widgetHandler:HideComponents(REASON, shown, true)
+	widgetHandler:HideAllComponents(REASON, keep)
+end
+
+function widget:Update()
+	followRulesParam()
 end
 
 -- The end screen needs the interface, also after a reload.
 function widget:GameOver()
 	gameOver = true
-	followVisibility()
+	followRulesParam()
 end
 
 function widget:Initialize()
-	if not Spring.GetGameRulesParam("inMission") then
+	if not spGetGameRulesParam("inMission") then
 		widgetHandler:RemoveWidget(self)
 		return
 	end
 	gameOver = Spring.IsGameOver()
-	widgetHandler:RegisterGlobal(CHANGED_GLOBAL, followVisibility)
-	followVisibility()
+	followRulesParam()
 end
 
 function widget:Shutdown()
-	widgetHandler:DeregisterGlobal(CHANGED_GLOBAL)
-	showAll()
+	if applied then
+		widgetHandler:ShowComponents(REASON)
+	end
 end

@@ -9821,8 +9821,9 @@ end
 function FollowHandlerHidden()
 	local hidden = widgetHandler:IsComponentHidden(isMinimapMode and "minimap" or "pip")
 	if hidden and isMinimapMode then
-		-- (a camera anchor or its stand-in at high unit counts brings the engine's minimap back, and
-		-- DrawScreen is not there to put it away)
+		-- (a camera anchor, its stand-in at high unit counts or the Minimap widget shutting down after a
+		-- reload brings the engine's minimap back, and DrawScreen is not there to put it away)
+		gl.SlaveMiniMap(true)
 		local _, _, _, _, engineMinimized = Spring.GetMiniMapGeometry()
 		if not engineMinimized then
 			Spring.SendCommands("minimap minimize 1")

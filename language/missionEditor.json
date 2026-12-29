@@ -965,13 +965,9 @@
 			},
 			"HideUI": {
 				"name": "",
-				"description": ""
-			},
-			"HideUIComponents": {
-				"name": "",
 				"description": "",
 				"parameters": {
-					"elementIDs": {
+					"components": {
 						"name": "",
 						"description": ""
 					}
@@ -1999,13 +1995,9 @@
 			},
 			"ShowUI": {
 				"name": "",
-				"description": ""
-			},
-			"ShowUIComponents": {
-				"name": "",
 				"description": "",
 				"parameters": {
-					"elementIDs": {
+					"components": {
 						"name": "",
 						"description": ""
 					}

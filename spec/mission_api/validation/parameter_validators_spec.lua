@@ -350,41 +350,41 @@ describe("mission_api.validation.parameter_validators", function()
 		end)
 	end)
 
-	describe("UIElements", function()
-		local function validateElementIDs(elementIDs)
+	describe("UIComponents", function()
+		local function validateComponents(components)
 			return V.validateAction({
-				type = V.actionTypes.HideUIComponents,
-				parameters = { elementIDs = elementIDs },
+				type = V.actionTypes.HideUI,
+				parameters = { components = components },
 			})
 		end
 
-		it("rejects a single ID", function()
+		it("rejects a single name", function()
 			V.assertMessage(
-				validateElementIDs("minimap"),
-				"Unexpected parameter type, expected table, got string. Action: a, Parameter: elementIDs"
+				validateComponents("minimap"),
+				"Unexpected parameter type, expected table, got string. Action: a, Parameter: components"
 			)
 		end)
 
 		it("rejects an empty list", function()
-			V.assertMessage(validateElementIDs({}), "UI elements table is empty. Action: a, Parameter: elementIDs")
+			V.assertMessage(validateComponents({}), "UI components table is empty. Action: a, Parameter: components")
 		end)
 
 		it("rejects a table that is no list", function()
 			V.assertMessage(
-				validateElementIDs({ minimap = true }),
-				"Expected a list of UI element IDs without gaps. Action: a, Parameter: elementIDs"
+				validateComponents({ minimap = true }),
+				"Expected a list of UI components without gaps. Action: a, Parameter: components"
 			)
 		end)
 
-		it("rejects an ID that is no string", function()
+		it("rejects a name that is no string", function()
 			V.assertMessage(
-				validateElementIDs({ "minimap", 3 }),
-				"Unexpected parameter type, expected string, got number. Action: a, Parameter: elementIDs[2]"
+				validateComponents({ "minimap", 3 }),
+				"Unexpected parameter type, expected string, got number. Action: a, Parameter: components[2]"
 			)
 		end)
 
-		it("accepts a list of panel and element IDs", function()
-			V.assertNoMessageContaining(validateElementIDs({ "minimap", "buildmenu.unit.armmex" }), "elementIDs")
+		it("accepts a list of names", function()
+			V.assertNoMessageContaining(validateComponents({ "minimap", "buildmenu" }), "components")
 		end)
 	end)
 

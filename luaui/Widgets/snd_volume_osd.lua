@@ -18,6 +18,8 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 0,
 		enabled = true,
+		component = "volume",
+		hidesItself = true, -- hidden, its volume keys still work
 	}
 end
 
@@ -102,7 +104,7 @@ function widget:DrawScreen()
 	local t = ostime - dt
 	local boxwidth = widgetWidth / rectangles
 
-	if t < dtime and dt >= 0 then
+	if t < dtime and dt >= 0 and not widgetHandler:IsComponentHidden("volume") then
 		--dtime = 3
 		local alpha
 		if t < ftime then

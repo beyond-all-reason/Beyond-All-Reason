@@ -1,12 +1,13 @@
---- Test mission for HideUI, HideUIComponents, ShowUIComponents and ShowUI.
+--- Test mission for HideUI and ShowUI, with and without components.
 ---
 --- Hiding is visual only: the units stay selectable and take orders the whole time, clicks where a
---- hidden panel was reach the map, and hotkeys keep working. The menu buttons never hide.
+--- hidden panel was reach the map. A hidden panel's own hotkeys do nothing, order keys keep working. The
+--- menu buttons and the replay buttons never hide.
 --- HideUI leaves the mission's own panels (intel, objectives) on screen; a mission hides them by name.
---- ShowUI brings back everything, also what HideUIComponents hid before a HideUI.
+--- ShowUI without components brings back everything, also what was hidden by name before.
 ---
 --- What happens, each step announced by a message:
----    3 s   the minimap and the build menu hide (an element ID hides its whole panel)
+---    3 s   the minimap and the build menu hide
 ---    9 s   the build menu returns, the minimap stays hidden
 ---   15 s   everything hides but the messages and the menu buttons
 ---   23 s   the minimap returns
@@ -116,8 +117,8 @@ local actions = {
 	},
 
 	hideSome = {
-		type = actionTypes.HideUIComponents,
-		parameters = { elementIDs = { "minimap", "buildmenu.unit.armmex" } },
+		type = actionTypes.HideUI,
+		parameters = { components = { "minimap", "buildmenu" } },
 	},
 	messageHideSome = {
 		type = actionTypes.SendMessage,
@@ -127,8 +128,8 @@ local actions = {
 	},
 
 	showBuildMenu = {
-		type = actionTypes.ShowUIComponents,
-		parameters = { elementIDs = { "buildmenu" } },
+		type = actionTypes.ShowUI,
+		parameters = { components = { "buildmenu" } },
 	},
 	messageShowBuildMenu = {
 		type = actionTypes.SendMessage,
@@ -146,8 +147,8 @@ local actions = {
 	},
 
 	showMinimap = {
-		type = actionTypes.ShowUIComponents,
-		parameters = { elementIDs = { "minimap" } },
+		type = actionTypes.ShowUI,
+		parameters = { components = { "minimap" } },
 	},
 	messageShowMinimap = {
 		type = actionTypes.SendMessage,
@@ -155,8 +156,8 @@ local actions = {
 	},
 
 	showMore = {
-		type = actionTypes.ShowUIComponents,
-		parameters = { elementIDs = { "topbar", "ordermenu" } },
+		type = actionTypes.ShowUI,
+		parameters = { components = { "topbar", "ordermenu" } },
 	},
 	messageShowMore = {
 		type = actionTypes.SendMessage,
@@ -168,8 +169,8 @@ local actions = {
 		parameters = { messageKey = "These messages hide now, until everything returns at 41 s." },
 	},
 	hideIntel = {
-		type = actionTypes.HideUIComponents,
-		parameters = { elementIDs = { "intel" } },
+		type = actionTypes.HideUI,
+		parameters = { components = { "intel" } },
 	},
 
 	showAll = {

@@ -13,6 +13,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -9000,
 		enabled = false,
+		component = "factoryqueues",
 	}
 end
 

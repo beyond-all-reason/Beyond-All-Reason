@@ -239,12 +239,12 @@ local function registerValueValidators(parameterValidators, context)
 		return validateTriggerIDList(triggerIDs)
 	end
 	parameterValidators[Types.ObjectiveIDs] = getListValidator(parameterValidators[Types.ObjectiveID])
-	local validateUIElementList = getListValidator(parameterValidators[Types.String], "UI elements table is empty")
-	parameterValidators[Types.UIElements] = function(elementIDs)
-		if type(elementIDs) == "table" and not isCompactSequence(elementIDs) then
-			return { { message = "Expected a list of UI element IDs without gaps" } }
+	local validateUIComponentList = getListValidator(parameterValidators[Types.String], "UI components table is empty")
+	parameterValidators[Types.UIComponents] = function(components)
+		if type(components) == "table" and not isCompactSequence(components) then
+			return { { message = "Expected a list of UI components without gaps" } }
 		end
-		return validateUIElementList(elementIDs)
+		return validateUIComponentList(components)
 	end
 
 	parameterValidators[Types.UnitDefCounts] = function(unitDefCounts)
