@@ -196,7 +196,7 @@ local function loadMission()
 
 	local modules = MissionSpecEnv.registerModules(env)
 	modules.AreaTracking = { TrackUnitsInArea = function() end }
-	modules.Stages = { GetCurrentStageID = function() end }
+	modules.Stages = { GetCurrentStageID = function() end, StageChanged = function() end }
 	modules.Tracking = {
 		IsUnitNameUntracked = function(unitName)
 			return next(GG["MissionAPI"].trackedUnitIDs[unitName] or {}) == nil

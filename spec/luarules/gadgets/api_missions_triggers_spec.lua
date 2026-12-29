@@ -758,8 +758,7 @@ describe("api_missions_triggers event system", function()
 			assert.are.equal(1, activationCount("positive"))
 		end)
 
-		-- NOTE: accepting a pending test because resolving it requires a separate code change; see BAR #10341.
-		pending("activates a metric its stage blocked when a completed objective changes the stage", function()
+		it("activates a metric its stage blocked when a completed objective changes the stage", function()
 			startMission({
 				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "killTeam2" } },
 				positive = variableAtLeast("x", 1, { stages = { "second" } }),
@@ -782,7 +781,6 @@ describe("api_missions_triggers event system", function()
 
 			teamDied(1)
 
-			-- Tripwires, expected to fail, "pending" suppresses:
 			assert.are.equal("second", missionApi.CurrentStageID)
 			assert.are.equal(1, activationCount("positive"))
 		end)

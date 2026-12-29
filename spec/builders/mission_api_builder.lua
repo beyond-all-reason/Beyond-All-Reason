@@ -454,6 +454,7 @@ function MB:Build(installed)
 			changeStageCalls[#changeStageCalls + 1] = { stageID = stageID }
 			stateTable.CurrentStageID = stageID
 		end,
+		StageChanged = function() end,
 	}
 
 	local objectives = {

@@ -40,6 +40,20 @@ describe("mission_api.stages", function()
 			stages.ChangeStage("third")
 			assert.are.equal("third", stages.GetCurrentStageID())
 		end)
+
+		it("reports the change once the new stage's objectives are active", function()
+			local calls = {}
+			GG["MissionAPI"].Modules.Objectives.ActivateObjective = function(objectiveID)
+				calls[#calls + 1] = "activated " .. objectiveID
+			end
+			stages.StageChanged(function()
+				calls[#calls + 1] = "changed to " .. stages.GetCurrentStageID()
+			end)
+
+			stages.ChangeStage("second")
+
+			assert.are.same({ "activated c", "changed to second" }, calls)
+		end)
 	end)
 
 	describe("SetInitialStage", function()

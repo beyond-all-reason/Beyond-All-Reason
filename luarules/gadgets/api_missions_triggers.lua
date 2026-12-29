@@ -128,6 +128,12 @@ local function isTriggerValid(trigger)
 	return true
 end
 
+local function deferPendingConditions()
+	if pendingConditions[1] ~= nil then
+		scheduler.DeferOncePerRound(evaluatePendingConditions, pendingConditions)
+	end
+end
+
 -- Event conditions tally occurrences and fire once per `count` of them, so
 -- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
 -- or 1 for the common "every occurrence" case.
@@ -170,9 +176,7 @@ local function tryActivate(condition)
 			actionInvoker.Invoke(actionID)
 		end
 	end
-	if pendingConditions[1] ~= nil then
-		scheduler.DeferOncePerRound(evaluatePendingConditions, pendingConditions)
-	end
+	deferPendingConditions()
 
 	return true
 end
@@ -826,6 +830,7 @@ function gadget:Initialize()
 	isUnitIncluded = GG["MissionAPI"].Modules.UnitQuery.IsUnitIncluded
 
 	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
+	GG["MissionAPI"].Modules.Stages.StageChanged(deferPendingConditions)
 
 	camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
