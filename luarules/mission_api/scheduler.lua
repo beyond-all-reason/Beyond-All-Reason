@@ -51,7 +51,10 @@ end
 
 local function clearDeferredCall(i)
 	deferredActivations[i], deferredFunctions[i], deferredGroupKeys[i] = nil, nil, nil
-	deferredFirstArguments[i], deferredSecondArguments[i] = nil, nil
+	deferredFirstArguments[i] = nil
+	if deferredSecondArguments[i] ~= nil then
+		deferredSecondArguments[i] = nil
+	end
 end
 
 local function groupCalls(first, last)
@@ -264,10 +267,19 @@ local function deferCall(tryActivate, occurrence, groupKey, func, a, b)
 	end
 	deferredCount = deferredCount + 1
 	deferredFunctions[deferredCount], deferredGroupKeys[deferredCount] = func, groupKey
-	deferredFirstArguments[deferredCount], deferredSecondArguments[deferredCount] = a, b
+	deferredFirstArguments[deferredCount] = a
 	deferringEvents[deferredCount] = currentEvent or getNextEvent()
 	deferredEventStarts[deferredCount] = currentEvent and outerEventStart or deferredCount
-	deferredActivations[deferredCount], deferredOccurrences[deferredCount] = tryActivate, occurrence
+	-- PERF: Writing nil to a missing key inserts the key, which is slower than this test.
+	if b ~= nil then
+		deferredSecondArguments[deferredCount] = b
+	end
+	if tryActivate then
+		deferredActivations[deferredCount] = tryActivate
+	end
+	if occurrence then
+		deferredOccurrences[deferredCount] = occurrence
+	end
 end
 
 ---Calls `func(a, b)` in the next round, or immediately when calls are not being deferred.
