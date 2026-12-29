@@ -473,8 +473,7 @@ function gadget:GameFramePost(frameNumber)
 	end
 
 	if detectionCount > 0 then
-		detectionLevels.BeginUpdate()
-		dispatchCallin("DetectionUpdate", detections)
+		detectionLevels.Update(detections, dispatchCallin)
 		for unitID in pairs(detections) do
 			detections[unitID] = nil
 		end

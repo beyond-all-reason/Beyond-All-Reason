@@ -84,12 +84,13 @@ describe("mission_api.conditions.unit_detected", function()
 
 	---Runs one detection sweep over the given units, which is what the gadget raises per frame.
 	local function update(condition, context, unitIDs)
-		DetectionLevels.BeginUpdate()
 		local dirtyUnits = {}
 		for _, unitID in ipairs(unitIDs) do
 			dirtyUnits[unitID] = true
 		end
-		onDetectionUpdate(condition, context, dirtyUnits)
+		DetectionLevels.Update(dirtyUnits, function(_, ...)
+			onDetectionUpdate(condition, context, ...)
+		end)
 	end
 
 	local function seeUnit(unitID, allyTeamID)
