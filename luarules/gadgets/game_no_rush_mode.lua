@@ -16,13 +16,8 @@ local spGetGameFrame = Spring.GetGameFrame
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 
--- Get Startbox Area of every player
-local positionCheckLibrary = require("luarules/Utilities/damgam_lib/position_checks")
 local norushtimer = Spring.GetModOptions().norushtimer * 60 * Game.gameSpeed -- modoption is in minutes
 local confinedToBase = not Spring.GetModOptions().norushmiddlefree
-local SPAWN_CHOOSE_IN_GAME = 2
--- Assigned FFA start positions do not follow the startboxes, so the boxes must not restrict anyone there.
-local ignoreStartboxes = BAR.Utilities.Gametype.IsFFA() and Game.startPosType ~= SPAWN_CHOOSE_IN_GAME
 local teamToAllyTeamTable = {}
 
 local CommandsToCatchMap =
@@ -62,32 +57,62 @@ local CommandsToCatchFeature = { -- CMDTYPES: ICON_UNIT_FEATURE_OR_AREA
 	[CMD.RESURRECT] = true,
 }
 
-local LuaAIsToExclude = {
-	ScavengersAI = true,
-	RaptorsAI = true,
-}
-
 local TeamIDsToExclude = {} -- dynamically filled below
 
-local function RushStartboxCheck(posx, posy, posz, allyTeamID)
-	if ignoreStartboxes then
-		return true
-	end
-	if confinedToBase then
-		return positionCheckLibrary.StartboxCheck(posx, posy, posz, allyTeamID)
-	end
-	return positionCheckLibrary.NotInEnemyStartboxCheck(posx, posy, posz, allyTeamID)
-end
-
 for _, teamID in ipairs(Spring.GetTeamList()) do
-	local teamLuaAI = Spring.GetTeamLuaAI(teamID)
-	if teamLuaAI and LuaAIsToExclude[teamLuaAI] then
+	if BAR.Utilities.IsPvETeam(teamID) then
 		TeamIDsToExclude[teamID] = true
 	end
 end
 
 if gadgetHandler:IsSyncedCode() then
+	local StartboxLib = require("luarules/gadgets/include/startbox_utilities")
+	local SPAWN_CHOOSE_IN_GAME = 2
+	local isFFA = BAR.Utilities.Gametype.IsFFA()
+	local gaiaAllyTeamID = Spring.GetTeamAllyTeamID(Spring.GetGaiaTeamID())
 	local rushTimerComplete = false
+
+	local hasPolygonBoxes = false
+	local boxBounds = {} -- by allyTeamID, nil for Gaia and for ally teams without a box
+
+	local function readStartboxes()
+		hasPolygonBoxes = select(3, StartboxLib.GetConfig())
+		for _, allyTeamID in ipairs(Spring.GetAllyTeamList()) do
+			if allyTeamID ~= gaiaAllyTeamID and StartboxLib.HasStartbox(allyTeamID) then
+				local xMin, zMin, xMax, zMax = StartboxLib.GetBounds(allyTeamID)
+				boxBounds[allyTeamID] = { xMin = xMin, zMin = zMin, xMax = xMax, zMax = zMax }
+			end
+		end
+	end
+
+	-- With fixed start positions game_startbox_config widens the engine boxes to the whole map in its Initialize.
+	if norushtimer > 0 and not isFFA then
+		readStartboxes()
+	end
+
+	local function isInBox(allyTeamID, x, z)
+		local bounds = boxBounds[allyTeamID]
+		if not bounds then
+			return true
+		end
+		return x >= bounds.xMin
+			and x <= bounds.xMax
+			and z >= bounds.zMin
+			and z <= bounds.zMax
+			and (not hasPolygonBoxes or StartboxLib.IsInside(allyTeamID, x, z))
+	end
+
+	local function RushStartboxCheck(posx, posy, posz, allyTeamID)
+		if confinedToBase then
+			return isInBox(allyTeamID, posx, posz)
+		end
+		for boxedAllyTeamID in pairs(boxBounds) do
+			if boxedAllyTeamID ~= allyTeamID and isInBox(boxedAllyTeamID, posx, posz) then
+				return false
+			end
+		end
+		return true
+	end
 
 	-- Environmental damage is not an attack, so it is never negated inside the startbox:
 	-- lava (map_lava.lua), drowning and water fall damage (unit_water_depth_damage.lua) use the
@@ -99,6 +124,11 @@ if gadgetHandler:IsSyncedCode() then
 	}
 
 	function gadget:Initialize()
+		-- After game_ffa_start_setup's shuffle. Assigned FFA start positions do not follow the boxes, so none are read.
+		if isFFA and Game.startPosType == SPAWN_CHOOSE_IN_GAME then
+			readStartboxes()
+		end
+
 		gadgetHandler:RegisterAllowCommand(CMD.BUILD)
 
 		local registered = { [CMD.BUILD] = true }
@@ -196,14 +226,14 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 		-- compare (damaged) unit location to allyTeam startboxes and negate damage if they are in their box
-		local posx, posy, posz = spGetUnitPosition(unitID)
+		local posx, _, posz = spGetUnitPosition(unitID)
 		local unitAllyTeam = teamToAllyTeamTable[unitTeam]
 		if not unitAllyTeam then
 			unitAllyTeam = spGetUnitAllyTeam(unitID)
 			teamToAllyTeamTable[unitTeam] = unitAllyTeam
 		end
 
-		if ignoreStartboxes or positionCheckLibrary.StartboxCheck(posx, posy, posz, unitAllyTeam) then
+		if isInBox(unitAllyTeam, posx, posz) then
 			return 0, 0
 		end
 	end

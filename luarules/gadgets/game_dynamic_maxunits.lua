@@ -104,14 +104,7 @@ local aiTeams = {} ---@type table<TeamID, true>
 local dyingTeams = {} ---@type table<TeamID, true>
 local settledMaxUnits = {} ---@type table<TeamID, integer> what teammates of a dead team must end up with
 
--- Check if a team is a Scavenger or Raptor AI team
-local function isScavengerOrRaptor(teamID)
-	local luaAI = Spring.GetTeamLuaAI(teamID)
-	if luaAI then
-		return string.find(luaAI, "Scavenger") or string.find(luaAI, "Raptor")
-	end
-	return false
-end
+local isScavengerOrRaptor = BAR.Utilities.IsPvETeam
 
 local function isControlledByAi(teamID)
 	local _, _, _, isEngineAi = Spring.GetTeamInfo(teamID, false)

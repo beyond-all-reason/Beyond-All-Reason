@@ -144,18 +144,15 @@ end
 function gadget:Initialize()
 	-- disable gadget when deathmode is "killall" or "none", or scoremode isn't regular
 	local deathmode = Spring.GetModOptions().deathmode
-	if
-		deathmode ~= "com"
-		and deathmode ~= "own_com"
-		and deathmode ~= "dominion"
-		and deathmode ~= "builders"
-	then
+	if deathmode ~= "com" and deathmode ~= "own_com" and deathmode ~= "dominion" and deathmode ~= "builders" then
 		gadgetHandler:RemoveGadget(self)
+		return
 	end
 	-- Map editor sessions (editor_sandbox=1 in the start script) have no
 	-- commanders at all; commander counting has nothing to end.
 	if tostring(Spring.GetModOptions().editor_sandbox or "") == "1" then
 		gadgetHandler:RemoveGadget(self)
+		return
 	end
 
 	local allyTeamList = spGetAllyTeamList()
@@ -171,7 +168,9 @@ function gadget:Initialize()
 	local units = spGetAllUnits()
 	for i = 1, #units do
 		local unitID = units[i]
-		gadget:UnitCreated(unitID, spGetUnitDefID(unitID), spGetUnitTeam(unitID))
+		if not Spring.GetUnitIsDead(unitID) then -- one in its death animation will not be reported again
+			gadget:UnitCreated(unitID, spGetUnitDefID(unitID), spGetUnitTeam(unitID))
+		end
 	end
 
 	-- for debug purpose: destroy comless allyteams (useful when team has no coms because of error and you do luarules reload)
@@ -180,7 +179,9 @@ function gadget:Initialize()
 			if count <= 0 then
 				local allyTeams = GetTeamList(allyTeamID)
 				for i = 1, #allyTeams do
-					commanderDeath(allyTeams[i])
+					if not ignoredTeams[allyTeams[i]] then
+						commanderDeath(allyTeams[i])
+					end
 				end
 			end
 		end

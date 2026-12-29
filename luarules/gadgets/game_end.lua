@@ -120,6 +120,7 @@ if gadgetHandler:IsSyncedCode() then
 					unitCount,
 					dead,
 					isAI,
+					isLuaAI,
 					isControlled,
 				},
 			},
@@ -138,8 +139,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		local wipeout = true
 		local allyTeamInfo = allyTeamInfos[allyTeamID]
+		local playsWithoutHost = GG.playsWithoutHost or EMPTY_TABLE -- set by the Take Manager
 		for teamID, team in pairs(allyTeamInfo.teams) do
-			wipeout = wipeout and (team.dead or (playerQuitIsDead and not team.isControlled or not team.hasLeader))
+			local isAbandoned = playerQuitIsDead and not team.isControlled or not team.hasLeader
+			wipeout = wipeout and (team.dead or (isAbandoned and not playsWithoutHost[teamID]))
 		end
 		if wipeout and not allyTeamInfos[allyTeamID].dead then
 			if isFFA and gf < earlyDropGrace then
@@ -196,7 +199,12 @@ if gadgetHandler:IsSyncedCode() then
 			if not team.dead and allResigned then
 				killTeamQueue[teamID] = gf
 			else
-				if not team.hasLeader and not team.dead then
+				-- The engine takes the leader from an AI team when its host quits. Lua AIs play on, and SimpleAI plays for
+				-- the AIs that the Take Manager lists and for the teams that the dev command gave it.
+				local playsOn = team.isLuaAI
+					or (GG.playingAiTeams or EMPTY_TABLE)[teamID]
+					or (GG.SimpleAI and GG.SimpleAI.isAdopted[teamID])
+				if not team.hasLeader and not playsOn and not team.dead then
 					if not killTeamQueue[teamID] then
 						killTeamQueue[teamID] = gf + (Game.gameSpeed * (isFFA and 20 or 12)) -- add a grace period before killing the team
 					end
@@ -309,6 +317,7 @@ if gadgetHandler:IsSyncedCode() then
 					local luaAi = GetTeamLuaAI(teamID)
 					if luaAi and luaAi ~= "" then
 						teamInfo.isAI = true
+						teamInfo.isLuaAI = true
 						teamInfo.isControlled = true
 					end
 

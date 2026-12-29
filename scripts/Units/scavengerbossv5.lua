@@ -1529,8 +1529,11 @@ local NAPALM = {
 	seconds = 11,
 	crowd = 10,
 	crowdRange = 700,
-	cooldown = 40,
+	cooldown = 75,
 	ready = 0,
+	booked = false,
+	bookedChance = 0.5,
+	due = false,
 	wedges = 3,
 	wedgeAngle = math.rad(60),
 	rings = 6,
@@ -2343,8 +2346,12 @@ function script.AimWeapon(num, heading, pitch)
 	local act = ACT.of[num]
 	if act == "fire" then
 		local frame = Spring.GetGameFrame()
-		if frame >= NAPALM.ready and ACT.AbilityFree() then
-			ACT.want.fire = frame
+		if frame >= NAPALM.ready then
+			if ACT.AbilityFree() then
+				ACT.want.fire = frame
+			elseif TURBO.glows > 0 then
+				NAPALM.booked = true
+			end
 		end
 		return false
 	end
@@ -2500,14 +2507,11 @@ local DGUN = {
 	spin = math.rad(5),
 	spinning = false,
 	showing = false,
-	beamWeapon = WeaponDefNames[UnitDefs[unitDefID].name .. "_devourline"].id,
-	beamParams = { pos = { 0, 0, 0 }, ["end"] = { 0, 0, 0 }, owner = unitID, ttl = 4, startAlpha = 220, endAlpha = 220 },
-	beamEvery = 100,
-	beamPieces = 8,
-	beamLift = 25,
-	markCegs = {},
-	markTurn = 45,
-	markEvery = 5,
+	armEvery = 100,
+	lockLayers = 2,
+	armTurn = 270,
+	armCeg = "scavbossstararm",
+	lockCeg = "scavbossstarlock",
 }
 local BLAST_WEAPON = WeaponDefNames[UnitDefs[unitDefID].name .. "_eaterblast"].id
 ---@type table<string, any>
@@ -2527,9 +2531,6 @@ do
 	DGUN.id, DGUN.speed, DGUN.range = def.id, def.projectilespeed, def.range
 	local mapSizeShare = math.min(1, (GG.ScavBossMapSizeShare or 0) / DGUN.fullCountShare)
 	DGUN.count = math.floor(DGUN.count + (DGUN.countLargeMap - DGUN.count) * mapSizeShare + 0.5)
-	for segment = 1, DGUN.beamPieces do
-		DGUN.markCegs[segment] = "scavbossdgunmark" .. segment
-	end
 end
 ---@type number
 local fedMetal = 0
@@ -2679,44 +2680,30 @@ end
 
 DGUN.Telegraph = function()
 	DGUN.angle = math.random() * 2 * math.pi
-	local params = DGUN.beamParams
-	local from, to = params.pos, params["end"]
-	local tick = 0
+	local wasSpinning = true
 	while DGUN.showing do
-		local x, _, z = Here()
-		local marks = tick % DGUN.markEvery == 0
-		local beams = not DGUN.spinning
-		local baseY = math.max(0, Spring.GetGroundHeight(x, z)) + DGUN.beamLift
-		params.team = Spring.GetUnitTeam(unitID)
-		for i = 1, DGUN.count do
-			local angle = DGUN.angle + i * 2 * math.pi / DGUN.count
-			local sin, cos = math.sin(angle), math.cos(angle)
-			local markRotation = (DGUN.markTurn - math.deg(angle)) % 360
-			from[1], from[2], from[3] = x, baseY, z
-			for segment = 1, DGUN.beamPieces do
-				local dist = DGUN.range * segment / DGUN.beamPieces
-				local nx, nz = x + sin * dist, z + cos * dist
-				local ground = math.max(0, Spring.GetGroundHeight(nx, nz))
-				to[1], to[2], to[3] = nx, ground + DGUN.beamLift, nz
-				if beams then
-					Spring.SpawnProjectile(DGUN.beamWeapon, params)
+		local armCeg = DGUN.spinning and DGUN.armCeg or wasSpinning and DGUN.lockCeg
+		wasSpinning = DGUN.spinning
+		if armCeg then
+			local x, _, z = Here()
+			local groundY = math.max(0, Spring.GetGroundHeight(x, z))
+			local layers = DGUN.spinning and 1 or DGUN.lockLayers
+			for i = 1, DGUN.count do
+				local angle = DGUN.angle + i * 2 * math.pi / DGUN.count
+				for _ = 1, layers do
+					Spring.SpawnCEG(armCeg, x, groundY, z, 0, 1, 0, 0, (DGUN.armTurn - math.deg(angle)) % 360)
 				end
-				if marks then
-					Spring.SpawnCEG(DGUN.markCegs[segment], nx, ground, nz, 0, 1, 0, 0, markRotation)
-				end
-				from[1], from[2], from[3] = to[1], to[2], to[3]
 			end
 		end
-		tick = tick + 1
-		Sleep(DGUN.beamEvery)
+		Sleep(DGUN.armEvery)
 		if DGUN.spinning then
-			DGUN.angle = DGUN.angle + DGUN.spin * DGUN.beamEvery / 1000
+			DGUN.angle = DGUN.angle + DGUN.spin * DGUN.armEvery / 1000
 		end
 	end
 end
 
 HEAL.Mend = function(amount)
-	local health, maxHealth = Spring.GetUnitHealth(unitID)
+	local health, maxHealth = (GG.ScavBossHealth or Spring.GetUnitHealth)(unitID)
 	if health then
 		Spring.SetUnitHealth(unitID, math.min(maxHealth, health + amount))
 	end
@@ -2762,7 +2749,7 @@ HEAL.Watch = function()
 	local panicSamples = HEAL.panicSeconds * 1000 / HEAL.sampleMs
 	while true do
 		Sleep(HEAL.sampleMs)
-		local health, maxHealth = Spring.GetUnitHealth(unitID)
+		local health, maxHealth = (GG.ScavBossHealth or Spring.GetUnitHealth)(unitID)
 		if health then
 			local hasty = health <= maxHealth * HASTE.health
 			if hasty ~= (HASTE.rate > 1) then
@@ -2897,7 +2884,7 @@ HEAT.Vent = function()
 		HEAL.Spark()
 		Sleep(500)
 	end
-	local _, maxHealth = Spring.GetUnitHealth(unitID)
+	local _, maxHealth = (GG.ScavBossHealth or Spring.GetUnitHealth)(unitID)
 	HEAT.venting, HEAT.ventLost, HEAT.ventCap = true, 0, maxHealth * HEAT.ventLossCap
 	Spring.SetUnitRulesParam(unitID, "scavboss_venting", 1)
 	Spring.SetUnitHealth(unitID, { paralyze = maxHealth * 2 })
@@ -3409,7 +3396,8 @@ local function TurboLoop()
 		local kind
 		if not eating and not Spring.GetUnitIsStunned(unitID) then
 			waited = waited + 1
-			if waited >= TURBO.waitBase + TURBO.waitPerHealth * health * 100 and ACT.AbilityFree() then
+			local waitedEnough = waited >= TURBO.waitBase + TURBO.waitPerHealth * health * 100
+			if waitedEnough and ACT.AbilityFree() and not NAPALM.due then
 				kind = TURBO.Pick(health)
 				waited = waited - 3
 			end
@@ -3451,7 +3439,12 @@ local function TurboLoop()
 			TURBO.Set(kind, false)
 			TURBO.kind = ""
 			TURBO.Glow(false)
-			ACT.AbilityDone()
+			NAPALM.due = NAPALM.due or NAPALM.booked and math.random() < NAPALM.bookedChance
+			NAPALM.booked = false
+			-- a due Burnout must not wait out the ability gap
+			if not NAPALM.due then
+				ACT.AbilityDone()
+			end
 			ACT.done = true
 		end
 	end
@@ -3565,6 +3558,7 @@ end
 
 NAPALM.Run = function()
 	NAPALM.ready, NAPALM.running = math.huge, true
+	Spring.SetUnitRulesParam(unitID, "scavboss_burnout", 1)
 	SHOCK.Run(SHOCK.big)
 	PACE.stopUntil = Spring.GetGameFrame() + (NAPALM.telegraph + NAPALM.seconds) * Game.gameSpeed
 	StartThread(NAPALM.Flare)
@@ -3596,6 +3590,7 @@ NAPALM.Run = function()
 		Sleep(NAPALM.seconds * 1000 / NAPALM.rings)
 	end
 	NAPALM.spreading, NAPALM.running = false, false
+	Spring.SetUnitRulesParam(unitID, "scavboss_burnout", 0)
 	ACT.AbilityDone()
 	NAPALM.ready = Spring.GetGameFrame() + NAPALM.cooldown * Game.gameSpeed
 	if ACT.current == "fire" then
@@ -3643,13 +3638,23 @@ local function Director()
 		elseif not eating then
 			local idle = frame - (ACT.want[ACT.current] or -1000) > fresh
 			if ACT.done or idle or frame - ACT.started > (ACT.time[ACT.current] or 0) * Game.gameSpeed then
-				ACT.RunAbilities()
+				local burnoutDue = false
+				if NAPALM.due and ACT.AbilityFree() then
+					burnoutDue = NAPALM.Crowded()
+					NAPALM.due = burnoutDue
+				end
+				if not burnoutDue then
+					ACT.RunAbilities()
+				end
 				frame = Spring.GetGameFrame()
 				local nextAct
 				if TURBO.pending then
 					TURBO.kind, TURBO.pending = TURBO.pending, nil
-				elseif frame - (ACT.want.fire or -1000) <= fresh and ACT.AbilityFree() and NAPALM.Crowded() then
-					nextAct, NAPALM.running = "fire", true
+				elseif
+					burnoutDue
+					or frame - (ACT.want.fire or -1000) <= fresh and ACT.AbilityFree() and NAPALM.Crowded()
+				then
+					nextAct, NAPALM.running, NAPALM.due = "fire", true, false
 				elseif BEAM.due and ACT.current ~= "beam" and frame - (ACT.want.beam or -1000) <= fresh then
 					nextAct = "beam"
 				else

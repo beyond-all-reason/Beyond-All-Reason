@@ -49,8 +49,10 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local killedByLua = Game.envDamageTypes.KilledByLua
+
 	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-		if attackerID == nil and not ignoreUnits[unitDefID] then -- if reclaimed
+		if attackerID == nil and weaponDefID ~= killedByLua and not ignoreUnits[unitDefID] then
 			local ux, uy, uz = Spring.GetUnitPosition(unitID)
 			if ux ~= nil then
 				local x, y, z = ux, uy, uz
