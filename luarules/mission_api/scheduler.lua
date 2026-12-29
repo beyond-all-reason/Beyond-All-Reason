@@ -53,10 +53,10 @@ local function runRounds()
 			Spring.Log(
 				"scheduler.lua",
 				LOG.ERROR,
-				(
-					"[Mission API] Triggers activated each other for %d rounds and %d calls, "
-					.. "so the scheduler dropped the remaining calls"
-				):format(rounds - 1, deferredCount)
+				("[Mission API] Triggers activated each other for %d rounds and %d calls, so the scheduler dropped the remaining calls"):format(
+					rounds - 1,
+					deferredCount
+				)
 			)
 			clearDeferredOncePerRound()
 			break
