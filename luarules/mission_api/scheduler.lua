@@ -8,8 +8,7 @@ local MAX_CASCADE_ROUNDS = 100
 local isDeferring = false
 local deferredCount = 0
 local deferredFunctions = {} ---@type table<integer, function>
-local deferredFirstArguments, deferredSecondArguments = {}, {}
-local deferredThirdArguments, deferredFourthArguments = {}, {}
+local deferredFirstArguments, deferredSecondArguments, deferredThirdArguments = {}, {}, {}
 local isDeferredOncePerRound = {}
 local onCallFailed ---@type fun(message: string)?
 
@@ -45,12 +44,10 @@ local function runRounds()
 		for i = first, last do
 			local func = deferredFunctions[i]
 			deferredFunctions[i] = nil
-			-- PERF: This is faster and lighter than variadic args. We have no fifth argument to pass.
-			local a, b = deferredFirstArguments[i], deferredSecondArguments[i]
-			deferredFirstArguments[i], deferredSecondArguments[i] = nil, nil
-			local c, d = deferredThirdArguments[i], deferredFourthArguments[i]
-			deferredThirdArguments[i], deferredFourthArguments[i] = nil, nil
-			local success, message = pcall(func, a, b, c, d)
+			-- PERF: This is faster and lighter than variadic args. We have no fourth argument to pass.
+			local a, b, c = deferredFirstArguments[i], deferredSecondArguments[i], deferredThirdArguments[i]
+			deferredFirstArguments[i], deferredSecondArguments[i], deferredThirdArguments[i] = nil, nil, nil
+			local success, message = pcall(func, a, b, c)
 			if not success then
 				logFailure(message)
 			end
@@ -58,8 +55,8 @@ local function runRounds()
 		first = last + 1
 	end
 	for i = first, deferredCount do
-		deferredFunctions[i], deferredFirstArguments[i], deferredSecondArguments[i] = nil, nil, nil
-		deferredThirdArguments[i], deferredFourthArguments[i] = nil, nil
+		deferredFunctions[i] = nil
+		deferredFirstArguments[i], deferredSecondArguments[i], deferredThirdArguments[i] = nil, nil, nil
 	end
 	deferredCount = 0
 end
@@ -79,16 +76,16 @@ local function handleEvent(func, ...)
 	end
 end
 
----Calls `func(a, b, c, d)` in the next round, or immediately when calls are not being deferred.
-local function defer(func, a, b, c, d)
+---Calls `func(a, b, c)` in the next round, or immediately when calls are not being deferred.
+local function defer(func, a, b, c)
 	if not isDeferring then
-		handleEvent(func, a, b, c, d)
+		handleEvent(func, a, b, c)
 		return
 	end
 	deferredCount = deferredCount + 1
 	deferredFunctions[deferredCount] = func
 	deferredFirstArguments[deferredCount], deferredSecondArguments[deferredCount] = a, b
-	deferredThirdArguments[deferredCount], deferredFourthArguments[deferredCount] = c, d
+	deferredThirdArguments[deferredCount] = c
 end
 
 local function callOncePerRound(func, argument)

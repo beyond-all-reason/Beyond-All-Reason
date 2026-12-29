@@ -73,9 +73,9 @@ describe("mission_api.scheduler", function()
 			local received
 			scheduler.Defer(function(...)
 				received = { ... }
-			end, "a", "b", "c", "d")
+			end, "a", "b", "c")
 
-			assert.are.same({ "a", "b", "c", "d" }, received)
+			assert.are.same({ "a", "b", "c" }, received)
 		end)
 
 		it("makes the calls that a function outside an event defers before returning", function()
