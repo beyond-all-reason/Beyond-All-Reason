@@ -80,7 +80,8 @@ local function sortCallGroups(callGroups, areEventsOrdered)
 end
 
 local function tryDeferredActivations(callGroup)
-	for _, i in ipairs(callGroup) do
+	for index = 1, #callGroup do
+		local i = callGroup[index]
 		local tryActivate = deferredActivations[i]
 		if tryActivate then
 			deferredActivations[i] = nil
@@ -118,7 +119,8 @@ local function isCascadeTooLarge()
 end
 
 local function makeCallsInGroup(callGroup)
-	for _, i in ipairs(callGroup) do
+	for index = 1, #callGroup do
+		local i = callGroup[index]
 		if isCascadeTooLarge() then
 			clearDeferredCall(i)
 		elseif deferredFunctions[i] then
