@@ -3545,6 +3545,7 @@ end
 
 NAPALM.Run = function()
 	NAPALM.ready, NAPALM.running = math.huge, true
+	Spring.SetUnitRulesParam(unitID, "scavboss_burnout", 1)
 	SHOCK.Run(SHOCK.big)
 	PACE.stopUntil = Spring.GetGameFrame() + (NAPALM.telegraph + NAPALM.seconds) * Game.gameSpeed
 	StartThread(NAPALM.Flare)
@@ -3576,6 +3577,7 @@ NAPALM.Run = function()
 		Sleep(NAPALM.seconds * 1000 / NAPALM.rings)
 	end
 	NAPALM.spreading, NAPALM.running = false, false
+	Spring.SetUnitRulesParam(unitID, "scavboss_burnout", 0)
 	ACT.AbilityDone()
 	NAPALM.ready = Spring.GetGameFrame() + NAPALM.cooldown * Game.gameSpeed
 	if ACT.current == "fire" then
