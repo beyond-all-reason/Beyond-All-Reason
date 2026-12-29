@@ -919,7 +919,6 @@ function gadget:Initialize()
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
-		---Each unit is a separate event. Events that share an occurrence must pass the same table for it.
 		ActivateTriggerForUnit = function(condition, unitID, eventKeySuffix, occurrence)
 			local eventKey = getEventKey(condition.type, unitID, eventKeySuffix or "")
 			scheduler.HandleKeyedEvent(
