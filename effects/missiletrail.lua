@@ -3235,6 +3235,16 @@ local purpleEffects = {
 			colormap = [[0.36 0.22 0.55 0.06    0.15 0.02 0.3 0.03   0 0 0 0.01]],
 		},
 	},
+	explosion2 = {
+		properties = {
+			colormap = [[0.85 0.6 1 0.44   0.55 0.3 0.9 0.24   0.28 0.08 0.6 0.12   0 0 0 0]],
+		},
+	},
+	exhaustengine = {
+		properties = {
+			colormap = [[0.6 0.2 1 0.01   0.4 0.1 0.7 0.01   0 0 0 0.01]],
+		},
+	},
 	fireglow = {
 		properties = {
 			colormap = [[0.125 0.08 0.17 0.01   0 0 0 0.01]],
