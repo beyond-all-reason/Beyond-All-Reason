@@ -134,30 +134,34 @@ local function isTriggerValid(trigger)
 	return true
 end
 
-local function tryActivate(condition)
-	-- Event conditions tally occurrences and fire once per `count` of them, so
-	-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
-	-- or 1 for the common "every occurrence" case.
-	-- The tally runs even while the trigger is blocked by its stage or
-	-- prerequisites, so what the player already did still counts once it opens.
-	local trigger = condition.trigger
-	local count = condition.count
-	local isTallied = count and count > 1
-	if isTallied then
+local function isTallied(condition)
+	return condition.count ~= nil and condition.count > 1
+end
+
+-- Event conditions tally occurrences and fire once per `count` of them, so
+-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
+-- or 1 for the common "every occurrence" case.
+-- The tally runs even while the trigger is blocked by its stage or
+-- prerequisites, so what the player already did still counts once it is valid.
+local function tallyOccurrence(condition)
+	if isTallied(condition) then
 		condition.occurrenceCount = condition.occurrenceCount + 1
 	end
+end
+
+local function tryActivate(condition)
+	local trigger = condition.trigger
+	tallyOccurrence(condition)
 
 	if not isTriggerValid(trigger) then
 		return false
 	end
 
-	if isTallied then
-		if condition.occurrenceCount < (trigger.repeatCount + 1) * count then
-			if trigger.onProgress then
-				trigger.onProgress(condition.occurrenceCount)
-			end
-			return false
+	if isTallied(condition) and condition.occurrenceCount < (trigger.repeatCount + 1) * condition.count then
+		if trigger.onProgress then
+			trigger.onProgress(condition.occurrenceCount)
 		end
+		return false
 	end
 
 	trigger.triggered = true
