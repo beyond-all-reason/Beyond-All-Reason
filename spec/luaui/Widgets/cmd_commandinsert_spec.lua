@@ -176,6 +176,22 @@ describe("Command insert", function()
 		assert.is_false(widget:CommandNotify(CMD.GUARD, { 999 }, SPACE_SHIFT))
 	end)
 
+	it("says where the orders of a widget go", function()
+		local groups = {
+			{ units = { 1, 2 }, orders = { { -9, { 500, 0, 0 } }, { -9, { 600, 0, 0 } } } },
+			{ units = { 3 }, orders = { { -9, { 700, 0, 0 } } } },
+		}
+		local getPositions = env.WG.CommandInsert.GetPositions
+		assert.is_nil(getPositions(groups, true))
+		hold("prepend_between")
+		queues[1] = { { CMD.MOVE, 400, 0, 0 }, { CMD.MOVE, 1000, 0, 0 } }
+		assert.same({ [1] = 0, [2] = 0, [3] = 0 }, getPositions(groups, false))
+		assert.same({ [1] = 1, [2] = false, [3] = false }, getPositions(groups, true))
+		hold("prepend_queue")
+		assert.same({ [1] = 0, [2] = 0, [3] = 0 }, getPositions(groups, true))
+		assert.same({ [1] = 2, [2] = 2, [3] = 2 }, getPositions(groups, true))
+	end)
+
 	describe("with widgets that replace orders", function()
 		it("orders bombers to the ground once and the others to the building", function()
 			local bomber = load("cmd_bomber_attack_building_ground")

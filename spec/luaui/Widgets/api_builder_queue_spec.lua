@@ -48,5 +48,17 @@ describe("Builder queue ghosts", function()
 		widget:UnitCommand(10, 1, 0, 2) -- CMD.REMOVE
 		widget:Update(1 / 60)
 		assert.same({ [148] = true }, ghosts())
+		-- a building inserted with space, for a builder without any
+		row = {}
+		widget:UnitCommand(10, 1, 0, -2, {})
+		widget:Update(1)
+		assert.same({}, ghosts())
+		row = { 200 }
+		widget:UnitCommand(10, 1, 0, loaded.env.CMD.INSERT, { 0, 10, 0, 116, 0, 200 })
+		widget:Update(1)
+		assert.same({}, ghosts())
+		widget:UnitCommand(10, 1, 0, loaded.env.CMD.INSERT, { 0, -2, 0, 116, 0, 200, 0 })
+		widget:Update(1)
+		assert.same({ [200] = true }, ghosts())
 	end)
 end)

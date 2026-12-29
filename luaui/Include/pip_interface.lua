@@ -135,7 +135,10 @@ function M.new(ui)
 			if leftClick then
 				row("moveCameraZoomedOut", "leftClick")
 			end
-			row("pan", "middleDrag")
+			if isMinimapMode and config.middleDragMovesCamera then
+				row("dragCameraZoomedOut", "middleDragOnly")
+			end
+			row(isMinimapMode and "panZoomedIn" or "pan", "middleDrag")
 			local note = BAR.I18N("ui.pip.controls.zoomNote")
 			if leftClick then
 				note = note .. "\n" .. BAR.I18N("ui.pip.controls.leftClickNote")

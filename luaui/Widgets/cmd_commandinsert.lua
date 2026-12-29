@@ -230,12 +230,41 @@ local function giveOrders(id, params, options, replacements)
 	return true
 end
 
+---Where orders that another widget gives itself go in each unit's queue, nil without a held insert modifier.
+---@param groups { units: integer[], orders: table[] }[] orders: { cmdID, params } entries, the first one with a position
+---@param shift boolean?
+---@return table<integer, integer|false>? positions false: at the end
+local function getPositions(groups, shift)
+	if not (modifiers.prepend_between or modifiers.prepend_queue) then
+		return nil
+	end
+
+	local front = modifiers.prepend_queue or not shift
+	local frontPosition = shift and prependPos or 0
+	local longest = 0
+	local positions = {}
+	for i = 1, #groups do
+		local units, orders = groups[i].units, groups[i].orders
+		local first = orders[1][2]
+		for j = 1, #units do
+			positions[units[j]] = front and frontPosition
+				or findInsertPosition(units[j], first[1], first[2], first[3])
+				or false
+		end
+		longest = math.max(longest, #orders)
+	end
+	if front and shift then
+		prependPos = prependPos + longest
+	end
+	return positions
+end
+
 function widget:CommandNotify(id, params, options)
 	return giveOrders(id, params, options, { { orders = { params } } })
 end
 
 function widget:Initialize()
-	WG.CommandInsert = { GiveOrders = giveOrders }
+	WG.CommandInsert = { GiveOrders = giveOrders, GetPositions = getPositions }
 
 	if Spring.IsReplay() or spGetGameFrame() > 0 then
 		widget:PlayerChanged()

@@ -40,8 +40,7 @@ local GetFeaturePosition = Spring.GetFeaturePosition
 local GetFeatureResources = Spring.GetFeatureResources
 local GiveOrderToUnit = Spring.GiveOrderToUnit
 
-local WorldToScreenCoords = Spring.WorldToScreenCoords
-local TraceScreenRay = Spring.TraceScreenRay
+local areaTarget = VFS.Include("luaui/Include/area_target.lua")
 
 local sort = table.sort
 
@@ -205,6 +204,11 @@ local function checkNoDuplicateOrder(uid, fid)
 	return true
 end
 
+function widget:MousePress(x, y)
+	areaTarget.press(x, y, RECLAIM)
+	return false
+end
+
 function widget:CommandNotify(id, params, options)
 	-- early exit if criteria does not match
 	if id ~= RECLAIM then
@@ -214,17 +218,16 @@ function widget:CommandNotify(id, params, options)
 		return false
 	end
 
-	local x, y, z, r = params[1], params[2], params[3], params[4]
+	local x, z, r = params[1], params[3], params[4]
 
 	if r > mapSize / 4 then
 		Spring.Log(widget.GetInfo().name, LOG.WARNING, "Smart reclaim area is too large, limiting size")
 		r = math.floor(mapSize / 4)
 	end
 
-	local mx, my = WorldToScreenCoords(x, y, z)
-	local type, originFeatureId = TraceScreenRay(mx, my)
+	local kind, originFeatureId = areaTarget.at(x, z)
 
-	if type ~= "feature" then
+	if kind ~= "feature" then
 		return false
 	end
 

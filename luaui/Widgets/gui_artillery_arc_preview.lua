@@ -98,6 +98,8 @@ local TARGET_GROUND = 2
 local FLOATS_PER_ARC = 16
 local MAP_GRAVITY = mathAbs(Game.gravity) / Game.gameSpeed ^ 2 -- elmos per frame^2
 
+local pipCursor = VFS.Include("luaui/Include/pip_cursor.lua")
+
 local LuaShader = gl.LuaShader
 local arcShader
 local arcVBO
@@ -632,10 +634,22 @@ end
 
 local function cursorTarget()
 	local mouseX, mouseY, _, _, _, offscreen = Spring.GetMouseState()
-	if offscreen or Spring.IsAboveMiniMap(mouseX, mouseY) then
+	if offscreen then
 		return
 	end
-	local kind, target = spTraceScreenRay(mouseX, mouseY)
+	local pip, pipX, pipY, pipZ = pipCursor.worldPos(mouseX, mouseY)
+	if pip then
+		local enemyID = pipX and pipCursor.enemyAt(pip, pipX, pipZ)
+		if enemyID then
+			local x, y, z = unitAimPosition(enemyID)
+			return x, y, z, enemyID
+		end
+		return pipX, pipY, pipZ
+	end
+	local kind, target = spTraceScreenRay(mouseX, mouseY, false, true)
+	if kind == "unit" and WG.attacknoally and Spring.IsUnitAllied(target) then
+		kind, target = spTraceScreenRay(mouseX, mouseY, true, true)
+	end
 	if kind == "unit" then
 		local x, y, z = unitAimPosition(target)
 		return x, y, z, target

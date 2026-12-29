@@ -58,6 +58,7 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 	---@type any, any, any, any, any, any
 	local listCalls, vertices, circles, lines, positions, drawing
 	local weaponReach, groundHit, pathColors, pathEnd, color
+	local moves, scales, callins -- of the matrix, and the widget's callins that were toggled
 	local blasts -- the blast areas drawn, each { radius, alpha, style }
 
 	-- Draws one frame and returns what it put on screen.
@@ -85,6 +86,7 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 		selection, positions, drawing = {}, {}, nil
 		activeCommand = CMD_ATTACK
 		target = { 500, 10, 500 }
+		moves, scales, callins = {}, {}, {}
 		weaponReach, groundHit, pathColors, pathEnd, color = 1000, nil, {}, nil, nil
 		local noop = function() end
 		local uploaded
@@ -109,6 +111,14 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 		local nextList = 0
 		env = SpecEnv.new({
 			WG = {},
+			widgetHandler = {
+				UpdateCallIn = function(_, name)
+					callins[#callins + 1] = "+" .. name
+				end,
+				RemoveCallIn = function(_, name)
+					callins[#callins + 1] = "-" .. name
+				end,
+			},
 			-- the engine's LuaMathExtra, and what common/numberfunctions.lua builds on it
 			math = {
 				tau = 2 * math.pi,
@@ -131,7 +141,7 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 			},
 			CMD = { ATTACK = CMD_ATTACK, MANUALFIRE = CMD_MANUALFIRE },
 			GameCMD = { UNIT_SET_TARGET = 1, UNIT_SET_TARGET_NO_GROUND = 2, MANUAL_LAUNCH = 3 },
-			Game = { gameSpeed = 30, gravity = 100, mapSizeX = 4096, mapSizeZ = 4096 },
+			Game = { gameSpeed = 30, gravity = 100, maxUnits = 32000, mapSizeX = 4096, mapSizeZ = 4096 },
 			GL = {
 				LINES = "lines",
 				LINE_LOOP = "loop",
@@ -223,7 +233,10 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 				GetViewGeometry = function()
 					return 1920, 1080
 				end,
-				IsAboveMiniMap = function()
+				GetMiniMapRotation = function()
+					return 0
+				end,
+				IsUnitAllied = function()
 					return false
 				end,
 			},
@@ -246,7 +259,8 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 						DrawArrays = function(_, _, _, _, count)
 							for i = 0, count - 1 do
 								local offset = i * 20
-								blasts[#blasts + 1] = { uploaded[offset + 4], uploaded[offset + 8], uploaded[offset + 9] }
+								blasts[#blasts + 1] =
+									{ uploaded[offset + 4], uploaded[offset + 8], uploaded[offset + 9] }
 							end
 						end,
 					}
@@ -289,8 +303,12 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 				PopMatrix = noop,
 				PushMatrix = noop,
 				Rotate = noop,
-				Scale = noop,
-				Translate = noop,
+				Scale = function(...)
+					scales[#scales + 1] = { ... }
+				end,
+				Translate = function(...)
+					moves[#moves + 1] = { ... }
+				end,
 			},
 		})
 		env.widget = {}
@@ -392,6 +410,47 @@ describe("luaui.Widgets.gui_attack_aoe", function()
 		select({ [LIGHTNING] = { 1 } })
 		draw()
 		assert.are.equal(1, traces)
+	end)
+
+	it("rings the blast area on the minimap, only while aiming", function()
+		callins = {}
+		select({ [CANNON] = { 1, 2 } })
+		widget:Update(1)
+		assert.same({ "+DrawInMiniMap" }, callins)
+		draw()
+		moves, scales = {}, {}
+		widget:DrawInMiniMap(1024, 1024)
+		assert.same({ { 125, 899, 0 } }, moves)
+		assert.same({ { 15, 15, 1 } }, scales)
+		local _, _, radius = env.WG.attackAoe.GetAimRing()
+		assert.are.equal(60, radius)
+
+		activeCommand = 0
+		widget:Update(1)
+		assert.same({ "+DrawInMiniMap", "-DrawInMiniMap" }, callins)
+		assert.is_nil(env.WG.attackAoe.GetAimRing())
+	end)
+
+	it("aims where a PIP points, and at the enemy its click would attack", function()
+		local enemy
+		env.WG.pip0 = {
+			ScreenToWorld = function()
+				return 300, 400
+			end,
+			ResolveDefaultCommand = function()
+				return CMD_ATTACK, enemy
+			end,
+		}
+		select({ [CANNON] = { 1 } })
+		draw()
+		assert.are.equal(0, traces)
+		local x, z = env.WG.attackAoe.GetAimRing()
+		assert.same({ 300, 400 }, { x, z })
+
+		enemy, positions = 9, { [9] = { 320, 0, 410 } }
+		draw()
+		x, z = env.WG.attackAoe.GetAimRing()
+		assert.same({ 320, 410 }, { x, z })
 	end)
 
 	it("offsets the D-gun line of every commander that uses a known model", function()

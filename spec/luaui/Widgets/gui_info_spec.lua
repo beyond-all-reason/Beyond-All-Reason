@@ -206,6 +206,21 @@ describe("Info panel", function()
 				GetUnitDefID = function(id)
 					return unitDefIDs[id]
 				end,
+				GetSelectedUnitsSorted = function()
+					local sorted = {}
+					for _, unitID in ipairs(selected) do
+						sorted[unitDefIDs[unitID]] = sorted[unitDefIDs[unitID]] or {}
+						table.insert(sorted[unitDefIDs[unitID]], unitID)
+					end
+					return sorted
+				end,
+				GetSelectedUnitsCounts = function()
+					local counts = {}
+					for _, unitID in ipairs(selected) do
+						counts[unitDefIDs[unitID]] = (counts[unitDefIDs[unitID]] or 0) + 1
+					end
+					return counts
+				end,
 				GetUnitIsTransporting = noop,
 				GetUnitRulesParam = noop,
 				GetUnitResources = noop,
@@ -502,5 +517,63 @@ describe("Info panel", function()
 			end
 		end
 		assert.is_true(x + #description * size <= iconLeft + 0.01)
+	end)
+
+	it("names the unit type below the cursor in a selection", function()
+		local tooltip, wraps = nil, 0
+		WG.tooltip = {
+			ShowTooltip = function(_, text, _, _, title)
+				tooltip = { title = title and title:gsub("\255...", ""), text = text }
+			end,
+		}
+		wrapText = function(text)
+			wraps = wraps + 1
+			return text, 1
+		end
+		for id = 1, 3 do
+			unitDefs[id].translatedTooltip = "about unit" .. id
+		end
+		widget:LanguageChanged()
+
+		local function select(...)
+			selected = { ... }
+			mouse = { 1000, 500 }
+			widget:SelectionChanged(selected)
+			widget:ViewResize() -- draws again
+			draw()
+			for _ = 1, 3 do -- loads the unit pictures first, one a frame
+				widget:DrawScreen()
+			end
+			widget:Update(0) -- the panel shows something now
+		end
+		local function hoverIcon(unitDefID)
+			for _, icon in ipairs(icons) do
+				if icon[13] == "#" .. unitDefID then
+					mouse = { math.floor((icon[1] + icon[3]) / 2), math.floor((icon[2] + icon[4]) / 2) }
+				end
+			end
+			tooltip = nil
+			widget:DrawScreen()
+			return tooltip
+		end
+
+		unitDefIDs = { [7] = 2, [8] = 2, [9] = 3 }
+		select(7, 8, 9)
+		assert.same({ title = "unit2 x 2", text = "about unit2" }, hoverIcon(2))
+		assert.same({ title = "unit3", text = "about unit3" }, hoverIcon(3))
+		assert.equal(2, wraps)
+		widget:DrawScreen()
+		assert.equal(2, wraps) -- the same type again: nothing to wrap
+
+		mouse = { 2, 2 } -- on the panel, off the icons
+		widget:DrawScreen()
+		assert.is_nil(tooltip.title)
+		assert.truthy(tooltip.text:find("Left click", 1, true))
+
+		select(7, 8)
+		assert.same({ title = "unit2 x 2", text = "about unit2" }, hoverIcon(2))
+		tooltip, mouse = nil, { 1000, 500 }
+		widget:DrawScreen()
+		assert.is_nil(tooltip)
 	end)
 end)
