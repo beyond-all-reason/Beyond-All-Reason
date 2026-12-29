@@ -1066,13 +1066,13 @@ local function issueCombatMove(unitID, unitDefID, weaponRange, targetX, targetZ,
 	if trackedUnitData.allTerrainDirectFire[unitDefID] then -- a spot far below the target has no line of fire, so step closer until level
 		local ENGAGE_MAX_DEPTH_BELOW_TARGET = 100
 		local ENGAGE_RANGE_STEPS = 4
-		local lowestEngageHeight = math.max(spGetGroundHeight(targetX, targetZ), 0) - ENGAGE_MAX_DEPTH_BELOW_TARGET
+		local lowestEngageHeight = spGetGroundHeight(targetX, targetZ) - ENGAGE_MAX_DEPTH_BELOW_TARGET
 		for stepsLeft = ENGAGE_RANGE_STEPS, 1, -1 do
 			local steppedRange = desiredRange * stepsLeft / ENGAGE_RANGE_STEPS
 			local steppedX = targetX + deltaX / distance * steppedRange
 			local steppedZ = targetZ + deltaZ / distance * steppedRange
 			local steppedY = spGetGroundHeight(steppedX, steppedZ)
-			local isHighEnough = math.max(steppedY, 0) >= lowestEngageHeight
+			local isHighEnough = steppedY >= lowestEngageHeight
 			if
 				isHighEnough
 				and (
