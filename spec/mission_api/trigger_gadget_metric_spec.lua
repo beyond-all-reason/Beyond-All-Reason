@@ -214,7 +214,7 @@ describe("mission_api trigger gadget event counting", function()
 		assert.are.same({}, fired)
 	end)
 
-	-- Kills made before the stage opened still count towards its objective, as
+	-- Kills made before the stage began still count towards its objective, as
 	-- statistics conditions always have.
 	it("fires on the next occurrence once its stage arrives with the count already met", function()
 		local reported, fired = {}, {}

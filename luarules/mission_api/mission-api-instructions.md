@@ -156,8 +156,8 @@ return {
 - `objectives_loader` converts each objective's condition into a raw trigger, so a new condition
   type works in objectives without more code. These triggers use IDs that start with `__`, so a
   mission's trigger IDs never start with `__`.
-- A condition whose subject can already hold when its trigger opens, as `CameraShowsArea`'s area can
-  be in view, asks `context.IsTriggerValid(condition)` before it fires.
+- A condition that can already be true when its trigger becomes valid, as `CameraShowsArea` is while
+  its area is in view, asks `context.IsTriggerValid(condition)` before it fires.
 
 ## Adding an event
 

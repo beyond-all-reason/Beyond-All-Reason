@@ -1,5 +1,5 @@
 --- Test mission for CameraShowsArea. Every trigger repeats: look away and back for its message again.
---- The box opens at 5 s, so a box already on screen with the camera still shows its message then.
+--- The box trigger waits 5 s, so a box already on screen with the camera still shows its message then.
 --- Pan onto it: the message shows once the camera stops moving.
 --- The outer area is added at 15 s. A corner off screen, or a corner's ground above the top edge, shows nothing.
 
@@ -13,22 +13,22 @@ local triggers = {
 
 	intro = {
 		type = conditionTypes.MissionStarted,
-		actions = { 'drawBox', 'drawSquare', 'introMessage', 'boxOpensCountdown', 'addOuterAreaCountdown' },
+		actions = { 'drawBox', 'drawSquare', 'introMessage', 'addBoxCountdown', 'addOuterAreaCountdown' },
 	},
 
-	boxOpens = {
+	boxCountdownFinished = {
 		type = conditionTypes.CountdownFinished,
 		parameters = {
-			countdownID = 'boxOpens',
+			countdownID = 'box',
 		},
-		actions = { 'boxOpensMessage' },
+		actions = { 'boxCountdownFinishedMessage' },
 	},
 
 	boxInView = {
 		type = conditionTypes.CameraShowsArea,
 		settings = {
 			repeating = true,
-			prerequisites = { 'boxOpens' },
+			prerequisites = { 'boxCountdownFinished' },
 		},
 		parameters = {
 			area = BOX,
@@ -69,10 +69,10 @@ local triggers = {
 
 local actions = {
 
-	boxOpensCountdown = {
+	addBoxCountdown = {
 		type = actionTypes.AddCountdown,
 		parameters = {
-			countdownID = 'boxOpens',
+			countdownID = 'box',
 			seconds = 5,
 			displayed = false,
 		},
@@ -130,10 +130,10 @@ local actions = {
 		},
 	},
 
-	boxOpensMessage = {
+	boxCountdownFinishedMessage = {
 		type = actionTypes.SendMessage,
 		parameters = {
-			messageKey = "5 s: the box trigger is open now.",
+			messageKey = "5 s: the box trigger can activate now.",
 		},
 	},
 
