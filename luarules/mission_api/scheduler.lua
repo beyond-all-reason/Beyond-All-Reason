@@ -157,7 +157,9 @@ local function runRounds()
 		local callGroups = nextCallGroups
 		roundGroups = nextGroupsByKey
 		nextCallGroups, nextGroupsByKey = {}, {}
-		sortCallGroups(callGroups, rounds > 1)
+		if callGroups[2] then
+			sortCallGroups(callGroups, rounds > 1)
+		end
 		for _, callGroup in ipairs(callGroups) do
 			tryDeferredActivations(callGroup)
 		end
