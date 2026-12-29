@@ -13,7 +13,7 @@ return {
 	},
 	callins = {
 		GameFrame = function(condition, context)
-			-- Once per time in view, also when the trigger opens while the area is in view.
+			-- Once per time in view, also when the trigger becomes valid while the area is in view.
 			if CameraAreas.IsViewPending(condition) and context.IsTriggerValid(condition) then
 				CameraAreas.SetViewFired(condition)
 				context.ActivateTrigger(condition)

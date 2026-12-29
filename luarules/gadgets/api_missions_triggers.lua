@@ -14,6 +14,7 @@ if not gadgetHandler:IsSyncedCode() then
 	return false
 end
 
+local table_ensure = table.ensureTable
 local table_remove = table.remove
 local table_pack = table.pack
 
@@ -23,8 +24,6 @@ local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 local triggers, conditionTypes, conditionsByType, conditionContext ---@type table<string, table>, table, table, table
 
 local callins ---@type table
-local unitsEnteredAreaHandlers ---@type table<string, function?>
-local unitsLeftAreaHandlers ---@type table<string, function?>
 local needsBuildOwnerMap = false
 local needsBuildStartSet = false
 
@@ -102,28 +101,24 @@ local function isTriggerExhausted(trigger)
 	return settings.maxRepeats ~= nil and trigger.repeatCount > settings.maxRepeats
 end
 
-local function isTriggerValid(trigger)
-	local settings = trigger.settings
-
-	if not settings.active then
+local function isTriggerActiveInStage(trigger)
+	if not trigger.settings.active then
 		return false
 	end
 
-	for _, prerequisiteTriggerID in pairs(settings.prerequisites) do
+	local stageSet = trigger.stageSet
+	return not stageSet or stageSet[GG.MissionAPI.Modules.Stages.GetCurrentStageID()] ~= nil
+end
+
+local function isTriggerValid(trigger)
+	if not isTriggerActiveInStage(trigger) or isTriggerExhausted(trigger) then
+		return false
+	end
+
+	for _, prerequisiteTriggerID in pairs(trigger.settings.prerequisites) do
 		if not triggers[prerequisiteTriggerID].triggered then
 			return false
 		end
-	end
-
-	if
-		next(settings.stages)
-		and not table.contains(settings.stages, GG["MissionAPI"].Modules.Stages.GetCurrentStageID())
-	then
-		return false
-	end
-
-	if isTriggerExhausted(trigger) then
-		return false
 	end
 
 	--[[
@@ -134,30 +129,34 @@ local function isTriggerValid(trigger)
 	return true
 end
 
-local function activateTrigger(condition)
-	-- Event conditions tally occurrences and fire once per `count` of them, so
-	-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
-	-- or 1 for the common "every occurrence" case.
-	-- The tally runs even while the trigger is blocked by its stage or
-	-- prerequisites, so what the player already did still counts once it opens.
-	local trigger = condition.trigger
-	local count = condition.count
-	local isTallied = count and count > 1
-	if isTallied then
-		condition.occurrences = condition.occurrences + 1
+-- Event conditions tally occurrences and fire once per `count` of them, so
+-- `count = 4` fires on the 4th, then the 8th when repeating. `count` is nil
+-- or 1 for the common "every occurrence" case.
+local function isTallied(condition)
+	return condition.count ~= nil and condition.count > 1
+end
+
+-- The tally runs even while the trigger is blocked by its stage or
+-- prerequisites, so what the player already did still counts once it is valid.
+local function tallyOccurrence(condition)
+	if isTallied(condition) then
+		condition.occurrenceCount = condition.occurrenceCount + 1
 	end
+end
+
+local function tryActivate(condition)
+	local trigger = condition.trigger
+	tallyOccurrence(condition)
 
 	if not isTriggerValid(trigger) then
 		return false
 	end
 
-	if isTallied then
-		if condition.occurrences < (trigger.repeatCount + 1) * count then
-			if trigger.onProgress then
-				trigger.onProgress(condition.occurrences)
-			end
-			return false
+	if isTallied(condition) and condition.occurrenceCount < (trigger.repeatCount + 1) * condition.count then
+		if trigger.onProgress then
+			trigger.onProgress(condition.occurrenceCount)
 		end
+		return false
 	end
 
 	trigger.triggered = true
@@ -194,7 +193,7 @@ end
 -- keeps its edge and fires as soon as it becomes valid. Otherwise
 -- "energy >= 3500 once metal >= 1800" would silently never fire when energy
 -- happened to arrive first.
-local function evaluateMetric(condition)
+local function tryActivateMetric(condition)
 	local value = condition.lastValue
 	local trigger = condition.trigger
 
@@ -212,7 +211,7 @@ local function evaluateMetric(condition)
 
 	-- Marked first, so that the trigger's actions cannot activate it again.
 	condition.metricSatisfied = true
-	local activated = activateTrigger(condition)
+	local activated = tryActivate(condition)
 	if not activated then
 		condition.metricSatisfied = false
 		if not inPendingConditions[condition] then
@@ -227,12 +226,12 @@ evaluatePendingConditions = function()
 	for _ = 1, #pendingConditions do
 		local condition = table_remove(pendingConditions, 1)
 		inPendingConditions[condition] = nil
-		evaluateMetric(condition)
+		tryActivateMetric(condition)
 	end
 end
 
-local function activateTriggerAndReport(condition, onTryActivate, argument)
-	local activated = activateTrigger(condition)
+local function tryActivateAndNotify(condition, onTryActivate, argument)
+	local activated = tryActivate(condition)
 	onTryActivate(condition, conditionContext, argument, activated)
 end
 
@@ -240,9 +239,9 @@ end
 ---A condition that needs the outcome passes onTryActivate(condition, context, argument, activated).
 local function deferActivation(condition, onTryActivate, argument)
 	if onTryActivate then
-		scheduler.Defer(activateTriggerAndReport, condition, onTryActivate, argument)
+		scheduler.Defer(tryActivateAndNotify, condition, onTryActivate, argument)
 	else
-		scheduler.Defer(activateTrigger, condition)
+		scheduler.Defer(tryActivate, condition)
 	end
 end
 
@@ -251,7 +250,7 @@ local function deferEvaluation(condition, value)
 	condition.lastValue = value
 	local satisfied = isMetricSatisfied(condition, value)
 	if satisfied ~= condition.metricSatisfied or (not satisfied and condition.trigger.onProgress) then
-		scheduler.DeferOncePerRound(evaluateMetric, condition)
+		scheduler.DeferOncePerRound(tryActivateMetric, condition)
 	end
 end
 
@@ -294,20 +293,40 @@ local function dispatchCallin(callinName, ...)
 	handleEvent(dispatchToHandlers, handlersByType, table_pack(...))
 end
 
+local function dispatchToCondition(callinName, condition, ...)
+	local handlersByType = callins[callinName]
+	local handler = handlersByType and handlersByType[condition.type]
+	if handler then
+		handleEvent(handler, condition, conditionContext, ...)
+	end
+end
+
 -- Location triggers share area tracking's per-frame poll, one per distinct area and team,
 -- and handlers receive only the units that crossed a tracking boundary.
 
 local function onUnitsEnteredArea(unitIDs, condition)
-	local handler = unitsEnteredAreaHandlers[condition.type]
-	if handler then
-		handleEvent(handler, condition, conditionContext, unitIDs)
-	end
+	dispatchToCondition("UnitsEnteredArea", condition, unitIDs)
 end
 
 local function onUnitsLeftArea(unitIDs, condition)
-	local handler = unitsLeftAreaHandlers[condition.type]
-	if handler then
-		handleEvent(handler, condition, conditionContext, unitIDs)
+	dispatchToCondition("UnitsLeftArea", condition, unitIDs)
+end
+
+local function trackUnitsInAreas()
+	local enteredHandlers, leftHandlers = callins.UnitsEnteredArea or {}, callins.UnitsLeftArea or {}
+	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
+	for _, trigger in pairs(triggers) do
+		local condition = trigger.condition
+		if enteredHandlers[condition.type] or leftHandlers[condition.type] then
+			local parameters = condition.parameters
+			areaTracking.TrackUnitsInArea(
+				parameters.area,
+				parameters.includeUnit.teamName,
+				condition,
+				onUnitsEnteredArea,
+				onUnitsLeftArea
+			)
+		end
 	end
 end
 
@@ -348,6 +367,13 @@ end
 ----------------------------------------------------------------
 --- Utility Functions:
 ----------------------------------------------------------------
+
+local function removeUnit(unitID)
+	buildFrameOwners[unitID] = nil
+	constructionStarts[unitID] = nil
+	wasUnderConstruction[unitID] = nil
+	untrackUnitID(unitID)
+end
 
 local function isFeatureInArea(featureID, area)
 	-- FIXME: shape tables are replaced, not updated, so have to be re-resolved like this.
@@ -401,7 +427,7 @@ local function addIncomeFromReclaimStep(featureID)
 	energyBeforeReclaimStep[featureID] = nil
 
 	local metal, _, energy = Spring.GetFeatureResources(featureID) ---@type number, number, number
-	local t = table.ensureTable(teamReclaimIncome, featureReclaimTeam[featureID])
+	local t = table_ensure(teamReclaimIncome, featureReclaimTeam[featureID])
 	t.metal = (t.metal or 0) + metalBefore - metal
 	t.energy = (t.energy or 0) + energyBefore - energy
 end
@@ -591,13 +617,9 @@ local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attacker
 		statistics.Increment(conditionTypes.TotalUnitsKilled, attackerTeam, unitDefName, unitNames)
 	end
 
-	buildFrameOwners[unitID] = nil
-	constructionStarts[unitID] = nil
-	wasUnderConstruction[unitID] = nil
-
 	-- TODO: Will become a general method for informing presentation layer that a unit is gone.
 	GG["MissionAPI"].Modules.UnitMarkers.RemoveUnitMarkers(unitID)
-	untrackUnitID(unitID)
+	removeUnit(unitID)
 end
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
 	handleEvent(onUnitDestroyed, unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
@@ -618,7 +640,7 @@ function gadget:AllowUnitBuildStep(builderID, builderTeamID, unitID, unitDefID, 
 			local _, metalCost = Spring.GetUnitCosts(unitID) ---@as number, number
 			local reclaimMetal = metalCost * (buildProgress or 1) * RECLAIM_UNIT_EFFICIENCY
 
-			local t = table.ensureTable(teamReclaimIncome, builderTeamID)
+			local t = table_ensure(teamReclaimIncome, builderTeamID)
 			t.metal = (t.metal or 0) + reclaimMetal
 		end
 	end
@@ -851,22 +873,7 @@ function gadget:Initialize()
 		end,
 	}
 
-	unitsEnteredAreaHandlers = callins.UnitsEnteredArea or {}
-	unitsLeftAreaHandlers = callins.UnitsLeftArea or {}
-	local areaTracking = GG["MissionAPI"].Modules.AreaTracking
-	for _, trigger in pairs(triggers) do
-		local condition = trigger.condition
-		if unitsEnteredAreaHandlers[condition.type] or unitsLeftAreaHandlers[condition.type] then
-			local parameters = condition.parameters
-			areaTracking.TrackUnitsInArea(
-				parameters.area,
-				parameters.includeUnit.teamName,
-				condition,
-				onUnitsEnteredArea,
-				onUnitsLeftArea
-			)
-		end
-	end
+	trackUnitsInAreas()
 
 	processConditionsOfType(conditionTypes.CameraShowsArea, function(condition)
 		cameraAreas.Watch(condition, condition.parameters.area)

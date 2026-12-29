@@ -21,8 +21,7 @@ local function claimBuildee(condition, context, buildeeID, activated)
 	end
 end
 
--- ConstructionStarted activates once per buildee: on its own build frame, or on the first
--- build-assist the filters take. Only an activation that goes through claims the buildee.
+-- Activates at most once for each buildee, no matter how many builders work on it.
 local function startConstruction(condition, context, buildeeID)
 	if not context.HasConstructionStarted(buildeeID, condition) then
 		context.ActivateTrigger(condition, claimBuildee, buildeeID)

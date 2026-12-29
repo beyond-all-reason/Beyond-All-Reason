@@ -39,7 +39,7 @@ describe("mission_api.scheduler", function()
 			assert.are.same({ "handler", "deferred" }, ran)
 		end)
 
-		it("defers to the end of the outermost event when called inside one", function()
+		it("defers to the end of the outer event when called inside one", function()
 			local ran = {}
 			scheduler.HandleEvent(function()
 				scheduler.HandleEvent(function()

@@ -1,6 +1,6 @@
 ---
---- Defers calls until the outermost event has been handled, which is deferred coupling, and makes them in rounds.
---- What a round's calls defer waits for the next round, which is an iterative cycle policy.
+--- Defers calls, such as the activations of triggers, and runs them in "rounds".
+--- What each round's calls defer then queues for the next round.
 ---
 
 local MAX_CASCADE_ROUNDS = 100
@@ -65,7 +65,7 @@ local function runRounds()
 end
 
 ---Calls `func(...)` for a new event, or for the event that is being handled.
----The calls that it defers are made before the outermost `HandleEvent` returns.
+---Its deferrals run before the outer `HandleEvent` returns.
 local function handleEvent(func, ...)
 	local wasDeferring = isDeferring
 	isDeferring = true
@@ -96,7 +96,7 @@ local function callOncePerRound(func, argument)
 	func(argument)
 end
 
----As `Defer`, but calls `func(argument)` once per round for each argument, so it reads the argument's net value.
+---Calls `func(argument)` once in a round, no matter how many times the argument is deferred.
 local function deferOncePerRound(func, argument)
 	if not isDeferredOncePerRound[argument] then
 		isDeferredOncePerRound[argument] = true

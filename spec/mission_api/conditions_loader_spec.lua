@@ -303,6 +303,19 @@ describe("mission_api.conditions_loader", function()
 			assert.are.same({ "stage1" }, settings.stages)
 		end)
 
+		it("makes a set of a trigger's stages, and no set for a trigger without stages", function()
+			local triggers = conditionsLoader.ProcessRawTriggers({
+				twoStages = { type = "Alpha", settings = { stages = { "stage1", "stage2" } } },
+				noStages = { type = "Alpha", settings = { stages = {} } },
+			})
+
+			local stageSet = triggers.twoStages.stageSet
+			assert.is_truthy(stageSet.stage1)
+			assert.is_truthy(stageSet.stage2)
+			assert.is_nil(stageSet.stage3)
+			assert.is_nil(triggers.noStages.stageSet)
+		end)
+
 		it("(re)initializes triggered=false and repeatCount=0", function()
 			local triggers = conditionsLoader.ProcessRawTriggers({
 				t = { type = "Alpha", triggered = true, repeatCount = 7 },
