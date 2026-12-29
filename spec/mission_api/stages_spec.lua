@@ -40,19 +40,40 @@ describe("mission_api.stages", function()
 			stages.ChangeStage("third")
 			assert.are.equal("third", stages.GetCurrentStageID())
 		end)
+	end)
 
-		it("reports the change once the new stage's objectives are active", function()
-			local calls = {}
+	describe("StageChanged", function()
+		local calls ---@type string[]
+
+		before_each(function()
+			calls = {}
 			GG["MissionAPI"].Modules.Objectives.ActivateObjective = function(objectiveID)
 				calls[#calls + 1] = "activated " .. objectiveID
 			end
 			stages.StageChanged(function()
 				calls[#calls + 1] = "changed to " .. stages.GetCurrentStageID()
 			end)
+		end)
 
+		after_each(function()
+			stages.StageChanged(nil)
+		end)
+
+		it("calls back once per change, after the new stage's objectives are activated", function()
 			stages.ChangeStage("second")
+			stages.ChangeStage("third")
+			assert.are.same({ "activated c", "changed to second", "changed to third" }, calls)
+		end)
 
-			assert.are.same({ "activated c", "changed to second" }, calls)
+		it("does not call back for an unknown stage", function()
+			stages.ChangeStage("nope")
+			assert.are.same({}, calls)
+		end)
+
+		it("does not call back when the initial stage is set and activated", function()
+			stages.SetInitialStage("second")
+			stages.ActivateStage("second")
+			assert.are.same({ "activated c" }, calls)
 		end)
 	end)
 
