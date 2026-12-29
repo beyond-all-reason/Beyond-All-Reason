@@ -349,6 +349,13 @@ end
 --- Utility Functions:
 ----------------------------------------------------------------
 
+local function removeUnit(unitID)
+	buildFrameOwners[unitID] = nil
+	constructionStarts[unitID] = nil
+	wasUnderConstruction[unitID] = nil
+	untrackUnitID(unitID)
+end
+
 local function isFeatureInArea(featureID, area)
 	-- FIXME: shape tables are replaced, not updated, so have to be re-resolved like this.
 	-- FIXME: pre-resolve them without making the mission save/load harder to do?
@@ -609,13 +616,9 @@ local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attacker
 		statistics.Increment(conditionTypes.TotalUnitsKilled, attackerTeam, unitDefName, unitNames)
 	end
 
-	buildFrameOwners[unitID] = nil
-	constructionStarts[unitID] = nil
-	wasUnderConstruction[unitID] = nil
-
 	-- TODO: Will become a general method for informing presentation layer that a unit is gone.
 	GG["MissionAPI"].Modules.UnitMarkers.RemoveUnitMarkers(unitID)
-	untrackUnitID(unitID)
+	removeUnit(unitID)
 end
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
 	handleEvent(onUnitDestroyed, unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
