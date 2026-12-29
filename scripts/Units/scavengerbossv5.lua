@@ -27,7 +27,6 @@ local P = {
 	lbarrel = piece("lbarrel"),
 	lbarrel1 = piece("lbarrel1"),
 	lcannon = piece("lcannon"),
-	leyelight = piece("leyelight"),
 	lflare = piece("lflare"),
 	lflare1 = piece("lflare1"),
 	lhead = piece("lhead"),
@@ -46,7 +45,6 @@ local P = {
 	rbarrel = piece("rbarrel"),
 	rbarrel1 = piece("rbarrel1"),
 	rcannon = piece("rcannon"),
-	reyelight = piece("reyelight"),
 	rflare = piece("rflare"),
 	rflare1 = piece("rflare1"),
 	rgbarrel = piece("rgbarrel"),
@@ -1548,19 +1546,24 @@ local NAPALM = {
 	sparkChance = 0.3,
 	sparkTicks = 4,
 	none = {},
-	sparkSize = 0.3,
-	sparkLift = 50,
+	sparkSize = 0.65,
+	sparkLift = 20,
+	thunderChance = 0.5,
+	thunderVolume = 1,
+	thunderSounds = {
+		"sounds/atmos/thunder1.wav",
+		"sounds/atmos/thunder2.wav",
+		"sounds/atmos/thunder3.wav",
+		"sounds/atmos/thunder4.wav",
+		"sounds/atmos/thunder5.wav",
+		"sounds/atmos/thunder6.wav",
+	},
 	patches = {},
 	spreading = false,
 	running = false,
-	flareEvery = 60,
-	flareEyes = { P.leyelight, P.reyelight },
-	flareTilt = -0.21,
-	flareSpray = 0.03,
-	flareParams = { pos = { 0, 0, 0 }, speed = { 0, 0, 0 }, spread = { 0, 0, 0 }, owner = unitID },
 	cloud = {
 		tickFrames = 5,
-		density = 8,
+		density = 7,
 		bodySpacing = 170,
 		bodyLifeTicks = 11,
 		bankShare = 0.35,
@@ -1570,9 +1573,9 @@ local NAPALM = {
 		wispShare = 0.3,
 		height = 140,
 		sideInset = 200,
-		endInset = 80,
+		endInset = 40,
 		startDepth = 80,
-		fadeFrames = 120,
+		fadeFrames = 60,
 		-- the longest life of each puff in the effects file, in frames
 		puffLife = { body = 80, bank = 95, edge = 70, wisp = 60 },
 		cegs = {
@@ -1588,9 +1591,6 @@ do
 	NAPALM.weaponDef = def.id
 	NAPALM.burnRadius = tonumber(def.customParams.area_onhit_range)
 	NAPALM.burnFrames = tonumber(def.customParams.area_onhit_time) * Game.gameSpeed
-	local breath = WeaponDefNames[UnitDefs[unitDefID].name .. "_napalmbreath"]
-	NAPALM.flareWeapon, NAPALM.flareSpeed = breath.id, breath.projectilespeed
-	NAPALM.flareParams.ttl = breath.range / breath.projectilespeed
 end
 
 ACT.AbilityFree = function()
@@ -3513,6 +3513,12 @@ NAPALM.Burn = function()
 		local damaging = tick % NAPALM.sparkTicks == 0
 		local frame = Spring.GetGameFrame()
 		local burned = {}
+		if damaging and patches[1] and math.random() < NAPALM.thunderChance then
+			local patch = patches[math.random(#patches)]
+			local sound = NAPALM.thunderSounds[math.random(#NAPALM.thunderSounds)]
+			local y = math.max(0, Spring.GetGroundHeight(patch[1], patch[2]))
+			Spring.PlaySoundFile(sound, NAPALM.thunderVolume, patch[1], y, patch[2])
+		end
 		for index = #patches, 1, -1 do
 			local patch = patches[index]
 			if frame >= patch[3] then
@@ -3555,26 +3561,6 @@ NAPALM.Crowded = function()
 		end
 	end
 	return false
-end
-
-NAPALM.Flare = function()
-	local params = NAPALM.flareParams
-	local from, speed, spread = params.pos, params.speed, params.spread
-	while NAPALM.running do
-		params.team = Spring.GetUnitTeam(unitID)
-		for _, eye in ipairs(NAPALM.flareEyes) do
-			local x, y, z, dirX, dirY, dirZ = Spring.GetUnitPiecePosDir(unitID, eye)
-			from[1], from[2], from[3] = x, y, z
-			speed[1] = dirX * NAPALM.flareSpeed
-			speed[2] = (dirY + NAPALM.flareTilt) * NAPALM.flareSpeed
-			speed[3] = dirZ * NAPALM.flareSpeed
-			for axis = 1, 3 do
-				spread[axis] = (math.random() - 0.5) * NAPALM.flareSpray
-			end
-			Spring.SpawnProjectile(NAPALM.flareWeapon, params)
-		end
-		Sleep(NAPALM.flareEvery)
-	end
 end
 
 NAPALM.CloudCount = function(amount)
@@ -3658,7 +3644,6 @@ NAPALM.Run = function()
 	Spring.SetUnitRulesParam(unitID, "scavboss_burnout", 1)
 	SHOCK.Run(SHOCK.big)
 	PACE.stopUntil = Spring.GetGameFrame() + (NAPALM.telegraph + NAPALM.seconds) * Game.gameSpeed
-	StartThread(NAPALM.Flare)
 	local x, y, z = Here()
 	Spring.PlaySoundFile(NAPALM.sound, 1, x, y, z)
 	local firstWedge = math.random() * 2 * math.pi
