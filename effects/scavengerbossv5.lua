@@ -190,4 +190,105 @@ effects.scavbossfirezonepulse = {
 	},
 }
 
+local BURN_CLOUD_CLEAR = "0 0 0 0.01"
+local BURN_CLOUD_PEAK, BURN_CLOUD_LOW = "0.13 0.02 0.27 0.60", "0.08 0.012 0.16 0.36"
+local BURN_CLOUD_BODY =
+	table.concat({ BURN_CLOUD_CLEAR, BURN_CLOUD_LOW, BURN_CLOUD_PEAK, BURN_CLOUD_LOW, BURN_CLOUD_CLEAR }, "   ")
+local BURN_CLOUD_WISP = BURN_CLOUD_CLEAR .. "   0.5 0.15 0.9 0.05   0.25 0.06 0.5 0.03   " .. BURN_CLOUD_CLEAR
+
+local function burnCloudPuff(puff)
+	return {
+		usedefaultexplosions = false,
+		puff = {
+			air = true,
+			class = [[CSimpleParticleSystem]],
+			count = 1,
+			ground = true,
+			water = true,
+			underwater = true,
+			properties = {
+				airdrag = 0.97,
+				colormap = puff.colormap,
+				directional = false,
+				emitrot = puff.emitrot,
+				emitrotspread = puff.emitrotspread,
+				emitvector = puff.emitvector or [[0, 1, 0]],
+				gravity = puff.gravity or [[-0.01 r0.02, 0.01 r0.01, -0.01 r0.02]],
+				numparticles = 1,
+				particlelife = puff.life,
+				particlelifespread = puff.lifeSpread,
+				particlesize = puff.size,
+				particlesizespread = puff.sizeSpread,
+				particlespeed = puff.speed,
+				particlespeedspread = puff.speedSpread,
+				pos = puff.pos or [[-60 r120, 15 r50, -60 r120]],
+				rotParams = [[-25 r50, 0, -180 r360]],
+				sizegrowth = puff.sizeGrowth,
+				sizemod = 1,
+				texture = puff.texture,
+				alwaysvisible = true,
+			},
+		},
+	}
+end
+
+effects.scavbossburncloudbody = burnCloudPuff({
+	colormap = BURN_CLOUD_BODY,
+	texture = [[smoke_puff]],
+	size = 120,
+	sizeSpread = 100,
+	sizeGrowth = 0.8,
+	life = 50,
+	lifeSpread = 30,
+	speed = 0.5,
+	speedSpread = 2.0,
+	emitrot = 90,
+	emitrotspread = 15,
+})
+
+effects.scavbossburncloudbank = burnCloudPuff({
+	colormap = BURN_CLOUD_BODY,
+	texture = [[fogdirty]],
+	size = 190,
+	sizeSpread = 90,
+	sizeGrowth = 0.5,
+	life = 65,
+	lifeSpread = 30,
+	speed = 0.2,
+	speedSpread = 0.8,
+	emitrot = 90,
+	emitrotspread = 10,
+	pos = [[-80 r160, 10 r30, -80 r160]],
+})
+
+effects.scavbossburncloudedge = burnCloudPuff({
+	colormap = BURN_CLOUD_BODY,
+	texture = [[smoke_puff2]],
+	size = 150,
+	sizeSpread = 90,
+	sizeGrowth = 1.1,
+	life = 45,
+	lifeSpread = 25,
+	speed = 1.2,
+	speedSpread = 1.6,
+	emitvector = [[dir]],
+	emitrot = 0,
+	emitrotspread = 35,
+})
+
+effects.scavbossburncloudwisp = burnCloudPuff({
+	colormap = BURN_CLOUD_WISP,
+	texture = [[smoke_puff]],
+	size = 45,
+	sizeSpread = 45,
+	sizeGrowth = 0.6,
+	life = 35,
+	lifeSpread = 25,
+	speed = 2,
+	speedSpread = 3,
+	emitrot = 0,
+	emitrotspread = 25,
+	gravity = [[-0.01 r0.02, 0.03 r0.02, -0.01 r0.02]],
+})
+
 return effects
