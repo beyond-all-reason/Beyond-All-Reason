@@ -165,7 +165,7 @@ local function tryActivate(condition)
 	-- Objective conditions carry onActivate instead of actions: activation
 	-- completes the objective rather than invoking mission actions.
 	if trigger.onActivate then
-		trigger.onActivate(trigger)
+		trigger.onActivate()
 	else
 		for _, actionID in ipairs(trigger.actions) do
 			actionInvoker.Invoke(actionID)
