@@ -13,6 +13,9 @@ Much of the advice below is from prior code review and may save you significant 
 - Put code that is not specific to missions in `common/`, in `modules/`, or in the system
   responsible for it. Put code that two action or condition files share in a module under
   `mission_api/`.
+- A gadget or widget that also runs outside missions never reads a running mission's state. When a
+  mission needs it to behave differently, add a behavior or a public function that makes sense
+  without missions, and use that from the Mission API.
 - Do not build a second system for something that the engine or another gadget already does, such
   as unit formations or visual effects.
 - Define every list and every shared value once, and derive other values from that definition or
@@ -80,7 +83,8 @@ Much of the advice below is from prior code review and may save you significant 
 ## Synced and unsynced code
 
 - Synced code sends requests to unsynced code as game rules params or `SendToUnsynced` messages.
-  The widget that receives a request decides how to present it and supplies its default values.
+  The receiver is a mission widget or another system's public interface, such as the
+  `playerInputLock` param. It decides how to present the request and supplies its default values.
 - Gadgets send the player input, and the campaign AI sends replies, to synced code as Lua rules
   messages. `RecvLuaMsg` in `api_missions_triggers.lua` receives these messages and passes each
   message to the module that it addresses.
