@@ -1068,13 +1068,13 @@ local function issueCombatMove(unitID, unitDefID, weaponRange, targetX, targetZ,
 		local ENGAGE_RANGE_STEPS = 4
 		local lowestEngageHeight = math.max(spGetGroundHeight(targetX, targetZ), 0) - ENGAGE_MAX_DEPTH_BELOW_TARGET
 		for stepsLeft = ENGAGE_RANGE_STEPS, 1, -1 do
-			local steppedRange = weaponRange * COMBAT_ENGAGE_RANGE_RATIO * stepsLeft / ENGAGE_RANGE_STEPS
+			local steppedRange = desiredRange * stepsLeft / ENGAGE_RANGE_STEPS
 			local steppedX = targetX + deltaX / distance * steppedRange
 			local steppedZ = targetZ + deltaZ / distance * steppedRange
 			local steppedY = spGetGroundHeight(steppedX, steppedZ)
-			local isLevelWithTarget = math.max(steppedY, 0) >= lowestEngageHeight
+			local isHighEnough = math.max(steppedY, 0) >= lowestEngageHeight
 			if
-				isLevelWithTarget
+				isHighEnough
 				and (
 					stepsLeft == ENGAGE_RANGE_STEPS or isMoveTargetTraversable(unitDefID, steppedX, steppedY, steppedZ)
 				)
