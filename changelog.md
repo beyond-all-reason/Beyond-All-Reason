@@ -175,7 +175,7 @@
   - New final boss: the Devourer. Its weapons fire in turns.
   - Devour Ability: the boss grows hungry over time, shown as a Boss Hunger bar on the Scavengers panel. When hungry it attempts to consume all that's around it. If it eats enough, it releases a deadly blast.
   - Raise Ability: once below 60% health it resurrects wrecks to become its Scavenger servants.
-  - Burnout Ability: it stops, marks three zones on the ground around it, then sets them ablaze with a deadly electric fire from the inside out.
+  - Burnout Ability: it stops, marks the ground, then floods it with a toxic charged cloud that burns anything inside it for 4% of its max health and 700 damage every second.
   - The boss now uses its Burnout Ability more often when many units crowd around it.
   - Healback Ability: after losing a lot of health quickly, it restores some of what's lost and shields itself for a few seconds. Damage absorbed by that shield heals it.
   - Overheats when in battle. When overheated it stops and takes extra damage, then releases a shockwave as it recovers.
