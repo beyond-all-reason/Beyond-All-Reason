@@ -86,13 +86,13 @@ function widget:PlayerChanged(playerID)
 	end
 end
 
-function widget:UnitCreated(unitID, unitDefID, unitTeam)
+function widget:MetaUnitAdded(unitID, unitDefID, unitTeam)
 	if unitTeam == myTeamID and builderDefs[unitDefID] then
 		trackedBuilders[unitID] = true
 	end
 end
 
-function widget:UnitDestroyed(unitID)
+function widget:MetaUnitRemoved(unitID)
 	trackedBuilders[unitID] = nil
 end
 
