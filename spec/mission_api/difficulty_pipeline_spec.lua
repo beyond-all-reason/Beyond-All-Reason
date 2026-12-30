@@ -40,6 +40,7 @@ local originalLog = env.Spring.Log
 
 local stagesController = MissionSpecEnv.include(env, "luarules/mission_api/stages_loader.lua")
 local objectivesController = MissionSpecEnv.include(env, "luarules/mission_api/objectives_loader.lua")
+local cutscenesController = MissionSpecEnv.include(env, "luarules/mission_api/cutscenes_loader.lua")
 local conditionsController = MissionSpecEnv.include(env, "luarules/mission_api/conditions_loader.lua")
 local actionsController = MissionSpecEnv.include(env, "luarules/mission_api/actions_loader.lua")
 local difficulty = GG["MissionAPI"].Modules.Difficulty
@@ -90,21 +91,49 @@ describe("mission_api difficulty pipeline", function()
 
 		local rawTriggers = mission.Triggers or {}
 		local rawActions = mission.Actions or {}
+		GG["MissionAPI"].Cutscenes = mission.Cutscenes or {}
+		difficulty.ResolveCutscenes(GG["MissionAPI"].Cutscenes)
+		cutscenesController.AddStepTriggers(GG["MissionAPI"].Cutscenes, rawTriggers)
 		GG["MissionAPI"].CurrentStageID = mission.InitialStage
 		GG["MissionAPI"].Stages = stagesController.ProcessRawStages(mission.Stages or {})
 		GG["MissionAPI"].Objectives =
 			objectivesController.ProcessRawObjectives(mission.Objectives or {}, rawTriggers, rawActions, mission.Stages)
 		GG["MissionAPI"].Triggers = conditionsController.ProcessRawTriggers(rawTriggers)
 		GG["MissionAPI"].Actions = actionsController.ProcessRawActions(rawActions)
-		GG["MissionAPI"].Cutscenes = mission.Cutscenes or {}
 
 		difficulty.ResolveTriggers(GG["MissionAPI"].Triggers)
 		difficulty.ResolveActions(GG["MissionAPI"].Actions)
 		difficulty.ResolveObjectives(GG["MissionAPI"].Objectives)
-		difficulty.ResolveCutscenes(GG["MissionAPI"].Cutscenes)
 
 		return GG["MissionAPI"], result
 	end
+
+	it("adds the triggers of the current difficulty's cutscene steps", function()
+		local function stepTriggers(currentDifficulty)
+			local missionAPI = loadMission({
+				Triggers = { start = { type = conditionTypes.MissionStarted, actions = { "play" } } },
+				Actions = {
+					play = { type = actionTypes.StartCutscene, parameters = { cutsceneID = "scene" } },
+					say = { type = actionTypes.SendMessage, parameters = { messageKey = "say" } },
+				},
+				Cutscenes = {
+					scene = {
+						script = {
+							difficulties = {
+								Easy = { duration = 5, steps = { { timeElapsed = 1, actions = { "say" } } } },
+								Hard = { duration = 5, steps = { { timeElapsed = 2, actions = { "say" } } } },
+							},
+						},
+					},
+				},
+			}, currentDifficulty)
+			local triggers = missionAPI.Triggers
+			return triggers.__cutscene_scene_30 ~= nil, triggers.__cutscene_scene_60 ~= nil
+		end
+
+		assert.are.same({ true, false }, { stepTriggers(EASY) })
+		assert.are.same({ false, true }, { stepTriggers(HARD) })
+	end)
 
 	local function wrappedMission()
 		return {

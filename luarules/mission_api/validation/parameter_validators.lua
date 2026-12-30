@@ -250,7 +250,11 @@ local function registerValueValidators(parameterValidators, context)
 		appendResults(results, validateRequiredFields(script, cutscenesSchema.ScriptRequired))
 		if type(script.duration) == "number" and type(script.steps) == "table" then
 			for index, step in pairs(script.steps) do
-				if type(step) == "table" and type(step.timeElapsed) == "number" and step.timeElapsed > script.duration then
+				if
+					type(step) == "table"
+					and type(step.timeElapsed) == "number"
+					and step.timeElapsed > script.duration
+				then
 					results[#results + 1] = {
 						message = "Step comes after the script's end, so it never runs",
 						parameterNameSuffix = ".steps[" .. tostring(index) .. "].timeElapsed",

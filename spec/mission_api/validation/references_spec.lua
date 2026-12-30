@@ -388,6 +388,30 @@ describe("mission_api.validation.references", function()
 			assert.are.same({ "Cutscene is defined, but never referenced. Cutscene: unused" }, result.warnings)
 			assert.is_true(result.ok)
 		end)
+
+		it("warns about a time a cutscene never reaches", function()
+			local function warningsFor(cutscene, timeElapsed)
+				return V.validate(V.mission()
+					:WithTrigger("t", {
+						type = V.conditionTypes.CutsceneReached,
+						parameters = { cutsceneID = "scene", timeElapsed = timeElapsed },
+						actions = { "play" },
+					})
+					:WithAction("play", startCutscene("scene"))
+					:WithCutscene("scene", cutscene)).warnings
+			end
+			local byDifficulty = { difficulties = { Easy = { duration = 5 }, Hard = { duration = 10 } } }
+
+			assert.are.same({}, warningsFor({ script = byDifficulty }, 10))
+			assert.are.same(
+				{ "Cutscene 'scene' never reaches 11 s. Trigger: t" },
+				warningsFor({ script = byDifficulty }, 11)
+			)
+			assert.are.same(
+				{ "Cutscene 'scene' never reaches 0 s. Trigger: t" },
+				warningsFor({ videoFile = "videos/scene.webm" }, 0)
+			)
+		end)
 	end)
 
 	describe("countdown IDs", function()

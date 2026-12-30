@@ -681,6 +681,50 @@ local function validateCutsceneIDReferences(context, report)
 	end
 end
 
+--- A script counts its time up to its duration, and a video does not count at all.
+local function validateCutsceneTimes(context, report)
+	local function longestDuration(cutscene)
+		local longest = -1
+		for _, script in ipairs(context.PossibleValues(cutscene.script)) do
+			if type(script) == "table" and type(script.duration) == "number" then
+				longest = math.max(longest, script.duration)
+			end
+		end
+		return longest
+	end
+
+	local function checkCondition(condition, label, id)
+		local parameters = parametersOf(condition)
+		if not parameters or condition.type ~= context.ConditionTypes.CutsceneReached then
+			return
+		end
+		for _, cutsceneID in ipairs(context.PossibleValues(parameters.cutsceneID)) do
+			local cutscene = context.Cutscenes[cutsceneID]
+			for _, timeElapsed in ipairs(context.PossibleValues(parameters.timeElapsed)) do
+				if
+					type(cutscene) == "table"
+					and type(timeElapsed) == "number"
+					and timeElapsed > longestDuration(cutscene)
+				then
+					report.Warn(
+						SECTION,
+						label,
+						id,
+						"Cutscene '" .. cutsceneID .. "' never reaches " .. timeElapsed .. " s"
+					)
+				end
+			end
+		end
+	end
+
+	for triggerID, trigger in pairs(context.Triggers) do
+		checkCondition(trigger, "Trigger", triggerID)
+	end
+	for objectiveID, objective in pairs(context.Objectives) do
+		checkCondition(objective, "Objective", objectiveID)
+	end
+end
+
 --------------------------------------------------------------------------------
 -- Variable references
 --------------------------------------------------------------------------------
@@ -869,6 +913,7 @@ local function validate(context, report)
 		{ [actionTypes.RevealLocation] = true }
 	)
 	validateCutsceneIDReferences(context, report)
+	validateCutsceneTimes(context, report)
 	validateVariableReferences(context, report)
 	validateThresholdVariableReferences(context, report)
 end

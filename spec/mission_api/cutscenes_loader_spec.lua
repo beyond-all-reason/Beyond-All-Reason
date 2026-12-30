@@ -60,6 +60,9 @@ describe("mission_api.cutscenes_loader", function()
 	end)
 
 	it("adds nothing for a video or a script without steps", function()
-		assert.are.same({}, load({ intro = { videoFile = "videos/intro.webm" }, scene = { script = { duration = 2 } } }))
+		assert.are.same(
+			{},
+			load({ intro = { videoFile = "videos/intro.webm" }, scene = { script = { duration = 2 } } })
+		)
 	end)
 end)

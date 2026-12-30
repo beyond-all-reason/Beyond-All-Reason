@@ -9,6 +9,12 @@
 local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
 local actionTypes = GG['MissionAPI'].ActionDefinitions.Types
 
+local TEST_VARIABLE = 'test.cutsceneSteps'
+
+local variables = {
+	[TEST_VARIABLE] = '',
+}
+
 local cutscenes = {
 	scene = {
 		script = {
@@ -16,7 +22,7 @@ local cutscenes = {
 			steps = {
 				{ timeElapsed = 0, actions = { 'messageSceneStart' } },
 				{ timeElapsed = 3, actions = { 'messageScene3' } },
-				{ timeElapsed = 6, actions = { 'messageScene6' } },
+				{ timeElapsed = 6, actions = { 'messageScene6', 'passSteps' } },
 			},
 		},
 	},
@@ -133,6 +139,11 @@ local actions = {
 		parameters = { messageKey = "Scene step at 6 s: Esc before now skips this line." },
 	},
 
+	passSteps = {
+		type = actionTypes.WriteVariable,
+		parameters = { key = TEST_VARIABLE, value = 'pass' },
+	},
+
 	messageBriefing = {
 		type = actionTypes.SendMessage,
 		parameters = { messageKey = "Briefing step at 0 s: input is locked, the radar dots stay." },
@@ -147,6 +158,7 @@ local actions = {
 }
 
 return {
+	Variables = variables,
 	Cutscenes = cutscenes,
 	Triggers = triggers,
 	Actions = actions,

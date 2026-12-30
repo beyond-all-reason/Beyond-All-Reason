@@ -11,9 +11,8 @@ local summarizeSchema = require("mission_api.schema_spec_helper")
 describe("mission_api.conditions.cutscene_reached", function()
 	local function timesFired(timeElapsed, cutsceneID, framesElapsed)
 		local context = ConditionContextBuilder.new():Build()
-		local condition = TriggerBuilder.new()
-			:WithParameters({ cutsceneID = "landing", timeElapsed = timeElapsed })
-			:BuildCondition()
+		local condition =
+			TriggerBuilder.new():WithParameters({ cutsceneID = "landing", timeElapsed = timeElapsed }):BuildCondition()
 		cutsceneReached.callins.CutsceneTick(condition, context, cutsceneID, framesElapsed)
 		return context.timesFired()
 	end

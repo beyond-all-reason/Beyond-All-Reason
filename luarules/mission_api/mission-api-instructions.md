@@ -57,7 +57,8 @@ Much of the advice below is from prior code review and may save you significant 
   definitions, and never stores, sends, or hard-codes a type number.
 - The loaders run before the difficulty resolution, while a value that varies by difficulty is
   still a table of values, so a loader does not read parameter values. A parameter value varies by
-  difficulty when the value is a table with a non-nil `difficulties` field.
+  difficulty when the value is a table with a non-nil `difficulties` field. Only the cutscenes are
+  resolved first, because `cutscenes_loader` builds triggers from the steps of the chosen script.
 
 ## Runtime structure
 
