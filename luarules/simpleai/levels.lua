@@ -40,6 +40,23 @@ return function(ai)
 		harvestRange = { easy = 0, normal = 1500, hard = 6000 },
 		-- Energy per second from which on it wants one energy storage, math.huge = never.
 		storeIncome = { easy = 600, normal = 400, hard = 250 },
+
+		-- The rules of these come later. The values change nothing.
+		-- Gun turrets around the main factory of a rich team, math.huge = no limit.
+		baseTurrets = { easy = math.huge, normal = math.huge, hard = math.huge },
+		-- Metal in stock above half of the storage counts as income, spread over so many seconds, math.huge = none.
+		stockSeconds = { easy = math.huge, normal = math.huge, hard = math.huge },
+		-- Resurrection bots at most, and how far from the base they go for wrecks.
+		bots = { easy = 2, normal = 2, hard = 2 },
+		botRange = { easy = 0, normal = 0, hard = 0 },
+		-- Share of the way to the enemy up to which builders go for wrecks without cover, 1 = no line.
+		front = { easy = 1, normal = 1, hard = 1 },
+		-- Constructors far from the base that get a guard, 0 = none.
+		escorts = { easy = 0, normal = 0, hard = 0 },
+		-- Share of its health below which an army unit goes home for repair, 0 = never.
+		mend = { easy = 0, normal = 0, hard = 0 },
+		-- How many times all known enemies the armies of a side must be to attack its base first, math.huge = never.
+		finish = { easy = math.huge, normal = math.huge, hard = math.huge },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel
@@ -64,7 +81,7 @@ return function(ai)
 	function ai.RenewHarvesting()
 		ai.harvesting = false
 		for _, level in pairs(levelOf) do -- the order does not matter
-			ai.harvesting = ai.harvesting or level.harvest > 0
+			ai.harvesting = ai.harvesting or level.harvest > 0 or level.botRange > 0
 		end
 	end
 
@@ -82,7 +99,7 @@ return function(ai)
 			levelOf[teamID] = LEVELS[level] or LEVELS.normal
 		end
 		if ai.isDefenderAI[teamID] then -- in a row of its own, as other teams share that of the level
-			levelOf[teamID] = table.merge(levelOf[teamID], { harvest = 0 })
+			levelOf[teamID] = table.merge(levelOf[teamID], { harvest = 0, botRange = 0, baseTurrets = math.huge })
 		end
 		ai.RenewHarvesting()
 	end

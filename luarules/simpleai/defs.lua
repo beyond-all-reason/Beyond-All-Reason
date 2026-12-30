@@ -63,8 +63,10 @@ return function(ai)
 	local metalCost, energyCost, buildValue = ai.metalCost, ai.energyCost, ai.buildValue
 	local energyOutput, extractorEnergy = ai.energyOutput, ai.extractorEnergy
 	local isTurret, isRadar, energyStorageOf = ai.isTurret, ai.isRadar, ai.energyStorageOf
+	local metalStorageOf = ai.metalStorageOf
 
-	local isPlainStorage = {} -- the advanced ones count, but cost five times as much and nobody builds them
+	-- The advanced ones count, but cost much more and nobody builds them.
+	local isPlainStorage, isPlainMetalStorage = {}, {}
 	local SimpleGeneratorDefs = {}
 	local SimpleConverterDefs = {}
 	local unitsOfClass = { army = {}, antiAir = {}, resurrector = {} }
@@ -102,8 +104,13 @@ return function(ai)
 		return gap > GAP.LEAST and math.min(gap, GAP.MOST) or nil
 	end
 
+	local function TechLevelOf(unitDef)
+		return tonumber(unitDef.customParams.techlevel) or 1
+	end
+
 	for unitDefID, unitDef in pairs(UnitDefs) do
 		energyOutput[unitDefID] = EnergyOutputOf(unitDef)
+		ai.isWind[unitDefID] = unitDef.windGenerator > 0 or nil
 		metalCost[unitDefID], energyCost[unitDefID] = unitDef.metalCost, unitDef.energyCost
 		buildValue[unitDefID] = math.max(unitDef.metalCost, unitDef.energyCost / ENERGY_PER_METAL)
 		maxWeaponRange[unitDefID] = unitDef.maxWeaponRange
@@ -271,9 +278,11 @@ return function(ai)
 			elseif unitDef.isImmobile then
 				isRadar[unitDefID] = unitDef.radarDistance >= RADAR_RANGE or nil
 				-- Others hold much less than they cost.
+				local isPlain = TechLevelOf(unitDef) < 2 or nil
 				if unitDef.energyStorage > unitDef.energyCost then
-					energyStorageOf[unitDefID] = unitDef.energyStorage
-					isPlainStorage[unitDefID] = (tonumber(unitDef.customParams.techlevel) or 1) < 2 or nil
+					energyStorageOf[unitDefID], isPlainStorage[unitDefID] = unitDef.energyStorage, isPlain
+				elseif unitDef.metalStorage > unitDef.metalCost then
+					metalStorageOf[unitDefID], isPlainMetalStorage[unitDefID] = unitDef.metalStorage, isPlain
 				end
 			else
 				SimpleUndefinedUnitDefs[unitDefID] = 1
@@ -321,6 +330,7 @@ return function(ai)
 			factories = factories + (SimpleFactoriesDefs[optionDefID] or 0)
 		end
 		isConstructor[unitDefID] = factories > 1 or nil
+		ai.isAdvancedConstructor[unitDefID] = (factories > 1 and TechLevelOf(UnitDefs[unitDefID]) >= 2) or nil
 	end
 
 	local function KindOf(factoryDef, constructorDef)
@@ -344,7 +354,7 @@ return function(ai)
 		end
 		constructorOf[unitDefID] = cheapest
 		factoryKind[unitDefID] = KindOf(unitDef, cheapest and UnitDefs[cheapest])
-		isAdvancedFactory[unitDefID] = (tonumber(unitDef.customParams.techlevel) or 1) >= 2
+		isAdvancedFactory[unitDefID] = TechLevelOf(unitDef) >= 2
 	end
 
 	for unitDefID, unitDef in pairs(UnitDefs) do
@@ -359,6 +369,7 @@ return function(ai)
 				nanoTurrets = OptionsIn(unitDef, isNanoTurret),
 				radars = OptionsIn(unitDef, isRadar),
 				energyStorages = OptionsIn(unitDef, isPlainStorage),
+				metalStorages = OptionsIn(unitDef, isPlainMetalStorage),
 				army = OptionsIn(unitDef, unitsOfClass.army),
 				antiAirUnits = OptionsIn(unitDef, unitsOfClass.antiAir),
 				resurrectors = OptionsIn(unitDef, unitsOfClass.resurrector),

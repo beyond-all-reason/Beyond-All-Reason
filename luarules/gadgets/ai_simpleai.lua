@@ -109,8 +109,13 @@ require("luarules/simpleai/orders")(ai)
 require("luarules/simpleai/sight")(ai)
 require("luarules/simpleai/targets")(ai)
 require("luarules/simpleai/army")(ai)
+require("luarules/simpleai/repair")(ai)
 require("luarules/simpleai/commander")(ai)
 require("luarules/simpleai/builders")(ai)
+require("luarules/simpleai/spots")(ai)
+require("luarules/simpleai/blocks")(ai)
+require("luarules/simpleai/places")(ai)
+require("luarules/simpleai/front")(ai)
 require("luarules/simpleai/wrecks")(ai)
 require("luarules/simpleai/economy")(ai)
 require("luarules/simpleai/adoption")(ai)
@@ -176,6 +181,7 @@ end
 local function RequestProject(unitID, unitDefID, teamID)
 	interruptedBuild[unitID] = nil
 	DropPlan(unitID, true)
+	ai.DropEscort(unitID)
 	if IsPausing(unitID, teamID) then
 		return
 	end

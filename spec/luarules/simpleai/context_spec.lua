@@ -10,8 +10,13 @@ local ALL_FILES = {
 	"sight.lua",
 	"targets.lua",
 	"army.lua",
+	"repair.lua",
 	"commander.lua",
 	"builders.lua",
+	"spots.lua",
+	"blocks.lua",
+	"places.lua",
+	"front.lua",
 	"wrecks.lua",
 	"economy.lua",
 	"adoption.lua",
@@ -108,6 +113,30 @@ describe("SimpleAI's plans", function()
 		assert.are.equal(20, team.energyOutput)
 		ai.DropPlan(BUILDER)
 		assert.are.equal(20, team.planned.energy)
+	end)
+
+	it("count turrets by their metal and by number", function()
+		ai.SetPlan(BUILDER, 0, "turret", 400, SimpleAISupport.HEAVY_TURRET)
+		ai.SetPlan(SECOND_BUILDER, 0, "turret", 100, SimpleAISupport.TURRET)
+		assert.are.same({ 500, 2 }, { team.planned.turret, team.plannedGuns })
+		ai.SetPlan(BUILDER, 0, "energy", 20, SOLAR)
+		game.add(9, { defID = SimpleAISupport.TURRET, team = 0, x = 1100, z = 1000 }, SECOND_BUILDER)
+		assert.are.same({ 0, 0, 1 }, { team.planned.turret, team.plannedGuns, team.guns })
+	end)
+
+	it("end the guard of their builder when it is idle or gone, not when it begins to build", function()
+		local dropped = {}
+		function ai.DropEscort(unitID)
+			dropped[#dropped + 1] = unitID
+		end
+		ai.SetPlan(BUILDER, 0, "energy", 20, SOLAR)
+		game.add(9, { defID = SOLAR, team = 0, x = 1100, z = 1000 }, BUILDER)
+		assert.are.same({}, dropped)
+		game.units[BUILDER].commands = 0
+		game.run(0, 14)
+		assert.are.same({ BUILDER }, dropped)
+		game.remove(SECOND_BUILDER)
+		assert.are.same({ BUILDER, SECOND_BUILDER }, dropped)
 	end)
 
 	it("leave out their metal spot for the builder only when they came to nothing", function()
@@ -222,6 +251,28 @@ describe("SimpleAI's counts", function()
 			{ 0, 0, 0, 0, 200 },
 			{ team.energyOutput, team.turretMetal, team.nanoTurrets, team.radars, team.armyMetalBuilt }
 		)
+	end)
+
+	it("tell turrets by number, steady energy, metal storages and advanced constructors", function()
+		local game = SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = "" },
+			unitDefs = SimpleAISupport.ADVANCED_DEFS,
+			windMax = 16,
+		})
+		game.gadget:Initialize()
+		local team = game.ai.teams[0]
+		local names = { "TURRET", "HEAVY_TURRET", "AA_TURRET", "WIND", "SOLAR", "METAL_STORAGE", "CONSTRUCTOR" }
+		names[#names + 1] = "ADVANCED_CONSTRUCTOR"
+		for unitID, name in ipairs(names) do
+			game.add(unitID, { defID = SimpleAISupport[name], team = 0, x = 1000, z = 1000 })
+		end
+		assert.are.same({ 2, 8, 20, 28 }, { team.guns, team.windOutput, team.steadyOutput, team.energyOutput })
+		assert.are.same({ 1, 1, 2 }, { team.metalStorages, team.advancedConstructors, team.constructors })
+		for unitID = 1, #names do
+			game.remove(unitID)
+		end
+		assert.are.same({ 0, 0, 0, 0 }, { team.guns, team.windOutput, team.steadyOutput, team.energyOutput })
+		assert.are.same({ 0, 0, 0 }, { team.metalStorages, team.advancedConstructors, team.constructors })
 	end)
 
 	it("tell the energy that the extractors need", function()

@@ -265,6 +265,7 @@ return function(ai)
 		turret = { "turrets", GunTurretScore },
 		radar = { "radars", Cheapness },
 		storage = { "energyStorages", Cheapness },
+		metalStorage = { "metalStorages", Cheapness },
 	}
 
 	-- What the team should have in stock for the d-gun of its commander.
@@ -291,7 +292,7 @@ return function(ai)
 		-- What the units should give, as what comes in lags behind a new generator.
 		has.energy = max(team.energyIncome, team.energyOutput * visit.energyBonus)
 		has.nano, has.converter, has.turret, has.radar = team.nanoTurrets, 0, team.turretMetal, team.radars
-		has.wreck, has.storage = 0, team.energyStorages
+		has.wreck, has.storage, has.metalStorage = 0, team.energyStorages, team.metalStorages
 		for need, amount in pairs(team.planned) do
 			has[need] = has[need] + amount
 		end
@@ -318,6 +319,7 @@ return function(ai)
 		wants.turret = level.defence * (0.8 + 0.4 * team.character / 1000) * team.armyMetalBuilt
 		wants.radar = 1
 		wants.storage = not isShort and team.energyIncome >= level.storeIncome and 1 or 0
+		wants.metalStorage = 0 -- its rule comes later
 		-- Also during an alarm, as no field near its place is safe.
 		wants.wreck = team.metalShare < HARVEST.START and level.harvest or 0
 	end
@@ -348,8 +350,19 @@ return function(ai)
 
 	-- The most urgent first. The rest of the opening is for a team that may build no factory or finds no place for one.
 	local OPENING_NEEDS = { "extractor", "energy", "factory", "antiAir", "converter", "turret", "radar" }
-	local NEEDS =
-		{ "factory", "antiAir", "energy", "nano", "storage", "wreck", "extractor", "converter", "turret", "radar" }
+	local NEEDS = {
+		"factory",
+		"antiAir",
+		"energy",
+		"nano",
+		"storage",
+		"metalStorage",
+		"wreck",
+		"extractor",
+		"converter",
+		"turret",
+		"radar",
+	}
 
 	-- CTRL takes the metal before the trees.
 	local function Harvest(field)
@@ -399,6 +412,7 @@ return function(ai)
 			if ai.lastStarted == unitID then
 				ai.StartPlan(unitID, unitDefID)
 			end
+			ai.AskEscort(unitID, visit.teamID, x --[[@as number]], z --[[@as number]])
 		end
 	end
 
@@ -529,7 +543,7 @@ return function(ai)
 			return constructorDefID
 		end
 		sinceConstructor[unitID] = sinceLast + 1
-		local wantsResurrector = team.resurrectors < min(2, floor(team.armyUnits / 5))
+		local wantsResurrector = team.resurrectors < min(level.bots, floor(team.armyUnits / 5))
 		local wantsAntiAir = antiAirWanted[unitTeam] > 0 and team.antiAirMetal < 0.15 * team.armyMetal
 		return wantsResurrector and BestUnit(options.resurrectors, unitTeam, unitDefID)
 			or wantsAntiAir and BestUnit(options.antiAirUnits, unitTeam, unitDefID)

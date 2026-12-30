@@ -146,8 +146,8 @@ describe("SimpleAI's army", function()
 	-- What the last scan saw of armed enemies, in the frame of the turn.
 	local function see(x, strength, frame)
 		local view = ai.viewOf[0]
-		local cell = ai.CellAt(x, 4000)
-		view.mobile[cell], view.mobileX[cell], view.mobileZ[cell], view.mobileAt[cell] = strength, x, 4000, frame
+		local facts = { mobile = strength, mobileX = x, mobileZ = 4000, mobileAt = frame }
+		SimpleAISupport.know(ai, ai.CellAt(x, 4000), facts)
 		view.scannedAt = frame
 		ai.RaiseAlarms(view)
 	end
@@ -162,7 +162,7 @@ describe("SimpleAI's army", function()
 	end
 
 	local function setThreatAt(x, strength)
-		ai.viewOf[0].fixed[ai.CellAt(x, 4000)] = strength
+		SimpleAISupport.know(ai, ai.CellAt(x, 4000), { fixed = strength })
 	end
 
 	-- Sends this many tanks on their way to a target at 7000. For each four, one stays at home, with the lowest unit IDs.
@@ -755,10 +755,7 @@ describe("SimpleAI's army", function()
 				units = {}
 				attackWithTanks(4)
 				setThreatAt(7000, 0)
-				local array = ai.viewOf[0][name] --[[@as number[] ]]
-				array[
-					wave().cell --[[@as integer]]
-				] = 50
+				SimpleAISupport.know(ai, wave().cell --[[@as integer]], { [name] = 50 })
 				lookAt(wave().cell, ATTACK + 20)
 				turn(ATTACK + 2 * TURN)
 				assert.are.equal("attack", wave().state, name)
@@ -1003,11 +1000,11 @@ describe("SimpleAI's army", function()
 			see(5000, 100, 59)
 			turn(60)
 			assert.are.same({ 5000 }, goals())
-			ai.viewOf[0].mobile[ai.CellAt(5000, 4000)] = 0
+			SimpleAISupport.know(ai, ai.CellAt(5000, 4000), { mobile = 0 })
 			see(5390, 100, 74)
 			turn(75)
 			assert.are.same({}, goals())
-			ai.viewOf[0].mobile[ai.CellAt(5390, 4000)] = 0
+			SimpleAISupport.know(ai, ai.CellAt(5390, 4000), { mobile = 0 })
 			see(4590, 100, 89)
 			turn(90)
 			assert.are.same({ 4590 }, goals())
@@ -1299,9 +1296,8 @@ describe("SimpleAI's army", function()
 			loadDefender()
 			local view = ai.viewOf[0]
 			local function seeAt(x, frame)
-				view.mobile[ai.CellAt(x, 4000)] = 100
-				view.mobileX[ai.CellAt(x, 4000)], view.mobileZ[ai.CellAt(x, 4000)] = x, 4000
-				view.mobileAt[ai.CellAt(x, 4000)] = frame
+				local facts = { mobile = 100, mobileX = x, mobileZ = 4000, mobileAt = frame }
+				SimpleAISupport.know(ai, ai.CellAt(x, 4000), facts)
 			end
 			turn(0)
 			seeAt(300, 14)

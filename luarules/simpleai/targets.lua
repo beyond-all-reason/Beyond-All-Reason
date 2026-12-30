@@ -23,7 +23,7 @@ return function(ai)
 	local viewOf, armies, allyTeamOf = ai.viewOf, ai.armies, ai.allyTeamOf
 	local gaiaAllyTeamID = allyTeamOf[Spring.GetGaiaTeamID()]
 	local enemyStarts = {} ---@type table<integer, { x: number, z: number }[]?> by teamID, for the direction of its factories
-	local CellAt, CellCentre, AreaThreat = ai.CellAt, ai.CellCentre, ai.AreaThreat
+	local CellAt, CellCentre = ai.CellAt, ai.CellCentre
 
 	-- Reads the map file, which takes too long for a frame of the game. Counted from 0.
 	local mapStarts = Spring.GetMapStartPositions()
@@ -67,11 +67,11 @@ return function(ai)
 	function ai.BestTarget(teamID, kind, x, z, force, odds)
 		local view, now, skip = viewOf[teamID], ai.slotFrame, armies[teamID].skip ---@type any, integer, table<integer, integer?>
 		local bestScore, bestX, bestZ, bestCell = 0, nil, nil, nil ---@type number, number?, number?, integer?
-		for cell = 1, #view.worth do
+		for i, cell in ipairs(view.known) do
 			local built = view.worth[cell] + view.fixed[cell]
 			local value = built + view.mobileWorth[cell] + LONE_UNIT_WORTH * view.mobile[cell]
-			local strength = value > 0 and AreaThreat(view, cell) or 0
-			if value > 0 and (skip[cell] or 0) <= now and odds * strength <= force then
+			local strength = view.knownThreat[i]
+			if (skip[cell] or 0) <= now and odds * strength <= force then
 				local placeX = built > 0 and view.x[cell] or view.mobileX[cell]
 				local placeZ = built > 0 and view.z[cell] or view.mobileZ[cell]
 				local distance = max(distance2d(x, z, placeX, placeZ), MIN_DISTANCE)
@@ -194,4 +194,5 @@ return function(ai)
 	end
 
 	ai.IsReachable = IsReachable
+	ai.EnemyStarts = EnemyStarts
 end

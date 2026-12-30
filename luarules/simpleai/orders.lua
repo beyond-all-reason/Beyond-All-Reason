@@ -1,5 +1,5 @@
 -- orders.lua ------------------------------------------------------------------
--- Orders that every kind of unit gets: to a place, to a unit, to one of the team's own buildings.
+-- Orders that every kind of unit gets: to a place, to a unit, to one of the team's own buildings. And what may be built.
 
 ---@param ai SimpleAIContext
 return function(ai)
@@ -17,6 +17,7 @@ return function(ai)
 	local spGetUnitPosition = Spring.GetUnitPosition
 
 	local isBuilding, canResurrect = ai.isBuilding, ai.canResurrect
+	local minGroundHeight, maxGroundHeight = ai.minGroundHeight, ai.maxGroundHeight
 
 	local orderParams = { 0, 0, 0, 0 }
 	local function GiveOrderAt(unitID, cmdID, x, y, z, param4, options)
@@ -43,6 +44,16 @@ return function(ai)
 		x = math_clamp(x + random(-100, 100), 0, mapsizeX - 1)
 		z = math_clamp(z + random(-100, 100), 0, mapsizeZ - 1)
 		GiveOrderAt(unitID, CMD_FIGHT, x, y, z, nil, canResurrect[unitDefID] and OPT_ALT_CTRL or 0)
+	end
+
+	function ai.FitsDepth(unitDefID, groundHeight)
+		return groundHeight >= minGroundHeight[unitDefID] and groundHeight <= maxGroundHeight[unitDefID]
+	end
+
+	-- For the team whose slot it is.
+	function ai.IsAllowed(optionDefID, builderDefID)
+		local buildBlocking = GG.BuildBlocking
+		return not (buildBlocking and buildBlocking.IsUnitBlocked(optionDefID, ai.slotTeamID, builderDefID))
 	end
 
 	ai.GiveOrderAt = GiveOrderAt

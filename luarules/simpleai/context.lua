@@ -42,12 +42,14 @@ return function(allyTeamOf)
 	---@field GiveOrderAt fun(unitID: integer, cmdID: number, x: number?, y: number?, z: number?, param4: number?, options: integer?)
 	---@field RandomOwnBuilding fun(tries: integer): integer?
 	---@field FightTowards fun(unitID: integer, unitDefID: integer, targetUnit: integer?)
+	---@field FitsDepth fun(unitDefID: integer, groundHeight: number): boolean
+	---@field IsAllowed fun(optionDefID: integer, builderDefID: integer): boolean
 	--- sight.lua
 	---@field Look fun(teamID: integer, fn: function, ...: any): ... what fn returns, reading with the rights of the team
 	---@field Seen fun(teamID: integer, unitID: integer): number?, number?, number?, integer? x, y, z, unitDefID; no type for an unknown dot
 	---@field CellAt fun(x: number, z: number): integer
 	---@field CellCentre fun(cell: integer): number, number x, z
-	---@field AreaThreat fun(view: SimpleAIView, cell: integer): number of the cell and its neighbours
+	---@field ListKnown fun(view: SimpleAIView) for specs that change a view themselves
 	---@field ThreatAt fun(teamID: integer, x: number, z: number): number, number of the cell and its neighbours, of the cell
 	---@field JoinView fun(teamID: integer)
 	---@field LeaveView fun(teamID: integer)
@@ -57,6 +59,7 @@ return function(allyTeamOf)
 	---@field BestTarget fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, force: number, odds: number): number?, number?, integer? x, z, cell
 	---@field NextPlace fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, maxDistance: number, isScout: boolean?): number?, number?, integer? x, z, cell
 	---@field EnemySide fun(teamID: integer, x: number, z: number): integer, number, number facing (0 = +z, 1 = +x, 2 = -z, 3 = -x), dirX, dirZ
+	---@field EnemyStarts fun(teamID: integer): SimpleAIPlace[] where the enemy should have started, at least one place
 	--- army.lua
 	---@field PlanArmy fun(teamID: integer)
 	---@field VisitArmyUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
@@ -69,6 +72,12 @@ return function(allyTeamOf)
 	---@field NoticeAircraft fun(teamID: integer, enemy: integer?)
 	---@field AnswerAirAttack fun(teamID: integer, lostTurrets: integer)
 	---@field FireManualWeapon fun(unitID: integer, manualFire: table): boolean
+	---@field CoverAt fun(teamID: integer, x: number, z: number): number threat of the own waves near the place
+	---@field AskEscort fun(unitID: integer, teamID: integer, x: number, z: number) for a builder that is sent to this place
+	---@field DropEscort fun(unitID: integer) of a builder that is done, also one without a guard
+	--- repair.lua
+	---@field RepairPlace fun(teamID: integer): number, number, integer? x, z, the turret for construction there
+	---@field SendToRepair fun(unitID: integer, unitDefID: integer, teamID: integer): boolean is it away for its repair
 	--- commander.lua
 	---@field IsCareful fun(teamID: integer): boolean
 	---@field IsNearHome fun(home: { x: number, z: number }, x: number?, z: number?): boolean
@@ -76,21 +85,32 @@ return function(allyTeamOf)
 	---@field CloakCommander fun(unitID: integer, unitTeam: integer)
 	---@field CareForCommander fun(unitID: integer, teamID: integer)
 	--- builders.lua
-	---@field FitsDepth fun(unitDefID: integer, groundHeight: number): boolean
-	---@field ForgetSpotsNear fun(extractorID: integer)
-	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?): boolean, boolean?, number?, number?, integer? is an order given, one to build, its x, z, facing
-	---@field IsAllowed fun(optionDefID: integer, builderDefID: integer): boolean
-	---@field IsSafe fun(x: number, z: number, teamID: integer): boolean no alarm, lost builder or known enemy near it
-	---@field OpenSpot fun(teamID: integer, builderID: integer): table?, table?, integer? place, spot (nil on a metal map), extractorDefID
+	---@field IsMarked fun(x: number, z: number, teamID: integer): boolean an alarm or a lost builder near it
+	---@field IsSafe fun(x: number, z: number, teamID: integer): boolean not marked, and no known enemy near it
 	---@field RememberLoss fun(unitID: integer, unitDefID: integer, teamID: integer) of a unit that an enemy destroyed
 	---@field DefendConstructor fun(unitID: integer)
-	---@field StartNanoTurret fun(unitID: integer)
+	---@field StartNanoTurret fun(unitID: integer, options: integer?)
 	---@field ReleaseStuckBuilder fun(unitID: integer)
+	--- spots.lua
+	---@field ForgetSpotsNear fun(extractorID: integer)
+	---@field OpenSpot fun(teamID: integer, builderID: integer): table?, table?, integer? place, spot (nil on a metal map), extractorDefID
+	--- blocks.lua
+	---@field BlockPlace fun(unitID: integer, unitDefID: integer, home: table?): number?, number?, integer? x, z, facing
+	---@field StartBlock fun(teamID: integer, unitDefID: integer, x: number, z: number, facing: integer)
+	--- places.lua
+	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?, at: SimpleAIPlace?): boolean, boolean?, number?, number?, integer? is an order given, one to build, its x, z, facing
+	---@field GunPost fun(teamID: integer, unitID: integer): string?, number?, number? "alarm", "front" or "outpost", x, z
+	---@field Fits fun(unitDefID: integer, x: number, z: number, facing: integer): boolean for the engine, also not on a wreck
+	--- front.lua
+	---@field IsFieldOpen fun(teamID: integer, x: number, z: number): boolean may its builders go to wrecks there
 	--- wrecks.lua
 	---@field StepWrecks fun() once per frame in which no turn starts, only while ai.harvesting
 	---@field BestField fun(teamID: integer, unitID: integer, unitDefID: integer, range: number): number?, number?, integer? x, z, cell
 	---@field ClaimField fun(unitID: integer, cell: integer)
 	---@field ReleaseField fun(unitID: integer) also of a unit without a claim
+	---@field AvoidField fun(unitID: integer) the one that it has claimed
+	---@field FieldMetal fun(teamID: integer): number its share of what its resurrection bots may go to
+	---@field VisitResurrector fun(unitID: integer, unitDefID: integer, teamID: integer): boolean may it stand idle
 	--- economy.lua
 	---@field IsPausing fun(builderID: integer, teamID: integer): boolean
 	---@field SimpleConstructionProjectSelection fun(unitID: integer, unitDefID: integer, unitTeam: integer)
@@ -116,14 +136,14 @@ return function(allyTeamOf)
 		slotUnits = {}, ---@type table<integer, integer> of the team at the start of the slot, some may be gone by now
 		SimpleAITeamIDsCount = 0, ---@type integer
 		allyCommanders = {}, ---@type table<integer, integer> allyTeamID -> commanders alive, of every ally team
-		harvesting = false, ---@type boolean some team played here has the dial harvest above 0
+		harvesting = false, ---@type boolean some team played here has units that go for wrecks
 		lastStarted = 0, ---@type integer builderID of the last building that was started
 
 		-- frame budget
 		queriesLeft = 0, ---@type number engine queries that searches may still make in this frame before builders wait
 		armyOrdersLeft = 0, ---@type integer orders that army units can still get in this frame
 		waitingBuilders = {}, ---@type table<integer, integer?> builderID -> teamID, of those in the queue for a project
-		-- allyTeamID -> metal spot -> its extractor, see builders.lua
+		-- allyTeamID -> metal spot -> its extractor, see spots.lua
 		spotUnits = {}, ---@type table<integer, table<table, integer|boolean|nil>?>
 
 		-- By teamID
@@ -154,6 +174,8 @@ return function(allyTeamOf)
 		orderOf = {}, ---@type table<integer, integer?> by unitID, number of the goal it last got an order for
 		orderedAt = {}, ---@type table<integer, integer?> by unitID, frame of that order
 		arrivedAt = {}, ---@type table<integer, integer?> by unitID, number of the goal it last reached, of its present group
+		inRepair = {}, ---@type table<integer, table?> by unitID, of the units that are away for their repair
+		guardOf = {}, ---@type table<integer, integer?> builderID -> the army unit that guards it
 		-- By unitDefID; the numbers exist for every type.
 		threat = {}, ---@type table<integer, number> 0 for unarmed and anti-air ones
 		targetWorth = {}, ---@type table<integer, number> of buildings and commanders, 0 for the others
@@ -171,7 +193,7 @@ return function(allyTeamOf)
 		},
 
 		-- By builderID
-		searchRing = {}, -- where to go on with a search for a place that is not over, see builders.lua
+		searchRing = {}, -- where to go on with a search for a place that is not over, see places.lua
 		areaWorkEnds = {}, ---@type table<integer, integer?> of its area or guard order, which never ends: frame of its next project
 		unreachableSpots = {}, ---@type table<integer, table<table, true?>?> spots it was sent to in vain
 		buildWaits = {}, ---@type table<integer, table?> where and since when it stands without work
@@ -211,7 +233,9 @@ return function(allyTeamOf)
 		actingDefs = {}, -- defs that get orders; the other units are skipped
 		gapOf = {}, ---@type table<integer, number?> elmos from edge to edge around a fixed type, nil = 48
 		fixedSize = {}, ---@type table<integer, { x: number, z: number }?> footprint of a fixed type in elmos, at facing 0
+		blockOf = {}, ---@type table<integer, { columns: integer, rows: integer }?> of the types that stand in blocks
 		energyStorageOf = {}, ---@type table<integer, number?> what an energy storage adds, also an advanced one, which nobody builds
+		metalStorageOf = {}, ---@type table<integer, number?> the same of metal
 
 		-- What stands where on the sides played here. Units that are gone stay in both until something needs to know.
 		sites = {}, ---@type table<integer, SimpleAISite?> by unitID, of everything fixed
@@ -223,6 +247,7 @@ return function(allyTeamOf)
 		sinceConstructor = {}, ---@type table<integer, integer?> factoryID -> units it was given after its last constructor
 		unitClass = {}, ---@type table<integer, string?> "army", "antiAir", "resurrector", or nil: never ordered
 		isConstructor = {}, -- the defs that count as constructors
+		isAdvancedConstructor = {}, ---@type table<integer, true?> those of them of tech level 2 or higher
 		constructorOf = {}, ---@type table<integer, integer?> factoryDefID -> the constructor it builds
 		factoryKind = {}, ---@type table<integer, string> where its constructor works, see defs.lua
 		isAdvancedFactory = {},
@@ -237,6 +262,7 @@ return function(allyTeamOf)
 		nextProject = {}, ---@type table<integer, integer?> builderID -> frame until which it pauses
 		leftOutNeeds = {}, ---@type table<integer, table<string, integer>?> builderID -> need or kind of factory without a place -> frame
 		energyOutput = {}, ---@type table<integer, number?> by unitDefID, per second with the average wind, nil for none
+		isWind = {}, ---@type table<integer, true?> by unitDefID, generators whose energy comes and goes
 		extractorEnergy = {}, ---@type table<integer, number?> by unitDefID, per second that an extractor needs, else nil
 		isTurret = {}, ---@type table<integer, true?> by unitDefID, neither those against aircraft nor silos and shields
 		isRadar = {}, ---@type table<integer, true?> by unitDefID, buildings
@@ -248,7 +274,7 @@ return function(allyTeamOf)
 	local LANE_LENGTH = 640 -- in front of a factory, in which only an extractor may stand
 	local LEAST_GAP = 48 -- between two buildings, wide enough for most units
 
-	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "radar" | "wreck" | "storage"
+	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "radar" | "wreck" | "storage" | "metalStorage"
 
 	---@class SimpleAIPlan what a builder was last sent to build, or the wrecks it was sent to
 	---@field teamID integer
@@ -274,6 +300,13 @@ return function(allyTeamOf)
 	---@field allyTeamID integer? of one that stands, as SimpleAI can play both sides
 	---@field taken table<integer, integer>? side for a type of building -> frame until which it counts as taken
 
+	---@class SimpleAIBlock: SimpleAISite a rectangle for buildings of one type, side by side
+	---@field defID integer
+	---@field facing integer
+	---@field columns integer
+	---@field rows integer
+	---@field unusable table<integer, true?> by the number of the place in the block
+
 	---@class SimpleAIDanger
 	---@field x number
 	---@field z number
@@ -293,7 +326,8 @@ return function(allyTeamOf)
 	local unitClass, isConstructor, metalCost = ai.unitClass, ai.isConstructor, ai.metalCost
 	local plans, energyOutput, extractorEnergy = ai.plans, ai.energyOutput, ai.extractorEnergy
 	local isTurret, isNanoTurret, isRadar = ai.isTurret, ai.isNanoTurret, ai.isRadar
-	local energyStorageOf = ai.energyStorageOf
+	local energyStorageOf, metalStorageOf = ai.energyStorageOf, ai.metalStorageOf
+	local isWind, isFixed, isAdvancedConstructor = ai.isWind, ai.isFixed, ai.isAdvancedConstructor
 	local sites, laneSites, fixedSize = ai.sites, ai.laneSites, ai.fixedSize
 
 	---@return SimpleAITeam
@@ -305,9 +339,12 @@ return function(allyTeamOf)
 		---@field character integer? rolled once, so that not all teams look the same
 		---@field energyTotal number? all the energy it had got by readFrame
 		---@field addedStorage number? what its finished energy storages added at readFrame
+		---@field addedMetalStorage number? the same of its metal storages, nobody reads it yet
+		---@field fullSince integer? frame since which its metal storage is nearly full, nobody reads it yet
 		---@field pastAlarm SimpleAIAlarm? the last one that is over, nil once a builder went there
 		local team = {
 			constructors = 0,
+			advancedConstructors = 0, -- of these
 			constructorsOrdered = 0, -- so far
 			resurrectors = 0,
 			army = {}, ---@type table<integer, integer> unitDefID -> units
@@ -321,17 +358,24 @@ return function(allyTeamOf)
 			extractors = 0,
 			extractorEnergy = 0, ---@type number per second that they need
 			metalShare = 0, ---@type number of its storage that is full
+			stockIncome = 0, ---@type number metal per second that its stock counts as, nobody sets or reads it yet
 			energyShare = 0, ---@type number of its storage without addedStorage
 			energyStock = 0, ---@type number
 			isEnergyHigh = false, -- its storage is nearly full, addedStorage as far as converters let it
 			isEnergyFalling = false, -- between the last two readings
 			energyIncome = 0, ---@type number per second
 			energyOutput = 0, ---@type number per second of all its units, also unfinished ones
+			windOutput = 0, ---@type number of that from wind generators
+			steadyOutput = 0, ---@type number of that from all other buildings
 			armyMetalBuilt = 0, ---@type number of every army unit it ever got, or constructor when it makes only those
 			turretMetal = 0, ---@type number
+			guns = 0, -- turrets by number
+			plannedGuns = 0, -- those that its builders are on the way to
 			nanoTurrets = 0,
 			radars = 0,
 			energyStorages = 0,
+			metalStorages = 0,
+			blocks = {}, ---@type SimpleAIBlock[]
 			-- What its builders are on the way to: extractors and so on by number, energy per second, turrets by their metal.
 			planned = {
 				factory = 0,
@@ -344,6 +388,7 @@ return function(allyTeamOf)
 				radar = 0,
 				wreck = 0,
 				storage = 0,
+				metalStorage = 0,
 			},
 			noSpotUntil = 0, ---@type integer frame, a constructor found no metal spot to take
 			lastRing = {}, ---@type table<integer, integer?> unitDefID -> circle around the base in which it last found a place
@@ -378,12 +423,18 @@ return function(allyTeamOf)
 
 	-- What a team has, so that its builders know what it needs.
 	local function CountUnit(unitDefID, teamID, change)
-		local team = teams[teamID]
-		team.energyOutput = team.energyOutput + change * (energyOutput[unitDefID] or 0)
+		local team, energy = teams[teamID], change * (energyOutput[unitDefID] or 0)
+		team.energyOutput = team.energyOutput + energy
+		if isWind[unitDefID] then
+			team.windOutput = team.windOutput + energy
+		elseif isFixed[unitDefID] then
+			team.steadyOutput = team.steadyOutput + energy
+		end
 		if unitClass[unitDefID] then
 			CountArmyUnit(team, unitDefID, change)
 		elseif isConstructor[unitDefID] then
 			team.constructors = team.constructors + change
+			team.advancedConstructors = team.advancedConstructors + (isAdvancedConstructor[unitDefID] and change or 0)
 		elseif SimpleFactoriesDefs[unitDefID] then
 			team.factories = team.factories + change
 			SimpleFactories[teamID][unitDefID] = (SimpleFactories[teamID][unitDefID] or 0) + change
@@ -394,12 +445,15 @@ return function(allyTeamOf)
 			antiAirCount[teamID] = antiAirCount[teamID] + change
 		elseif isTurret[unitDefID] then
 			team.turretMetal = team.turretMetal + change * metalCost[unitDefID]
+			team.guns = team.guns + change
 		elseif isNanoTurret[unitDefID] then
 			team.nanoTurrets = team.nanoTurrets + change
 		elseif isRadar[unitDefID] then
 			team.radars = team.radars + change
 		elseif energyStorageOf[unitDefID] then
 			team.energyStorages = team.energyStorages + change
+		elseif metalStorageOf[unitDefID] then
+			team.metalStorages = team.metalStorages + change
 		end
 	end
 
@@ -481,6 +535,12 @@ return function(allyTeamOf)
 		end
 	end
 
+	local function CountPlan(teamID, need, amount, change)
+		local team = teams[teamID]
+		team.planned[need] = team.planned[need] + change * amount
+		team.plannedGuns = team.plannedGuns + (need == "turret" and change or 0)
+	end
+
 	-- When its order came to nothing, the builder does not try the same metal spot again.
 	local function DropPlan(builderID, isInVain)
 		local plan = plans[builderID]
@@ -488,8 +548,7 @@ return function(allyTeamOf)
 			return
 		end
 		plans[builderID] = nil
-		local planned = teams[plan.teamID].planned
-		planned[plan.need] = planned[plan.need] - plan.amount
+		CountPlan(plan.teamID, plan.need, plan.amount, -1)
 		if plan.spot then
 			ai.claims[allyTeamOf[plan.teamID]][plan.spot] = nil
 			unreachableSpots[builderID] = unreachableSpots[builderID] or {}
@@ -508,8 +567,7 @@ return function(allyTeamOf)
 		plan.x, plan.z, plan.facing = x, z, facing
 		plan.site = x and fixedSize[unitDefID] and NewSite(unitDefID, x, z, facing) or nil
 		plans[builderID] = plan
-		local planned = teams[teamID].planned
-		planned[need] = planned[need] + amount
+		CountPlan(teamID, need, amount, 1)
 		if spot then
 			ai.claims[allyTeamOf[teamID]][spot] = builderID
 		end
@@ -526,6 +584,7 @@ return function(allyTeamOf)
 
 	function ai.ForgetUnit(unitID, teamID)
 		DropPlan(unitID)
+		ai.DropEscort(unitID)
 		ai.nextProject[unitID] = nil
 		ai.leftOutNeeds[unitID] = nil
 		ai.waitingBuilders[unitID] = nil

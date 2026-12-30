@@ -1,4 +1,4 @@
--- spec/luarules/simpleai/support.lua: its features and free places answer like the engine
+-- spec/luarules/simpleai/support.lua: its features, free places, orders and builders answer like the engine
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
@@ -103,5 +103,150 @@ describe("The free places of SimpleAI's spec world", function()
 		end
 		assert.are.equal(16384, Spring.GetHeadingFromVector(1, 0))
 		assert.are.equal(2, Spring.GetFacingFromHeading(Spring.GetHeadingFromVector(0, -1)))
+	end)
+
+	it("are taken by standing buildings only when the setup asks for it", function()
+		for buildingsBlock, expected in pairs({ [false] = { 2, 2, 2 }, [true] = { 0, 2, 2 } }) do
+			local Spring = newGame({
+				buildingsBlock = buildingsBlock,
+				units = { [1] = { defID = SOLAR, team = 1, x = 1000, z = 1000 } },
+			})
+			for i, place in ipairs({ { 1031, 1000 }, { 1032, 1000 }, { 1000, 1064 } }) do
+				assert.are.equal(expected[i], (Spring.TestBuildOrder(LONG, place[1], 50, place[2], 0)))
+			end
+		end
+	end)
+end)
+
+describe("The units of SimpleAI's spec world", function()
+	local BUILDER = 1
+	local CMD ---@type table
+	local Spring, game ---@type table, SimpleAISpecGame
+	local unit ---@type SimpleAISpecWorldUnit
+
+	before_each(function()
+		unit = { defID = SimpleAISupport.CONSTRUCTOR, team = 0, x = 1000, z = 1000 }
+		Spring, game = newGame({ units = { [BUILDER] = unit }, windMin = 4, windMax = 10 })
+		CMD = game.env.CMD
+	end)
+
+	---@return integer[] cmdIDs in the queue
+	local function queued()
+		local cmdIDs = {}
+		for i = 1, Spring.GetUnitCommandCount(BUILDER) do
+			cmdIDs[i] = Spring.GetUnitCurrentCommand(BUILDER, i)
+		end
+		return cmdIDs
+	end
+
+	local function order(cmdID, params, options)
+		Spring.GiveOrderToUnit(BUILDER, cmdID, params or { 0, 0, 0 }, options or 0)
+	end
+
+	it("have the health that they are given", function()
+		assert.are.same({ 100, 100 }, { Spring.GetUnitHealth(BUILDER) })
+		unit.health, unit.maxHealth = 30, 400
+		assert.are.same({ 30, 400 }, { Spring.GetUnitHealth(BUILDER) })
+	end)
+
+	it("tell what they work on", function()
+		assert.is_nil(Spring.GetUnitWorkerTask(BUILDER))
+		unit.isWorking = true
+		assert.are.same({ CMD.REPAIR, 1 }, { Spring.GetUnitWorkerTask(BUILDER) })
+		unit.task, unit.taskTarget = CMD.RECLAIM, game.env.Game.maxUnits + 7
+		assert.are.same({ CMD.RECLAIM, 32007 }, { Spring.GetUnitWorkerTask(BUILDER) })
+	end)
+
+	it("queue orders with SHIFT, and only with it", function()
+		order(CMD.MOVE, { 1, 2, 3 })
+		order(CMD.GUARD, 7, CMD.OPT_SHIFT)
+		order(CMD.FIGHT, nil, { "shift" })
+		assert.are.same({ CMD.MOVE, CMD.GUARD, CMD.FIGHT }, queued())
+		assert.are.same({ CMD.MOVE, 0, 1, 1, 2, 3 }, { Spring.GetUnitCurrentCommand(BUILDER) })
+		assert.are.equal(CMD.FIGHT, (Spring.GetUnitCurrentCommand(BUILDER, -1)))
+		order(CMD.INSERT, { 1, CMD.REPAIR, 0, 5 }, CMD.OPT_ALT)
+		assert.are.same({ CMD.REPAIR, 0, 1, 5 }, { Spring.GetUnitCurrentCommand(BUILDER, 2) })
+		unit.commands = 2 -- two are done
+		assert.are.same({ CMD.GUARD, CMD.FIGHT }, queued())
+		order(CMD.MOVE)
+		assert.are.same({ CMD.MOVE }, queued())
+		order(CMD.STOP)
+		assert.are.same({}, queued())
+		assert.are.equal(6, #game.orders)
+	end)
+
+	it("wait in front of their orders until the next wait", function()
+		order(CMD.MOVE)
+		order(CMD.WAIT)
+		assert.are.same({ CMD.WAIT, CMD.MOVE }, queued())
+		order(CMD.WAIT)
+		assert.are.same({ CMD.MOVE }, queued())
+	end)
+
+	it("are not kept busy by states", function()
+		for _, cmdID in ipairs({ CMD.FIRE_STATE, CMD.MOVE_STATE, CMD.REPEAT, game.env.GameCMD.WANT_CLOAK }) do
+			order(cmdID, 1)
+		end
+		assert.are.same({}, queued())
+		assert.are.equal(4, #game.orders)
+	end)
+
+	it("reclaim a feature in 100 frames, then the next one in the area of the order", function()
+		game.features[3] = { defID = WRECK, x = 1100, z = 1000 }
+		game.features[5] = { defID = WRECK, x = 1000, z = 1100, metal = 60 }
+		game.features[6] = { defID = VENT, x = 1000, z = 1000 }
+		order(CMD.RECLAIM, { 1000, 50, 1000, 200 })
+		game.work(BUILDER, 25)
+		assert.are.equal(90, (Spring.GetFeatureResources(3)))
+		assert.are.same({ CMD.RECLAIM, 32003 }, { Spring.GetUnitWorkerTask(BUILDER) })
+		game.work(BUILDER, 75)
+		assert.is_nil(game.features[3])
+		assert.are.same({ CMD.RECLAIM }, queued())
+		game.work(BUILDER, 50)
+		assert.is_nil(game.features[5])
+		assert.is_nil(Spring.GetUnitWorkerTask(BUILDER))
+		assert.are.same({}, queued())
+	end)
+
+	it("repair a unit by one percent of its health per frame", function()
+		game.units[2] = { defID = TANK, team = 0, x = 1050, z = 1000, health = 100, maxHealth = 400 }
+		order(CMD.REPAIR, 2)
+		order(CMD.MOVE, nil, CMD.OPT_SHIFT)
+		game.work(BUILDER, 50)
+		assert.are.equal(300, (Spring.GetUnitHealth(2)))
+		game.work(BUILDER, 50)
+		assert.are.equal(400, (Spring.GetUnitHealth(2)))
+		assert.are.same({ CMD.MOVE }, queued())
+	end)
+
+	it("are listed by allegiance as their side sees them", function()
+		game.units[2] = { defID = TANK, team = 1, x = 1000, z = 1000, seenBy = { [0] = "los" } }
+		local ai = assert(game.ai)
+		local function listed(allegiance)
+			return ai.Look(0, Spring.GetUnitsInCylinder, 1000, 1000, 100, allegiance)
+		end
+		assert.are.same({ { 1 }, { 2 }, { 1, 2 } }, { listed(-3), listed(-4), listed() })
+	end)
+
+	it("have wind for their generators", function()
+		assert.are.equal(7, (select(4, Spring.GetWind())))
+		game.wind = 5
+		assert.are.equal(5, (select(4, Spring.GetWind())))
+		assert.are.same({ 4, 10 }, { game.env.Game.windMin, game.env.Game.windMax })
+	end)
+
+	it("reach the second level with ADVANCED_DEFS", function()
+		local ai = assert(SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = "" },
+			unitDefs = SimpleAISupport.ADVANCED_DEFS,
+		}).ai)
+		local options = ai.BuildOptions[SimpleAISupport.CONSTRUCTOR]
+		assert.are.same({ SimpleAISupport.METAL_STORAGE }, options.metalStorages)
+		assert.is_true(table.contains(options.factories, SimpleAISupport.ADVANCED_FACTORY))
+		assert.is_true(ai.isAdvancedFactory[SimpleAISupport.ADVANCED_FACTORY])
+		assert.is_true(ai.isAdvancedConstructor[SimpleAISupport.ADVANCED_CONSTRUCTOR])
+		assert.is_nil(ai.isAdvancedConstructor[SimpleAISupport.CONSTRUCTOR])
+		assert.are.same({ SimpleAISupport.RESURRECTOR }, ai.BuildOptions[SimpleAISupport.FACTORY].resurrectors)
+		assert.are.equal(SimpleAISupport.ADVANCED_CONSTRUCTOR, ai.constructorOf[SimpleAISupport.ADVANCED_FACTORY])
 	end)
 end)

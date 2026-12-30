@@ -16,7 +16,7 @@ local AIR_FACTORY = 29
 
 local CMD = { MOVE = 10, FIGHT = 16, RECLAIM = 90, REPAIR = 40, FIRE_STATE = 45, MOVE_STATE = 50, ATTACK = 20 }
 CMD.STOP, CMD.INSERT, CMD.MANUALFIRE, CMD.DGUN, CMD.REPEAT, CMD.WAIT = 0, 1, 105, 105, 115, 5
-CMD.OPT_SHIFT, CMD.OPT_CTRL, CMD.OPT_ALT, CMD.GUARD = 32, 64, 128, 25
+CMD.OPT_SHIFT, CMD.OPT_CTRL, CMD.OPT_ALT, CMD.GUARD, CMD.RESURRECT = 32, 64, 128, 25, 125
 local WANT_CLOAK = 37382
 ---@type table<integer, boolean>
 local STATE_COMMANDS = { [CMD.FIRE_STATE] = true, [CMD.MOVE_STATE] = true, [CMD.REPEAT] = true, [WANT_CLOAK] = true }
@@ -372,6 +372,7 @@ local function loadGadget(world)
 			gameShortName = "BYAR",
 			mapSizeX = 8192,
 			mapSizeZ = 8192,
+			maxUnits = 32000,
 			windMin = 0,
 			windMax = world.windMax,
 			tidal = 10,
@@ -490,8 +491,12 @@ local function loadGadget(world)
 					world.ringQueries[#world.ringQueries + 1] = radius
 				end
 				return unitIDsWhere(function(unit)
-					return (not teamID or unit.team == teamID) and (unit.x - x) ^ 2 + (unit.z - z) ^ 2 <= radius ^ 2
+					local isWanted = not teamID or unit.team == teamID or teamID == -3 and allyTeamOf(unit.team) == 0
+					return isWanted and (unit.x - x) ^ 2 + (unit.z - z) ^ 2 <= radius ^ 2
 				end)
+			end,
+			GetWind = function()
+				return 0, 0, world.windMax / 2, world.windMax / 2, 0, 0, 1
 			end,
 			GetUnitsInRectangle = function(x1, z1, x2, z2)
 				return unitIDsWhere(function(unit)

@@ -48,6 +48,8 @@ return function(ai)
 	---@field x number[] place of the building with the most worth, while fixed + worth > 0
 	---@field z number[]
 	---@field lookedAt number[] start of the last scan that had it in sight, see IsInSight; -math.huge = never
+	---@field known integer[] the cells in which something is known, in ascending order
+	---@field knownThreat number[] AreaThreat of each cell of that list
 
 	---@class SimpleAIScan
 	---@field view SimpleAIView
@@ -106,6 +108,21 @@ return function(ai)
 		return AreaThreat(view, cell), view.mobile[cell] + view.fixed[cell]
 	end
 
+	-- Call it after every change of what the view knows.
+	local function ListKnown(view)
+		local mobile, mobileWorth, fixed, worth = view.mobile, view.mobileWorth, view.fixed, view.worth
+		local known, knownThreat, count = view.known, view.knownThreat, 0
+		for cell = 1, CELL_COUNT do
+			if mobile[cell] + mobileWorth[cell] + fixed[cell] + worth[cell] > 0 then
+				count = count + 1
+				known[count], knownThreat[count] = cell, AreaThreat(view, cell)
+			end
+		end
+		for i = #known, count + 1, -1 do
+			known[i], knownThreat[i] = nil, nil
+		end
+	end
+
 	local function PerCell(value)
 		local array = {} ---@type number[]
 		for cell = 1, CELL_COUNT do
@@ -130,6 +147,8 @@ return function(ai)
 			recalls = Spring.GetGameFrame() > 0,
 			mobileAt = PerCell(-math.huge),
 			lookedAt = PerCell(-math.huge),
+			known = {},
+			knownThreat = {},
 		} ---@type table
 		for _, name in ipairs({ "mobile", "mobileWorth", "mobileX", "mobileZ", "fixed", "worth", "x", "z" }) do
 			view[name] = PerCell(0)
@@ -240,6 +259,7 @@ return function(ai)
 			end
 			fixed[cell], worth[cell] = max(fixed[cell], found.fixed), max(worth[cell], found.worth)
 		end
+		ListKnown(view)
 		view.scannedAt = view.recalls and -math.huge or frame -- it still has to see what is there now
 		view.recalls = false
 	end
@@ -275,5 +295,5 @@ return function(ai)
 	ai.Look = Look
 	ai.CellAt = CellAt
 	ai.CellCentre = CellCentre
-	ai.AreaThreat = AreaThreat
+	ai.ListKnown = ListKnown
 end

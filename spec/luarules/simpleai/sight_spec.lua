@@ -140,6 +140,24 @@ describe("SimpleAI's sight", function()
 end)
 
 describe("SimpleAI's memory", function()
+	it("lists the cells in which something is known, in their order, with the strength around each", function()
+		local game, view = load({
+			sight = circle(CENTRE, 3000),
+			units = {
+				[1] = unit(FACTORY, OTHER_CENTRE, nil, "los"),
+				[2] = unit(TANK, CENTRE, nil, "los"),
+				[3] = unit(TURRET, CENTRE + 512, nil, "los"),
+			},
+		})
+		assert.are.same({}, view.known)
+		scan(game, view)
+		assert.are.same({ CELL, CELL + 17, OTHER_CELL }, view.known)
+		assert.are.same({ 370, 370, 0 }, view.knownThreat)
+		game.units[1], game.units[2] = nil, nil
+		scan(game, view)
+		assert.are.same({ { CELL + 17, OTHER_CELL }, { 170, 0 } }, { view.known, view.knownThreat })
+	end)
+
 	it("holds the strength and worth of what the side sees, by cell", function()
 		local game, view = load({
 			units = {

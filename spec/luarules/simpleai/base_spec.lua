@@ -1,5 +1,5 @@
--- luarules/simpleai/builders.lua: where the buildings of a base go: their gaps, the lanes in front of factories, and which
--- way those face
+-- luarules/simpleai/places.lua: where the buildings of a base go: their gaps, the lanes in front of factories, and which
+-- way those face. places_spec.lua tests what the search costs.
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
@@ -214,6 +214,13 @@ describe("SimpleAI's search for a place", function()
 			assert.are.equal(expected, visits)
 			assert.is_true(math.abs(found[1] - 5000) < 100 and math.abs(found[2] - 5000) < 100)
 		end
+	end)
+
+	it("goes to a building of the team, however close the constructor is to another place", function()
+		local game = newGame({ units = { [BUILDER] = { defID = CONSTRUCTOR, team = TEAM, x = 1000, z = 1000 } } })
+		stand(game, { { SOLAR, 1000, 3000 } })
+		local found, visits = place(game, SOLAR)
+		assert.is_true(visits < 4 and found[2] > 2800)
 	end)
 
 	it("tests no open ground around a base with more buildings", function()
@@ -615,11 +622,10 @@ describe("SimpleAI's bases", function()
 			for i = read + 1, #game.orders do
 				local order = game.orders[i]
 				local unit = units[order.unitID]
-				if not order.cmdID then
-					unit.commands = unit.commands - 1 -- a state
-				elseif order.cmdID ~= 0 and defs[unit.defID].isFactory then
+				local isJob = order.cmdID ~= 0 and not SimpleAISupport.isState(order.cmdID)
+				if isJob and defs[unit.defID].isFactory then
 					unit.queue = 2
-				elseif order.cmdID ~= 0 then
+				elseif isJob then
 					unit.job, unit.doneAt = order, frame + 200
 					jobs[order.unitID] = true
 				end

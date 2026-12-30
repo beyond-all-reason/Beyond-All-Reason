@@ -1,5 +1,5 @@
--- luarules/simpleai/wrecks.lua: the map of wreck fields, the best one for a unit, and claims. Then the resurrection bots
--- of army.lua, which go there.
+-- luarules/simpleai/wrecks.lua: the map of wreck fields, the best one for a unit, and claims. Then the resurrection
+-- bots, which go there.
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
@@ -233,10 +233,10 @@ describe("SimpleAI's best wreck field", function()
 
 	for name, change in pairs({
 		["next to a known armed enemy"] = function()
-			ai.viewOf[0].mobile[ai.CellAt(NEAR, 2000 - 512)] = 100
+			SimpleAISupport.know(ai, ai.CellAt(NEAR, 2000 - 512), { mobile = 100 })
 		end,
 		["beside a known enemy building"] = function()
-			ai.viewOf[0].worth[ai.CellAt(NEAR, 2000)] = 100
+			SimpleAISupport.know(ai, ai.CellAt(NEAR, 2000), { worth = 100 })
 		end,
 		["where an enemy destroyed a builder"] = function()
 			ai.danger[0][1] = { x = NEAR, z = 1500, ends = 100 }

@@ -5,8 +5,7 @@ local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
 local COMMANDER, TANK, PLANE = SimpleAISupport.COMMANDER, SimpleAISupport.TANK, SimpleAISupport.PLANE
 local TURRET, MEX = SimpleAISupport.TURRET, SimpleAISupport.MEX
-local STOP, MOVE, DGUN, OPT_ALT, OPT_SHIFT = 0, 10, 105, 128, 32
-local INSERT = "insert" -- support.lua has no number for it, so the order comes without one
+local STOP, INSERT, MOVE, DGUN, OPT_ALT, OPT_SHIFT = 0, 1, 10, 105, 128, 32
 local COM, ENEMY = 1, 9 -- unitIDs
 local REACT = { easy = 90, normal = 45, hard = 15 }
 
@@ -50,9 +49,6 @@ describe("SimpleAI's commander", function()
 				return low -- each hit is answered with a step aside
 			end,
 			spring = {
-				GetUnitHealth = function(unitID)
-					return units[unitID].health or 100, 100
-				end,
 				GetTeamResources = function()
 					return energy, energyStorage, 0, 0, 0
 				end,
@@ -82,7 +78,7 @@ describe("SimpleAI's commander", function()
 		ai.CareForCommander(COM, 0)
 		local orders = {}
 		for i, order in ipairs(game.orders) do
-			orders[i] = { order.cmdID or INSERT, order.params, order.options }
+			orders[i] = { order.cmdID, order.params, order.options }
 		end
 		return orders
 	end
@@ -110,6 +106,11 @@ describe("SimpleAI's commander", function()
 
 	local function moveTo(x)
 		return { { MOVE, { x, 50, 4000 }, 0 } }
+	end
+
+	-- Of armed units in the cell of the place.
+	local function know(x, z, threat)
+		SimpleAISupport.know(ai, ai.CellAt(x, z), { mobile = threat })
 	end
 
 	local STEP = { { INSERT, { 0, MOVE, 0, 4000, 50, 4120 }, OPT_ALT } }
@@ -532,10 +533,7 @@ describe("SimpleAI's commander", function()
 			units[5] = { defID = MEX, team = 0, x = 1000, z = 4000 }
 			local army = { home = { threat = 500 } } ---@type any
 			ai.armies[0] = army
-			ai.viewOf[0].mobile[ai.CellAt(4000, 4000)] = threat
-		end
-		local function know(x, z, threat)
-			ai.viewOf[0].mobile[ai.CellAt(x, z)] = threat
+			know(4000, 4000, threat)
 		end
 		local GO_TO_EXTRACTOR, GO_TO_ALLY = moveTo(1000), { { MOVE, { 4000, 50, 7000 }, 0 } }
 
@@ -652,7 +650,7 @@ describe("SimpleAI's commander", function()
 			["to a refuge when the enemies known at the army are as strong"] = {
 				order = moveTo(3950),
 				change = function()
-					ai.viewOf[0].mobile[ai.CellAt(3000, 4000)] = 500
+					know(3000, 4000, 500)
 				end,
 			},
 			["to a refuge when the army is behind the attacker"] = {
@@ -721,7 +719,7 @@ describe("SimpleAI's commander", function()
 			loadHit(90, function()
 				ai.armies[0] = nil
 				units[5] = { defID = MEX, team = 0, x = 2600, z = 4000 }
-				ai.viewOf[0].mobile[ai.CellAt(4300, 4000)] = 100
+				know(4300, 4000, 100)
 			end)
 			assert.are.same(moveTo(2600), pass(15))
 		end)

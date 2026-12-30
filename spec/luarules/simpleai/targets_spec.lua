@@ -114,13 +114,10 @@ describe("SimpleAI's targets", function()
 	-- facts: what the view holds of the cell, such as worth or fixed. The place is that of the buildings, or of the units
 	-- when there are none.
 	local function know(ai, x, z, facts)
-		local view, cell = ai.viewOf[0], ai.CellAt(x, z)
-		local isBuilt = facts.worth or facts.fixed
-		view.x[cell], view.z[cell] = isBuilt and x or 0, isBuilt and z or 0
-		view.mobileX[cell], view.mobileZ[cell] = isBuilt and 0 or x, isBuilt and 0 or z
-		for name, value in pairs(facts) do
-			view[name][cell] = value
-		end
+		local cell, isBuilt = ai.CellAt(x, z), facts.worth or facts.fixed
+		facts.x, facts.z = isBuilt and x or 0, isBuilt and z or 0
+		facts.mobileX, facts.mobileZ = isBuilt and 0 or x, isBuilt and 0 or z
+		SimpleAISupport.know(ai, cell, facts)
 		return cell
 	end
 
@@ -228,7 +225,7 @@ describe("SimpleAI's targets", function()
 		}) do
 			local cell = know(ai, place[1], place[2], { mobile = 100 })
 			assert.are.equal(place[3] and place[1], (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
-			ai.viewOf[0].mobile[cell] = 0
+			SimpleAISupport.know(ai, cell, { mobile = 0 })
 		end
 	end)
 
@@ -303,6 +300,45 @@ describe("SimpleAI's targets", function()
 			assert.are.equal(5000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
 			know(ai, 5000, 1000, { worth = 0 })
 			assert.are.equal(3000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+		end)
+
+		-- The search goes through the list of known cells only.
+		it("are the best of all cells of the map, whatever is known", function()
+			local ai, view = loadTeam({ groundHeight = halfWater })
+			local seed = 1 ---@type number
+			local function roll(high)
+				seed = seed * 171 % 30269
+				return seed % high
+			end
+			local function bestOfAll(x, z, force, odds)
+				local bestScore, best = 0, nil ---@type number, integer?
+				for cell = 1, 256 do
+					local built = view.worth[cell] + view.fixed[cell]
+					local value = built + view.mobileWorth[cell] + 0.001 * view.mobile[cell]
+					local centreX, centreZ = ai.CellCentre(cell)
+					local strength = ai.ThreatAt(0, centreX, centreZ)
+					local placeX = built > 0 and view.x[cell] or view.mobileX[cell]
+					local placeZ = built > 0 and view.z[cell] or view.mobileZ[cell]
+					local distance = math.max(math.sqrt((x - placeX) ^ 2 + (z - placeZ) ^ 2), 500)
+					local score = value / ((strength + force / 2) * distance)
+					if value > 0 and odds * strength <= force and placeX <= 4096 and score > bestScore then
+						bestScore, best = score, cell
+					end
+				end
+				return best
+			end
+			local found = 0
+			for _ = 1, 40 do
+				for _ = 1, 8 do -- cells also become empty again
+					local name = ({ "mobile", "mobileWorth", "fixed", "worth" })[roll(4) + 1] --[[@as string]]
+					know(ai, roll(8192), roll(8192), { mobile = 0, mobileWorth = 0, [name] = 100 * roll(6) })
+				end
+				local x, z, force = roll(4096), roll(8192), 100 + roll(900)
+				local expected = bestOfAll(x, z, force, 0.9)
+				assert.are.equal(expected, (select(3, ai.BestTarget(0, "land", x, z, force, 0.9))))
+				found = found + (expected and 1 or 0)
+			end
+			assert.is_true(found > 30)
 		end)
 
 		it("are units while nothing else is known, also just outside of the map", function()

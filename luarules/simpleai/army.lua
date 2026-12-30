@@ -24,7 +24,6 @@ return function(ai)
 	local random, min, max, clamp, distance2d = math.random, math.min, math.max, math.clamp, math.distance2d
 	local math_ceil, math_huge = math.ceil, math.huge
 	local CMD_MANUALFIRE, CMD_ATTACK, CMD_FIGHT, CMD_MOVE = CMD.MANUALFIRE, CMD.ATTACK, CMD.FIGHT, CMD.MOVE
-	local RESURRECT_OPTIONS = CMD.OPT_ALT + CMD.OPT_CTRL -- see FightTowards
 	local mapsizeX = Game.mapSizeX --[[@as number]]
 	local mapsizeZ = Game.mapSizeZ --[[@as number]]
 
@@ -41,7 +40,7 @@ return function(ai)
 	local ANTI_AIR, allyTeamOf, isDefenderAI = ai.ANTI_AIR, ai.allyTeamOf, ai.isDefenderAI
 	local antiAirCount, antiAirWanted = ai.antiAirCount, ai.antiAirWanted
 	local isBuilding, isCommander, canFly = ai.isBuilding, ai.isCommander, ai.canFly
-	local isSupport, isScout, isFixed, canResurrect = ai.isSupport, ai.isScout, ai.isFixed, ai.canResurrect
+	local isSupport, isScout, isFixed = ai.isSupport, ai.isScout, ai.isFixed
 	local standsOnLand, standsOnWater = ai.standsOnLand, ai.standsOnWater
 	local threat = ai.threat
 	local SimpleAITeamIDs, levelOf, viewOf, armies = ai.SimpleAITeamIDs, ai.levelOf, ai.viewOf, ai.armies
@@ -415,24 +414,24 @@ return function(ai)
 		end
 	end
 
-	-- A unit that resurrects walks away from armed enemies like a constructor, and goes to the best wreck field when idle.
-	local function VisitResurrector(unitID, unitDefID, teamID)
-		ai.DefendConstructor(unitID)
-		if spGetUnitCommandCount(unitID) > 0 then
-			return
-		end
-		ai.ReleaseField(unitID)
-		local x, z, cell = ai.BestField(teamID, unitID, unitDefID, levelOf[teamID].harvestRange)
-		if x and z and cell then
-			ai.ClaimField(unitID, cell)
-			GiveOrderAt(unitID, CMD_FIGHT, x, spGetGroundHeight(x, z), z, nil, RESURRECT_OPTIONS)
-		end
+	-- Strength of the own waves near the place, for builders that go where the army stands. No wave counts yet.
+	function ai.CoverAt()
+		return 0
 	end
 
+	-- A guard for a builder with a place far from home. Asked for at each place that a builder is sent to; it may already
+	-- have begun to build there. No builder gets one yet.
+	function ai.AskEscort() end
+
+	-- At the end of the builder's work, also of one without a guard.
+	function ai.DropEscort() end
+
 	function ai.VisitArmyUnit(unitID, unitDefID, teamID)
-		if isSupport[unitDefID] then
-			if canResurrect[unitDefID] and levelOf[teamID].harvest > 0 and not spGetUnitIsBeingBuilt(unitID) then
-				VisitResurrector(unitID, unitDefID, teamID)
+		if ai.SendToRepair(unitID, unitDefID, teamID) then
+			return
+		elseif isSupport[unitDefID] then
+			if ai.canResurrect[unitDefID] and ai.VisitResurrector(unitID, unitDefID, teamID) then
+				return
 			end
 			local targetUnit = spGetUnitCommandCount(unitID) == 0 and RandomOwnBuilding(10)
 			if targetUnit then

@@ -74,9 +74,9 @@ local function newWorld(setup)
 			return high == 99 and world.slipRoll or low == 70 and world.pauseRoll or high == 1000 and 501 or low
 		end,
 		spring = {
-			-- States, whose commands have no number in the specs, keep no unit busy.
+			-- States are left out.
 			GiveOrderToUnit = function(unitID, cmdID, params, options)
-				if cmdID then
+				if not SimpleAISupport.isState(cmdID) then
 					params = type(params) == "table" and { unpack(params) } or { params }
 					local order =
 						{ unitID = unitID, cmdID = cmdID, params = params, options = options, frame = game.frame }
@@ -90,7 +90,7 @@ local function newWorld(setup)
 			end,
 		},
 		afterFile = {
-			["builders.lua"] = function(ai)
+			["places.lua"] = function(ai)
 				function ai.OpenSpot(teamID, builderID)
 					if world.spots < 1 then
 						if units[builderID].defID ~= COMMANDER then

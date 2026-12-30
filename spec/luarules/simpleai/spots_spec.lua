@@ -1,4 +1,5 @@
--- luarules/simpleai/builders.lua: which metal spots the builders of a team may take, and what they do about enemies
+-- luarules/simpleai/spots.lua: which metal spots the builders of a team may take, and which are too dangerous for them.
+-- spots_budget_spec.lua tests what the search costs, builders_spec.lua what the builders do about enemies.
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
@@ -8,7 +9,6 @@ local TANK, TURRET, PLANE, MEDIC =
 	SimpleAISupport.TANK, SimpleAISupport.TURRET, SimpleAISupport.PLANE, SimpleAISupport.MEDIC
 local TEAM, ALLY, ENEMY = 0, 1, 2
 local BUILDER, OTHER_BUILDER = 1, 2
-local CMD_MOVE, CMD_RECLAIM = 10, 90
 local DANGER_FRAMES = 4500
 
 local ADVANCED_CONSTRUCTOR = 50
@@ -391,7 +391,7 @@ describe("SimpleAI's metal spots, for a team that does not see all,", function()
 	}) do
 		it("lead to the " .. (case.expected == near and "nearest" or "next") .. " one with " .. name, function()
 			local game, open = newGame()
-			game.ai.viewOf[TEAM][case.fact][game.ai.CellAt(case.x, 1000)] = 100
+			SimpleAISupport.know(game.ai, game.ai.CellAt(case.x, 1000), { [case.fact] = 100 }, TEAM)
 			assert.are.equal(case.expected, select(2, open()))
 		end)
 	end
@@ -409,7 +409,7 @@ describe("SimpleAI's metal spots, for a team that does not see all,", function()
 		game.add(9, { defID = TURRET, team = ENEMY, x = 1300, z = 1300 })
 		local place = open() --[[@as table]]
 		assert.is_true(math.abs(place.x - 1000) < 512 and math.abs(place.z - 1000) < 512)
-		game.ai.viewOf[TEAM].worth[game.ai.CellAt(1000, 1000)] = 100
+		SimpleAISupport.know(game.ai, game.ai.CellAt(1000, 1000), { worth = 100 }, TEAM)
 		for _ = 1, 20 do
 			place = open() --[[@as table]]
 			assert.are_not.equal(game.ai.CellAt(1000, 1000), game.ai.CellAt(place.x, place.z))
@@ -454,164 +454,5 @@ describe("SimpleAI's commander", function()
 		assert.is_truthy(open())
 		game.ai.commanderRetreats[BUILDER] = true
 		assert.is_nil(open())
-	end)
-end)
-
-describe("SimpleAI's place for a building", function()
-	-- How many visits a constructor at 1000, 1000 needs, and how far from it the building is along the further axis.
-	local function placeOf(units)
-		local game = newGame()
-		for unitID, unit in pairs(units) do
-			game.add(unitID, unit)
-		end
-		for visits = 1, 4 do
-			if game.ai.SimpleBuildOrder(BUILDER, SOLAR) then
-				local params = game.orders[#game.orders].params --[[@as { [1]: number, [3]: number }]]
-				return visits, math.max(math.abs(params[1] - 1000), math.abs(params[3] - 1000))
-			end
-		end
-	end
-
-	it("is next to a constructor without any building, after a search for one", function()
-		local visits, distance = placeOf({})
-		assert.are.equal(4, visits)
-		assert.is_true(distance >= 80 and distance <= 144)
-	end)
-
-	it("is next to a building of the team, however close the constructor is to another place", function()
-		local visits, distance = placeOf({ [5] = { defID = SOLAR, team = TEAM, x = 1000, z = 3000 } })
-		assert.is_true(visits < 4 and distance > 1800)
-	end)
-end)
-
-describe("SimpleAI's constructor", function()
-	---@return SimpleAISpotsGame game
-	---@return fun(): table[] visit the orders that it gives because of enemies
-	local function newMeeting(enemies, seesAll)
-		local units = { [BUILDER] = { defID = CONSTRUCTOR, team = TEAM, x = 4000, z = 4000 } }
-		for i, enemy in ipairs(enemies) do
-			enemy.team, enemy.seenBy = ENEMY, enemy.seenBy or { [0] = "los" }
-			units[10 + i] = enemy
-		end
-		local game = newGame({ units = units, metalSpots = {}, seesAll = { [TEAM] = seesAll } })
-		return game,
-			function()
-				local before, orders = #game.orders, {}
-				game.ai.DefendConstructor(BUILDER)
-				for i = before + 1, #game.orders do
-					orders[#orders + 1] = { game.orders[i].cmdID, unpack(game.orders[i].params) }
-				end
-				return orders
-			end
-	end
-
-	it("walks straight away from an armed enemy, and only once", function()
-		local game, visit = newMeeting({ { defID = TANK, x = 4300, z = 4400 } })
-		assert.are.same({ { CMD_MOVE, 3700, 50, 3600 } }, visit())
-		assert.are.same({}, visit())
-		game.units[BUILDER].commands = 0
-		assert.are.equal(1, #visit())
-	end)
-
-	it("stays on the map", function()
-		local game, visit = newMeeting({ { defID = TANK, x = 4100, z = 4000 } })
-		game.units[BUILDER].x, game.units[11].x = 200, 300
-		assert.are.same({ { CMD_MOVE, 0, 50, 4000 } }, visit())
-		game.units[BUILDER].commands, game.units[BUILDER].x, game.units[11].x = 0, 8000, 7900
-		assert.are.same({ { CMD_MOVE, 8191, 50, 4000 } }, visit())
-
-		game, visit = newMeeting({ { defID = TANK, x = 4000, z = 8000 } })
-		game.units[BUILDER].z = 8100
-		assert.are.same({ { CMD_MOVE, 4000, 50, 8191 } }, visit())
-	end)
-
-	it("reclaims an unarmed enemy, and tells itself only once unless another one is closer", function()
-		local game, visit = newMeeting({ { defID = MEDIC, x = 4100, z = 4000 }, { defID = SOLAR, x = 4000, z = 4050 } })
-		game.units[12].seenBy = {}
-		assert.are.same({ { CMD_RECLAIM, 11 } }, visit())
-		assert.are.same({}, visit())
-		game.units[12].seenBy = { [0] = "los" }
-		assert.are.same({ { CMD_RECLAIM, 12 } }, visit())
-	end)
-
-	it("does not reclaim a building next to a turret, but walks away from the turret", function()
-		local game, visit =
-			newMeeting({ { defID = SOLAR, x = 4100, z = 4000 }, { defID = TURRET, x = 4000, z = 4400 } })
-		assert.are.same({ { CMD_MOVE, 4000, 50, 3500 } }, visit())
-		assert.near(100 - 1 - 3 / 10, game.ai.queriesLeft, 1e-3) -- a look at three units
-	end)
-
-	-- An enemy at 4300, 4400 makes it walk to 3700, 3600.
-	for name, case in pairs({
-		["walks away from a radar dot of unknown type"] = { { { defID = MEDIC, seenBy = "dot" } }, CMD_MOVE },
-		["reclaims an unarmed enemy of known type on radar"] = { { { defID = MEDIC, seenBy = "radar" } }, CMD_RECLAIM },
-		["walks away from an armed enemy behind an unarmed one"] = {
-			{ { defID = TANK, seenBy = "los" }, { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 } },
-			CMD_MOVE,
-		},
-		["walks away from one that was seen before and is on radar"] = {
-			{ { defID = TANK, seenBy = "radar" }, { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 } },
-			CMD_MOVE,
-		},
-		["reclaims an unarmed enemy next to an armed one that nobody sees"] = {
-			{ { defID = MEDIC, seenBy = "los" }, { defID = TANK, x = 4100, z = 4000 } },
-			CMD_RECLAIM,
-		},
-		["walks away from an armed enemy that only full sight shows, behind an unarmed one"] = {
-			{ { defID = TANK }, { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 } },
-			CMD_MOVE,
-			seesAll = true,
-		},
-		["reclaims an unarmed enemy in front of a dot"] = {
-			{ { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 }, { defID = TANK, seenBy = "dot" } },
-			CMD_RECLAIM,
-		},
-		["reclaims an unarmed enemy below an armed aircraft"] = {
-			{ { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 }, { defID = PLANE, seenBy = "los" } },
-			CMD_RECLAIM,
-		},
-		["reclaims an unarmed enemy that has an armed one more than 500 elmos away from the builder"] = {
-			{
-				{ defID = MEDIC, seenBy = "los", x = 4100, z = 4000 },
-				{ defID = TANK, seenBy = "los", x = 4501, z = 4000 },
-			},
-			CMD_RECLAIM,
-		},
-		["goes on with its work next to an enemy that nobody sees"] = { { { defID = TANK } } },
-	}) do
-		it(name, function()
-			local enemies = {}
-			for i, enemy in ipairs(case[1]) do
-				local x, z = enemy.x or 4300, enemy.z or 4400
-				enemies[i] = { defID = enemy.defID, x = x, z = z, seenBy = { [0] = enemy.seenBy } }
-			end
-			local _, visit = newMeeting(enemies, case.seesAll)
-			local answers = { [CMD_MOVE] = { CMD_MOVE, 3700, 50, 3600 }, [CMD_RECLAIM] = { CMD_RECLAIM, 11 } }
-			assert.are.same({ answers[case[2]] }, visit())
-		end)
-	end
-
-	it("goes on with what it was told about an enemy when the time of its guard is over", function()
-		for _, defID in ipairs({ TANK, MEDIC }) do
-			local game = newMeeting({ { defID = defID, x = 4100, z = 4000 } })
-			game.add(5, { defID = SOLAR, team = TEAM, x = 3900, z = 3800 }) -- next to which it could build
-			game.units[BUILDER].commands = 1
-			game.ai.areaWorkEnds[BUILDER] = 15
-			game.run(0, 14)
-			assert.are.equal(1, #game.orders)
-			game.run(15, 29)
-			assert.are.equal(1, #game.orders)
-		end
-	end)
-
-	it("goes on with its work below an aircraft, and next to nobody it knows of", function()
-		for _, enemy in ipairs({
-			{ defID = PLANE, x = 4100, z = 4000 },
-			{ defID = TANK, x = 4100, z = 4000, seenBy = {} },
-			{ defID = TANK, x = 4501, z = 4000 },
-		}) do
-			local _, visit = newMeeting({ enemy })
-			assert.are.same({}, visit())
-		end
 	end)
 end)

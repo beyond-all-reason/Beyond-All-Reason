@@ -22,6 +22,7 @@ return function(ai)
 	local CELLS = ai.CELLS
 	local CELL_COUNT = CELLS.COLUMNS * CELLS.ROWS
 	local min, distance2d = math.min, math.distance2d
+	local RESURRECT_OPTIONS = CMD.OPT_ALT + CMD.OPT_CTRL -- see FightTowards
 
 	local spGetFeaturesInRectangle = Spring.GetFeaturesInRectangle
 	local spGetFeatureDefID = Spring.GetFeatureDefID
@@ -29,11 +30,14 @@ return function(ai)
 	local spGetFeaturePosition = Spring.GetFeaturePosition
 	local spGetUnitPosition = Spring.GetUnitPosition
 	local spGetUnitTeam = Spring.GetUnitTeam
+	local spGetUnitCommandCount = Spring.GetUnitCommandCount
+	local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
 
 	local allyTeamOf, mainFactory, isCommander = ai.allyTeamOf, ai.mainFactory, ai.isCommander
+	local levelOf, GiveOrderAt = ai.levelOf, ai.GiveOrderAt
 	local commanderHome, commanderStart = ai.commanderHome, ai.commanderStart
 	local canFly, standsOnLand, standsOnWater = ai.canFly, ai.standsOnLand, ai.standsOnWater
-	local CellCentre, IsReachable, IsSafe = ai.CellCentre, ai.IsReachable, ai.IsSafe
+	local CellCentre, IsReachable, IsFieldOpen = ai.CellCentre, ai.IsReachable, ai.IsFieldOpen
 
 	-- Trees and rocks do not come from a unit.
 	local isWreck = {} ---@type table<integer, true?> by featureDefID
@@ -153,7 +157,7 @@ return function(ai)
 						and (claimant[firstClaim + cell] or unitID) == unitID
 						and (avoided[cell] or 0) <= ai.slotFrame
 						and IsReachable(ground, x, z, placeX, placeZ)
-						and IsSafe(placeX, placeZ, teamID)
+						and IsFieldOpen(teamID, placeX, placeZ)
 					then
 						best, bestGain = cell, gain
 					end
@@ -191,5 +195,33 @@ return function(ai)
 		---@cast z number
 		local distance = distance2d(x, z, fieldX[cell], fieldZ[cell])
 		lastClaims[unitID] = { cell = cell, metal = fieldMetal[cell] or 0, distance = distance, ended = math.huge }
+	end
+
+	-- For a unit that is stuck on the way to its field or at it. Nobody asks for this yet.
+	function ai.AvoidField() end
+
+	-- In the fields that resurrection bots of the team may go to, divided among the teams that share them. None yet.
+	function ai.FieldMetal()
+		return 0
+	end
+
+	-- A resurrection bot walks away from armed enemies like a constructor, and goes to the best field when it is idle.
+	-- Returns whether it may stand idle now. Otherwise it gets the order of other idle support units.
+	function ai.VisitResurrector(unitID, unitDefID, teamID)
+		local level = levelOf[teamID]
+		if level.harvest <= 0 or spGetUnitIsBeingBuilt(unitID) then
+			return false
+		end
+		ai.DefendConstructor(unitID)
+		if spGetUnitCommandCount(unitID) > 0 then
+			return false
+		end
+		ai.ReleaseField(unitID)
+		local x, z, cell = ai.BestField(teamID, unitID, unitDefID, level.harvestRange)
+		if x and z and cell then
+			ai.ClaimField(unitID, cell)
+			GiveOrderAt(unitID, CMD.FIGHT, x, Spring.GetGroundHeight(x, z), z, nil, RESURRECT_OPTIONS)
+		end
+		return false
 	end
 end
