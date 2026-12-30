@@ -86,7 +86,7 @@ local function readAreas()
 end
 
 -- An area comes into view once the camera has settled on it, and stays until it leaves the screen.
--- Sent as a Lua rules message, the change reaches RecvLuaMsg on every client on the same frame.
+-- Sent as a Lua rules message, the change reaches synced code on every client on the same frame.
 function gadget:Update()
 	local now = spGetTimer()
 	local seconds = lastCheck and spDiffTimers(now, lastCheck)

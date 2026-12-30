@@ -23,7 +23,7 @@ describe("mission_api.ai_signals", function()
 				return TEAM_ID, signal, squadID, detail
 			end,
 		}
-		return aiSignals.ReadSignal("CampaignAISignal", AI_HOST_PLAYER_ID)
+		return aiSignals.ReadSignal("", AI_HOST_PLAYER_ID)
 	end
 
 	before_each(function()

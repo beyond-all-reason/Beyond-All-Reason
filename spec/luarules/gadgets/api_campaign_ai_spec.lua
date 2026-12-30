@@ -366,7 +366,7 @@ describe("api_campaign_ai", function()
 			function()
 				local names = table.keys(world.syncActions)
 				table.sort(names)
-				assert.same({ "CampaignAI", "CampaignAIBroadcast", "CampaignAISignal" }, names)
+				assert.same({ "Chai", "ChaiBroadcast", "ChaiSignal" }, names)
 			end
 		)
 	end)
@@ -384,12 +384,12 @@ describe("api_campaign_ai", function()
 
 		it("goes out through the net with its team", function()
 			syncedHalf:RecvSkirmishAIMessage(TEAM_ID, "ai_201:5")
-			assert.same({ "CampaignAISignal:3:201:5" }, world.luaRulesMessages)
+			assert.same({ "ChaiSignal:3:201:5" }, world.luaRulesMessages)
 		end)
 
 		it("goes out with its second ID", function()
 			syncedHalf:RecvSkirmishAIMessage(TEAM_ID, "ai_301:2;5")
-			assert.same({ "CampaignAISignal:3:301:2;5" }, world.luaRulesMessages)
+			assert.same({ "ChaiSignal:3:301:2;5" }, world.luaRulesMessages)
 		end)
 
 		it("does not go out in a shape that cannot be read back", function()
@@ -407,22 +407,19 @@ describe("api_campaign_ai", function()
 		end)
 
 		it("is read back as its team, code and ID when the AI's host sent it", function()
-			assert.same({ TEAM_ID, 201, 5 }, { campaignAI.ReadSignal("CampaignAISignal:3:201:5", AI_HOST_PLAYER_ID) })
+			assert.same({ TEAM_ID, 201, 5 }, { campaignAI.ReadSignal("3:201:5", AI_HOST_PLAYER_ID) })
 		end)
 
 		it("is read back with its second ID", function()
-			assert.same(
-				{ TEAM_ID, 301, 2, 5 },
-				{ campaignAI.ReadSignal("CampaignAISignal:3:301:2;5", AI_HOST_PLAYER_ID) }
-			)
+			assert.same({ TEAM_ID, 301, 2, 5 }, { campaignAI.ReadSignal("3:301:2;5", AI_HOST_PLAYER_ID) })
 		end)
 
 		it("is not read when another player sent it", function()
-			assert.is_nil(campaignAI.ReadSignal("CampaignAISignal:3:201:5", OTHER_PLAYER_ID))
+			assert.is_nil(campaignAI.ReadSignal("3:201:5", OTHER_PLAYER_ID))
 		end)
 
-		it("is not read from any other message", function()
-			assert.is_nil(campaignAI.ReadSignal("VideoPlaybackFinished:1", AI_HOST_PLAYER_ID))
+		it("is not read from a payload without an ID", function()
+			assert.is_nil(campaignAI.ReadSignal("3:201", AI_HOST_PLAYER_ID))
 		end)
 	end)
 
