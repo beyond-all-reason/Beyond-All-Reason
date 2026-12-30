@@ -1,13 +1,5 @@
 local gadget = gadget ---@type Gadget
 
-local enabled = true
-do
-	local success, mapinfo = pcall(VFS.Include, "mapinfo.lua")
-	if success and mapinfo and mapinfo.voidwater then
-		enabled = false
-	end
-end
-
 function gadget:GetInfo()
 	return {
 		name = "Water Speed Multiplier",
@@ -16,7 +8,7 @@ function gadget:GetInfo()
 		date = "2025-09-14",
 		license = "GNU GPL, v2 or later",
 		layer = 0,
-		enabled = enabled,
+		enabled = not BAR.Lava.isVoidWater,
 	}
 end
 

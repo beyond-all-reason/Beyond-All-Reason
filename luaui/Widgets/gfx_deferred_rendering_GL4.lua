@@ -52,6 +52,7 @@ local spGetAllFeatures = Spring.GetAllFeatures
 local spGetFeatureDefID = Spring.GetFeatureDefID
 local spGetFeaturePosition = Spring.GetFeaturePosition
 local spGetUnitHeight = Spring.GetUnitHeight
+local spGetUnitRadius = Spring.GetUnitRadius
 local spGetUnitLosState = Spring.GetUnitLosState
 local spDiffTimers = Spring.DiffTimers
 local spGetTimer = Spring.GetTimer
@@ -207,14 +208,21 @@ local playerCursorLightParams = {
 }
 
 local teamColors = {}
+local function loadPlayerColor(playerID)
+	local _, _, isSpec, teamID = spGetPlayerInfo(playerID, false)
+	if isSpec then
+		teamColors[playerID] = { 1, 1, 1 }
+	else
+		local r, g, b = spGetTeamColor(teamID)
+		if r then
+			teamColors[playerID] = { r, g, b }
+		end
+	end
+end
 local function loadTeamColors()
 	local playerList = spGetPlayerList()
-	local playerListLen = #playerList
-	for i = 1, playerListLen do
-		local playerID = playerList[i]
-		local teamID = select(4, spGetPlayerInfo(playerID, false))
-		local r, g, b = spGetTeamColor(teamID)
-		teamColors[playerID] = { r, g, b }
+	for i = 1, #playerList do
+		loadPlayerColor(playerList[i])
 	end
 end
 loadTeamColors()
@@ -1389,13 +1397,13 @@ local function AddStaticLightsForUnit(unitID, unitDefID, noUpload, reason)
 		end
 		local unitIDString = tostring(unitID)
 		for lightname, lightParams in pairs(unitDefLight) do
-			if lightname ~= "initComplete" then
+			if
+				lightname ~= "initComplete"
+				and (spec or lightParams.alliedOnly ~= true or spIsUnitAllied(unitID) ~= false)
+			then
 				local targetVBO = unitLightVBOMap[lightParams.lightType]
 				---@cast targetVBO -?
 
-				if (not spec) and lightParams.alliedOnly == true and spIsUnitAllied(unitID) == false then
-					break
-				end
 				local instanceID = unitIDString .. lightname
 				AddLight(
 					instanceID,
@@ -1701,6 +1709,12 @@ function widget:BarrelfireBatch(barrelfires, count)
 	vbo.dirty = wasDirty
 end
 
+local function isEventLightInView(unitID, lightTable)
+	local px, py, pz = spGetUnitPosition(unitID)
+	-- the light starts anywhere on the unit, so its reach comes on top of the unit's size
+	return px ~= nil and spIsSphereInView(px, py, pz, lightTable.lightParamTable[4] + (spGetUnitRadius(unitID) or 0))
+end
+
 local function UnitScriptLight(unitID, unitDefID, lightIndex, param)
 	if
 		spValidUnitID(unitID)
@@ -1710,17 +1724,14 @@ local function UnitScriptLight(unitID, unitDefID, lightIndex, param)
 		and unitEventLights.UnitScriptLights[unitDefID][lightIndex]
 	then
 		local lightTable = unitEventLights.UnitScriptLights[unitDefID][lightIndex]
-		if not lightTable.alwaysVisible then
-			local px, py, pz = spGetUnitPosition(unitID)
-			if px == nil or spIsSphereInView(px, py, pz, lightTable[4]) == false then
-				return
-			end
+		if not InitializeLight(lightTable, unitID) then
+			return
+		end
+		if not lightTable.alwaysVisible and not isEventLightInView(unitID, lightTable) then
+			return
 		end
 		if (not spec) and lightTable.alliedOnly == true and spIsUnitAllied(unitID) == false then
 			return
-		end
-		if lightTable.initComplete == nil then
-			InitializeLight(lightTable, unitID)
 		end
 		local instanceID = tostring(unitID)
 			.. "_"
@@ -1750,16 +1761,18 @@ function widget:PlayerChanged(playerID)
 	spec = spGetSpectatingState()
 	projectileViewChanged = true
 
-	local _, _, isSpec, teamID = spGetPlayerInfo(playerID, false)
-	local r, g, b = spGetTeamColor(teamID)
-	if isSpec then
-		teamColors[playerID] = { 1, 1, 1 }
-	elseif r and g and b then
-		teamColors[playerID] = { r, g, b }
-	end
-	if cursorLights and cursorLights[playerID] and isSpec then
+	loadPlayerColor(playerID)
+	if cursorLights and cursorLights[playerID] then -- the next Update adds it again in the current color
 		popElementInstance(cursorPointLightVBO, cursorLights[playerID])
 		cursorLights[playerID] = nil
+	end
+end
+
+function widget:TeamColorsChanged()
+	loadTeamColors()
+	if cursorLights then -- the next Update adds them again in their new color
+		InstanceVBOTable.clearInstanceTable(cursorPointLightVBO)
+		cursorLights = nil
 	end
 end
 
@@ -1810,6 +1823,7 @@ function widget:Shutdown()
 	widgetHandler:DeregisterGlobal("AddLight")
 	widgetHandler:DeregisterGlobal("RemoveLight")
 	widgetHandler:DeregisterGlobal("GetLightVBO")
+	widgetHandler:DeregisterGlobal("TreeFelled")
 
 	widgetHandler:DeregisterGlobal("EnvLightningPointLight")
 	widgetHandler:DeregisterGlobal("EnvNanoBallisticLightSpawn")
@@ -1898,24 +1912,13 @@ local function eventLightSpawner(eventName, unitID, unitDefID, teamID)
 			local lightList = unitEventLights[eventName][unitDefID] or unitEventLights[eventName].default
 			if lightList then
 				for lightname, lightTable in pairs(lightList) do
-					local visible = lightTable.alwaysVisible
-					local px, py, pz = spGetUnitPosition(unitID)
-					if not visible then
-						if px and spIsSphereInView(px, py, pz, lightTable[4]) then
-							visible = true
-						end
-					end
+					-- bail if unable to initialize light or out of view
+					local visible = InitializeLight(lightTable, unitID)
+						and (lightTable.alwaysVisible or isEventLightInView(unitID, lightTable))
 
 					-- bail if only for allies
 					if (not spec) and lightTable.alliedOnly == true and spIsUnitAllied(unitID) == false then
 						visible = false
-					end
-
-					-- bail if unable to initialize light
-					if not lightTable.initComplete then
-						if not InitializeLight(lightTable, unitID) then
-							visible = false
-						end
 					end
 
 					-- bail if invalid unitID wants a unit-attached light
@@ -1958,6 +1961,7 @@ local function eventLightSpawner(eventName, unitID, unitDefID, teamID)
 								lightParamTable
 							)
 						else
+							local px, py, pz = spGetUnitPosition(unitID)
 							for i = 1, lightParamTableSize do
 								lightCacheTable[i] = lightParamTable[i]
 							end
@@ -2025,6 +2029,7 @@ function widget:StockpileChanged(unitID, unitDefID, teamID, weaponNum, oldCount,
 	end
 end
 
+-- noUpload: the feature was there already, so it gets no lights that fade out after its creation (wreck glow)
 function widget:FeatureCreated(featureID, noUpload)
 	if type(noUpload) ~= "boolean" then
 		noUpload = nil
@@ -2032,13 +2037,21 @@ function widget:FeatureCreated(featureID, noUpload)
 	-- TODO: Allow team-colored feature lights by getting teamcolor and putting it into lightCacheTable
 	local featureDefID = spGetFeatureDefID(featureID)
 	if featureDefLights[featureDefID] then
+		-- a felled tree has its energy taken away; one felled from now on is reported through TreeFelled
+		local _, _, energy, maxEnergy = Spring.GetFeatureResources(featureID)
+		local isFelledTree = energy == 0 and maxEnergy > 0
 		for lightname, lightTable in pairs(featureDefLights[featureDefID]) do
 			if not lightTable.initComplete then
 				InitializeLight(lightTable)
 			end
+			local lightParamTable = lightTable.lightParamTable
 			local px, py, pz = spGetFeaturePosition(featureID)
-			if px and featureID % (lightTable.fraction or 1) == 0 then
-				local lightParamTable = lightTable.lightParamTable
+			if
+				px
+				and featureID % (lightTable.fraction or 1) == 0
+				and not (noUpload and lightParamTable[18] > 0)
+				and not (isFelledTree and lightTable.standingTreeOnly)
+			then
 				for i = 1, lightParamTableSize do
 					lightCacheTable[i] = lightParamTable[i]
 				end
@@ -2065,9 +2078,25 @@ function widget:FeatureDestroyed(featureID, noUpload)
 	local featureDefID = spGetFeatureDefID(featureID)
 	if featureDefLights[featureDefID] then
 		for lightname, lightTable in pairs(featureDefLights[featureDefID]) do
-			if featureID % (lightTable.fraction or 1) == 0 then
-				RemoveLight(lightTable.lightType, tostring(featureID) .. lightname, nil, noUpload)
+			local instanceID = tostring(featureID) .. lightname
+			-- a felled tree has lost its lights already
+			if lightVBOMap[lightTable.lightType].instanceIDtoIndex[instanceID] then
+				RemoveLight(lightTable.lightType, instanceID, nil, noUpload)
 			end
+		end
+	end
+end
+
+-- called by the tree feller gadget when a tree starts to fall or burn
+local function TreeFelled(featureID)
+	local lights = featureDefLights[spGetFeatureDefID(featureID)]
+	if not lights then
+		return
+	end
+	for lightname, lightTable in pairs(lights) do
+		local instanceID = tostring(featureID) .. lightname
+		if lightTable.standingTreeOnly and lightVBOMap[lightTable.lightType].instanceIDtoIndex[instanceID] then
+			RemoveLight(lightTable.lightType, instanceID)
 		end
 	end
 end
@@ -2349,9 +2378,11 @@ function widget:Update(dt)
 	end
 
 	-- update/handle Cursor Lights!
-	if WG.allycursors and WG.allycursors.getLights() then
+	local cursorLightsOn = WG.allycursors and WG.allycursors.getLights()
+	if cursorLightsOn and not spIsGUIHidden() then -- not drawn while the interface is hidden
 		sec = sec + dt
 		if sec >= 0.25 then
+			sec = 0
 			if
 				cursorLightAlpha ~= WG.allycursors.getLightStrength()
 				or cursorLightRadius ~= WG.allycursors.getLightRadius()
@@ -2367,11 +2398,10 @@ function widget:Update(dt)
 		if not cursorLights then
 			cursorLights = {}
 		end
-		local cursors, notIdle = WG.allycursors.getCursors()
-		local isCursorVisible = WG.allycursors.isCursorVisible
+		local cursors, notIdle, visibleCursors = WG.allycursors.getCursors()
 		for playerID, cursor in pairs(cursors) do
 			local teamColor = teamColors[playerID]
-			local visibleToViewer = (not isCursorVisible) or isCursorVisible(playerID)
+			local visibleToViewer = (not visibleCursors) or visibleCursors[playerID]
 			if teamColor and not cursor[8] and notIdle[playerID] and visibleToViewer then
 				if not cursorLights[playerID] and not cursor[8] then
 					local params = cursorLightParams.lightParamTable -- see lightParamKeyOrder for which key contains what
@@ -2386,13 +2416,18 @@ function widget:Update(dt)
 						popElementInstance(cursorPointLightVBO, cursorLights[playerID])
 						cursorLights[playerID] = nil
 					else
-						updateLightPosition(
-							cursorPointLightVBO,
-							cursorLights[playerID],
-							cursor[1],
-							cursor[2] + cursorLightHeight,
-							cursor[3]
-						)
+						-- a resting cursor costs no upload
+						local lightID = cursorLights[playerID]
+						local index = cursorPointLightVBO.instanceIDtoIndex[lightID]
+						local offset = index and (index - 1) * cursorPointLightVBO.instanceStep
+						local instData = cursorPointLightVBO.instanceData
+						local x, y, z = cursor[1], cursor[2] + cursorLightHeight, cursor[3]
+						if
+							offset
+							and (instData[offset + 1] ~= x or instData[offset + 2] ~= y or instData[offset + 3] ~= z)
+						then
+							updateLightPosition(cursorPointLightVBO, lightID, x, y, z)
+						end
 					end
 				end
 			elseif cursorLights[playerID] then
@@ -2400,8 +2435,17 @@ function widget:Update(dt)
 				cursorLights[playerID] = nil
 			end
 		end
-		uploadAllElements(cursorPointLightVBO)
-	else
+		-- players who left are no longer among the cursors
+		for playerID, lightID in pairs(cursorLights) do
+			if not cursors[playerID] then
+				popElementInstance(cursorPointLightVBO, lightID)
+				cursorLights[playerID] = nil
+			end
+		end
+		if cursorPointLightVBO.dirty then
+			uploadAllElements(cursorPointLightVBO)
+		end
+	elseif not cursorLightsOn then
 		if cursorLights then
 			InstanceVBOTable.clearInstanceTable(cursorPointLightVBO)
 			cursorLights = nil
@@ -2674,6 +2718,7 @@ function widget:Initialize()
 	if initGL4() == false then
 		return
 	end
+	gameFrame = spGetGameFrame() -- the lights added below start now, also when loaded mid-game
 
 	local success, mapinfo = pcall(VFS.Include, "mapinfo.lua") -- load mapinfo.lua confs
 
@@ -2712,7 +2757,12 @@ function widget:Initialize()
 	local allFeatures = spGetAllFeatures()
 	local allFeaturesLen = #allFeatures
 	for i = 1, allFeaturesLen do
-		widget:FeatureCreated(allFeatures[i])
+		widget:FeatureCreated(allFeatures[i], true)
+	end
+	for _, vbo in pairs(lightVBOMap) do
+		if vbo.dirty then
+			uploadAllElements(vbo)
+		end
 	end
 
 	WG.lightsgl4 = {}
@@ -2753,6 +2803,7 @@ function widget:Initialize()
 	widgetHandler:RegisterGlobal("AddLight", WG.lightsgl4.AddLight)
 	widgetHandler:RegisterGlobal("RemoveLight", WG.lightsgl4.RemoveLight)
 	widgetHandler:RegisterGlobal("GetLightVBO", WG.lightsgl4.GetLightVBO)
+	widgetHandler:RegisterGlobal("TreeFelled", TreeFelled)
 
 	-- Gadget bridge: gfx_environmental_lightning_gl4 (a gadget, no WG access) flashes
 	-- a short-lived point light at each lightning burst origin via Script.LuaUI.

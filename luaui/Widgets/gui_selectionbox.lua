@@ -16,6 +16,7 @@ local spGetBoxSelectionByEngine = Spring.GetBoxSelectionByEngine
 local spGetSelectionBox = Spring.GetSelectionBox
 local spGetModKeyState = Spring.GetModKeyState
 local spGetMouseState = Spring.GetMouseState
+local spGetActiveCommand = Spring.GetActiveCommand
 local spGetMiniMapGeometry = Spring.GetMiniMapGeometry
 
 local glColor = gl.Color
@@ -194,6 +195,11 @@ function widget:MousePress(x, y, button)
 		return false
 	end
 
+	-- The engine doesn't start a minimap selection with an active command
+	if spGetActiveCommand() ~= 0 then
+		return false
+	end
+
 	-- Check if click is on minimap
 	local mmX, mmY, mmW, mmH, minimized, maximized = spGetMiniMapGeometry()
 	if not mmX or minimized or maximized then
@@ -219,6 +225,11 @@ function widget:Update()
 		return
 	end
 
+	-- Only a press on the minimap starts one, not a drag that crosses it
+	if not minimapSelectionActive then
+		return
+	end
+
 	-- Don't track selection if minimap left-click-move is enabled
 	if leftClickMovesCamera() then
 		setMinimapSelectionActive(false)
@@ -234,14 +245,10 @@ function widget:Update()
 
 		-- Check if mouse is within minimap bounds
 		if mx >= mmX and mx <= mmX + mmW and my >= minimapBottom and my <= minimapTop then
-			if not minimapSelectionActive then
-				-- Start new selection
-				startMinimapSelection(mx, my, mmX, mmY, mmW, mmH)
-			end
 			-- Update end position (not clamped yet, will clamp in Draw)
 			minimapSelectionEnd.x = mx
 			minimapSelectionEnd.y = my
-		elseif minimapSelectionActive then
+		else
 			-- Mouse left minimap while dragging, clamp to minimap bounds
 			minimapSelectionEnd.x = mathMax(mmX, mathMin(mmX + mmW, mx))
 			minimapSelectionEnd.y = mathMax(minimapBottom, mathMin(minimapTop, my))

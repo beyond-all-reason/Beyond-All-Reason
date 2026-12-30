@@ -74,6 +74,7 @@ local expireList = {} -- [index] = frame
 local expireID = {} -- [index] = unitID
 local expireByID = {} -- [unitID] = index
 local expireCount = 0
+local watchingDamage = false -- UnitPreDamaged is subscribed only while units can expire
 
 local spawnList = {} -- [index] = {.spawnDef, .teamID, .x, .y, .z, .ownerID}, subtables reused
 local spawnCount = 0
@@ -103,21 +104,23 @@ for weaponDefID = 0, #WeaponDefs do
 end
 
 local droneUnitNames = {}
-for _, unitDef in pairs(UnitDefs) do
+local unitSpawnWeapons = {} -- [unitDefID] = weaponDefIDs that spawn units, one entry per weapon slot
+for unitDefID, unitDef in pairs(UnitDefs) do
 	if unitDef.customParams.drone then
 		droneUnitNames[unitDef.name] = true
 	end
-end
-
-local scavengerAITeamID = 999
-local teams = Spring.GetTeamList()
-for i = 1, #teams do
-	local luaAI = Spring.GetTeamLuaAI(teams[i])
-	if luaAI and luaAI ~= "" and string.sub(luaAI, 1, 12) == "ScavengersAI" then
-		scavengerAITeamID = i - 1
-		break
+	local weapons = unitDef.weapons
+	for i = 1, #weapons do
+		local weaponDefID = weapons[i].weaponDef
+		if spawnDefs[weaponDefID] then
+			local spawnWeapons = unitSpawnWeapons[unitDefID] or {}
+			spawnWeapons[#spawnWeapons + 1] = weaponDefID
+			unitSpawnWeapons[unitDefID] = spawnWeapons
+		end
 	end
 end
+
+local scavengerAITeamID = BAR.Utilities.GetScavTeamID()
 
 function gadget:Explosion_GetWantedWeaponDef()
 	return wantedList
@@ -285,7 +288,8 @@ function gadget:UnitPreDamaged(
 	attackerTeam
 )
 	-- Catch units that are expirable right before they die, so they don't create wreck on death.
-	if expireByID[unitID] then
+	-- Paralyzer damage only stuns, whatever its amount.
+	if not paralyzer and expireByID[unitID] then
 		-- Cache health call to avoid calling twice
 		local health = spGetUnitHealth(unitID)
 		if health and damage and damage > health then
@@ -305,6 +309,10 @@ function gadget:Initialize()
 	if #wantedList == 0 then
 		gadgetHandler:RemoveCallIn("Explosion")
 	end
+	if not next(shieldCollide) then
+		gadgetHandler:RemoveCallIn("ShieldPreDamaged")
+	end
+	gadgetHandler:RemoveCallIn("UnitPreDamaged")
 end
 
 local function getProjectileTeam(projectileID, ownerID)
@@ -343,6 +351,12 @@ function gadget:Explosion(weaponDefID, x, y, z, ownerID, proID)
 	spawnData.teamID = teamID
 	spawnData.weaponDefID = weaponDefID
 	spawnList[spawnCount] = spawnData
+
+	-- Applied when the running callin ends, so SpawnUnit would be too late to catch damage in its own frame.
+	if spawnDef.expire and not watchingDamage then
+		watchingDamage = true
+		gadgetHandler:UpdateCallIn("UnitPreDamaged")
+	end
 end
 
 function gadget:ShieldPreDamaged(proID, proOwnerID, shieldEmitterWeaponNum, shieldCarrierUnitID, bounceProjectile)
@@ -365,33 +379,22 @@ function gadget:ShieldPreDamaged(proID, proOwnerID, shieldEmitterWeaponNum, shie
 end
 
 function gadget:UnitCreated(unitID, unitDefID, unitTeam)
-	local unitDef = UnitDefs[unitDefID]
-	local weaponList = unitDef.weapons
-	local weaponCount = #weaponList
-
-	for i = 1, weaponCount do
-		local weapon = weaponList[i]
-		local weaponDefID = weapon.weaponDef
-		if weaponDefID and spawnDefs[weaponDefID] then
-			local spawnDef = spawnDefs[weaponDefID]
-			if not spawnNames[unitID] then
-				spawnNames[unitID] = {
-					weapon = {},
-				}
-			end
-			if spawnNames[unitID] then
-				-- Use pre-split unitNames from spawnDef instead of splitting on every unit creation
-				spawnNames[unitID].weapon[weaponDefID] = {
-					names = spawnDef.unitNames,
-					unitSequence = 1,
-				}
-				if spawnDef.mode == "random_locked" then
-					spawnNames[unitID].weapon[weaponDefID].unitSequence =
-						random(#spawnNames[unitID].weapon[weaponDefID].names)
-				end
-			end
-		end
+	local spawnWeapons = unitSpawnWeapons[unitDefID]
+	if not spawnWeapons then
+		return
 	end
+
+	local weapon = {}
+	for i = 1, #spawnWeapons do
+		local weaponDefID = spawnWeapons[i]
+		local spawnDef = spawnDefs[weaponDefID]
+		local names = spawnDef.unitNames
+		weapon[weaponDefID] = {
+			names = names,
+			unitSequence = spawnDef.mode == "random_locked" and random(#names) or 1,
+		}
+	end
+	spawnNames[unitID] = { weapon = weapon }
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
@@ -444,5 +447,10 @@ function gadget:GameFrame(f)
 		else
 			i = i + 1 -- conditional because Destroy replaces current element with last
 		end
+	end
+
+	if watchingDamage and expireCount == 0 and spawnCount == 0 then
+		watchingDamage = false
+		gadgetHandler:RemoveCallIn("UnitPreDamaged")
 	end
 end

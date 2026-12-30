@@ -126,21 +126,25 @@ end
 ---@param options CommandOptions
 ---@param insertOptions CommandOptions?
 local function isEnqueuedFirst(unitID, command, tagOrIndex, options, insertOptions)
-	if not isQueuingUnitCommand(unitID, command) then
-		return true -- cannot enqueue ~= processes immediately, but we can pretend
+	if insertOptions ~= nil then
+		if not insertOptions.alt then
+			if insertOptions.right then
+				return false
+			end
+			local _, _, tag = spGetUnitCurrentCommand(unitID)
+			return tag == tagOrIndex
+		else
+			local count = spGetUnitCommandCount(unitID)
+			if count == 0 then
+				return true
+			end
+			local index = modf(tagOrIndex)
+			return (index >= 0 and index or count + index + 1) <= 0
+		end
 	end
 
-	if insertOptions then
-		if insertOptions.alt then
-			if tagOrIndex == 0 then
-				return true
-			end
-		else
-			local command, options, tag = spGetUnitCurrentCommand(unitID)
-			if not tag or tag == tagOrIndex then
-				return true
-			end
-		end
+	if not isQueuingUnitCommand(unitID, command) then
+		return true -- cannot enqueue ~= processes immediately, but we can pretend
 	end
 
 	if not options.shift or spGetUnitCommandCount(unitID) == 0 then

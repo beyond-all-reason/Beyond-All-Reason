@@ -125,6 +125,7 @@ end
 GG.Sight = {
 	Add = add,
 	Remove = remove,
+	UnitDefID = sightUnitDefID,
 }
 
 function gadget:AllowUnitTransfer(unitID, unitDefID)

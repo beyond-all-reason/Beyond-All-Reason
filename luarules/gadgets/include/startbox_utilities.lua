@@ -1,7 +1,8 @@
 -- Startbox resolution: canonical contract for lobby implementations.
 -- The lobby (bar-lobby, BYAR-Chobby) produces these modoptions; this module
 -- consumes them. Any lobby-side resolution must mirror resolveArrangement
--- below so previews match what the game enforces.
+-- below so previews match what the game enforces. With teamffa_start_boxes_shuffle, FFA
+-- games deal the boxes out at random in game, so a preview cannot tell who gets which.
 --
 -- Modoptions (declared in modoptions.lua):
 --   mapmetadata_startboxes_set     base64url(zlib(json)) of { num_teams_str: arrangement, ... }
@@ -295,6 +296,24 @@ local function buildFallback()
 	}
 end
 
+-- Game rules param per shuffled allyteam: the allyteam whose box it plays in. Published by
+-- game_ffa_start_setup in Initialize, so gadgets must not read these boxes while files load.
+local SHUFFLED_BOX_PARAM = "startbox_shuffled_"
+
+local function applyShuffle(config)
+	local shuffled = {}
+	for allyTeamID in pairs(config) do
+		local boxID = Spring.GetGameRulesParam(SHUFFLED_BOX_PARAM .. allyTeamID)
+		if boxID then
+			shuffled[allyTeamID] = config[boxID]
+		end
+	end
+
+	for allyTeamID, entry in pairs(shuffled) do
+		config[allyTeamID] = entry
+	end
+end
+
 local function ParseBoxes()
 	local numTeams = getActiveAllyTeamCount()
 
@@ -308,6 +327,7 @@ local function ParseBoxes()
 	if arrangement then
 		startBoxConfig = transformArrangement(arrangement)
 		fillUnboxedAllyTeams(startBoxConfig, numTeams)
+		applyShuffle(startBoxConfig)
 	else
 		startBoxConfig = buildFallback()
 		configSource = "fallback"
@@ -532,6 +552,7 @@ local function ClosestPos(allyTeamID, x, z)
 end
 
 return {
+	SHUFFLED_BOX_PARAM = SHUFFLED_BOX_PARAM,
 	ParseBoxes = ParseBoxes,
 	GetConfig = GetConfig,
 	GetBounds = GetBounds,

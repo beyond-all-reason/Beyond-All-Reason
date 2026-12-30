@@ -3,8 +3,9 @@
 
 Given a list of files, every .bos or .cob is compiled with BARScriptCompiler in a scratch copy of
 the scripts/ dir and compared against the checked-in .cob. The comparison passes when any of the
-compilers passed in reproduces the .cob. Compiler versions fold constants differently currently,
-and newer versions likely will have other differences which this file may need to comprehend.
+compilers passed in reproduces the .cob. Compiler versions decide differently when a function needs
+a final return currently, and newer versions likely will have other differences which this file
+may need to comprehend.
 
 Scripts with changed headers are reached by this check as well. They are reported but not failed.
 

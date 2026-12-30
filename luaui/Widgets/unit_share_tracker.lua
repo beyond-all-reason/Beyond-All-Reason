@@ -39,7 +39,6 @@ local mathAbs = math.abs
 
 -- Localized Lua functions
 local pairs = pairs
-local next = next
 
 local getCurrentMiniMapRotationOption = require("luaui/Include/minimap_utils").getCurrentMiniMapRotationOption
 local ROTATION = require("luaui/Include/minimap_utils").ROTATION
@@ -89,8 +88,9 @@ local GL_FILL = GL.FILL
 
 local vsx, vsy = spGetViewGeometry()
 local mapPoints = {}
-local timeNow, timePart
-local on = false
+local active = false -- Update and the draw callins only run while there are marks
+local timeNow = 0 ---@type number
+local lastExpiry = 0
 local mapX = Game.mapX * 512
 local mapY = Game.mapY * 512
 
@@ -126,14 +126,29 @@ local minimapVertices = {
 	{ v = { 0, 0, 0 } },
 }
 
+-- Off screen labels of one DrawScreen, four entries each: text, x, y, options
+local labels = {}
+
 ----------------------------------------------------------------
 -- local functions
 ----------------------------------------------------------------
 
-local function StartTime()
+local function StartMarks()
+	active = true
 	timeNow = 0
-	timePart = 0
-	on = true
+	blink = false
+	blinkTime = 0
+	widgetHandler:UpdateCallIn("Update")
+	widgetHandler:UpdateCallIn("DrawScreen")
+	widgetHandler:UpdateCallIn("DrawInMiniMap")
+end
+
+local function StopMarks()
+	active = false
+	mapPoints = {}
+	widgetHandler:RemoveCallIn("Update")
+	widgetHandler:RemoveCallIn("DrawScreen")
+	widgetHandler:RemoveCallIn("DrawInMiniMap")
 end
 
 local function blinkAlpha(minAlpha, maxAlpha)
@@ -148,17 +163,13 @@ end
 ----------------------------------------------------------------
 
 function widget:Initialize()
-	timeNow = false
-	timePart = false
 	myPlayerID = spGetMyPlayerID()
 	widget:ViewResize()
+	StopMarks()
 end
 
 function widget:DrawScreen()
-	if not on or next(mapPoints) == nil then
-		return
-	end
-
+	local labelCount = 0
 	glLineWidth(lineWidth)
 
 	for unitID, defs in pairs(mapPoints) do
@@ -254,17 +265,26 @@ function widget:DrawScreen()
 					end
 					glShape(GL_TRIANGLES, v)
 
-					font:Begin()
-					font:SetTextColor(1, 1, 1, alpha)
-					font:Print(defs.unitName, textX, textY, fontSize, textOptions)
-					font:End()
+					labels[labelCount + 1] = defs.unitName
+					labels[labelCount + 2] = textX
+					labels[labelCount + 3] = textY
+					labels[labelCount + 4] = textOptions
+					labelCount = labelCount + 4
 				end
 			end
 		end
 	end
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
+	if labelCount > 0 then
+		font:Begin()
+		font:SetTextColor(1, 1, 1, blinkAlpha(blinkOnEdgeAlphaMin, blinkOnEdgeAlphaMax))
+		for i = 1, labelCount, 4 do
+			font:Print(labels[i], labels[i + 1], labels[i + 2], fontSize, labels[i + 3])
+		end
+		font:End()
+	end
 	glColor(1, 1, 1)
 	glLineWidth(1)
-	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
 end
 
 function widget:ViewResize()
@@ -286,12 +306,13 @@ function widget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
 	local bought = price ~= nil and price > 0
 
 	if newTeam == spGetMyTeamID() and not selfShare and not captured and not bought then
-		if not timeNow then
-			StartTime()
-		end
 		local x, y, z = spGetUnitPosition(unitID)
 		local r, g, b = spGetTeamColor(oldTeam)
 		if x and r then
+			if not active then
+				StartMarks()
+			end
+			lastExpiry = timeNow + ttl
 			mapPoints[unitID] = {
 				r = r,
 				g = g,
@@ -300,7 +321,7 @@ function widget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
 				y = y,
 				z = z,
 				unitName = spI18N("ui.unitShare.unit", { unit = UnitDefs[unitDefID].translatedHumanName }),
-				time = (timeNow + ttl),
+				time = lastExpiry,
 				highlightSize = UnitDefs[unitDefID].radius * 0.6,
 			}
 			unitCount = unitCount + 1
@@ -309,12 +330,7 @@ function widget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
 end
 
 function widget:Update(dt)
-	if not timeNow then
-		StartTime()
-	else
-		timeNow = timeNow + dt
-		timePart = timePart + dt
-	end
+	timeNow = timeNow + dt
 	if blinkTime > blinkPeriod then
 		blink = not blink
 		blinkTime = 0
@@ -330,12 +346,12 @@ function widget:Update(dt)
 			msgTimer = 0
 		end
 	end
+	if unitCount == 0 and timeNow > lastExpiry then
+		StopMarks()
+	end
 end
 
 function widget:DrawInMiniMap(sx, sy)
-	if not on then
-		return
-	end
 	glLineWidth(lineWidth)
 
 	local currRot = getCurrentMiniMapRotationOption()

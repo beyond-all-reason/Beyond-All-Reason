@@ -48,7 +48,7 @@ function spawnRandomEggField(x, y, z, spread)
 				x,
 				y,
 				z,
-				math.random(-999999, 999999),
+				math.random(-32768, 32767),
 				Spring.GetGaiaTeamID()
 			)
 			if egg then

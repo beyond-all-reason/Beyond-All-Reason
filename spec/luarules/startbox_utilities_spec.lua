@@ -45,7 +45,7 @@ local SHORT_SET = set({
 	{ "4", evenArrangement(4) },
 })
 
-local function makeEnv(numAllyTeams, modoptions)
+local function makeEnv(numAllyTeams, modoptions, rulesParams)
 	local allyTeamList = {}
 	for i = 1, numAllyTeams do
 		allyTeamList[i] = i - 1
@@ -79,6 +79,9 @@ local function makeEnv(numAllyTeams, modoptions)
 				end
 
 				return encoded
+			end,
+			GetGameRulesParam = function(name)
+				return rulesParams and rulesParams[name]
 			end,
 		},
 	})
@@ -147,6 +150,49 @@ describe("startbox_utilities", function()
 			local _, config = load(5, { mapmetadata_startboxes_set = SHORT_SET })
 
 			assert.is_nil(config[GAIA_ALLY_TEAM_ID])
+		end)
+	end)
+
+	describe("the FFA start box shuffle", function()
+		local RAPTOR_ALLY_TEAM_ID = 3
+		local SHUFFLED = { [0] = 2, [1] = 0, [2] = 1 }
+
+		local function loadShuffled()
+			local rulesParams = {}
+			local env = makeEnv(4, { mapmetadata_startboxes_set = SHORT_SET }, rulesParams)
+			local lib = SpecEnv.include(env, MODULE_PATH)
+			for allyTeamID, boxID in pairs(SHUFFLED) do
+				rulesParams[lib.SHUFFLED_BOX_PARAM .. allyTeamID] = boxID
+			end
+
+			return lib
+		end
+
+		-- evenArrangement places box N at N quarters of the map width.
+		local function boxOf(lib, allyTeamID)
+			return lib.GetBounds(allyTeamID) / (MAP_SIZE_X / 4)
+		end
+
+		it("gives every allyteam the published box", function()
+			local lib = loadShuffled()
+
+			for allyTeamID, boxID in pairs(SHUFFLED) do
+				assert.are.equal(boxID, boxOf(lib, allyTeamID))
+			end
+			local parsed = lib.ParseBoxes()
+			assert.are.same(lib.GetConfig(), parsed)
+		end)
+
+		it("leaves an allyteam without a published box alone", function()
+			assert.are.equal(3, boxOf(loadShuffled(), RAPTOR_ALLY_TEAM_ID))
+		end)
+
+		it("moves nothing when no shuffle is published", function()
+			local lib = load(4, { mapmetadata_startboxes_set = SHORT_SET })
+
+			for allyTeamID = 0, 3 do
+				assert.are.equal(allyTeamID, boxOf(lib, allyTeamID))
+			end
 		end)
 	end)
 

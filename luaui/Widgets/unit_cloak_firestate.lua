@@ -65,14 +65,16 @@ function widget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpts
 		end
 
 		if cmdParams[1] == 1 then -- store current fire state and cloak
-			cloakActive[unitID] = true
-			decloakFireState[unitID] = CustomFirestateDefs.getUnitUserFirestate(unitID) --store last state
+			if not cloakActive[unitID] then -- a repeated cloak order would store the forced state
+				cloakActive[unitID] = true
+				decloakFireState[unitID] = CustomFirestateDefs.getUnitUserFirestate(unitID) --store last state
+			end
 			local cloaktargetstate = cloakFireState[unitDefID]
 			local cloakTargetUserState = CustomFirestateDefs.fromEngineFirestate(cloaktargetstate)
 			if CustomFirestateDefs.getUnitUserFirestate(unitID) ~= cloakTargetUserState then
 				WG.firestate.setFirestateForUnits(cloakTargetUserState, { unitID }, { userInitiated = false })
 			end
-		else -- decloak and restore previous fire state
+		elseif cloakActive[unitID] then -- decloak and restore previous fire state
 			local decloaktargetState = decloakFireState[unitID] or CustomFirestateDefs.HOLD_FIRE
 			if CustomFirestateDefs.getUnitUserFirestate(unitID) ~= decloaktargetState then
 				WG.firestate.setFirestateForUnits(decloaktargetState, { unitID }, { userInitiated = false }) --revert to last state
@@ -83,21 +85,34 @@ function widget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpts
 	end
 end
 
-function widget:UnitCreated(unitID, unitDefID, unitTeam)
-	if unitTeam == myTeam then
-		decloakFireState[unitID] = CustomFirestateDefs.getUnitUserFirestate(unitID) -- 1=firestate
+-- The fire state from before the cloak is unknown for a unit that is already cloaked, so it keeps its current one
+local function trackCloaked(unitID, unitTeam)
+	if unitTeam == myTeam and Spring.GetUnitRulesParam(unitID, "wantcloak") == 1 then
+		cloakActive[unitID] = true
+		decloakFireState[unitID] = CustomFirestateDefs.getUnitUserFirestate(unitID)
 	else
-		decloakFireState[unitID] = nil
 		cloakActive[unitID] = nil
+		decloakFireState[unitID] = nil
 	end
 end
 
+-- A unit lost to an enemy only sends UnitTaken here; UnitGiven follows for the ones that stay allied
+function widget:UnitTaken(unitID)
+	cloakActive[unitID] = nil
+	decloakFireState[unitID] = nil
+end
+
 function widget:UnitGiven(unitID, unitDefID, unitTeam)
-	widget:UnitCreated(unitID, unitDefID, unitTeam)
+	trackCloaked(unitID, unitTeam)
 end
 
 function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
 	if decloakFireState[unitID] then
+		-- the evolved unit starts decloaked, but gets the fire state that the cloak forced on this one
+		local evolvedID = Spring.GetUnitRulesParam(unitID, "unit_evolved")
+		if evolvedID then
+			WG.firestate.setFirestateForUnits(decloakFireState[unitID], { evolvedID }, { userInitiated = false })
+		end
 		decloakFireState[unitID] = nil
 	end
 	cloakActive[unitID] = nil
@@ -125,7 +140,7 @@ function widget:Initialize()
 		end
 	end
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
-		widget:UnitCreated(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+		trackCloaked(unitID, Spring.GetUnitTeam(unitID))
 	end
 end
 

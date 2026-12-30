@@ -52,24 +52,24 @@ return {
 		{ name = 'sources', required = false, type = ParameterTypes.ResourceIncomeSources },
 	},
 	callins = {
-		GameFrame = function(trigger, triggerID, context, frameNumber)
+		GameFrame = function(condition, context, frameNumber)
 			-- Income is accounted once per second.
 			if frameNumber % Game.gameSpeed ~= 0 then
 				return
 			end
 
-			local resource = trigger.parameters.resource
-			local sources = trigger.parameters.sources
+			local resource = condition.parameters.resource
+			local sources = condition.parameters.sources
 			local income
 
 			if sources == nil then
 				-- Unfiltered: use the engine's total income (index 4).
-				income = select(RESOURCE_INCOME_INDEX, Spring.GetTeamResources(trigger.parameters.teamName, resource)) or 0
+				income = select(RESOURCE_INCOME_INDEX, Spring.GetTeamResources(condition.parameters.teamName, resource)) or 0
 			else
-				income = getTeamResourceIncomeForSources(trigger.parameters.teamName, resource, sources, context)
+				income = getTeamResourceIncomeForSources(condition.parameters.teamName, resource, sources, context)
 			end
 
-			context.EvaluateMetric(trigger, income)
+			context.EvaluateMetric(condition, income)
 		end,
 	},
 }

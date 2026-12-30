@@ -252,20 +252,22 @@ function Editbox:paste(clip)
 	return true
 end
 
--- Takes a typed character, replacing any selection.
-function Editbox:textInput(char)
+-- Takes typed text, replacing any selection: one character, or a whole word from an input method.
+function Editbox:textInput(typed)
 	if not self.focused then
 		return false
 	end
 
 	self:deleteSelection()
 
-	if utf8.len(self.text) >= self.maxChars then
+	local room = self.maxChars - utf8.len(self.text)
+	if room <= 0 then
 		return true
 	end
 
-	self.text = utf8.sub(self.text, 1, self.caret) .. char .. utf8.sub(self.text, self.caret + 1)
-	self.caret = self.caret + 1
+	typed = utf8.sub(typed, 1, room)
+	self.text = utf8.sub(self.text, 1, self.caret) .. typed .. utf8.sub(self.text, self.caret + 1)
+	self.caret = self.caret + utf8.len(typed)
 	self.selAnchor = nil
 
 	if self.onChange then

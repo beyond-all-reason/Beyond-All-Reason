@@ -29,8 +29,9 @@ for udid, ud in pairs(UnitDefs) do
 	end
 end
 
--- We use unitIndex as a cursor for cycling on subsequent triggers
-local unitIndex = 1
+-- We use the last selected unitID as a cursor for cycling on subsequent triggers,
+-- an index would point elsewhere once the list of candidates changes
+local lastUnitID = -1
 
 local function handleSelectComm(_, _, args)
 	-- Parse action args
@@ -72,16 +73,13 @@ local function handleSelectComm(_, _, args)
 		end
 	end
 
-	local unitCount = #units
-
 	-- if all comms are already selected, any of them becomes fair game
-	if unitCount == 0 then
+	if #units == 0 then
 		units = teamUnits
-		unitCount = #units
 	end
 
 	-- If no comms to select, nothing to do
-	if unitCount < 1 then
+	if #units < 1 then
 		return
 	end
 
@@ -89,11 +87,16 @@ local function handleSelectComm(_, _, args)
 	-- can iterate
 	table.sort(units)
 
-	-- Proceed the cursor one step, we cycle back to the start when we reach
-	-- the end
-	unitIndex = ((unitIndex + 1) % unitCount) + 1
-
-	local unitID = units[unitIndex]
+	-- Proceed the cursor to the next unit, we cycle back to the start when we
+	-- reach the end
+	local unitID = units[1]
+	for i = 1, #units do
+		if units[i] > lastUnitID then
+			unitID = units[i]
+			break
+		end
+	end
+	lastUnitID = unitID
 
 	Spring.SelectUnit(unitID, appendSelection)
 

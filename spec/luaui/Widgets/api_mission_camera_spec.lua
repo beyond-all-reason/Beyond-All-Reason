@@ -9,6 +9,7 @@ describe("luaui.Widgets.api_mission_camera", function()
 	local function spy(name)
 		return function(...)
 			calls[#calls + 1] = { name, ... }
+			return true -- same as the Cinematic Camera API returns
 		end
 	end
 
@@ -34,21 +35,28 @@ describe("luaui.Widgets.api_mission_camera", function()
 		local env = loadWidget().env
 		local keyframes = { { position = { x = 0, y = 0, z = 0 } } }
 
-		env.MissionCameraPlay({ keyframes = keyframes, ending = "hold" })
-		env.MissionCameraFollow({ target = { unitIDs = { 1 } } })
-		env.MissionCameraOrbit({ target = { x = 0, y = 0, z = 0 } })
+		env.MissionCameraPlay({ cameraActionID = 1, keyframes = keyframes, ending = "hold" })
+		env.MissionCameraFollow({ cameraActionID = 2, target = { unitIDs = { 1 } } })
+		env.MissionCameraOrbit({ cameraActionID = 3, target = { x = 0, y = 0, z = 0 } })
 		env.MissionCameraShake({ magnitude = 10 })
 		env.MissionCameraSave({ slot = "intro" })
-		env.MissionCameraRestore({ slot = "intro", duration = 2, easing = "linear", clock = "game" })
+		env.MissionCameraRestore({ cameraActionID = 4, slot = "intro", duration = 2, easing = "linear", clock = "game" })
 		env.MissionCameraStop()
 
+		for _, call in ipairs(calls) do
+			local name, params = call[1], call[2]
+			if name == "Play" or name == "Follow" or name == "Orbit" or name == "Restore" then
+				assert.is_function(params.onEnd)
+				params.onEnd = nil
+			end
+		end
 		assert.are.same({
-			{ "Play", { keyframes = keyframes, ending = "hold" } },
-			{ "Follow", { target = { unitIDs = { 1 } } } },
-			{ "Orbit", { target = { x = 0, y = 0, z = 0 } } },
+			{ "Play", { cameraActionID = 1, keyframes = keyframes, ending = "hold" } },
+			{ "Follow", { cameraActionID = 2, target = { unitIDs = { 1 } } } },
+			{ "Orbit", { cameraActionID = 3, target = { x = 0, y = 0, z = 0 } } },
 			{ "Shake", { magnitude = 10 } },
 			{ "Save", "intro" },
-			{ "Restore", { slot = "intro", duration = 2, easing = "linear", clock = "game" } },
+			{ "Restore", { cameraActionID = 4, slot = "intro", duration = 2, easing = "linear", clock = "game" } },
 			{ "Stop" },
 		}, calls)
 	end)

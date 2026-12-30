@@ -16,8 +16,8 @@ return {
 		requiresOneOf = { 'transportName', 'transportDefName' },
 	},
 	callins = {
-		UnitLoaded = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
-			local parameters = trigger.parameters
+		UnitLoaded = function(condition, context, unitID, unitDefID, unitTeam, transportID, transportDefID, transportTeam)
+			local parameters = condition.parameters
 			if parameters.transportDefName then
 				if parameters.transportDefName ~= UnitDefs[transportDefID].name then
 					return
@@ -38,7 +38,7 @@ return {
 			if parameters.passengerDefName and parameters.passengerDefName ~= UnitDefs[unitDefID].name then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

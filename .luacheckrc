@@ -36,7 +36,7 @@ std=lua51
 
 globals = {
     -- std extensions
-    "math.round", "math.bit_or", "math.diag", "math.cross_product", "math.triangulate",
+    "math.round", "math.bit_or", "math.diag", "math.cross_product",
     "table.ifind", "table.show", "table.save", "table.echo", "table.print",
     -- Spring
     "Spring", "VFS", "gl", "GL", "Game",

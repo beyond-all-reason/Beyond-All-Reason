@@ -6,7 +6,6 @@ local math_max = math.max
 local math_min = math.min
 
 local gameSpeed = Game.gameSpeed
-local gameSpeedInv = 1 / gameSpeed
 
 local FRAME_EPS = 1e-3
 
@@ -42,8 +41,9 @@ end
 ---@param weaponDef WeaponDef
 ---@param reload number?
 ---@return number shots
----@return number period
+---@return number period Includes the time to stockpile each round.
 ---@return number intensityMin
+---@return number stockedPeriod Without the stockpile time.
 local function getFiringCycle(weaponDef, reload)
 	local reloadFrames
 	if reload then
@@ -52,7 +52,9 @@ local function getFiringCycle(weaponDef, reload)
 		reloadFrames = math_max(1, math_floor(weaponDef.reload * gameSpeed))
 	end
 	local shots, _, cycleFrames = getBurstFrames(weaponDef)
-	return shots, math_max(reloadFrames, cycleFrames) * gameSpeedInv, getIntensityMin(weaponDef)
+	local stockedFrames = math_max(reloadFrames, cycleFrames)
+	local periodFrames = weaponDef.stockpile and math_max(stockedFrames, weaponDef.stockpileTime) or stockedFrames
+	return shots, periodFrames / gameSpeed, getIntensityMin(weaponDef), stockedFrames / gameSpeed
 end
 
 ---@param weaponDef WeaponDef

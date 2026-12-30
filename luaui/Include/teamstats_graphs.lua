@@ -2294,9 +2294,10 @@ function M.new(ctx)
 
 	-- How telling a milestone is, 0 to 1: a strike by what it cost that side of the team - the
 	-- square root of its share, so a tenth still counts for something and half is nearly
-	-- everything - a nuke's hit somewhat whatever it killed, the rest by their kind.
+	-- everything - a nuke's hit somewhat whatever it killed, the rest by their kind. Where the
+	-- gadget withholds the share, 4000 metal, a big strike to it, counts as all of it.
 	local function severityOf(m, kind)
-		local share = mathMax(0, m.share or 0)
+		local share = mathMax(0, m.share or (m.value or 0) / 4000)
 		if STRIKES[kind] then
 			return mathMin(1, math.sqrt(share))
 		elseif kind == "nuked" then
@@ -2467,17 +2468,20 @@ function M.new(ctx)
 			local text = whose .. "\n" .. ctx.colors.title .. Graph.frameLabel(m.frame) .. "  " .. label
 			local notes = {}
 			-- What a strike, or a nuke's hit, cost: how many units, what they were worth in
-			-- metal, and what share of the side they were.
-			if m.value and m.share and (STRIKES[kind] or kind == "nuked") then
-				local of = (kind == "raid" and "dealt" or "lost")
-					.. ((m.side == "eco" and "Eco") or (m.side == "mil" and "Mil") or "All")
+			-- metal, and what share of the side they were - withheld for an enemy's.
+			if m.value and (STRIKES[kind] or kind == "nuked") then
+				local of = "dealt"
+				if m.share then
+					of = (kind == "raid" and "dealt" or "lost")
+						.. ((m.side == "eco" and "Eco") or (m.side == "mil" and "Mil") or "All")
+				end
 				local units = m.count == 1 and ctx.i18n("ui.teamStats.mark.unitOne")
 					or m.count and ctx.i18n("ui.teamStats.mark.units", { count = m.count })
 					or ctx.i18n("ui.teamStats.mark.unitsSome")
 				notes[#notes + 1] = ctx.i18n("ui.teamStats.mark." .. of, {
 					units = units,
 					value = valueText(nil, m.value),
-					share = percentFormat(m.share * 100),
+					share = m.share and percentFormat(m.share * 100),
 				})
 			end
 			-- The ones its stretch had no room for.
@@ -4344,18 +4348,19 @@ function M.new(ctx)
 	-- Naming a category: a field over its sidebar entry, the name so far picked so typing
 	-- replaces it. Enter keeps what was typed, Escape the name it had.
 	-- A category of the player's own by its key, or anything else the panel names in its sidebar
-	-- - a table - given its name as it stands and what to do with the new one.
+	-- - a table - given its name as it stands and what to do with the new one. Not while another
+	-- widget holds the typing.
 	function page.startNaming(key, label, commit)
+		page.stopNaming(true)
 		local category = not label and page.custom.byKey(key)
 		label = label or (category and category.label)
-		if not label then
+		if not label or not ctx.textInput(true) then
 			return
 		end
 		local box = Editbox.new({ text = label, maxChars = 32, outline = ctx.look.outline })
 		box:focus()
 		box.selAnchor = 0
 		page.naming = { key = key, box = box, was = label, commit = commit }
-		ctx.textInput(true)
 		page.gen = page.gen + 1
 	end
 
@@ -4597,9 +4602,9 @@ function M.new(ctx)
 	-- every frame: a dozen charts' lists called every frame cost the engine several times the
 	-- one textured rect. Drawn into it again when a chart is to be made again, when other
 	-- charts or lists fill the grid, or when its room moved or changed size. `drawn` holds each
-	-- chart and its list as they were drawn into it.
-	---@type { tex: integer?, x: number, y: number, w: number, h: number, valid: boolean, drawn: table }
-	local gridTex = { tex = nil, x = 0, y = 0, w = 0, h = 0, valid = false, drawn = {} }
+	-- chart and its list as they were drawn into it; `again` is on when it is to be drawn once more.
+	---@type { tex: integer?, x: number, y: number, w: number, h: number, valid: boolean, again: boolean, drawn: table }
+	local gridTex = { tex = nil, x = 0, y = 0, w = 0, h = 0, valid = false, again = false, drawn = {} }
 
 	function page.dropGridTexture()
 		if gridTex.tex then
@@ -4650,7 +4655,8 @@ function M.new(ctx)
 		-- easing between rows: the row under the page's room too, the texture that much taller below it
 		local extend = (page.easing and page.gridExtra > 0) and math.ceil(page.gridStep) or 0
 		local ty, th = y - extend, h + extend
-		if not gridCurrent(minis, x, ty, w, th) then
+		local current = gridCurrent(minis, x, ty, w, th)
+		if gridTex.again or not current then
 			if not gridTex.tex or gridTex.w ~= w or gridTex.h ~= th then
 				page.dropGridTexture()
 				gridTex.tex = gl.CreateTexture(w, th, { target = GL.TEXTURE_2D, format = GL.RGBA8, fbo = true })
@@ -4671,6 +4677,8 @@ function M.new(ctx)
 				drawn[i * 2 - 1], drawn[i * 2] = c, c.list
 			end
 			gridTex.x, gridTex.y, gridTex.w, gridTex.h, gridTex.valid = x, ty, w, th, true
+			-- A picture or a letter first used while a list is made is only loaded after this frame.
+			gridTex.again = not current
 		end
 		if extend > 0 then
 			-- the part of it in the grid's room, slid up as far as the rows have eased past the first

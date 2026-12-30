@@ -224,7 +224,7 @@ function widget:MapDrawCmd(playerID, cmdType, x, y, z, a, b, c)
 	if WG.ignoreList and WG.ignoreList.isPlayerIgnored(playerID) then
 		return
 	end
-	if WG.clearmapmarks and WG.clearmapmarks.continuous then
+	if WG.continuouslyClearMapmarks or (WG.clearmapmarks and WG.clearmapmarks.continuous) then
 		return
 	end
 

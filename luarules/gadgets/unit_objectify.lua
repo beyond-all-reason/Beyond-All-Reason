@@ -23,7 +23,6 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetUnitArmored = Spring.GetUnitArmored
-local spAreTeamsAllied = Spring.AreTeamsAllied
 local spGetSelectedUnitsCounts = Spring.GetSelectedUnitsCounts
 
 local CMD_ATTACK = CMD.ATTACK
@@ -269,7 +268,7 @@ else -- UNSYNCED
 		local objectUnit = isObject[unitDefID]
 		local decoyState = isClosedObject[unitDefID] and spGetUnitArmored(unitID)
 		local beingBuilt = spGetUnitIsBeingBuilt(unitID)
-		local inAlliance = spAreTeamsAllied(spGetUnitAllyTeam(unitID), myAllyTeam)
+		local inAlliance = spGetUnitAllyTeam(unitID) == myAllyTeam
 
 		if beingBuilt then
 			if inAlliance and objectUnit and fromCommand ~= CMD_REPAIR then

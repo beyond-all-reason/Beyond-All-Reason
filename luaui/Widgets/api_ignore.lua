@@ -96,11 +96,15 @@ end
 local function unignoreAccount(accountID)
 	if type(tonumber(accountID)) == "number" then
 		accountID = tonumber(accountID)
-		if ignoredAccounts[accountID] and validAccounts[accountID] then
+		if ignoredAccounts[accountID] then
 			spEcho(BAR.I18N("ui.ignore.unignored", { name = ignoredAccounts[accountID], accountID = accountID }))
 			ignoredAccountsAndNames[accountID] = nil
 			ignoredAccountsAndNames[ignoredAccounts[accountID]] = nil
-			ignoredAccountsAndNames[validAccounts[accountID]] = nil
+			ignoredPlayers[ignoredAccounts[accountID]] = nil
+			if validAccounts[accountID] then -- (not known for who joined late)
+				ignoredAccountsAndNames[validAccounts[accountID]] = nil
+				ignoredPlayers[validAccounts[accountID]] = nil
+			end
 			ignoredAccounts[accountID] = nil
 		end
 	elseif accountID ~= "" then -- if accountID wasn't known and player name was supplied instead
@@ -113,15 +117,24 @@ local function unignoreAccount(accountID)
 	end
 end
 
-local function toggleignoreCmd(_, _, params)
-	for i = 1, #params do
-		if params[i] then
-			if ignoredAccounts[tonumber(params[i])] or ignoredPlayers[params[i]] then
-				unignoreAccount(params[i])
-			else
-				ignoreAccount(params[i])
-			end
-		end
+-- Ignores a player of this game, or stops ignoring them: by account, or by name where the account is not known to be
+-- theirs (who joined late)
+local function setIgnored(playerID, ignored)
+	processPlayerlist()
+	local name, _, _, _, _, _, _, _, _, _, playerInfo = Spring.GetPlayerInfo(playerID)
+	if not name or name == "" then
+		return
+	end
+	local accountID = (playerInfo and playerInfo.accountid) and tonumber(playerInfo.accountid) or nil
+	if ignored then
+		ignoreAccount(accountID and validAccounts[accountID] == name and accountID or name)
+		return
+	end
+	if accountID and ignoredAccounts[accountID] then
+		unignoreAccount(accountID)
+	end
+	if ignoredPlayers[name] or ignoredAccountsAndNames[name] then
+		unignoreAccount(name)
 	end
 end
 
@@ -135,6 +148,21 @@ local function isPlayerIgnored(playerID)
 	return displayName ~= nil and ignoredAccountsAndNames[displayName] ~= nil
 end
 
+local function toggleignoreCmd(_, _, params)
+	for i = 1, #params do
+		local param = params[i]
+		local playerID = not tonumber(param) and playernames[param]
+		if playerID then
+			-- the player can be ignored by account while a name was given
+			setIgnored(playerID, not isPlayerIgnored(playerID))
+		elseif ignoredAccounts[tonumber(param)] or ignoredPlayers[param] then
+			unignoreAccount(param)
+		else
+			ignoreAccount(param)
+		end
+	end
+end
+
 function widget:Initialize()
 	-- add all other ignored account names that aren't in the current game but might be in the lobby
 	for accountID, name in pairs(ignoredAccounts) do
@@ -146,7 +174,7 @@ function widget:Initialize()
 	end
 	processPlayerlist()
 	WG.ignoredAccounts = ignoredAccountsAndNames
-	WG.ignoreList = { isPlayerIgnored = isPlayerIgnored }
+	WG.ignoreList = { isPlayerIgnored = isPlayerIgnored, setIgnored = setIgnored }
 	widgetHandler:AddAction("toggleignore", toggleignoreCmd, nil, "t")
 end
 

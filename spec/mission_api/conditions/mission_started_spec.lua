@@ -16,7 +16,7 @@ describe("mission_api.conditions.mission_started", function()
 
 	it("fires when the game starts", function()
 		local context = ConditionContextBuilder.new():Build()
-		onGameStart(TriggerBuilder.new():Build(), "t", context)
+		onGameStart(TriggerBuilder.new():BuildCondition(), context)
 		assert.are.equal(1, context.timesFired())
 	end)
 

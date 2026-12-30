@@ -96,7 +96,7 @@ describe("base64", function()
 	end)
 
 	describe("unexpected characters", function()
-		it("warns that the result is truncated", function()
+		it("warns about them", function()
 			local messages = captureLogs(function()
 				base64.Decode("abc!def")
 			end)
@@ -126,8 +126,19 @@ describe("base64", function()
 				decoded = base64.Decode("abc!def")
 			end)
 
-			assert.is_string(decoded)
+			assert.are.equal(string.char(105, 183, 117, 231), decoded)
 			assert.are.equal(1, #messages)
+		end)
+
+		it("gives a readable reason for input it cannot decode at all", function()
+			captureLogs(function()
+				for _, input in ipairs({ "a", "abcde", "ab=d", "YWJj\n", "not a payload" }) do
+					local ok, err = pcall(base64.Decode, input)
+
+					assert.is_false(ok, input)
+					assert.are.equal("invalid base64 input", err)
+				end
+			end)
 		end)
 
 		it("warns before raising on input it cannot decode at all", function()

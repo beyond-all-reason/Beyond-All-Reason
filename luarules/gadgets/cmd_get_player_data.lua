@@ -34,6 +34,8 @@ if gadgetHandler:IsSyncedCode() then
 	-- 's' = 115, 'd' = 100, 's' = 115
 	local sb1, sb2_d, sb2_s = 115, 100, 115
 
+	local screenshotTargets = {} -- [requestingPlayerID] = targetPlayerID of the latest request
+
 	function gadget:RecvLuaMsg(msg, player)
 		-- Fast allocation-free checks: length guard + byte comparisons before any sub()
 		if #msg < 5 then
@@ -50,13 +52,26 @@ if gadgetHandler:IsSyncedCode() then
 		if b2 == sb2_d then -- "sd"
 			local name = Spring.GetPlayerInfo(player, false)
 			local semicolonPos = string.find(msg, ";", 5)
+			if not semicolonPos then
+				return
+			end
 			local requestingPlayerID = string.sub(msg, 5, semicolonPos - 1)
+			if screenshotTargets[tonumber(requestingPlayerID)] ~= player then
+				return
+			end
 			local data = string.sub(msg, semicolonPos + 1)
 			SendToUnsynced("ReceiveScreenshot", requestingPlayerID .. ";" .. name .. ";" .. data)
 			return true
 		elseif b2 == sb2_s then -- "ss"
-			-- Screenshot request from synced
-			-- Format: "ss" + width + ";" + targetPlayerID, then append requestingPlayerID
+			if not _G.permissions.playerdata[BAR.Utilities.GetAccountID(player)] then
+				return
+			end
+			-- Format: "ss" + validation + width + ";" + targetPlayerID, then append requestingPlayerID
+			local targetPlayerID = string.match(msg, "^%d+;(%d+)$", 5)
+			if not targetPlayerID then
+				return
+			end
+			screenshotTargets[player] = tonumber(targetPlayerID)
 			local screenshotData = string.sub(msg, 5) .. ";" .. player
 			SendToUnsynced("StartScreenshot", screenshotData)
 			return true

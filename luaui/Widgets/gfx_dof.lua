@@ -498,6 +498,11 @@ function widget:DrawScreenEffects()
 	glTexture(4, false)
 	glTexture(5, false)
 	glBlending(true)
+
+	local screenCopyManager = WG.screencopymanager ---@type table?
+	if screenCopyManager and screenCopyManager.InvalidateScreenCopy then
+		screenCopyManager.InvalidateScreenCopy() -- later readers (guishader) need the blurred screen
+	end
 end
 
 function widget:GetConfigData()
@@ -513,18 +518,19 @@ function widget:GetConfigData()
 end
 
 function widget:SetConfigData(data)
+	-- each key on its own: the options menu writes single ones while this widget is off
 	if data.highQuality ~= nil then
 		highQuality = data.highQuality
+	end
+	if data.autofocus ~= nil then
 		autofocus = data.autofocus
 		mousefocus = not autofocus
+	end
+	if data.focusDepth ~= nil then
 		focusDepth = data.focusDepth
+	end
+	if data.fStop ~= nil then
 		fStop = data.fStop
 		autofocusInFocusMultiplier = fStop / 2
-
-		--if data.autofocusInFocusMultiplier then
-		--	autofocusInFocusMultiplier = data.autofocusInFocusMultiplier
-		--	autofocusPower = data.autofocusPower
-		--	autofocusFocalLength = data.autofocusFocalLength
-		--end
 	end
 end

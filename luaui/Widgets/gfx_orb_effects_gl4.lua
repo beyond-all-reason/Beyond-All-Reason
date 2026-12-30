@@ -490,22 +490,22 @@ local UnitEffects = {
 
 local scavEffects = {}
 if UnitDefNames.armcom_scav then
+	local function scavColormap(colormap)
+		return colormap and { { 0.92, 0.32, 1.0, colormap[1][4] } }
+	end
 	for k, effect in pairs(UnitEffects) do
-		scavEffects[k .. "_scav"] = effect
-		if scavEffects[k .. "_scav"].options then
-			if scavEffects[k .. "_scav"].options.color then
-				scavEffects[k .. "_scav"].options.color = { 0.92, 0.32, 1.0 }
+		local scavEffect = {}
+		for i, effectdef in ipairs(effect) do
+			if effectdef.class == "ShieldSphere" then
+				-- the options are shared with the normal unit, so recolor a copy
+				local options = table.copy(effectdef.options)
+				options.colormap1 = scavColormap(options.colormap1)
+				options.colormap2 = scavColormap(options.colormap2)
+				effectdef = { class = effectdef.class, options = options }
 			end
-			if scavEffects[k .. "_scav"].options.colormap then
-				scavEffects[k .. "_scav"].options.colormap = { { 0.92, 0.32, 1.0 } }
-			end
-			if scavEffects[k .. "_scav"].options.colormap1 then
-				scavEffects[k .. "_scav"].options.colormap1 = { { 0.92, 0.32, 1.0 } }
-			end
-			if scavEffects[k .. "_scav"].options.colormap2 then
-				scavEffects[k .. "_scav"].options.colormap2 = { { 0.92, 0.32, 1.0 } }
-			end
+			scavEffect[i] = effectdef
 		end
+		scavEffects[k .. "_scav"] = scavEffect
 	end
 	for k, effect in pairs(scavEffects) do
 		UnitEffects[k] = effect

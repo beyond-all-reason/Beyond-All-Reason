@@ -23,8 +23,8 @@ describe("mission_api.conditions.unit_left_location", function()
 		end
 	end)
 
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -32,7 +32,6 @@ describe("mission_api.conditions.unit_left_location", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
 	local area = { x = 0, z = 0, radius = 100 }
 
 	it("declares its type and parameters, requiring an area", function()
@@ -50,20 +49,14 @@ describe("mission_api.conditions.unit_left_location", function()
 
 	it("fires for a unit that left the area", function()
 		local context, fired = newContext()
-		onUnitsLeftArea(
-			trigger({ area = area, includeUnit = { unitDefName = { [1] = true } } }),
-			triggerID,
-			context,
-			{ 100 }
-		)
+		onUnitsLeftArea(condition({ area = area, includeUnit = { unitDefName = { [1] = true } } }), context, { 100 })
 		assert.are.equal(1, fired())
 	end)
 
 	it("fires once per unit leaving together", function()
 		local context, fired = newContext()
 		onUnitsLeftArea(
-			trigger({ area = area, includeUnit = { unitDefName = { [1] = true } } }),
-			triggerID,
+			condition({ area = area, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			{ 100, 101 }
 		)
@@ -75,12 +68,7 @@ describe("mission_api.conditions.unit_left_location", function()
 			return nil
 		end
 		local context, fired = newContext()
-		onUnitsLeftArea(
-			trigger({ area = area, includeUnit = { unitDefName = { [1] = true } } }),
-			triggerID,
-			context,
-			{ 100 }
-		)
+		onUnitsLeftArea(condition({ area = area, includeUnit = { unitDefName = { [1] = true } } }), context, { 100 })
 		assert.are.equal(0, fired())
 	end)
 
@@ -89,7 +77,7 @@ describe("mission_api.conditions.unit_left_location", function()
 		context.IsUnitIncluded = function()
 			return false
 		end
-		onUnitsLeftArea(trigger({ area = area, includeUnit = { unitName = "scouts" } }), triggerID, context, { 100 })
+		onUnitsLeftArea(condition({ area = area, includeUnit = { unitName = "scouts" } }), context, { 100 })
 		assert.are.equal(0, fired())
 	end)
 end)

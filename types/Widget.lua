@@ -7,6 +7,8 @@
 ---@field InterfaceEvent fun(self, kind: string, id: string, detail: any)?
 ---A config value changed (luaui/barwidgets.lua FlushSettings); value is a number when it reads as one.
 ---@field SettingChanged fun(self, key: string, value: number|string)?
+---The color of one or more teams changed since the last Update.
+---@field TeamColorsChanged fun(self)?
 ---@see Callins
 ---@see UnsyncedCallins
 

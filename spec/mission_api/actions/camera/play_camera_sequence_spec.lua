@@ -18,6 +18,9 @@ describe("mission_api.actions.play_camera_sequence", function()
 		Builders.MissionApi
 			.new()
 			:WithModule("Camera", {
+				StartCameraAction = function()
+					return 1
+				end,
 				BuildKeyframes = function(keyframes)
 					return { built = keyframes }
 				end,
@@ -50,6 +53,7 @@ describe("mission_api.actions.play_camera_sequence", function()
 			{
 				"MissionCameraPlay",
 				{
+					cameraActionID = 1,
 					keyframes = { built = keyframes },
 					ending = "restore",
 					restoreSlot = "intro",

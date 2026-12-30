@@ -92,11 +92,11 @@ local shaderConfig = {
 	ELONGATION_SPEED_REF = 25, -- speed (elmos/frame) at which max elongation is reached
 
 	-- Noise displacement for blobby organic shape
-	NOISE_SCALE = 4.5, -- frequency of noise pattern (lower = bigger blobs)
+	NOISE_SCALE = 6.5, -- frequency of noise pattern (lower = bigger blobs)
 	NOISE_STRENGTH = 1.1, -- how much noise distorts the shape (higher = more blobby)
-	NOISE_SPEED = 50.0, -- animation speed of noise
-	SWIRL_SPEED = 365.0, -- rotation speed of swirl effect
-	SWIRL_STRENGTH = 5, -- intensity of swirl distortion (higher = more visible rotation)
+	NOISE_SPEED = 4.0, -- noise cells per second (much faster reads as flicker, not motion)
+	SWIRL_SPEED = 1.5, -- rotation speed of swirl effect (radians per second), faster than ~3 flickers at the nose and tail
+	SWIRL_STRENGTH = 1.4, -- 1 = plain rotation; above it the noise also gets finer, up to 2x - 1 times (5 turned it into static)
 
 	-- Core/edge color blending (radially from center)
 	CORE_EDGE_START = 0.1, -- radial distance where core-to-edge blend starts
@@ -105,9 +105,9 @@ local shaderConfig = {
 	BRIGHTNESS_MULT = 0.75, -- overall brightness multiplier (compensates for the 2 additive crossed planes)
 	EDGE_SOFTNESS = 0.22, -- how soft the outer edge is
 
-	-- Trail shape: the blob is shifted forward and fades toward the back
-	TRAIL_SHIFT = 0, -- how much the bright center shifts toward the front (0 = centered)
-	TRAIL_FALLOFF = 2, -- how quickly brightness drops off toward the back (higher = sharper tail)
+	-- Comet shape: tight, fading nose (+y, along the velocity) and a tail that spans the back half
+	TRAIL_SHIFT = 0, -- how much the bright center shifts toward the back (0 = centered)
+	TRAIL_FALLOFF = 2, -- how quickly brightness drops off toward the nose (higher = blunter nose)
 }
 
 --------------------------------------------------------------------------------
@@ -352,11 +352,11 @@ void main(void)
 	float dx = centered.x;
 	float dy = centered.y;
 
-	// Trail shape: front is a tight ball, back stretches into a tail
+	// Comet shape: the nose (dy > 0) is cut short, the tail (dy < 0) keeps its length and narrows
 	float yShifted = dy + TRAIL_SHIFT;
-	float backStretch = 1.0 + max(0.0, yShifted) * TRAIL_FALLOFF;
-	float frontTighten = 1.0 + max(0.0, -yShifted) * 0.3;
-	float dist = length(vec2(dx * frontTighten, yShifted * backStretch));
+	float noseShorten = 1.0 + max(0.0, yShifted) * TRAIL_FALLOFF;
+	float tailNarrow = 1.0 + max(0.0, -yShifted) * 0.3;
+	float dist = length(vec2(dx * tailNarrow, yShifted * noseShorten));
 
 	if (dist > 1.6) discard;
 
@@ -385,13 +385,15 @@ void main(void)
 	float outerEdge = 1.0 - smoothstep(0.5 - EDGE_SOFTNESS, 0.5 + EDGE_SOFTNESS, noisedDist);
 	if (outerEdge < 0.001) discard;
 
-	// Additional high-freq noise layer for energy tendrils inside the blob
-	float tendrilNoise = noise3D(noisePos * 3.5 + vec3(0.0, 0.0, time * NOISE_SPEED * 1.3));
+	// Additional high-freq noise layer for energy tendrils inside the blob. It does not swirl: at
+	// this frequency the rotation would move it several cells per frame
+	vec2 tendrilPos = (centered * NOISE_SCALE + vec2(warpX, warpY)) * 3.5;
+	float tendrilNoise = noise3D(vec3(tendrilPos, time * NOISE_SPEED * 1.5 + seed * 350.0));
 	float tendrils = smoothstep(0.1, 0.5, abs(tendrilNoise)) * 0.4;
 
-	// Trail fade: back of the blob fades out
-	float trailFade = 1.0 - smoothstep(0.0, 1.0, max(0.0, yShifted) * TRAIL_FALLOFF * 0.7);
-	outerEdge *= trailFade;
+	// The nose fades out
+	float noseFade = 1.0 - smoothstep(0.0, 1.0, max(0.0, yShifted) * TRAIL_FALLOFF * 0.7);
+	outerEdge *= noseFade;
 
 	// Core factor: bright center with noise-modulated boundary
 	float coreFactor = 1.0 - smoothstep(CORE_EDGE_START, CORE_EDGE_END, noisedDist);

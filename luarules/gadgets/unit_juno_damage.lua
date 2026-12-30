@@ -133,14 +133,62 @@ if gadgetHandler:IsSyncedCode() then
 	local centers = {} --table of where juno missiles hit etc
 	local counter = 1 --index each explosion of juno missile with this counter
 
+	local denyUnits = {} -- dying units stay in here, the area query returns those too
+	local denyUnitCount = 0
+	local maxScannedUnits = 15 -- with more of them on the map every zone runs the area query
+	local noUnits = {}
+
+	function gadget:UnitCreated(unitID, unitDefID)
+		local isDenyUnit = todenyUnits[unitDefID]
+		if isDenyUnit ~= denyUnits[unitID] then
+			denyUnits[unitID] = isDenyUnit
+			denyUnitCount = denyUnitCount + (isDenyUnit and 1 or -1)
+		end
+	end
+
+	local function dropFreedDenyUnits()
+		local remaining, count = {}, 0
+		for unitID in pairs(denyUnits) do
+			if SpValidUnitID(unitID) then
+				remaining[unitID] = true
+				count = count + 1
+			end
+		end
+		denyUnits, denyUnitCount = remaining, count
+	end
+
+	local function mayHaveUnitInRing(x, z, q)
+		if denyUnitCount > maxScannedUnits then
+			return true
+		end
+		local outer = q * radius + 1 -- the query decides units on the edge
+		local outerSq = outer * outer
+		local innerSq = (q * (radius - width)) * (q * (radius - width))
+		for unitID in pairs(denyUnits) do
+			local px, _, pz, midX, _, midZ = SpGetUnitPosition(unitID, true)
+			if px then
+				local dx, dz = x - px, z - pz
+				local midDx, midDz = x - midX, z - midZ
+				if dx * dx + dz * dz > innerSq and midDx * midDx + midDz * midDz <= outerSq then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
 	function gadget:Initialize()
 		Spring.SetGameRulesParam("juno_area_denial_radius", radius) -- read by gui_attack_aoe.lua
 		for weaponDefID in pairs(junoWeapons) do
 			gadgetHandler:RegisterExplosion(weaponDefID)
 		end
+		for _, unitID in ipairs(Spring.GetAllUnits()) do
+			gadget:UnitCreated(unitID, SpGetUnitDefID(unitID))
+		end
 	end
 
 	function gadget:Explosion(weaponID, px, py, pz, ownerID)
+		dropFreedDenyUnits()
 		local curtime = SpGetGameSeconds()
 		local ownerTeam = ownerID and SpGetUnitTeam(ownerID)
 		local junoExpl =
@@ -225,7 +273,9 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 
-				local unitIDsBig = SpGetUnitsInCylinder(expl.x, expl.z, q * radius)
+				local unitIDsBig = mayHaveUnitInRing(expl.x, expl.z, q)
+						and SpGetUnitsInCylinder(expl.x, expl.z, q * radius)
+					or noUnits
 
 				for i = 1, #unitIDsBig do
 					-- linear and not O(n^2)
@@ -244,7 +294,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			else
 				--SendToUnsynced("RemoveFromCenters", counter)
-				table.remove(centers, counter)
+				centers[counter] = nil
 			end
 
 			if

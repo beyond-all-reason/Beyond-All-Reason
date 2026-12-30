@@ -51,8 +51,6 @@ uniform sampler3D noise3DCube;
 uniform float pointbeamcone = 0;
 
 // = 0; // 0 = point, 1 = beam, 2 = cone
-uniform float radiusMultiplier = 1.0;
-uniform float intensityMultiplier = 1.0;
 
 uniform vec2 windXZ = vec2(0.0, 0.0);
 

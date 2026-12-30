@@ -38,7 +38,7 @@ local sharpnessMax = 0.80 -- slider at 1 = strongly blurred
 -- Smoothing tunables (temporal blend toward live engine coverage)
 local accumUpdateRate = 2 -- update accumulator every N gameframes
 local accumBlendAlpha = 0.18 -- per-update fraction of new coverage; lower = smoother but laggier
-local accumFastBlendCount = 6 -- how many fast updates to do at startup / on ally team change
+local accumFastBlendCount = 6 -- how many fast updates to do on ally team change
 
 local lineColor = { 0.0, 0.0, 0.0 } -- black
 
@@ -47,7 +47,8 @@ local accumShader = nil
 local coverageTex = nil
 local accumTexX, accumTexY = 0, 0
 local pendingUpdates = 0
-local needsClear = true
+local accumulating = false -- coverage is only kept up to date while the lines are drawn
+local coverageStale = true -- replace the coverage instead of blending into it
 local fullScreenQuadVAO = nil
 
 local mapMipScale = 64 -- approx LOS-mip cell size in elmos (8 * 2^losMipLevel with losMipLevel=3)
@@ -87,7 +88,22 @@ local accumShaderSourceCache = {
 	shaderConfig = {},
 }
 
-local function updateAccumulator(count)
+local function setAccumulating(enable)
+	if enable == accumulating then
+		return
+	end
+	accumulating = enable
+	if enable then
+		coverageStale = true
+		widgetHandler:UpdateCallIn("GameFrame")
+		widgetHandler:UpdateCallIn("DrawGenesis")
+	else
+		widgetHandler:RemoveCallIn("GameFrame")
+		widgetHandler:RemoveCallIn("DrawGenesis")
+	end
+end
+
+local function updateAccumulator(count, blendAlpha)
 	if not accumShader or not coverageTex then
 		return
 	end
@@ -96,7 +112,7 @@ local function updateAccumulator(count)
 	gl.DepthTest(false)
 	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 	accumShader:Activate()
-	accumShader:SetUniformFloat("blendAlpha", accumBlendAlpha)
+	accumShader:SetUniformFloat("blendAlpha", blendAlpha)
 	for i = 1, count do
 		gl.RenderToTexture(coverageTex, function()
 			gl.Texture(0, "$info:los")
@@ -152,10 +168,12 @@ function widget:Initialize()
 
 	fullScreenQuadVAO = InstanceVBOTable.fillVAOSlots(InstanceVBOTable.MakeTexRectVAO())
 
-	-- Burst a few quick updates so the accumulator catches up to the current
-	-- coverage state immediately rather than fading in over several seconds.
-	pendingUpdates = accumFastBlendCount
-	needsClear = true
+	-- DrawWorldPreUnit brings these back once the lines are visible
+	widgetHandler:RemoveCallIn("GameFrame")
+	widgetHandler:RemoveCallIn("DrawGenesis")
+	if strength <= 0.001 then
+		widgetHandler:RemoveCallIn("DrawWorldPreUnit")
+	end
 
 	WG.fogdiaglines = {
 		getStrength = function()
@@ -163,6 +181,12 @@ function widget:Initialize()
 		end,
 		setStrength = function(value)
 			strength = math.max(0, math.min(1, value or 0))
+			if strength > 0.001 then
+				widgetHandler:UpdateCallIn("DrawWorldPreUnit")
+			else
+				setAccumulating(false)
+				widgetHandler:RemoveCallIn("DrawWorldPreUnit")
+			end
 		end,
 		-- Blurriness slider: 0 = sharp edges, 1 = strongly blurred. Maps linearly
 		-- onto lineSharpness (the smoothstep half-width at each line edge).
@@ -212,14 +236,12 @@ function widget:DrawGenesis()
 	if not coverageTex or not accumShader or not fullScreenQuadVAO then
 		return
 	end
-	if needsClear then
-		gl.RenderToTexture(coverageTex, function()
-			gl.Clear(GL.COLOR_BUFFER_BIT, 0, 0, 0, 0)
-		end)
-		needsClear = false
-	end
-	if pendingUpdates > 0 then
-		updateAccumulator(pendingUpdates)
+	if coverageStale then
+		updateAccumulator(1, 1)
+		coverageStale = false
+		pendingUpdates = 0
+	elseif pendingUpdates > 0 then
+		updateAccumulator(pendingUpdates, accumBlendAlpha)
 		pendingUpdates = 0
 	end
 end
@@ -228,7 +250,9 @@ function widget:DrawWorldPreUnit()
 	if not diagShader or not fullScreenQuadVAO or not coverageTex then
 		return
 	end
-	if strength <= 0.001 or spGetMapDrawMode() ~= "los" then
+	local visible = strength > 0.001 and spGetMapDrawMode() == "los"
+	setAccumulating(visible)
+	if not visible or coverageStale then -- the coverage is refreshed in the next DrawGenesis
 		return
 	end
 

@@ -31,6 +31,7 @@ local spGetSpectatingState = Spring.GetSpectatingState
 local spEcho = Spring.Echo
 
 -- Localize frequently used functions
+local CMD_INSERT = CMD.INSERT
 local mathFloor = math.floor
 local mathMin = math.min
 local tableInsert = table.insert
@@ -60,7 +61,7 @@ local buildCommands = {}
 local unitBuildCommands = {}
 local commandIdToCreatedUnitIdMap = {}
 local createdUnitIdToCommandIdMap = {}
-local unitsAwaitingCommandProcessing = {}
+local unitsAwaitingCommandProcessing = {} ---@type table<UnitID, number>
 local pendingTeamChanges = {}
 local buildersList = {}
 local lastQueueDepth = {}
@@ -571,14 +572,34 @@ function widget:PlayerChanged(playerId)
 	end
 end
 
-function widget:UnitCommand(unitId, unitDefId, unitTeam, cmdId)
+function widget:UnitCommand(unitId, unitDefId, unitTeam, cmdId, cmdParams)
 	if buildersList[unitDefId] then
+		if cmdId == CMD_INSERT then
+			cmdId = cmdParams[2] or cmdId
+		end
 		-- Only queue for processing if it's a build command (cmdId < 0)
 		-- or the builder currently has tracked build commands (non-build
 		-- commands can remove/reorder queued builds)
 		if cmdId < 0 or unitBuildCommands[unitId] then
+			-- A following CMD.REMOVE must not postpone a refresh requested by UnitCmdDone.
+			local pending = unitsAwaitingCommandProcessing[unitId]
+			if pending and pending <= elapsedSeconds then
+				return
+			end
 			unitsAwaitingCommandProcessing[unitId] = elapsedSeconds + COMMAND_PROCESSING_DELAY
 		end
+	end
+end
+
+function widget:UnitCmdDone(unitId, _, _, cmdId, params)
+	if cmdId >= 0 or not unitBuildCommands[unitId] or not params[1] or not params[3] then
+		return
+	end
+	-- A builder assisting an offset nanoframe never gets a UnitCreated at its requested position.
+	local commandId = generateId(-cmdId, mathFloor(params[1]), mathFloor(params[3]))
+	local command = buildCommands[commandId]
+	if command and not command.isCreated and command.builderIds[unitId] then
+		unitsAwaitingCommandProcessing[unitId] = elapsedSeconds
 	end
 end
 

@@ -90,14 +90,15 @@ function BlueprintSubLogic.generateEquivalentUnits()
 		equivalentUnits[k] = nil
 	end
 	local mappingCount = 0
-	for _, sideUnits in pairs(categoryUnits) do
+	for categoryName, sideUnits in pairs(categoryUnits) do
 		local sideCount = 0
 		for _ in pairs(sideUnits) do
 			sideCount = sideCount + 1
 		end
 		if sideCount > 1 then
 			for fromSide, fromUnit in pairs(sideUnits) do
-				if fromUnit then
+				-- a unit listed in more categories takes its equivalents from its own one
+				if fromUnit and BlueprintSubLogic.unitCategories[fromUnit:lower()] == categoryName then
 					local lowerFromUnit = fromUnit:lower()
 					if not equivalentUnits[lowerFromUnit] then
 						equivalentUnits[lowerFromUnit] = {}
@@ -396,6 +397,27 @@ function BlueprintSubLogic.getEquivalentUnitDefID(originalUnitDefID, targetSide)
 	local substitutedName = _getActualSubstitutedUnitName(originalUnitDef.name, targetSide)
 	local result = unitNameToDefIDMap[substitutedName:lower()]
 	return result or originalUnitDefID
+end
+
+---The equivalent of a unit that is not in this game (e.g. a Legion one without the Legion faction), from the
+---first side that has one. Cortex goes first: Armada has no armed extractor of its own, so going through
+---armmoho would lose cormexp for a Cortex builder.
+---@param unitName string
+---@return integer? unitDefID
+function BlueprintSubLogic.getAvailableEquivalentDefID(unitName)
+	local buildingData = unitName and BlueprintSubLogic.MasterBuildingData[unitName:lower()]
+	if not buildingData then
+		return nil
+	end
+	local SIDES = BlueprintSubLogic.SIDES
+	for _, side in ipairs({ SIDES.CORTEX, SIDES.ARMADA, SIDES.LEGION }) do
+		local equivalentName = buildingData.equivalents[side]
+		local unitDefID = equivalentName and unitNameToDefIDMap[equivalentName]
+		if unitDefID then
+			return unitDefID
+		end
+	end
+	return nil
 end
 
 function BlueprintSubLogic.processBlueprintSubstitution(originalBlueprint, targetSide)

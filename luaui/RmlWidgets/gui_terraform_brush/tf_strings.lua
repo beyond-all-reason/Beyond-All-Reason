@@ -261,6 +261,10 @@ local STRINGS = {
 	renameTeamUnavailable = "This project is only in the team library, and Team Sync cannot change it right now.",
 	renameExists = "A project named '%{name}' is already in this folder.",
 	renameFailed = "Could not rename '%{name}'. See the console for the reason.",
+	stripSaveKept = "kept as last saved: %{list}",
+	stripSaveMissed = "not saved: %{list}",
+	stripSaveReplaced = "older %{list} copied to _replaced",
+	stripSaveLeft = "earlier %{list} only in the old project",
 	stripUploadFailed = "Upload failed. See Projects.",
 	helper_error = "Helper encountered a filesystem or data error. Local originals were preserved; inspect helper storage before retrying.",
 	-- FILE > EXPORT MAP (tf_export.lua)

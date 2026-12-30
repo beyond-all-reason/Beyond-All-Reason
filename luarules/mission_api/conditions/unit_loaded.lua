@@ -16,12 +16,12 @@ return {
 		requiresOneOf = { 'passengerName', 'passengerDefName' },
 	},
 	callins = {
-		UnitLoaded = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, transportID, transportDefID)
+		UnitLoaded = function(condition, context, unitID, unitDefID, unitTeam, transportID, transportDefID)
 			if not UnitDefs[transportDefID].isTransport then
 				return
 			end
 
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			if parameters.passengerName and not context.DoesUnitHaveName(unitID, parameters.passengerName) then
 				return
 			end
@@ -37,7 +37,7 @@ return {
 			if parameters.transportDefName and parameters.transportDefName ~= UnitDefs[transportDefID].name then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

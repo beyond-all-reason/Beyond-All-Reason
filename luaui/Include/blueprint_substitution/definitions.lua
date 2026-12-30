@@ -32,8 +32,10 @@ local function DefCat(enumKey, unitTable) -- Made local to definitions.lua
 	DefinitionsModule.UNIT_CATEGORIES[enumKey] = enumKey
 	DefinitionsModule.categoryUnits[enumKey] = unitTable
 
+	-- A unit belongs to the first category that lists it. Later ones only make it a target for their other
+	-- sides (cormexp becomes armmoho, but armmoho becomes cormoho).
 	for _, unitName in pairs(unitTable) do -- side variable isn't used here
-		if unitName then
+		if unitName and not DefinitionsModule.unitCategories[unitName:lower()] then
 			DefinitionsModule.unitCategories[unitName:lower()] = enumKey
 		end
 	end
@@ -62,7 +64,6 @@ function DefinitionsModule.defineUnitCategories()
 		"ADVANCED_EXPLOITER",
 		{ [SIDES.ARMADA] = "armmoho", [SIDES.CORTEX] = "cormexp", [SIDES.LEGION] = "legmohocon" }
 	)
-	DefCat("UW_EXTRACTOR", { [SIDES.ARMADA] = "armuwmex", [SIDES.CORTEX] = "coruwmex" })
 	DefCat(
 		"ADVANCED_UW_EXTRACTOR",
 		{ [SIDES.ARMADA] = "armuwmme", [SIDES.CORTEX] = "coruwmme", [SIDES.LEGION] = "leganavalmex" }
@@ -70,15 +71,11 @@ function DefinitionsModule.defineUnitCategories()
 	DefCat("METAL_STORAGE", { [SIDES.ARMADA] = "armmstor", [SIDES.CORTEX] = "cormstor", [SIDES.LEGION] = "legmstor" })
 	DefCat(
 		"ADVANCED_METAL_STORAGE",
-		{ [SIDES.ARMADA] = "armuwadvms", [SIDES.CORTEX] = "coramstor", [SIDES.LEGION] = "legamstor" }
+		{ [SIDES.ARMADA] = "armuwadvms", [SIDES.CORTEX] = "coruwadvms", [SIDES.LEGION] = "legamstor" }
 	)
 	DefCat(
 		"UW_METAL_STORAGE",
 		{ [SIDES.ARMADA] = "armuwms", [SIDES.CORTEX] = "coruwms", [SIDES.LEGION] = "leguwmstore" }
-	)
-	DefCat(
-		"UW_ADVANCED_METAL_STORAGE",
-		{ [SIDES.ARMADA] = "armuwadvms", [SIDES.CORTEX] = "coruwadvms", [SIDES.LEGION] = "legamstor" }
 	)
 
 	-- Energy buildings
@@ -104,8 +101,11 @@ function DefinitionsModule.defineUnitCategories()
 		"UW_FUSION",
 		{ [SIDES.ARMADA] = "armuwfus", [SIDES.CORTEX] = "coruwfus", [SIDES.LEGION] = "leganavalfusion" }
 	)
-	DefCat("GEOTHERMAL", { [SIDES.ARMADA] = "armageo", [SIDES.CORTEX] = "corbhmth", [SIDES.LEGION] = "leggeo" })
-	DefCat("ADVANCED_GEO", { [SIDES.ARMADA] = "armgmm", [SIDES.CORTEX] = "corgmm" })
+	DefCat("GEOTHERMAL", { [SIDES.ARMADA] = "armgeo", [SIDES.CORTEX] = "corgeo", [SIDES.LEGION] = "leggeo" })
+	DefCat("ADVANCED_GEO", { [SIDES.ARMADA] = "armageo", [SIDES.CORTEX] = "corageo", [SIDES.LEGION] = "legageo" })
+	DefCat("SAFE_GEO", { [SIDES.ARMADA] = "armgmm", [SIDES.CORTEX] = "corageo", [SIDES.LEGION] = "legageo" })
+	DefCat("ARMED_GEO", { [SIDES.ARMADA] = "armageo", [SIDES.CORTEX] = "corbhmth", [SIDES.LEGION] = "legageo" })
+	DefCat("UW_GEO", { [SIDES.ARMADA] = "armuwgeo", [SIDES.CORTEX] = "coruwgeo", [SIDES.LEGION] = "leguwgeo" })
 	DefCat(
 		"UW_ADV_GEO",
 		{ [SIDES.ARMADA] = "armuwageo", [SIDES.CORTEX] = "coruwageo", [SIDES.LEGION] = "leganavaladvgeo" }
@@ -113,20 +113,21 @@ function DefinitionsModule.defineUnitCategories()
 	DefCat("ENERGY_STORAGE", { [SIDES.ARMADA] = "armestor", [SIDES.CORTEX] = "corestor", [SIDES.LEGION] = "legestor" })
 	DefCat(
 		"ADVANCED_ENERGY_STORAGE",
-		{ [SIDES.ARMADA] = "armuwadves", [SIDES.CORTEX] = "coradvestore", [SIDES.LEGION] = "legadvestore" }
+		{ [SIDES.ARMADA] = "armuwadves", [SIDES.CORTEX] = "coruwadves", [SIDES.LEGION] = "legadvestore" }
 	)
 	DefCat(
 		"UW_ENERGY_STORAGE",
 		{ [SIDES.ARMADA] = "armuwes", [SIDES.CORTEX] = "coruwes", [SIDES.LEGION] = "leguwestore" }
 	)
-	DefCat(
-		"UW_ADVANCED_ENERGY_STORAGE",
-		{ [SIDES.ARMADA] = "armuwadves", [SIDES.CORTEX] = "coruwadves", [SIDES.LEGION] = "legadvestore" }
-	)
 
 	-- Factory buildings
 	DefCat("BOT_LAB", { [SIDES.ARMADA] = "armlab", [SIDES.CORTEX] = "corlab", [SIDES.LEGION] = "leglab" })
 	DefCat("VEHICLE_PLANT", { [SIDES.ARMADA] = "armvp", [SIDES.CORTEX] = "corvp", [SIDES.LEGION] = "legvp" })
+	DefCat("ADVANCED_BOT_LAB", { [SIDES.ARMADA] = "armalab", [SIDES.CORTEX] = "coralab", [SIDES.LEGION] = "legalab" })
+	DefCat(
+		"ADVANCED_VEHICLE_PLANT",
+		{ [SIDES.ARMADA] = "armavp", [SIDES.CORTEX] = "coravp", [SIDES.LEGION] = "legavp" }
+	)
 	DefCat("AIRCRAFT_PLANT", { [SIDES.ARMADA] = "armap", [SIDES.CORTEX] = "corap", [SIDES.LEGION] = "legap" })
 	DefCat(
 		"ADVANCED_AIRCRAFT_PLANT",
@@ -185,7 +186,6 @@ function DefinitionsModule.defineUnitCategories()
 		"ADV_TORPEDO",
 		{ [SIDES.ARMADA] = "armatl", [SIDES.CORTEX] = "coratl", [SIDES.LEGION] = "leganavaltorpturret" }
 	)
-	DefCat("OFFSHORE_TORPEDO", { [SIDES.ARMADA] = "armptl", [SIDES.CORTEX] = "corptl" })
 	DefCat("ARTILLERY", { [SIDES.ARMADA] = "armguard", [SIDES.CORTEX] = "corpun", [SIDES.LEGION] = "legcluster" })
 	DefCat(
 		"LONG_RANGE_PLASMA_CANNON",
@@ -215,11 +215,16 @@ function DefinitionsModule.defineUnitCategories()
 		"MEDIUM_RANGE_MISSILE",
 		{ [SIDES.ARMADA] = "armemp", [SIDES.CORTEX] = "cortron", [SIDES.LEGION] = "legperdition" }
 	)
+	DefCat("FLOATING_AA_BATTERY", { [SIDES.ARMADA] = "armfrock", [SIDES.CORTEX] = "corfrock" })
+	DefCat("LIGHT_MINE", { [SIDES.ARMADA] = "armmine1", [SIDES.CORTEX] = "cormine1", [SIDES.LEGION] = "legmine1" })
+	DefCat("MEDIUM_MINE", { [SIDES.ARMADA] = "armmine2", [SIDES.CORTEX] = "cormine2", [SIDES.LEGION] = "legmine2" })
+	DefCat("HEAVY_MINE", { [SIDES.ARMADA] = "armmine3", [SIDES.CORTEX] = "cormine3", [SIDES.LEGION] = "legmine3" })
+	-- Legion builds the Cortex naval mine
+	DefCat("NAVAL_MINE", { [SIDES.ARMADA] = "armfmine3", [SIDES.CORTEX] = "corfmine3", [SIDES.LEGION] = "corfmine3" })
 
 	-- Intel and special buildings
 	DefCat("RADAR", { [SIDES.ARMADA] = "armrad", [SIDES.CORTEX] = "corrad", [SIDES.LEGION] = "legrad" })
 	DefCat("ADVANCED_RADAR", { [SIDES.ARMADA] = "armarad", [SIDES.CORTEX] = "corarad", [SIDES.LEGION] = "legarad" })
-	DefCat("ADV_RADAR", { [SIDES.ARMADA] = "armarad", [SIDES.CORTEX] = "corarad", [SIDES.LEGION] = "legarad" })
 	DefCat("JAMMER", { [SIDES.ARMADA] = "armjamt", [SIDES.CORTEX] = "corjamt", [SIDES.LEGION] = "legjam" })
 	DefCat("ADVANCED_JAMMER", { [SIDES.ARMADA] = "armveil", [SIDES.CORTEX] = "corshroud", [SIDES.LEGION] = "legajam" })
 	DefCat("SONAR", { [SIDES.ARMADA] = "armsonar", [SIDES.CORTEX] = "corsonar" })
@@ -240,7 +245,7 @@ function DefinitionsModule.defineUnitCategories()
 		"ADV_NANO_TOWER",
 		{ [SIDES.ARMADA] = "armnanotct2", [SIDES.CORTEX] = "cornanotct2", [SIDES.LEGION] = "legnanotct2" }
 	)
-	DefCat("STEALTH_DETECTION", { [SIDES.ARMADA] = "armrsd", [SIDES.CORTEX] = "corrsd", [SIDES.LEGION] = "legsd" })
+	DefCat("STEALTH_DETECTION", { [SIDES.ARMADA] = "armsd", [SIDES.CORTEX] = "corsd", [SIDES.LEGION] = "legsd" })
 	DefCat("PINPOINTER", { [SIDES.ARMADA] = "armtarg", [SIDES.CORTEX] = "cortarg", [SIDES.LEGION] = "legtarg" })
 	DefCat(
 		"FLOATING_PINPOINTER",

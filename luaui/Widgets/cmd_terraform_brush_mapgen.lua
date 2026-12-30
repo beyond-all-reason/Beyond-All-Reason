@@ -25,28 +25,12 @@ local sqrt = math.sqrt
 local sin = math.sin
 local min = math.min
 local max = math.max
+local clamp = math.clamp
+local lerp = math.mix
 
 -- ---------------------------------------------------------------------------
 -- Small helpers
 -- ---------------------------------------------------------------------------
-
----@param v number
----@param lo number
----@param hi number
----@return number
-local function clamp(v, lo, hi)
-	if v < lo then
-		return lo
-	elseif v > hi then
-		return hi
-	else
-		return v
-	end
-end
-
-local function lerp(a, b, t)
-	return a + (b - a) * t
-end
 
 -- Smoothstep in [0,1] over [e0,e1].
 local function smoothstep(e0, e1, x)

@@ -18,6 +18,9 @@ describe("mission_api.actions.follow_camera", function()
 		Builders.MissionApi
 			.new()
 			:WithModule("Camera", {
+				StartCameraAction = function()
+					return 1
+				end,
 				BuildTarget = function(unitName, position)
 					return { unitName = unitName, position = position }
 				end,
@@ -77,6 +80,7 @@ describe("mission_api.actions.follow_camera", function()
 			{
 				"MissionCameraFollow",
 				{
+					cameraActionID = 1,
 					target = { unitName = "hero" },
 					distance = 500,
 					pitch = 30,
@@ -101,6 +105,9 @@ describe("mission_api.actions.follow_camera", function()
 	it("leaves optional settings to the widget", function()
 		action.actionFunction(nil, { x = 1, y = 2, z = 3 })
 
-		assert.are.same({ { "MissionCameraFollow", { target = { position = { x = 1, y = 2, z = 3 } } } } }, sent)
+		assert.are.same(
+			{ { "MissionCameraFollow", { cameraActionID = 1, target = { position = { x = 1, y = 2, z = 3 } } } } },
+			sent
+		)
 	end)
 end)

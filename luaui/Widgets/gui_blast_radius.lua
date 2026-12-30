@@ -29,6 +29,7 @@ local aoeTag = "damageAreaOfEffect"
 
 local lastColorChangeTime = 0.0
 local selfdCycleDir = false
+local expCycleDir = false
 local selfdCycleTime = 0.3
 local expCycleTime = 0.5
 
@@ -65,6 +66,7 @@ local spIsSphereInView = Spring.IsSphereInView
 local spGetGroundHeight = Spring.GetGroundHeight
 
 local font, chobbyInterface
+local selfdLabel, explodeLabel
 
 -- Pre-cached blast data per unitDefID (computed once, static)
 local blastDataCache = {}
@@ -84,8 +86,8 @@ for udid, udef in pairs(udefTab) do
 			explodeFontSize = sqrt(eRadius),
 			sameRadius = sameRadius,
 			hasBoth = true,
-			label = sameRadius and (weapTab[selfdWep.id].damages[0] .. " / " .. weapTab[explodeWep.id].damages[0])
-				or "SELF-D",
+			damageLabel = sameRadius
+				and (weapTab[selfdWep.id].damages[0] .. " / " .. weapTab[explodeWep.id].damages[0]),
 		}
 	elseif explodeWep then
 		blastDataCache[udid] = {
@@ -98,6 +100,12 @@ end
 
 function widget:Initialize()
 	widget:ViewResize()
+	widget:LanguageChanged()
+end
+
+function widget:LanguageChanged()
+	selfdLabel = BAR.I18N("ui.blastRadius.selfDestruct")
+	explodeLabel = BAR.I18N("ui.blastRadius.explode")
 end
 
 function widget:ViewResize()
@@ -146,7 +154,6 @@ function ChangeBlastColor()
 		selfdCycleDir = true
 	end
 
-	local expCycleDir
 	if expBlastColor[2] >= 1.0 then
 		expCycleDir = false
 	elseif expBlastColor[2] <= 0.0 then
@@ -214,6 +221,19 @@ function DrawBuildMenuBlastRange()
 	ChangeBlastColor()
 end
 
+-- Buffered text is drawn by font:End() with the matrix of that moment, so it has to end before the matrix is popped
+local function DrawLabel(text, x, y, z, size, options, color)
+	glPushMatrix()
+	glTranslate(x, y, z)
+	glBillboard()
+	font:Begin()
+	font:SetTextColor(color[1], color[2], color[3], 1)
+	font:Print(text, 0.0, 0.0, size, options)
+	font:SetTextColor(1, 1, 1, 1)
+	font:End()
+	glPopMatrix()
+end
+
 function DrawUnitBlastRadius(unitID, data)
 	local x, y, z = spGetUnitPosition(unitID)
 	if not x then
@@ -230,25 +250,16 @@ function DrawUnitBlastRadius(unitID, data)
 	glColor(blastColor[1], blastColor[2], blastColor[3], blastAlphaValue)
 	glDrawGroundCircle(x, y, z, data.selfdRadius, blastCircleDivs)
 
-	glPushMatrix()
-	glTranslate(x - (data.selfdRadius / 1.5), height, z + (data.selfdRadius / 1.5))
-	glBillboard()
-
-	font:Begin()
-	font:Print(data.label, 0.0, 0.0, data.selfdFontSize, "")
-	glPopMatrix()
+	local offset = data.selfdRadius / 1.5
+	DrawLabel(data.damageLabel or selfdLabel, x - offset, height, z + offset, data.selfdFontSize, "", blastColor)
 
 	if not data.sameRadius then
 		glColor(expBlastColor[1], expBlastColor[2], expBlastColor[3], expBlastAlphaValue)
 		glDrawGroundCircle(x, y, z, data.explodeRadius, blastCircleDivs)
 
-		glPushMatrix()
-		glTranslate(x - (data.explodeRadius / 1.6), height, z + (data.explodeRadius / 1.6))
-		glBillboard()
-		font:Print("EXPLODE", 0.0, 0.0, data.explodeFontSize, "cn")
-		glPopMatrix()
+		offset = data.explodeRadius / 1.6
+		DrawLabel(explodeLabel, x - offset, height, z + offset, data.explodeFontSize, "cn", expBlastColor)
 	end
-	font:End()
 end
 
 function DrawBlastRadiusSelectedUnits()

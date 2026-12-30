@@ -22,6 +22,12 @@ local function loadGadget(synced, world)
 			RemoveSyncAction = function(_, name)
 				world.syncActions[name] = nil
 			end,
+			UpdateCallIn = function(_, name)
+				world.callIns[name] = true
+			end,
+			RemoveCallIn = function(_, name)
+				world.callIns[name] = nil
+			end,
 		},
 		BAR = {
 			Utilities = {
@@ -207,6 +213,7 @@ describe("api_game_pause", function()
 				rulesParams = { gamePaused = 0 },
 				commands = {},
 				syncActions = {},
+				callIns = { GameFrame = true },
 			}
 			gadget = loadGadget(false, world)
 			gadget:Initialize()
@@ -343,6 +350,22 @@ describe("api_game_pause", function()
 			gadget:GameFrame(serverFrame - CATCH_UP_FRAMES)
 			gadget:GameFrame(serverFrame - CATCH_UP_FRAMES + 1)
 			assert.same({ "pause 1" }, world.commands)
+		end)
+
+		it("subscribes GameFrame only while catching up", function()
+			assert.is_nil(world.callIns.GameFrame)
+
+			world.gameFrame = 100
+			gadget:GameProgress(100 + CATCH_UP_FRAMES)
+			assert.is_nil(world.callIns.GameFrame)
+
+			gadget:GameProgress(1000)
+			assert.is_true(world.callIns.GameFrame)
+			gadget:GameFrame(1000 - CATCH_UP_FRAMES - 1)
+			assert.is_true(world.callIns.GameFrame)
+
+			gadget:GameFrame(1000 - CATCH_UP_FRAMES)
+			assert.is_nil(world.callIns.GameFrame)
 		end)
 
 		it("sends the pending pause when it becomes the pause controller", function()

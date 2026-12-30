@@ -106,14 +106,7 @@ jobs:
         env:
           HOLIDAY: ${{ matrix.holiday }}
         run: |
-          errors() {
-            grep -aE '\[t=[^]]*\](\[f=-?[0-9]+\])? (\[[^]]+\] )?Error' "$1" \
-              | sed -E 's/^.*\[t=[^]]*\](\[f=-?[0-9]+\])? //; s/0x[0-9a-fA-F]+/0x/g' \
-              | sort -u
-          }
-          errors undated/console.log > "$RUNNER_TEMP/undated_errors.txt"
-          errors tools/headless_testing/testlog/console.log > "$RUNNER_TEMP/errors.txt"
-          comm -13 "$RUNNER_TEMP/undated_errors.txt" "$RUNNER_TEMP/errors.txt" > "$RUNNER_TEMP/new_errors.txt"
+          bash .github/scripts/new_error_lines.sh undated/console.log tools/headless_testing/testlog/console.log > "$RUNNER_TEMP/new_errors.txt"
 
           if [ -s "$RUNNER_TEMP/new_errors.txt" ]; then
             count=$(wc -l < "$RUNNER_TEMP/new_errors.txt")

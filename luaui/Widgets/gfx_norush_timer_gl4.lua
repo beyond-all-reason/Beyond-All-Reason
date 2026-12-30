@@ -33,6 +33,10 @@ local noRushTime = Spring.GetModOptions().norushtimer * 60 * 30
 if noRushTime == 0 then
 	return
 end
+-- Assigned FFA start positions do not follow the startboxes, so game_no_rush_mode.lua restricts nobody there.
+if BAR.Utilities.Gametype.IsFFA() and Game.startPosType ~= 2 then
+	return
+end
 
 local LuaShader = gl.LuaShader
 local InstanceVBOTable = gl.InstanceVBOTable

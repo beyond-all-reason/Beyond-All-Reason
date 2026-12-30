@@ -610,13 +610,11 @@ local function isInsideShape(px, pz, cx, cz, radius, shape, angleDeg, lengthScal
 end
 
 local function getRandomPositionInShape(cx, cz, radius, shape, angleDeg, lengthScale)
-	lengthScale = lengthScale or 1.0
-	local radiusZ = radius * lengthScale
-	local extentMax = max(radius, radiusZ)
+	local extentX, extentZ = BrushShapes.extent(radius, angleDeg, lengthScale)
 	-- Simple rejection sampling
 	for _ = 1, 100 do
-		local rx = cx + (random() * 2 - 1) * extentMax
-		local rz = cz + (random() * 2 - 1) * extentMax
+		local rx = cx + (random() * 2 - 1) * extentX
+		local rz = cz + (random() * 2 - 1) * extentZ
 		if isInsideShape(rx, rz, cx, cz, radius, shape, angleDeg, lengthScale) then
 			return rx, rz
 		end
@@ -672,6 +670,15 @@ local FADE_OUT_SECONDS = 8 -- seconds to ramp from full count down to 0
 -- without piling particles on top of each other.
 local ESTIMATED_PARTICLE_LIFETIME_S = 10 -- conservative CEG lifetime guess
 
+-- The persistent spawners are saved with a map project: it has unsaved changes.
+local function markDirty()
+	---@type table?
+	local mp = WG.MapProject
+	if mp and mp.markDirty then
+		mp.markDirty("weather")
+	end
+end
+
 local function addPersistentSpawner(cegs, cx, cz, radius, count, shape, angleDeg, durationSeconds, cegLifetimeS)
 	local frameRate = Game.gameSpeed
 	local startFrame = GetGameFrame()
@@ -711,6 +718,7 @@ local function addPersistentSpawner(cegs, cx, cz, radius, count, shape, angleDeg
 		spawnCycles = 0,
 		saturationCycles = saturationCycles,
 	}
+	markDirty()
 	return id
 end
 
@@ -723,6 +731,9 @@ local function removePersistentSpawnersInArea(cx, cz, radius, shape, angleDeg, l
 	end
 	for _, id in ipairs(toRemove) do
 		wb.persistentSpawners[id] = nil
+	end
+	if #toRemove > 0 then
+		markDirty()
 	end
 	return #toRemove
 end
@@ -1038,6 +1049,7 @@ local function clearAllPersistent()
 	wb.persistentSpawners = {}
 	wb.nextSpawnerId = 1
 	if count > 0 then
+		markDirty()
 		Echo("[Weather Brush] Cleared " .. count .. " persistent effect(s)")
 	end
 end
@@ -1048,12 +1060,8 @@ end
 local function getPersistentSpawners()
 	local out = {}
 	for _, s in pairs(wb.persistentSpawners) do
-		local cegs = {}
-		for i = 1, #s.cegs do
-			cegs[i] = s.cegs[i]
-		end
 		out[#out + 1] = {
-			cegs = cegs,
+			cegs = table.shallowCopy(s.cegs),
 			x = s.x,
 			z = s.z,
 			radius = s.radius,
@@ -1075,7 +1083,8 @@ end
 -- interval/refreshInterval rather than deriving them from the live cadence.
 -- Fills every runtime field the Update loop reads: a missing one crashes the
 -- widget on the next tick. entry.persistence: -1 = permanent, else seconds left.
-local function addSpawnerRaw(entry)
+-- fromMap: the map's own spawner, not an edit.
+local function addSpawnerRaw(entry, fromMap)
 	if type(entry) ~= "table" or type(entry.cegs) ~= "table" or #entry.cegs == 0 then
 		Echo("[Weather Brush] addSpawnerRaw: entry has no cegs, skipped")
 		return nil
@@ -1114,6 +1123,9 @@ local function addSpawnerRaw(entry)
 		spawnCycles = 0,
 		saturationCycles = max(1, floor(refreshInterval / interval)),
 	}
+	if not fromMap then
+		markDirty()
+	end
 	return id
 end
 
@@ -1426,7 +1438,7 @@ function widget:Initialize()
 	if next(wb.persistentSpawners) == nil and VFS.FileExists(mapFile, VFS.MAP) then
 		local ok, data = pcall(VFS.Include, mapFile, {}, VFS.MAP)
 		for _, s in ipairs(ok and type(data) == "table" and type(data.spawners) == "table" and data.spawners or {}) do
-			addSpawnerRaw(s)
+			addSpawnerRaw(s, true)
 		end
 	end
 end

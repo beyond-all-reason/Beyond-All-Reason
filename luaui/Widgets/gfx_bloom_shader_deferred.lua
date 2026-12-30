@@ -1,6 +1,7 @@
 local isPotatoGpu = false
 local gpuMem = (Platform.gpuMemorySize and Platform.gpuMemorySize or 1000) / 1000
-if Platform ~= nil and Platform.gpuVendor == "Intel" then
+local gpu = VFS.Include("luaui/Include/gpu.lua")
+if gpu.isIntel and gpu.isIntegrated then
 	isPotatoGpu = true
 end
 if gpuMem and gpuMem > 0 and gpuMem < 1800 then
@@ -34,7 +35,8 @@ local dbgDraw = 0 -- draw only the bloom-mask? [0 | 1]
 
 local glowAmplifier = 1.0 -- intensity multiplier on glow source fragments (HDR pipeline -- much lower than the old 8-bit pipeline needed)
 local maxBrightContribution = 0.91 -- per-pixel cap on the bright pass output to prevent fireflies / overwhelming bloom on intense emissive blink frames
-local illumThreshold = 0.1 -- soft-knee threshold for the bright pass (computed from sun lighting)
+local ambientThresholdMult = 0.1 -- how much the unit ambient light counts in the threshold
+local illumThreshold = 0.0 -- soft-knee threshold for the bright pass (computed from sun lighting)
 local kneeWidth = 5 -- width of the soft knee around illumThreshold
 local upsampleRadius = 1.0 -- 3x3 tent filter radius in texels (for mip chain upsample)
 local temporalBlend = 0.55 -- 0 = no smoothing (current frame only), 1 = freeze. ~0.5 kills sub-pixel shimmer of small emissives
@@ -76,6 +78,8 @@ local combineShader = nil
 local historyMixOn = false -- whether upsampleFinalShader's historyMix is temporalBlend (else 0)
 local brightShaderAmplifier = 0.0 -- glowAmplifier value brightShader currently uses
 local glowAmplifierLoc = -1 -- brightShader's fragGlowAmplifier location
+local brightShaderThreshold = 0.0 -- illumThreshold value brightShader currently uses
+local illumThresholdLoc = -1 -- brightShader's illuminationThreshold location
 
 local bloomMips = {} -- array of { tex, fbo, w, h, ix, iy }
 local historyTargets = {} ---@type table<integer, table> ping-pong pair (mip[1] resolution) holding the final bloom, used for temporal smoothing
@@ -121,12 +125,11 @@ local function SetIllumThreshold()
 	local diffuseIntensity = rd * 0.2126 + gd * 0.7152 + bd * 0.0722
 	local specularIntensity = rs * 0.2126 + gs * 0.7152 + bs * 0.0722
 
-	illumThreshold = illumThreshold * (0.7 * ambientIntensity) + (0.4 * diffuseIntensity) + (0.1 * specularIntensity)
-	illumThreshold = math.min(illumThreshold, 0.8)
-
-	illumThreshold = (0.4 + illumThreshold) / 2.1
+	local intensity = ambientThresholdMult * (0.7 * ambientIntensity)
+		+ (0.4 * diffuseIntensity)
+		+ (0.1 * specularIntensity)
+	illumThreshold = (0.4 + math.min(intensity, 0.8)) / 2.1
 end
-SetIllumThreshold()
 
 local function RemoveMe(msg)
 	spEcho(msg)
@@ -595,8 +598,8 @@ local function MakeBloomShaders()
 			modelDepthTex = 2,
 			mapDepthTex = 3,
 		},
-		-- these only change on a rebuild (fragGlowAmplifier also via setBrightness), so bake them in here
-		-- instead of re-uploading them every frame
+		-- these only change on a rebuild (fragGlowAmplifier also via setBrightness, illuminationThreshold also
+		-- with the sun), so bake them in here instead of re-uploading them every frame
 		uniformFloat = {
 			illuminationThreshold = illumThreshold,
 			kneeWidth = kneeWidth,
@@ -612,6 +615,8 @@ local function MakeBloomShaders()
 	end
 	glowAmplifierLoc = brightShader.uniformLocations.fragGlowAmplifier or -1 -- GetUniformLocation needs it active
 	brightShaderAmplifier = glowAmplifier
+	illumThresholdLoc = brightShader.uniformLocations.illuminationThreshold or -1
+	brightShaderThreshold = illumThreshold
 end
 
 -- a full-screen quad; with index and instance buffers attached too, engines without the LuaVAO
@@ -673,10 +678,16 @@ function widget:Initialize()
 		MakeBloomShaders()
 	end
 
+	SetIllumThreshold()
 	MakeBloomShaders()
 	if not CreateRectVAO() then
 		RemoveMe("[BloomShader::Initialize] removing widget, could not create the full-screen quad VAO")
 	end
+end
+
+-- can come many times during a lighting transition: only the number changes here, Bloom uploads it
+function widget:SunChanged()
+	SetIllumThreshold()
 end
 
 function widget:Shutdown()
@@ -727,6 +738,10 @@ local function Bloom()
 	if brightShaderAmplifier ~= glowAmplifier then
 		gl.Uniform(glowAmplifierLoc, glowAmplifier * glowAmplifierMult)
 		brightShaderAmplifier = glowAmplifier
+	end
+	if brightShaderThreshold ~= illumThreshold then
+		gl.Uniform(illumThresholdLoc, illumThreshold)
+		brightShaderThreshold = illumThreshold
 	end
 
 	glTexture(0, "$model_gbuffer_difftex")
@@ -825,16 +840,11 @@ function widget:GetConfigData()
 end
 
 function widget:SetConfigData(data)
-	if data.version and data.version == version then
-		data.version = version
-		if data.glowAmplifier ~= nil then
-			glowAmplifier = data.glowAmplifier
-		end
-		if data.preset ~= nil then
-			preset = data.preset
-			if preset > 3 then
-				preset = 3
-			end
-		end
+	-- the brightness scale differs between versions; the options menu writes its values without one
+	if data.glowAmplifier ~= nil and (data.version == nil or data.version == version) then
+		glowAmplifier = data.glowAmplifier
+	end
+	if data.preset ~= nil then
+		preset = mathMax(1, math.min(#presets, math.floor(data.preset)))
 	end
 end

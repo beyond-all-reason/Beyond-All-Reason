@@ -33,6 +33,7 @@ local QUICK_START_COST_METAL = 800 --will be deducted from commander's metal upo
 local READY_REFUNDABLE_BUDGET = 800 -- Budget threshold when players are allowed to "ready" the game
 
 local MIN_OVERRIDE_BUILD_RANGE = 200
+local TRAVERSABILITY_GRID_MARGIN = 45
 
 local selectedConfig = quickStart.getAmountConfig(modOptions)
 local BUDGET = overrideQuickStartBudget or selectedConfig.budget
@@ -45,7 +46,8 @@ if overridesEnabled then
 end
 local INSTANT_BUILD_RANGE = overrideQuickStartRange or selectedConfig.range
 local BASE_GENERATION_RANGE = selectedConfig.baseGenerationRange
-local TRAVERSABILITY_GRID_GENERATION_RANGE = selectedConfig.traversabilityGridRange
+local TRAVERSABILITY_GRID_GENERATION_RANGE =
+	math.max(selectedConfig.traversabilityGridRange, INSTANT_BUILD_RANGE + TRAVERSABILITY_GRID_MARGIN)
 
 local aestheticCustomCostRound = require("common/aestheticCustomCostRound")
 local customRound = aestheticCustomCostRound.customRound

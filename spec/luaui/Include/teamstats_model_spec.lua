@@ -35,7 +35,7 @@ local function engineEntry(teamID)
 end
 
 -- A model over the stubs, with the window's calls counted and a stand-in for the page and the tables.
----@return table<string, any> model, table<string, integer> calls, table<string, any> page, table<string, any> viewer
+---@return table<string, any> model, table<string, integer> calls, table<string, any> page, table<string, any> viewer, table env
 local function newModel()
 	local viewer = { team = 0, spec = false }
 	local env = SpecEnv.new({
@@ -59,7 +59,7 @@ local function newModel()
 				return { 0, 1, 2 }
 			end,
 			GetTeamColor = function()
-				return 0.5, 0.5, 0.5
+				return viewer.red or 0.5, 0.5, 0.5
 			end,
 			GetGameRulesParam = function() end,
 			GetLocalTeamID = function()
@@ -90,6 +90,12 @@ local function newModel()
 			PlaySoundFile = function() end,
 			GetModOptions = function()
 				return { teamcolors_anonymous_mode = "disabled" }
+			end,
+			GetKeyCode = function(name)
+				return name
+			end,
+			GetTimer = function()
+				return 0
 			end,
 			GetConfigInt = function(_, default)
 				return default
@@ -124,6 +130,11 @@ local function newModel()
 		widgetHandler = {},
 		includes = {
 			["mapinfo.lua"] = {},
+			["luaui/Include/graph.lua"] = {
+				new = function()
+					return {}
+				end,
+			},
 			["luaui/Include/teamstats_store.lua"] = {
 				new = function()
 					return {
@@ -182,7 +193,7 @@ local function newModel()
 		setConfig = function() end,
 	}
 	model.attach(page, tables)
-	return model, calls, page, viewer
+	return model, calls, page, viewer, env
 end
 
 describe("teamstats model", function()
@@ -388,4 +399,123 @@ describe("teamstats model", function()
 		assert.equals(0, model.handover.played)
 		assert.equals(0, model.allies.me.id)
 	end)
+
+	it("renews the teams' colours after game over and leaves their numbers", function()
+		model.gameOver()
+		local team, before = model.allies[2].teams[1], calls.invalidate
+		local stats, nameColor = team.stats, team.nameColor
+		model.renewColors()
+		assert.equals(before, calls.invalidate)
+		assert.is_nil(calls.dropLists)
+
+		viewer.red = 1
+		model.renewColors()
+		assert.same({ 1, 0.5, 0.5, 0.9 }, team.accent)
+		assert.are_not.equal(nameColor, team.nameColor)
+		assert.equals(team, model.allies[2].teams[1])
+		assert.equals(stats, team.stats)
+		assert.equals(before + 1, calls.invalidate)
+		assert.equals(1, calls.dropLists)
+	end)
+
+	-- The two shapes a widget's handler has, over one text owner: the proxy of a plain widget, whose OwnText
+	-- refuses even the owner, and the real handler of one with handler = true.
+	for _, handlerTrue in ipairs({ false, true }) do
+		describe(handlerTrue and "naming on the real handler" or "naming on a widget's proxy", function()
+			local WIDGET, OTHER = {}, {}
+			local handler, graphs, renamed, held
+
+			before_each(function()
+				local env
+				model, calls, page, viewer, env = newModel()
+				model.loadLabels()
+				handler, renamed, held = {}, nil, {}
+				env.Spring.GetPressedKeys = function()
+					return held
+				end
+				env.Spring.SDLStartTextInput = function()
+					calls.sdlStart = (calls.sdlStart or 0) + 1
+				end
+				env.Spring.SDLStopTextInput = function()
+					calls.sdlStop = (calls.sdlStop or 0) + 1
+				end
+				model.view.ownText = function()
+					if handler.textOwner then
+						return handlerTrue and handler.textOwner == WIDGET
+					end
+					handler.textOwner = WIDGET
+					return true
+				end
+				model.view.disownText = function()
+					if handler.textOwner ~= WIDGET then
+						return false
+					end
+					handler.textOwner = nil
+					return true
+				end
+				graphs = SpecEnv.include(env, "luaui/Include/teamstats_graphs.lua").new(model.pageContext({
+					look = {},
+					metrics = {},
+					colors = {},
+					draw = {},
+				}))
+				graphs.startNaming("table", "Old", function(name)
+					renamed = name
+				end)
+			end)
+
+			it("holds the text while a name is typed, and lets go when it is kept", function()
+				assert.is_not_nil(graphs.naming)
+				assert.equals(WIDGET, handler.textOwner)
+				assert.equals(1, calls.sdlStart)
+				assert.is_true(graphs.namingText("x"))
+				graphs.stopNaming(true)
+				assert.equals("x", renamed)
+				assert.is_nil(handler.textOwner)
+				assert.equals(1, calls.sdlStop)
+			end)
+
+			it("lets go when the name is given up", function()
+				graphs.namingText("x")
+				graphs.stopNaming(false)
+				assert.is_nil(renamed)
+				assert.is_nil(handler.textOwner)
+				assert.equals(1, calls.sdlStop)
+			end)
+
+			it("does not start while another widget holds the text", function()
+				graphs.stopNaming(false)
+				handler.textOwner = OTHER
+				graphs.startNaming("table", "Old")
+				assert.is_nil(graphs.naming)
+				assert.equals(OTHER, handler.textOwner)
+				assert.equals(1, calls.sdlStart)
+				assert.equals(1, calls.sdlStop)
+			end)
+
+			it("leaves the typing to a widget that took it over", function()
+				handler.textOwner = OTHER
+				graphs.stopNaming(true)
+				assert.equals(OTHER, handler.textOwner)
+				assert.is_nil(calls.sdlStop)
+			end)
+
+			it("keeps the first name when a second is started over it", function()
+				graphs.namingText("x")
+				graphs.startNaming("other", "Other")
+				assert.equals("x", renamed)
+				assert.equals("other", graphs.naming.key)
+				assert.equals(WIDGET, handler.textOwner)
+			end)
+
+			it("leaves the keybinds one release of a key held since before the naming", function()
+				graphs.stopNaming(false)
+				held = { [97] = true, a = true }
+				graphs.startNaming("table", "Old")
+				assert.is_true(model.releaseGoesThrough(97))
+				assert.is_false(model.releaseGoesThrough(97))
+				assert.is_false(model.releaseGoesThrough(98))
+			end)
+		end)
+	end
 end)

@@ -258,6 +258,15 @@ local undoHistory = {}
 ---@field redo table<integer, table>
 ---@field pending table?
 local boxUndo = { redo = {} }
+-- Tells the open map project it has unsaved changes. On this table: no room for another file-level local.
+---@param source "startboxes"? the start positions when nil
+function boxUndo.markDirty(source)
+	---@type table?
+	local mp = WG.MapProject
+	if mp and mp.markDirty then
+		mp.markDirty(source or "startpos")
+	end
+end
 -- Override-modoption export. Libs load on first use (a button press), not at include time.
 local boxExport = {}
 
@@ -492,13 +501,14 @@ local function isPlaceableForCommander(x, z)
 	return getGroundSlopeAt(x, z) <= getCommanderMaxSlope()
 end
 
-local function addPosition(x, z, allyTeam, teamSlot)
+---@param anySlope boolean? keep it on ground too steep for a commander: a saved position is never dropped
+local function addPosition(x, z, allyTeam, teamSlot, anySlope)
 	if #positions >= MAX_POSITIONS then
 		return false
 	end
 	x, z = clampToMap(x, z)
 	-- Reject ground too steep for the commander to spawn on.
-	if not isPlaceableForCommander(x, z) then
+	if not anySlope and not isPlaceableForCommander(x, z) then
 		Echo(
 			"[StartPos Tool] Skipped: slope exceeds commander tolerance at ("
 				.. math_floor(x)
@@ -587,6 +597,7 @@ function roleConfig.cyclePositionRole(idx, direction, roleOptions)
 		return nil
 	end
 	pos.role = RoleCycle.nextRole(pos.role, direction, roleOptions or roleConfig.options)
+	boxUndo.markDirty()
 	return pos.role
 end
 
@@ -613,6 +624,7 @@ local function removeNearestPosition(wx, wz)
 		-- Undoable: the entry keeps the position itself and puts it back at the same index.
 		undoHistory[#undoHistory + 1] = { mode = subMode, op = "remove", pos = positions[bestIdx], idx = bestIdx }
 		removePosition(bestIdx)
+		boxUndo.markDirty()
 		return true
 	end
 	return false
@@ -633,6 +645,9 @@ local function findNearestPosition(wx, wz)
 end
 
 local function clearAllPositions()
+	if #positions > 0 then
+		boxUndo.markDirty()
+	end
 	positions = {}
 	nextAllyTeam = 1
 	nextTeamSlot = 1
@@ -647,6 +662,7 @@ local function recordPlacement(prevCount, prevNext, prevNextSlot)
 		placed[#placed + 1] = positions[i]
 	end
 	if #placed > 0 then
+		boxUndo.markDirty()
 		undoHistory[#undoHistory + 1] = {
 			-- RANDOM through the WG API can run in any submode; "startbox" entries are box edits.
 			mode = subMode ~= "startbox" and subMode or "shape",
@@ -681,6 +697,7 @@ local function undoPlacement(entry)
 	end
 	nextAllyTeam = entry.prevNextAllyTeam or 1
 	nextTeamSlot = entry.prevNextTeamSlot or 1
+	boxUndo.markDirty()
 end
 
 -- Shape placement spreads evenly over every allyTeam x teamSlot pair, so a 4-ally, 2-team
@@ -957,6 +974,9 @@ local function clearAllStartboxes()
 	strengthEdit.selBox = nil
 	strengthEdit.selVert = nil
 	strengthEdit.dragging = false
+	if #startboxes > 0 then
+		boxUndo.markDirty("startboxes")
+	end
 	for i = 1, #startboxes do
 		freeBoxFillList(startboxes[i])
 	end
@@ -1015,6 +1035,7 @@ function boxUndo.push(op, idx, box)
 		box = boxUndo.snap(box),
 	}
 	boxUndo.redo = {}
+	boxUndo.markDirty("startboxes")
 end
 
 -- A drag fires MouseMove continuously, so the snapshot is taken once on press and only
@@ -1053,6 +1074,7 @@ function boxUndo.commit()
 		box = pend.box,
 	}
 	boxUndo.redo = {}
+	boxUndo.markDirty("startboxes")
 end
 
 -- Applies one entry and returns its mirror, so undo and redo share this and the caller just
@@ -1284,23 +1306,7 @@ local function findNearestBoxVertex(wx, wz)
 end
 
 -- Crossing-number point-in-polygon test on the XZ plane, for any box kind's vertex list.
----@return boolean
-local function pointInPolygon(wx, wz, verts)
-	local n = verts and #verts or 0
-	if n < 3 then
-		return false
-	end
-	local inside = false
-	local j = n
-	for i = 1, n do
-		local vi, vj = verts[i], verts[j]
-		if ((vi.z > wz) ~= (vj.z > wz)) and (wx < (vj.x - vi.x) * (wz - vi.z) / ((vj.z - vi.z) + 1e-9) + vi.x) then
-			inside = not inside
-		end
-		j = i
-	end
-	return inside
-end
+local pointInPolygon = require("common/lib_polygon").PointInPolygonXZ
 
 -- Topmost box containing (wx, wz), for body drag. Reverse order: the newest box draws on top.
 local function findBoxContaining(wx, wz)
@@ -1659,10 +1665,11 @@ local function loadStartPositions(name, explicitPath)
 	if ok and data then
 		clearAllPositions() -- also clears undoHistory, so a load is a clean slate
 		for i, pos in ipairs(data) do
-			if addPosition(pos.x, pos.z, pos.allyTeam or i, pos.teamSlot or 1) and pos.role then
+			if addPosition(pos.x, pos.z, pos.allyTeam or i, pos.teamSlot or 1, true) and pos.role then
 				positions[#positions].role = pos.role
 			end
 		end
+		boxUndo.markDirty()
 		Echo("[StartPos Tool] Loaded start positions from: " .. filename)
 		return true
 	else
@@ -1875,6 +1882,7 @@ local function loadStartboxes(name, explicitPath)
 			end
 		end
 		renumberBoxAllyTeams()
+		boxUndo.markDirty("startboxes")
 		Echo("[StartPos Tool] Loaded startboxes from: " .. filename)
 		return true
 	else
@@ -2596,6 +2604,7 @@ function widget:MouseRelease(mx, my, button)
 				z = dragFrom.z,
 				y = dragFrom.y,
 			}
+			boxUndo.markDirty()
 		end
 		dragFrom = nil
 		dragIdx = nil
@@ -2621,6 +2630,9 @@ function widget:MouseRelease(mx, my, button)
 			invalidateBoxFill(startboxes[pendingFillRebuildIdx])
 		end
 		pendingFillRebuildIdx = nil
+		if isDraggingBox then
+			boxUndo.markDirty("startboxes") -- edge and body drags leave no undo entry
+		end
 		isDraggingBox = false
 		boxDragIdx = nil
 		boxDragBoxIdx = nil
@@ -2801,6 +2813,7 @@ function widget:KeyPress(key, mods, isRepeat)
 			-- Placements take back what they placed and restore the rotation. No redo.
 			undoPlacement(entry)
 		end
+		boxUndo.markDirty(entry.mode == "startbox" and "startboxes" or nil)
 
 		return true
 	end
@@ -3903,7 +3916,13 @@ function widget:Initialize()
 		togglePlacementMode = togglePlacementMode,
 		setStartboxMode = setStartboxMode,
 		clearAllPositions = clearAllPositions,
-		addPosition = addPosition,
+		addPosition = function(...)
+			local added = addPosition(...)
+			if added then
+				boxUndo.markDirty()
+			end
+			return added
+		end,
 		placeRandomPositions = placeRandomPositions,
 		saveStartPositions = saveStartPositions,
 		loadStartPositions = loadStartPositions,
@@ -3934,7 +3953,7 @@ function widget:Initialize()
 			if x and z then
 				-- an export records the side and slot; a legacy map alternates two sides
 				local ally = tonumber(teams[i].allyteam) or (i % 2 + 1)
-				addPosition(x, z, ally, tonumber(teams[i].teamslot) or (math_floor(i / 2) + 1))
+				addPosition(x, z, ally, tonumber(teams[i].teamslot) or (math_floor(i / 2) + 1), true)
 			end
 			i = i + 1
 		end

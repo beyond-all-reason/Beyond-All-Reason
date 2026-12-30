@@ -10,11 +10,12 @@ local function loadRenderer(options)
 		clips = {},
 		stencilBinds = {},
 		stencilTexture = "stencil:1",
-		stencilRequests = 0,
 		width = 1919,
 		height = 1079,
 		framebuffer = "screen",
 		nextResource = 0,
+		cameraY = 1000,
+		cameraDirY = -1,
 	}
 	local function resource()
 		state.nextResource = state.nextResource + 1
@@ -27,7 +28,6 @@ local function loadRenderer(options)
 		end
 	end
 	local function stencil()
-		state.stencilRequests = state.stencilRequests + 1
 		return state.stencilTexture
 	end
 	local env
@@ -150,6 +150,18 @@ local function loadRenderer(options)
 			end,
 			GetDrawFrame = function()
 				return 1
+			end,
+			GetCameraPosition = function()
+				return 0, state.cameraY, 0
+			end,
+			GetCameraDirection = function()
+				return 0, state.cameraDirY, 0
+			end,
+			GetCameraFOV = function()
+				return 45, 73
+			end,
+			GetGroundExtremes = function()
+				return 0, 100, 0, 200
 			end,
 		},
 		widgetHandler = {
@@ -287,6 +299,27 @@ describe("SSAO March rendering restoration", function()
 		assert.are.equal("stencil:restored", state.stencilBinds[#state.stencilBinds])
 		env.widget:Shutdown()
 		env.widget:Shutdown()
+	end)
+
+	it("skips every pass while all units are past the fade distance", function()
+		-- medium fades out at 3000, above the 200 high ground plus 600 of room for units
+		local env, state = loadRenderer({ preset = 2 })
+		local function drawsAt(cameraY, cameraDirY)
+			state.cameraY, state.cameraDirY = cameraY, cameraDirY
+			state.draws = {}
+			env.widget:DrawWorldPreParticles(true, false, false, false)
+			return #state.draws > 0
+		end
+		assert.is_true(drawsAt(3790, -1))
+		assert.is_false(drawsAt(3810, -1))
+		-- tilted, the bottom of the screen comes closer: at 45 degrees up to 1.31 elmo of drop per elmo of depth
+		assert.is_true(drawsAt(3810, -0.7071))
+		assert.is_true(drawsAt(4700, -0.7071))
+		assert.is_false(drawsAt(4750, -0.7071))
+		-- a debug view keeps showing
+		env.WG.ssao.setParameter("DEBUG_BLUR", 1)
+		env.widget:Update(0)
+		assert.is_true(drawsAt(9000, -1))
 	end)
 
 	it("allows Intel Arc without restoring the stronger April AO parameters", function()

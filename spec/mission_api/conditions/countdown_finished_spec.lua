@@ -10,8 +10,8 @@ local onCountdownEnded = countdownFinished.callins.CountdownEnded
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
 describe("mission_api.conditions.countdown_finished", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	it("declares its type and parameters", function()
@@ -23,13 +23,13 @@ describe("mission_api.conditions.countdown_finished", function()
 
 	it("fires when its countdown ends", function()
 		local context = ConditionContextBuilder.new():Build()
-		onCountdownEnded(trigger({ countdownID = "evacuate" }), "t", context, "evacuate")
+		onCountdownEnded(condition({ countdownID = "evacuate" }), context, "evacuate")
 		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("ignores other countdowns ending", function()
 		local context = ConditionContextBuilder.new():Build()
-		onCountdownEnded(trigger({ countdownID = "evacuate" }), "t", context, "other")
+		onCountdownEnded(condition({ countdownID = "evacuate" }), context, "other")
 		assert.are.equal(0, context.timesFired())
 	end)
 end)

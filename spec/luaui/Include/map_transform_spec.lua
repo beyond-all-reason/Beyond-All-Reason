@@ -94,16 +94,16 @@ describe("map transform orientations", function()
 		-- engine heading: 0 = +z = south, 16384 = +x = east. Turning the map a
 		-- quarter clockwise leaves a thing that faced south facing west.
 		local T = MapTransform.new({ rot = 90 }, W, H, H, W)
-		assert.are.equal(49152, T:heading(0))
+		assert.are.equal(-16384, T:heading(0))
 		assert.are.equal(0, T:heading(16384))
 	end)
 
 	it("mirrors headings by silhouette", function()
 		local mx = MapTransform.new({ mirrorX = true }, W, H, W, H)
-		assert.are.equal(49152, mx:heading(16384)) -- east becomes west
+		assert.are.equal(-16384, mx:heading(16384)) -- east becomes west
 		assert.are.equal(0, mx:heading(0)) -- south is on the mirror axis
 		local mz = MapTransform.new({ mirrorZ = true }, W, H, W, H)
-		assert.are.equal(32768, mz:heading(0)) -- south becomes north
+		assert.are.equal(-32768, mz:heading(0)) -- south becomes north
 		assert.are.equal(24576, mz:heading(8192)) -- south-east becomes north-east
 	end)
 

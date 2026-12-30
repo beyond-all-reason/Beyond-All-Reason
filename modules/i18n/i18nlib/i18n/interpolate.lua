@@ -12,10 +12,12 @@ local function interpolateVariables(str, vars)
 	end)
 end
 
--- matches a string of type %<age>.d
+-- matches a string of type %<age>.d; a value that does not fit the format leaves the placeholder raw instead of
+-- crashing (a variable put in by interpolateVariables can hold such a placeholder)
 local function interpolateFormattedVariables(str, vars)
 	return str:gsub("%%<%s*(.-)%s*>%.([cdEefgGiouXxsq])", function(key, formatChar)
-		return string.format("%" .. formatChar, vars[key] or "nil")
+		local ok, formatted = pcall(string.format, "%" .. formatChar, vars[key] or "nil")
+		return ok and formatted or nil
 	end)
 end
 
@@ -27,6 +29,11 @@ local function unescapeDoublePercent(str)
 	return str:gsub(ltDummy, "%%<"):gsub(bracketDummy, "%%{")
 end
 
+-- run through pcall as a whole: unpack itself errors on thousands of args
+local function formatArgs(str, args)
+	return string.format(str, unpack(args))
+end
+
 -- formats remaining positional placeholders (%s, %d, %5d, ...); unconsumed args and lone % render raw instead of crashing
 local function interpolatePositionalVariables(str, vars)
 	if str:find("%%") and not str:find("%%{") and not str:find("%%<") then
@@ -36,7 +43,7 @@ local function interpolatePositionalVariables(str, vars)
 		for i = 1, percentCount do
 			args[i] = vars[i] or vars[tostring(i)] or "nil"
 		end
-		local ok, formatted = pcall(string.format, str, unpack(args))
+		local ok, formatted = pcall(formatArgs, str, args)
 		if ok then
 			str = formatted
 		end

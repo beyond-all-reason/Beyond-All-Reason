@@ -658,6 +658,8 @@ function widget:ViewResize(viewSizeX)
 	if WG.buildmenu then
 		buildmenuBottomPosition = WG.buildmenu.getBottomPosition()
 		buildmenuIsShowing = WG.buildmenu.getIsShowing()
+	else
+		buildmenuBottomPosition = false
 	end
 
 	local omPosX, omPosY, omWidth, omHeight = 0, 0, 0, 0

@@ -422,6 +422,23 @@
 				"action": "factoryguard 1",
 				"label": "actions.unitStates.factoryGuardOn",
 				"description": "commands.factoryguard_tooltip"
+			},
+			{
+				"action": "stateprefs_record",
+				"label": "actions.unitStates.statePrefsRecord",
+				"description": "actions.unitStates.statePrefsRecordDescription",
+				"alwaysModifier": "any"
+			},
+			{
+				"action": "stateprefs_clear",
+				"label": "actions.unitStates.statePrefsClear",
+				"description": "actions.unitStates.statePrefsClearDescription",
+				"alwaysModifier": "any"
+			},
+			{
+				"action": "stateprefs_clearunit",
+				"label": "actions.unitStates.statePrefsClearUnit",
+				"description": "actions.unitStates.statePrefsClearUnitDescription"
 			}
 		]
 	},

@@ -124,14 +124,6 @@ local function readMapTileset()
 	return nil
 end
 
-local function deepCopy(t)
-	local c = {}
-	for k, v in pairs(t) do
-		c[k] = type(v) == "table" and deepCopy(v) or v
-	end
-	return c
-end
-
 -- The handler collects GetConfigData before the shutdown pass, so the map's look would
 -- become the player's saved shader config (and their next editor session's). Pin what
 -- the shader would have saved before the map touched it.
@@ -140,7 +132,7 @@ local function pinShaderConfig()
 		if w.whInfo and w.whInfo.name == OPTIONAL_WIDGETS[1] and w.GetConfigData then
 			local ok, snap = pcall(w.GetConfigData, w)
 			if ok and type(snap) == "table" then
-				snap = deepCopy(snap)
+				snap = table.copy(snap)
 				w.GetConfigData = function()
 					return snap
 				end

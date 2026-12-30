@@ -51,7 +51,7 @@ if gadgetHandler:IsSyncedCode() then
 			if (units[i].frame + 5) == n then
 				Spring.DestroyUnit(units[i].id, false, true)
 			elseif units[i].frame == n then
-				SendToUnsynced("buildicon_unitcreated", units[i].id, units[i].defname)
+				SendToUnsynced("buildicon_unitcreated", units[i].id, units[i].defname, units[i].playerID)
 				new[#new + 1] = units[i]
 			else
 				new[#new + 1] = units[i]
@@ -83,7 +83,8 @@ if gadgetHandler:IsSyncedCode() then
 				local uid = Spring.CreateUnit(cunit.defname, x, y, z, "south", 0) -- FIXME needs to be a non-gaia team if gaia doesn't have its unitlimit assigned
 
 				if uid then
-					units[#units + 1] = { id = uid, defname = cunit.defname, frame = n + cunit.time }
+					units[#units + 1] =
+						{ id = uid, defname = cunit.defname, frame = n + cunit.time, playerID = cunit.playerID }
 					curTeam = cunit.team
 
 					Spring.SetUnitNeutral(uid, true)
@@ -161,8 +162,15 @@ if gadgetHandler:IsSyncedCode() then
 		local sa = msg:find(";", w + 1, true)
 		local shotAngle = tonumber(msg:sub(w + 1, sa - 1))
 
-		createunits[#createunits + 1] =
-			{ defname = defname, team = teamID, move = move, attack = attack, time = wait, shotAngle = shotAngle }
+		createunits[#createunits + 1] = {
+			defname = defname,
+			team = teamID,
+			move = move,
+			attack = attack,
+			time = wait,
+			shotAngle = shotAngle,
+			playerID = playerID,
+		}
 
 		gadget.GameFrame = GameFrame
 		gadgetHandler:UpdateCallIn("GameFrame")
@@ -248,11 +256,6 @@ else
 			mix = 1
 		end
 		return a * (1 - mix) + b * mix
-	end
-
-	local function round(num, idp)
-		local mult = 10 ^ (idp or 0)
-		return math.floor(num * mult + 0.5) / mult
 	end
 
 	--------------------------------------------------------------------------------
@@ -898,7 +901,7 @@ else
 			width, height = width + border * scaleY * 2, height + border * scaleY * 2
 		end
 
-		left, bottom, width, height = round(left), round(bottom), round(width), round(height)
+		left, bottom, width, height = math.round(left), math.round(bottom), math.round(width), math.round(height)
 
 		return left, bottom, width, height
 	end
@@ -990,7 +993,7 @@ else
 		local ac = autoConfigs[udid]
 		local uc = unitConfigs[udid]
 		ac.attempt = (ac.attempt or (1 / 0.99)) * 0.99
-		return CheckBoundings(udid, top, left, bottom, right, ac.scale, round(uc.border * (iconX + iconY) * 0.5))
+		return CheckBoundings(udid, top, left, bottom, right, ac.scale, math.round(uc.border * (iconX + iconY) * 0.5))
 	end
 
 	--------------------------------------------------------------------------------
@@ -1193,6 +1196,9 @@ else
 	local schemes, resolutions, ratios = {}, {}, {}
 
 	local function BuildIcon(cmd, line, words, playerID)
+		if playerID ~= Spring.GetLocalPlayerID() then
+			return false
+		end
 		if not Spring.IsCheatingEnabled() then
 			Spring.Echo("Cheating must be enabled")
 			return false
@@ -1266,7 +1272,10 @@ else
 		gadgetHandler:UpdateCallIn("DrawGenesis")
 	end
 
-	local function UnitCreated(_, uid, defname)
+	local function UnitCreated(_, uid, defname, playerID)
+		if playerID ~= Spring.GetLocalPlayerID() then
+			return
+		end
 		jobsInSynced = jobsInSynced - 1
 
 		local uid, defname = uid, defname

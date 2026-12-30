@@ -255,14 +255,16 @@ else
 	-- A client replaying a backlog would send its pauses to the live game.
 	function gadget:GameProgress(serverFrameNum)
 		serverFrame = serverFrameNum
-		if spGetGameFrame() < serverFrame - CATCH_UP_FRAMES then
+		if not catchingUp and spGetGameFrame() < serverFrame - CATCH_UP_FRAMES then
 			catchingUp = true
+			gadgetHandler:UpdateCallIn("GameFrame")
 		end
 	end
 
 	function gadget:GameFrame(frame)
 		if catchingUp and frame >= serverFrame - CATCH_UP_FRAMES then
 			catchingUp = false
+			gadgetHandler:RemoveCallIn("GameFrame")
 			applyPendingPause()
 		end
 	end
@@ -272,6 +274,7 @@ else
 		controllerID = getPauseControllerID()
 		gadgetHandler:AddSyncAction(SYNCACTION, onGamePause)
 		gadgetHandler:AddSyncAction(MESSAGE_WIDGETS_UNPAUSED, onWidgetsUnpaused)
+		gadgetHandler:RemoveCallIn("GameFrame")
 	end
 
 	function gadget:Shutdown()

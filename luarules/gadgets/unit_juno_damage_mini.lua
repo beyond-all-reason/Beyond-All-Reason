@@ -55,17 +55,12 @@ if gadgetHandler:IsSyncedCode() then
 
 	-- kill appropriate things from initial juno blast --
 
-	local junoWeaponsNames = {
-		legcib_juno_pulse_mini = true,
-	}
-	-- convert unitname -> unitDefID
 	local junoWeapons = {}
-	for name, params in pairs(junoWeaponsNames) do
-		if WeaponDefNames[name] then
-			junoWeapons[WeaponDefNames[name].id] = params
+	for weaponDefID, weaponDef in pairs(WeaponDefs) do
+		if weaponDef.customParams.junotype == "mini" then
+			junoWeapons[weaponDefID] = true
 		end
 	end
-	junoWeaponsNames = nil
 
 	local experienceMod = 0.3
 
@@ -97,10 +92,8 @@ if gadgetHandler:IsSyncedCode() then
 
 	function gadget:Initialize()
 		Spring.SetGameRulesParam("juno_mini_area_denial_radius", radius)
-		if WeaponDefNames.legcib_juno_pulse_mini then
-			gadgetHandler:RegisterExplosion(WeaponDefNames.legcib_juno_pulse_mini.id)
-		else
-			gadgetHandler:RemoveCallIn("Explosion")
+		for weaponDefID in pairs(junoWeapons) do
+			gadgetHandler:RegisterExplosion(weaponDefID)
 		end
 	end
 
@@ -151,7 +144,7 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			else
 				--SendToUnsynced("RemoveFromCenters", counter)
-				table.remove(centers, counter)
+				centers[counter] = nil
 			end
 
 			if

@@ -59,6 +59,7 @@ local cos = math.cos
 local sin = math.sin
 local abs = math.abs
 local pi = math.pi
+local PolygonLib = require("common/lib_polygon")
 local WorldTool = require("luaui/Include/tf_world_tool")
 local format = string.format
 
@@ -169,27 +170,6 @@ local function getSquareCap()
 	return nil
 end
 
--- The gadget's own shape test (isInsideShape in luarules/gadgets/cmd_metal_brush.lua):
--- its hexagon and octagon are not the common/brush_shapes ones.
-local function insideStampShape(dx, dz, radius, shape, angleDeg)
-	if shape == "triangle" then
-		return (BrushShapes.isInside(dx, dz, radius, shape, angleDeg))
-	end
-	local rx, rz = BrushShapes.rotateInv(dx, dz, angleDeg)
-	if shape == "circle" then
-		return math.sqrt(rx * rx + rz * rz) <= radius
-	elseif shape == "square" then
-		return max(abs(rx), abs(rz)) <= radius
-	elseif shape == "hexagon" then
-		local ax, az = abs(rx), abs(rz)
-		return max(ax * 0.866025 + az * 0.5, az) <= radius
-	elseif shape == "octagon" then
-		local ax, az = abs(rx), abs(rz)
-		return max(ax, az, (ax + az) * 0.7071068) <= radius
-	end
-	return false
-end
-
 -- The spot (summed metal / 1000) a stamp centred here can reach, and whether
 -- METAL VALUE is above it. Counts the squares the gadget's applyStamp fills.
 -- nil before the gadget published the cap.
@@ -207,14 +187,15 @@ local function stampReach(cx, cz, radius, shape, angleDeg)
 		local mmX, mmZ = GetMetalMapSize()
 		local halfSq = METAL_SQ * 0.5
 		-- Squares past the spot radius never count, so the box stops there.
-		local r = min(radius, STAMP_SPOT_RAD + METAL_SQ)
+		local extentX, extentZ = BrushShapes.extent(radius, angleDeg)
+		local rx, rz = min(extentX, STAMP_SPOT_RAD + METAL_SQ), min(extentZ, STAMP_SPOT_RAD + METAL_SQ)
 		local spotRadSq = STAMP_SPOT_RAD * STAMP_SPOT_RAD
 		local count = 0
-		for mz = max(0, floor((cz - r) / METAL_SQ)), min(mmZ - 1, floor((cz + r) / METAL_SQ)) do
+		for mz = max(0, floor((cz - rz) / METAL_SQ)), min(mmZ - 1, floor((cz + rz) / METAL_SQ)) do
 			local dz = mz * METAL_SQ + halfSq - cz
-			for mx = max(0, floor((cx - r) / METAL_SQ)), min(mmX - 1, floor((cx + r) / METAL_SQ)) do
+			for mx = max(0, floor((cx - rx) / METAL_SQ)), min(mmX - 1, floor((cx + rx) / METAL_SQ)) do
 				local dx = mx * METAL_SQ + halfSq - cx
-				if dx * dx + dz * dz <= spotRadSq and insideStampShape(dx, dz, radius, shape, angleDeg) then
+				if dx * dx + dz * dz <= spotRadSq and BrushShapes.isInside(dx, dz, radius, shape, angleDeg) then
 					count = count + 1
 				end
 			end
@@ -354,46 +335,6 @@ end
 -- Drawing
 -- ============================================================
 
-local function drawShapeOutline(worldX, worldZ, radius, shape, angleDeg)
-	if shape == "circle" then
-		glBeginEnd(GL_LINE_LOOP, function()
-			for i = 0, CIRCLE_SEGMENTS - 1 do
-				local angle = (i / CIRCLE_SEGMENTS) * 2 * pi
-				local x = worldX + radius * cos(angle)
-				local z = worldZ + radius * sin(angle)
-				glVertex(x, GetGroundHeight(x, z) + 2, z)
-			end
-		end)
-	else
-		local sides = 4
-		if shape == "hexagon" then
-			sides = 6
-		elseif shape == "octagon" then
-			sides = 8
-		elseif shape == "triangle" then
-			sides = 3
-		end
-		-- The gadget's square/hexagon test uses the inradius as `radius`, so offset
-		-- the vertices half a step and scale to the circumradius to match the painted
-		-- area. Octagon and triangle (common/brush_shapes) already use the circumradius.
-		local inradiusShape = shape ~= "octagon" and shape ~= "triangle"
-		local angleOffset = inradiusShape and (pi / sides) or 0
-		local outlineRadius = inradiusShape and (radius / cos(pi / sides)) or radius
-		local angleRad = (angleDeg or 0) * pi / 180
-		local c, s = cos(angleRad), sin(angleRad)
-		glBeginEnd(GL_LINE_LOOP, function()
-			for i = 0, sides - 1 do
-				local a = (i / sides) * 2 * pi + angleOffset
-				local dx0, dz0 = outlineRadius * cos(a), outlineRadius * sin(a)
-				local dx = dx0 * c - dz0 * s
-				local dz = dx0 * s + dz0 * c
-				local x, z = worldX + dx, worldZ + dz
-				glVertex(x, GetGroundHeight(x, z) + 2, z)
-			end
-		end)
-	end
-end
-
 local function drawMetalOverlay(worldX, worldZ, radius)
 	local halfSq = METAL_SQ * 0.5
 	local mxMin = max(0, floor((worldX - radius - METAL_SQ) / METAL_SQ))
@@ -460,16 +401,14 @@ local function drawCursorInfo(worldX, worldZ)
 	local sx, sy = WorldToScreenCoords(worldX, GetGroundHeight(worldX, worldZ), worldZ)
 
 	-- Anchor the readout just below the brush outline, right-aligned to it, so it
-	-- never covers the painted area. 8 samples on the circumradius (square and
-	-- hexagon corners reach past ss.radius) give the screen-space extents at any
+	-- never covers the painted area. 8 samples on the circumradius (square
+	-- corners reach past ss.radius) give the screen-space extents at any
 	-- camera angle.
 	do
 		local ss = getSharedState()
 		local bound = ss.radius or 0
 		if ss.shape == "square" then
 			bound = bound * 1.4143
-		elseif ss.shape == "hexagon" then
-			bound = bound * 1.1548
 		end
 		local bottomY, rightX = sy, sx
 		for i = 0, 7 do
@@ -783,72 +722,9 @@ local function ensureClusters()
 	end
 end
 
--- Convex hull (Andrew's monotone chain) on an array of {x,z} points.
-local function convexHull2D(pts)
-	local n = #pts
-	if n < 3 then
-		return pts
-	end
-	local sorted = {}
-	for i = 1, n do
-		sorted[i] = pts[i]
-	end
-	table.sort(sorted, function(a, b)
-		if a.x == b.x then
-			return a.z < b.z
-		end
-		return a.x < b.x
-	end)
-	local function cross(o, a, b)
-		return (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x)
-	end
-	local lower = {}
-	for i = 1, n do
-		while #lower >= 2 and cross(lower[#lower - 1], lower[#lower], sorted[i]) <= 0 do
-			lower[#lower] = nil
-		end
-		lower[#lower + 1] = sorted[i]
-	end
-	local upper = {}
-	for i = n, 1, -1 do
-		while #upper >= 2 and cross(upper[#upper - 1], upper[#upper], sorted[i]) <= 0 do
-			upper[#upper] = nil
-		end
-		upper[#upper + 1] = sorted[i]
-	end
-	lower[#lower] = nil
-	upper[#upper] = nil
-	for i = 1, #upper do
-		lower[#lower + 1] = upper[i]
-	end
-	return lower
-end
-
 -- Cluster colours: hue steps by the golden ratio per cluster id for contrast.
 local function clusterColor(idx)
-	local golden = 0.61803398875
-	local h = (idx * golden) % 1.0
-	-- HSV (h, 0.70, 1.0) -> RGB
-	local s, v = 0.70, 1.0
-	local i = floor(h * 6)
-	local f = h * 6 - i
-	local p = v * (1 - s)
-	local q = v * (1 - f * s)
-	local t = v * (1 - (1 - f) * s)
-	local im = i % 6
-	if im == 0 then
-		return v, t, p
-	elseif im == 1 then
-		return q, v, p
-	elseif im == 2 then
-		return p, v, t
-	elseif im == 3 then
-		return p, q, v
-	elseif im == 4 then
-		return t, p, v
-	else
-		return v, p, q
-	end
+	return BAR.Utilities.Color.HsvToRgb((idx * 0.61803398875) % 1.0, 0.70, 1.0)
 end
 
 local function buildClusterVisList()
@@ -901,7 +777,7 @@ local function buildClusterVisList()
 					---@cast s -nil
 					pts[#pts + 1] = { x = s.wx, z = s.wz }
 				end
-				local hull = convexHull2D(pts)
+				local hull = PolygonLib.ConvexHull(pts)
 				if #hull >= 3 then
 					local r, g, b = clusterColor(ci)
 					glColor(r, g, b, 0.95)
@@ -920,25 +796,6 @@ local function buildClusterVisList()
 	clusterVisDirty = false
 end
 
----@return boolean
-local function pointInPoly(px, pz, pts)
-	local n = #pts
-	if n < 3 then
-		return false
-	end
-	local inside = false
-	local j = n
-	for i = 1, n do
-		local xi, zi = pts[i].x, pts[i].z
-		local xj, zj = pts[j].x, pts[j].z
-		if ((zi > pz) ~= (zj > pz)) and (px < (xj - xi) * (pz - zi) / (zj - zi + 1e-9) + xi) then
-			inside = not inside
-		end
-		j = i
-	end
-	return inside
-end
-
 local function computePointsSum(points)
 	if not points or #points < 3 then
 		return 0
@@ -951,7 +808,7 @@ local function computePointsSum(points)
 	local total = 0
 	for i = 1, #spotsCache do
 		local s = spotsCache[i]
-		if pointInPoly(s.wx, s.wz, points) then
+		if PolygonLib.PointInPolygonXZ(s.wx, s.wz, points) then
 			total = total + s.amount
 		end
 	end
@@ -971,10 +828,7 @@ end
 -- points. Always resets lassoPoints so the next click starts a new loop.
 local function commitCurrentLasso()
 	if #lassoPoints >= 3 then
-		local pts = {}
-		for i = 1, #lassoPoints do
-			pts[i] = lassoPoints[i]
-		end
+		local pts = table.shallowCopy(lassoPoints)
 		lassos[#lassos + 1] = { points = pts, total = computePointsSum(pts) }
 	end
 	lassoPoints = {}
@@ -1978,7 +1832,8 @@ function widget:DrawWorld()
 	end
 
 	-- Draw metal density overlay near cursor
-	drawMetalOverlay(worldX, worldZ, ss.radius)
+	local overlayRadius = ss.shape == "square" and BrushShapes.extent(ss.radius, ss.rotationDeg) or ss.radius
+	drawMetalOverlay(worldX, worldZ, overlayRadius)
 
 	-- Draw brush outline
 	local colorR, colorG, colorB = 0.2, 1.0, 0.2
@@ -2004,7 +1859,7 @@ function widget:DrawWorld()
 	glLineWidth(2)
 	for oi = 1, #outlinePositions do
 		local op = outlinePositions[oi]
-		drawShapeOutline(op.x, op.z, ss.radius, ss.shape, op.rot or ss.rotationDeg)
+		WorldTool.drawShape(ss.shape, op.x, op.z, ss.radius, op.rot or ss.rotationDeg, 1, 2, 1, CIRCLE_SEGMENTS)
 	end
 	-- A stamp only lays metal within a centred mex's reach (the gadget's applyStamp): show that
 	-- circle when the brush is wider, so the outline does not promise metal that never lands
@@ -2013,7 +1868,7 @@ function widget:DrawWorld()
 		glColor(1, 1, 1, 0.6 * edgeFade)
 		for oi = 1, #outlinePositions do
 			local op = outlinePositions[oi]
-			drawShapeOutline(op.x, op.z, spotRad, "circle", 0)
+			WorldTool.drawShape("circle", op.x, op.z, spotRad, 0, 1, 2, 1, CIRCLE_SEGMENTS)
 		end
 	end
 
@@ -2064,12 +1919,15 @@ end
 -- LuaUI's copy too (refilled in place, so Area Mex and Extractor Snap follow on their own), then reload
 -- the widgets that build their state from the spot list once at start, or drop out on a map with too
 -- few spots. Only the ones switched on in the widget list: the saved config says which.
+-- The list is replaced when the map turns into a metal map or back: METAL_MAP_WIDGETS reload only then.
 local SPOT_WIDGETS = { "Metalspots", "Quick Build (mex/geo)" }
+local METAL_MAP_WIDGETS = { "Area Mex", "Extractor Snap (mex/geo)", "Prospector" }
 refreshSpotWidgets = function()
 	local finder = WG.resource_spot_finder
 	if not (finder and finder.Refresh) then
 		return
 	end
+	local wasMetalMap = finder.isMetalMap
 	local spots = finder.Refresh()
 	local order = {}
 	local chunk = loadfile("LuaUI/Config/" .. Game.gameShortName .. ".lua")
@@ -2080,11 +1938,17 @@ refreshSpotWidgets = function()
 			order = cfg.order
 		end
 	end
-	for _, name in ipairs(SPOT_WIDGETS) do
-		if (order[name] or 1) > 0 then
-			Spring.SendCommands("luaui disablewidget " .. name)
-			Spring.SendCommands("luaui enablewidget " .. name)
+	local function restart(names)
+		for _, name in ipairs(names) do
+			if (order[name] or 1) > 0 then
+				Spring.SendCommands("luaui disablewidget " .. name)
+				Spring.SendCommands("luaui enablewidget " .. name)
+			end
 		end
+	end
+	restart(SPOT_WIDGETS)
+	if finder.isMetalMap ~= wasMetalMap then
+		restart(METAL_MAP_WIDGETS)
 	end
 	Spring.Echo("[Metal Brush] mex widgets updated: " .. (type(spots) == "table" and #spots or "metal map") .. " spots")
 end

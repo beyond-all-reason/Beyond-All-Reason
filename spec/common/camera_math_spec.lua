@@ -40,6 +40,15 @@ describe("common.camera_math", function()
 			assert.are.equal(CameraMath.Easings.inOutCubic, CameraMath.GetEasing("nope"))
 			assert.are.equal(CameraMath.Easings.linear, CameraMath.GetEasing("linear"))
 		end)
+
+		it("match the CameraEasing names of the mission API", function()
+			local cameraEasing = VFS.Include("luarules/mission_api/parameter_types.lua").Enums.CameraEasing
+			local names = {}
+			for name in pairs(CameraMath.Easings) do
+				names[name] = true
+			end
+			assert.are.same(names, cameraEasing)
+		end)
 	end)
 
 	describe("rotation", function()

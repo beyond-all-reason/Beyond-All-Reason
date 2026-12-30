@@ -19,6 +19,7 @@ local mathFloor = math.floor
 
 -- Localized Spring API for performance
 local spGetGameFrame = Spring.GetGameFrame
+local spGetGameState = Spring.GetGameState
 local spGetMouseState = Spring.GetMouseState
 local spGetViewGeometry = Spring.GetViewGeometry
 
@@ -117,6 +118,13 @@ local function draw_buttons(b)
 	font:End()
 end
 
+local function playPauseLabel()
+	if spGetGameFrame() <= 0 then
+		return "  skip"
+	end
+	return isPaused and "  >>" or "  ||"
+end
+
 -- the speed buttons stack up from the play/pause one (the last), each a button high
 local function layoutButtons()
 	for i = 1, #buttons do
@@ -133,6 +141,7 @@ function widget:ViewResize()
 
 	bHeight = buttonHeight * ui_scale
 	bWidth = buttonWidth * ui_scale
+	wPos.y = 0.145 * math.max(1, ui_scale) -- above the unit info panel, whose height scales too
 	layoutButtons()
 
 	bgpadding = WG.FlowUI.elementPadding
@@ -154,7 +163,8 @@ function widget:Initialize()
 	for i = 1, #speeds do
 		add_button(wPos.x, wPos.y, "  " .. speeds[i] .. "x", speeds[i])
 	end
-	add_button(wPos.x, wPos.y, (spGetGameFrame() > 0 and "  ||" or "  skip"), "playpauseskip")
+	isPaused = select(3, spGetGameState())
+	add_button(wPos.x, wPos.y, playPauseLabel(), "playpauseskip")
 	layoutButtons()
 end
 
@@ -198,6 +208,10 @@ function widget:DrawScreen()
 				0
 			)
 		end)
+		if WG.guishader then
+			-- forced: the new list can get the id of the one deleted above
+			WG.guishader.InsertDlist(backgroundGuishader, "replaybuttons", true)
+		end
 	end
 
 	if WG.guishader and isActive and prevIsActive ~= isActive then
@@ -259,16 +273,15 @@ function widget:DrawScreen()
 end
 
 function widget:MousePress(x, y, button)
-	if not isActive then
+	if not isActive or Spring.IsGUIHidden() then
 		return
 	end
 
 	local cb, i = clicked_button(buttons)
 	if cb == "playpauseskip" then
 		if spGetGameFrame() > 1 then
-			isPaused = not isPaused
-			Spring.SendCommands("pause " .. (isPaused and "1" or "0"))
-			buttons[i].text = (isPaused and "  >>" or "  ||")
+			-- a replay's server toggles on every pause command, whatever its argument; Update keeps the label
+			Spring.SendCommands("pause")
 		else
 			Spring.SendCommands("skip 1")
 			buttons[i].text = "  ||"
@@ -282,9 +295,33 @@ function widget:MousePress(x, y, button)
 	end
 end
 
+-- the build menu and the order menu share the left screen edge unless set to the bottom
+local function isCovered()
+	local buildmenu, ordermenu = WG.buildmenu, WG.ordermenu
+	if buildmenu and buildmenu.getIsShowing() and not buildmenu.getBottomPosition() then
+		-- an always shown menu is empty without a selection: hiding for it would remove the buttons for good
+		if not buildmenu.getAlwaysShow() or Spring.GetSelectedUnitsCount() > 0 then
+			return true
+		end
+	end
+	if ordermenu and ordermenu.getIsShowing() then
+		local left, top, _, height = ordermenu.getPosition()
+		return left < wPos.x + bWidth and top > wPos.y and top - height < wPos.y + (#speeds + 1) * bHeight
+	end
+	return false
+end
+
 function widget:Update(dt)
 	prevIsActive = isActive
-	isActive = #Spring.GetSelectedUnits() == 0
+	isActive = not isCovered()
+
+	-- polled: a replay's pause is never broadcast, so GamePaused does not fire
+	local _, _, paused = spGetGameState()
+	if paused ~= isPaused then
+		isPaused = paused
+		buttons[#buttons].text = playPauseLabel()
+		sceduleUpdate = true
+	end
 end
 
 function widget:GameStart()

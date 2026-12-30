@@ -121,6 +121,18 @@ local function MakeSortedTable(t)
 	return st
 end
 
+-- Loads without any globals: the widget config runs in an empty environment.
+local function numberLiteral(n)
+	if n == math.huge then
+		return "1e999"
+	elseif n == -math.huge then
+		return "-1e999"
+	elseif n ~= n then
+		return "nil"
+	end
+	return tostring(n)
+end
+
 local function SaveTable(t, file, indent)
 	file:write("{\n")
 	local indent = indent .. indentString
@@ -135,19 +147,13 @@ local function SaveTable(t, file, indent)
 		if ktype == "string" then
 			file:write(indent .. encloseKey(k) .. " = ")
 		else
-			file:write(indent .. "[" .. tostring(k) .. "] = ")
+			file:write(indent .. "[" .. (ktype == "number" and numberLiteral(k) or tostring(k)) .. "] = ")
 		end
 		-- output the value
 		if vtype == "string" then
 			file:write(encloseStr(v) .. ",\n")
 		elseif vtype == "number" then
-			if v == math.huge then
-				file:write("math.huge,\n")
-			elseif v == -math.huge then
-				file:write("-math.huge,\n")
-			else
-				file:write(tostring(v) .. ",\n")
-			end
+			file:write(numberLiteral(v) .. ",\n")
 		elseif vtype == "boolean" then
 			file:write(tostring(v) .. ",\n")
 		elseif vtype == "table" then
@@ -166,19 +172,29 @@ local function SaveTable(t, file, indent)
 	end
 end
 
+-- Returns true once the whole file is written.
 function table.save(t, filename, header)
-	local file = io.open(filename, "w")
-	if file == nil then
-		return
-	end
-	if header then
-		file:write(header .. "\n")
-	end
-	file:write("return ")
-	SaveTable(t, file, "")
-	file:write("}\n")
-	file:close()
 	for k, v in pairs(savedTables) do
 		savedTables[k] = nil
 	end
+	-- Built in memory first: a table that cannot be saved leaves the file as it was.
+	local parts = {}
+	local buffer = {
+		write = function(_, text)
+			parts[#parts + 1] = text
+		end,
+	}
+	if header then
+		buffer:write(header .. "\n")
+	end
+	buffer:write("return ")
+	SaveTable(t, buffer, "")
+	buffer:write("}\n")
+
+	local file = io.open(filename, "w")
+	if file == nil then
+		return false
+	end
+	local written = file:write(table.concat(parts))
+	return file:close() and written and true or false
 end

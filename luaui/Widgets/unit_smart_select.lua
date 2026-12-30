@@ -122,9 +122,13 @@ for udid, udef in pairs(UnitDefs) do
 	local radar = isMobile and isUtil and udef.radarDistance > 0
 	local jammer = isMobile and isUtil and udef.radarDistanceJam > 0
 
+	-- included whatever the include options say
 	if udef.customParams.selectable_as_combat_unit then
 		builder = false
 		resurrector = false
+		antinuke = false
+		radar = false
+		jammer = false
 	end
 
 	local combat = ((not builder) and isMobile and (#udef.weapons > 0)) or udef.customParams.selectable_as_combat_unit
@@ -141,23 +145,13 @@ for udid, udef in pairs(UnitDefs) do
 end
 
 local function smartSelectIncludeFilter(udid)
-	if UnitDefs[udid].customParams and UnitDefs[udid].customParams.selectable_as_combat_unit then
-		return true
-	end
-
-	local smartSelectFilters = {
-		{ include = includeBuilders, filter = builderFilter },
-		{ include = includeResurrectors, filter = resurrectorFilter },
-		{ include = includeAntinuke, filter = antinukeFilter },
-		{ include = includeRadar, filter = radarFilter },
-		{ include = includeJammer, filter = jammerFilter },
-	}
-	for _, unit in ipairs(smartSelectFilters) do
-		if not unit.include and unit.filter[udid] then
-			return false
-		end
-	end
-	return true
+	return not (
+		(not includeBuilders and builderFilter[udid])
+		or (not includeResurrectors and resurrectorFilter[udid])
+		or (not includeAntinuke and antinukeFilter[udid])
+		or (not includeRadar and radarFilter[udid])
+		or (not includeJammer and jammerFilter[udid])
+	)
 end
 
 local dualScreen
@@ -254,6 +248,10 @@ local function mousePress(x, y, button, hasMouseOwner) --function widget:MousePr
 	end
 
 	skipSel = false
+
+	-- the selection can have changed since the last drag, so its box doesn't count as already evaluated
+	lastMouseSelection = {}
+	lastMouseSelectionCount = 0
 
 	referenceSelectionTypes = {}
 	for i = 1, #referenceSelection do
@@ -354,9 +352,8 @@ function widget:Update(dt)
 		return
 	end -- not in valid selection box (mouserelease/minimum threshold/chorded/etc)
 
-	if #referenceSelection == 0 then -- no point in inverting an empty selection
-		mods.deselect = false
-	end
+	-- no point in inverting an empty selection. mods.deselect itself has to stay, it is only set again by a new key press
+	local deselect = mods.deselect and #referenceSelection > 0
 
 	-- limit updaterate  (cause Spring.GetUnitsIn.... expensive mem alloc wise)
 	if
@@ -382,7 +379,7 @@ function widget:Update(dt)
 	local included = {}
 	local n = 0
 	local equalsMouseSelection = #mouseSelection == lastMouseSelectionCount
-	if equalsMouseSelection and lastMouseSelectionCount == 0 and not mods.deselect and not mods.append then
+	if equalsMouseSelection and lastMouseSelectionCount == 0 and not deselect and not mods.append then
 		-- if its an empty selection but reference selection isn't empty consider
 		-- it non equal so deselect by selecting empty space always works.
 		-- skip if deselect or append since it won't deselect on empty selection.
@@ -408,7 +405,7 @@ function widget:Update(dt)
 		equalsMouseSelection
 		and mods.idle == lastMods[1]
 		and mods.same == lastMods[2]
-		and mods.deselect == lastMods[3]
+		and deselect == lastMods[3]
 		and mods.all == lastMods[4]
 		and mods.mobile == lastMods[5]
 		and mods.append == lastMods[6]
@@ -418,7 +415,7 @@ function widget:Update(dt)
 		return
 	end
 
-	lastMods = { mods.idle, mods.same, mods.deselect, mods.all, mods.mobile, mods.append, mods.any }
+	lastMods = { mods.idle, mods.same, deselect, mods.all, mods.mobile, mods.append, mods.any }
 	lastCustomFilterDef = customFilterDef
 
 	-- Fill dictionary for set comparison
@@ -470,7 +467,7 @@ function widget:Update(dt)
 	end
 
 	if mods.mobile then -- only select mobile combat units
-		if not mods.deselect then
+		if not deselect then
 			included = {}
 			for i = 1, #referenceSelection do
 				uid = referenceSelection[i]
@@ -489,11 +486,7 @@ function widget:Update(dt)
 			end
 		end
 		mouseSelection = included
-	elseif
-		selectBuildingsWithMobile == false
-		and (mods.any == false and mods.all == false)
-		and mods.deselect == false
-	then
+	elseif selectBuildingsWithMobile == false and (mods.any == false and mods.all == false) and not deselect then
 		-- only select mobile units, not buildings
 		local mobiles = false
 		for i = 1, #mouseSelection do
@@ -529,7 +522,7 @@ function widget:Update(dt)
 		newSelection = referenceSelection
 	end
 
-	if mods.deselect then -- deselect units inside the selection rectangle, if we already had units selected
+	if deselect then -- deselect units inside the selection rectangle, if we already had units selected
 		local negative = {}
 		for i = 1, #mouseSelection do
 			uid = mouseSelection[i]

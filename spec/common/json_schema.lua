@@ -131,6 +131,11 @@ validate = function(schema, value, root, path, errors)
 		errors[#errors + 1] = path .. ": shorter than minLength " .. schema.minLength
 	end
 
+	-- Read as a Lua pattern, so a schema may only use syntax that regular expressions share with it.
+	if type(value) == "string" and schema.pattern and not value:find(schema.pattern) then
+		errors[#errors + 1] = path .. ": does not match pattern " .. schema.pattern
+	end
+
 	if type(value) == "number" and schema.minimum and value < schema.minimum then
 		errors[#errors + 1] = path .. ": below minimum " .. schema.minimum
 	end

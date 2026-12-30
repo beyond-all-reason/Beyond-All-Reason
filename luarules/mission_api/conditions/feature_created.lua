@@ -10,14 +10,14 @@ return {
 		requiresOneOf = { 'featureDefName', 'area' },
 	},
 	callins = {
-		FeatureCreated = function(trigger, triggerID, context, featureID, featureDefID)
-			if trigger.parameters.featureDefName and trigger.parameters.featureDefName ~= FeatureDefs[featureDefID].name then
+		FeatureCreated = function(condition, context, featureID, featureDefID)
+			if condition.parameters.featureDefName and condition.parameters.featureDefName ~= FeatureDefs[featureDefID].name then
 				return
 			end
-			if trigger.parameters.area and not context.IsFeatureInArea(featureID, trigger.parameters.area) then
+			if condition.parameters.area and not context.IsFeatureInArea(featureID, condition.parameters.area) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

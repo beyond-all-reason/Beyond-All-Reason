@@ -19,6 +19,8 @@ local table_keys = table.keys
 local spGetUnitsInRectangle = Spring.GetUnitsInRectangle
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 
+local removeSightUnits = GG.MissionAPI.Modules.UnitQuery.RemoveSightUnits
+
 local areaNames = GG.MissionAPI.areaNames
 
 local EMPTY = {}
@@ -56,25 +58,29 @@ end
 
 ---@param area table a rectangle { x1, z1, x2, z2 } or circle { x, z, radius }
 ---@param teamID integer? to track only one team's units
----@return integer[] unitIDs
-local function getUnitsInArea(area, teamID)
+---@param knownUnitIDs table<integer, true>? units known not to be sight units
+---@return integer[] unitIDs without sight units
+local function getUnitsInArea(area, teamID, knownUnitIDs)
+	local unitIDs
 	if area.x1 then
-		return spGetUnitsInRectangle(area.x1, area.z1, area.x2, area.z2, teamID)
+		unitIDs = spGetUnitsInRectangle(area.x1, area.z1, area.x2, area.z2, teamID)
+	else
+		unitIDs = spGetUnitsInCylinder(area.x, area.z, area.radius, teamID)
 	end
-	return spGetUnitsInCylinder(area.x, area.z, area.radius, teamID)
+	return removeSightUnits(unitIDs, knownUnitIDs)
 end
 
 -- A callback may add or remove trackers, and always skips any trackers that have been stopped.
 -- The snapshot this builds is replaced before invocations, so any added callbacks also get it.
 local function updateTrackedArea(trackedArea)
 	local area = trackedArea.area or areaNames[trackedArea.areaName]
-	local unitIDs = area and getUnitsInArea(area, trackedArea.teamID) or EMPTY
+	local insideBefore = trackedArea.unitIDs
+	local unitIDs = area and getUnitsInArea(area, trackedArea.teamID, insideBefore) or EMPTY
 	local insideNow = {}
 	for i = 1, #unitIDs do
 		insideNow[unitIDs[i]] = true
 	end
 
-	local insideBefore = trackedArea.unitIDs
 	local left, entered = {}, {}
 	for unitID in pairs(insideBefore) do
 		if not insideNow[unitID] then

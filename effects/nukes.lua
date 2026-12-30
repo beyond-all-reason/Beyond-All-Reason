@@ -292,7 +292,7 @@ local definitions = {
 				pos = [[0, 75, 0]],
 				rotParams = [[0, 0, -180 r360]],
 				texture = [[barshockwave]],
-				animParams = [[8,12,120]],
+				animParams = [[12,8,120]],
 			},
 		},
 		airflash_anim = {
@@ -875,7 +875,7 @@ local definitions = {
 				sizegrowth = 1.01,
 				sizemod = 1,
 				texture = [[BARFlame02]],
-				animParams = [[16,6,170 r80]],
+				animParams = [[8,12,170 r80]],
 				useairlos = true,
 				alwaysvisible = true,
 				--castShadow         = true,
@@ -1596,7 +1596,7 @@ definitions.newnukehuge.groundflash_anim.properties.size =
 	math.floor(definitions.newnukehuge.groundflash_anim.properties.size * size * 0.8)
 definitions.newnukehuge.groundflash_anim.properties.ttl =
 	math.floor(definitions.newnukehuge.groundflash_anim.properties.ttl * size * 0.7)
-definitions.newnukehuge.groundflash_anim.properties.animParams = [[8,12,170]]
+definitions.newnukehuge.groundflash_anim.properties.animParams = [[12,8,170]]
 definitions.newnukehuge.groundflash_anim.properties.sizegrowth =
 	math.floor(definitions.newnukehuge.groundflash_anim.properties.sizegrowth * size * 0.3)
 definitions.newnukehuge.airflash_anim.properties.size =

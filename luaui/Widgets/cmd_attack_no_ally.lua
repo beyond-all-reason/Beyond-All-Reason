@@ -42,10 +42,15 @@ end
 
 local function IssueGroundCommand(cmdID, cmdOptions)
 	local mx, my = Spring.GetMouseState()
-	local _, pos = Spring.TraceScreenRay(mx, my, true)
+	local _, pos = Spring.TraceScreenRay(mx, my, true, true) -- through the minimap when over it
 
 	if pos and pos[1] then
-		Spring.GiveOrder(cmdID, { pos[1], pos[2], pos[3] }, cmdOptions or {})
+		local params = { pos[1], pos[2], pos[3] }
+		local commandInsert = WG.CommandInsert
+		local replacements = { { orders = { params } } }
+		if not (commandInsert and commandInsert.GiveOrders(cmdID, params, cmdOptions, replacements)) then
+			Spring.GiveOrder(cmdID, params, cmdOptions)
+		end
 		return true
 	end
 	return false

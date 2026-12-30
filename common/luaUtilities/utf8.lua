@@ -119,4 +119,70 @@ utf8.sub =
 		error("utf8.sub: malformed UTF-8 string")
 	end
 
+-- upper-case form of each lower-case letter outside ASCII
+local upperOf = {
+	['\195\191'] = '\197\184', -- y with diaeresis
+	['\196\177'] = 'I',        -- dotless i
+	['\207\130'] = '\206\163', -- final sigma
+}
+
+-- maps every step-th code point from first to last to the one offset below it
+local addUpper =
+	function (first, last, offset, step)
+		local encode = function (code)
+			return string.char(192 + math.floor(code / 64), 128 + code % 64)
+		end
+
+		for code = first, last, step or 1 do
+			upperOf[encode(code)] = encode(code - offset)
+		end
+	end
+
+-- Latin-1 Supplement, without the division sign
+addUpper(0x00E0, 0x00F6, 32)
+addUpper(0x00F8, 0x00FE, 32)
+-- Latin Extended-A
+addUpper(0x0101, 0x012F, 1, 2)
+addUpper(0x0133, 0x0137, 1, 2)
+addUpper(0x013A, 0x0148, 1, 2)
+addUpper(0x014B, 0x0177, 1, 2)
+addUpper(0x017A, 0x017E, 1, 2)
+-- Greek
+addUpper(0x03AC, 0x03AC, 38)
+addUpper(0x03AD, 0x03AF, 37)
+addUpper(0x03B1, 0x03C1, 32)
+addUpper(0x03C3, 0x03CB, 32)
+addUpper(0x03CC, 0x03CC, 64)
+addUpper(0x03CD, 0x03CE, 63)
+-- Cyrillic
+addUpper(0x0430, 0x044F, 32)
+addUpper(0x0450, 0x045F, 80)
+addUpper(0x0461, 0x0481, 1, 2)
+addUpper(0x048B, 0x04BF, 1, 2)
+addUpper(0x04C2, 0x04CE, 1, 2)
+addUpper(0x04CF, 0x04CF, 15)
+addUpper(0x04D1, 0x04FF, 1, 2)
+
+-- colour bytes after each of the engine's inline colour codes
+local colorBytes = { ['\17'] = 3, ['\18'] = 8, ['\254'] = 8, ['\255'] = 3 }
+
+-- string.upper() for Latin, Greek and Cyrillic; inline colour codes stay as they are
+utf8.upper =
+	function (s)
+		if not s:find('[\17\18\128-\255]') then
+			return s:upper()
+		end
+
+		local parts = {}
+		local from = 1
+		while from <= #s do
+			local code = s:find('[\17\18\254\255]', from) or #s + 1
+			parts[#parts + 1] = s:sub(from, code - 1):gsub('[\195-\211][\128-\191]', upperOf):upper()
+			from = code + 1 + (colorBytes[s:sub(code, code)] or 0)
+			parts[#parts + 1] = s:sub(code, from - 1)
+		end
+
+		return table.concat(parts)
+	end
+
 return utf8

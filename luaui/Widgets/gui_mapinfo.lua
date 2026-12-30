@@ -49,6 +49,7 @@ local glRotate = gl.Rotate
 local vsx, vsy = spGetViewGeometry()
 
 local mapInfoWidth = 400 -- minimum width
+local textSize = 12
 local mapinfoList = {}
 
 local font, mapInfoBoxHeight
@@ -66,14 +67,17 @@ function widget:ViewResize()
 	end
 end
 
+local function getPlateLength()
+	return math.max(mapInfoWidth, (font:GetTextWidth(Game.mapDescription) * textSize) + 45)
+end
+
 local function createMapinfoList(opacityMultiplier)
 	mapinfoList[opacityMultiplier] = gl.CreateList(function()
 		local textOpacity = 0.85
-		local textSize = 12
 		local textOffsetX = 11
 		local textOffsetY = 16
 		local usedTextOffsetY = textOffsetY + (offset / 2)
-		local length = math.max(mapInfoWidth, (font:GetTextWidth(Game.mapDescription) * textSize) + 45)
+		local length = getPlateLength()
 
 		glDepthTest(true)
 		glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
@@ -173,24 +177,22 @@ local function createMapinfoList(opacityMultiplier)
 	end)
 end
 
-local function Init()
-	if (font:GetTextWidth(Game.mapDescription) * 12) > mapInfoWidth then
-		--mapInfoWidth = (font:GetTextWidth(Game.mapDescription) * 12) + 33
-	end
-	mapInfoBoxHeight = spGetGroundHeight(0, Game.mapSizeZ)
-
-	-- find the lowest map height
-	for i = mathFloor(offset * scale), mathFloor((mapInfoWidth + offset) * scale) do
-		if spGetGroundHeight(i, Game.mapSizeZ) < mapInfoBoxHeight then
-			mapInfoBoxHeight = spGetGroundHeight(i, Game.mapSizeZ)
+-- lowest ground along the plate
+local function getLowestHeight()
+	local lowest = spGetGroundHeight(0, Game.mapSizeZ)
+	for i = mathFloor(offset * scale), mathFloor((getPlateLength() + offset) * scale) do
+		local height = spGetGroundHeight(i, Game.mapSizeZ)
+		if height < lowest then
+			lowest = height
 		end
 	end
+	return lowest
 end
 
 function widget:GameFrame(gf)
 	if gf >= 1 then
 		local prevMapInfoBoxHeight = mapInfoBoxHeight
-		mapInfoBoxHeight = spGetGroundHeight(0, Game.mapSizeZ)
+		mapInfoBoxHeight = getLowestHeight()
 		if mapInfoBoxHeight ~= prevMapInfoBoxHeight then
 			for opacity, list in pairs(mapinfoList) do
 				glDeleteList(mapinfoList[opacity])
@@ -203,7 +205,7 @@ end
 
 function widget:Initialize()
 	widget:ViewResize()
-	Init()
+	mapInfoBoxHeight = getLowestHeight()
 end
 
 function widget:Shutdown()

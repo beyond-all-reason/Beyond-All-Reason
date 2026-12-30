@@ -10,7 +10,7 @@ write it and is trying to work out whether a red test means their change is wron
 ## The gates that judge a spec
 
 The gate table, the pinned versions and the handoff rule live in the root `AGENTS.md` under "Before You Hand Work
-Over". Three things about those gates are specific to `spec/` and are easy to get wrong.
+Over". Four things about those gates are specific to `spec/` and are easy to get wrong.
 
 Two exemption lists apply here and they do not agree with each other. `.styluaignore` exempts nothing under `spec/`,
 so every spec and every builder is format-gated. `.emmyrc.json` exempts `spec/spec_helper.lua` and
@@ -20,6 +20,10 @@ spec beside it is both. Never assume a sibling directory carries the same exempt
 Because the builders are unchecked, a mistake in one surfaces as a confusing type warning in each spec that uses it
 rather than as an error where the mistake is. When warnings appear in a spec you did not expect to touch types,
 suspect the builder first.
+
+CI runs the suite on the engine's Lua, whose numbers are float32, while a stock Lua 5.1 uses doubles. A tolerance that
+passes on your machine can be too tight in CI. Compare computed values with `assert.near`: 1e-5 holds for angles and
+unitless values, and 1e-3 for positions of a few thousand elmos.
 
 Do not read an absent check as a passing one. `gh pr checks <n>` lists which gates actually ran, and a gate that
 never fired looks exactly like one that passed. Run the suite yourself before you hand anything over, particularly
@@ -99,10 +103,12 @@ review inside a large feature diff.
 
 ## Where specs live
 
-Specs mirror the source tree under `spec/` and are named `*_spec.lua`. `.busted` sets `pattern = "_spec"` and
-`ROOT = spec/`, and puts `common/`, `luarules/`, `luaui/` and `spec/` on `package.path`, so require modules by their
-repository-relative path.
+Specs mirror the source tree under `spec/` and are named `*_spec.lua`. A module may also ship its own
+`modules/<name>/spec/`; `.busted` finds both. It puts `common/`, `luarules/`, `luaui/` and `spec/` on `package.path`, so
+require modules by their repository-relative path. `SPEC_SKIP=mission_api` leaves out the mission specs, which CI does
+for a pull request that changes none of their inputs.
 
-`spec/spec_helper.lua` mocks the engine surface, currently `Spring`, `LOG`, `GG` and `unpack`. Extend it rather than
-re-mocking per file, and keep in mind that it is excluded from type checking, so mistakes in it surface as confusing
-type warnings in the specs that use it rather than as errors in the helper.
+`spec/spec_helper.lua` mocks the engine surface, currently `Spring`, `Game`, `Engine`, `CMD`, `GameCMD`, `LOG`, `GG`,
+`VFS`, `Json` and `require`. Extend it rather than re-mocking per file, and keep in mind that it is excluded from type
+checking, so mistakes in it surface as confusing type warnings in the specs that use it rather than as errors in the
+helper.

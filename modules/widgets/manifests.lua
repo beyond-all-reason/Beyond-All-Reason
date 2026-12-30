@@ -31,8 +31,6 @@ function WidgetManifests.ReadJson(path, vfsMode)
 		return nil, "could not be read"
 	end
 
-	-- Windows editors can save a byte order mark, which the decoder reads as a syntax error.
-	text = text:gsub("^\239\187\191", "")
 	local ok, data = pcall(Json.decode, text)
 	if not ok or type(data) ~= "table" then
 		return nil, "is not valid JSON"

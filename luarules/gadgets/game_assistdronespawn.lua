@@ -30,14 +30,6 @@ local teamIDDroneList = {}
 
 local teamsList = Spring.GetTeamList()
 
-function CountItemsInArray(array)
-	local count = 0
-	for k in pairs(array) do
-		count = count + 1
-	end
-	return count
-end
-
 local drones = {}
 --local UDN = UnitDefNames
 if Spring.GetModOptions().assistdronesair == true then
@@ -69,7 +61,7 @@ function SpawnAssistDrone(unitID, unitDefID, unitTeam)
 		teamIDDroneList[unitTeam] = {}
 	end
 	local droneunit = drones[unitDefID]
-	if CountItemsInArray(teamIDDroneList[unitTeam]) < droneCount then
+	if table.count(teamIDDroneList[unitTeam]) < droneCount then
 		local posx, posy, posz = Spring.GetUnitPosition(unitID)
 		local droneID = Spring.CreateUnit(droneunit, posx, posy + 100, posz, 0, unitTeam)
 		if droneID then

@@ -117,7 +117,3 @@ end
 if commonFunctions.graphics[environment] then
 	VFS.Include("modules/graphics/init.lua").Init(gl)
 end
-
--- we don't want them to run these tests for end users
--- uncomment this only when working on functions in `common/tablefunctions.lua`
--- VFS.Include('common/tableFunctionsTests.lua')

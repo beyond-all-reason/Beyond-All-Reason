@@ -48,6 +48,8 @@ if gadgetHandler:IsSyncedCode() then
 	-- Shared membership; values are destruction deadlines, not booleans.
 	-- Consumers can acquire this table before the controller loads.
 	local crashing = table.ensureTable(GG, "Crashing") ---@type table<UnitID, integer?>
+	-- The engine names no attacker when a crashing aircraft is destroyed; this holds the team that shot it down.
+	local crashingAttackerTeam = table.ensureTable(GG, "CrashingAttackerTeam") ---@type table<UnitID, TeamID?>
 
 	local shotWhileLanded = {}
 	local crashDamageCurves = {}
@@ -128,6 +130,7 @@ if gadgetHandler:IsSyncedCode() then
 			end
 			-- make it crash
 			crashing[unitID] = GetGameFrame() + crashTimeoutFrames
+			crashingAttackerTeam[unitID] = attackerTeam
 			SetUnitCOBValue(unitID, COB_CRASHING, 1)
 			SetUnitNoSelect(unitID, true)
 			SetUnitNoMinimap(unitID, true)
@@ -211,7 +214,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDefID, attackerTeamID, weaponDefID)
 		local tracked, landed = crashing[unitID], shotWhileLanded[unitID]
-		crashing[unitID], shotWhileLanded[unitID] = nil, nil
+		crashing[unitID], shotWhileLanded[unitID], crashingAttackerTeam[unitID] = nil, nil, nil
 		if not tracked or weaponDefID ~= aircraftCrashed then
 			return
 		end

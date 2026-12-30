@@ -30,6 +30,30 @@ local CMDREPAIR = CMD.REPAIR
 local CMDRECLAIM = CMD.RECLAIM
 local CMDGUARD = CMD.GUARD
 local CMDPATROL = CMD.PATROL
+local CMDFIGHT = CMD.FIGHT
+local CMDRESURRECT = CMD.RESURRECT
+local CMDCAPTURE = CMD.CAPTURE
+
+-- The engine works through an area order by putting an order for one target in front of it: the target
+-- followed by the area for these three, only the target for capture.
+local areaTargetCmds = {
+	[CMDRECLAIM] = true,
+	[CMDREPAIR] = true,
+	[CMDRESURRECT] = true,
+}
+
+-- whether cmdID is such an order, with the order that made it (an area order or a fight) next in the queue
+local function isMadeByNextOrder(cmdID, cmdOptions, cmdParam5, nextID, nextParam4)
+	if cmdID == CMDCAPTURE then
+		return math.bit_and(cmdOptions, CMD.OPT_INTERNAL) ~= 0 and nextID == CMDCAPTURE and nextParam4 ~= nil
+	end
+	if not cmdParam5 then
+		return false
+	end
+	-- a finished resurrection turns into a repair, still in front of the area resurrect
+	return nextID == CMDFIGHT
+		or (nextParam4 ~= nil and (nextID == cmdID or (cmdID == CMDREPAIR and nextID == CMDRESURRECT)))
+end
 
 -- Main functions
 function SkipCurrentCommand()
@@ -61,12 +85,15 @@ end
 -- Helper functions
 function RemoveCommand(unitID, cmdIndex, commandQueueSize)
 	if spGetGameFrame() > 0 then
-		local cmdID, _, cmdTag, _, cmdParam2 = spGetUnitCurrentCommand(unitID, cmdIndex)
+		local cmdID, cmdOptions, cmdTag, _, cmdParam2, _, _, cmdParam5 = spGetUnitCurrentCommand(unitID, cmdIndex)
 		local commandDeleted = false
-		if (cmdID == CMDRECLAIM or cmdID == CMDREPAIR) and cmdParam2 then -- second param means it is an area order
-			local _, _, cmdTag2 = spGetUnitCurrentCommand(unitID, cmdIndex + 1)
-			spGiveOrderToUnit(unitID, CMD.REMOVE, { cmdTag2, cmdTag }, 0)
-			commandDeleted = true
+		if cmdID == CMDCAPTURE or (areaTargetCmds[cmdID] and cmdParam2) then -- second param means it is an area order
+			local nextID, _, nextTag, _, _, _, nextParam4 = spGetUnitCurrentCommand(unitID, cmdIndex + 1)
+			if isMadeByNextOrder(cmdID, cmdOptions, cmdParam5, nextID, nextParam4) then
+				spGiveOrderToUnit(unitID, CMD.REMOVE, { nextTag, cmdTag }, 0)
+				commandDeleted = true
+				commandQueueSize = commandQueueSize - 1 -- the pair counts as one order below
+			end
 		elseif cmdID == CMDREPAIR and cmdIndex ~= commandQueueSize then
 			--dirty way to remove weird guard behaviors
 			local cmdID2, _, cmdTag2 = spGetUnitCurrentCommand(unitID, cmdIndex + 1)

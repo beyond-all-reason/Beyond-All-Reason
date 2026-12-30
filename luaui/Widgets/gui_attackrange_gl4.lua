@@ -187,9 +187,6 @@ local weaponTypeMap = { "ground", "nano", "AA", "cannon", "lrpc" }
 
 local unitDefRings = {} --each entry should be a unitdefIDkey to a table:
 
-local vtoldamagetag = Game.armorTypes.vtol
-local defaultdamagetag = Game.armorTypes.default
-
 -- globals
 local minimapUtils = require("luaui/Include/minimap_utils")
 local getCurrentMiniMapRotationOption = minimapUtils.getCurrentMiniMapRotationOption
@@ -209,6 +206,7 @@ local unitMaxWeaponRange = {}
 local unitBuildDistance = {}
 local unitBuilder = {}
 local unitOnOffable = {}
+local unitActiveWhenBuilt = {}
 local unitOnOffName = {}
 local unitDefRangeScale = {}
 local unitIsStrafingAir = {}
@@ -221,7 +219,9 @@ for udid, ud in pairs(UnitDefs) do
 	unitName[udid] = ud.name
 	unitWeapons[udid] = ud.weapons
 	unitMaxWeaponRange[udid] = ud.maxWeaponRange
-	unitOnOffable[udid] = ud.onOffable
+	-- switching a mobile unit off does not stop its weapons, unless on/off picks the weapon
+	unitOnOffable[udid] = ud.onOffable and (ud.isImmobile or ud.customParams.onoffname ~= nil)
+	unitActiveWhenBuilt[udid] = ud.activateWhenBuilt
 	unitIsStrafingAir[udid] = ud.isStrafingAirUnit
 	unitIsSubmarine[udid] = ud.moveDef.isSubmarine
 	if ud.customParams.onoffname then
@@ -291,17 +291,9 @@ local function initializeUnitDefRing(unitDefID)
 		-- ))
 
 		local range = weaponDef.range
-		local dps = 0
 		local weaponType = unitDefRings[unitDefID].weapons[weaponNum]
 
 		if weaponType ~= nil and weaponType > 0 then
-			local damage = 0
-			if weaponType == 3 then --AA
-				damage = weaponDef.damages[vtoldamagetag]
-			else
-				damage = weaponDef.damages[defaultdamagetag]
-			end
-			dps = damage * (weaponDef.salvoSize or 1) / (weaponDef.reload or 1)
 			-- local color = colorConfig[weaponTypeMap[weaponType]].color
 			-- local fadeparams = colorConfig[weaponTypeMap[weaponType]].fadeparams
 
@@ -514,6 +506,8 @@ local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitWeaponVectors = Spring.GetUnitWeaponVectors
 local spGetUnitWeaponState = Spring.GetUnitWeaponState
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitIsActive = Spring.GetUnitIsActive
+local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
 local spGetMouseState = Spring.GetMouseState
 local spTraceScreenRay = Spring.TraceScreenRay
 local GetModKeyState = Spring.GetModKeyState
@@ -723,7 +717,29 @@ local mouseovers = {} -- mirroring selections, but for mouseovers
 local unitsOnOff = {} -- unit weapon toggle states, tracked from CommandNotify (also building on off status)
 local unitRangeScale = { selections = {}, mouseovers = {} } -- stores info for units with scaling ranges
 local numScalingUnits = 0
-local myTeam = spGetMyTeamID()
+
+-- 1 or 0: the last toggle command seen, otherwise the unit's own state. Units that only switch on when finished count
+-- as on while under construction, and units that never switch on by themselves always do. So do enemy units: they can be
+-- switched on at any moment.
+local function getWeaponOnOff(unitID, unitDefID, alliedUnit)
+	local onOff = unitsOnOff[unitID]
+	if onOff then
+		return onOff
+	end
+	if
+		alliedUnit
+		and unitActiveWhenBuilt[unitDefID]
+		and spGetUnitIsActive(unitID) == false
+		and not spGetUnitIsBeingBuilt(unitID)
+	then
+		return 0
+	end
+	return 1
+end
+
+local function getSelectionLimit()
+	return mathFloor(selectionDisableThreshold * selectionDisableThresholdMult)
+end
 
 -- mirrors functionality of UnitDetected
 local function AddSelectedUnit(unitID, mouseover, newRange)
@@ -809,8 +825,10 @@ local function AddSelectedUnit(unitID, mouseover, newRange)
 		if not newRange then
 			newRange = {}
 		end
+		if not scalingUnitParams[unitID] then
+			numScalingUnits = numScalingUnits + 1
+		end
 		scalingUnitParams[unitID] = { oldRange = {} }
-		numScalingUnits = numScalingUnits + 1
 		oldRange[unitID] = {}
 		for weaponNum = 1, #weapons do
 			if not newRange[weaponNum] then -- Prevent unnecessary duplicate engine calls.
@@ -835,7 +853,7 @@ local function AddSelectedUnit(unitID, mouseover, newRange)
 			-- not affected by its on/off state (e.g. the Legion Fortifier turret is
 			-- onoffable, but that only toggles its paired extractor)
 		elseif unitOnOffable[unitDefID] and not unitOnOffName[unitDefID] then -- if it's a building with actual on/off, we display range if it's on
-			weaponOnOff = unitsOnOff[unitID] or 1
+			weaponOnOff = getWeaponOnOff(unitID, unitDefID, alliedUnit)
 			drawIt = (weaponOnOff == 1)
 		elseif unitOnOffable[unitDefID] and unitOnOffName[unitDefID] then -- this is a unit or building with 2 weapons
 			weaponOnOff = unitsOnOff[unitID] or 0
@@ -953,11 +971,17 @@ local function RemoveSelectedUnit(unitID, mouseover)
 			selBuilderCount = selBuilderCount - 1
 		end
 		collections[unitID] = nil
-		if scalingUnitParams[unitID] then
-			scalingUnitParams[unitID] = nil
-			numScalingUnits = numScalingUnits - 1
-		end
 	end
+	-- a scaling unit is registered even when none of its rings are drawn
+	if scalingUnitParams[unitID] then
+		scalingUnitParams[unitID] = nil
+		numScalingUnits = numScalingUnits - 1
+	end
+end
+
+local function removeHoveredUnit()
+	RemoveSelectedUnit(mouseUnit, true)
+	mouseUnit = nil
 end
 
 function widget:SelectionChanged(sel)
@@ -1061,10 +1085,20 @@ local function toggleShowSelectedRanges(on)
 		return
 	end
 	show_selected_weapon_ranges = on
+	if not on then
+		removeHoveredUnit() -- the hover poll in Update stops as well
+	end
+end
+
+local function setCursorUnitRange(value)
+	cursor_unit_range = value
+	if not value then
+		removeHoveredUnit()
+	end
 end
 
 local function toggleCursorRange(_, _, args)
-	cursor_unit_range = not cursor_unit_range
+	setCursorUnitRange(not cursor_unit_range)
 	spEcho("Cursor unit range set to: " .. (cursor_unit_range and "ON" or "OFF"))
 	return true
 end
@@ -1141,8 +1175,18 @@ local function cycleUnitDisplayHandler(_, _, _, data)
 end
 
 function widget:PlayerChanged(playerID)
-	myAllyTeamID = Spring.GetLocalAllyTeamID()
-	myTeamID = Spring.GetLocalTeamID()
+	local allyTeamID, teamID = Spring.GetLocalAllyTeamID(), spGetMyTeamID()
+	if allyTeamID ~= myAllyTeam or teamID ~= myTeamID then
+		myAllyTeam, myTeamID = allyTeamID, teamID
+		-- drop every ring, Update adds them back for the new side
+		removeHoveredUnit()
+		for unitID in pairs(selections) do
+			RemoveSelectedUnit(unitID)
+		end
+		unitsOnOff = {}
+		updateSelection = true
+		isBuilding = false
+	end
 
 	InitializeBuilders()
 end
@@ -1183,15 +1227,13 @@ function widget:Initialize()
 	end
 	WG.attackrange.setShiftOnly = function(value)
 		shift_only = value
-		widget:Initialize()
+		local _, _, _, shift = GetModKeyState()
+		toggleShowSelectedRanges(shift or not shift_only)
 	end
 	WG.attackrange.getCursorUnitRange = function()
 		return cursor_unit_range
 	end
-	WG.attackrange.setCursorUnitRange = function(value)
-		cursor_unit_range = value
-		widget:Initialize()
-	end
+	WG.attackrange.setCursorUnitRange = setCursorUnitRange
 	WG.attackrange.getNumRangesMult = function()
 		return selectionDisableThresholdMult
 	end
@@ -1239,10 +1281,8 @@ local function RefreshSelectedUnits()
 	local newSelUnits = {}
 	for i, unitID in ipairs(selectedUnits) do
 		newSelUnits[unitID] = true
-		if
-			not selUnits[unitID]
-			and selUnitCount < mathFloor(selectionDisableThreshold * selectionDisableThresholdMult)
-		then
+		-- not selUnits: that also holds units the limit kept from getting rings
+		if not selections[unitID] and selUnitCount < getSelectionLimit() then
 			AddSelectedUnit(unitID)
 		end
 	end
@@ -1292,10 +1332,12 @@ function widget:KeyRelease(key, mods, isRepeat)
 end
 
 local timeSinceLastRangeUpdate = 0
+local updateTick = 0 -- spreads the polls below over Updates, sim frames stand still while paused
 function widget:Update(dt)
-	if updateSelection and gameFrame % 3 == 0 then
+	if updateSelection then
 		UpdateSelectedUnits()
 	end
+	updateTick = (updateTick + 1) % 3
 
 	if numScalingUnits > 0 then
 		timeSinceLastRangeUpdate = timeSinceLastRangeUpdate + dt
@@ -1308,7 +1350,7 @@ function widget:Update(dt)
 		timeSinceLastRangeUpdate = 0
 	end
 
-	if show_selected_weapon_ranges and cursor_unit_range and gameFrame % 3 == 1 then
+	if show_selected_weapon_ranges and cursor_unit_range and updateTick == 1 then
 		local mx, my, _, mmb, _, mouseOffScreen, cameraPanMode = spGetMouseState()
 		if mouseOffScreen or mmb or cameraPanMode then
 			return
@@ -1322,8 +1364,7 @@ function widget:Update(dt)
 			end
 		end
 		if not mUnitID then
-			RemoveSelectedUnit(mouseUnit, true)
-			mouseUnit = nil
+			removeHoveredUnit()
 		end
 		if mUnitID and (mUnitID ~= mouseUnit) then
 			RemoveSelectedUnit(mouseUnit, true)
@@ -1334,7 +1375,7 @@ function widget:Update(dt)
 		end
 	end
 
-	if gameFrame % 3 == 2 then
+	if updateTick == 2 then
 		local _, cmdID, _, _ = GetActiveCommand()
 		if shift_only then
 			if shifted then
@@ -1357,10 +1398,16 @@ function widget:Update(dt)
 end
 
 function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOpts, cmdTag)
-	if unitTeam == myTeam and cmdID == 85 then -- my unit, "OnOff" command
+	if unitTeam == myTeamID and cmdID == 85 then -- my unit, "OnOff" command
 		unitsOnOff[unitID] = cmdParams[1]
-		RemoveSelectedUnit(unitID) -- need to refresh this unit's ring
-		AddSelectedUnit(unitID)
+		-- need to refresh this unit's ring, if it is shown or would be when switched on
+		if selections[unitID] or (selUnits[unitID] and selUnitCount < getSelectionLimit()) then
+			RemoveSelectedUnit(unitID)
+			AddSelectedUnit(unitID)
+		end
+		if unitID == mouseUnit then
+			removeHoveredUnit()
+		end
 	end
 end
 
@@ -1682,11 +1729,22 @@ function widget:VisibleUnitAdded(unitID, unitDefID, unitTeam)
 	if unitTeam == myTeamID and unitBuilder[unitDefID] then
 		builders[unitID] = true
 	end
+	if selUnits[unitID] and not selections[unitID] then
+		updateSelection = true -- still selected after changing team
+	end
 end
 
-function widget:VisibleUnitRemoved(unitID)
+function widget:VisibleUnitRemoved(unitID, unitDefID, unitTeam, reason)
+	-- The tracker immediately re-adds finished units, they keep their rings
+	if reason == "UnitFinished" then
+		return
+	end
 	RemoveSelectedUnit(unitID, false)
+	if unitID == mouseUnit then
+		removeHoveredUnit()
+	end
 	builders[unitID] = nil
+	unitsOnOff[unitID] = nil
 end
 
 if autoReload then

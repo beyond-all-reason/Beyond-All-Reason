@@ -388,4 +388,15 @@ describe("startpos_suggestions_roundtrip", function()
 		assert.same({ name = "P3", spawnPoint = { x = 500, z = 500 }, baseCenter = nil, role = "tech" }, side2[1])
 		assert.same({ name = "P4", spawnPoint = { x = 700, z = 700 }, baseCenter = nil, role = nil }, side2[2])
 	end)
+
+	it("removes itself on a payload it cannot decode", function()
+		local suggestionsEnv = makeSuggestionsEnv("bm9wZQ")
+		local removals = 0
+		suggestionsEnv.widgetHandler.RemoveWidget = function()
+			removals = removals + 1
+		end
+		VFS.Include("luaui/Widgets/map_start_position_suggestions.lua", suggestionsEnv)
+		suggestionsEnv.widget:Initialize()
+		assert.equals(1, removals)
+	end)
 end)

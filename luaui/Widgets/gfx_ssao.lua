@@ -36,6 +36,10 @@ local mathPi = math.pi
 local spEcho = Spring.Echo
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetDrawFrame = Spring.GetDrawFrame
+local spGetCameraPosition = Spring.GetCameraPosition
+local spGetCameraDirection = Spring.GetCameraDirection
+local spGetCameraFOV = Spring.GetCameraFOV
+local spGetGroundExtremes = Spring.GetGroundExtremes
 
 -- pre unitStencilTexture it takes 800 ms per frame
 -- todo: fake more ground ao in blur pass?
@@ -1051,11 +1055,38 @@ local function DoDrawSSAO()
 	gl.ClipDistance(2, false)
 end
 
+-- room above the highest ground for aircraft and tall units (only armsat/corsat fly higher, and nothing builds those)
+local UNIT_HEIGHT_MARGIN = 600
+
+-- Whether everything on screen has a view depth past SSAO_FADE_DIST_0, where the passes leave the screen as it is.
+-- Per elmo of view depth a view ray drops at most sin(pitch) + cos(pitch) * tan(half the diagonal FOV).
+local function IsBeyondFadeDistance()
+	local fadeDistance = shaderConfig.SSAO_FADE_DIST_0
+	if
+		shaderConfig.SSAO_FADE_DIST_1 >= fadeDistance
+		or shaderConfig.DEBUG_SSAO == 1
+		or shaderConfig.DEBUG_BLUR == 1
+	then
+		return false
+	end
+	local _, cameraY = spGetCameraPosition()
+	local _, _, _, maxGroundHeight = spGetGroundExtremes()
+	local height = cameraY - math.max(maxGroundHeight, 0) - UNIT_HEIGHT_MARGIN
+	if height <= 0 then
+		return false
+	end
+	local _, dirY = spGetCameraDirection()
+	local aspect = vsx / vsy
+	local tanHalfDiagonal = math.tan(math.rad(spGetCameraFOV()) * 0.5) * mathSqrt(1 + aspect * aspect)
+	local maxDrop = mathSqrt(math.max(0, 1 - dirY * dirY)) * tanHalfDiagonal - dirY
+	return height > fadeDistance * maxDrop
+end
+
 function widget:DrawWorldPreParticles(drawAboveWater, drawBelowWater, drawReflection, drawRefraction)
 	if not shadersReady or shaderConfig.ENABLE == 0 then
 		return
 	end
-	if drawAboveWater and not drawReflection and not drawRefraction then
+	if drawAboveWater and not drawReflection and not drawRefraction and not IsBeyondFadeDistance() then
 		DoDrawSSAO()
 	end
 end

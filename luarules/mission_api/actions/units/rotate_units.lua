@@ -16,7 +16,7 @@ local function rotateUnits(unitName, direction)
                     Spring.SetUnitDirection(unitID, direction.x-testposx, direction.y, direction.z-testposz)
                 end
             elseif direction.angle then
-                local heading = BAR.Utilities.CompassAngleToHeading(direction.angle)
+                local heading = BAR.Utilities.AngleToHeading(direction.angle)
                 Spring.SetUnitHeadingAndUpDir(unitID, heading, 0, 1, 0)
             end
         end

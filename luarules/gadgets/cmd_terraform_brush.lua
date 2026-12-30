@@ -265,6 +265,7 @@ do
 		return edgeHeight(x, z)
 	end
 end
+local vertexOrigHeight = VFS.Include("common/vertex_height.lua")(GetGroundOrigHeight)
 local SetHeightMap = Spring.SetHeightMap
 local SetHeightMapFunc = Spring.SetHeightMapFunc
 
@@ -1642,7 +1643,9 @@ local function applyRestore(centerX, centerZ, radius, shape, angleDeg, curve, in
 	local hIdx = 0
 	local sCount = 0
 
-	local readHeight = (maxX >= mapSizeX or maxZ >= mapSizeZ) and vertexHeight or GetGroundHeight
+	local touchesFarEdge = maxX >= mapSizeX or maxZ >= mapSizeZ
+	local readHeight = touchesFarEdge and vertexHeight or GetGroundHeight
+	local readOriginal = touchesFarEdge and vertexOrigHeight or GetGroundOrigHeight
 	for z = minZ, maxZ, squareSize do
 		for x = minX, maxX, squareSize do
 			local dx = x - centerX
@@ -1657,7 +1660,7 @@ local function applyRestore(centerX, centerZ, radius, shape, angleDeg, curve, in
 				snapFlat[base + 3] = current
 				sCount = sCount + 1
 
-				local original = Spring.GetGroundOrigHeight(x, z)
+				local original = readOriginal(x, z)
 				local target = current + (original - current) * restoreStrength
 				local blend = min(1.0, falloff * 0.3 * intensity)
 				local newHeight = current + (target - current) * blend
@@ -2913,7 +2916,7 @@ function gadget:RecvLuaMsg(msg, playerID)
 		Spring.SetHeightMapFunc(function()
 			for iz = 0, mapSizeZ, squareSize do
 				for ix = 0, mapSizeX, squareSize do
-					Spring.SetHeightMap(ix, iz, Spring.GetGroundOrigHeight(ix, iz))
+					Spring.SetHeightMap(ix, iz, vertexOrigHeight(ix, iz))
 				end
 			end
 		end)

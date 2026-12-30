@@ -18,6 +18,8 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 local spGetUnitHealth = Spring.GetUnitHealth
+local spGetUnitMetalExtraction = Spring.GetUnitMetalExtraction
+local spCallCOBScript = Spring.CallCOBScript
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local SendToUnsynced = SendToUnsynced
 local resolveAttachPiece = require("luarules/gadgets/include/unit_attachments").ResolveAttachPiece
@@ -70,10 +72,15 @@ end
 local mexesToSwap = {}
 local pairedUnits = {}
 local setMexSpeed = {}
+local lastExtractionRate = {} -- con turret unitID -> rate last sent
 
-local function setExtractionRate(conID, mexID)
-	local extractionRate = Spring.GetUnitMetalExtraction(mexID)
-	Spring.CallCOBScript(conID, "SetSpeed", 0, (extractionRate or 0) * 1000) -- COB is scaled for integer-only
+local function setExtractionRate(conID, mexID, frame)
+	local extractionRate = spGetUnitMetalExtraction(mexID) or 0
+	-- the unit script ignores a rate it gets while stunned; unit_stun_script ends that on these frames
+	if extractionRate ~= lastExtractionRate[conID] or frame % 10 == 3 then
+		lastExtractionRate[conID] = extractionRate
+		spCallCOBScript(conID, "SetSpeed", 0, extractionRate * 1000) -- COB is scaled for integer-only
+	end
 end
 
 local function doSwapMex(unitID, unitTeam, unitData)
@@ -157,7 +164,7 @@ function gadget:GameFrame(frame)
 	end
 
 	for conID, mexID in pairs(setMexSpeed) do
-		setExtractionRate(conID, mexID) -- used in unit animations
+		setExtractionRate(conID, mexID, frame) -- used in unit animations
 	end
 end
 
@@ -229,16 +236,17 @@ local function createRemains(unitID, unitDefID, unitTeam)
 	-- killing-blow severity picks between wreck, heap and nothing
 	local maxHealth = UnitDefs[unitDefID].health
 	local facing = Spring.GetUnitBuildFacing(unitID)
+	local heading = BAR.Utilities.FacingToHeading(facing)
 
 	if damage > maxHealth * 0.5 then
 		return -- obliterated: nothing left to salvage
 	elseif damage <= maxHealth * 0.25 then
-		local featureID = Spring.CreateFeature(buildAsUnitName .. "_dead", xx, yy, zz, facing, unitTeam)
+		local featureID = Spring.CreateFeature(buildAsUnitName .. "_dead", xx, yy, zz, heading, unitTeam)
 		if featureID then
 			Spring.SetFeatureResurrect(featureID, buildAsUnitName, facing, 0)
 		end
 	else
-		Spring.CreateFeature(buildAsUnitName .. "_heap", xx, yy, zz, facing, unitTeam)
+		Spring.CreateFeature(buildAsUnitName .. "_heap", xx, yy, zz, heading, unitTeam)
 	end
 end
 
@@ -285,6 +293,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		if setMexSpeed[unitID] then
 			setMexSpeed[unitID] = nil
 		end
+		lastExtractionRate[unitID] = nil
 	end
 
 	if mexActualDefID[unitDefID] or mexTurretDefID[unitDefID] then
@@ -316,6 +325,7 @@ function gadget:AllowCommand(
 		if mexID then
 			spGiveOrderToUnit(mexID, cmdID, cmdParams, cmdOptions)
 			setMexSpeed[unitID] = mexID
+			lastExtractionRate[unitID] = nil -- switching the turret off stops the rotor even if the mex stays on
 		end
 	end
 	return true

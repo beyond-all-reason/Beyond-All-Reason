@@ -1204,7 +1204,8 @@ end
 function widget:Shutdown()
 	local running = control
 	if running then
-		releaseControl(running, running.snapshot.state)
+		releaseControl(running, running.snapshot.state, "stopped")
+		runNotifications()
 	end
 	notifications = {}
 	if shakeOffsetApplied then

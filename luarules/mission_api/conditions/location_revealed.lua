@@ -8,9 +8,9 @@ local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 -- Half a second is soon enough for a line of dialogue, at one LOS read per trigger.
 local CHECK_INTERVAL_FRAMES = math.floor(0.5 * Game.gameSpeed)
 
-local function revealLocation(trigger, triggerID, context, argument, activated)
+local function revealLocation(condition, context, argument, activated)
 	if activated then
-		context.RevealedLocations[triggerID] = true
+		context.RevealedLocations[condition] = true
 	end
 end
 
@@ -22,16 +22,16 @@ return {
 		{ name = 'sensorAllianceName', required = true, type = ParameterTypes.AllianceName },
 	},
 	callins = {
-		GameFrame = function(trigger, triggerID, context, frameNumber)
+		GameFrame = function(condition, context, frameNumber)
 			if frameNumber % CHECK_INTERVAL_FRAMES ~= 0 then
 				return
 			end
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			local position = parameters.position
 			if not Spring.IsPosInLos(position.x, position.y, position.z, parameters.sensorAllianceName) then
-				context.RevealedLocations[triggerID] = nil
-			elseif not context.RevealedLocations[triggerID] then
-				context.ActivateTrigger(trigger, revealLocation, triggerID)
+				context.RevealedLocations[condition] = nil
+			elseif not context.RevealedLocations[condition] then
+				context.ActivateTrigger(condition, revealLocation)
 			end
 		end,
 	},

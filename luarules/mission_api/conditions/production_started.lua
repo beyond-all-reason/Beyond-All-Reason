@@ -13,7 +13,7 @@ return {
 		{ name = 'factoryDefName', required = false, type = ParameterTypes.UnitDefName },
 	},
 	callins = {
-		UnitCreated = function(trigger, triggerID, context, unitID, unitDefID, unitTeam, builderID)
+		UnitCreated = function(condition, context, unitID, unitDefID, unitTeam, builderID)
 			-- Spawning in-factory and completed seems possible, so this catches any odd scenarios:
 			if not builderID or not Spring.GetUnitIsBeingBuilt(unitID) then
 				return
@@ -24,7 +24,7 @@ return {
 				return
 			end
 
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			if not context.IsUnitIncluded(unitID, parameters, unitDefID, unitTeam) then
 				return
 			end
@@ -34,7 +34,7 @@ return {
 			if parameters.factoryDefName and parameters.factoryDefName ~= builderDef.name then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

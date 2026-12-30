@@ -18,6 +18,8 @@ local mathPi = math.pi
 local mathRandom = math.random
 local tableInsert = table.insert
 
+local vsx, vsy = Spring.GetViewGeometry()
+
 ---------------------------------------------------------------------------------------------------
 --  Config
 ---------------------------------------------------------------------------------------------------
@@ -261,15 +263,7 @@ loadMascotsFromDirectory()
 local currentOption = 1
 local usedImgSize = (OPTIONS[currentOption] and OPTIONS[currentOption].imageSize) or OPTIONS.defaults.imageSize
 
-local function shallow_copy(t)
-	local t2 = {}
-	for k, v in pairs(t) do
-		t2[k] = v
-	end
-	return t2
-end
-
-local OPTIONS_original = shallow_copy(OPTIONS)
+local OPTIONS_original = table.shallowCopy(OPTIONS)
 OPTIONS_original.defaults = nil
 
 ---------------------------------------------------------------------------------------------------
@@ -489,7 +483,7 @@ end
 
 function loadOption()
 	local appliedOption = OPTIONS_original[currentOption]
-	OPTIONS[currentOption] = shallow_copy(OPTIONS.defaults)
+	OPTIONS[currentOption] = table.shallowCopy(OPTIONS.defaults)
 	for option, value in pairs(appliedOption) do
 		OPTIONS[currentOption][option] = value
 	end
@@ -559,7 +553,7 @@ function widget:Initialize()
 	end
 	loadMascotsFromDirectory()
 
-	OPTIONS_original = shallow_copy(OPTIONS)
+	OPTIONS_original = table.shallowCopy(OPTIONS)
 	OPTIONS_original.defaults = nil
 
 	-- Clamp in case the mascot count changed since the config was last saved
@@ -587,6 +581,11 @@ function widget:Shutdown()
 			glDeleteList(drawlist[i])
 		end
 	end
+end
+
+function widget:ViewResize()
+	vsx, vsy = Spring.GetViewGeometry()
+	updatePosition()
 end
 
 function widget:PlayerChanged(playerID)

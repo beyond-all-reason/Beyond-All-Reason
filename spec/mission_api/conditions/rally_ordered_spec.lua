@@ -31,8 +31,8 @@ describe("mission_api.conditions.rally_ordered", function()
 		end
 	end)
 
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function newCondition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	local function newContext()
@@ -40,20 +40,20 @@ describe("mission_api.conditions.rally_ordered", function()
 		return context, context.timesFired
 	end
 
-	local triggerID = "t"
-
-	local function order(t, context, cmdID, cmdParams, opts)
+	local function order(condition, context, cmdID, cmdParams, opts)
 		opts = opts or {}
 		GG["MissionAPI"].issuingOrders = opts.issuingOrders
 		onUnitCommand(
-			t,
-			triggerID,
+			condition,
 			context,
 			opts.unitID or 100,
 			opts.unitDefID or 1,
 			opts.unitTeam or 0,
 			cmdID,
-			cmdParams
+			cmdParams,
+			{},
+			0,
+			opts.fromInsert
 		)
 		GG["MissionAPI"].issuingOrders = nil
 	end
@@ -78,7 +78,7 @@ describe("mission_api.conditions.rally_ordered", function()
 	it("does not fire for a non-factory unit", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [2] = true } } }),
+			newCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [2] = true } } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 },
@@ -92,7 +92,7 @@ describe("mission_api.conditions.rally_ordered", function()
 	it("filters by command", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			newCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.RECLAIM,
 			{ 1, 2, 3, 4 }
@@ -109,7 +109,7 @@ describe("mission_api.conditions.rally_ordered", function()
 			return { { queueing = false } }
 		end
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			newCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 }
@@ -120,7 +120,7 @@ describe("mission_api.conditions.rally_ordered", function()
 	it("fires when the factory relays the command as a rally order", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			newCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 }
@@ -131,10 +131,11 @@ describe("mission_api.conditions.rally_ordered", function()
 	it("fires on a rally order inserted into the queue", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			newCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
-			CMD.INSERT,
-			{ 0, CMD.MOVE, 0, 0, 0, 0 }
+			CMD.MOVE,
+			{ 0, 0, 0 },
+			{ fromInsert = { alt = true } }
 		)
 		assert.are.equal(1, fired())
 	end)
@@ -144,7 +145,12 @@ describe("mission_api.conditions.rally_ordered", function()
 		context.DoesUnitHaveName = function()
 			return false
 		end
-		order(trigger({ command = CMD.MOVE, includeUnit = { unitName = "factory" } }), context, CMD.MOVE, { 0, 0, 0 })
+		order(
+			newCondition({ command = CMD.MOVE, includeUnit = { unitName = "factory" } }),
+			context,
+			CMD.MOVE,
+			{ 0, 0, 0 }
+		)
 		assert.are.equal(0, fired())
 	end)
 
@@ -152,7 +158,7 @@ describe("mission_api.conditions.rally_ordered", function()
 		local context, fired = newContext()
 		-- unitDefID 1 = armlab
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [2] = true } } }),
+			newCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [2] = true } } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 }
@@ -163,7 +169,7 @@ describe("mission_api.conditions.rally_ordered", function()
 	it("filters by teamName", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true }, teamName = 9 } }),
+			newCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true }, teamName = 9 } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 }
@@ -174,7 +180,7 @@ describe("mission_api.conditions.rally_ordered", function()
 	it("fires on any relayed command when command is CMD.ANY", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.ANY, includeUnit = { unitDefName = { [1] = true } } }),
+			newCondition({ command = CMD.ANY, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.RECLAIM,
 			{ 1, 2, 3, 4 }
@@ -185,7 +191,7 @@ describe("mission_api.conditions.rally_ordered", function()
 	it("filters mission-issued orders by default", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
+			newCondition({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } } }),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 },
@@ -197,7 +203,11 @@ describe("mission_api.conditions.rally_ordered", function()
 	it("fires on mission-issued orders when ignoreMissionActions is false", function()
 		local context, fired = newContext()
 		order(
-			trigger({ command = CMD.MOVE, includeUnit = { unitDefName = { [1] = true } }, ignoreMissionActions = false }),
+			newCondition({
+				command = CMD.MOVE,
+				includeUnit = { unitDefName = { [1] = true } },
+				ignoreMissionActions = false,
+			}),
 			context,
 			CMD.MOVE,
 			{ 0, 0, 0 },

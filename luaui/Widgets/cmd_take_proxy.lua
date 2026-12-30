@@ -12,8 +12,8 @@ function widget:GetInfo()
 	}
 end
 
-local function TakeTeam()
-	Spring.SendCommands({ "luarules take2" })
+local function TakeTeam(_, optLine)
+	Spring.SendCommands({ "luarules take2 " .. (optLine or "") })
 end
 
 function widget:Initialize()

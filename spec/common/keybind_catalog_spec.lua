@@ -40,6 +40,20 @@ describe("shipped keybind profiles", function()
 			seen[profile.name] = true
 		end
 	end)
+
+	it("identifies every profile uniquely", function()
+		local seen = {}
+		for _, profile in ipairs(defaults.profiles) do
+			assert(not seen[profile.id], "duplicate profile id: " .. tostring(profile.id))
+			seen[profile.id] = true
+		end
+	end)
+
+	it("rejects an id that breaks the schema's pattern", function()
+		local schema = { type = "string", pattern = "^[a-z0-9_]+$" }
+		assert.equal(0, #JsonSchema.validate(schema, "grid60"))
+		assert.equal(1, #JsonSchema.validate(schema, "Grid 60"))
+	end)
 end)
 
 describe("keybind catalog", function()

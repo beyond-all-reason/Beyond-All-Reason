@@ -7,6 +7,7 @@ local CMD_FIRE_STATE = CMD.FIRE_STATE
 
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetModKeyState = Spring.GetModKeyState
+local spFindUnitCmdDesc = Spring.FindUnitCmdDesc
 
 local CYCLE_COUNT = 3
 local PIP_COUNT = 3
@@ -79,6 +80,17 @@ local function resolveVirtualIndex(unitID)
 	local virtualIndexByState = Spring.GetModOptions().experimental_defend_firestate and virtualIndexByStateEnabled
 		or virtualIndexByStateDisabled
 	return virtualIndexByState[userFirestate]
+end
+
+-- the unit a selection's fire state is read from: its first that has the command, as the engine's button
+-- (the first may be one that cannot change it, a constructor: its state never follows the order)
+local function firestateUnit(selectedUnits)
+	for index = 1, #selectedUnits do
+		if spFindUnitCmdDesc(selectedUnits[index], CMD_FIRE_STATE) then
+			return selectedUnits[index]
+		end
+	end
+	return selectedUnits[1]
 end
 
 local function pipFill(virtualIndex)
@@ -171,7 +183,7 @@ local function hotkeyHandler(cmd, optLine, optWords, data, isRepeat, release)
 	if #selectedUnits == 0 then
 		return false
 	end
-	local virtualIndex = resolveVirtualIndex(selectedUnits[1])
+	local virtualIndex = resolveVirtualIndex(firestateUnit(selectedUnits))
 	if virtualIndex == nil then
 		return false
 	end
@@ -233,6 +245,7 @@ return {
 	stateLabel = stateLabel,
 	pipFill = pipFill,
 	resolveVirtualIndex = resolveVirtualIndex,
+	firestateUnit = firestateUnit,
 	nextCycledVirtualIndex = nextCycledVirtualIndex,
 	giveVirtualIndex = giveVirtualIndex,
 	hotkeyHandler = hotkeyHandler,

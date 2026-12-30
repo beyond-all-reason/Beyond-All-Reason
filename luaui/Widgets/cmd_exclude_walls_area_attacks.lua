@@ -81,9 +81,21 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOpts)
 	end
 	if #newCmds > 0 and somethingWasExcluded then
 		-- The command limiter excludes walls already so we can skip sending new commands.
-		local targetCount = cmdOpts.shift and #newCmds or (#newCmds - 1) -- ignore the leading STOP
-		if cmdID == CMD_ATTACK and #selected * targetCount > COMMAND_LIMIT then
+		local firstTarget = cmdOpts.shift and 1 or 2 -- ignore the leading STOP
+		if cmdID == CMD_ATTACK and #selected * (#newCmds - firstTarget + 1) > COMMAND_LIMIT then
 			return false
+		end
+		-- Set Target replaces no queued orders, so only the attacks can need inserting.
+		local commandInsert = cmdID == CMD_ATTACK and WG.CommandInsert
+		if commandInsert then
+			local targets = {}
+			for i = firstTarget, #newCmds do
+				targets[#targets + 1] = { newCmds[i][2] }
+			end
+			local replacements = { { units = selected, orders = targets } }
+			if commandInsert.GiveOrders(cmdID, cmdParams, { shift = cmdOpts.shift }, replacements) then
+				return true
+			end
 		end
 		Spring.GiveOrderArrayToUnitArray(selected, newCmds)
 		return true

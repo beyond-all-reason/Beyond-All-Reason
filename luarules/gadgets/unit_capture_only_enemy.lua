@@ -30,6 +30,7 @@ function gadget:AllowCommand(
 	cmdParams,
 	cmdOptions,
 	cmdTag,
+	playerID,
 	fromSynced,
 	fromLua,
 	fromInsert
@@ -49,6 +50,8 @@ function gadget:AllowCommand(
 		-- Command is targeting an area.
 		if cmdOptions.ctrl then
 			cmdOptions.ctrl = false
+			-- Inserted orders are reissued with the coded options.
+			cmdOptions.coded = (cmdOptions.coded - CMD.OPT_CTRL) --[[@as integer]]
 			reissueOrder(unitID, cmdID, cmdParams, cmdOptions, cmdTag, fromInsert)
 			return false
 		end

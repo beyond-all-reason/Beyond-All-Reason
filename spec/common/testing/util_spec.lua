@@ -1,0 +1,22 @@
+local Util = require("common/testing/util")
+
+describe("common.testing.util splitPhrases", function()
+	it("splits on blanks and keeps quoted phrases whole", function()
+		assert.are.same({ "a", "b" }, Util.splitPhrases("a b"))
+		assert.are.same({ "a b", "c d" }, Util.splitPhrases('"a b" "c d"'))
+		assert.are.same({ "" }, Util.splitPhrases('""'))
+		assert.are.same({}, Util.splitPhrases(""))
+	end)
+
+	it("keeps the text before a quote as its own phrase", function()
+		assert.are.same({ "foo", "bar baz", "qux" }, Util.splitPhrases('foo"bar baz" qux'))
+	end)
+
+	it("makes no phrase of extra blanks", function()
+		assert.are.same({ "a", "b c" }, Util.splitPhrases('a  "b c"'))
+		assert.are.same({ "foo" }, Util.splitPhrases("foo  "))
+		assert.are.same({ "foo" }, Util.splitPhrases("  foo"))
+		assert.are.same({ "a b" }, Util.splitPhrases('"a b" '))
+		assert.are.same({ "a b", "c d" }, Util.splitPhrases('"a b"\t"c d"'))
+	end)
+end)

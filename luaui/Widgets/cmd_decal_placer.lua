@@ -617,12 +617,7 @@ end
 local function toggleDecal(name)
 	if dp.selectedSet[name] then
 		dp.selectedSet[name] = nil
-		for i = #dp.selectedDecals, 1, -1 do
-			if dp.selectedDecals[i] == name then
-				table.remove(dp.selectedDecals, i)
-				break
-			end
-		end
+		table.removeFirst(dp.selectedDecals, name)
 	else
 		dp.selectedSet[name] = true
 		dp.selectedDecals[#dp.selectedDecals + 1] = name
@@ -905,13 +900,8 @@ end
 -- drop the project's decals. Ids are re-adopted only within the same session
 -- (game frame is monotonic) and re-validated against GetAllGroundDecals() on save.
 function widget:GetConfigData()
-	local ids = {}
-	for id in pairs(dp.projectIDs) do
-		ids[#ids + 1] = id
-	end
-	table.sort(ids)
 	return {
-		projectIDs = ids,
+		projectIDs = table.sortedKeys(dp.projectIDs),
 		savedAtFrame = Spring.GetGameFrame(),
 		mapName = Game.mapName,
 	}

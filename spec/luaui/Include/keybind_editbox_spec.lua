@@ -181,3 +181,56 @@ describe("a text field and the clipboard", function()
 		assert.is_true(box:hasSelection())
 	end)
 end)
+
+describe("a text field and an input method", function()
+	local heard
+
+	local function field(text, maxChars)
+		heard = nil
+		local box = Editbox.new({
+			maxChars = maxChars,
+			onChange = function(t)
+				heard = t
+			end,
+		})
+		box:setText(text)
+		box:focus()
+
+		return box
+	end
+
+	it("puts the caret behind a word that arrives at once", function()
+		local box = field("ab")
+		box:setCaret(1)
+		box:textInput("你好吗")
+		assert.are.equal(4, box.caret)
+
+		box:textInput("X")
+		assert.are.equal("a你好吗Xb", box:getText())
+		assert.are.equal("a你好吗Xb", heard)
+		assert.are.equal(5, box.caret)
+	end)
+
+	it("takes as much of a word as the field holds", function()
+		local box = field("ab", 4)
+		box:setCaret(1)
+		box:textInput("你好吗")
+		assert.are.equal("a你好b", box:getText())
+		assert.are.equal(3, box.caret)
+
+		box:textInput("X")
+		assert.are.equal("a你好b", box:getText())
+		assert.are.equal(3, box.caret)
+	end)
+
+	it("replaces the selection with the word", function()
+		local box = field("abcd", 4)
+		box:setCaret(1)
+		box:setCaret(3, true)
+		box:textInput("你好吗")
+
+		assert.are.equal("a你好d", box:getText())
+		assert.are.equal(3, box.caret)
+		assert.is_false(box:hasSelection())
+	end)
+end)

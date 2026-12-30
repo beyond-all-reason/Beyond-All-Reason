@@ -304,7 +304,7 @@ local function applyGuishader()
 		return
 	end
 	if wanted then
-		WG.guishader.InsertDlist(dlist.background, "topbar_buttons", nil, widget)
+		WG.guishader.InsertDlist(dlist.background, "topbar_buttons", nil, "Top Bar Buttons")
 	else
 		WG.guishader.RemoveDlist("topbar_buttons")
 	end
@@ -1164,6 +1164,9 @@ function widget:DrawScreen()
 end
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
 	if saveDialog then
 		if button == 1 then
 			pressOnSaveDialog(x, y)

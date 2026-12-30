@@ -64,21 +64,6 @@ local pending = nil -- entries accumulated between $mpunits_begin$ and $mpunits_
 local pendingBad = 0 -- entries dropped at parse time (unknown unit def)
 local ackCounter = 0 -- incremented per completed replace; mirrored to mpu_ack
 
--- Heading (-32768..32767) to CreateUnit facing 0..3 (same quantization as
--- unit_scenario_loadout.lua — the loadout format stays scenario-compatible).
-local function rotToFacing(rotation)
-	if rotation < 8192 and rotation > -8192 then
-		return 0
-	end
-	if rotation > 8192 and rotation < 24576 then
-		return 1
-	end
-	if rotation < -8192 and rotation > -24576 then
-		return 3
-	end
-	return 2
-end
-
 local function exportAllUnits()
 	local ids = Spring.GetAllUnits()
 	local data = {}
@@ -135,7 +120,8 @@ local function replaceAllUnits()
 		end
 		local x = max(0, min(Game.mapSizeX, u.x))
 		local z = max(0, min(Game.mapSizeZ, u.z))
-		local uid = Spring.CreateUnit(u.name, x, Spring.GetGroundHeight(x, z), z, rotToFacing(u.rot), team)
+		local uid =
+			Spring.CreateUnit(u.name, x, Spring.GetGroundHeight(x, z), z, BAR.Utilities.HeadingToFacing(u.rot), team)
 		if uid then
 			spawned = spawned + 1
 			Spring.GiveOrderToUnit(uid, CMD.STOP, {}, 0)
@@ -211,7 +197,7 @@ function gadget:RecvLuaMsg(msg)
 					name = name,
 					x = x,
 					z = z,
-					rot = tonumber(rot) or 0,
+					rot = ((tonumber(rot) or 0) + 32768) % 65536 - 32768, -- project files may hold 0 to 65535
 					team = tonumber(team) or 0,
 					neutral = neutral == "1",
 					mission = tonumber(mission),

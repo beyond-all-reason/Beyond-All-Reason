@@ -452,12 +452,7 @@ end
 
 --- Where a name sits in the pick set (nil if it is not in it).
 local function pickOrder(name)
-	for index, picked in ipairs(state.picks) do
-		if picked == name then
-			return index
-		end
-	end
-	return nil
+	return table.getKeyOf(state.picks, name)
 end
 
 local setKeysHeld -- defined with the grid keys, below
@@ -647,10 +642,7 @@ local function notifyOwner()
 	if not (owner and owner.onPick and state.picks[1]) then
 		return
 	end
-	local names = {}
-	for index, name in ipairs(state.picks) do
-		names[index] = name
-	end
+	local names = table.shallowCopy(state.picks)
 	local ok, problem = pcall(owner.onPick, names[1], { names = names, mode = state.cycleMode })
 	if not ok then
 		Spring.Echo("[unit library] the pick handler failed: " .. tostring(problem))
@@ -1132,11 +1124,7 @@ function widget:Initialize()
 			end
 			for _, row in ipairs(Catalogue.ROWS) do
 				if type(filter[row]) == "table" then
-					local set = {}
-					for _, value in ipairs(filter[row]) do
-						set[value] = true
-					end
-					state.filter[row] = set
+					state.filter[row] = table.toSet(filter[row])
 				end
 			end
 			state.focusIndex = 1

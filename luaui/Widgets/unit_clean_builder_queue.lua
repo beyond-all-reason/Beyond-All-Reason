@@ -23,7 +23,6 @@ local GetUnitsInCylinder = Spring.GetUnitsInCylinder
 local select = select
 
 local CMD_REMOVE = CMD.REMOVE
-local CMD_REPEAT = CMD.REPEAT
 
 local REMOVE_TOLERANCE = 5 * 5 -- squared distance
 
@@ -41,21 +40,13 @@ for udid, ud in pairs(UnitDefs) do
 end
 local SEARCH_RADIUS = maxBuildDistance + 200 -- Max build distance + safety margin
 
--- Cache repeat status to avoid repeated lookups
-local repeatStatus = {}
 -- Reusable table for nearby builders to reduce allocations
 local nearbyBuilders = {}
 
 local function IsUnitRepeatOn(unitID)
-	if repeatStatus[unitID] ~= nil then
-		return repeatStatus[unitID]
-	end
 	-- GetUnitStates(id, false, true) returns individual values (no table alloc)
-	-- 4th return value is repeat state (0 = off, 1 = on)
-	local repeatState = select(4, GetUnitStates(unitID, false, true))
-	local isOn = repeatState == 1
-	repeatStatus[unitID] = isOn
-	return isOn
+	-- 4th return value is the repeat state (boolean)
+	return select(4, GetUnitStates(unitID, false, true)) == true
 end
 
 local function coordsMatch(x1, z1, x2, z2, tolerance)
@@ -98,20 +89,11 @@ end
 function widget:UnitCreated(unitID, unitDefID, unitTeam)
 	if unitTeam == myTeamID and builderDefs[unitDefID] then
 		trackedBuilders[unitID] = true
-		repeatStatus[unitID] = nil
 	end
 end
 
 function widget:UnitDestroyed(unitID)
 	trackedBuilders[unitID] = nil
-	repeatStatus[unitID] = nil
-end
-
-function widget:UnitCmdDone(unitID, unitDefID, unitTeam, cmdID)
-	-- Invalidate repeat cache when command changes
-	if trackedBuilders[unitID] and cmdID == CMD_REPEAT then
-		repeatStatus[unitID] = nil
-	end
 end
 
 function widget:UnitFinished(unitID, unitDefID, unitTeam)
@@ -158,7 +140,7 @@ function widget:UnitFinished(unitID, unitDefID, unitTeam)
 	for i = 1, builderCount do
 		local builderID = nearbyBuilders[i]
 
-		-- Skip if repeat is enabled (cached check)
+		-- Skip if repeat is enabled
 		if not IsUnitRepeatOn(builderID) then
 			local cmdCount = GetUnitCommandCount(builderID)
 			if cmdCount and cmdCount > 0 then

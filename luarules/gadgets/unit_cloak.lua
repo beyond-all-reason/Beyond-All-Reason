@@ -49,6 +49,8 @@ local spEditUnitCmdDesc = Spring.EditUnitCmdDesc
 
 local CMD_CLOAK = CMD.CLOAK
 local DEFAULT_DECLOAK_TIME = 128
+-- true: firing, building or reclaiming decloaks at once; false: at the unit's next slow update, up to 0.5 s later
+local DECLOAK_IMMEDIATELY = true
 local UPDATE_FREQUENCY = 10
 local CLOAK_MOVE_THRESHOLD = math.sqrt(0.2)
 local recloakUnit = {}
@@ -204,6 +206,7 @@ end
 
 function gadget:AllowUnitDecloak(unitID, objectID, weaponID)
 	recloakFrame[unitID] = currentFrame + DEFAULT_DECLOAK_TIME
+	return DECLOAK_IMMEDIATELY
 end
 
 ---Sets the unit's desired cloak state, updating its command description to match.

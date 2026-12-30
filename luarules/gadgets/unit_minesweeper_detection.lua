@@ -66,6 +66,16 @@ function gadget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
 	end
 end
 
+local function isRevealedByAlly(teamID, mineID)
+	local allyTeam = teamIDs[teamID]
+	for otherTeamID, otherAllyTeam in pairs(teamIDs) do
+		if otherAllyTeam == allyTeam and otherTeamID ~= teamID and revealedMines[otherTeamID][mineID] then
+			return true
+		end
+	end
+	return false
+end
+
 local function processTeamsSweepers(teamID)
 	local minesToReveal = {}
 
@@ -82,21 +92,19 @@ local function processTeamsSweepers(teamID)
 		end
 	end
 
-	for mineToReveal, _ in pairs(minesToReveal) do
-		if revealedMines[teamID][mineToReveal] == nil then
-			revealedMines[teamID][mineToReveal] = true
-			--show in vision and radar, and prevent engine from immediately resseting that state
-			spSetUnitLosState(mineToReveal, teamIDs[teamID], LOS_REVEALED)
-			spSetUnitLosMask(mineToReveal, teamIDs[teamID], LOS_REVEALED)
+	for revealedMine, _ in pairs(revealedMines[teamID]) do
+		if not minesToReveal[revealedMine] and not isRevealedByAlly(teamID, revealedMine) then
+			spSetUnitLosMask(revealedMine, teamIDs[teamID], LOS_UNMASKED)
 		end
 	end
-end
 
-local function processRevealedMines(teamID)
-	for revealedMine, _ in pairs(revealedMines[teamID]) do
-		spSetUnitLosMask(revealedMine, teamIDs[teamID], LOS_UNMASKED)
-		revealedMines[teamID][revealedMine] = nil
+	-- repeated for mines that are still covered: no LOS events, and a transfer resets their mask
+	for mineToReveal, _ in pairs(minesToReveal) do
+		--show in vision and radar, and prevent engine from immediately resseting that state
+		spSetUnitLosState(mineToReveal, teamIDs[teamID], LOS_REVEALED)
+		spSetUnitLosMask(mineToReveal, teamIDs[teamID], LOS_REVEALED)
 	end
+	revealedMines[teamID] = minesToReveal
 end
 
 local processingInterval = Game.gameSpeed
@@ -104,7 +112,6 @@ function gadget:GameFrame(n)
 	local loopedFrame = n % processingInterval
 	for teamID in pairs(teamIDs) do
 		if teamID % processingInterval == loopedFrame then
-			processRevealedMines(teamID)
 			processTeamsSweepers(teamID)
 		end
 	end

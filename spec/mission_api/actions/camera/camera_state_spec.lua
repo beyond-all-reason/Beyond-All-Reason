@@ -12,9 +12,22 @@ local summarizeSchema = require("mission_api.schema_spec_helper")
 describe("mission_api.actions.camera_state", function()
 	---@type table[]
 	local sent
+	local controlEnds ---@type integer
 
 	before_each(function()
 		sent = {}
+		controlEnds = 0
+		Builders.MissionApi
+			.new()
+			:WithModule("Camera", {
+				StartCameraAction = function()
+					return 1
+				end,
+				EndCameraControl = function()
+					controlEnds = controlEnds + 1
+				end,
+			})
+			:Install()
 		env.SendToUnsynced = function(...)
 			sent[#sent + 1] = { ... }
 		end
@@ -39,14 +52,17 @@ describe("mission_api.actions.camera_state", function()
 
 	it("restores a slot with a blend", function()
 		restoreAction.actionFunction("intro", 2, "linear", "game")
-		assert.are.same(
-			{ { "MissionCameraRestore", { slot = "intro", duration = 2, easing = "linear", clock = "game" } } },
-			sent
-		)
+		assert.are.same({
+			{
+				"MissionCameraRestore",
+				{ cameraActionID = 1, slot = "intro", duration = 2, easing = "linear", clock = "game" },
+			},
+		}, sent)
 	end)
 
 	it("stops", function()
 		stopAction.actionFunction()
 		assert.are.same({ { "MissionCameraStop" } }, sent)
+		assert.are.equal(1, controlEnds)
 	end)
 end)

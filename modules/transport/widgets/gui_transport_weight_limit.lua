@@ -12,6 +12,11 @@ function widget:GetInfo()
 	}
 end
 
+-- tractor beam transports go by seats: Tractor Beam Load shows what fits
+if Spring.GetModOptions().beta_tractorbeam == true then
+	return false
+end
+
 -- Localized functions for performance
 local mathSin = math.sin
 local mathCos = math.cos

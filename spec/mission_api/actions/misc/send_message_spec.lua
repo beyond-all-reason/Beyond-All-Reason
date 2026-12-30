@@ -26,6 +26,8 @@ describe("mission_api.actions.send_message", function()
 			messageKey = "String!",
 			messageData = "Table",
 			messageType = "MessageType",
+			speakerKey = "String",
+			image = "ImageFile",
 		}, summarizeSchema(action))
 	end)
 
@@ -43,6 +45,20 @@ describe("mission_api.actions.send_message", function()
 
 			assert.are.same({
 				{ messageType = MessageTypes.Notification, messageKey = "mission.reinforcements" },
+			}, GG["MissionAPI"].BattleLogRaw)
+		end)
+
+		it("logs the speaker and the image with the message", function()
+			local image = "luaui/images/missionportraits/gawain.png"
+			action.actionFunction("mission.gawain_1", nil, nil, "mission.speaker_gawain", image)
+
+			assert.are.same({
+				{
+					messageType = MessageTypes.Message,
+					messageKey = "mission.gawain_1",
+					speakerKey = "mission.speaker_gawain",
+					image = image,
+				},
 			}, GG["MissionAPI"].BattleLogRaw)
 		end)
 	end)

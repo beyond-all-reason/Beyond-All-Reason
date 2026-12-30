@@ -10,8 +10,8 @@ local onHotkeyUsed = hotkeyUsed.callins.HotkeyUsed
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
 describe("mission_api.conditions.hotkey_used", function()
-	local function trigger(parameters)
-		return TriggerBuilder.new():WithParameters(parameters):Build()
+	local function condition(parameters)
+		return TriggerBuilder.new():WithParameters(parameters):BuildCondition()
 	end
 
 	it("declares its type and parameters", function()
@@ -23,13 +23,13 @@ describe("mission_api.conditions.hotkey_used", function()
 
 	it("fires when the hotkey of its action is used", function()
 		local context = ConditionContextBuilder.new():Build()
-		onHotkeyUsed(trigger({ action = "group set 1" }), "t", context, "group set 1")
+		onHotkeyUsed(condition({ action = "group set 1" }), context, "group set 1")
 		assert.are.equal(1, context.timesFired())
 	end)
 
 	it("ignores the hotkey of another action", function()
 		local context = ConditionContextBuilder.new():Build()
-		onHotkeyUsed(trigger({ action = "group set 1" }), "t", context, "group select 1")
+		onHotkeyUsed(condition({ action = "group set 1" }), context, "group select 1")
 		assert.are.equal(0, context.timesFired())
 	end)
 end)

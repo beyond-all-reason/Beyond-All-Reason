@@ -41,22 +41,31 @@ local function generateTraversableGrid(originX, originZ, range, gridResolution, 
 	local snappedOriginX = snapToGrid(originX, gridResolution)
 	local snappedOriginZ = snapToGrid(originZ, gridResolution)
 
-	local isTraversable = isPositionTraversable(snappedOriginX, snappedOriginZ, maxSlope)
-
-	if not isTraversable then
-		unitIDTraversabilityGrids[gridKey] = grid
-		return grid
-	end
-
-	grid[snappedOriginX] = grid[snappedOriginX] or {}
-	grid[snappedOriginX][snappedOriginZ] = true
-	visited[snappedOriginX] = visited[snappedOriginX] or {}
-	visited[snappedOriginX][snappedOriginZ] = true
-
-	local queueX = { snappedOriginX }
-	local queueZ = { snappedOriginZ }
-	local queueLen = 1
+	local queueX = {}
+	local queueZ = {}
+	local queueLen = 0
 	local rangeSq = range * range
+
+	-- the snapped corner can be steep where the origin is not, so the other corners of its cell are tried too
+	for corner = 0, 3 do
+		local seedX = snappedOriginX + (corner % 2) * gridResolution
+		local seedZ = snappedOriginZ + floor(corner / 2) * gridResolution
+		local isTraversable = isPositionTraversable(seedX, seedZ, maxSlope)
+
+		grid[seedX] = grid[seedX] or {}
+		grid[seedX][seedZ] = isTraversable
+		visited[seedX] = visited[seedX] or {}
+		visited[seedX][seedZ] = true
+
+		if isTraversable then
+			queueLen = queueLen + 1
+			queueX[queueLen] = seedX
+			queueZ[queueLen] = seedZ
+			if corner == 0 then
+				break
+			end
+		end
+	end
 
 	local i = 1
 	while i <= queueLen do

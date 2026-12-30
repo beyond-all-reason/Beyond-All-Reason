@@ -15,6 +15,7 @@ end
 
 local math_sqrt = math.sqrt
 local math_floor = math.floor
+local math_max = math.max
 local spIsUnitInView = Spring.IsUnitInView
 local spGetCameraState = Spring.GetCameraState
 local spGetConfigFloat = Spring.GetConfigFloat
@@ -74,12 +75,13 @@ function gadget:Update(dt)
 		cameraHeight = camera.dist or cameraHeight
 	elseif cameraName == "ta" then
 		cameraHeight = camera.height or cameraHeight
-	elseif cameraName == "rot" or cameraName == "fps" or cameraName == "free" then
+	else
 		cameraHeight = camera.py or cameraHeight
 	end
-	cameraHeight = (cameraHeight * 0.5) * zoomVolume
+	-- the dolly camera can go below 0
+	local scaledHeight = math_max(cameraHeight, 0) * 0.5 * zoomVolume
 
-	local cameraScale = 100 - math_sqrt(cameraHeight)
+	local cameraScale = 100 - math_sqrt(scaledHeight)
 	if cameraScale < 3 then
 		cameraScale = 3
 	elseif cameraScale > 100 then

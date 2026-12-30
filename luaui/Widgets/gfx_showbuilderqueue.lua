@@ -48,10 +48,10 @@ local removedUnitShapes = {}
 local builderQueueAPI --- @type BuilderQueueApi
 local builderQueueApiCallbacks = {} --- @type BuilderQueueEventCallback[]
 
--- Used to ensure proper display of submerged buildings
+-- floating buildings sit at their waterline, 0 for many of them
 local unitWaterlineMap = {}
 for unitDefId, unitDefinition in ipairs(UnitDefs) do
-	if unitDefinition.waterline and unitDefinition.waterline > 0 then
+	if unitDefinition.floatOnWater then
 		unitWaterlineMap[unitDefId] = unitDefinition.waterline
 	end
 end
@@ -106,7 +106,10 @@ local function onBuildCommandAdded(id, buildCommand)
 end
 
 local function onBuildCommandRemoved(commandId)
-	removeUnitShape(commandId)
+	if unitShapes[commandId] then
+		removeUnitShape(commandId)
+		removedUnitShapes[commandId] = nil -- another builder can add the same command again this frame
+	end
 end
 
 --- @param buildCommand BuildCommandEntry

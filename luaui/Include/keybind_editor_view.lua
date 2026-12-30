@@ -802,10 +802,10 @@ function view.blur()
 	model.blur()
 end
 
--- The host widget, handed over so guishader can drop this panel's blur rects with it when
--- the widget goes away. Optional: with no owner the rects are simply always allowed.
-function view.setOwner(w)
-	shade.owner = w
+-- The host widget's name, handed over so guishader can drop this panel's blur rects with it
+-- when the widget goes away. Optional: with no owner the rects are simply always allowed.
+function view.setOwner(widgetName)
+	shade.owner = widgetName
 end
 
 -- As a page of the settings window its entry there names it: set before setArea.

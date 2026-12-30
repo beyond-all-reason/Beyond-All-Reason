@@ -26,9 +26,9 @@ return {
 		{ name = 'ignoreMissionActions', required = false, type = ParameterTypes.Boolean },
 	},
 	callins = {
-		UnitDestroyed = function(trigger, triggerID, context, unitID, unitDefID, unitTeam,
+		UnitDestroyed = function(condition, context, unitID, unitDefID, unitTeam,
 		                         attackerID, attackerDefID, attackerTeam, weaponDefID)
-			local parameters = trigger.parameters
+			local parameters = condition.parameters
 			if not isReclaim(weaponDefID, parameters.ignoreMissionActions) then
 				return
 			end
@@ -36,7 +36,7 @@ return {
 			if not context.IsUnitIncluded(unitID, parameters, unitDefID, unitTeam) then
 				return
 			end
-			context.ActivateTrigger(trigger)
+			context.ActivateTrigger(condition)
 		end,
 	},
 }

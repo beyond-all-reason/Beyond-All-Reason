@@ -4,12 +4,8 @@ Spring.Echo("Lava Mapname", mapName)
 local MAP_CONFIG_PATH = "mapconfig/lava.lua"
 local GAME_CONFIG_DIR = "common/configs/LavaMaps/"
 
-local voidWaterMap = false
-
-local success, mapinfo = pcall(VFS.Include, "mapinfo.lua") -- load mapinfo.lua confs
-if success or mapinfo ~= nil then
-	voidWaterMap = mapinfo.voidwater
-end
+local mapinfo = require("common/mapinfo_read")()
+local voidWaterMap = mapinfo ~= nil and mapinfo.voidwater and true or false ---@type boolean
 
 local isLavaMap = false
 
@@ -135,8 +131,9 @@ local function applyConfig(lavaConfig)
 	coastColor = lavaConfig.coastColor or coastColor
 	coastLightBoost = lavaConfig.coastLightBoost or coastLightBoost
 
-	parallaxDepth = lavaConfig.parallaxDepth or parallaxDepth
-	parallaxOffset = lavaConfig.parallaxOffset or parallaxOffset
+	-- maps ship copies of older configs that use the lavaParallax names
+	parallaxDepth = lavaConfig.parallaxDepth or lavaConfig.lavaParallaxDepth or parallaxDepth
+	parallaxOffset = lavaConfig.parallaxOffset or lavaConfig.lavaParallaxOffset or parallaxOffset
 
 	fogColor = lavaConfig.fogColor or fogColor
 	fogFactor = lavaConfig.fogFactor or fogFactor
@@ -165,7 +162,7 @@ local function validateTideRhythm(modoptionDataRaw)
 	if modoptionDataRaw == nil or string.len(modoptionDataRaw) == 0 then
 		return false
 	end
-	modoptionDataTrim = modoptionDataRaw:gsub("%s+", "")
+	local modoptionDataTrim = modoptionDataRaw:gsub("%s+", "")
 
 	local advancedRhythm = {}
 	for tide in string.gmatch(modoptionDataTrim, "{(.-)}") do
@@ -232,6 +229,9 @@ local modTideRhythm = (Spring.GetModOptions().map_waterislava and Spring.GetModO
 
 if mapLavaConfig and not voidWaterMap then
 	applyConfig(mapLavaConfig)
+	if next(tideRhythm) == nil then
+		tideRhythm = { { level - 1, 1.5, 5 * 6000 } }
+	end
 	if modTideRhythm == "enabled" then
 		lavaModGen(Spring.GetModOptions())
 	elseif modTideRhythm == "disabled" then
@@ -251,8 +251,8 @@ elseif Game.waterDamage > 0 and not voidWaterMap then -- Waterdamagemaps - keep 
 	coastWidth = 16.0 -- how wide the coast of the lava should be
 	fogColor = "vec3(1.60, 0.8, 0.3)"
 	--coastWidth = 30.0
-	lavaParallaxDepth = 24.0 -- set to >0 to enable, how deep the parallax effect is
-	lavaParallaxOffset = 0.15 -- center of the parallax plane, from 0.0 (up) to 1.0 (down)
+	parallaxDepth = 24.0 -- set to >0 to enable, how deep the parallax effect is
+	parallaxOffset = 0.15 -- center of the parallax plane, from 0.0 (up) to 1.0 (down)
 	swirlFreq = 0.008
 	swirlAmp = 0.01
 	uvScale = 3
@@ -277,6 +277,7 @@ end
 
 return {
 	isLavaMap = isLavaMap,
+	isVoidWater = voidWaterMap,
 
 	diffuseEmitTex = diffuseEmitTex,
 	normalHeightTex = normalHeightTex,
@@ -296,8 +297,8 @@ return {
 	coastColor = coastColor,
 	coastLightBoost = coastLightBoost,
 
-	lavaParallaxDepth = lavaParallaxDepth,
-	lavaParallaxOffset = lavaParallaxOffset,
+	parallaxDepth = parallaxDepth,
+	parallaxOffset = parallaxOffset,
 
 	fogColor = fogColor,
 	fogFactor = fogFactor,

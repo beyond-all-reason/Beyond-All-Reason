@@ -2,7 +2,7 @@
 
 uniform sampler2D heightMap;
 
-uniform vec4 visibilitycontrols;
+uniform vec4 visibilitycontrols; // x: 1 shows the metal values, y: scales the ring alpha (1 = 0.5 at its strongest)
 uniform float drawPass; // 0 = above-water only, 1 = underwater only
 uniform float waterLevel; // dynamic water/lava surface level in elmos
 // SPDX-License-Identifier: MIT
@@ -52,6 +52,12 @@ void main()
 		gl_Position = cameraViewProj * vec4(-1000,-1000,-1000,1);
 		return;
 	}
+
+	if (VERTEXTYPE == 2.0 && visibilitycontrols.x < 0.5) {
+		gl_Position = cameraViewProj * vec4(-1000,-1000,-1000,1);
+		return;
+	}
+	circlealpha *= visibilitycontrols.y;
 
 	// scale the circle and move to world pos:
 	float groundHeight = heightAtWorldPos(worldpos_radius.xz);

@@ -83,14 +83,7 @@ local shaderSourceCache = {
 	shaderConfig = {},
 }
 
-local function clamp(v, lo, hi)
-	if v < lo then
-		return lo
-	elseif v > hi then
-		return hi
-	end
-	return v
-end
+local clamp = math.clamp
 
 local function echo(msg)
 	Spring.Echo("[Image Overlay] " .. msg)

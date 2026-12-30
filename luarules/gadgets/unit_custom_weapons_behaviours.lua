@@ -359,7 +359,7 @@ end
 
 -- Retarget
 -- Missile guidance behavior that changes the projectile's target when its intended target is destroyed.
--- This could be made much more efficient by creating an explicit death dependence (in another gadget).
+-- A missile with a living target is not updated each frame, but waits for that unit's UnitDestroyed.
 -- The retargeting behavior relies on the owner unit's weapon, so it ends when its unit is destroyed.
 
 weaponCustomParamKeys.retarget = {
@@ -387,7 +387,10 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	end
 end
 
-specialEffectFunction.retarget = function(_, projectileID)
+local waitingMissiles = {} -- [targetID] = { [projectileID] = effect }
+local waitingTarget = {} -- [projectileID] = targetID
+
+specialEffectFunction.retarget = function(params, projectileID)
 	if spGetProjectileTimeToLive(projectileID) <= 0 then
 		return true
 	end
@@ -398,7 +401,14 @@ specialEffectFunction.retarget = function(_, projectileID)
 	end
 	---@cast target UnitID
 	if spGetUnitIsDead(target) == false then
-		return false
+		local missiles = waitingMissiles[target]
+		if not missiles then
+			missiles = {}
+			waitingMissiles[target] = missiles
+		end
+		missiles[projectileID] = params
+		waitingTarget[projectileID] = target
+		return true
 	end
 
 	local ownerID = spGetProjectileOwnerID(projectileID)
@@ -559,9 +569,9 @@ specialEffectFunction.sector_fire = function(params, projectileID)
 	local transformZ = math_sin(angleSpread)
 
 	local velocityX, velocityY, velocityZ = spGetProjectileVelocity(projectileID)
-	velocityX = (velocityX * transformX - velocityZ * transformZ) * transformXZ
-	velocityZ = (velocityX * transformZ + velocityZ * transformX) * transformXZ
-	spSetProjectileVelocity(projectileID, velocityX, velocityY, velocityZ)
+	local rotatedX = velocityX * transformX - velocityZ * transformZ
+	local rotatedZ = velocityX * transformZ + velocityZ * transformX
+	spSetProjectileVelocity(projectileID, rotatedX * transformXZ, velocityY, rotatedZ * transformXZ)
 
 	return true
 end
@@ -758,6 +768,23 @@ end
 
 function gadget:ProjectileDestroyed(projectileID)
 	projectiles[projectileID] = nil
+
+	local targetID = waitingTarget[projectileID]
+	if targetID then
+		waitingTarget[projectileID] = nil
+		waitingMissiles[targetID][projectileID] = nil
+	end
+end
+
+function gadget:UnitDestroyed(unitID)
+	local missiles = waitingMissiles[unitID]
+	if missiles then
+		waitingMissiles[unitID] = nil
+		for projectileID, effect in pairs(missiles) do
+			waitingTarget[projectileID] = nil
+			projectiles[projectileID] = effect
+		end
+	end
 end
 
 function gadget:GameFrame(frame)

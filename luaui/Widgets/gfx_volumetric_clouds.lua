@@ -229,7 +229,7 @@ const vec3 fogColor   = vec3(%f, %f, %f);
 const float mapX = float(%f);
 const float mapZ = float(%f);
 const float fadeAltitude = float(%f);
-const float opacity = float(%f);
+uniform float opacity;
 
 const float sunPenetrationDepth = float(%f);
 
@@ -473,7 +473,6 @@ local function init()
 		Game.mapSizeX,
 		Game.mapSizeZ,
 		fade_alt,
-		opacity * opacityMult,
 		sunPenetration
 	)
 
@@ -496,6 +495,7 @@ local function init()
 				sundir = { 0, 0, 0 }, -- will be set later;
 				suncolor = { 0, 0, 0 }, -- will be set later;
 				time = 0,
+				opacity = opacity * opacityMult,
 			},
 		}, "Volumetric Clouds Depth Shader")
 
@@ -515,8 +515,7 @@ function widget:Initialize()
 		return opacityMult
 	end
 	WG.clouds.setOpacity = function(value)
-		opacityMult = value
-		init()
+		opacityMult = value -- a uniform, uploaded by DrawFogNew
 	end
 
 	if not glCreateShader then
@@ -537,6 +536,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	WG.clouds = nil
 	glDeleteTexture(depthTexture)
 	glDeleteTexture(fogTexture)
 	depthTexture, fogTexture = nil, nil
@@ -571,6 +571,7 @@ local function DrawFogNew()
 	depthShader:SetUniform("suncolor", sunCol[1], sunCol[2], sunCol[3])
 
 	depthShader:SetUniform("time", Spring.GetGameSeconds() * speed)
+	depthShader:SetUniform("opacity", opacity * opacityMult)
 
 	depthShader:SetUniformMatrix("viewProjectionInv", "viewprojectioninverse")
 

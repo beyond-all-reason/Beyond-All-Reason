@@ -713,14 +713,14 @@ function windFunctions.isGoodWind()
 	return windFunctions.getAverageWind() > 7
 end
 
--- Check if wind is disabled/low for UI purposes (average < 5)
+-- Check if wind is disabled/low for UI purposes (midpoint of min and max < 5)
 function windFunctions.isWindDisabled()
 	return ((Game.windMin + Game.windMax) / 2) < 5
 end
 
--- Check if wind is bad for notifications (average < 5.5)
+-- Check if wind is bad for notifications (average < 6)
 function windFunctions.isWindBad()
-	return ((Game.windMin + Game.windMax) / 2) < 5.5
+	return windFunctions.getAverageWind() < 6
 end
 
 -- Calculate the wind risk - percentage of time wind is less than 6 units
@@ -732,11 +732,7 @@ function windFunctions.getWindRisk()
 		riskValue = windRiskLookup[minWind][maxWind]
 	else
 		-- fallback approximation
-		if minWind + maxWind >= 0.5 then
-			riskValue = "0"
-		else
-			riskValue = "100"
-		end
+		riskValue = maxWind < 6 and "100" or "0"
 	end
 	return riskValue
 end

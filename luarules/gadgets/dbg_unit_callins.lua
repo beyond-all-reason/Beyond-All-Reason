@@ -69,7 +69,18 @@ local function addEvent(unitID, callin, param1, param2, param3, param4)
 	numevents = numevents + 1
 end
 
+-- the callins show units outside line of sight
+local function isAllowed()
+	return Spring.IsCheatingEnabled() or Spring.IsReplay()
+end
+
+local togglegadget
+
 function gadget:GameFrame()
+	if not isAllowed() then
+		togglegadget(nil, nil, nil, Spring.GetLocalPlayerID())
+		return
+	end
 	if numevents > 0 then
 		local gf = Spring.GetGameFrame()
 		local removelist = {}
@@ -622,7 +633,14 @@ local function updateCallins()
 	end
 end
 
-local function togglegadget()
+function togglegadget(_, _, _, playerID)
+	if playerID ~= Spring.GetLocalPlayerID() then
+		return
+	end
+	if not enabled and not isAllowed() then
+		Spring.Echo("Cheating must be enabled")
+		return
+	end
 	enabled = not enabled
 	Spring.Echo("UnitCallinsGadget toggled to:", enabled)
 	updateCallins()

@@ -11,16 +11,36 @@ function widget:GetInfo()
 	}
 end
 
+local MESSAGE_CAMERA_ACTION_ENDED = "MissionCameraActionEnded:"
+
+local function sendCameraActionEnded(cameraActionID)
+	Spring.SendLuaRulesMsg(MESSAGE_CAMERA_ACTION_ENDED .. cameraActionID)
+end
+
+local function startCameraAction(startAction, params)
+	local cameraActionID = params.cameraActionID
+	params.onEnd = function(reason)
+		if reason == "finished" or reason == "stopped" then
+			sendCameraActionEnded(cameraActionID)
+		end
+	end
+
+	local started = startAction(params)
+	if not started then
+		sendCameraActionEnded(cameraActionID)
+	end
+end
+
 -- Sent from luarules/mission_api/actions/camera/ through luarules/gadgets/api_mission_camera.lua.
 local handlers = {
 	MissionCameraPlay = function(camera, params)
-		camera.Play(params)
+		startCameraAction(camera.Play, params)
 	end,
 	MissionCameraFollow = function(camera, params)
-		camera.Follow(params)
+		startCameraAction(camera.Follow, params)
 	end,
 	MissionCameraOrbit = function(camera, params)
-		camera.Orbit(params)
+		startCameraAction(camera.Orbit, params)
 	end,
 	MissionCameraShake = function(camera, params)
 		camera.Shake(params)
@@ -29,7 +49,7 @@ local handlers = {
 		camera.Save(params.slot)
 	end,
 	MissionCameraRestore = function(camera, params)
-		camera.Restore(params)
+		startCameraAction(camera.Restore, params)
 	end,
 	MissionCameraStop = function(camera)
 		camera.Stop()
@@ -41,6 +61,8 @@ function widget:Initialize()
 		widgetHandler:RegisterGlobal(name, function(params)
 			if WG.cinematicCamera then
 				handler(WG.cinematicCamera, params)
+			elseif params and params.cameraActionID then
+				sendCameraActionEnded(params.cameraActionID)
 			end
 		end)
 	end

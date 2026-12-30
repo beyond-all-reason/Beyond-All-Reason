@@ -72,6 +72,10 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOptions)
 	end
 
 	-- replace dgun order
-	Spring.GiveOrder(cmdID, cmdParams2, cmdOptions)
+	local commandInsert = WG.CommandInsert
+	local replacements = { { orders = { cmdParams2 } } }
+	if not (commandInsert and commandInsert.GiveOrders(cmdID, cmdParams2, cmdOptions, replacements)) then
+		Spring.GiveOrder(cmdID, cmdParams2, cmdOptions)
+	end
 	return true
 end

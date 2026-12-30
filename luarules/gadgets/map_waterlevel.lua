@@ -43,12 +43,15 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function clampMapHeight(limit, clampMin)
 		local sq = Game.squareSize
+		local vertexHeight = VFS.Include("common/vertex_height.lua")
+		local groundHeight = vertexHeight(Spring.GetGroundHeight)
+		local origHeight = vertexHeight(Spring.GetGroundOrigHeight)
 
 		-- Clamp the live heightmap.
 		Spring.SetHeightMapFunc(function()
 			for x = 0, Game.mapSizeX, sq do
 				for z = 0, Game.mapSizeZ, sq do
-					local h = Spring.GetGroundHeight(x, z)
+					local h = groundHeight(x, z)
 					if clampMin then
 						if h < limit then
 							Spring.SetHeightMap(x, z, limit)
@@ -68,7 +71,7 @@ if gadgetHandler:IsSyncedCode() then
 		Spring.SetOriginalHeightMapFunc(function()
 			for x = 0, Game.mapSizeX, sq do
 				for z = 0, Game.mapSizeZ, sq do
-					local oh = Spring.GetGroundOrigHeight(x, z)
+					local oh = origHeight(x, z)
 					if clampMin then
 						if oh < limit then
 							Spring.SetOriginalHeightMap(x, z, limit)

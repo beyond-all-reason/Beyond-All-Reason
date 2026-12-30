@@ -18,7 +18,6 @@ local mathAbs = math.abs
 local Settings = {}
 Settings.cursorSet = "icexuick"
 Settings.cursorSize = 100
-Settings.sizeMult = Spring.GetConfigFloat("cursorsize", 1)
 Settings.version = 6 -- just so it won't restore configdata on load if it differs format
 
 local force = true
@@ -109,7 +108,6 @@ local immediateCursorNames = {
 	"uimove",
 }
 local deferredCursorNames = {
-	"cursorareaattack",
 	"cursorattack",
 	"cursorbuildbad",
 	"cursorbuildgood",
@@ -201,10 +199,12 @@ end
 
 function widget:SetConfigData(data)
 	if data and type(data) == "table" and data.version then
-		if data.version < 6 and data.sizeMult then
+		-- the size moved to the engine config in version 6
+		if data.version < 6 and data.sizeMult and Spring.GetConfigFloat("cursorsize", 0) == 0 then
 			Spring.SetConfigFloat("cursorsize", data.sizeMult)
 		end
 		Settings = data
-		Settings.sizeMult = Spring.GetConfigFloat("cursorsize", 1)
+		Settings.version = 6
+		Settings.sizeMult = nil
 	end
 end

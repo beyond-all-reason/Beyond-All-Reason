@@ -44,9 +44,29 @@ GG.UnitAttributes = {
 	WeaponDamageFactors = attributes.WeaponDamageFactors,
 }
 
+local weaponDamageFactors = attributes.WeaponDamageFactors
+local watchesDamage = true
+
+-- UnitPreDamaged can only change damage from units that have an entry in weaponDamageFactors.
+local function updateDamageWatch()
+	local hasFactors = next(weaponDamageFactors) ~= nil
+	if hasFactors == watchesDamage then
+		return
+	end
+	watchesDamage = hasFactors
+	if hasFactors then
+		gadgetHandler:UpdateCallIn("UnitPreDamaged")
+	else
+		gadgetHandler:RemoveCallIn("UnitPreDamaged")
+	end
+end
+
 local updateAll = attributes.UpdateAll
 function gadget:GameFrame(frame)
 	updateAll(frame)
+	if not watchesDamage and next(weaponDamageFactors) then
+		updateDamageWatch()
+	end
 end
 
 local onCreated = attributes.ApplyOnCreated
@@ -57,6 +77,9 @@ end
 local onDestroyed = attributes.ApplyOnDestroyed
 function gadget:UnitDestroyed(unitID)
 	onDestroyed(unitID)
+	if watchesDamage then
+		updateDamageWatch()
+	end
 end
 
 local onGiven = attributes.ApplyOnGiven
@@ -76,6 +99,7 @@ end
 
 function gadget:Initialize()
 	attributes.Initialize()
+	updateDamageWatch()
 end
 
 function gadget:Shutdown()

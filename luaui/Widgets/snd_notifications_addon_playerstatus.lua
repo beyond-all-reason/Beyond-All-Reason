@@ -24,6 +24,12 @@ local lockPlayerID
 
 PlayersInformationMemory = {}
 
+local function notify(event, forceplay)
+	if WG.notifications then -- (the Notifications widget can be off)
+		WG.notifications.queueNotification(event, forceplay)
+	end
+end
+
 function UpdatePlayerData(playerID)
 	if playerID then
 		local playerName = select(1, spGetPlayerInfo(playerID))
@@ -93,11 +99,11 @@ function widget:Update(dt)
 						(spGetSpectatingState() and lockPlayerID == nil)
 						or PlayersInformationMemory[playerName].teamID == spGetLocalTeamID()
 					then
-						WG.notifications.queueNotification("NeutralPlayerLagging", true)
+						notify("NeutralPlayerLagging", true)
 					elseif PlayersInformationMemory[playerName].allyTeamID == spGetLocalAllyTeamID() then
-						WG.notifications.queueNotification("TeammateLagging", true)
+						notify("TeammateLagging", true)
 					else
-						WG.notifications.queueNotification("EnemyPlayerLagging", true)
+						notify("EnemyPlayerLagging", true)
 					end
 				end
 				PlayersInformationMemory[playerName].timingout = true
@@ -116,11 +122,11 @@ function widget:Update(dt)
 						(spGetSpectatingState() and lockPlayerID == nil)
 						or PlayersInformationMemory[playerName].teamID == spGetLocalTeamID()
 					then
-						WG.notifications.queueNotification("NeutralPlayerCaughtUp", true)
+						notify("NeutralPlayerCaughtUp", true)
 					elseif PlayersInformationMemory[playerName].allyTeamID == spGetLocalAllyTeamID() then
-						WG.notifications.queueNotification("TeammateCaughtUp", true)
+						notify("TeammateCaughtUp", true)
 					else
-						WG.notifications.queueNotification("EnemyPlayerCaughtUp", true)
+						notify("EnemyPlayerCaughtUp", true)
 					end
 				end
 				PlayersInformationMemory[playerName].timingout = false
@@ -149,11 +155,11 @@ function widget:PlayerChanged(playerID)
 						(spGetSpectatingState() and lockPlayerID == nil)
 						or PlayersInformationMemory[playerName].teamID == spGetLocalTeamID()
 					then
-						WG.notifications.queueNotification("NeutralPlayerResigned", true)
+						notify("NeutralPlayerResigned", true)
 					elseif PlayersInformationMemory[playerName].allyTeamID == spGetLocalAllyTeamID() then
-						WG.notifications.queueNotification("TeammateResigned", true)
+						notify("TeammateResigned", true)
 					else
-						WG.notifications.queueNotification("EnemyPlayerResigned", true)
+						notify("EnemyPlayerResigned", true)
 					end
 					PlayersInformationMemory[playerName].resigned = true
 				end
@@ -165,11 +171,11 @@ function widget:PlayerChanged(playerID)
 						(spGetSpectatingState() and lockPlayerID == nil)
 						or PlayersInformationMemory[playerName].teamID == spGetLocalTeamID()
 					then
-						WG.notifications.queueNotification("NeutralPlayerReconnected", true)
+						notify("NeutralPlayerReconnected", true)
 					elseif PlayersInformationMemory[playerName].allyTeamID == spGetLocalAllyTeamID() then
-						WG.notifications.queueNotification("TeammateReconnected", true)
+						notify("TeammateReconnected", true)
 					else
-						WG.notifications.queueNotification("EnemyPlayerReconnected", true)
+						notify("EnemyPlayerReconnected", true)
 					end
 					PlayersInformationMemory[playerName].hasDisconnected = false
 				end
@@ -196,22 +202,22 @@ function widget:PlayerRemoved(playerID)
 						(spGetSpectatingState() and lockPlayerID == nil)
 						or PlayersInformationMemory[playerName].teamID == spGetLocalTeamID()
 					then
-						WG.notifications.queueNotification("NeutralPlayerTimedout", true)
+						notify("NeutralPlayerTimedout", true)
 					elseif PlayersInformationMemory[playerName].allyTeamID == spGetLocalAllyTeamID() then
-						WG.notifications.queueNotification("TeammateTimedout", true)
+						notify("TeammateTimedout", true)
 					else
-						WG.notifications.queueNotification("EnemyPlayerTimedout", true)
+						notify("EnemyPlayerTimedout", true)
 					end
 				else
 					if
 						(spGetSpectatingState() and lockPlayerID == nil)
 						or PlayersInformationMemory[playerName].teamID == spGetLocalTeamID()
 					then
-						WG.notifications.queueNotification("NeutralPlayerDisconnected", true)
+						notify("NeutralPlayerDisconnected", true)
 					elseif PlayersInformationMemory[playerName].allyTeamID == spGetLocalAllyTeamID() then
-						WG.notifications.queueNotification("TeammateDisconnected", true)
+						notify("TeammateDisconnected", true)
 					else
-						WG.notifications.queueNotification("EnemyPlayerDisconnected", true)
+						notify("EnemyPlayerDisconnected", true)
 					end
 				end
 				PlayersInformationMemory[playerName].hasDisconnected = true

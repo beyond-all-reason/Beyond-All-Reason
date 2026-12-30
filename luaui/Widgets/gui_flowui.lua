@@ -82,7 +82,8 @@ WG.FlowUI.guishaderCheckDlist = function(currentDlist, name, drawFn, force)
 		end
 		if not currentDlist then
 			currentDlist = gl.CreateList(drawFn)
-			WG.guishader.InsertDlist(currentDlist, name)
+			-- forced: the engine hands the new list the number of the one just deleted
+			WG.guishader.InsertDlist(currentDlist, name, true)
 		end
 		return currentDlist
 	elseif currentDlist then

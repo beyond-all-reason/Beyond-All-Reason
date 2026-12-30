@@ -28,22 +28,18 @@ local function ColorArray(r, g, b)
 	return floor(r * 255), floor(g * 255), floor(b * 255)
 end
 
+local function textByte(channel)
+	-- 0 ends a C string, 10 breaks the line, 37 is the % special to i18n
+	local byte = math.max(1, floor(channel * 255))
+	if byte == 10 or byte == 37 then
+		return byte + 1
+	end
+	return byte
+end
+
 local function ColorString(r, g, b)
 	-- Standard R, G, B color code.
-	r = floor(r * 255)
-	g = floor(g * 255)
-	b = floor(b * 255)
-	-- avoid special char used by i18n
-	if r == 37 then
-		r = 38
-	end -- 37 = %
-	if g == 37 then
-		g = 38
-	end -- 37 = %
-	if b == 37 then
-		b = 38
-	end -- 37 = %
-	return colorIndicator .. schar(r, g, b)
+	return colorIndicator .. schar(textByte(r), textByte(g), textByte(b))
 end
 
 local function RgbToLinear(c)
@@ -105,10 +101,41 @@ local function ConvertColor(r, g, b)
 	return colorIndicator .. schar(r, g, b)
 end
 
+local function HsvToRgb(h, s, v)
+	-- Hue, saturation and value (0-1, hue wraps around) to gamma corrected RGB (0-1)
+	local i = floor(h * 6)
+	local f = h * 6 - i
+	local p = v * (1 - s)
+	local q = v * (1 - f * s)
+	local t = v * (1 - (1 - f) * s)
+	i = i % 6
+	if i == 0 then
+		return v, t, p
+	elseif i == 1 then
+		return q, v, p
+	elseif i == 2 then
+		return p, v, t
+	elseif i == 3 then
+		return p, q, v
+	elseif i == 4 then
+		return t, p, v
+	end
+	return v, p, q
+end
+
+local function GetAnonymousTeamColor()
+	-- The color (0-1) the player picked for everyone else in anonymous mode
+	return Spring.GetConfigInt("anonymousColorR", 255) / 255,
+		Spring.GetConfigInt("anonymousColorG", 0) / 255,
+		Spring.GetConfigInt("anonymousColorB", 0) / 255
+end
+
 return {
 	ToString = ColorString,
 	ToStringEx = ColorStringEx,
 	ToIntArray = ColorArray,
 	ColorIsDark = ColorIsDark,
 	ConvertColor = ConvertColor,
+	HsvToRgb = HsvToRgb,
+	GetAnonymousTeamColor = GetAnonymousTeamColor,
 }

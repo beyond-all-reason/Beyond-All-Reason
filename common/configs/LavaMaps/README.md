@@ -12,3 +12,5 @@ The game will try to find the full name with version, like "Ghenna Rising 4.0.1.
 
 You can just take a file from here and place it inside mapconfig/lava.lua for your map to have lava.
 
+tideRhythm is optional: without it the lava stays at `level`.
+

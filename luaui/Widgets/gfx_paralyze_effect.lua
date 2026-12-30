@@ -417,8 +417,7 @@ end
 ---  All the stuff from the old paralyze effect widget to make this shit work!
 local TESTMODE = false
 
-local myTeamID
-local spec, fullview
+local myAllyTeamID, fullview
 
 local function AddIfParalyzed(unitID)
 	local _, maxHealth, paralyzeDamage = spGetUnitHealth(unitID)
@@ -438,12 +437,17 @@ local function init()
 	end
 end
 
+-- what the viewer sees depends on these; returns whether they changed
+local function updateView()
+	local prevAllyTeamID, prevFullview = myAllyTeamID, fullview
+	local _
+	_, fullview = Spring.GetSpectatingState()
+	myAllyTeamID = Spring.GetLocalAllyTeamID()
+	return myAllyTeamID ~= prevAllyTeamID or fullview ~= prevFullview
+end
+
 function widget:PlayerChanged(playerID)
-	spec, fullview = Spring.GetSpectatingState()
-	local prevMyTeamID = myTeamID
-	myTeamID = Spring.GetLocalTeamID()
-	if myTeamID ~= prevMyTeamID then -- TODO only really needed if onlyShowOwnTeam, or if allyteam changed?
-		--spEcho("Initializing Paralyze Effect")
+	if updateView() then
 		init()
 	end
 end
@@ -501,6 +505,7 @@ function widget:Initialize()
 		return
 	end
 	initGL4()
+	updateView()
 	init()
 	if TESTMODE then
 		for _, unitID in ipairs(spGetAllUnits()) do

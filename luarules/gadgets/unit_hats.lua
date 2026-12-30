@@ -612,8 +612,10 @@ function gadget:GameFrame(gf)
 				end
 
 				-- Randomly pick the cosmetics from available options
-				table.shuffle(playerCosmeticOptions)
-				for _, list in pairs(playerCosmeticOptions) do
+				local slots = { "hat", "rightshoulder", "leftshoulder", "necklace", "belt" }
+				table.shuffle(slots)
+				for _, slot in ipairs(slots) do
+					local list = playerCosmeticOptions[slot]
 					if #list > 0 then
 						local candidates = {}
 						for c = 1, #list do

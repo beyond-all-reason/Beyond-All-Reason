@@ -3,10 +3,10 @@
 ----------------------------------------------------------------
 local versionNumber = "v1.3"
 local delay = 12
-local mousemovedDelay = 60
+local postponedDelay = 60
 local endTime
 local mx, my
-local mousemoved = false
+local postponed = false
 
 ----------------------------------------------------------------
 -- speedups
@@ -29,14 +29,15 @@ function widget:GetInfo()
 		desc = versionNumber
 			.. " Automatically quits "
 			.. delay
-			.. "s after the game ends. Move mouse to postpone. (every "
-			.. mousemovedDelay
+			.. "s after the game ends. Any mouse or keyboard input postpones it. (every "
+			.. postponedDelay
 			.. " seconds) ",
 		author = "Evil4Zerggin & zwzsg",
 		date = "25 December 2008",
 		license = "GNU LGPL, v2.1 or later",
 		layer = 0,
 		enabled = true,
+		handler = true, -- to read widgetHandler.textOwner
 	}
 end
 
@@ -45,43 +46,51 @@ if Spring.GetMenuName and string.find(string.lower(Spring.GetMenuName()), "chobb
 	chobbyLoaded = true
 end
 
+-- these only run after the game has ended
+local inputCallins = { "Update", "KeyPress", "MouseWheel" }
+
+local function postpone()
+	postponed = true
+	endTime = GetTimer() -- set new endtime, because I've had times that game was running for ages because i wasn't attending pc but somehow it detect a move
+end
+
 function widget:Initialize()
-	endTime = false
+	for _, name in ipairs(inputCallins) do
+		widgetHandler:RemoveWidgetCallIn(name, widget)
+	end
 end
 
 function widget:GameOver()
 	endTime = GetTimer()
 	mx, my = GetMouseState()
-	Echo(
-		"<autoquit> Automatically exiting in "
-			.. delay
-			.. " seconds. Move mouse to postpone the quit for "
-			.. mousemovedDelay
-			.. " seconds"
-	)
+	for _, name in ipairs(inputCallins) do
+		widgetHandler:UpdateWidgetCallIn(name, widget)
+	end
+	Echo("<autoquit> " .. BAR.I18N("ui.autoquit.countdown", { delay = delay, postponedDelay = postponedDelay }))
+end
+
+function widget:KeyPress()
+	postpone()
+end
+
+function widget:MouseWheel()
+	postpone()
 end
 
 function widget:Update(dt)
-	if endTime then
-		local nmx, nmy = GetMouseState()
-		if nmx ~= mx or nmy ~= my then
-			mousemoved = true
-			endTime = GetTimer() -- set new endtime, because I've had times that game was running for ages because i wasn't attending pc but somehow it detect a move
-			mx, my = GetMouseState()
-		elseif not mousemoved and DiffTimers(GetTimer(), endTime) > delay then
-			Echo("<autoquit> Autoquit sending quit command.")
-			if chobbyLoaded then
-				Spring.Reload("")
-			else
-				SendCommands("quitforce")
-			end
-		elseif mousemoved and DiffTimers(GetTimer(), endTime) > mousemovedDelay then
-			Echo("<autoquit> Autoquit sending quit command.")
-			if chobbyLoaded then
-				Spring.Reload("")
-			else
-				SendCommands("quitforce")
-			end
+	local nmx, nmy, leftPressed, middlePressed, rightPressed = GetMouseState()
+	if nmx ~= mx or nmy ~= my or leftPressed or middlePressed or rightPressed then
+		mx, my = nmx, nmy
+		postpone()
+	elseif widgetHandler.textOwner then
+		-- an open chat line keeps its key presses from other widgets
+		postpone()
+	elseif DiffTimers(GetTimer(), endTime) > (postponed and postponedDelay or delay) then
+		Echo("<autoquit> " .. BAR.I18N("ui.autoquit.quitting"))
+		if chobbyLoaded then
+			Spring.Reload("")
+		else
+			SendCommands("quitforce")
 		end
 	end
 end
