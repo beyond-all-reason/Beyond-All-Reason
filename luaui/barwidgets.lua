@@ -69,6 +69,8 @@ local debugGetinfo = debug.getinfo
 local debugGetlocal = debug.getlocal
 local coroutineRunning = coroutine.running
 local ioOpen = io.open
+local osRemove = os.remove
+local osRename = os.rename
 local vfsLoadFile = VFS.LoadFile
 local vfsFileExists = VFS.FileExists
 local vfsDirList = VFS.DirList
@@ -88,6 +90,8 @@ local isSinglePlayer = BAR.Utilities.Gametype.IsSinglePlayer
 local getAccountID = BAR.Utilities.GetAccountID
 
 local CONFIG_FILENAME = LUAUI_DIRNAME .. "Config/" .. Game.gameShortName .. ".lua"
+local CONFIG_TEMPNAME = CONFIG_FILENAME .. ".tmp"
+local CONFIG_BACKUPNAME = CONFIG_FILENAME .. ".bak"
 local WIDGET_DIRNAME = LUAUI_DIRNAME .. "Widgets/"
 local RML_WIDGET_DIRNAME = LUAUI_DIRNAME .. "RmlWidgets/"
 
@@ -433,7 +437,8 @@ local callInLists = {
 	--  'MouseRelease',
 }
 
-local unlistedCallIns = { "MouseMove", "MouseRelease", "GetConfigData", "SetConfigData" }
+-- (GetConfigData: see storeConfigData)
+local unlistedCallIns = { "MouseMove", "MouseRelease", "SetConfigData" }
 
 local headlessDisabledCallIns = {
 	FontsChanged = true,
@@ -499,19 +504,57 @@ local function loadSourceFile(filename, env)
 	return loadSourceChunk(text, "@" .. filename, env)
 end
 
-function widgetHandler:LoadConfigData()
-	-- Config must be data. Loaded code cannot access any globals. It gets an empty env.
-	local chunk, err = loadSourceFile(CONFIG_FILENAME, {})
-	if chunk == nil then
-		if err then
-			spLog("barwidgets.lua", LOG.INFO, err)
-		end
-		return {}
+local storeConfigData ---@type function
+local configDataFailed ---@type function
+local configLoaded = false -- the config file on disk was read without a problem, so it may become the backup
+
+---@return table? config
+---@return string? problem nil when there is no such file
+local function readConfigFile(filename)
+	local file, openError, errorCode = ioOpen(filename, "rb")
+	if not file then
+		return nil, errorCode ~= 2 and openError or nil -- 2: no such file
 	end
-	local config = chunk()
-	if config == nil then
-		spLog("barwidgets.lua", LOG.ERROR, "Luaui config file was blank")
-		return {}
+	file:close()
+	-- Config must be data. Loaded code cannot access any globals, only the numbers older versions wrote by name.
+	local env = { math = { huge = math.huge }, inf = math.huge, nan = 0 / 0 }
+	local chunk, err = loadSourceFile(filename, env)
+	if not chunk then
+		return nil, tostring(err)
+	end
+	local ok, config = pcall(chunk)
+	if not ok then
+		return nil, tostring(config)
+	elseif type(config) ~= "table" then
+		return nil, "it is blank"
+	end
+	return config
+end
+
+function widgetHandler:LoadConfigData()
+	local config, problem = readConfigFile(CONFIG_FILENAME)
+	configLoaded = config ~= nil
+	if not config then
+		-- A save that was cut off before its last step left the whole new file under its temporary name.
+		local source = CONFIG_TEMPNAME
+		local tempProblem
+		config, tempProblem = readConfigFile(source)
+		problem = problem or tempProblem
+		-- Without any config file the player removed it to start over, so the backup stays out of it.
+		if not config and problem then
+			source = CONFIG_BACKUPNAME
+			config = readConfigFile(source)
+		end
+		if config then
+			problem = problem or "it is missing"
+			spLog("barwidgets.lua", LOG.ERROR, "Cannot read the LuaUI config (" .. problem .. "), loaded " .. source)
+		elseif problem then
+			spLog("barwidgets.lua", LOG.ERROR, "Cannot read the LuaUI config (" .. problem .. "), using the defaults")
+			return {}
+		else
+			spLog("barwidgets.lua", LOG.INFO, "No LuaUI config yet: " .. CONFIG_FILENAME)
+			return {}
+		end
 	end
 	self.orderList = config.order
 	self.configData = config.data
@@ -525,6 +568,37 @@ function widgetHandler:LoadConfigData()
 	end
 end
 
+-- Swaps a whole new file in, so a crash or a full disk while writing never costs the old one.
+local function writeConfigFile(filetable, header, isReset)
+	if not tableSave(filetable, CONFIG_TEMPNAME, header) then
+		osRemove(CONFIG_TEMPNAME)
+		spLog("barwidgets.lua", LOG.ERROR, "Could not write " .. CONFIG_TEMPNAME .. ", the LuaUI config is not saved")
+		return
+	end
+	-- The backup is the file this session started from: it is known to load. A reset leaves none.
+	if isReset or configLoaded then
+		osRemove(CONFIG_BACKUPNAME)
+	end
+	if configLoaded and not isReset then
+		osRename(CONFIG_FILENAME, CONFIG_BACKUPNAME)
+	end
+	configLoaded = false
+	-- (on Windows a rename fails while the target exists)
+	local swapped = osRename(CONFIG_TEMPNAME, CONFIG_FILENAME)
+	if not swapped and osRemove(CONFIG_FILENAME) then
+		swapped = osRename(CONFIG_TEMPNAME, CONFIG_FILENAME)
+	end
+	if swapped then
+		return
+	end
+	-- Another program has it open: that can block a rename but not a write.
+	if tableSave(filetable, CONFIG_FILENAME, header) then
+		osRemove(CONFIG_TEMPNAME)
+	else
+		spLog("barwidgets.lua", LOG.ERROR, "Could not write " .. CONFIG_FILENAME .. ", the LuaUI config is not saved")
+	end
+end
+
 -- Writes the widget config out.
 --
 -- A reset asked for on the way out is honoured here rather than at the call site,
@@ -535,16 +609,15 @@ end
 function widgetHandler:SaveConfigData()
 	if self.__blankOutConfig then
 		-- Everything goes: which widgets are on, and whatever each of them had saved.
-		tableSave({ allowUserWidgets = self.allowUserWidgets }, CONFIG_FILENAME, "-- Widget Custom data and order")
+		writeConfigFile({ allowUserWidgets = self.allowUserWidgets }, "-- Widget Custom data and order", true)
 
 		return
 	end
 
 	local filetable = {}
+	local previousData = copyTable(self.configData)
 	for i, w in ipairs(self.widgets) do
-		if w.GetConfigData then
-			self.configData[w.whInfo.name] = w:GetConfigData()
-		end
+		storeConfigData(w)
 		self.orderList[w.whInfo.name] = i
 	end
 	-- Which widgets are on goes back to what the game enables by default; what each of
@@ -555,7 +628,22 @@ function widgetHandler:SaveConfigData()
 	end
 	filetable.data = self.configData
 	filetable.allowUserWidgets = self.allowUserWidgets
-	tableSave(filetable, CONFIG_FILENAME, "-- Widget Custom data and order, order = 0 disabled widget")
+	local header = "-- Widget Custom data and order, order = 0 disabled widget"
+	local isReset = self.__blankOutOrder
+	if pcall(writeConfigFile, filetable, header, isReset) then
+		return
+	end
+	-- Some widget handed over a table that cannot be written: that one keeps what it had, the rest is saved.
+	for name, data in pairs(self.configData) do
+		local ok, err = pcall(tableSave, { data }, CONFIG_TEMPNAME)
+		if not ok then
+			local previous = previousData[name]
+			self.configData[name] = pcall(tableSave, { previous }, CONFIG_TEMPNAME) and previous or nil
+			local ki = self.knownWidgets[name]
+			configDataFailed(name, ki and ki.basename or name, "GetConfigData", err)
+		end
+	end
+	writeConfigFile(filetable, header, isReset)
 end
 
 function widgetHandler:SendConfigData()
@@ -563,7 +651,10 @@ function widgetHandler:SendConfigData()
 	for i, w in ipairs(self.widgets) do
 		local data = self.configData[w.whInfo.name]
 		if w.SetConfigData and data then
-			w:SetConfigData(data)
+			local ok, err = pcall(w.SetConfigData, w, data)
+			if not ok then
+				configDataFailed(w.whInfo.name, w.whInfo.basename, "SetConfigData", err)
+			end
 		end
 	end
 end
@@ -695,6 +786,8 @@ local userWritableFolders = { "luaui/config/", "luaui/widgets/" }
 local userReadableFolder = "luaui/"
 local userReadonlyFiles = {
 	[stringLower(CONFIG_FILENAME)] = "is the widget handler config",
+	[stringLower(CONFIG_TEMPNAME)] = "is the widget handler config",
+	[stringLower(CONFIG_BACKUPNAME)] = "is the widget handler config",
 	["luaui/widgets/uikeys.txt"] = "is run as console commands by the game",
 	["luaui/config/keybind_profiles.json"] = "is applied as key binds by the game",
 }
@@ -887,8 +980,6 @@ local function CreateSandboxedSystem()
 	end
 
 	local sandboxedOs = copyTable(os)
-	local osRemove = os.remove
-	local osRename = os.rename
 	sandboxedOs.remove = function(path)
 		local target, reason = checkUserWritePath(path)
 		if not target then
@@ -1689,14 +1780,13 @@ function widgetHandler:LoadWidget(filename, fromZip, enableLocalsAccess, reload)
 	-- load the config data
 	local config = self.configData[name]
 	if widget.SetConfigData and config then
-		if fromZip then
-			widget:SetConfigData(config)
-		else
-			success, err = pcall(widget.SetConfigData, widget, config)
-			if not success then
+		success, err = pcall(widget.SetConfigData, widget, config)
+		if not success then
+			if not fromZip then
 				knownInfo.active = false
 				return loadFailed(basename, err)
 			end
+			configDataFailed(name, basename, "SetConfigData", err)
 		end
 	end
 
@@ -2232,7 +2322,11 @@ end
 --------------------------------------------------------------------------------
 
 local addErrorBoundary ---@type function
+local guardLateCallIn ---@type function
+local lateCallIns = {} ---@type table<table, table> [widget][call-in] = { func, wrapper }, for those assigned after load
 do
+	local wrappers = setmetatable({}, { __mode = "k" }) ---@type table<function, true?>
+
 	local function widgetFailure(w, funcName, errorMsg)
 		local memory = memoryGuard and memoryGuard.failure(w, funcName, errorMsg)
 		if memory == "handled" then
@@ -2353,33 +2447,96 @@ do
 		end
 	end
 
-	function addErrorBoundary(widget)
-		-- User widgets cannot opt out: the memory guard sits in the wrapper.
-		local user = memoryGuard ~= nil and memoryGuard.isUser(widget)
-		if SAFEWRAP <= 0 then
+	local function isMemoryGuarded(widget)
+		return memoryGuard ~= nil and memoryGuard.isUser(widget)
+	end
+
+	-- User widgets cannot opt out: the memory guard sits in the wrapper.
+	local function optsOut(widget)
+		return SAFEWRAP <= 0 or (SAFEWRAP == 1 and widget.whInfo.unsafe and not isMemoryGuarded(widget))
+	end
+
+	local function wrap(widget, func, funcName)
+		local wrapper = (isMemoryGuarded(widget) and wrapUserCallIn or wrapCallIn)(func, funcName)
+		wrappers[wrapper] = true
+		return wrapper
+	end
+
+	-- Wraps a call-in assigned after load like the ones present then, once per function.
+	function guardLateCallIn(widget, name)
+		local func = widget[name]
+		if wrappers[func] or optsOut(widget) then
 			return
-		elseif SAFEWRAP == 1 then
-			if widget.whInfo.unsafe and not user then
+		end
+		-- A profiler's hook, or another game widget's: they go around the wrapper, and wrapping one again on
+		-- every toggle would pile up.
+		local env = getfenv(func)
+		if env == profilingEnv or (env ~= widget and loadedWidgets[env] ~= nil and not userWidgets[env]) then
+			return
+		end
+		local late = lateCallIns[widget]
+		if not late then
+			late = {}
+			lateCallIns[widget] = late
+		end
+		local entry = late[name]
+		if not entry or entry.func ~= func then
+			entry = { func = func, wrapper = wrap(widget, func, name) }
+			late[name] = entry
+		end
+		widget[name] = entry.wrapper
+	end
+
+	function configDataFailed(name, basename, funcName, err)
+		widgetHandler:RecordError(basename, funcName, tostring(err), false)
+		spEcho("Error in " .. funcName .. "() of " .. name .. ": " .. tostring(err))
+	end
+
+	-- Takes what a widget wants saved. One that fails keeps what it had saved before.
+	function storeConfigData(widget)
+		if not widget.GetConfigData then
+			return
+		end
+		local guarded = isMemoryGuarded(widget)
+		if guarded then
+			memoryGuard.enter(widget)
+		end
+		local ok, data = pcall(widget.GetConfigData, widget)
+		if guarded and memoryGuard.leave() then
+			ok, data = false, memoryGuard.TRIP_ERROR
+		end
+		local info = widget.whInfo
+		if ok then
+			widgetHandler.configData[info.name] = data
+		elseif userWidgets[widget] then
+			widgetFailure(widget, "GetConfigData", data)
+		else
+			configDataFailed(info.name, info.basename, "GetConfigData", data)
+		end
+	end
+
+	function addErrorBoundary(widget)
+		if optsOut(widget) then
+			if SAFEWRAP == 1 then
 				spEcho("LuaUI: loaded unsafe widget: " .. widget.whInfo.name)
-				return
 			end
+			return
 		end
 
-		local wrap = user and wrapUserCallIn or wrapCallIn
 		for _, ciName in ipairs(callInLists) do
 			if widget[ciName] then
-				widget[ciName] = wrap(widget[ciName], ciName)
+				widget[ciName] = wrap(widget, widget[ciName], ciName)
 			end
 		end
 
 		if widget.Initialize then
-			widget.Initialize = wrap(widget.Initialize, "Initialize")
+			widget.Initialize = wrap(widget, widget.Initialize, "Initialize")
 		end
 
 		if userWidgets[widget] then
 			for _, funcName in ipairs(unlistedCallIns) do
 				if widget[funcName] then
-					widget[funcName] = wrap(widget[funcName], funcName)
+					widget[funcName] = wrap(widget, widget[funcName], funcName)
 				end
 			end
 		end
@@ -2670,15 +2827,14 @@ do
 		-- A refused widget can have queued its own removal and would write over a running one.
 		if table.getKeyOf(self.widgets, widget) then
 			local name = widget.whInfo.name
-			if widget.GetConfigData then
-				self.configData[name] = widget:GetConfigData()
-			end
+			storeConfigData(widget)
 			self.knownWidgets[name].active = false
 			if widget.Shutdown then
 				widget:Shutdown()
 			end
 		end
 		ArrayRemove(self.widgets, widget)
+		lateCallIns[widget] = nil
 		forgetWidgetRegistrations(self, widget)
 		for _, listname in ipairs(callInLists) do
 			ArrayRemove(self[listname .. "List"], widget)
@@ -2748,6 +2904,7 @@ function widgetHandler:UpdateWidgetCallInRaw(name, w)
 	if ciList then
 		local func = w[name]
 		if type(func) == "function" then
+			guardLateCallIn(w, name)
 			ArrayInsert(ciList, func, w)
 		else
 			ArrayRemove(ciList, w)

@@ -169,7 +169,7 @@ return {
 		type = "SetSquadGroupRange",
 		parameters = {
 			{ name = "squadName", required = true, type = ParameterTypes.SquadName },
-			{ name = "range", required = false, type = ParameterTypes.Fraction },
+			{ name = "range", required = false, type = ParameterTypes.PositiveQuantity }, -- elmos
 		},
 		actionFunction = setSquadGroupRange,
 	},

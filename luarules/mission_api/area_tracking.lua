@@ -18,8 +18,10 @@
 local table_keys = table.keys
 local spGetUnitsInRectangle = Spring.GetUnitsInRectangle
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spGetUnitDefID = Spring.GetUnitDefID
 
 local removeSightUnits = GG.MissionAPI.Modules.UnitQuery.RemoveSightUnits
+local sightUnitDefID = GG.Sight and GG.Sight.UnitDefID or false
 
 local areaNames = GG.MissionAPI.areaNames
 
@@ -58,16 +60,19 @@ end
 
 ---@param area table a rectangle { x1, z1, x2, z2 } or circle { x, z, radius }
 ---@param teamID integer? to track only one team's units
----@param knownUnitIDs table<integer, true>? units known not to be sight units
----@return integer[] unitIDs without sight units
-local function getUnitsInArea(area, teamID, knownUnitIDs)
-	local unitIDs
+---@return integer[] unitIDs with sight units
+local function getAllUnitsInArea(area, teamID)
 	if area.x1 then
-		unitIDs = spGetUnitsInRectangle(area.x1, area.z1, area.x2, area.z2, teamID)
-	else
-		unitIDs = spGetUnitsInCylinder(area.x, area.z, area.radius, teamID)
+		return spGetUnitsInRectangle(area.x1, area.z1, area.x2, area.z2, teamID)
 	end
-	return removeSightUnits(unitIDs, knownUnitIDs)
+	return spGetUnitsInCylinder(area.x, area.z, area.radius, teamID)
+end
+
+---@param area table a rectangle { x1, z1, x2, z2 } or circle { x, z, radius }
+---@param teamID integer? to track only one team's units
+---@return integer[] unitIDs without sight units
+local function getUnitsInArea(area, teamID)
+	return removeSightUnits(getAllUnitsInArea(area, teamID))
 end
 
 -- A callback may add or remove trackers, and always skips any trackers that have been stopped.
@@ -75,10 +80,13 @@ end
 local function updateTrackedArea(trackedArea)
 	local area = trackedArea.area or areaNames[trackedArea.areaName]
 	local insideBefore = trackedArea.unitIDs
-	local unitIDs = area and getUnitsInArea(area, trackedArea.teamID, insideBefore) or EMPTY
+	local unitIDs = area and getAllUnitsInArea(area, trackedArea.teamID) or EMPTY
 	local insideNow = {}
 	for i = 1, #unitIDs do
-		insideNow[unitIDs[i]] = true
+		local unitID = unitIDs[i]
+		if insideBefore[unitID] or spGetUnitDefID(unitID) ~= sightUnitDefID then
+			insideNow[unitID] = true
+		end
 	end
 
 	local left, entered = {}, {}

@@ -9,6 +9,7 @@ describe("Custom Formations", function()
 	local formation ---@type table[]
 	---@type any, any, any, any, any, any
 	local selection, active, default, target, shift, queues
+	local threshold, sideways ---@type integer, boolean
 
 	local function select(units)
 		selection = units
@@ -18,6 +19,7 @@ describe("Custom Formations", function()
 	before_each(function()
 		given, formation, queues = {}, {}, {}
 		selection, active, default, target, shift = { 1 }, nil, MOVE, nil, false
+		threshold, sideways = 1, false
 		widget = {}
 		env = SpecEnv.new({
 			widget = widget,
@@ -57,8 +59,8 @@ describe("Custom Formations", function()
 				end,
 			},
 			Spring = {
-				GetConfigInt = function()
-					return 1
+				GetConfigInt = function(name)
+					return name == "MouseDragFrontCommandThreshold" and threshold or 1
 				end,
 				GetSelectedUnits = function()
 					return selection
@@ -69,7 +71,9 @@ describe("Custom Formations", function()
 				GetActiveCommand = function()
 					return active and 1 or nil, active
 				end,
-				SetActiveCommand = function() end,
+				SetActiveCommand = function()
+					active = nil
+				end,
 				GetDefaultCommand = function()
 					return 1, default
 				end,
@@ -105,7 +109,7 @@ describe("Custom Formations", function()
 					if target and not onlyCoords then
 						return "unit", target
 					end
-					return "ground", { x, 0, y }
+					return "ground", sideways and { y, 0, x } or { x, 0, y }
 				end,
 				GiveOrderArrayToUnitArray = function(units, orders)
 					for i = 1, #units do
@@ -132,8 +136,61 @@ describe("Custom Formations", function()
 		assert.is_true(widget:MousePress(100, 100, 3))
 		widget:MouseMove(200, 100, 100, 0, 3)
 		widget:MouseMove(300, 100, 100, 0, 3)
-		assert.equal(2, #given)
-		assert.equal(FIGHT, given[1][1])
+		assert.same({ { FIGHT, { 100, 0, 100 } }, { FIGHT, { 200, 0, 100 } }, { FIGHT, { 300, 0, 100 } } }, given)
+	end)
+
+	it("cancels a unit's fight on a right click with a shaky hand", function()
+		threshold = 30
+		active = FIGHT
+		widget:MousePress(100, 100, 3)
+		widget:MouseMove(120, 100, 20, 0, 3)
+		widget:MouseRelease(125, 100, 3)
+		assert.same({}, given)
+		assert.same({}, formation)
+		assert.is_nil(active)
+	end)
+
+	it("takes a short drag for a click whichever way the camera is turned", function()
+		threshold = 30
+		select({ 1, 2 })
+		for _, turned in ipairs({ false, true }) do
+			sideways, given = turned, {}
+			widget:MousePress(100, 100, 3)
+			widget:MouseRelease(125, 100, 3)
+			assert.same({}, formation)
+			assert.equal(1, #given)
+		end
+		widget:MousePress(100, 100, 3)
+		widget:MouseRelease(135, 100, 3)
+		assert.equal(2, #formation)
+	end)
+
+	it("keeps the command after a line until shift is released", function()
+		for _, units in ipairs({ { 1 }, { 1, 2 } }) do
+			select(units)
+			active, shift = FIGHT, true
+			widget:MousePress(100, 100, 3)
+			widget:MouseMove(300, 100, 200, 0, 3)
+			widget:MouseRelease(300, 100, 3)
+			assert.equal(FIGHT, active)
+			shift = false
+			widget:KeyRelease(304)
+			assert.is_nil(active)
+		end
+		active = FIGHT
+		widget:MousePress(100, 100, 3)
+		widget:MouseRelease(300, 100, 3)
+		assert.is_nil(active)
+	end)
+
+	it("leaves a command picked after a shifted move line alone", function()
+		select({ 1, 2 })
+		shift = true
+		widget:MousePress(100, 100, 3)
+		widget:MouseRelease(300, 100, 3)
+		active, shift = FIGHT, false
+		widget:KeyRelease(304)
+		assert.equal(FIGHT, active)
 	end)
 
 	it("gives the fight formation when it is released over that enemy", function()
@@ -152,7 +209,7 @@ describe("Custom Formations", function()
 	it("gives a formation after a path was cancelled with the left button", function()
 		assert.is_true(widget:MousePress(100, 100, 3))
 		widget:MouseMove(200, 100, 100, 0, 3)
-		assert.equal(1, #given)
+		assert.equal(2, #given)
 		widget:MousePress(200, 100, 1)
 		widget:MouseRelease(200, 100, 1)
 		widget:MouseRelease(200, 100, 3)

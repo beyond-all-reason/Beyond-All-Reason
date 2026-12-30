@@ -141,6 +141,7 @@ function widget:ViewResize()
 
 	bHeight = buttonHeight * ui_scale
 	bWidth = buttonWidth * ui_scale
+	wPos.y = 0.145 * math.max(1, ui_scale) -- above the unit info panel, whose height scales too
 	layoutButtons()
 
 	bgpadding = WG.FlowUI.elementPadding
@@ -294,9 +295,25 @@ function widget:MousePress(x, y, button)
 	end
 end
 
+-- the build menu and the order menu share the left screen edge unless set to the bottom
+local function isCovered()
+	local buildmenu, ordermenu = WG.buildmenu, WG.ordermenu
+	if buildmenu and buildmenu.getIsShowing() and not buildmenu.getBottomPosition() then
+		-- an always shown menu is empty without a selection: hiding for it would remove the buttons for good
+		if not buildmenu.getAlwaysShow() or Spring.GetSelectedUnitsCount() > 0 then
+			return true
+		end
+	end
+	if ordermenu and ordermenu.getIsShowing() then
+		local left, top, _, height = ordermenu.getPosition()
+		return left < wPos.x + bWidth and top > wPos.y and top - height < wPos.y + (#speeds + 1) * bHeight
+	end
+	return false
+end
+
 function widget:Update(dt)
 	prevIsActive = isActive
-	isActive = #Spring.GetSelectedUnits() == 0
+	isActive = not isCovered()
 
 	-- polled: a replay's pause is never broadcast, so GamePaused does not fire
 	local _, _, paused = spGetGameState()
