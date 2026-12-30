@@ -36,6 +36,11 @@ describe("mission_api.ai_signals", function()
 		GG.CampaignAI = nil
 	end)
 
+	it("receives the message type that the campaign AI gadget sends", function()
+		assert.equal("string", type(aiMsg.Signal.MESSAGE_TYPE))
+		assert.equal(aiMsg.Signal.MESSAGE_TYPE, aiSignals.MessageType)
+	end)
+
 	it("keeps a squad that regathers when the AI does not say whether it gathers again", function()
 		local squadID = squads.Define("raiders", TEAM_ID)
 		squads.SetRegathers("raiders", true)

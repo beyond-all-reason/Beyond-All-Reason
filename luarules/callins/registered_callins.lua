@@ -596,6 +596,7 @@ end
 
 ---Receives every Lua rules message of one type, until the gadget is removed. A message is "type:payload",
 ---or only a type. Each type has one receiver, and its messages do not reach gadget:RecvLuaMsg.
+---Gadgets can register only from gadget:Initialize onward, so registering fails while the gadget loads.
 ---@param gadget table
 ---@param messageType string
 ---@param onMessage fun(payload: string, playerID: integer)
@@ -608,6 +609,15 @@ local function registerLuaMsg(handler, gadget, messageType, onMessage)
 	end
 	if messageType == "" or string.find(messageType, ":", 1, true) then
 		Spring.Log("RecvLuaMsg", LOG.ERROR, "<" .. basename .. "> Invalid message type " .. messageType)
+		return
+	end
+	if type(onMessage) ~= "function" then
+		Spring.Log("RecvLuaMsg", LOG.ERROR, "<" .. basename .. "> Message type " .. messageType .. " has no callback")
+		return
+	end
+	if not gadget.ghInfo then
+		local message = "Register message type " .. messageType .. " in gadget:Initialize, not while the file loads"
+		Spring.Log("RecvLuaMsg", LOG.ERROR, "<" .. basename .. "> " .. message)
 		return
 	end
 	local receiver = luaMsgReceivers[messageType]

@@ -284,8 +284,10 @@ local function AddHook(gadget, callin)
 	end
 end
 
-local function HookLuaMsg(gadget, messageType, onMessage)
-	return Hook(gadget, "RecvLuaMsg:" .. messageType, onMessage)
+local function AddLuaMsgHook(messageType, receiver)
+	if not IsHook(receiver.onMessage) then
+		receiver.onMessage = Hook(receiver.gadget, "RecvLuaMsg:" .. messageType, receiver.onMessage)
+	end
 end
 
 local function StartHook()
@@ -317,7 +319,7 @@ local function StartHook()
 	ProfilerEcho("hooked UpdateCallin")
 
 	for messageType, receiver in pairs(gadgetHandler.luaMsgReceivers) do
-		receiver.onMessage = HookLuaMsg(receiver.gadget, messageType, receiver.onMessage)
+		AddLuaMsgHook(messageType, receiver)
 	end
 
 	ProfilerEcho("hooked all Lua message receivers")
@@ -325,10 +327,11 @@ local function StartHook()
 	local registerLuaMsg = gadgetHandler.RegisterLuaMsg
 	oldRegisterLuaMsg = registerLuaMsg
 	hookedRegisterLuaMsg = function(self, g, messageType, onMessage)
-		if hookset then
-			onMessage = HookLuaMsg(g, messageType, onMessage)
+		registerLuaMsg(self, g, messageType, onMessage)
+		local receiver = self.luaMsgReceivers[messageType]
+		if hookset and receiver then
+			AddLuaMsgHook(messageType, receiver)
 		end
-		return registerLuaMsg(self, g, messageType, onMessage)
 	end
 	gadgetHandler.RegisterLuaMsg = hookedRegisterLuaMsg
 

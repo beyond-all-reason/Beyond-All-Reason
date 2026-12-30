@@ -10,13 +10,14 @@ function gadget:GetInfo()
 	}
 end
 
+local aiMsg = VFS.Include("luarules/Utilities/campaign_ai_msg.lua")
+
 local SYNC_ACTION = "Chai"
 local SYNC_ACTION_SIGNAL = SYNC_ACTION .. "Signal"
 local SYNC_ACTION_BROADCAST = SYNC_ACTION .. "Broadcast"
-local MESSAGE_SIGNAL = SYNC_ACTION_SIGNAL .. ":"
+local MESSAGE_SIGNAL = aiMsg.Signal.MESSAGE_TYPE .. ":"
 
 if gadgetHandler:IsSyncedCode() then
-	local aiMsg = VFS.Include("luarules/Utilities/campaign_ai_msg.lua")
 	local topics = aiMsg.Topic
 	local newMessage = aiMsg.MsgBuilder.new
 	local squadParams = aiMsg.Squad

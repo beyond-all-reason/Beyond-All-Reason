@@ -5,8 +5,6 @@
 
 local signals = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal
 
-local MESSAGE_TYPE = "ChaiSignal"
-
 local unknownSignals = {}
 
 local function readBasePlanFinished(teamID, basePlanID)
@@ -91,6 +89,6 @@ local function readSignal(payload, playerID)
 end
 
 return {
-	MessageType = MESSAGE_TYPE,
+	MessageType = signals.MESSAGE_TYPE,
 	ReadSignal = readSignal,
 }

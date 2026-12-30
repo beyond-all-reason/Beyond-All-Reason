@@ -1,6 +1,7 @@
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local GADGET_PATH = "luarules/gadgets/api_campaign_ai.lua"
+local SIGNAL_MESSAGE_TYPE = VFS.Include("luarules/Utilities/campaign_ai_msg.lua").Signal.MESSAGE_TYPE
 local TEAM_ID = 3
 local AI_HOST_PLAYER_ID = 0
 local OTHER_PLAYER_ID = 1
@@ -384,12 +385,12 @@ describe("api_campaign_ai", function()
 
 		it("goes out through the net with its team", function()
 			syncedHalf:RecvSkirmishAIMessage(TEAM_ID, "ai_201:5")
-			assert.same({ "ChaiSignal:3:201:5" }, world.luaRulesMessages)
+			assert.same({ SIGNAL_MESSAGE_TYPE .. ":3:201:5" }, world.luaRulesMessages)
 		end)
 
 		it("goes out with its second ID", function()
 			syncedHalf:RecvSkirmishAIMessage(TEAM_ID, "ai_301:2;5")
-			assert.same({ "ChaiSignal:3:301:2;5" }, world.luaRulesMessages)
+			assert.same({ SIGNAL_MESSAGE_TYPE .. ":3:301:2;5" }, world.luaRulesMessages)
 		end)
 
 		it("does not go out in a shape that cannot be read back", function()

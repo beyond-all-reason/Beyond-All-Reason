@@ -120,9 +120,9 @@ Look here before writing a helper, a UI element, or a renderer.
 - Gadget to widget: the widget registers a function with `widgetHandler:RegisterGlobal`, and the unsynced gadget calls
   `Script.LuaUI.Name(...)` after checking `Script.LuaUI("Name")`. Rules params also work for plain values.
 - Widget to gadget: `Spring.SendLuaRulesMsg("type:payload")`, which goes over the network and into the replay. The
-  synced gadget receives that type with `gadgetHandler:RegisterLuaMsg("type", onMessage)`, which calls
-  `onMessage(payload, playerID)`; `gadget:RecvLuaMsg` receives only messages of unregistered types. A widget cannot
-  call a gadget's functions.
+  synced gadget receives that type with `gadgetHandler:RegisterLuaMsg("type", onMessage)` in `gadget:Initialize`, which
+  calls `onMessage(payload, playerID)`; `gadget:RecvLuaMsg` receives only messages of unregistered types. A widget
+  cannot call a gadget's functions.
 - Widgets persist settings via `widget:GetConfigData()` / `SetConfigData(data)`. Adding a key is safe; renaming or
   repurposing one silently discards existing user config. Never change serialization or persistent shapes silently,
   and say so in the change summary when a behavior change is required.
