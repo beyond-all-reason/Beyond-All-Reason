@@ -73,7 +73,7 @@ local function loadMission()
 
 	local modules = MissionSpecEnv.registerModules(env)
 	modules.AreaTracking = { TrackUnitsInArea = function() end }
-	modules.Stages = { GetCurrentStageID = function() end }
+	modules.Stages = { GetCurrentStageID = function() end, StageChanged = function() end }
 	modules.Tracking = {}
 	modules.Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end }
 	modules.InputLock = { Lock = function() end, Unlock = function() end }
