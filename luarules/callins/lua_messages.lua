@@ -16,14 +16,15 @@ local isSynced = Script.GetSynced()
 
 ---@class LuaMsgReceiver
 ---@field gadget table
+---@field messageType string
 ---@field onMessage fun(payload: string, playerID: integer)
 
 local luaMsgReceivers = {} ---@type table<string, LuaMsgReceiver?>
 
 local function removeLuaMsgReceivers(gadget)
-	for messageType, receiver in pairs(luaMsgReceivers) do
+	for typeWithToken, receiver in pairs(luaMsgReceivers) do
 		if receiver.gadget == gadget then
-			luaMsgReceivers[messageType] = nil
+			luaMsgReceivers[typeWithToken] = nil
 		end
 	end
 end
@@ -36,7 +37,8 @@ end
 ---@param gadget table
 ---@param messageType string
 ---@param onMessage fun(payload: string, playerID: integer)
-local function registerLuaMsg(handler, gadget, messageType, onMessage)
+---@param authToken string? A secret that senders add to the end of the type. It is never logged.
+local function registerLuaMsg(handler, gadget, messageType, onMessage, authToken)
 	local basename = gadget.ghInfo and gadget.ghInfo.basename or "?"
 	Spring.Log("RecvLuaMsg", LOG.INFO, "<" .. basename .. "> Register " .. messageType)
 	if not isSynced then
@@ -56,7 +58,8 @@ local function registerLuaMsg(handler, gadget, messageType, onMessage)
 		Spring.Log("RecvLuaMsg", LOG.ERROR, "<" .. basename .. "> " .. message)
 		return
 	end
-	local receiver = luaMsgReceivers[messageType]
+	local typeWithToken = messageType .. (authToken or "")
+	local receiver = luaMsgReceivers[typeWithToken]
 	if receiver then
 		local registeredBy = receiver.gadget.ghInfo.basename
 		local message = "Message type " .. messageType .. " is already registered by " .. registeredBy
@@ -64,7 +67,7 @@ local function registerLuaMsg(handler, gadget, messageType, onMessage)
 		return
 	end
 
-	luaMsgReceivers[messageType] = { gadget = gadget, onMessage = onMessage }
+	luaMsgReceivers[typeWithToken] = { gadget = gadget, messageType = messageType, onMessage = onMessage }
 	handler:UpdateCallIn("RecvLuaMsg")
 end
 

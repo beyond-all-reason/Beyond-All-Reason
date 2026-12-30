@@ -838,8 +838,8 @@ function gadgetHandler:NewGadget()
 	gh.DeregisterWeaponTarget = function(_, weaponDefID)
 		return self:DeregisterWeaponTarget(gadget, weaponDefID)
 	end
-	gh.RegisterLuaMsg = function(_, messageType, onMessage)
-		return self:RegisterLuaMsg(gadget, messageType, onMessage)
+	gh.RegisterLuaMsg = function(_, messageType, onMessage, authToken)
+		return self:RegisterLuaMsg(gadget, messageType, onMessage, authToken)
 	end
 	gh.RegisterUnitPreDamagedWeapon = function(_, weaponDefID)
 		return self:RegisterUnitPreDamagedWeapon(gadget, weaponDefID)

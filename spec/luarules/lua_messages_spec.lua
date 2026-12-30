@@ -17,13 +17,14 @@ describe("gadgetHandler:RegisterLuaMsg", function()
 	local handler ---@type table
 	local chatActions ---@type table<string, function>
 	local errors ---@type string[]
+	local logged ---@type string[]
 	local timed ---@type string[] the callins that the profiler timed, each after its gadget's name
 	local received ---@type table[]
 
 	---@param mains table<string, function> the main chunk of each gadget file, by gadget name
 	---@param disabled table<string, true>? the gadgets that start disabled
 	local function loadHandler(mains, disabled)
-		chatActions, errors, timed, received = {}, {}, {}, {}
+		chatActions, errors, logged, timed, received = {}, {}, {}, {}, {}
 
 		local paths, sources = { PROFILER_PATH }, { [PROFILER_PATH] = VFS.LoadFile(PROFILER_PATH) }
 		for name in pairs(mains) do
@@ -76,6 +77,7 @@ describe("gadgetHandler:RegisterLuaMsg", function()
 				end,
 				SetGameRulesParam = noop,
 				Log = function(_, level, message)
+					logged[#logged + 1] = message
 					if level == LOG.ERROR then
 						errors[#errors + 1] = message
 					end
@@ -110,12 +112,12 @@ describe("gadgetHandler:RegisterLuaMsg", function()
 		handler = env.gadgetHandler
 	end
 
-	local function registersType(messageType)
+	local function registersType(messageType, authToken)
 		return function(gadget)
 			function gadget:Initialize()
 				gadget.gadgetHandler:RegisterLuaMsg(messageType, function(...)
 					received[#received + 1] = { gadget.ghInfo.name, ... }
-				end)
+				end, authToken)
 			end
 		end
 	end
@@ -184,6 +186,27 @@ describe("gadgetHandler:RegisterLuaMsg", function()
 		assert.same({ "<second.lua> Message type Jump is already registered by first.lua" }, errors)
 	end)
 
+	it("calls the callback only when the message includes the token", function()
+		loadHandler({ jump = registersType("Jump", "x7"), listener = receivesEveryMessage })
+
+		env.RecvLuaMsg("Jumpx7:1", PLAYER_ID)
+		env.RecvLuaMsg("Jump:2", PLAYER_ID)
+		env.RecvLuaMsg("Jumpq2:3", PLAYER_ID)
+
+		assert.same({
+			{ "jump", "1", PLAYER_ID },
+			{ "listener", "Jump:2", PLAYER_ID },
+			{ "listener", "Jumpq2:3", PLAYER_ID },
+		}, received)
+	end)
+
+	it("never logs the token", function()
+		loadHandler({ first = registersType("Jump", "x7"), second = registersType("Jump", "x7") })
+
+		assert.same({ "<second.lua> Message type Jump is already registered by first.lua" }, errors)
+		assert.is_nil(table.concat(logged, "\n"):find("x7", 1, true))
+	end)
+
 	for _, messageType in ipairs({ "", "Jump:High" }) do
 		it(("refuses the type %q, which no message can have"):format(messageType), function()
 			loadHandler({ jump = registersType(messageType) })
@@ -244,6 +267,18 @@ describe("gadgetHandler:RegisterLuaMsg", function()
 
 			assert.same({ "jump RecvLuaMsg:Jump" }, timed)
 			assert.same({ { "jump", "1", PLAYER_ID } }, received)
+		end)
+
+		it("never shows the token in the profiler", function()
+			loadHandler({ jump = registersType("Jump", "x7"), duck = registersType("Duck", "x7") }, { duck = true })
+			toggleProfiler()
+			setGadgetEnabled("duck", true)
+
+			env.RecvLuaMsg("Jumpx7:1", PLAYER_ID)
+			env.RecvLuaMsg("Duckx7:2", PLAYER_ID)
+
+			assert.same({ "jump RecvLuaMsg:Jump", "duck RecvLuaMsg:Duck" }, timed)
+			assert.same({ { "jump", "1", PLAYER_ID }, { "duck", "2", PLAYER_ID } }, received)
 		end)
 
 		it("refuses a type without a callback", function()
