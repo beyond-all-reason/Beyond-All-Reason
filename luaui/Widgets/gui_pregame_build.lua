@@ -2,6 +2,7 @@ local widget = widget ---@type Widget
 
 -- Include the substitution logic directly with a shorter alias
 local SubLogic = require("luaui/Include/blueprint_substitution/logic")
+local unitBlocking = require("common/unitBlocking")
 
 function widget:GetInfo()
 	return {
@@ -341,7 +342,7 @@ function widget:Initialize()
 			)
 		end
 
-		if inBuildOptions[value] then
+		if inBuildOptions[value] and not unitBlocking.isUnitBlocked(myTeamID, value, startDefID) then
 			setPreGamestartDefID(value)
 		else
 			setPreGamestartDefID(nil)
