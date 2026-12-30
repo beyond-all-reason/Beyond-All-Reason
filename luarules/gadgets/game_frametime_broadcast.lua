@@ -7,12 +7,18 @@ function gadget:GetInfo()
 		author = "bruno-dasilva",
 		date = "2026-04",
 		license = "GNU GPL, v2 or later",
-		layer = 0,
+		layer = -5, -- claims its frequent messages before the layer 0 gadgets test them
 		enabled = true,
 	}
 end
 
 if gadgetHandler:IsSyncedCode() then
+	-- Only demo parsers read these messages
+	function gadget:RecvLuaMsg(msg)
+		if msg:sub(1, 3) == "#ft" then
+			return true
+		end
+	end
 	return
 end
 

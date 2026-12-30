@@ -735,38 +735,30 @@ local function appendShaderDefinitionsToTemplate(template, alldefinitions)
 	return copytemplate
 end
 
-local itsXmas = false
 local function initMaterials()
 	defaultMaterialTemplate = require("modelmaterials_gl4/templates/defaultMaterialTemplate")
-	if itsXmas then
-		Spring.Echo("CUS GL4 enabled XMAS mode")
-	end
 
 	unitsNormalMapTemplate = appendShaderDefinitionsToTemplate(defaultMaterialTemplate, {
 		shaderDefinitions = {
 			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
 			"#define ENABLE_OPTION_TREADS 1",
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
-			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
 		deferredDefinitions = {
 			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
 			"#define ENABLE_OPTION_TREADS 1",
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
-			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
 		-- HEALTH_TEXTURING divides health by build progress as the visible pass does; without it a unit under
 		-- construction would cast a heavily displaced shadow.
 		shadowDefinitions = {
 			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
-			itsXmas and "#define XMAS 1" or "",
 		},
 		reflectionDefinitions = {
 			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
 			"#define ENABLE_OPTION_TREADS 1",
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
-			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
 	})
 
@@ -776,27 +768,23 @@ local function initMaterials()
 			"#define ENABLE_OPTION_TREADS 1",
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			"#define USESKINNING",
-			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
 		deferredDefinitions = {
 			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
 			"#define ENABLE_OPTION_TREADS 1",
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			"#define USESKINNING",
-			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
 		shadowDefinitions = {
 			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			"#define USESKINNING",
-			itsXmas and "#define XMAS 1" or "",
 		},
 		reflectionDefinitions = {
 			"#define ENABLE_OPTION_HEALTH_TEXTURING 1",
 			"#define ENABLE_OPTION_TREADS 1",
 			"#define ENABLE_OPTION_HEALTH_DISPLACE 1",
 			"#define USESKINNING",
-			itsXmas and "#define XMAS 1" or "#define XMAS 0",
 		},
 	})
 
@@ -1623,7 +1611,7 @@ local function CompactPendingRegion(bin, pendingStart)
 		local objectID = objectsArray[read]
 		local alive
 		if objectID >= 0 then
-			alive = Spring.ValidUnitID(objectID) and (Spring.GetUnitIsDead(objectID) ~= true)
+			alive = Spring.ValidUnitID(objectID)
 		else
 			alive = Spring.ValidFeatureID(-objectID)
 		end
@@ -1726,12 +1714,11 @@ local assigncalls = 0
 local function AssignObjectToBin(objectID, objectDefID, flag, shader, textures, texKey, uniformBinID, calledfrom)
 	assigncalls = (assigncalls + 1) % (2 ^ 20)
 
-	-- NOTE: callers (AddObject/UpdateObject) must guard against stale/dying object IDs before
-	-- calling this. Spring.GetUnitDefID can still return a defID for a unit in its death window,
-	-- while the instance data upload in FlushPendingBin reports "Non-existing UnitID" and throws,
-	-- aborting the whole DrawWorldPreUnit call-in and leaving the draw bins inconsistent
-	-- (wrong models/attachments). The check lives in the callers so it runs once per object
-	-- instead of once per bin.
+	-- NOTE: callers (AddObject/UpdateObject) must check that the object ID is still valid before
+	-- calling this: the instance data upload in FlushPendingBin throws on a deleted ID, aborting
+	-- the whole DrawWorldPreUnit call-in and leaving the draw bins inconsistent (wrong
+	-- models/attachments). A dying unit stays valid and drawn until RenderUnitDestroyed.
+	-- The check lives in the callers so it runs once per object instead of once per bin.
 
 	shader = shader or GetShaderName(flag, objectDefID)
 	texKey = texKey or fastObjectDefIDtoTextureKey[objectDefID]
@@ -1895,7 +1882,7 @@ local function AssignObjectToBin(objectID, objectDefID, flag, shader, textures, 
 		local objectsArray = unitDrawBinsFlagShaderUniformsTexKey.objectsArray
 		if objectID >= 0 then -- this tells us if we are gonna be using features or units
 			for i, unitID in ipairs(objectsArray) do
-				if Spring.ValidUnitID(unitID) == true and Spring.GetUnitIsDead(unitID) ~= true then
+				if Spring.ValidUnitID(unitID) == true then
 					newObjectsCount = newObjectsCount + 1
 					newObjectsArray[newObjectsCount] = unitID
 					newObjectsIndex[unitID] = newObjectsCount
@@ -1993,7 +1980,7 @@ local function AddObject(objectID, drawFlag, reason)
 		return
 	end -- This bail is needed so that we dont add/update units that dont actually exist any more, when cached from the catchup phase
 
-	-- Stale/dying object ID guard, once per object (see the note in AssignObjectToBin)
+	-- Stale ID guard, once per object (see the note in AssignObjectToBin); the engine draws dying units refused here
 	if objectID >= 0 then
 		if (not spValidUnitID(objectID)) or (spGetUnitIsDead(objectID) == true) then
 			objectIDtoDefID[objectID] = nil
@@ -2108,10 +2095,8 @@ local function RemoveObjectFromBin(objectID, objectDefID, texKey, shader, flag, 
 					unitDrawBinsFlagShaderTexKey.objectsIndex[objectID] = nil -- pop back
 					unitDrawBinsFlagShaderTexKey.objectsIndex[objectIDatEnd] = objectIndex -- bring the last objectID to to this one
 					if objectID >= 0 then -- unit
-						if
-							Spring.ValidUnitID(objectIDatEnd) == true
-							and Spring.GetUnitIsDead(objectIDatEnd) ~= true
-						then
+						-- a dying unit is still drawn, so its instance data has to move along with its draw command
+						if Spring.ValidUnitID(objectIDatEnd) == true then
 							unitDrawBinsFlagShaderTexKey.IBO:InstanceDataFromUnitIDs(
 								objectIDatEnd,
 								objectTypeAttribID,
@@ -2213,9 +2198,9 @@ local function UpdateObject(objectID, drawFlag, reason)
 					--end
 				end
 				if hasFlagNew then -- didn't have this flag, but now has
-					if objectAlive == nil then -- stale/dying ID guard, once per object (see AssignObjectToBin)
+					if objectAlive == nil then -- stale ID guard, once per object (see AssignObjectToBin)
 						if objectID >= 0 then
-							objectAlive = spValidUnitID(objectID) and (spGetUnitIsDead(objectID) ~= true)
+							objectAlive = spValidUnitID(objectID)
 						else
 							objectAlive = spValidFeatureID(-objectID)
 						end
@@ -2387,6 +2372,20 @@ local function ProcessFeatures(features, drawFlags, reason)
 					UpdateObject(-1 * featureID, drawFlag, reason)
 				end
 			end
+		end
+	end
+end
+
+local function RemoveHiddenObjects()
+	for unitID in pairs(cusUnitIDtoDrawFlag) do
+		local drawFlag = Spring.GetUnitDrawFlag(unitID) or 0
+		if drawFlag == 0 or drawFlag >= 128 then
+			RemoveObject(unitID, "hidden")
+		end
+	end
+	for featureID in pairs(cusFeatureIDtoDrawFlag) do
+		if (Spring.GetFeatureDrawFlag(featureID) or 0) == 0 then
+			RemoveObject(-1 * featureID, "hidden")
 		end
 	end
 end
@@ -2660,10 +2659,10 @@ local function ReloadCUSGL4(optName, line, words, playerID)
 	if initiated and not words then
 		return
 	end
-	manualReload = true
 	if playerID ~= Spring.GetLocalPlayerID() then
 		return
 	end
+	manualReload = true
 	Spring.Echo("[CustomUnitShadersGL4] Reloading")
 	gadget:Shutdown()
 	gadget:Initialize()
@@ -2697,17 +2696,7 @@ local function TreeWindCUSGL4(_, line, _, playerID)
 	SetTreeWind(tonumber(line) ~= 0)
 end
 
-local xmasChecked = false
 function gadget:GameFrame(n)
-	-- unit_xmas sets it while synced gadgets load, so reading it once is enough (SYNCED reads cross Lua states)
-	if not xmasChecked then
-		xmasChecked = true
-		if not itsXmas and SYNCED.itsXmas then
-			itsXmas = true
-			initiated = false
-			ReloadCUSGL4(nil, nil, nil, Spring.GetLocalPlayerID())
-		end
-	end
 	for unitID, buildProgress in pairs(buildProgresses) do
 		local health, maxHealth, paralyzeDamage, capture, build = spGetUnitHealth(unitID)
 		if health and build ~= buildProgress then
@@ -2861,7 +2850,10 @@ local function MarkBinCUSGL4(optName, line, words, playerID)
 	markBin(passnum)
 end
 
-local function FreeTextures() -- pre we are using 2200mb
+local function FreeTextures(optName, line, words, playerID) -- pre we are using 2200mb
+	if playerID ~= Spring.GetLocalPlayerID() or unitDrawBins == nil then
+		return
+	end
 	-- free all raptor texes
 	-- free all pilha texes
 	Spring.Echo("Freeing textures")
@@ -2891,10 +2883,12 @@ local function FreeTextures() -- pre we are using 2200mb
 
 	for featureDefID, deleteme in pairs(delFeatureDefs) do
 		local textureTable = textureKeytoSet[fastObjectDefIDtoTextureKey[-featureDefID]]
-		local s1 = gl.DeleteTexture(textureTable[0])
-		local s2 = gl.DeleteTexture(textureTable[1])
+		if textureTable then -- defs without a model have none
+			local s1 = gl.DeleteTexture(textureTable[0])
+			local s2 = gl.DeleteTexture(textureTable[1])
 
-		Spring.Echo("Freeing ", textureTable[0], textureTable[1], s1, s2)
+			Spring.Echo("Freeing ", textureTable[0], textureTable[1], s1, s2)
+		end
 	end
 
 	Spring.Echo("RawDelete")
@@ -3003,6 +2997,7 @@ function gadget:Shutdown()
 end
 
 local updateframe = 0
+local lastUpdateDrawFrame = -1
 
 local destroyedUnitIDs = {} -- maps unitID to drawflag
 local destroyedUnitDrawFlags = {}
@@ -3149,7 +3144,12 @@ function gadget:DrawWorldPreUnit()
 		end
 
 		tracy.ZoneBeginN("G:CUS:DrawWorldPreUnit:GetRenderChanges")
-		if manualReload then
+		-- The changed lists only compare the last two draw frames, and the engine skips most draws while minimized
+		local drawFrame = Spring.GetDrawFrame() -- low 16 bits
+		local fullRefresh = manualReload
+			or (drawFrame ~= lastUpdateDrawFrame and drawFrame ~= (lastUpdateDrawFrame + 1) % 65536)
+		lastUpdateDrawFrame = drawFrame
+		if fullRefresh then
 			manualReload = false
 			units, drawFlagsUnits = Spring.GetRenderUnits(overrideDrawFlag, true)
 			features, drawFlagsFeatures = Spring.GetRenderFeatures(overrideDrawFlag, true)
@@ -3189,6 +3189,9 @@ function gadget:DrawWorldPreUnit()
 			end
 			numdestroyedFeatures = 0
 			tracy.ZoneEnd()
+		end
+		if fullRefresh then -- after the queues above, whose draw flags can be outdated
+			RemoveHiddenObjects()
 		end
 		if firstDraw then
 			tracy.ZoneBeginN("G:CUS:DrawWorldPreUnit:FirstDraw")

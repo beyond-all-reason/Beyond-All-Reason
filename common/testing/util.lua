@@ -30,9 +30,14 @@ local function splitPhrases(input)
 	while i <= len do
 		local char = string.sub(input, i, i)
 
-		if char == " " and currentPhrase ~= "" then
-			appendPhrase(currentPhrase)
+		if char:find("%s") then
+			if currentPhrase ~= "" then
+				appendPhrase(currentPhrase)
+			end
 		elseif char == '"' then
+			if currentPhrase ~= "" then
+				appendPhrase(currentPhrase)
+			end
 			local quoteStart = i
 			repeat
 				i = i + 1

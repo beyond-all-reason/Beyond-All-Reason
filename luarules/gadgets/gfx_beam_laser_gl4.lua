@@ -52,7 +52,6 @@ local GL_SRC_ALPHA = GL.SRC_ALPHA
 local mathMin = math.min
 local mathMax = math.max
 local mathSqrt = math.sqrt
-local mathFloor = math.floor
 
 local LuaShader = gl.LuaShader
 local uploadAllElements = gl.InstanceVBOTable.uploadAllElements
@@ -72,13 +71,11 @@ local GHOST_THICKNESS_MIN = 1.5 -- thickness at or below which gets min ghost fr
 local GHOST_THICKNESS_MAX = 5.0 -- thickness at or above which gets max ghost frames
 local FLARE_GHOST_FRAC = 0.4 -- fraction of weapon ghostFrames where flare stays visible (0..1)
 
--- Hardpoint bucketing: unit-local muzzle position is quantized into a coarse
--- grid and included in the tracking key. Model-space coordinates keep one
--- hardpoint stable while its unit moves and rotates, while the bucket still
--- separates multiple hardpoints that share a weaponDefID.
-local HARDPOINT_BUCKET_SIZE = 12 -- elmos per bucket on each axis
-local INV_HARDPOINT_BUCKET = 1 / HARDPOINT_BUCKET_SIZE
-local HARDPOINT_MATCH_DISTANCE_SQ = 24 * 24 -- follow an animated muzzle across adjacent buckets
+-- Hardpoint matching: a beam belongs to the nearest record of its weaponDefID.
+-- Model-space coordinates keep one hardpoint stable while its unit moves and
+-- rotates, while the distance limits still separate multiple hardpoints that
+-- share a weaponDefID.
+local HARDPOINT_MATCH_DISTANCE_SQ = 24 * 24 -- follow an animated muzzle
 local HARDPOINT_DEDUPE_DISTANCE_SQ = 8 * 8 -- merge overlapping shots already claimed this scan
 
 -- Textures
@@ -160,8 +157,7 @@ local shaderConfig = {
 local weaponConfigs = {} -- weaponDefID -> config table
 local LIVE_FLARE_PULSE_INIT = 1.0 - BEAM_SUSTAIN_LIFEFRAC * FLARE_LIFE_DIM -- pre-computed for weaponConfigs
 
--- A weapon definition mounted once on a unit has only one legitimate emitter.
--- Keep model-space hardpoint separation only for definitions mounted repeatedly.
+-- A weapon definition mounted once on a unit has one emitter, unless shields reflect its beams (below).
 local repeatedMountWeaponDefs = {}
 for _, unitDef in pairs(UnitDefs or {}) do
 	local seenWeaponDefs = {}
@@ -173,6 +169,16 @@ for _, unitDef in pairs(UnitDefs or {}) do
 		else
 			seenWeaponDefs[weaponDefID] = true
 		end
+	end
+end
+
+-- A repulsor shield turns one beam into several projectiles, each later one starting
+-- at the shield, so every weapon then has more than one emitter.
+local hasReflectingShields = false
+for _, weaponDef in pairs(WeaponDefs) do
+	if weaponDef.shieldRepulser then
+		hasReflectingShields = true
+		break
 	end
 end
 
@@ -200,7 +206,7 @@ for weaponID, weaponDef in pairs(WeaponDefs) do
 
 			-- Paralyzer beams get a unique tint
 			local isParalyzer = weaponDef.paralyzer or false
-			local hasRepeatedMounts = repeatedMountWeaponDefs[weaponID]
+			local hasSeveralEmitters = repeatedMountWeaponDefs[weaponID] or hasReflectingShields
 
 			-- Per-weapon ghost frames based on thickness
 			local ghostFrac =
@@ -221,7 +227,8 @@ for weaponID, weaponDef in pairs(WeaponDefs) do
 				range = range,
 				beamttl = beamttl,
 				beamtime = beamtime,
-				repeatedMount = hasRepeatedMounts or false,
+				severalEmitters = hasSeveralEmitters,
+				multiProjectile = (weaponDef.projectiles or 1) > 1,
 				singleMountKey = -1 - weaponID, -- record key when the weapon has one emitter per unit
 				paraFlag = isParalyzer and 1.0 or 0.0, -- flareData.y for the pulse shader
 				-- Per-weapon ghost config
@@ -259,12 +266,13 @@ end
 --------------------------------------------------------------------------------
 -- Beam tracking
 -- Tracked per unit+weapon (not per projectile) so a moving unit only ever
--- has ONE ghost beam per weapon, at its most recent position.
+-- has ONE ghost beam per weapon, at its most recent position. Weapons firing
+-- several projectiles per shot get one record per projectile of the shot.
 --------------------------------------------------------------------------------
 -- weaponBeams is keyed two levels deep to avoid per-frame string-concat allocations:
 --   weaponBeams[ownerID][innerKey] = rec
--- innerKey packs (wDefID, bx, by, bz) into a single number (see BEAM_KEY_*), or is
--- cfg.singleMountKey for weapons mounted once per unit.
+-- innerKey is cfg.singleMountKey for weapons mounted once per unit, and rec itself for
+-- the others: engine Lua numbers are 32-bit floats, too small to pack weapon + position.
 -- A scan copies each emitter's live beam into its rec and stamps rec.liveStamp;
 -- the build turns every live or fading rec in trackedList into one instance.
 ---@type table<number, table?>
@@ -295,6 +303,7 @@ local function acquireTrackedBeam(cfg, ownerBeams, ownerID, innerKey)
 	else
 		rec = {}
 	end
+	innerKey = innerKey or rec
 	rec.cfg = cfg
 	rec.ownerID = ownerID
 	rec.innerKey = innerKey
@@ -314,16 +323,8 @@ local function releaseOwnerBeams(t)
 	ownerBeamsPoolN = ownerBeamsPoolN + 1
 	ownerBeamsPool[ownerBeamsPoolN] = t
 end
--- Bucket-key packing constants. Per-axis range is 4096 (12 bits) with +2048 offset
--- to handle negative bucket indices. wDefID occupies the high "digit".
--- Max value = 65535 * 4096^3 + 4095 * 4096^2 + 4095 * 4096 + 4095 ≈ 4.5e15,
--- well under Lua's 2^53 ≈ 9e15 safe-integer ceiling for doubles.
-local BEAM_KEY_AXIS_OFFSET = 2048
-local BEAM_KEY_BY_MUL = 4096
-local BEAM_KEY_BX_MUL = 4096 * 4096
-local BEAM_KEY_WDEFID_MUL = 4096 * 4096 * 4096
 
-local function getBeamInnerKey(ownerID, wDefID, px, py, pz)
+local function getEmitterPosition(ownerID, px, py, pz)
 	-- The optional second argument returns the inverse affine transform.
 	local m11, m12, m13, _, m21, m22, m23, _, m31, m32, m33, _, m41, m42, m43 = spGetUnitTransformMatrix(ownerID, true)
 	if m11 then
@@ -339,33 +340,14 @@ local function getBeamInnerKey(ownerID, wDefID, px, py, pz)
 			pz = pz - uz
 		end
 	end
-	local bx = mathFloor(px * INV_HARDPOINT_BUCKET)
-	local by = mathFloor(py * INV_HARDPOINT_BUCKET)
-	local bz = mathFloor(pz * INV_HARDPOINT_BUCKET)
-	local innerKey = wDefID * BEAM_KEY_WDEFID_MUL
-		+ (bx + BEAM_KEY_AXIS_OFFSET) * BEAM_KEY_BX_MUL
-		+ (by + BEAM_KEY_AXIS_OFFSET) * BEAM_KEY_BY_MUL
-		+ (bz + BEAM_KEY_AXIS_OFFSET)
-	return innerKey, px, py, pz
+	return px, py, pz
 end
 
 local function resolveBeamEmitter(ownerBeams, ownerID, wDefID, px, py, pz, stamp)
-	local innerKey, emitterX, emitterY, emitterZ = getBeamInnerKey(ownerID, wDefID, px, py, pz)
-	local direct = ownerBeams[innerKey]
-	if direct and direct.wDefID == wDefID then
-		local dx = emitterX - direct.emitterX
-		local dy = emitterY - direct.emitterY
-		local dz = emitterZ - direct.emitterZ
-		local distSq = dx * dx + dy * dy + dz * dz
-		local maxDistSq = direct.liveStamp == stamp and HARDPOINT_DEDUPE_DISTANCE_SQ or HARDPOINT_MATCH_DISTANCE_SQ
-		if distSq <= maxDistSq then
-			return innerKey, direct, emitterX, emitterY, emitterZ
-		end
-	end
-
-	local nearestKey, nearest, nearestDistSq
-	for candidateKey, candidate in pairs(ownerBeams) do
-		if candidate ~= direct and candidate.wDefID == wDefID then
+	local emitterX, emitterY, emitterZ = getEmitterPosition(ownerID, px, py, pz)
+	local nearest, nearestDistSq
+	for _, candidate in pairs(ownerBeams) do
+		if candidate.wDefID == wDefID then
 			local dx = emitterX - candidate.emitterX
 			local dy = emitterY - candidate.emitterY
 			local dz = emitterZ - candidate.emitterZ
@@ -373,13 +355,31 @@ local function resolveBeamEmitter(ownerBeams, ownerID, wDefID, px, py, pz, stamp
 			local maxDistSq = candidate.liveStamp == stamp and HARDPOINT_DEDUPE_DISTANCE_SQ
 				or HARDPOINT_MATCH_DISTANCE_SQ
 			if distSq <= maxDistSq and (not nearestDistSq or distSq < nearestDistSq) then
-				nearestKey = candidateKey
 				nearest = candidate
 				nearestDistSq = distSq
 			end
 		end
 	end
-	return nearestKey or innerKey, nearest, emitterX, emitterY, emitterZ
+	return nearest, emitterX, emitterY, emitterZ
+end
+
+-- A projectile keeps its own record, a new one takes any record this scan has not used yet.
+-- Projectiles leaving the same muzzle share one flare, stacked additive flares would white it out.
+local function claimProjectileBeam(ownerBeams, wDefID, proID, px, py, pz, stamp)
+	local unclaimed
+	local sharesFlare = false
+	for _, candidate in pairs(ownerBeams) do
+		if candidate.wDefID == wDefID then
+			if candidate.liveStamp ~= stamp then
+				if not unclaimed or candidate.proID == proID then
+					unclaimed = candidate
+				end
+			elseif candidate.px == px and candidate.py == py and candidate.pz == pz then
+				sharesFlare = true
+			end
+		end
+	end
+	return unclaimed, sharesFlare
 end
 
 --------------------------------------------------------------------------------
@@ -1408,11 +1408,15 @@ local function scanBeams()
 							end
 							weaponBeams[ownerID] = ownerBeams
 						end
-						-- Single-mount definitions always reuse one record. Repeated mounts
-						-- follow nearest model-space emitters, with tighter same-scan matching.
+						-- Single-mount definitions always reuse one record. Several emitters
+						-- follow nearest model-space records, with tighter same-scan matching.
 						local innerKey, tracked, emitterX, emitterY, emitterZ
-						if cfg.repeatedMount or ownerID == 0 then
-							innerKey, tracked, emitterX, emitterY, emitterZ =
+						local sharesFlare = false
+						if cfg.multiProjectile then
+							tracked, sharesFlare =
+								claimProjectileBeam(ownerBeams, wDefID, proID, origPx, origPy, origPz, stamp)
+						elseif cfg.severalEmitters or ownerID == 0 then
+							tracked, emitterX, emitterY, emitterZ =
 								resolveBeamEmitter(ownerBeams, ownerID, wDefID, origPx, origPy, origPz, stamp)
 						else
 							innerKey = cfg.singleMountKey
@@ -1422,13 +1426,15 @@ local function scanBeams()
 							tracked = acquireTrackedBeam(cfg, ownerBeams, ownerID, innerKey)
 						end
 
-						-- Several projectiles of one emitter in a scan (overlapping beamttl,
-						-- target switches) render as one beam: the last one seen wins.
+						-- Other projectiles sharing an emitter in a scan (overlapping beamttl, target
+						-- switches) render as one beam: the last one seen wins.
 						tracked.liveStamp = stamp
 						tracked.wDefID = wDefID
+						tracked.proID = proID
 						tracked.emitterX = emitterX
 						tracked.emitterY = emitterY
 						tracked.emitterZ = emitterZ
+						tracked.sharesFlare = sharesFlare
 						tracked.px = origPx
 						tracked.py = origPy
 						tracked.pz = origPz
@@ -1485,7 +1491,7 @@ local function buildBeams()
 			lifeFrac = LIVE_LIFEFRAC
 			intensityFalloff = tracked.liveFalloff
 			-- Suppress flare when beam start is clipped to LOS boundary
-			if tracked.liveClipStart then
+			if tracked.liveClipStart or tracked.sharesFlare then
 				flareSize, flareG, flareB = 0, 0, 0
 			else
 				flareSize, flareG, flareB = cfg.liveFlareSize, cfg.liveFlareG, cfg.liveFlareB
@@ -1540,7 +1546,7 @@ local function buildBeams()
 					local beamLenSq = vx * vx + vy * vy + vz * vz
 					intensityFalloff = BEAM_RANGE_FALLOFF_BASE
 						+ BEAM_RANGE_FALLOFF_MULT * mathMin(beamLenSq * cfg.invRangeSq, 1.0)
-					local flareVisible = ghostAge <= cfg.flareGhostFrames
+					local flareVisible = ghostAge <= cfg.flareGhostFrames and not tracked.sharesFlare
 					local flarePulse = (flareVisible and not ghostClipStart) and (1.0 - lifeFrac * FLARE_LIFE_DIM) or 0
 					flareSize = cfg.flareSize * flarePulse * FLARE_SIZE_MULT
 					flareG = cfg.flareColorG * flarePulse
@@ -1624,9 +1630,8 @@ function gadget:GameFrame(n)
 		for i = 1, trackedCount do
 			local rec = trackedList[i]
 			if n - rec.lastSeenFrame > staleThreshold then
-				-- a hardpoint bucket collision can have replaced this record in its table
 				local ownerBeams = weaponBeams[rec.ownerID]
-				if ownerBeams and ownerBeams[rec.innerKey] == rec then
+				if ownerBeams then
 					ownerBeams[rec.innerKey] = nil
 					if next(ownerBeams) == nil then
 						weaponBeams[rec.ownerID] = nil

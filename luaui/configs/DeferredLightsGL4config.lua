@@ -99810,8 +99810,13 @@ local unitEventLights = {}
 for key, subtables in pairs(unitEventLightsNames) do
 	unitEventLights[key] = {}
 	for subKey, lights in pairs(subtables) do
-		if UnitDefNames[subKey] then
-			unitEventLights[key][UnitDefNames[subKey].id] = lights
+		local unitDef = UnitDefNames[subKey] or UnitDefs[subKey] -- an entry can be keyed by unitDefID
+		if unitDef then
+			unitEventLights[key][unitDef.id] = lights
+			local scavDef = UnitDefNames[unitDef.name .. "_scav"]
+			if scavDef then -- events come with the scavenger unit's own unitDefID
+				unitEventLights[key][scavDef.id] = table.copy(lights)
+			end
 		else
 			unitEventLights[key][subKey] = lights --preserve defaults etc
 		end
@@ -99848,19 +99853,6 @@ if not (Spring.GetConfigInt("buildlights", 1) == 1) then
 	end
 end
 
--- deep copy helper
-local function deepcopy(orig)
-	local orig_type = type(orig)
-	if orig_type ~= "table" then
-		return orig
-	end
-	local copy = {}
-	for k, v in pairs(orig) do
-		copy[k] = deepcopy(v)
-	end
-	return copy
-end
-
 -- add scavenger equivalents with adjusted head/search-light colors
 local scavUnitDefLights = {}
 for unitDefID, lights in pairs(unitDefLights) do
@@ -99869,7 +99861,7 @@ for unitDefID, lights in pairs(unitDefLights) do
 	if scavUD then
 		local newLights = {}
 		for lightName, lightDef in pairs(lights) do
-			local ld = deepcopy(lightDef)
+			local ld = table.copy(lightDef)
 			-- only tweak headlight or searchlight variants
 			local lname = lightName:lower()
 			if lname:find("headlight") or lname:find("searchlight") then
@@ -100033,6 +100025,7 @@ if day <= 25 then
 end
 local xmaslightbase = {
 	fraction = fraction,
+	standingTreeOnly = true, -- goes out when the tree is felled or burns
 	lightType = "point",
 	lightConfig = {
 		posx = 0,

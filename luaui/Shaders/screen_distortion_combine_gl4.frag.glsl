@@ -57,7 +57,7 @@ void main(void) {
         offsetUV3 = softClampScreen(gl_TexCoord[0].st + distortionXY * CHROMATIC_ABERRATION);
     }else{
     // Motion blur
-        vec2 blurdirection = distortion.rg * 0.8;
+        vec2 blurdirection = distortion.rg * distortionOverallStrength * 0.8;
         offsetUV1 = softClampScreen(gl_TexCoord[0].st - 2 * inverseScreenResolution * blurdirection);
         offsetUV2 = softClampScreen(gl_TexCoord[0].st + 2 * inverseScreenResolution * blurdirection);
         offsetUV3 = softClampScreen(gl_TexCoord[0].st + 4 * inverseScreenResolution * blurdirection);

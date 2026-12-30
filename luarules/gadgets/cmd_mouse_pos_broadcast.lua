@@ -16,7 +16,7 @@ function gadget:GetInfo()
 		author = "jK,TheFatController",
 		date = "Apr,2009",
 		license = "GNU GPL, v2 or later",
-		layer = 0,
+		layer = -5, -- claims its frequent messages before the layer 0 gadgets test them
 		enabled = true,
 	}
 end

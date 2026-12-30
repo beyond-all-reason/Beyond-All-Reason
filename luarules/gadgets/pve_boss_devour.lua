@@ -35,7 +35,8 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	end
 end
 
-local bosses = {}
+local bosses = {} ---@type table<UnitID, number?> max health with the map scale
+local gainsExperience = {} ---@type table<UnitID, true?> bosses that hit something since the last frame
 local gaiaTeam = Spring.GetGaiaTeamID()
 
 ---@type table<string, any>
@@ -85,20 +86,49 @@ local function SetShield(unitID, on)
 	Spring.GiveOrderToUnit(unitID, CMD.ONOFF, { on and 1 or 0 }, 0)
 end
 
-local function AddBoss(unitID)
+local function AddBoss(unitID, scaledMaxHealth)
 	if not next(bosses) then
 		WatchEconomy(unitID)
 		Spring.SetGameRulesParam("scavBossOverheats", 1)
+		gadgetHandler:UpdateCallIn("AllowCommand")
+		gadgetHandler:UpdateCallIn("UnitPreDamaged")
+		gadgetHandler:UpdateCallIn("GameFramePost")
 	end
-	bosses[unitID] = true
+	bosses[unitID] = scaledMaxHealth
+end
+
+-- With every gain of experience the engine sets max health from the unit def again, and keeps the share of health.
+local function ScaleHealth(unitID)
+	local health, maxHealth = Spring.GetUnitHealth(unitID)
+	if maxHealth ~= bosses[unitID] then
+		Spring.SetUnitMaxHealth(unitID, maxHealth * mapHealthScale)
+		Spring.SetUnitHealth(unitID, health * mapHealthScale)
+		bosses[unitID] = select(2, Spring.GetUnitHealth(unitID)) -- as the engine rounds it
+	end
+end
+
+-- For the script of a boss: it reads its health between a hit and the end of the frame.
+local function GetBossHealth(unitID)
+	if bosses[unitID] then
+		ScaleHealth(unitID)
+	end
+	return Spring.GetUnitHealth(unitID)
 end
 
 function gadget:UnitCreated(unitID, unitDefID)
 	if eaters[unitDefID] then
-		AddBoss(unitID)
-		local health, maxHealth = Spring.GetUnitHealth(unitID)
-		Spring.SetUnitMaxHealth(unitID, maxHealth * mapHealthScale)
-		Spring.SetUnitHealth(unitID, health * mapHealthScale)
+		AddBoss(unitID, 0)
+		ScaleHealth(unitID)
+	end
+end
+
+-- UnitExperience comes before the engine sets max health, and not for every gain.
+function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID)
+	if gainsExperience[unitID] then
+		ScaleHealth(unitID) -- hits later in the same frame must not count for more
+	end
+	if bosses[attackerID] then
+		gainsExperience[attackerID] = true
 	end
 end
 
@@ -109,7 +139,15 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
-	bosses[unitID] = nil
+	if bosses[unitID] then
+		bosses[unitID] = nil
+		gainsExperience[unitID] = nil
+		if not next(bosses) then
+			gadgetHandler:RemoveCallIn("AllowCommand")
+			gadgetHandler:RemoveCallIn("UnitPreDamaged")
+			gadgetHandler:RemoveCallIn("GameFramePost")
+		end
+	end
 	local cost = economy.standing[unitID]
 	if cost then
 		economy.standing[unitID] = nil
@@ -127,6 +165,14 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	then
 		local kills = Spring.GetUnitRulesParam(attackerID, "scavboss_bigkills") or 0
 		Spring.SetUnitRulesParam(attackerID, "scavboss_bigkills", kills + 1)
+	end
+end
+
+-- At the end of the frame, so nothing drawn reads the unscaled value.
+function gadget:GameFramePost()
+	for unitID in pairs(gainsExperience) do
+		ScaleHealth(unitID)
+		gainsExperience[unitID] = nil
 	end
 end
 
@@ -162,18 +208,25 @@ end
 function gadget:Initialize()
 	for _, unitID in ipairs(Spring.GetAllUnits()) do
 		if eaters[Spring.GetUnitDefID(unitID)] then
-			AddBoss(unitID)
+			AddBoss(unitID, select(2, Spring.GetUnitHealth(unitID)))
 		end
 	end
 	GG.ScavBossFeedingEffect = FeedingEffect
 	GG.ScavBossShield = SetShield
+	GG.ScavBossHealth = GetBossHealth
 	GG.ScavBossMapSizeShare = mapSizeShare
 	gadgetHandler:RegisterAllowCommand(CMD.ANY)
+	if not next(bosses) then
+		gadgetHandler:RemoveCallIn("AllowCommand")
+		gadgetHandler:RemoveCallIn("UnitPreDamaged")
+		gadgetHandler:RemoveCallIn("GameFramePost")
+	end
 end
 
 function gadget:Shutdown()
 	GG.ScavBossFeedingEffect = nil
 	GG.ScavBossShield = nil
+	GG.ScavBossHealth = nil
 	GG.ScavBossMapSizeShare = nil
 	GG.ScavBossEconomyLost = nil
 end

@@ -76,9 +76,9 @@ local function loadGadget(options, world)
 				return {}
 			end,
 		},
-		["luarules/mission_api/batch.lua"] = {
-			Run = function(call)
-				call()
+		["luarules/mission_api/scheduler.lua"] = {
+			HandleEvent = function(func)
+				func()
 			end,
 		},
 		["luarules/mission_api/parameter_processing.lua"] = {
@@ -101,6 +101,7 @@ local function loadGadget(options, world)
 		["luarules/mission_api/stages.lua"] = { SetInitialStage = noop, ActivateStage = noop, GetCurrentStageID = noop },
 		["luarules/mission_api/orders.lua"] = { UpdateWaits = noop, OnUnitFromFactory = noop },
 		["luarules/mission_api/marching.lua"] = { UpdateSpeeds = noop },
+		["luarules/mission_api/cutscenes.lua"] = { Update = noop },
 		["luarules/mission_api/sounds.lua"] = { ProcessSoundQueue = noop },
 		["luarules/mission_api/areas.lua"] = { UpdateReshapes = noop },
 		["luarules/mission_api/area_tracking.lua"] = { UpdateTrackedAreas = noop },

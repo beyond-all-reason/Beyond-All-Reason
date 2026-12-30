@@ -15,13 +15,12 @@ local sightUnitDefID = GG.Sight and GG.Sight.UnitDefID or false
 
 ---Takes the sight units out of a list of units from the engine.
 ---@param unitIDs UnitID[]
----@param knownUnitIDs table<UnitID, true>? units known to be none, which need no def lookup
 ---@return UnitID[] unitIDs the same list
-local function removeSightUnits(unitIDs, knownUnitIDs)
+local function removeSightUnits(unitIDs)
 	local count = 0
 	for i = 1, #unitIDs do
 		local unitID = unitIDs[i]
-		if (knownUnitIDs and knownUnitIDs[unitID]) or spGetUnitDefID(unitID) ~= sightUnitDefID then
+		if spGetUnitDefID(unitID) ~= sightUnitDefID then
 			count = count + 1
 			unitIDs[count] = unitID
 		end

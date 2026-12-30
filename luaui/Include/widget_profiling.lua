@@ -131,16 +131,6 @@ local function arrayInsert(t, f, g)
 	end
 end
 
-local function arrayRemove(t, g)
-	for k = 1, #t do
-		if t[k] == g then
-			table.remove(t, k)
-
-			return
-		end
-	end
-end
-
 -- Wraps one callin of one widget. The timer is taken before the real function and read
 -- after it, and the allocation counter with it; `inHook` keeps a callin that calls another
 -- widget's callin from being counted twice.
@@ -223,7 +213,7 @@ local function startHook()
 				end
 				arrayInsert(ciList, func, w)
 			else
-				arrayRemove(ciList, w)
+				table.removeFirst(ciList, w)
 			end
 			self:UpdateCallIn(name)
 		else

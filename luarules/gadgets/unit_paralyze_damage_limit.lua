@@ -62,7 +62,8 @@ local function ParseStunConditionString(str)
 end
 
 for weaponDefID, def in pairs(WeaponDefs) do
-	weaponParalyzeDamageTime[weaponDefID] = def.damages and def.damages.paralyzeDamageTime or maxTime
+	local paralyzeTime = def.damages and def.damages.paralyzeDamageTime or 0
+	weaponParalyzeDamageTime[weaponDefID] = paralyzeTime > 0 and paralyzeTime or maxTime
 
 	-- Custom Stun Logic: Identify weapons with custom stun logic to avoid looping over all weapons again
 	if def.customParams and (def.customParams.paralyzetime_exception or def.customParams.fixed_stun_duration) then
@@ -141,6 +142,15 @@ local spGetUnitHealth = Spring.GetUnitHealth
 local spSetUnitHealth = Spring.SetUnitHealth
 local math_min = math.min
 local math_max = math.max
+
+function gadget:Initialize()
+	local junoRework = modOptions.junorework -- its stuns use the non-paralyzer juno_pulse weapons
+	for weaponDefID, weaponDef in pairs(WeaponDefs) do
+		if weaponDef.paralyzer or (junoRework and weaponDef.name:find("juno_pulse", 1, true)) then
+			gadgetHandler:RegisterUnitPreDamagedWeapon(weaponDefID)
+		end
+	end
+end
 
 function gadget:UnitPreDamaged(uID, uDefID, uTeam, damage, paralyzer, weaponID, projID, aID, aDefID, aTeam)
 	if not paralyzer then

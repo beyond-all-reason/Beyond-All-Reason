@@ -31,6 +31,7 @@ local drawlist = {}
 local advplayerlistPos = {}
 local widgetHeight = 22
 local top, left, bottom, right = 0, 0, 0, 0
+local blurArea = {} -- left, bottom, right, top and corner size the blur list was made with
 
 local passedTime = 0
 local positionCheckTime = 0
@@ -113,14 +114,26 @@ local function drawContent()
 end
 
 local function refreshUiDrawing()
+	-- background blur: its list made again only when the panel moved or changed size
 	if WG.guishader then
-		if guishaderList then
-			guishaderList = glDeleteList(guishaderList)
+		local b = blurArea
+		local changed = not guishaderList
+			or b[1] ~= left
+			or b[2] ~= bottom
+			or b[3] ~= right
+			or b[4] ~= top
+			or b[5] ~= elementCorner
+		if changed then
+			if guishaderList then
+				glDeleteList(guishaderList)
+			end
+			b[1], b[2], b[3], b[4], b[5] = left, bottom, right, top, elementCorner
+			guishaderList = glCreateList(function()
+				RectRound(left, bottom, right, top, elementCorner, 1, 0, 0, 1)
+			end)
 		end
-		guishaderList = glCreateList(function()
-			RectRound(left, bottom, right, top, elementCorner, 1, 0, 0, 1)
-		end)
-		WG.guishader.InsertDlist(guishaderList, "displayinfo", true)
+		-- forced when changed: the new list can get the id of the one deleted above
+		WG.guishader.InsertDlist(guishaderList, "displayinfo", changed)
 	end
 
 	if right - left >= 1 and top - bottom >= 1 then

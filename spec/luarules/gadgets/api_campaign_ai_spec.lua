@@ -159,7 +159,7 @@ describe("api_campaign_ai", function()
 			world.aiShortNames[5] = "CampaignAI"
 			campaignAI.UpdateCeasefires()
 			assert.same({
-				{ { teamID = TEAM_ID, message = "1|7:" }, { teamID = 5, message = "1|7:" } },
+				{ { teamID = TEAM_ID, message = "1|51:" }, { teamID = 5, message = "1|51:" } },
 				{},
 			}, { world.sent, world.logged })
 		end)
@@ -256,6 +256,11 @@ describe("api_campaign_ai", function()
 		it("leaves a squad's attack range as it was defined when its task comes with none", function()
 			campaignAI.SetSquadTask(5, 4, 4300, 1600, nil, TEAM_ID)
 			assert.same({ { teamID = TEAM_ID, message = "1|211:5|213:4|214:1=4300,1600" } }, world.sent)
+		end)
+
+		it("finishes a squad's gathering", function()
+			campaignAI.FinishSquad(5, TEAM_ID)
+			assert.same({ { teamID = TEAM_ID, message = "1|206:5" } }, world.sent)
 		end)
 
 		it("cancels a squad", function()

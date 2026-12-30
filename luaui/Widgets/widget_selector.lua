@@ -1918,6 +1918,8 @@ local function closePanel()
 	if searchBox then
 		searchBox:blur()
 	end
+	-- now, not in the next Update: a window opening in this one's place starts its own text input
+	model.holdKeyboard(false)
 	if WG.tooltip then
 		WG.tooltip.RemoveTooltip("widgetselector")
 	end

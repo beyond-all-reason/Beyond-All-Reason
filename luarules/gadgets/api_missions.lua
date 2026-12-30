@@ -62,7 +62,7 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].Modules = {}
 	GG["MissionAPI"].Modules.ParameterTypes = VFS.Include("luarules/mission_api/parameter_types.lua")
 	GG["MissionAPI"].Modules.ConditionKinds = VFS.Include("luarules/mission_api/condition_kinds.lua")
-	GG["MissionAPI"].Modules.Batch = VFS.Include("luarules/mission_api/batch.lua")
+	GG["MissionAPI"].Modules.Scheduler = VFS.Include("luarules/mission_api/scheduler.lua")
 	GG["MissionAPI"].Modules.Difficulty = VFS.Include("luarules/mission_api/difficulty.lua")
 	GG["MissionAPI"].Modules.Variables = VFS.Include("luarules/mission_api/variables.lua")
 	GG["MissionAPI"].Modules.PersistentVariables = VFS.Include("luarules/mission_api/persistent_variables.lua")
@@ -82,6 +82,7 @@ local function setUpMissionAPI(gameSetup)
 	GG["MissionAPI"].Modules.BasePlans = VFS.Include("luarules/mission_api/base_plans.lua")
 	GG["MissionAPI"].Modules.AiSignals = VFS.Include("luarules/mission_api/ai_signals.lua")
 	GG["MissionAPI"].Modules.BattleLog = VFS.Include("luarules/mission_api/battle_log.lua")
+	GG["MissionAPI"].Modules.InputLock = VFS.Include("luarules/mission_api/input_lock.lua")
 	GG["MissionAPI"].Modules.Cutscenes = VFS.Include("luarules/mission_api/cutscenes.lua")
 	GG["MissionAPI"].Modules.Camera = VFS.Include("luarules/mission_api/camera.lua")
 	GG["MissionAPI"].Modules.Interface = VFS.Include("luarules/mission_api/interface.lua")
@@ -229,7 +230,7 @@ function gadget:GamePreload()
 		return
 	end
 
-	GG["MissionAPI"].Modules.Batch.Run(function()
+	GG["MissionAPI"].Modules.Scheduler.HandleEvent(function()
 		local loadoutModule = GG["MissionAPI"].Modules.Loadout
 		loadoutModule.SpawnUnitLoadout(GG["MissionAPI"].UnitLoadout)
 		loadoutModule.SpawnFeatureLoadout(GG["MissionAPI"].FeatureLoadout)
@@ -252,6 +253,7 @@ function gadget:GameFrame(frameNumber)
 	GG["MissionAPI"].Modules.Areas.UpdateReshapes(frameNumber)
 	GG["MissionAPI"].Modules.AreaTracking.UpdateTrackedAreas()
 	GG["MissionAPI"].Modules.Orders.UpdateWaits(frameNumber)
+	GG["MissionAPI"].Modules.Cutscenes.Update(frameNumber)
 	if frameNumber % MARCH_UPDATE_FRAMES == 0 then
 		GG["MissionAPI"].Modules.Marching.UpdateSpeeds()
 	end

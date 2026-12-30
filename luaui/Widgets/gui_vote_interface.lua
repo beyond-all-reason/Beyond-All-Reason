@@ -116,9 +116,11 @@ local function buttonAt(x, y)
 	return nil
 end
 
-local function StartVote(name) -- when called without params its just to refresh (when hovering over buttons)
+local function StartVote(name, isOwner, eligible) -- when called without params its just to refresh (when hovering over buttons)
 	if name then
 		CloseVote()
+		weAreVoteOwner = isOwner
+		eligibleToVote = eligible
 		voteStartTime = os.clock()
 	end
 	if voteDlist then
@@ -551,7 +553,8 @@ local function StartVote(name) -- when called without params its just to refresh
 	-- background blur: its list made again only when the window moved or changed size
 	if WG.guishader then
 		local b, w = blurArea, windowArea
-		if not dlistGuishader or b[1] ~= w[1] or b[2] ~= w[2] or b[3] ~= w[3] or b[4] ~= w[4] then
+		local changed = not dlistGuishader or b[1] ~= w[1] or b[2] ~= w[2] or b[3] ~= w[3] or b[4] ~= w[4]
+		if changed then
 			if dlistGuishader then
 				gl.DeleteList(dlistGuishader)
 			end
@@ -560,7 +563,8 @@ local function StartVote(name) -- when called without params its just to refresh
 				RectRound(w[1], w[2], w[3], w[4], elementCorner)
 			end)
 		end
-		WG.guishader.InsertDlist(dlistGuishader, "voteinterface", nil, "Vote interface")
+		-- forced when changed: the new list can get the id of the one deleted above
+		WG.guishader.InsertDlist(dlistGuishader, "voteinterface", changed, "Vote interface")
 	end
 end
 
@@ -683,8 +687,8 @@ function widget:AddConsoleLine(lines, priority)
 	if not WG.rejoin or not WG.rejoin.showingRejoining() then
 		lines = lines:match("^%[f=[0-9]+%] (.*)$") or lines
 		for line in lines:gmatch("[^\n]+") do
-			-- system message
-			if ssub(line, 1, 1) == ">" and ssub(line, 3, 3) ~= "<" then
+			-- system message (only the message's start says who sent it)
+			if ssub(lines, 1, 1) == ">" and ssub(lines, 3, 3) ~= "<" then
 				-- vote called
 				-- > [teh]cluster1[00] * [teh]N0by called a vote for command "stop" [!vote y, !vote n, !vote b]
 				-- > [teh]cluster2[06] * [ur]mum called a vote for command "stop please" [!vote y, !vote n, !vote b]
@@ -695,7 +699,7 @@ function widget:AddConsoleLine(lines, priority)
 					local players = Spring.GetPlayerList()
 					for _, playerID in ipairs(players) do
 						local playerName, _, spec, teamID, allyTeamID = Spring.GetPlayerInfo(playerID, false)
-						if sfind(line, string.gsub(playerName, "%p", "%%%1") .. " called a vote ") then
+						if sfind(line, "* " .. playerName .. " called a vote ", nil, true) then
 							ownerPlayername = playerName
 							if allyTeamID == myAllyTeamID then
 								alliedWithVoteOwner = true
@@ -703,7 +707,8 @@ function widget:AddConsoleLine(lines, priority)
 							break
 						end
 					end
-					weAreVoteOwner = (ownerPlayername == myPlayerName)
+					local isOwner = (ownerPlayername == myPlayerName)
+					local eligible = false
 
 					-- Host may truncate very long vote commands, omitting the closing quote / [!vote ...] suffix
 					local titleStart = sfind(line, ' "')
@@ -718,17 +723,17 @@ function widget:AddConsoleLine(lines, priority)
 					title = title:sub(1, 1):upper() .. title:sub(2)
 
 					if not isreplay then
-						eligibleToVote = alliedWithVoteOwner
-						if not eligibleToVote then
+						eligible = alliedWithVoteOwner
+						if not eligible then
 							for _, keyword in pairs(globalVoteWords) do
 								if sfind(slower(title), keyword, nil, true) then
-									eligibleToVote = true
+									eligible = true
 									break
 								end
 							end
 						end
 						if mySpec then
-							eligibleToVote = false
+							eligible = false
 						end
 					end
 
@@ -771,7 +776,7 @@ function widget:AddConsoleLine(lines, priority)
 						votesCountYes = 0
 						votesCountNo = 0
 						minimized = false
-						StartVote(title)
+						StartVote(title, isOwner, eligible)
 					end
 				elseif voteDlist and not voteEndTime then
 					-- > [teh]cluster1[00] * Vote for command "stop" passed.
@@ -842,6 +847,9 @@ function widget:AddConsoleLine(lines, priority)
 end
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() or (WG.topbar and WG.topbar.showingQuit()) then
+		return false
+	end
 	if voteDlist and eligibleToVote and not voteEndText and button == 1 then
 		if math_isInRect(x, y, windowArea[1], windowArea[2], windowArea[3], windowArea[4]) then
 			-- (nothing while minimized: its buttons do not show)

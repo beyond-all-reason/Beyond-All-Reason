@@ -174,7 +174,7 @@ local function loadMission()
 			UpdateCallIn = function() end,
 		},
 		includes = {
-			["luarules/mission_api/actions_dispatcher.lua"] = {
+			["luarules/mission_api/action_invoker.lua"] = {
 				Invoke = function(actionID)
 					actions[actionID]()
 				end,
@@ -196,7 +196,7 @@ local function loadMission()
 
 	local modules = MissionSpecEnv.registerModules(env)
 	modules.AreaTracking = { TrackUnitsInArea = function() end }
-	modules.Stages = { GetCurrentStageID = function() end }
+	modules.Stages = { GetCurrentStageID = function() end, StageChanged = function() end }
 	modules.Tracking = {
 		IsUnitNameUntracked = function(unitName)
 			return next(GG["MissionAPI"].trackedUnitIDs[unitName] or {}) == nil
@@ -262,10 +262,10 @@ local function startGame(triggersFirst)
 	end
 end
 
----Runs a step as the action of a trigger, which is the batch every mission action runs in.
+---Runs a step as the action of a trigger, so it runs in a round as every mission action does.
 local function runMissionAction(step)
 	actions.mission = step
-	GG["MissionAPI"].ActivateTrigger(GG["MissionAPI"].Triggers.mission)
+	GG["MissionAPI"].ActivateTrigger("mission")
 end
 
 local function isAssembled(squadName)

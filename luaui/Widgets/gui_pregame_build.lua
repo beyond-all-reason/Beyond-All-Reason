@@ -32,6 +32,7 @@ local spGetGroundHeight = Spring.GetGroundHeight
 local spEcho = Spring.Echo
 
 local spTestBuildOrder = Spring.TestBuildOrder
+local getFootprintSize = BAR.Utilities.GetFootprintSize
 
 local spawnWarpInFrame = Game.spawnWarpInFrame
 
@@ -46,9 +47,12 @@ local buildModeState = {
 	mode = nil,
 	buildAroundTarget = nil,
 	spacing = 0,
+	modKeys = nil, -- { alt, ctrl, meta, shift } the drag was last computed with
+	unitDefID = nil, -- unit being dragged, outlives a selection that ended by letting go of shift
 }
 
 local prevShiftState = false
+local sideButtonConsumed = false
 
 local isSpec = Spring.GetSpectatingState()
 local myTeamID = spGetMyTeamID()
@@ -67,6 +71,7 @@ local cachedStartPosition
 local cachedQueueMetrics
 local cachedQueueLineVerts
 local forceRefreshCache = false
+local previewCache = {} -- checked drag preview of one buildPositions table
 
 local BUILD_MODE = {
 	SINGLE = 0,
@@ -135,8 +140,20 @@ local function handleBuildMenu(shift)
 	end
 end
 
+local function resetPlacement()
+	buildModeState.startPosition = nil
+	buildModeState.buildPositions = {}
+end
+
 local FORCE_SHOW_REASON = "gui_pregame_build"
 local function setPreGamestartDefID(uDefID)
+	if uDefID then
+		buildModeState.unitDefID = uDefID
+	elseif select(4, Spring.GetModKeyState()) then
+		-- without shift the mouse may have been released along with it: MouseRelease can still commit until the next Update
+		resetPlacement()
+	end
+
 	selBuildQueueDefID = uDefID
 
 	if preGamestartPlayer then
@@ -171,11 +188,7 @@ local function GetUnitCanCompleteQueue(unitID)
 	end
 
 	-- What can this unit build ?
-	local buildableUnits = {}
-	local unitBuildOptions = UnitDefs[unitDefID].buildOptions
-	for i = 1, #unitBuildOptions do
-		buildableUnits[unitBuildOptions[i]] = true
-	end
+	local buildableUnits = table.toSet(UnitDefs[unitDefID].buildOptions)
 
 	-- Can it build everything that was queued ?
 	for i = 1, #buildQueue do
@@ -193,6 +206,7 @@ local function clearPregameBuildQueue()
 	end
 
 	setPreGamestartDefID()
+	resetPlacement()
 	buildQueue = {}
 
 	return true
@@ -204,6 +218,7 @@ local function buildmenuPregameDeselectHandler()
 	end
 
 	setPreGamestartDefID()
+	resetPlacement()
 
 	return true
 end
@@ -355,12 +370,7 @@ local function GetBuildingDimensions(unitDefID, facing)
 		return 0, 0
 	end
 
-	local FACING_WEST_OR_EAST = 1
-	if facing % 2 == FACING_WEST_OR_EAST then
-		return SQUARE_SIZE * buildingDef.zsize, SQUARE_SIZE * buildingDef.xsize
-	else
-		return SQUARE_SIZE * buildingDef.xsize, SQUARE_SIZE * buildingDef.zsize
-	end
+	return getFootprintSize(buildingDef, facing)
 end
 
 local function snapPosition(unitDefID, pos, facing)
@@ -701,6 +711,13 @@ local function addUnitShape(id, unitDefID, px, py, pz, rotationY, teamID, alpha)
 	return unitshapes[id]
 end
 
+local function outlineVertices(x1, z1, x2, z2, y)
+	gl.Vertex(x1, y, z1)
+	gl.Vertex(x2, y, z1)
+	gl.Vertex(x2, y, z2)
+	gl.Vertex(x1, y, z2)
+end
+
 local function DrawBuilding(buildData, borderColor, drawRanges, alpha, drawOutline)
 	local bDefID, bx, by, bz, facing = buildData[1], buildData[2], buildData[3], buildData[4], buildData[5]
 	local buildingWidth, buildingHeight = GetBuildingDimensions(bDefID, facing)
@@ -709,12 +726,15 @@ local function DrawBuilding(buildData, borderColor, drawRanges, alpha, drawOutli
 	gl.DepthTest(false)
 	if drawOutline ~= false then
 		gl.Color(borderColor)
-		gl.Shape(GL.LINE_LOOP, {
-			{ v = { bx - halfBuildingWidth, by, bz - halfBuildingHeight } },
-			{ v = { bx + halfBuildingWidth, by, bz - halfBuildingHeight } },
-			{ v = { bx + halfBuildingWidth, by, bz + halfBuildingHeight } },
-			{ v = { bx - halfBuildingWidth, by, bz + halfBuildingHeight } },
-		})
+		gl.BeginEnd(
+			GL.LINE_LOOP,
+			outlineVertices,
+			bx - halfBuildingWidth,
+			bz - halfBuildingHeight,
+			bx + halfBuildingWidth,
+			bz + halfBuildingHeight,
+			by
+		)
 	end
 
 	if drawRanges then
@@ -764,9 +784,104 @@ local function getMouseWorldPosition(unitDefID, x, y)
 	return nil
 end
 
+local function updateBuildPositions(unitDefID, x, y)
+	local buildAroundTarget = getGhostBuildingUnderCursor(x, y)
+
+	local endPosition = getMouseWorldPosition(unitDefID, x, y)
+	if not endPosition then
+		return
+	end
+
+	buildModeState.endPosition = endPosition
+	buildModeState.buildAroundTarget = buildAroundTarget
+
+	local buildFacing = Spring.GetBuildFacing()
+	local mode = determineBuildMode(buildModeState.modKeys, buildAroundTarget, buildModeState.startPosition)
+	buildModeState.mode = mode
+
+	if mode == BUILD_MODE.AROUND then
+		buildModeState.buildPositions = BUILD_POSITION_FUNCTIONS[mode](unitDefID, buildFacing, buildAroundTarget)
+	elseif mode == BUILD_MODE.SINGLE then
+		buildModeState.buildPositions = BUILD_POSITION_FUNCTIONS[mode](unitDefID, buildFacing, endPosition)
+	else
+		buildModeState.buildPositions = BUILD_POSITION_FUNCTIONS[mode](
+			unitDefID,
+			buildFacing,
+			buildModeState.startPosition,
+			endPosition,
+			buildModeState.spacing
+		)
+	end
+end
+
+local function commitBuildPositions(unitDefID)
+	local newBuildQueue = {}
+
+	for _, buildPos in ipairs(buildModeState.buildPositions) do
+		local buildPosX = buildPos.x
+		local buildPosY = buildPos.y
+		local buildPosZ = buildPos.z
+		local buildPosFacing = buildPos.facing
+		local posX, posY, posZ =
+			Spring.Pos2BuildPos(unitDefID, buildPosX, buildPosY, buildPosZ, buildPosFacing or Spring.GetBuildFacing())
+		local buildFacingPos = buildPosFacing or Spring.GetBuildFacing()
+		local buildDataPos = { unitDefID, posX, posY, posZ, buildFacingPos }
+
+		local hasConflicts = false
+
+		local cx, cy, cz = Spring.GetTeamStartPosition(myTeamID)
+		if cx ~= -100 then
+			local cbx, cby, cbz = Spring.Pos2BuildPos(startDefID, cx, cy, cz)
+			if DoBuildingsClash(buildDataPos, { startDefID, cbx, cby, cbz, 1 }) then
+				hasConflicts = true
+			end
+		end
+
+		if not hasConflicts then
+			for i = #buildQueue, 1, -1 do
+				if buildQueue[i][1] > 0 and DoBuildingsClash(buildDataPos, buildQueue[i]) then
+					tableRemove(buildQueue, i)
+					hasConflicts = true
+				end
+			end
+		end
+		if not hasConflicts and Spring.TestBuildOrder(unitDefID, posX, posY, posZ, buildFacingPos) == 0 then
+			hasConflicts = true
+		end
+		if not hasConflicts then
+			local isMex = UnitDefs[unitDefID] and UnitDefs[unitDefID].extractsMetal > 0
+			if isMex and not isMetalMap then
+				local spot = WG.resource_spot_finder.GetClosestMexSpot(posX, posZ)
+				local validPos = spot and WG.resource_spot_finder.IsMexPositionValid(spot, posX, posZ) or false
+				local spotIsTaken = spot and WG.resource_spot_builder.SpotHasExtractorQueued(spot) or false
+				if not validPos or spotIsTaken then
+					hasConflicts = true
+				end
+			end
+		end
+
+		if not hasConflicts then
+			tableInsert(newBuildQueue, buildDataPos)
+		end
+	end
+	if #newBuildQueue > 0 then
+		for _, buildDataPos in ipairs(newBuildQueue) do
+			buildQueue[#buildQueue + 1] = buildDataPos
+		end
+	end
+end
+
 local UPDATE_PERIOD = 1 / 30
 local updateTime = 0
 function widget:Update(dt)
+	if sideButtonConsumed then
+		-- the handler may get no MouseRelease for buttons 4/5, so the press would leave us the mouse owner
+		sideButtonConsumed = false
+		if not buildModeState.startPosition then
+			widgetHandler:DisownMouse()
+		end
+	end
+
 	if not preGamestartPlayer then
 		return
 	end
@@ -778,125 +893,31 @@ function widget:Update(dt)
 	updateTime = 0
 
 	local x, y, leftButton = spGetMouseState()
+	local alt, ctrl, meta, shift = Spring.GetModKeyState()
 
-	local _, _, _, shift = Spring.GetModKeyState()
+	-- MouseRelease normally commits, this covers a release that never reached us.
+	-- Before the deselect below, which would drop the placement.
+	if not leftButton and buildModeState.startPosition then
+		commitBuildPositions(buildModeState.unitDefID)
+		resetPlacement()
+	end
+
 	if prevShiftState and not shift and selBuildQueueDefID then
 		setPreGamestartDefID(nil)
 	end
 	prevShiftState = shift
 
-	if not leftButton then
-		if buildModeState.startPosition and #buildModeState.buildPositions > 0 and selBuildQueueDefID then
-			local newBuildQueue = {}
-
-			for _, buildPos in ipairs(buildModeState.buildPositions) do
-				local buildPosX = buildPos.x
-				local buildPosY = buildPos.y
-				local buildPosZ = buildPos.z
-				local buildPosFacing = buildPos.facing
-				local posX, posY, posZ = Spring.Pos2BuildPos(
-					selBuildQueueDefID,
-					buildPosX,
-					buildPosY,
-					buildPosZ,
-					buildPosFacing or Spring.GetBuildFacing()
-				)
-				local buildFacingPos = buildPosFacing or Spring.GetBuildFacing()
-				local buildDataPos = { selBuildQueueDefID, posX, posY, posZ, buildFacingPos }
-
-				local hasConflicts = false
-
-				local cx, cy, cz = Spring.GetTeamStartPosition(myTeamID)
-				if cx ~= -100 then
-					local cbx, cby, cbz = Spring.Pos2BuildPos(startDefID, cx, cy, cz)
-					if DoBuildingsClash(buildDataPos, { startDefID, cbx, cby, cbz, 1 }) then
-						hasConflicts = true
-					end
-				end
-
-				if not hasConflicts then
-					for i = #buildQueue, 1, -1 do
-						if buildQueue[i][1] > 0 and DoBuildingsClash(buildDataPos, buildQueue[i]) then
-							tableRemove(buildQueue, i)
-							hasConflicts = true
-						end
-					end
-				end
-				if
-					not hasConflicts
-					and Spring.TestBuildOrder(selBuildQueueDefID, posX, posY, posZ, buildFacingPos) == 0
-				then
-					hasConflicts = true
-				end
-				if not hasConflicts then
-					local isMex = UnitDefs[selBuildQueueDefID] and UnitDefs[selBuildQueueDefID].extractsMetal > 0
-					if isMex and not isMetalMap then
-						local spot = WG.resource_spot_finder.GetClosestMexSpot(posX, posZ)
-						local validPos = spot and WG.resource_spot_finder.IsMexPositionValid(spot, posX, posZ) or false
-						local spotIsTaken = spot and WG.resource_spot_builder.SpotHasExtractorQueued(spot) or false
-						if not validPos or spotIsTaken then
-							hasConflicts = true
-						end
-					end
-				end
-
-				if not hasConflicts then
-					tableInsert(newBuildQueue, buildDataPos)
-				end
-			end
-			if #newBuildQueue > 0 then
-				for _, buildDataPos in ipairs(newBuildQueue) do
-					buildQueue[#buildQueue + 1] = buildDataPos
-				end
-			end
-		end
-
-		buildModeState.startPosition = nil
-		buildModeState.buildPositions = {}
-		return
-	end
-
-	local alt, ctrl, meta, shift = Spring.GetModKeyState()
-
-	if not shift and buildModeState.startPosition then
-		buildModeState.startPosition = nil
-		buildModeState.buildPositions = {}
-		return
-	end
-
 	if not buildModeState.startPosition then
 		return
 	end
-	local modKeys = { alt, ctrl, meta, shift }
 
-	local buildAroundTarget = getGhostBuildingUnderCursor(x, y)
-
-	local endPosition = getMouseWorldPosition(selBuildQueueDefID, x, y)
-	if not endPosition then
+	if not shift or not selBuildQueueDefID then
+		resetPlacement()
 		return
 	end
 
-	buildModeState.endPosition = endPosition
-	buildModeState.buildAroundTarget = buildAroundTarget
-
-	local buildFacing = Spring.GetBuildFacing()
-	local mode = determineBuildMode(modKeys, buildAroundTarget, buildModeState.startPosition)
-	buildModeState.mode = mode
-
-	if mode == BUILD_MODE.AROUND then
-		buildModeState.buildPositions =
-			BUILD_POSITION_FUNCTIONS[mode](selBuildQueueDefID, buildFacing, buildAroundTarget)
-	elseif mode == BUILD_MODE.SINGLE then
-		buildModeState.buildPositions = BUILD_POSITION_FUNCTIONS[mode](selBuildQueueDefID, buildFacing, endPosition)
-	else
-		buildModeState.buildPositions = BUILD_POSITION_FUNCTIONS[mode](
-			selBuildQueueDefID,
-			buildFacing,
-			buildModeState.startPosition,
-			endPosition,
-			buildModeState.spacing
-		)
-	end
+	buildModeState.modKeys = { alt, ctrl, meta, shift }
+	updateBuildPositions(selBuildQueueDefID, x, y)
 end
 
 function widget:MousePress(mx, my, button)
@@ -911,12 +932,21 @@ function widget:MousePress(mx, my, button)
 	if not preGamestartPlayer then
 		return
 	end
-	local _, _, meta, shift = Spring.GetModKeyState()
+	local alt, ctrl, meta, shift = Spring.GetModKeyState()
 
 	if button == 3 and selBuildQueueDefID then
 		setPreGamestartDefID(nil)
-		buildModeState.startPosition = nil
-		buildModeState.buildPositions = {}
+		resetPlacement()
+		return true
+	end
+
+	-- mousebuttons 4 and 5 adjust the spacing, as gui_buildspacing does for the active command
+	if button == 4 or button == 5 then
+		if not selBuildQueueDefID or not shift or ctrl or meta then
+			return false
+		end
+		buildSpacingHandler(nil, nil, { button == 4 and "inc" or "dec" })
+		sideButtonConsumed = true
 		return true
 	end
 
@@ -935,7 +965,6 @@ function widget:MousePress(mx, my, button)
 		return false
 	end
 
-	local alt, ctrl = Spring.GetModKeyState()
 	if button == 1 and shift and ctrl then
 		local buildAroundTarget = getGhostBuildingUnderCursor(mx, my)
 		if buildAroundTarget then
@@ -1056,13 +1085,14 @@ function widget:MousePress(mx, my, button)
 		local buildData = { selBuildQueueDefID, bx, by, bz, buildFacing }
 		local cx, cy, cz = Spring.GetTeamStartPosition(myTeamID)
 
-		local alt, ctrl = Spring.GetModKeyState()
-
 		local isMex = UnitDefs[selBuildQueueDefID] and UnitDefs[selBuildQueueDefID].extractsMetal > 0
 		if shift and not buildModeState.startPosition and not (isMex and not isMetalMap) then
 			buildModeState.startPosition = { x = bx, y = by, z = bz }
 			buildModeState.endPosition = { x = bx, y = by, z = bz }
-			buildModeState.buildPositions = {}
+			buildModeState.buildPositions =
+				getBuildPositionsSingle(selBuildQueueDefID, buildFacing, buildModeState.startPosition)
+			buildModeState.modKeys = { alt, ctrl, meta, shift }
+			prevShiftState = true -- no Update may see shift held during a quick click
 			return true
 		end
 
@@ -1110,15 +1140,8 @@ function widget:MousePress(mx, my, button)
 					buildQueue[#buildQueue + 1] = buildData
 					handleBuildMenu(shift)
 				else
-					if isMex then
-						if WG.ExtractorSnap.position or isMetalMap then
-							buildQueue = { buildData }
-							handleBuildMenu(false)
-						end
-					else
-						buildQueue = { buildData }
-						handleBuildMenu(false)
-					end
+					buildQueue = { buildData }
+					handleBuildMenu(false)
 				end
 
 				if not shift then
@@ -1147,6 +1170,24 @@ function widget:MousePress(mx, my, button)
 
 		return true
 	end
+end
+
+function widget:MouseRelease(mx, my, button)
+	if button ~= 1 or not buildModeState.startPosition then
+		return
+	end
+
+	if preGamestartPlayer then
+		local unitDefID = buildModeState.unitDefID
+		local alt, ctrl, meta, shift = Spring.GetModKeyState()
+		-- with shift already up, the drag ends in the mode it was last shown in
+		if shift then
+			buildModeState.modKeys = { alt, ctrl, meta, shift }
+		end
+		updateBuildPositions(unitDefID, mx, my)
+		commitBuildPositions(unitDefID)
+	end
+	resetPlacement()
 end
 
 local function hasCacheExpired(currentStartPos, currentSelBuildData)
@@ -1408,113 +1449,94 @@ function widget:DrawWorld()
 
 	if showPreview then
 		local buildFacing = Spring.GetBuildFacing()
-		local cx, cy, cz = Spring.GetTeamStartPosition(myTeamID)
-		local isMex = UnitDefs[selBuildQueueDefID] and UnitDefs[selBuildQueueDefID].extractsMetal > 0
 
-		local previewSpawnStatus = {}
-		local getBuildQueueSpawnStatus = WG.getBuildQueueSpawnStatus
-		if getBuildQueueSpawnStatus then
-			local tempQueue = {}
-			for _, b in ipairs(buildQueue) do
-				tableInsert(tempQueue, b)
-			end
+		-- Update replaces a drag's positions table at most 30 times a second, the checks hold until then
+		if
+			previewCache.positions ~= previewPositions
+			or previewCache.unitDefID ~= selBuildQueueDefID
+			or previewCache.facing ~= buildFacing
+		then
+			local cx, cy, cz = Spring.GetTeamStartPosition(myTeamID)
+			local isMex = UnitDefs[selBuildQueueDefID] and UnitDefs[selBuildQueueDefID].extractsMetal > 0
 
-			local validPreviewPositions = {}
-
+			local filteredPreviewBuildData = {}
 			for _, buildPos in ipairs(previewPositions) do
 				local previewBuildData = convertBuildPosToPreviewData(buildPos, buildFacing)
-				local hasConflicts = false
+				local hasOverlap = false
 
 				if isBuildAroundMode then
-					for _, existingPos in ipairs(validPreviewPositions) do
-						if DoBuildingsClash(previewBuildData, existingPos) then
-							hasConflicts = true
-							break
-						end
-					end
-				end
-
-				if not hasConflicts then
-					tableInsert(validPreviewPositions, previewBuildData)
-				end
-			end
-
-			local validPreviewCount = 0
-			for _, previewBuildData in ipairs(validPreviewPositions) do
-				local posX, posY, posZ, buildFacingPos =
-					previewBuildData[2], previewBuildData[3], previewBuildData[4], previewBuildData[5]
-				local isValid = Spring.TestBuildOrder(selBuildQueueDefID, posX, posY, posZ, buildFacingPos) ~= 0
-				local clashesWithCommander = checkCommanderClash(previewBuildData, cx, cy, cz)
-				local mexValid = checkMexValidity(posX, posZ, isMex)
-
-				if not clashesWithCommander and isValid and mexValid then
-					tableInsert(tempQueue, previewBuildData)
-					validPreviewCount = validPreviewCount + 1
-				end
-			end
-
-			if validPreviewCount > 0 then
-				local spawnStatus = getBuildQueueSpawnStatus(tempQueue, nil)
-				for i = #buildQueue + 1, #tempQueue do
-					previewSpawnStatus[i - #buildQueue] = spawnStatus.queueSpawned[i] or false
-				end
-			end
-		end
-
-		local filteredPreviewPositions = {}
-		local filteredPreviewBuildData = {}
-		for _, buildPos in ipairs(previewPositions) do
-			local previewBuildData = convertBuildPosToPreviewData(buildPos, buildFacing)
-			local hasOverlap = false
-
-			if isBuildAroundMode then
-				for _, existingBuildData in ipairs(filteredPreviewBuildData) do
-					if DoBuildingsClash(previewBuildData, existingBuildData) then
-						hasOverlap = true
-						break
-					end
-				end
-
-				if not hasOverlap then
-					for i = 1, #buildQueue do
-						if buildQueue[i][1] > 0 and DoBuildingsClash(previewBuildData, buildQueue[i]) then
+					for _, existingBuildData in ipairs(filteredPreviewBuildData) do
+						if DoBuildingsClash(previewBuildData, existingBuildData) then
 							hasOverlap = true
 							break
 						end
 					end
+
+					if not hasOverlap then
+						for i = 1, #buildQueue do
+							if buildQueue[i][1] > 0 and DoBuildingsClash(previewBuildData, buildQueue[i]) then
+								hasOverlap = true
+								break
+							end
+						end
+					end
+				end
+
+				if not hasOverlap then
+					tableInsert(filteredPreviewBuildData, previewBuildData)
 				end
 			end
 
-			if not hasOverlap then
-				tableInsert(filteredPreviewPositions, buildPos)
-				tableInsert(filteredPreviewBuildData, previewBuildData)
+			local borderColors = {}
+			local alphas = {}
+			local validPreviews = {}
+			for i, previewBuildData in ipairs(filteredPreviewBuildData) do
+				local posX, posY, posZ, buildFacingPos =
+					previewBuildData[2], previewBuildData[3], previewBuildData[4], previewBuildData[5]
+
+				alphas[i] = ALPHA_DEFAULT
+				if checkCommanderClash(previewBuildData, cx, cy, cz) then
+					borderColors[i] = BORDER_COLOR_CLASH
+				elseif
+					Spring.TestBuildOrder(selBuildQueueDefID, posX, posY, posZ, buildFacingPos) ~= 0
+					and checkMexValidity(posX, posZ, isMex)
+				then
+					borderColors[i] = BORDER_COLOR_VALID
+					validPreviews[#validPreviews + 1] = i
+				else
+					borderColors[i] = BORDER_COLOR_INVALID
+				end
 			end
+
+			local getBuildQueueSpawnStatus = WG.getBuildQueueSpawnStatus
+			if getBuildQueueSpawnStatus and #validPreviews > 0 then
+				local tempQueue = {}
+				for _, b in ipairs(buildQueue) do
+					tableInsert(tempQueue, b)
+				end
+				for _, i in ipairs(validPreviews) do
+					tableInsert(tempQueue, filteredPreviewBuildData[i])
+				end
+
+				local spawnStatus = getBuildQueueSpawnStatus(tempQueue, nil)
+				for n, i in ipairs(validPreviews) do
+					if spawnStatus.queueSpawned[#buildQueue + n] then
+						borderColors[i] = BORDER_COLOR_SPAWNED
+						alphas[i] = ALPHA_SPAWNED
+					end
+				end
+			end
+
+			previewCache.positions = previewPositions
+			previewCache.unitDefID = selBuildQueueDefID
+			previewCache.facing = buildFacing
+			previewCache.buildData = filteredPreviewBuildData
+			previewCache.borderColors = borderColors
+			previewCache.alphas = alphas
 		end
 
-		local previewIndex = 1
-		for _, buildPos in ipairs(filteredPreviewPositions) do
-			local previewBuildData = convertBuildPosToPreviewData(buildPos, buildFacing)
-			local posX, posY, posZ, buildFacingPos =
-				previewBuildData[2], previewBuildData[3], previewBuildData[4], previewBuildData[5]
-			local isValid = Spring.TestBuildOrder(selBuildQueueDefID, posX, posY, posZ, buildFacingPos) ~= 0
-			local clashesWithCommander = checkCommanderClash(previewBuildData, cx, cy, cz)
-
-			if clashesWithCommander then
-				DrawBuilding(previewBuildData, BORDER_COLOR_CLASH, false, ALPHA_DEFAULT)
-			elseif isValid then
-				local mexValid = checkMexValidity(posX, posZ, isMex)
-				if mexValid then
-					local wouldBeSpawned = previewSpawnStatus[previewIndex] or false
-					local borderColor = wouldBeSpawned and BORDER_COLOR_SPAWNED or BORDER_COLOR_VALID
-					local previewAlpha = wouldBeSpawned and ALPHA_SPAWNED or ALPHA_DEFAULT
-					DrawBuilding(previewBuildData, borderColor, false, previewAlpha)
-					previewIndex = previewIndex + 1
-				else
-					DrawBuilding(previewBuildData, BORDER_COLOR_INVALID, false, ALPHA_DEFAULT)
-				end
-			else
-				DrawBuilding(previewBuildData, BORDER_COLOR_INVALID, false, ALPHA_DEFAULT)
-			end
+		for i, previewBuildData in ipairs(previewCache.buildData) do
+			DrawBuilding(previewBuildData, previewCache.borderColors[i], false, previewCache.alphas[i])
 		end
 	end
 
@@ -1553,7 +1575,8 @@ function widget:DrawWorld()
 				or BORDER_COLOR_INVALID
 			DrawBuilding(selBuildData, color, true, selectedAlpha, drawSelectedOutline)
 		elseif isMex then
-			if WG.ExtractorSnap.position or isMetalMap then
+			local snapPos = WG.ExtractorSnap and WG.ExtractorSnap.position
+			if snapPos or checkMexValidity(selBuildData[2], selBuildData[4], isMex) then
 				local color = testOrder and (isSelectedSpawned and BORDER_COLOR_SPAWNED or BORDER_COLOR_VALID)
 					or BORDER_COLOR_INVALID
 				DrawBuilding(selBuildData, color, true, selectedAlpha, drawSelectedOutline)

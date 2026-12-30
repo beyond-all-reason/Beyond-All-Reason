@@ -865,6 +865,16 @@
 					}
 				}
 			},
+			"FinishSquad": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"squadName": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"FollowCamera": {
 				"name": "",
 				"description": "",
@@ -3212,6 +3222,20 @@
 				"description": ""
 			}
 		},
+		"cutsceneScriptSettings": {
+			"duration": {
+				"name": "",
+				"description": ""
+			},
+			"lockInput": {
+				"name": "",
+				"description": ""
+			},
+			"showRadar": {
+				"name": "",
+				"description": ""
+			}
+		},
 		"cutsceneSettings": {
 			"script": {
 				"name": "",
@@ -3615,7 +3639,7 @@
 				"name": "",
 				"description": ""
 			},
-			"CutsceneScriptID": {
+			"CutsceneScript": {
 				"name": "",
 				"description": ""
 			},

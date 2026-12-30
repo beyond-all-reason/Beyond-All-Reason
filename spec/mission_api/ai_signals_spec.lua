@@ -17,10 +17,10 @@ describe("mission_api.ai_signals", function()
 	local aiSignals ---@type table
 	local squads ---@type table
 
-	local function readSquadDisbanded(squadID, gathersAgain)
+	local function readSignal(signal, squadID, detail)
 		GG.CampaignAI = {
 			ReadSignal = function()
-				return TEAM_ID, aiMsg.Signal.SQUAD_DISBANDED, squadID, gathersAgain
+				return TEAM_ID, signal, squadID, detail
 			end,
 		}
 		return aiSignals.ReadSignal("CampaignAISignal", AI_HOST_PLAYER_ID)
@@ -40,7 +40,23 @@ describe("mission_api.ai_signals", function()
 		local squadID = squads.Define("raiders", TEAM_ID)
 		squads.SetRegathers("raiders", true)
 
-		assert.are.same({ "SquadDisbanded", "raiders", TEAM_ID }, { readSquadDisbanded(squadID, nil) })
+		assert.are.same(
+			{ "SquadDisbanded", "raiders", TEAM_ID },
+			{ readSignal(aiMsg.Signal.SQUAD_DISBANDED, squadID, nil) }
+		)
 		assert.are.same({ squadID, TEAM_ID, false }, { squads.Get("raiders") })
+	end)
+
+	it("reads that a squad reached a position", function()
+		local squadID = squads.Define("raiders", TEAM_ID)
+
+		assert.are.same(
+			{ "SquadReachedPosition", "raiders", TEAM_ID },
+			{ readSignal(aiMsg.Signal.SQUAD_POINT_REACHED, squadID) }
+		)
+	end)
+
+	it("reads nothing when a squad the mission does not know reached a position", function()
+		assert.are.same({}, { readSignal(aiMsg.Signal.SQUAD_POINT_REACHED, 99) })
 	end)
 end)

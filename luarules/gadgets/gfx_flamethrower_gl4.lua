@@ -532,6 +532,8 @@ local fsSrc = [[
 
 uniform sampler2D fireTex;
 uniform sampler2D smokeTex;
+uniform vec4 fireRect;
+uniform vec4 smokeRect;
 
 in DataVS {
 	vec2 texCoords;
@@ -571,7 +573,7 @@ void main() {
 			(fireCol + texCoords.x) * 0.125,
 			(fireRow + texCoords.y) * (1.0 / 12.0)
 		);
-		texSample = texture(fireTex, uv);
+		texSample = texture(fireTex, fireRect.xy + uv * fireRect.zw);
 
 		color = particleColor.rgb * texSample.rgb;
 		// Inner glow boost: brighter core
@@ -583,7 +585,7 @@ void main() {
 			(animFrame + texCoords.x) * 0.125,
 			(clamp(rowVariant, 0.0, 7.0) + texCoords.y) * 0.125
 		);
-		texSample = texture(smokeTex, uv);
+		texSample = texture(smokeTex, smokeRect.xy + uv * smokeRect.zw);
 		color = particleColor.rgb * texSample.rgb;
 		a = texSample.a * particleColor.a;
 	}
@@ -709,6 +711,7 @@ local function acquireInfo()
 end
 
 local cachedGameFrame = 0
+local cachedSimFrame = 0 -- frame the projectile positions belong to; cachedGameFrame can lag one behind it
 local cachedCamX, cachedCamY, cachedCamZ = 0, 0, 0
 local windX, windZ = 0, 0
 local cachedAllyTeamID = -1
@@ -823,12 +826,17 @@ local function goodbye(reason)
 end
 
 local function initGL4()
+	local fireRect, smokeRect
+	local getExplosionsAtlasTexture = require("luarules/gadgets/include/textures").GetExplosionsAtlasTexture
+	fireTexture, fireRect = getExplosionsAtlasTexture(fireTexture)
+	smokeTexture, smokeRect = getExplosionsAtlasTexture(smokeTexture)
+
 	local shaderSource = {
 		vsSrc = vsSrc,
 		fsSrc = fsSrc,
 		shaderName = "FlamethrowerGL4",
 		uniformInt = { fireTex = 0, smokeTex = 1 },
-		uniformFloat = {},
+		uniformFloat = { fireRect = fireRect, smokeRect = smokeRect },
 		shaderConfig = {
 			FLAME_BUOY = CONFIG.flameBuoyancy,
 			SMOKE_BUOY = CONFIG.smokeBuoyancy,
@@ -1426,12 +1434,13 @@ local function emitStream(proID, info, gameFrame, throttleMult)
 	end
 
 	-- Velocity from the previous visit's position (flame projectiles fly
-	-- straight at constant speed); the engine query only on the first visit.
+	-- straight at constant speed); the engine query only on the first visit and
+	-- when no sim frame ran since the previous one.
 	-- Needed before the LOS gate, which samples downrange along the direction.
 	local vx, vy, vz
 	local lf = info.lf
-	if lf and lf < gameFrame then
-		local inv = 1 / (gameFrame - lf)
+	if lf and lf < cachedSimFrame then
+		local inv = 1 / (cachedSimFrame - lf)
 		vx, vy, vz = (px - info.lx) * inv, (py - info.ly) * inv, (pz - info.lz) * inv
 		if vx * vx + vy * vy + vz * vz > info.cfg.maxSpeedSq then
 			vx = nil -- the position jumped (recycled proID): the engine knows the real velocity
@@ -1443,7 +1452,7 @@ local function emitStream(proID, info, gameFrame, throttleMult)
 		vy = vy or 0
 		vz = vz or 0
 	end
-	info.lx, info.ly, info.lz, info.lf = px, py, pz, gameFrame
+	info.lx, info.ly, info.lz, info.lf = px, py, pz, cachedSimFrame
 	local speed = mathSqrt(vx * vx + vy * vy + vz * vz)
 	local invSpeed = speed > 0.001 and (1 / speed) or 0
 	local dirX, dirY, dirZ = vx * invSpeed, vy * invSpeed, vz * invSpeed
@@ -1891,6 +1900,7 @@ local function updateProjectiles(gameFrame, throttleMult, iterFrac)
 		return
 	end
 
+	cachedSimFrame = Spring.GetGameFrame()
 	trackGen = trackGen + 1
 	local gen = trackGen
 
@@ -2228,14 +2238,6 @@ local DIAG_ENABLED = false
 local DIAG_INTERVAL = 300 -- 30s at 30Hz
 local SAFETY_INTERVAL = 1800 -- 60s at 30Hz
 
-local function countTable(t)
-	local n = 0
-	for _ in pairs(t) do
-		n = n + 1
-	end
-	return n
-end
-
 local function dumpDiagnostics(n)
 	local queueKeys, queueTotal = 0, 0
 	for _, q in pairs(particleRemoveQueue) do
@@ -2250,8 +2252,8 @@ local function dumpDiagnostics(n)
 			particleVBO.usedElements,
 			ring.capacity,
 			ring.drops,
-			countTable(tracked),
-			countTable(ignored),
+			table.count(tracked),
+			table.count(ignored),
 			queueKeys,
 			queueTotal,
 			fpsUpdateInterval

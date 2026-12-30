@@ -24,14 +24,15 @@ local showAsSpectator = true
 local selectPlayerUnits = true -- when lockcamera player
 local hideBelowGameframe = 100
 
--- unit platter
+local mapHasWater = (Spring.GetGroundExtremes() < 0)
+
+-- unit platter, more opaque on maps without water
 local lineSize = 1.45
-local lineOpacity = 0.3
+local lineOpacity = mapHasWater and 0.3 or 0.45 -- on top of platterOpacity
 local enablePlatter = true
-local platterOpacity = 0.1
+local platterOpacity = mapHasWater and 0.1 or 0.19
 
 local useHexagons = true
-local mapHasWater = (Spring.GetGroundExtremes() < 0)
 local nextWaterPassCheckFrame = 0
 local waterPassCheckInterval = 6
 local lavaWaterLevel = nil
@@ -279,11 +280,7 @@ local function DrawPlatters(selectionVBO)
 end
 
 local function DrawWorld()
-	if mapHasWater then
-		DrawPlatters(selectionVBOWater)
-	else
-		DrawPlatters(selectionVBOGround)
-	end
+	DrawPlatters(selectionVBOWater)
 end
 
 local function DrawWorldPreUnit()
@@ -308,7 +305,7 @@ local function FlushVBOs()
 		widget.DrawWorldPreUnit = preUnit and DrawWorldPreUnit or nil
 		widgetHandler:UpdateCallIn("DrawWorldPreUnit")
 	end
-	local world = (selectionVBOWater or selectionVBOGround).usedElements > 0
+	local world = selectionVBOWater ~= nil and selectionVBOWater.usedElements > 0
 	if world ~= drawWorldEnabled then
 		drawWorldEnabled = world
 		widget.DrawWorld = world and DrawWorld or nil
@@ -354,6 +351,17 @@ local function unitRemoved(unitID)
 	selectedUnits[unitID] = nil
 	unitAllyteam[unitID] = nil
 	unitDefOf[unitID] = nil
+end
+
+-- Players sharing a team can have the same unit selected.
+-- Call it after the unit left the deselecting player's own entry in playerSelectedUnits.
+local function unitDeselected(unitID)
+	for playerID, units in pairs(playerSelectedUnits) do
+		if units[unitID] and (not playerIsSpec[playerID] or playerID == lockPlayerID) then
+			return
+		end
+	end
+	unitRemoved(unitID)
 end
 
 local function showSelectedUnit(unitID)
@@ -409,7 +417,7 @@ local function selectedUnitsClear(playerID)
 	if not playerIsSpec[playerID] or (lockPlayerID ~= nil and playerID == lockPlayerID) then
 		if selectedByPlayer then
 			for unitID in pairs(selectedByPlayer) do
-				unitRemoved(unitID)
+				unitDeselected(unitID)
 			end
 		end
 	end
@@ -454,7 +462,7 @@ local function selectedUnitsRemove(playerID, unitID)
 	end
 
 	if not playerIsSpec[playerID] or (lockPlayerID ~= nil and playerID == lockPlayerID) then
-		unitRemoved(unitID)
+		unitDeselected(unitID)
 	end
 	finishEvent(playerID)
 end
@@ -487,7 +495,7 @@ local function selectedUnitsBatchUpdate(playerID, addUnits, addCount, remUnits, 
 				changed = true
 			end
 			if unitID and shouldDraw then
-				unitRemoved(unitID)
+				unitDeselected(unitID)
 			end
 		end
 	end
@@ -535,11 +543,12 @@ local function selectedUnitsSet(playerID, units, unitCount)
 
 	local changed = nextCount ~= (playerSelectedUnitsCount[playerID] or 0)
 	local shouldDraw = not playerIsSpec[playerID] or (lockPlayerID ~= nil and playerID == lockPlayerID)
+	playerSelectedUnits[playerID] = nextSelection
 	for unitID in pairs(previousSelection) do
 		if not nextSelection[unitID] then
 			changed = true
 			if shouldDraw then
-				unitRemoved(unitID)
+				unitDeselected(unitID)
 			end
 		end
 	end
@@ -552,7 +561,6 @@ local function selectedUnitsSet(playerID, units, unitCount)
 		end
 	end
 
-	playerSelectedUnits[playerID] = nextSelection
 	playerSelectedUnitsCount[playerID] = nextCount
 	if changed then
 		bumpPlayerSelectionVersion(playerID)
@@ -590,7 +598,7 @@ function widget:PlayerRemoved(playerID, reason)
 	playerIsSpec[playerID] = nil
 	if selectedByPlayer then
 		for unitID in pairs(selectedByPlayer) do
-			unitRemoved(unitID)
+			unitDeselected(unitID)
 		end
 		FlushVBOs()
 	end
@@ -620,10 +628,20 @@ function widget:PlayerChanged(playerID)
 	local prevFullview = fullview
 	spec, fullview = spGetSpectatingState()
 	if prevFullview ~= fullview then
-		for unitID, drawn in pairs(selectedUnits) do
-			if fullview then
-				addUnit(unitID)
-			else
+		if fullview then
+			-- units that were out of sight have no entry in selectedUnits
+			for selectorID, units in pairs(playerSelectedUnits) do
+				if not playerIsSpec[selectorID] or selectorID == lockPlayerID then
+					for unitID in pairs(units) do
+						if not selectedUnits[unitID] then
+							showSelectedUnit(unitID)
+						end
+					end
+				end
+			end
+			lockSelectionDirty = true
+		else
+			for unitID in pairs(selectedUnits) do
 				if unitAllyteam[unitID] ~= myAllyTeam then
 					removeUnit(unitID)
 				end
@@ -649,7 +667,11 @@ function widget:VisibleUnitAdded(unitID, unitDefID, unitTeam)
 	end
 end
 
-function widget:VisibleUnitRemoved(unitID)
+function widget:VisibleUnitRemoved(unitID, unitDefID, unitTeam, reason)
+	-- The tracker immediately re-adds finished units, they stay selected
+	if reason == "UnitFinished" then
+		return
+	end
 	if selectedUnits[unitID] ~= nil then
 		unitRemoved(unitID)
 		FlushVBOs()
@@ -779,6 +801,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	WG.allyselectedunits = nil
 	if type(selectShader) == "table" then
 		selectShader:Finalize()
 	end

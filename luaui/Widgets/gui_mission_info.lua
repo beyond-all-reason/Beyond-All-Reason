@@ -54,7 +54,7 @@ local glDeleteList = gl.DeleteList
 local widgetScale = 1
 
 local textLines = {}
-local totalTextLines = 0
+local textRows = {} -- textLines as drawn, word-wrapped
 local maxLines = 20
 
 local font, font2, loadedFontSize, titleRect, backgroundGuishader, textList, dlistcreated
@@ -154,7 +154,50 @@ local function buildTextLines(data)
 	return lines
 end
 
+local function updateTextLines()
+	if scenarioData then
+		textLines = buildTextLines(scenarioData)
+	else
+		-- Fallback: show what we can from the scenarioid alone
+		local id = getScenarioid() or BAR.I18N("ui.missioninfo.unknownID")
+		textLines = {
+			{ kind = "title", text = BAR.I18N("ui.missioninfo.title") },
+			{ kind = "body", text = "" },
+			{ kind = "body", text = BAR.I18N("ui.missioninfo.missionID", { id = id }) },
+			{ kind = "body", text = "" },
+			{ kind = "body", text = BAR.I18N("ui.missioninfo.noBriefing") },
+		}
+	end
+end
+
 -- ─── View resize / layout ────────────────────────────────────────────────────
+
+local function scrollTo(line)
+	startLine = math.max(1, math.min(line, #textRows - maxLines + 1))
+end
+
+-- with the sizes DrawTextarea draws at: a line every 20, its text 16 high
+local function layoutText()
+	local width = screenWidth - mathFloor(28 * widgetScale)
+	local height = screenHeight - mathFloor(28 * widgetScale)
+	maxLines = mathFloor(height / (20 * widgetScale))
+	local wrapWidth = (width - (50 * widgetScale)) * (loadedFontSize / (16 * widgetScale))
+	textRows = {}
+	for _, line in ipairs(textLines) do
+		if line.kind == "body" then
+			for _, text in ipairs(string.lines((font:WrapText(line.text, wrapWidth)))) do
+				textRows[#textRows + 1] = { kind = "body", text = text }
+			end
+		else
+			textRows[#textRows + 1] = line
+		end
+	end
+	-- blank lines at the end are nothing to scroll to
+	while textRows[1] and not textRows[#textRows].text:find("%S") do
+		textRows[#textRows] = nil
+	end
+	scrollTo(startLine)
+end
 
 function widget:ViewResize()
 	vsx, vsy = spGetViewGeometry()
@@ -174,6 +217,7 @@ function widget:ViewResize()
 	UiElement = WG.FlowUI.Draw.Element
 	UiScroller = WG.FlowUI.Draw.Scroller
 
+	layoutText()
 	if textList then
 		gl.DeleteList(textList)
 	end
@@ -203,11 +247,9 @@ function DrawTextarea(x, y, width, height, scrollbar)
 	local fontColorHeader = { 0.9, 0.78, 0.45, 1 }
 	local fontColorLine = { 0.8, 0.77, 0.74, 1 }
 
-	maxLines = mathFloor(height / (lineSeparator + fontSizeTitle))
-
 	-- scrollbar
 	if scrollbar then
-		if totalTextLines > maxLines or startLine > 1 then
+		if #textRows > maxLines then
 			local scrollbarTop = y - scrollbarOffsetTop - scrollbarMargin - (scrollbarWidth - scrollbarPosWidth)
 			local scrollbarBottom = y
 				- scrollbarOffsetBottom
@@ -220,52 +262,29 @@ function DrawTextarea(x, y, width, height, scrollbar)
 				mathFloor(scrollbarBottom - (scrollbarWidth - scrollbarPosWidth)),
 				mathFloor(x + width - scrollbarMargin),
 				mathFloor(scrollbarTop + (scrollbarWidth - scrollbarPosWidth)),
-				#textLines * (lineSeparator + fontSizeTitle),
+				#textRows * (lineSeparator + fontSizeTitle),
 				(startLine - 1) * (lineSeparator + fontSizeTitle)
 			)
 		end
 	end
 
 	-- text
-	if #textLines > 0 then
-		font:Begin()
-		local lineKey = startLine
-		local j = 1
-		while j < maxLines + 1 do
-			if (lineSeparator + fontSizeTitle) * j > height then
-				break
-			end
-			if textLines[lineKey] == nil then
-				break
-			end
-
-			local entry = textLines[lineKey]
-			local kind = entry.kind
-			local text = entry.text
-
-			if kind == "title" then
-				font:SetTextColor(fontColorTitle)
-				font:Print(text, x - (9 * widgetScale), y - (lineSeparator + fontSizeTitle) * j, fontSizeTitle, "n")
-			elseif kind == "header" then
-				font:SetTextColor(fontColorHeader)
-				font:Print(text, x - (9 * widgetScale), y - (lineSeparator + fontSizeTitle) * j, fontSizeTitle, "n")
-			else
-				-- body: word-wrapped
-				font:SetTextColor(fontColorLine)
-				local wrappedText, numLines =
-					font:WrapText(text, (width - (50 * widgetScale)) * (loadedFontSize / fontSizeLine))
-				if (lineSeparator + fontSizeTitle) * (j + numLines - 1) > height then
-					break
-				end
-				font:Print(wrappedText, x, y - (lineSeparator + fontSizeTitle) * j, fontSizeLine, "n")
-				j = j + (numLines - 1)
-			end
-
-			j = j + 1
-			lineKey = lineKey + 1
+	font:Begin()
+	for i = 1, maxLines do
+		local row = textRows[startLine + i - 1]
+		if not row then
+			break
 		end
-		font:End()
+		local rowY = y - (lineSeparator + fontSizeTitle) * i
+		if row.kind == "body" then
+			font:SetTextColor(fontColorLine)
+			font:Print(row.text, x, rowY, fontSizeLine, "n")
+		else
+			font:SetTextColor(row.kind == "title" and fontColorTitle or fontColorHeader)
+			font:Print(row.text, x - (9 * widgetScale), rowY, fontSizeTitle, "n")
+		end
 	end
+	font:End()
 end
 
 function DrawWindow()
@@ -364,13 +383,7 @@ end
 function widget:MouseWheel(up, value)
 	if show then
 		local addLines = value * -3
-		startLine = startLine + addLines
-		if startLine >= totalTextLines - maxLines then
-			startLine = totalTextLines - maxLines + 1
-		end
-		if startLine < 1 then
-			startLine = 1
-		end
+		scrollTo(startLine + addLines)
 
 		if textList then
 			glDeleteList(textList)
@@ -420,23 +433,8 @@ end
 -- ─── Lifecycle ───────────────────────────────────────────────────────────────
 
 function widget:Initialize()
-	local scenarioid = getScenarioid()
-	scenarioData = findScenarioData(scenarioid)
-
-	if scenarioData then
-		textLines = buildTextLines(scenarioData)
-	else
-		-- Fallback: show what we can from the scenarioid alone
-		textLines = {
-			{ kind = "title", text = BAR.I18N("ui.missioninfo.title") },
-			{ kind = "body", text = "" },
-			{ kind = "body", text = "Mission ID: " .. (scenarioid or "unknown") },
-			{ kind = "body", text = "" },
-			{ kind = "body", text = "No additional briefing data found." },
-		}
-	end
-
-	totalTextLines = #textLines
+	scenarioData = findScenarioData(getScenarioid())
+	updateTextLines()
 
 	-- lets the handler hide the rest of the interface while the panel is open.
 	-- Reads `show` alone: justClosedFromPress is a one-frame lie told to the top bar.
@@ -485,5 +483,6 @@ function widget:Shutdown()
 end
 
 function widget:LanguageChanged()
+	updateTextLines()
 	widget:ViewResize()
 end

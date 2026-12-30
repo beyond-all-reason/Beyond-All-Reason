@@ -1164,6 +1164,9 @@ function widget:DrawScreen()
 end
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
 	if saveDialog then
 		if button == 1 then
 			pressOnSaveDialog(x, y)

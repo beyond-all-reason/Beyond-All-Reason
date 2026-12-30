@@ -11,7 +11,10 @@ local setSquadRetreatThreshold = actions[1]
 local setSquadGatherPoint = actions[2]
 local setSquadTarget = actions[3]
 local setSquadEscort = actions[4]
-local setSquadRegatherDelay = actions[5]
+local setSquadRoute = actions[5]
+local setSquadPatrol = actions[6]
+local setSquadRegatherDelay = actions[7]
+local setSquadGroupRange = actions[8]
 
 local summarizeSchema = require("mission_api.schema_spec_helper")
 
@@ -65,8 +68,17 @@ describe("mission_api.actions.squad_settings", function()
 			SetSquadEscort = function(...)
 				sent[#sent + 1] = { "escort", ... }
 			end,
+			SetSquadRoute = function(...)
+				sent[#sent + 1] = { "route", ... }
+			end,
+			SetSquadPatrol = function(...)
+				sent[#sent + 1] = { "patrol", ... }
+			end,
 			SetSquadRegatherDelay = function(...)
 				sent[#sent + 1] = { "regather delay", ... }
+			end,
+			SetSquadGroupRange = function(...)
+				sent[#sent + 1] = { "group range", ... }
 			end,
 		}
 	end)
@@ -220,6 +232,48 @@ describe("mission_api.actions.squad_settings", function()
 		end)
 	end)
 
+	describe("SetSquadRoute", function()
+		it("declares its type and parameters", function()
+			assert.are.same(
+				{ type = "SetSquadRoute", squadName = "SquadName!", positions = "Positions!" },
+				summarizeSchema(setSquadRoute)
+			)
+		end)
+
+		it("sends an assembled squad the x and z of each position in order", function()
+			local squadID = assembledSquad("raiders")
+			setSquadRoute.actionFunction("raiders", { { x = 4300, z = 1600 }, { x = 4500, y = 90, z = 1800 } })
+			assert.are.same({ { "route", squadID, { 4300, 1600, 4500, 1800 }, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing to a squad that is still gathering", function()
+			squads.Define("raiders", TEAM_ID)
+			setSquadRoute.actionFunction("raiders", { { x = 4300, z = 1600 }, { x = 4500, z = 1800 } })
+			assert.are.same({}, sent)
+		end)
+	end)
+
+	describe("SetSquadPatrol", function()
+		it("declares its type and parameters", function()
+			assert.are.same(
+				{ type = "SetSquadPatrol", squadName = "SquadName!", positions = "Positions!" },
+				summarizeSchema(setSquadPatrol)
+			)
+		end)
+
+		it("sends an assembled squad the x and z of each position in order", function()
+			local squadID = assembledSquad("raiders")
+			setSquadPatrol.actionFunction("raiders", { { x = 4300, z = 1600 }, { x = 4500, y = 90, z = 1800 } })
+			assert.are.same({ { "patrol", squadID, { 4300, 1600, 4500, 1800 }, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing to a squad that is still gathering", function()
+			squads.Define("raiders", TEAM_ID)
+			setSquadPatrol.actionFunction("raiders", { { x = 4300, z = 1600 }, { x = 4500, z = 1800 } })
+			assert.are.same({}, sent)
+		end)
+	end)
+
 	describe("SetSquadRegatherDelay", function()
 		it("declares its type and parameters", function()
 			assert.are.same({
@@ -250,6 +304,33 @@ describe("mission_api.actions.squad_settings", function()
 
 		it("sends nothing for a squad that is not live", function()
 			setSquadRegatherDelay.actionFunction("raiders", 20, 5)
+			assert.are.same({}, sent)
+		end)
+	end)
+
+	describe("SetSquadGroupRange", function()
+		it("declares its type and parameters, the range a distance", function()
+			assert.are.same(
+				{ type = "SetSquadGroupRange", squadName = "SquadName!", range = "PositiveQuantity" },
+				summarizeSchema(setSquadGroupRange)
+			)
+		end)
+
+		it("sends an assembled squad the range as given", function()
+			local squadID = assembledSquad("raiders")
+			setSquadGroupRange.actionFunction("raiders", 300)
+			assert.are.same({ { "group range", squadID, 300, TEAM_ID } }, sent)
+		end)
+
+		it("hands the range back to the AI when none is given", function()
+			local squadID = assembledSquad("raiders")
+			setSquadGroupRange.actionFunction("raiders")
+			assert.are.same({ { "group range", squadID, -1, TEAM_ID } }, sent)
+		end)
+
+		it("sends nothing to a squad that is still gathering", function()
+			squads.Define("raiders", TEAM_ID)
+			setSquadGroupRange.actionFunction("raiders", 300)
 			assert.are.same({}, sent)
 		end)
 	end)

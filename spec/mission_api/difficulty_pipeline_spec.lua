@@ -204,7 +204,7 @@ describe("mission_api difficulty pipeline", function()
 
 	it("resolves trigger parameters", function()
 		local missionApi = loadMission(wrappedMission(), HARD)
-		assert.are.equal(60, missionApi.Triggers.wave.parameters.timeRemaining)
+		assert.are.equal(60, missionApi.Triggers.wave.condition.parameters.timeRemaining)
 	end)
 
 	it("resolves action parameters, including a wrapped loadout", function()
@@ -222,11 +222,11 @@ describe("mission_api difficulty pipeline", function()
 		assert.are.equal(2, missionApi.Objectives.holdBots.target)
 
 		---@type { count: number, parameters: { unitDefName: string } }
-		local surviveRecord = missionApi.Triggers.__objective_surviveTimer
+		local surviveRecord = missionApi.Triggers.__objective_surviveTimer.condition
 		assert.are.equal(4, surviveRecord.count)
 		assert.are.equal("armpw", surviveRecord.parameters.unitDefName)
-		assert.are.equal(6, missionApi.Triggers.__objective_killBots.count)
-		assert.are.equal(2, missionApi.Triggers.__objective_holdBots.atLeast)
+		assert.are.equal(6, missionApi.Triggers.__objective_killBots.condition.count)
+		assert.are.equal(2, missionApi.Triggers.__objective_holdBots.condition.atLeast)
 	end)
 
 	it("resolves the same mission differently on another difficulty", function()
@@ -234,9 +234,9 @@ describe("mission_api difficulty pipeline", function()
 		assert.is_nil(missionApi.Triggers.wave)
 		assert.are.equal(1, #missionApi.Actions.spawnBots.parameters.unitLoadout)
 		assert.are.equal(2, missionApi.Objectives.surviveTimer.target)
-		assert.are.equal(2, missionApi.Triggers.__objective_surviveTimer.count)
+		assert.are.equal(2, missionApi.Triggers.__objective_surviveTimer.condition.count)
 		assert.are.equal("s1", missionApi.Objectives.killBots.nextStage)
-		assert.are.equal(1, missionApi.Triggers.__objective_holdBots.atLeast)
+		assert.are.equal(1, missionApi.Triggers.__objective_holdBots.condition.atLeast)
 	end)
 
 	it("validates and resolves the difficulties_test dev mission cleanly", function()
