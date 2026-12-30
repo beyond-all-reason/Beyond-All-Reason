@@ -183,6 +183,7 @@
   - The previous final boss is now called Colossus and appears as a miniboss, one alive at most.
   - Each boss is a single unit and its stats follow the lobby difficulty. Health scales with player count and map size.
   - Endless mode spawns one more boss each round.
+  - The Devourer's wreck can no longer be resurrected.
 - [Fixed] 
   - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
   - Extra units no longer go missing from air factories when Tractor beams are on.
