@@ -112,8 +112,7 @@ local function startScript(cutsceneID, script, skippable)
 		endFrame = frame + math.ceil(script.duration * Game.gameSpeed),
 	}
 	setPlaying(cutscene)
-	-- Deferred, so a cutscene replaced by the same trigger's actions never ticks.
-	GG["MissionAPI"].Modules.Scheduler.Defer(tick, cutscene, frame)
+	tick(cutscene, frame)
 end
 
 local function startCutscene(cutsceneID, skippable)

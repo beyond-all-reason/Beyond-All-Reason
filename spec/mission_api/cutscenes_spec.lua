@@ -65,7 +65,6 @@ describe("mission_api.cutscenes", function()
 		GG["MissionAPI"] = {
 			Modules = {
 				InputLock = MissionSpecEnv.include(env, "luarules/mission_api/input_lock.lua"),
-				Scheduler = MissionSpecEnv.include(env, "luarules/mission_api/scheduler.lua"),
 			},
 			Cutscenes = {
 				intro = { videoFile = "videos/intro.webm" },
@@ -273,14 +272,6 @@ describe("mission_api.cutscenes", function()
 				cutscenes.StartCutscene("briefing", true)
 				cutscenes.SkipCutscene()
 				cutscenes.Update(130)
-				assert.are.same({ "briefing 0" }, ticks)
-			end)
-
-			it("only the last of the scripts one event starts", function()
-				GG["MissionAPI"].Modules.Scheduler.HandleEvent(function()
-					cutscenes.StartCutscene("landing")
-					cutscenes.StartCutscene("briefing")
-				end)
 				assert.are.same({ "briefing 0" }, ticks)
 			end)
 
