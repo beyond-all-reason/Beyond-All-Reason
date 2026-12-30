@@ -34,7 +34,7 @@ other versions than the pinned ones give different results.
 - Pull requests do get merged with a red check. That is a maintainer's call; fix what your change causes.
 - `busted` in CI runs on the engine's float32 Lua, then again in reverse file order. A stock Lua 5.1 uses doubles, so
   a local pass does not prove a CI pass: compare computed numbers with a tolerance, and run once with
-  `SPEC_ORDER=reverse`.
+  `SPEC_ORDER=reverse`. With docker, `tools/unit_testing/` runs the suite on the engine's Lua.
 - `emmylua_check` has no scoped mode, so read its output against the baseline. A new error blocks anywhere. Warnings
   run on two budgets: fifteen net-new per thousand changed lines, and thirty in total per thousand lines of the files
   you changed. If those files were already over it, they may keep what they had, plus that rate on the lines you add.
