@@ -494,6 +494,7 @@ describe("api_missions_triggers event system", function()
 		-- The condition files read GG['MissionAPI'].Modules at load time.
 		MissionApiBuilder.new():Install(env)
 		local variableValue = MissionSpecEnv.include(env, "luarules/mission_api/conditions/variable_value.lua")
+		local enableTrigger = MissionSpecEnv.include(env, "luarules/mission_api/actions/misc/enable_trigger.lua")[1]
 		-- Loaded into env, so the errors it logs reach env.Spring.Log.
 		local scheduler = MissionSpecEnv.include(env, "luarules/mission_api/scheduler.lua")
 
@@ -535,6 +536,7 @@ describe("api_missions_triggers event system", function()
 					SetTriggerActive = function(triggerID, active)
 						missionApi.Triggers[triggerID].settings.active = active
 					end,
+					EnableTrigger = enableTrigger.actionFunction,
 					CompleteObjective = function(objectiveID)
 						missionApi.Modules.Objectives.CompleteObjective(objectiveID)
 					end,
@@ -554,6 +556,7 @@ describe("api_missions_triggers event system", function()
 					WriteVariable = { { name = "key" }, { name = "value" } },
 					ChangeStage = { { name = "stageID" } },
 					SetTriggerActive = { { name = "triggerID" }, { name = "active" } },
+					EnableTrigger = enableTrigger.parameters,
 					CompleteObjective = { { name = "objectiveID" } },
 					FailObjective = { { name = "objectiveID" } },
 					UpdateObjective = { { name = "objectiveID" } },
@@ -939,6 +942,42 @@ describe("api_missions_triggers event system", function()
 			assert.are.equal(0, activationCount("positive"))
 
 			writeVariable("x", 5)
+			assert.are.equal(1, activationCount("positive"))
+		end)
+
+		it("does not compare a blocked metric again when a trigger repeats", function()
+			startMission({
+				gate = whenTeamDies(1, { repeating = true }),
+				positive = variableAtLeast("x", 1, { prerequisites = { "neverMet" } }),
+				neverMet = whenTeamDies(2),
+			}, {}, { x = 5 })
+			local scheduler = missionApi.Modules.Scheduler
+			local deferActivationOncePerRound, comparisonCount = scheduler.DeferActivationOncePerRound, 0
+			scheduler.DeferActivationOncePerRound = function(...)
+				comparisonCount = comparisonCount + 1
+				deferActivationOncePerRound(...)
+			end
+
+			teamDied(1)
+			teamDied(1)
+			teamDied(1)
+
+			assert.are.equal(3, activationCount("gate"))
+			assert.are.equal(1, comparisonCount)
+		end)
+
+		it("activates a metric in range when a trigger that has already activated enables it", function()
+			startMission({
+				enabling = whenTeamDies(1, { repeating = true }, { "enable" }),
+				positive = variableAtLeast("x", 1, { active = false }),
+			}, { enable = { type = "EnableTrigger", parameters = { triggerID = "positive" } } }, { x = 0 })
+			teamDied(1)
+			missionApi.Triggers.positive.settings.active = false
+			writeVariable("x", 5)
+			assert.are.equal(0, activationCount("positive"))
+
+			teamDied(1)
+
 			assert.are.equal(1, activationCount("positive"))
 		end)
 
