@@ -197,8 +197,7 @@ for _, unitDef in pairs(UnitDefs) do
 	end
 end
 
----The entry's own resources, over its def's.
-local function applyFeatureEntry(featureID, feature)
+local function applyFeatureResources(featureID, feature)
 	if feature.metal or feature.energy or feature.reclaimTime then
 		local _, maxMetal, _, maxEnergy, reclaimLeft, defReclaimTime = Spring.GetFeatureResources(featureID)
 		local metal = feature.metal or maxMetal
@@ -225,7 +224,7 @@ local function spawnFeature(feature, x, y, z, heading, facing)
 		if unitDefName then
 			Spring.SetFeatureResurrect(featureID, unitDefName, facing)
 		end
-		applyFeatureEntry(featureID, feature)
+		applyFeatureResources(featureID, feature)
 	end
 	tracking.TrackFeature(featureName, featureID)
 end

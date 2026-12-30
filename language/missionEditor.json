@@ -3485,6 +3485,10 @@
 			}
 		},
 		"featureEntryFields": {
+			"energy": {
+				"name": "",
+				"description": ""
+			},
 			"featureDefName": {
 				"name": "",
 				"description": ""
@@ -3493,11 +3497,19 @@
 				"name": "",
 				"description": ""
 			},
+			"metal": {
+				"name": "",
+				"description": ""
+			},
 			"orientation": {
 				"name": "",
 				"description": ""
 			},
 			"position": {
+				"name": "",
+				"description": ""
+			},
+			"reclaimTime": {
 				"name": "",
 				"description": ""
 			}
