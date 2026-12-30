@@ -19,7 +19,7 @@ describe("SimpleAI's commander", function()
 	local doing ---@type number[][] orders in the commander's queue
 	local delayRoll ---@type integer percent of react
 	local delayRolls ---@type integer number of these draws
-	local energy ---@type number
+	local energy, energyStorage ---@type number, number
 
 	-- The commander is at its home at 4000, 4000, with two buildings west of it. The enemy is east of it.
 	---@param level string? without one it answers at once, which no level does
@@ -30,7 +30,7 @@ describe("SimpleAI's commander", function()
 		units = { [COM] = com, [ENEMY] = enemy }
 		units[3] = { defID = MEX, team = 0, x = 3950, z = 4000 }
 		units[4] = { defID = MEX, team = 0, x = 3850, z = 4000 }
-		doing, delayRoll, delayRolls, energy = {}, 100, 0, 2000
+		doing, delayRoll, delayRolls, energy, energyStorage = {}, 100, 0, 2000, 3000
 		local pick = 0 ---@type number
 		local world = {
 			teams = { [0] = "SimpleAI", [1] = "" },
@@ -54,7 +54,7 @@ describe("SimpleAI's commander", function()
 					return units[unitID].health or 100, 100
 				end,
 				GetTeamResources = function()
-					return energy, 3000, 0, 0, 0
+					return energy, energyStorage, 0, 0, 0
 				end,
 				GetUnitCurrentCommand = function(_, index)
 					local order = doing[index or 1]
@@ -114,6 +114,25 @@ describe("SimpleAI's commander", function()
 
 	local STEP = { { INSERT, { 0, MOVE, 0, 4000, 50, 4120 }, OPT_ALT } }
 	local SEES_ALL = { seesAll = { [0] = true } }
+
+	-- economy.lua notes down what the finished energy storages of the team add.
+	for name, case in pairs({
+		["1000 energy"] = { storage = 1500, mark = 1000 },
+		["1000 energy, however much a team without an energy storage can hold"] = { storage = 9000, mark = 1000 },
+		["1000 energy while an energy storage is under construction"] = { added = 0, storage = 9000, mark = 1000 },
+		["half of the storage with an energy storage, for the d-gun"] = { added = 6000, storage = 7000, mark = 3500 },
+		["no less than 1000 energy when that was just lost"] = { added = 6000, storage = 1000, mark = 1000 },
+	}) do
+		it("cloaks near an enemy above " .. name, function()
+			load()
+			ai.teams[0].addedStorage, energyStorage = case.added, case.storage
+			for offset, expected in pairs({ [0] = 0, [1] = 1 }) do
+				energy, game.orders = case.mark + offset, {}
+				ai.CloakCommander(COM, 0)
+				assert.are.equal(expected, assert(game.orders[1]).params[1])
+			end
+		end)
+	end
 
 	describe("that does not see all", function()
 		-- By how its side sees the enemy.

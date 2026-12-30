@@ -68,6 +68,7 @@ describe("SimpleAI's metal spots", function()
 		local game = newGame()
 		game.add(OTHER_BUILDER, { defID = CONSTRUCTOR, team = TEAM, x = 1100, z = 1000 })
 		game.resources[TEAM].energy.income = 1000
+		game.ai.teams[TEAM].energyStorages = 1 -- or the first builder goes for that
 		game.add(3, { defID = SimpleAISupport.FACTORY, team = TEAM, x = 500, z = 500 })
 		game.run(0, 14)
 		local places = {}
@@ -121,6 +122,7 @@ describe("SimpleAI's metal spots", function()
 		local game, open = newGame({ metalSpots = { near } })
 		game.add(3, { defID = SimpleAISupport.FACTORY, team = TEAM, x = 500, z = 500, queue = 2 })
 		game.resources[TEAM].energy.income = 1000
+		game.ai.teams[TEAM].energyStorages = 1
 		game.run(0, 14)
 		assert.are.equal(-MEX, game.orders[#game.orders].cmdID)
 		game.add(OTHER_BUILDER, { defID = CONSTRUCTOR, team = TEAM, x = 5000, z = 5000, commands = 1 })

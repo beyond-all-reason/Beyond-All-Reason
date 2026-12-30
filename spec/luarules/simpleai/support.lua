@@ -93,6 +93,7 @@ function SimpleAISupport.unitDef(name, fields)
 		tidalGenerator = 0,
 		maxWeaponRange = 0,
 		buildDistance = 128,
+		reclaimSpeed = 0,
 		minWaterDepth = -10e6,
 		maxWaterDepth = 20,
 		metalCost = 100,
@@ -145,6 +146,7 @@ local WEAPON_DEFS = { { range = 300, reload = 1, interceptor = 0, stockpile = fa
 ---@field knownBy table<integer, true?>? allyTeamID -> it was in sight before, bit 4 of the los state
 ---@field neutral boolean?
 ---@field isBeingBuilt boolean?
+---@field isParalysed boolean?
 ---@field dead boolean? in its death animation
 ---@field commands integer? orders in its queue; each order given adds one, a stop clears them
 ---@field attacker integer?
@@ -551,7 +553,8 @@ local function builderFunctions(setup, game, allyTeamOf)
 			end
 		end,
 		GetUnitIsStunned = function(unitID)
-			return game.units[unitID].isBeingBuilt or false
+			local unit = game.units[unitID]
+			return unit.isBeingBuilt or unit.isParalysed or false
 		end,
 		GetGroundInfo = function()
 			return 0, "metal", 1
@@ -771,7 +774,7 @@ end
 ---@field sight table<integer, { x: number, z: number, radius: number }[]>? allyTeamID -> circles in which it sees the ground
 ---@field groundHeight number|fun(x: number, z: number): number? 50 by default
 ---@field income number? metal per second of every team
----@field startBoxes table<integer, { x: number, z: number }>? allyTeamID -> centre; sides without one have no box
+---@field startBoxes table<integer, { x: number, z: number, halfX: number?, halfZ: number? }>? allyTeamID -> centre and half the size, 0 by default; sides without one have no box
 ---@field startPositions table<integer, { x: number, z: number }>? teamID -> place, readable for the sides of SimpleAI only
 ---@field mapStartPositions table<integer, { [1]: number, [2]: number, [3]: number }>? x, y, z
 ---@field metalSpots { x: number, y: number, z: number }[]|false|nil false on a metal map
@@ -872,6 +875,12 @@ function SimpleAISupport.load(setup)
 					local box = setup.startBoxes and setup.startBoxes[allyTeamID]
 					local middle = (setup.mapSize or 8192) / 2
 					return box and box.x or middle, box and box.z or middle
+				end,
+				ClosestPos = function(allyTeamID, x, z)
+					local box = assert(setup.startBoxes)[allyTeamID] ---@type any
+					local halfX, halfZ = box.halfX or 0, box.halfZ or 0
+					return math.max(box.x - halfX, math.min(x, box.x + halfX)),
+						math.max(box.z - halfZ, math.min(z, box.z + halfZ))
 				end,
 			},
 		},

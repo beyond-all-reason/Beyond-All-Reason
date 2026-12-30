@@ -27,6 +27,9 @@ local BUILDER_ID, FACTORY_ID, SECOND_FACTORY_ID = 101, 102, 103
 local function unitDef(fields)
 	local def = {
 		name = "unit",
+		xsize = 4,
+		zsize = 4,
+		deathExplosion = "noweapon",
 		canMove = true,
 		speed = 60,
 		metalCost = 100,
@@ -46,6 +49,7 @@ local function unitDef(fields)
 		tidalGenerator = 0,
 		maxWeaponRange = 0,
 		buildDistance = 128,
+		reclaimSpeed = 0,
 		minWaterDepth = -10e6,
 		maxWaterDepth = 10e6,
 	}
@@ -167,6 +171,9 @@ local function newWorld(setup)
 			end,
 			GetUnitPosition = function()
 				return 4000, 50, 4000
+			end,
+			GetUnitBuildFacing = function()
+				return 0
 			end,
 			GetGroundHeight = function(x, z)
 				return x == 4000 and z == 4000 and world.height or x < world.wetShare * 8192 and -10 or 50

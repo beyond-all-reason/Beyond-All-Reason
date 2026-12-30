@@ -73,7 +73,7 @@ return function(ai)
 	local lastHealth, nextMove = ai.lastHealth, ai.nextMove
 	local dgunFrom, nextShot, hitUntil, lostFrom = ai.dgunFrom, ai.nextShot, ai.hitUntil, ai.lostFrom
 	local Look, Seen, ThreatAt, levelOf, armies = ai.Look, ai.Seen, ai.ThreatAt, ai.levelOf, ai.armies
-	local IsReachable = ai.IsReachable
+	local IsReachable, teams = ai.IsReachable, ai.teams
 	local SimpleManualFireDefs, isBuilding, canFly = ai.SimpleManualFireDefs, ai.isBuilding, ai.canFly
 	local dgunImmune, maxWeaponRange = ai.dgunImmune, ai.maxWeaponRange
 	local GiveOrderAt, NoticeAircraft, AnswerAirAttack = ai.GiveOrderAt, ai.NoticeAircraft, ai.AnswerAirAttack
@@ -98,9 +98,11 @@ return function(ai)
 	end
 
 	function ai.CloakCommander(unitID, unitTeam)
-		local ecurrent = spGetTeamResources(unitTeam, "energy")
+		local ecurrent, storage = spGetTeamResources(unitTeam, "energy")
+		-- Half of what an energy storage holds stays for the d-gun, as a cloaked walk uses it up in seconds.
+		local kept = (teams[unitTeam].addedStorage or 0) > 0 and storage / 2 or 0
 		local nearestEnemyCloak = spGetUnitNearestEnemy(unitID, 2000, not seesAll[unitTeam])
-		spGiveOrderToUnit(unitID, CMD_WANT_CLOAK, nearestEnemyCloak and ecurrent > 1000 and 1 or 0, 0)
+		spGiveOrderToUnit(unitID, CMD_WANT_CLOAK, nearestEnemyCloak and ecurrent > max(kept, 1000) and 1 or 0, 0)
 	end
 
 	-- The frame in which a team answers what happens now.

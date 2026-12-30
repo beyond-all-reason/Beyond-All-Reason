@@ -24,14 +24,6 @@ return function(ai)
 		spGiveOrderToUnit(unitID, cmdID, orderParams, options)
 	end
 
-	-- Stays on the map, as the engine refuses orders outside of it.
-	local function GiveOrderNearUnit(unitID, cmdID, targetUnit, options)
-		local x, y, z = spGetUnitPosition(targetUnit)
-		x = math_clamp(x + random(-100, 100), 0, mapsizeX - 1)
-		z = math_clamp(z + random(-100, 100), 0, mapsizeZ - 1)
-		GiveOrderAt(unitID, cmdID, x, y, z, nil, options)
-	end
-
 	local function RandomOwnBuilding(tries)
 		local slotUnits, slotTeamID = ai.slotUnits, ai.slotTeamID
 		for _ = 1, tries do
@@ -44,12 +36,15 @@ return function(ai)
 		return nil
 	end
 
+	-- Stays on the map, as the engine refuses orders outside of it.
 	-- ALT makes builders resurrect wrecks, but other units keep shooting at paralysed targets with it.
 	function ai.FightTowards(unitID, unitDefID, targetUnit)
-		GiveOrderNearUnit(unitID, CMD_FIGHT, targetUnit, canResurrect[unitDefID] and OPT_ALT_CTRL or 0)
+		local x, y, z = spGetUnitPosition(targetUnit)
+		x = math_clamp(x + random(-100, 100), 0, mapsizeX - 1)
+		z = math_clamp(z + random(-100, 100), 0, mapsizeZ - 1)
+		GiveOrderAt(unitID, CMD_FIGHT, x, y, z, nil, canResurrect[unitDefID] and OPT_ALT_CTRL or 0)
 	end
 
 	ai.GiveOrderAt = GiveOrderAt
-	ai.GiveOrderNearUnit = GiveOrderNearUnit
 	ai.RandomOwnBuilding = RandomOwnBuilding
 end

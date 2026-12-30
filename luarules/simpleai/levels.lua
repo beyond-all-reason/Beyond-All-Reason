@@ -15,7 +15,7 @@ return function(ai)
 		-- Metal per second that it needs for each factory it has, before it adds a third one.
 		factoryIncome = { easy = 25, normal = 12, hard = 8 },
 		-- Frames between two projects of a builder, give or take 30%, or half a turn of the team when that is longer.
-		pause = { easy = 300, normal = 45, hard = 0 },
+		pause = { easy = 300, normal = 120, hard = 0 },
 		-- Share of the metal spots per living team that it takes.
 		extractors = { easy = 0.25, normal = 1, hard = math.huge },
 		-- Metal per second for each construction turret.
@@ -36,10 +36,10 @@ return function(ai)
 		-- Frames until a lost scout is replaced, math.huge = no scout at all.
 		scout = { easy = math.huge, normal = 10800, hard = 5400 },
 		-- Constructors that reclaim wrecks at once, 0 = none, and how far from the base.
-		harvest = { easy = 0, normal = 0, hard = 0 },
-		harvestRange = { easy = 0, normal = 0, hard = 0 },
-		-- Energy per second from which on it wants an energy storage, math.huge = never.
-		storeIncome = { easy = math.huge, normal = math.huge, hard = math.huge },
+		harvest = { easy = 0, normal = 1, hard = 3 },
+		harvestRange = { easy = 0, normal = 1500, hard = 6000 },
+		-- Energy per second from which on it wants one energy storage, math.huge = never.
+		storeIncome = { easy = 600, normal = 400, hard = 250 },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel

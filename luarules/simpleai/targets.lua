@@ -10,6 +10,8 @@ return function(ai)
 	local MIN_DISTANCE = 500 -- elmos, all closer targets count as this far away
 	local LONE_UNIT_WORTH = 0.001 -- for each metal of its threat
 	local SEEN_LATELY = 9000 -- frames
+	local MIN_ENEMY_DISTANCE = 1000 -- elmos between starts: the mirrored one of an ally opposite would be the own start
+	local MAX_BOX_DISTANCE = 1000 -- elmos from a start box, of a mirrored start that still tells where in it an enemy starts
 	local SQUARE = 128 -- elmos, the ground in it counts as the same everywhere, to tell islands apart
 
 	local max, floor, clamp, distance2d = math.max, math.floor, math.clamp, math.distance2d
@@ -18,8 +20,9 @@ return function(ai)
 
 	local spGetGroundHeight = Spring.GetGroundHeight
 
-	local viewOf, armies = ai.viewOf, ai.armies
-	local gaiaAllyTeamID = ai.allyTeamOf[Spring.GetGaiaTeamID()]
+	local viewOf, armies, allyTeamOf = ai.viewOf, ai.armies, ai.allyTeamOf
+	local gaiaAllyTeamID = allyTeamOf[Spring.GetGaiaTeamID()]
+	local enemyStarts = {} ---@type table<integer, { x: number, z: number }[]?> by teamID, for the direction of its factories
 	local CellAt, CellCentre, AreaThreat = ai.CellAt, ai.CellCentre, ai.AreaThreat
 
 	-- Reads the map file, which takes too long for a frame of the game. Counted from 0.
@@ -81,6 +84,20 @@ return function(ai)
 		return bestX, bestZ, bestCell
 	end
 
+	-- The centres of the enemy start boxes. What a player can tell before contact, so it never reads where the enemy teams
+	-- really started. Not while the files load: shuffled start boxes are not known yet.
+	local function EnemyBoxes(ownAllyTeamID)
+		local centres = {} ---@type { x: number, z: number, allyTeamID: integer }[]
+		for _, allyTeamID in ipairs(Spring.GetAllyTeamList()) do
+			local isEnemy = allyTeamID ~= ownAllyTeamID and allyTeamID ~= gaiaAllyTeamID
+			if isEnemy and StartBoxes.HasStartbox(allyTeamID) then
+				local x, z = StartBoxes.GetCenter(allyTeamID)
+				centres[#centres + 1] = { x = x, z = z, allyTeamID = allyTeamID }
+			end
+		end
+		return centres
+	end
+
 	-- Where to look without a target: an enemy start, else a metal spot, else maybe any cell. Of these the one that was not
 	-- looked at for the longest time, the nearest one in a tie.
 	function ai.NextPlace(teamID, kind, x, z, maxDistance, isScout)
@@ -98,17 +115,11 @@ return function(ai)
 			end
 		end
 
-		-- What a player can tell before contact, so it never reads where the enemy teams really started. The starts of
-		-- allies are in sight. Not while the files load: shuffled start boxes are not known yet.
-		local hasBoxes = false
-		for _, allyTeamID in ipairs(Spring.GetAllyTeamList()) do
-			local isEnemy = allyTeamID ~= view.allyTeamID and allyTeamID ~= gaiaAllyTeamID
-			if isEnemy and StartBoxes.HasStartbox(allyTeamID) then
-				hasBoxes = true
-				Consider(StartBoxes.GetCenter(allyTeamID))
-			end
+		local boxes = EnemyBoxes(view.allyTeamID)
+		for _, centre in ipairs(boxes) do
+			Consider(centre.x, centre.z)
 		end
-		for _, position in pairs(hasBoxes and {} or mapStarts) do
+		for _, position in pairs(boxes[1] and {} or mapStarts) do -- the starts of allies are in sight
 			local startX, startZ = position[1], position[3]
 			if startX == clamp(startX, 0, mapSizeX) and startZ == clamp(startZ, 0, mapSizeZ) then -- not so on some maps
 				Consider(startX, startZ)
@@ -129,9 +140,57 @@ return function(ai)
 		return bestX, bestZ, bestCell
 	end
 
-	-- Nothing calls it yet.
-	function ai.EnemySide()
-		return 0, 0, 1
+	-- Of an own team or an ally.
+	local function StartOf(teamID)
+		return ai.commanderStart[teamID] or ai.BaseOf(teamID)
+	end
+
+	-- Where the enemy should have started: the starts of the own side mirrored through the middle, as most maps are
+	-- symmetrical. With start boxes those that lie in an enemy box or next to it, moved into it, as a box can be a strip along
+	-- the whole map, and the middle of a box with none of them. They stay the same for the whole game.
+	local function EnemyStarts(teamID)
+		if not enemyStarts[teamID] then
+			local start, mirrored = StartOf(teamID), {} ---@type any, { x: number, z: number }[]
+			local allies = Spring.GetTeamList(allyTeamOf[teamID]) --[[@as integer[] ]]
+			for i, allyID in ipairs(allies) do
+				local ally = StartOf(allyID)
+				mirrored[i] = { x = mapSizeX - ally.x, z = mapSizeZ - ally.z }
+			end
+			local boxes, places = EnemyBoxes(allyTeamOf[teamID]), {}
+			for _, box in ipairs(boxes) do
+				local count = #places
+				for _, place in ipairs(mirrored) do
+					local x, z = StartBoxes.ClosestPos(box.allyTeamID, place.x, place.z)
+					if distance2d(x, z, place.x, place.z) <= MAX_BOX_DISTANCE then
+						places[#places + 1] = { x = x, z = z }
+					end
+				end
+				places[#places + 1] = #places == count and box or nil
+			end
+			places = boxes[1] and places or mirrored
+			local starts = {}
+			for _, place in ipairs(places) do
+				if distance2d(start.x, start.z, place.x, place.z) > MIN_ENEMY_DISTANCE then
+					starts[#starts + 1] = place
+				end
+			end
+			starts[1] = starts[1] or { x = mapSizeX - start.x, z = mapSizeZ - start.z }
+			enemyStarts[teamID] = starts
+		end
+		return enemyStarts[teamID]
+	end
+
+	-- Which way a factory of the team at that place should open: towards the nearest start of the enemy.
+	function ai.EnemySide(teamID, x, z)
+		local dirX, dirZ, least = 0, 1, math.huge ---@type number, number, number
+		for _, place in ipairs(EnemyStarts(teamID)) do
+			local distance = distance2d(x, z, place.x, place.z)
+			if distance < least and distance > 1 then
+				dirX, dirZ, least = (place.x - x) / distance, (place.z - z) / distance, distance
+			end
+		end
+		local isAlongX = math.abs(dirX) >= math.abs(dirZ)
+		return isAlongX and (dirX > 0 and 1 or 3) or (dirZ > 0 and 0 or 2), dirX, dirZ
 	end
 
 	ai.IsReachable = IsReachable

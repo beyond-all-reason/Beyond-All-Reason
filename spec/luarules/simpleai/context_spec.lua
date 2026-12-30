@@ -236,34 +236,25 @@ describe("SimpleAI's counts", function()
 		assert.are.same({ 0, 0 }, { team.extractors, team.extractorEnergy })
 	end)
 
-	it("tell the energy storages and what they add, of real and of adopted teams", function()
+	it("tell the energy storages, of real and of adopted teams", function()
 		local STORAGE, SOLAR = SimpleAISupport.ENERGY_STORAGE, SimpleAISupport.SOLAR
 		local game = SimpleAISupport.load({
 			teams = { [0] = "SimpleAI", [1] = false },
 			unitDefs = SimpleAISupport.BUILDER_DEFS,
 			units = { [1] = { defID = STORAGE, team = 1, x = 1000, z = 1000, isBeingBuilt = true } },
-			afterFile = {
-				["defs.lua"] = function(ai)
-					ai.energyStorageOf[STORAGE] = 6000
-				end,
-			},
 		})
 		local ai = assert(game.ai)
-		local function counts(teamID)
-			return { ai.teams[teamID].energyStorages, ai.teams[teamID].extraEnergyStorage }
-		end
 		game.gadget:Initialize()
-		assert.are.same({ 0, 0 }, counts(0))
 		ai.AdoptTeam(1)
-		assert.are.same({ 0, 0 }, counts(1))
+		assert.are.equal(0, ai.teams[1].energyStorages)
 		ai.CountUnits()
-		assert.are.same({ 1, 6000 }, counts(1))
+		assert.are.equal(1, ai.teams[1].energyStorages)
 		game.add(2, { defID = STORAGE, team = 1, x = 2000, z = 1000 })
 		game.add(3, { defID = SOLAR, team = 1, x = 3000, z = 1000 })
-		assert.are.same({ 2, 12000 }, counts(1))
+		assert.are.equal(2, ai.teams[1].energyStorages)
 		game.remove(1)
-		assert.are.same({ 1, 6000 }, counts(1))
-		assert.are.same({ 0, 0 }, counts(0))
+		assert.are.equal(1, ai.teams[1].energyStorages)
+		assert.are.equal(0, ai.teams[0].energyStorages)
 	end)
 end)
 
@@ -316,10 +307,10 @@ describe("SimpleAI's fields of wrecks", function()
 	end)
 
 	it("are read by nobody while no team harvests", function()
-		for _, luaAI in ipairs({ "SimpleAIEasy", "SimpleAI", "SimpleAIHard", "SimpleDefenderAI" }) do
+		for luaAI, harvests in pairs({ SimpleAIEasy = false, SimpleDefenderAI = false, SimpleAIHard = true }) do
 			local game = newGame({ teams = { [0] = luaAI } })
 			game.run(0, 59)
-			assert.are.equal(0, game.featureQueries, luaAI)
+			assert.are.equal(harvests, game.featureQueries > 0, luaAI)
 		end
 	end)
 end)

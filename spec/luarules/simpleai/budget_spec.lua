@@ -8,13 +8,16 @@ local HUMAN_TEAM = 2
 local CONSTRUCTOR, SOLAR, TANK, MEX, ADVANCED_MEX = 1, 2, 3, 4, 5
 local CMD_MOVE = 10
 
--- With only the 45th tested position free, a search asks 95 times. With the 10 of a project itself that uses up a frame.
-local LONG_SEARCH = 45
+-- The 50 buildings of a team stand in a row, 208 apart, and have 200 places beside them. With only the 15th tested one free
+-- a search takes 97 queries: 2 for the list of buildings, 20 for that of the places, and 5 for each one tested. With the 10
+-- of a project itself that uses up a frame.
+local LONG_SEARCH = 15
 
 ---@class SimpleAIBudgetWorld
 ---@field units table<integer, { defID: integer, team: integer, x: number, z: number?, commands: integer, dead: boolean? }>
 ---@field freeAt number the first free one of the positions that a builder tests
 ---@field tests integer positions tested since the last build order
+---@field tested { x: number, z: number }[] all that were ever tested
 ---@field blocked table<number, boolean> x of the positions that are never free
 ---@field queries integer those that the budget counts
 ---@field radii number[] of the circles asked for
@@ -32,7 +35,7 @@ local LONG_SEARCH = 45
 ---@return SimpleAIBudgetGame game
 local function newGame(teams, freeAt)
 	local world = { units = {}, freeAt = freeAt or LONG_SEARCH, tests = 0, blocked = {}, queries = 0, radii = {} }
-	world.builders, world.orders, world.projects, world.sent = {}, {}, 0, {}
+	world.builders, world.orders, world.projects, world.sent, world.tested = {}, {}, 0, {}, {}
 	local game ---@type SimpleAIBudgetGame
 
 	local function unitsWhere(test)
@@ -57,6 +60,18 @@ local function newGame(teams, freeAt)
 	local loaded = SimpleAISupport.load({
 		teams = teams,
 		afterFile = {
+			-- GetTeamUnits leaves out the buildings.
+			["levels.lua"] = function(ai)
+				local CountUnits = ai.CountUnits
+				function ai.CountUnits()
+					CountUnits()
+					for unitID, unit in pairs(world.units) do
+						if unit.defID == SOLAR then
+							ai.sites[unitID] = ai.NewSite(SOLAR, unit.x, unit.z, 0)
+						end
+					end
+				end
+			end,
 			["economy.lua"] = function(ai)
 				local StartProject = ai.SimpleConstructionProjectSelection
 				function ai.SimpleConstructionProjectSelection(...)
@@ -122,8 +137,9 @@ local function newGame(teams, freeAt)
 				world.queries = world.queries + 1
 				return {}
 			end,
-			TestBuildOrder = function(_, x)
+			TestBuildOrder = function(_, x, _, z)
 				world.queries, world.tests = world.queries + 1, world.tests + 1
+				world.tested[#world.tested + 1] = { x = x, z = z }
 				return not world.blocked[x] and world.tests >= world.freeAt and 2 or 0
 			end,
 			GiveOrderToUnit = function(unitID, cmdID, params)
@@ -133,6 +149,9 @@ local function newGame(teams, freeAt)
 					local unit = world.units[unitID]
 					unit.commands = 1
 					world.tests = 0
+					for _, site in pairs(game.ai.sites) do
+						site.taken = nil -- the next search is as long
+					end
 					table.insert(world.builders, unitID)
 					table.insert(world.orders, { x = params[1], team = unit.team, slotTeam = game.ai.slotTeamID })
 				end
@@ -147,7 +166,10 @@ local function newGame(teams, freeAt)
 	local ai = game.ai
 	ai.actingDefs[CONSTRUCTOR], ai.actingDefs[TANK] = true, true
 	ai.SimpleConstructorDefs[CONSTRUCTOR], ai.SimpleUndefinedUnitDefs[TANK] = true, true
-	ai.isBuilding[SOLAR], ai.buildDistance[CONSTRUCTOR] = { 2, 2 }, 128
+	ai.fixedSize[SOLAR], ai.buildDistance[CONSTRUCTOR] = { x = 16, z = 16 }, 128
+	function ai.EnemySide()
+		return 0, 0, 1
+	end
 	ai.SimpleExtractorDefs[MEX], ai.SimpleExtractorDefs[ADVANCED_MEX] = 0.001, 0.004
 	for _, defID in ipairs({ CONSTRUCTOR, SOLAR, TANK, MEX, ADVANCED_MEX }) do
 		ai.minGroundHeight[defID], ai.maxGroundHeight[defID] = -math.huge, math.huge
@@ -175,7 +197,8 @@ end
 ---@param world SimpleAIBudgetWorld
 local function addUnits(world, first, last, defID, team, x)
 	for unitID = first, last do
-		world.units[unitID] = { defID = defID, team = team, x = x or 1000, commands = 0 }
+		local z = defID == SOLAR and 1000 + unitID % 100 * 208 or nil -- on the build grid
+		world.units[unitID] = { defID = defID, team = team, x = x or 1000, z = z, commands = 0 }
 	end
 end
 
@@ -209,7 +232,7 @@ describe("SimpleAI's budget for a frame", function()
 		for i, builders in ipairs(oneByOne(20, 1)) do
 			world.queries = 0
 			assert.are.same({ builders }, runFrames(world, game, i - 1, i - 1))
-			assert.are.equal(95, world.queries)
+			assert.are.equal(31, world.queries) -- one list, and two questions about each place
 		end
 		assert.are.same({ {}, {}, {} }, runFrames(world, game, 20, 22))
 
@@ -287,7 +310,8 @@ describe("SimpleAI's budget for a frame", function()
 	end)
 
 	it("forgets the waiting builders of a team that is given back", function()
-		local world, game = newGame({ [0] = false, [1] = "SimpleAI" })
+		-- It also searches the open ground around its start, where places cost less.
+		local world, game = newGame({ [0] = false, [1] = "SimpleAI" }, 25)
 		addUnits(world, 1, 20, CONSTRUCTOR, 0)
 		addUnits(world, 101, 150, SOLAR, 0)
 		game.gadget:Initialize()
@@ -339,14 +363,15 @@ describe("SimpleAI's budget for a frame", function()
 			addUnits(world, 101, 150, SOLAR, 0)
 			game.env.GG.resource_spot_finder = { metalSpotsList = metalSpots }
 			game.ai.slotTeamID, game.ai.slotUnits, game.ai.queriesLeft = 0, { 1 }, 100
+			game.ai.CountUnits()
 			assert.is_true(game.ai.SimpleBuildOrder(1, SOLAR))
-			assert.are.same({ 72, 26 }, { game.ai.queriesLeft, world.queries }) -- 12 positions in 2 circles
+			assert.are.same({ 18, 25 }, { game.ai.queriesLeft, world.queries }) -- 12 places
 			world.freeAt = metalSpots and 1 or 7
 			game.ai.BuildOptions[CONSTRUCTOR].extractors = { MEX }
 			assert.is_truthy(game.ai.OpenSpot(0, 1))
 			-- A metal map has 256 tiles to sort.
-			assert.near(metalSpots and 68 or 58 - 256, game.ai.queriesLeft, 0.1, name)
-			assert.are.equal(metalSpots and 28 or 40, world.queries, name)
+			assert.near(metalSpots and 14 or 4 - 256, game.ai.queriesLeft, 0.1, name)
+			assert.are.equal(metalSpots and 27 or 39, world.queries, name)
 		end
 	end)
 
@@ -442,27 +467,53 @@ describe("SimpleAI's budget for a frame", function()
 		end
 	end)
 
-	it("ends a long search at the end of a circle, and goes on there in the next visit", function()
+	it("ends a long search at 200 queries, also inside a circle, and goes on there in the next visit", function()
 		local world, game = newGame({ [0] = "SimpleAI" }, math.huge)
 		addUnits(world, 1, 1, CONSTRUCTOR, 0)
 		addUnits(world, 101, 150, SOLAR, 0)
-		game.ai.slotTeamID, game.ai.searchRing[1] = 0, 11
-		for _, radii in ipairs({ { 3300, 3600, 3900, 4200 }, { 4500, 4800, 5100 }, { 5400, 5700, 6000 }, { 300 } }) do
-			world.radii = {}
+		game.ai.CountUnits()
+		game.ai.slotTeamID = 0
+		local wasTested, lastDistance = {}, 0
+		-- The 200 places beside the 50 buildings. The list gets shorter, which leaves more queries for tests.
+		for visit, expected in ipairs({ 36, 37, 38, 38, 39, 12 }) do
+			world.tested, world.radii, game.ai.queriesLeft = {}, {}, 1000
 			assert.is_false(game.ai.SimpleBuildOrder(1, SOLAR))
-			assert.are.same(radii, { unpack(world.radii, 1, #radii) })
-			assert.is_true(#world.radii == #radii or radii[1] == 300)
+			assert.are.equal(300, world.radii[1])
+			assert.are.equal(expected, #world.tested)
+			assert.is_true(visit == 6 or #world.radii == 1 and math.abs(game.ai.queriesLeft - 797.5) <= 2.5)
+			for _, place in ipairs(world.tested) do
+				local name = place.x .. ", " .. place.z
+				-- From 8191 on all are as far away as the others.
+				local distance = math.min(math.floor(math.sqrt((place.x - 1000) ^ 2 + (place.z - 1000) ^ 2)), 8191)
+				assert.is_nil(wasTested[name])
+				assert.is_true(distance >= lastDistance)
+				wasTested[name], lastDistance = true, distance
+			end
 		end
 	end)
 
-	it("tries twelve places next to the units that a building is for, before the circles and only once", function()
-		local world, game = newGame({ [0] = "SimpleAI" }, 12)
+	it("begins again when the builder looks for a place for something else", function()
+		local world, game = newGame({ [0] = "SimpleAI" }, math.huge)
+		addUnits(world, 1, 1, CONSTRUCTOR, 0)
+		addUnits(world, 101, 150, SOLAR, 0)
+		game.ai.CountUnits()
+		game.ai.slotTeamID, game.ai.fixedSize[MEX] = 0, { x = 16, z = 16 }
+		game.ai.SimpleBuildOrder(1, SOLAR)
+		local first = world.tested[1]
+		world.tested = {}
+		game.ai.SimpleBuildOrder(1, MEX)
+		assert.are.same(first, world.tested[1])
+	end)
+
+	it("tries the places next to the units that a building is for, before the circles and only once", function()
+		local world, game = newGame({ [0] = "SimpleAI" }, 5)
 		addUnits(world, 1, 1, CONSTRUCTOR, 0)
 		addUnits(world, 101, 101, SOLAR, 0)
 		addUnits(world, 102, 103, SOLAR, 0, 6000)
+		game.ai.CountUnits()
 		game.ai.slotTeamID, game.ai.slotUnits = 0, { 1 }
 		local isOrdered, isPlaced, x = game.ai.SimpleBuildOrder(1, SOLAR, nil, { 102, 103 })
-		assert.are.same({ true, true, world.orders[1].x }, { isOrdered, isPlaced, x })
+		assert.are.same({ true, true, assert(world.orders[1]).x }, { isOrdered, isPlaced, x })
 		assert.is_true(math.abs(assert(x) - 6000) < 200)
 		assert.are.same({}, world.radii)
 
@@ -477,6 +528,7 @@ describe("SimpleAI's budget for a frame", function()
 		local world, game = newGame({ [0] = "SimpleAI" }, 1)
 		addUnits(world, 1, 1, CONSTRUCTOR, 0)
 		addUnits(world, 101, 101, SOLAR, 0)
+		game.ai.CountUnits()
 		game.ai.slotTeamID, game.ai.slotUnits = 0, { 1 }
 		assert.is_true(game.ai.SimpleBuildOrder(1, SOLAR, nil, {}))
 		assert.are.same({ 300 }, world.radii)

@@ -52,13 +52,13 @@ describe("SimpleAI's levels", function()
 		builderIncome = { 5, 8, 5 },
 		overflow = { 0.8, 0.3, 0.3 },
 		factoryIncome = { 25, 12, 8 },
-		pause = { 300, 45, 0 },
+		pause = { 300, 120, 0 },
 		extractors = { 0.25, 1, HUGE },
 		nano = { HUGE, 12, 12 },
 		defence = { 0.6, 0.35, 0.25 },
-		harvest = { 0, 0, 0 },
-		harvestRange = { 0, 0, 0 },
-		storeIncome = { HUGE, HUGE, HUGE },
+		harvest = { 0, 1, 3 },
+		harvestRange = { 0, 1500, 6000 },
+		storeIncome = { 600, 400, 250 },
 	}) do
 		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
 			local rows = loadTeam("SimpleAI").LEVELS
@@ -124,25 +124,25 @@ describe("SimpleAI's levels", function()
 	end)
 
 	it("let no SimpleDefenderAI harvest wrecks, without a change for the teams that share its level", function()
-		for _, name in ipairs({ "easy", "normal", "hard" }) do
+		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
 			local ai = loadTeam("SimpleDefenderAI", name)
-			local row = ai.LEVELS[name]
-			assert.are.equal(0, ai.levelOf[1].harvest)
-			row.harvest = 3
-			ai.SetLevel(1)
-			assert.are.same({ name, 0, 3 }, { ai.levelOf[1].name, ai.levelOf[1].harvest, row.harvest })
+			assert.are.same({ name, 0 }, { ai.levelOf[1].name, ai.levelOf[1].harvest })
+			assert.are.equal(harvest, ai.LEVELS[name].harvest)
 			assert.is_false(ai.harvesting)
+		end
+	end)
+
+	it("let a SimpleConstructorAI harvest like any other team of its level", function()
+		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
+			local ai = loadTeam("SimpleConstructorAI", name)
+			assert.are.equal(harvest, ai.levelOf[1].harvest)
+			assert.are.equal(harvest > 0, ai.harvesting)
 		end
 	end)
 
 	it("tell whether any team harvests, also after an adoption and a release", function()
 		local ai = assert(SimpleAISupport.load({ teams = { [0] = "SimpleAIEasy", [1] = false } }).ai)
 		assert.is_false(ai.harvesting)
-		ai.AdoptTeam(1)
-		assert.is_false(ai.harvesting)
-		ai.ReleaseTeam(1)
-
-		ai.LEVELS.hard.harvest = 3
 		ai.AdoptTeam(1)
 		assert.is_true(ai.harvesting)
 		ai.SetLevel(0) -- the team that does not harvest does not hide the other

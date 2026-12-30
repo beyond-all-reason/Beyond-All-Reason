@@ -29,6 +29,9 @@ return function(ai)
 	-- The first cheap and fast type of a factory is its scout. "explo" are crawling bombs, armed aircraft are bombers.
 	local SCOUT = { MIN_SPEED = 75, MAX_COST = 150, LEFT_OUT = { aa = true, explo = true } }
 
+	-- Beside a fixed type its death blast may do HARMLESS damage: a converter, the weakest neighbour, has 167 health.
+	local GAP = { LEAST = 48, MOST = 192, STEP = 16, HARMLESS = 150 }
+
 	local wind = Game.windMax
 
 	-- manually appoint units to avoid making
@@ -59,8 +62,9 @@ return function(ai)
 	local factoryKind, isAdvancedFactory = ai.factoryKind, ai.isAdvancedFactory
 	local metalCost, energyCost, buildValue = ai.metalCost, ai.energyCost, ai.buildValue
 	local energyOutput, extractorEnergy = ai.energyOutput, ai.extractorEnergy
-	local isTurret, isRadar = ai.isTurret, ai.isRadar
+	local isTurret, isRadar, energyStorageOf = ai.isTurret, ai.isRadar, ai.energyStorageOf
 
+	local isPlainStorage = {} -- the advanced ones count, but cost five times as much and nobody builds them
 	local SimpleGeneratorDefs = {}
 	local SimpleConverterDefs = {}
 	local unitsOfClass = { army = {}, antiAir = {}, resurrector = {} }
@@ -88,6 +92,14 @@ return function(ai)
 		local output = unitDef.energyMake - math.min(unitDef.energyUpkeep, 0) + fromWind
 		output = output + unitDef.tidalGenerator * Game.tidal
 		return output > 0 and output or nil
+	end
+
+	-- From edge to edge. The damage falls in a straight line from the centre of the blast to its edge. Nil for the least gap.
+	local function GapOf(unitDef)
+		local blast = WeaponDefNames[unitDef.deathExplosion] --[[@as table]]
+		local radius = blast.damageAreaOfEffect * (1 - GAP.HARMLESS / blast.damages[0])
+		local gap = math.ceil((radius - math.min(unitDef.xsize, unitDef.zsize) * 4) / GAP.STEP) * GAP.STEP
+		return gap > GAP.LEAST and math.min(gap, GAP.MOST) or nil
 	end
 
 	for unitDefID, unitDef in pairs(UnitDefs) do
@@ -130,6 +142,10 @@ return function(ai)
 		local isWall = unitDef.modCategories.object or unitDef.customParams.objectify
 		threat[unitDefID], targetWorth[unitDefID] = 0, isFixture and not isWall and cost or 0
 		isFixed[unitDefID] = isFixture or nil
+		if isFixture then
+			ai.fixedSize[unitDefID] = { x = unitDef.xsize * 8, z = unitDef.zsize * 8 }
+			ai.gapOf[unitDefID] = GapOf(unitDef)
+		end
 		if unitDef.customParams.iscommander then
 			threat[unitDefID] = COMMANDER_THREAT + math.max(cost - COMMANDER_COST, 0)
 			targetWorth[unitDefID] = WORTH_FACTOR * cost
@@ -254,6 +270,11 @@ return function(ai)
 				isTurret[unitDefID] = true
 			elseif unitDef.isImmobile then
 				isRadar[unitDefID] = unitDef.radarDistance >= RADAR_RANGE or nil
+				-- Others hold much less than they cost.
+				if unitDef.energyStorage > unitDef.energyCost then
+					energyStorageOf[unitDefID] = unitDef.energyStorage
+					isPlainStorage[unitDefID] = (tonumber(unitDef.customParams.techlevel) or 1) < 2 or nil
+				end
 			else
 				SimpleUndefinedUnitDefs[unitDefID] = 1
 				isSupport[unitDefID] = not armed and not unitDef.canFly
@@ -337,7 +358,7 @@ return function(ai)
 				factories = OptionsIn(unitDef, SimpleFactoriesDefs),
 				nanoTurrets = OptionsIn(unitDef, isNanoTurret),
 				radars = OptionsIn(unitDef, isRadar),
-				energyStorages = OptionsIn(unitDef, ai.energyStorageOf),
+				energyStorages = OptionsIn(unitDef, isPlainStorage),
 				army = OptionsIn(unitDef, unitsOfClass.army),
 				antiAirUnits = OptionsIn(unitDef, unitsOfClass.antiAir),
 				resurrectors = OptionsIn(unitDef, unitsOfClass.resurrector),
