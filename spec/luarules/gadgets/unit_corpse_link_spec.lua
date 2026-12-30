@@ -12,6 +12,8 @@ local ITS_OWN_HEAP = 21
 local OLDER_WRECK = 30
 local HEAP_OF_OLDER_WRECK = 31
 
+local SLOW_DEATH_ANIMATION_FRAMES = 120 -- past the 90 frame link timeout, on a frame that drops timed out links
+
 local function loadGadget(world)
 	local env = SpecEnv.new({
 		gadget = {},
@@ -105,6 +107,16 @@ describe("unit_corpse_link", function()
 		gadget:GameFrame(1)
 
 		world.features[ITS_OWN_WRECK] = { defID = WRECK_DEF_ID, x = 255, z = 100 }
+
+		assert.equal(DYING_COMMANDER, getCorpsePriorUnitID(ITS_OWN_WRECK))
+	end)
+
+	it("keeps the link of a unit whose death animation outlasts the link timeout", function()
+		for frame = 1, SLOW_DEATH_ANIMATION_FRAMES do
+			gadget:GameFrame(frame)
+		end
+
+		world.features[ITS_OWN_WRECK] = { defID = WRECK_DEF_ID, x = 100, z = 100 }
 
 		assert.equal(DYING_COMMANDER, getCorpsePriorUnitID(ITS_OWN_WRECK))
 	end)
