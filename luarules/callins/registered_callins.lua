@@ -654,6 +654,7 @@ local function install(handler)
 	handler.RegisterWeaponTarget = registerWeaponTarget
 	handler.DeregisterWeaponTarget = deregisterWeaponTarget
 	handler.RegisterLuaMsg = registerLuaMsg
+	handler.luaMsgReceivers = luaMsgReceivers
 
 	-- Message types need RecvLuaMsg even when no gadget defines it.
 	local holdsCallIn = handler.HoldsCallIn

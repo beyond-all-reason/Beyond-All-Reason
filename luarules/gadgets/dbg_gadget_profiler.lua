@@ -142,6 +142,8 @@ end
 
 local oldUpdateGadgetCallIn
 local hookedUpdateGadgetCallIn
+local oldRegisterLuaMsg
+local hookedRegisterLuaMsg
 
 local hookset = false
 local inHook = false
@@ -201,9 +203,8 @@ else
 end
 
 local gname2name = {}
-Hook = function(gadget, callinName)
+Hook = function(gadget, callinName, realFunc)
 	local gadgetName = gadget.ghInfo.name
-	local realFunc = gadget[callinName]
 
 	if gadgetName == "Gadget Profiler" then
 		return realFunc -- don't profile the profilers callins within synced (nothing to profile!)
@@ -279,8 +280,12 @@ end
 -- Helper for StartHook
 local function AddHook(gadget, callin)
 	if not IsHook(gadget[callin]) then
-		gadget[callin] = Hook(gadget, callin)
+		gadget[callin] = Hook(gadget, callin, gadget[callin])
 	end
+end
+
+local function HookLuaMsg(gadget, messageType, onMessage)
+	return Hook(gadget, "RecvLuaMsg:" .. messageType, onMessage)
 end
 
 local function StartHook()
@@ -310,6 +315,24 @@ local function StartHook()
 	gadgetHandler.UpdateGadgetCallIn = hookedUpdateGadgetCallIn
 
 	ProfilerEcho("hooked UpdateCallin")
+
+	for messageType, receiver in pairs(gadgetHandler.luaMsgReceivers) do
+		receiver.onMessage = HookLuaMsg(receiver.gadget, messageType, receiver.onMessage)
+	end
+
+	ProfilerEcho("hooked all Lua message receivers")
+
+	local registerLuaMsg = gadgetHandler.RegisterLuaMsg
+	oldRegisterLuaMsg = registerLuaMsg
+	hookedRegisterLuaMsg = function(self, g, messageType, onMessage)
+		if hookset then
+			onMessage = HookLuaMsg(g, messageType, onMessage)
+		end
+		return registerLuaMsg(self, g, messageType, onMessage)
+	end
+	gadgetHandler.RegisterLuaMsg = hookedRegisterLuaMsg
+
+	ProfilerEcho("hooked RegisterLuaMsg")
 end
 
 function KillHook()
@@ -340,6 +363,18 @@ function KillHook()
 	end
 
 	ProfilerEcho("unhooked UpdateCallin")
+
+	for _, receiver in pairs(gadgetHandler.luaMsgReceivers) do
+		receiver.onMessage = listOfHooks[receiver.onMessage] or receiver.onMessage
+	end
+
+	ProfilerEcho("unhooked all Lua message receivers")
+
+	if gadgetHandler.RegisterLuaMsg == hookedRegisterLuaMsg then
+		gadgetHandler.RegisterLuaMsg = oldRegisterLuaMsg
+	end
+
+	ProfilerEcho("unhooked RegisterLuaMsg")
 
 	hookset = false
 	inHook = false
