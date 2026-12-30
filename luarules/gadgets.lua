@@ -508,6 +508,7 @@ local projectileDestroyedLists = registered.getLists("ProjectileDestroyed")
 local explosionLists = registered.getLists("Explosion")
 local weaponTargetCheckLists = registered.getLists("AllowWeaponTargetCheck")
 local weaponTargetLists = registered.getLists("AllowWeaponTarget")
+local luaMsgReceivers = registered.luaMsgReceivers
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
@@ -827,6 +828,9 @@ function gadgetHandler:NewGadget()
 	end
 	gh.DeregisterWeaponTarget = function(_, weaponDefID)
 		return self:DeregisterWeaponTarget(gadget, weaponDefID)
+	end
+	gh.RegisterLuaMsg = function(_, messageType, onMessage)
+		return self:RegisterLuaMsg(gadget, messageType, onMessage)
 	end
 	gh.RegisterUnitPreDamagedWeapon = function(_, weaponDefID)
 		return self:RegisterUnitPreDamagedWeapon(gadget, weaponDefID)
@@ -1611,6 +1615,13 @@ function gadgetHandler:RecvLuaMsg(msg, player)
 		return true
 	end
 	tracyZoneBeginN("G:RecvLuaMsg")
+	local separator = string.find(msg, ":", 1, true)
+	local receiver = luaMsgReceivers[separator and string.sub(msg, 1, separator - 1) or msg]
+	if receiver then
+		receiver.onMessage(separator and string.sub(msg, separator + 1) or "", player)
+		tracyZoneEnd()
+		return true
+	end
 	for _, g in ipairs(self.RecvLuaMsgList) do
 		if g:RecvLuaMsg(msg, player) then
 			tracyZoneEnd()

@@ -119,8 +119,10 @@ Look here before writing a helper, a UI element, or a renderer.
   API rather than raw state, and check the entry exists before calling into it.
 - Gadget to widget: the widget registers a function with `widgetHandler:RegisterGlobal`, and the unsynced gadget calls
   `Script.LuaUI.Name(...)` after checking `Script.LuaUI("Name")`. Rules params also work for plain values.
-- Widget to gadget: `Spring.SendLuaRulesMsg`, which goes over the network and into the replay. A widget cannot call a
-  gadget's functions.
+- Widget to gadget: `Spring.SendLuaRulesMsg("type:payload")`, which goes over the network and into the replay. The
+  synced gadget receives that type with `gadgetHandler:RegisterLuaMsg("type", onMessage)`, which calls
+  `onMessage(payload, playerID)`; `gadget:RecvLuaMsg` receives only messages of unregistered types. A widget cannot
+  call a gadget's functions.
 - Widgets persist settings via `widget:GetConfigData()` / `SetConfigData(data)`. Adding a key is safe; renaming or
   repurposing one silently discards existing user config. Never change serialization or persistent shapes silently,
   and say so in the change summary when a behavior change is required.
@@ -158,9 +160,10 @@ Look here before writing a helper, a UI element, or a renderer.
 - Synced code has no `rawget`, `rawset`, `rawequal`, or `collectgarbage`; calling one is an error. Most gadget callins
   run unprotected: an error in one also skips the gadgets after it, and an error in `Initialize` stops LuaRules from
   loading.
-- Treat everything in `gadget:RecvLuaMsg(msg, playerID)` as hostile: any client can send any message. Only `playerID`
-  comes from the engine. Check the sender (`Spring.GetPlayerInfo(playerID, false)` for spectator and team), then the
-  format, the ranges, and whether that team owns the units named, before acting.
+- Treat every Lua rules message as hostile, whether it arrives through `gadgetHandler:RegisterLuaMsg` or
+  `gadget:RecvLuaMsg(msg, playerID)`: any client can send any message. Only `playerID` comes from the engine. Check
+  the sender (`Spring.GetPlayerInfo(playerID, false)` for spectator and team), then the format, the ranges, and
+  whether that team owns the units named, before acting.
 - Unsynced gadgets can read the whole game state. Before one draws something or passes it to LuaUI, check that the
   local player may see it.
 - Do not change networked or game-state semantics unless explicitly requested.
