@@ -250,10 +250,10 @@ local function registerValueValidators(parameterValidators, context)
 		appendResults(results, validateRequiredFields(script, cutscenesSchema.ScriptRequired))
 		if type(script.duration) == "number" and type(script.steps) == "table" then
 			for index, step in pairs(script.steps) do
-				if type(step) == "table" and type(step.at) == "number" and step.at > script.duration then
+				if type(step) == "table" and type(step.timeElapsed) == "number" and step.timeElapsed > script.duration then
 					results[#results + 1] = {
 						message = "Step comes after the script's end, so it never runs",
-						parameterNameSuffix = ".steps[" .. tostring(index) .. "].at",
+						parameterNameSuffix = ".steps[" .. tostring(index) .. "].timeElapsed",
 						isWarning = true,
 					}
 				end
@@ -262,7 +262,7 @@ local function registerValueValidators(parameterValidators, context)
 		return results
 	end
 
-	local function validateStep(step)
+	local function validateCutsceneStep(step)
 		local luaTypeResult = validateTableType(step)
 		if luaTypeResult then
 			return luaTypeResult
@@ -271,7 +271,7 @@ local function registerValueValidators(parameterValidators, context)
 		local results = validateSettingsFields(parameterValidators, step, cutscenesSchema.StepSettings, "step")
 		return appendResults(results, validateRequiredFields(step, cutscenesSchema.StepRequired))
 	end
-	local validateStepList = getListValidator(validateStep)
+	local validateStepList = getListValidator(validateCutsceneStep)
 	parameterValidators[Types.CutsceneSteps] = function(steps)
 		if type(steps) == "table" and not isCompactSequence(steps) then
 			return { { message = "Expected a list of steps without gaps" } }

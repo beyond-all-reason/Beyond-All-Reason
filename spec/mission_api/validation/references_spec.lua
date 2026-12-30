@@ -63,7 +63,7 @@ describe("mission_api.validation.references", function()
 						script = {
 							difficulties = {
 								Easy = { duration = 5 },
-								Hard = { duration = 5, steps = { { at = 1, actions = { "say" } } } },
+								Hard = { duration = 5, steps = { { timeElapsed = 1, actions = { "say" } } } },
 							},
 						},
 					})

@@ -110,7 +110,7 @@ describe("api_missions_triggers loadout names", function()
 				CameraControlChanged = function() end,
 				CameraActionChanged = function() end,
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", { MessageType = "MissionInterfaceEvent", PublishAwaitedKinds = function() end })
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 			:Install(env)
@@ -183,7 +183,7 @@ describe("api_missions_triggers interface events", function()
 				CameraActionChanged = function() end,
 				MessageType = "MissionCameraActionEnded",
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for triggerID, trigger in pairs(triggers) do
@@ -304,7 +304,7 @@ describe("api_missions_triggers area tracking", function()
 				CameraControlChanged = function() end,
 				CameraActionChanged = function() end,
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", { MessageType = "MissionInterfaceEvent", PublishAwaitedKinds = function() end })
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 			:WithModule("AreaTracking", {
@@ -386,7 +386,7 @@ describe("api_missions_triggers campaign AI signals", function()
 				CameraActionChanged = function() end,
 				MessageType = "MissionCameraActionEnded",
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
 			:WithModule("BasePlans", basePlans)
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
@@ -587,7 +587,7 @@ describe("api_missions_triggers event system", function()
 				CameraControlChanged = function() end,
 				CameraActionChanged = function() end,
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", { MessageType = "MissionInterfaceEvent", PublishAwaitedKinds = function() end })
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for triggerID, rawTrigger in pairs(rawTriggers) do
@@ -1464,7 +1464,7 @@ describe("api_missions_triggers camera areas", function()
 				CameraActionChanged = function() end,
 				MessageType = "MissionCameraActionEnded",
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", MissionSpecEnv.include(env, "luarules/mission_api/interface.lua"))
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 		for triggerID, trigger in pairs(triggers) do
@@ -1711,7 +1711,7 @@ describe("api_missions_triggers reclaim income", function()
 				CameraControlChanged = function() end,
 				CameraActionChanged = function() end,
 			})
-			:WithModule("Cutscenes", { CutsceneChanged = function() end })
+			:WithModule("Cutscenes", { CutsceneChanged = function() end, CutsceneTicked = function() end })
 			:WithModule("Interface", { MessageType = "MissionInterfaceEvent", PublishAwaitedKinds = function() end })
 			:WithModule("AiSignals", MissionSpecEnv.include(env, "luarules/mission_api/ai_signals.lua"))
 			:Install(env)

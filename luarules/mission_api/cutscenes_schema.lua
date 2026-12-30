@@ -13,7 +13,7 @@ local scriptSettings = {
 }
 
 local stepSettings = {
-	at = Types.Quantity,
+	timeElapsed = Types.Quantity,
 	actions = Types.ActionIDs,
 }
 
@@ -22,5 +22,5 @@ return {
 	ScriptSettings = scriptSettings,
 	ScriptRequired = { "duration" },
 	StepSettings = stepSettings,
-	StepRequired = { "at", "actions" },
+	StepRequired = { "timeElapsed", "actions" },
 }

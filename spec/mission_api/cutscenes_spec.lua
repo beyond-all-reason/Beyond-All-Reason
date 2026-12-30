@@ -6,18 +6,7 @@ describe("mission_api.cutscenes", function()
 
 	before_each(function()
 		-- Included per test: the module knows what is playing.
-		env = MissionSpecEnv.new({
-			includes = {
-				["luarules/mission_api/action_invoker.lua"] = {
-					Invoke = function(actionID)
-						calls[#calls + 1] = "Run " .. actionID
-						if actionID == "playBriefing" then
-							cutscenes.StartCutscene("briefing")
-						end
-					end,
-				},
-			},
-		})
+		env = MissionSpecEnv.new()
 		cutscenes = MissionSpecEnv.include(env, "luarules/mission_api/cutscenes.lua")
 		calls = {}
 		onVideoFinished = nil
@@ -85,25 +74,6 @@ describe("mission_api.cutscenes", function()
 				briefing = { script = { duration = 2, showRadar = true } },
 				free = { script = { duration = 2, lockInput = false, showRadar = true } },
 				watched = { script = { duration = 2, lockInput = false } },
-				handover = {
-					script = {
-						duration = 2,
-						showRadar = true,
-						steps = { { at = 0, actions = { "playBriefing", "after" } } },
-					},
-				},
-				edge = { script = { duration = 2, showRadar = true, steps = { { at = 2, actions = { "last" } } } } },
-				staged = {
-					script = {
-						duration = 2,
-						showRadar = true,
-						steps = {
-							{ at = 1, actions = { "late" } },
-							{ at = 0, actions = { "first", "second" } },
-							{ at = 1, actions = { "later" } },
-						},
-					},
-				},
 			},
 		}
 		calls = {} -- without the input lock's reset on load
@@ -264,39 +234,61 @@ describe("mission_api.cutscenes", function()
 			assert.is_false(canSkip)
 		end)
 
-		it("runs its steps at 0 s when it starts", function()
-			cutscenes.StartCutscene("staged")
-			assert.are.same({ "playerInputLock 1", "Run first", "Run second" }, calls)
-		end)
+		describe("ticks", function()
+			local ticks
 
-		it("waits for a later step's time", function()
-			cutscenes.StartCutscene("staged")
-			cutscenes.Update(129)
-			assert.are.same({ "playerInputLock 1", "Run first", "Run second" }, calls)
-		end)
+			before_each(function()
+				ticks = {}
+				cutscenes.CutsceneTicked(function(cutsceneID, framesElapsed)
+					ticks[#ticks + 1] = cutsceneID .. " " .. framesElapsed
+				end)
+			end)
 
-		it("runs a later step once its time comes, in list order", function()
-			cutscenes.StartCutscene("staged")
-			cutscenes.Update(130)
-			assert.are.same({ "playerInputLock 1", "Run first", "Run second", "Run late", "Run later" }, calls)
-		end)
+			it("from 0 when it starts", function()
+				cutscenes.StartCutscene("briefing")
+				assert.are.same({ "briefing 0" }, ticks)
+			end)
 
-		it("runs a step at its duration before it ends", function()
-			cutscenes.StartCutscene("edge")
-			cutscenes.Update(160)
-			assert.are.same({ "playerInputLock 1", "Run last", "playerInputLock 0" }, calls)
-		end)
+			it("once for the frame it starts on", function()
+				cutscenes.StartCutscene("briefing")
+				cutscenes.Update(100)
+				assert.are.same({ "briefing 0" }, ticks)
+			end)
 
-		it("drops the steps left when skipped", function()
-			cutscenes.StartCutscene("staged", true)
-			cutscenes.SkipCutscene()
-			cutscenes.Update(130)
-			assert.are.same({ "playerInputLock 1", "Run first", "Run second", "playerInputLock 0" }, calls)
-		end)
+			it("with the frames since its start, up to its last before it ends", function()
+				cutscenes.CutsceneChanged(function(cutsceneID, started)
+					ticks[#ticks + 1] = cutsceneID .. (started and " started" or " ended")
+				end)
+				cutscenes.StartCutscene("briefing")
+				cutscenes.Update(159)
+				cutscenes.Update(160)
+				cutscenes.Update(161)
+				assert.are.same(
+					{ "briefing started", "briefing 0", "briefing 59", "briefing 60", "briefing ended" },
+					ticks
+				)
+			end)
 
-		it("stops its steps when one starts another script", function()
-			cutscenes.StartCutscene("handover")
-			assert.are.same({ "playerInputLock 1", "Run playBriefing" }, calls)
+			it("no more once skipped", function()
+				cutscenes.StartCutscene("briefing", true)
+				cutscenes.SkipCutscene()
+				cutscenes.Update(130)
+				assert.are.same({ "briefing 0" }, ticks)
+			end)
+
+			it("only the last of the scripts one event starts", function()
+				GG["MissionAPI"].Modules.Scheduler.HandleEvent(function()
+					cutscenes.StartCutscene("landing")
+					cutscenes.StartCutscene("briefing")
+				end)
+				assert.are.same({ "briefing 0" }, ticks)
+			end)
+
+			it("not at all for a video", function()
+				cutscenes.StartCutscene("intro")
+				cutscenes.Update(130)
+				assert.are.same({}, ticks)
+			end)
 		end)
 
 		it("reports its start and its end", function()

@@ -553,28 +553,28 @@ describe("mission_api.validation.sections", function()
 			end
 
 			it("passes steps that run the mission's actions", function()
-				V.assertValid(validateScript({ duration = 10, steps = { { at = 2, actions = { "say" } } } }))
+				V.assertValid(validateScript({ duration = 10, steps = { { timeElapsed = 2, actions = { "say" } } } }))
 			end)
 
 			it("reports a step naming an action that does not exist", function()
 				V.assertMessage(
-					validateScript({ duration = 10, steps = { { at = 2, actions = { "nowhere" } } } }),
+					validateScript({ duration = 10, steps = { { timeElapsed = 2, actions = { "nowhere" } } } }),
 					"Invalid actionID: nowhere. Cutscene: scene, Field: script.steps[1].actions[1]"
 				)
 			end)
 
 			it("reports a step without actions", function()
 				V.assertMessage(
-					validateScript({ duration = 10, steps = { { at = 2 } } }),
+					validateScript({ duration = 10, steps = { { timeElapsed = 2 } } }),
 					"Missing required parameter. Cutscene: scene, Field: script.steps[1].actions"
 				)
 			end)
 
 			it("warns about a step after the script's end", function()
-				local result = validateScript({ duration = 10, steps = { { at = 12, actions = { "say" } } } })
+				local result = validateScript({ duration = 10, steps = { { timeElapsed = 12, actions = { "say" } } } })
 				V.assertMessage(
 					result,
-					"Step comes after the script's end, so it never runs. Cutscene: scene, Field: script.steps[1].at"
+					"Step comes after the script's end, so it never runs. Cutscene: scene, Field: script.steps[1].timeElapsed"
 				)
 				assert.is_true(result.ok)
 			end)

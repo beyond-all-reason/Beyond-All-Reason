@@ -208,7 +208,7 @@ local function loadMission()
 		end,
 	}
 	modules.Camera = MissionSpecEnv.include(env, "luarules/mission_api/camera.lua")
-	modules.Cutscenes = { CutsceneChanged = function() end }
+	modules.Cutscenes = { CutsceneChanged = function() end, CutsceneTicked = function() end }
 	modules.CameraAreas = MissionSpecEnv.include(env, "luarules/mission_api/camera_areas.lua")
 	squads = MissionSpecEnv.include(env, "luarules/mission_api/squads.lua")
 	modules.Squads = squads

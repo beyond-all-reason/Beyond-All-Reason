@@ -159,8 +159,9 @@ return {
 - Prefer a callin to a poll. When no callin reports the change, poll at a low rate, as
   `seismic_contacts.lua` does, not every frame.
 - `objectives_loader` converts each objective's condition into a raw trigger, so a new condition
-  type works in objectives without more code. These triggers use IDs that start with `__`, so a
-  mission's trigger IDs never start with `__`.
+  type works in objectives without more code. `cutscenes_loader` does the same for the steps of a
+  cutscene script. These triggers use IDs that start with `__`, so a mission's trigger IDs never
+  start with `__`.
 - A condition that can already be true when its trigger becomes valid, as `CameraShowsArea` is while
   its area is in view, asks `context.IsTriggerValid(condition)` before it fires.
 

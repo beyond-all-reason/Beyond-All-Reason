@@ -2351,6 +2351,20 @@
 					}
 				}
 			},
+			"CutsceneReached": {
+				"name": "",
+				"description": "",
+				"parameters": {
+					"cutsceneID": {
+						"name": "",
+						"description": ""
+					},
+					"timeElapsed": {
+						"name": "",
+						"description": ""
+					}
+				}
+			},
 			"Event": {
 				"name": "",
 				"description": ""
@@ -3255,7 +3269,7 @@
 				"name": "",
 				"description": ""
 			},
-			"at": {
+			"timeElapsed": {
 				"name": "",
 				"description": ""
 			}

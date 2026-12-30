@@ -14,9 +14,9 @@ local cutscenes = {
 		script = {
 			duration = 8,
 			steps = {
-				{ at = 0, actions = { 'messageSceneStart' } },
-				{ at = 3, actions = { 'messageScene3' } },
-				{ at = 6, actions = { 'messageScene6' } },
+				{ timeElapsed = 0, actions = { 'messageSceneStart' } },
+				{ timeElapsed = 3, actions = { 'messageScene3' } },
+				{ timeElapsed = 6, actions = { 'messageScene6' } },
 			},
 		},
 	},
@@ -25,7 +25,7 @@ local cutscenes = {
 			duration = 4,
 			showRadar = true,
 			steps = {
-				{ at = 0, actions = { 'messageBriefing' } },
+				{ timeElapsed = 0, actions = { 'messageBriefing' } },
 			},
 		},
 	},

@@ -39,13 +39,12 @@ local HOLDS = {
 ---@field cutsceneID string
 ---@field skippable boolean
 ---@field holds { pause: boolean?, input: boolean?, radar: boolean? }
+---@field startFrame integer? of a script
 ---@field endFrame integer? of a script; a video ends when its playback does
----@field steps { frame: integer, actions: string[] }[]? of a script
----@field nextStep integer?
 
 local playing ---@type PlayingCutscene?
 local onCutsceneChanged ---@type fun(cutsceneID: string, started: boolean)?
-local actionInvoker
+local onCutsceneTick ---@type fun(cutsceneID: string, framesElapsed: integer)?
 
 ---@param cutscene PlayingCutscene? nil when nothing plays next
 local function setPlaying(cutscene)
@@ -93,38 +92,11 @@ local function startVideo(cutsceneID, videoFile, skippable)
 	end, skippable)
 end
 
-local function framedSteps(steps, startFrame)
-	local framed = {}
-	for index, step in ipairs(steps or {}) do
-		framed[index] = { frame = startFrame + math.ceil(step.at * Game.gameSpeed), actions = step.actions }
+--- Does nothing for a cutscene another one has replaced.
+local function tick(cutscene, frame)
+	if cutscene == playing and onCutsceneTick then
+		onCutsceneTick(cutscene.cutsceneID, frame - cutscene.startFrame)
 	end
-	table.sortStable(framed, function(a, b)
-		if a.frame ~= b.frame then
-			return a.frame < b.frame
-		end
-	end)
-	return framed
-end
-
--- A step that starts another cutscene stops the rest.
-local function runSteps(cutscene, frame)
-	actionInvoker = actionInvoker or VFS.Include("luarules/mission_api/action_invoker.lua")
-	local steps = cutscene.steps
-	while playing == cutscene and cutscene.nextStep <= #steps and steps[cutscene.nextStep].frame <= frame do
-		local step = steps[cutscene.nextStep]
-		cutscene.nextStep = cutscene.nextStep + 1
-		for _, actionID in ipairs(step.actions) do
-			if playing ~= cutscene then
-				return
-			end
-			actionInvoker.Invoke(actionID)
-		end
-	end
-end
-
-local function hasStepDue(cutscene, frame)
-	local step = cutscene.steps[cutscene.nextStep]
-	return step ~= nil and step.frame <= frame
 end
 
 local function startScript(cutsceneID, script, skippable)
@@ -136,13 +108,12 @@ local function startScript(cutsceneID, script, skippable)
 		cutsceneID = cutsceneID,
 		skippable = skippable,
 		holds = { input = script.lockInput ~= false, radar = script.showRadar ~= true },
+		startFrame = frame,
 		endFrame = frame + math.ceil(script.duration * Game.gameSpeed),
-		steps = framedSteps(script.steps, frame),
-		nextStep = 1,
 	}
 	setPlaying(cutscene)
-	-- after the starting trigger's actions, and isolated from them
-	GG["MissionAPI"].Modules.Scheduler.Defer(runSteps, cutscene, frame)
+	-- Deferred, so a cutscene replaced by the same trigger's actions never ticks.
+	GG["MissionAPI"].Modules.Scheduler.Defer(tick, cutscene, frame)
 end
 
 local function startCutscene(cutsceneID, skippable)
@@ -170,8 +141,8 @@ local function update(frame)
 	if not (cutscene and cutscene.endFrame) then
 		return
 	end
-	if hasStepDue(cutscene, frame) then
-		GG["MissionAPI"].Modules.Scheduler.HandleEvent(runSteps, cutscene, frame)
+	if frame > cutscene.startFrame then
+		tick(cutscene, frame)
 	end
 	if frame >= cutscene.endFrame then
 		finishCutscene(cutscene)
@@ -182,9 +153,15 @@ local function cutsceneChanged(callback)
 	onCutsceneChanged = callback
 end
 
+---Calls `callback(cutsceneID, framesElapsed)` on each frame of a script, from 0 to its last.
+local function cutsceneTicked(callback)
+	onCutsceneTick = callback
+end
+
 return {
 	StartCutscene = startCutscene,
 	SkipCutscene = skipCutscene,
 	CutsceneChanged = cutsceneChanged,
+	CutsceneTicked = cutsceneTicked,
 	Update = update,
 }
