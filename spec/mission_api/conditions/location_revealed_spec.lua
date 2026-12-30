@@ -5,11 +5,11 @@ local summarizeSchema = require("mission_api.schema_spec_helper")
 local env = MissionSpecEnv.new()
 
 -- The trigger file reads GG['MissionAPI'].Modules.ParameterTypes and Game.gameSpeed at load,
--- and Spring's LOS inside its GameFrame handler.
+-- and Spring's LOS inside its GameFramePost handler.
 Builders.MissionApi.new():Install()
 
 local locationRevealed = MissionSpecEnv.include(env, "luarules/mission_api/conditions/location_revealed.lua")
-local onGameFrame = Builders.ConditionContext.DispatchedCallins(locationRevealed.callins).GameFrame
+local onGameFramePost = Builders.ConditionContext.DispatchedCallins(locationRevealed.callins).GameFramePost
 
 -- Half a second at the root spec_helper's gameSpeed of 30.
 local CHECK_FRAME = 15
@@ -51,21 +51,21 @@ describe("mission_api.conditions.location_revealed", function()
 	it("fires when the position is in LOS, from one LOS read", function()
 		local context, fired = newContext()
 		inLos = true
-		onGameFrame(newCondition({ position = position, sensorAllianceName = SENSOR_ALLY }), context, CHECK_FRAME)
+		onGameFramePost(newCondition({ position = position, sensorAllianceName = SENSOR_ALLY }), context, CHECK_FRAME)
 		assert.are.equal(1, fired())
 		assert.are.equal(1, #losReads)
 	end)
 
 	it("does not fire while the position is out of LOS", function()
 		local context, fired = newContext()
-		onGameFrame(newCondition({ position = position, sensorAllianceName = SENSOR_ALLY }), context, CHECK_FRAME)
+		onGameFramePost(newCondition({ position = position, sensorAllianceName = SENSOR_ALLY }), context, CHECK_FRAME)
 		assert.are.equal(0, fired())
 		assert.are.equal(1, #losReads)
 	end)
 
 	it("reads LOS at the position for the sensor alliance", function()
 		local context = newContext()
-		onGameFrame(newCondition({ position = position, sensorAllianceName = 1 }), context, CHECK_FRAME)
+		onGameFramePost(newCondition({ position = position, sensorAllianceName = 1 }), context, CHECK_FRAME)
 		assert.are.same({ { x = 1000, y = 50, z = 2000, allyTeamID = 1 } }, losReads)
 	end)
 
@@ -74,7 +74,7 @@ describe("mission_api.conditions.location_revealed", function()
 		inLos = true
 		local condition = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY })
 		for frame = 1, CHECK_FRAME - 1 do
-			onGameFrame(condition, context, frame)
+			onGameFramePost(condition, context, frame)
 		end
 		assert.are.equal(0, #losReads)
 		assert.are.equal(0, fired())
@@ -85,14 +85,14 @@ describe("mission_api.conditions.location_revealed", function()
 		local condition = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY }, { repeating = true })
 
 		inLos = true
-		onGameFrame(condition, context, CHECK_FRAME)
-		onGameFrame(condition, context, 2 * CHECK_FRAME)
+		onGameFramePost(condition, context, CHECK_FRAME)
+		onGameFramePost(condition, context, 2 * CHECK_FRAME)
 		assert.are.equal(1, fired())
 
 		inLos = false
-		onGameFrame(condition, context, 3 * CHECK_FRAME)
+		onGameFramePost(condition, context, 3 * CHECK_FRAME)
 		inLos = true
-		onGameFrame(condition, context, 4 * CHECK_FRAME)
+		onGameFramePost(condition, context, 4 * CHECK_FRAME)
 		assert.are.equal(2, fired())
 	end)
 
@@ -108,10 +108,10 @@ describe("mission_api.conditions.location_revealed", function()
 		local condition = newCondition({ position = position, sensorAllianceName = SENSOR_ALLY })
 		inLos = true
 
-		onGameFrame(condition, context, CHECK_FRAME)
+		onGameFramePost(condition, context, CHECK_FRAME)
 
 		valid = true
-		onGameFrame(condition, context, 2 * CHECK_FRAME)
+		onGameFramePost(condition, context, 2 * CHECK_FRAME)
 		assert.are.equal(1, context.timesFired())
 	end)
 
@@ -121,7 +121,7 @@ describe("mission_api.conditions.location_revealed", function()
 		condition.trigger.triggered = true
 		condition.trigger.repeatCount = 1
 		inLos = true
-		onGameFrame(condition, context, CHECK_FRAME)
+		onGameFramePost(condition, context, CHECK_FRAME)
 		assert.are.equal(1, fired())
 	end)
 end)

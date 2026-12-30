@@ -52,7 +52,7 @@ return {
 		{ name = 'sources', required = false, type = ParameterTypes.ResourceIncomeSources },
 	},
 	callins = {
-		GameFrame = function(condition, context, frameNumber)
+		GameFramePost = function(condition, context, frameNumber)
 			-- Income is accounted once per second.
 			if frameNumber % Game.gameSpeed ~= 0 then
 				return

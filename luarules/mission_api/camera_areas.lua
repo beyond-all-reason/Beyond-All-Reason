@@ -63,17 +63,19 @@ local function isPlaying(playerID)
 	return active and not spectator
 end
 
--- An area stays in view until no player's camera shows it.
+-- An area stays in view until a frame starts while no player's camera shows it.
 local function setInView(view, playerID, inView)
-	local players = view.players
 	if inView then
-		if next(players) == nil then
-			view.since = Spring.GetGameFrame()
-		end
-		players[playerID] = true
+		view.players[playerID] = true
+		view.since = view.since or Spring.GetGameFrame()
 	else
-		players[playerID] = nil
-		if next(players) == nil then
+		view.players[playerID] = nil
+	end
+end
+
+local function endLostViews()
+	for _, view in ipairs(views) do
+		if next(view.players) == nil then
 			view.since = nil
 		end
 	end
@@ -157,6 +159,7 @@ return {
 	Watch = watch,
 	Receive = receive,
 	Update = update,
+	EndLostViews = endLostViews,
 	IsViewPending = isViewPending,
 	SetViewFired = setViewFired,
 }

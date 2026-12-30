@@ -99,10 +99,9 @@ The principle is that a mission responds to the state of the game, not to the or
 callins that reported it. Every condition that receives a callin sees the same game state, and no
 action changes that state until every condition has received the callin.
 
-- The runtime dispatches each callin as a batch. Every condition receives the callin first, and the
-  activated triggers run their actions afterward.
-- Actions can produce further callins and activations. The runtime runs these in later rounds of
-  the same batch and bounds the number of rounds, so a cycle of triggers ends.
+- Conditions are evaluated for every event before any trigger activates.
+- The events one action produces begin evaluation only after all actions in the same round finish.
+- The runtime stops a cycle of triggers after a limited number of rounds.
 - A condition on a quantity uses the quantity's value at the start of a round, never a value
   between two actions, because the intermediate values depend on callin order.
 - A condition responds to the callins that report the change it tests. When no callin reports that
@@ -117,6 +116,8 @@ one mission to the next. Variables let an author store state that the game does 
 parameters, thresholds, and objective fields depend on that state without writing code.
 
 The principle is that every value that reads a variable equals the variable's current value.
+A write to a variable applies immediately to every later action in the same round. Conditions
+respond to it in the next round.
 Conditions and actions receive the value, never the reference.
 
 - Any parameter value, or any part of one, can reference a variable. The runtime resolves

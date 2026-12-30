@@ -85,6 +85,7 @@ end
 -- That same detection level then is used by all remaining triggers in the sweep; so actions
 -- that set LOS bitmasks should not be invoked from same-frame triggers for detection level.
 local resolvedLevels = {}
+local previousLevels = {}
 
 local function levelForAllyTeam(unitID, allyTeamID)
 	local levels = table.ensureTable(resolvedLevels, allyTeamID)
@@ -96,13 +97,15 @@ local function levelForAllyTeam(unitID, allyTeamID)
 	return level
 end
 
-local function update(dirtyUnits, dispatchCallin)
-	for _, levels in pairs(resolvedLevels) do
-		for unitID in pairs(levels) do
+local function update(changedAllyTeamsByUnit, dispatchCallin)
+	for allyTeamID, levels in pairs(resolvedLevels) do
+		local previousLevelByUnit = table.ensureTable(previousLevels, allyTeamID)
+		for unitID, level in pairs(levels) do
+			previousLevelByUnit[unitID] = level
 			levels[unitID] = nil
 		end
 	end
-	dispatchCallin("DetectionUpdate", dirtyUnits)
+	dispatchCallin("DetectionUpdate", changedAllyTeamsByUnit)
 end
 
 ---The level bit a unit currently sits at. Without a sensorAllyTeam, the highest level held
@@ -150,13 +153,42 @@ local function compileLevelMask(sensorTypes)
 	return levelMask
 end
 
+local function getLevelWithoutChange(unitID, changedAllyTeam, ownerAllyTeam)
+	local previousLevelByUnit = previousLevels[changedAllyTeam]
+	local level = previousLevelByUnit and previousLevelByUnit[unitID] or LEVEL_UNSEEN
+	for index = 1, sensorAllyTeamCount do
+		local allyTeamID = sensorAllyTeams[index]
+		if allyTeamID ~= changedAllyTeam and allyTeamID ~= ownerAllyTeam then
+			level = math.max(level, levelForAllyTeam(unitID, allyTeamID))
+		end
+	end
+	return level
+end
+
+local function findSensorAllyTeam(unitID, levelMask, isDetected, changedAllyTeams)
+	local ownerAllyTeam = Spring.GetUnitAllyTeam(unitID)
+	local sensorAllyTeam
+	for index = 1, sensorAllyTeamCount do
+		local allyTeamID = sensorAllyTeams[index]
+		if changedAllyTeams[allyTeamID] and allyTeamID ~= ownerAllyTeam then
+			local levelWithoutChange = getLevelWithoutChange(unitID, allyTeamID, ownerAllyTeam)
+			if (bit_and(levelWithoutChange, levelMask) ~= 0) ~= isDetected then
+				return allyTeamID
+			end
+			sensorAllyTeam = sensorAllyTeam or allyTeamID
+		end
+	end
+	return sensorAllyTeam
+end
+
 ---Build the DetectionUpdate artificial callin for UnitDetected and UnitUndetected.
 ---Each runs the same update on its conditions except for one boolean comparison, and both
 ---share one set of detection levels.
 ---@param fireOnDetection boolean true := rising, false := falling
 ---@param matchesUnit fun(parameters, context, unitID, unitDefID): boolean
 local function newDetectionUpdate(fireOnDetection, matchesUnit)
-	return function(condition, context, dirtyUnits)
+	---@param changedAllyTeamsByUnit table<UnitID, table<AllyTeamID, true?>?>
+	return function(condition, context, changedAllyTeamsByUnit)
 		local parameters = condition.parameters
 		local sensorAllyTeam = parameters.sensorAllianceName
 		local latched = table.ensureTable(latches, condition)
@@ -167,19 +199,21 @@ local function newDetectionUpdate(fireOnDetection, matchesUnit)
 			condition.levelMask = levelMask
 		end
 
-		for unitID in pairs(dirtyUnits) do
+		for unitID, changedAllyTeams in pairs(changedAllyTeamsByUnit) do
 			local levelBit = levelBitOf(unitID, sensorAllyTeam)
 			local isDetected = bit_and(levelBit, levelMask) ~= 0
 
 			if isDetected ~= (latched[unitID] == true) then
 				latched[unitID] = isDetected or nil
-				-- Dying units remain detectable, and unit tracking can change between updates.
+				-- Unit tracking can change between updates.
 				if
 					isDetected == fireOnDetection
-					and Spring.GetUnitIsDead(unitID) == false
 					and matchesUnit(parameters, context, unitID, Spring.GetUnitDefID(unitID))
 				then
-					context.ActivateTrigger(condition)
+					-- Two allyTeams that detect one unit are two events.
+					local allyTeamID = sensorAllyTeam
+						or findSensorAllyTeam(unitID, levelMask, isDetected, changedAllyTeams)
+					context.ActivateTriggerForUnit(condition, unitID, allyTeamID)
 				end
 			end
 		end
@@ -195,10 +229,20 @@ local function clear(condition, unitID)
 	end
 end
 
+local function removeUnitLevels(unitID)
+	for _, levels in pairs(resolvedLevels) do
+		levels[unitID] = nil
+	end
+	for _, levels in pairs(previousLevels) do
+		levels[unitID] = nil
+	end
+end
+
 return {
 	LevelBitOf = levelBitOf,
 	CompileLevelMask = compileLevelMask,
 	NewDetectionUpdate = newDetectionUpdate,
 	Update = update,
 	Clear = clear,
+	RemoveUnitLevels = removeUnitLevels,
 }

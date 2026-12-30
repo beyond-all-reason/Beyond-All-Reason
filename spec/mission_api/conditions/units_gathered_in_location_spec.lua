@@ -8,6 +8,7 @@ local unitTeams, beingBuilt = {}, {}
 ---@type table<integer, boolean?>
 local dead = {}
 local looks = 0
+local frameNumber = 0
 
 -- unit_query captures these at its load.
 local env = MissionSpecEnv.new({
@@ -17,6 +18,9 @@ local env = MissionSpecEnv.new({
 				return nil
 			end
 			return unitTeams[unitID] or 0
+		end,
+		GetUnitIsDead = function(unitID)
+			return dead[unitID] == true
 		end,
 		GetUnitIsBeingBuilt = function(unitID)
 			looks = looks + 1
@@ -31,6 +35,9 @@ local env = MissionSpecEnv.new({
 		GetTeamUnitDefCount = function()
 			return 0
 		end,
+		GetGameFrame = function()
+			return frameNumber
+		end,
 	},
 })
 
@@ -43,7 +50,6 @@ local callins = ConditionContextBuilder.DispatchedCallins(unitsGathered.callins)
 describe("mission_api.conditions.units_gathered_in_location", function()
 	local tracking = GG["MissionAPI"].Modules.Tracking
 	local area = { x = 0, z = 0, radius = 100 }
-	local frameNumber = 0
 
 	before_each(function()
 		unitTeams, beingBuilt, looks, frameNumber = {}, {}, 0, 0
@@ -86,7 +92,7 @@ describe("mission_api.conditions.units_gathered_in_location", function()
 
 	local function frame(condition, context)
 		frameNumber = frameNumber + 1
-		callins.GameFrame(condition, context, frameNumber)
+		callins.GameFramePost(condition, context, frameNumber)
 	end
 
 	it("declares its type and parameters", function()
@@ -152,6 +158,15 @@ describe("mission_api.conditions.units_gathered_in_location", function()
 		callins.UnitDestroyed(condition, context, 102)
 		tracking.UntrackUnitID(102)
 		callins.UnitsLeftArea(condition, context, { 102 })
+		frame(condition, context)
+		assert.are.equal(1, fired())
+	end)
+
+	it("does not wait for a dead unit that still has its name", function()
+		local condition = squadCondition()
+		local context, fired = newContext()
+		callins.UnitsEnteredArea(condition, context, { 100, 101 })
+		dead[102] = true
 		frame(condition, context)
 		assert.are.equal(1, fired())
 	end)

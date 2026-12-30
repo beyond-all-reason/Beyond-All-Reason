@@ -83,6 +83,7 @@ local function processRawTriggers(rawTriggers)
 		}
 		trigger.condition = {
 			trigger = trigger,
+			triggerID = triggerID,
 			type = rawTrigger.type,
 			parameters = copyValue(rawTrigger.parameters),
 			count = copyValue(rawTrigger.count),
@@ -92,6 +93,7 @@ local function processRawTriggers(rawTriggers)
 			-- - `occurrenceCount` tallies event conditions towards their `count`
 			-- - `metricSatisfied` is the activation edge for metric conditions
 			occurrenceCount = 0,
+			triedOccurrenceCount = 0,
 			metricSatisfied = false,
 		}
 

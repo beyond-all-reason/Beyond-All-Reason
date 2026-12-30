@@ -24,10 +24,12 @@ local triggers, conditionTypes, conditionsByType, conditionContext ---@type tabl
 local callins ---@type table
 local needsBuildOwnerMap = false
 local needsBuildStartSet = false
+local inFrameEnd = true
 
-local actionInvoker
 local scheduler ---@type table
 local handleEvent ---@type function
+local prerequisites ---@type table
+local actionInvoker
 local statistics ---@type table
 local countdowns
 local camera ---@type table
@@ -43,7 +45,7 @@ local trackedUnitNames
 local doesUnitHaveName
 local isUnitMatch ---@type function
 local isUnitIncluded ---@type function
-local untrackUnitID
+local untrackUnitID ---@type function
 local doesFeatureHaveName
 local trackFeature ---@type function
 local untrackFeatureID
@@ -66,9 +68,9 @@ local featureReclaimTeam = {}
 local buildPlacements = {}
 local buildFrameOwners = {}
 local constructionStarts = {}
-local detections = {}
+local detections = {} ---@type table<UnitID, table<AllyTeamID, true?>?>
 local detectionCount = 0
-local undetectedUnits = {}
+local undetectedUnits, contactAllyTeams = {}, {}
 local capturedUnits = {}
 
 local pendingConditions = {}
@@ -113,10 +115,8 @@ local function isTriggerValid(trigger)
 		return false
 	end
 
-	for _, prerequisiteTriggerID in pairs(trigger.settings.prerequisites) do
-		if not triggers[prerequisiteTriggerID].triggered then
-			return false
-		end
+	if not prerequisites.ArePrerequisitesMet(trigger) then
+		return false
 	end
 
 	--[[
@@ -134,8 +134,6 @@ local function isTallied(condition)
 	return condition.count ~= nil and condition.count > 1
 end
 
--- The tally runs even while the trigger is blocked by its stage or
--- prerequisites, so what the player already did still counts once it is valid.
 local function tallyOccurrence(condition)
 	if isTallied(condition) then
 		condition.occurrenceCount = condition.occurrenceCount + 1
@@ -144,7 +142,9 @@ end
 
 local function tryActivate(condition)
 	local trigger = condition.trigger
-	tallyOccurrence(condition)
+	if isTallied(condition) then
+		condition.triedOccurrenceCount = math.min(condition.triedOccurrenceCount + 1, condition.occurrenceCount)
+	end
 
 	if not isTriggerValid(trigger) then
 		return false
@@ -152,7 +152,7 @@ local function tryActivate(condition)
 
 	if isTallied(condition) and condition.occurrenceCount < (trigger.repeatCount + 1) * condition.count then
 		if trigger.onProgress then
-			trigger.onProgress(condition.occurrenceCount)
+			trigger.onProgress(condition.triedOccurrenceCount)
 		end
 		return false
 	end
@@ -231,21 +231,54 @@ deferPendingConditions = function()
 	end
 end
 
-local function tryActivateAndNotify(condition, onTryActivate, argument)
+local function tryActivateAndNotify(condition, onTryActivate)
 	local activated = tryActivate(condition)
-	onTryActivate(condition, conditionContext, argument, activated)
+	onTryActivate(condition, conditionContext, activated)
 	return activated
 end
 
 ---Activates the condition's trigger in the next round, and returns nothing.
----A condition that needs the outcome passes onTryActivate(condition, context, argument, activated),
+---A condition that needs the outcome passes onTryActivate(condition, context, activated),
 ---which is called before the trigger's actions run.
-local function deferActivation(condition, onTryActivate, argument)
+local function deferActivation(condition, onTryActivate)
+	tallyOccurrence(condition)
 	if onTryActivate then
-		scheduler.DeferActivation(tryActivateAndNotify, runTrigger, condition, onTryActivate, argument)
+		scheduler.DeferActivation(tryActivateAndNotify, runTrigger, condition, onTryActivate)
 	else
 		scheduler.DeferActivation(tryActivate, runTrigger, condition)
 	end
+end
+
+local function tryActivateForOccurrence(condition, occurrence)
+	local result = occurrence[condition]
+	if result.activated then
+		return false
+	end
+	local cache = scheduler.GetRoundCache("occurrences") ---@as table
+	local roundResult = table_ensure(cache, condition)
+	result.roundResult = roundResult
+	result.activated = tryActivate(condition)
+	roundResult.activated = roundResult.activated or result.activated
+	return result.activated
+end
+
+local function deferActivationForOccurrence(condition, occurrence)
+	local result = occurrence[condition]
+	if not result then
+		result = {}
+		occurrence[condition] = result
+		tallyOccurrence(condition)
+	end
+	local activatedInRound = result.roundResult and result.roundResult.activated
+	if activatedInRound then
+		return
+	end
+	result.isRetried = result.roundResult ~= nil
+	scheduler.DeferActivationForOccurrence(tryActivateForOccurrence, runTrigger, condition, occurrence)
+end
+
+local function isOccurrenceRetried(condition, occurrence)
+	return occurrence[condition].isRetried
 end
 
 ---Compares the metric's net value with its range in the next round.
@@ -290,23 +323,34 @@ local function dispatchCallin(callinName, ...)
 	handleEvent(dispatchToHandlers, handlersByType, ...)
 end
 
-local function dispatchToCondition(callinName, condition, ...)
+local function dispatchToCondition(callinName, eventKey, condition, ...)
 	local handlersByType = callins[callinName]
 	local handler = handlersByType and handlersByType[condition.type]
 	if handler then
-		handleEvent(handler, condition, conditionContext, ...)
+		scheduler.HandleKeyedEvent(eventKey, handler, condition, conditionContext, ...)
 	end
+end
+
+local function getEventKey(prefix, unitID, eventKeySuffix)
+	return prefix .. " " .. unitID .. " " .. eventKeySuffix
 end
 
 -- Location triggers share area tracking's per-frame poll, one per distinct area and team,
 -- and handlers receive only the units that crossed a tracking boundary.
 
+local function dispatchAreaCrossings(callinName, unitIDs, condition)
+	local areaKey = GG["MissionAPI"].Modules.AreaTracking.GetCurrentAreaKey(condition.parameters.area)
+	for _, unitID in ipairs(unitIDs) do
+		dispatchToCondition(callinName, getEventKey(callinName, unitID, areaKey), condition, { unitID })
+	end
+end
+
 local function onUnitsEnteredArea(unitIDs, condition)
-	dispatchToCondition("UnitsEnteredArea", condition, unitIDs)
+	dispatchAreaCrossings("UnitsEnteredArea", unitIDs, condition)
 end
 
 local function onUnitsLeftArea(unitIDs, condition)
-	dispatchToCondition("UnitsLeftArea", condition, unitIDs)
+	dispatchAreaCrossings("UnitsLeftArea", unitIDs, condition)
 end
 
 local function trackUnitsInAreas()
@@ -331,10 +375,23 @@ local function onVariableWritten(key)
 	dispatchCallin("VariableWritten", key)
 end
 
-local function markDetectionDirty(unitID)
+local function markDetectionDirty(unitID, allyTeamID)
+	if Spring.GetUnitIsDead(unitID) ~= false then
+		return
+	end
 	if not detections[unitID] then
-		detections[unitID] = true
+		detections[unitID] = {}
 		detectionCount = detectionCount + 1
+	end
+	detections[unitID][allyTeamID] = true
+end
+
+local function updateUnitDetection(unitID)
+	local changedAllyTeams = detections[unitID]
+	if changedAllyTeams then
+		detections[unitID] = nil
+		detectionCount = detectionCount - 1
+		detectionLevels.Update({ [unitID] = changedAllyTeams }, dispatchCallin)
 	end
 end
 
@@ -393,20 +450,8 @@ local function inFactory(buildeeID)
 	return builder and builder.isFactory
 end
 
--- ConstructionStarted sees a buildee from both UnitCreated and BuildAssisted.
--- Each condition activates its trigger once per buildee, from the callin whose activation goes through first.
-local function claimConstructionStart(buildeeID, condition)
-	local claims = constructionStarts[buildeeID]
-	if claims then
-		claims[condition] = true
-		return
-	end
-	constructionStarts[buildeeID] = { [condition] = true }
-end
-
-local function hasConstructionStarted(buildeeID, condition)
-	local claims = constructionStarts[buildeeID]
-	return claims and claims[condition]
+local function deferActivationForConstructionStart(condition, buildeeID)
+	deferActivationForOccurrence(condition, table_ensure(constructionStarts, buildeeID))
 end
 
 local function addIncomeFromReclaimStep(featureID)
@@ -425,6 +470,19 @@ local function addIncomeFromReclaimStep(featureID)
 	t.energy = (t.energy or 0) + energyBefore - energy
 end
 
+local function advance()
+	scheduler.Run()
+	if Spring.GetGameRulesParam("gamePaused") ~= 1 then
+		scheduler.Wait()
+	end
+end
+
+local function endIdleCameraControl()
+	if not camera.IsCameraActionPlaying() then
+		camera.EndCameraControl()
+	end
+end
+
 ----------------------------------------------------------------
 --- Call-ins:
 ----------------------------------------------------------------
@@ -432,9 +490,16 @@ end
 function gadget:GameStart()
 	dispatchCallin("VariablesInitialized")
 	dispatchCallin("GameStart")
+	advance()
 end
 
 function gadget:GameFrame(frameNumber)
+	if not inFrameEnd then
+		scheduler.Run()
+	end
+	inFrameEnd = false
+	scheduler.Wait()
+
 	-- Displayed countdowns tick together on whole seconds, non-displayed ones
 	-- relative to their creation frame (see Decrement() in countdowns.lua):
 	local endedCountdownIDs, countdownTicks = countdowns.Decrement(frameNumber)
@@ -445,16 +510,17 @@ function gadget:GameFrame(frameNumber)
 		dispatchCallin("CountdownEnded", endedCountdownIDs[i])
 	end
 
-	dispatchCallin("GameFrame", frameNumber)
-
 	if frameNumber % cameraAreasIntervalFrames == 0 then
 		cameraAreas.Update()
 	end
+	cameraAreas.EndLostViews()
+
+	dispatchCallin("GameFrame", frameNumber)
 
 	if frameNumber % seismicIntervalFrames == 0 then
-		local n = seismicContacts.UpdateContacts(undetectedUnits)
+		local n = seismicContacts.UpdateContacts(undetectedUnits, contactAllyTeams)
 		for i = 1, n do
-			markDetectionDirty(undetectedUnits[i])
+			markDetectionDirty(undetectedUnits[i], contactAllyTeams[i])
 		end
 	end
 end
@@ -464,6 +530,8 @@ function gadget:GameFramePost(frameNumber)
 		teamReclaimIncomeSnapshot = teamReclaimIncome
 		teamReclaimIncome = {}
 	end
+
+	dispatchCallin("GameFramePost", frameNumber)
 
 	if detectionCount > 0 then
 		detectionLevels.Update(detections, dispatchCallin)
@@ -482,6 +550,9 @@ function gadget:GameFramePost(frameNumber)
 		end
 		buildPlacements = {}
 	end
+
+	advance()
+	inFrameEnd = true
 end
 
 function gadget:TeamDied(teamID)
@@ -529,6 +600,7 @@ function gadget:AllowUnitTransfer(unitID, unitDefID, oldTeam, newTeam, capture)
 end
 
 local function onUnitTaken(unitID, unitDefID, oldTeam, newTeam)
+	updateUnitDetection(unitID)
 	dispatchCallin("UnitTaken", unitID, unitDefID, oldTeam, newTeam, capturedUnits[unitID] == true)
 
 	local unitDefName = UnitDefs[unitDefID].name
@@ -596,7 +668,9 @@ function gadget:UnitFinished(unitID, unitDefID, unitTeam)
 end
 
 local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+	updateUnitDetection(unitID)
 	dispatchCallin("UnitDestroyed", unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+	detectionLevels.RemoveUnitLevels(unitID)
 
 	local unitDefName = UnitDefs[unitDefID].name
 	local unitNames = trackedUnitNames[unitID] or {}
@@ -611,7 +685,8 @@ local function onUnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attacker
 
 	-- TODO: Will become a general method for informing presentation layer that a unit is gone.
 	GG["MissionAPI"].Modules.UnitMarkers.RemoveUnitMarkers(unitID)
-	removeUnit(unitID)
+	-- Conditions in the same frame still test the dead unit's names.
+	scheduler.DeferFirst(removeUnit, unitID)
 end
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
 	handleEvent(onUnitDestroyed, unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
@@ -700,24 +775,24 @@ function gadget:StockpileChanged(unitID, unitDefID, unitTeam, weaponNum, oldCoun
 end
 
 function gadget:UnitEnteredLos(unitID, unitTeam, losAllyTeamID, unitDefID)
-	markDetectionDirty(unitID)
+	markDetectionDirty(unitID, losAllyTeamID)
 end
 
 function gadget:UnitLeftLos(unitID, unitTeam, losAllyTeamID, unitDefID)
-	markDetectionDirty(unitID)
+	markDetectionDirty(unitID, losAllyTeamID)
 end
 
 function gadget:UnitEnteredRadar(unitID, unitTeam, radarAllyTeamID, unitDefID)
-	markDetectionDirty(unitID)
+	markDetectionDirty(unitID, radarAllyTeamID)
 end
 
 function gadget:UnitLeftRadar(unitID, unitTeam, radarAllyTeamID, unitDefID)
-	markDetectionDirty(unitID)
+	markDetectionDirty(unitID, radarAllyTeamID)
 end
 
 function gadget:UnitSeismicPing(x, y, z, strength, seismicAllyTeamID, unitID, unitDefID)
 	seismicContacts.RecordPing(seismicAllyTeamID, unitID)
-	markDetectionDirty(unitID)
+	markDetectionDirty(unitID, seismicAllyTeamID)
 end
 
 function gadget:FeatureCreated(featureID, allyTeamID)
@@ -744,7 +819,7 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 	dispatchCallin("FeatureDestroyed", featureID, featureDefID, attackerAllyTeamID, reclaimerTeamID, reclaimLeft)
 
 	featureReclaimTeam[featureID] = nil
-	untrackFeatureID(featureID)
+	scheduler.DeferFirst(untrackFeatureID, featureID)
 end
 
 function gadget:RecvLuaMsg(message, playerID)
@@ -757,9 +832,8 @@ function gadget:RecvLuaMsg(message, playerID)
 	local cameraActionID = camera.ReadCameraActionEnded(message, playerID)
 	if cameraActionID then
 		handleEvent(camera.OnCameraActionEnded, cameraActionID)
-		if not camera.IsCameraActionPlaying() then
-			handleEvent(camera.EndCameraControl)
-		end
+		-- A trigger can start another camera action when this one ends.
+		scheduler.DeferLast(endIdleCameraControl)
 		return true
 	end
 
@@ -808,6 +882,15 @@ function gadget:Initialize()
 	cameraAreas = GG["MissionAPI"].Modules.CameraAreas
 	cameraAreasIntervalFrames = cameraAreas.UpdateIntervalFrames
 
+	prerequisites = VFS.Include("luarules/mission_api/prerequisites.lua")
+	prerequisites.Init({
+		triggers = triggers,
+		conditionKinds = GG["MissionAPI"].ConditionDefinitions.Kinds,
+		isTriggerActiveInStage = isTriggerActiveInStage,
+		isMetricSatisfied = isMetricSatisfied,
+		isOccurrenceRetried = isOccurrenceRetried,
+	})
+
 	statistics = VFS.Include("luarules/mission_api/statistics.lua")
 	statistics.Init({
 		processConditionsOfType = processConditionsOfType,
@@ -831,6 +914,7 @@ function gadget:Initialize()
 
 	GG["MissionAPI"].Modules.Variables.VariableWritten(onVariableWritten)
 	GG["MissionAPI"].Modules.Stages.StageChanged(deferPendingConditions)
+	scheduler.RoundStarted(deferPendingConditions)
 
 	camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
@@ -839,6 +923,15 @@ function gadget:Initialize()
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
+		ActivateTriggerForUnit = function(condition, unitID, eventKeySuffix, occurrence)
+			local eventKey = getEventKey(condition.type, unitID, eventKeySuffix or "")
+			scheduler.HandleKeyedEvent(
+				eventKey,
+				occurrence and deferActivationForOccurrence or deferActivation,
+				condition,
+				occurrence
+			)
+		end,
 		EvaluateMetric = deferEvaluation,
 		IsTriggerExhausted = function(condition)
 			return isTriggerExhausted(condition.trigger)
@@ -851,8 +944,7 @@ function gadget:Initialize()
 		DoesFeatureHaveName = doesFeatureHaveName,
 		IsBuildFrameOwner = isBuildFrameOwner,
 		InFactory = inFactory,
-		ClaimConstructionStart = claimConstructionStart,
-		HasConstructionStarted = hasConstructionStarted,
+		ActivateTriggerOncePerBuildee = deferActivationForConstructionStart,
 		WasUnderConstruction = wasUnderConstruction,
 		IsFeatureInArea = isFeatureInArea,
 		ConstructionState = constructionState,

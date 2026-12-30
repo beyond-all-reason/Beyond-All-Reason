@@ -67,6 +67,9 @@ Much of the advice below is from prior code review and may save you significant 
 - A module leaves its state consistent after every call. A caller never has to finish an operation
   that it started.
 - Modules raise callins, and only `api_missions_triggers.lua` dispatches them.
+- An action changes the mission state immediately. A round runs its triggers in a fixed order, which
+  `scheduler.lua` describes, so each trigger's actions use the changes of the triggers before it.
+  When two triggers set one value, the later trigger's value stays.
 - Code looks up a gadget's `GG` table when it calls the gadget, not when the file loads, because
   specs load every file without those gadgets.
 - `GG['MissionAPIActionHelper']` (`api_missions_action_helpers.lua`) runs behavior that continues
@@ -128,10 +131,14 @@ return {
   existing type, add a parameter to the existing type, or narrow the new type until the two types
   test different facts. Do not add a type that only forwards a callin.
 - Every condition type sets `kind` to `ConditionKinds.Event` or `ConditionKinds.Metric`. An event
-  condition's handler calls `context.ActivateTrigger`, and a metric condition's handler calls
-  `context.EvaluateMetric` with the current value.
+  condition's handler calls `context.ActivateTrigger`, or one of the variants described below, and a
+  metric condition's handler calls `context.EvaluateMetric` with the current value.
 - A callin is what the engine, a gadget, or a Mission API module raises, such as `UnitDestroyed`. To
-  dispatch a callin is to give it to the handler of every condition that listens for it.
+  dispatch a callin is to give it to the handler of every condition that listens for it. An event is
+  something that happens, such as the death of one unit. The scheduler numbers events, so that one
+  event never meets both a trigger's condition and its prerequisite. Each dispatch is one event,
+  unless it runs inside another event. Each unit that enters or leaves an area, or that a poll finds,
+  is a separate event.
 - A handler listens to callins that `api_missions_triggers.lua` already dispatches. A new callin
   needs a gadget callin and a `dispatchCallin` line in that file. The gadget removes some
   expensive callins unless a loaded condition type needs them. When a new condition type handles
@@ -145,10 +152,33 @@ return {
   that unit separate parameters, such as `transportDefName`. FIXME
 - A condition does not run actions, and reads only its parameters and thresholds, never
   `condition.trigger`. `context.ActivateTrigger` defers an activation, and the next round tests
-  whether the trigger's settings and `count` allow it.
+  whether the trigger's settings and `count` allow it. The first round runs at the end of the frame,
+  or immediately while the mission pauses the game.
 - A condition that needs the outcome passes an `onTryActivate` callback, which receives whether the
   trigger activated, and runs before the trigger's actions. A condition that stops work once its
   trigger is exhausted asks `context.IsTriggerExhausted(condition)`.
+- A condition defers an activation for every callin that matches, because any of them can be
+  refused. `context.ActivateTriggerOncePerBuildee` activates the trigger at most once for each
+  buildee.
+- One event activates at most one trigger in a chain of unmet prerequisites, but different events
+  can activate the whole chain in one round. A repeating trigger activates for as many events as it
+  can, and the other events meet its prerequisites. Metrics are exempt, because they use a net value
+  instead of an event. `prerequisites.lua` tests this.
+- A metric in its range whose trigger cannot activate yet is evaluated again in every round, so it
+  can activate in the same round as its prerequisite.
+- `UnitsEnteredArea` and `UnitsLeftArea` handlers receive one unit in each event, and every trigger
+  on the area shares that event.
+- A handler that can find several units in one callin, as a poll can, calls
+  `context.ActivateTriggerForUnit` for each unit, so one unit can meet a prerequisite for another.
+- When one unit can have several events in one poll, as when its progress passes two thresholds, the
+  condition passes an `eventKeySuffix` for each event. Conditions of one type that find the same
+  event pass the same suffix. The suffix for an area is `AreaTracking.GetCurrentAreaKey`.
+- An occurrence that several events or frames share, such as one unit's stay in an area, counts once
+  towards `count`, and activates a trigger at most once. The condition passes the same table for it
+  to `context.ActivateTriggerForUnit` each time.
+- A unit that dies during the frame keeps its names until the frame ends, and a unit that an action
+  destroys keeps them only until its callins return. A condition that looks up units by name, or that
+  stores unit IDs from an earlier callin, skips a unit unless `Spring.GetUnitIsDead` returns false.
 - Conditions read the gadget's state only through `context`, and a module's state through the module.
   Extend `conditionContext` instead of reading gadget locals or storing a copy of the state for each
   condition, and key the state it stores by the condition. A condition that needs shared counters uses
@@ -157,7 +187,9 @@ return {
   callins include movement, completion, `MetaUnitAdded`, and `MetaUnitRemoved`, which run on death
   and on team changes. Test the condition with `repeating` set to true and to false.
 - Prefer a callin to a poll. When no callin reports the change, poll at a low rate, as
-  `seismic_contacts.lua` does, not every frame.
+  `seismic_contacts.lua` does, not every frame. Poll in `GameFramePost`, which reaches
+  conditions after the frame's engine callins. Poll in `GameFrame` only when nothing that the
+  condition tests can change during the frame, as in `CameraShowsArea`.
 - `objectives_loader` converts each objective's condition into a raw trigger, so a new condition
   type works in objectives without more code. These triggers use IDs that start with `__`, so a
   mission's trigger IDs never start with `__`.
@@ -291,7 +323,11 @@ numbers. Review also expects code to choose between `false` and `nil` on purpose
   or action spec asserts its schema this way, which catches a reorder of the positional
   parameters. FIXME: schema and other helpers that compare by name cannot catch reordered params.
 - Test `actionFunction` and `callins.<Name>` directly with a hand-built `trigger` table and a
-  `context` stub (`spec/builders/condition_context_builder.lua`). Never start the gadgets. FIXME
+  `context` stub (`spec/builders/condition_context_builder.lua`). Only `round_order_spec.lua` and the
+  gadgets' specs start a gadget. FIXME
+- Test state that several triggers can change in `round_order_spec.lua` too, with one trigger that
+  changes the state and another that reads it. A spec that calls the module directly cannot test
+  the order in which a round runs its triggers.
 - `conditions_loader_spec.lua` asserts each callin that a condition type listens to. FIXME
 - A bug fix adds a spec that fails without the fix.
 - Each `it` tests one behavior, its description matches its assertions, and a normal case comes

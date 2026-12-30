@@ -69,7 +69,7 @@ describe("mission_api.conditions.stockpile_progress", function()
 	local function poll(condition, context, unitID, progress)
 		progressByUnit[unitID] = progress
 		frame = frame + POLL_FRAMES
-		callins.GameFrame(condition, context, frame)
+		callins.GameFramePost(condition, context, frame)
 	end
 
 	it("declares its type and parameters", function()
@@ -98,9 +98,9 @@ describe("mission_api.conditions.stockpile_progress", function()
 		local condition = newCondition({ progress = 0.5, includeUnit = { unitName = "silo" } })
 		added(condition, context, 100, 1)
 		progressByUnit[100] = 0.6
-		callins.GameFrame(condition, context, POLL_FRAMES - 1)
+		callins.GameFramePost(condition, context, POLL_FRAMES - 1)
 		assert.are.equal(0, fired())
-		callins.GameFrame(condition, context, POLL_FRAMES)
+		callins.GameFramePost(condition, context, POLL_FRAMES)
 		assert.are.equal(1, fired())
 	end)
 
@@ -158,6 +158,33 @@ describe("mission_api.conditions.stockpile_progress", function()
 		added(condition, context, 100, 1)
 		poll(condition, context, 100, 0.6)
 		assert.are.equal(0, fired())
+	end)
+
+	it("fires for the team that a unit leaves before the poll, and not for the team that it joins", function()
+		for _, finishesItem in ipairs({ true, false }) do
+			local oldTeamContext, firedForOldTeam = newContext()
+			local newTeamContext, firedForNewTeam = newContext()
+			local oldTeamCondition = newCondition({ progress = 0.5, includeUnit = { teamName = 1 } })
+			local newTeamCondition = newCondition({ progress = 0.5, includeUnit = { teamName = 2 } })
+			env.Spring.GetUnitTeam = function()
+				return 2
+			end
+			added(oldTeamCondition, oldTeamContext, 100, 1, 0.3)
+			added(newTeamCondition, newTeamContext, 100, 1, 0.3)
+			if finishesItem then
+				completed(oldTeamCondition, oldTeamContext, 100, 1)
+				completed(newTeamCondition, newTeamContext, 100, 1)
+			end
+			progressByUnit[100] = finishesItem and 0.1 or 0.6
+
+			callins.MetaUnitRemoved(oldTeamCondition, oldTeamContext, 100, 1, 1)
+			callins.MetaUnitRemoved(newTeamCondition, newTeamContext, 100, 1, 1)
+			added(oldTeamCondition, oldTeamContext, 100, 1, progressByUnit[100])
+			added(newTeamCondition, newTeamContext, 100, 1, progressByUnit[100])
+			poll(oldTeamCondition, oldTeamContext, 100, progressByUnit[100])
+			poll(newTeamCondition, newTeamContext, 100, progressByUnit[100])
+			assert.are.same({ 1, 0 }, { firedForOldTeam(), firedForNewTeam() })
+		end
 	end)
 
 	it("forgets a unit once it is removed", function()

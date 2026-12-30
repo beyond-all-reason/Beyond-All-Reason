@@ -26,7 +26,7 @@ end
 local function isGathered(parameters, unitIDsInside)
 	local anyWaitedFor = false
 	for _, unitID in ipairs(getIncludedUnits(parameters)) do
-		if not Spring.GetUnitIsBeingBuilt(unitID) then
+		if Spring.GetUnitIsDead(unitID) == false and not Spring.GetUnitIsBeingBuilt(unitID) then
 			if not unitIDsInside[unitID] then
 				return false
 			end
@@ -43,7 +43,7 @@ local function markChanged(context, condition)
 	end
 end
 
-local function onTryActivate(condition, context, frameNumber, activated)
+local function onTryActivate(condition, context, activated)
 	local gathering = context.GatheredUnitsInAreas[condition]
 	if not gathering then
 		return
@@ -53,7 +53,7 @@ local function onTryActivate(condition, context, frameNumber, activated)
 		gathering.changed = false
 		gathering.retryFrame = nil
 	else
-		gathering.retryFrame = frameNumber + RETRY_FRAMES
+		gathering.retryFrame = Spring.GetGameFrame() + RETRY_FRAMES
 	end
 end
 
@@ -70,7 +70,7 @@ return {
 	callins = {
 		-- Looking at the group costs engine calls per unit, so it is done last: only after something
 		-- changed, before this gathering has fired, and not before a refused trigger's retry frame.
-		GameFrame = function(condition, context, frameNumber)
+		GameFramePost = function(condition, context, frameNumber)
 			if context.IsTriggerExhausted(condition) then
 				return
 			end
@@ -86,7 +86,7 @@ return {
 				gathering.changed = false
 				gathering.retryFrame = nil
 			else
-				context.ActivateTrigger(condition, onTryActivate, frameNumber)
+				context.ActivateTrigger(condition, onTryActivate)
 			end
 		end,
 		UnitsEnteredArea = function(condition, context, unitIDs)

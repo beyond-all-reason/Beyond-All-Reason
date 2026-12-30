@@ -172,7 +172,7 @@ describe("mission_api.conditions_loader", function()
 			assert.is_function(C.GameStart[T.MissionStarted])
 			assert.is_function(C.CountdownEnded[T.CountdownFinished])
 			assert.is_function(C.CountdownTick[T.CountdownReached])
-			assert.is_nil(C.GameFrame[T.CountdownFinished])
+			assert.is_nil(C.GameFramePost[T.CountdownFinished])
 
 			-- Campaign AI triggers:
 			assert.is_function(C.BasePlanFinished[T.BasePlanFinished])
@@ -189,27 +189,27 @@ describe("mission_api.conditions_loader", function()
 			-- An area in a player's view is looked at every game frame:
 			assert.is_function(C.GameFrame[T.CameraShowsArea])
 
-			-- GameFrame drives resource triggers:
-			assert.is_function(C.GameFrame[T.ResourceStored])
-			assert.is_function(C.GameFrame[T.ResourceIncome])
-			assert.is_function(C.GameFrame[T.ResourcePull])
+			-- GameFramePost drives resource triggers:
+			assert.is_function(C.GameFramePost[T.ResourceStored])
+			assert.is_function(C.GameFramePost[T.ResourceIncome])
+			assert.is_function(C.GameFramePost[T.ResourcePull])
 
 			-- Area tracking for location triggers:
 			assert.is_function(C.UnitsEnteredArea[T.UnitEnteredLocation])
 			assert.is_function(C.UnitsLeftArea[T.UnitLeftLocation])
 			assert.is_function(C.UnitsEnteredArea[T.UnitDwellLocation])
 			assert.is_function(C.UnitsLeftArea[T.UnitDwellLocation])
-			assert.is_function(C.GameFrame[T.UnitDwellLocation])
-			assert.is_function(C.GameFrame[T.LocationRevealed])
+			assert.is_function(C.GameFramePost[T.UnitDwellLocation])
+			assert.is_function(C.GameFramePost[T.LocationRevealed])
 			assert.is_function(C.UnitsEnteredArea[T.UnitsGatheredInLocation])
 			assert.is_function(C.UnitsLeftArea[T.UnitsGatheredInLocation])
-			assert.is_function(C.GameFrame[T.UnitsGatheredInLocation])
+			assert.is_function(C.GameFramePost[T.UnitsGatheredInLocation])
 			assert.is_function(C.UnitFinished[T.UnitsGatheredInLocation])
 			assert.is_function(C.UnitDestroyed[T.UnitsGatheredInLocation])
 			assert.is_function(C.UnitGiven[T.UnitsGatheredInLocation])
 			assert.is_function(C.UnitsEnteredArea[T.AreaCleared])
 			assert.is_function(C.UnitsLeftArea[T.AreaCleared])
-			assert.is_function(C.GameFrame[T.AreaCleared])
+			assert.is_function(C.GameFramePost[T.AreaCleared])
 			assert.is_function(C.MetaUnitAdded[T.AreaCleared])
 			assert.is_function(C.MetaUnitRemoved[T.AreaCleared])
 

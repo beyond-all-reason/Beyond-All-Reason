@@ -14,7 +14,7 @@ local env = MissionSpecEnv.new()
 MissionApiBuilder.new():Install()
 
 local resourceIncome = MissionSpecEnv.include(env, "luarules/mission_api/conditions/resource_income.lua")
-local onGameFrame = resourceIncome.callins.GameFrame
+local onGameFramePost = resourceIncome.callins.GameFramePost
 
 describe("mission_api.conditions.resource_income", function()
 	before_each(function()
@@ -68,15 +68,15 @@ describe("mission_api.conditions.resource_income", function()
 	it("only samples once per second", function()
 		local context, sampled = newContext()
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(newCondition({ teamName = 0, resource = "metal" }), context, 1)
+		onGameFramePost(newCondition({ teamName = 0, resource = "metal" }), context, 1)
 		assert.are.same({}, sampled())
 	end)
 
 	it("samples the engine's total income for the named resource when no sources are given", function()
 		local context, sampled = newContext()
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(newCondition({ teamName = 0, resource = "metal" }), context, Game.gameSpeed)
-		onGameFrame(newCondition({ teamName = 0, resource = "energy" }), context, Game.gameSpeed)
+		onGameFramePost(newCondition({ teamName = 0, resource = "metal" }), context, Game.gameSpeed)
+		onGameFramePost(newCondition({ teamName = 0, resource = "energy" }), context, Game.gameSpeed)
 		assert.are.same({ 10, 10 }, sampled())
 	end)
 
@@ -94,7 +94,7 @@ describe("mission_api.conditions.resource_income", function()
 			return 10
 		end
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(
+		onGameFramePost(
 			newCondition({ teamName = 0, resource = "metal", sources = { production = true } }),
 			context,
 			Game.gameSpeed
@@ -113,7 +113,7 @@ describe("mission_api.conditions.resource_income", function()
 			return 10
 		end
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(
+		onGameFramePost(
 			newCondition({ teamName = 0, resource = "metal", sources = { extractor = true } }),
 			context,
 			Game.gameSpeed
@@ -124,7 +124,7 @@ describe("mission_api.conditions.resource_income", function()
 	it("filters by source: transfer income from GetTeamResources' received index", function()
 		local context, sampled = newContext()
 		env.Spring.GetTeamResources = resources(10, 20)
-		onGameFrame(
+		onGameFramePost(
 			newCondition({ teamName = 0, resource = "metal", sources = { transfer = true } }),
 			context,
 			Game.gameSpeed
@@ -138,7 +138,7 @@ describe("mission_api.conditions.resource_income", function()
 			return { metal = 7 }
 		end
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(
+		onGameFramePost(
 			newCondition({ teamName = 0, resource = "metal", sources = { reclaim = true } }),
 			context,
 			Game.gameSpeed
@@ -157,7 +157,7 @@ describe("mission_api.conditions.resource_income", function()
 			return 10
 		end
 		env.Spring.GetTeamResources = resources(10)
-		onGameFrame(
+		onGameFramePost(
 			newCondition({ teamName = 0, resource = "energy", sources = { extractor = true } }),
 			context,
 			Game.gameSpeed

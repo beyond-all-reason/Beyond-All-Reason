@@ -58,6 +58,12 @@ local function getAreaKey(area, teamID)
 	return "circle:" .. area.x .. ":" .. area.z .. ":" .. area.radius .. ":" .. teamKey
 end
 
+---Returns the same key for an area's name as for its current shape.
+---@param area table|string a rectangle { x1, z1, x2, z2 }, circle { x, z, radius }, or an area name
+local function getCurrentAreaKey(area)
+	return getAreaKey(areaNames[area] or area)
+end
+
 ---@param area table a rectangle { x1, z1, x2, z2 } or circle { x, z, radius }
 ---@param teamID integer? to track only one team's units
 ---@return integer[] unitIDs with sight units
@@ -211,6 +217,7 @@ local function updateTrackedAreas()
 end
 
 return {
+	GetCurrentAreaKey = getCurrentAreaKey,
 	GetUnitsInArea = getUnitsInArea,
 	TrackUnitsInArea = trackUnitsInArea,
 	StopTrackingUnits = stopTrackingUnits,

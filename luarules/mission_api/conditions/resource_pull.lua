@@ -12,7 +12,7 @@ return {
 		{ name = 'resource', required = true, type = ParameterTypes.Resource },
 	},
 	callins = {
-		GameFrame = function(condition, context, frameNumber)
+		GameFramePost = function(condition, context, frameNumber)
 			-- Pull is evaluated once per second (matches income accounting).
 			if frameNumber % Game.gameSpeed ~= 0 then
 				return

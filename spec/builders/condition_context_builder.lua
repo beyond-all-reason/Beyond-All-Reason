@@ -8,7 +8,9 @@
 -- is also how a test varies an answer part-way through.
 
 ---@class ConditionContextMock
----@field ActivateTrigger fun(condition: table, onTryActivate: function?, argument: any?)
+---@field ActivateTrigger fun(condition: table, onTryActivate: function?)
+---@field ActivateTriggerForUnit fun(condition: table, unitID: number, eventKeySuffix: string?, occurrence: table?)
+---@field ActivateTriggerOncePerBuildee fun(condition: table, buildeeID: number)
 ---@field EvaluateMetric fun(condition: table, value: number)
 ---@field IsTriggerExhausted fun(condition: table): boolean
 ---@field IsTriggerValid fun(condition: table): boolean
@@ -17,8 +19,6 @@
 ---@field DoesFeatureHaveName fun(featureID: number, name: string): boolean
 ---@field IsBuildFrameOwner fun(unbuiltID: number, builderName: string?, builderDefName: string?): boolean
 ---@field InFactory fun(buildeeID: number): boolean
----@field ClaimConstructionStart fun(buildeeID: number, condition: table)
----@field HasConstructionStarted fun(buildeeID: number, condition: table): boolean
 ---@field WasUnderConstruction table<number, boolean>
 ---@field IsFeatureInArea fun(featureID: number, area: table): boolean
 ---@field ConstructionState table
@@ -96,28 +96,44 @@ function TCB:Build()
 	local getActivationResult = asFunction(instance.activationResult)
 	local activateCalls = {}
 	local evaluateCalls = {}
-	-- A copy of `constructionStarts` and its claim and check functions in api_missions_triggers.lua:
-	-- one claim per buildee and condition. The gadget keeps them local, so we cannot grab the real ones;
-	-- keep both of them in step.
 	local constructionStarts = {}
 
 	local context ---@type ConditionContextMock
 
-	local function activateTrigger(condition, onTryActivate, argument)
+	local function activateTrigger(condition, onTryActivate)
 		local activated = getActivationResult(condition)
 		if activated then
 			activateCalls[#activateCalls + 1] = { condition = condition }
 		end
 		if onTryActivate then
-			onTryActivate(condition, context, argument, activated)
+			onTryActivate(condition, context, activated)
 		end
 		return activated
 	end
 
+	local function tryActivateForOccurrence(condition, occurrence)
+		if occurrence[condition] then
+			return false
+		end
+		occurrence[condition] = activateTrigger(condition)
+		return occurrence[condition]
+	end
+
 	context = {
 		-- Activates in the first round, as the triggers gadget's ActivateTrigger does.
-		ActivateTrigger = function(condition, onTryActivate, argument)
-			scheduler.DeferActivation(activateTrigger, function() end, condition, onTryActivate, argument)
+		ActivateTrigger = function(condition, onTryActivate)
+			scheduler.DeferActivation(activateTrigger, function() end, condition, onTryActivate)
+		end,
+		ActivateTriggerForUnit = function(condition, _, _, occurrence)
+			if occurrence then
+				scheduler.DeferActivationForOccurrence(tryActivateForOccurrence, function() end, condition, occurrence)
+			else
+				scheduler.DeferActivation(activateTrigger, function() end, condition)
+			end
+		end,
+		ActivateTriggerOncePerBuildee = function(condition, buildeeID)
+			local start = table.ensureTable(constructionStarts, buildeeID)
+			scheduler.DeferActivationForOccurrence(tryActivateForOccurrence, function() end, condition, start)
 		end,
 		-- Metric conditions only report what they sampled; the gadget compares it
 		-- with the condition's bounds, so the mock records the value and nothing more.
@@ -138,14 +154,6 @@ function TCB:Build()
 		DoesFeatureHaveName = asFunction(true),
 		IsBuildFrameOwner = asFunction(true),
 		InFactory = asFunction(instance.inFactory),
-		ClaimConstructionStart = function(buildeeID, condition)
-			constructionStarts[buildeeID] = constructionStarts[buildeeID] or {}
-			constructionStarts[buildeeID][condition] = true
-		end,
-		HasConstructionStarted = function(buildeeID, condition)
-			local claims = constructionStarts[buildeeID]
-			return claims and claims[condition]
-		end,
 		-- The gadget marks every unit it saw as a nanoframe; an index of nil is a unit
 		-- that was spawned whole, which a spec models by replacing this with {}.
 		WasUnderConstruction = setmetatable({}, {

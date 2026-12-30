@@ -1,17 +1,6 @@
 local ParameterTypes = GG['MissionAPI'].Modules.ParameterTypes.Types
 local ConditionKinds = GG['MissionAPI'].Modules.ConditionKinds
 
-local function onTryActivate(condition, context, unitID, activated)
-	if not activated then
-		return
-	end
-	local dwellingUnits = context.DwellingUnitsInAreas[condition]
-	-- Prevents a second activation for the same unit, unless it left the area before this one went through.
-	if dwellingUnits and dwellingUnits[unitID] ~= nil then
-		dwellingUnits[unitID] = -1
-	end
-end
-
 return {
 	type = 'UnitDwellLocation',
 	kind = ConditionKinds.Event,
@@ -23,7 +12,7 @@ return {
 	},
 	callins = {
 		-- Dwell time starts the frame after entering, so a duration of 0 fires on the first frame.
-		GameFrame = function(condition, context, frameNumber)
+		GameFramePost = function(condition, context, frameNumber)
 			if context.IsTriggerExhausted(condition) then
 				context.DwellingUnitsInAreas[condition] = nil
 				return
@@ -34,10 +23,13 @@ return {
 			end
 
 			local parameters = condition.parameters
-			for unitID, enteredFrame in pairs(dwellingUnits) do
-				if enteredFrame >= 0 and frameNumber > enteredFrame and frameNumber - enteredFrame >= parameters.duration
-					and context.IsUnitIncluded(unitID, parameters) then
-					context.ActivateTrigger(condition, onTryActivate, unitID)
+			local areaKey = GG['MissionAPI'].Modules.AreaTracking.GetCurrentAreaKey(parameters.area)
+			local eventKeySuffix = areaKey .. ' ' .. parameters.duration
+			for unitID, stay in pairs(dwellingUnits) do
+				local enteredFrame = stay.enteredFrame
+				if frameNumber > enteredFrame and frameNumber - enteredFrame >= parameters.duration
+					and context.IsUnitIncluded(unitID, parameters) and Spring.GetUnitIsDead(unitID) == false then
+					context.ActivateTriggerForUnit(condition, unitID, eventKeySuffix, stay)
 				end
 			end
 		end,
@@ -51,7 +43,7 @@ return {
 			for i = 1, #unitIDs do
 				local unitID = unitIDs[i]
 				if context.IsUnitIncluded(unitID, parameters) then
-					dwellingUnits[unitID] = frameNumber
+					dwellingUnits[unitID] = { enteredFrame = frameNumber }
 				end
 			end
 		end,

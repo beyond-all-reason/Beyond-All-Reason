@@ -12,7 +12,7 @@ return {
 		{ name = 'resource', required = true, type = ParameterTypes.Resource },
 	},
 	callins = {
-		GameFrame = function(condition, context)
+		GameFramePost = function(condition, context)
 			local stored = select(CURRENT_RESOURCE_LEVEL_INDEX,
 				Spring.GetTeamResources(condition.parameters.teamName, condition.parameters.resource))
 			context.EvaluateMetric(condition, stored or 0)

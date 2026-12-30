@@ -220,15 +220,15 @@ function MB:WithCurrentStage(stageID)
 	return self
 end
 
-local function loadTrigger(rawTrigger)
-	return conditionsLoader.ProcessRawTriggers({ trigger = rawTrigger }).trigger
+local function loadTrigger(triggerID, rawTrigger)
+	return conditionsLoader.ProcessRawTriggers({ [triggerID] = rawTrigger })[triggerID]
 end
 
 ---@param triggerID string
 ---@param rawTrigger table?
 ---@return MissionApiBuilder
 function MB:WithTrigger(triggerID, rawTrigger)
-	self.triggers[triggerID] = loadTrigger(rawTrigger or {})
+	self.triggers[triggerID] = loadTrigger(triggerID, rawTrigger or {})
 	return self
 end
 
@@ -238,7 +238,7 @@ end
 ---@return MissionApiBuilder
 function MB:WithObjectiveTrigger(objectiveID, rawTrigger)
 	local triggerID = "__objective_" .. objectiveID
-	self.triggers[triggerID] = loadTrigger(rawTrigger or { settings = { active = false } })
+	self.triggers[triggerID] = loadTrigger(triggerID, rawTrigger or { settings = { active = false } })
 	self.objectiveTriggers[objectiveID] = triggerID
 	return self
 end
@@ -494,6 +494,12 @@ function MB:Build(installed)
 	}
 
 	local modules = {
+		AreaTracking = {
+			GetCurrentAreaKey = function()
+				return "area"
+			end,
+			TrackUnitsInArea = function() end,
+		},
 		Tracking = tracking,
 		Loadout = loadout,
 		Orders = missionOrders,
@@ -547,7 +553,7 @@ function MB:Build(installed)
 		Modules = modules,
 		-- Activates in the first round, as the triggers gadget's ActivateTrigger does.
 		ActivateTrigger = function(triggerID)
-			GG["MissionAPI"].Modules.Scheduler.Defer(function()
+			GG["MissionAPI"].Modules.Scheduler.Defer({ triggerID = triggerID }, function()
 				activateTriggerCalls[#activateTriggerCalls + 1] =
 					{ triggerID = triggerID, stageID = GG["MissionAPI"].CurrentStageID }
 			end)

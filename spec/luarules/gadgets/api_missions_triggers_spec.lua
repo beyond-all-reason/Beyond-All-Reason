@@ -41,7 +41,7 @@ local env = MissionSpecEnv.new({
 		RemoveCallIn = function() end,
 		RemoveGadget = function() end,
 	},
-	Game = { squareSize = 8, footprintScale = 2 },
+	Game = { gameSpeed = 30, squareSize = 8, footprintScale = 2 },
 	Spring = {
 		GetGameRulesParam = function(name)
 			return name == "inMission"
@@ -294,6 +294,9 @@ describe("api_missions_triggers area tracking", function()
 			:WithModule("Cutscenes", { CutsceneChanged = function() end })
 			:WithModule("Interface", { PublishAwaitedKinds = function() end })
 			:WithModule("AreaTracking", {
+				GetCurrentAreaKey = function()
+					return "area"
+				end,
 				TrackUnitsInArea = function(area, teamName, key, onUnitsEntered)
 					onUnitsEnteredByArea[area] = function(unitIDs)
 						onUnitsEntered(unitIDs, key)
@@ -453,7 +456,7 @@ describe("api_missions_triggers event system", function()
 	-- TEAM_DIED is an event that activates on TeamDied for its teamID; ATTEMPT is the same, and records the outcome.
 	-- DIED_TEAM_ID is a metric whose value is the ID of the team that died last.
 	local TEAM_DIED, ATTEMPT, VARIABLE_VALUE, DIED_TEAM_ID = 10, 11, 12, 13
-	local missionApi, events, outcomes, arguments, logged ---@type table, string[], boolean[], any[], string[]
+	local missionApi, events, outcomes, logged ---@type table, string[], boolean[], string[]
 
 	local function onTeamDied(condition, context, teamID)
 		if condition.parameters.teamID == teamID then
@@ -465,11 +468,10 @@ describe("api_missions_triggers event system", function()
 	local function onAttemptTeamDied(condition, context, teamID)
 		if condition.parameters.teamID == teamID then
 			events[#events + 1] = "received " .. teamID
-			context.ActivateTrigger(condition, function(_, _, argument, activated)
-				events[#events + 1] = "tried " .. argument
+			context.ActivateTrigger(condition, function(_, _, activated)
+				events[#events + 1] = "tried " .. teamID
 				outcomes[#outcomes + 1] = activated
-				arguments[#arguments + 1] = argument
-			end, teamID)
+			end)
 		end
 	end
 
@@ -477,12 +479,18 @@ describe("api_missions_triggers event system", function()
 		context.EvaluateMetric(condition, teamID)
 	end
 
+	local function endFrame()
+		gadget:GameFramePost(1)
+	end
+
 	local function teamDied(teamID)
 		gadget:TeamDied(teamID)
+		endFrame()
 	end
 
 	local function writeVariable(key, value)
 		missionApi.Modules.Variables.Set(key, value)
+		endFrame()
 	end
 
 	local function activationCount(triggerID)
@@ -528,8 +536,12 @@ describe("api_missions_triggers event system", function()
 					Log = function(label)
 						events[#events + 1] = "ran " .. label
 					end,
-					KillTeam = teamDied,
-					WriteVariable = writeVariable,
+					KillTeam = function(teamID)
+						gadget:TeamDied(teamID)
+					end,
+					WriteVariable = function(key, value)
+						missionApi.Modules.Variables.Set(key, value)
+					end,
 					ChangeStage = function(stageID)
 						missionApi.Modules.Stages.ChangeStage(stageID)
 					end,
@@ -612,7 +624,7 @@ describe("api_missions_triggers event system", function()
 	end
 
 	before_each(function()
-		events, outcomes, arguments, logged = {}, {}, {}, {}
+		events, outcomes, logged = {}, {}, {}
 		env.Spring.Log = function(_, _, message)
 			logged[#logged + 1] = message
 		end
@@ -723,7 +735,6 @@ describe("api_missions_triggers event system", function()
 			teamDied(1)
 
 			assert.are.same({ false, true, false }, outcomes)
-			assert.are.same({ 1, 1, 1 }, arguments)
 		end)
 
 		it("does not activate an inactive trigger", function()
@@ -752,10 +763,36 @@ describe("api_missions_triggers event system", function()
 
 			teamDied(1)
 			missionApi.Modules.Stages.ChangeStage("second")
+			endFrame()
 			assert.are.equal(0, activationCount("inSecond"))
 
 			teamDied(1)
 			assert.are.equal(1, activationCount("inSecond"))
+		end)
+	end)
+
+	describe("frames", function()
+		local function startGatedMission()
+			startMission({
+				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} },
+				gated = {
+					type = TEAM_DIED,
+					parameters = { teamID = 2 },
+					settings = { prerequisites = { "gate" } },
+					actions = {},
+				},
+			})
+		end
+
+		it("activate triggers when they end, with the prerequisites that their events meet", function()
+			startGatedMission()
+			gadget:TeamDied(1)
+			gadget:TeamDied(2)
+			assert.are.equal(0, activationCount("gate"))
+
+			endFrame()
+			assert.are.equal(1, activationCount("gate"))
+			assert.are.equal(1, activationCount("gated"))
 		end)
 	end)
 
@@ -932,16 +969,14 @@ describe("api_missions_triggers event system", function()
 			assert.are.equal(1, activationCount("positive"))
 		end)
 
-		it("does not activate a blocked metric whose value its prerequisite's actions moved out of range", function()
+		it("activates a blocked metric before its prerequisite's actions move the value out of range", function()
 			startMission({
 				gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = { "writeOut" } },
 				positive = variableAtLeast("x", 1, { prerequisites = { "gate" } }),
 			}, { writeOut = write("x", 0) }, { x = 5 })
 
 			teamDied(1)
-			assert.are.equal(0, activationCount("positive"))
 
-			writeVariable("x", 5)
 			assert.are.equal(1, activationCount("positive"))
 		end)
 
@@ -1152,6 +1187,7 @@ describe("api_missions_triggers event system", function()
 				})
 
 				missionApi.Modules.Stages.ChangeStage("second")
+				endFrame()
 
 				assert.are.equal(1, activationCount("inSecond"))
 			end)
@@ -1183,26 +1219,23 @@ describe("api_missions_triggers event system", function()
 				assert.are.equal(1, activationCount("inThird"))
 			end)
 
-			it("activate in the order they were blocked", function()
+			it("all activate when the stage changes", function()
 				local BLOCKED_COUNT = 12
-				local triggers, actions, variables = {}, {}, {}
+				local triggers, variables = {}, {}
 				for i = 1, BLOCKED_COUNT do
-					triggers["blocked" .. i] = variableAtLeast("x" .. i, 1, { stages = { "second" } }, { "log" .. i })
-					actions["log" .. i] = log(tostring(i))
+					triggers["blocked" .. i] = variableAtLeast("x" .. i, 1, { stages = { "second" } })
 					variables["x" .. i] = 0
 				end
-				startInFirstStageUntilTeamDies(2, triggers, actions, variables)
-
-				local blockedOrder = {}
+				startInFirstStageUntilTeamDies(2, triggers, {}, variables)
 				for i = BLOCKED_COUNT, 1, -1 do
 					writeVariable("x" .. i, 5)
-					blockedOrder[#blockedOrder + 1] = "ran " .. i
 				end
-				events = {}
+
 				teamDied(2)
 
-				table.remove(events, 1)
-				assert.are.same(blockedOrder, events)
+				for i = 1, BLOCKED_COUNT do
+					assert.are.equal(1, activationCount("blocked" .. i))
+				end
 			end)
 
 			it("activate once per change into range when they repeat", function()
@@ -1245,9 +1278,11 @@ describe("api_missions_triggers event system", function()
 				})
 
 				missionApi.Modules.Stages.ChangeStage("second")
+				endFrame()
 				assert.are.equal(0, activationCount("inThird"))
 
 				missionApi.Modules.Stages.ChangeStage("third")
+				endFrame()
 				assert.are.equal(1, activationCount("inThird"))
 			end)
 
@@ -1279,27 +1314,23 @@ describe("api_missions_triggers event system", function()
 			end)
 		end)
 
-		it("activates blocked metrics in the order they were blocked", function()
+		it("activates every metric that one prerequisite blocks when it activates", function()
 			local BLOCKED_COUNT = 12
-			local triggers, actions, variables =
-				{ gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} } }, {}, {}
+			local triggers, variables = { gate = { type = TEAM_DIED, parameters = { teamID = 1 }, actions = {} } }, {}
 			for i = 1, BLOCKED_COUNT do
-				triggers["blocked" .. i] = variableAtLeast("x" .. i, 1, { prerequisites = { "gate" } }, { "log" .. i })
-				actions["log" .. i] = log(tostring(i))
+				triggers["blocked" .. i] = variableAtLeast("x" .. i, 1, { prerequisites = { "gate" } })
 				variables["x" .. i] = 0
 			end
-			startMission(triggers, actions, variables)
-
-			local blockedOrder = {}
+			startMission(triggers, {}, variables)
 			for i = BLOCKED_COUNT, 1, -1 do
 				writeVariable("x" .. i, 5)
-				blockedOrder[#blockedOrder + 1] = "ran " .. i
 			end
-			events = {}
+
 			teamDied(1)
 
-			table.remove(events, 1)
-			assert.are.same(blockedOrder, events)
+			for i = 1, BLOCKED_COUNT do
+				assert.are.equal(1, activationCount("blocked" .. i))
+			end
 		end)
 
 		it("activates the other blocked metrics when one of them fails", function()
@@ -1463,6 +1494,7 @@ describe("api_missions_triggers camera areas", function()
 		for frameNumber = currentFrame + 1, toFrame do
 			currentFrame = frameNumber
 			gadget:GameFrame(frameNumber)
+			gadget:GameFramePost(frameNumber)
 		end
 	end
 
@@ -1550,6 +1582,23 @@ describe("api_missions_triggers camera areas", function()
 		assert.are.equal(2, missionApi.Triggers.lookAgain.repeatCount)
 	end)
 
+	it("keeps an area in view when one player's camera leaves it in the frame that another's shows it", function()
+		for _, isOtherPlayerFirst in ipairs({ true, false }) do
+			currentFrame = 0
+			startMission({ lookAgain = showsArea({ area = BASE }, { repeating = true }) })
+			runFrames(15)
+			sendInView(PLAYER_ID, true)
+			runFrames(16)
+			if isOtherPlayerFirst then
+				sendInView(OTHER_PLAYER_ID, true)
+			end
+			sendInView(PLAYER_ID, false)
+			sendInView(OTHER_PLAYER_ID, true)
+			runFrames(17)
+			assert.are.equal(1, missionApi.Triggers.lookAgain.repeatCount)
+		end
+	end)
+
 	it("fires an area already in view once the trigger's prerequisite fires", function()
 		local intro = showsArea({}, { active = false })
 		intro.type = CAMERA_SHOWS_AREA + 1
@@ -1563,6 +1612,28 @@ describe("api_missions_triggers camera areas", function()
 		assert.are.same({}, firedTriggerIDs())
 		missionApi.Triggers.intro.triggered = true
 		runFrames(101)
+		assert.are.same({ "zoomOut" }, firedTriggerIDs())
+	end)
+
+	it("keeps the view for later when a quantity meets the prerequisite only during a frame", function()
+		local intro = showsArea({})
+		intro.type = CAMERA_SHOWS_AREA + 1
+		intro.atLeast = 1
+		startMission({
+			intro = intro,
+			zoomOut = showsArea({ area = BASE }, { prerequisites = { "intro" } }),
+		})
+		runFrames(15)
+		sendInView(PLAYER_ID, true)
+		local introCondition = missionApi.Triggers.intro.condition
+		introCondition.lastValue = 1
+		gadget:GameFrame(16)
+		introCondition.lastValue = 0
+		gadget:GameFramePost(16)
+		assert.are.same({}, firedTriggerIDs())
+
+		missionApi.Triggers.intro.triggered = true
+		runFrames(17)
 		assert.are.same({ "zoomOut" }, firedTriggerIDs())
 	end)
 
@@ -1634,7 +1705,6 @@ describe("api_missions_triggers reclaim income", function()
 
 	local function finishIncomePeriod()
 		triggerGadget:GameFramePost(30)
-		triggerGadget:GameFrame(60)
 	end
 
 	local function income(triggerID)
@@ -1665,7 +1735,7 @@ describe("api_missions_triggers reclaim income", function()
 			:WithConditionDefinitions({
 				Types = { ResourceIncome = RESOURCE_INCOME },
 				Kinds = { [RESOURCE_INCOME] = "metric" },
-				Callins = { GameFrame = { [RESOURCE_INCOME] = resourceIncome.callins.GameFrame } },
+				Callins = { GameFramePost = { [RESOURCE_INCOME] = resourceIncome.callins.GameFramePost } },
 			})
 			:WithActionDefinitions({ Functions = {}, Parameters = {} })
 			:WithTrigger("metal", readsIncome(TEAM_ID, "metal", "reclaim"))
@@ -1743,19 +1813,17 @@ describe("api_missions_triggers reclaim income", function()
 
 	it("keeps production level when the team starts and stops reclaiming", function()
 		engineIncome = 10
-		reclaimStep(TEAM_ID, 30, 15)
-		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
-		triggerGadget:GameFrame(30)
+		triggerGadget:GameFramePost(30)
 		assert.are.equal(10, income("producedMetal"))
 
+		reclaimStep(TEAM_ID, 30, 15)
+		triggerGadget:FeatureBuildStepPost(FEATURE_ID)
 		engineIncome = 40
 		triggerGadget:GameFramePost(30)
-		triggerGadget:GameFrame(60)
 		assert.are.equal(10, income("producedMetal"))
 
 		engineIncome = 10
 		triggerGadget:GameFramePost(60)
-		triggerGadget:GameFrame(90)
 		assert.are.equal(10, income("producedMetal"))
 	end)
 end)

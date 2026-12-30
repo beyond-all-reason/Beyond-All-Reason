@@ -27,7 +27,7 @@ local function countCrossings(threshold, lastProgress, progress, completed)
 	return (lastProgress < threshold and 1 or 0) + (threshold <= progress and 1 or 0)
 end
 
-local function updateUnitProgress(condition, context, unitID, state)
+local function updateUnitProgress(condition, context, unitID, state, unitDefID, unitTeam)
 	local parameters = condition.parameters
 	local _, _, progress = Spring.GetUnitStockpile(unitID)
 	progress = progress or 0
@@ -35,9 +35,9 @@ local function updateUnitProgress(condition, context, unitID, state)
 	state.progress = progress
 	state.completed = false
 
-	if crossingCount > 0 and context.IsUnitIncluded(unitID, parameters) then
-		for _ = 1, crossingCount do
-			context.ActivateTrigger(condition)
+	if crossingCount > 0 and context.IsUnitIncluded(unitID, parameters, unitDefID, unitTeam) then
+		for i = 1, crossingCount do
+			context.ActivateTriggerForUnit(condition, unitID, parameters.progress .. " " .. i)
 		end
 	end
 end
@@ -51,7 +51,7 @@ return {
 		{ name = 'excludeUnit', required = false, type = ParameterTypes.UnitFilters },
 	},
 	callins = {
-		GameFrame = function(condition, context, frameNumber)
+		GameFramePost = function(condition, context, frameNumber)
 			if frameNumber % POLL_FRAMES ~= 0 then
 				return
 			end
@@ -93,9 +93,11 @@ return {
 			getConditionState(context, condition)[unitID] = { progress = progress or 0, completed = false }
 		end,
 
-		MetaUnitRemoved = function(condition, context, unitID)
+		MetaUnitRemoved = function(condition, context, unitID, unitDefID, unitTeam)
 			local unitStates = context.StockpileState[condition]
-			if unitStates then
+			local state = unitStates and unitStates[unitID]
+			if state then
+				updateUnitProgress(condition, context, unitID, state, unitDefID, unitTeam)
 				unitStates[unitID] = nil
 				if next(unitStates) == nil then
 					context.StockpileState[condition] = nil

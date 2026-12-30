@@ -15,19 +15,7 @@ local function matchesBuild(condition, context, unitID, unitDefID, unitTeam, bui
 	return true
 end
 
-local function claimBuildee(condition, context, buildeeID, activated)
-	if activated then
-		context.ClaimConstructionStart(buildeeID, condition)
-	end
-end
-
 -- Activates at most once for each buildee, no matter how many builders work on it.
-local function startConstruction(condition, context, buildeeID)
-	if not context.HasConstructionStarted(buildeeID, condition) then
-		context.ActivateTrigger(condition, claimBuildee, buildeeID)
-	end
-end
-
 return {
 	type = 'ConstructionStarted',
 	kind = ConditionKinds.Event,
@@ -46,14 +34,14 @@ return {
 			if not matchesBuild(condition, context, unitID, unitDefID, unitTeam, builderID) then
 				return
 			end
-			startConstruction(condition, context, unitID)
+			context.ActivateTriggerOncePerBuildee(condition, unitID)
 		end,
 		-- The triggers gadget resolves matching build placements into potential trigger subjects.
 		BuildAssisted = function(condition, context, unitID, unitDefID, unitTeam, builderID)
 			if not matchesBuild(condition, context, unitID, unitDefID, unitTeam, builderID) then
 				return
 			end
-			startConstruction(condition, context, unitID)
+			context.ActivateTriggerOncePerBuildee(condition, unitID)
 		end,
 	},
 }

@@ -150,16 +150,13 @@ describe("mission_api.detection_levels", function()
 			-- Fresh per test: the compiled level mask caches onto the condition it belongs to.
 			condition = TriggerBuilder.new():BuildCondition()
 			context = ConditionContextBuilder.new():Build()
-			env.Spring.GetUnitIsDead = function()
-				return false
-			end
 			env.Spring.GetUnitDefID = function()
 				return 1
 			end
 		end)
 
-		local function sweep(handler, dirtyUnits)
-			DetectionLevels.Update(dirtyUnits, function(_, ...)
+		local function sweep(handler, changedAllyTeamsByUnit)
+			DetectionLevels.Update(changedAllyTeamsByUnit, function(_, ...)
 				handler(condition, context, ...)
 			end)
 		end
@@ -171,52 +168,100 @@ describe("mission_api.detection_levels", function()
 		it("reports a rise once, however many updates repeat it", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 			losStatusByAllyTeam[0] = INLOS
-			sweep(onDetected, { [100] = true })
-			sweep(onDetected, { [100] = true })
-			sweep(onDetected, { [100] = true })
+			sweep(onDetected, { [100] = { [0] = true } })
+			sweep(onDetected, { [100] = { [0] = true } })
+			sweep(onDetected, { [100] = { [0] = true } })
 			assert.are.equal(1, context.timesFired())
 		end)
 
 		it("reports a fall once, and rearms for the next rise", function()
 			local onUndetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_UNDETECTED, matchesAnything)
 			losStatusByAllyTeam[0] = INLOS
-			sweep(onUndetected, { [100] = true }) -- rises, which this trigger does not report
+			sweep(onUndetected, { [100] = { [0] = true } }) -- rises, which this trigger does not report
 			assert.are.equal(0, context.timesFired())
 
 			losStatusByAllyTeam[0] = nil
-			sweep(onUndetected, { [100] = true })
-			sweep(onUndetected, { [100] = true })
+			sweep(onUndetected, { [100] = { [0] = true } })
+			sweep(onUndetected, { [100] = { [0] = true } })
 			assert.are.equal(1, context.timesFired())
 
 			losStatusByAllyTeam[0] = INLOS
-			sweep(onUndetected, { [100] = true }) -- rearmed: rises again, still unreported
+			sweep(onUndetected, { [100] = { [0] = true } }) -- rearmed: rises again, still unreported
 			losStatusByAllyTeam[0] = nil
-			sweep(onUndetected, { [100] = true })
+			sweep(onUndetected, { [100] = { [0] = true } })
 			assert.are.equal(2, context.timesFired())
+		end)
+
+		it("names the first allyTeam whose change made the unit rise or fall", function()
+			local UNIT_ID, OWNER, GAIA = 100, 0, 2
+			env.Spring.GetAllyTeamList = function()
+				return { OWNER, 1, GAIA, 3, 4 }
+			end
+			env.Spring.GetUnitAllyTeam = function()
+				return OWNER
+			end
+			DetectionLevels = MissionSpecEnv.include(env, "luarules/mission_api/detection_levels.lua")
+
+			local function assertAllyTeam(expected, reportsRise, sensorTypes, statusesBefore, statusesAfter)
+				local reported
+				context.ActivateTriggerForUnit = function(_, _, allyTeamID)
+					reported = allyTeamID
+				end
+				condition = TriggerBuilder.new():WithParameters({ sensorTypes = sensorTypes }):BuildCondition()
+				local onDetectionUpdate = DetectionLevels.NewDetectionUpdate(reportsRise, matchesAnything)
+				local previousStatuses = {}
+				for _, statuses in ipairs({ statusesBefore, statusesAfter }) do
+					local changedAllyTeams = { [OWNER] = true }
+					for _, allyTeamID in ipairs({ 1, 3, 4 }) do
+						changedAllyTeams[allyTeamID] = statuses[allyTeamID] ~= previousStatuses[allyTeamID] or nil
+					end
+					losStatusByAllyTeam, previousStatuses, reported = table.copy(statuses), statuses, nil
+					losStatusByAllyTeam[OWNER] = INLOS
+					sweep(onDetectionUpdate, { [UNIT_ID] = changedAllyTeams })
+				end
+				assert.are.equal(expected, reported)
+				DetectionLevels.RemoveUnitLevels(UNIT_ID)
+			end
+
+			local radar, vision = { radar = true }, { vision = true }
+			assertAllyTeam(3, FIRES_ON_DETECTED, nil, {}, { [3] = INLOS, [4] = INLOS })
+			assertAllyTeam(4, FIRES_ON_DETECTED, vision, {}, { [3] = INRADAR, [4] = INLOS })
+			assertAllyTeam(4, FIRES_ON_DETECTED, radar, { [4] = INLOS }, { [3] = INRADAR, [4] = INRADAR })
+			assertAllyTeam(4, FIRES_ON_UNDETECTED, vision, { [4] = INLOS }, { [3] = INRADAR })
+			assertAllyTeam(3, FIRES_ON_UNDETECTED, vision, { [3] = INLOS, [4] = INRADAR }, { [3] = INRADAR })
+		end)
+
+		it("removes a dead unit's levels, since a new unit can have the same ID", function()
+			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
+			local reported
+			context.ActivateTriggerForUnit = function(_, _, allyTeamID)
+				reported = allyTeamID
+			end
+			condition = TriggerBuilder.new():WithParameters({ sensorTypes = { vision = true } }):BuildCondition()
+			losStatusByAllyTeam[1] = INLOS
+			sweep(onDetected, { [100] = { [1] = true } })
+			sweep(onDetected, { [101] = { [1] = true } })
+			sweep(onDetected, { [100] = { [1] = true } })
+			DetectionLevels.Clear(condition, 100)
+			DetectionLevels.RemoveUnitLevels(100)
+
+			losStatusByAllyTeam[0] = INRADAR
+			sweep(onDetected, { [100] = { [0] = true, [1] = true } })
+			assert.are.equal(1, reported)
 		end)
 
 		it("does not report a fall for a unit that never rose", function()
 			local onUndetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_UNDETECTED, matchesAnything)
-			sweep(onUndetected, { [100] = true })
-			sweep(onUndetected, { [100] = true })
+			sweep(onUndetected, { [100] = { [0] = true } })
+			sweep(onUndetected, { [100] = { [0] = true } })
 			assert.are.equal(0, context.timesFired())
 		end)
 
 		it("holds each unit's edges apart", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 			losStatusByAllyTeam[0] = INLOS
-			sweep(onDetected, { [100] = true, [101] = true })
+			sweep(onDetected, { [100] = { [0] = true }, [101] = { [0] = true } })
 			assert.are.equal(2, context.timesFired())
-		end)
-
-		it("does not report a unit that was dead when its level changed", function()
-			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
-			env.Spring.GetUnitIsDead = function()
-				return true
-			end
-			losStatusByAllyTeam[0] = INLOS
-			sweep(onDetected, { [100] = true })
-			assert.are.equal(0, context.timesFired())
 		end)
 
 		it("does not report a unit its own filters reject", function()
@@ -224,17 +269,17 @@ describe("mission_api.detection_levels", function()
 				return false
 			end)
 			losStatusByAllyTeam[0] = INLOS
-			sweep(onDetected, { [100] = true })
+			sweep(onDetected, { [100] = { [0] = true } })
 			assert.are.equal(0, context.timesFired())
 		end)
 
 		it("forgets a unit without reporting, since death is not a loss of detection", function()
 			local onUndetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_UNDETECTED, matchesAnything)
 			losStatusByAllyTeam[0] = INLOS
-			sweep(onUndetected, { [100] = true })
+			sweep(onUndetected, { [100] = { [0] = true } })
 			DetectionLevels.Clear(condition, 100) -- called in UnitDestroyed
 			losStatusByAllyTeam[0] = nil
-			sweep(onUndetected, { [100] = true })
+			sweep(onUndetected, { [100] = { [0] = true } })
 			assert.are.equal(0, context.timesFired())
 		end)
 	end)
@@ -250,9 +295,6 @@ describe("mission_api.detection_levels", function()
 
 		before_each(function()
 			context = ConditionContextBuilder.new():Build()
-			env.Spring.GetUnitIsDead = function()
-				return false
-			end
 			env.Spring.GetUnitDefID = function()
 				return 1
 			end
@@ -278,7 +320,7 @@ describe("mission_api.detection_levels", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 			local onUndetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_UNDETECTED, matchesAnything)
 
-			DetectionLevels.Update({ [100] = true }, function(_, ...)
+			DetectionLevels.Update({ [100] = { [0] = true } }, function(_, ...)
 				onDetected(newCondition(), context, ...)
 				onUndetected(newCondition(), context, ...)
 			end)
@@ -290,7 +332,7 @@ describe("mission_api.detection_levels", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 
 			for _ = 1, 2 do
-				DetectionLevels.Update({ [100] = true }, function(_, ...)
+				DetectionLevels.Update({ [100] = { [0] = true } }, function(_, ...)
 					onDetected(newCondition(), context, ...)
 				end)
 			end
@@ -302,7 +344,7 @@ describe("mission_api.detection_levels", function()
 		it("shares a named sensorAllianceName with the conditions that name none", function()
 			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
 
-			DetectionLevels.Update({ [100] = true }, function(_, ...)
+			DetectionLevels.Update({ [100] = { [0] = true } }, function(_, ...)
 				onDetected(newCondition({ sensorAllianceName = 0 }), context, ...)
 				onDetected(newCondition(), context, ...)
 			end)
@@ -311,11 +353,11 @@ describe("mission_api.detection_levels", function()
 		end)
 
 		it("stops looking once a level cannot be outranked", function()
-			local onDetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_DETECTED, matchesAnything)
+			local onUndetected = DetectionLevels.NewDetectionUpdate(FIRES_ON_UNDETECTED, matchesAnything)
 			losStatusByAllyTeam[0] = INLOS
 
-			DetectionLevels.Update({ [100] = true }, function(_, ...)
-				onDetected(newCondition(), context, ...)
+			DetectionLevels.Update({ [100] = { [0] = true } }, function(_, ...)
+				onUndetected(newCondition(), context, ...)
 			end)
 
 			assert.are.equal(1, losStateReads)

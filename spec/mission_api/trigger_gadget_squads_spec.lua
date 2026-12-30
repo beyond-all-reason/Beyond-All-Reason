@@ -78,7 +78,7 @@ local function sendOverNetwork(message)
 	network.inFlight[#network.inFlight + 1] = { message = message, deliveryFrame = deliveryFrame }
 end
 
----Moves to the next frame, delivering the messages that reach every client before it.
+---Runs the next frame to its end, delivering the messages that reach every client before it.
 local function runFrame()
 	network.frame = network.frame + 1
 	local arriving = network.inFlight
@@ -90,6 +90,7 @@ local function runFrame()
 			network.inFlight[#network.inFlight + 1] = packet
 		end
 	end
+	triggersGadget:GameFramePost(network.frame)
 end
 
 local function runFrames(count)
@@ -266,6 +267,7 @@ end
 local function runMissionAction(step)
 	actions.mission = step
 	GG["MissionAPI"].ActivateTrigger("mission")
+	triggersGadget:GameFramePost(network.frame)
 end
 
 local function isAssembled(squadName)
