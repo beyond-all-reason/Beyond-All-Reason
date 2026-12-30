@@ -43,8 +43,10 @@ if gadgetHandler:IsSyncedCode() then
 		-- Turn this abomination string into an actual number
 		FakeRandomSeed = tonumber(FakeRandomSeed)
 
-		-- Use this number as math.random seed
-		math.randomseed(FakeRandomSeed)
+		-- A loaded save has a new gameID; preserve its restored synced RNG state.
+		if Spring.GetGameFrame() <= 0 then
+			math.randomseed(FakeRandomSeed)
+		end
 
 		-- Voilà, now it's actually random! Somehow.
 		-- Feel free to refactor this with less insanity.
