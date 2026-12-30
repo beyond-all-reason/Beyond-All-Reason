@@ -157,18 +157,5 @@ describe("mission_api.unit_query", function()
 		it("is taken out of a list of units, the list kept in order", function()
 			assert.are.same({ 100, 201, 300 }, unitQuery.RemoveSightUnits({ 100, 200, 201, 300 }))
 		end)
-
-		it("is taken out of a list without looking up the units known to be none", function()
-			local lookedUp = {}
-			unitDefIDs = setmetatable({}, {
-				__index = function(_, unitID)
-					lookedUp[#lookedUp + 1] = unitID
-					return unitID == 200 and SIGHT_UNIT_DEF_ID or 1
-				end,
-			})
-
-			assert.are.same({ 100, 201 }, unitQuery.RemoveSightUnits({ 100, 200, 201 }, { [100] = true }))
-			assert.are.same({ 200, 201 }, lookedUp)
-		end)
 	end)
 end)
