@@ -171,8 +171,10 @@ end
 
 local function runTrigger(condition)
 	local trigger = condition.trigger
-	trigger.triggered = true
-	deferPendingConditions()
+	if not trigger.triggered then
+		trigger.triggered = true
+		deferPendingConditions()
+	end
 	if not trigger.onActivate then
 		for _, actionID in ipairs(trigger.actions) do
 			actionInvoker.Invoke(actionID)
