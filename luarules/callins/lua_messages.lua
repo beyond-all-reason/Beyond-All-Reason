@@ -4,8 +4,9 @@
 --  file:    lua_messages.lua
 --  brief:   sends each Lua rules message to the gadget that registered its type
 --
---  A message is "type:payload", or only a type. Each type has one receiver, and
---  its messages do not reach gadget:RecvLuaMsg.
+--  A message is "type:payload" or only "type". Each type has a single receiver.
+--  If the type is registered with an auth token, senders put the token directly
+--  after the type: "type<authToken>:payload" or "type<authToken>".
 
 local SEPARATOR = ":"
 
@@ -20,7 +21,6 @@ local isSynced = Script.GetSynced()
 ---@field onMessage fun(payload: string, playerID: integer)
 
 local luaMsgReceivers = {} ---@type table<string, LuaMsgReceiver?>
-
 local function removeLuaMsgReceivers(gadget)
 	for typeWithToken, receiver in pairs(luaMsgReceivers) do
 		if receiver.gadget == gadget then
@@ -32,8 +32,8 @@ end
 --------------------------------------------------------------------------------
 --  Exports  -------------------------------------------------------------------
 
----Receives every Lua rules message of one type, until the gadget is removed.
----Gadgets can register only from gadget:Initialize onward, so registering fails while the gadget loads.
+---Receives every Luarules message of a given type, until the gadget is removed.
+---Gadgets can register from gadget:Initialize onward; registering fails while the gadget loads.
 ---@param gadget table
 ---@param messageType string
 ---@param onMessage fun(payload: string, playerID: integer)
@@ -91,7 +91,7 @@ local function install(handler)
 	handler.RegisterLuaMsg = registerLuaMsg
 	handler.luaMsgReceivers = luaMsgReceivers
 
-	-- Message types need RecvLuaMsg even when no gadget defines it.
+	-- Typed messages need RecvLuaMsg even when no gadget defines it.
 	local holdsCallIn = handler.HoldsCallIn
 	function handler:HoldsCallIn(listName)
 		if listName == "RecvLuaMsgList" and next(luaMsgReceivers) ~= nil then
