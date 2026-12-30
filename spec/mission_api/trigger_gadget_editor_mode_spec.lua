@@ -141,6 +141,14 @@ end
 
 local function sendEditorMode(word, playerID)
 	editorModeAction("editormode", "editormode " .. word, { word }, playerID or PLAYER_ID)
+	gadget:GameFramePost(1)
+end
+
+-- The mission's units and stage come first; what they activate has no order of its own.
+local function assertStartedWith(expected)
+	assert.are.equal("loadout", table.remove(ran, 1))
+	table.sort(ran)
+	assert.are.same(expected, ran)
 end
 
 local function startGame()
@@ -167,11 +175,7 @@ describe("mission_api trigger gadget editor mode", function()
 		addUnit(2)
 		sendEditorMode("off")
 
-		assert.are.equal("loadout", table.remove(ran, 1))
-		assert.are.equal("entered", table.remove(ran))
-		assert.are.equal("started", table.remove(ran))
-		table.sort(ran)
-		assert.are.same({ "firstStage", "twoOwned" }, ran)
+		assertStartedWith({ "entered", "firstStage", "started", "twoOwned" })
 		assert.are.equal(0, rulesParams.missionEditorMode)
 	end)
 
@@ -192,7 +196,7 @@ describe("mission_api trigger gadget editor mode", function()
 		assert.are.same({}, ran)
 
 		sendEditorMode("off")
-		assert.are.same({ "loadout", "firstStage", "started", "entered" }, ran)
+		assertStartedWith({ "entered", "firstStage", "started" })
 	end)
 
 	it("keeps a started mission running over a reload", function()

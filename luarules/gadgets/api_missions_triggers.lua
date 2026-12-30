@@ -801,8 +801,11 @@ local function leaveEditorMode()
 	handleEvent(function()
 		for _, unitID in ipairs(Spring.GetAllUnits()) do
 			if Spring.GetUnitIsDead(unitID) == false then
-				onMetaUnitAdded(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
-				markDetectionDirty(unitID)
+				local unitDefID, teamID = Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID)
+				onMetaUnitAdded(unitID, unitDefID, teamID)
+				for _, allyTeamID in ipairs(Spring.GetAllyTeamList()) do
+					gadget:UnitEnteredLos(unitID, teamID, allyTeamID, unitDefID)
+				end
 			end
 		end
 		if gamePreloaded then
@@ -836,6 +839,14 @@ local function enterEditorMode()
 	gameStarted = gamePreloaded
 	Spring.SetGameRulesParam(RULESPARAM_EDITOR_MODE, 1)
 	gadgetHandler:AddChatAction(CHAT_ACTION_EDITOR_MODE, editorModeCommand, "off: start the mission")
+end
+
+local function startListening()
+	if isInEditorMode() then
+		enterEditorMode()
+	else
+		trackUnitsInAreas()
+	end
 end
 
 function gadget:Initialize()
@@ -985,11 +996,7 @@ function gadget:Initialize()
 		end
 	end
 
-	if isInEditorMode() then
-		enterEditorMode()
-	else
-		trackUnitsInAreas()
-	end
+	startListening()
 end
 
 function gadget:Shutdown()
