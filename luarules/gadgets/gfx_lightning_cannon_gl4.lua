@@ -1417,8 +1417,8 @@ local function buildBolts()
 			local age = frame - rec.lastSeenFrame
 			local lifeFrac
 			if age < 1 then
-				-- Live bolts always render at the fade-in / sustain end of life
-				lifeFrac = FADE_IN_END * 0.5
+				-- Live bolts render at full strength: the fade-in is done, the fade-out has not begun
+				lifeFrac = FADE_IN_END
 			else
 				-- Ghost bolts: projectile is gone but we keep rendering the fade-out tail.
 				-- lifeFrac sweeps from sustain through FADE_OUT_START to 1.0 across BOLT_LIFE_FRAMES

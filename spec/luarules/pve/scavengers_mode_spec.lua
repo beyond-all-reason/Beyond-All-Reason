@@ -600,7 +600,7 @@ describe("pve scavenger mode", function()
 		}, effectsSince(effects))
 	end)
 
-	it("leaves a boss alone while it eats, and from the announcement of the meal on", function()
+	it("leaves a boss alone while it eats, burns out or overheats, and from the announcement of the meal on", function()
 		local isBusy = mode.isBusy
 		local unitID = game:createUnit("armpw_scav", 3000, 3000, SCAVS)
 		assert.is_false(isBusy(unitID))
@@ -608,6 +608,9 @@ describe("pve scavenger mode", function()
 			{ { scavboss_eating = 1 }, true },
 			{ { scavboss_eating = 0, scavboss_feed_state = 0 }, false },
 			{ { scavboss_feed_state = 2 }, true },
+			{ { scavboss_venting = 1 }, true },
+			{ { scavboss_venting = 0, scavboss_burnout = 1 }, true },
+			{ { scavboss_venting = 0, scavboss_burnout = 0 }, false },
 		}) do
 			game.units[unitID].rulesParams = case[1]
 			assert.equal(case[2], isBusy(unitID))

@@ -10,7 +10,6 @@ return {
 		{ name = 'excludeUnit', required = false, type = ParameterTypes.UnitFilters },
 	},
 	callins = {
-		-- Every unit is checked before any activation, since an action may change what the next one matches.
 		UnitsEnteredArea = function(condition, context, unitIDs)
 			local parameters = condition.parameters
 			local matchCount = 0

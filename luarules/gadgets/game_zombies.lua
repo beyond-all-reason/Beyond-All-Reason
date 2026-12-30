@@ -206,7 +206,6 @@ local FRAMES = {
 	BUILD_STEP_CHECK = floor(Game.gameSpeed / 2),
 	BUILDER_POLL = floor(Game.gameSpeed / 2),
 	REZ_HIJACK_LEAD = 30,
-	PENDING_DEATH_TIMEOUT = Game.gameSpeed * 3,
 	VANISHED_DEATH_CHECK = 15,
 	ATTACKER_SAMPLE = Game.gameSpeed,
 	UNTAMPERED = -math.huge,
@@ -1658,7 +1657,6 @@ local function recordPendingDeath(unitID, unitDefID, weaponDefID, attackerID)
 		attackerID = attackerID,
 		attackerX = attackerX,
 		attackerZ = attackerZ,
-		timeoutFrame = gameFrame + FRAMES.PENDING_DEATH_TIMEOUT,
 	}
 end
 
@@ -1863,8 +1861,6 @@ local function resolveVanishedDeaths()
 				unitID = unitID,
 				deathData = deathData,
 			}
-		elseif deathData.timeoutFrame < gameFrame then
-			pendingDeaths[unitID] = nil
 		end
 	end
 	table.sort(vanishedEntries, function(firstEntry, secondEntry)

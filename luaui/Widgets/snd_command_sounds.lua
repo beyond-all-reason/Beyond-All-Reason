@@ -37,6 +37,7 @@ local CMD_UNIT_SET_TARGET = GameCMD.UNIT_SET_TARGET
 local CMD_UNIT_SET_TARGET_NO_GROUND = GameCMD.UNIT_SET_TARGET_NO_GROUND
 local CMD_UNIT_SET_TARGET_RECTANGLE = GameCMD.UNIT_SET_TARGET_RECTANGLE
 local CMD_WANT_CLOAK = GameCMD.WANT_CLOAK
+local CMD_INSERT = CMD.INSERT
 
 -- Command sounds are limited by both game frames and by game time
 -- So we reuse the time per frame for when the game is paused:
@@ -117,10 +118,10 @@ local function pickSound(sound)
 	return type(sound) == "string" and sound or sound[math_random(1, #sound)]
 end
 
-local function playCommandSound(cmdID, cmdParams)
+local function playCommandSound(cmdID, state)
 	local soundDef = CommandSoundEffects[cmdID]
-	if cmdID == CMD_WANT_CLOAK and cmdParams and cmdParams[1] ~= nil then
-		soundDef = cmdParams[1] == 1 and soundDef.on or soundDef.off
+	if cmdID == CMD_WANT_CLOAK and state ~= nil then
+		soundDef = state == 1 and soundDef.on or soundDef.off
 	end
 	spPlaySoundFile(soundDef[1], soundDef[2], "ui")
 end
@@ -267,6 +268,11 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 		return
 	end
 
+	local state = cmdParams[1]
+	if cmdID == CMD_INSERT then
+		cmdID, state = cmdParams[2] or cmdID, cmdParams[4]
+	end
+
 	if soundFrame ~= usedFrame and commandSoundCount > 1 then
 		commandSoundCount = commandSoundCount - 1
 
@@ -284,7 +290,7 @@ function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOp
 
 			if soundFrame >= commandUISoundDelayLastFrame + commandUISoundDelayFrames then
 				if CommandSoundEffects[cmdID] then
-					playCommandSound(cmdID, cmdParams)
+					playCommandSound(cmdID, state)
 					commandUISoundDelayLastFrame = getRandomizedSoundFrame()
 					ValidCommandSound = true
 				elseif cmdID < 0 then -- unit build
