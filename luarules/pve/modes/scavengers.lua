@@ -242,5 +242,7 @@ return function(pve)
 	function mode.isBusy(unitID)
 		return GetUnitRulesParam(unitID, "scavboss_eating") == 1
 			or (GetUnitRulesParam(unitID, "scavboss_feed_state") or 0) > 0
+			or GetUnitRulesParam(unitID, "scavboss_venting") == 1
+			or GetUnitRulesParam(unitID, "scavboss_burnout") == 1
 	end
 end

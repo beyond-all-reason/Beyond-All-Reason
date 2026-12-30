@@ -3,6 +3,7 @@ local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 local GADGET_PATH = "luarules/gadgets/ai_simpleai.lua"
 local SLOT_FRAMES = 15
 local ENEMY_TEAM = 20
+local GAIA_TEAM = 21
 
 local COMMANDER, CONSTRUCTOR, FACTORY, TANK = 1, 2, 3, 4
 local MEX, SOLAR, GEO, TIDAL = 5, 6, 7, 8
@@ -13,7 +14,7 @@ local ARTILLERY, SUBMARINE = 23, 28
 local ANTI_AIR, SECOND_ANTI_AIR, THIRD_ANTI_AIR, FLOATING_ANTI_AIR = 24, 25, 26, 27
 
 local CMD = { MOVE = 10, FIGHT = 16, RECLAIM = 90, REPAIR = 40, FIRE_STATE = 45, MOVE_STATE = 50, ATTACK = 20 }
-CMD.STOP, CMD.INSERT, CMD.MANUALFIRE, CMD.DGUN, CMD.REPEAT = 0, 1, 105, 105, 115
+CMD.STOP, CMD.INSERT, CMD.MANUALFIRE, CMD.DGUN, CMD.REPEAT, CMD.WAIT = 0, 1, 105, 105, 115, 5
 CMD.OPT_SHIFT, CMD.OPT_CTRL, CMD.OPT_ALT = 32, 64, 128
 local WANT_CLOAK = 37382
 ---@type table<integer, boolean>
@@ -96,9 +97,18 @@ for i, unitDefID in ipairs({ ANTI_AIR, SECOND_ANTI_AIR, THIRD_ANTI_AIR, FLOATING
 end
 local WEAPON_DEFS = {
 	{ range = 300, reload = 1, interceptor = 0 },
-	{ range = 250, reload = 1, interceptor = 0, manualFire = true },
-	{ range = 9000, reload = 30, interceptor = 0, manualFire = true, stockpile = true, damageAreaOfEffect = 640 },
+	{ range = 250, reload = 1, interceptor = 0, manualFire = true, energyCost = 500 },
+	{
+		range = 9000,
+		reload = 30,
+		interceptor = 0,
+		manualFire = true,
+		stockpile = true,
+		damageAreaOfEffect = 640,
+		energyCost = 0,
+	},
 	{ range = 2000, reload = 1, interceptor = 1, stockpile = true },
+	{ range = 250, reload = 1, interceptor = 0, manualFire = true, energyCost = 0 },
 }
 
 ---@class SimpleAISpecUnit
@@ -115,6 +125,7 @@ local WEAPON_DEFS = {
 ---@field isWorking boolean? builds, repairs or reclaims
 ---@field isDisabled boolean? under construction, paralysed or transported
 ---@field queue integer? units a factory has yet to build
+---@field isPaused boolean? a wait is in front of these units
 ---@field stockpile integer? missiles of a launcher, 1 by default
 ---@field dead boolean? in its death animation
 ---@field health number? of 100
@@ -128,11 +139,24 @@ local WEAPON_DEFS = {
 ---@field aiTeams integer
 ---@field allyTeams table<integer, integer> teamID -> allyTeamID; the AI teams are allies by default
 ---@field humanTeam integer? one of the AI teams that a human plays instead
+---@field nativeAIs table<integer, true> those of the AI teams that an engine AI plays instead
+---@field deadTeam integer?
+---@field singlePlayer boolean
+---@field cheats boolean
+---@field players table<integer, { name: string, team: integer, spectator: boolean?, accountID: integer? }>
+---@field permissions table<string, table<integer|string, boolean>>? permission -> account ID or name, as in _G.permissions
+---@field spawnPoints table<integer, number[]>? teamID -> x, y, z, as in GG.teamStartPoints
+---@field startPosition number[]? what the engine knows as the start position of every team
 ---@field modOptions table
 ---@field luaAI string the AI that plays them
 ---@field metal number share of the storage
 ---@field energy number share of the storage
 ---@field resourcesSet table<string, number> "m" or "e" -> the last amount set, which does not change the shares
+---@field gifts { [1]: integer, [2]: string, [3]: number }[] teamID, "m" or "e" and amount of each time it was set
+---@field callIns table<string, true?> those that the handler calls
+---@field callInChanges { [1]: string, [2]: true? }[] asked for in the running callin, see endCallIn
+---@field echoes string[]
+---@field messages { [1]: integer, [2]: string }[] playerID and text of those to one player
 ---@field groundHeight number
 ---@field minHeight number
 ---@field metalSpots table[]|false false on a metal map
@@ -154,6 +178,7 @@ local WEAPON_DEFS = {
 ---@field visits table<integer, integer> unitID -> times an army unit looked for enemies
 ---@field visitCount integer sum of visits
 ---@field queries integer calls about one unit other than its def
+---@field teamUnitQueries integer calls for the units of a team
 
 ---@return SimpleAISpecWorld
 local function newWorld(fields)
@@ -162,11 +187,20 @@ local function newWorld(fields)
 		units = {},
 		aiTeams = 1,
 		allyTeams = {},
+		nativeAIs = {},
+		singlePlayer = false,
+		cheats = false,
+		players = { [0] = { name = "Player", team = 0 } },
 		modOptions = {},
 		luaAI = "SimpleAI",
 		metal = 0.5,
 		energy = 0.8,
 		resourcesSet = {},
+		gifts = {},
+		callIns = {},
+		callInChanges = {},
+		echoes = {},
+		messages = {},
 		groundHeight = 50,
 		minHeight = 10,
 		metalSpots = {},
@@ -186,6 +220,7 @@ local function newWorld(fields)
 		visits = {},
 		visitCount = 0,
 		queries = 0,
+		teamUnitQueries = 0,
 	}
 	for key, value in pairs(fields or {}) do
 		world[key] = value
@@ -193,7 +228,22 @@ local function newWorld(fields)
 	return world
 end
 
+local WATCHED_CALLINS =
+	{ "GameFrame", "UnitFinished", "UnitGiven", "UnitDestroyed", "MetaUnitAdded", "MetaUnitRemoved" }
+
+-- The gadget handler changes its lists after the running callin.
 ---@param world SimpleAISpecWorld
+local function endCallIn(world)
+	for _, change in ipairs(world.callInChanges) do
+		world.callIns[change[1]] = change[2]
+	end
+	world.callInChanges = {}
+end
+
+---@param world SimpleAISpecWorld
+---@return table gadget
+---@return any loaded what the file returns
+---@return table env its globals
 local function loadGadget(world)
 	local function unitIDsWhere(test)
 		local unitIDs = {}
@@ -227,16 +277,42 @@ local function loadGadget(world)
 		return true
 	end
 
-	local function allyTeamOf(teamID)
-		return world.allyTeams[teamID] or (teamID == ENEMY_TEAM and 1 or 0)
+	local function unitsByDef(teamID, defID)
+		return unitIDsWhere(function(unit)
+			return unit.team == teamID and unit.defID == defID
+		end)
 	end
 
-	local env = SpecEnv.new({
+	local function allyTeamOf(teamID)
+		return world.allyTeams[teamID] or (teamID == ENEMY_TEAM and 1 or teamID == GAIA_TEAM and 3 or 0)
+	end
+
+	local function luaAIOf(teamID)
+		local hasOtherPlayer = teamID >= ENEMY_TEAM or teamID == world.humanTeam or world.nativeAIs[teamID]
+		return hasOtherPlayer and "" or world.luaAI
+	end
+
+	local env ---@type table
+	env = SpecEnv.new({
 		gadget = {},
+		chatActions = {},
 		gadgetHandler = {
 			IsSyncedCode = function()
 				return world.synced
 			end,
+			UpdateCallIn = function(_, name)
+				table.insert(world.callInChanges, { name, true })
+			end,
+			RemoveCallIn = function(_, name)
+				table.insert(world.callInChanges, { name, nil })
+			end,
+			AddChatAction = function(_, name, action)
+				env.chatActions[name] = action
+			end,
+			RemoveChatAction = function(_, name)
+				env.chatActions[name] = nil
+			end,
+			RemoveGadget = function() end,
 		},
 		tracy = { ZoneBeginN = function() end, ZoneEnd = function() end },
 		includes = {
@@ -244,13 +320,26 @@ local function loadGadget(world)
 		},
 		GG = {
 			resource_spot_finder = { metalSpotsList = world.metalSpots },
+			teamStartPoints = world.spawnPoints,
 			BuildBlocking = {
 				IsUnitBlocked = function(unitDefID, teamID, builderDefID)
 					return teamID == 0 and builderDefID ~= nil and world.blockedDefs[unitDefID] == builderDefID
 				end,
 			},
 		},
-		BAR = {},
+		BAR = {
+			Utilities = {
+				Gametype = {
+					IsSinglePlayer = function()
+						return world.singlePlayer
+					end,
+				},
+				GetAccountID = function(playerID)
+					return world.players[playerID].accountID or -1
+				end,
+			},
+		},
+		permissions = world.permissions,
 		UnitDefs = world.unitDefs,
 		WeaponDefs = WEAPON_DEFS,
 		CMD = CMD,
@@ -267,17 +356,36 @@ local function loadGadget(world)
 		},
 		Spring = {
 			GetTeamList = function()
-				local teams = { ENEMY_TEAM }
+				local teams = { ENEMY_TEAM, GAIA_TEAM }
 				for teamID = 0, world.aiTeams - 1 do
 					teams[#teams + 1] = teamID
 				end
 				return teams
 			end,
-			GetTeamLuaAI = function(teamID)
-				return teamID ~= ENEMY_TEAM and teamID ~= world.humanTeam and world.luaAI or ""
+			GetGaiaTeamID = function()
+				return GAIA_TEAM
 			end,
+			GetTeamLuaAI = luaAIOf,
 			GetTeamInfo = function(teamID)
-				return teamID, 0, false, true, "", allyTeamOf(teamID)
+				local isAI = world.nativeAIs[teamID] or luaAIOf(teamID) ~= ""
+				return teamID, 0, teamID == world.deadTeam, isAI, "", allyTeamOf(teamID)
+			end,
+			GetTeamStartPosition = function()
+				local position = world.startPosition or { 0, 0, 0 }
+				return position[1], position[2], position[3], world.startPosition ~= nil
+			end,
+			IsCheatingEnabled = function()
+				return world.cheats
+			end,
+			GetPlayerInfo = function(playerID)
+				local player = world.players[playerID]
+				return player.name, true, player.spectator or false, player.team
+			end,
+			Echo = function(line)
+				table.insert(world.echoes, line)
+			end,
+			SendMessageToPlayer = function(playerID, line)
+				table.insert(world.messages, { playerID, line })
 			end,
 			GetTeamAllyTeamID = allyTeamOf,
 			GetModOptions = function()
@@ -298,13 +406,19 @@ local function loadGadget(world)
 			GetTeamResources = function(_, resource)
 				return world[resource] * 1000, 1000
 			end,
-			SetTeamResource = function(_, resource, amount)
+			SetTeamResource = function(teamID, resource, amount)
 				world.resourcesSet[resource] = amount
+				table.insert(world.gifts, { teamID, resource, amount })
 			end,
 			GetTeamUnits = function(teamID)
+				world.teamUnitQueries = world.teamUnitQueries + 1
 				return unitIDsWhere(function(unit)
 					return unit.team == teamID
 				end)
+			end,
+			GetTeamUnitsByDefs = unitsByDef,
+			GetTeamUnitDefCount = function(teamID, defID)
+				return #unitsByDef(teamID, defID)
 			end,
 			GetAllUnits = function()
 				return unitIDsWhere(always)
@@ -406,11 +520,17 @@ local function loadGadget(world)
 					return unit.queue or 0
 				end
 			end),
+			GetFactoryCommands = reader(function(unit, count)
+				assert(world.unitDefs[unit.defID].isFactory and count == 1)
+				return { unit.isPaused and { id = CMD.WAIT } or unit.queue and { id = -CONSTRUCTOR } }
+			end),
 			GiveOrderToUnit = function(unitID, cmdID, params, options)
 				params = type(params) == "table" and { unpack(params) } or { params }
 				world.orders[#world.orders + 1] = { unitID = unitID, cmdID = cmdID, params = params, options = options }
 				local unit = world.units[unitID]
-				if cmdID == CMD.STOP then
+				if cmdID == CMD.WAIT then
+					unit.isPaused = not unit.isPaused
+				elseif cmdID == CMD.STOP then
 					unit.commands = 0
 				elseif world.ordersKeepBusy and not STATE_COMMANDS[cmdID] then
 					unit.commands = (unit.commands or 0) + 1
@@ -428,10 +548,14 @@ local function loadGadget(world)
 		},
 	})
 	local loaded = SpecEnv.include(env, GADGET_PATH)
-	if world.synced then
+	if world.synced and env.gadget:GetInfo().enabled then
+		for _, name in ipairs(WATCHED_CALLINS) do
+			world.callIns[name] = env.gadget[name] and true
+		end
 		env.gadget:Initialize()
+		endCallIn(world)
 	end
-	return env.gadget, loaded
+	return env.gadget, loaded, env
 end
 
 ---@param world SimpleAISpecWorld
@@ -2598,6 +2722,838 @@ describe("SimpleAI anti-air", function()
 		gadget:MetaUnitRemoved(2, CONSTRUCTOR, 0) -- the next builder has the same ID
 		world.unplaceableDef = nil
 		assert.are.same({ ANTI_AIR }, projects(6, 6))
+	end)
+end)
+
+describe("SimpleAI teams that join during the game", function()
+	local world ---@type SimpleAISpecWorld
+	local gadget ---@type table
+	local env ---@type table
+
+	-- Team 0 belongs to a native AI. The other one, if there is one, is a real SimpleAI team.
+	before_each(function()
+		world = newWorld({ nativeAIs = { [0] = true }, ordersKeepBusy = true, random = projectRoll(20) })
+	end)
+
+	local function load()
+		gadget, _, env = loadGadget(world)
+	end
+
+	local function adopt(teamID)
+		env.GG.SimpleAI.AdoptTeam(teamID)
+		endCallIn(world)
+		world.orders = {}
+	end
+
+	local function release(teamID)
+		env.GG.SimpleAI.ReleaseTeam(teamID)
+		endCallIn(world)
+	end
+
+	-- As the handler does it: only while the gadget is awake.
+	local function play(first, last)
+		for frame = first, last do
+			if world.callIns.GameFrame then
+				gadget:GameFrame(frame)
+			end
+			endCallIn(world)
+		end
+	end
+
+	-- What each unit of a new team gets once, before anything else.
+	local FIRST_ORDERS =
+		{ { CMD.STOP, { 0 }, 0 }, { CMD.FIRE_STATE, { 2 }, 0 }, { CMD.MOVE_STATE, { 2 }, 0 }, { CMD.REPEAT, { 0 }, 0 } }
+
+	-- Orders of one unit so far, other than about its cloak.
+	local function ordersTo(unitID)
+		local orders = {}
+		for _, order in ipairs(world.orders) do
+			if order.unitID == unitID and order.cmdID ~= WANT_CLOAK then
+				orders[#orders + 1] = { order.cmdID, order.params, order.options }
+			end
+		end
+		return orders
+	end
+
+	-- Orders of one unit in the turn, other than about its cloak and the first ones in a new team.
+	local function turnOrders(turn, unitID)
+		world.orders = {}
+		play((turn - 1) * SLOT_FRAMES, turn * SLOT_FRAMES - 1)
+		local orders = ordersTo(unitID)
+		if orders[2] and orders[2][1] == CMD.FIRE_STATE then
+			for _ = 1, #FIRST_ORDERS do
+				table.remove(orders, 1)
+			end
+		end
+		return orders
+	end
+
+	local allCallIns = table.toSet(WATCHED_CALLINS)
+
+	for name, case in pairs({
+		["is not loaded for players only"] = { enabled = false },
+		["is awake with a SimpleAI team"] = { luaAI = "SimpleAI", enabled = true, callIns = allCallIns },
+		["sleeps with a native AI"] = { nativeAIs = { [0] = true }, enabled = true, callIns = {} },
+		["sleeps in a single-player game"] = { singlePlayer = true, enabled = true, callIns = {} },
+		["is not loaded for another Lua AI"] = { luaAI = "RaptorsAI", enabled = false },
+	}) do
+		it(name, function()
+			world = newWorld({
+				luaAI = case.luaAI or "",
+				nativeAIs = case.nativeAIs,
+				singlePlayer = case.singlePlayer,
+				unitDefs = case.enabled and UNIT_DEFS or false,
+			})
+			load()
+			assert.are.equal(case.enabled, gadget:GetInfo().enabled)
+			assert.are.same(case.callIns or {}, world.callIns)
+		end)
+	end
+
+	it("wake the gadget, which sleeps again after the last one is released", function()
+		world.aiTeams, world.nativeAIs[1] = 2, true
+		load()
+		env.GG.SimpleAI.AdoptTeam(0)
+		assert.are.same({}, world.callIns)
+		endCallIn(world)
+		assert.are.same(allCallIns, world.callIns)
+		adopt(1)
+		release(0)
+		assert.are.same(allCallIns, world.callIns)
+		release(1)
+		assert.are.same({}, world.callIns)
+	end)
+
+	it("leave the gadget awake for a real SimpleAI team", function()
+		world.aiTeams = 2
+		load()
+		adopt(0)
+		release(0)
+		release(0)
+		release(1)
+		assert.are.same(allCallIns, world.callIns)
+		addUnit(world, 1, TANK, 0)
+		addUnit(world, 2, TANK, 1)
+		play(30, 59)
+		assert.are.same({ [2] = 2 }, world.visits)
+	end)
+
+	it("cannot join any more in the frame in which the game ends", function()
+		load()
+		gadget:GameOver()
+		assert.is_nil(env.GG.SimpleAI)
+	end)
+
+	it("can leave earlier in a frame that begins a turn", function()
+		load()
+		adopt(0)
+		play(1, 1)
+		env.GG.SimpleAI.ReleaseTeam(0)
+		world.teamUnitQueries = 0
+		gadget:GameFrame(SLOT_FRAMES)
+		assert.are.equal(0, world.teamUnitQueries) -- the engine raises for no team
+	end)
+
+	it("do not cut the turn of another team short when they leave", function()
+		world.aiTeams = 2
+		for unitID = 1, 30 do
+			addUnit(world, unitID, TANK, 1)
+		end
+		load()
+		adopt(0)
+		play(30, 34)
+		release(0)
+		play(35, 44)
+		for unitID = 1, 30 do
+			assert.are.equal(1, world.visits[unitID])
+		end
+	end)
+
+	it("are left alone after the gadget has ended", function()
+		load()
+		assert.is_function(env.chatActions.simpleai)
+		gadget:Shutdown()
+		assert.is_nil(env.GG.SimpleAI)
+		assert.is_nil(env.chatActions.simpleai)
+	end)
+
+	for name, case in pairs({
+		["before they joined"] = { early = FACTORY, ordered = 0 },
+		["later in the frame in which they joined"] = { late = FACTORY, ordered = 0 },
+		["never"] = { ordered = 1 },
+	}) do
+		it("order a factory unless one was created: " .. name, function()
+			world.random = projectRoll(6)
+			addUnit(world, 1, SOLAR, 0)
+			addUnit(world, 2, CONSTRUCTOR, 0)
+			addUnit(world, 3, case.early or RADAR, 0)
+			load()
+			env.GG.SimpleAI.AdoptTeam(0)
+			addUnit(world, 4, case.late or RADAR, 0)
+			endCallIn(world)
+			play(0, 2 * SLOT_FRAMES - 1)
+			assert.are.equal(case.ordered, #buildOrders(world, FACTORY))
+		end)
+	end
+
+	it("do not make another team count its factories twice", function()
+		world.aiTeams, world.random = 2, projectRoll(6)
+		addUnit(world, 1, SOLAR, 1)
+		addUnit(world, 2, CONSTRUCTOR, 1)
+		addUnit(world, 3, FACTORY, 1)
+		load()
+		adopt(0)
+		play(0, SLOT_FRAMES - 1)
+		assert.are.equal(0, #buildOrders(world, FACTORY))
+		gadget:MetaUnitRemoved(3, FACTORY, 1)
+		world.units[2].commands, world.units[3] = 0, nil
+		world.random = projectRoll(20) -- a roll on which only a team without any factory orders one
+		play(2 * SLOT_FRAMES, 3 * SLOT_FRAMES - 1)
+		assert.are.equal(1, #buildOrders(world, FACTORY))
+	end)
+
+	it("do not make another team count its extractors and anti-air turrets twice", function()
+		world.aiTeams = 2
+		setConstructorOptions(world, { RADAR, ANTI_AIR })
+		world.metalSpots[1] = { x = 4500, y = 50, z = 4000 }
+		addUnit(world, 1, SOLAR, 1)
+		addUnit(world, 2, CONSTRUCTOR, 1)
+		addUnit(world, 3, COMMANDER, 1)
+		addUnit(world, 4, MEX, 1, 1000)
+		addUnit(world, 5, MEX, 1, 1000)
+		addUnit(world, 6, ANTI_AIR, 1, 1000)
+		load()
+		gadget:UnitDestroyed(50, TANK, 1, 9, PLANE, ENEMY_TEAM) -- which makes it want a second turret
+		adopt(0)
+		play(0, SLOT_FRAMES - 1)
+		assert.are.equal(1, #buildOrders(world, ANTI_AIR))
+		assert.are.equal(1, #buildOrders(world, MEX)) -- the third one of the commander
+	end)
+
+	it("count what they get before their first frame once, while the gadget is awake", function()
+		world.aiTeams = 2
+		world.metalSpots[1] = { x = 4500, y = 50, z = 4000 }
+		addUnit(world, 2, COMMANDER, 0)
+		addUnit(world, 3, MEX, 0, 1000)
+		load()
+		adopt(0)
+		for unitID, defID in pairs({ [4] = MEX, [5] = ANTI_AIR, [6] = FACTORY }) do
+			addUnit(world, unitID, defID, 0, 1000)
+			gadget:MetaUnitAdded(unitID, defID, 0)
+		end
+		assert.are.equal(1, #turnOrders(2, 2)) -- the third extractor
+		assert.are.equal(1, #buildOrders(world, MEX))
+	end)
+
+	it("make the gadget count the units of all teams once", function()
+		load()
+		adopt(0)
+		play(1, 1)
+		world.teamUnitQueries = 0
+		play(2, SLOT_FRAMES - 1)
+		assert.are.equal(0, world.teamUnitQueries)
+	end)
+
+	it("have constructors as a part of what their factories produce", function()
+		world.random = function(_, high)
+			return high
+		end
+		addUnit(world, 1, FACTORY, 0)
+		load()
+		adopt(0)
+		play(0, 2 * SLOT_FRAMES - 1)
+		assert.are.equal(0, #buildOrders(world, CONSTRUCTOR))
+		assert.are.equal(1, #buildOrders(world, TANK))
+	end)
+
+	it("join once, and a real SimpleAI team never", function()
+		world.aiTeams = 2
+		addUnit(world, 1, TANK, 0)
+		addUnit(world, 2, TANK, 1)
+		load()
+		adopt(0)
+		env.GG.SimpleAI.AdoptTeam(0)
+		env.GG.SimpleAI.AdoptTeam(1)
+		assert.are.same({}, world.orders)
+		play(30, 89)
+		assert.are.same({ 1, 2 }, world.visits) -- the first orders took one visit
+	end)
+
+	it("do not make the last commander of their allies less careful", function()
+		world.aiTeams, world.nativeAIs, world.modOptions = 3, { [0] = true, [1] = true }, { deathmode = "com" }
+		addUnit(world, 2, COMMANDER, 0)
+		addUnit(world, 9, ARTILLERY, ENEMY_TEAM, 5000)
+		load()
+		adopt(0)
+		play(0, SLOT_FRAMES - 1)
+		adopt(1)
+		play(SLOT_FRAMES, 2 * SLOT_FRAMES - 1)
+		world.units[2].commands, world.units[2].health, world.units[2].attacker = 1, 74, 9
+		assert.are.same({ { CMD.MOVE, { 3500, 50, 4000 }, 0 } }, turnOrders(3, 2))
+	end)
+
+	-- The first orders are the only ones that change whether a unit repeats its orders.
+	local function timesStarted(unitID)
+		local times = 0
+		for _, order in ipairs(ordersOf(world, CMD.REPEAT)) do
+			times = times + (order.unitID == unitID and 1 or 0)
+		end
+		return times
+	end
+
+	it("give no order when they join, the first ones to each unit at its first visit, others at the next", function()
+		addUnit(world, 1, SOLAR, 0, 6100)
+		addUnit(world, 2, CONSTRUCTOR, 0, 6000)
+		addUnit(world, 3, TANK, 0)
+		addUnit(world, 4, TANK, 0)
+		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
+		world.units[3].commands, world.units[4].dead, world.enemy = 1, true, 9
+		load()
+		env.GG.SimpleAI.AdoptTeam(0)
+		endCallIn(world)
+		assert.are.same({}, world.orders)
+
+		play(1, SLOT_FRAMES - 1) -- not the start of a turn, so without visits
+		assert.are.same({}, world.orders)
+
+		play(SLOT_FRAMES, 2 * SLOT_FRAMES - 1)
+		for unitID = 1, 3 do
+			assert.are.same(FIRST_ORDERS, ordersTo(unitID))
+		end
+		assert.are.equal(0, timesStarted(4)) -- in its death animation
+		assert.are.same({}, ordersTo(9))
+
+		world.orders = {}
+		play(2 * SLOT_FRAMES, 3 * SLOT_FRAMES - 1)
+		assert.are.same({}, ordersTo(1))
+		for unitID, cmdID in pairs({ [2] = -FACTORY, [3] = CMD.FIGHT }) do
+			local orders = ordersTo(unitID)
+			assert.are.equal(1, #orders)
+			assert.are.equal(cmdID, orders[1][1])
+		end
+
+		world.orders = {}
+		play(3 * SLOT_FRAMES, 5 * SLOT_FRAMES - 1)
+		assert.are.same({}, world.orders)
+	end)
+
+	it("give a commander its first orders before those for its defence, which stay", function()
+		addUnit(world, 2, COMMANDER, 0)
+		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
+		world.enemy = 9
+		load()
+		adopt(0)
+		play(0, SLOT_FRAMES - 1)
+		local orders = ordersTo(2)
+		for i, order in ipairs(FIRST_ORDERS) do
+			assert.are.same(order, orders[i])
+		end
+		assert.are.equal(CMD.DGUN, orders[#FIRST_ORDERS + 1][1])
+		assert.are.equal(1, #ordersOf(world, CMD.STOP))
+	end)
+
+	it("give the first orders to a few units per frame, and no other order before or with them", function()
+		world.enemy = 999
+		for unitID = 1, 400 do
+			addUnit(world, unitID, TANK, 0)
+		end
+		addUnit(world, 999, TANK, ENEMY_TEAM, 4100)
+		load()
+		adopt(0)
+		local perFrame, startedAt = {}, {}
+		for frame = 0, 6 * SLOT_FRAMES - 1 do
+			world.orders = {}
+			play(frame, frame)
+			local started = ordersOf(world, CMD.REPEAT)
+			perFrame[#perFrame + 1] = #started
+			for _, order in ipairs(started) do
+				assert.is_nil(startedAt[order.unitID])
+				startedAt[order.unitID] = frame
+			end
+			for _, order in ipairs(ordersOf(world, CMD.FIGHT)) do
+				assert.is_true((startedAt[order.unitID] or frame) < frame)
+			end
+		end
+		assert.are.equal(6, math.max(unpack(perFrame)))
+		assert.are.equal(400, table.count(startedAt))
+	end)
+
+	it("give no first orders to units that were created or received later", function()
+		addUnit(world, 1, TANK, 0)
+		load()
+		adopt(0)
+		addUnit(world, 2, TANK, 0)
+		gadget:MetaUnitAdded(2, TANK, 0)
+		gadget:UnitFinished(2, TANK, 0)
+		addUnit(world, 3, TANK, 0)
+		gadget:MetaUnitAdded(3, TANK, 0)
+		gadget:UnitGiven(3, TANK, 0)
+		world.orders = {}
+		play(0, SLOT_FRAMES - 1)
+		assert.are.same({ 1, 0, 0 }, { timesStarted(1), timesStarted(2), timesStarted(3) })
+	end)
+
+	it("give the first orders to a unit that is finished before its first visit at once", function()
+		addUnit(world, 1, TANK, 0)
+		load()
+		adopt(0)
+		gadget:UnitFinished(1, TANK, 0)
+		assert.are.equal(CMD.STOP, world.orders[1].cmdID)
+		play(0, SLOT_FRAMES - 1)
+		assert.are.equal(1, #ordersOf(world, CMD.STOP))
+	end)
+
+	it("give nothing to units that are gone before their first visit, nor to later ones with the same ID", function()
+		addUnit(world, 1, TANK, 0)
+		addUnit(world, 2, TANK, 0)
+		load()
+		adopt(0)
+		world.units[1] = nil
+		gadget:UnitDestroyed(1, TANK, 0)
+		gadget:MetaUnitRemoved(1, TANK, 0)
+		world.units[2].team = ENEMY_TEAM
+		gadget:MetaUnitRemoved(2, TANK, 0)
+		gadget:UnitGiven(2, TANK, ENEMY_TEAM)
+		play(0, SLOT_FRAMES - 1)
+		assert.are.same({}, world.orders)
+
+		addUnit(world, 1, TANK, 0)
+		world.units[2].team = 0
+		gadget:UnitGiven(2, TANK, 0)
+		assert.are.equal(1, timesStarted(2))
+		play(SLOT_FRAMES, 2 * SLOT_FRAMES - 1)
+		assert.are.same({ 0, 1 }, { timesStarted(1), timesStarted(2) })
+	end)
+
+	it("lose a unit in the frame in which they join, when nobody tells the sleeping gadget", function()
+		addUnit(world, 1, TANK, 0)
+		addUnit(world, 2, TANK, 0)
+		load()
+		adopt(0)
+		world.units[1] = nil
+		world.units[2].team = ENEMY_TEAM
+		play(0, SLOT_FRAMES - 1)
+		assert.are.same({}, world.orders)
+	end)
+
+	it("give the first orders again, once, when they join again before every unit had them", function()
+		for unitID = 1, 30 do
+			addUnit(world, unitID, TANK, 0)
+		end
+		load()
+		adopt(0)
+		play(0, 4)
+		assert.are.equal(10, #ordersOf(world, CMD.REPEAT))
+		release(0)
+		world.orders = {}
+		play(5, 3 * SLOT_FRAMES - 1)
+		assert.are.same({}, world.orders)
+
+		adopt(0)
+		play(3 * SLOT_FRAMES, 5 * SLOT_FRAMES - 1)
+		for unitID = 1, 30 do
+			assert.are.equal(1, timesStarted(unitID))
+		end
+	end)
+
+	it("leave nothing behind when they are released in the frame in which they joined", function()
+		world.aiTeams = 2
+		addUnit(world, 1, TANK, 0)
+		load()
+		adopt(0)
+		release(0)
+		play(0, 2 * SLOT_FRAMES - 1)
+		gadget:UnitFinished(1, TANK, 0)
+		assert.are.same({}, world.orders)
+	end)
+
+	it("go on with the production of a paused factory and do not pause another one", function()
+		for unitID, unit in ipairs({ { isPaused = true, queue = 5 }, { queue = 5 }, {} }) do
+			addUnit(world, unitID, FACTORY, 0)
+			world.units[unitID].isPaused, world.units[unitID].queue = unit.isPaused, unit.queue
+		end
+		load()
+		adopt(0)
+		play(0, 2 * SLOT_FRAMES - 1)
+		assert.are.same({ { unitID = 1, cmdID = CMD.WAIT, params = { 0 }, options = 0 } }, ordersOf(world, CMD.WAIT))
+		assert.is_false(world.units[1].isPaused)
+	end)
+
+	for name, case in pairs({
+		["alive, for less care"] = {},
+		["in its death animation, for more care"] = { dead = true, retreat = { CMD.MOVE, { 3500, 50, 4000 }, 0 } },
+	}) do
+		it("know of an allied commander, " .. name .. ", without looking through the units of others", function()
+			world.aiTeams, world.nativeAIs, world.modOptions = 2, { [0] = true, [1] = true }, { deathmode = "com" }
+			world.random = function(low, high)
+				return low == 1 and high == 2 and 2 or low -- no step aside
+			end
+			addUnit(world, 2, COMMANDER, 0)
+			addUnit(world, 3, COMMANDER, 1)
+			addUnit(world, 9, ARTILLERY, ENEMY_TEAM, 5000)
+			world.units[3].dead = case.dead
+			load()
+			adopt(0)
+			world.teamUnitQueries = 0
+			play(1, 1)
+			assert.are.equal(1, world.teamUnitQueries)
+			play(SLOT_FRAMES, 2 * SLOT_FRAMES - 1)
+			world.units[2].commands, world.units[2].health, world.units[2].attacker = 1, 74, 9
+			assert.are.same({ case.retreat }, turnOrders(3, 2))
+		end)
+	end
+
+	it("get no resources, next to a real SimpleAI team that does", function()
+		world.aiTeams, world.metal, world.energy = 2, 0.1, 0.1
+		load()
+		adopt(0)
+		play(0, 2 * SLOT_FRAMES - 1)
+		assert.are.same({ { 1, "m", 250 }, { 1, "e", 250 } }, world.gifts)
+	end)
+
+	it("pay for the shots of their commander, one at a time, and end an order without the energy for it", function()
+		local place = { 4100, 50, 4000, 1 }
+		addUnit(world, 2, COMMANDER, 0)
+		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
+		addUnit(world, 10, TANK, ENEMY_TEAM, 4150)
+		load()
+		adopt(0)
+		play(0, SLOT_FRAMES - 1)
+		world.enemy, world.energy = 9, 0.5
+		local unit = world.units[2]
+		unit.commands, unit.currentCommand, unit.currentParams = 1, -SOLAR, place
+		local build = { -SOLAR, place, CMD.OPT_SHIFT }
+		assert.are.same(
+			{ { CMD.DGUN, { 9 }, 0 }, { CMD.MOVE, { 4000, 50, 4000 }, CMD.OPT_SHIFT }, build },
+			turnOrders(2, 2)
+		)
+		world.energy = 0.49
+		assert.are.same({ { CMD.STOP, { 0 }, 0 }, build }, turnOrders(3, 2))
+		assert.are.same({}, turnOrders(4, 2))
+		assert.are.same({}, world.gifts)
+	end)
+
+	it("shoot without energy when the shot of their commander costs none", function()
+		world.unitDefs = table.shallowCopy(UNIT_DEFS)
+		world.unitDefs[COMMANDER] = unitDef("legcomoff", {
+			canMove = true,
+			customParams = { iscommander = true },
+			weapons = { { weaponDef = 5 } },
+			canManualFire = true,
+		})
+		addUnit(world, 2, COMMANDER, 0)
+		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
+		load()
+		adopt(0)
+		world.enemy, world.energy = 9, 0
+		assert.are.equal(CMD.DGUN, turnOrders(1, 2)[1][1])
+	end)
+
+	it("differ in that from a real SimpleAI team, whose commander gets the energy for its shot", function()
+		world.nativeAIs = {}
+		addUnit(world, 2, COMMANDER, 0)
+		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
+		load()
+		world.enemy, world.energy = 9, 0.3
+		assert.are.equal(CMD.DGUN, turnOrders(1, 2)[1][1])
+	end)
+
+	it("get no order after a release in the middle of their turn", function()
+		world.aiTeams, world.enemy = 2, 99
+		for unitID = 1, 30 do
+			addUnit(world, unitID, TANK, 0)
+		end
+		addUnit(world, 99, TANK, ENEMY_TEAM, 4100)
+		load()
+		adopt(0)
+		play(SLOT_FRAMES, 3 * SLOT_FRAMES + 4) -- its second turn, after the one with the first orders
+		assert.are.equal(10, #ordersOf(world, CMD.FIGHT))
+		release(0)
+		world.orders = {}
+		play(3 * SLOT_FRAMES + 5, 6 * SLOT_FRAMES)
+		assert.are.same({}, world.orders)
+	end)
+
+	-- The builder begins an area reclaim with a radius of 1000 around 4000, 4000.
+	for name, case in pairs({
+		["the area order"] = { stops = 1 },
+		["a target of the area order"] = { cmdID = CMD.RECLAIM, params = { 32100, 4000, 50, 4000, 1000 }, stops = 1 },
+		["a target of an area repair"] = { cmdID = CMD.REPAIR, params = { 7, 4000, 50, 4000, 1000 }, stops = 1 },
+		["a building ordered since"] = { cmdID = -SOLAR, params = { 4000, 50, 4000, 1 }, stops = 0 },
+		["another reclaim ordered since"] = { cmdID = CMD.RECLAIM, params = { 9 }, stops = 0 },
+		["a smaller area reclaim ordered since"] = {
+			cmdID = CMD.RECLAIM,
+			params = { 4000, 50, 4000, 300 },
+			stops = 0,
+		},
+		["a way ordered since"] = { cmdID = CMD.MOVE, params = { 4000, 50, 4000 }, stops = 0 },
+	}) do
+		it("end only their area work at a release, with a builder on " .. name, function()
+			world.random = projectRoll(12)
+			addUnit(world, 1, FACTORY, 0, 1000)
+			addUnit(world, 2, CONSTRUCTOR, 0)
+			load()
+			adopt(0)
+			play(0, SLOT_FRAMES - 1) -- the first orders
+			assert.are.same({ { CMD.RECLAIM, { 4000, 50, 4000, 1000 }, 0 } }, turnOrders(2, 2))
+			if case.cmdID then
+				world.units[2].currentCommand, world.units[2].currentParams = case.cmdID, case.params
+			end
+			world.orders = {}
+			release(0)
+			assert.are.equal(case.stops, #world.orders)
+			assert.are.equal(case.stops, #ordersOf(world, CMD.STOP))
+		end)
+	end
+
+	it("know nothing of an earlier adoption about a unit with the same ID", function()
+		world.random = projectRoll(12)
+		addUnit(world, 1, FACTORY, 0, 1000)
+		addUnit(world, 2, CONSTRUCTOR, 0)
+		addUnit(world, 3, COMMANDER, 0, 1000)
+		addUnit(world, 9, ARTILLERY, ENEMY_TEAM, 2000)
+		load()
+		adopt(0)
+		play(0, SLOT_FRAMES - 1) -- the first orders
+		assert.are.equal(CMD.RECLAIM, turnOrders(2, 2)[1][1])
+		release(0)
+		world.units[3].health, world.units[3].attacker = 70, 9
+		adopt(0)
+		local areaWork = { CMD.RECLAIM, { 4000, 50, 4000, 1000 }, 0 }
+		assert.are.same({}, turnOrders(900 / SLOT_FRAMES + 1, 2)) -- the first orders alone
+		assert.are.same({}, ordersOf(world, CMD.INSERT)) -- no step aside, as this is no hit
+		assert.are.same({ areaWork }, turnOrders(900 / SLOT_FRAMES + 2, 2)) -- no end of an earlier area order
+	end)
+
+	it("begin a new search for a position when they join again", function()
+		world.blockedUntilX = math.huge
+		addUnit(world, 1, SOLAR, 0)
+		addUnit(world, 2, CONSTRUCTOR, 0)
+		load()
+		adopt(0)
+		play(0, 2 * SLOT_FRAMES - 1)
+		assert.are.equal(300, world.ringQueries[1])
+		release(0)
+		adopt(0)
+		world.ringQueries = {}
+		play(2 * SLOT_FRAMES, 4 * SLOT_FRAMES - 1)
+		assert.are.equal(300, world.ringQueries[1])
+	end)
+
+	-- A careful commander without orders that is far from the home walks there.
+	for name, case in pairs({
+		["where the commander is, without a base at the start"] = { spawnPoints = { [0] = { 7000, 50, 1000 } } },
+		["at the start with a base there"] = {
+			spawnPoints = { [0] = { 7000, 50, 1000 } },
+			startPosition = { 1000, 50, 1000 },
+			buildingAt = { 7100, 1000 },
+			home = { 7000, 50, 1000 },
+		},
+		["at the start position of the engine when no other is known"] = {
+			spawnPoints = {},
+			startPosition = { 7000, 50, 1000 },
+			buildingAt = { 7100, 1000 },
+			home = { 7000, 50, 1000 },
+		},
+		["where the commander is, without any start position"] = { buildingAt = { 100, 100 } },
+		["at the start without a commander at first"] = {
+			spawnPoints = { [0] = { 7000, 50, 1000 } },
+			isLate = true,
+			home = { 7000, 50, 1000 },
+		},
+	}) do
+		it("have their home " .. name, function()
+			world.modOptions = { deathmode = "own_com" }
+			world.spawnPoints, world.startPosition = case.spawnPoints, case.startPosition
+			addUnit(world, 1, SOLAR, 0, unpack(case.buildingAt or { 4000, 4100 }))
+			if not case.isLate then
+				addUnit(world, 2, COMMANDER, 0)
+			end
+			load()
+			adopt(0)
+			if case.isLate then
+				addUnit(world, 2, COMMANDER, 0)
+				gadget:MetaUnitAdded(2, COMMANDER, 0)
+			end
+			local first = turnOrders(1, 2)[1]
+			if case.home then
+				assert.are.same({ CMD.MOVE, case.home, 0 }, first)
+			else
+				assert.are_not.equal(CMD.MOVE, first and first[1])
+				world.units[2].x, world.units[2].commands = 2000, 0
+				assert.are.same({ CMD.MOVE, { 4000, 50, 4000 }, 0 }, turnOrders(2, 2)[1])
+			end
+		end)
+	end
+
+	it("get a new home when they join again", function()
+		world.modOptions = { deathmode = "own_com" }
+		addUnit(world, 2, COMMANDER, 0)
+		load()
+		adopt(0)
+		play(0, SLOT_FRAMES - 1)
+		release(0)
+		world.units[2].x = 6000
+		adopt(0)
+		world.units[2].x = 4000
+		assert.are.same({ { CMD.MOVE, { 6000, 50, 4000 }, 0 } }, turnOrders(2, 2))
+	end)
+end)
+
+describe("SimpleAI dev command", function()
+	local USAGE = "usage: simpleai | simpleai adopt [teamID] | simpleai release [teamID]"
+	local world ---@type SimpleAISpecWorld
+	local gadget ---@type table
+	local env ---@type table
+
+	-- A single-player game: the player's team 0, a real SimpleAI team 1, team 2 without units and a dead team 3.
+	before_each(function()
+		world = newWorld({ aiTeams = 4, humanTeam = 0, nativeAIs = { [2] = true, [3] = true }, deadTeam = 3 })
+		world.singlePlayer = true
+		addUnit(world, 1, TANK, 0)
+		addUnit(world, 2, TANK, 1)
+		addUnit(world, 3, TANK, 3)
+		addUnit(world, 4, TANK, GAIA_TEAM)
+	end)
+
+	local function load()
+		gadget, _, env = loadGadget(world)
+	end
+
+	local function run(line)
+		world.echoes, world.orders = {}, {}
+		assert.is_true(env.chatActions.simpleai("simpleai", line, string.split(line), 0))
+		endCallIn(world)
+		return world.echoes
+	end
+
+	it("adopts a team, lists it and releases it, in single player without cheats or permissions", function()
+		assert.is_false(world.cheats)
+		assert.is_nil(world.permissions)
+		load()
+		assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+		assert.are.same({ "[SimpleAI] team 0 adopted" }, run("adopt 0"))
+		assert.is_true(env.GG.SimpleAI.isAdopted[0])
+		assert.are.same({ "[SimpleAI] team 1 is real", "[SimpleAI] team 0 is adopted" }, run(""))
+		assert.are.same({ "[SimpleAI] team 0 released" }, run("release 0"))
+		assert.is_nil(env.GG.SimpleAI.isAdopted[0])
+		assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+	end)
+
+	it("gives the units their first orders at their first visits, not in the command", function()
+		load()
+		run("adopt 0")
+		assert.are.same({}, world.orders)
+		for frame = 0, 4 * SLOT_FRAMES - 1 do
+			gadget:GameFrame(frame)
+		end
+		assert.are.equal(1, #ordersOf(world, CMD.STOP))
+		assert.are.equal(1, #ordersOf(world, CMD.REPEAT))
+		assert.are.equal(1, world.orders[1].unitID)
+	end)
+
+	it("wakes the gadget in a single-player game without AIs", function()
+		world.luaAI = ""
+		load()
+		assert.are.same({ "[SimpleAI] plays no team" }, run(""))
+		run("adopt 0")
+		assert.is_true(world.callIns.GameFrame)
+		run("release 0")
+		assert.is_nil(world.callIns.GameFrame)
+	end)
+
+	it("adopts and releases the caller's own team without a team ID", function()
+		addUnit(world, 5, TANK, 2)
+		world.players[0].team = 2
+		load()
+		assert.are.same({ "[SimpleAI] team 2 is not adopted" }, run("release"))
+		assert.are.same({ "[SimpleAI] team 2 adopted" }, run("adopt"))
+		assert.are.same({ "[SimpleAI] team 1 is real", "[SimpleAI] team 2 is adopted" }, run(""))
+		assert.are.same({ "[SimpleAI] team 2 released" }, run("release"))
+		assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+	end)
+
+	it("wants a team ID from a spectator, who has no team of his own", function()
+		world.players[0] = { name = "Dev", team = 0, spectator = true, accountID = 77 }
+		world.permissions = { devhelpers = { [77] = true } }
+		load()
+		assert.are.same({ "[SimpleAI] " .. USAGE }, run("adopt"))
+		assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+		assert.are.same({ "[SimpleAI] team 0 adopted" }, run("adopt 0"))
+		assert.are.same({ "[SimpleAI] " .. USAGE }, run("release"))
+		assert.are.same({ "[SimpleAI] team 1 is real", "[SimpleAI] team 0 is adopted" }, run(""))
+	end)
+
+	for line, answer in pairs({
+		["adopt 1"] = "team 1 is a SimpleAI team already",
+		["adopt 2"] = "team 2 is dead or has no units",
+		["adopt 3"] = "team 3 is dead or has no units",
+		["adopt " .. GAIA_TEAM] = "team " .. GAIA_TEAM .. " is Gaia",
+		["adopt 7"] = "no team 7",
+		["adopt 0.5"] = "no team 0.5",
+		["adopt me"] = USAGE,
+		["release me"] = USAGE,
+		["release 0"] = "team 0 is not adopted",
+		["release 1"] = "team 1 is not adopted",
+		["release 7"] = "no team 7",
+		["play 0"] = USAGE,
+		["play"] = USAGE,
+	}) do
+		it("changes nothing with: " .. line, function()
+			load()
+			assert.are.same({ "[SimpleAI] " .. answer }, run(line))
+			assert.are.same({}, world.orders)
+			assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+		end)
+	end
+
+	for name, case in pairs({
+		["to the account"] = { permissions = { devhelpers = { [77] = true } } },
+		["to the name"] = { permissions = { devhelpers = { Dev = true } } },
+	}) do
+		it("is allowed in multiplayer with devhelpers given " .. name, function()
+			world.singlePlayer, world.permissions = false, case.permissions
+			world.players[0] = { name = "Dev", team = 0, accountID = 77 }
+			load()
+			assert.are.same({ "[SimpleAI] team 1 is real" }, run(""))
+			assert.are.same({ "[SimpleAI] team 0 adopted" }, run("adopt"))
+			assert.are.same({}, world.messages)
+		end)
+	end
+
+	for name, case in pairs({
+		["without permission"] = { permissions = { devhelpers = { [78] = true, Other = true } } },
+		["with cheats alone"] = { permissions = { devhelpers = {} }, cheats = true },
+		["with devhelpers taken away"] = { permissions = { devhelpers = { [77] = false } } },
+		["with a part of devhelpers alone"] = {
+			permissions = { devhelpers = {}, devhelpers_teams = { [77] = true }, devhelpers_units = { [77] = true } },
+		},
+		["before the permissions are known"] = {},
+		["without a list for devhelpers"] = { permissions = {} },
+	}) do
+		it("does nothing in multiplayer " .. name .. " and tells only the caller", function()
+			world.singlePlayer, world.permissions, world.cheats = false, case.permissions, case.cheats or false
+			world.players[0] = { name = "Dev", team = 0, accountID = 77 }
+			load()
+			for _, line in ipairs({ "", "adopt 0", "adopt", "release 0", "play" }) do
+				world.messages = {}
+				assert.are.same({}, run(line))
+				assert.are.same({ { 0, "[SimpleAI] needs the devhelpers permission" } }, world.messages)
+				assert.are.same({}, world.orders)
+			end
+		end)
+	end
+
+	it("refuses a spectator without permission in a game of one player", function()
+		world.permissions = { devhelpers = { [77] = true } }
+		world.players[0] = { name = "Watcher", team = 0, spectator = true, accountID = 78 }
+		load()
+		for _, line in ipairs({ "", "adopt 0", "release 0" }) do
+			world.messages = {}
+			assert.are.same({}, run(line))
+			assert.are.same({ { 0, "[SimpleAI] needs the devhelpers permission" } }, world.messages)
+			assert.are.same({}, world.orders)
+		end
 	end)
 end)
 

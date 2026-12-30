@@ -60,7 +60,6 @@ local spGetUnitCommandCount = Spring.GetUnitCommandCount
 local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 local spIsGUIHidden = Spring.IsGUIHidden
 local spGetViewGeometry = Spring.GetViewGeometry
-local spIsAboveMiniMap = Spring.IsAboveMiniMap
 local spTraceRayGroundBetweenPositions = Spring.TraceRayGroundBetweenPositions
 
 local Starburst = require("modules/starburst")
@@ -70,6 +69,11 @@ local stepStarburst = Starburst.stepStarburst
 local Verticalize = require("modules/verticalize")
 local getVerticalizeWeapon = Verticalize.getVerticalizeWeapon
 local getLaunchTrajectory = Verticalize.getLaunchTrajectory
+
+local pipCursor = VFS.Include("luaui/Include/pip_cursor.lua")
+local MinimapUtils = VFS.Include("luaui/Include/minimap_utils.lua")
+local getCurrentMiniMapRotationOption = MinimapUtils.getCurrentMiniMapRotationOption
+local ROTATION = MinimapUtils.ROTATION
 
 local CMD_ATTACK = CMD.ATTACK
 local CMD_UNIT_SET_TARGET = GameCMD.UNIT_SET_TARGET
@@ -153,6 +157,12 @@ local Config = {
 		circleDivs = 96,
 		minAoeAlphaInScatter = 0.6,
 		baseLineWidth = 1, -- Base line width (scaled by screen resolution)
+	},
+	-- In pixels, the line width at 1440p
+	MinimapRing = {
+		lineWidth = 1.5,
+		minRadius = 3.5, -- still shows where a small blast is aimed
+		alpha = 0.9,
 	},
 	Animation = {
 		salvoSpeed = 0.1,
@@ -279,7 +289,9 @@ local State = {
 		drawn = {}, -- [weaponInfo] = true
 		scatterFade = {}, -- [weaponInfo] = weakest fade among its units, so the AoE stays while any of them is accurate
 	},
-	isOverMinimap = false,
+	isAiming = false,
+	-- The widest blast area of this frame, shown on the minimap and in the PIPs
+	aimRing = { x = 0, z = 0, radius = 0, color = { 0, 0, 0, 0 } },
 	starburstPredictions = {},
 	trajectories = {}, -- predictions to draw this frame
 	trajectoryCount = 0,
@@ -348,7 +360,17 @@ end
 local function GetMouseTargetPosition(weaponType, aimingUnitID)
 	local isDgun = weaponType == "dgun"
 	local mx, my = spGetMouseState()
-	local targetType, target = spTraceScreenRay(mx, my)
+	local pip, pipX, pipY, pipZ = pipCursor.worldPos(mx, my)
+	if pip then
+		local enemyID = pipX and pipCursor.enemyAt(pip, pipX, pipZ)
+		if enemyID and not (isDgun and WG.dgunnoenemy) then
+			return GetUnitAimTargetPosition(enemyID)
+		end
+		return pipX, pipY, pipZ
+	end
+
+	-- through the minimap when the cursor is over it
+	local targetType, target = spTraceScreenRay(mx, my, false, true)
 
 	if not targetType or not target then
 		return nil
@@ -359,7 +381,7 @@ local function GetMouseTargetPosition(weaponType, aimingUnitID)
 		if groundPositionCache ~= nil then
 			return groundPositionCache
 		end
-		local _, pos = spTraceScreenRay(mx, my, true)
+		local _, pos = spTraceScreenRay(mx, my, true, true)
 		groundPositionCache = pos or false
 		return groundPositionCache
 	end
@@ -2552,6 +2574,17 @@ function widget:Initialize()
 	UpdateSelection()
 	widgetHandler:RegisterGlobal("GroundTargetRequest", GroundTargetRequest)
 	widgetHandler:RegisterGlobal("GroundTargetSnapshot", GroundTargetSnapshot)
+
+	widgetHandler:RemoveCallIn("DrawInMiniMap") -- only registered while aiming
+	WG.attackAoe = {
+		-- For PIPs that do not draw other widgets' minimap overlays: x, z, radius and color, nil while nothing is aimed
+		GetAimRing = function()
+			local ring = State.aimRing
+			if State.isAiming and ring.radius > 0 then
+				return ring.x, ring.z, ring.radius, ring.color
+			end
+		end,
+	}
 end
 
 function widget:ViewResize()
@@ -2561,6 +2594,7 @@ end
 function widget:Shutdown()
 	widgetHandler:DeregisterGlobal("GroundTargetRequest")
 	widgetHandler:DeregisterGlobal("GroundTargetSnapshot")
+	WG.attackAoe = nil
 	DeleteDisplayLists()
 	DeleteBlastRenderer()
 	if type(napalmShader) == "table" then
@@ -2759,6 +2793,13 @@ local function DrawUnitAoe(
 	aimData.target.x, aimData.target.y, aimData.target.z = tx, ty, tz
 	SetAimColors(aimData, weaponInfo)
 
+	-- Units spread over a formation have a target each: the ring is for the one the stockpile is shown of
+	local aimRing = State.aimRing
+	if (sharedAoe or drawStockpile) and weaponInfo.aoe > aimRing.radius then
+		aimRing.x, aimRing.z, aimRing.radius = tx, tz, weaponInfo.aoe
+		CopyColor(aimData.colors.base, aimRing.color)
+	end
+
 	DrawIndicator(aimData, sharedAoe, abs(tx - cursorX) < 1 and abs(tz - cursorZ) < 1)
 
 	if drawStockpile and weaponInfo.hasStockpile then
@@ -2777,16 +2818,51 @@ function widget:DrawWorld()
 	end
 end
 
+-- Only registered while aiming
+function widget:DrawInMiniMap(sx, sy)
+	local ring = State.aimRing
+	if ring.radius == 0 then
+		return
+	end
+
+	local rotation = getCurrentMiniMapRotationOption()
+	local alongX, alongZ = ring.x / mapSizeX, ring.z / mapSizeZ
+	local x, y
+	if rotation == ROTATION.DEG_90 then
+		x, y = alongZ, alongX
+	elseif rotation == ROTATION.DEG_180 then
+		x, y = 1 - alongX, alongZ
+	elseif rotation == ROTATION.DEG_270 then
+		x, y = 1 - alongZ, 1 - alongX
+	else
+		x, y = alongX, 1 - alongZ
+	end
+	-- A PIP of another shape than the map stretches this space, so the ring has a radius for each direction
+	local isSideways = rotation == ROTATION.DEG_90 or rotation == ROTATION.DEG_270
+	local radiusX = ring.radius * sx / (isSideways and mapSizeZ or mapSizeX)
+	local radiusY = ring.radius * sy / (isSideways and mapSizeX or mapSizeZ)
+	local minimap = WG.minimap
+	local zoom = minimap and minimap.isDrawingInPip and minimap.getZoomLevel() or 1
+	local config = Config.MinimapRing
+	local enlarge = max(1, config.minRadius / (min(radiusX, radiusY) * zoom))
+
+	local _, viewHeight = spGetViewGeometry()
+	glLineWidth(config.lineWidth * max(1, viewHeight / 1440))
+	glColor(ring.color[1], ring.color[2], ring.color[3], config.alpha)
+	glPushMatrix()
+	glTranslate(x * sx, y * sy, 0)
+	glScale(radiusX * enlarge, radiusY * enlarge, 1)
+	glRotate(90, 1, 0, 0) -- the list lies flat on the ground
+	glCallList(State.circleList)
+	glPopMatrix()
+	glColor(1, 1, 1, 1)
+	glLineWidth(1)
+end
+
 local function DrawCursorPreview()
 	local weaponInfos, aimingUnitID, aimUnits, activeCommand = GetActiveUnitInfo()
 	if not weaponInfos then
 		ResetPulseAnimation()
-		return
-	end
-
-	local mx, my = spGetMouseState()
-	if spIsAboveMiniMap(mx, my) then
-		State.isOverMinimap = true
 		return
 	end
 
@@ -2863,7 +2939,7 @@ local function DrawCursorPreview()
 end
 
 function widget:DrawWorldPreUnit()
-	State.isOverMinimap = false
+	State.aimRing.radius = 0
 	State.trajectoryCount = 0
 	blastCount = 0
 	DrawCursorPreview()
@@ -2918,6 +2994,15 @@ function widget:Update(dt)
 	end
 
 	local weaponInfos, aimingUnitID = GetActiveUnitInfo()
+	local isAiming = weaponInfos ~= nil
+	if isAiming ~= State.isAiming then
+		State.isAiming = isAiming
+		if isAiming then
+			widgetHandler:UpdateCallIn("DrawInMiniMap")
+		else
+			widgetHandler:RemoveCallIn("DrawInMiniMap")
+		end
+	end
 	local weaponInfo = weaponInfos and weaponInfos.primary or nil
 	StockpileStatus:Update(dt, aimingUnitID, weaponInfo and weaponInfo.hasStockpile)
 end

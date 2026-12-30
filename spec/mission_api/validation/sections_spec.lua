@@ -492,7 +492,7 @@ describe("mission_api.validation.sections", function()
 		it("passes for a video cutscene and a scripted cutscene", function()
 			V.assertValid(validateCutscenes({
 				intro = { videoFile = "videos/intro.mp4" },
-				landing = { script = "landingParty" },
+				landing = { script = { duration = 10, showRadar = true } },
 			}))
 		end)
 
@@ -505,15 +505,36 @@ describe("mission_api.validation.sections", function()
 
 		it("reports a cutscene with both a videoFile and a script", function()
 			V.assertMessage(
-				validateCutscenes({ intro = { videoFile = "videos/intro.mp4", script = "landingParty" } }),
+				validateCutscenes({ intro = { videoFile = "videos/intro.mp4", script = { duration = 10 } } }),
 				"Cutscene must have either a videoFile or a script, but not both. Cutscene: intro"
 			)
 		end)
 
-		it("reports a script that is not a string", function()
+		it("reports a script that is not a table", function()
 			V.assertMessage(
 				validateCutscenes({ landing = { script = 7 } }),
-				"Unexpected parameter type, expected string, got number. Cutscene: landing, Field: script"
+				"Unexpected parameter type, expected table, got number. Cutscene: landing, Field: script"
+			)
+		end)
+
+		it("reports a script without a duration", function()
+			V.assertMessage(
+				validateCutscenes({ landing = { script = { showRadar = true } } }),
+				"Missing required parameter. Cutscene: landing, Field: script.duration"
+			)
+		end)
+
+		it("reports a script duration that is not positive", function()
+			V.assertMessage(
+				validateCutscenes({ landing = { script = { duration = 0 } } }),
+				"PositiveQuantity must be > 0, got 0. Cutscene: landing, Field: script.duration"
+			)
+		end)
+
+		it("reports an unknown script field", function()
+			V.assertMessage(
+				validateCutscenes({ landing = { script = { duration = 10, steps = {} } } }),
+				"Unknown script field 'steps'. Cutscene: landing, Field: script"
 			)
 		end)
 

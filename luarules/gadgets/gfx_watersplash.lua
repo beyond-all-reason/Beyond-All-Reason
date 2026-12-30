@@ -8,7 +8,7 @@ function gadget:GetInfo()
 		author = "Jools ,Nixtux",
 		date = "April,2012",
 		license = "GNU GPL, v2 or later",
-		layer = -1000, -- Explosion is reverse iterated and stops at the first true, so this one must run last
+		layer = 1000, -- Explosion stops at the first true, so this one must run last
 		enabled = true,
 	}
 end

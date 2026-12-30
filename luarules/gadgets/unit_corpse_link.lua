@@ -17,7 +17,7 @@ if not gadgetHandler:IsSyncedCode() then
 	return false
 end
 
-local CORPSE_LINK_TIMEOUT = Game.gameSpeed * 3 -- should be longer than the longest death animation
+local CORPSE_LINK_TIMEOUT = Game.gameSpeed * 3 -- for a mobile unit, counted from the end of its death animation
 local UPDATE_INTERVAL = Game.gameSpeed
 local SPOT_SEARCH_RADIUS = 1
 
@@ -158,6 +158,7 @@ function gadget:GameFrame(frame)
 	for unitID, corpseLink in pairs(dyingUnitLinks) do
 		if spGetUnitIsDead(unitID) then
 			corpseLink.x, corpseLink.y, corpseLink.z = spGetUnitPosition(unitID)
+			corpseLink.timeout = frame + CORPSE_LINK_TIMEOUT
 		else
 			dyingUnitLinks[unitID] = nil
 		end

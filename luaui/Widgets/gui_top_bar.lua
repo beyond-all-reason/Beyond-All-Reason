@@ -2657,6 +2657,9 @@ function widget:MouseMove(x, y)
 end
 
 function widget:MousePress(x, y, button)
+	if Spring.IsGUIHidden() then
+		return false
+	end
 	if button == 1 then
 		if not spec and showResourceBars then
 			if not isSingle then
