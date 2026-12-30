@@ -377,6 +377,13 @@ local function onAiSignal(payload, playerID)
 	dispatchAiSignal(aiSignals.ReadSignal(payload, playerID))
 end
 
+local function registerMessageTypes()
+	gadgetHandler:RegisterLuaMsg(interface.MessageType, onInterfaceEvent)
+	gadgetHandler:RegisterLuaMsg(camera.MessageType, onCameraActionEnded)
+	gadgetHandler:RegisterLuaMsg(cameraAreas.MessageType, cameraAreas.Receive)
+	gadgetHandler:RegisterLuaMsg(aiSignals.MessageType, onAiSignal)
+end
+
 ----------------------------------------------------------------
 --- Utility Functions:
 ----------------------------------------------------------------
@@ -833,11 +840,7 @@ function gadget:Initialize()
 	camera.CameraActionChanged(onCameraActionChanged)
 	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
 	interface.PublishAwaitedKinds(callins)
-
-	gadgetHandler:RegisterLuaMsg(interface.MessageType, onInterfaceEvent)
-	gadgetHandler:RegisterLuaMsg(camera.MessageType, onCameraActionEnded)
-	gadgetHandler:RegisterLuaMsg(cameraAreas.MessageType, cameraAreas.Receive)
-	gadgetHandler:RegisterLuaMsg(aiSignals.MessageType, onAiSignal)
+	registerMessageTypes()
 
 	conditionContext = {
 		ActivateTrigger = deferActivation,
