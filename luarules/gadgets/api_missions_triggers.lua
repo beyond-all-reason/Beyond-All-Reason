@@ -346,41 +346,41 @@ local function onCameraActionChanged(started)
 	dispatchCallin("CameraActionChanged", started)
 end
 
-local function onCameraActionEnded(payload, playerID)
-	local cameraActionID = camera.ReadCameraActionEnded(payload, playerID)
-	if cameraActionID then
-		handleEvent(camera.OnCameraActionEnded, cameraActionID)
-		if not camera.IsCameraActionPlaying() then
-			handleEvent(camera.EndCameraControl)
-		end
-	end
-end
-
 local function onCutsceneChanged(cutsceneID, started)
 	dispatchCallin("CutsceneChanged", cutsceneID, started)
 end
 
-local function onInterfaceEvent(payload, playerID)
-	local callinName, eventID = interface.ReadEvent(payload, playerID)
-	if callinName then
-		dispatchCallin(callinName, eventID, playerID)
-	end
-end
-
-local function dispatchAiSignal(callinName, ...)
-	if callinName then
-		dispatchCallin(callinName, ...)
-	end
-end
-
-local function onAiSignal(payload, playerID)
-	dispatchAiSignal(aiSignals.ReadSignal(payload, playerID))
-end
-
 local function registerMessageTypes()
-	gadgetHandler:RegisterLuaMsg(interface.MessageType, onInterfaceEvent)
+	local function onCameraActionEnded(payload, playerID)
+		local cameraActionID = camera.ReadCameraActionEnded(payload, playerID)
+		if cameraActionID then
+			handleEvent(camera.OnCameraActionEnded, cameraActionID)
+			if not camera.IsCameraActionPlaying() then
+				handleEvent(camera.EndCameraControl)
+			end
+		end
+	end
+
+	local function onInterfaceEvent(payload, playerID)
+		local callinName, eventID = interface.ReadEvent(payload, playerID)
+		if callinName then
+			dispatchCallin(callinName, eventID, playerID)
+		end
+	end
+
+	local function dispatchAiSignal(callinName, ...)
+		if callinName then
+			dispatchCallin(callinName, ...)
+		end
+	end
+
+	local function onAiSignal(payload, playerID)
+		dispatchAiSignal(aiSignals.ReadSignal(payload, playerID))
+	end
+
 	gadgetHandler:RegisterLuaMsg(camera.MessageType, onCameraActionEnded)
 	gadgetHandler:RegisterLuaMsg(cameraAreas.MessageType, cameraAreas.Receive)
+	gadgetHandler:RegisterLuaMsg(interface.MessageType, onInterfaceEvent)
 	gadgetHandler:RegisterLuaMsg(aiSignals.MessageType, onAiSignal)
 end
 
