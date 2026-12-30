@@ -16,6 +16,9 @@ end
 
 local table_ensure = table.ensureTable
 
+local CHAT_ACTION_EDITOR_MODE = "editormode"
+local RULESPARAM_EDITOR_MODE = "missionEditorMode"
+
 local INCOME_ON_FULL_UNIT_RECLAIM = Game.reclaimUnitMethod == 1 and Game.reclaimUnitDrainHealth
 local RECLAIM_UNIT_EFFICIENCY = Game.reclaimUnitEfficiency
 
@@ -70,6 +73,10 @@ local detections = {}
 local detectionCount = 0
 local undetectedUnits = {}
 local capturedUnits = {}
+
+-- In editor mode, what the mission listens with once it starts.
+local unpluggedCallins, unpluggedConditionsByType ---@type table?, table?
+local gamePreloaded, gameStarted, gameOver = false, false, false
 
 local pendingConditions = {}
 local inPendingConditions = {}
@@ -456,9 +463,18 @@ end
 --- Call-ins:
 ----------------------------------------------------------------
 
+function gadget:GamePreload()
+	gamePreloaded = true
+end
+
 function gadget:GameStart()
+	gameStarted = true
 	dispatchCallin("VariablesInitialized")
 	dispatchCallin("GameStart")
+end
+
+function gadget:GameOver()
+	gameOver = true
 end
 
 function gadget:GameFrame(frameNumber)
@@ -774,6 +790,54 @@ function gadget:FeatureDestroyed(featureID, attackerAllyTeamID)
 	untrackFeatureID(featureID)
 end
 
+--- Starts the mission as a new game would, with the units already on the map as its first units.
+local function leaveEditorMode()
+	callins, conditionsByType = unpluggedCallins, unpluggedConditionsByType ---@as table, table
+	unpluggedCallins, unpluggedConditionsByType = nil, nil
+	GG["MissionAPI"].EditorMode = false
+	Spring.SetGameRulesParam(RULESPARAM_EDITOR_MODE, 0)
+
+	-- In one event, so the initial stage is active before any trigger reacts to the units.
+	handleEvent(function()
+		for _, unitID in ipairs(Spring.GetAllUnits()) do
+			if Spring.GetUnitIsDead(unitID) == false then
+				onMetaUnitAdded(unitID, Spring.GetUnitDefID(unitID), Spring.GetUnitTeam(unitID))
+				markDetectionDirty(unitID)
+			end
+		end
+		if gamePreloaded then
+			GG["MissionAPI"].StartMission()
+		end
+	end)
+	if gameStarted then
+		gadget:GameStart()
+	end
+	trackUnitsInAreas()
+end
+
+local function editorModeCommand(_, _, words, playerID)
+	local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
+	if words[1] == "off" and unpluggedCallins and not isSpectator and not gameOver then
+		leaveEditorMode()
+	end
+end
+
+-- The rules param outlasts a reload, and tells whether the mission had started by then.
+local function isInEditorMode()
+	return GG["MissionAPI"].EditorMode
+		and (Spring.GetGameFrame() <= 0 or Spring.GetGameRulesParam(RULESPARAM_EDITOR_MODE) == 1)
+end
+
+-- Without conditions to dispatch to, no trigger can activate and nothing is counted.
+local function enterEditorMode()
+	unpluggedCallins, unpluggedConditionsByType = callins, conditionsByType
+	callins, conditionsByType = {}, {}
+	gamePreloaded = Spring.GetGameFrame() > 0
+	gameStarted = gamePreloaded
+	Spring.SetGameRulesParam(RULESPARAM_EDITOR_MODE, 1)
+	gadgetHandler:AddChatAction(CHAT_ACTION_EDITOR_MODE, editorModeCommand, "off: start the mission")
+end
+
 function gadget:Initialize()
 	if not Spring.GetGameRulesParam("inMission") then
 		gadgetHandler:RemoveGadget()
@@ -871,8 +935,6 @@ function gadget:Initialize()
 		end,
 	}
 
-	trackUnitsInAreas()
-
 	processConditionsOfType(conditionTypes.CameraShowsArea, function(condition)
 		cameraAreas.Watch(condition, condition.parameters.area)
 	end)
@@ -922,4 +984,14 @@ function gadget:Initialize()
 			gadgetHandler:RemoveCallIn(callinName)
 		end
 	end
+
+	if isInEditorMode() then
+		enterEditorMode()
+	else
+		trackUnitsInAreas()
+	end
+end
+
+function gadget:Shutdown()
+	gadgetHandler:RemoveChatAction(CHAT_ACTION_EDITOR_MODE)
 end

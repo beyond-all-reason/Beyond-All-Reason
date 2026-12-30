@@ -109,6 +109,20 @@ describe("mission_api.game_setup", function()
 			assert.are.equal("Hard", readGameSetup().difficulty)
 		end)
 
+		it("is in editor mode only when missionoptions says so", function()
+			local function editorModeFor(json)
+				withGameSetup({
+					modOptions = { missionoptions = encodeMissionOptions(json) },
+					teams = { [0] = { allyTeam = 0, keys = { name = "player" } } },
+					allyTeams = { [0] = { keys = { name = "goodies" } } },
+				})
+				return readGameSetup().editorMode
+			end
+
+			assert.is_true(editorModeFor([[{"entryPoint":"mission.lua","editorMode":true}]]))
+			assert.is_false(editorModeFor([[{"entryPoint":"mission.lua"}]]))
+		end)
+
 		it("gives empty options and variables when missionoptions has none", function()
 			withGameSetup({
 				modOptions = { missionoptions = encodeMissionOptions([[{"entryPoint":"mission.lua"}]]) },

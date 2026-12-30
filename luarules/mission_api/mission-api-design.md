@@ -35,6 +35,18 @@ The Mission API does not implement responsibilities that belong to other systems
   map, presents and describes parameters, and writes the mission file. The Mission API provides the
   schemas that the editor reads and validates the missions that the editor writes.
 
+## Editor mode
+
+A mission with `editorMode` set in its missionoptions loads and validates, but does not start. The game
+runs, the mission spawns nothing, no trigger activates, and nothing that happens is counted. The game
+rules param `missionEditorMode` is 1 meanwhile.
+
+`/luarules editormode off` starts the mission as a new game would. It treats the units already on the
+map as its first units. A mission that has started cannot return to editor mode.
+
+Editor mode holds back the mission only. The teams' AIs play, and the game can end by its usual rules,
+so a session that removes a team's last unit needs `deathmode=neverend`.
+
 ## Triggers
 
 A trigger activates when its condition becomes true and then runs its actions. Each condition type

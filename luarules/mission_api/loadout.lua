@@ -59,10 +59,13 @@ local function spawnUnit(unit, pos, facing, heading)
 	mapi.nameOfUnitBeingSpawned = unit.unitName
 	mapi.spawnedUnitIsBeingBuilt = unit.construction
 	mapi.unitIDBeingSpawned = nil
+	local wasSpawningUnit = mapi.spawningUnit
+	mapi.spawningUnit = true
 	local unitID = Spring.CreateUnit(unit.unitDefName, pos.x, pos.y, pos.z, facing, unit.teamName, unit.construction)
 	mapi.nameOfUnitBeingSpawned = inProgressSpawnName
 	mapi.spawnedUnitIsBeingBuilt = inProgressSpawnIsBeingBuilt
 	mapi.unitIDBeingSpawned = inProgressSpawnUnitID
+	mapi.spawningUnit = wasSpawningUnit
 
 	if unitID and heading then
 		-- Keep the slope the unit was created standing on.

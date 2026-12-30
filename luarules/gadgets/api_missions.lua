@@ -32,11 +32,24 @@ end
 
 local objectivesController, stagesController, conditionsController, actionsController
 
+local function startMission()
+	GG["MissionAPI"].Modules.Scheduler.HandleEvent(function()
+		local loadoutModule = GG["MissionAPI"].Modules.Loadout
+		loadoutModule.SpawnUnitLoadout(GG["MissionAPI"].UnitLoadout)
+		loadoutModule.SpawnFeatureLoadout(GG["MissionAPI"].FeatureLoadout)
+
+		local stages = GG["MissionAPI"].Modules.Stages
+		stages.ActivateStage(stages.GetCurrentStageID())
+	end)
+end
+
 local function setUpMissionAPI(gameSetup)
 	missionLoadStep = "loading the Mission API"
 
 	GG["MissionAPI"] = {}
 	GG["MissionAPI"].Options = gameSetup.options
+	GG["MissionAPI"].EditorMode = gameSetup.editorMode
+	GG["MissionAPI"].StartMission = startMission
 	GG["MissionAPI"].SavedVariables = gameSetup.savedVariables
 	GG["MissionAPI"].Teams = gameSetup.teams
 	GG["MissionAPI"].Alliances = gameSetup.alliances
@@ -226,18 +239,9 @@ function gadget:Initialize()
 end
 
 function gadget:GamePreload()
-	if not missionLoaded then
-		return
+	if missionLoaded and not GG["MissionAPI"].EditorMode then
+		startMission()
 	end
-
-	GG["MissionAPI"].Modules.Scheduler.HandleEvent(function()
-		local loadoutModule = GG["MissionAPI"].Modules.Loadout
-		loadoutModule.SpawnUnitLoadout(GG["MissionAPI"].UnitLoadout)
-		loadoutModule.SpawnFeatureLoadout(GG["MissionAPI"].FeatureLoadout)
-
-		local stages = GG["MissionAPI"].Modules.Stages
-		stages.ActivateStage(stages.GetCurrentStageID())
-	end)
 end
 
 function gadget:GameFrame(frameNumber)
