@@ -35,6 +35,11 @@ return function(ai)
 		retreat = { easy = 0, normal = 0.35, hard = 0.5 },
 		-- Frames until a lost scout is replaced, math.huge = no scout at all.
 		scout = { easy = math.huge, normal = 10800, hard = 5400 },
+		-- Constructors that reclaim wrecks at once, 0 = none, and how far from the base.
+		harvest = { easy = 0, normal = 0, hard = 0 },
+		harvestRange = { easy = 0, normal = 0, hard = 0 },
+		-- Energy per second from which on it wants an energy storage, math.huge = never.
+		storeIncome = { easy = math.huge, normal = math.huge, hard = math.huge },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel
@@ -56,17 +61,30 @@ return function(ai)
 	local levelOf, seesAll, isAdopted = ai.levelOf, ai.seesAll, ai.isAdopted
 	local modOptions = Spring.GetModOptions()
 
+	function ai.RenewHarvesting()
+		ai.harvesting = false
+		for _, level in pairs(levelOf) do -- the order does not matter
+			ai.harvesting = ai.harvesting or level.harvest > 0
+		end
+	end
+
 	-- Call it after isAdopted is set, which decides the level.
 	function ai.SetLevel(teamID)
 		seesAll[teamID] = modOptions.simpleai_fullsight == true
 		if isAdopted[teamID] then
 			levelOf[teamID] = LEVELS.hard
-			return
+		else
+			-- The keys of its section in the start script that the engine does not know. They can hold anything.
+			local teamKeys = select(8, Spring.GetTeamInfo(teamID, true)) --[[@as table<string, string?>]]
+			local level = teamKeys.simpleai_level
+				or LEVEL_OF_AI[Spring.GetTeamLuaAI(teamID)]
+				or modOptions.simpleai_level
+			levelOf[teamID] = LEVELS[level] or LEVELS.normal
 		end
-		-- The keys of its section in the start script that the engine does not know. They can hold anything.
-		local teamKeys = select(8, Spring.GetTeamInfo(teamID, true)) --[[@as table<string, string?>]]
-		local level = teamKeys.simpleai_level or LEVEL_OF_AI[Spring.GetTeamLuaAI(teamID)] or modOptions.simpleai_level
-		levelOf[teamID] = LEVELS[level] or LEVELS.normal
+		if ai.isDefenderAI[teamID] then -- in a row of its own, as other teams share that of the level
+			levelOf[teamID] = table.merge(levelOf[teamID], { harvest = 0 })
+		end
+		ai.RenewHarvesting()
 	end
 
 	-- For the dev command.

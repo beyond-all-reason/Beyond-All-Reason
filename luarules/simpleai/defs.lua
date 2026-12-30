@@ -337,6 +337,7 @@ return function(ai)
 				factories = OptionsIn(unitDef, SimpleFactoriesDefs),
 				nanoTurrets = OptionsIn(unitDef, isNanoTurret),
 				radars = OptionsIn(unitDef, isRadar),
+				energyStorages = OptionsIn(unitDef, ai.energyStorageOf),
 				army = OptionsIn(unitDef, unitsOfClass.army),
 				antiAirUnits = OptionsIn(unitDef, unitsOfClass.antiAir),
 				resurrectors = OptionsIn(unitDef, unitsOfClass.resurrector),

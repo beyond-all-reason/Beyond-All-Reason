@@ -129,5 +129,10 @@ return function(ai)
 		return bestX, bestZ, bestCell
 	end
 
+	-- Nothing calls it yet.
+	function ai.EnemySide()
+		return 0, 0, 1
+	end
+
 	ai.IsReachable = IsReachable
 end

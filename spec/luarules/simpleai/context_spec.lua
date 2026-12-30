@@ -12,6 +12,7 @@ local ALL_FILES = {
 	"army.lua",
 	"commander.lua",
 	"builders.lua",
+	"wrecks.lua",
 	"economy.lua",
 	"adoption.lua",
 }
@@ -138,6 +139,39 @@ describe("SimpleAI's plans", function()
 		assert.are.equal(20, team.planned.energy)
 	end)
 
+	it("know the place and the facing that the order has", function()
+		game.units[BUILDER].commands = 0
+		game.add(8, { defID = SOLAR, team = 0, x = 1300, z = 1000 })
+		game.run(0, 14)
+		local plan = assert(ai.plans[BUILDER])
+		local order = game.orders[#game.orders] ---@type any
+		assert.are.equal(-plan.defID, order.cmdID)
+		assert.are.same({ order.params[1], order.params[3], order.params[4] }, { plan.x, plan.z, plan.facing })
+	end)
+
+	it("know the place of an extractor", function()
+		game.env.GG.resource_spot_finder.metalSpotsList[1] = SPOT
+		game.units[BUILDER].commands = 0
+		game.run(0, 14)
+		local plan = assert(ai.plans[BUILDER])
+		assert.are.same({ MEX, SPOT.x, SPOT.z, 0 }, { plan.defID, plan.x, plan.z, plan.facing })
+	end)
+
+	it("give up a field of wrecks as soon as they end, and only then", function()
+		local released = {} ---@type integer[]
+		ai.ReleaseField = function(unitID)
+			released[#released + 1] = unitID
+		end
+		ai.SetPlan(BUILDER, 0, "wreck", 1)
+		assert.are.equal(1, team.planned.wreck)
+		ai.SetPlan(SECOND_BUILDER, 0, "energy", 20, SOLAR)
+		ai.DropPlan(SECOND_BUILDER)
+		assert.are.same({}, released)
+		ai.DropPlan(BUILDER)
+		assert.are.same({ BUILDER }, released)
+		assert.are.equal(0, team.planned.wreck)
+	end)
+
 	it("replace the one before of the same builder", function()
 		ai.SetPlan(BUILDER, 0, "extractor", 1, MEX, SPOT)
 		ai.SetPlan(BUILDER, 0, "energy", 20, SOLAR)
@@ -200,6 +234,93 @@ describe("SimpleAI's counts", function()
 		assert.are.same({ 1, 20 }, { team.extractors, team.extractorEnergy })
 		game.remove(1)
 		assert.are.same({ 0, 0 }, { team.extractors, team.extractorEnergy })
+	end)
+
+	it("tell the energy storages and what they add, of real and of adopted teams", function()
+		local STORAGE, SOLAR = SimpleAISupport.ENERGY_STORAGE, SimpleAISupport.SOLAR
+		local game = SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = false },
+			unitDefs = SimpleAISupport.BUILDER_DEFS,
+			units = { [1] = { defID = STORAGE, team = 1, x = 1000, z = 1000, isBeingBuilt = true } },
+			afterFile = {
+				["defs.lua"] = function(ai)
+					ai.energyStorageOf[STORAGE] = 6000
+				end,
+			},
+		})
+		local ai = assert(game.ai)
+		local function counts(teamID)
+			return { ai.teams[teamID].energyStorages, ai.teams[teamID].extraEnergyStorage }
+		end
+		game.gadget:Initialize()
+		assert.are.same({ 0, 0 }, counts(0))
+		ai.AdoptTeam(1)
+		assert.are.same({ 0, 0 }, counts(1))
+		ai.CountUnits()
+		assert.are.same({ 1, 6000 }, counts(1))
+		game.add(2, { defID = STORAGE, team = 1, x = 2000, z = 1000 })
+		game.add(3, { defID = SOLAR, team = 1, x = 3000, z = 1000 })
+		assert.are.same({ 2, 12000 }, counts(1))
+		game.remove(1)
+		assert.are.same({ 1, 6000 }, counts(1))
+		assert.are.same({ 0, 0 }, counts(0))
+	end)
+end)
+
+describe("SimpleAI's fields of wrecks", function()
+	local CONSTRUCTOR = SimpleAISupport.CONSTRUCTOR
+
+	---@param setup table
+	---@return SimpleAISpecGame
+	---@return SimpleAIContext
+	local function newGame(setup)
+		setup.unitDefs = SimpleAISupport.BUILDER_DEFS
+		setup.units = { [1] = { defID = CONSTRUCTOR, team = 0, x = 1000, z = 1000 } }
+		setup.features = { [1] = { defID = SimpleAISupport.WRECK, x = 1200, z = 1000 } }
+		local game = SimpleAISupport.load(setup)
+		game.gadget:Initialize()
+		local ai = assert(game.ai)
+		return game, ai
+	end
+
+	it("take a step in each frame in which no turn starts, only while a team harvests", function()
+		for harvest, expected in pairs({ [0] = 0, [1] = 28 }) do
+			local game, ai = newGame({ teams = { [0] = "SimpleAI" }, dials = { harvest = harvest } })
+			local steps = 0
+			ai.StepWrecks = function()
+				assert.is_true(game.frame % 15 ~= 0)
+				steps = steps + 1
+			end
+			game.run(0, 29)
+			assert.are.equal(expected, steps)
+		end
+	end)
+
+	it("lose the claim of a unit that is lost or whose team is given back", function()
+		local game, ai = newGame({ teams = { [0] = "SimpleAI" } })
+		local released = {} ---@type integer[]
+		ai.ReleaseField = function(unitID)
+			released[#released + 1] = unitID
+		end
+		game.remove(1, 9)
+		assert.are.same({ 1 }, released)
+
+		game, ai = newGame({ teams = { [0] = false } })
+		ai.AdoptTeam(0)
+		released = {}
+		ai.ReleaseField = function(unitID)
+			released[#released + 1] = unitID
+		end
+		ai.ReleaseTeam(0)
+		assert.are.same({ 1 }, released)
+	end)
+
+	it("are read by nobody while no team harvests", function()
+		for _, luaAI in ipairs({ "SimpleAIEasy", "SimpleAI", "SimpleAIHard", "SimpleDefenderAI" }) do
+			local game = newGame({ teams = { [0] = luaAI } })
+			game.run(0, 59)
+			assert.are.equal(0, game.featureQueries, luaAI)
+		end
 	end)
 end)
 

@@ -111,6 +111,7 @@ require("luarules/simpleai/targets")(ai)
 require("luarules/simpleai/army")(ai)
 require("luarules/simpleai/commander")(ai)
 require("luarules/simpleai/builders")(ai)
+require("luarules/simpleai/wrecks")(ai)
 require("luarules/simpleai/economy")(ai)
 require("luarules/simpleai/adoption")(ai)
 
@@ -352,6 +353,8 @@ function gadget:GameFrame(n)
 				RequestProject(unitID, spGetUnitDefID(unitID), teamID)
 			end
 		end
+	elseif ai.harvesting then
+		ai.StepWrecks()
 	end
 	sweep(slotSweep, ai.slotUnits, VisitUnit)
 	projectQueue.perFrame = ai.queriesLeft

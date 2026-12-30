@@ -88,6 +88,7 @@ return function(ai)
 		isConstructorAI[teamID] = nil
 		isAdopted[teamID] = nil
 		levelOf[teamID] = nil
+		ai.RenewHarvesting()
 		seesAll[teamID] = nil
 		needsCount[teamID] = nil
 		firstOrders.waiting[teamID] = nil

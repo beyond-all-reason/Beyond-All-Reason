@@ -98,6 +98,7 @@ function SimpleAISupport.unitDef(name, fields)
 		metalCost = 100,
 		speed = 0,
 		health = 1000,
+		deathExplosion = "noweapon",
 	}
 	for key, value in pairs(fields) do
 		def[key] = value
@@ -150,6 +151,7 @@ local WEAPON_DEFS = { { range = 300, reload = 1, interceptor = 0, stockpile = fa
 ---@field queue integer? of a factory
 ---@field isWorking boolean? builds, repairs or reclaims
 ---@field repairs integer? unitID of what the engine lets it repair before it goes on with its order
+---@field facing integer? of a building, 0 by default
 
 ---Functions of Spring that answer from setup and from game, whose fields the specs change while they run.
 local function worldFunctions(setup, game, allyTeamOf)
@@ -253,6 +255,11 @@ local function worldFunctions(setup, game, allyTeamOf)
 		GetUnitIsBeingBuilt = reader("GetUnitIsBeingBuilt", function(unit, sight)
 			if sight == "los" then
 				return unit.isBeingBuilt or false, unit.isBeingBuilt and 0.5 or 1
+			end
+		end),
+		GetUnitBuildFacing = reader("GetUnitBuildFacing", function(unit, sight)
+			if sight == "los" then
+				return unit.facing or 0
 			end
 		end),
 		GetUnitCommandCount = reader("GetUnitCommandCount", function(unit)
@@ -426,6 +433,7 @@ for i, entry in ipairs({
 	{ "HEAVY_TURRET", { metalCost = 400, weapons = GUN } },
 	{ "SILO", { metalCost = 500, weapons = SimpleAISupport.WEAPONS.SILO } },
 	{ "ARMED_MEX", { metalCost = 200, extractsMetal = 0.001, weapons = GUN } },
+	{ "ENERGY_STORAGE", { metalCost = 170, energyCost = 1700, energyStorage = 6000 } },
 	{ "ADVANCED_MEX", { metalCost = 620, extractsMetal = 0.004 } },
 }) do
 	local unitDefID, name = #TYPES + i, entry[1] --[[@as string]]
@@ -554,6 +562,202 @@ end
 
 -- End of that world -----------------------------------------------------------------------------------------------------
 
+-- Features, and where buildings and units fit: in both worlds -----------------------------------------------------------
+--
+--   features = { [1] = { defID = SimpleAISupport.WRECK, x = 3000, z = 3000 } },    -- in the setup
+--   game.features[2] = { defID = SimpleAISupport.TREE, x = 3100, z = 3000 }        -- or later, nil once it is gone
+--   game.features[1].metal = 40                                                    -- what is left of it
+--
+-- Every side sees all of them, as in the game.
+
+SimpleAISupport.FEATURE_DEFS = {}
+for featureDefID, entry in ipairs({
+	{ "WRECK", { metal = 120, customParams = { fromunit = "tank" } } },
+	{ "HEAP", { metal = 50, customParams = { fromunit = "tank" } } },
+	{ "TREE", { energy = 250 } },
+	{ "ROCK", { metal = 30 } },
+	{ "VENT", { reclaimable = false, geoThermal = true } },
+}) do
+	local def = { name = entry[1]:lower(), xsize = 4, zsize = 4, metal = 0, energy = 0, reclaimTime = 100 }
+	def.reclaimable, def.customParams = true, {}
+	for key, value in pairs(entry[2]) do
+		def[key] = value
+	end
+	SimpleAISupport[entry[1]] = featureDefID
+	SimpleAISupport.FEATURE_DEFS[featureDefID] = def
+end
+
+---@param testBuildOrder fun(unitDefID: integer, x: number, y: number, z: number, facing: integer): integer without features
+local function featureFunctions(setup, game, testBuildOrder)
+	local featureDefs = setup.featureDefs or SimpleAISupport.FEATURE_DEFS
+
+	local function reader(answer)
+		return function(featureID)
+			assert(type(featureID) == "number", "asked about no feature")
+			game.featureQueries = game.featureQueries + 1
+			local feature = game.features[featureID]
+			if feature then
+				return answer(feature, featureDefs[feature.defID])
+			end
+		end
+	end
+
+	local function featuresWhere(test)
+		game.featureQueries = game.featureQueries + 1
+		local featureIDs = {}
+		for featureID, feature in pairs(game.features) do
+			if test(feature) then
+				featureIDs[#featureIDs + 1] = featureID
+			end
+		end
+		table.sort(featureIDs)
+		return featureIDs
+	end
+
+	-- Half of the footprint in elmos.
+	local function halfSize(def, facing)
+		local x, z = def.xsize * 4, def.zsize * 4
+		if (facing or 0) % 2 == 1 then
+			return z, x
+		end
+		return x, z
+	end
+
+	local function isCloser(def, x, z, facing, gap, other, otherDef)
+		local halfX, halfZ = halfSize(def, facing)
+		local otherX, otherZ = halfSize(otherDef, other.facing)
+		return math.abs(x - other.x) < halfX + otherX + gap and math.abs(z - other.z) < halfZ + otherZ + gap
+	end
+
+	-- The lowest featureID in case of several.
+	local function featureNear(def, x, z, facing, gap)
+		local nearID ---@type integer?
+		for featureID, feature in pairs(game.features) do
+			local isNear = isCloser(def, x, z, facing, gap, feature, featureDefs[feature.defID])
+			if isNear and featureID < (nearID or math.huge) then
+				nearID = featureID
+			end
+		end
+		return nearID
+	end
+
+	local function isFixedNear(def, x, z, facing, gap)
+		for _, unit in pairs(game.units) do
+			local unitDef = setup.unitDefs[unit.defID]
+			if unitDef.isImmobile and isCloser(def, x, z, facing, gap, unit, unitDef) then
+				return true
+			end
+		end
+		return featureNear(def, x, z, facing, gap) ~= nil
+	end
+
+	-- To the build grid of 16 elmos.
+	local function snap(place, half)
+		return half % 16 == 8 and math.floor(place / 16) * 16 + 8 or math.floor((place + 8) / 16) * 16
+	end
+
+	local functions ---@type table<string, function>
+	functions = {
+		GetFeatureDefID = reader(function(feature)
+			return feature.defID
+		end),
+		GetFeaturePosition = reader(function(feature)
+			return feature.x, feature.y or 0, feature.z
+		end),
+		-- What is left and what there was of metal, the same of energy, then the share that is left and the time to reclaim.
+		GetFeatureResources = reader(function(feature, def)
+			local metal, energy = feature.metal or def.metal, feature.energy or def.energy
+			return metal, def.metal, energy, def.energy, 1, def.reclaimTime
+		end),
+		GetFeaturesInRectangle = function(x1, z1, x2, z2)
+			return featuresWhere(function(feature)
+				return feature.x >= x1 and feature.x <= x2 and feature.z >= z1 and feature.z <= z2
+			end)
+		end,
+		-- The engine adds the radius of the feature's model.
+		GetFeaturesInCylinder = function(x, z, radius)
+			return featuresWhere(function(feature)
+				return (feature.x - x) ^ 2 + (feature.z - z) ^ 2 < (radius + (feature.radius or 0)) ^ 2
+			end)
+		end,
+		-- Also returns a feature that is in the way, which the engine would let a building replace.
+		TestBuildOrder = function(unitDefID, x, y, z, facing)
+			local status = testBuildOrder(unitDefID, x, y, z, facing)
+			local featureID = next(game.features) and featureNear(setup.unitDefs[unitDefID], x, z, facing, 0)
+			if status == 0 or not featureID then
+				return status
+			elseif not featureDefs[game.features[featureID].defID].reclaimable then
+				return 0
+			end
+			return status, featureID
+		end,
+		-- setup.isImpassableAt(unitDefID, x, z): its ground. False for aircraft and for what cannot move, as in the engine.
+		TestMoveOrder = function(unitDefID, x, y, z, _, _, _, testTerrain, testObjects)
+			assert(not game.readTeam, "TestMoveOrder sees only what is in sight inside of Look")
+			assert(type(x) == "number" and type(y) == "number" and type(z) == "number", "no place")
+			local def, mapSize = setup.unitDefs[unitDefID], setup.mapSize or 8192
+			if not def.canMove or def.canFly or x < 0 or z < 0 or x >= mapSize or z >= mapSize then
+				return false
+			elseif testTerrain ~= false and setup.isImpassableAt and setup.isImpassableAt(unitDefID, x, z) then
+				return false
+			end
+			return testObjects == false or not isFixedNear(def, x, z, 0, 0)
+		end,
+		-- The free place nearest to the given one, with minDistance squares of 8 elmos to all that is fixed; -1, 0, 0 for none.
+		-- teamID, unitDefID, x, y, z, searchRadius, minDistance, facing: all of them are needed.
+		ClosestBuildPos = function(...)
+			for i = 1, 8 do
+				assert(type((select(i, ...))) == "number", "ClosestBuildPos needs all its arguments")
+			end
+			local _, unitDefID, x, y, z, searchRadius, minDistance, facing = ...
+			local def = setup.unitDefs[unitDefID]
+			local halfX, halfZ = halfSize(def, facing)
+			local steps = math.min(math.max(math.floor(searchRadius / 16), 1), 128)
+			local bestDistSq, bestX, bestZ = math.huge, -1, 0 ---@type number, number, number
+			for row = -steps, steps - 1 do
+				for column = -steps, steps - 1 do
+					local distSq = column ^ 2 + row ^ 2
+					if distSq < bestDistSq then
+						local placeX, placeZ = snap(x + column * 16, halfX), snap(z + row * 16, halfZ)
+						local isFree = functions.TestBuildOrder(unitDefID, placeX, y, placeZ, facing) > 0
+						if isFree and not isFixedNear(def, placeX, placeZ, facing, minDistance * 8) then
+							bestDistSq, bestX, bestZ = distSq, placeX, placeZ
+						end
+					end
+				end
+			end
+			return bestX, bestDistSq < math.huge and game.env.Spring.GetGroundHeight(bestX, bestZ) or 0, bestZ
+		end,
+		-- With the approximation of the engine. 0 = +z, a quarter turn towards +x = 16384.
+		GetHeadingFromVector = function(dx, dz)
+			local angle = (dx > 0 and 0.5 or -0.5) * math.pi
+			if math.abs(dz) > 0.000001 then
+				local ratio = dx / dz
+				if math.abs(ratio) > 1 then
+					angle = (ratio > 0 and 0.5 or -0.5) * math.pi - ratio / (ratio * ratio + 0.28)
+				else
+					angle = ratio / (1 + 0.28 * ratio * ratio)
+				end
+				angle = angle + (dz < 0 and (dx > 0 and math.pi or -math.pi) or 0)
+			end
+			local heading = angle * 32768 / math.pi
+			heading = heading < 0 and math.ceil(heading) or math.floor(heading)
+			return heading == -32768 and -32767 or math.fmod(heading, 32768)
+		end,
+		GetFacingFromHeading = function(heading)
+			if heading >= -8192 and heading < 8192 then
+				return 0
+			elseif heading >= 24576 or heading < -24576 then
+				return 2
+			end
+			return heading > 0 and 1 or 3
+		end,
+	}
+	return functions
+end
+
+-- End of the features ---------------------------------------------------------------------------------------------------
+
 ---@class SimpleAISpecSetup
 ---@field incomeMultiplier table<integer, number>? by teamID, 1 by default
 ---@field windMax number? 20 by default; the least wind is 0
@@ -579,6 +783,20 @@ end
 ---@field teamKeys table<integer, table<string, string>>? teamID -> keys of its start script section, unknown to the engine
 ---@field modOptions table<string, string|boolean>?
 ---@field spring table<string, function>? more functions of Spring, which SimpleAI takes into locals when it loads
+---@field features table<integer, SimpleAISpecFeature>?
+---@field featureDefs table<integer, table>? SimpleAISupport.FEATURE_DEFS by default
+---@field isImpassableAt (fun(unitDefID: integer, x: number, z: number): boolean)? ground on which the unit cannot stand
+---@field weaponDefNames table<string, table>? by the name in the deathExplosion of a unit def
+
+---@class SimpleAISpecFeature
+---@field defID integer
+---@field x number
+---@field z number
+---@field y number? 0 by default
+---@field metal number? that is left, all of it by default
+---@field energy number? the same
+---@field facing integer? 0 by default
+---@field radius number? 0 by default
 
 ---@class SimpleAISpecGame
 ---@field gadget table
@@ -600,6 +818,8 @@ end
 ---@field deadTeams table<integer, true?>
 ---@field add fun(unitID: integer, unit: SimpleAISpecWorldUnit, builderID: integer?)
 ---@field remove fun(unitID: integer, attackerTeam: integer?, attackerID: integer?)
+---@field features table<integer, SimpleAISpecFeature> those of the setup; specs add, change and remove them
+---@field featureQueries integer calls for features, all but those of TestBuildOrder and its like
 
 ---Runs the main chunk of the gadget, without Initialize.
 ---@param setup SimpleAISpecSetup
@@ -607,6 +827,7 @@ end
 function SimpleAISupport.load(setup)
 	local game = { files = {}, units = setup.units or {}, sight = setup.sight or {}, orders = {} }
 	game.frame, game.lookCount, game.sightQueries = 0, 0, 0
+	game.features, game.featureQueries = setup.features or {}, 0
 	function game.run(first, last)
 		for frame = first, last do
 			game.frame = frame
@@ -619,6 +840,8 @@ function SimpleAISupport.load(setup)
 	end
 	local world, callAsTeam = worldFunctions(setup, game, allyTeamOf)
 	local economy = builderFunctions(setup, game, allyTeamOf)
+	local places = featureFunctions(setup, game, economy.TestBuildOrder)
+	local noWeapon = { damages = { [0] = 0 }, damageAreaOfEffect = 0, edgeEffectiveness = 0, customParams = {} }
 	local env = SpecEnv.new({
 		gadget = {},
 		gadgetHandler = {
@@ -667,6 +890,8 @@ function SimpleAISupport.load(setup)
 		},
 		UnitDefs = setup.unitDefs or {},
 		WeaponDefs = WEAPON_DEFS,
+		WeaponDefNames = table.merge({ noweapon = noWeapon }, setup.weaponDefNames or {}),
+		FeatureDefs = setup.featureDefs or SimpleAISupport.FEATURE_DEFS,
 		CMD = {
 			STOP = 0,
 			MOVE = 10,
@@ -733,7 +958,7 @@ function SimpleAISupport.load(setup)
 			end,
 		},
 	})
-	for _, functions in ipairs({ world, economy, setup.spring or {} }) do
+	for _, functions in ipairs({ world, economy, places, setup.spring or {} }) do
 		for name, func in pairs(functions) do
 			env.Spring[name] = func
 		end
@@ -749,6 +974,7 @@ function SimpleAISupport.load(setup)
 			end
 			if setup.dials then
 				ai.levelOf[teamID] = table.merge(ai.levelOf[teamID], setup.dials)
+				ai.RenewHarvesting()
 			end
 		end
 		for _, teamID in ipairs(ai.SimpleAITeamIDs) do

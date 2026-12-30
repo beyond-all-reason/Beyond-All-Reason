@@ -235,6 +235,7 @@ return function(ai)
 		-- What the units should give, as what comes in lags behind a new generator.
 		has.energy = max(team.energyIncome, team.energyOutput * visit.energyBonus)
 		has.nano, has.converter, has.turret, has.radar = team.nanoTurrets, 0, team.turretMetal, team.radars
+		has.wreck, has.storage = 0, team.energyStorages
 		for need, amount in pairs(team.planned) do
 			has[need] = has[need] + amount
 		end
@@ -281,9 +282,10 @@ return function(ai)
 			or need == "turret" and metalCost[unitDefID]
 			or 1
 		local isOrdered, isPlaced, spot = true, true, nil ---@type boolean, boolean?, table?
+		local x, z, facing ---@type number?, number?, integer?
 		if need == "extractor" then
 			local place = visit.place
-			spot = visit.spot
+			spot, x, z, facing = visit.spot, place.x, place.z, 0
 			GiveOrderAt(unitID, -unitDefID, place.x, place.y, place.z, 0, 0)
 			amount = spot and place ~= spot and 0 or 1 -- an upgrade adds none
 		else
@@ -291,7 +293,7 @@ return function(ai)
 			local near = need == "nano" and { mainFactory[visit.teamID] }
 				or alarm and Spring.GetUnitsInCylinder(alarm.x, alarm.z, ALARM_RADIUS, visit.teamID)
 				or nil
-			isOrdered, isPlaced = SimpleBuildOrder(unitID, unitDefID, visit.home, near)
+			isOrdered, isPlaced, x, z, facing = SimpleBuildOrder(unitID, unitDefID, visit.home, near)
 			if need == "factory" and isPlaced then
 				team.overflowSince = nil -- a new overflow must show that this one is not enough
 			elseif not isOrdered and not searchRing[unitID] then -- searched all circles
@@ -304,7 +306,7 @@ return function(ai)
 		end
 		if isPlaced then
 			nextProject[unitID] = nil
-			SetPlan(unitID, visit.teamID, need, amount, unitDefID, spot)
+			SetPlan(unitID, visit.teamID, need, amount, unitDefID, spot, x, z, facing)
 		end
 	end
 

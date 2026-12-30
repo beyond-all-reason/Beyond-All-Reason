@@ -461,8 +461,9 @@ describe("SimpleAI's budget for a frame", function()
 		addUnits(world, 101, 101, SOLAR, 0)
 		addUnits(world, 102, 103, SOLAR, 0, 6000)
 		game.ai.slotTeamID, game.ai.slotUnits = 0, { 1 }
-		assert.are.same({ true, true }, { game.ai.SimpleBuildOrder(1, SOLAR, nil, { 102, 103 }) })
-		assert.is_true(math.abs(world.orders[1].x - 6000) < 200)
+		local isOrdered, isPlaced, x = game.ai.SimpleBuildOrder(1, SOLAR, nil, { 102, 103 })
+		assert.are.same({ true, true, world.orders[1].x }, { isOrdered, isPlaced, x })
+		assert.is_true(math.abs(assert(x) - 6000) < 200)
 		assert.are.same({}, world.radii)
 
 		world.tests, world.freeAt = 0, math.huge

@@ -26,7 +26,7 @@ return function(allyTeamOf)
 	---@field AddUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
 	---@field ForgetUnit fun(unitID: integer, teamID: integer)
 	---@field CountUnits fun()
-	---@field SetPlan fun(builderID: integer, teamID: integer, need: SimpleAINeed, amount: number, unitDefID: integer, spot: table?)
+	---@field SetPlan fun(builderID: integer, teamID: integer, need: SimpleAINeed, amount: number, unitDefID: integer?, spot: table?, x: number?, z: number?, facing: integer?)
 	---@field StartPlan fun(builderID: integer?, unitDefID: integer)
 	---@field DropPlan fun(builderID: integer, isInVain: boolean?)
 	--- ai_simpleai.lua, before the files below load
@@ -34,6 +34,7 @@ return function(allyTeamOf)
 	--- levels.lua
 	---@field LEVELS table<string, SimpleAILevel>
 	---@field SetLevel fun(teamID: integer)
+	---@field RenewHarvesting fun() after a change of levelOf
 	---@field DescribeLevel fun(teamID: integer): string
 	--- orders.lua
 	---@field GiveOrderAt fun(unitID: integer, cmdID: number, x: number?, y: number?, z: number?, param4: number?, options: integer?)
@@ -54,6 +55,7 @@ return function(allyTeamOf)
 	---@field IsReachable fun(kind: SimpleAIGround, fromX: number, fromZ: number, x: number, z: number): boolean
 	---@field BestTarget fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, force: number, odds: number): number?, number?, integer? x, z, cell
 	---@field NextPlace fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, maxDistance: number, isScout: boolean?): number?, number?, integer? x, z, cell
+	---@field EnemySide fun(teamID: integer): integer, number, number facing (0 = +z, 1 = +x, 2 = -z, 3 = -x), dirX, dirZ
 	--- army.lua
 	---@field PlanArmy fun(teamID: integer)
 	---@field VisitArmyUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
@@ -75,13 +77,19 @@ return function(allyTeamOf)
 	--- builders.lua
 	---@field FitsDepth fun(unitDefID: integer, groundHeight: number): boolean
 	---@field ForgetSpotsNear fun(extractorID: integer)
-	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?): boolean, boolean?
+	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?): boolean, boolean?, number?, number?, integer? is an order given, one to build, its x, z, facing
 	---@field IsAllowed fun(optionDefID: integer, builderDefID: integer): boolean
+	---@field IsSafe fun(x: number, z: number, teamID: integer): boolean no alarm, lost builder or known enemy near it
 	---@field OpenSpot fun(teamID: integer, builderID: integer): table?, table?, integer? place, spot (nil on a metal map), extractorDefID
 	---@field RememberLoss fun(unitID: integer, unitDefID: integer, teamID: integer) of a unit that an enemy destroyed
 	---@field DefendConstructor fun(unitID: integer)
 	---@field StartNanoTurret fun(unitID: integer)
 	---@field ReleaseStuckBuilder fun(unitID: integer)
+	--- wrecks.lua
+	---@field StepWrecks fun() once per frame in which no turn starts, only while ai.harvesting
+	---@field BestField fun(teamID: integer, unitID: integer, unitDefID: integer, range: number): number?, number?, integer? x, z, cell
+	---@field ClaimField fun(unitID: integer, cell: integer)
+	---@field ReleaseField fun(unitID: integer) also of a unit without a claim
 	--- economy.lua
 	---@field IsPausing fun(builderID: integer, teamID: integer): boolean
 	---@field SimpleConstructionProjectSelection fun(unitID: integer, unitDefID: integer, unitTeam: integer)
@@ -106,6 +114,7 @@ return function(allyTeamOf)
 		slotUnits = {}, ---@type table<integer, integer> of the team at the start of the slot, some may be gone by now
 		SimpleAITeamIDsCount = 0, ---@type integer
 		allyCommanders = {}, ---@type table<integer, integer> allyTeamID -> commanders alive, of every ally team
+		harvesting = false, ---@type boolean some team played here has the dial harvest above 0
 
 		-- frame budget
 		queriesLeft = 0, ---@type number engine queries that searches may still make in this frame before builders wait
@@ -197,6 +206,9 @@ return function(allyTeamOf)
 		minGroundHeight = {}, -- lowest ground it can stand on
 		maxGroundHeight = {},
 		actingDefs = {}, -- defs that get orders; the other units are skipped
+		gapOf = {}, ---@type table<integer, number?> elmos from edge to edge around a fixed type, nil = 48
+		fixedSize = {}, ---@type table<integer, { x: number, z: number }?> footprint of a fixed type in elmos, at facing 0
+		energyStorageOf = {}, ---@type table<integer, number?> what an energy storage adds, nil for all other types
 
 		-- factories
 		teams = {}, ---@type table<integer, SimpleAITeam> by teamID
@@ -226,14 +238,17 @@ return function(allyTeamOf)
 		ai.claims[allyTeamID], ai.danger[allyTeamID] = {}, {}
 	end
 
-	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "radar"
+	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "radar" | "wreck" | "storage"
 
-	---@class SimpleAIPlan what a builder was last sent to build
+	---@class SimpleAIPlan what a builder was last sent to build, or the wrecks it was sent to
 	---@field teamID integer
 	---@field need SimpleAINeed
 	---@field amount number that it adds to the planned ones of the team
-	---@field defID integer
+	---@field defID integer? nil for wrecks
 	---@field spot table? the metal spot it claims
+	---@field x number?
+	---@field z number?
+	---@field facing integer?
 
 	---@class SimpleAIDanger
 	---@field x number
@@ -254,6 +269,7 @@ return function(allyTeamOf)
 	local unitClass, isConstructor, metalCost = ai.unitClass, ai.isConstructor, ai.metalCost
 	local plans, energyOutput, extractorEnergy = ai.plans, ai.energyOutput, ai.extractorEnergy
 	local isTurret, isNanoTurret, isRadar = ai.isTurret, ai.isNanoTurret, ai.isRadar
+	local energyStorageOf = ai.energyStorageOf
 
 	---@return SimpleAITeam
 	local function NewTeam()
@@ -288,6 +304,8 @@ return function(allyTeamOf)
 			turretMetal = 0, ---@type number
 			nanoTurrets = 0,
 			radars = 0,
+			energyStorages = 0,
+			extraEnergyStorage = 0, ---@type number that they add once finished
 			-- What its builders are on the way to: extractors and so on by number, energy per second, turrets by their metal.
 			planned = {
 				factory = 0,
@@ -298,6 +316,8 @@ return function(allyTeamOf)
 				converter = 0,
 				turret = 0, ---@type number
 				radar = 0,
+				wreck = 0,
+				storage = 0,
 			},
 			noSpotUntil = 0, ---@type integer frame, a constructor found no metal spot to take
 		}
@@ -351,6 +371,9 @@ return function(allyTeamOf)
 			team.nanoTurrets = team.nanoTurrets + change
 		elseif isRadar[unitDefID] then
 			team.radars = team.radars + change
+		elseif energyStorageOf[unitDefID] then
+			team.energyStorages = team.energyStorages + change
+			team.extraEnergyStorage = team.extraEnergyStorage + change * energyStorageOf[unitDefID]
 		end
 	end
 
@@ -396,12 +419,18 @@ return function(allyTeamOf)
 			unreachableSpots[builderID] = unreachableSpots[builderID] or {}
 			unreachableSpots[builderID][plan.spot] = isInVain
 		end
+		if plan.need == "wreck" then
+			ai.ReleaseField(builderID)
+		end
 	end
 
 	-- Call it with the order to build, so that other builders do not answer the same need or go to the same metal spot.
-	function ai.SetPlan(builderID, teamID, need, amount, unitDefID, spot)
+	-- For wrecks call it before ClaimField, as it drops the claim of the plan before.
+	function ai.SetPlan(builderID, teamID, need, amount, unitDefID, spot, x, z, facing)
 		DropPlan(builderID)
-		plans[builderID] = { teamID = teamID, need = need, amount = amount, defID = unitDefID, spot = spot }
+		local plan = { teamID = teamID, need = need, amount = amount, defID = unitDefID, spot = spot }
+		plan.x, plan.z, plan.facing = x, z, facing
+		plans[builderID] = plan
 		local planned = teams[teamID].planned
 		planned[need] = planned[need] + amount
 		if spot then
@@ -437,6 +466,7 @@ return function(allyTeamOf)
 			mainFactory[teamID] = nil
 		end
 		ai.LeaveGroup(unitID)
+		ai.ReleaseField(unitID)
 	end
 
 	-- Every unit of the new teams, but only the commanders of the others, which nobody counts while the gadget sleeps.

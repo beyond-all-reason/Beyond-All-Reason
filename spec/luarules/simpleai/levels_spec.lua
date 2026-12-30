@@ -56,6 +56,9 @@ describe("SimpleAI's levels", function()
 		extractors = { 0.25, 1, HUGE },
 		nano = { HUGE, 12, 12 },
 		defence = { 0.6, 0.35, 0.25 },
+		harvest = { 0, 0, 0 },
+		harvestRange = { 0, 0, 0 },
+		storeIncome = { HUGE, HUGE, HUGE },
 	}) do
 		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
 			local rows = loadTeam("SimpleAI").LEVELS
@@ -118,6 +121,34 @@ describe("SimpleAI's levels", function()
 		ai.ReleaseTeam(1)
 		assert.are.same({}, ai.levelOf)
 		assert.are.same({}, ai.seesAll)
+	end)
+
+	it("let no SimpleDefenderAI harvest wrecks, without a change for the teams that share its level", function()
+		for _, name in ipairs({ "easy", "normal", "hard" }) do
+			local ai = loadTeam("SimpleDefenderAI", name)
+			local row = ai.LEVELS[name]
+			assert.are.equal(0, ai.levelOf[1].harvest)
+			row.harvest = 3
+			ai.SetLevel(1)
+			assert.are.same({ name, 0, 3 }, { ai.levelOf[1].name, ai.levelOf[1].harvest, row.harvest })
+			assert.is_false(ai.harvesting)
+		end
+	end)
+
+	it("tell whether any team harvests, also after an adoption and a release", function()
+		local ai = assert(SimpleAISupport.load({ teams = { [0] = "SimpleAIEasy", [1] = false } }).ai)
+		assert.is_false(ai.harvesting)
+		ai.AdoptTeam(1)
+		assert.is_false(ai.harvesting)
+		ai.ReleaseTeam(1)
+
+		ai.LEVELS.hard.harvest = 3
+		ai.AdoptTeam(1)
+		assert.is_true(ai.harvesting)
+		ai.SetLevel(0) -- the team that does not harvest does not hide the other
+		assert.is_true(ai.harvesting)
+		ai.ReleaseTeam(1)
+		assert.is_false(ai.harvesting)
 	end)
 end)
 

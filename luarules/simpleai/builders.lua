@@ -357,7 +357,7 @@ return function(ai)
 
 	-- Places the building next to one of the team's own, looking in growing circles around the builder.
 	-- With a home, only positions near it count. With a list of units to be near, it tries those first.
-	-- Returns whether it gave an order, and whether that is to build.
+	-- Returns whether it gave an order, whether that is to build, and then its x, z and facing.
 	function ai.SimpleBuildOrder(cUnitID, building, home, near)
 		local slotTeamID = ai.slotTeamID
 		local cunitposx, _, cunitposz = spGetUnitPosition(cUnitID)
@@ -402,7 +402,7 @@ return function(ai)
 						if spTestBuildOrder(building, x, y, z, facing) == 2 then
 							if crossesShore or not IsAcrossShore(builderDefID, cunitposx, cunitposz, x, z) then
 								GiveOrderAt(cUnitID, -building, x, y, z, facing, 0)
-								return true, true
+								return true, true, x, z, facing
 							end
 							acrossShore = buildnear
 						end
@@ -485,4 +485,5 @@ return function(ai)
 
 	ai.FitsDepth = FitsDepth
 	ai.IsAllowed = IsAllowed
+	ai.IsSafe = IsSafe
 end

@@ -47,6 +47,7 @@ local function unitDef(name, fields)
 		maxWaterDepth = 10e6,
 		speed = fields.canMove and 60 or 0,
 		health = 1000,
+		deathExplosion = "noweapon",
 	}
 	for key, value in pairs(fields) do
 		def[key] = value
@@ -361,6 +362,8 @@ local function loadGadget(world)
 		permissions = world.permissions,
 		UnitDefs = world.unitDefs,
 		WeaponDefs = WEAPON_DEFS,
+		WeaponDefNames = { noweapon = { damages = { [0] = 0 }, damageAreaOfEffect = 0, edgeEffectiveness = 0 } },
+		FeatureDefs = {},
 		CMD = CMD,
 		GameCMD = { WANT_CLOAK = WANT_CLOAK },
 		Game = {
@@ -492,6 +495,17 @@ local function loadGadget(world)
 			GetGroundInfo = function()
 				return 0, "metal", 1
 			end,
+			-- This world has no features, and units can stand everywhere.
+			GetFeaturesInRectangle = function()
+				return {}
+			end,
+			GetFeaturesInCylinder = function()
+				return {}
+			end,
+			TestMoveOrder = always,
+			GetUnitBuildFacing = reader(function(unit)
+				return unit.facing or 0
+			end),
 			TestBuildOrder = function(defID, x, _, z)
 				if x < world.blockedUntilX or defID == world.unplaceableDef then
 					return 0
@@ -613,6 +627,7 @@ local function loadGadget(world)
 			ai.SetLevel = function(teamID)
 				SetLevel(teamID)
 				ai.levelOf[teamID] = table.merge(ai.levelOf[teamID], world.dials)
+				ai.RenewHarvesting()
 			end
 			for _, teamID in ipairs(ai.SimpleAITeamIDs) do
 				ai.SetLevel(teamID)
