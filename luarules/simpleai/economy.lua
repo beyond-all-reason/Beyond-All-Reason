@@ -178,7 +178,7 @@ return function(ai)
 
 	-- The builder that asks for a project, the same table each time: unitID, unitDefID, teamID, team, x, z, groundHeight,
 	-- income (at least INCOME.LOWEST), energyBonus, home (when it has to stay near), isOpening, leftOut (its leftOutNeeds),
-	-- maxEnergy (that its project may cost), and for an extractor its place and spot.
+	-- maxEnergy (that its project may cost), for an extractor its place and spot, for a field its place: fieldX, fieldZ.
 	local visit = {} ---@type table<string, any>
 
 	-- The option with the highest score that suits the ground at the builder and the income of its team.

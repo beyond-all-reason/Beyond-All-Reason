@@ -321,7 +321,7 @@ describe("SimpleAI's best wreck field", function()
 			assert.are.equal(NEAR, best())
 		end)
 
-		-- A far field is further away than the 900 frames after which a constructor asks again.
+		-- It was called away, or its way is longer than the straight line, by which its time is reckoned.
 		it("is the same one again while the unit is on the way", function()
 			load({ { 600, 5000 } })
 			for i, walked in ipairs({ 0, 1080, 1080, 100, 99 }) do

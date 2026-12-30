@@ -15,8 +15,8 @@ return function(ai)
 	local MAX_CHOICES = 4 -- of one search, as wrecks can be gone since their cell was read
 
 	-- A unit that asks again so soon after its claim failed at the field when that lost no metal and it came no closer. It
-	-- avoids the field for a while: cliffs can be in the way, which the test of reach does not know. A far field takes
-	-- longer to walk to than a builder works at a time.
+	-- avoids the field for a while: cliffs can be in the way, which the test of reach does not know. One that came closer
+	-- may have been called away, or its way is longer than the straight line.
 	local MEMORY_FRAMES, CAME_CLOSER, AVOID_FRAMES = 600, 100, 5400
 
 	local CELLS = ai.CELLS
