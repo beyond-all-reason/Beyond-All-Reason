@@ -180,6 +180,7 @@
   - Healback Ability: after losing a lot of health quickly, it restores some of what's lost and shields itself for a few seconds. Damage absorbed by that shield heals it.
   - Overheats when in battle. When overheated it stops and takes extra damage, then releases a shockwave as it recovers.
   - It stomps to push back units that crowd it.
+  - Its arms no longer fire heat rays.
   - The previous final boss is now called Colossus and appears as a miniboss, one alive at most.
   - Each boss is a single unit and its stats follow the lobby difficulty. Health scales with player count and map size.
   - Endless mode spawns one more boss each round.

@@ -64,9 +64,6 @@ local P = {
 	torsobase = piece("torsobase"),
 	turboglow = piece("turboglow"),
 }
-local pieceMap = Spring.GetUnitPieceMap(unitID) or {}
-P.lflare2 = pieceMap.lflare2 and piece("lflare2") or P.lflare1
-P.rflare2 = pieceMap.rflare2 and piece("rflare2") or P.rflare1
 
 local SIG_WALK = 1
 local ANIM_FRAMES = 5
@@ -1289,8 +1286,6 @@ local ARM = {
 	twinWindow = 30,
 	offset = 75,
 	convergeSign = 1,
-	laserInside = math.rad(70),
-	laserOutside = math.rad(30),
 	toeIn = math.rad(16),
 	yawSign = 1,
 }
@@ -1317,43 +1312,30 @@ local armData = {
 		2,
 		[12] = 1,
 		[13] = 2,
-		[14] = 1,
-		[15] = 2,
 		[21] = 1,
 		[22] = 2,
 		[23] = 1,
 		[24] = 2,
-		[29] = 1,
-		[30] = 2,
 	},
 	kind = {
 		"gauss",
 		"gauss",
-		[12] = "laser",
-		[13] = "laser",
-		[14] = "laser",
-		[15] = "laser",
+		[12] = "volley",
+		[13] = "volley",
 		[21] = "volley",
 		[22] = "volley",
 		[23] = "volley",
 		[24] = "volley",
-		[29] = "volley",
-		[30] = "volley",
 	},
-	weapons = { { 1, 12, 14 }, { 2, 13, 15 } },
 	flare = {
 		P.lflare1,
 		P.rflare1,
 		[12] = P.lflare1,
 		[13] = P.rflare1,
-		[14] = P.lflare2,
-		[15] = P.rflare2,
 		[21] = P.lflare1,
 		[22] = P.rflare1,
 		[23] = P.lflare1,
 		[24] = P.rflare1,
-		[29] = P.lflare1,
-		[30] = P.rflare1,
 	},
 	cannon = { P.lcannon, P.rcannon },
 	yaw = { P.larm, P.rarm },
@@ -1389,18 +1371,6 @@ local torsoOwner, torsoOwnerFrame, torsoHeading = 0, -1000, 0.0
 
 local function WrapAngle(a)
 	return (a + math.pi) % (2 * math.pi) - math.pi
-end
-
-ARM.LaserArc = function(num, heading)
-	local arm = armData.side[num]
-	if Spring.GetGameFrame() >= armData.busyUntil[arm] then
-		return
-	end
-	local _, torsoYaw = GetPieceRotation(P.torsobase)
-	local outward = WrapAngle(heading - torsoYaw) * (arm == 1 and 1 or -1) * ARM.convergeSign
-	if outward > ARM.laserOutside or outward < -ARM.laserInside then
-		Spring.SetUnitWeaponState(unitID, num, "salvoLeft", 0)
-	end
 end
 
 local function RestoreAfterDelay()
@@ -1440,22 +1410,18 @@ local ACT = {
 		[4] = "fire",
 		[12] = "arms",
 		[13] = "arms",
-		[14] = "arms",
-		[15] = "arms",
 		[21] = "arms",
 		[22] = "arms",
 		[23] = "arms",
 		[24] = "arms",
-		[29] = "arms",
-		[30] = "arms",
 		[6] = "barrage",
 		[7] = "barrage",
 		[8] = "rain",
 		[9] = "rain",
 		[10] = "stream",
 		[11] = "stream",
-		[31] = "stream",
-		[32] = "stream",
+		[14] = "stream",
+		[15] = "stream",
 		[20] = "rail",
 		[25] = "rapid",
 		[26] = "beam",
@@ -1956,7 +1922,7 @@ end
 
 local POD_BARRAGE, POD_RAIN, POD_STREAM = 1, 2, 3
 ---@type table<integer, any>
-local podSide = { [6] = 1, [7] = 2, [8] = 1, [9] = 2, [10] = 1, [11] = 2, [31] = 1, [32] = 2 }
+local podSide = { [6] = 1, [7] = 2, [8] = 1, [9] = 2, [10] = 1, [11] = 2, [14] = 1, [15] = 2 }
 ---@type table<integer, any>
 local podModeOf = {
 	[6] = POD_BARRAGE,
@@ -1965,8 +1931,8 @@ local podModeOf = {
 	[9] = POD_RAIN,
 	[10] = POD_STREAM,
 	[11] = POD_STREAM,
-	[31] = POD_STREAM,
-	[32] = POD_STREAM,
+	[14] = POD_STREAM,
+	[15] = POD_STREAM,
 }
 ---@type table<integer, any>
 local podPiece = { P.lrocketpod, P.rrocketpod }
@@ -2142,7 +2108,7 @@ function script.Shot(num)
 	if ACT.of[num] then
 		ACT.lastShot = Spring.GetGameFrame()
 	end
-	if armData.side[num] and armData.kind[num] ~= "laser" then
+	if armData.side[num] then
 		StartThread(ARM.Recoil, num)
 	end
 	if num == AA.weapon or num == AA.turbo then
@@ -2211,8 +2177,8 @@ local VOLLEY = {
 	right = 22,
 	finaleLeft = 23,
 	finaleRight = 24,
-	turboLeft = 29,
-	turboRight = 30,
+	turboLeft = 12,
+	turboRight = 13,
 	owner = 5,
 }
 ---@type table<string, any>
@@ -2341,21 +2307,7 @@ local function VolleyFired(num)
 	Spring.SetUnitWeaponState(unitID, volley.turn, "reloadFrame", frame + math.floor(VOLLEY.interval * Game.gameSpeed))
 end
 
-local function ArmOwnerKind(arm)
-	local bestKind, bestReady = nil, math.huge
-	for _, w in ipairs(armData.weapons[arm]) do
-		local ready = Spring.GetUnitWeaponState(unitID, w, "reloadFrame") or 0
-		if ready < bestReady then
-			bestKind, bestReady = armData.kind[w], ready
-		end
-	end
-	return bestKind
-end
-
 function script.AimWeapon(num, heading, pitch)
-	if armData.kind[num] == "laser" then
-		ARM.LaserArc(num, heading)
-	end
 	if eating then
 		return false
 	end
@@ -2419,9 +2371,6 @@ function script.AimWeapon(num, heading, pitch)
 		return false
 	end
 	if armData.kind[num] ~= ARM.phaseKind and frame < ARM.phaseUntil + ARM.gap then
-		return false
-	end
-	if armData.kind[num] ~= ArmOwnerKind(arm) then
 		return false
 	end
 	Signal(SigOf(num))
