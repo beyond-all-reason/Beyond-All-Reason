@@ -705,7 +705,7 @@ describe("cmd_idle_players", function()
 					},
 				},
 			},
-			SYNCED = { validationIdle = "ab" },
+			SYNCED = { authTokenIdle = "ab" },
 			UnitDefs = {},
 			Script = {
 				LuaUI = setmetatable({

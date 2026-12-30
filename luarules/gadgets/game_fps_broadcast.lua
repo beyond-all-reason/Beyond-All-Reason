@@ -22,14 +22,19 @@ local sendPacketEvery = 2
 -- synced
 --------------------------------------------------------------------------------
 if gadgetHandler:IsSyncedCode() then
-	local validation = string.randomString(2)
-	_G.validationFps = validation
+	local authToken = string.randomString(2)
+	_G.authTokenFps = authToken
 
 	local at_b = string.byte("@") -- 64
-	local vb1, vb2 = string.byte(validation, 1, 2)
+	local tokenByte1, tokenByte2 = string.byte(authToken, 1, 2)
 
 	function gadget:RecvLuaMsg(msg, playerID)
-		if #msg >= 3 and string.byte(msg, 1) == at_b and string.byte(msg, 2) == vb1 and string.byte(msg, 3) == vb2 then
+		if
+			#msg >= 3
+			and string.byte(msg, 1) == at_b
+			and string.byte(msg, 2) == tokenByte1
+			and string.byte(msg, 3) == tokenByte2
+		then
 			SendToUnsynced("fpsBroadcast", playerID, tonumber(msg:sub(4)))
 			return true
 		end
@@ -46,7 +51,7 @@ else
 	local updateTimer = 0
 	local avgFps = GetFPS()
 	local numFrames = 0
-	local validation = SYNCED.validationFps
+	local authToken = SYNCED.authTokenFps
 
 	function gadget:Initialize()
 		gadgetHandler:AddSyncAction("fpsBroadcast", handleFpsEvent)
@@ -67,7 +72,7 @@ else
 		numFrames = numFrames + 1
 		avgFps = ((avgFps * (numFrames - 1)) + GetFPS()) / numFrames
 		if updateTimer > sendPacketEvery then
-			SendLuaRulesMsg("@" .. validation .. math.floor(avgFps + 0.5))
+			SendLuaRulesMsg("@" .. authToken .. math.floor(avgFps + 0.5))
 			updateTimer = 0
 			avgFps = 0
 			numFrames = 0
