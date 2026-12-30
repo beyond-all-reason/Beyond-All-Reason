@@ -117,7 +117,10 @@ local WEAPON_DEFS = {
 	},
 	{ range = 2000, reload = 1, interceptor = 1, stockpile = true },
 	{ range = 250, reload = 1, interceptor = 0, manualFire = true, energyCost = 0 },
-}
+} ---@type table<string, any>[]
+for _, weaponDef in ipairs(WEAPON_DEFS) do
+	weaponDef.damages, weaponDef.customParams = { [0] = 100 }, {}
+end
 
 ---@class SimpleAISpecUnit
 ---@field defID integer

@@ -8,6 +8,7 @@ local COMMANDER, CONSTRUCTOR = SimpleAISupport.COMMANDER, SimpleAISupport.CONSTR
 local FACTORY, MEX, RADAR = SimpleAISupport.FACTORY, SimpleAISupport.MEX, SimpleAISupport.RADAR
 local SOLAR, ADVANCED_SOLAR, WIND = SimpleAISupport.SOLAR, SimpleAISupport.ADVANCED_SOLAR, SimpleAISupport.WIND
 local CONVERTER, NANO_TURRET = SimpleAISupport.CONVERTER, SimpleAISupport.NANO_TURRET
+local ADVANCED_MEX = SimpleAISupport.ADVANCED_MEX
 local TURRET, HEAVY_TURRET, AA_TURRET = SimpleAISupport.TURRET, SimpleAISupport.HEAVY_TURRET, SimpleAISupport.AA_TURRET
 local GUARD, RECLAIM, REPAIR, STOP, MOVE = 25, 90, 40, 0, 10
 local TURN = 15
@@ -17,6 +18,11 @@ local UNIT_DEFS = table.shallowCopy(SimpleAISupport.BUILDER_DEFS)
 local commanderDef = table.shallowCopy(UNIT_DEFS[COMMANDER]) ---@type table<string, any>
 commanderDef.energyMake = 30
 UNIT_DEFS[COMMANDER] = commanderDef
+for unitDefID, upkeep in pairs({ [MEX] = 3, [ADVANCED_MEX] = 20 }) do
+	local extractorDef = table.shallowCopy(UNIT_DEFS[unitDefID]) ---@type table<string, any>
+	extractorDef.energyUpkeep = upkeep
+	UNIT_DEFS[unitDefID] = extractorDef
+end
 
 -- A base that needs nothing at an income of 5 metal and 100 energy while there is no metal spot to take.
 local BASE = { FACTORY, MEX, MEX, MEX, RADAR }
@@ -190,6 +196,20 @@ describe("SimpleAI's needs", function()
 				world.team.planned[setup.isPlanned] = 1
 			end
 			assert.are.equal(expected, projectOf(world))
+		end)
+	end
+
+	-- For 5 metal per second and the 3 extractors it wants 79 energy.
+	for name, case in pairs({
+		["3 more for an extractor"] = { MEX, 82 },
+		["20 more for an advanced one"] = { ADVANCED_MEX, 99 },
+	}) do
+		it("ask for the energy that the extractors use: " .. name, function()
+			for offset, expected in pairs({ [-0.5] = SOLAR, [0.5] = -GUARD }) do
+				local world = newWorld({ energy = case[2] + offset })
+				addUnits(world, case[1], 1)
+				assert.are.equal(expected, projectOf(world))
+			end
 		end)
 	end
 

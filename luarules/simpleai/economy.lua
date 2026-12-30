@@ -21,10 +21,9 @@ return function(ai)
 	-- What a team without a factory needs before it builds one: extractors, then so much energy per second.
 	local OPENING = { EXTRACTORS = 3, ENERGY = 50 }
 
-	-- The energy per second that a team wants: so much for each metal per second and for each extractor.
+	-- The energy per second that a team wants: so much for each metal per second, and what its extractors need.
 	local ENERGY = {
 		PER_METAL = 14,
-		PER_EXTRACTOR = 3,
 		LOW = 0.15, -- share of the storage below which it wants more in any case, with one builder on the way at a time
 		HIGH = 0.85, -- share of the storage above which it wants no more, and converters may use it up
 		PAY_SECONDS = 20, -- of the income that a generator may cost besides what is stored
@@ -252,7 +251,7 @@ return function(ai)
 		wants.energy = visit.isOpening and OPENING.ENERGY
 			or not isShort and team.energyShare > ENERGY.HIGH and 0
 			or (isShort or team.energyShare < ENERGY.LOW) and team.planned.energy < 1 and math_huge
-			or ENERGY.PER_METAL * income + ENERGY.PER_EXTRACTOR * extractors
+			or ENERGY.PER_METAL * income + team.extractorEnergy
 		wants.nano = floor(team.metalIncome / level.nano)
 		-- After the free metal spots, with one builder on the way at a time.
 		wants.converter = not isShort and team.energyShare > ENERGY.HIGH and 1 or 0

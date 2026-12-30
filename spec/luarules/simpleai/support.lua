@@ -409,6 +409,9 @@ for name, fields in pairs({
 	WEAPON_DEFS[#WEAPON_DEFS + 1] = weaponDef
 	SimpleAISupport.WEAPONS[name] = { { weaponDef = #WEAPON_DEFS } }
 end
+for _, weaponDef in ipairs(WEAPON_DEFS) do
+	weaponDef.damages, weaponDef.customParams = { [0] = 100 }, {}
+end
 
 local EVERY_BUILDING = {}
 SimpleAISupport.BUILDER_DEFS = table.shallowCopy(SimpleAISupport.UNIT_DEFS)

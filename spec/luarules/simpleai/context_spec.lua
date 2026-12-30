@@ -189,6 +189,18 @@ describe("SimpleAI's counts", function()
 			{ team.energyOutput, team.turretMetal, team.nanoTurrets, team.radars, team.armyMetalBuilt }
 		)
 	end)
+
+	it("tell the energy that the extractors need", function()
+		local MEX, defs = 50, table.shallowCopy(SimpleAISupport.BUILDER_DEFS)
+		defs[MEX] = SimpleAISupport.unitDef("mex", { isBuilding = true, extractsMetal = 0.004, energyUpkeep = 20 })
+		local game = SimpleAISupport.load({ teams = { [0] = "SimpleAI" }, unitDefs = defs })
+		game.gadget:Initialize()
+		local team = game.ai.teams[0]
+		game.add(1, { defID = MEX, team = 0, x = 1000, z = 1000 })
+		assert.are.same({ 1, 20 }, { team.extractors, team.extractorEnergy })
+		game.remove(1)
+		assert.are.same({ 0, 0 }, { team.extractors, team.extractorEnergy })
+	end)
 end)
 
 describe("SimpleAI's buildings", function()

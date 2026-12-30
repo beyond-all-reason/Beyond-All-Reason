@@ -218,6 +218,7 @@ return function(allyTeamOf)
 		nextProject = {}, ---@type table<integer, integer?> builderID -> frame until which it pauses
 		leftOutNeeds = {}, ---@type table<integer, table<string, integer>?> builderID -> need or kind of factory without a place -> frame
 		energyOutput = {}, ---@type table<integer, number?> by unitDefID, per second with the average wind, nil for none
+		extractorEnergy = {}, ---@type table<integer, number?> by unitDefID, per second that an extractor needs, else nil
 		isTurret = {}, ---@type table<integer, true?> by unitDefID, neither those against aircraft nor silos and shields
 		isRadar = {}, ---@type table<integer, true?> by unitDefID, buildings
 	}
@@ -251,8 +252,8 @@ return function(allyTeamOf)
 	local commanderRetreats, nextMove = ai.commanderRetreats, ai.nextMove
 	local teams, mainFactory, sinceConstructor = ai.teams, ai.mainFactory, ai.sinceConstructor
 	local unitClass, isConstructor, metalCost = ai.unitClass, ai.isConstructor, ai.metalCost
-	local plans, energyOutput, isTurret = ai.plans, ai.energyOutput, ai.isTurret
-	local isNanoTurret, isRadar = ai.isNanoTurret, ai.isRadar
+	local plans, energyOutput, extractorEnergy = ai.plans, ai.energyOutput, ai.extractorEnergy
+	local isTurret, isNanoTurret, isRadar = ai.isTurret, ai.isNanoTurret, ai.isRadar
 
 	---@return SimpleAITeam
 	local function NewTeam()
@@ -276,6 +277,7 @@ return function(allyTeamOf)
 			-- builders by need
 			factories = 0,
 			extractors = 0,
+			extractorEnergy = 0, ---@type number per second that they need
 			metalShare = 0, ---@type number of its storage that is full
 			energyShare = 0, ---@type number
 			energyStock = 0, ---@type number
@@ -340,6 +342,7 @@ return function(allyTeamOf)
 			SimpleFactories[teamID][unitDefID] = (SimpleFactories[teamID][unitDefID] or 0) + change
 		elseif SimpleExtractorDefs[unitDefID] then
 			team.extractors = team.extractors + change
+			team.extractorEnergy = team.extractorEnergy + change * (extractorEnergy[unitDefID] or 0)
 		elseif SimpleAntiAirTurretDefs[unitDefID] then
 			antiAirCount[teamID] = antiAirCount[teamID] + change
 		elseif isTurret[unitDefID] then

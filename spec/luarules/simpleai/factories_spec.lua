@@ -5,8 +5,17 @@ local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
 local GUN, TASER, INTERCEPTOR = 1, 2, 3
-local WEAPON_DEFS =
-	{ { range = 300, interceptor = 0 }, { range = 300, interceptor = 0, paralyzer = true }, { interceptor = 1 } }
+local DRONES, HARMLESS = 4, 5
+local WEAPON_DEFS = {
+	{ range = 300, interceptor = 0 },
+	{ range = 300, interceptor = 0, paralyzer = true },
+	{ interceptor = 1 },
+	{ range = 1200, interceptor = 0, damages = { [0] = 1 }, customParams = { carried_unit = "drone" } },
+	{ range = 1280, interceptor = 0, damages = { [0] = 1 } },
+} ---@type table<string, any>[]
+for _, weaponDef in ipairs(WEAPON_DEFS) do
+	weaponDef.damages, weaponDef.customParams = weaponDef.damages or { [0] = 100 }, weaponDef.customParams or {}
+end
 
 local COMMANDER, CONSTRUCTOR, BOT_LAB, VEHICLE_PLANT, AIR_PLANT, HOVER_PLANT, SHIPYARD = 1, 2, 3, 4, 5, 6, 7
 local PEEWEE, ROCKO, HAMMER, WARRIOR, RECTOR, ANTI_AIR = 11, 12, 13, 14, 15, 16
@@ -241,10 +250,25 @@ describe("SimpleAI's unit classes", function()
 			armed(100, { weapons = { { weaponDef = TASER }, { weaponDef = GUN } } }),
 			"army",
 		},
+		["units that do no damage, such as Juno bombers, are none"] = {
+			armed(100, { weapons = { { weaponDef = HARMLESS } } }),
+		},
+		["units with a harmless second weapon are army"] = {
+			armed(100, { weapons = { { weaponDef = GUN }, { weaponDef = HARMLESS } } }),
+			"army",
+		},
+		["carriers of armed drones are army"] = { armed(100, { weapons = { { weaponDef = DRONES } } }), "army" },
+		["carriers that also shoot missiles down are none"] = {
+			armed(100, { weapons = { { weaponDef = INTERCEPTOR }, { weaponDef = DRONES } } }),
+		},
 		["armed builders such as spies are none"] = { armed(100, { isBuilder = true }) },
 		["scouts are none"] = { armed(100, { modCategories = SCOUTING }) },
 		["crawling bombs are none"] = { armed(100, { customParams = { unitgroup = "explo" } }) },
 		["anti-air units"] = { armed(100, { customParams = { unitgroup = "aa" } }), "antiAir" },
+		["anti-air units that do no damage to others"] = {
+			armed(100, { weapons = { { weaponDef = HARMLESS } }, customParams = { unitgroup = "aa" } }),
+			"antiAir",
+		},
 		["scouts against aircraft are none"] = {
 			armed(100, { customParams = { unitgroup = "aa" }, modCategories = SCOUTING }),
 		},

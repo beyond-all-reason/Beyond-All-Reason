@@ -58,7 +58,8 @@ return function(ai)
 	local unitClass, isConstructor, constructorOf = ai.unitClass, ai.isConstructor, ai.constructorOf
 	local factoryKind, isAdvancedFactory = ai.factoryKind, ai.isAdvancedFactory
 	local metalCost, energyCost, buildValue = ai.metalCost, ai.energyCost, ai.buildValue
-	local energyOutput, isTurret, isRadar = ai.energyOutput, ai.isTurret, ai.isRadar
+	local energyOutput, extractorEnergy = ai.energyOutput, ai.extractorEnergy
+	local isTurret, isRadar = ai.isTurret, ai.isRadar
 
 	local SimpleGeneratorDefs = {}
 	local SimpleConverterDefs = {}
@@ -67,8 +68,9 @@ return function(ai)
 	local isWaterMap = unitRestrictions.shouldShowWaterUnits()
 	local isWindDisabled = unitRestrictions.isWindDisabled()
 
-	-- Nil for what factories should not make: support units, spies, scouts, crawling bombs, units that only paralyze.
-	local function ClassOf(unitDef, canDamage)
+	-- Nil for what factories should not make: support units, spies, scouts, crawling bombs, units that only paralyze, and
+	-- units that do no damage or shoot missiles down. Anti-air ones do next to none to what does not fly.
+	local function ClassOf(unitDef, canDamage, isHarmful)
 		local group = unitDef.customParams.unitgroup
 		if unitDef.canResurrect then
 			return "resurrector"
@@ -77,7 +79,7 @@ return function(ai)
 		elseif group == "aa" then
 			return "antiAir"
 		end
-		return (group ~= "sub" or isWaterMap) and "army" or nil
+		return isHarmful and (group ~= "sub" or isWaterMap) and "army" or nil
 	end
 
 	-- Per second. A solar collector has a negative upkeep instead of an output.
@@ -179,16 +181,18 @@ return function(ai)
 			skip = true
 		end
 
-		local armed, canDamage, isGun = false, false, false
+		local armed, canDamage, isGun, isHarmful, intercepts = false, false, false, false, false
 		if not skip then
 			if #unitDef.weapons > 0 then
 				for i = 1, #unitDef.weapons do
 					local wDef = WeaponDefs[unitDef.weapons[i].weaponDef]
 
 					---@diagnostic disable
+					intercepts = intercepts or wDef.interceptor ~= 0
 					if wDef.interceptor == 0 then
 						armed = true
 						canDamage = canDamage or not wDef.paralyzer
+						isHarmful = isHarmful or wDef.damages[0] > 1 or wDef.customParams.carried_unit ~= nil
 						local inRange = wDef.range >= GUN_RANGE.LEAST and wDef.range <= GUN_RANGE.MOST
 						isGun = isGun or (inRange and not wDef.stockpile)
 					end
@@ -231,6 +235,7 @@ return function(ai)
 				SimpleConstructorDefs[unitDefID] = 1
 			elseif unitDef.extractsMetal > 0 or unitDef.customParams.metal_extractor then
 				SimpleExtractorDefs[unitDefID] = unitDef.extractsMetal
+				extractorEnergy[unitDefID] = unitDef.energyUpkeep
 			elseif
 				unitDef.isImmobile
 				and (
@@ -252,7 +257,7 @@ return function(ai)
 			else
 				SimpleUndefinedUnitDefs[unitDefID] = 1
 				isSupport[unitDefID] = not armed and not unitDef.canFly
-				local class = ClassOf(unitDef, canDamage)
+				local class = ClassOf(unitDef, canDamage, isHarmful and not intercepts)
 				if class then
 					unitClass[unitDefID] = class
 					unitsOfClass[class][unitDefID] = 1
