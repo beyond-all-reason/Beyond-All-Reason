@@ -1,6 +1,6 @@
 ---
 --- gadgetHandler:RegisterLuaMsg is the system under test, in the real gadgets.lua with the real
---- registered_callins.lua and Gadget Profiler. The engine, the chat actions, and the other gadgets are fakes.
+--- lua_messages.lua and Gadget Profiler. The engine, the chat actions, and the other gadgets are fakes.
 ---
 
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
@@ -235,7 +235,7 @@ describe("gadgetHandler:RegisterLuaMsg", function()
 			assert.same({ { "jump", "1", PLAYER_ID }, { "duck", "2", PLAYER_ID } }, received)
 		end)
 
-		it("lets the profiler time the callback of a gadget enabled after it started", function()
+		it("lets the profiler time callbacks that gadgets register after it starts", function()
 			loadHandler({ jump = registersType("Jump") }, { jump = true })
 			toggleProfiler()
 			setGadgetEnabled("jump", true)

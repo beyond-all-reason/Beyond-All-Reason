@@ -506,23 +506,6 @@ local function registerInsertedGadgets()
 end
 
 --------------------------------------------------------------------------------
---  Lua message receivers  -----------------------------------------------------
-
----@class LuaMsgReceiver
----@field gadget table
----@field onMessage fun(payload: string, playerID: integer)
-
-local luaMsgReceivers = {} ---@type table<string, LuaMsgReceiver?>
-
-local function removeLuaMsgReceivers(gadget)
-	for messageType, receiver in pairs(luaMsgReceivers) do
-		if receiver.gadget == gadget then
-			luaMsgReceivers[messageType] = nil
-		end
-	end
-end
-
---------------------------------------------------------------------------------
 --  Exports  -------------------------------------------------------------------
 
 ---Limits gadget:AllowCommand to only registered commands.
@@ -594,44 +577,6 @@ local function deregisterWeaponTarget(_, gadget, weaponDefID)
 	deregisterGadgetID(registrations.WeaponTarget, gadget, weaponDefID)
 end
 
----Receives every Lua rules message of one type, until the gadget is removed. A message is "type:payload",
----or only a type. Each type has one receiver, and its messages do not reach gadget:RecvLuaMsg.
----Gadgets can register only from gadget:Initialize onward, so registering fails while the gadget loads.
----@param gadget table
----@param messageType string
----@param onMessage fun(payload: string, playerID: integer)
-local function registerLuaMsg(handler, gadget, messageType, onMessage)
-	local basename = getGadgetName(gadget)
-	Spring.Log("RecvLuaMsg", LOG.INFO, "<" .. basename .. "> Register " .. messageType)
-	if not isSynced then
-		Spring.Log("RecvLuaMsg", LOG.ERROR, "<" .. basename .. "> RecvLuaMsg runs only in synced code")
-		return
-	end
-	if messageType == "" or string.find(messageType, ":", 1, true) then
-		Spring.Log("RecvLuaMsg", LOG.ERROR, "<" .. basename .. "> Invalid message type " .. messageType)
-		return
-	end
-	if type(onMessage) ~= "function" then
-		Spring.Log("RecvLuaMsg", LOG.ERROR, "<" .. basename .. "> Message type " .. messageType .. " has no callback")
-		return
-	end
-	if not gadget.ghInfo then
-		local message = "Register message type " .. messageType .. " in gadget:Initialize, not while the file loads"
-		Spring.Log("RecvLuaMsg", LOG.ERROR, "<" .. basename .. "> " .. message)
-		return
-	end
-	local receiver = luaMsgReceivers[messageType]
-	if receiver then
-		local registeredBy = getGadgetName(receiver.gadget)
-		local message = "Message type " .. messageType .. " is already registered by " .. registeredBy
-		Spring.Log("RecvLuaMsg", LOG.ERROR, "<" .. basename .. "> " .. message)
-		return
-	end
-
-	luaMsgReceivers[messageType] = { gadget = gadget, onMessage = onMessage }
-	handler:UpdateCallIn("RecvLuaMsg")
-end
-
 ---@param callin string
 ---@return CallinListsByID
 local function getLists(callin)
@@ -663,17 +608,6 @@ local function install(handler)
 	handler.DeregisterExplosion = deregisterExplosion
 	handler.RegisterWeaponTarget = registerWeaponTarget
 	handler.DeregisterWeaponTarget = deregisterWeaponTarget
-	handler.RegisterLuaMsg = registerLuaMsg
-	handler.luaMsgReceivers = luaMsgReceivers
-
-	-- Message types need RecvLuaMsg even when no gadget defines it.
-	local holdsCallIn = handler.HoldsCallIn
-	function handler:HoldsCallIn(listName)
-		if listName == "RecvLuaMsgList" and next(luaMsgReceivers) ~= nil then
-			return true
-		end
-		return holdsCallIn(self, listName)
-	end
 
 	-- Once installed, wraps the UpdateCallIn method.
 	local updateCallIn = handler.UpdateCallIn
@@ -705,12 +639,6 @@ local function install(handler)
 		registerInsertedGadgets()
 	end
 
-	local removeGadgetRaw = handler.RemoveGadgetRaw
-	function handler:RemoveGadgetRaw(gadget)
-		removeLuaMsgReceivers(gadget)
-		removeGadgetRaw(self, gadget)
-	end
-
 	-- Reordering moves gadgets within the callin lists without updating any callin.
 	local raiseGadgetRaw, lowerGadgetRaw = handler.RaiseGadgetRaw, handler.LowerGadgetRaw
 	function handler:RaiseGadgetRaw(gadget)
@@ -728,7 +656,6 @@ end
 local registered = {
 	install = install,
 	getLists = getLists,
-	luaMsgReceivers = luaMsgReceivers,
 }
 
 return registered

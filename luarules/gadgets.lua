@@ -508,7 +508,16 @@ local projectileDestroyedLists = registered.getLists("ProjectileDestroyed")
 local explosionLists = registered.getLists("Explosion")
 local weaponTargetCheckLists = registered.getLists("AllowWeaponTargetCheck")
 local weaponTargetLists = registered.getLists("AllowWeaponTarget")
-local luaMsgReceivers = registered.luaMsgReceivers
+
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+--
+--  Lua messages
+--
+--  Gadgets register the types of the Lua rules messages that they receive:
+local luaMessages = VFS.Include(SCRIPT_DIR .. "callins/lua_messages.lua", nil, VFSMODE) ---@type LuaMessagesAPI
+
+local dispatchLuaMsg = luaMessages.dispatch
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
@@ -1615,10 +1624,7 @@ function gadgetHandler:RecvLuaMsg(msg, player)
 		return true
 	end
 	tracyZoneBeginN("G:RecvLuaMsg")
-	local separator = string.find(msg, ":", 1, true)
-	local receiver = luaMsgReceivers[separator and string.sub(msg, 1, separator - 1) or msg]
-	if receiver then
-		receiver.onMessage(separator and string.sub(msg, separator + 1) or "", player)
+	if dispatchLuaMsg(msg, player) then
 		tracyZoneEnd()
 		return true
 	end
@@ -3071,5 +3077,6 @@ end
 
 synthetic.install(gadgetHandler)
 registered.install(gadgetHandler)
+luaMessages.install(gadgetHandler)
 
 gadgetHandler:Initialize()
