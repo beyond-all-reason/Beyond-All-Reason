@@ -13,12 +13,15 @@ describe("Pregame Queue", function()
 	local actions
 	local mouseX, mouseZ, leftButton, alt, ctrl, meta, shift, facing
 	local disowned, tested, shapes
+	---@type table<string, string>
+	local teamRules
 
 	before_each(function()
 		queue, actions = {}, {}
 		mouseX, mouseZ, leftButton = 800, 800, false
 		alt, ctrl, meta, shift, facing = false, false, false, false, 0
 		disowned, tested, shapes = 0, 0, {}
+		teamRules = {}
 		WG = {
 			DrawUnitShapeGL4 = function(unitDefID, x, _, z)
 				shapes[#shapes + 1] = { unitDefID, x, z }
@@ -88,8 +91,11 @@ describe("Pregame Queue", function()
 				GetLocalTeamID = function()
 					return 0
 				end,
-				GetTeamRulesParam = function()
-					return COMMANDER
+				GetTeamRulesParam = function(_, name)
+					if name == "startUnit" then
+						return COMMANDER
+					end
+					return teamRules[name]
 				end,
 				GetTeamStartPosition = function()
 					return -100, -100, -100
@@ -147,6 +153,18 @@ describe("Pregame Queue", function()
 	local function queued()
 		return WG["pregame-build"].getBuildQueue()
 	end
+
+	it("selects no building that is blocked for the team or the commander", function()
+		local pregame = WG["pregame-build"]
+		teamRules["unitdef_blocked_" .. SOLAR] = "modoption_blocked"
+		teamRules["builder_blocked_" .. COMMANDER .. "_" .. LONG] = "mission"
+		pregame.setPreGamestartDefID(SOLAR)
+		assert.is_nil(pregame.getPreGameDefID())
+		pregame.setPreGamestartDefID(LONG)
+		assert.is_nil(pregame.getPreGameDefID())
+		pregame.setPreGamestartDefID(MEX)
+		assert.are.equal(MEX, pregame.getPreGameDefID())
+	end)
 
 	it("queues a shift click that no Update saw", function()
 		select(SOLAR)
