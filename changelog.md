@@ -188,6 +188,7 @@
   - Naval flak now swaps targets immediately when the current target dies, matching land flak instead of only every 0.5 seconds
   - Extra units no longer go missing from air factories when Tractor beams are on.
   - Zombie wrecks could still rise as a whole pack instead of a single unit, mostly when a weapon reduced the wreck to a heap or when several zombies of one type died close together.
+  - All-terrain zombies no longer get stuck under the hill
   - Advanced Construction Turret hitboxes match their models. They reached above the Armada and Legion ones and left the top of the Cortex one uncovered.
 
 # November
