@@ -130,6 +130,19 @@ describe("SimpleAI as a whole", function()
 		assert.are.equal(1, #buildGuns(15))
 	end)
 
+	it("lets a builder that does not get to the place for a gun do other things before it tries again", function()
+		load(0, { units = { [BUILDER] = { CONSTRUCTOR, BASE + 200 } } }) -- the units of this world never move
+		ai.CountUnits()
+		ai.teams[0].armyMetalBuilt = 100000
+		local needs = {}
+		for _, order in ipairs(turns(150, BUILDER)) do
+			if order.cmdID < 0 then
+				needs[#needs + 1] = GUNS[-order.cmdID] and "gun" or "other"
+			end
+		end
+		assert.are.same({ "gun", "other", "other", "other", "gun" }, { unpack(needs, 1, 5) })
+	end)
+
 	it("orders a third resurrection bot for 4,500 metal in the fields that its bots may go to", function()
 		for metal, expected in pairs({ [4400] = false, [4500] = true }) do
 			load(30, {

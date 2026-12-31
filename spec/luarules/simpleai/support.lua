@@ -674,9 +674,12 @@ local function builderFunctions(setup, game, allyTeamOf)
 			return 2
 		end,
 		-- The first order of the queue, that at an index or with -1 the last one. When only unit.commands tells that the unit
-		-- is busy, the last order it got.
+		-- is busy, the last order it got. Nothing for a unit that is gone, as in the engine.
 		GetUnitCurrentCommand = function(unitID, index)
 			local unit = game.units[unitID]
+			if not unit then
+				return
+			end
 			local queue = queueOf(unit)
 			local order = queue[index == -1 and #queue or index or 1]
 			if not queue[1] and (unit.commands or 0) > 0 then

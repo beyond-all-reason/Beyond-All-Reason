@@ -804,6 +804,21 @@ describe("SimpleAI's posts for gun turrets", function()
 		assert.are.same(front, post(game))
 	end)
 
+	it("without room are left out at an alarm, too, where the next building takes their place", function()
+		local alarm = { x = 5400, z = 4000 }
+		local game = newBase({ { SOLAR, 5200, 4000 }, { SOLAR, 5200, 4500 } }, {
+			isBlockedAt = function(_, x)
+				return x > 4500
+			end,
+		})
+		game.units[BUILDER].x = 5300
+		assert.are.same({ "alarm", 5200, 4000 }, post(game, alarm))
+		assert.is_nil(place(game, GUN, nil, nil, nil, nil, { x = 5200, z = 4000 }))
+		assert.are.same({ "alarm", 5200, 4500 }, post(game, alarm))
+		assert.is_nil(place(game, GUN, nil, nil, nil, nil, { x = 5200, z = 4500 }))
+		assert.are.equal("front", post(game, alarm)[1])
+	end)
+
 	it("without room are left out beside an extractor, too", function()
 		local game = newBase({ { GUN, 4000, 4700 }, { GUN, 4100, 4700 }, { MEX, 5200, 4000 }, { MEX, 6400, 4000 } }, {
 			isBlockedAt = function(_, x)

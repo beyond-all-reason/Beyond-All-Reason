@@ -145,14 +145,14 @@ return function(ai)
 	end
 
 	-- By itself the turret would rather help the factory. With a place and a radius the order ends when the unit leaves,
-	-- otherwise only when it has all its health.
+	-- otherwise only when it has all its health. The turret was chosen earlier in the turn and can be gone since then.
 	local function AskForRepair(turretID, unitID)
+		local x, y, z = spGetUnitPosition(turretID)
 		local cmdID, _, _, targetID = Spring.GetUnitCurrentCommand(turretID)
-		if (cmdID == CMD.REPAIR and inRepair[targetID]) or ai.armyOrdersLeft <= 0 then
+		if not x or (cmdID == CMD.REPAIR and inRepair[targetID]) or ai.armyOrdersLeft <= 0 then
 			return
 		end
 		ai.armyOrdersLeft = ai.armyOrdersLeft - 1
-		local x, y, z = spGetUnitPosition(turretID)
 		local radius = ai.buildDistance[spGetUnitDefID(turretID)] - ENGINE_SLACK
 		spGiveOrderToUnit(turretID, CMD.REPAIR, { unitID, x, y, z, radius }, 0)
 		ai.StartNanoTurret(turretID, CMD.OPT_SHIFT)

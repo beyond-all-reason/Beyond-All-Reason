@@ -216,6 +216,16 @@ describe("SimpleAI's damaged units", function()
 		assert.is_true(isAway(12))
 	end)
 
+	it("may go again at once when they are healed just as their minute ends", function()
+		loadArrived(40)
+		units[12].health = 95
+		turn(START + TURN + 1800)
+		assert.is_false(isAway(12))
+		units[12].health = 40
+		turn(START + 2 * TURN + 1800)
+		assert.is_true(isAway(12))
+	end)
+
 	-- The game gives every unit a little health per second after a minute without damage.
 	it("wait no longer when they only heal by themselves", function()
 		loadArrived(40)
@@ -404,6 +414,22 @@ describe("SimpleAI's damaged units", function()
 		game.gadget:MetaUnitRemoved(TURRET, NANO, 0)
 		units[TURRET] = nil
 		turn(START + 3 * TURN)
+		assert.is_true(isSentTo(12, 2600, 2000))
+	end)
+
+	it("go on without a turret that dies between the choice of their place and the visit to them", function()
+		loadArrived(40)
+		units[TURRET].orders, units[TURRET].commands = nil, 0
+		local frame = START + 2 * TURN
+		game.orders = {}
+		game.run(frame, frame)
+		assert.are.equal(TURRET, (select(3, ai.RepairPlace(0))))
+		game.gadget:MetaUnitRemoved(TURRET, NANO, 0)
+		units[TURRET] = nil
+		game.run(frame + 1, frame + TURN - 1)
+		assert.is_true(isAway(12))
+		assert.are.same({}, ordersOf(TURRET))
+		turn(frame + TURN)
 		assert.is_true(isSentTo(12, 2600, 2000))
 	end)
 

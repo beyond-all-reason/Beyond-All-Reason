@@ -152,6 +152,19 @@ describe("SimpleAI's plans", function()
 		assert.is_nil(ai.unreachableSpots[SECOND_BUILDER])
 	end)
 
+	it("for a gun leave guns out for the builder for 900 frames, only when they came to nothing", function()
+		ai.slotFrame = 30
+		for _, need in ipairs({ "turret", "energy" }) do
+			ai.SetPlan(BUILDER, 0, need, 100, SimpleAISupport.TURRET)
+			ai.DropPlan(BUILDER, need == "energy")
+			assert.are.same({}, ai.leftOutNeeds)
+		end
+		ai.leftOutNeeds[BUILDER] = { radar = 50 }
+		ai.SetPlan(BUILDER, 0, "turret", 100, SimpleAISupport.TURRET)
+		ai.DropPlan(BUILDER, true)
+		assert.are.same({ [BUILDER] = { radar = 50, turret = 930 } }, ai.leftOutNeeds)
+	end)
+
 	it("keep no rest that hides a shortage, whatever the generators give", function()
 		for _, output in ipairs({ 8.3, 20, 8.3, 20, 8.3 }) do
 			ai.SetPlan(BUILDER, 0, "energy", output, SOLAR)
@@ -266,12 +279,12 @@ describe("SimpleAI's counts", function()
 		for unitID, name in ipairs(names) do
 			game.add(unitID, { defID = SimpleAISupport[name], team = 0, x = 1000, z = 1000 })
 		end
-		assert.are.same({ 2, 8, 20, 28 }, { team.guns, team.windOutput, team.steadyOutput, team.energyOutput })
+		assert.are.same({ 2, 20, 28 }, { team.guns, team.steadyOutput, team.energyOutput })
 		assert.are.same({ 1, 1, 2 }, { team.metalStorages, team.advancedConstructors, team.constructors })
 		for unitID = 1, #names do
 			game.remove(unitID)
 		end
-		assert.are.same({ 0, 0, 0, 0 }, { team.guns, team.windOutput, team.steadyOutput, team.energyOutput })
+		assert.are.same({ 0, 0, 0 }, { team.guns, team.steadyOutput, team.energyOutput })
 		assert.are.same({ 0, 0, 0 }, { team.metalStorages, team.advancedConstructors, team.constructors })
 	end)
 

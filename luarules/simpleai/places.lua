@@ -116,7 +116,8 @@ return function(ai)
 	end
 
 	-- What the side keeps free for its blocks counts as planned, too. Full ones are there already, and one that nobody has
-	-- used for long may belong to a type or a place that its team has given up.
+	-- used for long may belong to a type or a place that its team has given up. Its places are still used later, without the
+	-- gap to what was built beside it by then.
 	local function CollectBlocks(allyTeamID)
 		for _, teamID in ipairs(ai.SimpleAITeamIDs) do
 			for _, block in ipairs(allyTeamOf[teamID] == allyTeamID and teams[teamID].blocks or {}) do

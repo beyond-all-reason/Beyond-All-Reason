@@ -278,6 +278,7 @@ return function(allyTeamOf)
 	local LANE_LENGTH = 640 -- in front of a factory, in which only an extractor may stand
 	local LEAST_GAP = 48 -- between two buildings, wide enough for most units
 	local LAST_CARE_FRAME = 13 -- of the 15 frames of a slot; none is cared for in the first one, 0, which costs most
+	local NO_GUN_FRAMES = 900 -- for a builder whose order for a gun turret came to nothing, 0 = it tries again at once
 
 	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "radar" | "wreck" | "storage" | "metalStorage"
 
@@ -374,8 +375,7 @@ return function(allyTeamOf)
 			isEnergyFalling = false, -- between the last two readings
 			energyIncome = 0, ---@type number per second
 			energyOutput = 0, ---@type number per second of all its units, also unfinished ones
-			windOutput = 0, ---@type number of that from wind generators
-			steadyOutput = 0, ---@type number of that from all other buildings
+			steadyOutput = 0, ---@type number of that from buildings, without wind generators
 			armyMetalBuilt = 0, ---@type number of every army unit it ever got, or constructor when it makes only those
 			turretMetal = 0, ---@type number
 			guns = 0, -- turrets by number
@@ -435,9 +435,7 @@ return function(allyTeamOf)
 	local function CountUnit(unitDefID, teamID, change)
 		local team, energy = teams[teamID], change * (energyOutput[unitDefID] or 0)
 		team.energyOutput = team.energyOutput + energy
-		if isWind[unitDefID] then
-			team.windOutput = team.windOutput + energy
-		elseif isFixed[unitDefID] then
+		if isFixed[unitDefID] and not isWind[unitDefID] then
 			team.steadyOutput = team.steadyOutput + energy
 		end
 		if unitClass[unitDefID] then
@@ -568,7 +566,8 @@ return function(allyTeamOf)
 		team.plannedGuns = team.plannedGuns + (need == "turret" and change or 0)
 	end
 
-	-- When its order came to nothing, the builder does not try the same metal spot again.
+	-- When its order came to nothing, the builder does not try the same metal spot again, and no gun turret for a while, as
+	-- it would get the same place, which it may not be able to reach.
 	local function DropPlan(builderID, isInVain)
 		local plan = plans[builderID]
 		if not plan then
@@ -580,6 +579,10 @@ return function(allyTeamOf)
 			ai.claims[allyTeamOf[plan.teamID]][plan.spot] = nil
 			unreachableSpots[builderID] = unreachableSpots[builderID] or {}
 			unreachableSpots[builderID][plan.spot] = isInVain
+		end
+		if isInVain and plan.need == "turret" then
+			ai.leftOutNeeds[builderID] = ai.leftOutNeeds[builderID] or {}
+			ai.leftOutNeeds[builderID].turret = ai.slotFrame + NO_GUN_FRAMES
 		end
 		if plan.need == "wreck" then
 			ai.ReleaseField(builderID)
