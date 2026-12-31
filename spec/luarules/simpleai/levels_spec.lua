@@ -50,6 +50,7 @@ describe("SimpleAI's levels", function()
 		slip = { 0.25, 0.1, 0 },
 		builders = { 2, 6, 6 },
 		builderIncome = { 5, 8, 5 },
+		overflowBuilders = { 0, 2, 2 },
 		overflow = { 0.8, 0.3, 0.3 },
 		factoryIncome = { 25, 12, 8 },
 		pause = { 300, 120, 0 },
@@ -59,6 +60,14 @@ describe("SimpleAI's levels", function()
 		harvest = { 0, 1, 3 },
 		harvestRange = { 0, 1500, 6000 },
 		storeIncome = { 600, 400, 250 },
+		baseTurrets = { 5, 5, 5 },
+		stockSeconds = { 180, 90, 60 },
+		bots = { 2, 3, 5 },
+		botRange = { 3000, 4000, 6000 },
+		front = { 0.4, 0.5, 0.6 },
+		escorts = { 1, 1, 2 },
+		mend = { 0.25, 0.35, 0.5 },
+		finish = { HUGE, 4, 3 },
 	}) do
 		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
 			local rows = loadTeam("SimpleAI").LEVELS
@@ -123,11 +132,12 @@ describe("SimpleAI's levels", function()
 		assert.are.same({}, ai.seesAll)
 	end)
 
-	it("let no SimpleDefenderAI harvest wrecks, without a change for the teams that share its level", function()
+	it("give a SimpleDefenderAI more turrets and no wrecks, without a change for the teams of its level", function()
 		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
 			local ai = loadTeam("SimpleDefenderAI", name)
-			assert.are.same({ name, 0 }, { ai.levelOf[1].name, ai.levelOf[1].harvest })
-			assert.are.equal(harvest, ai.LEVELS[name].harvest)
+			local expected = table.merge(ai.LEVELS[name], { harvest = 0, botRange = 0, baseTurrets = 12 })
+			assert.are.same(expected, ai.levelOf[1])
+			assert.are.same({ harvest, 5 }, { ai.LEVELS[name].harvest, ai.LEVELS[name].baseTurrets })
 			assert.is_false(ai.harvesting)
 		end
 	end)
@@ -136,12 +146,12 @@ describe("SimpleAI's levels", function()
 		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
 			local ai = loadTeam("SimpleConstructorAI", name)
 			assert.are.equal(harvest, ai.levelOf[1].harvest)
-			assert.are.equal(harvest > 0, ai.harvesting)
+			assert.is_true(ai.harvesting) -- the resurrection bots of every level
 		end
 	end)
 
 	it("tell whether any team harvests, also after an adoption and a release", function()
-		local ai = assert(SimpleAISupport.load({ teams = { [0] = "SimpleAIEasy", [1] = false } }).ai)
+		local ai = assert(SimpleAISupport.load({ teams = { [0] = "SimpleDefenderAI", [1] = false } }).ai)
 		assert.is_false(ai.harvesting)
 		ai.AdoptTeam(1)
 		assert.is_true(ai.harvesting)

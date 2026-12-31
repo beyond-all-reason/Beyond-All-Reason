@@ -19,10 +19,21 @@ return function(ai)
 	-- may have been called away, or its way is longer than the straight line.
 	local MEMORY_FRAMES, CAME_CLOSER, AVOID_FRAMES = 600, 100, 5400
 
+	-- Resurrection bots. How far they go is the dial botRange, 0 = they only repair.
+	local BOT = {
+		HALF = 0.5, -- share of the storage: they reclaim below that much metal, and resurrect above it with as much energy
+		FULL = 0.8, -- share of the metal storage above which they stop reclaiming
+		RADIUS = 400, -- of the work at a field
+		WORK_FRAMES = 900, -- at a field, from when the bot should arrive
+		REPAIR_RADIUS = 500, -- around the repair place
+		REST_FRAMES = 300, -- from a search without a field to the next one
+	}
+
 	local CELLS = ai.CELLS
 	local CELL_COUNT = CELLS.COLUMNS * CELLS.ROWS
-	local min, distance2d = math.min, math.distance2d
-	local RESURRECT_OPTIONS = CMD.OPT_ALT + CMD.OPT_CTRL -- see FightTowards
+	local min, max, floor, distance2d = math.min, math.max, math.floor, math.distance2d
+	local CMD_RECLAIM, CMD_RESURRECT, CMD_REPAIR = CMD.RECLAIM, CMD.RESURRECT, CMD.REPAIR
+	local OPT_CTRL, OPT_SHIFT, OPT_META = CMD.OPT_CTRL, CMD.OPT_SHIFT, CMD.OPT_META
 
 	local spGetFeaturesInRectangle = Spring.GetFeaturesInRectangle
 	local spGetFeatureDefID = Spring.GetFeatureDefID
@@ -32,11 +43,15 @@ return function(ai)
 	local spGetUnitTeam = Spring.GetUnitTeam
 	local spGetUnitCommandCount = Spring.GetUnitCommandCount
 	local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
+	local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+	local spGetUnitWorkerTask = Spring.GetUnitWorkerTask
+	local spGetGroundHeight = Spring.GetGroundHeight
+	local spGetTeamResources = Spring.GetTeamResources
 
 	local allyTeamOf, mainFactory, isCommander = ai.allyTeamOf, ai.mainFactory, ai.isCommander
+	local SimpleAITeamIDs, teams, sites, areaWorkEnds = ai.SimpleAITeamIDs, ai.teams, ai.sites, ai.areaWorkEnds
 	local levelOf, GiveOrderAt = ai.levelOf, ai.GiveOrderAt
 	local commanderHome, commanderStart = ai.commanderHome, ai.commanderStart
-	local canFly, standsOnLand, standsOnWater = ai.canFly, ai.standsOnLand, ai.standsOnWater
 	local CellCentre, IsReachable, IsFieldOpen = ai.CellCentre, ai.IsReachable, ai.IsFieldOpen
 
 	-- Trees and rocks do not come from a unit.
@@ -49,6 +64,9 @@ return function(ai)
 	-- By cell, nil for a cell that is no field: the metal of its wrecks, and the place of the richest one.
 	local fieldMetal, fieldX, fieldZ = {}, {}, {} ---@type table<integer, number?>, table<integer, number>, table<integer, number>
 	local lastCell = 0 -- that StepWrecks read
+	-- By teamID, the metal of the fields that its bots may go to: as of the last reading of the whole map, and so far in
+	-- the present one.
+	local openMetal, countedMetal = {}, {} ---@type table<integer, number?>, table<integer, number?>
 
 	-- A claim is the number of the cell and of the ally team in one, as only allies leave each other's fields alone.
 	local claimant = {} ---@type table<integer, integer?> claim -> unitID
@@ -82,9 +100,39 @@ return function(ai)
 		end
 	end
 
+	-- Only a team with a factory can build bots.
+	local function CountField(cell)
+		local metal, x, z = fieldMetal[cell], fieldX[cell], fieldZ[cell]
+		if not metal then
+			return
+		end
+		for _, teamID in ipairs(SimpleAITeamIDs) do
+			local factoryID, range = mainFactory[teamID], levelOf[teamID].botRange
+			local site = factoryID and sites[factoryID]
+			if site and distance2d(site.x, site.z, x, z) <= range and IsFieldOpen(teamID, x, z) then
+				countedMetal[teamID] = (countedMetal[teamID] or 0) + metal
+			end
+		end
+	end
+
 	function ai.StepWrecks()
 		lastCell = lastCell % CELL_COUNT + 1
+		if lastCell == 1 then
+			openMetal, countedMetal = countedMetal, {}
+		end
 		ReadCell(lastCell)
+		CountField(lastCell)
+	end
+
+	-- The teams of a side see the same fields, so each one gets an equal share.
+	function ai.FieldMetal(teamID)
+		local sharers = 0
+		for _, otherID in ipairs(SimpleAITeamIDs) do
+			local level = levelOf[otherID]
+			local hasBots = level.botRange > 0 and level.bots > 0 and teams[otherID].factories > 0
+			sharers = sharers + (hasBots and allyTeamOf[otherID] == allyTeamOf[teamID] and 1 or 0)
+		end
+		return (openMetal[teamID] or 0) / max(sharers, 1)
 	end
 
 	-- Metal per second out of wrecks: what the engine gives, and what unit_reclaim_fix.lua adds to it in every frame.
@@ -94,28 +142,13 @@ return function(ai)
 		return (isReworked and 0.8 * speed + 132 or 1.05 * speed + 135) / WORK_PER_METAL
 	end
 
-	-- The ground on which it can go, for the test of reach.
-	---@return SimpleAIGround
-	local function GroundOf(unitDefID)
-		if canFly[unitDefID] then
-			return "air"
-		elseif standsOnLand[unitDefID] then
-			return standsOnWater[unitDefID] and "both" or "land"
-		end
-		return "water"
-	end
-
 	-- From where the range counts. A commander stays near its home, which is not where the factory is after a retreat.
 	local function RangeCentre(teamID, unitDefID)
-		local factoryID = mainFactory[teamID]
-		if isCommander[unitDefID] and commanderHome[teamID] then
-			return commanderHome[teamID].x, commanderHome[teamID].z
-		elseif factoryID then
-			local x, _, z = spGetUnitPosition(factoryID)
-			return x, z
-		end
-		local start = commanderStart[teamID] or ai.BaseOf(teamID)
-		return start.x, start.z
+		local centre = isCommander[unitDefID] and commanderHome[teamID]
+			or sites[mainFactory[teamID]]
+			or commanderStart[teamID]
+			or ai.BaseOf(teamID)
+		return centre.x, centre.z
 	end
 
 	local function HasFailed(unitID, cell, distance)
@@ -135,7 +168,7 @@ return function(ai)
 		local centreX, centreZ = RangeCentre(teamID, unitDefID)
 		local unitDef = UnitDefs[unitDefID] ---@type table
 		local speed = unitDef.speed --[[@as number]]
-		local reclaimRate, ground = ReclaimRate(unitDef), GroundOf(unitDefID)
+		local reclaimRate, ground = ReclaimRate(unitDef), ai.GroundOf(unitDefID)
 		local firstClaim = allyTeamOf[teamID] * CELL_COUNT
 		avoidedUntil[unitID] = avoidedUntil[unitID] or {}
 		local avoided = avoidedUntil[unitID]
@@ -197,31 +230,87 @@ return function(ai)
 		lastClaims[unitID] = { cell = cell, metal = fieldMetal[cell] or 0, distance = distance, ended = math.huge }
 	end
 
-	-- For a unit that is stuck on the way to its field or at it. Nobody asks for this yet.
-	function ai.AvoidField() end
-
-	-- In the fields that resurrection bots of the team may go to, divided among the teams that share them. None yet.
-	function ai.FieldMetal()
-		return 0
+	-- For a unit that is stuck on the way to its field or at it, also one without a claim.
+	function ai.AvoidField(unitID)
+		local avoided, last = avoidedUntil[unitID], lastClaims[unitID]
+		if claimOf[unitID] and avoided and last then
+			avoided[last.cell] = ai.slotFrame + AVOID_FRAMES
+			ai.ReleaseField(unitID)
+		end
 	end
 
-	-- A resurrection bot walks away from armed enemies like a constructor, and goes to the best field when it is idle.
-	-- Returns whether it may stand idle now. Otherwise it gets the order of other idle support units.
+	local function ShareOf(teamID, resource)
+		local stock, storage = spGetTeamResources(teamID, resource)
+		---@cast stock number
+		---@cast storage number
+		return stock / max(storage, 1)
+	end
+
+	-- Whether a bot goes on with its orders, or still rests without any. Only a bot at a field has a claim.
+	local function IsBusy(unitID, teamID)
+		local hasField, isOver = claimOf[unitID] ~= nil, ai.slotFrame >= (areaWorkEnds[unitID] or math.huge)
+		if spGetUnitCommandCount(unitID) == 0 then
+			return not hasField and areaWorkEnds[unitID] ~= nil and not isOver
+		elseif not hasField then
+			return not isOver
+		elseif isOver then -- but not in the middle of a resurrection, after which it repairs the unit
+			local task = spGetUnitWorkerTask(unitID)
+			return task == CMD_RESURRECT or task == CMD_REPAIR
+		end
+		return spGetUnitCurrentCommand(unitID) ~= CMD_RECLAIM or ShareOf(teamID, "metal") <= BOT.FULL
+	end
+
+	-- Without ALT the orders below end when nothing is left to do.
+	-- CTRL takes the metal before the trees. META leaves out wrecks that somebody began to reclaim: they would first be
+	-- filled up again with the metal of the team.
+	local function WorkAt(unitID, unitDefID, x, z, cell, isRich)
+		ai.ClaimField(unitID, cell)
+		local y = spGetGroundHeight(x, z)
+		if isRich then
+			GiveOrderAt(unitID, CMD_RESURRECT, x, y, z, BOT.RADIUS, OPT_META)
+		end
+		GiveOrderAt(unitID, CMD_RECLAIM, x, y, z, BOT.RADIUS, isRich and OPT_CTRL + OPT_SHIFT or OPT_CTRL)
+		local claim = lastClaims[unitID] --[[@as { distance: number }]]
+		local wayFrames = 30 * claim.distance / UnitDefs[unitDefID].speed
+		areaWorkEnds[unitID] = ai.slotFrame + floor(wayFrames) + BOT.WORK_FRAMES
+	end
+
+	local function RepairAtHome(unitID, teamID)
+		local x, z = ai.RepairPlace(teamID)
+		local unitX, _, unitZ = spGetUnitPosition(unitID)
+		---@cast unitX number
+		---@cast unitZ number
+		local y, isAway = spGetGroundHeight(x, z), distance2d(unitX, unitZ, x, z) > BOT.REPAIR_RADIUS
+		if isAway then
+			GiveOrderAt(unitID, CMD.MOVE, x, y, z, nil, 0)
+		end
+		GiveOrderAt(unitID, CMD_REPAIR, x, y, z, BOT.REPAIR_RADIUS, isAway and OPT_SHIFT or 0)
+	end
+
+	-- A resurrection bot looks after itself like a constructor. When it is free it goes to the best field, and without one
+	-- it repairs what stands at the repair place.
 	function ai.VisitResurrector(unitID, unitDefID, teamID)
-		local level = levelOf[teamID]
-		if level.harvest <= 0 or spGetUnitIsBeingBuilt(unitID) then
-			return false
+		if spGetUnitIsBeingBuilt(unitID) then
+			return
 		end
+		ai.ReleaseStuckBuilder(unitID)
 		ai.DefendConstructor(unitID)
-		if spGetUnitCommandCount(unitID) > 0 then
-			return false
+		if ai.queriesLeft <= 0 or IsBusy(unitID, teamID) then
+			return
 		end
+		local isRepairing = not claimOf[unitID] and spGetUnitCommandCount(unitID) > 0
 		ai.ReleaseField(unitID)
-		local x, z, cell = ai.BestField(teamID, unitID, unitDefID, level.harvestRange)
-		if x and z and cell then
-			ai.ClaimField(unitID, cell)
-			GiveOrderAt(unitID, CMD.FIGHT, x, Spring.GetGroundHeight(x, z), z, nil, RESURRECT_OPTIONS)
+		local range, isRich = levelOf[teamID].botRange, ShareOf(teamID, "metal") >= BOT.HALF
+		local x, z, cell ---@type number?, number?, integer?
+		if range > 0 and (not isRich or ShareOf(teamID, "energy") >= BOT.HALF) then
+			x, z, cell = ai.BestField(teamID, unitID, unitDefID, range)
 		end
-		return false
+		if x and z and cell then
+			WorkAt(unitID, unitDefID, x, z, cell, isRich)
+			return
+		elseif not isRepairing then
+			RepairAtHome(unitID, teamID)
+		end
+		areaWorkEnds[unitID] = ai.slotFrame + BOT.REST_FRAMES
 	end
 end

@@ -10,7 +10,9 @@ return function(ai)
 		-- Constructors at most, and the metal per second for which a team wants another one, after the first two.
 		builders = { easy = 2, normal = 6, hard = 6 },
 		builderIncome = { easy = 5, normal = 8, hard = 5 },
-		-- Share of the metal storage above which it wants another factory.
+		-- How many more it may have while its metal overflows.
+		overflowBuilders = { easy = 0, normal = 2, hard = 2 },
+		-- Share of the metal storage above which its metal overflows, so that it wants another factory.
 		overflow = { easy = 0.8, normal = 0.3, hard = 0.3 },
 		-- Metal per second that it needs for each factory it has, before it adds a third one.
 		factoryIncome = { easy = 25, normal = 12, hard = 8 },
@@ -40,23 +42,21 @@ return function(ai)
 		harvestRange = { easy = 0, normal = 1500, hard = 6000 },
 		-- Energy per second from which on it wants one energy storage, math.huge = never.
 		storeIncome = { easy = 600, normal = 400, hard = 250 },
-
-		-- The rules of these come later. The values change nothing.
 		-- Gun turrets around the main factory of a rich team, math.huge = no limit.
-		baseTurrets = { easy = math.huge, normal = math.huge, hard = math.huge },
+		baseTurrets = { easy = 5, normal = 5, hard = 5 },
 		-- Metal in stock above half of the storage counts as income, spread over so many seconds, math.huge = none.
-		stockSeconds = { easy = math.huge, normal = math.huge, hard = math.huge },
-		-- Resurrection bots at most, and how far from the base they go for wrecks.
-		bots = { easy = 2, normal = 2, hard = 2 },
-		botRange = { easy = 0, normal = 0, hard = 0 },
+		stockSeconds = { easy = 180, normal = 90, hard = 60 },
+		-- Resurrection bots at most, and how far from the base they go for wrecks, 0 = they only repair.
+		bots = { easy = 2, normal = 3, hard = 5 },
+		botRange = { easy = 3000, normal = 4000, hard = 6000 },
 		-- Share of the way to the enemy up to which builders go for wrecks without cover, 1 = no line.
-		front = { easy = 1, normal = 1, hard = 1 },
+		front = { easy = 0.4, normal = 0.5, hard = 0.6 },
 		-- Constructors far from the base that get a guard, 0 = none.
-		escorts = { easy = 0, normal = 0, hard = 0 },
+		escorts = { easy = 1, normal = 1, hard = 2 },
 		-- Share of its health below which an army unit goes home for repair, 0 = never.
-		mend = { easy = 0, normal = 0, hard = 0 },
+		mend = { easy = 0.25, normal = 0.35, hard = 0.5 },
 		-- How many times all known enemies the armies of a side must be to attack its base first, math.huge = never.
-		finish = { easy = math.huge, normal = math.huge, hard = math.huge },
+		finish = { easy = math.huge, normal = 4, hard = 3 },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel
@@ -99,7 +99,7 @@ return function(ai)
 			levelOf[teamID] = LEVELS[level] or LEVELS.normal
 		end
 		if ai.isDefenderAI[teamID] then -- in a row of its own, as other teams share that of the level
-			levelOf[teamID] = table.merge(levelOf[teamID], { harvest = 0, botRange = 0, baseTurrets = math.huge })
+			levelOf[teamID] = table.merge(levelOf[teamID], { harvest = 0, botRange = 0, baseTurrets = 12 })
 		end
 		ai.RenewHarvesting()
 	end

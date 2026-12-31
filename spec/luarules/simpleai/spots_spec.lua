@@ -5,8 +5,7 @@ local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
 local COMMANDER, CONSTRUCTOR = SimpleAISupport.COMMANDER, SimpleAISupport.CONSTRUCTOR
 local MEX, ADVANCED_MEX, SOLAR = SimpleAISupport.MEX, SimpleAISupport.ADVANCED_MEX, SimpleAISupport.SOLAR
-local TANK, TURRET, PLANE, MEDIC =
-	SimpleAISupport.TANK, SimpleAISupport.TURRET, SimpleAISupport.PLANE, SimpleAISupport.MEDIC
+local TANK, TURRET, PLANE = SimpleAISupport.TANK, SimpleAISupport.TURRET, SimpleAISupport.PLANE
 local TEAM, ALLY, ENEMY = 0, 1, 2
 local BUILDER, OTHER_BUILDER = 1, 2
 local DANGER_FRAMES = 4500
@@ -100,7 +99,7 @@ describe("SimpleAI's metal spots", function()
 			game.ai.DefendConstructor(OTHER_BUILDER)
 		end,
 		["turns to an enemy that it can reclaim"] = function(game)
-			game.units[9] = { defID = MEDIC, team = ENEMY, x = 5100, z = 5000, seenBy = { [0] = "los" } }
+			game.units[9] = { defID = SOLAR, team = ENEMY, x = 5100, z = 5000, seenBy = { [0] = "los" } }
 			game.ai.DefendConstructor(OTHER_BUILDER)
 		end,
 	}) do

@@ -32,6 +32,7 @@ local function unitDef(fields)
 		deathExplosion = "noweapon",
 		canMove = true,
 		speed = 60,
+		health = 1000,
 		metalCost = 100,
 		energyCost = 0,
 		customParams = {},
@@ -175,6 +176,7 @@ local function newWorld(setup)
 			GetUnitBuildFacing = function()
 				return 0
 			end,
+			GetUnitCurrentCommand = function() end,
 			GetGroundHeight = function(x, z)
 				return x == 4000 and z == 4000 and world.height or x < world.wetShare * 8192 and -10 or 50
 			end,
@@ -206,9 +208,9 @@ local function newWorld(setup)
 			return false
 		end
 		world.placed[#world.placed + 1] = unitDefID
-		return true, true
+		return true, true, 4000, 4000, 0
 	end
-	ai.OpenSpot = function() end
+	ai.OpenSpot, ai.AskEscort = function() end, function() end
 	SpecEnv.include(env, SimpleAISupport.FOLDER .. "economy.lua")(ai)
 	ai.slotTeamID = 0
 	world.ai, world.gadget = ai, game.gadget
@@ -225,11 +227,12 @@ end
 
 ---The factory that the commander adds at one visit, nil for none.
 ---@param world SimpleAIFactoryWorld
-local function newFactory(world, frame)
+---@param builderDefID integer? of another builder than the commander
+local function newFactory(world, frame, builderDefID)
 	world.ai.slotFrame, world.placed = frame or world.ai.slotFrame, {}
 	world.ai.teams[0].extractors = 3
 	world.ai.DropPlan(BUILDER_ID) -- as the gadget does for an idle builder
-	world.ai.SimpleConstructionProjectSelection(BUILDER_ID, COMMANDER, 0)
+	world.ai.SimpleConstructionProjectSelection(BUILDER_ID, builderDefID or COMMANDER, 0)
 	return world.placed[1]
 end
 
@@ -367,6 +370,24 @@ describe("SimpleAI's constructors", function()
 		end)
 	end
 
+	for level, most in pairs({ easy = 2, normal = 8, hard = 8 }) do
+		it("are two more on normal and hard after 300 frames with too much metal: " .. level, function()
+			local world = newWorld({ level = level, income = 100, spending = 100 })
+			world.metal = 0.9
+			add(world, CONSTRUCTOR, most - 1)
+			visitFactory(world)
+			world.ai.slotFrame = 299
+			world.ai.sinceConstructor[FACTORY_ID] = 1
+			assert.are.equal(level == "easy" and CONSTRUCTOR or WARRIOR, visitFactory(world)[1])
+			world.ai.slotFrame = 300
+			world.ai.sinceConstructor[FACTORY_ID] = 1
+			assert.are.equal(CONSTRUCTOR, visitFactory(world)[1])
+			add(world, CONSTRUCTOR)
+			world.ai.sinceConstructor[FACTORY_ID] = 1
+			assert.are.equal(WARRIOR, visitFactory(world)[1])
+		end)
+	end
+
 	for level, chance in pairs({ easy = 25, normal = 10 }) do
 		it("are passed over at the chance of the level: " .. level, function()
 			local world = newWorld({ level = level })
@@ -476,6 +497,42 @@ describe("SimpleAI's unit mix", function()
 		assert.are.equal(RECTOR, visitFactory(world)[1])
 		add(world, RECTOR)
 		assert.are_not.equal(RECTOR, visitFactory(world)[1])
+	end)
+
+	-- By the metal in the wrecks that the bots can go to, for an army of 100 units unless told otherwise.
+	for name, case in pairs({
+		["two without wrecks"] = { metal = 0, bots = 2 },
+		["two for less than three times 1500 metal"] = { metal = 4499, bots = 2 },
+		["three for as much"] = { metal = 4500, bots = 3 },
+		["five at most on hard"] = { metal = 1e6, bots = 5 },
+		["three at most on normal"] = { metal = 1e6, bots = 3, level = "normal" },
+		["two at most on easy"] = { metal = 1e6, bots = 2, level = "easy" },
+		["one for every 5 army units at most"] = { metal = 1e6, bots = 3, army = 19 },
+	}) do
+		it("has as many resurrectors as wrecks are worth: " .. name, function()
+			local world = armyWorld({ level = case.level })
+			world.ai.FieldMetal = function(teamID)
+				assert.are.equal(0, teamID)
+				return case.metal
+			end
+			add(world, HAMMER, case.army or 100)
+			add(world, RECTOR, case.bots - 1)
+			assert.are.equal(RECTOR, visitFactory(world)[1])
+			add(world, RECTOR)
+			assert.are_not.equal(RECTOR, visitFactory(world)[1])
+		end)
+	end
+
+	it("has dearer units when metal lies in stock", function()
+		local defs = table.shallowCopy(UNIT_DEFS)
+		defs[BOT_LAB] = factory(500, { 30, 31 })
+		defs[30], defs[31] = armed(20), armed(600)
+		for metal, expected in pairs({ [0.79] = 30, [0.81] = 31 }) do -- 60 seconds of 5 metal, and what lies above half
+			local world = newWorld({ unitDefs = defs, income = 5 })
+			world.metal = metal
+			add(world, 30, 50)
+			assert.are.equal(expected, visitFactory(world)[1])
+		end
 	end)
 
 	it("has anti-air units up to 15% of the army after aircraft were seen", function()
@@ -738,11 +795,20 @@ describe("SimpleAI's further factories", function()
 
 	for income, expected in pairs({ [7] = false, [8] = SHIPYARD, [9.5] = SHIPYARD, [10.5] = VEHICLE_PLANT }) do
 		it("cost at most 60 seconds of the income: " .. income, function()
-			local world = richWorld(income)
+			local world = richWorld(income, { metal = 0.5 })
 			newFactory(world, 0)
 			assert.are.equal(expected or nil, newFactory(world, 300))
 		end)
 	end
+
+	it("cost more when metal lies in stock, which counts as income above half of the storage", function()
+		-- It costs 600. 60 seconds bring 300, and with them comes what lies above 500.
+		for metal, expected in pairs({ [0.79] = false, [0.81] = VEHICLE_PLANT }) do
+			local world = richWorld(5, { metal = metal, blocked = { [SHIPYARD] = true } })
+			newFactory(world, 0)
+			assert.are.equal(expected or nil, newFactory(world, 300))
+		end
+	end)
 
 	for level, perFactory in pairs({ easy = 25, normal = 12, hard = 8 }) do
 		it("need the income of the level for each one there is, from the third one on: " .. level, function()
@@ -754,6 +820,115 @@ describe("SimpleAI's further factories", function()
 			end
 		end)
 	end
+end)
+
+-- Constructors can build the advanced lab, a hover plant and an aircraft plant, which all are cheap enough by the income.
+describe("SimpleAI's first advanced factory", function()
+	local ADVANCED_CONSTRUCTOR = 27
+	local ADVANCED_DEFS = table.shallowCopy(UNIT_DEFS)
+	ADVANCED_DEFS[CONSTRUCTOR] = builder(110, EVERY_FACTORY)
+	ADVANCED_DEFS[ADVANCED_CONSTRUCTOR] = builder(430, EVERY_FACTORY, { customParams = { techlevel = "2" } })
+	local labFields = { energyCost = 2500, customParams = { techlevel = "2" } }
+	ADVANCED_DEFS[ADVANCED_LAB] = factory(2600, { ADVANCED_CONSTRUCTOR, WARRIOR }, labFields)
+
+	-- A team whose metal has overflowed for 300 frames. It holds 850 metal and gets 30 per second, the same of energy.
+	local function overflowWorld(fields)
+		local world = newWorld({ unitDefs = ADVANCED_DEFS, income = 30, spending = 30 })
+		world.metal, world.energy = 0.85, 0.85
+		add(world, BOT_LAB)
+		add(world, VEHICLE_PLANT)
+		add(world, CONSTRUCTOR, 4)
+		world.ai.teams[0].nanoTurrets = 2
+		for key, value in pairs(fields or {}) do
+			world[key] = value
+		end
+		world.ai.slotFrame = 0
+		visitFactory(world)
+		world.ai.slotFrame = 300
+		return world
+	end
+
+	it("comes after both land factories and before all others", function()
+		local world = overflowWorld()
+		assert.are.equal(ADVANCED_LAB, newFactory(world, nil, CONSTRUCTOR))
+		world = overflowWorld()
+		add(world, VEHICLE_PLANT, -1)
+		assert.are.equal(VEHICLE_PLANT, newFactory(world, nil, CONSTRUCTOR))
+	end)
+
+	for name, change in pairs({
+		["during an alarm"] = function(world)
+			world.ai.armies[0] = { alarm = { x = 4000, z = 4000, strength = 100, answerAt = 0, last = 300 } }
+		end,
+		["with 3 constructors"] = function(world)
+			add(world, CONSTRUCTOR, -1)
+		end,
+		["with one construction turret"] = function(world)
+			world.ai.teams[0].nanoTurrets = 1
+		end,
+		["with one of its level already"] = function(world)
+			add(world, GANTRY)
+		end,
+	}) do
+		it("gives way to a hover plant " .. name, function()
+			local world = overflowWorld()
+			change(world)
+			assert.are.equal(HOVER_PLANT, newFactory(world, nil, CONSTRUCTOR))
+		end)
+	end
+
+	it("waits, like all other factories, until the stock and 60 seconds of the income pay for it", function()
+		for name, fields in pairs({ metal = { metal = 0.79 }, energy = { energy = 0.69 } }) do
+			local world = overflowWorld(fields)
+			assert.is_nil(newFactory(world, nil, CONSTRUCTOR), name)
+			world[name] = fields[name] + 0.02
+			assert.are.equal(ADVANCED_LAB, newFactory(world, 360, CONSTRUCTOR), name)
+		end
+	end)
+
+	it("is not passed over by a slip, nor by the commander, which cannot build it", function()
+		local world = overflowWorld({ metal = 0.79 })
+		world.ai.levelOf[0], world.slipRoll = table.merge(world.ai.levelOf[0], { slip = 1 }), 0
+		assert.is_nil(newFactory(world, nil, CONSTRUCTOR))
+		assert.is_nil(newFactory(overflowWorld()))
+	end)
+
+	it("gives way to a hover plant when it finds no place", function()
+		local world = overflowWorld()
+		world.fitsNowhere[ADVANCED_LAB] = true
+		assert.is_nil(newFactory(world, nil, CONSTRUCTOR))
+		assert.are.equal(HOVER_PLANT, newFactory(world, nil, CONSTRUCTOR))
+	end)
+
+	it("is not tried again for 3600 frames then, by no builder", function()
+		local world = overflowWorld()
+		world.fitsNowhere[ADVANCED_LAB] = true
+		assert.is_nil(newFactory(world, nil, CONSTRUCTOR))
+		world.fitsNowhere[ADVANCED_LAB] = nil
+		for frame, expected in pairs({ [3899] = HOVER_PLANT, [3900] = ADVANCED_LAB }) do
+			world.ai.leftOutNeeds[BUILDER_ID] = nil -- as for another one
+			world.ai.teams[0].overflowSince = 0
+			assert.are.equal(expected, newFactory(world, frame, CONSTRUCTOR))
+		end
+	end)
+
+	it("does not keep the commander from other factories during that time", function()
+		local world = overflowWorld()
+		world.ai.teams[0].noAdvancedUntil = 3900
+		assert.is_not_nil(newFactory(world))
+	end)
+
+	it("makes two advanced constructors first, however many others there are", function()
+		local world = newWorld({ unitDefs = ADVANCED_DEFS, income = 45, level = "easy" })
+		world.slipRoll = 0
+		add(world, CONSTRUCTOR, 6)
+		local first = visitFactory(world, SECOND_FACTORY_ID, ADVANCED_LAB)
+		assert.are.same({ ADVANCED_CONSTRUCTOR, ADVANCED_CONSTRUCTOR, WARRIOR }, first)
+		add(world, ADVANCED_CONSTRUCTOR, 2)
+		assert.are.equal(WARRIOR, visitFactory(world, SECOND_FACTORY_ID, ADVANCED_LAB)[1])
+		add(world, ADVANCED_CONSTRUCTOR, -1)
+		assert.are.equal(ADVANCED_CONSTRUCTOR, visitFactory(world, SECOND_FACTORY_ID, ADVANCED_LAB)[1])
+	end)
 end)
 
 describe("SimpleAI's main factory", function()

@@ -325,9 +325,11 @@ describe("SimpleAI's fields of wrecks", function()
 		return game, ai
 	end
 
-	it("take a step in each frame in which no turn starts, only while a team harvests", function()
-		for harvest, expected in pairs({ [0] = 0, [1] = 28 }) do
-			local game, ai = newGame({ teams = { [0] = "SimpleAI" }, dials = { harvest = harvest } })
+	it("take a step in each frame in which no turn starts, only while constructors or bots go for them", function()
+		for _, case in ipairs({ { 0, 0, 0 }, { 1, 0, 28 }, { 0, 3000, 28 } }) do
+			local harvest, botRange, expected = unpack(case)
+			local dials = { harvest = harvest, botRange = botRange }
+			local game, ai = newGame({ teams = { [0] = "SimpleAI" }, dials = dials })
 			local steps = 0
 			ai.StepWrecks = function()
 				assert.is_true(game.frame % 15 ~= 0)
@@ -357,8 +359,8 @@ describe("SimpleAI's fields of wrecks", function()
 		assert.are.same({ 1 }, released)
 	end)
 
-	it("are read by nobody while no team harvests", function()
-		for luaAI, harvests in pairs({ SimpleAIEasy = false, SimpleDefenderAI = false, SimpleAIHard = true }) do
+	it("are read by nobody while a Defender plays alone", function()
+		for luaAI, harvests in pairs({ SimpleAIEasy = true, SimpleDefenderAI = false, SimpleAIHard = true }) do
 			local game = newGame({ teams = { [0] = luaAI } })
 			game.run(0, 59)
 			assert.are.equal(harvests, game.featureQueries > 0, luaAI)

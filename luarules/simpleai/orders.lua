@@ -7,8 +7,6 @@ return function(ai)
 	local mapsizeZ = Game.mapSizeZ --[[@as number]]
 	local random = math.random
 	local CMD_FIGHT = CMD.FIGHT
-	local OPT_ALT = CMD.OPT_ALT
-	local OPT_ALT_CTRL = OPT_ALT + CMD.OPT_CTRL
 	local math_clamp = math.clamp
 
 	local spGiveOrderToUnit = Spring.GiveOrderToUnit
@@ -16,7 +14,7 @@ return function(ai)
 	local spGetUnitTeam = Spring.GetUnitTeam
 	local spGetUnitPosition = Spring.GetUnitPosition
 
-	local isBuilding, canResurrect = ai.isBuilding, ai.canResurrect
+	local isBuilding = ai.isBuilding
 	local minGroundHeight, maxGroundHeight = ai.minGroundHeight, ai.maxGroundHeight
 
 	local orderParams = { 0, 0, 0, 0 }
@@ -38,12 +36,11 @@ return function(ai)
 	end
 
 	-- Stays on the map, as the engine refuses orders outside of it.
-	-- ALT makes builders resurrect wrecks, but other units keep shooting at paralysed targets with it.
-	function ai.FightTowards(unitID, unitDefID, targetUnit)
+	function ai.FightTowards(unitID, targetUnit)
 		local x, y, z = spGetUnitPosition(targetUnit)
 		x = math_clamp(x + random(-100, 100), 0, mapsizeX - 1)
 		z = math_clamp(z + random(-100, 100), 0, mapsizeZ - 1)
-		GiveOrderAt(unitID, CMD_FIGHT, x, y, z, nil, canResurrect[unitDefID] and OPT_ALT_CTRL or 0)
+		GiveOrderAt(unitID, CMD_FIGHT, x, y, z, nil, 0)
 	end
 
 	function ai.FitsDepth(unitDefID, groundHeight)

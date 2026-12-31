@@ -13,10 +13,11 @@ local CMD_MOVE, CMD_RECLAIM, CMD_FIGHT, OPT_SHIFT = 10, 90, 16, 32
 ---@class SimpleAIBuildersGame : SimpleAISpecGame
 ---@field ai SimpleAIContext
 
----A constructor of TEAM at 4000, 4000, whose turn it is, and enemies with unitIDs from 11 on.
+---A constructor of TEAM at 4000, 4000, whose turn it is, and enemies with unitIDs from 11 on. Its base is there too, or at
+---the place given.
 ---@return SimpleAIBuildersGame game
 ---@return fun(): table[] visit the orders that it gives because of enemies
-local function newMeeting(enemies, seesAll)
+local function newMeeting(enemies, seesAll, base)
 	local units = { [BUILDER] = { defID = CONSTRUCTOR, team = TEAM, x = 4000, z = 4000 } }
 	for i, enemy in ipairs(enemies) do
 		enemy.team, enemy.seenBy = ENEMY, enemy.seenBy or { [0] = "los" }
@@ -28,6 +29,7 @@ local function newMeeting(enemies, seesAll)
 		unitDefs = SimpleAISupport.BUILDER_DEFS,
 		units = units,
 		metalSpots = {},
+		startPositions = { [TEAM] = base or { x = 4000, z = 4000 } },
 		seesAll = { [TEAM] = seesAll },
 	}) --[[@as SimpleAIBuildersGame]]
 	game.gadget:Initialize()
@@ -64,8 +66,40 @@ describe("SimpleAI's constructor", function()
 		assert.are.same({ { CMD_MOVE, 4000, 50, 8191 } }, visit())
 	end)
 
-	it("reclaims an unarmed enemy, and tells itself only once unless another one is closer", function()
-		local game, visit = newMeeting({ { defID = MEDIC, x = 4100, z = 4000 }, { defID = SOLAR, x = 4000, z = 4050 } })
+	-- The enemy is at 4400, 4000. "towards" and "away" are the x to which the builder walks from 4000.
+	for name, case in pairs({
+		["1,000 towards the base when the enemy is further from it"] = { 2000, 3000 },
+		["also when the base is just over 1,000 away"] = { 2999, 3000 },
+		["500 straight away with the base 1,000 away"] = { 3000, 3500 },
+		["500 straight away when the enemy is nearer to the base"] = { 7000, 3500 },
+	}) do
+		it("walks " .. name, function()
+			local _, visit = newMeeting({ { defID = TANK, x = 4400, z = 4000 } }, nil, { x = case[1], z = 4000 })
+			assert.are.same({ { CMD_MOVE, case[2], 50, 4000 } }, visit())
+		end)
+	end
+
+	it("walks towards the base also when the enemy beside it is only just further away", function()
+		-- 2,000 from the builder, 2,040 from the enemy
+		local _, visit = newMeeting({ { defID = TANK, x = 4000, z = 4400 } }, nil, { x = 2000, z = 4000 })
+		assert.are.same({ { CMD_MOVE, 3000, 50, 4000 } }, visit())
+	end)
+
+	it("goes on with its work beside unarmed enemy units, and keeps its order", function()
+		for _, defID in ipairs({ MEDIC, CONSTRUCTOR }) do
+			for _, seenBy in ipairs({ "los", "radar" }) do
+				local game, visit = newMeeting({ { defID = defID, x = 4100, z = 4000, seenBy = { [0] = seenBy } } })
+				game.ai.SetPlan(BUILDER, TEAM, "energy", 20, SOLAR)
+				game.ai.areaWorkEnds[BUILDER] = 900
+				assert.are.same({}, visit())
+				assert.are.equal("energy", assert(game.ai.plans[BUILDER]).need)
+				assert.are.equal(900, game.ai.areaWorkEnds[BUILDER])
+			end
+		end
+	end)
+
+	it("reclaims an unarmed building, and tells itself only once unless another one is closer", function()
+		local game, visit = newMeeting({ { defID = SOLAR, x = 4100, z = 4000 }, { defID = SOLAR, x = 4000, z = 4050 } })
 		game.units[12].seenBy = {}
 		assert.are.same({ { CMD_RECLAIM, 11 } }, visit())
 		assert.are.same({}, visit())
@@ -83,35 +117,35 @@ describe("SimpleAI's constructor", function()
 	-- An enemy at 4300, 4400 makes it walk to 3700, 3600.
 	for name, case in pairs({
 		["walks away from a radar dot of unknown type"] = { { { defID = MEDIC, seenBy = "dot" } }, CMD_MOVE },
-		["reclaims an unarmed enemy of known type on radar"] = { { { defID = MEDIC, seenBy = "radar" } }, CMD_RECLAIM },
-		["walks away from an armed enemy behind an unarmed one"] = {
+		["reclaims an unarmed building on radar"] = { { { defID = SOLAR, seenBy = "radar" } }, CMD_RECLAIM },
+		["walks away from an armed enemy behind an unarmed unit"] = {
 			{ { defID = TANK, seenBy = "los" }, { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 } },
 			CMD_MOVE,
 		},
 		["walks away from one that was seen before and is on radar"] = {
-			{ { defID = TANK, seenBy = "radar" }, { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 } },
+			{ { defID = TANK, seenBy = "radar" }, { defID = SOLAR, seenBy = "los", x = 4100, z = 4000 } },
 			CMD_MOVE,
 		},
-		["reclaims an unarmed enemy next to an armed one that nobody sees"] = {
-			{ { defID = MEDIC, seenBy = "los" }, { defID = TANK, x = 4100, z = 4000 } },
+		["reclaims an unarmed building next to an armed enemy that nobody sees"] = {
+			{ { defID = SOLAR, seenBy = "los" }, { defID = TANK, x = 4100, z = 4000 } },
 			CMD_RECLAIM,
 		},
-		["walks away from an armed enemy that only full sight shows, behind an unarmed one"] = {
-			{ { defID = TANK }, { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 } },
+		["walks away from an armed enemy that only full sight shows, behind an unarmed building"] = {
+			{ { defID = TANK }, { defID = SOLAR, seenBy = "los", x = 4100, z = 4000 } },
 			CMD_MOVE,
 			seesAll = true,
 		},
-		["reclaims an unarmed enemy in front of a dot"] = {
-			{ { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 }, { defID = TANK, seenBy = "dot" } },
+		["reclaims an unarmed building in front of a dot"] = {
+			{ { defID = SOLAR, seenBy = "los", x = 4100, z = 4000 }, { defID = TANK, seenBy = "dot" } },
 			CMD_RECLAIM,
 		},
-		["reclaims an unarmed enemy below an armed aircraft"] = {
-			{ { defID = MEDIC, seenBy = "los", x = 4100, z = 4000 }, { defID = PLANE, seenBy = "los" } },
+		["reclaims an unarmed building below an armed aircraft"] = {
+			{ { defID = SOLAR, seenBy = "los", x = 4100, z = 4000 }, { defID = PLANE, seenBy = "los" } },
 			CMD_RECLAIM,
 		},
-		["reclaims an unarmed enemy that has an armed one more than 500 elmos away from the builder"] = {
+		["reclaims an unarmed building that has an armed enemy more than 500 elmos away from the builder"] = {
 			{
-				{ defID = MEDIC, seenBy = "los", x = 4100, z = 4000 },
+				{ defID = SOLAR, seenBy = "los", x = 4100, z = 4000 },
 				{ defID = TANK, seenBy = "los", x = 4501, z = 4000 },
 			},
 			CMD_RECLAIM,
@@ -131,7 +165,7 @@ describe("SimpleAI's constructor", function()
 	end
 
 	it("goes on with what it was told about an enemy when the time of its guard is over", function()
-		for _, defID in ipairs({ TANK, MEDIC }) do
+		for _, defID in ipairs({ TANK, SOLAR }) do
 			local game = newMeeting({ { defID = defID, x = 4100, z = 4000 } })
 			game.add(5, { defID = SOLAR, team = TEAM, x = 3900, z = 3800 }) -- next to which it could build
 			game.units[BUILDER].commands = 1
@@ -151,6 +185,25 @@ describe("SimpleAI's constructor", function()
 		}) do
 			local _, visit = newMeeting({ enemy })
 			assert.are.same({}, visit())
+		end
+	end)
+end)
+
+describe("A place where SimpleAI lost a unit to an enemy", function()
+	it("is marked for 4,500 frames after a builder or a resurrection bot, and not after others", function()
+		local RESURRECTOR = SimpleAISupport.RESURRECTOR
+		for defID, isMarked in pairs({ [CONSTRUCTOR] = true, [RESURRECTOR] = true, [TANK] = false, [MEDIC] = false }) do
+			local game = SimpleAISupport.load({
+				teams = { [TEAM] = "SimpleAI", [ENEMY] = "" },
+				unitDefs = SimpleAISupport.ADVANCED_DEFS,
+				units = { [5] = { defID = defID, team = TEAM, x = 4000, z = 4000 } },
+			}) --[[@as SimpleAIBuildersGame]]
+			local ai = game.ai
+			ai.RememberLoss(5, defID, TEAM)
+			assert.are.equal(isMarked, ai.IsMarked(4700, 4000, TEAM))
+			assert.is_false(ai.IsMarked(4800, 4000, TEAM))
+			ai.slotFrame = 4500
+			assert.is_false(ai.IsMarked(4700, 4000, TEAM))
 		end
 	end)
 end)

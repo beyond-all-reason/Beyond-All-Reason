@@ -1060,7 +1060,10 @@ describe("SimpleAI's army", function()
 		it("for a building that an enemy destroyed", function()
 			for name, case in pairs({
 				["a turret"] = { strength = 100 },
-				["a turret where enemies are known"] = { threat = 300, strength = 300 },
+				["a turret where enemies are known"] = { threat = 200, strength = 200 },
+				["a turret far away where the enemies are stronger than those at home"] = { threat = 201 },
+				["a turret at home where they are stronger"] = { x = 2000, threat = 300, strength = 300 },
+				["a turret just outside"] = { x = 2001, threat = 201 },
 				["a turret too far away"] = { x = 6501 }, -- from home at 500
 				["a turret far away while home is attacked"] = { alarmX = 2000 },
 				["a turret far away while an ally is attacked"] = { alarmX = 2001, strength = 100 },
@@ -1080,7 +1083,7 @@ describe("SimpleAI's army", function()
 				})
 				ai.commanderHome[0] = { x = 500, z = 4000 }
 				turn(0)
-				setThreatAt(6500, case.threat or 0)
+				setThreatAt(case.x or 6500, case.threat or 0)
 				local before = case.alarmX and { x = case.alarmX, z = 4000, strength = 7, answerAt = 65, last = 14 }
 				army(0).alarm = before
 				game.frame = 20
@@ -1090,7 +1093,41 @@ describe("SimpleAI's army", function()
 				end
 				game.gadget:UnitDestroyed(2, units[2].defID, 0, nil, nil, attackerTeam or nil)
 				local alarm = { x = case.x or 6500, z = 4000, strength = case.strength, answerAt = 65, last = 20 }
+				alarm.isFar = alarm.x > 2000 or nil
 				assert.are.same(case.strength and alarm or before, alarmOf(0), name)
+			end
+		end)
+
+		-- Tank 1 is at home, at 4000, and the other ones are out.
+		it("for a building far from home only with those at home, and only when they can win there", function()
+			for name, case in pairs({
+				["strong enough"] = { x = 1500, known = 200, goal = 1500 },
+				["too weak"] = { x = 1500, known = 201 },
+				["too weak, but close to home"] = { x = 2600, known = 201, goal = 2600, isCalled = true },
+				["with nobody at home"] = { x = 1500, known = 0, left = 1, goal = 1500 },
+				["with nobody at home, but close to it"] = {
+					x = 2600,
+					known = 0,
+					left = 1,
+					goal = 2600,
+					isCalled = true,
+				},
+			}) do
+				units = {}
+				launchTanks(4)
+				for unitID = 1, case.left and 4 or 0 do -- only one that is out stays alive
+					lose(unitID)
+				end
+				add(9, TURRET, case.x)
+				setThreatAt(case.x, case.known)
+				game.frame = FIRST_WAVE + 14
+				game.gadget:UnitDestroyed(9, TURRET, 0, nil, nil, ENEMY)
+				units[9] = nil
+				turn(FIRST_WAVE + 60)
+				turn(FIRST_WAVE + 75)
+				assert.are.equal(case.isCalled and "none" or "march", wave() and wave().state or "none", name)
+				assert.are.equal(case.goal and "alarm" or "gather", army(0).home.state, name)
+				assert.are.equal(case.goal or 4600, army(0).home.goal.x, name)
 			end
 		end)
 
@@ -1265,6 +1302,160 @@ describe("SimpleAI's army", function()
 				ai.slotFrame = 99999
 				assert.are.equal(case[1], wantsScout(), name)
 			end
+		end)
+	end)
+
+	-- As unit_resurrected.lua does it.
+	it("leaves a resurrected unit alone while the game lets it wait for its healing", function()
+		add(1, TANK)
+		load()
+		game.env.Spring.GiveOrderToUnit(1, 5, 0, 0)
+		turn(0)
+		assert.are.same({}, goals())
+		assert.are.equal(0, army(0).home.count)
+		game.env.Spring.GiveOrderToUnit(1, 5, 0, 0) -- the second one ends it
+		turn(TURN)
+		assert.are.same({ 4600 }, goals())
+	end)
+
+	it("covers the places near its waves, for its whole side", function()
+		launchTanks(4) -- at 4200
+		assert.are.equal(800, ai.CoverAt(0, 5200, 4000))
+		assert.are.equal(0, ai.CoverAt(0, 5201, 4000))
+		local other = { place = { x = 4200, z = 4900 }, threat = 50, kind = "both" } ---@type any
+		army(0).waves[2] = other
+		assert.are.equal(850, ai.CoverAt(0, 4200, 4000))
+		assert.are.equal(50, ai.CoverAt(0, 4200, 5500))
+		wave().kind = "air" -- it holds no ground
+		assert.are.equal(50, ai.CoverAt(0, 4200, 4000))
+
+		ai.SimpleAITeamIDs[2], ai.armies[ENEMY] = ENEMY, army(0)
+		assert.are.equal(50, ai.CoverAt(0, 4200, 4000))
+		assert.are.equal(50, ai.CoverAt(ENEMY, 4200, 4000))
+		ai.allyTeamOf[ENEMY] = 0
+		assert.are.equal(100, ai.CoverAt(0, 4200, 4000))
+	end)
+
+	describe("lends a guard", function()
+		local BUILDER, GUARD = 50, 25
+
+		-- With tanks 1 to 5 at home, 3 the nearest one to the builder, which has work in the west for the whole time.
+		local function loadGuards(tanks, setup)
+			units = {}
+			addTanks(tanks or 5)
+			units[3].x = 4100
+			add(BUILDER, CONSTRUCTOR, 3000)
+			units[BUILDER].commands = 1
+			setup = setup or {}
+			setup.dials = setup.dials or { escorts = 1 }
+			load(setup)
+			turn(0)
+			game.orders = {}
+		end
+
+		it("to a constructor with a place far away, which gives it back at the end of its work", function()
+			loadGuards()
+			ai.AskEscort(BUILDER, 0, 2000, 4000)
+			ai.AskEscort(BUILDER, 0, 1500, 4000)
+			assert.are.same({}, game.orders)
+			ai.AskEscort(BUILDER, 0, 1499, 4000)
+			assert.are.same({ 3, GUARD, { BUILDER } }, { firstOrder().unitID, firstOrder().cmdID, firstOrder().params })
+			assert.are.same({ [BUILDER] = 3 }, ai.guardOf)
+			assert.are.same({ 1, 2, 4, 5 }, membersOf(army(0).home))
+			turn(TURN)
+			assert.are.same({}, game.orders)
+			ai.DropEscort(BUILDER)
+			ai.DropEscort(BUILDER)
+			assert.are.same({}, ai.guardOf)
+			turn(2 * TURN)
+			assert.are.same({ [3] = 4600 }, goals())
+			assert.are.same({ 1000, 0 }, { army(0).home.threat, army(0).guards.count })
+		end)
+
+		it("only as many as its level has, from enough units at home and in peace, and not to every builder", function()
+			for name, case in pairs({
+				["five at home"] = { guards = 1 },
+				["four at home"] = { tanks = 4, guards = 0 },
+				["none on its level"] = { escorts = 0, guards = 0 },
+				["one for two builders"] = { tanks = 6, others = 1, guards = 1 },
+				["two for two builders"] = { tanks = 6, others = 1, escorts = 2, guards = 2 },
+				["one for a builder that asks twice"] = { tanks = 6, escorts = 2, asks = 2, guards = 1 },
+				["a commander"] = { builder = SimpleAISupport.COMMANDER, guards = 0 },
+				["a flying constructor"] = { canFly = true, guards = 0 },
+				["an alarm"] = { alarmAt = 0, guards = 0 },
+				["an alarm that it has not noticed yet"] = { alarmAt = 99, guards = 1 },
+			}) do
+				loadGuards(case.tanks, { dials = { escorts = case.escorts or 1 } })
+				units[BUILDER].defID, ai.canFly[CONSTRUCTOR] = case.builder or CONSTRUCTOR, case.canFly
+				if case.alarmAt then
+					army(0).alarm = { x = 5000, z = 4000, strength = 100, answerAt = case.alarmAt, last = 0 }
+				end
+				for _ = 1, case.asks or 1 do
+					ai.AskEscort(BUILDER, 0, 1000, 4000)
+				end
+				if case.others then
+					add(51, CONSTRUCTOR, 3000)
+					ai.AskEscort(51, 0, 1000, 4000)
+				end
+				assert.are.equal(case.guards, army(0).guards.count, name)
+				assert.are.equal(case.guards, #game.orders, name)
+			end
+		end)
+
+		it("that is armed and on the ground", function()
+			local unitDefs = table.shallowCopy(SimpleAISupport.UNIT_DEFS)
+			local antiAir = { speed = 60, weapons = { { weaponDef = 1 } }, customParams = { unitgroup = "aa" } }
+			unitDefs[20] = SimpleAISupport.unitDef("anti-air", antiAir)
+			loadGuards(5, { unitDefs = unitDefs })
+			add(6, PLANE, 3000)
+			add(7, 20, 3000)
+			turn(TURN)
+			assert.are.equal(7, army(0).home.count)
+			ai.AskEscort(BUILDER, 0, 1000, 4000)
+			assert.are.same({ [BUILDER] = 3 }, ai.guardOf)
+		end)
+
+		it("that can get to the place", function()
+			loadGuards(5, {
+				groundHeight = function(x)
+					return x < 2000 and -50 or 50
+				end,
+			})
+			ai.AskEscort(BUILDER, 0, 1000, 4000)
+			assert.are.same({}, ai.guardOf)
+			add(8, HOVER)
+			army(0).scoutFrom = math.huge
+			turn(TURN)
+			ai.AskEscort(BUILDER, 0, 1000, 4000)
+			assert.are.same({ [BUILDER] = 8 }, ai.guardOf)
+		end)
+
+		it("until an alarm, the end of the builder or its own", function()
+			loadGuards()
+			ai.AskEscort(BUILDER, 0, 1000, 4000)
+			see(5000, 100, TURN - 1)
+			turn(TURN)
+			assert.are.same({ [BUILDER] = 3 }, ai.guardOf) -- it has not reacted yet
+			turn(60)
+			assert.are.same({}, ai.guardOf)
+			assert.are.equal(5000, goals()[3])
+
+			loadGuards()
+			ai.AskEscort(BUILDER, 0, 1000, 4000)
+			lose(BUILDER)
+			assert.are.same({}, ai.guardOf)
+			assert.are.equal(5, army(0).home.count)
+
+			loadGuards(6)
+			ai.AskEscort(BUILDER, 0, 1000, 4000)
+			lose(3)
+			assert.are.same({ {}, 0, 0 }, { ai.guardOf, army(0).guards.count, army(0).guards.threat })
+			ai.AskEscort(BUILDER, 0, 1000, 4000)
+			assert.are.equal(1, army(0).guards.count)
+
+			units[BUILDER].commands = 0 -- it is done
+			turn(TURN)
+			assert.are.equal(0, army(0).guards.count)
 		end)
 	end)
 

@@ -18,6 +18,14 @@ return function(ai)
 	local HELP_RANGE = 4000 -- within which the enemies near an ally's base are answered too
 	local LOSS_RANGE = 6000 -- of a lost building that calls the army, but not away from an attack on the base
 	local LOSS_STRENGTH = 100 -- at least, of whoever destroyed a building
+	-- A building lost further away than this calls neither a wave nor a home that is weaker than the enemies known there.
+	local FAR_LOSS = 1500 -- math.huge = none is far
+	local COVER_RANGE = 1000 -- of a wave, for the builders that follow it, 0 = none
+	-- A place this far from the base makes a constructor ask for a guard, and so many units at home let one go.
+	local ESCORT = { DISTANCE = 2500, LEAST_HOME = 5 }
+	-- A resurrected unit gets no order while the game makes it wait for its healing, see unit_resurrected.lua.
+	local LETS_RESURRECTED_WAIT = true
+	local UNITS_PER_QUERY = 10 -- a list of so many units that are looked at takes as long as one more query
 	local SCOUT_ORDER_FRAMES = 1800 -- until a scout that was ordered but never came is ordered again
 	local LAUNCH_QUERIES = 10 -- that the search for a wave's target takes from the budget of its frame
 
@@ -36,6 +44,7 @@ return function(ai)
 	local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 	local spIsUnitInLos = Spring.IsUnitInLos
 	local spGetUnitIsBeingBuilt = Spring.GetUnitIsBeingBuilt
+	local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
 
 	local ANTI_AIR, allyTeamOf, isDefenderAI = ai.ANTI_AIR, ai.allyTeamOf, ai.isDefenderAI
 	local antiAirCount, antiAirWanted = ai.antiAirCount, ai.antiAirWanted
@@ -45,6 +54,7 @@ return function(ai)
 	local threat = ai.threat
 	local SimpleAITeamIDs, levelOf, viewOf, armies = ai.SimpleAITeamIDs, ai.levelOf, ai.viewOf, ai.armies
 	local groupOf, orderOf, orderedAt, arrivedAt = ai.groupOf, ai.orderOf, ai.orderedAt, ai.arrivedAt
+	local guardOf, inRepair = ai.guardOf, ai.inRepair
 	local commanderHome, firstOrders, teams = ai.commanderHome, ai.firstOrders, ai.teams
 	local RandomOwnBuilding, FightTowards, GiveOrderAt = ai.RandomOwnBuilding, ai.FightTowards, ai.GiveOrderAt
 	local ThreatAt, IsReachable, BestTarget, NextPlace = ai.ThreatAt, ai.IsReachable, ai.BestTarget, ai.NextPlace
@@ -134,6 +144,7 @@ return function(ai)
 	---@field strength number
 	---@field answerAt number frame from which home reacts
 	---@field last integer frame in which the danger was last seen
+	---@field isFar boolean? only a building far from the base was lost
 
 	---@return SimpleAIGroup
 	local function NewGroup(teamID)
@@ -305,7 +316,9 @@ return function(ai)
 	local function PlanWave(teamID, army, wave, alarm)
 		local level, view, now, cell = levelOf[teamID], viewOf[teamID], ai.slotFrame, wave.cell
 		local isMarching, strength = wave.state == "march", ThreatAt(teamID, wave.target.x, wave.target.z)
-		local isNeeded = alarm and alarm.strength > max(army.home.threat, SPARED_SHARE * wave.threat)
+		local isNeeded = alarm
+			and not alarm.isFar
+			and alarm.strength > max(army.home.threat, SPARED_SHARE * wave.threat)
 		-- Most of the enemies that beat it meet it on the way.
 		local strongest = max(strength, (ThreatAt(teamID, wave.place.x, wave.place.z)))
 		local isBeaten = wave.count == 0 or (wave.threat < level.retreat * wave.launched and strongest > wave.threat)
@@ -361,6 +374,7 @@ return function(ai)
 			base = { x = x, z = z }, ---@type SimpleAIPlace where the team is at home in this turn
 			home = NewGroup(teamID),
 			waves = {}, ---@type SimpleAIGroup[] those that are out
+			guards = NewGroup(teamID), -- each one follows a builder, see guardOf, so it has no goal
 			scout = nil, ---@type SimpleAIGroup?
 			-- Frame from which it may have a new scout, math.huge = never.
 			scoutFrom = mayScout and levelOf[teamID].scout < math_huge and 0 or math_huge, ---@type number
@@ -382,6 +396,16 @@ return function(ai)
 		return alarm and ai.slotFrame >= alarm.answerAt and alarm or nil
 	end
 
+	-- At the end of the builder's work, also of one without a guard.
+	function ai.DropEscort(builderID)
+		local guardID = guardOf[builderID]
+		local group = guardID and groupOf[guardID]
+		if guardID and group then
+			guardOf[builderID] = nil
+			JoinGroup(guardID, spGetUnitDefID(guardID), armies[group.teamID].home)
+		end
+	end
+
 	-- Each turn of the team, before its units are visited: goals and states of its groups.
 	function ai.PlanArmy(teamID)
 		if #ai.slotUnits == 0 then
@@ -395,6 +419,13 @@ return function(ai)
 			teams[teamID].pastAlarm, army.alarm = army.alarm, nil
 		end
 		local alarm = GetAlarm(teamID)
+		if alarm and army.guards.count > 0 then
+			for builderID, guardID in pairs(guardOf) do -- the order does not matter
+				if groupOf[guardID] == army.guards then
+					ai.DropEscort(builderID)
+				end
+			end
+		end
 		PlanHome(teamID, army, alarm)
 		for i = #army.waves, 1, -1 do -- it takes those that end off the list
 			PlanWave(teamID, army, army.waves[i], alarm)
@@ -414,35 +445,75 @@ return function(ai)
 		end
 	end
 
-	-- Strength of the own waves near the place, for builders that go where the army stands. No wave counts yet.
-	function ai.CoverAt()
-		return 0
+	-- Strength of the waves of its side near the place, for builders that go where the army stands. Aircraft hold no ground.
+	function ai.CoverAt(teamID, x, z)
+		local cover = 0 ---@type number
+		for _, otherID in ipairs(SimpleAITeamIDs) do
+			local army = allyTeamOf[otherID] == allyTeamOf[teamID] and armies[otherID]
+			for _, wave in ipairs(army and army.waves or {}) do
+				local isNear = distance2d(x, z, wave.place.x, wave.place.z) <= COVER_RANGE
+				cover = cover + (isNear and wave.kind ~= "air" and wave.threat or 0)
+			end
+		end
+		return cover
 	end
 
-	-- A guard for a builder with a place far from home. Asked for at each place that a builder is sent to; it may already
-	-- have begun to build there. No builder gets one yet.
-	function ai.AskEscort() end
-
-	-- At the end of the builder's work, also of one without a guard.
-	function ai.DropEscort() end
+	-- A guard for a constructor with a place far from the base: the nearest armed unit at home that can get there. Asked for
+	-- at each place that a builder is sent to; it may already have begun to build there.
+	function ai.AskEscort(builderID, teamID, x, z)
+		local army = armies[teamID]
+		if not army or army.guards.count >= levelOf[teamID].escorts or army.home.count < ESCORT.LEAST_HOME then
+			return
+		elseif guardOf[builderID] or distance2d(x, z, army.base.x, army.base.z) <= ESCORT.DISTANCE then
+			return
+		end
+		local builderDefID = spGetUnitDefID(builderID) --[[@as integer]]
+		if isCommander[builderDefID] or canFly[builderDefID] or GetAlarm(teamID) then
+			return
+		end
+		local builderX, _, builderZ = spGetUnitPosition(builderID)
+		---@cast builderX number
+		local units = Spring.GetTeamUnits(teamID) -- the slot can be another team's
+		ai.queriesLeft = ai.queriesLeft - 1 - army.home.count / UNITS_PER_QUERY
+		local guardID, guardDefID, least = nil, nil, math_huge ---@type integer?, integer?, number
+		for i = 1, #units do
+			local unitID = units[i]
+			local unitDefID = groupOf[unitID] == army.home and spGetUnitDefID(unitID)
+			if unitDefID and threat[unitDefID] > 0 and not canFly[unitDefID] then
+				local unitX, _, unitZ = spGetUnitPosition(unitID)
+				---@cast unitX number
+				local distance = distance2d(unitX, unitZ, builderX, builderZ)
+				if distance < least and IsReachable(ai.GroundOf(unitDefID), unitX, unitZ, x, z) then
+					guardID, guardDefID, least = unitID, unitDefID, distance
+				end
+			end
+		end
+		if guardID then
+			JoinGroup(guardID, guardDefID, army.guards)
+			guardOf[builderID] = guardID
+			Spring.GiveOrderToUnit(guardID, CMD.GUARD, builderID, 0)
+		end
+	end
 
 	function ai.VisitArmyUnit(unitID, unitDefID, teamID)
 		if ai.SendToRepair(unitID, unitDefID, teamID) then
 			return
 		elseif isSupport[unitDefID] then
-			if ai.canResurrect[unitDefID] and ai.VisitResurrector(unitID, unitDefID, teamID) then
+			if ai.canResurrect[unitDefID] then
+				ai.VisitResurrector(unitID, unitDefID, teamID)
 				return
 			end
 			local targetUnit = spGetUnitCommandCount(unitID) == 0 and RandomOwnBuilding(10)
 			if targetUnit then
-				FightTowards(unitID, unitDefID, targetUnit)
+				FightTowards(unitID, targetUnit)
 			end
 			return
 		end
 		local army = armies[teamID] --[[@as SimpleAIArmy]]
 		local group, now = groupOf[unitID], ai.slotFrame
 		if not group then
-			if spGetUnitIsBeingBuilt(unitID) then
+			local isWaiting = LETS_RESURRECTED_WAIT and spGetUnitCurrentCommand(unitID) == CMD.WAIT
+			if isWaiting or spGetUnitIsBeingBuilt(unitID) then
 				return
 			end
 			group = army.home
@@ -453,6 +524,8 @@ return function(ai)
 				army.scout = group
 			end
 			JoinGroup(unitID, unitDefID, group)
+		elseif group == army.guards then
+			return
 		end
 
 		local goal = (standsOnLand[unitDefID] or canFly[unitDefID]) and group.goal or group.waterGoal
@@ -480,7 +553,7 @@ return function(ai)
 		GiveOrderAt(unitID, group.cmdID, x, spGetGroundHeight(x, z), z, nil, 0)
 	end
 
-	-- For units that are gone or change team.
+	-- For units that are gone, change team or go away for their repair.
 	function ai.LeaveGroup(unitID)
 		local group = groupOf[unitID] --[[@as SimpleAIGroup]]
 		local unitDefID = group and spGetUnitDefID(unitID)
@@ -490,8 +563,13 @@ return function(ai)
 		local army = group and armies[group.teamID]
 		if army and army.scout == group then
 			army.scout, army.scoutFrom = nil, ai.slotFrame + levelOf[group.teamID].scout
+		elseif army and army.guards == group then
+			for builderID, guardID in pairs(guardOf) do -- the order does not matter
+				guardOf[builderID] = guardID ~= unitID and guardID or nil
+			end
 		end
 		groupOf[unitID], orderOf[unitID], orderedAt[unitID], arrivedAt[unitID] = nil, nil, nil, nil
+		inRepair[unitID] = nil
 	end
 
 	-- Of an own team or an ally. Allies know each other's start.
@@ -519,11 +597,11 @@ return function(ai)
 		return enemyX and { x = enemyX, z = enemyZ, strength = strength } or nil
 	end
 
-	local function SetAlarm(teamID, x, z, strength, now)
+	local function SetAlarm(teamID, x, z, strength, now, isFar)
 		local army = armies[teamID] --[[@as SimpleAIArmy]]
 		local alarm = army.alarm
 		local answerAt = alarm and alarm.answerAt or now + levelOf[teamID].react * random(70, 130) / 100
-		army.alarm = { x = x, z = z, strength = strength, answerAt = answerAt, last = now }
+		army.alarm = { x = x, z = z, strength = strength, answerAt = answerAt, last = now, isFar = isFar }
 	end
 
 	-- After each scan of the view. A team answers the enemies that are nearest to it, near its own base or that of an ally.
@@ -562,8 +640,10 @@ return function(ai)
 		---@cast x number
 		local base, alarm = army.base, army.alarm
 		local isAttacked = alarm and distance2d(alarm.x, alarm.z, base.x, base.z) <= ALARM_RANGE
-		if distance2d(x, z, base.x, base.z) <= (isAttacked and ALARM_RANGE or LOSS_RANGE) then
-			SetAlarm(teamID, x, z, max(LOSS_STRENGTH, (ThreatAt(teamID, x, z))), Spring.GetGameFrame())
+		local distance, known = distance2d(x, z, base.x, base.z), (ThreatAt(teamID, x, z))
+		local isFar = distance > FAR_LOSS or nil ---@type boolean?
+		if distance <= (isAttacked and ALARM_RANGE or LOSS_RANGE) and not (isFar and army.home.threat < known) then
+			SetAlarm(teamID, x, z, max(LOSS_STRENGTH, known), Spring.GetGameFrame(), isFar)
 		end
 	end
 

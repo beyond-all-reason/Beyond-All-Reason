@@ -8,8 +8,10 @@ local SOLAR, TANK, FACTORY = SimpleAISupport.SOLAR, SimpleAISupport.TANK, Simple
 local WRECK, HEAP, TREE, ROCK = SimpleAISupport.WRECK, SimpleAISupport.HEAP, SimpleAISupport.TREE, SimpleAISupport.ROCK
 local FIXED_WRECK = 50 -- cannot be reclaimed
 local BOT, PLANE_BUILDER, SHIP_BUILDER, HOVER_BUILDER = 60, 61, 62, 63
-local MOVE, FIGHT = 10, 16
+local STOP, MOVE, REPAIR, RECLAIM, RESURRECT = 0, 10, 40, 90, 125
+local META, SHIFT, CTRL = 4, 32, 64
 local TURN, FAR = 15, 100000
+local DIALS = { harvest = 1, harvestRange = 6000, bots = 2, botRange = 6000, front = 1 }
 
 local featureDefs = table.shallowCopy(SimpleAISupport.FEATURE_DEFS)
 featureDefs[FIXED_WRECK] = table.merge(featureDefs[WRECK], { reclaimable = false })
@@ -28,12 +30,12 @@ for unitDefID, fields in pairs({
 	unitDefs[unitDefID] = SimpleAISupport.unitDef("unit" .. unitDefID, fields)
 end
 
+---@param setup table of its dials only those that differ from DIALS
 local function newGame(setup)
 	local world = {
 		teams = { [0] = "SimpleAI" },
 		unitDefs = unitDefs,
 		featureDefs = featureDefs,
-		dials = { harvest = 1, harvestRange = 6000 },
 		random = function(low)
 			return low
 		end,
@@ -41,6 +43,7 @@ local function newGame(setup)
 	for key, value in pairs(setup) do
 		world[key] = value
 	end
+	world.dials = table.merge(DIALS, setup.dials or {})
 	local game = SimpleAISupport.load(world)
 	game.gadget:Initialize()
 	return game, assert(game.ai)
@@ -93,10 +96,10 @@ describe("SimpleAI's map of wrecks", function()
 		assert.are.equal(1 + 2, game.featureQueries)
 	end)
 
-	it("is not read while no team harvests, not even for resurrection bots", function()
-		for harvest = 0, 1 do
+	it("is read for constructors or for resurrection bots, and not while no team sends either", function()
+		for _, case in ipairs({ { 0, 0, false }, { 1, 0, true }, { 0, 6000, true } }) do
 			local game = newGame({
-				dials = { harvest = harvest, harvestRange = 6000 },
+				dials = { harvest = case[1], botRange = case[2] },
 				units = {
 					[1] = { defID = SOLAR, team = 0, x = 200, z = 200 },
 					[2] = { defID = BOT, team = 0, x = 300, z = 200 },
@@ -105,7 +108,7 @@ describe("SimpleAI's map of wrecks", function()
 				features = { [1] = { defID = WRECK, x = 100, z = 100 } },
 			})
 			game.run(0, 59)
-			assert.are.equal(harvest > 0, game.featureQueries > 0)
+			assert.are.equal(case[3], game.featureQueries > 0)
 		end
 	end)
 
@@ -217,15 +220,14 @@ describe("SimpleAI's best wreck field", function()
 		loadTwo()
 		assert.are.equal(NEAR, best(BUILDER, 360))
 		assert.is_nil(best(BUILDER, 359))
-		game.units[9] = { defID = FACTORY, team = 0, x = SECOND + 300, z = 2000 }
-		ai.mainFactory[0] = 9
+		game.add(9, { defID = FACTORY, team = 0, x = SECOND + 300, z = 2000 })
 		assert.are.equal(SECOND, best(BUILDER, 300))
 		assert.is_nil(best(BUILDER, 299))
 	end)
 
 	it("lies within the range of its home for a commander", function()
 		loadTwo()
-		ai.mainFactory[0] = FRIEND
+		game.add(9, { defID = FACTORY, team = 0, x = 2000, z = 2000 })
 		ai.commanderHome[0] = { x = SECOND, z = 2100 }
 		assert.are.equal(SECOND, best(BUILDER, 400, COMMANDER))
 		assert.are.equal(NEAR, best(BUILDER, 400))
@@ -389,11 +391,18 @@ describe("SimpleAI's resurrection bots", function()
 	local game ---@type SimpleAISpecGame
 	local ai ---@type SimpleAIContext
 
-	-- One building at 2000, 2000 and two bots beside it. Fields at 3000 and 5000.
+	-- One building at 2000, 2000 and a bot beside it. Fields at 3000 and 5000. Repairs are done at 2000, 2600.
 	local function load(setup)
 		local world = {
 			teams = { [0] = "SimpleAI", [1] = "" },
 			startPositions = { [0] = { x = 2000, z = 2000 } },
+			afterFile = {
+				["repair.lua"] = function(newAI)
+					function newAI.RepairPlace()
+						return 2000, 2600
+					end
+				end,
+			},
 			units = {
 				[HOME] = { defID = SOLAR, team = 0, x = 2000, z = 2000 },
 				[FIRST] = { defID = BOT, team = 0, x = 2300, z = 2000 },
@@ -408,84 +417,339 @@ describe("SimpleAI's resurrection bots", function()
 		end
 		game, ai = newGame(world)
 		scan(ai)
+		game.resources[0].metal.stock, game.resources[0].energy.stock = 499, 1000 -- of 1000 each
 	end
 
-	-- The orders of one turn: unitID, command, x, z.
+	-- The orders of one turn: unitID, command, x, z, options, and the radius of an area.
 	local function turn(frame)
 		local before = #game.orders
 		game.run(frame, frame + TURN - 1)
 		local orders = {}
 		for i = before + 1, #game.orders do
 			local order = game.orders[i]
-			orders[i - before] = { order.unitID, order.cmdID, order.params[1], order.params[3] }
+			local x, _, z, radius = unpack(order.params)
+			orders[i - before] = { order.unitID, order.cmdID, x, z, order.options, radius }
 		end
 		return orders
 	end
 
-	local function firstOrder()
-		return assert(game.orders[1])
+	local function reclaimAt(x, unitID)
+		return { unitID or FIRST, RECLAIM, x, 2000, CTRL, 400 }
 	end
 
-	local AT_HOME = { { FIRST, FIGHT, 1900, 1900 } } -- the lowest roll of 100 to either side
+	local GO_HOME = { { FIRST, MOVE, 2000, 2600, 0 }, { FIRST, REPAIR, 2000, 2600, SHIFT, 500 } }
 
-	it("go to the best field, resurrect there, and are left alone until they are done", function()
+	it("reclaim at the best field while metal is short, and are left alone until they are done", function()
 		load()
-		assert.are.same({ { FIRST, FIGHT, 3000, 2000 } }, turn(0))
-		assert.are.equal(128 + 64, firstOrder().options)
-		assert.are.equal(50, firstOrder().params[2])
+		assert.are.same({ reclaimAt(3000) }, turn(0))
+		assert.are.equal(50, assert(game.orders[1]).params[2])
 		assert.are.same({}, turn(TURN))
 		game.features[1] = nil
 		game.units[FIRST].commands = 0
-		assert.are.same({ { FIRST, FIGHT, 5000, 2000 } }, turn(2 * TURN))
+		assert.are.same({ reclaimAt(5000) }, turn(2 * TURN))
+	end)
+
+	-- Never a FIGHT order, in which the engine repairs before it touches a wreck.
+	it("resurrect with metal and energy over half and reclaim the rest, and else repair", function()
+		local RESURRECT_FIRST =
+			{ { FIRST, RESURRECT, 3000, 2000, META, 400 }, { FIRST, RECLAIM, 3000, 2000, CTRL + SHIFT, 400 } }
+		for _, case in ipairs({
+			{ 499, 0, { reclaimAt(3000) } },
+			{ 500, 500, RESURRECT_FIRST },
+			{ 1000, 500, RESURRECT_FIRST },
+			{ 500, 499, GO_HOME },
+		}) do
+			load()
+			game.resources[0].metal.stock, game.resources[0].energy.stock = case[1], case[2]
+			assert.are.same(case[3], turn(0))
+		end
+	end)
+
+	it("stop reclaiming over 80% metal, but not resurrecting", function()
+		load()
+		turn(0)
+		game.resources[0].metal.stock, game.resources[0].energy.stock = 800, 0
+		assert.are.same({}, turn(TURN))
+		game.resources[0].metal.stock = 801
+		assert.are.same(GO_HOME, turn(2 * TURN))
+
+		load()
+		game.resources[0].metal.stock = 801
+		assert.are.equal(2, #turn(0))
+		game.resources[0].energy.stock = 0
+		assert.are.same({}, turn(TURN)) -- at the resurrection
+		game.units[FIRST].commands = 1 -- at what is left to reclaim
+		assert.are.same(GO_HOME, turn(2 * TURN))
+	end)
+
+	-- 700 elmos take 269 frames.
+	it("choose again 900 frames after they should have arrived, but not in the middle of a resurrection", function()
+		load()
+		turn(0)
+		assert.are.same({}, turn(1155))
+		assert.are.same({ reclaimAt(5000) }, turn(1170)) -- it came no closer to the first field
+		for _, task in ipairs({ RESURRECT, REPAIR }) do
+			load()
+			turn(0)
+			game.units[FIRST].task = task
+			assert.are.same({}, turn(1170))
+			game.units[FIRST].task = nil
+			assert.are.same({ reclaimAt(5000) }, turn(1185))
+		end
 	end)
 
 	it("go to different fields, and leave theirs to the other one when they are lost", function()
 		load()
 		game.units[SECOND] = { defID = BOT, team = 0, x = 2300, z = 2000 }
 		-- The last unit of a team has the first visit.
-		assert.are.same({ { SECOND, FIGHT, 3000, 2000 }, { FIRST, FIGHT, 5000, 2000 } }, turn(0))
+		assert.are.same({ reclaimAt(3000, SECOND), reclaimAt(5000) }, turn(0))
 		game.units[FIRST].commands = 0
-		game.remove(SECOND, 1)
-		assert.are.same({ { FIRST, FIGHT, 3000, 2000 } }, turn(TURN))
+		game.remove(SECOND)
+		assert.are.same({ reclaimAt(3000) }, turn(TURN))
 	end)
 
 	it("give up a field when they are done, also without another one", function()
 		load({ features = { [1] = { defID = WRECK, x = 3000, z = 2000, metal = 300 } } })
 		turn(0)
 		game.units[FIRST].commands = 0
-		assert.are.same(AT_HOME, turn(TURN)) -- it came no closer
+		assert.are.same(GO_HOME, turn(TURN)) -- it came no closer
 		game.units[SECOND] = { defID = BOT, team = 0, x = 2300, z = 2000 }
-		assert.are.same({ { SECOND, FIGHT, 3000, 2000 } }, turn(2 * TURN))
+		assert.are.same({ reclaimAt(3000, SECOND) }, turn(2 * TURN))
 	end)
 
-	it("stay with the buildings when no field is in the range of the level", function()
-		load({ dials = { harvest = 1, harvestRange = 999 } })
-		assert.are.same(AT_HOME, turn(0))
-		load({ dials = { harvest = 1, harvestRange = 1000 } })
-		assert.are.same({ { FIRST, FIGHT, 3000, 2000 } }, turn(0))
+	it("have a range of their own, whatever the constructors of the team do", function()
+		for _, harvest in ipairs({ 0, 1 }) do
+			load({ dials = { harvest = harvest, harvestRange = 0, botRange = 999 } })
+			assert.are.same(GO_HOME, turn(0))
+			load({ dials = { harvest = harvest, harvestRange = 0, botRange = 1000 } })
+			assert.are.same({ reclaimAt(3000) }, turn(0))
+		end
 	end)
 
-	it("walk away from an armed enemy, also from their work", function()
+	it("never go to a field in a team without a range for them", function()
+		load({ dials = { botRange = 0 } })
+		assert.are.same(GO_HOME, turn(0))
+		game.units[FIRST].commands = 0
+		for frame = TURN, 20 * TURN, TURN do
+			for _, order in ipairs(turn(frame)) do
+				assert.are.equal(2600, order[4])
+			end
+		end
+	end)
+
+	describe("without a field", function()
+		local function wreckAt(x)
+			game.features[1] = { defID = WRECK, x = x, z = 2000, metal = 300 }
+			scan(ai)
+		end
+
+		it("rest for 300 frames before they look for one again", function()
+			load({ features = {} })
+			assert.are.same(GO_HOME, turn(0))
+			wreckAt(3000)
+			game.units[FIRST].commands = 0
+			for frame = TURN, 300 - TURN, TURN do
+				assert.are.same({}, turn(frame))
+			end
+			assert.are.same({ reclaimAt(3000) }, turn(300))
+		end)
+
+		it("also leave their repairs for it after that time, but go on with them when there is still none", function()
+			load({ features = {} })
+			turn(0)
+			assert.are.same({}, turn(300))
+			wreckAt(3000)
+			assert.are.same({}, turn(300 + TURN))
+			assert.are.same({ reclaimAt(3000) }, turn(600))
+		end)
+
+		it("repair without a walk when they stand there already", function()
+			load({ features = {} })
+			game.units[FIRST].z = 2200 -- 500 away
+			assert.are.same({ { FIRST, REPAIR, 2000, 2600, 0, 500 } }, turn(0))
+		end)
+
+		it("wait for a frame with queries left to look for one", function()
+			load()
+			ai.slotTeamID, ai.queriesLeft = 0, 0
+			ai.VisitResurrector(FIRST, BOT, 0)
+			assert.are.same({}, game.orders)
+			ai.queriesLeft = 1
+			ai.VisitResurrector(FIRST, BOT, 0)
+			assert.are.equal(1, #game.orders)
+		end)
+	end)
+
+	it("walk away from an armed enemy, also from their work, and leave the field to others", function()
 		load()
 		turn(0)
 		game.units[ENEMY] = { defID = TANK, team = 1, x = 2700, z = 2000, seenBy = { [0] = "los" } }
-		assert.are.same({ { FIRST, MOVE, 1800, 2000 } }, turn(TURN))
+		assert.are.same({ { FIRST, MOVE, 1800, 2000, 0 } }, turn(TURN))
 		assert.are.same({}, turn(2 * TURN))
+		game.units[ENEMY] = nil
+		game.units[SECOND] = { defID = BOT, team = 0, x = 2300, z = 2000 }
+		assert.are.same({ reclaimAt(3000, SECOND) }, turn(3 * TURN))
 	end)
 
-	it("do as before in a team that does not harvest, with a field and an enemy in sight", function()
-		load({ dials = { harvest = 0, harvestRange = 6000 } })
-		game.units[ENEMY] = { defID = TANK, team = 1, x = 2700, z = 2000, seenBy = { [0] = "los" } }
-		assert.are.same(AT_HOME, turn(0))
-		assert.are.equal(128 + 64, firstOrder().options)
-		assert.are.same({}, turn(TURN))
-	end)
-
-	it("take no field before they are finished", function()
+	it("get no order before they are finished", function()
 		load()
 		game.units[FIRST].isBeingBuilt = true
-		assert.are.same(AT_HOME, turn(0))
-		game.units[FIRST].isBeingBuilt, game.units[FIRST].commands = nil, 0
-		assert.are.same({ { FIRST, FIGHT, 3000, 2000 } }, turn(TURN))
+		assert.are.same({}, turn(0))
+		game.units[FIRST].isBeingBuilt = nil
+		assert.are.same({ reclaimAt(3000) }, turn(TURN))
+	end)
+end)
+
+describe("A unit on its way to wrecks for SimpleAI", function()
+	local UNIT = 1
+
+	-- Visits a unit with such an order in every turn, after work(its entry in the world, frame).
+	---@return integer? frame in which it was stopped, up to 600
+	---@return SimpleAIContext ai
+	---@return number? x of the field that it would take next
+	local function visit(defID, cmdID, work)
+		local game, ai = newGame({
+			startPositions = { [0] = { x = 2000, z = 2000 } },
+			units = { [UNIT] = { defID = defID, team = 0, x = 2000, z = 2000 } },
+			features = {
+				[1] = { defID = WRECK, x = 2400, z = 2000, metal = 300 },
+				[2] = { defID = WRECK, x = 3400, z = 2000, metal = 300 },
+			},
+		})
+		scan(ai)
+		local x, z, cell = ai.BestField(0, UNIT, defID, FAR)
+		assert.are.equal(2400, x)
+		ai.ClaimField(UNIT, cell --[[@as integer]])
+		ai.areaWorkEnds[UNIT] = 2000
+		game.env.Spring.GiveOrderToUnit(UNIT, cmdID, { x, 50, z, 400 }, 0)
+		for frame = 0, 600, TURN do
+			game.frame, ai.slotFrame = frame, frame
+			if work then
+				work(game.units[UNIT], frame)
+			end
+			ai.ReleaseStuckBuilder(UNIT)
+			local last = game.orders[#game.orders]
+			if last.cmdID == STOP then
+				return frame, ai, (ai.BestField(0, UNIT, defID, FAR))
+			end
+		end
+		return nil, ai
+	end
+
+	for name, unit in pairs({
+		["constructor"] = { CONSTRUCTOR, RECLAIM },
+		["bot that reclaims"] = { BOT, RECLAIM },
+		["bot that resurrects"] = { BOT, RESURRECT },
+	}) do
+		it("gives its field up after 300 frames without a step or work, and avoids it, as a " .. name, function()
+			local frame, ai, nextX = visit(unit[1], unit[2])
+			assert.are.equal(300, frame)
+			assert.are.equal(3400, nextX)
+			assert.is_nil(ai.areaWorkEnds[UNIT])
+			ai.slotFrame = 300 + 5400
+			assert.are.equal(2400, (ai.BestField(0, UNIT, unit[1], FAR)))
+		end)
+
+		it("goes on while it works or walks, as a " .. name, function()
+			local function work(world)
+				world.task = unit[2]
+			end
+			local function walk(world)
+				world.x = world.x + 5 -- 65 in 195 frames
+			end
+			assert.is_nil((visit(unit[1], unit[2], work)))
+			assert.is_nil((visit(unit[1], unit[2], walk)))
+		end)
+
+		it("counts from its last work, as a " .. name, function()
+			assert.are.equal(450, (visit(unit[1], unit[2], function(world, frame)
+				world.task = frame < 150 and unit[2] or nil
+			end)))
+		end)
+	end
+
+	it("takes another field at once, as a bot", function()
+		local game, ai = newGame({
+			startPositions = { [0] = { x = 2000, z = 2000 } },
+			units = { [UNIT] = { defID = BOT, team = 0, x = 2000, z = 2000 } },
+			features = {
+				[1] = { defID = WRECK, x = 2400, z = 2000, metal = 300 },
+				[2] = { defID = WRECK, x = 3400, z = 2000, metal = 300 },
+			},
+		})
+		game.resources[0].metal.stock = 0
+		scan(ai)
+		game.run(0, 330)
+		local given = {}
+		for i, order in ipairs(game.orders) do
+			given[i] = { order.cmdID, order.params[1] }
+		end
+		assert.are.same({ { RECLAIM, 2400 }, { STOP, 0 }, { RECLAIM, 3400 } }, given)
+	end)
+end)
+
+describe("The metal in the fields of SimpleAI's resurrection bots", function()
+	local BASE, ALLY_BASE, ENEMY_BASE = 1, 2, 3
+
+	-- Fields of 300 metal at 3000 and 600 at 5000. The two teams of one side have their factories at 2000.
+	local function load(dials)
+		local game, ai = newGame({
+			teams = { [0] = "SimpleAI", [1] = "SimpleAI", [2] = "SimpleAI" },
+			allyTeams = { [2] = 0 },
+			dials = dials,
+			units = {
+				[BASE] = { defID = FACTORY, team = 0, x = 2000, z = 2000 },
+				[ALLY_BASE] = { defID = FACTORY, team = 2, x = 2000, z = 2000 },
+				[ENEMY_BASE] = { defID = FACTORY, team = 1, x = 2000, z = 2000 },
+			},
+			features = {
+				[1] = { defID = WRECK, x = 3000, z = 2000, metal = 300 },
+				[2] = { defID = WRECK, x = 5000, z = 2000, metal = 600 },
+			},
+		})
+		return game, ai
+	end
+
+	-- After a reading of the whole map, which the first step of the next one ends.
+	local function read(ai)
+		scan(ai)
+		ai.StepWrecks()
+	end
+
+	it("is shared between the teams of a side, but not with the enemy", function()
+		local game, ai = load()
+		assert.are.equal(0, ai.FieldMetal(0))
+		read(ai)
+		assert.are.same({ 450, 900, 450 }, { ai.FieldMetal(0), ai.FieldMetal(1), ai.FieldMetal(2) })
+		game.remove(ALLY_BASE)
+		assert.are.equal(900, ai.FieldMetal(0)) -- the ally can build no bots
+		game.features[2] = nil
+		read(ai)
+		read(ai)
+		assert.are.same({ 300, 300, 0 }, { ai.FieldMetal(0), ai.FieldMetal(1), ai.FieldMetal(2) })
+	end)
+
+	it("leaves out allies that send no bots, by either dial", function()
+		for _, dial in ipairs({ "bots", "botRange" }) do
+			local _, ai = load()
+			ai.levelOf[2] = table.merge(ai.levelOf[2], { [dial] = 0 })
+			read(ai)
+			assert.are.equal(900, ai.FieldMetal(0))
+		end
+	end)
+
+	it("counts none beyond their range", function()
+		for range, metal in pairs({ [999] = 0, [1000] = 150, [2999] = 150, [3000] = 450 }) do
+			local _, ai = load({ botRange = range })
+			read(ai)
+			assert.are.equal(metal, ai.FieldMetal(0))
+		end
+	end)
+
+	it("counts none where they may not go", function()
+		local _, ai = load()
+		SimpleAISupport.know(ai, ai.CellAt(5000, 2000), { mobile = 100 })
+		read(ai)
+		assert.are.equal(150, ai.FieldMetal(0))
 	end)
 end)

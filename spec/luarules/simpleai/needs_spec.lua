@@ -10,19 +10,25 @@ local SOLAR, ADVANCED_SOLAR, WIND = SimpleAISupport.SOLAR, SimpleAISupport.ADVAN
 local CONVERTER, NANO_TURRET = SimpleAISupport.CONVERTER, SimpleAISupport.NANO_TURRET
 local ADVANCED_MEX, ENERGY_STORAGE = SimpleAISupport.ADVANCED_MEX, SimpleAISupport.ENERGY_STORAGE
 local TURRET, HEAVY_TURRET, AA_TURRET = SimpleAISupport.TURRET, SimpleAISupport.HEAVY_TURRET, SimpleAISupport.AA_TURRET
+local METAL_STORAGE, ADVANCED_CONSTRUCTOR = SimpleAISupport.METAL_STORAGE, SimpleAISupport.ADVANCED_CONSTRUCTOR
 local GUARD, RECLAIM, REPAIR, STOP, MOVE = 25, 90, 40, 0, 10
 local TURN = 15
 local FACTORY_ID, BUILDER_ID = 100, 1 -- further builders have the next IDs
 
-local UNIT_DEFS = table.shallowCopy(SimpleAISupport.BUILDER_DEFS)
-local commanderDef = table.shallowCopy(UNIT_DEFS[COMMANDER]) ---@type table<string, any>
-commanderDef.energyMake = 30
-UNIT_DEFS[COMMANDER] = commanderDef
-for unitDefID, upkeep in pairs({ [MEX] = 3, [ADVANCED_MEX] = 20 }) do
-	local extractorDef = table.shallowCopy(UNIT_DEFS[unitDefID]) ---@type table<string, any>
-	extractorDef.energyUpkeep = upkeep
-	UNIT_DEFS[unitDefID] = extractorDef
+-- With what the commander makes of energy and extractors use.
+local function defsLike(unitDefs)
+	local defs = table.shallowCopy(unitDefs)
+	local commanderDef = table.shallowCopy(defs[COMMANDER]) ---@type table<string, any>
+	commanderDef.energyMake = 30
+	defs[COMMANDER] = commanderDef
+	for unitDefID, upkeep in pairs({ [MEX] = 3, [ADVANCED_MEX] = 20 }) do
+		local extractorDef = table.shallowCopy(defs[unitDefID]) ---@type table<string, any>
+		extractorDef.energyUpkeep = upkeep
+		defs[unitDefID] = extractorDef
+	end
+	return defs
 end
+local UNIT_DEFS, ADVANCED_DEFS = defsLike(SimpleAISupport.BUILDER_DEFS), defsLike(SimpleAISupport.ADVANCED_DEFS)
 
 -- A base that needs nothing at an income of 5 metal and 100 energy while there is no metal spot to take.
 local BASE = { FACTORY, MEX, MEX, MEX, RADAR }
@@ -32,6 +38,7 @@ local BASE = { FACTORY, MEX, MEX, MEX, RADAR }
 ---@field ai SimpleAIContext
 ---@field team SimpleAITeam
 ---@field spots integer that can still be taken
+---@field spotSearches integer so far
 ---@field upgrades table? the place of the weaker extractor that the next one replaces
 ---@field fitsNowhere table<integer, boolean?>
 ---@field isSearching boolean? the search for a place goes on at the next visit
@@ -39,6 +46,8 @@ local BASE = { FACTORY, MEX, MEX, MEX, RADAR }
 ---@field onSearch fun()? runs at each search for a place
 ---@field isInReach boolean? the order to build starts the building at once, as in the engine
 ---@field near integer[]? the units that the last building should be next to
+---@field at SimpleAIPlace? the place that it should be near
+---@field post string|false the post that every builder finds for a gun turret, at 1700, 1100
 ---@field slipRoll integer
 ---@field pauseRoll integer percent
 ---@field draws integer
@@ -52,6 +61,8 @@ local function newWorld(setup)
 	setup = setup or {}
 	local world = { spots = setup.spots or 0, fitsNowhere = {}, slipRoll = 99, pauseRoll = 100, draws = 0 }
 	world.field, world.ranges, world.claims = setup.field, {}, {}
+	world.post = setup.post == nil and "front" or setup.post
+	world.spotSearches = 0
 	local units = {}
 	for i, unitDefID in ipairs(setup.base or BASE) do
 		units[FACTORY_ID + i - 1] = { defID = unitDefID, team = 0, x = 1000 + 100 * i, z = 1000 }
@@ -65,7 +76,8 @@ local function newWorld(setup)
 		teamKeys = { [0] = { simpleai_level = setup.level or "hard" } },
 		modOptions = setup.modOptions,
 		incomeMultiplier = setup.incomeMultiplier,
-		unitDefs = UNIT_DEFS,
+		dials = setup.dials,
+		unitDefs = setup.isAdvanced and ADVANCED_DEFS or UNIT_DEFS,
 		units = units,
 		features = setup.wrecks,
 		windMax = setup.windMax or 10.3, -- a solar collector gives a little more for its cost than 5.15 of wind
@@ -92,6 +104,7 @@ local function newWorld(setup)
 		afterFile = {
 			["places.lua"] = function(ai)
 				function ai.OpenSpot(teamID, builderID)
+					world.spotSearches = world.spotSearches + 1
 					if world.spots < 1 then
 						if units[builderID].defID ~= COMMANDER then
 							ai.teams[teamID].noSpotUntil = ai.slotFrame + 300
@@ -102,8 +115,13 @@ local function newWorld(setup)
 					local spot = { x = 3000 + 200 * world.spots, y = 50, z = 3000 }
 					return world.upgrades or spot, spot, MEX
 				end
-				function ai.SimpleBuildOrder(builderID, unitDefID, _, near)
-					world.near = near
+				function ai.GunPost()
+					if world.post then
+						return world.post, 1700, 1100
+					end
+				end
+				function ai.SimpleBuildOrder(builderID, unitDefID, _, near, at)
+					world.near, world.at = near, at
 					if world.onSearch then
 						world.onSearch()
 					end
@@ -116,7 +134,7 @@ local function newWorld(setup)
 						return false
 					end
 					ai.GiveOrderAt(builderID, -unitDefID, 1500, 50, 1500, 0, 0)
-					return true, true
+					return true, true, 1500, 1500, 0
 				end
 			end,
 			["wrecks.lua"] = not setup.wrecks and function(ai)
@@ -259,7 +277,7 @@ describe("SimpleAI's needs", function()
 
 	-- The factory stands at 1100, 1000.
 	it("leave a construction turret to builders up to 1500 from the main factory, unless metal piles up", function()
-		for _, case in ipairs({ { 2600, 0, NANO_TURRET }, { 2601, 499, -GUARD }, { 2601, 500, NANO_TURRET } }) do
+		for _, case in ipairs({ { 2600, 0, NANO_TURRET }, { 2601, 299, -GUARD }, { 2601, 300, NANO_TURRET } }) do
 			local world = newWorld({ metal = 12.1, energy = 900 })
 			local builder = world.game.units[BUILDER_ID]
 			builder.x, builder.z = case[1], 1000
@@ -268,21 +286,15 @@ describe("SimpleAI's needs", function()
 		end
 	end)
 
-	it("send a turret, but no radar, next to the units within 600 of an alarm that the team reacts to", function()
-		for _, case in ipairs({
-			{ team = { armyMetalBuilt = 100 }, answerAt = 15, expected = TURRET, near = { 101, 102, 103, 104 } },
-			{ team = { armyMetalBuilt = 100 }, answerAt = 16, expected = TURRET },
-			{ team = { radars = 0 }, answerAt = 15, expected = RADAR },
-		}) do
-			local world = newWorld({ team = case.team })
-			world.game.units[BUILDER_ID].commands = 1
-			runTurns(world, 1)
-			-- The base stands at 1100 to 1500, 1000, and an enemy next to it.
-			world.game.units[900] = { defID = TURRET, team = 1, x = 1500, z = 1400 }
-			world.ai.armies[0].alarm = { x = 1500, z = 1500, strength = 100, answerAt = case.answerAt, last = 0 }
-			assert.are.equal(case.expected, projectOf(world))
-			assert.are.same(case.near, world.near)
+	it("send a turret, but no radar, to the post that waits for one", function()
+		for expected, team in pairs({ [TURRET] = { armyMetalBuilt = 100 }, [RADAR] = { radars = 0 } }) do
+			local world = newWorld({ team = team })
+			assert.are.equal(expected, projectOf(world))
+			assert.are.same(expected == TURRET and { x = 1700, z = 1100 } or nil, world.at)
+			assert.is_nil(world.near)
 		end
+		local world = newWorld({ team = { armyMetalBuilt = 100 }, post = false })
+		assert.are.equal(-GUARD, projectOf(world))
 	end)
 
 	it("add generators while little energy is in stock, whatever the income, with one builder on the way", function()
@@ -426,9 +438,9 @@ describe("SimpleAI's energy for a d-gun shot that costs 500", function()
 		end
 	end)
 
-	it("puts off what costs more than that while the stock is below it and falls", function()
+	it("puts off what costs more than that while the stock is below it and falls, and a gun turret as well", function()
 		for name, case in pairs({
-			["falls"] = { before = 700, expected = HEAVY_TURRET },
+			["falls"] = { before = 700, expected = -GUARD },
 			["rises"] = { before = 500, expected = NANO_TURRET },
 			["falls without a commander"] = { before = 700, isDead = true, expected = NANO_TURRET },
 		}) do
@@ -461,6 +473,7 @@ describe("SimpleAI's choice of a building", function()
 			local setup = case[1]
 			setup.metal = setup.metal or 20
 			local world = newWorld(setup)
+			world.team.steadyOutput = 1000 -- with less it would leave the wind
 			if setup.isRich then
 				world.game.resources[0].energy = { stock = 3500, storage = 5000, income = setup.energy, spent = 0 }
 			end
@@ -1130,6 +1143,7 @@ describe("SimpleAI's harvest of wrecks", function()
 		for distance, turns in pairs({ [0] = 60, [3000] = 150 + 60 }) do
 			for name, field in pairs({ ["for the same field"] = true, ["without another field"] = false }) do
 				local world = newHarvestWorld({ field = { x = 1000 + distance, z = 950 } })
+				world.game.units[BUILDER_ID].isWorking = true
 				assert.are.equal(-RECLAIM, projectOf(world))
 				local first = lastOrder(world, BUILDER_ID)
 				world.field = field and world.field or nil
@@ -1146,6 +1160,7 @@ describe("SimpleAI's harvest of wrecks", function()
 
 	it("is followed by the pause of the level like a building", function()
 		local world = newHarvestWorld({ level = "normal", field = { x = 1000, z = 950 } })
+		world.game.units[BUILDER_ID].isWorking = true
 		assert.are.equal(-RECLAIM, projectOf(world))
 		local first = lastOrder(world, BUILDER_ID)
 		world.pauseRoll = 100
@@ -1181,6 +1196,24 @@ describe("SimpleAI's harvest of wrecks", function()
 		runTurns(world, 2)
 		assert.are.equal(order, lastOrder(world, 2))
 		assert.is_nil(world.ai.areaWorkEnds[2])
+	end)
+
+	it("ends when the team has lost its last factory", function()
+		local world = newHarvestWorld({ builders = { CONSTRUCTOR, COMMANDER }, team = { radars = 0 } })
+		world.game.units[1].isWorking = true
+		world.game.units[2].commands = 1
+		assert.are.equal(-RECLAIM, projectOf(world, 1))
+		world.game.remove(FACTORY_ID, 1)
+		assert.are.equal(FACTORY, projectOf(world, 2))
+		runTurns(world, 1)
+		assert.are.equal(-RADAR, lastOrder(world, 1).cmdID)
+		assert.are.equal(0, world.team.planned.wreck)
+
+		world = newHarvestWorld()
+		assert.are.equal(-RECLAIM, projectOf(world))
+		world.game.remove(FACTORY_ID, 1)
+		runTurns(world, 1) -- nobody else asks for a project
+		assert.are.equal(-FACTORY, lastOrder(world, 1).cmdID)
 	end)
 
 	it("ends the search for a place that the builder had begun", function()
@@ -1321,5 +1354,347 @@ describe("SimpleAI's marks for little and much energy", function()
 		world.game.remove(storageID, 1)
 		runTurns(world, 4)
 		assert.are.equal(0, world.team.addedStorage)
+	end)
+end)
+
+describe("SimpleAI's gun turrets", function()
+	for name, case in pairs({
+		["a second one by its commander"] = { by = COMMANDER, guns = 1, expected = TURRET },
+		["no third one by its commander"] = { by = COMMANDER, guns = 2, expected = -GUARD },
+		["none by its commander when another builder is on the way to the second"] = {
+			by = COMMANDER,
+			guns = 1,
+			plannedGuns = 1,
+			expected = -GUARD,
+		},
+		["a third one by a constructor"] = { by = CONSTRUCTOR, guns = 2, expected = TURRET },
+		["more by the commander of a SimpleDefenderAI"] = {
+			by = COMMANDER,
+			guns = 9,
+			luaAI = "SimpleDefenderAI",
+			expected = TURRET,
+		},
+	}) do
+		it("give a team " .. name, function()
+			local team = { armyMetalBuilt = 1000, guns = case.guns, plannedGuns = case.plannedGuns }
+			local world = newWorld({ builders = { case.by }, luaAI = case.luaAI, team = team })
+			assert.are.equal(case.expected, projectOf(world))
+		end)
+	end
+
+	it("wait while less than 15% of the energy is in stock, also those of a SimpleDefenderAI", function()
+		for _, luaAI in ipairs({ "SimpleAI", "SimpleDefenderAI" }) do
+			for stock, expected in pairs({ [149] = -GUARD, [151] = TURRET }) do
+				local world = newWorld({ luaAI = luaAI, stock = stock, team = { armyMetalBuilt = 1000 } })
+				world.team.planned.energy = 20 -- another builder is on the way to a generator
+				assert.are.equal(expected, projectOf(world))
+			end
+		end
+	end)
+
+	it("wait for the energy for the d-gun", function()
+		for stock, expected in pairs({ [599] = -GUARD, [600] = TURRET }) do
+			local world =
+				newWorld({ builders = { CONSTRUCTOR, COMMANDER }, stock = stock, team = { armyMetalBuilt = 1000 } })
+			world.ai.SimpleManualFireDefs[COMMANDER] = { 250, 1, true, false, 0, 500 }
+			world.game.units[2].commands = 1
+			world.team.planned.energy = 20
+			assert.are.equal(expected, projectOf(world))
+		end
+	end)
+
+	it("are left out by a commander that finds no room for one near its home", function()
+		for deathmode, expected in pairs({ own_com = -GUARD, neverend = false }) do -- in the first one it is careful
+			local world = newWorld({
+				builders = { COMMANDER },
+				modOptions = { deathmode = deathmode },
+				team = { armyMetalBuilt = 1000 },
+			})
+			world.fitsNowhere[TURRET] = true
+			assert.is_nil(projectOf(world))
+			-- Otherwise the post itself is left out, which it is not here.
+			assert.are.equal(expected or nil, projectOf(world))
+		end
+	end)
+
+	it("are the cheapest ones at an outpost, however rich the team is", function()
+		for post, expected in pairs({ alarm = HEAVY_TURRET, front = HEAVY_TURRET, outpost = TURRET }) do
+			local team = { armyMetalBuilt = 1e4, nanoTurrets = 9 }
+			assert.are.equal(expected, projectOf(newWorld({ metal = 25, energy = 900, team = team, post = post })))
+		end
+	end)
+
+	it("against aircraft are 2 and one for every 10 metal per second at most, up to 8", function()
+		for metal, most in pairs({ [5] = 2, [19.9] = 3, [20.1] = 4, [200] = 8 }) do
+			local world = newWorld({ metal = metal, energy = 9000, team = { nanoTurrets = 99 } })
+			world.ai.antiAirWanted[0], world.ai.antiAirCount[0] = 8, most
+			assert.are.equal(-GUARD, projectOf(world))
+			world.ai.antiAirCount[0] = most - 1
+			assert.are.equal(AA_TURRET, projectOf(world))
+		end
+	end)
+end)
+
+-- With an average wind of 10 a wind generator gives twice as much for its cost as a solar collector.
+describe("SimpleAI's mix of generators", function()
+	-- For 20 metal per second and 3 extractors a team wants 289 energy.
+	local function windyWorld(setup)
+		setup.windMax, setup.metal, setup.energy = 20, setup.metal or 20, setup.energy or 200
+		setup.team = setup.team or {}
+		setup.team.nanoTurrets = 9
+		return newWorld(setup)
+	end
+
+	it("has wind once a third of what the team wants is steady", function()
+		for steady, expected in pairs({ [96] = SOLAR, [97] = WIND }) do
+			assert.are.equal(expected, projectOf(windyWorld({ team = { steadyOutput = steady } })))
+		end
+		local world = windyWorld({ team = { steadyOutput = 97 }, incomeMultiplier = { [0] = 0.5 } })
+		assert.are.equal(SOLAR, projectOf(world))
+	end)
+
+	it("begins with 3 solar collectors at 12 metal per second and with 5 at 20", function()
+		for metal, solars in pairs({ [12] = 3, [20] = 5 }) do
+			local world = windyWorld({ metal = metal, energy = 5 })
+			for i = 1, solars + 2 do
+				local project = projectOf(world)
+				assert.are.equal(i <= solars and SOLAR or WIND, project)
+				addUnits(world, project, 1, BUILDER_ID)
+			end
+		end
+	end)
+
+	it("does not count what the commander makes", function()
+		local world = windyWorld({ metal = 5, energy = 30, builders = { CONSTRUCTOR, COMMANDER } })
+		world.game.units[2].commands = 1
+		assert.are.equal(30, world.team.energyOutput)
+		assert.are.equal(SOLAR, projectOf(world)) -- a third of 79 is less than those 30
+	end)
+
+	it("is wind for a builder that has nothing else", function()
+		local world = windyWorld({})
+		world.ai.BuildOptions[CONSTRUCTOR].generators = { WIND }
+		assert.are.equal(WIND, projectOf(world))
+	end)
+end)
+
+describe("SimpleAI's metal in stock", function()
+	-- The team has a metal storage when the engine says that it can hold 3000 more.
+	local function stockWorld(setup)
+		setup.isAdvanced, setup.metal, setup.energy = true, setup.metal or 20, setup.energy or 900
+		local world = newWorld(setup)
+		world.pauseRoll = 0
+		local metal = world.game.resources[0].metal
+		metal.stock, metal.storage = setup.metalStock, setup.hasStorage and 4000 or 1000
+		if setup.hasStorage then
+			addUnits(world, METAL_STORAGE, 1)
+		end
+		return world
+	end
+
+	-- What the team does when it could have built things for 330 frames. More builders than one would answer several needs.
+	local function overflowWorld(setup)
+		local world = stockWorld(setup)
+		world.game.units[BUILDER_ID].commands = 1
+		runTurns(world, 22)
+		return world
+	end
+
+	-- Two construction turrets need 24 metal per second, so 4 more, which 60 seconds bring from 240 metal.
+	it("counts as income for construction turrets above half of the storage, with a metal storage too", function()
+		for level, enough in pairs({ hard = 740, normal = 860 }) do
+			for _, hasStorage in ipairs({ true, false }) do
+				for offset, expected in pairs({ [-1] = -GUARD, [1] = NANO_TURRET }) do
+					local setup = { level = level, metalStock = enough + offset, hasStorage = hasStorage }
+					setup.team = { nanoTurrets = 1 }
+					assert.are.equal(expected, projectOf(stockWorld(setup)))
+				end
+			end
+		end
+		local setup = { metalStock = 1000, team = { nanoTurrets = 1 }, dials = { stockSeconds = math.huge } }
+		assert.are.equal(-GUARD, projectOf(stockWorld(setup)))
+	end)
+
+	it("overflows from 30% of the storage on, not counting what metal storages add", function()
+		for _, hasStorage in ipairs({ true, false }) do
+			for stock, expected in pairs({ [299] = -GUARD, [301] = SimpleAISupport.SECOND_FACTORY }) do
+				local setup = { metalStock = stock, hasStorage = hasStorage, stock = 600, team = { nanoTurrets = 9 } }
+				assert.are.equal(expected, projectOf(overflowWorld(setup)))
+			end
+		end
+	end)
+
+	-- A team with everything to do, too poor for a third factory.
+	it("is spent on turrets for construction, turrets and a storage before energy while it overflows", function()
+		for stock, order in pairs({
+			[600] = { NANO_TURRET, AA_TURRET, METAL_STORAGE, SOLAR },
+			[400] = { AA_TURRET, SOLAR, SOLAR },
+		}) do
+			local base = { FACTORY, SimpleAISupport.SECOND_FACTORY, MEX, MEX, MEX }
+			local setup = { base = base, metal = 12, energy = 100, stock = stock, metalStock = 900 }
+			local world = stockWorld(setup)
+			world.game.units[BUILDER_ID].commands = 1
+			runTurns(world, 45)
+			world.ai.antiAirWanted[0] = 1
+			local projects = {}
+			for i = 1, #order do
+				projects[i] = projectOf(world)
+				addUnits(world, projects[i], 1, BUILDER_ID)
+				if projects[i] == METAL_STORAGE then
+					world.game.resources[0].metal.storage = 4000
+				end
+			end
+			assert.are.same(order, projects)
+		end
+	end)
+
+	it("pays for another factory after the construction turret", function()
+		local setup = { metalStock = 900, stock = 600, metal = 12, team = { nanoTurrets = 0 } }
+		local world = overflowWorld(setup)
+		assert.are.equal(NANO_TURRET, projectOf(world))
+		addUnits(world, NANO_TURRET, 1, BUILDER_ID)
+		assert.are.equal(SimpleAISupport.SECOND_FACTORY, projectOf(world))
+	end)
+
+	it("sends no more than two builders to construction turrets at a time", function()
+		for planned, expected in pairs({ [1] = NANO_TURRET, [2] = -GUARD }) do
+			local world = stockWorld({ metal = 60, metalStock = 500 })
+			world.team.planned.nano = planned
+			assert.are.equal(expected, projectOf(world))
+		end
+	end)
+
+	it("calls a builder from far away for a construction turret, not counting what metal storages add", function()
+		for stock, expected in pairs({ [299] = -GUARD, [300] = NANO_TURRET }) do
+			local world = stockWorld({ metal = 12.1, metalStock = stock, hasStorage = true })
+			world.game.units[BUILDER_ID].x = 2700
+			assert.are.equal(expected, projectOf(world))
+		end
+	end)
+end)
+
+describe("SimpleAI's metal storage", function()
+	-- With little energy, so that its metal does not count as too much. The turns end at the visit in frame 585.
+	local function fullWorld(metalStock)
+		local world = newWorld({ isAdvanced = true, metal = 6, energy = 900, stock = 400, team = { nanoTurrets = 99 } })
+		world.game.resources[0].metal.stock = metalStock
+		world.game.units[BUILDER_ID].commands = 1
+		runTurns(world, 39)
+		assert.are.equal(-GUARD, projectOf(world))
+		return world
+	end
+
+	it("is for a storage that is more than 80% full for 600 frames", function()
+		assert.are.equal(METAL_STORAGE, projectOf(fullWorld(850)))
+		assert.are.equal(-GUARD, projectOf(fullWorld(800)))
+	end)
+
+	it("counts them anew after it was less full in between", function()
+		local world = fullWorld(850)
+		world.game.resources[0].metal.stock = 750
+		runTurns(world, 4)
+		world.game.resources[0].metal.stock = 850
+		runTurns(world, 4)
+		assert.are.equal(-GUARD, projectOf(world))
+	end)
+
+	it("is one, also when its builder begins it before the team reads its resources again", function()
+		local world = fullWorld(850)
+		assert.are.equal(METAL_STORAGE, projectOf(world))
+		world.game.units[addUnits(world, METAL_STORAGE, 1, BUILDER_ID)].isBeingBuilt = true
+		assert.are.equal(-GUARD, projectOf(world))
+	end)
+
+	it("is one at a time and two at most, by what the storages hold together", function()
+		local world = fullWorld(850)
+		assert.are.equal(METAL_STORAGE, projectOf(world))
+		assert.are.equal(1, world.team.planned.metalStorage)
+		world.game.units[BUILDER_ID].isWorking = true
+		runTurns(world, 50)
+		local metal = world.game.resources[0].metal
+		local first = world.game.units[addUnits(world, METAL_STORAGE, 1, BUILDER_ID)]
+		first.isBeingBuilt = true
+		assert.are.equal(-GUARD, projectOf(world)) -- it was full until now
+		runTurns(world, 50)
+		assert.are.equal(-GUARD, projectOf(world))
+		first.isBeingBuilt, metal.storage, metal.stock = nil, 4000, 3100 -- a full one without the storage
+		runTurns(world, 50)
+		assert.are.equal(-GUARD, projectOf(world))
+		metal.stock = 3900
+		runTurns(world, 50)
+		assert.are.equal(METAL_STORAGE, projectOf(world))
+		addUnits(world, METAL_STORAGE, 1, BUILDER_ID)
+		runTurns(world, 50)
+		assert.are.equal(-GUARD, projectOf(world))
+	end)
+end)
+
+describe("SimpleAI's advanced constructors", function()
+	local function advancedWorld(setup)
+		setup.isAdvanced, setup.builders = true, { ADVANCED_CONSTRUCTOR }
+		local world = newWorld(setup)
+		local options = world.ai.BuildOptions[ADVANCED_CONSTRUCTOR]
+		options.generators, options.antiAirTurrets = { SOLAR }, { AA_TURRET }
+		return world
+	end
+
+	it("take extractors first and energy next, whatever else is urgent and although others found no spot", function()
+		local world = advancedWorld({ spots = 2, energy = 65, team = { noSpotUntil = 900, energyOutput = 65 } })
+		world.ai.antiAirWanted[0] = 1
+		for _, expected in ipairs({ MEX, MEX, SOLAR, AA_TURRET }) do
+			assert.are.equal(expected, projectOf(world))
+			addUnits(world, expected, 1, BUILDER_ID)
+		end
+	end)
+
+	it("take energy first while less than 15% of it is in stock", function()
+		for stock, expected in pairs({ [140] = SOLAR, [160] = MEX }) do
+			-- Without a commander, whose d-gun asks for more.
+			local world = advancedWorld({ spots = 1, energy = 65, stock = stock })
+			world.team.commanders = 0
+			assert.are.equal(expected, projectOf(world))
+		end
+	end)
+
+	it("look for a spot again 900 frames after they found none", function()
+		local world = advancedWorld({})
+		assert.are.equal(-GUARD, projectOf(world))
+		world.spots = 1
+		for _ = 1, 59 do
+			assert.are_not.equal(MEX, projectOf(world))
+		end
+		assert.are.equal(1, world.spotSearches)
+		assert.are.equal(MEX, projectOf(world))
+	end)
+end)
+
+-- The factory stands at 1100, 1000 and the radar of the base at 1500, 1000.
+describe("SimpleAI's further radars", function()
+	local RADAR_ID = FACTORY_ID + 4
+
+	for name, case in pairs({
+		["more than 2000 from the first one"] = { builderX = 3501, expected = RADAR },
+		["not less"] = { builderX = 3499, expected = -GUARD },
+		["more than 1500 from the main factory"] = { builderX = 2601, radarX = 5000, expected = RADAR },
+		["not less than that"] = { builderX = 2600, radarX = 5000, expected = -GUARD },
+		["with three"] = { builderX = 3501, radars = 3, expected = RADAR },
+		["not with four"] = { builderX = 3501, radars = 4, expected = -GUARD },
+		["not while a builder is on the way to one"] = { builderX = 3501, planned = 1, expected = -GUARD },
+	}) do
+		it("are built where a builder works: " .. name, function()
+			local world = newWorld({ team = { radars = case.radars } })
+			world.game.units[BUILDER_ID].x, world.game.units[BUILDER_ID].z = case.builderX, 1000
+			world.game.units[RADAR_ID].x = case.radarX or 1500
+			world.team.planned.radar = case.planned or 0
+			assert.are.equal(case.expected, projectOf(world))
+		end)
+	end
+
+	it("come before the next free metal spot, but not the first radar", function()
+		for radars, expected in pairs({ [0] = MEX, [1] = RADAR }) do
+			local world = newWorld({ spots = 1, team = { radars = radars } })
+			world.game.units[BUILDER_ID].x, world.game.units[BUILDER_ID].z = 3600, 1000
+			assert.are.equal(expected, projectOf(world))
+		end
 	end)
 end)

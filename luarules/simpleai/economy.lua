@@ -8,14 +8,36 @@ return function(ai)
 	local AREA_WORK_FRAMES, GUARD_FRAMES = 900, 450
 	local AREA_WORK_RADIUS = 1000
 	local PAST_ALARM_FRAMES = 5400 -- the place of an older one is left alone
-	local ALARM_RADIUS = 600 -- around the place of an alarm, in which a turret goes next to an own unit
+	local BASE_RANGE = 1500 -- from the main factory, a builder further away is not at the base
 
 	-- Builders go to a field of wrecks while the metal storage is less than START full, until it is END full.
 	local HARVEST = { START = 0.5, END = 0.8, RADIUS = 400, COMMANDER_RANGE = 1000 }
 
-	-- A turret for construction is of use only beside the main factory. A builder further away than RANGE leaves it to others,
-	-- unless the metal storage is so full.
-	local NANO = { RANGE = 1500, METAL_SHARE = 0.5 }
+	-- A turret for construction is of use only beside the main factory. A builder that is not at the base leaves it to others,
+	-- unless the metal storage is so full. No more than so many builders are on the way to one.
+	local NANO = { METAL_SHARE = 0.3, ON_THE_WAY = 2 }
+
+	-- A commander, which has only the cheapest gun turret, builds none when its team has so many. NEED_ENERGY: nobody builds
+	-- one while energy is low, as it could not shoot.
+	local GUNS = { COMMANDER = 2, NEED_ENERGY = true }
+
+	-- Anti-air turrets at most: so many, and one more for so much metal per second.
+	local ANTI_AIR = { LEAST = 2, INCOME = 10 }
+
+	-- Radars at most, and how far from the others a builder away from the base adds one.
+	local RADAR = { MOST = 4, SPACING = 2000 }
+
+	-- Resurrection bots: as many as the level has if the wrecks that they can go to hold so much metal for each. LEAST does
+	-- not ask for wrecks, and there are never more than one for so many army units.
+	local BOTS = { LEAST = 2, METAL = 1500, ARMY_UNITS = 5 }
+
+	-- Another metal storage for one that is so full for so many frames.
+	local METAL_STORAGE = { MOST = 2, FULL = 0.8, FRAMES = 600 }
+
+	-- After so many T1 land factories the next one is of tech level 2. The team saves until its stock and so many seconds of
+	-- the income pay for it. Its first units are constructors. Without a place the team builds others for AGAIN_FRAMES.
+	local ADVANCED =
+		{ AFTER = 2, CONSTRUCTORS = 4, NANO_TURRETS = 2, PAY_SECONDS = 60, FIRST_UNITS = 2, AGAIN_FRAMES = 3600 }
 
 	-- Units that a factory gets at once when no more than one is left. Later ones follow what the team has by then.
 	local FACTORY_BATCH = 3
@@ -24,6 +46,7 @@ return function(ai)
 		LOWEST = 5, -- metal per second that a poorer team is taken to have
 		SMOOTHING = 10, -- seconds over which wreckage is averaged
 		READ_FRAMES = 60, -- the engine adds up what is spent once per second
+		STOCK = 0.5, -- share of the storage above which metal in stock counts as income, over the stockSeconds of the level
 	}
 
 	-- What a team without a factory needs before it builds one: extractors, then so much energy per second.
@@ -40,12 +63,14 @@ return function(ai)
 		KEPT = 0.75, -- of all storage by the converters, the default in game_energy_conversion.lua
 		PAY_SECONDS = 20, -- of the income that a generator may cost besides what is stored
 		SHOTS = 1.2, -- of its commander's d-gun that a team keeps in stock
+		STEADY = 1 / 3, -- share of what it wants that comes from other generators than those for wind, which can drop
+		WIND_FACTOR = 0.1, -- how much a wind generator counts before it has that
 	}
 
 	-- What a thing should cost, in seconds of the metal income.
 	local COST_SECONDS = { UNIT = 8, TURRET = 20, MOST = 60 }
 
-	-- Another factory needs a team that cannot spend what it gets for so many frames.
+	-- Metal overflows when a team cannot spend what it gets for so many frames. Another factory needs that.
 	local OVERFLOW = { ENERGY = 0.5, FRAMES = 300 }
 
 	-- Preferred kinds of factories. Land factories reach nothing on a map with much water, aircraft starve the economy.
@@ -89,29 +114,36 @@ return function(ai)
 	local mainFactory, sinceConstructor, constructorOf = ai.mainFactory, ai.sinceConstructor, ai.constructorOf
 	local factoryKind, isAdvancedFactory = ai.factoryKind, ai.isAdvancedFactory
 	local metalCost, energyCost, buildValue, energyOutput = ai.metalCost, ai.energyCost, ai.buildValue, ai.energyOutput
-	local plans, energyStorageOf, BestField, ClaimField = ai.plans, ai.energyStorageOf, ai.BestField, ai.ClaimField
+	local plans, BestField, ClaimField = ai.plans, ai.BestField, ai.ClaimField
+	local isWind, isAdvancedConstructor = ai.isWind, ai.isAdvancedConstructor
 
 	local kindRanks ---@type table<string, integer> by the ground of the map, which can move at the start of the game
 
-	local storageDefs = {} ---@type integer[] the order does not matter
-	for unitDefID in pairs(energyStorageOf) do
-		storageDefs[#storageDefs + 1] = unitDefID
+	---@param defs table<integer, any> by unitDefID
+	local function ListOf(defs)
+		local list = {} ---@type integer[] the order does not matter
+		for unitDefID in pairs(defs) do
+			list[#list + 1] = unitDefID
+		end
+		return list
 	end
+	local energyStorageDefs, metalStorageDefs = ListOf(ai.energyStorageOf), ListOf(ai.metalStorageOf)
+	local radarDefs = ListOf(ai.isRadar)
 
-	-- What the energy storages of a team add at the moment: nothing while they are under construction or paralysed.
-	local function AddedStorage(teamID)
-		local added = 0 ---@type number
-		if teams[teamID].energyStorages > 0 then
+	-- What the storages of a team add at the moment, and how many of them do: none under construction or paralysed.
+	local function AddedStorage(teamID, count, defs, storageOf)
+		local added, working = 0, 0 ---@type number, integer
+		if count > 0 then
 			ai.queriesLeft = ai.queriesLeft - 1
-			local storages = spGetTeamUnitsByDefs(teamID, storageDefs)
+			local storages = spGetTeamUnitsByDefs(teamID, defs)
 			for i = 1, #storages do
 				if not spGetUnitIsStunned(storages[i]) then -- also true under construction
 					local storageDefID = spGetUnitDefID(storages[i]) --[[@as integer]]
-					added = added + (energyStorageOf[storageDefID] or 0)
+					added, working = added + (storageOf[storageDefID] or 0), working + 1
 				end
 			end
 		end
-		return added
+		return added, working
 	end
 
 	-- Returns the income, all that ever came in, the stock and the storage. The income of the engine leaves out what allies
@@ -136,21 +168,38 @@ return function(ai)
 		end
 		local seconds = (frame - (team.readFrame or 0)) / 30
 		team.readFrame = frame
-		local energyBefore = team.energyStock
-		local metalStock, storage ---@type number, number
-		team.metalIncome, team.metalTotal, metalStock, storage =
+		local energyBefore, level = team.energyStock, levelOf[teamID]
+		local storage ---@type number
+		team.metalIncome, team.metalTotal, team.metalStock, storage =
 			ReadResource(teamID, "metal", team.metalIncome, team.metalTotal, seconds)
-		team.metalShare = metalStock / max(storage, 1)
+		team.metalShare = team.metalStock / max(storage, 1)
+		local added, working = AddedStorage(teamID, team.metalStorages, metalStorageDefs, ai.metalStorageOf)
+		team.ownMetalShare = team.metalStock / max(storage - added, 1)
+		team.stockIncome = max(team.metalStock - INCOME.STOCK * (storage - added), 0) / level.stockSeconds
+		-- One that is on the way or under construction has to help first.
+		local isWaiting = team.planned.metalStorage > 0 or working < team.metalStorages
+		local isFull = team.metalShare > METAL_STORAGE.FULL and not isWaiting
+		team.fullSince = isFull and (team.fullSince or frame) or nil
+
 		team.energyIncome, team.energyTotal, team.energyStock, storage =
 			ReadResource(teamID, "energy", team.energyIncome, team.energyTotal, seconds)
-		team.addedStorage = AddedStorage(teamID)
+		team.addedStorage = AddedStorage(teamID, team.energyStorages, energyStorageDefs, ai.energyStorageOf)
 		local ownStorage = storage - team.addedStorage
 		team.energyShare = team.energyStock / max(ownStorage, 1)
 		team.isEnergyHigh = team.energyStock > ENERGY.HIGH * ownStorage + ENERGY.KEPT * team.addedStorage
 		team.isEnergyFalling = team.energyStock < energyBefore
 
-		local overflows = team.metalShare > levelOf[teamID].overflow and team.energyShare > OVERFLOW.ENERGY
+		local overflows = team.ownMetalShare > level.overflow and team.energyShare > OVERFLOW.ENERGY
 		team.overflowSince = overflows and (team.overflowSince or frame) or nil
+	end
+
+	local function Overflows(team)
+		return ai.slotFrame - (team.overflowSince or ai.slotFrame) >= OVERFLOW.FRAMES
+	end
+
+	-- Metal per second that the team can spend, with what lies in stock.
+	local function SpendIncome(team)
+		return max(team.metalIncome, INCOME.LOWEST) + team.stockIncome
 	end
 
 	-- An area order goes on with a full storage, so the harvesters are free again shortly before.
@@ -178,7 +227,8 @@ return function(ai)
 
 	-- The builder that asks for a project, the same table each time: unitID, unitDefID, teamID, team, x, z, groundHeight,
 	-- income (at least INCOME.LOWEST), energyBonus, home (when it has to stay near), isOpening, leftOut (its leftOutNeeds),
-	-- maxEnergy (that its project may cost), for an extractor its place and spot, for a field its place: fieldX, fieldZ.
+	-- isEnergyLow, isFar (from the base), maxEnergy (that its project may cost), energyTarget (per second, of its team), for
+	-- an extractor its place and spot, for a field its place: fieldX, fieldZ, for a gun turret that of its post: postX, postZ.
 	local visit = {} ---@type table<string, any>
 
 	-- The option with the highest score that suits the ground at the builder and the income of its team.
@@ -214,37 +264,75 @@ return function(ai)
 		return wet >= WET_MAP_SHARE * WATER_SAMPLES * WATER_SAMPLES and WET_MAP_RANKS or KIND_RANKS
 	end
 
+	-- Whether the next factory of the team is its first one of tech level 2, on land.
+	local function WantsAdvancedFactory(teamID)
+		local team, landFactories = teams[teamID], 0
+		for factoryDefID, count in pairs(SimpleFactories[teamID]) do -- the order does not matter
+			if count > 0 and isAdvancedFactory[factoryDefID] then
+				return false
+			end
+			landFactories = landFactories + (count > 0 and factoryKind[factoryDefID] == "land" and 1 or 0)
+		end
+		return landFactories >= ADVANCED.AFTER
+			and ai.slotFrame >= team.noAdvancedUntil
+			and team.constructors >= ADVANCED.CONSTRUCTORS
+			and team.nanoTurrets >= ADVANCED.NANO_TURRETS
+			and not GetAlarm(teamID)
+	end
+
+	local function IsPaidSoon(unitDefID)
+		local team, seconds = visit.team, ADVANCED.PAY_SECONDS
+		return metalCost[unitDefID] <= team.metalStock + seconds * team.metalIncome
+			and energyCost[unitDefID] <= team.energyStock + seconds * team.energyIncome
+	end
+
+	-- Nil also while the team saves for an advanced one.
 	local function ChooseFactory()
 		local team, teamID, factories = visit.team, visit.teamID, BuildOptions[visit.unitDefID].factories
 		local isFirst = team.factories < 1
 		local isAnyType = not isFirst and Slips(teamID)
+		local wantsAdvanced = WantsAdvancedFactory(teamID)
+		if wantsAdvanced and SimpleCommanderDefs[visit.unitDefID] then
+			return -- it can build none of them
+		end
 		kindRanks = kindRanks or KindRanks()
 		local best, bestRank = {}, math_huge ---@type integer[], number
 		for i = 1, #factories do
 			local factoryDefID = factories[i]
 			local kind = factoryKind[factoryDefID]
+			local isNext = wantsAdvanced and kind == "land" and isAdvancedFactory[factoryDefID]
 			local isUseful = kind ~= "none"
 			if not isFirst then
 				isUseful = (SimpleFactories[teamID][factoryDefID] or 0) == 0
-					and buildValue[factoryDefID] <= COST_SECONDS.MOST * visit.income
+					and not (isAdvancedFactory[factoryDefID] and ai.slotFrame < team.noAdvancedUntil)
+					and (isNext or buildValue[factoryDefID] <= COST_SECONDS.MOST * SpendIncome(team))
 			end
 			isUseful = isUseful and #BuildOptions[factoryDefID].army > 0
 			-- The depth at the builder is a hint only, as its ground may suit no factory.
 			local rank = (isAnyType and 0 or kindRanks[kind] + (isAdvancedFactory[factoryDefID] and 10 or 0))
 				+ (FitsDepth(factoryDefID, visit.groundHeight) and 0 or 100)
+			rank = isNext and -1 or rank
 			local isLeftOut = ai.slotFrame < (visit.leftOut[kind] or 0)
 			if isUseful and rank <= bestRank and not isLeftOut and IsAllowed(factoryDefID, visit.unitDefID) then
 				best = rank < bestRank and {} or best
 				best[#best + 1], bestRank = factoryDefID, rank
 			end
 		end
-		return best[team.character % max(#best, 1) + 1]
+		local choice = best[team.character % max(#best, 1) + 1]
+		return (bestRank >= 0 or IsPaidSoon(choice)) and choice or nil
 	end
 
-	-- The most energy for its cost, but none whose own energy would make a shortage worse.
+	-- The most energy for its cost, but none whose own energy would make a shortage worse. Wind counts little as long as most
+	-- energy could drop with it.
 	local function GeneratorScore(unitDefID)
-		local payable = visit.team.energyStock + ENERGY.PAY_SECONDS * visit.team.energyIncome
-		return energyCost[unitDefID] <= payable and (energyOutput[unitDefID] or 0) / buildValue[unitDefID] or 0
+		local team = visit.team
+		if energyCost[unitDefID] > team.energyStock + ENERGY.PAY_SECONDS * team.energyIncome then
+			return 0
+		end
+		local isRisky = isWind[unitDefID]
+			and not visit.isOpening
+			and team.steadyOutput * visit.energyBonus < ENERGY.STEADY * visit.energyTarget
+		return (isRisky and ENERGY.WIND_FACTOR or 1) * (energyOutput[unitDefID] or 0) / buildValue[unitDefID]
 	end
 
 	local function TurretScore(unitDefID)
@@ -262,7 +350,6 @@ return function(ai)
 		energy = { "generators", GeneratorScore },
 		nano = { "nanoTurrets", Cheapness },
 		converter = { "converters", Cheapness },
-		turret = { "turrets", GunTurretScore },
 		radar = { "radars", Cheapness },
 		storage = { "energyStorages", Cheapness },
 		metalStorage = { "metalStorages", Cheapness },
@@ -279,6 +366,14 @@ return function(ai)
 			end
 		end
 		return ENERGY.SHOTS * price
+	end
+
+	-- Whether the team may have another gun turret by this builder.
+	local function MayBuildGun(isEnergyLow)
+		local team = visit.team
+		local isLimited = SimpleCommanderDefs[visit.unitDefID] and not ai.isDefenderAI[visit.teamID]
+		return not (GUNS.NEED_ENERGY and isEnergyLow)
+			and not (isLimited and team.guns + team.plannedGuns >= GUNS.COMMANDER)
 	end
 
 	local has, wants = {}, {} ---@type table<SimpleAINeed, number>, table<SimpleAINeed, number>
@@ -298,28 +393,36 @@ return function(ai)
 		end
 
 		local isPoor = factories > 1 and income < factories * level.factoryIncome
-		local overflows = not isPoor and frame - (team.overflowSince or frame) >= OVERFLOW.FRAMES
-		wants.factory = factories + ((factories < 1 or overflows) and 1 or 0)
-		wants.antiAir = antiAirWanted[teamID]
-		wants.extractor = frame < team.noSpotUntil and 0 or visit.isOpening and OPENING.EXTRACTORS or math_huge
+		wants.factory = factories + ((factories < 1 or not isPoor and Overflows(team)) and 1 or 0)
+		wants.antiAir = min(antiAirWanted[teamID], ANTI_AIR.LEAST + floor(income / ANTI_AIR.INCOME))
+		-- An advanced constructor can still replace extractors when the others find no spot. It waits for itself alone.
+		local isWaiting = frame < team.noSpotUntil and not isAdvancedConstructor[visit.unitDefID]
+		wants.extractor = isWaiting and 0 or visit.isOpening and OPENING.EXTRACTORS or math_huge
 		local dgunEnergy = DgunEnergy(teamID)
 		local isShort = team.energyStock < dgunEnergy
+		local isEnergyLow = isShort or team.energyShare < ENERGY.LOW
+		visit.isEnergyLow = isEnergyLow
 		visit.maxEnergy = isShort and team.isEnergyFalling and dgunEnergy or math_huge
+		visit.energyTarget = ENERGY.PER_METAL * income + team.extractorEnergy
 		-- The sum of the planned ones can keep a tiny rest.
 		wants.energy = visit.isOpening and OPENING.ENERGY
 			or not isShort and team.isEnergyHigh and 0
-			or (isShort or team.energyShare < ENERGY.LOW) and team.planned.energy < 1 and math_huge
-			or ENERGY.PER_METAL * income + team.extractorEnergy
+			or isEnergyLow and team.planned.energy < 1 and math_huge
+			or visit.energyTarget
 		local factorySite = ai.sites[mainFactory[teamID]]
 		local isFar = factorySite ~= nil
-			and math.distance2d(visit.x, visit.z, factorySite.x, factorySite.z) > NANO.RANGE
-		wants.nano = not (isFar and team.metalShare < NANO.METAL_SHARE) and floor(team.metalIncome / level.nano) or 0
+			and math.distance2d(visit.x, visit.z, factorySite.x, factorySite.z) > BASE_RANGE
+		visit.isFar = isFar
+		local isNanoOpen = team.planned.nano < NANO.ON_THE_WAY and not (isFar and team.ownMetalShare < NANO.METAL_SHARE)
+		wants.nano = isNanoOpen and floor(SpendIncome(team) / level.nano) or 0
 		-- After the free metal spots, with one builder on the way at a time.
 		wants.converter = not isShort and team.isEnergyHigh and 1 or 0
-		wants.turret = level.defence * (0.8 + 0.4 * team.character / 1000) * team.armyMetalBuilt
-		wants.radar = 1
+		local turretShare = level.defence * (0.8 + 0.4 * team.character / 1000)
+		wants.turret = MayBuildGun(isEnergyLow) and turretShare * team.armyMetalBuilt or 0
+		wants.radar = isFar and min(team.radars + 1, RADAR.MOST) or 1
 		wants.storage = not isShort and team.energyIncome >= level.storeIncome and 1 or 0
-		wants.metalStorage = 0 -- its rule comes later
+		local isFull = frame - (team.fullSince or frame) >= METAL_STORAGE.FRAMES
+		wants.metalStorage = isFull and min(team.metalStorages + 1, METAL_STORAGE.MOST) or 0
 		-- Also during an alarm, as no field near its place is safe.
 		wants.wreck = team.metalShare < HARVEST.START and level.harvest or 0
 	end
@@ -334,16 +437,55 @@ return function(ai)
 		return field
 	end
 
-	-- What to build for a need, or which field to harvest. Nil when there is nothing or no metal spot for it.
+	-- A need, or a kind of factory.
+	local function LeaveOut(need)
+		visit.leftOut[need] = ai.slotFrame + LEFT_OUT_FRAMES
+		leftOutNeeds[visit.unitID] = visit.leftOut
+	end
+
+	local function ChooseExtractor()
+		local extractorDefID ---@type integer?
+		visit.place, visit.spot, extractorDefID = ai.OpenSpot(visit.teamID, visit.unitID)
+		if not extractorDefID and isAdvancedConstructor[visit.unitDefID] then
+			LeaveOut("extractor")
+		end
+		return extractorDefID
+	end
+
+	-- Only for a post without enough of them. The cheapest will do at an extractor far from the base.
+	local function ChooseGun()
+		local post ---@type string?
+		post, visit.postX, visit.postZ = ai.GunPost(visit.teamID, visit.unitID)
+		local Score = post == "outpost" and Cheapness or GunTurretScore
+		return post and BestOption(BuildOptions[visit.unitDefID].turrets, Score)
+	end
+
+	local function HasRadarNear()
+		ai.queriesLeft = ai.queriesLeft - 1
+		local radars = spGetTeamUnitsByDefs(visit.teamID, radarDefs)
+		for i = 1, #radars do
+			local x, _, z = spGetUnitPosition(radars[i])
+			---@cast x number
+			---@cast z number
+			if math.distance2d(visit.x, visit.z, x, z) < RADAR.SPACING then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- What to build for a need, or which field to harvest. Nil when there is nothing or no place for it.
 	local function Choose(need)
 		if need == "factory" then
 			return ChooseFactory()
 		elseif need == "wreck" then
 			return ChooseField()
 		elseif need == "extractor" then
-			local extractorDefID ---@type integer?
-			visit.place, visit.spot, extractorDefID = ai.OpenSpot(visit.teamID, visit.unitID)
-			return extractorDefID
+			return ChooseExtractor()
+		elseif need == "turret" then
+			return ChooseGun()
+		elseif need == "radar" and visit.team.radars > 0 and HasRadarNear() then
+			return
 		end
 		return BestOption(BuildOptions[visit.unitDefID][CHOICES[need][1]], CHOICES[need][2])
 	end
@@ -363,6 +505,21 @@ return function(ai)
 		"turret",
 		"radar",
 	}
+
+	-- The same needs in another order.
+	local function NeedsAfter(first)
+		local needs = table.copy(first)
+		for i = 1, #NEEDS do
+			needs[#needs + 1] = not table.contains(first, NEEDS[i]) and NEEDS[i] or nil
+		end
+		return needs
+	end
+	-- While metal overflows, what spends it. For an advanced constructor extractors, unless energy is low, as they use much
+	-- of it. Far from the base a radar does not wait until no metal spot is free.
+	local OVERFLOW_NEEDS = NeedsAfter({ "nano", "factory", "antiAir", "metalStorage" })
+	local ADVANCED_NEEDS = NeedsAfter({ "extractor", "energy" })
+	local FAR_NEEDS =
+		NeedsAfter({ "factory", "antiAir", "energy", "nano", "storage", "metalStorage", "wreck", "radar" })
 
 	-- CTRL takes the metal before the trees.
 	local function Harvest(field)
@@ -389,16 +546,20 @@ return function(ai)
 			GiveOrderAt(unitID, -unitDefID, place.x, place.y, place.z, 0, 0)
 			amount = spot and place ~= spot and 0 or 1 -- an upgrade adds none
 		else
-			local alarm = need == "turret" and GetAlarm(visit.teamID)
-			local near = need == "nano" and { mainFactory[visit.teamID] }
-				or alarm and Spring.GetUnitsInCylinder(alarm.x, alarm.z, ALARM_RADIUS, visit.teamID)
-				or nil
-			isOrdered, isPlaced, x, z, facing = SimpleBuildOrder(unitID, unitDefID, visit.home, near)
+			local near = need == "nano" and { mainFactory[visit.teamID] } or nil
+			local post = need == "turret" and { x = visit.postX, z = visit.postZ } or nil
+			isOrdered, isPlaced, x, z, facing = SimpleBuildOrder(unitID, unitDefID, visit.home, near, post)
 			if need == "factory" and isPlaced then
 				team.overflowSince = nil -- a new overflow must show that this one is not enough
-			elseif not isOrdered and not searchRing[unitID] then -- searched all circles
-				visit.leftOut[need == "factory" and factoryKind[unitDefID] or need] = ai.slotFrame + LEFT_OUT_FRAMES
-				leftOutNeeds[unitID] = visit.leftOut
+			elseif need == "metalStorage" and isPlaced then
+				team.fullSince = nil -- the same
+			elseif not isOrdered and not searchRing[unitID] and (visit.home or not post) then
+				-- It searched all circles. A post without room is remembered there, but only if the builder may go everywhere.
+				if need == "factory" and isAdvancedFactory[unitDefID] and not visit.isOpening then
+					team.noAdvancedUntil = ai.slotFrame + ADVANCED.AGAIN_FRAMES
+				else
+					LeaveOut(need == "factory" and factoryKind[unitDefID] or need)
+				end
 			end
 		end
 		if isOrdered then
@@ -479,8 +640,13 @@ return function(ai)
 		CountNeeds()
 
 		local slips = team.factories > 0 and Slips(teamID)
+		local needs = visit.isOpening and OPENING_NEEDS
+			or isAdvancedConstructor[unitDefID] and not visit.isEnergyLow and ADVANCED_NEEDS
+			or Overflows(team) and OVERFLOW_NEEDS
+			or visit.isFar and team.radars > 0 and FAR_NEEDS
+			or NEEDS
 		local need, building ---@type SimpleAINeed?, integer? a field for the need wreck
-		for _, nextNeed in ipairs(visit.isOpening and OPENING_NEEDS or NEEDS) do
+		for _, nextNeed in ipairs(needs) do
 			local isOpen = has[nextNeed] < wants[nextNeed] and ai.slotFrame >= (visit.leftOut[nextNeed] or 0)
 			local choice = isOpen and Choose(nextNeed)
 			if choice then
@@ -504,7 +670,7 @@ return function(ai)
 	-- The type that fits the income best and is not most of the army yet, or the cheapest one when all cost too much.
 	local function BestUnit(list, unitTeam, factoryDefID)
 		local team = teams[unitTeam]
-		local income = max(team.metalIncome, INCOME.LOWEST) ---@type number
+		local income = SpendIncome(team)
 		local fitting = {}
 		local best, bestScore, cheapest = nil, -1, nil ---@type integer?, number, integer?
 		for i = 1, #list do
@@ -530,21 +696,32 @@ return function(ai)
 		return best or cheapest
 	end
 
-	-- A constructor while the team wants more, but only every other time after its first two; otherwise an army unit.
+	local function WantsResurrector(teamID)
+		local team, level = teams[teamID], levelOf[teamID]
+		local bots = team.resurrectors
+		return bots < min(level.bots, floor(team.armyUnits / BOTS.ARMY_UNITS))
+			and (bots < BOTS.LEAST or bots < floor(ai.FieldMetal(teamID) / BOTS.METAL))
+	end
+
+	-- A constructor while the team wants more, but only every other time after its first two; otherwise an army unit. The
+	-- first advanced constructors come before all else, however many others there are.
 	local function NextProduct(unitID, unitDefID, unitTeam)
 		local team, options, level = teams[unitTeam], BuildOptions[unitDefID], levelOf[unitTeam]
 		local constructorDefID, sinceLast = constructorOf[unitDefID], sinceConstructor[unitID] or 1
-		local wanted = min(2 + floor(team.metalIncome / level.builderIncome), level.builders) ---@type number
+		local most = level.builders + (Overflows(team) and level.overflowBuilders or 0)
+		local wanted = min(2 + floor(team.metalIncome / level.builderIncome), most) ---@type number
 		local isTurn = team.constructors < wanted and (team.constructorsOrdered < 2 or sinceLast > 0)
-		local isDue = isConstructorAI[unitTeam] or (isTurn and not Slips(unitTeam))
+		local isDue = isConstructorAI[unitTeam]
+			or (isAdvancedConstructor[constructorDefID] and team.advancedConstructors < ADVANCED.FIRST_UNITS)
+			or (isTurn and not Slips(unitTeam))
 		if constructorDefID and isDue and IsAllowed(constructorDefID, unitDefID) then
 			team.constructorsOrdered = team.constructorsOrdered + 1
 			sinceConstructor[unitID] = 0
 			return constructorDefID
 		end
 		sinceConstructor[unitID] = sinceLast + 1
-		local wantsResurrector = team.resurrectors < min(level.bots, floor(team.armyUnits / 5))
 		local wantsAntiAir = antiAirWanted[unitTeam] > 0 and team.antiAirMetal < 0.15 * team.armyMetal
+		local wantsResurrector = options.resurrectors[1] and WantsResurrector(unitTeam)
 		return wantsResurrector and BestUnit(options.resurrectors, unitTeam, unitDefID)
 			or wantsAntiAir and BestUnit(options.antiAirUnits, unitTeam, unitDefID)
 			or BestUnit(options.army, unitTeam, unitDefID)
