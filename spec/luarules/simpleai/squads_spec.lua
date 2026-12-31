@@ -14,10 +14,10 @@ local BASE, RALLY, GATHER, TARGET = 1000, 1600, 5800, 7000 -- x of these places,
 local Z = 4000
 local FOUR = { TANK, TANK, TANK, TANK }
 
--- All that fight on the ground are worth 200, so that no fifth of four stays at home.
+-- All that fight on the ground are as strong as a TANK, so that no fifth of four stays at home.
 local UNIT_DEFS = table.shallowCopy(SimpleAISupport.SQUAD_DEFS)
 for _, unitDefID in ipairs({ ROCKET, ARTILLERY }) do
-	UNIT_DEFS[unitDefID] = table.merge(UNIT_DEFS[unitDefID], { metalCost = 200 })
+	UNIT_DEFS[unitDefID] = table.merge(UNIT_DEFS[unitDefID], { metalCost = 200, health = UNIT_DEFS[TANK].health })
 end
 
 describe("SimpleAI's squads", function()

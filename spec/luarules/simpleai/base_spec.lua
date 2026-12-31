@@ -29,7 +29,7 @@ DEFS[AIR_CONSTRUCTOR] = SimpleAISupport.unitDef("air_constructor", {
 	speed = 200,
 	canFly = true,
 	isBuilder = true,
-	buildOptions = { FACTORY, SECOND_FACTORY },
+	buildOptions = { FACTORY, SECOND_FACTORY, AIR_PLANT },
 })
 DEFS[AIR_PLANT] = table.merge(DEFS[PLANT], { name = "air_plant", buildOptions = { AIR_CONSTRUCTOR } })
 DEFS[T2_PLANT] =

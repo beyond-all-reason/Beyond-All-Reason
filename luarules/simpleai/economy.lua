@@ -354,8 +354,9 @@ return function(ai)
 	end
 
 	local function RadarScore(unitDefID)
-		local isAdvanced = (tonumber(UnitDefs[unitDefID].customParams.techlevel) or 1) >= 2
-		local isTooDear = isAdvanced and visit.income <= RADAR.ADVANCED_INCOME and HasPlainBuilder(visit.teamID)
+		local isTooDear = ai.isAdvancedRadar[unitDefID]
+			and visit.income <= RADAR.ADVANCED_INCOME
+			and HasPlainBuilder(visit.teamID)
 		return isTooDear and 0 or Cheapness(unitDefID)
 	end
 

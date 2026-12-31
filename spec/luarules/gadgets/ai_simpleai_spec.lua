@@ -43,7 +43,6 @@ local function unitDef(name, fields)
 		radarDistanceJam = 0,
 		windGenerator = 0,
 		tidalGenerator = 0,
-		maxWeaponRange = 0,
 		buildDistance = 128,
 		reclaimSpeed = 0,
 		minWaterDepth = -10e6,
@@ -55,6 +54,7 @@ local function unitDef(name, fields)
 	for key, value in pairs(fields) do
 		def[key] = value
 	end
+	def.maxWeaponRange = fields.maxWeaponRange or def.weapons[1] and not def.isBuilder and 100 or 0
 	return def
 end
 
@@ -95,20 +95,21 @@ local UNIT_DEFS = {
 	[ADVANCED_MEX] = buildingDef("moho", { extractsMetal = 0.004 }),
 	[ANTINUKE_TRUCK] = unitDef("scab", { canMove = true, weapons = { { weaponDef = 4 } } }),
 	[SPY] = unitDef("spy", { canMove = true, isBuilder = true, weapons = { { weaponDef = 1 } } }),
-	[ARTILLERY] = unitDef("art", { canMove = true, weapons = { { weaponDef = 1 } }, maxWeaponRange = 1200 }),
+	[ARTILLERY] = unitDef("art", { canMove = true, weapons = { { weaponDef = 6 } }, maxWeaponRange = 1200 }),
 	[SUBMARINE] = unitDef("sub", { canMove = true, weapons = { { weaponDef = 1 } }, modCategories = {} }),
 }
+local AA_GUN = { { weaponDef = 1, onlyTargets = { vtol = true } } }
 for i, unitDefID in ipairs({ ANTI_AIR, SECOND_ANTI_AIR, THIRD_ANTI_AIR, FLOATING_ANTI_AIR }) do
 	local floats = unitDefID == FLOATING_ANTI_AIR
 	UNIT_DEFS[unitDefID] = buildingDef("aa" .. i, {
-		weapons = { { weaponDef = 1 } },
+		weapons = AA_GUN,
 		customParams = { unitgroup = "aa" },
 		minWaterDepth = floats and 2 or nil,
 		maxWaterDepth = not floats and 0 or nil,
 	})
 end
 local WEAPON_DEFS = {
-	{ range = 300, reload = 1, interceptor = 0 },
+	{ range = 100, reload = 1, interceptor = 0 }, -- too short to reach a commander or the units near it
 	{ range = 250, reload = 1, interceptor = 0, manualFire = true, energyCost = 500 },
 	{
 		range = 9000,
@@ -121,6 +122,7 @@ local WEAPON_DEFS = {
 	},
 	{ range = 2000, reload = 1, interceptor = 1, stockpile = true },
 	{ range = 250, reload = 1, interceptor = 0, manualFire = true, energyCost = 0 },
+	{ range = 1200, reload = 1, interceptor = 0 },
 } ---@type table<string, any>[]
 for _, weaponDef in ipairs(WEAPON_DEFS) do
 	weaponDef.damages, weaponDef.customParams = { [0] = 100 }, {}
@@ -1508,7 +1510,7 @@ describe("SimpleAI orders", function()
 		local MOBILE_ANTI_AIR = 99
 		world.unitDefs = table.shallowCopy(UNIT_DEFS)
 		world.unitDefs[MOBILE_ANTI_AIR] =
-			unitDef("aak", { canMove = true, weapons = { { weaponDef = 1 } }, customParams = { unitgroup = "aa" } })
+			unitDef("aak", { canMove = true, weapons = AA_GUN, customParams = { unitgroup = "aa" } })
 		for dial = 1, 2 do
 			world.dials = { moveState = dial }
 			local gadget = loadGadget(world)
@@ -2160,7 +2162,7 @@ describe("SimpleAI commander care", function()
 			hiddenFrom = 0,
 			goal = 4000,
 		},
-		["to the start with an unarmed enemy in the base"] = { attacker = TANK, attackerX = 5000, goal = 4000 },
+		["to the start with an unarmed enemy in the base"] = { attacker = RESURRECTOR, attackerX = 5000, goal = 4000 },
 		["to the start with an enemy aircraft over the base"] = { guest = { PLANE, ENEMY_TEAM }, goal = 4000 },
 		["to the start with an armed ally in the base"] = { guest = { ARTILLERY, 1 }, goal = 4000 },
 		["to the start with an own army unit in the base"] = { guest = { ARTILLERY, 0 }, goal = 4000 },
@@ -2986,8 +2988,8 @@ describe("SimpleAI teams that join during the game", function()
 	it("pay for the shots of their commander, one at a time, and end an order without the energy for it", function()
 		local place = { 4100, 50, 4000, 1 }
 		addUnit(world, 2, COMMANDER, 0)
-		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
-		addUnit(world, 10, TANK, ENEMY_TEAM, 4150)
+		addUnit(world, 9, RESURRECTOR, ENEMY_TEAM, 4100) -- unarmed, or the commander would leave without the energy
+		addUnit(world, 10, RESURRECTOR, ENEMY_TEAM, 4150)
 		load()
 		adopt(0)
 		play(0, SLOT_FRAMES - 1)
@@ -3026,7 +3028,7 @@ describe("SimpleAI teams that join during the game", function()
 		it("pay for them like a real SimpleAI team, with this share of energy: " .. energy, function()
 			world.nativeAIs, world.dials = {}, { react = 0 }
 			addUnit(world, 2, COMMANDER, 0)
-			addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
+			addUnit(world, 9, RESURRECTOR, ENEMY_TEAM, 4100)
 			world.units[2].commands = 1
 			load()
 			world.enemy, world.energy = 9, energy

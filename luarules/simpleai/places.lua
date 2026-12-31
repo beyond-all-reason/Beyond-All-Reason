@@ -745,10 +745,14 @@ return function(ai)
 		end
 	end
 	local radars = { count = 0 } ---@type table<any, any> sites and plans of the side
-	local uncovered = {} ---@type table<integer, { frame: integer, sites: SimpleAISite[] }?> by teamID
+	-- By teamID. A forward point counts like a building; it has no unitID.
+	local uncovered = {} ---@type table<integer, { frame: integer, sites: (SimpleAISite|SimpleAIForwardPoint)[] }?>
 
-	-- False when it is gone or another team has it.
+	-- False when it is gone or another team has it, or when the forward point is closed.
 	local function IsStanding(site)
+		if not site.unitID then
+			return ai.forwardPoints[site.teamID] == site
+		end
 		return sites[site.unitID] == site and spGetUnitDefID(site.unitID) ~= nil
 	end
 
@@ -781,7 +785,8 @@ return function(ai)
 	end
 
 	-- What the team wants to have under a radar and has not, looked up every LIST_FRAMES. After CollectRadars.
-	---@return SimpleAISite[]
+	-- Round 5, open: without the forward point.
+	---@return (SimpleAISite|SimpleAIForwardPoint)[]
 	local function UncoveredSites(teamID)
 		local list = uncovered[teamID]
 		if not list or ai.slotFrame - list.frame >= RADAR.LIST_FRAMES then
@@ -799,6 +804,12 @@ return function(ai)
 			end
 		end
 		return list.sites
+	end
+
+	-- Round 5, open: nobody calls it yet.
+	function ai.UncoveredCount(teamID)
+		local list = uncovered[teamID]
+		return list and #list.sites or 0
 	end
 
 	-- Whether the ground lets the builder walk straight on from the building to the place, as up no cliff.
@@ -834,18 +845,18 @@ return function(ai)
 		local builderDefID = spGetUnitDefID(unitID) --[[@as integer]]
 		local home, ground = isCommander[builderDefID] and ai.commanderHome[teamID], ai.GroundOf(builderDefID)
 		CollectRadars(allyTeamOf[teamID])
-		local nearest, least, leastID = nil, RADAR.REACH, math.huge ---@type SimpleAISite?, number, number
+		local nearest, least, leastID = nil, RADAR.REACH, math.huge ---@type any, number, number
 		for _, site in ipairs(UncoveredSites(teamID)) do
-			local distance = distance2d(x, z, site.x, site.z)
+			local distance, siteID = distance2d(x, z, site.x, site.z), site.unitID or 0
 			if
-				(distance < least or (distance == least and site.unitID < leastID))
+				(distance < least or (distance == least and siteID < leastID))
 				and IsStanding(site)
 				and (not home or IsNearHome(home, site.x, site.z))
 				and not HasRadar(site)
 				and IsReachable(ground, x, z, site.x, site.z)
 				and IsSafe(site.x, site.z, teamID)
 			then
-				nearest, least, leastID = site, distance, site.unitID --[[@as integer]]
+				nearest, least, leastID = site, distance, siteID
 			end
 		end
 		if not nearest then

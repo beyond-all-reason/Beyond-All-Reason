@@ -586,6 +586,8 @@ return function(ai)
 			waves = {}, ---@type SimpleAIGroup[] those that are out
 			guards = NewGroup(teamID), -- each one follows a builder, see guardOf, so it has no goal
 			scout = nil, ---@type SimpleAIGroup?
+			-- Round 5, open: those that wait at the forward point, neither in `waves` nor at home. Always nil for now.
+			frontGroup = nil, ---@type SimpleAIGroup?
 			-- Frame from which it may have a new scout, math.huge = never.
 			scoutFrom = mayScout and levelOf[teamID].scout < math_huge and 0 or math_huge, ---@type number
 			scoutOrderFrom = 0, -- frame from which a factory may get an order for one

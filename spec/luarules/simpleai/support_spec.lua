@@ -355,4 +355,162 @@ describe("The units of SimpleAI's spec world", function()
 		assert.are.same({ SimpleAISupport.AA_TANK }, ai.BuildOptions[SimpleAISupport.FACTORY].antiAirUnits)
 		assert.are.same({ SimpleAISupport.RADAR_CAR }, ai.BuildOptions[SimpleAISupport.ADVANCED_FACTORY].mobileRadars)
 	end)
+
+	it("have weapons of their own range and targets", function()
+		local function weaponOf(def)
+			return game.env.WeaponDefs[def.weapons[1].weaponDef], def.weapons[1].onlyTargets
+		end
+		local rocket, targets = weaponOf(SimpleAISupport.SQUAD_DEFS[SimpleAISupport.ROCKET_TANK])
+		assert.are.same({ 500, { all = true } }, { rocket.range, targets })
+		assert.are.same({ vtol = true }, select(2, weaponOf(SimpleAISupport.SQUAD_DEFS[SimpleAISupport.AA_TANK])))
+		local list = { SimpleAISupport.weapon({ type = "TorpedoLauncher", damage = 40 }, { ship = true }) }
+		local torpedo, ships = weaponOf(SimpleAISupport.unitDef("launcher", { weapons = list }))
+		assert.are.same({ "TorpedoLauncher", 40, 300 }, { torpedo.type, torpedo.damages[0], torpedo.range })
+		assert.are.same({ ship = true }, ships)
+	end)
+
+	-- So that a strength from damage and health leaves the numbers of the specs as they are.
+	it("have a health that goes with their threat by cost", function()
+		local ai = assert(game.ai)
+		local compared = 0
+		for unitDefID, def in ipairs(SimpleAISupport.BUILDER_DEFS) do
+			local value = ai.threat[unitDefID]
+			if value > 0 and not def.customParams.iscommander then
+				local weaponDef = game.env.WeaponDefs[def.weapons[1].weaponDef]
+				local power = math.sqrt(weaponDef.damages[0] / weaponDef.reload * def.health)
+				assert.is_near(value * math.sqrt(2.5), power, 0.001, def.name)
+				compared = compared + 1
+			end
+		end
+		assert.is_true(compared > 5)
+	end)
+end)
+
+describe("The allies of SimpleAI's spec world", function()
+	local TEAM, ENEMY, ALLY, HUMAN = 0, 1, 2, 3
+	local CONSTRUCTOR_ID, FACTORY_ID = 1, 2
+	local Spring, game ---@type table, SimpleAISpecGame
+
+	-- A constructor of the first team, and a factory of a human that is not finished.
+	local function load(modOptions)
+		game = SimpleAISupport.load({
+			teams = { [TEAM] = "SimpleAI", [ENEMY] = "", [ALLY] = "SimpleAI", [HUMAN] = "" },
+			allyTeams = { [TEAM] = 0, [ENEMY] = 1, [ALLY] = 0, [HUMAN] = 0 },
+			teamDials = { [ALLY] = { slip = 0.5 } },
+			modOptions = modOptions,
+			unitDefs = SimpleAISupport.ADVANCED_DEFS,
+			units = {
+				[CONSTRUCTOR_ID] = { defID = SimpleAISupport.CONSTRUCTOR, team = TEAM, x = 1000, z = 1000 },
+				[FACTORY_ID] = {
+					defID = SimpleAISupport.ADVANCED_FACTORY,
+					team = HUMAN,
+					x = 2000,
+					z = 1000,
+					isBeingBuilt = true,
+					progress = 0.4,
+				},
+			},
+		})
+		game.gadget:Initialize()
+		game.run(0, 0) -- it counts the units
+		Spring = game.env.Spring
+	end
+
+	before_each(function()
+		load()
+	end)
+
+	it("send each other metal, as far as they have it", function()
+		game.resources[TEAM].metal.stock = 40
+		Spring.ShareTeamResource(TEAM, ALLY, "metal", 25)
+		Spring.ShareTeamResource(TEAM, ALLY, "metal", 25)
+		local giver, taker = game.resources[TEAM].metal, game.resources[ALLY].metal
+		assert.are.same({ 0, 40, 540, 40, 0 }, { giver.stock, giver.sent, taker.stock, taker.received, taker.wasted })
+		assert.are.same({ from = TEAM, to = ALLY, resource = "metal", amount = 25, frame = 0 }, game.transfers[1])
+		assert.are.equal(15, assert(game.transfers[2]).amount)
+		assert.are.same({ 0, 0, 0, 0, 40 }, { Spring.GetTeamResourceStats(TEAM, "metal") })
+		assert.are.equal(40, (select(4, Spring.GetTeamResourceStats(ALLY, "metal"))))
+	end)
+
+	it("lose what the other one has no storage for", function()
+		game.resources[HUMAN].energy.stock = 900
+		Spring.ShareTeamResource(TEAM, HUMAN, "energy", 250)
+		local taker = game.resources[HUMAN].energy
+		assert.are.same({ 1000, 250, 150 }, { taker.stock, taker.received, taker.wasted })
+	end)
+
+	it("give nothing to an enemy, to themselves or to the dead", function()
+		game.deadTeams[ALLY] = true
+		for _, receiver in ipairs({ TEAM, ENEMY, ALLY }) do
+			assert.has_error(function()
+				Spring.ShareTeamResource(TEAM, receiver, "metal", 1)
+			end)
+		end
+		assert.are.same({}, game.transfers)
+	end)
+
+	it("pay with what they have only", function()
+		assert.is_false(Spring.UseTeamResource(TEAM, "metal", 501))
+		assert.is_true(Spring.UseTeamResource(TEAM, "metal", 100))
+		assert.are.same({ 400, 100 }, { game.resources[TEAM].metal.stock, game.resources[TEAM].metal.spent })
+	end)
+
+	it("give each other units, which SimpleAI then counts and stops", function()
+		local ai = assert(game.ai)
+		assert.are.same({ 1, 0 }, { ai.teams[TEAM].constructors, ai.teams[ALLY].constructors })
+		assert.is_true(Spring.TransferUnit(CONSTRUCTOR_ID, ALLY))
+		assert.are.equal(ALLY, Spring.GetUnitTeam(CONSTRUCTOR_ID))
+		assert.are.same({ 0, 1 }, { ai.teams[TEAM].constructors, ai.teams[ALLY].constructors })
+		assert.are.same({ { from = TEAM, to = ALLY, unitID = CONSTRUCTOR_ID, frame = 0 } }, game.transfers)
+		assert.are.equal(0, Spring.GetUnitCommandCount(CONSTRUCTOR_ID))
+		assert.is_true(Spring.TransferUnit(CONSTRUCTOR_ID, HUMAN))
+		assert.are.equal(0, ai.teams[ALLY].constructors)
+		assert.has_error(function()
+			Spring.TransferUnit(CONSTRUCTOR_ID, ENEMY)
+		end)
+	end)
+
+	it("keep a unit when the game refuses that", function()
+		game.refusesTransfer = function(unitID, from, to)
+			return unitID == CONSTRUCTOR_ID and from == TEAM and to == HUMAN
+		end
+		assert.is_false(Spring.TransferUnit(CONSTRUCTOR_ID, HUMAN))
+		assert.are.equal(TEAM, Spring.GetUnitTeam(CONSTRUCTOR_ID))
+		assert.is_true(Spring.TransferUnit(CONSTRUCTOR_ID, ALLY))
+		load({ disable_unit_sharing = true })
+		assert.is_false(Spring.TransferUnit(CONSTRUCTOR_ID, ALLY))
+		assert.are.same({}, game.transfers)
+	end)
+
+	it("cannot build with a builder that they got under the easy tax", function()
+		load({ easytax = true })
+		assert.is_true(Spring.TransferUnit(CONSTRUCTOR_ID, ALLY))
+		assert.are.equal(900, game.units[CONSTRUCTOR_ID].cannotBuildUntil)
+		assert.is_false(Spring.TransferUnit(FACTORY_ID, ALLY)) -- not finished
+	end)
+
+	it("have the options of the game for sharing, without a tax by default", function()
+		local options = Spring.GetModOptions()
+		local values = { options.tax_resource_sharing_amount, options.easytax, options.disable_unit_sharing }
+		assert.are.same({ 0, false, false }, values)
+		load({ tax_resource_sharing_amount = 0.3 })
+		assert.are.equal(0.3, Spring.GetModOptions().tax_resource_sharing_amount)
+	end)
+
+	it("show how far the buildings of a human are", function()
+		assert.are.same({ FACTORY_ID }, Spring.GetTeamUnits(HUMAN))
+		assert.are.same({ true, 0.4 }, { Spring.GetUnitIsBeingBuilt(FACTORY_ID) })
+		game.units[FACTORY_ID].progress = 0.6
+		assert.are.equal(0.6, (select(2, Spring.GetUnitIsBeingBuilt(FACTORY_ID))))
+		game.finish(FACTORY_ID)
+		assert.are.same({ false, 1 }, { Spring.GetUnitIsBeingBuilt(FACTORY_ID) })
+	end)
+
+	it("have dials of their own and come in the order of the setup", function()
+		local ai = assert(game.ai)
+		assert.are.same({ 0.1, 0.5 }, { ai.levelOf[TEAM].slip, ai.levelOf[ALLY].slip })
+		local teams = { [0] = "SimpleAI", [1] = "SimpleAI", [2] = "SimpleAI" }
+		local listed = SimpleAISupport.load({ teams = teams, teamOrder = { 2, 0, 1 } })
+		assert.are.same({ 2, 0, 1 }, assert(listed.ai).SimpleAITeamIDs)
+	end)
 end)

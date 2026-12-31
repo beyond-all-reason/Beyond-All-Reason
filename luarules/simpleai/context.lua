@@ -54,7 +54,10 @@ return function(allyTeamOf)
 	---@field JoinView fun(teamID: integer)
 	---@field LeaveView fun(teamID: integer)
 	---@field StepScan fun(frame: integer)
+	---@field KnownAround fun(teamID: integer, x: number, z: number): number, number the two parts of ThreatAt: of units, of buildings
+	---@field KnownWithin fun(teamID: integer, x: number, z: number, radius: number): number threat of all cells with their centre in the circle
 	--- targets.lua
+	---@field WayAround fun(teamID: integer, kind: SimpleAIGround, fromX: number, fromZ: number, x: number, z: number): SimpleAIPlace? past which a march avoids known turrets, nil = straight on
 	---@field GroundOf fun(unitDefID: integer): SimpleAIGround on which the type can go
 	---@field IsReachable fun(kind: SimpleAIGround, fromX: number, fromZ: number, x: number, z: number): boolean
 	---@field BestTarget fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, force: number, odds: number): number?, number?, integer? x, z, cell
@@ -108,6 +111,7 @@ return function(allyTeamOf)
 	---@field GunPost fun(teamID: integer, unitID: integer, frontGun: integer?, cheapGun: integer?): SimpleAIPost? for a builder with these gun turrets
 	---@field ClosePost fun(post: SimpleAIPlace|SimpleAIPost) no builder looks for a place there for a while
 	---@field RadarPost fun(teamID: integer, unitID: integer, isIdle: boolean?): number?, number? x, z where the builder should build a radar
+	---@field UncoveredCount fun(teamID: integer): integer how many things without a radar near them its last look found
 	---@field Fits fun(unitDefID: integer, x: number, z: number, facing: integer): boolean, boolean? for the engine and not on a wreck; is only a wreck in the way
 	--- front.lua
 	---@field IsFieldOpen fun(teamID: integer, x: number, z: number): boolean may its builders go to wrecks there
@@ -119,6 +123,16 @@ return function(allyTeamOf)
 	---@field AvoidField fun(unitID: integer) the one that it has claimed
 	---@field FieldMetal fun(teamID: integer): number its share of what its resurrection bots may go to
 	---@field VisitResurrector fun(unitID: integer, unitDefID: integer, teamID: integer)
+	--- cooperation.lua
+	---@field Cooperate fun(teamID: integer) at the start of its turn: renews the plan of its side and pays its share
+	---@field LeaveCooperation fun(teamID: integer) of a team that is released
+	---@field AdvancedTeamOf fun(teamID: integer): integer? the team that builds the T2 factory for it, which can be itself; nil without a plan
+	---@field MayOrderArmy fun(teamID: integer): boolean do its factories make army units, or does it save for T2
+	---@field IsFunding fun(teamID: integer): boolean does it pay for the T2 factory of an ally
+	---@field ReceivedIncome fun(teamID: integer): number the part of its metalIncome that funding allies send
+	---@field HasAdvanced fun(teamID: integer): boolean has any team, also a human one, a T2 constructor or a T2 factory more than half built
+	---@field NextReceiver fun(teamID: integer): integer? the ally that gets the next T2 constructor of this team, nil = it keeps that one
+	---@field HandOver fun(unitID: integer, unitDefID: integer, teamID: integer): boolean is an idle T2 constructor given away, or on its way to that ally
 	--- economy.lua
 	---@field DgunEnergy fun(teamID: integer): number what the team should have in stock for the d-gun of its commander
 	---@field MendersWanted fun(teamID: integer): integer units that should do nothing but repair
@@ -172,6 +186,7 @@ return function(allyTeamOf)
 		needsCount = {}, ---@type table<integer, true?> true for new teams, whose units the next frame counts
 		commanderHome = {}, ---@type table<integer, { x: number, z: number }> where its commanders are at home
 		commanderStart = {}, ---@type table<integer, { x: number, z: number }> its first home
+		advancedPlans = {}, ---@type table<integer, SimpleAIAdvancedPlan?> by allyTeamID, how the teams of a side get to T2 together
 
 		-- What the sides know (sight.lua, targets.lua) and where the armies go (army.lua). Threat is strength in metal.
 		CELLS = {
@@ -246,7 +261,8 @@ return function(allyTeamOf)
 		isSupport = {}, -- unarmed army units, which stay with the team's buildings
 		cloaksWhenFinished = {},
 		dgunImmune = {},
-		maxWeaponRange = {},
+		maxWeaponRange = {}, ---@type table<integer, number> of its longest weapon, whatever that hits
+		groundRange = {}, ---@type table<integer, number> of what it fights on the ground with
 		buildDistance = {},
 		minGroundHeight = {}, -- lowest ground it can stand on
 		maxGroundHeight = {},
@@ -288,6 +304,7 @@ return function(allyTeamOf)
 		extractorEnergy = {}, ---@type table<integer, number?> by unitDefID, per second that an extractor needs, else nil
 		isTurret = {}, ---@type table<integer, true?> by unitDefID, neither those against aircraft nor silos and shields
 		isRadar = {}, ---@type table<integer, true?> by unitDefID, buildings
+		isAdvancedRadar = {}, ---@type table<integer, true?> those of them of tech level 2 or higher
 	}
 	for _, allyTeamID in pairs(allyTeamOf) do
 		ai.claims[allyTeamID], ai.danger[allyTeamID] = {}, {}

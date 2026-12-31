@@ -1,21 +1,11 @@
--- The unit classes of luarules/simpleai/defs.lua, and what luarules/simpleai/economy.lua orders in factories and which
--- factory it adds
+-- What luarules/simpleai/economy.lua orders in factories and which factory it adds
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 local SpecEnv = VFS.Include("spec/support/spec_env.lua")
 
-local GUN, TASER, INTERCEPTOR = 1, 2, 3
-local DRONES, HARMLESS = 4, 5
-local WEAPON_DEFS = {
-	{ range = 300, interceptor = 0 },
-	{ range = 300, interceptor = 0, paralyzer = true },
-	{ interceptor = 1 },
-	{ range = 1200, interceptor = 0, damages = { [0] = 1 }, customParams = { carried_unit = "drone" } },
-	{ range = 1280, interceptor = 0, damages = { [0] = 1 } },
-} ---@type table<string, any>[]
-for _, weaponDef in ipairs(WEAPON_DEFS) do
-	weaponDef.damages, weaponDef.customParams = weaponDef.damages or { [0] = 100 }, weaponDef.customParams or {}
-end
+local weapon = SimpleAISupport.weapon
+local GUN, AA_GUN = SimpleAISupport.WEAPONS.GUN, SimpleAISupport.WEAPONS.AA_GUN
+local TASER, BLAST = { weapon({ paralyzer = true }) }, { weapon({ range = 10 }) }
 
 local COMMANDER, CONSTRUCTOR, BOT_LAB, VEHICLE_PLANT, AIR_PLANT, HOVER_PLANT, SHIPYARD = 1, 2, 3, 4, 5, 6, 7
 local PEEWEE, ROCKO, HAMMER, WARRIOR, RECTOR, ANTI_AIR = 11, 12, 13, 14, 15, 16
@@ -63,7 +53,8 @@ end
 
 local function armed(metalCost, fields)
 	local def = unitDef(fields or {})
-	def.metalCost, def.weapons = metalCost, def.weapons[1] and def.weapons or { { weaponDef = GUN } }
+	def.metalCost, def.weapons = metalCost, def.weapons[1] and def.weapons or GUN
+	def.maxWeaponRange = def.weapons == BLAST and 10 or 300
 	return def
 end
 
@@ -82,24 +73,24 @@ end
 local LAND_FACTORIES = { BOT_LAB, VEHICLE_PLANT }
 local EVERY_FACTORY = { AIR_PLANT, HOVER_PLANT, SHIPYARD, VEHICLE_PLANT, BOT_LAB, ADVANCED_LAB, GANTRY }
 
--- The costs of the army units are those of Armada's bot lab.
+-- The costs of the army units are those of Armada's bot lab. Every constructor builds two factories, one of which makes it.
 local UNIT_DEFS = {
 	[COMMANDER] = builder(2500, EVERY_FACTORY, { customParams = { iscommander = true } }),
 	[CONSTRUCTOR] = builder(110, LAND_FACTORIES),
-	[ENGINEER] = builder(60, { BOT_LAB }),
-	[AIR_CONSTRUCTOR] = builder(120, LAND_FACTORIES, { canFly = true }),
-	[HOVER_CONSTRUCTOR] = builder(120, LAND_FACTORIES, { modCategories = { notsub = true, hover = true } }),
+	[ENGINEER] = builder(60, { GANTRY }),
+	[AIR_CONSTRUCTOR] = builder(120, { AIR_PLANT, BOT_LAB }, { canFly = true }),
+	[HOVER_CONSTRUCTOR] = builder(120, { HOVER_PLANT, BOT_LAB }, { modCategories = { notsub = true, hover = true } }),
 	[PEEWEE] = armed(75),
 	[ROCKO] = armed(120),
 	[HAMMER] = armed(130),
 	[WARRIOR] = armed(270),
 	[RECTOR] = unitDef({ canResurrect = true, isBuilder = true }),
-	[ANTI_AIR] = armed(125, { customParams = { unitgroup = "aa" } }),
+	[ANTI_AIR] = armed(125, { weapons = AA_GUN, customParams = { unitgroup = "aa" } }),
 	[JAMMER] = unitDef({}),
 	[SPY] = armed(100, { isBuilder = true }),
-	[BOMB] = armed(100, { customParams = { unitgroup = "explo" } }),
+	[BOMB] = armed(100, { weapons = BLAST, customParams = { unitgroup = "explo" } }),
 	[SCOUT] = armed(21, { modCategories = { notsub = true, groundscout = true } }),
-	[STUNNER] = armed(100, { weapons = { { weaponDef = TASER } } }),
+	[STUNNER] = armed(100, { weapons = TASER }),
 	[BOT_LAB] = factory(500, {
 		ENGINEER, -- cheaper than the constructor
 		CONSTRUCTOR,
@@ -160,8 +151,7 @@ local function newWorld(setup)
 		dials = setup.dials or { menders = 0 },
 		spring = {
 			GetGroundExtremes = function()
-				local lowest = setup.isDry and 10 or -100
-				return lowest, 100, lowest, 100
+				return -100, 100, -100, 100
 			end,
 			GetTeamResources = function(_, resource)
 				return world[resource] * 1000, 1000, 0, world.income
@@ -188,7 +178,7 @@ local function newWorld(setup)
 		},
 	})
 	local env, ai = game.env, assert(game.ai)
-	env.UnitDefs, env.WeaponDefs = setup.unitDefs or UNIT_DEFS, WEAPON_DEFS
+	env.UnitDefs = setup.unitDefs or UNIT_DEFS
 	env.Game.mapSizeX, env.Game.mapSizeZ = 8192, 8192
 	env.GG.BuildBlocking = {
 		IsUnitBlocked = function(unitDefID)
@@ -241,92 +231,6 @@ end
 local function add(world, unitDefID, count)
 	world.ai.CountUnit(unitDefID, 0, count or 1)
 end
-
-describe("SimpleAI's unit classes", function()
-	local function classOf(def, isDry)
-		return newWorld({ unitDefs = { [1] = def }, isDry = isDry }).ai.unitClass[1]
-	end
-	local SCOUTING = { notsub = true, groundscout = true }
-
-	for name, case in pairs({
-		["armed units are army"] = { armed(100), "army" },
-		["units that resurrect"] = { unitDef({ canResurrect = true }), "resurrector" },
-		["units that resurrect, whatever else they are"] = {
-			armed(100, { canResurrect = true, isBuilder = true, modCategories = SCOUTING }),
-			"resurrector",
-		},
-		["units without weapons are none"] = { unitDef({}) },
-		["units that only shoot missiles down are none"] = { armed(100, { weapons = { { weaponDef = INTERCEPTOR } } }) },
-		["units that only paralyze are none"] = { armed(100, { weapons = { { weaponDef = TASER } } }) },
-		["units that also paralyze are army"] = {
-			armed(100, { weapons = { { weaponDef = TASER }, { weaponDef = GUN } } }),
-			"army",
-		},
-		["units that do no damage, such as Juno bombers, are none"] = {
-			armed(100, { weapons = { { weaponDef = HARMLESS } } }),
-		},
-		["units with a harmless second weapon are army"] = {
-			armed(100, { weapons = { { weaponDef = GUN }, { weaponDef = HARMLESS } } }),
-			"army",
-		},
-		["carriers of armed drones are army"] = { armed(100, { weapons = { { weaponDef = DRONES } } }), "army" },
-		["carriers that also shoot missiles down are none"] = {
-			armed(100, { weapons = { { weaponDef = INTERCEPTOR }, { weaponDef = DRONES } } }),
-		},
-		["armed builders such as spies are none"] = { armed(100, { isBuilder = true }) },
-		["scouts are none"] = { armed(100, { modCategories = SCOUTING }) },
-		["crawling bombs are none"] = { armed(100, { customParams = { unitgroup = "explo" } }) },
-		["anti-air units"] = { armed(100, { customParams = { unitgroup = "aa" } }), "antiAir" },
-		["anti-air units that do no damage to others"] = {
-			armed(100, { weapons = { { weaponDef = HARMLESS } }, customParams = { unitgroup = "aa" } }),
-			"antiAir",
-		},
-		["scouts against aircraft are none"] = {
-			armed(100, { customParams = { unitgroup = "aa" }, modCategories = SCOUTING }),
-		},
-		["submarines are none on a dry map"] = {
-			armed(100, { customParams = { unitgroup = "sub" } }),
-			isDry = true,
-		},
-		["submarines are army on a map with water"] = {
-			armed(100, { customParams = { unitgroup = "sub" } }),
-			"army",
-		},
-	}) do
-		it("follow from the unit's fields: " .. name, function()
-			assert.are.equal(case[2], classOf(case[1], case.isDry))
-		end)
-	end
-
-	it("count builders of two or more types of factories as constructors, and factories make the cheapest", function()
-		local defs = table.shallowCopy(UNIT_DEFS)
-		defs[30] = builder(90, LAND_FACTORIES)
-		defs[BOT_LAB] = factory(500, { CONSTRUCTOR, ENGINEER, 30 })
-		local ai = newWorld({ unitDefs = defs }).ai
-		assert.is_nil(ai.isConstructor[ENGINEER])
-		assert.is_true(ai.isConstructor[CONSTRUCTOR])
-		assert.are.equal(30, ai.constructorOf[BOT_LAB])
-		assert.are.equal(CONSTRUCTOR, ai.constructorOf[VEHICLE_PLANT])
-	end)
-
-	it("give factories the kind of their constructor", function()
-		local kinds = newWorld().ai.factoryKind
-		assert.are.same({
-			[BOT_LAB] = "land",
-			[VEHICLE_PLANT] = "land",
-			[ADVANCED_LAB] = "land",
-			[AIR_PLANT] = "air",
-			[HOVER_PLANT] = "hover",
-			[SHIPYARD] = "water",
-			[GANTRY] = "none",
-		}, kinds)
-	end)
-
-	it("value units by their energy when that is worth more than their metal", function()
-		local defs = { [1] = unitDef({ metalCost = 100, energyCost = 2400 }), [2] = unitDef({ energyCost = 600 }) }
-		assert.are.same({ 200, 100 }, newWorld({ unitDefs = defs }).ai.buildValue)
-	end)
-end)
 
 describe("SimpleAI's constructors", function()
 	it("are the first two units of a factory", function()
@@ -884,10 +788,12 @@ end)
 
 -- Constructors can build the advanced lab, a hover plant and an aircraft plant, which all are cheap enough by the income.
 describe("SimpleAI's first advanced factory", function()
-	local ADVANCED_CONSTRUCTOR = 27
+	local ADVANCED_CONSTRUCTOR, ADVANCED_MEX = 27, 28
 	local ADVANCED_DEFS = table.shallowCopy(UNIT_DEFS)
 	ADVANCED_DEFS[CONSTRUCTOR] = builder(110, EVERY_FACTORY)
-	ADVANCED_DEFS[ADVANCED_CONSTRUCTOR] = builder(430, EVERY_FACTORY, { customParams = { techlevel = "2" } })
+	ADVANCED_DEFS[ADVANCED_MEX] = unitDef({ isImmobile = true, isBuilding = true, speed = 0, extractsMetal = 0.004 })
+	local advancedOptions = { ADVANCED_MEX, unpack(EVERY_FACTORY) }
+	ADVANCED_DEFS[ADVANCED_CONSTRUCTOR] = builder(430, advancedOptions, { customParams = { techlevel = "2" } })
 	local labFields = { energyCost = 2500, customParams = { techlevel = "2" } }
 	ADVANCED_DEFS[ADVANCED_LAB] = factory(2600, { ADVANCED_CONSTRUCTOR, WARRIOR }, labFields)
 

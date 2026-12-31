@@ -466,7 +466,9 @@ describe("SimpleAI's army", function()
 			local unitDefs = table.shallowCopy(SimpleAISupport.UNIT_DEFS)
 			for defID, metalCost in pairs({ [20] = 210, [21] = 110, [22] = 90, [23] = 900, [24] = 100 }) do
 				local fields = { speed = 60, metalCost = metalCost, weapons = { { weaponDef = 1 } } }
-				fields.customParams = { unitgroup = defID == 24 and "aa" or nil }
+				if defID == 24 then
+					fields.weapons, fields.customParams = SimpleAISupport.WEAPONS.AA_GUN, { unitgroup = "aa" }
+				end
 				unitDefs[defID] = SimpleAISupport.unitDef("unit" .. defID, fields)
 			end
 			for name, case in pairs({
@@ -1404,7 +1406,8 @@ describe("SimpleAI's army", function()
 
 		it("that is armed and on the ground", function()
 			local unitDefs = table.shallowCopy(SimpleAISupport.UNIT_DEFS)
-			local antiAir = { speed = 60, weapons = { { weaponDef = 1 } }, customParams = { unitgroup = "aa" } }
+			local AA_GUN = SimpleAISupport.WEAPONS.AA_GUN
+			local antiAir = { speed = 60, weapons = AA_GUN, customParams = { unitgroup = "aa" } }
 			unitDefs[20] = SimpleAISupport.unitDef("anti-air", antiAir)
 			loadGuards(5, { unitDefs = unitDefs })
 			add(6, PLANE, 3000)

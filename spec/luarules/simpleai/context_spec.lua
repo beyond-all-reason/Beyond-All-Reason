@@ -18,6 +18,7 @@ local ALL_FILES = {
 	"places.lua",
 	"front.lua",
 	"wrecks.lua",
+	"cooperation.lua",
 	"economy.lua",
 	"adoption.lua",
 }
@@ -431,15 +432,16 @@ describe("SimpleAI's buildings", function()
 	end
 
 	local WEAPONS = SimpleAISupport.WEAPONS
+	local AA_SILO = { SimpleAISupport.weapon({ range = 2000, stockpile = true }, { vtol = true }) }
 	for name, case in pairs({
 		["a gun is a turret"] = { { weapons = WEAPONS.GUN }, "turret" },
 		["a gun with a radar is a turret"] = { { weapons = WEAPONS.GUN, radarDistance = 1500 }, "turret" },
 		["a gun against aircraft is none"] = {
-			{ weapons = WEAPONS.GUN, customParams = { unitgroup = "aa" } },
+			{ weapons = WEAPONS.AA_GUN, customParams = { unitgroup = "aa" } },
 			"antiAir",
 		},
 		["missiles in stock against aircraft count as well"] = {
-			{ weapons = WEAPONS.SILO, customParams = { unitgroup = "aa" } },
+			{ weapons = AA_SILO, customParams = { unitgroup = "aa" } },
 			"antiAir",
 		},
 		["a silo is no turret"] = { { weapons = WEAPONS.SILO }, false },

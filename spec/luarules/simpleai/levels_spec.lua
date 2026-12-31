@@ -79,6 +79,15 @@ describe("SimpleAI's levels", function()
 		moveState = { 2, 2, 1 },
 		flank = { 0, 0, 1 },
 		regroup = { 0, 1, 1 },
+		contact = { 0, 0, 0 },
+		leave = { 0, 0, 0 },
+		route = { 0, 0, 0 },
+		fallback = { 0, 0, 0 },
+		marginMobile = { 0, 0.9, 1 },
+		marginFixed = { 0, 0.9, 1 },
+		guard = { 0, 0, 0 },
+		fund = { 0, 0, 0 },
+		gift = { 0, 0, 0 },
 	}) do
 		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
 			local rows = loadTeam("SimpleAI").LEVELS

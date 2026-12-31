@@ -119,6 +119,20 @@ return function(ai)
 		return tonumber(unitDef.customParams.techlevel) or 1
 	end
 
+	-- What a type counts for in a fight, in metal of army units: ai.threat, for all of SimpleAI.
+	-- Round 5, open: from its cost alone.
+	local function StrengthOf(unitDef)
+		local cost, range, isFixture = unitDef.metalCost, unitDef.maxWeaponRange, unitDef.isImmobile
+		if unitDef.customParams.iscommander then
+			return COMMANDER_THREAT + math.max(cost - COMMANDER_COST, 0)
+		elseif AIR_ONLY[unitDef.customParams.unitgroup] or range <= GUN_RANGE.LEAST then
+			return 0
+		elseif isFixture and range > GUN_RANGE.MOST then
+			return 0
+		end
+		return isFixture and math.max(math.min(2 * cost, MAX_DOUBLED_THREAT), cost * HEAVY_TURRET_SHARE) or cost
+	end
+
 	-- After the type is known. Around a block it leaves room for large vehicles, and more where the blast of a converter ends.
 	local function SetBlock(unitDefID, unitDef)
 		local isConverter = SimpleConverterDefs[unitDefID] -- those of T2 cost too much
@@ -137,6 +151,7 @@ return function(ai)
 		metalCost[unitDefID], energyCost[unitDefID] = unitDef.metalCost, unitDef.energyCost
 		buildValue[unitDefID] = math.max(unitDef.metalCost, unitDef.energyCost / ENERGY_PER_METAL)
 		maxWeaponRange[unitDefID] = unitDef.maxWeaponRange
+		ai.groundRange[unitDefID] = unitDef.maxWeaponRange -- Round 5, open: the same for now
 		ai.standBack[unitDefID] = math.clamp(unitDef.maxWeaponRange - STAND_BACK.FRONT_RANGE, 0, STAND_BACK.MOST)
 		ai.speedOf[unitDefID] = unitDef.speed
 		buildDistance[unitDefID] = unitDef.buildDistance
@@ -169,21 +184,17 @@ return function(ai)
 			cloaksWhenFinished[unitDefID] = true
 		end
 
-		local cost, range, isFixture = unitDef.metalCost, unitDef.maxWeaponRange, unitDef.isImmobile
+		local cost, isFixture = unitDef.metalCost, unitDef.isImmobile
 		local unitGroup = unitDef.customParams.unitgroup ---@type string?
 		local isWall = unitDef.modCategories.object or unitDef.customParams.objectify
-		threat[unitDefID], targetWorth[unitDefID] = 0, isFixture and not isWall and cost or 0
+		threat[unitDefID], targetWorth[unitDefID] = StrengthOf(unitDef), isFixture and not isWall and cost or 0
 		isFixed[unitDefID] = isFixture or nil
 		if isFixture then
 			ai.fixedSize[unitDefID] = { x = unitDef.xsize * 8, z = unitDef.zsize * 8 }
 			ai.gapOf[unitDefID] = GapOf(unitDef)
 		end
 		if unitDef.customParams.iscommander then
-			threat[unitDefID] = COMMANDER_THREAT + math.max(cost - COMMANDER_COST, 0)
 			targetWorth[unitDefID] = WORTH_FACTOR * cost
-		elseif not AIR_ONLY[unitGroup] and range > GUN_RANGE.LEAST and (range <= GUN_RANGE.MOST or not isFixture) then
-			local turretThreat = math.max(math.min(2 * cost, MAX_DOUBLED_THREAT), cost * HEAVY_TURRET_SHARE)
-			threat[unitDefID] = isFixture and turretThreat or cost
 		end
 		if unitDef.isFactory then
 			targetWorth[unitDefID] = WORTH_FACTOR * targetWorth[unitDefID]
@@ -304,6 +315,7 @@ return function(ai)
 				isRadar[unitDefID] = unitDef.radarDistance >= RADAR_RANGE or nil
 				-- Others hold much less than they cost.
 				local isPlain = TechLevelOf(unitDef) < 2 or nil
+				ai.isAdvancedRadar[unitDefID] = not isPlain and isRadar[unitDefID] or nil
 				if unitDef.energyStorage > unitDef.energyCost then
 					energyStorageOf[unitDefID], isPlainStorage[unitDefID] = unitDef.energyStorage, isPlain
 				elseif unitDef.metalStorage > unitDef.metalCost then

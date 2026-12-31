@@ -46,6 +46,7 @@ return function(ai)
 	---@field fixed number[] threat of the buildings
 	---@field worth number[] worth of the buildings
 	---@field extractors number[] how many of them are extractors
+	---@field turretRange number[] Round 5, open: the longest ai.groundRange of its turrets of a known type, 0 for now
 	---@field x number[] place of the building with the most worth, while fixed + worth > 0
 	---@field z number[]
 	---@field lookedAt number[] start of the last scan that had it in sight, see IsInSight; -math.huge = never
@@ -110,6 +111,32 @@ return function(ai)
 		return AreaThreat(view, cell), view.mobile[cell] + view.fixed[cell]
 	end
 
+	-- Round 5, open: nobody calls it yet.
+	function ai.KnownAround(teamID, x, z)
+		local view = viewOf[teamID]
+		local mobile, fixed, columns = 0, 0, CELLS.COLUMNS ---@type number, number, integer
+		local cell = CellAt(x, z)
+		local column = (cell - 1) % columns
+		for rowStart = cell - columns, cell + columns, columns do
+			for other = rowStart - (column > 0 and 1 or 0), rowStart + (column < columns - 1 and 1 or 0) do
+				mobile, fixed = mobile + (view.mobile[other] or 0), fixed + (view.fixed[other] or 0)
+			end
+		end
+		return mobile, fixed
+	end
+
+	-- Round 5, open: nobody calls it yet.
+	function ai.KnownWithin(teamID, x, z, radius)
+		local view, threat = viewOf[teamID], 0 ---@type any, number
+		for _, cell in ipairs(view.known) do
+			local cellX, cellZ = CellCentre(cell)
+			if math.distance2d(x, z, cellX, cellZ) <= radius then
+				threat = threat + view.mobile[cell] + view.fixed[cell]
+			end
+		end
+		return threat
+	end
+
 	-- Call it after every change of what the view knows.
 	local function ListKnown(view)
 		local mobile, mobileWorth, fixed, worth = view.mobile, view.mobileWorth, view.fixed, view.worth
@@ -152,6 +179,7 @@ return function(ai)
 			mobileAt = PerCell(-math.huge),
 			lookedAt = PerCell(-math.huge),
 			extractors = PerCell(0),
+			turretRange = PerCell(0),
 			known = {},
 			knownThreat = {},
 			knownStrength = 0,

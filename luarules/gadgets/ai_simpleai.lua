@@ -120,6 +120,7 @@ require("luarules/simpleai/blocks")(ai)
 require("luarules/simpleai/places")(ai)
 require("luarules/simpleai/front")(ai)
 require("luarules/simpleai/wrecks")(ai)
+require("luarules/simpleai/cooperation")(ai)
 require("luarules/simpleai/economy")(ai)
 require("luarules/simpleai/adoption")(ai)
 

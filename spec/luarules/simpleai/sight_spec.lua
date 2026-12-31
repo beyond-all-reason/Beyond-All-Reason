@@ -136,6 +136,19 @@ describe("SimpleAI's sight", function()
 		assert.are.same({ 99, 11 }, { ai.ThreatAt(0, 600, 600) })
 		assert.are.same({ 44, 11 }, { ai.ThreatAt(0, 0, 0) })
 		assert.are.same({ 66, 11 }, { ai.ThreatAt(0, 8191, 600) })
+		assert.are.same({ 9, 90 }, { ai.KnownAround(0, 600, 600) })
+		assert.are.same({ 6, 60 }, { ai.KnownAround(0, 8191, 600) })
+	end)
+
+	it("adds up the strength of the cells with their centre in a circle", function()
+		local game = load({})
+		local ai = game.ai
+		SimpleAISupport.know(ai, CELL, { mobile = 100, fixed = 20 })
+		SimpleAISupport.know(ai, CELL + 1, { fixed = 3 })
+		for radius, expected in pairs({ [511] = 120, [512] = 123 }) do
+			assert.are.equal(expected, ai.KnownWithin(0, CENTRE, CENTRE, radius))
+		end
+		assert.are.equal(0, ai.KnownWithin(0, OTHER_CENTRE, OTHER_CENTRE, 1000))
 	end)
 end)
 

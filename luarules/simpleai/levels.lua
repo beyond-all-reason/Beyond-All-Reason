@@ -77,6 +77,25 @@ return function(ai)
 		flank = { easy = 0, normal = 0, hard = 1 },
 		-- 1 = members far from their wave do not count and come back, and lone units and small waves join one near them.
 		regroup = { easy = 0, normal = 1, hard = 1 },
+		-- Round 5, open: from here on no rule reads them yet.
+		-- 1 = a wave that meets enemies on its march attacks them there.
+		contact = { easy = 0, normal = 0, hard = 0 },
+		-- Strength of a wave for each strength known around it below which all of it leaves, 0 = never, only by `retreat`.
+		leave = { easy = 0, normal = 0, hard = 0 },
+		-- 1 = a wave marches around the range of known turrets.
+		route = { easy = 0, normal = 0, hard = 0 },
+		-- 1 = a wave that is beaten or has no target waits at the forward point of its team, 0 = it goes home.
+		fallback = { easy = 0, normal = 0, hard = 0 },
+		-- Strength that a wave needs for each strength of units and of buildings known at its target, 0 = any target.
+		marginMobile = { easy = 0, normal = 0.9, hard = 1 },
+		marginFixed = { easy = 0, normal = 0.9, hard = 1 },
+		-- 1 = a side that is far ahead keeps as much at home as is known near its base, 0 = a fixed share.
+		guard = { easy = 0, normal = 0, hard = 0 },
+		-- Share of its metal income that a team sends to the one that builds the first T2 factory of the side, 0 = none, and it
+		-- is never that one.
+		fund = { easy = 0, normal = 0, hard = 0 },
+		-- 1 = a team with a T2 factory gives a human ally without one a T2 constructor.
+		gift = { easy = 0, normal = 0, hard = 0 },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel

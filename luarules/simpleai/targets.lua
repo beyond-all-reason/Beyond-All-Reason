@@ -229,6 +229,11 @@ return function(ai)
 		return isAlongX and (dirX > 0 and 1 or 3) or (dirZ > 0 and 0 or 2), dirX, dirZ
 	end
 
+	-- Round 5, open: always straight on, and nobody calls it yet.
+	function ai.WayAround()
+		return nil
+	end
+
 	ai.IsReachable = IsReachable
 	ai.EnemyStarts = EnemyStarts
 end

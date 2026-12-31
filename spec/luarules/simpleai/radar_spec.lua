@@ -105,6 +105,13 @@ describe("SimpleAI's cover by radars", function()
 		game.remove(20, ENEMY)
 		assert.is_false(wantsRadar(game))
 	end)
+
+	it("is missing for as many as the last look found", function()
+		local game = newGame({ { MEX, 4000 }, { MEX, 5000 }, { MEX, 8000 }, { RADAR, 7900 } })
+		assert.are.equal(0, game.ai.UncoveredCount(TEAM))
+		assert.is_true(wantsRadar(game))
+		assert.are.same({ 2, 0 }, { game.ai.UncoveredCount(TEAM), game.ai.UncoveredCount(ALLY) })
+	end)
 end)
 
 describe("SimpleAI's next radar", function()

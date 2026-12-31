@@ -71,7 +71,49 @@ end
 -- Reads inside CallAsTeam know only what that team sees, as in the engine, and orders there are an error. Outside of it,
 -- reading a unit that no team of SimpleAI owns or has in sight is an error, unless one of the teams may see all.
 
----A unit def with the fields that defs.lua reads, for unit types of a spec's own.
+local WEAPON_DEFS = {} ---@type table<string, any>[]
+
+---An entry for the field weapons of a unit def, with a weapon def of its own: SimpleAISupport.weapon({ range = 900 }).
+---@param fields table<string, any>? of the weapon def; damage is a short form of damages
+---@param onlyTargets table<string, true>? the categories that it hits, all by default
+function SimpleAISupport.weapon(fields, onlyTargets)
+	local weaponDef = {
+		name = "weapon" .. #WEAPON_DEFS + 1,
+		type = "LaserCannon",
+		range = 300,
+		reload = 1,
+		salvoSize = 1,
+		projectiles = 1,
+		interceptor = 0,
+		stockpile = false,
+		manualFire = false,
+		paralyzer = false,
+		waterWeapon = false,
+		metalCost = 0,
+		energyCost = 0,
+		damageAreaOfEffect = 0,
+		damages = { [0] = 100 },
+		customParams = {},
+	}
+	for key, value in pairs(fields or {}) do
+		weaponDef[key] = value
+	end
+	weaponDef.damages = weaponDef.damage and { [0] = weaponDef.damage } or weaponDef.damages
+	WEAPON_DEFS[#WEAPON_DEFS + 1] = weaponDef
+	return { weaponDef = #WEAPON_DEFS, onlyTargets = onlyTargets or { all = true } }
+end
+
+local GUN = { SimpleAISupport.weapon() }
+local gunsByRange = { [300] = GUN } ---@type table<number, table[]>
+
+local function gunOfRange(range)
+	gunsByRange[range] = gunsByRange[range] or { SimpleAISupport.weapon({ range = range }) }
+	return gunsByRange[range]
+end
+
+---A unit def with the fields that defs.lua reads, for unit types of a spec's own. With a maxWeaponRange its GUN has that range.
+---An armed type gets a health for which the root of its health and the damage per second of one GUN is 1.58 times its
+---strength by cost: twice the cost up to 450, or a third of it, for one that cannot move, else the cost.
 function SimpleAISupport.unitDef(name, fields)
 	local def = {
 		name = name,
@@ -108,6 +150,12 @@ function SimpleAISupport.unitDef(name, fields)
 	def.canMove = def.speed > 0
 	def.isImmobile = def.speed == 0
 	def.maxWeaponRange = fields.maxWeaponRange or #def.weapons > 0 and 300 or 0
+	if #def.weapons > 0 then
+		local cost, isGun = def.metalCost, def.weapons[1].weaponDef == GUN[1].weaponDef
+		def.weapons = isGun and #def.weapons == 1 and gunOfRange(def.maxWeaponRange) or def.weapons
+		local strength = def.isImmobile and math.max(math.min(2 * cost, 450), cost / 3) or cost
+		def.health = fields.health or strength ^ 2 / 40
+	end
 	return def
 end
 
@@ -124,7 +172,15 @@ function SimpleAISupport.know(ai, cell, facts, teamID)
 	ai.ListKnown(view)
 end
 
-local GUN = { { weaponDef = 1 } }
+SimpleAISupport.WEAPONS = { -- lists for the field weapons of a unit def
+	GUN = GUN,
+	AA_GUN = { SimpleAISupport.weapon({}, { vtol = true }) },
+	SILO = { SimpleAISupport.weapon({ range = 2000, stockpile = true }) },
+	INTERCEPTOR = { SimpleAISupport.weapon({ range = 2000, interceptor = 1 }) },
+	SHIELD = { SimpleAISupport.weapon({ range = 10, type = "Shield" }) },
+	LONG_CANNON = { SimpleAISupport.weapon({ range = 4650 }) },
+}
+local AA_GUN = SimpleAISupport.WEAPONS.AA_GUN
 local AA = { unitgroup = "aa" }
 local HOVERS = { hover = true, notsub = true }
 local TYPES = {
@@ -136,7 +192,7 @@ local TYPES = {
 	{ "FACTORY", { isBuilding = true, isFactory = true, metalCost = 600, buildOptions = { 2, 3, 4 } } },
 	{ "MEX", { isBuilding = true, metalCost = 50, extractsMetal = 0.001 } },
 	{ "TURRET", { isBuilding = true, metalCost = 100, weapons = GUN } },
-	{ "AA_TURRET", { isBuilding = true, metalCost = 80, weapons = GUN, customParams = AA } },
+	{ "AA_TURRET", { isBuilding = true, metalCost = 80, weapons = AA_GUN, customParams = AA } },
 	{ "SHIP", { speed = 60, metalCost = 300, minWaterDepth = 10, maxWaterDepth = 10e6, weapons = GUN } },
 	{ "HOVER", { speed = 80, metalCost = 150, maxWaterDepth = 0, modCategories = HOVERS, weapons = GUN } },
 	{ "PLANE", { speed = 200, metalCost = 90, canFly = true, weapons = GUN } },
@@ -148,7 +204,6 @@ for unitDefID, entry in ipairs(TYPES) do
 	SimpleAISupport[entry[1]] = unitDefID
 	SimpleAISupport.UNIT_DEFS[unitDefID] = SimpleAISupport.unitDef(entry[1]:lower(), entry[2])
 end
-local WEAPON_DEFS = { { range = 300, reload = 1, interceptor = 0, stockpile = false } }
 
 ---@class SimpleAISpecWorldUnit
 ---@field defID integer
@@ -177,6 +232,7 @@ local WEAPON_DEFS = { { range = 300, reload = 1, interceptor = 0, stockpile = fa
 ---@field moveState integer? of its last order for it, else 2 = roam
 ---@field speedLimit number? elmos per second, of its last order for it
 ---@field rulesParams table<string, any>? "wantcloak" follows the orders for it and is 0 before
+---@field cannotBuildUntil integer? frame, of a builder that another team got with the option easytax
 
 -- The order queue of a unit ---------------------------------------------------------------------------------------------
 --
@@ -534,24 +590,16 @@ end
 --   game.add(2, { defID = ..., team = 0, x = 1200, z = 1000 }, 1)    -- builder 1 starts it
 --   game.units[1].commands = 0                     -- builder 1 is done
 --   game.remove(1, 1)                              -- team 1 kills it
-
-SimpleAISupport.WEAPONS = { GUN = GUN } -- lists for the field weapons of a unit def
-for name, fields in pairs({
-	SILO = { range = 2000, stockpile = true },
-	INTERCEPTOR = { range = 2000, interceptor = 1 },
-	SHIELD = { range = 10 },
-	LONG_CANNON = { range = 4650 },
-}) do
-	local weaponDef = { reload = 1, interceptor = 0, stockpile = false }
-	for key, value in pairs(fields) do
-		weaponDef[key] = value
-	end
-	WEAPON_DEFS[#WEAPON_DEFS + 1] = weaponDef
-	SimpleAISupport.WEAPONS[name] = { { weaponDef = #WEAPON_DEFS } }
-end
-for _, weaponDef in ipairs(WEAPON_DEFS) do
-	weaponDef.damages, weaponDef.customParams = { [0] = 100 }, {}
-end
+--
+-- Teams of one side can send each other resources and units, which game.transfers lists. As in the engine nothing of that
+-- asks for the tax of the game or looks at the storage of the receiver: what does not fit is lost, see `wasted`.
+--
+--   allyTeams = { [0] = 0, [1] = 1, [2] = 0 }, modOptions = { tax_resource_sharing_amount = 0.3 }    -- in the setup
+--   game.transfers[1]                              -- { from = 0, to = 2, resource = "metal", amount = 25, frame = 0 }
+--   game.transfers[2]                              -- { from = 0, to = 2, unitID = 7, frame = 15 }
+--   game.resources[2].metal.wasted                 -- 0
+--   game.refusesTransfer = true                    -- or function(unitID, fromTeam, toTeam) return ... end
+--   game.units[8] = { ..., team = 2, isBeingBuilt = true, progress = 0.6 }    -- a building of a human ally
 
 local EVERY_BUILDING = {}
 SimpleAISupport.BUILDER_DEFS = table.shallowCopy(SimpleAISupport.UNIT_DEFS)
@@ -627,7 +675,7 @@ ADVANCED_DEFS[SimpleAISupport.ADVANCED_CONSTRUCTOR].buildOptions = {
 SimpleAISupport.SQUAD_DEFS = table.shallowCopy(ADVANCED_DEFS)
 local SQUAD_DEFS = SimpleAISupport.SQUAD_DEFS
 for i, entry in ipairs({
-	{ "AA_TANK", { speed = 70, metalCost = 130, weapons = GUN, customParams = AA } },
+	{ "AA_TANK", { speed = 70, metalCost = 130, weapons = AA_GUN, customParams = AA } },
 	{ "RADAR_CAR", { speed = 50, metalCost = 120, radarDistance = 2200 } },
 	{ "JAMMER_CAR", { speed = 50, metalCost = 100, radarDistanceJam = 450 } },
 	{ "ROCKET_TANK", { speed = 50, metalCost = 150, weapons = GUN, maxWeaponRange = 500 } },
@@ -649,16 +697,35 @@ end
 
 ---Adds what the builder specs read and change to the game, and returns more functions of Spring.
 local function builderFunctions(setup, game, allyTeamOf)
-	game.blockedDefs, game.deadTeams = {}, {}
+	game.blockedDefs, game.deadTeams, game.transfers = {}, {}, {}
+	local function newEntry(income)
+		return { stock = 500, storage = 1000, income = income, spent = 0, sent = 0, received = 0, wasted = 0 }
+	end
 	game.resources = setmetatable({}, {
 		__index = function(resources, teamID)
-			resources[teamID] = {
-				metal = { stock = 500, storage = 1000, income = setup.income or 0, spent = 0 },
-				energy = { stock = 500, storage = 1000, income = 30, spent = 0 },
-			}
+			resources[teamID] = { metal = newEntry(setup.income or 0), energy = newEntry(30) }
 			return resources[teamID]
 		end,
 	})
+
+	-- The engine takes any amount between any teams, but the other side would get it for free.
+	local function checkGift(from, to)
+		assert(from ~= to and allyTeamOf(from) == allyTeamOf(to), "a gift to an enemy or to itself")
+		assert(not (game.deadTeams[from] or game.deadTeams[to]), "a gift of or to a dead team")
+	end
+
+	-- What the gadgets of the game say to a transfer, and the engine to one of a unit that is dying.
+	local function isRefused(unitID, unit, from, to)
+		local options, refuses = game.env.Spring.GetModOptions(), game.refusesTransfer
+		if type(refuses) == "function" then
+			refuses = refuses(unitID, from, to)
+		end
+		return refuses
+			or options.disable_unit_sharing
+			or (options.easytax and unit.isBeingBuilt)
+			or unit.dead
+			or game.deadTeams[to]
+	end
 
 	-- These two tell of units that nobody sees, too, so what is kept about the place of one may be dropped.
 	local function callFor(name, unitID, unit)
@@ -704,14 +771,60 @@ local function builderFunctions(setup, game, allyTeamOf)
 	return {
 		SetTeamResource = noGift,
 		AddTeamResource = noGift,
-		-- The stock stays as it is, so all that comes in is spent.
+		-- The stock stays as it is, so all that comes in is spent. The last number is the share slider of the team.
 		GetTeamResources = function(teamID, resource)
 			local entry = game.resources[teamID][resource]
-			return entry.stock, entry.storage, 0, entry.income, 0
+			return entry.stock, entry.storage, 0, entry.income, 0, resource == "metal" and 0.99 or 0.95
 		end,
+		-- used, produced, excess, received, sent
 		GetTeamResourceStats = function(teamID, resource)
 			local entry = game.resources[teamID][resource]
-			return entry.spent + entry.income * game.frame / 30, 0, 0, 0, 0
+			local used = entry.spent + entry.income * game.frame / 30
+			return used, 0, entry.wasted or 0, entry.received or 0, entry.sent or 0
+		end,
+		ShareTeamResource = function(from, to, resource, amount)
+			checkGift(from, to)
+			assert(amount >= 0, "takes from an ally")
+			local giver, taker = game.resources[from][resource], game.resources[to][resource]
+			amount = math.min(amount, giver.stock)
+			giver.stock, giver.sent = giver.stock - amount, (giver.sent or 0) + amount
+			local lost = math.max(taker.stock + amount - taker.storage, 0) ---@type number
+			taker.stock, taker.received = taker.stock + amount - lost, (taker.received or 0) + amount
+			taker.wasted = (taker.wasted or 0) + lost
+			local transfer = { from = from, to = to, resource = resource, amount = amount, frame = game.frame }
+			table.insert(game.transfers, transfer)
+		end,
+		-- Nothing when the team has less than that.
+		UseTeamResource = function(teamID, resource, amount)
+			local entry = game.resources[teamID][resource]
+			assert(amount >= 0, "a negative amount")
+			if entry.stock < amount then
+				return false
+			end
+			entry.stock, entry.spent = entry.stock - amount, entry.spent + amount
+			return true
+		end,
+		-- The unit keeps its orders, but a team of SimpleAI stops it in UnitGiven.
+		TransferUnit = function(unitID, to)
+			assert(not game.readTeam, "a transfer inside of Look")
+			local unit = assert(game.units[unitID], "a transfer of a unit that is gone")
+			local from = unit.team
+			assert(from ~= to and allyTeamOf(from) == allyTeamOf(to), "a unit for an enemy or for its own team")
+			if isRefused(unitID, unit, from, to) then
+				return false
+			end
+			callFor("MetaUnitRemoved", unitID, unit)
+			unit.team = to
+			table.insert(game.transfers, { from = from, to = to, unitID = unitID, frame = game.frame })
+			if game.env.Spring.GetModOptions().easytax and setup.unitDefs[unit.defID].isBuilder then
+				unit.cannotBuildUntil = game.frame + 900
+			end
+			callFor("MetaUnitAdded", unitID, unit)
+			game.gadget:UnitGiven(unitID, unit.defID, to, from)
+			return true
+		end,
+		AreTeamsAllied = function(teamID, otherID)
+			return allyTeamOf(teamID) == allyTeamOf(otherID)
 		end,
 		-- setup.incomeMultiplier by teamID, the bonus of the lobby: 1 = none.
 		GetTeamInfo = function(teamID, getTeamKeys)
@@ -1083,6 +1196,7 @@ end
 ---@field allyTeams table<integer, integer>? teamID -> allyTeamID, the teamID by default
 ---@field seesAll table<integer, boolean>? teamID -> instead of what the mod option says, also at an adoption
 ---@field dials table<string, number>? instead of those of every team's level, for values that no level has
+---@field teamDials table<integer, table<string, number>>? teamID -> the same for one team, after `dials`
 ---@field afterFile table<string, fun(ai: SimpleAIContext)>? "targets.lua" -> runs when it has loaded, to replace its functions
 ---@field unitDefs table<integer, table>? SimpleAISupport.UNIT_DEFS or a spec's own
 ---@field units table<integer, SimpleAISpecWorldUnit>?
@@ -1097,15 +1211,17 @@ end
 ---@field mapSizeZ number? of a map that is not a square, mapSize by default
 ---@field random (fun(low: integer, high: integer): integer)?
 ---@field teams table<integer, string|false> teamID -> its Lua AI, "" for a human, false for an AI on a player's machine
+---@field teamOrder integer[]? these teams in the order in which GetTeamList has them, any by default
 ---@field singlePlayer boolean?
 ---@field unsynced boolean?
 ---@field teamKeys table<integer, table<string, string>>? teamID -> keys of its start script section, unknown to the engine
----@field modOptions table<string, string|boolean>?
+---@field modOptions table<string, string|boolean|number>? those for sharing have their defaults: no tax, no limits
 ---@field spring table<string, function>? more functions of Spring, which SimpleAI takes into locals when it loads
 ---@field features table<integer, SimpleAISpecFeature>?
 ---@field featureDefs table<integer, table>? SimpleAISupport.FEATURE_DEFS by default
 ---@field isImpassableAt (fun(unitDefID: integer, x: number, z: number): boolean)? ground on which the unit cannot stand
 ---@field weaponDefNames table<string, table>? by the name in the deathExplosion of a unit def
+---@field weaponDefs table<integer, table>? those of SimpleAISupport.weapon by default; for the real ones see real_defs.lua
 
 ---@class SimpleAISpecFeature
 ---@field defID integer
@@ -1116,6 +1232,15 @@ end
 ---@field energy number? the same
 ---@field facing integer? 0 by default
 ---@field radius number? 0 by default
+
+---@class SimpleAISpecResource of a team
+---@field stock number 500 by default
+---@field storage number 1000 by default
+---@field income number per second, spent at once
+---@field spent number besides that, so far
+---@field sent number? to allies so far
+---@field received number? from allies so far
+---@field wasted number? of that, for which it had no storage
 
 ---@class SimpleAISpecGame
 ---@field gadget table
@@ -1134,7 +1259,9 @@ end
 ---@field lookCount integer calls of CallAsTeam
 ---@field sightQueries integer calls of IsPosInLos
 ---@field run fun(first: integer, last: integer) GameFrame of these frames
----@field resources table<integer, table<string, { stock: number, storage: number, income: number, spent: number }>> teamID -> "metal" or "energy"
+---@field resources table<integer, table<string, SimpleAISpecResource>> teamID -> "metal" or "energy"
+---@field transfers table[] resources and units that teams gave each other: from, to, frame, and resource, amount or unitID
+---@field refusesTransfer (boolean|fun(unitID: integer, from: integer, to: integer): boolean?)? of units
 ---@field blockedDefs table<integer, true?> unitDefIDs that GG.BuildBlocking refuses
 ---@field deadTeams table<integer, true?>
 ---@field add fun(unitID: integer, unit: SimpleAISpecWorldUnit, builderID: integer?)
@@ -1160,6 +1287,10 @@ function SimpleAISupport.load(setup)
 	local function nothing() end
 	local function allyTeamOf(teamID)
 		return setup.allyTeams and setup.allyTeams[teamID] or teamID
+	end
+	local teamOrder = setup.teamOrder or {}
+	for teamID in pairs(setup.teamOrder and {} or setup.teams) do
+		teamOrder[#teamOrder + 1] = teamID
 	end
 	local world, callAsTeam = worldFunctions(setup, game, allyTeamOf)
 	local economy = builderFunctions(setup, game, allyTeamOf)
@@ -1218,7 +1349,7 @@ function SimpleAISupport.load(setup)
 			}),
 		},
 		UnitDefs = setup.unitDefs or {},
-		WeaponDefs = WEAPON_DEFS,
+		WeaponDefs = setup.weaponDefs or WEAPON_DEFS,
 		WeaponDefNames = table.merge({ noweapon = noWeapon }, setup.weaponDefNames or {}),
 		FeatureDefs = setup.featureDefs or SimpleAISupport.FEATURE_DEFS,
 		CMD = CMD,
@@ -1245,7 +1376,7 @@ function SimpleAISupport.load(setup)
 		Spring = {
 			GetTeamList = function(allyTeamID)
 				local teams = (not allyTeamID or allyTeamID == GAIA_TEAM) and { GAIA_TEAM } or {}
-				for teamID in pairs(setup.teams) do
+				for _, teamID in ipairs(teamOrder) do
 					if not allyTeamID or allyTeamOf(teamID) == allyTeamID then
 						teams[#teams + 1] = teamID
 					end
@@ -1270,7 +1401,8 @@ function SimpleAISupport.load(setup)
 			end,
 			GetTeamAllyTeamID = allyTeamOf,
 			GetModOptions = function()
-				return setup.modOptions or {}
+				local defaults = { tax_resource_sharing_amount = 0, easytax = false, disable_unit_sharing = false }
+				return table.merge(defaults, setup.modOptions or {})
 			end,
 			GetGroundExtremes = function()
 				return 0, 100, 0, 100
@@ -1291,9 +1423,11 @@ function SimpleAISupport.load(setup)
 			if setup.seesAll and setup.seesAll[teamID] ~= nil then
 				ai.seesAll[teamID] = setup.seesAll[teamID]
 			end
-			if setup.dials then
-				ai.levelOf[teamID] = table.merge(ai.levelOf[teamID], setup.dials)
-				ai.RenewHarvesting()
+			for _, dials in ipairs({ setup.dials or {}, setup.teamDials and setup.teamDials[teamID] or {} }) do
+				if next(dials) then
+					ai.levelOf[teamID] = table.merge(ai.levelOf[teamID], dials)
+					ai.RenewHarvesting()
+				end
 			end
 		end
 		for _, teamID in ipairs(ai.SimpleAITeamIDs) do
