@@ -44,7 +44,6 @@ if gadgetHandler:IsSyncedCode() then
 	----------------------------------------------------------------
 	-- Config
 	----------------------------------------------------------------
-	local changeStartUnitRegex = "changeStartUnit(%d+)$"
 	local startUnitParamName = "startUnit"
 	local tooCloseToSpawn = 350
 
@@ -261,10 +260,24 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	----------------------------------------------------------------
+	-- Factions
+	----------------------------------------------------------------
+	local function onStartUnitChanged(payload, playerID)
+		local startUnit = tonumber(payload)
+		local _, _, playerIsSpec, playerTeam, allyTeamID = spGetPlayerInfo(playerID, false)
+		if not playerIsSpec and isUnitValid(startUnit, allyTeamID) then
+			playerStartingUnits[playerID] = startUnit
+			spSetTeamRulesParam(playerTeam, startUnitParamName, startUnit, { allied = true, public = false }) -- visible to allies only, set visible to all on GameStart
+		end
+	end
+
+	----------------------------------------------------------------
 	-- Initialize
 	----------------------------------------------------------------
 	function gadget:Initialize()
 		Spring.SetLogSectionFilterLevel(gadget:GetInfo().name, LOG.INFO)
+
+		gadgetHandler:RegisterLuaMsg("changeStartUnit", onStartUnitChanged)
 
 		Spring.SetGameRulesParam("tooCloseToSpawn", tooCloseToSpawn)
 
@@ -316,27 +329,10 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	----------------------------------------------------------------
-	-- Factions
+	-- Readiness and placement
 	----------------------------------------------------------------
-	-- keep track of choosing faction ingame
 	function gadget:RecvLuaMsg(msg, playerID)
 		local _, _, playerIsSpec, playerTeam, allyTeamID = spGetPlayerInfo(playerID, false)
-
-		local startUnit = false
-		if
-			#msg >= 14
-			and string.byte(msg, 1) == 99
-			and string.sub(msg, 1, string.len("changeStartUnit")) == "changeStartUnit"
-		then -- 99='c'
-			startUnit = tonumber(msg:match(changeStartUnitRegex))
-		end
-		if isUnitValid(startUnit, allyTeamID) then
-			if not playerIsSpec then
-				playerStartingUnits[playerID] = startUnit
-				spSetTeamRulesParam(playerTeam, startUnitParamName, startUnit, { allied = true, public = false }) -- visible to allies only, set visible to all on GameStart
-				return true
-			end
-		end
 
 		-- keep track of ready status gameside.
 		-- sending ready status in GameSetup early prevents players from repositioning

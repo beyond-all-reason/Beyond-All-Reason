@@ -23,7 +23,7 @@ describe("mission_api.ai_signals", function()
 				return TEAM_ID, signal, squadID, detail
 			end,
 		}
-		return aiSignals.ReadSignal("CampaignAISignal", AI_HOST_PLAYER_ID)
+		return aiSignals.ReadSignal("", AI_HOST_PLAYER_ID)
 	end
 
 	before_each(function()
@@ -34,6 +34,11 @@ describe("mission_api.ai_signals", function()
 
 	after_each(function()
 		GG.CampaignAI = nil
+	end)
+
+	it("receives the message type that the campaign AI gadget sends", function()
+		assert.equal("string", type(aiMsg.Signal.MESSAGE_TYPE))
+		assert.equal(aiMsg.Signal.MESSAGE_TYPE, aiSignals.MessageType)
 	end)
 
 	it("keeps a squad that regathers when the AI does not say whether it gathers again", function()

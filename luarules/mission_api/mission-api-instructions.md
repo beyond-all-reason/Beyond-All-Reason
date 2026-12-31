@@ -86,8 +86,8 @@ Much of the advice below is from prior code review and may save you significant 
   The receiver is a mission widget or another system's public interface, such as the
   `playerInputLock` param. It decides how to present the request and supplies its default values.
 - Gadgets send the player input, and the campaign AI sends replies, to synced code as Lua rules
-  messages. `RecvLuaMsg` in `api_missions_triggers.lua` receives these messages and passes each
-  message to the module that it addresses.
+  messages. The module that reads a message exports its `MessageType`, which
+  `api_missions_triggers.lua` registers with `gadgetHandler:RegisterLuaMsg`.
 - Interface timers measure real time in seconds, never game frames, because a player reads at the
   same speed at every game speed.
 - The camera is unsynced too. `camera_areas.lua` publishes the shapes of the areas

@@ -108,11 +108,11 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local validation = string.randomString(2)
-	_G.validationIdle = validation
+	local authToken = string.randomString(2)
+	_G.authTokenIdle = authToken
 
 	-- Cache prefix bytes for allocation-free hot-path check
-	local vb1, vb2 = string.byte(validation, 1, 2)
+	local tokenByte1, tokenByte2 = string.byte(authToken, 1, 2)
 	local afk_b1 = string.byte(AFKMessage, 1) -- first byte of "idleplayers "
 	local nullai_b1 = string.byte(NullAIMessage, 1) -- first byte of "nullai "
 	local playingai_b1 = string.byte(PlayingAIMessage, 1) -- first byte of "playingai "
@@ -394,7 +394,7 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 		local b1, b2, b3 = string.byte(msg, 1, 3)
-		if b1 ~= vb1 or b2 ~= vb2 then
+		if b1 ~= tokenByte1 or b2 ~= tokenByte2 then
 			return
 		end -- invalid message
 		if b3 == nullai_b1 and msg:sub(3, 2 + NullAIMessageSize) == NullAIMessage then
@@ -474,7 +474,7 @@ else -- UNSYNCED
 	local updateRefreshTime = 1 --in seconds
 	local initialQueueTime
 	local mx, my = GetMouseState()
-	local validation = SYNCED.validationIdle
+	local authToken = SYNCED.authTokenIdle
 	local warningGiven = false
 	local myTeamID = Spring.GetLocalTeamID()
 	local myAllyTeamID = Spring.GetLocalAllyTeamID()
@@ -502,7 +502,7 @@ else -- UNSYNCED
 		lastActionTime = max(timer, lastActionTime)
 		warningGiven = false
 		if isIdle then
-			SendLuaRulesMsg(validation .. AFKMessage .. "0")
+			SendLuaRulesMsg(authToken .. AFKMessage .. "0")
 			isIdle = false
 		end
 	end
@@ -518,7 +518,7 @@ else -- UNSYNCED
 
 	local function wentIdle()
 		if not isIdle then
-			SendLuaRulesMsg(validation .. AFKMessage .. "1")
+			SendLuaRulesMsg(authToken .. AFKMessage .. "1")
 			isIdle = true
 		end
 	end
@@ -621,9 +621,9 @@ else -- UNSYNCED
 			if select(4, Spring.GetTeamInfo(teamID, false)) then
 				local _, _, aiHost, aiShortName = Spring.GetAIInfo(teamID)
 				if aiHost == myPlayerID and aiShortName == "NullAI" then
-					SendLuaRulesMsg(validation .. NullAIMessage .. teamID)
+					SendLuaRulesMsg(authToken .. NullAIMessage .. teamID)
 				elseif aiHost == myPlayerID and (Spring.GetTeamLuaAI(teamID) or "") == "" then
-					SendLuaRulesMsg(validation .. PlayingAIMessage .. teamID)
+					SendLuaRulesMsg(authToken .. PlayingAIMessage .. teamID)
 				end
 			end
 		end

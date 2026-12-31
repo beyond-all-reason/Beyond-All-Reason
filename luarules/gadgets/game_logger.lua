@@ -17,12 +17,12 @@ function gadget:GetInfo()
 end
 
 if gadgetHandler:IsSyncedCode() then
-	local validation = string.randomString(2)
-	_G.validationLog = validation
+	local authToken = string.randomString(2)
+	_G.authTokenLog = authToken
 else
 	local spSendLuaRulesMsg = Spring.SendLuaRulesMsg
 	local spAreTeamsAllied = Spring.AreTeamsAllied
-	local validation = SYNCED.validationLog
+	local authToken = SYNCED.authTokenLog
 
 	local isCommander = {}
 	local isEcoUnit = {}
@@ -80,7 +80,7 @@ else
 				-- This is an 'only attack friendlies with commander' type thing
 				local msg = string.format(
 					"l0g%s:friendlyfire:%d:%s:%d:%d:%d",
-					validation,
+					authToken,
 					Spring.GetGameFrame(),
 					"ud",
 					unitTeam,
@@ -101,7 +101,7 @@ else
 			end
 			local msg = string.format(
 				"l0g%s:allycommloaded:%d:%s:%d:%d:%d",
-				validation,
+				authToken,
 				Spring.GetGameFrame(),
 				"ud",
 				unitTeam,

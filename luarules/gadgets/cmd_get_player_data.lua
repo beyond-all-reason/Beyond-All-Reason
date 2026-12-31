@@ -26,11 +26,11 @@ local screenshotRequestTimeoutMs = 60000
 local isSingleplayer = BAR.Utilities.Gametype.IsSinglePlayer()
 
 if gadgetHandler:IsSyncedCode() then
-	local validation = string.randomString(2)
-	_G.validationPlayerData = validation
+	local authToken = string.randomString(2)
+	_G.authTokenPlayerData = authToken
 
-	-- Cache validation bytes to avoid string allocations in the hot path
-	local vb1, vb2 = string.byte(validation, 1, 2)
+	-- Cache token bytes to avoid string allocations in the hot path
+	local tokenByte1, tokenByte2 = string.byte(authToken, 1, 2)
 	-- 's' = 115, 'd' = 100, 's' = 115
 	local sb1, sb2_d, sb2_s = 115, 100, 115
 
@@ -42,7 +42,7 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 		local b3, b4 = string.byte(msg, 3, 4)
-		if b3 ~= vb1 or b4 ~= vb2 then
+		if b3 ~= tokenByte1 or b4 ~= tokenByte2 then
 			return
 		end
 		local b1, b2 = string.byte(msg, 1, 2)
@@ -66,7 +66,7 @@ if gadgetHandler:IsSyncedCode() then
 			if not _G.permissions.playerdata[BAR.Utilities.GetAccountID(player)] then
 				return
 			end
-			-- Format: "ss" + validation + width + ";" + targetPlayerID, then append requestingPlayerID
+			-- Format: "ss" + authToken + width + ";" + targetPlayerID, then append requestingPlayerID
 			local targetPlayerID = string.match(msg, "^%d+;(%d+)$", 5)
 			if not targetPlayerID then
 				return
@@ -78,7 +78,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 else
-	local validation = SYNCED.validationPlayerData
+	local authToken = SYNCED.authTokenPlayerData
 
 	-- Screenshot capture variables
 	local queueScreenshot, queueScreenShotHeight, queueScreenShotHeightBatch, queueScreenShotH, queueScreenShotHmax
@@ -188,7 +188,7 @@ else
 		end
 		-- Send message to synced code, which will forward to unsynced
 		-- Format: width;targetPlayerID (requestingPlayerID comes from RecvLuaMsg player param)
-		Spring.SendLuaRulesMsg("ss" .. validation .. width .. ";" .. targetPlayerID)
+		Spring.SendLuaRulesMsg("ss" .. authToken .. width .. ";" .. targetPlayerID)
 		screenshotRequestInProgress = true
 		screenshotRequestStartedAt = totalTime
 	end
@@ -482,7 +482,7 @@ else
 					.. ";"
 					.. table.concat(queueScreenShotPixels)
 				local message = "sd"
-					.. validation
+					.. authToken
 					.. queueScreenShotRequestingPlayerID
 					.. ";screenshot;"
 					.. VFS.ZlibCompress(data)

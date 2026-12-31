@@ -17,20 +17,23 @@ end
 
 if gadgetHandler:IsSyncedCode() then
 	-- "devmode:1" / "devmode:0", from the options' dev tab; luarules/gadgets.lua keeps devModeToggle over a LuaRules reload
-	function gadget:RecvLuaMsg(msg, playerID)
-		local on = msg:match("^devmode:([01])$")
+	local function onDevMode(payload, playerID)
+		local on = payload:match("^[01]$")
 		if not on then
-			return false
+			return
 		end
 		local _, _, spectator = Spring.GetPlayerInfo(playerID, false)
 		if spectator ~= false then
-			return true
+			return
 		end
 		on = tonumber(on)
 		Spring.SetGameRulesParam("devModeToggle", on)
 		Spring.SetGameRulesParam("isDevMode", on)
 		SendToUnsynced("devModeToggled", playerID)
-		return true
+	end
+
+	function gadget:Initialize()
+		gadgetHandler:RegisterLuaMsg("devmode", onDevMode)
 	end
 else
 	-- the switcher's interface reloads: most widgets check dev mode as they load

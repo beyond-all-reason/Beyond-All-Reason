@@ -13,11 +13,12 @@ local CAMERA_CONDITIONS = { "CameraControlStarted", "CameraControlEnded", "Camer
 
 local gadget ---@type Gadget
 local camera ---@type table
+local luaMsgReceivers ---@type table<string, fun(payload: string, playerID: integer)>
 local activated ---@type string[] the camera conditions whose triggers ran, in order
 local actions ---@type table<string, fun()> what each mission action does, by action ID
 
 local function loadMission()
-	activated, actions = {}, {}
+	luaMsgReceivers, activated, actions = {}, {}, {}
 
 	local env = MissionSpecEnv.new({
 		Spring = {
@@ -37,6 +38,9 @@ local function loadMission()
 			RemoveGadget = function() end,
 			RemoveCallIn = function() end,
 			UpdateCallIn = function() end,
+			RegisterLuaMsg = function(_, messageType, onMessage)
+				luaMsgReceivers[messageType] = onMessage
+			end,
 		},
 		includes = {
 			["luarules/mission_api/action_invoker.lua"] = {
@@ -106,7 +110,7 @@ end
 
 ---The message a player's camera widget sends when the action is over.
 local function endCameraAction(cameraActionID, playerID)
-	return gadget:RecvLuaMsg("MissionCameraActionEnded:" .. cameraActionID, playerID or PLAYER_ID)
+	luaMsgReceivers.MissionCameraActionEnded(tostring(cameraActionID), playerID or PLAYER_ID)
 end
 
 ---Makes the mission react to the next activation of a camera condition, once.
@@ -228,7 +232,7 @@ describe("mission_api trigger gadget camera events", function()
 		playCameraAction()
 		activated = {}
 		for _, text in ipairs({ "1.0", "01", "0x1", " 1", "1 ", "1:1", "" }) do
-			gadget:RecvLuaMsg("MissionCameraActionEnded:" .. text, PLAYER_ID)
+			luaMsgReceivers.MissionCameraActionEnded(text, PLAYER_ID)
 		end
 
 		assert.are.same({}, activated)
