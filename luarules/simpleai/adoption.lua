@@ -97,7 +97,7 @@ return function(ai)
 		armies[teamID] = nil
 		LeaveView(teamID)
 		if ai.slotTeamID == teamID then
-			ai.slotUnits = {}
+			ai.slotUnits, ai.slotVisits = {}, {}
 		end
 		if ai.SimpleAITeamIDsCount == 0 then
 			SetCallIns(false)

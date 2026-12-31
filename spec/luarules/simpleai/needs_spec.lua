@@ -660,7 +660,7 @@ describe("SimpleAI's opening", function()
 		world.game.run(0, 14)
 		assert.are.equal(1, #world.game.orders)
 		world.game.units[BUILDER_ID].commands = 0
-		world.game.run(15, 15) -- the turn of team 1
+		world.game.run(15, 29) -- the turn of team 1
 		assert.are.equal(2, #world.game.orders)
 	end)
 
@@ -677,7 +677,7 @@ describe("SimpleAI's opening", function()
 		end
 		world.game.run(0, 14)
 		world.game.units[BUILDER_ID].commands = 0
-		world.game.run(15, 15) -- the turn of team 1
+		world.game.run(15, 29) -- the turn of team 1
 		assert.are.same({ 0, 0 }, asked)
 		assert.are.equal(1, world.ai.slotTeamID)
 	end)
@@ -918,13 +918,13 @@ describe("SimpleAI's builders without a need", function()
 		world.onSearch = function()
 			world.ai.queriesLeft = 0 -- so a frame has room for one of them
 		end
-		-- The turn visits three units per frame, from the last to the first, and the five buildings before the builders.
+		-- The turn visits three units per frame: 45, which is a building, 30 and 15, then 44, 29 and 14, and so on.
 		world.game.run(450, 453)
 		local turrets = {}
 		for unitID = 1, 40 do
 			turrets[#turrets + 1] = lastOrder(world, unitID).cmdID == -TURRET and unitID or nil
 		end
-		assert.are.same({ 38, 39, 40 }, turrets)
+		assert.are.same({ 14, 15, 29, 30 }, turrets)
 	end)
 
 	it("guard the next factory when they lost the first one", function()

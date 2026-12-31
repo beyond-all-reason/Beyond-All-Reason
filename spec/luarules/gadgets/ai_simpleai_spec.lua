@@ -1843,14 +1843,15 @@ describe("SimpleAI commander care", function()
 
 	it("keeps a hurt commander at work without extractor trips until it has recovered", function()
 		world.ordersKeepBusy, world.units[2].commands = false, 0
-		for i = 1, 4 do -- each order comes to nothing here, so it takes no spot twice
+		for i = 1, 8 do -- each order comes to nothing here, so it takes no spot twice
 			world.metalSpots[i] = { x = 4000 - 200 * i, y = 50, z = 4000 }
 		end
 		gadget = loadGadget(world)
 		local projects = {}
-		for turn, health in ipairs({ 50, 49, 84, 85 }) do
+		for i, health in ipairs({ 50, 49, 84, 85 }) do
 			world.units[2].health = health
-			projects[turn] = -careOrders(turn)[1][1]
+			runTurn(gadget, 2 * i - 1) -- its visit comes before its care, which reads the health
+			projects[i] = -careOrders(2 * i)[1][1]
 		end
 		assert.are.same({ MEX, SOLAR, SOLAR, MEX }, projects)
 	end)
@@ -2164,8 +2165,10 @@ describe("SimpleAI commander care", function()
 			assert.are.same({ moveTo(3500) }, ordersAfterHit(74))
 			world.units[9].defID, world.units[9].unseen = case.attacker or ARTILLERY, case.unseen
 			world.units[9].x, world.units[9].hiddenFrom = case.attackerX or 5001, case.hiddenFrom
-			world.units[2].health, world.units[2].commands, world.units[2].x = case.health or 85, 0, 5600
-			assert.are.same({ moveTo(case.goal) }, careOrders(3))
+			world.units[2].health, world.units[2].x = case.health or 85, 5600
+			runTurn(gadget, 3) -- in which its home moves, maybe after its visit
+			world.units[2].commands = 0
+			assert.are.same({ moveTo(case.goal) }, careOrders(5))
 		end)
 	end
 
@@ -2787,7 +2790,7 @@ describe("SimpleAI teams that join during the game", function()
 		world.enemy = 9
 		load()
 		adopt(0)
-		play(0, SLOT_FRAMES) -- the shot comes at its second turn
+		play(0, 2 * SLOT_FRAMES - 1) -- the shot comes at its second turn
 		local orders = ordersTo(2)
 		for i, order in ipairs(FIRST_ORDERS) do
 			assert.are.same(order, orders[i])

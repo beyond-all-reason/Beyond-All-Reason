@@ -51,7 +51,7 @@ local SLOT_FRAMES = 15
 -- What a frame may cost over all teams, counted in the engine queries that builders make to find a place.
 local BUDGET = {
 	QUERIES = 100, -- a project that has begun is finished, so a frame can go over it by one project
-	FIRST_FRAME = 50, -- the same for frame 0, in which every commander asks and all code runs for the first time
+	FIRST_FRAME = 50, -- the same for frame 0, in which most code runs for the first time
 	FIRST_ORDER = 20,
 	PROJECT = 10, -- besides its queries
 	ARMY_ORDERS = 8, -- counted apart from the queries
@@ -124,6 +124,7 @@ local SimpleAITeamIDs, isAdopted, needsCount = ai.SimpleAITeamIDs, ai.isAdopted,
 local teams, DescribeLevel = ai.teams, ai.DescribeLevel
 local SimpleFactories, firstOrders = ai.SimpleFactories, ai.firstOrders
 local aiCommanders, interruptedBuild, areaWorkEnds = ai.aiCommanders, ai.interruptedBuild, ai.areaWorkEnds
+local careFrame = ai.careFrame
 local commanderHome, commanderStart = ai.commanderHome, ai.commanderStart
 
 local SimpleManualFireDefs, SimpleCommanderDefs = ai.SimpleManualFireDefs, ai.SimpleCommanderDefs
@@ -251,6 +252,18 @@ local function VisitUnit(unitID)
 	end
 end
 
+-- The engine lists the units of a team by age, and the oldest cost most: the commander, the first factory and constructors.
+-- So each frame visits every 15th one, the first frame from the newest on.
+local function DealVisits(units)
+	local visits = {}
+	for newest = #units - SLOT_FRAMES + 1, #units do
+		for i = (newest - 1) % SLOT_FRAMES + 1, newest, SLOT_FRAMES do
+			visits[#visits + 1] = units[i]
+		end
+	end
+	return visits
+end
+
 local function StartSlot(n)
 	local teamID = SimpleAITeamIDs[(n / SLOT_FRAMES) % ai.SimpleAITeamIDsCount + 1] --[[@as integer]]
 	ai.turnFrames = SLOT_FRAMES * ai.SimpleAITeamIDsCount
@@ -258,6 +271,7 @@ local function StartSlot(n)
 	ai.slotTeamID = teamID
 	ai.slotFrame = n
 	ai.slotUnits = spGetTeamUnits(teamID)
+	ai.slotVisits = DealVisits(ai.slotUnits)
 	slotSweep = newSweep("SimpleAI", SLOT_FRAMES)
 
 	local lookout = #ai.slotUnits > 0 and RandomOwnBuilding(10)
@@ -265,6 +279,20 @@ local function StartSlot(n)
 		NoticeAircraft(teamID, spGetUnitNearestEnemy(lookout, ai.ANTI_AIR.BASE_SIGHT_RANGE, true))
 	end
 	ai.PlanArmy(teamID)
+end
+
+-- Those of all teams, each one once per slot.
+local function CareForCommanders(slotFrame)
+	for unitID, teamID in pairs(aiCommanders) do
+		if careFrame[unitID] == slotFrame then
+			GiveFirstOrders(unitID, teamID) -- a later stop would end its defence
+			CareForCommander(unitID, teamID)
+			-- Without a factory hardly anything else builds, so the commander does not wait for the turn of its team.
+			if teams[teamID].factories < 1 and spGetUnitCommandCount(unitID) == 0 then
+				RequestProject(unitID, spGetUnitDefID(unitID), teamID)
+			end
+		end
+	end
 end
 
 local function SetStates(unitID)
@@ -349,20 +377,16 @@ function gadget:GameFrame(n)
 	ai.queriesLeft, ai.armyOrdersLeft = n == 0 and BUDGET.FIRST_FRAME or BUDGET.QUERIES, BUDGET.ARMY_ORDERS
 	ai.StepScan(n)
 	-- The last team can be released earlier in the frame.
-	if n % SLOT_FRAMES == 0 and ai.SimpleAITeamIDsCount > 0 then
+	local slotFrame = n % SLOT_FRAMES
+	if slotFrame == 0 and ai.SimpleAITeamIDsCount > 0 then
 		StartSlot(n)
-		for unitID, teamID in pairs(aiCommanders) do
-			GiveFirstOrders(unitID, teamID) -- a later stop would end its defence
-			CareForCommander(unitID, teamID)
-			-- Without a factory hardly anything else builds, so the commander does not wait for the turn of its team.
-			if teams[teamID].factories < 1 and spGetUnitCommandCount(unitID) == 0 then
-				RequestProject(unitID, spGetUnitDefID(unitID), teamID)
-			end
-		end
 	elseif ai.harvesting then
 		ai.StepWrecks()
 	end
-	sweep(slotSweep, ai.slotUnits, VisitUnit)
+	if ai.slotFrame == n - slotFrame then -- the gadget can wake up in the middle of a slot
+		CareForCommanders(slotFrame)
+	end
+	sweep(slotSweep, ai.slotVisits, VisitUnit)
 	projectQueue.perFrame = ai.queriesLeft
 	drain(projectQueue, ServeWaitingBuilder)
 end

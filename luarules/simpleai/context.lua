@@ -134,6 +134,7 @@ return function(allyTeamOf)
 		slotFrame = 0, -- frame at which the slot began
 		turnFrames = 0, ---@type integer from one slot of a team to its next one
 		slotUnits = {}, ---@type table<integer, integer> of the team at the start of the slot, some may be gone by now
+		slotVisits = {}, ---@type integer[] the same units in the order of their visits, the last one comes first
 		SimpleAITeamIDsCount = 0, ---@type integer
 		allyCommanders = {}, ---@type table<integer, integer> allyTeamID -> commanders alive, of every ally team
 		harvesting = false, ---@type boolean some team played here has units that go for wrecks
@@ -200,6 +201,7 @@ return function(allyTeamOf)
 
 		-- By commanderID
 		aiCommanders = {}, ---@type table<integer, integer> teamID, of the teams played here
+		careFrame = {}, ---@type table<integer, integer> frame of each slot in which it is cared for, stays when it is gone
 		interruptedBuild = {}, ---@type table<integer, number[]?> build order that its shots replaced
 		lastHealth = {}, ---@type table<integer, number> health at the previous care pass
 		commanderRetreats = {}, -- true while it stays out of danger
@@ -273,6 +275,7 @@ return function(allyTeamOf)
 
 	local LANE_LENGTH = 640 -- in front of a factory, in which only an extractor may stand
 	local LEAST_GAP = 48 -- between two buildings, wide enough for most units
+	local LAST_CARE_FRAME = 13 -- of the 15 frames of a slot; none is cared for in the first one, 0, which costs most
 
 	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "radar" | "wreck" | "storage" | "metalStorage"
 
@@ -321,7 +324,7 @@ return function(allyTeamOf)
 		ai.SimpleAntiAirTurretDefs, ai.SimpleCommanderDefs, ai.isCommander
 	local searchRing, areaWorkEnds, buildWaits = ai.searchRing, ai.areaWorkEnds, ai.buildWaits
 	local unreachableSpots, interruptedBuild, lastHealth = ai.unreachableSpots, ai.interruptedBuild, ai.lastHealth
-	local commanderRetreats, nextMove = ai.commanderRetreats, ai.nextMove
+	local commanderRetreats, nextMove, careFrame = ai.commanderRetreats, ai.nextMove, ai.careFrame
 	local teams, mainFactory, sinceConstructor = ai.teams, ai.mainFactory, ai.sinceConstructor
 	local unitClass, isConstructor, metalCost = ai.unitClass, ai.isConstructor, ai.metalCost
 	local plans, energyOutput, extractorEnergy = ai.plans, ai.energyOutput, ai.extractorEnergy
@@ -513,6 +516,21 @@ return function(allyTeamOf)
 		sites[unitID] = site
 	end
 
+	-- The frame of a slot in which the fewest commanders are cared for.
+	local function FreeCareFrame()
+		local commanders, best = {}, 1 ---@type table<integer, integer?>, integer
+		for unitID in pairs(aiCommanders) do
+			local frame = careFrame[unitID]
+			commanders[frame] = (commanders[frame] or 0) + 1
+		end
+		for frame = 2, LAST_CARE_FRAME do
+			if (commanders[frame] or 0) < (commanders[best] or 0) then
+				best = frame
+			end
+		end
+		return best
+	end
+
 	local function AddUnit(unitID, unitDefID, teamID)
 		CountCommander(unitDefID, teamID, 1)
 		AddSite(unitID, unitDefID, teamID)
@@ -525,6 +543,8 @@ return function(allyTeamOf)
 		elseif SimpleFactoriesDefs[unitDefID] then
 			mainFactory[teamID] = mainFactory[teamID] or unitID
 		elseif SimpleCommanderDefs[unitDefID] then
+			-- One that comes from another team played here keeps its frame, or it could be cared for twice in a slot.
+			careFrame[unitID] = careFrame[unitID] or FreeCareFrame()
 			aiCommanders[unitID] = teamID
 			if not commanderHome[teamID] then
 				local x, _, z = spGetUnitPosition(unitID)

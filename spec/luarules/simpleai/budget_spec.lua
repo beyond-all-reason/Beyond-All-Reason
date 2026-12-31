@@ -7,13 +7,18 @@ local newGame, addUnits, runFrames = BudgetWorld.newGame, BudgetWorld.addUnits, 
 local SLOT_FRAMES, HUMAN_TEAM = BudgetWorld.SLOT_FRAMES, BudgetWorld.HUMAN_TEAM
 local CONSTRUCTOR, SOLAR, TANK = BudgetWorld.CONSTRUCTOR, BudgetWorld.SOLAR, BudgetWorld.TANK
 
----A list of one builder per frame, as a turn goes through its units: from the last to the first.
-local function oneByOne(from, to)
+---A list of one builder per frame, as a turn goes through units 1 to count: each frame visits every 15th one, the first
+---frame from the last one on.
+---@param first integer? of the list
+---@param last integer?
+local function oneByOne(count, first, last)
 	local byFrame = {}
-	for unitID = from, to, -1 do
-		byFrame[#byFrame + 1] = { unitID }
+	for newest = count, math.max(count - SLOT_FRAMES + 1, 1), -1 do
+		for unitID = newest, 1, -SLOT_FRAMES do
+			byFrame[#byFrame + 1] = { unitID }
+		end
 	end
-	return byFrame
+	return { unpack(byFrame, first or 1, last or #byFrame) }
 end
 
 describe("SimpleAI's budget for a frame", function()
@@ -23,7 +28,7 @@ describe("SimpleAI's budget for a frame", function()
 		addUnits(world, 101, 150, SOLAR, 0)
 		game.gadget:Initialize()
 
-		for i, builders in ipairs(oneByOne(20, 1)) do
+		for i, builders in ipairs(oneByOne(20)) do
 			world.queries = 0
 			assert.are.same({ builders }, runFrames(world, game, i - 1, i - 1))
 			assert.are.equal(31, world.queries) -- one list, and two questions about each place
@@ -33,7 +38,7 @@ describe("SimpleAI's budget for a frame", function()
 		for unitID = 1, 20 do
 			world.units[unitID].commands = 0
 		end
-		assert.are.same(oneByOne(20, 1), runFrames(world, game, 30, 49))
+		assert.are.same(oneByOne(20), runFrames(world, game, 30, 49))
 	end)
 
 	it("lets a builder start in its own visit while no other one waits", function()
@@ -41,7 +46,7 @@ describe("SimpleAI's budget for a frame", function()
 		addUnits(world, 1, 15, CONSTRUCTOR, 0)
 		addUnits(world, 101, 150, SOLAR, 0)
 		game.gadget:Initialize()
-		for i, builders in ipairs(oneByOne(15, 1)) do
+		for i, builders in ipairs(oneByOne(15)) do
 			assert.are.same({ builders }, runFrames(world, game, i - 1, i - 1))
 			assert.are.same({}, game.ai.waitingBuilders)
 		end
@@ -65,16 +70,16 @@ describe("SimpleAI's budget for a frame", function()
 
 	for name, change in pairs({
 		["has died"] = function(world, game)
-			game.gadget:MetaUnitRemoved(18, CONSTRUCTOR, 0)
-			world.units[18] = nil
+			game.gadget:MetaUnitRemoved(4, CONSTRUCTOR, 0)
+			world.units[4] = nil
 		end,
 		["has left the team"] = function(world, game)
-			game.gadget:MetaUnitRemoved(18, CONSTRUCTOR, 0)
-			world.units[18].team = HUMAN_TEAM
-			game.gadget:MetaUnitAdded(18, CONSTRUCTOR, HUMAN_TEAM)
+			game.gadget:MetaUnitRemoved(4, CONSTRUCTOR, 0)
+			world.units[4].team = HUMAN_TEAM
+			game.gadget:MetaUnitAdded(4, CONSTRUCTOR, HUMAN_TEAM)
 		end,
 		["has got an order"] = function(world)
-			world.units[18].commands = 1
+			world.units[4].commands = 1
 		end,
 	}) do
 		it("passes over a waiting builder that " .. name, function()
@@ -82,10 +87,11 @@ describe("SimpleAI's budget for a frame", function()
 			addUnits(world, 1, 20, CONSTRUCTOR, 0)
 			addUnits(world, 101, 150, SOLAR, 0)
 			game.gadget:Initialize()
-			assert.are.same(oneByOne(20, 19), runFrames(world, game, 0, 1))
-			assert.are.equal(0, game.ai.waitingBuilders[18])
+			assert.are.same({ { 20 }, { 5 } }, runFrames(world, game, 0, 1))
+			assert.are.equal(0, game.ai.waitingBuilders[4])
 			change(world, game)
-			assert.are.same(oneByOne(17, 1), runFrames(world, game, 2, 18))
+			assert.are.same({ { 19 } }, runFrames(world, game, 2, 2))
+			assert.are.same(oneByOne(20, 5), runFrames(world, game, 3, 18)) -- all after 20, 5, 19 and 4
 			assert.are.same({ {}, {}, {} }, runFrames(world, game, 19, 21))
 		end)
 	end
@@ -96,11 +102,11 @@ describe("SimpleAI's budget for a frame", function()
 		addUnits(world, 1, 20, CONSTRUCTOR, 0)
 		addUnits(world, 101, 150, SOLAR, 0)
 		game.gadget:Initialize()
-		game.gadget:MetaUnitRemoved(18, CONSTRUCTOR, 0)
-		world.units[18].dead = true
-		runFrames(world, game, 0, 1)
-		assert.are.equal(0, game.ai.waitingBuilders[17])
-		assert.is_nil(game.ai.waitingBuilders[18])
+		game.gadget:MetaUnitRemoved(19, CONSTRUCTOR, 0)
+		world.units[19].dead = true
+		runFrames(world, game, 0, 1) -- visits 20 and 5, then 19 and 4
+		assert.are.equal(0, game.ai.waitingBuilders[4])
+		assert.is_nil(game.ai.waitingBuilders[19])
 	end)
 
 	it("forgets the waiting builders of a team that is given back", function()
@@ -125,10 +131,10 @@ describe("SimpleAI's budget for a frame", function()
 		addUnits(world, 201, 202, CONSTRUCTOR, 1, 9000)
 		addUnits(world, 301, 350, SOLAR, 1, 9000)
 		game.gadget:Initialize()
-		assert.are.same(oneByOne(20, 6), runFrames(world, game, 0, SLOT_FRAMES - 1))
-		assert.are.same(oneByOne(5, 3), runFrames(world, game, SLOT_FRAMES, SLOT_FRAMES + 2))
+		assert.are.same(oneByOne(20, 1, 15), runFrames(world, game, 0, SLOT_FRAMES - 1))
+		assert.are.same(oneByOne(20, 16, 18), runFrames(world, game, SLOT_FRAMES, SLOT_FRAMES + 2))
 		assert.are.equal(1, game.ai.slotTeamID)
-		local rest = { { 2 }, { 1 }, { 202 }, { 201 } }
+		local rest = { { 7 }, { 6 }, { 202 }, { 201 } }
 		assert.are.same(rest, runFrames(world, game, SLOT_FRAMES + 3, SLOT_FRAMES + 6))
 		for _, order in ipairs(world.orders) do
 			assert.are.equal(order.team, order.slotTeam)
@@ -147,7 +153,7 @@ describe("SimpleAI's budget for a frame", function()
 		for _, builders in ipairs(runFrames(world, game, SLOT_FRAMES, 2 * SLOT_FRAMES - 1)) do
 			assert.are.same({}, builders)
 		end
-		assert.are.same(oneByOne(5, 1), runFrames(world, game, 2 * SLOT_FRAMES, 2 * SLOT_FRAMES + 4))
+		assert.are.same(oneByOne(20, 16), runFrames(world, game, 2 * SLOT_FRAMES, 2 * SLOT_FRAMES + 4))
 	end)
 
 	it("sends eight army units, and in the next turns the rest of 300 idle ones", function()
