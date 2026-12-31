@@ -11,6 +11,7 @@ local function loadGadget(teamList, aiTeams)
 			IsSyncedCode = function()
 				return true
 			end,
+			RegisterLuaMsg = noop,
 		},
 		SendToUnsynced = noop,
 		BAR = {
