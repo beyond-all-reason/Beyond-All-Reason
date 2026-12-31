@@ -54,7 +54,7 @@ return function(ai)
 		-- Constructors far from the base that get a guard, 0 = none.
 		escorts = { easy = 1, normal = 1, hard = 2 },
 		-- Share of its health below which an army unit goes home for repair, 0 = never.
-		mend = { easy = 0.25, normal = 0.35, hard = 0.5 },
+		mend = { easy = 0.05, normal = 0.05, hard = 0.5 },
 		-- How many times all known enemies the armies of a side must be to attack its base first, math.huge = never.
 		finish = { easy = math.huge, normal = 4, hard = 3 },
 	} ---@type table<string, table<string, number>>
@@ -99,7 +99,8 @@ return function(ai)
 			levelOf[teamID] = LEVELS[level] or LEVELS.normal
 		end
 		if ai.isDefenderAI[teamID] then -- in a row of its own, as other teams share that of the level
-			levelOf[teamID] = table.merge(levelOf[teamID], { harvest = 0, botRange = 0, baseTurrets = 12 })
+			local mend = math.max(levelOf[teamID].mend, 0.35) -- its army stays near the turrets that repair
+			levelOf[teamID] = table.merge(levelOf[teamID], { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend })
 		end
 		ai.RenewHarvesting()
 	end

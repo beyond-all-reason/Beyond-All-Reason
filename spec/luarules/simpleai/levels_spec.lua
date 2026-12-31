@@ -66,7 +66,7 @@ describe("SimpleAI's levels", function()
 		botRange = { 3000, 4000, 6000 },
 		front = { 0.4, 0.5, 0.6 },
 		escorts = { 1, 1, 2 },
-		mend = { 0.25, 0.35, 0.5 },
+		mend = { 0.05, 0.05, 0.5 },
 		finish = { HUGE, 4, 3 },
 	}) do
 		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
@@ -135,7 +135,8 @@ describe("SimpleAI's levels", function()
 	it("give a SimpleDefenderAI more turrets and no wrecks, without a change for the teams of its level", function()
 		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
 			local ai = loadTeam("SimpleDefenderAI", name)
-			local expected = table.merge(ai.LEVELS[name], { harvest = 0, botRange = 0, baseTurrets = 12 })
+			local mend = name == "hard" and 0.5 or 0.35
+			local expected = table.merge(ai.LEVELS[name], { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend })
 			assert.are.same(expected, ai.levelOf[1])
 			assert.are.same({ harvest, 5 }, { ai.LEVELS[name].harvest, ai.LEVELS[name].baseTurrets })
 			assert.is_false(ai.harvesting)
