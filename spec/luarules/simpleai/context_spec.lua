@@ -152,17 +152,32 @@ describe("SimpleAI's plans", function()
 		assert.is_nil(ai.unreachableSpots[SECOND_BUILDER])
 	end)
 
-	it("for a gun leave guns out for the builder for 900 frames, only when they came to nothing", function()
+	it("for a gun or a radar leave that out for the builder for 900 frames, only when they came to nothing", function()
 		ai.slotFrame = 30
-		for _, need in ipairs({ "turret", "energy" }) do
+		for _, need in ipairs({ "turret", "radar", "energy" }) do
 			ai.SetPlan(BUILDER, 0, need, 100, SimpleAISupport.TURRET)
 			ai.DropPlan(BUILDER, need == "energy")
 			assert.are.same({}, ai.leftOutNeeds)
 		end
-		ai.leftOutNeeds[BUILDER] = { radar = 50 }
-		ai.SetPlan(BUILDER, 0, "turret", 100, SimpleAISupport.TURRET)
-		ai.DropPlan(BUILDER, true)
-		assert.are.same({ [BUILDER] = { radar = 50, turret = 930 } }, ai.leftOutNeeds)
+		ai.leftOutNeeds[BUILDER] = { nano = 50 }
+		for _, need in ipairs({ "turret", "radar" }) do
+			ai.SetPlan(BUILDER, 0, need, 100, SimpleAISupport.TURRET)
+			ai.DropPlan(BUILDER, true)
+		end
+		assert.are.same({ [BUILDER] = { nano = 50, turret = 930, radar = 930 } }, ai.leftOutNeeds)
+	end)
+
+	it("close the post that they were for only when they came to nothing", function()
+		local closed, post = nil, { x = 1200, z = 1000 }
+		function ai.ClosePost(at)
+			closed = at
+		end
+		for _, isInVain in ipairs({ false, true }) do
+			ai.SetPlan(BUILDER, 0, "turret", 100, SimpleAISupport.TURRET)
+			assert(ai.plans[BUILDER]).post = post
+			ai.DropPlan(BUILDER, isInVain)
+			assert.are.equal(isInVain and post or nil, closed)
+		end
 	end)
 
 	it("keep no rest that hides a shortage, whatever the generators give", function()
@@ -286,6 +301,18 @@ describe("SimpleAI's counts", function()
 		end
 		assert.are.same({ 0, 0, 0 }, { team.guns, team.steadyOutput, team.energyOutput })
 		assert.are.same({ 0, 0, 0 }, { team.metalStorages, team.advancedConstructors, team.constructors })
+	end)
+
+	it("tell mobile radars apart from other radars and from the army", function()
+		local game = SimpleAISupport.load({ teams = { [0] = "SimpleAI" }, unitDefs = SimpleAISupport.SQUAD_DEFS })
+		game.gadget:Initialize()
+		local team = game.ai.teams[0]
+		for unitID, name in ipairs({ "RADAR_CAR", "JAMMER_CAR", "RADAR" }) do
+			game.add(unitID, { defID = SimpleAISupport[name], team = 0, x = 1000, z = 1000 })
+		end
+		assert.are.same({ 1, 1, 0 }, { team.mobileRadars, team.radars, team.armyMetal })
+		game.remove(1)
+		assert.are.equal(0, team.mobileRadars)
 	end)
 
 	it("tell the energy that the extractors need", function()

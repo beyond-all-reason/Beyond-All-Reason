@@ -12,12 +12,14 @@ local MOVE, FIGHT, REPAIR, SHIFT = 10, 16, 40, 32
 local TURN = 15
 local PLANT, TURRET, SECOND_TURRET = 1, 2, 3
 local START = 3 * TURN -- frame in which the units are damaged
+local QUIET = { mend = 0.5, scout = math.huge, regroup = 0, lines = 0, pace = 0, flank = 0 }
 
 describe("SimpleAI's damaged units", function()
 	local game ---@type SimpleAISpecGame
 	local ai ---@type SimpleAIContext
 	local units ---@type table<integer, SimpleAISpecWorldUnit>
 	local target ---@type { x: number, z: number }?
+	local rejoined ---@type integer[][] unitID, unitDefID and number of the group's goal
 
 	local unitDefs = table.shallowCopy(SimpleAISupport.BUILDER_DEFS)
 	unitDefs[NANO] = table.merge(unitDefs[NANO], { buildDistance = 400 })
@@ -54,11 +56,16 @@ describe("SimpleAI's damaged units", function()
 		for key, value in pairs(setup) do
 			world[key] = value
 		end
-		world.dials = table.merge({ mend = 0.5, scout = math.huge }, setup.dials or {})
+		world.dials = table.merge(QUIET, setup.dials or {})
 		game = SimpleAISupport.load(world)
 		ai = assert(game.ai)
 		game.gadget:Initialize()
 		ai.commanderHome[0] = { x = 2000, z = 2000 }
+		rejoined = {}
+		ai.RejoinGroup = function(unitID, unitDefID, group)
+			rejoined[#rejoined + 1] = { unitID, unitDefID, group.order }
+			return false -- as when that group is over
+		end
 	end
 
 	local function add(unitID, defID, x, z)
@@ -188,7 +195,28 @@ describe("SimpleAI's damaged units", function()
 		assert.are.equal(2, #ordersOf(TURRET))
 	end)
 
-	it("join those at home when they are healed", function()
+	it("go back to the attack group that they left when they are healed, and to no other one", function()
+		local wave = loadArrived(40)
+		turn(START + 2 * TURN)
+		assert.are.same({}, rejoined)
+		units[12].health = 95
+		turn(START + 3 * TURN)
+		assert.are.same({ { 12, TANK, wave.order } }, rejoined)
+
+		loadArrived(40)
+		turn(START + TURN + 1800) -- it waited in vain
+		assert.are.same({ {}, false }, { rejoined, isAway(12) })
+
+		reset()
+		loadHome(5)
+		units[12].health = 40
+		turn(START)
+		units[12].health = 95
+		turn(START + TURN)
+		assert.are.same({ {}, false }, { rejoined, isAway(12) })
+	end)
+
+	it("join those at home when they are healed and that group is over", function()
 		for health, isHealed in pairs({ [94] = false, [95] = true }) do
 			loadArrived(40)
 			units[12].health = health

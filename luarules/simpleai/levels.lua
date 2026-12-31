@@ -42,8 +42,9 @@ return function(ai)
 		harvestRange = { easy = 0, normal = 1500, hard = 6000 },
 		-- Energy per second from which on it wants one energy storage, math.huge = never.
 		storeIncome = { easy = 600, normal = 400, hard = 250 },
-		-- Gun turrets around the main factory of a rich team, math.huge = no limit.
-		baseTurrets = { easy = 5, normal = 5, hard = 5 },
+		-- Gun turrets around the main factory of a rich team, math.huge = no limit, and those that a poor one has as well.
+		baseTurrets = { easy = 5, normal = 6, hard = 8 },
+		leastTurrets = { easy = 0, normal = 4, hard = 4 },
 		-- Metal in stock above half of the storage counts as income, spread over so many seconds, math.huge = none.
 		stockSeconds = { easy = 180, normal = 90, hard = 60 },
 		-- Resurrection bots at most, and how far from the base they go for wrecks, 0 = they only repair.
@@ -53,28 +54,29 @@ return function(ai)
 		front = { easy = 0.4, normal = 0.5, hard = 0.6 },
 		-- Constructors far from the base that get a guard, 0 = none.
 		escorts = { easy = 1, normal = 1, hard = 2 },
-		-- Share of its health below which an army unit goes home for repair, 0 = never.
-		mend = { easy = 0.05, normal = 0.05, hard = 0.5 },
+		-- Share of its health below which an army unit goes away for its repair, 0 = never.
+		mend = { easy = 0.2, normal = 0.3, hard = 0.5 },
 		-- How many times all known enemies the armies of a side must be to attack its base first, math.huge = never.
 		finish = { easy = math.huge, normal = 4, hard = 3 },
-		-- Radars at most, for a team whose income pays for so many.
-		radars = { easy = 0, normal = 0, hard = 0 },
+		-- Radars at most, for a team whose income pays for so many, and mobile ones.
+		radars = { easy = 2, normal = 5, hard = 8 },
+		mobileRadars = { easy = 0, normal = 0, hard = 1 },
 		-- Units or constructors that do nothing but repair, 0 = none.
-		menders = { easy = 0, normal = 0, hard = 0 },
+		menders = { easy = 0, normal = 1, hard = 2 },
 		-- Share of a wave that has to be at the place where it gathers.
-		gather = { easy = 0.6, normal = 0.6, hard = 0.6 },
+		gather = { easy = 0.6, normal = 0.6, hard = 0.8 },
 		-- Distance of a next target from which on a wave gathers once more on the way, math.huge = never.
-		regather = { easy = math.huge, normal = math.huge, hard = math.huge },
+		regather = { easy = math.huge, normal = 1800, hard = 1800 },
 		-- 1 = units of a longer range stay behind the others, 0 = all go to the same place.
-		lines = { easy = 0, normal = 0, hard = 0 },
+		lines = { easy = 0, normal = 0, hard = 1 },
 		-- 1 = nobody marches faster than the slowest one of the wave.
-		pace = { easy = 0, normal = 0, hard = 0 },
+		pace = { easy = 0, normal = 0, hard = 1 },
 		-- Move state of army units: 1 = manoeuvre, 2 = roam.
-		moveState = { easy = 2, normal = 2, hard = 2 },
+		moveState = { easy = 2, normal = 2, hard = 1 },
 		-- 1 = a wave attacks from the side where the fewest enemies are known.
-		flank = { easy = 0, normal = 0, hard = 0 },
+		flank = { easy = 0, normal = 0, hard = 1 },
 		-- 1 = members far from their wave do not count and come back, and lone units and small waves join one near them.
-		regroup = { easy = 0, normal = 0, hard = 0 },
+		regroup = { easy = 0, normal = 1, hard = 1 },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel
@@ -117,8 +119,10 @@ return function(ai)
 			levelOf[teamID] = LEVELS[level] or LEVELS.normal
 		end
 		if ai.isDefenderAI[teamID] then -- in a row of its own, as other teams share that of the level
-			local mend = math.max(levelOf[teamID].mend, 0.35) -- its army stays near the turrets that repair
-			levelOf[teamID] = table.merge(levelOf[teamID], { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend })
+			-- Its army stays near the turrets that repair, and all of its resurrection bots do nothing else.
+			local mend = math.max(levelOf[teamID].mend, 0.35)
+			local own = { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend, menders = 0, mobileRadars = 0 }
+			levelOf[teamID] = table.merge(levelOf[teamID], own)
 		end
 		ai.RenewHarvesting()
 	end

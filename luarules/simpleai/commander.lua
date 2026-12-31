@@ -33,6 +33,13 @@ return function(ai)
 		DODGE_DISTANCE = 120,
 		DODGE_MAX_HEIGHT_CHANGE = 60,
 	}
+	-- A cloak costs about 100 energy per second, and 1,000 while walking.
+	local CLOAK = {
+		RANGE = 1000, -- of a known enemy, 0 = never
+		ENERGY = 1000, -- besides what the d-gun needs
+		WALK_ENERGY = 5000,
+		KEEP = 0.5, -- share of these two above which it stays cloaked, so that it does not flicker
+	}
 
 	local mapsizeX = Game.mapSizeX --[[@as number]]
 	local mapsizeZ = Game.mapSizeZ --[[@as number]]
@@ -66,6 +73,7 @@ return function(ai)
 	local spIsUnitInLos = Spring.IsUnitInLos
 	local spGetTeamResources = Spring.GetTeamResources
 	local spGetTeamUnits = Spring.GetTeamUnits
+	local spGetUnitRulesParam = Spring.GetUnitRulesParam
 
 	local BUILDER_SIGHT_RANGE, seesAll, allyTeamOf = ai.BUILDER_SIGHT_RANGE, ai.seesAll, ai.allyTeamOf
 	local aiCommanders, commanderHome, commanderStart = ai.aiCommanders, ai.commanderHome, ai.commanderStart
@@ -73,7 +81,7 @@ return function(ai)
 	local lastHealth, nextMove = ai.lastHealth, ai.nextMove
 	local dgunFrom, nextShot, hitUntil, lostFrom = ai.dgunFrom, ai.nextShot, ai.hitUntil, ai.lostFrom
 	local Look, Seen, ThreatAt, levelOf, armies = ai.Look, ai.Seen, ai.ThreatAt, ai.levelOf, ai.armies
-	local IsReachable, teams = ai.IsReachable, ai.teams
+	local IsReachable = ai.IsReachable
 	local SimpleManualFireDefs, isBuilding, canFly = ai.SimpleManualFireDefs, ai.isBuilding, ai.canFly
 	local dgunImmune, maxWeaponRange = ai.dgunImmune, ai.maxWeaponRange
 	local GiveOrderAt, NoticeAircraft, AnswerAirAttack = ai.GiveOrderAt, ai.NoticeAircraft, ai.AnswerAirAttack
@@ -97,12 +105,20 @@ return function(ai)
 		MoveTo(unitID, commanderHome[teamID], options)
 	end
 
-	function ai.CloakCommander(unitID, unitTeam)
-		local ecurrent, storage = spGetTeamResources(unitTeam, "energy")
-		-- Half of what an energy storage holds stays for the d-gun, as a cloaked walk uses it up in seconds.
-		local kept = (teams[unitTeam].addedStorage or 0) > 0 and storage / 2 or 0
-		local nearestEnemyCloak = spGetUnitNearestEnemy(unitID, 2000, not seesAll[unitTeam])
-		spGiveOrderToUnit(unitID, CMD_WANT_CLOAK, nearestEnemyCloak and ecurrent > max(kept, 1000) and 1 or 0, 0)
+	-- Only while it retreats from enemies nearby and the energy for its d-gun stays. A commander that was cloaked by someone
+	-- else before is uncovered as well.
+	function ai.CloakCommander(unitID, teamID)
+		local isCloaked, wantsCloak = spGetUnitRulesParam(unitID, "wantcloak") == 1, false
+		if commanderRetreats[unitID] then
+			local isWalking = spGetUnitCurrentCommand(unitID) == CMD_MOVE
+			local spare = (isWalking and CLOAK.WALK_ENERGY or CLOAK.ENERGY) * (isCloaked and CLOAK.KEEP or 1)
+			local energy = spGetTeamResources(teamID, "energy") --[[@as number]]
+			wantsCloak = energy >= ai.DgunEnergy(teamID) + spare
+				and spGetUnitNearestEnemy(unitID, CLOAK.RANGE, not seesAll[teamID]) ~= nil
+		end
+		if wantsCloak ~= isCloaked then
+			spGiveOrderToUnit(unitID, CMD_WANT_CLOAK, wantsCloak and 1 or 0, 0)
+		end
 	end
 
 	-- The frame in which a team answers what happens now.

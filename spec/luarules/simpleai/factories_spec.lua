@@ -157,6 +157,7 @@ local function newWorld(setup)
 	local game = SimpleAISupport.load({
 		teams = { [0] = setup.luaAI or "SimpleAI", [1] = false },
 		teamKeys = { [0] = { simpleai_level = setup.level or "hard" } },
+		dials = setup.dials or { menders = 0 },
 		spring = {
 			GetGroundExtremes = function()
 				local lowest = setup.isDry and 10 or -100
@@ -523,6 +524,64 @@ describe("SimpleAI's unit mix", function()
 			assert.are_not.equal(RECTOR, visitFactory(world)[1])
 		end)
 	end
+
+	-- A HAMMER costs 130 metal, so 12 of them are an army of 1500.
+	it("has resurrectors that only repair on top of those, once the army holds 1500 metal", function()
+		for menders, most in pairs({ [0] = 2, [2] = 4 }) do
+			for hammers, bots in pairs({ [11] = 2, [12] = most }) do
+				local world = armyWorld({ dials = { menders = menders } })
+				add(world, HAMMER, hammers)
+				add(world, RECTOR, bots - 1)
+				assert.are.equal(RECTOR, visitFactory(world)[1])
+				add(world, RECTOR)
+				assert.are_not.equal(RECTOR, visitFactory(world)[1])
+			end
+		end
+	end)
+
+	it("has as many constructors more instead, from the fourth on, without a factory for resurrectors", function()
+		for _, case in ipairs({
+			{ income = 100, constructors = 7, expected = CONSTRUCTOR }, -- 6 at most on hard
+			{ income = 100, constructors = 8 },
+			{ income = 100, constructors = 7, hammers = 11 },
+			{ income = 100, constructors = 7, other = BOT_LAB },
+			{ income = 6, constructors = 4, expected = CONSTRUCTOR }, -- 3 for that income
+			{ income = 6, constructors = 3 },
+		}) do
+			local world = newWorld({ income = case.income, dials = { menders = 2 } })
+			add(world, VEHICLE_PLANT)
+			add(world, case.other or VEHICLE_PLANT)
+			add(world, CONSTRUCTOR, case.constructors)
+			add(world, HAMMER, case.hammers or 12)
+			world.ai.teams[0].constructorsOrdered = 9
+			local product = visitFactory(world, FACTORY_ID, VEHICLE_PLANT)[1]
+			assert.are.equal(case.expected or HAMMER, product)
+		end
+	end)
+
+	-- A WARRIOR costs 270 metal, so 12 of them are an army of 3000.
+	it("has one mobile radar from an advanced factory, for an army of 3000 metal and by the dial", function()
+		local MOBILE_RADAR, defs = 28, table.shallowCopy(UNIT_DEFS)
+		defs[MOBILE_RADAR] = unitDef({ radarDistance = 2200 })
+		defs[ADVANCED_LAB] = factory(2600, { WARRIOR, MOBILE_RADAR }, { customParams = { techlevel = "2" } })
+		for _, case in ipairs({
+			{ warriors = 12, radars = 1 },
+			{ warriors = 9, radars = 0 }, -- with the units of this visit
+			{ warriors = 12, radars = 0, factoryDefID = BOT_LAB },
+			{ warriors = 12, radars = 0, level = "normal" },
+		}) do
+			local dials = { menders = 0, bots = 0 }
+			local world = armyWorld({ unitDefs = defs, level = case.level, income = 50, dials = dials })
+			add(world, WARRIOR, case.warriors)
+			local products = visitFactory(world, FACTORY_ID, case.factoryDefID or ADVANCED_LAB)
+			local radars = table.filterArray(products, function(product)
+				return product == MOBILE_RADAR
+			end)
+			assert.are.equal(case.radars, #radars)
+			add(world, MOBILE_RADAR)
+			assert.are_not.equal(MOBILE_RADAR, visitFactory(world, FACTORY_ID, ADVANCED_LAB)[1])
+		end
+	end)
 
 	it("has dearer units when metal lies in stock", function()
 		local defs = table.shallowCopy(UNIT_DEFS)

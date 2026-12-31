@@ -154,7 +154,8 @@ return function(ai)
 			return
 		end
 		local cmdID, _, _, target = spGetUnitCurrentCommand(unitID)
-		if threat and cmdID ~= CMD_MOVE then
+		-- A walk that belongs to its work, as to a repair point, is no flight. LeaveWork ends that work.
+		if threat and (cmdID ~= CMD_MOVE or areaWorkEnds[unitID]) then
 			LeaveWork(unitID)
 			FleeFrom(unitID, teamID, threat)
 		elseif threat or (IGNORES_UNITS and not isFixed[enemyDefID]) then

@@ -65,7 +65,7 @@ return function(allyTeamOf)
 	---@field PlanArmy fun(teamID: integer)
 	---@field VisitArmyUnit fun(unitID: integer, unitDefID: integer, teamID: integer)
 	---@field LeaveGroup fun(unitID: integer)
-	---@field RejoinGroup fun(unitID: integer, unitDefID: integer, group: SimpleAIGroup): boolean of a unit back from its repair; false when the group is over
+	---@field RejoinGroup fun(unitID: integer, unitDefID: integer, group: SimpleAIGroup, wasAhead: boolean): boolean of a unit back from its repair, at a forward point or at home; false when the group is over
 	---@field RaiseAlarms fun(view: SimpleAIView)
 	---@field GetAlarm fun(teamID: integer): SimpleAIAlarm? once the team reacts to it
 	---@field BaseOf fun(teamID: integer): SimpleAIPlace of an own team or an ally
@@ -80,8 +80,6 @@ return function(allyTeamOf)
 	--- repair.lua
 	---@field RepairPlace fun(teamID: integer): number, number, integer? x, z, the turret for construction there
 	---@field SendToRepair fun(unitID: integer, unitDefID: integer, teamID: integer): boolean is it away for its repair
-	---@field ForwardPlace fun(teamID: integer): number?, number? x, z of its open forward point, with or without a repairer
-	---@field RepairPlaceFor fun(teamID: integer, x: number, z: number): number, number, integer? the nearest one for a damaged unit there: x, z, the turret at home
 	---@field SendRepairer fun(unitID: integer, unitDefID: integer, teamID: integer): boolean is a constructor or commander sent to repair
 	---@field HelpWithGun fun(unitID: integer, unitDefID: integer, teamID: integer): boolean is a builder sent to an unfinished gun turret
 	--- commander.lua
@@ -103,13 +101,13 @@ return function(allyTeamOf)
 	---@field ForgetSpotsNear fun(extractorID: integer)
 	---@field OpenSpot fun(teamID: integer, builderID: integer): table?, table?, integer? place, spot (nil on a metal map), extractorDefID
 	--- blocks.lua
-	---@field BlockPlace fun(unitID: integer, unitDefID: integer, home: table?, IsOpen: fun(slot: SimpleAIArea): boolean): number?, number?, integer? x, z, facing
+	---@field BlockPlace fun(unitID: integer, unitDefID: integer, home: table?, IsOpen: (fun(slot: table): boolean), HasGap: (fun(slot: table): boolean)): number?, number?, integer? x, z, facing
 	---@field StartBlock fun(teamID: integer, unitDefID: integer, x: number, z: number, facing: integer)
 	--- places.lua
-	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?, at: SimpleAIPlace?): boolean, boolean?, number?, number?, integer? is an order given, one to build, its x, z, facing
-	---@field GunPost fun(teamID: integer, unitID: integer): string?, number?, number? "alarm", "front" or "outpost", x, z
-	---@field BasePosts fun(teamID: integer): SimpleAIPlace[] around its base for one gun turret each, the most urgent first
-	---@field RadarPost fun(teamID: integer, unitID: integer): number?, number? x, z where the builder should build a radar
+	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?, at: (SimpleAIPlace|SimpleAIPost)?): boolean, boolean?, number?, number?, integer? is an order given, one to build, its x, z, facing
+	---@field GunPost fun(teamID: integer, unitID: integer, frontGun: integer?, cheapGun: integer?): SimpleAIPost? for a builder with these gun turrets
+	---@field ClosePost fun(post: SimpleAIPlace|SimpleAIPost) no builder looks for a place there for a while
+	---@field RadarPost fun(teamID: integer, unitID: integer, isIdle: boolean?): number?, number? x, z where the builder should build a radar
 	---@field Fits fun(unitDefID: integer, x: number, z: number, facing: integer): boolean, boolean? for the engine and not on a wreck; is only a wreck in the way
 	--- front.lua
 	---@field IsFieldOpen fun(teamID: integer, x: number, z: number): boolean may its builders go to wrecks there
@@ -299,7 +297,8 @@ return function(allyTeamOf)
 	local LANE_LENGTH = 640 -- in front of a factory, in which only an extractor may stand
 	local LEAST_GAP = 48 -- between two buildings, wide enough for most units
 	local LAST_CARE_FRAME = 13 -- of the 15 frames of a slot; none is cared for in the first one, 0, which costs most
-	local NO_GUN_FRAMES = 900 -- for a builder whose order for a gun turret came to nothing, 0 = it tries again at once
+	-- For a builder whose order for a gun turret or a radar came to nothing, 0 = it tries again at once.
+	local NO_POST_FRAMES = 900
 
 	---@alias SimpleAINeed "factory" | "antiAir" | "energy" | "extractor" | "nano" | "converter" | "turret" | "radar" | "wreck" | "storage" | "metalStorage" | "mend"
 
@@ -313,6 +312,7 @@ return function(allyTeamOf)
 	---@field z number?
 	---@field facing integer?
 	---@field site SimpleAISite? of a building
+	---@field post SimpleAIPost? of a gun turret or a radar
 
 	---@class SimpleAIArea a rectangle by its centre
 	---@field x number
@@ -403,6 +403,7 @@ return function(allyTeamOf)
 			plannedGuns = 0, -- those that its builders are on the way to
 			nanoTurrets = 0,
 			radars = 0,
+			mobileRadars = 0,
 			energyStorages = 0,
 			metalStorages = 0,
 			blocks = {}, ---@type SimpleAIBlock[]
@@ -480,6 +481,8 @@ return function(allyTeamOf)
 			team.nanoTurrets = team.nanoTurrets + change
 		elseif isRadar[unitDefID] then
 			team.radars = team.radars + change
+		elseif ai.isMobileRadar[unitDefID] then
+			team.mobileRadars = team.mobileRadars + change
 		elseif energyStorageOf[unitDefID] then
 			team.energyStorages = team.energyStorages + change
 		elseif metalStorageOf[unitDefID] then
@@ -592,8 +595,8 @@ return function(allyTeamOf)
 		team.plannedGuns = team.plannedGuns + (need == "turret" and change or 0)
 	end
 
-	-- When its order came to nothing, the builder does not try the same metal spot again, and no gun turret for a while, as
-	-- it would get the same place, which it may not be able to reach.
+	-- When its order came to nothing, the builder does not try the same metal spot again, and no gun turret or radar for a
+	-- while. Their post is closed for the others, too, as nobody may be able to reach it.
 	local function DropPlan(builderID, isInVain)
 		local plan = plans[builderID]
 		if not plan then
@@ -606,9 +609,12 @@ return function(allyTeamOf)
 			unreachableSpots[builderID] = unreachableSpots[builderID] or {}
 			unreachableSpots[builderID][plan.spot] = isInVain
 		end
-		if isInVain and plan.need == "turret" then
+		if isInVain and (plan.need == "turret" or plan.need == "radar") then
 			ai.leftOutNeeds[builderID] = ai.leftOutNeeds[builderID] or {}
-			ai.leftOutNeeds[builderID].turret = ai.slotFrame + NO_GUN_FRAMES
+			ai.leftOutNeeds[builderID][plan.need] = ai.slotFrame + NO_POST_FRAMES
+			if plan.post then
+				ai.ClosePost(plan.post)
+			end
 		end
 		if plan.need == "wreck" then
 			ai.ReleaseField(builderID)

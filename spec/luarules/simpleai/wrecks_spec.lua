@@ -9,7 +9,7 @@ local WRECK, HEAP, TREE, ROCK = SimpleAISupport.WRECK, SimpleAISupport.HEAP, Sim
 local FIXED_WRECK = 50 -- cannot be reclaimed
 local BOT, PLANE_BUILDER, SHIP_BUILDER, HOVER_BUILDER = 60, 61, 62, 63
 local STOP, MOVE, REPAIR, RECLAIM, RESURRECT = 0, 10, 40, 90, 125
-local META, SHIFT, CTRL = 4, 32, 64
+local META, SHIFT, CTRL, ALT = 4, 32, 64, 128
 local TURN, FAR = 15, 100000
 local DIALS = { harvest = 1, harvestRange = 6000, bots = 2, botRange = 6000, front = 1 }
 
@@ -437,7 +437,8 @@ describe("SimpleAI's resurrection bots", function()
 		return { unitID or FIRST, RECLAIM, x, 2000, CTRL, 400 }
 	end
 
-	local GO_HOME = { { FIRST, MOVE, 2000, 2600, 0 }, { FIRST, REPAIR, 2000, 2600, SHIFT, 500 } }
+	-- With ALT the repairs never end by themselves.
+	local GO_HOME = { { FIRST, MOVE, 2000, 2600, 0 }, { FIRST, REPAIR, 2000, 2600, ALT + SHIFT, 500 } }
 
 	it("reclaim at the best field while metal is short, and are left alone until they are done", function()
 		load()
@@ -566,7 +567,19 @@ describe("SimpleAI's resurrection bots", function()
 		it("repair without a walk when they stand there already", function()
 			load({ features = {} })
 			game.units[FIRST].z = 2200 -- 500 away
-			assert.are.same({ { FIRST, REPAIR, 2000, 2600, 0, 500 } }, turn(0))
+			assert.are.same({ { FIRST, REPAIR, 2000, 2600, ALT, 500 } }, turn(0))
+		end)
+
+		it("go to another repair place when the first one is gone, but not for a small step", function()
+			for x, orders in pairs({ [2250] = 0, [2251] = 2 }) do
+				load({ features = {} })
+				turn(0)
+				ai.RepairPlace = function()
+					return x, 2600
+				end
+				assert.are.same({}, turn(300 - TURN))
+				assert.are.equal(orders, #turn(300))
+			end
 		end)
 
 		it("wait for a frame with queries left to look for one", function()
@@ -578,6 +591,34 @@ describe("SimpleAI's resurrection bots", function()
 			ai.VisitResurrector(FIRST, BOT, 0)
 			assert.are.equal(1, #game.orders)
 		end)
+	end)
+
+	it("only repair when the team wants so many for that, and go to fields again when it wants fewer", function()
+		load()
+		local wanted = 1
+		ai.MendersWanted = function()
+			return wanted
+		end
+		game.units[SECOND] = { defID = BOT, team = 0, x = 2300, z = 2000 }
+		local orders = turn(0)
+		assert.are.same({ [SECOND] = 0 }, ai.menders) -- the last unit of a team has the first visit
+		assert.are.same({ SECOND, REPAIR }, { orders[2][1], orders[2][2] })
+		assert.are.same(reclaimAt(3000), orders[3])
+		game.units[FIRST].task = RECLAIM
+		for frame = TURN, 600, TURN do
+			assert.are.same({}, turn(frame))
+		end
+
+		game.units[FIRST].commands, game.units[FIRST].task = 0, nil -- done with its field, but the other one repairs already
+		game.features[1] = nil
+		assert.are.same({ reclaimAt(5000) }, turn(615))
+		game.remove(SECOND)
+		assert.are.same({}, ai.menders)
+		game.units[FIRST].commands = 0
+		assert.are.same(GO_HOME, turn(630)) -- in its place
+		wanted, game.units[FIRST].x = 0, 2500 -- closer to the field than before, else it would avoid it
+		assert.are.same({ reclaimAt(5000) }, turn(930))
+		assert.are.same({}, ai.menders)
 	end)
 
 	it("walk away from an armed enemy, also from their work, and leave the field to others", function()

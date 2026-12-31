@@ -25,8 +25,6 @@ return function(ai)
 		FULL = 0.8, -- share of the metal storage above which they stop reclaiming
 		RADIUS = 400, -- of the work at a field
 		WORK_FRAMES = 900, -- at a field, from when the bot should arrive
-		REPAIR_RADIUS = 500, -- around the repair place
-		REST_FRAMES = 300, -- from a search without a field to the next one
 	}
 
 	local CELLS = ai.CELLS
@@ -51,7 +49,7 @@ return function(ai)
 	local allyTeamOf, mainFactory, isCommander = ai.allyTeamOf, ai.mainFactory, ai.isCommander
 	local SimpleAITeamIDs, teams, sites, areaWorkEnds = ai.SimpleAITeamIDs, ai.teams, ai.sites, ai.areaWorkEnds
 	local levelOf, GiveOrderAt = ai.levelOf, ai.GiveOrderAt
-	local commanderHome, commanderStart = ai.commanderHome, ai.commanderStart
+	local commanderHome, commanderStart, menders = ai.commanderHome, ai.commanderStart, ai.menders
 	local CellCentre, IsReachable, IsFieldOpen = ai.CellCentre, ai.IsReachable, ai.IsFieldOpen
 
 	-- Trees and rocks do not come from a unit.
@@ -275,20 +273,20 @@ return function(ai)
 		areaWorkEnds[unitID] = ai.slotFrame + floor(wayFrames) + BOT.WORK_FRAMES
 	end
 
-	local function RepairAtHome(unitID, teamID)
-		local x, z = ai.RepairPlace(teamID)
-		local unitX, _, unitZ = spGetUnitPosition(unitID)
-		---@cast unitX number
-		---@cast unitZ number
-		local y, isAway = spGetGroundHeight(x, z), distance2d(unitX, unitZ, x, z) > BOT.REPAIR_RADIUS
-		if isAway then
-			GiveOrderAt(unitID, CMD.MOVE, x, y, z, nil, 0)
+	-- Whether a free bot is one of those that only repair. It becomes one while the team has fewer than it wants.
+	local function IsMender(unitID, teamID)
+		local wanted, others = ai.MendersWanted(teamID), 0
+		if wanted > 0 then
+			for otherID, ownerID in pairs(menders) do -- the order does not matter
+				others = others + (ownerID == teamID and otherID ~= unitID and 1 or 0)
+			end
 		end
-		GiveOrderAt(unitID, CMD_REPAIR, x, y, z, BOT.REPAIR_RADIUS, isAway and OPT_SHIFT or 0)
+		menders[unitID] = others < wanted and teamID or nil
+		return menders[unitID] ~= nil
 	end
 
 	-- A resurrection bot looks after itself like a constructor. When it is free it goes to the best field, and without one
-	-- it repairs what stands at the repair place.
+	-- it repairs until it looks for one again.
 	function ai.VisitResurrector(unitID, unitDefID, teamID)
 		if spGetUnitIsBeingBuilt(unitID) then
 			return
@@ -298,19 +296,17 @@ return function(ai)
 		if ai.queriesLeft <= 0 or IsBusy(unitID, teamID) then
 			return
 		end
-		local isRepairing = not claimOf[unitID] and spGetUnitCommandCount(unitID) > 0
 		ai.ReleaseField(unitID)
 		local range, isRich = levelOf[teamID].botRange, ShareOf(teamID, "metal") >= BOT.HALF
+		local mayGo = not IsMender(unitID, teamID) and (not isRich or ShareOf(teamID, "energy") >= BOT.HALF)
 		local x, z, cell ---@type number?, number?, integer?
-		if range > 0 and (not isRich or ShareOf(teamID, "energy") >= BOT.HALF) then
+		if range > 0 and mayGo then
 			x, z, cell = ai.BestField(teamID, unitID, unitDefID, range)
 		end
 		if x and z and cell then
 			WorkAt(unitID, unitDefID, x, z, cell, isRich)
-			return
-		elseif not isRepairing then
-			RepairAtHome(unitID, teamID)
+		else
+			ai.SendRepairer(unitID, unitDefID, teamID)
 		end
-		areaWorkEnds[unitID] = ai.slotFrame + BOT.REST_FRAMES
 	end
 end

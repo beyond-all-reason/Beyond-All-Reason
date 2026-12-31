@@ -40,8 +40,9 @@ return function(ai)
 	end
 
 	-- The slot nearest to the builder in which it can place the building, nil when there is none. IsOpen tells whether a slot
-	-- is free of plans and lanes and on the builder's side of the shore.
-	function ai.BlockPlace(unitID, unitDefID, home, IsOpen)
+	-- is free of plans and lanes and on the builder's side of the shore. HasGap tells whether it still has its gap to what
+	-- was built beside the block. All free slots are asked for that at once, as the first use renews the block.
+	function ai.BlockPlace(unitID, unitDefID, home, IsOpen, HasGap)
 		local teamID = ai.slotTeamID --[[@as integer]]
 		local x, _, z = spGetUnitPosition(unitID)
 		---@cast x number
@@ -56,9 +57,11 @@ return function(ai)
 				local taken = TakenSlots(block)
 				block.isFull = true
 				for number = 1, block.columns * block.rows do
-					if not (taken[number] or block.unusable[number]) then
+					local slot = not (taken[number] or block.unusable[number]) and SlotOf(block, number)
+					if slot and not HasGap(slot) then
+						block.unusable[number] = true
+					elseif slot then
 						block.isFull = false
-						local slot = SlotOf(block, number)
 						if (not home or IsNearHome(home, slot.x, slot.z)) and IsOpen(slot) then
 							slot.distance = distance2d(x, z, slot.x, slot.z)
 							slots[#slots + 1] = slot

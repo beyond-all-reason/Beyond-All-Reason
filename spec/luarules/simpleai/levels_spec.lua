@@ -60,24 +60,25 @@ describe("SimpleAI's levels", function()
 		harvest = { 0, 1, 3 },
 		harvestRange = { 0, 1500, 6000 },
 		storeIncome = { 600, 400, 250 },
-		baseTurrets = { 5, 5, 5 },
+		baseTurrets = { 5, 6, 8 },
+		leastTurrets = { 0, 4, 4 },
 		stockSeconds = { 180, 90, 60 },
 		bots = { 2, 3, 5 },
 		botRange = { 3000, 4000, 6000 },
 		front = { 0.4, 0.5, 0.6 },
 		escorts = { 1, 1, 2 },
-		mend = { 0.05, 0.05, 0.5 },
+		mend = { 0.2, 0.3, 0.5 },
 		finish = { HUGE, 4, 3 },
-		-- Off until their rules exist.
-		radars = { 0, 0, 0 },
-		menders = { 0, 0, 0 },
-		gather = { 0.6, 0.6, 0.6 },
-		regather = { HUGE, HUGE, HUGE },
-		lines = { 0, 0, 0 },
-		pace = { 0, 0, 0 },
-		moveState = { 2, 2, 2 },
-		flank = { 0, 0, 0 },
-		regroup = { 0, 0, 0 },
+		radars = { 2, 5, 8 },
+		mobileRadars = { 0, 0, 1 },
+		menders = { 0, 1, 2 },
+		gather = { 0.6, 0.6, 0.8 },
+		regather = { HUGE, 1800, 1800 },
+		lines = { 0, 0, 1 },
+		pace = { 0, 0, 1 },
+		moveState = { 2, 2, 1 },
+		flank = { 0, 0, 1 },
+		regroup = { 0, 1, 1 },
 	}) do
 		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
 			local rows = loadTeam("SimpleAI").LEVELS
@@ -142,13 +143,13 @@ describe("SimpleAI's levels", function()
 		assert.are.same({}, ai.seesAll)
 	end)
 
-	it("give a SimpleDefenderAI more turrets and no wrecks, without a change for the teams of its level", function()
+	it("give a SimpleDefenderAI more turrets, no wrecks and no units that only repair or see", function()
 		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
 			local ai = loadTeam("SimpleDefenderAI", name)
 			local mend = name == "hard" and 0.5 or 0.35
-			local expected = table.merge(ai.LEVELS[name], { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend })
-			assert.are.same(expected, ai.levelOf[1])
-			assert.are.same({ harvest, 5 }, { ai.LEVELS[name].harvest, ai.LEVELS[name].baseTurrets })
+			local own = { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend, menders = 0, mobileRadars = 0 }
+			assert.are.same(table.merge(ai.LEVELS[name], own), ai.levelOf[1])
+			assert.are.equal(harvest, ai.LEVELS[name].harvest) -- the other teams of its level keep theirs
 			assert.is_false(ai.harvesting)
 		end
 	end)

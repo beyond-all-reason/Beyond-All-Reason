@@ -256,6 +256,28 @@ describe("A block of SimpleAI", function()
 		end
 	end)
 
+	it("uses no place then that has lost its gap to what was built beside it, not even after its next use", function()
+		for frame, isUsed in pairs({ [8999] = true, [9000] = false }) do
+			local game = newGame()
+			local first = build(game, WIND, 4000, 4300)
+			local block = game.ai.teams[TEAM].blocks[1] --[[@as SimpleAIBlock]]
+			game.ai.slotFrame = frame
+			-- One column of the block has 40 instead of 64 to this one, on the side away from the first building.
+			local isLeft = first[1] < block.x
+			local x = block.x + (isLeft and 1 or -1) * (block.halfX + 40 + 16)
+			game.add(90, { defID = RADAR, team = TEAM, x = x, z = block.z })
+			for _ = 1, 3 do
+				build(game, WIND, x, block.z)
+			end
+			local wasUsed = false
+			for unitID, unit in pairs(game.units) do
+				local isNear = math.abs(unit.x - x) < 40 + 16 + 48
+				wasUsed = wasUsed or (unit.defID == WIND and isNear and unitID ~= first[3])
+			end
+			assert.are.equal(isUsed, wasUsed)
+		end
+	end)
+
 	it("knows nothing of an enemy's building in it, also when SimpleAI plays both sides", function()
 		local game = newGame({ teams = { [TEAM] = "SimpleAI", [ALLY] = "SimpleAI", [ENEMY] = "SimpleAI" } })
 		local first = build(game, WIND, 4000, 4300)

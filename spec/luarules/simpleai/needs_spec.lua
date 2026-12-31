@@ -29,6 +29,11 @@ local function defsLike(unitDefs)
 	return defs
 end
 local UNIT_DEFS, ADVANCED_DEFS = defsLike(SimpleAISupport.BUILDER_DEFS), defsLike(SimpleAISupport.ADVANCED_DEFS)
+local ADVANCED_RADAR = 60
+ADVANCED_DEFS[ADVANCED_RADAR] = SimpleAISupport.unitDef(
+	"advanced_radar",
+	{ isBuilding = true, metalCost = 400, radarDistance = 3500, customParams = { techlevel = "2" } }
+)
 
 -- A base that needs nothing at an income of 5 metal and 100 energy while there is no metal spot to take.
 local BASE = { FACTORY, MEX, MEX, MEX, RADAR }
@@ -47,7 +52,8 @@ local BASE = { FACTORY, MEX, MEX, MEX, RADAR }
 ---@field isInReach boolean? the order to build starts the building at once, as in the engine
 ---@field near integer[]? the units that the last building should be next to
 ---@field at SimpleAIPlace? the place that it should be near
----@field post string|false the post that every builder finds for a gun turret, at 1700, 1100
+---@field post string|false the kind of the post that every builder finds for a gun turret, at 1700, 1100
+---@field hasGap boolean? something of the team has no radar near it, at 1800, 1200
 ---@field slipRoll integer
 ---@field pauseRoll integer percent
 ---@field draws integer
@@ -115,9 +121,17 @@ local function newWorld(setup)
 					local spot = { x = 3000 + 200 * world.spots, y = 50, z = 3000 }
 					return world.upgrades or spot, spot, MEX
 				end
-				function ai.GunPost()
-					if world.post then
-						return world.post, 1700, 1100
+				function ai.GunPost(_, _, frontGun, cheapGun)
+					local gunDefID = world.post == "front" and frontGun or world.post ~= "front" and cheapGun
+					if world.post and gunDefID then
+						return { kind = world.post, x = 1700, z = 1100, defID = gunDefID } --[[@as SimpleAIPost]]
+					end
+				end
+				-- A first one is wanted after four extractors or by a builder without another need.
+				function ai.RadarPost(teamID, _, isIdle)
+					local team = ai.teams[teamID]
+					if world.hasGap or (team.radars < 1 and (isIdle or team.extractors >= 4)) then
+						return 1800, 1200
 					end
 				end
 				function ai.SimpleBuildOrder(builderID, unitDefID, _, near, at)
@@ -286,11 +300,12 @@ describe("SimpleAI's needs", function()
 		end
 	end)
 
-	it("send a turret, but no radar, to the post that waits for one", function()
+	it("send a turret and a radar to the post that waits for one", function()
 		for expected, team in pairs({ [TURRET] = { armyMetalBuilt = 100 }, [RADAR] = { radars = 0 } }) do
 			local world = newWorld({ team = team })
 			assert.are.equal(expected, projectOf(world))
-			assert.are.same(expected == TURRET and { x = 1700, z = 1100 } or nil, world.at)
+			assert.are.equal(expected == TURRET and 1700 or 1800, assert(world.at).x)
+			assert.are.equal(world.at, assert(world.ai.plans[BUILDER_ID]).post)
 			assert.is_nil(world.near)
 		end
 		local world = newWorld({ team = { armyMetalBuilt = 100 }, post = false })
@@ -720,6 +735,13 @@ describe("SimpleAI's slips", function()
 		local world = newWorld({ level = "easy", team = { radars = 0 } })
 		world.slipRoll, world.pauseRoll = 0, 0
 		assert.are.equal(RADAR, projectOf(world))
+	end)
+
+	it("keep the post of a gun turret when the second need, a radar, has none", function()
+		local world = newWorld({ level = "easy", team = { armyMetalBuilt = 100 } })
+		world.slipRoll, world.pauseRoll = 0, 0
+		assert.are.equal(TURRET, projectOf(world))
+		assert.are.equal(1700, assert(world.at).x)
 	end)
 
 	it("do not pass over energy, without which all else stops", function()
@@ -1359,15 +1381,15 @@ end)
 
 describe("SimpleAI's gun turrets", function()
 	for name, case in pairs({
-		["a second one by its commander"] = { by = COMMANDER, guns = 1, expected = TURRET },
-		["no third one by its commander"] = { by = COMMANDER, guns = 2, expected = -GUARD },
-		["none by its commander when another builder is on the way to the second"] = {
+		["a fourth one by its commander"] = { by = COMMANDER, guns = 3, expected = TURRET },
+		["no fifth one by its commander"] = { by = COMMANDER, guns = 4, expected = -GUARD },
+		["none by its commander when another builder is on the way to the fourth"] = {
 			by = COMMANDER,
-			guns = 1,
+			guns = 3,
 			plannedGuns = 1,
 			expected = -GUARD,
 		},
-		["a third one by a constructor"] = { by = CONSTRUCTOR, guns = 2, expected = TURRET },
+		["a fifth one by a constructor"] = { by = CONSTRUCTOR, guns = 4, expected = TURRET },
 		["more by the commander of a SimpleDefenderAI"] = {
 			by = COMMANDER,
 			guns = 9,
@@ -1417,8 +1439,8 @@ describe("SimpleAI's gun turrets", function()
 		end
 	end)
 
-	it("are the cheapest ones at an outpost, however rich the team is", function()
-		for post, expected in pairs({ alarm = HEAVY_TURRET, front = HEAVY_TURRET, outpost = TURRET }) do
+	it("are the cheapest ones everywhere but in front, however rich the team is", function()
+		for post, expected in pairs({ front = HEAVY_TURRET, alarm = TURRET, base = TURRET, outpost = TURRET }) do
 			local team = { armyMetalBuilt = 1e4, nanoTurrets = 9 }
 			assert.are.equal(expected, projectOf(newWorld({ metal = 25, energy = 900, team = team, post = post })))
 		end
@@ -1668,32 +1690,145 @@ describe("SimpleAI's advanced constructors", function()
 	end)
 end)
 
--- The factory stands at 1100, 1000 and the radar of the base at 1500, 1000.
-describe("SimpleAI's further radars", function()
-	local RADAR_ID = FACTORY_ID + 4
+-- radar_spec.lua tells where they are wanted.
+describe("SimpleAI's radars", function()
+	it("are one, and one more for every 5 metal per second, up to those of the level", function()
+		for level, cases in pairs({
+			hard = { [5] = 2, [9.9] = 2, [10.1] = 3, [100] = 8 },
+			normal = { [100] = 5 },
+			easy = { [100] = 2 },
+		}) do
+			for metal, most in pairs(cases) do
+				for radars, expected in pairs({ [most - 1] = RADAR, [most] = -GUARD }) do
+					local team = { radars = radars, nanoTurrets = 99 }
+					local world = newWorld({ level = level, metal = metal, energy = 9000, team = team })
+					world.hasGap, world.pauseRoll = true, 0
+					assert.are.equal(expected, projectOf(world))
+				end
+			end
+		end
+	end)
+
+	it("are begun by one builder at a time", function()
+		local world = newWorld({ metal = 20, energy = 900, team = { nanoTurrets = 9 } })
+		world.hasGap, world.team.planned.radar = true, 1
+		assert.are.equal(-GUARD, projectOf(world))
+	end)
+
+	it("come before the next metal spot, the first one after four extractors, also while metal overflows", function()
+		for _, stock in ipairs({ 100, 900 }) do
+			for extractors, expected in pairs({ [3] = MEX, [4] = RADAR }) do
+				local setup = { spots = 9, metal = 5, energy = 900, stock = 600, team = { nanoTurrets = 9 } }
+				setup.base = { FACTORY, SimpleAISupport.SECOND_FACTORY }
+				local world = newWorld(setup)
+				world.team.extractors, world.game.resources[0].metal.stock = extractors, stock
+				world.game.units[BUILDER_ID].commands = 1
+				runTurns(world, 22)
+				assert.are.equal(expected, projectOf(world))
+			end
+		end
+	end)
+
+	it("are left out for 900 frames by a builder that has to stay near its home and finds no room there", function()
+		local world = newWorld({ builders = { COMMANDER }, modOptions = { deathmode = "own_com" } })
+		world.hasGap, world.fitsNowhere[RADAR] = true, true
+		assert.is_nil(projectOf(world))
+		assert.are.equal(-GUARD, projectOf(world))
+		assert.are.equal(900, assert(world.ai.leftOutNeeds[BUILDER_ID]).radar)
+	end)
+
+	it("are of tech level 2 above 40 metal per second only, or when no other builder is there", function()
+		for _, case in ipairs({
+			{ 39.9, CONSTRUCTOR, -GUARD },
+			{ 40.1, CONSTRUCTOR, ADVANCED_RADAR },
+			{ 39.9, COMMANDER, -GUARD },
+			{ 39.9, ADVANCED_CONSTRUCTOR, ADVANCED_RADAR },
+		}) do
+			local builders = { ADVANCED_CONSTRUCTOR, case[2] }
+			local team = { nanoTurrets = 9 }
+			local world =
+				newWorld({ isAdvanced = true, builders = builders, metal = case[1], energy = 9000, team = team })
+			world.ai.BuildOptions[ADVANCED_CONSTRUCTOR].radars = { ADVANCED_RADAR }
+			world.hasGap, world.game.units[2].commands = true, 1
+			assert.are.equal(case[3], projectOf(world))
+		end
+	end)
+end)
+
+describe("SimpleAI's builders for repair", function()
+	local FOUR = { CONSTRUCTOR, CONSTRUCTOR, CONSTRUCTOR, CONSTRUCTOR }
+
+	-- The other parts of the AI find something to repair for whom the setup allows it.
+	---@return SimpleAINeedsWorld
+	local function repairWorld(setup)
+		setup.team = table.merge({ armyMetal = 1500 }, setup.team or {})
+		setup.dials = table.merge({ menders = 2 }, setup.dials or {})
+		local world = newWorld(setup)
+		local function goTo(unitID)
+			world.ai.GiveOrderAt(unitID, REPAIR, 5000, 50, 5000, 300, 0)
+			world.ai.areaWorkEnds[unitID] = world.ai.slotFrame + 900
+			return true
+		end
+		function world.ai.SendRepairer(unitID)
+			return setup.hasRepairs ~= false and goTo(unitID)
+		end
+		function world.ai.HelpWithGun(unitID)
+			return setup.hasGun == true and goTo(unitID)
+		end
+		return world
+	end
 
 	for name, case in pairs({
-		["more than 2000 from the first one"] = { builderX = 3501, expected = RADAR },
-		["not less"] = { builderX = 3499, expected = -GUARD },
-		["more than 1500 from the main factory"] = { builderX = 2601, radarX = 5000, expected = RADAR },
-		["not less than that"] = { builderX = 2600, radarX = 5000, expected = -GUARD },
-		["with three"] = { builderX = 3501, radars = 3, expected = RADAR },
-		["not with four"] = { builderX = 3501, radars = 4, expected = -GUARD },
-		["not while a builder is on the way to one"] = { builderX = 3501, planned = 1, expected = -GUARD },
+		["two for that dial"] = { menders = 2 },
+		["one for a lower dial"] = { menders = 1, dials = { menders = 1 } },
+		["none for a dial of 0"] = { menders = 0, dials = { menders = 0 } },
+		["none with three constructors"] = { menders = 0, builders = { CONSTRUCTOR, CONSTRUCTOR, CONSTRUCTOR } },
+		["none for an army of less than 1500 metal"] = { menders = 0, team = { armyMetal = 1499 } },
+		["none while a factory of the team makes resurrection bots"] = { menders = 0, isAdvanced = true },
+		["none by a commander"] = { menders = 0, builders = { COMMANDER }, team = { constructors = 4 } },
+		["none by an advanced constructor"] = {
+			menders = 0,
+			builders = { ADVANCED_CONSTRUCTOR },
+			team = { constructors = 4 },
+			isAdvanced = true,
+			base = { SimpleAISupport.SECOND_FACTORY, MEX, MEX, MEX, RADAR },
+		},
 	}) do
-		it("are built where a builder works: " .. name, function()
-			local world = newWorld({ team = { radars = case.radars } })
-			world.game.units[BUILDER_ID].x, world.game.units[BUILDER_ID].z = case.builderX, 1000
-			world.game.units[RADAR_ID].x = case.radarX or 1500
-			world.team.planned.radar = case.planned or 0
-			assert.are.equal(case.expected, projectOf(world))
+		it("are " .. name, function()
+			case.builders = case.builders or FOUR
+			local world = repairWorld(case)
+			runTurns(world, 1)
+			local menders = 0
+			for _, plan in pairs(world.ai.plans) do
+				menders = menders + (plan.need == "mend" and 1 or 0)
+			end
+			assert.are.same({ case.menders, case.menders }, { menders, world.team.planned.mend })
 		end)
 	end
 
-	it("come before the next free metal spot, but not the first radar", function()
-		for radars, expected in pairs({ [0] = MEX, [1] = RADAR }) do
-			local world = newWorld({ spots = 1, team = { radars = radars } })
-			world.game.units[BUILDER_ID].x, world.game.units[BUILDER_ID].z = 3600, 1000
+	it("come after turrets for construction and before a metal spot", function()
+		local world = repairWorld({ builders = FOUR, metal = 12.1, energy = 900, spots = 9 })
+		for unitID = 2, 4 do
+			world.game.units[unitID].commands = 1
+		end
+		assert.are.equal(NANO_TURRET, projectOf(world))
+		addUnits(world, NANO_TURRET, 1, BUILDER_ID)
+		assert.are.equal(-REPAIR, projectOf(world))
+	end)
+
+	it("help with a gun turret in front before all else without a need, but not as a commander", function()
+		for builderDefID, expected in pairs({ [CONSTRUCTOR] = -REPAIR, [COMMANDER] = -GUARD }) do
+			local setup = { builders = { builderDefID }, hasGun = true, hasRepairs = false }
+			setup.team = { pastAlarm = { x = 1700, z = 1800, strength = 100, answerAt = 0, last = 0 } }
+			local world = repairWorld(setup)
+			assert.are.equal(expected, projectOf(world))
+			assert.is_not_nil(world.team.pastAlarm)
+		end
+	end)
+
+	it("are a commander instead of its guard of the factory when a place is open to it", function()
+		for hasRepairs, expected in pairs({ [true] = -REPAIR, [false] = -GUARD }) do
+			local world = repairWorld({ builders = { COMMANDER }, hasRepairs = hasRepairs })
 			assert.are.equal(expected, projectOf(world))
 		end
 	end)

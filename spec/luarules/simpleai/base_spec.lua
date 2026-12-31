@@ -559,7 +559,7 @@ describe("A new factory of SimpleAI", function()
 	end)
 
 	-- Without a factory a team is lost, so the limit of 10 visits is not for the first one.
-	it("is looked for until all circles are done when the team has none", function()
+	it("is looked for until all circles are done when the team has none, else for 10 visits", function()
 		local game = newGame({
 			isBlockedAt = function(_, x, z)
 				return math.max(math.abs(x - 4000), math.abs(z - 4000)) < 1100
@@ -575,6 +575,9 @@ describe("A new factory of SimpleAI", function()
 		stand(game, crowd)
 		local found, visits = place(game, PLANT)
 		assert.is_true(found ~= nil and visits > 10)
+		game.ai.teams[TEAM].factories = 1
+		found, visits = place(game, PLANT)
+		assert.are.same({ nil, 11 }, { found, visits })
 	end)
 end)
 
@@ -662,199 +665,6 @@ describe("SimpleAI's search for a place at a given one", function()
 		stand(game, { { PLANT, 4000, 4000, WEST }, { SOLAR, 6000, 4000 }, { SOLAR, 6000, 4900 } })
 		assert.is_nil(place(game, SOLAR, 4500, 4000, nil, nil, AT))
 		assert.is_not_nil(place(game, SOLAR, 6000, 4900)) -- beside the building in the third one
-	end)
-end)
-
-describe("SimpleAI's posts for gun turrets", function()
-	local GUN, FACTORY_AT = SimpleAISupport.TURRET, { PLANT, 4000, 4000, WEST }
-
-	---@param buildings table[] after the main factory at 4000, 4000
-	---@param setup table?
-	local function newBase(buildings, setup)
-		local game = newGame(table.merge({ dials = { baseTurrets = 5 } }, setup or {}))
-		stand(game, { FACTORY_AT, unpack(buildings) })
-		return game
-	end
-
-	local function gunsAt(count, x, z)
-		local guns = {}
-		for i = 1, count do
-			guns[i] = { GUN, x + 50 * i, z }
-		end
-		return guns
-	end
-
-	---@param alarm table?
-	---@return any post kind, x, z, nil for none
-	local function post(game, alarm)
-		game.ai.GetAlarm = function()
-			return alarm
-		end
-		local kind, x, z = game.ai.GunPost(TEAM, BUILDER)
-		return kind and { kind, x, z }
-	end
-
-	it("are none for a team without a base", function()
-		assert.is_nil(post(newGame()))
-	end)
-
-	it("are 700 in front of the main factory, for as many as the income allows", function()
-		for income, most in pairs({ [0] = 2, [15] = 3, [30] = 4, [45] = 5, [200] = 5 }) do
-			for guns, expected in pairs({ [most - 1] = { "front", 4000, 4700 }, [most] = false }) do
-				local game = newBase(gunsAt(guns, 3700, 3500))
-				game.ai.teams[TEAM].metalIncome = income
-				assert.are.same(expected or nil, post(game))
-			end
-		end
-	end)
-
-	it("in front do not count what is further than 1000 from the main factory, except near the post", function()
-		assert.is_not_nil(post(newBase(gunsAt(2, 4000, 2900))))
-		assert.is_nil(post(newBase(gunsAt(2, 4000, 5100))))
-	end)
-
-	it("have no limit when the dial has none, and none in front when it is 0", function()
-		local guns = gunsAt(20, 3000, 4000)
-		assert.are.equal("front", post(newBase(guns, { dials = { baseTurrets = math.huge } }))[1])
-		assert.is_nil(post(newBase({}, { dials = { baseTurrets = 0 } })))
-	end)
-
-	it("count a gun turret that another builder is on the way to, not that of an ally", function()
-		local game = newBase(gunsAt(1, 3700, 3500))
-		game.add(OTHER_BUILDER, { defID = CONSTRUCTOR, team = TEAM, x = 4000, z = 4200, commands = 1 })
-		game.add(50, { defID = GUN, team = ALLY, x = 4000, z = 4500 })
-		assert.is_not_nil(post(game))
-		game.ai.SetPlan(OTHER_BUILDER, TEAM, "turret", 100, GUN, nil, 4000, 4600, 0)
-		assert.is_nil(post(game))
-
-		game = newBase(gunsAt(1, 3700, 3500), { teams = { [TEAM] = "SimpleAI", [ALLY] = "SimpleAI", [ENEMY] = "" } })
-		game.add(OTHER_BUILDER, { defID = CONSTRUCTOR, team = ALLY, x = 4000, z = 4200, commands = 1 })
-		game.ai.SetPlan(OTHER_BUILDER, ALLY, "turret", 100, GUN, nil, 4000, 4600, 0)
-		assert.is_not_nil(post(game))
-	end)
-
-	it("are beside the building near an alarm that is nearest to the builder, before the one in front", function()
-		local game = newBase({ { SOLAR, 4900, 4000 }, { SOLAR, 5200, 4000 } })
-		game.units[BUILDER].x = 5300
-		assert.are.same({ "alarm", 5200, 4000 }, post(game, { x = 5400, z = 4000 }))
-		game.units[BUILDER].x = 4500
-		assert.are.same({ "alarm", 4900, 4000 }, post(game, { x = 5400, z = 4000 }))
-		assert.are.equal("front", post(game, { x = 5400, z = 4700 })[1]) -- no building there
-	end)
-
-	it("at an alarm are for three guns, only near the base and only while it has few in all", function()
-		local alarm, solar = { x = 5400, z = 4000 }, { SOLAR, 5200, 4000 }
-		for guns, expected in pairs({ [2] = "alarm", [3] = false }) do
-			local game = newBase({ solar, unpack(gunsAt(guns, 5300, 4100)) })
-			local found = post(game, alarm)
-			assert.are.equal(expected, found and found[1] == "alarm" and "alarm" or false)
-		end
-		for guns, expected in pairs({ [7] = "alarm", [8] = false }) do -- 5 and 3 more
-			local game = newBase({ solar, unpack(gunsAt(guns, 3000, 3500)) })
-			local found = post(game, alarm)
-			assert.are.equal(expected, found and found[1] or false)
-		end
-		for x, expected in pairs({ [5500] = "alarm", [5510] = "front" }) do
-			assert.are.equal(expected, post(newBase({ solar }), { x = x, z = 4000 })[1])
-		end
-	end)
-
-	describe("at an outer extractor", function()
-		-- Two guns in front, so that no other post is open.
-		local function newOutpost(buildings, setup)
-			local game = newBase({ { GUN, 4000, 4700 }, { GUN, 4100, 4700 }, unpack(buildings) }, setup)
-			game.units[BUILDER].x = 5600
-			return game
-		end
-
-		it("are beside the one nearest to the builder that has no gun within 500", function()
-			local far, near = { MEX, 6400, 4000 }, { MEX, 5200, 4000 }
-			assert.are.same({ "outpost", 5200, 4000 }, post(newOutpost({ far, near })))
-			assert.are.same({ "outpost", 6400, 4000 }, post(newOutpost({ far, near, { GUN, 5200, 4490 } })))
-			assert.are.same({ "outpost", 5200, 4000 }, post(newOutpost({ far, near, { GUN, 5200, 4510 } })))
-			assert.is_nil(post(newOutpost({ far, near, { GUN, 5200, 4100 }, { GUN, 6400, 4100 } })))
-		end)
-
-		it("are only for one more than 1000 from the main factory and within 1500 of the builder", function()
-			assert.is_nil(post(newOutpost({ { MEX, 4990, 4000 } })))
-			assert.is_nil(post(newOutpost({ { MEX, 7110, 4000 } })))
-			assert.is_not_nil(post(newOutpost({ { MEX, 7090, 4000 } })))
-			assert.is_nil(post(newOutpost({ { SOLAR, 5200, 4000 } })))
-		end)
-
-		it("are not for a commander, and not where it is not safe", function()
-			local commander = { [BUILDER] = { defID = COMMANDER, team = TEAM, x = 4000, z = 4000 } }
-			assert.is_nil(post(newOutpost({ { MEX, 5200, 4000 } }, { units = commander })))
-			local game = newOutpost({ { MEX, 5200, 4000 }, { MEX, 6400, 4000 } })
-			game.ai.danger[0][1] = { x = 5200, z = 4100, ends = 100 }
-			assert.are.same({ "outpost", 6400, 4000 }, post(game))
-		end)
-	end)
-
-	it("without room are left out for 900 frames", function()
-		local game = newBase({}, {
-			isBlockedAt = function(_, _, z)
-				return z > 4050
-			end,
-		})
-		local front = assert(post(game))
-		assert.is_nil(place(game, GUN, nil, nil, nil, nil, { x = front[2], z = front[3] }))
-		assert.is_nil(post(game))
-		game.ai.slotFrame = 900
-		assert.are.same(front, post(game))
-	end)
-
-	it("without room are left out at an alarm, too, where the next building takes their place", function()
-		local alarm = { x = 5400, z = 4000 }
-		local game = newBase({ { SOLAR, 5200, 4000 }, { SOLAR, 5200, 4500 } }, {
-			isBlockedAt = function(_, x)
-				return x > 4500
-			end,
-		})
-		game.units[BUILDER].x = 5300
-		assert.are.same({ "alarm", 5200, 4000 }, post(game, alarm))
-		assert.is_nil(place(game, GUN, nil, nil, nil, nil, { x = 5200, z = 4000 }))
-		assert.are.same({ "alarm", 5200, 4500 }, post(game, alarm))
-		assert.is_nil(place(game, GUN, nil, nil, nil, nil, { x = 5200, z = 4500 }))
-		assert.are.equal("front", post(game, alarm)[1])
-	end)
-
-	it("without room are left out beside an extractor, too", function()
-		local game = newBase({ { GUN, 4000, 4700 }, { GUN, 4100, 4700 }, { MEX, 5200, 4000 }, { MEX, 6400, 4000 } }, {
-			isBlockedAt = function(_, x)
-				return x > 4500 and x < 5900
-			end,
-		})
-		game.units[BUILDER].x = 5600
-		assert.are.same({ "outpost", 5200, 4000 }, post(game))
-		assert.is_nil(place(game, GUN, nil, nil, nil, nil, { x = 5200, z = 4000 }))
-		assert.are.same({ "outpost", 6400, 4000 }, post(game))
-	end)
-
-	it("without room for a builder that has to stay near its home are there for the others", function()
-		local game = newBase({})
-		local front = assert(post(game))
-		assert.is_nil(place(game, GUN, 4000, 2000, nil, { x = 4000, z = 2000 }, { x = front[2], z = front[3] }))
-		assert.are.same(front, post(game))
-	end)
-
-	it("across the shore are left out after one walk there, as a ship never arrives", function()
-		local game = newBase({}, {
-			groundHeight = function(_, z)
-				return z < 3800 and -100 or 50
-			end,
-		})
-		game.units[BUILDER].z = 2000
-		local front = assert(post(game)) -- on land
-		for _ = 1, 40 do
-			game.ai.queriesLeft = 100
-			game.ai.SimpleBuildOrder(BUILDER, GUN, nil, nil, { x = front[2], z = front[3] })
-			if not game.ai.searchRing[BUILDER] then
-				break
-			end
-		end
-		assert.are.equal(10, game.orders[#game.orders].cmdID) -- a move
-		assert.is_nil(post(game))
 	end)
 end)
 

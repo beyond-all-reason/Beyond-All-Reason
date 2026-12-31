@@ -18,7 +18,7 @@ return function(ai)
 	local isDefenderAI, isConstructorAI = ai.isDefenderAI, ai.isConstructorAI
 	local commanderHome, commanderStart, areaWorkEnds = ai.commanderHome, ai.commanderStart, ai.areaWorkEnds
 	local SimpleCommanderDefs, AddTeam, ForgetUnit = ai.SimpleCommanderDefs, ai.AddTeam, ai.ForgetUnit
-	local levelOf, seesAll, armies = ai.levelOf, ai.seesAll, ai.armies
+	local levelOf, seesAll, armies, aiCommanders = ai.levelOf, ai.seesAll, ai.armies, ai.aiCommanders
 	local SetLevel, JoinView, LeaveView, SetCallIns = ai.SetLevel, ai.JoinView, ai.LeaveView, ai.SetCallIns
 
 	-- Plays a living team from the next frame on, until it is released.
@@ -64,7 +64,8 @@ return function(ai)
 		commanderHome[teamID] = commanderHome[teamID] or commanderStart[teamID]
 	end
 
-	-- Gives an adopted team back. Its units finish their orders, except for the area work and the guard that may never end.
+	-- Gives an adopted team back. Its units finish their orders, except for the area work and the guard that may never end,
+	-- and its commanders are visible again.
 	function ai.ReleaseTeam(teamID)
 		if not isAdopted[teamID] then
 			return
@@ -74,6 +75,9 @@ return function(ai)
 			local unitID = units[i]
 			if areaWorkEnds[unitID] then
 				spGiveOrderToUnit(unitID, CMD_STOP, 0, 0)
+			end
+			if aiCommanders[unitID] and Spring.GetUnitRulesParam(unitID, "wantcloak") == 1 then
+				spGiveOrderToUnit(unitID, GameCMD.WANT_CLOAK, 0, 0)
 			end
 			ForgetUnit(unitID, teamID)
 		end
@@ -95,6 +99,7 @@ return function(ai)
 		commanderHome[teamID] = nil
 		commanderStart[teamID] = nil
 		armies[teamID] = nil
+		ai.forwardPoints[teamID] = nil
 		LeaveView(teamID)
 		if ai.slotTeamID == teamID then
 			ai.slotUnits, ai.slotVisits = {}, {}

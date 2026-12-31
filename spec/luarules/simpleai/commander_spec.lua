@@ -116,24 +116,73 @@ describe("SimpleAI's commander", function()
 	local STEP = { { INSERT, { 0, MOVE, 0, 4000, 50, 4120 }, OPT_ALT } }
 	local SEES_ALL = { seesAll = { [0] = true } }
 
-	-- economy.lua notes down what the finished energy storages of the team add.
-	for name, case in pairs({
-		["1000 energy"] = { storage = 1500, mark = 1000 },
-		["1000 energy, however much a team without an energy storage can hold"] = { storage = 9000, mark = 1000 },
-		["1000 energy while an energy storage is under construction"] = { added = 0, storage = 9000, mark = 1000 },
-		["half of the storage with an energy storage, for the d-gun"] = { added = 6000, storage = 7000, mark = 3500 },
-		["no less than 1000 energy when that was just lost"] = { added = 6000, storage = 1000, mark = 1000 },
-	}) do
-		it("cloaks near an enemy above " .. name, function()
+	describe("cloaks", function()
+		-- Whether it is cloaked after a look, and how many orders that took. Its d-gun needs 600 energy.
+		local function look()
+			game.orders = {}
+			ai.CloakCommander(COM, 0)
+			local rulesParams = com.rulesParams or {}
+			return rulesParams.wantcloak == 1, #game.orders
+		end
+
+		local function loadRetreat(stock)
 			load()
-			ai.teams[0].addedStorage, energyStorage = case.added, case.storage
-			for offset, expected in pairs({ [0] = 0, [1] = 1 }) do
-				energy, game.orders = case.mark + offset, {}
-				ai.CloakCommander(COM, 0)
-				assert.are.equal(expected, assert(game.orders[1]).params[1])
+			ai.DgunEnergy = function(teamID)
+				return teamID == 0 and 600 or 0
+			end
+			enemy.x, ai.commanderRetreats[COM], energy = 4900, true, stock
+		end
+
+		it("while it retreats and an enemy is near, not a healthy one beside an enemy", function()
+			loadRetreat(9000)
+			ai.commanderRetreats[COM] = nil
+			assert.are.same({ false, 0 }, { look() })
+			ai.commanderRetreats[COM] = true
+			assert.are.same({ true, 1 }, { look() })
+			assert.are.same({ true, 0 }, { look() }) -- the same order again changes nothing
+			ai.commanderRetreats[COM] = nil
+			assert.are.same({ false, 1 }, { look() })
+			assert.are.same({ false, 0 }, { look() })
+		end)
+
+		it("within 1000 of an enemy", function()
+			for x, isCloaked in pairs({ [5000] = true, [5001] = false }) do
+				loadRetreat(9000)
+				enemy.x = x
+				assert.are.equal(isCloaked, (look()))
 			end
 		end)
-	end
+
+		it("with 1000 energy besides that for its d-gun, or 5000 while it walks", function()
+			for _, case in ipairs({
+				{ 1599, {}, false },
+				{ 1600, {}, true },
+				{ 5599, { { MOVE, 3000, 0, 4000 } }, false },
+				{ 5600, { { MOVE, 3000, 0, 4000 } }, true },
+			}) do
+				loadRetreat(case[1])
+				doing = case[2]
+				assert.are.equal(case[3], (look()))
+			end
+		end)
+
+		it("until half of that is used up", function()
+			loadRetreat(1600)
+			look()
+			energy = 1100
+			assert.are.same({ true, 0 }, { look() })
+			energy = 1099
+			assert.are.same({ false, 1 }, { look() })
+			energy = 1599
+			assert.are.same({ false, 0 }, { look() })
+		end)
+
+		it("no longer when it was cloaked before SimpleAI played it", function()
+			load()
+			com.rulesParams = { wantcloak = 1 }
+			assert.are.same({ false, 1 }, { look() })
+		end)
+	end)
 
 	describe("that does not see all", function()
 		-- By how its side sees the enemy.
@@ -175,9 +224,9 @@ describe("SimpleAI's commander", function()
 
 			it("cloaks only near an enemy that it knows of: " .. sight, function()
 				load()
-				enemy.seenBy, enemy.x = seenBy, 5500
+				enemy.seenBy, enemy.x, energy, ai.commanderRetreats[COM] = seenBy, 4900, 9000, true
 				ai.CloakCommander(COM, 0)
-				assert.are.equal(case.cloak, assert(game.orders[1]).params[1])
+				assert.are.equal(case.cloak, #game.orders)
 			end)
 
 			it("ends the pursuit of a target that it does not know any more: " .. sight, function()
@@ -271,8 +320,10 @@ describe("SimpleAI's commander", function()
 		it("knows of the unseen enemies too, and answers them as it answers seen ones", function()
 			load(nil, SEES_ALL)
 			enemy.seenBy, enemy.x = nil, 4500
+			energy, ai.commanderRetreats[COM] = 9000, true
 			ai.CloakCommander(COM, 0)
 			assert.are.equal(1, assert(game.orders[1]).params[1])
+			energy, ai.commanderRetreats[COM] = 2000, nil
 			pass(0)
 			hit(90)
 			assert.are.same(moveTo(3950), pass(15)) -- away from an attacker that reaches further
