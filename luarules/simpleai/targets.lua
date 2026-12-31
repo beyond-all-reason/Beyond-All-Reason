@@ -10,6 +10,9 @@ return function(ai)
 	local MIN_DISTANCE = 500 -- elmos, all closer targets count as this far away
 	local LONE_UNIT_WORTH = 0.001 -- for each metal of its threat
 	local SEEN_LATELY = 9000 -- frames
+	-- A side that is far ahead needs armies of so much metal, and a place looked at within so many frames, to go for the
+	-- worth of a target alone.
+	local FINISH = { LEAST_ARMY = 5000, LOOKED_LATELY = 3600 }
 	local MIN_ENEMY_DISTANCE = 1000 -- elmos between starts: the mirrored one of an ally opposite would be the own start
 	local MAX_BOX_DISTANCE = 1000 -- elmos from a start box, of a mirrored start that still tells where in it an enemy starts
 	local SQUARE = 128 -- elmos, the ground in it counts as the same everywhere, to tell islands apart
@@ -54,6 +57,15 @@ return function(ai)
 		return islands[row * COLUMNS + column + 1]
 	end
 
+	function ai.GroundOf(unitDefID)
+		if ai.canFly[unitDefID] then
+			return "air"
+		elseif ai.standsOnLand[unitDefID] then
+			return ai.standsOnWater[unitDefID] and "both" or "land"
+		end
+		return "water"
+	end
+
 	-- A place on the shore can lie in a square without a number.
 	local function IsReachable(kind, fromX, fromZ, x, z)
 		local height, from, to = spGetGroundHeight(x, z), IslandAt(fromX, fromZ), IslandAt(x, z)
@@ -63,9 +75,29 @@ return function(ai)
 		return kind ~= "water" or height < -WATER_MIN_DEPTH
 	end
 
-	-- The cell with the highest score, the lower one in a tie. One that holds only units counts for nearly nothing.
+	-- Whether the armies of its side are the level's `finish` times as strong as all enemies that it knows.
+	local function IsFarAhead(teamID)
+		local finish = ai.levelOf[teamID].finish
+		if finish == math.huge then
+			return false
+		end
+		local strength = 0 ---@type number
+		for _, otherID in ipairs(ai.SimpleAITeamIDs) do
+			local army = allyTeamOf[otherID] == allyTeamOf[teamID] and armies[otherID]
+			strength = strength + (army and army.home.threat or 0)
+			for _, wave in ipairs(army and army.waves or {}) do
+				strength = strength + wave.threat
+			end
+		end
+		return strength >= max(FINISH.LEAST_ARMY, finish * viewOf[teamID].knownStrength)
+	end
+
+	-- The cell with the highest score, the lower one in a tie. One that holds only units counts for nearly nothing. A side
+	-- that is far ahead goes for the commander and the factories, wherever it knows them for certain, and there an extractor
+	-- counts for no more than its cost.
 	function ai.BestTarget(teamID, kind, x, z, force, odds)
 		local view, now, skip = viewOf[teamID], ai.slotFrame, armies[teamID].skip ---@type any, integer, table<integer, integer?>
+		local certainFrom = IsFarAhead(teamID) and now - FINISH.LOOKED_LATELY or math.huge
 		local bestScore, bestX, bestZ, bestCell = 0, nil, nil, nil ---@type number, number?, number?, integer?
 		for i, cell in ipairs(view.known) do
 			local built = view.worth[cell] + view.fixed[cell]
@@ -76,6 +108,10 @@ return function(ai)
 				local placeZ = built > 0 and view.z[cell] or view.mobileZ[cell]
 				local distance = max(distance2d(x, z, placeX, placeZ), MIN_DISTANCE)
 				local score = value / ((strength + force / 2) * distance)
+				if view.lookedAt[cell] >= certainFrom then
+					-- Without these it is far below 1.
+					score = score + built + view.mobileWorth[cell] - ai.EXTRACTOR_WORTH * view.extractors[cell]
+				end
 				if score > bestScore and IsReachable(kind, x, z, placeX, placeZ) then
 					bestScore, bestX, bestZ, bestCell = score, placeX, placeZ, cell
 				end

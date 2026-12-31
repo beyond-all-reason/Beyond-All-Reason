@@ -106,7 +106,7 @@ describe("SimpleAI's targets", function()
 	local function loadTeam(setup)
 		setup.teams = setup.teams or { [0] = "SimpleAI", [1] = "" }
 		local ai = assert(SimpleAISupport.load(setup).ai)
-		ai.armies[0] = { base = { x = 1000, z = 1000 }, skip = {} }
+		ai.armies[0] = { base = { x = 1000, z = 1000 }, skip = {}, home = { threat = 0 }, waves = {} } --[[@as any]]
 		ai.slotFrame = 20000
 		return ai, ai.viewOf[0]
 	end
@@ -349,6 +349,91 @@ describe("SimpleAI's targets", function()
 			assert.are.equal(-20, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
 			know(ai, 7000, 7000, { worth = 50 })
 			assert.are.equal(7000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+		end)
+	end)
+
+	describe("of a side that is far ahead", function()
+		-- An extractor nearby at 2000, a factory at 6000, and tanks in the south that are worth 2000 together. The own armies
+		-- are worth 6000.
+		local function loadAhead(finish, setup)
+			setup = setup or {}
+			setup.dials = { finish = finish }
+			local ai, view = loadTeam(setup)
+			know(ai, 2000, 1000, { worth = 1550 })
+			local farCell = know(ai, 6000, 1000, { worth = 1800 })
+			know(ai, 4000, 7000, { mobile = 2000 })
+			ai.armies[0].home.threat, ai.armies[0].waves = 4000, { { threat = 1500 }, { threat = 500 } }
+			lookEverywhere(view, 20000)
+			return ai, view, farCell
+		end
+
+		local function bestOf(ai)
+			return (ai.BestTarget(0, "land", 1000, 1000, 600, 0.9))
+		end
+
+		it("are the best worth alone, from the share of its level on", function()
+			for name, case in pairs({
+				["three times as strong"] = { finish = 3, x = 6000 },
+				["2.9 times as strong"] = { finish = 3, home = 3800, x = 2000 },
+				["a level that never does it"] = { finish = math.huge, x = 2000 },
+				["such a level, against nobody"] = { finish = math.huge, known = 0, x = 2000 },
+			}) do
+				local ai = loadAhead(case.finish)
+				know(ai, 4000, 7000, { mobile = case.known or 2000 })
+				ai.armies[0].home.threat = case.home or 4000
+				assert.are.equal(case.x, bestOf(ai), name)
+			end
+		end)
+
+		it("only with a large army, together with those of its allies", function()
+			for name, case in pairs({
+				["large enough"] = { home = 3000, x = 6000 },
+				["too small"] = { home = 2999, x = 2000 },
+				["with an ally"] = { home = 0, other = 3000, x = 6000 },
+				["with an ally that is too small"] = { home = 0, other = 2999, x = 2000 },
+				["with an enemy that is a SimpleAI, too"] = { home = 0, other = 3000, isEnemy = true, x = 2000 },
+			}) do
+				local ai = loadAhead(1, {
+					teams = { [0] = "SimpleAI", [1] = "", [2] = "SimpleAI" },
+					allyTeams = { [2] = case.isEnemy and 2 or 0 },
+				})
+				ai.armies[0].home.threat = case.home
+				ai.armies[2] = { home = { threat = case.other or 0 }, waves = {} } --[[@as any]]
+				assert.are.equal(case.x, bestOf(ai), name)
+			end
+		end)
+
+		it("only where it looked in the last two minutes", function()
+			for frame, x in pairs({ [16400] = 6000, [16399] = 2000 }) do
+				local ai, view, farCell = loadAhead(3)
+				view.lookedAt[farCell] = frame
+				assert.are.equal(x, bestOf(ai))
+			end
+		end)
+
+		it("only where the wave can win", function()
+			for strength, x in pairs({ [666] = 6000, [667] = 2000 }) do
+				local ai = loadAhead(1)
+				know(ai, 6000, 1000, { worth = 1800, mobile = strength })
+				assert.are.equal(x, bestOf(ai))
+			end
+		end)
+
+		it("first the commander, and the nearest one of equal worth", function()
+			local ai = loadAhead(2)
+			know(ai, 7000, 3000, { mobile = 600, mobileWorth = 8100 })
+			assert.are.equal(7000, bestOf(ai))
+			ai = loadAhead(3)
+			know(ai, 7000, 100, { worth = 1800 }) -- in the lowest cell
+			know(ai, 4000, 1000, { worth = 1800 })
+			assert.are.equal(4000, bestOf(ai))
+		end)
+
+		it("the cheapest factory before three extractors, which count for their cost alone", function()
+			local ai = loadAhead(3)
+			know(ai, 2000, 1000, { worth = 4650, extractors = 3 })
+			know(ai, 6000, 1000, { worth = 1410 })
+			assert.are.equal(6000, bestOf(ai))
 		end)
 	end)
 

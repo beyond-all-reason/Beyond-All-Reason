@@ -41,7 +41,7 @@ return function(allyTeamOf)
 	--- orders.lua
 	---@field GiveOrderAt fun(unitID: integer, cmdID: number, x: number?, y: number?, z: number?, param4: number?, options: integer?)
 	---@field RandomOwnBuilding fun(tries: integer): integer?
-	---@field FightTowards fun(unitID: integer, unitDefID: integer, targetUnit: integer?)
+	---@field FightTowards fun(unitID: integer, targetUnit: integer?)
 	---@field FitsDepth fun(unitDefID: integer, groundHeight: number): boolean
 	---@field IsAllowed fun(optionDefID: integer, builderDefID: integer): boolean
 	--- sight.lua
@@ -55,6 +55,7 @@ return function(allyTeamOf)
 	---@field LeaveView fun(teamID: integer)
 	---@field StepScan fun(frame: integer)
 	--- targets.lua
+	---@field GroundOf fun(unitDefID: integer): SimpleAIGround on which the type can go
 	---@field IsReachable fun(kind: SimpleAIGround, fromX: number, fromZ: number, x: number, z: number): boolean
 	---@field BestTarget fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, force: number, odds: number): number?, number?, integer? x, z, cell
 	---@field NextPlace fun(teamID: integer, kind: SimpleAIGround, x: number, z: number, maxDistance: number, isScout: boolean?): number?, number?, integer? x, z, cell
@@ -95,12 +96,12 @@ return function(allyTeamOf)
 	---@field ForgetSpotsNear fun(extractorID: integer)
 	---@field OpenSpot fun(teamID: integer, builderID: integer): table?, table?, integer? place, spot (nil on a metal map), extractorDefID
 	--- blocks.lua
-	---@field BlockPlace fun(unitID: integer, unitDefID: integer, home: table?): number?, number?, integer? x, z, facing
+	---@field BlockPlace fun(unitID: integer, unitDefID: integer, home: table?, IsOpen: fun(slot: SimpleAIArea): boolean): number?, number?, integer? x, z, facing
 	---@field StartBlock fun(teamID: integer, unitDefID: integer, x: number, z: number, facing: integer)
 	--- places.lua
 	---@field SimpleBuildOrder fun(cUnitID: integer, building: integer, home: table?, near: integer[]?, at: SimpleAIPlace?): boolean, boolean?, number?, number?, integer? is an order given, one to build, its x, z, facing
 	---@field GunPost fun(teamID: integer, unitID: integer): string?, number?, number? "alarm", "front" or "outpost", x, z
-	---@field Fits fun(unitDefID: integer, x: number, z: number, facing: integer): boolean for the engine, also not on a wreck
+	---@field Fits fun(unitDefID: integer, x: number, z: number, facing: integer): boolean, boolean? for the engine and not on a wreck; is only a wreck in the way
 	--- front.lua
 	---@field IsFieldOpen fun(teamID: integer, x: number, z: number): boolean may its builders go to wrecks there
 	--- wrecks.lua
@@ -110,7 +111,7 @@ return function(allyTeamOf)
 	---@field ReleaseField fun(unitID: integer) also of a unit without a claim
 	---@field AvoidField fun(unitID: integer) the one that it has claimed
 	---@field FieldMetal fun(teamID: integer): number its share of what its resurrection bots may go to
-	---@field VisitResurrector fun(unitID: integer, unitDefID: integer, teamID: integer): boolean may it stand idle
+	---@field VisitResurrector fun(unitID: integer, unitDefID: integer, teamID: integer)
 	--- economy.lua
 	---@field IsPausing fun(builderID: integer, teamID: integer): boolean
 	---@field SimpleConstructionProjectSelection fun(unitID: integer, unitDefID: integer, unitTeam: integer)
@@ -120,6 +121,7 @@ return function(allyTeamOf)
 	---@field ReleaseTeam fun(teamID: integer)
 	local ai = {
 		BUILDER_SIGHT_RANGE = 500,
+		EXTRACTOR_WORTH = 1500, -- as a target, besides its cost: metal that one brings in within ten minutes
 		FRONTS = { [0] = { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }, ---@type table<integer, any> facing -> direction in x and z
 		ANTI_AIR = {
 			-- Aircraft count as seen within this range of a building.
@@ -137,7 +139,7 @@ return function(allyTeamOf)
 		slotVisits = {}, ---@type integer[] the same units in the order of their visits, the last one comes first
 		SimpleAITeamIDsCount = 0, ---@type integer
 		allyCommanders = {}, ---@type table<integer, integer> allyTeamID -> commanders alive, of every ally team
-		harvesting = false, ---@type boolean some team played here has units that go for wrecks
+		harvesting = false, ---@type boolean some team played here has units that go for wrecks, if only bots
 		lastStarted = 0, ---@type integer builderID of the last building that was started
 
 		-- frame budget
@@ -175,7 +177,7 @@ return function(allyTeamOf)
 		orderOf = {}, ---@type table<integer, integer?> by unitID, number of the goal it last got an order for
 		orderedAt = {}, ---@type table<integer, integer?> by unitID, frame of that order
 		arrivedAt = {}, ---@type table<integer, integer?> by unitID, number of the goal it last reached, of its present group
-		inRepair = {}, ---@type table<integer, table?> by unitID, of the units that are away for their repair
+		inRepair = {}, ---@type table<integer, SimpleAIRepairTrip?> by unitID, of the units that are away for their repair
 		guardOf = {}, ---@type table<integer, integer?> builderID -> the army unit that guards it
 		-- By unitDefID; the numbers exist for every type.
 		threat = {}, ---@type table<integer, number> 0 for unarmed and anti-air ones
@@ -309,6 +311,8 @@ return function(allyTeamOf)
 	---@field columns integer
 	---@field rows integer
 	---@field unusable table<integer, true?> by the number of the place in the block
+	---@field isFull boolean? no place in it can be used, worked out when a builder of the type looks
+	---@field usedAt integer frame in which a builder was last sent to it
 
 	---@class SimpleAIDanger
 	---@field x number
@@ -342,8 +346,7 @@ return function(allyTeamOf)
 		---@field character integer? rolled once, so that not all teams look the same
 		---@field energyTotal number? all the energy it had got by readFrame
 		---@field addedStorage number? what its finished energy storages added at readFrame
-		---@field addedMetalStorage number? the same of its metal storages, nobody reads it yet
-		---@field fullSince integer? frame since which its metal storage is nearly full, nobody reads it yet
+		---@field fullSince integer? frame since which its metal storage is nearly full
 		---@field pastAlarm SimpleAIAlarm? the last one that is over, nil once a builder went there
 		local team = {
 			constructors = 0,
@@ -357,11 +360,14 @@ return function(allyTeamOf)
 			metalIncome = 0, ---@type number per second, with wreckage
 
 			-- builders by need
-			factories = 0,
+			factories = 0, ---@type integer
 			extractors = 0,
 			extractorEnergy = 0, ---@type number per second that they need
+			metalStock = 0, ---@type number
 			metalShare = 0, ---@type number of its storage that is full
-			stockIncome = 0, ---@type number metal per second that its stock counts as, nobody sets or reads it yet
+			-- Of its storage without what metal storages add: one built for metal that nobody spends would hide that metal.
+			ownMetalShare = 0, ---@type number
+			stockIncome = 0, ---@type number metal per second that its stock counts as
 			energyShare = 0, ---@type number of its storage without addedStorage
 			energyStock = 0, ---@type number
 			isEnergyHigh = false, -- its storage is nearly full, addedStorage as far as converters let it
@@ -389,10 +395,11 @@ return function(allyTeamOf)
 				converter = 0,
 				turret = 0, ---@type number
 				radar = 0,
-				wreck = 0,
+				wreck = 0, ---@type integer
 				storage = 0,
 				metalStorage = 0,
 			},
+			noAdvancedUntil = 0, ---@type integer frame, a constructor found no place for an advanced factory
 			noSpotUntil = 0, ---@type integer frame, a constructor found no metal spot to take
 			lastRing = {}, ---@type table<integer, integer?> unitDefID -> circle around the base in which it last found a place
 		}

@@ -1,5 +1,5 @@
--- What luarules/simpleai/defs.lua tells of the types that cannot move: their size, the gap around them, and which ones
--- are energy storages
+-- What luarules/simpleai/defs.lua tells of the types that cannot move: their size, the gap around them, which ones stand in
+-- blocks, and which ones are energy storages
 
 local SimpleAISupport = VFS.Include("spec/luarules/simpleai/support.lua")
 
@@ -14,6 +14,11 @@ local BLASTS = {
 	advenergystorage = { 2650, 240 },
 	fusionexplosion = { 2650, 240 },
 	customfusionexplo = { 10600, 640 },
+	smallbuildingexplosiongeneric = { 89, 90 },
+	mediumbuildingexplosiongeneric = { 220, 130 },
+	tidal = { 167, 90 },
+	nanoboom = { 11, 64 },
+	advmetalmaker = { 1220, 160 },
 }
 
 local weaponDefNames = {}
@@ -65,6 +70,73 @@ describe("SimpleAI's gap around a fixed type", function()
 	it("is not kept for units that move", function()
 		assert.is_nil(load({ { speed = 40, deathExplosion = "customfusionexplo" } }).gapOf[1])
 	end)
+end)
+
+describe("SimpleAI's blocks of a type", function()
+	local CONVERTS = { energyconv_capacity = 70, energyconv_efficiency = 0.01 }
+	local CONVERTS_MORE = table.merge(CONVERTS, { techlevel = "2" })
+	local NANO = { isnanoturret = true }
+
+	-- Health, death blast, cost and size as in the game. Then columns and rows, nil for a type that stands alone, and the gap.
+	for name, case in pairs({
+		["wind generator"] = { { health = 196, windGenerator = 25, energyCost = 175 }, "windboom", 6, { 3, 2 }, 64 },
+		["solar collector"] = {
+			{ health = 340, energyUpkeep = -20, metalCost = 155, customParams = { solar = true } },
+			"smallbuildingexplosiongeneric",
+			10,
+			{ 2, 2 },
+			64,
+		},
+		["advanced solar collector"] = {
+			{ health = 1200, energyMake = 80, metalCost = 370, energyCost = 4000 },
+			"mediumbuildingexplosiongeneric",
+			8,
+			{ 2, 2 },
+			64,
+		},
+		["tidal generator"] = { { health = 395, tidalGenerator = 1, metalCost = 85 }, "tidal", 6, { 2, 2 }, 64 },
+		["turret for construction"] = {
+			{ health = 560, isBuilder = true, metalCost = 230, energyCost = 3200, customParams = NANO },
+			"nanoboom",
+			6,
+			{ 2, 2 },
+			64,
+		},
+		["converter"] = { { health = 167, energyCost = 1150, customParams = CONVERTS }, "metalmaker", 6, { 2, 2 }, 96 },
+		["converter on water"] = {
+			{ health = 167, energyCost = 1150, customParams = CONVERTS },
+			"largebuildingexplosiongeneric",
+			6,
+			{ 2, 2 },
+			112, -- where its blast does no harm any more
+		},
+		["converter of tech level 2"] = {
+			{ health = 445, metalCost = 380, energyCost = 21000, customParams = CONVERTS_MORE },
+			"advmetalmaker",
+			8,
+			nil,
+			112,
+		},
+		["turret for construction of tech level 2"] = {
+			{ health = 2200, isBuilder = true, metalCost = 840, energyCost = 12800, customParams = NANO },
+			"advmetalmaker",
+			8,
+			nil,
+			112,
+		},
+		["generator that takes its neighbours with it"] = { { health = 170, energyMake = 30 }, "windboom", 6, nil, nil },
+		["fusion"] = { { health = 3800, energyMake = 750, metalCost = 3350 }, "fusionexplosion", 12, nil, 192 },
+		["energy storage"] = { { health = 1890, energyStorage = 6000 }, "energystorage", 6, nil, 160 },
+		["gun turret"] = { { health = 600, weapons = SimpleAISupport.WEAPONS.GUN }, "windboom", 4, nil, nil },
+	}) do
+		it("are as they should be: " .. name, function()
+			local fields = { deathExplosion = case[2], xsize = case[3], zsize = case[3], isBuilding = true }
+			local ai = load({ table.merge(case[1], fields) })
+			local block = ai.blockOf[1]
+			assert.are.same(case[4], block and { block.columns, block.rows })
+			assert.are.equal(case[5], ai.gapOf[1])
+		end)
+	end
 end)
 
 describe("SimpleAI's size of a type", function()

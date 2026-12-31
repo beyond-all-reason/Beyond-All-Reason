@@ -182,7 +182,7 @@ function BudgetWorld.newGame(teams, freeAt)
 	for _, defID in ipairs({ CONSTRUCTOR, SOLAR, TANK, MEX, ADVANCED_MEX }) do
 		ai.minGroundHeight[defID], ai.maxGroundHeight[defID] = -math.huge, math.huge
 		ai.maxWeaponRange[defID] = 0
-		ai.threat[defID], ai.standsOnLand[defID] = 0, true
+		ai.threat[defID], ai.standsOnLand[defID], ai.metalCost[defID] = 0, true, 100
 	end
 	local options = { generators = { SOLAR } }
 	for _, kind in ipairs({

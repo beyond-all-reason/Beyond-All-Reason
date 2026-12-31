@@ -153,9 +153,11 @@ describe("SimpleAI's memory", function()
 		scan(game, view)
 		assert.are.same({ CELL, CELL + 17, OTHER_CELL }, view.known)
 		assert.are.same({ 370, 370, 0 }, view.knownThreat)
+		assert.are.equal(370, view.knownStrength) -- of all together
 		game.units[1], game.units[2] = nil, nil
 		scan(game, view)
 		assert.are.same({ { CELL + 17, OTHER_CELL }, { 170, 0 } }, { view.known, view.knownThreat })
+		assert.are.equal(170, view.knownStrength)
 	end)
 
 	it("holds the strength and worth of what the side sees, by cell", function()
@@ -222,11 +224,13 @@ describe("SimpleAI's memory", function()
 		game.ai.targetWorth[MEX], game.ai.isFixed[MEX] = 50, true
 		scan(game, view)
 		assert.are.same({ [CELL] = { 0, 0, 50 }, [OTHER_CELL] = { 600, 0, 0 } }, known(view))
+		assert.are.same({ 1, 0 }, { view.extractors[CELL], view.extractors[OTHER_CELL] })
 		game.units = {}
 		game.sight =
 			{ [0] = { { x = 2600, z = 2600, radius = 100 }, { x = OTHER_CENTRE, z = OTHER_CENTRE, radius = 100 } } }
 		scan(game, view)
 		assert.are.same({}, known(view))
+		assert.are.equal(0, view.extractors[CELL])
 	end)
 
 	it("knows the place of an armed object that is worth nothing", function()

@@ -24,13 +24,16 @@ return function(ai)
 	local AIR_ONLY = { aa = true, antinuke = true } ---@type table<string?, true?> unit groups that do an army no harm
 	local AMPHIBIOUS_DEPTH = 100
 	local WORTH_FACTOR = 3 -- of factories and commanders
-	local EXTRACTOR_WORTH = 1500 -- metal that one brings in within ten minutes, much more than it costs
 
 	-- The first cheap and fast type of a factory is its scout. "explo" are crawling bombs, armed aircraft are bombers.
 	local SCOUT = { MIN_SPEED = 75, MAX_COST = 150, LEFT_OUT = { aa = true, explo = true } }
 
 	-- Beside a fixed type its death blast may do HARMLESS damage: a converter, the weakest neighbour, has 167 health.
 	local GAP = { LEAST = 48, MOST = 192, STEP = 16, HARMLESS = 150 }
+
+	-- Types that stand side by side in blocks: cheap ones whose death blast takes less than half of their own health. And T1
+	-- converters, which kill each other, but four of them cost 4 metal. MOST_VALUE = 0 lets every type stand alone.
+	local BLOCK = { MOST_VALUE = 1000, GAP = 64, CONVERTER_GAP = 96 }
 
 	local wind = Game.windMax
 
@@ -67,8 +70,8 @@ return function(ai)
 
 	-- The advanced ones count, but cost much more and nobody builds them.
 	local isPlainStorage, isPlainMetalStorage = {}, {}
-	local SimpleGeneratorDefs = {}
-	local SimpleConverterDefs = {}
+	local SimpleGeneratorDefs = {} ---@type table<integer, integer?>
+	local SimpleConverterDefs = {} ---@type table<integer, integer?>
 	local unitsOfClass = { army = {}, antiAir = {}, resurrector = {} }
 	local blocked = {} -- defs that no team can build this game
 	local isWaterMap = unitRestrictions.shouldShowWaterUnits()
@@ -106,6 +109,18 @@ return function(ai)
 
 	local function TechLevelOf(unitDef)
 		return tonumber(unitDef.customParams.techlevel) or 1
+	end
+
+	-- After the type is known. Around a block it leaves room for large vehicles, and more where the blast of a converter ends.
+	local function SetBlock(unitDefID, unitDef)
+		local isConverter = SimpleConverterDefs[unitDefID] -- those of T2 cost too much
+		local isSturdy = (SimpleGeneratorDefs[unitDefID] or isNanoTurret[unitDefID])
+			and WeaponDefNames[unitDef.deathExplosion].damages[0] < unitDef.health / 2
+		if buildValue[unitDefID] < BLOCK.MOST_VALUE and (isConverter or isSturdy) then
+			ai.blockOf[unitDefID] = { columns = ai.isWind[unitDefID] and 3 or 2, rows = 2 }
+			local gap = isConverter and BLOCK.CONVERTER_GAP or BLOCK.GAP
+			ai.gapOf[unitDefID] = math.max(ai.gapOf[unitDefID] or 0, gap)
+		end
 	end
 
 	for unitDefID, unitDef in pairs(UnitDefs) do
@@ -163,7 +178,7 @@ return function(ai)
 		if unitDef.isFactory then
 			targetWorth[unitDefID] = WORTH_FACTOR * targetWorth[unitDefID]
 		elseif unitDef.extractsMetal > 0 then
-			targetWorth[unitDefID] = EXTRACTOR_WORTH + cost
+			targetWorth[unitDefID] = ai.EXTRACTOR_WORTH + cost
 		end
 		-- maxWaterDepth is only where a building can stand; how deep a unit can go depends on how it moves.
 		local moveDef = unitDef.moveDef
@@ -298,6 +313,7 @@ return function(ai)
 				end
 			end
 		end
+		SetBlock(unitDefID, unitDef)
 
 		if
 			SimpleManualFireDefs[unitDefID]

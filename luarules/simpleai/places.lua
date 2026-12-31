@@ -11,11 +11,16 @@ return function(ai)
 		RINGS_PER_VISIT = 5,
 		BASE_RADIUS = 1500, -- around the centre of the base, in which builders search from there instead of from themselves
 		STRAIGHT_RINGS = 5, -- in which a factory has to face the enemy, before it may turn for a free exit
+		T2_RINGS = 2, -- first, in which a T2 factory may face any way to be near the turrets for construction, 0 = none
+		POST_RINGS = 2, -- around the place for a gun
+		BLOCK_RADIUS = 1500, -- in which a block needs room, or the building stands alone
 		LONE_RING = 16, -- in which a place next to the builder will do, which may be the last thing that its team has
 		LONE_SIZE = 24, -- half of what such a builder covers
 		MOST_PLACES = 1023, -- per circle
-		TAKEN_FRAMES = 900, -- in which a place beside a building is not tested again for the same type
+		TAKEN_FRAMES = 900, -- before a place, or a search for a block or a gun, that failed is tried again
+		BLOCK_FRAMES = 9000, -- after its last building, in which a block that is not full keeps its ground free
 		QUERIES_PER_VISIT = 200,
+		VISITS = 10, -- after which it gives up, except for the first factory; math.huge = never
 	}
 
 	-- Around the centre of a base with fewer things than this in a circle, any ground of the circle will do, too.
@@ -27,6 +32,21 @@ return function(ai)
 	-- A list of this many units or things takes as long as one more query, one of places with fewer of them, and the test
 	-- whether a building fits somewhere as long as three.
 	local UNITS_PER_QUERY, PLACES_PER_QUERY, FIT_QUERIES = 50, 10, 3
+
+	-- Where a team wants gun turrets: beside a building near an alarm, in front of the base and beside far extractors. How
+	-- many the first two get depends on the dial baseTurrets, math.huge = no limit.
+	local POST = {
+		ALARM_RADIUS = 600, -- around the place of an alarm
+		ALARM_GUNS = 3, -- in it
+		SIEGE_RADIUS = 1500, -- around the main factory, in which alarms count and fill the base with
+		SIEGE_GUNS = 3, -- more than baseTurrets
+		FRONT_DISTANCE = 700, -- from the main factory towards the enemy; guns this close to that place count as well
+		BASE_RADIUS = 1000, -- around the main factory, in which guns count for the front, and extractors get none
+		POOR_SHARE = 0.4, -- of baseTurrets for a team without income
+		INCOME = 75, -- metal per second that adds as many as baseTurrets, but never more than that in all
+		GUARDED_RADIUS = 500, -- around an extractor, in which one gun is enough
+		OUTPOST_REACH = 1500, -- from the builder to such an extractor
+	}
 
 	-- Water deeper than this parts the builders on land from those on water.
 	local SHORE_DEPTH = 20
@@ -46,6 +66,7 @@ return function(ai)
 	local isCommander, canFly, fixedSize, gapOf = ai.isCommander, ai.canFly, ai.fixedSize, ai.gapOf
 	local sites, laneSites, NewSite, LaneOf, FRONTS = ai.sites, ai.laneSites, ai.NewSite, ai.LaneOf, ai.FRONTS
 	local SimpleFactoriesDefs, GiveOrderAt, IsNearHome = ai.SimpleFactoriesDefs, ai.GiveOrderAt, ai.IsNearHome
+	local mainFactory, blockOf, isTurret = ai.mainFactory, ai.blockOf, ai.isTurret
 
 	-- The way to a place across the shore can be long or missing. Compares the ground where the builder would stand to build.
 	local function IsAcrossShore(builderDefID, x, z, placeX, placeZ)
@@ -89,6 +110,18 @@ return function(ai)
 				Append(planned, plan.site)
 				if plan.site.lane then
 					Append(lanes, plan.site.lane)
+				end
+			end
+		end
+	end
+
+	-- What the side keeps free for its blocks counts as planned, too. Full ones are there already, and one that nobody has
+	-- used for long may belong to a type or a place that its team has given up.
+	local function CollectBlocks(allyTeamID)
+		for _, teamID in ipairs(ai.SimpleAITeamIDs) do
+			for _, block in ipairs(allyTeamOf[teamID] == allyTeamID and teams[teamID].blocks or {}) do
+				if not block.isFull and ai.slotFrame - block.usedAt < SEARCH.BLOCK_FRAMES then
+					Append(planned, block)
 				end
 			end
 		end
@@ -163,7 +196,8 @@ return function(ai)
 	-- At its four sides, with the wanted gap from edge to edge, but not where a place was found taken lately. In the middle
 	-- of a base nearly all are.
 	local function AddSides(search, site, isLast)
-		local gap, taken, now = max(site.gap, search.gap), site.taken, ai.slotFrame
+		-- A block needs more room than the building that the memory is for.
+		local gap, taken, now = max(site.gap, search.gap), not search.isBlock and site.taken, ai.slotFrame
 		local offsetX, offsetZ = site.halfX + gap + search.halfX, site.halfZ + gap + search.halfZ
 		for facing = 0, 3 do
 			local side = 4 * search.building + facing
@@ -229,10 +263,12 @@ return function(ai)
 	end
 
 	-- The engine lets a building replace a wreck, whose metal is then lost. It moves units away and has trees reclaimed.
+	-- Returns also whether only a wreck is in the way.
 	local function Fits(building, x, z, facing)
 		ai.queriesLeft = ai.queriesLeft - FIT_QUERIES
 		local status, featureID = spTestBuildOrder(building, x, spGetGroundHeight(x, z), z, facing)
-		return status > 0 and not (featureID and FeatureDefs[Spring.GetFeatureDefID(featureID)].metal > 0)
+		local isOnWreck = status > 0 and featureID and FeatureDefs[Spring.GetFeatureDefID(featureID)].metal > 0
+		return status > 0 and not isOnWreck, isOnWreck
 	end
 
 	-- Seen from the builder: towards the enemy, then along the other axis, then the two ways that lead away from there.
@@ -242,14 +278,21 @@ return function(ai)
 		return { first, second, (second + 2) % 4, (first + 2) % 4 }
 	end
 
-	-- Places the building beside those that stand, as close as their gaps allow and never in the lane of a factory. It looks
-	-- in growing circles around the centre of the base, or around a builder that is far from there and builds no turret for
-	-- construction, and takes the place in a circle that is nearest to the builder.
-	-- With a home, only places near it count. With a list of units to be near, it tries those first. `at` is for a place
-	-- to be near, as that of ai.GunPost, and does nothing yet.
+	-- Searches that found no room: frame until which they are not repeated. For a block by type, of a team or of a builder that
+	-- is far from its base, for a gun by the place that it should be near.
+	local noBlockUntil = {} ---@type table<integer, table<integer, integer?>?>
+	local noPostUntil = {} ---@type table<integer, integer?>
+
+	local function PostKey(place)
+		return floor(place.x / 16) * 4096 + floor(place.z / 16)
+	end
+
+	-- Places the building in a block of its type, or beside those that stand, in growing circles around the base, or around a
+	-- builder far from there. In a circle the place nearest to the builder wins. The first of a block needs room for all of it.
+	-- With a home only places near it count, units to be near come first, and a place to be `at` is not left far behind.
 	-- Returns whether it gave an order, whether that is to build, and then its x, z and facing. A search that is not over
 	-- goes on at the builder's next visit, where it stopped.
-	function ai.SimpleBuildOrder(cUnitID, building, home, near, _at)
+	function ai.SimpleBuildOrder(cUnitID, building, home, near, at)
 		local teamID = ai.slotTeamID --[[@as integer]]
 		local team = teams[teamID]
 		local builderDefID = spGetUnitDefID(cUnitID) --[[@as integer]]
@@ -259,42 +302,83 @@ return function(ai)
 		-- A builder on water may have no place for the first factory there.
 		local isFirstFactory = SimpleFactoriesDefs[building] and team.factories < 1
 		local crossesShore = canFly[builderDefID] or isFirstFactory
-		local hasLane = SimpleFactoriesDefs[building] and ai.factoryKind[building] ~= "air"
+		local hasLane = SimpleFactoriesDefs[building] and ai.factoryKind[building] ~= "air" ---@type boolean?
 
-		local factorySite = sites[ai.mainFactory[teamID]]
-		local centre = factorySite or ai.commanderStart[teamID] ---@type any
-		-- A turret for construction is of use only in reach of the factory, so for that a builder comes back from anywhere.
-		local isAtBase = factorySite ~= nil and ai.isNanoTurret[building] == true
+		local factorySite = sites[mainFactory[teamID]]
+		local centre = at or factorySite or ai.commanderStart[teamID] ---@type any
+		-- A turret for construction is of use only in reach of the factory and a T2 factory only in reach of such turrets, so
+		-- for these a builder comes back from anywhere.
+		local isNano, isT2 = ai.isNanoTurret[building], SEARCH.T2_RINGS > 0 and ai.isAdvancedFactory[building]
+		local isAtBase = at ~= nil
+			or factorySite ~= nil and (isNano or isT2) == true
 			or centre ~= nil and distance2d(fromX, fromZ, centre.x, centre.z) <= SEARCH.BASE_RADIUS
 		centre = isAtBase and centre or { x = fromX, z = fromZ }
 
+		CollectPlans(cUnitID, allyTeamOf[teamID])
+		local block, failed = not at and blockOf[building], nil ---@type any, any
+		if block then
+			local x, z, facing = ai.BlockPlace(cUnitID, building, home, function(slot)
+				return IsClearOf(planned, slot)
+					and IsClearOf(lanes, slot)
+					and (crossesShore or not IsAcrossShore(builderDefID, fromX, fromZ, slot.x, slot.z))
+			end)
+			if x and z then
+				searchRing[cUnitID] = nil
+				GiveOrderAt(cUnitID, -building, x, spGetGroundHeight(x, z), z, facing, 0)
+				return true, true, x, z, facing
+			end
+			local searcher = isAtBase and -1 - teamID or cUnitID
+			failed = noBlockUntil[searcher] or {}
+			noBlockUntil[searcher] = failed
+		end
+		CollectBlocks(allyTeamOf[teamID])
+
 		-- One circle inside the last success of the team with this building, as a full base stays full. A factory first gets
-		-- some steps below 1, for the circles in which it has to face the enemy.
+		-- some steps below 1, for the circles in which it has to face the enemy, and before those a T2 factory its own.
 		local search = searchRing[cUnitID]
 		if not search or search.building ~= building then
-			local first = hasLane and 1 - SEARCH.STRAIGHT_RINGS
+			local isBlock = failed ~= nil and ai.slotFrame >= (failed[building] or 0)
+			local isShort = at or isBlock
+			local first = hasLane and 1 - SEARCH.STRAIGHT_RINGS - (isT2 and SEARCH.T2_RINGS or 0)
 				or near and near[1] and 0
-				or max((isAtBase and team.lastRing[building] or 1) - 1, 1)
-			search = { building = building, first = first, step = first, last = SEARCH.RINGS, turn = 1, key = 0 }
-			search.isCommander = isCommander[builderDefID]
+				or max((isAtBase and not isShort and team.lastRing[building] or 1) - 1, 1)
+			search =
+				{ building = building, first = first, step = first, last = SEARCH.RINGS, turn = 1, key = 0, visits = 0 }
+			search.isCommander, search.isBlock = isCommander[builderDefID], isBlock
 			search.width = isAtBase and team.factories < 1 and SEARCH.OPENING_WIDTH or SEARCH.RING_WIDTH
+			if isShort then
+				search.last = at and SEARCH.POST_RINGS or isNano and 1 or floor(SEARCH.BLOCK_RADIUS / search.width)
+			end
 		end
-		searchRing[cUnitID] = nil
-		search.fromX, search.fromZ, search.gap = fromX, fromZ, gapOf[building] or 48
+		searchRing[cUnitID], search.visits = nil, search.visits + 1
+		if search.visits > SEARCH.VISITS and not isFirstFactory then
+			search.step, search.first, search.last = 1, 0, 0 -- no circle is left
+		end
+		local nearest = at or isT2 and factorySite or { x = fromX, z = fromZ } -- the best place of a circle is close to this
+		search.fromX, search.fromZ, search.gap = nearest.x, nearest.z, gapOf[building] or 48
 
-		CollectPlans(cUnitID, allyTeamOf[teamID])
-		local facings, size = FacingsOf(teamID, fromX, fromZ), fixedSize[building] ---@type any, any
+		local facings, size = FacingsOf(teamID, nearest.x, nearest.z), fixedSize[building] ---@type any, any
 		local endsAt = ai.queriesLeft - SEARCH.QUERIES_PER_VISIT
 		local lastStep = min(search.step + SEARCH.RINGS_PER_VISIT - 1, search.last)
 		for step = search.step, lastStep do
-			local isStraight = hasLane and step < 1
-			local ring = isStraight and step + SEARCH.STRAIGHT_RINGS or step
+			local isStraight, ring = false, step
+			if hasLane and step < 1 then
+				isStraight = step > -SEARCH.STRAIGHT_RINGS
+				ring = step + SEARCH.STRAIGHT_RINGS + (isStraight and 0 or SEARCH.T2_RINGS)
+			end
 			local units = ring == 0 and near or spGetUnitsInCylinder(centre.x, centre.z, ring * search.width, teamID)
 			ai.queriesLeft = ai.queriesLeft - 1 - #units / UNITS_PER_QUERY
 			for turn = search.turn, isStraight and 2 or hasLane and #facings or 1 do
 				local facing = facings[turn]
 				local isTurned = facing % 2 == 1
 				search.halfX, search.halfZ = (isTurned and size.z or size.x) / 2, (isTurned and size.x or size.z) / 2
+				local slotX, slotZ = 0, 0 ---@type number, number from the middle of a block to that of its first slot
+				if search.isBlock then
+					local halfX, halfZ = search.halfX, search.halfZ
+					search.halfX = halfX * (isTurned and block.rows or block.columns)
+					search.halfZ = halfZ * (isTurned and block.columns or block.rows)
+					slotX, slotZ = halfX - search.halfX, halfZ - search.halfZ
+				end
 				CollectPlaces(search, units, ring, centre, isAtBase)
 				for i = 1, places.count do
 					local key = places.keys[i]
@@ -307,6 +391,7 @@ return function(ai)
 						end
 						local x, z = places.x[index], places.z[index]
 						search.x, search.z = x, z
+						x, z = x + slotX, z + slotZ
 						ai.queriesLeft = ai.queriesLeft - (lanes.count + planned.count + known.count) / UNITS_PER_QUERY
 						-- The cheap tests first. Where the enemy is at an angle, the nearer axis can differ from place to place.
 						local isOpen = (not home or IsNearHome(home, x, z))
@@ -321,13 +406,18 @@ return function(ai)
 							isFree = (not hasLane or HasExit(building, x, z, facing)) and Fits(building, x, z, facing)
 							if isFree and not isAcross then
 								GiveOrderAt(cUnitID, -building, x, spGetGroundHeight(x, z), z, facing, 0)
-								team.lastRing[building] = isAtBase and ring > 0 and ring or team.lastRing[building]
+								if search.isBlock then
+									ai.StartBlock(teamID, building, search.x, search.z, facing)
+								elseif isAtBase and not at and ring > 0 then
+									team.lastRing[building] = ring
+								end
 								return true, true, x, z, facing
 							elseif isFree then
 								search.acrossX, search.acrossZ = x, z
 							end
 						end
-						if isOpen and not isFree and not hasLane then -- a factory has other places after a turn
+						-- A factory has other places after a turn, and a single building beside a place without room for a block.
+						if isOpen and not (isFree or hasLane or search.isBlock) then
 							RememberTaken(index)
 						end
 					end
@@ -344,17 +434,120 @@ return function(ai)
 			-- The circles that it left out at the beginning.
 			search.step, search.first, search.last = 1, 1, search.first - 1
 			searchRing[cUnitID], team.lastRing[building] = search, nil
-		elseif search.acrossX then
-			-- Otherwise a builder on water whose team builds on land would stay idle.
-			local x, z = search.acrossX, search.acrossZ
-			GiveOrderAt(cUnitID, CMD.MOVE, x, spGetGroundHeight(x, z), z, nil, 0)
-			return true
+		elseif search.isBlock then
+			failed[building] = ai.slotFrame + SEARCH.TAKEN_FRAMES
+			searchRing[cUnitID] = {} -- the next visit looks for a place for this building alone
+		else
+			if at and not home then -- also across the shore, or a ship would try to get there for ever
+				noPostUntil[PostKey(at)] = ai.slotFrame + SEARCH.TAKEN_FRAMES
+			end
+			if search.acrossX then
+				-- Otherwise a builder on water whose team builds on land would stay idle.
+				local x, z = search.acrossX, search.acrossZ
+				GiveOrderAt(cUnitID, CMD.MOVE, x, spGetGroundHeight(x, z), z, nil, 0)
+				return true
+			end
 		end
 		return false
 	end
 
-	-- Where the next gun turret should stand, and why: nil while no place needs one.
-	function ai.GunPost()
+	local turretDefs = {} ---@type integer[] the order does not matter
+	for unitDefID in pairs(isTurret) do
+		turretDefs[#turretDefs + 1] = unitDefID
+	end
+	local guns = { count = 0 } ---@type table<any, any> sites of the team's gun turrets, also of those on their way
+
+	local function CollectGuns(teamID)
+		guns.count = 0
+		local units = Spring.GetTeamUnitsByDefs(teamID, turretDefs)
+		ai.queriesLeft = ai.queriesLeft - 1 - #units / UNITS_PER_QUERY
+		for i = 1, #units do
+			local site = sites[units[i]] -- none of one that was dying when the team was adopted
+			if site then
+				Append(guns, site)
+			end
+		end
+		for _, plan in pairs(ai.plans) do -- the order does not matter
+			if plan.teamID == teamID and isTurret[plan.defID] then
+				Append(guns, plan.site)
+			end
+		end
+	end
+
+	-- Also those near a second place, but each one only once.
+	local function GunsNear(place, radius, place2, radius2)
+		local count = 0
+		for i = 1, guns.count do
+			local gun = guns[i]
+			local isNear = distance2d(gun.x, gun.z, place.x, place.z) <= radius
+				or place2 and distance2d(gun.x, gun.z, place2.x, place2.z) <= radius2
+			count = count + (isNear and 1 or 0)
+		end
+		return count
+	end
+
+	local function HasRoom(place)
+		return ai.slotFrame >= (noPostUntil[PostKey(place)] or 0)
+	end
+
+	-- What the team has in the circle that is nearest to the place, of what passes the test.
+	local function NearestSite(teamID, circle, radius, x, z, IsWanted)
+		local units = spGetUnitsInCylinder(circle.x, circle.z, radius, teamID)
+		ai.queriesLeft = ai.queriesLeft - 1 - #units / UNITS_PER_QUERY
+		local best, bestDistance = nil, math.huge ---@type SimpleAISite?, number
+		for i = 1, #units do
+			local site = sites[units[i]]
+			if site and distance2d(site.x, site.z, x, z) < bestDistance and IsWanted(site) then
+				best, bestDistance = site, distance2d(site.x, site.z, x, z)
+			end
+		end
+		return best
+	end
+
+	-- Where the next gun turret of the team should stand, and why: nil while no place needs one.
+	function ai.GunPost(teamID, unitID)
+		local x, _, z = spGetUnitPosition(unitID)
+		---@cast x number
+		---@cast z number
+		local team, most = teams[teamID], ai.levelOf[teamID].baseTurrets
+		local base = sites[mainFactory[teamID]] or ai.commanderStart[teamID] ---@type any
+		if not base then
+			return nil
+		end
+		CollectGuns(teamID)
+
+		local alarm = ai.GetAlarm(teamID)
+		if
+			alarm
+			and distance2d(alarm.x, alarm.z, base.x, base.z) <= POST.SIEGE_RADIUS
+			and GunsNear(alarm, POST.ALARM_RADIUS) < POST.ALARM_GUNS
+			and GunsNear(base, POST.SIEGE_RADIUS) < most + POST.SIEGE_GUNS
+		then
+			local site = NearestSite(teamID, alarm, POST.ALARM_RADIUS, x, z, HasRoom)
+			if site then
+				return "alarm", site.x, site.z
+			end
+		end
+
+		local _, dirX, dirZ = ai.EnemySide(teamID, base.x, base.z)
+		local front = { x = base.x + dirX * POST.FRONT_DISTANCE, z = base.z + dirZ * POST.FRONT_DISTANCE }
+		local wanted = floor(most * min(1, POST.POOR_SHARE + team.metalIncome / POST.INCOME))
+		if HasRoom(front) and GunsNear(base, POST.BASE_RADIUS, front, POST.FRONT_DISTANCE) < wanted then
+			return "front", front.x, front.z
+		end
+
+		local builderDefID = spGetUnitDefID(unitID) --[[@as integer]]
+		local extractor = not isCommander[builderDefID] -- too far for one
+			and NearestSite(teamID, { x = x, z = z }, POST.OUTPOST_REACH, x, z, function(site)
+				return ai.SimpleExtractorDefs[spGetUnitDefID(site.unitID)]
+					and distance2d(site.x, site.z, base.x, base.z) > POST.BASE_RADIUS
+					and GunsNear(site, POST.GUARDED_RADIUS) == 0
+					and HasRoom(site)
+					and ai.IsSafe(site.x, site.z, teamID)
+			end)
+		if extractor then
+			return "outpost", extractor.x, extractor.z
+		end
 		return nil
 	end
 

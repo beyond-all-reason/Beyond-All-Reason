@@ -45,11 +45,13 @@ return function(ai)
 	---@field mobileAt number[] frame of the scan that saw them
 	---@field fixed number[] threat of the buildings
 	---@field worth number[] worth of the buildings
+	---@field extractors number[] how many of them are extractors
 	---@field x number[] place of the building with the most worth, while fixed + worth > 0
 	---@field z number[]
 	---@field lookedAt number[] start of the last scan that had it in sight, see IsInSight; -math.huge = never
 	---@field known integer[] the cells in which something is known, in ascending order
 	---@field knownThreat number[] AreaThreat of each cell of that list
+	---@field knownStrength number threat of all that is known, together
 
 	---@class SimpleAIScan
 	---@field view SimpleAIView
@@ -111,13 +113,15 @@ return function(ai)
 	-- Call it after every change of what the view knows.
 	local function ListKnown(view)
 		local mobile, mobileWorth, fixed, worth = view.mobile, view.mobileWorth, view.fixed, view.worth
-		local known, knownThreat, count = view.known, view.knownThreat, 0
+		local known, knownThreat, count, strength = view.known, view.knownThreat, 0, 0
 		for cell = 1, CELL_COUNT do
 			if mobile[cell] + mobileWorth[cell] + fixed[cell] + worth[cell] > 0 then
 				count = count + 1
 				known[count], knownThreat[count] = cell, AreaThreat(view, cell)
+				strength = strength + mobile[cell] + fixed[cell]
 			end
 		end
+		view.knownStrength = strength
 		for i = #known, count + 1, -1 do
 			known[i], knownThreat[i] = nil, nil
 		end
@@ -147,8 +151,10 @@ return function(ai)
 			recalls = Spring.GetGameFrame() > 0,
 			mobileAt = PerCell(-math.huge),
 			lookedAt = PerCell(-math.huge),
+			extractors = PerCell(0),
 			known = {},
 			knownThreat = {},
+			knownStrength = 0,
 		} ---@type table
 		for _, name in ipairs({ "mobile", "mobileWorth", "mobileX", "mobileZ", "fixed", "worth", "x", "z" }) do
 			view[name] = PerCell(0)
@@ -209,13 +215,15 @@ return function(ai)
 			local strength, worth = threat[unitDefID] or UNKNOWN_THREAT, targetWorth[unitDefID] or 0
 			if x and strength + worth > 0 and not canFly[unitDefID] and not spGetUnitNeutral(units[i]) then
 				local cell = CellAt(x, z)
-				local here = found[cell] or { mobile = 0, mobileWorth = 0, fixed = 0, worth = 0, topWorth = -1 }
+				local here = found[cell]
+					or { mobile = 0, mobileWorth = 0, fixed = 0, worth = 0, extractors = 0, topWorth = -1 }
 				found[cell] = here
 				if not isFixed[unitDefID] then
 					here.mobile, here.mobileWorth = here.mobile + strength, here.mobileWorth + worth
 					here.mobileX, here.mobileZ = x, z
 				else
 					here.fixed, here.worth = here.fixed + strength, here.worth + worth
+					here.extractors = here.extractors + ((ai.SimpleExtractorDefs[unitDefID] or 0) > 0 and 1 or 0)
 					if worth > here.topWorth then
 						here.topWorth, here.x, here.z = worth, x, z
 					end
@@ -234,10 +242,11 @@ return function(ai)
 		end
 	end
 
-	local NOTHING = { mobile = 0, mobileWorth = 0, fixed = 0, worth = 0 }
+	local NOTHING = { mobile = 0, mobileWorth = 0, fixed = 0, worth = 0, extractors = 0 }
 	local function EndScan(scan, frame)
 		local view = scan.view
 		local mobile, mobileWorth, fixed, worth = view.mobile, view.mobileWorth, view.fixed, view.worth
+		local extractors = view.extractors
 		for cell = 1, CELL_COUNT do
 			-- Tested again: a building can come into sight after the first test, or leave it before it was read.
 			local isInSight = scan.inSight[cell] and IsInSight(view, cell)
@@ -252,12 +261,13 @@ return function(ai)
 				mobile[cell], mobileWorth[cell] = 0, 0
 			end
 			if isInSight then
-				fixed[cell], worth[cell] = 0, 0 -- else a scan only adds
+				fixed[cell], worth[cell], extractors[cell] = 0, 0, 0 -- else a scan only adds
 			end
 			if found.x and (found.worth > worth[cell] or fixed[cell] + worth[cell] == 0) then
 				view.x[cell], view.z[cell] = found.x, found.z
 			end
 			fixed[cell], worth[cell] = max(fixed[cell], found.fixed), max(worth[cell], found.worth)
+			extractors[cell] = max(extractors[cell], found.extractors)
 		end
 		ListKnown(view)
 		view.scannedAt = view.recalls and -math.huge or frame -- it still has to see what is there now

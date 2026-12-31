@@ -77,7 +77,7 @@ local UNIT_DEFS = {
 	[AIR_FACTORY] = buildingDef("ap", { isFactory = true, buildOptions = { PLANE } }), -- never the first choice
 	[TANK] = unitDef("tank", { canMove = true, weapons = { { weaponDef = 1 } } }),
 	[MEX] = buildingDef("mex", { extractsMetal = 0.001 }),
-	[SOLAR] = buildingDef("solar", { energyMake = 20 }),
+	[SOLAR] = buildingDef("solar", { energyMake = 20, health = 0 }), -- too weak to stand in blocks, see blocks_spec.lua
 	[GEO] = buildingDef("geo", { energyMake = 300, needGeo = true }),
 	[TIDAL] = buildingDef("tidal", { tidalGenerator = 1, minWaterDepth = 20 }),
 	[CONVERTER] = buildingDef("conv", { customParams = { energyconv_capacity = 70, energyconv_efficiency = 0.01 } }),
@@ -166,6 +166,7 @@ end
 ---@field dials table<string, number>? instead of those of every level, for values that no level has
 ---@field metal number share of the storage
 ---@field energy number share of the storage
+---@field metalIncome number? per second
 ---@field energyIncome number? per second, as the engine counts it; with 50 the energy is enough for the first factory
 ---@field callIns table<string, true?> those that the handler calls
 ---@field callInChanges { [1]: string, [2]: true? }[] asked for in the running callin, see endCallIn
@@ -463,7 +464,7 @@ local function loadGadget(world)
 				return world.groundHeight + (isOnLedge and world.ledgeHeight or 0)
 			end,
 			GetTeamResources = function(_, resource)
-				return world[resource] * 1000, 1000, 0, resource == "energy" and world.energyIncome or 0
+				return world[resource] * 1000, 1000, 0, world[resource .. "Income"] or 0
 			end,
 			GetTeamResourceStats = function()
 				return 0, 0, 0, 0, 0
@@ -1400,21 +1401,13 @@ describe("SimpleAI orders", function()
 		addUnit(world, 9, TANK, ENEMY_TEAM, 4100)
 	end)
 
-	-- The goal is 100 beside the building at 4000.
-	for name, case in pairs({
-		["a mobile anti-nuke to an own building"] = { defID = ANTINUKE_TRUCK, options = 0 },
-		["a unit that can resurrect to an own building"] = {
-			defID = RESURRECTOR,
-			options = CMD.OPT_ALT + CMD.OPT_CTRL,
-		},
-	}) do
-		it("send " .. name, function()
-			addUnit(world, 2, case.defID, 0, 2500)
-			runTurn(loadGadget(world), 1)
-			local order = { unitID = 2, cmdID = CMD.FIGHT, params = { 3900, 50, 3900 }, options = case.options }
-			assert.are.same({ order }, world.orders)
-		end)
-	end
+	-- The goal is 100 beside the building at 4000. For units that can resurrect see wrecks_spec.lua.
+	it("send a mobile anti-nuke to an own building", function()
+		addUnit(world, 2, ANTINUKE_TRUCK, 0, 2500)
+		runTurn(loadGadget(world), 1)
+		local order = { unitID = 2, cmdID = CMD.FIGHT, params = { 3900, 50, 3900 }, options = 0 }
+		assert.are.same({ order }, world.orders)
+	end)
 
 	for name, lose in pairs({
 		["is gone"] = function()
@@ -1426,7 +1419,7 @@ describe("SimpleAI orders", function()
 	}) do
 		it("send support units nowhere once the only building " .. name, function()
 			for unitID = 2, 30 do
-				addUnit(world, unitID, RESURRECTOR, 0, 2500)
+				addUnit(world, unitID, ANTINUKE_TRUCK, 0, 2500)
 			end
 			world.enemy = nil -- they would answer it
 			local gadget = loadGadget(world)
@@ -1487,7 +1480,7 @@ describe("SimpleAI orders", function()
 				return low == -100 and case.offset or low
 			end
 			addUnit(world, 1, SOLAR, 0, case.at, case.at)
-			addUnit(world, 2, RESURRECTOR, 0)
+			addUnit(world, 2, ANTINUKE_TRUCK, 0)
 			runTurn(loadGadget(world), 1)
 			assert.are.same({ case.goal, 50, case.goal }, ordersOf(world, CMD.FIGHT)[1].params)
 		end)
@@ -1516,8 +1509,9 @@ describe("SimpleAI orders", function()
 		assert.are.same({ stop, fireAtWill, roam, repeatOff }, world.orders)
 	end)
 
-	it("give an idle constructor no project on top of its reclaim of a close enemy", function()
+	it("give an idle constructor no project on top of its reclaim of a close enemy building", function()
 		world.ordersKeepBusy = true
+		world.units[9].defID = SOLAR
 		addUnit(world, 2, CONSTRUCTOR, 0)
 		runTurn(loadGadget(world), 1)
 		assert.are.same({ { unitID = 2, cmdID = CMD.RECLAIM, params = { 9 }, options = 0 } }, world.orders)
@@ -1586,7 +1580,7 @@ describe("SimpleAI orders", function()
 	end
 
 	it("reach idle units only, factories also with a rally point", function()
-		addUnit(world, 2, RESURRECTOR, 0, 3000)
+		addUnit(world, 2, ANTINUKE_TRUCK, 0, 3000)
 		addUnit(world, 3, CONSTRUCTOR, 0, 3000)
 		addUnit(world, 4, FACTORY, 0, 3000)
 		for unitID = 2, 4 do
@@ -2241,6 +2235,7 @@ describe("SimpleAI anti-air", function()
 	end
 
 	local function addTurrets(count)
+		world.metalIncome = 60 -- a poorer team may have less than eight
 		for unitID = 101, 100 + count do
 			addUnit(world, unitID, ANTI_AIR, 0, 1000, 1000)
 		end

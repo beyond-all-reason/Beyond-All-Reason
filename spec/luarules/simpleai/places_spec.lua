@@ -44,6 +44,19 @@ describe("SimpleAI's budget for the search for a place", function()
 end)
 
 describe("SimpleAI's search for a place", function()
+	it("is given up after 10 visits in a crowded base", function()
+		local world, game = newGame({ [0] = "SimpleAI" }, math.huge)
+		addUnits(world, 1, 1, CONSTRUCTOR, 0)
+		addUnits(world, 101, 300, SOLAR, 0)
+		game.ai.CountUnits()
+		game.ai.slotTeamID = 0
+		for visit = 1, 11 do
+			world.tested, game.ai.queriesLeft = {}, 1000
+			assert.is_false(game.ai.SimpleBuildOrder(1, SOLAR))
+			assert.are.equal(visit <= 10, world.tested[1] ~= nil and game.ai.searchRing[1] ~= nil)
+		end
+	end)
+
 	it("begins again when the builder looks for a place for something else", function()
 		local world, game = newGame({ [0] = "SimpleAI" }, math.huge)
 		addUnits(world, 1, 1, CONSTRUCTOR, 0)
