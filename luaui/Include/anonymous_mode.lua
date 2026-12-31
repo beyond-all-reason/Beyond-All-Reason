@@ -27,6 +27,7 @@ local spSendMessageToSpectators = Spring.SendMessageToSpectators
 local spSendMessageToTeam = Spring.SendMessageToTeam
 
 local ANONYMOUS_NAME = "?????"
+local RANK_UNSET = -1
 local COLORCODE_WHITE = "\255\255\255\255"
 local TOOLTIP_AI_LIST_SEP = ", AI: "
 local CHAT_NAME_BRACKETS = { ["<"] = "> ", ["["] = "] " }
@@ -154,16 +155,15 @@ Spring.GetPlayerInfo = function(playerID, getPlayerOpts)
 	if playerID == localPlayerID or not isAnonymous() then
 		return spGetPlayerInfo(playerID, getPlayerOpts)
 	end
-	local name, active, spectator, teamID, allyTeamID, _, _, _, _, hasSkirmishAIs, _, desynced =
-		spGetPlayerInfo(playerID, false)
+	local name, active, spec, team, allyTeam, _, _, _, _, skirmish, _, desynced = spGetPlayerInfo(playerID, false)
 	if name == nil then
 		return
 	end
-	local noPlayerOptions = getPlayerOpts ~= false and {} or nil
-	return ANONYMOUS_NAME, active, spectator, teamID, allyTeamID, 0, 0, "", 0, hasSkirmishAIs, noPlayerOptions, desynced
+	local playerOpts = getPlayerOpts ~= false and {} or nil
+	return ANONYMOUS_NAME, active, spec, team, allyTeam, 0, 0, "", RANK_UNSET, skirmish, playerOpts, desynced
 end
 
----ANONYMOUS MODE: Returns the roster shuffled.
+---ANONYMOUS MODE: Returns the roster in order of player ID.
 Spring.GetPlayerRoster = function(...)
 	local roster = spGetPlayerRoster(...) ---@as table[]
 	if isAnonymous() then
@@ -172,7 +172,7 @@ Spring.GetPlayerRoster = function(...)
 				entry[1], entry[6], entry[7] = ANONYMOUS_NAME, 0, 0
 			end
 		end
-		-- For now: shuffle deterministically via playerID. Should improve.
+		-- For now: sort by playerID. Should be shuffled instead.
 		table_sort(roster, function(a, b)
 			return a[2] < b[2]
 		end)
@@ -215,9 +215,9 @@ Spring.GetConsoleBuffer = function(...)
 end
 
 ---ANONYMOUS MODE: Disabled so many teams using one color cannot be distinguished.
-Spring.SetTeamColor = function(teamID, r, g, b)
+Spring.SetTeamColor = function(teamID, r, g, b, a)
 	if not isAnonymous() then
-		spSetTeamColor(teamID, r, g, b)
+		spSetTeamColor(teamID, r, g, b, a)
 	end
 end
 
