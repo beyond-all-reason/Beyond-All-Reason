@@ -16,16 +16,16 @@ local MESSAGE_SKIP_CUTSCENE = "MissionSkipCutscene"
 if not gadgetHandler:IsSyncedCode() then
 	local KEY_ESCAPE = Spring.GetKeyCode("esc")
 
-	local cutsceneSkippable = false
+	local skippablePlayID = false ---@type integer|false
 
-	local function setCutsceneSkippable(_, skippable)
-		cutsceneSkippable = skippable
+	local function setCutsceneSkippable(_, playID)
+		skippablePlayID = playID
 	end
 
 	function gadget:KeyPress(key, mods, isRepeat)
-		if cutsceneSkippable and key == KEY_ESCAPE and not Spring.GetSpectatingState() then
+		if skippablePlayID and key == KEY_ESCAPE and not Spring.GetSpectatingState() then
 			if not isRepeat then
-				Spring.SendLuaRulesMsg(MESSAGE_SKIP_CUTSCENE)
+				Spring.SendLuaRulesMsg(MESSAGE_SKIP_CUTSCENE .. ":" .. skippablePlayID)
 			end
 			return true
 		end
@@ -99,10 +99,10 @@ function gadget:GameFrame(frame)
 	end
 end
 
-local function onSkipCutscene(_, playerID)
+local function onSkipCutscene(playID, playerID)
 	local isSpectator = select(3, Spring.GetPlayerInfo(playerID, false))
 	if not isSpectator and GG["MissionAPI"] then
-		GG["MissionAPI"].Modules.Cutscenes.SkipCutscene()
+		GG["MissionAPI"].Modules.Cutscenes.SkipCutscene(tonumber(playID))
 	end
 end
 

@@ -1,6 +1,6 @@
 ---
 --- Cutscenes: a video the game pauses for, or a scripted scene the mission plays out live.
---- One plays at a time; starting another ends it.
+--- One plays at a time; one started meanwhile waits its turn.
 ---
 
 local SYNC_ACTION_SKIPPABLE = "MissionCutsceneSkippable"
@@ -37,6 +37,7 @@ local HOLDS = {
 
 ---@class PlayingCutscene
 ---@field cutsceneID string
+---@field playID integer tells a skip meant for this one from one that comes after its end
 ---@field skippable boolean
 ---@field holds { pause: boolean?, input: boolean?, radar: boolean? }
 ---@field startFrame integer? of a script
@@ -45,11 +46,18 @@ local HOLDS = {
 local playing ---@type PlayingCutscene?
 local onCutsceneChanged ---@type fun(cutsceneID: string, started: boolean)?
 local onCutsceneTick ---@type fun(cutsceneID: string, framesElapsed: integer)?
+local queue = {} ---@type { cutsceneID: string, skippable: boolean }[] oldest first
+local playCount = 0
+local playCutscene ---@type fun(cutsceneID: string, skippable: boolean)
 
 ---@param cutscene PlayingCutscene? nil when nothing plays next
 local function setPlaying(cutscene)
 	local last = playing
 	playing = cutscene
+	if cutscene then
+		playCount = playCount + 1
+		cutscene.playID = playCount
+	end
 	local held, holds = last and last.holds or {}, cutscene and cutscene.holds or {}
 	for _, name in ipairs(HOLD_ORDER) do
 		if holds[name] and not held[name] then
@@ -58,7 +66,7 @@ local function setPlaying(cutscene)
 			HOLDS[name].release()
 		end
 	end
-	SendToUnsynced(SYNC_ACTION_SKIPPABLE, cutscene ~= nil and cutscene.skippable)
+	SendToUnsynced(SYNC_ACTION_SKIPPABLE, cutscene and cutscene.skippable and cutscene.playID or false)
 	if onCutsceneChanged then
 		if last then
 			onCutsceneChanged(last.cutsceneID, false)
@@ -69,11 +77,20 @@ local function setPlaying(cutscene)
 	end
 end
 
---- Does nothing for a cutscene another one has replaced.
+--- The next in the queue takes over directly, so what both hold is never let go between them.
 ---@param cutscene PlayingCutscene
 local function finishCutscene(cutscene)
-	if cutscene == playing then
+	if cutscene ~= playing then
+		return
+	end
+	local entry = table.remove(queue, 1)
+	if not entry then
 		setPlaying(nil)
+		return
+	end
+	GG["MissionAPI"].Modules.Scheduler.HandleEvent(playCutscene, entry.cutsceneID, entry.skippable)
+	if cutscene == playing then -- the next one failed to start
+		finishCutscene(cutscene)
 	end
 end
 
@@ -92,17 +109,13 @@ local function startVideo(cutsceneID, videoFile, skippable)
 	end, skippable)
 end
 
---- Does nothing for a cutscene another one has replaced.
 local function tick(cutscene, frame)
-	if cutscene == playing and onCutsceneTick then
+	if onCutsceneTick then
 		onCutsceneTick(cutscene.cutsceneID, frame - cutscene.startFrame)
 	end
 end
 
 local function startScript(cutsceneID, script, skippable)
-	if playing and not playing.endFrame then
-		GG.VideoPlayback.Stop()
-	end
 	local frame = Spring.GetGameFrame()
 	local cutscene = {
 		cutsceneID = cutsceneID,
@@ -115,17 +128,26 @@ local function startScript(cutsceneID, script, skippable)
 	tick(cutscene, frame)
 end
 
-local function startCutscene(cutsceneID, skippable)
+playCutscene = function(cutsceneID, skippable)
 	local cutscene = GG["MissionAPI"].Cutscenes[cutsceneID]
 	if cutscene.videoFile ~= nil then
-		startVideo(cutsceneID, cutscene.videoFile, skippable == true)
+		startVideo(cutsceneID, cutscene.videoFile, skippable)
 	else
-		startScript(cutsceneID, cutscene.script, skippable == true)
+		startScript(cutsceneID, cutscene.script, skippable)
 	end
 end
 
-local function skipCutscene()
-	if not (playing and playing.skippable) then
+local function startCutscene(cutsceneID, skippable)
+	if playing then
+		queue[#queue + 1] = { cutsceneID = cutsceneID, skippable = skippable == true }
+	else
+		playCutscene(cutsceneID, skippable == true)
+	end
+end
+
+---@param playID integer?
+local function skipCutscene(playID)
+	if not (playing and playing.skippable and playing.playID == playID) then
 		return
 	end
 	if playing.endFrame then

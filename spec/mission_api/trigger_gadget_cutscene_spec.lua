@@ -7,6 +7,7 @@ local MissionSpecEnv = require("mission_api.spec_helper")
 local invoked ---@type string[] the mission actions that ran, in order
 local cutscenes ---@type table
 local frame ---@type integer
+local skipID ---@type integer?
 
 local function loadMission()
 	invoked, frame = {}, 100
@@ -48,7 +49,9 @@ local function loadMission()
 			},
 		},
 	})
-	env.SendToUnsynced = function() end
+	env.SendToUnsynced = function(_, playID)
+		skipID = playID
+	end
 	GG.MissionRadar = { Hide = function() end, Show = function() end }
 
 	GG["MissionAPI"] = {
@@ -64,7 +67,7 @@ local function loadMission()
 						{ timeElapsed = 0, actions = { "first" } },
 						{ timeElapsed = 1, actions = { "fourth" } },
 						{ timeElapsed = 2, actions = { "playNext", "fifth" } },
-						{ timeElapsed = 3, actions = { "dropped" } },
+						{ timeElapsed = 3, actions = { "atEnd" } },
 					},
 				},
 			},
@@ -116,16 +119,17 @@ describe("mission_api trigger gadget cutscene steps", function()
 		assert.are.same({ "first", "second", "third", "fourth" }, invoked)
 	end)
 
-	it("drops the steps left when a step starts another cutscene", function()
+	it("plays a cutscene that a step starts once the scene is over", function()
 		cutscenes.StartCutscene("scene")
 		playUntil(300)
 
-		assert.are.same({ "first", "second", "third", "fourth", "playNext", "fifth", "last" }, invoked)
+		local expected = { "first", "second", "third", "fourth", "playNext", "fifth", "atEnd", "last" }
+		assert.are.same(expected, invoked)
 	end)
 
 	it("drops the steps left when skipped, and runs them all again on the next start", function()
 		cutscenes.StartCutscene("scene", true)
-		cutscenes.SkipCutscene()
+		cutscenes.SkipCutscene(skipID)
 		playUntil(200)
 		assert.are.same({ "first" }, invoked)
 

@@ -1,9 +1,9 @@
 ---
 --- Scripted cutscene test mission, for teams 'player' and 'enemy' of the mission API test start script.
 ---
---- A radar station sees three enemy tanks out of sight. At 4 s a skippable 8 s scene locks input
---- and hides the dots; its steps speak at 0, 3 and 6 s, and Esc ends it early and drops the lines left.
---- At 16 s a 4 s scene with showRadar locks input again, but the dots stay.
+--- A radar station sees three tanks out of sight. At 4 s a skippable 8 s scene locks input and hides the
+--- dots; its steps speak at 0, 3 and 6 s. A 4 s showRadar scene started at 8 s waits and plays from 12 s:
+--- input stays locked, the dots come back. Esc before 8 s leaves it nothing to wait for.
 ---
 
 local conditionTypes = GG['MissionAPI'].ConditionDefinitions.Types
@@ -70,7 +70,7 @@ local triggers = {
 
 	ended = {
 		type = conditionTypes.CutsceneEnded,
-		parameters = {},
+		parameters = { cutsceneID = 'briefing' },
 		settings = {
 			repeating = true,
 		},
@@ -92,7 +92,7 @@ local actions = {
 
 	briefingCountdown = {
 		type = actionTypes.AddCountdown,
-		parameters = { countdownID = 'briefing', seconds = 16, displayed = false },
+		parameters = { countdownID = 'briefing', seconds = 8, displayed = false },
 	},
 
 	spawn = {
@@ -146,13 +146,13 @@ local actions = {
 
 	messageBriefing = {
 		type = actionTypes.SendMessage,
-		parameters = { messageKey = "Briefing step at 0 s: input is locked, the radar dots stay." },
+		parameters = { messageKey = "Briefing step at 0 s: it waited for the first scene, input is locked, the radar dots show." },
 	},
 
 	messageEnded = {
 		type = actionTypes.SendMessage,
 		parameters = {
-			messageKey = "Cutscene ended: input is back and the radar dots show.",
+			messageKey = "Both cutscenes ended: input is back and the radar dots show.",
 		},
 	},
 }
