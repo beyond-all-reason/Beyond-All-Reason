@@ -167,7 +167,7 @@ for i = 1, #scavConfig.unprocessedScavTurrets do
 				and not defs.noRuins
 				and UnitDefNames[unitName]
 				and not UnitDefNames[unitName].isFactory
-			then -- we don't want nukes and factories in ruins
+			then -- we don't want nukes, factories and noRuins entries in ruins
 				if defs.surface == "land" then
 					for _ = 1, defs.maxExisting * ((7 - i) ^ 2) do
 						landDefences[#landDefences + 1] = unitName
