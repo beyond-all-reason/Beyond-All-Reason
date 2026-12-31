@@ -180,6 +180,14 @@ local function activateTransportGuard(transportID, factoryID)
 	end
 end
 
+local function registerCurrentGuard(transportID)
+	local cmdID, _, _, targetID = spGetUnitCurrentCommand(transportID, 1)
+	if cmdID == CMD.GUARD and isFactory(targetID) then
+		registerTransport(transportID, targetID)
+		transportState[transportID] = transport_states.idle
+	end
+end
+
 function widget:Initialize()
 	if Spring.GetSpectatingState() or Spring.IsReplay() then
 		widgetHandler:RemoveWidget()
@@ -194,12 +202,8 @@ function widget:Initialize()
 	end
 
 	for _, unitID in ipairs(Spring.GetTeamUnits(Spring.GetLocalTeamID())) do
-		local cmdID, _, _, targetUnitID = Spring.GetUnitCurrentCommand(unitID, 1)
-		local isGuarding = cmdID == CMD.GUARD
-
-		if isGuarding and isTransport(unitID) and isFactory(targetUnitID) then
-			registerTransport(unitID, targetUnitID)
-			transportState[unitID] = transport_states.idle
+		if isTransport(unitID) then
+			registerCurrentGuard(unitID)
 		end
 	end
 end
@@ -343,8 +347,24 @@ local function inactivateTransport(unitID)
 	local unitWaitingForPickup = activeTransportToUnit[unitID]
 	if unitWaitingForPickup ~= nil then
 		tryDeactivateWait(unitWaitingForPickup)
-		transportToFactory[unitWaitingForPickup] = nil
+		unitToDestination[unitWaitingForPickup] = nil
 		activeTransportToUnit[unitID] = nil
+	end
+	transportToFactory[unitID] = nil
+	transportState[unitID] = nil
+end
+
+function widget:UnitTaken(unitID, unitDefID, oldTeam)
+	if oldTeam == Spring.GetLocalTeamID() and isTransport(unitID) then
+		inactivateTransport(unitID)
+		pendingGuardTransports[unitID] = nil
+	end
+end
+
+function widget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
+	-- Recoil clears captured units' orders after UnitGiven.
+	if newTeam == Spring.GetLocalTeamID() and isTransport(unitID) and Spring.AreTeamsAllied(oldTeam, newTeam) then
+		registerCurrentGuard(unitID)
 	end
 end
 
@@ -428,15 +448,8 @@ function widget:UnitFromFactory(unitID, unitDefID, unitTeam, factID, factDefID, 
 	local createdUnitID = unitID
 	if Spring.AreTeamsAllied(unitTeam, Spring.GetLocalTeamID()) then
 		if isTransport(createdUnitID) then
-			-- Handle case where transport is rallied to another lab
-			local cmdID, _, _, targetUnitID = Spring.GetUnitCurrentCommand(createdUnitID, 1)
-			if cmdID == nil or cmdID ~= CMD.GUARD then
-				return
-			end
-
-			if isFactory(targetUnitID) then
-				transportState[createdUnitID] = transport_states.idle
-				registerTransport(createdUnitID, targetUnitID)
+			if unitTeam == Spring.GetLocalTeamID() then
+				registerCurrentGuard(createdUnitID)
 			end
 		elseif factoryToGuardingTransports[factID] and next(factoryToGuardingTransports[factID]) then
 			local destination = getValidRallyCommandDestination(createdUnitID)
