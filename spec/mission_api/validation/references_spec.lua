@@ -37,7 +37,7 @@ describe("mission_api.validation.references", function()
 					:WithAction("unused", { type = V.actionTypes.SendMessage, parameters = { messageKey = "unused" } })
 			)
 
-			assert.are.same({ "Actions not referenced by any trigger: unused" }, result.warnings)
+			assert.are.same({ "Actions not referenced by any trigger or cutscene step: unused" }, result.warnings)
 			assert.is_true(result.ok)
 		end)
 
@@ -50,7 +50,26 @@ describe("mission_api.validation.references", function()
 					:WithAction("aaa", { type = V.actionTypes.SendMessage, parameters = { messageKey = "aaa" } })
 			)
 
-			assert.are.same({ "Actions not referenced by any trigger: aaa, zzz" }, result.warnings)
+			assert.are.same({ "Actions not referenced by any trigger or cutscene step: aaa, zzz" }, result.warnings)
+		end)
+
+		it("counts an action a cutscene step runs, under any difficulty", function()
+			local result = V.validate(
+				V.mission()
+					:WithTrigger("t", { type = V.conditionTypes.MissionStarted, actions = { "play" } })
+					:WithAction("play", { type = V.actionTypes.StartCutscene, parameters = { cutsceneID = "scene" } })
+					:WithAction("say", { type = V.actionTypes.SendMessage, parameters = { messageKey = "say" } })
+					:WithCutscene("scene", {
+						script = {
+							difficulties = {
+								Easy = { duration = 5 },
+								Hard = { duration = 5, steps = { { timeElapsed = 1, actions = { "say" } } } },
+							},
+						},
+					})
+			)
+
+			assert.are.same({}, result.warnings)
 		end)
 	end)
 
@@ -368,6 +387,30 @@ describe("mission_api.validation.references", function()
 
 			assert.are.same({ "Cutscene is defined, but never referenced. Cutscene: unused" }, result.warnings)
 			assert.is_true(result.ok)
+		end)
+
+		it("warns about a time a cutscene never reaches", function()
+			local function warningsFor(cutscene, timeElapsed)
+				return V.validate(V.mission()
+					:WithTrigger("t", {
+						type = V.conditionTypes.CutsceneReached,
+						parameters = { cutsceneID = "scene", timeElapsed = timeElapsed },
+						actions = { "play" },
+					})
+					:WithAction("play", startCutscene("scene"))
+					:WithCutscene("scene", cutscene)).warnings
+			end
+			local byDifficulty = { difficulties = { Easy = { duration = 5 }, Hard = { duration = 10 } } }
+
+			assert.are.same({}, warningsFor({ script = byDifficulty }, 10))
+			assert.are.same(
+				{ "Cutscene 'scene' never reaches 11 s. Trigger: t" },
+				warningsFor({ script = byDifficulty }, 11)
+			)
+			assert.are.same(
+				{ "Cutscene 'scene' never reaches 0 s. Trigger: t" },
+				warningsFor({ videoFile = "videos/scene.webm" }, 0)
+			)
 		end)
 	end)
 

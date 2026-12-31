@@ -57,7 +57,8 @@ Much of the advice below is from prior code review and may save you significant 
   definitions, and never stores, sends, or hard-codes a type number.
 - The loaders run before the difficulty resolution, while a value that varies by difficulty is
   still a table of values, so a loader does not read parameter values. A parameter value varies by
-  difficulty when the value is a table with a non-nil `difficulties` field.
+  difficulty when the value is a table with a non-nil `difficulties` field. Only the cutscenes are
+  resolved first, because `cutscenes_loader` builds triggers from the steps of the chosen script.
 
 ## Runtime structure
 
@@ -159,8 +160,9 @@ return {
 - Prefer a callin to a poll. When no callin reports the change, poll at a low rate, as
   `seismic_contacts.lua` does, not every frame.
 - `objectives_loader` converts each objective's condition into a raw trigger, so a new condition
-  type works in objectives without more code. These triggers use IDs that start with `__`, so a
-  mission's trigger IDs never start with `__`.
+  type works in objectives without more code. `cutscenes_loader` does the same for the steps of a
+  cutscene script. These triggers use IDs that start with `__`, so a mission's trigger IDs never
+  start with `__`.
 - A condition that can already be true when its trigger becomes valid, as `CameraShowsArea` is while
   its area is in view, asks `context.IsTriggerValid(condition)` before it fires.
 

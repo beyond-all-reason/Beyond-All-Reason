@@ -63,7 +63,9 @@ describe("mission_api.cutscenes", function()
 			end,
 		}
 		GG["MissionAPI"] = {
-			Modules = { InputLock = MissionSpecEnv.include(env, "luarules/mission_api/input_lock.lua") },
+			Modules = {
+				InputLock = MissionSpecEnv.include(env, "luarules/mission_api/input_lock.lua"),
+			},
 			Cutscenes = {
 				intro = { videoFile = "videos/intro.webm" },
 				outro = { videoFile = "videos/outro.webm" },
@@ -229,6 +231,55 @@ describe("mission_api.cutscenes", function()
 			cutscenes.SkipCutscene()
 			assert.are.equal("Unpause cutscene", calls[#calls])
 			assert.is_false(canSkip)
+		end)
+
+		describe("ticks", function()
+			local ticks
+
+			before_each(function()
+				ticks = {}
+				cutscenes.CutsceneTicked(function(cutsceneID, framesElapsed)
+					ticks[#ticks + 1] = cutsceneID .. " " .. framesElapsed
+				end)
+			end)
+
+			it("from 0 when it starts", function()
+				cutscenes.StartCutscene("briefing")
+				assert.are.same({ "briefing 0" }, ticks)
+			end)
+
+			it("once for the frame it starts on", function()
+				cutscenes.StartCutscene("briefing")
+				cutscenes.Update(100)
+				assert.are.same({ "briefing 0" }, ticks)
+			end)
+
+			it("with the frames since its start, up to its last before it ends", function()
+				cutscenes.CutsceneChanged(function(cutsceneID, started)
+					ticks[#ticks + 1] = cutsceneID .. (started and " started" or " ended")
+				end)
+				cutscenes.StartCutscene("briefing")
+				cutscenes.Update(159)
+				cutscenes.Update(160)
+				cutscenes.Update(161)
+				assert.are.same(
+					{ "briefing started", "briefing 0", "briefing 59", "briefing 60", "briefing ended" },
+					ticks
+				)
+			end)
+
+			it("no more once skipped", function()
+				cutscenes.StartCutscene("briefing", true)
+				cutscenes.SkipCutscene()
+				cutscenes.Update(130)
+				assert.are.same({ "briefing 0" }, ticks)
+			end)
+
+			it("not at all for a video", function()
+				cutscenes.StartCutscene("intro")
+				cutscenes.Update(130)
+				assert.are.same({}, ticks)
+			end)
 		end)
 
 		it("reports its start and its end", function()

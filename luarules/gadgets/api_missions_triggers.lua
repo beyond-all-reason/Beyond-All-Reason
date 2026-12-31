@@ -350,6 +350,15 @@ local function onCutsceneChanged(cutsceneID, started)
 	dispatchCallin("CutsceneChanged", cutsceneID, started)
 end
 
+local function onCutsceneTick(cutsceneID, framesElapsed)
+	dispatchCallin("CutsceneTick", cutsceneID, framesElapsed)
+end
+
+local function listenToCutscenes(cutscenes)
+	cutscenes.CutsceneChanged(onCutsceneChanged)
+	cutscenes.CutsceneTicked(onCutsceneTick)
+end
+
 local function registerMessageTypes()
 	local function onCameraActionEnded(payload, playerID)
 		local cameraActionID = camera.ReadCameraActionEnded(payload, playerID)
@@ -838,7 +847,7 @@ function gadget:Initialize()
 
 	camera.CameraControlChanged(onCameraControlChanged)
 	camera.CameraActionChanged(onCameraActionChanged)
-	GG["MissionAPI"].Modules.Cutscenes.CutsceneChanged(onCutsceneChanged)
+	listenToCutscenes(GG["MissionAPI"].Modules.Cutscenes)
 	interface.PublishAwaitedKinds(callins)
 	registerMessageTypes()
 

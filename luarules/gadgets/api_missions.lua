@@ -30,7 +30,7 @@ local function failMission(reason)
 	missionLoadError = "[Mission API] Mission not loaded: " .. reason .. " (see infolog)"
 end
 
-local objectivesController, stagesController, conditionsController, actionsController
+local objectivesController, stagesController, cutscenesController, conditionsController, actionsController
 
 local function setUpMissionAPI(gameSetup)
 	missionLoadStep = "loading the Mission API"
@@ -97,6 +97,7 @@ local function setUpMissionAPI(gameSetup)
 
 	objectivesController = VFS.Include("luarules/mission_api/objectives_loader.lua")
 	stagesController = VFS.Include("luarules/mission_api/stages_loader.lua")
+	cutscenesController = VFS.Include("luarules/mission_api/cutscenes_loader.lua")
 
 	actionsController = VFS.Include("luarules/mission_api/actions_loader.lua")
 	GG["MissionAPI"].ActionDefinitions = actionsController.LoadActionDefinitions()
@@ -150,6 +151,14 @@ local function loadMission(gameSetup)
 	local rawTriggers = mission.Triggers or {}
 	local rawActions = mission.Actions or {}
 
+	-- Difficulties tables stay unresolved through validation so every difficulty's value is checked.
+	local difficultyController = GG["MissionAPI"].Modules.Difficulty
+	GG["MissionAPI"].Difficulty = difficultyController.FromName(gameSetup.difficulty)
+
+	GG["MissionAPI"].Cutscenes = mission.Cutscenes or {}
+	difficultyController.ResolveCutscenes(GG["MissionAPI"].Cutscenes)
+	cutscenesController.AddStepTriggers(GG["MissionAPI"].Cutscenes, rawTriggers)
+
 	GG["MissionAPI"].Stages = stagesController.ProcessRawStages(stages)
 	GG["MissionAPI"].Modules.Stages.SetInitialStage(initialStage)
 	GG["MissionAPI"].Objectives =
@@ -158,15 +167,10 @@ local function loadMission(gameSetup)
 	GG["MissionAPI"].Actions = actionsController.ProcessRawActions(rawActions)
 	GG["MissionAPI"].UnitLoadout = mission.UnitLoadout
 	GG["MissionAPI"].FeatureLoadout = mission.FeatureLoadout
-	GG["MissionAPI"].Cutscenes = mission.Cutscenes or {}
 
-	-- Difficulties tables stay unresolved through validation so every difficulty's value is checked.
-	local difficultyController = GG["MissionAPI"].Modules.Difficulty
-	GG["MissionAPI"].Difficulty = difficultyController.FromName(gameSetup.difficulty)
 	difficultyController.ResolveTriggers(GG["MissionAPI"].Triggers)
 	difficultyController.ResolveActions(GG["MissionAPI"].Actions)
 	difficultyController.ResolveObjectives(GG["MissionAPI"].Objectives)
-	difficultyController.ResolveCutscenes(GG["MissionAPI"].Cutscenes)
 
 	-- TODO: refactor loaders after merging loadouts
 	local parameterProcessing = VFS.Include("luarules/mission_api/parameter_processing.lua")

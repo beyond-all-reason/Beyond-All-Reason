@@ -51,6 +51,7 @@ local function loadGadget(options, world)
 				return {}
 			end,
 		},
+		["luarules/mission_api/cutscenes_loader.lua"] = { AddStepTriggers = noop },
 		["luarules/mission_api/actions_loader.lua"] = { LoadActionDefinitions = noop, ProcessRawActions = noop },
 		["luarules/mission_api/conditions_loader.lua"] = {
 			LoadConditionDefinitions = function()

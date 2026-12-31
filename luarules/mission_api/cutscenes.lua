@@ -39,10 +39,12 @@ local HOLDS = {
 ---@field cutsceneID string
 ---@field skippable boolean
 ---@field holds { pause: boolean?, input: boolean?, radar: boolean? }
+---@field startFrame integer? of a script
 ---@field endFrame integer? of a script; a video ends when its playback does
 
 local playing ---@type PlayingCutscene?
 local onCutsceneChanged ---@type fun(cutsceneID: string, started: boolean)?
+local onCutsceneTick ---@type fun(cutsceneID: string, framesElapsed: integer)?
 
 ---@param cutscene PlayingCutscene? nil when nothing plays next
 local function setPlaying(cutscene)
@@ -90,16 +92,27 @@ local function startVideo(cutsceneID, videoFile, skippable)
 	end, skippable)
 end
 
+--- Does nothing for a cutscene another one has replaced.
+local function tick(cutscene, frame)
+	if cutscene == playing and onCutsceneTick then
+		onCutsceneTick(cutscene.cutsceneID, frame - cutscene.startFrame)
+	end
+end
+
 local function startScript(cutsceneID, script, skippable)
 	if playing and not playing.endFrame then
 		GG.VideoPlayback.Stop()
 	end
-	setPlaying({
+	local frame = Spring.GetGameFrame()
+	local cutscene = {
 		cutsceneID = cutsceneID,
 		skippable = skippable,
 		holds = { input = script.lockInput ~= false, radar = script.showRadar ~= true },
-		endFrame = Spring.GetGameFrame() + math.ceil(script.duration * Game.gameSpeed),
-	})
+		startFrame = frame,
+		endFrame = frame + math.ceil(script.duration * Game.gameSpeed),
+	}
+	setPlaying(cutscene)
+	tick(cutscene, frame)
 end
 
 local function startCutscene(cutsceneID, skippable)
@@ -123,8 +136,15 @@ local function skipCutscene()
 end
 
 local function update(frame)
-	if playing and playing.endFrame and frame >= playing.endFrame then
-		finishCutscene(playing)
+	local cutscene = playing
+	if not (cutscene and cutscene.endFrame) then
+		return
+	end
+	if frame > cutscene.startFrame then
+		tick(cutscene, frame)
+	end
+	if frame >= cutscene.endFrame then
+		finishCutscene(cutscene)
 	end
 end
 
@@ -132,9 +152,15 @@ local function cutsceneChanged(callback)
 	onCutsceneChanged = callback
 end
 
+---Calls `callback(cutsceneID, framesElapsed)` on each frame of a script, from 0 to its last.
+local function cutsceneTicked(callback)
+	onCutsceneTick = callback
+end
+
 return {
 	StartCutscene = startCutscene,
 	SkipCutscene = skipCutscene,
 	CutsceneChanged = cutsceneChanged,
+	CutsceneTicked = cutsceneTicked,
 	Update = update,
 }

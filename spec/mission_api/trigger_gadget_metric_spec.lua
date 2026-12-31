@@ -40,7 +40,7 @@ local function installMissionApi(currentStageID)
 			Variables = { VariableWritten = function() end },
 			CameraAreas = { UpdateIntervalFrames = 15, Watch = function() end, Update = function() end },
 			Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end },
-			Cutscenes = { CutsceneChanged = function() end },
+			Cutscenes = { CutsceneChanged = function() end, CutsceneTicked = function() end },
 			Interface = { PublishAwaitedKinds = function() end },
 			AiSignals = {},
 			Stages = {
