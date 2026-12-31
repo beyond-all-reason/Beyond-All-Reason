@@ -55,6 +55,9 @@ local function unitDef(name, fields)
 		def[key] = value
 	end
 	def.maxWeaponRange = fields.maxWeaponRange or def.weapons[1] and not def.isBuilder and 100 or 0
+	for _, weapon in ipairs(def.weapons) do
+		weapon.onlyTargets = weapon.onlyTargets or { all = true }
+	end
 	return def
 end
 
@@ -84,7 +87,7 @@ local UNIT_DEFS = {
 	[TIDAL] = buildingDef("tidal", { tidalGenerator = 1, minWaterDepth = 20 }),
 	[CONVERTER] = buildingDef("conv", { customParams = { energyconv_capacity = 70, energyconv_efficiency = 0.01 } }),
 	[TURRET] = buildingDef("llt", { weapons = { { weaponDef = 1 } } }),
-	[TORPEDO_LAUNCHER] = buildingDef("legctl", { weapons = { { weaponDef = 1 } } }),
+	[TORPEDO_LAUNCHER] = buildingDef("torpedo", { weapons = { { weaponDef = 7 } } }),
 	[RADAR] = buildingDef("rad", { radarDistance = 2000 }),
 	[PLANE] = unitDef("plane", { canMove = true, canFly = true }),
 	[SILO] = buildingDef("silo", { weapons = { { weaponDef = 3 } } }),
@@ -123,9 +126,12 @@ local WEAPON_DEFS = {
 	{ range = 2000, reload = 1, interceptor = 1, stockpile = true },
 	{ range = 250, reload = 1, interceptor = 0, manualFire = true, energyCost = 0 },
 	{ range = 1200, reload = 1, interceptor = 0 },
+	{ range = 500, reload = 1, interceptor = 0, type = "TorpedoLauncher" },
 } ---@type table<string, any>[]
 for _, weaponDef in ipairs(WEAPON_DEFS) do
 	weaponDef.damages, weaponDef.customParams = { [0] = 100 }, {}
+	weaponDef.salvoSize, weaponDef.projectiles, weaponDef.metalCost = 1, 1, 0
+	weaponDef.type = weaponDef.type or "LaserCannon"
 end
 
 ---@class SimpleAISpecUnit
@@ -937,27 +943,6 @@ describe("SimpleAI builders", function()
 		for _, defID in ipairs({ GEO, TIDAL, TORPEDO_LAUNCHER }) do
 			assert.are.equal(0, #buildOrders(world, defID))
 		end
-	end)
-
-	it("never pick a unit on the list of bad units", function()
-		local names = { "armdl", "cordl", "legctl", "armtl" }
-		local world = newWorld({ unitDefs = table.shallowCopy(UNIT_DEFS) })
-		local buildOptions = {}
-		for i, name in ipairs(names) do
-			buildOptions[i] = 20 + i
-			world.unitDefs[20 + i] = buildingDef(name, { weapons = { { weaponDef = 1 } } })
-		end
-		setConstructorOptions(world, buildOptions)
-		addUnit(world, 1, CONSTRUCTOR, 0)
-		addUnit(world, 2, FACTORY, 0)
-		addUnit(world, 3, TANK, 0)
-		runTurn(loadGadget(world), 1)
-
-		local ordered = {}
-		for i, name in ipairs(names) do
-			ordered[name] = #buildOrders(world, buildOptions[i]) > 0
-		end
-		assert.are.same({ armdl = false, cordl = false, legctl = false, armtl = true }, ordered)
 	end)
 
 	it("pick water buildings on a map with water", function()
@@ -3312,6 +3297,28 @@ describe("SimpleAI dev command", function()
 			assert.are.same({ { 0, "[SimpleAI] needs the devhelpers permission" } }, world.messages)
 			assert.are.same({}, world.orders)
 		end
+	end)
+end)
+
+describe("SimpleAI's log", function()
+	it("has one line for each type of commander that it starts with", function()
+		local SECOND_COMMANDER = 30
+		local defs = table.shallowCopy(UNIT_DEFS)
+		defs[SECOND_COMMANDER] = table.merge(UNIT_DEFS[COMMANDER], { name = "com2" })
+		local world = newWorld({ aiTeams = 2, unitDefs = defs })
+		for unitID, defID in ipairs({ COMMANDER, COMMANDER, SECOND_COMMANDER, SECOND_COMMANDER }) do
+			addUnit(world, unitID, defID, unitID == 4 and ENEMY_TEAM or unitID % 2)
+		end
+		local gadget = loadGadget(world)
+		world.echoes = {}
+		gadget:MetaUnitAdded(4, SECOND_COMMANDER, ENEMY_TEAM)
+		assert.are.same({}, world.echoes)
+		for unitID = 1, 3 do
+			gadget:MetaUnitAdded(unitID, world.units[unitID].defID, unitID % 2)
+		end
+		assert.are.equal(2, #world.echoes)
+		assert.are.equal("[SimpleAI] com reaches", (world.echoes[1] or ""):sub(1, 22))
+		assert.are.equal("[SimpleAI] com2 reaches", (world.echoes[2] or ""):sub(1, 23))
 	end)
 end)
 

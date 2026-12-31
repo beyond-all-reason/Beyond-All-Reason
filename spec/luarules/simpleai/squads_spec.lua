@@ -31,7 +31,15 @@ describe("SimpleAI's squads", function()
 		firstWave = 0,
 		waveSeconds = 0,
 		waveMetal = 500,
-		odds = 0,
+		marginMobile = 0,
+		marginFixed = 0,
+		memory = 0,
+		contact = 0,
+		leave = 0,
+		route = 0,
+		fallback = 0,
+		guard = 0,
+		holdMend = 0,
 		retreat = 0,
 		scout = math.huge,
 		escorts = 0,
@@ -531,9 +539,10 @@ describe("SimpleAI's squads", function()
 			-- The sides in the order in which they are compared, and an enemy beside each one that no other side is near to.
 			local SIDES = { { 5800, 4000 }, { 6152, 3152 }, { 6152, 4848 }, { 7000, 2800 }, { 7000, 5200 } }
 			local ENEMIES = { { 5400, 4000 }, { 5700, 3000 }, { 5700, 5200 }, { 7000, 2300 }, { 7000, 5700 } }
-			for count = 0, 5 do
+			-- On the way to the fourth side two enemies are close together, so that one is never taken.
+			for count, side in pairs({ [0] = 1, 2, 3, 5, 5, 1 }) do
 				local strong = { unpack(ENEMIES, 1, count) }
-				assert.are.same(SIDES[count + 1] or SIDES[1], gatherAt(1, strong))
+				assert.are.same(SIDES[side], gatherAt(1, strong))
 				assert.are.same(SIDES[1], gatherAt(0, strong))
 			end
 		end)
@@ -590,7 +599,7 @@ describe("SimpleAI's squads", function()
 			end
 
 			for strength, isOut in pairs({ [857] = true, [858] = false }) do -- 0.7 of it is 600
-				launch(FOUR, { regroup = 1, odds = 1 })
+				launch(FOUR, { regroup = 1, marginMobile = 1, marginFixed = 1 })
 				put(GATHER, 1, 2, 3)
 				put(3000, 4)
 				know(TARGET, Z, strength)
@@ -702,7 +711,7 @@ describe("SimpleAI's squads", function()
 			local one, other = meet(9, 2, 4000)
 			assert.are.same({ one }, ai.armies[0].waves)
 			assert.are.equal(TARGET, one.target.x)
-			assert.are.equal(0, other.count)
+			assert.are.same({ 0, "joined" }, { other.count, other.endedBy })
 			assert.is_true(isIn(51, one) and isIn(52, one))
 			assert.are.equal(one.threat, one.launched)
 			assert.are.same({ FIGHT, GATHER }, orderOf(51))

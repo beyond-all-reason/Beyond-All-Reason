@@ -71,6 +71,7 @@ local function weaponDefOf(name, def)
 		salvoSize = numberOf(def.burst, 1),
 		projectiles = numberOf(def.projectiles, 1),
 		beamtime = numberOf(def.beamtime, 1),
+		beamburst = isTrue(def.beamburst),
 		interceptor = numberOf(def.interceptor, 0),
 		stockpile = isTrue(def.stockpile),
 		manualFire = isTrue(def.commandfire),

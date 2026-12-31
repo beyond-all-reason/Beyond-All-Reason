@@ -130,13 +130,13 @@ describe("SimpleAI as a whole", function()
 		assert.are.equal(4, #guns)
 		assert.are.same({ front = true, back = true, north = true, south = true }, sides)
 		assert.are.equal(1, #radars)
-		assert.is_true(distance(radars[1], units[PLANT]) <= 1700)
+		assert.is_true(distance(radars[1], units[PLANT]) <= 1250)
 
 		units[BUILDER].x = 4500
 		guns, radars = buildGuns(15)
 		assert.are.same({ 1, 1 }, { #guns, #radars })
 		assert.is_true(distance(guns[1], units[3]) <= 500)
-		assert.is_true(distance(radars[1], units[3]) <= 1700)
+		assert.is_true(distance(radars[1], units[3]) <= 1250)
 	end)
 
 	it("goes on to the next post when there is no room before the base", function()
@@ -322,6 +322,115 @@ describe("SimpleAI as a whole", function()
 				assert.is_true(not order or order.params[1] == x)
 			end
 		end)
+
+		local function isStaffed()
+			local point = ai.forwardPoints[0]
+			return point and point.isStaffed
+		end
+
+		-- So many enemies in sight between the wave and its target.
+		local function meet(count, x)
+			for unitID = 60, 59 + count do
+				add(unitID, TANK, x, { team = 1, seenBy = { [0] = "los" } })
+			end
+		end
+
+		-- They die where the team sees the ground.
+		local function killAll(x)
+			game.sight[0] = { { x = x, z = Z, radius = 1000 } }
+			for unitID = 60, 79 do
+				if units[unitID] then
+					game.remove(unitID, 0, FIRST_TANK + 9)
+				end
+			end
+		end
+
+		it("fights on with its damaged units, leaves a lost fight whole and goes again from the point", function()
+			start({ [HELPER] = { BOT, BASE } })
+			play(250, function()
+				return wave.centre and wave.centre.x > 4300
+			end)
+			assert.are.equal("march", wave.state)
+			local HURT = FIRST_TANK + 9
+			meet(3, 5000)
+			play(20, function()
+				return wave.holds
+			end)
+			assert.are.same({ "attack", 5000 }, { wave.state, wave.target.x })
+			units[HURT].health = 40
+			turns(2)
+			assert.is_nil(ai.inRepair[HURT])
+			units[HURT].health = 100
+			killAll(5000)
+			play(100, function()
+				return wave.target.x == 6900 and wave.centre.x > 5600 and isStaffed()
+			end)
+
+			local members, army, x = wave.count, ai.armies[0], wave.centre.x
+			meet(20, 6300)
+			play(20, function()
+				return wave.endedBy
+			end)
+			units[HURT].health = 40
+			assert.are.equal("left", wave.endedBy)
+			local front, point = army.frontGroup, ai.forwardPoints[0]
+			assert.are.equal(members, front.count)
+			assert.is_true(ai.groupOf[HURT] == front) -- it walks with the others
+			assert.is_true(point.x > BASE + 800 and point.x < x - 1000)
+
+			play(200, function()
+				return ai.inRepair[HURT]
+			end)
+			assert.is_true(math.abs(units[HURT].x - point.x) < 600)
+			play(100, function()
+				return not ai.inRepair[HURT] and ai.groupOf[HURT] == front
+			end)
+			assert.are.equal(100, units[HURT].health)
+			play(130, function() -- when that target counts again
+				return (army.skip[wave.cell] or 0) < ai.slotFrame
+			end)
+			turns(5) -- the enemies are still there, so nobody goes
+			assert.are.same({ {}, members }, { army.waves, front.count })
+			killAll(6300)
+			play(20, function()
+				return army.waves[1]
+			end)
+			wave = army.waves[1]
+			assert.is_nil(army.frontGroup)
+			assert.are.equal(10, wave.count) -- those at home come to the point, too
+			assert.are.same({ true, front.goal.x }, { wave.isAtFront, wave.goal.x })
+			play(150, function()
+				return not wave.isAtFront
+			end)
+			assert.are.equal("march", wave.state)
+			assert.is_true(wave.goal.x > point.x and wave.target.x == 6900)
+		end)
+
+		it("gets a radar at its forward point, by a constructor from the base", function()
+			start({ [HELPER] = { BOT, BASE }, [BUILDER] = { CONSTRUCTOR, BASE + 200, { commands = 1 } } })
+			game.add(5, { defID = RADAR, team = 0, x = BASE, z = Z })
+			play(250, function()
+				return isStaffed() and wave.centre.x > 5700
+			end)
+			local point = ai.forwardPoints[0]
+			assert.is_true(point.x > BASE + 1250)
+			local place ---@type table?
+			play(40, function()
+				local plan = ai.plans[BUILDER]
+				place = plan and plan.need == "radar" and plan or nil
+				units[BUILDER].commands = place and 1 or 0
+				return place
+			end)
+			place = assert(place)
+			assert.is_true(distance(place, point) <= 400)
+			game.add(6, { defID = RADAR, team = 0, x = place.x, z = place.z }, BUILDER)
+			for _ = 1, 40 do
+				units[BUILDER].commands = 0
+				turns(1)
+				local plan = ai.plans[BUILDER]
+				assert.is_false(plan ~= nil and plan.need == "radar")
+			end
+		end)
 	end)
 
 	it("cloaks its commander only while it is in trouble, with one order each", function()
@@ -344,4 +453,145 @@ describe("SimpleAI as a whole", function()
 		turns(5)
 		assert.are.same({ 1, 0 }, cloaks())
 	end)
+end)
+
+-- Teams 0 and 2 are played, their ally 3 is a human without a factory. Each case goes the whole way to tech level 2.
+describe("SimpleAI's side as a whole", function()
+	local HUMAN, ENEMY = 3, 1
+	local LAB_ID, FIRST = 90, { [0] = 100, [2] = 200 } -- unitIDs: the T2 factory, and the first unit of each team
+	local STARTS = { [0] = { x = 1000, z = Z }, [2] = { x = 2000, z = Z }, [HUMAN] = { x = 4000, z = Z } }
+
+	-- What the constructors out of the first land factory of a commander need for tech level 2, by what defs.lua makes of them.
+	local function typesOf(setup, commanderDefID)
+		local ai = SimpleAISupport.load(table.merge({ teams = { [0] = "SimpleAI" } }, setup)).ai --[[@as any]]
+		local types = {}
+		for _, factoryDefID in ipairs(ai.BuildOptions[commanderDefID].factories) do
+			types.factory = types.factory or (ai.factoryKind[factoryDefID] == "land" and factoryDefID) or nil
+		end
+		types.constructor = ai.constructorOf[types.factory]
+		local options = ai.BuildOptions[types.constructor]
+		types.nano, types.extractor = options.nanoTurrets[1], options.extractors[1]
+		return types
+	end
+
+	local function goesToT2(setup, commanderDefID)
+		local types, units, spots = typesOf(setup, commanderDefID), {}, {}
+		for teamID, first in pairs(FIRST) do
+			local x = STARTS[teamID].x
+			units[first] = { defID = types.factory, team = teamID, x = x, z = Z } -- it never has an order for long
+			units[first + 1] = { defID = types.nano, team = teamID, x = x + 200, z = Z, commands = 1 }
+			for i = 1, 4 do
+				local builder = { defID = types.constructor, team = teamID, x = x, z = Z + 200 } ---@type table
+				builder.commands, builder.isWorking = 1, true
+				units[first + 1 + i] = builder
+			end
+			for i = 1, 3 do
+				units[first + 10 + i] = { defID = types.extractor, team = teamID, x = x, z = Z + 300 + 300 * i }
+				spots[#spots + 1] = { x = x, y = 50, z = Z + 300 + 300 * i }
+			end
+		end
+		local game = SimpleAISupport.load(table.merge({
+			teams = { [0] = "SimpleAIHard", [ENEMY] = "", [2] = "SimpleAIHard", [HUMAN] = "" },
+			allyTeams = { [0] = 0, [ENEMY] = 1, [2] = 0, [HUMAN] = 0 },
+			startPositions = STARTS,
+			units = units,
+			metalSpots = spots,
+			income = 40,
+			dials = { scout = math.huge, firstWave = 1e9 },
+		}, setup))
+		local ai = game.ai --[[@as any]]
+		units = game.units -- the merge made a copy
+		game.gadget:Initialize()
+		for teamID in pairs(FIRST) do
+			game.resources[teamID].energy = { stock = 9000, storage = 10000, income = 900, spent = 0 }
+		end
+
+		---The orders that a unit gets in the next frames, states left out.
+		local function ordersOf(unitID, frames)
+			local orders, before = {}, #game.orders
+			game.run(game.frame, game.frame + frames - 1)
+			game.frame = game.frame + 1
+			for i = before + 1, #game.orders do
+				local order = game.orders[i] --[[@as table]]
+				if order.unitID == unitID and not SimpleAISupport.isState(order.cmdID) then
+					orders[#orders + 1] = order
+				end
+			end
+			return orders
+		end
+
+		local function orderOf(unitID, frames)
+			return ordersOf(unitID, frames)[1] or {}
+		end
+
+		local function makesArmy(factoryID)
+			for _, order in ipairs(ordersOf(factoryID, 60)) do
+				if ai.unitClass[-order.cmdID] == "army" then
+					return true
+				end
+			end
+			return false
+		end
+
+		orderOf(0, 600)
+		assert.are.same({ 0 }, ai.advancedPlans[0].makers)
+		local paid = 0
+		for _, transfer in ipairs(game.transfers) do
+			assert.are.same({ 2, 0, "metal" }, { transfer.from, transfer.to, transfer.resource })
+			paid = paid + transfer.amount
+		end
+		assert.is_true(paid > 50)
+
+		units[102].commands, units[102].isWorking = 0, nil
+		local order = orderOf(102, 90)
+		local labDefID = -order.cmdID
+		assert.is_true(ai.isAdvancedFactory[labDefID] and ai.factoryKind[labDefID] == "land")
+		local x, z = order.params[1], order.params[3]
+		game.add(LAB_ID, { defID = labDefID, team = 0, x = x, z = z, isBeingBuilt = true, queue = 0 }, 102)
+		units[103].commands, units[103].isWorking = 0, nil
+		order = orderOf(103, 30)
+		assert.are.same({ REPAIR, LAB_ID }, { order.cmdID, order.params[1] })
+		assert.are.same({ false, true }, { makesArmy(100), makesArmy(200) })
+		game.finish(LAB_ID)
+
+		-- Three constructors walk out of it. The first one stays, the second one is for the ally, the third one for the human.
+		local constructorDefID = ai.constructorOf[labDefID]
+		for unitID = LAB_ID + 1, LAB_ID + 3 do
+			units[LAB_ID].queue = 0
+			assert.are.equal(-constructorDefID, orderOf(LAB_ID, 60).cmdID)
+			units[LAB_ID].queue = 5
+			game.add(unitID, { defID = constructorDefID, team = 0, x = x + 400, z = z })
+			orderOf(unitID, 60)
+		end
+		assert.are.same({ 0, 2 }, { units[LAB_ID + 1].team, units[LAB_ID + 2].team })
+		local gift = units[LAB_ID + 3]
+		assert.are.same({ 0, MOVE, 4000 }, { gift.team, gift.orders[1].cmdID, gift.orders[1].params[1] })
+		gift.x, gift.z = 3700, Z
+		orderOf(0, 60)
+		assert.are.equal(HUMAN, gift.team)
+		assert.are.equal(0, gift.commands)
+
+		-- The ally puts a better extractor in the place of one of its own.
+		local upgrade = units[LAB_ID + 2].orders[1]
+		assert.is_true(ai.SimpleExtractorDefs[-upgrade.cmdID] > ai.SimpleExtractorDefs[types.extractor])
+		assert.are.equal(2000, upgrade.params[1])
+		orderOf(0, 330)
+		assert.is_nil(ai.advancedPlans[0]) -- it is done
+		game.add(LAB_ID + 4, { defID = constructorDefID, team = 0, x = x + 400, z = z, commands = 1, isWorking = true })
+		units[LAB_ID].queue = 0
+		assert.is_true(makesArmy(LAB_ID))
+		assert.are.equal(0, units[LAB_ID + 4].team)
+	end
+
+	it("pays for one T2 factory, which gives a constructor to an ally and to a human each", function()
+		goesToT2({ unitDefs = SimpleAISupport.ADVANCED_DEFS }, COMMANDER)
+	end)
+
+	-- Every faction of the game, Legion too, from its commander on.
+	local real = VFS.Include("spec/luarules/simpleai/real_defs.lua").load()
+	for _, name in ipairs(real.startUnits) do
+		it("does so with the real unit defs of a faction: " .. name, function()
+			goesToT2(real.setup, real.ids[name])
+		end)
+	end
 end)

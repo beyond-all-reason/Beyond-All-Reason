@@ -31,8 +31,6 @@ return function(ai)
 		-- Size of a wave: so many seconds of the metal income, but at least so much metal.
 		waveSeconds = { easy = 25, normal = 30, hard = 30 },
 		waveMetal = { easy = 250, normal = 500, hard = 500 },
-		-- Strength that a wave needs for each strength known at its target, 0 = any target.
-		odds = { easy = 0, normal = 0.9, hard = 1 },
 		-- Share of itself at which a wave turns back from a stronger enemy, 0 = never.
 		retreat = { easy = 0, normal = 0.35, hard = 0.5 },
 		-- Frames until a lost scout is replaced, math.huge = no scout at all.
@@ -73,29 +71,32 @@ return function(ai)
 		pace = { easy = 0, normal = 0, hard = 1 },
 		-- Move state of army units: 1 = manoeuvre, 2 = roam.
 		moveState = { easy = 2, normal = 2, hard = 1 },
-		-- 1 = a wave attacks from the side where the fewest enemies are known.
-		flank = { easy = 0, normal = 0, hard = 1 },
+		-- Share of the enemies known on the straight way in that a detour must avoid, 0 = a wave never makes one.
+		flank = { easy = 0, normal = 0, hard = 0.3 },
 		-- 1 = members far from their wave do not count and come back, and lone units and small waves join one near them.
 		regroup = { easy = 0, normal = 1, hard = 1 },
-		-- Round 5, open: from here on no rule reads them yet.
 		-- 1 = a wave that meets enemies on its march attacks them there.
-		contact = { easy = 0, normal = 0, hard = 0 },
+		contact = { easy = 0, normal = 0, hard = 1 },
 		-- Strength of a wave for each strength known around it below which all of it leaves, 0 = never, only by `retreat`.
-		leave = { easy = 0, normal = 0, hard = 0 },
+		leave = { easy = 0, normal = 0, hard = 0.7 },
 		-- 1 = a wave marches around the range of known turrets.
-		route = { easy = 0, normal = 0, hard = 0 },
+		route = { easy = 0, normal = 0, hard = 1 },
 		-- 1 = a wave that is beaten or has no target waits at the forward point of its team, 0 = it goes home.
-		fallback = { easy = 0, normal = 0, hard = 0 },
+		fallback = { easy = 0, normal = 0, hard = 1 },
+		-- 1 = damaged units stay in a wave that fights enemies who are not stronger than it, 0 = they go to their repair.
+		holdMend = { easy = 0, normal = 0, hard = 1 },
+		-- Frames in which an army forgets the enemy units that it has seen, 0 = it knows only what the side sees or saw there.
+		memory = { easy = 0, normal = 0, hard = 7200 },
 		-- Strength that a wave needs for each strength of units and of buildings known at its target, 0 = any target.
-		marginMobile = { easy = 0, normal = 0.9, hard = 1 },
-		marginFixed = { easy = 0, normal = 0.9, hard = 1 },
+		marginMobile = { easy = 0, normal = 0.9, hard = 1.3 },
+		marginFixed = { easy = 0, normal = 0.9, hard = 1.5 },
 		-- 1 = a side that is far ahead keeps as much at home as is known near its base, 0 = a fixed share.
-		guard = { easy = 0, normal = 0, hard = 0 },
-		-- Share of its metal income that a team sends to the one that builds the first T2 factory of the side, 0 = none, and it
-		-- is never that one.
-		fund = { easy = 0, normal = 0, hard = 0 },
+		guard = { easy = 0, normal = 0, hard = 1 },
+		-- Share of its metal income that a team sends to the one that builds the T2 factory of the side, 0 = it takes no part
+		-- in that: it sends nothing, is never that one and gets no constructor from it.
+		fund = { easy = 0, normal = 0.25, hard = 0.25 },
 		-- 1 = a team with a T2 factory gives a human ally without one a T2 constructor.
-		gift = { easy = 0, normal = 0, hard = 0 },
+		gift = { easy = 1, normal = 1, hard = 1 },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel
@@ -137,11 +138,16 @@ return function(ai)
 				or modOptions.simpleai_level
 			levelOf[teamID] = LEVELS[level] or LEVELS.normal
 		end
-		if ai.isDefenderAI[teamID] then -- in a row of its own, as other teams share that of the level
+		-- In rows of their own, as other teams share that of the level.
+		if ai.isDefenderAI[teamID] then
 			-- Its army stays near the turrets that repair, and all of its resurrection bots do nothing else.
 			local mend = math.max(levelOf[teamID].mend, 0.35)
 			local own = { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend, menders = 0, mobileRadars = 0 }
 			levelOf[teamID] = table.merge(levelOf[teamID], own)
+		end
+		if ai.isDefenderAI[teamID] or ai.isConstructorAI[teamID] or isAdopted[teamID] then
+			-- What an adopted team has belongs to a player who can come back.
+			levelOf[teamID] = table.merge(levelOf[teamID], { fund = 0, gift = 0 })
 		end
 		ai.RenewHarvesting()
 	end

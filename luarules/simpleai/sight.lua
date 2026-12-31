@@ -3,6 +3,7 @@
 --  - The map is a grid of 512-elmo cells, numbered from 1, row by row. A view holds one number per cell and kind of fact.
 --  - Teams of one ally team share a view.
 --  - A scan renews one view in steps, one step per frame. The last one writes it, so no decision sees half a scan.
+--  - With the dial `memory` armies also remember each enemy unit where it was seen last, and trust that less and less.
 
 ---@param ai SimpleAIContext
 return function(ai)
@@ -26,8 +27,9 @@ return function(ai)
 	local spGetUnitLosState = Spring.GetUnitLosState
 
 	local viewOf, seesAll, allyTeamOf = ai.viewOf, ai.seesAll, ai.allyTeamOf
-	local SimpleAITeamIDs = ai.SimpleAITeamIDs
+	local SimpleAITeamIDs, levelOf = ai.SimpleAITeamIDs, ai.levelOf
 	local threat, targetWorth, isFixed, canFly = ai.threat, ai.targetWorth, ai.isFixed, ai.canFly
+	local groundRange = ai.groundRange
 
 	local allTeams = Spring.GetTeamList() or {} ---@type integer[]
 	local gaiaAllyTeamID = allyTeamOf[Spring.GetGaiaTeamID()]
@@ -46,13 +48,30 @@ return function(ai)
 	---@field fixed number[] threat of the buildings
 	---@field worth number[] worth of the buildings
 	---@field extractors number[] how many of them are extractors
-	---@field turretRange number[] Round 5, open: the longest ai.groundRange of its turrets of a known type, 0 for now
+	---@field turretRange number[] the longest ai.groundRange of its armed buildings
+	---@field turretX number[] place of that one, while turretRange > 0
+	---@field turretZ number[]
 	---@field x number[] place of the building with the most worth, while fixed + worth > 0
 	---@field z number[]
 	---@field lookedAt number[] start of the last scan that had it in sight, see IsInSight; -math.huge = never
 	---@field known integer[] the cells in which something is known, in ascending order
 	---@field knownThreat number[] AreaThreat of each cell of that list
 	---@field knownStrength number threat of all that is known, together
+	---@field memory number frames until its armies forget a unit, the most of its teams, 0 = they remember none
+	---@field remembered number[]? threat of the remembered units by cell, less of those seen long ago; nil without a memory
+	---@field units SimpleAIRememberedUnit[]? in the order in which they were first seen
+	---@field unitByID table<integer, SimpleAIRememberedUnit?>?
+	---@field hasParts boolean? a team of it wants the next two lists
+	---@field knownMobile number[] by the list `known`, the two parts of the threat around: units, also remembered ones
+	---@field knownFixed number[] and buildings
+
+	---@class SimpleAIRememberedUnit an enemy that can move, not fly
+	---@field unitID integer
+	---@field x number where it was seen last
+	---@field z number
+	---@field strength number its threat
+	---@field seenAt integer start of the last scan that found it
+	---@field isDead boolean? it died in sight
 
 	---@class SimpleAIScan
 	---@field view SimpleAIView
@@ -111,21 +130,24 @@ return function(ai)
 		return AreaThreat(view, cell), view.mobile[cell] + view.fixed[cell]
 	end
 
-	-- Round 5, open: nobody calls it yet.
-	function ai.KnownAround(teamID, x, z)
-		local view = viewOf[teamID]
+	-- The parts of AreaThreat. Of a cell that the side saw empty since then the remembered units still count.
+	local function PartsAround(view, cell, remembered)
 		local mobile, fixed, columns = 0, 0, CELLS.COLUMNS ---@type number, number, integer
-		local cell = CellAt(x, z)
 		local column = (cell - 1) % columns
 		for rowStart = cell - columns, cell + columns, columns do
 			for other = rowStart - (column > 0 and 1 or 0), rowStart + (column < columns - 1 and 1 or 0) do
-				mobile, fixed = mobile + (view.mobile[other] or 0), fixed + (view.fixed[other] or 0)
+				mobile = mobile + max(view.mobile[other] or 0, remembered and remembered[other] or 0)
+				fixed = fixed + (view.fixed[other] or 0)
 			end
 		end
 		return mobile, fixed
 	end
 
-	-- Round 5, open: nobody calls it yet.
+	function ai.KnownAround(teamID, x, z)
+		local view = viewOf[teamID]
+		return PartsAround(view, CellAt(x, z), levelOf[teamID].memory > 0 and view.remembered or nil)
+	end
+
 	function ai.KnownWithin(teamID, x, z, radius)
 		local view, threat = viewOf[teamID], 0 ---@type any, number
 		for _, cell in ipairs(view.known) do
@@ -146,6 +168,9 @@ return function(ai)
 				count = count + 1
 				known[count], knownThreat[count] = cell, AreaThreat(view, cell)
 				strength = strength + mobile[cell] + fixed[cell]
+				if view.hasParts then
+					view.knownMobile[count], view.knownFixed[count] = PartsAround(view, cell, view.remembered)
+				end
 			end
 		end
 		view.knownStrength = strength
@@ -162,12 +187,24 @@ return function(ai)
 		return array
 	end
 
+	-- What the armies of a team on this level read of the view besides the rest. With all in sight there is nothing to remember.
+	local function AddFacts(view, level)
+		local memory = not view.seesAll and level.memory or 0
+		if memory > 0 and not view.remembered then
+			view.remembered, view.units, view.unitByID = PerCell(0), {}, {}
+		end
+		view.memory = max(view.memory, memory)
+		view.hasParts = view.hasParts or memory > 0 or level.marginMobile ~= level.marginFixed
+	end
+
 	-- Call it after SetLevel, which decides about full sight, for all teams alike.
 	function ai.JoinView(teamID)
 		local allyTeamID = allyTeamOf[teamID]
 		for _, view in pairs(viewOf) do
 			if view.allyTeamID == allyTeamID then
 				viewOf[teamID] = view
+				AddFacts(view, levelOf[teamID])
+				ListKnown(view)
 				return
 			end
 		end
@@ -180,14 +217,20 @@ return function(ai)
 			lookedAt = PerCell(-math.huge),
 			extractors = PerCell(0),
 			turretRange = PerCell(0),
+			turretX = PerCell(0),
+			turretZ = PerCell(0),
 			known = {},
 			knownThreat = {},
 			knownStrength = 0,
+			memory = 0,
+			knownMobile = {},
+			knownFixed = {},
 		} ---@type table
 		for _, name in ipairs({ "mobile", "mobileWorth", "mobileX", "mobileZ", "fixed", "worth", "x", "z" }) do
 			view[name] = PerCell(0)
 		end
 		viewOf[teamID] = view
+		AddFacts(view, levelOf[teamID])
 	end
 
 	function ai.LeaveView(teamID)
@@ -236,22 +279,76 @@ return function(ai)
 		return scan
 	end
 
-	-- Runs inside of Look, except for a recall. Units can be gone since the list was made.
-	local function AddUnits(found, units, first, last)
+	-- The view gets them with the end of the scan.
+	local function RememberUnit(view, unitID, x, z, strength, seenAt)
+		local unit = view.unitByID[unitID]
+		if not unit then
+			unit = { unitID = unitID }
+			view.unitByID[unitID] = unit
+			view.units[#view.units + 1] = unit
+		end
+		unit.x, unit.z, unit.strength, unit.seenAt = x, z, strength, seenAt
+	end
+
+	-- Of any unit, while it can still be read. An army forgets only what died in sight.
+	function ai.NoticeDeath(unitID)
+		for _, teamID in ipairs(SimpleAITeamIDs) do
+			local view = viewOf[teamID]
+			local unitByID = view and view.unitByID
+			local unit = unitByID and unitByID[unitID]
+			if unitByID and unit and Spring.IsUnitInLos(unitID, allyTeamOf[teamID]) then
+				unit.isDead, unitByID[unitID] = true, nil
+			end
+		end
+	end
+
+	-- At the end of a scan: forgets the dead and those not seen for too long, and adds up the others by cell.
+	local function RenewMemory(view, now)
+		local remembered, units, count = view.remembered, view.units, 0
+		for cell = 1, CELL_COUNT do
+			remembered[cell] = 0
+		end
+		for i = 1, #units do
+			local unit = units[i]
+			local share = 1 - (now - unit.seenAt) / view.memory
+			if share > 0 and not unit.isDead then
+				local cell = CellAt(unit.x, unit.z)
+				count = count + 1
+				units[count], remembered[cell] = unit, remembered[cell] + share * unit.strength
+			elseif view.unitByID[unit.unitID] == unit then
+				view.unitByID[unit.unitID] = nil
+			end
+		end
+		for i = #units, count + 1, -1 do
+			units[i] = nil
+		end
+	end
+
+	-- What a cell holds, as long as nothing was found in it.
+	local NOTHING =
+		{ mobile = 0, mobileWorth = 0, fixed = 0, worth = 0, extractors = 0, turretRange = 0, topWorth = -1 }
+
+	-- Runs inside of Look, except for a recall. Units can be gone since the list was made. The view only for one with a memory.
+	local function AddUnits(found, units, first, last, view, seenAt)
 		for i = first, last do
 			local x, _, z, unitDefID = ReadUnit(units[i])
 			local strength, worth = threat[unitDefID] or UNKNOWN_THREAT, targetWorth[unitDefID] or 0
 			if x and strength + worth > 0 and not canFly[unitDefID] and not spGetUnitNeutral(units[i]) then
 				local cell = CellAt(x, z)
-				local here = found[cell]
-					or { mobile = 0, mobileWorth = 0, fixed = 0, worth = 0, extractors = 0, topWorth = -1 }
+				local here = found[cell] or table.shallowCopy(NOTHING)
 				found[cell] = here
 				if not isFixed[unitDefID] then
 					here.mobile, here.mobileWorth = here.mobile + strength, here.mobileWorth + worth
 					here.mobileX, here.mobileZ = x, z
+					if view then
+						RememberUnit(view, units[i], x, z, strength, seenAt)
+					end
 				else
 					here.fixed, here.worth = here.fixed + strength, here.worth + worth
 					here.extractors = here.extractors + ((ai.SimpleExtractorDefs[unitDefID] or 0) > 0 and 1 or 0)
+					if strength > 0 and groundRange[unitDefID] > here.turretRange then
+						here.turretRange, here.turretX, here.turretZ = groundRange[unitDefID], x, z
+					end
 					if worth > here.topWorth then
 						here.topWorth, here.x, here.z = worth, x, z
 					end
@@ -270,11 +367,10 @@ return function(ai)
 		end
 	end
 
-	local NOTHING = { mobile = 0, mobileWorth = 0, fixed = 0, worth = 0, extractors = 0 }
 	local function EndScan(scan, frame)
 		local view = scan.view
 		local mobile, mobileWorth, fixed, worth = view.mobile, view.mobileWorth, view.fixed, view.worth
-		local extractors = view.extractors
+		local extractors, turretRange = view.extractors, view.turretRange
 		for cell = 1, CELL_COUNT do
 			-- Tested again: a building can come into sight after the first test, or leave it before it was read.
 			local isInSight = scan.inSight[cell] and IsInSight(view, cell)
@@ -289,13 +385,20 @@ return function(ai)
 				mobile[cell], mobileWorth[cell] = 0, 0
 			end
 			if isInSight then
-				fixed[cell], worth[cell], extractors[cell] = 0, 0, 0 -- else a scan only adds
+				fixed[cell], worth[cell], extractors[cell], turretRange[cell] = 0, 0, 0, 0 -- else a scan only adds
 			end
 			if found.x and (found.worth > worth[cell] or fixed[cell] + worth[cell] == 0) then
 				view.x[cell], view.z[cell] = found.x, found.z
 			end
 			fixed[cell], worth[cell] = max(fixed[cell], found.fixed), max(worth[cell], found.worth)
 			extractors[cell] = max(extractors[cell], found.extractors)
+			if found.turretRange > turretRange[cell] then
+				turretRange[cell] = found.turretRange
+				view.turretX[cell], view.turretZ[cell] = found.turretX, found.turretZ
+			end
+		end
+		if view.memory > 0 then
+			RenewMemory(view, scan.startedAt)
 		end
 		ListKnown(view)
 		view.scannedAt = view.recalls and -math.huge or frame -- it still has to see what is there now
@@ -314,7 +417,8 @@ return function(ai)
 			if scan.view.recalls then
 				Recall(scan.view.allyTeamID, scan.found, scan.units, scan.at, last)
 			else
-				Look(scan.teamID, AddUnits, scan.found, scan.units, scan.at, last)
+				local view = scan.view.memory > 0 and scan.view or nil
+				Look(scan.teamID, AddUnits, scan.found, scan.units, scan.at, last, view, scan.startedAt)
 			end
 			scan.at = last + 1
 		else

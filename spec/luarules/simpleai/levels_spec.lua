@@ -77,17 +77,19 @@ describe("SimpleAI's levels", function()
 		lines = { 0, 0, 1 },
 		pace = { 0, 0, 1 },
 		moveState = { 2, 2, 1 },
-		flank = { 0, 0, 1 },
+		flank = { 0, 0, 0.3 },
 		regroup = { 0, 1, 1 },
-		contact = { 0, 0, 0 },
-		leave = { 0, 0, 0 },
-		route = { 0, 0, 0 },
-		fallback = { 0, 0, 0 },
-		marginMobile = { 0, 0.9, 1 },
-		marginFixed = { 0, 0.9, 1 },
-		guard = { 0, 0, 0 },
-		fund = { 0, 0, 0 },
-		gift = { 0, 0, 0 },
+		contact = { 0, 0, 1 },
+		leave = { 0, 0, 0.7 },
+		route = { 0, 0, 1 },
+		fallback = { 0, 0, 1 },
+		holdMend = { 0, 0, 1 },
+		memory = { 0, 0, 7200 },
+		marginMobile = { 0, 0.9, 1.3 },
+		marginFixed = { 0, 0.9, 1.5 },
+		guard = { 0, 0, 1 },
+		fund = { 0, 0.25, 0.25 },
+		gift = { 1, 1, 1 },
 	}) do
 		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
 			local rows = loadTeam("SimpleAI").LEVELS
@@ -157,9 +159,21 @@ describe("SimpleAI's levels", function()
 			local ai = loadTeam("SimpleDefenderAI", name)
 			local mend = name == "hard" and 0.7 or 0.35
 			local own = { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend, menders = 0, mobileRadars = 0 }
+			own.fund, own.gift = 0, 0
 			assert.are.same(table.merge(ai.LEVELS[name], own), ai.levelOf[1])
 			assert.are.equal(harvest, ai.LEVELS[name].harvest) -- the other teams of its level keep theirs
 			assert.is_false(ai.harvesting)
+		end
+	end)
+
+	it("leave Defenders, Constructors and adopted teams out of the way to T2 that the others go together", function()
+		for luaAI, part in pairs({ SimpleAI = 0.25, SimpleDefenderAI = 0, SimpleConstructorAI = 0, [false] = 0 }) do
+			local ai = loadTeam(luaAI, "hard")
+			if not luaAI then
+				ai.AdoptTeam(1)
+			end
+			assert.are.same({ part, part > 0 and 1 or 0 }, { ai.levelOf[1].fund, ai.levelOf[1].gift })
+			assert.are.same({ 0.25, 1 }, { ai.LEVELS.hard.fund, ai.LEVELS.hard.gift })
 		end
 	end)
 

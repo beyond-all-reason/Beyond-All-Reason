@@ -697,7 +697,7 @@ end
 
 ---Adds what the builder specs read and change to the game, and returns more functions of Spring.
 local function builderFunctions(setup, game, allyTeamOf)
-	game.blockedDefs, game.deadTeams, game.transfers = {}, {}, {}
+	game.blockedDefs, game.deadTeams, game.awayTeams, game.transfers = {}, {}, {}, {}
 	local function newEntry(income)
 		return { stock = 500, storage = 1000, income = income, spent = 0, sent = 0, received = 0, wasted = 0 }
 	end
@@ -725,6 +725,7 @@ local function builderFunctions(setup, game, allyTeamOf)
 			or (options.easytax and unit.isBeingBuilt)
 			or unit.dead
 			or game.deadTeams[to]
+			or game.awayTeams[to]
 	end
 
 	-- These two tell of units that nobody sees, too, so what is kept about the place of one may be dropped.
@@ -825,6 +826,10 @@ local function builderFunctions(setup, game, allyTeamOf)
 		end,
 		AreTeamsAllied = function(teamID, otherID)
 			return allyTeamOf(teamID) == allyTeamOf(otherID)
+		end,
+		-- game.awayTeams: nobody plays them at the moment. Nothing for the others, as in single player.
+		GetTeamRulesParam = function(teamID, name)
+			return name == "numActivePlayers" and game.awayTeams[teamID] and 0 or nil
 		end,
 		-- setup.incomeMultiplier by teamID, the bonus of the lobby: 1 = none.
 		GetTeamInfo = function(teamID, getTeamKeys)
@@ -1264,6 +1269,7 @@ end
 ---@field refusesTransfer (boolean|fun(unitID: integer, from: integer, to: integer): boolean?)? of units
 ---@field blockedDefs table<integer, true?> unitDefIDs that GG.BuildBlocking refuses
 ---@field deadTeams table<integer, true?>
+---@field awayTeams table<integer, true?> human teams that get no units, as nobody plays them at the moment
 ---@field add fun(unitID: integer, unit: SimpleAISpecWorldUnit, builderID: integer?)
 ---@field finish fun(unitID: integer) ends its construction, also of an ally's
 ---@field remove fun(unitID: integer, attackerTeam: integer?, attackerID: integer?)

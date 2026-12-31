@@ -71,12 +71,13 @@ return function(ai)
 	}
 	local SECTOR_SLOPE = math.sqrt(2) - 1 -- tangent of half an eighth of a circle
 
-	-- Factories, extractors and guns outside of the base want a radar of their side within the RANGE. RISES are the
-	-- distances from such a building at which the highest ground is looked for.
+	-- Factories, extractors, guns outside of the base and the forward point want a radar of their side within the RANGE.
+	-- RISES are the distances from such a place at which the highest ground is looked for.
 	local RADAR = {
-		RANGE = 1700,
+		RANGE = 1250,
 		REACH = 2000, -- from the builder to the building
-		LIST_FRAMES = 900, -- between two looks for buildings without one
+		FORWARD_REACH = 3000, -- from the builder to the forward point, 0 = that wants none
+		LIST_FRAMES = 450, -- between two looks for what has none
 		EXTRACTORS = 4, -- that a team has before its first radar, except by a builder without anything else to do
 		RISES = { 200, 400 },
 		STEPS = 8, -- on the way there, on each of which the builder must be able to stand
@@ -104,7 +105,7 @@ return function(ai)
 	local sites, laneSites, NewSite, LaneOf, FRONTS = ai.sites, ai.laneSites, ai.NewSite, ai.LaneOf, ai.FRONTS
 	local SimpleFactoriesDefs, GiveOrderAt, IsNearHome = ai.SimpleFactoriesDefs, ai.GiveOrderAt, ai.IsNearHome
 	local mainFactory, blockOf, isTurret = ai.mainFactory, ai.blockOf, ai.isTurret
-	local maxWeaponRange, IsReachable, IsSafe = ai.maxWeaponRange, ai.IsReachable, ai.IsSafe
+	local groundRange, IsReachable, IsSafe = ai.groundRange, ai.IsReachable, ai.IsSafe
 
 	local function IsWithin(place, x, z, radius)
 		return distance2d(place.x, place.z, x, z) <= radius
@@ -403,7 +404,7 @@ return function(ai)
 	-- Whether the gun may stand at a place near its post: apart from the others, not at the edge of the map, and where it
 	-- fills the post, or the next one would get the same.
 	local function IsGunPlace(post, gunDefID, x, z)
-		local range, base = maxWeaponRange[gunDefID], post.base ---@type number, SimpleAIBase?
+		local range, base = groundRange[gunDefID], post.base ---@type number, SimpleAIBase?
 		local margin, spacing = GUN.EDGE * range, clamp(GUN.SPACING * range, GUN.LEAST_SPACING, GUN.MOST_SPACING)
 		if x ~= clamp(x, margin, mapSizeX - margin) or z ~= clamp(z, margin, mapSizeZ - margin) then
 			return false
@@ -630,7 +631,8 @@ return function(ai)
 	-- than there are posts. Further ones, as after an alarm, do not count for the others.
 	---@return SimpleAIPost[]
 	local function OpenBasePosts(base)
-		local level, income = ai.levelOf[base.teamID], teams[base.teamID].metalIncome
+		local level, team = ai.levelOf[base.teamID], teams[base.teamID]
+		local income = team.metalIncome - team.receivedIncome
 		local share = min(1, POST.POOR_SHARE + income / POST.INCOME) ---@type number
 		local fromIncome = floor(level.baseTurrets * share) ---@type number
 		local wanted = min(level.baseTurrets, max(level.leastTurrets, fromIncome))
@@ -667,7 +669,7 @@ return function(ai)
 
 	-- Moves the post of a base away from the edge of the map. False when no gun there would fill it.
 	local function FitsMap(post, gunDefID)
-		local margin, base = GUN.EDGE * maxWeaponRange[gunDefID], post.base
+		local margin, base = GUN.EDGE * groundRange[gunDefID], post.base
 		post.x = clamp(post.x, margin, mapSizeX - margin)
 		post.z = clamp(post.z, margin, mapSizeZ - margin)
 		return not IsWithin(base, post.x, post.z, POST.DROPPED_RADIUS) and SectorOf(base, post.x, post.z) == post.sector
@@ -785,7 +787,6 @@ return function(ai)
 	end
 
 	-- What the team wants to have under a radar and has not, looked up every LIST_FRAMES. After CollectRadars.
-	-- Round 5, open: without the forward point.
 	---@return (SimpleAISite|SimpleAIForwardPoint)[]
 	local function UncoveredSites(teamID)
 		local list = uncovered[teamID]
@@ -802,11 +803,15 @@ return function(ai)
 					list.sites[#list.sites + 1] = site
 				end
 			end
+			local point = RADAR.FORWARD_REACH > 0 and ai.forwardPoints[teamID]
+			if point and not HasRadar(point) and IsSafe(point.x, point.z, teamID) then
+				list.sites[#list.sites + 1] = point
+			end
 		end
 		return list.sites
 	end
 
-	-- Round 5, open: nobody calls it yet.
+	-- As many as the last look found, 0 before the first one.
 	function ai.UncoveredCount(teamID)
 		local list = uncovered[teamID]
 		return list and #list.sites or 0
@@ -829,9 +834,9 @@ return function(ai)
 		return true
 	end
 
-	-- Where the builder should build the next radar: on the highest ground that it can reach around the building nearest to
-	-- it that has none. Nil for nowhere. A commander stays near its home. The first radar waits for the first factory, and
-	-- for some extractors unless the builder has nothing else to do, as without a free metal spot.
+	-- Where the builder should build the next radar: on the highest ground that it can reach around the building or forward
+	-- point nearest to it that has none. Nil for nowhere. A commander stays near its home. The first radar waits for the
+	-- first factory, and for some extractors unless the builder has nothing else to do, as without a free metal spot.
 	function ai.RadarPost(teamID, unitID, isIdle)
 		local team = teams[teamID]
 		local waitsForFactory = team.factories < 1 and team.planned.factory > 0
@@ -845,11 +850,12 @@ return function(ai)
 		local builderDefID = spGetUnitDefID(unitID) --[[@as integer]]
 		local home, ground = isCommander[builderDefID] and ai.commanderHome[teamID], ai.GroundOf(builderDefID)
 		CollectRadars(allyTeamOf[teamID])
-		local nearest, least, leastID = nil, RADAR.REACH, math.huge ---@type any, number, number
+		local nearest, least, leastID = nil, math.huge, math.huge ---@type any, number, number
 		for _, site in ipairs(UncoveredSites(teamID)) do
 			local distance, siteID = distance2d(x, z, site.x, site.z), site.unitID or 0
 			if
-				(distance < least or (distance == least and siteID < leastID))
+				distance < (site.unitID and RADAR.REACH or RADAR.FORWARD_REACH)
+				and (distance < least or (distance == least and siteID < leastID))
 				and IsStanding(site)
 				and (not home or IsNearHome(home, site.x, site.z))
 				and not HasRadar(site)

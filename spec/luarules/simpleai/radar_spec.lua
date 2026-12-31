@@ -48,8 +48,8 @@ local function wantsRadar(...)
 end
 
 describe("SimpleAI's cover by radars", function()
-	it("is for what has no radar within 1700", function()
-		for distance, isWanted in pairs({ [1699] = false, [1701] = true }) do
+	it("is for what has no radar within 1250", function()
+		for distance, isWanted in pairs({ [1249] = false, [1251] = true }) do
 			assert.are.equal(isWanted, wantsRadar(newGame({ { MEX, 4000 }, { RADAR, 4000 + distance } })))
 		end
 	end)
@@ -90,13 +90,13 @@ describe("SimpleAI's cover by radars", function()
 		end
 	end)
 
-	it("is looked up every 900 frames, and what got a radar in between is left out", function()
+	it("is looked up every 450 frames, and what got a radar in between is left out", function()
 		local game = newGame({ { MEX, 4000 }, { RADAR, 4000 } })
 		assert.is_false(wantsRadar(game))
 		game.add(20, { defID = MEX, team = TEAM, x = 5900, z = Z })
-		game.ai.slotFrame = 899
+		game.ai.slotFrame = 449
 		assert.is_false(wantsRadar(game))
-		game.ai.slotFrame = 900
+		game.ai.slotFrame = 450
 		assert.is_true(wantsRadar(game))
 		game.add(21, { defID = RADAR, team = TEAM, x = 5900, z = Z })
 		assert.is_false(wantsRadar(game))
@@ -104,6 +104,65 @@ describe("SimpleAI's cover by radars", function()
 		assert.is_true(wantsRadar(game))
 		game.remove(20, ENEMY)
 		assert.is_false(wantsRadar(game))
+	end)
+
+	-- As newGame, with the forward point of TEAM at x.
+	local function withPoint(x, buildings, setup)
+		local game = newGame(buildings or {}, setup)
+		local point = { teamID = TEAM, x = x, z = Z, isStaffed = false, halfX = 0, halfZ = 0, neededAt = 0 }
+		game.ai.forwardPoints[TEAM] = point
+		return game
+	end
+
+	it("is for the forward point of the team too, up to 3000 from the builder", function()
+		for x, isWanted in pairs({ [6990] = true, [7010] = false }) do
+			assert.are.equal(isWanted, wantsRadar(withPoint(x)))
+		end
+		local found = radarPost(withPoint(6500))
+		assert.is_true(math.abs(found[1] - 6500) <= 400 and math.abs(found[2] - Z) <= 400)
+		for distance, isWanted in pairs({ [1249] = false, [1251] = true }) do
+			local covered = withPoint(6500, { { RADAR, 6500 + distance } })
+			assert.are.equal(isWanted, wantsRadar(covered))
+			assert.are.equal(isWanted and 1 or 0, covered.ai.UncoveredCount(TEAM))
+		end
+		local game = newGame({})
+		game.ai.forwardPoints[ALLY] = withPoint(5000).ai.forwardPoints[TEAM] -- one of the same side
+		assert.is_false(wantsRadar(game))
+	end)
+
+	it("is for the forward point after buildings that are nearer to the builder", function()
+		assert.is_true(radarPost(withPoint(6500, { { MEX, 2500 } }))[1] < 4000)
+		assert.is_true(radarPost(withPoint(5000, { { MEX, 2500 } }))[1] > 4000)
+		assert.is_true(radarPost(withPoint(6500, { { MEX, 1500 } }))[1] > 4000) -- too far away for its own reach
+	end)
+
+	it("is for no forward point that is not safe, that is closed or that has moved to where a radar is", function()
+		local game = withPoint(6500)
+		game.ai.danger[0][1] = { x = 6500, z = Z, ends = 1000 }
+		assert.is_false(wantsRadar(game))
+		assert.are.equal(0, game.ai.UncoveredCount(TEAM))
+
+		game = withPoint(6500)
+		assert.is_true(wantsRadar(game))
+		assert.are.equal(1, game.ai.UncoveredCount(TEAM))
+		game.ai.forwardPoints[TEAM] = nil
+		assert.is_false(wantsRadar(game))
+		game.ai.slotFrame = 450
+		assert.is_false(wantsRadar(game))
+		assert.are.equal(0, game.ai.UncoveredCount(TEAM))
+
+		game = withPoint(6500, { { RADAR, 5000 } })
+		assert.is_true(wantsRadar(game))
+		local point = game.ai.forwardPoints[TEAM] --[[@as SimpleAIForwardPoint]]
+		point.x = 6000
+		assert.is_false(wantsRadar(game))
+	end)
+
+	it("is not for a forward point that is far from the home of a commander", function()
+		for x, isWanted in pairs({ [5490] = true, [5510] = false }) do
+			local units = { [BUILDER] = { defID = COMMANDER, team = TEAM, x = 4000, z = Z } }
+			assert.are.equal(isWanted, wantsRadar(withPoint(x, {}, { units = units })))
+		end
 	end)
 
 	it("is missing for as many as the last look found", function()

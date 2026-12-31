@@ -74,8 +74,8 @@ describe("SimpleAI's targets", function()
 				metalSpots = {},
 			})
 			know(ai, 6000, 1000, { worth = 100 })
-			assert.are.equal(case.land, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)), name)
-			assert.are.equal(6000, (ai.BestTarget(0, "both", 1000, 1000, 500, 0.9)), name)
+			assert.are.equal(case.land, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)), name)
+			assert.are.equal(6000, (ai.BestTarget(0, "both", 1000, 1000, 500, 1)), name)
 			assert.are.equal(case.land, (ai.NextPlace(0, "land", 1000, 1000, 5500)), name)
 			assert.are.equal(6000, (ai.NextPlace(0, "both", 1000, 1000, 5500)), name)
 		end
@@ -109,7 +109,7 @@ describe("SimpleAI's targets", function()
 			})
 			rise = case.rise
 			know(ai, 6000, 1000, { worth = 100 })
-			assert.are.equal(case.land, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)), name)
+			assert.are.equal(case.land, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)), name)
 		end
 	end)
 
@@ -127,7 +127,7 @@ describe("SimpleAI's targets", function()
 			{ 7000, 8200 },
 		}) do
 			local cell = know(ai, place[1], place[2], { mobile = 100 })
-			assert.are.equal(place[3] and place[1], (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+			assert.are.equal(place[3] and place[1], (ai.BestTarget(0, "land", 1000, 1000, 500, 1)))
 			SimpleAISupport.know(ai, cell, { mobile = 0 })
 		end
 	end)
@@ -139,7 +139,7 @@ describe("SimpleAI's targets", function()
 			end,
 		})
 		know(ai, 6070, 1000, { worth = 100 }) -- the middle of its square, at 6080, is water
-		assert.are.equal(6070, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+		assert.are.equal(6070, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)))
 	end)
 
 	describe("for a wave", function()
@@ -147,13 +147,13 @@ describe("SimpleAI's targets", function()
 			local ai = loadTeam({})
 			know(ai, 3000, 1000, { worth = 50 })
 			local factoryCell = know(ai, 5000, 1000, { worth = 1800 })
-			local x, z, cell = ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)
+			local x, z, cell = ai.BestTarget(0, "land", 1000, 1000, 500, 1)
 			assert.are.same({ 5000, 1000, factoryCell }, { x, z, cell })
-			assert.are.equal(5000, (ai.BestTarget(0, "land", 2990, 1000, 500, 0.9)))
+			assert.are.equal(5000, (ai.BestTarget(0, "land", 2990, 1000, 500, 1)))
 			-- The turret stands in the next cell.
 			know(ai, 5000, 1500, { fixed = 300 })
 			know(ai, 1000, 5400, { worth = 1800 })
-			assert.are.equal(1000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+			assert.are.equal(1000, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)))
 		end)
 
 		it("are only those that the wave can beat", function()
@@ -161,8 +161,8 @@ describe("SimpleAI's targets", function()
 			know(ai, 3000, 1000, { worth = 50 })
 			know(ai, 5000, 1000, { worth = 1800, mobile = 300 })
 			know(ai, 5000, 1500, { fixed = 300 })
-			assert.are.equal(3000, (ai.BestTarget(0, "land", 1000, 1000, 539, 0.9)))
-			assert.are.equal(5000, (ai.BestTarget(0, "land", 1000, 1000, 541, 0.9)))
+			assert.are.equal(3000, (ai.BestTarget(0, "land", 1000, 1000, 539, 1)))
+			assert.are.equal(5000, (ai.BestTarget(0, "land", 1000, 1000, 541, 1)))
 			assert.are.equal(5000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0)))
 		end)
 
@@ -171,7 +171,7 @@ describe("SimpleAI's targets", function()
 				local ai = loadTeam({})
 				know(ai, 3000, 1000, { worth = 50 })
 				know(ai, 5000, 1000, facts)
-				assert.are.equal(5000, (ai.BestTarget(0, "land", 1000, 1000, 1000, 0.9)))
+				assert.are.equal(5000, (ai.BestTarget(0, "land", 1000, 1000, 1000, 1)))
 			end
 		end)
 
@@ -180,17 +180,17 @@ describe("SimpleAI's targets", function()
 			know(ai, 5000, 1000, { worth = 100 })
 			know(ai, 4000, 3000, { worth = 100 })
 			know(ai, 2000, 3000, { worth = 100 })
-			assert.are.equal(2000, (ai.BestTarget(0, "land", 3000, 3000, 500, 0.9)))
+			assert.are.equal(2000, (ai.BestTarget(0, "land", 3000, 3000, 500, 1)))
 		end)
 
 		it("are on ground for the wave", function()
 			local ai = loadTeam({ groundHeight = halfWater })
 			know(ai, 6000, 1000, { worth = 1800 })
-			assert.is_nil(ai.BestTarget(0, "land", 1000, 1000, 500, 0.9))
-			assert.are.equal(6000, (ai.BestTarget(0, "water", 1000, 1000, 500, 0.9)))
+			assert.is_nil(ai.BestTarget(0, "land", 1000, 1000, 500, 1))
+			assert.are.equal(6000, (ai.BestTarget(0, "water", 1000, 1000, 500, 1)))
 			know(ai, 3000, 1000, { worth = 50 })
-			assert.are.equal(3000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
-			assert.are.equal(6000, (ai.BestTarget(0, "air", 1000, 1000, 500, 0.9)))
+			assert.are.equal(3000, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)))
+			assert.are.equal(6000, (ai.BestTarget(0, "air", 1000, 1000, 500, 1)))
 		end)
 
 		it("are not those left out for now, or found empty", function()
@@ -198,11 +198,11 @@ describe("SimpleAI's targets", function()
 			local farCell = know(ai, 5000, 1000, { worth = 1800 })
 			know(ai, 3000, 1000, { worth = 50 })
 			ai.armies[0].skip[farCell] = 20001
-			assert.are.equal(3000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+			assert.are.equal(3000, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)))
 			ai.slotFrame = 20001
-			assert.are.equal(5000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+			assert.are.equal(5000, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)))
 			know(ai, 5000, 1000, { worth = 0 })
-			assert.are.equal(3000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+			assert.are.equal(3000, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)))
 		end)
 
 		-- The search goes through the list of known cells only.
@@ -213,7 +213,7 @@ describe("SimpleAI's targets", function()
 				seed = seed * 171 % 30269
 				return seed % high
 			end
-			local function bestOfAll(x, z, force, odds)
+			local function bestOfAll(x, z, force)
 				local bestScore, best = 0, nil ---@type number, integer?
 				for cell = 1, 256 do
 					local built = view.worth[cell] + view.fixed[cell]
@@ -224,7 +224,7 @@ describe("SimpleAI's targets", function()
 					local placeZ = built > 0 and view.z[cell] or view.mobileZ[cell]
 					local distance = math.max(math.sqrt((x - placeX) ^ 2 + (z - placeZ) ^ 2), 500)
 					local score = value / ((strength + force / 2) * distance)
-					if value > 0 and odds * strength <= force and placeX <= 4096 and score > bestScore then
+					if value > 0 and 0.9 * strength <= force and placeX <= 4096 and score > bestScore then
 						bestScore, best = score, cell
 					end
 				end
@@ -237,8 +237,8 @@ describe("SimpleAI's targets", function()
 					know(ai, roll(8192), roll(8192), { mobile = 0, mobileWorth = 0, [name] = 100 * roll(6) })
 				end
 				local x, z, force = roll(4096), roll(8192), 100 + roll(900)
-				local expected = bestOfAll(x, z, force, 0.9)
-				assert.are.equal(expected, (select(3, ai.BestTarget(0, "land", x, z, force, 0.9))))
+				local expected = bestOfAll(x, z, force)
+				assert.are.equal(expected, (select(3, ai.BestTarget(0, "land", x, z, force, 1))))
 				found = found + (expected and 1 or 0)
 			end
 			assert.is_true(found > 30)
@@ -246,12 +246,12 @@ describe("SimpleAI's targets", function()
 
 		it("are units while nothing else is known, also just outside of the map", function()
 			local ai = loadTeam({})
-			assert.is_nil(ai.BestTarget(0, "land", 1000, 1000, 500, 0.9))
+			assert.is_nil(ai.BestTarget(0, "land", 1000, 1000, 500, 1))
 			know(ai, 5000, 1000, { mobile = 100 })
 			know(ai, -20, 1000, { mobile = 100 })
-			assert.are.equal(-20, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+			assert.are.equal(-20, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)))
 			know(ai, 7000, 7000, { worth = 50 })
-			assert.are.equal(7000, (ai.BestTarget(0, "land", 1000, 1000, 500, 0.9)))
+			assert.are.equal(7000, (ai.BestTarget(0, "land", 1000, 1000, 500, 1)))
 		end)
 	end)
 
@@ -271,7 +271,7 @@ describe("SimpleAI's targets", function()
 		end
 
 		local function bestOf(ai)
-			return (ai.BestTarget(0, "land", 1000, 1000, 600, 0.9))
+			return (ai.BestTarget(0, "land", 1000, 1000, 600, 1))
 		end
 
 		it("are the best worth alone, from the share of its level on", function()

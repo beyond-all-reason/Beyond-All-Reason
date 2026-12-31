@@ -289,6 +289,25 @@ describe("SimpleAI's needs", function()
 		assert.is_nil(world.near)
 	end)
 
+	-- Of 24.1 metal per second. All of it needs energy: 337 per second, and 9 for the extractors.
+	it("leave out what allies send for a T2 factory, except for energy", function()
+		for _, case in ipairs({
+			{ sent = 0, energy = 900, team = { nanoTurrets = 1 }, expected = NANO_TURRET },
+			{ sent = 12, energy = 900, team = { nanoTurrets = 1 }, expected = -GUARD },
+			{ sent = 0, energy = 900, team = { nanoTurrets = 9 }, antiAir = 3, expected = AA_TURRET },
+			{ sent = 12, energy = 900, team = { nanoTurrets = 9 }, antiAir = 3, expected = -GUARD },
+			{ sent = 12, energy = 345, team = { nanoTurrets = 9 }, expected = ADVANCED_SOLAR },
+		}) do
+			local world = newWorld({ metal = 24.1, energy = case.energy, team = case.team })
+			world.ai.antiAirWanted[0], world.ai.antiAirCount[0] = case.antiAir or 0, case.antiAir or 0
+			world.ai.antiAirWanted[0] = world.ai.antiAirWanted[0] + (case.antiAir and 1 or 0)
+			world.team.receivedIncome, world.team.readFrame = case.sent, 0
+			world.team.metalIncome, world.team.energyIncome, world.team.energyStock = 24.1, case.energy, 500
+			world.team.energyShare = 0.5
+			assert.are.equal(case.expected, projectOf(world))
+		end
+	end)
+
 	-- The factory stands at 1100, 1000.
 	it("leave a construction turret to builders up to 1500 from the main factory, unless metal piles up", function()
 		for _, case in ipairs({ { 2600, 0, NANO_TURRET }, { 2601, 299, -GUARD }, { 2601, 300, NANO_TURRET } }) do
@@ -1451,7 +1470,7 @@ describe("SimpleAI's gun turrets", function()
 			local world = newWorld({ metal = metal, energy = 9000, team = { nanoTurrets = 99 } })
 			world.ai.antiAirWanted[0], world.ai.antiAirCount[0] = 8, most
 			assert.are.equal(-GUARD, projectOf(world))
-			world.ai.antiAirCount[0] = most - 1
+			world.ai.antiAirCount[0] = (most - 1) --[[@as integer]]
 			assert.are.equal(AA_TURRET, projectOf(world))
 		end
 	end)
@@ -1692,9 +1711,9 @@ end)
 
 -- radar_spec.lua tells where they are wanted.
 describe("SimpleAI's radars", function()
-	it("are one, and one more for every 5 metal per second, up to those of the level", function()
+	it("are one, and one more for every 4 metal per second, up to those of the level", function()
 		for level, cases in pairs({
-			hard = { [5] = 2, [9.9] = 2, [10.1] = 3, [100] = 8 },
+			hard = { [5] = 2, [7.9] = 2, [8.1] = 3, [100] = 8 },
 			normal = { [100] = 5 },
 			easy = { [100] = 2 },
 		}) do
@@ -1709,10 +1728,22 @@ describe("SimpleAI's radars", function()
 		end
 	end)
 
-	it("are begun by one builder at a time", function()
-		local world = newWorld({ metal = 20, energy = 900, team = { nanoTurrets = 9 } })
-		world.hasGap, world.team.planned.radar = true, 1
-		assert.are.equal(-GUARD, projectOf(world))
+	it("are begun by one builder at a time, by two once two things have none and there are six extractors", function()
+		for _, case in ipairs({
+			{ uncovered = 2, extractors = 6, onTheWay = 1, expected = RADAR },
+			{ uncovered = 2, extractors = 6, onTheWay = 2, expected = -GUARD },
+			{ uncovered = 1, extractors = 6, onTheWay = 1, expected = -GUARD },
+			{ uncovered = 2, extractors = 5, onTheWay = 1, expected = -GUARD },
+		}) do
+			local team = { nanoTurrets = 9, extractors = case.extractors }
+			local world = newWorld({ metal = 20, energy = 900, team = team })
+			function world.ai.UncoveredCount(teamID)
+				assert.are.equal(0, teamID)
+				return case.uncovered
+			end
+			world.hasGap, world.team.planned.radar = true, case.onTheWay
+			assert.are.equal(case.expected, projectOf(world))
+		end
 	end)
 
 	it("come before the next metal spot, the first one after four extractors, also while metal overflows", function()

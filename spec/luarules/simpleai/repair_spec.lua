@@ -12,7 +12,21 @@ local MOVE, FIGHT, REPAIR, SHIFT = 10, 16, 40, 32
 local TURN = 15
 local PLANT, TURRET, SECOND_TURRET = 1, 2, 3
 local START = 3 * TURN -- frame in which the units are damaged
-local QUIET = { mend = 0.5, scout = math.huge, regroup = 0, lines = 0, pace = 0, flank = 0 }
+local QUIET = {
+	mend = 0.5,
+	scout = math.huge,
+	regroup = 0,
+	lines = 0,
+	pace = 0,
+	flank = 0,
+	contact = 0,
+	leave = 0,
+	route = 0,
+	fallback = 0,
+	guard = 0,
+	holdMend = 0,
+	memory = 0,
+}
 
 describe("SimpleAI's damaged units", function()
 	local game ---@type SimpleAISpecGame

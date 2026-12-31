@@ -13,11 +13,15 @@ return function(ai)
 	-- A side that is far ahead needs armies of so much metal, and a place looked at within so many frames, to go for the
 	-- worth of a target alone.
 	local FINISH = { LEAST_ARMY = 5000, LOOKED_LATELY = 3600 }
+	-- A march goes around turrets on its way past a place beside the middle of it, SIDE of the way off but at least LEAST_SIDE,
+	-- when that way leads through less than SHARE of the danger. A turret reaches MARGIN further than its range, as a wave is
+	-- wide, and more than where army.lua sees a wave meet it. UNIT_RANGE is for the units known beside the way.
+	local ROUTE = { SIDE = 0.3, LEAST_SIDE = 900, SHARE = 0.7, MARGIN = 250, UNIT_RANGE = 500 }
 	local MIN_ENEMY_DISTANCE = 1000 -- elmos between starts: the mirrored one of an ally opposite would be the own start
 	local MAX_BOX_DISTANCE = 1000 -- elmos from a start box, of a mirrored start that still tells where in it an enemy starts
 	local SQUARE = 128 -- elmos, the ground in it counts as the same everywhere, to tell islands apart
 
-	local max, floor, clamp, distance2d = math.max, math.floor, math.clamp, math.distance2d
+	local min, max, floor, clamp, distance2d = math.min, math.max, math.floor, math.clamp, math.distance2d
 	local mapSizeX = Game.mapSizeX --[[@as number]]
 	local mapSizeZ = Game.mapSizeZ --[[@as number]]
 
@@ -85,6 +89,7 @@ return function(ai)
 		for _, otherID in ipairs(ai.SimpleAITeamIDs) do
 			local army = allyTeamOf[otherID] == allyTeamOf[teamID] and armies[otherID]
 			strength = strength + (army and army.home.threat or 0)
+			strength = strength + (army and army.frontGroup and army.frontGroup.threat or 0)
 			for _, wave in ipairs(army and army.waves or {}) do
 				strength = strength + wave.threat
 			end
@@ -94,16 +99,25 @@ return function(ai)
 
 	-- The cell with the highest score, the lower one in a tie. One that holds only units counts for nearly nothing. A side
 	-- that is far ahead goes for the commander and the factories, wherever it knows them for certain, and there an extractor
-	-- counts for no more than its cost.
-	function ai.BestTarget(teamID, kind, x, z, force, odds)
+	-- counts for no more than its cost. The force has to be that share of what the margins of the level ask for.
+	function ai.BestTarget(teamID, kind, x, z, force, share)
 		local view, now, skip = viewOf[teamID], ai.slotFrame, armies[teamID].skip ---@type any, integer, table<integer, integer?>
-		local certainFrom = IsFarAhead(teamID) and now - FINISH.LOOKED_LATELY or math.huge
+		local isFarAhead, level = IsFarAhead(teamID), ai.levelOf[teamID]
+		armies[teamID].isFarAhead = isFarAhead
+		local certainFrom = isFarAhead and now - FINISH.LOOKED_LATELY or math.huge
+		local mobileShare, fixedShare = share * level.marginMobile, share * level.marginFixed
+		local hasParts = view.hasParts and (level.memory > 0 or mobileShare ~= fixedShare)
 		local bestScore, bestX, bestZ, bestCell = 0, nil, nil, nil ---@type number, number?, number?, integer?
 		for i, cell in ipairs(view.known) do
 			local built = view.worth[cell] + view.fixed[cell]
 			local value = built + view.mobileWorth[cell] + LONE_UNIT_WORTH * view.mobile[cell]
 			local strength = view.knownThreat[i]
-			if (skip[cell] or 0) <= now and odds * strength <= force then
+			local needed = mobileShare * strength
+			if hasParts then
+				local mobile, fixed = view.knownMobile[i], view.knownFixed[i]
+				strength, needed = mobile + fixed, mobileShare * mobile + fixedShare * fixed
+			end
+			if (skip[cell] or 0) <= now and needed <= force then
 				local placeX = built > 0 and view.x[cell] or view.mobileX[cell]
 				local placeZ = built > 0 and view.z[cell] or view.mobileZ[cell]
 				local distance = max(distance2d(x, z, placeX, placeZ), MIN_DISTANCE)
@@ -229,9 +243,66 @@ return function(ai)
 		return isAlongX and (dirX > 0 and 1 or 3) or (dirZ > 0 and 0 or 2), dirX, dirZ
 	end
 
-	-- Round 5, open: always straight on, and nobody calls it yet.
-	function ai.WayAround()
-		return nil
+	-- How much of a straight way is within the radius of a place.
+	local function LengthWithin(fromX, fromZ, x, z, placeX, placeZ, radius)
+		local dirX, dirZ, length = x - fromX, z - fromZ, max(distance2d(fromX, fromZ, x, z), 1)
+		local along = ((placeX - fromX) * dirX + (placeZ - fromZ) * dirZ) / length
+		local beside = ((placeX - fromX) * dirZ - (placeZ - fromZ) * dirX) / length
+		if beside * beside >= radius * radius then
+			return 0
+		end
+		local half = math.sqrt(radius * radius - beside * beside)
+		return max(min(along + half, length) - max(along - half, 0), 0)
+	end
+
+	-- Places around which a march between these two could go: what stands there, by its strength. Those that reach the start or
+	-- the goal are left out, as no way leads around them.
+	local function DangersBetween(view, fromX, fromZ, x, z)
+		local dangers = {} ---@type { x: number, z: number, radius: number, strength: number, isTurret: boolean }[]
+		local function Add(placeX, placeZ, radius, strength, isTurret)
+			local reachesEnd = min(distance2d(placeX, placeZ, fromX, fromZ), distance2d(placeX, placeZ, x, z)) <= radius
+			if strength > 0 and not reachesEnd then
+				dangers[#dangers + 1] =
+					{ x = placeX, z = placeZ, radius = radius, strength = strength, isTurret = isTurret }
+			end
+		end
+		for _, cell in ipairs(view.known) do
+			if view.turretRange[cell] > 0 then
+				local radius = view.turretRange[cell] + ROUTE.MARGIN
+				Add(view.turretX[cell], view.turretZ[cell], radius, view.fixed[cell], true)
+			end
+			Add(view.mobileX[cell], view.mobileZ[cell], ROUTE.UNIT_RANGE, view.mobile[cell], false)
+		end
+		return dangers
+	end
+
+	-- The straight way against one to each side. Turrets have to be on it, but the units beside each way count as well.
+	function ai.WayAround(teamID, kind, fromX, fromZ, x, z)
+		local dangers = kind ~= "air" and DangersBetween(viewOf[teamID], fromX, fromZ, x, z) or {}
+		local straight, meetsTurret = 0, false ---@type number, boolean
+		for _, danger in ipairs(dangers) do
+			local length = LengthWithin(fromX, fromZ, x, z, danger.x, danger.z, danger.radius)
+			straight, meetsTurret = straight + danger.strength * length, meetsTurret or (danger.isTurret and length > 0)
+		end
+		if not meetsTurret then
+			return nil
+		end
+		local way = distance2d(fromX, fromZ, x, z)
+		local side, least, best = max(ROUTE.SIDE * way, ROUTE.LEAST_SIDE) / way, ROUTE.SHARE * straight, nil ---@type number, number, SimpleAIPlace?
+		for _, turn in ipairs({ side, -side }) do
+			local viaX, viaZ = (fromX + x) / 2 - (z - fromZ) * turn, (fromZ + z) / 2 + (x - fromX) * turn
+			local isOnMap = viaX == clamp(viaX, 0, mapSizeX - 1) and viaZ == clamp(viaZ, 0, mapSizeZ - 1)
+			local sum = 0 ---@type number
+			for _, danger in ipairs(dangers) do
+				local length = LengthWithin(fromX, fromZ, viaX, viaZ, danger.x, danger.z, danger.radius)
+					+ LengthWithin(viaX, viaZ, x, z, danger.x, danger.z, danger.radius)
+				sum = sum + danger.strength * length
+			end
+			if sum < least and isOnMap and IsReachable(kind, fromX, fromZ, viaX, viaZ) then
+				least, best = sum, { x = viaX, z = viaZ }
+			end
+		end
+		return best
 	end
 
 	ai.IsReachable = IsReachable

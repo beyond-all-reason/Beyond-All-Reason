@@ -12,9 +12,17 @@ return function(ai)
 	-- What a team's economy makes of both.
 	local ENERGY_PER_METAL = 12
 
-	-- Weapons that make a building a turret. Shields and weapons that blow up their unit have less range. Silos and the
-	-- longest cannons have more and do not stop an army.
+	-- Weapons that make a building a turret. Weapons that blow up their unit have less range. Silos and the longest cannons
+	-- have more and do not stop an army.
 	local GUN_RANGE = { LEAST = 100, MOST = 3000 }
+	local TORPEDO_GUNS_ON_LAND = false ---@type boolean torpedo launchers on land count as gun turrets
+	local GROUND_RANGE = true ---@type boolean ai.groundRange without the weapons against aircraft and ships, else the longest
+	-- Categories of aircraft, as the targets of weapons. A weapon that has no other ones is an anti-air weapon.
+	local AIR_CATEGORIES = { vtol = true, t4air = true, lightairscout = true } ---@type table<string, true?>
+	-- Of drones, of the pieces of a shell and of burning ground, which the damage of their weapon does not tell.
+	local HIDDEN_DAMAGE = { "carried_unit", "cluster_def", "area_onhit_damage" }
+	-- A weapon that costs more than this share of its unit per shot is used once. math.huge: no type is left out for that.
+	local SINGLE_USE_SHARE = 1
 	local RADAR_RANGE = 1000 -- at least, as silos have a little of it, too
 	local MOBILE_RADAR_RANGE = 2000 -- at least, for the one that a team builds
 
@@ -27,14 +35,23 @@ return function(ai)
 
 	-- A commander fights like an army unit of this cost. Evolved ones add what they cost more.
 	local COMMANDER_THREAT, COMMANDER_COST = 600, 2700
-	-- Light turrets fight like units of twice their cost, up to this threat; the most expensive ones like a third of it.
+	-- Other types fight by the root of their health and their damage per second, on the scale on which the middle T1 army
+	-- type gets its cost, within these shares of the cost. ON = false: by the cost alone.
+	local POWER = { ON = true, LEAST = 0.4, MOST = 2, SCALE = 0.6325 } -- SCALE: in a game without such types
+	-- By the cost, light turrets fight like units of twice their cost, up to this threat, and the most expensive ones like a
+	-- third of it.
 	local MAX_DOUBLED_THREAT, HEAVY_TURRET_SHARE = 450, 1 / 3
-	local AIR_ONLY = { aa = true, antinuke = true } ---@type table<string?, true?> unit groups that do an army no harm
 	local AMPHIBIOUS_DEPTH = 100
 	local WORTH_FACTOR = 3 -- of factories and commanders
 
-	-- The first cheap and fast type of a factory is its scout. "explo" are crawling bombs, armed aircraft are bombers.
-	local SCOUT = { MIN_SPEED = 75, MAX_COST = 150, LEFT_OUT = { aa = true, explo = true } }
+	-- The first cheap and fast type of a factory is its scout, but no crawling bomb and no armed aircraft. A factory for
+	-- aircraft without one takes a fast type that does no harm to the ground, if FOR_EVERY_AIR_LAB.
+	local SCOUT = { MIN_SPEED = 75, MAX_COST = 150, FOR_EVERY_AIR_LAB = true }
+
+	-- A constructor is an advanced one when it builds an extractor with more than so many times the output of the best one
+	-- of a commander. Commanders that evolved build better ones too, so the least of all commanders counts. The extractors
+	-- between both, which mod options add for constructors of the first level, have twice the output.
+	local BETTER_EXTRACTOR = 3
 
 	-- Beside a fixed type its death blast may do HARMLESS damage: a converter, the weakest neighbour, has 167 health.
 	local GAP = { LEAST = 48, MOST = 192, STEP = 16, HARMLESS = 150 }
@@ -44,18 +61,6 @@ return function(ai)
 	local BLOCK = { MOST_VALUE = 1000, GAP = 64, CONVERTER_GAP = 96 }
 
 	local wind = Game.windMax
-
-	-- manually appoint units to avoid making
-	-- (note that transports and objects/walls are auto skipped)
-	local BadUnitsList = {}
-	if Game.gameShortName == "BYAR" then
-		BadUnitsList = table.toSet({
-			-- some depth charge launchers
-			"armdl",
-			"cordl",
-			"legctl",
-		})
-	end
 
 	local SimpleManualFireDefs, SimpleCommanderDefs = ai.SimpleManualFireDefs, ai.SimpleCommanderDefs
 	local SimpleFactoriesDefs, SimpleConstructorDefs = ai.SimpleFactoriesDefs, ai.SimpleConstructorDefs
@@ -81,22 +86,107 @@ return function(ai)
 	local SimpleGeneratorDefs = {} ---@type table<integer, integer?>
 	local SimpleConverterDefs = {} ---@type table<integer, integer?>
 	local unitsOfClass = { army = {}, antiAir = {}, resurrector = {} }
+	local gunsOf = {} ---@type table<integer, SimpleAIGuns>
 	local blocked = {} -- defs that no team can build this game
 	local isWaterMap = unitRestrictions.shouldShowWaterUnits()
 	local isWindDisabled = unitRestrictions.isWindDisabled()
 
-	-- Nil for what factories should not make: support units, spies, scouts, crawling bombs, units that only paralyze, and
-	-- units that do no damage or shoot missiles down. Anti-air ones do next to none to what does not fly.
-	local function ClassOf(unitDef, canDamage, isHarmful)
-		local group = unitDef.customParams.unitgroup
+	local function HitsGround(weapon)
+		for category in pairs(weapon.onlyTargets) do
+			if not AIR_CATEGORIES[category] then
+				return true
+			end
+		end
+		return false
+	end
+
+	---@class SimpleAIGuns what the weapons of a type do, without shields and dummies
+	---@field hitsAir boolean?
+	---@field hitsGround boolean? or ships
+	---@field harms boolean? something there, not only by paralyzing it
+	---@field intercepts boolean? shoots missiles down
+	---@field isTurret boolean? has a weapon that makes a building a gun turret
+	---@field isSingleUse boolean?
+	---@field isHidden boolean? the damage is more than that of its weapons
+	---@field isTorpedo boolean? has nothing but torpedoes against the ground
+	---@field damage number per second against the ground, by torpedoes only if it has nothing else
+	---@field range number of the strongest weapon against the ground, 0 without one. Those that a player fires do not count.
+
+	-- What a weapon counts for among those of its unit: a gun by its damage, before drones and paralyzers, before torpedoes.
+	-- 0 for one that nothing on the ground has to fear, or that a player fires.
+	---@return integer rank
+	---@return number damage per second
+	local function RankOf(wDef)
+		local damage = wDef.damages[0]
+		if wDef.manualFire or (damage <= 1 and not wDef.customParams.carried_unit) then
+			return 0, 0
+		elseif wDef.paralyzer or wDef.customParams.carried_unit then
+			return 2, 0
+		end
+		-- A beam does its damage once per shot, however long it lasts.
+		local shots = wDef.type == "BeamLaser" and not wDef.beamburst and 1 or wDef.salvoSize
+		return wDef.type == "TorpedoLauncher" and 1 or 3, damage * shots * wDef.projectiles / wDef.reload
+	end
+
+	---@return SimpleAIGuns
+	local function GunsOf(unitDef)
+		local guns, best, most = { damage = 0, range = 0 }, 0, 0 ---@type any, number, number
+		for i = 1, #unitDef.weapons do
+			local weapon = unitDef.weapons[i]
+			local wDef = WeaponDefs[weapon.weaponDef] ---@type any
+			local params = wDef.customParams ---@type any
+			guns.intercepts = guns.intercepts or wDef.interceptor ~= 0
+			local isReal = wDef.interceptor == 0 and wDef.type ~= "Shield" and not params.bogus
+			if isReal and HitsGround(weapon) then
+				guns.hitsGround = true
+				guns.harms = guns.harms or not wDef.paralyzer and (wDef.damages[0] > 1 or params.carried_unit ~= nil)
+				guns.isSingleUse = guns.isSingleUse or wDef.metalCost > SINGLE_USE_SHARE * unitDef.metalCost
+				local isLauncher = wDef.type == "TorpedoLauncher"
+				local isDry = isLauncher and unitDef.minWaterDepth <= 0 and not TORPEDO_GUNS_ON_LAND
+				local isInRange = wDef.range >= GUN_RANGE.LEAST and wDef.range <= GUN_RANGE.MOST
+				guns.isTurret = guns.isTurret or (isInRange and not wDef.stockpile and not isDry)
+				local rank, damage = RankOf(wDef)
+				for _, name in ipairs(rank > 0 and HIDDEN_DAMAGE or {}) do
+					guns.isHidden = guns.isHidden or params[name] ~= nil
+				end
+				if rank > best then
+					best, most, guns.damage, guns.range = rank, -1, 0, 0
+				end
+				if rank == best and rank > 0 then
+					-- Some cannons have a second one for a high shot, which only fires instead of the first.
+					guns.damage = guns.damage + (params.smart_backup and 0 or damage)
+					if damage > most or (damage == most and wDef.range > guns.range) then
+						most, guns.range = damage, wDef.range
+					end
+				end
+			elseif isReal then
+				guns.hitsAir = true
+			end
+		end
+		guns.isTorpedo = best == 1
+		return guns
+	end
+
+	local function IsAntiAir(guns)
+		return guns.hitsAir and not guns.hitsGround
+	end
+
+	local function IsCrawlingBomb(unitDef)
+		return unitDef.canMove and #unitDef.weapons > 0 and unitDef.maxWeaponRange < GUN_RANGE.LEAST
+	end
+
+	-- Nil for what factories should not make: support units, spies, scouts, crawling bombs, bombers for one flight, units that
+	-- only paralyze, and units that do no damage or shoot missiles down.
+	local function ClassOf(unitDef, guns)
 		if unitDef.canResurrect then
 			return "resurrector"
-		elseif not canDamage or unitDef.isBuilder or unitDef.modCategories.groundscout or group == "explo" then
+		elseif unitDef.isBuilder or unitDef.modCategories.groundscout or IsCrawlingBomb(unitDef) then
 			return nil
-		elseif group == "aa" then
+		elseif IsAntiAir(guns) then
 			return "antiAir"
 		end
-		return isHarmful and (group ~= "sub" or isWaterMap) and "army" or nil
+		local isUseful = guns.harms and not (guns.intercepts or guns.isSingleUse)
+		return isUseful and (not guns.isTorpedo or isWaterMap) and "army" or nil
 	end
 
 	-- Per second. A solar collector has a negative upkeep instead of an output.
@@ -115,20 +205,23 @@ return function(ai)
 		return gap > GAP.LEAST and math.min(gap, GAP.MOST) or nil
 	end
 
-	local function TechLevelOf(unitDef)
-		return tonumber(unitDef.customParams.techlevel) or 1
+	local function PowerOf(unitDef, guns)
+		return math.sqrt(guns.damage * unitDef.health)
 	end
 
-	-- What a type counts for in a fight, in metal of army units: ai.threat, for all of SimpleAI.
-	-- Round 5, open: from its cost alone.
-	local function StrengthOf(unitDef)
-		local cost, range, isFixture = unitDef.metalCost, unitDef.maxWeaponRange, unitDef.isImmobile
+	-- What a type counts for in a fight on the ground, in metal of army units: ai.threat, for all of SimpleAI. By its cost
+	-- where its damage cannot be read.
+	local function StrengthOf(unitDef, guns, scale)
+		local cost, range, isFixture = unitDef.metalCost, guns.range, unitDef.isImmobile
 		if unitDef.customParams.iscommander then
 			return COMMANDER_THREAT + math.max(cost - COMMANDER_COST, 0)
-		elseif AIR_ONLY[unitDef.customParams.unitgroup] or range <= GUN_RANGE.LEAST then
+		elseif range <= GUN_RANGE.LEAST or (isFixture and range > GUN_RANGE.MOST) then
 			return 0
-		elseif isFixture and range > GUN_RANGE.MOST then
+		elseif guns.damage == 0 and guns.intercepts then
 			return 0
+		elseif POWER.ON and guns.damage > 0 and not guns.isHidden then
+			local power = math.clamp(PowerOf(unitDef, guns) * scale, POWER.LEAST * cost, POWER.MOST * cost)
+			return math.floor(power + 0.5) -- sums of whole numbers are exact
 		end
 		return isFixture and math.max(math.min(2 * cost, MAX_DOUBLED_THREAT), cost * HEAVY_TURRET_SHARE) or cost
 	end
@@ -151,8 +244,14 @@ return function(ai)
 		metalCost[unitDefID], energyCost[unitDefID] = unitDef.metalCost, unitDef.energyCost
 		buildValue[unitDefID] = math.max(unitDef.metalCost, unitDef.energyCost / ENERGY_PER_METAL)
 		maxWeaponRange[unitDefID] = unitDef.maxWeaponRange
-		ai.groundRange[unitDefID] = unitDef.maxWeaponRange -- Round 5, open: the same for now
-		ai.standBack[unitDefID] = math.clamp(unitDef.maxWeaponRange - STAND_BACK.FRONT_RANGE, 0, STAND_BACK.MOST)
+		local guns = GunsOf(unitDef)
+		gunsOf[unitDefID] = guns
+		-- Torpedoes from the land reach no army there.
+		local isDry = guns.isTorpedo and unitDef.isImmobile and unitDef.minWaterDepth <= 0
+		local groundRange = GROUND_RANGE and (isDry and 0 or guns.range) or unitDef.maxWeaponRange ---@type number
+		ai.groundRange[unitDefID] = groundRange
+		local standRange = groundRange > 0 and groundRange or unitDef.maxWeaponRange ---@type number
+		ai.standBack[unitDefID] = math.clamp(standRange - STAND_BACK.FRONT_RANGE, 0, STAND_BACK.MOST)
 		ai.speedOf[unitDefID] = unitDef.speed
 		buildDistance[unitDefID] = unitDef.buildDistance
 		minGroundHeight[unitDefID] = -unitDef.maxWaterDepth
@@ -185,9 +284,8 @@ return function(ai)
 		end
 
 		local cost, isFixture = unitDef.metalCost, unitDef.isImmobile
-		local unitGroup = unitDef.customParams.unitgroup ---@type string?
 		local isWall = unitDef.modCategories.object or unitDef.customParams.objectify
-		threat[unitDefID], targetWorth[unitDefID] = StrengthOf(unitDef), isFixture and not isWall and cost or 0
+		targetWorth[unitDefID] = isFixture and not isWall and cost or 0
 		isFixed[unitDefID] = isFixture or nil
 		if isFixture then
 			ai.fixedSize[unitDefID] = { x = unitDef.xsize * 8, z = unitDef.zsize * 8 }
@@ -216,12 +314,8 @@ return function(ai)
 			blocked[unitDefID] = true
 		end
 
-		local skip = BadUnitsList[unitDef.name] or false
-
 		-- minelayers
-		if unitDef.customParams.minesweeper then
-			skip = true
-		end
+		local skip = unitDef.customParams.minesweeper ~= nil
 		-- transports
 		if unitDef.transportCapacity > 0 then
 			skip = true
@@ -240,21 +334,14 @@ return function(ai)
 			skip = true
 		end
 
-		local armed, canDamage, isGun, isHarmful, intercepts = false, false, false, false, false
+		local armed = false
 		if not skip then
 			if #unitDef.weapons > 0 then
 				for i = 1, #unitDef.weapons do
 					local wDef = WeaponDefs[unitDef.weapons[i].weaponDef]
 
 					---@diagnostic disable
-					intercepts = intercepts or wDef.interceptor ~= 0
-					if wDef.interceptor == 0 then
-						armed = true
-						canDamage = canDamage or not wDef.paralyzer
-						isHarmful = isHarmful or wDef.damages[0] > 1 or wDef.customParams.carried_unit ~= nil
-						local inRange = wDef.range >= GUN_RANGE.LEAST and wDef.range <= GUN_RANGE.MOST
-						isGun = isGun or (inRange and not wDef.stockpile)
-					end
+					armed = armed or wDef.interceptor == 0
 					if wDef.manualFire then
 						local blastRadius = wDef.stockpile and wDef.damageAreaOfEffect or 0
 						if SimpleManualFireDefs[unitDefID] then
@@ -307,19 +394,17 @@ return function(ai)
 				SimpleGeneratorDefs[unitDefID] = 1
 			elseif unitDef.customParams.energyconv_capacity and unitDef.customParams.energyconv_efficiency then
 				SimpleConverterDefs[unitDefID] = 1
-			elseif unitDef.isBuilding and #unitDef.weapons > 0 and unitDef.customParams.unitgroup == "aa" then
+			elseif unitDef.isBuilding and IsAntiAir(guns) then
 				SimpleAntiAirTurretDefs[unitDefID] = 1
-			elseif unitDef.isBuilding and isGun then
+			elseif unitDef.isBuilding and guns.isTurret then
 				isTurret[unitDefID] = true
 			elseif unitDef.isImmobile then
 				isRadar[unitDefID] = unitDef.radarDistance >= RADAR_RANGE or nil
 				-- Others hold much less than they cost.
-				local isPlain = TechLevelOf(unitDef) < 2 or nil
-				ai.isAdvancedRadar[unitDefID] = not isPlain and isRadar[unitDefID] or nil
 				if unitDef.energyStorage > unitDef.energyCost then
-					energyStorageOf[unitDefID], isPlainStorage[unitDefID] = unitDef.energyStorage, isPlain
+					energyStorageOf[unitDefID] = unitDef.energyStorage
 				elseif unitDef.metalStorage > unitDef.metalCost then
-					metalStorageOf[unitDefID], isPlainMetalStorage[unitDefID] = unitDef.metalStorage, isPlain
+					metalStorageOf[unitDefID] = unitDef.metalStorage
 				end
 			else
 				SimpleUndefinedUnitDefs[unitDefID] = 1
@@ -327,17 +412,18 @@ return function(ai)
 				-- Not those that shoot missiles down, which stay at home.
 				local isPlain = #unitDef.weapons == 0 and not unitDef.canFly
 				local isSensor = isPlain and (unitDef.radarDistance >= RADAR_RANGE or unitDef.radarDistanceJam > 0)
-				local isAntiAir = unitGroup == "aa" and not unitDef.canFly
+				local isAntiAir = IsAntiAir(guns) and not unitDef.canFly
 				ai.staysBehind[unitDefID] = STAYS_BEHIND and (isSensor or isAntiAir) or nil
 				ai.isMobileRadar[unitDefID] = isPlain and unitDef.radarDistance >= MOBILE_RADAR_RANGE or nil
-				local class = ClassOf(unitDef, canDamage, isHarmful and not intercepts)
+				local class = ClassOf(unitDef, guns)
 				if class then
 					unitClass[unitDefID] = class
 					unitsOfClass[class][unitDefID] = 1
 				end
 				if unitDef.speed >= SCOUT.MIN_SPEED and cost <= SCOUT.MAX_COST and not unitDef.isBuilder then
-					local isArmedAircraft = unitDef.canFly and threat[unitDefID] > 0
-					isScout[unitDefID] = not (isArmedAircraft or SCOUT.LEFT_OUT[unitGroup]) or nil
+					local isArmedAircraft = unitDef.canFly and guns.hitsGround
+					local isLeftOut = isArmedAircraft or IsAntiAir(guns) or IsCrawlingBomb(unitDef)
+					isScout[unitDefID] = not isLeftOut or nil
 				end
 			end
 		end
@@ -367,14 +453,56 @@ return function(ai)
 		return options
 	end
 
-	-- Constructors build several kinds of factories. Combat engineers and decoy commanders build one or none.
+	-- A constructor builds a factory that builds it. Combat engineers and decoy commanders do not.
 	for unitDefID in pairs(SimpleConstructorDefs) do
-		local factories = 0
-		for _, optionDefID in ipairs(UnitDefs[unitDefID].buildOptions) do
-			factories = factories + (SimpleFactoriesDefs[optionDefID] or 0)
+		for _, factoryDefID in ipairs(UnitDefs[unitDefID].buildOptions) do
+			if SimpleFactoriesDefs[factoryDefID] and table.contains(UnitDefs[factoryDefID].buildOptions, unitDefID) then
+				isConstructor[unitDefID] = true
+			end
 		end
-		isConstructor[unitDefID] = factories > 1 or nil
-		ai.isAdvancedConstructor[unitDefID] = (factories > 1 and TechLevelOf(UnitDefs[unitDefID]) >= 2) or nil
+	end
+
+	local function BestExtraction(unitDefID)
+		local best = 0 ---@type number
+		for _, optionDefID in ipairs(UnitDefs[unitDefID].buildOptions) do
+			best = math.max(best, UnitDefs[optionDefID].extractsMetal)
+		end
+		return best
+	end
+
+	-- Of the best extractor at the start of a game.
+	local basicExtraction = math.huge ---@type number
+	for unitDefID in pairs(SimpleCommanderDefs) do
+		local best = BestExtraction(unitDefID)
+		basicExtraction = best > 0 and math.min(basicExtraction, best) or basicExtraction
+	end
+	basicExtraction = basicExtraction < math.huge and basicExtraction or 0
+
+	-- What the constructors of each tech level can build.
+	local plainOptions, advancedOptions = {}, {} ---@type table<integer, true?>, table<integer, true?>
+	for unitDefID in pairs(isConstructor) do
+		local isAdvanced = BestExtraction(unitDefID) > BETTER_EXTRACTOR * basicExtraction or nil
+		ai.isAdvancedConstructor[unitDefID] = isAdvanced
+		local options = isAdvanced and advancedOptions or plainOptions
+		for _, optionDefID in ipairs(UnitDefs[unitDefID].buildOptions) do
+			options[optionDefID] = true
+		end
+	end
+
+	-- By its label, or without one by who can build it. Commanders do not tell, as those that evolved build some of both.
+	local function IsAdvanced(unitDefID)
+		local label = tonumber(UnitDefs[unitDefID].customParams.techlevel)
+		return (label or 1) >= 2 or (advancedOptions[unitDefID] and not plainOptions[unitDefID]) == true
+	end
+
+	for unitDefID in pairs(isRadar) do
+		ai.isAdvancedRadar[unitDefID] = IsAdvanced(unitDefID) or nil
+	end
+	for unitDefID in pairs(energyStorageOf) do
+		isPlainStorage[unitDefID] = not IsAdvanced(unitDefID) or nil
+	end
+	for unitDefID in pairs(metalStorageOf) do
+		isPlainMetalStorage[unitDefID] = not IsAdvanced(unitDefID) or nil
 	end
 
 	local function KindOf(factoryDef, constructorDef)
@@ -398,7 +526,48 @@ return function(ai)
 		end
 		constructorOf[unitDefID] = cheapest
 		factoryKind[unitDefID] = KindOf(unitDef, cheapest and UnitDefs[cheapest])
-		isAdvancedFactory[unitDefID] = TechLevelOf(unitDef) >= 2
+		local isAdvanced = IsAdvanced(unitDefID)
+		for _, optionDefID in ipairs(unitDef.buildOptions) do
+			isAdvanced = isAdvanced or ai.isAdvancedConstructor[optionDefID] == true
+		end
+		isAdvancedFactory[unitDefID] = isAdvanced
+	end
+
+	-- What brings the power of the middle army type of the T1 factories to its cost, in the game as its options change it.
+	---@return number
+	local function PowerScale()
+		local shares, isListed = {}, {} ---@type number[], table<integer, true?>
+		for factoryDefID in pairs(SimpleFactoriesDefs) do -- the order does not matter
+			for _, optionDefID in ipairs(isAdvancedFactory[factoryDefID] and {} or UnitDefs[factoryDefID].buildOptions) do
+				local unitDef, guns = UnitDefs[optionDefID], gunsOf[optionDefID] ---@type any, any
+				local isReadable = guns.damage > 0 and not guns.isHidden and unitDef.metalCost > 0
+				if unitClass[optionDefID] == "army" and isReadable and not isListed[optionDefID] then
+					isListed[optionDefID] = true
+					shares[#shares + 1] = unitDef.metalCost / PowerOf(unitDef, guns)
+				end
+			end
+		end
+		table.sort(shares)
+		return shares[math.ceil(#shares / 2)] or POWER.SCALE
+	end
+
+	local scale = PowerScale()
+	for unitDefID, unitDef in pairs(UnitDefs) do
+		threat[unitDefID] = StrengthOf(unitDef, gunsOf[unitDefID], scale)
+	end
+
+	-- For a factory for aircraft whose units are no scouts: an unarmed one before a fighter, then the cheapest.
+	local function AirScoutOf(factoryDef)
+		local best, bestRank ---@type integer?, number?
+		for _, optionDefID in ipairs(OptionsIn(factoryDef, SimpleUndefinedUnitDefs)) do
+			local unitDef, guns = UnitDefs[optionDefID], gunsOf[optionDefID] ---@type any, any
+			local rank = (guns.hitsAir and 1e6 or 0) + unitDef.metalCost ---@type number
+			local isFast = unitDef.canFly and unitDef.speed >= SCOUT.MIN_SPEED
+			if isFast and not (unitDef.isBuilder or guns.hitsGround) and rank < (bestRank or math.huge) then
+				best, bestRank = optionDefID, rank
+			end
+		end
+		return best
 	end
 
 	for unitDefID, unitDef in pairs(UnitDefs) do
@@ -419,7 +588,11 @@ return function(ai)
 				resurrectors = OptionsIn(unitDef, unitsOfClass.resurrector),
 				mobileRadars = OptionsIn(unitDef, ai.isMobileRadar),
 			}
-			scoutOf[unitDefID] = OptionsIn(unitDef, isScout)[1]
+			local mayTakeAny = SCOUT.FOR_EVERY_AIR_LAB and factoryKind[unitDefID] == "air"
+			scoutOf[unitDefID] = OptionsIn(unitDef, isScout)[1] or mayTakeAny and AirScoutOf(unitDef) or nil
 		end
+	end
+	for _, scoutDefID in pairs(scoutOf) do -- after all of them, as another factory may have a better one
+		isScout[scoutDefID] = true
 	end
 end

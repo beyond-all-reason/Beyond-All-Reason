@@ -438,6 +438,49 @@ describe("SimpleAI's commander", function()
 			end)
 		end
 
+		describe("with a d-gun of a range of its own", function()
+			local function loadDgun(range, enemyX)
+				load("normal")
+				ai.SimpleManualFireDefs[COMMANDER] = { range, 1, true, false, 50, 500 }
+				enemy.x = enemyX
+			end
+
+			it("shoots at what that reaches, at 250 without one", function()
+				for _, case in ipairs({
+					{ 262, 4261, { 45 } },
+					{ 262, 4263, {} },
+					{ 300, 4299, { 45 } },
+					{ 200, 4201, {} },
+				}) do
+					loadDgun(case[1], case[2])
+					assert.are.same(case[3], framesOf(DGUN, 0, 60), case[1] .. " " .. case[2])
+				end
+				for x, frames in pairs({ [4249] = { 45 }, [4251] = {} }) do
+					load("normal")
+					enemy.x = x
+					assert.are.same(frames, framesOf(DGUN, 0, 60))
+				end
+			end)
+
+			it("ends a shot at what is 50 beyond that", function()
+				for x, orders in pairs({ [4311] = {}, [4313] = { { STOP, { 0 }, 0 } } }) do
+					loadDgun(262, x)
+					doing = { { DGUN, ENEMY } }
+					assert.are.same(orders, pass(0))
+				end
+			end)
+
+			it("leaves only an attacker that shoots further", function()
+				for range, cmdID in pairs({ [250] = MOVE, [262] = INSERT }) do
+					loadDgun(range, 4280)
+					ai.maxWeaponRange[TANK] = 260
+					pass(0)
+					hit(90)
+					assert.are.equal(1, #framesOf(cmdID, 1, 60), range)
+				end
+			end)
+		end)
+
 		for name, case in pairs({
 			["does not step aside while it can pay"] = { health = 90, cmdID = INSERT, energy = 500 },
 			["does not retreat while it can pay"] = { health = 49, cmdID = MOVE, energy = 500 },

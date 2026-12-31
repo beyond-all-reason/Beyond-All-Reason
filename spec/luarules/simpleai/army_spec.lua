@@ -37,10 +37,10 @@ describe("SimpleAI's army", function()
 					context.StepScan = function() end
 				end,
 				["targets.lua"] = function(context)
-					context.BestTarget = function(teamID, kind, x, z, force, odds)
+					context.BestTarget = function(teamID, kind, x, z, force, share)
 						local target = (known --[[@as table]]).target
-						local base = context.armies[teamID].base
-						local isAnyAsked = kind == "air" and odds == 0
+						local base, odds = context.armies[teamID].base, share * context.levelOf[teamID].marginMobile
+						local isAnyAsked = kind == "air" and share == 0
 						if isAnyAsked and x == base.x and z == base.z then -- where to gather
 							assert.are.equal(context.levelOf[teamID].waveMetal, force)
 							return known.best and known.best.x, known.best and known.best.z
@@ -675,7 +675,7 @@ describe("SimpleAI's army", function()
 		it("small and against any enemy when its dials say so, and never without an army", function()
 			addTanks(2)
 			add(3, TURRET)
-			load({ dials = { waveSeconds = 0, waveMetal = 250, odds = 0 } })
+			load({ dials = { waveSeconds = 0, waveMetal = 250, marginMobile = 0, marginFixed = 0 } })
 			known.target = { x = 7000, z = 4000, strength = 99999 }
 			turn(0)
 			turn(FIRST_WAVE - TURN)

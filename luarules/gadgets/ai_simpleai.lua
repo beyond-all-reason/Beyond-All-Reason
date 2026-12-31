@@ -108,6 +108,7 @@ ai.SetCallIns = SetCallIns
 -- Here and not at the first adoption: defs.lua reads every unit def, which takes too long for a frame of the game.
 require("luarules/simpleai/levels")(ai)
 require("luarules/simpleai/defs")(ai)
+require("luarules/simpleai/type_report")(ai)
 require("luarules/simpleai/orders")(ai)
 require("luarules/simpleai/sight")(ai)
 require("luarules/simpleai/targets")(ai)
@@ -244,7 +245,8 @@ local function VisitUnit(unitID)
 		if plan and (plan.need == "wreck" or plan.need == "mend") and teams[slotTeamID].factories < 1 then
 			areaWorkEnds[unitID] = ai.slotFrame -- the next factory needs it
 		end
-		if IsFree(unitID) then
+		local isFree = IsFree(unitID)
+		if not ai.HandOver(unitID, unitDefID, slotTeamID, isFree) and isFree then
 			RequestProject(unitID, unitDefID, slotTeamID)
 		end
 	elseif SimpleFactoriesDefs[unitDefID] then
@@ -285,6 +287,7 @@ local function StartSlot(n)
 		NoticeAircraft(teamID, spGetUnitNearestEnemy(lookout, ai.ANTI_AIR.BASE_SIGHT_RANGE, true))
 	end
 	ai.PlanArmy(teamID)
+	ai.Cooperate(teamID)
 end
 
 -- Those of all teams, each one once per slot.
@@ -426,6 +429,7 @@ function gadget:UnitGiven(unitID, unitDefID, unitTeam)
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, _, attackerTeam)
+	ai.NoticeDeath(unitID)
 	if not (attackerTeam and SimpleFactories[unitTeam]) or allyTeamOf[attackerTeam] == allyTeamOf[unitTeam] then
 		return
 	end
@@ -443,8 +447,21 @@ function gadget:UnitCreated(_, unitDefID, _, builderID)
 	StartPlan(builderID, unitDefID)
 end
 
+-- One line in the log for each faction that SimpleAI plays, about the commander that it starts with. It walks some 200 types.
+local START_FRAMES = 60
+local describedTypes = {} ---@type table<integer, true?>
+local function DescribeFaction(unitDefID)
+	if not describedTypes[unitDefID] and Spring.GetGameFrame() < START_FRAMES then
+		describedTypes[unitDefID] = true
+		Spring.Echo("[SimpleAI] " .. (ai.DescribeTypes(unitDefID)))
+	end
+end
+
 function gadget:MetaUnitAdded(unitID, unitDefID, unitTeam)
 	AddUnit(unitID, unitDefID, unitTeam)
+	if SimpleCommanderDefs[unitDefID] and SimpleFactories[unitTeam] then
+		DescribeFaction(unitDefID)
+	end
 	if SimpleExtractorDefs[unitDefID] then
 		ForgetSpotsNear(unitID)
 	end

@@ -62,6 +62,7 @@ return function(ai)
 	local spGetGroundHeight = Spring.GetGroundHeight
 
 	local levelOf, armies, groupOf, inRepair, sites = ai.levelOf, ai.armies, ai.groupOf, ai.inRepair, ai.sites
+	local arrivedAt = ai.arrivedAt
 	local canFly, metalCost, allyTeamOf, areaWorkEnds = ai.canFly, ai.metalCost, ai.allyTeamOf, ai.areaWorkEnds
 	local GiveOrderAt, IsReachable, GroundOf = ai.GiveOrderAt, ai.IsReachable, ai.GroundOf
 	local forwardPoints, commanderHome, aiCommanders = ai.forwardPoints, ai.commanderHome, ai.aiCommanders
@@ -92,7 +93,7 @@ return function(ai)
 	---@field isStaffed boolean a repairer is there, or follows it to its new place
 	---@field halfX number half of the way to the group when the place was chosen
 	---@field halfZ number
-	---@field neededAt integer last frame with a group far out
+	---@field neededAt integer last frame with a group far out, or with units of the team that wait there for the next one
 
 	---@class SimpleAIRepairPost: SimpleAIPlace where a repairer was sent
 	---@field point SimpleAIForwardPoint? nil for home
@@ -104,7 +105,7 @@ return function(ai)
 
 	---@class SimpleAIRepairTrip
 	---@field teamID integer
-	---@field group SimpleAIGroup? the attack group that it left
+	---@field group SimpleAIGroup? the attack group that it left, or those that wait at the forward point
 	---@field point SimpleAIForwardPoint? nil for home
 	---@field x number? where it was sent
 	---@field z number?
@@ -253,7 +254,8 @@ return function(ai)
 		local isFar, halfX, halfZ = group ~= base, (base.x + group.x) / 2, (base.z + group.z) / 2
 		local isOver, hasMoved = isLate, false
 		if point and not isLate then
-			point.neededAt = isFar and now or point.neededAt
+			local isUsed = isFar or (army.frontGroup and point.isStaffed)
+			point.neededAt = isUsed and now or point.neededAt
 			isOver = now - point.neededAt >= FORWARD.KEEP_FRAMES or not ai.IsSafe(point.x, point.z, teamID)
 			hasMoved = isFar and distance2d(halfX, halfZ, point.halfX, point.halfZ) > FORWARD.MOVED
 		end
@@ -492,6 +494,16 @@ return function(ai)
 		return true
 	end
 
+	-- With the dial `holdMend` damaged units stay in a fight that their group is winning, unless they are away from it, and one
+	-- that falls back to the forward point gets there whole.
+	local function StaysInGroup(unitID, teamID, group, army)
+		if levelOf[teamID].holdMend <= 0 or not group then
+			return false
+		end
+		local isInFight = group.holds and not ai.IsAwayFromWave(unitID)
+		return isInFight or (group == army.frontGroup and arrivedAt[unitID] ~= group.order)
+	end
+
 	-- At each visit to an army unit. Returns true while the unit is away for its repair, so that it gets no other order.
 	-- When that is over it is back in its attack group, or it has no group and joins those at home in the same visit.
 	function ai.SendToRepair(unitID, unitDefID, teamID)
@@ -508,6 +520,8 @@ return function(ai)
 		health = health / maxHealth
 		if trip then
 			return GoOn(unitID, unitDefID, teamID, trip, health)
+		elseif StaysInGroup(unitID, teamID, group, army) then
+			return false
 		end
 		local isAtHome, isMinor = group == army.home, health >= mend
 		if health >= max(mend, AT_HOME.HEALTH) or ai.armyOrdersLeft <= 0 then
@@ -528,7 +542,8 @@ return function(ai)
 			return false
 		end
 		ai.LeaveGroup(unitID)
-		trip = { teamID = teamID, group = group and table.contains(army.waves, group) and group or nil, point = point }
+		local isOut = group and (group == army.frontGroup or table.contains(army.waves, group))
+		trip = { teamID = teamID, group = isOut and group or nil, point = point }
 		inRepair[unitID], home.away = trip, home.away + (point and 0 or 1)
 		Walk(unitID, trip, point or home)
 		return true

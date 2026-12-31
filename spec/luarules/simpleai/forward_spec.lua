@@ -8,7 +8,23 @@ local BOT, GUN = SimpleAISupport.RESURRECTOR, SimpleAISupport.TURRET
 local MOVE, REPAIR, SHIFT, ALT = 10, 40, 32, 128
 local TURN = 15
 local PLANT, TURRET, REPAIRER, OTHER, FIRST_GUN, SECOND_GUN, HURT = 1, 2, 3, 4, 5, 6, 12
-local QUIET = { mend = 0.5, scout = math.huge, botRange = 0, menders = 0, regroup = 0, lines = 0, pace = 0, flank = 0 }
+local QUIET = {
+	mend = 0.5,
+	scout = math.huge,
+	botRange = 0,
+	menders = 0,
+	regroup = 0,
+	lines = 0,
+	pace = 0,
+	flank = 0,
+	contact = 0,
+	leave = 0,
+	route = 0,
+	fallback = 0,
+	guard = 0,
+	holdMend = 0,
+	memory = 0,
+}
 
 local UNIT_DEFS = table.shallowCopy(SimpleAISupport.ADVANCED_DEFS)
 UNIT_DEFS[NANO] = table.merge(UNIT_DEFS[NANO], { buildDistance = 400 })
@@ -189,6 +205,31 @@ describe("SimpleAI's forward repair point", function()
 		assert.are.equal(3500, pointX())
 		turns(1)
 		assert.is_nil(pointX())
+	end)
+
+	it("stays open for units that wait there for the next attack, while a repairer is there", function()
+		for _, isStaffed in ipairs({ true, false }) do
+			units, groupX = {}, 5000
+			local start = isStaffed and loadStaffed or load
+			start()
+			turns(1)
+			assert.are.equal(3500, pointX())
+			groupX, ai.armies[0].frontGroup = 4000, {}
+			turns(100)
+			assert.are.equal(isStaffed and 3500 or nil, pointX())
+			ai.armies[0].frontGroup = nil
+			turns(81)
+			assert.is_nil(pointX())
+		end
+	end)
+
+	it("sends a healed unit of those that wait there back to them", function()
+		loadStaffed()
+		local front = { teamID = 0, count = 1, threat = 200, order = 1 }
+		ai.armies[0].frontGroup, ai.groupOf[13] = front, front
+		units[13].x, units[13].health = 3500, 40
+		turns(1)
+		assert.is_true(ai.inRepair[13].group == front)
 	end)
 
 	it("gets a free bot, whose order never ends and heals the units there one after the other", function()

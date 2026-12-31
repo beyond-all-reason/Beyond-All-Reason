@@ -81,6 +81,7 @@ return function(ai)
 			end
 			ForgetUnit(unitID, teamID)
 		end
+		ai.LeaveCooperation(teamID)
 
 		table.removeFirst(SimpleAITeamIDs, teamID)
 		ai.SimpleAITeamIDsCount = ai.SimpleAITeamIDsCount - 1

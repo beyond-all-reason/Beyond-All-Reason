@@ -266,6 +266,23 @@ describe("SimpleAI's constructors", function()
 		end)
 	end
 
+	it("are not more for the metal that allies send for a T2 factory", function()
+		for sent, expected in pairs({ [0] = CONSTRUCTOR, [10] = PEEWEE }) do
+			local world = newWorld({ income = 20 }) -- the team wants 6 for all of that, and 4 for half of it
+			add(world, CONSTRUCTOR, 5)
+			visitFactory(world)
+			world.ai.slotFrame, world.used = 300, 200 -- 20 per second
+			world.ai.teams[0].receivedMetal = 10 * sent
+			visitFactory(world)
+			assert.is_near(sent, world.ai.teams[0].receivedIncome, 1e-6)
+			world.ai.sinceConstructor[FACTORY_ID] = 1
+			assert.are.equal(expected, visitFactory(world)[1])
+			world.ai.slotFrame, world.used = 600, 400 -- and nothing more is sent
+			visitFactory(world)
+			assert.is_near(0, world.ai.teams[0].receivedIncome, 1e-6)
+		end
+	end)
+
 	for level, most in pairs({ easy = 2, normal = 6, hard = 6 }) do
 		it("are never more than the level allows, however rich the team is: " .. level, function()
 			local world = newWorld({ level = level, income = 100 })
@@ -857,6 +874,15 @@ describe("SimpleAI's first advanced factory", function()
 		world.ai.levelOf[0], world.slipRoll = table.merge(world.ai.levelOf[0], { slip = 1 }), 0
 		assert.is_nil(newFactory(world, nil, CONSTRUCTOR))
 		assert.is_nil(newFactory(overflowWorld()))
+	end)
+
+	it("is left to the ally that builds one for the side, and the commander adds others", function()
+		local plan = { makerOf = { [0] = 9 }, kindOf = { [9] = "land" }, saves = { [9] = true }, unfinished = {} } ---@type any
+		for _, builderDefID in ipairs({ CONSTRUCTOR, COMMANDER }) do
+			local world = overflowWorld()
+			world.ai.advancedPlans[world.ai.allyTeamOf[0]] = plan
+			assert.are.equal(HOVER_PLANT, newFactory(world, nil, builderDefID))
+		end
 	end)
 
 	it("gives way to a hover plant when it finds no place", function()

@@ -6,6 +6,7 @@ local ALL_FILES = {
 	"context.lua",
 	"levels.lua",
 	"defs.lua",
+	"type_report.lua",
 	"orders.lua",
 	"sight.lua",
 	"targets.lua",
@@ -481,6 +482,28 @@ describe("SimpleAI's buildings", function()
 
 	it("give energy from the tide as strong as the map has it", function()
 		assert.are.equal(30, (select(2, kindOf({ tidalGenerator = 3 })))) -- a tide of 10
+	end)
+end)
+
+describe("SimpleAI's armies", function()
+	it("hear of every unit that dies, also of an enemy's that nobody attacked", function()
+		local TANK, dead = SimpleAISupport.TANK, {}
+		local game = SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = "" },
+			unitDefs = SimpleAISupport.UNIT_DEFS,
+			units = { [1] = { defID = TANK, team = 0, x = 1, z = 1 }, [2] = { defID = TANK, team = 1, x = 9, z = 9 } },
+			afterFile = {
+				["sight.lua"] = function(ai)
+					function ai.NoticeDeath(unitID)
+						dead[#dead + 1] = unitID
+					end
+				end,
+			},
+		})
+		game.gadget:Initialize()
+		game.remove(2)
+		game.remove(1, 1)
+		assert.are.same({ 2, 1 }, dead)
 	end)
 end)
 

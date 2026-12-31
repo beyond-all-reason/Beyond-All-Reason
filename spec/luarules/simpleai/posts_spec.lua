@@ -151,6 +151,12 @@ describe("SimpleAI's posts around its base", function()
 		assert.are.equal(0, #fill(newBase({}, { dials = { baseTurrets = 0 } })))
 	end)
 
+	it("are not more for what allies send", function()
+		local game = newBase({}, { dials = { leastTurrets = 0 } })
+		game.ai.teams[TEAM].metalIncome, game.ai.teams[TEAM].receivedIncome = 45, 30
+		assert.are.equal(4, #fill(game)) -- as at 15
+	end)
+
 	it("get a second gun once all have one, for a team that may have more", function()
 		for most, guns in pairs({ [12] = 12, [math.huge] = 40 }) do
 			local posts = fill(newBase({}, { dials = { baseTurrets = most, leastTurrets = most } }))
@@ -433,6 +439,20 @@ describe("A gun turret of SimpleAI", function()
 				assert.is_true(apart > gap and apart < gap + 130, apart)
 			end
 		end
+	end)
+
+	it("measures both by its gun, not by a longer weapon against aircraft", function()
+		local TWO_WEAPONS, weapon = 52, SimpleAISupport.weapon
+		local weapons = { weapon({ range = 1000, damage = 500 }, { vtol = true }), weapon({ range = 300 }) }
+		local fields = { isBuilding = true, weapons = weapons, maxWeaponRange = 1000 }
+		local setup = { unitDefs = { [TWO_WEAPONS] = SimpleAISupport.unitDef("gun", fields) } }
+		local found = place(newBase({ { GUN, 6000, 4000 } }, setup), { x = 6100, z = 4000 }, TWO_WEAPONS)
+		assert.is_true(distance(found[1], found[2], 6000, 4000) < 320 + 130)
+		found = place(newBase({}, setup), { x = 50, z = 4000 }, TWO_WEAPONS)
+		assert.is_true(found[1] >= 180 and found[1] < 180 + 130)
+		-- The post itself, 450 from a base near the edge of the map.
+		setup.baseX = 700
+		assert.are.equal(250, assert(newBase({}, setup).ai.GunPost(TEAM, BUILDER, nil, TWO_WEAPONS)).x)
 	end)
 
 	it("may stand nearer to a gun of an ally", function()

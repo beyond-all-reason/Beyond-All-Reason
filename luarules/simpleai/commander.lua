@@ -12,8 +12,9 @@ return function(ai)
 		-- The base at the start stands while the team has a building within this range.
 		START_BASE_RANGE = 1000,
 
+		DGUN_BY_WEAPON = true, -- with the range that the type has, else with the next one
 		DGUN_RANGE = 250,
-		DGUN_FOLLOW_UP_RANGE = 300,
+		DGUN_FOLLOW_UP = 50, -- beyond it, for a target that got away after the order
 		-- The d-gun cannot fire under water, where its order would block the commander's queue.
 		DGUN_MIN_HEIGHT = -30,
 		-- Its shot passes over targets that are deeper. Large raptors that float count as such, too.
@@ -126,6 +127,14 @@ return function(ai)
 		return ai.slotFrame + levelOf[teamID].react * random(70, 130) / 100
 	end
 
+	-- Commanders have different ones.
+	---@return number
+	local function DgunRange(unitID)
+		local commanderDefID = spGetUnitDefID(unitID) --[[@as integer]]
+		local manualFire = COMMANDER_CARE.DGUN_BY_WEAPON and SimpleManualFireDefs[commanderDefID]
+		return manualFire and manualFire[1] or COMMANDER_CARE.DGUN_RANGE
+	end
+
 	-- For Look, like the next one. nil = the team does not see the enemy, or it is a radar dot without a type.
 	local function IsDgunTarget(unitID, enemy, range)
 		local enemyDefID = spGetUnitDefID(enemy)
@@ -146,12 +155,12 @@ return function(ai)
 	local function DgunTargets(unitID)
 		local x, _, z = spGetUnitPosition(unitID)
 		---@cast x number
-		local allyTeamID = spGetUnitAllyTeam(unitID)
-		local units = spGetUnitsInCylinder(x, z, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE) -- it measures from other points
+		local allyTeamID, range = spGetUnitAllyTeam(unitID), DgunRange(unitID)
+		local units = spGetUnitsInCylinder(x, z, range + COMMANDER_CARE.DGUN_FOLLOW_UP) -- it measures from other points
 		local targets = {} ---@type integer[]
 		for i = 1, #units do
 			local isEnemy = spGetUnitAllyTeam(units[i]) ~= allyTeamID
-			if isEnemy and IsDgunTarget(unitID, units[i], COMMANDER_CARE.DGUN_RANGE) then
+			if isEnemy and IsDgunTarget(unitID, units[i], range) then
 				targets[#targets + 1] = units[i]
 			end
 		end
@@ -162,7 +171,8 @@ return function(ai)
 	local function DgunOrder(unitID, teamID)
 		local cmdID, _, _, enemy = spGetUnitCurrentCommand(unitID)
 		local isShooting = cmdID == CMD_DGUN
-		return isShooting, isShooting and Look(teamID, IsDgunTarget, unitID, enemy, COMMANDER_CARE.DGUN_FOLLOW_UP_RANGE)
+		local range = isShooting and DgunRange(unitID) + COMMANDER_CARE.DGUN_FOLLOW_UP
+		return isShooting, range and Look(teamID, IsDgunTarget, unitID, enemy, range)
 	end
 
 	local function ResumeBuild(unitID)
@@ -306,9 +316,10 @@ return function(ai)
 		end
 		local x, _, z = spGetUnitPosition(unitID)
 		---@cast x number
+		local range = DgunRange(unitID)
 		return not canFly[attackerDefID]
-			and (maxWeaponRange[attackerDefID] or COMMANDER_CARE.UNKNOWN_RANGE) > COMMANDER_CARE.DGUN_RANGE
-			and distance2d(x, z, attackerX, attackerZ) > COMMANDER_CARE.DGUN_RANGE
+			and (maxWeaponRange[attackerDefID] or COMMANDER_CARE.UNKNOWN_RANGE) > range
+			and distance2d(x, z, attackerX, attackerZ) > range
 	end
 
 	-- To where the army gathers, when that is stronger than the enemies known there. Returns true when it was sent.
