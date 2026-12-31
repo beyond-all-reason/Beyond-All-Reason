@@ -17,7 +17,7 @@ return function(ai)
 		-- Metal per second that it needs for each factory it has, before it adds a third one.
 		factoryIncome = { easy = 25, normal = 12, hard = 8 },
 		-- Frames between two projects of a builder, give or take 30%, or half a turn of the team when that is longer.
-		pause = { easy = 300, normal = 120, hard = 0 },
+		pause = { easy = 450, normal = 360, hard = 0 },
 		-- Share of the metal spots per living team that it takes.
 		extractors = { easy = 0.25, normal = 1, hard = math.huge },
 		-- Metal per second for each construction turret.
@@ -55,7 +55,7 @@ return function(ai)
 		-- Constructors far from the base that get a guard, 0 = none.
 		escorts = { easy = 1, normal = 1, hard = 2 },
 		-- Share of its health below which an army unit goes away for its repair, 0 = never.
-		mend = { easy = 0.2, normal = 0.3, hard = 0.5 },
+		mend = { easy = 0.2, normal = 0.3, hard = 0.7 },
 		-- How many times all known enemies the armies of a side must be to attack its base first, math.huge = never.
 		finish = { easy = math.huge, normal = 4, hard = 3 },
 		-- Radars at most, for a team whose income pays for so many, and mobile ones.

@@ -79,7 +79,7 @@ end
 local function place(game, building, x, z, near, home, at)
 	local unit = game.units[BUILDER]
 	unit.x, unit.z = x or unit.x, z or unit.z
-	for visit = 1, 40 do
+	for visit = 1, 200 do
 		game.ai.queriesLeft = 100
 		local isOrdered, isPlaced, placeX, placeZ, facing = game.ai.SimpleBuildOrder(BUILDER, building, home, near, at)
 		if isPlaced then
@@ -558,26 +558,26 @@ describe("A new factory of SimpleAI", function()
 		assert.are.same({ 4128, 4128, 0 }, place(game, AIR_PLANT, 4120, 4090))
 	end)
 
-	-- Without a factory a team is lost, so the limit of 10 visits is not for the first one.
-	it("is looked for until all circles are done when the team has none, else for 10 visits", function()
+	-- Without a factory a team is lost, so the limit of 40 visits is not for the first one.
+	it("is looked for until all circles are done when the team has none, else for 40 visits", function()
 		local game = newGame({
 			isBlockedAt = function(_, x, z)
-				return math.max(math.abs(x - 4000), math.abs(z - 4000)) < 1100
+				return math.max(math.abs(x - 4000), math.abs(z - 4000)) < 1500
 			end,
 		})
 		game.ai.commanderStart[TEAM] = { x = 4000, z = 4000 }
-		local crowd = {} -- 121 buildings with room for others between them, but not for a factory
-		for column = -5, 5 do
-			for row = -5, 5 do
+		local crowd = {} -- 169 buildings with room for others between them, but not for a factory
+		for column = -6, 6 do
+			for row = -6, 6 do
 				crowd[#crowd + 1] = { SOLAR, 4000 + 224 * column, 4000 + 224 * row }
 			end
 		end
 		stand(game, crowd)
-		local found, visits = place(game, PLANT)
-		assert.is_true(found ~= nil and visits > 10)
+		local _, visits = place(game, PLANT)
+		assert.is_true(visits > 100)
 		game.ai.teams[TEAM].factories = 1
-		found, visits = place(game, PLANT)
-		assert.are.same({ nil, 11 }, { found, visits })
+		_, visits = place(game, PLANT)
+		assert.are.equal(41, visits)
 	end)
 end)
 

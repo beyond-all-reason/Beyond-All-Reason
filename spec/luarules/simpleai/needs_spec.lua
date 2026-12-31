@@ -759,8 +759,8 @@ end)
 
 describe("SimpleAI's pauses", function()
 	-- The frames that a builder waits before its project, in whole turns.
-	local function pauseOf(setup, pauseRoll)
-		local world = newWorld(setup)
+	local function pauseOf(pause, pauseRoll)
+		local world = newWorld({ dials = { pause = pause } })
 		world.pauseRoll = pauseRoll
 		assert.is_nil(projectOf(world))
 		local frame = 0
@@ -773,10 +773,10 @@ describe("SimpleAI's pauses", function()
 	end
 
 	it("last as long as the level says, give or take 30%", function()
-		assert.are.equal(120, pauseOf({ level = "normal" }, 100))
-		assert.are.equal(90, pauseOf({ level = "normal" }, 70))
-		assert.are.equal(150, pauseOf({ level = "normal" }, 130)) -- 156 frames without the half turn before the first visit
-		assert.are.equal(300, pauseOf({ level = "easy" }, 100))
+		assert.are.equal(120, pauseOf(120, 100))
+		assert.are.equal(90, pauseOf(120, 70))
+		assert.are.equal(150, pauseOf(120, 130)) -- 156 frames without the half turn before the first visit
+		assert.are.equal(300, pauseOf(300, 100))
 	end)
 
 	-- A turn of 8 teams lasts 120 frames, half of which the builder has waited before its first visit.
@@ -785,8 +785,8 @@ describe("SimpleAI's pauses", function()
 		for teamID = 0, 7 do
 			teams[teamID] = "SimpleAI"
 		end
-		for level, turns in pairs({ normal = 2, easy = 3 }) do
-			local world = newWorld({ level = level, teams = teams })
+		for pause, turns in pairs({ [120] = 2, [300] = 3 }) do
+			local world = newWorld({ dials = { pause = pause }, teams = teams })
 			runTurns(world, 8 * turns - 8)
 			assert.is_nil(lastOrder(world, BUILDER_ID))
 			runTurns(world, 8)
@@ -799,7 +799,7 @@ describe("SimpleAI's pauses", function()
 	end)
 
 	it("begin anew for another builder with the same ID", function()
-		local world = newWorld({ level = "normal", energy = 65 })
+		local world = newWorld({ dials = { pause = 120 }, energy = 65 })
 		assert.is_nil(projectOf(world))
 		world.game.gadget:MetaUnitRemoved(BUILDER_ID, CONSTRUCTOR, 0)
 		world.game.gadget:MetaUnitAdded(BUILDER_ID, CONSTRUCTOR, 0)
@@ -810,7 +810,7 @@ describe("SimpleAI's pauses", function()
 	end)
 
 	it("come again before the next project, but not after the guard of a factory", function()
-		local world = newWorld({ level = "normal", energy = 65, team = { energyOutput = 65 } })
+		local world = newWorld({ dials = { pause = 120 }, energy = 65, team = { energyOutput = 65 } })
 		assert.is_nil(projectOf(world))
 		runTurns(world, 8)
 		assert.are.equal(SOLAR, -lastOrder(world, BUILDER_ID).cmdID)
@@ -1181,7 +1181,7 @@ describe("SimpleAI's harvest of wrecks", function()
 	end)
 
 	it("is followed by the pause of the level like a building", function()
-		local world = newHarvestWorld({ level = "normal", field = { x = 1000, z = 950 } })
+		local world = newHarvestWorld({ dials = { pause = 120 }, field = { x = 1000, z = 950 } })
 		world.game.units[BUILDER_ID].isWorking = true
 		assert.are.equal(-RECLAIM, projectOf(world))
 		local first = lastOrder(world, BUILDER_ID)

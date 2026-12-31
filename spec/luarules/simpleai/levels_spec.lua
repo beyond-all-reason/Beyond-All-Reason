@@ -53,7 +53,7 @@ describe("SimpleAI's levels", function()
 		overflowBuilders = { 0, 2, 2 },
 		overflow = { 0.8, 0.3, 0.3 },
 		factoryIncome = { 25, 12, 8 },
-		pause = { 300, 120, 0 },
+		pause = { 450, 360, 0 },
 		extractors = { 0.25, 1, HUGE },
 		nano = { HUGE, 12, 12 },
 		defence = { 0.6, 0.35, 0.25 },
@@ -67,7 +67,7 @@ describe("SimpleAI's levels", function()
 		botRange = { 3000, 4000, 6000 },
 		front = { 0.4, 0.5, 0.6 },
 		escorts = { 1, 1, 2 },
-		mend = { 0.2, 0.3, 0.5 },
+		mend = { 0.2, 0.3, 0.7 },
 		finish = { HUGE, 4, 3 },
 		radars = { 2, 5, 8 },
 		mobileRadars = { 0, 0, 1 },
@@ -146,7 +146,7 @@ describe("SimpleAI's levels", function()
 	it("give a SimpleDefenderAI more turrets, no wrecks and no units that only repair or see", function()
 		for name, harvest in pairs({ easy = 0, normal = 1, hard = 3 }) do
 			local ai = loadTeam("SimpleDefenderAI", name)
-			local mend = name == "hard" and 0.5 or 0.35
+			local mend = name == "hard" and 0.7 or 0.35
 			local own = { harvest = 0, botRange = 0, baseTurrets = 12, mend = mend, menders = 0, mobileRadars = 0 }
 			assert.are.same(table.merge(ai.LEVELS[name], own), ai.levelOf[1])
 			assert.are.equal(harvest, ai.LEVELS[name].harvest) -- the other teams of its level keep theirs

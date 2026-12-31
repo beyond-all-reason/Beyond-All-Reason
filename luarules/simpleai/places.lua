@@ -21,7 +21,7 @@ return function(ai)
 		BLOCK_FRAMES = 9000, -- after its last building, in which a block that is not full keeps its ground free
 		QUERIES_PER_VISIT = 200,
 		VISITS = 10, -- after which it gives up; math.huge = never
-		FACTORY_VISITS = 10, -- the same for a factory, but not for the first one of a team
+		FACTORY_VISITS = 40, -- the same for a factory, but not for the first one of a team
 	}
 
 	-- Around the centre of a base with fewer things than this in a circle, any ground of the circle will do, too.
