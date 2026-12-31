@@ -30,6 +30,7 @@ local function loadMission()
 			RemoveGadget = function() end,
 			RemoveCallIn = function() end,
 			UpdateCallIn = function() end,
+			RegisterLuaMsg = function() end,
 		},
 		includes = {
 			["luarules/mission_api/action_invoker.lua"] = {
@@ -77,6 +78,7 @@ local function loadMission()
 	modules.Tracking = {}
 	modules.Camera = { CameraControlChanged = function() end, CameraActionChanged = function() end }
 	modules.InputLock = { Lock = function() end, Unlock = function() end }
+	modules.AiSignals = {}
 	modules.CameraAreas = MissionSpecEnv.include(env, "luarules/mission_api/camera_areas.lua")
 	cutscenes = MissionSpecEnv.include(env, "luarules/mission_api/cutscenes.lua")
 	modules.Cutscenes = cutscenes
