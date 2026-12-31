@@ -1371,13 +1371,7 @@ local Turrets = {
 		armminivulc_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 3 },
 		corobligator_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 3 },
 		legministarfall_scav = { type = "normal", surface = "land", spawnedPerWave = 0.1, maxExisting = 3 },
-		armbotrail_scav = {
-			type = "lrpc",
-			surface = "land",
-			spawnedPerWave = 0.1,
-			maxExisting = 1,
-			excludeFromRuins = true,
-		},
+		armbotrail_scav = { type = "lrpc", surface = "land", spawnedPerWave = 0.1, maxExisting = 1, noRuins = true },
 		--Eco
 		armafus_scav = { type = "normal", surface = "land", spawnedPerWave = 1, maxExisting = 5 },
 		corafus_scav = { type = "normal", surface = "land", spawnedPerWave = 1, maxExisting = 5 },

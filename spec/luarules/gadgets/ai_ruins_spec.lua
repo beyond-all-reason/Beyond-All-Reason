@@ -31,7 +31,7 @@ local function seededRandom(seed)
 end
 
 ---@param world table  height(x, z), random, and optionally mapSize, lavaLevel, metalSpots (false on a metal map),
----geoSpots, blockers, turrets (names), excludedTurret (one of those names), blueprintRadius (no blueprint fits without
+---geoSpots, blockers, turrets (names), noRuinsTurret (one of those names), blueprintRadius (no blueprint fits without
 ---it), blueprintOffsets, onlyT1, noFogOfWar
 ---@return table[] created
 ---@return table picked  the blueprint surfaces and tiers asked for
@@ -54,8 +54,8 @@ local function spawnRuins(world)
 	for _, name in ipairs(world.turrets or { TURRET }) do
 		turrets[name .. "_scav"] = { type = "normal", surface = "mixed", maxExisting = 1 }
 	end
-	if world.excludedTurret then
-		turrets[world.excludedTurret .. "_scav"].excludeFromRuins = true
+	if world.noRuinsTurret then
+		turrets[world.noRuinsTurret .. "_scav"].noRuins = true
 	end
 
 	local function blueprintGetter(surface)
@@ -349,9 +349,9 @@ describe("ai_ruins", function()
 			end
 		end)
 
-		it("leaves out a turret flagged excludeFromRuins", function()
+		it("leaves out a turret flagged noRuins", function()
 			local world = resourceMap(1)
-			world.excludedTurret = TURRETS[1]
+			world.noRuinsTurret = TURRETS[1]
 			local created = spawnRuins(world)
 			assert.equal(0, countNamed(created, "^" .. TURRETS[1] .. "$"))
 			assert.is_true(countNamed(created, TURRET) > 0)
