@@ -739,6 +739,52 @@ local function EpicDefence10()
 	}
 end
 
+local function EpicDefence11()
+	return {
+		type = types.Land,
+		tiers = { tiers.T3, tiers.T4 },
+		radius = 128,
+		buildings = {
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 112, zOffset = 64, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 128, zOffset = -32, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 0, zOffset = -112, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -64, zOffset = 112, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -128, zOffset = 32, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -80, zOffset = 80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -32, zOffset = 128, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 112, zOffset = 0, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 112, zOffset = -64, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -112, zOffset = 64, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 128, zOffset = 32, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 80, zOffset = -80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -64, zOffset = -112, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 32, zOffset = 128, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 64, zOffset = 112, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -32, zOffset = -128, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -80, zOffset = -80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -128, zOffset = -32, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 80, zOffset = 80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 64, zOffset = -112, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 0, zOffset = 112, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -112, zOffset = -64, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -112, zOffset = 0, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 32, zOffset = -128, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -80, zOffset = -48, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 80, zOffset = 0, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -80, zOffset = 48, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -80, zOffset = 0, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 48, zOffset = -80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 48, zOffset = 80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 80, zOffset = -48, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 0, zOffset = -80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -48, zOffset = 80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -48, zOffset = -80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 0, zOffset = 80, direction = 1 },
+			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 80, zOffset = 48, direction = 1 },
+		},
+	}
+end
+
 local function EpicDefence12()
 	return {
 		type = types.Land,
@@ -1122,6 +1168,7 @@ return {
 	EpicDefence8,
 	EpicDefence9,
 	EpicDefence10,
+	EpicDefence11,
 	EpicDefence12,
 	EpicDefence13,
 	EpicDefence14,
