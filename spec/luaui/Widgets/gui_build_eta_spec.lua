@@ -200,9 +200,9 @@ describe("Build ETA placement", function()
 
 		local function transfer(newAllyTeam)
 			printed = 0
-			env.widget:UnitTaken(12, 1, 0, 1)
+			env.widget:MetaUnitRemoved(12, 1, 0)
 			unitAllyTeam = newAllyTeam
-			env.widget:UnitGiven(12, 1, 1, 0)
+			env.widget:MetaUnitAdded(12, 1, 1)
 			env.widget:DrawScreenEffects()
 			return printed
 		end

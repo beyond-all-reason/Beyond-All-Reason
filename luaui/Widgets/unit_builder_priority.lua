@@ -165,25 +165,13 @@ function widget:Shutdown()
 	WG.builderpriority = nil
 end
 
-function widget:UnitCreated(unitID, unitDefID, unitTeamID)
+function widget:MetaUnitAdded(unitID, unitDefID, unitTeamID)
 	if unitTeamID == myTeamID then
 		classifyUnit(unitID, unitDefID)
 	end
 end
 
-function widget:UnitGiven(unitID, unitDefID, unitTeamID)
-	if unitTeamID == myTeamID then
-		classifyUnit(unitID, unitDefID)
-	end
-end
-
-function widget:UnitTaken(unitID, unitDefID, unitTeamID, newTeamID)
-	if unitTeamID == myTeamID then
-		declassifyUnit(unitID, unitDefID)
-	end
-end
-
-function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+function widget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
 	if unitTeam == myTeamID then
 		declassifyUnit(unitID, unitDefID)
 	end

@@ -89,7 +89,7 @@ function widget:Initialize()
 	end
 end
 
-function widget:UnitCreated(unitID, unitDefID, unitTeam)
+function widget:MetaUnitAdded(unitID, unitDefID, unitTeam)
 	if unitTeam ~= spGetMyTeamID() then
 		return
 	end
@@ -97,10 +97,6 @@ function widget:UnitCreated(unitID, unitDefID, unitTeam)
 		spGiveOrderToUnit(unitID, CMD_MOVE_STATE, 1, 0)
 		setupUnit(unitID)
 	end
-end
-
-function widget:UnitGiven(unitID, unitDefID, unitTeam)
-	widget:UnitCreated(unitID, unitDefID, unitTeam)
 end
 
 function widget:UnitIdle(unitID, unitDefID, unitTeam)

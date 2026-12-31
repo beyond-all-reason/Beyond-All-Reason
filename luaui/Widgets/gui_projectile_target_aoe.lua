@@ -1202,19 +1202,11 @@ local function FindLaunchers()
 	end
 end
 
-function widget:UnitCreated(unitID, unitDefID, unitTeam)
+function widget:MetaUnitAdded(unitID, unitDefID, unitTeam)
 	AddLauncher(unitID, unitDefID, unitTeam)
 end
 
-function widget:UnitGiven(unitID, unitDefID, newTeam)
-	AddLauncher(unitID, unitDefID, newTeam)
-end
-
-function widget:UnitTaken(unitID)
-	RemoveLauncher(unitID)
-end
-
-function widget:UnitDestroyed(unitID)
+function widget:MetaUnitRemoved(unitID)
 	RemoveLauncher(unitID)
 end
 

@@ -240,24 +240,14 @@ function widget:PlayerChanged()
 	end
 end
 
-function widget:UnitCreated(unitID, unitDefID, unitTeam)
+function widget:MetaUnitAdded(unitID, unitDefID)
 	if fullview or spGetUnitAllyTeam(unitID) == myAllyTeam then
 		unitETATable[unitID] = makeUnitETA(unitID, unitDefID)
 	end
 end
 
-function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+function widget:MetaUnitRemoved(unitID)
 	unitETATable[unitID] = nil
-end
-
-function widget:UnitTaken(unitID, unitDefID, unitTeam, newTeam)
-	unitETATable[unitID] = nil
-end
-
-function widget:UnitGiven(unitID, unitDefID, newTeam, oldTeam)
-	if fullview or spGetUnitAllyTeam(unitID) == myAllyTeam then
-		unitETATable[unitID] = makeUnitETA(unitID, unitDefID)
-	end
 end
 
 function widget:UnitFinished(unitID, unitDefID, unitTeam)

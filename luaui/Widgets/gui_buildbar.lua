@@ -407,7 +407,7 @@ local function updateFactoryList()
 	factoryListChanged = true
 end
 
-function widget:UnitCreated(unitID, unitDefID, unitTeam)
+function widget:MetaUnitAdded(unitID, unitDefID, unitTeam)
 	if unitTeam ~= myTeamID then
 		return
 	end
@@ -419,11 +419,7 @@ function widget:UnitCreated(unitID, unitDefID, unitTeam)
 	unfinished_facs[unitID] = true
 end
 
-function widget:UnitGiven(unitID, unitDefID, unitTeam, oldTeam)
-	widget:UnitCreated(unitID, unitDefID, unitTeam)
-end
-
-function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
+function widget:MetaUnitRemoved(unitID, unitDefID, unitTeam)
 	if unitTeam ~= myTeamID then
 		return
 	end
@@ -445,10 +441,6 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 			end
 		end
 	end
-end
-
-function widget:UnitTaken(unitID, unitDefID, unitTeam, newTeam)
-	widget:UnitDestroyed(unitID, unitDefID, unitTeam)
 end
 
 function widget:BuildOptionsChanged(builderUnitDefID, builtUnitDefID, added, teamID)

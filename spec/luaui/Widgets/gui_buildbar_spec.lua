@@ -67,7 +67,7 @@ describe("Build bar", function()
 		local i, name, value = 0, nil, nil
 		repeat
 			i = i + 1
-			name, value = debug.getupvalue(widget.UnitCreated, i)
+			name, value = debug.getupvalue(widget.MetaUnitAdded, i)
 		until name == "facs" or not name
 		return value[1].buildList
 	end

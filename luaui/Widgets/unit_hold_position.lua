@@ -24,24 +24,10 @@ for unitDefID, unitDef in pairs(UnitDefs) do
 	end
 end
 
-local function setToHoldPos(unitID, unitDefID, unitTeam)
-	if unitTeam == myTeamID then
-		if not isAir[unitDefID] then
-			Spring.GiveOrderToUnit(unitID, CMD.MOVE_STATE, { 0 }, 0)
-		end
+function widget:MetaUnitAdded(unitID, unitDefID, unitTeam)
+	if unitTeam == myTeamID and not isAir[unitDefID] then
+		Spring.GiveOrderToUnit(unitID, CMD.MOVE_STATE, { 0 }, 0)
 	end
-end
-
-function widget:UnitCreated(unitID, unitDefID, unitTeam, builderID)
-	setToHoldPos(unitID, unitDefID, unitTeam)
-end
-
-function widget:UnitTaken(unitID, unitDefID, unitTeam, newTeam)
-	setToHoldPos(unitID, unitDefID, newTeam)
-end
-
-function widget:UnitGiven(unitID, unitDefID, unitTeam, oldTeam)
-	setToHoldPos(unitID, unitDefID, unitTeam)
 end
 
 ---------------------------------------------------------------

@@ -37,20 +37,8 @@ end
 
 --------------------------------------------------------------------------------
 
-function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
+function widget:MetaUnitAdded(unitID, unitDefID, teamID)
 	if isFighter[unitDefID] and teamID == myTeamID then
-		spGiveOrderToUnit(unitID, cmdFly, { 0 }, 0)
-	end
-end
-
-function widget:UnitTaken(unitID, unitDefID, unitTeam, newTeam)
-	if isFighter[unitDefID] and newTeam == myTeamID then
-		spGiveOrderToUnit(unitID, cmdFly, { 0 }, 0)
-	end
-end
-
-function widget:UnitGiven(unitID, unitDefID, unitTeam, oldTeam)
-	if isFighter[unitDefID] and unitTeam == myTeamID then
 		spGiveOrderToUnit(unitID, cmdFly, { 0 }, 0)
 	end
 end
