@@ -367,6 +367,12 @@ return function(ai)
 		end
 		return ENERGY.SHOTS * price
 	end
+	ai.DgunEnergy = DgunEnergy
+
+	-- Round 4, open: units that do nothing but repair, once the army is large enough.
+	function ai.MendersWanted(_teamID)
+		return 0
+	end
 
 	-- Whether the team may have another gun turret by this builder.
 	local function MayBuildGun(isEnergyLow)
@@ -387,7 +393,7 @@ return function(ai)
 		-- What the units should give, as what comes in lags behind a new generator.
 		has.energy = max(team.energyIncome, team.energyOutput * visit.energyBonus)
 		has.nano, has.converter, has.turret, has.radar = team.nanoTurrets, 0, team.turretMetal, team.radars
-		has.wreck, has.storage, has.metalStorage = 0, team.energyStorages, team.metalStorages
+		has.wreck, has.storage, has.metalStorage, has.mend = 0, team.energyStorages, team.metalStorages, 0
 		for need, amount in pairs(team.planned) do
 			has[need] = has[need] + amount
 		end
@@ -425,6 +431,7 @@ return function(ai)
 		wants.metalStorage = isFull and min(team.metalStorages + 1, METAL_STORAGE.MOST) or 0
 		-- Also during an alarm, as no field near its place is safe.
 		wants.wreck = team.metalShare < HARVEST.START and level.harvest or 0
+		wants.mend = 0 -- Round 4, open: before it is wanted, Choose needs an answer for it and the end of a project an order.
 	end
 
 	-- The field of wrecks that is worth most to the builder, nil for none. The range of a commander counts from its home.
@@ -497,6 +504,7 @@ return function(ai)
 		"antiAir",
 		"energy",
 		"nano",
+		"mend",
 		"storage",
 		"metalStorage",
 		"wreck",

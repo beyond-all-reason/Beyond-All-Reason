@@ -137,6 +137,7 @@ return function(ai)
 	---@field progressAt integer frame in which one of them last came closer or reached it
 	---@field place SimpleAIPlace of a wave, where that one was, at first where it gathered
 	---@field launched number threat of all that ever joined
+	---@field centre SimpleAIPlace? the mean of its members' places, until the first one use `place`
 
 	---@class SimpleAIAlarm
 	---@field x number
@@ -570,6 +571,11 @@ return function(ai)
 		end
 		groupOf[unitID], orderOf[unitID], orderedAt[unitID], arrivedAt[unitID] = nil, nil, nil, nil
 		inRepair[unitID] = nil
+	end
+
+	-- Round 4, open: a unit that comes back from its repair joins the group that it left. Returns whether it did.
+	function ai.RejoinGroup(_unitID, _unitDefID, _group)
+		return false
 	end
 
 	-- Of an own team or an ally. Allies know each other's start.

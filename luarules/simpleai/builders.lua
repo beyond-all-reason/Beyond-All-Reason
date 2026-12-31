@@ -123,9 +123,9 @@ return function(ai)
 		return clamp(x + dx * scale, 0, mapsizeX - 1), clamp(z + dz * scale, 0, mapsizeZ - 1)
 	end
 
-	-- A constructor leaves its work when an enemy comes close: it walks away from an armed one and reclaims a building.
-	function ai.DefendConstructor(unitID)
-		local teamID = ai.slotTeamID --[[@as integer]]
+	-- The armed enemy on the ground that a unit should walk away from. Then the nearest enemy and its type, nothing when that
+	-- one flies.
+	local function ThreatNear(unitID, teamID)
 		local enemy = spGetUnitNearestEnemy(unitID, BUILDER_SIGHT_RANGE, true)
 		NoticeAircraft(teamID, enemy)
 		local enemyDefID = enemy and select(4, Seen(teamID, enemy))
@@ -133,17 +133,30 @@ return function(ai)
 			return
 		end
 		local x, _, z = spGetUnitPosition(unitID)
-		---@cast x number
-		---@cast z number
 		local threat = IsArmed(enemyDefID) and enemy or Look(teamID, FindThreat, x, z, allyTeamOf[teamID])
+		return threat, enemy, enemyDefID
+	end
+
+	-- Sends the unit away from an enemy that ThreatNear just gave. Returns where to.
+	local function FleeFrom(unitID, teamID, enemy)
+		local x, _, z = spGetUnitPosition(unitID)
+		local enemyX, _, enemyZ = Seen(teamID, enemy)
+		local goalX, goalZ = EscapePlace(teamID, x, z, enemyX, enemyZ)
+		GiveOrderAt(unitID, CMD_MOVE, goalX, spGetGroundHeight(goalX, goalZ), goalZ, nil, 0)
+		return goalX, goalZ
+	end
+
+	-- A constructor leaves its work when an enemy comes close: it walks away from an armed one and reclaims a building.
+	function ai.DefendConstructor(unitID)
+		local teamID = ai.slotTeamID --[[@as integer]]
+		local threat, enemy, enemyDefID = ThreatNear(unitID, teamID)
+		if not enemy then
+			return
+		end
 		local cmdID, _, _, target = spGetUnitCurrentCommand(unitID)
 		if threat and cmdID ~= CMD_MOVE then
 			LeaveWork(unitID)
-			local threatX, _, threatZ = Seen(teamID, threat)
-			---@cast threatX number
-			---@cast threatZ number
-			local goalX, goalZ = EscapePlace(teamID, x, z, threatX, threatZ)
-			GiveOrderAt(unitID, CMD_MOVE, goalX, spGetGroundHeight(goalX, goalZ), goalZ, nil, 0)
+			FleeFrom(unitID, teamID, threat)
 		elseif threat or (IGNORES_UNITS and not isFixed[enemyDefID]) then
 			return
 		elseif cmdID ~= CMD_RECLAIM or target ~= enemy then
@@ -185,5 +198,5 @@ return function(ai)
 		end
 	end
 
-	ai.IsMarked = IsMarked
+	ai.IsMarked, ai.ThreatNear, ai.FleeFrom = IsMarked, ThreatNear, FleeFrom
 end

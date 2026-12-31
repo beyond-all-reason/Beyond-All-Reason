@@ -17,9 +17,10 @@ local AIR_FACTORY = 29
 local CMD = { MOVE = 10, FIGHT = 16, RECLAIM = 90, REPAIR = 40, FIRE_STATE = 45, MOVE_STATE = 50, ATTACK = 20 }
 CMD.STOP, CMD.INSERT, CMD.MANUALFIRE, CMD.DGUN, CMD.REPEAT, CMD.WAIT = 0, 1, 105, 105, 115, 5
 CMD.OPT_SHIFT, CMD.OPT_CTRL, CMD.OPT_ALT, CMD.GUARD, CMD.RESURRECT = 32, 64, 128, 25, 125
-local WANT_CLOAK = 37382
+local WANT_CLOAK, WANTED_SPEED = 37382, 38825
 ---@type table<integer, boolean>
-local STATE_COMMANDS = { [CMD.FIRE_STATE] = true, [CMD.MOVE_STATE] = true, [CMD.REPEAT] = true, [WANT_CLOAK] = true }
+local STATE_COMMANDS = { [CMD.FIRE_STATE] = true, [CMD.MOVE_STATE] = true, [CMD.REPEAT] = true }
+STATE_COMMANDS[WANT_CLOAK], STATE_COMMANDS[WANTED_SPEED] = true, true
 
 local function unitDef(name, fields)
 	local def = {
@@ -39,6 +40,7 @@ local function unitDef(name, fields)
 		energyMake = 0,
 		energyUpkeep = 0,
 		radarDistance = 0,
+		radarDistanceJam = 0,
 		windGenerator = 0,
 		tidalGenerator = 0,
 		maxWeaponRange = 0,
@@ -140,6 +142,7 @@ end
 ---@field queue integer? units a factory has yet to build
 ---@field isPaused boolean? a wait is in front of these units
 ---@field stockpile integer? missiles of a launcher, 1 by default
+---@field wantsCloak boolean? by its last order
 ---@field dead boolean? in its death animation
 ---@field health number? of 100
 ---@field attacker integer? the last unit that hit it
@@ -368,7 +371,7 @@ local function loadGadget(world)
 		WeaponDefNames = { noweapon = { damages = { [0] = 0 }, damageAreaOfEffect = 0, edgeEffectiveness = 0 } },
 		FeatureDefs = {},
 		CMD = CMD,
-		GameCMD = { WANT_CLOAK = WANT_CLOAK },
+		GameCMD = { WANT_CLOAK = WANT_CLOAK, WANTED_SPEED = WANTED_SPEED },
 		Game = {
 			gameShortName = "BYAR",
 			mapSizeX = 8192,
@@ -569,6 +572,9 @@ local function loadGadget(world)
 			GetUnitIsStunned = reader(function(unit)
 				return unit.isDisabled or false
 			end),
+			GetUnitRulesParam = reader(function(unit, name)
+				return name == "wantcloak" and (unit.wantsCloak and 1 or 0) or nil
+			end),
 			GetUnitStockpile = reader(function(unit)
 				for _, weapon in ipairs(world.unitDefs[unit.defID].weapons) do
 					if WEAPON_DEFS[weapon.weaponDef].stockpile then
@@ -610,7 +616,9 @@ local function loadGadget(world)
 				params = type(params) == "table" and { unpack(params) } or { params }
 				world.orders[#world.orders + 1] = { unitID = unitID, cmdID = cmdID, params = params, options = options }
 				local unit = world.units[unitID]
-				if cmdID == CMD.WAIT then
+				if cmdID == WANT_CLOAK then
+					unit.wantsCloak = unpack(params) == 1
+				elseif cmdID == CMD.WAIT then
 					unit.isPaused = not unit.isPaused
 				elseif cmdID == CMD.STOP then
 					unit.commands = 0

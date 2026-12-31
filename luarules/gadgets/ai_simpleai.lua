@@ -239,7 +239,7 @@ local function VisitUnit(unitID)
 			DefendConstructor(unitID)
 		end
 		local plan = ai.plans[unitID]
-		if plan and plan.need == "wreck" and teams[slotTeamID].factories < 1 then
+		if plan and (plan.need == "wreck" or plan.need == "mend") and teams[slotTeamID].factories < 1 then
 			areaWorkEnds[unitID] = ai.slotFrame -- the next factory needs it
 		end
 		if IsFree(unitID) then

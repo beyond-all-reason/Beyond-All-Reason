@@ -54,6 +54,21 @@ describe("SimpleAI's constructor", function()
 		assert.are.equal(1, #visit())
 	end)
 
+	it("shares its way out with other units, which leave out the rest", function()
+		local game = newMeeting({ { defID = SOLAR, x = 4100, z = 4000 }, { defID = TANK, x = 4000, z = 4400 } })
+		local ai = game.ai
+		game.units[5] = { defID = MEDIC, team = TEAM, x = 4000, z = 4000 }
+		assert.are.same({ 12, 11, SOLAR }, { ai.ThreatNear(5, TEAM) })
+		assert.are.same({}, game.orders)
+		assert.are.same({ 4000, 3500 }, { ai.FleeFrom(5, TEAM, 12) })
+		local order = assert(game.orders[1])
+		assert.are.same({ 5, CMD_MOVE, { 4000, 50, 3500 } }, { order.unitID, order.cmdID, order.params })
+		game.units[12] = nil
+		assert.are.same({ nil, 11, SOLAR }, { ai.ThreatNear(5, TEAM) })
+		game.units[11].defID = PLANE
+		assert.are.same({}, { ai.ThreatNear(5, TEAM) })
+	end)
+
 	it("stays on the map", function()
 		local game, visit = newMeeting({ { defID = TANK, x = 4100, z = 4000 } })
 		game.units[BUILDER].x, game.units[11].x = 200, 300

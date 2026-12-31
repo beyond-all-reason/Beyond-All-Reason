@@ -135,6 +135,29 @@ return function(ai)
 		return place.x, place.z, place.turretID
 	end
 
+	---@class SimpleAIForwardPoint: SimpleAIPlace
+	---@field isStaffed boolean a repairer is there
+
+	-- Round 4, open: a place on the way to an attack group that is far out, nil for none.
+	function ai.ForwardPlace(_teamID)
+		return nil
+	end
+
+	-- Round 4, open: the nearest one of home and the staffed forward points of the side.
+	function ai.RepairPlaceFor(teamID, _x, _z)
+		return ai.RepairPlace(teamID)
+	end
+
+	-- Round 4, open: sends a constructor or a commander to a place where it repairs. Returns whether it did.
+	function ai.SendRepairer(_unitID, _unitDefID, _teamID)
+		return false
+	end
+
+	-- Round 4, open: sends a free builder to an unfinished gun turret near it that stands beyond the base.
+	function ai.HelpWithGun(_unitID, _unitDefID, _teamID)
+		return false
+	end
+
 	-- Each unit a little apart, by its ID, as those with the same place push each other.
 	local function Walk(unitID, trip, place)
 		trip.x, trip.z, trip.sentAt = place.x, place.z, ai.slotFrame

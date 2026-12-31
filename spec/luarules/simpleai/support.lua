@@ -89,6 +89,7 @@ function SimpleAISupport.unitDef(name, fields)
 		energyUpkeep = 0,
 		energyCost = 0,
 		radarDistance = 0,
+		radarDistanceJam = 0,
 		windGenerator = 0,
 		tidalGenerator = 0,
 		maxWeaponRange = 0,
@@ -159,6 +160,7 @@ local WEAPON_DEFS = { { range = 300, reload = 1, interceptor = 0, stockpile = fa
 ---@field knownBy table<integer, true?>? allyTeamID -> it was in sight before, bit 4 of the los state
 ---@field neutral boolean?
 ---@field isBeingBuilt boolean?
+---@field progress number? of its construction, 0.5 by default
 ---@field isParalysed boolean?
 ---@field dead boolean? in its death animation
 ---@field health number? 100 by default
@@ -172,6 +174,9 @@ local WEAPON_DEFS = { { range = 300, reload = 1, interceptor = 0, stockpile = fa
 ---@field taskTarget integer? unitID, or featureID + Game.maxUnits
 ---@field repairs integer? unitID of what the engine lets it repair before it goes on with its order
 ---@field facing integer? of a building, 0 by default
+---@field moveState integer? of its last order for it, else 2 = roam
+---@field speedLimit number? elmos per second, of its last order for it
+---@field rulesParams table<string, any>? "wantcloak" follows the orders for it and is 0 before
 
 -- The order queue of a unit ---------------------------------------------------------------------------------------------
 --
@@ -200,10 +205,11 @@ local CMD = {
 	OPT_CTRL = 64,
 	OPT_ALT = 128,
 }
-local WANT_CLOAK = 37382
+local WANT_CLOAK, WANTED_SPEED = 37382, 38825
 local MAX_UNITS = 32000
 ---@type table<integer, boolean?>
-local STATES = { [CMD.FIRE_STATE] = true, [CMD.MOVE_STATE] = true, [CMD.REPEAT] = true, [WANT_CLOAK] = true }
+local STATES = { [CMD.FIRE_STATE] = true, [CMD.MOVE_STATE] = true, [CMD.REPEAT] = true }
+STATES[WANT_CLOAK], STATES[WANTED_SPEED] = true, true
 
 ---@return boolean? isState its orders keep no unit busy
 function SimpleAISupport.isState(cmdID)
@@ -219,11 +225,15 @@ local function queueOf(unit)
 	return unit.orders
 end
 
-local function hasShift(options)
+local function hasOption(options, name, bit)
 	if type(options) == "table" then
-		return options.shift or table.contains(options, "shift")
+		return options[name] or table.contains(options, name)
 	end
-	return (options or 0) % (2 * CMD.OPT_SHIFT) >= CMD.OPT_SHIFT
+	return (options or 0) % (2 * bit) >= bit
+end
+
+local function hasShift(options)
+	return hasOption(options, "shift", CMD.OPT_SHIFT)
 end
 
 local function enqueue(unit, order)
@@ -327,10 +337,30 @@ local function worldFunctions(setup, game, allyTeamOf)
 		end)
 	end
 
+	-- The game limits the speed of units of AI teams only, and of no aircraft that cannot hover. A team that SimpleAI took
+	-- over has lost its AI. 0 lifts the limit.
+	local function setState(unit, order)
+		local cmdID, value = order.cmdID, order.params[1]
+		if cmdID == CMD.MOVE_STATE then
+			unit.moveState = value
+		elseif cmdID == WANT_CLOAK then
+			unit.rulesParams = unit.rulesParams or {}
+			unit.rulesParams.wantcloak = value
+		elseif cmdID == WANTED_SPEED then
+			local def, luaAI = setup.unitDefs[unit.defID], setup.teams[unit.team]
+			local isRefused = not luaAI or luaAI == "" or (def.canFly and not def.isHoveringAirUnit)
+			unit.speedLimit = not isRefused and value and value > 0 and value or nil
+		end
+	end
+
 	local functions = {
 		GetGameFrame = function()
 			return game.frame
 		end,
+		GetUnitRulesParam = reader("GetUnitRulesParam", function(unit, _, name)
+			local value = unit.rulesParams and unit.rulesParams[name]
+			return value or (name == "wantcloak" and 0 or nil)
+		end),
 		GetUnitDefID = reader("GetUnitDefID", function(unit, sight)
 			return sight ~= "dot" and unit.defID or nil
 		end),
@@ -356,7 +386,7 @@ local function worldFunctions(setup, game, allyTeamOf)
 		end),
 		GetUnitIsBeingBuilt = reader("GetUnitIsBeingBuilt", function(unit, sight)
 			if sight == "los" then
-				return unit.isBeingBuilt or false, unit.isBeingBuilt and 0.5 or 1
+				return unit.isBeingBuilt or false, unit.isBeingBuilt and (unit.progress or 0.5) or 1
 			end
 		end),
 		GetUnitBuildFacing = reader("GetUnitBuildFacing", function(unit, sight)
@@ -468,6 +498,7 @@ local function worldFunctions(setup, game, allyTeamOf)
 			params = type(params) == "table" and { unpack(params) } or { params }
 			local order = { unitID = unitID, cmdID = cmdID, params = params, options = options, frame = game.frame }
 			game.orders[#game.orders + 1] = order
+			setState(unit, order)
 			enqueue(unit, order)
 		end,
 	}
@@ -591,6 +622,31 @@ ADVANCED_DEFS[SimpleAISupport.ADVANCED_CONSTRUCTOR].buildOptions = {
 	SimpleAISupport.HEAVY_TURRET,
 }
 
+-- ADVANCED_DEFS and what goes with an army: anti-air and unarmed units with a sensor, and units of a longer range than a
+-- TANK, which has 300. Its FACTORY can also build an AA_TANK, and its ADVANCED_FACTORY a RADAR_CAR and a JAMMER_CAR.
+SimpleAISupport.SQUAD_DEFS = table.shallowCopy(ADVANCED_DEFS)
+local SQUAD_DEFS = SimpleAISupport.SQUAD_DEFS
+for i, entry in ipairs({
+	{ "AA_TANK", { speed = 70, metalCost = 130, weapons = GUN, customParams = AA } },
+	{ "RADAR_CAR", { speed = 50, metalCost = 120, radarDistance = 2200 } },
+	{ "JAMMER_CAR", { speed = 50, metalCost = 100, radarDistanceJam = 450 } },
+	{ "ROCKET_TANK", { speed = 50, metalCost = 150, weapons = GUN, maxWeaponRange = 500 } },
+	{ "ARTILLERY", { speed = 40, metalCost = 300, weapons = GUN, maxWeaponRange = 1000 } },
+}) do
+	local unitDefID = #ADVANCED_DEFS + i
+	SimpleAISupport[entry[1]] = unitDefID
+	SQUAD_DEFS[unitDefID] = SimpleAISupport.unitDef(entry[1]:lower(), entry[2])
+end
+for unitDefID, more in pairs({
+	[SimpleAISupport.FACTORY] = { SimpleAISupport.AA_TANK },
+	[SimpleAISupport.ADVANCED_FACTORY] = { SimpleAISupport.RADAR_CAR, SimpleAISupport.JAMMER_CAR },
+}) do
+	local def = table.shallowCopy(SQUAD_DEFS[unitDefID])
+	def.buildOptions = table.shallowCopy(def.buildOptions)
+	table.append(def.buildOptions, more)
+	SQUAD_DEFS[unitDefID] = def
+end
+
 ---Adds what the builder specs read and change to the game, and returns more functions of Spring.
 local function builderFunctions(setup, game, allyTeamOf)
 	game.blockedDefs, game.deadTeams = {}, {}
@@ -615,6 +671,13 @@ local function builderFunctions(setup, game, allyTeamOf)
 		game.units[unitID] = unit
 		callFor("MetaUnitAdded", unitID, unit)
 		game.gadget:UnitCreated(unitID, unit.defID, unit.team, builderID)
+	end
+
+	-- The end of its construction, for a unit of any team.
+	function game.finish(unitID)
+		local unit = game.units[unitID]
+		unit.isBeingBuilt, unit.progress = nil, nil
+		game.gadget:UnitFinished(unitID, unit.defID, unit.team)
 	end
 
 	-- By an enemy when attackerTeam is one. The unit can still be read in both callins, as in the engine.
@@ -652,7 +715,8 @@ local function builderFunctions(setup, game, allyTeamOf)
 		end,
 		-- setup.incomeMultiplier by teamID, the bonus of the lobby: 1 = none.
 		GetTeamInfo = function(teamID, getTeamKeys)
-			local isAI, isDead = setup.teams[teamID] == false, game.deadTeams[teamID] or false
+			local isAI = teamID ~= GAIA_TEAM and setup.teams[teamID] ~= ""
+			local isDead = game.deadTeams[teamID] or false
 			local bonus = setup.incomeMultiplier and setup.incomeMultiplier[teamID] or 1
 			if getTeamKeys == false then
 				return teamID, 0, isDead, isAI, "", allyTeamOf(teamID), bonus
@@ -812,10 +876,28 @@ local function featureFunctions(setup, game, allyTeamOf, testBuildOrder)
 		return (thing.x - area[1]) ^ 2 + (thing.z - area[3]) ^ 2 <= area[4] ^ 2
 	end
 
-	-- What the order in front lets the unit work on, for an area the lowest ID in it. Resurrecting is not played.
+	-- With one number less the order is for a place, with one more for a unit as long as it is near a place.
+	local function isAreaOrder(order)
+		return #order.params == 4
+	end
+
+	-- For all of the side, as in the engine. META leaves out what is under construction, and a builder helps an ally to build
+	-- only while its move state is to roam.
+	local function mayRepair(unit, other, options)
+		if not other or other == unit or allyTeamOf(other.team) ~= allyTeamOf(unit.team) then
+			return false
+		elseif other.isBeingBuilt then
+			local isRoaming = (unit.moveState or 2) == 2
+			return not hasOption(options, "meta", CMD.OPT_META) and (other.team == unit.team or isRoaming)
+		end
+		return (other.health or 100) < (other.maxHealth or 100)
+	end
+
+	-- What the order in front lets the unit work on: in an area the feature with the lowest ID, or the nearest unit, as if
+	-- none moved. Resurrecting is not played.
 	local function targetOf(unit, order)
 		local params = order.params
-		if not params[4] then
+		if not isAreaOrder(order) then
 			return params[1]
 		elseif order.cmdID == CMD.RECLAIM then
 			for featureID = 1, table.maxn(game.features) do
@@ -826,17 +908,22 @@ local function featureFunctions(setup, game, allyTeamOf, testBuildOrder)
 			end
 			return
 		end
+		local nearestID, nearestDistSq = nil, math.huge ---@type integer?, number
 		for unitID = 1, table.maxn(game.units) do
 			local other = game.units[unitID]
-			local isAlly = other and other ~= unit and allyTeamOf(other.team) == allyTeamOf(unit.team)
-			if isAlly and (other.health or 100) < (other.maxHealth or 100) and isInside(params, other) then
-				return unitID
+			if mayRepair(unit, other, order.options) and isInside(params, other) then
+				local distSq = (other.x - unit.x) ^ 2 + (other.z - unit.z) ^ 2
+				if distSq < nearestDistSq then
+					nearestID, nearestDistSq = unitID, distSq
+				end
 			end
 		end
+		return nearestID
 	end
 
 	---Plays the work of a builder on its task, or on the order to reclaim or to repair in front of its queue. All of a
-	---feature or of the health of a unit takes 100 frames. What is done with ends the task and the order.
+	---feature, of the health of a unit or of its construction takes 100 frames. What is done with ends the task and the
+	---order, but an order for an area with ALT never ends.
 	function game.work(unitID, frames)
 		local unit = game.units[unitID]
 		local order = queueOf(unit)[1]
@@ -856,6 +943,12 @@ local function featureFunctions(setup, game, allyTeamOf, testBuildOrder)
 			if isDone then
 				game.features[target - MAX_UNITS] = nil
 			end
+		elseif unit.task == CMD.REPAIR and other and other.isBeingBuilt then
+			other.progress = (other.progress or 0.5) + frames / 100
+			isDone = other.progress >= 1
+			if isDone then
+				game.finish(target)
+			end
 		elseif unit.task == CMD.REPAIR and other then
 			local full = other.maxHealth or 100
 			other.health = math.min((other.health or 100) + full * frames / 100, full)
@@ -863,8 +956,10 @@ local function featureFunctions(setup, game, allyTeamOf, testBuildOrder)
 		end
 		if isDone then
 			unit.task, unit.taskTarget = nil, nil
-			if isOrdered and (not order.params[4] or not targetOf(unit, order)) then
-				unit.commands = unit.commands - 1
+			if isOrdered then
+				local isLasting = isAreaOrder(order)
+					and (hasOption(order.options, "alt", CMD.OPT_ALT) or targetOf(unit, order) ~= nil)
+				unit.commands = unit.commands - (isLasting and 0 or 1)
 			end
 		end
 	end
@@ -916,8 +1011,8 @@ local function featureFunctions(setup, game, allyTeamOf, testBuildOrder)
 		TestMoveOrder = function(unitDefID, x, y, z, _, _, _, testTerrain, testObjects)
 			assert(not game.readTeam, "TestMoveOrder sees only what is in sight inside of Look")
 			assert(type(x) == "number" and type(y) == "number" and type(z) == "number", "no place")
-			local def, mapSize = setup.unitDefs[unitDefID], setup.mapSize or 8192
-			if not def.canMove or def.canFly or x < 0 or z < 0 or x >= mapSize or z >= mapSize then
+			local def, map = setup.unitDefs[unitDefID], game.env.Game
+			if not def.canMove or def.canFly or x < 0 or z < 0 or x >= map.mapSizeX or z >= map.mapSizeZ then
 				return false
 			elseif testTerrain ~= false and setup.isImpassableAt and setup.isImpassableAt(unitDefID, x, z) then
 				return false
@@ -999,6 +1094,7 @@ end
 ---@field mapStartPositions table<integer, { [1]: number, [2]: number, [3]: number }>? x, y, z
 ---@field metalSpots { x: number, y: number, z: number }[]|false|nil false on a metal map
 ---@field mapSize number? 8192 by default
+---@field mapSizeZ number? of a map that is not a square, mapSize by default
 ---@field random (fun(low: integer, high: integer): integer)?
 ---@field teams table<integer, string|false> teamID -> its Lua AI, "" for a human, false for an AI on a player's machine
 ---@field singlePlayer boolean?
@@ -1042,6 +1138,7 @@ end
 ---@field blockedDefs table<integer, true?> unitDefIDs that GG.BuildBlocking refuses
 ---@field deadTeams table<integer, true?>
 ---@field add fun(unitID: integer, unit: SimpleAISpecWorldUnit, builderID: integer?)
+---@field finish fun(unitID: integer) ends its construction, also of an ally's
 ---@field remove fun(unitID: integer, attackerTeam: integer?, attackerID: integer?)
 ---@field features table<integer, SimpleAISpecFeature> those of the setup; specs add, change and remove them
 ---@field featureQueries integer calls for features, all but those of TestBuildOrder and its like
@@ -1096,8 +1193,8 @@ function SimpleAISupport.load(setup)
 				-- Without a box the middle of the map, as in the game.
 				GetCenter = function(allyTeamID)
 					local box = setup.startBoxes and setup.startBoxes[allyTeamID]
-					local middle = (setup.mapSize or 8192) / 2
-					return box and box.x or middle, box and box.z or middle
+					local sizeX = setup.mapSize or 8192
+					return box and box.x or sizeX / 2, box and box.z or (setup.mapSizeZ or sizeX) / 2
 				end,
 				ClosestPos = function(allyTeamID, x, z)
 					local box = assert(setup.startBoxes)[allyTeamID] ---@type any
@@ -1125,14 +1222,14 @@ function SimpleAISupport.load(setup)
 		WeaponDefNames = table.merge({ noweapon = noWeapon }, setup.weaponDefNames or {}),
 		FeatureDefs = setup.featureDefs or SimpleAISupport.FEATURE_DEFS,
 		CMD = CMD,
-		GameCMD = { WANT_CLOAK = WANT_CLOAK },
+		GameCMD = { WANT_CLOAK = WANT_CLOAK, WANTED_SPEED = WANTED_SPEED },
 		Game = {
 			maxUnits = MAX_UNITS,
 			windMin = setup.windMin or 0,
 			windMax = setup.windMax or 20,
 			tidal = 10,
 			mapSizeX = setup.mapSize or 8192,
-			mapSizeZ = setup.mapSize or 8192,
+			mapSizeZ = setup.mapSizeZ or setup.mapSize or 8192,
 		},
 		math = {
 			random = setup.random or math.random,

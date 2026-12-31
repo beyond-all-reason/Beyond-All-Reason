@@ -57,6 +57,24 @@ return function(ai)
 		mend = { easy = 0.05, normal = 0.05, hard = 0.5 },
 		-- How many times all known enemies the armies of a side must be to attack its base first, math.huge = never.
 		finish = { easy = math.huge, normal = 4, hard = 3 },
+		-- Radars at most, for a team whose income pays for so many.
+		radars = { easy = 0, normal = 0, hard = 0 },
+		-- Units or constructors that do nothing but repair, 0 = none.
+		menders = { easy = 0, normal = 0, hard = 0 },
+		-- Share of a wave that has to be at the place where it gathers.
+		gather = { easy = 0.6, normal = 0.6, hard = 0.6 },
+		-- Distance of a next target from which on a wave gathers once more on the way, math.huge = never.
+		regather = { easy = math.huge, normal = math.huge, hard = math.huge },
+		-- 1 = units of a longer range stay behind the others, 0 = all go to the same place.
+		lines = { easy = 0, normal = 0, hard = 0 },
+		-- 1 = nobody marches faster than the slowest one of the wave.
+		pace = { easy = 0, normal = 0, hard = 0 },
+		-- Move state of army units: 1 = manoeuvre, 2 = roam.
+		moveState = { easy = 2, normal = 2, hard = 2 },
+		-- 1 = a wave attacks from the side where the fewest enemies are known.
+		flank = { easy = 0, normal = 0, hard = 0 },
+		-- 1 = members far from their wave do not count and come back, and lone units and small waves join one near them.
+		regroup = { easy = 0, normal = 0, hard = 0 },
 	} ---@type table<string, table<string, number>>
 
 	---@class SimpleAILevel

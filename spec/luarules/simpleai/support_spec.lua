@@ -70,6 +70,21 @@ describe("The free places of SimpleAI's spec world", function()
 		assert.is_false(Spring.TestMoveOrder(TANK, -1, 50, 1000))
 	end)
 
+	it("end at the edge of a map of any size, on ground of any shape", function()
+		local Spring, game = newGame({
+			mapSize = 2048,
+			mapSizeZ = 4096,
+			groundHeight = function(x, z)
+				return x / 10 + z / 100
+			end,
+		})
+		assert.are.same({ 2048, 4096 }, { game.env.Game.mapSizeX, game.env.Game.mapSizeZ })
+		assert.are.equal(130, Spring.GetGroundHeight(1000, 3000))
+		assert.is_true(Spring.TestMoveOrder(TANK, 1000, 130, 4000))
+		assert.is_false(Spring.TestMoveOrder(TANK, 2048, 0, 1000))
+		assert.is_false(Spring.TestMoveOrder(TANK, 1000, 0, 4096))
+	end)
+
 	it("tell the facing of a building in sight only", function()
 		local Spring, game = newGame({
 			units = {
@@ -219,6 +234,70 @@ describe("The units of SimpleAI's spec world", function()
 		assert.are.same({ CMD.MOVE }, queued())
 	end)
 
+	-- An area order at 1000, 1000 with unfinished buildings of the own team, 2, and of an ally, 3, and a damaged tank of
+	-- that ally, 4, in order of their distance.
+	for name, case in pairs({
+		["builds, then repairs for allies too"] = { targets = { 2, 3, 4 } },
+		["builds nothing for an ally unless it roams"] = { moveState = 1, targets = { 2, 4 } },
+		["builds nothing with META"] = { options = 4, targets = { 4 } },
+		["goes on for ever with ALT"] = { options = 128, targets = { 2, 3, 4 }, isLasting = true },
+	}) do
+		it("in an area to repair: " .. name, function()
+			game = SimpleAISupport.load({
+				teams = { [0] = "SimpleAI", [1] = "", [2] = "" },
+				allyTeams = { [0] = 0, [1] = 1, [2] = 0 },
+				unitDefs = SimpleAISupport.BUILDER_DEFS,
+				units = {
+					[BUILDER] = unit,
+					[2] = { defID = SOLAR, team = 0, x = 1050, z = 1000, isBeingBuilt = true },
+					[3] = { defID = SOLAR, team = 2, x = 1100, z = 1000, isBeingBuilt = true, progress = 0.2 },
+					[4] = { defID = TANK, team = 2, x = 1150, z = 1000, health = 50 },
+					[5] = { defID = TANK, team = 1, x = 1020, z = 1000, health = 50, seenBy = { [0] = "los" } },
+					[6] = { defID = TANK, team = 2, x = 1300, z = 1000, health = 50 },
+				},
+			})
+			Spring = game.env.Spring
+			order(CMD.MOVE_STATE, case.moveState or 2)
+			order(CMD.REPAIR, { 1000, 50, 1000, 200 }, case.options)
+			local targets = {}
+			for _ = 1, 4 do
+				game.work(BUILDER, 10)
+				targets[#targets + 1] = unit.taskTarget
+				game.work(BUILDER, 100)
+			end
+			assert.are.same(case.targets, targets)
+			assert.are.equal(targets[1] ~= 2, Spring.GetUnitIsBeingBuilt(2))
+			assert.are.equal(100, (Spring.GetUnitHealth(4)))
+			assert.are.same(case.isLasting and { CMD.REPAIR } or {}, queued())
+		end)
+	end
+
+	it("repair one unit also while the order names a place, and finish what is under construction", function()
+		game.units[2] = { defID = SOLAR, team = 0, x = 1050, z = 1000, isBeingBuilt = true, progress = 0.9 }
+		order(CMD.REPAIR, { 2, 1000, 50, 1000, 200 })
+		game.work(BUILDER, 20)
+		assert.are.same({ false, 1 }, { Spring.GetUnitIsBeingBuilt(2) })
+		assert.are.same({}, queued())
+	end)
+
+	it("have the speed limit and the cloak of their last order, a team without its AI no limit", function()
+		local WANT_CLOAK, WANTED_SPEED = game.env.GameCMD.WANT_CLOAK, game.env.GameCMD.WANTED_SPEED
+		assert.are.equal(0, Spring.GetUnitRulesParam(BUILDER, "wantcloak"))
+		order(CMD.MOVE)
+		order(WANT_CLOAK, 1)
+		order(WANTED_SPEED, 45)
+		assert.are.same({ 1, 45 }, { Spring.GetUnitRulesParam(BUILDER, "wantcloak"), unit.speedLimit })
+		assert.are.same({ CMD.MOVE }, queued())
+		order(WANTED_SPEED, 0)
+		assert.is_nil(unit.speedLimit)
+		game.units[2] = { defID = TANK, team = 1, x = 1000, z = 1000 }
+		game.units[3] = { defID = PLANE, team = 0, x = 1000, z = 1000 }
+		for unitID = 2, 3 do
+			Spring.GiveOrderToUnit(unitID, WANTED_SPEED, 45, 0)
+			assert.is_nil(game.units[unitID].speedLimit)
+		end
+	end)
+
 	it("are listed by allegiance as their side sees them", function()
 		game.units[2] = { defID = TANK, team = 1, x = 1000, z = 1000, seenBy = { [0] = "los" } }
 		local ai = assert(game.ai)
@@ -248,5 +327,32 @@ describe("The units of SimpleAI's spec world", function()
 		assert.is_nil(ai.isAdvancedConstructor[SimpleAISupport.CONSTRUCTOR])
 		assert.are.same({ SimpleAISupport.RESURRECTOR }, ai.BuildOptions[SimpleAISupport.FACTORY].resurrectors)
 		assert.are.equal(SimpleAISupport.ADVANCED_CONSTRUCTOR, ai.constructorOf[SimpleAISupport.ADVANCED_FACTORY])
+	end)
+
+	-- What defs.lua makes of them: stays behind an army, elmos behind its goal.
+	it("have an army with support in SQUAD_DEFS", function()
+		local ai = assert(SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = "" },
+			unitDefs = SimpleAISupport.SQUAD_DEFS,
+		}).ai)
+		for name, expected in pairs({
+			AA_TANK = { true, 0 },
+			RADAR_CAR = { true, 0 },
+			JAMMER_CAR = { true, 0 },
+			TANK = { nil, 0 },
+			MEDIC = { nil, 0 },
+			PLANE = { nil, 0 },
+			AA_TURRET = { nil, 0 },
+			RADAR = { nil, 0 },
+			ROCKET_TANK = { nil, 150 },
+			ARTILLERY = { nil, 400 },
+		}) do
+			local unitDefID = SimpleAISupport[name]
+			assert.are.same(expected, { ai.staysBehind[unitDefID], ai.standBack[unitDefID] }, name)
+			assert.are.equal(name == "RADAR_CAR" or nil, ai.isMobileRadar[unitDefID], name)
+		end
+		assert.are.equal(60, ai.speedOf[TANK])
+		assert.are.same({ SimpleAISupport.AA_TANK }, ai.BuildOptions[SimpleAISupport.FACTORY].antiAirUnits)
+		assert.are.same({ SimpleAISupport.RADAR_CAR }, ai.BuildOptions[SimpleAISupport.ADVANCED_FACTORY].mobileRadars)
 	end)
 end)

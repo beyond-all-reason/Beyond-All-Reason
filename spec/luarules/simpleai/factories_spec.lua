@@ -46,6 +46,7 @@ local function unitDef(fields)
 		energyMake = 0,
 		energyUpkeep = 0,
 		radarDistance = 0,
+		radarDistanceJam = 0,
 		windGenerator = 0,
 		tidalGenerator = 0,
 		maxWeaponRange = 0,

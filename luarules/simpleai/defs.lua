@@ -16,6 +16,10 @@ return function(ai)
 	-- longest cannons have more and do not stop an army.
 	local GUN_RANGE = { LEAST = 100, MOST = 3000 }
 	local RADAR_RANGE = 1000 -- at least, as silos have a little of it, too
+	local MOBILE_RADAR_RANGE = 2000 -- at least, for the one that a team builds
+
+	-- A unit stays behind the goal of its group by its range less FRONT_RANGE, up to MOST.
+	local STAND_BACK = { FRONT_RANGE = 350, MOST = 400 }
 
 	-- A commander fights like an army unit of this cost. Evolved ones add what they cost more.
 	local COMMANDER_THREAT, COMMANDER_COST = 600, 2700
@@ -129,6 +133,8 @@ return function(ai)
 		metalCost[unitDefID], energyCost[unitDefID] = unitDef.metalCost, unitDef.energyCost
 		buildValue[unitDefID] = math.max(unitDef.metalCost, unitDef.energyCost / ENERGY_PER_METAL)
 		maxWeaponRange[unitDefID] = unitDef.maxWeaponRange
+		ai.standBack[unitDefID] = math.clamp(unitDef.maxWeaponRange - STAND_BACK.FRONT_RANGE, 0, STAND_BACK.MOST)
+		ai.speedOf[unitDefID] = unitDef.speed
 		buildDistance[unitDefID] = unitDef.buildDistance
 		minGroundHeight[unitDefID] = -unitDef.maxWaterDepth
 		maxGroundHeight[unitDefID] = -unitDef.minWaterDepth
@@ -302,6 +308,12 @@ return function(ai)
 			else
 				SimpleUndefinedUnitDefs[unitDefID] = 1
 				isSupport[unitDefID] = not armed and not unitDef.canFly
+				-- Not those that shoot missiles down, which stay at home.
+				local isPlain = #unitDef.weapons == 0 and not unitDef.canFly
+				local isSensor = isPlain and (unitDef.radarDistance >= RADAR_RANGE or unitDef.radarDistanceJam > 0)
+				local isAntiAir = unitGroup == "aa" and not unitDef.canFly
+				ai.staysBehind[unitDefID] = isSensor or isAntiAir or nil
+				ai.isMobileRadar[unitDefID] = isPlain and unitDef.radarDistance >= MOBILE_RADAR_RANGE or nil
 				local class = ClassOf(unitDef, canDamage, isHarmful and not intercepts)
 				if class then
 					unitClass[unitDefID] = class
@@ -389,6 +401,7 @@ return function(ai)
 				army = OptionsIn(unitDef, unitsOfClass.army),
 				antiAirUnits = OptionsIn(unitDef, unitsOfClass.antiAir),
 				resurrectors = OptionsIn(unitDef, unitsOfClass.resurrector),
+				mobileRadars = OptionsIn(unitDef, ai.isMobileRadar),
 			}
 			scoutOf[unitDefID] = OptionsIn(unitDef, isScout)[1]
 		end

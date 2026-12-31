@@ -505,6 +505,16 @@ return function(ai)
 		return best
 	end
 
+	-- Round 4, open: the places for one gun turret each.
+	function ai.BasePosts(_teamID)
+		return {}
+	end
+
+	-- Round 4, open: where the builder should build the next radar, nil for nowhere.
+	function ai.RadarPost(_teamID, _unitID)
+		return nil
+	end
+
 	-- Where the next gun turret of the team should stand, and why: nil while no place needs one.
 	function ai.GunPost(teamID, unitID)
 		local x, _, z = spGetUnitPosition(unitID)

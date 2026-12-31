@@ -429,6 +429,27 @@ describe("SimpleAI's buildings", function()
 		end)
 	end
 
+	it("are listed with their type, radars by side and gun turrets by unitID, those of an ally as well", function()
+		local RADAR, TURRET, TANK = SimpleAISupport.RADAR, SimpleAISupport.TURRET, SimpleAISupport.TANK
+		local game = SimpleAISupport.load({
+			teams = { [0] = "SimpleAI", [1] = "", [2] = "" },
+			allyTeams = { [0] = 0, [1] = 1, [2] = 0 },
+			unitDefs = SimpleAISupport.BUILDER_DEFS,
+			units = { [5] = { defID = RADAR, team = 2, x = 1000, z = 1000 } },
+		})
+		local ai = assert(game.ai)
+		game.gadget:Initialize()
+		game.add(6, { defID = RADAR, team = 0, x = 2000, z = 1000 })
+		game.add(7, { defID = TURRET, team = 2, x = 3000, z = 1000, isBeingBuilt = true })
+		game.add(8, { defID = RADAR, team = 1, x = 4000, z = 1000 })
+		game.add(9, { defID = TURRET, team = 1, x = 5000, z = 1000 })
+		game.add(10, { defID = TANK, team = 0, x = 6000, z = 1000 })
+		assert.are.same({ ai.sites[5], ai.sites[6] }, ai.radarSites[0])
+		assert.are.same({}, ai.radarSites[1])
+		assert.are.same({ [7] = ai.sites[7] }, ai.gunSites)
+		assert.are.same({ RADAR, TURRET }, { ai.sites[6].defID, ai.sites[7].defID })
+	end)
+
 	it("give energy from the tide as strong as the map has it", function()
 		assert.are.equal(30, (select(2, kindOf({ tidalGenerator = 3 })))) -- a tide of 10
 	end)

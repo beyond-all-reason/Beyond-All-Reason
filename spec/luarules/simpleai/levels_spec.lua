@@ -68,6 +68,16 @@ describe("SimpleAI's levels", function()
 		escorts = { 1, 1, 2 },
 		mend = { 0.05, 0.05, 0.5 },
 		finish = { HUGE, 4, 3 },
+		-- Off until their rules exist.
+		radars = { 0, 0, 0 },
+		menders = { 0, 0, 0 },
+		gather = { 0.6, 0.6, 0.6 },
+		regather = { HUGE, HUGE, HUGE },
+		lines = { 0, 0, 0 },
+		pace = { 0, 0, 0 },
+		moveState = { 2, 2, 2 },
+		flank = { 0, 0, 0 },
+		regroup = { 0, 0, 0 },
 	}) do
 		it("give the dial " .. dial .. " its value for easy, normal and hard", function()
 			local rows = loadTeam("SimpleAI").LEVELS
