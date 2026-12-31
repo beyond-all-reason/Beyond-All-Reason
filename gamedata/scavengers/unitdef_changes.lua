@@ -128,6 +128,7 @@ customDefs.legcomlvl3 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT1,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -145,6 +146,7 @@ customDefs.legdecomlvl3 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT1,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -162,6 +164,7 @@ customDefs.legcomlvl4 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT2,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -179,6 +182,7 @@ customDefs.legdecomlvl4 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT2,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -196,6 +200,7 @@ customDefs.legcomlvl5 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT2,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -213,6 +218,7 @@ customDefs.legdecomlvl5 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT2,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -230,6 +236,7 @@ customDefs.legcomlvl6 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT2,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -247,6 +254,7 @@ customDefs.legdecomlvl6 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT2,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -264,6 +272,7 @@ customDefs.legcomlvl7 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT3,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -281,6 +290,7 @@ customDefs.legdecomlvl7 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT3,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -298,6 +308,7 @@ customDefs.legcomlvl8 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT3,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -315,6 +326,7 @@ customDefs.legdecomlvl8 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT3,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -332,6 +344,7 @@ customDefs.legcomlvl9 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT4,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -349,6 +362,7 @@ customDefs.legdecomlvl9 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT3,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -366,6 +380,7 @@ customDefs.legcomlvl10 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT4,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
@@ -383,6 +398,7 @@ customDefs.legdecomlvl10 = {
 			customparams = {
 				spawns_name = legionLobberUnitsT4,
 				spawns_mode = "random_locked",
+				spawns_ground_only = true,
 				spawns_expire = 60,
 				spawns_surface = "LAND", -- Available: "LAND SEA"
 			},
