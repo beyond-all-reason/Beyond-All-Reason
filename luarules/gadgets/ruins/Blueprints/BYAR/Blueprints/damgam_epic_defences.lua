@@ -59,7 +59,6 @@ local function EpicDefence0()
 			{ unitDefID = UnitDefNames.armnanotc_scav.id, xOffset = -104, zOffset = -104, direction = 1 },
 			{ unitDefID = UnitDefNames.armjamt_scav.id, xOffset = 0, zOffset = -112, direction = 1 },
 			{ unitDefID = UnitDefNames.armjamt_scav.id, xOffset = 0, zOffset = 112, direction = 1 },
-			{ unitDefID = UnitDefNames.armbotrail_scav.id, xOffset = 0, zOffset = 0, direction = 1 },
 		},
 	}
 end
@@ -106,7 +105,6 @@ local function EpicDefence1()
 			{ unitDefID = UnitDefNames.armjuno_scav.id, xOffset = -93, zOffset = 32, direction = 1 },
 			{ unitDefID = UnitDefNames.armminivulc_scav.id, xOffset = 155, zOffset = 56, direction = 1 },
 			{ unitDefID = UnitDefNames.armminivulc_scav.id, xOffset = 155, zOffset = -56, direction = 1 },
-			{ unitDefID = UnitDefNames.armbotrail_scav.id, xOffset = 51, zOffset = 0, direction = 1 },
 		},
 	}
 end
@@ -192,9 +190,6 @@ local function EpicDefence2()
 			{ unitDefID = UnitDefNames.armanni_scav.id, xOffset = -136, zOffset = -176, direction = 3 },
 			{ unitDefID = UnitDefNames.armanni_scav.id, xOffset = -136, zOffset = -112, direction = 3 },
 			{ unitDefID = UnitDefNames.armanni_scav.id, xOffset = -136, zOffset = 112, direction = 3 },
-			{ unitDefID = UnitDefNames.armbotrail_scav.id, xOffset = 88, zOffset = 0, direction = 1 },
-			{ unitDefID = UnitDefNames.armbotrail_scav.id, xOffset = -40, zOffset = 128, direction = 1 },
-			{ unitDefID = UnitDefNames.armbotrail_scav.id, xOffset = -40, zOffset = -128, direction = 1 },
 		},
 	}
 end
@@ -699,7 +694,6 @@ local function EpicDefence9()
 			{ unitDefID = UnitDefNames.armlab_scav.id, xOffset = 62, zOffset = 128, direction = 1 },
 			{ unitDefID = UnitDefNames.armlab_scav.id, xOffset = 62, zOffset = -128, direction = 1 },
 			{ unitDefID = UnitDefNames.armgate_scav.id, xOffset = -178, zOffset = 0, direction = 1 },
-			{ unitDefID = UnitDefNames.armbotrail_scav.id, xOffset = 78, zOffset = 0, direction = 1 },
 		},
 	}
 end
@@ -741,53 +735,6 @@ local function EpicDefence10()
 			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -64, zOffset = 0, direction = 1 },
 			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -48, zOffset = 64, direction = 1 },
 			{ unitDefID = UnitDefNames.armannit3_scav.id, xOffset = 0, zOffset = 0, direction = 1 },
-		},
-	}
-end
-
-local function EpicDefence11()
-	return {
-		type = types.Land,
-		tiers = { tiers.T3, tiers.T4 },
-		radius = 128,
-		buildings = {
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 112, zOffset = 64, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 128, zOffset = -32, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 0, zOffset = -112, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -64, zOffset = 112, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -128, zOffset = 32, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -80, zOffset = 80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -32, zOffset = 128, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 112, zOffset = 0, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 112, zOffset = -64, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -112, zOffset = 64, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 128, zOffset = 32, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 80, zOffset = -80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -64, zOffset = -112, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 32, zOffset = 128, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 64, zOffset = 112, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -32, zOffset = -128, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -80, zOffset = -80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -128, zOffset = -32, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 80, zOffset = 80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 64, zOffset = -112, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 0, zOffset = 112, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -112, zOffset = -64, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = -112, zOffset = 0, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 1, "land"), xOffset = 32, zOffset = -128, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -80, zOffset = -48, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 80, zOffset = 0, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -80, zOffset = 48, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -80, zOffset = 0, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 48, zOffset = -80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 48, zOffset = 80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 80, zOffset = -48, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 0, zOffset = -80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -48, zOffset = 80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = -48, zOffset = -80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 0, zOffset = 80, direction = 1 },
-			{ unitDefID = BPWallOrPopup("scav", 2), xOffset = 80, zOffset = 48, direction = 1 },
-			{ unitDefID = UnitDefNames.armbotrail_scav.id, xOffset = 0, zOffset = 0, direction = 1 },
 		},
 	}
 end
@@ -1175,7 +1122,6 @@ return {
 	EpicDefence8,
 	EpicDefence9,
 	EpicDefence10,
-	EpicDefence11,
 	EpicDefence12,
 	EpicDefence13,
 	EpicDefence14,
